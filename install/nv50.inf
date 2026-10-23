@@ -1,0 +1,76 @@
+; nv50.inf - Windows 98 display driver installation for the GeForce GTS 250.
+; Modelled on vmdisp9x's INF. Mode list is a superset; the driver rejects
+; modes the VBIOS does not offer (CLAUDE.md direction 7).
+[Version]
+Signature="$CHICAGO$"
+Class=Display
+ClassGUID={4d36e968-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=10/23/2026,0.0.0.1
+
+[DestinationDirs]
+DefaultDestDir=11
+NV50.Copy=11
+NV50.VxD=22
+
+[SourceDisksNames]
+1=%DiskName%,,
+
+[SourceDisksFiles]
+nv50.drv=1
+nv50hal.dll=1
+nv50core.vxd=1
+
+[Manufacturer]
+%NVIDIA%=NV50.Mfg
+
+[NV50.Mfg]
+%GTS250%=NV50.Install, PCI\VEN_10DE&DEV_0615
+
+[NV50.Install]
+CopyFiles=NV50.Copy,NV50.VxD
+AddReg=NV50.AddReg,NV50.Modes
+DelReg=NV50.DelReg
+
+[NV50.Copy]
+nv50.drv
+nv50hal.dll
+
+[NV50.VxD]
+nv50core.vxd
+
+[NV50.AddReg]
+HKR,,Ver,,4.0
+HKR,,DevLoader,,*vdd
+HKR,DEFAULT,drv,,nv50.drv
+HKR,DEFAULT,vdd,,"*vdd"
+HKR,DEFAULT,minivdd,,nv50core.vxd
+HKR,DEFAULT,Mode,,"8,640,480"
+HKR,DEFAULT,RefreshRate,,0
+HKR,"DEFAULT","ExtModeSwitch",,0
+HKR,,DDrawHAL,,nv50hal.dll
+
+[NV50.DelReg]
+HKR,,Ver
+HKR,,DevLoader
+HKR,DEFAULT,Mode
+
+[NV50.Modes]
+HKR,"MODES\8\640,480",,,
+HKR,"MODES\8\800,600",,,
+HKR,"MODES\8\1024,768",,,
+HKR,"MODES\16\640,480",,,
+HKR,"MODES\16\800,600",,,
+HKR,"MODES\16\1024,768",,,
+HKR,"MODES\16\1280,1024",,,
+HKR,"MODES\32\640,480",,,
+HKR,"MODES\32\800,600",,,
+HKR,"MODES\32\1024,768",,,
+HKR,"MODES\32\1280,1024",,,
+HKR,"MODES\32\1600,1200",,,
+
+[Strings]
+Provider="nvlegacy project"
+NVIDIA="NVIDIA (nvlegacy open driver)"
+GTS250="NVIDIA GeForce GTS 250 (nvlegacy)"
+DiskName="nvlegacy driver disk"

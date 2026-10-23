@@ -1,0 +1,66 @@
+# nvlegacy — native Windows 98 driver for the GeForce GTS 250 (G92b)
+
+Read `docs/DESIGN.md` before changing anything substantial; it is the spec.
+`docs/SETUP.md` is the environment runbook. Both are exports of a living doc;
+if they disagree with code, the code is wrong until a human says otherwise.
+
+## Current phase
+
+**Phase 0: setup and reconnaissance.** Exit criterion: VBE mode list and
+MMIO register dumps under nouveau captured into `ref/dumps/`, and
+`tools/linux/nv50tool info` reads the chipset id from the card over VFIO.
+
+Phase gates and exit criteria are in the "Phased plan" section of DESIGN.md.
+Do not start a phase's work before the previous gate is recorded as passed in
+`docs/hw/STATUS.md`.
+
+## Build and test
+
+    make            # Linux side: core library, shader compiler, nv50tool, tests
+    make test       # runs core/tests, shader/tests, tools tests (no hardware needed)
+    make hw-test    # tests that need the card bound to vfio-pci (see SETUP.md)
+    make win98      # Open Watcom + MinGW: drv16, vxd, hal32 → install/
+    make deploy     # copies install/ to the VM's SMB share (tools/vm/)
+    make clean
+
+Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
+(Open Watcom 2 in /opt/watcom) and `i686-w64-mingw32-gcc` on PATH.
+
+## Rules that are not negotiable
+
+1. **Caps follow passing tests.** Never advertise a shader version, texture
+   format, or multisample type in `hal32/d3d/caps9.c` without a passing
+   conformance test in `shader/tests` or `tests/sdk`.
+2. **core/ and shader/ compile with both GCC and Open Watcom.** C99 subset:
+   no VLAs, no designated initialisers, no `//` comments in headers shared
+   with the 16-bit driver, fixed-width types from `core/include/nv50core/types.h`.
+3. **`core/include/nv50core/api.h` is an ABI.** Bump `NV50CORE_API_VERSION`
+   on any incompatible change; every client checks it in `GET_INFO`.
+4. **Generated files are committed** together with the generator and its
+   input snapshot (`core/hw/gen/`). A build never needs `ref/`.
+5. **Diff first, write second.** Hardware init code is checked against the
+   nouveau register dumps in `ref/dumps/` before it is trusted.
+6. **Never touch VRAM the VBIOS owns**: the first 256 KB and the last 1 MB.
+7. **Hangs must be loud.** Every fence wait has a timeout that logs PGRAPH
+   and PFIFO status before anything else happens.
+
+## Where to look
+
+| Question | Place |
+| --- | --- |
+| What does ioctl X take | `core/include/nv50core/api.h` |
+| How does nouveau do it | `ref/linux/drivers/gpu/drm/nouveau/nvkm/` (clone per SETUP.md) |
+| Register and method names | `core/hw/*.h`, generated from envytools rnndb |
+| Pushbuffer encoding | `pushbuf/pb.h` |
+| What is known about this card | `docs/hw/` |
+| What the Win9x DDI really does | `docs/ddi/`, then the DDK docs (not in repo) |
+| Test status per phase | `docs/hw/STATUS.md`, `tests/games.md` |
+
+## Conventions
+
+- Portable C lives in `core/` and `shader/`; OS-specific code only under
+  `core/os/`, `vxd/`, `drv16/`, `hal32/`.
+- Log through `os_log()`; it goes to stderr on Linux and COM1 in the VxD.
+- Every hardware finding, however small, gets a line in `docs/hw/` with the
+  date and how it was verified.
+- Commits are small and name the phase: `p1: fifo: create IB-mode channel`.

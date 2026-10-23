@@ -1,0 +1,37 @@
+# reference clones live here but are never committed; ref/dumps is the exception
+ref/*
+!ref/dumps/
+!ref/README.md
+
+# build output
+build/
+*.o
+*.obj
+*.a
+*.so
+*.exe
+*.dll
+*.drv
+*.vxd
+*.err
+*.map
+*.lk1
+*.sym
+tools/linux/nv50tool
+shader/tests/run_tests
+core/tests/test_*
+!core/tests/test_*.c
+install/out/
+
+# VM state
+tools/vm/*.qcow2
+tools/vm/*.img
+tools/vm/*.rom
+tools/vm/serial.log
+tools/vm/mon.sock
+tools/vm/deploy/
+
+# editor and OS noise
+*~
+*.swp
+.DS_Store

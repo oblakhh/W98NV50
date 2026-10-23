@@ -1,0 +1,154 @@
+nouveau notices for w98nv50
+
+Parts of w98nv50's GPU core are ported from nouveau, the Linux kernel's
+driver for NVIDIA GPUs (drivers/gpu/drm/nouveau in torvalds/linux at commit
+5b0764a53235): core/bar.c, core/bios/, core/clk.c, core/disp/, core/fifo.c,
+core/gr.c, core/instmem.c, core/intr.c, core/mmu.c and core/therm.c. Below
+are the copyright notices of the nouveau files these ports come from, as
+those files carry them, each group followed by the permission notice its
+files carry. Paths are relative to drivers/gpu/drm/nouveau.
+
+------------------------------------------------------------------------------
+
+Files: dispnv50/core507d.c, dispnv50/curs507a.c, dispnv50/dac507d.c,
+dispnv50/disp.c, dispnv50/head.c, dispnv50/head507d.c, dispnv50/head827d.c,
+dispnv50/sor507d.c, nouveau_abi16.c, nouveau_chan.c, nvkm/core/gpuobj.c,
+nvkm/core/intr.c, nvkm/core/ramht.c, nvkm/core/subdev.c,
+nvkm/engine/device/base.c, nvkm/engine/disp/base.c, nvkm/engine/disp/chan.c,
+nvkm/engine/disp/conn.c, nvkm/engine/disp/g84.c, nvkm/engine/disp/nv50.c,
+nvkm/engine/disp/outp.c, nvkm/engine/disp/vga.c, nvkm/engine/dma/user.c,
+nvkm/engine/dma/usernv50.c, nvkm/engine/fifo/base.c, nvkm/engine/fifo/cgrp.c,
+nvkm/engine/fifo/chan.c, nvkm/engine/fifo/chid.c, nvkm/engine/fifo/g84.c,
+nvkm/engine/fifo/nv04.c, nvkm/engine/fifo/nv50.c, nvkm/engine/fifo/runl.c,
+nvkm/engine/fifo/uchan.c, nvkm/engine/gr/ctxnv50.c, nvkm/engine/gr/g84.c,
+nvkm/engine/gr/nv50.c, nvkm/subdev/bar/base.c, nvkm/subdev/bar/g84.c,
+nvkm/subdev/bar/nv50.c, nvkm/subdev/bios/base.c, nvkm/subdev/bios/bit.c,
+nvkm/subdev/bios/conn.c, nvkm/subdev/bios/dcb.c, nvkm/subdev/bios/disp.c,
+nvkm/subdev/bios/gpio.c, nvkm/subdev/bios/i2c.c, nvkm/subdev/bios/image.c,
+nvkm/subdev/bios/init.c, nvkm/subdev/bios/npde.c, nvkm/subdev/bios/pcir.c,
+nvkm/subdev/bios/perf.c, nvkm/subdev/bios/ramcfg.c, nvkm/subdev/bios/shadow.c,
+nvkm/subdev/bios/shadowrom.c, nvkm/subdev/bios/therm.c,
+nvkm/subdev/bus/nv50.c, nvkm/subdev/clk/nv50.c, nvkm/subdev/devinit/base.c,
+nvkm/subdev/devinit/nv50.c, nvkm/subdev/fb/base.c, nvkm/subdev/fb/g84.c,
+nvkm/subdev/fb/nv50.c, nvkm/subdev/fb/ram.c, nvkm/subdev/fb/ramnv50.c,
+nvkm/subdev/fuse/nv50.c, nvkm/subdev/gpio/base.c, nvkm/subdev/gpio/nv50.c,
+nvkm/subdev/i2c/base.c, nvkm/subdev/i2c/bit.c, nvkm/subdev/i2c/busnv50.c,
+nvkm/subdev/instmem/base.c, nvkm/subdev/instmem/nv50.c, nvkm/subdev/mc/base.c,
+nvkm/subdev/mc/g84.c, nvkm/subdev/mc/nv04.c, nvkm/subdev/mc/nv50.c,
+nvkm/subdev/mmu/g84.c, nvkm/subdev/mmu/nv50.c, nvkm/subdev/mmu/vmm.c,
+nvkm/subdev/mmu/vmmnv50.c, nvkm/subdev/pci/base.c, nvkm/subdev/pci/g92.c,
+nvkm/subdev/therm/base.c, nvkm/subdev/therm/fan.c, nvkm/subdev/therm/fanpwm.c,
+nvkm/subdev/therm/g84.c, nvkm/subdev/therm/nv50.c, nvkm/subdev/timer/nv04.c
+
+Copyright 2010 Red Hat Inc.
+Copyright 2011 Red Hat Inc.
+Copyright 2012 Red Hat Inc.
+Copyright 2013 Red Hat Inc.
+Copyright 2014 Red Hat Inc.
+Copyright 2015 Red Hat Inc.
+Copyright 2017 Red Hat Inc.
+Copyright 2018 Red Hat Inc.
+Copyright 2020 Red Hat Inc.
+Copyright 2021 Red Hat Inc.
+Copyright 2009 Marcin Kościelnicki
+Copyright 2012 Nouveau Community
+Copyright 2012 The Nouveau community
+Copyright 2014 Martin Peres
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Files: include/nvhw/class/cl507a.h, include/nvhw/class/cl507c.h,
+include/nvhw/class/cl507d.h, include/nvhw/class/cl827d.h
+
+Copyright (c) 1993-2014, NVIDIA CORPORATION. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Files: nouveau_bios.c, nvkm/subdev/bios/pll.c, nvkm/subdev/clk/pllnv04.c
+
+Copyright 1993-2003 NVIDIA, Corporation
+Copyright 2005-2006 Erik Waling
+Copyright 2006 Stephane Marchesin
+Copyright 2007-2009 Stuart Bennett
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+------------------------------------------------------------------------------
+
+Files: nvkm/core/enum.c, nvkm/subdev/devinit/nv04.c
+
+Copyright (C) 2010 Francisco Jerez.
+Copyright (C) 2010 Nouveau Project
+All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice (including the
+next paragraph) shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE COPYRIGHT OWNER(S) AND/OR ITS SUPPLIERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

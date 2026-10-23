@@ -1,0 +1,16 @@
+# Target game list
+
+Status per title, newest result first. Columns: DX interface the game uses,
+shader level needed, phase it becomes testable, status.
+
+| Game | Interface | Needs | Phase | Status |
+| --- | --- | --- | --- | --- |
+| 3DMark2000 | DX7 | fixed function | 5 | not yet |
+| 3DMark2001 SE | DX8.1 | vs1.1 ps1.1–1.4 | 6 | not yet |
+| 3DMark03 | DX9 | sm2 (+sm1 tests) | 7 | not yet (runs natively on 98 SE) |
+| Far Cry 1.3x | DX9 | sm2/sm3 | 7 | to verify 98 SE support |
+| (DirectDraw title, to choose) | DX7 ddraw | 2D | 3 | not yet |
+| (DX6/7 titles, to choose) | | | 5 | |
+| (DX8 titles, to choose) | | | 6 | |
+
+Not possible without KernelEx (excluded): 3DMark05, 3DMark06.
