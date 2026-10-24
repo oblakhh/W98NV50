@@ -1,0 +1,318 @@
+# Fixed-function program generators
+
+The G92 has no fixed-function hardware, so every draw without a D3D
+shader runs programs generated from the current render state (DESIGN.md,
+"Shader pipeline", "Fixed-function keys", "Emulated D3D features"). This
+file is the contract between the generators, the HAL and the backend.
+
+| File | What |
+| --- | --- |
+| `keys.h` | `struct ffvs_key`, `struct ffps_key`, the D3D state block `struct ff_d3d_state`, D3D state numbers |
+| `ffkeys.c` | `ff_state_init`, `ff_state_set_rs/tss` (DP2 tokens), `ff_build_keys`, `ff_key_hash` |
+| `ffconst.h` | constant layout (`c[]` indices) the HAL fills |
+| `ffvs.c`, `ffps.c` | `sh_build_ffvs`, `sh_build_ffps` (declared in `include/shader.h`) |
+| `ffgen.h` | IR emission helpers shared by the two generators (internal) |
+| `../tests/test_ffkeys.c`, `../tests/test_ff.c` | tests, see "Testing" |
+
+## 1. Flow
+
+```
+DP2 RENDERSTATE / TEXTURESTAGESTATE --ff_state_set_rs/tss--> struct ff_d3d_state
+draw: HAL fills tex_target[], nlights/light_type[], decl, decl_tc_dims[], draw_points, vs_is_ff, ps_is_ff
+ff_build_keys(&state, &vk, &pk, light_order)
+cache lookup by ff_key_hash(key bytes) + memcmp
+miss: sh_build_ffvs(&vk, &m) / sh_build_ffps(&pk, &m) -> validated IR -> backend (like any module)
+constants: HAL writes ffconst.h layout (lights in light_order) and IR_FILE_BUMPENV
+```
+
+`sh_build_ff*` follow the `sh_parse_tokens` contract: `SH_OK` and an
+initialised, validated module (usage computed) the caller frees with
+`ir_module_fini`, or an error with `diag` filled (`SH_ERR_ARG` for a
+malformed key). `m->source` is `IR_SRC_FFVS` / `IR_SRC_FFPS`, version 0.0.
+Either key may be skipped when that stage is programmable
+(`ff_build_keys(s, NULL, &pk, NULL)`).
+
+## 2. I/O semantics
+
+Linkage is by semantic (ir/README.md section 2). Inputs the HAL's vertex
+fetch provides to the vertex program:
+
+| Semantic | Content | Read when |
+| --- | --- | --- |
+| `POSITION0` | object position xyz (w ignored: D3D uses 1, Wine `test_ffp_w`) | not XYZRHW |
+| `POSITIONT0` | screen x, y, z, rhw | XYZRHW |
+| `POSITION1`, `NORMAL1` | second position / normal | tweening |
+| `BLENDWEIGHT0` | weights .x .y .z | 1-3 weights |
+| `BLENDINDICES0` | matrix indices .x .y .z .w: UBYTE4 as unnormalised 0..255, or D3DCOLOR as 0..1 (key says which) | indexed blending |
+| `NORMAL0` | normal xyz | key `normal` |
+| `COLOR0`, `COLOR1` | diffuse, specular as RGBA floats (D3DCOLOR BGRA swizzled by fetch) | key `has_diffuse` / `has_specular` |
+| `PSIZE0` | .x point size | key `point_per_vertex` |
+| `TEXCOORDn` | coordinate set n; missing components are fetch defaults (0, 0, 0, 1) | routed passthru stages |
+
+Vertex program outputs = pixel program inputs:
+
+| Semantic | Written | Content |
+| --- | --- | --- |
+| `POSITION0` | always | clip-space position |
+| `COLOR0` | always | diffuse, saturated (lit, or vertex diffuse, or (1,1,1,1)) |
+| `COLOR1` | always | specular, saturated (lit specular, or vertex specular, or 0) |
+| `TEXCOORDi` | bit i of `tc_out_mask` | coordinates **for texture stage i** (after TEXCOORDINDEX routing, texgen and the texture matrix). Stage i's texture is sampler i. |
+| `FOG0` (`.x`, scalar) | `fog != NONE` | vertex fog: the fog factor f (1 = no fog), saturated; FOGVERTEXMODE NONE / XYZRHW: the input specular alpha; table fog: the depth \|z\| or \|w\| for the pixel stage's table fog |
+| `PSIZE0` (`.x`, scalar) | `point_size` | clamped point size in pixels |
+
+The pixel program writes `COLOR0`. It reads `COLOR0`, `COLOR1` (for
+`D3DTA_SPECULAR`, specular add, `FFPS_FOG_SPECALPHA`), `TEXCOORDi` for
+every sampling stage and `FOG0` for fog other than `SPECALPHA`. A
+programmable vertex shader in front of the FF pixel program provides the
+same semantics (oD0, oD1, oTn, oFog).
+
+## 3. Constants
+
+`ffconst.h` is normative (indices, conventions, formulas for the HAL);
+summary:
+
+| Vertex `c[]` | Content |
+| --- | --- |
+| 0-3 | projection matrix columns |
+| 4, 5 | XYZRHW screen-to-clip scale and offset (incl. the half-pixel shift) |
+| 6 | `D3DRS_AMBIENT` |
+| 7-11 | material diffuse, ambient, specular, emissive, (power) |
+| 12 | vertex fog (end, 1/(end-start), density) |
+| 13 | table-fog depth select (zsel, wsel): affine projection (1, 0), else (0, 1) |
+| 14, 15 | point (size, min, max), point scale (A, B, C, viewport height) |
+| 16 | tween factor |
+| 24-31 | reserved for clip planes (not generated, section 8) |
+| 32-87 | 8 lights x 7 (colours, view-space position, to-light direction, range/attenuation, spot) |
+| 88-119 | texture matrices 0-7, columns |
+| 120 + 8n | WORLDMATRIX(n) * VIEW columns (4) and the normal matrix columns (3), n < 256 |
+
+Total `FFVS_CONST_COUNT` = 2168 vec4 (34.7 KB) when the full blend
+palette is used; non-indexed programs read at most `c[151]`.
+
+| Pixel `c[]` | Content |
+| --- | --- |
+| 0 | `D3DRS_TEXTUREFACTOR` |
+| 1 | `D3DRS_FOGCOLOR` |
+| 2 | table fog (end, 1/(end-start), density) |
+| 3-10 | `D3DTSS_CONSTANT` per stage |
+| `be[2s]`, `be[2s+1]` | `IR_FILE_BUMPENV`: BUMPENVMAT00/01/10/11, (LSCALE, LOFFSET) of stage s |
+
+## 4. Keys
+
+All fields are `u8`; `ff_build_keys` memsets both keys, so hashing the
+bytes is valid (`test_ffkeys.c` checks there are no padding holes).
+Constant-only state never enters a key.
+
+### Vertex key
+
+| Field | From | Canonical rules |
+| --- | --- | --- |
+| `xyzrhw` | FVF `XYZRHW` / decl `POSITIONT` | everything except colours, fog, point size and passthru coordinates is zero |
+| `blend_weights` | `D3DRS_VERTEXBLEND` 1-3 | 0 for DISABLE, 0WEIGHTS, TWEENING |
+| `blend_indexed` | `D3DRS_INDEXEDVERTEXBLENDENABLE` + index type in the decl | only with 1-3 weights or 0WEIGHTS and indices in the decl |
+| `tween`, `tween_normal` | `VERTEXBLEND == TWEENING`, `POSITION1` / `NORMAL1` in the decl | |
+| `normal`, `normalize` | `NORMAL0` in the decl, `D3DRS_NORMALIZENORMALS` | only if lighting with lights, or a texgen needing normals |
+| `lighting` | `D3DRS_LIGHTING` | |
+| `nlights_dir/point/spot` | enabled lights by `D3DLIGHTTYPE` | lighting only; sorted, so light order does not matter |
+| `specular`, `local_viewer` | `D3DRS_SPECULARENABLE`, `D3DRS_LOCALVIEWER` | lighting only; local viewer only with specular |
+| `*_src` | `D3DRS_*MATERIALSOURCE` with `D3DRS_COLORVERTEX` | MATERIAL when COLORVERTEX is off or the colour is missing in the decl; specular source only with specular |
+| `has_diffuse`, `has_specular` | `COLOR0` / `COLOR1` in the decl | only when the program reads them |
+| `fog`, `fog_range` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, `FOGVERTEXMODE`, `RANGEFOGENABLE` | table mode wins (DEPTH); XYZRHW or vertex mode NONE -> SPECALPHA |
+| `point_size`, `point_per_vertex`, `point_scale` | point-list draw, `PSIZE` in decl, `D3DRS_POINTSCALEENABLE` | only for point lists; no scale for XYZRHW |
+| `clip_planes` | `D3DRS_CLIPPLANEENABLE` | recorded, not generated (section 8) |
+| `tc_out_mask` | FF PS: stages that sample; app PS: stages with texgen or a present coordinate set | |
+| `tc_gen[i]`, `tc_src[i]`, `tc_dims[i]` | `D3DTSS_TEXCOORDINDEX` high / low word, components of that set in the decl | src/dims only for passthru; XYZRHW forces passthru |
+| `tc_xform[i]`, `tc_proj[i]` | `D3DTSS_TEXTURETRANSFORMFLAGS` | count 2-4 only (COUNT1 and invalid counts = no transform, Windows behaviour); proj dropped for COUNT4 and XYZRHW |
+
+### Pixel key
+
+| Field | From | Canonical rules |
+| --- | --- | --- |
+| `nstages` | first stage with `COLOROP == DISABLE` | later stages all zero (DX6 rule) |
+| `st[i].cop/carg0-2` | `D3DTSS_COLOROP`, `COLORARG0-2` | unused args 0; op reading a missing texture -> SELECTARG1(CURRENT) (Wine `is_invalid_op`); bump ops keep no args |
+| `st[i].aop/aarg0-2` | `D3DTSS_ALPHAOP`, `ALPHAARG0-2` | 0 = alpha unchanged (DISABLE, or BUMPENVMAP*/PREMODULATE); DOTPRODUCT3 colour op copies itself here; bump stages have none |
+| `st[i].result_temp` | `D3DTSS_RESULTARG == TEMP` | |
+| `st[i].tex` | texture bound to stage i (2D/cube/volume) | only if the stage samples (explicit TEXTURE arg, implicit BLENDTEXTUREALPHA(PM)/bump, or the previous stage is PREMODULATE) |
+| `st[i].proj` | `D3DTTFF_PROJECTED` | only for 2D/volume |
+| `st[i].bump` | previous stage BUMPENVMAP(LUMINANCE) | only if this stage samples |
+| `specular_add` | `D3DRS_SPECULARENABLE` | |
+| `fog` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind | table modes; else FACTOR (FF VS or VS writing oFog) or SPECALPHA |
+
+## 5. Formulas
+
+Sources: the D3D9 SDK pages "Mathematics of Lighting", "Fog Formulas",
+"Texture Coordinate Processing", "D3DTEXTUREOP" (as documented; the SDK
+is not in the repo), Wine's FFP generator (`dlls/wined3d/glsl_shader.c`,
+`utils.c`; read, not copied) and Windows results recorded in Wine's
+`dlls/d3d9/tests/visual.c`. "W:" marks a choice decided by a recorded
+Windows result.
+
+**Transform.** `E = sum_i w_i * ((pos, 1) * WORLD(m_i) * VIEW)`, last
+weight `1 - sum`; `clip = E * PROJ`; normal `n = sum_i w_i * (N * invT(WORLD(m_i)*VIEW))`,
+normalised (zero stays zero) with NORMALIZENORMALS. Tweening:
+`pos = lerp(POSITION0, POSITION1, t)`. Input w is ignored (W: `test_ffp_w`).
+`E` is not divided by `E.w` anywhere (W: `test_fog`, vertex fog uses the
+undivided view z).
+
+**XYZRHW.** `w = rhw != 0 ? 1/rhw : 1`, `clip = ((x,y,z)*scale + offset) * w, w)`.
+
+**Lighting** (per light, view space, `L` towards the light):
+`att = d > Range ? 0 : 1/(a0 + a1 d + a2 d^2)` (point, spot; 1 for directional);
+spot `rho = L . (-spotdir)`: `1` if `rho > cos(Theta/2)`, `0` if
+`rho <= cos(Phi/2)`, else `((rho - cos(Phi/2)) / (cos(Theta/2) - cos(Phi/2)))^Falloff`;
+`ambient += La * att * spot`; with a normal: `diffuse += Ld * sat(N.L) * att * spot`,
+`specular += Ls * (N.H)^Power * att * spot` if `N.L > 0` and `N.H > 0`,
+`H = normalize(L + V)`, `V = normalize(-E)` (LOCALVIEWER) or `(0, 0, -1)`
+(W: `test_specular_lighting`). Output
+`COLOR0 = sat(Ca*(Ga + ambient) + Cd*diffuse + Ce)`, alpha `Cd.a`;
+`COLOR1 = sat(Cs * specular)` (rgba) with SPECULARENABLE, else the vertex
+specular. Lights without a normal only add ambient (Wine).
+
+**Fog.** Vertex fog is evaluated per vertex (W: `test_fog_interpolation`)
+on `d = |E.z|` or `|E.xyz|` (range): LINEAR `(end - d)/(end - start)`
+(everything fogged when start == end), EXP `e^-(d*density)`, EXP2
+`e^-(d*density)^2`, saturated. Table fog: the vertex program passes
+`|z_clip|` (affine projection) or `|w_clip|` (W: `test_fog`; NVIDIA uses
+the vertex output z, GeForce 8+ take abs), XYZRHW passes screen z or
+`1/rhw`; the pixel program applies the same three formulas. Final
+`rgb = f * rgb + (1 - f) * FOGCOLOR`, after specular add.
+
+**Texture coordinates.** Sources: passthru set (its declared components),
+camera-space normal `n`, position `E.xyz`, reflection
+`R = I - 2 (n.I) n` with `I = normalize(E.xyz)`, sphere map
+`R.xy / (2 |R - (0,0,1)|) + 0.5` (W: `test_generated_texcoords`; generated
+coordinates count as 3 components). With COUNT2-4 the source is padded
+with 1 in the first missing component and 0 after it, multiplied by the
+texture matrix, components `>= count` are 0, PROJECTED copies component
+`count - 1` into w. Without a transform the source components are passed
+and the rest is 0 **including w**; PROJECTED copies the last source
+component into w (W: `test_texture_transform_flags`).
+
+**Points.** `size = PSIZE or POINTSIZE`; scaled:
+`Vh * size * sqrt(1/(A + B*d + C*d^2))`, `d = |E|`; clamped to
+`[POINTSIZE_MIN, POINTSIZE_MAX]`.
+
+**Texture stages.** `current = diffuse`, `temp = 0`. Arguments:
+`COMPLEMENT` = `1 - x`, `ALPHAREPLICATE` = `x.aaaa`; the alpha op uses
+the arguments' alpha. Ops (results saturated): SELECTARG1/2 `a1`/`a2`,
+MODULATE(2X/4X) `a1*a2` (x2, x4), ADD `a1+a2`, ADDSIGNED(2X)
+`a1+a2-0.5` (x2), SUBTRACT `a1-a2`, ADDSMOOTH `a1+a2-a1*a2`,
+BLEND{DIFFUSE,TEXTURE,FACTOR,CURRENT}ALPHA `a1*al + a2*(1-al)` (al of
+the diffuse, this stage's texture, TFACTOR, current-before-the-stage),
+BLENDTEXTUREALPHAPM `a1 + a2*(1-tex.a)`, MODULATEALPHA_ADDCOLOR
+`a1 + a1.a*a2`, MODULATECOLOR_ADDALPHA `a1*a2 + a1.a`,
+MODULATEINVALPHA_ADDCOLOR `(1-a1.a)*a2 + a1`, MODULATEINVCOLOR_ADDALPHA
+`(1-a1)*a2 + a1.a`, DOTPRODUCT3 `4*dot3(a1-.5, a2-.5)` into rgba,
+MULTIPLYADD `a1*a2 + a0`, LERP `a0*a1 + (1-a0)*a2`; all W: `texop_test`.
+BUMPENVMAP(LUMINANCE) on stage s: current unchanged; stage s+1 samples at
+`uv + (du*M00 + dv*M10, du*M01 + dv*M11)` (offset times w when
+projected), luminance multiplies that sample by
+`sat(tex_s.z * LSCALE + LOFFSET)` (W: `fixed_function_bumpmap_test`,
+including the clamp). Projected 2D/volume lookups divide by w; cube
+lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
+
+## 6. Decisions where the references disagree
+
+1. **Vertex fog interpolation**: SDK and Windows (Wine `test_fog_interpolation`)
+   evaluate per vertex; Wine's GLSL interpolates the distance and evaluates
+   per pixel. Per vertex.
+2. **Vertex fog depth**: Wine divides the view position by w; Windows
+   (`test_fog`, view `_44 = 2`, marked todo_wine) uses the undivided view z.
+   Undivided. Lighting and texgen use the same undivided `E` (unverified
+   for non-affine view matrices).
+3. **Table fog with an affine projection**: AMD/refrast use pixel z/w
+   (with depth bias), NVIDIA the vertex output z (`test_fog` accepts both).
+   NVIDIA's (this is an NVIDIA card).
+4. **Non-local viewer**: the view vector is `(0, 0, -1)` (towards the
+   camera in D3D view space), as Wine and the Windows results; the SDK
+   formula is often quoted with `(0, 0, 1)`, which would put the eye
+   behind the camera.
+5. **Diffuse `N.L`** is clamped to `[0, 1]` (Wine) where the SDK only
+   drops negative values; equal for unit normals.
+6. **Texture matrix padding / COUNT1**: shader-model padding is
+   `(0, 0, 0, 1)`, Windows FF pads with `1` in the first missing component
+   and treats COUNT1 as no transform (`test_texture_transform_flags`).
+   Windows.
+7. **Bump luminance clamp**: FF clamps the factor (Windows); the ps 1.x
+   `texbeml` path does not (ir/README.md section 14).
+8. **Stage result saturation**: every stage result is clamped to [0, 1]
+   (fixed-point pipeline); Wine leaves SELECT/MODULATE/LERP/BLEND results
+   unclamped, which only differs for signed (V8U8-style) textures read
+   directly.
+9. **PREMODULATE** (interpretation, unverified): Wine does not implement
+   it; the SDK says "modulate this texture stage with the next texture
+   stage". Implemented as `a1 * texture(s+1)`. **Do not advertise
+   `D3DTEXOPCAPS_PREMODULATE`** until checked against Windows.
+10. **Missing texture**: an op that reads `D3DTA_TEXTURE` on a stage
+    without a texture behaves as SELECTARG1(CURRENT) (Wine's rule, derived
+    from Windows behaviour); a bump stage without a texture therefore
+    stops perturbing the next stage.
+11. **Specular alpha** with lighting is `sat(Cs.a * sum(Ls.a * ...))` (Wine);
+    D3D documents nothing and Wine's own test leaves it open.
+
+## 7. Interpretations not covered by a reference result
+
+* Indexed blending with `VERTEXBLEND = DISABLE` is treated as not indexed.
+* D3DCOLOR blend indices: index i is component i after the fetch swizzle.
+* Texgen and texture transforms are ignored for XYZRHW vertices (pass-through).
+* A routed coordinate set missing from the declaration gives (0, 0, 0, 0).
+* Table fog with XYZRHW and screen z interpolates z perspective-correctly
+  (as Wine); exact would need z*w and w interpolated separately.
+* Spot lights with Theta == Phi: the HAL writes 1e30 for the reciprocal.
+* CAMERASPACEREFLECTIONVECTOR ignores LOCALVIEWER (Windows result is for
+  the default LOCALVIEWER = TRUE only).
+
+## 8. Gaps
+
+* **User clip planes**: the IR has no clip-distance semantic. The key
+  records `D3DRS_CLIPPLANEENABLE` and `c[24..31]` is reserved, but nothing
+  is generated. Proposal for the IR owner: append `IR_SEM_CLIPDIST`
+  (scalar, `usage_index` = plane); the vertex program would then write
+  `dp4(E, c[24 + k])` (planes transformed to view space by the HAL).
+* **Table fog behind a programmable vertex shader**: the FF pixel program
+  takes the table-fog depth from FOG0, which an application vertex shader
+  does not write. Needs a fragment depth/w input semantic in the IR (or a
+  vertex-shader epilogue); until then the HAL can only offer vertex fog
+  semantics there.
+* **Fog after a ps < 3.0 pixel shader**: D3D9 applies fixed-function fog
+  after 1.x/2.0 pixel shaders. Not part of these generators: needs an
+  epilogue appended to D3D-front-end modules (same formulas, FOG0 input).
+* **Point sprites**: coordinate replacement (`D3DRS_POINTSPRITEENABLE`) is
+  left to the hardware's point-coordinate replacement on the TEXCOORD
+  interpolants (DESIGN.md "Point sprites"); the pixel key does not see it.
+* **D3DRS_WRAP0-7** (cylindrical texture wrapping) is not emulated.
+* **Pre-DX7 behaviour**: DX6-and-older lighting (different attenuation)
+  and DX5 `TEXTUREMAPBLEND` are not handled; the runtime does T&L for
+  those interfaces and sends TL vertices, and the HAL must map legacy
+  blend states to stage states if it ever receives them.
+* Texture format fix-ups (L6V5U5 luminance in `.z`, V8U8, palettes,
+  missing channels) are assumed to be done by the texture descriptors
+  (TIC swizzle), not by these programs.
+
+## 9. Testing
+
+`tests/test_ffkeys.c`: layout without padding, canonical keys for
+equivalent states (disabled stages, unused arguments, light order,
+lighting-off state, colour sources, fog modes, COUNT1, XYZRHW), the DP2
+setters, rejected malformed keys, 2000 random states generating valid
+programs with no hash collision, and 113 D3D constants compared with
+MinGW's `d3d9types.h`.
+
+`tests/test_ff.c`: `ref_vs`/`ref_ps`, an independent plain-C model of
+section 5 working on the raw D3D state, versus the generated programs in
+the interpreter with constants filled per `ffconst.h`; every light type x
+material source x specular/local viewer, blending/indexed (UBYTE4 and
+D3DCOLOR)/tweening, every fog mode x RHW x projection, every texgen x
+transform count x projection, points, 700 op x argument x modifier cases,
+stage rules, Quake 3 lightmap, DX7 BumpEarth, cube-map reflection, an
+XYZRHW sprite, and 10000 random states. Recorded Windows results ported
+as data from Wine's d3d9 `visual.c`: `test_specular_lighting` (15 cases,
+exact to 0/255), `test_color_vertex` (13 FVF cases), `texop_test` (22
+ops), `fixed_function_bumpmap_test` (8 + 3), `test_fog` (256 cases:
+table x vertex mode x RHW x ortho), `test_generated_texcoords` (4),
+`test_texture_transform_flags` (104 FFP cases).
+
+Provenance: D3D state numbers from MinGW-w64 `d3d9types.h`/`d3d8types.h`/
+`d3dtypes.h`; the Windows results are measured values from Wine's
+LGPL test suite, carried over as numbers with the test set-up re-written
+here, not code.
