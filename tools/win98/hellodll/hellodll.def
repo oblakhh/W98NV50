@@ -1,0 +1,5 @@
+LIBRARY hellodll.dll
+EXPORTS
+    HelloInfo = HelloInfo@4
+    HelloMath = HelloMath@8
+    HelloHeap = HelloHeap@4
