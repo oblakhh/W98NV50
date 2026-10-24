@@ -524,7 +524,8 @@ static void lower_macro(struct lw *w, const struct ir_inst *in)
     }
     case IR_OP_LIT: {
         /* (1, max(x, 0), x > 0 && y > 0 ? y^clamp(w, +-127.9961) : 0, 1) */
-        struct val sx = src(w, in, 0, 0);
+        struct val sx;
+        if (mask & 6) sx = src(w, in, 0, 0);     /* positions read: ir_src_positions */
         if (mask & 1) r[0] = immbits(w, 0x3f800000u);
         if (mask & 2) r[1] = op2(w, LOP_MAX, sx, imm(w, 0.0f));
         if (mask & 4) {
@@ -588,8 +589,8 @@ static void lower_tex(struct lw *w, const struct ir_inst *in)
     if (in->op == IR_OP_TXD) { fail(w, SH_ERR_UNSUPPORTED, "texture with gradients"); return; }
     if (in->sampler >= 16) { fail(w, SH_ERR_IR, "sampler index"); return; }
     n = (target == IR_TEX_CUBE || target == IR_TEX_3D) ? 3 : 2;
-    for (k = 0; k < n; k++) co[k] = src(w, in, 0, k);
-    if (target == IR_TEX_1D) co[1] = imm(w, 0.0f);       /* 1D = 2D at v = 0 (README section 6) */
+    for (k = 0; k < n; k++) co[k] = (target == IR_TEX_1D && k == 1) ? imm(w, 0.0f) : src(w, in, 0, k);
+    /* 1D = 2D at v = 0 (README section 6) */
     if (in->op == IR_OP_TEX && (in->flags & IR_INSTF_TEX_PROJ)) {
         s32 q = op1(w, LOP_RCP, src(w, in, 0, 3));
         for (k = 0; k < n; k++) {
@@ -714,10 +715,16 @@ static void lower_inst(struct lw *w, const struct ir_inst *in)
         break;
     }
     switch (oi->kind) {
-    case IR_OPK_COMPONENT:
+    case IR_OPK_COMPONENT: {
+        /* all sources are read before the destination is written (README
+         * section 5): compute every component, then write */
+        s32 res[4];
         for (c = 0; c < 4 && !w->err; c++)
-            if (in->dst.mask & (1u << c)) put(w, in, c, comp_op(w, in, c));
+            if (in->dst.mask & (1u << c)) res[c] = comp_op(w, in, c);
+        for (c = 0; c < 4 && !w->err; c++)
+            if (in->dst.mask & (1u << c)) put(w, in, c, res[c]);
         return;
+    }
     case IR_OPK_DOT:
         if (in->op == IR_OP_DP2ADD) r = op2(w, LOP_ADD, V(dot(w, in, 0, 1, 2)), src(w, in, 2, 0));
         else r = dot(w, in, 0, 1, in->op == IR_OP_DP3 ? 3 : 4);
@@ -730,7 +737,14 @@ static void lower_inst(struct lw *w, const struct ir_inst *in)
         case IR_OP_RSQ: x.abs = 1; x.neg = 0; r = op1(w, LOP_RSQ, x); break;     /* 1/sqrt(|x|) */
         case IR_OP_EX2: r = ex2(w, x); break;
         case IR_OP_LG2: x.abs = 1; x.neg = 0; r = op1(w, LOP_LG2, x); break;     /* log2(|x|) */
-        case IR_OP_POW: r = power(w, x, src(w, in, 1, 0)); break;
+        case IR_OP_POW: {
+            /* ex2(y * lg2|x|) is NaN for y = 0 and |x| = 0 or inf; powf
+             * (the interpreter) gives 1 */
+            struct val y = src(w, in, 1, 0);
+            r = power(w, x, y);
+            r = sel(w, NV50_CC_E, y, imm(w, 0.0f), imm(w, 1.0f), V(r));
+            break;
+        }
         default: fail(w, SH_ERR_UNSUPPORTED, "scalar opcode"); return;
         }
         for (c = 0; c < 4; c++) if (in->dst.mask & (1u << c)) put(w, in, c, r);

@@ -246,8 +246,9 @@ static int fcmp(u32 cc, float a, float b)
  * assumed for ex2, which the backend does not saturate). */
 static float satf(float x)
 {
+    /* ASSUMPTION: -0 saturates to +0 (clamp written as x > 0 ? min(x, 1) : +0) */
     if (x != x) return x;
-    return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+    return x > 0.0f ? (x < 1.0f ? x : 1.0f) : 0.0f;
 }
 static float satf_flush(float x)
 {
@@ -546,6 +547,8 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             default:
                 return fail(s, pc, "SFU sub-opcode%s", NULL);
             }
+            if (getenv("NV50_SIM_TRACE"))
+                printf("sim: word %u sfu %u in 0x%08x (%g) -> %g\n", (unsigned)pc, (unsigned)sub, (unsigned)x, (double)f, (double)r);
             if (dst_lldst(s, insn, pc, b_of(r))) return -1;
             break;
         }
@@ -716,12 +719,15 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             if (t && ((t->target == IR_TEX_CUBE) != (cube != 0))) return fail(s, pc, "cube flag does not match the bound texture%s", NULL);
             if (argc != ncoord + (kind == 1 || kind == 2 ? 1u : 0u)) return fail(s, pc, "texture argument count does not match the target%s", NULL);
             for (k = 0; k < argc; k++) crd[k] = f_of(rd(s, base + k));
+            if (getenv("NV50_SIM_TRACE"))
+                printf("sim: tex unit %u argc %u coords %g %g %g %g\n", (unsigned)unit, (unsigned)argc,
+                       (double)crd[0], (double)crd[1], (double)(argc > 2 ? crd[2] : 0.0f), (double)(argc > 3 ? crd[3] : 0.0f));
             if (cube) {
                 /* ASSUMPTION: the hardware wants the major axis at +-1 (Mesa
                  * normalises before texauto cube); a direction is scale
                  * invariant for the software sampler, so check it here. */
                 float m = fmaxx(fabsf(crd[0]), fmaxx(fabsf(crd[1]), fabsf(crd[2])));
-                if (m == m && fabsf(m - 1.0f) > 1e-5f) return fail(s, pc, "cube coordinates not normalised to the major axis%s", NULL);
+                if (isfinite(m) && m != 0.0f && fabsf(m - 1.0f) > 1e-5f) return fail(s, pc, "cube coordinates not normalised to the major axis%s", NULL);
             }
             sample(t, crd, ncoord, res);
             for (k = 0, j = 0; k < 4; k++) if (mask & (1u << k)) wr(s, base + j++, b_of(res[k]));

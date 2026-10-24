@@ -5,6 +5,31 @@
 #include "backend/nv50/nv50.h"
 #include <stdlib.h>
 #include <string.h>
+#if defined(NV50_HOST_LINUX)
+#include <stdio.h>
+/* NV50_LIR=1 in the environment prints the LIR after optimisation and RA
+ * (Linux test builds only) */
+static void debug_lir(const struct nv50_lir *L)
+{
+    u32 i;
+    char buf[256];
+    if (!getenv("NV50_LIR")) return;
+    for (i = 0; i < L->ninst; i++) {
+        const struct nv50_inst *in = &L->insts[i];
+        u32 k, n;
+        s32 t[8];
+        nv50_lir_print_inst(L, in, buf, sizeof buf);
+        printf("  %3u  %s   ;", (unsigned)i, buf);
+        n = nv50_inst_defs(L, in, t, 8);
+        for (k = 0; k < n; k++) printf(" v%d=$r%d", (int)t[k], (int)L->vregs[t[k]].phys);
+        n = nv50_inst_uses(L, in, t, 8);
+        for (k = 0; k < n; k++) printf(" v%d@$r%d", (int)t[k], (int)L->vregs[t[k]].phys);
+        printf("\n");
+    }
+}
+#else
+#define debug_lir(L) ((void)0)
+#endif
 
 int sh_nv50_compile(const struct sh_ir_module *m, struct sh_program *out, struct sh_diag *diag)
 {
@@ -25,6 +50,7 @@ int sh_nv50_compile(const struct sh_ir_module *m, struct sh_program *out, struct
     if (!r) {
         nv50_opt(&L);
         r = nv50_ra(&L, &gpr, diag);
+        if (!r) debug_lir(&L);
     }
     if (!r) r = nv50_emit(&L, &out->code, &out->code_words, diag);
     nv50_lir_fini(&L);
