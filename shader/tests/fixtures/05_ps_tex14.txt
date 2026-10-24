@@ -1,0 +1,306 @@
+# ps_1_4: texld / texcrd / texkill / texdepth / bem / phase.
+# Same "quad" texture as 04_ps_tex13.txt:
+#   (0,0) red  (1,0) green  (0,1) blue  (1,1) (1,1,1,0.5)
+
+=== texld r0, t0
+asm:
+    ps_1_4
+    texld r0, t0
+.
+tex 0 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 0.75 0.25 0 1
+expect oC0 = 0 1 0 1                    ; sampler 0 at texcoord 0: green
+
+=== texld decouples sampler and coordinate set
+asm:
+    ps_1_4
+    texld r1, t0
+    mov r0, r1
+.
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 0.25 0.75 0 1
+expect oC0 = 0 0 1 1                    ; sampler 1 (destination register number) with texcoord 0: blue
+
+=== texld _dw projects by w
+asm:
+    ps_1_4
+    texld r0, t0_dw.xyw
+.
+tex 0 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 1.5 0.5 9 2
+expect oC0 = 0 1 0 1                    ; (1.5/2, 0.5/2) = (0.75, 0.25)
+
+=== texld _dz projects by z
+asm:
+    ps_1_4
+    texld r0, t0_dz.xyz
+.
+tex 0 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 1.5 0.5 2 9
+expect oC0 = 0 1 0 1                    ; (1.5/2, 0.5/2) = (0.75, 0.25)
+
+=== texcrd copies the coordinate unclamped
+asm:
+    ps_1_4
+    texcrd r0.rgb, t0
+.
+t0 = 2.5 -3 0.5 7
+expect oC0.xyz = 2.5 -3 0.5             ; texcrd does not clamp (Wine shader_glsl_texcoord, 1.4 branch)
+
+=== texcrd _dw
+asm:
+    ps_1_4
+    texcrd r0.rgb, t0_dw.xyw
+.
+t0 = 1 2 9 4
+expect oC0.xyz = 0.25 0.5 1             ; (x/w, y/w, w/w)
+
+=== texcrd _dz
+asm:
+    ps_1_4
+    texcrd r0.rgb, t0_dz.xyz
+.
+t0 = 1 2 4 9
+expect oC0.xyz = 0.25 0.5 1             ; (x/z, y/z, z/z)
+
+=== dependent read through phase
+asm:
+    ps_1_4
+    texcrd r0.rgb, t0
+    add r0.rg, r0, c0
+    phase
+    texld r1, r0
+    mov r0, r1
+.
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 0.25 0.25 0 0
+c0 = 0.5 0 0 0
+expect oC0 = 0 1 0 1                    ; phase-1 arithmetic gives (0.75, 0.25); phase-2 texld samples sampler 1 there
+
+=== bem then dependent texld
+asm:
+    ps_1_4
+    texld r0, t0
+    texcrd r1.rgb, t1
+    bem r1.rg, r1, r0
+    phase
+    texld r1, r1
+    mov r0, r1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 0 1 -1 0
+t1 = 0.1 0.1 0 1
+expect oC0 = 0 1 0 1                    ; r = (0.1 + 0*0.25 - 1*-0.5, 0.1 + 1*0.25 + 0*-0.5) = (0.6, 0.35): green
+
+=== bem result values
+asm:
+    ps_1_4
+    bem r2.rg, c0, c1
+    phase
+    mov r0, r2
+.
+bumpenv 2 = 0.5 0.25 -0.5 1
+c0 = 0.25 0.5 0 0
+c1 = 0.5 0.25 0 0
+expect oC0.xy = 0.375 0.875             ; x = 0.25 + 0.5*0.5 + (-0.5)*0.25; y = 0.5 + 0.25*0.5 + 1*0.25
+
+=== texdepth divides r5.r by r5.g
+asm:
+    ps_1_4
+    texcrd r5.rgb, t0
+    texdepth r5
+    mov r0, c0
+.
+t0 = 0.25 0.5 0 0
+c0 = 1 1 1 1
+expect oDepth.x = 0.5                   ; 0.25 / 0.5
+
+=== texdepth with g = 0 gives 1
+asm:
+    ps_1_4
+    texcrd r5.rgb, t0
+    texdepth r5
+    mov r0, c0
+.
+t0 = 0.75 0 0 0
+expect oDepth.x = 1                     ; SDK: r5.g = 0 -> 1.0
+
+=== texdepth of two negatives
+asm:
+    ps_1_4
+    texcrd r5.rgb, t0
+    texdepth r5
+    mov r0, c0
+.
+t0 = -0.25 -0.5 0 0
+expect oDepth.x = 0.5                   ; -0.25 / -0.5 (Wine glsl_shader.c texdepth test note)
+
+=== texdepth clamps r5.g to 1
+asm:
+    ps_1_4
+    texcrd r5.rgb, t0
+    texdepth r5
+    mov r0, c0
+.
+t0 = 0.5 2 0 0
+expect oDepth.x = 0.5                   ; 0.5 / min(2, 1) (Wine: "r5.y is clamped to 1.0")
+
+=== texkill on an r register in phase 2
+asm:
+    ps_1_4
+    texcrd r0.rgb, t0
+    texkill r0
+.
+t0 = 0.5 -0.125 0.5 1
+expect discard                          ; r0.y < 0
+
+=== texkill on a texture coordinate
+asm:
+    ps_1_4
+    texkill t1
+    mov r0, c0
+.
+t1 = 0.5 0.5 0.25 -3
+expect nodiscard                        ; only xyz tested; w = -3 ignored
+
+=== texkill t# fires
+asm:
+    ps_1_4
+    texkill t1
+    mov r0, c0
+.
+t1 = -1 0 0 0
+expect discard                          ; x < 0
+
+=== colour inputs in phase 2
+asm:
+    ps_1_4
+    texcrd r1.rgb, t0
+    phase
+    mul r0, v0, c0
+.
+v0 = 0.5 0.5 0.5 1
+c0 = 0.5 1 0.25 1
+expect oC0 = 0.25 0.5 0.125 1           ; v# is available after the phase instruction
+
+=== ps_1_4 without phase is all phase 2
+asm:
+    ps_1_4
+    texld r0, t0
+    mul r0, r0, v0
+.
+tex 0 2d 1x1 point wrap = 0.5 0.5 0.5 0.5
+t0 = 0.5 0.5 0 0
+v0 = 1 0.5 0 1
+expect oC0 = 0.5 0.25 0 0.5             ; v0 usable; texld result times colour
+
+=== texld result is not range clamped, arithmetic is
+asm:
+    ps_1_4
+    texld r0, t0
+    add r0, r0, r0
+.
+tex 0 2d 1x1 point wrap = 5 1 0 -2
+t0 = 0.5 0.5 0 0
+expect oC0 = 8 2 0 -4                   ; float texel 5 kept by texld; 10 clamped to 8 by add
+
+=== r register as coordinate in phase 1
+asm:
+    ps_1_4
+    texcrd r0.rgb, t0
+    texld r1, r0
+    phase
+    mov r0, r1
+.
+expect error RULE "in phase 1"          ; dependent reads only after the phase instruction
+
+=== colour input in phase 1
+asm:
+    ps_1_4
+    mov r0, v0
+    phase
+    texld r1, t0
+.
+expect error RULE "not available in phase 1"  ; v# only in phase 2
+
+=== second phase instruction
+asm:
+    ps_1_4
+    phase
+    phase
+.
+expect error RULE "second phase"        ; one phase marker at most
+
+=== bem without phase
+asm:
+    ps_1_4
+    bem r1.rg, c0, c1
+.
+expect error RULE "only allowed in phase 1"  ; no phase marker: the whole shader is phase 2
+
+=== bem must write .rg
+asm:
+    ps_1_4
+    bem r1, c0, c1
+    phase
+.
+expect error RULE "r#.rg only"          ; bem destination mask is .rg
+
+=== texdepth on r4
+asm:
+    ps_1_4
+    texdepth r4
+.
+expect error REGISTER "r5 only"         ; texdepth operates on r5
+
+=== texdepth in phase 1
+asm:
+    ps_1_4
+    texdepth r5
+    phase
+.
+expect error RULE "only allowed in phase 2"  ; depth comes from the last phase
+
+=== t register in ps_1_4 arithmetic
+asm:
+    ps_1_4
+    mov r0, t0
+.
+expect error REGISTER "can only be read by texld"  ; 1.4 t# are coordinate inputs
+
+=== texbem is not ps_1_4
+asm:
+    ps_1_4
+    texbem t1, t0
+.
+expect error OPCODE "texbem is not available in ps_1_4"  ; replaced by bem
+
+=== texld after arithmetic in the same phase
+asm:
+    ps_1_4
+    mov r0, c0
+    texld r1, t0
+.
+expect error RULE "after arithmetic in the same phase"  ; tex ops lead each phase
+
+=== _dz on an arithmetic source
+asm:
+    ps_1_4
+    mov r0, c0_dz
+.
+expect error MODIFIER "_dz/_dw only"    ; projection modifiers belong to texld/texcrd
+
+=== r6 does not exist
+asm:
+    ps_1_4
+    mov r6, c0
+.
+expect error REGISTER "r6 out of range" ; r0-r5 in ps_1_4
+
+=== t6 does not exist
+asm:
+    ps_1_4
+    texld r0, t6
+.
+expect error REGISTER "t6 out of range" ; t0-t5 in ps_1_4

@@ -1,0 +1,478 @@
+# vs_1_0 / vs_1_1 instructions. Scalar instructions (rcp, rsq, exp, log,
+# expp, logp) read the last swizzle component, .w by default; Wine's d3d8
+# test_scalar_instructions checks exactly this on Windows (c0 = (0.25, 0.5,
+# 1, 2) gives rcp 0x80, rsq 0xb4, exp->rcp 0x40, log 0xff, logp 0xff).
+# Expected transcendental values computed with Python's math module.
+
+=== mov to oPos
+asm:
+    vs_1_1
+    mov oPos, v0
+.
+v0 = 1 -2 0.5 1
+expect oPos = 1 -2 0.5 1                ; plain copy, vertex registers are not range clamped
+
+=== vs_1_0 is accepted
+asm:
+    vs.1.0
+    mov oPos, v0
+    mov oD0, v1
+.
+v0 = 1 2 3 4
+v1 = 0.5 0.25 0 1
+expect oPos = 1 2 3 4                   ; Wine d3d8 fog_with_shader_test uses vs.1.0
+expect oD0 = 0.5 0.25 0 1               ; diffuse passes through
+
+=== add sub mul mad
+asm:
+    vs_1_1
+    add r0, v0, c0
+    sub r1, v0, c0
+    mul r2, r0, r1
+    mad oPos, r2, c1, v0
+.
+v0 = 3 2 1 0
+c0 = 1 1 1 1
+c1 = 2 2 2 2
+expect oPos = 19 8 1 -2                 ; r2 = v0^2 - 1 = (8,3,0,-1); 2*r2 + v0
+
+=== scalar ops read .w by default (Wine scalar test)
+asm:
+    vs_1_1
+    mov oPos, v0
+    rcp r0, c0
+    rsq r1, c0
+    exp r2, c0
+    log r3, c0
+    mov oT0, r0
+    mov oT1, r1
+    mov oT2, r2
+    mov oT3, r3
+.
+c0 = 0.25 0.5 1 2
+expect oT0 = 0.5 0.5 0.5 0.5            ; rcp(c0.w = 2) replicated
+expect oT1 = 0.70710678 0.70710678 0.70710678 0.70710678  ; 1/sqrt(2)
+expect oT2 = 4 4 4 4                    ; 2^2, full precision exp replicated
+expect oT3 = 1 1 1 1                    ; log2(2)
+
+=== scalar op with replicate swizzle
+asm:
+    vs_1_1
+    mov oPos, v0
+    rcp oT0, c0.x
+    rsq oT1, c0.y
+.
+c0 = 0.25 -4 1 2
+expect oT0 = 4 4 4 4                    ; 1 / 0.25
+expect oT1 = 0.5 0.5 0.5 0.5            ; rsq uses |x|: 1/sqrt(4)
+
+=== scalar op with a full swizzle uses its last component
+asm:
+    vs_1_1
+    mov oPos, v0
+    rcp oT0, c0.wzyx
+.
+c0 = 0.25 0.5 1 2
+expect oT0 = 4 4 4 4                    ; swizzle position w selects c0.x = 0.25
+
+=== exp and log full precision
+asm:
+    vs_1_1
+    mov oPos, v0
+    exp oT0, c0.x
+    log oT1, c0.y
+.
+c0 = 0.5 -8 0 0
+expect oT0 = 1.41421356 1.41421356 1.41421356 1.41421356  ; 2^0.5
+expect oT1 = 3 3 3 3                    ; log2(|-8|)
+
+=== expp partial precision layout
+asm:
+    vs_1_1
+    mov oPos, v0
+    expp oT0, c0.x
+    expp oT1, c0.y
+.
+c0 = 2.5 -1.5 0 0
+expect oT0 = 4 0.5 5.65685425 1         ; (2^floor(x), x - floor(x), 2^x, 1)
+expect oT1 = 0.25 0.5 0.353553391 1     ; floor(-1.5) = -2: (0.25, 0.5, 2^-1.5, 1)
+
+=== logp partial precision layout
+asm:
+    vs_1_1
+    mov oPos, v0
+    logp oT0, c0.x
+    logp oT1, c0.y
+.
+c0 = 6 -0.375 0 0
+expect oT0 = 2 1.5 2.5849625 1          ; 6 = 1.5 * 2^2: (exponent, mantissa, log2 6, 1)
+expect oT1 = -2 1.5 -1.4150375 1        ; |-0.375| = 1.5 * 2^-2
+
+=== logp of .w gives white (Wine logp_test)
+asm:
+    vs_1_1
+    mov oPos, v0
+    logp oD0, c0
+.
+c0 = 0.25 0.5 1 2
+expect oD0.xyz = 1 1 1                  ; (exponent 1, mantissa 1, log2 2 = 1); the .x driver bug would give (0, 1, 0)
+
+=== lit
+asm:
+    vs_1_1
+    mov oPos, v0
+    lit oT0, c0
+    lit oT1, c1
+    lit oT2, c2
+.
+c0 = 0.5 0.25 9 2
+c1 = -0.5 0.25 9 2
+c2 = 0.5 -0.25 9 2
+expect oT0 = 1 0.5 0.0625 1             ; (1, x, y^w, 1) with x, y > 0
+expect oT1 = 1 0 0 1                    ; x <= 0: no diffuse, no specular
+expect oT2 = 1 0.5 0 1                  ; y <= 0: no specular
+
+=== lit clamps the power to 127.9961
+asm:
+    vs_1_1
+    mov oPos, v0
+    lit oT0, c0
+.
+c0 = 1 2 0 200
+tol 1e-4
+expect oT0 = 1 1 3.39363736e38 1        ; 2^127.9961 (SDK lit pseudo-code MAXPOWER) instead of 2^200 = inf
+
+=== dst
+asm:
+    vs_1_1
+    mov oPos, v0
+    dst oT0, c0, c1
+.
+c0 = 9 2 3 9
+c1 = 9 4 9 5
+expect oT0 = 1 8 3 5                    ; (1, s0.y*s1.y, s0.z, s1.w)
+
+=== frc
+asm:
+    vs_1_1
+    mov oPos, v0
+    frc oT0, c0
+.
+c0 = 1.25 -0.25 3 -2.75
+expect oT0 = 0.25 0.75 0 0.25           ; x - floor(x)
+
+=== min max
+asm:
+    vs_1_1
+    mov oPos, v0
+    min oT0, c0, c1
+    max oT1, c0, c1
+.
+c0 = 1 -2 3 0
+c1 = 2 -3 3 -0.5
+expect oT0 = 1 -3 3 -0.5                ; component-wise minimum
+expect oT1 = 2 -2 3 0                   ; component-wise maximum
+
+=== slt sge
+asm:
+    vs_1_1
+    mov oPos, v0
+    slt oT0, c0, c1
+    sge oT1, c0, c1
+.
+c0 = 0.5 1 -1 2
+c1 = 1 1 -2 1
+expect oT0 = 1 0 0 0                    ; 0.5<1, 1<1 false, -1<-2 false, 2<1 false
+expect oT1 = 0 1 1 1                    ; complement of slt (no NaNs here)
+
+=== dp3 dp4
+asm:
+    vs_1_1
+    mov oPos, v0
+    dp3 oT0, c0, c1
+    dp4 oT1, c0, c1
+.
+c0 = 1 2 3 4
+c1 = 5 6 7 8
+expect oT0 = 38 38 38 38                ; 5 + 12 + 21
+expect oT1 = 70 70 70 70                ; 38 + 32
+
+=== m4x3 m3x4 m3x3 m3x2
+asm:
+    vs_1_1
+    mov oPos, v0
+    m4x3 r0.xyz, v0, c0
+    mov r0.w, c9.x
+    mov oT0, r0
+    m3x4 oT1, v0, c0
+    m3x3 oT2.xyz, v0, c0
+    m3x2 oT3.xy, v0, c0
+.
+v0 = 1 2 3 4
+c0 = 1 0 0 1
+c1 = 0 1 0 2
+c2 = 0 0 1 3
+c3 = 1 1 1 1
+c9 = 7 7 7 7
+expect oT0 = 5 10 15 7                  ; rows dp4: 1+4, 2+8, 3+12
+expect oT1 = 1 2 3 6                    ; rows dp3: 1, 2, 3, 1+2+3
+expect oT2.xyz = 1 2 3                  ; three dp3 rows
+expect oT3.xy = 1 2                     ; two dp3 rows
+
+=== m4x4 with destination aliasing its source
+asm:
+    vs_1_1
+    mov r0, v0
+    m4x4 r0, r0, c0
+    mov oPos, r0
+.
+v0 = 1 2 3 4
+c0 = 0 1 0 0
+c1 = 1 0 0 0
+c2 = 0 0 0 1
+c3 = 0 0 1 0
+expect oPos = 2 1 4 3                   ; swaps components; every row must read the original r0
+
+=== matrix rows through a0
+asm:
+    vs_1_1
+    mov a0.x, c0.x
+    m4x4 oPos, v0, c[a0.x + 4]
+.
+v0 = 1 1 1 1
+c0 = 2 0 0 0
+c6 = 1 0 0 0
+c7 = 0 2 0 0
+c8 = 0 0 3 0
+c9 = 0 0 0 4
+expect oPos = 1 2 3 4                   ; a0.x = 2: rows c6..c9
+
+=== mov a0.x floors (positive)
+asm:
+    vs_1_1
+    mov a0.x, c0.x
+    mov oPos, c[a0.x + 3]
+.
+c0 = 2.7 0 0 0
+c5 = 5 5 5 5
+c6 = 6 6 6 6
+expect oPos = 5 5 5 5                   ; floor(2.7) = 2 -> c5 (vs_1_1 rounding, Wine shader_glsl_mov)
+
+=== mov a0.x floors (negative)
+asm:
+    vs_1_1
+    mov a0.x, c0.x
+    mov oPos, c[a0.x + 3]
+.
+c0 = -0.5 0 0 0
+c2 = 2 2 2 2
+c3 = 3 3 3 3
+expect oPos = 2 2 2 2                   ; floor(-0.5) = -1 -> c2; round-to-nearest would give c3
+
+=== a0 at 1.999 is 1
+asm:
+    vs_1_1
+    mov a0.x, c0.x
+    mov oPos, c[a0.x]
+.
+c0 = 1.999 0 0 0
+c1 = 1 1 1 1
+expect oPos = 1 1 1 1                   ; floor, not round
+
+=== relative read out of range is zero
+asm:
+    vs_1_1
+    mov a0.x, c0.x
+    add oPos, c[a0.x + 10], c1
+.
+c0 = 300 0 0 0
+c1 = 1 2 3 4
+expect oPos = 1 2 3 4                   ; c310 does not exist: reads (0,0,0,0) (implementation-defined, README)
+
+=== relative read of a def'd constant
+asm:
+    vs_1_1
+    def c20, 1, 2, 3, 4
+    mov a0.x, c0.x
+    mov oPos, c[a0.x + 18]
+.
+c0 = 2 0 0 0
+expect oPos = 1 2 3 4                   ; def values are visible to relative reads
+
+=== diffuse output is clamped to [0,1]
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oD0, c0
+    mov oD1, c1
+.
+c0 = 2 -1 0.5 1.5
+c1 = -0.25 0.25 1 3
+expect oD0 = 1 0 0.5 1                  ; colour outputs saturate
+expect oD1 = 0 0.25 1 1                 ; specular too
+
+=== texture coordinate outputs are not clamped
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oT7, c0
+.
+c0 = 2 -1 0.5 100
+expect oT7 = 2 -1 0.5 100               ; oT# pass any value
+
+=== fog and point size outputs
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oFog, c0.y
+    mov oPts, c0.z
+.
+c0 = 1 0.25 4 9
+expect oFog.x = 0.25                    ; fog factor from .x of the written value
+expect oPts.x = 4                       ; point size
+
+=== uninitialised temp reads zero
+asm:
+    vs_1_1
+    add oPos, r3, c0
+.
+c0 = 1 2 3 4
+expect oPos = 1 2 3 4                   ; front end zero-initialises r3
+
+=== a0 read before written is zero
+asm:
+    vs_1_1
+    mov oPos, c[a0.x + 1]
+.
+c1 = 7 7 7 7
+expect oPos = 7 7 7 7                   ; a0 zero-initialised: c[0 + 1]
+
+=== dcl maps v# to semantics
+asm:
+    vs_1_1
+    dcl_position v0
+    dcl_texcoord0 v3
+    mov oPos, v0
+    mov oT0, v3
+.
+v0 = 1 2 3 1
+v3 = 0.5 0.25 0 0
+expect oPos = 1 2 3 1                   ; dcl_position input
+expect oT0 = 0.5 0.25 0 0               ; dcl_texcoord0 input in v3
+
+=== partial destination masks
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov r0.xz, c0
+    mov r0.yw, c1
+    mov oT0, r0
+.
+c0 = 1 2 3 4
+c1 = 5 6 7 8
+expect oT0 = 1 6 3 8                    ; xz from c0, yw from c1
+
+=== lrp is not vs_1_1
+asm:
+    vs_1_1
+    lrp oPos, c0, c1, c2
+.
+expect error OPCODE "lrp is not available in vs_1_1"  ; vs_1_1 instruction list has no lrp
+
+=== saturate is not vs_1_1
+asm:
+    vs_1_1
+    mov_sat oPos, c0
+.
+expect error MODIFIER "_sat is not available in vs_1_x"  ; result modifiers are ps only
+
+=== bx2 is not vs_1_1
+asm:
+    vs_1_1
+    mov oPos, c0_bx2
+.
+expect error MODIFIER "not allowed in vs_1_x"  ; vs sources take negation only
+
+=== result shift is not vs_1_1
+asm:
+    vs_1_1
+    mov_x2 oPos, c0
+.
+expect error MODIFIER "result shift in a vertex shader"  ; ps only
+
+=== r12 does not exist
+asm:
+    vs_1_1
+    mov r12, c0
+    mov oPos, c0
+.
+expect error REGISTER "r12 out of range" ; r0-r11
+
+=== v16 does not exist
+asm:
+    vs_1_1
+    mov oPos, v16
+.
+expect error REGISTER "v16 out of range" ; v0-v15
+
+=== constant beyond the configured count
+asm:
+    vs_1_1
+    mov oPos, c96
+.
+opt vsconst 96
+expect error REGISTER "c96 out of range" ; vs_max_const = 96 allows c0-c95
+
+=== relative addressing on an input
+asm:
+    vs_1_1
+    mov oPos, v[a0.x]
+.
+expect error REGISTER "only c# in vs_1_x" ; vs_1_1 relative addressing is for constants
+
+=== a0.y is not writable in vs_1_1
+asm:
+    vs_1_1
+    mov a0.y, c0
+    mov oPos, c0
+.
+expect error RULE "writes a0.x only"    ; one address component in 1.x
+
+=== oPos must be written
+asm:
+    vs_1_1
+    mov oD0, c0
+.
+expect error RULE "does not write oPos" ; the rasterizer needs a position
+
+=== v# declared twice
+asm:
+    vs_1_1
+    dcl_position v0
+    dcl_normal v0
+    mov oPos, v0
+.
+expect error RULE "declared twice"      ; one semantic per register
+
+=== undeclared input when dcl is used
+asm:
+    vs_1_1
+    dcl_position v0
+    mov oPos, v0
+    mov oT0, v1
+.
+expect error RULE "v1 read but not declared"  ; DX9-style shaders declare every input
+
+=== ps register in a vertex shader
+asm:
+    vs_1_1
+    mov oPos, t0
+.
+expect error REGISTER "cannot be a vs_1_x source"  ; register type 3 is a0 in a vs, not readable
+
+=== texture instruction in a vertex shader
+asm:
+    vs_1_1
+    tex t0
+.
+expect error OPCODE "tex is not available in vs_1_1"  ; ps only
