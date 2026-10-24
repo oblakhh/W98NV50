@@ -29,18 +29,19 @@
 #define NV50CORE_GR_CTXPROG_H
 
 #include "nv50core/types.h"
+#include "hw/nv50_regs.h"
 
 /* Inputs the program was generated for. */
 #define NV92_CTXPROG_CHIPSET      0x92u
-#define NV92_CTXPROG_UNITS_REG    0x001540u   /* PBUS HWUNITS_0, nvkm_rd32(device, 0x1540) */
+#define NV92_CTXPROG_UNITS_REG    NV_PBUS_HWUNITS_0        /* 0x001540, nvkm_rd32(device, 0x1540) */
 #define NV92_CTXPROG_UNITS_1540   0x030f00ffu   /* expected full G92, unverified on hardware */
 #define NV92_CTXPROG_UNITS_MASK   0x03ff03ffu   /* bits of 0x1540 that change the output */
 
 /* Program. */
 #define NV92_CTXPROG_MAX          512u         /* PGRAPH ctxprog code RAM, nv50_grctx_init .ctxprog_max */
 #define NV92_CTXPROG_LEN          259u
-#define NV92_CTXPROG_UPLOAD_INDEX 0x400324u   /* write 0 first: code upload index */
-#define NV92_CTXPROG_UPLOAD_DATA  0x400328u   /* then each word, index auto-increments */
+#define NV92_CTXPROG_UPLOAD_INDEX NV_PGRAPH_CTXCTL_INDEX   /* 0x400324: write 0 first, code upload index */
+#define NV92_CTXPROG_UPLOAD_DATA  NV_PGRAPH_CTXCTL_DATA    /* 0x400328: then each word, index auto-increments */
 
 /* Initial context image (ctxvals). */
 #define NV92_CTXVALS_SIZE         0x66700u      /* bytes, nv50_grctx_init *size = ctxvals_pos * 4 */

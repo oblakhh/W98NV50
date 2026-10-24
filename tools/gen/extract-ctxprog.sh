@@ -65,7 +65,7 @@ fi
 mkdir -p "$OUT"
 $HOSTCC -std=gnu11 -O1 -w -iquote "$H/shim" -I "$H/shim" -c "$H/nouveau/ctxnv50.c" -o "$OUT/ctxnv50.o"
 $HOSTCC -std=gnu11 -O1 -Wall -Wextra "-DNOUVEAU_REPO=\"$REPO\"" "-DNOUVEAU_COMMIT=\"$COMMIT\"" \
-	-c "$H/harness.c" -o "$OUT/harness.o"
+	-I "$ROOT/core" -c "$H/harness.c" -o "$OUT/harness.o"
 $HOSTCC "$OUT/ctxnv50.o" "$OUT/harness.o" -o "$OUT/harness"
 HARNESS=$OUT/harness
 
