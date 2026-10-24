@@ -29,6 +29,7 @@ static void intr_handler(void *ctx)
          * level-triggered source wedge the line. */
         os_warn("unhandled PMC intr %08x, disabling PMC interrupts", stat & ~handled);
         nv_wr32(c, NV_PMC_INTR_EN_HOST, 0);
+        c->have_irq = NV_FALSE;   /* fences fall back to polling */
     }
 }
 
