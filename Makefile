@@ -36,6 +36,12 @@ SHADER_LIB := $(BUILD)/libshader.a
 PB_SRC := $(wildcard pushbuf/*.c)
 PB_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PB_SRC))
 
+# ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
+SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
+SIMGPU_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SIMGPU_SRC))
+SIMGPU_LIB := $(BUILD)/libsimgpu.a
+SIMGPU_TESTS := $(patsubst tools/simgpu/tests/%.c,$(BUILD)/tools/simgpu/tests/%,$(wildcard tools/simgpu/tests/test_*.c))
+
 # ---------------------------------------------------------------- tools and tests
 NV50TOOL     := $(BUILD)/nv50tool
 NV50TOOL_SRC := $(wildcard tools/linux/*.c)
@@ -46,7 +52,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 
 .PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check
 
-all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
+all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -56,6 +62,9 @@ $(CORE_LIB): $(CORE_OBJ)
 	$(AR) rcs $@ $^
 
 $(SHADER_LIB): $(SHADER_OBJ)
+	$(AR) rcs $@ $^
+
+$(SIMGPU_LIB): $(SIMGPU_OBJ)
 	$(AR) rcs $@ $^
 
 $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
@@ -75,8 +84,12 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
+$(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $(SIMGPU_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Itools/simgpu $< $(SIMGPU_LIB) -o $@
+
 test: all gen-stale
-	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
+	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
