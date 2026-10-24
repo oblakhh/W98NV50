@@ -1,0 +1,276 @@
+/*
+ * test_fifo.c - instance memory, RAMHT, RAMFC, DMA objects, engine block,
+ * channel table and run list as the core writes them, over the fake OS
+ * layer; decoded with the rnndb-generated field definitions where rnndb has
+ * them (G80_RAMFC offsets, PFIFO.RAMHT, CACHE1_IB_CONFIG, CACHE1_DMA_FETCH,
+ * CHAN_TABLE, G80_DMAOBJ), otherwise against nouveau's values. No hardware.
+ */
+#include "testcore.h"
+#include "hw/nv50_defs.h"
+#include "nv50_classes.h"
+#include "gr_ctxprog.h"
+
+static struct nv50_core core;
+
+/* core/ramht.c nvkm_ramht_hash, written out again from the nouveau source */
+static u32 ref_hash(u32 bits, u32 chid, u32 handle)
+{
+    u32 hash = 0;
+    while (handle) {
+        hash ^= handle & ((1u << bits) - 1);
+        handle >>= bits;
+    }
+    return hash ^ (chid << (bits - 4));
+}
+
+static void test_ramht_hash(void)
+{
+    u32 h;
+    /* envytools documents no G80 RAMHT hash (docs/hw/fifo/g80-pfifo.rst is
+     * a stub; puller.rst only says a handle is looked up), so the formula
+     * can only be checked against nouveau and by hand. */
+    CHECK_EQ(nv50_ramht_hash(12, 0, 0xbeef0000), 0x000 ^ 0xef0 ^ 0x0be);
+    CHECK_EQ(nv50_ramht_hash(12, 0, 0xbeef0010), 0x010 ^ 0xef0 ^ 0x0be);
+    CHECK_EQ(nv50_ramht_hash(12, 0, 0), 0);
+    CHECK_EQ(nv50_ramht_hash(12, 1, 0), 0x100);   /* chid << (bits - 4) */
+    CHECK_EQ(nv50_ramht_hash(9, 0, 0x1ff), 0x1ff);
+    for (h = 0; h < 100000; h++) {
+        u32 handle = h * 2654435761u;
+        CHECK_EQ(nv50_ramht_hash(12, 0, handle), ref_hash(12, 0, handle));
+        CHECK(nv50_ramht_hash(12, 0, handle) < 4096);
+    }
+}
+
+static void test_instmem(void)
+{
+    struct nv50_gpuobj a, b, k1, k2, k3;
+    u32 w0;
+
+    CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
+    /* carve-out: top of usable VRAM below the 1 MiB VBIOS tail (rule 6) */
+    CHECK(core.im_base + core.im_size <= core.vram_size - (1u << 20));
+    CHECK(core.im_size >= NV50_INSTMEM_MIN);
+    {   /* the carve-out is taken out of the VRAM heap */
+        u64 at;
+        CHECK(vram_alloc_tail(&core.vram, 4096, 4096, &at) == NV50_OK && at + 4096 <= core.im_base);
+        vram_free(&core.vram, at);
+    }
+    CHECK(core.vram.base >= (256u << 10));
+
+    /* nvkm_ram_get(.., back = true): top-level objects from the top,
+     * 4 KiB aligned, size rounded (instmem/nv50.c nv50_instobj_new) */
+    CHECK(nv50_gpuobj_new(&core, 0x20000, 0, NV_FALSE, NULL, &a) == NV50_OK);
+    CHECK_EQ(a.addr + a.size, core.im_base + core.im_size);
+    CHECK(nv50_gpuobj_new(&core, 0x66700, 0, NV_TRUE, NULL, &b) == NV50_OK);
+    CHECK_EQ(b.size, 0x67000);
+    CHECK_EQ(b.addr + b.size, a.addr);
+    CHECK_EQ(b.addr & 0xfff, 0);
+
+    /* children: head with alignment, tail with -align (gpuobj.c) */
+    CHECK(nv50_gpuobj_new(&core, 0x200, 0, NV_TRUE, &a, &k1) == NV50_OK);
+    CHECK_EQ(k1.offset, 0);
+    CHECK(nv50_gpuobj_new(&core, 24, 16, NV_FALSE, &a, &k2) == NV50_OK);
+    CHECK_EQ(k2.offset, 0x200);
+    CHECK(nv50_gpuobj_new(&core, 24, -16, NV_FALSE, &a, &k3) == NV50_OK);
+    CHECK_EQ(k3.offset, (0x20000 - 24) & ~15u);
+    CHECK_EQ(k3.addr, a.addr + k3.offset);
+
+    /* PRAMIN path before BAR3: 0x1700 = addr >> 16 of the 1 MiB-aligned
+     * base, data at 0x700000 + (addr & 0xfffff) (instmem/nv50.c slow path) */
+    w0 = fake_reg_writes(NV_PBUS_HOST_MEM_PMEM);
+    nv50_wo32(&core, &k2, 4, 0xcafe1234);
+    CHECK_EQ(fake_reg(NV_PBUS_HOST_MEM_PMEM), (u32)((k2.addr & ~0xfffffull) >> 16));
+    CHECK_EQ(vram32(k2.addr + 4), 0xcafe1234);
+    CHECK_EQ(nv50_ro32(&core, &k2, 4), 0xcafe1234);
+    nv50_wo32(&core, &k2, 8, 1);   /* same window: no second 0x1700 write */
+    CHECK(fake_reg_writes(NV_PBUS_HOST_MEM_PMEM) <= w0 + 1);
+    nv50_wo64(&core, &k2, 0x10, 0x1122334455667788ull);
+    CHECK_EQ(vram32(k2.addr + 0x10), 0x55667788);   /* low word first (nvkm_wo64) */
+    CHECK_EQ(vram32(k2.addr + 0x14), 0x11223344);
+
+    nv50_gpuobj_del(&core, &k3);
+    nv50_gpuobj_del(&core, &k2);
+    nv50_gpuobj_del(&core, &k1);
+    nv50_gpuobj_del(&core, &b);
+    nv50_gpuobj_del(&core, &a);
+    CHECK_EQ(core.instmem.used, 0);
+    nv50_core_close(&core);
+}
+
+static void test_channel(void)
+{
+    struct nv50_chan_create_in in;
+    struct nv50_chan_create_out out;
+    struct nv50_chan *ch;
+    u32 v, i, ramht_found;
+    u64 ramfc, dma;
+
+    CHECK(test_bringup(&core, NULL, 4) == NV50_OK);
+    CHECK(core.gr_ready);
+    /* fifo init left PFIFO enabled and the channel table clear */
+    CHECK_EQ(fake_reg(NV_PFIFO_INTR_EN), 0xbfffffff);
+    CHECK_EQ(fake_reg(NV_PFIFO_CACHES), 1);
+    /* gr init: ctxprog uploaded word by word (gr_ctxprog.h) */
+    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), NV92_CTXPROG_LEN);
+    CHECK_EQ(fake_reg(NV_PGRAPH_CTXCTL_DATA), nv92_ctxprog[NV92_CTXPROG_LEN - 1]);
+
+    memset(&in, 0, sizeof in);
+    in.client_type = NV50_CLIENT_TOOL;
+    in.pb_size = 0x10000;
+    in.ib_entries = 256;
+    CHECK(nv50_chan_create(&core, &in, 0, &out) == NV50_OK);
+    CHECK_EQ(out.chan, 1);   /* chid 0 is unusable (fifo/nv50.c nv50_fifo_chid_ctor) */
+    ch = &core.chans[out.chan];
+    ramfc = ch->ramfc.addr;
+
+    /* channel table: RAMFC address >> 8, enabled (fifo/g84.c g84_chan_bind) */
+    v = fake_reg(NV_PFIFO_CHAN_TABLE(out.chan));
+    CHECK(v & NV_PFIFO_CHAN_TABLE_ENABLE);
+    CHECK_EQ((u64)(v & NV_PFIFO_CHAN_TABLE_RAMFC_ADDR__MASK) << NV_PFIFO_CHAN_TABLE_RAMFC_ADDR__SHR, ramfc);
+    CHECK_EQ(v & NV_PFIFO_CHAN_TABLE_RAMFC_TARGET__MASK, NV_PFIFO_CHAN_TABLE_RAMFC_TARGET_VRAM);
+
+    /* run list: one entry, the chid (fifo/nv50.c nv50_runl_insert_chan) */
+    CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 1);
+    CHECK_EQ((u64)(fake_reg(NV_PFIFO_CACHE1_PLAYLIST) & NV_PFIFO_CACHE1_PLAYLIST_ADDRESS__MASK) << 12,
+             core.runl_mem.addr);
+    CHECK_EQ(vram32(core.runl_mem.addr), out.chan);
+
+    /* RAMFC (g84_chan_ramfc_write), decoded with rnndb's PFIFO.CACHE1
+     * register fields where the RAMFC slot mirrors one */
+    v = vram32(ramfc + NV_G80_RAMFC_DMA_FETCH);
+    CHECK(v & NV_PFIFO_CACHE1_DMA_FETCH_IB_ENABLE);   /* IB mode */
+    CHECK_EQ(v, 0x403f6078);
+    v = vram32(ramfc + NV_G80_RAMFC_IB_CONFIG);
+    CHECK_EQ((v & NV_PFIFO_CACHE1_IB_CONFIG_ORDER__MASK) >> NV_PFIFO_CACHE1_IB_CONFIG_ORDER__SHIFT, 8);   /* log2(256) */
+    CHECK_EQ(v & NV_PFIFO_CACHE1_IB_CONFIG_ADDRESS_HIGH__MASK, (u32)(out.ib_gpu >> 32));
+    CHECK_EQ(vram32(ramfc + NV_G80_RAMFC_IB_ADDRESS_LOW), (u32)out.ib_gpu);
+    v = vram32(ramfc + NV_G80_RAMFC_RAMHT);
+    CHECK_EQ(v & NV_PFIFO_RAMHT_SIZE__MASK, NV_PFIFO_RAMHT_SIZE_32K);
+    CHECK(v & NV_PFIFO_RAMHT_SEARCH_FULL);
+    CHECK_EQ((u64)(v & NV_PFIFO_RAMHT_INSTANCE__MASK) << NV_PFIFO_RAMHT_INSTANCE__SHR, ch->ramht.gpuobj.offset);
+    CHECK_EQ(vram32(ramfc + NV_G80_RAMFC_CHAN_INST), (u32)(ch->inst.addr >> 12));
+    CHECK_EQ(vram32(ramfc + NV_G80_RAMFC_CACHE_INST), (u32)(ch->cache.addr >> 10));
+    CHECK_EQ(vram32(ramfc + NV_G80_RAMFC_SLI), 0x30000001);
+    CHECK_EQ(vram32(ramfc + NV_G80_RAMFC_ACQUIRE_TIMEOUT), 0x7fffffff);
+    CHECK_EQ((u64)vram32(ramfc + NV_G80_RAMFC_DMA_INSTANCE) << 4, ch->push.offset);
+    CHECK_EQ(ch->push.offset & 15, 0);
+    CHECK(ch->push.offset + 24 <= 0x10000 && ch->push.offset >= 0x10000 - 24 - 15);   /* tail */
+
+    /* push ctxdma: G80_DMAOBJ, VM target, everything from the page tables */
+    dma = ch->inst.addr + ch->push.offset;
+    v = vram32(dma + NV_G80_DMAOBJ_FLAGS);
+    CHECK_EQ(v & NV_G80_DMAOBJ_FLAGS_CLASS__MASK, 0x0002);
+    CHECK_EQ(v & NV_G80_DMAOBJ_FLAGS_TARGET__MASK, NV_G80_DMAOBJ_FLAGS_TARGET_VM);
+    CHECK_EQ(v & NV_G80_DMAOBJ_FLAGS_ACCESSRW__MASK, NV_G80_DMAOBJ_FLAGS_ACCESSRW_USEVM);
+    CHECK_EQ(v & NV_G80_DMAOBJ_FLAGS_ACCESSUS__MASK, NV_G80_DMAOBJ_FLAGS_ACCESSUS_USEVM);
+    CHECK_EQ((v & NV_G80_DMAOBJ_FLAGS_STORAGE_TYPE__MASK) >> NV_G80_DMAOBJ_FLAGS_STORAGE_TYPE__SHIFT, 0x7f);
+    CHECK_EQ((v & NV_G80_DMAOBJ_FLAGS_COMPRESSION__MASK) >> NV_G80_DMAOBJ_FLAGS_COMPRESSION__SHIFT, 3);
+    CHECK_EQ(vram32(dma + NV_G80_DMAOBJ_LIMIT), 0xffffffff);
+    CHECK_EQ(vram32(dma + NV_G80_DMAOBJ_START), 0);
+    v = vram32(dma + NV_G80_DMAOBJ_EXTRA);
+    CHECK_EQ((v & NV_G80_DMAOBJ_EXTRA_LIMIT_HIGH__MASK) >> NV_G80_DMAOBJ_EXTRA_LIMIT_HIGH__SHIFT, 0xff);   /* 1 TiB - 1 */
+    CHECK_EQ(v & NV_G80_DMAOBJ_EXTRA_START_HIGH__MASK, 0);
+
+    /* page directory in the instance block at 0x200 (g84), every PDE of
+     * the shared VM; the IB's PDE points at a small-page table */
+    {
+        u64 pde = vram64(ch->inst.addr + 0x200 + (out.ib_gpu >> 29) * 8);
+        CHECK_EQ(pde & NV_G80_PDE_PT_TYPE__MASK, NV_G80_PDE_PT_TYPE_4K);
+        CHECK_EQ(pde, nv50_vm_pde(&core.vm.pgt[out.ib_gpu >> 29]));
+        CHECK_EQ(vram64(ch->inst.addr + 0x200 + 0x7ff * 8), 0xdeadcafe00000000ull);
+    }
+
+    /* RAMHT: 5 objects at their hash slots, context = engine << 20 |
+     * offset >> 4 (fifo/nv50.c nv50_eobj_ramht_add, core/ramht.c) */
+    ramht_found = 0;
+    for (i = 0; i < 4096; i++) {
+        u64 e = ch->ramht.gpuobj.addr + (u64)i * 8;
+        u32 handle = vram32(e), ctx = vram32(e + 4);
+        u64 obj;
+        if (!ctx) continue;
+        ramht_found++;
+        CHECK_EQ(i, nv50_ramht_hash(12, 0, handle));   /* no collisions for these handles */
+        obj = ch->inst.addr + ((u64)(ctx & 0xffff) << 4);
+        if (handle == NV50_HANDLE_DMA_VRAM || handle == NV50_HANDLE_DMA_GART) {
+            CHECK_EQ(ctx >> 20, 0);   /* DMAOBJ engine 0 */
+            CHECK_EQ(vram32(obj) & NV_G80_DMAOBJ_FLAGS_CLASS__MASK, 0x003d);
+        } else {
+            u32 cls = vram32(obj);
+            CHECK_EQ(ctx >> 20, 1);   /* GR engine 1 */
+            CHECK(cls == NV50_CLASS_M2MF || cls == NV50_CLASS_2D || cls == NV84_CLASS_3D);
+            CHECK(handle == (cls == NV50_CLASS_M2MF ? NV50_HANDLE_M2MF :
+                             cls == NV50_CLASS_2D ? NV50_HANDLE_2D : NV50_HANDLE_3D));
+            CHECK_EQ(vram32(obj + 4) | vram32(obj + 8) | vram32(obj + 12), 0);
+        }
+    }
+    CHECK_EQ(ramht_found, 5);
+
+    /* PGRAPH context: allocation and engine block (docs/hw/ctxprog.md) */
+    CHECK_EQ(ch->grctx.size, NV92_CTXVALS_ALLOC_SIZE);
+    CHECK_EQ(ch->grctx.addr & 0xfff, 0);
+    CHECK_EQ(vram32(ch->grctx.addr + nv92_ctxvals[0].off), nv92_ctxvals[0].val);
+    CHECK_EQ(vram32(ch->grctx.addr + nv92_ctxvals[NV92_CTXVALS_COUNT - 1].off),
+             nv92_ctxvals[NV92_CTXVALS_COUNT - 1].val);
+    CHECK_EQ(vram32(ch->grctx.addr + 4), 0x400828 == nv92_ctxvals_word(4) ? 0x400828 : nv92_ctxvals_word(4));
+    CHECK_EQ(vram32(ch->eng.addr + 0x20), 0x00190000);
+    CHECK_EQ(vram32(ch->eng.addr + 0x24), (u32)(ch->grctx.addr + 0x67000 - 1));
+    CHECK_EQ(vram32(ch->eng.addr + 0x28), (u32)ch->grctx.addr);
+    CHECK_EQ(vram32(ch->eng.addr + 0x2c), (u32)ch->grctx.addr);   /* g84.c ORs lower_32_bits(start), recorded as written */
+    CHECK_EQ(core.vm.engref_gr, 1);
+
+    /* debug submit validates IB entries against the pushbuffer */
+    {
+        volatile u32 *ib = (volatile u32 *)ch->ib->cpu;
+        u32 seq;
+        u64 e = (out.pb_gpu & NV_IB_ENTRY_ADDRESS__MASK) | ((u64)4 << NV_IB_ENTRY_SIZE__SHIFT);
+        ib[0] = (u32)e; ib[1] = (u32)(e >> 32);
+        CHECK(nv50_chan_submit(&core, out.chan, 0, 1, &seq) == NV50_OK);
+        CHECK_EQ(fake_reg(NV_USER_DMA_IB_PUT(out.chan)), 1);
+        e = ((out.pb_gpu + out.pb_size) & NV_IB_ENTRY_ADDRESS__MASK) | ((u64)4 << NV_IB_ENTRY_SIZE__SHIFT);
+        ib[2] = (u32)e; ib[3] = (u32)(e >> 32);
+        CHECK(nv50_chan_submit(&core, out.chan, 1, 1, &seq) == NV50_ERR_INVAL);
+        CHECK_EQ(fake_reg(NV_USER_DMA_IB_PUT(out.chan)), 1);
+    }
+
+    /* a second channel, then destroy both */
+    {
+        struct nv50_chan_create_out out2;
+        CHECK(nv50_chan_create(&core, &in, 0, &out2) == NV50_OK);
+        CHECK_EQ(out2.chan, 2);
+        CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 2);
+        CHECK_EQ(core.vm.engref_gr, 2);
+        CHECK(nv50_chan_destroy(&core, out.chan) == NV50_OK);
+        CHECK_EQ(fake_reg(NV_PFIFO_CHAN_TABLE(out.chan)), 0);
+        CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 1);
+        CHECK_EQ(vram32(core.runl_mem.addr), out2.chan);
+        CHECK(nv50_chan_destroy(&core, out2.chan) == NV50_OK);
+        CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 0);
+        CHECK_EQ(core.vm.engref_gr, 0);
+        CHECK(nv50_chan_destroy(&core, out2.chan) == NV50_ERR_INVAL);
+    }
+    nv50_core_close(&core);
+}
+
+static void test_refuse_units(void)
+{
+    struct fake_cfg cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.units = 0x030f007f;   /* a G92 with 7 TPs: different ctxprog */
+    cfg.irq = 1;
+    CHECK(test_bringup(&core, &cfg, 3) == NV50_OK);
+    CHECK(nv50_gr_init(&core) == NV50_ERR_HW);
+    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), 0);   /* refused before touching PGRAPH */
+    CHECK_EQ(fake_reg_writes(NV_PGRAPH_DEBUG_3), 0);
+    nv50_core_close(&core);
+}
+
+int main(void)
+{
+    test_ramht_hash();
+    test_instmem();
+    test_channel();
+    test_refuse_units();
+    if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
+    printf("ok\n");
+    return 0;
+}

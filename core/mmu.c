@@ -169,14 +169,14 @@ void nv50_vm_flush(struct nv50_core *c, struct nv50_vm *vm)
 /* mmu/vmm.c nvkm_vmm_ref_hwpt: page table for PDE pdei (allocated zeroed
  * through nvkm_mmu_ptc_get(mmu, size, 0x1000, zero = true)), then the PDE
  * written into every joined instance block (nv50_vmm_pgd_pde). Returns 1 if
- * a PDE was written (the caller flushes), 0 if the PT existed, <0 error. */
-static int ref_pt(struct nv50_core *c, struct nv50_vm *vm, u32 pdei, u32 shift)
+ * *wrote = 1 if a PDE was written (the caller flushes). */
+static int ref_pt(struct nv50_core *c, struct nv50_vm *vm, u32 pdei, u32 shift, int *wrote)
 {
     struct nv50_vm_pgt *pgt = &vm->pgt[pdei - vm->pde_first];
     u32 i;
     int r;
 
-    if (pgt->shift == shift) return 0;
+    if (pgt->shift == shift) return NV50_OK;
     if (pgt->shift) {
         os_err("mmu: %s: PDE %x has %u-bit pages, %u-bit mapping refused", vm->name, pdei, pgt->shift, shift);
         return NV50_ERR_INVAL;
@@ -193,7 +193,8 @@ static int ref_pt(struct nv50_core *c, struct nv50_vm *vm, u32 pdei, u32 shift)
         nv50_wo64(c, &inst, NV50_VMM_PD_OFFSET + pdei * 8, nv50_vm_pde(pgt));
         nv50_instmem_done(c);
     }
-    return 1;
+    *wrote = 1;
+    return NV50_OK;
 }
 
 /* nvkm_vmm_get/nvkm_vmm_ptes_get: make sure page tables exist for the range. */
@@ -206,9 +207,11 @@ int nv50_vm_get(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size, u32 s
     if (va < vm->start || end > vm->limit || size == 0) return NV50_ERR_INVAL;
     if ((va | size) & (((u64)1 << shift) - 1)) return NV50_ERR_INVAL;
     for (pdei = (u32)(va >> NV50_PDE_SHIFT); pdei <= (u32)((end - 1) >> NV50_PDE_SHIFT); pdei++) {
-        r = ref_pt(c, vm, pdei, shift);
-        if (r < 0) return r;
-        flush |= r;
+        r = ref_pt(c, vm, pdei, shift, &flush);
+        if (r) {
+            if (flush) nv50_vm_flush(c, vm);
+            return r;
+        }
     }
     if (flush) nv50_vm_flush(c, vm);   /* vmm.c nvkm_vmm_iter -> nvkm_vmm_flush */
     return NV50_OK;
