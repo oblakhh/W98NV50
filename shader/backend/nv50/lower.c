@@ -738,11 +738,13 @@ static void lower_inst(struct lw *w, const struct ir_inst *in)
         case IR_OP_EX2: r = ex2(w, x); break;
         case IR_OP_LG2: x.abs = 1; x.neg = 0; r = op1(w, LOP_LG2, x); break;     /* log2(|x|) */
         case IR_OP_POW: {
-            /* ex2(y * lg2|x|) is NaN for y = 0 and |x| = 0 or inf; powf
-             * (the interpreter) gives 1 */
-            struct val y = src(w, in, 1, 0);
+            /* ex2(y * lg2|x|) is NaN for y = 0 with |x| = 0 or inf, and for
+             * |x| = 1 with y = +-inf or NaN; powf (the interpreter) gives 1 */
+            struct val y = src(w, in, 1, 0), ax = x;
+            ax.abs = 1; ax.neg = 0;
             r = power(w, x, y);
             r = sel(w, NV50_CC_E, y, imm(w, 0.0f), imm(w, 1.0f), V(r));
+            r = sel(w, NV50_CC_E, ax, imm(w, 1.0f), imm(w, 1.0f), V(r));
             break;
         }
         default: fail(w, SH_ERR_UNSUPPORTED, "scalar opcode"); return;

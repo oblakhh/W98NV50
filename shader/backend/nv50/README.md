@@ -129,7 +129,7 @@ their sources are in `isa.h`.
 Macro expansions: `slt/sge` = set + `and 1.0f`; `cmp/cnd` = set to `$c0` +
 two predicated movs; `frc` = x - floor(x); `lrp` = mad(s0, s1 - s2, s2);
 `sgn` from two sets; dot products mul + mad chain in the IR's summation
-order; `pow` = ex2(y lg2|x|) with y = 0 -> 1; `expp`, `logp` (exponent and
+order; `pow` = ex2(y lg2|x|) with y = 0 -> 1 and |x| = 1 -> 1 (powf); `expp`, `logp` (exponent and
 mantissa from the float bits), `lit`, `dst`, `nrm`, `sincos`, `crs`
 exactly per IR README section 6; `kil` = min over the tested components,
 set, predicated discard; cube coordinates divided by the major axis
@@ -189,7 +189,7 @@ Where the hardware may visibly differ from the interpreter:
 | -0 through sat | +0 | +0 (assumed) |
 | perspective-interpolated inputs | exact | interp(A/w) * w, a few ulp |
 | projected texture coordinates | x / w | x * rcp(w): point sampling exactly on a texel edge may pick the neighbour |
-| pow(1, +-inf or NaN), lit with y = inf and w = 0 | 1 | NaN |
+| lit with y = +inf and w = 0 | 1 | NaN |
 | logp of NaN | NaN | .x = 128 |
 | denormal inputs to logp / anything | exact | NV50 flushes f32 denormals (assumed, not modelled) |
 | expp.x / ex2 input | exact | quantised to 7.23 fixed point by preex2 |

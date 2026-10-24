@@ -257,9 +257,10 @@ static float satf_flush(float x)
 }
 
 /* fmin/fmax: "If one operand is NaN, DST is set to the non-NaN operand"
- * (float.rst) */
-static float fminx(float a, float b) { if (a != a) return b; if (b != b) return a; return a < b ? a : b; }
-static float fmaxx(float a, float b) { if (a != a) return b; if (b != b) return a; return a > b ? a : b; }
+ * (float.rst). ASSUMPTION: for equal operands (+0 / -0) the first one is
+ * returned (glibc fminf/fmaxf do the same; the hardware is undocumented). */
+static float fminx(float a, float b) { if (a != a) return b; if (b != b) return a; return a <= b ? a : b; }
+static float fmaxx(float a, float b) { if (a != a) return b; if (b != b) return a; return a >= b ? a : b; }
 
 /* SFU error model (sim.h). Worst-case bounds from the PTX ISA manual's
  * descriptions of the .approx.f32 instructions (rcp: 1 ulp, rsqrt:
@@ -782,7 +783,7 @@ int nv50_sim_run_program(const struct sh_program *p, struct nv50_sim_io *io, cha
                 if (!(en & (1u << c))) continue;
                 s->attr[word] = val ? b_of(val[c]) : 0u;
                 for (k = 0; k < info->ninput; k++)
-                    if (info->in[k].hw == attr && info->in[k].slot[c] != word) {
+                    if (info->in[k].hw == attr && (info->in[k].mask & (1u << c)) && info->in[k].slot[c] != word) {
                         snprintf(err, errlen, "metadata: input slot of attribute %u.%c is not its packed position", (unsigned)attr, "xyzw"[c]);
                         free(s);
                         return -1;
