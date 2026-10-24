@@ -66,9 +66,16 @@ static s32 rel_offset(const struct ctx *c, const struct ir_rel *rel)
 }
 
 /* raw register read (before swizzle) */
+/* index + relative offset without overflow; out-of-range indices become -1 */
+static s32 index_of(const struct ctx *c, s32 index, const struct ir_rel *rel)
+{
+    s64 i = (s64)index + (s64)rel_offset(c, rel);
+    return (i < 0 || i > 0x7FFFFFFF) ? -1 : (s32)i;
+}
+
 static void fetch(const struct ctx *c, const struct ir_src *s, float v[4])
 {
-    s32 idx = s->index + rel_offset(c, &s->rel);
+    s32 idx = index_of(c, s->index, &s->rel);
     u32 k;
     switch (s->file) {
     case IR_FILE_TEMP:
@@ -163,7 +170,7 @@ static int pred_on(const struct ctx *c, const struct ir_inst *in, u32 comp)
 static void write_result(struct ctx *c, const struct ir_inst *in, const float res[4])
 {
     const struct ir_dst *d = &in->dst;
-    s32 idx = d->index + rel_offset(c, &d->rel);
+    s32 idx = index_of(c, d->index, &d->rel);
     u32 k;
     for (k = 0; k < 4; k++) {
         float x = res[k];
@@ -310,6 +317,15 @@ static void exec_alu(struct ctx *c, const struct ir_inst *in)
 
 struct loopent { u32 start, end, remaining; s32 step, saved_aL; u8 is_loop; };
 
+/* integer constants are stored as floats in fetch(); convert back safely */
+static s32 f2i(float x)
+{
+    if (!(x == x)) return 0;
+    if (x >= 2147483647.0f) return 2147483647;
+    if (x <= -2147483648.0f) return (s32)-2147483647 - 1;
+    return (s32)x;
+}
+
 int sh_interp_run(const struct sh_ir_module *m, struct sh_interp_io *io, struct sh_diag *diag)
 {
     struct ctx c;
@@ -372,8 +388,8 @@ int sh_interp_run(const struct sh_ir_module *m, struct sh_interp_io *io, struct 
         case IR_OP_REP: case IR_OP_LOOP: {
             s32 count, start = 0, step = 0;
             eval(&c, &in->src[0], a);
-            count = (s32)a[0];
-            if (in->op == IR_OP_LOOP) { start = (s32)a[1]; step = (s32)a[2]; }
+            count = f2i(a[0]);
+            if (in->op == IR_OP_LOOP) { start = f2i(a[1]); step = f2i(a[2]); }
             if (count > 255) count = 255;     /* D3D iteration count limit */
             if (count <= 0) { pc = match[pc]; break; }
             if (nloop >= NV_ARRAY_SIZE(loops)) { r = sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "interp: loops nested too deep"); goto out; }
@@ -385,7 +401,7 @@ int sh_interp_run(const struct sh_ir_module *m, struct sh_interp_io *io, struct 
         }
         case IR_OP_ENDREP: case IR_OP_ENDLOOP: {
             struct loopent *l = &loops[nloop - 1];
-            if (l->is_loop) c.aL += l->step;
+            if (l->is_loop) c.aL = (s32)((u32)c.aL + (u32)l->step);
             if (--l->remaining) pc = l->start;
             else { if (l->is_loop) c.aL = l->saved_aL; nloop--; }
             break;
