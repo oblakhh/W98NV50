@@ -986,7 +986,10 @@ static int tr_tex13(struct fe *f, const struct dinst *d)
     if (n >= IR_MAX_STAGES) return ERR(SH_ERR_REGISTER, "token %u: stage out of range", f->at);
     /* every 1.0-1.3 texture op uses the texture coordinate data of its own
      * stage ("TextureCoordinates(stage m)" in the SDK formulas) */
-    base = texcoord_in(f, n);
+    if (d->op != SM_SIO_TEXREG2AR && d->op != SM_SIO_TEXREG2GB && d->op != SM_SIO_TEXREG2RGB)
+        base = texcoord_in(f, n);      /* texreg2* do not read their own coordinates */
+    else
+        base = ir_src_imm(0, 0, 0, 0);
 
     switch (d->op) {
     case SM_SIO_TEX: {
