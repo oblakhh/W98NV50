@@ -179,6 +179,13 @@ static void cat_line(const char *line, void *ctx)
     b->p[b->len] = 0;
 }
 
+#ifdef FIXTURE_BACKEND_HOOK
+/* test_nv50_fixtures.c includes this file and runs every case through
+ * the NV50 backend and simulator as well */
+static void FIXTURE_BACKEND_HOOK(struct tcase *t, const struct sh_ir_module *m, const struct sh_interp_io *io);
+static void FIXTURE_BACKEND_SUMMARY(void);
+#endif
+
 static void run_case(struct tcase *t)
 {
     u32 toks[4096], ntok, k;
@@ -245,6 +252,9 @@ static void run_case(struct tcase *t)
             }
         }
     }
+#ifdef FIXTURE_BACKEND_HOOK
+    FIXTURE_BACKEND_HOOK(t, &m, &io);
+#endif
     ir_module_fini(&m);
 }
 
@@ -463,6 +473,9 @@ int main(int argc, char **argv)
     qsort(names, n, sizeof names[0], cmpstr);
     for (k = 0; k < n; k++) { run_file(names[k], argc > 1 ? argv[1] : NULL); free(names[k]); }
     printf("%u fixture tests, %u failures\n", n_run, n_fail);
+#ifdef FIXTURE_BACKEND_SUMMARY
+    FIXTURE_BACKEND_SUMMARY();
+#endif
     if (n_fail || !n_run) return 1;
     printf("ok\n");
     return 0;

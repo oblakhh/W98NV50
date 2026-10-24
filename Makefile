@@ -42,7 +42,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen
+.PHONY: all test hw-test win98 deploy clean gen shader-hw-check
 
 all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
 
@@ -65,9 +65,10 @@ $(BUILD)/core/tests/%: core/tests/%.c $(CORE_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(CORE_LIB) -o $@
 
-# Shader tests also link the test assembler and libm (the interpreter).
-SHADER_TEST_SUPPORT := tools/gen/d3dasm.c
-$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h
+# Shader tests also link the test assembler, the NV50 ISA simulator and
+# libm (the interpreter).
+SHADER_TEST_SUPPORT := tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)
+$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h $(wildcard shader/backend/nv50/sim/*.h) shader/tests/test_fixtures.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Itools/gen $< $(SHADER_TEST_SUPPORT) $(SHADER_LIB) -lm -o $@
 
@@ -79,6 +80,15 @@ test: all
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
 	@echo "all tests passed"
+
+# Disassembles every program the backend emits in the shader tests with
+# envydis and round-trips through envyas; needs ref/envytools built.
+ENVYTOOLS ?= ref/envytools/build/envydis
+shader-hw-check: all
+	@rm -rf $(BUILD)/nv50-dump && mkdir -p $(BUILD)/nv50-dump
+	NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50_fixtures > /dev/null
+	NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50 > /dev/null
+	$(PYTHON) -I shader/tests/nv50_hw_check.py $(ENVYTOOLS) $(BUILD)/nv50-dump shader/tests/nv50
 
 hw-test: $(NV50TOOL)
 	@tools/linux/hw-test.sh $(NV50TOOL)
