@@ -21,14 +21,19 @@ Checks, each printing its own coverage line:
                 listed in RESIDUALS with the reason.
   3. nouveau    hand-picked constants against the nouveau source line that
                 uses them (the file must contain the pattern).
-  4. lookup     every register in nv50_regs.h and every method in the class
+  4. oracle     full-set equality: tools/gen/rnnwalk.c, linked against
+                envytools' own librnn (rnn.c + rnndec_varmatch), walks the
+                snapshot for the same variants and selection and prints
+                every macro that should exist; names and values must equal
+                the union of the five generated headers exactly.
+  5. lookup     every register in nv50_regs.h and every method in the class
                 headers is decoded with envytools' own C implementation
                 (build/rnn/lookup -a G92 [-v obj-class ...]): the name it
                 prints for the offset must be the macro's rnndb path, and
                 writing all-ones into each top-level bitfield must decode as
                 that bitfield with no unknown bits.
-  5. extra      nv50_regs_extra.h's rnndb-derived constants against lookup.
-  6. compile    the headers build with Open Watcom wcc/wcc386 and MinGW
+  6. extra      nv50_regs_extra.h's rnndb-derived constants against lookup.
+  7. compile    the headers build with Open Watcom wcc/wcc386 and MinGW
                 (rule 2), for whichever of them is installed.
 
 Exit status is non-zero if any check fails.
@@ -62,7 +67,7 @@ def fail(check, msg):
 # ---------------------------------------------------------------- header parsing
 
 DEF_RE = re.compile(r"^#define\s+([A-Za-z_][A-Za-z0-9_]*)(\(([^)]*)\))?\s+(.*?)\s*(/\*.*\*/)?\s*$")
-ARR_RE = re.compile(r"^\(\s*(0x[0-9a-fA-F]+)((?:\s*\+\s*0x[0-9a-fA-F]+\s*\*\s*\(i\d\))*)\s*\)$")
+ARR_RE = re.compile(r"^\(\s*(0x[0-9a-fA-F]+)(?:UL)?((?:\s*\+\s*0x[0-9a-fA-F]+(?:UL)?\s*\*\s*\(i\d\))*)\s*\)$")
 
 
 def parse_value(text):
@@ -70,7 +75,7 @@ def parse_value(text):
     t = text.strip()
     m = ARR_RE.match(t)
     if m:
-        strides = tuple(int(x, 16) for x in re.findall(r"(0x[0-9a-fA-F]+)\s*\*", m.group(2)))
+        strides = tuple(int(x, 16) for x in re.findall(r"(0x[0-9a-fA-F]+)(?:UL)?\s*\*", m.group(2)))
         return ("arr", int(m.group(1), 16), strides)
     t = re.sub(r"(?i)u?l?l?$", "", t) if re.match(r"^(0x[0-9a-fA-F]+|\d+)[uUlL]*$", t) else t
     try:
@@ -499,7 +504,99 @@ def check_nouveau():
     print(f"  {n}/{len(NOUVEAU_FACTS) + len(NOUVEAU_STRUCTURE)} facts agree with nouveau")
 
 
-# ---------------------------------------------------------------- 4. lookup
+# ---------------------------------------------------------------- 4. librnn oracle
+
+
+RAW_DEF = re.compile(r"^#define\s+([A-Za-z_][A-Za-z0-9_]*)(\([^)]*\))?\s+(\S.*?)\s*(/\*.*\*/)?\s*$")
+
+
+def norm_value(v):
+    v = re.sub(r"\s+", "", v)
+    return re.sub(r"(0x[0-9a-fA-F]+)(?:ULL|UL|U)\b", r"\1", v)
+
+
+def build_rnnwalk(d):
+    lib = ENVY / "build"
+    try:
+        xml = subprocess.run(["pkg-config", "--libs", "libxml-2.0"], capture_output=True, text=True).stdout.split()
+    except OSError:
+        xml = []
+    exe = Path(d) / "rnnwalk"
+    cmd = (["cc", "-std=gnu11", "-O1", "-Wall", "-Wno-pointer-sign", f"-I{ENVY / 'include'}",
+            str(ROOT / "tools" / "gen" / "rnnwalk.c"), str(lib / "rnn" / "librnn.a")]
+           + (xml or ["-lxml2"]) + [str(lib / "util" / "libenvyutil.a"), "-o", str(exe)])
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        fail("oracle", f"building tools/gen/rnnwalk.c failed: {r.stderr.strip()[:400]}")
+        return None
+    return exe
+
+
+def check_oracle():
+    """Full-set equality: every macro the librnn walk says should exist, with
+    its value, against every macro in the five generated headers."""
+    import tempfile
+    print("== oracle: full macro set against envytools librnn (tools/gen/rnnwalk.c)")
+    db = gen_regs.Database(SNAP)
+    for f in gen_regs.ROOT_FILES:
+        gen_regs.parse_file(db, f)
+    chip = ["-v", "chipset", gen_regs.CHIPSET]
+    runs = [["-p", "NV"] + chip + ["-K", f"CHIPSET_{gen_regs.CHIPSET}", "chipset", gen_regs.CHIPSET,
+                                   "-d", "NV_MMIO"] + [a for p in gen_regs.MMIO_SELECT for a in ("-s", p)]]
+    for co in gen_regs.CLASS_OUTPUTS:
+        runs.append(["-p", co["prefix"]] + chip + ["-v", "obj-class", co["class"],
+                     "-K", "CLASS", "obj-class", co["class"], "-d", "SUBCHAN"])
+    sa = ["-p", "NV"] + chip
+    for name in gen_regs.DEFS_STANDALONE:
+        sa += ["-d" if name in db.domains else "-b" if name in db.bitsets else "-e", name]
+    runs.append(sa)
+    dup_bases = [f"_{reg}_{bf}" for reg, bf in gen_regs.KNOWN_DUP_BITFIELDS]
+    oracle, dups = {}, 0
+    with tempfile.TemporaryDirectory() as d:
+        exe = build_rnnwalk(d)
+        if exe is None:
+            return
+        env = dict(os.environ, RNN_PATH=str(SNAP))
+        for args in runs:
+            r = subprocess.run([str(exe)] + args + gen_regs.ROOT_FILES, capture_output=True, text=True, env=env)
+            if r.returncode != 0 or r.stderr.strip():
+                fail("oracle", f"rnnwalk {' '.join(args[:6])}...: rc {r.returncode}: {r.stderr.strip()[:300]}")
+                continue
+            for ln in r.stdout.splitlines():
+                m = re.match(r"^(\S+?)(\([^)]*\))? (.*)$", ln)
+                key, val = m.group(1) + (m.group(2) or ""), norm_value(m.group(3))
+                if key in oracle and oracle[key] != val:
+                    if any(b + "_" in key or key.endswith(b + "__MASK") or key.endswith(b + "__SHIFT")
+                           for b in dup_bases):
+                        dups += 1      # rnndb names two fields alike; first definition wins
+                    else:
+                        fail("oracle", f"oracle defines {key} twice: {oracle[key]} and {val}")
+                    continue
+                oracle[key] = val
+    ours = {}
+    for h in ["nv50_defs.h", "nv50_regs.h", "nv50_2d.h", "nv50_3d.h", "nv50_m2mf.h"]:
+        for ln in (HW / h).read_text().splitlines():
+            m = RAW_DEF.match(ln)
+            if m:
+                key = m.group(1) + (m.group(2) or "")
+                if key in ours:
+                    fail("oracle", f"{h}: {key} defined twice")
+                ours[key] = norm_value(m.group(3))
+    missing = sorted(k for k in oracle if k not in ours)
+    extra = sorted(k for k in ours if k not in oracle)
+    diff = sorted(k for k in oracle if k in ours and oracle[k] != ours[k])
+    for k in missing[:20]:
+        fail("oracle", f"librnn has {k} = {oracle[k]}, our headers do not")
+    for k in extra[:20]:
+        fail("oracle", f"our headers have {k} = {ours[k]}, librnn does not")
+    for k in diff[:20]:
+        fail("oracle", f"{k}: librnn {oracle[k]}, ours {ours[k]}")
+    print(f"  {len(oracle)} macros from librnn, {len(ours)} in our headers: {len(missing)} missing, "
+          f"{len(extra)} extra, {len(diff)} value mismatches "
+          f"({dups} later duplicates of KNOWN_DUP_BITFIELDS fields not emitted, as documented)")
+
+
+# ---------------------------------------------------------------- 5. lookup
 
 LOOKUP = ENVY / "build" / "rnn" / "lookup"
 MMIO_ROOT = {
@@ -664,7 +761,7 @@ def check_lookup():
         print(f"    {o}")
 
 
-# ---------------------------------------------------------------- 5. extra
+# ---------------------------------------------------------------- 6. extra
 
 
 def check_extra():
@@ -688,7 +785,7 @@ def check_extra():
     print(f"  {n} window boundary lookups agree")
 
 
-# ---------------------------------------------------------------- 6. compilers
+# ---------------------------------------------------------------- 7. compilers
 
 
 def check_compile():
@@ -732,6 +829,7 @@ def main():
     check_snapshot()
     check_mesa()
     check_nouveau()
+    check_oracle()
     check_lookup()
     check_extra()
     check_compile()
