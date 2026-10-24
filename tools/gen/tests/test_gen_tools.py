@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Self-tests for the toolchain checkers in tools/gen (no Watcom or MinGW needed;
+the PE part runs only when i686-w64-mingw32-gcc is installed).
+
+Each check_portable rule gets one snippet that must trip it and one close
+variant that must not; abi_layout's parser must reject non-fixed-width
+members and its OMF/ELF extraction must round-trip; check_imports must
+see a denylisted import and a TLS directory.
+"""
+import contextlib
+import io
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+GEN = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True   # no __pycache__ in the source tree
+sys.path.insert(0, str(GEN))
+import abi_layout       # noqa: E402
+import check_portable   # noqa: E402
+import check_imports    # noqa: E402
+
+failed = 0
+
+
+def expect(cond, what):
+    global failed
+    if not cond:
+        failed += 1
+        print(f"FAIL {what}")
+
+
+def quiet_check(args):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return check_imports.check(args)
+
+
+def portable_findings(tmp, rel, code):
+    p = tmp / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(code)
+    try:
+        return check_portable.scan(p, rel.split("/")[0])
+    finally:
+        p.unlink()
+
+
+# (rule name, file, must trip, must not trip)
+CASES = [
+    ("compound literal", "shader/a.c",
+     "void f(void) { struct s v; v = (struct s){ 1, 2 }; }",
+     "void f(void) { if (x) { y(); } g((u32)(a)); }"),
+    ("non-constant aggregate initialiser", "core/a.c",
+     "void f(int x) {\n    struct s v = { x, 1 };\n}",
+     "void f(int x) {\n    struct s v = { 0 };\n    u32 a[2] = { NV_TRUE, 0x10u };\n}"),
+    ("variable-length array", "core/a.c",
+     "void f(u32 n) {\n    u32 buf[n];\n}",
+     "void f(u32 n) {\n    u32 buf[NV50_MAX_CHANNELS];\n    u8 t[sizeof x];\n}"),
+    ("_Static_assert", "shader/a.c",
+     "_Static_assert(sizeof(int) == 4, \"x\");",
+     "typedef char chk[(sizeof(int) == 4) ? 1 : -1];"),
+    ("<stdint.h>", "core/a.h", "#include <stdint.h>\n", "#include \"nv50core/types.h\"\n"),
+    ("size_t", "pushbuf/a.c", "size_t n;", "u32 n; /* size_t in a comment is fine */"),
+    ("compiler builtin", "shader/a.c", "int f(int a) { return __builtin_expect(a, 1); }",
+     "int f(int a) { return a; }"),
+    ("alloca", "shader/a.c", "void f(int n) { char *p = alloca(n); }", "void f(int n) { char p[16]; }"),
+    ("host macro", "core/a.c", "#ifdef _WIN32\n#endif\n", "#ifdef __WATCOMC__\n#endif\n"),
+    ("C library call in core", "core/a.c", "void f(void *p) { memset(p, 0, 4); }",
+     "void f(void *p) { os_memset(p, 0, 4); vram_free(h, 0); }"),
+    ("C library header in core", "core/a.c", "#include <string.h>\n", "#include \"os/os.h\"\n"),
+    ("floating point in core", "core/a.c", "float f;", "u32 f; /* no float here */ const char *s = \"double\";"),
+    ("C99 declaration in shared header", "pushbuf/a.h",
+     "static __inline void f(void) { for (u32 i = 0; i < 4; i++) g(i); }",
+     "static __inline void f(void) { u32 i; for (i = 0; i < 4; i++) g(i); }"),
+    ("restrict in shared header", "core/include/a.h", "void f(u32 *restrict p);", "void f(u32 *p);"),
+]
+
+with tempfile.TemporaryDirectory() as td:
+    tmp = Path(td)
+    for rule, rel, bad, good in CASES:
+        hit = [f for f in portable_findings(tmp, rel, bad) if f": {rule}:" in f]
+        miss = [f for f in portable_findings(tmp, rel, good) if f": {rule}:" in f]
+        expect(hit, f"check_portable rule '{rule}' did not fire on: {bad!r}")
+        expect(not miss, f"check_portable rule '{rule}' fired on the good variant: {miss}")
+    # Directory scoping: the core-only rules stay quiet in shader/.
+    expect(not portable_findings(tmp, "shader/b.c", "#include <stdlib.h>\nvoid f(void *p) { free(p); }"),
+           "core-only libc rule fired in shader/")
+
+    # abi_layout: parser strictness.
+    for bad in ("struct a { enum nv50_status s; };", "struct a { int x; };", "struct a { u32 *p; };",
+                "struct a { struct b inner; };"):
+        try:
+            abi_layout.parse_structs(bad)
+            expect(False, f"abi_layout accepted {bad!r}")
+        except SystemExit:
+            pass
+    st = abi_layout.parse_structs("struct a { u32 x, y[2]; gpu_addr g; };\nstruct b { struct a in; u64 z; };")
+    expect(st == [("a", ["x", "y", "g"]), ("b", ["in", "z"])], f"abi_layout parse: {st}")
+
+    # abi_layout: generate, compile with the host compiler, extract.
+    root = GEN.parents[1]
+    api = root / "core/include/nv50core/api.h"
+    src = tmp / "abi.c"
+    ent = abi_layout.gen(api, src)
+    obj = tmp / "abi.o"
+    r = subprocess.run(["gcc", "-std=c99", "-DNV50_HOST_LINUX=1", f"-I{root / 'core/include'}", "-c",
+                        str(src), "-o", str(obj)], capture_output=True, text=True)
+    expect(r.returncode == 0, f"gcc abi.c: {r.stderr}")
+    if r.returncode == 0:
+        vals = abi_layout.extract(obj)
+        expect(len(vals) == len(ent), "abi_layout extract count")
+        expect(vals[0] > 0 and vals[0] % 8 == 0, f"nv50_info sizeof {vals[0]} not a multiple of 8")
+
+    # check_imports on a real MinGW DLL, when the cross compiler exists.
+    if shutil.which("i686-w64-mingw32-gcc"):
+        c = tmp / "t.c"
+        c.write_text("#include <windows.h>\n"
+                     "__declspec(dllexport) DWORD __stdcall T(void) { return GetTickCount(); }\n")
+        dll = tmp / "t.dll"
+        r = subprocess.run(["i686-w64-mingw32-gcc", "-O2", "-shared", "-static-libgcc", str(c), "-o", str(dll)],
+                           capture_output=True, text=True)
+        expect(r.returncode == 0, f"mingw t.dll: {r.stderr}")
+        if r.returncode == 0:
+            pe = check_imports.PE(dll)
+            imps = pe.imports()
+            expect(("KERNEL32.dll", "GetTickCount") in imps, f"imports: {imps}")
+            expect(pe.tls() is not None, "default MinGW DLL startup should carry a TLS directory")
+            deny = tmp / "deny.txt"
+            deny.write_text("KERNEL32.dll GetTickCount  # test\n")
+            expect(quiet_check([str(dll), "--deny", str(deny), "--allow-tls"]) == 1,
+                   "denylisted import not reported")
+            exp = tmp / "exp"
+            exp.mkdir()
+            names = sorted({n for d, n in imps if d.lower() == "kernel32.dll"})
+            (exp / "kernel32.txt").write_text("\n".join(names) + "\n")
+            (exp / "msvcrt.txt").write_text("\n".join(n for d, n in imps if d.lower() == "msvcrt.dll") + "\n")
+            expect(quiet_check([str(dll), "--exports", str(exp), "--allow-tls"]) == 0,
+                   "complete export lists rejected")
+            (exp / "kernel32.txt").write_text("\n".join(n for n in names if n != "GetTickCount") + "\n")
+            expect(quiet_check([str(dll), "--exports", str(exp), "--allow-tls"]) == 1,
+                   "import missing from export list not reported")
+            expect("T@0" in check_imports.PE(dll).exports(), "exports of t.dll")
+    else:
+        print("test_gen_tools: MinGW not found, check_imports PE tests skipped")
+
+if failed:
+    print(f"test_gen_tools: {failed} failure(s)")
+    sys.exit(1)
+print("test_gen_tools: ok")

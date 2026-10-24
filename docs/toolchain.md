@@ -1,0 +1,320 @@
+# Windows 98 toolchain: what is proven
+
+Phase 0, item 6. Everything here was run in the build container on
+2026-10-24 unless marked otherwise; nothing here needs the card. The checks
+that keep these facts true are `make watcom-check` and `make mingw-check`,
+both run by `make test` when the compiler is installed (each prints `SKIP`
+otherwise).
+
+## Versions
+
+| Tool | Version | Used for |
+| --- | --- | --- |
+| Open Watcom | 2.0 beta snapshot, binaries dated "Oct 24 2026" (`wcc386`, `wcc`, `wasm`, `wlink`, `wlib`, `wrc` in `/opt/watcom/binl64`) | `nv50core.vxd`, `nv50.drv` |
+| MinGW-w64 | GCC 13.2.0 (`13-win32`, win32 thread model), binutils 2.41.90, mingw-w64 runtime 11.0.1 (Ubuntu packages), default CRT msvcrt | `nv50hal.dll`, `tools/win98` |
+| Host GCC | 13 | `nv50tool`, tests, ABI column |
+
+Environment for Watcom: `WATCOM=/opt/watcom PATH=/opt/watcom/binl64:$PATH
+INCLUDE=/opt/watcom/h`. `INCLUDE` is required: vmdisp9x's `dbgprint.c` is
+compiled without `-I` and fails with "Unable to open 'stdint.h'" without it.
+`watcom_check.py` sets all three itself and finds Watcom through `$WATCOM`,
+else `/opt/watcom`.
+
+## vmdisp9x builds unchanged (DESIGN direction 19)
+
+Source: `ref/vmdisp9x` @ 767761d, copied to `/tmp/vmdisp9x-build/` (the ref
+is untouched). The only thing missing from the clone is its `fixlink`
+submodule (JHRobotics/fixlink @ c1fd1d2, the commit the superproject pins),
+cloned from GitHub into `fixlink/`.
+
+    export WATCOM=/opt/watcom PATH=/opt/watcom/binl64:$PATH INCLUDE=/opt/watcom/h
+    cd /tmp/vmdisp9x-build/vmdisp9x && wmake -h
+
+Result: exit 0 in about 1 s; 22 `wcc`, 29 `wcc386`, 2 `wasm`, 8 `wrc`,
+12 `wlink`, 1 `wlib` invocations, one host `gcc` for fixlink. One
+compiler warning (`vxd_vesa.c(327): W106 Constant out of range`), one
+`-Wformat` warning in fixlink. Outputs, byte-identical across rebuilds:
+
+| File | Bytes | Format (file(1)) |
+| --- | --- | --- |
+| boxvmini.drv | 16082 | NE for MS Windows 3.x (4.0) DLL |
+| qemumini.drv | 16082 | NE |
+| vesamini.drv | 16150 | NE |
+| vmwsmini.drv | 16144 | NE |
+| boxvmini.vxd | 24369 | LE executable for MS Windows (VxD) |
+| qemumini.vxd | 24437 | LE |
+| vesamini.vxd | 30453 | LE |
+| vmwsmini.vxd | 45529 | LE |
+
+What it needs, precisely:
+
+- **wmake, not GNU make.** The makefile uses wmake syntax (`!ifdef`, `&`
+  continuations, `$(%WATCOM)`, inline `<<` link files).
+- **No Microsoft DDK.** The DDK-style headers are vmdisp9x's own rewrites
+  under its MIT licence: `ddk/` (configmg.h, ddrawi.h, dibeng.h, dmemmgr.h,
+  gdidefs.h, minivdd.h, tvout.h, valmode.h) and `vmm.h`, `vpicd.h`,
+  `vxd.h`, `minidrv.h` at the top. The DIBENG import library is built from
+  a text list: `wlib -b -q -n -fo -ii @ddk/dibeng.lbc dibeng.lib`. The
+  makefile can optionally use the DDK's 16-bit `RC.EXE` (`DDK98_PATH`) for
+  its `-40` flag; the default path is `wrc` followed by `fixlink -40`.
+- **Assembler: Open Watcom `wasm`** (2 files, MASM-style syntax). No JWasm
+  or MASM.
+- **fixlink**, a host tool built with `gcc` from the submodule:
+  `-vxd32` repairs wlink's LE object layout and flags (without it the VxD
+  does not load, per fixlink's README), `-40` sets the NE expected Windows
+  version to 4.0, `-shared` (for the HAL, below) marks PE sections shared.
+- Link recipes: 16-bit driver `system windows dll initglobal`, start
+  `DriverInit_`, `library dibeng.lib`, `library clibs.lib`; VxD
+  `system win_vxd dynamic`, `option nodefaultlibs`, `export VXD_DDB.1`,
+  all segments `PRELOAD NONDISCARDABLE`, then `fixlink -vxd32`.
+- Compiler flags (copy these for `drv16/` and `vxd/`):
+  16-bit `wcc -q -wx -s -zu -zls -6 -fp6 -zW` (small model, C89 mode);
+  VxD `wcc386 -q -wx -s -zls -mf -DVXD32 -fpi87 -ei -oeatxhn -6s -fp6 -d0`.
+
+## vmhal9x (the HAL template) builds with MinGW
+
+`ref/vmhal9x` @ 8bc480e, copied to `/tmp/vmhal9x-build/`, submodules
+cloned at their pinned commits: nocrt @ 0a09a82, fixlink @ a055481,
+regex-nocrt @ d50b757. `config.mk` from `config.mk-sample` with
+`CC=i686-w64-mingw32-gcc`, `WINDRES`/`DLLTOOL` likewise, `HOST_CC=gcc`;
+`make -j2 GIT=false` succeeds in 15 s: vmhal9x.dll 244736, vmhal3d.dll
+192000, vmdisp9x.dll 39936, tray3d.exe 50688, vesamode.exe 55808 bytes.
+
+How JHRobotics links a Win9x-safe DLL:
+
+- **No MinGW CRT and no msvcrt at all.** `-ffreestanding -nostdlib
+  -nodefaultlibs -fno-exceptions`, plus their own `nocrt` library (heap
+  over `HeapAlloc`, string and math functions, file I/O over `CreateFileA`)
+  and a `nocrt_dll.c` entry point. Link libraries: `-luser32 -lkernel32
+  -lgcc -lgdi32 -ladvapi32`.
+- `-march=pentium2 -mtune=core2` (SSE off by implication), `-O3`.
+- `-Wl,--dll,--exclude-all-symbols,--disable-dynamicbase,--disable-nxcompat,
+  --subsystem,windows,--image-base,0xB00B0000,--strip-all` and a `.def`.
+- **Image base above 2 GB plus `fixlink -shared`** on vmhal9x.dll, which
+  marks every section shared. fixlink's README: "Required for DirectDraw
+  driver development"; it emulates MS link's `/shared`. Our `nv50hal.dll`
+  will need the same; this is not yet tested on Win98 by us.
+- `check_imports.py` on the results: only kernel32, user32, gdi32 and
+  advapi32, no TLS directory, subsystem 4.0, nothing on the provisional
+  denylist. These DLLs run on real Win98 (SoftGPU), so their import sets
+  are a useful known-good sample.
+
+## Open Watcom: the portable subset, with evidence
+
+Every row is a probe in `tools/gen/watcom_probes/`, compiled by
+`make watcom-check` with the VxD flags (wcc386, `-zastd=c99`) and the
+nv50.drv flags (wcc, default C89 mode, as vmdisp9x). A changed fact fails
+the check.
+
+| Construct | wcc386 (VxD) | wcc (16-bit) | Probe |
+| --- | --- | --- | --- |
+| `//` comments, also in headers | ok | ok | line_comment |
+| designated initialisers (`.a =`, `[2] =`, `.in.b =`, out of order; data verified) | ok | ok | designated_init |
+| `inline`, `__inline`, `_inline` | ok | ok | inline_keyword |
+| `__VA_ARGS__` macros (os.h) | ok | ok | variadic_macro |
+| `long long`, `__int64` | ok | ok | long_long |
+| declarations after statements | ok with `-zastd=c99` | **fails** in C89 mode | mixed_decl |
+| `for (int i = ...)` | ok with `-zastd=c99` | **fails** in C89 mode | for_decl |
+| `restrict` | ok with `-zastd=c99` | **fails** in C89 mode | restrict_kw |
+| compound literals `(struct s){...}` | **E1063** | **E1063** | compound_literal |
+| local aggregate with non-constant initialiser `{ x, x + 1 }` | **E1054** | **E1054** | nonconst_aggregate_init |
+| local aggregate `= { 0 }` (no memset emitted) | ok | ok | zero_aggregate_init |
+| variable-length arrays | **E1054** | **E1054** | vla |
+| `_Static_assert` | **fails** | **fails** | static_assert |
+| `typedef char x[(cond) ? 1 : -1]` assertion | ok, and fires | ok, and fires | neg_array_assert(_fires) |
+| `size_t` without a header | **E1011** | **E1011** | size_t_no_header |
+| `<stdint.h>` `uint32_t *` vs types.h `u32 *` | **E1176** (unsigned int vs unsigned long) | ok | stdint_u32_mismatch |
+| plain `char` | **unsigned** | **unsigned** | char_unsigned |
+| `sizeof(enum)` | int with `-ei` (VxD flags) | 1 byte (no `-ei`) | enum_size_ei |
+| default struct packing | `-zp8` (u64 after u32 at 8) | **`-zp2`** (at 4) | pack_default |
+| `__builtin_*` | W131 "no prototype", then link error | same | builtin_expect |
+| 64-bit `*`, `<<`, `>>` | calls `__U8M`, `__U8LS`, `__U8RS` | helpers too | i64_mul_shift |
+| 64-bit `/`, `%` | calls `__U8D` | helpers too | i64_div |
+| float to integer | calls `__CHP` | helpers too | float_to_int |
+| `alloca` | references CRT `__GRO`, `stackavail` | same | alloca_crt |
+| predefined OS macros | `__LINUX__`/`__UNIX__` on a Linux host unless `-bt=` is given; `-bt=nt` defines `_WIN32` | same | host_macro |
+
+Consequences, now enforced:
+
+- **The rule text in CLAUDE.md was partly wrong.** `//` in headers and
+  designated initialisers are fine with this Open Watcom 2 (they were
+  true limits of Open Watcom 1.9, which vmdisp9x's README still names).
+  The real limits are VLAs, compound literals, `_Static_assert` and
+  non-constant local aggregate initialisers. CLAUDE.md rule 2 is updated;
+  DESIGN.md's Conventions paragraph still says "no designated
+  initialisers" and should be updated by a human in the living doc.
+- **Watcom builds of `core/` need `-zastd=c99`** (GCC code freely mixes
+  declarations and statements). The headers nv50.drv includes must also
+  compile in C89 mode, because the 16-bit flags copied from vmdisp9x do not
+  pass `-zastd=c99`; watcom-check compiles them that way.
+- **`char` signedness differs** from x86 GCC. Use `s8`/`u8` wherever the
+  sign matters. (Not checkable by regex; keep it in review.)
+- **Enums never go in api.h structures.** Their size depends on `-ei` and
+  on 16 vs 32 bits. `abi_layout.py` rejects any api.h member that is not
+  u8..u64/s8..s64/gpu_addr or an earlier api.h struct.
+- **The VxD needs Watcom's 64-bit helpers.** Linking the core objects into
+  a stub VxD (`system win_vxd dynamic`, `option nodefaultlibs`) fails with
+  `__U8LS`, `__U8RS`, `__U8M` undefined (from bar.c, instmem.c, fence.c,
+  pb.c). Adding `library $(%WATCOM)/lib386/nt/clib3s.lib` resolves them and
+  the map shows only modules `i8s` and `i8m` pulled in; `__U8D`/`__I8D`
+  live in module `i8d`. The three modules import nothing and export
+  exactly `__U8M __I8M __U8LS __I8LS __U8RS __I8RS __U8D __I8D` (checked
+  after extracting them). Recipe for `vxd/makefile` (phase 2): rather
+  than linking all of clib3s.lib, build a private library so nothing else
+  in the C library can be resolved by accident:
+  `wlib -q $(%WATCOM)/lib386/nt/clib3s.lib :i8s :i8m :i8d` (`:` is the
+  extract command of the Unix-hosted wlib; `*` on DOS/Windows hosts), then
+  `wlib -q -n i64.lib +i8s.o +i8m.o +i8d.o`, and `library i64.lib`.
+  watcom-check enforces the other half: the core's objects may import only
+  `os_*` functions declared in `core/os/os.h` and those eight helpers.
+- The VxD check flags are vmdisp9x's plus `-zl -zastd=c99 -bt=windows -we
+  -wcd=303` (see the comment in `watcom_check.py`). `-bt=windows` keeps
+  `__LINUX__` out of a VxD build on a Linux host; portable code must test
+  only `NV50_HOST_LINUX`, `__WATCOMC__`, `__386__`, `__MINGW32__`.
+
+`tools/gen/check_portable.py` (always run by `make test`, no Watcom needed)
+carries a regex version of each of these limits plus the core-only rules
+(no C library calls or headers, no floating point), each with a comment
+naming the probe that motivates it. The three rules found false were
+removed.
+
+## api.h ABI: one layout under four compilers
+
+`tools/gen/abi_layout.py` parses `api.h`, generates a C file whose only
+content is a constant table (marker, then sizeof of every struct and
+offsetof/sizeof of every member), compiles it with each compiler and reads
+the table back out of the object file: ELF and COFF directly, Watcom OMF
+by reassembling LEDATA records. Nothing has to run on the target.
+
+Found: **api.h version 1 did not have one layout.** `struct nv50_info`
+was 108 bytes under wcc (16-bit, `-zp2`) and 112 under the others;
+`struct nv50_chan_create_out` had `fence_gpu` at 44 under wcc and 48
+elsewhere (sizeof 56 vs 64). The header's claim "packed to 4 bytes" held
+for no compiler: wcc386 and MinGW align u64 to 8, wcc to 2.
+
+Fixed in api.h version 2: explicit padding (`reserved[9]` in nv50_info,
+`pad0`/`pad1` in nv50_chan_create_out), every u64 at a multiple of 8,
+every sizeof a multiple of 8. The 32-bit and 64-bit layouts did not move;
+only the 16-bit one did, but the version is bumped because the layout as
+seen by one client changed. watcom-check now shows 18 structs, 168 values
+identical across host GCC (x86-64), MinGW i686, wcc386, wcc386 `-zp1`,
+wcc (16-bit) and wcc `-zp1`, so the layout no longer depends on packing.
+
+## The 16-bit headers
+
+`types.h`, `api.h`, `pushbuf/pb.h` and `pushbuf/nv50_classes.h` compile
+with wcc in the nv50.drv mode (C89, small model, `-zW`, warnings as errors)
+and also in the medium, compact and large models. Open question for the
+drv16 author: in the small model `struct pb`'s pointers are 2-byte near
+pointers (verified with a sizeof assertion), so pb.h's inline writers can
+address one 64 KB segment, not a 256 KB pushbuffer through a flat selector.
+Either the 16-bit driver uses `__far`/huge pointers and a segment per
+64 KB window, or it hands pushbuffer writing to 32-bit code (vmdisp9x
+moved most of its work into the 32-bit side). Also: `u32` is
+`unsigned long` in 16-bit code, so a 16-bit printf needs `%lu`/`%lx`.
+
+## MinGW DLL recipe and import findings (DESIGN direction 17)
+
+Probe DLL `tools/win98/hellodll/` (not the HAL): GET_INFO over
+`DeviceIoControl`, msvcrt `malloc`/`free`, a 64-bit division, x87 float
+and a 256-byte struct copy. Build: `make -C tools/win98 hellodll`, audit:
+`make mingw-check`.
+
+    i686-w64-mingw32-gcc -O2 -march=i686 -mno-sse -mfpmath=387 -std=c99 -Wall -Wextra \
+        -I../../core/include -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
+        -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s \
+        hellodll/hellodll.c hellodll/hellodll.def -o hellodll.dll
+
+Result: 5120 bytes; imports KERNEL32 (CloseHandle, CreateFileA,
+DeviceIoControl, DisableThreadLibraryCalls, GetLastError, GetTickCount,
+OutputDebugStringA) and msvcrt (malloc, free) only; no TLS directory;
+subsystem and OS version 4.0; `.reloc` present; `__udivdi3` linked
+statically from libgcc; no SSE instructions in the disassembly; memset,
+memcpy and strlen were inlined. Exports come from the `.def` only (with
+`__declspec(dllexport)` as well, the decorated `Name@N` forms are exported
+too).
+
+The **default MinGW DLL startup** (`-shared` without `-nostartfiles`) is
+what to avoid. Same source, 14848 bytes:
+
+| Import | Pulled in by (ld `-y` trace) |
+| --- | --- |
+| KERNEL32 Sleep | `dllcrt2.o` |
+| KERNEL32 LoadLibraryA, GetProcAddress, FreeLibrary, GetModuleHandleA | `crtbegin.o` (EH frame registration via libgcc_s lookup) |
+| KERNEL32 VirtualQuery, VirtualProtect; msvcrt vfprintf, fwrite, abort; `_iob` via `libmsvcrt.a(acrt_iob_func.o)` | `libmingw32.a(pseudo-reloc.o)` (runtime pseudo-relocations and their error report) |
+| KERNEL32 TlsGetValue, InitializeCriticalSection, Enter/Leave/DeleteCriticalSection; msvcrt calloc | `libmingw32.a(tlsthrd.o)` |
+| msvcrt calloc, realloc | `libmsvcrt.a(onexit_table.o)` |
+| msvcrt strlen, strncmp | `libmingw32.a(pesect.o)` |
+| msvcrt _initterm, _amsg_exit, _lock, _unlock | DLL startup and onexit code (not individually traced) |
+
+and a **TLS directory with 2 callbacks** (`tlssup`), which DESIGN 17
+forbids; Microsoft documents that static TLS in a DLL loaded with
+LoadLibrary does not work before Vista. None of these imports is known to
+be missing on Windows 98 SE: the KERNEL32 ones are Win95-era APIs, and the
+msvcrt ones (`_lock`, `_unlock`, `_iob`, `_initterm`, `_amsg_exit`) are
+believed present in the VC6-era msvcrt.dll that 98 SE ships, but that is
+**unverified** until the real export list is in the tree.
+
+Recommendations for `hal32/`: link as hellodll does (`-nostartfiles`, own
+`DllMain` entry, `.def` exports), or go further to vmhal9x's `-nostdlib`
+plus a small CRT if msvcrt turns out to be a problem; use the win32 thread
+model compiler (`i686-w64-mingw32-gcc` here is `13-win32`; the `-posix`
+variant links winpthreads, whose imports were not audited); add
+`--image-base` above 0x80000000 and `fixlink -shared` as vmhal9x does.
+`shader/ir/ir.c` uses `calloc`/`realloc`/`free`, which is fine in the HAL
+(msvcrt) but means `shader/` is not ring-0 code.
+
+### Import audit tool
+
+`tools/gen/check_imports.py` reads PE files directly (import, delay-import,
+export and TLS directories per the PE/COFF specification):
+
+    check_imports.py imports X.dll        # "DLL NAME" per import
+    check_imports.py exports KERNEL32.DLL # every exported name, then "#ordinal"
+    check_imports.py check X.dll --exports DIR --deny FILE
+
+`check` fails on an import missing from `DIR/<dll>.txt` (a DLL without a
+list fails too), on a denylisted import, on a TLS directory, and on a
+subsystem version above 4.0.
+
+**Making the real Win98 SE lists (do this once the VM exists):** copy
+`C:\WINDOWS\SYSTEM\KERNEL32.DLL`, `USER32.DLL`, `GDI32.DLL`,
+`ADVAPI32.DLL`, `MSVCRT.DLL` and `DDRAW.DLL` out of the guest (transfer
+disk or SMB share, docs/SETUP.md), then
+
+    for d in kernel32 user32 gdi32 advapi32 msvcrt ddraw; do
+        python3 -I tools/gen/check_imports.py exports $d.dll > tools/win98/exports/win98se/$d.txt
+    done
+
+and commit the lists (they are interface facts, a few KB each; not the
+DLLs). `make mingw-check` picks up `tools/win98/exports/win98se/` as soon
+as it holds `.txt` files. `i686-w64-mingw32-objdump -p KERNEL32.DLL`
+shows the same table under "[Ordinal/Name Pointer] Table" if a
+cross-check is wanted.
+
+Until then `tools/win98/exports/denylist-provisional.txt` (clearly
+labelled provisional) flags 39 imports with evidence: Vista-only APIs
+(declared only under `_WIN32_WINNT >= 0x0600` in the MinGW-w64 headers),
+NT5-only APIs (declared only under `_WIN32_WINNT >= 0x05xx` with no
+`_WIN32_WINDOWS` alternative in ReactOS's PSDK winbase.h), and
+`__acrt_iob_func` (supplied by the MinGW-w64 import library because
+msvcrt.dll lacks it). A header guard is evidence, not proof. Suspects left
+out for lack of evidence: EncodePointer/DecodePointer,
+InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
+(`_aligned_malloc`, `_get_errno`, `*_s`); the real lists will settle them.
+
+## Open questions
+
+1. Does Win98 SE accept a DLL whose TLS directory has no callbacks, and
+   does it reject subsystem versions above 4.0? The check treats both as
+   errors; neither has been tried on Win98.
+2. Is `msvcrt.dll` acceptable for nv50hal.dll, or should it follow
+   vmhal9x to `-nostdlib` + nocrt? DDRAW loads the HAL into every
+   DirectDraw process; msvcrt is a system DLL on 98 SE, so the choice is
+   about robustness, not availability.
+3. pb.h in the 16-bit driver (near pointers, above).
+4. `fixlink -vxd32` and `-shared` are needed but are not in our tree;
+   `vxd/makefile` and `hal32/Makefile` will have to build fixlink (MIT,
+   JHRobotics) as vmdisp9x does or carry an equivalent.
+5. The hello DLL has not been run on Win98 yet (SETUP.md checklist item);
+   that needs the VM and a small loader EXE.

@@ -78,6 +78,7 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 test: all
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
+	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
 	@$(MAKE) --no-print-directory watcom-check
 	@$(MAKE) --no-print-directory mingw-check
 	@echo "all tests passed"
