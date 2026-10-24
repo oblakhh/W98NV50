@@ -4,38 +4,48 @@
 W3 005cf000 00000000 x16384 # subdev/instmem/base.c:131-132 nvkm_instobj_new zero
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005cf000 01000001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 005cf004 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005e8000 01000201/00000000 p16 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
-R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 004cf000 00000000 x262144 # subdev/instmem/base.c:131-132 nvkm_instobj_new zero
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 004cf000 01010001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 004cf004 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005e8080 01010001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 005e8084 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
-R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 004cf008 01011001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 004cf00c 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
+R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005e8088 01011001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 005e808c 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
-R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 004bf200 00000000 # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
 W3 004bf204 deadcafe # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
 W3 004bf208 03bcf003 # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
@@ -110,6 +120,16 @@ W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W3 004cb6f8 beef0011 # core/ramht.c:93-94 nvkm_ramht_update
 W3 004cb6fc 00000432 # core/ramht.c:93-94 nvkm_ramht_update
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 004c3340 7fc0003d # engine/dma/usernv50.c:51-57 nv50_dmaobj_bind
+W3 004c3344 2000111f # engine/dma/usernv50.c:51-57 nv50_dmaobj_bind
+W3 004c3348 20001100 # engine/dma/usernv50.c:51-57 nv50_dmaobj_bind
+W3 004c334c 00000000 x3 # engine/dma/usernv50.c:51-57 nv50_dmaobj_bind
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 004cb6e0 beef0012 # core/ramht.c:93-94 nvkm_ramht_update
+W3 004cb6e4 00000434 # core/ramht.c:93-94 nvkm_ramht_update
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W3 00458000 00000000 x104896 # subdev/instmem/base.c:131-132 nvkm_instobj_new zero
@@ -1368,12 +1388,12 @@ W3 004bd0a4 00000011 x8 # engine/gr/ctxnv50.c:788-789 nv50_grctx_fill via cp_ctx
 W3 004bd0e4 00000001 x8 # engine/gr/ctxnv50.c:788-789 nv50_grctx_fill via cp_ctx/dd_emit (gr_ctxprog.c nv92_ctxvals)
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
-W3 004c3340 00005039 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
-W3 004c3344 00000000 x3 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
+W3 004c3360 00005039 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
+W3 004c3364 00000000 x3 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W3 004cb670 beef0000 # core/ramht.c:93-94 nvkm_ramht_update
-W3 004cb674 00100434 # core/ramht.c:93-94 nvkm_ramht_update
+W3 004cb674 00100436 # core/ramht.c:93-94 nvkm_ramht_update
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 R0 00002604 8003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
@@ -1386,19 +1406,19 @@ W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 R0 00002604 0003bc32 # engine/fifo/nv50.c:60 nv50_chan_start
 W0 00002604 8003bc32 # engine/fifo/nv50.c:60 nv50_chan_start
-W3 004c3350 0000502d # engine/gr/nv50.c:50-53 nv50_gr_object_bind
-W3 004c3354 00000000 x3 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
+W3 004c3370 0000502d # engine/gr/nv50.c:50-53 nv50_gr_object_bind
+W3 004c3374 00000000 x3 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W3 004cb678 beef0001 # core/ramht.c:93-94 nvkm_ramht_update
-W3 004cb67c 00100435 # core/ramht.c:93-94 nvkm_ramht_update
+W3 004cb67c 00100437 # core/ramht.c:93-94 nvkm_ramht_update
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
-W3 004c3360 00008297 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
-W3 004c3364 00000000 x3 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
+W3 004c3380 00008297 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
+W3 004c3384 00000000 x3 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W3 004cb660 beef0002 # core/ramht.c:93-94 nvkm_ramht_update
-W3 004cb664 00100436 # core/ramht.c:93-94 nvkm_ramht_update
+W3 004cb664 00100438 # core/ramht.c:93-94 nvkm_ramht_update
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush

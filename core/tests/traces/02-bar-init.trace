@@ -8,7 +8,7 @@ WM 03e00000 00000000 x229376 # subdev/instmem/base.c:131-132 nvkm_instobj_new ze
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
-R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W0 00001700 000003d0 # subdev/instmem/nv50.c:420 nv50_instmem_set_bar0_window_addr
 WM 03de0000 03700381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 WM 03de0400 03780381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
@@ -29,7 +29,7 @@ WM 03de3c00 03e80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
-R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W0 00001700 000003e0 # subdev/instmem/nv50.c:420 nv50_instmem_set_bar0_window_addr
 WM 03ee0240 03de0003 # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
 WM 03ee0244 00000000 # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
@@ -64,7 +64,7 @@ W3 007e0204 00000000 # subdev/mmu/vmmnv50.c:156 nv50_vmm_pgd_pde
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
-R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005e0000 00000381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 005e0400 00080381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 005e0800 00100381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
@@ -100,7 +100,7 @@ W3 005e7c00 00f80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
-R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W0 00001708 80000422 # subdev/bar/nv50.c:69 nv50_bar_bar1_init
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
