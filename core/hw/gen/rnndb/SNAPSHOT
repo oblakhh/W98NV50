@@ -1,0 +1,47 @@
+# rnndb snapshot for core/hw/gen/gen_regs.py (CLAUDE.md rule 4).
+#
+# Verbatim copies of the envytools rnndb files the generated headers in
+# core/hw need: the transitive closure of the <import>s of the generator's
+# ROOT_FILES. gen_regs.py refuses to run if the closure and this list differ
+# or a file's sha256 does not match.
+#
+# nvchipsets.xml is not in envytools/rnndb: envytools' CMakeLists.txt
+# generates it at build time with
+#   python3 -m ssot.gen_rnndb_nvchipsets <build>/rnndb-generated/nvchipsets.xml
+# run from the envytools source root (input ssot/gpu.py). The copy here is
+# that output at the commit below (re-running the script reproduces it
+# byte for byte).
+#
+# COPYING is envytools' top-level licence (MIT); the rnndb's own copyright
+# and licence notice is copyright.xml, which every generated header repeats.
+#
+# To refresh: copy the same paths from a newer envytools checkout, update
+# the commit and hashes (sha256sum), run 'make gen' and 'make gen-check'.
+upstream https://github.com/envytools/envytools
+envytools-commit f102b82381f3f11cee113d16374c87091db039d9
+
+51ab82ea0c4d850ab5326da7fa02daa5d5f6f02b677831a8e37be93cc7a89493  COPYING
+ec7b11a579fdd4c5ee4e2c4f4ef8273fee771fc658ce3c3060ef71116f98dd31  bus/pmc.xml
+689484f97d5c003a6c3bb84ee09ab4b4f79266250b9b44dc3edaf859930db7a6  copyright.xml
+8f76a611e9624d8d582247ae290db5ac0707af01a7fbdfa89bab6882db059033  nvchipsets.xml
+9837badf854d6964e4e26add7051af9cf32cf840f92c752f1156904d2180a65b  bus/pbus.xml
+035b21aa8365a3863340739c19c419c275f2294342e3f0b0a96e685052d8a249  g80_defs.xml
+4999ee93ccd1b56c9b5de1692a3a9a5d3d8920f4ca14ac124e274de5b3038a5c  memory/g80_vm.xml
+e2d8fbed5f5b77b06610b7207c8e2dab7cf8e77d5663930b152b9ad998aeff8c  display/nv_vga.xml
+06769e557df0e3d71ccf163057a426a70f85b97354b3e925ed696269958599ab  bus/pci.xml
+606a39279f27b00eb2a84eae6e492ae26379ec37d8cf3c7f2ee4838f14a35981  bus/ptimer.xml
+b67f7228329322b1d0576b45742dab30052d04de05fb01ef97207ffbe6a00655  fifo/g80_pfifo.xml
+fa5f7554c79d8efd418683070bba2eaf26ee4caaac3ac92c159c6136e34e84f9  memory/g80_pfb.xml
+c9c28bd46836c06d66a2bd7f295090b14e37c247524101d578ac5bc0a0f3a45d  memory/nv_pfb.xml
+ccc583da5b2a27c87558f681034ae40659a4f1c4e214ac2789b38f2e1e7cb511  graph/g80_pgraph/pgraph.xml
+3036e1e798b701053b8a0b140560e1af6963da270017a82b219a26c362952ec7  graph/g80_pgraph/tpc.xml
+b7dd2ee0ba908d4b3542f29f21191b1ed3c6391a9c6b8aabb169a27a2e1d2522  graph/g80_pgraph/mpc.xml
+ade41fdeae796a9b57f89b4b50996e99a0e675444369ed25409d0e346c595108  graph/g80_pgraph/mp.xml
+c769dbcb0764be6395b66b33d6fe9a9a8bf27c305580453dd142e0ca12d17ca6  display/g80_pdisplay.xml
+a7f494eeaa56d2b91cbc689be8e66a42c0a1c3f24af5b8e6eea17b25eb51e996  falcon.xml
+0c008a5b0b0083ad7f6e724d997e17beaa7c4622f572726a49b089f9bf305dff  graph/g80_2d.xml
+f05391673ad0333de74e659f61ffd6391aa0b9b6b9f227ea1f4ef4e761e3b398  fifo/nv_object.xml
+2baa2e7f75a6be490ce8c17a922c9b2d2062ffaef147c4722a65e3ec3629a75c  nv_defs.xml
+9f7faa6f0077335911b8edc7dd630c409eee82ba43f792785c33f3dc1e565f49  graph/g80_3d.xml
+a2e9f9d6971f903639fa16bba65c85f57ab135263dbb4f028619f29b13241529  graph/nv_3ddefs.xml
+1181af75e4e4a19202af86c2dc02728d68590b34cb195435a6816859ef27d6e6  graph/nv_m2mf.xml
