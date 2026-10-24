@@ -44,12 +44,41 @@
  *    0x400320 is the ctxctl CMD register (envytools envydis/ctx.c), not
  *    the upload index.
  *
- * 2. Per channel, nv50_gr_chan_bind() (gr/nv50.c) allocates the context
- *    object with nvkm_gpuobj_new(device, gr->size, align, zero = true,
- *    parent, &obj) and calls nv50_grctx_fill(), which writes the initial
- *    values with nvkm_wo32(), skipping zeros. Equivalent here: zero
- *    NV92_CTXVALS_SIZE bytes of instance memory, then for each entry e of
- *    nv92_ctxvals[] write e.val at byte offset e.off.
+ * 2. Per channel, the context object. The chain for NV92 (device/base.c
+ *    nv92_chipset: fifo = g84_fifo_new, gr = g84_gr_new -> nv50_gr_chan):
+ *    - fifo/cgrp.c nvkm_cgrp_vctx_get: g84_engn has .bind and no .ctor2,
+ *      so nvkm_object_bind(vctx->ectx->object, NULL, 0, &vctx->inst):
+ *      no parent, align 0.
+ *    - gr/nv50.c nv50_gr_chan_bind: nvkm_gpuobj_new(device, gr->size, 0,
+ *      zero = true, NULL, ..), then nv50_grctx_fill() writes the values
+ *      with nvkm_wo32(), skipping zeros.
+ *    - core/gpuobj.c nvkm_gpuobj_ctor, no parent: nvkm_memory_new(device,
+ *      NVKM_MEM_TARGET_INST, size, abs(0), zero, ..); gpuobj->addr/size
+ *      are nvkm_memory_addr()/nvkm_memory_size() of the result.
+ *    - instmem/nv50.c nv50_instobj_new: page = max(order_base_2(0), 12) =
+ *      12; nvkm_ram_get(device, 0, 1, 12, size, contig = true,
+ *      back = true): fb/ram.c allocates ALIGN(size, 0x1000) bytes, one
+ *      contiguous 4 KiB-aligned VRAM block, with nvkm_mm_tail (from the
+ *      top of the VRAM heap). nvkm_vram_size() returns the ROUNDED size:
+ *      NV92_CTXVALS_ALLOC_SIZE = 0x67000.
+ *    - instmem/base.c nvkm_instobj_new: nv50_instmem has .zero = false,
+ *      so it zeroes the requested size (NV92_CTXVALS_SIZE = 0x66700 bytes)
+ *      itself; the 0x900-byte tail of the block is not written.
+ *    - fifo/g84.c g84_ectx_bind (GR: ptr0 = 0x20) publishes it in the
+ *      channel's engine block chan->eng:
+ *        eng + 0x20 = 0x00190000                      flags
+ *        eng + 0x24 = lower_32_bits(limit)
+ *        eng + 0x28 = lower_32_bits(start)
+ *        eng + 0x2c = upper_32_bits(limit) << 24 | lower_32_bits(start)
+ *        eng + 0x30 = 0, eng + 0x34 = 0
+ *      with start = vctx->inst->addr (VRAM address of the block) and
+ *      limit = start + vctx->inst->size - 1, using the ROUNDED size.
+ *      (+0x2c ORs in lower_32_bits(start), not upper_32_bits; that is
+ *      what g84.c and nv50.c both write. Check against a dump.)
+ *    Equivalent here: allocate NV92_CTXVALS_ALLOC_SIZE bytes, 4 KiB aligned
+ *    and contiguous, in instance memory; zero at least the first
+ *    NV92_CTXVALS_SIZE bytes; for each entry e of nv92_ctxvals[] write e.val
+ *    at byte offset e.off; then fill the engine block as above.
  *
  * Before step 1, read 0x1540 and require nv92_ctxprog_units_ok(): the program
  * and the image both depend on which TPs, MPs and partitions are enabled.

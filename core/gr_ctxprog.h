@@ -44,6 +44,7 @@
 
 /* Initial context image (ctxvals). */
 #define NV92_CTXVALS_SIZE         0x66700u      /* bytes, nv50_grctx_init *size = ctxvals_pos * 4 */
+#define NV92_CTXVALS_ALLOC_SIZE   0x67000u      /* bytes nouveau actually allocates: ALIGN(size, 4 KiB), see gr_ctxprog.c */
 #define NV92_CTXVALS_COUNT        2463u        /* non-zero words = entries in nv92_ctxvals[] */
 
 /*

@@ -24,8 +24,16 @@ that generator offline and commit its output:
 | `tools/gen/extract-ctxprog.sh` | builds the harness, regenerates (`make gen-ctxprog`), `--check` (in `make test`), `--disasm` |
 | `docs/hw/ctxprog-nv92.txt` | envydis listing of the program, for review |
 
-`make gen-ctxprog` (also a prerequisite of `make gen`) needs only gcc and
-`sha256sum`, never `ref/`.
+`make gen-ctxprog` (also a prerequisite of `make gen`) needs only a C
+compiler (the Makefile's `$(CC)`, passed as `HOSTCC`) and `sha256sum`,
+never `ref/`. It also rewrites the listing when envydis is available
+(`ref/envytools/build/envydis/envydis`, or `ENVYDIS=`); without envydis it
+says whether the committed listing still matches and, if not, exactly what
+to run. `make test` stays strict about the listing. The upstream repository
+and commit are recorded only in `tools/gen/ctxprog/nouveau/SOURCE`; the
+script passes them to the harness build. When `ref/linux` exists and its
+copy of the generator differs, the script prints a non-fatal drift note
+(also under `make test`).
 
 ## How the harness reproduces nouveau
 
@@ -130,8 +138,54 @@ matters, do not tidy:
 5. zcull: `0x402ca8 = 0x00000800` (chipset & 0xf0 == 0x90), then
    `0x402c20 + i*0x10 … 0x402c2c + i*0x10 = 0` for i < 8.
 
-Per channel: allocate `NV92_CTXVALS_SIZE` bytes of instance memory, zero all
-of it, write each `nv92_ctxvals[k].val` at `nv92_ctxvals[k].off`.
+### Per channel
+
+What nouveau does for NV92 (`device/base.c nv92_chipset`: `fifo =
+g84_fifo_new`, `gr = g84_gr_new`, whose channel object is `nv50_gr_chan`),
+checked against ref/linux 5b0764a53235:
+
+1. `engine/fifo/cgrp.c nvkm_cgrp_vctx_get` (line 163): `g84_engn` has `.bind`
+   and no `.ctor2`, so it calls `nvkm_object_bind(vctx->ectx->object, NULL, 0,
+   &vctx->inst)`: no parent object, align 0.
+2. `engine/gr/nv50.c nv50_gr_chan_bind`: `nvkm_gpuobj_new(device, gr->size, 0,
+   true, NULL, …)`, then `nv50_grctx_fill()`.
+3. `core/gpuobj.c nvkm_gpuobj_ctor` (line 201), no parent:
+   `nvkm_memory_new(device, NVKM_MEM_TARGET_INST, size, abs(0), zero, …)`;
+   the gpuobj's `addr`/`size` are `nvkm_memory_addr()`/`nvkm_memory_size()`.
+4. `subdev/instmem/nv50.c nv50_instobj_new`: `page = max(order_base_2(0), 12)`
+   = 12 (`order_base_2(0)` is 0 per `include/linux/log2.h`, which is not in the
+   sparse ref clone; the `max` makes it at least 12 either way), then
+   `nvkm_ram_get(device, 0, 1, 12, size, contig = true, back = true)`.
+   `subdev/fb/ram.c` allocates `ALIGN(size, 1 << 12)` as one contiguous,
+   4 KiB-aligned VRAM block with `nvkm_mm_tail` (from the top of the VRAM
+   heap). `nvkm_vram_size()` returns the rounded size:
+   **`NV92_CTXVALS_ALLOC_SIZE` = ALIGN(0x66700, 0x1000) = 0x67000 bytes.**
+5. `subdev/instmem/base.c nvkm_instobj_new`: `nv50_instmem` has `.zero =
+   false`, so the base code zeroes the *requested* `size` (0x66700 bytes);
+   the last 0x900 bytes of the block are not written.
+6. `engine/fifo/g84.c g84_ectx_bind`, GR → `ptr0 = 0x20`, writes the channel's
+   engine block `chan->eng`:
+
+   | offset | value |
+   | --- | --- |
+   | 0x20 | `0x00190000` (flags) |
+   | 0x24 | `lower_32_bits(limit)` |
+   | 0x28 | `lower_32_bits(start)` |
+   | 0x2c | `upper_32_bits(limit) << 24 \| lower_32_bits(start)` |
+   | 0x30, 0x34 | 0 |
+
+   with `start = vctx->inst->addr` (VRAM address of the block) and `limit =
+   start + vctx->inst->size - 1`, i.e. with the **rounded** size
+   (start + 0x66fff). Note that +0x2c ORs in `lower_32_bits(start)`, not
+   `upper_32_bits(start)`; that is what both `g84.c` and `fifo/nv50.c` write.
+   Recorded as written; check against a dump of nouveau's engine block.
+
+For our core: allocate `NV92_CTXVALS_ALLOC_SIZE` bytes, 4 KiB-aligned and
+contiguous, in instance memory (keeping rule 6: nouveau's VRAM heap already
+excludes the VBIOS-owned tail; ours must too); zero at least the first
+`NV92_CTXVALS_SIZE` bytes; write each `nv92_ctxvals[k].val` at
+`nv92_ctxvals[k].off`; then fill the engine block as above. The same text
+is in the header comment of `core/gr_ctxprog.c`.
 
 Register roles per envytools `envydis/ctx.c` (header comment, G80): 0x400320
 is the ctxctl CMD register, 0x400324 the code upload index, 0x400328 the code

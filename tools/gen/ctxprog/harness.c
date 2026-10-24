@@ -61,6 +61,7 @@
 #define G92_CHIPSET        0x92
 #define G92_UNITS_EXPECTED 0x030f00ffu
 #define MAX_READ_ADDRS 8
+#define ALIGN_4K(x)   (((x) + 0xfffu) & ~0xfffu)   /* nvkm_ram_get: ALIGN(size, 1 << page), page 12 */
 
 static const char *const ram_names[] = {
 	"unknown", "stolen", "sgram", "sdram", "ddr1", "ddr2", "ddr3",
@@ -88,7 +89,8 @@ static struct reg_read reads[MAX_READ_ADDRS];
 static unsigned nreads;
 static u32 wo32_count, wo32_max_off;
 static int live_allocs;
-static jmp_buf *bug_jmp;   /* non-NULL while probing: generator failures are recoverable */
+static int probing;        /* set while probing other unit masks: generator failures are recoverable */
+static jmp_buf *bug_jmp;   /* run()'s recovery point, valid only while probing */
 
 static void die(const char *fmt, ...)
 {
@@ -196,12 +198,12 @@ static void reset_logs(void)
 }
 
 /* Returns 0 on success, -1 if the generator hit BUG_ON or an out-of-range
- * write while bug_jmp is armed (only used when probing other unit masks). */
+ * write while `probing` is set (only used when probing other unit masks). */
 static int run(const struct params *p, struct result *r)
 {
 	struct nvkm_device dev;
 	struct nvkm_gpuobj obj;
-	jmp_buf jb, *saved = bug_jmp;
+	jmp_buf jb;
 	unsigned i;
 	int ret;
 
@@ -212,9 +214,10 @@ static int run(const struct params *p, struct result *r)
 	dev.fb = &fake_fb;
 	reset_logs();
 
-	if (saved) {
+	bug_jmp = NULL;
+	if (probing) {
 		if (setjmp(jb)) {
-			bug_jmp = saved;
+			bug_jmp = NULL;
 			free(r->image);
 			r->image = NULL;
 			return -1;
@@ -257,7 +260,7 @@ static int run(const struct params *p, struct result *r)
 	r->nrd = nreads;
 	r->wo32_count = wo32_count;
 	r->wo32_max_off = wo32_max_off;
-	bug_jmp = saved;
+	bug_jmp = NULL;
 	return 0;
 }
 
@@ -279,7 +282,6 @@ static int same_output(const struct result *a, const struct result *b)
 static u32 units_sensitivity(const struct params *p, const struct result *base)
 {
 	static struct result alt;
-	jmp_buf probe;
 	struct params q;
 	u32 mask = 0;
 	int b;
@@ -287,10 +289,10 @@ static u32 units_sensitivity(const struct params *p, const struct result *base)
 	for (b = 0; b < 32; b++) {
 		q = *p;
 		q.units ^= 1u << b;
-		bug_jmp = &probe;   /* non-NULL = recoverable; run() installs its own handler */
+		probing = 1;
 		if (run(&q, &alt) != 0 || !same_output(base, &alt))
 			mask |= 1u << b;
-		bug_jmp = NULL;
+		probing = 0;
 		free_result(&alt);
 	}
 	return mask;
@@ -325,8 +327,12 @@ static u32 count_nonzero(const struct result *r)
 
 /* ------------------------------------------------------------ output */
 
-#define NOUVEAU_COMMIT "5b0764a53235d3c77e1ed674e836e1b3fe1a4b1f"
-#define NOUVEAU_REPO   "torvalds/linux"
+/* Both come from tools/gen/ctxprog/nouveau/SOURCE, the single record of
+ * where the verbatim copies came from; extract-ctxprog.sh parses it and
+ * passes them with -D. */
+#if !defined(NOUVEAU_COMMIT) || !defined(NOUVEAU_REPO)
+#error "build with -DNOUVEAU_REPO=... -DNOUVEAU_COMMIT=... (see tools/gen/extract-ctxprog.sh)"
+#endif
 
 struct info {
 	struct params p;
@@ -456,6 +462,7 @@ static void emit(const char *dir, const struct info *in)
 	fprintf(h, "#define %s_CTXPROG_UPLOAD_DATA  0x%06xu   /* then each word, index auto-increments */\n", PFX, REG_UPLOAD_DATA);
 	fprintf(h, "\n/* Initial context image (ctxvals). */\n");
 	fprintf(h, "#define %s_CTXVALS_SIZE         0x%xu      /* bytes, nv50_grctx_init *size = ctxvals_pos * 4 */\n", PFX, r->size);
+	fprintf(h, "#define %s_CTXVALS_ALLOC_SIZE   0x%xu      /* bytes nouveau actually allocates: ALIGN(size, 4 KiB), see gr_ctxprog.c */\n", PFX, ALIGN_4K(r->size));
 	fprintf(h, "#define %s_CTXVALS_COUNT        %uu        /* non-zero words = entries in %s_ctxvals[] */\n", PFX, in->nonzero, pfx);
 	fprintf(h, "\n");
 	fprintf(h, "/*\n");
@@ -503,12 +510,41 @@ static void emit(const char *dir, const struct info *in)
 	fprintf(c, " *    0x400320 is the ctxctl CMD register (envytools envydis/ctx.c), not\n");
 	fprintf(c, " *    the upload index.\n");
 	fprintf(c, " *\n");
-	fprintf(c, " * 2. Per channel, nv50_gr_chan_bind() (gr/nv50.c) allocates the context\n");
-	fprintf(c, " *    object with nvkm_gpuobj_new(device, gr->size, align, zero = true,\n");
-	fprintf(c, " *    parent, &obj) and calls nv50_grctx_fill(), which writes the initial\n");
-	fprintf(c, " *    values with nvkm_wo32(), skipping zeros. Equivalent here: zero\n");
-	fprintf(c, " *    %s_CTXVALS_SIZE bytes of instance memory, then for each entry e of\n", PFX);
-	fprintf(c, " *    %s_ctxvals[] write e.val at byte offset e.off.\n", pfx);
+	fprintf(c, " * 2. Per channel, the context object. The chain for NV92 (device/base.c\n");
+	fprintf(c, " *    nv92_chipset: fifo = g84_fifo_new, gr = g84_gr_new -> nv50_gr_chan):\n");
+	fprintf(c, " *    - fifo/cgrp.c nvkm_cgrp_vctx_get: g84_engn has .bind and no .ctor2,\n");
+	fprintf(c, " *      so nvkm_object_bind(vctx->ectx->object, NULL, 0, &vctx->inst):\n");
+	fprintf(c, " *      no parent, align 0.\n");
+	fprintf(c, " *    - gr/nv50.c nv50_gr_chan_bind: nvkm_gpuobj_new(device, gr->size, 0,\n");
+	fprintf(c, " *      zero = true, NULL, ..), then nv50_grctx_fill() writes the values\n");
+	fprintf(c, " *      with nvkm_wo32(), skipping zeros.\n");
+	fprintf(c, " *    - core/gpuobj.c nvkm_gpuobj_ctor, no parent: nvkm_memory_new(device,\n");
+	fprintf(c, " *      NVKM_MEM_TARGET_INST, size, abs(0), zero, ..); gpuobj->addr/size\n");
+	fprintf(c, " *      are nvkm_memory_addr()/nvkm_memory_size() of the result.\n");
+	fprintf(c, " *    - instmem/nv50.c nv50_instobj_new: page = max(order_base_2(0), 12) =\n");
+	fprintf(c, " *      12; nvkm_ram_get(device, 0, 1, 12, size, contig = true,\n");
+	fprintf(c, " *      back = true): fb/ram.c allocates ALIGN(size, 0x1000) bytes, one\n");
+	fprintf(c, " *      contiguous 4 KiB-aligned VRAM block, with nvkm_mm_tail (from the\n");
+	fprintf(c, " *      top of the VRAM heap). nvkm_vram_size() returns the ROUNDED size:\n");
+	fprintf(c, " *      %s_CTXVALS_ALLOC_SIZE = 0x%x.\n", PFX, ALIGN_4K(r->size));
+	fprintf(c, " *    - instmem/base.c nvkm_instobj_new: nv50_instmem has .zero = false,\n");
+	fprintf(c, " *      so it zeroes the requested size (%s_CTXVALS_SIZE = 0x%x bytes)\n", PFX, r->size);
+	fprintf(c, " *      itself; the 0x%x-byte tail of the block is not written.\n", ALIGN_4K(r->size) - r->size);
+	fprintf(c, " *    - fifo/g84.c g84_ectx_bind (GR: ptr0 = 0x20) publishes it in the\n");
+	fprintf(c, " *      channel's engine block chan->eng:\n");
+	fprintf(c, " *        eng + 0x20 = 0x00190000                      flags\n");
+	fprintf(c, " *        eng + 0x24 = lower_32_bits(limit)\n");
+	fprintf(c, " *        eng + 0x28 = lower_32_bits(start)\n");
+	fprintf(c, " *        eng + 0x2c = upper_32_bits(limit) << 24 | lower_32_bits(start)\n");
+	fprintf(c, " *        eng + 0x30 = 0, eng + 0x34 = 0\n");
+	fprintf(c, " *      with start = vctx->inst->addr (VRAM address of the block) and\n");
+	fprintf(c, " *      limit = start + vctx->inst->size - 1, using the ROUNDED size.\n");
+	fprintf(c, " *      (+0x2c ORs in lower_32_bits(start), not upper_32_bits; that is\n");
+	fprintf(c, " *      what g84.c and nv50.c both write. Check against a dump.)\n");
+	fprintf(c, " *    Equivalent here: allocate %s_CTXVALS_ALLOC_SIZE bytes, 4 KiB aligned\n", PFX);
+	fprintf(c, " *    and contiguous, in instance memory; zero at least the first\n");
+	fprintf(c, " *    %s_CTXVALS_SIZE bytes; for each entry e of %s_ctxvals[] write e.val\n", PFX, pfx);
+	fprintf(c, " *    at byte offset e.off; then fill the engine block as above.\n");
 	fprintf(c, " *\n");
 	fprintf(c, " * Before step 1, read 0x1540 and require %s_ctxprog_units_ok(): the program\n", pfx);
 	fprintf(c, " * and the image both depend on which TPs, MPs and partitions are enabled.\n");

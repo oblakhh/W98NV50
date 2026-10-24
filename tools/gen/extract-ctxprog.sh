@@ -4,18 +4,21 @@
 # nouveau builds the NV50-family PGRAPH context program (ctxprog) and the
 # initial context image (ctxvals) at runtime in nvkm/engine/gr/ctxnv50.c.
 # tools/gen/ctxprog/ holds a verbatim copy of that file (nouveau/SOURCE
-# records the commit), shim headers and a host harness that runs it for
-# the GTS 250 parameters and emits portable C. See docs/hw/ctxprog.md.
+# records where it came from), shim headers and a host harness that runs it
+# for the GTS 250 parameters and emits portable C. See docs/hw/ctxprog.md.
 #
-#   extract-ctxprog.sh            regenerate core/gr_ctxprog.c and .h
+#   extract-ctxprog.sh            regenerate core/gr_ctxprog.c and .h, and
+#                                 docs/hw/ctxprog-nv92.txt if envydis is found
 #   extract-ctxprog.sh --check    regenerate into $BUILD/ctxprog and compare
 #                                 byte for byte with the committed files, plus
 #                                 sanity checks (run by `make test`)
-#   extract-ctxprog.sh --disasm   regenerate docs/hw/ctxprog-nv92.txt with
-#                                 envydis (needs ref/envytools or $ENVYDIS)
+#   extract-ctxprog.sh --disasm   regenerate only docs/hw/ctxprog-nv92.txt
+#                                 (needs envydis)
 #
-# Needs only a host C compiler ($HOSTCC, default gcc) and sha256sum; never ref/
-# except for --disasm and the optional upstream comparison.
+# Environment: HOSTCC (the Makefile passes its $(CC); default gcc), BUILD,
+# ENVYDIS (default ref/envytools/build/envydis/envydis).
+# Needs only a host C compiler and sha256sum; never ref/ except for the
+# listing and the optional upstream-drift note.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -24,6 +27,8 @@ OUT=${BUILD:-$ROOT/build}
 case $OUT in /*) ;; *) OUT=$ROOT/$OUT ;; esac
 OUT=$OUT/ctxprog
 HOSTCC=${HOSTCC:-gcc}
+ENVYDIS=${ENVYDIS:-$ROOT/ref/envytools/build/envydis/envydis}
+LIST=$ROOT/docs/hw/ctxprog-nv92.txt
 
 # The generation parameters. Change them here only; they are written into
 # the generated header and checked by core/tests/test_ctxprog.c.
@@ -35,69 +40,49 @@ PARAMS="--chipset $CHIPSET --units $UNITS --ram $RAM"
 mode=${1:-gen}
 
 fail() { echo "extract-ctxprog: $*" >&2; exit 1; }
+note() { echo "extract-ctxprog: note: $*" >&2; }
 
-# 1. the verbatim nouveau copy is what SOURCE says it is
+# 1. the verbatim nouveau copy is what SOURCE says it is; SOURCE is also the
+#    only record of the upstream repository and commit
+SRC=$H/nouveau/SOURCE
 (cd "$H/nouveau" && grep -E '^[0-9a-f]{64}  ' SOURCE | awk '{print $1 "  " $2}' | sha256sum -c --quiet -) ||
 	fail "tools/gen/ctxprog/nouveau/ does not match the hashes in SOURCE"
+COMMIT=$(awk '$1 == "commit" { print $2; exit }' "$SRC")
+REPO=$(awk '$1 == "repository" { print $2; exit }' "$SRC" | sed 's|^https://github.com/||')
+echo "$COMMIT" | grep -qE '^[0-9a-f]{40}$' || fail "no 40-digit commit line in $SRC"
+[ -n "$REPO" ] || fail "no repository line in $SRC"
 
-# 2. optional: tell the user if upstream in ref/ has moved on
+# 2. non-fatal: tell the user if upstream in ref/ has moved on
 UP=$ROOT/ref/linux/drivers/gpu/drm/nouveau/nvkm/engine/gr
-if [ -d "$UP" ] && [ "$mode" != --check ]; then
+if [ -d "$UP" ]; then
 	for f in ctxnv50.c ctxnv40.h; do
 		cmp -s "$UP/$f" "$H/nouveau/$f" ||
-			echo "extract-ctxprog: note: ref/ copy of $f differs from tools/gen/ctxprog/nouveau/$f (refresh SOURCE?)" >&2
+			note "ref/ copy of $f differs from tools/gen/ctxprog/nouveau/$f (upstream drift: refresh the copy and SOURCE, then make gen-ctxprog)"
 	done
 fi
 
 # 3. build the harness
 mkdir -p "$OUT"
 $HOSTCC -std=gnu11 -O1 -w -iquote "$H/shim" -I "$H/shim" -c "$H/nouveau/ctxnv50.c" -o "$OUT/ctxnv50.o"
-$HOSTCC -std=gnu11 -O1 -Wall -Wextra -c "$H/harness.c" -o "$OUT/harness.o"
+$HOSTCC -std=gnu11 -O1 -Wall -Wextra "-DNOUVEAU_REPO=\"$REPO\"" "-DNOUVEAU_COMMIT=\"$COMMIT\"" \
+	-c "$H/harness.c" -o "$OUT/harness.o"
 $HOSTCC "$OUT/ctxnv50.o" "$OUT/harness.o" -o "$OUT/harness"
 HARNESS=$OUT/harness
 
-case $mode in
-gen)
+# the program words, one per line, as the listing check compares them
+words() {
 	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --emit "$ROOT/core"
-	"$HARNESS" $PARAMS --summary
-	echo "extract-ctxprog: wrote core/gr_ctxprog.c core/gr_ctxprog.h"
-	;;
---check)
-	mkdir -p "$OUT/check"
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --emit "$OUT/check"
-	for f in gr_ctxprog.c gr_ctxprog.h; do
-		cmp "$OUT/check/$f" "$ROOT/core/$f" ||
-			fail "core/$f differs from a fresh regeneration; run make gen-ctxprog"
-	done
-	# a second run must be identical (no uninitialised state in the harness)
-	mkdir -p "$OUT/check2"
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --emit "$OUT/check2"
-	cmp -s "$OUT/check/gr_ctxprog.c" "$OUT/check2/gr_ctxprog.c" || fail "harness output is not deterministic"
-	# the parameters matter: other NV50-family configurations give other programs
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --words > "$OUT/w92"
-	"$HARNESS" --chipset 0x84 --units 0x03030003 --words > "$OUT/w84"
-	"$HARNESS" --chipset 0x94 --units 0x030f000f --words > "$OUT/w94"
-	"$HARNESS" --chipset 0x92 --units 0x030f007f --words > "$OUT/w92tp7"
-	for o in w84 w94 w92tp7; do
-		cmp -s "$OUT/w92" "$OUT/$o" && fail "program for $o equals the NV92 program; harness ignores its inputs"
-	done
-	# the committed disassembly listing is for the committed program
-	LIST=$ROOT/docs/hw/ctxprog-nv92.txt
-	[ -f "$LIST" ] || fail "docs/hw/ctxprog-nv92.txt missing; run $0 --disasm"
+	"$HARNESS" $PARAMS --words > "$1"
+}
+
+listing_matches() {
+	[ -f "$LIST" ] || return 1
 	grep -E '^[0-9a-f]{8}: [0-9a-f]{8} ' "$LIST" | awk '{print "0x" $2}' > "$OUT/wlist"
-	cmp -s "$OUT/w92" "$OUT/wlist" ||
-		fail "docs/hw/ctxprog-nv92.txt does not list the current program; run $0 --disasm"
-	echo "ctxprog: regenerated output matches core/gr_ctxprog.[ch]; listing matches"
-	;;
---disasm)
-	ENVYDIS=${ENVYDIS:-$ROOT/ref/envytools/build/envydis/envydis}
-	[ -x "$ENVYDIS" ] || fail "envydis not found at $ENVYDIS (set ENVYDIS)"
-	# shellcheck disable=SC2086
-	"$HARNESS" $PARAMS --words > "$OUT/w92"
+	cmp -s "$1" "$OUT/wlist"
+}
+
+disasm() {
+	words "$OUT/w92"
 	# -m ctx: PGRAPH context-switching microcode; -V g80: the G80:G200
 	# variant (envydis/ctx.c ctx_prep), which covers G92; -w: 32-bit words;
 	# -n: no colour.
@@ -115,7 +100,7 @@ gen)
 	{
 		echo "NV92 PGRAPH context program, disassembled with envydis"
 		echo
-		echo "GENERATED by tools/gen/extract-ctxprog.sh --disasm - DO NOT EDIT. UNVERIFIED ON HARDWARE."
+		echo "GENERATED by tools/gen/extract-ctxprog.sh - DO NOT EDIT. UNVERIFIED ON HARDWARE."
 		echo "program:  core/gr_ctxprog.c nv92_ctxprog[] ($(wc -l < "$OUT/w92") words), harness $PARAMS"
 		echo "envydis:  envytools @ $ENVYREV, envydis -n -m ctx -V g80 -w"
 		echo
@@ -129,8 +114,61 @@ gen)
 		echo "  CP_NEXT_TO_CURRENT = FINISH_CHSW, CP_DISABLE1/2 = reset 0/1 0xffff."
 		echo
 		cat "$OUT/dis"
-	} > "$ROOT/docs/hw/ctxprog-nv92.txt"
+	} > "$LIST"
 	echo "extract-ctxprog: wrote docs/hw/ctxprog-nv92.txt ($n words, all opcodes decoded)"
+}
+
+DISASM_HOWTO="build envytools (see docs/SETUP.md; ref/envytools/build/envydis/envydis) or point ENVYDIS at an envydis binary, then run: ENVYDIS=/path/to/envydis tools/gen/extract-ctxprog.sh --disasm"
+
+case $mode in
+gen)
+	# shellcheck disable=SC2086
+	"$HARNESS" $PARAMS --emit "$ROOT/core"
+	# shellcheck disable=SC2086
+	"$HARNESS" $PARAMS --summary
+	echo "extract-ctxprog: wrote core/gr_ctxprog.c core/gr_ctxprog.h"
+	if [ -x "$ENVYDIS" ]; then
+		disasm
+	else
+		words "$OUT/w92"
+		if listing_matches "$OUT/w92"; then
+			note "envydis not found at $ENVYDIS; docs/hw/ctxprog-nv92.txt not regenerated, but it still lists the current program"
+		else
+			echo "extract-ctxprog: WARNING: the program changed and envydis was not found at $ENVYDIS," >&2
+			echo "extract-ctxprog: WARNING: so docs/hw/ctxprog-nv92.txt is now STALE and make test will fail." >&2
+			echo "extract-ctxprog: WARNING: To fix: $DISASM_HOWTO" >&2
+		fi
+	fi
+	;;
+--check)
+	mkdir -p "$OUT/check"
+	# shellcheck disable=SC2086
+	"$HARNESS" $PARAMS --emit "$OUT/check"
+	for f in gr_ctxprog.c gr_ctxprog.h; do
+		cmp "$OUT/check/$f" "$ROOT/core/$f" ||
+			fail "core/$f differs from a fresh regeneration; run make gen-ctxprog"
+	done
+	# a second run must be identical (no uninitialised state in the harness)
+	mkdir -p "$OUT/check2"
+	# shellcheck disable=SC2086
+	"$HARNESS" $PARAMS --emit "$OUT/check2"
+	cmp -s "$OUT/check/gr_ctxprog.c" "$OUT/check2/gr_ctxprog.c" || fail "harness output is not deterministic"
+	# the parameters matter: other NV50-family configurations give other programs
+	words "$OUT/w92"
+	"$HARNESS" --chipset 0x84 --units 0x03030003 --words > "$OUT/w84"
+	"$HARNESS" --chipset 0x94 --units 0x030f000f --words > "$OUT/w94"
+	"$HARNESS" --chipset 0x92 --units 0x030f007f --words > "$OUT/w92tp7"
+	for o in w84 w94 w92tp7; do
+		cmp -s "$OUT/w92" "$OUT/$o" && fail "program for $o equals the NV92 program; harness ignores its inputs"
+	done
+	# the committed disassembly listing is for the committed program (strict)
+	listing_matches "$OUT/w92" ||
+		fail "docs/hw/ctxprog-nv92.txt does not list the current program. To fix: $DISASM_HOWTO"
+	echo "ctxprog: regenerated output matches core/gr_ctxprog.[ch]; listing matches"
+	;;
+--disasm)
+	[ -x "$ENVYDIS" ] || fail "envydis not found at $ENVYDIS. $DISASM_HOWTO"
+	disasm
 	;;
 *)
 	fail "unknown mode '$mode' (use no argument, --check or --disasm)"

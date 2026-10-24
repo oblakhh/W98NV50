@@ -80,6 +80,10 @@ static void test_values(void)
     CHECK(nv92_ctxvals_count == NV92_CTXVALS_COUNT);
     CHECK((nv92_ctxvals_size & 3) == 0);
     CHECK(nv92_ctxvals_size == 0x66700u);
+    /* nouveau allocates ALIGN(size, 4 KiB): instmem/nv50.c page 12, fb/ram.c nvkm_ram_get */
+    CHECK(NV92_CTXVALS_ALLOC_SIZE == 0x67000u);
+    CHECK((NV92_CTXVALS_ALLOC_SIZE & 0xfffu) == 0);
+    CHECK(NV92_CTXVALS_ALLOC_SIZE >= NV92_CTXVALS_SIZE && NV92_CTXVALS_ALLOC_SIZE - NV92_CTXVALS_SIZE < 0x1000u);
     CHECK(nv92_ctxvals_count > 0);
     for (i = 0; i < nv92_ctxvals_count; i++) {
         CHECK((nv92_ctxvals[i].off & 3) == 0);

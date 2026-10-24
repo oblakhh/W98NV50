@@ -76,7 +76,7 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 test: all
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
-	@BUILD=$(BUILD) tools/gen/extract-ctxprog.sh --check
+	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@echo "all tests passed"
 
 hw-test: $(NV50TOOL)
@@ -87,7 +87,7 @@ gen: gen-ctxprog
 
 # NV92 PGRAPH context program from nouveau's ctxnv50.c (docs/hw/ctxprog.md)
 gen-ctxprog:
-	BUILD=$(BUILD) tools/gen/extract-ctxprog.sh
+	BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh
 
 win98:
 	$(MAKE) -C vxd
