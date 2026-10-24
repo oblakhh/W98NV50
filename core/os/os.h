@@ -39,7 +39,33 @@ void os_pci_write32(u32 offset, u32 value);
 
 /* -------------------------------------------------------------- MMIO */
 
-/* All register access goes through these so a debug build can trace it. */
+/* All register access goes through these so a debug build can trace it.
+ *
+ * NV50_OS_MMIO_FUNCS (test builds only: the simgpu build of the core and the
+ * trace recorder in core/tests) turns them into extern functions that the
+ * OS layer implements (core/os/sim_os.c, core/tests/fake_os.c), so every
+ * BAR0/BAR3 access the core makes can be routed to a device model or
+ * recorded. The core also marks its register sequences with NV_SRC("nvkm
+ * file:line") tags naming the nouveau line they port; in those builds the
+ * OS layer receives the tag through os_trace_src() and attaches it to the
+ * accesses that follow (golden traces, docs/hw/bringup.md). Production
+ * builds (VxD, nv50tool over VFIO) keep the inline pointer accesses below
+ * and NV_SRC compiles to nothing. */
+#if defined(NV50_OS_MMIO_FUNCS)
+u32  os_rd32(const struct os_bar_map *m, u32 off);
+void os_wr32(const struct os_bar_map *m, u32 off, u32 v);
+u8   os_rd08(const struct os_bar_map *m, u32 off);
+void os_wr08(const struct os_bar_map *m, u32 off, u8 v);
+const char *os_trace_src(const char *where);    /* returns the previous tag */
+#define NV_SRC(where) ((void)os_trace_src(where))
+/* For helpers called from tagged sequences (flushes, window moves): tag the
+ * helper's own accesses, then give the caller its tag back. */
+#define NV_SRC_SCOPE(where) const char *nv_src_prev_ = os_trace_src(where)
+#define NV_SRC_END() ((void)os_trace_src(nv_src_prev_))
+#else
+#define NV_SRC(where) ((void)0)
+#define NV_SRC_SCOPE(where) int nv_src_prev_ = 0
+#define NV_SRC_END() ((void)nv_src_prev_)
 static __inline u32 os_rd32(const struct os_bar_map *m, u32 off)
 {
     return *(volatile u32 *)(m->cpu + off);
@@ -56,6 +82,7 @@ static __inline void os_wr08(const struct os_bar_map *m, u32 off, u8 v)
 {
     *(volatile u8 *)(m->cpu + off) = v;
 }
+#endif
 
 /* Memory barrier between CPU writes and a GPU doorbell. */
 void os_wmb(void);
