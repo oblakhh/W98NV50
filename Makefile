@@ -42,7 +42,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen gen-check gen-stale
+.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale
 
 all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
 
@@ -76,6 +76,7 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 test: all gen-stale
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
+	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@echo "all tests passed"
 
 hw-test: $(NV50TOOL)
@@ -84,8 +85,12 @@ hw-test: $(NV50TOOL)
 # Register/method headers from the committed rnndb snapshot (CLAUDE.md rule 4).
 GEN_HEADERS := nv50_defs.h nv50_regs.h nv50_2d.h nv50_3d.h nv50_m2mf.h
 
-gen:
+gen: gen-ctxprog
 	$(PYTHON) -I core/hw/gen/gen_regs.py core/hw/gen/rnndb core/hw
+
+# NV92 PGRAPH context program from nouveau's ctxnv50.c (docs/hw/ctxprog.md)
+gen-ctxprog:
+	BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh
 
 # Part of `make test`: generator unit tests, then regenerate into build/
 # and fail if the committed headers in core/hw differ.
@@ -98,7 +103,7 @@ gen-stale:
 	done; echo "== generated headers match core/hw/gen/rnndb"
 
 # Cross-check the generated headers against Mesa, nouveau and envytools'
-# own lookup tool. Needs ref/ (see tools/gen/fetch-refs.sh).
+# own rnn library. Needs ref/ (see tools/gen/fetch-refs.sh).
 gen-check:
 	$(PYTHON) -I tools/gen/check_headers.py
 
