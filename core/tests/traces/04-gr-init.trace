@@ -1,7 +1,7 @@
 # nvlegacy MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
 # step: nv50_gr_init: traps, ctxprog upload, ctxctl, zcull
 # fake device: boot0 092a00a2, 0x1540 030f00ff, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB
-R0 00001540 030f00ff
+R0 00001540 030f00ff # engine/gr/nv50.c:696 nv50_gr_init (ours: read first, for the ctxprog check)
 W0 0040008c 00000004 # engine/gr/nv50.c:686 nv50_gr_init
 W0 00400804 c0000000 # engine/gr/nv50.c:689 nv50_gr_init
 W0 00406800 c0000000 # engine/gr/nv50.c:690 nv50_gr_init

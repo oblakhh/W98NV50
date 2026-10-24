@@ -41,6 +41,7 @@ int nv50_gr_init(struct nv50_core *c)
     if (!c->fifo_ready) return NV50_ERR_HW;
     /* Ours, before touching PGRAPH: the committed program is only valid
      * for the unit mask it was generated with (docs/hw/ctxprog.md). */
+    NV_SRC("engine/gr/nv50.c:696 nv50_gr_init (ours: read first, for the ctxprog check)");
     units = nv_rd32(c, NV92_CTXPROG_UNITS_REG);
     if (c->chipset != NV92_CTXPROG_CHIPSET) {
         os_err("gr: chipset NV%x, the committed context program is for NV%x; refusing PGRAPH init",
