@@ -1,24 +1,501 @@
 /*
- * fifo.c - PFIFO and channels in IB mode.
+ * fifo.c - PFIFO, the run list, IB-mode channels, RAMHT and DMA objects.
  *
- * Phase 1. Ports of nvkm/engine/fifo/nv50.c, g84.c and chan/nv50.c, g84.c:
- *   - nv50_fifo_init: PMC_ENABLE PFIFO off/on, 0x2100/0x2140 intr, 0x3250
- *     pull enable, playlist buffer (two of them, 128 entries) in instmem
- *   - channel: RAMFC (0x100 bytes on g84) in the channel's instance block,
- *     RAMHT (4 KB) for object handles, DMA objects for the engine classes,
- *     IB base/size in RAMFC (0x50/0x54 … see g84_fifo_chan RAMFC layout),
- *     entry in the channel table 0x2600+chid*4, playlist update
- *   - submit (debug path): validate the IB entries point into the client's
- *     pushbuffer, then write IB_PUT in the user area
+ * Port of nouveau (torvalds/linux @ 5b0764a53235), for NV92 = g84_fifo:
+ *   engine/fifo/nv50.c   nv50_fifo_init, nv50_runl_* (update/commit/wait/
+ *                        pending), nv50_chan_start/stop/unbind,
+ *                        nv50_eobj_ramht_add/del
+ *   engine/fifo/g84.c    g84_chan_bind, g84_chan_ramfc_write, g84_ectx_bind
+ *                        (in gr.c), g84_fifo_runl_ctor (engine ids)
+ *   engine/fifo/chan.c   nvkm_chan_new_ (creation order), nvkm_chan_del,
+ *                        block/allow/insert/remove, nvkm_chan_error
+ *   engine/fifo/uchan.c  nvkm_uchan_init/fini (bind, start, run list)
+ *   core/ramht.c         hash, insert, remove
+ *   engine/dma/usernv50.c nv50_dmaobj_bind
+ *   nouveau_chan.c       the push/vram/gart ctxdmas the DRM creates
+ * From source, unverified on hardware.
+ *
+ * Divergences (docs/hw/bringup.md): one shared VM for every channel; the
+ * pushbuffer, IB ring and fence page are core-allocated VRAM BOs; the run
+ * list holds the active channels in creation order (nouveau rotates its
+ * cgrp list after every update, and so do we).
  */
 #include "nv50core/core.h"
+#include "hw/nv50_regs.h"
+#include "hw/nv50_defs.h"
+#include "nv50_classes.h"
 
-int nv50_fifo_init(struct nv50_core *c) { (void)c; return NV50_ERR_UNSUPP; }
+/* nvif/class.h */
+#define NV_DMA_FROM_MEMORY      0x0002
+#define NV_DMA_IN_MEMORY        0x003d
+
+/* engine/fifo/g84.c g84_fifo_runl_ctor: SW and DMAOBJ are engine 0, GR 1;
+ * nv50_eobj_ramht_add passes engn->id << 20 as the RAMHT context. */
+#define NV50_ENGN_SW            0
+#define NV50_ENGN_GR            1
+
+/* engine/fifo/base.c nvkm_fifo_new_: fifo->timeout.chan_msec = 10000 */
+#define NV50_CHAN_MSEC          10000
+
+static void chan_stop(struct nv50_core *c, struct nv50_chan *ch)
+{
+    NV_SRC("engine/fifo/nv50.c:52 nv50_chan_stop");
+    nv_mask(c, NV_PFIFO_CHAN_TABLE(ch->id), NV_PFIFO_CHAN_TABLE_ENABLE, 0x00000000);
+}
+
+static void chan_start(struct nv50_core *c, struct nv50_chan *ch)
+{
+    NV_SRC("engine/fifo/nv50.c:60 nv50_chan_start");
+    nv_mask(c, NV_PFIFO_CHAN_TABLE(ch->id), NV_PFIFO_CHAN_TABLE_ENABLE, NV_PFIFO_CHAN_TABLE_ENABLE);
+}
+
+/* ---------------------------------------------------------------- run list */
+
+/* engine/fifo/nv50.c nv50_runl_wait / nv50_runl_pending. 0x0032ec bit 8 is
+ * "update pending" for nouveau; rnndb (fifo/g80_pfifo.xml PLAYLIST_LEN)
+ * makes bits 11:0 the length and names bit 12 UNK8. We follow nouveau;
+ * docs/hw/registers.md has the open question. */
+static int runl_wait(struct nv50_core *c)
+{
+    NV_SRC("engine/fifo/nv50.c:220 nv50_runl_pending");
+    if (nv50_wait_eq(c, NV_PFIFO_CACHE1_PLAYLIST_LEN, 0x00000100, 0, NV50_CHAN_MSEC)) {
+        os_err("fifo: run list update still pending after %u ms (0x32ec = %08x)",
+               (u32)NV50_CHAN_MSEC, nv_rd32(c, NV_PFIFO_CACHE1_PLAYLIST_LEN));
+        return NV50_ERR_TIMEOUT;
+    }
+    return NV50_OK;
+}
+
+/* engine/fifo/nv50.c nv50_runl_update (+ nv50_runl_alloc, insert_chan,
+ * commit), and runl.c nvkm_runl_update_locked's wait. */
+static int runl_update(struct nv50_core *c, nv_bool wait)
+{
+    const u32 entry = 4;   /* nv50_runl .size */
+    u32 segment = (u32)NV_ALIGN((u64)c->runl_n * entry, 0x1000);
+    u32 start, i;
+    int r;
+
+    /* nv50_runl_alloc */
+    if (!c->runl_mem.size) {
+        /* maxsize = chid->nr (128); nvkm_memory_new(INST, maxsize * 2 * size, 0, false) */
+        r = nv50_gpuobj_new(c, 128 * 2 * entry, 0, NV_FALSE, NULL, &c->runl_mem);
+        if (r) return r;
+    } else if (c->runl_offset + segment >= c->runl_mem.size) {
+        if ((r = runl_wait(c)) != NV50_OK) return r;   /* "rewind timeout" */
+        c->runl_offset = 0;
+    }
+    start = c->runl_offset;
+    c->runl_offset += segment;
+
+    NV_SRC("engine/fifo/nv50.c:250 nv50_runl_insert_chan");
+    for (i = 0; i < c->runl_n; i++)
+        nv50_wo32(c, &c->runl_mem, start + i * entry, c->runl_order[i]);
+    nv50_instmem_done(c);
+
+    /* list_rotate_left(&runl->cgrps) */
+    if (c->runl_n > 1) {
+        u32 first = c->runl_order[0];
+        for (i = 1; i < c->runl_n; i++) c->runl_order[i - 1] = c->runl_order[i];
+        c->runl_order[c->runl_n - 1] = first;
+    }
+
+    NV_SRC("engine/fifo/nv50.c:243 nv50_runl_commit");
+    nv_wr32(c, NV_PFIFO_CACHE1_PLAYLIST, (u32)((c->runl_mem.addr + start) >> 12));
+    NV_SRC("engine/fifo/nv50.c:244 nv50_runl_commit");
+    nv_wr32(c, NV_PFIFO_CACHE1_PLAYLIST_LEN, c->runl_n);
+    return wait ? runl_wait(c) : NV50_OK;
+}
+
+/* engine/fifo/nv50.c nv50_fifo_init */
+int nv50_fifo_init(struct nv50_core *c)
+{
+    int i, r;
+
+    if (!c->bar_ready) return NV50_ERR_HW;
+    NV_SRC("engine/fifo/nv50.c:345 nv50_fifo_init");
+    nv_mask(c, NV_PMC_ENABLE, NV_PMC_ENABLE_PFIFO, 0x00000000);
+    NV_SRC("engine/fifo/nv50.c:346 nv50_fifo_init");
+    nv_mask(c, NV_PMC_ENABLE, NV_PMC_ENABLE_PFIFO, NV_PMC_ENABLE_PFIFO);
+    NV_SRC("engine/fifo/nv50.c:347 nv50_fifo_init");
+    nv_wr32(c, NV_PFIFO_CHSW_DEBUG_1, 0x6f3cfc34);
+    NV_SRC("engine/fifo/nv50.c:348 nv50_fifo_init");
+    nv_wr32(c, NV_PFIFO_DMA_TIMESLICE, 0x01003fff);
+
+    NV_SRC("engine/fifo/nv50.c:350 nv50_fifo_init");
+    nv_wr32(c, NV_PFIFO_INTR, 0xffffffff);
+    NV_SRC("engine/fifo/nv50.c:351 nv50_fifo_init");
+    nv_wr32(c, NV_PFIFO_INTR_EN, 0xbfffffff);
+
+    NV_SRC("engine/fifo/nv50.c:354 nv50_fifo_init");
+    for (i = 0; i < 128; i++)
+        nv_wr32(c, NV_PFIFO_CHAN_TABLE(i), 0x00000000);
+
+    c->runl_n = 0;
+    c->runl_offset = 0;
+    if ((r = runl_update(c, NV_FALSE)) != NV50_OK) return r;   /* runl->func->update(runl) */
+
+    NV_SRC("engine/fifo/nv50.c:359 nv50_fifo_init");
+    nv_wr32(c, NV_PFIFO_CACHE1_PUSH0, 0x00000001);
+    NV_SRC("engine/fifo/nv50.c:360 nv50_fifo_init");
+    nv_wr32(c, NV_PFIFO_CACHE1_PULL0, 0x00000001);
+    NV_SRC("engine/fifo/nv50.c:361 nv50_fifo_init");
+    nv_wr32(c, NV_PFIFO_CACHES, 0x00000001);
+    c->fifo_ready = NV_TRUE;
+    return NV50_OK;
+}
+
+/* ---------------------------------------------------------------- RAMHT */
+
+/* core/ramht.c nvkm_ramht_hash. NB: chid << (bits - 4) is not masked to
+ * `bits`; nv50 always passes chid 0 (nv50_eobj_ramht_add), where it
+ * vanishes. envytools documents no G80 hash (docs/hw/fifo/g80-pfifo.rst
+ * is a stub, puller.rst only describes the lookup); unverified. */
+u32 nv50_ramht_hash(u32 bits, u32 chid, u32 handle)
+{
+    u32 hash = 0;
+    while (handle) {
+        hash ^= (handle & (((u32)1 << bits) - 1));
+        handle >>= bits;
+    }
+    hash ^= chid << (bits - 4);
+    return hash;
+}
+
+static nv_bool ramht_slot_used(const struct nv50_ramht *ht, u32 co, u32 *idx)
+{
+    u32 i;
+    for (i = 0; i < ht->n; i++)
+        if (ht->ent[i].co == co) { if (idx) *idx = i; return NV_TRUE; }
+    return NV_FALSE;
+}
+
+/* core/ramht.c nvkm_ramht_new(device, 0x8000, 16, chan->inst, ..) */
+static int ramht_new(struct nv50_core *c, struct nv50_chan *ch, u32 size, int align)
+{
+    struct nv50_ramht *ht = &ch->ramht;
+    os_memset(ht, 0, sizeof *ht);
+    ht->size = size >> 3;
+    ht->bits = 0;
+    while (((u32)1 << ht->bits) < ht->size) ht->bits++;   /* order_base_2 */
+    return nv50_gpuobj_new(c, size, align, NV_TRUE, &ch->inst, &ht->gpuobj);
+}
+
+/* core/ramht.c nvkm_ramht_insert + nvkm_ramht_update; chid is always 0
+ * (engine/fifo/nv50.c nv50_eobj_ramht_add(.., chid 0, addr 4, handle,
+ * engn->id << 20)). The object is bound (allocated in the channel and
+ * written) inside update, then the entry is written. */
+int nv50_ramht_add(struct nv50_core *c, struct nv50_chan *ch, u32 handle, u32 context,
+                   nv50_bind_fn bind, u32 arg)
+{
+    struct nv50_ramht *ht = &ch->ramht;
+    struct nv50_ramht_ent *e;
+    u32 co, ho, i;
+    int r;
+
+    for (i = 0; i < ht->n; i++)
+        if (ht->ent[i].handle == handle) return NV50_ERR_INVAL;   /* -EEXIST */
+    if (ht->n >= NV50_RAMHT_MAX_OBJ) return NV50_ERR_NOMEM;
+    co = ho = nv50_ramht_hash(ht->bits, 0, handle);
+    while (ramht_slot_used(ht, co, NULL)) {
+        if (++co >= ht->size) co = 0;
+        if (co == ho) return NV50_ERR_NOMEM;   /* -ENOSPC */
+    }
+    e = &ht->ent[ht->n];
+    os_memset(e, 0, sizeof *e);
+    e->co = co;
+    e->handle = handle;
+    if ((r = bind(c, ch, &e->inst, arg)) != NV50_OK) return r;
+    ht->n++;
+    /* card_type >= NV_50: inst = node->offset; addr 4: context |= inst >> 4 */
+    context |= e->inst.offset >> 4;
+    NV_SRC("core/ramht.c:93-94 nvkm_ramht_update");
+    nv50_wo32(c, &ht->gpuobj, (co << 3) + 0, handle);
+    nv50_wo32(c, &ht->gpuobj, (co << 3) + 4, context);
+    nv50_instmem_done(c);
+    return NV50_OK;
+}
+
+/* core/ramht.c nvkm_ramht_remove -> nvkm_ramht_update(.., NULL, -1, 0, 0, 0) */
+static void ramht_remove(struct nv50_core *c, struct nv50_chan *ch, u32 idx)
+{
+    struct nv50_ramht *ht = &ch->ramht;
+    struct nv50_ramht_ent *e = &ht->ent[idx];
+    u32 co = e->co;
+    nv50_gpuobj_del(c, &e->inst);
+    NV_SRC("core/ramht.c:93-94 nvkm_ramht_update (remove)");
+    nv50_wo32(c, &ht->gpuobj, (co << 3) + 0, 0);
+    nv50_wo32(c, &ht->gpuobj, (co << 3) + 4, 0);
+    nv50_instmem_done(c);
+    ht->ent[idx] = ht->ent[ht->n - 1];
+    ht->n--;
+}
+
+/* ---------------------------------------------------------------- DMA objects */
+
+/* engine/dma/usernv50.c nv50_dmaobj_bind with the values nv50_dmaobj_new
+ * computes for target VM, access VM and no class data (size == 0):
+ * priv = PRIV_VM 0, part = PART_VM 0, comp = COMP_VM 3, kind = KIND_VM 0x7f:
+ *   flags0 = comp << 29 | kind << 22 | user << 20 | class = 0x7fc00000 | class
+ *   flags5 = part << 16 = 0 */
+void nv50_dmaobj_bind(struct nv50_core *c, struct nv50_gpuobj *o, u32 cls, u64 start, u64 limit)
+{
+    NV_SRC("engine/dma/usernv50.c:51-57 nv50_dmaobj_bind");
+    nv50_wo32(c, o, 0x00, (3u << 29) | (0x7fu << 22) | (0u << 20) | cls);
+    nv50_wo32(c, o, 0x04, (u32)limit);
+    nv50_wo32(c, o, 0x08, (u32)start);
+    nv50_wo32(c, o, 0x0c, (u32)(limit >> 32) << 24 | (u32)(start >> 32));
+    nv50_wo32(c, o, 0x10, 0x00000000);
+    nv50_wo32(c, o, 0x14, 0x00000000);   /* flags5 */
+    nv50_instmem_done(c);
+}
+
+/* RAMHT binder for a VM ctxdma covering the whole VM (nouveau_chan.c
+ * nouveau_channel_init: NV_DMA_IN_MEMORY, TARGET_VM, ACCESS_VM, start 0,
+ * limit vmm.limit - 1). arg = class. */
+static int bind_vm_dma(struct nv50_core *c, struct nv50_chan *ch, struct nv50_gpuobj *o, u32 arg)
+{
+    int r = nv50_gpuobj_new(c, 24, 16, NV_FALSE, &ch->inst, o);
+    if (r) return r;
+    nv50_dmaobj_bind(c, o, arg, 0, c->vm.limit - 1);
+    return NV50_OK;
+}
+
+/* ---------------------------------------------------------------- channels */
+
+struct nv50_chan *nv50_chan_by_inst(struct nv50_core *c, u64 inst)
+{
+    u32 i;
+    for (i = 1; i < NV50_MAX_CHANNELS; i++)
+        if (c->chans[i].active && c->chans[i].inst.addr == inst) return &c->chans[i];
+    return NULL;
+}
+
+static u32 ilog2(u32 v)
+{
+    u32 r = 0;
+    while (v >>= 1) r++;
+    return r;
+}
+
+/* engine/fifo/g84.c g84_chan_ramfc_write */
+static int ramfc_write(struct nv50_core *c, struct nv50_chan *ch, u64 offset, u64 length, u32 devm)
+{
+    const u32 limit2 = ilog2((u32)(length / 8));
+    int r;
+
+    if ((r = nv50_gpuobj_new(c, 0x0200, 0, NV_TRUE, &ch->inst, &ch->eng)) != NV50_OK) return r;
+    if ((r = nv50_gpuobj_new(c, 0x4000, 0, NV_FALSE, &ch->inst, &ch->pgd)) != NV50_OK) return r;
+    if ((r = nv50_gpuobj_new(c, 0x1000, 0x400, NV_TRUE, &ch->inst, &ch->cache)) != NV50_OK) return r;
+    if ((r = nv50_gpuobj_new(c, 0x100, 0x100, NV_TRUE, &ch->inst, &ch->ramfc)) != NV50_OK) return r;
+    if ((r = ramht_new(c, ch, 0x8000, 16)) != NV50_OK) return r;
+
+    NV_SRC("engine/fifo/g84.c:70-82 g84_chan_ramfc_write");
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_DMA_FETCH, 0x403f6078);
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_DMA_TIMESLICE, 0x01003fff);
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_DMA_INSTANCE, ch->push.offset >> 4);
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_IB_ADDRESS_LOW, (u32)offset);
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_IB_CONFIG, (u32)(offset >> 32) | (limit2 << 16));
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_ACQUIRE_TIMEOUT, 0x7fffffff);
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_UNK88, 0x00000000);
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_SLI, 0x30000000 | devm);
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_RAMHT, ((ch->ramht.bits - 9) << 27) |
+                                                 (4 << 24) /* SEARCH_FULL */ |
+                                                 (ch->ramht.gpuobj.offset >> 4));
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_CACHE_INST, (u32)(ch->cache.addr >> 10));
+    nv50_wo32(c, &ch->ramfc, NV_G80_RAMFC_CHAN_INST, (u32)(ch->inst.addr >> 12));
+    nv50_instmem_done(c);
+    return NV50_OK;
+}
+
+static void chan_free(struct nv50_core *c, struct nv50_chan *ch)
+{
+    u32 id = ch->id;
+    /* engine/fifo/chan.c nvkm_chan_del */
+    nv50_gpuobj_del(c, &ch->ramht.gpuobj);
+    nv50_gpuobj_del(c, &ch->pgd);
+    nv50_gpuobj_del(c, &ch->eng);
+    nv50_gpuobj_del(c, &ch->cache);
+    nv50_gpuobj_del(c, &ch->ramfc);
+    if (ch->inst.size) nv50_vm_part(c, &c->vm, &ch->inst);
+    nv50_gpuobj_del(c, &ch->push);
+    nv50_gpuobj_del(c, &ch->inst);
+    if (ch->pb) nv50_bo_free(c, ch->pb->handle, 0, 0);
+    if (ch->ib) nv50_bo_free(c, ch->ib->handle, 0, 0);
+    if (ch->fence) nv50_bo_free(c, ch->fence->handle, 0, 0);
+    os_memset(ch, 0, sizeof *ch);
+    ch->id = id;
+}
 
 int nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, u32 owner, struct nv50_chan_create_out *out)
-{ (void)c; (void)in; (void)owner; (void)out; return NV50_ERR_UNSUPP; }
+{
+    struct nv50_chan *ch = NULL;
+    u32 pb_size, ib_entries, i;
+    int r;
 
-int nv50_chan_destroy(struct nv50_core *c, u32 chan) { (void)c; (void)chan; return NV50_ERR_UNSUPP; }
+    if (!c->fifo_ready || !c->gr_ready) return NV50_ERR_HW;
+    pb_size = in->pb_size ? in->pb_size : 256u * 1024u;
+    ib_entries = in->ib_entries ? in->ib_entries : 512u;
+    if ((ib_entries & (ib_entries - 1)) || ib_entries < 2 || ib_entries > 0x8000u || (pb_size & 3))
+        return NV50_ERR_INVAL;
 
+    /* engine/fifo/chid.c nvkm_chid_get: lowest free id; 0 is unusable
+     * (nv50.c nv50_fifo_chid_ctor) */
+    for (i = 1; i < NV50_MAX_CHANNELS; i++)
+        if (!c->chans[i].active && !c->chans[i].inst.size) { ch = &c->chans[i]; break; }
+    if (!ch) return NV50_ERR_NOCHAN;
+    os_memset(ch, 0, sizeof *ch);
+    ch->id = i;
+    ch->client_type = in->client_type;
+    ch->owner = owner;
+    ch->ib_entries = ib_entries;
+    ch->user = NV_USER_DMA(i);
+
+    /* The buffers the DRM allocates before the channel (nouveau_chan.c
+     * nouveau_channel_prep): pushbuffer and IB ring, plus our fence page. */
+    ch->pb = nv50_bo_new_kernel(c, pb_size, 0);
+    ch->ib = nv50_bo_new_kernel(c, (u64)ib_entries * 8, NV50_BO_FLAG_ZERO);
+    ch->fence = nv50_bo_new_kernel(c, 4096, NV50_BO_FLAG_ZERO);
+    if (!ch->pb || !ch->ib || !ch->fence || !ch->pb->cpu || !ch->ib->cpu || !ch->fence->cpu) {
+        r = NV50_ERR_NOMEM;
+        goto fail;
+    }
+
+    /* engine/fifo/chan.c nvkm_chan_new_ */
+    if ((r = nv50_gpuobj_new(c, 0x10000, 0x1000, NV_FALSE, NULL, &ch->inst)) != NV50_OK) goto fail;   /* nv50_chan_inst */
+    if ((r = nv50_vm_join(c, &c->vm, &ch->inst)) != NV50_OK) goto fail;
+    /* push ctxdma: nvkm_object_bind(&dmaobj->object, chan->inst, -16, &chan->push);
+     * nouveau_chan.c: NV_DMA_FROM_MEMORY, TARGET_VM, ACCESS_VM, [0, vmm.limit - 1] */
+    if ((r = nv50_gpuobj_new(c, 24, -16, NV_FALSE, &ch->inst, &ch->push)) != NV50_OK) goto fail;
+    nv50_dmaobj_bind(c, &ch->push, NV_DMA_FROM_MEMORY, 0, c->vm.limit - 1);
+    /* ramfc: offset/length of the IB ring; devm = BIT(0) (nouveau_chan.c) */
+    if ((r = ramfc_write(c, ch, ch->ib->gpu, (u64)ib_entries * 8, 0x001)) != NV50_OK) goto fail;
+
+    /* engine/fifo/uchan.c nvkm_uchan_init: bind, allow (start), insert */
+    NV_SRC("engine/fifo/g84.c:39 g84_chan_bind");
+    nv_wr32(c, NV_PFIFO_CHAN_TABLE(ch->id), (u32)(ch->ramfc.addr >> 8));
+    chan_start(c, ch);
+    ch->active = NV_TRUE;
+    c->runl_order[c->runl_n++] = ch->id;
+    if ((r = runl_update(c, NV_TRUE)) != NV50_OK) {
+        nv50_dump_hang_state(c, ch->id);
+        goto fail_active;
+    }
+
+    /* the objects every client gets: ctxdmas, M2MF/2D/3D (gr.c) */
+    if ((r = nv50_ramht_add(c, ch, NV50_HANDLE_DMA_VRAM, NV50_ENGN_SW << 20, bind_vm_dma, NV_DMA_IN_MEMORY)) != NV50_OK)
+        goto fail_active;
+    if ((r = nv50_ramht_add(c, ch, NV50_HANDLE_DMA_GART, NV50_ENGN_SW << 20, bind_vm_dma, NV_DMA_IN_MEMORY)) != NV50_OK)
+        goto fail_active;
+    if ((r = nv50_gr_bind_classes(c, ch)) != NV50_OK) goto fail_active;
+
+    os_memset(out, 0, sizeof *out);
+    out->chan = ch->id;
+    out->pb_lin = (u32)(uptr)ch->pb->cpu;
+    out->pb_gpu = ch->pb->gpu;
+    out->pb_size = (u32)ch->pb->size;
+    out->ib_lin = (u32)(uptr)ch->ib->cpu;
+    out->ib_gpu = ch->ib->gpu;
+    out->ib_entries = ib_entries;
+    out->ctrl_lin = c->bar0.cpu ? (u32)(uptr)(c->bar0.cpu + ch->user) : 0;
+    out->fence_lin = (u32)(uptr)ch->fence->cpu;
+    out->fence_gpu = ch->fence->gpu;
+    out->ramht_lin = 0;
+    os_info("fifo: channel %u: inst %llx ramfc %llx ib %llx/%u pb %llx fence %llx", ch->id,
+            (unsigned long long)ch->inst.addr, (unsigned long long)ch->ramfc.addr,
+            (unsigned long long)ch->ib->gpu, ib_entries, (unsigned long long)ch->pb->gpu,
+            (unsigned long long)ch->fence->gpu);
+    return NV50_OK;
+
+fail_active:
+    nv50_chan_destroy(c, ch->id);
+    return r;
+fail:
+    chan_free(c, ch);
+    return r;
+}
+
+static void runl_remove(struct nv50_core *c, u32 id)
+{
+    u32 i, j;
+    for (i = j = 0; i < c->runl_n; i++)
+        if (c->runl_order[i] != id) c->runl_order[j++] = c->runl_order[i];
+    c->runl_n = j;
+}
+
+int nv50_chan_destroy(struct nv50_core *c, u32 chan)
+{
+    struct nv50_chan *ch;
+
+    if (chan == 0 || chan >= NV50_MAX_CHANNELS || !c->chans[chan].active) return NV50_ERR_INVAL;
+    ch = &c->chans[chan];
+
+    /* object fini: the last graphics object unbinds the PGRAPH context
+     * (engine/fifo/uchan.c nvkm_uchan_object_fini_1) */
+    nv50_gr_unbind(c, ch);
+
+    /* engine/fifo/uchan.c nvkm_uchan_fini: block, remove (+ run list
+     * update and wait), unbind */
+    if (!ch->errored) chan_stop(c, ch);
+    runl_remove(c, ch->id);
+    if (runl_update(c, NV_TRUE) != NV50_OK)
+        os_err("fifo: channel %u: run list removal did not complete", ch->id);
+    NV_SRC("engine/fifo/nv50.c:68 nv50_chan_unbind");
+    nv_wr32(c, NV_PFIFO_CHAN_TABLE(ch->id), 0x00000000);
+    ch->active = NV_FALSE;
+
+    /* object dtors: RAMHT entries, then the context (vctx) */
+    while (ch->ramht.n) ramht_remove(c, ch, ch->ramht.n - 1);
+    if (ch->has_grctx) {
+        nv50_gpuobj_del(c, &ch->grctx);
+        c->vm.engref_gr--;
+        ch->has_grctx = NV_FALSE;
+    }
+    chan_free(c, ch);
+    return NV50_OK;
+}
+
+/* engine/fifo/chan.c nvkm_chan_error: block the channel (g84 has no
+ * preempt), keep it in the run list until destroy. */
+void nv50_chan_kill(struct nv50_core *c, u32 chan)
+{
+    struct nv50_chan *ch;
+    if (chan == 0 || chan >= NV50_MAX_CHANNELS || !c->chans[chan].active) return;
+    ch = &c->chans[chan];
+    if (ch->errored) return;
+    os_err("fifo: channel %u: errored - disabling channel", chan);
+    chan_stop(c, ch);
+    ch->errored = NV_TRUE;
+}
+
+/* Debug submit (api.h NV50_IOCTL_SUBMIT): check that each IB entry points
+ * into this channel's pushbuffer, then write IB_PUT through MMIO. Returns
+ * the fence page's current value; clients track their own sequence. */
 int nv50_chan_submit(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, u32 *fence_seq)
-{ (void)c; (void)chan; (void)ib_first; (void)ib_count; (void)fence_seq; return NV50_ERR_UNSUPP; }
+{
+    struct nv50_chan *ch;
+    volatile u32 *ib;
+    u32 i, put;
+
+    if (chan == 0 || chan >= NV50_MAX_CHANNELS || !c->chans[chan].active) return NV50_ERR_INVAL;
+    ch = &c->chans[chan];
+    if (ch->errored) return NV50_ERR_HW;
+    if (ib_first >= ch->ib_entries || ib_count == 0 || ib_count >= ch->ib_entries) return NV50_ERR_INVAL;
+    ib = (volatile u32 *)ch->ib->cpu;
+    for (i = 0; i < ib_count; i++) {
+        u32 n = (ib_first + i) % ch->ib_entries;
+        u64 e = (u64)ib[n * 2] | ((u64)ib[n * 2 + 1] << 32);
+        u64 addr = e & NV_IB_ENTRY_ADDRESS__MASK;
+        u64 len = ((e & NV_IB_ENTRY_SIZE__MASK) >> NV_IB_ENTRY_SIZE__SHIFT) << NV_IB_ENTRY_SIZE__SHR;
+        if (len == 0 || addr < ch->pb->gpu || addr + len > ch->pb->gpu + ch->pb->size) {
+            os_err("submit: chan %u IB[%u] = %08x%08x outside the pushbuffer %llx+%llx", chan, n,
+                   (u32)(e >> 32), (u32)e, (unsigned long long)ch->pb->gpu, (unsigned long long)ch->pb->size);
+            return NV50_ERR_INVAL;
+        }
+    }
+    put = (ib_first + ib_count) % ch->ib_entries;
+    os_wmb();
+    nv_wr32(c, NV_USER_DMA_IB_PUT(ch->id), put);
+    ch->ib_put = put;
+    if (fence_seq) *fence_seq = nv50_fence_current(c, chan);
+    return NV50_OK;
+}

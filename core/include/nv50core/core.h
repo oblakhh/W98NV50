@@ -6,16 +6,25 @@
  * dispatcher, or the tool) call these functions; ring-3 clients only ever
  * see api.h.
  *
- * Bring-up order, mirroring nouveau's nvkm init:
+ * Bring-up, nv50_core_init(), in nouveau's order (engine/device/base.c
+ * nvkm_device_init: initial fini with PMC resets, interrupt rearm, then the
+ * subdevs in include/nvkm/core/layout.h order, then the engines on first
+ * use):
  *   nv50_core_open      map BARs, read BOOT0, size VRAM          (bar.c)
- *   nv50_vram_init      heap over the usable VRAM range          (vram.c)
- *   nv50_instmem_init   instance memory for page tables, RAMHT    (instmem.c)
- *   nv50_mmu_init       page directory, identity map the VBE fb   (mmu.c)
- *   nv50_bar_init       BAR1/BAR3 VM channels                     (bar.c)
- *   nv50_intr_init      hook IRQ, enable PMC sources              (intr.c)
- *   nv50_fifo_init      PFIFO, playlist                            (fifo.c)
- *   nv50_gr_init        PGRAPH, ctxprog upload                     (gr.c)
+ *   nv50_mc_reset       PMC_ENABLE off/on for GR and FIFO        (intr.c)
+ *   nv50_intr_init      hook IRQ, rearm PMC                      (intr.c)
+ *   nv50_mc_init        PMC_ENABLE = everything                  (intr.c)
+ *   nv50_vram_init      heap over the usable VRAM range          (bo.c)
+ *   nv50_instmem_init   instance memory carve-out                (instmem.c)
+ *   nv50_fb_init        sysmem flush page, VM trap config        (intr.c)
+ *   nv50_mmu_init       the shared GPU VM                        (mmu.c)
+ *   nv50_bar_init       BAR3 and BAR1 VMs, BAR channel           (bar.c)
+ *   nv50_fifo_init      PFIFO, run list                          (fifo.c)
+ *   nv50_gr_init        PGRAPH, ctxprog upload                   (gr.c)
  * then channels, fences and clients.
+ *
+ * Everything ported from nouveau is "from source, unverified on hardware";
+ * docs/hw/bringup.md lists what diverges and what to check on the card.
  */
 #ifndef NV50CORE_CORE_H
 #define NV50CORE_CORE_H
@@ -25,6 +34,17 @@
 #include "os/os.h"
 
 #define NV50_MAX_CHANNELS   32      /* hardware allows 128; keep it small for the owner table */
+
+/* VRAM layout policy (ours, not nouveau's; docs/hw/bringup.md). */
+#define NV50_INSTMEM_MIN          (8ul << 20)    /* instance memory carve-out bounds */
+#define NV50_INSTMEM_MAX          (32ul << 20)
+#define NV50_BAR1_IDENT_DEFAULT   (16ul << 20)   /* VBE window kept identity-mapped in BAR1 when the fb geometry is unknown */
+
+/* Shared GPU VM: small-page and large-page windows never share a 512 MiB
+ * page-directory block (nouveau mmu/vmmnv50.c .page_block = 1 << 29). */
+#define NV50_VM_LIMIT             0x10000000000ull   /* 1 << 40: mmu/vmm.c nvkm_vmm_ctor, bits = 12 + 17 + 11 */
+#define NV50_VM_SMALL_BASE        0x0020000000ull    /* 512 MiB: VA 0 stays unmapped */
+#define NV50_VM_LARGE_BASE        0x4000000000ull    /* 256 GiB */
 
 /* ---------------------------------------------------------------- VRAM heap */
 
@@ -39,18 +59,61 @@ struct vram_heap {
     u64 base;                   /* first usable byte */
     u64 size;                   /* usable bytes */
     u64 used;                   /* bytes currently allocated */
+    u64 gran;                   /* allocation granularity (power of two) */
     struct vram_block *head;
     u32 nblocks;
 };
 
 /* First-fit allocator with free-list coalescing. OS-independent, unit
  * tested in core/tests/test_vram.c. `align` must be a power of two. */
-int  vram_heap_init(struct vram_heap *h, u64 base, u64 size);
+int  vram_heap_init(struct vram_heap *h, u64 base, u64 size);   /* granularity 4 KiB */
+int  vram_heap_init_gran(struct vram_heap *h, u64 base, u64 size, u64 gran);
 void vram_heap_fini(struct vram_heap *h);
-int  vram_alloc(struct vram_heap *h, u64 size, u64 align, u64 *out_offset);
+int  vram_alloc(struct vram_heap *h, u64 size, u64 align, u64 *out_offset);       /* nvkm_mm_head */
+int  vram_alloc_tail(struct vram_heap *h, u64 size, u64 align, u64 *out_offset);  /* nvkm_mm_tail */
 int  vram_free(struct vram_heap *h, u64 offset);
 u64  vram_largest_free(const struct vram_heap *h);
 int  vram_check(const struct vram_heap *h);   /* invariant check, returns 0 if consistent */
+
+/* ---------------------------------------------------------------- instance memory */
+
+/* A block of instance memory: nouveau's nvkm_gpuobj. Top-level objects come
+ * from the instmem carve-out (tail first, like nouveau's VRAM tail
+ * allocation); children are sub-allocated inside their parent (head for
+ * align >= 0, tail for align < 0, core/gpuobj.c nvkm_gpuobj_ctor). */
+struct nv50_gpuobj {
+    u64 addr;                   /* VRAM address */
+    u32 size;                   /* bytes; top-level: rounded to 4 KiB like nvkm_memory_size() */
+    u32 offset;                 /* offset inside the parent (node->offset), 0 for top-level */
+    struct nv50_gpuobj *parent;
+    struct vram_heap *heap;     /* children, created on first use */
+};
+
+/* ---------------------------------------------------------------- virtual memory */
+
+#define NV50_VM_MAX_JOIN    (NV50_MAX_CHANNELS + 1)
+
+struct nv50_vm_pgt {            /* one page directory entry's page table */
+    struct nv50_gpuobj pt;
+    u32 shift;                  /* 12 or 16; 0 = no page table */
+};
+
+struct nv50_vm {                /* nvkm_vmm for NV50: PD embedded in each joined instance block */
+    const char *name;
+    u64 start, limit;           /* VA range [start, limit) */
+    u32 pde_first, pde_count;
+    struct nv50_vm_pgt *pgt;
+    u64 join[NV50_VM_MAX_JOIN]; /* VRAM addresses of joined instance blocks */
+    u32 njoin;
+    u32 engref_gr, engref_bar;  /* nvkm_vmm.engref for the engines nv50_vmm_flush knows */
+};
+
+struct nv50_vm_map {            /* the nvkm_vmm_map fields nv50 uses (mmu/vmmnv50.c nv50_vmm_valid) */
+    u32 shift;                  /* page size: 12 or 16 */
+    u32 aper;                   /* 0 VRAM, 2 HOST (snooped), 3 NCOH */
+    u32 kind;                   /* storage type (memtype) */
+    nv_bool ro, priv;
+};
 
 /* ---------------------------------------------------------------- buffers */
 
@@ -61,7 +124,9 @@ struct nv50_bo {
     u64 size;
     u64 vram_offset;            /* VRAM domain */
     struct os_pinned sys;       /* SYSMEM domain */
-    gpu_addr gpu;
+    u32 page_shift;             /* GPU VM page size */
+    gpu_addr gpu;               /* VA in the shared GPU VM */
+    u64 bar1_off;               /* offset in BAR1 when CPU-mapped through the BAR1 VM, else ~0 */
     void *cpu;                  /* CPU mapping if requested */
     u32 owner;                  /* process id on Win9x, 0 on Linux */
     u32 pending_free_chan, pending_free_seq;
@@ -70,6 +135,22 @@ struct nv50_bo {
 
 /* ---------------------------------------------------------------- channels */
 
+#define NV50_RAMHT_MAX_OBJ  16  /* objects per channel we ever insert */
+
+struct nv50_ramht_ent {
+    u32 co;                     /* slot */
+    u32 handle;
+    struct nv50_gpuobj inst;    /* the object bound into the channel */
+};
+
+struct nv50_ramht {             /* core/ramht.c nvkm_ramht */
+    struct nv50_gpuobj gpuobj;
+    u32 size;                   /* entries */
+    u32 bits;
+    u32 n;
+    struct nv50_ramht_ent ent[NV50_RAMHT_MAX_OBJ];
+};
+
 struct nv50_chan {
     u32 id;                     /* hardware channel id, 1..NV50_MAX_CHANNELS-1 (0 reserved) */
     u32 client_type;
@@ -77,13 +158,17 @@ struct nv50_chan {
     struct nv50_bo *pb;         /* pushbuffer ring */
     struct nv50_bo *ib;         /* IB ring */
     struct nv50_bo *fence;      /* fence page */
-    u64 ramfc;                  /* instmem offset of the channel's RAMFC */
-    u64 ramht;                  /* instmem offset of RAMHT */
-    u64 pgd;                    /* instmem offset of the page directory (shared VM at first) */
+    u32 ib_entries;
+    struct nv50_gpuobj inst;    /* instance block, 64 KiB */
+    struct nv50_gpuobj push;    /* pushbuffer ctxdma */
+    struct nv50_gpuobj eng, pgd, cache, ramfc;
+    struct nv50_ramht ramht;
+    struct nv50_gpuobj grctx;   /* PGRAPH context (vctx->inst) */
+    nv_bool has_grctx, grctx_bound;
     u32 ib_put;                 /* software copy */
     u32 fence_seq;              /* last sequence emitted */
-    volatile u8 *user;          /* control area in BAR0 */
-    nv_bool active;
+    u32 user;                   /* BAR0 offset of the control area (USER_DMA) */
+    nv_bool active, errored;
 };
 
 /* ---------------------------------------------------------------- the core */
@@ -95,8 +180,35 @@ struct nv50_core {
     u32 fb_offset, fb_pitch, fb_width, fb_height, fb_bpp;   /* VBE framebuffer at open */
 
     struct vram_heap vram;
-    struct vram_heap instmem;   /* a VRAM region reserved for instance memory, addressed through BAR3 */
-    u64 pgd;                    /* page directory, instmem offset */
+
+    /* instmem.c */
+    struct vram_heap instmem;   /* the carve-out */
+    u64 im_base, im_size;
+    u64 pramin_base;            /* nv50_instmem.addr: PRAMIN window base, ~0 = unknown */
+    nv_bool bar3_ready;         /* instance memory reachable through BAR3 */
+
+    /* intr.c: fb */
+    struct os_pinned fb_flush_page;
+
+    /* bar.c */
+    struct nv50_gpuobj bar_mem, bar_pad, bar_pgd, bar_dma3, bar_dma1;
+    struct nv50_vm bar3_vm, bar1_vm;
+    struct vram_heap bar1_va;
+    u64 bar1_ident;             /* BAR1 [0, bar1_ident) maps VRAM [0, bar1_ident) */
+
+    /* mmu.c */
+    struct nv50_vm vm;          /* shared by every channel */
+    struct vram_heap va_small, va_large;
+
+    /* fifo.c */
+    struct nv50_gpuobj runl_mem;
+    u32 runl_offset;
+    u32 runl_order[NV50_MAX_CHANNELS];
+    u32 runl_n;
+
+    /* gr.c */
+    u32 units;                  /* 0x1540 */
+    u32 grctx_size;             /* nv50_gr.size */
 
     struct nv50_bo *bos;
     u32 next_handle;
@@ -104,48 +216,99 @@ struct nv50_core {
 
     nv_bool debug;
     nv_bool have_irq;
-    nv_bool fifo_ready, gr_ready;
+    nv_bool vram_ready, instmem_ready, mmu_ready, bar_ready, fifo_ready, gr_ready;
 };
 
 /* bar.c */
 int  nv50_core_open(struct nv50_core *c);
 void nv50_core_close(struct nv50_core *c);
+int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr */
+void nv50_core_fini(struct nv50_core *c);           /* channels, BOs, VMs, heaps */
 int  nv50_bar_init(struct nv50_core *c);
+void nv50_bar_flush(struct nv50_core *c);           /* g84_bar_flush */
+int  nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u64 *bar1_off);
+void nv50_bar1_unmap(struct nv50_core *c, u64 bar1_off, u64 size);
 void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out);
 
 /* instmem.c */
 int  nv50_instmem_init(struct nv50_core *c);
-u32  nv50_instmem_rd32(struct nv50_core *c, u64 off);
-void nv50_instmem_wr32(struct nv50_core *c, u64 off, u32 v);
+u32  nv50_instmem_rd32(struct nv50_core *c, u64 vram_addr);
+void nv50_instmem_wr32(struct nv50_core *c, u64 vram_addr, u32 v);
+void nv50_instmem_done(struct nv50_core *c);        /* nvkm_done: flush BAR writes */
+void nv50_instmem_window_lost(struct nv50_core *c); /* after INT 10h: 0x1700 may have moved */
+int  nv50_gpuobj_new(struct nv50_core *c, u32 size, int align, nv_bool zero,
+                     struct nv50_gpuobj *parent, struct nv50_gpuobj *out);
+void nv50_gpuobj_del(struct nv50_core *c, struct nv50_gpuobj *o);
+u32  nv50_ro32(struct nv50_core *c, const struct nv50_gpuobj *o, u32 off);
+void nv50_wo32(struct nv50_core *c, const struct nv50_gpuobj *o, u32 off, u32 v);
+void nv50_wo64(struct nv50_core *c, const struct nv50_gpuobj *o, u32 off, u64 v);
 
 /* mmu.c */
+int  nv50_vm_new(struct nv50_core *c, struct nv50_vm *vm, const char *name, u64 start, u64 size);
+void nv50_vm_del(struct nv50_core *c, struct nv50_vm *vm);
+int  nv50_vm_join(struct nv50_core *c, struct nv50_vm *vm, const struct nv50_gpuobj *inst);
+void nv50_vm_part(struct nv50_core *c, struct nv50_vm *vm, const struct nv50_gpuobj *inst);
+int  nv50_vm_boot(struct nv50_core *c, struct nv50_vm *vm);
+int  nv50_vm_get(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size, u32 shift);
+int  nv50_vm_map_vram(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size,
+                      u64 vram, const struct nv50_vm_map *map);
+int  nv50_vm_map_dma(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size,
+                     u64 bus, const struct nv50_vm_map *map);
+void nv50_vm_unmap(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size, u32 shift);
+void nv50_vm_flush(struct nv50_core *c, struct nv50_vm *vm);
+u64  nv50_vm_pde(const struct nv50_vm_pgt *pgt);
+u64  nv50_vm_pte(u64 addr, const struct nv50_vm_map *map, u32 log2blk);
+nv_bool nv50_mmu_kind_valid(u32 kind);
 int  nv50_mmu_init(struct nv50_core *c);
-int  nv50_mmu_map(struct nv50_core *c, gpu_addr va, u64 phys, u64 size, u32 memtype, nv_bool sysmem);
-int  nv50_mmu_unmap(struct nv50_core *c, gpu_addr va, u64 size);
+int  nv50_mmu_map(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtype, u32 shift, gpu_addr *va);
+void nv50_mmu_unmap(struct nv50_core *c, gpu_addr va, u64 size, u32 shift);
 void nv50_mmu_flush(struct nv50_core *c);
+void nv50_mmu_fini(struct nv50_core *c);
 
 /* bo.c */
+int  nv50_vram_init(struct nv50_core *c);
 int  nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out);
 int  nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq);
 struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle);
+struct nv50_bo *nv50_bo_new_kernel(struct nv50_core *c, u64 size, u32 flags);   /* core-owned VRAM BO, CPU-mapped */
+void nv50_bo_reap(struct nv50_core *c);             /* free BOs whose gating fence passed */
 
 /* fifo.c */
 int  nv50_fifo_init(struct nv50_core *c);
 int  nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, u32 owner, struct nv50_chan_create_out *out);
 int  nv50_chan_destroy(struct nv50_core *c, u32 chan);
+void nv50_chan_kill(struct nv50_core *c, u32 chan);
 int  nv50_chan_submit(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, u32 *fence_seq);
+u32  nv50_ramht_hash(u32 bits, u32 chid, u32 handle);
+/* RAMHT insert: allocate and write the object with `bind`, then the entry. */
+typedef int (*nv50_bind_fn)(struct nv50_core *c, struct nv50_chan *ch, struct nv50_gpuobj *o, u32 arg);
+int  nv50_ramht_add(struct nv50_core *c, struct nv50_chan *ch, u32 handle, u32 context, nv50_bind_fn bind, u32 arg);
+void nv50_dmaobj_bind(struct nv50_core *c, struct nv50_gpuobj *o, u32 cls, u64 start, u64 limit);
+struct nv50_chan *nv50_chan_by_inst(struct nv50_core *c, u64 inst);
 
 /* gr.c */
 int  nv50_gr_init(struct nv50_core *c);
 int  nv50_gr_bind_classes(struct nv50_core *c, struct nv50_chan *ch);
+void nv50_gr_unbind(struct nv50_core *c, struct nv50_chan *ch);
+int  nv50_gr_tlb_flush(struct nv50_core *c);
+void nv50_gr_intr(struct nv50_core *c);
+int  nv50_gr_trap_handler(struct nv50_core *c, nv_bool display, nv_bool ack, int chid, u64 inst);
+void nv50_gr_dump(struct nv50_core *c);
 
 /* fence.c */
 u32  nv50_fence_current(struct nv50_core *c, u32 chan);
 int  nv50_fence_wait(struct nv50_core *c, u32 chan, u32 seq, u32 timeout_ms);
 
 /* intr.c */
+void nv50_mc_reset(struct nv50_core *c, u32 pmc_mask);
+void nv50_mc_init(struct nv50_core *c);
+int  nv50_fb_init(struct nv50_core *c);
+void nv50_fb_fini(struct nv50_core *c);
+void nv50_fb_intr(struct nv50_core *c);
+void nv50_fifo_intr(struct nv50_core *c);
 int  nv50_intr_init(struct nv50_core *c);
 void nv50_intr_fini(struct nv50_core *c);
+void nv50_intr(struct nv50_core *c);                 /* the handler body, callable for polling */
 void nv50_dump_hang_state(struct nv50_core *c, u32 chan);
 
 /* owner.c */
@@ -155,6 +318,17 @@ void nv50_owner_release_all(struct nv50_core *c, u32 owner);
 int  nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);
 int  nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
+
+/* util (intr.c): nvkm_snprintbf/nvkm_enum_find equivalents for log lines */
+struct nv50_bitfield { u32 mask; const char *name; };
+struct nv50_enum { u32 value; const char *name; const struct nv50_enum *data; };
+void nv50_snprintbf(char *buf, u32 len, const struct nv50_bitfield *bf, u32 value);
+const struct nv50_enum *nv50_enum_find(const struct nv50_enum *en, u32 value);
+
+/* Waits (nvkm_msec): poll until a register condition holds or `ms` pass.
+ * Returns 0 when (rd32(reg) & mask) == val, -1 on timeout. */
+int  nv50_wait_eq(struct nv50_core *c, u32 reg, u32 mask, u32 val, u32 ms);
+int  nv50_wait_ne(struct nv50_core *c, u32 reg, u32 mask, u32 val, u32 ms);
 
 /* convenience */
 static __inline u32 nv_rd32(struct nv50_core *c, u32 off) { return os_rd32(&c->bar0, off); }
