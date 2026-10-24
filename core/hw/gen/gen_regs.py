@@ -828,6 +828,7 @@ class Out:
     def __init__(self, name, prefix, names):
         self.name = name
         self.prefix = prefix
+        self.long_index = prefix == "NV"   # MMIO/defs: indexed macros use UL constants
         self.lines = []
         self.names = names          # shared across all outputs: macro -> (value text, origin)
         self.files = set()
@@ -1000,8 +1001,15 @@ class Emitter:
             note = "; ".join(notes) if notes else None
             if my_strides:
                 params = ", ".join(f"i{i}" for i in range(len(my_strides)))
-                expr = f"0x{offset + e.offset:08x}" + "".join(
-                    f" + 0x{s:x}*(i{i})" for i, s in enumerate(my_strides))
+                # 16-bit int safety: MMIO offsets need 32 bits, so their
+                # base and strides are unsigned long; method offsets stay
+                # int, which is only safe while the largest index fits.
+                top = offset + e.offset + sum(st * (n - 1) for st, n in zip(my_strides, my_lens))
+                suf = "UL" if o.long_index else ""
+                if not o.long_index and top > 0x7fff:
+                    fail(f"{what}: indexed macro reaches {top:#x}, beyond a 16-bit int")
+                expr = f"0x{offset + e.offset:08x}{suf}" + "".join(
+                    f" + 0x{st:x}{suf}*(i{i})" for i, st in enumerate(my_strides))
                 o.define(fullname, f"({expr})", what, note, params)
             else:
                 o.define(fullname, hexval(offset + e.offset), what, note)
@@ -1180,8 +1188,10 @@ G84_3D_, ...) is dropped because each header holds exactly one variant.
   ..__SHR                    the field holds (value >> SHR)
   ..__MIN/__MAX/__ALIGN      limits recorded in rnndb
 Values of a shared rnndb enum or bitset (one defined once and referenced
-by many registers) are in nv50_defs.h; the comment on the field names it. Indexed macros compute in int: from
-16-bit code, keep index*stride below 0x8000."""
+by many registers) are in nv50_defs.h; the comment on the field names it.
+16-bit code: indexed MMIO macros (prefix NV) use unsigned long constants
+(0x...UL), so they do not overflow a 16-bit int; indexed class-method
+macros stay plain int, and gen_regs.py fails if one could exceed 0x7fff."""
 
 
 def header_text(out, title, commit, db, extra_doc, includes, body_lines):

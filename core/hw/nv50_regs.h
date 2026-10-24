@@ -22,8 +22,10 @@
  *   ..__SHR                    the field holds (value >> SHR)
  *   ..__MIN/__MAX/__ALIGN      limits recorded in rnndb
  * Values of a shared rnndb enum or bitset (one defined once and referenced
- * by many registers) are in nv50_defs.h; the comment on the field names it. Indexed macros compute in int: from
- * 16-bit code, keep index*stride below 0x8000.
+ * by many registers) are in nv50_defs.h; the comment on the field names it.
+ * 16-bit code: indexed MMIO macros (prefix NV) use unsigned long constants
+ * (0x...UL), so they do not overflow a 16-bit int; indexed class-method
+ * macros stay plain int, and gen_regs.py fails if one could exceed 0x7fff.
  *
  * rnndb files contributing to this header:
  *   bus/pmc.xml
@@ -205,7 +207,7 @@
 
 #define NV_PBUS_INTR_USER0_TRIGGER                      0x00001150
 
-#define NV_PBUS_INTR_USER0_SCRATCH(i0)                  (0x00001154 + 0x4*(i0))
+#define NV_PBUS_INTR_USER0_SCRATCH(i0)                  (0x00001154UL + 0x4UL*(i0))
 #define NV_PBUS_INTR_USER0_SCRATCH__ESIZE               0x00000004
 #define NV_PBUS_INTR_USER0_SCRATCH__LEN                 0x00000004
 
@@ -257,7 +259,7 @@
 #define NV_PBUS_HWSQ_ENTRY_POINT_HIGH_2                 0x00010000
 #define NV_PBUS_HWSQ_ENTRY_POINT_HIGH_3                 0x01000000
 
-#define NV_PBUS_HWSQ_CODE(i0)                           (0x00001400 + 0x1*(i0))
+#define NV_PBUS_HWSQ_CODE(i0)                           (0x00001400UL + 0x1UL*(i0))
 #define NV_PBUS_HWSQ_CODE__ESIZE                        0x00000001
 #define NV_PBUS_HWSQ_CODE__LEN                          0x00000100
 
@@ -384,14 +386,14 @@
 #define NV_PBUS_P2P                                     0x00001980
 #define NV_PBUS_P2P__ESIZE                              0x00000080
 
-#define NV_PBUS_P2P_WRITE_SETUP_0(i0)                   (0x00001980 + 0x8*(i0))
+#define NV_PBUS_P2P_WRITE_SETUP_0(i0)                   (0x00001980UL + 0x8UL*(i0))
 #define NV_PBUS_P2P_WRITE_SETUP_0__ESIZE                0x00000008
 #define NV_PBUS_P2P_WRITE_SETUP_0__LEN                  0x00000003
 #define NV_PBUS_P2P_WRITE_SETUP_0_ADDRESS__MASK         0xffff0000
 #define NV_PBUS_P2P_WRITE_SETUP_0_ADDRESS__SHIFT        16
 #define NV_PBUS_P2P_WRITE_SETUP_0_ADDRESS__SHR          16
 
-#define NV_PBUS_P2P_WRITE_SETUP_1(i0)                   (0x00001984 + 0x8*(i0))
+#define NV_PBUS_P2P_WRITE_SETUP_1(i0)                   (0x00001984UL + 0x8UL*(i0))
 #define NV_PBUS_P2P_WRITE_SETUP_1__ESIZE                0x00000008
 #define NV_PBUS_P2P_WRITE_SETUP_1__LEN                  0x00000003
 #define NV_PBUS_P2P_WRITE_SETUP_1_STORAGE_TYPE__MASK    0x0000007f  /* enum G80_STORAGE_TYPE: NV_G80_STORAGE_TYPE_* in nv50_defs.h */
@@ -405,14 +407,14 @@
 #define NV_PBUS_P2P_WRITE_SETUP_1_PART_CYCLE_SHORT      0x00000000
 #define NV_PBUS_P2P_WRITE_SETUP_1_PART_CYCLE_LONG       0x00200000
 
-#define NV_PBUS_P2P_READ_REQUEST_0(i0)                  (0x000019a0 + 0x8*(i0))
+#define NV_PBUS_P2P_READ_REQUEST_0(i0)                  (0x000019a0UL + 0x8UL*(i0))
 #define NV_PBUS_P2P_READ_REQUEST_0__ESIZE               0x00000008
 #define NV_PBUS_P2P_READ_REQUEST_0__LEN                 0x00000003
 #define NV_PBUS_P2P_READ_REQUEST_0_ADDRESS__MASK        0xffff0000
 #define NV_PBUS_P2P_READ_REQUEST_0_ADDRESS__SHIFT       16
 #define NV_PBUS_P2P_READ_REQUEST_0_ADDRESS__SHR         16
 
-#define NV_PBUS_P2P_READ_REQUEST_1(i0)                  (0x000019a4 + 0x8*(i0))
+#define NV_PBUS_P2P_READ_REQUEST_1(i0)                  (0x000019a4UL + 0x8UL*(i0))
 #define NV_PBUS_P2P_READ_REQUEST_1__ESIZE               0x00000008
 #define NV_PBUS_P2P_READ_REQUEST_1__LEN                 0x00000003
 #define NV_PBUS_P2P_READ_REQUEST_1_STORAGE_TYPE__MASK   0x0000007f  /* enum G80_STORAGE_TYPE: NV_G80_STORAGE_TYPE_* in nv50_defs.h */
@@ -429,7 +431,7 @@
 #define NV_PBUS_P2P_READ_REQUEST_1_LENGTH__SHIFT        22
 #define NV_PBUS_P2P_READ_REQUEST_1_LENGTH__SHR          2
 
-#define NV_PBUS_P2P_WRITE_WINDOW(i0)                    (0x000019e0 + 0x4*(i0))
+#define NV_PBUS_P2P_WRITE_WINDOW(i0)                    (0x000019e0UL + 0x4UL*(i0))
 #define NV_PBUS_P2P_WRITE_WINDOW__ESIZE                 0x00000004
 #define NV_PBUS_P2P_WRITE_WINDOW__LEN                   0x00000003
 #define NV_PBUS_P2P_WRITE_WINDOW_DISABLE                0x00000001
@@ -680,7 +682,7 @@
 #define NV_PFIFO_ENGINE_CTRL_UNK16_MASK_PCIPHER         0x00100000
 #define NV_PFIFO_ENGINE_CTRL_UNK16_MASK_PBSP            0x00200000
 
-#define NV_PFIFO_CHAN_TABLE(i0)                         (0x00002600 + 0x4*(i0))
+#define NV_PFIFO_CHAN_TABLE(i0)                         (0x00002600UL + 0x4UL*(i0))
 #define NV_PFIFO_CHAN_TABLE__ESIZE                      0x00000004
 #define NV_PFIFO_CHAN_TABLE__LEN                        0x00000080
 #define NV_PFIFO_CHAN_TABLE_RAMFC_ADDR__MASK            0x00ffffff
@@ -702,11 +704,11 @@
 #define NV_PFIFO_HIPRI_CHANNEL_UNK16                    0x00010000
 #define NV_PFIFO_HIPRI_CHANNEL_UNK31                    0x80000000
 
-#define NV_PFIFO_HIPRI_GP_PUT(i0)                       (0x00002804 + 0x4*(i0))
+#define NV_PFIFO_HIPRI_GP_PUT(i0)                       (0x00002804UL + 0x4UL*(i0))
 #define NV_PFIFO_HIPRI_GP_PUT__ESIZE                    0x00000004
 #define NV_PFIFO_HIPRI_GP_PUT__LEN                      0x00000002
 
-#define NV_PFIFO_EVENT_PUT(i0)                          (0x00002900 + 0x4*(i0))
+#define NV_PFIFO_EVENT_PUT(i0)                          (0x00002900UL + 0x4UL*(i0))
 #define NV_PFIFO_EVENT_PUT__ESIZE                       0x00000004
 #define NV_PFIFO_EVENT_PUT__LEN                         0x00000002
 
@@ -1027,32 +1029,32 @@
 #define NV_PFIFO_FLUSH_FLUSH_CTRL_TRIGGER               0x00000001
 #define NV_PFIFO_FLUSH_FLUSH_CTRL_BUSY                  0x00000002
 
-#define NV_USER_DMA(i0)                                 (0x00c00000 + 0x2000*(i0))
+#define NV_USER_DMA(i0)                                 (0x00c00000UL + 0x2000UL*(i0))
 #define NV_USER_DMA__ESIZE                              0x00002000
 #define NV_USER_DMA__LEN                                0x00000080
 
-#define NV_USER_DMA_DMA_PUT(i0)                         (0x00c00040 + 0x2000*(i0))
+#define NV_USER_DMA_DMA_PUT(i0)                         (0x00c00040UL + 0x2000UL*(i0))
 
-#define NV_USER_DMA_DMA_GET(i0)                         (0x00c00044 + 0x2000*(i0))  /* read-only */
+#define NV_USER_DMA_DMA_GET(i0)                         (0x00c00044UL + 0x2000UL*(i0))  /* read-only */
 
-#define NV_USER_DMA_REF(i0)                             (0x00c00048 + 0x2000*(i0))  /* read-only */
+#define NV_USER_DMA_REF(i0)                             (0x00c00048UL + 0x2000UL*(i0))  /* read-only */
 
-#define NV_USER_DMA_DMA_PUT_HIGH(i0)                    (0x00c0004c + 0x2000*(i0))
+#define NV_USER_DMA_DMA_PUT_HIGH(i0)                    (0x00c0004cUL + 0x2000UL*(i0))
 
-#define NV_USER_DMA_DMA_CGET(i0)                        (0x00c00054 + 0x2000*(i0))  /* read-only */
+#define NV_USER_DMA_DMA_CGET(i0)                        (0x00c00054UL + 0x2000UL*(i0))  /* read-only */
 
-#define NV_USER_DMA_DMA_MGET(i0)                        (0x00c00058 + 0x2000*(i0))  /* read-only */
+#define NV_USER_DMA_DMA_MGET(i0)                        (0x00c00058UL + 0x2000UL*(i0))  /* read-only */
 
-#define NV_USER_DMA_DMA_MGET_HIGH(i0)                   (0x00c0005c + 0x2000*(i0))  /* read-only */
+#define NV_USER_DMA_DMA_MGET_HIGH(i0)                   (0x00c0005cUL + 0x2000UL*(i0))  /* read-only */
 #define NV_USER_DMA_DMA_MGET_HIGH_ADDR_HIGH__MASK       0x000000ff
 #define NV_USER_DMA_DMA_MGET_HIGH_ADDR_HIGH__SHIFT      0
 #define NV_USER_DMA_DMA_MGET_HIGH_VALID                 0x80000000
 
-#define NV_USER_DMA_DMA_GET_HIGH(i0)                    (0x00c00060 + 0x2000*(i0))  /* read-only */
+#define NV_USER_DMA_DMA_GET_HIGH(i0)                    (0x00c00060UL + 0x2000UL*(i0))  /* read-only */
 
-#define NV_USER_DMA_IB_GET(i0)                          (0x00c00088 + 0x2000*(i0))  /* read-only */
+#define NV_USER_DMA_IB_GET(i0)                          (0x00c00088UL + 0x2000UL*(i0))  /* read-only */
 
-#define NV_USER_DMA_IB_PUT(i0)                          (0x00c0008c + 0x2000*(i0))
+#define NV_USER_DMA_IB_PUT(i0)                          (0x00c0008cUL + 0x2000UL*(i0))
 
 #define NV_PFB                                          0x00100000
 #define NV_PFB__ESIZE                                   0x00001000
@@ -1073,7 +1075,7 @@
 
 #define NV_PFB_UNK7_CG                                  0x00100030  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PFB_PART_PM_SEL(i0)                          (0x00100034 + 0x4*(i0))
+#define NV_PFB_PART_PM_SEL(i0)                          (0x00100034UL + 0x4UL*(i0))
 #define NV_PFB_PART_PM_SEL__ESIZE                       0x00000004
 #define NV_PFB_PART_PM_SEL__LEN                         0x00000008
 #define NV_PFB_PART_PM_SEL_CLIENT__MASK                 0x0000001f
@@ -1525,7 +1527,7 @@
 #define NV_PGRAPH_STRAND_ADDR_SEEKPOINT__MASK           0x3fff0000
 #define NV_PGRAPH_STRAND_ADDR_SEEKPOINT__SHIFT          16
 
-#define NV_PGRAPH_STRAND_DATA(i0)                       (0x00400420 + 0x4*(i0))
+#define NV_PGRAPH_STRAND_DATA(i0)                       (0x00400420UL + 0x4UL*(i0))
 #define NV_PGRAPH_STRAND_DATA__ESIZE                    0x00000004
 #define NV_PGRAPH_STRAND_DATA__LEN                      0x00000014
 
@@ -1850,21 +1852,21 @@
 
 #define NV_PGRAPH_ZCULL_UNK18                           0x00402c18
 
-#define NV_PGRAPH_ZCULL_REGION(i0)                      (0x00402c20 + 0x10*(i0))
+#define NV_PGRAPH_ZCULL_REGION(i0)                      (0x00402c20UL + 0x10UL*(i0))
 #define NV_PGRAPH_ZCULL_REGION__ESIZE                   0x00000010
 #define NV_PGRAPH_ZCULL_REGION__LEN                     0x00000008
 
-#define NV_PGRAPH_ZCULL_REGION_UNK0(i0)                 (0x00402c20 + 0x10*(i0))
+#define NV_PGRAPH_ZCULL_REGION_UNK0(i0)                 (0x00402c20UL + 0x10UL*(i0))
 
-#define NV_PGRAPH_ZCULL_REGION_SIZE(i0)                 (0x00402c24 + 0x10*(i0))
+#define NV_PGRAPH_ZCULL_REGION_SIZE(i0)                 (0x00402c24UL + 0x10UL*(i0))
 #define NV_PGRAPH_ZCULL_REGION_SIZE_HEIGHT__MASK        0x0000ffff
 #define NV_PGRAPH_ZCULL_REGION_SIZE_HEIGHT__SHIFT       0
 #define NV_PGRAPH_ZCULL_REGION_SIZE_WIDTH__MASK         0xffff0000
 #define NV_PGRAPH_ZCULL_REGION_SIZE_WIDTH__SHIFT        16
 
-#define NV_PGRAPH_ZCULL_REGION_BASE(i0)                 (0x00402c28 + 0x10*(i0))
+#define NV_PGRAPH_ZCULL_REGION_BASE(i0)                 (0x00402c28UL + 0x10UL*(i0))
 
-#define NV_PGRAPH_ZCULL_REGION_UNK3(i0)                 (0x00402c2c + 0x10*(i0))
+#define NV_PGRAPH_ZCULL_REGION_UNK3(i0)                 (0x00402c2cUL + 0x10UL*(i0))
 
 #define NV_PGRAPH_ZCULL_CG                              0x00402cbc  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
@@ -1881,7 +1883,7 @@
 #define NV_PGRAPH_TPC_CTRL                              0x00404c00
 #define NV_PGRAPH_TPC_CTRL__ESIZE                       0x00000400
 
-#define NV_PGRAPH_TPC_CTRL_TPC_VSTATUS(i0)              (0x00404e00 + 0x4*(i0))  /* read-only */
+#define NV_PGRAPH_TPC_CTRL_TPC_VSTATUS(i0)              (0x00404e00UL + 0x4UL*(i0))  /* read-only */
 #define NV_PGRAPH_TPC_CTRL_TPC_VSTATUS__ESIZE           0x00000004
 #define NV_PGRAPH_TPC_CTRL_TPC_VSTATUS__LEN             0x00000010
 #define NV_PGRAPH_TPC_CTRL_TPC_VSTATUS_RAST__MASK       0x00000007  /* enum G80_VSTATUS: NV_G80_VSTATUS_* in nv50_defs.h */
@@ -1910,13 +1912,13 @@
 #define NV_PGRAPH_CCACHE                                0x00405000
 #define NV_PGRAPH_CCACHE__ESIZE                         0x00000400
 
-#define NV_PGRAPH_CCACHE_UNK04(i0)                      (0x00405004 + 0x8*(i0))
+#define NV_PGRAPH_CCACHE_UNK04(i0)                      (0x00405004UL + 0x8UL*(i0))
 #define NV_PGRAPH_CCACHE_UNK04__ESIZE                   0x00000008
 #define NV_PGRAPH_CCACHE_UNK04__LEN                     0x00000002
 
-#define NV_PGRAPH_CCACHE_UNK04_UNK0(i0)                 (0x00405004 + 0x8*(i0))
+#define NV_PGRAPH_CCACHE_UNK04_UNK0(i0)                 (0x00405004UL + 0x8UL*(i0))
 
-#define NV_PGRAPH_CCACHE_UNK04_UNK1(i0)                 (0x00405008 + 0x8*(i0))
+#define NV_PGRAPH_CCACHE_UNK04_UNK1(i0)                 (0x00405008UL + 0x8UL*(i0))
 
 #define NV_PGRAPH_CCACHE_TRAP                           0x00405018
 #define NV_PGRAPH_CCACHE_TRAP_FAULT                     0x00000001
@@ -1953,41 +1955,41 @@
 
 #define NV_PGRAPH_M2MF_OFFSET_OUT_1_LOW                 0x00406894
 
-#define NV_PGRAPH_UNK_CHANINST(i0)                      (0x00406ff0 + 0x4*(i0))
+#define NV_PGRAPH_UNK_CHANINST(i0)                      (0x00406ff0UL + 0x4UL*(i0))
 #define NV_PGRAPH_UNK_CHANINST__ESIZE                   0x00000004
 #define NV_PGRAPH_UNK_CHANINST__LEN                     0x00000003
 
-#define NV_PGRAPH_ROP(i0)                               (0x00407000 + 0x100*(i0))
+#define NV_PGRAPH_ROP(i0)                               (0x00407000UL + 0x100UL*(i0))
 #define NV_PGRAPH_ROP__ESIZE                            0x00000100
 #define NV_PGRAPH_ROP__LEN                              0x00000008
 
-#define NV_PGRAPH_ROP_CROP(i0)                          (0x00407000 + 0x100*(i0))
+#define NV_PGRAPH_ROP_CROP(i0)                          (0x00407000UL + 0x100UL*(i0))
 #define NV_PGRAPH_ROP_CROP__ESIZE                       0x00000080
 
-#define NV_PGRAPH_ROP_CROP_PM_MUX(i0)                   (0x00407008 + 0x100*(i0))
+#define NV_PGRAPH_ROP_CROP_PM_MUX(i0)                   (0x00407008UL + 0x100UL*(i0))
 #define NV_PGRAPH_ROP_CROP_PM_MUX_SEL0__MASK            0x0000000f
 #define NV_PGRAPH_ROP_CROP_PM_MUX_SEL0__SHIFT           0
 #define NV_PGRAPH_ROP_CROP_PM_MUX_SEL1__MASK            0x00070000
 #define NV_PGRAPH_ROP_CROP_PM_MUX_SEL1__SHIFT           16
 #define NV_PGRAPH_ROP_CROP_PM_MUX_ENABLE                0x80000000
 
-#define NV_PGRAPH_ROP_CROP_CG(i0)                       (0x0040700c + 0x100*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_ROP_CROP_CG(i0)                       (0x0040700cUL + 0x100UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_ROP_CROP_BANKCFG(i0)                  (0x00407010 + 0x100*(i0))
+#define NV_PGRAPH_ROP_CROP_BANKCFG(i0)                  (0x00407010UL + 0x100UL*(i0))
 
-#define NV_PGRAPH_ROP_ZROP(i0)                          (0x00407080 + 0x100*(i0))
+#define NV_PGRAPH_ROP_ZROP(i0)                          (0x00407080UL + 0x100UL*(i0))
 #define NV_PGRAPH_ROP_ZROP__ESIZE                       0x00000080
 
-#define NV_PGRAPH_ROP_ZROP_PM_MUX(i0)                   (0x0040708c + 0x100*(i0))
+#define NV_PGRAPH_ROP_ZROP_PM_MUX(i0)                   (0x0040708cUL + 0x100UL*(i0))
 #define NV_PGRAPH_ROP_ZROP_PM_MUX_SEL0__MASK            0x0000000f
 #define NV_PGRAPH_ROP_ZROP_PM_MUX_SEL0__SHIFT           0
 #define NV_PGRAPH_ROP_ZROP_PM_MUX_SEL1__MASK            0x000f0000
 #define NV_PGRAPH_ROP_ZROP_PM_MUX_SEL1__SHIFT           16
 #define NV_PGRAPH_ROP_ZROP_PM_MUX_ENABLE                0x80000000
 
-#define NV_PGRAPH_ROP_ZROP_CG(i0)                       (0x00407090 + 0x100*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_ROP_ZROP_CG(i0)                       (0x00407090UL + 0x100UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_ROP_ZROP_BANKCFG(i0)                  (0x00407094 + 0x100*(i0))
+#define NV_PGRAPH_ROP_ZROP_BANKCFG(i0)                  (0x00407094UL + 0x100UL*(i0))
 
 #define NV_PGRAPH_ZBAR                                  0x00407c00
 #define NV_PGRAPH_ZBAR__ESIZE                           0x00000100
@@ -2029,15 +2031,15 @@
 
 #define NV_PGRAPH_CBAR_BANKCFG                          0x00407d20
 
-#define NV_PGRAPH_TPC(i0)                               (0x00408000 + 0x1000*(i0))
+#define NV_PGRAPH_TPC(i0)                               (0x00408000UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC__ESIZE                            0x00001000
 #define NV_PGRAPH_TPC__LEN                              0x00000008
 
-#define NV_PGRAPH_TPC_MP(i0, i1)                        (0x00408200 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP(i0, i1)                        (0x00408200UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP__ESIZE                         0x00000080
 #define NV_PGRAPH_TPC_MP__LEN                           0x00000002
 
-#define NV_PGRAPH_TPC_MP_CODE_CONFIG_0(i0, i1)          (0x00408200 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_CODE_CONFIG_0(i0, i1)          (0x00408200UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_0_FP_START_ID__MASK 0x003fffff
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_0_FP_START_ID__SHIFT 0
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_0_FP_START_ID__SHR 2
@@ -2049,7 +2051,7 @@
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_0_VP_CALL_LIMIT_LOG__MASK 0x000f000000000000ULL
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_0_VP_CALL_LIMIT_LOG__SHIFT 48
 
-#define NV_PGRAPH_TPC_MP_CODE_CONFIG_1(i0, i1)          (0x00408208 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_CODE_CONFIG_1(i0, i1)          (0x00408208UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_1_GP_START_ID__MASK 0x003fffff
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_1_GP_START_ID__SHIFT 0
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_1_GP_START_ID__SHR 2
@@ -2058,7 +2060,7 @@
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_1_UNK1568_UNK02B0__MASK 0x03fffffffc000000ULL
 #define NV_PGRAPH_TPC_MP_CODE_CONFIG_1_UNK1568_UNK02B0__SHIFT 26
 
-#define NV_PGRAPH_TPC_MP_PM_SIG(i0, i1)                 (0x00408210 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_PM_SIG(i0, i1)                 (0x00408210UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_PM_SIG_0__MASK                 0x000000ff
 #define NV_PGRAPH_TPC_MP_PM_SIG_0__SHIFT                0
 #define NV_PGRAPH_TPC_MP_PM_SIG_1__MASK                 0x0000ff00
@@ -2068,7 +2070,7 @@
 #define NV_PGRAPH_TPC_MP_PM_SIG_3__MASK                 0xff000000
 #define NV_PGRAPH_TPC_MP_PM_SIG_3__SHIFT                24
 
-#define NV_PGRAPH_TPC_MP_ERROR_CODE(i0, i1)             (0x00408214 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_ERROR_CODE(i0, i1)             (0x00408214UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_ERROR_CODE_STACK_UNDERFLOW     0x00000001
 #define NV_PGRAPH_TPC_MP_ERROR_CODE_STACK_MISMATCH      0x00000002
 #define NV_PGRAPH_TPC_MP_ERROR_CODE_QUADON_ACTIVE       0x00000004
@@ -2079,7 +2081,7 @@
 #define NV_PGRAPH_TPC_MP_ERROR_CODE_UNK16               0x00010000
 #define NV_PGRAPH_TPC_MP_ERROR_CODE_UNK17               0x00020000
 
-#define NV_PGRAPH_TPC_MP_UNK18(i0, i1)                  (0x00408218 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_UNK18(i0, i1)                  (0x00408218UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_UNK18_UNK12A8_UNK0228_UNK12__MASK 0x000000ff
 #define NV_PGRAPH_TPC_MP_UNK18_UNK12A8_UNK0228_UNK12__SHIFT 0
 #define NV_PGRAPH_TPC_MP_UNK18_UNK12A8_UNK0228_UNK0     0x00000100
@@ -2098,7 +2100,7 @@
 #define NV_PGRAPH_TPC_MP_UNK18_UNK50__SHIFT             50
 #define NV_PGRAPH_TPC_MP_UNK18_UNK60                    0x1000000000000000ULL
 
-#define NV_PGRAPH_TPC_MP_DECODE_ERROR(i0, i1)           (0x00408220 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_DECODE_ERROR(i0, i1)           (0x00408220UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_DECODE_ERROR_TRAP_INSTRUCTION  0x00000001
 #define NV_PGRAPH_TPC_MP_DECODE_ERROR_ILLEGAL_OPCODE    0x00000002
 #define NV_PGRAPH_TPC_MP_DECODE_ERROR_UNK2              0x00000004
@@ -2134,11 +2136,11 @@
 #define NV_PGRAPH_TPC_MP_DECODE_ERROR_WARP__MASK        0x1f00000000000000ULL
 #define NV_PGRAPH_TPC_MP_DECODE_ERROR_WARP__SHIFT       56
 
-#define NV_PGRAPH_TPC_MP_PM_COUNTER(i0, i1, i2)         (0x00408228 + 0x1000*(i0) + 0x80*(i1) + 0x8*(i2))
+#define NV_PGRAPH_TPC_MP_PM_COUNTER(i0, i1, i2)         (0x00408228UL + 0x1000UL*(i0) + 0x80UL*(i1) + 0x8UL*(i2))
 #define NV_PGRAPH_TPC_MP_PM_COUNTER__ESIZE              0x00000008
 #define NV_PGRAPH_TPC_MP_PM_COUNTER__LEN                0x00000004
 
-#define NV_PGRAPH_TPC_MP_PM_FUNC(i0, i1)                (0x00408238 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_PM_FUNC(i0, i1)                (0x00408238UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_PM_FUNC_0__MASK                0x0000ffff
 #define NV_PGRAPH_TPC_MP_PM_FUNC_0__SHIFT               0
 #define NV_PGRAPH_TPC_MP_PM_FUNC_1__MASK                0xffff0000
@@ -2148,7 +2150,7 @@
 #define NV_PGRAPH_TPC_MP_PM_FUNC_3__MASK                0xffff000000000000ULL
 #define NV_PGRAPH_TPC_MP_PM_FUNC_3__SHIFT               48
 
-#define NV_PGRAPH_TPC_MP_REG_ALLOC(i0, i1)              (0x00408240 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_REG_ALLOC(i0, i1)              (0x00408240UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_REG_ALLOC_GP_TEMP__MASK        0x000000ff
 #define NV_PGRAPH_TPC_MP_REG_ALLOC_GP_TEMP__SHIFT       0
 #define NV_PGRAPH_TPC_MP_REG_ALLOC_FP_TEMP__MASK        0x0000ff00
@@ -2158,7 +2160,7 @@
 #define NV_PGRAPH_TPC_MP_REG_ALLOC_UNK24__MASK          0x7f000000
 #define NV_PGRAPH_TPC_MP_REG_ALLOC_UNK24__SHIFT         24
 
-#define NV_PGRAPH_TPC_MP_PM_SIG_UNIT0(i0, i1)           (0x00408244 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_PM_SIG_UNIT0(i0, i1)           (0x00408244UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_PM_SIG_UNIT0_0__MASK           0x000000ff
 #define NV_PGRAPH_TPC_MP_PM_SIG_UNIT0_0__SHIFT          0
 #define NV_PGRAPH_TPC_MP_PM_SIG_UNIT0_1__MASK           0x0000ff00
@@ -2168,11 +2170,11 @@
 #define NV_PGRAPH_TPC_MP_PM_SIG_UNIT0_3__MASK           0xff000000
 #define NV_PGRAPH_TPC_MP_PM_SIG_UNIT0_3__SHIFT          24
 
-#define NV_PGRAPH_TPC_MP_UNK48(i0, i1)                  (0x00408248 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_UNK48(i0, i1)                  (0x00408248UL + 0x1000UL*(i0) + 0x80UL*(i1))
 
-#define NV_PGRAPH_TPC_MP_UNK50(i0, i1)                  (0x00408250 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_UNK50(i0, i1)                  (0x00408250UL + 0x1000UL*(i0) + 0x80UL*(i1))
 
-#define NV_PGRAPH_TPC_MP_CONTROL(i0, i1)                (0x00408258 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_CONTROL(i0, i1)                (0x00408258UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_CONTROL_FP_INTERPOLANT_COUNT_NONFLAT__MASK 0x000000ff
 #define NV_PGRAPH_TPC_MP_CONTROL_FP_INTERPOLANT_COUNT_NONFLAT__SHIFT 0
 #define NV_PGRAPH_TPC_MP_CONTROL_FP_INTERPOLANT_COUNT__MASK 0x0000ff00
@@ -2249,7 +2251,7 @@
 #define NV_PGRAPH_TPC_MP_CONTROL_UNK58__MASK            0x0c00000000000000ULL
 #define NV_PGRAPH_TPC_MP_CONTROL_UNK58__SHIFT           58
 
-#define NV_PGRAPH_TPC_MP_UNK60(i0, i1)                  (0x00408260 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_UNK60(i0, i1)                  (0x00408260UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_UNK60_ISA_FLAGS_NONFP_DERIV__MASK 0x00000001
 #define NV_PGRAPH_TPC_MP_UNK60_ISA_FLAGS_NONFP_DERIV__SHIFT 0
 #define NV_PGRAPH_TPC_MP_UNK60_ISA_FLAGS_NONFP_DERIV_ZERO 0x00000000
@@ -2264,23 +2266,23 @@
 #define NV_PGRAPH_TPC_MP_UNK60_PM_SIG_UNIT2_3__MASK     0x0003c000
 #define NV_PGRAPH_TPC_MP_UNK60_PM_SIG_UNIT2_3__SHIFT    14
 
-#define NV_PGRAPH_TPC_MP_OPCODE(i0, i1)                 (0x00408270 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_OPCODE(i0, i1)                 (0x00408270UL + 0x1000UL*(i0) + 0x80UL*(i1))
 
-#define NV_PGRAPH_TPC_MP_PC_PREVIOUS(i0, i1)            (0x00408278 + 0x1000*(i0) + 0x80*(i1))
+#define NV_PGRAPH_TPC_MP_PC_PREVIOUS(i0, i1)            (0x00408278UL + 0x1000UL*(i0) + 0x80UL*(i1))
 #define NV_PGRAPH_TPC_MP_PC_PREVIOUS_ADDR__MASK         0x00ffffff
 #define NV_PGRAPH_TPC_MP_PC_PREVIOUS_ADDR__SHIFT        0
 #define NV_PGRAPH_TPC_MP_PC_PREVIOUS_WARP__MASK         0x1f000000
 #define NV_PGRAPH_TPC_MP_PC_PREVIOUS_WARP__SHIFT        24
 
-#define NV_PGRAPH_TPC_MPC(i0)                           (0x00408300 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC(i0)                           (0x00408300UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_MPC__ESIZE                        0x00000100
 
-#define NV_PGRAPH_TPC_MPC_CONFIG(i0)                    (0x00408304 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC_CONFIG(i0)                    (0x00408304UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_MPC_CONFIG_MP_DEBUG_DISABLE       0x00002000
 
-#define NV_PGRAPH_TPC_MPC_CG(i0)                        (0x00408310 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_MPC_CG(i0)                        (0x00408310UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_MPC_TRAP(i0)                      (0x00408314 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC_TRAP(i0)                      (0x00408314UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_MPC_TRAP_TRAP__MASK               0x7fffffff
 #define NV_PGRAPH_TPC_MPC_TRAP_TRAP__SHIFT              0
 #define NV_PGRAPH_TPC_MPC_TRAP_TRAP_LOCAL_LIMIT_READ    0x00000001
@@ -2295,7 +2297,7 @@
 #define NV_PGRAPH_TPC_MPC_TRAP_CLEAR                    0x40000000
 #define NV_PGRAPH_TPC_MPC_TRAP_ENABLE                   0x80000000
 
-#define NV_PGRAPH_TPC_MPC_TRAP_EN(i0)                   (0x00408318 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC_TRAP_EN(i0)                   (0x00408318UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_MPC_TRAP_EN_LOCAL_LIMIT_READ      0x00000001
 #define NV_PGRAPH_TPC_MPC_TRAP_EN_LOCAL_LIMIT_WRITE     0x00000010
 #define NV_PGRAPH_TPC_MPC_TRAP_EN_STACK_LIMIT           0x00000040
@@ -2306,7 +2308,7 @@
 #define NV_PGRAPH_TPC_MPC_TRAP_EN_GLOBAL_LIMIT_RED      0x00040000
 #define NV_PGRAPH_TPC_MPC_TRAP_EN_GLOBAL_LIMIT_ATOM     0x00400000
 
-#define NV_PGRAPH_TPC_MPC_PM_GROUP_SEL(i0)              (0x00408330 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC_PM_GROUP_SEL(i0)              (0x00408330UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_MPC_PM_GROUP_SEL_0__MASK          0x000000ff
 #define NV_PGRAPH_TPC_MPC_PM_GROUP_SEL_0__SHIFT         0
 #define NV_PGRAPH_TPC_MPC_PM_GROUP_SEL_0_MP0_FUNC       0x00000000
@@ -2324,9 +2326,9 @@
 #define NV_PGRAPH_TPC_MPC_PM_GROUP_SEL_3_MP0_FUNC       0x00000000
 #define NV_PGRAPH_TPC_MPC_PM_GROUP_SEL_3_MP1_FUNC       0x01000000
 
-#define NV_PGRAPH_TPC_MPC_PM_OUT_ENABLE(i0)             (0x0040833c + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC_PM_OUT_ENABLE(i0)             (0x0040833cUL + 0x1000UL*(i0))
 
-#define NV_PGRAPH_TPC_MPC_MPC_SMALL_SELECT(i0)          (0x004083b0 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC_MPC_SMALL_SELECT(i0)          (0x004083b0UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_MPC_MPC_SMALL_SELECT_MP__MASK     0x00000003
 #define NV_PGRAPH_TPC_MPC_MPC_SMALL_SELECT_MP__SHIFT    0
 #define NV_PGRAPH_TPC_MPC_MPC_SMALL_SELECT_SPACE__MASK  0x0000003c
@@ -2345,11 +2347,11 @@
 #define NV_PGRAPH_TPC_MPC_MPC_SMALL_SELECT_INDEX__MASK  0xffffffc0
 #define NV_PGRAPH_TPC_MPC_MPC_SMALL_SELECT_INDEX__SHIFT 6
 
-#define NV_PGRAPH_TPC_MPC_MPC_SMALL_DATA(i0, i1)        (0x004083b4 + 0x1000*(i0) + 0x8*(i1))
+#define NV_PGRAPH_TPC_MPC_MPC_SMALL_DATA(i0, i1)        (0x004083b4UL + 0x1000UL*(i0) + 0x8UL*(i1))
 #define NV_PGRAPH_TPC_MPC_MPC_SMALL_DATA__ESIZE         0x00000008
 #define NV_PGRAPH_TPC_MPC_MPC_SMALL_DATA__LEN           0x00000002
 
-#define NV_PGRAPH_TPC_MPC_MPC_LARGE_SELECT(i0)          (0x004083bc + 0x1000*(i0))
+#define NV_PGRAPH_TPC_MPC_MPC_LARGE_SELECT(i0)          (0x004083bcUL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_MPC_MPC_LARGE_SELECT_MP__MASK     0x00000003
 #define NV_PGRAPH_TPC_MPC_MPC_LARGE_SELECT_MP__SHIFT    0
 #define NV_PGRAPH_TPC_MPC_MPC_LARGE_SELECT_SPACE__MASK  0x00000004
@@ -2361,14 +2363,14 @@
 #define NV_PGRAPH_TPC_MPC_MPC_LARGE_SELECT_GROUP__MASK  0x00001fe0
 #define NV_PGRAPH_TPC_MPC_MPC_LARGE_SELECT_GROUP__SHIFT 5
 
-#define NV_PGRAPH_TPC_MPC_MPC_LARGE_DATA(i0, i1)        (0x004083c0 + 0x1000*(i0) + 0x4*(i1))
+#define NV_PGRAPH_TPC_MPC_MPC_LARGE_DATA(i0, i1)        (0x004083c0UL + 0x1000UL*(i0) + 0x4UL*(i1))
 #define NV_PGRAPH_TPC_MPC_MPC_LARGE_DATA__ESIZE         0x00000004
 #define NV_PGRAPH_TPC_MPC_MPC_LARGE_DATA__LEN           0x00000010
 
-#define NV_PGRAPH_TPC_GEOM(i0)                          (0x00408400 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_GEOM(i0)                          (0x00408400UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_GEOM__ESIZE                       0x00000400
 
-#define NV_PGRAPH_TPC_GEOM_PM_0(i0)                     (0x0040840c + 0x1000*(i0))
+#define NV_PGRAPH_TPC_GEOM_PM_0(i0)                     (0x0040840cUL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_GEOM_PM_0_PM_SEL_0__MASK          0x0000003f
 #define NV_PGRAPH_TPC_GEOM_PM_0_PM_SEL_0__SHIFT         0
 #define NV_PGRAPH_TPC_GEOM_PM_0_PM_SEL_0_CG_IFACE_DISABLE 0x0000002d
@@ -2382,7 +2384,7 @@
 #define NV_PGRAPH_TPC_GEOM_PM_0_PM_SEL_3__SHIFT         24
 #define NV_PGRAPH_TPC_GEOM_PM_0_PM_SEL_3_CG_IFACE_DISABLE 0x2d000000
 
-#define NV_PGRAPH_TPC_GEOM_PM_1(i0)                     (0x00408410 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_GEOM_PM_1(i0)                     (0x00408410UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_GEOM_PM_1_PM_SEL_4__MASK          0x0000003f
 #define NV_PGRAPH_TPC_GEOM_PM_1_PM_SEL_4__SHIFT         0
 #define NV_PGRAPH_TPC_GEOM_PM_1_PM_SEL_4_CG_IFACE_DISABLE 0x0000002d
@@ -2394,33 +2396,33 @@
 #define NV_PGRAPH_TPC_GEOM_PM_1_PM_SEL_6_CG_IFACE_DISABLE 0x002d0000
 #define NV_PGRAPH_TPC_GEOM_PM_1_ENABLE                  0x01000000
 
-#define NV_PGRAPH_TPC_GEOM_CG(i0)                       (0x00408414 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_GEOM_CG(i0)                       (0x00408414UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX(i0)                           (0x00408800 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_TEX(i0)                           (0x00408800UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_TEX__ESIZE                        0x00000400
 
-#define NV_PGRAPH_TPC_TEX_UNK08(i0)                     (0x00408808 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_TEX_UNK08(i0)                     (0x00408808UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_TEX_UNK08_PM_ENABLE               0x00000800
 
-#define NV_PGRAPH_TPC_TEX_UNK0_CG(i0)                   (0x00408824 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK0_CG(i0)                   (0x00408824UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK1_CG(i0)                   (0x0040882c + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK1_CG(i0)                   (0x0040882cUL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK2_CG(i0)                   (0x00408830 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK2_CG(i0)                   (0x00408830UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK3_CG(i0)                   (0x00408834 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK3_CG(i0)                   (0x00408834UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK4_CG(i0)                   (0x00408838 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK4_CG(i0)                   (0x00408838UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK5_CG(i0)                   (0x0040883c + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK5_CG(i0)                   (0x0040883cUL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK6_CG(i0)                   (0x00408840 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK6_CG(i0)                   (0x00408840UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK7_CG(i0)                   (0x00408844 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK7_CG(i0)                   (0x00408844UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_UNK8_CG(i0)                   (0x00408848 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_TEX_UNK8_CG(i0)                   (0x00408848UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_TEX_TRAP(i0)                      (0x00408900 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_TEX_TRAP(i0)                      (0x00408900UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_TEX_TRAP_ANY                      0x00000001
 #define NV_PGRAPH_TPC_TEX_TRAP_FAULT                    0x00000002
 #define NV_PGRAPH_TPC_TEX_TRAP_STORAGE_TYPE_MISMATCH    0x00000004
@@ -2429,7 +2431,7 @@
 #define NV_PGRAPH_TPC_TEX_TRAP_CLEAR                    0x40000000
 #define NV_PGRAPH_TPC_TEX_TRAP_ENABLE                   0x80000000
 
-#define NV_PGRAPH_TPC_TEX_VSTATUS(i0, i1)               (0x00408914 + 0x1000*(i0) + 0x4*(i1))  /* read-only */
+#define NV_PGRAPH_TPC_TEX_VSTATUS(i0, i1)               (0x00408914UL + 0x1000UL*(i0) + 0x4UL*(i1))  /* read-only */
 #define NV_PGRAPH_TPC_TEX_VSTATUS__ESIZE                0x00000004
 #define NV_PGRAPH_TPC_TEX_VSTATUS__LEN                  0x00000002
 #define NV_PGRAPH_TPC_TEX_VSTATUS_UNK0__MASK            0x00000007  /* enum G80_VSTATUS: NV_G80_VSTATUS_* in nv50_defs.h */
@@ -2453,17 +2455,17 @@
 #define NV_PGRAPH_TPC_TEX_VSTATUS_UNK9__MASK            0xe0000000  /* enum G80_VSTATUS: NV_G80_VSTATUS_* in nv50_defs.h */
 #define NV_PGRAPH_TPC_TEX_VSTATUS_UNK9__SHIFT           29
 
-#define NV_PGRAPH_TPC_RAST(i0)                          (0x00408c00 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_RAST(i0)                          (0x00408c00UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_RAST__ESIZE                       0x00000200
 
-#define NV_PGRAPH_TPC_RAST_CG(i0)                       (0x00408c04 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_RAST_CG(i0)                       (0x00408c04UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_RAST_PM_ENABLE(i0)                (0x00408c08 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_RAST_PM_ENABLE(i0)                (0x00408c08UL + 0x1000UL*(i0))
 
-#define NV_PGRAPH_TPC_PROP(i0)                          (0x00408e00 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_PROP(i0)                          (0x00408e00UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_PROP__ESIZE                       0x00000200
 
-#define NV_PGRAPH_TPC_PROP_TRAP(i0)                     (0x00408e08 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_PROP_TRAP(i0)                     (0x00408e08UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_PROP_TRAP_SURF_WIDTH_OVERRUN      0x00000004
 #define NV_PGRAPH_TPC_PROP_TRAP_SURF_HEIGHT_OVERRUN     0x00000008
 #define NV_PGRAPH_TPC_PROP_TRAP_DST2D_FAULT             0x00000010
@@ -2478,9 +2480,9 @@
 #define NV_PGRAPH_TPC_PROP_TRAP_CLEAR                   0x40000000
 #define NV_PGRAPH_TPC_PROP_TRAP_ENABLE                  0x80000000
 
-#define NV_PGRAPH_TPC_PROP_CG(i0)                       (0x00408e28 + 0x1000*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
+#define NV_PGRAPH_TPC_PROP_CG(i0)                       (0x00408e28UL + 0x1000UL*(i0))  /* bitset G80_CG: NV_G80_CG_* in nv50_defs.h */
 
-#define NV_PGRAPH_TPC_PROP_PM_MUX(i0)                   (0x00408e50 + 0x1000*(i0))
+#define NV_PGRAPH_TPC_PROP_PM_MUX(i0)                   (0x00408e50UL + 0x1000UL*(i0))
 #define NV_PGRAPH_TPC_PROP_PM_MUX_SEL__MASK             0x0000001f
 #define NV_PGRAPH_TPC_PROP_PM_MUX_SEL__SHIFT            0
 #define NV_PGRAPH_TPC_PROP_PM_MUX_ENABLE                0x80000000

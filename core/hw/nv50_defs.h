@@ -23,8 +23,10 @@
  *   ..__SHR                    the field holds (value >> SHR)
  *   ..__MIN/__MAX/__ALIGN      limits recorded in rnndb
  * Values of a shared rnndb enum or bitset (one defined once and referenced
- * by many registers) are in nv50_defs.h; the comment on the field names it. Indexed macros compute in int: from
- * 16-bit code, keep index*stride below 0x8000.
+ * by many registers) are in nv50_defs.h; the comment on the field names it.
+ * 16-bit code: indexed MMIO macros (prefix NV) use unsigned long constants
+ * (0x...UL), so they do not overflow a 16-bit int; indexed class-method
+ * macros stay plain int, and gen_regs.py fails if one could exceed 0x7fff.
  *
  * rnndb files contributing to this header:
  *   g80_defs.xml
