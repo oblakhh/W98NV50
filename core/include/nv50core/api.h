@@ -7,10 +7,17 @@
  * exercise the real ABI.
  *
  * Rules:
- *   - All structures are packed to 4 bytes and contain only u32/u64/gpu_addr
- *     fields, so the 16-bit driver, the 32-bit DLL and the VxD agree on
- *     layout without pragma games. Pointers are passed as u32 linear
- *     addresses (Win9x) or as uptr (Linux) in the `*_lin` fields.
+ *   - All structures contain only u32/u64/gpu_addr fields (never enum, int,
+ *     long or pointers) and are naturally aligned with explicit padding:
+ *     every u64 member sits at an offset multiple of 8, and every struct
+ *     that contains a u64 has sizeof a multiple of 8 (structs of u32 only
+ *     may be any multiple of 4). Then the layout does not depend on the
+ *     compiler's packing, which differs: Open Watcom wcc (16-bit) defaults
+ *     to -zp2, wcc386 to -zp8, and MinGW i686 and x86-64 GCC align u64 to 8.
+ *     tools/gen/abi_layout.py (make watcom-check) compares all four and
+ *     enforces this rule; see docs/toolchain.md.
+ *     Pointers are passed as u32 linear addresses (Win9x) in the `*_lin`
+ *     fields.
  *   - Every incompatible change bumps NV50CORE_API_VERSION. Clients call
  *     NV50_IOCTL_GET_INFO first and refuse to run on a mismatch.
  *   - New calls are appended; codes are never reused.
@@ -24,7 +31,10 @@
 
 #include "nv50core/types.h"
 
-#define NV50CORE_API_VERSION   1u
+/* 2: explicit padding in nv50_info and nv50_chan_create_out; version 1 laid
+ *    them out differently under 16-bit wcc (-zp2) than under the 32-bit
+ *    compilers. */
+#define NV50CORE_API_VERSION   2u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* ---------------------------------------------------------------- codes */
@@ -72,7 +82,7 @@ struct nv50_info {
     u32 fb_offset;          /* current scanout offset in VRAM (VBE framebuffer) */
     u32 fb_pitch;
     u32 fb_width, fb_height, fb_bpp;
-    u32 reserved[8];
+    u32 reserved[9];        /* 9, not 8: keeps sizeof a multiple of 8 (112) */
 };
 
 #define NV50_COREF_DEBUG        (1u << 0)   /* REG_PEEK/POKE and SUBMIT validation available */
@@ -147,8 +157,10 @@ struct nv50_chan_create_out {
     u32 ib_entries;
     u32 ctrl_lin;           /* this channel's control page (IB_PUT/GET at NV50_CHAN_IB_PUT) */
     u32 fence_lin;          /* 4 KB fence page; u32 at offset 0 is the sequence */
+    u32 pad0;               /* explicit: fence_gpu at 48 under every compiler */
     gpu_addr fence_gpu;
     u32 ramht_lin;          /* debug only; 0 in release */
+    u32 pad1;               /* explicit: sizeof 64 under every compiler */
 };
 
 struct nv50_chan_destroy_in {
