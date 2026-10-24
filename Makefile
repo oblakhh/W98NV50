@@ -1,7 +1,8 @@
 # nv50-9x top-level Makefile
 #
 #   make            Linux side: libnv50core.a, libshader.a, nv50tool, test binaries
-#   make test       unit tests, no hardware needed
+#   make test       unit tests, no hardware needed (includes watcom-check)
+#   make watcom-check  Open Watcom portability and api.h ABI-layout checks
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
 #   make win98      drv16 + vxd (Open Watcom) and hal32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
@@ -42,7 +43,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen
+.PHONY: all test hw-test win98 deploy clean gen watcom-check
 
 all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
 
@@ -76,7 +77,14 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 test: all
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
+	@$(MAKE) --no-print-directory watcom-check
 	@echo "all tests passed"
+
+# Open Watcom facts, VxD/16-bit compiles of the portable code and the api.h
+# layout diff across all four compilers (docs/toolchain.md). Skips with a
+# message when neither $$WATCOM nor /opt/watcom holds Open Watcom.
+watcom-check:
+	@$(PYTHON) -I tools/gen/watcom_check.py
 
 hw-test: $(NV50TOOL)
 	@tools/linux/hw-test.sh $(NV50TOOL)
