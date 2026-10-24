@@ -42,7 +42,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen gen-stale
+.PHONY: all test hw-test win98 deploy clean gen gen-check gen-stale
 
 all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
 
@@ -96,6 +96,11 @@ gen-stale:
 	@set -e; for h in $(GEN_HEADERS); do \
 	    diff -u core/hw/$$h $(BUILD)/gen/$$h || { echo "core/hw/$$h is stale: run make gen"; exit 1; }; \
 	done; echo "== generated headers match core/hw/gen/rnndb"
+
+# Cross-check the generated headers against Mesa, nouveau and envytools'
+# own lookup tool. Needs ref/ (see tools/gen/fetch-refs.sh).
+gen-check:
+	$(PYTHON) -I tools/gen/check_headers.py
 
 win98:
 	$(MAKE) -C vxd
