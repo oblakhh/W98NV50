@@ -104,9 +104,22 @@ struct sh_program {
 int sh_compile_tokens(const u32 *tokens, u32 count, enum sh_level level,
                       struct sh_program *out, struct sh_diag *diag);
 
-/* Compile a fixed-function key (shader/frontend/keys.h). */
+/*
+ * Fixed-function front ends: key (shader/frontend/keys.h, built from the
+ * D3D state by ff_build_keys) -> IR. Same contract as sh_parse_tokens: on
+ * SH_OK *m is an initialised, validated module (usage computed) the caller
+ * frees with ir_module_fini(); on failure *m is finalised and diag says
+ * why (SH_ERR_ARG for a malformed key). The programs read the constant
+ * layout of shader/frontend/ffconst.h; the semantics they exchange are in
+ * shader/frontend/FF.md. diag may be NULL.
+ */
 struct ffvs_key;
 struct ffps_key;
+int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_diag *diag);
+int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_diag *diag);
+
+/* Fixed-function key -> program: sh_build_ff*, then the backend. Until the
+ * NV50 backend exists this builds, validates and returns SH_ERR_UNSUPPORTED. */
 int sh_compile_ffvs(const struct ffvs_key *k, struct sh_program *out, struct sh_diag *diag);
 int sh_compile_ffps(const struct ffps_key *k, struct sh_program *out, struct sh_diag *diag);
 

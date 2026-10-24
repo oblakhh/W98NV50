@@ -1,8 +1,30 @@
 /*
- * keys.h - fixed-function shader keys (DESIGN.md, "Fixed-function keys").
- * Keys are hashed byte-for-byte for the program cache, so they must be
- * fully initialised (memset 0 then fill) and contain no padding surprises:
- * every field is a u8 or u32 and the struct is packed by hand.
+ * keys.h - fixed-function shader keys (DESIGN.md "Fixed-function keys")
+ * and the D3D state block the HAL's DP2 shadow fills to produce them.
+ *
+ * Keys are hashed and compared byte for byte by the program cache, so:
+ *   - every field is a u8 (or an array / struct of u8): alignment 1, no
+ *     padding anywhere (tests/test_ffkeys.c checks the sizes add up);
+ *   - ff_build_keys() memsets the key before filling it;
+ *   - keys are canonical: state that does not change the generated code is
+ *     zeroed (unused arguments, disabled stages, material sources with
+ *     lighting off, ...), and state that only changes constants never
+ *     enters a key (matrices, colours, fog start/end/density, light
+ *     positions, bump matrices, point size values, ...; see ffconst.h).
+ *
+ * Alpha test, blending, depth, stencil, culling, fill mode, shade mode and
+ * sampler state stay in hardware and are not part of any key.
+ *
+ * State numbers: D3DRS_*, D3DTSS_*, D3DTOP_*, D3DTA_*, D3DMCS_*, D3DFOG_*,
+ * D3DVBF_*, D3DTTFF_*, D3DTSS_TCI_* and D3DLIGHT_* as defined in MinGW-w64
+ * d3d9types.h (checked identical in d3d8types.h and, for the DX7 subset,
+ * d3dtypes.h D3DRENDERSTATE_* / D3DTSS_*). The FF_D3D* copies below exist
+ * so the portable compiler does not include Windows headers; the test
+ * tests/test_ffkeys.c compares them against MinGW's headers when they
+ * are installed.
+ *
+ * The meaning of every field, which D3D state it derives from and the
+ * canonicalisation rules are in FF.md ("Keys").
  */
 #ifndef NV50_SH_KEYS_H
 #define NV50_SH_KEYS_H
@@ -11,43 +33,306 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
+#define FF_KEY_VERSION 1           /* bump on any change of key layout or meaning */
+
+/* ---------------------------------------------------- D3D state numbers */
+
+/* D3DRENDERSTATETYPE (d3d9types.h) */
+#define FF_D3DRS_SHADEMODE                 9
+#define FF_D3DRS_FOGENABLE                28
+#define FF_D3DRS_SPECULARENABLE           29
+#define FF_D3DRS_FOGCOLOR                 34
+#define FF_D3DRS_FOGTABLEMODE             35
+#define FF_D3DRS_FOGSTART                 36
+#define FF_D3DRS_FOGEND                   37
+#define FF_D3DRS_FOGDENSITY               38
+#define FF_D3DRS_RANGEFOGENABLE           48
+#define FF_D3DRS_TEXTUREFACTOR            60
+#define FF_D3DRS_LIGHTING                137
+#define FF_D3DRS_AMBIENT                 139
+#define FF_D3DRS_FOGVERTEXMODE           140
+#define FF_D3DRS_COLORVERTEX             141
+#define FF_D3DRS_LOCALVIEWER             142
+#define FF_D3DRS_NORMALIZENORMALS        143
+#define FF_D3DRS_DIFFUSEMATERIALSOURCE   145
+#define FF_D3DRS_SPECULARMATERIALSOURCE  146
+#define FF_D3DRS_AMBIENTMATERIALSOURCE   147
+#define FF_D3DRS_EMISSIVEMATERIALSOURCE  148
+#define FF_D3DRS_VERTEXBLEND             151
+#define FF_D3DRS_CLIPPLANEENABLE         152
+#define FF_D3DRS_POINTSIZE               154
+#define FF_D3DRS_POINTSIZE_MIN           155
+#define FF_D3DRS_POINTSPRITEENABLE       156
+#define FF_D3DRS_POINTSCALEENABLE        157
+#define FF_D3DRS_POINTSCALE_A            158
+#define FF_D3DRS_POINTSCALE_B            159
+#define FF_D3DRS_POINTSCALE_C            160
+#define FF_D3DRS_POINTSIZE_MAX           166
+#define FF_D3DRS_INDEXEDVERTEXBLENDENABLE 167
+#define FF_D3DRS_TWEENFACTOR             170
+
+/* D3DTEXTURESTAGESTATETYPE (d3d9types.h; d3d8types.h has the same numbers) */
+#define FF_D3DTSS_COLOROP                  1
+#define FF_D3DTSS_COLORARG1                2
+#define FF_D3DTSS_COLORARG2                3
+#define FF_D3DTSS_ALPHAOP                  4
+#define FF_D3DTSS_ALPHAARG1                5
+#define FF_D3DTSS_ALPHAARG2                6
+#define FF_D3DTSS_BUMPENVMAT00             7
+#define FF_D3DTSS_BUMPENVMAT01             8
+#define FF_D3DTSS_BUMPENVMAT10             9
+#define FF_D3DTSS_BUMPENVMAT11            10
+#define FF_D3DTSS_TEXCOORDINDEX           11
+#define FF_D3DTSS_BUMPENVLSCALE           22
+#define FF_D3DTSS_BUMPENVLOFFSET          23
+#define FF_D3DTSS_TEXTURETRANSFORMFLAGS   24
+#define FF_D3DTSS_COLORARG0               26
+#define FF_D3DTSS_ALPHAARG0               27
+#define FF_D3DTSS_RESULTARG               28
+#define FF_D3DTSS_CONSTANT                32
+
+/* D3DTEXTUREOP */
+#define FF_D3DTOP_DISABLE                  1
+#define FF_D3DTOP_SELECTARG1               2
+#define FF_D3DTOP_SELECTARG2               3
+#define FF_D3DTOP_MODULATE                 4
+#define FF_D3DTOP_MODULATE2X               5
+#define FF_D3DTOP_MODULATE4X               6
+#define FF_D3DTOP_ADD                      7
+#define FF_D3DTOP_ADDSIGNED                8
+#define FF_D3DTOP_ADDSIGNED2X              9
+#define FF_D3DTOP_SUBTRACT                10
+#define FF_D3DTOP_ADDSMOOTH               11
+#define FF_D3DTOP_BLENDDIFFUSEALPHA       12
+#define FF_D3DTOP_BLENDTEXTUREALPHA       13
+#define FF_D3DTOP_BLENDFACTORALPHA        14
+#define FF_D3DTOP_BLENDTEXTUREALPHAPM     15
+#define FF_D3DTOP_BLENDCURRENTALPHA       16
+#define FF_D3DTOP_PREMODULATE             17
+#define FF_D3DTOP_MODULATEALPHA_ADDCOLOR  18
+#define FF_D3DTOP_MODULATECOLOR_ADDALPHA  19
+#define FF_D3DTOP_MODULATEINVALPHA_ADDCOLOR 20
+#define FF_D3DTOP_MODULATEINVCOLOR_ADDALPHA 21
+#define FF_D3DTOP_BUMPENVMAP              22
+#define FF_D3DTOP_BUMPENVMAPLUMINANCE     23
+#define FF_D3DTOP_DOTPRODUCT3             24
+#define FF_D3DTOP_MULTIPLYADD             25
+#define FF_D3DTOP_LERP                    26
+
+/* D3DTA_* argument selectors and modifiers */
+#define FF_D3DTA_SELECTMASK             0x0f
+#define FF_D3DTA_DIFFUSE                0x00
+#define FF_D3DTA_CURRENT                0x01
+#define FF_D3DTA_TEXTURE                0x02
+#define FF_D3DTA_TFACTOR                0x03
+#define FF_D3DTA_SPECULAR               0x04
+#define FF_D3DTA_TEMP                   0x05
+#define FF_D3DTA_CONSTANT               0x06
+#define FF_D3DTA_COMPLEMENT             0x10
+#define FF_D3DTA_ALPHAREPLICATE         0x20
+
+/* D3DMATERIALCOLORSOURCE */
+#define FF_D3DMCS_MATERIAL                 0
+#define FF_D3DMCS_COLOR1                   1
+#define FF_D3DMCS_COLOR2                   2
+
+/* D3DFOGMODE */
+#define FF_D3DFOG_NONE                     0
+#define FF_D3DFOG_EXP                      1
+#define FF_D3DFOG_EXP2                     2
+#define FF_D3DFOG_LINEAR                   3
+
+/* D3DVERTEXBLENDFLAGS */
+#define FF_D3DVBF_DISABLE                  0
+#define FF_D3DVBF_1WEIGHTS                 1
+#define FF_D3DVBF_2WEIGHTS                 2
+#define FF_D3DVBF_3WEIGHTS                 3
+#define FF_D3DVBF_TWEENING               255
+#define FF_D3DVBF_0WEIGHTS               256
+
+/* D3DTEXTURETRANSFORMFLAGS */
+#define FF_D3DTTFF_DISABLE                 0
+#define FF_D3DTTFF_COUNT1                  1
+#define FF_D3DTTFF_COUNT2                  2
+#define FF_D3DTTFF_COUNT3                  3
+#define FF_D3DTTFF_COUNT4                  4
+#define FF_D3DTTFF_PROJECTED           0x100
+
+/* D3DTSS_TCI_* (high word of D3DTSS_TEXCOORDINDEX) */
+#define FF_D3DTSS_TCI_PASSTHRU                    0x00000
+#define FF_D3DTSS_TCI_CAMERASPACENORMAL           0x10000
+#define FF_D3DTSS_TCI_CAMERASPACEPOSITION         0x20000
+#define FF_D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR 0x30000
+#define FF_D3DTSS_TCI_SPHEREMAP                   0x40000
+
+/* D3DLIGHTTYPE */
+#define FF_D3DLIGHT_POINT                  1
+#define FF_D3DLIGHT_SPOT                   2
+#define FF_D3DLIGHT_DIRECTIONAL            3
+
+/* ------------------------------------------------------------- keys */
+
+/* ffvs_key.fog: what the vertex program writes to FOG0.x */
+enum ffvs_fog {
+    FFVS_FOG_NONE = 0,         /* no FOG0 output */
+    FFVS_FOG_SPECALPHA,        /* FOG0 = input specular alpha (FOGVERTEXMODE NONE, or XYZRHW) */
+    FFVS_FOG_LINEAR,           /* FOG0 = vertex fog factor, D3DFOG_LINEAR */
+    FFVS_FOG_EXP,              /* FOG0 = vertex fog factor, D3DFOG_EXP */
+    FFVS_FOG_EXP2,             /* FOG0 = vertex fog factor, D3DFOG_EXP2 */
+    FFVS_FOG_DEPTH             /* table fog: FOG0 = |depth| (z or w, selected by a constant) */
+};
+
+/* ffvs_key.tc_gen[i]: D3DTSS_TCI_* >> 16 */
+enum ffvs_texgen {
+    FFVS_TCG_PASSTHRU = 0,
+    FFVS_TCG_NORMAL,           /* CAMERASPACENORMAL */
+    FFVS_TCG_POSITION,         /* CAMERASPACEPOSITION */
+    FFVS_TCG_REFLECTION,       /* CAMERASPACEREFLECTIONVECTOR */
+    FFVS_TCG_SPHEREMAP         /* SPHEREMAP */
+};
+
+/* ffvs_key.blend_indexed */
+#define FFVS_BLENDIDX_NONE   0
+#define FFVS_BLENDIDX_UBYTE4 1     /* BLENDINDICES arrive as 0..255 (UBYTE4 fetched unnormalised) */
+#define FFVS_BLENDIDX_COLOR  2     /* BLENDINDICES arrive as D3DCOLOR 0..1 (multiplied by 255) */
 
 struct ffvs_key {
-    u8 lighting;                 /* D3DRS_LIGHTING */
-    u8 light_type[FF_MAX_LIGHTS];/* 0 off, 1 point, 2 spot, 3 directional */
-    u8 specular;                 /* D3DRS_SPECULARENABLE */
-    u8 local_viewer;
-    u8 normalize_normals;
-    u8 color_vertex;
-    u8 diffuse_src, specular_src, ambient_src, emissive_src;  /* D3DMCS_* */
-    u8 vertex_blend;             /* D3DRS_VERTEXBLEND: 0..3 weights, 4 = tweening */
-    u8 indexed_blend;
-    u8 fog_mode;                 /* vertex fog: D3DFOG_* */
-    u8 range_fog;
-    u8 has_normal, has_diffuse, has_specular, has_psize;
-    u8 xyzrhw;                   /* pre-transformed: pass-through with viewport inverse */
-    u8 point_sprite, point_scale;
-    u8 clip_planes;              /* bitmask */
-    u8 texcoord_count;           /* in the vertex format */
-    u8 texgen[FF_MAX_STAGES];    /* D3DTSS_TCI_* source per stage */
-    u8 textransform[FF_MAX_STAGES]; /* D3DTTFF_* flags */
-    u8 texcoord_index[FF_MAX_STAGES];
-    u8 pad[1];
+    u8 version;                /* FF_KEY_VERSION */
+    u8 xyzrhw;                 /* pre-transformed vertices (D3DFVF_XYZRHW / POSITIONT) */
+    u8 blend_weights;          /* D3DRS_VERTEXBLEND: weights read from BLENDWEIGHT0 (0..3); matrices = weights + 1 */
+    u8 blend_indexed;          /* D3DRS_INDEXEDVERTEXBLENDENABLE: FFVS_BLENDIDX_* (index type from the declaration) */
+    u8 tween;                  /* D3DRS_VERTEXBLEND == D3DVBF_TWEENING with POSITION1 in the declaration */
+    u8 tween_normal;           /* tweening and NORMAL1 in the declaration */
+    u8 normal;                 /* NORMAL0 in the declaration and something needs it (lighting, texgen) */
+    u8 normalize;              /* D3DRS_NORMALIZENORMALS (only with normal) */
+    u8 lighting;               /* D3DRS_LIGHTING */
+    u8 nlights_dir;            /* enabled D3DLIGHT_DIRECTIONAL lights (constant slots 0 ..) */
+    u8 nlights_point;          /* enabled D3DLIGHT_POINT lights (slots after the directional ones) */
+    u8 nlights_spot;           /* enabled D3DLIGHT_SPOT lights (last) */
+    u8 specular;               /* D3DRS_SPECULARENABLE, with lighting */
+    u8 local_viewer;           /* D3DRS_LOCALVIEWER, with lighting and specular */
+    u8 diffuse_src;            /* D3DRS_DIFFUSEMATERIALSOURCE (with COLORVERTEX, validated), D3DMCS_* */
+    u8 ambient_src;            /* D3DRS_AMBIENTMATERIALSOURCE */
+    u8 specular_src;           /* D3DRS_SPECULARMATERIALSOURCE (with specular) */
+    u8 emissive_src;           /* D3DRS_EMISSIVEMATERIALSOURCE */
+    u8 has_diffuse;            /* COLOR0 in the declaration and read */
+    u8 has_specular;           /* COLOR1 in the declaration and read */
+    u8 fog;                    /* enum ffvs_fog, from D3DRS_FOGENABLE/FOGTABLEMODE/FOGVERTEXMODE */
+    u8 fog_range;              /* D3DRS_RANGEFOGENABLE, with vertex fog */
+    u8 point_size;             /* write PSIZE0 (the draw is a point list) */
+    u8 point_per_vertex;       /* PSIZE0 in the declaration (else D3DRS_POINTSIZE) */
+    u8 point_scale;            /* D3DRS_POINTSCALEENABLE (not for XYZRHW) */
+    u8 clip_planes;            /* D3DRS_CLIPPLANEENABLE bits 0..7; NOT generated yet (FF.md "Gaps") */
+    u8 tc_out_mask;            /* bit i: write TEXCOORDi for stage i */
+    u8 pad0;
+    u8 tc_gen[FF_MAX_STAGES];  /* enum ffvs_texgen, D3DTSS_TEXCOORDINDEX high word */
+    u8 tc_src[FF_MAX_STAGES];  /* PASSTHRU: source TEXCOORD set, D3DTSS_TEXCOORDINDEX low word */
+    u8 tc_dims[FF_MAX_STAGES]; /* PASSTHRU: components of that set in the declaration, 0 = absent */
+    u8 tc_xform[FF_MAX_STAGES];/* D3DTSS_TEXTURETRANSFORMFLAGS count: 0 = no matrix, 2..4 = COUNTn */
+    u8 tc_proj[FF_MAX_STAGES]; /* D3DTTFF_PROJECTED: copy the divisor into .w */
+};
+
+/* ffps_key.fog */
+enum ffps_fog {
+    FFPS_FOG_NONE = 0,
+    FFPS_FOG_FACTOR,           /* blend with FOG0.x (vertex fog factor or oFog) */
+    FFPS_FOG_SPECALPHA,        /* blend with COLOR1.w (programmable VS without oFog) */
+    FFPS_FOG_LINEAR,           /* table fog, FOG0.x is the depth */
+    FFPS_FOG_EXP,
+    FFPS_FOG_EXP2
+};
+
+/* ffps_stage.bump: how this stage's coordinates are perturbed */
+#define FFPS_BUMP_NONE 0
+#define FFPS_BUMP_ENV  1           /* previous stage is D3DTOP_BUMPENVMAP */
+#define FFPS_BUMP_LUM  2           /* previous stage is D3DTOP_BUMPENVMAPLUMINANCE */
+
+struct ffps_stage {
+    u8 cop, carg0, carg1, carg2;   /* D3DTSS_COLOROP / COLORARG0..2 (D3DTOP_*, D3DTA_*); unused args 0 */
+    u8 aop, aarg0, aarg1, aarg2;   /* D3DTSS_ALPHAOP / ALPHAARG0..2; aop 0 = alpha unchanged */
+    u8 result_temp;                /* D3DTSS_RESULTARG == D3DTA_TEMP */
+    u8 tex;                        /* enum ir_tex_target sampled on this stage, 0 = not sampled */
+    u8 proj;                       /* D3DTTFF_PROJECTED and the stage samples a 2D/3D texture */
+    u8 bump;                       /* FFPS_BUMP_* */
 };
 
 struct ffps_key {
-    u8 stage_count;
-    u8 color_op[FF_MAX_STAGES], color_arg1[FF_MAX_STAGES], color_arg2[FF_MAX_STAGES], color_arg0[FF_MAX_STAGES];
-    u8 alpha_op[FF_MAX_STAGES], alpha_arg1[FF_MAX_STAGES], alpha_arg2[FF_MAX_STAGES], alpha_arg0[FF_MAX_STAGES];
-    u8 result_arg[FF_MAX_STAGES];      /* D3DTA_CURRENT or D3DTA_TEMP */
-    u8 tex_type[FF_MAX_STAGES];        /* 0 none, 1 2D, 2 cube, 3 volume */
-    u8 tex_coord_src[FF_MAX_STAGES];
-    u8 bump_env[FF_MAX_STAGES];        /* BUMPENVMAP / LUMINANCE on this stage */
-    u8 specular_add;                   /* D3DRS_SPECULARENABLE adds specular after stages */
-    u8 fog_table_mode;                 /* table fog: D3DFOG_* */
-    u8 fog_enable;
-    u8 alpha_test_in_shader;           /* only when hardware alpha test cannot match */
-    u8 pad[3];
+    u8 version;                    /* FF_KEY_VERSION */
+    u8 nstages;                    /* stages before the first COLOROP == DISABLE */
+    u8 specular_add;               /* D3DRS_SPECULARENABLE: add COLOR1.rgb after the stages */
+    u8 fog;                        /* enum ffps_fog */
+    struct ffps_stage st[FF_MAX_STAGES];
 };
+
+/* ------------------------------------------------------- state block */
+
+/* ff_d3d_state.decl bits: what the vertex declaration / FVF provides */
+#define FF_DECL_XYZRHW        0x0001u  /* D3DFVF_XYZRHW or D3DDECLUSAGE_POSITIONT */
+#define FF_DECL_NORMAL        0x0002u  /* D3DFVF_NORMAL / NORMAL0 */
+#define FF_DECL_DIFFUSE       0x0004u  /* D3DFVF_DIFFUSE / COLOR0 */
+#define FF_DECL_SPECULAR      0x0008u  /* D3DFVF_SPECULAR / COLOR1 */
+#define FF_DECL_PSIZE         0x0010u  /* D3DFVF_PSIZE / PSIZE0 */
+#define FF_DECL_BLENDIDX_UBYTE4 0x0020u /* D3DFVF_LASTBETA_UBYTE4 / BLENDINDICES as UBYTE4 */
+#define FF_DECL_BLENDIDX_COLOR  0x0040u /* D3DFVF_LASTBETA_D3DCOLOR / BLENDINDICES as D3DCOLOR */
+#define FF_DECL_POSITION1     0x0080u  /* POSITION1 (tweening) */
+#define FF_DECL_NORMAL1       0x0100u  /* NORMAL1 (tweening) */
+
+struct ff_tss {                /* one texture stage, raw DWORD values */
+    u32 colorop, colorarg0, colorarg1, colorarg2;
+    u32 alphaop, alphaarg0, alphaarg1, alphaarg2;
+    u32 resultarg;
+    u32 texcoordindex;
+    u32 ttff;                  /* D3DTSS_TEXTURETRANSFORMFLAGS */
+};
+
+/*
+ * The subset of D3D state the keys derive from, as raw DWORDs in D3D
+ * numbering. The HAL keeps one per context in its DP2 state shadow
+ * (ff_state_set_rs / ff_state_set_tss accept the DP2 RENDERSTATE and
+ * TEXTURESTAGESTATE tokens directly) and fills the draw-time fields.
+ * ff_state_init() gives the D3D defaults.
+ */
+struct ff_d3d_state {
+    /* render states */
+    u32 lighting, specular_enable, local_viewer, normalize_normals, color_vertex;
+    u32 diffuse_src, specular_src, ambient_src, emissive_src;
+    u32 vertex_blend, indexed_blend;
+    u32 fog_enable, fog_table_mode, fog_vertex_mode, range_fog;
+    u32 point_scale_enable;
+    u32 clip_plane_enable;
+    /* texture stage states */
+    struct ff_tss tss[FF_MAX_STAGES];
+    /* draw-time: textures bound per stage (enum ir_tex_target, 0 = none) */
+    u8  tex_target[FF_MAX_STAGES];
+    /* draw-time: enabled lights (LightEnable), in the HAL's order */
+    u32 nlights;
+    u32 light_type[FF_MAX_LIGHTS];         /* D3DLIGHTTYPE */
+    /* draw-time: vertex declaration summary */
+    u32 decl;                              /* FF_DECL_* */
+    u8  decl_tc_dims[FF_MAX_STAGES];       /* components of TEXCOORDn (1..4), 0 = absent */
+    u32 draw_points;                       /* D3DPT_POINTLIST */
+    u32 vs_is_ff;                          /* no vertex shader bound */
+    u32 ps_is_ff;                          /* no pixel shader bound */
+    u32 vs_writes_fog;                     /* programmable VS writes oFog (FF PS fog source) */
+};
+
+void ff_state_init(struct ff_d3d_state *s);
+/* DP2 RENDERSTATE / TEXTURESTAGESTATE token values; unknown numbers are ignored. */
+void ff_state_set_rs(struct ff_d3d_state *s, u32 rs, u32 value);
+void ff_state_set_tss(struct ff_d3d_state *s, u32 stage, u32 tss, u32 value);
+
+/*
+ * Build both keys from the state. vk / pk may be NULL when the stage is
+ * programmable. light_order (may be NULL) receives, for each light
+ * constant slot k < nlights, the index into s->light_type[] whose
+ * parameters the HAL uploads to FFVS_C_LIGHT(k): directional lights
+ * first, then point, then spot (ffconst.h). Lights beyond FF_MAX_LIGHTS
+ * or of unknown type are dropped.
+ */
+void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffps_key *pk,
+                   u8 light_order[FF_MAX_LIGHTS]);
+
+/* FNV-1a over the key bytes, for the program cache. */
+u32 ff_key_hash(const void *key, u32 size);
 
 #endif /* NV50_SH_KEYS_H */

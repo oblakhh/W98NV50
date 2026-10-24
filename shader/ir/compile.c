@@ -44,16 +44,28 @@ int sh_compile_tokens(const u32 *tokens, u32 count, enum sh_level level,
 
 int sh_compile_ffvs(const struct ffvs_key *k, struct sh_program *out, struct sh_diag *diag)
 {
-    (void)k;
-    if (out) memset(out, 0, sizeof *out);
-    return sh_diag_set(diag, SH_ERR_UNSUPPORTED, ~0u, "fixed-function vertex generator not implemented (phase 4)");
+    struct sh_ir_module m;
+    int r;
+    if (!out) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "no output program");
+    memset(out, 0, sizeof *out);
+    r = sh_build_ffvs(k, &m, diag);
+    if (r) return r;
+    /* backend hook: sh_nv50_compile(&m, out, diag) once backend/nv50 exists */
+    ir_module_fini(&m);
+    return sh_diag_set(diag, SH_ERR_UNSUPPORTED, ~0u, "NV50 backend not implemented yet (phase 4)");
 }
 
 int sh_compile_ffps(const struct ffps_key *k, struct sh_program *out, struct sh_diag *diag)
 {
-    (void)k;
-    if (out) memset(out, 0, sizeof *out);
-    return sh_diag_set(diag, SH_ERR_UNSUPPORTED, ~0u, "fixed-function pixel generator not implemented (phase 4)");
+    struct sh_ir_module m;
+    int r;
+    if (!out) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "no output program");
+    memset(out, 0, sizeof *out);
+    r = sh_build_ffps(k, &m, diag);
+    if (r) return r;
+    /* backend hook: sh_nv50_compile(&m, out, diag) once backend/nv50 exists */
+    ir_module_fini(&m);
+    return sh_diag_set(diag, SH_ERR_UNSUPPORTED, ~0u, "NV50 backend not implemented yet (phase 4)");
 }
 
 void sh_program_free(struct sh_program *p)
