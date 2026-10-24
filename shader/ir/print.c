@@ -223,6 +223,10 @@ void ir_print(const struct sh_ir_module *m, void (*out)(const char *line, void *
         snprintf(line, sizeof line, "; const_clamp %g", (double)m->const_clamp);
         out(line, ctx);
     }
+    if (m->const_rel_range) {
+        snprintf(line, sizeof line, "; const_rel_range %u", (unsigned)m->const_rel_range);
+        out(line, ctx);
+    }
     for (i = 0; i < m->nfdef; i++) {
         snprintf(line, sizeof line, "; def c%u = (%.9g, %.9g, %.9g, %.9g)", (unsigned)m->fdefs[i].index,
                  (double)m->fdefs[i].v[0], (double)m->fdefs[i].v[1], (double)m->fdefs[i].v[2], (double)m->fdefs[i].v[3]);

@@ -41,14 +41,23 @@ Rules for the user c-space image (reference implementation:
    per program, not per device. Re-patch when the bound shader changes.
 3. If `const_clamp > 0` (ps 1.x), clamp every entry to
    `[-const_clamp, const_clamp]`. Def values arrive already clamped.
-4. Bind at least `user_cb_vec4` vec4 (= 256 when `const_rel` is set,
-   otherwise the highest absolutely addressed `c#` + 1, or the highest def).
-   Bound sizes are multiples of 256 bytes (isa.rst, "c0[]-c15[]").
+4. Bind at least `user_cb_vec4` vec4: the highest absolutely addressed
+   `c#` + 1 or the highest def, and with `const_rel` at least the module's
+   `const_rel_range` (0 = 256, D3D's constant file; the fixed-function
+   vertex program with indexed blending declares 2168). Bound sizes are
+   multiples of 256 bytes (isa.rst, "c0[]-c15[]").
 
 The bump-env image is not clamped. Immediate values never live in a
-c-space; they are `mov b32 $r, imm` in the code. The fixed-function
-generators address their own constant layout through `IR_FILE_CONST`, so
-the same rules apply to them (c-space 0, their own indices).
+c-space; they are `mov b32 $r, imm` in the code.
+
+Fixed-function programs (`shader/frontend/FF.md`, `ffconst.h`) use the
+same two c-spaces with the same rules: their `c[]` layout (matrices,
+lights, material, fog, TEXTUREFACTOR at FF pixel `c0`, D3DTSS_CONSTANT at
+`c3..c10`, ...) is user c-space 0 at its own indices, no defs and no
+clamp (`const_clamp` 0); bump mapping reads `IR_FILE_BUMPENV`, i.e. the
+aux c-space 1 in exactly the ps 1.x layout above, so the HAL fills c1 the
+same way for both. `tests/test_ff_nv50.c` runs the FF programs through
+this contract (`sh_nv50_build_user_cb` / `_aux_cb`, `sh_nv50_link`).
 
 Relative addressing: `mova` computes `$a(c+1) = floor(x) * 16` with
 `cvt rmi s32` and `shl $a, $r, 4`; the read is `ld b32 c0[$a + 16 * n + 4 *

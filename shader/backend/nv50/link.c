@@ -227,7 +227,10 @@ int nv50_assign_io(const struct sh_ir_module *m, struct sh_nv50_info *info,
     info->sampler_mask = m->sampler_mask;
     for (k = 0; k < 16; k++) info->sampler_target[k] = m->sampler_target[k];
     for (k = 0; k < m->nfdef; k++) if (m->fdefs[k].index + 1 > maxdef) maxdef = m->fdefs[k].index + 1;
-    info->user_cb_vec4 = info->const_rel ? 256u : m->const_count;
+    /* relative reads: the range the front end declares (FF palette), else
+     * D3D's 256; never less than the absolute reads and the defs */
+    info->user_cb_vec4 = info->const_rel ? (m->const_rel_range ? m->const_rel_range : 256u) : 0u;
+    if (m->const_count > info->user_cb_vec4) info->user_cb_vec4 = m->const_count;
     if (maxdef > info->user_cb_vec4) info->user_cb_vec4 = maxdef;
     if (info->user_cb_vec4 > 4096)
         return sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "nv50: constant c%u beyond the 64 KiB c-space", (unsigned)info->user_cb_vec4);

@@ -345,6 +345,12 @@ struct sh_ir_module {
     struct ir_fdef fdefs[IR_MAX_DEFS];
     struct ir_idef idefs[16];
     struct ir_bdef bdefs[16];
+
+    /* Appended (IR v1 compatible; 0 keeps the old meaning). Set by the front
+     * end, not by ir_compute_usage: relative c# reads stay below this index.
+     * 0 = 256, D3D's constant file. The fixed-function vertex generator sets
+     * it for its indexed-blending palette (FFVS_CONST_COUNT). */
+    u32 const_rel_range;
 };
 
 /* ------------------------------------------------------------- op info */

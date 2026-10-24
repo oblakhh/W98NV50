@@ -21,7 +21,8 @@ DP2 RENDERSTATE / TEXTURESTAGESTATE --ff_state_set_rs/tss--> struct ff_d3d_state
 draw: HAL fills tex_target[], nlights/light_type[], decl, decl_tc_dims[], draw_points, vs_is_ff, ps_is_ff
 ff_build_keys(&state, &vk, &pk, light_order)
 cache lookup by ff_key_hash(key bytes) + memcmp
-miss: sh_build_ffvs(&vk, &m) / sh_build_ffps(&pk, &m) -> validated IR -> backend (like any module)
+miss: sh_compile_ffvs(&vk, &prog) / sh_compile_ffps(&pk, &prog)
+      = sh_build_ffvs/ffps (validated IR) + sh_nv50_compile (NV50 code + 3D class state)
 constants: HAL writes ffconst.h layout (lights in light_order) and IR_FILE_BUMPENV
 ```
 
@@ -87,7 +88,16 @@ summary:
 | 120 + 8n | WORLDMATRIX(n) * VIEW columns (4) and the normal matrix columns (3), n < 256 |
 
 Total `FFVS_CONST_COUNT` = 2168 vec4 (34.7 KB) when the full blend
-palette is used; non-indexed programs read at most `c[151]`.
+palette is used; non-indexed programs read at most `c[151]`. With
+indexed blending the vertex program sets `m->const_rel_range =
+FFVS_CONST_COUNT`, so the backend reports `user_cb_vec4` = 2168 for the
+relatively addressed palette (without it the backend would bind only
+D3D's 256 vec4 and palette entries from index 17 on would read 0).
+
+Backend c-spaces (`backend/nv50/README.md` section 1): this `c[]` layout
+is user c-space 0 (no defs, no clamp; build it like any program's with
+`sh_nv50_build_user_cb`), and the bump-env values go to aux c-space 1 in
+the same layout the ps 1.x bump instructions use.
 
 | Pixel `c[]` | Content |
 | --- | --- |
@@ -311,6 +321,16 @@ exact to 0/255), `test_color_vertex` (13 FVF cases), `texop_test` (22
 ops), `fixed_function_bumpmap_test` (8 + 3), `test_fog` (256 cases:
 table x vertex mode x RHW x ortho), `test_generated_texcoords` (4),
 `test_texture_transform_flags` (104 FFP cases).
+
+`tests/test_ff_nv50.c` runs all of `test_ff.c` again with every program
+compiled by the NV50 backend and executed on its ISA simulator
+(`backend/nv50/sim`, three SFU error models, tolerance 2^-14 per the
+backend README), constants uploaded through `sh_nv50_build_user_cb` /
+`_aux_cb`, and every reference comparison additionally linked VP -> FP
+through `sh_nv50_link` (VP_RESULT_MAP, FP_INTERPOLANT_CTRL). The
+simulator's results replace the interpreter's, so the Windows-recorded
+and reference checks judge the backend output. 1000 random states by
+default; `FF_RANDOM=n` sets the count for both tests (test_ff: 10000).
 
 Provenance: D3D state numbers from MinGW-w64 `d3d9types.h`/`d3d8types.h`/
 `d3dtypes.h`; the Windows results are measured values from Wine's

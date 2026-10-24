@@ -17,7 +17,9 @@ do" is the backend's job, everything above it has already been done.
 ```
 sh_parse_tokens(tokens, count, opts, &module, &diag)   frontend/d3dsm.c
     -> struct sh_ir_module, validated (ir_validate), usage computed
-backend:   module -> struct sh_program                 backend/nv50 (to do)
+sh_build_ffvs / sh_build_ffps(key, &module, &diag)     frontend/ffvs.c, ffps.c (FF.md)
+    -> struct sh_ir_module, validated, usage computed
+backend:   sh_nv50_compile(module) -> struct sh_program  backend/nv50 (README.md there)
 oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
 ```
 
@@ -25,9 +27,10 @@ oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
   frees with `ir_module_fini`, or an `SH_ERR_*` code with a message in
   `struct sh_diag` (token offset + text). It never crashes on garbage
   (`tests/test_robust.c`).
-* `sh_compile_tokens` = parse + backend; until the backend exists it stops
-  after parsing with `SH_ERR_UNSUPPORTED`. The backend hook is marked in
-  `ir/compile.c`.
+* `sh_compile_tokens[_opts]` = parse + `sh_nv50_compile`;
+  `sh_compile_ffvs/ffps` = fixed-function generator + `sh_nv50_compile`
+  (`ir/compile.c`). Programs the backend does not translate yet (control
+  flow, sm3 features) fail with `SH_ERR_UNSUPPORTED`.
 * Every front end must finish with `ir_compute_usage(m)` and
   `ir_validate(m, diag)`.
 * `struct sh_parse_opts` carries the compile-time state D3D takes from
@@ -48,6 +51,7 @@ oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
 | `sampler_target[s]`, `sampler_mask` | texture target per sampler; every texture op on sampler `s` uses exactly `sampler_target[s]` |
 | `bumpenv_mask` | stages whose `IR_FILE_BUMPENV` constants are read |
 | `const_count` | highest absolutely addressed `c#` + 1 (incl. defs) |
+| `const_rel_range` | set by the front end, kept by `ir_compute_usage`: relative `c#` reads stay below it; 0 = 256 (D3D). The backend binds `max(range, const_count)` vec4 for relative modules (FF indexed blending: 2168) |
 | `const_clamp` | > 0: every read of `IR_FILE_CONST` is clamped to `[-const_clamp, const_clamp]` (ps 1.x: 1.0). The HAL clamps on upload; `fdefs` are already clamped. |
 | `fdefs`, `idefs`, `bdefs` | `def`/`defi`/`defb`: these values replace the application's constant for this shader, for absolute **and relative** reads |
 | `flags` | `IR_MODF_KILL`, `_DEPTH_OUT`, `_CONST_REL`, `_FLOW`, `_DERIV` |
@@ -282,7 +286,9 @@ masks are omitted). Control-flow bodies are indented. The golden prints in
   semantic, samplers by setting `sampler_target[s]` and `sampler_mask`.
 * Constants: use `IR_FILE_CONST` indices of the fixed-function constant
   buffer layout you define, `IR_FILE_IMM` for literals,
-  `IR_FILE_BUMPENV` for bump mapping stages.
+  `IR_FILE_BUMPENV` for bump mapping stages. A generator that reads
+  constants relatively beyond `c255` sets `m->const_rel_range` after
+  `ir_compute_usage`.
 * Do not set `dst.range` (that is ps 1.x only); saturate colours with
   `dst.sat` where D3D's fixed function clamps.
 * Finish with `ir_compute_usage(m)` and `ir_validate(m, diag)`; run the

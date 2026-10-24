@@ -521,6 +521,8 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
                             : sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "ffvs: temp or I/O limit");
     }
     ir_compute_usage(m);
+    /* the indexed-blending palette is read relatively up to the last matrix */
+    if (k->blend_indexed != FFVS_BLENDIDX_NONE) m->const_rel_range = FFVS_CONST_COUNT;
     r = ir_validate(m, diag);
     if (r) { ir_module_fini(m); return r; }
     return SH_OK;
