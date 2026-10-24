@@ -35,6 +35,7 @@ MMIO_LIB := $(BUILD)/libnv50core_mmio.a
 FAKE_OS  := $(BUILD)/mmio/core/tests/fake_os.o
 # build/libnv50core_sim.a = the same objects + sim_os.o, once tools/simgpu exists
 SIM_LIB  := $(if $(wildcard tools/simgpu/simgpu.h),$(BUILD)/libnv50core_sim.a)
+SIM_TESTS := $(if $(SIM_LIB),$(patsubst core/tests/sim/%.c,$(BUILD)/core/tests/sim/%,$(wildcard core/tests/sim/test_*.c)))
 
 # ---------------------------------------------------------------- shader
 SHADER_SRC := $(wildcard shader/ir/*.c shader/frontend/*.c shader/backend/nv50/*.c shader/interp/*.c)
@@ -44,6 +45,12 @@ SHADER_LIB := $(BUILD)/libshader.a
 # ---------------------------------------------------------------- pushbuf
 PB_SRC := $(wildcard pushbuf/*.c)
 PB_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PB_SRC))
+
+# ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
+SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
+SIMGPU_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SIMGPU_SRC))
+SIMGPU_LIB := $(BUILD)/libsimgpu.a
+SIMGPU_TESTS := $(patsubst tools/simgpu/tests/%.c,$(BUILD)/tools/simgpu/tests/%,$(wildcard tools/simgpu/tests/test_*.c))
 
 # ---------------------------------------------------------------- tools and tests
 NV50TOOL     := $(BUILD)/nv50tool
@@ -55,7 +62,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 
 .PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -74,7 +81,18 @@ $(MMIO_LIB): $(MMIO_OBJ)
 $(BUILD)/libnv50core_sim.a: $(MMIO_OBJ) $(BUILD)/mmio/core/os/sim_os.o
 	$(AR) rcs $@ $^
 
+$(BUILD)/mmio/core/os/sim_os.o: INC += -Itools/simgpu
+
+# Integration tests: the core over simgpu, running nv50tool's bring-up
+# checks (tools/linux/bringup.c). Only when tools/simgpu exists.
+$(BUILD)/core/tests/sim/%: core/tests/sim/%.c tools/linux/bringup.c tools/linux/bringup.h $(SIM_LIB) $(SIMGPU_LIB) $(PB_OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Itools/simgpu -Itools/linux $< tools/linux/bringup.c $(PB_OBJ) $(SIM_LIB) $(SIMGPU_LIB) -o $@
+
 $(SHADER_LIB): $(SHADER_OBJ)
+	$(AR) rcs $@ $^
+
+$(SIMGPU_LIB): $(SIMGPU_OBJ)
 	$(AR) rcs $@ $^
 
 $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
@@ -95,8 +113,12 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
+$(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $(SIMGPU_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Itools/simgpu $< $(SIMGPU_LIB) -o $@
+
 test: all gen-stale
-	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
+	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
 	@echo "== golden MMIO traces (core/tests/traces)"; $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces $(BUILD)/traces
 	@$(PYTHON) -I tools/gen/mmt2trace.py selftest
 	@if [ -d ref/linux/drivers/gpu/drm/nouveau/nvkm ]; then \
