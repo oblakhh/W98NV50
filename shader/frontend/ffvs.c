@@ -1,0 +1,527 @@
+/*
+ * ffvs.c - fixed-function vertex program generator: struct ffvs_key ->
+ * IR module (DESIGN.md "Shader pipeline", "Fixed-function keys",
+ * "Emulated D3D features"). The constant layout is ffconst.h, the
+ * VS -> PS semantic contract and every formula with its source FF.md.
+ *
+ * Formulas: the D3D9 SDK "Mathematics of Lighting", "Fog Formulas",
+ * "Texture Coordinate Processing" pages (as documented, not in the repo),
+ * cross-read with Wine's FFP generator (dlls/wined3d/glsl_shader.c,
+ * shader_glsl_generate_ffp_vertex_shader) and, where they disagree, the
+ * behaviour Wine's d3d9 visual tests record from Windows (FF.md lists
+ * each case). No code is taken from Wine.
+ *
+ * Portable C99 subset (CLAUDE.md rule 2).
+ */
+#include "shader.h"
+#include "frontend/keys.h"
+#include "frontend/ffconst.h"
+#include "frontend/ffgen.h"
+
+#define LOG2E 1.44269504f
+#define TINY  1e-30f
+
+struct vsctx {
+    struct ffg g;
+    const struct ffvs_key *k;
+    s32 pos;          /* temp: object position (xyz, 1) after tweening */
+    s32 nrm;          /* temp: object normal after tweening, -1 none */
+    s32 ec;           /* temp: view-space position (not divided by w) */
+    s32 n;            /* temp: view-space normal, -1 none */
+    s32 clip;         /* temp: clip-space position */
+    s32 ndist;        /* temp .x: |ec.xyz| when needed, else -1 */
+};
+
+static struct ir_src crel(s32 index, u32 comp)
+{
+    struct ir_src s = ffg_c(index);
+    s.rel.file = IR_FILE_ADDR;
+    s.rel.index = 0;
+    s.rel.comp = (u8)comp;
+    return s;
+}
+
+/* dst.c = dp(src, c[base + c]) for c < n; dp4 or dp3 */
+static void mat_mul(struct ffg *g, s32 dst, u32 n, struct ir_src src, s32 base, int rel, u32 relcomp, u32 op)
+{
+    u32 c;
+    for (c = 0; c < n; c++) {
+        struct ir_src col = rel ? crel(base + (s32)c, relcomp) : ffg_c(base + (s32)c);
+        ffg_op2(g, op, ffg_dt(dst, 1u << c), src, col);
+    }
+}
+
+/* dst.xyz = src.xyz / |src.xyz|, a zero vector stays zero */
+static void normalize3(struct ffg *g, s32 dst, struct ir_src src)
+{
+    s32 t = ffg_temp(g);
+    ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), src, src);
+    ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_l1(TINY));
+    ffg_op1(g, IR_OP_RSQ, ffg_dt(t, IR_MASK_X), ffg_t(t));
+    ffg_op2(g, IR_OP_MUL, ffg_dt(dst, IR_MASK_XYZ), src, ffg_rep(ffg_t(t), FFG_X));
+}
+
+/* dst.x = |src.xyz| (0 for a zero vector) */
+static void length3(struct ffg *g, s32 dst, struct ir_src src)
+{
+    s32 t = ffg_temp(g);
+    ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), src, src);
+    ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(TINY));
+    ffg_op1(g, IR_OP_RSQ, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y));
+    ffg_op2(g, IR_OP_MUL, ffg_dt(dst, IR_MASK_X), ffg_t(t), ffg_rep(ffg_t(t), FFG_Y));
+}
+
+static s32 dist_eye(struct vsctx *v)
+{
+    if (v->ndist < 0) {
+        v->ndist = ffg_temp(&v->g);
+        length3(&v->g, v->ndist, ffg_t(v->ec));
+    }
+    return v->ndist;
+}
+
+/* ---------------------------------------------------------- transform */
+
+static void gen_rhw_position(struct vsctx *v)
+{
+    struct ffg *g = &v->g;
+    s32 in = ffg_in(g, IR_SEM_POSITIONT, 0), t = ffg_temp(g);
+    s32 opos = ffg_out(g, IR_SEM_POSITION, 0);
+    v->clip = ffg_temp(g);
+    /* w = rhw != 0 ? 1/rhw : 1 (Wine treats rhw == 0 as 1) */
+    ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_X), ffg_neg(ffg_abs(ffg_rep(ffg_i(in), FFG_W))), ffg_l1(0.0f));
+    ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_i(in), FFG_W), ffg_comp(ffg_rep(ffg_t(t), FFG_X)));
+    ffg_op1(g, IR_OP_RCP, ffg_dt(v->clip, IR_MASK_W), ffg_rep(ffg_t(t), FFG_X));
+    ffg_op(g, IR_OP_MAD, ffg_dt(t, IR_MASK_XYZ), ffg_i(in), ffg_c(FFVS_C_SCREEN_SCALE), ffg_c(FFVS_C_SCREEN_OFFSET));
+    ffg_op2(g, IR_OP_MUL, ffg_dt(v->clip, IR_MASK_XYZ), ffg_t(t), ffg_rep(ffg_t(v->clip), FFG_W));
+    ffg_mov(g, ffg_do(opos, IR_MASK_XYZW), ffg_t(v->clip));
+}
+
+static void gen_transform(struct vsctx *v)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    s32 in = ffg_in(g, IR_SEM_POSITION, 0), opos;
+    u32 nmat = (u32)k->blend_weights + 1, j;
+    int indexed = k->blend_indexed != FFVS_BLENDIDX_NONE;
+    s32 w = -1, tp = -1, tn = -1;
+
+    /* object position with w = 1: D3D ignores the input w (Wine d3d9
+     * visual.c test_ffp_w, measured on Windows) */
+    v->pos = ffg_temp(g);
+    if (k->tween) {
+        s32 in1 = ffg_in(g, IR_SEM_POSITION, 1);
+        ffg_op(g, IR_OP_LRP, ffg_dt(v->pos, IR_MASK_XYZ), ffg_rep(ffg_c(FFVS_C_TWEEN), FFG_X), ffg_i(in1), ffg_i(in));
+    } else {
+        ffg_mov(g, ffg_dt(v->pos, IR_MASK_XYZ), ffg_i(in));
+    }
+    ffg_mov(g, ffg_dt(v->pos, IR_MASK_W), ffg_l1(1.0f));
+    v->nrm = -1;
+    if (k->normal) {
+        s32 nin = ffg_in(g, IR_SEM_NORMAL, 0);
+        v->nrm = ffg_temp(g);
+        if (k->tween_normal) {
+            s32 nin1 = ffg_in(g, IR_SEM_NORMAL, 1);
+            ffg_op(g, IR_OP_LRP, ffg_dt(v->nrm, IR_MASK_XYZ), ffg_rep(ffg_c(FFVS_C_TWEEN), FFG_X), ffg_i(nin1), ffg_i(nin));
+        } else {
+            ffg_mov(g, ffg_dt(v->nrm, IR_MASK_XYZ), ffg_i(nin));
+        }
+    }
+
+    /* blend weights: w.j for j < weights from BLENDWEIGHT0, last = 1 - sum */
+    if (nmat > 1) {
+        s32 bw = ffg_in(g, IR_SEM_BLENDWEIGHT, 0);
+        w = ffg_temp(g);
+        ffg_mov(g, ffg_dt(w, (1u << k->blend_weights) - 1u), ffg_i(bw));
+        ffg_mov(g, ffg_dt(w, 1u << k->blend_weights), ffg_l1(1.0f));
+        for (j = 0; j < k->blend_weights; j++)
+            ffg_op2(g, IR_OP_ADD, ffg_dt(w, 1u << k->blend_weights),
+                    ffg_rep(ffg_t(w), k->blend_weights), ffg_neg(ffg_rep(ffg_t(w), j)));
+    }
+    if (indexed) {
+        /* a0.j = index_j * stride (D3DCOLOR indices are scaled by 255 first) */
+        s32 bi = ffg_in(g, IR_SEM_BLENDINDICES, 0), t = ffg_temp(g);
+        float sc = (float)FFVS_WV_STRIDE * (k->blend_indexed == FFVS_BLENDIDX_COLOR ? 255.0f : 1.0f);
+        struct ir_inst *mv;
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, (1u << nmat) - 1u), ffg_i(bi), ffg_l1(sc));
+        mv = ffg_op1(g, IR_OP_MOVA, ir_dst_reg(IR_FILE_ADDR, 0, (1u << nmat) - 1u), ffg_t(t));
+        mv->round = IR_ROUND_NEAREST;
+    }
+
+    v->ec = ffg_temp(g);
+    v->n = -1;
+    if (v->nrm >= 0) v->n = ffg_temp(g);
+    if (nmat > 1) { tp = ffg_temp(g); if (v->nrm >= 0) tn = ffg_temp(g); }
+    for (j = 0; j < nmat; j++) {
+        s32 base = indexed ? FFVS_C_WV0 : FFVS_C_WV((s32)j);
+        s32 dp = nmat > 1 ? tp : v->ec, dn = nmat > 1 ? tn : v->n;
+        mat_mul(g, dp, 4, ffg_t(v->pos), base, indexed, j, IR_OP_DP4);
+        if (v->nrm >= 0) mat_mul(g, dn, 3, ffg_t(v->nrm), base + 4, indexed, j, IR_OP_DP3);
+        if (nmat > 1) {
+            struct ir_src wj = ffg_rep(ffg_t(w), j);
+            if (j == 0) ffg_op2(g, IR_OP_MUL, ffg_dt(v->ec, IR_MASK_XYZW), ffg_t(tp), wj);
+            else ffg_op(g, IR_OP_MAD, ffg_dt(v->ec, IR_MASK_XYZW), ffg_t(tp), wj, ffg_t(v->ec));
+            if (v->nrm >= 0) {
+                if (j == 0) ffg_op2(g, IR_OP_MUL, ffg_dt(v->n, IR_MASK_XYZ), ffg_t(tn), wj);
+                else ffg_op(g, IR_OP_MAD, ffg_dt(v->n, IR_MASK_XYZ), ffg_t(tn), wj, ffg_t(v->n));
+            }
+        }
+    }
+    if (v->n >= 0 && k->normalize) normalize3(g, v->n, ffg_t(v->n));
+
+    v->clip = ffg_temp(g);
+    mat_mul(g, v->clip, 4, ffg_t(v->ec), FFVS_C_PROJ, 0, 0, IR_OP_DP4);
+    opos = ffg_out(g, IR_SEM_POSITION, 0);
+    ffg_mov(g, ffg_do(opos, IR_MASK_XYZW), ffg_t(v->clip));
+}
+
+/* ----------------------------------------------------------- lighting */
+
+static struct ir_src mcs(struct vsctx *v, u32 src, s32 material)
+{
+    if (src == FF_D3DMCS_COLOR1) return ffg_i(ffg_in(&v->g, IR_SEM_COLOR, 0));
+    if (src == FF_D3DMCS_COLOR2) return ffg_i(ffg_in(&v->g, IR_SEM_COLOR, 1));
+    return ffg_c(material);
+}
+
+static void gen_lighting(struct vsctx *v, s32 od, s32 os)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    u32 nl = (u32)k->nlights_dir + k->nlights_point + k->nlights_spot, i;
+    s32 amb = ffg_temp(g), dif = ffg_temp(g), spc = -1, vdir = -1;
+    s32 L = ffg_temp(g), att = ffg_temp(g), t = ffg_temp(g), h = -1;
+    int nrm = v->n >= 0;
+    struct ir_src V = ffg_t(v->ec);
+
+    ffg_mov(g, ffg_dt(amb, IR_MASK_XYZ), ffg_c(FFVS_C_AMBIENT));
+    ffg_mov(g, ffg_dt(dif, IR_MASK_XYZ), ffg_l1(0.0f));
+    if (k->specular) {
+        spc = ffg_temp(g);
+        h = ffg_temp(g);
+        ffg_mov(g, ffg_dt(spc, IR_MASK_XYZW), ffg_l1(0.0f));
+        if (nrm && nl) {
+            /* direction to the viewer: local viewer -normalize(V), else
+             * (0, 0, -1) (the D3D camera looks down +z; Wine glsl_shader.c,
+             * checked by Wine d3d9 visual.c test_specular_lighting) */
+            vdir = ffg_temp(g);
+            if (k->local_viewer) {
+                normalize3(g, vdir, V);
+                ffg_mov(g, ffg_dt(vdir, IR_MASK_XYZ), ffg_neg(ffg_t(vdir)));
+            } else {
+                ffg_mov(g, ffg_dt(vdir, IR_MASK_XYZ), ffg_l(0.0f, 0.0f, -1.0f, 0.0f));
+            }
+        }
+    }
+
+    for (i = 0; i < nl; i++) {
+        s32 b = FFVS_C_LIGHT((s32)i);
+        int dirl = i < k->nlights_dir, spot = i >= (u32)k->nlights_dir + k->nlights_point;
+        if (dirl) {
+            ffg_mov(g, ffg_dt(L, IR_MASK_XYZ), ffg_c(b + 4));
+            ffg_mov(g, ffg_dt(att, IR_MASK_X), ffg_l1(1.0f));
+        } else {
+            /* t = (1, d, d^2), att = 1 / dot(t, (a0, a1, a2)) if d <= range */
+            ffg_op2(g, IR_OP_ADD, ffg_dt(L, IR_MASK_XYZ), ffg_c(b + 3), ffg_neg(V));
+            ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_Z), ffg_t(L), ffg_t(L));
+            ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_W), ffg_rep(ffg_t(t), FFG_Z), ffg_l1(TINY));
+            ffg_op1(g, IR_OP_RSQ, ffg_dt(t, IR_MASK_W), ffg_rep(ffg_t(t), FFG_W));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(L, IR_MASK_XYZ), ffg_t(L), ffg_rep(ffg_t(t), FFG_W));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Z), ffg_rep(ffg_t(t), FFG_W));
+            ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_l1(1.0f));
+            ffg_op2(g, IR_OP_DP3, ffg_dt(att, IR_MASK_X), ffg_t(t), ffg_swz(ffg_c(b + 5), FFG_Y, FFG_Z, FFG_W, FFG_W));
+            ffg_op1(g, IR_OP_RCP, ffg_dt(att, IR_MASK_X), ffg_rep(ffg_t(att), FFG_X));
+            ffg_op2(g, IR_OP_SGE, ffg_dt(t, IR_MASK_W), ffg_rep(ffg_c(b + 5), FFG_X), ffg_rep(ffg_t(t), FFG_Y));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(att, IR_MASK_X), ffg_t(att), ffg_rep(ffg_t(t), FFG_W));
+            if (spot) {
+                /* rho = dot(L, -spotdir); x = sat((rho - cos(phi/2)) / (cos(theta/2) - cos(phi/2)));
+                 * spot = rho > cos(phi/2) ? x^falloff : 0 */
+                ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(L), ffg_c(b + 4));
+                ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_Z), ffg_rep(ffg_c(b + 6), FFG_X), ffg_rep(ffg_t(t), FFG_X));
+                ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_neg(ffg_rep(ffg_c(b + 6), FFG_X)));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(b + 6), FFG_Y))->dst.sat = 1;
+                ffg_op2(g, IR_OP_POW, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(b + 6), FFG_Z));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_t(t), FFG_Z));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(att, IR_MASK_X), ffg_t(att), ffg_t(t));
+            }
+        }
+        /* ambient += La * att */
+        ffg_op(g, IR_OP_MAD, ffg_dt(amb, IR_MASK_XYZ), ffg_c(b + 2), ffg_rep(ffg_t(att), FFG_X), ffg_t(amb));
+        if (!nrm) continue;     /* no normal: lights only contribute ambient (Wine) */
+        /* diffuse += Ld * sat(N.L) * att */
+        ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(v->n), ffg_t(L));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(1.0f))->dst.sat = 1;
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
+        ffg_op(g, IR_OP_MAD, ffg_dt(dif, IR_MASK_XYZ), ffg_c(b + 0), ffg_rep(ffg_t(t), FFG_Y), ffg_t(dif));
+        if (k->specular) {
+            /* H = normalize(L + vdir); specular += Ls * (N.H)^P * att when N.L > 0 and N.H > 0 */
+            ffg_op2(g, IR_OP_ADD, ffg_dt(h, IR_MASK_XYZ), ffg_t(L), ffg_t(vdir));
+            normalize3(g, h, ffg_t(h));
+            ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_Y), ffg_t(v->n), ffg_t(h));
+            ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_Z), ffg_l1(0.0f), ffg_rep(ffg_t(t), FFG_X));
+            ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_W), ffg_l1(0.0f), ffg_rep(ffg_t(t), FFG_Y));
+            ffg_op2(g, IR_OP_POW, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y), ffg_rep(ffg_c(FFVS_C_MAT_POWER), FFG_X));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_Z));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_W));
+            ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
+            ffg_op(g, IR_OP_MAD, ffg_dt(spc, IR_MASK_XYZW), ffg_c(b + 1), ffg_rep(ffg_t(t), FFG_Y), ffg_t(spc));
+        }
+    }
+
+    /* COLOR0 = sat(Ca * ambient + Cd * diffuse + Ce), alpha = Cd.a */
+    {
+        struct ir_src ca = mcs(v, k->ambient_src, FFVS_C_MAT_AMBIENT);
+        struct ir_src cd = mcs(v, k->diffuse_src, FFVS_C_MAT_DIFFUSE);
+        struct ir_src ce = mcs(v, k->emissive_src, FFVS_C_MAT_EMISSIVE);
+        s32 r = ffg_temp(g);
+        ffg_op2(g, IR_OP_MUL, ffg_dt(r, IR_MASK_XYZ), ca, ffg_t(amb));
+        ffg_op(g, IR_OP_MAD, ffg_dt(r, IR_MASK_XYZ), cd, ffg_t(dif), ffg_t(r));
+        ffg_op2(g, IR_OP_ADD, ffg_do(od, IR_MASK_XYZ), ffg_t(r), ce)->dst.sat = 1;
+        ffg_sat(g, ffg_do(od, IR_MASK_W), cd);
+    }
+    /* COLOR1 = sat(Cs * specular) with specular, else the vertex specular */
+    if (k->specular) {
+        struct ir_src cs = mcs(v, k->specular_src, FFVS_C_MAT_SPECULAR);
+        ffg_op2(g, IR_OP_MUL, ffg_do(os, IR_MASK_XYZW), cs, ffg_t(spc))->dst.sat = 1;
+    } else if (k->has_specular) {
+        ffg_sat(g, ffg_do(os, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_COLOR, 1)));
+    } else {
+        ffg_mov(g, ffg_do(os, IR_MASK_XYZW), ffg_l1(0.0f));
+    }
+}
+
+static void gen_colours(struct vsctx *v)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    s32 od = ffg_out(g, IR_SEM_COLOR, 0), os = ffg_out(g, IR_SEM_COLOR, 1);
+    if (k->lighting && !k->xyzrhw) { gen_lighting(v, od, os); return; }
+    /* unlit: vertex colours, defaults diffuse (1,1,1,1) and specular 0 */
+    if (k->has_diffuse) ffg_sat(g, ffg_do(od, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_COLOR, 0)));
+    else ffg_mov(g, ffg_do(od, IR_MASK_XYZW), ffg_l1(1.0f));
+    if (k->has_specular) ffg_sat(g, ffg_do(os, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_COLOR, 1)));
+    else ffg_mov(g, ffg_do(os, IR_MASK_XYZW), ffg_l1(0.0f));
+}
+
+/* ---------------------------------------------------------------- fog */
+
+static void gen_fog(struct vsctx *v)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    s32 of, t;
+    if (k->fog == FFVS_FOG_NONE) return;
+    of = ffg_out(g, IR_SEM_FOG, 0);
+    g->m->outputs[of].flags |= IR_IOF_SCALAR;
+    if (k->fog == FFVS_FOG_SPECALPHA) {
+        if (k->has_specular) ffg_sat(g, ffg_do(of, IR_MASK_X), ffg_rep(ffg_i(ffg_in(g, IR_SEM_COLOR, 1)), FFG_W));
+        else ffg_mov(g, ffg_do(of, IR_MASK_X), ffg_l1(0.0f));
+        return;
+    }
+    t = ffg_temp(g);
+    if (k->fog == FFVS_FOG_DEPTH) {
+        /* |zsel * z + wsel * w| of the clip position (Wine test_fog: w with a
+         * perspective projection; z with an affine one, NVIDIA using the
+         * vertex output z; GeForce 8+ take abs() - Wine fog_special_test) */
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(v->clip), FFG_Z), ffg_rep(ffg_c(FFVS_C_FOGSEL), FFG_X));
+        ffg_op(g, IR_OP_MAD, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(v->clip), FFG_W), ffg_rep(ffg_c(FFVS_C_FOGSEL), FFG_Y), ffg_t(t));
+        ffg_mov(g, ffg_do(of, IR_MASK_X), ffg_abs(ffg_rep(ffg_t(t), FFG_X)));
+        return;
+    }
+    /* vertex fog, evaluated per vertex (Wine test_fog_interpolation):
+     * d = |view z| (undivided, Wine test_fog) or the range |view position| */
+    if (k->fog_range) ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_t(dist_eye(v)));
+    else ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_abs(ffg_rep(ffg_t(v->ec), FFG_Z)));
+    if (k->fog == FFVS_FOG_LINEAR) {
+        ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_c(FFVS_C_FOG), FFG_X), ffg_neg(ffg_t(t)));
+        ffg_op2(g, IR_OP_MUL, ffg_do(of, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(FFVS_C_FOG), FFG_Y))->dst.sat = 1;
+        return;
+    }
+    ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(FFVS_C_FOG), FFG_Z));
+    if (k->fog == FFVS_FOG_EXP2) ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_t(t));
+    ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_l1(-LOG2E));
+    ffg_op1(g, IR_OP_EX2, ffg_do(of, IR_MASK_X), ffg_t(t))->dst.sat = 1;
+}
+
+/* --------------------------------------------------------- point size */
+
+static void gen_point(struct vsctx *v)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    s32 op, t;
+    if (!k->point_size) return;
+    op = ffg_out(g, IR_SEM_PSIZE, 0);
+    g->m->outputs[op].flags |= IR_IOF_SCALAR;
+    t = ffg_temp(g);
+    if (k->point_per_vertex) ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_i(ffg_in(g, IR_SEM_PSIZE, 0)), FFG_X));
+    else ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_c(FFVS_C_POINT), FFG_X));
+    if (k->point_scale && !k->xyzrhw) {
+        /* size = Vh * size * sqrt(1 / (A + B*d + C*d^2)), d = |view position| */
+        s32 d = dist_eye(v);
+        ffg_op(g, IR_OP_MAD, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_c(FFVS_C_POINTSCALE), FFG_Z), ffg_rep(ffg_t(d), FFG_X),
+               ffg_rep(ffg_c(FFVS_C_POINTSCALE), FFG_Y));
+        ffg_op(g, IR_OP_MAD, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(d), FFG_X), ffg_rep(ffg_c(FFVS_C_POINTSCALE), FFG_X));
+        ffg_op1(g, IR_OP_RSQ, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_t(t), FFG_Y));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(FFVS_C_POINTSCALE), FFG_W));
+    }
+    ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(FFVS_C_POINT), FFG_Y));
+    ffg_op2(g, IR_OP_MIN, ffg_do(op, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(FFVS_C_POINT), FFG_Z));
+}
+
+/* -------------------------------------------------- texture coordinates */
+
+/* reflection of the eye ray I = normalize(V) about N: I - 2 (N.I) N */
+static void reflection(struct vsctx *v, s32 dst)
+{
+    struct ffg *g = &v->g;
+    s32 t = ffg_temp(g);
+    normalize3(g, dst, ffg_t(v->ec));
+    if (v->n < 0) return;                     /* no normal: R = I */
+    ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(v->n), ffg_t(dst));
+    ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_l1(-2.0f));
+    ffg_op(g, IR_OP_MAD, ffg_dt(dst, IR_MASK_XYZ), ffg_t(v->n), ffg_rep(ffg_t(t), FFG_X), ffg_t(dst));
+}
+
+static void gen_texcoord(struct vsctx *v, u32 i)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    s32 o = ffg_out(g, IR_SEM_TEXCOORD, i), a, r;
+    u32 n, x = k->tc_xform[i];
+
+    if (k->xyzrhw) {
+        if (k->tc_dims[i]) ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
+        else ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f));
+        return;
+    }
+    /* a = the source vector, n = its component count */
+    a = ffg_temp(g);
+    switch (k->tc_gen[i]) {
+    case FFVS_TCG_NORMAL:
+        if (v->n >= 0) ffg_mov(g, ffg_dt(a, IR_MASK_XYZ), ffg_t(v->n));
+        else ffg_mov(g, ffg_dt(a, IR_MASK_XYZ), ffg_l1(0.0f));
+        n = 3;
+        break;
+    case FFVS_TCG_POSITION:
+        ffg_mov(g, ffg_dt(a, IR_MASK_XYZ), ffg_t(v->ec));
+        n = 3;
+        break;
+    case FFVS_TCG_REFLECTION:
+        reflection(v, a);
+        n = 3;
+        break;
+    case FFVS_TCG_SPHEREMAP: {
+        /* m = 2 |R + (0, 0, -1)|; (u, v) = R.xy / m + 0.5 */
+        s32 t = ffg_temp(g);
+        reflection(v, a);
+        ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_XYZ), ffg_t(a), ffg_l(0.0f, 0.0f, -1.0f, 0.0f));
+        length3(g, t, ffg_t(t));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_l1(2.0f));
+        ffg_op1(g, IR_OP_RCP, ffg_dt(t, IR_MASK_X), ffg_t(t));
+        ffg_op(g, IR_OP_MAD, ffg_dt(a, IR_MASK_X | IR_MASK_Y), ffg_t(a), ffg_rep(ffg_t(t), FFG_X), ffg_l1(0.5f));
+        ffg_mov(g, ffg_dt(a, IR_MASK_Z), ffg_l1(0.0f));
+        n = 3;
+        break;
+    }
+    default:
+        n = k->tc_dims[i];
+        if (!n) { ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f)); return; }
+        ffg_mov(g, ffg_dt(a, (1u << n) - 1u), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
+        break;
+    }
+    r = ffg_temp(g);
+    if (x) {
+        /* texture matrix: missing components are (1, 0, 0, ...) after the last
+         * one; components >= count are 0; PROJECTED copies component count-1
+         * into w (Wine utils.c compute_texture_matrix and d3d9 visual.c
+         * test_texture_transform_flags, measured on Windows) */
+        if (n < 4) {
+            ffg_mov(g, ffg_dt(a, 1u << n), ffg_l1(1.0f));
+            if (n + 1 < 4) ffg_mov(g, ffg_dt(a, IR_MASK_XYZW & ~((2u << n) - 1u)), ffg_l1(0.0f));
+        }
+        mat_mul(g, r, x, ffg_t(a), FFVS_C_TEXMAT((s32)i), 0, 0, IR_OP_DP4);
+        if (x < 4) ffg_mov(g, ffg_dt(r, IR_MASK_XYZW & ~((1u << x) - 1u)), ffg_l1(0.0f));
+        if (k->tc_proj[i] && x < 4) ffg_mov(g, ffg_dt(r, IR_MASK_W), ffg_rep(ffg_t(r), x - 1));
+    } else {
+        /* no transform: the source components, the rest 0 (also w); PROJECTED
+         * divides by the last source component */
+        ffg_mov(g, ffg_dt(r, (1u << n) - 1u), ffg_t(a));
+        if (n < 4) ffg_mov(g, ffg_dt(r, IR_MASK_XYZW & ~((1u << n) - 1u)), ffg_l1(0.0f));
+        if (k->tc_proj[i] && n < 4) ffg_mov(g, ffg_dt(r, IR_MASK_W), ffg_rep(ffg_t(a), n - 1));
+    }
+    ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_t(r));
+}
+
+/* ---------------------------------------------------------------- API */
+
+int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_diag *diag)
+{
+    struct vsctx v;
+    u32 i;
+    int r;
+    if (!k || !m) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: NULL key or module");
+    if (ir_module_init(m, SH_STAGE_VERTEX)) return sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffvs: out of memory");
+    if (k->version != FF_KEY_VERSION) {
+        ir_module_fini(m);
+        return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key version %u, expected %u", k->version, FF_KEY_VERSION);
+    }
+    if (k->blend_weights > 3 || k->fog > FFVS_FOG_DEPTH || k->blend_indexed > FFVS_BLENDIDX_COLOR ||
+        (u32)k->nlights_dir + k->nlights_point + k->nlights_spot > FF_MAX_LIGHTS) {
+        ir_module_fini(m);
+        return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key field out of range");
+    }
+    for (i = 0; i < FF_MAX_STAGES; i++) {
+        if (k->tc_gen[i] > FFVS_TCG_SPHEREMAP || k->tc_dims[i] > 4 || k->tc_src[i] >= FF_MAX_STAGES ||
+            (k->tc_xform[i] != 0 && (k->tc_xform[i] < 2 || k->tc_xform[i] > 4))) {
+            ir_module_fini(m);
+            return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: texcoord %u key fields out of range", i);
+        }
+    }
+    memset(&v, 0, sizeof v);
+    v.g.m = m;
+    v.k = k;
+    v.ndist = -1;
+    v.n = -1;
+    v.ec = -1;
+    v.nrm = -1;
+    m->source = IR_SRC_FFVS;
+
+    if (k->xyzrhw) {
+        gen_rhw_position(&v);
+        gen_colours(&v);
+        if (k->fog == FFVS_FOG_DEPTH) {
+            /* table fog for XYZRHW: screen z, or w = 1/rhw (Wine test_fog) */
+            s32 of = ffg_out(&v.g, IR_SEM_FOG, 0), t = ffg_temp(&v.g), in = ffg_in(&v.g, IR_SEM_POSITIONT, 0);
+            m->outputs[of].flags |= IR_IOF_SCALAR;
+            ffg_op2(&v.g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_i(in), FFG_Z), ffg_rep(ffg_c(FFVS_C_FOGSEL), FFG_X));
+            ffg_op(&v.g, IR_OP_MAD, ffg_dt(t, IR_MASK_X), ffg_rep(ffg_t(v.clip), FFG_W), ffg_rep(ffg_c(FFVS_C_FOGSEL), FFG_Y), ffg_t(t));
+            ffg_mov(&v.g, ffg_do(of, IR_MASK_X), ffg_abs(ffg_rep(ffg_t(t), FFG_X)));
+        } else if (k->fog != FFVS_FOG_NONE) {
+            /* pre-transformed vertices never get vertex fog: the fog factor is
+             * the specular alpha (Wine d3d9 visual.c test_fog / fog_test) */
+            s32 of = ffg_out(&v.g, IR_SEM_FOG, 0);
+            m->outputs[of].flags |= IR_IOF_SCALAR;
+            if (k->has_specular) ffg_sat(&v.g, ffg_do(of, IR_MASK_X), ffg_rep(ffg_i(ffg_in(&v.g, IR_SEM_COLOR, 1)), FFG_W));
+            else ffg_mov(&v.g, ffg_do(of, IR_MASK_X), ffg_l1(0.0f));
+        }
+    } else {
+        gen_transform(&v);
+        gen_colours(&v);
+        gen_fog(&v);
+    }
+    gen_point(&v);
+    for (i = 0; i < FF_MAX_STAGES; i++)
+        if (k->tc_out_mask & (1u << i)) gen_texcoord(&v, i);
+
+    if (v.g.err) {
+        ir_module_fini(m);
+        return v.g.err == 1 ? sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffvs: out of memory")
+                            : sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "ffvs: temp or I/O limit");
+    }
+    ir_compute_usage(m);
+    r = ir_validate(m, diag);
+    if (r) { ir_module_fini(m); return r; }
+    return SH_OK;
+}

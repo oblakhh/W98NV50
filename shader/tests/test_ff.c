@@ -1,0 +1,1739 @@
+/*
+ * test_ff.c - fixed-function generators against an independent reference.
+ *
+ * Three layers:
+ *   1. ref_vs() / ref_ps(): the D3D fixed-function equations written out
+ *      in plain C straight from the D3D9 SDK formulas (lighting, fog,
+ *      texture coordinate processing, texture stage ops), working on the
+ *      raw D3D state (struct ff_d3d_state + the D3D-level scene below), NOT
+ *      on keys or constants. Where the documentation is silent the choice
+ *      is the one Windows makes according to the results recorded in Wine's
+ *      d3d9 visual tests (FF.md lists each).
+ *   2. The path under test: ff_build_keys -> sh_build_ffvs/ffps -> IR,
+ *      constants filled from the scene the way the HAL will (fill_consts,
+ *      the ffconst.h contract), run in the CPU interpreter, VS outputs
+ *      linked to PS inputs by semantic.
+ *   3. Windows results recorded in Wine's dlls/d3d9/tests/visual.c (the
+ *      values Windows drivers produce; ported as data, test code written
+ *      here): test_specular_lighting, test_color_vertex, texop_test,
+ *      fixed_function_bumpmap_test, test_fog, test_generated_texcoords,
+ *      test_texture_transform_flags.
+ * Linux only; uses libm.
+ */
+#include "shader.h"
+#include "ir/ir.h"
+#include "interp/interp.h"
+#include "frontend/keys.h"
+#include "frontend/ffconst.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails, checks;
+#define CHECK(cond, ...) do { checks++; if (!(cond)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+/* ================================================================ math */
+
+typedef struct { float m[16]; } mat4;           /* m[r*4+c] = D3D _(r+1)(c+1), row-vector convention */
+
+static mat4 ident(void)
+{
+    mat4 r;
+    memset(&r, 0, sizeof r);
+    r.m[0] = r.m[5] = r.m[10] = r.m[15] = 1.0f;
+    return r;
+}
+
+static mat4 mul(const mat4 *a, const mat4 *b)
+{
+    mat4 r;
+    int i, j, k;
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 4; j++) {
+            double s = 0;
+            for (k = 0; k < 4; k++) s += (double)a->m[i * 4 + k] * b->m[k * 4 + j];
+            r.m[i * 4 + j] = (float)s;
+        }
+    return r;
+}
+
+static void vm4(const float v[4], const mat4 *M, float o[4])
+{
+    float t[4];
+    int c;
+    for (c = 0; c < 4; c++)
+        t[c] = v[0] * M->m[c] + v[1] * M->m[4 + c] + v[2] * M->m[8 + c] + v[3] * M->m[12 + c];
+    memcpy(o, t, sizeof t);
+}
+
+static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static float len3(const float *a) { return sqrtf(dot3(a, a)); }
+static void norm3(float *a) { float l = len3(a); if (l > 0) { a[0] /= l; a[1] /= l; a[2] /= l; } }
+static float sat(float x) { return x > 1.0f ? 1.0f : x > 0.0f ? x : 0.0f; }
+
+/* inverse of the upper 3x3, by cofactors */
+static void inv3(const mat4 *M, float inv[3][3])
+{
+    float a[3][3], det;
+    int i, j;
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) a[i][j] = M->m[i * 4 + j];
+    inv[0][0] = a[1][1] * a[2][2] - a[1][2] * a[2][1];
+    inv[0][1] = a[0][2] * a[2][1] - a[0][1] * a[2][2];
+    inv[0][2] = a[0][1] * a[1][2] - a[0][2] * a[1][1];
+    inv[1][0] = a[1][2] * a[2][0] - a[1][0] * a[2][2];
+    inv[1][1] = a[0][0] * a[2][2] - a[0][2] * a[2][0];
+    inv[1][2] = a[0][2] * a[1][0] - a[0][0] * a[1][2];
+    inv[2][0] = a[1][0] * a[2][1] - a[1][1] * a[2][0];
+    inv[2][1] = a[0][1] * a[2][0] - a[0][0] * a[2][1];
+    inv[2][2] = a[0][0] * a[1][1] - a[0][1] * a[1][0];
+    det = a[0][0] * inv[0][0] + a[0][1] * inv[1][0] + a[0][2] * inv[2][0];
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) inv[i][j] /= det;
+}
+
+static void col(float (*c)[4], s32 idx, const mat4 *M, int j)
+{
+    c[idx][0] = M->m[j]; c[idx][1] = M->m[4 + j]; c[idx][2] = M->m[8 + j]; c[idx][3] = M->m[12 + j];
+}
+
+static void set4(float *d, float x, float y, float z, float w) { d[0] = x; d[1] = y; d[2] = z; d[3] = w; }
+static void argb(float *d, u32 c)
+{
+    d[0] = ((c >> 16) & 255) / 255.0f; d[1] = ((c >> 8) & 255) / 255.0f;
+    d[2] = (c & 255) / 255.0f; d[3] = ((c >> 24) & 255) / 255.0f;
+}
+
+/* ============================================================== scene */
+
+struct light {
+    u32 type;
+    float diffuse[4], specular[4], ambient[4];
+    float pos[3], dir[3];
+    float range, falloff, att0, att1, att2, theta, phi;
+};
+
+#define NPAL 8
+struct scene {
+    struct ff_d3d_state s;
+    mat4 world[NPAL], view, proj, tex[8];
+    struct light lights[8];
+    float mat_diffuse[4], mat_ambient[4], mat_specular[4], mat_emissive[4], power;
+    float ambient[4];
+    float fog_start, fog_end, fog_density, fog_color[4];
+    float point_size, point_min, point_max, ps_a, ps_b, ps_c;
+    float vp_x, vp_y, vp_w, vp_h;
+    float tween;
+    float tfactor[4], tss_const[8][4];
+    float bumpmat[8][4], lscale[8], loffset[8];
+    struct sh_texture texture[8];
+};
+
+struct vin {
+    float pos[4], pos1[3], normal[3], normal1[3], weights[4], indices[4];
+    float diffuse[4], specular[4], psize, tc[8][4];
+};
+
+struct vout {
+    float pos[4], diffuse[4], specular[4], fog, psize, tc[8][4];
+};
+
+static void scene_init(struct scene *sc)
+{
+    int i;
+    memset(sc, 0, sizeof *sc);
+    ff_state_init(&sc->s);
+    for (i = 0; i < NPAL; i++) sc->world[i] = ident();
+    sc->view = ident();
+    sc->proj = ident();
+    for (i = 0; i < 8; i++) sc->tex[i] = ident();
+    sc->fog_end = 1.0f;
+    sc->fog_density = 1.0f;
+    sc->point_size = 1.0f; sc->point_min = 0.0f; sc->point_max = 64.0f; sc->ps_a = 1.0f;
+    sc->vp_w = 640; sc->vp_h = 480;
+    set4(sc->tfactor, 1, 1, 1, 1);
+}
+
+static int proj_affine(const mat4 *p)
+{
+    return p->m[3] == 0.0f && p->m[7] == 0.0f && p->m[11] == 0.0f && p->m[15] == 1.0f;
+}
+
+/* ----------------------------------------- HAL simulation: fill c[] */
+
+static float VSC[FFVS_CONST_COUNT][4], PSC[FFPS_CONST_COUNT][4];
+static float BUMPENV[2 * IR_MAX_STAGES][4];
+
+static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
+{
+    u32 i, j;
+    memset(VSC, 0, sizeof VSC);
+    memset(PSC, 0, sizeof PSC);
+    memset(BUMPENV, 0, sizeof BUMPENV);
+    for (j = 0; j < 4; j++) col(VSC, FFVS_C_PROJ + (s32)j, &sc->proj, (int)j);
+    /* screen -> clip, with the half-pixel shift folded in (ffconst.h) */
+    set4(VSC[FFVS_C_SCREEN_SCALE], 2.0f / sc->vp_w, -2.0f / sc->vp_h, 1.0f, 0.0f);
+    set4(VSC[FFVS_C_SCREEN_OFFSET], -1.0f - 2.0f * sc->vp_x / sc->vp_w + 1.0f / sc->vp_w,
+         1.0f + 2.0f * sc->vp_y / sc->vp_h - 1.0f / sc->vp_h, 0.0f, 0.0f);
+    memcpy(VSC[FFVS_C_AMBIENT], sc->ambient, 16);
+    memcpy(VSC[FFVS_C_MAT_DIFFUSE], sc->mat_diffuse, 16);
+    memcpy(VSC[FFVS_C_MAT_AMBIENT], sc->mat_ambient, 16);
+    memcpy(VSC[FFVS_C_MAT_SPECULAR], sc->mat_specular, 16);
+    memcpy(VSC[FFVS_C_MAT_EMISSIVE], sc->mat_emissive, 16);
+    VSC[FFVS_C_MAT_POWER][0] = sc->power;
+    if (sc->fog_start == sc->fog_end) set4(VSC[FFVS_C_FOG], 0, 0, sc->fog_density, 0);
+    else set4(VSC[FFVS_C_FOG], sc->fog_end, 1.0f / (sc->fog_end - sc->fog_start), sc->fog_density, 0);
+    if (proj_affine(&sc->proj)) set4(VSC[FFVS_C_FOGSEL], 1, 0, 0, 0);
+    else set4(VSC[FFVS_C_FOGSEL], 0, 1, 0, 0);
+    set4(VSC[FFVS_C_POINT], sc->point_size, sc->point_min, sc->point_max, 0);
+    set4(VSC[FFVS_C_POINTSCALE], sc->ps_a, sc->ps_b, sc->ps_c, sc->vp_h);
+    VSC[FFVS_C_TWEEN][0] = sc->tween;
+    for (i = 0; i < nl; i++) {
+        const struct light *l = &sc->lights[order[i]];
+        float p[4], d[4];
+        s32 b = FFVS_C_LIGHT((s32)i);
+        float ct = cosf(l->theta * 0.5f), cp = cosf(l->phi * 0.5f);
+        memcpy(VSC[b + 0], l->diffuse, 16);
+        memcpy(VSC[b + 1], l->specular, 16);
+        memcpy(VSC[b + 2], l->ambient, 16);
+        set4(p, l->pos[0], l->pos[1], l->pos[2], 1.0f);
+        vm4(p, &sc->view, p);
+        set4(VSC[b + 3], p[0], p[1], p[2], 1.0f);
+        set4(d, l->dir[0], l->dir[1], l->dir[2], 0.0f);
+        vm4(d, &sc->view, d);
+        norm3(d);
+        set4(VSC[b + 4], -d[0], -d[1], -d[2], 0.0f);
+        set4(VSC[b + 5], l->range, l->att0, l->att1, l->att2);
+        set4(VSC[b + 6], cp, ct != cp ? 1.0f / (ct - cp) : 1e30f, l->falloff, 0.0f);
+    }
+    for (i = 0; i < 8; i++)
+        for (j = 0; j < 4; j++) col(VSC, FFVS_C_TEXMAT((s32)i) + (s32)j, &sc->tex[i], (int)j);
+    for (i = 0; i < NPAL; i++) {
+        mat4 wv = mul(&sc->world[i], &sc->view);
+        float inv[3][3];
+        for (j = 0; j < 4; j++) col(VSC, FFVS_C_WV((s32)i) + (s32)j, &wv, (int)j);
+        inv3(&wv, inv);
+        /* normal matrix N = inv^T; column c of N = row c of inv */
+        for (j = 0; j < 3; j++) set4(VSC[FFVS_C_WV((s32)i) + 4 + (s32)j], inv[j][0], inv[j][1], inv[j][2], 0.0f);
+    }
+    memcpy(PSC[FFPS_C_TFACTOR], sc->tfactor, 16);
+    set4(PSC[FFPS_C_FOGCOLOR], sc->fog_color[0], sc->fog_color[1], sc->fog_color[2], 0);
+    set4(PSC[FFPS_C_FOG], sc->fog_end, sc->fog_end != sc->fog_start ? 1.0f / (sc->fog_end - sc->fog_start) : INFINITY,
+         sc->fog_density, 0);
+    for (i = 0; i < 8; i++) memcpy(PSC[FFPS_C_TSSCONST((s32)i)], sc->tss_const[i], 16);
+    for (i = 0; i < 8; i++) {
+        memcpy(BUMPENV[2 * i], sc->bumpmat[i], 16);
+        set4(BUMPENV[2 * i + 1], sc->lscale[i], sc->loffset[i], 0, 0);
+    }
+}
+
+/* ===================================================== reference: vertex */
+
+static int ref_tc_dims(const struct scene *sc, u32 set) { return set < 8 ? sc->s.decl_tc_dims[set] : 0; }
+
+static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
+{
+    const struct ff_d3d_state *s = &sc->s;
+    int rhw = (s->decl & FF_DECL_XYZRHW) != 0, has_n = (s->decl & FF_DECL_NORMAL) != 0;
+    float P[4], N[3] = { 0, 0, 0 }, E[4] = { 0, 0, 0, 0 }, n[3] = { 0, 0, 0 };
+    float diffuse_in[4], specular_in[4];
+    int i, k;
+    memset(o, 0, sizeof *o);
+    if (s->decl & FF_DECL_DIFFUSE) memcpy(diffuse_in, v->diffuse, 16); else set4(diffuse_in, 1, 1, 1, 1);
+    if (s->decl & FF_DECL_SPECULAR) memcpy(specular_in, v->specular, 16); else set4(specular_in, 0, 0, 0, 0);
+
+    if (rhw) {
+        /* screen position -> clip; D3D pixel centres at integers, hardware at +0.5 */
+        float w = v->pos[3] != 0.0f ? 1.0f / v->pos[3] : 1.0f;
+        float nx = 2.0f * (v->pos[0] + 0.5f - sc->vp_x) / sc->vp_w - 1.0f;
+        float ny = 1.0f - 2.0f * (v->pos[1] + 0.5f - sc->vp_y) / sc->vp_h;
+        set4(o->pos, nx * w, ny * w, v->pos[2] * w, w);
+        for (k = 0; k < 4; k++) { o->diffuse[k] = sat(diffuse_in[k]); o->specular[k] = sat(specular_in[k]); }
+        if (s->fog_enable && s->fog_table_mode >= 1 && s->fog_table_mode <= 3)
+            o->fog = fabsf(proj_affine(&sc->proj) ? v->pos[2] : w);
+        else
+            o->fog = sat(specular_in[3]);
+        o->psize = (s->decl & FF_DECL_PSIZE) ? v->psize : sc->point_size;
+        o->psize = fminf(fmaxf(o->psize, sc->point_min), sc->point_max);
+        for (i = 0; i < 8; i++) {
+            u32 set = s->tss[i].texcoordindex & 0xffff;
+            int d = ref_tc_dims(sc, set);
+            if (d) { set4(o->tc[i], 0, 0, 0, 1); memcpy(o->tc[i], v->tc[set], (size_t)d * 4); }
+        }
+        return;
+    }
+
+    /* object space; the input w is ignored (Wine test_ffp_w) */
+    set4(P, v->pos[0], v->pos[1], v->pos[2], 1.0f);
+    if (has_n) memcpy(N, v->normal, 12);
+    if (s->vertex_blend == FF_D3DVBF_TWEENING && (s->decl & FF_DECL_POSITION1)) {
+        for (k = 0; k < 3; k++) P[k] = v->pos[k] + sc->tween * (v->pos1[k] - v->pos[k]);
+        if (has_n && (s->decl & FF_DECL_NORMAL1)) for (k = 0; k < 3; k++) N[k] = v->normal[k] + sc->tween * (v->normal1[k] - v->normal[k]);
+    }
+    /* world (blended) then view */
+    {
+        int nw = (s->vertex_blend >= 1 && s->vertex_blend <= 3) ? (int)s->vertex_blend : 0;
+        int indexed = s->indexed_blend && (nw || s->vertex_blend == FF_D3DVBF_0WEIGHTS) &&
+                      (s->decl & (FF_DECL_BLENDIDX_UBYTE4 | FF_DECL_BLENDIDX_COLOR));
+        float wsum = 0;
+        for (i = 0; i <= nw; i++) {
+            float wt = i < nw ? v->weights[i] : 1.0f - wsum, pw[4], pe[4], inv[3][3];
+            int mi = i;
+            mat4 wv;
+            if (i < nw) wsum += v->weights[i];
+            if (indexed) {
+                float idx = v->indices[i];
+                if (s->decl & FF_DECL_BLENDIDX_COLOR) idx *= 255.0f;
+                mi = (int)floorf(idx + 0.5f);
+            }
+            vm4(P, &sc->world[mi], pw);
+            vm4(pw, &sc->view, pe);
+            for (k = 0; k < 4; k++) E[k] += wt * pe[k];
+            /* normals go through the inverse transpose of world*view */
+            wv = mul(&sc->world[mi], &sc->view);
+            inv3(&wv, inv);
+            for (k = 0; k < 3; k++) n[k] += wt * (N[0] * inv[k][0] + N[1] * inv[k][1] + N[2] * inv[k][2]);
+        }
+    }
+    if (s->normalize_normals) norm3(n);
+    vm4(E, &sc->proj, o->pos);
+
+    /* lighting: D3D9 SDK "Mathematics of Lighting" */
+    if (s->lighting) {
+        float Ca[4], Cd[4], Cs[4], Ce[4], amb[3], dif[3] = { 0, 0, 0 }, spc[4] = { 0, 0, 0, 0 }, vdir[3];
+        const float *srcs[3];
+        int cv = s->color_vertex != 0;
+        srcs[0] = NULL; srcs[1] = (s->decl & FF_DECL_DIFFUSE) ? v->diffuse : NULL; srcs[2] = (s->decl & FF_DECL_SPECULAR) ? v->specular : NULL;
+#define SRC(dst, rs, mat) memcpy(dst, (cv && (rs) >= 1 && (rs) <= 2 && srcs[rs]) ? srcs[rs] : (mat), 16)
+        SRC(Ca, s->ambient_src, sc->mat_ambient);
+        SRC(Cd, s->diffuse_src, sc->mat_diffuse);
+        SRC(Cs, s->specular_src, sc->mat_specular);
+        SRC(Ce, s->emissive_src, sc->mat_emissive);
+#undef SRC
+        memcpy(amb, sc->ambient, 12);
+        if (s->local_viewer) { vdir[0] = -E[0]; vdir[1] = -E[1]; vdir[2] = -E[2]; norm3(vdir); }
+        else { vdir[0] = 0; vdir[1] = 0; vdir[2] = -1; }
+        for (i = 0; i < (int)s->nlights && i < 8; i++) {
+            const struct light *l = &sc->lights[i];
+            float L[3], att = 1.0f, spot = 1.0f, nl, lp[4], ld[4];
+            if (l->type < 1 || l->type > 3) continue;
+            set4(lp, l->pos[0], l->pos[1], l->pos[2], 1); vm4(lp, &sc->view, lp);
+            set4(ld, l->dir[0], l->dir[1], l->dir[2], 0); vm4(ld, &sc->view, ld); norm3(ld);
+            if (l->type == FF_D3DLIGHT_DIRECTIONAL) {
+                L[0] = -ld[0]; L[1] = -ld[1]; L[2] = -ld[2];
+            } else {
+                float d;
+                for (k = 0; k < 3; k++) L[k] = lp[k] - E[k];
+                d = len3(L);
+                norm3(L);
+                att = d > l->range ? 0.0f : 1.0f / (l->att0 + l->att1 * d + l->att2 * d * d);
+                if (l->type == FF_D3DLIGHT_SPOT) {
+                    float rho = -dot3(ld, L), ct = cosf(l->theta * 0.5f), cp = cosf(l->phi * 0.5f);
+                    if (rho > ct) spot = 1.0f;
+                    else if (rho <= cp) spot = 0.0f;
+                    else spot = powf((rho - cp) / (ct - cp), l->falloff);
+                }
+            }
+            for (k = 0; k < 3; k++) amb[k] += l->ambient[k] * att * spot;
+            if (!has_n) continue;
+            nl = dot3(n, L);
+            for (k = 0; k < 3; k++) dif[k] += l->diffuse[k] * sat(nl) * att * spot;
+            if (s->specular_enable) {
+                float H[3], nh;
+                for (k = 0; k < 3; k++) H[k] = L[k] + vdir[k];
+                norm3(H);
+                nh = dot3(n, H);
+                if (nl > 0 && nh > 0) {
+                    float p = powf(nh, sc->power);
+                    for (k = 0; k < 4; k++) spc[k] += l->specular[k] * p * att * spot;
+                }
+            }
+        }
+        for (k = 0; k < 3; k++) o->diffuse[k] = sat(Ca[k] * amb[k] + Cd[k] * dif[k] + Ce[k]);
+        o->diffuse[3] = sat(Cd[3]);
+        if (s->specular_enable) for (k = 0; k < 4; k++) o->specular[k] = sat(Cs[k] * spc[k]);
+        else for (k = 0; k < 4; k++) o->specular[k] = sat(specular_in[k]);
+    } else {
+        for (k = 0; k < 4; k++) { o->diffuse[k] = sat(diffuse_in[k]); o->specular[k] = sat(specular_in[k]); }
+    }
+
+    /* fog (D3D9 SDK "Fog Formulas"; sources per Wine test_fog) */
+    if (s->fog_enable) {
+        if (s->fog_table_mode >= 1 && s->fog_table_mode <= 3) {
+            o->fog = fabsf(proj_affine(&sc->proj) ? o->pos[2] : o->pos[3]);
+        } else if (s->fog_vertex_mode >= 1 && s->fog_vertex_mode <= 3) {
+            float d = s->range_fog ? len3(E) : fabsf(E[2]), f;
+            if (s->fog_vertex_mode == FF_D3DFOG_LINEAR)
+                f = sc->fog_end == sc->fog_start ? 0.0f : (sc->fog_end - d) / (sc->fog_end - sc->fog_start);
+            else if (s->fog_vertex_mode == FF_D3DFOG_EXP) f = expf(-d * sc->fog_density);
+            else f = expf(-(d * sc->fog_density) * (d * sc->fog_density));
+            o->fog = sat(f);
+        } else {
+            o->fog = sat(specular_in[3]);
+        }
+    }
+
+    /* point size (D3D9 SDK "Point Sprites") */
+    o->psize = (s->decl & FF_DECL_PSIZE) ? v->psize : sc->point_size;
+    if (s->point_scale_enable) {
+        float de = len3(E);
+        o->psize = sc->vp_h * o->psize * sqrtf(1.0f / (sc->ps_a + sc->ps_b * de + sc->ps_c * de * de));
+    }
+    o->psize = fminf(fmaxf(o->psize, sc->point_min), sc->point_max);
+
+    /* texture coordinates (D3D9 SDK "Texture Coordinate Processing"; the
+     * padding and count rules are Windows' per Wine test_texture_transform_flags) */
+    for (i = 0; i < 8; i++) {
+        u32 tci = s->tss[i].texcoordindex, gen = tci >> 16, set = tci & 0xffff, cnt, ttff = s->tss[i].ttff;
+        float a[4] = { 0, 0, 0, 0 }, r[4] = { 0, 0, 0, 0 }, I[3], nn;
+        int na = 3;
+        if (gen > 4) gen = 0;
+        I[0] = E[0]; I[1] = E[1]; I[2] = E[2]; norm3(I);
+        nn = dot3(n, I);
+        switch (gen) {
+        case 1: memcpy(a, n, 12); break;
+        case 2: memcpy(a, E, 12); break;
+        case 3: case 4:
+            for (k = 0; k < 3; k++) a[k] = I[k] - 2.0f * nn * (has_n ? n[k] : 0.0f);
+            if (gen == 4) {
+                float m = 2.0f * sqrtf(a[0] * a[0] + a[1] * a[1] + (a[2] - 1) * (a[2] - 1));
+                a[0] = a[0] / m + 0.5f; a[1] = a[1] / m + 0.5f; a[2] = 0.0f;
+            }
+            break;
+        default:
+            na = ref_tc_dims(sc, set);
+            if (!na) continue;
+            memcpy(a, v->tc[set], (size_t)na * 4);
+            break;
+        }
+        cnt = ttff & ~(u32)FF_D3DTTFF_PROJECTED;
+        if (cnt >= 2 && cnt <= 4) {
+            float b[4] = { 0, 0, 0, 0 };
+            memcpy(b, a, (size_t)na * 4);
+            if (na < 4) b[na] = 1.0f;
+            vm4(b, &sc->tex[i], r);
+            for (k = (int)cnt; k < 4; k++) r[k] = 0.0f;
+            if ((ttff & FF_D3DTTFF_PROJECTED) && cnt < 4) r[3] = r[cnt - 1];
+        } else {
+            memcpy(r, a, (size_t)na * 4);
+            if (ttff & FF_D3DTTFF_PROJECTED) r[3] = a[na - 1];
+        }
+        memcpy(o->tc[i], r, 16);
+    }
+}
+
+/* ====================================================== reference: pixel */
+
+struct pin { float diffuse[4], specular[4], tc[8][4], fog; };
+
+static int top_args(u32 op)    /* bit0 arg1, bit1 arg2, bit2 arg0 */
+{
+    if (op == FF_D3DTOP_SELECTARG1) return 1;
+    if (op == FF_D3DTOP_SELECTARG2) return 2;
+    if (op == FF_D3DTOP_MULTIPLYADD || op == FF_D3DTOP_LERP) return 7;
+    if (op >= FF_D3DTOP_MODULATE && op <= FF_D3DTOP_LERP) return 3;
+    return 0;
+}
+
+static int uses_tex(u32 op, u32 a0, u32 a1, u32 a2)
+{
+    int m = top_args(op);
+    if (op == FF_D3DTOP_BLENDTEXTUREALPHA || op == FF_D3DTOP_BLENDTEXTUREALPHAPM ||
+        op == FF_D3DTOP_BUMPENVMAP || op == FF_D3DTOP_BUMPENVMAPLUMINANCE) return 1;
+    return ((m & 4) && (a0 & 15) == 2) || ((m & 1) && (a1 & 15) == 2) || ((m & 2) && (a2 & 15) == 2);
+}
+
+struct pstate {
+    const struct scene *sc;
+    const struct pin *in;
+    float cur[4], temp[4], tex[9][4];
+    int sampled[9];
+};
+
+static void ref_sample(struct pstate *p, int i, int bump_prev)
+{
+    const struct scene *sc = p->sc;
+    float c[4], co[3];
+    int proj, tgt = sc->s.tex_target[i];
+    memcpy(c, p->in->tc[i], 16);
+    proj = (sc->s.tss[i].ttff & FF_D3DTTFF_PROJECTED) && tgt != IR_TEX_CUBE;
+    co[0] = c[0]; co[1] = c[1]; co[2] = c[2];
+    if (proj) { co[0] /= c[3]; co[1] /= c[3]; co[2] /= c[3]; }
+    if (bump_prev) {
+        /* u += du*M00 + dv*M10, v += du*M01 + dv*M11 on the divided coordinate */
+        const float *m = sc->bumpmat[i - 1], *d = p->tex[i - 1];
+        co[0] += d[0] * m[0] + d[1] * m[2];
+        co[1] += d[0] * m[1] + d[1] * m[3];
+    }
+    sh_tex_sample(&sc->texture[i], co, p->tex[i]);
+    if (bump_prev == 2) {
+        float f = sat(p->tex[i - 1][2] * sc->lscale[i - 1] + sc->loffset[i - 1]);
+        int k;
+        for (k = 0; k < 4; k++) p->tex[i][k] *= f;
+    }
+    p->sampled[i] = 1;
+}
+
+static void ref_arg(struct pstate *p, int i, u32 a, float out[4])
+{
+    const float *s;
+    float t[4];
+    int k;
+    switch (a & 15) {
+    case FF_D3DTA_DIFFUSE: s = p->in->diffuse; break;
+    case FF_D3DTA_TEXTURE: if (p->sampled[i]) s = p->tex[i]; else { set4(t, 0, 0, 0, 1); s = t; } break;
+    case FF_D3DTA_TFACTOR: s = p->sc->tfactor; break;
+    case FF_D3DTA_SPECULAR: s = p->in->specular; break;
+    case FF_D3DTA_TEMP: s = p->temp; break;
+    case FF_D3DTA_CONSTANT: s = p->sc->tss_const[i]; break;
+    default: s = p->cur; break;
+    }
+    memcpy(out, s, 16);
+    if (a & FF_D3DTA_ALPHAREPLICATE) out[0] = out[1] = out[2] = out[3];
+    if (a & FF_D3DTA_COMPLEMENT) for (k = 0; k < 4; k++) out[k] = 1.0f - out[k];
+}
+
+/* D3D9 SDK D3DTEXTUREOP, per component c */
+static float ref_top(struct pstate *p, int i, u32 op, int c, const float *a0, const float *a1, const float *a2)
+{
+    const float *tex = p->sampled[i] ? p->tex[i] : NULL;
+    float ta = tex ? tex[3] : 1.0f, r;
+    switch (op) {
+    case FF_D3DTOP_SELECTARG1: r = a1[c]; break;
+    case FF_D3DTOP_SELECTARG2: r = a2[c]; break;
+    case FF_D3DTOP_MODULATE: r = a1[c] * a2[c]; break;
+    case FF_D3DTOP_MODULATE2X: r = 2 * a1[c] * a2[c]; break;
+    case FF_D3DTOP_MODULATE4X: r = 4 * a1[c] * a2[c]; break;
+    case FF_D3DTOP_ADD: r = a1[c] + a2[c]; break;
+    case FF_D3DTOP_ADDSIGNED: r = a1[c] + a2[c] - 0.5f; break;
+    case FF_D3DTOP_ADDSIGNED2X: r = 2 * (a1[c] + a2[c] - 0.5f); break;
+    case FF_D3DTOP_SUBTRACT: r = a1[c] - a2[c]; break;
+    case FF_D3DTOP_ADDSMOOTH: r = a1[c] + a2[c] - a1[c] * a2[c]; break;
+    case FF_D3DTOP_BLENDDIFFUSEALPHA: { float al = p->in->diffuse[3]; r = a1[c] * al + a2[c] * (1 - al); break; }
+    case FF_D3DTOP_BLENDTEXTUREALPHA: r = a1[c] * ta + a2[c] * (1 - ta); break;
+    case FF_D3DTOP_BLENDFACTORALPHA: { float al = p->sc->tfactor[3]; r = a1[c] * al + a2[c] * (1 - al); break; }
+    case FF_D3DTOP_BLENDTEXTUREALPHAPM: r = a1[c] + a2[c] * (1 - ta); break;
+    case FF_D3DTOP_BLENDCURRENTALPHA: { float al = p->cur[3]; r = a1[c] * al + a2[c] * (1 - al); break; }
+    case FF_D3DTOP_PREMODULATE: r = a1[c] * (p->sampled[i + 1] ? p->tex[i + 1][c] : (c == 3 ? 1.0f : 0.0f)); break;
+    case FF_D3DTOP_MODULATEALPHA_ADDCOLOR: r = a1[c] + a1[3] * a2[c]; break;
+    case FF_D3DTOP_MODULATECOLOR_ADDALPHA: r = a1[c] * a2[c] + a1[3]; break;
+    case FF_D3DTOP_MODULATEINVALPHA_ADDCOLOR: r = (1 - a1[3]) * a2[c] + a1[c]; break;
+    case FF_D3DTOP_MODULATEINVCOLOR_ADDALPHA: r = (1 - a1[c]) * a2[c] + a1[3]; break;
+    case FF_D3DTOP_DOTPRODUCT3:
+        r = 4 * ((a1[0] - .5f) * (a2[0] - .5f) + (a1[1] - .5f) * (a2[1] - .5f) + (a1[2] - .5f) * (a2[2] - .5f));
+        break;
+    case FF_D3DTOP_MULTIPLYADD: r = a1[c] * a2[c] + a0[c]; break;
+    case FF_D3DTOP_LERP: r = a0[c] * a1[c] + (1 - a0[c]) * a2[c]; break;
+    default: r = 0; break;
+    }
+    return sat(r);
+}
+
+static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
+{
+    const struct ff_d3d_state *s = &sc->s;
+    struct pstate p;
+    int i, n, k;
+    memset(&p, 0, sizeof p);
+    p.sc = sc; p.in = in;
+    memcpy(p.cur, in->diffuse, 16);
+    /* the cascade ends at the first disabled colour op */
+    for (n = 0; n < 8; n++) if (s->tss[n].colorop < 2 || s->tss[n].colorop > 26) break;
+    /* which stages sample: an op (colour, or alpha unless DOTPRODUCT3/bump own the stage) reads the texture */
+    for (i = 0; i < n; i++) {
+        const struct ff_tss *t = &s->tss[i];
+        int need = uses_tex(t->colorop, t->colorarg0, t->colorarg1, t->colorarg2);
+        if (t->colorop != FF_D3DTOP_DOTPRODUCT3 && t->colorop != FF_D3DTOP_BUMPENVMAP &&
+            t->colorop != FF_D3DTOP_BUMPENVMAPLUMINANCE && t->alphaop >= 2 && t->alphaop <= 26 &&
+            t->alphaop != FF_D3DTOP_BUMPENVMAP && t->alphaop != FF_D3DTOP_BUMPENVMAPLUMINANCE &&
+            t->alphaop != FF_D3DTOP_PREMODULATE)
+            need |= uses_tex(t->alphaop, t->alphaarg0, t->alphaarg1, t->alphaarg2);
+        if (i > 0 && s->tss[i - 1].colorop == FF_D3DTOP_PREMODULATE) need = 1;
+        if (need && s->tex_target[i]) {
+            /* a bump stage without a texture was turned into SELECTARG1 */
+            u32 pop = i > 0 && s->tex_target[i - 1] ? s->tss[i - 1].colorop : 0;
+            ref_sample(&p, i, pop == FF_D3DTOP_BUMPENVMAP ? 1 : pop == FF_D3DTOP_BUMPENVMAPLUMINANCE ? 2 : 0);
+        }
+    }
+    for (i = 0; i < n; i++) {
+        const struct ff_tss *t = &s->tss[i];
+        u32 cop = t->colorop, aop = t->alphaop;
+        u32 c0 = t->colorarg0, c1 = t->colorarg1, c2 = t->colorarg2, x0 = t->alphaarg0, x1 = t->alphaarg1, x2 = t->alphaarg2;
+        float A0[4], A1[4], A2[4], B0[4], B1[4], B2[4], res[4];
+        float *dst = (t->resultarg & 15) == FF_D3DTA_TEMP ? p.temp : p.cur;
+        int has_tex = s->tex_target[i] != 0;
+        /* an op reading a missing texture is SELECTARG1(CURRENT) (Wine is_invalid_op) */
+        if (!has_tex && uses_tex(cop, c0, c1, c2)) { cop = FF_D3DTOP_SELECTARG1; c1 = FF_D3DTA_CURRENT; }
+        if (cop == FF_D3DTOP_BUMPENVMAP || cop == FF_D3DTOP_BUMPENVMAPLUMINANCE) continue;
+        if (cop == FF_D3DTOP_DOTPRODUCT3) { aop = cop; x0 = c0; x1 = c1; x2 = c2; }
+        if (aop < 1 || aop > 26 || aop == FF_D3DTOP_BUMPENVMAP || aop == FF_D3DTOP_BUMPENVMAPLUMINANCE ||
+            aop == FF_D3DTOP_PREMODULATE) aop = FF_D3DTOP_DISABLE;
+        if (aop != FF_D3DTOP_DISABLE && !has_tex && uses_tex(aop, x0, x1, x2)) { aop = FF_D3DTOP_SELECTARG1; x1 = FF_D3DTA_CURRENT; }
+#define SELA(a) (((a) & 15) > 6 ? (((a) & 0x30) | 1) : (a))
+        ref_arg(&p, i, SELA(c0), A0); ref_arg(&p, i, SELA(c1), A1); ref_arg(&p, i, SELA(c2), A2);
+        ref_arg(&p, i, SELA(x0), B0); ref_arg(&p, i, SELA(x1), B1); ref_arg(&p, i, SELA(x2), B2);
+#undef SELA
+        for (k = 0; k < 3; k++) res[k] = ref_top(&p, i, cop, k, A0, A1, A2);
+        if (aop != FF_D3DTOP_DISABLE) {
+            /* the alpha pipeline sees the arguments' alpha */
+            float b0[4], b1[4], b2[4];
+            for (k = 0; k < 4; k++) { b0[k] = B0[3]; b1[k] = B1[3]; b2[k] = B2[3]; }
+            if (aop == FF_D3DTOP_DOTPRODUCT3) res[3] = ref_top(&p, i, aop, 3, B0, B1, B2);
+            else res[3] = ref_top(&p, i, aop, 3, b0, b1, b2);
+        }
+        for (k = 0; k < 3; k++) dst[k] = res[k];
+        if (aop != FF_D3DTOP_DISABLE) dst[3] = res[3];
+    }
+    memcpy(out, p.cur, 16);
+    if (s->specular_enable) for (k = 0; k < 3; k++) out[k] = sat(out[k] + in->specular[k]);
+    if (s->fog_enable) {
+        float f, d = in->fog;
+        if (s->fog_table_mode == FF_D3DFOG_LINEAR) f = (sc->fog_end - d) / (sc->fog_end - sc->fog_start);
+        else if (s->fog_table_mode == FF_D3DFOG_EXP) f = expf(-d * sc->fog_density);
+        else if (s->fog_table_mode == FF_D3DFOG_EXP2) f = expf(-(d * sc->fog_density) * (d * sc->fog_density));
+        else if (s->vs_is_ff || s->vs_writes_fog) f = in->fog;
+        else f = in->specular[3];
+        f = sat(f);
+        for (k = 0; k < 3; k++) out[k] = f * out[k] + (1 - f) * sc->fog_color[k];
+    }
+}
+
+/* ============================================ path under test: IR + interp */
+
+struct progs {
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    struct sh_ir_module vs, ps;
+    int have_vs, have_ps;
+};
+
+static int build(const struct scene *sc, struct progs *p)
+{
+    struct sh_diag d;
+    u8 order[8];
+    int r;
+    memset(p, 0, sizeof *p);
+    ff_build_keys(&sc->s, &p->vk, &p->pk, order);
+    fill_consts(sc, order, (u32)p->vk.nlights_dir + p->vk.nlights_point + p->vk.nlights_spot);
+    r = sh_build_ffvs(&p->vk, &p->vs, &d);
+    if (r) { printf("  ffvs: %s\n", d.msg); return r; }
+    p->have_vs = 1;
+    r = sh_build_ffps(&p->pk, &p->ps, &d);
+    if (r) { printf("  ffps: %s\n", d.msg); return r; }
+    p->have_ps = 1;
+    return 0;
+}
+
+static void unbuild(struct progs *p)
+{
+    if (p->have_vs) ir_module_fini(&p->vs);
+    if (p->have_ps) ir_module_fini(&p->ps);
+    p->have_vs = p->have_ps = 0;
+}
+
+static int run_vs(const struct scene *sc, const struct progs *p, const struct vin *v, struct vout *o)
+{
+    struct sh_interp_io io;
+    struct sh_diag d;
+    const struct sh_ir_module *m = &p->vs;
+    u32 i;
+    int r;
+    sh_interp_io_init(&io);
+    io.fconst = (const float (*)[4])VSC;
+    io.nfconst = FFVS_CONST_COUNT;
+    for (i = 0; i < m->ninput; i++) {
+        const struct ir_io *s = &m->inputs[i];
+        float *x = io.inputs[i];
+        set4(x, 0, 0, 0, 1);                   /* vertex fetch defaults */
+        switch (s->usage) {
+        case IR_SEM_POSITION:
+            if (s->usage_index == 0) memcpy(x, v->pos, 16);
+            else { memcpy(x, v->pos1, 12); x[3] = 1; }
+            break;
+        case IR_SEM_POSITIONT: memcpy(x, v->pos, 16); break;
+        case IR_SEM_NORMAL: memcpy(x, s->usage_index ? v->normal1 : v->normal, 12); x[3] = 1; break;
+        case IR_SEM_BLENDWEIGHT: memcpy(x, v->weights, 16); break;
+        case IR_SEM_BLENDINDICES: memcpy(x, v->indices, 16); break;
+        case IR_SEM_COLOR: memcpy(x, s->usage_index ? v->specular : v->diffuse, 16); break;
+        case IR_SEM_PSIZE: x[0] = v->psize; break;
+        case IR_SEM_TEXCOORD: {
+            /* components beyond the declared ones come from fetch as (0, 0, 0, 1) */
+            u32 dims = s->usage_index < 8 ? sc->s.decl_tc_dims[s->usage_index] : 0, k;
+            for (k = 0; k < 4; k++) x[k] = k < dims ? v->tc[s->usage_index][k] : (k == 3 ? 1.0f : 0.0f);
+            break;
+        }
+        default: break;
+        }
+    }
+    r = sh_interp_run(m, &io, &d);
+    if (r) { printf("  interp vs: %s\n", d.msg); return r; }
+    memset(o, 0, sizeof *o);
+    for (i = 0; i < m->noutput; i++) {
+        const struct ir_io *s = &m->outputs[i];
+        const float *x = io.outputs[i];
+        switch (s->usage) {
+        case IR_SEM_POSITION: memcpy(o->pos, x, 16); break;
+        case IR_SEM_COLOR: memcpy(s->usage_index ? o->specular : o->diffuse, x, 16); break;
+        case IR_SEM_FOG: o->fog = x[0]; break;
+        case IR_SEM_PSIZE: o->psize = x[0]; break;
+        case IR_SEM_TEXCOORD: memcpy(o->tc[s->usage_index], x, 16); break;
+        default: break;
+        }
+    }
+    return 0;
+}
+
+static int run_ps(const struct scene *sc, const struct progs *p, const struct pin *in, float out[4])
+{
+    struct sh_interp_io io;
+    struct sh_diag d;
+    const struct sh_ir_module *m = &p->ps;
+    u32 i;
+    int r, oc;
+    sh_interp_io_init(&io);
+    io.fconst = (const float (*)[4])PSC;
+    io.nfconst = FFPS_CONST_COUNT;
+    memcpy(io.bumpenv, BUMPENV, sizeof BUMPENV);
+    for (i = 0; i < 8; i++) io.tex[i] = &sc->texture[i];
+    for (i = 0; i < m->ninput; i++) {
+        const struct ir_io *s = &m->inputs[i];
+        float *x = io.inputs[i];
+        switch (s->usage) {
+        case IR_SEM_COLOR: memcpy(x, s->usage_index ? in->specular : in->diffuse, 16); break;
+        case IR_SEM_TEXCOORD: memcpy(x, in->tc[s->usage_index], 16); break;
+        case IR_SEM_FOG: set4(x, in->fog, 0, 0, 0); break;
+        default: break;
+        }
+    }
+    r = sh_interp_run(m, &io, &d);
+    if (r) { printf("  interp ps: %s\n", d.msg); return r; }
+    oc = ir_find_output(m, IR_SEM_COLOR, 0);
+    if (oc < 0) return -1;
+    memcpy(out, io.outputs[oc], 16);
+    return 0;
+}
+
+static void vout_to_pin(const struct vout *o, struct pin *p)
+{
+    memcpy(p->diffuse, o->diffuse, 16);
+    memcpy(p->specular, o->specular, 16);
+    memcpy(p->tc, o->tc, sizeof p->tc);
+    p->fog = o->fog;
+}
+
+static int close4(const float *a, const float *b, float tol)
+{
+    int k;
+    for (k = 0; k < 4; k++) if (!sh_float_close(a[k], b[k], tol)) return 0;
+    return 1;
+}
+
+#define V4 "(%.6g %.6g %.6g %.6g)"
+#define A4(v) (double)(v)[0], (double)(v)[1], (double)(v)[2], (double)(v)[3]
+
+/* Full comparison of one vertex through VS and PS against the reference. */
+static int compare(const char *what, const struct scene *sc, const struct vin *v, float tol)
+{
+    struct progs p;
+    struct vout ro, go;
+    struct pin rin, gin;
+    float rc[4], gc[4];
+    int ok = 1, i;
+    if (build(sc, &p)) { CHECK(0, "%s: build failed", what); unbuild(&p); return 0; }
+    ref_vs(sc, v, &ro);
+    if (run_vs(sc, &p, v, &go)) { CHECK(0, "%s: vs run failed", what); unbuild(&p); return 0; }
+#define CMP(cond, ...) do { checks++; if (!(cond)) { if (ok) printf("FAIL %s:\n", what); printf("    "); printf(__VA_ARGS__); printf("\n"); ok = 0; } } while (0)
+    CMP(close4(ro.pos, go.pos, tol), "position ref " V4 " got " V4, A4(ro.pos), A4(go.pos));
+    CMP(close4(ro.diffuse, go.diffuse, tol), "diffuse ref " V4 " got " V4, A4(ro.diffuse), A4(go.diffuse));
+    CMP(close4(ro.specular, go.specular, tol), "specular ref " V4 " got " V4, A4(ro.specular), A4(go.specular));
+    if (p.vk.fog) CMP(sh_float_close(ro.fog, go.fog, tol), "fog ref %.6g got %.6g", (double)ro.fog, (double)go.fog);
+    if (p.vk.point_size) CMP(sh_float_close(ro.psize, go.psize, tol), "psize ref %.6g got %.6g", (double)ro.psize, (double)go.psize);
+    for (i = 0; i < 8; i++)
+        if (p.vk.tc_out_mask & (1u << i))
+            CMP(close4(ro.tc[i], go.tc[i], tol), "tc%d ref " V4 " got " V4, i, A4(ro.tc[i]), A4(go.tc[i]));
+    if (sc->s.ps_is_ff) {
+        vout_to_pin(&ro, &rin);
+        vout_to_pin(&go, &gin);
+        ref_ps(sc, &rin, rc);
+        if (run_ps(sc, &p, &gin, gc)) CMP(0, "ps run failed");
+        else CMP(close4(rc, gc, tol), "colour ref " V4 " got " V4, A4(rc), A4(gc));
+    }
+#undef CMP
+    if (!ok && getenv("FF_DEBUG")) {
+        const struct ff_d3d_state *st = &sc->s;
+        int i2;
+        printf("    decl %#x light %u spec %u fog %u/%u/%u nl %u ps_ff %u\n", st->decl, st->lighting, st->specular_enable,
+               st->fog_enable, st->fog_table_mode, st->fog_vertex_mode, st->nlights, st->ps_is_ff);
+        for (i2 = 0; i2 < 8; i2++)
+            printf("    st%d tex %u c %u(%#x %#x %#x) a %u(%#x %#x %#x) res %u tci %#x ttff %#x dims %u\n", i2, st->tex_target[i2],
+                   st->tss[i2].colorop, st->tss[i2].colorarg0, st->tss[i2].colorarg1, st->tss[i2].colorarg2,
+                   st->tss[i2].alphaop, st->tss[i2].alphaarg0, st->tss[i2].alphaarg1, st->tss[i2].alphaarg2,
+                   st->tss[i2].resultarg, st->tss[i2].texcoordindex, st->tss[i2].ttff, st->decl_tc_dims[i2]);
+    }
+    if (!ok) fails++;
+    unbuild(&p);
+    return ok;
+}
+
+/* ============================================================ textures */
+
+static float TEXELS[8][4 * 4 * 6 * 4];
+static u32 rng = 2463534242u;
+static u32 rnd(u32 n) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng % n; }
+static float frnd(float lo, float hi) { return lo + (hi - lo) * (float)rnd(1000001) / 1000000.0f; }
+
+static void make_tex(struct scene *sc, int i, u32 target, int is_signed)
+{
+    struct sh_texture *t = &sc->texture[i];
+    u32 k, n = 4 * 4 * (target == IR_TEX_CUBE ? 6 : target == IR_TEX_3D ? 4 : 1);
+    for (k = 0; k < n * 4; k++) TEXELS[i][k] = is_signed ? frnd(-1, 1) : frnd(0, 1);
+    memset(t, 0, sizeof *t);
+    t->target = target;
+    t->width = t->height = 4;
+    t->depth = target == IR_TEX_3D ? 4 : 1;
+    t->texels = TEXELS[i];
+    t->filter = SH_FILTER_LINEAR;
+    sc->s.tex_target[i] = (u8)target;
+}
+
+static void const_tex(struct scene *sc, int i, u32 argbv)
+{
+    struct sh_texture *t = &sc->texture[i];
+    argb(TEXELS[i], argbv);
+    memset(t, 0, sizeof *t);
+    t->target = IR_TEX_2D; t->width = t->height = 1; t->texels = TEXELS[i];
+    sc->s.tex_target[i] = IR_TEX_2D;
+}
+
+/* ======================================== Windows results (Wine visual.c) */
+
+/* test_specular_lighting: 5x5 grid of vertices in [-1,1]^2 at z = 1, normal
+ * (0,0,-1), identity transforms, material specular 1 and the given power.
+ * The sampled pixels are at grid vertices, so the colour is the vertex colour. */
+static void test_windows_specular(void)
+{
+    static const struct { int type; int local; float power; u32 c[9]; } t[] = {
+        { 3, 0, 30, { 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff } },
+        { 3, 1, 30, { 0x3c3c3c, 0x717171, 0x3c3c3c, 0x717171, 0xffffff, 0x717171, 0x3c3c3c, 0x717171, 0x3c3c3c } },
+        { 1, 0, 30, { 0x282828, 0x5a5a5a, 0x282828, 0x5a5a5a, 0xffffff, 0x5a5a5a, 0x282828, 0x5a5a5a, 0x282828 } },
+        { 1, 1, 30, { 0x000000, 0x070707, 0x000000, 0x070707, 0xffffff, 0x070707, 0x000000, 0x070707, 0x000000 } },
+        { 2, 0, 30, { 0x000000, 0x141414, 0x000000, 0x141414, 0xffffff, 0x141414, 0x000000, 0x141414, 0x000000 } },
+        { 2, 1, 30, { 0x000000, 0x020202, 0x000000, 0x020202, 0xffffff, 0x020202, 0x000000, 0x020202, 0x000000 } },
+        { 4, 0, 30, { 0x000000, 0x5a5a5a, 0x000000, 0x5a5a5a, 0xffffff, 0x5a5a5a, 0x000000, 0x5a5a5a, 0x000000 } },
+        { 5, 1, 0,  { 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000 } },
+        { 3, 0, 0,  { 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff } },
+        { 3, 1, 0,  { 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff } },
+        { 1, 0, 0,  { 0xaaaaaa, 0xcccccc, 0xaaaaaa, 0xcccccc, 0xffffff, 0xcccccc, 0xaaaaaa, 0xcccccc, 0xaaaaaa } },
+        { 1, 1, 0,  { 0xaaaaaa, 0xcccccc, 0xaaaaaa, 0xcccccc, 0xffffff, 0xcccccc, 0xaaaaaa, 0xcccccc, 0xaaaaaa } },
+        { 2, 0, 0,  { 0x000000, 0x2e2e2e, 0x000000, 0x2e2e2e, 0xffffff, 0x2e2e2e, 0x000000, 0x2e2e2e, 0x000000 } },
+        { 2, 1, 0,  { 0x000000, 0x2e2e2e, 0x000000, 0x2e2e2e, 0xffffff, 0x2e2e2e, 0x000000, 0x2e2e2e, 0x000000 } },
+        { 4, 0, 0,  { 0x000000, 0xcccccc, 0x000000, 0xcccccc, 0xffffff, 0xcccccc, 0x000000, 0xcccccc, 0x000000 } },
+    };
+    static const int px[3] = { 160, 320, 480 }, py[3] = { 120, 240, 360 };
+    u32 i, j, worst = 0;
+    for (i = 0; i < NV_ARRAY_SIZE(t); i++) {
+        struct scene sc;
+        struct progs p;
+        struct light *l = &sc.lights[0];
+        scene_init(&sc);
+        sc.s.decl = FF_DECL_NORMAL;
+        sc.s.specular_enable = 1;
+        sc.s.local_viewer = (u32)t[i].local;
+        sc.s.nlights = 1;
+        sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = FF_D3DTA_DIFFUSE;  /* no texture */
+        set4(sc.mat_specular, 1, 1, 1, 1);
+        sc.power = t[i].power;
+        memset(l, 0, sizeof *l);
+        set4(l->specular, 1, 1, 1, 0);
+        l->range = 100.0f; l->att0 = 0; l->att1 = 0; l->att2 = 1;
+        switch (t[i].type) {
+        case 3: l->type = 3; l->dir[2] = 1; break;                          /* directional */
+        case 1: l->type = 1; break;                                         /* point at origin */
+        case 2: l->type = 2; l->dir[2] = 1; l->falloff = 1; l->theta = (float)M_PI / 12; l->phi = (float)M_PI / 3; break;
+        case 4: l->type = 1; l->range = 1.2f; break;                        /* point_range */
+        case 5: l->type = 1; l->pos[0] = -1.1f; l->pos[2] = 1.1f; break;    /* point_side */
+        }
+        sc.s.light_type[0] = l->type;
+        if (build(&sc, &p)) { CHECK(0, "specular case %u: build", i); unbuild(&p); continue; }
+        for (j = 0; j < 9; j++) {
+            struct vin v;
+            struct vout o;
+            float exp[4], c[4];
+            struct pin pin;
+            int k;
+            memset(&v, 0, sizeof v);
+            v.pos[0] = (px[j % 3] - 320) / 320.0f;          /* screen x -> ndc */
+            v.pos[1] = (240 - py[j / 3]) / 240.0f;
+            v.pos[2] = 1.0f; v.pos[3] = 1.0f;
+            v.normal[2] = -1.0f;
+            run_vs(&sc, &p, &v, &o);
+            vout_to_pin(&o, &pin);
+            run_ps(&sc, &p, &pin, c);           /* diffuse 0 + specular add */
+            argb(exp, t[i].c[j]);
+            for (k = 0; k < 3; k++) {
+                u32 diff = (u32)fabsf(c[k] * 255.0f - exp[k] * 255.0f);
+                if (diff > worst) worst = diff;
+                CHECK(fabsf(c[k] - exp[k]) <= 1.5f / 255.0f, "specular case %u point %u: got %.4f expected %.4f (Windows)",
+                      i, j, (double)c[k], (double)exp[k]);
+            }
+        }
+        unbuild(&p);
+    }
+    printf("  specular lighting: 15 Windows cases, max diff %u/255\n", worst);
+}
+
+/* test_color_vertex: global ambient white, material ambient (0,0,.5),
+ * emissive (0,0,.25); colour = Ca + Ce. Without D3DFVF_DIFFUSE the first
+ * colour in the vertex is the specular one (red). */
+static void test_windows_color_vertex(void)
+{
+    static const struct { u32 fvf_d, fvf_s, cv, amb, emi, res; } t[] = {
+        { 1, 1, 0, 1, 2, 0x0000c0 },
+        { 1, 1, 1, 1, 2, 0xffff00 }, { 1, 1, 1, 0, 2, 0x00ff80 }, { 1, 1, 1, 1, 0, 0xff0040 },
+        { 1, 1, 1, 1, 1, 0xff0000 }, { 1, 1, 1, 2, 2, 0x00ff00 },
+        { 0, 1, 1, 1, 2, 0xff0080 }, { 0, 1, 1, 1, 0, 0x0000c0 }, { 0, 1, 1, 0, 2, 0xff0080 },
+        { 1, 0, 1, 1, 2, 0xff0040 }, { 1, 0, 1, 1, 0, 0xff0040 }, { 1, 0, 1, 2, 0, 0x0000c0 },
+        { 0, 0, 1, 1, 2, 0x0000c0 },
+    };
+    u32 i;
+    for (i = 0; i < NV_ARRAY_SIZE(t); i++) {
+        struct scene sc;
+        struct progs p;
+        struct vin v;
+        struct vout o;
+        struct pin pin;
+        float c[4], e[4];
+        int k;
+        scene_init(&sc);
+        sc.s.decl = (t[i].fvf_d ? FF_DECL_DIFFUSE : 0) | (t[i].fvf_s ? FF_DECL_SPECULAR : 0);
+        sc.s.color_vertex = t[i].cv;
+        sc.s.ambient_src = t[i].amb;
+        sc.s.emissive_src = t[i].emi;
+        sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = FF_D3DTA_DIFFUSE;
+        set4(sc.ambient, 1, 1, 1, 1);
+        set4(sc.mat_ambient, 0, 0, 0.5f, 0);
+        set4(sc.mat_emissive, 0, 0, 0.25f, 0);
+        memset(&v, 0, sizeof v);
+        v.pos[3] = 1;
+        if (t[i].fvf_d) { argb(v.diffuse, 0xffff0000); argb(v.specular, 0xff00ff00); }
+        else argb(v.specular, 0xffff0000);
+        if (build(&sc, &p)) { CHECK(0, "color_vertex %u: build", i); unbuild(&p); continue; }
+        run_vs(&sc, &p, &v, &o);
+        vout_to_pin(&o, &pin);
+        run_ps(&sc, &p, &pin, c);
+        argb(e, t[i].res);
+        for (k = 0; k < 3; k++)
+            CHECK(fabsf(c[k] - e[k]) <= 1.5f / 255, "color_vertex case %u: got " V4 " expected %06x (Windows)", i, A4(c), t[i].res);
+        unbuild(&p);
+    }
+    printf("  colour vertex: %u Windows cases\n", (u32)NV_ARRAY_SIZE(t));
+}
+
+/* texop_test: arg0 diffuse 0x55ff0000, arg1 texture 0x9900ff00, arg2
+ * tfactor 0xdd333333, stage 1 disabled; rgb of the result. */
+static void test_windows_texop(void)
+{
+    static const struct { u32 op; u32 res; } t[] = {
+        { FF_D3DTOP_SELECTARG1, 0x00ff00 }, { FF_D3DTOP_SELECTARG2, 0x333333 }, { FF_D3DTOP_MODULATE, 0x003300 },
+        { FF_D3DTOP_MODULATE2X, 0x006600 }, { FF_D3DTOP_MODULATE4X, 0x00cc00 }, { FF_D3DTOP_ADD, 0x33ff33 },
+        { FF_D3DTOP_ADDSIGNED, 0x00b200 }, { FF_D3DTOP_ADDSIGNED2X, 0x00ff00 }, { FF_D3DTOP_SUBTRACT, 0x00cc00 },
+        { FF_D3DTOP_ADDSMOOTH, 0x33ff33 }, { FF_D3DTOP_BLENDDIFFUSEALPHA, 0x227722 },
+        { FF_D3DTOP_BLENDTEXTUREALPHA, 0x14ad14 }, { FF_D3DTOP_BLENDFACTORALPHA, 0x07e407 },
+        { FF_D3DTOP_BLENDTEXTUREALPHAPM, 0x14ff14 }, { FF_D3DTOP_BLENDCURRENTALPHA, 0x227722 },
+        { FF_D3DTOP_MODULATEALPHA_ADDCOLOR, 0x1fff1f }, { FF_D3DTOP_MODULATECOLOR_ADDALPHA, 0x99cc99 },
+        { FF_D3DTOP_MODULATEINVALPHA_ADDCOLOR, 0x14ff14 }, { FF_D3DTOP_MODULATEINVCOLOR_ADDALPHA, 0xcc99cc },
+        { FF_D3DTOP_DOTPRODUCT3, 0x999999 }, { FF_D3DTOP_MULTIPLYADD, 0xff3300 }, { FF_D3DTOP_LERP, 0x003333 },
+    };
+    u32 i, worst = 0;
+    for (i = 0; i < NV_ARRAY_SIZE(t); i++) {
+        struct scene sc;
+        struct vin v;
+        struct progs p;
+        struct vout o;
+        struct pin pin;
+        float c[4], e[4], r[4];
+        int k;
+        scene_init(&sc);
+        sc.s.lighting = 0;
+        sc.s.decl = FF_DECL_DIFFUSE;
+        sc.s.decl_tc_dims[0] = 2;
+        const_tex(&sc, 0, 0x9900ff00);
+        argb(sc.tfactor, 0xdd333333);
+        sc.s.tss[0].colorop = t[i].op;
+        sc.s.tss[0].colorarg0 = FF_D3DTA_DIFFUSE;
+        sc.s.tss[0].colorarg1 = FF_D3DTA_TEXTURE;
+        sc.s.tss[0].colorarg2 = FF_D3DTA_TFACTOR;
+        memset(&v, 0, sizeof v);
+        v.pos[3] = 1;
+        argb(v.diffuse, 0x55ff0000);
+        if (build(&sc, &p)) { CHECK(0, "texop %u: build", i); unbuild(&p); continue; }
+        run_vs(&sc, &p, &v, &o);
+        vout_to_pin(&o, &pin);
+        run_ps(&sc, &p, &pin, c);
+        ref_ps(&sc, &pin, r);
+        argb(e, t[i].res);
+        for (k = 0; k < 3; k++) {
+            u32 diff = (u32)(fabsf(c[k] - e[k]) * 255.0f + 0.5f);
+            if (diff > worst) worst = diff;
+            CHECK(fabsf(c[k] - e[k]) <= 1.5f / 255, "texop %u: got " V4 " Windows %06x", t[i].op, A4(c), t[i].res);
+            CHECK(fabsf(r[k] - e[k]) <= 1.5f / 255, "texop %u: reference " V4 " Windows %06x", t[i].op, A4(r), t[i].res);
+        }
+        unbuild(&p);
+    }
+    printf("  texture ops: %u Windows cases, max diff %u/255\n", (u32)NV_ARRAY_SIZE(t), worst);
+}
+
+/* fixed_function_bumpmap_test: 128x128 V8U8 bump map pointing away from the
+ * centre, bump matrix (0, .5, -.5, 0), stage 1 samples an A8R8G8B8 ramp
+ * (2x, 2y) with point filtering and clamp; then BUMPENVMAPLUMINANCE. */
+static float BUMPTEX[128 * 128 * 4], RAMPTEX[128 * 128 * 4];
+static void test_windows_bump(void)
+{
+    static const struct { int x, y; u32 c; } pts[] = {
+        { 240, 60, 0x5ea000 }, { 400, 60, 0x9ea000 }, { 80, 180, 0x5ea000 }, { 560, 180, 0x9ea000 },
+        { 80, 300, 0x5e6000 }, { 560, 300, 0x9e6000 }, { 240, 420, 0x5e6000 }, { 400, 420, 0x9e6000 },
+    };
+    static const struct { float scale, offset; u32 c; } lum[] = {
+        { 2.0f, 0.1f, 0x994c72 }, { 10.0f, 10.0f, 0xff80c0 }, { 1000.0f, -1.0f, 0xff80c0 },
+    };
+    struct scene sc;
+    struct progs p;
+    int x, y;
+    u32 i;
+    for (y = 0; y < 128; y++)
+        for (x = 0; x < 128; x++) {
+            float *b = &BUMPTEX[(y * 128 + x) * 4], *r = &RAMPTEX[(y * 128 + x) * 4];
+            float du = 0, dv = 0;
+            /* V8U8: 0x40 = 64/127, 0xc0 = -64/127 (signed bytes / 127) */
+            if (abs(x - 64) > abs(y - 64)) dv = x < 64 ? -64.0f / 127 : 64.0f / 127;
+            else du = y < 64 ? 64.0f / 127 : -64.0f / 127;
+            set4(b, du, dv, 1, 1);
+            set4(r, (x * 2) / 255.0f, (y * 2) / 255.0f, 0, 1);
+        }
+    scene_init(&sc);
+    sc.s.lighting = 0;
+    sc.s.decl_tc_dims[0] = sc.s.decl_tc_dims[1] = 2;
+    sc.s.tss[1].texcoordindex = 1;
+    sc.s.tss[0].colorop = FF_D3DTOP_BUMPENVMAP; sc.s.tss[0].colorarg1 = FF_D3DTA_TEXTURE; sc.s.tss[0].colorarg2 = FF_D3DTA_CURRENT;
+    sc.s.tss[1].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[1].colorarg1 = FF_D3DTA_TEXTURE; sc.s.tss[1].colorarg2 = FF_D3DTA_CURRENT;
+    set4(sc.bumpmat[0], 0.0f, 0.5f, -0.5f, 0.0f);
+    sc.texture[0].target = IR_TEX_2D; sc.texture[0].width = sc.texture[0].height = 128; sc.texture[0].texels = BUMPTEX;
+    sc.texture[0].address[0] = sc.texture[0].address[1] = SH_ADDR_CLAMP;
+    sc.texture[1] = sc.texture[0]; sc.texture[1].texels = RAMPTEX;
+    sc.s.tex_target[0] = sc.s.tex_target[1] = IR_TEX_2D;
+    if (build(&sc, &p)) { CHECK(0, "bump: build"); unbuild(&p); return; }
+    for (i = 0; i < NV_ARRAY_SIZE(pts); i++) {
+        struct vin v;
+        struct vout o;
+        struct pin pin;
+        float c[4], e[4], r[4], u = (pts[i].x + 0.5f) / 640.0f, vv = 1.0f - (pts[i].y + 0.5f) / 480.0f;
+        int k;
+        memset(&v, 0, sizeof v);
+        v.pos[3] = 1;
+        set4(v.tc[0], u, vv, 0, 0); set4(v.tc[1], u, vv, 0, 0);   /* the quad's interpolated coordinates */
+        run_vs(&sc, &p, &v, &o);
+        vout_to_pin(&o, &pin);
+        run_ps(&sc, &p, &pin, c);
+        ref_ps(&sc, &pin, r);
+        argb(e, pts[i].c);
+        for (k = 0; k < 3; k++) {
+            CHECK(fabsf(c[k] - e[k]) <= 4.5f / 255, "bumpenv point (%d,%d): got " V4 " Windows %06x", pts[i].x, pts[i].y, A4(c), pts[i].c);
+            CHECK(fabsf(c[k] - r[k]) <= 1e-5f, "bumpenv point (%d,%d): reference " V4 " got " V4, pts[i].x, pts[i].y, A4(r), A4(c));
+        }
+    }
+    unbuild(&p);
+
+    /* luminance: L6V5U5 texel L = 0.25, (du, dv) = 0, X8R8G8B8 0x00ff80c0 */
+    for (i = 0; i < NV_ARRAY_SIZE(lum); i++) {
+        struct vin v;
+        struct vout o;
+        struct pin pin;
+        float c[4], e[4];
+        int k;
+        static float l6[4], x8[4];
+        set4(l6, 0, 0, 0.25f, 1);
+        argb(x8, 0xffff80c0);
+        sc.s.tss[0].colorop = FF_D3DTOP_BUMPENVMAPLUMINANCE;
+        sc.lscale[0] = lum[i].scale; sc.loffset[0] = lum[i].offset;
+        sc.texture[0].width = sc.texture[0].height = 1; sc.texture[0].texels = l6;
+        sc.texture[1].width = sc.texture[1].height = 1; sc.texture[1].texels = x8;
+        if (build(&sc, &p)) { CHECK(0, "bump lum: build"); unbuild(&p); return; }
+        memset(&v, 0, sizeof v);
+        v.pos[3] = 1;
+        set4(v.tc[0], 0.5f, 0.5f, 0, 0); set4(v.tc[1], 0.5f, 0.5f, 0, 0);
+        run_vs(&sc, &p, &v, &o);
+        vout_to_pin(&o, &pin);
+        run_ps(&sc, &p, &pin, c);
+        argb(e, lum[i].c);
+        for (k = 0; k < 3; k++)
+            CHECK(fabsf(c[k] - e[k]) <= 2.5f / 255, "bumpenv luminance %u: got " V4 " Windows %06x", i, A4(c), lum[i].c);
+        unbuild(&p);
+    }
+    printf("  bump mapping: 8 + 3 Windows cases\n");
+}
+
+/* test_fog: 4 triangles each with constant z, w and specular alpha; fog
+ * start 0, end 10, density 1; view _33 = 3, _44 = 2; projection identity,
+ * _44 = 1.01 unless "ortho". Expected value is the fog amount 1 - f. */
+static void test_windows_fog(void)
+{
+    static const float vz[4] = { 0.2f, 0.2f, 0.5f, 0.5f }, vw[4] = { 0.5f, 0.9f, 0.5f, 0.9f };
+    static const u32 vspec[4] = { 0xc0000000, 0x40000000, 0x40000000, 0x40000000 };
+    static const u32 modes[4] = { FF_D3DFOG_NONE, FF_D3DFOG_LINEAR, FF_D3DFOG_EXP, FF_D3DFOG_EXP2 };
+    u32 pm, vm, rhw, ortho, i, n = 0;
+    for (pm = 0; pm < 4; pm++)
+        for (vm = 0; vm < 4; vm++)
+            for (rhw = 0; rhw < 2; rhw++)
+                for (ortho = 0; ortho < 2; ortho++) {
+                    struct scene sc;
+                    struct progs p;
+                    scene_init(&sc);
+                    sc.s.lighting = 0;
+                    sc.s.fog_enable = 1;
+                    sc.s.fog_vertex_mode = modes[vm];
+                    sc.s.fog_table_mode = modes[pm];
+                    sc.s.decl = FF_DECL_DIFFUSE | FF_DECL_SPECULAR | (rhw ? FF_DECL_XYZRHW : 0);
+                    sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = FF_D3DTA_DIFFUSE;
+                    sc.fog_start = 0; sc.fog_end = 10; sc.fog_density = 1;
+                    set4(sc.fog_color, 0, 1, 1, 1);
+                    sc.proj.m[15] = ortho ? 1.0f : 1.01f;
+                    sc.view.m[10] = 3.0f; sc.view.m[15] = 2.0f;
+                    if (build(&sc, &p)) { CHECK(0, "fog: build"); unbuild(&p); continue; }
+                    for (i = 0; i < 4; i++) {
+                        struct vin v;
+                        struct vout o;
+                        struct pin pin;
+                        float c[4], src, expect;
+                        memset(&v, 0, sizeof v);
+                        set4(v.pos, rhw ? 320.0f : 0.0f, rhw ? 240.0f : 0.0f, vz[i], vw[i]);
+                        argb(v.diffuse, 0xff0000ff);
+                        argb(v.specular, vspec[i]);
+                        if (modes[pm] == FF_D3DFOG_NONE) src = vz[i] * 3.0f;
+                        else if (!ortho) src = rhw ? 1.0f / vw[i] : 1.01f * 2.0f;
+                        else src = rhw ? vz[i] : vz[i] * 3.0f;          /* NVIDIA: vertex output z */
+                        {
+                            u32 mode = modes[pm] != FF_D3DFOG_NONE ? modes[pm] : modes[vm];
+                            if (modes[pm] == FF_D3DFOG_NONE && (modes[vm] == FF_D3DFOG_NONE || rhw))
+                                expect = 1.0f - ((vspec[i] >> 24) / 255.0f);
+                            else if (mode == FF_D3DFOG_LINEAR) expect = src / 10.0f;
+                            else if (mode == FF_D3DFOG_EXP) expect = 1.0f - expf(-src);
+                            else expect = 1.0f - expf(-src * src);
+                        }
+                        run_vs(&sc, &p, &v, &o);
+                        vout_to_pin(&o, &pin);
+                        run_ps(&sc, &p, &pin, c);
+                        /* colour = f * blue + (1 - f) * (0, 1, 1): green = 1 - f */
+                        CHECK(fabsf(c[1] - expect) <= 1e-4f && fabsf(c[0]) <= 1e-6f && fabsf(c[2] - 1) <= 1e-6f,
+                              "fog table %u vertex %u rhw %u ortho %u tri %u: green %.5f, Windows %.5f",
+                              modes[pm], modes[vm], rhw, ortho, i, (double)c[1], (double)expect);
+                        n++;
+                    }
+                    unbuild(&p);
+                }
+    printf("  fog: %u Windows cases (table x vertex mode x RHW x ortho)\n", n);
+}
+
+/* test_generated_texcoords: triangle, world = view = translate (.2, .2, 0),
+ * read back the saturated texcoord (ps_1_1 texcoord) at the screen centre. */
+static void test_windows_texgen(void)
+{
+    static const struct { u32 tci, c; } t[] = {
+        { FF_D3DTSS_TCI_CAMERASPACEPOSITION, 0x00001a }, { FF_D3DTSS_TCI_CAMERASPACENORMAL, 0xcc00b2 },
+        { FF_D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR, 0x00000f }, { FF_D3DTSS_TCI_SPHEREMAP, 0x836900 },
+    };
+    static const float tri[3][3] = { { 2, -2, 0.1f }, { -2, -2, 0.1f }, { 0, 2, 0.1f } };
+    u32 i, j, k;
+    for (i = 0; i < NV_ARRAY_SIZE(t); i++) {
+        struct scene sc;
+        struct progs p;
+        float b[3], acc[4] = { 0, 0, 0, 0 }, e[4], cam[3][2], det;
+        scene_init(&sc);
+        sc.s.lighting = 0;
+        sc.s.decl = FF_DECL_NORMAL;
+        sc.s.ps_is_ff = 0;                       /* a ps_1_1 shader reads t0 */
+        sc.s.tss[0].texcoordindex = t[i].tci;
+        sc.world[0].m[12] = sc.world[0].m[13] = 0.2f;
+        sc.view = sc.world[0];
+        if (build(&sc, &p)) { CHECK(0, "texgen: build"); unbuild(&p); continue; }
+        /* barycentrics of the screen centre (clip xy = 0; projection identity) */
+        for (j = 0; j < 3; j++) { cam[j][0] = tri[j][0] + 0.4f; cam[j][1] = tri[j][1] + 0.4f; }
+        det = (cam[1][1] - cam[2][1]) * (cam[0][0] - cam[2][0]) + (cam[2][0] - cam[1][0]) * (cam[0][1] - cam[2][1]);
+        b[0] = ((cam[1][1] - cam[2][1]) * (0 - cam[2][0]) + (cam[2][0] - cam[1][0]) * (0 - cam[2][1])) / det;
+        b[1] = ((cam[2][1] - cam[0][1]) * (0 - cam[2][0]) + (cam[0][0] - cam[2][0]) * (0 - cam[2][1])) / det;
+        b[2] = 1 - b[0] - b[1];
+        for (j = 0; j < 3; j++) {
+            struct vin v;
+            struct vout o;
+            memset(&v, 0, sizeof v);
+            set4(v.pos, tri[j][0], tri[j][1], tri[j][2], 1);
+            v.normal[0] = 0.8f; v.normal[2] = 0.7f;
+            run_vs(&sc, &p, &v, &o);
+            for (k = 0; k < 4; k++) acc[k] += b[j] * o.tc[0][k];
+        }
+        argb(e, t[i].c);
+        for (k = 0; k < 3; k++)
+            CHECK(fabsf(sat(acc[k]) - e[k]) <= 1.5f / 255, "texgen %#x: got " V4 " Windows %06x", t[i].tci, A4(acc), t[i].c);
+        unbuild(&p);
+    }
+    printf("  generated texcoords: 4 Windows cases\n");
+}
+
+/* test_texture_transform_flags, FFP and FFP+CAMERASPACENORMAL vertex
+ * modes with a ps_2_0 shader that outputs t0: the swapped identity matrix
+ * reverses the components. Expected values as recorded from Windows. */
+static void test_windows_ttff(void)
+{
+    static const u32 flags[] = { 0, 1, 2, 3, 4, 0x100, 0x101, 0x102, 0x103, 0x104, 0xffffffffu & ~0x100u, 0xffffffffu, 0xffffff03u };
+    static const float tc[4] = { 0.8f, 0.2f, 0.4f, 0.5f }, nrm[3] = { 0.1f, 0.3f, 0.6f };
+    u32 cnt, mode, i, n = 0;
+    for (cnt = 1; cnt <= 4; cnt++)
+        for (mode = 0; mode < 2; mode++)
+            for (i = 0; i < NV_ARRAY_SIZE(flags); i++) {
+                struct scene sc;
+                struct progs p;
+                struct vin v;
+                struct vout o;
+                float expect[4] = { 0, 0, 0, 0 };
+                u32 f = flags[i], c = f & ~0x100u, k;
+                scene_init(&sc);
+                sc.s.lighting = 0;
+                sc.s.decl = FF_DECL_NORMAL;
+                sc.s.decl_tc_dims[0] = (u8)cnt;
+                sc.s.ps_is_ff = 0;
+                sc.s.tss[0].ttff = f;
+                sc.s.tss[0].texcoordindex = mode ? FF_D3DTSS_TCI_CAMERASPACENORMAL : 0;
+                memset(&sc.tex[0], 0, sizeof sc.tex[0]);
+                sc.tex[0].m[3] = sc.tex[0].m[6] = sc.tex[0].m[9] = sc.tex[0].m[12] = 1.0f;
+                if (c >= 2 && c <= 4) {
+                    float attr[4] = { 0, 0, 0, 0 };
+                    u32 na = mode ? 3 : cnt;
+                    memcpy(attr, mode ? nrm : tc, na * sizeof(float));
+                    if (na < 4) attr[na] = 1.0f;
+                    for (k = 0; k < c; k++) expect[k] = attr[3 - k];
+                    if (f == 0x102) expect[3] = expect[1];
+                    else if (f == 0x103) expect[3] = expect[2];
+                } else {
+                    memcpy(expect, mode ? nrm : tc, (mode ? 3 : cnt) * sizeof(float));
+                    if (f & 0x100) expect[3] = mode ? nrm[2] : tc[cnt - 1];
+                }
+                if (build(&sc, &p)) { CHECK(0, "ttff: build"); unbuild(&p); continue; }
+                memset(&v, 0, sizeof v);
+                set4(v.pos, 0, 0, 0.5f, 1);
+                memcpy(v.normal, nrm, sizeof nrm);
+                memcpy(v.tc[0], tc, sizeof tc);
+                run_vs(&sc, &p, &v, &o);
+                CHECK(close4(o.tc[0], expect, 1e-6f), "ttff %#x attr %u %s: got " V4 " Windows " V4,
+                      f, cnt, mode ? "normal" : "texcoord", A4(o.tc[0]), A4(expect));
+                unbuild(&p);
+                n++;
+            }
+    printf("  texture transform flags: %u Windows cases\n", n);
+}
+
+/* ================================================== reference-only cases */
+
+static void basic_scene(struct scene *sc)
+{
+    int i;
+    scene_init(sc);
+    /* a rotated, scaled world and a rigid view, perspective projection */
+    sc->world[0].m[0] = 0.8f; sc->world[0].m[1] = 0.3f; sc->world[0].m[4] = -0.3f; sc->world[0].m[5] = 0.9f;
+    sc->world[0].m[10] = 1.2f; sc->world[0].m[12] = 0.5f; sc->world[0].m[13] = -0.2f; sc->world[0].m[14] = 3.0f;
+    sc->view.m[0] = 0.6f; sc->view.m[2] = -0.8f; sc->view.m[8] = 0.8f; sc->view.m[10] = 0.6f; sc->view.m[14] = 2.0f;
+    sc->proj.m[0] = 1.5f; sc->proj.m[5] = 2.0f; sc->proj.m[10] = 1.01f; sc->proj.m[11] = 1.0f;
+    sc->proj.m[14] = -0.1f; sc->proj.m[15] = 0.0f;
+    for (i = 1; i < NPAL; i++) {
+        sc->world[i] = sc->world[0];
+        sc->world[i].m[12] += 0.3f * i; sc->world[i].m[0] += 0.1f * i; sc->world[i].m[9] = 0.05f * i;
+    }
+    set4(sc->ambient, 0.1f, 0.15f, 0.2f, 1);
+    set4(sc->mat_diffuse, 0.8f, 0.6f, 0.4f, 0.7f);
+    set4(sc->mat_ambient, 0.3f, 0.3f, 0.5f, 1);
+    set4(sc->mat_specular, 0.9f, 0.9f, 0.7f, 0.5f);
+    set4(sc->mat_emissive, 0.05f, 0, 0.1f, 0);
+    sc->power = 12.0f;
+    sc->s.decl = FF_DECL_NORMAL | FF_DECL_DIFFUSE | FF_DECL_SPECULAR;
+    sc->s.decl_tc_dims[0] = 2; sc->s.decl_tc_dims[1] = 3;
+}
+
+static void basic_vertex(struct vin *v)
+{
+    memset(v, 0, sizeof *v);
+    set4(v->pos, 0.3f, -0.4f, 0.5f, 0.37f);        /* w must be ignored */
+    v->normal[0] = 0.2f; v->normal[1] = 0.5f; v->normal[2] = -0.8f;
+    set4(v->diffuse, 0.9f, 0.5f, 0.2f, 0.6f);
+    set4(v->specular, 0.1f, 0.4f, 0.3f, 0.8f);
+    set4(v->tc[0], 0.25f, 0.75f, 0, 0);
+    set4(v->tc[1], 0.4f, -0.3f, 0.6f, 0);
+    set4(v->tc[2], 0.1f, 0.2f, 0.3f, 0.4f);
+    set4(v->weights, 0.3f, 0.25f, 0.15f, 0);
+    set4(v->indices, 5, 2, 7, 1);
+    v->psize = 6.0f;
+}
+
+static void set_light(struct light *l, u32 type, float x, float y, float z, float dx, float dy, float dz)
+{
+    memset(l, 0, sizeof *l);
+    l->type = type;
+    set4(l->diffuse, 0.9f, 0.8f, 0.7f, 1); set4(l->specular, 0.6f, 0.7f, 0.8f, 0.5f); set4(l->ambient, 0.1f, 0.2f, 0.05f, 1);
+    l->pos[0] = x; l->pos[1] = y; l->pos[2] = z;
+    l->dir[0] = dx; l->dir[1] = dy; l->dir[2] = dz;
+    l->range = 50; l->att0 = 0.5f; l->att1 = 0.1f; l->att2 = 0.02f;
+    l->falloff = 1.7f; l->theta = 0.6f; l->phi = 1.6f;
+}
+
+static void test_lights(void)
+{
+    static const char *names[4] = { "", "point", "spot", "directional" };
+    u32 type, local, spec, mcs, n = 0;
+    for (type = 1; type <= 3; type++)
+        for (local = 0; local < 2; local++)
+            for (spec = 0; spec < 2; spec++)
+                for (mcs = 0; mcs < 3; mcs++) {
+                    struct scene sc;
+                    struct vin v;
+                    char what[96];
+                    basic_scene(&sc);
+                    basic_vertex(&v);
+                    sc.s.nlights = 2;
+                    set_light(&sc.lights[0], type, 1.0f, 1.5f, -1.0f, -0.3f, -0.4f, 1.0f);
+                    set_light(&sc.lights[1], type, -2.0f, 0.5f, 0.0f, 0.5f, -0.2f, 0.9f);
+                    sc.s.light_type[0] = sc.s.light_type[1] = type;
+                    sc.s.local_viewer = local;
+                    sc.s.specular_enable = spec;
+                    sc.s.diffuse_src = sc.s.ambient_src = sc.s.specular_src = sc.s.emissive_src = mcs;
+                    sc.s.normalize_normals = local;
+                    snprintf(what, sizeof what, "%s light, local %u, specular %u, sources %u", names[type], local, spec, mcs);
+                    compare(what, &sc, &v, 2e-4f);
+                    n++;
+                }
+    /* out of range point light, spot cone edges, mixed light types */
+    {
+        struct scene sc;
+        struct vin v;
+        basic_scene(&sc); basic_vertex(&v);
+        sc.s.nlights = 1; sc.s.light_type[0] = 1; sc.s.specular_enable = 1;
+        set_light(&sc.lights[0], 1, 1, 1, 1, 0, 0, 1);
+        sc.lights[0].range = 0.5f;
+        compare("point light out of range", &sc, &v, 2e-4f);
+        set_light(&sc.lights[0], 2, 0, 0, -5, 0, 0, 1);
+        sc.lights[0].theta = 0.01f; sc.lights[0].phi = 0.02f; sc.s.light_type[0] = 2;
+        compare("spot outside the cone", &sc, &v, 2e-4f);
+        sc.lights[0].theta = 3.0f; sc.lights[0].phi = 3.1f;
+        compare("spot inside the cone", &sc, &v, 2e-4f);
+        sc.lights[0].falloff = 0.0f; sc.lights[0].theta = 0.2f;
+        compare("spot penumbra, falloff 0", &sc, &v, 2e-4f);
+        sc.s.nlights = 8;
+        for (n = 0; n < 8; n++) {
+            set_light(&sc.lights[n], 1 + n % 3, 0.3f * n, 1.0f - 0.2f * n, -0.5f, 0.1f * n, -0.3f, 0.8f);
+            sc.s.light_type[n] = 1 + n % 3;
+        }
+        compare("8 mixed lights", &sc, &v, 3e-4f);
+        sc.s.decl &= ~FF_DECL_NORMAL;
+        compare("8 lights without normals (ambient only)", &sc, &v, 3e-4f);
+    }
+}
+
+static void test_blend(void)
+{
+    static const u32 vb[] = { 0, 1, 2, 3, FF_D3DVBF_0WEIGHTS, FF_D3DVBF_TWEENING };
+    u32 i, idx;
+    for (i = 0; i < NV_ARRAY_SIZE(vb); i++)
+        for (idx = 0; idx < 3; idx++) {
+            struct scene sc;
+            struct vin v;
+            char what[64];
+            basic_scene(&sc); basic_vertex(&v);
+            sc.s.nlights = 1; sc.s.light_type[0] = 3; sc.s.specular_enable = 1;
+            set_light(&sc.lights[0], 3, 0, 0, 0, 0.2f, -0.5f, 1);
+            sc.s.vertex_blend = vb[i];
+            sc.s.indexed_blend = idx != 0;
+            if (idx == 1) sc.s.decl |= FF_DECL_BLENDIDX_UBYTE4;
+            if (idx == 2) { sc.s.decl |= FF_DECL_BLENDIDX_COLOR; set4(v.indices, 5 / 255.0f, 2 / 255.0f, 7 / 255.0f, 1 / 255.0f); }
+            if (vb[i] == FF_D3DVBF_TWEENING) {
+                sc.s.decl |= FF_DECL_POSITION1 | FF_DECL_NORMAL1;
+                sc.tween = 0.35f;
+                v.pos1[0] = -0.2f; v.pos1[1] = 0.6f; v.pos1[2] = 0.9f;
+                v.normal1[0] = 0.7f; v.normal1[1] = -0.1f; v.normal1[2] = 0.3f;
+            }
+            snprintf(what, sizeof what, "vertex blend %u indexed %u", vb[i], idx);
+            compare(what, &sc, &v, 2e-4f);
+        }
+}
+
+static void test_fog_modes(void)
+{
+    u32 tm, vm, range, rhw, aff;
+    for (tm = 0; tm < 4; tm++)
+        for (vm = 0; vm < 4; vm++)
+            for (range = 0; range < 2; range++)
+                for (rhw = 0; rhw < 2; rhw++)
+                    for (aff = 0; aff < 2; aff++) {
+                        struct scene sc;
+                        struct vin v;
+                        char what[96];
+                        basic_scene(&sc); basic_vertex(&v);
+                        sc.s.fog_enable = 1; sc.s.fog_table_mode = tm; sc.s.fog_vertex_mode = vm; sc.s.range_fog = range;
+                        if (rhw) { sc.s.decl |= FF_DECL_XYZRHW; set4(v.pos, 100, 50, 0.3f, 0.25f); }
+                        if (aff) { sc.proj = ident(); sc.proj.m[10] = 0.5f; sc.proj.m[14] = 0.1f; }
+                        sc.fog_start = 0.5f; sc.fog_end = 6.0f; sc.fog_density = 0.4f;
+                        set4(sc.fog_color, 0.3f, 0.6f, 0.9f, 1);
+                        snprintf(what, sizeof what, "fog table %u vertex %u range %u rhw %u affine %u", tm, vm, range, rhw, aff);
+                        compare(what, &sc, &v, 2e-4f);
+                    }
+    {   /* start == end: vertex fog fogs everything */
+        struct scene sc;
+        struct vin v;
+        basic_scene(&sc); basic_vertex(&v);
+        sc.s.fog_enable = 1; sc.s.fog_vertex_mode = FF_D3DFOG_LINEAR;
+        sc.fog_start = sc.fog_end = 2.0f;
+        set4(sc.fog_color, 0.3f, 0.6f, 0.9f, 1);
+        compare("linear vertex fog, start == end", &sc, &v, 2e-4f);
+    }
+}
+
+static void test_texgen_xform(void)
+{
+    u32 gen, ttff, proj, n = 0;
+    for (gen = 0; gen < 5; gen++)
+        for (ttff = 0; ttff <= 4; ttff++)
+            for (proj = 0; proj < 2; proj++) {
+                struct scene sc;
+                struct vin v;
+                char what[64];
+                int i, j;
+                basic_scene(&sc); basic_vertex(&v);
+                sc.s.ps_is_ff = 0;            /* compare all eight coordinate outputs */
+                for (i = 0; i < 8; i++) {
+                    sc.s.tss[i].texcoordindex = (gen << 16) | (u32)(i % 3);
+                    sc.s.tss[i].ttff = ttff | (proj ? FF_D3DTTFF_PROJECTED : 0);
+                    for (j = 0; j < 16; j++) sc.tex[i].m[j] = 0.1f * (float)((j * 7 + i) % 11) - 0.4f;
+                }
+                sc.s.decl_tc_dims[2] = 4;
+                snprintf(what, sizeof what, "texgen %u ttff %u proj %u", gen, ttff, proj);
+                compare(what, &sc, &v, 2e-4f);
+                n++;
+            }
+    {   /* texture coordinates from a set the declaration lacks are 0 */
+        struct scene sc;
+        struct vin v;
+        basic_scene(&sc); basic_vertex(&v);
+        sc.s.ps_is_ff = 0;
+        sc.s.tss[0].texcoordindex = 5;
+        sc.s.decl_tc_dims[5] = 0;
+        sc.s.tss[1].texcoordindex = 1;
+        compare("missing texcoord set", &sc, &v, 1e-6f);
+    }
+}
+
+static void test_points(void)
+{
+    u32 pv, scale, rhw;
+    for (pv = 0; pv < 2; pv++)
+        for (scale = 0; scale < 2; scale++)
+            for (rhw = 0; rhw < 2; rhw++) {
+                struct scene sc;
+                struct vin v;
+                char what[64];
+                basic_scene(&sc); basic_vertex(&v);
+                sc.s.draw_points = 1; sc.s.point_scale_enable = scale;
+                if (pv) sc.s.decl |= FF_DECL_PSIZE;
+                if (rhw) { sc.s.decl |= FF_DECL_XYZRHW; set4(v.pos, 10, 20, 0.5f, 2); }
+                sc.point_size = 3.0f; sc.point_min = 1.0f; sc.point_max = 40.0f;
+                sc.ps_a = 0.2f; sc.ps_b = 0.3f; sc.ps_c = 0.1f;
+                snprintf(what, sizeof what, "points per-vertex %u scale %u rhw %u", pv, scale, rhw);
+                compare(what, &sc, &v, 2e-4f);
+                sc.point_max = 2.0f;
+                compare("points clamped to max", &sc, &v, 2e-4f);
+            }
+}
+
+/* every TOP, as colour and alpha op, with varied arguments and modifiers */
+static void test_texops(void)
+{
+    static const u32 sels[7] = { FF_D3DTA_DIFFUSE, FF_D3DTA_CURRENT, FF_D3DTA_TEXTURE, FF_D3DTA_TFACTOR,
+                                 FF_D3DTA_SPECULAR, FF_D3DTA_TEMP, FF_D3DTA_CONSTANT };
+    u32 op, a, mods, n = 0;
+    for (op = FF_D3DTOP_SELECTARG1; op <= FF_D3DTOP_LERP; op++)
+        for (a = 0; a < 7; a++)
+            for (mods = 0; mods < 4; mods++) {
+                struct scene sc;
+                struct vin v;
+                char what[80];
+                u32 m = (mods & 1 ? FF_D3DTA_COMPLEMENT : 0) | (mods & 2 ? FF_D3DTA_ALPHAREPLICATE : 0);
+                basic_scene(&sc); basic_vertex(&v);
+                sc.s.lighting = 0;
+                make_tex(&sc, 0, IR_TEX_2D, 0);
+                make_tex(&sc, 1, IR_TEX_2D, 0);
+                make_tex(&sc, 2, IR_TEX_2D, 0);
+                set4(sc.tfactor, 0.3f, 0.7f, 0.2f, 0.45f);
+                set4(sc.tss_const[0], 0.6f, 0.1f, 0.9f, 0.3f);
+                set4(sc.tss_const[1], 0.2f, 0.4f, 0.8f, 0.65f);
+                /* stage 0 fills temp, stage 1 is the op under test */
+                sc.s.tss[0].colorop = FF_D3DTOP_MODULATE;
+                sc.s.tss[0].colorarg1 = FF_D3DTA_TEXTURE; sc.s.tss[0].colorarg2 = FF_D3DTA_DIFFUSE;
+                sc.s.tss[0].alphaop = FF_D3DTOP_ADD;
+                sc.s.tss[0].alphaarg1 = FF_D3DTA_TEXTURE | FF_D3DTA_COMPLEMENT; sc.s.tss[0].alphaarg2 = FF_D3DTA_SPECULAR;
+                sc.s.tss[0].resultarg = FF_D3DTA_TEMP;
+                sc.s.tss[1].colorop = op;
+                sc.s.tss[1].colorarg1 = sels[a] | m;
+                sc.s.tss[1].colorarg2 = sels[(a + 2) % 7];
+                sc.s.tss[1].colorarg0 = sels[(a + 4) % 7] | (m ^ FF_D3DTA_COMPLEMENT);
+                sc.s.tss[1].alphaop = op;
+                sc.s.tss[1].alphaarg1 = sels[(a + 1) % 7];
+                sc.s.tss[1].alphaarg2 = sels[a] | m;
+                sc.s.tss[1].alphaarg0 = sels[(a + 3) % 7];
+                sc.s.tss[1].texcoordindex = 1;
+                sc.s.tss[2].colorop = FF_D3DTOP_ADD;     /* for PREMODULATE and the cascade */
+                sc.s.tss[2].colorarg1 = FF_D3DTA_CURRENT; sc.s.tss[2].colorarg2 = FF_D3DTA_TEMP;
+                sc.s.tss[2].texcoordindex = 0;
+                sc.s.specular_enable = mods == 3;
+                snprintf(what, sizeof what, "top %u arg %u mods %#x", op, sels[a], m);
+                compare(what, &sc, &v, 2e-5f);
+                n++;
+            }
+    printf("  %u texture-op cases against the reference\n", n);
+}
+
+/* the cascade ends at the first disabled stage; RESULTARG temp; bump; projected and 3D/cube lookups */
+static void test_stage_rules(void)
+{
+    struct scene sc;
+    struct vin v;
+    u32 t;
+    basic_scene(&sc); basic_vertex(&v);
+    sc.s.lighting = 0;
+    make_tex(&sc, 0, IR_TEX_2D, 0); make_tex(&sc, 1, IR_TEX_2D, 0); make_tex(&sc, 2, IR_TEX_2D, 0);
+    sc.s.tss[1].colorop = FF_D3DTOP_DISABLE;
+    sc.s.tss[2].colorop = FF_D3DTOP_ADD; sc.s.tss[2].colorarg1 = FF_D3DTA_TEXTURE;
+    compare("stage 2 after a disabled stage 1 is ignored", &sc, &v, 1e-6f);
+    sc.s.tss[1].colorop = FF_D3DTOP_SUBTRACT; sc.s.tss[1].alphaop = FF_D3DTOP_DISABLE;
+    compare("alpha disabled on stage 1 keeps the alpha", &sc, &v, 1e-6f);
+    sc.s.tex_target[1] = IR_TEX_NONE;
+    compare("stage 1 reads a missing texture", &sc, &v, 1e-6f);
+    for (t = IR_TEX_2D; t <= IR_TEX_3D; t++) {
+        basic_scene(&sc); basic_vertex(&v);
+        sc.s.lighting = 0;
+        make_tex(&sc, 0, t, 0);
+        sc.s.tss[0].texcoordindex = 2;
+        sc.s.decl_tc_dims[2] = 4;
+        sc.s.tss[0].ttff = FF_D3DTTFF_PROJECTED;
+        set4(v.tc[2], 0.3f, 0.6f, -0.4f, 1.7f);
+        compare(t == IR_TEX_2D ? "projected 2D" : t == IR_TEX_CUBE ? "cube (never projected)" : "projected volume", &sc, &v, 2e-5f);
+    }
+    /* bump env and luminance, also with projection on the perturbed stage */
+    for (t = 0; t < 4; t++) {
+        basic_scene(&sc); basic_vertex(&v);
+        sc.s.lighting = 0;
+        make_tex(&sc, 0, IR_TEX_2D, 0);
+        make_tex(&sc, 1, IR_TEX_2D, 1);
+        make_tex(&sc, 2, IR_TEX_2D, 0);
+        sc.s.tss[0].colorop = FF_D3DTOP_MODULATE;
+        sc.s.tss[1].colorop = t & 1 ? FF_D3DTOP_BUMPENVMAPLUMINANCE : FF_D3DTOP_BUMPENVMAP;
+        sc.s.tss[1].texcoordindex = 1;
+        sc.s.tss[2].colorop = FF_D3DTOP_ADD; sc.s.tss[2].colorarg1 = FF_D3DTA_TEXTURE;
+        sc.s.tss[2].texcoordindex = 2; sc.s.decl_tc_dims[2] = 4;
+        if (t & 2) { sc.s.tss[2].ttff = FF_D3DTTFF_PROJECTED; set4(v.tc[2], 0.2f, 0.5f, 0, 1.4f); }
+        set4(sc.bumpmat[1], 0.4f, -0.2f, 0.3f, 0.6f);
+        sc.lscale[1] = 0.8f; sc.loffset[1] = 0.1f;
+        compare(t & 1 ? "bumpenv luminance" : "bumpenv", &sc, &v, 2e-5f);
+    }
+}
+
+/* realistic game-like state combinations */
+static void test_games(void)
+{
+    struct scene sc;
+    struct vin v;
+    mat4 inv_view_rot;
+    float iv[3][3];
+    int i, j;
+
+    /* Quake 3: base texture, lightmap on set 1 with MODULATE2X, no lighting */
+    basic_scene(&sc); basic_vertex(&v);
+    sc.s.lighting = 0;
+    make_tex(&sc, 0, IR_TEX_2D, 0); make_tex(&sc, 1, IR_TEX_2D, 0);
+    sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1;
+    sc.s.tss[1].colorop = FF_D3DTOP_MODULATE2X; sc.s.tss[1].colorarg1 = FF_D3DTA_TEXTURE; sc.s.tss[1].colorarg2 = FF_D3DTA_CURRENT;
+    sc.s.tss[1].texcoordindex = 1;
+    compare("Quake 3 lightmap MODULATE2X", &sc, &v, 2e-5f);
+    sc.s.fog_enable = 1; sc.s.fog_table_mode = FF_D3DFOG_LINEAR; sc.fog_start = 1; sc.fog_end = 9;
+    set4(sc.fog_color, 0.5f, 0.5f, 0.6f, 1);
+    compare("Quake 3 lightmap with linear table fog", &sc, &v, 2e-5f);
+
+    /* DX7 SDK BumpEarth: earth MODULATE diffuse, bump map BUMPENVMAP, environment map ADD */
+    basic_scene(&sc); basic_vertex(&v);
+    sc.s.nlights = 1; sc.s.light_type[0] = 3;
+    set_light(&sc.lights[0], 3, 0, 0, 0, 0.3f, -0.3f, 1);
+    make_tex(&sc, 0, IR_TEX_2D, 0); make_tex(&sc, 1, IR_TEX_2D, 1); make_tex(&sc, 2, IR_TEX_2D, 0);
+    sc.s.tss[0].colorop = FF_D3DTOP_MODULATE; sc.s.tss[0].colorarg2 = FF_D3DTA_DIFFUSE;
+    sc.s.tss[1].colorop = FF_D3DTOP_BUMPENVMAP; sc.s.tss[1].texcoordindex = 0;
+    sc.s.tss[2].colorop = FF_D3DTOP_ADD; sc.s.tss[2].colorarg1 = FF_D3DTA_TEXTURE; sc.s.tss[2].colorarg2 = FF_D3DTA_CURRENT;
+    sc.s.tss[2].texcoordindex = 1;
+    set4(sc.bumpmat[1], 0.5f, 0.0f, 0.0f, 0.5f);
+    compare("DX7 BumpEarth", &sc, &v, 2e-5f);
+
+    /* cube map reflection: CAMERASPACEREFLECTIONVECTOR, COUNT3 transform by the inverse view rotation */
+    basic_scene(&sc); basic_vertex(&v);
+    sc.s.nlights = 1; sc.s.light_type[0] = 1; sc.s.specular_enable = 1;
+    set_light(&sc.lights[0], 1, 1, 2, -2, 0, 0, 1);
+    make_tex(&sc, 0, IR_TEX_CUBE, 0);
+    sc.s.tss[0].colorop = FF_D3DTOP_MODULATE; sc.s.tss[0].colorarg2 = FF_D3DTA_DIFFUSE;
+    sc.s.tss[0].texcoordindex = FF_D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR;
+    sc.s.tss[0].ttff = FF_D3DTTFF_COUNT3;
+    inv3(&sc.view, iv);
+    inv_view_rot = ident();
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) inv_view_rot.m[i * 4 + j] = iv[i][j];
+    sc.tex[0] = inv_view_rot;
+    sc.s.normalize_normals = 1;
+    compare("cube map reflection with texture transform", &sc, &v, 2e-5f);
+
+    /* DX6-style pre-transformed sprites with alpha from texture and vertex fog factor */
+    basic_scene(&sc); basic_vertex(&v);
+    sc.s.decl = FF_DECL_XYZRHW | FF_DECL_DIFFUSE | FF_DECL_SPECULAR;
+    set4(v.pos, 200.5f, 100.25f, 0.4f, 0.5f);
+    make_tex(&sc, 0, IR_TEX_2D, 0);
+    sc.s.tss[0].alphaop = FF_D3DTOP_MODULATE; sc.s.tss[0].alphaarg2 = FF_D3DTA_DIFFUSE;
+    sc.s.fog_enable = 1;
+    set4(sc.fog_color, 0.2f, 0.1f, 0.0f, 1);
+    compare("XYZRHW sprite, specular-alpha fog", &sc, &v, 2e-5f);
+    sc.s.specular_enable = 1;
+    compare("XYZRHW sprite, specular add", &sc, &v, 2e-5f);
+}
+
+/* random states and data against the reference */
+static void random_scene(struct scene *sc, struct vin *v)
+{
+    int i, j;
+    basic_scene(sc);
+    basic_vertex(v);
+    sc->s.decl = FF_DECL_NORMAL | (rnd(4) ? FF_DECL_DIFFUSE : 0) | (rnd(4) ? FF_DECL_SPECULAR : 0) |
+                 (rnd(4) == 0 ? FF_DECL_PSIZE : 0);
+    if (rnd(8) == 0) { sc->s.decl |= FF_DECL_XYZRHW; set4(v->pos, frnd(0, 640), frnd(0, 480), frnd(0, 1), frnd(0.1f, 2)); }
+    if (rnd(8) == 0) sc->s.decl &= ~FF_DECL_NORMAL;
+    for (i = 0; i < 8; i++) {
+        sc->s.decl_tc_dims[i] = (u8)rnd(5);
+        for (j = 0; j < 4; j++) v->tc[i][j] = frnd(-1, 1.5f);
+        for (j = 0; j < 16; j++) sc->tex[i].m[j] = frnd(-1, 1);
+    }
+    v->tc[2][3] = frnd(0.5f, 2);
+    sc->s.lighting = rnd(4) != 0;
+    sc->s.specular_enable = rnd(2);
+    sc->s.local_viewer = rnd(2);
+    sc->s.normalize_normals = rnd(2);
+    sc->s.color_vertex = rnd(3) != 0;
+    sc->s.diffuse_src = rnd(3); sc->s.ambient_src = rnd(3); sc->s.specular_src = rnd(3); sc->s.emissive_src = rnd(3);
+    sc->s.nlights = rnd(9);
+    for (i = 0; i < (int)sc->s.nlights; i++) {
+        u32 t = 1 + rnd(3);
+        set_light(&sc->lights[i], t, frnd(-3, 3), frnd(-3, 3), frnd(-3, 3), frnd(-1, 1), frnd(-1, 1), frnd(0.2f, 1));
+        sc->lights[i].theta = frnd(0.1f, 1.0f); sc->lights[i].phi = sc->lights[i].theta + frnd(0.1f, 1.5f);
+        sc->lights[i].falloff = frnd(0, 3);
+        sc->s.light_type[i] = t;
+    }
+    sc->power = frnd(0, 40);
+    {
+        static const u32 vb[] = { 0, 1, 2, 3, FF_D3DVBF_0WEIGHTS, FF_D3DVBF_TWEENING };
+        sc->s.vertex_blend = vb[rnd(6)];
+    }
+    sc->s.indexed_blend = rnd(3) == 0;
+    if (sc->s.indexed_blend) sc->s.decl |= FF_DECL_BLENDIDX_UBYTE4;
+    if (sc->s.vertex_blend == FF_D3DVBF_TWEENING) {
+        sc->s.decl |= FF_DECL_POSITION1 | (rnd(2) ? FF_DECL_NORMAL1 : 0);
+        sc->tween = frnd(0, 1);
+        v->pos1[0] = frnd(-1, 1); v->pos1[1] = frnd(-1, 1); v->pos1[2] = frnd(-1, 1);
+        v->normal1[0] = frnd(-1, 1); v->normal1[1] = frnd(-1, 1); v->normal1[2] = frnd(-1, 1);
+    }
+    sc->s.fog_enable = rnd(2);
+    sc->s.fog_table_mode = rnd(4); sc->s.fog_vertex_mode = rnd(4); sc->s.range_fog = rnd(2);
+    sc->fog_start = frnd(0, 2); sc->fog_end = sc->fog_start + frnd(0.5f, 8); sc->fog_density = frnd(0.05f, 1);
+    set4(sc->fog_color, frnd(0, 1), frnd(0, 1), frnd(0, 1), 1);
+    sc->s.draw_points = rnd(6) == 0; sc->s.point_scale_enable = rnd(2);
+    sc->ps_a = frnd(0.1f, 1); sc->ps_b = frnd(0, 1); sc->ps_c = frnd(0, 1);
+    sc->point_min = frnd(0, 2); sc->point_max = sc->point_min + frnd(1, 30);
+    set4(sc->tfactor, frnd(0, 1), frnd(0, 1), frnd(0, 1), frnd(0, 1));
+    for (i = 0; i < 8; i++) {
+        struct ff_tss *t = &sc->s.tss[i];
+        static const u32 tt[4] = { 0, IR_TEX_2D, IR_TEX_CUBE, IR_TEX_3D };
+        u32 tgt = tt[rnd(4)];
+        if (tgt) make_tex(sc, i, tgt, rnd(3) == 0); else sc->s.tex_target[i] = 0;
+        t->colorop = rnd(10) == 0 ? FF_D3DTOP_DISABLE : 2 + rnd(25);
+        t->alphaop = rnd(6) == 0 ? FF_D3DTOP_DISABLE : 2 + rnd(25);
+        t->colorarg0 = rnd(7) | (rnd(4) << 4); t->colorarg1 = rnd(7) | (rnd(4) << 4); t->colorarg2 = rnd(7) | (rnd(4) << 4);
+        t->alphaarg0 = rnd(7) | (rnd(4) << 4); t->alphaarg1 = rnd(7) | (rnd(4) << 4); t->alphaarg2 = rnd(7) | (rnd(4) << 4);
+        t->resultarg = rnd(3) == 0 ? FF_D3DTA_TEMP : FF_D3DTA_CURRENT;
+        t->texcoordindex = (rnd(3) == 0 ? (rnd(5) << 16) : 0) | rnd(8);
+        t->ttff = rnd(6) | (rnd(3) == 0 ? FF_D3DTTFF_PROJECTED : 0);
+        set4(sc->tss_const[i], frnd(0, 1), frnd(0, 1), frnd(0, 1), frnd(0, 1));
+        for (j = 0; j < 4; j++) sc->bumpmat[i][j] = frnd(-1, 1);
+        sc->lscale[i] = frnd(0, 2); sc->loffset[i] = frnd(-0.5f, 0.5f);
+    }
+    sc->s.ps_is_ff = rnd(6) != 0;
+    v->psize = frnd(0, 20);
+    for (j = 0; j < 3; j++) v->weights[j] = frnd(0, 0.4f);
+    for (j = 0; j < 4; j++) v->indices[j] = (float)rnd(NPAL);
+    for (j = 0; j < 4; j++) { v->diffuse[j] = frnd(0, 1); v->specular[j] = frnd(0, 1); }
+    for (j = 0; j < 3; j++) v->normal[j] = frnd(-1, 1);
+}
+
+static void test_random(void)
+{
+    u32 it, bad = 0, n = 10000;
+    for (it = 0; it < n; it++) {
+        struct scene sc;
+        struct vin v;
+        char what[48];
+        random_scene(&sc, &v);
+        snprintf(what, sizeof what, "random state %u", it);
+        if (!compare(what, &sc, &v, 1e-3f)) bad++;
+    }
+    printf("  %u random states against the reference, %u mismatches\n", n, bad);
+}
+
+/* every program the generators produce validates; print sizes of a few */
+static void test_sizes(void)
+{
+    struct scene sc;
+    struct vin v;
+    struct progs p;
+    basic_scene(&sc); basic_vertex(&v);
+    sc.s.nlights = 8;
+    {
+        int i;
+        for (i = 0; i < 8; i++) { set_light(&sc.lights[i], 2, 0, 0, 0, 0, 0, 1); sc.s.light_type[i] = 2; }
+    }
+    sc.s.specular_enable = 1; sc.s.vertex_blend = 3; sc.s.fog_enable = 1; sc.s.fog_vertex_mode = 3;
+    if (!build(&sc, &p)) printf("  worst-case vertex program (3 weights, 8 spots, specular, fog): %u IR instructions\n", p.vs.ninst);
+    unbuild(&p);
+    basic_scene(&sc);
+    sc.s.lighting = 0;
+    if (!build(&sc, &p)) printf("  simplest program pair (unlit, MODULATE): vs %u, ps %u IR instructions\n", p.vs.ninst, p.ps.ninst);
+    unbuild(&p);
+}
+
+int main(void)
+{
+    test_windows_specular();
+    test_windows_color_vertex();
+    test_windows_texop();
+    test_windows_bump();
+    test_windows_fog();
+    test_windows_texgen();
+    test_windows_ttff();
+    test_lights();
+    test_blend();
+    test_fog_modes();
+    test_texgen_xform();
+    test_points();
+    test_texops();
+    test_stage_rules();
+    test_games();
+    test_random();
+    test_sizes();
+    if (fails) { printf("test_ff: %d failures in %d checks\n", fails, checks); return 1; }
+    printf("test_ff: ok (%d checks)\n", checks);
+    return 0;
+}

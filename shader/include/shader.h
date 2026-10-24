@@ -208,9 +208,23 @@ void sh_nv50_build_user_cb(const struct sh_program *p, const float (*app)[4], u3
 void sh_nv50_build_aux_cb(const struct sh_program *p, const float (*bumpenv)[4],
                           float (*cb)[4], u32 ncb);
 
-/* Compile a fixed-function key (shader/frontend/keys.h). */
+
+/*
+ * Fixed-function front ends: key (shader/frontend/keys.h, built from the
+ * D3D state by ff_build_keys) -> IR. Same contract as sh_parse_tokens: on
+ * SH_OK *m is an initialised, validated module (usage computed) the caller
+ * frees with ir_module_fini(); on failure *m is finalised and diag says
+ * why (SH_ERR_ARG for a malformed key). The programs read the constant
+ * layout of shader/frontend/ffconst.h; the semantics they exchange are in
+ * shader/frontend/FF.md. diag may be NULL.
+ */
 struct ffvs_key;
 struct ffps_key;
+int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_diag *diag);
+int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_diag *diag);
+
+/* Fixed-function key -> program: sh_build_ff*, then the NV50 backend
+ * (sh_nv50_compile). */
 int sh_compile_ffvs(const struct ffvs_key *k, struct sh_program *out, struct sh_diag *diag);
 int sh_compile_ffps(const struct ffps_key *k, struct sh_program *out, struct sh_diag *diag);
 
