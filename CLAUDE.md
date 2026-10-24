@@ -32,8 +32,10 @@ Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
    format, or multisample type in `hal32/d3d/caps9.c` without a passing
    conformance test in `shader/tests` or `tests/sdk`.
 2. **core/ and shader/ compile with both GCC and Open Watcom.** C99 subset:
-   no VLAs, no designated initialisers, no `//` comments in headers shared
-   with the 16-bit driver, fixed-width types from `core/include/nv50core/types.h`.
+   no VLAs, no compound literals, no `_Static_assert`, no non-constant
+   initialisers for local structs/arrays, fixed-width types from
+   `core/include/nv50core/types.h`. Evidence and the full list:
+   `docs/toolchain.md`; `make watcom-check` enforces it.
 3. **`core/include/nv50core/api.h` is an ABI.** Bump `NV50CORE_API_VERSION`
    on any incompatible change; every client checks it in `GET_INFO`.
 4. **Generated files are committed** together with the generator and its

@@ -1,7 +1,9 @@
 # nv50-9x top-level Makefile
 #
 #   make            Linux side: libnv50core.a, libshader.a, nv50tool, test binaries
-#   make test       unit tests, no hardware needed
+#   make test       unit tests, no hardware needed (includes the two below)
+#   make watcom-check  Open Watcom portability and api.h ABI-layout checks
+#   make mingw-check   MinGW DLL recipe and Win98 import audit
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
 #   make win98      drv16 + vxd (Open Watcom) and hal32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
@@ -42,7 +44,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen shader-hw-check
+.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check shader-hw-check
 
 all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
 
@@ -76,9 +78,13 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
-test: all
+test: all gen-stale
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
+	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
+	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
+	@$(MAKE) --no-print-directory watcom-check
+	@$(MAKE) --no-print-directory mingw-check
 	@echo "all tests passed"
 
 # Disassembles every program the backend emits in the shader tests with
@@ -91,11 +97,52 @@ shader-hw-check: all
 	-NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50 > /dev/null
 	$(PYTHON) -I shader/tests/nv50_hw_check.py $(ENVYTOOLS) $(BUILD)/nv50-dump shader/tests/nv50 $(if $(UPDATE),--update)
 
+# Open Watcom facts, VxD/16-bit compiles of the portable code and the api.h
+# layout diff across all four compilers (docs/toolchain.md). Skips with a
+# message when neither $$WATCOM nor /opt/watcom holds Open Watcom.
+watcom-check:
+	@$(PYTHON) -I tools/gen/watcom_check.py
+
+# Builds the MinGW probe DLL with the HAL's link recipe and audits its
+# imports (DESIGN.md direction 17). Uses the real Win98 SE export lists once
+# they are committed in tools/win98/exports/win98se/.
+MINGW_CC     := i686-w64-mingw32-gcc
+WIN98_EXPORTS := tools/win98/exports/win98se
+mingw-check:
+	@if ! command -v $(MINGW_CC) >/dev/null 2>&1; then \
+	    echo "mingw-check: SKIP: $(MINGW_CC) not found"; exit 0; fi; \
+	$(MAKE) --no-print-directory -C tools/win98 hellodll OUT=$(CURDIR)/$(BUILD)/win98 >/dev/null && \
+	$(PYTHON) -I tools/gen/check_imports.py check $(BUILD)/win98/hellodll.dll \
+	    --deny tools/win98/exports/denylist-provisional.txt \
+	    $$(ls $(WIN98_EXPORTS)/*.txt >/dev/null 2>&1 && echo --exports $(WIN98_EXPORTS))
+
 hw-test: $(NV50TOOL)
 	@tools/linux/hw-test.sh $(NV50TOOL)
 
-gen:
+# Register/method headers from the committed rnndb snapshot (CLAUDE.md rule 4).
+GEN_HEADERS := nv50_defs.h nv50_regs.h nv50_2d.h nv50_3d.h nv50_m2mf.h
+
+gen: gen-ctxprog
 	$(PYTHON) -I core/hw/gen/gen_regs.py core/hw/gen/rnndb core/hw
+
+# NV92 PGRAPH context program from nouveau's ctxnv50.c (docs/hw/ctxprog.md)
+gen-ctxprog:
+	BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh
+
+# Part of `make test`: generator unit tests, then regenerate into build/
+# and fail if the committed headers in core/hw differ.
+gen-stale:
+	@echo "== core/hw/gen/test_gen_regs.py"; $(PYTHON) -I core/hw/gen/test_gen_regs.py
+	@rm -rf $(BUILD)/gen && mkdir -p $(BUILD)/gen
+	@$(PYTHON) -I core/hw/gen/gen_regs.py core/hw/gen/rnndb $(BUILD)/gen > /dev/null
+	@set -e; for h in $(GEN_HEADERS); do \
+	    diff -u core/hw/$$h $(BUILD)/gen/$$h || { echo "core/hw/$$h is stale: run make gen"; exit 1; }; \
+	done; echo "== generated headers match core/hw/gen/rnndb"
+
+# Cross-check the generated headers against Mesa, nouveau and envytools'
+# own rnn library. Needs ref/ (see tools/gen/fetch-refs.sh).
+gen-check:
+	$(PYTHON) -I tools/gen/check_headers.py
 
 win98:
 	$(MAKE) -C vxd

@@ -1,0 +1,52 @@
+/*
+ * nv50_regs_extra.h - the few MMIO facts the core needs that the generated
+ * headers do not carry. HAND-WRITTEN; every entry cites its source.
+ *
+ * Everything here is "from source, unverified on hardware".
+ *
+ * Why these are not generated: the BAR0 windows below are defined in
+ * rnndb's nv_mmio.xml, which imports the whole MMIO database (~100 files);
+ * snapshotting all of it for three constants is not worth it. The values
+ * are cross-checked against that file by tools/gen/check_headers.py
+ * (`make gen-check`), so a disagreement still fails loudly.
+ */
+#ifndef NV50_REGS_EXTRA_H
+#define NV50_REGS_EXTRA_H
+
+/* PROM: VBIOS image mirrored into BAR0. rnndb nv_mmio.xml
+ * <reg8 offset="0x300000" name="PROM" length="0x100000" variants="NV4-"/>;
+ * nouveau nvkm/subdev/bios/shadowrom.c nvbios_prom_read() reads
+ * 0x300000 + offset and refuses to read past 0x00100000. nouveau calls
+ * nvkm_pci_rom_shadow(pci, false) first (clears bit 0 of PCI config
+ * register 0x50, nvkm/subdev/pci/base.c), see nvbios_prom_init(). */
+#define NV_PROM                 0x00300000
+#define NV_PROM__LEN            0x00100000
+
+/* PMEM ("PRAMIN"): 1 MB window onto VRAM/sysram, positioned by
+ * NV_PBUS_HOST_MEM_PMEM (0x1700, offset >> 16). rnndb nv_mmio.xml
+ * <reg8 offset="0x700000" name="PMEM" length="0x100000" variants="G80-"/>;
+ * nouveau nvkm/subdev/instmem/nv50.c nv50_instobj_rd32_slow() /
+ * nv50_instobj_wr32_slow() access 0x700000 + (addr & 0xfffff) after
+ * nv50_instmem_set_bar0_window_addr() wrote 0x1700 = addr >> 16. */
+#define NV_PMEM                 0x00700000
+#define NV_PMEM__LEN            0x00100000
+
+/* Architecture of a chipset id (NV_PMC_ID_CHIPSET): nouveau
+ * nvkm/engine/device/base.c nvkm_device_ctor() switches on
+ * (chipset & 0x1f0) and maps 0x050, 0x080, 0x090 and 0x0a0 to NV_50
+ * (Tesla). */
+#define NV_CHIPSET_ARCH(chipset)    ((chipset) & 0x1f0)
+#define NV_CHIPSET_IS_TESLA(chipset) \
+    (NV_CHIPSET_ARCH(chipset) == 0x050 || NV_CHIPSET_ARCH(chipset) == 0x080 || \
+     NV_CHIPSET_ARCH(chipset) == 0x090 || NV_CHIPSET_ARCH(chipset) == 0x0a0)
+
+/* VRAM size. rnndb memory/g80_pfb.xml MEM_AMOUNT (0x10020c) describes bit 0
+ * as size bit 32 and bits 31:12 as size bits 31:12. nouveau
+ * nvkm/subdev/fb/ramnv50.c nv50_ram_ctor() decodes the same register as
+ *   size = (r & 0x000000ff) << 32 | (r & 0xffffff00)
+ * i.e. 8 high bits and bits 31:8. The two agree for every size a G92
+ * board can have (< 4 GB, MB aligned); the core follows nouveau. */
+#define NV_PFB_MEM_AMOUNT_NOUVEAU_HIGH_MASK  0x000000ffu
+#define NV_PFB_MEM_AMOUNT_NOUVEAU_LOW_MASK   0xffffff00u
+
+#endif /* NV50_REGS_EXTRA_H */
