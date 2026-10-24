@@ -106,6 +106,8 @@ struct nv50_vm {                /* nvkm_vmm for NV50: PD embedded in each joined
     u64 join[NV50_VM_MAX_JOIN]; /* VRAM addresses of joined instance blocks */
     u32 njoin;
     u32 engref_gr, engref_bar;  /* nvkm_vmm.engref for the engines nv50_vmm_flush knows */
+    nv_bool gr_used;            /* ours: GR has had a context on this VM (mmu.c nv50_vm_flush) */
+    nv_bool chan_vm;            /* ours: the shared channel VM, PFIFO reads through it */
 };
 
 struct nv50_vm_map {            /* the nvkm_vmm_map fields nv50 uses (mmu/vmmnv50.c nv50_vmm_valid) */

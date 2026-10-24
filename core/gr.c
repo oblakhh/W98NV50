@@ -173,6 +173,7 @@ static int grctx_new(struct nv50_core *c, struct nv50_chan *ch)
     nv50_instmem_done(c);
     ch->has_grctx = NV_TRUE;
     c->vm.engref_gr++;   /* cgrp.c: atomic_inc(&vctx->vmm->engref[GR]) */
+    c->vm.gr_used = NV_TRUE;
     return NV50_OK;
 }
 

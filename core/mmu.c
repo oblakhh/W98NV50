@@ -148,22 +148,39 @@ void nv50_vm_part(struct nv50_core *c, struct nv50_vm *vm, const struct nv50_gpu
     }
 }
 
-/* mmu/vmmnv50.c nv50_vmm_flush. engref[GR] goes through the "unfortunate hw
- * bug workaround" g84_gr_tlb_flush (gr/g84.c); BAR flushes id 6 directly. */
+/* mmu/vmmnv50.c nv50_vmm_flush: for each engine with a reference on the VM
+ * (subdev enum order: BAR before GR), write engine << 16 | 1 to 0x100c80 and
+ * wait. GR goes through the "unfortunate hw bug workaround"
+ * g84_gr_tlb_flush (gr/g84.c); g84_gr has .tlb_flush, so the plain id-0
+ * write is never used for GR.
+ *
+ * Divergence (ours, docs/hw/bringup.md "TLB flushes"): for the shared
+ * channel VM we also flush VM engine 5 (PFIFO: pushbuffer and IB reads,
+ * envytools g80-vm.rst) on every change, and keep flushing GR after its
+ * last context is gone. nouveau flushes only engines with an engine
+ * context (engref), so a VA freed and reused for a new pushbuffer can be
+ * translated through PFIFO's stale TLB entry; simgpu, which keeps per-engine
+ * TLBs stale until flushed as g80-vm.rst describes, shows exactly that
+ * (core/tests/sim/test_sim_bringup.c "VA reuse"). Whether the card also
+ * invalidates PFIFO's TLB on a channel switch is an open question. */
+static void flush_engine(struct nv50_core *c, struct nv50_vm *vm, u32 engine, const char *src)
+{
+    NV_SRC_SCOPE(src);
+    nv_wr32(c, NV_PFB_MMU_TLB_FLUSH, (engine << 16) | 1);
+    NV_SRC("subdev/mmu/vmmnv50.c:217 nv50_vmm_flush");
+    if (nv50_wait_eq(c, NV_PFB_MMU_TLB_FLUSH, NV_PFB_MMU_TLB_FLUSH_TRIGGER, 0, 2000))
+        os_err("mmu: %s: engine %x mmu invalidate timeout", vm->name, engine);
+    NV_SRC_END();
+}
+
 void nv50_vm_flush(struct nv50_core *c, struct nv50_vm *vm)
 {
-    /* g84_gr has .tlb_flush, so nvkm_gr_tlb_flush never returns -ENODEV
-     * here and the plain id-0 flush below the workaround is never used. */
-    if (vm->engref_gr)
+    if (vm->engref_bar)
+        flush_engine(c, vm, NV_G80_VM_ENGINE_BAR, "subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR");
+    if (vm->engref_gr || vm->gr_used)
         nv50_gr_tlb_flush(c);
-    if (vm->engref_bar) {
-        NV_SRC_SCOPE("subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR");
-        nv_wr32(c, NV_PFB_MMU_TLB_FLUSH, (NV_G80_VM_ENGINE_BAR << 16) | 1);
-        NV_SRC("subdev/mmu/vmmnv50.c:217 nv50_vmm_flush BAR");
-        if (nv50_wait_eq(c, NV_PFB_MMU_TLB_FLUSH, NV_PFB_MMU_TLB_FLUSH_TRIGGER, 0, 2000))
-            os_err("mmu: %s: bar mmu invalidate timeout", vm->name);
-        NV_SRC_END();
-    }
+    if (vm->chan_vm)
+        flush_engine(c, vm, NV_G80_VM_ENGINE_PFIFO, "subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)");
 }
 
 /* mmu/vmm.c nvkm_vmm_ref_hwpt: page table for PDE pdei (allocated zeroed
@@ -332,6 +349,7 @@ int nv50_mmu_init(struct nv50_core *c)
     int r;
     if (!c->instmem_ready) return NV50_ERR_HW;
     if ((r = nv50_vm_new(c, &c->vm, "chan", 0, NV50_VM_LIMIT)) != NV50_OK) return r;
+    c->vm.chan_vm = NV_TRUE;
     if ((r = vram_heap_init_gran(&c->va_small, NV50_VM_SMALL_BASE,
                                  NV50_VM_LARGE_BASE - NV50_VM_SMALL_BASE, 0x1000)) != NV50_OK) return r;
     if ((r = vram_heap_init_gran(&c->va_large, NV50_VM_LARGE_BASE,

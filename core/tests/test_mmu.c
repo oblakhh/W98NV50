@@ -175,12 +175,14 @@ static void test_map(void)
         CHECK_EQ(fake_reg(NV_PFB_MMU_TLB_FLUSH), (NV_G80_VM_ENGINE_BAR << 16) | 1);
         nv50_bar1_unmap(&core, off, 0x3000);
     }
-    /* no GR context yet: the channel VM flushes nothing (vmmnv50.c engref) */
+    /* no GR context yet: nouveau's engref would flush nothing here; we
+     * flush VM engine 5 (PFIFO) for the channel VM (mmu.c nv50_vm_flush) */
     flushes = fake_reg_writes(NV_PFB_MMU_TLB_FLUSH);
     m.shift = 12;
     m.kind = 0;
     CHECK(nv50_vm_map_vram(&core, &core.vm, va, 4096, 0x1230000, &m) == NV50_OK);
-    CHECK_EQ(fake_reg_writes(NV_PFB_MMU_TLB_FLUSH), flushes);
+    CHECK_EQ(fake_reg_writes(NV_PFB_MMU_TLB_FLUSH), flushes + 1);
+    CHECK_EQ(fake_reg(NV_PFB_MMU_TLB_FLUSH), (NV_G80_VM_ENGINE_PFIFO << 16) | 1);
 
     /* VA allocator: windows and alignment */
     {
