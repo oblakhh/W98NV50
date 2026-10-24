@@ -42,7 +42,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen
+.PHONY: all test hw-test win98 deploy clean gen ddi-check
 
 all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
 
@@ -76,10 +76,15 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 test: all
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
+	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh --layout-only
 	@echo "all tests passed"
 
 hw-test: $(NV50TOOL)
 	@tools/linux/hw-test.sh $(NV50TOOL)
+
+# hal32/ddi headers against the reference DDI headers in ref/ (MinGW i686)
+ddi-check:
+	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh
 
 gen:
 	$(PYTHON) -I core/hw/gen/gen_regs.py core/hw/gen/rnndb core/hw

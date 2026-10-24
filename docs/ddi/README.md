@@ -4,6 +4,11 @@ Notes on how the Windows 9x DirectDraw / Direct3D driver interface behaves
 where the DDK documentation is thin or wrong. One file per topic, each
 entry with the runtime version it was observed on and how.
 
+Current files:
+
+- `headers.md` — the `hal32/ddi/` DDI headers: coverage, verification, known gaps
+- `open-questions.md` — runtime behaviour the headers cannot tell us, to settle on the VM
+
 Suggested files as they become necessary:
 
 - `ddraw-surface-lifecycle.md` — order of CreateSurface / SetColorKey / Lock on the primary, what the runtime allocates itself

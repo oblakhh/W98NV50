@@ -1,0 +1,139 @@
+# ddi_extra.txt - extra items for ddi_layout.py (see its docstring).
+# Our own headers are scanned automatically; this file adds the public
+# MinGW declarations the DDI depends on, and per-reference spellings.
+
+# --- public DirectDraw structures from MinGW <ddraw.h> ---
+struct DDSCAPS dwCaps
+struct DDSCAPS2 dwCaps dwCaps2 dwCaps3 dwCaps4
+struct DDSCAPSEX dwCaps2 dwCaps3 dwCaps4
+struct DDCOLORKEY dwColorSpaceLowValue dwColorSpaceHighValue
+struct DDPIXELFORMAT dwSize dwFlags dwFourCC dwRGBBitCount dwPrivateFormatBitCount dwRBitMask dwOperations dwGBitMask MultiSampleCaps dwBBitMask dwRGBAlphaBitMask
+struct DDSURFACEDESC dwSize dwFlags dwHeight dwWidth lPitch dwBackBufferCount dwMipMapCount dwAlphaBitDepth dwReserved lpSurface ddckCKDestOverlay ddckCKDestBlt ddckCKSrcOverlay ddckCKSrcBlt ddpfPixelFormat ddsCaps
+struct DDSURFACEDESC2 dwSize dwFlags dwHeight dwWidth lPitch dwBackBufferCount dwMipMapCount dwAlphaBitDepth dwReserved lpSurface ddckCKDestOverlay ddckCKDestBlt ddckCKSrcOverlay ddckCKSrcBlt ddpfPixelFormat ddsCaps dwTextureStage
+struct DDBLTFX dwSize dwDDFX dwROP dwDDROP dwRotationAngle dwZBufferOpCode dwZBufferLow dwZBufferHigh dwZBufferBaseDest dwZDestConstBitDepth dwZDestConst dwZSrcConstBitDepth dwZSrcConst dwAlphaEdgeBlendBitDepth dwAlphaEdgeBlend dwReserved dwAlphaDestConstBitDepth dwAlphaDestConst dwAlphaSrcConstBitDepth dwAlphaSrcConst dwFillColor ddckDestColorkey ddckSrcColorkey
+struct DDOVERLAYFX dwSize dwAlphaEdgeBlendBitDepth dwAlphaEdgeBlend dwReserved dwAlphaDestConstBitDepth dwAlphaDestConst dwAlphaSrcConstBitDepth dwAlphaSrcConst dckDestColorkey dckSrcColorkey dwDDFX dwFlags
+struct DDGAMMARAMP red green blue
+struct DDCOLORCONTROL dwSize dwFlags lBrightness lContrast lHue lSaturation lSharpness lGamma lColorEnable dwReserved1
+struct PALETTEENTRY peRed peGreen peBlue peFlags
+
+# --- public Direct3D structures the DDI hands over (MinGW d3d8/9) ---
+structfrom d3d8caps.h D3DCAPS8
+structfrom d3d9caps.h D3DCAPS9
+structfrom d3d9caps.h D3DVSHADERCAPS2_0
+structfrom d3d9caps.h D3DPSHADERCAPS2_0
+struct D3DVERTEXELEMENT9 Stream Offset Type Method Usage UsageIndex
+struct D3DBOX Left Top Right Bottom Front Back
+struct D3DRANGE Offset Size
+struct D3DDISPLAYMODE Width Height RefreshRate Format
+struct D3DMATRIX
+struct D3DRECT x1 y1 x2 y2
+struct D3DLIGHT9 Type Diffuse Specular Ambient Position Direction Range Falloff Attenuation0 Attenuation1 Attenuation2 Theta Phi
+struct D3DMATERIAL9 Diffuse Ambient Specular Emissive Power
+struct D3DRECTPATCH_INFO StartVertexOffsetWidth StartVertexOffsetHeight Width Height Stride Basis Degree
+struct D3DTRIPATCH_INFO StartVertexOffset NumVertices Basis Degree
+
+# --- public values the DP2 / caps / format paths use ---
+constglob d3d9types.h D3DRS_
+constglob d3d9types.h D3DTSS_
+constglob d3d9types.h D3DSAMP_
+constglob d3d9types.h D3DTOP_
+constglob d3d9types.h D3DTA_
+constglob d3d9types.h D3DTEXF_
+constglob d3d9types.h D3DTADDRESS_
+constglob d3d9types.h D3DBLEND_
+constglob d3d9types.h D3DBLENDOP_
+constglob d3d9types.h D3DCMP_
+constglob d3d9types.h D3DSTENCILOP_
+constglob d3d9types.h D3DFOG_
+constglob d3d9types.h D3DCULL_
+constglob d3d9types.h D3DFILL_
+constglob d3d9types.h D3DSHADE_
+constglob d3d9types.h D3DZB_
+constglob d3d9types.h D3DPT_
+constglob d3d9types.h D3DTS_
+constglob d3d9types.h D3DFMT_
+constglob d3d9types.h D3DDECLTYPE_
+constglob d3d9types.h D3DDECLUSAGE_
+constglob d3d9types.h D3DDECLMETHOD_
+constglob d3d9types.h D3DQUERYTYPE_
+constglob d3d9types.h D3DISSUE_
+constglob d3d9types.h D3DMULTISAMPLE_
+constglob d3d9types.h D3DSBT_
+constglob d3d9types.h D3DCLEAR_
+constglob d3d9types.h D3DFVF_
+constglob d3d9types.h D3DTTFF_
+constglob d3d9types.h D3DTSS_TCI_
+constglob d3d9types.h D3DVBF_
+constglob d3d9types.h D3DMCS_
+constglob d3d9types.h D3DLIGHT_
+constglob d3d9types.h D3DWRAP
+constglob d3d9types.h D3DCOLORWRITEENABLE_
+constglob d3d9types.h D3DSTREAMSOURCE_
+constglob d3d9caps.h D3DCAPS_
+constglob d3d9caps.h D3DCAPS2_
+constglob d3d9caps.h D3DCAPS3_
+constglob d3d9caps.h D3DDEVCAPS
+constglob d3d9caps.h D3DPMISCCAPS_
+constglob d3d9caps.h D3DPRASTERCAPS_
+constglob d3d9caps.h D3DPCMPCAPS_
+constglob d3d9caps.h D3DPBLENDCAPS_
+constglob d3d9caps.h D3DPSHADECAPS_
+constglob d3d9caps.h D3DPTEXTURECAPS_
+constglob d3d9caps.h D3DPTFILTERCAPS_
+constglob d3d9caps.h D3DPTADDRESSCAPS_
+constglob d3d9caps.h D3DSTENCILCAPS_
+constglob d3d9caps.h D3DTEXOPCAPS_
+constglob d3d9caps.h D3DFVFCAPS_
+constglob d3d9caps.h D3DVTXPCAPS_
+constglob d3d9caps.h D3DLINECAPS_
+constglob d3d9caps.h D3DPRESENT_INTERVAL_
+constglob d3d9caps.h D3DCURSORCAPS_
+constglob d3d9caps.h D3DVS20CAPS_
+constglob d3d9caps.h D3DPS20CAPS_
+constglob d3d9caps.h D3DDTCAPS_
+constglob ddraw.h DDSCAPS_
+constglob ddraw.h DDSCAPS2_
+constglob ddraw.h DDSCAPS3_
+constglob ddraw.h DDCAPS_
+constglob ddraw.h DDCAPS2_
+constglob ddraw.h DDCKEYCAPS_
+constglob ddraw.h DDFXCAPS_
+constglob ddraw.h DDPCAPS_
+constglob ddraw.h DDPF_
+constglob ddraw.h DDBLT_
+constglob ddraw.h DDBLTFX_
+constglob ddraw.h DDFLIP_
+constglob ddraw.h DDLOCK_
+constglob ddraw.h DDCKEY_
+constglob ddraw.h DDOVER_
+constglob ddraw.h DDWAITVB_
+constglob ddraw.h DDGBS_
+constglob ddraw.h DDGFS_
+constglob ddraw.h DDBD_
+constglob ddraw.h DDERR_
+const DD_OK DD_ROP_SPACE
+
+# --- spellings in references (tried in order after our name fails) ---
+alt D3DHAL_DP2WINFO.dvWNear dwWNear
+alt D3DHAL_DP2WINFO.dvWFar dwWFar
+alt D3DHAL_CALLBACKS.Execute lpReserved10
+alt D3DHAL_CALLBACKS.ExecuteClipped lpReserved11
+alt D3DHAL_CALLBACKS.MatrixCreate lpReserved12
+alt D3DHAL_CALLBACKS.MatrixDestroy lpReserved13
+alt D3DHAL_CALLBACKS.MatrixSetData lpReserved14
+alt D3DHAL_CALLBACKS.MatrixGetData lpReserved15
+alt D3DHAL_CALLBACKS.SetViewportData lpReserved16
+alt D3DHAL_CALLBACKS.LightSet lpReserved17
+alt D3DHAL_CALLBACKS.MaterialCreate lpReserved18
+alt D3DHAL_CALLBACKS.MaterialDestroy lpReserved19
+alt D3DHAL_CALLBACKS.MaterialSetData lpReserved20
+alt D3DHAL_CALLBACKS.MaterialGetData lpReserved21
+alt DDRAWI_DIRECTDRAW_GBL.dwUnused3 lpWin16LockOwner
+alt DDRAWI_DIRECTDRAW_LCL.hDDVxd hDSVxd
+alt DDHAL_DDMISCELLANEOUS2CALLBACKS.Reserved AlphaBlt
+alt DDHAL_DDSURFACECALLBACKS.reserved4 lpReserved4|lpReserved
+alt D3DHAL_D3DEXTENDEDCAPS D3DHAL_D3DEXTENDEDCAPS7
+alt D3DPRIMCAPS D3DPrimCaps
+alt D3DHAL_D3DEXTENDEDCAPS_SIZE5 sizeof(D3DHAL_D3DEXTENDEDCAPS5)
+alt D3DHAL_D3DEXTENDEDCAPS_SIZE6 sizeof(D3DHAL_D3DEXTENDEDCAPS6)
+alt D3DHAL_CALLBACKS2SIZE sizeof(D3DHAL_CALLBACKS2)
