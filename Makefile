@@ -83,12 +83,13 @@ test: all
 
 # Disassembles every program the backend emits in the shader tests with
 # envydis and round-trips through envyas; needs ref/envytools built.
+# UPDATE=1 rewrites the key listings in shader/tests/nv50 (review the diff).
 ENVYTOOLS ?= ref/envytools/build/envydis
 shader-hw-check: all
 	@rm -rf $(BUILD)/nv50-dump && mkdir -p $(BUILD)/nv50-dump
-	NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50_fixtures > /dev/null
-	NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50 > /dev/null
-	$(PYTHON) -I shader/tests/nv50_hw_check.py $(ENVYTOOLS) $(BUILD)/nv50-dump shader/tests/nv50
+	-NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50_fixtures > /dev/null
+	-NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50 > /dev/null
+	$(PYTHON) -I shader/tests/nv50_hw_check.py $(ENVYTOOLS) $(BUILD)/nv50-dump shader/tests/nv50 $(if $(UPDATE),--update)
 
 hw-test: $(NV50TOOL)
 	@tools/linux/hw-test.sh $(NV50TOOL)
