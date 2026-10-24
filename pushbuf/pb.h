@@ -18,7 +18,11 @@
  * writes IB_PUT in the channel's control page. All of that is in pb_kick().
  *
  * This header is plain C89-compatible so the 16-bit driver can include it;
- * the ring arithmetic is 32-bit only.
+ * the ring arithmetic is 32-bit only. (Verified: make watcom-check compiles
+ * it with wcc in nv50.drv's C89 mode. Open question for drv16: there, in
+ * the small model, the pointers in struct pb are 16-bit near pointers, so
+ * the inline writers can reach 64 KB of one segment, not a 256 KB ring
+ * through a flat selector; see docs/toolchain.md.)
  */
 #ifndef NV50_PB_H
 #define NV50_PB_H
