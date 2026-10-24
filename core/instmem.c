@@ -12,6 +12,7 @@
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
+#include "hw/nv50_regs_extra.h"
 
 int nv50_instmem_init(struct nv50_core *c)
 {
@@ -22,12 +23,12 @@ int nv50_instmem_init(struct nv50_core *c)
 u32 nv50_instmem_rd32(struct nv50_core *c, u64 off)
 {
     /* PRAMIN window path, valid before and after bar init. */
-    nv_wr32(c, NV_PBUS_RAMIN_WINDOW, (u32)(off >> 16));
-    return nv_rd32(c, NV_PRAMIN_BASE + (u32)(off & 0xffff));
+    nv_wr32(c, NV_PBUS_HOST_MEM_PMEM, (u32)(off >> NV_PBUS_HOST_MEM_PMEM_OFFSET__SHR) | NV_PBUS_HOST_MEM_PMEM_TARGET_VRAM);
+    return nv_rd32(c, NV_PMEM + (u32)(off & 0xffff));
 }
 
 void nv50_instmem_wr32(struct nv50_core *c, u64 off, u32 v)
 {
-    nv_wr32(c, NV_PBUS_RAMIN_WINDOW, (u32)(off >> 16));
-    nv_wr32(c, NV_PRAMIN_BASE + (u32)(off & 0xffff), v);
+    nv_wr32(c, NV_PBUS_HOST_MEM_PMEM, (u32)(off >> NV_PBUS_HOST_MEM_PMEM_OFFSET__SHR) | NV_PBUS_HOST_MEM_PMEM_TARGET_VRAM);
+    nv_wr32(c, NV_PMEM + (u32)(off & 0xffff), v);
 }

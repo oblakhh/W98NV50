@@ -42,7 +42,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen
+.PHONY: all test hw-test win98 deploy clean gen gen-stale
 
 all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
 
@@ -73,7 +73,7 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
-test: all
+test: all gen-stale
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
 	@echo "all tests passed"
@@ -81,8 +81,21 @@ test: all
 hw-test: $(NV50TOOL)
 	@tools/linux/hw-test.sh $(NV50TOOL)
 
+# Register/method headers from the committed rnndb snapshot (CLAUDE.md rule 4).
+GEN_HEADERS := nv50_defs.h nv50_regs.h nv50_2d.h nv50_3d.h nv50_m2mf.h
+
 gen:
 	$(PYTHON) -I core/hw/gen/gen_regs.py core/hw/gen/rnndb core/hw
+
+# Part of `make test`: generator unit tests, then regenerate into build/
+# and fail if the committed headers in core/hw differ.
+gen-stale:
+	@echo "== core/hw/gen/test_gen_regs.py"; $(PYTHON) -I core/hw/gen/test_gen_regs.py
+	@rm -rf $(BUILD)/gen && mkdir -p $(BUILD)/gen
+	@$(PYTHON) -I core/hw/gen/gen_regs.py core/hw/gen/rnndb $(BUILD)/gen > /dev/null
+	@set -e; for h in $(GEN_HEADERS); do \
+	    diff -u core/hw/$$h $(BUILD)/gen/$$h || { echo "core/hw/$$h is stale: run make gen"; exit 1; }; \
+	done; echo "== generated headers match core/hw/gen/rnndb"
 
 win98:
 	$(MAKE) -C vxd
