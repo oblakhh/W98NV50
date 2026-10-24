@@ -806,6 +806,42 @@ static void test_api(void)
         r = sh_compile_tokens(toks, n, SH_LEVEL_SM1, NULL, &d);
         CHECK(r == SH_ERR_ARG, "NULL program");
     }
+    /* sm2 / sm3 programs: flow control fails cleanly; straight-line ones
+     * must match the interpreter once the sm2 front end accepts them (it
+     * reports SH_ERR_UNSUPPORTED for now, which is accepted here) */
+    {
+        static const struct { const char *text; int expect; } sm23[] = {
+            { "ps_2_0\n dcl t0\n dcl_2d s0\n def c0, 1, 2, 3, 4\n texld r0, t0, s0\n mul oC0, r0, c0\n", 0 },
+            { "ps_2_0\n dcl t0.xy\n dcl v0\n dcl_cube s1\n texld r1, t0, s1\n texldp r2, t0, s1\n add r0, r1, r2\n"
+              " cmp r0, -v0, r0, c3\n mov oC0, r0\n", 0 },
+            { "vs_2_0\n dcl_position v0\n dcl_texcoord v1\n mova a0.y, v1.x\n mov r0, c[a0.y + 5]\n"
+              " sincos r1.xy, v1.y, c10, c11\n nrm r2.xyz, v0\n pow r3.x, v1.x, v1.y\n mov oPos, v0\n"
+              " mov oT0, r0\n mov oT1, r1\n mov oT2.xyz, r2\n mov oT3.x, r3.x\n", 0 },
+            { "ps_2_0\n defb b0, true\n defi i0, 1, 1, 1, 1\n rep i0\n if b0\n add r0, r0, v0\n endif\n endrep\n mov oC0, r0\n", SH_ERR_UNSUPPORTED },
+            { "vs_3_0\n dcl_position v0\n dcl_position o0\n defi i0, 3, 0, 1, 0\n loop aL, i0\n add r0, r0, c[aL + 4]\n endloop\n mov o0, v0\n", SH_ERR_UNSUPPORTED },
+        };
+        struct sh_parse_opts o3;
+        sh_parse_opts_init(&o3);
+        o3.level = SH_LEVEL_SM3;
+        for (k = 0; k < sizeof sm23 / sizeof sm23[0]; k++) {
+            r = compile_asm(sm23[k].text, &o3, &p, &d);
+            CHECK(r == sm23[k].expect || r == SH_ERR_UNSUPPORTED, "sm2/3 program %u: %d (%s), expected %d", (unsigned)k, r, d.msg, sm23[k].expect);
+            if (!r) {
+                struct sh_ir_module m;
+                struct env *e = (struct env *)malloc(sizeof *e);
+                char nm[64];
+                snprintf(nm, sizeof nm, "sm23:%u", (unsigned)k);
+                dump_program(nm, &p);
+                if (!d3dasm(sm23[k].text, toks, 256, &n, err, sizeof err) && !sh_parse_tokens(toks, n, &o3, &m, &d)) {
+                    env_init(e, 900 + k);
+                    CHECK(compare_run(nm, &m, &p, e, 0) == 0, "sm2/3 program %u: simulator vs interpreter", (unsigned)k);
+                    ir_module_fini(&m);
+                }
+                free(e);
+                sh_program_free(&p);
+            }
+        }
+    }
     /* control flow: valid IR the backend does not translate yet */
     {
         struct sh_ir_module m;
