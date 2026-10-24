@@ -78,6 +78,65 @@ struct sh_ir_module;
 int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *opts,
                     struct sh_ir_module *m, struct sh_diag *diag);
 
+/*
+ * NV50 program metadata: what the HAL needs to program the 3D class for a
+ * compiled program (modelled on Mesa nv50_program.c / nv50_shader_state.c;
+ * method names are those of rnndb's nv50_3d.xml). The constant-buffer
+ * layout contract, the I/O conventions and the linkage rules are in
+ * shader/backend/nv50/README.md.
+ */
+#define SH_NV50_INFO_VERSION   1
+#define SH_NV50_MAX_IO         32
+#define SH_NV50_SLOT_NONE      0xffu
+#define SH_NV50_CB_USER        0u    /* c-space of the float constants c# (both stages) */
+#define SH_NV50_CB_AUX         1u    /* c-space of the bump-env constants (pixel stage) */
+
+struct sh_nv50_varying {
+    u8 sem, sem_index;         /* enum ir_semantic (shader/ir/ir.h) and index */
+    u8 mask;                   /* components present in hardware */
+    u8 hw;                     /* VP input: attribute index; VP output: o[] word of the first
+                                * component; FP input: interpolant index of the first component;
+                                * FP output: result register of .x */
+    u8 slot[4];                /* per component: a[]/o[] word, interpolant or register; SLOT_NONE */
+    u8 linear;                 /* FP input: interpolated without perspective */
+    u8 flat;                   /* FP input: not interpolated */
+    u8 ir_slot;                /* slot in the IR module's inputs[] / outputs[] */
+    u8 pad;
+};
+
+struct sh_nv50_def { u32 index; float v[4]; };   /* def c#: replaces the application value */
+
+struct sh_nv50_info {
+    u32 version;               /* SH_NV50_INFO_VERSION */
+    u32 ninput, noutput;
+    struct sh_nv50_varying in[SH_NV50_MAX_IO];
+    struct sh_nv50_varying out[SH_NV50_MAX_IO];
+    /* vertex programs */
+    u32 vp_attr_en[2];         /* VP_ATTR_EN(0..1): 4 bits per attribute */
+    u32 vp_result_count;       /* VP_REG_ALLOC_RESULT: o[] words written */
+    u32 vp_psize_slot;         /* o[] word of PSIZE0, SLOT_NONE if not written */
+    /* fragment programs */
+    u32 fp_interp;             /* FP_INTERPOLANT_CTRL without the OFFSET field (see sh_nv50_link) */
+    u32 fp_control;            /* FP_CONTROL */
+    u32 fp_ctrl_196c;          /* FP_CTRL_UNK196C */
+    u32 fp_result_count;       /* FP_RESULT_COUNT */
+    u32 fp_semantic_color;     /* SEMANTIC_COLOR before linkage */
+    u32 fp_depth_reg;          /* result register of DEPTH0, SLOT_NONE if not written */
+    /* both */
+    u32 gpr_count;             /* VP_REG_ALLOC_TEMP / FP_REG_ALLOC_TEMP */
+    u32 cb_user, cb_aux;       /* c-space indices used (SH_NV50_CB_*) */
+    u32 user_cb_vec4;          /* vec4 entries the user c-space must provide (bound size / 16) */
+    u32 const_count;           /* highest absolutely addressed c# + 1 */
+    u32 const_rel;             /* reads c# relatively (bind the full constant range) */
+    float const_clamp;         /* > 0: clamp every uploaded c# to [-clamp, clamp] (ps 1.x) */
+    u32 bumpenv_mask;          /* stages whose bump-env values the aux c-space must hold */
+    u32 sampler_mask;
+    u8  sampler_target[16];    /* enum ir_tex_target per sampler */
+    u32 ndef;
+    struct sh_nv50_def *defs;  /* owned; freed by sh_program_free */
+    u32 instructions;          /* 64-bit instructions in code[] */
+};
+
 struct sh_program {
     enum sh_stage stage;
     u32 *code;                 /* NV50 instructions, 64-bit each, little endian words */
@@ -89,6 +148,7 @@ struct sh_program {
     u32  sampler_mask;         /* which texture units the program reads */
     u32  const_count;          /* float constants referenced */
     u32  flags;                /* SH_PROGF_* */
+    struct sh_nv50_info nv50;  /* NV50 3D class state for this program */
 };
 
 #define SH_PROGF_DISCARD       (1u << 0)   /* uses texkill */
@@ -97,12 +157,56 @@ struct sh_program {
 #define SH_PROGF_CLIPDIST      (1u << 3)
 
 /*
- * Full compile of D3D bytecode: sh_parse_tokens, then the backend. Until
- * the NV50 backend exists this parses, validates and returns
- * SH_ERR_UNSUPPORTED ("backend not implemented").
+ * Full compile of D3D bytecode: sh_parse_tokens (default options at the
+ * given level), then the NV50 backend. On success *out holds the code
+ * and metadata (free with sh_program_free); on failure *out is zeroed and
+ * diag says why. Programs the backend does not translate yet (control
+ * flow, sm3 features) fail with SH_ERR_UNSUPPORTED.
  */
 int sh_compile_tokens(const u32 *tokens, u32 count, enum sh_level level,
                       struct sh_program *out, struct sh_diag *diag);
+
+/* Same with explicit front-end options (ps 1.x texture types, projection
+ * flags, register range: they are part of the program cache key). */
+int sh_compile_tokens_opts(const u32 *tokens, u32 count, const struct sh_parse_opts *opts,
+                           struct sh_program *out, struct sh_diag *diag);
+
+/* The NV50 backend on its own: validated IR module -> program. The module
+ * is not modified. Used by sh_compile_* and the fixed-function generators. */
+int sh_nv50_compile(const struct sh_ir_module *m, struct sh_program *out, struct sh_diag *diag);
+
+/*
+ * Linkage of a vertex and a fragment program (Mesa nv50_fp_linkage_validate,
+ * without geometry programs, two-sided colour, clip distances or stream
+ * output): the values for VP_RESULT_MAP_SIZE, VP_RESULT_MAP(0..),
+ * FP_INTERPOLANT_CTRL, NOPERSPECTIVE_BITMAP(0..3), SEMANTIC_COLOR and
+ * SEMANTIC_PTSZ. Fragment inputs the vertex program does not write read
+ * (0, 0, 0, 1) (result map entries 0x40 / 0x41, as Mesa).
+ */
+struct sh_nv50_linkage {
+    u32 result_map_size;       /* VP_RESULT_MAP_SIZE */
+    u32 result_map_words;      /* number of VP_RESULT_MAP(i) words used */
+    u32 result_map[17];        /* VP_RESULT_MAP(i): 4 entries per word, entry 0 in bits 0-7 */
+    u32 fp_interp;             /* FP_INTERPOLANT_CTRL */
+    u32 noperspective[4];      /* NOPERSPECTIVE_BITMAP(i) */
+    u32 semantic_color;        /* SEMANTIC_COLOR */
+    u32 semantic_ptsz;         /* SEMANTIC_PTSZ */
+};
+int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
+                 struct sh_nv50_linkage *out, struct sh_diag *diag);
+
+/*
+ * Reference implementation of the constant upload contract (README.md):
+ * builds the user c-space image for program p from the application's
+ * float constants (app[0..napp), missing entries read 0): defs replace
+ * application values, then const_clamp applies. cb has room for ncb vec4.
+ * The aux image holds bump-env stage s at vec4 2s (MAT00 MAT01 MAT10 MAT11)
+ * and 2s+1 (LSCALE LOFFSET 0 0).
+ */
+void sh_nv50_build_user_cb(const struct sh_program *p, const float (*app)[4], u32 napp,
+                           float (*cb)[4], u32 ncb);
+void sh_nv50_build_aux_cb(const struct sh_program *p, const float (*bumpenv)[4],
+                          float (*cb)[4], u32 ncb);
 
 /* Compile a fixed-function key (shader/frontend/keys.h). */
 struct ffvs_key;
