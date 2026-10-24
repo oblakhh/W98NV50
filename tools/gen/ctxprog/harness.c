@@ -38,12 +38,19 @@
 #include "shim/core/gpuobj.h"
 #include "shim/subdev/fb.h"
 #include "shim/nv50.h"
+#include "hw/nv50_regs.h"   /* core/hw, generated from rnndb; -I core */
 
 #define CTXPROG_MAX   512        /* nv50_grctx_init: kmalloc(512 * 4), .ctxprog_max = 512 */
 #define REG_UNITS     0x001540   /* PBUS HWUNITS_0 (envytools rnndb/bus/pbus.xml) */
 #define REG_UPLOAD_IDX  0x400324 /* nv50_grctx_init: nvkm_wr32(device, 0x400324, 0) */
 #define REG_UPLOAD_DATA 0x400328 /* nv50_grctx_init: nvkm_wr32(device, 0x400328, ctxprog[i]) */
 #define MAX_WRITES    (CTXPROG_MAX + 16)
+
+/* The emitted gr_ctxprog.h names these registers by their generated rnndb
+ * names; the addresses nouveau's code uses must be the same ones. */
+_Static_assert(REG_UNITS == NV_PBUS_HWUNITS_0, "0x1540 is not PBUS.HWUNITS_0 in core/hw/nv50_regs.h");
+_Static_assert(REG_UPLOAD_IDX == NV_PGRAPH_CTXCTL_INDEX, "0x400324 is not PGRAPH.CTXCTL_INDEX in core/hw/nv50_regs.h");
+_Static_assert(REG_UPLOAD_DATA == NV_PGRAPH_CTXCTL_DATA, "0x400328 is not PGRAPH.CTXCTL_DATA in core/hw/nv50_regs.h");
 
 /*
  * Default parameters: the GeForce GTS 250 (G92b, full chip).
@@ -447,10 +454,11 @@ static void emit(const char *dir, const struct info *in)
 	h = open_out(dir, "gr_ctxprog.h");
 	emit_header_comment(h, in, "gr_ctxprog.h - PGRAPH context program and initial context values");
 	fprintf(h, "#ifndef NV50CORE_GR_CTXPROG_H\n#define NV50CORE_GR_CTXPROG_H\n\n");
-	fprintf(h, "#include \"nv50core/types.h\"\n\n");
+	fprintf(h, "#include \"nv50core/types.h\"\n");
+	fprintf(h, "#include \"hw/nv50_regs.h\"\n\n");
 	fprintf(h, "/* Inputs the program was generated for. */\n");
 	fprintf(h, "#define %s_CTXPROG_CHIPSET      0x%02xu\n", PFX, in->p.chipset);
-	fprintf(h, "#define %s_CTXPROG_UNITS_REG    0x%06xu   /* PBUS HWUNITS_0, nvkm_rd32(device, 0x1540) */\n", PFX, REG_UNITS);
+	fprintf(h, "#define %s_CTXPROG_UNITS_REG    NV_PBUS_HWUNITS_0        /* 0x%06x, nvkm_rd32(device, 0x1540) */\n", PFX, REG_UNITS);
 	fprintf(h, "#define %s_CTXPROG_UNITS_1540   0x%08xu   /* %s */\n", PFX, in->p.units,
 		(in->p.chipset == G92_CHIPSET && in->p.units == G92_UNITS_EXPECTED)
 		? "expected full G92, unverified on hardware" : "from the command line");
@@ -458,8 +466,8 @@ static void emit(const char *dir, const struct info *in)
 	fprintf(h, "\n/* Program. */\n");
 	fprintf(h, "#define %s_CTXPROG_MAX          %uu         /* PGRAPH ctxprog code RAM, nv50_grctx_init .ctxprog_max */\n", PFX, CTXPROG_MAX);
 	fprintf(h, "#define %s_CTXPROG_LEN          %uu\n", PFX, r->prog_len);
-	fprintf(h, "#define %s_CTXPROG_UPLOAD_INDEX 0x%06xu   /* write 0 first: code upload index */\n", PFX, REG_UPLOAD_IDX);
-	fprintf(h, "#define %s_CTXPROG_UPLOAD_DATA  0x%06xu   /* then each word, index auto-increments */\n", PFX, REG_UPLOAD_DATA);
+	fprintf(h, "#define %s_CTXPROG_UPLOAD_INDEX NV_PGRAPH_CTXCTL_INDEX   /* 0x%06x: write 0 first, code upload index */\n", PFX, REG_UPLOAD_IDX);
+	fprintf(h, "#define %s_CTXPROG_UPLOAD_DATA  NV_PGRAPH_CTXCTL_DATA    /* 0x%06x: then each word, index auto-increments */\n", PFX, REG_UPLOAD_DATA);
 	fprintf(h, "\n/* Initial context image (ctxvals). */\n");
 	fprintf(h, "#define %s_CTXVALS_SIZE         0x%xu      /* bytes, nv50_grctx_init *size = ctxvals_pos * 4 */\n", PFX, r->size);
 	fprintf(h, "#define %s_CTXVALS_ALLOC_SIZE   0x%xu      /* bytes nouveau actually allocates: ALIGN(size, 4 KiB), see gr_ctxprog.c */\n", PFX, ALIGN_4K(r->size));

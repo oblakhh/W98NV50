@@ -14,6 +14,7 @@
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
+#include "hw/nv50_regs_extra.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +30,7 @@ static int cmd_info(void)
     printf("vram         %llu MB (usable %llu MB)\n",
            (unsigned long long)(inf.vram_size >> 20), (unsigned long long)(inf.vram_usable >> 20));
     printf("bar1         %u MB\n", inf.bar1_size >> 20);
-    printf("ptimer       %08x%08x\n", nv_rd32(&core, NV_PTIMER_TIME_1), nv_rd32(&core, NV_PTIMER_TIME_0));
+    printf("ptimer       %08x%08x\n", nv_rd32(&core, NV_PTIMER_TIME_HIGH), nv_rd32(&core, NV_PTIMER_TIME_LOW));
     printf("pmc_enable   %08x\n", nv_rd32(&core, NV_PMC_ENABLE));
     return inf.chipset == NV_CHIPSET_G92 ? 0 : 2;
 }
@@ -87,10 +88,13 @@ static int cmd_rom(int argc, char **argv)
     if (argc < 1) return 2;
     f = fopen(argv[0], "wb");
     if (!f) { perror(argv[0]); return 1; }
-    for (i = 0; i < NV_PROM_SIZE; i++) fputc(os_rd08(&core.bar0, NV_PROM_BASE + i), f);
+    /* 64 KB is the VBIOS image size this tool has always dumped; the PROM
+     * window itself is NV_PROM__LEN (1 MB) long. */
+    for (i = 0; i < 0x10000u; i++) fputc(os_rd08(&core.bar0, NV_PROM + i), f);
     fclose(f);
-    /* nouveau's shadowrom.c notes the ROM window may need PBUS enable bits
-     * on some boards; if the file starts with 00 00 instead of 55 aa, fall
+    /* nouveau (bios/shadowrom.c nvbios_prom_init) clears bit 0 of PCI
+     * config 0x50 (nvkm_pci_rom_shadow) before reading PROM; if the file
+     * starts with 00 00 instead of 55 aa, fall
      * back to /sys/bus/pci/devices/.../rom as docs/SETUP.md describes. */
     return 0;
 }

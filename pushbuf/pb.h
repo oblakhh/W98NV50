@@ -13,9 +13,9 @@
  * BEGIN_NI04; envytools docs/fifo/puller.rst.)
  *
  * Submission in IB mode: the client fills a ring, then appends an IB entry
- * (64-bit: address | (length_in_words << 42), plus "no prefetch" bit 41 if
- * desired; see nouveau nv50_dma.c / fifo IB docs) and writes IB_PUT in the
- * channel's control page. All of that is in pb_kick().
+ * (64-bit: address | (length_in_words << 42); bit 41 is NON_MAIN, see
+ * rnndb IB_ENTRY in core/hw/nv50_defs.h and nouveau nvif/chan506f.c) and
+ * writes IB_PUT in the channel's control page. All of that is in pb_kick().
  *
  * This header is plain C89-compatible so the 16-bit driver can include it;
  * the ring arithmetic is 32-bit only. (Verified: make watcom-check compiles
