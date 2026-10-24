@@ -22,7 +22,8 @@ pointer) has a compiler-dependent size. See docs/toolchain.md.
 Usage:
   abi_layout.py gen api.h out.c
   abi_layout.py extract obj [names.txt]
-  abi_layout.py compare names.txt label=obj [label=obj ...]
+  abi_layout.py compare [--api api.h] names.txt label=obj [label=obj ...]
+  (with --api, also checks the u64 alignment rule on the first object)
 """
 import re
 import struct
@@ -33,13 +34,32 @@ MARKER = (0x4E563530, 0x4C424941)   # "05VN" "AIBL" as little-endian words
 FIXED = {"u8", "u16", "u32", "u64", "s8", "s16", "s32", "s64", "gpu_addr"}
 
 
+WIDE = {"u64", "s64", "gpu_addr"}
+
+
 def parse_structs(text):
-    """Return [(struct_name, [member, ...])] in declaration order."""
+    """Return [(struct_name, [(member, type), ...])] in declaration order.
+
+    Rejected instead of skipped: unions, anonymous or nested struct
+    definitions, and anything between a struct's closing brace and its ';'
+    (attributes, typedef names, declarators), since the layout check would
+    otherwise silently not cover them."""
     text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
     text = re.sub(r"//[^\n]*", " ", text)
+    if re.search(r"\bunion\b", text):
+        raise SystemExit("abi_layout: 'union' in api.h: not supported (the layout check covers struct members only)")
     out, known = [], set()
-    for m in re.finditer(r"\bstruct\s+(\w+)\s*\{(.*?)\}\s*;", text, flags=re.S):
-        name, body = m.group(1), m.group(2)
+    for m in re.finditer(r"\bstruct\s*(\w*)\s*\{", text):
+        name = m.group(1)
+        if not name:
+            raise SystemExit("abi_layout: anonymous struct in api.h: give it a tag")
+        close = text.find("}", m.end())
+        body = text[m.end():close]
+        if close < 0 or "{" in body:
+            raise SystemExit(f"abi_layout: struct {name}: nested definition or no closing brace")
+        if not re.match(r"\s*;", text[close + 1:]):
+            tail = text[close + 1:].split(";", 1)[0].strip()
+            raise SystemExit(f"abi_layout: struct {name}: '{tail}' after the closing brace is not supported")
         members = []
         for decl in body.split(";"):
             decl = " ".join(decl.split())
@@ -60,7 +80,7 @@ def parse_structs(text):
                 nm = re.match(r"(\w+)\s*(\[[^\]]+\])?$", n)
                 if not nm or "*" in n:
                     raise SystemExit(f"abi_layout: struct {name}: unsupported declarator '{n}'")
-                members.append(nm.group(1))
+                members.append((nm.group(1), typ))
         out.append((name, members))
         known.add(name)
     if not out:
@@ -73,10 +93,34 @@ def entries(structs):
     e = []
     for s, members in structs:
         e.append((f"{s} sizeof", f"sizeof(struct {s})"))
-        for mbr in members:
+        for mbr, _ in members:
             e.append((f"{s}.{mbr} offset", f"ABI_OFF(struct {s}, {mbr})"))
             e.append((f"{s}.{mbr} size", f"sizeof(((struct {s} *)0)->{mbr})"))
     return e
+
+
+def alignment_problems(structs, labels, values):
+    """The api.h layout rule, checked on one compiler's values: every u64 member
+    (and every member struct that contains one) at an offset that is a multiple
+    of 8, and every struct that contains a u64 with sizeof a multiple of 8.
+    Together with the cross-compiler diff this makes the layout independent of
+    packing; checked on its own it holds even when a compiler column is missing."""
+    val = dict(zip(labels, values))
+    wide, problems = set(), []
+    for s, members in structs:
+        has = False
+        for mbr, typ in members:
+            if typ in WIDE or (typ.startswith("struct ") and typ.split()[1] in wide):
+                has = True
+                off = val[f"{s}.{mbr} offset"]
+                if off % 8:
+                    problems.append(f"{s}.{mbr} ({typ}) at offset {off}, not a multiple of 8")
+        if has:
+            wide.add(s)
+            size = val[f"{s} sizeof"]
+            if size % 8:
+                problems.append(f"struct {s} contains a u64 but sizeof is {size}, not a multiple of 8")
+    return problems
 
 
 def gen(api_h, out_c):
@@ -196,7 +240,7 @@ def extract(obj):
     return vals
 
 
-def compare(names_file, pairs):
+def compare(names_file, pairs, api_h=None):
     labels = Path(names_file).read_text().splitlines()
     cols = []
     for p in pairs:
@@ -207,6 +251,10 @@ def compare(names_file, pairs):
         cols.append((tag, v))
     bad = 0
     ref_tag, ref = cols[0]
+    if api_h is not None:
+        for prob in alignment_problems(parse_structs(Path(api_h).read_text()), labels, ref):
+            print(f"abi_layout: ALIGN {prob} ({ref_tag})")
+            bad += 1
     for tag, v in cols[1:]:
         for i, label in enumerate(labels):
             if v[i] != ref[i]:
@@ -215,9 +263,10 @@ def compare(names_file, pairs):
     nstructs = sum(1 for l in labels if l.endswith(" sizeof"))
     tags = ", ".join(t for t, _ in cols)
     if bad:
-        print(f"abi_layout: {bad} differences across {tags}")
+        print(f"abi_layout: {bad} problems (MISMATCH/ALIGN) across {tags}")
         return 1
-    print(f"abi_layout: {nstructs} structs, {len(labels)} values identical across {tags}")
+    rule = f"; u64 alignment rule holds ({ref_tag})" if api_h is not None else ""
+    print(f"abi_layout: {nstructs} structs, {len(labels)} values identical across {tags}{rule}")
     return 0
 
 
@@ -232,6 +281,8 @@ def main(argv):
         for l, v in zip(labels, vals):
             print(f"{l} {v}")
         return 0
+    if len(argv) >= 5 and argv[1] == "compare" and argv[2] == "--api":
+        return compare(argv[4], argv[5:], api_h=argv[3])
     if len(argv) >= 4 and argv[1] == "compare":
         return compare(argv[2], argv[3:])
     print(__doc__.split("Usage:")[1], file=sys.stderr)

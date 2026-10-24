@@ -9,11 +9,13 @@
  * Rules:
  *   - All structures contain only u32/u64/gpu_addr fields (never enum, int,
  *     long or pointers) and are naturally aligned with explicit padding:
- *     every u64 sits at a multiple of 8 and every sizeof is a multiple of 8.
- *     Then the layout does not depend on the compiler's packing, which
- *     differs: Open Watcom wcc (16-bit) defaults to -zp2, wcc386 to -zp8,
- *     and MinGW i686 and x86-64 GCC align u64 to 8. tools/gen/abi_layout.py
- *     (make watcom-check) compares all four; see docs/toolchain.md.
+ *     every u64 member sits at an offset multiple of 8, and every struct
+ *     that contains a u64 has sizeof a multiple of 8 (structs of u32 only
+ *     may be any multiple of 4). Then the layout does not depend on the
+ *     compiler's packing, which differs: Open Watcom wcc (16-bit) defaults
+ *     to -zp2, wcc386 to -zp8, and MinGW i686 and x86-64 GCC align u64 to 8.
+ *     tools/gen/abi_layout.py (make watcom-check) compares all four and
+ *     enforces this rule; see docs/toolchain.md.
  *     Pointers are passed as u32 linear addresses (Win9x) in the `*_lin`
  *     fields.
  *   - Every incompatible change bumps NV50CORE_API_VERSION. Clients call

@@ -247,9 +247,10 @@ def check_abi(env):
             fail(f"{tag} abi_layout.c:\n{log}")
         else:
             cols.append(f"{tag}={obj}")
-    if abi_layout.compare(names, cols):
-        fail("api.h layout differs between compilers (see MISMATCH lines); add explicit padding, "
-             "keep every u64 8-aligned and sizeof a multiple of 8, bump NV50CORE_API_VERSION")
+    if abi_layout.compare(names, cols, api_h=ROOT / "core/include/nv50core/api.h"):
+        fail("api.h layout differs between compilers or breaks the alignment rule (MISMATCH/ALIGN "
+             "lines); add explicit padding: every u64 at an offset multiple of 8, every struct "
+             "containing a u64 with sizeof a multiple of 8; bump NV50CORE_API_VERSION")
 
 
 def main():

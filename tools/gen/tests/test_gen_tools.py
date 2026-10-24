@@ -110,14 +110,20 @@ with tempfile.TemporaryDirectory() as td:
 
     # abi_layout: parser strictness.
     for bad in ("struct a { enum nv50_status s; };", "struct a { int x; };", "struct a { u32 *p; };",
-                "struct a { struct b inner; };"):
+                "struct a { struct b inner; };",
+                "union u { u32 a; u64 b; };",                                 # unions rejected
+                "struct a { u32 x; } __attribute__((packed));",              # tail after brace
+                "typedef struct a { u32 x; } a_t;",
+                "struct { u32 x; } anon;",
+                "struct a { struct b { u32 y; } in; };"):
         try:
             abi_layout.parse_structs(bad)
             expect(False, f"abi_layout accepted {bad!r}")
         except SystemExit:
             pass
     st = abi_layout.parse_structs("struct a { u32 x, y[2]; gpu_addr g; };\nstruct b { struct a in; u64 z; };")
-    expect(st == [("a", ["x", "y", "g"]), ("b", ["in", "z"])], f"abi_layout parse: {st}")
+    expect(st == [("a", [("x", "u32"), ("y", "u32"), ("g", "gpu_addr")]), ("b", [("in", "struct a"), ("z", "u64")])],
+           f"abi_layout parse: {st}")
 
     # abi_layout: generate, compile with the host compiler, extract.
     root = GEN.parents[1]
@@ -131,7 +137,37 @@ with tempfile.TemporaryDirectory() as td:
     if r.returncode == 0:
         vals = abi_layout.extract(obj)
         expect(len(vals) == len(ent), "abi_layout extract count")
-        expect(vals[0] > 0 and vals[0] % 8 == 0, f"nv50_info sizeof {vals[0]} not a multiple of 8")
+        labels = [l for l, _ in ent]
+        probs = abi_layout.alignment_problems(abi_layout.parse_structs(api.read_text()), labels, vals)
+        expect(not probs, f"api.h breaks the u64 alignment rule under gcc: {probs}")
+
+    # abi_layout: the alignment rule itself, on a header that breaks it (GCC x86-64
+    # aligns u64 to 8 by itself, so the bad offset needs packing to show up).
+    bad_h = tmp / "bad.h"
+    bad_h.write_text("#pragma pack(push, 4)\n"
+                     "struct x1 { u32 a; u64 b; };\n"          # b at 4, sizeof 12
+                     "struct x2 { u64 a; u32 b; };\n"          # sizeof 12
+                     "struct x3 { u32 a; struct x2 in; };\n"   # in at 4, sizeof 16 is fine
+                     "struct x4 { u32 a; u32 b; };\n"          # no u64: sizeof 8, no rule
+                     "struct x5 { u32 a; };\n"                 # no u64: sizeof 4 is allowed
+                     "#pragma pack(pop)\n")
+    src2 = tmp / "bad.c"
+    ent2 = abi_layout.gen(bad_h, src2)
+    obj2 = tmp / "bad.o"
+    hdr = tmp / "inc/nv50core"
+    hdr.mkdir(parents=True)
+    (hdr / "api.h").write_text('#include "nv50core/types.h"\n' + bad_h.read_text())
+    (hdr / "types.h").write_text((root / "core/include/nv50core/types.h").read_text())
+    r = subprocess.run(["gcc", "-std=c99", "-DNV50_HOST_LINUX=1", f"-I{tmp / 'inc'}", "-c", str(src2),
+                        "-o", str(obj2)], capture_output=True, text=True)
+    expect(r.returncode == 0, f"gcc bad.c: {r.stderr}")
+    if r.returncode == 0:
+        probs = abi_layout.alignment_problems(abi_layout.parse_structs(bad_h.read_text()),
+                                              [l for l, _ in ent2], abi_layout.extract(obj2))
+        joined = " | ".join(probs)
+        expect(len(probs) == 4 and "x1.b" in joined and "struct x1 " in joined
+               and "struct x2" in joined and "x3.in" in joined,
+               f"alignment rule findings: {probs}")
 
     # check_imports on a real MinGW DLL, when the cross compiler exists.
     if shutil.which("i686-w64-mingw32-gcc"):
