@@ -65,9 +65,11 @@ $(BUILD)/core/tests/%: core/tests/%.c $(CORE_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(CORE_LIB) -o $@
 
-$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB)
+# Shader tests also link the test assembler and libm (the interpreter).
+SHADER_TEST_SUPPORT := tools/gen/d3dasm.c
+$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) $< $(SHADER_LIB) -o $@
+	$(CC) $(CFLAGS) $(INC) -Itools/gen $< $(SHADER_TEST_SUPPORT) $(SHADER_LIB) -lm -o $@
 
 $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
