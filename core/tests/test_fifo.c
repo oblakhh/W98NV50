@@ -180,7 +180,7 @@ static void test_channel(void)
         CHECK_EQ(vram64(ch->inst.addr + 0x200 + 0x7ff * 8), 0xdeadcafe00000000ull);
     }
 
-    /* RAMHT: 5 objects at their hash slots, context = engine << 20 |
+    /* RAMHT: 6 objects at their hash slots, context = engine << 20 |
      * offset >> 4 (fifo/nv50.c nv50_eobj_ramht_add, core/ramht.c) */
     ramht_found = 0;
     for (i = 0; i < 4096; i++) {
@@ -194,6 +194,14 @@ static void test_channel(void)
         if (handle == NV50_HANDLE_DMA_VRAM || handle == NV50_HANDLE_DMA_GART) {
             CHECK_EQ(ctx >> 20, 0);   /* DMAOBJ engine 0 */
             CHECK_EQ(vram32(obj) & NV_G80_DMAOBJ_FLAGS_CLASS__MASK, 0x003d);
+        } else if (handle == NV50_HANDLE_NOTIFY) {
+            /* notifier ctxdma: [fence page + 0x100, + 32) as abi16 makes it */
+            u64 start = out.fence_gpu + NV50_NOTIFY_OFFSET, limit = start + NV50_NOTIFY_SIZE - 1;
+            CHECK_EQ(ctx >> 20, 0);
+            CHECK_EQ(vram32(obj) & NV_G80_DMAOBJ_FLAGS_TARGET__MASK, NV_G80_DMAOBJ_FLAGS_TARGET_VM);
+            CHECK_EQ(vram32(obj + NV_G80_DMAOBJ_START), (u32)start);
+            CHECK_EQ(vram32(obj + NV_G80_DMAOBJ_LIMIT), (u32)limit);
+            CHECK_EQ(vram32(obj + NV_G80_DMAOBJ_EXTRA), (u32)(limit >> 32) << 24 | (u32)(start >> 32));
         } else {
             u32 cls = vram32(obj);
             CHECK_EQ(ctx >> 20, 1);   /* GR engine 1 */
@@ -203,7 +211,7 @@ static void test_channel(void)
             CHECK_EQ(vram32(obj + 4) | vram32(obj + 8) | vram32(obj + 12), 0);
         }
     }
-    CHECK_EQ(ramht_found, 5);
+    CHECK_EQ(ramht_found, 6);
 
     /* PGRAPH context: allocation and engine block (docs/hw/ctxprog.md) */
     CHECK_EQ(ch->grctx.size, NV92_CTXVALS_ALLOC_SIZE);

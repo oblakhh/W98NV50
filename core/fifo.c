@@ -260,6 +260,18 @@ static int bind_vm_dma(struct nv50_core *c, struct nv50_chan *ch, struct nv50_gp
     return NV50_OK;
 }
 
+/* The notifier ctxdma, nouveau_abi16.c nouveau_abi16_ioctl_notifierobj_alloc
+ * for Tesla: NV_DMA_IN_MEMORY, TARGET_VM, ACCESS_VM, [start, start + size - 1]
+ * where start is the notifier's VA (here inside the fence page). */
+static int bind_notify_dma(struct nv50_core *c, struct nv50_chan *ch, struct nv50_gpuobj *o, u32 arg)
+{
+    u64 start = ch->fence->gpu + NV50_NOTIFY_OFFSET;
+    int r = nv50_gpuobj_new(c, 24, 16, NV_FALSE, &ch->inst, o);
+    if (r) return r;
+    nv50_dmaobj_bind(c, o, arg, start, start + NV50_NOTIFY_SIZE - 1);
+    return NV50_OK;
+}
+
 /* ---------------------------------------------------------------- channels */
 
 struct nv50_chan *nv50_chan_by_inst(struct nv50_core *c, u64 inst)
@@ -381,10 +393,13 @@ int nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, 
         goto fail_active;
     }
 
-    /* the objects every client gets: ctxdmas, M2MF/2D/3D (gr.c) */
+    /* the objects every client gets: ctxdmas (vram, gart as nouveau_chan.c
+     * nouveau_channel_init; the notifier as abi16), M2MF/2D/3D (gr.c) */
     if ((r = nv50_ramht_add(c, ch, NV50_HANDLE_DMA_VRAM, NV50_ENGN_SW << 20, bind_vm_dma, NV_DMA_IN_MEMORY)) != NV50_OK)
         goto fail_active;
     if ((r = nv50_ramht_add(c, ch, NV50_HANDLE_DMA_GART, NV50_ENGN_SW << 20, bind_vm_dma, NV_DMA_IN_MEMORY)) != NV50_OK)
+        goto fail_active;
+    if ((r = nv50_ramht_add(c, ch, NV50_HANDLE_NOTIFY, NV50_ENGN_SW << 20, bind_notify_dma, NV_DMA_IN_MEMORY)) != NV50_OK)
         goto fail_active;
     if ((r = nv50_gr_bind_classes(c, ch)) != NV50_OK) goto fail_active;
 

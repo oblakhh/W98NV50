@@ -4,8 +4,9 @@
  *
  * Pushbuffer contents follow Mesa (src/gallium/drivers/nouveau/nv50):
  *   channel state      nv50_screen.c nv50_screen_init_hwctx (subset: object
- *                      binds, DMA slots, 2D operation/clip/keying/cond,
- *                      3D cond mode and the DMA slots the fence needs)
+ *                      binds, DMA_NOTIFY = the notifier ctxdma, DMA slots,
+ *                      2D operation/clip/keying/cond, 3D cond mode, DMA slots,
+ *                      REG_MODE)
  *   fence              nv50_screen.c nv50_screen_fence_emit (pushbuf/pb.c)
  *   copy               nv50_transfer.c nv50_m2mf_copy_linear
  *   2D surface         nv50_surface.c nv50_2d_texture_set (linear case)
@@ -64,12 +65,14 @@ int bringup_chan_open(struct nv50_core *c, struct bringup_chan *bc)
     /* nv50_screen_init_hwctx */
     pb_space(p, 64);
     pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_SUBCHAN_OBJECT, NV50_HANDLE_M2MF);
-    pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_DMA_BUFFER_IN, 2);
+    pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_DMA_NOTIFY, 3);
+    pb_push(p, NV50_HANDLE_NOTIFY);
     pb_push(p, NV50_HANDLE_DMA_VRAM);
     pb_push(p, NV50_HANDLE_DMA_VRAM);
 
     pb_method1(p, NV50_SUBCH_2D, NV50_2D_SUBCHAN_OBJECT, NV50_HANDLE_2D);
-    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DMA_DST, 3);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DMA_NOTIFY, 4);
+    pb_push(p, NV50_HANDLE_NOTIFY);
     pb_push(p, NV50_HANDLE_DMA_VRAM);
     pb_push(p, NV50_HANDLE_DMA_VRAM);
     pb_push(p, NV50_HANDLE_DMA_VRAM);
@@ -81,6 +84,7 @@ int bringup_chan_open(struct nv50_core *c, struct bringup_chan *bc)
 
     pb_method1(p, NV50_SUBCH_3D, NV50_3D_SUBCHAN_OBJECT, NV50_HANDLE_3D);
     pb_method1(p, NV50_SUBCH_3D, NV50_3D_COND_MODE, NV50_3D_COND_MODE_ALWAYS);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_DMA_NOTIFY, NV50_HANDLE_NOTIFY);
     pb_begin(p, NV50_SUBCH_3D, NV50_3D_DMA_ZETA, 11);   /* ZETA .. CLIPID, includes DMA_QUERY */
     for (i = 0; i < 11; i++)
         pb_push(p, NV50_HANDLE_DMA_VRAM);

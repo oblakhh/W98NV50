@@ -37,6 +37,14 @@
 #define NV50_HANDLE_3D       0xbeef0002u
 #define NV50_HANDLE_DMA_VRAM 0xbeef0010u
 #define NV50_HANDLE_DMA_GART 0xbeef0011u
+/* Notifier ctxdma: 32 bytes (Mesa's nv04_notify .length) at offset
+ * NV50_NOTIFY_OFFSET of the channel's fence page, made by the core like
+ * nouveau_abi16.c nouveau_abi16_ioctl_notifierobj_alloc (VM target). Bind
+ * it to DMA_NOTIFY of every class: envytools docs/hw/graph/intro.rst, "M2MF
+ * notifiers cannot be turned off"; the M2MF notifier lands at +0x10. */
+#define NV50_HANDLE_NOTIFY   0xbeef0012u
+#define NV50_NOTIFY_OFFSET   0x100u
+#define NV50_NOTIFY_SIZE     32u
 
 /* QUERY_GET word of the 3D-class fence, exactly what Mesa emits for its
  * screen fence: src/gallium/drivers/nouveau/nv50/nv50_screen.c
