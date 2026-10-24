@@ -137,6 +137,20 @@ struct ir_inst *ir_emit(struct sh_ir_module *m, u16 op)
     return i;
 }
 
+struct ir_inst *ir_insert(struct sh_ir_module *m, u32 pos, u16 op)
+{
+    struct ir_inst tmp, *in;
+    u32 n = m->ninst;
+    if (pos > n) return NULL;
+    in = ir_emit(m, op);              /* grows the array and initialises */
+    if (!in) return NULL;
+    if (pos == n) return in;
+    tmp = *in;
+    memmove(m->insts + pos + 1, m->insts + pos, (n - pos) * sizeof *m->insts);
+    m->insts[pos] = tmp;
+    return &m->insts[pos];
+}
+
 struct ir_src ir_src_reg(u32 file, s32 index)
 {
     struct ir_src s;

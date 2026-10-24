@@ -167,6 +167,7 @@ struct fe {
     int has_dcl;
     u8  vdcl_usage[16], vdcl_index[16], vdcl_set[16];
     int opos_written;
+    int code_seen;     /* an arithmetic or texture instruction was translated */
     /* texm3x2 / texm3x3 sequences */
     u32 mat_rows;      /* pads seen so far in the current sequence */
     u32 mat_first;     /* t register of the first pad */
@@ -707,6 +708,7 @@ static int tr_dcl(struct fe *f, const struct dinst *d)
     u32 uidx = (d->usage & SM_SP_DCL_USAGEINDEX_MASK) >> SM_SP_DCL_USAGEINDEX_SHIFT;
     u32 k;
     if (type != SM_SPR_INPUT) return ERR(SH_ERR_REGISTER, "token %u: vs_1_x dcl declares v# only", f->at);
+    if (f->code_seen) return ERR(SH_ERR_RULE, "token %u: dcl after the first instruction", f->at);
     if (num >= f->max_v) return ERR(SH_ERR_REGISTER, "token %u: dcl v%u out of range", f->at, num);
     if (usage > SM_DECLUSAGE_SAMPLE) return ERR(SH_ERR_PARAM, "token %u: dcl usage %u invalid", f->at, usage);
     if (f->vdcl_set[num]) return ERR(SH_ERR_RULE, "token %u: v%u declared twice", f->at, num);
@@ -1240,8 +1242,10 @@ static int prepare_coissue(struct fe *f, const struct dinst *a, const struct din
         if (!(comps & ma)) continue;
         for (j = 0; j < f->novr; j++) if (f->ovr[j].type == type && f->ovr[j].num == num) dup = 1;
         if (dup) continue;
-        if (src_param(f, (b->p[k].tok & ~(u32)(SM_SP_SWIZZLE_MASK | SM_SP_SRCMOD_MASK)) | SM_SP_NOSWIZZLE, ROLE_ARITH, &cur, NULL))
-            return f->diag ? f->diag->code : SH_ERR_RULE;
+        {
+            int r = src_param(f, (b->p[k].tok & ~(u32)(SM_SP_SWIZZLE_MASK | SM_SP_SRCMOD_MASK)) | SM_SP_NOSWIZZLE, ROLE_ARITH, &cur, NULL);
+            if (r) return r;
+        }
         t = tmp(f);
         op1(f, IR_OP_MOV, D(IR_FILE_TEMP, t, IR_MASK_XYZW), cur);
         f->ovr[f->novr].type = type;
@@ -1274,32 +1278,22 @@ static int zero_init(struct fe *f)
         if (in->dst.file == IR_FILE_TEMP && (u32)in->dst.index < n) wr[in->dst.index] |= in->dst.mask;
         if (in->dst.file == IR_FILE_ADDR) a_wr |= in->dst.mask;
     }
-    for (i = 0; i < n; i++) if (need[i]) ninit++;
-    if (a_need) ninit++;
-    if (ninit) {
-        u32 old = m->ninst, k = 0;
-        for (i = 0; i < ninit; i++) if (!ir_emit(m, IR_OP_NOP)) { free(wr); return ERR(SH_ERR_NOMEM, "out of memory"); }
-        memmove(m->insts + ninit, m->insts, old * sizeof *m->insts);
-        for (i = 0; i < n; i++) {
-            struct ir_inst *in;
-            if (!need[i]) continue;
-            in = &m->insts[k++];
-            memset(in, 0, sizeof *in);
-            in->op = IR_OP_MOV; in->nsrc = 1; in->origin = IR_ORIGIN_NONE; in->flags = IR_INSTF_GENERATED;
-            in->dst = D(IR_FILE_TEMP, (s32)i, need[i]);
-            in->src[0] = ir_src_imm(0, 0, 0, 0);
-            in->src[1] = ir_src_reg(IR_FILE_NONE, 0); in->src[2] = ir_src_reg(IR_FILE_NONE, 0);
-            in->pred.swz[1] = 1; in->pred.swz[2] = 2; in->pred.swz[3] = 3;
-        }
-        if (a_need) {
-            struct ir_inst *in = &m->insts[k++];
-            memset(in, 0, sizeof *in);
-            in->op = IR_OP_MOVA; in->nsrc = 1; in->origin = IR_ORIGIN_NONE; in->flags = IR_INSTF_GENERATED;
-            in->dst = D(IR_FILE_ADDR, 0, a_need);
-            in->src[0] = ir_src_imm(0, 0, 0, 0);
-            in->src[1] = ir_src_reg(IR_FILE_NONE, 0); in->src[2] = ir_src_reg(IR_FILE_NONE, 0);
-            in->pred.swz[1] = 1; in->pred.swz[2] = 2; in->pred.swz[3] = 3;
-        }
+    for (i = 0; i < n; i++) {
+        struct ir_inst *in;
+        if (!need[i]) continue;
+        in = ir_insert(m, ninit++, IR_OP_MOV);
+        if (!in) { free(wr); return ERR(SH_ERR_NOMEM, "out of memory"); }
+        in->flags = IR_INSTF_GENERATED;
+        in->dst = D(IR_FILE_TEMP, (s32)i, need[i]);
+        in->src[0] = ir_src_imm(0, 0, 0, 0);
+    }
+    if (a_need) {
+        struct ir_inst *in = ir_insert(m, ninit++, IR_OP_MOVA);
+        if (!in) { free(wr); return ERR(SH_ERR_NOMEM, "out of memory"); }
+        in->flags = IR_INSTF_GENERATED;
+        in->dst = D(IR_FILE_ADDR, 0, a_need);
+        in->src[0] = ir_src_imm(0, 0, 0, 0);
+        in->round = IR_ROUND_FLOOR;
     }
     free(wr);
     return SH_OK;
@@ -1348,9 +1342,11 @@ static int translate(struct fe *f)
             r = SH_OK;
             break;
         case K_TEX:
+            f->code_seen = 1;
             r = f->ver == V(1,4) ? tr_tex14(f, d) : tr_tex13(f, d);
             break;
         default:
+            f->code_seen = 1;
             if (f->mat_rows) return ERR(SH_ERR_RULE, "token %u: %s inside an unfinished texm3x%u sequence", f->at, d->info->name, f->mat_size);
             f->arith_seen = 1;
             r = tr_arith(f, d);

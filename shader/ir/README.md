@@ -275,6 +275,8 @@ masks are omitted). Control-flow bodies are indented. The golden prints in
 
 ## 12. For the fixed-function generators
 
+* Build with `ir_emit` (append) / `ir_insert` (insert before an index) and
+  the operand constructors in `ir.h`.
 * `ir_module_init(m, stage)`, `m->source = IR_SRC_FFVS/FFPS`; allocate
   temps with `ir_new_temp`, I/O with `ir_input_slot`/`ir_output_slot` by
   semantic, samplers by setting `sampler_target[s]` and `sampler_mask`.

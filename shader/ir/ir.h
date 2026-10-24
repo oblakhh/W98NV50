@@ -379,6 +379,9 @@ void ir_module_fini(struct sh_ir_module *m);
  * swizzles, origin NONE) with nsrc from the op table. NULL on OOM. The
  * pointer is valid until the next ir_emit. */
 struct ir_inst *ir_emit(struct sh_ir_module *m, u16 op);
+/* Same, but inserted before instruction pos (pos == ninst appends).
+ * Pointers into m->insts are invalidated. */
+struct ir_inst *ir_insert(struct sh_ir_module *m, u32 pos, u16 op);
 
 /* Operand constructors (identity swizzle, no modifiers / full mask). */
 struct ir_src ir_src_reg(u32 file, s32 index);

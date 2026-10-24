@@ -65,6 +65,12 @@ static void test_growth(void)
     CHECK(m.insts[17].nsrc == 1 && m.insts[17].origin == IR_ORIGIN_NONE, "defaults");
     CHECK(m.insts[17].src[0].swz[0] == 0 && m.insts[17].src[0].swz[3] == 3, "identity swizzle");
     CHECK(ir_emit(&m, IR_OP_COUNT) == NULL, "bad op refused");
+    {
+        struct ir_inst *in = ir_insert(&m, 5, IR_OP_KIL);
+        CHECK(in && m.ninst == 301 && m.insts[5].op == IR_OP_KIL && m.insts[6].op == IR_OP_MOV &&
+              m.insts[6].dst.index == 1 && m.insts[300].dst.index == 3, "insert shifts the tail");
+        CHECK(ir_insert(&m, 302, IR_OP_NOP) == NULL && ir_insert(&m, 301, IR_OP_NOP) == &m.insts[301], "insert bounds");
+    }
     ir_module_fini(&m);
 }
 

@@ -476,3 +476,11 @@ asm:
     tex t0
 .
 expect error OPCODE "tex is not available in vs_1_1"  ; ps only
+
+=== dcl after code
+asm:
+    vs_1_1
+    mov oPos, v0
+    dcl_position v1
+.
+expect error RULE "dcl after the first instruction"  ; declarations precede the code

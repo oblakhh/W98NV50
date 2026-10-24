@@ -52,7 +52,7 @@ static void put_rel(struct pbuf *b, const struct ir_rel *rel, s32 index, u32 fil
 
 static void put_src(struct pbuf *b, const struct ir_src *s)
 {
-    if (s->neg) put(b, "-");
+    if (s->neg) put(b, (s->file == IR_FILE_CONST_BOOL || s->file == IR_FILE_PRED) ? "!" : "-");
     if (s->abs) put(b, "|");
     if (s->file == IR_FILE_IMM) {
         put(b, "l(");
