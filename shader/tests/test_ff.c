@@ -116,7 +116,7 @@ struct light {
     float range, falloff, att0, att1, att2, theta, phi;
 };
 
-#define NPAL 8
+#define NPAL 256                /* world matrices; fill_consts uploads the first npal */
 struct scene {
     struct ff_d3d_state s;
     mat4 world[NPAL], view, proj, tex[8];
@@ -130,6 +130,7 @@ struct scene {
     float tfactor[4], tss_const[8][4];
     float bumpmat[8][4], lscale[8], loffset[8];
     struct sh_texture texture[8];
+    u32 npal;
 };
 
 struct vin {
@@ -147,6 +148,7 @@ static void scene_init(struct scene *sc)
     memset(sc, 0, sizeof *sc);
     ff_state_init(&sc->s);
     for (i = 0; i < NPAL; i++) sc->world[i] = ident();
+    sc->npal = 8;
     sc->view = ident();
     sc->proj = ident();
     for (i = 0; i < 8; i++) sc->tex[i] = ident();
@@ -211,7 +213,7 @@ static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
     }
     for (i = 0; i < 8; i++)
         for (j = 0; j < 4; j++) col(VSC, FFVS_C_TEXMAT((s32)i) + (s32)j, &sc->tex[i], (int)j);
-    for (i = 0; i < NPAL; i++) {
+    for (i = 0; i < sc->npal; i++) {
         mat4 wv = mul(&sc->world[i], &sc->view);
         float inv[3][3];
         for (j = 0; j < 4; j++) col(VSC, FFVS_C_WV((s32)i) + (s32)j, &wv, (int)j);
@@ -634,19 +636,28 @@ static void unbuild(struct progs *p)
     p->have_vs = p->have_ps = 0;
 }
 
-static int run_vs(const struct scene *sc, const struct progs *p, const struct vin *v, struct vout *o)
+/*
+ * Hooks for tests/test_ff_nv50.c, which includes this file: called with
+ * the interpreter's run of the same module and may replace the outputs
+ * with those of another implementation (the NV50 backend + simulator).
+ * The chain hook gets the whole VS -> PS chain of compare().
+ */
+static int (*ff_vs_hook)(const struct sh_ir_module *m, struct sh_interp_io *io);
+static int (*ff_ps_hook)(const struct sh_ir_module *m, struct sh_interp_io *io);
+static void (*ff_chain_hook)(const char *what, const struct scene *sc, const struct progs *p,
+                             const struct sh_interp_io *vs_in, const float colour[4], float tol);
+static u32 ff_random_n = 10000;      /* test_random iterations; FF_RANDOM overrides */
+
+/* the vertex program's inputs as the HAL's vertex fetch delivers them */
+static void vs_inputs(const struct scene *sc, const struct sh_ir_module *m, const struct vin *v, struct sh_interp_io *io)
 {
-    struct sh_interp_io io;
-    struct sh_diag d;
-    const struct sh_ir_module *m = &p->vs;
     u32 i;
-    int r;
-    sh_interp_io_init(&io);
-    io.fconst = (const float (*)[4])VSC;
-    io.nfconst = FFVS_CONST_COUNT;
+    sh_interp_io_init(io);
+    io->fconst = (const float (*)[4])VSC;
+    io->nfconst = FFVS_CONST_COUNT;
     for (i = 0; i < m->ninput; i++) {
         const struct ir_io *s = &m->inputs[i];
-        float *x = io.inputs[i];
+        float *x = io->inputs[i];
         set4(x, 0, 0, 0, 1);                   /* vertex fetch defaults */
         switch (s->usage) {
         case IR_SEM_POSITION:
@@ -668,8 +679,19 @@ static int run_vs(const struct scene *sc, const struct progs *p, const struct vi
         default: break;
         }
     }
+}
+
+static int run_vs(const struct scene *sc, const struct progs *p, const struct vin *v, struct vout *o)
+{
+    struct sh_interp_io io;
+    struct sh_diag d;
+    const struct sh_ir_module *m = &p->vs;
+    u32 i;
+    int r;
+    vs_inputs(sc, m, v, &io);
     r = sh_interp_run(m, &io, &d);
     if (r) { printf("  interp vs: %s\n", d.msg); return r; }
+    if (ff_vs_hook && ff_vs_hook(m, &io)) return -1;
     memset(o, 0, sizeof *o);
     for (i = 0; i < m->noutput; i++) {
         const struct ir_io *s = &m->outputs[i];
@@ -710,6 +732,7 @@ static int run_ps(const struct scene *sc, const struct progs *p, const struct pi
     }
     r = sh_interp_run(m, &io, &d);
     if (r) { printf("  interp ps: %s\n", d.msg); return r; }
+    if (ff_ps_hook && ff_ps_hook(m, &io)) return -1;
     oc = ir_find_output(m, IR_SEM_COLOR, 0);
     if (oc < 0) return -1;
     memcpy(out, io.outputs[oc], 16);
@@ -760,6 +783,11 @@ static int compare(const char *what, const struct scene *sc, const struct vin *v
         ref_ps(sc, &rin, rc);
         if (run_ps(sc, &p, &gin, gc)) CMP(0, "ps run failed");
         else CMP(close4(rc, gc, tol), "colour ref " V4 " got " V4, A4(rc), A4(gc));
+        if (ff_chain_hook) {
+            struct sh_interp_io vin_io;
+            vs_inputs(sc, &p.vs, v, &vin_io);
+            ff_chain_hook(what, sc, &p, &vin_io, gc, tol);
+        }
     }
 #undef CMP
     if (!ok && getenv("FF_DEBUG")) {
@@ -1674,14 +1702,45 @@ static void random_scene(struct scene *sc, struct vin *v)
     sc->s.ps_is_ff = rnd(6) != 0;
     v->psize = frnd(0, 20);
     for (j = 0; j < 3; j++) v->weights[j] = frnd(0, 0.4f);
-    for (j = 0; j < 4; j++) v->indices[j] = (float)rnd(NPAL);
+    for (j = 0; j < 4; j++) v->indices[j] = (float)rnd(sc->npal);
     for (j = 0; j < 4; j++) { v->diffuse[j] = frnd(0, 1); v->specular[j] = frnd(0, 1); }
     for (j = 0; j < 3; j++) v->normal[j] = frnd(-1, 1);
 }
 
+/* indexed blending with matrix indices up to 255: the relatively addressed
+ * palette reaches c[2167] (the backend must bind const_rel_range) */
+static void test_palette(void)
+{
+    u32 vb, col;
+    for (vb = 0; vb < 2; vb++)
+        for (col = 0; col < 2; col++) {
+            struct scene sc;
+            struct vin v;
+            char what[64];
+            int i;
+            basic_scene(&sc); basic_vertex(&v);
+            sc.npal = NPAL;
+            for (i = 1; i < NPAL; i++) {
+                sc.world[i] = sc.world[0];
+                sc.world[i].m[12] += 0.01f * (float)i; sc.world[i].m[1] += 0.002f * (float)i;
+                sc.world[i].m[10] -= 0.001f * (float)i;
+            }
+            sc.s.nlights = 1; sc.s.light_type[0] = 3;
+            set_light(&sc.lights[0], 3, 0, 0, 0, 0.2f, -0.5f, 1);
+            sc.s.vertex_blend = vb ? FF_D3DVBF_0WEIGHTS : FF_D3DVBF_3WEIGHTS;
+            sc.s.indexed_blend = 1;
+            sc.s.decl |= col ? FF_DECL_BLENDIDX_COLOR : FF_DECL_BLENDIDX_UBYTE4;
+            set4(v.indices, 255, 130, 17, 254);
+            if (col) for (i = 0; i < 4; i++) v.indices[i] /= 255.0f;
+            snprintf(what, sizeof what, "palette indices up to 255, %s, %s", vb ? "0WEIGHTS" : "3 weights", col ? "D3DCOLOR" : "UBYTE4");
+            compare(what, &sc, &v, 2e-4f);
+        }
+}
+
 static void test_random(void)
 {
-    u32 it, bad = 0, n = 10000;
+    u32 it, bad = 0, n = ff_random_n;
+    if (getenv("FF_RANDOM")) n = (u32)strtoul(getenv("FF_RANDOM"), NULL, 0);
     for (it = 0; it < n; it++) {
         struct scene sc;
         struct vin v;
@@ -1714,7 +1773,7 @@ static void test_sizes(void)
     unbuild(&p);
 }
 
-int main(void)
+static int ff_run_all(const char *name)
 {
     test_windows_specular();
     test_windows_color_vertex();
@@ -1731,9 +1790,17 @@ int main(void)
     test_texops();
     test_stage_rules();
     test_games();
+    test_palette();
     test_random();
     test_sizes();
-    if (fails) { printf("test_ff: %d failures in %d checks\n", fails, checks); return 1; }
-    printf("test_ff: ok (%d checks)\n", checks);
+    if (fails) { printf("%s: %d failures in %d checks\n", name, fails, checks); return 1; }
+    printf("%s: ok (%d checks)\n", name, checks);
     return 0;
 }
+
+#ifndef FF_NO_MAIN
+int main(void)
+{
+    return ff_run_all("test_ff");
+}
+#endif
