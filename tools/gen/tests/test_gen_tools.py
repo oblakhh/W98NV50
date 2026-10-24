@@ -84,6 +84,26 @@ with tempfile.TemporaryDirectory() as td:
         miss = [f for f in portable_findings(tmp, rel, good) if f": {rule}:" in f]
         expect(hit, f"check_portable rule '{rule}' did not fire on: {bad!r}")
         expect(not miss, f"check_portable rule '{rule}' fired on the good variant: {miss}")
+    # Non-constant initialiser rule: constant forms Open Watcom accepts (probe
+    # constant_aggregate_forms) must stay quiet; a local or parameter must trip it.
+    nci = "non-constant aggregate initialiser"
+    for good in ("    struct nv50_reg_in r = { .offset = 4, .value = 0 };",
+                 "    u32 a[2] = { (u32)1, 0 };",
+                 "    u32 a[2] = { sizeof(struct pb), 0 };",
+                 "    struct s *p[1] = { &g_s };",
+                 "    u32 a[2] = { [1] = NV50_SUBCH_3D, [0] = (unsigned long)sizeof g_s };"):
+        hits = [f for f in portable_findings(tmp, "core/c.c", "void f(u32 x) {\n" + good + "\n}") if nci in f]
+        expect(not hits, f"constant initialiser flagged: {good!r}")
+    for bad in ("    u32 a[2] = { x, 0 };",
+                "    struct nv50_reg_in r = { .offset = x, .value = 0 };",
+                "    u32 a[2] = { (u32)x, 0 };",
+                "    u32 a[1] = { f(1) };"):
+        hits = [f for f in portable_findings(tmp, "core/c.c", "void g(u32 x) {\n" + bad + "\n}") if nci in f]
+        expect(hits, f"non-constant initialiser not flagged: {bad!r}")
+    # size_t is allowed in shader/ headers (HAL-only), not in core/ or pushbuf/ headers.
+    expect(not portable_findings(tmp, "shader/include/x.h", "size_t n;"), "size_t flagged in shader/include")
+    expect(portable_findings(tmp, "core/include/x.h", "size_t n;"), "size_t not flagged in core/include")
+
     # Directory scoping: the core-only rules stay quiet in shader/.
     expect(not portable_findings(tmp, "shader/b.c", "#include <stdlib.h>\nvoid f(void *p) { free(p); }"),
            "core-only libc rule fired in shader/")

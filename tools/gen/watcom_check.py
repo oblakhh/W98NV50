@@ -43,15 +43,24 @@ INC = ["-Icore/include", "-Icore", "-Ipushbuf", "-Ishader/include", "-Ishader"]
 # -6s -fp6 -d0), plus
 #   -zl          no default-library records: the VxD links nodefaultlibs anyway
 #   -zastd=c99   declarations after statements, for-loop declarations, restrict
-#   -bt=windows  otherwise a Linux-hosted wcc386 predefines __LINUX__/__UNIX__
+#   -bt=vxd      defines only __VXD__; without -bt a Linux-hosted wcc386 predefines
+#                __LINUX__/__UNIX__, -bt=windows selects the Win386 extender target
+#                (__WINDOWS__, __WINDOWS_386__) and -bt=nt defines _WIN32
 #   -we -wcd=303 warnings are errors, except "parameter not referenced"
 #                (vmdisp9x disables 303 too; GCC builds use -Wno-unused-parameter)
-VXD_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-s", "-zl", "-zls", "-mf", "-fpi87",
-             "-ei", "-6s", "-fp6", "-oeatxhn", "-d0", "-zastd=c99", "-bt=windows"]
+#   -fr          no .err files (the expected-to-fail probes would leave them in cwd)
+VXD_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-s", "-zl", "-zls", "-mf", "-fpi87",
+             "-ei", "-6s", "-fp6", "-oeatxhn", "-d0", "-zastd=c99", "-bt=vxd"]
+
+# shader/ is linked only into nv50hal.dll (MinGW); Watcom compiles it solely to
+# hold it to the language subset (CLAUDE.md rule 2). Errors fail the check,
+# Watcom warnings there are printed but not fatal (docs/toolchain.md).
+SHADER_FLAGS = [f for f in VXD_FLAGS if f != "-we"]
 
 # nv50.drv: vmdisp9x's 16-bit CFLAGS (-q -wx -s -zu -zls -6 -fp6 -zW, small
-# model, default C89 mode), plus -zl, -bt=windows and warnings as errors.
-DRV16_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-s", "-zu", "-zls", "-zl", "-6", "-fp6",
+# model, default C89 mode), plus -zl, -fr, -bt=windows (16-bit Windows, the
+# right target for a .drv) and warnings as errors.
+DRV16_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-s", "-zu", "-zls", "-zl", "-6", "-fp6",
                "-zW", "-bt=windows"]
 
 # Portable sources. Excluded: the OS layers (linux_vfio.c is Linux-only;
@@ -147,11 +156,14 @@ def check_vxd(env):
     objs = {}
     for src in portable_sources():
         obj = OUT / "vxd" / src.with_suffix(".obj")
-        rc, log = compile_w(env, "wcc386", VXD_FLAGS, src, obj)
+        flags = SHADER_FLAGS if src.parts[0] == "shader" else VXD_FLAGS
+        rc, log = compile_w(env, "wcc386", flags, src, obj)
         if rc != 0:
             fail(f"wcc386 {src}:\n{log.strip()}")
         else:
             objs[src] = obj
+            if log.strip():
+                print(f"watcom-check: note (shader/, not fatal): {log.strip()}")
     print(f"watcom-check: vxd: {len(objs)} of {len(portable_sources())} portable files compile with wcc386")
 
     core = [o for s, o in objs.items() if s.parts[0] == "core"]

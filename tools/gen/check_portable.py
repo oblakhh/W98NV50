@@ -29,14 +29,15 @@ FIXED = r"(?:u8|u16|u32|u64|s8|s16|s32|s64|gpu_addr|uptr|nv_bool|int|unsigned|lo
 
 # (name, regex, applies-to predicate, message). Predicates get (path, top-level dir, is_header).
 RULES = [
-    # wcc/wcc386 E1063: compound literals are not implemented, in any -zastd mode
+    # wcc/wcc386 do not parse compound literals, in any -zastd mode: E1063 "Missing operand"
     # (probe compound_literal).
     ("compound literal",
      re.compile(r"\(\s*(?:const\s+)?(?:(?:struct|union)\s+\w+|" + FIXED + r"\s*\[\s*\w*\s*\])\s*\)\s*\{"),
      lambda p, top, h: True,
-     "compound literals '(struct x){...}' do not compile with Open Watcom (E1063)"),
+     "compound literals '(struct x){...}' are not parsed by Open Watcom (E1063 Missing operand)"),
     # wcc/wcc386 E1054: an automatic aggregate takes constant initialisers only
-    # (probe nonconst_aggregate_init; '{ 0 }' and other constants are fine).
+    # (probe nonconst_aggregate_init). Constant forms Watcom accepts are not flagged:
+    # '{ 0 }', designators, casts, sizeof(...), &static_object, UPPER_CASE macros.
     ("non-constant aggregate initialiser", None, lambda p, top, h: True,
      "a local struct/array initialised from variables does not compile with Open Watcom (E1054); assign the members"),
     # wcc/wcc386 E1054: no variable-length arrays (probe vla). GCC's -Wvla only warns.
@@ -53,9 +54,10 @@ RULES = [
      lambda p, top, h: p.name != "types.h",
      "include nv50core/types.h, not <stdint.h>: u32 and uint32_t are different types under wcc386 (E1176)"),
     # types.h provides no size_t under Watcom (no <stddef.h>), and Watcom does not predeclare
-    # it (probe size_t_no_header). Shader .c files that include <stdlib.h> may use it.
-    ("size_t", re.compile(r"\bsize_t\b"), lambda p, top, h: h or top in ("core", "pushbuf"),
-     "size_t is undeclared in Watcom builds of the shared headers and the core; use u32"),
+    # it (probe size_t_no_header). Applies to core/ and pushbuf/, which the VxD and nv50.drv
+    # compile; shader/ is HAL-only and its .c files include <stdlib.h>.
+    ("size_t", re.compile(r"\bsize_t\b"), lambda p, top, h: top in ("core", "pushbuf"),
+     "size_t is undeclared in Watcom builds of core/ and pushbuf/; use u32"),
     # Open Watcom has no GCC builtins: __builtin_x compiles as an undeclared function (W131)
     # and fails at link time (probe builtin_expect).
     ("compiler builtin", re.compile(r"\b__builtin_\w+"), lambda p, top, h: True,
@@ -100,7 +102,23 @@ RULES = [
 ]
 
 LOCAL_INIT = re.compile(r"^[ \t]+(?:const\s+)?(?:struct\s+\w+|" + FIXED + r")\s+\**\s*\w+\s*(?:\[[^\]]*\])?\s*=\s*\{([^;]*)\}\s*;", re.M)
-CONSTANT_TOKEN = re.compile(r"^(?:0[xX][0-9a-fA-F]+[uUlL]*|\d+[uUlL]*|[A-Z_][A-Z0-9_]*|sizeof)$")
+CONSTANT_TOKEN = re.compile(r"^(?:0[xX][0-9a-fA-F]+[uUlL]*|\d+[uUlL]*|[A-Z_][A-Z0-9_]*)$")
+# Parts of an initialiser that are constant whatever identifiers they contain, removed
+# before tokenising (all accepted by wcc386 -zastd=c99 and wcc -zW; see test_gen_tools.py).
+CONSTANT_PARTS = [
+    re.compile(r"\bsizeof\s*\((?:[^()]|\([^()]*\))*\)|\bsizeof\s+\w+"),                 # sizeof
+    re.compile(r"\(\s*(?:(?:const|volatile)\s+)*(?:(?:struct|union|enum)\s+\w+|"
+               r"(?:" + FIXED + r"\s*)+|\w+_t)\s*(?:\*\s*)*\)"),                             # casts
+    re.compile(r"(?:\.\w+|\[[^\]]*\])+\s*=(?!=)"),                                          # designators
+    re.compile(r"&\s*\w+"),                                                                 # &object
+]
+
+
+def nonconstant_tokens(init):
+    for rx in CONSTANT_PARTS:
+        init = rx.sub(" ", init)
+    toks = re.findall(r"[A-Za-z_]\w*|0[xX][0-9a-fA-F]+\w*|\d+\w*", init)
+    return [t for t in toks if not CONSTANT_TOKEN.match(t)]
 
 
 def strip(text):
@@ -140,8 +158,7 @@ def scan(p, top):
             continue
         if rx is None:   # non-constant aggregate initialiser
             for m in LOCAL_INIT.finditer(text):
-                toks = re.findall(r"[A-Za-z_]\w*|0[xX][0-9a-fA-F]+\w*|\d+\w*", m.group(1))
-                if any(not CONSTANT_TOKEN.match(t) for t in toks):
+                if nonconstant_tokens(m.group(1)):
                     found.append(f"{p}:{line(m.start())}: {name}: {msg}")
             continue
         for m in rx.finditer(text):
