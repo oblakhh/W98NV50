@@ -1,0 +1,262 @@
+/* fake_os.c - see fake_os.h. Linux host only. */
+#include "os/os.h"
+#include "fake_os.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+
+#define BAR0_SIZE (16u << 20)
+
+static struct fake_cfg cfg;
+static u32 *bar0;            /* register storage, BAR0_SIZE bytes */
+static u32 *writes;          /* write counters per register */
+static u8 *vram, *bar1, *bar3;
+static u64 vram_size, bar1_size, bar3_size;
+static u64 now_us;
+static u64 next_bus = 0x100000000ull;
+static os_irq_fn irq_fn;
+static u64 bar3_alias = ~0ull;   /* BAR3 offset 0 = this VRAM address, if set */
+static FILE *trace;
+static const char *src_tag;
+static int quiet;
+static enum os_log_level log_level = OS_LOG_WARN;
+
+/* trace run-length state: consecutive writes, same bar/value/tag, +4 each */
+static struct { int open; char op; int bar; u32 off, val, n; const char *tag; } run;
+
+void fake_configure(const struct fake_cfg *c)
+{
+    memset(&cfg, 0, sizeof cfg);
+    cfg.boot0 = 0x092a00a2;
+    cfg.units = 0x030f00ff;
+    cfg.vram_mb = 64;
+    cfg.bar1_mb = 256;
+    cfg.bar3_mb = 32;
+    cfg.irq = 1;
+    if (c) {
+        if (c->boot0) cfg.boot0 = c->boot0;
+        if (c->units) cfg.units = c->units;
+        if (c->vram_mb) cfg.vram_mb = c->vram_mb;
+        if (c->bar1_mb) cfg.bar1_mb = c->bar1_mb;
+        if (c->bar3_mb) cfg.bar3_mb = c->bar3_mb;
+        cfg.irq = c->irq;
+    }
+}
+
+u8 *fake_vram(u64 *size) { if (size) *size = vram_size; return vram; }
+u8 *fake_bar1(u64 *size) { if (size) *size = bar1_size; return bar1; }
+u8 *fake_bar3(u64 *size) { if (size) *size = bar3_size; return bar3; }
+u32 fake_reg(u32 off) { return bar0[off / 4]; }
+void fake_set_reg(u32 off, u32 v) { bar0[off / 4] = v; }
+u32 fake_reg_writes(u32 off) { return writes[off / 4]; }
+void fake_log_quiet(int q) { quiet = q; }
+
+/* ---------------------------------------------------------------- trace */
+
+static void run_flush(void)
+{
+    if (!run.open || !trace) { run.open = 0; return; }
+    fprintf(trace, "%c%d %08x %08x", run.op, run.bar, run.off, run.val);
+    if (run.n > 1) fprintf(trace, " x%u", run.n);
+    if (run.tag) fprintf(trace, " # %s", run.tag);
+    fputc('\n', trace);
+    run.open = 0;
+}
+
+static void rec(char op, int bar, u32 off, u32 val)
+{
+    if (!trace) return;
+    if (op == 'W' && run.open && run.op == 'W' && run.bar == bar && run.val == val &&
+        run.tag == src_tag && off == run.off + run.n * 4) {
+        run.n++;
+        return;
+    }
+    run_flush();
+    run.open = 1; run.op = op; run.bar = bar; run.off = off; run.val = val; run.n = 1; run.tag = src_tag;
+    if (op == 'R') run_flush();
+}
+
+void fake_trace_open(FILE *f) { run_flush(); trace = f; src_tag = NULL; }
+void fake_trace_close(void) { run_flush(); trace = NULL; }
+void fake_trace_note(const char *what) { run_flush(); if (trace) fprintf(trace, "# %s\n", what); }
+const char *os_trace_src(const char *where) { const char *p = src_tag; src_tag = where; return p; }
+
+/* ---------------------------------------------------------------- BAR0 */
+
+static u32 bar0_read(u32 off)
+{
+    u32 v = bar0[off / 4];
+    switch (off) {
+    case 0x000000: return cfg.boot0;
+    case 0x001540: return cfg.units;
+    case 0x10020c: return (u32)(vram_size & 0xffffff00u) | (u32)((vram_size >> 32) & 0xff);
+    case 0x070000: return v & ~3u;
+    case 0x100c80: return v & ~1u;
+    case 0x0032ec: return v & ~0x100u;
+    default: break;
+    }
+    if (off >= 0x700000 && off < 0x800000) {
+        u64 a = ((u64)bar0[0x1700 / 4] << 16) + (off - 0x700000);
+        u32 r = 0;
+        if (a + 4 <= vram_size) memcpy(&r, vram + a, 4);
+        return r;
+    }
+    return v;
+}
+
+static void bar0_write(u32 off, u32 v)
+{
+    if (off >= 0x700000 && off < 0x800000) {
+        u64 a = ((u64)bar0[0x1700 / 4] << 16) + (off - 0x700000);
+        if (a + 4 <= vram_size) memcpy(vram + a, &v, 4);
+        else fprintf(stderr, "fake_os: PRAMIN write beyond VRAM: %llx\n", (unsigned long long)a);
+        return;
+    }
+    bar0[off / 4] = v;
+    writes[off / 4]++;
+}
+
+static int which(const struct os_bar_map *m)
+{
+    if (m->cpu == (volatile u8 *)bar0) return 0;
+    if (m->cpu == (volatile u8 *)bar1) return 1;
+    return 3;
+}
+
+static volatile u32 *mem32(const struct os_bar_map *m, int b, u32 off)
+{
+    if (b == 3 && bar3_alias != ~0ull && bar3_alias + off + 4 <= vram_size)
+        return (volatile u32 *)(vram + bar3_alias + off);
+    return (volatile u32 *)(m->cpu + off);
+}
+
+void fake_bar3_alias(u64 vram_addr) { bar3_alias = vram_addr; }
+
+u32 os_rd32(const struct os_bar_map *m, u32 off)
+{
+    int b = which(m);
+    u32 v;
+    if (b == 0) v = bar0_read(off);
+    else v = *mem32(m, b, off);
+    now_us++;
+    rec('R', b, off, v);
+    return v;
+}
+
+void os_wr32(const struct os_bar_map *m, u32 off, u32 v)
+{
+    int b = which(m);
+    if (b == 0) bar0_write(off, v);
+    else *mem32(m, b, off) = v;
+    rec('W', b, off, v);
+}
+
+u8 os_rd08(const struct os_bar_map *m, u32 off)
+{
+    if (which(m) == 0) return (u8)(bar0_read(off & ~3u) >> ((off & 3) * 8));
+    return *(volatile u8 *)(m->cpu + off);
+}
+
+void os_wr08(const struct os_bar_map *m, u32 off, u8 v)
+{
+    if (which(m) == 0) {
+        u32 w = bar0[(off & ~3u) / 4];
+        w &= ~(0xffu << ((off & 3) * 8));
+        w |= (u32)v << ((off & 3) * 8);
+        bar0_write(off & ~3u, w);
+        return;
+    }
+    *(volatile u8 *)(m->cpu + off) = v;
+}
+
+/* ---------------------------------------------------------------- device */
+
+int os_device_open(void)
+{
+    if (!cfg.vram_mb) fake_configure(NULL);
+    free(bar0); free(writes); free(vram); free(bar1); free(bar3);
+    bar0 = calloc(1, BAR0_SIZE);
+    writes = calloc(1, BAR0_SIZE);
+    vram_size = (u64)cfg.vram_mb << 20;
+    bar3_size = (u64)cfg.bar3_mb << 20;
+    bar1_size = (u64)cfg.bar1_mb << 20;
+    bar1 = calloc(1, bar1_size);
+    vram = calloc(1, vram_size);
+    bar3 = calloc(1, bar3_size);
+    now_us = 0;
+    irq_fn = NULL;
+    bar3_alias = ~0ull;
+    return (bar0 && writes && vram && bar1 && bar3) ? 0 : -1;
+}
+
+void os_device_close(void) {}
+
+int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
+{
+    (void)size;
+    memset(out, 0, sizeof *out);
+    switch (bar) {
+    case OS_BAR0_MMIO:  out->cpu = (volatile u8 *)bar0; out->size = BAR0_SIZE; out->phys = 0xf2000000ull; break;
+    case OS_BAR1_FB:    out->cpu = (volatile u8 *)bar1; out->size = bar1_size; out->phys = 0xe0000000ull; break;
+    case OS_BAR3_RAMIN: out->cpu = (volatile u8 *)bar3; out->size = bar3_size; out->phys = 0xf0000000ull; break;
+    default: return -1;
+    }
+    return 0;
+}
+
+void os_bar_unmap(struct os_bar_map *m) { m->cpu = NULL; }
+u32  os_pci_read32(u32 offset) { (void)offset; return 0; }
+void os_pci_write32(u32 offset, u32 value) { (void)offset; (void)value; }
+void os_wmb(void) {}
+
+/* ---------------------------------------------------------------- memory */
+
+int os_pinned_alloc(u64 size, nv_bool contiguous, struct os_pinned *out)
+{
+    void *p = NULL;
+    (void)contiguous;
+    size = NV_ALIGN(size, 4096);
+    if (posix_memalign(&p, 4096, size)) return -1;
+    memset(p, 0, size);
+    out->cpu = p;
+    out->bus = next_bus;
+    out->size = size;
+    out->os_private = NULL;
+    out->contiguous = NV_TRUE;
+    next_bus += size;
+    return 0;
+}
+
+void os_pinned_free(struct os_pinned *p) { free(p->cpu); p->cpu = NULL; }
+void *os_malloc(u32 size) { return calloc(1, size); }
+void  os_free(void *p) { free(p); }
+void  os_memset(void *p, int c, u32 n) { memset(p, c, n); }
+void  os_memcpy(void *d, const void *s, u32 n) { memcpy(d, s, n); }
+
+int os_irq_hook(os_irq_fn fn, void *ctx) { (void)ctx; if (!cfg.irq) return -1; irq_fn = fn; return 0; }
+void os_irq_unhook(void) { irq_fn = NULL; }
+
+u64  os_time_us(void) { return ++now_us; }
+void os_sleep_us(u32 us) { now_us += us; }
+int  os_int10(struct os_int10_regs *r) { (void)r; return -1; }
+
+void os_log_set_level(enum os_log_level lvl) { log_level = lvl; }
+
+void os_log(enum os_log_level lvl, const char *fmt, ...)
+{
+    static const char *tag[] = { "E", "W", "I", "D" };
+    va_list ap;
+    if (quiet || lvl > log_level) return;
+    va_start(ap, fmt);
+    fprintf(stderr, "[%s] ", tag[lvl]);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+}
+
+void os_panic(const char *why)
+{
+    fprintf(stderr, "PANIC: %s\n", why);
+    abort();
+}

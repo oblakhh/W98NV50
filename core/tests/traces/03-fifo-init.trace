@@ -1,0 +1,19 @@
+# nvlegacy MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
+# step: nv50_fifo_init
+# fake device: boot0 092a00a2, 0x1540 030f00ff, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB
+R0 00000200 ffffffff # engine/fifo/nv50.c:345 nv50_fifo_init
+W0 00000200 fffffeff # engine/fifo/nv50.c:345 nv50_fifo_init
+R0 00000200 fffffeff # engine/fifo/nv50.c:346 nv50_fifo_init
+W0 00000200 ffffffff # engine/fifo/nv50.c:346 nv50_fifo_init
+W0 0000250c 6f3cfc34 # engine/fifo/nv50.c:347 nv50_fifo_init
+W0 00002044 01003fff # engine/fifo/nv50.c:348 nv50_fifo_init
+W0 00002100 ffffffff # engine/fifo/nv50.c:350 nv50_fifo_init
+W0 00002140 bfffffff # engine/fifo/nv50.c:351 nv50_fifo_init
+W0 00002600 00000000 x128 # engine/fifo/nv50.c:354 nv50_fifo_init
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 000032f4 00003cdf # engine/fifo/nv50.c:243 nv50_runl_commit
+W0 000032ec 00000000 # engine/fifo/nv50.c:244 nv50_runl_commit
+W0 00003200 00000001 # engine/fifo/nv50.c:359 nv50_fifo_init
+W0 00003250 00000001 # engine/fifo/nv50.c:360 nv50_fifo_init
+W0 00002500 00000001 # engine/fifo/nv50.c:361 nv50_fifo_init
