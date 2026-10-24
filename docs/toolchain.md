@@ -116,9 +116,10 @@ the check.
 | declarations after statements | ok with `-zastd=c99` | **fails** in C89 mode | mixed_decl |
 | `for (int i = ...)` | ok with `-zastd=c99` | **fails** in C89 mode | for_decl |
 | `restrict` | ok with `-zastd=c99` | **fails** in C89 mode | restrict_kw |
-| compound literals `(struct s){...}` | **E1063** | **E1063** | compound_literal |
+| compound literals `(struct s){...}` | not parsed (**E1063** Missing operand) | same | compound_literal |
 | local aggregate with non-constant initialiser `{ x, x + 1 }` | **E1054** | **E1054** | nonconst_aggregate_init |
 | local aggregate `= { 0 }` (no memset emitted) | ok | ok | zero_aggregate_init |
+| local aggregate with designators, casts, `sizeof(...)`, `&static_object` | ok | ok | constant_aggregate_forms |
 | variable-length arrays | **E1054** | **E1054** | vla |
 | `_Static_assert` | **fails** | **fails** | static_assert |
 | `typedef char x[(cond) ? 1 : -1]` assertion | ok, and fires | ok, and fires | neg_array_assert(_fires) |
@@ -132,7 +133,7 @@ the check.
 | 64-bit `/`, `%` | calls `__U8D` | helpers too | i64_div |
 | float to integer | calls `__CHP` | helpers too | float_to_int |
 | `alloca` | references CRT `__GRO`, `stackavail` | same | alloca_crt |
-| predefined OS macros | `__LINUX__`/`__UNIX__` on a Linux host unless `-bt=` is given; `-bt=nt` defines `_WIN32` | same | host_macro |
+| predefined OS macros | `__LINUX__`/`__UNIX__` on a Linux host unless `-bt=` is given; `-bt=nt` defines `_WIN32`, `-bt=windows` `__WINDOWS__`/`__WINDOWS_386__` (Win386 extender); `-bt=vxd` only `__VXD__` | `-bt=windows`: `__WINDOWS__` | host_macro |
 
 Consequences, now enforced:
 
@@ -167,10 +168,39 @@ Consequences, now enforced:
   `wlib -q -n i64.lib +i8s.o +i8m.o +i8d.o`, and `library i64.lib`.
   watcom-check enforces the other half: the core's objects may import only
   `os_*` functions declared in `core/os/os.h` and those eight helpers.
-- The VxD check flags are vmdisp9x's plus `-zl -zastd=c99 -bt=windows -we
-  -wcd=303` (see the comment in `watcom_check.py`). `-bt=windows` keeps
-  `__LINUX__` out of a VxD build on a Linux host; portable code must test
-  only `NV50_HOST_LINUX`, `__WATCOMC__`, `__386__`, `__MINGW32__`.
+- The VxD check flags are vmdisp9x's plus `-zl -zastd=c99 -bt=vxd -we
+  -wcd=303 -fr` (see the comment in `watcom_check.py`). `-bt=vxd` defines
+  only `__VXD__`, keeping `__LINUX__` out of a VxD build on a Linux host
+  without selecting the Win386 extender target that `-bt=windows` means
+  for wcc386; nv50.drv's flags keep `-bt=windows` (16-bit Windows is its
+  target). `-fr` stops Watcom writing `.err` files into the working
+  directory. Portable code must test only `NV50_HOST_LINUX`, `__WATCOMC__`,
+  `__386__`, `__MINGW32__`.
+
+### Warnings are errors for core/ and pushbuf/
+
+watcom-check compiles `core/` and `pushbuf/` with `-wx -we` (all
+warnings, fatal; only W303 "parameter not referenced" is off, matching
+GCC's `-Wno-unused-parameter`). GCC with `-Wall -Wextra` does not warn
+about all of these, so code that is clean on Linux can fail here. The
+ones a branch author is most likely to hit, each reproduced with wcc386:
+
+| Warning | Typical trigger | Usual fix |
+| --- | --- | --- |
+| W200 'x' has been referenced but never assigned a value | `u32 x; ... return x;` on a path where nothing assigns it | initialise at the declaration |
+| W201 Unreachable code | a statement after `return` or `goto`; `if (0) ...` from a debug macro that expands to a constant | delete the dead statement; make debug switches `#if`, not `if` |
+| W124 Comparison result always 0/1 | `u8 c; c > 300`, range checks against a narrower type | compare in the right type or drop the test |
+| W136 Comparison equivalent to 'unsigned == 0' | `u32 n; n <= 0` | write `n == 0` |
+| W135 Shift amount too large | `1ul << 32` on a 32-bit type | shift a `u64` (`(u64)1 << 32`) |
+| W139 Divisor for modulo or division operation is zero | a constant-folded `/ 0`, e.g. a macro with a zero argument | guard the division |
+| W202 Symbol has been defined, but not referenced | an unused local variable, or an unused **non-inline** `static` function | delete it, or make a header helper `static __inline` (unused inline statics do not warn) |
+
+**shader/ is compiled with `-wx` but without `-we`.** It is linked only
+into nv50hal.dll, which MinGW builds; Watcom compiles it solely to hold it
+to the language subset of CLAUDE.md rule 2. Language errors (VLA,
+compound literal, ...) still fail the check; Watcom-only warnings in
+`shader/` are printed as notes. Making them fatal would block shader work
+on a compiler that never ships that code.
 
 `tools/gen/check_portable.py` (always run by `make test`, no Watcom needed)
 carries a regex version of each of these limits plus the core-only rules
@@ -193,8 +223,15 @@ elsewhere (sizeof 56 vs 64). The header's claim "packed to 4 bytes" held
 for no compiler: wcc386 and MinGW align u64 to 8, wcc to 2.
 
 Fixed in api.h version 2: explicit padding (`reserved[9]` in nv50_info,
-`pad0`/`pad1` in nv50_chan_create_out), every u64 at a multiple of 8,
-every sizeof a multiple of 8. The 32-bit and 64-bit layouts did not move;
+`pad0`/`pad1` in nv50_chan_create_out). The rule api.h now states, and
+`abi_layout.py` enforces on the host GCC column (so it holds even when a
+compiler is missing): every u64 member at an offset multiple of 8, and
+every struct that contains a u64 with sizeof a multiple of 8. Structs of
+u32 only may be any multiple of 4 (9 of the 18 are, e.g. nv50_bo_free_in
+12, nv50_mode 28, nv50_reg_out 4). The parser rejects unions, anonymous
+or nested struct definitions and anything between `}` and `;`
+(attributes, typedef names), so nothing escapes the check silently. The
+32-bit and 64-bit layouts did not move;
 only the 16-bit one did, but the version is bumped because the layout as
 seen by one client changed. watcom-check now shows 18 structs, 168 values
 identical across host GCC (x86-64), MinGW i686, wcc386, wcc386 `-zp1`,
@@ -220,7 +257,8 @@ Probe DLL `tools/win98/hellodll/` (not the HAL): GET_INFO over
 and a 256-byte struct copy. Build: `make -C tools/win98 hellodll`, audit:
 `make mingw-check`.
 
-    i686-w64-mingw32-gcc -O2 -march=i686 -mno-sse -mfpmath=387 -std=c99 -Wall -Wextra \
+    i686-w64-mingw32-gcc -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables \
+        -std=c99 -Wall -Wextra \
         -I../../core/include -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
         -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s \
         hellodll/hellodll.c hellodll/hellodll.def -o hellodll.dll
@@ -232,7 +270,9 @@ subsystem and OS version 4.0; `.reloc` present; `__udivdi3` linked
 statically from libgcc; no SSE instructions in the disassembly; memset,
 memcpy and strlen were inlined. Exports come from the `.def` only (with
 `__declspec(dllexport)` as well, the decorated `Name@N` forms are exported
-too).
+too). `-fno-asynchronous-unwind-tables` removes our objects' `.eh_frame`
+(C, no exceptions, nothing reads it); the DLL still carries a 0xdc-byte
+`.eh_frame` because libgcc's own `_udivdi3.o` is built with unwind tables.
 
 The **default MinGW DLL startup** (`-shared` without `-nostartfiles`) is
 what to avoid. Same source, 14848 bytes:
@@ -318,3 +358,9 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
    JHRobotics) as vmdisp9x does or carry an equivalent.
 5. The hello DLL has not been run on Win98 yet (SETUP.md checklist item);
    that needs the VM and a small loader EXE.
+6. Should the HAL recipe pin `-D__MSVCRT_VERSION__=0x600` so the
+   MinGW-w64 headers declare only what Win98 SE's msvcrt.dll (6.x, VC6
+   era) provides, instead of the default 0x700 (`_mingw.h` in mingw-w64
+   11.0.1 when neither `__CRTDLL__` nor `_UCRT` is set)? It would turn some post-VC6
+   CRT calls into compile errors rather than import-audit failures. Not
+   tried; to decide with the real msvcrt export list in hand.

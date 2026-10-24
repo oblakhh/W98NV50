@@ -5,7 +5,7 @@ CFLAGS = -O2 -march=i686 -mno-sse -mfpmath=387 -static-libgcc -Wall -I../../core
 # startup (-nostartfiles), so no TLS directory, pseudo-relocation code or
 # atexit table; our own DllMain is the entry; msvcrt.dll and kernel32.dll
 # are still linked for what the code itself calls; libgcc statically.
-DLL_CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -std=c99 -Wall -Wextra -I../../core/include
+DLL_CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -std=c99 -Wall -Wextra -I../../core/include
 DLL_LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
               -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s
 OUT ?= ../../build/win98
