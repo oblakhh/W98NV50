@@ -94,17 +94,6 @@ u32 pb_fence(struct pb *p)
     return seq;
 }
 
-u32 pb_fence_m2mf(struct pb *p, gpu_addr seq_src)
-{
-    /* Before 3D is up: M2MF copies 4 bytes from seq_src (a word the CPU
-     * wrote with the sequence) to the fence page. Method layout: see
-     * Mesa nv50_transfer.c nv50_m2mf_transfer_rect and nv_m2mf.xml.h. */
-    u32 seq = ++p->fence_seq;
-    (void)seq_src;
-    (void)p;
-    return seq;   /* phase 1: emit the M2MF copy */
-}
-
 void pb_kick(struct pb *p)
 {
     pb_close_segment(p);

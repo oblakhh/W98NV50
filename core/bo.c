@@ -1,12 +1,41 @@
 /*
  * bo.c - buffer objects over the VRAM heap and pinned system memory.
  *
- * Works today for the bookkeeping; GPU mapping (nv50_mmu_map) returns
- * UNSUPP until phase 1, so `gpu` stays 0 and only CPU access through
- * BAR1 is meaningful. BAR1 is 256 MB, so VRAM allocations above that are
- * not CPU-mappable until the BAR1 VM channel exists.
+ * Every BO is mapped into the shared GPU VM (mmu.c) when it is allocated;
+ * VRAM BOs asked for with NV50_BO_FLAG_CPU_MAP are also mapped into BAR1
+ * through the BAR1 page tables (bar.c), so CPU access is no longer limited
+ * to the first 256 MB of VRAM.
+ *
+ * Page size (our policy, following nouveau's choice in spirit:
+ * mmu/vmmnv50.c offers 64 KiB pages for VRAM only, NVKM_VMM_PAGE_xVxC, and
+ * 4 KiB pages for VRAM and host, xVHx): VRAM BOs of 64 KiB or more use
+ * 64 KiB pages and are 64 KiB aligned in VRAM; everything else 4 KiB.
  */
 #include "nv50core/core.h"
+
+/* VRAM layout: [0, 256 KiB) VBIOS, [0, bar1_ident) the VBE scanout window
+ * (kept out of the heap: the display engine reads it), then the heap, then
+ * the instmem carve-out (instmem.c), then the 1 MiB VBIOS tail. */
+int nv50_vram_init(struct nv50_core *c)
+{
+    u64 ident, base, top;
+    int r;
+
+    if (c->fb_pitch && c->fb_height)
+        ident = NV_ALIGN((u64)c->fb_offset + (u64)c->fb_pitch * c->fb_height, 0x10000);
+    else
+        ident = NV50_BAR1_IDENT_DEFAULT;
+    if (ident > c->bar1.size) ident = c->bar1.size & ~0xffffull;
+    if (ident > c->vram_size / 2) ident = (c->vram_size / 2) & ~0xffffull;
+    c->bar1_ident = ident;
+
+    base = NV_MAX(c->vram_rsvd_head, ident);
+    top = c->vram_size - c->vram_rsvd_tail;
+    if (top <= base) return NV50_ERR_NOMEM;
+    if ((r = vram_heap_init(&c->vram, base, top - base)) != NV50_OK) return r;
+    c->vram_ready = NV_TRUE;
+    return NV50_OK;
+}
 
 struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle)
 {
@@ -16,46 +45,90 @@ struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle)
     return NULL;
 }
 
-int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out)
+static void bo_release(struct nv50_core *c, struct nv50_bo *b)
+{
+    if (b->gpu) nv50_mmu_unmap(c, b->gpu, b->size, b->page_shift);
+    if (b->bar1_off != ~0ull) nv50_bar1_unmap(c, b->bar1_off, b->size);
+    if (b->domain == NV50_BO_DOMAIN_VRAM) vram_free(&c->vram, b->vram_offset);
+    else os_pinned_free(&b->sys);
+    os_free(b);
+}
+
+static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out)
 {
     struct nv50_bo *b;
+    u64 align;
     int r;
 
     if (in->size == 0) return NV50_ERR_INVAL;
     if (in->domain != NV50_BO_DOMAIN_VRAM && in->domain != NV50_BO_DOMAIN_SYSMEM) return NV50_ERR_INVAL;
+    if (in->align & (in->align - 1)) return NV50_ERR_INVAL;
+    if (!nv50_mmu_kind_valid(in->memtype)) return NV50_ERR_INVAL;
+    if (in->domain == NV50_BO_DOMAIN_SYSMEM && in->memtype) return NV50_ERR_INVAL;
+    if (in->memtype) {
+        /* Tiled/compressed kinds need the VRAM heap split by bank-swizzle
+         * type (fb/ramnv50.c nv50_ram_ctor + nvkm_mm node types,
+         * mmu/vmmnv50.c nv50_vmm_valid); not implemented, see
+         * docs/hw/bringup.md "Known gaps". Linear only until then. */
+        os_err("bo: memtype %02x refused: VRAM heap has no bank-swizzle type separation yet", in->memtype);
+        return NV50_ERR_UNSUPP;
+    }
+    if (!c->vram_ready) return NV50_ERR_HW;
+    nv50_bo_reap(c);
 
     b = (struct nv50_bo *)os_malloc(sizeof *b);
     if (!b) return NV50_ERR_NOMEM;
+    os_memset(b, 0, sizeof *b);
     b->handle = c->next_handle++;
     b->domain = in->domain;
     b->layout = in->layout;
     b->tile_mode = in->tile_mode;
     b->memtype = in->memtype;
     b->owner = owner;
-    b->size = NV_ALIGN(in->size, 4096);
+    b->bar1_off = ~0ull;
+    b->page_shift = (in->domain == NV50_BO_DOMAIN_VRAM && in->size >= 0x10000) ? 16 : 12;
+    b->size = NV_ALIGN(in->size, (u64)1 << b->page_shift);
+    align = in->align ? in->align : 4096;
+    if (align < ((u64)1 << b->page_shift)) align = (u64)1 << b->page_shift;
 
     if (in->domain == NV50_BO_DOMAIN_VRAM) {
-        r = vram_alloc(&c->vram, b->size, in->align ? in->align : 4096, &b->vram_offset);
+        r = vram_alloc(&c->vram, b->size, align, &b->vram_offset);
         if (r) { os_free(b); return r; }
-        if (in->flags & NV50_BO_FLAG_CPU_MAP) {
-            if (b->vram_offset + b->size <= c->bar1.size)
-                b->cpu = (void *)(c->bar1.cpu + b->vram_offset);
-            else
-                os_warn("bo %u: VRAM offset %llx beyond BAR1, no CPU mapping yet", b->handle, (unsigned long long)b->vram_offset);
-        }
-        if ((in->flags & NV50_BO_FLAG_ZERO) && b->cpu)
-            os_memset(b->cpu, 0, (u32)b->size);
     } else {
         if (os_pinned_alloc(b->size, (in->flags & NV50_BO_FLAG_CONTIG) ? NV_TRUE : NV_FALSE, &b->sys)) {
             os_free(b);
             return NV50_ERR_NOMEM;
         }
+        if (!b->sys.contiguous) {
+            /* os.h has no page list yet; the VxD's _PageAllocate path brings one */
+            os_err("bo: non-contiguous sysmem cannot be mapped yet");
+            os_pinned_free(&b->sys);
+            os_free(b);
+            return NV50_ERR_UNSUPP;
+        }
         b->cpu = b->sys.cpu;
     }
 
-    /* GPU VA: phase 1. For now gpu = vram_offset for VRAM (identity) and bus for sysmem,
-     * which is what a flat, unpaged view of the card would see; the mmu replaces this. */
-    b->gpu = in->domain == NV50_BO_DOMAIN_VRAM ? b->vram_offset : b->sys.bus;
+    if (c->mmu_ready) {
+        r = nv50_mmu_map(c, b->domain, b->domain == NV50_BO_DOMAIN_VRAM ? b->vram_offset : b->sys.bus,
+                         b->size, b->memtype, b->page_shift, &b->gpu);
+        if (r) { bo_release(c, b); return r; }
+    }
+    if (in->domain == NV50_BO_DOMAIN_VRAM && (in->flags & NV50_BO_FLAG_CPU_MAP)) {
+        if (c->bar_ready) {
+            r = nv50_bar1_map(c, b->vram_offset, b->size, b->memtype, &b->bar1_off);
+            if (r) { bo_release(c, b); return r; }
+            b->cpu = (void *)(c->bar1.cpu + b->bar1_off);
+        } else if (b->vram_offset + b->size <= c->bar1.size) {
+            /* before nv50_bar_init BAR1 is a linear window onto VRAM */
+            b->cpu = (void *)(c->bar1.cpu + b->vram_offset);
+        } else {
+            os_warn("bo %u: VRAM %llx beyond the linear BAR1 window and no BAR1 VM", b->handle,
+                    (unsigned long long)b->vram_offset);
+        }
+    }
+    if ((in->flags & NV50_BO_FLAG_ZERO) && b->cpu)
+        os_memset(b->cpu, 0, (u32)b->size);
 
     b->next = c->bos;
     c->bos = b;
@@ -69,22 +142,72 @@ int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 ow
     return NV50_OK;
 }
 
-int nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
+int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out)
+{
+    int r;
+    os_lock();
+    r = nv50_bo_alloc_locked(c, in, owner, out);
+    os_unlock();
+    return r;
+}
+
+struct nv50_bo *nv50_bo_new_kernel(struct nv50_core *c, u64 size, u32 flags)
+{
+    struct nv50_bo_alloc_in in;
+    struct nv50_bo_alloc_out out;
+    os_memset(&in, 0, sizeof in);
+    in.size = size;
+    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.flags = flags | NV50_BO_FLAG_CPU_MAP;
+    if (nv50_bo_alloc(c, &in, 0, &out) != NV50_OK) return NULL;
+    return nv50_bo_lookup(c, out.handle);
+}
+
+static int nv50_bo_free_locked(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
 {
     struct nv50_bo **pp, *b;
     for (pp = &c->bos; (b = *pp) != NULL; pp = &b->next) {
         if (b->handle != handle) continue;
-        if (chan && nv50_fence_current(c, chan) < seq) {
-            /* Deferred: freed by the fence path once seq passes. */
+        if (chan && (s32)(nv50_fence_current(c, chan) - seq) < 0) {
+            /* Deferred: freed by nv50_bo_reap once seq passes. */
             b->pending_free_chan = chan;
             b->pending_free_seq = seq;
             return NV50_ERR_BUSY;
         }
         *pp = b->next;
-        if (b->domain == NV50_BO_DOMAIN_VRAM) vram_free(&c->vram, b->vram_offset);
-        else os_pinned_free(&b->sys);
-        os_free(b);
+        bo_release(c, b);
         return NV50_OK;
     }
     return NV50_ERR_INVAL;
+}
+
+int nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
+{
+    int r;
+    os_lock();
+    r = nv50_bo_free_locked(c, handle, chan, seq);
+    os_unlock();
+    return r;
+}
+
+static void nv50_bo_reap_locked(struct nv50_core *c)
+{
+    struct nv50_bo **pp, *b;
+    for (pp = &c->bos; (b = *pp) != NULL; ) {
+        if (b->pending_free_chan &&
+            (!c->chans[b->pending_free_chan % NV50_MAX_CHANNELS].active ||
+             (s32)(nv50_fence_current(c, b->pending_free_chan) - b->pending_free_seq) >= 0)) {
+            *pp = b->next;
+            bo_release(c, b);
+            continue;
+        }
+        pp = &b->next;
+    }
+}
+
+void nv50_bo_reap(struct nv50_core *c)
+{
+    os_lock();
+    nv50_bo_reap_locked(c);
+    os_unlock();
 }

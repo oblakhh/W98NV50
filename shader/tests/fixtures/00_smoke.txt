@@ -1,0 +1,20 @@
+=== smoke: ps_1_1 mul
+asm:
+    ps_1_1
+    mul r0, v0, c0
+.
+c0 = 0.5 0.5 0.5 0.5
+v0 = 0.5 0.25 1 0
+expect oC0 = 0.25 0.125 0.5 0      ; 0.5 * v0 per component
+
+=== smoke: vs_1_1 m4x4
+asm:
+    vs_1_1
+    m4x4 oPos, v0, c0
+.
+c0 = 1 0 0 0
+c1 = 0 2 0 0
+c2 = 0 0 3 0
+c3 = 0 0 0 4
+v0 = 1 1 1 1
+expect oPos = 1 2 3 4          ; diagonal matrix rows dot (1,1,1,1)

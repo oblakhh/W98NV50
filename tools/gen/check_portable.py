@@ -21,9 +21,10 @@ import re
 import sys
 from pathlib import Path
 
-# OS layer files may use host features; win9x_vxd.c is an intentional #error until phase 2.
-SKIP_FILES = {"linux_vfio.c", "win9x_vxd.c"}
-SKIP_DIRS = {"tests"}
+# OS layer files may use host features; win9x_vxd.c is an intentional #error until phase 2;
+# sim_os.c is Linux-only test infrastructure over tools/simgpu.
+SKIP_FILES = {"linux_vfio.c", "win9x_vxd.c", "sim_os.c"}
+SKIP_DIRS = {"tests", "interp", "sim"}   # Linux-only test oracles (see watcom_check.py)
 
 FIXED = r"(?:u8|u16|u32|u64|s8|s16|s32|s64|gpu_addr|uptr|nv_bool|int|unsigned|long|char|short|float|double)"
 

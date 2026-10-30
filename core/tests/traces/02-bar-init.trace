@@ -1,0 +1,107 @@
+# nvlegacy MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
+# step: nv50_bar_init: BAR channel, BAR3 VM over instmem, BAR1 VM with the VBE identity window
+# fake device: boot0 092a00a2, 0x1540 030f00ff, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB
+W0 00001700 000003d0 # subdev/instmem/nv50.c:420 nv50_instmem_set_bar0_window_addr
+WM 03de0000 00000000 x32768 # subdev/instmem/base.c:131-132 nvkm_instobj_new zero
+W0 00001700 000003e0 # subdev/instmem/nv50.c:420 nv50_instmem_set_bar0_window_addr
+WM 03e00000 00000000 x229376 # subdev/instmem/base.c:131-132 nvkm_instobj_new zero
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W0 00001700 000003d0 # subdev/instmem/nv50.c:420 nv50_instmem_set_bar0_window_addr
+WM 03de0000 03700381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de0400 03780381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de0800 03800381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de0c00 03880381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de1000 03900381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de1400 03980381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de1800 03a00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de1c00 03a80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de2000 03b00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de2400 03b80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de2800 03c00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de2c00 03c80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de3000 03d00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de3400 03d80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de3800 03e00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+WM 03de3c00 03e80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W0 00001700 000003e0 # subdev/instmem/nv50.c:420 nv50_instmem_set_bar0_window_addr
+WM 03ee0240 03de0003 # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
+WM 03ee0244 00000000 # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+WM 03ee4200 7fc00000 # subdev/bar/nv50.c:156-162 nv50_bar_oneinit bar2 dmaobj
+WM 03ee4204 01ffffff # subdev/bar/nv50.c:156-162 nv50_bar_oneinit bar2 dmaobj
+WM 03ee4208 00000000 # subdev/bar/nv50.c:156-162 nv50_bar_oneinit bar2 dmaobj
+WM 03ee420c 01000001 # subdev/bar/nv50.c:156-162 nv50_bar_oneinit bar2 dmaobj
+WM 03ee4210 00000000 x2 # subdev/bar/nv50.c:156-162 nv50_bar_oneinit bar2 dmaobj
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00001704 00003ee0 # subdev/bar/nv50.c:89 nv50_bar_bar2_init
+W0 00001704 40003ee0 # subdev/bar/nv50.c:90 nv50_bar_bar2_init
+W0 0000170c 80000420 # subdev/bar/nv50.c:91 nv50_bar_bar2_init
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 007e0200 00000000 # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
+W3 007e0204 deadcafe # subdev/mmu/vmmnv50.c:360 nv50_vmm_join
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 007e4220 7fc00000 # subdev/bar/nv50.c:192-198 nv50_bar_oneinit bar1 dmaobj
+W3 007e4224 0fffffff # subdev/bar/nv50.c:192-198 nv50_bar_oneinit bar1 dmaobj
+W3 007e4228 00000000 x4 # subdev/bar/nv50.c:192-198 nv50_bar_oneinit bar1 dmaobj
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 005e0000 00000000 x262144 # subdev/instmem/base.c:131-132 nvkm_instobj_new zero
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W3 007e0200 03ce0003 # subdev/mmu/vmmnv50.c:156 nv50_vmm_pgd_pde
+W3 007e0204 00000000 # subdev/mmu/vmmnv50.c:156 nv50_vmm_pgd_pde
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W3 005e0000 00000381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e0400 00080381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e0800 00100381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e0c00 00180381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e1000 00200381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e1400 00280381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e1800 00300381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e1c00 00380381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e2000 00400381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e2400 00480381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e2800 00500381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e2c00 00580381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e3000 00600381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e3400 00680381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e3800 00700381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e3c00 00780381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e4000 00800381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e4400 00880381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e4800 00900381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e4c00 00980381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e5000 00a00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e5400 00a80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e5800 00b00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e5c00 00b80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e6000 00c00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e6400 00c80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e6800 00d00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e6c00 00d80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e7000 00e00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e7400 00e80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e7800 00f00381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005e7c00 00f80381/00000000 p128 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
+R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
+W0 00001708 80000422 # subdev/bar/nv50.c:69 nv50_bar_bar1_init
+W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
+R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+W0 00001900 00000000 x8 # subdev/bar/nv50.c:102 nv50_bar_init

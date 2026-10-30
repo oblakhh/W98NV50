@@ -1,12 +1,17 @@
 /*
- * shader.h - the one public entry point of the shader compiler.
+ * shader.h - public entry points of the shader compiler.
  *
- * Inputs are either D3D shader bytecode (vs_1_1 .. ps_3_0 token streams) or
- * a fixed-function key; output is NV50 machine code plus the linkage
- * information the HAL needs to program the 3D class. Everything in
- * between is the vec4 IR in ir/ir.h. Builds with GCC for the Linux tests
- * and with MinGW into nv50hal.dll; the Open Watcom restriction applies
- * only in that it must stay C99 and allocation-light.
+ * The pipeline has one deliberate seam, the vec4 IR (shader/ir/ir.h):
+ *
+ *   D3D tokens --sh_parse_tokens--> sh_ir_module --(backend)--> sh_program
+ *   FF key     --(ff generators)--> sh_ir_module --(backend)--> sh_program
+ *                                        |
+ *                                        +--sh_interp_run (tests only)
+ *
+ * Front ends produce a validated module whose semantics are fully
+ * explicit; the backend never looks at D3D tokens or versions. Builds
+ * with GCC for the Linux tests and with MinGW into nv50hal.dll; portable
+ * C99 subset (CLAUDE.md rule 2).
  */
 #ifndef NV50_SHADER_H
 #define NV50_SHADER_H
@@ -21,6 +26,117 @@ enum sh_level {                /* what the caps currently advertise; the front e
     SH_LEVEL_SM3 = 3
 };
 
+/* Error codes. Every failure fills a struct sh_diag. */
+#define SH_OK                 0
+#define SH_ERR_NOMEM        (-1)   /* allocation failed */
+#define SH_ERR_ARG          (-2)   /* NULL pointer, zero count */
+#define SH_ERR_TRUNCATED    (-3)   /* token stream ends inside an instruction or before END */
+#define SH_ERR_VERSION      (-4)   /* not a vs/ps version token, or unknown version */
+#define SH_ERR_LEVEL        (-5)   /* version above the requested sh_level */
+#define SH_ERR_OPCODE       (-6)   /* unknown opcode, or not available in this version */
+#define SH_ERR_PARAM        (-7)   /* malformed parameter token, wrong parameter count */
+#define SH_ERR_REGISTER     (-8)   /* register type/number not allowed here */
+#define SH_ERR_MODIFIER     (-9)   /* source/destination modifier not allowed here */
+#define SH_ERR_RULE        (-10)   /* violates a version rule (tex op order, phase, co-issue ...) */
+#define SH_ERR_LIMIT       (-11)   /* too many instructions / defs / temps / I/O slots */
+#define SH_ERR_UNSUPPORTED (-12)   /* valid input this build does not translate yet */
+#define SH_ERR_IR          (-13)   /* IR failed validation (internal error or bad generator) */
+
+struct sh_diag {
+    int  code;                 /* SH_OK or SH_ERR_* */
+    u32  token;                /* token offset (in u32 units) the error refers to, or ~0 */
+    char msg[192];             /* NUL-terminated, human readable */
+};
+
+/*
+ * Options for the D3D front end. Zero-initialise, then set what you need;
+ * sh_parse_opts_init() gives the defaults.
+ *
+ * ps 1.0-1.3 sample whatever texture is bound to stage N, and their
+ * projection is a texture stage state, so the texture types and the
+ * projected flags are inputs to the compile (part of the cache key).
+ */
+struct sh_parse_opts {
+    u32   level;               /* enum sh_level: highest shader model accepted */
+    u8    ps1_tex_target[8];   /* ps 1.x: enum ir_tex_target bound per stage; 0 = 2D */
+    u32   ps1_projected;       /* ps 1.0-1.3: bit N = D3DTTFF_PROJECTED on stage N (tex, texbem) */
+    float ps1_max_value;       /* ps 1.x register range; 0 = per version (1.0 for 1.0-1.3, 8.0 for 1.4) */
+    u32   vs_max_const;        /* vs float constants available; 0 = 256 */
+};
+
+void sh_parse_opts_init(struct sh_parse_opts *o);
+
+/*
+ * Front end: D3D bytecode -> IR. tokens[0] is the version token. count is
+ * the number of u32 available (the stream must contain an END token within
+ * it). On success returns SH_OK and *m is an initialised, validated module
+ * the caller frees with ir_module_fini(). On failure *m is left
+ * finalised (safe to ir_module_fini again) and diag says why.
+ * diag may be NULL; opts may be NULL (defaults).
+ */
+struct sh_ir_module;
+int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *opts,
+                    struct sh_ir_module *m, struct sh_diag *diag);
+
+/*
+ * NV50 program metadata: what the HAL needs to program the 3D class for a
+ * compiled program (modelled on Mesa nv50_program.c / nv50_shader_state.c;
+ * method names are those of rnndb's nv50_3d.xml). The constant-buffer
+ * layout contract, the I/O conventions and the linkage rules are in
+ * shader/backend/nv50/README.md.
+ */
+#define SH_NV50_INFO_VERSION   1
+#define SH_NV50_MAX_IO         32
+#define SH_NV50_SLOT_NONE      0xffu
+#define SH_NV50_CB_USER        0u    /* c-space of the float constants c# (both stages) */
+#define SH_NV50_CB_AUX         1u    /* c-space of the bump-env constants (pixel stage) */
+
+struct sh_nv50_varying {
+    u8 sem, sem_index;         /* enum ir_semantic (shader/ir/ir.h) and index */
+    u8 mask;                   /* components present in hardware */
+    u8 hw;                     /* VP input: attribute index; VP output: o[] word of the first
+                                * component; FP input: interpolant index of the first component;
+                                * FP output: result register of .x */
+    u8 slot[4];                /* per component: a[]/o[] word, interpolant or register; SLOT_NONE */
+    u8 linear;                 /* FP input: interpolated without perspective */
+    u8 flat;                   /* FP input: not interpolated */
+    u8 ir_slot;                /* slot in the IR module's inputs[] / outputs[] */
+    u8 pad;
+};
+
+struct sh_nv50_def { u32 index; float v[4]; };   /* def c#: replaces the application value */
+
+struct sh_nv50_info {
+    u32 version;               /* SH_NV50_INFO_VERSION */
+    u32 ninput, noutput;
+    struct sh_nv50_varying in[SH_NV50_MAX_IO];
+    struct sh_nv50_varying out[SH_NV50_MAX_IO];
+    /* vertex programs */
+    u32 vp_attr_en[2];         /* VP_ATTR_EN(0..1): 4 bits per attribute */
+    u32 vp_result_count;       /* VP_REG_ALLOC_RESULT: o[] words written */
+    u32 vp_psize_slot;         /* o[] word of PSIZE0, SLOT_NONE if not written */
+    /* fragment programs */
+    u32 fp_interp;             /* FP_INTERPOLANT_CTRL without the OFFSET field (see sh_nv50_link) */
+    u32 fp_control;            /* FP_CONTROL */
+    u32 fp_ctrl_196c;          /* FP_CTRL_UNK196C */
+    u32 fp_result_count;       /* FP_RESULT_COUNT */
+    u32 fp_semantic_color;     /* SEMANTIC_COLOR before linkage */
+    u32 fp_depth_reg;          /* result register of DEPTH0, SLOT_NONE if not written */
+    /* both */
+    u32 gpr_count;             /* VP_REG_ALLOC_TEMP / FP_REG_ALLOC_TEMP */
+    u32 cb_user, cb_aux;       /* c-space indices used (SH_NV50_CB_*) */
+    u32 user_cb_vec4;          /* vec4 entries the user c-space must provide (bound size / 16) */
+    u32 const_count;           /* highest absolutely addressed c# + 1 */
+    u32 const_rel;             /* reads c# relatively (bind the full constant range) */
+    float const_clamp;         /* > 0: clamp every uploaded c# to [-clamp, clamp] (ps 1.x) */
+    u32 bumpenv_mask;          /* stages whose bump-env values the aux c-space must hold */
+    u32 sampler_mask;
+    u8  sampler_target[16];    /* enum ir_tex_target per sampler */
+    u32 ndef;
+    struct sh_nv50_def *defs;  /* owned; freed by sh_program_free */
+    u32 instructions;          /* 64-bit instructions in code[] */
+};
+
 struct sh_program {
     enum sh_stage stage;
     u32 *code;                 /* NV50 instructions, 64-bit each, little endian words */
@@ -32,6 +148,7 @@ struct sh_program {
     u32  sampler_mask;         /* which texture units the program reads */
     u32  const_count;          /* float constants referenced */
     u32  flags;                /* SH_PROGF_* */
+    struct sh_nv50_info nv50;  /* NV50 3D class state for this program */
 };
 
 #define SH_PROGF_DISCARD       (1u << 0)   /* uses texkill */
@@ -39,24 +156,84 @@ struct sh_program {
 #define SH_PROGF_POINT_SIZE    (1u << 2)
 #define SH_PROGF_CLIPDIST      (1u << 3)
 
-/* Compile D3D bytecode. tokens[0] is the version token (0xFFFE0101 etc.).
- * Returns 0 and fills *out, or a negative error; *err_msg points at a
- * static string. */
+/*
+ * Full compile of D3D bytecode: sh_parse_tokens (default options at the
+ * given level), then the NV50 backend. On success *out holds the code
+ * and metadata (free with sh_program_free); on failure *out is zeroed and
+ * diag says why. Programs the backend does not translate yet (control
+ * flow, sm3 features) fail with SH_ERR_UNSUPPORTED.
+ */
 int sh_compile_tokens(const u32 *tokens, u32 count, enum sh_level level,
-                      struct sh_program *out, const char **err_msg);
+                      struct sh_program *out, struct sh_diag *diag);
 
-/* Compile a fixed-function key (shader/frontend/keys.h). */
+/* Same with explicit front-end options (ps 1.x texture types, projection
+ * flags, register range: they are part of the program cache key). */
+int sh_compile_tokens_opts(const u32 *tokens, u32 count, const struct sh_parse_opts *opts,
+                           struct sh_program *out, struct sh_diag *diag);
+
+/* The NV50 backend on its own: validated IR module -> program. The module
+ * is not modified. Used by sh_compile_* and the fixed-function generators. */
+int sh_nv50_compile(const struct sh_ir_module *m, struct sh_program *out, struct sh_diag *diag);
+
+/*
+ * Linkage of a vertex and a fragment program (Mesa nv50_fp_linkage_validate,
+ * without geometry programs, two-sided colour, clip distances or stream
+ * output): the values for VP_RESULT_MAP_SIZE, VP_RESULT_MAP(0..),
+ * FP_INTERPOLANT_CTRL, NOPERSPECTIVE_BITMAP(0..3), SEMANTIC_COLOR and
+ * SEMANTIC_PTSZ. Fragment inputs the vertex program does not write read
+ * (0, 0, 0, 1) (result map entries 0x40 / 0x41, as Mesa).
+ */
+struct sh_nv50_linkage {
+    u32 result_map_size;       /* VP_RESULT_MAP_SIZE */
+    u32 result_map_words;      /* number of VP_RESULT_MAP(i) words used */
+    u32 result_map[17];        /* VP_RESULT_MAP(i): 4 entries per word, entry 0 in bits 0-7 */
+    u32 fp_interp;             /* FP_INTERPOLANT_CTRL */
+    u32 noperspective[4];      /* NOPERSPECTIVE_BITMAP(i) */
+    u32 semantic_color;        /* SEMANTIC_COLOR */
+    u32 semantic_ptsz;         /* SEMANTIC_PTSZ */
+};
+int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
+                 struct sh_nv50_linkage *out, struct sh_diag *diag);
+
+/*
+ * Reference implementation of the constant upload contract (README.md):
+ * builds the user c-space image for program p from the application's
+ * float constants (app[0..napp), missing entries read 0): defs replace
+ * application values, then const_clamp applies. cb has room for ncb vec4.
+ * The aux image holds bump-env stage s at vec4 2s (MAT00 MAT01 MAT10 MAT11)
+ * and 2s+1 (LSCALE LOFFSET 0 0).
+ */
+void sh_nv50_build_user_cb(const struct sh_program *p, const float (*app)[4], u32 napp,
+                           float (*cb)[4], u32 ncb);
+void sh_nv50_build_aux_cb(const struct sh_program *p, const float (*bumpenv)[4],
+                          float (*cb)[4], u32 ncb);
+
+
+/*
+ * Fixed-function front ends: key (shader/frontend/keys.h, built from the
+ * D3D state by ff_build_keys) -> IR. Same contract as sh_parse_tokens: on
+ * SH_OK *m is an initialised, validated module (usage computed) the caller
+ * frees with ir_module_fini(); on failure *m is finalised and diag says
+ * why (SH_ERR_ARG for a malformed key). The programs read the constant
+ * layout of shader/frontend/ffconst.h; the semantics they exchange are in
+ * shader/frontend/FF.md. diag may be NULL.
+ */
 struct ffvs_key;
 struct ffps_key;
-int sh_compile_ffvs(const struct ffvs_key *k, struct sh_program *out, const char **err_msg);
-int sh_compile_ffps(const struct ffps_key *k, struct sh_program *out, const char **err_msg);
+int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_diag *diag);
+int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_diag *diag);
+
+/* Fixed-function key -> program: sh_build_ff*, then the NV50 backend
+ * (sh_nv50_compile). */
+int sh_compile_ffvs(const struct ffvs_key *k, struct sh_program *out, struct sh_diag *diag);
+int sh_compile_ffps(const struct ffps_key *k, struct sh_program *out, struct sh_diag *diag);
 
 void sh_program_free(struct sh_program *p);
 
-/* Test oracle: run the IR of a compiled program on the CPU. Lives in
- * interp/ and is compiled into the Linux harness only. */
-struct sh_ir_module;
-int sh_interp_run(const struct sh_ir_module *m, const float *inputs, const float *consts,
-                  float *outputs);
+/* Helper used by every stage: fill diag (if not NULL) printf-style; returns code. */
+int sh_diag_set(struct sh_diag *diag, int code, u32 token, const char *fmt, ...);
+
+/* The CPU interpreter (test oracle) is declared in shader/interp/interp.h;
+ * it is compiled into the Linux harness only. */
 
 #endif /* NV50_SHADER_H */

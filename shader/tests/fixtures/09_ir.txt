@@ -1,0 +1,163 @@
+# Golden printed IR for representative shaders: the exact output of the
+# front end (lowering, temp numbering, I/O slots) is frozen here so that
+# changes are deliberate. Review a diff here like a code change: it is the
+# contract the backend sees. Format of the printed form: shader/ir/README.md.
+
+=== ir: ps_1_1 modifiers, coissue, output
+# def values are clamped to [-1,1]; t0 lives in r8; every ps1 write carries _clamp1; r0 -> out0 at the end.
+asm:
+    ps_1_1
+    def c0, 1, 0.5, 2, -0.25
+    tex t0
+    mad_x2 r0.rgb, t0_bx2, c0, -v0_bias
+    +add_sat r0.a, 1-t0.b, c1
+    cnd r0, r0.a, r0, c2
+.
+expect ir
+    ; ir v1 ps_1_1 (d3d) ntemp 16
+    ; in0 TEXCOORD0 .xy (t0)
+    ; in1 COLOR0 .xyz (v0)
+    ; out0 COLOR0 .xyzw (oC0)
+    ; s0 2d
+    ; const_clamp 1
+    ; def c0 = (1, 0.5, 1, -0.25)
+       0  tex r8, in0, s0 2d  ; @7
+       1  mad_x2_clamp1 r0.xyz, r8_bx2, c0, -in1_bias  ; @9
+       2  +add_sat_clamp1 r0.w, r8_comp.zzzz, c1  ; @14
+       3  cnd_clamp1 r0, r0.wwww, r0, c2  ; @18
+       4  mov out0, r0
+.
+
+=== ir: ps_1_1 co-issue copy for a parallel read
+# the second half reads r0.b, which the first half writes: a copy (r16) is taken before the pair.
+asm:
+    ps_1_1
+    mov r0, c2
+    mul r0.rgb, c0, c1
+    +mov r0.a, r0.b
+.
+expect ir
+    ; ir v1 ps_1_1 (d3d) ntemp 17
+    ; out0 COLOR0 .xyzw (oC0)
+    ; const_clamp 1
+       0  mov_clamp1 r0, c2  ; @1
+       1  mov r16, r0  ; @4
+       2  mul_clamp1 r0.xyz, c0, c1  ; @4
+       3  +mov_clamp1 r0.w, r16.zzzz  ; @8
+       4  mov out0, r0
+.
+
+=== ir: ps_1_1 texm3x3spec lowering
+# rows are dp3 into a hidden temp; the reflection R = 2N(N.E)/(N.N) - E is spelled out.
+asm:
+    ps_1_1
+    tex t0
+    texm3x3pad t1, t0_bx2
+    texm3x3pad t2, t0_bx2
+    texm3x3spec t3, t0_bx2, c0
+    mul r0, t3, v0
+.
+opt textype 3 cube
+expect ir
+    ; ir v1 ps_1_1 (d3d) ntemp 19
+    ; in0 TEXCOORD0 .xy (t0)
+    ; in1 TEXCOORD1 .xyz (t1)
+    ; in2 TEXCOORD2 .xyz (t2)
+    ; in3 TEXCOORD3 .xyz (t3)
+    ; in4 COLOR0 .xyzw (v0)
+    ; out0 COLOR0 .xyzw (oC0)
+    ; s0 2d
+    ; s3 cube
+    ; const_clamp 1
+       0  tex r8, in0, s0 2d  ; @1
+       1  dp3 r16.x, in1, r8_bx2  ; @3
+       2  dp3 r16.y, in2, r8_bx2  ; @6
+       3  dp3 r16.z, in3, r8_bx2  ; @9
+       4  dp3 r17.x, r16, c0  ; @9
+       5  dp3 r17.y, r16, r16  ; @9
+       6  rcp r17.y, r17.yyyy  ; @9
+       7  mul r17.x, r17, r17.yyyy  ; @9
+       8  add r17.x, r17, r17  ; @9
+       9  mad r18.xyz, r16, r17.xxxx, -c0  ; @9
+      10  tex r11, r18, s3 cube  ; @9
+      11  mul_clamp1 r0, r11, in4  ; @13
+      12  mov out0, r0
+.
+
+=== ir: ps_1_4 two phases with projection and bem
+# r5 is read by texdepth without being written: zero-initialised; _dw/_dz become rcp+mul or tex proj.
+asm:
+    ps_1_4
+    texld r0, t0
+    texcrd r1.rgb, t1_dw.xyw
+    bem r1.rg, r1, r0
+    phase
+    texld r2, r1
+    texld r3, t2_dz.xyz
+    texdepth r5
+    mul r0, r2, r3
+.
+expect ir
+    ; ir v1 ps_1_4 (d3d) ntemp 19
+    ; in0 TEXCOORD0 .xy (t0)
+    ; in1 TEXCOORD1 .xyw (t1)
+    ; in2 TEXCOORD2 .xyz (t2)
+    ; out0 DEPTH0 .x scalar (oDepth)
+    ; out1 COLOR0 .xyzw (oC0)
+    ; s0 2d
+    ; s2 2d
+    ; s3 2d
+    ; const_clamp 1
+       0  mov r5.xy, l(0, 0, 0, 0)
+       1  tex r0, in0, s0 2d  ; @1
+       2  rcp r16.x, in1.wwww  ; @4
+       3  mul r1.xyz, in1.xyww, r16.xxxx  ; @4
+       4  mad r17.xy, r0.xxxx, be2.xyxy, r1  ; @7
+       5  mad_clamp8 r1.xy, r0.yyyy, be2.zwzw, r17  ; @7
+       6  tex r2, r1, s2 2d  ; @12
+       7  tex r3, in2.xyzz, s3 2d proj  ; @15
+       8  min r18.y, r5.yyyy, l(1, 1, 1, 1)  ; @18
+       9  rcp r18.z, r18.yyyy  ; @18
+      10  mul r18.x, r5.xxxx, r18.zzzz  ; @18
+      11  cmp r18.x, -|r5|.yyyy, l(1, 1, 1, 1), r18.xxxx  ; @18
+      12  mov_sat out0.x, r18.xxxx  ; @18
+      13  mul_clamp8 r0, r2, r3  ; @20
+      14  mov out1, r0
+.
+
+=== ir: vs_1_1 matrices, a0, scalar ops, outputs
+# r1.w is read uninitialised by the mul: zero-initialised; oD0 writes saturate; rcp reads c0.w.
+asm:
+    vs_1_1
+    dcl_position v0
+    dcl_normal v1
+    mov a0.x, v1.w
+    m4x4 oPos, v0, c[a0.x + 4]
+    rcp r0, c0
+    m3x3 r1.xyz, v1, c8
+    mul oD0, r1, r0
+    expp oT0, c1.y
+    mov oFog, c2.x
+.
+expect ir
+    ; ir v1 vs_1_1 (d3d) ntemp 12
+    ; in0 NORMAL0 .xyzw (v1)
+    ; in1 POSITION0 .xyzw (v0)
+    ; out0 POSITION0 .xyzw (oPos)
+    ; out1 COLOR0 .xyzw (oD0)
+    ; out2 TEXCOORD0 .xyzw (oT0)
+    ; out3 FOG0 .xyzw scalar (oFog)
+       0  mov r1.w, l(0, 0, 0, 0)
+       1  mova_floor a0.x, in0.wwww  ; @7
+       2  dp4 out0.x, in1, c[a0.x+4]  ; @10
+       3  dp4 out0.y, in1, c[a0.x+5]  ; @10
+       4  dp4 out0.z, in1, c[a0.x+6]  ; @10
+       5  dp4 out0.w, in1, c[a0.x+7]  ; @10
+       6  rcp r0, c0.wwww  ; @14
+       7  dp3 r1.x, in0, c8  ; @17
+       8  dp3 r1.y, in0, c9  ; @17
+       9  dp3 r1.z, in0, c10  ; @17
+      10  mul_sat out1, r1, r0  ; @21
+      11  expp out2, c1.yyyy  ; @25
+      12  mov out3, c2.xxxx  ; @28
+.

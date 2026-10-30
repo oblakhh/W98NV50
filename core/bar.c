@@ -1,10 +1,20 @@
 /*
- * bar.c - device open: BAR mapping, chipset identification, VRAM sizing,
- * and later the BAR1/BAR3 VM channels (nouveau nvkm/subdev/bar/nv50.c).
+ * bar.c - device open and bring-up order, and the BAR1/BAR3 VMs.
  *
- * What works now (phase 0): open, BOOT0, VRAM size from PFB, info.
- * What is left for phase 1: nv50_bar_init (the BAR VM channels), which
- * needs instmem and mmu first.
+ * nv50_bar_init is a port of nouveau nvkm/subdev/bar/nv50.c
+ * (nv50_bar_oneinit, nv50_bar_bar2_init, nv50_bar_bar1_init, nv50_bar_init)
+ * with g84.c's flush and pgd_addr, called the way bar/base.c and
+ * instmem/base.c call them. torvalds/linux @ 5b0764a53235. From source,
+ * unverified on hardware. nouveau's "bar2" is PCI BAR3 here.
+ *
+ * Divergences (docs/hw/bringup.md):
+ *  - BAR3 maps the whole instance memory carve-out linearly at init, right
+ *    after nvkm_vmm_boot made its page table; nouveau maps objects one by
+ *    one (instmem/nv50.c nv50_instobj_kmap).
+ *  - BAR1 gets an identity mapping of the VBE framebuffer window BEFORE
+ *    0x1708 switches BAR1 to the VM, so the CPU view of scanout memory does
+ *    not change (DESIGN.md "Take over BAR1"). nouveau enables BAR1 with an
+ *    empty VM and maps buffers later.
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
@@ -15,6 +25,12 @@
  * rsvd_head = 256 KB ("vga memory"), rsvd_tail = 1 MB ("vbios etc"). */
 #define VRAM_RSVD_HEAD   (256u * 1024u)
 #define VRAM_RSVD_TAIL   (1024u * 1024u)
+
+/* bar/g84.c g84_bar_new: nv50_bar_new_(.., pgd_addr = 0x200, ..) */
+#define G84_BAR_PGD_ADDR 0x200
+/* bar/nv50.c nv50_bar_init: 8 registers from 0x001900, not in the rnndb
+ * snapshot (core/hw/nv50_regs.h has no PBUS 0x1900 range). */
+#define NV50_BAR_1900(i) (0x001900u + (u32)(i) * 4u)
 
 static u64 read_vram_size(struct nv50_core *c)
 {
@@ -41,7 +57,7 @@ int nv50_core_open(struct nv50_core *c)
         os_err("PMC_BOOT_0 reads %08x: device not responding (powered down? wrong device?)", c->boot0);
         return NV50_ERR_HW;
     }
-    os_info("PMC_BOOT_0 = %08x, chipset NV%02x", c->boot0, c->chipset);
+    os_info("PMC_BOOT_0 = %08x, chipset NV%x", c->boot0, c->chipset);
     if (!NV_CHIPSET_IS_TESLA(c->chipset)) {
         os_warn("not a Tesla (NV50-family) chip; the core is written for NV92 and will refuse 3D init");
     }
@@ -63,6 +79,7 @@ int nv50_core_open(struct nv50_core *c)
 
 void nv50_core_close(struct nv50_core *c)
 {
+    nv50_core_fini(c);
     nv50_intr_fini(c);
     os_bar_unmap(&c->bar3);
     os_bar_unmap(&c->bar1);
@@ -70,21 +87,232 @@ void nv50_core_close(struct nv50_core *c)
     os_device_close();
 }
 
+/* engine/device/base.c nvkm_device_init, for the subdevs and engines we use. */
+static int nv50_core_init_locked(struct nv50_core *c)
+{
+    int r;
+
+    /* ours: chipset and 0x1540 gate before the first write (gr.c) */
+    if ((r = nv50_core_check(c)) != NV50_OK) return r;
+
+    /* nvkm_device_init -> nvkm_device_fini(POWEROFF): every subdev's fini
+     * ends in nvkm_mc_reset (core/subdev.c nvkm_subdev_fini), reverse
+     * layout order, so GR before FIFO (mc/g84.c g84_mc_reset masks). */
+    nv50_mc_reset(c, NV_PMC_ENABLE_PGRAPH | NV_PMC_ENABLE_PGRAPH_CHSW);   /* 0x00201000 */
+    nv50_mc_reset(c, NV_PMC_ENABLE_PFIFO);                                /* 0x00000100 */
+    /* then nvkm_intr_rearm, then subdev inits in layout order */
+    if ((r = nv50_intr_init(c)) != NV50_OK) return r;
+    nv50_mc_init(c);
+    if ((r = nv50_vram_init(c)) != NV50_OK) return r;
+    if ((r = nv50_instmem_init(c)) != NV50_OK) return r;
+    if ((r = nv50_fb_init(c)) != NV50_OK) return r;
+    if ((r = nv50_mmu_init(c)) != NV50_OK) return r;
+    if ((r = nv50_bar_init(c)) != NV50_OK) return r;
+    /* engines, on first use in nouveau (fifo at channel creation, gr when
+     * the first graphics object is made); here eagerly, fifo first. */
+    if ((r = nv50_fifo_init(c)) != NV50_OK) return r;
+    if ((r = nv50_gr_init(c)) != NV50_OK) return r;
+    return NV50_OK;
+}
+
+int nv50_core_init(struct nv50_core *c)
+{
+    int r;
+    os_lock();
+    r = nv50_core_init_locked(c);
+    os_unlock();
+    return r;
+}
+
+/* bar/base.c nvkm_bar_fini: bar1.fini (0x1708 = 0), then nvkm_bar_bar2_fini
+ * (0x170c = 0). Leaves BAR1 a linear window onto VRAM again for VBE. */
+static void bar_fini(struct nv50_core *c)
+{
+    if (!c->bar_ready) return;
+    NV_SRC("subdev/bar/nv50.c:61 nv50_bar_bar1_fini");
+    nv_wr32(c, NV_PBUS_HOST_MEM_BAR1, 0x00000000);
+    NV_SRC("subdev/bar/nv50.c:81 nv50_bar_bar2_fini");
+    nv_wr32(c, NV_PBUS_HOST_MEM_BAR3, 0x00000000);
+    c->bar3_ready = NV_FALSE;
+    nv50_vm_del(c, &c->bar1_vm);
+    nv50_vm_del(c, &c->bar3_vm);
+    vram_heap_fini(&c->bar1_va);
+    nv50_gpuobj_del(c, &c->bar_dma1);
+    nv50_gpuobj_del(c, &c->bar_dma3);
+    nv50_gpuobj_del(c, &c->bar_pgd);
+    nv50_gpuobj_del(c, &c->bar_pad);
+    nv50_gpuobj_del(c, &c->bar_mem);
+    c->bar_ready = NV_FALSE;
+}
+
+static void nv50_core_fini_locked(struct nv50_core *c)
+{
+    u32 i;
+    struct nv50_bo *b, *n;
+
+    if (!c->vram_ready) return;
+    for (i = 1; i < NV50_MAX_CHANNELS; i++)
+        if (c->chans[i].active) nv50_chan_destroy(c, i);
+    for (b = c->bos; b; b = n) {
+        n = b->next;
+        b->pending_free_chan = 0;
+        nv50_bo_free(c, b->handle, 0, 0);
+    }
+    if (c->fifo_ready) nv50_gpuobj_del(c, &c->runl_mem);
+    c->fifo_ready = NV_FALSE;
+    c->gr_ready = NV_FALSE;
+    bar_fini(c);
+    nv50_mmu_fini(c);
+    nv50_fb_fini(c);
+    if (c->instmem_ready) vram_heap_fini(&c->instmem);
+    c->instmem_ready = NV_FALSE;
+    if (c->vram_ready) vram_heap_fini(&c->vram);
+    c->vram_ready = NV_FALSE;
+}
+
+void nv50_core_fini(struct nv50_core *c)
+{
+    os_lock();
+    nv50_core_fini_locked(c);
+    os_unlock();
+}
+
+/* bar/g84.c g84_bar_flush (nvkm_bar_flush): 0x070000 = 1, wait for bit 1
+ * to clear, 2 s. rnndb: PFIFO_FLUSH.FLUSH_CTRL TRIGGER / BUSY. */
+void nv50_bar_flush(struct nv50_core *c)
+{
+    NV_SRC_SCOPE("subdev/bar/g84.c:34 g84_bar_flush");
+    nv_wr32(c, NV_PFIFO_FLUSH_FLUSH_CTRL, NV_PFIFO_FLUSH_FLUSH_CTRL_TRIGGER);
+    NV_SRC("subdev/bar/g84.c:36 g84_bar_flush");
+    if (nv50_wait_eq(c, NV_PFIFO_FLUSH_FLUSH_CTRL, NV_PFIFO_FLUSH_FLUSH_CTRL_BUSY, 0, 2000))
+        os_err("bar: flush timeout, 0x070000 = %08x", nv_rd32(c, NV_PFIFO_FLUSH_FLUSH_CTRL));
+    NV_SRC_END();
+}
+
+/* bar/nv50.c nv50_bar_oneinit: the 24-byte DMA object of a BAR VM. */
+static void bar_dmaobj(struct nv50_core *c, const struct nv50_gpuobj *o, u64 start, u64 limit,
+                       const char *src)
+{
+    NV_SRC(src);
+    nv50_wo32(c, o, 0x00, 0x7fc00000);
+    nv50_wo32(c, o, 0x04, (u32)limit);
+    nv50_wo32(c, o, 0x08, (u32)start);
+    nv50_wo32(c, o, 0x0c, (u32)(limit >> 32) << 24 | (u32)(start >> 32));
+    nv50_wo32(c, o, 0x10, 0x00000000);
+    nv50_wo32(c, o, 0x14, 0x00000000);
+    nv50_instmem_done(c);
+}
+
 int nv50_bar_init(struct nv50_core *c)
 {
-    (void)c;
-    /* Phase 1. Port of nvkm/subdev/bar/nv50.c:
-     *   - allocate a BAR VM channel in instmem (0x1000 bytes of RAMFC-like object)
-     *   - BAR3 page directory covering instmem, BAR1 page directory covering VRAM
-     *   - write NV_PBUS_HOST_MEM_CHAN (0x1704) = channel inst >> 12, then again
-     *     with WHICH_BAR (0x40000000); NV_PBUS_HOST_MEM_BAR1 (0x1708) and
-     *     NV_PBUS_HOST_MEM_BAR3 (0x170c) = MODE_DMAOBJ (0x80000000) | dmaobj
-     *     inst >> 4 (nv50_bar_bar1_init / nv50_bar_bar2_init; nouveau's
-     *     "bar2" is PCI BAR3)
-     *   - identity-map the VBE framebuffer into BAR1 at its current offset
-     *     BEFORE enabling, so scanout memory stays CPU-visible at the same
-     *     address the BIOS and the display driver expect. */
-    return NV50_ERR_UNSUPP;
+    struct nv50_vm_map map;
+    u64 start, limit, size;
+    int r;
+
+    if (!c->mmu_ready) return NV50_ERR_HW;
+    os_memset(&map, 0, sizeof map);
+    map.shift = 12;
+    map.aper = 0;
+
+    /* ---- nv50_bar_oneinit ---- */
+    if ((r = nv50_gpuobj_new(c, 0x20000, 0, NV_FALSE, NULL, &c->bar_mem)) != NV50_OK) return r;
+    if ((r = nv50_gpuobj_new(c, G84_BAR_PGD_ADDR, 0, NV_FALSE, &c->bar_mem, &c->bar_pad)) != NV50_OK) return r;
+    if ((r = nv50_gpuobj_new(c, 0x4000, 0, NV_FALSE, &c->bar_mem, &c->bar_pgd)) != NV50_OK) return r;
+
+    /* BAR2 (PCI BAR3): VA [4 GiB, 4 GiB + BAR size) */
+    start = 0x0100000000ull;
+    size = c->bar3.size;
+    if (!size) {
+        os_err("bar: BAR3 not mapped; nouveau refuses here too (-ENOMEM)");
+        return NV50_ERR_NOMEM;
+    }
+    limit = start + size;
+    if ((r = nv50_vm_new(c, &c->bar3_vm, "bar2", start, size)) != NV50_OK) return r;
+    c->bar3_vm.engref_bar++;
+    if ((r = nv50_vm_boot(c, &c->bar3_vm)) != NV50_OK) return r;
+    /* ours: the whole carve-out, linearly (instmem.c) */
+    if ((r = nv50_vm_map_vram(c, &c->bar3_vm, start, c->im_size, c->im_base, &map)) != NV50_OK) return r;
+    if ((r = nv50_vm_join(c, &c->bar3_vm, &c->bar_mem)) != NV50_OK) return r;
+    if ((r = nv50_gpuobj_new(c, 24, 16, NV_FALSE, &c->bar_mem, &c->bar_dma3)) != NV50_OK) return r;
+    limit--;
+    bar_dmaobj(c, &c->bar_dma3, start, limit, "subdev/bar/nv50.c:156-162 nv50_bar_oneinit bar2 dmaobj");
+
+    /* nvkm_bar_bar2_init -> nv50_bar_bar2_init, then bar2.wait */
+    NV_SRC("subdev/bar/nv50.c:89 nv50_bar_bar2_init");
+    nv_wr32(c, NV_PBUS_HOST_MEM_CHAN, 0x00000000 | (u32)(c->bar_mem.addr >> 12));
+    NV_SRC("subdev/bar/nv50.c:90 nv50_bar_bar2_init");
+    nv_wr32(c, NV_PBUS_HOST_MEM_CHAN, NV_PBUS_HOST_MEM_CHAN_WHICH_BAR | (u32)(c->bar_mem.addr >> 12));
+    NV_SRC("subdev/bar/nv50.c:91 nv50_bar_bar2_init");
+    nv_wr32(c, NV_PBUS_HOST_MEM_BAR3, NV_PBUS_HOST_MEM_BAR3_MODE_DMAOBJ | c->bar_dma3.offset >> 4);
+    nv50_bar_flush(c);
+    c->bar3_ready = NV_TRUE;   /* bar/base.c nvkm_bar_bar2_init: bar->bar2 = true */
+
+    /* BAR1: VA [0, BAR size) */
+    start = 0;
+    size = c->bar1.size;
+    if (!size) return NV50_ERR_NOMEM;
+    limit = start + size;
+    if ((r = nv50_vm_new(c, &c->bar1_vm, "bar1", start, size)) != NV50_OK) return r;
+    c->bar1_vm.engref_bar++;
+    if ((r = nv50_vm_join(c, &c->bar1_vm, &c->bar_mem)) != NV50_OK) return r;
+    if ((r = nv50_gpuobj_new(c, 24, 16, NV_FALSE, &c->bar_mem, &c->bar_dma1)) != NV50_OK) return r;
+    limit--;
+    bar_dmaobj(c, &c->bar_dma1, start, limit, "subdev/bar/nv50.c:192-198 nv50_bar_oneinit bar1 dmaobj");
+
+    /* ours: identity-map the VBE window before BAR1 switches to the VM */
+    if (c->bar1_ident) {
+        if ((r = nv50_vm_get(c, &c->bar1_vm, 0, c->bar1_ident, 12)) != NV50_OK) return r;
+        if ((r = nv50_vm_map_vram(c, &c->bar1_vm, 0, c->bar1_ident, 0, &map)) != NV50_OK) return r;
+    }
+    if ((r = vram_heap_init(&c->bar1_va, c->bar1_ident, c->bar1.size - c->bar1_ident)) != NV50_OK) return r;
+
+    /* ---- nvkm_bar_init: bar1.init, bar1.wait, then nv50_bar_init ---- */
+    NV_SRC("subdev/bar/nv50.c:69 nv50_bar_bar1_init");
+    nv_wr32(c, NV_PBUS_HOST_MEM_BAR1, NV_PBUS_HOST_MEM_BAR1_MODE_DMAOBJ | c->bar_dma1.offset >> 4);
+    nv50_bar_flush(c);
+    {
+        int i;
+        NV_SRC("subdev/bar/nv50.c:102 nv50_bar_init");
+        for (i = 0; i < 8; i++)
+            nv_wr32(c, NV50_BAR_1900(i), 0x00000000);
+    }
+    c->bar_ready = NV_TRUE;
+    os_info("bar: BAR3 VM over instmem, BAR1 VM with %llu KiB identity window",
+            (unsigned long long)(c->bar1_ident >> 10));
+    return NV50_OK;
+}
+
+/* A VRAM range made CPU-visible through BAR1 page tables (4 KiB pages),
+ * with the BO's storage type: nouveau_bo.c nouveau_ttm_io_mem_reserve
+ * passes args.nv50.kind = mem->kind to the BAR1 mapping (line 1310), as
+ * nouveau_mem.c nouveau_mem_map does for the GPU VM. */
+int nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u32 kind, u64 *bar1_off)
+{
+    struct nv50_vm_map map;
+    u64 at;
+    int r;
+
+    if (!c->bar_ready) return NV50_ERR_HW;
+    size = NV_ALIGN(size, 4096);
+    if ((r = vram_alloc(&c->bar1_va, size, 4096, &at)) != NV50_OK) return r;
+    os_memset(&map, 0, sizeof map);
+    map.shift = 12;
+    map.kind = kind;
+    if ((r = nv50_vm_get(c, &c->bar1_vm, at, size, 12)) == NV50_OK)
+        r = nv50_vm_map_vram(c, &c->bar1_vm, at, size, vram, &map);
+    if (r) {
+        vram_free(&c->bar1_va, at);
+        return r;
+    }
+    *bar1_off = at;
+    return NV50_OK;
+}
+
+void nv50_bar1_unmap(struct nv50_core *c, u64 bar1_off, u64 size)
+{
+    if (!c->bar_ready) return;
+    nv50_vm_unmap(c, &c->bar1_vm, bar1_off, NV_ALIGN(size, 4096), 12);
+    vram_free(&c->bar1_va, bar1_off);
 }
 
 void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out)
@@ -99,6 +327,8 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out)
                      ? c->vram_size - c->vram_rsvd_head - c->vram_rsvd_tail : 0;
     out->bar1_size = (u32)c->bar1.size;
     out->bar1_lin = (u32)(uptr)c->bar1.cpu;
+    out->va_user_base = c->mmu_ready ? NV50_VM_SMALL_BASE : 0;
+    out->va_user_size = c->mmu_ready ? NV50_VM_LIMIT - NV50_VM_SMALL_BASE : 0;
     out->fb_offset = c->fb_offset;
     out->fb_pitch = c->fb_pitch;
     out->fb_width = c->fb_width;

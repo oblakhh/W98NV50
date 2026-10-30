@@ -27,6 +27,16 @@ CORE_SRC := $(wildcard core/*.c) core/os/linux_vfio.c
 CORE_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(CORE_SRC))
 CORE_LIB := $(BUILD)/libnv50core.a
 
+# The core again with NV50_OS_MMIO_FUNCS (core/os/os.h): register access
+# through extern functions, for the unit-test fake (core/tests/fake_os.c)
+# and the simgpu OS layer (core/os/sim_os.c). No OS layer in this library.
+MMIO_OBJ := $(patsubst core/%.c,$(BUILD)/mmio/core/%.o,$(wildcard core/*.c))
+MMIO_LIB := $(BUILD)/libnv50core_mmio.a
+FAKE_OS  := $(BUILD)/mmio/core/tests/fake_os.o
+# build/libnv50core_sim.a = the same objects + sim_os.o, once tools/simgpu exists
+SIM_LIB  := $(if $(wildcard tools/simgpu/simgpu.h),$(BUILD)/libnv50core_sim.a)
+SIM_TESTS := $(if $(SIM_LIB),$(patsubst core/tests/sim/%.c,$(BUILD)/core/tests/sim/%,$(wildcard core/tests/sim/test_*.c)))
+
 # ---------------------------------------------------------------- shader
 SHADER_SRC := $(wildcard shader/ir/*.c shader/frontend/*.c shader/backend/nv50/*.c shader/interp/*.c)
 SHADER_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SHADER_SRC))
@@ -36,6 +46,12 @@ SHADER_LIB := $(BUILD)/libshader.a
 PB_SRC := $(wildcard pushbuf/*.c)
 PB_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PB_SRC))
 
+# ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
+SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
+SIMGPU_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SIMGPU_SRC))
+SIMGPU_LIB := $(BUILD)/libsimgpu.a
+SIMGPU_TESTS := $(patsubst tools/simgpu/tests/%.c,$(BUILD)/tools/simgpu/tests/%,$(wildcard tools/simgpu/tests/test_*.c))
+
 # ---------------------------------------------------------------- tools and tests
 NV50TOOL     := $(BUILD)/nv50tool
 NV50TOOL_SRC := $(wildcard tools/linux/*.c)
@@ -44,9 +60,9 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check ddi-check
+.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check
 
-all: $(CORE_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -55,7 +71,28 @@ $(BUILD)/%.o: %.c
 $(CORE_LIB): $(CORE_OBJ)
 	$(AR) rcs $@ $^
 
+$(BUILD)/mmio/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -MMD -MP -c $< -o $@
+
+$(MMIO_LIB): $(MMIO_OBJ)
+	$(AR) rcs $@ $^
+
+$(BUILD)/libnv50core_sim.a: $(MMIO_OBJ) $(BUILD)/mmio/core/os/sim_os.o
+	$(AR) rcs $@ $^
+
+$(BUILD)/mmio/core/os/sim_os.o: INC += -Itools/simgpu
+
+# Integration tests: the core over simgpu, running nv50tool's bring-up
+# checks (tools/linux/bringup.c). Only when tools/simgpu exists.
+$(BUILD)/core/tests/sim/%: core/tests/sim/%.c tools/linux/bringup.c tools/linux/bringup.h $(SIM_LIB) $(SIMGPU_LIB) $(PB_OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Itools/simgpu -Itools/linux $< tools/linux/bringup.c $(PB_OBJ) $(SIM_LIB) $(SIMGPU_LIB) -o $@
+
 $(SHADER_LIB): $(SHADER_OBJ)
+	$(AR) rcs $@ $^
+
+$(SIMGPU_LIB): $(SIMGPU_OBJ)
 	$(AR) rcs $@ $^
 
 $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
@@ -63,20 +100,33 @@ $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 	$(CC) $(CFLAGS) $(INC) $(NV50TOOL_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -o $@
 
 # Tests link the libraries; test files are self-contained and print "ok" or fail non-zero.
-$(BUILD)/core/tests/%: core/tests/%.c $(CORE_LIB)
+# Core tests run the MMIO-function build of the core over the fake OS layer.
+$(BUILD)/core/tests/%: core/tests/%.c $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) $< $(CORE_LIB) -o $@
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests $< $(FAKE_OS) $(PB_OBJ) $(MMIO_LIB) -o $@
 
-$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB)
+# Shader tests also link the test assembler, the NV50 ISA simulator and
+# libm (the interpreter).
+SHADER_TEST_SUPPORT := tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)
+$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h $(wildcard shader/backend/nv50/sim/*.h) shader/tests/test_fixtures.c shader/tests/test_ff.c shader/tests/nv50_modes.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) $< $(SHADER_LIB) -o $@
+	$(CC) $(CFLAGS) $(INC) -Itools/gen $< $(SHADER_TEST_SUPPORT) $(SHADER_LIB) -lm -o $@
 
 $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
+$(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $(SIMGPU_LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Itools/simgpu $< $(SIMGPU_LIB) -o $@
+
 test: all gen-stale
-	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS); do echo "== $$t"; $$t; done
+	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
+	@echo "== golden MMIO traces (core/tests/traces)"; $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces $(BUILD)/traces
+	@$(PYTHON) -I tools/gen/mmt2trace.py selftest
+	@if [ -d ref/linux/drivers/gpu/drm/nouveau/nvkm ]; then \
+	    $(PYTHON) -I tools/gen/mmt2trace.py srccheck ref/linux/drivers/gpu/drm/nouveau/nvkm core/tests/traces/*.trace; \
+	else echo "srccheck: SKIP (no ref/linux; tools/gen/fetch-refs.sh)"; fi
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
@@ -84,6 +134,16 @@ test: all gen-stale
 	@$(MAKE) --no-print-directory mingw-check
 	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh --layout-only
 	@echo "all tests passed"
+
+# Disassembles every program the backend emits in the shader tests with
+# envydis and round-trips through envyas; needs ref/envytools built.
+# UPDATE=1 rewrites the key listings in shader/tests/nv50 (review the diff).
+ENVYTOOLS ?= ref/envytools/build/envydis
+shader-hw-check: all
+	@rm -rf $(BUILD)/nv50-dump && mkdir -p $(BUILD)/nv50-dump
+	-NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50_fixtures > /dev/null
+	-NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50 > /dev/null
+	$(PYTHON) -I shader/tests/nv50_hw_check.py $(ENVYTOOLS) $(BUILD)/nv50-dump shader/tests/nv50 $(if $(UPDATE),--update)
 
 # Open Watcom facts, VxD/16-bit compiles of the portable code and the api.h
 # layout diff across all four compilers (docs/toolchain.md). Skips with a
@@ -130,6 +190,13 @@ gen-stale:
 	@set -e; for h in $(GEN_HEADERS); do \
 	    diff -u core/hw/$$h $(BUILD)/gen/$$h || { echo "core/hw/$$h is stale: run make gen"; exit 1; }; \
 	done; echo "== generated headers match core/hw/gen/rnndb"
+
+# Rewrite the golden MMIO traces from the current core (docs/hw/bringup.md).
+# Review the diff: every changed line is a changed register sequence.
+gen-traces: $(BUILD)/core/tests/test_trace
+	@rm -rf $(BUILD)/traces && mkdir -p $(BUILD)/traces
+	NV50_TRACE_DIR=$(BUILD)/traces $(BUILD)/core/tests/test_trace
+	$(PYTHON) -I tools/gen/mmt2trace.py update core/tests/traces $(BUILD)/traces
 
 # Cross-check the generated headers against Mesa, nouveau and envytools'
 # own rnn library. Needs ref/ (see tools/gen/fetch-refs.sh).

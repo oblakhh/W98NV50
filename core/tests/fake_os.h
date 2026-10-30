@@ -1,0 +1,50 @@
+/*
+ * fake_os.h - os.h for unit tests and trace recording: an array-backed
+ * BAR0 with just enough register behaviour for the core's polls to finish,
+ * host-memory BAR1 and BAR3 (plain buffers, no VM translation), virtual time.
+ *
+ * This is deliberately NOT a device model (that is tools/simgpu, written
+ * independently): no page-table walks, no PFIFO, no PGRAPH. Registers are
+ * plain storage except:
+ *   0x000000 PMC_ID       cfg.boot0
+ *   0x001540 HWUNITS_0    cfg.units
+ *   0x10020c MEM_AMOUNT   cfg.vram_mb, nouveau's encoding
+ *   0x070000 FLUSH_CTRL   reads back with TRIGGER and BUSY clear
+ *   0x100c80 TLB_FLUSH    reads back with TRIGGER clear
+ *   0x0032ec PLAYLIST_LEN reads back with bit 8 (nouveau's "pending") clear
+ *   0x700000+ PMEM        the fake VRAM at (0x1700 << 16) + offset
+ * Built with NV50_OS_MMIO_FUNCS like the core objects it links with.
+ */
+#ifndef NV50_FAKE_OS_H
+#define NV50_FAKE_OS_H
+
+#include "nv50core/types.h"
+#include <stdio.h>
+
+struct fake_cfg {
+    u32 boot0;      /* default 0x092a00a2: chipset 0x92 (test value, not from a card) */
+    u32 units;      /* default 0x030f00ff, the ctxprog's expected mask */
+    u32 vram_mb;    /* default 64 */
+    u32 bar1_mb;    /* default 256 */
+    u32 bar3_mb;    /* default 32 */
+    int irq;        /* os_irq_hook succeeds (stores the handler) */
+};
+
+void fake_configure(const struct fake_cfg *cfg);   /* NULL = defaults; before nv50_core_open */
+u8  *fake_vram(u64 *size);
+u8  *fake_bar1(u64 *size);
+u8  *fake_bar3(u64 *size);
+/* BAR3 accesses go to fake VRAM at vram_addr + offset from now on (the test
+ * tells the fake where the core put instance memory; nothing is decoded). */
+void fake_bar3_alias(u64 vram_addr);
+u32  fake_reg(u32 off);                       /* raw register storage */
+void fake_set_reg(u32 off, u32 v);
+u32  fake_reg_writes(u32 off);                /* how many times the core wrote off */
+void fake_trace_open(FILE *f);                /* record every access from now on */
+void fake_trace_close(void);
+void fake_trace_note(const char *what);       /* "# what" line */
+void fake_log_quiet(int quiet);
+u32  fake_lock_depth(void);                    /* os_lock nesting now */
+u32  fake_lock_count(void);                    /* os_lock calls so far */
+
+#endif

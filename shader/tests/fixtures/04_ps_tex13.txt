@@ -1,0 +1,485 @@
+# ps 1.0-1.3 texture-addressing instructions. Formulas: DX8/DX9 SDK
+# instruction pages ("TextureCoordinates(stage m)", BUMPENVMAT, ...),
+# cross-read against Wine dlls/wined3d/glsl_shader.c (shader_glsl_texbem,
+# _texm3x2pad, _texm3x3spec, ...).
+#
+# The 2x2 test texture "quad" (point sampled; x fastest, then y):
+#   (0,0) red (1,0,0,1)   (1,0) green (0,1,0,1)
+#   (0,1) blue (0,0,1,1)  (1,1) white-ish (1,1,1,0.5)
+# u < 0.5 -> column 0, u >= 0.5 -> column 1; same for v and rows.
+# The cube texture "faces" is 1x1 per face: +X (1,0,0,1) -X (0.5,0,0,1)
+# +Y (0,1,0,1) -Y (0,0.5,0,1) +Z (0,0,1,1) -Z (0,0,0.5,1).
+
+=== tex samples stage 0 with texture coordinate set 0
+asm:
+    ps_1_1
+    tex t0
+    mov r0, t0
+.
+tex 0 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 0.75 0.25 0 1
+expect oC0 = 0 1 0 1                    ; (0.75, 0.25) is texel (1,0), green
+
+=== tex t1 uses sampler 1 and coordinate set 1
+asm:
+    ps_1_1
+    tex t1
+    mov r0, t1
+.
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 0.75 0.25 0 1
+t1 = 0.25 0.75 0 1
+expect oC0 = 0 0 1 1                    ; set 1 = (0.25, 0.75) is texel (0,1), blue
+
+=== tex with a projected stage divides by w
+asm:
+    ps_1_1
+    tex t0
+    mov r0, t0
+.
+opt projected 0
+tex 0 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 1.5 0.5 0 2
+expect oC0 = 0 1 0 1                    ; (1.5/2, 0.5/2) = (0.75, 0.25), green
+
+=== tex without projection wraps
+asm:
+    ps_1_1
+    tex t0
+    mov r0, t0
+.
+tex 0 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 1.5 0.5 0 2
+expect oC0 = 1 1 1 0.5                  ; (1.5, 0.5) wraps to (0.5, 0.5), texel (1,1)
+
+=== tex with bilinear filtering
+asm:
+    ps_1_1
+    tex t0
+    mov r0, t0
+.
+tex 0 2d 2x2 linear clamp = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 0.5 0.25 0 1
+expect oC0 = 0.5 0.5 0 1                ; texel space (0.5, 0): halfway between red and green on row 0
+
+=== texcoord saturates and sets w to 1
+asm:
+    ps_1_1
+    texcoord t0
+    mov r0, t0
+.
+t0 = 0.25 1.5 -0.5 0.3
+expect oC0 = 0.25 1 0 1                 ; UVW1 as colour, clamped to [0,1] (SDK); w = 1
+
+=== texkill fires on a negative coordinate
+asm:
+    ps_1_1
+    texkill t0
+    mov r0, c0
+.
+t0 = 0.5 -0.25 0.5 1
+c0 = 1 1 1 1
+expect discard                          ; v = -0.25 < 0
+
+=== texkill ignores w
+asm:
+    ps_1_1
+    texkill t0
+    mov r0, c0
+.
+t0 = 0.5 0.25 0 -1
+c0 = 1 1 1 1
+expect nodiscard                        ; only x, y, z are tested in 1.x (Wine shader_glsl_texkill)
+expect oC0 = 1 1 1 1                    ; the shader still runs
+
+=== texbem with identity matrix
+asm:
+    ps_1_1
+    tex t0
+    texbem t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 1 0 0 1
+t1 = 0.3 0.8 0 1
+expect oC0 = 0 1 0 1                    ; (0.3 + 0.25, 0.8 - 0.5) = (0.55, 0.3) -> texel (1,0)
+
+=== texbem matrix element order
+asm:
+    ps_1_1
+    tex t0
+    texbem t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 0 1 -1 0
+t1 = 0.1 0.1 0 1
+expect oC0 = 0 1 0 1                    ; u' = u + M00*r + M10*g = 0.1 + 0.5; v' = v + M01*r + M11*g = 0.1 + 0.25 -> (0.6,0.35); swapped would be blue
+
+=== texbeml scales by the luminance
+asm:
+    ps_1_1
+    tex t0
+    texbeml t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0.5 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 1 0 0 1 2 -0.25
+t1 = 0.3 0.8 0 1
+expect oC0 = 0 0.75 0 0.75              ; green * sat(b * LSCALE + LOFFSET) = green * (0.5*2 - 0.25)
+
+=== texbeml luminance factor saturates at 1
+asm:
+    ps_1_1
+    tex t0
+    texbeml t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0.5 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 1 0 0 1 10 10
+t1 = 0.3 0.8 0 1
+expect oC0 = 0 1 0 1                    ; factor 0.5*10 + 10 = 15 clamps to 1: sample unchanged (Wine d3d9 fixed_function_bumpmap_test, Windows: LSCALE=10/LOFFSET=10 keeps the base colour)
+
+=== texbeml luminance factor saturates at 0
+asm:
+    ps_1_1
+    tex t0
+    texbeml t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0.5 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 1 0 0 1 1 -2
+t1 = 0.3 0.8 0 1
+expect oC0 = 0 0 0 0                    ; factor 0.5 - 2 = -1.5 clamps to 0; unclamped would give (0, -1, 0, -1) after the [-1,1] range clamp
+
+=== texbem on a projected stage divides only the coordinate
+asm:
+    ps_1_1
+    tex t0
+    texbem t1, t0
+    mov r0, t1
+.
+opt projected 1
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 1 0 0 1
+t1 = 0.6 1.6 0 2
+expect oC0 = 0 1 0 1                    ; (0.3, 0.8) + (0.25, -0.5) = (0.55, 0.3) (Wine shader_glsl_texbem)
+
+=== texreg2ar reads (a, r)
+asm:
+    ps_1_1
+    tex t0
+    texreg2ar t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.75 0 0 0.25
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+expect oC0 = 0 0 1 1                    ; (u, v) = (t0.a, t0.r) = (0.25, 0.75): blue; (r, a) would be green
+
+=== texreg2gb reads (g, b)
+asm:
+    ps_1_1
+    tex t0
+    texreg2gb t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0 0.25 0.75 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+expect oC0 = 0 0 1 1                    ; (u, v) = (g, b) = (0.25, 0.75): blue; (b, g) would be green, (g, r) red
+
+=== ps_1_2 texreg2rgb reads (r, g, b)
+asm:
+    ps_1_2
+    tex t0
+    texreg2rgb t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 0.75 0 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+expect oC0 = 0 0 1 1                    ; (u, v) = (0.25, 0.75): blue
+
+=== texm3x2pad + texm3x2tex
+asm:
+    ps_1_1
+    tex t0
+    texm3x2pad t1, t0
+    texm3x2tex t2, t0
+    mov r0, t2
+.
+tex 0 2d 1x1 point wrap = 0.625 0.25 0 1
+tex 2 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t1 = 1 0 0 0
+t2 = 0 1 0 0
+expect oC0 = 0 1 0 1                    ; u = tc1.t0 = 0.625, v = tc2.t0 = 0.25: green; row swap would be blue
+
+=== texm3x2pad with a _bx2 source
+asm:
+    ps_1_1
+    tex t0
+    texm3x2pad t1, t0_bx2
+    texm3x2tex t2, t0_bx2
+    mov r0, t2
+.
+tex 0 2d 1x1 point wrap = 0.75 0.5 0.5 1
+tex 2 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t1 = 1.5 0 0 0
+t2 = 0 0 1 0
+expect oC0 = 0 1 0 1                    ; N = 2*t0-1 = (0.5,0,0): u = 0.75, v = 0; without _bx2 (1.125, 0.5) -> blue
+
+=== ps_1_3 texm3x2depth writes z / w
+asm:
+    ps_1_3
+    tex t0
+    texm3x2pad t1, t0
+    texm3x2depth t2, t0
+    mov r0, c0
+.
+tex 0 2d 1x1 point wrap = 0.5 0.25 0 1
+t1 = 1 0 0 0
+t2 = 0 4 0 0
+c0 = 1 1 1 1
+expect oDepth.x = 0.5                   ; z = tc1.t0 = 0.5, w = tc2.t0 = 1, depth = z/w
+expect oC0 = 1 1 1 1                    ; colour unaffected
+
+=== ps_1_3 texm3x2depth with w = 0 gives 1
+asm:
+    ps_1_3
+    tex t0
+    texm3x2pad t1, t0
+    texm3x2depth t2, t0
+    mov r0, c0
+.
+tex 0 2d 1x1 point wrap = 0.5 0.25 0 1
+t1 = 1 0 0 0
+t2 = 0 0 1 0
+expect oDepth.x = 1                     ; w = 0 -> depth 1.0 (SDK; Wine shader_glsl_texm3x2depth)
+
+=== texm3x3tex into a cube map
+asm:
+    ps_1_1
+    tex t0
+    texm3x3pad t1, t0
+    texm3x3pad t2, t0
+    texm3x3tex t3, t0
+    mov r0, t3
+.
+opt textype 3 cube
+tex 0 2d 1x1 point wrap = 0.25 0.5 0.125 1
+tex 3 cube 1x1 point clamp = 1 0 0 1 | 0.5 0 0 1 | 0 1 0 1 | 0 0.5 0 1 | 0 0 1 1 | 0 0 0.5 1
+t1 = 0 0 1 0
+t2 = 1 0 0 0
+t3 = 0 1 0 0
+expect oC0 = 0 0 1 1                    ; rows give N = (t0.z, t0.x, t0.y) = (0.125, 0.25, 0.5): +Z face
+
+=== ps_1_2 texm3x3 returns (u, v, w, 1)
+asm:
+    ps_1_2
+    tex t0
+    texm3x3pad t1, t0
+    texm3x3pad t2, t0
+    texm3x3 t3, t0
+    mov r0, t3
+.
+tex 0 2d 1x1 point wrap = 0.25 0.5 0.125 1
+t1 = 0 0 1 0
+t2 = 1 0 0 0
+t3 = 0 1 0 0
+expect oC0 = 0.125 0.25 0.5 1           ; the three row dot products and 1
+
+=== texm3x3spec reflects the constant eye vector
+asm:
+    ps_1_1
+    tex t0
+    texm3x3pad t1, t0
+    texm3x3pad t2, t0
+    texm3x3spec t3, t0, c0
+    mov r0, t3
+.
+opt textype 3 cube
+tex 0 2d 1x1 point wrap = 0 0 1 1
+tex 3 cube 1x1 point clamp = 1 0 0 1 | 0.5 0 0 1 | 0 1 0 1 | 0 0.5 0 1 | 0 0 1 1 | 0 0 0.5 1
+t1 = 1 0 0 0
+t2 = 0 1 0 0
+t3 = 0 0 1 0
+c0 = 0.75 0 0.25 0
+expect oC0 = 0.5 0 0 1                  ; N = (0,0,1), E = c0: R = 2N(N.E)/(N.N) - E = (-0.75, 0, 0.25): -X face
+
+=== texm3x3vspec takes the eye vector from the coordinate w's
+asm:
+    ps_1_1
+    tex t0
+    texm3x3pad t1, t0
+    texm3x3pad t2, t0
+    texm3x3vspec t3, t0
+    mov r0, t3
+.
+opt textype 3 cube
+tex 0 2d 1x1 point wrap = 0 0 1 1
+tex 3 cube 1x1 point clamp = 1 0 0 1 | 0.5 0 0 1 | 0 1 0 1 | 0 0.5 0 1 | 0 0 1 1 | 0 0 0.5 1
+t1 = 1 0 0 0.75
+t2 = 0 1 0 0
+t3 = 0 0 1 0.25
+expect oC0 = 0.5 0 0 1                  ; E = (tc1.w, tc2.w, tc3.w) = (0.75, 0, 0.25), same reflection as above
+
+=== ps_1_2 texdp3 replicates the dot product
+asm:
+    ps_1_2
+    tex t0
+    texdp3 t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.5 0.25 1 1
+t1 = 0.5 1 0.25 9
+expect oC0 = 0.75 0.75 0.75 0.75        ; tc1.xyz . t0.rgb = 0.25 + 0.25 + 0.25
+
+=== ps_1_2 texdp3tex samples at (dot, 0)
+asm:
+    ps_1_2
+    tex t0
+    texdp3tex t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.5 0.25 1 1
+tex 1 2d 2x2 point clamp = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t1 = 0.5 1 0.25 9
+expect oC0 = 0 1 0 1                    ; u = 0.75, v = 0: texel (1,0); clamp addressing so v = 1 would hit row 1
+
+=== t register read before any texture op is the coordinate
+asm:
+    ps_1_1
+    mov r0, t0
+.
+t0 = 2 -0.5 0.25 1
+expect oC0 = 1 -0.5 0.25 1              ; unwritten t0 holds texcoord 0 (Wine model), r0 clamped to [-1,1]
+
+=== arithmetic may write t registers
+asm:
+    ps_1_1
+    tex t0
+    mul t0, t0, c0
+    mov r0, t0
+.
+tex 0 2d 1x1 point wrap = 0.5 0.5 1 1
+c0 = 0.5 1 0.5 1
+expect oC0 = 0.25 0.5 0.5 1             ; t0 = sample * c0
+
+=== partial arithmetic write to an untouched t register
+asm:
+    ps_1_1
+    mov t1.a, c0
+    mov r0, t1
+.
+t1 = 0.25 0.5 0.75 0
+c0 = 1 1 1 1
+expect oC0 = 0.25 0.5 0.75 1            ; t1.rgb keep texture coordinate 1, alpha written
+
+=== texture instruction after arithmetic
+asm:
+    ps_1_1
+    mov r0, c0
+    tex t0
+.
+expect error RULE "after an arithmetic" ; ps 1.0-1.3 texture ops come first
+
+=== texbem source must be a lower register
+asm:
+    ps_1_1
+    tex t1
+    texbem t1, t1
+.
+expect error RULE "must be lower"       ; dependent reads only from earlier stages
+
+=== texm3x2tex without its pad
+asm:
+    ps_1_1
+    tex t0
+    texm3x2tex t2, t0
+.
+expect error RULE "matching texm3x2pad" ; the pad row must come first
+
+=== pad followed by arithmetic
+asm:
+    ps_1_1
+    tex t0
+    texm3x2pad t1, t0
+    mov r0, t0
+.
+expect error RULE "unfinished texm3x2"  ; sequence interrupted
+
+=== pad registers must be consecutive
+asm:
+    ps_1_1
+    tex t0
+    texm3x3pad t1, t0
+    texm3x3pad t3, t0
+.
+expect error RULE "does not continue"   ; rows are t1, t2, t3
+
+=== shader ending inside a sequence
+asm:
+    ps_1_1
+    tex t0
+    texm3x3pad t1, t0
+.
+expect error RULE "ends inside"         ; unterminated sequence
+
+=== texm3x3diff is not supported
+asm:
+    ps_1_1
+    tex t0
+    texm3x3diff t1, t0
+.
+expect error OPCODE "unknown opcode"    ; reserved opcode 75, not available in any version
+
+=== texreg2rgb needs ps_1_2
+asm:
+    ps_1_1
+    tex t0
+    texreg2rgb t1, t0
+.
+expect error OPCODE "texreg2rgb is not available in ps_1_1"  ; 1.2-1.3 only
+
+=== texm3x2depth needs ps_1_3
+asm:
+    ps_1_2
+    tex t0
+    texm3x2pad t1, t0
+    texm3x2depth t2, t0
+.
+expect error OPCODE "texm3x2depth is not available in ps_1_2"  ; 1.3 only
+
+=== tex with a write mask
+asm:
+    ps_1_1
+    tex t0.xy
+.
+expect error RULE "writes all components"  ; texture ops write the whole register
+
+=== tex into r0
+asm:
+    ps_1_1
+    tex r0
+.
+expect error REGISTER "destination must be t#"  ; 1.0-1.3 texture ops write t registers
+
+=== t4 does not exist in ps_1_1
+asm:
+    ps_1_1
+    tex t4
+.
+expect error REGISTER "t4 out of range"  ; t0-t3 in 1.0-1.3
+
+=== tex result is not range clamped
+asm:
+    ps_1_1
+    tex t0
+    mov r0, t0
+.
+tex 0 2d 1x1 point wrap = 3 0.5 0 -2
+expect oC0 = 1 0.5 0 -1                 ; float texel kept by tex (t0 = (3,..,-2)); the mov into r0 clamps to [-1,1]
