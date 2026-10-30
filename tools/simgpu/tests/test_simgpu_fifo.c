@@ -88,6 +88,7 @@ static void test_command_forms(void)
     CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID__MASK, CH);
     CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_IB_GET), 2);
     CHECK_EQ(simgpu_error_count(t.g), 0);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);     /* incl. no RAMHT entry off its hash slot */
 
     /* unload: the channel's state goes back to its RAMFC */
     simgpu_wr32(t.g, NV_PFIFO_CHAN_TABLE(CH), RAMFC >> 8);
@@ -433,6 +434,180 @@ static void test_dma_mode(void)
     sgt_close(&t);
 }
 
+/* A second channel (chid 5) sharing CH's channel structure, with its own
+ * RAMFC at 0xe0000 and IB ring at 0x880000 of 2^order entries. */
+#define CH2       5u
+#define RAMFC2    0xe0000u
+#define IBRING2   0x880000u
+static void second_channel(struct sgt *t, u32 order)
+{
+    memcpy(t->vram + RAMFC2, t->vram + RAMFC, 0x100);
+    vwr(t, RAMFC2 + NV_G80_RAMFC_IB_ADDRESS_LOW, IBRING2);
+    vwr(t, RAMFC2 + NV_G80_RAMFC_IB_CONFIG, order << NV_PFIFO_CACHE1_IB_CONFIG_ORDER__SHIFT);
+    vwr(t, RAMFC2 + NV_G80_RAMFC_IB_PUT, 0);
+    vwr(t, RAMFC2 + NV_G80_RAMFC_IB_GET, 0);
+    simgpu_wr32(t->g, NV_PFIFO_CHAN_TABLE(CH2), RAMFC2 >> 8 | NV_PFIFO_CHAN_TABLE_ENABLE);
+}
+
+static void ib2_entry(struct sgt *t, u32 idx, u32 addr, u32 words)
+{
+    vwr(t, IBRING2 + idx * 8, addr);
+    vwr(t, IBRING2 + idx * 8 + 4, words << (NV_IB_ENTRY_SIZE__SHIFT - 32));
+}
+
+/* playlist with two channels, both run; IB ring wrap at 2^order */
+static void test_multi_channel(void)
+{
+    struct sgt t;
+    u32 i, from;
+    sgt_full(&t);
+    second_channel(&t, 2);                      /* 4-entry ring */
+    vwr(&t, PLAYLIST + 4, CH2);
+    simgpu_wr32(t.g, NV_PFIFO_CACHE1_PLAYLIST_LEN, 2);
+    sgt_begin(&t);
+    sgt_m(&t, 0, 0x50, 0x111);
+    sgt_kick(&t);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_REF(CH)), 0x111);
+    /* six one-method segments through a four-entry ring: the ring wraps */
+    for (i = 0; i < 6; i++) {
+        vwr(&t, 0x870000 + i * 8, hdr_inc(0, 0x50, 1));
+        vwr(&t, 0x870004 + i * 8, 0x200 + i);
+    }
+    from = t.nev;
+    for (i = 0; i < 3; i++)
+        ib2_entry(&t, i, 0x870000 + i * 8, 2);
+    simgpu_wr32(t.g, NV_USER_DMA_IB_PUT(CH2), 3);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_REF(CH2)), 0x202);
+    for (i = 3; i < 6; i++)
+        ib2_entry(&t, i & 3, 0x870000 + i * 8, 2);
+    simgpu_wr32(t.g, NV_USER_DMA_IB_PUT(CH2), 6 & 3);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_REF(CH2)), 0x205);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_IB_GET(CH2)), 2);
+    {
+        u32 n = 0;
+        for (i = from; i < t.nev; i++)
+            if (t.ev[i].kind == SIMGPU_EV_METHOD && t.ev[i].a == CH2) n++;
+        CHECK_EQ(n, 6);
+    }
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_REF(CH)), 0x111);    /* the other channel untouched */
+    CHECK_EQ(simgpu_error_count(t.g), 0);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);
+    /* CACHE1 names a channel that faulted before making any progress */
+    CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID__MASK, CH2);
+    sgt_begin(&t);
+    sgt_m(&t, 0, 0x50, 1);
+    sgt_kick(&t);
+    CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID__MASK, CH);
+    ib2_entry(&t, 2, 0x1000, 2);                /* unmapped pushbuffer */
+    simgpu_wr32(t.g, NV_USER_DMA_IB_PUT(CH2), 3);
+    CHECK(simgpu_rd32(t.g, NV_PFIFO_INTR) & NV_PFIFO_INTR_DMA_PUSHER);
+    CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID__MASK, CH2);
+    CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_DMA_STATE) >> 29, 6);  /* MEM_FAULT */
+    sgt_close(&t);
+}
+
+/* incrementing methods wrap at the 11-bit method field (dma-pusher.rst
+ * pseudocode: dma_state.mthd is b11) */
+static void test_method_wrap(void)
+{
+    struct sgt t;
+    u32 from;
+    struct mexp e[] = {
+        { 1, 0, 0, H_M2MF },
+        { 1, NV50_M2MF_CLASS, 0x1ffc, 0x77 },
+        { 1, NV50_M2MF_CLASS, 0x0000, H_2D },       /* wrapped to OBJECT */
+        { 1, NV50_2D_CLASS, 0x100, 0 },
+    };
+    sgt_full(&t);
+    from = t.nev;
+    sgt_begin(&t);
+    sgt_m(&t, 1, 0, H_M2MF);
+    sgt_w(&t, hdr_inc(1, 0x1ffc, 2)); sgt_w(&t, 0x77); sgt_w(&t, H_2D);
+    sgt_m(&t, 1, 0x100, 0);
+    sgt_kick(&t);
+    check_methods(&t, from, e, 4, __LINE__);
+    CHECK_EQ(simgpu_error_count(t.g), 0);
+    sgt_close(&t);
+}
+
+/* Error recovery the way a driver does it through CACHE1 (nouveau
+ * nvkm/engine/fifo/nv04.c DMA_PUSHER: IB_GET = IB_PUT, METHOD_COUNT and
+ * DMA_STATE = 0, then the ack): the queued entry is skipped. */
+static void test_cache1_recovery(void)
+{
+    struct sgt t;
+    sgt_full(&t);
+    sgt_begin(&t);
+    sgt_m(&t, 0, 0x50, 1);
+    sgt_kick(&t);
+    /* CACHE1 registers write the current channel's state */
+    simgpu_wr32(t.g, NV_PFIFO_CACHE1_REF, 0x99);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_REF(CH)), 0x99);
+    simgpu_wr32(t.g, NV_PFIFO_CACHE1_SEMAPHORE_SEQUENCE, 0x1234);
+    CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_SEMAPHORE_SEQUENCE), 0x1234);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);
+    /* a CACHE1 register the model has nothing behind: warning */
+    simgpu_wr32(t.g, NV_PFIFO_CACHE1_GET, 4);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_UNMODELLED), 1);
+    /* IB_EMPTY with another entry queued behind it */
+    sgt_ib_entry(&t, PBUF, 0, 0);
+    sgt_begin(&t);
+    sgt_m(&t, 0, 0x50, 0x42);
+    sgt_kick(&t);
+    CHECK(simgpu_rd32(t.g, NV_PFIFO_INTR) & NV_PFIFO_INTR_DMA_PUSHER);
+    CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_IB_GET), t.ib_put - 1);
+    simgpu_wr32(t.g, NV_PFIFO_CACHE1_IB_GET, simgpu_rd32(t.g, NV_PFIFO_CACHE1_IB_PUT));
+    simgpu_wr32(t.g, NV_PFIFO_CACHE1_METHOD_COUNT, 0);
+    simgpu_wr32(t.g, NV_PFIFO_CACHE1_DMA_STATE, 0);
+    CHECK_EQ(simgpu_rd32(t.g, NV_PFIFO_CACHE1_DMA_STATE), 0);
+    simgpu_wr32(t.g, NV_PFIFO_INTR, NV_PFIFO_INTR_DMA_PUSHER);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_REF(CH)), 0x99);     /* 0x42 never ran */
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_IB_GET(CH)), t.ib_put);
+    /* the channel goes on with new work */
+    sgt_begin(&t);
+    sgt_m(&t, 0, 0x50, 0x43);
+    sgt_kick(&t);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_REF(CH)), 0x43);
+    sgt_close(&t);
+}
+
+/* an IB entry read fault leaves IB_GET (dma-pusher.rst pseudocode) */
+static void test_ib_fault(void)
+{
+    struct sgt t;
+    sgt_full(&t);
+    simgpu_wr32(t.g, NV_PFIFO_CHAN_TABLE(CH), RAMFC >> 8);
+    vwr(&t, RAMFC + NV_G80_RAMFC_IB_ADDRESS_LOW, 0x2000);       /* unmapped */
+    simgpu_wr32(t.g, NV_PFIFO_CHAN_TABLE(CH), RAMFC >> 8 | NV_PFIFO_CHAN_TABLE_ENABLE);
+    simgpu_wr32(t.g, NV_USER_DMA_IB_PUT(CH), 1);
+    CHECK(simgpu_rd32(t.g, NV_PFIFO_INTR) & NV_PFIFO_INTR_DMA_PUSHER);
+    CHECK_EQ(simgpu_rd32(t.g, NV_USER_DMA_IB_GET(CH)), 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_ERROR, SIMGPU_ERR_PB_MEM_FAULT), 1);
+    sgt_close(&t);
+}
+
+/* rule 7: a command stream that never goes idle is loud and stops */
+static void test_runaway(void)
+{
+    struct sgt t;
+    sgt_full(&t);
+    simgpu_wr32(t.g, NV_PFIFO_CHAN_TABLE(CH), RAMFC >> 8);
+    vwr(&t, RAMFC + NV_G80_RAMFC_DMA_FETCH, 0);
+    vwr(&t, RAMFC + NV_G80_RAMFC_DMA_GET, PBUF);
+    vwr(&t, RAMFC + NV_G80_RAMFC_DMA_PUT, PBUF);
+    vwr(&t, RAMFC + NV_G80_RAMFC_DMA_LIMIT, 0x00ffffffu);
+    simgpu_wr32(t.g, NV_PFIFO_CHAN_TABLE(CH), RAMFC >> 8 | NV_PFIFO_CHAN_TABLE_ENABLE);
+    vwr(&t, PBUF, PBUF | 1);                    /* jump to itself */
+    simgpu_set_autorun(t.g, 0);
+    simgpu_wr32(t.g, NV_USER_DMA_DMA_PUT(CH), PBUF + 4);
+    simgpu_step(t.g, 1000);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_ERROR, SIMGPU_ERR_RUNAWAY), 1);
+    CHECK_EQ(simgpu_step(t.g, 1000), 0);        /* halted */
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_ERROR, SIMGPU_ERR_RUNAWAY), 1);
+    simgpu_set_autorun(t.g, 1);
+    sgt_close(&t);
+}
+
 int main(void)
 {
     test_command_forms();
@@ -441,6 +616,11 @@ int main(void)
     test_objects();
     test_semaphores();
     test_dma_mode();
+    test_multi_channel();
+    test_method_wrap();
+    test_cache1_recovery();
+    test_ib_fault();
+    test_runaway();
     if (sgt_fails) {
         fprintf(stderr, "%d check(s) failed\n", sgt_fails);
         return 1;

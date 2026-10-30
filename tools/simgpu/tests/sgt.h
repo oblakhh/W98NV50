@@ -168,6 +168,9 @@ static inline void sgt_global_init(struct sgt *t)
     simgpu_wr32(t->g, NV_PFIFO_INTR_EN, 0xffffffffu);
     simgpu_wr32(t->g, NV_PGRAPH_INTR_EN, 0xffffffffu);
     simgpu_wr32(t->g, NV_PGRAPH_TRAP_EN, 0xffffffffu);
+    /* PFB VM_FAULT bits 0-10: nouveau writes 0x001d07ff "to get meaningful
+     * information from 100c90 on traps" (subdev/fb/nv50.c, fb/g84.c) */
+    simgpu_wr32(t->g, NV_PFB_MMU_VM_FAULT, 0x001d07ffu);
     sgt_ctxprog(t, 16);
 }
 
