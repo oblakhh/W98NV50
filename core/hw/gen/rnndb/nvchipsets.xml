@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<database>
+<enum name="chipset" bare="yes">
+	<value name="NV1"/>
+	<value name="NV3"/>
+	<value name="NV3T"/>
+	<value name="NV4"/>
+	<value name="NV5"/>
+	<value name="NV6"/>
+	<value name="NVA"/>
+	<value value="0x010" name="NV10"/>
+	<value value="0x015" name="NV15"/>
+	<value value="0x01a" name="NV1A"/>
+	<value value="0x011" name="NV11"/>
+	<value value="0x017" name="NV17"/>
+	<value value="0x01f" name="NV1F"/>
+	<value value="0x018" name="NV18"/>
+	<value value="0x020" name="NV20"/>
+	<value value="0x02a" name="NV2A"/>
+	<value value="0x025" name="NV25"/>
+	<value value="0x028" name="NV28"/>
+	<value value="0x030" name="NV30"/>
+	<value value="0x035" name="NV35"/>
+	<value value="0x031" name="NV31"/>
+	<value value="0x036" name="NV36"/>
+	<value value="0x034" name="NV34"/>
+	<value value="0x040" name="NV40"/>
+	<value value="0x045" name="NV45"/>
+	<value value="0x041" name="NV41"/>
+	<value value="0x042" name="NV42"/>
+	<value value="0x043" name="NV43"/>
+	<value value="0x044" name="NV44"/>
+	<value value="0x04a" name="NV44A"/>
+	<value value="0x047" name="G70"/>
+	<value value="0x046" name="G72"/>
+	<value value="0x049" name="G71"/>
+	<value value="0x04b" name="G73"/>
+	<value value="0x04e" name="C51"/>
+	<value value="0x04c" name="MCP61"/>
+	<value value="0x067" name="MCP67"/>
+	<value value="0x068" name="MCP68"/>
+	<value value="0x063" name="MCP73"/>
+	<value value="0x04d" name="RSX"/>
+	<value value="0x050" name="G80"/>
+	<value value="0x084" name="G84"/>
+	<value value="0x086" name="G86"/>
+	<value value="0x092" name="G92"/>
+	<value value="0x094" name="G94"/>
+	<value value="0x096" name="G96"/>
+	<value value="0x098" name="G98"/>
+	<value value="0x0a0" name="G200"/>
+	<value value="0x0aa" name="MCP77"/>
+	<value value="0x0ac" name="MCP79"/>
+	<value value="0x0a3" name="GT215"/>
+	<value value="0x0a5" name="GT216"/>
+	<value value="0x0a8" name="GT218"/>
+	<value value="0x0af" name="MCP89"/>
+	<value value="0x0c0" name="GF100"/>
+	<value value="0x0c4" name="GF104"/>
+	<value value="0x0ce" name="GF114"/>
+	<value value="0x0c3" name="GF106"/>
+	<value value="0x0cf" name="GF116"/>
+	<value value="0x0c1" name="GF108"/>
+	<value value="0x0c8" name="GF110"/>
+	<value value="0x0d9" name="GF119"/>
+	<value value="0x0d7" name="GF117"/>
+	<value value="0x0e4" name="GK104"/>
+	<value value="0x0e7" name="GK107"/>
+	<value value="0x0e6" name="GK106"/>
+	<value value="0x0f0" name="GK110"/>
+	<value value="0x0f1" name="GK110B"/>
+	<value name="GK210"/>
+	<value value="0x108" name="GK208"/>
+	<value value="0x106" name="GK208B"/>
+	<value value="0x0ea" name="GK20A"/>
+	<value value="0x117" name="GM107"/>
+	<value value="0x118" name="GM108"/>
+	<value value="0x124" name="GM204"/>
+	<value value="0x120" name="GM200"/>
+	<value value="0x126" name="GM206"/>
+	<value value="0x12b" name="GM20B"/>
+	<value value="0x130" name="GP100"/>
+	<value value="0x132" name="GP102"/>
+	<value value="0x134" name="GP104"/>
+	<value value="0x136" name="GP106"/>
+	<value value="0x137" name="GP107"/>
+	<value value="0x138" name="GP108"/>
+	<value value="0x13b" name="GP10B"/>
+	<value value="0x140" name="GV100"/>
+	<value value="0x15b" name="GV11B"/>
+	<value value="0x162" name="TU102"/>
+	<value value="0x164" name="TU104"/>
+	<value value="0x166" name="TU106"/>
+	<value value="0x168" name="TU116"/>
+	<value value="0x167" name="TU117"/>
+</enum>
+</database>

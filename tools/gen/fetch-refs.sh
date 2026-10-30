@@ -13,8 +13,7 @@ c https://github.com/JHRobotics/vmdisp9x.git           vmdisp9x
 c https://github.com/JHRobotics/vmhal9x.git            vmhal9x
 c https://github.com/JHRobotics/softgpu.git            softgpu
 c https://github.com/JHRobotics/patcher9x.git          patcher9x
-# rnndb snapshot for the header generator (committed)
-mkdir -p ../core/hw/gen/rnndb
-cp -r envytools/rnndb/. ../core/hw/gen/rnndb/
-git -C envytools rev-parse HEAD > ../core/hw/gen/rnndb/SNAPSHOT
-echo "refs fetched; rnndb snapshot at $(cat ../core/hw/gen/rnndb/SNAPSHOT)"
+# The rnndb snapshot in core/hw/gen/rnndb is committed and holds only the
+# files the generator needs; refreshing it is a deliberate step described in
+# core/hw/gen/rnndb/SNAPSHOT and docs/hw/registers.md, not part of fetching.
+echo "refs fetched; rnndb snapshot is $(grep envytools-commit ../core/hw/gen/rnndb/SNAPSHOT)"

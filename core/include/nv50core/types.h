@@ -1,10 +1,13 @@
 /*
  * types.h - fixed-width types for code shared between GCC and Open Watcom.
  *
- * Open Watcom 2 ships <stdint.h>, but the 16-bit driver pulls this header
- * through a far pointer world and the VxD build has no libc at all, so the
- * definitions are spelled out here and nothing in core/ or shader/ includes
- * <stdint.h> directly.
+ * Open Watcom 2 ships <stdint.h>, but its uint32_t is 'unsigned int' under
+ * wcc386 while the u32 below is 'unsigned long' (the one 32-bit type both
+ * wcc and wcc386 share), and wcc386 rejects mixing pointers to the two
+ * (E1176, tools/gen/watcom_probes/stdint_u32_mismatch.c). So for Watcom the
+ * types are spelled out here and nothing in core/ or shader/ includes
+ * <stdint.h> directly. Watcom builds get no size_t from this header either.
+ * Facts and checks: docs/toolchain.md, make watcom-check.
  */
 #ifndef NV50CORE_TYPES_H
 #define NV50CORE_TYPES_H

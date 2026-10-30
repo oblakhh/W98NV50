@@ -113,7 +113,9 @@ int os_int10(struct os_int10_regs *r);
 
 enum os_log_level { OS_LOG_ERR = 0, OS_LOG_WARN = 1, OS_LOG_INFO = 2, OS_LOG_DBG = 3 };
 
-/* printf-subset: %s %d %u %x %08x %llx %p */
+/* printf-subset: %s %d %u %x %08x %llx %llu %p. u32 arguments are 32 bits
+ * on every target that implements this (VxD: wcc386, Linux); pass u64 as
+ * unsigned long long with %llx/%llu (bar.c and bo.c do). */
 void os_log(enum os_log_level lvl, const char *fmt, ...);
 void os_log_set_level(enum os_log_level lvl);
 

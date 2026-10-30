@@ -8,18 +8,23 @@
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
+#include "hw/nv50_regs_extra.h"
 
-/* VBIOS reservations per DESIGN.md; refine from the real card (ram/nv50.c
- * reads 0x100e10/0x100e20 style registers; nouveau hardcodes rsvd_head
- * 256 KB for VBIOS tables and rsvd_tail 1 MB for the display structures). */
+/* VBIOS reservations per DESIGN.md and CLAUDE.md rule 6; the same numbers
+ * nouveau hardcodes in nvkm/subdev/fb/ramnv50.c nv50_ram_ctor():
+ * rsvd_head = 256 KB ("vga memory"), rsvd_tail = 1 MB ("vbios etc"). */
 #define VRAM_RSVD_HEAD   (256u * 1024u)
 #define VRAM_RSVD_TAIL   (1024u * 1024u)
 
 static u64 read_vram_size(struct nv50_core *c)
 {
-    /* nvkm/subdev/fb/ram/nv50.c: size = (0x10020c & 0xffffff00) | ((0x10020c & 0xff) << 32) */
-    u32 r = nv_rd32(c, NV_PFB_VRAM_SIZE);
-    return (u64)(r & 0xffffff00u) | ((u64)(r & 0xff) << 32);
+    /* nouveau nvkm/subdev/fb/ramnv50.c nv50_ram_ctor():
+     *   size = (r & 0x000000ff) << 32 | (r & 0xffffff00)
+     * rnndb's MEM_AMOUNT layout (bit 0 = size bit 32, 31:12 = size 31:12)
+     * agrees for every real G92 size; see hw/nv50_regs_extra.h. */
+    u32 r = nv_rd32(c, NV_PFB_MEM_AMOUNT);
+    return (u64)(r & NV_PFB_MEM_AMOUNT_NOUVEAU_LOW_MASK) |
+           ((u64)(r & NV_PFB_MEM_AMOUNT_NOUVEAU_HIGH_MASK) << 32);
 }
 
 int nv50_core_open(struct nv50_core *c)
@@ -30,14 +35,14 @@ int nv50_core_open(struct nv50_core *c)
     if (os_device_open()) return NV50_ERR_HW;
     if (os_bar_map(OS_BAR0_MMIO, 0, &c->bar0)) { os_err("BAR0 map failed"); return NV50_ERR_HW; }
 
-    c->boot0 = nv_rd32(c, NV_PMC_BOOT_0);
-    c->chipset = NV_BOOT0_CHIPSET(c->boot0);
+    c->boot0 = nv_rd32(c, NV_PMC_ID);
+    c->chipset = (c->boot0 & NV_PMC_ID_CHIPSET__MASK) >> NV_PMC_ID_CHIPSET__SHIFT;
     if (c->boot0 == 0xffffffffu || c->boot0 == 0) {
         os_err("PMC_BOOT_0 reads %08x: device not responding (powered down? wrong device?)", c->boot0);
         return NV50_ERR_HW;
     }
     os_info("PMC_BOOT_0 = %08x, chipset NV%02x", c->boot0, c->chipset);
-    if (NV_BOOT0_ARCH(c->boot0) != 0x80 && NV_BOOT0_ARCH(c->boot0) != 0x90 && NV_BOOT0_ARCH(c->boot0) != 0xa0) {
+    if (!NV_CHIPSET_IS_TESLA(c->chipset)) {
         os_warn("not a Tesla (NV50-family) chip; the core is written for NV92 and will refuse 3D init");
     }
 
@@ -71,7 +76,11 @@ int nv50_bar_init(struct nv50_core *c)
     /* Phase 1. Port of nvkm/subdev/bar/nv50.c:
      *   - allocate a BAR VM channel in instmem (0x1000 bytes of RAMFC-like object)
      *   - BAR3 page directory covering instmem, BAR1 page directory covering VRAM
-     *   - write 0x1704 (bar channel instance >> 12 | 0x80000000), 0x1708, 0x170c
+     *   - write NV_PBUS_HOST_MEM_CHAN (0x1704) = channel inst >> 12, then again
+     *     with WHICH_BAR (0x40000000); NV_PBUS_HOST_MEM_BAR1 (0x1708) and
+     *     NV_PBUS_HOST_MEM_BAR3 (0x170c) = MODE_DMAOBJ (0x80000000) | dmaobj
+     *     inst >> 4 (nv50_bar_bar1_init / nv50_bar_bar2_init; nouveau's
+     *     "bar2" is PCI BAR3)
      *   - identity-map the VBE framebuffer into BAR1 at its current offset
      *     BEFORE enabling, so scanout memory stays CPU-visible at the same
      *     address the BIOS and the display driver expect. */
