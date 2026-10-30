@@ -95,6 +95,36 @@ static void inv3(const mat4 *M, float inv[3][3])
     for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) inv[i][j] /= det;
 }
 
+/* 4x4 inverse by Gauss-Jordan with partial pivoting (double); 0 if singular */
+static int inv4(const mat4 *M, mat4 *out)
+{
+    double a[4][8];
+    int i, j, k;
+    for (i = 0; i < 4; i++)
+        for (j = 0; j < 8; j++) a[i][j] = j < 4 ? M->m[i * 4 + j] : (j - 4 == i ? 1.0 : 0.0);
+    for (i = 0; i < 4; i++) {
+        int piv = i;
+        for (k = i + 1; k < 4; k++) if (fabs(a[k][i]) > fabs(a[piv][i])) piv = k;
+        if (fabs(a[piv][i]) < 1e-12) return 0;
+        if (piv != i) for (j = 0; j < 8; j++) { double t = a[i][j]; a[i][j] = a[piv][j]; a[piv][j] = t; }
+        for (j = 7; j >= i; j--) a[i][j] /= a[i][i];
+        for (k = 0; k < 4; k++)
+            if (k != i) { double f = a[k][i]; for (j = i; j < 8; j++) a[k][j] -= f * a[i][j]; }
+    }
+    for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) out->m[i * 4 + j] = (float)a[i][j + 4];
+    return 1;
+}
+
+/* the normal matrix of ffconst.h: transpose of the upper-left 3x3 of the
+ * 4x4 inverse; returned as rows of that inverse: n'_c = sum_r n_r inv[c][r] */
+static void normal_rows(const mat4 *wv, float inv[3][3])
+{
+    mat4 iv;
+    int i, j;
+    if (!inv4(wv, &iv)) iv = *wv;           /* singular: the matrix itself (Wine) */
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) inv[i][j] = iv.m[i * 4 + j];
+}
+
 static void col(float (*c)[4], s32 idx, const mat4 *M, int j)
 {
     c[idx][0] = M->m[j]; c[idx][1] = M->m[4 + j]; c[idx][2] = M->m[8 + j]; c[idx][3] = M->m[12 + j];
@@ -208,6 +238,7 @@ static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
         vm4(d, &sc->view, d);
         norm3(d);
         set4(VSC[b + 4], -d[0], -d[1], -d[2], 0.0f);
+        if (l->type == FF_D3DLIGHT_PARALLELPOINT) { norm3(p); set4(VSC[b + 4], p[0], p[1], p[2], 0.0f); }
         set4(VSC[b + 5], l->range, l->att0, l->att1, l->att2);
         set4(VSC[b + 6], cp, ct != cp ? 1.0f / (ct - cp) : 1e30f, l->falloff, 0.0f);
     }
@@ -217,8 +248,8 @@ static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
         mat4 wv = mul(&sc->world[i], &sc->view);
         float inv[3][3];
         for (j = 0; j < 4; j++) col(VSC, FFVS_C_WV((s32)i) + (s32)j, &wv, (int)j);
-        inv3(&wv, inv);
-        /* normal matrix N = inv^T; column c of N = row c of inv */
+        normal_rows(&wv, inv);
+        /* normal matrix N = inv^T (upper-left 3x3); column c of N = row c of inv */
         for (j = 0; j < 3; j++) set4(VSC[FFVS_C_WV((s32)i) + 4 + (s32)j], inv[j][0], inv[j][1], inv[j][2], 0.0f);
     }
     memcpy(PSC[FFPS_C_TFACTOR], sc->tfactor, 16);
@@ -294,9 +325,9 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
             vm4(P, &sc->world[mi], pw);
             vm4(pw, &sc->view, pe);
             for (k = 0; k < 4; k++) E[k] += wt * pe[k];
-            /* normals go through the inverse transpose of world*view */
+            /* normals: transposed upper-left 3x3 of inverse(world*view) */
             wv = mul(&sc->world[mi], &sc->view);
-            inv3(&wv, inv);
+            normal_rows(&wv, inv);
             for (k = 0; k < 3; k++) n[k] += wt * (N[0] * inv[k][0] + N[1] * inv[k][1] + N[2] * inv[k][2]);
         }
     }
@@ -321,11 +352,14 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
         for (i = 0; i < (int)s->nlights && i < 8; i++) {
             const struct light *l = &sc->lights[i];
             float L[3], att = 1.0f, spot = 1.0f, nl, lp[4], ld[4];
-            if (l->type < 1 || l->type > 3) continue;
+            if (l->type < 1 || l->type > 4) continue;
             set4(lp, l->pos[0], l->pos[1], l->pos[2], 1); vm4(lp, &sc->view, lp);
             set4(ld, l->dir[0], l->dir[1], l->dir[2], 0); vm4(ld, &sc->view, ld); norm3(ld);
             if (l->type == FF_D3DLIGHT_DIRECTIONAL) {
                 L[0] = -ld[0]; L[1] = -ld[1]; L[2] = -ld[2];
+            } else if (l->type == FF_D3DLIGHT_PARALLELPOINT) {
+                /* DX6: a directional light from the (view-space) position */
+                L[0] = lp[0]; L[1] = lp[1]; L[2] = lp[2]; norm3(L);
             } else {
                 float d;
                 for (k = 0; k < 3; k++) L[k] = lp[k] - E[k];
@@ -350,13 +384,14 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
                 nh = dot3(n, H);
                 if (nl > 0 && nh > 0) {
                     float p = powf(nh, sc->power);
-                    for (k = 0; k < 4; k++) spc[k] += l->specular[k] * p * att * spot;
+                    for (k = 0; k < 3; k++) spc[k] += l->specular[k] * p * att * spot;
                 }
             }
         }
         for (k = 0; k < 3; k++) o->diffuse[k] = sat(Ca[k] * amb[k] + Cd[k] * dif[k] + Ce[k]);
         o->diffuse[3] = sat(Cd[3]);
-        if (s->specular_enable) for (k = 0; k < 4; k++) o->specular[k] = sat(Cs[k] * spc[k]);
+        /* specular alpha = material (source) specular alpha (Windows, Wine ddraw7.c test_specular_lighting) */
+        if (s->specular_enable) { for (k = 0; k < 3; k++) o->specular[k] = sat(Cs[k] * spc[k]); o->specular[3] = sat(Cs[3]); }
         else for (k = 0; k < 4; k++) o->specular[k] = sat(specular_in[k]);
     } else {
         for (k = 0; k < 4; k++) { o->diffuse[k] = sat(diffuse_in[k]); o->specular[k] = sat(specular_in[k]); }
@@ -591,7 +626,8 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
     }
     memcpy(out, p.cur, 16);
     if (s->specular_enable) for (k = 0; k < 3; k++) out[k] = sat(out[k] + in->specular[k]);
-    if (s->fog_enable) {
+    if (s->fog_enable && !(!s->vs_is_ff && s->fog_table_mode >= 1 && s->fog_table_mode <= 3)) {
+        /* (table fog behind an application VS is not reproduced: no fog, FF.md section 8) */
         float f, d = in->fog;
         if (s->fog_table_mode == FF_D3DFOG_LINEAR) f = (sc->fog_end - d) / (sc->fog_end - sc->fog_start);
         else if (s->fog_table_mode == FF_D3DFOG_EXP) f = expf(-d * sc->fog_density);
@@ -1362,6 +1398,17 @@ static void test_lights(void)
         compare("8 mixed lights", &sc, &v, 3e-4f);
         sc.s.decl &= ~FF_DECL_NORMAL;
         compare("8 lights without normals (ambient only)", &sc, &v, 3e-4f);
+        /* DX6 parallel point lights: directional from the position */
+        sc.s.decl |= FF_DECL_NORMAL;
+        sc.s.specular_enable = 1;
+        sc.s.nlights = 3;
+        set_light(&sc.lights[0], FF_D3DLIGHT_PARALLELPOINT, 2, 3, -4, 0, 0, 0);
+        set_light(&sc.lights[1], FF_D3DLIGHT_SPOT, 0, 0, -5, 0, 0, 1);
+        set_light(&sc.lights[2], FF_D3DLIGHT_PARALLELPOINT, -1, 0.5f, -2, 0, 0, 0);
+        sc.lights[0].range = 0.001f;           /* no attenuation, no range */
+        sc.s.light_type[0] = sc.s.light_type[2] = FF_D3DLIGHT_PARALLELPOINT;
+        sc.s.light_type[1] = FF_D3DLIGHT_SPOT;
+        compare("parallel point lights", &sc, &v, 3e-4f);
     }
 }
 
@@ -1389,6 +1436,12 @@ static void test_blend(void)
             }
             snprintf(what, sizeof what, "vertex blend %u indexed %u", vb[i], idx);
             compare(what, &sc, &v, 2e-4f);
+            if (vb[i] == FF_D3DVBF_TWEENING) {
+                /* tweening needs POSITION1 in the declaration: without it no tween */
+                sc.s.decl &= ~(FF_DECL_POSITION1 | FF_DECL_NORMAL1);
+                snprintf(what, sizeof what, "tweening without POSITION1, indexed %u", idx);
+                compare(what, &sc, &v, 2e-4f);
+            }
         }
 }
 
@@ -1707,6 +1760,455 @@ static void random_scene(struct scene *sc, struct vin *v)
     for (j = 0; j < 3; j++) v->normal[j] = frnd(-1, 1);
 }
 
+/* ============================ more Windows results (ported by the review)
+ *
+ * Ported from Wine's dlls/d3d9/tests/visual.c by the independent review of
+ * the FF generators (recorded Windows values carried over as data, set-up
+ * re-written): test_lighting_matrices, test_texture_blending,
+ * texop_range_test, dp3_alpha_test, alphareplicate_test, test_table_fog_zw
+ * (incl. rhw == 0 -> w = 1), test_negative_fixedfunction_fog (abs() of the
+ * vertex and table fog depth, GeForce 8+ variant), test_pointsize,
+ * test_texcoordindex. */
+
+/* screen-space barycentric interpolation of a triangle at pixel centre */
+static void bary(const float sx[3], const float sy[3], float px, float py, float b[3])
+{
+    float det = (sy[1] - sy[2]) * (sx[0] - sx[2]) + (sx[2] - sx[1]) * (sy[0] - sy[2]);
+    b[0] = ((sy[1] - sy[2]) * (px - sx[2]) + (sx[2] - sx[1]) * (py - sy[2])) / det;
+    b[1] = ((sy[2] - sy[0]) * (px - sx[2]) + (sx[0] - sx[2]) * (py - sy[2])) / det;
+    b[2] = 1.0f - b[0] - b[1];
+}
+
+static u32 to_argb(const float c[4])
+{
+    u32 r = (u32)(c[0] * 255.0f + 0.5f), g = (u32)(c[1] * 255.0f + 0.5f), b = (u32)(c[2] * 255.0f + 0.5f);
+    return (r << 16) | (g << 8) | b;
+}
+
+static int match(const float c[4], u32 exp, int tol)
+{
+    int k;
+    float e[4];
+    argb(e, exp);
+    for (k = 0; k < 3; k++) if (fabsf(c[k] - e[k]) * 255.0f > tol + 0.5f) return 0;
+    return 1;
+}
+
+/* ------------------------------------------------- test_lighting_matrices */
+static void test_wine_lighting_matrices(void)
+{
+    static const float tri[3][3] = { { 2, -2, .5f }, { -2, -2, .5f }, { 0, 2, .5f } };
+    static const float tri2[3][3] = { { 1, -3, .5f }, { -3, -3, .5f }, { -1, 1, .5f } };
+    static const float nrm[3][3] = { { -.3f, -.4f, .4f }, { -1, .4f, .4f }, { 0, -.4f, .4f } };
+    static const int px[4][2] = { { 320, 240 }, { 10, 430 }, { 320, 10 }, { 630, 430 } };
+    static const u32 exp1[4] = { 0x939100, 0x040400, 0xb5a600, 0xeafb00 };
+    static const u32 exp2[4] = { 0x1d1c00, 0x000000, 0x3f3d00, 0x000000 };
+    u32 pass, i, j, k;
+    for (pass = 0; pass < 2; pass++) {
+        struct scene sc;
+        struct progs p;
+        struct vout o[3];
+        float sx[3], sy[3];
+        scene_init(&sc);
+        sc.s.decl = FF_DECL_NORMAL | FF_DECL_DIFFUSE | FF_DECL_SPECULAR;
+        sc.s.specular_enable = 1;
+        sc.power = 1.0f;
+        sc.s.nlights = 1; sc.s.light_type[0] = FF_D3DLIGHT_SPOT;
+        memset(&sc.lights[0], 0, sizeof sc.lights[0]);
+        sc.lights[0].type = FF_D3DLIGHT_SPOT;
+        set4(sc.lights[0].diffuse, 1, 1, 1, 1); set4(sc.lights[0].specular, 1, 1, 1, 1);
+        sc.lights[0].pos[0] = 2; sc.lights[0].pos[1] = -2; sc.lights[0].pos[2] = 2;
+        sc.lights[0].dir[0] = 1; sc.lights[0].dir[1] = 1; sc.lights[0].dir[2] = -.5f;
+        sc.lights[0].range = 1000; sc.lights[0].falloff = 1; sc.lights[0].att1 = .1f;
+        sc.lights[0].theta = 1; sc.lights[0].phi = 3;
+        sc.world[0] = ident(); sc.world[0].m[0] = sc.world[0].m[5] = sc.world[0].m[10] = .5f; sc.world[0].m[13] = .2f;
+        if (pass) { sc.view = ident(); sc.view.m[12] = sc.view.m[13] = .5f; }
+        if (build(&sc, &p)) { CHECK(0, "lighting_matrices: build"); unbuild(&p); return; }
+        for (j = 0; j < 3; j++) {
+            struct vin v;
+            memset(&v, 0, sizeof v);
+            memcpy(v.pos, pass ? tri2[j] : tri[j], 12); v.pos[3] = 1;
+            memcpy(v.normal, nrm[j], 12);
+            argb(v.diffuse, 0x00ff0000); argb(v.specular, 0x0000ff00);
+            run_vs(&sc, &p, &v, &o[j]);
+            sx[j] = (o[j].pos[0] / o[j].pos[3] + 1) * 320.0f;
+            sy[j] = (1 - o[j].pos[1] / o[j].pos[3]) * 240.0f;
+        }
+        for (i = 0; i < 4; i++) {
+            struct pin pin;
+            float b[3], c[4];
+            memset(&pin, 0, sizeof pin);
+            bary(sx, sy, px[i][0] + .5f, px[i][1] + .5f, b);
+            for (j = 0; j < 3; j++) for (k = 0; k < 4; k++) {
+                pin.diffuse[k] += b[j] * o[j].diffuse[k];
+                pin.specular[k] += b[j] * o[j].specular[k];
+            }
+            run_ps(&sc, &p, &pin, c);
+            CHECK(match(c, pass ? exp2[i] : exp1[i], 1), "lighting_matrices pass %u pixel (%d,%d): got %06x Windows %06x",
+                  pass, px[i][0], px[i][1], to_argb(c), pass ? exp2[i] : exp1[i]);
+        }
+        unbuild(&p);
+    }
+    printf("  lighting_matrices: 8 Windows pixels\n");
+}
+
+/* ------------------------------------------------- test_texture_blending */
+struct tbs { u32 name, value; };
+#define END { 0xffffffffu, 0xffffffffu }
+#define TNONE 1
+#define TBUMP 2
+#define TRED 3
+struct tbstage { int texture; struct tbs st[12]; };
+struct tbcase { u32 expected; struct tbstage stage[8]; };
+
+static float BUMP1[4], RED1[4];
+static void test_wine_texture_blending(void)
+{
+    static const float bm[4] = { 1, 1, 0, 0 };
+    static const struct tbcase tests[] = {
+        { 0x80ffff02, { { TNONE, { END } } } },
+        { 0x80ffff02, { { TNONE, { { 1, 2 }, { 2, 1 }, END } }, { 0 } } },
+        { 0x80ffff02, { { TNONE, { { 1, 2 }, { 2, 1 }, { 4, 2 }, { 5, 1 }, END } } } },
+        { 0x80ffff02, { { TNONE, { { 1, 2 }, { 2, 0 }, { 4, 2 }, { 5, 0 }, END } } } },
+        { 0x00000000, { { TNONE, { { 1, 2 }, { 2, 5 }, { 4, 2 }, { 5, 5 }, END } } } },
+        { 0x80f0f000, { { TNONE, { { 1, 2 }, { 2, 1 }, END } },
+                        { TNONE, { { 1, 10 }, { 2, 1 }, { 3, 6 }, { 32, 0x0f0f0f0f }, END } }, { 0 } } },
+        { 0x71f0f000, { { TNONE, { { 1, 2 }, { 2, 1 }, { 4, 2 }, { 5, 1 }, END } },
+                        { TNONE, { { 1, 10 }, { 2, 1 }, { 3, 6 }, { 4, 10 }, { 5, 1 }, { 6, 6 }, { 32, 0x0f0f0f0f }, END } }, { 0 } } },
+        /* bump stage alpha op is ignored */
+        { 0x80ff0000, { { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 2 }, END } }, { TRED, { { 1, 4 }, END } }, { 0 } } },
+        { 0x80ff0000, { { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 0 }, END } }, { TRED, { { 1, 4 }, END } }, { 0 } } },
+        { 0x80ff0000, { { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 5 }, END } }, { TRED, { { 1, 4 }, { 4, 2 }, { 5, 1 }, END } }, { 0 } } },
+        { 0x00ff0000, { { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 5 }, END } }, { TRED, { { 1, 4 }, { 2, 2 }, { 3, 1 }, { 4, 2 }, { 5, 5 }, END } }, { 0 } } },
+        { 0x80ff0000, { { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 1 }, END } }, { TRED, { { 1, 4 }, { 2, 2 }, { 3, 1 }, { 4, 2 }, { 5, 1 }, END } }, { 0 } } },
+        { 0x80ff0000, { { TBUMP, { { 1, 22 }, { 4, 7 }, { 5, 0 }, { 6, 6 }, { 32, 0x0fffffff }, END } },
+                        { TRED, { { 1, 4 }, { 2, 2 }, { 3, 1 }, { 4, 2 }, { 5, 1 }, END } }, { 0 } } },
+        { 0x80ff0000, { { TBUMP, { { 1, 22 }, { 4, 5 }, { 5, 0 }, { 6, 6 }, { 32, 0x01ffffff }, END } },
+                        { TRED, { { 1, 4 }, { 2, 2 }, { 3, 1 }, { 4, 2 }, { 5, 1 }, END } }, { 0 } } },
+        { 0x80ffff00, { { TBUMP, { { 1, 22 }, { 4, 5 }, { 5, 1 }, { 6, 6 }, { 32, 0x01ffffff }, END } },
+                        { TRED, { { 1, 4 }, { 2, 1 }, { 3, 1 }, { 4, 2 }, { 5, 1 }, { 6, 6 }, { 27, 6 }, END } }, { 0 } } },
+        /* TEMP across a bump stage, 4 stages */
+        { 0x01234567, { { TNONE, { { 1, 2 }, { 2, 6 }, { 4, 2 }, { 5, 6 }, { 28, 5 }, { 32, 0x01234567 }, END } },
+                        { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 5 }, { 28, 5 }, END } },
+                        { TRED, { { 1, 2 }, { 2, 2 }, { 4, 2 }, { 5, 2 }, END } },
+                        { TNONE, { { 1, 2 }, { 2, 5 }, { 4, 2 }, { 5, 5 }, END } }, { 0 } } },
+        { 0x00234567, { { TNONE, { { 1, 2 }, { 2, 6 }, { 4, 2 }, { 5, 6 }, { 28, 5 }, { 32, 0x01234567 }, END } },
+                        { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 5 }, END } },
+                        { TRED, { { 1, 2 }, { 2, 2 }, { 4, 2 }, { 5, 2 }, END } },
+                        { TNONE, { { 1, 2 }, { 2, 5 }, END } }, { 0 } } },
+        { 0x01234567, { { TNONE, { { 1, 2 }, { 2, 6 }, { 4, 2 }, { 5, 6 }, { 28, 5 }, { 32, 0x01234567 }, END } },
+                        { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 5 }, { 28, 5 }, END } },
+                        { TRED, { { 1, 2 }, { 2, 2 }, { 4, 2 }, { 5, 2 }, END } },
+                        { TNONE, { { 1, 2 }, { 2, 5 }, { 4, 2 }, { 5, 5 }, END } }, { 0 } } },
+        { 0x01234567, { { TNONE, { { 1, 2 }, { 2, 6 }, { 4, 2 }, { 5, 6 }, { 28, 1 }, { 32, 0x01234567 }, END } },
+                        { TBUMP, { { 1, 22 }, { 4, 2 }, { 5, 5 }, { 28, 5 }, END } },
+                        { TRED, { { 1, 2 }, { 2, 2 }, { 4, 2 }, { 5, 2 }, { 28, 5 }, END } },
+                        { TNONE, { { 1, 2 }, { 2, 1 }, { 4, 2 }, { 5, 1 }, { 28, 1 }, END } }, { 0 } } },
+    };
+    u32 i, j, k;
+    set4(BUMP1, 0.0f, -1.0f / 127.0f, 1, 1);       /* V8U8 0xff00: U = 0, V = -1 */
+    argb(RED1, 0x00ff0000);
+    for (i = 0; i < NV_ARRAY_SIZE(tests); i++) {
+        struct scene sc;
+        struct progs p;
+        struct vin v;
+        struct vout o;
+        struct pin pin;
+        float c[4];
+        scene_init(&sc);
+        sc.s.lighting = 0;
+        sc.s.decl = FF_DECL_DIFFUSE;
+        for (j = 0; j < 8; j++) {
+            struct ff_tss *t = &sc.s.tss[j];
+            /* default_stage_state */
+            t->colorop = FF_D3DTOP_DISABLE; t->colorarg1 = 2; t->colorarg2 = 1;
+            t->alphaop = FF_D3DTOP_DISABLE; t->alphaarg1 = 2; t->alphaarg2 = 1;
+            t->colorarg0 = t->alphaarg0 = 1; t->resultarg = 1; t->ttff = 0;
+            set4(sc.tss_const[j], 0, 0, 0, 0);
+            set4(sc.bumpmat[j], 0, 0, 0, 0); sc.lscale[j] = sc.loffset[j] = 0;
+            sc.s.tex_target[j] = 0;
+            if (!tests[i].stage[j].texture) continue;
+            for (k = 0; tests[i].stage[j].st[k].name != 0xffffffffu; k++) {
+                u32 n = tests[i].stage[j].st[k].name, val = tests[i].stage[j].st[k].value;
+                if (n == 32) { argb(sc.tss_const[j], val); continue; }
+                ff_state_set_tss(&sc.s, j, n, val);
+            }
+            memcpy(sc.bumpmat[j], bm, 16);
+            if (tests[i].stage[j].texture == TBUMP || tests[i].stage[j].texture == TRED) {
+                struct sh_texture *t2 = &sc.texture[j];
+                memset(t2, 0, sizeof *t2);
+                t2->target = IR_TEX_2D; t2->width = t2->height = 1;
+                t2->texels = tests[i].stage[j].texture == TBUMP ? BUMP1 : RED1;
+                sc.s.tex_target[j] = IR_TEX_2D;
+            }
+        }
+        if (build(&sc, &p)) { CHECK(0, "texture_blending %u: build", i); unbuild(&p); continue; }
+        memset(&v, 0, sizeof v);
+        v.pos[3] = 1;
+        argb(v.diffuse, 0x80ffff02);
+        run_vs(&sc, &p, &v, &o);
+        vout_to_pin(&o, &pin);
+        run_ps(&sc, &p, &pin, c);
+        CHECK(match(c, tests[i].expected & 0xffffff, 1) && fabsf(c[3] - ((tests[i].expected >> 24) / 255.0f)) * 255.0f <= 1.5f,
+              "texture_blending case %u: got %02x%06x Windows %08x", i, (u32)(c[3] * 255.0f + 0.5f), to_argb(c), tests[i].expected);
+        unbuild(&p);
+    }
+    printf("  texture_blending: %u Windows cases\n", (u32)NV_ARRAY_SIZE(tests));
+}
+
+/* --------------------------- texop_range_test, dp3_alpha_test, alphareplicate */
+static void test_wine_small_ps_cases(void)
+{
+    struct scene sc;
+    struct progs p;
+    struct vin v;
+    struct vout o;
+    struct pin pin;
+    float c[4];
+
+    /* texop_range: (diffuse + diffuse) sat - tfactor(.5) = .5 */
+    scene_init(&sc); sc.s.lighting = 0; sc.s.decl = FF_DECL_DIFFUSE;
+    argb(sc.tfactor, 0x80808080);
+    sc.s.tss[0].colorop = FF_D3DTOP_ADD; sc.s.tss[0].colorarg1 = 0; sc.s.tss[0].colorarg2 = 0;
+    sc.s.tss[1].colorop = FF_D3DTOP_SUBTRACT; sc.s.tss[1].colorarg1 = 1; sc.s.tss[1].colorarg2 = 3;
+    memset(&v, 0, sizeof v); v.pos[3] = 1; argb(v.diffuse, 0xffffffff);
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+        CHECK(match(c, 0x808080, 1), "texop_range >1: got %06x Windows 808080", to_argb(c)); }
+    unbuild(&p);
+    /* (texture 0 - tfactor .5) sat + diffuse 1 = 1 */
+    const_tex(&sc, 0, 0x00000000);
+    sc.s.tss[0].colorop = FF_D3DTOP_SUBTRACT; sc.s.tss[0].colorarg1 = 2; sc.s.tss[0].colorarg2 = 3;
+    sc.s.tss[1].colorop = FF_D3DTOP_ADD; sc.s.tss[1].colorarg1 = 1; sc.s.tss[1].colorarg2 = 0;
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+        CHECK(match(c, 0xffffff, 1), "texop_range <0: got %06x Windows ffffff", to_argb(c)); }
+    unbuild(&p);
+
+    /* dp3_alpha: DOTPRODUCT3 replaces the alpha op; stage 1 replicates alpha */
+    scene_init(&sc); sc.s.lighting = 0; sc.s.decl = FF_DECL_DIFFUSE;
+    set4(sc.tfactor, 1, 1, 1, 1);
+    sc.s.tss[0].colorop = FF_D3DTOP_DOTPRODUCT3; sc.s.tss[0].colorarg1 = 0; sc.s.tss[0].colorarg2 = 3;
+    sc.s.tss[0].alphaop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].alphaarg1 = 0;
+    sc.s.tss[1].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[1].colorarg1 = 1 | FF_D3DTA_ALPHAREPLICATE;
+    sc.s.tss[1].alphaop = FF_D3DTOP_DISABLE;
+    memset(&v, 0, sizeof v); v.pos[3] = 1; argb(v.diffuse, 0x408080c0);
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+        CHECK(match(c, 0x808080, 4), "dp3_alpha: got %06x Windows 808080", to_argb(c)); }
+    unbuild(&p);
+
+    /* alphareplicate: SELECTARG1(DIFFUSE | ALPHAREPLICATE) */
+    scene_init(&sc); sc.s.lighting = 0; sc.s.decl = FF_DECL_DIFFUSE;
+    sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = 0 | FF_D3DTA_ALPHAREPLICATE;
+    memset(&v, 0, sizeof v); v.pos[3] = 1; argb(v.diffuse, 0x80ff00ff);
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+        CHECK(match(c, 0x808080, 1), "alphareplicate: got %06x Windows 808080", to_argb(c)); }
+    unbuild(&p);
+    printf("  texop_range / dp3_alpha / alphareplicate: 4 Windows cases\n");
+}
+
+/* ------------------------------------- table fog z/w, negative fog, abs() */
+static void test_wine_fog_cases(void)
+{
+    static const struct { float z, w; u32 c; } zw[] = {
+        { .7f, 0, 0x4cb200 }, { .7f, .3f, 0x4cb200 }, { .7f, 3, 0x4cb200 }, { .3f, 0, 0xb24c00 },
+    };
+    u32 i;
+    for (i = 0; i < NV_ARRAY_SIZE(zw); i++) {
+        struct scene sc; struct progs p; struct vin v; struct vout o; struct pin pin; float c[4];
+        scene_init(&sc); sc.s.lighting = 0; sc.s.decl = FF_DECL_XYZRHW | FF_DECL_DIFFUSE;
+        sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = 0;
+        sc.s.fog_enable = 1; sc.s.fog_table_mode = FF_D3DFOG_LINEAR; sc.fog_start = 0; sc.fog_end = 1;
+        argb(sc.fog_color, 0x0000ff00);
+        memset(&v, 0, sizeof v); set4(v.pos, 320, 240, zw[i].z, zw[i].w); argb(v.diffuse, 0xffff0000);
+        if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+            CHECK(match(c, zw[i].c, 2), "table_fog_zw %u: got %06x Windows %06x", i, to_argb(c), zw[i].c); }
+        unbuild(&p);
+    }
+    /* negative fog: vertex LINEAR on |z| = .5 with proj _33 = 0, start/end (0,1) -> half; (-1,0) -> full; EXP -> 9b6400 */
+    {
+        static const struct { float start, end; u32 vmode, c; } nf[] = {
+            { 0, 1, FF_D3DFOG_LINEAR, 0x808000 }, { -1, 0, FF_D3DFOG_LINEAR, 0x00ff00 }, { 0, 1, FF_D3DFOG_EXP, 0x9b6400 },
+        };
+        for (i = 0; i < NV_ARRAY_SIZE(nf); i++) {
+            struct scene sc; struct progs p; struct vin v; struct vout o; struct pin pin; float c[4];
+            scene_init(&sc); sc.s.lighting = 0; sc.s.decl = FF_DECL_DIFFUSE;
+            sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = 0;
+            sc.s.fog_enable = 1; sc.s.fog_vertex_mode = nf[i].vmode; sc.fog_start = nf[i].start; sc.fog_end = nf[i].end;
+            sc.fog_density = 1.0f;
+            argb(sc.fog_color, 0x0000ff00);
+            sc.proj = ident(); sc.proj.m[10] = 0.0f;
+            memset(&v, 0, sizeof v); set4(v.pos, 0, 0, -.5f, 1); argb(v.diffuse, 0xffff0000);
+            if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+                CHECK(match(c, nf[i].c, 2), "negative vertex fog %u: got %06x Windows %06x", i, to_argb(c), nf[i].c); }
+            unbuild(&p);
+        }
+        /* XYZRHW table fog on z = -.5: GeForce 8+ abs() -> start 0 end 1: 808000; start -1 end 0: 00ff00 */
+        for (i = 0; i < 2; i++) {
+            struct scene sc; struct progs p; struct vin v; struct vout o; struct pin pin; float c[4];
+            u32 exp = i ? 0x00ff00 : 0x808000;
+            scene_init(&sc); sc.s.lighting = 0; sc.s.decl = FF_DECL_XYZRHW | FF_DECL_DIFFUSE;
+            sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = 0;
+            sc.s.fog_enable = 1; sc.s.fog_table_mode = FF_D3DFOG_LINEAR;
+            sc.fog_start = i ? -1.0f : 0.0f; sc.fog_end = i ? 0.0f : 1.0f;
+            argb(sc.fog_color, 0x0000ff00);
+            memset(&v, 0, sizeof v); set4(v.pos, 320, 240, -.5f, 1); argb(v.diffuse, 0xffff0000);
+            if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+                CHECK(match(c, exp, 2), "negative table fog (GeForce8+ abs) %u: got %06x Windows %06x", i, to_argb(c), exp); }
+            unbuild(&p);
+        }
+    }
+    printf("  fog: table z/w (4), negative (5) Windows cases\n");
+}
+
+/* --------------------------------------------------------- test_pointsize */
+static void test_wine_pointsize(void)
+{
+    static const struct { int pv; float size; u32 exp; } t[] = { { 0, 32, 45 }, { 1, 24, 33 } };
+    u32 i;
+    for (i = 0; i < 2; i++) {
+        struct scene sc; struct progs p; struct vin v; struct vout o;
+        scene_init(&sc); sc.s.lighting = 0; sc.s.decl = t[i].pv ? FF_DECL_PSIZE : 0;
+        sc.s.draw_points = 1; sc.s.point_scale_enable = 1;
+        sc.ps_a = sc.ps_b = sc.ps_c = 1.0f; sc.point_size = 32.0f; sc.point_min = 1.0f; sc.point_max = 256.0f;
+        sc.vp_w = sc.vp_h = 128;
+        memset(&v, 0, sizeof v); set4(v.pos, 64, 64, .1f, 1); v.psize = t[i].size;
+        if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o);
+            CHECK((u32)o.psize == t[i].exp, "pointsize scaled %u: got %.3f Windows %u", i, (double)o.psize, t[i].exp); }
+        unbuild(&p);
+    }
+    printf("  pointsize: 2 Windows cases\n");
+}
+
+/* ------------------------------------------------------ test_texcoordindex */
+static float T1[16], T2[16];
+static void test_wine_texcoordindex(void)
+{
+    static const u32 t1[4] = { 0xff000000, 0xff00ff00, 0xff0000ff, 0xff00ffff }, t2[4] = { 0xff000000, 0xff0000ff, 0xffff0000, 0xffff00ff };
+    /* quad corners: tc1, tc2, tc3 per vertex; pixel quadrant centres */
+    static const float q[4][3][2] = { { { 0, 1 }, { 0, 0 }, { 1, 1 } }, { { 0, 0 }, { 0, 1 }, { 1, 0 } },
+                                      { { 1, 1 }, { 1, 0 }, { 0, 1 } }, { { 1, 0 }, { 1, 1 }, { 0, 0 } } };
+    static const u32 exp[3][4] = { { 0x0000ff, 0x00ffff, 0xff0000, 0xffffff }, { 0x0000ff, 0x00ffff, 0x000000, 0x00ffff },
+                                   { 0x0000ff, 0x00ffff, 0xff00ff, 0xffff00 } };
+    static const float pix[4][2] = { { 160, 120 }, { 480, 120 }, { 160, 360 }, { 480, 360 } };
+    u32 pass, i, j, k;
+    for (i = 0; i < 4; i++) { argb(&T1[4 * i], t1[i]); argb(&T2[4 * i], t2[i]); }
+    for (pass = 0; pass < 3; pass++) {
+        struct scene sc; struct progs p; struct vout o[4];
+        scene_init(&sc); sc.s.lighting = 0; sc.s.decl = 0;
+        sc.s.decl_tc_dims[0] = sc.s.decl_tc_dims[1] = sc.s.decl_tc_dims[2] = 2;
+        for (i = 0; i < 2; i++) {
+            struct sh_texture *t = &sc.texture[i];
+            memset(t, 0, sizeof *t); t->target = IR_TEX_2D; t->width = t->height = 2; t->texels = i ? T2 : T1;
+            t->filter = SH_FILTER_POINT; sc.s.tex_target[i] = IR_TEX_2D;
+        }
+        sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = 2;
+        sc.s.tss[1].colorop = FF_D3DTOP_ADD; sc.s.tss[1].colorarg1 = 2; sc.s.tss[1].colorarg2 = 1;
+        sc.s.tss[0].texcoordindex = 1; sc.s.tss[1].texcoordindex = 0;
+        if (pass == 1) { sc.s.tss[1].ttff = FF_D3DTTFF_COUNT2; memset(&sc.tex[1], 0, sizeof sc.tex[1]); sc.tex[1].m[0] = 1; }
+        if (pass == 2) sc.s.tss[1].texcoordindex = 2;
+        if (build(&sc, &p)) { CHECK(0, "texcoordindex: build"); unbuild(&p); continue; }
+        for (j = 0; j < 4; j++) {
+            struct vin v;
+            memset(&v, 0, sizeof v);
+            set4(v.pos, j < 2 ? -1 : 1, j & 1 ? 1 : -1, 0, 1);
+            for (k = 0; k < 3; k++) { v.tc[k][0] = q[j][k][0]; v.tc[k][1] = q[j][k][1]; }
+            run_vs(&sc, &p, &v, &o[j]);
+        }
+        for (i = 0; i < 4; i++) {
+            /* bilinear interpolation of the quad (two triangles, but the attributes are affine) */
+            struct pin pin; float c[4];
+            float fx = pix[i][0] / 640.0f, fy = 1.0f - pix[i][1] / 480.0f;   /* 0..1 across the quad */
+            memset(&pin, 0, sizeof pin);
+            for (k = 0; k < 8; k++) {
+                int c2;
+                for (c2 = 0; c2 < 4; c2++)
+                    pin.tc[k][c2] = (1 - fx) * ((1 - fy) * o[0].tc[k][c2] + fy * o[1].tc[k][c2]) + fx * ((1 - fy) * o[2].tc[k][c2] + fy * o[3].tc[k][c2]);
+            }
+            set4(pin.diffuse, 1, 1, 1, 1);
+            run_ps(&sc, &p, &pin, c);
+            CHECK(match(c, exp[pass][i], 2), "texcoordindex pass %u pixel %u: got %06x Windows %06x", pass, i, to_argb(c), exp[pass][i]);
+        }
+        unbuild(&p);
+    }
+    printf("  texcoordindex: 12 Windows pixels\n");
+}
+
+/* Windows results from Wine's dlls/ddraw/tests/ddraw7.c (IDirect3DDevice7,
+ * non-legacy lighting), ProcessVertices output of vertex 0:
+ *   test_specular_lighting: material specular alpha 0.5, lights' specular
+ *     alpha 0 -> the specular colour's alpha is 0x80 for every light type;
+ *   test_lighting: default light (directional, diffuse 1, direction
+ *     (0,0,1)), vertex colour from COLOR1, identity / rotation+translation /
+ *     non-affine world, and 1-weight blending with the vertex's w as weight. */
+static void test_windows_ddraw7(void)
+{
+    static const mat4 transf = { { 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 10, 10, 10, 1 } };
+    static const mat4 nonaffine = { { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 10, 10, 10, 0 } };
+    static const struct { int world; float pos[3], w, nrm[3]; u32 diffuse; const char *what; } lt[] = {
+        { 0, { -1, -1, 0 }, 1, { 0, 0, -1 }, 0xff0000ff, "lit quad with light" },
+        { 1, { -10, -11, 11 }, 1, { -1, 0, 0 }, 0xff0000ff, "lit quad with transformation matrix" },
+        { 2, { -11, -11, -10 }, 1, { 0, 0, -1 }, 0xff000000, "lit quad with non-affine matrix" },
+        { 3, { -11, -11, -10 }, 0.2f, { 0, 0, -1 }, 0xff0000cc, "lit quad with vertex blending" },
+    };
+    u32 type, i, k;
+    for (type = 1; type <= 3; type++) {
+        struct scene sc;
+        struct progs p;
+        struct vin v;
+        struct vout o;
+        scene_init(&sc);
+        sc.s.decl = FF_DECL_NORMAL;
+        sc.s.specular_enable = 1;
+        sc.s.nlights = 1; sc.s.light_type[0] = type;
+        set4(sc.mat_specular, 1, 1, 1, 0.5f);
+        sc.power = 30.0f;
+        memset(&sc.lights[0], 0, sizeof sc.lights[0]);
+        sc.lights[0].type = type;
+        set4(sc.lights[0].specular, 1, 1, 1, 0);
+        sc.lights[0].range = 100; sc.lights[0].att2 = 1; sc.lights[0].dir[2] = 1;
+        sc.lights[0].falloff = 1; sc.lights[0].theta = (float)M_PI / 12; sc.lights[0].phi = (float)M_PI / 3;
+        if (build(&sc, &p)) { CHECK(0, "ddraw7 specular alpha: build"); unbuild(&p); continue; }
+        for (i = 0; i < 3; i++) {
+            memset(&v, 0, sizeof v);
+            set4(v.pos, 0.5f * (float)i - 0.5f, 0.25f * (float)i, 1, 1);
+            v.normal[2] = -1;
+            run_vs(&sc, &p, &v, &o);
+            CHECK(fabsf(o.specular[3] - 128.0f / 255.0f) <= 1.0f / 255.0f,
+                  "ddraw7 specular alpha, light type %u vertex %u: %.4f, Windows 0x80", type, i, (double)o.specular[3]);
+        }
+        unbuild(&p);
+    }
+    for (i = 0; i < NV_ARRAY_SIZE(lt); i++) {
+        struct scene sc;
+        struct progs p;
+        struct vin v;
+        struct vout o;
+        float e[4];
+        scene_init(&sc);
+        sc.s.decl = FF_DECL_NORMAL | FF_DECL_DIFFUSE;
+        sc.s.nlights = 1; sc.s.light_type[0] = FF_D3DLIGHT_DIRECTIONAL;
+        memset(&sc.lights[0], 0, sizeof sc.lights[0]);
+        sc.lights[0].type = FF_D3DLIGHT_DIRECTIONAL;
+        set4(sc.lights[0].diffuse, 1, 1, 1, 0);
+        sc.lights[0].dir[2] = 1;
+        if (lt[i].world == 1) sc.world[0] = transf;
+        if (lt[i].world == 2) sc.world[0] = nonaffine;
+        if (lt[i].world == 3) { sc.world[0] = transf; sc.s.vertex_blend = FF_D3DVBF_1WEIGHTS; }
+        if (build(&sc, &p)) { CHECK(0, "ddraw7 lighting: build"); unbuild(&p); continue; }
+        memset(&v, 0, sizeof v);
+        set4(v.pos, lt[i].pos[0], lt[i].pos[1], lt[i].pos[2], 1);
+        memcpy(v.normal, lt[i].nrm, sizeof lt[i].nrm);
+        v.weights[0] = lt[i].w;                 /* D3DFVF_XYZB1: the vertex's beta */
+        argb(v.diffuse, 0xff0000ff);
+        run_vs(&sc, &p, &v, &o);
+        argb(e, lt[i].diffuse);
+        for (k = 0; k < 4; k++)
+            CHECK(fabsf(o.diffuse[k] - e[k]) <= 1.5f / 255.0f, "ddraw7 %s: diffuse " V4 ", Windows %08x",
+                  lt[i].what, A4(o.diffuse), lt[i].diffuse);
+        unbuild(&p);
+    }
+    printf("  ddraw7: specular alpha (9) and lighting matrices (4) Windows cases\n");
+}
+
 /* indexed blending with matrix indices up to 255: the relatively addressed
  * palette reaches c[2167] (the backend must bind const_rel_range) */
 static void test_palette(void)
@@ -1731,6 +2233,11 @@ static void test_palette(void)
             sc.s.indexed_blend = 1;
             sc.s.decl |= col ? FF_DECL_BLENDIDX_COLOR : FF_DECL_BLENDIDX_UBYTE4;
             set4(v.indices, 255, 130, 17, 254);
+            if (col) for (i = 0; i < 4; i++) v.indices[i] /= 255.0f;
+            compare("palette, exact indices", &sc, &v, 2e-4f);
+            /* not exactly integral: rounds to the nearest matrix (catches
+             * floor rounding and rounding after the stride multiply) */
+            set4(v.indices, 254.7f, 129.6f, 17.3f, 253.8f);
             if (col) for (i = 0; i < 4; i++) v.indices[i] /= 255.0f;
             snprintf(what, sizeof what, "palette indices up to 255, %s, %s", vb ? "0WEIGHTS" : "3 weights", col ? "D3DCOLOR" : "UBYTE4");
             compare(what, &sc, &v, 2e-4f);
@@ -1790,6 +2297,13 @@ static int ff_run_all(const char *name)
     test_texops();
     test_stage_rules();
     test_games();
+    test_wine_lighting_matrices();
+    test_wine_texture_blending();
+    test_wine_small_ps_cases();
+    test_wine_fog_cases();
+    test_wine_pointsize();
+    test_wine_texcoordindex();
+    test_windows_ddraw7();
     test_palette();
     test_random();
     test_sizes();

@@ -8,6 +8,7 @@
 #include "shader.h"
 #include "ir/ir.h"
 #include "frontend/keys.h"
+#include "frontend/ffconst.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -206,6 +207,46 @@ static void test_canonical(void)
     /* points */
     base(&a); b = a; b.point_scale_enable = 1; b.decl |= FF_DECL_PSIZE;
     CHECK(same_vs(&a, &b), "point state matters for non-point draws");
+
+    /* the alpha state of a bump stage does not exist (the stage only perturbs) */
+    base(&a); a.tex_target[1] = IR_TEX_2D;
+    a.tss[0].colorop = FF_D3DTOP_BUMPENVMAP; a.tss[1].colorop = FF_D3DTOP_SELECTARG1; b = a;
+    b.tss[0].alphaop = FF_D3DTOP_MODULATE; b.tss[0].alphaarg1 = FF_D3DTA_TFACTOR; b.tss[0].alphaarg2 = FF_D3DTA_SPECULAR;
+    b.tss[0].colorarg0 = FF_D3DTA_TEMP;
+    CHECK(same_ps(&a, &b), "bump-stage alpha op / args change the pixel key");
+    CHECK(PK1.st[0].aop == 0 && PK1.st[0].aarg1 == 0 && PK1.st[1].bump == FFPS_BUMP_ENV, "bump stage not canonical");
+
+    /* PROJECTED with COUNT4 is COUNT4 (w is already the 4th component) */
+    base(&a); a.tss[0].ttff = FF_D3DTTFF_COUNT4; b = a; b.tss[0].ttff = FF_D3DTTFF_COUNT4 | FF_D3DTTFF_PROJECTED;
+    CHECK(same_vs(&a, &b), "PROJECTED changes the vertex key with COUNT4");
+
+    /* tweening needs POSITION1 in the declaration */
+    base(&a); b = a; b.vertex_blend = FF_D3DVBF_TWEENING;
+    CHECK(same_vs(&a, &b), "tweening without POSITION1 differs from no blending");
+    b.decl |= FF_DECL_POSITION1;
+    CHECK(!same_vs(&a, &b), "tweening with POSITION1 ignored");
+
+    /* DX6 parallel point lights are directional lights */
+    base(&a); a.nlights = 3;
+    a.light_type[0] = FF_D3DLIGHT_POINT; a.light_type[1] = FF_D3DLIGHT_PARALLELPOINT; a.light_type[2] = FF_D3DLIGHT_DIRECTIONAL;
+    b = a; b.light_type[1] = FF_D3DLIGHT_DIRECTIONAL;
+    CHECK(same_vs(&a, &b), "parallel point differs from directional in the key");
+    ff_build_keys(&a, &VK1, NULL, o1);
+    CHECK(VK1.nlights_dir == 2 && VK1.nlights_point == 1 && o1[0] == 1 && o1[1] == 2 && o1[2] == 0,
+          "parallel point slots: dir %u point %u order %u %u %u", VK1.nlights_dir, VK1.nlights_point, o1[0], o1[1], o1[2]);
+
+    /* table fog behind a programmable VS: no depth source -> no fog in the
+     * key, and reported as unsupported */
+    base(&a); a.fog_enable = 1; a.fog_table_mode = FF_D3DFOG_EXP; a.vs_is_ff = 0; a.vs_writes_fog = 1;
+    keys(&a, &VK1, &PK1);
+    CHECK(PK1.fog == FFPS_FOG_NONE, "table fog with an app VS reads oFog as depth (fog %u)", PK1.fog);
+    CHECK(ff_state_unsupported(&a) == FF_UNSUP_TABLE_FOG_VS, "table fog with an app VS not reported");
+    a.vs_is_ff = 1;
+    CHECK(ff_state_unsupported(&a) == 0, "FF VS table fog reported unsupported");
+    a.clip_plane_enable = 5;
+    CHECK(ff_state_unsupported(&a) == FF_UNSUP_CLIP_PLANES, "clip planes not reported");
+    a.vs_is_ff = 0; a.fog_enable = 0;
+    CHECK(ff_state_unsupported(&a) == 0, "clip planes with an app VS reported (the shader clips)");
 
     /* real differences must show */
     base(&a); b = a; b.tss[0].colorop = FF_D3DTOP_ADD;
@@ -444,12 +485,56 @@ static void test_header_values(void)
     printf("  %u D3D constants match MinGW d3d9types.h\n", checked);
 }
 
+/* the public entry points: key -> IR -> NV50 program */
+static void test_compile_api(void)
+{
+    struct ff_d3d_state s;
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    struct sh_program vp, fp;
+    struct sh_diag d;
+    int r;
+    base(&s);
+    s.nlights = 1; s.light_type[0] = FF_D3DLIGHT_SPOT; s.specular_enable = 1;
+    s.fog_enable = 1; s.fog_table_mode = FF_D3DFOG_LINEAR;
+    ff_build_keys(&s, &vk, &pk, NULL);
+    r = sh_compile_ffvs(&vk, &vp, &d);
+    CHECK(r == SH_OK, "sh_compile_ffvs: %s", d.msg);
+    if (!r) {
+        CHECK(vp.stage == SH_STAGE_VERTEX && vp.code_words >= 2 && (vp.code_words & 1) == 0 && vp.gpr_count >= 4,
+              "vertex program shape");
+        CHECK(vp.nv50.user_cb_vec4 >= FFVS_C_LIGHT(1) && !vp.nv50.const_rel, "vertex program c-space %u", (unsigned)vp.nv50.user_cb_vec4);
+        sh_program_free(&vp);
+    }
+    r = sh_compile_ffps(&pk, &fp, &d);
+    CHECK(r == SH_OK, "sh_compile_ffps: %s", d.msg);
+    if (!r) {
+        CHECK(fp.stage == SH_STAGE_PIXEL && fp.code_words >= 2 && (fp.sampler_mask & 1u), "pixel program shape");
+        CHECK(fp.nv50.user_cb_vec4 == FFPS_C_FOG + 1, "pixel program c-space %u", (unsigned)fp.nv50.user_cb_vec4);
+        sh_program_free(&fp);
+    }
+    /* indexed blending: the palette range is bound */
+    s.vertex_blend = FF_D3DVBF_2WEIGHTS; s.indexed_blend = 1; s.decl |= FF_DECL_BLENDIDX_UBYTE4;
+    ff_build_keys(&s, &vk, NULL, NULL);
+    r = sh_compile_ffvs(&vk, &vp, &d);
+    CHECK(r == SH_OK && vp.nv50.const_rel && vp.nv50.user_cb_vec4 == FFVS_CONST_COUNT,
+          "indexed blending program binds %u vec4", r ? 0u : (unsigned)vp.nv50.user_cb_vec4);
+    if (!r) sh_program_free(&vp);
+    /* errors: bad key (NULL diag allowed), NULL output */
+    vk.version = 99;
+    CHECK(sh_compile_ffvs(&vk, &vp, NULL) == SH_ERR_ARG && vp.code == NULL, "bad vertex key accepted");
+    pk.version = 99;
+    CHECK(sh_compile_ffps(&pk, &fp, NULL) == SH_ERR_ARG && fp.code == NULL, "bad pixel key accepted");
+    CHECK(sh_compile_ffps(&pk, NULL, &d) == SH_ERR_ARG, "NULL output accepted");
+}
+
 int main(void)
 {
     test_layout();
     test_canonical();
     test_setters();
     test_bad_keys();
+    test_compile_api();
     test_many();
     test_header_values();
     if (fails) { printf("test_ffkeys: %d failures\n", fails); return 1; }
