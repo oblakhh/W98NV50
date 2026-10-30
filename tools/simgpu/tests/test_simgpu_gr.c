@@ -175,6 +175,19 @@ static void test_notify(void)
     sgt_m(&t, 3, NV50_3D_GRAPH_NOTIFY, 0);
     sgt_kick(&t);
     CHECK_EQ(sgt_count(&t, SIMGPU_EV_ERROR, SIMGPU_ERR_GR_NOTIFY), 2);
+    /* NOTIFY then a subchannel switch, NOTIFY then DMA_NOTIFY (intro.rst:
+     * errors; the pending notifier is not written) */
+    simgpu_wr32(t.g, NV_PGRAPH_INTR, 0xffffffffu);
+    vwr(&t, DATA + 0xc, 0xffffffffu);
+    sgt_begin(&t);
+    sgt_m(&t, 2, NV50_2D_GRAPH_NOTIFY, 0);
+    sgt_m(&t, 1, NV50_M2MF_GRAPH_NOP, 0);
+    sgt_m(&t, 2, NV50_2D_GRAPH_NOTIFY, 0);
+    sgt_m(&t, 2, NV50_2D_DMA_NOTIFY, H_SMALL);
+    sgt_m(&t, 2, NV50_2D_GRAPH_NOP, 0);
+    sgt_kick(&t);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_ERROR, SIMGPU_ERR_GR_NOTIFY), 4);
+    CHECK_EQ(vrd(&t, DATA + 0xc), 0xffffffffu);
     /* a graph object where a DMA object belongs */
     sgt_begin(&t);
     sgt_m(&t, 3, NV50_3D_DMA_QUERY, H_2D);
@@ -221,6 +234,7 @@ static void test_m2mf(void)
     CHECK(vrd(&t, DATA + 0x10) != 0);
     CHECK_EQ(simgpu_rd32(t.g, NV_PGRAPH_INTR), 0);
     CHECK_EQ(simgpu_error_count(t.g), 0);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);
 
     /* one long line across pages, BUF_NOTIFY 1 asks for the interrupt */
     for (i = 0; i < 0x3000; i += 4)
@@ -316,6 +330,30 @@ static void test_2d(void)
     sgt_kick(&t);
     CHECK_EQ(px32(&t, 4, 2), 0x11223344u ^ 0xffff0000u);
     CHECK_EQ(px32(&t, 5, 2), 0x11223344u);
+    CHECK_EQ(simgpu_error_count(t.g), 0);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);
+
+    /* vertices are a stream: any POINT32 pair, here entries 2 and 3; a
+     * rectangle with a reversed second vertex draws nothing (warning) */
+    sgt_begin(&t);
+    sgt_m(&t, 2, NV50_2D_DRAW_COLOR, 0x66666666u);
+    sgt_w(&t, hdr_inc(2, NV50_2D_DRAW_POINT32_X(2), 4));
+    sgt_w(&t, 40); sgt_w(&t, 20); sgt_w(&t, 42); sgt_w(&t, 21);
+    sgt_m(&t, 2, NV50_2D_DRAW_POINT32_X(5), 50);         /* one vertex now ... */
+    sgt_m(&t, 2, NV50_2D_DRAW_POINT32_Y(5), 25);
+    sgt_m(&t, 2, NV50_2D_DRAW_POINT32_X(9), 52);         /* ... the other later */
+    sgt_m(&t, 2, NV50_2D_DRAW_POINT32_Y(9), 26);
+    sgt_w(&t, hdr_inc(2, NV50_2D_DRAW_POINT32_X(0), 4));
+    sgt_w(&t, 10); sgt_w(&t, 10); sgt_w(&t, 5); sgt_w(&t, 5);
+    sgt_kick(&t);
+    CHECK_EQ(px32(&t, 40, 20), 0x66666666u);
+    CHECK_EQ(px32(&t, 41, 20), 0x66666666u);
+    CHECK_EQ(px32(&t, 42, 20), 0xdeadbeefu);
+    CHECK_EQ(px32(&t, 40, 21), 0xdeadbeefu);
+    CHECK_EQ(px32(&t, 51, 25), 0x66666666u);
+    CHECK_EQ(px32(&t, 52, 25), 0xdeadbeefu);
+    CHECK_EQ(px32(&t, 7, 7), 0xdeadbeefu);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_DOC_AMBIGUOUS), 1);
     CHECK_EQ(simgpu_error_count(t.g), 0);
 
     /* blit, 1:1, CORNER origin: the first rectangle to (20,10) */
@@ -414,6 +452,7 @@ static void test_query(void)
     CHECK_EQ(simgpu_rd32(t.g, NV_PGRAPH_INTR), NV_PGRAPH_INTR_QUERY);
     simgpu_wr32(t.g, NV_PGRAPH_INTR, NV_PGRAPH_INTR_QUERY);
     CHECK_EQ(simgpu_error_count(t.g), 0);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);
     /* misaligned full report */
     sgt_begin(&t);
     sgt_m(&t, 3, NV50_3D_QUERY_ADDRESS_LOW, DATA + 0x224);

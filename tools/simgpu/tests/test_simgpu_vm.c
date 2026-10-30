@@ -283,12 +283,118 @@ static void test_bar(void)
     sgt_close(&t);
 }
 
+/* PT_SIZE codes (g80-vm.rst: 1 = 0x8000, 2 = 0x4000, 3 = 0x2000 entries),
+ * the NO_SNOOP sysram target, and the warnings for what the model does not
+ * store faithfully. */
+static void test_pt_sizes_targets(void)
+{
+    struct sgt t;
+    struct sg_vmctx c = ctx_gr();
+    struct sg_dmaobj vm, ro2, wo3;
+    static u32 host[1024];
+    u32 tgt, r, v;
+    u64 phys;
+    sgt_full(&t);
+    sg_dmaobj_read(t.g, INST, 0, DMA_VM_OFF >> 4, &vm);
+    /* PDE 2 (VA 0x40000000): 4K pages, 32M table; PDE 3: 128M table */
+    memset(t.vram + 0x240000, 0, 0x10000);
+    memset(t.vram + 0x260000, 0, 0x40000);
+    sgt_pde(&t, INST, 2, 0x240000, NV_G80_PDE_PT_TYPE_4K, NV_G80_PDE_PT_SIZE_32M, NV_G80_PDE_TARGET_VRAM);
+    sgt_pde(&t, INST, 3, 0x260000, NV_G80_PDE_PT_TYPE_4K, NV_G80_PDE_PT_SIZE_128M, NV_G80_PDE_TARGET_VRAM);
+    sgt_pte(&t, 0x240000, 0x1fff, 0x1001000, PTE_VRAM);
+    sgt_pte(&t, 0x260000, 0x7fff, 0x1002000, PTE_VRAM);
+    CHECK_EQ(xl(&t, &c, &vm, 0x40000000ull + (0x1fffull << 12), 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(phys, 0x1001000);
+    CHECK(xl(&t, &c, &vm, 0x40000000ull + (0x2000ull << 12), 0, &tgt, &phys, &r) != 0);
+    CHECK_EQ(r, NV_G80_VM_FAULT_PT_TOO_SHORT);
+    CHECK_EQ(xl(&t, &c, &vm, 0x60000000ull + (0x7fffull << 12), 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(phys, 0x1002000);
+    CHECK(xl(&t, &c, &vm, 0x60000000ull + (0x8000ull << 12), 0, &tgt, &phys, &r) != 0);
+    CHECK_EQ(r, NV_G80_VM_FAULT_PT_TOO_SHORT);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);
+
+    /* SYSRAM_NO_SNOOP target (3) reaches registered system memory too */
+    CHECK_EQ(simgpu_sysmem_add(t.g, 0x90000000ull, host, sizeof(host)), 0);
+    sgt_pte(&t, PT64K, 2, 0x90000000ull, NV_G80_PTE_PRESENT | NV_G80_PTE_TARGET_SYSRAM_NO_SNOOP);
+    host[1] = 0xc0ffee;
+    CHECK_EQ(xl(&t, &c, &vm, 0x20020004ull, 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(tgt, SG_TGT_SYS_NS);
+    CHECK_EQ(sg_dma_read(t.g, &c, &vm, 0x20020004ull, &v, 4), 0);
+    CHECK_EQ(v, 0xc0ffee);
+    CHECK_EQ(simgpu_error_count(t.g), 2);      /* the two PT_TOO_SHORT faults */
+
+    /* storage type (PTE word 1 bits 8-14) other than PITCH: warning; a DMA
+     * object storage type of PITCH overrides the PTE's */
+    sgt_pte(&t, PT4K, 0x1003, 0x1003000, PTE_VRAM);
+    vwr(&t, PT4K + 0x1003 * 8 + 4, NV_G80_STORAGE_TYPE_BLOCKLINEAR << 8);
+    CHECK_EQ(xl(&t, &c, &vm, 0x1003000, 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_UNMODELLED), 1);
+    sgt_dmaobj(&t, INST + 0x10060, DMA_FLAGS_VM_RW & ~NV_G80_DMAOBJ_FLAGS_STORAGE_TYPE__MASK, 0, 0xffffffffffull);
+    sg_dmaobj_read(t.g, INST, 0, 0x1006, &ro2);
+    CHECK_EQ(xl(&t, &c, &ro2, 0x1003000, 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_UNMODELLED), 1);
+    /* compression from the PTE: warning */
+    vwr(&t, PT4K + 0x1003 * 8 + 4, 1u << 15);
+    simgpu_wr32(t.g, NV_PFB_MMU_TLB_FLUSH, NV_G80_VM_ENGINE_PGRAPH << 16 | NV_PFB_MMU_TLB_FLUSH_TRIGGER);
+    CHECK_EQ(xl(&t, &c, &vm, 0x1003000, 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_UNMODELLED), 2);
+
+    /* class 0x2 is read-only, 0x3 write-only (g80-vm.rst) */
+    sgt_dmaobj(&t, INST + 0x10060, (DMA_FLAGS_VM_RW & ~0xffffu) | 2, 0, 0xffffffffffull);
+    sg_dmaobj_read(t.g, INST, 0, 0x1006, &ro2);
+    sgt_dmaobj(&t, INST + 0x10080, (DMA_FLAGS_VM_RW & ~0xffffu) | 3, 0, 0xffffffffffull);
+    sg_dmaobj_read(t.g, INST, 0, 0x1008, &wo3);
+    CHECK_EQ(sg_dma_read(t.g, &c, &ro2, DATA, &v, 4), 0);
+    CHECK_EQ(sg_dma_write(t.g, &c, &wo3, DATA, &v, 4), 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_DOC_AMBIGUOUS), 0);
+    CHECK_EQ(sg_dma_write(t.g, &c, &ro2, DATA, &v, 4), 0);
+    CHECK_EQ(sg_dma_read(t.g, &c, &wo3, DATA, &v, 4), 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_DOC_AMBIGUOUS), 2);
+    CHECK_EQ(simgpu_error_count(t.g), 2);
+    sgt_close(&t);
+}
+
+/* the inclusive limit and zero-length accesses; the VM_FAULT enable bits */
+static void test_limit_and_fault_enable(void)
+{
+    struct sgt t;
+    struct sg_vmctx c = ctx_gr();
+    struct sg_dmaobj small, vm;
+    u32 tgt, r;
+    u64 phys;
+    sgt_full(&t);
+    sg_dmaobj_read(t.g, INST, 0, DMA_SMALL_OFF >> 4, &small);
+    CHECK_EQ(xl(&t, &c, &small, 0xff8, 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(simgpu_warn_count(t.g), 0);
+    CHECK_EQ(xl(&t, &c, &small, 0xffc, 0, &tgt, &phys, &r), 0);    /* ends on the limit byte */
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_DOC_AMBIGUOUS), 1);
+    /* zero length: checked like one byte */
+    CHECK_EQ(sg_xlate(t.g, &c, &small, 0x10, 0, 0, &tgt, &phys, &r), 0);
+    CHECK_EQ(phys, DATA + 0x10);
+    CHECK(sg_xlate(t.g, &c, &small, 0x1000, 0, 0, &tgt, &phys, &r) != 0);
+    CHECK_EQ(r, NV_G80_VM_FAULT_DMAOBJ_LIMIT);
+    sgt_close(&t);
+
+    /* without VM_FAULT bits 0-10 set (what nouveau writes) a fault warns */
+    sgt_open(&t, NULL);
+    sgt_channel(&t);
+    sg_dmaobj_read(t.g, INST, 0, DMA_VM_OFF >> 4, &vm);
+    CHECK(xl(&t, &c, &vm, 0x1000, 0, &tgt, &phys, &r) != 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_DOC_AMBIGUOUS), 1);
+    simgpu_wr32(t.g, NV_PFB_MMU_VM_FAULT, 0x80000000u | 0x001d07ffu);
+    CHECK(xl(&t, &c, &vm, 0x1000, 0, &tgt, &phys, &r) != 0);
+    CHECK_EQ(sgt_count(&t, SIMGPU_EV_WARN, SIMGPU_ERR_DOC_AMBIGUOUS), 1);
+    sgt_close(&t);
+}
+
 int main(void)
 {
     test_translate();
     test_fault_record();
     test_tlb();
     test_bar();
+    test_pt_sizes_targets();
+    test_limit_and_fault_enable();
     if (sgt_fails) {
         fprintf(stderr, "%d check(s) failed\n", sgt_fails);
         return 1;

@@ -150,7 +150,8 @@ enum simgpu_err {
     SIMGPU_ERR_GR_NOTIFY,        /* PGRAPH DOUBLE_NOTIFY / NOTIFY without DMA_NOTIFY */
     SIMGPU_ERR_GR_TRAP,          /* PGRAPH access faulted (TRAP) */
     SIMGPU_ERR_UNMODELLED,       /* WARN only: valid but not implemented by the model */
-    SIMGPU_ERR_DOC_AMBIGUOUS     /* WARN only: input lands where the sources disagree */
+    SIMGPU_ERR_DOC_AMBIGUOUS,    /* WARN only: input lands where the sources disagree */
+    SIMGPU_ERR_RUNAWAY           /* PFIFO progressed without going idle past the bound */
 };
 
 /* Number of SIMGPU_EV_WARN events so far. */

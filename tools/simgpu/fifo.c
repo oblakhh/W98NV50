@@ -164,6 +164,12 @@ static int chan_load(struct simgpu *g, struct sg_chan *ch)
     ch->sem_seq = rf(g, ch, NV_G80_RAMFC_SEMAPHORE_SEQUENCE);
     /* the pushbuffer/IB DMA object (dma-pusher.rst dma_pushbuffer) */
     sg_dmaobj_read(g, ch->inst, ch->inst_tgt, rf(g, ch, NV_G80_RAMFC_DMA_INSTANCE) & 0xffff, &ch->pushbuf);
+    sg_dmaobj_check_class(g, &ch->pushbuf, "pushbuffer DMA object class is not 0x2/0x3/0x3d");
+    /* rnndb G80_RAMFC: CACHE_INST "following G84+" (and PFIFO.CACHE1
+     * .CACHE_INST, ADDRESS >> 10). The model has no PFIFO CACHE to put there. */
+    if (rf(g, ch, NV_G80_RAMFC_CACHE_INST) == 0)
+        sg_warn(g, SIMGPU_ERR_DOC_AMBIGUOUS, ch->id, (u32)ch->ramfc, 0,
+                "RAMFC.CACHE_INST is 0 on a G84+ channel (no PFIFO cache area)");
     if (ch->ib_enable) {
         if (ch->ib_order > 30) {
             sg_error(g, SIMGPU_ERR_CHAN_SETUP, ch->id, ch->ib_order, 0, "RAMFC IB_CONFIG.ORDER out of range");
@@ -323,6 +329,12 @@ static int ramht_lookup(struct simgpu *g, struct sg_chan *ch, u32 handle, u32 *e
         if (ctx != 0 && eh == handle) {
             *engine = (ctx >> 20) & 0xf;
             *addr = ctx & 0xffff;
+            /* Not at its hash slot: a collision (nouveau probes linearly
+             * too), or the inserting side hashes differently. Neither the
+             * hash nor the probing is documented, so say so. */
+            if (i)
+                sg_warn(g, SIMGPU_ERR_DOC_AMBIGUOUS, handle, h, i,
+                        "RAMHT entry found off its hash slot (collision, or a different hash)");
             return 0;
         }
     }
@@ -459,7 +471,10 @@ static int puller_method(struct simgpu *g, struct sg_chan *ch, u32 subc, u32 mth
         /* puller.rst: "bits 0-2: operation", op = param & 7; rnndb names
          * ACTION 3:0. The .rst pseudocode tests "param == 2" for the
          * release and stores "param" as the value although its prose says
-         * semaphore_sequence; the model uses op and semaphore_sequence. */
+         * semaphore_sequence; the model uses op and semaphore_sequence.
+         * NVIDIA's class header settles it: nouveau
+         * include/nvhw/class/cl826f.h SEMAPHORED_OPERATION 2:0 (ACQUIRE 1,
+         * RELEASE 2, ACQ_GEQ 4), payload in SEMAPHOREC (= SEQUENCE). */
         u32 op = data & 7;
         if (op == 2) {
             u8 b[16];
@@ -494,6 +509,7 @@ static int puller_method(struct simgpu *g, struct sg_chan *ch, u32 subc, u32 mth
             return cache_error(g, ch, SIMGPU_ERR_RAMHT_MISS, mthd, data, "DMA_SEMAPHORE handle not in RAMHT");
         }
         sg_dmaobj_read(g, ch->inst, ch->inst_tgt, addr, &ch->sem);
+        sg_dmaobj_check_class(g, &ch->sem, "semaphore DMA object class is not 0x2/0x3/0x3d");
         return SG_OK;
     case NV50_M2MF_SUBCHAN_SEMAPHORE_OFFSET:      /* SEMAPHORE_OFFSET */
         if (data & 3)
@@ -699,7 +715,8 @@ static u32 chan_run(struct simgpu *g, struct sg_chan *ch, u32 maxw, u32 *methods
             u64 e;
             u32 len;
             if (pb_read(g, ch, ch->ib_addr + (u64)ch->ib_get * 8, b, 8)) {
-                ch->ib_get = (ch->ib_get + 1) & ((1u << ch->ib_order) - 1);
+                /* dma-pusher.rst pseudocode: ib_get is incremented only
+                 * after both words were read; a fault leaves it. */
                 pusher_error(g, ch, PBERR_MEM_FAULT, 0, "IB entry read faulted (MEM_FAULT)");
                 break;
             }
@@ -738,7 +755,7 @@ static u32 chan_run(struct simgpu *g, struct sg_chan *ch, u32 maxw, u32 *methods
     return n;
 }
 
-static int chan_runnable(const struct simgpu *g, const struct sg_chan *ch)
+static int chan_runnable(const struct sg_chan *ch)
 {
     return ch->loaded && (ch->table & NV_PFIFO_CHAN_TABLE_ENABLE) && !ch->halt;
 }
@@ -749,7 +766,14 @@ static int chan_runnable(const struct simgpu *g, const struct sg_chan *ch)
  * sets all three in nv50.c:nv50_fifo_init). */
 u32 sg_fifo_run(struct simgpu *g, u32 budget)
 {
-    u32 methods = 0, units = 0;
+    u32 methods = 0, units = 0, k;
+    u32 chan_units[SG_NCHAN];
+    /* A pushbuffer can make progress without delivering methods (jumps,
+     * SLI-masked data, empty headers). Each call is bounded in work units
+     * too; hitting the bound means a runaway command stream, which rule 7
+     * wants loud: an ERROR, and the channel that did most of the work is
+     * halted until it is reloaded through the channel table. */
+    u64 unit_cap = (u64)budget * 4 + 4096;
     int progress = 1;
     if (!(g->pmc_enable & NV_PMC_ENABLE_PFIFO) ||
         !(g->regs[NV_PFIFO_CACHES >> 2] & NV_PFIFO_CACHES_REASSIGN) ||
@@ -757,19 +781,34 @@ u32 sg_fifo_run(struct simgpu *g, u32 budget)
         !(g->regs[NV_PFIFO_CACHE1_PULL0 >> 2] & NV_PFIFO_CACHE1_PULL0_ACCESS))
         return 0;
     g->in_run = 1;
+    memset(chan_units, 0, sizeof(chan_units));
     while (progress && methods < budget && g->playlist_n) {
-        u32 k;
+        if (units >= unit_cap) {
+            u32 worst = 0;
+            for (k = 1; k < SG_NCHAN; k++)
+                if (chan_units[k] > chan_units[worst])
+                    worst = k;
+            g->chan[worst].halt |= SG_HALT_RUNAWAY;
+            sg_error(g, SIMGPU_ERR_RUNAWAY, worst, units, methods,
+                     "PFIFO kept making progress without going idle (runaway command stream); channel halted");
+            break;
+        }
         progress = 0;
         for (k = 0; k < g->playlist_n && methods < budget; k++) {
             struct sg_chan *ch = &g->chan[g->playlist[(g->rr + k) % g->playlist_n]];
             u32 n, quota = budget - methods;
-            if (!chan_runnable(g, ch) || !chan_has_work(ch))
+            if (!chan_runnable(ch) || !chan_has_work(ch))
                 continue;
             if (quota > 256) quota = 256;
             n = chan_run(g, ch, quota, &methods);
             if (n) {
                 progress = 1;
                 units += n;
+                chan_units[ch->id] += n;
+            }
+            /* CACHE1 names the channel PFIFO worked on last, including
+             * one that failed before making progress */
+            if (n || ch->halt) {
                 g->cur_chid = ch->id;
                 g->cur_valid = 1;
             }
@@ -858,6 +897,14 @@ u32 sg_fifo_rd(struct simgpu *g, u32 off)
         case NV_PFIFO_CACHE1_DMA_RSVD_SHADOW: return ch->rsvd_shadow;
         case NV_PFIFO_CACHE1_DMA_DATA_SHADOW: return ch->data_shadow;
         case NV_PFIFO_CACHE1_DMA_DCOUNT_SHADOW: return ch->dcount;
+        case NV_PFIFO_CACHE1_DMA_FETCH:
+            return (g->regs[off >> 2] & ~NV_PFIFO_CACHE1_DMA_FETCH_IB_ENABLE) |
+                   (ch->ib_enable ? NV_PFIFO_CACHE1_DMA_FETCH_IB_ENABLE : 0);
+        case NV_PFIFO_CACHE1_DMA_LIMIT: return (u32)ch->dma_limit;
+        case NV_PFIFO_CACHE1_SUBROUTINE: return (u32)ch->subr_return;
+        case NV_PFIFO_CACHE1_DMA_MGET: return (u32)ch->dma_mget;
+        case NV_PFIFO_CACHE1_DMA_MGET_HIGH:
+            return ((u32)(ch->dma_mget >> 32) & 0xff) | (ch->mget_valid ? NV_PFIFO_CACHE1_DMA_MGET_HIGH_VALID : 0);
         case NV_PFIFO_CACHE1_PULL0:
             return (g->regs[off >> 2] & NV_PFIFO_CACHE1_PULL0_ACCESS) |
                    (ch->hash_failed ? NV_PFIFO_CACHE1_PULL0_HASH_FAILED : 0) |
@@ -866,6 +913,90 @@ u32 sg_fifo_rd(struct simgpu *g, u32 off)
         }
     }
     return g->regs[off >> 2];
+}
+
+/* Writes to the CACHE1 registers that hold the current channel's state
+ * (the same set sg_fifo_rd mirrors, plus DMA_FETCH, DMA_LIMIT, SUBROUTINE
+ * and DMA_MGET) change that channel's state; rnndb names each field. A
+ * driver's error recovery depends on this (e.g. nouveau's DMA_PUSHER
+ * handler writes DMA_GET or IB_GET, METHOD_COUNT and DMA_STATE before the
+ * ack, nvkm/engine/fifo/nv04.c). Returns 0 if off is not one of them. */
+static int cache1_chan_write(struct simgpu *g, struct sg_chan *ch, u32 off, u32 v)
+{
+    u32 i;
+    switch (off) {
+    case NV_PFIFO_CACHE1_DMA_PUT: ch->dma_put = (ch->dma_put & ~(u64)0xffffffffu) | v; return 1;
+    case NV_PFIFO_CACHE1_DMA_GET: ch->dma_get = (ch->dma_get & ~(u64)0xffffffffu) | v; return 1;
+    case NV_PFIFO_CACHE1_DMA_PUT_HIGH: ch->dma_put = (ch->dma_put & 0xffffffffu) | (u64)(v & 0xff) << 32; return 1;
+    case NV_PFIFO_CACHE1_DMA_GET_HIGH: ch->dma_get = (ch->dma_get & 0xffffffffu) | (u64)(v & 0xff) << 32; return 1;
+    case NV_PFIFO_CACHE1_DMA_MGET: ch->dma_mget = (ch->dma_mget & ~(u64)0xffffffffu) | v; return 1;
+    case NV_PFIFO_CACHE1_DMA_MGET_HIGH:
+        ch->dma_mget = (ch->dma_mget & 0xffffffffu) | (u64)(v & NV_PFIFO_CACHE1_DMA_MGET_HIGH_ADDR_HIGH__MASK) << 32;
+        ch->mget_valid = !!(v & NV_PFIFO_CACHE1_DMA_MGET_HIGH_VALID);
+        return 1;
+    case NV_PFIFO_CACHE1_REF: ch->ref = v; return 1;
+    case NV_PFIFO_CACHE1_IB_PUT:
+    case NV_PFIFO_CACHE1_IB_GET:
+        if (v >= (1u << ch->ib_order))
+            sg_error(g, SIMGPU_ERR_CHAN_SETUP, ch->id, off, v, "CACHE1 IB_GET/IB_PUT written beyond the IB ring");
+        v &= (1u << ch->ib_order) - 1;
+        if (off == NV_PFIFO_CACHE1_IB_PUT) ch->ib_put = v;
+        else ch->ib_get = v;
+        return 1;
+    case NV_PFIFO_CACHE1_DMA_STATE:
+        ch->ni = !!(v & NV_PFIFO_CACHE1_DMA_STATE_NONINC);
+        ch->mthd = (v & NV_PFIFO_CACHE1_DMA_STATE_METHOD__MASK) >> 2;
+        ch->subc = (v & NV_PFIFO_CACHE1_DMA_STATE_SUBCHANNEL__MASK) >> NV_PFIFO_CACHE1_DMA_STATE_SUBCHANNEL__SHIFT;
+        ch->lenp = !!(v & NV_PFIFO_CACHE1_DMA_STATE_LARGE_NONINCR_LEN_PENDING);
+        ch->subr_active = !!(v & NV_PFIFO_CACHE1_DMA_STATE_SUBROUTINE_ACTIVE);
+        ch->nonmain = !!(v & NV_PFIFO_CACHE1_DMA_STATE_NON_MAIN);
+        ch->push_err = v >> 29;
+        return 1;
+    case NV_PFIFO_CACHE1_METHOD_COUNT: ch->mcnt = v & 0xffffff; return 1;
+    case NV_PFIFO_CACHE1_DMA_FETCH: ch->ib_enable = !!(v & NV_PFIFO_CACHE1_DMA_FETCH_IB_ENABLE); return 1;
+    case NV_PFIFO_CACHE1_DMA_LIMIT: ch->dma_limit = v; return 1;
+    case NV_PFIFO_CACHE1_SUBROUTINE: ch->subr_return = v & NV_PFIFO_CACHE1_SUBROUTINE_RETURN__MASK; return 1;
+    case NV_PFIFO_CACHE1_DMA_INSTANCE:
+        sg_dmaobj_read(g, ch->inst, ch->inst_tgt, v & 0xffff, &ch->pushbuf);
+        return 1;
+    case NV_PFIFO_CACHE1_IB_ADDRESS_LOW: ch->ib_addr = (ch->ib_addr & ~(u64)0xffffffffu) | v; return 1;
+    case NV_PFIFO_CACHE1_IB_CONFIG:
+        ch->ib_addr = (ch->ib_addr & 0xffffffffu) |
+                      (u64)(v & NV_PFIFO_CACHE1_IB_CONFIG_ADDRESS_HIGH__MASK) << 32;
+        ch->ib_order = (v & NV_PFIFO_CACHE1_IB_CONFIG_ORDER__MASK) >> NV_PFIFO_CACHE1_IB_CONFIG_ORDER__SHIFT;
+        if (ch->ib_order > 30) {
+            sg_error(g, SIMGPU_ERR_CHAN_SETUP, ch->id, v, 0, "CACHE1 IB_CONFIG.ORDER out of range");
+            ch->ib_order = 30;
+        }
+        return 1;
+    case NV_PFIFO_CACHE1_CHAN_INST:
+        ch->inst = sg_desc_addr(v);
+        ch->inst_tgt = sg_desc_tgt(v);
+        return 1;
+    case NV_PFIFO_CACHE1_PULL1:
+        ch->last_engine = v & NV_PFIFO_CACHE1_PULL1_ENGINE__MASK;
+        ch->acq_active = !!(v & NV_PFIFO_CACHE1_PULL1_ACQUIRE_ACTIVE);
+        ch->acq_source = !!(v & NV_PFIFO_CACHE1_PULL1_ACQUIRE_SOURCE__MASK);
+        ch->acq_mode = !!(v & NV_PFIFO_CACHE1_PULL1_ACQUIRE_MODE__MASK);
+        return 1;
+    case NV_PFIFO_CACHE1_SEMAPHORE:
+        ch->sem_off = (v & NV_PFIFO_CACHE1_SEMAPHORE_OFFSET__MASK) << 2;
+        ch->sem_off_valid = !!(v & NV_PFIFO_CACHE1_SEMAPHORE_OFFSET_VALID);
+        sg_dmaobj_read(g, ch->inst, ch->inst_tgt, v >> NV_PFIFO_CACHE1_SEMAPHORE_DMA_INST__SHIFT, &ch->sem);
+        return 1;
+    case NV_PFIFO_CACHE1_SEMAPHORE_ADDRESS_HIGH: ch->sem_addr = (ch->sem_addr & 0xffffffffu) | (u64)(v & 0xff) << 32; return 1;
+    case NV_PFIFO_CACHE1_SEMAPHORE_ADDRESS_LOW: ch->sem_addr = (ch->sem_addr & ~(u64)0xffffffffu) | v; return 1;
+    case NV_PFIFO_CACHE1_SEMAPHORE_SEQUENCE: ch->sem_seq = v; return 1;
+    case NV_PFIFO_CACHE1_ACQUIRE_VALUE: ch->acq_value = v; return 1;
+    case NV_PFIFO_CACHE1_ENGINE:
+        for (i = 0; i < SG_NSUBC; i++)
+            ch->engines[i] = (v >> (4 * i)) & 0xf;
+        return 1;
+    case NV_PFIFO_CACHE1_DMA_RSVD_SHADOW: ch->rsvd_shadow = v; return 1;
+    case NV_PFIFO_CACHE1_DMA_DATA_SHADOW: ch->data_shadow = v; return 1;
+    case NV_PFIFO_CACHE1_DMA_DCOUNT_SHADOW: ch->dcount = v; return 1;
+    }
+    return 0;
 }
 
 void sg_fifo_wr(struct simgpu *g, u32 off, u32 v)
@@ -894,6 +1025,26 @@ void sg_fifo_wr(struct simgpu *g, u32 off, u32 v)
         g->regs[off >> 2] = v;
         sg_gr_kick(g, v);
         return;
+    case NV_PFIFO_CACHE1_PUSH0:
+    case NV_PFIFO_CACHE1_PULL0:     /* ACCESS; the status fields are per channel */
+    case NV_PFIFO_CACHE1_DMA_PUSH:  /* ACCESS; stored only */
+    case NV_PFIFO_CACHE1_PLAYLIST:
+        g->regs[off >> 2] = v;
+        return;
+    case NV_PFIFO_CACHE1_PUSH1:
+        /* CHID selects the channel CACHE1 shows */
+        if ((v & NV_PFIFO_CACHE1_PUSH1_CHID__MASK) == 0 || (v & NV_PFIFO_CACHE1_PUSH1_MODE__MASK) == 0)
+            sg_warn(g, SIMGPU_ERR_UNMODELLED, off, v, 0, "CACHE1.PUSH1 names channel 0 / PIO mode: not modelled");
+        g->cur_chid = v & NV_PFIFO_CACHE1_PUSH1_CHID__MASK;
+        g->cur_valid = 1;
+        return;
+    }
+    if (off >= NV_PFIFO_CACHE1 && off < NV_PFIFO + 0x2000) {
+        if (g->cur_valid && cache1_chan_write(g, &g->chan[g->cur_chid], off, v))
+            return;
+        sg_warn(g, SIMGPU_ERR_UNMODELLED, off, v, g->cur_valid ? g->cur_chid : ~0u,
+                g->cur_valid ? "CACHE1 register write the model gives no effect (stored only)"
+                             : "CACHE1 channel-state write before any channel ran (stored only)");
     }
     g->regs[off >> 2] = v;
 }

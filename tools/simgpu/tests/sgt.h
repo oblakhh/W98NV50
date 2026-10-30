@@ -168,6 +168,9 @@ static inline void sgt_global_init(struct sgt *t)
     simgpu_wr32(t->g, NV_PFIFO_INTR_EN, 0xffffffffu);
     simgpu_wr32(t->g, NV_PGRAPH_INTR_EN, 0xffffffffu);
     simgpu_wr32(t->g, NV_PGRAPH_TRAP_EN, 0xffffffffu);
+    /* PFB VM_FAULT bits 0-10: nouveau writes 0x001d07ff "to get meaningful
+     * information from 100c90 on traps" (subdev/fb/nv50.c, fb/g84.c) */
+    simgpu_wr32(t->g, NV_PFB_MMU_VM_FAULT, 0x001d07ffu);
     sgt_ctxprog(t, 16);
 }
 
@@ -213,6 +216,7 @@ static inline void sgt_channel(struct sgt *t)
     vwr(t, RAMFC + NV_G80_RAMFC_IB_CONFIG, IB_ORDER << NV_PFIFO_CACHE1_IB_CONFIG_ORDER__SHIFT);
     vwr(t, RAMFC + NV_G80_RAMFC_RAMHT, NV_PFIFO_RAMHT_SIZE_4K | NV_PFIFO_RAMHT_SEARCH_FULL | RAMHT_OFF >> 4);
     vwr(t, RAMFC + NV_G80_RAMFC_CHAN_INST, INST >> 12);
+    vwr(t, RAMFC + NV_G80_RAMFC_CACHE_INST, (INST + 0x5000) >> 10);   /* G84+ PFIFO cache area */
     /* playlist: one 32-bit channel id */
     vwr(t, PLAYLIST, CH);
     simgpu_wr32(t->g, NV_PFIFO_CACHE1_PLAYLIST, PLAYLIST >> 12);

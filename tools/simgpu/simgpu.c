@@ -626,6 +626,8 @@ void simgpu_set_log(struct simgpu *g, int level) { g->log = level; }
 void simgpu_set_rom(struct simgpu *g, const void *img, u32 len)
 {
     u8 *n;
+    if (!img && len)
+        return;     /* no image to copy: keep the current one */
     if (len > NV_PROM__LEN)
         len = NV_PROM__LEN;
     n = malloc(len ? len : 1);

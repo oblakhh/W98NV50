@@ -22,6 +22,8 @@ static void test_identity(void)
     }
     simgpu_set_rom(t.g, img, 4);
     CHECK_EQ(simgpu_rd32(t.g, NV_PROM), 0x017eaa55u);
+    simgpu_set_rom(t.g, NULL, 16);          /* rejected: image kept */
+    CHECK_EQ(simgpu_rd32(t.g, NV_PROM), 0x017eaa55u);
     CHECK_EQ(simgpu_rd32(t.g, NV_PROM + 4), 0);
     CHECK_EQ(simgpu_error_count(t.g), 0);
     simgpu_wr32(t.g, NV_PROM, 1);           /* PROM is read-only */
