@@ -124,15 +124,34 @@ static int read_listing(const char *name, u32 *words, u32 max, u32 *n)
     return 0;
 }
 
+/* compare p's words with the reviewed listing shader/tests/nv50/<name>.lst */
+static void check_listing(const char *key, const char *what, const struct sh_program *p)
+{
+    u32 want[2048], nwant = 0, i;
+    char name[160];
+    snprintf(name, sizeof name, "key:%s %s", key, what);
+    dump_program(name, p);
+    if (read_listing(key, want, 2048, &nwant)) {
+        CHECK(0, "key %s: no listing shader/tests/nv50/%s.lst (make shader-hw-check UPDATE=1, then review)", key, key);
+        return;
+    } else {
+        int same = nwant == p->code_words;
+        for (i = 0; same && i < nwant; i++) if (want[i] != p->code[i]) same = 0;
+        CHECK(same, "key %s: emitted code differs from the reviewed listing", key);
+        if (!same && verbose)
+            for (i = 0; i < p->code_words; i += 2)
+                printf("  %08x: %08x %08x%s\n", (unsigned)(i * 4), (unsigned)p->code[i], (unsigned)p->code[i + 1],
+                       i < nwant && want[i] == p->code[i] && want[i + 1] == p->code[i + 1] ? "" : "   <-- differs");
+    }
+}
+
 static void test_keys(void)
 {
-    u32 k, i;
+    u32 k;
     for (k = 0; k < sizeof keys / sizeof keys[0]; k++) {
         struct sh_parse_opts o;
         struct sh_program p;
         struct sh_diag d;
-        u32 want[2048], nwant = 0;
-        char name[128];
         int r;
         sh_parse_opts_init(&o);
         if (keys[k].textype3_cube) o.ps1_tex_target[3] = IR_TEX_CUBE;
@@ -140,20 +159,7 @@ static void test_keys(void)
         r = compile_asm(keys[k].text, &o, &p, &d);
         CHECK(r == 0, "key %s: compile failed: %s", keys[k].name, d.msg);
         if (r) continue;
-        snprintf(name, sizeof name, "key:%s %s", keys[k].name, keys[k].what);
-        dump_program(name, &p);
-        if (read_listing(keys[k].name, want, 2048, &nwant)) {
-            CHECK(0, "key %s: no listing shader/tests/nv50/%s.lst (make shader-hw-check UPDATE=1, then review)",
-                  keys[k].name, keys[k].name);
-        } else {
-            int same = nwant == p.code_words;
-            for (i = 0; same && i < nwant; i++) if (want[i] != p.code[i]) same = 0;
-            CHECK(same, "key %s: emitted code differs from the reviewed listing", keys[k].name);
-            if (!same && verbose)
-                for (i = 0; i < p.code_words; i += 2)
-                    printf("  %08x: %08x %08x%s\n", (unsigned)(i * 4), (unsigned)p.code[i], (unsigned)p.code[i + 1],
-                           i < nwant && want[i] == p.code[i] && want[i + 1] == p.code[i + 1] ? "" : "   <-- differs");
-        }
+        check_listing(keys[k].name, keys[k].what, &p);
         sh_program_free(&p);
     }
 }
@@ -925,6 +931,49 @@ static void test_api(void)
     }
 }
 
+/* A program whose last instruction cannot carry the exit flag (here the
+ * predicated movs of a select writing the colour) ends in "exit nop" with
+ * the always predicate (emit.c); envytools' hardware tests end their
+ * kernels the same way: 0xf0000001 0xe0000781 (hwtest/g80_fp.cc
+ * fp_prep_code, hwtest/g80_sfu.cc sfu_prep_code). */
+static void test_exit_nop(void)
+{
+    struct sh_ir_module m;
+    struct ir_inst *in;
+    struct sh_program p;
+    struct sh_diag d;
+    struct env *e = (struct env *)malloc(sizeof *e);
+    s32 o, i0;
+    u32 seed;
+    int r;
+    ir_module_init(&m, SH_STAGE_PIXEL);
+    i0 = ir_input_slot(&m, IR_SEM_TEXCOORD, 0);
+    o = ir_output_slot(&m, IR_SEM_COLOR, 0);
+    in = ir_emit(&m, IR_OP_CMP);
+    in->dst = ir_dst_reg(IR_FILE_OUTPUT, o, 15);
+    in->src[0] = S(IR_FILE_INPUT, i0);
+    in->src[1] = S(IR_FILE_CONST, 0);
+    in->src[2] = S(IR_FILE_CONST, 1);
+    ir_compute_usage(&m);
+    r = sh_nv50_compile(&m, &p, &d);
+    CHECK(r == 0, "exit nop program: %s", d.msg);
+    if (!r) {
+        CHECK(p.code_words >= 2 && p.code[p.code_words - 2] == 0xf0000001u && p.code[p.code_words - 1] == 0xe0000781u,
+              "program ends in exit nop (always)");
+        CHECK(p.code_words >= 4 && ((p.code[p.code_words - 3] >> 7) & 0x1fu) != 0xfu,
+              "the instruction before it is predicated");
+        check_listing("fp_cmp_exit_nop", "cmp to the colour output: predicated movs, then exit nop", &p);
+        for (seed = 1; seed <= 64; seed++) {
+            env_init(e, 500 + seed);
+            if (seed & 1) e->inputs[i0][seed >> 1 & 3] = (seed & 2) ? -0.0f : 0.0f;
+            CHECK(classify("exit nop program", &m, &p, e, 0) == 0, "exit nop program, input set %u", (unsigned)seed);
+        }
+        sh_program_free(&p);
+    }
+    free(e);
+    ir_module_fini(&m);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -938,6 +987,7 @@ int main(int argc, char **argv)
         return n_fail ? 1 : 0;
     }
     test_keys();
+    test_exit_nop();
     test_ops();
     test_random(1, 3000);
     test_linkage();

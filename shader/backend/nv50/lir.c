@@ -46,7 +46,7 @@ s32 nv50_group_new(struct nv50_lir *L, u32 width, int fixed_base)
 {
     struct nv50_group *g;
     u32 k;
-    if (width > 8) { L->oom = 1; return 0; }
+    if (width > NV50_GROUP_MAX) return -1;          /* caller reports SH_ERR_LIMIT */
     if (L->ngroup == L->gcap) {
         u32 nc = L->gcap ? L->gcap * 2 : 16;
         struct nv50_group *n = (struct nv50_group *)realloc(L->groups, nc * sizeof *n);

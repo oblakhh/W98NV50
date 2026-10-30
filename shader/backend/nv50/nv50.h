@@ -26,6 +26,7 @@
 
 #define NV50_MAX_GPR      128     /* $r0..$r127, [isa] "Registers" */
 #define NV50_MAX_VREGS    65536
+#define NV50_GROUP_MAX    8       /* registers in one block (texture: 4, FP results: <= 8 for now) */
 
 /* scalar operations */
 enum nv50_lop {
@@ -112,7 +113,7 @@ struct nv50_group {
     s8  fixed;      /* 1: base is fixed (FP result registers) */
     u8  pad[2];
     s32 base;       /* physical base register (fixed or assigned) */
-    s32 member[8];  /* vreg of each member */
+    s32 member[NV50_GROUP_MAX];  /* vreg of each member */
     s32 last_pos;   /* fixed groups: live until the end of the program */
 };
 
@@ -138,6 +139,7 @@ struct nv50_io_layout {
 int  nv50_lir_init(struct nv50_lir *L, u32 stage);
 void nv50_lir_fini(struct nv50_lir *L);
 s32  nv50_vreg_new(struct nv50_lir *L);
+/* -1 if width > NV50_GROUP_MAX; check L->oom for allocation failure */
 s32  nv50_group_new(struct nv50_lir *L, u32 width, int fixed_base);
 struct nv50_inst *nv50_inst_add(struct nv50_lir *L, u32 op);
 /* list the vregs an instruction reads / writes (TEX expands its group) */

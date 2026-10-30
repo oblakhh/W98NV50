@@ -614,6 +614,7 @@ static void lower_tex(struct lw *w, const struct ir_inst *in)
     else if (in->flags & IR_INSTF_TEX_BIAS) { co[argc++] = src(w, in, 0, 3); kind = NV50_TEXK_BIAS; }
     g = nv50_group_new(w->L, 4, -1);
     if (w->L->oom) { fail(w, SH_ERR_NOMEM, "out of memory"); return; }
+    if (g < 0) { fail(w, SH_ERR_LIMIT, "register block too wide"); return; }
     for (k = 0; k < argc; k++) {
         struct val v = materialise(w, co[k]);
         struct nv50_inst *mv = add(w, LOP_MOV);
@@ -788,10 +789,10 @@ static void lower_exports(struct lw *w)
          * (nv50_fragprog_assign_slots, NV50LoweringPreSSA::handleEXPORT) */
         u32 nres = w->info->fp_result_count;
         s32 g;
-        if (nres > 40) { fail(w, SH_ERR_LIMIT, "too many result registers"); return; }
-        g = nv50_group_new(w->L, nres > 8 ? 8 : nres, 0);
-        if (nres > 8) { fail(w, SH_ERR_UNSUPPORTED, "more than one colour output"); return; }
+        if (nres > NV50_GROUP_MAX) { fail(w, SH_ERR_UNSUPPORTED, "more than one colour output"); return; }
+        g = nv50_group_new(w->L, nres, 0);
         if (w->L->oom) { fail(w, SH_ERR_NOMEM, "out of memory"); return; }
+        if (g < 0) { fail(w, SH_ERR_LIMIT, "too many result registers"); return; }
         for (k = 0; k < m->noutput && !w->err; k++) {
             for (c = 0; c < 4; c++) {
                 u32 reg = w->lay->out_addr[k][c];

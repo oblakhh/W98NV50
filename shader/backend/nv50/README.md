@@ -45,7 +45,10 @@ Rules for the user c-space image (reference implementation:
    `c#` + 1 or the highest def, and with `const_rel` at least the module's
    `const_rel_range` (0 = 256, D3D's constant file; the fixed-function
    vertex program with indexed blending declares 2168). Bound sizes are
-   multiples of 256 bytes (isa.rst, "c0[]-c15[]").
+   multiples of 256 bytes (isa.rst, "c0[]-c15[]"): **zero the padding**
+   between `user_cb_vec4 * 16` and the rounded-up bound size. A relative
+   read that lands there reads whatever the buffer holds on hardware; the
+   simulator and the interpreter return 0.
 
 The bump-env image is not clamped. Immediate values never live in a
 c-space; they are `mov b32 $r, imm` in the code.
@@ -112,6 +115,22 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
 4, and at least `fp_result_count` for fragment programs. Programs end with
 the exit flag on the last instruction (or an `exit nop`).
 
+**Program-independent state the HAL sets** (values for D3D, no geometry
+programs, no stream output; Mesa writes the same methods in
+`nv50_fp_linkage_validate`, `nv50_shader_state.c` ~558-596, and
+`nv50_vbo.c` ~810-813; names from rnndb `g80_3d.xml` / `nv50_3d.xml.h`):
+
+| Method | Value | Why |
+| --- | --- | --- |
+| `ISA_FLAGS` (0x1690) | `MUL_ZERO_WINS` (0x00010000) | D3D9-era "0 * anything = 0" rules; Mesa sets it for programs with legacy math rules (`nv50_ir_from_nir.cpp` ~942, `info->io.mul_zero_wins = nir->info.use_legacy_math_rules`). rnndb: "floating-point 0 multiplied by anything (including NaN and -0) gives +0". The backend tests run the simulator in this mode; see section 5 for what it changes against the interpreter. |
+| `VP_GP_BUILTIN_ATTR_EN` | 0 | no vertex id / instance id / primitive id inputs |
+| `SEMANTIC_PRIM_ID` | 0 | |
+| `SEMANTIC_CLIP` | `(0 << 8) \| 4` | no clip distances (Mesa: `(clpd_nr << 8) \| 4`) |
+| `SEMANTIC_LAYER`, `SEMANTIC_VIEWPORT`, `LAYER`, `GP_VIEWPORT_ID_ENABLE` | 0 | no layer / viewport outputs |
+| `GP_ENABLE` | 0 | no geometry program |
+| `SEMANTIC_COLOR` | `sh_nv50_link` value; `CLMP_EN` optional | D3D below sm3 clamps vertex colours, but the front end already saturates `oD0`/`oD1` (IR README section 8) and the FF generators saturate their colours, so CLMP_EN is not needed for correctness |
+| `SEMANTIC_PTSZ`, `VP_RESULT_MAP*`, `FP_INTERPOLANT_CTRL`, `NOPERSPECTIVE_BITMAP` | `sh_nv50_link` | per program pair |
+
 **Linkage** (`sh_nv50_link`, Mesa `nv50_fp_linkage_validate` without
 geometry programs, two-sided colour, clip distances and stream output):
 result map entries 0..3 are HPOS x y z w, then one entry per FP input
@@ -147,74 +166,93 @@ set, predicated discard; cube coordinates divided by the major axis
 Result modifiers: shift = mul by 2^shift; sat = the add / mad saturate
 flag (folded into the producing add / mad, otherwise `add.sat x, -0.0`);
 ps 1.x range = max then min. `mul.sat` does not exist before G200
-(g80.c `s36satg200`, F_SM12), `cvt.sat` does not flush NaN (g80.c), hence
-add.sat.
+(g80.c `s36satg200`, F_SM12). On G92 no saturate flushes NaN to 0
+(`hwtest/g80_fp.cc` line 208: `fnz` needs chipset >= 0xa0), so add.sat
+and cvt.sat behave the same there; add.sat was chosen when a PTX-based
+assumption said otherwise and is kept (same cost, also right on GT200).
 
-## 4. Encodings I am not sure of
+## 4. Encodings and behaviour: evidence
 
-- **Exit encoding**: isa.rst's format table says word 1 bits 0-1 = 1 join,
-  2 exit; g80.c `tabroot` and Mesa's emitter say 1 exit, 2 join. We use 1
-  (envydis prints "exit"). If isa.rst were right, every program would end
-  in a join and run off the end.
-- **`exit nop` predicate**: Mesa emits it with predicate field 0
-  ("never"); we use "always". Either works if the exit ignores the
-  predicate.
-- **`set` to `$c`**: which flags `set` writes. float.rst: "CDST.SZ are set
-  according to DST"; we rely on Mesa's convention (set to flags, then
-  predicate `lg` = true, `e` = false, from `handleSLCT` / `emitCondCode`).
-- **Perspective `interp`**: that mode 2 multiplies the interpolated value
-  by the source register comes from Mesa's use (`OP_PINTERP` with
-  `rcp(interp(position.w))`), not from documentation.
-- **preex2 / presin output format**: only the g80.c comment at
-  `preex2` describes it; ex2/sin/cos simply consume it.
-- **Cube coordinates**: whether `texauto cube` needs the major axis
-  normalised to 1 (Mesa does it; so do we).
-- **`ld c[]` beyond the bound size** returning 0, and the 16-bit wrap.
-- **`interp cent`** (centroid, word 1 bit 16): encoded, never emitted by
-  the sm1 front end, untested.
+Hardware-verified means envytools' hwtest (`ref/envytools/hwtest/`, run
+against real NV50-family chips) checks it bit for bit.
+
+- **Exit flag = word 1 bits 0-1 = 1** (2 = join): g80.c `tabroot` lines
+  1548-1549, Mesa `emitInstruction` (`code[1] |= 0x2` join / `0x1` exit,
+  `nv50_ir_emit_nv50.cpp` ~2146-2149), and the hwtest kernels, which end
+  in `0xf0000001 0xe0000781` (`g80_fp.cc` fp_prep_code ~119-120,
+  `g80_sfu.cc` sfu_prep_code ~104-105). isa.rst's "Instruction format"
+  table says the opposite and is wrong (it carries a todo right below it).
+- **`exit nop` with the always predicate** (`0xe0000781`): hardware-
+  verified, the same hwtest kernels. Mesa's `OP_EXIT` uses predicate 0
+  ("never"); that variant is unverified. Covered by the key program
+  `fp_cmp_exit_nop`.
+- **`set` to `$c`**: hardware-verified by `g80_fp.cc` fcmp (~423-436):
+  true gives 0xffffffff and `$c` = 2 (S), false gives 0 and `$c` = 1 (Z);
+  the predicates `lg` (= ~Z) and `e` (= Z & ~S) then select true / false
+  (isa.rst predicate table). Condition bits in the instruction: l = 1, e =
+  2, g = 4, u = 8 (`g80_fp.cc` `cmpbit`, nvhw `fp.h` `enum fp_cmp`).
+- **Perspective `interp`** multiplies the interpolated value by the source
+  register: misc.rst ("Gets interpolated FP input, optionally multiplying
+  by a given value") and Mesa's `OP_PINTERP` with
+  `rcp(interp(position.w))`. Not covered by hwtest.
+- **preex2 / presin output** (7.23 fixed point, specials 0x40000000 NaN,
+  0x40800000 inf, sign bit): nvhw `sfu.c` `sfu_pre`, hardware-verified by
+  `g80_sfu.cc`; the simulator uses that model.
+- **Cube coordinates divided by the major axis** before `texauto cube`:
+  Mesa only (`nv50_ir_lowering_nv50.cpp` `handleTEX` ~782-795); no
+  hardware evidence that the hardware needs it.
+- **`ld c[]` at or beyond the bound size returns 0**, and the 16-bit
+  address wrap: no evidence; on the phase 4 hardware checklist.
+- **`interp cent`** (centroid, word 1 bit 16): encoded per g80.c, never
+  emitted by the sm1 front end, untested.
 
 ## 5. Precision and documented differences from the interpreter
 
-Tolerance of the backend tests: `|sim - interp| <= 2^-14` absolute or
-relative (`sh_float_close`), or the fixture's own tolerance if larger.
-The simulator runs every program three times: SFU results correctly
-rounded, and pushed to the worst-case error in each direction. Bounds
-used (PTX ISA manual, `.approx.f32` descriptions, **as remembered** — not
-in ref/): rcp 1 ulp, rsqrt 2^-22.9 relative, ex2 2^-22.5 relative, lg2
-2^-22.6 absolute, sin/cos 2^-20.9 absolute. 2^-14 covers the longest
-chains in the fixtures (lit's pow: |w| <= 128 times the lg2 error gives
-2^-16.1 relative). Discontinuous functions of SFU results (comparisons,
-floor, texel choice, kill) may flip under the error model; the tests
-report those as "sensitive", not as failures (one fixture: "tex without
-projection wraps", a coordinate exactly on a texel boundary that reaches
-the FP through perspective interpolation, i.e. through rcp).
+The simulator computes with envytools' bit-exact models of the G80-family
+FP ALU and SFU (`sim/nvhw/`, copied from envytools f102b82; the models the
+hwtest programs check silicon against), with G92's saturate and the
+HAL's `MUL_ZERO_WINS`. The interpreter computes with libm in IEEE float.
+The tests compare them with `|sim - interp| <= 2^-14` absolute or relative
+(`sh_float_close`), or the fixture's own tolerance if larger. That
+tolerance is for the hardware-versus-libm difference only: the SFU
+approximations measured on the model are rcp 2^-23.28 relative, rsqrt
+2^-22.94, ex2 2^-22.71, sin/cos 2^-21.49 absolute, lg2 about 2^-22
+absolute; the longest chain in the fixtures, lit's pow with |w| <= 128,
+amplifies lg2's error to about 2^-15.5 relative.
 
-Where the hardware may visibly differ from the interpreter:
+A mismatch beyond the tolerance is accepted only if one row of this table
+explains it: the tests re-run the simulator with that one behaviour
+switched to the interpreter's and require a match (`test_nv50.c`
+`classify`, `test_nv50_fixtures.c`). All 160 fixtures match without any
+of them; of 100000 random IR programs 99738 match outright and every
+other one is explained by these rows.
 
-| Case | Interpreter | Backend / hardware model |
-| --- | --- | --- |
-| NaN through the ps 1.x range clamp | 0 | -range (max/min return the non-NaN operand) |
-| NaN through sat | 0 | 0 if add/mad.sat flush NaN as PTX defines .sat (assumed) |
-| -0 through sat | +0 | +0 (assumed) |
-| perspective-interpolated inputs | exact | interp(A/w) * w, a few ulp |
-| projected texture coordinates | x / w | x * rcp(w): point sampling exactly on a texel edge may pick the neighbour |
-| lit with y = +inf and w = 0 | 1 | NaN |
-| logp of NaN | NaN | .x = 128 |
-| denormal inputs to logp / anything | exact | NV50 flushes f32 denormals (assumed, not modelled) |
-| expp.x / ex2 input | exact | quantised to 7.23 fixed point by preex2 |
-| sincos outside [-pi, pi] (D3D's allowed range) | exact | presin range reduction, error grows |
-| cube lookup with a zero or infinite direction, projected w = 0 | sampler's choice | undefined |
-| min/max of -0 and +0 | libm | sign unspecified |
-| mova of NaN | 0 | 0 (cvt to s32 of NaN, assumed) |
-| relative read with index <= -4096 or >= 4096 | 0 | aliases another constant |
+| Case | Interpreter | G92 (model) | Source |
+| --- | --- | --- | --- |
+| 0 * inf, 0 * NaN in mul / mad (e.g. nrm of a zero vector, projection with w = 0) | NaN | +0 with `MUL_ZERO_WINS` | rnndb ISA_FLAGS; nvhw `fp32_mul` / `fp32_mad` `FP_ZERO_WINS` (mad with zero-wins is not covered by hwtest: "XXX wtf?") |
+| NaN through sat | 0 | NaN (stays NaN) | `g80_fp.cc` line 208 (`fnz` false below chipset 0xa0), `fp.c` `fp32_sat` |
+| NaN through the ps 1.x range clamp | 0 | -range (max / min return the non-NaN operand) | `fp.c` `fp32_minmax` |
+| -0 through sat | +0 | +0 | `fp32_sat` |
+| mad | product rounded, then the sum | product truncated toward zero, then the sum rounded: up to 1 ulp | `fp.c` `fp32_mad` (`shr64(res, 24, fc ? FP_RZ : rm)`) |
+| min / max of -0 and +0 | first operand (glibc) | max gives +0, min gives -0 ("different signs, pick the positive one" for max) | `fp32_minmax` |
+| denormal inputs and results | kept | flushed to 0 by every float op | `FP_FTZ` in every float op `g80_fp.cc` checks |
+| rcp, rsqrt, lg2, ex2, sin, cos | libm | the approximations above; a comparison, floor, texel choice or kill on such a result can flip | nvhw `sfu.c` |
+| ex2 / expp input | exact | quantised to 7.23 fixed point; magnitude >= 128 gives inf / 0 | `sfu_pre` |
+| sincos outside [-pi, pi] (D3D's allowed range) | exact | fixed-point range reduction, error grows with the magnitude | `sfu_pre` |
+| perspective-interpolated inputs | exact | interp(A/w) * w | |
+| projected texture coordinates | x / w | x * rcp(w): point sampling exactly on a texel edge may pick the neighbour | |
+| logp of NaN | NaN | .x = 128 | backend expansion |
+| mova of NaN | 0 | 0 | `fp32_to_u64` (NaN -> 0) |
+| cube lookup with a zero or infinite direction | sampler's choice | undefined | |
+| relative read with index <= -4096 or >= 4096 | 0 | aliases another constant | 16-bit addressing |
 
 ## 6. Validation
 
-- `make test` runs `test_nv50_fixtures` (all 156 non-error shader
+- `make test` runs `test_nv50_fixtures` (all 160 non-error shader
   fixtures: parser -> interpreter vs parser -> backend -> simulator, and
   the fixtures' hand-derived expectations) and `test_nv50` (key programs
-  against reviewed listings, ops outside sm1, 3000 random IR programs,
-  linkage, API).
+  against reviewed listings including the exit-nop ending, ops outside
+  sm1, 3000 random IR programs, linkage, API).
 - `make shader-hw-check` disassembles every program those tests emit with
   envydis `-m g80 -V g84 -O vp|fp` (G92 is g80.c's "G84:G200" variant):
   no unknown bits allowed; assembles the text back with envyas (with
@@ -222,9 +260,10 @@ Where the hardware may visibly differ from the interpreter:
   in `shader/tests/nv50/` line for line. `UPDATE=1` rewrites the listings
   (review the diff).
 - The simulator (`sim/`) decodes with g80.c's tables and fields, copied
-  with line numbers, independently of `isa.h`. Its model assumptions are
-  marked ASSUMPTION in `sim.c` and are the uncertain points of sections 4
-  and 5.
+  with line numbers, independently of `isa.h`, and computes with the
+  nvhw models (section 5). Its remaining model assumptions (exit on a
+  skipped instruction, `ld c[]` bounds, cube normalisation) are marked
+  ASSUMPTION in `sim.c`.
 
 ## 7. Extending to sm2 / sm3
 
@@ -237,6 +276,13 @@ Where the hardware may visibly differ from the interpreter:
   instructions; `set` to `$cN` already exists.
 - Derivatives (`dsx`/`dsy`): `quadop` (Mesa `emitQUADOP`); implicit-LOD
   texturing inside divergent flow needs Mesa's quadon/quadpop handling.
+- `texbias` / `texlod` (sm2 `texldb`, sm3 `texldl`) need the bias / LOD to
+  be the same for the four pixels of a quad ("bias needs to be same for
+  everything, or else", g80.c ~1453 and ~1457); Mesa's `handleTXB` /
+  `handleTXL` split the quad into groups by value and run the texture op
+  once per group. The backend emits them directly today, which is only
+  correct for quad-uniform bias / LOD; implement the split before
+  accepting `texldb` / `texldl`.
 - More than one colour output, VPOS / VFACE inputs, relative input /
   output addressing (sm3), vertex texture fetch (`texlod` in VPs).
 - The 64-register immediate-form limit does not apply: only long forms
