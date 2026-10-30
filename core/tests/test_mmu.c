@@ -22,14 +22,15 @@ static void test_pde(void)
 
     /* no page table: nouveau writes 0xdeadcafe00000000 (vmmnv50.c
      * nv50_vmm_pde); rnndb: PT_TYPE 0 = NOT_PRESENT */
-    CHECK_EQ(nv50_vm_pde(NULL), 0xdeadcafe00000000ull);
-    CHECK_EQ(nv50_vm_pde(NULL) & NV_G80_PDE_PT_TYPE__MASK, NV_G80_PDE_PT_TYPE_NOT_PRESENT);
+    CHECK_EQ(nv50_vm_pde(NULL, &pde), NV50_OK);
+    CHECK_EQ(pde, 0xdeadcafe00000000ull);
+    CHECK_EQ(pde & NV_G80_PDE_PT_TYPE__MASK, NV_G80_PDE_PT_TYPE_NOT_PRESENT);
 
     memset(&pgt, 0, sizeof pgt);
     pgt.shift = 12;
     pgt.pt.addr = 0x3de0000;
     pgt.pt.size = 0x100000;   /* 0x20000 PTEs */
-    pde = nv50_vm_pde(&pgt);
+    CHECK_EQ(nv50_vm_pde(&pgt, &pde), NV50_OK);
     CHECK_EQ(pde & NV_G80_PDE_PT_TYPE__MASK, NV_G80_PDE_PT_TYPE_4K);
     CHECK_EQ(pde & NV_G80_PDE_TARGET__MASK, NV_G80_PDE_TARGET_VRAM);
     CHECK_EQ(pde & NV_G80_PDE_PT_SIZE__MASK, NV_G80_PDE_PT_SIZE_FULL);
@@ -40,16 +41,32 @@ static void test_pde(void)
     /* nouveau's smaller small-page tables: 0x40000 bytes = 0x8000 PTEs =
      * 128 MiB of VA, which rnndb calls PT_SIZE_128M */
     pgt.pt.size = 0x40000;
-    CHECK_EQ(nv50_vm_pde(&pgt) & NV_G80_PDE_PT_SIZE__MASK, NV_G80_PDE_PT_SIZE_128M);
+    CHECK_EQ(nv50_vm_pde(&pgt, &pde), NV50_OK);
+    CHECK_EQ(pde & NV_G80_PDE_PT_SIZE__MASK, NV_G80_PDE_PT_SIZE_128M);
     pgt.pt.size = 0x20000;
-    CHECK_EQ(nv50_vm_pde(&pgt) & NV_G80_PDE_PT_SIZE__MASK, NV_G80_PDE_PT_SIZE_64M);
+    CHECK_EQ(nv50_vm_pde(&pgt, &pde), NV50_OK);
+    CHECK_EQ(pde & NV_G80_PDE_PT_SIZE__MASK, NV_G80_PDE_PT_SIZE_64M);
     pgt.pt.size = 0x10000;
-    CHECK_EQ(nv50_vm_pde(&pgt) & NV_G80_PDE_PT_SIZE__MASK, NV_G80_PDE_PT_SIZE_32M);
+    CHECK_EQ(nv50_vm_pde(&pgt, &pde), NV50_OK);
+    CHECK_EQ(pde & NV_G80_PDE_PT_SIZE__MASK, NV_G80_PDE_PT_SIZE_32M);
+    /* any other size: nouveau WARN_ONs and writes nothing (vmmnv50.c
+     * nv50_vmm_pde); we log and fail instead of encoding 32M */
+    pgt.pt.size = 0x8000;
+    pde = 0x1111;
+    fake_log_quiet(1);
+    CHECK_EQ(nv50_vm_pde(&pgt, &pde), NV50_ERR_INVAL);
+    fake_log_quiet(0);
+    CHECK_EQ(pde, 0x1111);
+    pgt.shift = 14;
+    pgt.pt.size = 0x10000;
+    fake_log_quiet(1);
+    CHECK_EQ(nv50_vm_pde(&pgt, &pde), NV50_ERR_INVAL);
+    fake_log_quiet(0);
 
     pgt.shift = 16;
     pgt.pt.size = 0x10000;
     pgt.pt.addr = 0x1234567000ull;   /* 40-bit address: bits 39:32 go to word 1 */
-    pde = nv50_vm_pde(&pgt);
+    CHECK_EQ(nv50_vm_pde(&pgt, &pde), NV50_OK);
     CHECK_EQ(pde & NV_G80_PDE_PT_TYPE__MASK, NV_G80_PDE_PT_TYPE_64K);
     CHECK_EQ(pde & NV_G80_PDE_ADDRESS__MASK, 0x1234567000ull);
     CHECK_EQ(pde >> 32, 0x12);
@@ -169,11 +186,34 @@ static void test_map(void)
     flushes = fake_reg_writes(NV_PFB_MMU_TLB_FLUSH);
     {
         u64 off;
-        CHECK(nv50_bar1_map(&core, 0x800000, 0x3000, &off) == NV50_OK);
+        CHECK(nv50_bar1_map(&core, 0x800000, 0x3000, 0, &off) == NV50_OK);
         CHECK(off >= core.bar1_ident);
         CHECK(fake_reg_writes(NV_PFB_MMU_TLB_FLUSH) > flushes);
         CHECK_EQ(fake_reg(NV_PFB_MMU_TLB_FLUSH), (NV_G80_VM_ENGINE_BAR << 16) | 1);
         nv50_bar1_unmap(&core, off, 0x3000);
+    }
+    /* BAR1 PTEs carry the BO's storage type, as nouveau_ttm_io_mem_reserve
+     * passes mem->kind to the BAR1 mapping */
+    {
+        u64 off;
+        struct nv50_vm_pgt *bp;
+        CHECK(nv50_bar1_map(&core, 0x800000, 0x1000, 0x70, &off) == NV50_OK);
+        bp = &core.bar1_vm.pgt[(off >> 29) - core.bar1_vm.pde_first];
+        CHECK_EQ((vram64(bp->pt.addr + ((off & 0x1fffffff) >> 12) * 8) >> 40) & 0x7f, 0x70);
+        nv50_bar1_unmap(&core, off, 0x1000);
+    }
+    /* tiled kinds are refused for BOs until the VRAM heap separates
+     * bank-swizzle types (bo.c, docs/hw/bringup.md "Known gaps") */
+    {
+        struct nv50_bo_alloc_in in;
+        struct nv50_bo_alloc_out out;
+        memset(&in, 0, sizeof in);
+        in.size = 0x10000;
+        in.domain = NV50_BO_DOMAIN_VRAM;
+        in.memtype = 0x70;
+        CHECK_EQ(nv50_bo_alloc(&core, &in, 0, &out), NV50_ERR_UNSUPP);
+        in.memtype = 0;
+        CHECK_EQ(nv50_bo_alloc(&core, &in, 0, &out), NV50_OK);
     }
     /* no GR context yet: nouveau's engref would flush nothing here; we
      * flush VM engine 5 (PFIFO) for the channel VM (mmu.c nv50_vm_flush) */

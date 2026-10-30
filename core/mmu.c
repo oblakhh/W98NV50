@@ -62,26 +62,34 @@ nv_bool nv50_mmu_kind_valid(u32 kind)
 }
 
 /* mmu/vmmnv50.c nv50_vmm_pde */
-u64 nv50_vm_pde(const struct nv50_vm_pgt *pgt)
+int nv50_vm_pde(const struct nv50_vm_pgt *pgt, u64 *pdata)
 {
     u64 data = 0xdeadcafe00000000ull;
     if (pgt && pgt->shift) {
         switch (pgt->shift) {
         case 16: data = 0x00000001; break;
-        default:
+        case 12:
             data = 0x00000003;
             switch (pgt->pt.size) {
             case 0x100000: data |= 0x00000000; break;
             case 0x040000: data |= 0x00000020; break;
             case 0x020000: data |= 0x00000040; break;
-            default:       data |= 0x00000060; break;   /* 0x010000 */
+            case 0x010000: data |= 0x00000060; break;
+            default:
+                /* nouveau: WARN_ON(1); return false */
+                os_err("mmu: small-page table of unexpected size %llx", (unsigned long long)pgt->pt.size);
+                return NV50_ERR_INVAL;
             }
             break;
+        default:
+            os_err("mmu: page table with unexpected page shift %u", pgt->shift);
+            return NV50_ERR_INVAL;
         }
         data |= 0x00000000;   /* NVKM_MEM_TARGET_VRAM: page tables live in instance memory */
         data |= pgt->pt.addr;
     }
-    return data;
+    *pdata = data;
+    return NV50_OK;
 }
 
 /* The "type" part of a PTE, mmu/vmmnv50.c nv50_vmm_valid():
@@ -127,13 +135,17 @@ void nv50_vm_del(struct nv50_core *c, struct nv50_vm *vm)
 int nv50_vm_join(struct nv50_core *c, struct nv50_vm *vm, const struct nv50_gpuobj *inst)
 {
     u32 pdei;
+    u64 data;
+    int r = NV50_OK;
     if (vm->njoin >= NV50_VM_MAX_JOIN) return NV50_ERR_NOMEM;
     vm->join[vm->njoin++] = inst->addr;
     NV_SRC("subdev/mmu/vmmnv50.c:360 nv50_vmm_join");
-    for (pdei = 0; pdei < vm->pde_count; pdei++)
-        nv50_wo64(c, inst, NV50_VMM_PD_OFFSET + (vm->pde_first + pdei) * 8, nv50_vm_pde(&vm->pgt[pdei]));
+    for (pdei = 0; pdei < vm->pde_count; pdei++) {
+        if ((r = nv50_vm_pde(&vm->pgt[pdei], &data)) != NV50_OK) break;   /* ret = -EINVAL; break */
+        nv50_wo64(c, inst, NV50_VMM_PD_OFFSET + (vm->pde_first + pdei) * 8, data);
+    }
     nv50_instmem_done(c);
-    return NV50_OK;
+    return r;
 }
 
 /* mmu/vmmnv50.c nv50_vmm_part */
@@ -156,9 +168,12 @@ void nv50_vm_part(struct nv50_core *c, struct nv50_vm *vm, const struct nv50_gpu
  *
  * Divergence (ours, docs/hw/bringup.md "TLB flushes"): for the shared
  * channel VM we also flush VM engine 5 (PFIFO: pushbuffer and IB reads,
- * envytools g80-vm.rst) on every change, and keep flushing GR after its
- * last context is gone. nouveau flushes only engines with an engine
- * context (engref), so a VA freed and reused for a new pushbuffer can be
+ * envytools g80-vm.rst) on every change. GR is flushed only while it holds
+ * a context on the VM (engref), as nouveau does; changes made while it has
+ * none are remembered (gr_tlb_stale) and GR's TLB is flushed once when the
+ * next GR context is created on the VM (gr.c grctx_new, ours: nouveau does
+ * not, and whether a context load invalidates GR's TLB on the card is an
+ * open question). nouveau flushes only engines with an engine context, so a VA freed and reused for a new pushbuffer can be
  * translated through PFIFO's stale TLB entry; simgpu, which keeps per-engine
  * TLBs stale until flushed as g80-vm.rst describes, shows exactly that
  * (core/tests/sim/test_sim_bringup.c "VA reuse"). Whether the card also
@@ -177,8 +192,10 @@ void nv50_vm_flush(struct nv50_core *c, struct nv50_vm *vm)
 {
     if (vm->engref_bar)
         flush_engine(c, vm, NV_G80_VM_ENGINE_BAR, "subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR");
-    if (vm->engref_gr || vm->gr_used)
+    if (vm->engref_gr)
         nv50_gr_tlb_flush(c);
+    else
+        vm->gr_tlb_stale = NV_TRUE;   /* flushed when GR next gets a context (gr.c grctx_new) */
     if (vm->chan_vm)
         flush_engine(c, vm, NV_G80_VM_ENGINE_PFIFO, "subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)");
 }
@@ -190,6 +207,7 @@ void nv50_vm_flush(struct nv50_core *c, struct nv50_vm *vm)
 static int ref_pt(struct nv50_core *c, struct nv50_vm *vm, u32 pdei, u32 shift, int *wrote)
 {
     struct nv50_vm_pgt *pgt = &vm->pgt[pdei - vm->pde_first];
+    u64 data;
     u32 i;
     int r;
 
@@ -201,13 +219,19 @@ static int ref_pt(struct nv50_core *c, struct nv50_vm *vm, u32 pdei, u32 shift, 
     r = nv50_gpuobj_new(c, pt_size(shift), 0x1000, NV_TRUE, NULL, &pgt->pt);
     if (r) return r;
     pgt->shift = shift;
-    /* mmu/vmmnv50.c nv50_vmm_pgd_pde: one kmap/wo64/done per joined block */
+    /* mmu/vmmnv50.c nv50_vmm_pgd_pde: if nv50_vmm_pde fails nothing is
+     * written; then one kmap/wo64/done per joined block */
+    if ((r = nv50_vm_pde(pgt, &data)) != NV50_OK) {
+        nv50_gpuobj_del(c, &pgt->pt);
+        pgt->shift = 0;
+        return r;
+    }
     for (i = 0; i < vm->njoin; i++) {
         struct nv50_gpuobj inst;
         os_memset(&inst, 0, sizeof inst);
         inst.addr = vm->join[i];
         NV_SRC("subdev/mmu/vmmnv50.c:156 nv50_vmm_pgd_pde");
-        nv50_wo64(c, &inst, NV50_VMM_PD_OFFSET + pdei * 8, nv50_vm_pde(pgt));
+        nv50_wo64(c, &inst, NV50_VMM_PD_OFFSET + pdei * 8, data);
         nv50_instmem_done(c);
     }
     *wrote = 1;

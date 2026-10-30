@@ -1388,6 +1388,15 @@ W3 004bd0a4 00000011 x8 # engine/gr/ctxnv50.c:788-789 nv50_grctx_fill via cp_ctx
 W3 004bd0e4 00000001 x8 # engine/gr/ctxnv50.c:788-789 nv50_grctx_fill via cp_ctx/dd_emit (gr_ctxprog.c nv92_ctxvals)
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
+R0 00400500 00010001 # engine/gr/g84.c:128 g84_gr_tlb_flush
+W0 00400500 00010000 # engine/gr/g84.c:128 g84_gr_tlb_flush
+R0 00400380 00000000 # engine/gr/g84.c:134 g84_gr_tlb_flush
+R0 00400384 00000000 # engine/gr/g84.c:139 g84_gr_tlb_flush
+R0 00400388 00000000 # engine/gr/g84.c:144 g84_gr_tlb_flush
+W0 00100c80 00000001 # engine/gr/g84.c:167 g84_gr_tlb_flush
+R0 00100c80 00000000 # engine/gr/g84.c:169 g84_gr_tlb_flush
+R0 00400500 00010000 # engine/gr/g84.c:172 g84_gr_tlb_flush
+W0 00400500 00010001 # engine/gr/g84.c:172 g84_gr_tlb_flush
 W3 004c3360 00005039 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
 W3 004c3364 00000000 x3 # engine/gr/nv50.c:50-53 nv50_gr_object_bind
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush

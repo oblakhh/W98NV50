@@ -106,7 +106,7 @@ struct nv50_vm {                /* nvkm_vmm for NV50: PD embedded in each joined
     u64 join[NV50_VM_MAX_JOIN]; /* VRAM addresses of joined instance blocks */
     u32 njoin;
     u32 engref_gr, engref_bar;  /* nvkm_vmm.engref for the engines nv50_vmm_flush knows */
-    nv_bool gr_used;            /* ours: GR has had a context on this VM (mmu.c nv50_vm_flush) */
+    nv_bool gr_tlb_stale;       /* ours: changed while GR had no context (mmu.c nv50_vm_flush) */
     nv_bool chan_vm;            /* ours: the shared channel VM, PFIFO reads through it */
 };
 
@@ -228,7 +228,7 @@ int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr 
 void nv50_core_fini(struct nv50_core *c);           /* channels, BOs, VMs, heaps */
 int  nv50_bar_init(struct nv50_core *c);
 void nv50_bar_flush(struct nv50_core *c);           /* g84_bar_flush */
-int  nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u64 *bar1_off);
+int  nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u32 kind, u64 *bar1_off);
 void nv50_bar1_unmap(struct nv50_core *c, u64 bar1_off, u64 size);
 void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out);
 
@@ -258,7 +258,7 @@ int  nv50_vm_map_dma(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size,
                      u64 bus, const struct nv50_vm_map *map);
 void nv50_vm_unmap(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size, u32 shift);
 void nv50_vm_flush(struct nv50_core *c, struct nv50_vm *vm);
-u64  nv50_vm_pde(const struct nv50_vm_pgt *pgt);
+int  nv50_vm_pde(const struct nv50_vm_pgt *pgt, u64 *pdata);   /* NV50_ERR_INVAL for an unexpected table */
 u64  nv50_vm_pte(u64 addr, const struct nv50_vm_map *map, u32 log2blk);
 nv_bool nv50_mmu_kind_valid(u32 kind);
 int  nv50_mmu_init(struct nv50_core *c);

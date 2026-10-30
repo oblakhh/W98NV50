@@ -173,8 +173,13 @@ static int grctx_new(struct nv50_core *c, struct nv50_chan *ch)
         nv50_wo32(c, &ch->grctx, nv92_ctxvals[i].off, nv92_ctxvals[i].val);
     nv50_instmem_done(c);
     ch->has_grctx = NV_TRUE;
-    c->vm.engref_gr++;   /* cgrp.c: atomic_inc(&vctx->vmm->engref[GR]) */
-    c->vm.gr_used = NV_TRUE;
+    if (c->vm.engref_gr++ == 0 && c->vm.gr_tlb_stale) {   /* cgrp.c: atomic_inc(&vctx->vmm->engref[GR]) */
+        /* ours (mmu.c nv50_vm_flush): the VM changed while GR held no
+         * context on it and so was not flushed; GR may still hold the old
+         * translations (a freed and reused VA, simgpu VA reuse test) */
+        nv50_gr_tlb_flush(c);
+        c->vm.gr_tlb_stale = NV_FALSE;
+    }
     return NV50_OK;
 }
 

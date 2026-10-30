@@ -174,9 +174,10 @@ static void test_channel(void)
     /* page directory in the instance block at 0x200 (g84), every PDE of
      * the shared VM; the IB's PDE points at a small-page table */
     {
-        u64 pde = vram64(ch->inst.addr + 0x200 + (out.ib_gpu >> 29) * 8);
+        u64 pde = vram64(ch->inst.addr + 0x200 + (out.ib_gpu >> 29) * 8), want = 0;
         CHECK_EQ(pde & NV_G80_PDE_PT_TYPE__MASK, NV_G80_PDE_PT_TYPE_4K);
-        CHECK_EQ(pde, nv50_vm_pde(&core.vm.pgt[out.ib_gpu >> 29]));
+        CHECK_EQ(nv50_vm_pde(&core.vm.pgt[out.ib_gpu >> 29], &want), NV50_OK);
+        CHECK_EQ(pde, want);
         CHECK_EQ(vram64(ch->inst.addr + 0x200 + 0x7ff * 8), 0xdeadcafe00000000ull);
     }
 

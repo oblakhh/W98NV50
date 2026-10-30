@@ -65,6 +65,14 @@ int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 ow
     if (in->align & (in->align - 1)) return NV50_ERR_INVAL;
     if (!nv50_mmu_kind_valid(in->memtype)) return NV50_ERR_INVAL;
     if (in->domain == NV50_BO_DOMAIN_SYSMEM && in->memtype) return NV50_ERR_INVAL;
+    if (in->memtype) {
+        /* Tiled/compressed kinds need the VRAM heap split by bank-swizzle
+         * type (fb/ramnv50.c nv50_ram_ctor + nvkm_mm node types,
+         * mmu/vmmnv50.c nv50_vmm_valid); not implemented, see
+         * docs/hw/bringup.md "Known gaps". Linear only until then. */
+        os_err("bo: memtype %02x refused: VRAM heap has no bank-swizzle type separation yet", in->memtype);
+        return NV50_ERR_UNSUPP;
+    }
     if (!c->vram_ready) return NV50_ERR_HW;
     nv50_bo_reap(c);
 
@@ -108,7 +116,7 @@ int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 ow
     }
     if (in->domain == NV50_BO_DOMAIN_VRAM && (in->flags & NV50_BO_FLAG_CPU_MAP)) {
         if (c->bar_ready) {
-            r = nv50_bar1_map(c, b->vram_offset, b->size, &b->bar1_off);
+            r = nv50_bar1_map(c, b->vram_offset, b->size, b->memtype, &b->bar1_off);
             if (r) { bo_release(c, b); return r; }
             b->cpu = (void *)(c->bar1.cpu + b->bar1_off);
         } else if (b->vram_offset + b->size <= c->bar1.size) {

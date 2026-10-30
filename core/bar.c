@@ -263,8 +263,11 @@ int nv50_bar_init(struct nv50_core *c)
     return NV50_OK;
 }
 
-/* A VRAM range made CPU-visible through BAR1 page tables (4 KiB pages). */
-int nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u64 *bar1_off)
+/* A VRAM range made CPU-visible through BAR1 page tables (4 KiB pages),
+ * with the BO's storage type: nouveau_bo.c nouveau_ttm_io_mem_reserve
+ * passes args.nv50.kind = mem->kind to the BAR1 mapping (line 1310), as
+ * nouveau_mem.c nouveau_mem_map does for the GPU VM. */
+int nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u32 kind, u64 *bar1_off)
 {
     struct nv50_vm_map map;
     u64 at;
@@ -275,6 +278,7 @@ int nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u64 *bar1_off)
     if ((r = vram_alloc(&c->bar1_va, size, 4096, &at)) != NV50_OK) return r;
     os_memset(&map, 0, sizeof map);
     map.shift = 12;
+    map.kind = kind;
     if ((r = nv50_vm_get(c, &c->bar1_vm, at, size, 12)) == NV50_OK)
         r = nv50_vm_map_vram(c, &c->bar1_vm, at, size, vram, &map);
     if (r) {
