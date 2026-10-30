@@ -92,6 +92,9 @@ int nv50_core_init(struct nv50_core *c)
 {
     int r;
 
+    /* ours: chipset and 0x1540 gate before the first write (gr.c) */
+    if ((r = nv50_core_check(c)) != NV50_OK) return r;
+
     /* nvkm_device_init -> nvkm_device_fini(POWEROFF): every subdev's fini
      * ends in nvkm_mc_reset (core/subdev.c nvkm_subdev_fini), reverse
      * layout order, so GR before FIFO (mc/g84.c g84_mc_reset masks). */

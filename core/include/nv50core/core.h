@@ -217,6 +217,7 @@ struct nv50_core {
     struct nv50_chan chans[NV50_MAX_CHANNELS];
 
     nv_bool debug;
+    nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
     nv_bool have_irq;
     nv_bool vram_ready, instmem_ready, mmu_ready, bar_ready, fifo_ready, gr_ready;
 };
@@ -224,7 +225,8 @@ struct nv50_core {
 /* bar.c */
 int  nv50_core_open(struct nv50_core *c);
 void nv50_core_close(struct nv50_core *c);
-int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr */
+int  nv50_core_check(struct nv50_core *c);          /* chipset/0x1540 gate, reads only (gr.c) */
+int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr, gate first */
 void nv50_core_fini(struct nv50_core *c);           /* channels, BOs, VMs, heaps */
 int  nv50_bar_init(struct nv50_core *c);
 void nv50_bar_flush(struct nv50_core *c);           /* g84_bar_flush */

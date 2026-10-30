@@ -284,6 +284,36 @@ static void test_refuse_units(void)
     CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), 0);   /* refused before touching PGRAPH */
     CHECK_EQ(fake_reg_writes(NV_PGRAPH_DEBUG_3), 0);
     nv50_core_close(&core);
+
+    /* nv50_core_init checks before its first write: nothing at all is
+     * written to the card (no MC reset) */
+    fake_configure(&cfg);
+    CHECK(nv50_core_open(&core) == NV50_OK);
+    CHECK(nv50_core_init(&core) == NV50_ERR_HW);
+    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 0);
+    nv50_core_close(&core);
+
+    /* a different chipset is refused the same way */
+    cfg.units = 0;
+    cfg.boot0 = 0x094a00a1;   /* chipset 0x94 (test value) */
+    fake_configure(&cfg);
+    CHECK(nv50_core_open(&core) == NV50_OK);
+    CHECK(nv50_core_init(&core) == NV50_ERR_HW);
+    CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
+    nv50_core_close(&core);
+
+    /* --force: init goes on up to PGRAPH, which still refuses */
+    cfg.boot0 = 0;
+    cfg.units = 0x030f007f;
+    fake_configure(&cfg);
+    CHECK(nv50_core_open(&core) == NV50_OK);
+    core.force_init = NV_TRUE;
+    CHECK(nv50_core_init(&core) == NV50_ERR_HW);
+    CHECK(fake_reg_writes(NV_PMC_ENABLE) > 0);
+    CHECK(core.fifo_ready);
+    CHECK_EQ(fake_reg_writes(NV_PGRAPH_CTXCTL_DATA), 0);
+    nv50_core_close(&core);
 }
 
 int main(void)

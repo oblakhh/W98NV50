@@ -15,6 +15,12 @@
  *
  * The phase-1 commands are ports of nouveau's bring-up, from source and
  * unverified on hardware; run them per docs/hw/bringup.md, not blind.
+ *
+ * --force (anywhere on the command line): init and the tests normally
+ * refuse, before writing anything, unless the card is chipset 0x92 with a
+ * 0x1540 unit mask the committed context program accepts
+ * (nv50_core_check). --force logs the mismatch and brings up MC, FB, MMU,
+ * BARs and PFIFO anyway; PGRAPH init still refuses.
  * NV50_DEBUG=1 turns on debug logging.
  */
 #include "nv50core/core.h"
@@ -136,9 +142,14 @@ static int cmd_vram_test(void)
 
 int main(int argc, char **argv)
 {
-    int r;
+    int r, i, j, force = 0;
+    for (i = j = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--force")) force = 1;
+        else argv[j++] = argv[i];
+    }
+    argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -146,6 +157,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "core open failed (%d)\n", r);
         return 1;
     }
+    core.force_init = force ? NV_TRUE : NV_FALSE;
     if      (!strcmp(argv[1], "info"))      r = cmd_info();
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);

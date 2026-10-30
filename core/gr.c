@@ -34,6 +34,43 @@
 /* ---------------------------------------------------------------- init */
 
 /* gr/nv50.c nv50_gr_init */
+/* Ours: is this the card the committed context program (and so the
+ * rest of the port) was made for? Chipset 0x92 and a 0x1540 unit mask
+ * nv92_ctxprog_units_ok() accepts (docs/hw/ctxprog.md). Only reads. */
+static int card_check(struct nv50_core *c, u32 *units)
+{
+    NV_SRC("engine/gr/nv50.c:696 nv50_gr_init (ours: read first, for the ctxprog check)");
+    *units = nv_rd32(c, NV92_CTXPROG_UNITS_REG);
+    if (c->chipset != NV92_CTXPROG_CHIPSET) {
+        os_err("gr: chipset NV%x, the committed context program is for NV%x",
+               c->chipset, NV92_CTXPROG_CHIPSET);
+        return NV50_ERR_HW;
+    }
+    if (!nv92_ctxprog_units_ok(*units)) {
+        os_err("gr: 0x1540 = %08x, the committed context program was generated for %08x (mask %08x)",
+               *units, NV92_CTXPROG_UNITS_1540, NV92_CTXPROG_UNITS_MASK);
+        os_err("gr: regenerate with UNITS=%08x tools/gen/extract-ctxprog.sh, do not patch", *units);
+        return NV50_ERR_HW;
+    }
+    return NV50_OK;
+}
+
+/* The gate at the top of nv50_core_init, before anything is written to
+ * the card (no MC reset, no PFIFO/PGRAPH writes on a card the tables are
+ * not for). c->force_init (nv50tool --force) logs the mismatch and lets
+ * init go on; nv50_gr_init repeats the check and still refuses PGRAPH. */
+int nv50_core_check(struct nv50_core *c)
+{
+    u32 units;
+    if (card_check(c, &units) == NV50_OK) return NV50_OK;
+    if (!c->force_init) {
+        os_err("init: refusing to touch the card (nothing written); --force overrides up to PGRAPH");
+        return NV50_ERR_HW;
+    }
+    os_warn("init: forced past the card check; PGRAPH init will still refuse");
+    return NV50_OK;
+}
+
 int nv50_gr_init(struct nv50_core *c)
 {
     u32 units, i;
@@ -41,18 +78,8 @@ int nv50_gr_init(struct nv50_core *c)
     if (!c->fifo_ready) return NV50_ERR_HW;
     /* Ours, before touching PGRAPH: the committed program is only valid
      * for the unit mask it was generated with (docs/hw/ctxprog.md). */
-    NV_SRC("engine/gr/nv50.c:696 nv50_gr_init (ours: read first, for the ctxprog check)");
-    units = nv_rd32(c, NV92_CTXPROG_UNITS_REG);
-    if (c->chipset != NV92_CTXPROG_CHIPSET) {
-        os_err("gr: chipset NV%x, the committed context program is for NV%x; refusing PGRAPH init",
-               c->chipset, NV92_CTXPROG_CHIPSET);
-        return NV50_ERR_HW;
-    }
-    if (!nv92_ctxprog_units_ok(units)) {
-        os_err("gr: 0x1540 = %08x, the committed context program was generated for %08x (mask %08x)",
-               units, NV92_CTXPROG_UNITS_1540, NV92_CTXPROG_UNITS_MASK);
-        os_err("gr: REFUSING PGRAPH init: regenerate with UNITS=%08x tools/gen/extract-ctxprog.sh, do not patch",
-               units);
+    if (card_check(c, &units) != NV50_OK) {
+        os_err("gr: REFUSING PGRAPH init");
         return NV50_ERR_HW;
     }
     c->units = units;

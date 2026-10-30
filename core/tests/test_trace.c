@@ -61,7 +61,8 @@ int main(void)
     check(nv50_core_open(&core), "nv50_core_open");
 
     /* nv50_core_init, step by step */
-    f = open_step("01-core-early", "nvkm_device_init up to the BAR: PMC resets, intr rearm, mc, fb, vram/instmem/mmu setup");
+    f = open_step("01-core-early", "card check (reads only), then nvkm_device_init up to the BAR: PMC resets, intr rearm, mc, fb, vram/instmem/mmu setup");
+    check(nv50_core_check(&core), "core_check");
     nv50_mc_reset(&core, NV_PMC_ENABLE_PGRAPH | NV_PMC_ENABLE_PGRAPH_CHSW);
     nv50_mc_reset(&core, NV_PMC_ENABLE_PFIFO);
     check(nv50_intr_init(&core), "intr_init");
