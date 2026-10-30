@@ -437,12 +437,59 @@ static void runl_remove(struct nv50_core *c, u32 id)
     c->runl_n = j;
 }
 
+/* Has PFIFO consumed everything submitted on this channel? The USER area
+ * shows the channel's pointers whether or not it is loaded (envytools
+ * dma-pusher.rst "Channel control area"); CACHE1 only when PUSH1 names it.
+ * Methods already in CACHE1 and work PGRAPH is still executing are not
+ * waited for here; the context-save kick in gr.c ectx_bind (unbind)
+ * follows. The CACHE1 method queue pointers (0x3210 PUT/0x3270 GET) are
+ * not compared: simgpu keeps them as plain storage, so after the
+ * CACHE_ERROR handler advances GET they never match again. Open item in
+ * docs/hw/bringup.md. */
+static nv_bool chan_idle(struct nv50_core *c, struct nv50_chan *ch)
+{
+    if (nv_rd32(c, NV_USER_DMA_IB_GET(ch->id)) != nv_rd32(c, NV_USER_DMA_IB_PUT(ch->id))) return NV_FALSE;
+    if (nv_rd32(c, NV_USER_DMA_DMA_GET(ch->id)) != nv_rd32(c, NV_USER_DMA_DMA_PUT(ch->id))) return NV_FALSE;
+    if ((nv_rd32(c, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID__MASK) == ch->id) {
+        if (nv_rd32(c, NV_PFIFO_CACHE1_DMA_GET) != nv_rd32(c, NV_PFIFO_CACHE1_DMA_PUT)) return NV_FALSE;
+    }
+    return NV_TRUE;
+}
+
+/* nouveau_abi16.c:182 nouveau_abi16_chan_fini -> nouveau_chan.c
+ * nouveau_channel_idle: before the channel is torn down, wait for the
+ * work already submitted on it, unless it was killed. nouveau emits a fence and waits for it; the core
+ * does not own the channel's pushbuffer, so it waits for PFIFO to have
+ * fetched every IB entry and pushbuffer word and drained CACHE1 instead
+ * (ours). Rule 7: bounded, and the hang state is logged on timeout. While
+ * the core lock is held the IRQ thread cannot run, so interrupts are
+ * serviced from here (a trap may be what the channel is stuck on). */
+static int chan_drain(struct nv50_core *c, struct nv50_chan *ch)
+{
+    u64 limit = os_time_us() + (u64)NV50_CHAN_MSEC * 1000ull;
+
+    NV_SRC("ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)");
+    for (;;) {
+        if (ch->errored) return NV50_ERR_HW;
+        if (chan_idle(c, ch)) return NV50_OK;
+        if (os_time_us() >= limit) {
+            os_err("fifo: channel %u: not idle after %u ms, destroying anyway", ch->id, (u32)NV50_CHAN_MSEC);
+            nv50_dump_hang_state(c, ch->id);
+            return NV50_ERR_TIMEOUT;
+        }
+        nv50_intr(c);
+        os_sleep_us(100);
+    }
+}
+
 int nv50_chan_destroy(struct nv50_core *c, u32 chan)
 {
     struct nv50_chan *ch;
 
     if (chan == 0 || chan >= NV50_MAX_CHANNELS || !c->chans[chan].active) return NV50_ERR_INVAL;
     ch = &c->chans[chan];
+
+    if (!ch->errored) (void)chan_drain(c, ch);
 
     /* object fini: the last graphics object unbinds the PGRAPH context
      * (engine/fifo/uchan.c nvkm_uchan_object_fini_1) */

@@ -23,10 +23,14 @@ static u32 errs[32];
 
 #define CHECK(cond) do { if (!(cond)) { fails++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
+static u32 watch_reg, watch_enables;   /* writes of watch_reg with CHAN_TABLE ENABLE set */
+
 static void observer(void *ctx, const struct simgpu_event *e)
 {
     (void)ctx;
     if (e->kind == SIMGPU_EV_ERROR) errs[e->a % 32]++;
+    if (e->kind == SIMGPU_EV_MMIO_WR && watch_reg && e->a == watch_reg && (e->b & NV_PFIFO_CHAN_TABLE_ENABLE))
+        watch_enables++;
 }
 
 static int start(struct bringup_chan *bc)
@@ -128,11 +132,84 @@ static void test_m2mf_fault(void)
     stop(&bc);
 }
 
+/* Queue a fence without waiting for it (bringup_kick_wait minus the wait). */
+static u32 queue_fence(struct bringup_chan *bc)
+{
+    u32 first = bc->pb.ib_put, count, seq, cur;
+    seq = pb_fence(&bc->pb);
+    pb_kick(&bc->pb);
+    count = (bc->pb.ib_put + bc->pb.ib_entries - first) % bc->pb.ib_entries;
+    CHECK(nv50_chan_submit(&core, bc->out.chan, first, count, &cur) == NV50_OK);
+    return seq;
+}
+
+static u32 fence_vram(u64 vram_offset)
+{
+    u32 v;
+    memcpy(&v, simgpu_vram(sim_os_gpu(), NULL) + vram_offset, sizeof v);
+    return v;
+}
+
+/* Teardown with work still queued (not a fault, but the same harness):
+ * nv50_chan_destroy waits until PFIFO has consumed it (fifo.c chan_drain,
+ * nouveau_channel_idle's job), so the queued fence lands even though the
+ * model only runs when the core sleeps. */
+static void test_destroy_drains(void)
+{
+    struct bringup_chan bc;
+    u64 fence;
+    u32 seq;
+    if (start(&bc)) { CHECK(0); return; }
+    simgpu_set_autorun(sim_os_gpu(), 0);
+    fence = core.chans[bc.out.chan].fence->vram_offset;
+    seq = queue_fence(&bc);
+    CHECK(fence_vram(fence) != seq);   /* nothing ran yet */
+    CHECK(nv50_chan_destroy(&core, bc.out.chan) == NV50_OK);
+    bc.out.chan = 0;
+    printf("faults: destroy with fence %u queued: fence page reads %u after destroy\n", seq, fence_vram(fence));
+    CHECK(fence_vram(fence) == seq);
+    CHECK(strstr(logbuf, "not idle") == NULL);
+    CHECK(simgpu_error_count(sim_os_gpu()) == 0);
+    simgpu_set_autorun(sim_os_gpu(), 1);
+    stop(&bc);
+}
+
+/* An errored (killed) channel is torn down without waiting, and nothing
+ * re-enables it on the way (gr.c cctx_bind leaves it blocked, as
+ * nvkm_chan_error/nvkm_chan_allow do). */
+static void test_destroy_errored(void)
+{
+    struct bringup_chan bc;
+    u64 fence, t0;
+    u32 seq;
+    if (start(&bc)) { CHECK(0); return; }
+    simgpu_set_autorun(sim_os_gpu(), 0);
+    fence = core.chans[bc.out.chan].fence->vram_offset;
+    seq = queue_fence(&bc);
+    nv50_chan_kill(&core, bc.out.chan);
+    watch_reg = NV_PFIFO_CHAN_TABLE(bc.out.chan);
+    watch_enables = 0;
+    t0 = os_time_us();
+    CHECK(nv50_chan_destroy(&core, bc.out.chan) == NV50_OK);
+    bc.out.chan = 0;
+    printf("faults: destroy of a killed channel: %llu us, fence page %u (queued %u), %u re-enables\n",
+           (unsigned long long)(os_time_us() - t0), fence_vram(fence), seq, watch_enables);
+    CHECK(os_time_us() - t0 < 100000);   /* no drain wait */
+    CHECK(fence_vram(fence) != seq);
+    CHECK(watch_enables == 0);
+    CHECK(strstr(logbuf, "not idle") == NULL);
+    watch_reg = 0;
+    simgpu_set_autorun(sim_os_gpu(), 1);
+    stop(&bc);
+}
+
 int main(void)
 {
     test_cache_error();
     test_dma_pusher();
     test_m2mf_fault();
+    test_destroy_drains();
+    test_destroy_errored();
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("ok\n");
     return 0;

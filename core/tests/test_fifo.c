@@ -248,11 +248,24 @@ static void test_channel(void)
         CHECK_EQ(out2.chan, 2);
         CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 2);
         CHECK_EQ(core.vm.engref_gr, 2);
-        CHECK(nv50_chan_destroy(&core, out.chan) == NV50_OK);
+        /* channel 1 has IB_PUT 1 and the fake never moves IB_GET: destroy
+         * waits the full channel timeout (fifo.c chan_drain, rule 7), then
+         * tears down anyway */
+        {
+            u64 t0 = os_time_us();
+            CHECK(fake_reg(NV_USER_DMA_IB_GET(out.chan)) != fake_reg(NV_USER_DMA_IB_PUT(out.chan)));
+            CHECK(nv50_chan_destroy(&core, out.chan) == NV50_OK);
+            CHECK(os_time_us() - t0 >= 10000ull * 1000);
+        }
         CHECK_EQ(fake_reg(NV_PFIFO_CHAN_TABLE(out.chan)), 0);
         CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 1);
         CHECK_EQ(vram32(core.runl_mem.addr), out2.chan);
-        CHECK(nv50_chan_destroy(&core, out2.chan) == NV50_OK);
+        {
+            /* nothing submitted on channel 2: no wait */
+            u64 t0 = os_time_us();
+            CHECK(nv50_chan_destroy(&core, out2.chan) == NV50_OK);
+            CHECK(os_time_us() - t0 < 1000000);
+        }
         CHECK_EQ(fake_reg(NV_PFIFO_CACHE1_PLAYLIST_LEN), 0);
         CHECK_EQ(core.vm.engref_gr, 0);
         CHECK(nv50_chan_destroy(&core, out2.chan) == NV50_ERR_INVAL);

@@ -1,6 +1,11 @@
 # nvlegacy MMIO trace v1 (tools/gen/mmt2trace.py; format in its docstring)
 # step: nv50_chan_destroy
 # fake device: boot0 092a00a2, 0x1540 030f00ff, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB
+R0 00c02088 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c0208c 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02044 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00c02040 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
+R0 00003204 00000000 # ours: fifo.c chan_drain (nouveau_channel_idle waits on a fence)
 R0 00002604 8003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
 W0 00002604 0003bc32 # engine/fifo/nv50.c:52 nv50_chan_stop
 R0 00002520 00000000 # engine/fifo/g84.c:130 g84_ectx_bind
@@ -43,15 +48,6 @@ R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W3 005cf000 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
-R0 00400500 00010001 # engine/gr/g84.c:128 g84_gr_tlb_flush
-W0 00400500 00010000 # engine/gr/g84.c:128 g84_gr_tlb_flush
-R0 00400380 00000000 # engine/gr/g84.c:134 g84_gr_tlb_flush
-R0 00400384 00000000 # engine/gr/g84.c:139 g84_gr_tlb_flush
-R0 00400388 00000000 # engine/gr/g84.c:144 g84_gr_tlb_flush
-W0 00100c80 00000001 # engine/gr/g84.c:167 g84_gr_tlb_flush
-R0 00100c80 00000000 # engine/gr/g84.c:169 g84_gr_tlb_flush
-R0 00400500 00010000 # engine/gr/g84.c:172 g84_gr_tlb_flush
-W0 00400500 00010001 # engine/gr/g84.c:172 g84_gr_tlb_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005e8000 00000000 x32 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
@@ -62,15 +58,6 @@ R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 004cf000 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
-R0 00400500 00010001 # engine/gr/g84.c:128 g84_gr_tlb_flush
-W0 00400500 00010000 # engine/gr/g84.c:128 g84_gr_tlb_flush
-R0 00400380 00000000 # engine/gr/g84.c:134 g84_gr_tlb_flush
-R0 00400384 00000000 # engine/gr/g84.c:139 g84_gr_tlb_flush
-R0 00400388 00000000 # engine/gr/g84.c:144 g84_gr_tlb_flush
-W0 00100c80 00000001 # engine/gr/g84.c:167 g84_gr_tlb_flush
-R0 00100c80 00000000 # engine/gr/g84.c:169 g84_gr_tlb_flush
-R0 00400500 00010000 # engine/gr/g84.c:172 g84_gr_tlb_flush
-W0 00400500 00010001 # engine/gr/g84.c:172 g84_gr_tlb_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005e8080 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
@@ -81,15 +68,6 @@ R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 004cf008 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
-R0 00400500 00010001 # engine/gr/g84.c:128 g84_gr_tlb_flush
-W0 00400500 00010000 # engine/gr/g84.c:128 g84_gr_tlb_flush
-R0 00400380 00000000 # engine/gr/g84.c:134 g84_gr_tlb_flush
-R0 00400384 00000000 # engine/gr/g84.c:139 g84_gr_tlb_flush
-R0 00400388 00000000 # engine/gr/g84.c:144 g84_gr_tlb_flush
-W0 00100c80 00000001 # engine/gr/g84.c:167 g84_gr_tlb_flush
-R0 00100c80 00000000 # engine/gr/g84.c:169 g84_gr_tlb_flush
-R0 00400500 00010000 # engine/gr/g84.c:172 g84_gr_tlb_flush
-W0 00400500 00010001 # engine/gr/g84.c:172 g84_gr_tlb_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
 W3 005e8088 00000000 x2 # subdev/mmu/vmmnv50.c:94 nv50_vmm_pgt_unmap

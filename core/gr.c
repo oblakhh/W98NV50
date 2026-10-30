@@ -220,14 +220,18 @@ static void ectx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind)
 }
 
 /* engine/fifo/chan.c nvkm_chan_cctx_bind: block (stop), preempt (none on
- * g84), engn->bind, allow (start). */
+ * g84), engn->bind, allow (start). nvkm_chan_allow only re-enables when
+ * the block count drops to zero; nvkm_chan_error leaves an errored channel
+ * blocked, so an errored channel stays disabled here. */
 static void cctx_bind(struct nv50_core *c, struct nv50_chan *ch, nv_bool bind)
 {
     NV_SRC("engine/fifo/nv50.c:52 nv50_chan_stop");
     nv_mask(c, NV_PFIFO_CHAN_TABLE(ch->id), NV_PFIFO_CHAN_TABLE_ENABLE, 0x00000000);
     ectx_bind(c, ch, bind);
-    NV_SRC("engine/fifo/nv50.c:60 nv50_chan_start");
-    nv_mask(c, NV_PFIFO_CHAN_TABLE(ch->id), NV_PFIFO_CHAN_TABLE_ENABLE, NV_PFIFO_CHAN_TABLE_ENABLE);
+    if (!ch->errored) {
+        NV_SRC("engine/fifo/nv50.c:60 nv50_chan_start");
+        nv_mask(c, NV_PFIFO_CHAN_TABLE(ch->id), NV_PFIFO_CHAN_TABLE_ENABLE, NV_PFIFO_CHAN_TABLE_ENABLE);
+    }
 }
 
 /* gr/nv50.c nv50_gr_object_bind: 16 bytes in the channel, class then zeros. */

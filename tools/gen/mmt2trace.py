@@ -268,16 +268,22 @@ REG_RE = re.compile(r"nvkm_(?:wr32|rd32|mask)\(\s*[^,()]+(?:\([^()]*\))?[^,]*,\s
 
 
 def srccheck(nvkm, traces):
-    """Each tagged access must cite existing nouveau lines that contain an
-    access; for a BAR0 access cited on a single nvkm_wr32/rd32/mask line with
-    a literal register, the offset must equal it (or lie in the window above
-    it when the line adds an index)."""
+    """What this checks, and no more: every tagged access cites nouveau
+    lines that exist and contain a register/instance access macro; for a
+    BAR0 access cited on a single line holding a literal register, the
+    offset must equal it (or lie in the window above it when the line adds
+    an index). Values, order and instance-memory offsets are never compared.
+    Tags starting with "ours:" name core code with no nouveau counterpart
+    and are only counted."""
     nvkm = Path(nvkm)
-    bad = checked = 0
+    bad = checked = offsets = ours = 0
     cache = {}
     for t in traces:
         for it in parse_trace(Path(t).read_text()):
             if not isinstance(it, Ev) or not it.tag:
+                continue
+            if it.tag.startswith("ours:"):
+                ours += 1
                 continue
             m = TAG_RE.match(it.tag)
             if not m:
@@ -302,12 +308,15 @@ def srccheck(nvkm, traces):
             if it.sp == "0" and a == b:
                 r = REG_RE.search(text)
                 if r:
+                    offsets += 1
                     lit = int(r.group(1), 16)
                     indexed = "+" in r.group(2)
                     if not (it.off == lit or (indexed and lit <= it.off < lit + 0x20000)):
                         print(f"srccheck: {t}: {it.line()}: nouveau line has register {lit:#x}: {text.strip()[:80]!r}")
                         bad += 1
-    print(f"srccheck: {checked} tagged lines checked against {nvkm}, {bad} problems")
+    print(f"srccheck: {checked} tagged lines: cited nouveau lines exist and contain an access macro "
+          f"(under {nvkm}); register offset compared for {offsets} of them (single-line BAR0 literal); "
+          f"values, order and instance-memory offsets not checked; {ours} 'ours:' lines skipped; {bad} problems")
     return 1 if bad else 0
 
 
