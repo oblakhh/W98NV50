@@ -88,13 +88,16 @@ static __inline void pb_push64(struct pb *p, u64 v)   /* high word first, as the
     pb_push(p, (u32)v);
 }
 
-/* Emits a semaphore release that writes the next sequence number to the
- * fence page and returns that number. Uses the 3D class's semaphore
- * methods (NV50_3D QUERY_ADDRESS/SEQUENCE/GET) on subchannel NV50_SUBCH_3D;
- * before the 3D class is bound, pb_fence_m2mf() uses an M2MF copy of a
- * constant word instead. */
+/* Emits a release that writes the next sequence number to word 0 of the
+ * fence page and returns that number: the 3D class's query methods
+ * (NV50_3D QUERY_ADDRESS/SEQUENCE/GET, SHORT) on subchannel NV50_SUBCH_3D,
+ * exactly Mesa's screen fence. This is the project's only fence. It needs
+ * the 3D object bound on NV50_SUBCH_3D and its DMA_QUERY slot set to a VM
+ * ctxdma (Mesa nv50_screen_init_hwctx binds DMA_ZETA..DMA_CLIPID, which
+ * includes DMA_QUERY, to its VRAM ctxdma); the core binds the 3D class in
+ * every channel's RAMHT (core/gr.c), the client emits the bind. Why not an
+ * M2MF copy or a PFIFO semaphore: docs/hw/bringup.md "Fences". */
 u32  pb_fence(struct pb *p);
-u32  pb_fence_m2mf(struct pb *p, gpu_addr seq_src);
 
 /* Closes the current segment into an IB entry and rings the doorbell. */
 void pb_kick(struct pb *p);

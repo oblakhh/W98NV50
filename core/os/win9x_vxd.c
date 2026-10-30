@@ -20,6 +20,13 @@
  *   os_irq_hook         VPICD_Virtualize_IRQ with a VPICD_IRQ_Descriptor; the
  *                       Hw_Int_Proc calls fn, then VPICD_Phys_EOI. IRQ number
  *                       from PCI config 0x3C.
+ *   os_lock/os_unlock   pushfd; cli on entry, popfd on exit, with the saved
+ *                       flags on a small per-CPU stack (nesting; the core's
+ *                       lock is recursive). The VPICD Hw_Int_Proc runs with
+ *                       interrupts off, so it can never preempt a holder;
+ *                       its own os_lock is then a no-op save/restore. Keep
+ *                       held sections short (no Time_Slice_Sleep inside:
+ *                       os_sleep_us must spin while the lock is held).
  *   os_time_us          Get_System_Time (ms) refined with the PIT or TSC (rdtsc
  *                       calibrated once at open; the i3/i5 TSCs are invariant).
  *   os_sleep_us         Time_Slice_Sleep for >= 1 ms when not in an interrupt,

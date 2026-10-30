@@ -8,13 +8,25 @@
  *                               in the same format as the nouveau dumps in ref/dumps/
  *   nv50tool rom <file>         save the 64 KB VBIOS shadow at PROM to a file
  *   nv50tool vram-test          allocate, write, read back through BAR1 (bo.c, no GPU engines)
+ *   nv50tool init               full bring-up through PGRAPH (nv50_core_init), print a summary
+ *   nv50tool chan-test          init, create a channel, bind M2MF/2D/3D, three fence round trips
+ *   nv50tool fill-test          init, NV50_2D solid rectangle into a VRAM BO, read back via BAR1
+ *   nv50tool copy-test          init, M2MF linear copy between VRAM BOs, compare via BAR1
  *
- * Commands that need PFIFO/PGRAPH (fill, blit, stress, dp2-replay, disp-*)
- * are added as phase 1 lands; each returns UNSUPP until then.
+ * The phase-1 commands are ports of nouveau's bring-up, from source and
+ * unverified on hardware; run them per docs/hw/bringup.md, not blind.
+ *
+ * --force (anywhere on the command line): init and the tests normally
+ * refuse, before writing anything, unless the card is chipset 0x92 with a
+ * 0x1540 unit mask the committed context program accepts
+ * (nv50_core_check). --force logs the mismatch and brings up MC, FB, MMU,
+ * BARs and PFIFO anyway; PGRAPH init still refuses.
+ * NV50_DEBUG=1 turns on debug logging.
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
+#include "bringup.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,16 +119,15 @@ static int cmd_vram_test(void)
     volatile u32 *p;
     int r;
 
-    r = vram_heap_init(&core.vram, core.vram_rsvd_head,
-                       core.vram_size - core.vram_rsvd_head - core.vram_rsvd_tail);
+    /* Heap only: no instmem, no VM, so BAR1 is still the linear VBE window
+     * and the heap starts above the VBE framebuffer (bo.c nv50_vram_init). */
+    r = nv50_vram_init(&core);
     if (r) { fprintf(stderr, "heap init failed\n"); return 1; }
 
     memset(&in, 0, sizeof in);
     in.size = 1 << 20;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.flags = NV50_BO_FLAG_CPU_MAP;
-    /* Keep clear of the BIOS framebuffer at offset 0.. a few MB: ask for a high alignment and skip the first 32 MB. */
-    in.align = 32u << 20;
     if ((r = nv50_bo_alloc(&core, &in, 0, &out)) != NV50_OK || !out.cpu_lin) {
         fprintf(stderr, "bo alloc failed: %d\n", r);
         return 1;
@@ -126,15 +137,19 @@ static int cmd_vram_test(void)
     for (i = 0; i < (1u << 20) / 4; i++) if (p[i] != i * 0x9e3779b9u) bad++;
     printf("vram-test: 1 MB at VRAM %llx via BAR1: %u mismatches\n", (unsigned long long)out.vram_offset, bad);
     nv50_bo_free(&core, out.handle, 0, 0);
-    vram_heap_fini(&core.vram);
     return bad ? 1 : 0;
 }
 
 int main(int argc, char **argv)
 {
-    int r;
+    int r, i, j, force = 0;
+    for (i = j = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--force")) force = 1;
+        else argv[j++] = argv[i];
+    }
+    argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool info|peek|poke|dump|rom|vram-test ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -142,12 +157,17 @@ int main(int argc, char **argv)
         fprintf(stderr, "core open failed (%d)\n", r);
         return 1;
     }
+    core.force_init = force ? NV_TRUE : NV_FALSE;
     if      (!strcmp(argv[1], "info"))      r = cmd_info();
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "rom"))       r = cmd_rom(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "vram-test")) r = cmd_vram_test();
+    else if (!strcmp(argv[1], "init"))      r = bringup_init(&core);
+    else if (!strcmp(argv[1], "chan-test")) r = bringup_init(&core) || bringup_chan_test(&core);
+    else if (!strcmp(argv[1], "fill-test")) r = bringup_init(&core) || bringup_fill_test(&core);
+    else if (!strcmp(argv[1], "copy-test")) r = bringup_init(&core) || bringup_copy_test(&core);
     else { fprintf(stderr, "unknown command %s\n", argv[1]); r = 2; }
     nv50_core_close(&core);
     return r;

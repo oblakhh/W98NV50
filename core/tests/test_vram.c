@@ -72,9 +72,38 @@ static void test_random(void)
     vram_heap_fini(&h);
 }
 
+/* vram_alloc_tail: nouveau core/mm.c nvkm_mm_tail placement */
+static void test_tail_gran(void)
+{
+    struct vram_heap h;
+    u64 a, b, c, d;
+    CHECK(vram_heap_init(&h, 0x100000, 0x100000) == NV50_OK);
+    CHECK(vram_alloc_tail(&h, 0x2000, 0x1000, &a) == NV50_OK && a == 0x1fe000);
+    CHECK(vram_alloc_tail(&h, 0x1000, 0x4000, &b) == NV50_OK && b == 0x1fc000);   /* aligned down, gap above stays free */
+    CHECK(vram_alloc_tail(&h, 0x1000, 0x1000, &c) == NV50_OK && c == 0x1fd000);   /* fills the gap: highest fit */
+    CHECK(vram_alloc(&h, 0x1000, 0, &d) == NV50_OK && d == 0x100000);
+    CHECK(vram_check(&h) == 0);
+    CHECK(vram_free(&h, b) == NV50_OK && vram_free(&h, a) == NV50_OK && vram_free(&h, c) == NV50_OK &&
+          vram_free(&h, d) == NV50_OK);
+    CHECK(h.nblocks == 1 && h.used == 0);
+    vram_heap_fini(&h);
+
+    /* granularity 1 (sub-allocation inside an instance object): sizes and
+     * alignments are exact, as nvkm_mm with block_size 1 */
+    CHECK(vram_heap_init_gran(&h, 0, 0x10000, 1) == NV50_OK);
+    CHECK(vram_alloc(&h, 0x200, 1, &a) == NV50_OK && a == 0);
+    CHECK(vram_alloc(&h, 24, 16, &b) == NV50_OK && b == 0x200);
+    CHECK(vram_alloc(&h, 24, 16, &c) == NV50_OK && c == 0x220);
+    CHECK(vram_alloc_tail(&h, 24, 16, &d) == NV50_OK && d == ((0x10000 - 24) & ~15ull));
+    CHECK(vram_check(&h) == 0 && h.used == 0x200 + 24 * 3);
+    vram_heap_fini(&h);
+    CHECK(vram_heap_init_gran(&h, 0, 0x1000, 3) == NV50_ERR_INVAL);
+}
+
 int main(void)
 {
     test_basic();
+    test_tail_gran();
     test_exhaust();
     test_random();
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
