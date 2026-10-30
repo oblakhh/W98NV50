@@ -453,9 +453,9 @@ static void bus_intr(struct nv50_core *c)
     if (stat & NV_PBUS_INTR_MMIO_FAULT) {
         u32 addr, data;
         NV_SRC("subdev/bus/nv50.c:60 nv50_bus_intr");
-        addr = nv_rd32(c, 0x009084);
+        addr = nv_rd32(c, NV_PTIMER_MMIO_FAULT_ADDRESS);
         NV_SRC("subdev/bus/nv50.c:61 nv50_bus_intr");
-        data = nv_rd32(c, 0x009088);
+        data = nv_rd32(c, NV_PTIMER_MMIO_FAULT_DATA);
         os_err("bus: MMIO %s of %08x FAULT at %06x", (addr & 0x00000002) ? "write" : "read", data,
                addr & 0x00fffffc);
         stat &= ~NV_PBUS_INTR_MMIO_FAULT;
