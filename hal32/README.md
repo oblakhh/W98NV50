@@ -2,10 +2,10 @@
 
 DirectDraw and Direct3D HAL, DX9 DDI level, as laid out in DESIGN.md.
 
-- `ddi/` — `ddrawi.h`, `d3dhal.h`, `d3dnthal.h` equivalents assembled from
-  Wine and ReactOS, plus the DX8/DX9 additions (phase 0 task: check what is
-  missing and write it from the DDK documentation; keep a `SOURCES.md` here
-  naming where each structure came from)
+- `ddi/` — the Win9x DirectDraw/Direct3D DDI declarations (`dx9ddi.h`),
+  written for this project and checked against Wine, ReactOS, vmhal9x,
+  vmdisp9x and Microsoft's windows-rs bindings by `make ddi-check`;
+  provenance in `ddi/SOURCES.md`, coverage in `docs/ddi/headers.md`
 - `ddraw/` — phase 3
 - `d3d/` — phases 5–7; `caps9.c` is governed by CLAUDE.md rule 1
 - links `shader/` and `pushbuf/`

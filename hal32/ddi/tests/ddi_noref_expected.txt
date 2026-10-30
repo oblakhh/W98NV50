@@ -1,0 +1,9 @@
+# ddi_noref_expected.txt - items of hal32/ddi that no reference has.
+# `make ddi-check` fails when an item not listed here is found in no
+# reference (coverage regression, e.g. a renamed structure).
+# The three DDI-only sampler-state numbers are macros in the Windows SDK
+# um/d3dhal.h text (tpn/winsdk-10 @ 9b69fd26, lines ~1851-1863; reference
+# only, not fetched) that win32metadata/windows-rs does not carry.
+value D3DTSS_SRGBTEXTURE
+value D3DTSS_ELEMENTINDEX
+value D3DTSS_DMAPOFFSET

@@ -1,0 +1,42 @@
+# ddi_known_diffs.txt - differences against references that are understood.
+# Format:  REF | KEY (as printed in build/ddi-check/report.txt) | reason
+# A KEY ending in '*' matches every key with that prefix.
+# Every entry is discussed in hal32/ddi/SOURCES.md ("Differences").
+
+# DD_RUNTIME_VERSION depends on which runtime the header was written for.
+wine  | value DD_RUNTIME_VERSION | Wine/MinGW ddrawi.h is the DX7 header (0x0700); ours is the DX9 DDK value 0x0902 (= ReactOS)
+mingw | value DD_RUNTIME_VERSION | same as wine
+vmh   | value DD_RUNTIME_VERSION | vmhal9x builds against MinGW ddrawi.h (0x0700)
+vmd   | value DD_RUNTIME_VERSION | vmdisp9x keeps 0x0700 (0x0902 commented out in its header)
+
+# D3DFVF_* changed between the public DX7/DX8 and DX9 headers (XYZW).
+wine  | value D3DFVF_POSITION_MASK | DX7 value 0x00E; DX9 widened it to 0x400E (D3DFVF_XYZW); we use MinGW d3d9types.h
+mingw | value D3DFVF_POSITION_MASK | same
+ros7  | value D3DFVF_POSITION_MASK | same
+vmh   | value D3DFVF_POSITION_MASK | same
+dx7   | value D3DFVF_POSITION_MASK | same
+dx8   | value D3DFVF_POSITION_MASK | same
+wine  | value D3DFVF_RESERVED2 | DX7 0xF000, DX8 0xE000, DX9 0x6000 (bits reused for D3DFVF_XYZW/LASTBETA); version-dependent public value
+mingw | value D3DFVF_RESERVED2 | same
+ros7  | value D3DFVF_RESERVED2 | same
+vmh   | value D3DFVF_RESERVED2 | same
+dx7   | value D3DFVF_RESERVED2 | same
+dx8   | value D3DFVF_RESERVED2 | same
+
+# vmdisp9x's 16-bit DDK copy is DX5-era and edited for Watcom.
+vmd | sizeof DDRAWI_DIRECTDRAW_LCL | vmdisp9x comments out pUnkOuter and pD3DIUnknown (IUnknown*), and stops at DX5A; all other refs agree with ours
+vmd | offsetof DDRAWI_DIRECTDRAW_LCL.* | follows from the two removed pointers (-4 after pUnkOuter, -8 after pD3DIUnknown)
+vmd | sizeof DDRAWI_DIRECTDRAW_GBL | vmdisp9x header ends after dwDOSBoxEvent (DX5A) and has a 32-byte cDriverName where DX7 has cObsolete[12]
+vmd | offsetof DDRAWI_DIRECTDRAW_GBL.* | +20 after offset 1080: cDriverName[MAX_DRIVER_NAME=32] instead of the 12 bytes its own offset comments show; DX7 renamed the 12 bytes cObsolete and appended cDriverName at the end
+vmd | value DDSCAPS_PRIMARYSURFACELEFT | MS DDK copy (and ReactOS ddraw.h) define the retired flag as 0; MinGW/Wine ddraw.h still say 0x400 - MinGW is wrong here, never use this name
+vmd | value DDSCAPS2_HARDWAREDEINTERLACE | MS DDK copy (and ReactOS ddraw.h) define the retired flag as 0; MinGW/Wine say 0x2 - MinGW is wrong here, never use this name
+
+# Retired DirectDraw flags: the MS headers (vmdisp9x's DDK copy) and ReactOS
+# define them as 0; Wine/MinGW kept the old bit values. Our code must not use
+# these names (docs/ddi/headers.md, "MinGW ddraw.h pitfalls").
+rosdd | value DDSCAPS_PRIMARYSURFACELEFT | ReactOS 0 (as MS); MinGW 0x400
+rosdd | value DDSCAPS2_HARDWAREDEINTERLACE | ReactOS 0 (as MS); MinGW 0x2
+rosdd | value DDPCAPS_INITIALIZE | ReactOS 0 (as Microsoft, see winrs); MinGW 0x8
+winrs | value DDSCAPS_PRIMARYSURFACELEFT | Microsoft metadata: 0 (retired); MinGW 0x400
+winrs | value DDSCAPS2_HARDWAREDEINTERLACE | Microsoft metadata: 0 (retired); MinGW 0x2
+winrs | value DDPCAPS_INITIALIZE | Microsoft metadata: 0 (retired); MinGW 0x8
