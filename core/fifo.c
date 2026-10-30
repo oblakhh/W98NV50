@@ -338,7 +338,7 @@ static void chan_free(struct nv50_core *c, struct nv50_chan *ch)
     ch->id = id;
 }
 
-int nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, u32 owner, struct nv50_chan_create_out *out)
+static int nv50_chan_create_locked(struct nv50_core *c, const struct nv50_chan_create_in *in, u32 owner, struct nv50_chan_create_out *out)
 {
     struct nv50_chan *ch = NULL;
     u32 pb_size, ib_entries, i;
@@ -429,6 +429,15 @@ fail:
     return r;
 }
 
+int nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, u32 owner, struct nv50_chan_create_out *out)
+{
+    int r;
+    os_lock();
+    r = nv50_chan_create_locked(c, in, owner, out);
+    os_unlock();
+    return r;
+}
+
 static void runl_remove(struct nv50_core *c, u32 id)
 {
     u32 i, j;
@@ -482,7 +491,7 @@ static int chan_drain(struct nv50_core *c, struct nv50_chan *ch)
     }
 }
 
-int nv50_chan_destroy(struct nv50_core *c, u32 chan)
+static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan)
 {
     struct nv50_chan *ch;
 
@@ -516,9 +525,18 @@ int nv50_chan_destroy(struct nv50_core *c, u32 chan)
     return NV50_OK;
 }
 
+int nv50_chan_destroy(struct nv50_core *c, u32 chan)
+{
+    int r;
+    os_lock();
+    r = nv50_chan_destroy_locked(c, chan);
+    os_unlock();
+    return r;
+}
+
 /* engine/fifo/chan.c nvkm_chan_error: block the channel (g84 has no
  * preempt), keep it in the run list until destroy. */
-void nv50_chan_kill(struct nv50_core *c, u32 chan)
+static void nv50_chan_kill_locked(struct nv50_core *c, u32 chan)
 {
     struct nv50_chan *ch;
     if (chan == 0 || chan >= NV50_MAX_CHANNELS || !c->chans[chan].active) return;
@@ -529,10 +547,17 @@ void nv50_chan_kill(struct nv50_core *c, u32 chan)
     ch->errored = NV_TRUE;
 }
 
+void nv50_chan_kill(struct nv50_core *c, u32 chan)
+{
+    os_lock();
+    nv50_chan_kill_locked(c, chan);
+    os_unlock();
+}
+
 /* Debug submit (api.h NV50_IOCTL_SUBMIT): check that each IB entry points
  * into this channel's pushbuffer, then write IB_PUT through MMIO. Returns
  * the fence page's current value; clients track their own sequence. */
-int nv50_chan_submit(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, u32 *fence_seq)
+static int nv50_chan_submit_locked(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, u32 *fence_seq)
 {
     struct nv50_chan *ch;
     volatile u32 *ib;
@@ -560,4 +585,13 @@ int nv50_chan_submit(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, 
     ch->ib_put = put;
     if (fence_seq) *fence_seq = nv50_fence_current(c, chan);
     return NV50_OK;
+}
+
+int nv50_chan_submit(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, u32 *fence_seq)
+{
+    int r;
+    os_lock();
+    r = nv50_chan_submit_locked(c, chan, ib_first, ib_count, fence_seq);
+    os_unlock();
+    return r;
 }

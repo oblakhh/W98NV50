@@ -244,6 +244,31 @@ void os_pci_write32(u32 offset, u32 value)
         os_warn("vfio: config write @%x failed", offset);
 }
 
+/* ---------------------------------------------------------------- lock */
+
+static pthread_mutex_t core_lock;
+static pthread_once_t core_lock_once = PTHREAD_ONCE_INIT;
+
+static void core_lock_init(void)
+{
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&core_lock, &a);
+    pthread_mutexattr_destroy(&a);
+}
+
+void os_lock(void)
+{
+    pthread_once(&core_lock_once, core_lock_init);
+    pthread_mutex_lock(&core_lock);
+}
+
+void os_unlock(void)
+{
+    pthread_mutex_unlock(&core_lock);
+}
+
 void os_wmb(void)
 {
     __sync_synchronize();

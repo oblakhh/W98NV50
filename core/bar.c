@@ -88,7 +88,7 @@ void nv50_core_close(struct nv50_core *c)
 }
 
 /* engine/device/base.c nvkm_device_init, for the subdevs and engines we use. */
-int nv50_core_init(struct nv50_core *c)
+static int nv50_core_init_locked(struct nv50_core *c)
 {
     int r;
 
@@ -115,6 +115,15 @@ int nv50_core_init(struct nv50_core *c)
     return NV50_OK;
 }
 
+int nv50_core_init(struct nv50_core *c)
+{
+    int r;
+    os_lock();
+    r = nv50_core_init_locked(c);
+    os_unlock();
+    return r;
+}
+
 /* bar/base.c nvkm_bar_fini: bar1.fini (0x1708 = 0), then nvkm_bar_bar2_fini
  * (0x170c = 0). Leaves BAR1 a linear window onto VRAM again for VBE. */
 static void bar_fini(struct nv50_core *c)
@@ -136,7 +145,7 @@ static void bar_fini(struct nv50_core *c)
     c->bar_ready = NV_FALSE;
 }
 
-void nv50_core_fini(struct nv50_core *c)
+static void nv50_core_fini_locked(struct nv50_core *c)
 {
     u32 i;
     struct nv50_bo *b, *n;
@@ -159,6 +168,13 @@ void nv50_core_fini(struct nv50_core *c)
     c->instmem_ready = NV_FALSE;
     if (c->vram_ready) vram_heap_fini(&c->vram);
     c->vram_ready = NV_FALSE;
+}
+
+void nv50_core_fini(struct nv50_core *c)
+{
+    os_lock();
+    nv50_core_fini_locked(c);
+    os_unlock();
 }
 
 /* bar/g84.c g84_bar_flush (nvkm_bar_flush): 0x070000 = 1, wait for bit 1

@@ -168,13 +168,30 @@ void  os_memcpy(void *d, const void *s, u32 n) { memcpy(d, s, n); }
 /* The model's INTx level is polled from the time functions, which every
  * core wait loop calls; a level-triggered line is delivered once per poll
  * while it is asserted, as VFIO's masked INTx would redeliver it. */
+/* os_lock: single-threaded here, so a depth count. The model's interrupt
+ * is delivered only while the lock is free, as linux_vfio.c's IRQ thread
+ * would block on it: code under the lock that waits for an interrupt
+ * must service it itself (fifo.c chan_drain does). */
+static u32 lock_depth;
+
 static void poll_irq(void)
 {
-    if (!g || !irq_fn || in_irq) return;
+    if (!g || !irq_fn || in_irq || lock_depth) return;
     if (!simgpu_irq_line(g)) return;
     in_irq = 1;
     irq_fn(irq_ctx);
     in_irq = 0;
+}
+
+void os_lock(void)
+{
+    lock_depth++;
+}
+
+void os_unlock(void)
+{
+    if (!lock_depth) os_panic("sim_os: os_unlock without os_lock");
+    if (--lock_depth == 0) poll_irq();   /* the IRQ thread gets the lock now */
 }
 
 int os_irq_hook(os_irq_fn fn, void *ctx)

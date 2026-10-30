@@ -119,6 +119,20 @@ typedef void (*os_irq_fn)(void *ctx);
 int  os_irq_hook(os_irq_fn fn, void *ctx);
 void os_irq_unhook(void);
 
+/* -------------------------------------------------------------- lock */
+
+/* One lock serialises the core between the interrupt handler and everything
+ * else: the handler and the main path both do read-modify-write sequences
+ * on the same registers (0x2500, 0x2600 + id * 4 via nv50_chan_kill,
+ * 0x100c90) and read c->chans[]. The core takes it in nv50_intr and in its
+ * entry points (init/fini, channel create/destroy/submit/kill, BO
+ * alloc/free/reap, hang dump); it must be recursive, because those nest
+ * (nv50_chan_destroy services interrupts while it drains). It is never
+ * held across os_irq_unhook(). Linux: a recursive pthread mutex; VxD:
+ * pushfd/cli ... popfd (see win9x_vxd.c). */
+void os_lock(void);
+void os_unlock(void);
+
 /* -------------------------------------------------------------- time */
 
 u64  os_time_us(void);            /* monotonic microseconds */

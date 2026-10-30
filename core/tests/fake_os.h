@@ -44,5 +44,7 @@ void fake_trace_open(FILE *f);                /* record every access from now on
 void fake_trace_close(void);
 void fake_trace_note(const char *what);       /* "# what" line */
 void fake_log_quiet(int quiet);
+u32  fake_lock_depth(void);                    /* os_lock nesting now */
+u32  fake_lock_count(void);                    /* os_lock calls so far */
 
 #endif

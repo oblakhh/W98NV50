@@ -210,6 +210,16 @@ u32  os_pci_read32(u32 offset) { (void)offset; return 0; }
 void os_pci_write32(u32 offset, u32 value) { (void)offset; (void)value; }
 void os_wmb(void) {}
 
+static u32 lock_depth, lock_count;
+void os_lock(void) { lock_depth++; lock_count++; }
+void os_unlock(void)
+{
+    if (!lock_depth) { fprintf(stderr, "fake_os: os_unlock without os_lock\n"); abort(); }
+    lock_depth--;
+}
+u32 fake_lock_depth(void) { return lock_depth; }
+u32 fake_lock_count(void) { return lock_count; }
+
 /* ---------------------------------------------------------------- memory */
 
 int os_pinned_alloc(u64 size, nv_bool contiguous, struct os_pinned *out)

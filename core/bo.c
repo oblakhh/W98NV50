@@ -54,7 +54,7 @@ static void bo_release(struct nv50_core *c, struct nv50_bo *b)
     os_free(b);
 }
 
-int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out)
+static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out)
 {
     struct nv50_bo *b;
     u64 align;
@@ -142,6 +142,15 @@ int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 ow
     return NV50_OK;
 }
 
+int nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out)
+{
+    int r;
+    os_lock();
+    r = nv50_bo_alloc_locked(c, in, owner, out);
+    os_unlock();
+    return r;
+}
+
 struct nv50_bo *nv50_bo_new_kernel(struct nv50_core *c, u64 size, u32 flags)
 {
     struct nv50_bo_alloc_in in;
@@ -154,7 +163,7 @@ struct nv50_bo *nv50_bo_new_kernel(struct nv50_core *c, u64 size, u32 flags)
     return nv50_bo_lookup(c, out.handle);
 }
 
-int nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
+static int nv50_bo_free_locked(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
 {
     struct nv50_bo **pp, *b;
     for (pp = &c->bos; (b = *pp) != NULL; pp = &b->next) {
@@ -172,7 +181,16 @@ int nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
     return NV50_ERR_INVAL;
 }
 
-void nv50_bo_reap(struct nv50_core *c)
+int nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
+{
+    int r;
+    os_lock();
+    r = nv50_bo_free_locked(c, handle, chan, seq);
+    os_unlock();
+    return r;
+}
+
+static void nv50_bo_reap_locked(struct nv50_core *c)
 {
     struct nv50_bo **pp, *b;
     for (pp = &c->bos; (b = *pp) != NULL; ) {
@@ -185,4 +203,11 @@ void nv50_bo_reap(struct nv50_core *c)
         }
         pp = &b->next;
     }
+}
+
+void nv50_bo_reap(struct nv50_core *c)
+{
+    os_lock();
+    nv50_bo_reap_locked(c);
+    os_unlock();
 }

@@ -396,14 +396,101 @@ static void timer_intr(struct nv50_core *c)
 
 /* ---------------------------------------------------------------- dispatch */
 
+/* PNVIO interrupt registers, G80:GK104 (rnndb io/pnvio.xml; not in the
+ * generated selection, docs/hw/bringup.md "Missing registers"). nouveau
+ * uses 0xe050/0xe054 in subdev/gpio/nv50.c. From source, unverified. */
+#define NV50_PNVIO_GPIO_INTR_EN_0   0x0000e050u
+#define NV50_PNVIO_GPIO_INTR_0      0x0000e054u
+#define NV50_PNVIO_I2C_INTR_EN      0x0000e058u
+#define NV50_PNVIO_I2C_INTR         0x0000e05cu
+#define NV50_PNVIO_UNK_INTR_EN      0x0000e060u   /* G84:GK104 */
+#define NV50_PNVIO_UNK_INTR         0x0000e064u
+
+/* subdev/gpio/nv50.c nv50_gpio_intr_stat (+ base.c nvkm_gpio_intr). The
+ * core subscribes to no GPIO line, so the lines that fired are then masked,
+ * as nouveau keeps unsubscribed lines masked (nvkm_gpio_intr_fini ->
+ * nv50_gpio_intr_mask). The rest of PNVIO's 0x00200000 (I2C, UNK) has no
+ * nouveau handler on G92 (nv50_i2c has no interrupt code): the firing
+ * sources are masked in their INTR_EN (rnndb), so one stray source costs
+ * neither the PMC master enable nor the other units. Loud either way. */
+static void pnvio_intr(struct nv50_core *c)
+{
+    u32 intr, stat, en;
+
+    NV_SRC("subdev/gpio/nv50.c:99 nv50_gpio_intr_stat");
+    intr = nv_rd32(c, NV50_PNVIO_GPIO_INTR_0);
+    NV_SRC("subdev/gpio/nv50.c:100 nv50_gpio_intr_stat");
+    stat = nv_rd32(c, NV50_PNVIO_GPIO_INTR_EN_0) & intr;
+    NV_SRC("subdev/gpio/nv50.c:103 nv50_gpio_intr_stat");
+    nv_wr32(c, NV50_PNVIO_GPIO_INTR_0, intr);
+    if (stat) {
+        os_warn("gpio: interrupt on lines hi %04x lo %04x, no listener: masking them", stat & 0xffff, stat >> 16);
+        NV_SRC("subdev/gpio/nv50.c:110 nv50_gpio_intr_mask");
+        en = nv_rd32(c, NV50_PNVIO_GPIO_INTR_EN_0);
+        NV_SRC("subdev/gpio/nv50.c:115 nv50_gpio_intr_mask");
+        nv_wr32(c, NV50_PNVIO_GPIO_INTR_EN_0, en & ~stat);
+    }
+    NV_SRC("ours: intr.c pnvio_intr (rnndb io/pnvio.xml I2C_INTR, UNK_INTR)");
+    stat = nv_rd32(c, NV50_PNVIO_I2C_INTR) & nv_rd32(c, NV50_PNVIO_I2C_INTR_EN);
+    if (stat) {
+        os_err("pnvio: I2C interrupt %08x, no handler: masking it in I2C_INTR_EN", stat);
+        nv_mask(c, NV50_PNVIO_I2C_INTR_EN, stat, 0);
+    }
+    stat = nv_rd32(c, NV50_PNVIO_UNK_INTR) & nv_rd32(c, NV50_PNVIO_UNK_INTR_EN);
+    if (stat) {
+        os_err("pnvio: UNK interrupt %08x, no handler: masking it in UNK_INTR_EN", stat);
+        nv_mask(c, NV50_PNVIO_UNK_INTR_EN, stat, 0);
+    }
+}
+
+/* subdev/bus/nv50.c nv50_bus_intr (no therm subdev here: its alarm is
+ * acknowledged and logged) */
+static void bus_intr(struct nv50_core *c)
+{
+    u32 stat;
+    NV_SRC("subdev/bus/nv50.c:57 nv50_bus_intr");
+    stat = nv_rd32(c, NV_PBUS_INTR) & nv_rd32(c, NV_PBUS_INTR_EN);
+    if (stat & NV_PBUS_INTR_MMIO_FAULT) {
+        u32 addr, data;
+        NV_SRC("subdev/bus/nv50.c:60 nv50_bus_intr");
+        addr = nv_rd32(c, 0x009084);
+        NV_SRC("subdev/bus/nv50.c:61 nv50_bus_intr");
+        data = nv_rd32(c, 0x009088);
+        os_err("bus: MMIO %s of %08x FAULT at %06x", (addr & 0x00000002) ? "write" : "read", data,
+               addr & 0x00fffffc);
+        stat &= ~NV_PBUS_INTR_MMIO_FAULT;
+        NV_SRC("subdev/bus/nv50.c:68 nv50_bus_intr");
+        nv_wr32(c, NV_PBUS_INTR, NV_PBUS_INTR_MMIO_FAULT);
+    }
+    if (stat & NV_PBUS_INTR_THERM_ALARM) {
+        os_warn("bus: therm alarm (no therm handler here)");
+        stat &= ~NV_PBUS_INTR_THERM_ALARM;
+        NV_SRC("subdev/bus/nv50.c:76 nv50_bus_intr");
+        nv_wr32(c, NV_PBUS_INTR, NV_PBUS_INTR_THERM_ALARM);
+    }
+    if (stat) {
+        os_err("bus: intr %08x", stat);
+        NV_SRC("subdev/bus/nv50.c:81 nv50_bus_intr");
+        nv_mask(c, NV_PBUS_INTR_EN, stat, 0);
+    }
+}
+
 /* mc/g84.c g84_mc_intrs masks */
 #define G84_MC_INTR_GR      0x00001000u
 #define G84_MC_INTR_FB      0x0002d101u
 #define G84_MC_INTR_TIMER   0x00100000u
 #define G84_MC_INTR_FIFO    0x00000100u
+#define G84_MC_INTR_PNVIO   0x00200000u   /* GPIO and I2C share it */
+#define G84_MC_INTR_BUS     0x10000000u
+
+/* the other g84_mc_intrs sources, for the log */
+static const struct nv50_bitfield g84_mc_unhandled[] = {
+    { 0x04000000, "DISP" }, { 0x00020000, "VP" }, { 0x00008000, "BSP" },
+    { 0x00004000, "CIPHER" }, { 0x00000001, "MPEG" }, { 0, NULL }
+};
 
 /* core/intr.c nvkm_intr with mc/nv04.c's unarm/pending/rearm */
-void nv50_intr(struct nv50_core *c)
+static void nv50_intr_locked(struct nv50_core *c)
 {
     u32 stat, handled = 0;
 
@@ -421,15 +508,30 @@ void nv50_intr(struct nv50_core *c)
     if (stat & G84_MC_INTR_FB)    { nv50_fb_intr(c); }
     if (stat & G84_MC_INTR_TIMER) { timer_intr(c);     handled |= G84_MC_INTR_TIMER; }
     if (stat & G84_MC_INTR_FIFO)  { nv50_fifo_intr(c); handled |= G84_MC_INTR_FIFO; }
+    if (stat & G84_MC_INTR_PNVIO) { pnvio_intr(c);     handled |= G84_MC_INTR_PNVIO; }
+    if (stat & G84_MC_INTR_BUS)   { bus_intr(c);       handled |= G84_MC_INTR_BUS; }
 
     if (stat & ~handled) {
-        os_warn("intr: unhandled PMC sources %08x; disabling PMC interrupts, fences poll", stat & ~handled);
+        /* A unit we have no handler (and no nouveau-sourced mask) for: the
+         * PMC has only the master enable, so the line stays asserted. Stop
+         * taking interrupts; fences and traps are polled from here on. */
+        char buf[96];
+        nv50_snprintbf(buf, sizeof buf, g84_mc_unhandled, stat & ~handled);
+        os_err("intr: unhandled PMC sources %08x [%s]; PMC interrupts OFF, fences and traps poll from now on",
+               stat & ~handled, buf);
         c->have_irq = NV_FALSE;
         return;   /* stays unarmed */
     }
 done:
     if (c->have_irq)
         nv_wr32(c, NV_PMC_INTR_EN_HOST, NV_PMC_INTR_EN_HOST_HARDWARE);   /* nv04_mc_intr_rearm */
+}
+
+void nv50_intr(struct nv50_core *c)
+{
+    os_lock();
+    nv50_intr_locked(c);
+    os_unlock();
 }
 
 static void intr_handler(void *ctx)
@@ -453,9 +555,13 @@ int nv50_intr_init(struct nv50_core *c)
 
 void nv50_intr_fini(struct nv50_core *c)
 {
+    os_lock();
     if (c->have_irq) nv_wr32(c, NV_PMC_INTR_EN_HOST, 0);
-    os_irq_unhook();
     c->have_irq = NV_FALSE;
+    os_unlock();
+    /* not under the lock: unhooking waits for a running handler, which
+     * may be waiting for the lock (linux_vfio.c joins its IRQ thread) */
+    os_irq_unhook();
 }
 
 /* ---------------------------------------------------------------- hang dump */
@@ -463,7 +569,7 @@ void nv50_intr_fini(struct nv50_core *c)
 /* CLAUDE.md rule 7: everything is read and logged before anything is
  * written. Only the VM fault decode (fb/nv50.c) acknowledges, after it has
  * logged, because selecting the fault words requires writing 0x100c90. */
-void nv50_dump_hang_state(struct nv50_core *c, u32 chan)
+static void nv50_dump_hang_state_locked(struct nv50_core *c, u32 chan)
 {
     struct nv50_chan *ch = (chan && chan < NV50_MAX_CHANNELS && c->chans[chan].active) ? &c->chans[chan] : NULL;
     u32 state;
@@ -492,4 +598,11 @@ void nv50_dump_hang_state(struct nv50_core *c, u32 chan)
     os_err("PFB_VM_FAULT %08x", nv_rd32(c, NV_PFB_MMU_VM_FAULT));
     nv50_fb_intr(c);
     os_err("--- end of hang state ---");
+}
+
+void nv50_dump_hang_state(struct nv50_core *c, u32 chan)
+{
+    os_lock();
+    nv50_dump_hang_state_locked(c, chan);
+    os_unlock();
 }

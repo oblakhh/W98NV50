@@ -316,11 +316,57 @@ static void test_refuse_units(void)
     nv50_core_close(&core);
 }
 
+/* intr.c: PNVIO (GPIO) and PBUS sources are handled at their unit and do
+ * not cost the PMC master enable; a source with no handler does, loudly.
+ * And the core lock is balanced and taken by the handler. */
+static void test_intr(void)
+{
+    struct fake_cfg cfg;
+    u32 locks;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.irq = 1;
+    CHECK(test_bringup(&core, &cfg, 3) == NV50_OK);
+    CHECK(core.have_irq);
+
+    /* GPIO line 0 rising (hi bit 0) enabled and pending */
+    fake_set_reg(NV_PMC_INTR_HOST, 0x00200000);
+    fake_set_reg(0x00e050, 0x00010001);
+    fake_set_reg(0x00e054, 0x00000001);
+    locks = fake_lock_count();
+    nv50_intr(&core);
+    CHECK(fake_lock_count() > locks);
+    CHECK_EQ(fake_lock_depth(), 0);
+    CHECK(core.have_irq);
+    CHECK_EQ(fake_reg(0x00e050), 0x00010000);   /* only the line that fired is masked */
+    CHECK_EQ(fake_reg_writes(0x00e054), 1);     /* acknowledged as nv50_gpio_intr_stat does */
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), NV_PMC_INTR_EN_HOST_HARDWARE);   /* rearmed */
+
+    /* PBUS MMIO fault: acknowledged */
+    fake_set_reg(NV_PMC_INTR_HOST, 0x10000000);
+    fake_set_reg(NV_PBUS_INTR_EN, NV_PBUS_INTR_EN_MMIO_FAULT);
+    fake_set_reg(NV_PBUS_INTR, NV_PBUS_INTR_MMIO_FAULT);
+    nv50_intr(&core);
+    CHECK(core.have_irq);
+    CHECK_EQ(fake_reg_writes(NV_PBUS_INTR), 1);
+
+    /* DISP: no handler, PMC interrupts go off, fences poll */
+    fake_set_reg(NV_PMC_INTR_HOST, 0x04000000);
+    nv50_intr(&core);
+    CHECK(!core.have_irq);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_lock_depth(), 0);
+    fake_set_reg(NV_PMC_INTR_HOST, 0);
+    nv50_core_close(&core);
+    CHECK_EQ(fake_lock_depth(), 0);
+}
+
 int main(void)
 {
     test_ramht_hash();
     test_instmem();
     test_channel();
+    CHECK_EQ(fake_lock_depth(), 0);
+    test_intr();
     test_refuse_units();
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("ok\n");
