@@ -328,8 +328,11 @@ typedef enum _D3DTEXTUREMIPFILTER {
 #define D3DRS_NORMALORDER                   ((D3DRENDERSTATETYPE)173)
 
 /* Sampler states as texture stage states. DX9 moved these to
- * D3DSAMPLERSTATETYPE at the API, but the DDI keeps sending sampler state
- * through D3DDP2OP_TEXTURESTAGESTATE with these (DX8/DX7) numbers. */
+ * D3DSAMPLERSTATETYPE at the API, but the runtime maps every D3DSAMP_* to
+ * these D3DTSS_* numbers and sends sampler state through
+ * D3DDP2OP_TEXTURESTAGESTATE. 12..25 are the DX8/DX7 numbers; 29..31
+ * exist only at the DDI. How wStage encodes the displacement-map and
+ * vertex samplers is open (docs/ddi/open-questions.md). */
 #define D3DTSS_ADDRESS                      ((D3DTEXTURESTAGESTATETYPE)12)
 #define D3DTSS_ADDRESSU                     ((D3DTEXTURESTAGESTATETYPE)13)
 #define D3DTSS_ADDRESSV                     ((D3DTEXTURESTAGESTATETYPE)14)
@@ -341,6 +344,13 @@ typedef enum _D3DTEXTUREMIPFILTER {
 #define D3DTSS_MAXMIPLEVEL                  ((D3DTEXTURESTAGESTATETYPE)20)
 #define D3DTSS_MAXANISOTROPY                ((D3DTEXTURESTAGESTATETYPE)21)
 #define D3DTSS_ADDRESSW                     ((D3DTEXTURESTAGESTATETYPE)25)
+#define D3DTSS_SRGBTEXTURE                  ((D3DTEXTURESTAGESTATETYPE)29)
+#define D3DTSS_ELEMENTINDEX                 ((D3DTEXTURESTAGESTATETYPE)30)
+#define D3DTSS_DMAPOFFSET                   ((D3DTEXTURESTAGESTATETYPE)31)
+
+/* Number of pixel samplers and of vertex samplers the DDI addresses. */
+#define D3DHAL_SAMPLER_MAXSAMP              16
+#define D3DHAL_SAMPLER_MAXVERTEXSAMP        4
 
 DDI_EXTERN_C_END
 

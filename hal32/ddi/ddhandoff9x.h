@@ -60,11 +60,11 @@
 #define DDNEWCALLBACKFNS        12
 #define DDVERSIONINFO           13
 
-/* Runtime version the DX9.0c (and DX8.x) ddraw reports, e.g. in
- * DDVERSIONDATA and D3DGDI2_TYPE_DXVERSION.  0x0902 is the DX9 DDK value
- * (ReactOS ddrawi.h agrees); vmdisp9x keeps 0x0700 in its header with
- * 0x0902 commented out. What the 9x runtime actually passes is an open
- * question (docs/ddi/open-questions.md). */
+/* DD_RUNTIME_VERSION as defined by the DX9 DDK headers: 0x0902 (ReactOS,
+ * windows-rs and the SDK text agree; DX7-era headers and vmdisp9x say
+ * 0x0700). Each runtime reports its own version in DDVERSIONDATA and
+ * D3DGDI2_TYPE_DXVERSION; which values the 9x DX9.0c runtime passes for
+ * DX7/8/9 applications is an open question (docs/ddi/open-questions.md). */
 #define DD_RUNTIME_VERSION      0x00000902UL
 
 /* Not a valid mode index. */
@@ -80,9 +80,13 @@
 #define DDHAL_DRIVER_DLLNAME    "DDRAW16.DLL"
 #define DDHAL_APP_DLLNAME       "DDRAW.DLL"
 
-#ifndef _INC_DCIDDI
-/* Request block of DCICOMMAND (dciddi.h in the DDK; MinGW's dciddi.h has the
- * same layout and is used instead when it was included first). */
+#if defined(_WIN32) && !defined(__WATCOMC__)
+/* 32-bit side: DCICMD comes from the toolchain's <dciddi.h> (same layout),
+ * so the HAL can include <dciddi.h> itself without a redefinition. */
+#include <windows.h>
+#include <dciddi.h>
+#elif !defined(_INC_DCIDDI)
+/* 16-bit side: request block of DCICOMMAND (dciddi.h in the DDK). */
 typedef struct _DCICMD {
     DWORD dwCommand;
     DWORD dwParam1;

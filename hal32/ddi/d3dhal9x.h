@@ -5,10 +5,8 @@
  * the DX8/DX9 GetDriverInfo2 queries.
  *
  * Part of nvlegacy (MIT licence). Independently written; the references
- * for each group are in hal32/ddi/SOURCES.md. Declarations marked
- * "UNVERIFIED" exist in no available reference and were written from the
- * DX9 DDK documentation; they are listed in docs/ddi/headers.md and must be
- * confirmed on the Win98 VM before a feature depends on them.
+ * for each group are in hal32/ddi/SOURCES.md (every declaration here is
+ * matched by at least one of them; `make ddi-check` diffs them all).
  */
 #ifndef NV_D3DHAL9X_H
 #define NV_D3DHAL9X_H
@@ -301,7 +299,10 @@ typedef struct _D3DHAL_DRAWONEPRIMITIVEDATA {
     ULONG_PTR        dwhContext;
     DWORD            dwFlags;
     D3DPRIMITIVETYPE PrimitiveType;
-    D3DVERTEXTYPE    VertexType;
+    DDI_ANON union {
+        D3DVERTEXTYPE VertexType;   /* DX3..DX5 */
+        DWORD         dwFVFControl; /* DX6+: FVF code */
+    };
     LPVOID           lpvVertices;
     DWORD            dwNumVertices;
     DWORD            dwReserved;
@@ -312,7 +313,10 @@ typedef struct _D3DHAL_DRAWONEINDEXEDPRIMITIVEDATA {
     ULONG_PTR        dwhContext;
     DWORD            dwFlags;
     D3DPRIMITIVETYPE PrimitiveType;
-    D3DVERTEXTYPE    VertexType;
+    DDI_ANON union {
+        D3DVERTEXTYPE VertexType;   /* DX3..DX5 */
+        DWORD         dwFVFControl; /* DX6+: FVF code */
+    };
     LPVOID           lpvVertices;
     DWORD            dwNumVertices;
     LPWORD           lpwIndices;
@@ -331,7 +335,7 @@ typedef struct _D3DHAL_DRAWPRIMITIVESDATA {
     ULONG_PTR dwhContext;
     DWORD     dwFlags;
     LPVOID    lpvData;          /* PRIMCOUNTS, state pairs, vertices */
-    DWORD     dwReserved;
+    DWORD     dwFVFControl;     /* FVF code (older DDKs: dwReserved) */
     HRESULT   ddrval;
 } D3DHAL_DRAWPRIMITIVESDATA;
 
@@ -609,6 +613,8 @@ typedef struct _D3DHAL_DP2TEXTURESTAGESTATE {
 #define D3DRS_DELETERTPATCH                 ((D3DRENDERSTATETYPE)169)
 #define D3DRS_MAXVERTEXSHADERINST           ((D3DRENDERSTATETYPE)196)
 #define D3DRS_MAXPIXELSHADERINST            ((D3DRENDERSTATETYPE)197)
+/* Default (and "no limit") value of the two MAX*SHADERINST states. */
+#define D3DINFINITEINSTRUCTIONS             0xffffffffUL
 
 typedef struct _D3DHAL_DP2VIEWPORTINFO {
     DWORD dwX;
@@ -726,9 +732,10 @@ typedef struct _D3DHAL_DP2CREATEVERTEXSHADER {
     DWORD dwCodeSize;
 } D3DHAL_DP2CREATEVERTEXSHADER, *LPD3DHAL_DP2CREATEVERTEXSHADER;
 
-/* DELETE/SET VERTEXSHADER; also, in DX9, the DELETE/SET of DECL and FUNC
- * (UNVERIFIED for the DX9 uses). For SETVERTEXSHADER a handle with bit 0
- * clear is an FVF code (DX8 semantics). */
+/* DELETE/SET VERTEXSHADER; in DX9 also the DELETE/SET of DECL and FUNC.
+ * For DX8 SETVERTEXSHADER a handle with bit 0 clear is an FVF code; for
+ * DX9 SETVERTEXSHADERDECL bit 0 set marks a declaration handle, clear an
+ * FVF code. */
 typedef struct _D3DHAL_DP2VERTEXSHADER {
     DWORD dwHandle;
 } D3DHAL_DP2VERTEXSHADER, *LPD3DHAL_DP2VERTEXSHADER;
@@ -855,11 +862,11 @@ typedef struct _D3DHAL_DP2ADDDIRTYBOX {
     D3DBOX DirtyBox;
 } D3DHAL_DP2ADDDIRTYBOX, *LPD3DHAL_DP2ADDDIRTYBOX;
 
-/* --- DX9. Everything in this block is UNVERIFIED: not in any available
- * reference; written from the DX9 DDK documentation. --- */
+/* --- DX9. Checked against windows-rs (WDK metadata) and the Windows SDK
+ * d3dhal.h text; see SOURCES.md. --- */
 
-/* Followed by dwNumVertexElements D3DVERTEXELEMENT9 (no terminator?
- * see docs/ddi/open-questions.md). */
+/* Followed by dwNumVertexElements D3DVERTEXELEMENT9 (whether the count
+ * includes D3DDECL_END is open: docs/ddi/open-questions.md). */
 typedef struct _D3DHAL_DP2CREATEVERTEXSHADERDECL {
     DWORD dwHandle;
     DWORD dwNumVertexElements;
@@ -935,8 +942,23 @@ typedef struct _D3DHAL_DP2ISSUEQUERY {
     DWORD dwFlags;              /* D3DISSUE_BEGIN / D3DISSUE_END */
 } D3DHAL_DP2ISSUEQUERY, *LPD3DHAL_DP2ISSUEQUERY;
 
-/* Written by the driver (D3DDP2OP_RESPONSEQUERY), followed by dwSize bytes
- * of query result. */
+/*
+ * Driver responses (docs/ddi/dp2-responses.md). After processing the
+ * command buffer the driver may overwrite it with responses: each is a
+ * D3DHAL_DP2RESPONSE header (bCommand = D3DDP2OP_RESPONSEQUERY or
+ * D3DDP2OP_RESPONSECONTINUE) followed by wStateCount response records;
+ * dwTotalSize covers header and payload so the runtime can skip it. The
+ * driver returns ddrval = D3D_OK with the total size of the responses in
+ * dwErrorOffset.
+ */
+typedef struct _D3DHAL_DP2RESPONSE {
+    BYTE  bCommand;
+    BYTE  bReserved;
+    WORD  wStateCount;
+    DWORD dwTotalSize;          /* including this header */
+} D3DHAL_DP2RESPONSE, *LPD3DHAL_DP2RESPONSE;
+
+/* Response record for a query, followed by dwSize bytes of result. */
 typedef struct _D3DHAL_DP2RESPONSEQUERY {
     DWORD dwQueryID;
     DWORD dwSize;
@@ -1008,8 +1030,8 @@ typedef struct _DD_GETDRIVERINFO2DATA {
 #define D3DGDI2_TYPE_GETD3DQUERY            0x00000022UL
 #define D3DGDI2_TYPE_GETDDIVERSION          0x00000023UL  /* DD_GETDDIVERSIONDATA */
 
-/* DDI version a DX9 driver reports in DD_GETDDIVERSIONDATA.dwDDIVersion.
- * Single reference (ReactOS ddk/d3dhal.h); see open questions. */
+/* DDI version a DX9 driver reports in DD_GETDDIVERSIONDATA.dwDDIVersion
+ * (ReactOS, windows-rs and the SDK text agree on 4). */
 #define DX9_DDI_VERSION 4
 
 /* Is this GUID_GetDriverInfo2 call a GetDriverInfo2 request (else a
