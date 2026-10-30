@@ -1,7 +1,8 @@
 # DDI headers for nv50hal.dll
 
-Oct 24, 2026 · phase 0 item 3 · status: headers written, checked against all
-available references, **not yet exercised on a Windows 98 runtime**.
+Oct 24, 2026, updated Oct 30 after review · phase 0 item 3 · status: every
+declaration matched by at least one reference (all but three by a
+Microsoft-derived one), **not yet exercised on a Windows 98 runtime**.
 
 `hal32/ddi/` declares the Windows 9x DirectDraw and Direct3D driver interface
 the 32-bit HAL DLL needs to serve the DirectX 9.0c runtime (and through it
@@ -52,56 +53,65 @@ Deviations from the DDK spelling, all layout-neutral:
 (`sx`, `dcvDiffuse`, ...) because an all-anonymous-union struct is not C99;
 `DD_MULTISAMPLEQUALITYLEVELSDATA` bit-fields are `unsigned int` (DDK: `BOOL`
 and `D3DMULTISAMPLE_TYPE`; same MS bit-field unit, compared bit-for-bit);
-the D3D execute-buffer callback slots in `D3DHAL_CALLBACKS` are `LPVOID`.
+the D3D execute-buffer callback slots in `D3DHAL_CALLBACKS` are `LPVOID`;
+on the 32-bit side `DCICMD` comes from MinGW's `<dciddi.h>` (the HAL may
+include it too), the 16-bit side keeps its own declaration.
+
+Confirmed details worth knowing (windows-rs and SDK text):
+`D3DHAL_DP2SETSCISSORRECT` is `typedef RECT`; the four
+`SET{VERTEX,PIXEL}SHADERCONST{I,B}` structures are typedefs of
+`D3DHAL_DP2SET{VERTEX,PIXEL}SHADERCONST`; `D3DHAL_DP2VERTEXSHADER` is reused
+for SET/DELETE VERTEXSHADERDECL and FUNC (in SETVERTEXSHADERDECL bit 0 set
+marks a declaration handle, clear an FVF code); the DX5 draw data blocks
+carry `dwFVFControl` (union with `VertexType`, and in place of
+`D3DHAL_DRAWPRIMITIVESDATA.dwReserved`). Query results come back through
+`D3DHAL_DP2RESPONSE` ([dp2-responses.md](dp2-responses.md)).
 
 ## Verification
 
 | Check | Command | Needs |
 | --- | --- | --- |
-| `hal32/ddi/tests/layout.c`: ~2000 compile-time assertions on `sizeof`/`offsetof` of every structure (ours and the public ones we rely on), built in c99 and gnu99 with `-Werror` | part of `make test` | MinGW i686 (skipped with a message otherwise) |
-| Reference diff: every `sizeof`, `offsetof`, constant and GUID of our headers (3279 items, plus the `D3DRS_`/`D3DTSS_`/`D3DSAMP_`/`D3DFMT_`/caps/DirectDraw flag families of the MinGW headers we include) compared with 11 reference translation units | `make ddi-check` (~9 min) | MinGW i686, `ref/` |
+| `hal32/ddi/tests/layout.c`: 1600 generated compile-time `sizeof`/`offsetof` assertions (212 structures, ours and the public ones we rely on) plus 16 hand-computed ones | part of `make test` | MinGW i686 (skipped with a message otherwise) |
+| `hal32/ddi/tests/values.c`: 1693 constants and 20 GUIDs (byte by byte), so a changed token, flag or GUID breaks `make test` | part of `make test` | MinGW i686 |
+| `hal32/ddi/tests/handoff16.c`: `ddhandoff9x.h` with Open Watcom `wcc -ml -zp2` and `wcc386` | part of `make test` | Open Watcom (skipped otherwise) |
+| Reference diff: every `sizeof`, `offsetof`, constant and GUID of our headers (3292 items, including the `D3DRS_`/`D3DTSS_`/`D3DSAMP_`/`D3DFMT_`/caps/DirectDraw flag families of the MinGW headers we include) against 12 reference translation units | `make ddi-check` (~11 min) | MinGW i686, `ref/` incl. `ref/windows-rs` (`tools/gen/fetch-refs.sh`) |
 
 How the diff works: each reference set (Wine, MinGW, ReactOS DX7 and DX9
-parts, ReactOS `ddraw.h`, vmhal9x, vmdisp9x, MinGW DX7/DX8 public, Wine and
-ReactOS d3d9) is compiled by a generated C file in which every number
-becomes an absolute assembler symbol (`.set nvk_N, value`); `nm` reads them
-back, so nothing has to run on Windows. Items a reference lacks are dropped
+parts, ReactOS `ddraw.h`, vmhal9x, vmdisp9x, windows-rs, MinGW DX7/DX8
+public, Wine and ReactOS d3d9) is compiled by a generated C file in which
+every number becomes an absolute assembler symbol (`.set nvk_N, value`);
+`nm` reads them back, so nothing has to run on Windows. windows-rs (Rust
+bindings Microsoft generates from the SDK/WDK headers) is first turned into
+a C header by `tools/gen/rs2c.py`. Items a reference lacks are dropped
 iteratively from the compiler's error lines; alternative spellings
 (`dwWNear`, `lpReserved10`, `X_t` type names, ...) are in
 `hal32/ddi/tests/ddi_extra.txt`. Understood differences are listed in
-`hal32/ddi/tests/ddi_known_diffs.txt`; anything else fails the target.
+`ddi_known_diffs.txt`, and the items no reference has in
+`ddi_noref_expected.txt`; anything else fails the target, so coverage
+cannot shrink silently (a renamed structure would appear as a new
+no-reference item).
 
-Result (2026-10-24): **0 unexplained differences.** The understood ones:
-`DD_RUNTIME_VERSION` (0x0902 vs DX7-era 0x0700), the DX9 widening of
-`D3DFVF_POSITION_MASK`/`D3DFVF_RESERVED2`, three obsolete DirectDraw flags
-that MinGW/Wine still give non-zero values (ReactOS and Microsoft: 0), and
-vmdisp9x's edited DX5-era `DDRAWI_DIRECTDRAW_LCL/GBL`.
+Result (2026-10-30): **0 unexplained differences.** windows-rs: 3065 items
+equal, 20/20 GUIDs, differences only the three retired `ddraw.h` flags.
+The independent review also compared against the Windows SDK 10.0.16299
+`um/d3dhal.h`, `um/ddrawi.h`, `shared/dciddi.h` text (tpn/winsdk-10 @
+9b69fd26; reference only, not fetched): 3271 of 3279 items equal, none
+different. The understood differences: `DD_RUNTIME_VERSION` (0x0902 vs
+DX7-era 0x0700), the DX9 widening of `D3DFVF_POSITION_MASK`/
+`D3DFVF_RESERVED2`, three obsolete DirectDraw flags that MinGW/Wine still
+give non-zero values (ReactOS and Microsoft: 0), and vmdisp9x's edited
+DX5-era `DDRAWI_DIRECTDRAW_LCL/GBL`.
 
-## Known gaps
+## Coverage
 
-Items in our headers that exist in **no** reference (written from the DX9
-DDK documentation; layout plausible but unconfirmed):
-
-1. DX9 DrawPrimitives2 structures (14 structures, 53 size/offset items):
-   `D3DHAL_DP2CREATEVERTEXSHADERDECL`, `..CREATEVERTEXSHADERFUNC`,
-   `..SETSTREAMSOURCE2`, `..SETSTREAMSOURCEFREQ`, `..BLT`, `..COLORFILL`,
-   `..SURFACEBLT`, `..CREATEQUERY`, `..DELETEQUERY`, `..ISSUEQUERY`,
-   `..RESPONSEQUERY`, `..SETRENDERTARGET2`, `..SETDEPTHSTENCIL`,
-   `..GENERATEMIPSUBLEVELS`, plus the `_CONSTI`/`_CONSTB` typedefs and
-   `D3DHAL_DP2SETSCISSORRECT` (= `RECT`), and the values `DP2BLT_POINT`,
-   `DP2BLT_LINEAR`. The token *numbers* (71..96) are verified (ReactOS and
-   vmhal9x agree).
-2. DDI-only render states `D3DRENDERSTATE_EVICTMANAGEDTEXTURES` (61),
-   `D3DRENDERSTATE_SCENECAPTURE` (62), `D3DRS_DELETERTPATCH` (169),
-   `D3DRS_MAXVERTEXSHADERINST` (196), `D3DRS_MAXPIXELSHADERINST` (197): only
-   in vmhal9x `mesa3d.c`, no header.
-
-Single-reference items (verified, but by one source only): most DX8 DP2
-structures and the legacy DX5 callback data (vmhal9x's Microsoft DDK copy);
-`DX9_DDI_VERSION`, the GetDriverInfo2 replies for extended modes, adapter
-group, multisample quality levels, queries and DDI version (ReactOS);
-`DDSTEREOMODE` and six DirectDraw data blocks (ReactOS). Full list:
-`build/ddi-check/presence.txt` after `make ddi-check`.
+Every item is found in at least one compiled reference except three:
+`D3DTSS_SRGBTEXTURE` (29), `D3DTSS_ELEMENTINDEX` (30), `D3DTSS_DMAPOFFSET`
+(31), which only the SDK `d3dhal.h` text has (win32metadata drops those
+macros). The DX9 DP2 structures, `DP2BLT_*`, `D3DHAL_DP2RESPONSE` and the
+DDI-only render states (61, 62, 169, 196, 197) are matched by windows-rs and
+the SDK text. Items with a single compiled reference are now mostly
+"windows-rs plus one other"; `build/ddi-check/presence.txt` lists the
+references per item after `make ddi-check`.
 
 Not declared on purpose (non-goals or NT only): video port, motion
 compensation, kernel-mode interface and colour control structures (only
@@ -109,8 +119,9 @@ their GUIDs, so the HAL can refuse them), `DDHAL_CALLBACKS` (runtime-private),
 `d3dnthal.h`/`ddrawint.h` (NT), the DX3 execute-buffer data structures
 (`D3DHAL_EXECUTEDATA` etc.), the Vista DX9L tokens (97+).
 
-Gap size: **60 items with no reference at all** (14 DX9 DP2 structures =
-53 size/offset items, 2 `DP2BLT_*` flags, 5 DDI-only render states).
+Still open (behaviour, not declarations): the element format of
+`SET*SHADERCONSTI/B`, whether `dwNumVertexElements` counts `D3DDECL_END`,
+and the rest of [open-questions.md](open-questions.md).
 
 ## Pitfalls found
 
@@ -120,7 +131,13 @@ Gap size: **60 items with no reference at all** (14 DX9 DP2 structures =
 - ReactOS `DDRAWI_DDRAWSURFACE_MORE` has the NT-only `dmiDDrawReserved7`
   unless `WIN95` is defined; with it, `dwSurfaceHandle` would be read 8
   bytes too far. Wine/MinGW and vmhal9x (works on real 9x) use the WIN95
-  layout, as we do.
+  layout, as we do; so does the SDK `ddrawi.h` by default (it defines
+  `WIN95` itself when neither `WIN95` nor `WINNT` is set).
+- **MinGW GCC predefines `WINNT=1`** (`i686-w64-mingw32-gcc -dM -E`), so any
+  Microsoft-derived `ddrawi.h` compiled with MinGW silently takes the NT
+  branch (+8 bytes at `dwSurfaceHandle` and after) unless `WIN95` is
+  defined. Our header has no such switch; the reference checks define
+  `WIN95` explicitly.
 - ReactOS `ddk/d3dhal.h` misspells `D3DDP2OP_SETCLIPPLANE` as
   `D3DPP2OP_SETCLIPPLANE`, defines `D3DERR_COMMAND_UNPARSED` with a trailing
   `;`, declares its own `D3DCAPS8` (clashes with `<d3d8caps.h>`), and its DX9

@@ -8,6 +8,7 @@ Current files:
 
 - `headers.md` — the `hal32/ddi/` DDI headers: coverage, verification, known gaps
 - `open-questions.md` — runtime behaviour the headers cannot tell us, to settle on the VM
+- `dp2-responses.md` — how DX9 query results return through DrawPrimitives2 (from documentation)
 
 Suggested files as they become necessary:
 

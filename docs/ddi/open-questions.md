@@ -7,8 +7,9 @@ every DDHAL callback with its data block, to COM1). When answered, move
 the entry to the matching topic file in this directory with the date, the
 runtime version and the evidence, and fix the header if needed.
 
-Status of everything below: open, 2026-10-24. Sources noted as "DDK docs"
-are recollections of the DX9 DDK documentation, not checked text.
+Status: open unless marked otherwise (2026-10-24; updated 2026-10-30 after
+the review found Microsoft-derived references: windows-rs bindings and the
+Windows SDK `d3dhal.h`/`ddrawi.h` text, see `hal32/ddi/SOURCES.md`).
 
 ## Hand-off and versions
 
@@ -43,24 +44,24 @@ are recollections of the DX9 DDK documentation, not checked text.
 
 ## DrawPrimitives2
 
-8. **DX9 DP2 structure layouts** (no reference has them; see
-   `headers.md`, "Known gaps"). Record raw token bytes for:
-   `CREATEVERTEXSHADERDECL`/`FUNC`, `SETSTREAMSOURCE2`, `SETSTREAMSOURCEFREQ`,
-   `SETSCISSORRECT`, `BLT` (StretchRect), `COLORFILL`, `SURFACEBLT`
-   (UpdateSurface), `CREATEQUERY`, `ISSUEQUERY`, `DELETEQUERY`,
-   `SETRENDERTARGET2`, `SETDEPTHSTENCIL`, `GENERATEMIPSUBLEVELS`,
-   `SET*SHADERCONSTI/B`. Use a test program per token with known
-   arguments. Until then the HAL logs and rejects unexpected sizes.
+8. *Layouts answered (2026-10-30):* the DX9 DP2 structures match
+   windows-rs and the SDK text. Still worth recording one raw stream per DX9
+   token on the VM, with known arguments, before the HAL depends on it.
+   Open part: the element format of `SET*SHADERCONSTI` (4 ints per
+   register?) and `SET*SHADERCONSTB` (one `BOOL` DWORD per register?).
 9. **Vertex declarations.** Does `dwNumVertexElements` count the
    `D3DDECL_END()` terminator, and is the terminator present in the stream?
-10. **Query results.** How do `D3DDP2OP_RESPONSEQUERY` /
-    `RESPONSECONTINUE` work on 9x: where does the driver write responses
-    (into the command buffer at `dwErrorOffset`? a separate buffer?), and how
-    does the runtime poll (`GetData` → DP2 with only an ISSUEQUERY?).
-11. **Sampler states without a DX8 number.** How does the runtime pass
-    `D3DSAMP_SRGBTEXTURE`, `D3DSAMP_ELEMENTINDEX`, `D3DSAMP_DMAPOFFSET` in
-    `D3DDP2OP_TEXTURESTAGESTATE` (TSS numbers)? Log all TSS values seen
-    above 32.
+   (Confirmed: `D3DHAL_DP2VERTEXSHADER` is reused for
+   SET/DELETE VERTEXSHADERDECL/FUNC; in SETVERTEXSHADERDECL bit 0 set marks
+   a declaration handle, clear an FVF code.)
+10. *Answered from documentation (2026-10-30):* see
+    [dp2-responses.md](dp2-responses.md). Still open there:
+    `RESPONSECONTINUE` semantics and how the 9x runtime polls.
+11. *Answered from the SDK text (2026-10-30):* the runtime maps every
+    `D3DSAMP_*` to a `D3DTSS_*` number for the driver; the DX9-only ones are
+    `D3DTSS_SRGBTEXTURE` 29, `D3DTSS_ELEMENTINDEX` 30, `D3DTSS_DMAPOFFSET` 31
+    (`d3dlegacy9x.h`). Open: how `wStage` encodes the displacement-map
+    sampler and the vertex samplers (`D3DHAL_SAMPLER_MAXVERTEXSAMP` = 4).
 12. **DX7 filter values.** For DX7 (and DX6) applications, do
     `D3DTSS_MAGFILTER`/`MINFILTER`/`MIPFILTER` arrive as `D3DTFG_`/`D3DTFN_`/
     `D3DTFP_` (DX7 numbering) or translated to `D3DTEXF_*`, and does that
@@ -68,7 +69,8 @@ are recollections of the DX9 DDK documentation, not checked text.
 13. **World matrices.** Does `D3DDP2OP_SETTRANSFORM` carry world matrices
     as `D3DTRANSFORMSTATE_WORLD` (1, 4, 5, 6) or `D3DTS_WORLDMATRIX(n)`
     (256+n), per application DX version?
-14. **DDI-only render states** (only in vmhal9x `mesa3d.c`):
+14. **DDI-only render states** (numbers confirmed by windows-rs and the SDK
+    text; `D3DINFINITEINSTRUCTIONS` = 0xffffffff is the default of 196/197):
     `D3DRENDERSTATE_SCENECAPTURE` (62) versus the `SceneCapture` callback,
     `EVICTMANAGEDTEXTURES` (61), `D3DRS_DELETERTPATCH` (169),
     `D3DRS_MAXVERTEXSHADERINST`/`MAXPIXELSHADERINST` (196/197): when are
@@ -92,10 +94,12 @@ are recollections of the DX9 DDK documentation, not checked text.
     (`CreateExecuteBuffer` from `DDHAL_DDEXEBUFCALLBACKS` with
     `DDSCAPS_EXECUTEBUFFER` + `DDSCAPS2_VERTEXBUFFER`/`INDEXBUFFER`, or
     `CreateSurface`)? What does `lpGbl->dwLinearSize` hold?
-20. **Trailing fields.** Does the 9.0c ddraw extend `DDHAL_BLTDATA`,
-    `DDHAL_LOCKDATA`, `DDRAWI_DDRAWSURFACE_MORE` or `DDRAWI_DIRECTDRAW_GBL`
-    past the DX7 layout we declare? (Reads of declared fields are safe either
-    way; this only matters if we want a newer field.)
+20. *Answered (2026-10-30):* as of the Windows 10 SDK `ddrawi.h`, nothing
+    follows `prDestRects` (`DDHAL_BLTDATA`), `dwFlags` (`DDHAL_LOCKDATA`),
+    `lpVB` (`DDRAWI_DDRAWSURFACE_MORE`) or `ddsCapsMore`
+    (`DDRAWI_DIRECTDRAW_GBL`) in the 9x branch. The SDK header defines
+    `WIN95` itself when neither `WIN95` nor `WINNT` is set, and leaves
+    `dmiDDrawReserved7` out under `WIN95`, so our layout is the 9x one.
 21. **Lock of block-linear surfaces.** Is `DDLOCK_DISCARDCONTENTS` /
     `DDLOCK_NOOVERWRITE` passed through on 9x for DX8/9 buffer locks (the
     renaming scheme in DESIGN.md depends on it)?

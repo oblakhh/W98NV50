@@ -33,6 +33,7 @@ DDI = HERE.parent                               # hal32/ddi
 CC = os.environ.get("MINGW_CC", "i686-w64-mingw32-gcc")
 NM = os.environ.get("MINGW_NM", "i686-w64-mingw32-nm")
 OBJDUMP = os.environ.get("MINGW_OBJDUMP", "i686-w64-mingw32-objdump")
+RS2C = DDI.parent.parent / "tools" / "gen" / "rs2c.py"
 OUR_HEADERS = ["ddhandoff9x.h", "ddrawi9x.h", "d3dlegacy9x.h", "d3dhal9x.h"]
 
 # --------------------------------------------------------------------------
@@ -65,6 +66,9 @@ REFS = {
         shim={"ros_d3dhal.h": "reactos/sdk/include/ddk/d3dhal.h"},
         own_shim=["d3dtypes.h", "d3dcaps.h", "d3d.h"],
         defs=["NV_DDI_REFCHECK", "DIRECT3D_VERSION=0x0900", "__WINE_D3D8CAPS_H"],
+        # the DX7 types come from our own d3dlegacy9x.h here; comparing them
+        # would compare the header with itself
+        skip_origin=["d3dlegacy9x.h"],
         inc=["windows.h", "ddraw.h", "ros_d3dhal.h"]),
     "vmh": dict(
         desc="vmhal9x ddrawi_ddk.h + d3dhal_ddk.h on MinGW <ddrawi.h> (MS DDK derived, works on real 9x)",
@@ -94,6 +98,18 @@ REFS = {
         desc="ReactOS psdk/ddraw.h (cross-check of MinGW's public ddraw.h)",
         shim={"ddraw.h": "reactos/sdk/include/psdk/ddraw.h"},
         inc=["windows.h", "ddraw.h"]),
+    "winrs": dict(
+        desc="windows-rs 0.58.0 bindings (WDK/SDK d3dhal.h, ddrawi.h, ddraw.h, d3d9 via win32metadata), "
+             "translated to C by tools/gen/rs2c.py",
+        gen=("windows-rs/crates/libs/windows/src/Windows",
+             ["Wdk/Graphics/Direct3D/mod.rs", "Win32/Graphics/DirectDraw/mod.rs",
+              "Win32/Graphics/Direct3D/mod.rs", "Win32/Graphics/Direct3D9/mod.rs"],
+             "winrs_from_rs.h"),
+        # windows-rs folds bit-fields into one '_bitfield' member, so the
+        # positional bit-field test of DD_MULTISAMPLEQUALITYLEVELSDATA does
+        # not apply (its size and QualityLevels offset are still compared).
+        no_msq=True,
+        inc=["windows.h", "@GUID", "winrs_from_rs.h"]),
     "dx7": dict(
         desc="MinGW <d3dtypes.h>, <d3dcaps.h> (public DX7 values)",
         inc=["windows.h", "ddraw.h", "d3dtypes.h", "d3dcaps.h"]),
@@ -247,12 +263,20 @@ def mingw_header(name):
     raise SystemExit("cannot locate <%s>" % name)
 
 
+ORIGIN = {}     # name declared in our headers -> header file
+
+
 def collect_items():
     structs, consts, guids = [], [], []
     for h in OUR_HEADERS:
         text = (DDI / h).read_text()
-        structs += parse_structs(text)
-        consts += parse_constants(text)
+        st, co = parse_structs(text), parse_constants(text)
+        for t, _ in st:
+            ORIGIN.setdefault(t, h)
+        for c in co:
+            ORIGIN.setdefault(c, h)
+        structs += st
+        consts += co
         guids += parse_guids(text)
     xs, xc, alts = load_extra()
     structs += xs
@@ -379,11 +403,22 @@ def run_ref(name, cfg, items, alts, refroot, outdir, ours=False):
         (shimdir / inc).write_text('#include "%s"\n' % target)
     for inc in cfg.get("own_shim", []):
         (shimdir / inc).write_text('#include "d3dlegacy9x.h"\n')
-    active = list(range(len(items)))
+    if "gen" in cfg:
+        base, rels, outname = cfg["gen"]
+        srcs = [refroot / base / r for r in rels]
+        missing = [str(x) for x in srcs if not x.exists()]
+        if missing:
+            return None, "missing reference file(s) %s (run tools/gen/fetch-refs.sh)" % ", ".join(missing)
+        r = subprocess.run([sys.executable, "-I", str(RS2C)] + [str(x) for x in srcs] +
+                           [str(shimdir / outname)], capture_output=True, text=True)
+        if r.returncode:
+            return None, "rs2c.py failed:\n" + r.stderr[-2000:]
+    skip = set(cfg.get("skip_origin", []))
+    active = [i for i in range(len(items)) if ORIGIN.get(items[i][1]) not in skip]
     cand = {}
     candidx = {}
     dropped = {}
-    has_msq = True
+    has_msq = not cfg.get("no_msq", False)
     for _round in range(12):
         sub = [items[i] for i in active]
         src, linemap = gen_tu(cfg, sub, cand, outdir, ours)
@@ -492,7 +527,10 @@ def cmd_check(args):
     summary = []
     present_in = {i: [] for i in range(len(items))}
     guid_present = {g: [] for g in guid_names}
+    only = [x for x in (args.only or "").split(",") if x]
     for name, cfg in REFS.items():
+        if only and name not in only:
+            continue
         res, err = run_ref(name, cfg, items, alts, refroot, outdir)
         if err:
             report.append("== %s: ERROR %s" % (name, err))
@@ -551,7 +589,25 @@ def cmd_check(args):
     nowhere = [key_of(items[i]) for i in range(len(items)) if i in ov and not present_in[i]]
     report.append("== items of our headers found in NO reference (%d):" % len(nowhere))
     report += ["  " + k for k in nowhere]
+    expected_noref = set()
+    np_ = HERE / "ddi_noref_expected.txt"
+    if np_.exists():
+        expected_noref = {ln.strip() for ln in np_.read_text().splitlines()
+                          if ln.strip() and not ln.startswith("#")}
+    grown = [] if only else [k for k in nowhere if k not in expected_noref]
+    shrunk = sorted(expected_noref - set(nowhere))
+    if grown:
+        unexplained += len(grown)
+        report.append("== coverage REGRESSION: %d items newly found in no reference "
+                      "(not in ddi_noref_expected.txt):" % len(grown))
+        report += ["  " + k for k in grown]
+    if shrunk and not only:
+        report.append("== note: %d items of ddi_noref_expected.txt are now covered; "
+                      "remove them from the list:" % len(shrunk))
+        report += ["  " + k for k in shrunk]
     gnow = [g for g in guid_names if not guid_present[g]]
+    if gnow and not only:
+        unexplained += len(gnow)
     report.append("== GUIDs found in no reference (%d): %s" % (len(gnow), " ".join(gnow)))
     # per-item presence table (for SOURCES.md maintenance)
     pres = ["%-70s %s" % (key_of(items[i]), ",".join(present_in[i]) or "-")
@@ -573,7 +629,7 @@ def cmd_layout(args):
     """Regenerate tests/layout.c from the current headers' layout."""
     outdir = Path(args.tmp).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
-    items, _, _ = collect_items()
+    items, guid_names, _ = collect_items()
     xs, _, _ = load_extra()
     public = {t for t, _ in xs}
     res, err = run_ref("ours", dict(std="c99"), items, {}, Path("."), outdir, ours=True)
@@ -595,6 +651,27 @@ def cmd_layout(args):
             out.append("NV_OFF(%s, %s, %d);" % (t, f, v[i]))
     out.append(LAYOUT_TAIL)
     Path(args.out).write_text("\n".join(out) + "\n")
+
+    # values.c: every constant and every GUID byte, frozen the same way.
+    vals = [VALUES_HEAD]
+    g = res["guids"]
+    for name in guid_names:
+        if name not in g:
+            continue
+        l, w1, w2, b14, b58 = g[name]
+        bs = [(b14 >> 24) & 255, (b14 >> 16) & 255, (b14 >> 8) & 255, b14 & 255,
+              (b58 >> 24) & 255, (b58 >> 16) & 255, (b58 >> 8) & 255, b58 & 255]
+        vals.append("#define NV_GUID_%s(l,w1,w2,b1,b2,b3,b4,b5,b6,b7,b8) \\\n"
+                    "    ((l) == 0x%08xUL && (w1) == 0x%04x && (w2) == 0x%04x && \\\n"
+                    "     (b1) == 0x%02x && (b2) == 0x%02x && (b3) == 0x%02x && (b4) == 0x%02x && \\\n"
+                    "     (b5) == 0x%02x && (b6) == 0x%02x && (b7) == 0x%02x && (b8) == 0x%02x)"
+                    % ((name, l, w1, w2) + tuple(bs)))
+    vals.append(VALUES_MID)
+    for i, (kind, t, f) in enumerate(items):
+        if kind == "val" and i in v:
+            vals.append("NV_VAL(%s, 0x%08xUL);" % (t, v[i] & 0xFFFFFFFF))
+    vals.append(LAYOUT_TAIL.replace("layout", "values"))
+    Path(args.values).write_text("\n".join(vals) + "\n")
     return 0
 
 
@@ -640,6 +717,37 @@ NV_SIZE(DD32BITDRIVERDATA, 328);
 NV_SIZE(DCICMD, 20);
 """
 
+VALUES_HEAD = r"""/*
+ * values.c - compile-time checks of every constant and GUID in hal32/ddi.
+ *
+ * GENERATED by `python3 hal32/ddi/tests/ddi_layout.py layout` together with
+ * layout.c, from the same `make ddi-check`-reviewed headers. It freezes the
+ * values the way layout.c freezes the layouts: changing a D3DDP2OP_*,
+ * D3DFORMAT_OP_*, flag or GUID byte breaks `make test`. The public MinGW
+ * values the DDI relies on (D3DRS_*, D3DTSS_*, D3DFMT_*, DDSCAPS_*, ...)
+ * are frozen too.
+ *
+ * GUIDs: DEFINE_GUID is redefined before the DDI headers are included, so
+ * every GUID the headers declare is compared byte by byte with the expected
+ * NV_GUID_<name> below (a GUID without an expectation fails to compile).
+ */
+#include "ddi9x_base.h"     /* the MinGW headers first, with their own GUIDs */
+
+#define NV_CAT_(a, b) a##b
+#define NV_CAT(a, b) NV_CAT_(a, b)
+#define NV_SASSERT(c) \
+    typedef char NV_CAT(nv_values_assert_, __LINE__)[(c) ? 1 : -1]
+#define NV_VAL(n, v) NV_SASSERT((unsigned long)(n) == (v))
+"""
+
+VALUES_MID = r"""
+#undef DEFINE_GUID
+#define DEFINE_GUID(n, l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8) \
+    typedef char nv_guid_ok_##n[NV_GUID_##n(l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8) ? 1 : -1]
+
+#include "dx9ddi.h"
+"""
+
 LAYOUT_TAIL = r"""
 int nv_ddi_layout_dummy;
 """
@@ -651,8 +759,11 @@ def main():
     c = sp.add_parser("check")
     c.add_argument("--ref", required=True)
     c.add_argument("--out", required=True)
+    c.add_argument("--only", help="comma-separated reference tags (debugging; "
+                   "skips the coverage regression check)")
     l = sp.add_parser("layout")
     l.add_argument("--out", required=True)
+    l.add_argument("--values", default=str(HERE / "values.c"))
     l.add_argument("--tmp", default="build/ddi-layout")
     a = ap.parse_args()
     return cmd_check(a) if a.cmd == "check" else cmd_layout(a)

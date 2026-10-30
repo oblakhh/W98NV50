@@ -36,4 +36,7 @@ vmd | value DDSCAPS2_HARDWAREDEINTERLACE | MS DDK copy (and ReactOS ddraw.h) def
 # these names (docs/ddi/headers.md, "MinGW ddraw.h pitfalls").
 rosdd | value DDSCAPS_PRIMARYSURFACELEFT | ReactOS 0 (as MS); MinGW 0x400
 rosdd | value DDSCAPS2_HARDWAREDEINTERLACE | ReactOS 0 (as MS); MinGW 0x2
-rosdd | value DDPCAPS_INITIALIZE | ReactOS 0 (obsolete since DX5); MinGW 0x8
+rosdd | value DDPCAPS_INITIALIZE | ReactOS 0 (as Microsoft, see winrs); MinGW 0x8
+winrs | value DDSCAPS_PRIMARYSURFACELEFT | Microsoft metadata: 0 (retired); MinGW 0x400
+winrs | value DDSCAPS2_HARDWAREDEINTERLACE | Microsoft metadata: 0 (retired); MinGW 0x2
+winrs | value DDPCAPS_INITIALIZE | Microsoft metadata: 0 (retired); MinGW 0x8
