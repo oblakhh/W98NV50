@@ -60,7 +60,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces
+.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
@@ -105,9 +105,12 @@ $(BUILD)/core/tests/%: core/tests/%.c $(MMIO_LIB) $(FAKE_OS) $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Icore/tests $< $(FAKE_OS) $(PB_OBJ) $(MMIO_LIB) -o $@
 
-$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB)
+# Shader tests also link the test assembler, the NV50 ISA simulator and
+# libm (the interpreter).
+SHADER_TEST_SUPPORT := tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)
+$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h $(wildcard shader/backend/nv50/sim/*.h) shader/tests/test_fixtures.c shader/tests/test_ff.c shader/tests/nv50_modes.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) $< $(SHADER_LIB) -o $@
+	$(CC) $(CFLAGS) $(INC) -Itools/gen $< $(SHADER_TEST_SUPPORT) $(SHADER_LIB) -lm -o $@
 
 $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
@@ -130,6 +133,16 @@ test: all gen-stale
 	@$(MAKE) --no-print-directory watcom-check
 	@$(MAKE) --no-print-directory mingw-check
 	@echo "all tests passed"
+
+# Disassembles every program the backend emits in the shader tests with
+# envydis and round-trips through envyas; needs ref/envytools built.
+# UPDATE=1 rewrites the key listings in shader/tests/nv50 (review the diff).
+ENVYTOOLS ?= ref/envytools/build/envydis
+shader-hw-check: all
+	@rm -rf $(BUILD)/nv50-dump && mkdir -p $(BUILD)/nv50-dump
+	-NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50_fixtures > /dev/null
+	-NV50_DUMP_DIR=$(BUILD)/nv50-dump $(BUILD)/shader/tests/test_nv50 > /dev/null
+	$(PYTHON) -I shader/tests/nv50_hw_check.py $(ENVYTOOLS) $(BUILD)/nv50-dump shader/tests/nv50 $(if $(UPDATE),--update)
 
 # Open Watcom facts, VxD/16-bit compiles of the portable code and the api.h
 # layout diff across all four compilers (docs/toolchain.md). Skips with a

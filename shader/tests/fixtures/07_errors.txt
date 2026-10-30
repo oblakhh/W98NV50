@@ -1,0 +1,259 @@
+# Token-level and version errors. "!raw" appends literal tokens, "!noend"
+# drops the END token, "!len" forces a length field (d3dasm.h).
+
+=== vs_1_2 does not exist
+asm:
+    vs_1_2
+    mov oPos, v0
+.
+expect error VERSION "unknown vertex shader version 1.2"  ; vs versions are 1.0, 1.1, 2.0, 2.x, 3.0
+
+=== ps_1_5 does not exist
+asm:
+    ps_1_5
+    mov r0, v0
+.
+expect error VERSION "unknown pixel shader version 1.5"   ; ps 1.x stops at 1.4
+
+=== ps_1_0 is accepted like ps_1_1
+asm:
+    ps_1_0
+    tex t0
+    mov r0, t0
+.
+tex 0 2d 1x1 point wrap = 0.5 0.25 1 1
+expect oC0 = 0.5 0.25 1 1               ; DX8 ps.1.0 (Wine d3d8 ValidatePixelShader accepts it); same rules as 1.1
+
+=== ps_2_0 above the sm1 level
+asm:
+    ps_2_0
+    mov oC0, v0
+.
+expect error LEVEL "above the enabled shader level 1"  ; caps say sm1: sm2 refused
+
+=== ps_2_0 at level 2 is not translated yet
+asm:
+    ps_2_0
+    mov oC0, v0
+.
+opt level 2
+expect error UNSUPPORTED "shader model 2 front end is not implemented"  ; generic decode passes, translation is later work
+
+=== vs_3_0 structure is decoded before the unsupported error
+asm:
+    vs_3_0
+    dcl_position v0
+    dcl_position o0
+    mov o0, v0
+.
+opt level 3
+expect error UNSUPPORTED "shader model 3"  ; Wine d3d9 vs_3_0 test shader is structurally valid
+
+=== sm2 instruction length running past the end
+asm:
+    ps_2_0
+    !len 9
+    mov oC0, v0
+    !noend
+.
+opt level 2
+expect error TRUNCATED "length 9 runs past the end"  ; generic decoder checks the 2.0+ length field
+
+=== sm2 parameter without bit 31
+asm:
+    ps_2_0
+    !raw 0x02000001 0x800f0800 0x10e40000
+.
+opt level 2
+expect error PARAM "lacks bit 31"       ; every parameter token has bit 31 set
+
+=== missing END token
+asm:
+    ps_1_1
+    mov r0, v0
+    !noend
+.
+expect error TRUNCATED "without END token"  ; the stream must be terminated
+
+=== instruction cut short
+asm:
+    ps_1_1
+    !raw 0x00000004 0x800f0000 0x90e40000
+    !noend
+.
+expect error TRUNCATED "mad runs past the end"  ; mad needs four parameter tokens
+
+=== parameter token where an instruction belongs
+asm:
+    ps_1_1
+    !raw 0x800f0000
+.
+expect error PARAM "is a parameter token where an instruction was expected"  ; bit 31 set on an instruction token
+
+=== parameter without bit 31 in 1.x
+asm:
+    ps_1_1
+    !raw 0x00000001 0x000f0000 0x90e40000
+.
+expect error PARAM "lacks bit 31"       ; dst token 0x000f0000 is not a parameter token
+
+=== unknown opcode
+asm:
+    ps_1_1
+    !raw 0x00000063 0x800f0000
+.
+expect error OPCODE "unknown opcode 0x0063"  ; 99 is not a D3D opcode
+
+=== sm2 opcode in an sm1 shader
+asm:
+    vs_1_1
+    !raw 0x00000020 0x800f0000 0xa0e40000 0xa0e40001
+.
+expect error OPCODE "needs shader model 2"  ; pow (32) arrived with vs_2_0
+
+=== comment running past the end
+asm:
+    ps_1_1
+    !raw 0x0010fffe 0 0
+.
+expect error TRUNCATED "comment of 16 tokens"  ; comment size 16 exceeds the stream
+
+=== comments are skipped
+asm:
+    ps_1_1
+    !comment 3
+    mov r0, v0
+    !comment 0
+.
+v0 = 0.5 0.5 0.5 0.5
+expect oC0 = 0.5 0.5 0.5 0.5            ; comment tokens (including empty ones) carry no code
+
+=== predicated instruction in 1.x
+asm:
+    ps_1_1
+    !raw 0x10000001 0x800f0000 0x90e40000
+.
+expect error RULE "predication needs shader model 2"  ; bit 28 is sm2x/sm3
+
+=== opcode control bits in 1.x
+asm:
+    ps_1_1
+    !raw 0x00010001 0x800f0000 0x90e40000
+.
+expect error PARAM "opcode-specific control bits"  ; texldp/ifc bits do not exist in 1.x
+
+=== 1.x length field is ignored
+asm:
+    ps_1_1
+    !len 2
+    mov r0, v0
+.
+v0 = 0.25 0.25 0.25 0.25
+expect oC0 = 0.25 0.25 0.25 0.25        ; reserved in 1.x; some assemblers fill it (Wine shader_skip_opcode uses it only for 2.0+)
+
+=== destination register type not allowed in ps
+asm:
+    ps_1_1
+    !raw 0x00000001 0xd00f0000 0x90e40000
+.
+expect error REGISTER "cannot be a ps_1_x destination"  ; type 5 (oD) is a vs output
+
+=== r2 in ps_1_1
+asm:
+    ps_1_1
+    mov r2, v0
+.
+expect error REGISTER "r2 out of range (r0-r1)"  ; two temps in 1.0-1.3
+
+=== c8 in ps
+asm:
+    ps_1_1
+    mov r0, c8
+.
+expect error REGISTER "c8 out of range" ; c0-c7
+
+=== v2 in ps
+asm:
+    ps_1_1
+    mov r0, v2
+.
+expect error REGISTER "v2 out of range" ; v0-v1
+
+=== abs modifier needs sm2
+asm:
+    ps_1_1
+    mov r0, v0_abs
+.
+expect error MODIFIER "needs shader model 2/3"  ; D3DSPSM_ABS is sm3
+
+=== invalid source modifier 14
+asm:
+    ps_1_1
+    !raw 0x00000001 0x800f0000 0x9ee40000
+.
+expect error MODIFIER "invalid source modifier 14"  ; 14 is not a D3DSPSM value
+
+=== invalid result shift 5
+asm:
+    ps_1_1
+    !raw 0x00000001 0x850f0000 0x90e40000
+.
+expect error MODIFIER "invalid result shift 5"  ; shifts are -3..3
+
+=== partial precision needs sm2
+asm:
+    ps_1_1
+    mov_pp r0, v0
+.
+expect error MODIFIER "needs shader model 2"  ; D3DSPDM_PARTIALPRECISION is sm2
+
+=== empty write mask
+asm:
+    ps_1_1
+    !raw 0x00000001 0x80000000 0x90e40000
+.
+expect error PARAM "empty write mask"   ; a zero mask writes nothing
+
+=== relative destination
+asm:
+    vs_1_1
+    !raw 0x00000001 0x800f2000 0x90e40000
+.
+expect error REGISTER "relative destination needs shader model 3"  ; o[aL] arrived in vs_3_0
+
+=== relative addressing in a pixel shader
+asm:
+    ps_1_1
+    !raw 0x00000001 0x800f0000 0xa0e42000
+.
+expect error REGISTER "relative addressing in a pixel shader 1.x"  ; ps 1.x has no address register
+
+=== dcl in ps_1_x
+asm:
+    ps_1_1
+    dcl_texcoord0 t0
+.
+expect error OPCODE "dcl is not available in ps_1_1"  ; ps dcl arrived with 2.0
+
+=== dcl usage token without bit 31
+asm:
+    vs_1_1
+    !raw 0x0000001f 0x00000000 0x900f0000
+    mov oPos, v0
+.
+expect error PARAM "dcl usage token lacks bit 31"  ; DX9 vs_1_1 dcl: 0x0000001f, 0x80000000, ... (Wine d3d9 device tests)
+
+=== def into a temp
+asm:
+    ps_1_1
+    !raw 0x00000051 0x800f0000 0 0 0 0
+.
+expect error REGISTER "def destination must be c#"  ; def writes constants only
+
+=== def with NaN keeps NaN after the clamp
+asm:
+    vs_1_1
+    !raw 0x00000051 0xa00f0000 0x7fc00000 0x3f800000 0 0
+    mov oPos, c0
+.
+expect oPos = nan 1 0 0                 ; def literals are raw floats; vs constants are not clamped

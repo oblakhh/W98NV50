@@ -1,0 +1,365 @@
+/*
+ * ffkeys.c - D3D state block -> fixed-function keys (keys.h, FF.md "Keys").
+ *
+ * Canonicalisation follows what D3D does with the state, so that every
+ * state that draws the same thing gives the same key:
+ *   - the texture cascade ends at the first COLOROP == DISABLE (DX6 rule);
+ *     everything after it is zero;
+ *   - arguments an op does not read are zero; DOTPRODUCT3 as colour op
+ *     also replaces the alpha op (Wine utils.c wined3d_ffp_get_fs_settings,
+ *     matching Windows);
+ *   - an op that reads D3DTA_TEXTURE on a stage without a texture becomes
+ *     SELECTARG1(CURRENT) (Wine utils.c is_invalid_op);
+ *   - material sources are validated against the declaration
+ *     (D3DMCS_COLOR1 without a diffuse colour falls back to the material,
+ *     Wine wined3d_private.h validate_material_colour_source; checked by
+ *     Wine d3d9 visual.c test_color_vertex results from Windows);
+ *   - lights are counted per type (the sum is order independent);
+ *   - fog follows the FOGTABLEMODE / FOGVERTEXMODE / XYZRHW rules measured
+ *     on Windows in Wine d3d9 visual.c test_fog / fog_test.
+ * Portable C99 subset (CLAUDE.md rule 2).
+ */
+#include "frontend/keys.h"
+#include "ir/ir.h"
+#include <string.h>
+
+void ff_state_init(struct ff_d3d_state *s)
+{
+    u32 i;
+    memset(s, 0, sizeof *s);
+    /* D3D defaults (D3D9 docs; Wine stateblock.c init_default_render_states) */
+    s->lighting = 1;
+    s->local_viewer = 1;
+    s->color_vertex = 1;
+    s->diffuse_src = FF_D3DMCS_COLOR1;
+    s->specular_src = FF_D3DMCS_COLOR2;
+    s->ambient_src = FF_D3DMCS_MATERIAL;
+    s->emissive_src = FF_D3DMCS_MATERIAL;
+    for (i = 0; i < FF_MAX_STAGES; i++) {
+        struct ff_tss *t = &s->tss[i];
+        t->colorop = i ? FF_D3DTOP_DISABLE : FF_D3DTOP_MODULATE;
+        t->alphaop = i ? FF_D3DTOP_DISABLE : FF_D3DTOP_SELECTARG1;
+        t->colorarg1 = t->alphaarg1 = FF_D3DTA_TEXTURE;
+        t->colorarg2 = t->alphaarg2 = FF_D3DTA_CURRENT;
+        t->colorarg0 = t->alphaarg0 = FF_D3DTA_CURRENT;
+        t->resultarg = FF_D3DTA_CURRENT;
+        t->texcoordindex = i;
+        t->ttff = FF_D3DTTFF_DISABLE;
+    }
+    s->vs_is_ff = 1;
+    s->ps_is_ff = 1;
+}
+
+void ff_state_set_rs(struct ff_d3d_state *s, u32 rs, u32 v)
+{
+    switch (rs) {
+    case FF_D3DRS_LIGHTING:                s->lighting = v; break;
+    case FF_D3DRS_SPECULARENABLE:          s->specular_enable = v; break;
+    case FF_D3DRS_LOCALVIEWER:             s->local_viewer = v; break;
+    case FF_D3DRS_NORMALIZENORMALS:        s->normalize_normals = v; break;
+    case FF_D3DRS_COLORVERTEX:             s->color_vertex = v; break;
+    case FF_D3DRS_DIFFUSEMATERIALSOURCE:   s->diffuse_src = v; break;
+    case FF_D3DRS_SPECULARMATERIALSOURCE:  s->specular_src = v; break;
+    case FF_D3DRS_AMBIENTMATERIALSOURCE:   s->ambient_src = v; break;
+    case FF_D3DRS_EMISSIVEMATERIALSOURCE:  s->emissive_src = v; break;
+    case FF_D3DRS_VERTEXBLEND:             s->vertex_blend = v; break;
+    case FF_D3DRS_INDEXEDVERTEXBLENDENABLE: s->indexed_blend = v; break;
+    case FF_D3DRS_FOGENABLE:               s->fog_enable = v; break;
+    case FF_D3DRS_FOGTABLEMODE:            s->fog_table_mode = v; break;
+    case FF_D3DRS_FOGVERTEXMODE:           s->fog_vertex_mode = v; break;
+    case FF_D3DRS_RANGEFOGENABLE:          s->range_fog = v; break;
+    case FF_D3DRS_POINTSCALEENABLE:        s->point_scale_enable = v; break;
+    case FF_D3DRS_CLIPPLANEENABLE:         s->clip_plane_enable = v; break;
+    default: break;                        /* constant-only or hardware state */
+    }
+}
+
+void ff_state_set_tss(struct ff_d3d_state *s, u32 stage, u32 tss, u32 v)
+{
+    struct ff_tss *t;
+    if (stage >= FF_MAX_STAGES) return;
+    t = &s->tss[stage];
+    switch (tss) {
+    case FF_D3DTSS_COLOROP:   t->colorop = v; break;
+    case FF_D3DTSS_COLORARG0: t->colorarg0 = v; break;
+    case FF_D3DTSS_COLORARG1: t->colorarg1 = v; break;
+    case FF_D3DTSS_COLORARG2: t->colorarg2 = v; break;
+    case FF_D3DTSS_ALPHAOP:   t->alphaop = v; break;
+    case FF_D3DTSS_ALPHAARG0: t->alphaarg0 = v; break;
+    case FF_D3DTSS_ALPHAARG1: t->alphaarg1 = v; break;
+    case FF_D3DTSS_ALPHAARG2: t->alphaarg2 = v; break;
+    case FF_D3DTSS_RESULTARG: t->resultarg = v; break;
+    case FF_D3DTSS_TEXCOORDINDEX: t->texcoordindex = v; break;
+    case FF_D3DTSS_TEXTURETRANSFORMFLAGS: t->ttff = v; break;
+    default: break;
+    }
+}
+
+u32 ff_key_hash(const void *key, u32 size)
+{
+    const u8 *p = (const u8 *)key;
+    u32 h = 2166136261u, i;
+    for (i = 0; i < size; i++) { h ^= p[i]; h *= 16777619u; }
+    return h;
+}
+
+/* which of arg0/1/2 a D3DTOP reads (Wine utils.c args[] table, D3D9 docs) */
+#define A1 1u
+#define A2 2u
+#define A0 4u
+static u32 op_args(u32 op)
+{
+    switch (op) {
+    case FF_D3DTOP_SELECTARG1: return A1;
+    case FF_D3DTOP_SELECTARG2: return A2;
+    case FF_D3DTOP_MULTIPLYADD: case FF_D3DTOP_LERP: return A0 | A1 | A2;
+    default:
+        return (op >= FF_D3DTOP_MODULATE && op <= FF_D3DTOP_LERP) ? (A1 | A2) : 0;
+    }
+}
+
+static int op_valid(u32 op) { return op >= FF_D3DTOP_DISABLE && op <= FF_D3DTOP_LERP; }
+
+/* reads this stage's texture without naming D3DTA_TEXTURE */
+static int op_implicit_tex(u32 op)
+{
+    return op == FF_D3DTOP_BLENDTEXTUREALPHA || op == FF_D3DTOP_BLENDTEXTUREALPHAPM ||
+           op == FF_D3DTOP_BUMPENVMAP || op == FF_D3DTOP_BUMPENVMAPLUMINANCE;
+}
+
+static u8 canon_arg(u32 a)
+{
+    u32 sel = a & FF_D3DTA_SELECTMASK;
+    if (sel > FF_D3DTA_CONSTANT) sel = FF_D3DTA_CURRENT;
+    return (u8)(sel | (a & (FF_D3DTA_COMPLEMENT | FF_D3DTA_ALPHAREPLICATE)));
+}
+
+static int reads_texture(u32 op, u8 a0, u8 a1, u8 a2)
+{
+    u32 m = op_args(op);
+    if (op_implicit_tex(op)) return 1;
+    return ((m & A0) && (a0 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE) ||
+           ((m & A1) && (a1 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE) ||
+           ((m & A2) && (a2 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE);
+}
+
+/* one colour or alpha op with its arguments, canonicalised */
+static void canon_op(u32 op, u32 r0, u32 r1, u32 r2, int has_tex, u8 *o, u8 *a0, u8 *a1, u8 *a2)
+{
+    u32 m;
+    if (!op_valid(op)) op = FF_D3DTOP_DISABLE;
+    m = op_args(op);
+    *a0 = (m & A0) ? canon_arg(r0) : 0;
+    *a1 = (m & A1) ? canon_arg(r1) : 0;
+    *a2 = (m & A2) ? canon_arg(r2) : 0;
+    if (op != FF_D3DTOP_DISABLE && !has_tex && reads_texture(op, *a0, *a1, *a2)) {
+        op = FF_D3DTOP_SELECTARG1;
+        *a0 = 0; *a1 = FF_D3DTA_CURRENT; *a2 = 0;
+    }
+    *o = (u8)op;
+}
+
+static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
+{
+    u32 i, n;
+    memset(k, 0, sizeof *k);
+    k->version = FF_KEY_VERSION;
+    for (n = 0; n < FF_MAX_STAGES; n++) {
+        const struct ff_tss *t = &s->tss[n];
+        struct ffps_stage *st = &k->st[n];
+        int has_tex = s->tex_target[n] != IR_TEX_NONE;
+        if (!op_valid(t->colorop) || t->colorop == FF_D3DTOP_DISABLE) break;
+        canon_op(t->colorop, t->colorarg0, t->colorarg1, t->colorarg2, has_tex,
+                 &st->cop, &st->carg0, &st->carg1, &st->carg2);
+        if (st->cop == FF_D3DTOP_DOTPRODUCT3) {
+            st->aop = st->cop; st->aarg0 = st->carg0; st->aarg1 = st->carg1; st->aarg2 = st->carg2;
+        } else if (st->cop == FF_D3DTOP_BUMPENVMAP || st->cop == FF_D3DTOP_BUMPENVMAPLUMINANCE) {
+            /* the bump stage only feeds the next stage's coordinates; colour and
+             * alpha pass through (Wine glsl_shader.c generate_ffp_fragment_shader) */
+            st->carg0 = st->carg1 = st->carg2 = 0;
+        } else {
+            u32 aop = t->alphaop;
+            /* bump and premodulate are not alpha operations: alpha unchanged
+             * (checked before the missing-texture rule, which would turn them
+             * into SELECTARG1) */
+            if (aop == FF_D3DTOP_BUMPENVMAP || aop == FF_D3DTOP_BUMPENVMAPLUMINANCE || aop == FF_D3DTOP_PREMODULATE)
+                aop = FF_D3DTOP_DISABLE;
+            canon_op(aop, t->alphaarg0, t->alphaarg1, t->alphaarg2, has_tex,
+                     &st->aop, &st->aarg0, &st->aarg1, &st->aarg2);
+            if (st->aop == FF_D3DTOP_DISABLE) st->aop = 0;
+        }
+        if (!st->aop) st->aarg0 = st->aarg1 = st->aarg2 = 0;
+        st->result_temp = (t->resultarg & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEMP;
+        if (has_tex && (reads_texture(st->cop, st->carg0, st->carg1, st->carg2) ||
+                        (st->aop && reads_texture(st->aop, st->aarg0, st->aarg1, st->aarg2))))
+            st->tex = s->tex_target[n];
+    }
+    k->nstages = (u8)n;
+    for (i = 0; i < n; i++) {
+        struct ffps_stage *st = &k->st[i];
+        /* PREMODULATE reads the next stage's texture (FF.md "Interpretations") */
+        if (st->cop == FF_D3DTOP_PREMODULATE && i + 1 < n && s->tex_target[i + 1] != IR_TEX_NONE)
+            k->st[i + 1].tex = s->tex_target[i + 1];
+    }
+    for (i = 0; i < n; i++) {
+        struct ffps_stage *st = &k->st[i];
+        if (i > 0 && st->tex) {
+            u32 pop = k->st[i - 1].cop;
+            if (pop == FF_D3DTOP_BUMPENVMAP) st->bump = FFPS_BUMP_ENV;
+            if (pop == FF_D3DTOP_BUMPENVMAPLUMINANCE) st->bump = FFPS_BUMP_LUM;
+        }
+        st->proj = st->tex && st->tex != IR_TEX_CUBE && (s->tss[i].ttff & FF_D3DTTFF_PROJECTED) ? 1 : 0;
+    }
+    k->specular_add = s->specular_enable ? 1 : 0;
+    if (!s->fog_enable) k->fog = FFPS_FOG_NONE;
+    else if (!s->vs_is_ff && s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR)
+        k->fog = FFPS_FOG_NONE;     /* no depth source: see ff_state_unsupported() */
+    else if (s->fog_table_mode == FF_D3DFOG_LINEAR) k->fog = FFPS_FOG_LINEAR;
+    else if (s->fog_table_mode == FF_D3DFOG_EXP) k->fog = FFPS_FOG_EXP;
+    else if (s->fog_table_mode == FF_D3DFOG_EXP2) k->fog = FFPS_FOG_EXP2;
+    else if (s->vs_is_ff || s->vs_writes_fog) k->fog = FFPS_FOG_FACTOR;
+    else k->fog = FFPS_FOG_SPECALPHA;
+}
+
+static u8 validate_mcs(u32 src, u32 decl)
+{
+    if (src == FF_D3DMCS_COLOR1 && (decl & FF_DECL_DIFFUSE)) return FF_D3DMCS_COLOR1;
+    if (src == FF_D3DMCS_COLOR2 && (decl & FF_DECL_SPECULAR)) return FF_D3DMCS_COLOR2;
+    return FF_D3DMCS_MATERIAL;
+}
+
+static void build_vs(const struct ff_d3d_state *s, const struct ffps_key *pk, struct ffvs_key *k,
+                     u8 light_order[FF_MAX_LIGHTS])
+{
+    u32 i, rhw = (s->decl & FF_DECL_XYZRHW) != 0, need_normal = 0, nl = 0;
+    memset(k, 0, sizeof *k);
+    k->version = FF_KEY_VERSION;
+    k->xyzrhw = (u8)rhw;
+
+    /* fog (Wine d3d9 visual.c test_fog: table fog uses depth; otherwise
+     * XYZRHW and FOGVERTEXMODE NONE use the specular alpha) */
+    if (!s->fog_enable) k->fog = FFVS_FOG_NONE;
+    else if (s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR) k->fog = FFVS_FOG_DEPTH;
+    else if (rhw || s->fog_vertex_mode == FF_D3DFOG_NONE || s->fog_vertex_mode > FF_D3DFOG_LINEAR) k->fog = FFVS_FOG_SPECALPHA;
+    else {
+        k->fog = s->fog_vertex_mode == FF_D3DFOG_LINEAR ? FFVS_FOG_LINEAR :
+                 s->fog_vertex_mode == FF_D3DFOG_EXP ? FFVS_FOG_EXP : FFVS_FOG_EXP2;
+        k->fog_range = s->range_fog ? 1 : 0;
+    }
+
+    k->point_size = s->draw_points ? 1 : 0;
+    k->point_per_vertex = (u8)(k->point_size && (s->decl & FF_DECL_PSIZE));
+    k->point_scale = (u8)(k->point_size && !rhw && s->point_scale_enable);
+
+    /* texture coordinates */
+    for (i = 0; i < FF_MAX_STAGES; i++) {
+        const struct ff_tss *t = &s->tss[i];
+        u32 gen = t->texcoordindex >> 16, src = t->texcoordindex & 0xffffu, count, out;
+        if (gen > FFVS_TCG_SPHEREMAP || rhw) gen = FFVS_TCG_PASSTHRU;
+        if (s->ps_is_ff && pk) out = i < pk->nstages && pk->st[i].tex;
+        else out = gen != FFVS_TCG_PASSTHRU || (src < FF_MAX_STAGES && s->decl_tc_dims[src]);
+        if (!out) continue;
+        k->tc_out_mask |= (u8)(1u << i);
+        k->tc_gen[i] = (u8)gen;
+        if (gen == FFVS_TCG_PASSTHRU) {
+            u32 d = src < FF_MAX_STAGES ? s->decl_tc_dims[src] : 0;
+            if (d > 4) d = 4;
+            k->tc_dims[i] = (u8)d;
+            k->tc_src[i] = d ? (u8)src : 0;
+        } else if (gen != FFVS_TCG_POSITION) {
+            need_normal = 1;
+        }
+        if (rhw) continue;     /* pre-transformed: coordinates pass through untouched */
+        count = t->ttff & ~(u32)FF_D3DTTFF_PROJECTED;
+        k->tc_xform[i] = (u8)(count >= 2 && count <= 4 ? count : 0);
+        k->tc_proj[i] = (u8)((t->ttff & FF_D3DTTFF_PROJECTED) && k->tc_xform[i] != 4);
+        if (gen == FFVS_TCG_PASSTHRU && !k->tc_dims[i]) k->tc_proj[i] = 0;   /* all zero anyway */
+    }
+
+    if (rhw) {
+        k->has_diffuse = (s->decl & FF_DECL_DIFFUSE) ? 1 : 0;
+        k->has_specular = (s->decl & FF_DECL_SPECULAR) ? 1 : 0;
+        return;
+    }
+
+    /* vertex blending (D3DRS_VERTEXBLEND, D3DRS_INDEXEDVERTEXBLENDENABLE) */
+    if (s->vertex_blend >= FF_D3DVBF_1WEIGHTS && s->vertex_blend <= FF_D3DVBF_3WEIGHTS)
+        k->blend_weights = (u8)s->vertex_blend;
+    if (s->vertex_blend == FF_D3DVBF_TWEENING && (s->decl & FF_DECL_POSITION1)) {
+        k->tween = 1;
+        k->tween_normal = (s->decl & FF_DECL_NORMAL1) ? 1 : 0;
+    }
+    if (s->indexed_blend && ((s->vertex_blend >= FF_D3DVBF_1WEIGHTS && s->vertex_blend <= FF_D3DVBF_3WEIGHTS) ||
+                             s->vertex_blend == FF_D3DVBF_0WEIGHTS)) {
+        if (s->decl & FF_DECL_BLENDIDX_UBYTE4) k->blend_indexed = FFVS_BLENDIDX_UBYTE4;
+        else if (s->decl & FF_DECL_BLENDIDX_COLOR) k->blend_indexed = FFVS_BLENDIDX_COLOR;
+    }
+
+    /* lighting */
+    k->lighting = s->lighting ? 1 : 0;
+    if (k->lighting) {
+        u32 n;
+        /* order: directional, point, spot */
+        for (n = 0; n < 3; n++) {
+            u32 want = n == 0 ? FF_D3DLIGHT_DIRECTIONAL : n == 1 ? FF_D3DLIGHT_POINT : FF_D3DLIGHT_SPOT;
+            for (i = 0; i < s->nlights && i < FF_MAX_LIGHTS; i++) {
+                u32 t = s->light_type[i];
+                /* DX6 parallel point lights are directional lights whose
+                 * direction is the position (Wine glsl_shader.c); the HAL
+                 * writes the to-light vector from the position (ffconst.h) */
+                if (t == FF_D3DLIGHT_PARALLELPOINT) t = FF_D3DLIGHT_DIRECTIONAL;
+                if (t != want || nl >= FF_MAX_LIGHTS) continue;
+                if (light_order) light_order[nl] = (u8)i;
+                nl++;
+                if (n == 0) k->nlights_dir++;
+                else if (n == 1) k->nlights_point++;
+                else k->nlights_spot++;
+            }
+        }
+        if (nl) need_normal = 1;
+        k->specular = s->specular_enable ? 1 : 0;
+        k->local_viewer = (u8)(k->specular && s->local_viewer);
+        if (s->color_vertex) {
+            k->diffuse_src = validate_mcs(s->diffuse_src, s->decl);
+            k->ambient_src = validate_mcs(s->ambient_src, s->decl);
+            k->emissive_src = validate_mcs(s->emissive_src, s->decl);
+            k->specular_src = k->specular ? validate_mcs(s->specular_src, s->decl) : 0;
+        }
+    }
+    if (light_order) for (i = nl; i < FF_MAX_LIGHTS; i++) light_order[i] = 0;
+    if (need_normal && (s->decl & FF_DECL_NORMAL)) {
+        k->normal = 1;
+        k->normalize = s->normalize_normals ? 1 : 0;
+    }
+
+    /* vertex colours: record only when the program reads them */
+    if (!k->lighting || k->diffuse_src == FF_D3DMCS_COLOR1 || k->ambient_src == FF_D3DMCS_COLOR1 ||
+        k->emissive_src == FF_D3DMCS_COLOR1 || k->specular_src == FF_D3DMCS_COLOR1)
+        k->has_diffuse = (s->decl & FF_DECL_DIFFUSE) ? 1 : 0;
+    if (!k->lighting || !k->specular || k->fog == FFVS_FOG_SPECALPHA ||
+        k->diffuse_src == FF_D3DMCS_COLOR2 || k->ambient_src == FF_D3DMCS_COLOR2 ||
+        k->emissive_src == FF_D3DMCS_COLOR2 || k->specular_src == FF_D3DMCS_COLOR2)
+        k->has_specular = (s->decl & FF_DECL_SPECULAR) ? 1 : 0;
+
+    k->clip_planes = (u8)(s->clip_plane_enable & 0xffu);
+}
+
+u32 ff_state_unsupported(const struct ff_d3d_state *s)
+{
+    u32 r = 0;
+    if (s->ps_is_ff && !s->vs_is_ff && s->fog_enable &&
+        s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR)
+        r |= FF_UNSUP_TABLE_FOG_VS;
+    if (s->vs_is_ff && !(s->decl & FF_DECL_XYZRHW) && (s->clip_plane_enable & 0xffu))
+        r |= FF_UNSUP_CLIP_PLANES;
+    return r;
+}
+
+void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffps_key *pk,
+                   u8 light_order[FF_MAX_LIGHTS])
+{
+    struct ffps_key tmp;
+    build_ps(s, &tmp);
+    if (pk) *pk = tmp;
+    if (vk) build_vs(s, &tmp, vk, light_order);
+}

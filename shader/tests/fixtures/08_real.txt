@@ -1,0 +1,171 @@
+# Shaders in the style of DX8-era games and the DX8.1 SDK samples, run end
+# to end. Inputs are chosen so every intermediate value is exact or easy
+# to follow; the justification gives the chain.
+
+=== bump-env water (texbem, DX8 SDK BumpWaves style)
+asm:
+    ps_1_1
+    tex t0
+    texbem t1, t0
+    mul r0, t1, v0
+.
+tex 0 2d 1x1 point wrap = 0.125 -0.25 0 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 0.5 0 0 0.5
+t1 = 0.45 0.6 0 1
+v0 = 1 0.5 1 1
+expect oC0 = 0 0.5 0 1                  ; offset (0.0625, -0.125): (0.5125, 0.475) samples green, tinted by v0
+
+=== per-pixel diffuse + specular (DX8 SDK DotProduct3 style)
+asm:
+    ps_1_1
+    tex t0                      ; normal map
+    tex t1                      ; base texture
+    dp3_sat r1, t0_bx2, v0_bx2  ; N.L, L packed in v0
+    dp3_sat r0, t0_bx2, v1_bx2  ; N.H, H packed in v1
+    mul r0, r0, r0
+    mul r0, r0, r0              ; (N.H)^4
+    mul r1, r1, t1
+    add r0, r1, r0
+.
+tex 0 2d 1x1 point wrap = 0.5 0.5 1 1
+tex 1 2d 1x1 point wrap = 0.5 0.25 1 1
+v0 = 0.5 0.75 0.875 0
+v1 = 0.5 0.75 0.75 0
+expect oC0 = 0.4375 0.25 0.8125 0.8125  ; N=(0,0,1); N.L = 0.75, N.H = 0.5 -> 0.0625; 0.75*base + 0.0625
+
+=== two-texture blend by vertex alpha
+asm:
+    ps_1_1
+    tex t0
+    tex t1
+    lrp r0, v0.a, t0, t1
+.
+tex 0 2d 1x1 point wrap = 1 0 0 1
+tex 1 2d 1x1 point wrap = 0 0 1 0.5
+v0 = 0 0 0 0.25
+expect oC0 = 0.25 0 0.75 0.625          ; t1 + 0.25 * (t0 - t1)
+
+=== ps_1_4 per-pixel lighting with texcrd light vector
+asm:
+    ps_1_4
+    texld r0, t0
+    texcrd r1.rgb, t1
+    dp3_sat r2, r0_bx2, r1
+    mul r0, r2, c0
+.
+tex 0 2d 1x1 point wrap = 0.5 0.5 1 1
+t1 = 0 0.6 0.8 0
+c0 = 1 0.5 0.25 1
+expect oC0 = 0.8 0.4 0.2 0.8            ; N = (0,0,1), N.L = 0.8, times c0
+
+=== ps_1_3 environment-mapped bump (texm3x3spec, BumpEarth style)
+asm:
+    ps_1_3
+    tex t0
+    texm3x3pad t1, t0_bx2
+    texm3x3pad t2, t0_bx2
+    texm3x3spec t3, t0_bx2, c0
+    mul r0, t3, v0
+.
+opt textype 3 cube
+tex 0 2d 1x1 point wrap = 0.5 0.5 1 1
+tex 3 cube 1x1 point clamp = 1 0 0 1 | 0.5 0 0 1 | 0 1 0 1 | 0 0.5 0 1 | 0 0 1 1 | 0 0 0.5 1
+t1 = 1 0 0 0
+t2 = 0 1 0 0
+t3 = 0 0 1 0
+c0 = 0 0.25 0.75 0
+v0 = 1 1 1 0.5
+expect oC0 = 0 0 1 0.5                  ; N = (0,0,1), R = (0,0,1.5) - (0,0.25,0.75) = (0,-0.25,0.75): +Z face, alpha * 0.5
+
+=== two-bone skinning with a0 (DX8 SDK indexed skinning style)
+asm:
+    vs_1_1
+    dcl_position v0
+    dcl_blendweight v1
+    dcl_blendindices v2
+    mov a0.x, v2.x
+    m4x3 r0.xyz, v0, c[a0.x + 10]
+    mov a0.x, v2.y
+    m4x3 r1.xyz, v0, c[a0.x + 10]
+    mul r0.xyz, r0, v1.x
+    sub r2.x, c0.x, v1.x
+    mad r0.xyz, r1, r2.x, r0
+    mov r0.w, c0.x
+    m4x4 oPos, r0, c2
+.
+c0 = 1 0 0 0
+c2 = 1 0 0 0
+c3 = 0 1 0 0
+c4 = 0 0 1 0
+c5 = 0 0 0 1
+c10 = 1 0 0 1
+c11 = 0 1 0 0
+c12 = 0 0 1 0
+c13 = 1 0 0 0
+c14 = 0 1 0 2
+c15 = 0 0 1 0
+v0 = 1 1 1 1
+v1 = 0.25 0 0 0
+v2 = 0 3 0 0
+expect oPos = 1.25 2.5 1 1              ; bone 0 (+1 x) at c10, bone 1 (+2 y) at c13: 0.25*(2,1,1) + 0.75*(1,3,1)
+
+=== vertex lighting and linear fog
+asm:
+    vs_1_1
+    dcl_position v0
+    dcl_normal v3
+    dcl_texcoord v7
+    m4x4 oPos, v0, c0
+    m3x3 r0.xyz, v3, c4
+    dp3 r0.w, r0, r0
+    rsq r0.w, r0.w
+    mul r0.xyz, r0, r0.w
+    dp3 r1.x, r0, -c8
+    max r1.x, r1.x, c9.x
+    mad oD0, r1.x, c10, c11
+    mov oT0.xy, v7
+    dp4 r2.x, v0, c2
+    mad oFog, r2.x, c13.x, c13.y
+.
+c0 = 1 0 0 0
+c1 = 0 1 0 0
+c2 = 0 0 1 0
+c3 = 0 0 0 1
+c4 = 1 0 0 0
+c5 = 0 1 0 0
+c6 = 0 0 1 0
+c8 = 0 0 -1 0
+c9 = 0 0 0 0
+c10 = 0.5 0.25 1 1
+c11 = 0.25 0.25 0.25 0
+c13 = -0.25 1.25 0 0
+v0 = 1 2 3 1
+v3 = 0 0 2 0
+v7 = 0.25 0.75 0 0
+expect oPos = 1 2 3 1                   ; identity transform
+expect oD0 = 0.75 0.5 1 1               ; N = (0,0,1), N.L = 1: c10 + c11 = (0.75, 0.5, 1.25, 1) saturated
+expect oT0.xy = 0.25 0.75               ; texcoord pass-through
+expect oFog.x = 0.5                     ; z = 3: 3 * -0.25 + 1.25 (linear fog start 1, end 5)
+
+=== vertex specular with lit (DX8 SDK style)
+asm:
+    vs_1_1
+    mov oPos, v0
+    dp3 r0.x, v3, c4
+    dp3 r0.y, v3, c5
+    mov r0.w, c6.w
+    lit r1, r0
+    mad oD0, r1.y, c7, c8
+    mul oD1, r1.z, c9
+.
+v0 = 0 0 0 1
+v3 = 0 0 1 0
+c4 = 0 0 0.5 0
+c5 = 0 0 0.5 0
+c6 = 0 0 0 4
+c7 = 1 0.5 0.5 1
+c8 = 0 0 0.25 0
+c9 = 1 1 1 1
+expect oD0 = 0.5 0.25 0.5 0.5           ; diffuse N.L = 0.5: 0.5*c7 + c8
+expect oD1 = 0.0625 0.0625 0.0625 0.0625  ; specular (N.H)^4 = 0.5^4

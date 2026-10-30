@@ -1,0 +1,543 @@
+/*
+ * test_ffkeys.c - fixed-function keys: layout (no padding, byte-hashable),
+ * canonicalisation (equivalent D3D states give identical keys, different
+ * code gives different keys), the DP2 token setters, the hash, and the
+ * D3D constant values in keys.h against MinGW-w64's d3d9types.h /
+ * d3d8types.h when those headers are installed.
+ */
+#include "shader.h"
+#include "ir/ir.h"
+#include "frontend/keys.h"
+#include "frontend/ffconst.h"
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+#define CHECK(cond, ...) do { if (!(cond)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
+
+/* ------------------------------------------------------------ layout */
+
+#define FSZ(T, f) sizeof(((struct T *)0)->f)
+#define FIELD(T, f) { #f, offsetof(struct T, f), FSZ(T, f) }
+struct field { const char *name; size_t off, size; };
+
+static void check_layout(const char *name, const struct field *f, unsigned n, size_t total)
+{
+    size_t at = 0;
+    unsigned i;
+    for (i = 0; i < n; i++) {
+        CHECK(f[i].off == at, "%s.%s at offset %u, expected %u (padding hole)", name, f[i].name, (unsigned)f[i].off, (unsigned)at);
+        at = f[i].off + f[i].size;
+    }
+    CHECK(at == total, "%s: fields cover %u bytes, sizeof is %u (tail padding)", name, (unsigned)at, (unsigned)total);
+    CHECK(total % 4 == 0, "%s: size %u not a multiple of 4", name, (unsigned)total);
+}
+
+static void test_layout(void)
+{
+    static const struct field vs[] = {
+        FIELD(ffvs_key, version), FIELD(ffvs_key, xyzrhw), FIELD(ffvs_key, blend_weights), FIELD(ffvs_key, blend_indexed),
+        FIELD(ffvs_key, tween), FIELD(ffvs_key, tween_normal), FIELD(ffvs_key, normal), FIELD(ffvs_key, normalize),
+        FIELD(ffvs_key, lighting), FIELD(ffvs_key, nlights_dir), FIELD(ffvs_key, nlights_point), FIELD(ffvs_key, nlights_spot),
+        FIELD(ffvs_key, specular), FIELD(ffvs_key, local_viewer), FIELD(ffvs_key, diffuse_src), FIELD(ffvs_key, ambient_src),
+        FIELD(ffvs_key, specular_src), FIELD(ffvs_key, emissive_src), FIELD(ffvs_key, has_diffuse), FIELD(ffvs_key, has_specular),
+        FIELD(ffvs_key, fog), FIELD(ffvs_key, fog_range), FIELD(ffvs_key, point_size), FIELD(ffvs_key, point_per_vertex),
+        FIELD(ffvs_key, point_scale), FIELD(ffvs_key, clip_planes), FIELD(ffvs_key, tc_out_mask), FIELD(ffvs_key, pad0),
+        FIELD(ffvs_key, tc_gen), FIELD(ffvs_key, tc_src), FIELD(ffvs_key, tc_dims), FIELD(ffvs_key, tc_xform), FIELD(ffvs_key, tc_proj)
+    };
+    static const struct field st[] = {
+        FIELD(ffps_stage, cop), FIELD(ffps_stage, carg0), FIELD(ffps_stage, carg1), FIELD(ffps_stage, carg2),
+        FIELD(ffps_stage, aop), FIELD(ffps_stage, aarg0), FIELD(ffps_stage, aarg1), FIELD(ffps_stage, aarg2),
+        FIELD(ffps_stage, result_temp), FIELD(ffps_stage, tex), FIELD(ffps_stage, proj), FIELD(ffps_stage, bump)
+    };
+    static const struct field ps[] = {
+        FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog), FIELD(ffps_key, st)
+    };
+    check_layout("ffvs_key", vs, NV_ARRAY_SIZE(vs), sizeof(struct ffvs_key));
+    check_layout("ffps_stage", st, NV_ARRAY_SIZE(st), sizeof(struct ffps_stage));
+    check_layout("ffps_key", ps, NV_ARRAY_SIZE(ps), sizeof(struct ffps_key));
+    CHECK(sizeof(struct ffps_key) == 4 + FF_MAX_STAGES * sizeof(struct ffps_stage), "ffps_key stage array padded");
+}
+
+/* ------------------------------------------------------ canonical keys */
+
+static struct ffvs_key VK1, VK2;
+static struct ffps_key PK1, PK2;
+
+static void keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffps_key *pk)
+{
+    memset(vk, 0xA5, sizeof *vk);          /* garbage: the builder must overwrite everything */
+    memset(pk, 0x5A, sizeof *pk);
+    ff_build_keys(s, vk, pk, NULL);
+}
+
+static int same(const struct ff_d3d_state *a, const struct ff_d3d_state *b)
+{
+    keys(a, &VK1, &PK1);
+    keys(b, &VK2, &PK2);
+    return !memcmp(&VK1, &VK2, sizeof VK1) && !memcmp(&PK1, &PK2, sizeof PK1) &&
+           ff_key_hash(&VK1, sizeof VK1) == ff_key_hash(&VK2, sizeof VK2) &&
+           ff_key_hash(&PK1, sizeof PK1) == ff_key_hash(&PK2, sizeof PK2);
+}
+
+static int same_ps(const struct ff_d3d_state *a, const struct ff_d3d_state *b)
+{
+    keys(a, &VK1, &PK1);
+    keys(b, &VK2, &PK2);
+    return !memcmp(&PK1, &PK2, sizeof PK1);
+}
+
+static int same_vs(const struct ff_d3d_state *a, const struct ff_d3d_state *b)
+{
+    keys(a, &VK1, &PK1);
+    keys(b, &VK2, &PK2);
+    return !memcmp(&VK1, &VK2, sizeof VK1);
+}
+
+static void base(struct ff_d3d_state *s)
+{
+    ff_state_init(s);
+    s->decl = FF_DECL_NORMAL | FF_DECL_DIFFUSE;
+    s->decl_tc_dims[0] = 2;
+    s->decl_tc_dims[1] = 2;
+    s->tex_target[0] = IR_TEX_2D;
+}
+
+static void test_canonical(void)
+{
+    struct ff_d3d_state a, b;
+    u8 o1[FF_MAX_LIGHTS], o2[FF_MAX_LIGHTS];
+
+    /* deterministic and fully initialised */
+    base(&a); b = a;
+    CHECK(same(&a, &b), "same state, different keys");
+
+    /* everything after the first disabled stage is ignored (DX6 rule) */
+    base(&a); b = a;
+    b.tss[2].colorop = FF_D3DTOP_ADD; b.tss[2].colorarg1 = FF_D3DTA_TFACTOR; b.tex_target[2] = IR_TEX_CUBE;
+    b.tss[3].alphaop = FF_D3DTOP_MODULATE;
+    CHECK(same_ps(&a, &b), "stages after DISABLE change the pixel key");
+    b = a; b.tss[1].alphaop = FF_D3DTOP_MODULATE; b.tss[1].colorarg1 = FF_D3DTA_SPECULAR;   /* stage 1 colour disabled */
+    CHECK(same_ps(&a, &b), "alpha state of a colour-disabled stage changes the key");
+
+    /* unused arguments */
+    base(&a); a.tss[0].colorop = FF_D3DTOP_SELECTARG1; b = a;
+    b.tss[0].colorarg2 = FF_D3DTA_TFACTOR | FF_D3DTA_COMPLEMENT; b.tss[0].colorarg0 = FF_D3DTA_SPECULAR;
+    CHECK(same_ps(&a, &b), "unused colour args change the key");
+    b = a; a.tss[0].alphaop = FF_D3DTOP_SELECTARG2; b.tss[0].alphaop = FF_D3DTOP_SELECTARG2;
+    b.tss[0].alphaarg1 = FF_D3DTA_TFACTOR;
+    CHECK(same_ps(&a, &b), "unused alpha arg1 changes the key");
+
+    /* DOTPRODUCT3 replaces the alpha op */
+    base(&a); a.tss[0].colorop = FF_D3DTOP_DOTPRODUCT3; b = a;
+    b.tss[0].alphaop = FF_D3DTOP_ADD; b.tss[0].alphaarg2 = FF_D3DTA_SPECULAR;
+    CHECK(same_ps(&a, &b), "alpha op after DOTPRODUCT3 changes the key");
+    CHECK(PK1.st[0].aop == FF_D3DTOP_DOTPRODUCT3, "DOTPRODUCT3 not replicated to alpha");
+
+    /* reading TEXTURE without a texture = SELECTARG1(CURRENT) */
+    base(&a); a.tex_target[0] = IR_TEX_NONE; b = a;
+    b.tss[0].colorop = FF_D3DTOP_SELECTARG1; b.tss[0].colorarg1 = FF_D3DTA_CURRENT;
+    b.tss[0].alphaop = FF_D3DTOP_SELECTARG1; b.tss[0].alphaarg1 = FF_D3DTA_CURRENT;
+    CHECK(same_ps(&a, &b), "untextured texture op not canonicalised");
+    /* but a stage that does not sample does not depend on the texture type */
+    base(&a); a.tss[0].colorop = FF_D3DTOP_SELECTARG1; a.tss[0].colorarg1 = FF_D3DTA_DIFFUSE;
+    a.tss[0].alphaarg1 = FF_D3DTA_DIFFUSE; b = a; b.tex_target[0] = IR_TEX_3D;
+    CHECK(same(&a, &b), "unsampled texture type changes a key");
+    /* no texture coordinates are written for a stage that does not sample */
+    CHECK(VK1.tc_out_mask == 0, "tc_out_mask %#x for an unsampled stage", VK1.tc_out_mask);
+
+    /* texture type does matter when sampled, and projection only for 2D/3D */
+    base(&a); b = a; b.tex_target[0] = IR_TEX_CUBE;
+    CHECK(!same_ps(&a, &b), "texture type ignored");
+    base(&a); a.tex_target[0] = IR_TEX_CUBE; b = a; b.tss[0].ttff = FF_D3DTTFF_PROJECTED;
+    CHECK(same_ps(&a, &b), "PROJECTED on a cube stage changes the pixel key");
+
+    /* lighting off: material sources, light types, specular, local viewer do not matter */
+    base(&a); a.lighting = 0; b = a;
+    b.diffuse_src = FF_D3DMCS_MATERIAL; b.ambient_src = FF_D3DMCS_COLOR2; b.nlights = 3;
+    b.light_type[0] = FF_D3DLIGHT_SPOT; b.local_viewer = 0; b.normalize_normals = 1;
+    CHECK(same_vs(&a, &b), "lighting-off state changes the vertex key");
+    CHECK(VK1.normal == 0, "normal kept although nothing reads it");
+
+    /* light order does not matter, the order table follows the sort */
+    base(&a); a.nlights = 3;
+    a.light_type[0] = FF_D3DLIGHT_SPOT; a.light_type[1] = FF_D3DLIGHT_DIRECTIONAL; a.light_type[2] = FF_D3DLIGHT_POINT;
+    b = a;
+    b.light_type[0] = FF_D3DLIGHT_POINT; b.light_type[1] = FF_D3DLIGHT_SPOT; b.light_type[2] = FF_D3DLIGHT_DIRECTIONAL;
+    CHECK(same_vs(&a, &b), "light order changes the vertex key");
+    ff_build_keys(&a, &VK1, NULL, o1);
+    ff_build_keys(&b, &VK2, NULL, o2);
+    CHECK(o1[0] == 1 && o1[1] == 2 && o1[2] == 0, "light order a: %u %u %u", o1[0], o1[1], o1[2]);
+    CHECK(o2[0] == 2 && o2[1] == 0 && o2[2] == 1, "light order b: %u %u %u", o2[0], o2[1], o2[2]);
+    CHECK(VK1.nlights_dir == 1 && VK1.nlights_point == 1 && VK1.nlights_spot == 1, "light counts");
+
+    /* material source validation: COLOR1 without diffuse = MATERIAL */
+    base(&a); a.decl &= ~FF_DECL_DIFFUSE; b = a; b.diffuse_src = FF_D3DMCS_MATERIAL;
+    CHECK(same_vs(&a, &b), "COLOR1 source without COLOR0 not canonicalised");
+    base(&a); a.color_vertex = 0; b = a; b.ambient_src = FF_D3DMCS_COLOR1; b.emissive_src = FF_D3DMCS_COLOR2;
+    CHECK(same_vs(&a, &b), "COLORVERTEX off: sources still matter");
+    base(&a); b = a; b.specular_src = FF_D3DMCS_MATERIAL;      /* specular off */
+    CHECK(same_vs(&a, &b), "specular source matters with SPECULARENABLE off");
+
+    /* fog: table mode wins over vertex mode and range fog */
+    base(&a); a.fog_enable = 1; a.fog_table_mode = FF_D3DFOG_EXP; b = a;
+    b.fog_vertex_mode = FF_D3DFOG_LINEAR; b.range_fog = 1;
+    CHECK(same(&a, &b), "vertex fog state matters under table fog");
+    base(&a); b = a; b.fog_table_mode = FF_D3DFOG_EXP2; b.fog_vertex_mode = FF_D3DFOG_LINEAR;
+    CHECK(same(&a, &b), "fog modes matter with FOGENABLE off");
+    base(&a); a.fog_enable = 1; a.fog_vertex_mode = FF_D3DFOG_LINEAR; a.decl |= FF_DECL_XYZRHW; b = a;
+    b.fog_vertex_mode = FF_D3DFOG_NONE;
+    CHECK(same(&a, &b), "XYZRHW: vertex fog mode matters (always specular alpha)");
+
+    /* texture transform: COUNT1 is no transform; RHW ignores the transform */
+    base(&a); b = a; b.tss[0].ttff = FF_D3DTTFF_COUNT1;
+    CHECK(same_vs(&a, &b), "COUNT1 differs from DISABLE");
+    b.tss[0].ttff = 0xfffffe03u;
+    CHECK(same_vs(&a, &b), "invalid count differs from DISABLE");
+    base(&a); a.decl |= FF_DECL_XYZRHW; b = a; b.tss[0].ttff = FF_D3DTTFF_COUNT3 | FF_D3DTTFF_PROJECTED;
+    b.tss[0].texcoordindex = FF_D3DTSS_TCI_CAMERASPACENORMAL;
+    CHECK(same_vs(&a, &b), "XYZRHW: transform or texgen changes the vertex key");
+
+    /* XYZRHW ignores lighting and blending */
+    base(&a); a.decl |= FF_DECL_XYZRHW; b = a; b.lighting = 0; b.vertex_blend = 2; b.nlights = 1;
+    CHECK(same_vs(&a, &b), "XYZRHW: lighting state changes the vertex key");
+
+    /* points */
+    base(&a); b = a; b.point_scale_enable = 1; b.decl |= FF_DECL_PSIZE;
+    CHECK(same_vs(&a, &b), "point state matters for non-point draws");
+
+    /* the alpha state of a bump stage does not exist (the stage only perturbs) */
+    base(&a); a.tex_target[1] = IR_TEX_2D;
+    a.tss[0].colorop = FF_D3DTOP_BUMPENVMAP; a.tss[1].colorop = FF_D3DTOP_SELECTARG1; b = a;
+    b.tss[0].alphaop = FF_D3DTOP_MODULATE; b.tss[0].alphaarg1 = FF_D3DTA_TFACTOR; b.tss[0].alphaarg2 = FF_D3DTA_SPECULAR;
+    b.tss[0].colorarg0 = FF_D3DTA_TEMP;
+    CHECK(same_ps(&a, &b), "bump-stage alpha op / args change the pixel key");
+    CHECK(PK1.st[0].aop == 0 && PK1.st[0].aarg1 == 0 && PK1.st[1].bump == FFPS_BUMP_ENV, "bump stage not canonical");
+
+    /* PROJECTED with COUNT4 is COUNT4 (w is already the 4th component) */
+    base(&a); a.tss[0].ttff = FF_D3DTTFF_COUNT4; b = a; b.tss[0].ttff = FF_D3DTTFF_COUNT4 | FF_D3DTTFF_PROJECTED;
+    CHECK(same_vs(&a, &b), "PROJECTED changes the vertex key with COUNT4");
+
+    /* tweening needs POSITION1 in the declaration */
+    base(&a); b = a; b.vertex_blend = FF_D3DVBF_TWEENING;
+    CHECK(same_vs(&a, &b), "tweening without POSITION1 differs from no blending");
+    b.decl |= FF_DECL_POSITION1;
+    CHECK(!same_vs(&a, &b), "tweening with POSITION1 ignored");
+
+    /* DX6 parallel point lights are directional lights */
+    base(&a); a.nlights = 3;
+    a.light_type[0] = FF_D3DLIGHT_POINT; a.light_type[1] = FF_D3DLIGHT_PARALLELPOINT; a.light_type[2] = FF_D3DLIGHT_DIRECTIONAL;
+    b = a; b.light_type[1] = FF_D3DLIGHT_DIRECTIONAL;
+    CHECK(same_vs(&a, &b), "parallel point differs from directional in the key");
+    ff_build_keys(&a, &VK1, NULL, o1);
+    CHECK(VK1.nlights_dir == 2 && VK1.nlights_point == 1 && o1[0] == 1 && o1[1] == 2 && o1[2] == 0,
+          "parallel point slots: dir %u point %u order %u %u %u", VK1.nlights_dir, VK1.nlights_point, o1[0], o1[1], o1[2]);
+
+    /* table fog behind a programmable VS: no depth source -> no fog in the
+     * key, and reported as unsupported */
+    base(&a); a.fog_enable = 1; a.fog_table_mode = FF_D3DFOG_EXP; a.vs_is_ff = 0; a.vs_writes_fog = 1;
+    keys(&a, &VK1, &PK1);
+    CHECK(PK1.fog == FFPS_FOG_NONE, "table fog with an app VS reads oFog as depth (fog %u)", PK1.fog);
+    CHECK(ff_state_unsupported(&a) == FF_UNSUP_TABLE_FOG_VS, "table fog with an app VS not reported");
+    a.vs_is_ff = 1;
+    CHECK(ff_state_unsupported(&a) == 0, "FF VS table fog reported unsupported");
+    a.clip_plane_enable = 5;
+    CHECK(ff_state_unsupported(&a) == FF_UNSUP_CLIP_PLANES, "clip planes not reported");
+    a.vs_is_ff = 0; a.fog_enable = 0;
+    CHECK(ff_state_unsupported(&a) == 0, "clip planes with an app VS reported (the shader clips)");
+
+    /* real differences must show */
+    base(&a); b = a; b.tss[0].colorop = FF_D3DTOP_ADD;
+    CHECK(!same_ps(&a, &b), "different colour op, same key");
+    base(&a); b = a; b.tss[0].resultarg = FF_D3DTA_TEMP;
+    CHECK(!same_ps(&a, &b), "RESULTARG ignored");
+    base(&a); b = a; b.specular_enable = 1;
+    CHECK(!same(&a, &b), "SPECULARENABLE ignored");
+    base(&a); b = a; b.tss[0].texcoordindex = 1;
+    CHECK(!same_vs(&a, &b), "TEXCOORDINDEX ignored");
+}
+
+/* --------------------------------------------------- setters and hash */
+
+static void test_setters(void)
+{
+    struct ff_d3d_state a, b;
+    ff_state_init(&a);
+    b = a;
+    ff_state_set_rs(&a, FF_D3DRS_LIGHTING, 0);            b.lighting = 0;
+    ff_state_set_rs(&a, FF_D3DRS_FOGTABLEMODE, 3);        b.fog_table_mode = 3;
+    ff_state_set_rs(&a, FF_D3DRS_VERTEXBLEND, 255);       b.vertex_blend = 255;
+    ff_state_set_rs(&a, FF_D3DRS_EMISSIVEMATERIALSOURCE, 2); b.emissive_src = 2;
+    ff_state_set_rs(&a, FF_D3DRS_FOGSTART, 0x3f800000u);  /* constant-only: ignored */
+    ff_state_set_tss(&a, 3, FF_D3DTSS_COLOROP, FF_D3DTOP_LERP); b.tss[3].colorop = FF_D3DTOP_LERP;
+    ff_state_set_tss(&a, 3, FF_D3DTSS_ALPHAARG0, 5);      b.tss[3].alphaarg0 = 5;
+    ff_state_set_tss(&a, 7, FF_D3DTSS_TEXTURETRANSFORMFLAGS, 0x102); b.tss[7].ttff = 0x102;
+    ff_state_set_tss(&a, 8, FF_D3DTSS_COLOROP, 2);        /* out of range stage: ignored */
+    ff_state_set_tss(&a, 0, FF_D3DTSS_BUMPENVMAT00, 7);   /* constant-only: ignored */
+    CHECK(!memcmp(&a, &b, sizeof a), "DP2 setters disagree with the fields");
+
+    CHECK(ff_key_hash("", 0) == 2166136261u, "FNV-1a offset basis");
+    CHECK(ff_key_hash("a", 1) == 0xe40c292cu, "FNV-1a of 'a' = %#x", ff_key_hash("a", 1));
+}
+
+/* Many random states: keys build, every generated program validates, and
+ * different keys of the sample hash apart (a sanity check of the hash). */
+static u32 rng = 12345;
+static u32 rnd(u32 n) { rng = rng * 1103515245u + 12345u; return (rng >> 8) % n; }
+
+static void test_many(void)
+{
+    u32 it, i, nvs = 0, nps = 0, coll = 0, distinct = 0;
+    static u32 hashes[2000];
+    static struct ffps_key seen[2000];
+    for (it = 0; it < 2000; it++) {
+        struct ff_d3d_state s;
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        struct sh_ir_module m;
+        struct sh_diag d;
+        u32 h, j;
+        int r;
+        ff_state_init(&s);
+        s.decl = rnd(512);
+        for (i = 0; i < FF_MAX_STAGES; i++) {
+            s.decl_tc_dims[i] = (u8)rnd(5);
+            s.tex_target[i] = (u8)(rnd(4) == 0 ? 0 : 2 + rnd(3));
+            s.tss[i].colorop = 1 + rnd(26);
+            s.tss[i].alphaop = 1 + rnd(26);
+            s.tss[i].colorarg0 = rnd(64); s.tss[i].colorarg1 = rnd(64); s.tss[i].colorarg2 = rnd(64);
+            s.tss[i].alphaarg0 = rnd(64); s.tss[i].alphaarg1 = rnd(64); s.tss[i].alphaarg2 = rnd(64);
+            s.tss[i].resultarg = rnd(8);
+            s.tss[i].texcoordindex = (rnd(6) << 16) | rnd(9);
+            s.tss[i].ttff = rnd(6) | (rnd(2) << 8);
+        }
+        s.lighting = rnd(2); s.specular_enable = rnd(2); s.local_viewer = rnd(2); s.color_vertex = rnd(2);
+        s.diffuse_src = rnd(4); s.ambient_src = rnd(4); s.specular_src = rnd(4); s.emissive_src = rnd(4);
+        s.vertex_blend = rnd(5) == 4 ? (rnd(2) ? 255 : 256) : rnd(4);
+        s.indexed_blend = rnd(2); s.normalize_normals = rnd(2);
+        s.fog_enable = rnd(2); s.fog_table_mode = rnd(5); s.fog_vertex_mode = rnd(5); s.range_fog = rnd(2);
+        s.draw_points = rnd(4) == 0; s.point_scale_enable = rnd(2);
+        s.nlights = rnd(10);
+        for (i = 0; i < FF_MAX_LIGHTS; i++) s.light_type[i] = rnd(5);
+        s.ps_is_ff = rnd(5) != 0;
+        s.vs_is_ff = 1;
+        ff_build_keys(&s, &vk, &pk, NULL);
+        r = sh_build_ffvs(&vk, &m, &d);
+        CHECK(r == SH_OK, "random state %u: ffvs: %s", it, d.msg);
+        if (!r) { nvs++; ir_module_fini(&m); }
+        r = sh_build_ffps(&pk, &m, &d);
+        CHECK(r == SH_OK, "random state %u: ffps: %s", it, d.msg);
+        if (!r) { nps++; ir_module_fini(&m); }
+        h = ff_key_hash(&pk, sizeof pk);
+        for (j = 0; j < distinct; j++) {
+            if (hashes[j] != h) continue;
+            if (memcmp(&seen[j], &pk, sizeof pk)) coll++;
+            break;
+        }
+        if (j == distinct) { hashes[distinct] = h; seen[distinct] = pk; distinct++; }
+    }
+    CHECK(coll == 0, "%u hash collisions between different pixel keys", coll);
+    printf("  %u vertex and %u pixel programs validated, %u distinct pixel keys\n", nvs, nps, distinct);
+}
+
+/* malformed keys are rejected, not crashed on */
+static void test_bad_keys(void)
+{
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    memset(&vk, 0, sizeof vk);
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "version 0 vertex key accepted");
+    vk.version = FF_KEY_VERSION; vk.fog = 99;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad fog accepted");
+    vk.fog = 0; vk.tc_xform[3] = 1;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "xform 1 accepted");
+    memset(&pk, 0, sizeof pk);
+    pk.version = FF_KEY_VERSION; pk.nstages = 1; pk.st[0].cop = FF_D3DTOP_DISABLE;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "DISABLE inside nstages accepted");
+    pk.st[0].cop = FF_D3DTOP_ADD; pk.st[0].tex = 9;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad texture target accepted");
+    CHECK(sh_build_ffps(NULL, &m, &d) == SH_ERR_ARG, "NULL key accepted");
+}
+
+/* -------------------------------------------- D3D numbers vs MinGW headers */
+
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    long n;
+    char *b;
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    b = (char *)malloc((size_t)n + 1);
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
+    if (b) b[n] = 0;
+    fclose(f);
+    return b;
+}
+
+/* value of "NAME = v" (enum) or "#define NAME v" in the header text; -1 if absent */
+static long header_value(const char *text, const char *name)
+{
+    const char *p = text;
+    size_t n = strlen(name);
+    while ((p = strstr(p, name)) != NULL) {
+        const char *q = p + n;
+        char c = p > text ? p[-1] : ' ';
+        if ((c == '_' || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) ||
+            (*q == '_' || (*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9'))) { p = q; continue; }
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q == '=') q++;
+        while (*q == ' ' || *q == '\t') q++;
+        if ((*q >= '0' && *q <= '9')) return strtol(q, NULL, 0);
+        p = q;
+    }
+    return -1;
+}
+
+static void test_header_values(void)
+{
+    static const char *const paths[] = {
+        "/usr/i686-w64-mingw32/include/d3d9types.h", "/usr/share/mingw-w64/include/d3d9types.h"
+    };
+    static const struct { const char *name; long v; } vals[] = {
+        { "D3DRS_FOGENABLE", FF_D3DRS_FOGENABLE }, { "D3DRS_SPECULARENABLE", FF_D3DRS_SPECULARENABLE },
+        { "D3DRS_FOGCOLOR", FF_D3DRS_FOGCOLOR }, { "D3DRS_FOGTABLEMODE", FF_D3DRS_FOGTABLEMODE },
+        { "D3DRS_FOGSTART", FF_D3DRS_FOGSTART }, { "D3DRS_FOGEND", FF_D3DRS_FOGEND },
+        { "D3DRS_FOGDENSITY", FF_D3DRS_FOGDENSITY }, { "D3DRS_RANGEFOGENABLE", FF_D3DRS_RANGEFOGENABLE },
+        { "D3DRS_TEXTUREFACTOR", FF_D3DRS_TEXTUREFACTOR }, { "D3DRS_LIGHTING", FF_D3DRS_LIGHTING },
+        { "D3DRS_AMBIENT", FF_D3DRS_AMBIENT }, { "D3DRS_FOGVERTEXMODE", FF_D3DRS_FOGVERTEXMODE },
+        { "D3DRS_COLORVERTEX", FF_D3DRS_COLORVERTEX }, { "D3DRS_LOCALVIEWER", FF_D3DRS_LOCALVIEWER },
+        { "D3DRS_NORMALIZENORMALS", FF_D3DRS_NORMALIZENORMALS },
+        { "D3DRS_DIFFUSEMATERIALSOURCE", FF_D3DRS_DIFFUSEMATERIALSOURCE },
+        { "D3DRS_SPECULARMATERIALSOURCE", FF_D3DRS_SPECULARMATERIALSOURCE },
+        { "D3DRS_AMBIENTMATERIALSOURCE", FF_D3DRS_AMBIENTMATERIALSOURCE },
+        { "D3DRS_EMISSIVEMATERIALSOURCE", FF_D3DRS_EMISSIVEMATERIALSOURCE },
+        { "D3DRS_VERTEXBLEND", FF_D3DRS_VERTEXBLEND }, { "D3DRS_CLIPPLANEENABLE", FF_D3DRS_CLIPPLANEENABLE },
+        { "D3DRS_POINTSIZE", FF_D3DRS_POINTSIZE }, { "D3DRS_POINTSIZE_MIN", FF_D3DRS_POINTSIZE_MIN },
+        { "D3DRS_POINTSPRITEENABLE", FF_D3DRS_POINTSPRITEENABLE }, { "D3DRS_POINTSCALEENABLE", FF_D3DRS_POINTSCALEENABLE },
+        { "D3DRS_POINTSCALE_A", FF_D3DRS_POINTSCALE_A }, { "D3DRS_POINTSCALE_B", FF_D3DRS_POINTSCALE_B },
+        { "D3DRS_POINTSCALE_C", FF_D3DRS_POINTSCALE_C }, { "D3DRS_POINTSIZE_MAX", FF_D3DRS_POINTSIZE_MAX },
+        { "D3DRS_INDEXEDVERTEXBLENDENABLE", FF_D3DRS_INDEXEDVERTEXBLENDENABLE },
+        { "D3DRS_TWEENFACTOR", FF_D3DRS_TWEENFACTOR }, { "D3DRS_SHADEMODE", FF_D3DRS_SHADEMODE },
+        { "D3DTSS_COLOROP", FF_D3DTSS_COLOROP }, { "D3DTSS_COLORARG1", FF_D3DTSS_COLORARG1 },
+        { "D3DTSS_COLORARG2", FF_D3DTSS_COLORARG2 }, { "D3DTSS_ALPHAOP", FF_D3DTSS_ALPHAOP },
+        { "D3DTSS_ALPHAARG1", FF_D3DTSS_ALPHAARG1 }, { "D3DTSS_ALPHAARG2", FF_D3DTSS_ALPHAARG2 },
+        { "D3DTSS_BUMPENVMAT00", FF_D3DTSS_BUMPENVMAT00 }, { "D3DTSS_BUMPENVMAT01", FF_D3DTSS_BUMPENVMAT01 },
+        { "D3DTSS_BUMPENVMAT10", FF_D3DTSS_BUMPENVMAT10 }, { "D3DTSS_BUMPENVMAT11", FF_D3DTSS_BUMPENVMAT11 },
+        { "D3DTSS_TEXCOORDINDEX", FF_D3DTSS_TEXCOORDINDEX }, { "D3DTSS_BUMPENVLSCALE", FF_D3DTSS_BUMPENVLSCALE },
+        { "D3DTSS_BUMPENVLOFFSET", FF_D3DTSS_BUMPENVLOFFSET },
+        { "D3DTSS_TEXTURETRANSFORMFLAGS", FF_D3DTSS_TEXTURETRANSFORMFLAGS },
+        { "D3DTSS_COLORARG0", FF_D3DTSS_COLORARG0 }, { "D3DTSS_ALPHAARG0", FF_D3DTSS_ALPHAARG0 },
+        { "D3DTSS_RESULTARG", FF_D3DTSS_RESULTARG }, { "D3DTSS_CONSTANT", FF_D3DTSS_CONSTANT },
+        { "D3DTOP_DISABLE", FF_D3DTOP_DISABLE }, { "D3DTOP_SELECTARG1", FF_D3DTOP_SELECTARG1 },
+        { "D3DTOP_SELECTARG2", FF_D3DTOP_SELECTARG2 }, { "D3DTOP_MODULATE", FF_D3DTOP_MODULATE },
+        { "D3DTOP_MODULATE2X", FF_D3DTOP_MODULATE2X }, { "D3DTOP_MODULATE4X", FF_D3DTOP_MODULATE4X },
+        { "D3DTOP_ADD", FF_D3DTOP_ADD }, { "D3DTOP_ADDSIGNED", FF_D3DTOP_ADDSIGNED },
+        { "D3DTOP_ADDSIGNED2X", FF_D3DTOP_ADDSIGNED2X }, { "D3DTOP_SUBTRACT", FF_D3DTOP_SUBTRACT },
+        { "D3DTOP_ADDSMOOTH", FF_D3DTOP_ADDSMOOTH }, { "D3DTOP_BLENDDIFFUSEALPHA", FF_D3DTOP_BLENDDIFFUSEALPHA },
+        { "D3DTOP_BLENDTEXTUREALPHA", FF_D3DTOP_BLENDTEXTUREALPHA }, { "D3DTOP_BLENDFACTORALPHA", FF_D3DTOP_BLENDFACTORALPHA },
+        { "D3DTOP_BLENDTEXTUREALPHAPM", FF_D3DTOP_BLENDTEXTUREALPHAPM },
+        { "D3DTOP_BLENDCURRENTALPHA", FF_D3DTOP_BLENDCURRENTALPHA }, { "D3DTOP_PREMODULATE", FF_D3DTOP_PREMODULATE },
+        { "D3DTOP_MODULATEALPHA_ADDCOLOR", FF_D3DTOP_MODULATEALPHA_ADDCOLOR },
+        { "D3DTOP_MODULATECOLOR_ADDALPHA", FF_D3DTOP_MODULATECOLOR_ADDALPHA },
+        { "D3DTOP_MODULATEINVALPHA_ADDCOLOR", FF_D3DTOP_MODULATEINVALPHA_ADDCOLOR },
+        { "D3DTOP_MODULATEINVCOLOR_ADDALPHA", FF_D3DTOP_MODULATEINVCOLOR_ADDALPHA },
+        { "D3DTOP_BUMPENVMAP", FF_D3DTOP_BUMPENVMAP }, { "D3DTOP_BUMPENVMAPLUMINANCE", FF_D3DTOP_BUMPENVMAPLUMINANCE },
+        { "D3DTOP_DOTPRODUCT3", FF_D3DTOP_DOTPRODUCT3 }, { "D3DTOP_MULTIPLYADD", FF_D3DTOP_MULTIPLYADD },
+        { "D3DTOP_LERP", FF_D3DTOP_LERP },
+        { "D3DTA_SELECTMASK", FF_D3DTA_SELECTMASK }, { "D3DTA_DIFFUSE", FF_D3DTA_DIFFUSE },
+        { "D3DTA_CURRENT", FF_D3DTA_CURRENT }, { "D3DTA_TEXTURE", FF_D3DTA_TEXTURE },
+        { "D3DTA_TFACTOR", FF_D3DTA_TFACTOR }, { "D3DTA_SPECULAR", FF_D3DTA_SPECULAR },
+        { "D3DTA_TEMP", FF_D3DTA_TEMP }, { "D3DTA_CONSTANT", FF_D3DTA_CONSTANT },
+        { "D3DTA_COMPLEMENT", FF_D3DTA_COMPLEMENT }, { "D3DTA_ALPHAREPLICATE", FF_D3DTA_ALPHAREPLICATE },
+        { "D3DMCS_MATERIAL", FF_D3DMCS_MATERIAL }, { "D3DMCS_COLOR1", FF_D3DMCS_COLOR1 }, { "D3DMCS_COLOR2", FF_D3DMCS_COLOR2 },
+        { "D3DFOG_NONE", FF_D3DFOG_NONE }, { "D3DFOG_EXP", FF_D3DFOG_EXP }, { "D3DFOG_EXP2", FF_D3DFOG_EXP2 },
+        { "D3DFOG_LINEAR", FF_D3DFOG_LINEAR },
+        { "D3DVBF_DISABLE", FF_D3DVBF_DISABLE }, { "D3DVBF_1WEIGHTS", FF_D3DVBF_1WEIGHTS },
+        { "D3DVBF_2WEIGHTS", FF_D3DVBF_2WEIGHTS }, { "D3DVBF_3WEIGHTS", FF_D3DVBF_3WEIGHTS },
+        { "D3DVBF_TWEENING", FF_D3DVBF_TWEENING }, { "D3DVBF_0WEIGHTS", FF_D3DVBF_0WEIGHTS },
+        { "D3DTTFF_DISABLE", FF_D3DTTFF_DISABLE }, { "D3DTTFF_COUNT1", FF_D3DTTFF_COUNT1 },
+        { "D3DTTFF_COUNT2", FF_D3DTTFF_COUNT2 }, { "D3DTTFF_COUNT3", FF_D3DTTFF_COUNT3 },
+        { "D3DTTFF_COUNT4", FF_D3DTTFF_COUNT4 }, { "D3DTTFF_PROJECTED", FF_D3DTTFF_PROJECTED },
+        { "D3DTSS_TCI_PASSTHRU", FF_D3DTSS_TCI_PASSTHRU }, { "D3DTSS_TCI_CAMERASPACENORMAL", FF_D3DTSS_TCI_CAMERASPACENORMAL },
+        { "D3DTSS_TCI_CAMERASPACEPOSITION", FF_D3DTSS_TCI_CAMERASPACEPOSITION },
+        { "D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR", FF_D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR },
+        { "D3DTSS_TCI_SPHEREMAP", FF_D3DTSS_TCI_SPHEREMAP },
+        { "D3DLIGHT_POINT", FF_D3DLIGHT_POINT }, { "D3DLIGHT_SPOT", FF_D3DLIGHT_SPOT },
+        { "D3DLIGHT_DIRECTIONAL", FF_D3DLIGHT_DIRECTIONAL }
+    };
+    char *t = NULL;
+    unsigned i, checked = 0;
+    for (i = 0; i < NV_ARRAY_SIZE(paths) && !t; i++) t = slurp(paths[i]);
+    if (!t) { printf("  skip: MinGW d3d9types.h not installed\n"); return; }
+    for (i = 0; i < NV_ARRAY_SIZE(vals); i++) {
+        long v = header_value(t, vals[i].name);
+        CHECK(v == vals[i].v, "%s: keys.h %ld, d3d9types.h %ld", vals[i].name, vals[i].v, v);
+        checked++;
+    }
+    free(t);
+    printf("  %u D3D constants match MinGW d3d9types.h\n", checked);
+}
+
+/* the public entry points: key -> IR -> NV50 program */
+static void test_compile_api(void)
+{
+    struct ff_d3d_state s;
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    struct sh_program vp, fp;
+    struct sh_diag d;
+    int r;
+    base(&s);
+    s.nlights = 1; s.light_type[0] = FF_D3DLIGHT_SPOT; s.specular_enable = 1;
+    s.fog_enable = 1; s.fog_table_mode = FF_D3DFOG_LINEAR;
+    ff_build_keys(&s, &vk, &pk, NULL);
+    r = sh_compile_ffvs(&vk, &vp, &d);
+    CHECK(r == SH_OK, "sh_compile_ffvs: %s", d.msg);
+    if (!r) {
+        CHECK(vp.stage == SH_STAGE_VERTEX && vp.code_words >= 2 && (vp.code_words & 1) == 0 && vp.gpr_count >= 4,
+              "vertex program shape");
+        CHECK(vp.nv50.user_cb_vec4 >= FFVS_C_LIGHT(1) && !vp.nv50.const_rel, "vertex program c-space %u", (unsigned)vp.nv50.user_cb_vec4);
+        sh_program_free(&vp);
+    }
+    r = sh_compile_ffps(&pk, &fp, &d);
+    CHECK(r == SH_OK, "sh_compile_ffps: %s", d.msg);
+    if (!r) {
+        CHECK(fp.stage == SH_STAGE_PIXEL && fp.code_words >= 2 && (fp.sampler_mask & 1u), "pixel program shape");
+        CHECK(fp.nv50.user_cb_vec4 == FFPS_C_FOG + 1, "pixel program c-space %u", (unsigned)fp.nv50.user_cb_vec4);
+        sh_program_free(&fp);
+    }
+    /* indexed blending: the palette range is bound */
+    s.vertex_blend = FF_D3DVBF_2WEIGHTS; s.indexed_blend = 1; s.decl |= FF_DECL_BLENDIDX_UBYTE4;
+    ff_build_keys(&s, &vk, NULL, NULL);
+    r = sh_compile_ffvs(&vk, &vp, &d);
+    CHECK(r == SH_OK && vp.nv50.const_rel && vp.nv50.user_cb_vec4 == FFVS_CONST_COUNT,
+          "indexed blending program binds %u vec4", r ? 0u : (unsigned)vp.nv50.user_cb_vec4);
+    if (!r) sh_program_free(&vp);
+    /* errors: bad key (NULL diag allowed), NULL output */
+    vk.version = 99;
+    CHECK(sh_compile_ffvs(&vk, &vp, NULL) == SH_ERR_ARG && vp.code == NULL, "bad vertex key accepted");
+    pk.version = 99;
+    CHECK(sh_compile_ffps(&pk, &fp, NULL) == SH_ERR_ARG && fp.code == NULL, "bad pixel key accepted");
+    CHECK(sh_compile_ffps(&pk, NULL, &d) == SH_ERR_ARG, "NULL output accepted");
+}
+
+int main(void)
+{
+    test_layout();
+    test_canonical();
+    test_setters();
+    test_bad_keys();
+    test_compile_api();
+    test_many();
+    test_header_values();
+    if (fails) { printf("test_ffkeys: %d failures\n", fails); return 1; }
+    printf("test_ffkeys: ok\n");
+    return 0;
+}

@@ -1,0 +1,245 @@
+# Pixel shader 1.x arithmetic instructions, one behaviour per test.
+# Expected values are computed by hand from the D3D8/9 SDK instruction
+# definitions; the reason is on every expect line.
+
+=== ps_1_1 mov
+asm:
+    ps_1_1
+    mov r0, v0
+.
+v0 = 0.125 0.25 0.5 0.75
+expect oC0 = 0.125 0.25 0.5 0.75        ; mov copies v0; r0 is the ps 1.x colour output
+
+=== ps_1_1 add
+asm:
+    ps_1_1
+    add r0, v0, c0
+.
+v0 = 0.25 0.5 0.75 1
+c0 = 0.5 0.25 -0.5 -1
+expect oC0 = 0.75 0.75 0.25 0           ; component-wise v0 + c0
+
+=== ps_1_1 add result clamps to [-1,1]
+asm:
+    ps_1_1
+    add r0, c0, c1
+.
+c0 = 1 1 -1 -1
+c1 = 0.5 1 -0.5 -1
+expect oC0 = 1 1 -1 -1                  ; 1.5, 2, -1.5, -2 clamped to the ps_1_1 range [-1,1]
+
+=== ps_1_1 sub
+asm:
+    ps_1_1
+    sub r0, v0, c0
+.
+v0 = 0.25 0.5 1 0
+c0 = 0.5 0.25 0.25 0.5
+expect oC0 = -0.25 0.25 0.75 -0.5       ; component-wise v0 - c0
+
+=== ps_1_1 mul
+asm:
+    ps_1_1
+    mul r0, v0, c0
+.
+v0 = 0.5 0.25 1 0
+c0 = 0.5 -1 0.75 1
+expect oC0 = 0.25 -0.25 0.75 0          ; component-wise v0 * c0
+
+=== ps_1_1 mad
+asm:
+    ps_1_1
+    mad r0, v0, c0, c1
+.
+v0 = 0.5 0.5 1 0.25
+c0 = 0.5 -1 0.5 1
+c1 = 0.25 0.5 -0.25 0.5
+expect oC0 = 0.5 0 0.25 0.75            ; v0*c0 + c1: 0.25+0.25, -0.5+0.5, 0.5-0.25, 0.25+0.5
+
+=== ps_1_1 dp3 replicates and ignores w
+asm:
+    ps_1_1
+    dp3 r0, v0, c0
+.
+v0 = 0.5 0.25 0.5 1
+c0 = 0.5 1 -0.5 1
+expect oC0 = 0.25 0.25 0.25 0.25        ; 0.25 + 0.25 - 0.25 = 0.25 into all four (w not part of dp3)
+
+=== ps_1_2 dp4 replicates
+asm:
+    ps_1_2
+    dp4 r0, v0, c0
+.
+v0 = 0.5 0.25 0.5 1
+c0 = 0.5 1 -0.5 0.5
+expect oC0 = 0.75 0.75 0.75 0.75        ; 0.25 + 0.25 - 0.25 + 0.5
+
+=== ps_1_1 dp3 to .rgb only
+asm:
+    ps_1_1
+    mov r0, c1
+    dp3 r0.rgb, v0, c0
+.
+v0 = 0.5 0.5 0.5 0.5
+c0 = 1 0 0 0
+c1 = 0 0 0 0.75
+expect oC0 = 0.5 0.5 0.5 0.75           ; dp3 = 0.5 replicated to rgb, alpha keeps c1.a
+
+=== ps_1_1 lrp
+asm:
+    ps_1_1
+    lrp r0, c0, v0, v1
+.
+c0 = 0 1 0.5 0.25
+v0 = 1 1 1 1
+v1 = 0 0.5 0.5 0
+expect oC0 = 0 1 0.75 0.25              ; v1 + c0*(v0 - v1): 0, 0.5+0.5, 0.5+0.25, 0.25
+
+=== ps_1_1 cnd selects with r0.a > 0.5
+asm:
+    ps_1_1
+    mov r0, c0
+    cnd r0, r0.a, c1, c2
+.
+c0 = 0 0 0 0.75
+c1 = 1 0.5 0.25 1
+c2 = 0 0 0 0
+expect oC0 = 1 0.5 0.25 1               ; r0.a = 0.75 > 0.5 picks c1 for every component
+
+=== ps_1_1 cnd at exactly 0.5 picks src2
+asm:
+    ps_1_1
+    mov r0, c0
+    cnd r0, r0.a, c1, c2
+.
+c0 = 1 1 1 0.5
+c1 = 1 1 1 1
+c2 = 0.25 0.25 0.25 0.25
+expect oC0 = 0.25 0.25 0.25 0.25        ; 0.5 > 0.5 is false, strict comparison
+
+=== ps_1_1 cnd selector is one scalar, not per component
+asm:
+    ps_1_1
+    mov r0, c0
+    cnd r0, r0.a, c1, c2
+.
+c0 = 1 1 1 0
+c1 = 1 1 1 1
+c2 = 0 0 0 0
+expect oC0 = 0 0 0 0                    ; r0.rgb = 1 is ignored, only r0.a = 0 selects -> c2
+
+=== ps_1_4 cnd compares per component
+asm:
+    ps_1_4
+    cnd r0, c0, c1, c2
+.
+c0 = 0.75 0.5 0.25 1
+c1 = 1 1 1 1
+c2 = 0 0 0 0
+expect oC0 = 1 0 0 1                    ; per component: 0.75>0.5, 0.5>0.5 no, 0.25 no, 1 yes
+
+=== ps_1_2 cmp selects on >= 0
+asm:
+    ps_1_2
+    cmp r0, c0, c1, c2
+.
+c0 = 0 -0.25 0.5 -1
+c1 = 0.5 0.5 0.5 0.5
+c2 = -0.5 -0.5 -0.5 -0.5
+expect oC0 = 0.5 -0.5 0.5 -0.5          ; 0 >= 0 -> c1, -0.25 -> c2, 0.5 -> c1, -1 -> c2
+
+=== ps_1_1 nop does nothing
+asm:
+    ps_1_1
+    nop
+    mov r0, c0
+    nop
+.
+c0 = 0.25 0.5 0.75 1
+expect oC0 = 0.25 0.5 0.75 1            ; nop has no effect
+
+=== ps_1_1 def overrides the application constant
+asm:
+    ps_1_1
+    def c0, 0.5, 0.25, 0.125, 1
+    mov r0, c0
+.
+c0 = 1 1 1 1
+expect oC0 = 0.5 0.25 0.125 1           ; def values win over SetPixelShaderConstant for this shader
+
+=== ps_1_1 constants are clamped to [-1,1]
+asm:
+    ps_1_1
+    def c1, 2, -3, 0.5, 1.5
+    add r0, c0, c1
+.
+c0 = 2 -3 0 -0.25
+expect oC0 = 1 -1 0.5 0.75              ; c0 -> (1,-1,0,-0.25), c1 -> (1,-1,0.5,1); sums 2,-2 clamp to the [-1,1] range
+
+=== ps_1_4 constants are clamped to [-1,1] too, registers to [-8,8]
+asm:
+    ps_1_4
+    add r0, c0, c0
+.
+c0 = 2 -3 0.5 8
+expect oC0 = 2 -2 1 2                   ; c0 reads as (1,-1,0.5,1); doubled values fit the ps_1_4 range [-8,8]
+
+=== ps_1_4 range clamp at 8
+asm:
+    ps_1_4
+    add_x8 r0, c0, c0
+.
+c0 = 1 0.25 -1 0.125
+expect oC0 = 8 4 -8 2                   ; (2, 0.5, -2, 0.25) * 8 = (16, 4, -16, 2) clamped to [-8, 8]
+
+=== ps_1_1 range override option
+asm:
+    ps_1_1
+    add r0, c0, c0
+.
+opt maxvalue 2
+c0 = 1 0.75 -1 0.25
+expect oC0 = 2 1.5 -2 0.5               ; ps1_max_value = 2 widens the register range to [-2,2]
+
+=== ps_1_1 write masks combine
+asm:
+    ps_1_1
+    mov r0.rgb, c0
+    mov r0.a, c1
+.
+c0 = 0.25 0.5 0.75 0
+c1 = 0 0 0 1
+expect oC0 = 0.25 0.5 0.75 1            ; rgb from c0, a from c1
+
+=== ps_1_1 blue replicate swizzle for alpha
+asm:
+    ps_1_1
+    mov r0.rgb, c0
+    mov r0.a, c0.b
+.
+c0 = 0.25 0.5 0.75 0
+expect oC0 = 0.25 0.5 0.75 0.75         ; .b replicates blue into alpha
+
+=== ps_1_4 arbitrary swizzle
+asm:
+    ps_1_4
+    mov r0, c0.wzyx
+.
+c0 = 0.125 0.25 0.5 1
+expect oC0 = 1 0.5 0.25 0.125           ; wzyx reverses the components
+
+=== ps_1_1 uninitialised r1 reads as zero
+asm:
+    ps_1_1
+    add r0, r1, c0
+.
+c0 = 0.25 0.5 0.75 1
+expect oC0 = 0.25 0.5 0.75 1            ; the front end zero-initialises temps read before written (README)
+
+=== ps_1_1 unwritten r0 gives black
+asm:
+    ps_1_1
+    mov r1, c0
+.
+c0 = 1 1 1 1
+expect oC0 = 0 0 0 0                    ; r0 never written: zero-initialised colour output

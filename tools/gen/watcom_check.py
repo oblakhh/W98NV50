@@ -64,8 +64,11 @@ DRV16_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-s", "-zu", "-zls", "-zl"
                "-zW", "-bt=windows"]
 
 # Portable sources. Excluded: the OS layers (linux_vfio.c is Linux-only;
-# win9x_vxd.c is an intentional #error until phase 2) and unit tests.
-EXCLUDE_PARTS = {"tests", "os"}
+# win9x_vxd.c is an intentional #error until phase 2), unit tests, and the
+# Linux-only shader test oracles: the CPU interpreter (shader/interp, needs
+# C99 libm) and the NV50 ISA simulator (shader/backend/nv50/sim). Neither is
+# ever built for Windows.
+EXCLUDE_PARTS = {"tests", "os", "interp", "sim"}
 SOURCE_GLOBS = ["core/**/*.c", "shader/**/*.c", "pushbuf/**/*.c"]
 
 # Exactly the exports of modules i8m, i8s, i8d of lib386/nt/clib3s.lib, which

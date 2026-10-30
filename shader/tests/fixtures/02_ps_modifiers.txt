@@ -1,0 +1,209 @@
+# Pixel shader 1.x source and result modifiers.
+# Source modifier definitions (DX8/DX9 SDK; Wine shader_glsl_gen_modifier
+# agrees): -x, _bias = x - 0.5, _bx2 = 2(x - 0.5), 1-x, _x2 = 2x (ps_1_4).
+# Result: shift first, then _sat, then the ps 1.x range clamp.
+
+=== negate
+asm:
+    ps_1_1
+    mov r0, -c0
+.
+c0 = 0.25 -0.5 1 0
+expect oC0 = -0.25 0.5 -1 0             ; -x per component
+
+=== _bias
+asm:
+    ps_1_1
+    mov r0, v0_bias
+.
+v0 = 0.25 0.5 1 0
+expect oC0 = -0.25 0 0.5 -0.5           ; x - 0.5
+
+=== negated _bias
+asm:
+    ps_1_1
+    mov r0, -v0_bias
+.
+v0 = 0.25 0.5 1 0
+expect oC0 = 0.25 0 -0.5 0.5            ; -(x - 0.5)
+
+=== _bx2
+asm:
+    ps_1_1
+    mov r0, v0_bx2
+.
+v0 = 0 0.5 0.75 1
+expect oC0 = -1 0 0.5 1                 ; 2(x - 0.5)
+
+=== negated _bx2
+asm:
+    ps_1_1
+    mov r0, -v0_bx2
+.
+v0 = 0 0.5 0.75 1
+expect oC0 = 1 0 -0.5 -1                ; -(2x - 1)
+
+=== complement
+asm:
+    ps_1_1
+    mov r0, 1-v0
+.
+v0 = 0 0.25 1 0.5
+expect oC0 = 1 0.75 0 0.5               ; 1 - x
+
+=== ps_1_4 _x2 source modifier
+asm:
+    ps_1_4
+    mov r0, c0_x2
+.
+c0 = 0.5 -0.25 1 0.75
+expect oC0 = 1 -0.5 2 1.5               ; 2x, result within [-8,8]
+
+=== ps_1_4 negated _x2
+asm:
+    ps_1_4
+    mov r0, -c0_x2
+.
+c0 = 0.5 -0.25 1 0.75
+expect oC0 = -1 0.5 -2 -1.5             ; -(2x)
+
+=== ps_1_1 _x2 source modifier rejected
+asm:
+    ps_1_1
+    mov r0, c0_x2
+.
+expect error MODIFIER "_x2 source modifier needs ps_1_4"  ; _x2 on a source is ps_1_4 only
+
+=== modifier is applied after the swizzle
+asm:
+    ps_1_1
+    mov r0, v0_bx2.a
+.
+v0 = 0 0 0 0.75
+expect oC0 = 0.5 0.5 0.5 0.5            ; v0.aaaa = 0.75 -> 2*0.25
+
+=== modifier applies to the clamped constant
+asm:
+    ps_1_1
+    mov r0, c0_bias
+.
+c0 = 2 0.5 -3 0
+expect oC0 = 0.5 0 -1 -0.5              ; c0 reads (1, 0.5, -1, 0) first, then - 0.5; -1.5 is clamped to -1
+
+=== bx2 on constants (normal decode pattern)
+asm:
+    ps_1_1
+    dp3 r0, v0_bx2, c0_bx2
+.
+v0 = 1 0.5 0.5 0
+c0 = 1 0.5 0.5 1
+expect oC0 = 1 1 1 1                    ; (1,0,0).(1,0,0) = 1
+
+=== result _x2
+asm:
+    ps_1_1
+    add_x2 r0, v0, c0
+.
+v0 = 0.25 0.125 0 0.5
+c0 = 0 0 0 0
+expect oC0 = 0.5 0.25 0 1               ; (v0 + 0) * 2
+
+=== result _x4
+asm:
+    ps_1_1
+    mul_x4 r0, c0, c0
+.
+c0 = 0.5 0.25 -0.5 0.75
+expect oC0 = 1 0.25 1 1                 ; 4 * (0.25, 0.0625, 0.25, 0.5625) = (1, 0.25, 1, 2.25) -> 2.25 clamped to 1
+
+=== result _d2
+asm:
+    ps_1_1
+    mov_d2 r0, c0
+.
+c0 = 1 -0.5 0.25 0
+expect oC0 = 0.5 -0.25 0.125 0          ; x / 2
+
+=== ps_1_4 result _x8
+asm:
+    ps_1_4
+    mov_x8 r0, c0
+.
+c0 = 0.5 -0.25 1 0.125
+expect oC0 = 4 -2 8 1                   ; x * 8 within [-8,8]
+
+=== ps_1_4 result _d4
+asm:
+    ps_1_4
+    mov_d4 r0, c0
+.
+c0 = 1 -0.5 0.25 0
+expect oC0 = 0.25 -0.125 0.0625 0       ; x / 4
+
+=== ps_1_4 result _d8
+asm:
+    ps_1_4
+    mov_d8 r0, c0
+.
+c0 = 1 -0.5 0.25 0
+expect oC0 = 0.125 -0.0625 0.03125 0    ; x / 8
+
+=== ps_1_1 _x8 rejected
+asm:
+    ps_1_1
+    mov_x8 r0, c0
+.
+expect error MODIFIER "_x8/_d4/_d8 need ps_1_4"   ; ps 1.0-1.3 have x2, x4, d2 only
+
+=== ps_1_3 _d4 rejected
+asm:
+    ps_1_3
+    mov_d4 r0, c0
+.
+expect error MODIFIER "need ps_1_4"     ; d4 is a ps_1_4 shift
+
+=== _sat
+asm:
+    ps_1_1
+    add_sat r0, c0, c1
+.
+c0 = -0.5 0.5 1 0.25
+c1 = 0.25 0.75 0.5 -0.5
+expect oC0 = 0 1 1 0                    ; sums -0.25, 1.25, 1.5, -0.25 saturated to [0,1]
+
+=== shift happens before saturation
+asm:
+    ps_1_4
+    mul_x2_sat r0, c0, c1
+.
+c0 = 0.75 -0.5 0.25 1
+c1 = 1 1 1 0.75
+expect oC0 = 1 0 0.5 1                  ; x2 gives (1.5, -1, 0.5, 1.5), then sat; sat-before-shift would give 1.5 (fits the 1.4 range)
+
+=== saturate on alpha only
+asm:
+    ps_1_1
+    mov r0.rgb, c0
+    add_sat r0.a, c0, c0
+.
+c0 = -1 -1 -1 0.75
+expect oC0 = -1 -1 -1 1                 ; rgb untouched by sat (negative allowed), alpha 1.5 saturates to 1
+
+=== _x2 then range clamp in 1.1
+asm:
+    ps_1_1
+    mul_x2 r0, c0, c1
+.
+c0 = 1 -1 0.5 0.75
+c1 = 1 1 0.5 1
+expect oC0 = 1 -1 0.5 1                 ; (2, -2, 0.5, 1.5) clamped to [-1,1]
+
+=== combined source modifiers on two operands
+asm:
+    ps_1_1
+    mad r0, 1-v0, v1_bx2, -c0_bias
+.
+v0 = 0.25 0.5 1 0
+v1 = 1 0.75 0 0.5
+c0 = 0.5 0 1 0.25
+expect oC0 = 0.75 0.75 -0.5 0.25        ; (0.75*1 + 0, 0.5*0.5 + 0.5, 0*-1 - 0.5, 1*0 + 0.25)
