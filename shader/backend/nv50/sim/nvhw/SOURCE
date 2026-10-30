@@ -1,0 +1,25 @@
+Bit-exact models of the G80-family floating-point ALU and SFU, copied
+verbatim from envytools (MIT, copyright notices kept in each file):
+
+  envytools commit f102b82381f3f11cee113d16374c87091db039d9 (2023-10-26)
+  https://github.com/envytools/envytools
+
+  include/nvhw/fp.h   -> shader/backend/nv50/sim/nvhw/nvhw/fp.h
+  include/nvhw/sfu.h  -> shader/backend/nv50/sim/nvhw/nvhw/sfu.h
+  nvhw/fp.c           -> shader/backend/nv50/sim/nvhw/fp.c
+  nvhw/sfu.c          -> shader/backend/nv50/sim/nvhw/sfu.c
+  nvhw/sfu_tab.c      -> shader/backend/nv50/sim/nvhw/sfu_tab.c
+
+The headers sit in nvhw/nvhw/ so that the copies' own #include "nvhw/..."
+lines resolve unchanged. sim/nvhw_*.c are one-line wrappers that compile
+them (sim/*.c is what the Makefile links into the shader tests).
+
+No changes. These models are what envytools' hardware tests
+(hwtest/g80_fp.cc, hwtest/g80_sfu.cc) check real NV50-family chips
+against, instruction by instruction and bit for bit; the simulator calls
+them the same way those tests do (operand modifiers applied to the bit
+patterns first, then the model, then fp32_sat with fnz = false for G92).
+
+They are part of the Linux-only test simulator, not of libshader; they
+use <stdint.h>, <stdbool.h> and assert() and are excluded from the Open
+Watcom subset like the rest of sim/.

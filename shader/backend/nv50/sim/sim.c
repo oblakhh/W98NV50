@@ -11,6 +11,8 @@
  * g80.c; where those are silent the code says ASSUMPTION.
  */
 #include "backend/nv50/sim/sim.h"
+#include "backend/nv50/sim/nvhw/nvhw/fp.h"
+#include "backend/nv50/sim/nvhw/nvhw/sfu.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,103 +214,23 @@ static int pred_true(u32 cc, u8 f)
     }
 }
 
-/* fset comparison, [g80] tabsetf; ordered conditions are false for NaN,
- * "u" variants true ([isa] predicate descriptions applied to the compare) */
-static int fcmp(u32 cc, float a, float b)
-{
-    int un = (a != a) || (b != b);
-    int lt = !un && a < b, eq = !un && a == b, gt = !un && a > b;
-    switch (cc & 15) {
-    case 0x0: return 0;
-    case 0x1: return lt;
-    case 0x2: return eq;
-    case 0x3: return lt || eq;
-    case 0x4: return gt;
-    case 0x5: return lt || gt;
-    case 0x6: return gt || eq;
-    case 0x7: return !un;
-    case 0x8: return un;
-    case 0x9: return un || lt;
-    case 0xa: return un || eq;
-    case 0xb: return un || lt || eq;
-    case 0xc: return un || gt;
-    case 0xd: return un || lt || gt;
-    case 0xe: return un || gt || eq;
-    default:  return 1;
-    }
-}
+/* Floating point and SFU arithmetic: the bit-exact models of envytools'
+ * nvhw (copied into nvhw/, see nvhw/SOURCE), called the way the hardware
+ * tests hwtest/g80_fp.cc and hwtest/g80_sfu.cc call them:
+ *   - operand abs / neg act on the sign bit before the operation;
+ *   - add, mul, mad, min, max, set and cvt flush denormals (FP_FTZ);
+ *   - saturate is fp32_sat(x, fnz) with fnz = chipset >= 0xa0 && != 0xaa,
+ *     0xac && ISA flag 0x80000 (g80_fp.cc line 208): false on G92, so
+ *     sat(NaN) is NaN (fp.c fp32_sat returns FP32_CNAN), -0 gives +0;
+ *   - mul and mad take FP_ZERO_WINS with zero_wins (ISA_FLAGS.MUL_ZERO_WINS)
+ *     (g80_fp.cc fmul/fmad: "if (extr(xtra, 1, 1)) flags |= FP_ZERO_WINS";
+ *     rnndb g80_3d.xml ISA_FLAGS bit 16: "0 multiplied by anything
+ *     (including NaN and -0) gives +0"). hwtest skips checking fmad in that
+ *     mode ("XXX wtf?"), so mad with zero-wins rests on fp.c alone. */
+static u32 fsat(const struct nv50_sim *s, u32 x) { return fp32_sat(x, s->sat_fnz != 0); }
+static int zw(const struct nv50_sim *s) { return s->zero_wins ? FP_ZERO_WINS : 0; }
 
-/* Saturate. ASSUMPTION: add.sat / mad.sat flush NaN to +0 - the PTX ISA
- * definition of .sat on add/mul/mad ("NaN results are flushed to +0.0f",
- * as remembered; PTX maps these to the hardware modifier). cvt.sat and
- * ex2.sat leave NaN unchanged: g80.c section 2, "cvt.sat to f32 doesn't
- * convert NaNs to 0. max.f32 with 0 to finish it off" (said for cvt only;
- * assumed for ex2, which the backend does not saturate). */
-static float satf(float x)
-{
-    /* ASSUMPTION: -0 saturates to +0 (clamp written as x > 0 ? min(x, 1) : +0) */
-    if (x != x) return x;
-    return x > 0.0f ? (x < 1.0f ? x : 1.0f) : 0.0f;
-}
-static float satf_flush(float x)
-{
-    if (x != x) return 0.0f;
-    return satf(x);
-}
-
-/* fmin/fmax: "If one operand is NaN, DST is set to the non-NaN operand"
- * (float.rst). ASSUMPTION: for equal operands (+0 / -0) the first one is
- * returned (glibc fminf/fmaxf do the same; the hardware is undocumented). */
-static float fminx(float a, float b) { if (a != a) return b; if (b != b) return a; return a <= b ? a : b; }
-static float fmaxx(float a, float b) { if (a != a) return b; if (b != b) return a; return a >= b ? a : b; }
-
-/* SFU error model (sim.h). Worst-case bounds from the PTX ISA manual's
- * descriptions of the .approx.f32 instructions (rcp: 1 ulp, rsqrt:
- * relative 2^-22.9, ex2: relative 2^-22.5, lg2: absolute 2^-22.6,
- * sin/cos: absolute 2^-20.9), as remembered - the manual is not in ref/.
- * These are the PTX-level guarantees for the Tesla SFU instructions,
- * unverified on hardware. */
-static float rel_err(const struct nv50_sim *s, float v, double e)
-{
-    if (!s->sfu_err || v != v || isinf(v)) return v;
-    return (float)((double)v * (1.0 + (double)s->sfu_err * e));
-}
-static float abs_err(const struct nv50_sim *s, float v, double e)
-{
-    if (!s->sfu_err || v != v || isinf(v)) return v;
-    return (float)((double)v + (double)s->sfu_err * e);
-}
-
-/* preex2 output format, g80.c comment at line 1404: "0-0x3fffffff: 7.23
- * fixed-point number, 0x40000000: +nan, 0x40800000: +infinity, flip bit
- * 0x80000000 in any of the above for negative numbers". */
-static u32 pre_encode(float x)
-{
-    u32 sign = (b_of(x) & 0x80000000u);
-    double m = fabs((double)x);
-    if (x != x) return 0x40000000u;
-    /* ASSUMPTION: magnitudes >= 128 (not representable in 7.23) encode as
-     * infinity; ex2 of them overflows / underflows anyway. Truncation to
-     * the fixed-point grid is also assumed. */
-    if (m >= 128.0) return sign | 0x40800000u;
-    return sign | (u32)(m * 8388608.0);
-}
-
-static int pre_decode(u32 v, double *out, int *inf, int *nan)
-{
-    u32 mag = v & 0x7fffffffu;
-    int neg = (v >> 31) & 1;
-    *inf = 0; *nan = 0;
-    if (mag == 0x40000000u) { *nan = 1; return 0; }
-    if (mag == 0x40800000u) { *inf = neg ? -1 : 1; return 0; }
-    if (mag > 0x3fffffffu) return -1;
-    *out = (neg ? -1.0 : 1.0) * (double)mag / 8388608.0;
-    return 0;
-}
-
-static const double PI_2 = 1.57079632679489661923;
-
-/* source operand decoders, g80.c helper tables */
+/* source operand decoders, g80.c helper tables *//* source operand decoders, g80.c helper tables */
 
 /* lsw (tablsw, line 829): word 0 bits 23-24 and word 1 bit 21 */
 static int src_lsw(struct nv50_sim *s, ull insn, u32 pc, u32 *v)
@@ -518,172 +440,191 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             break;
         }
         case H_SFU: {
-            u32 sub = BF(0x3d, 3), x = rd(s, BF(9, 7));
-            float f = f_of(x), r = 0.0f;
-            double pv;
-            int inf, nan;
-            if (sub == 0 || sub == 2 || sub == 3) {          /* lfm1: neg 0x3a, abs 0x34 */
-                if (BF(0x34, 1)) f = fabsf(f);
-                if (BF(0x3a, 1)) f = -f;
+            /* g80_sfu.cc sfu_check_data: rcp / rsqrt / lg2 take lfm1 (abs
+             * word 1 bit 20, neg bit 26 on the sign bit), sin / cos / ex2
+             * none; ex2 sat (bit 27) is fp32_sat */
+            u32 sub = BF(0x3d, 3), x = rd(s, BF(9, 7)), r;
+            if (sub == 0 || sub == 2 || sub == 3) {
+                if (BF(0x34, 1)) x &= 0x7fffffffu;
+                if (BF(0x3a, 1)) x ^= 0x80000000u;
             } else if (BF(0x3a, 1) || BF(0x34, 1)) {
                 return fail(s, pc, "sin/cos/ex2 with source modifiers%s", NULL);
             }
             if (sub != 6 && BF(0x3b, 1)) return fail(s, pc, "sat on an SFU op other than ex2%s", NULL);
-            switch (sub) {
-            case 0: r = rel_err(s, 1.0f / f, ldexp(1.0, -23)); break;
-            case 2: r = rel_err(s, 1.0f / sqrtf(f), pow(2.0, -22.9)); break;
-            case 3: r = abs_err(s, log2f(f), pow(2.0, -22.6)); break;
-            case 4: case 5:
-                if (pre_decode(x, &pv, &inf, &nan)) return fail(s, pc, "sin/cos operand is not a presin result%s", NULL);
-                if (nan || inf) r = NAN;
-                else r = abs_err(s, (float)(sub == 4 ? sin(pv * PI_2) : cos(pv * PI_2)), pow(2.0, -20.9));
-                break;
+            if (s->sfu_libm && sub != 6) {
+                /* classification only: correctly rounded libm results */
+                float f = f_of(x), v;
+                if (sub >= 4) {
+                    /* presin result: 7.23 fixed point quarter turns with
+                     * specials (nvhw/sfu.c sfu_pre) */
+                    u32 mag = x & 0x7fffffffu;
+                    double q = (double)mag / 8388608.0 * 1.57079632679489661923;
+                    if (x & 0x80000000u) q = -q;
+                    v = mag > 0x3fffffffu ? NAN : (float)(sub == 4 ? sin(q) : cos(q));
+                } else {
+                    v = sub == 0 ? 1.0f / f : sub == 2 ? 1.0f / sqrtf(f) : log2f(f);
+                }
+                r = b_of(v);
+            } else switch (sub) {
+            case 0: r = sfu_rcp(x); break;
+            case 2: r = sfu_rsqrt(x); break;
+            case 3: r = sfu_lg2(x); break;
+            case 4: r = sfu_sincos(x, false); break;
+            case 5: r = sfu_sincos(x, true); break;
             case 6:
-                if (pre_decode(x, &pv, &inf, &nan)) return fail(s, pc, "ex2 operand is not a preex2 result%s", NULL);
-                if (nan) r = NAN;
-                else if (inf) r = inf > 0 ? INFINITY : 0.0f;
-                else r = rel_err(s, (float)exp2(pv), pow(2.0, -22.5));
-                if (BF(0x3b, 1)) r = satf(r);
+                r = sfu_ex2(x);
+                if (s->sfu_libm && (x & 0x7fffffffu) <= 0x3fffffffu) {
+                    double v = (double)(x & 0x7fffffffu) / 8388608.0;
+                    r = b_of((float)exp2((x & 0x80000000u) ? -v : v));
+                }
+                if (BF(0x3b, 1)) r = fsat(s, r);
                 break;
             default:
                 return fail(s, pc, "SFU sub-opcode%s", NULL);
             }
             if (getenv("NV50_SIM_TRACE"))
-                printf("sim: word %u sfu %u in 0x%08x (%g) -> %g\n", (unsigned)pc, (unsigned)sub, (unsigned)x, (double)f, (double)r);
-            if (dst_lldst(s, insn, pc, b_of(r))) return -1;
-            break;
-        }
-        case H_PRE: {
-            float f = f_of(rd(s, BF(9, 7)));
-            u32 r;
-            if (BF(23, 2) || BF(0x35, 1)) return fail(s, pc, "pre-op with a memory source%s", NULL);
-            if (BF(0x34, 1)) f = fabsf(f);
-            if (BF(0x3a, 1)) f = -f;
-            if (BF(0x2e, 1)) r = pre_encode(f);           /* preex2 */
-            else {
-                /* presin: "divides by pi/2, mods with 4 [or with 2*pi,
-                 * pre-div], then does preex2" (g80.c line 1410) */
-                double q = fmod(fabs((double)f) / PI_2, 4.0);
-                if (f != f || isinf(f)) r = 0x40000000u;
-                else r = pre_encode((float)(f < 0 ? -q : q));
-            }
+                printf("sim: word %u sfu %u in 0x%08x -> 0x%08x (%g)\n", (unsigned)pc, (unsigned)sub, (unsigned)x,
+                       (unsigned)r, (double)f_of(r));
             if (dst_lldst(s, insn, pc, r)) return -1;
             break;
         }
+        case H_PRE: {
+            /* g80_sfu.cc: abs bit 20, neg bit 26, then sfu_pre(x, op2 >> 14 & 1) */
+            u32 x = rd(s, BF(9, 7));
+            if (BF(23, 2) || BF(0x35, 1)) return fail(s, pc, "pre-op with a memory source%s", NULL);
+            if (BF(0x34, 1)) x &= 0x7fffffffu;
+            if (BF(0x3a, 1)) x ^= 0x80000000u;
+            if (dst_lldst(s, insn, pc, sfu_pre(x, BF(0x2e, 1) ? SFU_PRE_EX2 : SFU_PRE_SIN))) return -1;
+            break;
+        }
         case H_CVT_F2F: case H_CVT_F2F_INT: case H_CVT_F2I: case H_CVT_I2F: {
-            /* cvtmod: o0neg (0x3d), s36abs (0x34); s35sat (0x33); rounding
-             * word 1 bits 17-18 (tabcvtrnd / tabcvtrint); order "abs, neg,
-             * convert+round, sat" (g80.c section 2) */
-            u32 v, rnd = BF(0x31, 2), out = 0;
+            /* g80_fp.cc fp_check_data, cases f2f (0xa6/0xa7), f2i
+             * (0xa4/0xa5) and i2f (0xa2/0xa3), 32-bit forms; abs = word 1
+             * bit 20, neg = bit 29, sat = bit 19, rounding bits 17-18 */
+            u32 x, rnd = BF(0x31, 2), out = 0;
             int neg = (int)BF(0x3d, 1), ab = (int)BF(0x34, 1), sat = (int)BF(0x33, 1);
             if (no_cdst(s, insn, pc)) return -1;
-            if (src_lsw(s, insn, pc, &v)) return -1;
+            if (src_lsw(s, insn, pc, &x)) return -1;
             if (e->h == H_CVT_I2F) {
-                u32 st = BF(0x2e, 3);                     /* tabcvtiisrc */
-                double d;
-                if (st == 1) d = (double)v;               /* u32 */
-                else if (st == 5) d = (double)(s32)v;     /* s32 */
-                else return fail(s, pc, "cvt from a 16/8-bit integer%s", NULL);
-                if (ab) d = fabs(d);
-                if (neg) d = -d;
-                if (rnd) return fail(s, pc, "cvt int->f32 with a directed rounding mode%s", NULL);
-                out = b_of((float)d);
-                if (sat) out = b_of(satf(f_of(out)));
+                u32 st = BF(0x2e, 3);                     /* tabcvtiisrc: 1 u32, 5 s32 */
+                int n = 0, origneg;
+                enum fp_rm rm = (enum fp_rm)rnd;
+                if (st != 1 && st != 5) return fail(s, pc, "cvt from a 16/8-bit integer%s", NULL);
+                if (st == 5 && (x & 0x80000000u)) { x = 0u - x; n = 1; }
+                origneg = n;
+                (void)origneg;                            /* only the 16-bit result path uses it */
+                if (ab) n = 0;
+                n ^= neg;
+                rm = fp_adjust_rm(rm, n != 0);
+                out = fp32_from_u64(x, rm);
+                if (n) out ^= 0x80000000u;
+                if (sat) out = fsat(s, out);
+            } else if (e->h == H_CVT_F2I) {
+                /* s32 <- f32 (word 1 bits 27 and 26 set: signed, 32-bit) */
+                enum fp_rm rm = (enum fp_rm)rnd;
+                u64 t;
+                int n = 0;
+                if (sat) return fail(s, pc, "cvt s32 sat%s", NULL);
+                if (ab) x &= 0x7fffffffu;
+                if (neg) x ^= 0x80000000u;
+                if (x & 0x80000000u) { n = 1; x ^= 0x80000000u; rm = fp_adjust_rm(rm, true); }
+                t = fp32_to_u64(x, rm, true);             /* NaN -> 0 */
+                if (t >> 32) t = 0xffffffffu;
+                out = (u32)t;
+                if (n) { if (out > 0x80000000u) out = 0x80000000u; out = 0u - out; }
+                else if (out >= 0x80000000u) out = 0x7fffffffu;
             } else {
-                float f = f_of(v);
-                if (ab) f = fabsf(f);
-                if (neg) f = -f;
-                if (e->h == H_CVT_F2F) {
-                    if (rnd) return fail(s, pc, "cvt f32 f32 with rounding bits%s", NULL);
-                    if (sat) f = satf(f);
-                    out = b_of(f);
-                } else if (e->h == H_CVT_F2F_INT) {
-                    f = rnd == 0 ? nearbyintf(f) : rnd == 1 ? floorf(f) : rnd == 2 ? ceilf(f) : truncf(f);
-                    if (sat) f = satf(f);
-                    out = b_of(f);
-                } else {
-                    double d = rnd == 0 ? nearbyint((double)f) : rnd == 1 ? floor((double)f) : rnd == 2 ? ceil((double)f) : trunc((double)f);
-                    if (sat) return fail(s, pc, "cvt s32 sat%s", NULL);
-                    /* "cvt to integer types always saturates" (g80.c
-                     * section 2). ASSUMPTION: NaN converts to 0. */
-                    if (d != d) d = 0.0;
-                    if (d > 2147483647.0) d = 2147483647.0;
-                    if (d < -2147483648.0) d = -2147483648.0;
-                    out = (u32)(s32)d;
-                }
+                /* f2f: fp32_add(x, -0, RN | FTZ), then sat, then rint for the
+                 * integral form (g80_fp.cc lines 393-397) */
+                if (e->h == H_CVT_F2F && rnd) return fail(s, pc, "cvt f32 f32 with rounding bits%s", NULL);
+                if (ab) x &= 0x7fffffffu;
+                if (neg) x ^= 0x80000000u;
+                out = fp32_add(x, 0x80000000u, FP_RN | FP_FTZ);
+                if (sat) out = fsat(s, out);
+                if (e->h == H_CVT_F2F_INT) out = fp32_rint(out, (enum fp_rm)rnd);
             }
             if (dst_lldst(s, insn, pc, out)) return -1;
             break;
         }
         case H_FADD: {
-            /* add o0sat af32r f32 MCDST LLDST m1neg lsw m2neg lc3w */
-            u32 x, y;
-            float a, b, r;
+            /* add o0sat af32r f32 MCDST LLDST m1neg lsw m2neg lc3w;
+             * g80_fp.cc case 0xb0/0xb1 */
+            u32 x, y, r;
             if (no_cdst(s, insn, pc)) return -1;
-            if (BF(0x10, 2) != 0) return fail(s, pc, "add with round-toward-zero%s", NULL);
+            if (BF(0x10, 2) != 0) return fail(s, pc, "add with a rounding mode other than rn%s", NULL);
             if (src_lsw(s, insn, pc, &x) || src_lc3w(s, insn, pc, &y)) return -1;
-            a = f_of(x); b = f_of(y);
-            if (BF(0x3a, 1)) a = -a;
-            if (BF(0x3b, 1)) b = -b;
-            r = a + b;
-            if (BF(0x3d, 1)) r = satf_flush(r);
-            if (dst_lldst(s, insn, pc, b_of(r))) return -1;
+            if (BF(0x3a, 1)) x ^= 0x80000000u;
+            if (BF(0x3b, 1)) y ^= 0x80000000u;
+            r = fp32_add(x, y, FP_RN | FP_FTZ);
+            if (BF(0x3d, 1)) r = fsat(s, r);
+            if (dst_lldst(s, insn, pc, r)) return -1;
             break;
         }
         case H_FMUL: {
-            /* mul s36satg200 (G200 only: not decoded on G84..) mf32r m1neg lsw m2neg lc2w */
+            /* mul s36satg200 (G200 only: not decoded on G84..) mf32r m1neg lsw
+             * m2neg lc2w; g80_fp.cc case 0xc0 */
             u32 x, y;
-            float a, b;
             if (no_cdst(s, insn, pc)) return -1;
             if (BF(0x34, 1)) return fail(s, pc, "mul sat exists only from G200 (F_SM12)%s", NULL);
-            if (BF(0x2e, 2) != 0) return fail(s, pc, "mul with round-toward-zero%s", NULL);
+            if (BF(0x2e, 2) != 0) return fail(s, pc, "mul with a rounding mode other than rn%s", NULL);
             if (src_lsw(s, insn, pc, &x) || src_lc2w(s, insn, pc, &y)) return -1;
-            a = f_of(x); b = f_of(y);
-            if (BF(0x3a, 1)) a = -a;
-            if (BF(0x3b, 1)) b = -b;
-            if (dst_lldst(s, insn, pc, b_of(a * b))) return -1;
+            if (BF(0x3a, 1)) x ^= 0x80000000u;
+            if (BF(0x3b, 1)) y ^= 0x80000000u;
+            if (dst_lldst(s, insn, pc, fp32_mul(x, y, FP_RN | FP_FTZ | zw(s)))) return -1;
             break;
         }
         case H_FMAD: {
-            /* add o0sat f32 MCDST LLDST m1neg (mul lsw lc2w) m2neg lc3w:
-             * "multiply, round, add, round" (g80.c line 1436) */
-            u32 x, y, z;
-            float p, c, r;
+            /* add o0sat f32 MCDST LLDST m1neg (mul lsw lc2w) m2neg lc3w;
+             * g80_fp.cc case 0xe0/0xe1: neg bit 26 on source 1, bit 27 on
+             * source 3, fp32_mad (multiply, round, add, round) */
+            u32 x, y, z, r;
             if (no_cdst(s, insn, pc)) return -1;
             if (src_lsw(s, insn, pc, &x) || src_lc2w(s, insn, pc, &y) || src_lc3w(s, insn, pc, &z)) return -1;
-            p = f_of(x) * f_of(y);
-            if (BF(0x3a, 1)) p = -p;
-            c = f_of(z);
-            if (BF(0x3b, 1)) c = -c;
-            r = p + c;
-            if (BF(0x3d, 1)) r = satf_flush(r);
-            if (dst_lldst(s, insn, pc, b_of(r))) return -1;
+            if (BF(0x3a, 1)) x ^= 0x80000000u;
+            if (BF(0x3b, 1)) z ^= 0x80000000u;
+            /* fp32_mad rounds the product toward zero before the add when
+             * the addend is non-zero (nvhw/fp.c "shr64(res, 24, fc ? FP_RZ :
+             * rm)"); mad_rn (classification only) rounds it to nearest like
+             * the interpreter's separate multiply and add */
+            if (s->mad_rn) r = fp32_add(fp32_mul(x, y, FP_RN | FP_FTZ | zw(s)), z, FP_RN | FP_FTZ);
+            else r = fp32_mad(x, y, z, FP_RN | FP_FTZ | zw(s));
+            if (BF(0x3d, 1)) {
+                r = fsat(s, r);
+                /* "even if zero wins, hw considers 0*NaN to be NaN for
+                 * purposes of flushing the final result to 0" (fnz only) */
+                if (s->sat_fnz && (FP32_ISNAN(x) || FP32_ISNAN(y))) r = 0;
+            }
+            if (dst_lldst(s, insn, pc, r)) return -1;
             break;
         }
         case H_FMAX: case H_FMIN: case H_FSET: {
-            /* lfm1 (m1neg 0x3a, s36abs 0x34) lsw lfm2 (m2neg 0x3b, s35abs 0x33) lc2w */
+            /* lfm1 (m1neg 0x3a, s36abs 0x34) lsw lfm2 (m2neg 0x3b, s35abs 0x33)
+             * lc2w; g80_fp.cc cases 0xb3 (fcmp) and 0xb4/0xb5 */
             u32 x, y;
-            float a, b;
             if (src_lsw(s, insn, pc, &x) || src_lc2w(s, insn, pc, &y)) return -1;
-            a = f_of(x); b = f_of(y);
-            if (BF(0x34, 1)) a = fabsf(a);
-            if (BF(0x3a, 1)) a = -a;
-            if (BF(0x33, 1)) b = fabsf(b);
-            if (BF(0x3b, 1)) b = -b;
+            if (BF(0x34, 1)) x &= 0x7fffffffu;
+            if (BF(0x3a, 1)) x ^= 0x80000000u;
+            if (BF(0x33, 1)) y &= 0x7fffffffu;
+            if (BF(0x3b, 1)) y ^= 0x80000000u;
             if (e->h == H_FSET) {
-                u32 r = fcmp(BF(0x2e, 4), a, b) ? 0xffffffffu : 0u;   /* tabsetf */
-                if (BF(0x26, 1)) {
-                    /* "if used, CDST.SZ are set according to DST" (float.rst).
-                     * ASSUMPTION: as for integer results (Z = DST == 0, S =
-                     * DST bit 31), which is what Mesa relies on when it
-                     * predicates movs on CC_NE / CC_EQ after a set to flags
-                     * (NV50LoweringPreSSA::handleSLCT). */
-                    s->c[BF(0x24, 2)] = (u8)((r == 0 ? 1 : 0) | ((r >> 31) << 1));
-                }
+                /* condition bits (tabsetf, word 1 bits 14-17): l, e, g, u;
+                 * g80_fp.cc cmpbit[] = { 16 GT, 15 EQ, 14 LT, 17 UN } */
+                static const u8 cbit[4] = { 2, 1, 0, 3 };
+                int t = (BF(0x2e, 4) >> cbit[fp32_cmp(x, y, true)]) & 1;
+                u32 r = t ? 0xffffffffu : 0u;
+                /* $c: true -> 2 (S), false -> 1 (Z): g80_fp.cc test_fcmp
+                 * "exp = 0xffffffff, ecc = 2" / "exp = 0, ecc = 1" */
+                if (BF(0x26, 1)) s->c[BF(0x24, 2)] = (u8)(t ? 2 : 1);
                 if (dst_lldst(s, insn, pc, r)) return -1;
             } else {
                 if (no_cdst(s, insn, pc)) return -1;
-                if (dst_lldst(s, insn, pc, b_of(e->h == H_FMAX ? fmaxx(a, b) : fminx(a, b)))) return -1;
+                /* fp.c fp32_minmax: "Different signs, pick the positive one"
+                 * (for max; min picks the negative one), so max(-0, +0) = +0
+                 * and min(+0, -0) = -0. minmax_libm (classification only)
+                 * returns the first operand for two zeros, as glibc does. */
+                u32 r = fp32_minmax(x, y, e->h == H_FMIN, true);
+                if (s->minmax_libm && !(x & 0x7f800000u) && !(y & 0x7f800000u)) r = x & 0x80000000u;
+                if (dst_lldst(s, insn, pc, r)) return -1;
             }
             break;
         }
@@ -727,7 +668,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
                 /* ASSUMPTION: the hardware wants the major axis at +-1 (Mesa
                  * normalises before texauto cube); a direction is scale
                  * invariant for the software sampler, so check it here. */
-                float m = fmaxx(fabsf(crd[0]), fmaxx(fabsf(crd[1]), fabsf(crd[2])));
+                float m = fmaxf(fabsf(crd[0]), fmaxf(fabsf(crd[1]), fabsf(crd[2])));
                 if (isfinite(m) && m != 0.0f && fabsf(m - 1.0f) > 1e-5f) return fail(s, pc, "cube coordinates not normalised to the major axis%s", NULL);
             }
             sample(t, crd, ncoord, res);
@@ -758,7 +699,16 @@ int nv50_sim_run_program(const struct sh_program *p, struct nv50_sim_io *io, cha
     if (!s) { snprintf(err, errlen, "out of memory"); return -1; }
     nv50_sim_init(s, p->stage == SH_STAGE_VERTEX ? NV50_SIM_VP : NV50_SIM_FP);
     s->gpr_limit = info->gpr_count;
-    s->sfu_err = io->sfu_err;
+    s->zero_wins = io->zero_wins;
+    s->sat_fnz = io->sat_fnz;
+    s->sfu_libm = io->sfu_libm;
+    s->mad_rn = io->mad_rn;
+    s->minmax_libm = io->minmax_libm;
+    if (getenv("NV50_SIM_MODES")) {            /* debugging: force classification modes */
+        int f = atoi(getenv("NV50_SIM_MODES"));
+        s->zero_wins ^= f & 1; s->sat_fnz |= (f >> 1) & 1; s->sfu_libm |= (f >> 2) & 1;
+        s->mad_rn |= (f >> 4) & 1; s->minmax_libm |= (f >> 5) & 1;
+    }
     /* poison registers: programs must not read what they did not write */
     for (k = 0; k < 128; k++) s->r[k] = 0x7fc0dead;
 
