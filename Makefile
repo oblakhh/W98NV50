@@ -70,7 +70,7 @@ $(BUILD)/core/tests/%: core/tests/%.c $(CORE_LIB)
 # Shader tests also link the test assembler, the NV50 ISA simulator and
 # libm (the interpreter).
 SHADER_TEST_SUPPORT := tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)
-$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h $(wildcard shader/backend/nv50/sim/*.h) shader/tests/test_fixtures.c shader/tests/test_ff.c
+$(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h $(wildcard shader/backend/nv50/sim/*.h) shader/tests/test_fixtures.c shader/tests/test_ff.c shader/tests/nv50_modes.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Itools/gen $< $(SHADER_TEST_SUPPORT) $(SHADER_LIB) -lm -o $@
 

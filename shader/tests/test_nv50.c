@@ -23,6 +23,7 @@
 #include "ir/ir.h"
 #include "interp/interp.h"
 #include "backend/nv50/sim/sim.h"
+#include "nv50_modes.h"
 #include "d3dasm.h"
 #include <math.h>
 #include <stdio.h>
@@ -224,12 +225,12 @@ static void env_textures(struct env *e, u32 *seed)
  *   MODE_ZSIGN  min/max of two zeros return the first (glibc), not the
  *               hardware's sign rule
  * Returns 0 if equal, -1 otherwise (printed unless quiet). */
-#define MODE_IEEE  1
-#define MODE_FNZ   2
-#define MODE_LIBM  4
-#define MODE_RANGE 8     /* classify(): interpreter on the min/max range-clamp rewrite */
-#define MODE_MADRN 16
-#define MODE_ZSIGN 32
+#define MODE_IEEE  NV50_MODE_IEEE      /* shared definitions: nv50_modes.h */
+#define MODE_FNZ   NV50_MODE_FNZ
+#define MODE_LIBM  NV50_MODE_LIBM
+#define MODE_RANGE NV50_MODE_RANGE     /* classify(): interpreter on the min/max range-clamp rewrite */
+#define MODE_MADRN NV50_MODE_MADRN
+#define MODE_ZSIGN NV50_MODE_ZSIGN
 static int quiet;
 
 static int compare_run(const char *what, const struct sh_ir_module *m, const struct sh_program *p, const struct env *e,
@@ -253,11 +254,7 @@ static int compare_run(const char *what, const struct sh_ir_module *m, const str
     sio.nconst = 256;
     memcpy(sio.bumpenv, e->bumpenv, sizeof sio.bumpenv);
     for (k = 0; k < 4; k++) sio.tex[k] = &e->tex[k];
-    sio.zero_wins = (mode & MODE_IEEE) == 0;      /* the HAL's ISA_FLAGS.MUL_ZERO_WINS */
-    sio.sat_fnz = (mode & MODE_FNZ) != 0;
-    sio.sfu_libm = (mode & MODE_LIBM) != 0;
-    sio.mad_rn = (mode & MODE_MADRN) != 0;
-    sio.minmax_libm = (mode & MODE_ZSIGN) != 0;
+    nv50_modes_io(&sio, mode);                    /* mode 0 = the HAL's ISA_FLAGS.MUL_ZERO_WINS etc. */
     if (nv50_sim_run_program(p, &sio, err, sizeof err)) { if (!quiet) printf("FAIL %s: simulator: %s\n", what, err); return -1; }
     if (sio.discarded != io.discarded) {
         if (!quiet) printf("FAIL %s: discard %d vs interpreter %d\n", what, sio.discarded, io.discarded);
@@ -287,24 +284,30 @@ static int clone_hw_range(const struct sh_ir_module *m, struct sh_ir_module *o);
  * smallest set of MODE_* flags within allowed, i.e. the mismatch is that
  * documented hardware difference (README section 5). -1: unexplained
  * (printed). */
+struct classify_ctx {
+    const char *what;
+    const struct sh_ir_module *m, *hw;
+    const struct sh_program *p;
+    const struct env *e;
+};
+
+static int classify_try(void *vc, int mode)
+{
+    const struct classify_ctx *c = (const struct classify_ctx *)vc;
+    if (mode & MODE_RANGE) return c->hw ? compare_run(c->what, c->hw, c->p, c->e, mode & ~MODE_RANGE) : -1;
+    return compare_run(c->what, c->m, c->p, c->e, mode);
+}
+
 static int classify(const char *what, const struct sh_ir_module *m, const struct sh_program *p, const struct env *e,
                     int allowed)
 {
     struct sh_ir_module hw;
-    int i, n, have_hw = 0, r = -1, outer = quiet;
+    struct classify_ctx c;
+    int have_hw = 0, r, outer = quiet;
     quiet = 1;
-    if (compare_run(what, m, p, e, 0) == 0) { quiet = outer; return 0; }
     if (allowed & MODE_RANGE) have_hw = !clone_hw_range(m, &hw);
-    /* fewest flags first: the smallest explanation */
-    for (n = 1; n <= 6 && r < 0; n++) for (i = 1; i < 64 && r < 0; i++) {
-        int f = i, bits = (i & 1) + (i >> 1 & 1) + (i >> 2 & 1) + (i >> 3 & 1) + (i >> 4 & 1) + (i >> 5 & 1);
-        if (bits != n || (f & ~allowed)) continue;
-        if (f & MODE_RANGE) {
-            if (have_hw && compare_run(what, &hw, p, e, f & ~MODE_RANGE) == 0) r = f;
-        } else if (compare_run(what, m, p, e, f) == 0) {
-            r = f;
-        }
-    }
+    c.what = what; c.m = m; c.hw = have_hw ? &hw : NULL; c.p = p; c.e = e;
+    r = nv50_explain(classify_try, &c, allowed);   /* smallest explanation first */
     if (have_hw) free(hw.insts);
     quiet = outer;
     if (r < 0) compare_run(what, m, p, e, 0);     /* print the HAL-mode failure */

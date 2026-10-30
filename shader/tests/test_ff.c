@@ -683,6 +683,7 @@ static int (*ff_ps_hook)(const struct sh_ir_module *m, struct sh_interp_io *io);
 static void (*ff_chain_hook)(const char *what, const struct scene *sc, const struct progs *p,
                              const struct sh_interp_io *vs_in, const float colour[4], float tol);
 static u32 ff_random_n = 10000;      /* test_random iterations; FF_RANDOM overrides */
+static int ff_windows_data;          /* set while the recorded-Windows-result cases run */
 
 /* the vertex program's inputs as the HAL's vertex fetch delivers them */
 static void vs_inputs(const struct scene *sc, const struct sh_ir_module *m, const struct vin *v, struct sh_interp_io *io)
@@ -2282,6 +2283,7 @@ static void test_sizes(void)
 
 static int ff_run_all(const char *name)
 {
+    ff_windows_data = 1;
     test_windows_specular();
     test_windows_color_vertex();
     test_windows_texop();
@@ -2289,6 +2291,7 @@ static int ff_run_all(const char *name)
     test_windows_fog();
     test_windows_texgen();
     test_windows_ttff();
+    ff_windows_data = 0;
     test_lights();
     test_blend();
     test_fog_modes();
@@ -2297,6 +2300,7 @@ static int ff_run_all(const char *name)
     test_texops();
     test_stage_rules();
     test_games();
+    ff_windows_data = 1;
     test_wine_lighting_matrices();
     test_wine_texture_blending();
     test_wine_small_ps_cases();
@@ -2304,6 +2308,7 @@ static int ff_run_all(const char *name)
     test_wine_pointsize();
     test_wine_texcoordindex();
     test_windows_ddraw7();
+    ff_windows_data = 0;
     test_palette();
     test_random();
     test_sizes();
