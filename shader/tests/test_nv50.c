@@ -124,15 +124,34 @@ static int read_listing(const char *name, u32 *words, u32 max, u32 *n)
     return 0;
 }
 
+/* compare p's words with the reviewed listing shader/tests/nv50/<name>.lst */
+static void check_listing(const char *key, const char *what, const struct sh_program *p)
+{
+    u32 want[2048], nwant = 0, i;
+    char name[160];
+    snprintf(name, sizeof name, "key:%s %s", key, what);
+    dump_program(name, p);
+    if (read_listing(key, want, 2048, &nwant)) {
+        CHECK(0, "key %s: no listing shader/tests/nv50/%s.lst (make shader-hw-check UPDATE=1, then review)", key, key);
+        return;
+    } else {
+        int same = nwant == p->code_words;
+        for (i = 0; same && i < nwant; i++) if (want[i] != p->code[i]) same = 0;
+        CHECK(same, "key %s: emitted code differs from the reviewed listing", key);
+        if (!same && verbose)
+            for (i = 0; i < p->code_words; i += 2)
+                printf("  %08x: %08x %08x%s\n", (unsigned)(i * 4), (unsigned)p->code[i], (unsigned)p->code[i + 1],
+                       i < nwant && want[i] == p->code[i] && want[i + 1] == p->code[i + 1] ? "" : "   <-- differs");
+    }
+}
+
 static void test_keys(void)
 {
-    u32 k, i;
+    u32 k;
     for (k = 0; k < sizeof keys / sizeof keys[0]; k++) {
         struct sh_parse_opts o;
         struct sh_program p;
         struct sh_diag d;
-        u32 want[2048], nwant = 0;
-        char name[128];
         int r;
         sh_parse_opts_init(&o);
         if (keys[k].textype3_cube) o.ps1_tex_target[3] = IR_TEX_CUBE;
@@ -140,20 +159,7 @@ static void test_keys(void)
         r = compile_asm(keys[k].text, &o, &p, &d);
         CHECK(r == 0, "key %s: compile failed: %s", keys[k].name, d.msg);
         if (r) continue;
-        snprintf(name, sizeof name, "key:%s %s", keys[k].name, keys[k].what);
-        dump_program(name, &p);
-        if (read_listing(keys[k].name, want, 2048, &nwant)) {
-            CHECK(0, "key %s: no listing shader/tests/nv50/%s.lst (make shader-hw-check UPDATE=1, then review)",
-                  keys[k].name, keys[k].name);
-        } else {
-            int same = nwant == p.code_words;
-            for (i = 0; same && i < nwant; i++) if (want[i] != p.code[i]) same = 0;
-            CHECK(same, "key %s: emitted code differs from the reviewed listing", keys[k].name);
-            if (!same && verbose)
-                for (i = 0; i < p.code_words; i += 2)
-                    printf("  %08x: %08x %08x%s\n", (unsigned)(i * 4), (unsigned)p.code[i], (unsigned)p.code[i + 1],
-                           i < nwant && want[i] == p.code[i] && want[i + 1] == p.code[i + 1] ? "" : "   <-- differs");
-        }
+        check_listing(keys[k].name, keys[k].what, &p);
         sh_program_free(&p);
     }
 }
@@ -208,20 +214,32 @@ static void env_textures(struct env *e, u32 *seed)
     }
 }
 
-/* Run m on the interpreter and p on the simulator (three SFU error
- * models) and compare every written output. Returns 0 if equal. */
+/* Run m on the interpreter and p on the simulator and compare every
+ * written output. The simulator is bit-exact (envytools nvhw models) in
+ * the HAL's configuration unless mode asks otherwise:
+ *   MODE_IEEE   IEEE multiply instead of ISA_FLAGS.MUL_ZERO_WINS
+ *   MODE_FNZ    NaN-flushing saturate (GT200; G92 keeps NaN)
+ *   MODE_LIBM   correctly rounded SFU results instead of the hardware's
+ *   MODE_MADRN  mad product rounded to nearest (hardware truncates it)
+ *   MODE_ZSIGN  min/max of two zeros return the first (glibc), not the
+ *               hardware's sign rule
+ * Returns 0 if equal, -1 otherwise (printed unless quiet). */
+#define MODE_IEEE  1
+#define MODE_FNZ   2
+#define MODE_LIBM  4
+#define MODE_RANGE 8     /* classify(): interpreter on the min/max range-clamp rewrite */
+#define MODE_MADRN 16
+#define MODE_ZSIGN 32
 static int quiet;
 
 static int compare_run(const char *what, const struct sh_ir_module *m, const struct sh_program *p, const struct env *e,
-                       int allow_tex_sensitive)
+                       int mode)
 {
     struct sh_interp_io io;
     struct sh_diag d;
     struct nv50_sim_io sio;
     char err[256];
-    static const int modes[3] = { 0, 1, -1 };
     u32 k, c;
-    int mode;
     sh_interp_io_init(&io);
     io.fconst = (const float (*)[4])e->consts;
     io.nfconst = 256;
@@ -229,38 +247,68 @@ static int compare_run(const char *what, const struct sh_ir_module *m, const str
     memcpy(io.bumpenv, e->bumpenv, sizeof io.bumpenv);
     for (k = 0; k < 4; k++) io.tex[k] = &e->tex[k];
     if (sh_interp_run(m, &io, &d)) { if (!quiet) printf("FAIL %s: interpreter: %s\n", what, d.msg); return -1; }
-    for (mode = 0; mode < 3; mode++) {
-        memset(&sio, 0, sizeof sio);
-        memcpy(sio.inputs, e->inputs, sizeof sio.inputs);
-        sio.consts = (const float (*)[4])e->consts;
-        sio.nconst = 256;
-        memcpy(sio.bumpenv, e->bumpenv, sizeof sio.bumpenv);
-        for (k = 0; k < 4; k++) sio.tex[k] = &e->tex[k];
-        sio.sfu_err = modes[mode];
-        if (nv50_sim_run_program(p, &sio, err, sizeof err)) { if (!quiet) printf("FAIL %s: simulator: %s\n", what, err); return -1; }
-        if (sio.discarded != io.discarded) {
-            if (mode && allow_tex_sensitive) return 1;
-            if (!quiet) printf("FAIL %s: discard %d vs interpreter %d (mode %d)\n", what, sio.discarded, io.discarded, modes[mode]);
-            return -1;
-        }
-        if (sio.discarded) continue;
-        for (k = 0; k < m->noutput; k++) {
-            u32 want = m->outputs[k].mask;
-            if (m->outputs[k].flags & IR_IOF_SCALAR) want &= 1u;
-            for (c = 0; c < 4; c++) {
-                if (!(want & (1u << c))) continue;
-                if (!(sio.written[k] & (1u << c))) { if (!quiet) printf("FAIL %s: output %u.%c not written\n", what, (unsigned)k, "xyzw"[c]); return -1; }
-                if (!sh_float_close(sio.outputs[k][c], io.outputs[k][c], TOL)) {
-                    if (mode && allow_tex_sensitive) return 1;
-                    if (!quiet) printf("FAIL %s: output %s%u.%c: simulator %.9g, interpreter %.9g (sfu error mode %d)\n", what,
-                           ir_semantic_name(m->outputs[k].usage), (unsigned)m->outputs[k].usage_index, "xyzw"[c],
-                           (double)sio.outputs[k][c], (double)io.outputs[k][c], modes[mode]);
-                    return -1;
-                }
+    memset(&sio, 0, sizeof sio);
+    memcpy(sio.inputs, e->inputs, sizeof sio.inputs);
+    sio.consts = (const float (*)[4])e->consts;
+    sio.nconst = 256;
+    memcpy(sio.bumpenv, e->bumpenv, sizeof sio.bumpenv);
+    for (k = 0; k < 4; k++) sio.tex[k] = &e->tex[k];
+    sio.zero_wins = (mode & MODE_IEEE) == 0;      /* the HAL's ISA_FLAGS.MUL_ZERO_WINS */
+    sio.sat_fnz = (mode & MODE_FNZ) != 0;
+    sio.sfu_libm = (mode & MODE_LIBM) != 0;
+    sio.mad_rn = (mode & MODE_MADRN) != 0;
+    sio.minmax_libm = (mode & MODE_ZSIGN) != 0;
+    if (nv50_sim_run_program(p, &sio, err, sizeof err)) { if (!quiet) printf("FAIL %s: simulator: %s\n", what, err); return -1; }
+    if (sio.discarded != io.discarded) {
+        if (!quiet) printf("FAIL %s: discard %d vs interpreter %d\n", what, sio.discarded, io.discarded);
+        return -1;
+    }
+    if (sio.discarded) return 0;
+    for (k = 0; k < m->noutput; k++) {
+        u32 want = m->outputs[k].mask;
+        if (m->outputs[k].flags & IR_IOF_SCALAR) want &= 1u;
+        for (c = 0; c < 4; c++) {
+            if (!(want & (1u << c))) continue;
+            if (!(sio.written[k] & (1u << c))) { if (!quiet) printf("FAIL %s: output %u.%c not written\n", what, (unsigned)k, "xyzw"[c]); return -1; }
+            if (!sh_float_close(sio.outputs[k][c], io.outputs[k][c], TOL)) {
+                if (!quiet) printf("FAIL %s: output %s%u.%c: simulator %.9g, interpreter %.9g\n", what,
+                       ir_semantic_name(m->outputs[k].usage), (unsigned)m->outputs[k].usage_index, "xyzw"[c],
+                       (double)sio.outputs[k][c], (double)io.outputs[k][c]);
+                return -1;
             }
         }
     }
     return 0;
+}
+
+static int clone_hw_range(const struct sh_ir_module *m, struct sh_ir_module *o);
+
+/* 0: matches in the HAL configuration. > 0: matches only with the
+ * smallest set of MODE_* flags within allowed, i.e. the mismatch is that
+ * documented hardware difference (README section 5). -1: unexplained
+ * (printed). */
+static int classify(const char *what, const struct sh_ir_module *m, const struct sh_program *p, const struct env *e,
+                    int allowed)
+{
+    struct sh_ir_module hw;
+    int i, n, have_hw = 0, r = -1, outer = quiet;
+    quiet = 1;
+    if (compare_run(what, m, p, e, 0) == 0) { quiet = outer; return 0; }
+    if (allowed & MODE_RANGE) have_hw = !clone_hw_range(m, &hw);
+    /* fewest flags first: the smallest explanation */
+    for (n = 1; n <= 6 && r < 0; n++) for (i = 1; i < 64 && r < 0; i++) {
+        int f = i, bits = (i & 1) + (i >> 1 & 1) + (i >> 2 & 1) + (i >> 3 & 1) + (i >> 4 & 1) + (i >> 5 & 1);
+        if (bits != n || (f & ~allowed)) continue;
+        if (f & MODE_RANGE) {
+            if (have_hw && compare_run(what, &hw, p, e, f & ~MODE_RANGE) == 0) r = f;
+        } else if (compare_run(what, m, p, e, f) == 0) {
+            r = f;
+        }
+    }
+    if (have_hw) free(hw.insts);
+    quiet = outer;
+    if (r < 0) compare_run(what, m, p, e, 0);     /* print the HAL-mode failure */
+    return r;
 }
 
 static void print_line(const char *line, void *ctx) { (void)ctx; printf("    %s\n", line); }
@@ -287,9 +335,10 @@ static void finish_and_check(const char *name, struct sh_ir_module *m, u32 seed)
             env_init(e, seed);
             snprintf(nm, sizeof nm, "op:%s", name);
             dump_program(nm, &p);
-            r = compare_run(name, m, &p, e, 0);
+            r = classify(name, m, &p, e, MODE_IEEE | MODE_FNZ);
             n_check++;
-            if (r) { n_fail++; ir_print(m, print_line, NULL); }
+            if (r > 0) printf("  %s: documented hardware difference (mode 0x%x)\n", name, (unsigned)r);
+            if (r < 0) { n_fail++; ir_print(m, print_line, NULL); }
             sh_program_free(&p);
         }
     }
@@ -577,7 +626,7 @@ static int clone_hw_range(const struct sh_ir_module *m, struct sh_ir_module *o)
 
 static void test_random(u32 first, u32 count)
 {
-    u32 seed, pass = 0, sensitive = 0, fail = 0, nanrange = 0;
+    u32 seed, pass = 0, fail = 0, nanrange = 0, n_ieee = 0, n_fnz = 0, n_libm = 0, n_madrn = 0, n_zsign = 0;
     struct env *e = (struct env *)malloc(sizeof *e);
     for (seed = first; seed < first + count; seed++) {
         struct sh_ir_module m;
@@ -599,33 +648,31 @@ static void test_random(u32 first, u32 count)
         }
         if (seed <= 40) { snprintf(name, sizeof name, "random:%u", (unsigned)seed); dump_program(name, &p); }
         snprintf(name, sizeof name, "random %u (%s)", (unsigned)seed, stage ? "fp" : "vp");
-        /* with the SFU error pushed to its bounds, comparisons, floor/frc,
-         * texel choice and kill decisions on SFU results may legitimately
-         * flip: such cases count as sensitive; the exact model must match */
-        quiet = 1;
-        r = compare_run(name, &m, &p, e, 1);
-        quiet = 0;
-        if (r < 0) {
-            struct sh_ir_module hw;
-            if (!clone_hw_range(&m, &hw)) {
-                quiet = 1;
-                if (compare_run("(range clamp with min/max NaN rules)", &hw, &p, e, 1) >= 0) r = 2;
-                quiet = 0;
-            }
-            free(hw.insts);
-            if (r < 0) compare_run(name, &m, &p, e, 1);      /* print the failure */
-        }
+        /* documented hardware differences: zero-wins vs IEEE multiply, G92
+         * saturate keeping NaN, the range clamp's NaN rule, and the SFU
+         * approximation flipping a discontinuous function (comparison,
+         * floor, texel choice, kill) relative to the interpreter's libm */
+        r = classify(name, &m, &p, e, MODE_IEEE | MODE_FNZ | MODE_LIBM | MODE_RANGE | MODE_MADRN | MODE_ZSIGN);
         if (r < 0) { fail++; if (verbose) ir_print(&m, print_line, NULL); }
-        else if (r == 2) nanrange++;
-        else if (r > 0) sensitive++;
-        else pass++;
+        else if (r == 0) pass++;
+        else {
+            if (r & MODE_IEEE) n_ieee++;
+            if (r & MODE_FNZ) n_fnz++;
+            if (r & MODE_LIBM) n_libm++;
+            if (r & MODE_RANGE) nanrange++;
+            if (r & MODE_MADRN) n_madrn++;
+            if (r & MODE_ZSIGN) n_zsign++;
+            if (verbose) printf("  %s: documented difference, mode 0x%x\n", name, (unsigned)r);
+        }
         sh_program_free(&p);
         ir_module_fini(&m);
     }
     free(e);
-    printf("random differential: %u programs, %u match, %u sensitive to the SFU error bounds,"
-           " %u NaN through the ps 1.x range clamp (documented), %u fail\n",
-           (unsigned)count, (unsigned)pass, (unsigned)sensitive, (unsigned)nanrange, (unsigned)fail);
+    printf("random differential: %u programs, %u match; documented differences: %u zero-wins multiply,"
+           " %u saturate keeps NaN, %u range clamp NaN, %u SFU precision, %u mad product truncation,"
+           " %u min/max zero sign; %u fail\n",
+           (unsigned)count, (unsigned)pass, (unsigned)n_ieee, (unsigned)n_fnz, (unsigned)nanrange,
+           (unsigned)n_libm, (unsigned)n_madrn, (unsigned)n_zsign, (unsigned)fail);
     n_check += count;
     n_fail += fail;
 }
@@ -691,6 +738,7 @@ static void test_linkage(void)
             memcpy(sio.inputs, e->inputs, sizeof sio.inputs);
             sio.consts = (const float (*)[4])e->consts; sio.nconst = 256;
             nv50_sim_init(s, NV50_SIM_VP);
+            s->zero_wins = 1;                     /* the HAL's ISA_FLAGS.MUL_ZERO_WINS */
             s->gpr_limit = vp.nv50.gpr_count;
             {
                 u32 word = 0, attr;
@@ -716,6 +764,7 @@ static void test_linkage(void)
                 struct nv50_sim *f = (struct nv50_sim *)calloc(1, sizeof *f);
                 static float fcb[256][4];
                 nv50_sim_init(f, NV50_SIM_FP);
+                f->zero_wins = 1;
                 f->gpr_limit = fp.nv50.gpr_count;
                 f->vary[0] = 1.0f / hpos_w;            /* UMASK = w only */
                 for (j = 0; j < cnt; j++) {
@@ -834,7 +883,7 @@ static void test_api(void)
                 dump_program(nm, &p);
                 if (!d3dasm(sm23[k].text, toks, 256, &n, err, sizeof err) && !sh_parse_tokens(toks, n, &o3, &m, &d)) {
                     env_init(e, 900 + k);
-                    CHECK(compare_run(nm, &m, &p, e, 0) == 0, "sm2/3 program %u: simulator vs interpreter", (unsigned)k);
+                    CHECK(classify(nm, &m, &p, e, MODE_IEEE | MODE_FNZ) >= 0, "sm2/3 program %u: simulator vs interpreter", (unsigned)k);
                     ir_module_fini(&m);
                 }
                 free(e);
@@ -882,6 +931,49 @@ static void test_api(void)
     }
 }
 
+/* A program whose last instruction cannot carry the exit flag (here the
+ * predicated movs of a select writing the colour) ends in "exit nop" with
+ * the always predicate (emit.c); envytools' hardware tests end their
+ * kernels the same way: 0xf0000001 0xe0000781 (hwtest/g80_fp.cc
+ * fp_prep_code, hwtest/g80_sfu.cc sfu_prep_code). */
+static void test_exit_nop(void)
+{
+    struct sh_ir_module m;
+    struct ir_inst *in;
+    struct sh_program p;
+    struct sh_diag d;
+    struct env *e = (struct env *)malloc(sizeof *e);
+    s32 o, i0;
+    u32 seed;
+    int r;
+    ir_module_init(&m, SH_STAGE_PIXEL);
+    i0 = ir_input_slot(&m, IR_SEM_TEXCOORD, 0);
+    o = ir_output_slot(&m, IR_SEM_COLOR, 0);
+    in = ir_emit(&m, IR_OP_CMP);
+    in->dst = ir_dst_reg(IR_FILE_OUTPUT, o, 15);
+    in->src[0] = S(IR_FILE_INPUT, i0);
+    in->src[1] = S(IR_FILE_CONST, 0);
+    in->src[2] = S(IR_FILE_CONST, 1);
+    ir_compute_usage(&m);
+    r = sh_nv50_compile(&m, &p, &d);
+    CHECK(r == 0, "exit nop program: %s", d.msg);
+    if (!r) {
+        CHECK(p.code_words >= 2 && p.code[p.code_words - 2] == 0xf0000001u && p.code[p.code_words - 1] == 0xe0000781u,
+              "program ends in exit nop (always)");
+        CHECK(p.code_words >= 4 && ((p.code[p.code_words - 3] >> 7) & 0x1fu) != 0xfu,
+              "the instruction before it is predicated");
+        check_listing("fp_cmp_exit_nop", "cmp to the colour output: predicated movs, then exit nop", &p);
+        for (seed = 1; seed <= 64; seed++) {
+            env_init(e, 500 + seed);
+            if (seed & 1) e->inputs[i0][seed >> 1 & 3] = (seed & 2) ? -0.0f : 0.0f;
+            CHECK(classify("exit nop program", &m, &p, e, 0) == 0, "exit nop program, input set %u", (unsigned)seed);
+        }
+        sh_program_free(&p);
+    }
+    free(e);
+    ir_module_fini(&m);
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -895,6 +987,7 @@ int main(int argc, char **argv)
         return n_fail ? 1 : 0;
     }
     test_keys();
+    test_exit_nop();
     test_ops();
     test_random(1, 3000);
     test_linkage();

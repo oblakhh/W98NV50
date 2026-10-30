@@ -28,12 +28,33 @@
 
 enum nv50_sim_ptype { NV50_SIM_VP = 1, NV50_SIM_FP = 4 };   /* g80.c VP / FP */
 
-/* SFU error model: 0 = correctly rounded libm results; +1 / -1 = results
- * pushed by the documented worst-case error in that direction. */
+/* Arithmetic is bit-exact: envytools' nvhw models of the G80-family FP
+ * ALU and SFU (nvhw/SOURCE), used the way hwtest/g80_fp.cc and g80_sfu.cc
+ * check them against silicon. Mode bits select hardware behaviour; all 0
+ * is IEEE multiplication and the G92 saturate:
+ *   zero_wins  ISA_FLAGS (3D method 0x1690) bit 16 MUL_ZERO_WINS: 0 * x = +0
+ *              in mul and mad, also for x = NaN / inf (rnndb g80_3d.xml).
+ *              The HAL sets it for D3D programs (backend README section
+ *              2), so the backend tests run with zero_wins = 1.
+ *   sat_fnz    saturate flushes NaN to 0: true from GT200 on (g80_fp.cc
+ *              "fnz"), false on G92. Only used to classify mismatches.
+ *   sfu_libm   rcp / rsqrt / lg2 / ex2 / sin / cos return correctly rounded
+ *              libm values instead of the hardware approximation. Only
+ *              used to classify mismatches (SFU precision flipping a
+ *              comparison, floor or texel choice).
+ *   mad_rn     mad rounds the product to nearest before the add (the
+ *              interpreter's mul + add) instead of the hardware's product
+ *              truncation (nvhw/fp.c fp32_mad). Only used to classify.
+ *   minmax_libm  min / max of two zeros return the first operand (glibc)
+ *              instead of the hardware's sign rule. Only used to classify. */
 struct nv50_sim {
     int ptype;
     u32 gpr_limit;               /* REG_ALLOC_TEMP: $r >= limit read 0, writes dropped */
-    int sfu_err;
+    int zero_wins;
+    int sat_fnz;
+    int sfu_libm;
+    int mad_rn;
+    int minmax_libm;
     u32 r[128];
     u32 a[8];                    /* $a0..$a7 (16-bit); $a0 reads 0 */
     u8  c[4];                    /* $c0..$c3: bit 0 Z, 1 S, 2 C, 3 O */
@@ -70,7 +91,12 @@ struct nv50_sim_io {
     float bumpenv[16][4];
     const struct sh_texture *tex[16];
     float w;                     /* clip w of the pixel (default 2) */
-    int sfu_err;
+    int zero_wins;               /* modes, see struct nv50_sim (the HAL runs D3D with zero_wins = 1) */
+    int sat_fnz;
+    int sfu_libm;
+    int mad_rn;
+    int minmax_libm;
+    int sfu_err;                 /* ignored: the SFU model is bit-exact (kept for old callers) */
     /* results */
     float outputs[32][4];
     u8 written[32];

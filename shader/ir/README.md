@@ -250,7 +250,7 @@ harness must know (`sh_float_close` treats ±inf and ±FLT_MAX as equal):
 | `min`/`max` with one NaN | the other operand (`fminf`/`fmaxf`) |
 | comparisons with NaN (`slt sge cmp cnd setp ifc`) | false |
 | `frc(-tiny)` | can return 1.0 (fp32 rounding of `x - floor(x)`) |
-| `inf * 0` in dot products | NaN |
+| `inf * 0` in dot products | NaN (the NV50 HAL runs D3D programs with `ISA_FLAGS.MUL_ZERO_WINS`, which gives +0: backend/nv50/README.md sections 2 and 5) |
 | `lit` with `y = 0`, `w = 0` | `z = 0` (no `0^0`) |
 | relative constant read out of range | (0, 0, 0, 0) |
 | `EXPP.z`, `LOGP.z` precision | full fp32 (D3D only promises partial precision) |
