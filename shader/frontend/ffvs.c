@@ -139,12 +139,18 @@ static void gen_transform(struct vsctx *v)
                     ffg_rep(ffg_t(w), k->blend_weights), ffg_neg(ffg_rep(ffg_t(w), j)));
     }
     if (indexed) {
-        /* a0.j = index_j * stride (D3DCOLOR indices are scaled by 255 first) */
+        /* a0.j = round(index_j) * stride: round to the nearest matrix first
+         * (D3DCOLOR indices are scaled by 255 first), then scale, so an index
+         * that is not exactly integral (unorm conversion) still selects a
+         * whole matrix */
         s32 bi = ffg_in(g, IR_SEM_BLENDINDICES, 0), t = ffg_temp(g);
-        float sc = (float)FFVS_WV_STRIDE * (k->blend_indexed == FFVS_BLENDIDX_COLOR ? 255.0f : 1.0f);
+        u32 mk = (1u << nmat) - 1u;
+        float sc = k->blend_indexed == FFVS_BLENDIDX_COLOR ? 255.0f : 1.0f;
         struct ir_inst *mv;
-        ffg_op2(g, IR_OP_MUL, ffg_dt(t, (1u << nmat) - 1u), ffg_i(bi), ffg_l1(sc));
-        mv = ffg_op1(g, IR_OP_MOVA, ir_dst_reg(IR_FILE_ADDR, 0, (1u << nmat) - 1u), ffg_t(t));
+        ffg_op(g, IR_OP_MAD, ffg_dt(t, mk), ffg_i(bi), ffg_l1(sc), ffg_l1(0.5f));
+        ffg_op1(g, IR_OP_FLR, ffg_dt(t, mk), ffg_t(t));
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, mk), ffg_t(t), ffg_l1((float)FFVS_WV_STRIDE));
+        mv = ffg_op1(g, IR_OP_MOVA, ir_dst_reg(IR_FILE_ADDR, 0, mk), ffg_t(t));
         mv->round = IR_ROUND_NEAREST;
     }
 
@@ -199,7 +205,7 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
     if (k->specular) {
         spc = ffg_temp(g);
         h = ffg_temp(g);
-        ffg_mov(g, ffg_dt(spc, IR_MASK_XYZW), ffg_l1(0.0f));
+        ffg_mov(g, ffg_dt(spc, IR_MASK_XYZ), ffg_l1(0.0f));
         if (nrm && nl) {
             /* direction to the viewer: local viewer -normalize(V), else
              * (0, 0, -1) (the D3D camera looks down +z; Wine glsl_shader.c,
@@ -264,7 +270,7 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
             ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_Z));
             ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_W));
             ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
-            ffg_op(g, IR_OP_MAD, ffg_dt(spc, IR_MASK_XYZW), ffg_c(b + 1), ffg_rep(ffg_t(t), FFG_Y), ffg_t(spc));
+            ffg_op(g, IR_OP_MAD, ffg_dt(spc, IR_MASK_XYZ), ffg_c(b + 1), ffg_rep(ffg_t(t), FFG_Y), ffg_t(spc));
         }
     }
 
@@ -279,10 +285,13 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
         ffg_op2(g, IR_OP_ADD, ffg_do(od, IR_MASK_XYZ), ffg_t(r), ce)->dst.sat = 1;
         ffg_sat(g, ffg_do(od, IR_MASK_W), cd);
     }
-    /* COLOR1 = sat(Cs * specular) with specular, else the vertex specular */
+    /* COLOR1.rgb = sat(Cs.rgb * specular), COLOR1.a = sat(Cs.a) with specular
+     * (Windows: Wine ddraw7.c test_specular_lighting, ProcessVertices writes the
+     * material specular alpha whatever the lights' alpha), else the vertex specular */
     if (k->specular) {
         struct ir_src cs = mcs(v, k->specular_src, FFVS_C_MAT_SPECULAR);
-        ffg_op2(g, IR_OP_MUL, ffg_do(os, IR_MASK_XYZW), cs, ffg_t(spc))->dst.sat = 1;
+        ffg_op2(g, IR_OP_MUL, ffg_do(os, IR_MASK_XYZ), cs, ffg_t(spc))->dst.sat = 1;
+        ffg_sat(g, ffg_do(os, IR_MASK_W), cs);
     } else if (k->has_specular) {
         ffg_sat(g, ffg_do(os, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_COLOR, 1)));
     } else {

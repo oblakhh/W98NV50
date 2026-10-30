@@ -90,7 +90,9 @@
  *   +0 Diffuse   +1 Specular   +2 Ambient          (D3DLIGHT9 colours)
  *   +3 (position in view space, 1)                 point, spot
  *   +4 (-normalize(direction in view space), 0)    directional, spot:
- *      the unit vector pointing TOWARDS the light
+ *      the unit vector pointing TOWARDS the light;
+ *      D3DLIGHT_PARALLELPOINT (DX6, counted as directional): (normalize(
+ *      (Position, 1) * VIEW).xyz, 0), no attenuation (Wine glsl_shader.c)
  *   +5 (Range, Attenuation0, Attenuation1, Attenuation2)   point, spot
  *   +6 (cos(Phi/2), 1/(cos(Theta/2) - cos(Phi/2)), Falloff, 0)   spot;
  *      when Theta == Phi write a large value (1e30) for the reciprocal
@@ -106,8 +108,16 @@
 /*
  * World-view matrices. Matrix n = WORLDMATRIX(n) * VIEW:
  *   +0..3  columns of WORLD(n) * VIEW
- *   +4..6  columns of the normal matrix: the inverse transpose of the
- *          upper 3x3 of WORLD(n) * VIEW (row-vector convention: n' = n * N)
+ *   +4..6  columns of the normal matrix N (row-vector convention:
+ *          n' = n * N): N = transpose of the upper-left 3x3 of the 4x4
+ *          inverse(WORLD(n) * VIEW), i.e. column c of N = (inv_c1, inv_c2,
+ *          inv_c3) = row c of that inverse. For affine matrices this is the
+ *          inverse transpose of the upper 3x3; for non-affine ones it is
+ *          not, and Windows uses the 4x4 inverse (Wine ddraw7.c
+ *          test_lighting "Lit quad with non-affine matrix" is black; Wine
+ *          utils.c compute_normal_matrix). Singular matrices: Wine keeps
+ *          WORLD*VIEW itself (ddraw behaviour, inconsistent on newer
+ *          runtimes); the HAL should do the same.
  *   +7     unused
  * Non-indexed blending uses n = 0 .. weights; indexed blending uses the
  * BLENDINDICES value (0..255) through a0 (stride FFVS_WV_STRIDE).

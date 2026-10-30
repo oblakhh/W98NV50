@@ -212,6 +212,8 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     }
     k->specular_add = s->specular_enable ? 1 : 0;
     if (!s->fog_enable) k->fog = FFPS_FOG_NONE;
+    else if (!s->vs_is_ff && s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR)
+        k->fog = FFPS_FOG_NONE;     /* no depth source: see ff_state_unsupported() */
     else if (s->fog_table_mode == FF_D3DFOG_LINEAR) k->fog = FFPS_FOG_LINEAR;
     else if (s->fog_table_mode == FF_D3DFOG_EXP) k->fog = FFPS_FOG_EXP;
     else if (s->fog_table_mode == FF_D3DFOG_EXP2) k->fog = FFPS_FOG_EXP2;
@@ -301,7 +303,12 @@ static void build_vs(const struct ff_d3d_state *s, const struct ffps_key *pk, st
         for (n = 0; n < 3; n++) {
             u32 want = n == 0 ? FF_D3DLIGHT_DIRECTIONAL : n == 1 ? FF_D3DLIGHT_POINT : FF_D3DLIGHT_SPOT;
             for (i = 0; i < s->nlights && i < FF_MAX_LIGHTS; i++) {
-                if (s->light_type[i] != want || nl >= FF_MAX_LIGHTS) continue;
+                u32 t = s->light_type[i];
+                /* DX6 parallel point lights are directional lights whose
+                 * direction is the position (Wine glsl_shader.c); the HAL
+                 * writes the to-light vector from the position (ffconst.h) */
+                if (t == FF_D3DLIGHT_PARALLELPOINT) t = FF_D3DLIGHT_DIRECTIONAL;
+                if (t != want || nl >= FF_MAX_LIGHTS) continue;
                 if (light_order) light_order[nl] = (u8)i;
                 nl++;
                 if (n == 0) k->nlights_dir++;
@@ -335,6 +342,17 @@ static void build_vs(const struct ff_d3d_state *s, const struct ffps_key *pk, st
         k->has_specular = (s->decl & FF_DECL_SPECULAR) ? 1 : 0;
 
     k->clip_planes = (u8)(s->clip_plane_enable & 0xffu);
+}
+
+u32 ff_state_unsupported(const struct ff_d3d_state *s)
+{
+    u32 r = 0;
+    if (s->ps_is_ff && !s->vs_is_ff && s->fog_enable &&
+        s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR)
+        r |= FF_UNSUP_TABLE_FOG_VS;
+    if (s->vs_is_ff && !(s->decl & FF_DECL_XYZRHW) && (s->clip_plane_enable & 0xffu))
+        r |= FF_UNSUP_CLIP_PLANES;
+    return r;
 }
 
 void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffps_key *pk,

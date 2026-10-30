@@ -169,6 +169,7 @@
 #define FF_D3DLIGHT_POINT                  1
 #define FF_D3DLIGHT_SPOT                   2
 #define FF_D3DLIGHT_DIRECTIONAL            3
+#define FF_D3DLIGHT_PARALLELPOINT          4   /* d3dtypes.h (DX6/DX7 only) */
 
 /* ------------------------------------------------------------- keys */
 
@@ -206,7 +207,7 @@ struct ffvs_key {
     u8 normal;                 /* NORMAL0 in the declaration and something needs it (lighting, texgen) */
     u8 normalize;              /* D3DRS_NORMALIZENORMALS (only with normal) */
     u8 lighting;               /* D3DRS_LIGHTING */
-    u8 nlights_dir;            /* enabled D3DLIGHT_DIRECTIONAL lights (constant slots 0 ..) */
+    u8 nlights_dir;            /* enabled D3DLIGHT_DIRECTIONAL and _PARALLELPOINT lights (constant slots 0 ..) */
     u8 nlights_point;          /* enabled D3DLIGHT_POINT lights (slots after the directional ones) */
     u8 nlights_spot;           /* enabled D3DLIGHT_SPOT lights (last) */
     u8 specular;               /* D3DRS_SPECULARENABLE, with lighting */
@@ -331,6 +332,23 @@ void ff_state_set_tss(struct ff_d3d_state *s, u32 stage, u32 tss, u32 value);
  */
 void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffps_key *pk,
                    u8 light_order[FF_MAX_LIGHTS]);
+
+/*
+ * State the generated programs cannot reproduce yet (FF.md "Gaps"); the
+ * HAL must check this per draw and not draw silently wrong:
+ *   FF_UNSUP_TABLE_FOG_VS  FOGTABLEMODE with a programmable vertex shader and
+ *                          the FF pixel stage: the pixel program has no depth
+ *                          source; ff_build_keys then builds the pixel key
+ *                          WITHOUT fog (oFog is not a depth). The HAL logs it
+ *                          once and either accepts unfogged output or falls
+ *                          back (e.g. vertex fog from oFog when the shader
+ *                          writes it, which is wrong for EXP/EXP2 depth).
+ *   FF_UNSUP_CLIP_PLANES   user clip planes with the FF vertex stage: not
+ *                          clipped (no clip-distance outputs in the IR).
+ */
+#define FF_UNSUP_TABLE_FOG_VS  0x1u
+#define FF_UNSUP_CLIP_PLANES   0x2u
+u32 ff_state_unsupported(const struct ff_d3d_state *s);
 
 /* FNV-1a over the key bytes, for the program cache. */
 u32 ff_key_hash(const void *key, u32 size);
