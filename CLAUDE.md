@@ -1,5 +1,7 @@
 # nvlegacy — native Windows 98 driver for the GeForce GTS 250 (G92b)
 
+Starting on the hardware: read `docs/HANDOVER.md` first (state of the code,
+host setup, ordered first steps on the card, decisions still open).
 Read `docs/DESIGN.md` before changing anything substantial; it is the spec.
 `docs/SETUP.md` is the environment runbook. Both are exports of a living doc;
 if they disagree with code, the code is wrong until a human says otherwise.
@@ -22,6 +24,8 @@ Do not start a phase's work before the previous gate is recorded as passed in
     make win98      # Open Watcom + MinGW: drv16, vxd, hal32 → install/
     make deploy     # copies install/ to the VM's SMB share (tools/vm/)
     make clean
+
+    make gen-check / shader-hw-check / ddi-check   # cross-checks that need ref/ (tools/gen/fetch-refs.sh)
 
 Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 (Open Watcom 2 in /opt/watcom) and `i686-w64-mingw32-gcc` on PATH.
@@ -51,7 +55,8 @@ Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 | Question | Place |
 | --- | --- |
 | What does ioctl X take | `core/include/nv50core/api.h` |
-| How does nouveau do it | `ref/linux/drivers/gpu/drm/nouveau/nvkm/` (clone per SETUP.md) |
+| What to do next on the card | `docs/HANDOVER.md` |
+| How does nouveau do it | `ref/linux/drivers/gpu/drm/nouveau/nvkm/` (`tools/gen/fetch-refs.sh`, pinned) |
 | Register and method names | `core/hw/*.h`, generated from envytools rnndb |
 | Pushbuffer encoding | `pushbuf/pb.h` |
 | What is known about this card | `docs/hw/` |

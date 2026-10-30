@@ -50,8 +50,10 @@ What it needs, precisely:
 
 - **wmake, not GNU make.** The makefile uses wmake syntax (`!ifdef`, `&`
   continuations, `$(%WATCOM)`, inline `<<` link files).
-- **No Microsoft DDK.** The DDK-style headers are vmdisp9x's own rewrites
-  under its MIT licence: `ddk/` (configmg.h, ddrawi.h, dibeng.h, dmemmgr.h,
+- **No Microsoft DDK.** The DDK-style headers ship with vmdisp9x (MIT at
+  repository level, but some, e.g. `ddk/ddrawi.h`, contain Microsoft DDK
+  text the MIT grant cannot cover: hal32/ddi/SOURCES.md "Licence
+  finding"): `ddk/` (configmg.h, ddrawi.h, dibeng.h, dmemmgr.h,
   gdidefs.h, minivdd.h, tvout.h, valmode.h) and `vmm.h`, `vpicd.h`,
   `vxd.h`, `minidrv.h` at the top. The DIBENG import library is built from
   a text list: `wlib -b -q -n -fo -ii @ddk/dibeng.lbc dibeng.lib`. The
