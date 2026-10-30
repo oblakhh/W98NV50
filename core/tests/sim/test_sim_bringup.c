@@ -11,6 +11,7 @@
 #include "os/sim_os.h"
 #include "simgpu.h"
 #include "gr_ctxprog.h"
+#include "nv50_classes.h"
 #include "hw/nv50_regs.h"
 #include <stdio.h>
 #include <string.h>
@@ -21,26 +22,38 @@ static int fails;
 
 /* Warnings the core is known to trigger, each explained in
  * docs/hw/bringup.md "simgpu warnings". Anything else fails the test. */
-static u32 warn_by_code[32], err_by_code[32], explained;
+static u32 warn_by_code[32], err_by_code[32], explained_ctx, explained_limit;
 
-/* nouveau's engine-context entry, fifo/g84.c g84_ectx_bind: word 3 =
+/* 1. nouveau's engine-context entry, fifo/g84.c g84_ectx_bind: word 3 =
  * upper_32_bits(limit) << 24 | lower_32_bits(start). The model decodes
- * word 3 as documented and warns twice per context bind. Kept on purpose:
- * docs/hw/bringup.md "simgpu warnings". */
+ * word 3 as documented and warns twice per context bind. Kept on purpose.
+ * 2. The M2MF notifier write (16 bytes at DMA_NOTIFY + 0x10) ends on the
+ * last byte of the 32-byte notifier ctxdma, whose limit is start + size - 1
+ * as nouveau_abi16.c writes it; the model warns because g80-vm.rst reads
+ * the limit as exclusive. Allowed only for the notifier object (limit low
+ * bits = 0x100 + 32 - 1 in the fence page). Both: docs/hw/bringup.md
+ * "simgpu warnings". */
 static int explained_warning(const struct simgpu_event *e)
 {
-    return e->a == SIMGPU_ERR_DOC_AMBIGUOUS && e->what &&
-           (strstr(e->what, "DMA object word 3 has bits 8..23 set") ||
-            strstr(e->what, "PGRAPH engine context limit (as documented)"));
+    if (e->a != SIMGPU_ERR_DOC_AMBIGUOUS || !e->what) return 0;
+    if (strstr(e->what, "DMA object word 3 has bits 8..23 set") ||
+        strstr(e->what, "PGRAPH engine context limit (as documented)")) {
+        explained_ctx++;
+        return 1;
+    }
+    if (strstr(e->what, "access ends on the DMA object limit byte") &&
+        (e->c & 0xfff) == ((NV50_NOTIFY_OFFSET + NV50_NOTIFY_SIZE - 1) & 0xfff)) {
+        explained_limit++;
+        return 1;
+    }
+    return 0;
 }
 
 static void observer(void *ctx, const struct simgpu_event *e)
 {
     (void)ctx;
-    if (e->kind == SIMGPU_EV_WARN && explained_warning(e)) {
-        explained++;
+    if (e->kind == SIMGPU_EV_WARN && explained_warning(e))
         return;
-    }
     if (e->kind == SIMGPU_EV_WARN || e->kind == SIMGPU_EV_ERROR) {
         u32 *tab = e->kind == SIMGPU_EV_WARN ? warn_by_code : err_by_code;
         if (tab[e->a % 32]++ < 3)
@@ -138,8 +151,8 @@ int main(void)
     CHECK(r == 0);
     errors = simgpu_error_count(g);
     warns = simgpu_warn_count(g);
-    printf("integration: simgpu errors %u, warnings %u (%u of them the explained engine-context word 3)\n",
-           errors, warns, explained);
+    printf("integration: simgpu errors %u, warnings %u (explained: %u engine-context word 3, %u notifier limit byte)\n",
+           errors, warns, explained_ctx, explained_limit);
     CHECK(errors == 0);
     for (i = 0; i < 32; i++)
         if (warn_by_code[i]) {

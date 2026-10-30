@@ -123,12 +123,17 @@ the channel, not the machine).
 | integration: init, chan-test, fill-test, copy-test, three channels, VA reuse | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model); `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_ctxprog[]`, pixels and bytes read back through BAR1 |
 | integration: CACHE_ERROR, DMA_PUSHER, M2MF VM fault decoded and acknowledged; a fence queued with the model stopped lands during destroy; a killed channel is destroyed without waiting and never re-enabled | `core/tests/sim/test_sim_faults.c` | simgpu |
 
-### Integration result (2026-10-24, tools/simgpu @ p1-simgpu 071bac5)
+### Integration result (2026-10-30, tools/simgpu @ p1-simgpu 07d2e85)
 
 All checks pass: 0 model errors; fill (184×32 rectangle in a 256×64
 A8R8G8B8 surface) and copy (200704 bytes in two 128 KiB M2MF chunks) exact;
-fences on 3 concurrent channels; VA reuse. 16 model warnings, all of one
-kind (below). The fault tests: CACHE_ERROR is acknowledged and the channel
+fences on 3 concurrent channels; VA reuse. 18 model warnings of two kinds,
+both explained below (16 engine-context word 3, finding 1; 2 notifier
+limit byte, finding 8). The model's review-round checks (CACHE1 writes
+taking effect, storage type/compression, class direction, RAMFC
+CACHE_INST, RAMHT slot, VM_FAULT enable bits, 2D vertex pairs and reversed
+rectangles, RUNAWAY, GR_NOTIFY, CHAN_SETUP) find nothing else.
+The previous run (2026-10-24, 071bac5) had the 16 word-3 warnings only. The fault tests: CACHE_ERROR is acknowledged and the channel
 goes on; DMA_PUSHER INVALID_CMD is decoded and kills the channel (fence
 wait returns with a hang dump); an M2MF write to VA 0x1000 gives the
 nouveau-style line `fb: trapped write at 1000 on channel 1 [..] engine 0
@@ -147,7 +152,8 @@ continues.
    not reject it; `upper_32_bits(start)` would be the documented encoding.
    To check on the card: dump nouveau's engine block (instance + 0x20) and
    whether PGRAPH ever faults on context save with our value.
-   `test_sim_bringup` allows exactly these two warning texts.
+   `test_sim_bringup` allows exactly these two warning texts (and the
+   one of finding 8).
 2. **M2MF notifier at DMA_NOTIFY + 0x10**: fixed. The model warned about
    M2MF transfers without DMA_NOTIFY; envytools `graph/intro.rst` says M2MF
    notifiers cannot be turned off. Every channel now gets a 32-byte
@@ -167,6 +173,20 @@ continues.
    rnndb puts LEN in 11:0; open question (docs/hw/registers.md).
 7. **HWUNITS 0x130f00ff**: accepted; `nv92_ctxprog_units_ok` masks
    0x03ff03ff, bit 28 is outside it.
+8. **Access ending on a DMA object's limit byte**
+   (`SIMGPU_ERR_DOC_AMBIGUOUS`, twice per bring-up run, new with 07d2e85):
+   the M2MF notifier write (16 bytes at DMA_NOTIFY + 0x10) ends on the last
+   byte of the 32-byte notifier ctxdma. Its limit is start + size - 1, as
+   `nouveau_abi16.c nouveau_abi16_ioctl_notifierobj_alloc` writes it
+   (`args.limit = offset + length - 1`) and as every ctxdma nouveau makes;
+   g80-vm.rst's "larger or equal" reads the limit as exclusive, the model
+   and nouveau as inclusive. Kept. The allow-list matches the text and a
+   limit ending in 0x11f (fence page + 0x100 + 32 - 1) only. To check on
+   the card: an M2MF copy with the notifier still completes without a
+   DMAOBJ_LIMIT fault (`copy-test`).
+9. **GR_NOTIFY rule** (NOTIFY followed by a subchannel switch or
+   DMA_NOTIFY): the bring-up streams bind DMA_NOTIFY once per class at
+   channel setup and never issue NOTIFY, so nothing to change.
 
 Two further model limitations the fault tests met: the PFIFO cache array
 nouveau reads on CACHE_ERROR (0x90000 + ptr·8, `NV40_PFIFO_CACHE1_METHOD`
@@ -285,8 +305,10 @@ Order matters: dumps and traces of nouveau first (rule 5), our code second.
   flushes VM engine 5)? Our extra flush is harmless if it does.
 - The engine-context word 3 (finding 1).
 - The 2D rectangle protocol (DRAW_SHAPE RECTANGLES + two DRAW_POINT32
-  corners, the second draws, (x1, y1) exclusive) is from memory of
-  xf86-video-nouveau, in no reference under `ref/`; `fill-test` checks it.
+  corners): that each DRAW_POINT32_Y submits a vertex and a pair spans a
+  rectangle is NVIDIA's cl502d.h (simgpu README); that (x1, y1) is
+  exclusive is from memory of xf86-video-nouveau, in no reference under
+  `ref/`; `fill-test` checks it.
 - Is the PFIFO cache array really at 0x90000 on G80 (nouveau's NV40 path)?
 - The GTS 250's BAR3 size (simgpu assumes the documented 16 MiB minimum;
   our carve-out never exceeds BAR3).
