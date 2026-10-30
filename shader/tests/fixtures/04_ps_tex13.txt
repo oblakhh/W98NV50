@@ -129,7 +129,33 @@ tex 0 2d 1x1 point wrap = 0.25 -0.5 0.5 0
 tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
 bumpenv 1 = 1 0 0 1 2 -0.25
 t1 = 0.3 0.8 0 1
-expect oC0 = 0 0.75 0 0.75              ; green * (b * LSCALE + LOFFSET) = green * (0.5*2 - 0.25)
+expect oC0 = 0 0.75 0 0.75              ; green * sat(b * LSCALE + LOFFSET) = green * (0.5*2 - 0.25)
+
+=== texbeml luminance factor saturates at 1
+asm:
+    ps_1_1
+    tex t0
+    texbeml t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0.5 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 1 0 0 1 10 10
+t1 = 0.3 0.8 0 1
+expect oC0 = 0 1 0 1                    ; factor 0.5*10 + 10 = 15 clamps to 1: sample unchanged (Wine d3d9 fixed_function_bumpmap_test, Windows: LSCALE=10/LOFFSET=10 keeps the base colour)
+
+=== texbeml luminance factor saturates at 0
+asm:
+    ps_1_1
+    tex t0
+    texbeml t1, t0
+    mov r0, t1
+.
+tex 0 2d 1x1 point wrap = 0.25 -0.5 0.5 0
+tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+bumpenv 1 = 1 0 0 1 1 -2
+t1 = 0.3 0.8 0 1
+expect oC0 = 0 0 0 0                    ; factor 0.5 - 2 = -1.5 clamps to 0; unclamped would give (0, -1, 0, -1) after the [-1,1] range clamp
 
 === texbem on a projected stage divides only the coordinate
 asm:
@@ -163,9 +189,9 @@ asm:
     texreg2gb t1, t0
     mov r0, t1
 .
-tex 0 2d 1x1 point wrap = 0 0.75 0.25 0
+tex 0 2d 1x1 point wrap = 0 0.25 0.75 0
 tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
-expect oC0 = 0 1 0 1                    ; (u, v) = (0.75, 0.25): green
+expect oC0 = 0 0 1 1                    ; (u, v) = (g, b) = (0.25, 0.75): blue; (b, g) would be green, (g, r) red
 
 === ps_1_2 texreg2rgb reads (r, g, b)
 asm:
@@ -320,9 +346,9 @@ asm:
     mov r0, t1
 .
 tex 0 2d 1x1 point wrap = 0.5 0.25 1 1
-tex 1 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+tex 1 2d 2x2 point clamp = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
 t1 = 0.5 1 0.25 9
-expect oC0 = 0 1 0 1                    ; u = 0.75, v = 0: texel (1,0)
+expect oC0 = 0 1 0 1                    ; u = 0.75, v = 0: texel (1,0); clamp addressing so v = 1 would hit row 1
 
 === t register read before any texture op is the coordinate
 asm:

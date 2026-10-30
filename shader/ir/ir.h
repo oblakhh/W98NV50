@@ -308,7 +308,7 @@ struct ir_bdef { u32 index; u32 v; };          /* defb b# */
 #define IR_MODF_DEPTH_OUT   0x0002u   /* writes an IR_SEM_DEPTH output */
 #define IR_MODF_CONST_REL   0x0004u   /* reads c# with relative addressing */
 #define IR_MODF_FLOW        0x0008u   /* contains control flow */
-#define IR_MODF_DERIV       0x0010u   /* contains DSX/DSY or implicit-LOD texture in flow */
+#define IR_MODF_DERIV       0x0010u   /* contains DSX/DSY */
 
 enum ir_source_kind {
     IR_SRC_D3D = 0,        /* D3D shader bytecode (frontend/d3dsm.c) */

@@ -33,6 +33,17 @@ oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
   flow, sm3 features) fail with `SH_ERR_UNSUPPORTED`.
 * Every front end must finish with `ir_compute_usage(m)` and
   `ir_validate(m, diag)`.
+* The D3D front end is not a validator. It rejects what it cannot give a
+  defined meaning (unknown opcodes and versions, out-of-range registers,
+  modifiers outside their version, broken texm sequences, co-issue that is
+  not one colour + one alpha op, ...) and relies on the D3D runtime's
+  shader validator for the remaining rules, which it accepts with the
+  obvious meaning: any source swizzle in ps 1.x (D3D allows only a few,
+  e.g. `.b`/`.a` replicate in 1.0-1.3), any `texcrd` mask (including
+  `.a`), `texcoord` followed by `tex` on the same `t#`, a `t#` written
+  twice, a `cnd` selector other than `r0.a` in 1.0-1.3 (position 0 of its
+  swizzle is used), `def` after code, and no instruction-slot limits
+  (only a cap of 4096 instructions).
 * `struct sh_parse_opts` carries the compile-time state D3D takes from
   outside the shader: the accepted shader level, the texture type bound to
   each ps 1.x stage, the ps 1.0-1.3 `D3DTTFF_PROJECTED` flags, the ps 1.x
@@ -54,7 +65,7 @@ oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
 | `const_rel_range` | set by the front end, kept by `ir_compute_usage`: relative `c#` reads stay below it; 0 = 256 (D3D). The backend binds `max(range, const_count)` vec4 for relative modules (FF indexed blending: 2168) |
 | `const_clamp` | > 0: every read of `IR_FILE_CONST` is clamped to `[-const_clamp, const_clamp]` (ps 1.x: 1.0). The HAL clamps on upload; `fdefs` are already clamped. |
 | `fdefs`, `idefs`, `bdefs` | `def`/`defi`/`defb`: these values replace the application's constant for this shader, for absolute **and relative** reads |
-| `flags` | `IR_MODF_KILL`, `_DEPTH_OUT`, `_CONST_REL`, `_FLOW`, `_DERIV` |
+| `flags` | `IR_MODF_KILL`, `_DEPTH_OUT`, `_CONST_REL`, `_FLOW`, `_DERIV` (= contains `DSX`/`DSY`) |
 
 Semantics (`enum ir_semantic`) use the `D3DDECLUSAGE` values 0..13 plus
 `IR_SEM_GENERIC` (a DX8 `vs_1_1` input without `dcl`: `usage_index` is the
@@ -211,7 +222,7 @@ Guarantees the backend may rely on after `ir_validate`:
 | `texcoord tN` | `MOV_sat tN.xyz, in(TC N)`; `MOV tN.w, 1` (SDK: UVW1) |
 | `texkill tN` / ps_1_4 `texkill r#/t#` | `KIL src.xyzz` (only x, y, z are tested in 1.x) |
 | `texbem tM, tN` | `c = in(TC M)` (divided by w if stage M is projected); `c.xy += tN.xx * be(2M).xy + tN.yy * be(2M).zw`; `TEX tM, c, sM` |
-| `texbeml` | as texbem, then `*= tN.z * LSCALE + LOFFSET` (all four components, factor not clamped) |
+| `texbeml` | as texbem, then `*= sat(tN.z * LSCALE + LOFFSET)` (all four components; the factor is clamped to [0,1] exactly like the fixed-function `BUMPENVMAPLUMINANCE` path in `frontend/ffps.c`, see FF.md) |
 | `texreg2ar / gb / rgb tM, tN` | `TEX tM, tN.wx / .yz / .xyz, sM` |
 | `texm3x2pad/tex`, `texm3x3pad/tex/spec/vspec`, `texm3x3`, `texm3x2depth` | each row `DP3 h.k, in(TC row), tN`; then `TEX` with h, the reflection `R = 2N(N·E)/(N·N) - E` (E = `c#` or the rows' coordinate `.w`s), `(h.xyz, 1)`, or depth |
 | `texdp3 tM, tN` / `texdp3tex` | `DP3 tM, in(TC M), tN` / `TEX` at `(dot, 0, 0, 0)` |
@@ -248,6 +259,8 @@ harness must know (`sh_float_close` treats ±inf and ±FLT_MAX as equal):
 | unbound sampler | (0, 0, 0, 1) |
 | cube face orientation | OpenGL 2.1 table 3.21 (assumed equal to D3D; tests depend only on the face) |
 | uninitialised temps (other front ends) | 0 |
+| `MOVA` of NaN / out of int32 range | 0 / saturated to [-2^31, 2^31-1] |
+| `KIL` with a NaN component | NaN < 0 is false: not discarded by that component |
 
 ## 10. ps 1.x numbers the HAL must agree with
 
@@ -310,13 +323,20 @@ remembered — the SDK is not in the repo) cross-read with Wine
 tests for behaviour measured on Windows. Open points, decided as above but
 not verified on hardware or refrast:
 
-* `texbeml` luminance factor: applied to all four components, unclamped
-  (Wine); fixed-function bump-luminance in Wine clamps it.
+* `texbeml` luminance factor: applied to all four components (Wine) and
+  clamped to [0,1]. The clamp is measured on Windows only for the
+  fixed-function `BUMPENVMAPLUMINANCE` op (Wine d3d9 visual.c
+  `fixed_function_bumpmap_test`: LSCALE=10/LOFFSET=10 and
+  LSCALE=1000/LOFFSET=-1 both leave the base colour unchanged); `texbeml`
+  drives the same bump-env unit, so it gets the same clamp. Wine's GLSL
+  `texbeml` does not clamp.
 * `texcoord` w: 1 (SDK "UVW1") vs Wine's interpolated w.
 * `texkill` in 1.0-1.3 tests the texture coordinate, not a value a
   texture op wrote into the register.
-* `texm3x3vspec` eye vector is not normalised (the reflection formula is
-  scale-covariant; matters only for volume targets).
+* `texm3x3spec`/`texm3x3vspec`: R = 2N(N·E)/(N·N) - E with neither N nor E
+  normalised. Wine normalises both (`-reflect(normalize(E), normalize(N))`),
+  which gives R / |E|: the same direction, so identical for cube targets,
+  but different coordinates for 2D/3D targets.
 * ps 1.0 and vs 1.0 are treated exactly like 1.1.
 * `texm3x2depth` also writes the depth value into its destination register
   (D3D leaves that register undefined).

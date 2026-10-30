@@ -1040,13 +1040,17 @@ static int tr_tex13(struct fe *f, const struct dinst *d)
         if (d->op == SM_SIO_TEXBEM) {
             emit_tex(f, dst, cs, n, 0);
         } else {
-            /* texbeml: result *= s.b * LSCALE + LOFFSET (Wine shader_glsl_texbem;
-             * applied to all four components, no clamp of the factor) */
+            /* texbeml: result *= sat(s.b * LSCALE + LOFFSET), all four
+             * components (Wine shader_glsl_texbem). The factor is clamped to
+             * [0,1] like the fixed-function bump-luminance unit it shares:
+             * Wine d3d9 visual.c fixed_function_bumpmap_test, Windows results
+             * for LSCALE=10/LOFFSET=10 and LSCALE=1000/LOFFSET=-1. */
             s32 t = tmp(f), l = tmp(f);
             struct ir_src lum = S(IR_FILE_BUMPENV, (s32)(2 * n + 1));
             struct ir_inst *in;
             emit_tex(f, D(IR_FILE_TEMP, t, IR_MASK_XYZW), cs, n, 0);
             op3(f, IR_OP_MAD, D(IR_FILE_TEMP, l, IR_MASK_X), Srep(s, 2), Srep(lum, 0), Srep(lum, 1));
+            if (!f->oom) f->m->insts[f->m->ninst - 1].dst.sat = 1;
             in = E(f, IR_OP_MUL);
             if (!in) return SH_OK;
             in->dst = dst;

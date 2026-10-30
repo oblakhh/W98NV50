@@ -243,8 +243,10 @@ lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
    `(0, 0, 0, 1)`, Windows FF pads with `1` in the first missing component
    and treats COUNT1 as no transform (`test_texture_transform_flags`).
    Windows.
-7. **Bump luminance clamp**: FF clamps the factor (Windows); the ps 1.x
-   `texbeml` path does not (ir/README.md section 14).
+7. **Bump luminance clamp**: FF clamps the factor to [0, 1] (Windows,
+   `fixed_function_bumpmap_test`); the ps 1.x `texbeml` path applies the
+   same clamp because it drives the same bump-env unit, although Wine's
+   GLSL `texbeml` does not clamp (ir/README.md sections 8 and 14).
 8. **Stage result saturation**: every stage result is clamped to [0, 1]
    (fixed-point pipeline); Wine leaves SELECT/MODULATE/LERP/BLEND results
    unclamped, which only differs for signed (V8U8-style) textures read
