@@ -267,6 +267,21 @@ static void test_macros(void)
     CHECK(run() == 0 && out_is(11, 8, 12, 7), "mova floor: a0 = (1, -2, 2, -3)");
 }
 
+static void test_kil(void)
+{
+    /* KIL tests all four components at IR level (sm2 texkill relies on .w;
+     * ps 1.x puts .xyzz in the swizzle instead) */
+    begin(1);
+    I(IR_OP_KIL, NOD(), L(1, 1, 1, -0.5f), NOS(), NOS());
+    CHECK(run() == 0 && IO.discarded == 1, "kil on the w component discards");
+    begin(1);
+    I(IR_OP_KIL, NOD(), L(1, 1, 1, 0.5f), NOS(), NOS());
+    CHECK(run() == 0 && IO.discarded == 0, "kil with all components >= 0 keeps the pixel");
+    begin(1);
+    I(IR_OP_KIL, NOD(), L(NAN, 1, 1, 0), NOS(), NOS());
+    CHECK(run() == 0 && IO.discarded == 0, "kil with NaN does not discard (NaN < 0 is false)");
+}
+
 static void test_numerics(void)
 {
     struct ir_inst *in;
@@ -409,6 +424,21 @@ static void test_sampler(void)
         I(IR_OP_MOV, OUT(14), R(1), NOS(), NOS());
         CHECK(run() == 0 && out_is(3, 0, 0, 1), "projected (0.75, 0.25) -> texel 3; unbound sampler 1 -> (0,0,0,1)");
     }
+    /* IR_TEX_1D on a texture with two rows: the instruction samples at v = 0
+     * whatever s0.y holds (texdp3tex and sm2 1D lookups rely on it) */
+    {
+        static const float grid[2 * 2 * 4] = { 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4 };
+        struct ir_inst *in;
+        begin(1);
+        memset(&t, 0, sizeof t);
+        t.target = IR_TEX_2D; t.width = 2; t.height = 2; t.texels = grid;
+        t.address[0] = t.address[1] = SH_ADDR_CLAMP;
+        M.sampler_mask = 1; M.sampler_target[0] = IR_TEX_1D;
+        IO.tex[0] = &t;
+        in = I(IR_OP_TEX, OUT(15), L(0.75f, 0.9f, 0.9f, 1), NOS(), NOS());
+        in->sampler = 0; in->tex_target = IR_TEX_1D;
+        CHECK(run() == 0 && out_is(2, 2, 2, 2), "1D target ignores y: texel (1,0) = 2, not row 1 (4)");
+    }
 }
 
 int main(void)
@@ -417,6 +447,7 @@ int main(void)
     test_flow();
     test_macros();
     test_numerics();
+    test_kil();
     test_sampler();
     ir_module_fini(&M);
     if (fails) { printf("%d failures\n", fails); return 1; }

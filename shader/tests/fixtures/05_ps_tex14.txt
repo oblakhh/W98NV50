@@ -55,6 +55,23 @@ asm:
 t0 = 1 2 9 4
 expect oC0.xyz = 0.25 0.5 1             ; (x/w, y/w, w/w)
 
+=== texld _dz without a swizzle
+asm:
+    ps_1_4
+    texld r0, t0_dz
+.
+tex 0 2d 2x2 point wrap = 1 0 0 1 | 0 1 0 1 | 0 0 1 1 | 1 1 1 0.5
+t0 = 1.5 0.5 2 9
+expect oC0 = 0 1 0 1                    ; identity swizzle: still divided by z, (0.75, 0.25); by w (9) would be red
+
+=== texcrd _dz without a swizzle
+asm:
+    ps_1_4
+    texcrd r0.rgb, t0_dz
+.
+t0 = 1 2 4 9
+expect oC0.xyz = 0.25 0.5 1             ; (x/z, y/z, z/z); dividing by w would give (1/9, 2/9, 4/9)
+
 === texcrd _dz
 asm:
     ps_1_4
