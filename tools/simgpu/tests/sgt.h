@@ -213,6 +213,7 @@ static inline void sgt_channel(struct sgt *t)
     vwr(t, RAMFC + NV_G80_RAMFC_IB_CONFIG, IB_ORDER << NV_PFIFO_CACHE1_IB_CONFIG_ORDER__SHIFT);
     vwr(t, RAMFC + NV_G80_RAMFC_RAMHT, NV_PFIFO_RAMHT_SIZE_4K | NV_PFIFO_RAMHT_SEARCH_FULL | RAMHT_OFF >> 4);
     vwr(t, RAMFC + NV_G80_RAMFC_CHAN_INST, INST >> 12);
+    vwr(t, RAMFC + NV_G80_RAMFC_CACHE_INST, (INST + 0x5000) >> 10);   /* G84+ PFIFO cache area */
     /* playlist: one 32-bit channel id */
     vwr(t, PLAYLIST, CH);
     simgpu_wr32(t->g, NV_PFIFO_CACHE1_PLAYLIST, PLAYLIST >> 12);

@@ -126,6 +126,16 @@ void sg_dmaobj_read(struct simgpu *g, u64 inst, u32 inst_tgt, u32 sel, struct sg
                 "DMA object word 3 has bits 8..23 set (undocumented; LIMIT_HIGH decoded from 31:24 as documented)");
 }
 
+/* g80-vm.rst word 0 class: "Ignored by VM, but usually validated by fifo
+ * engines - should be 0x2 [read-only], 0x3 [write-only], or 0x3d
+ * [read-write]". Used for the objects PFIFO itself uses (pushbuffer,
+ * semaphores); engine-context and BAR objects are not FIFO objects. */
+void sg_dmaobj_check_class(struct simgpu *g, const struct sg_dmaobj *o, const char *what)
+{
+    if (o->sel && o->cls != 2 && o->cls != 3 && o->cls != 0x3d && o->cls != 0x30)
+        sg_warn(g, SIMGPU_ERR_DOC_AMBIGUOUS, o->sel, o->cls, 0, what);
+}
+
 /* ------------------------------------------------------------ faults */
 
 /* PFB.MMU.VM_FAULT / VM_FAULT_DATA (0x100c90/0x100c94). rnndb names the
@@ -140,6 +150,14 @@ static void record_fault(struct simgpu *g, const struct sg_vmctx *c, u32 reason,
                          u64 logical, int write)
 {
     u64 desc = (c->inst >> 12) | (u64)c->inst_tgt << 28;
+    /* VM_FAULT bits 0..10 (rnndb PGRAPH_UNK0..10): nouveau writes 0x001d07ff
+     * there at init, "needed to get meaningful information from 100c90 on
+     * traps" (nvkm/subdev/fb/nv50.c:nv50_fb_init, fb/g84.c g84_fb.trap).
+     * model follows nouveau here, no independent source: the record is
+     * kept anyway, with a warning that real hardware may not fill it. */
+    if (!(g->fault_ctl & 0x7ffu))
+        sg_warn(g, SIMGPU_ERR_DOC_AMBIGUOUS, g->fault_ctl, reason, (u32)logical,
+                "VM fault recorded while PFB VM_FAULT bits 0-10 are 0 (nouveau sets them for meaningful records)");
     if (!g->fault_pending) {
         g->fault_pending = 1;
         g->fault_words[0] = (c->eng & 0xf) | (reason & 0xf) << 4 | (c->client & 0xf) << 8 |
@@ -178,7 +196,7 @@ void sg_tlb_flush(struct simgpu *g, u32 eng)
  * rnndb G80_PDE/G80_PTE (= the .rst word lists). Returns 0 or a fault
  * reason (NV_G80_VM_FAULT_*) + 1. */
 static u32 walk(struct simgpu *g, const struct sg_vmctx *c, u64 va, u32 flags,
-                u32 *tgt, u64 *page, u32 *ro)
+                u32 *tgt, u64 *page, u32 *ro, u32 *kind)
 {
     u64 pd = c->inst | c->inst_tgt;
     u64 vpn = va >> 12;
@@ -188,7 +206,7 @@ static u32 walk(struct simgpu *g, const struct sg_vmctx *c, u64 va, u32 flags,
     u64 pt, addr;
 
     if (!(flags & SG_XL_NOTLB) && te && te->valid && te->pd == pd && te->vpn == vpn) {
-        *tgt = te->tgt; *page = te->phys; *ro = te->ro;
+        *tgt = te->tgt; *page = te->phys; *ro = te->ro; *kind = te->kind;
         return 0;
     }
     if (va >> 40)
@@ -249,15 +267,15 @@ static u32 walk(struct simgpu *g, const struct sg_vmctx *c, u64 va, u32 flags,
         if (addr >= g->vram_size)
             return NV_G80_VM_FAULT_VRAM_LIMIT + 1;
     }
-    if (((pw1 >> 15) & 3) != 0 && !(flags & SG_XL_QUIET))
-        sg_warn(g, SIMGPU_ERR_UNMODELLED, pw0, pw1, (u32)va,
-                "PTE asks for compression; the model stores data uncompressed");
     *tgt = ptgt;
     *page = addr;
     *ro = !!(pw0 & NV_G80_PTE_READ_ONLY);
+    /* g80-vm.rst PTE word 1: "bits 40-46: storage type", "bits 47-48:
+     * compression mode" (rnndb STORAGE_TYPE, COMPRESSION) */
+    *kind = ((pw1 >> 8) & 0x7f) | ((pw1 >> 15) & 3) << 8;
     if (!(flags & SG_XL_NOTLB) && te) {
         te->valid = 1; te->pd = pd; te->vpn = vpn;
-        te->tgt = ptgt; te->phys = addr; te->ro = *ro;
+        te->tgt = ptgt; te->phys = addr; te->ro = *ro; te->kind = *kind;
     }
     return 0;
 }
@@ -271,7 +289,11 @@ int sg_xlate(struct simgpu *g, const struct sg_vmctx *c, const struct sg_dmaobj 
 {
     int write = !!(flags & SG_XL_WRITE);
     u64 a;
-    u32 r = 0, ro = 0;
+    u32 r = 0, ro = 0, kind = 0, st, comp;
+
+    /* A zero-length access is checked like a one-byte access at logical. */
+    if (len == 0)
+        len = 1;
 
     if (!o || !o->valid) {
         r = NV_G80_VM_FAULT_NULL_DMAOBJ + 1;
@@ -287,9 +309,12 @@ int sg_xlate(struct simgpu *g, const struct sg_vmctx *c, const struct sg_dmaobj 
         r = NV_G80_VM_FAULT_DMAOBJ_LIMIT + 1;
         goto fault;
     }
+    if (a + len - 1 == o->limit && !(flags & SG_XL_QUIET))
+        sg_warn(g, SIMGPU_ERR_DOC_AMBIGUOUS, o->sel, (u32)o->limit, (u32)(o->limit >> 32),
+                "access ends on the DMA object limit byte: allowed (inclusive), g80-vm.rst reads the limit as exclusive");
     if (o->target == 0) {       /* paged */
         u64 page;
-        r = walk(g, c, a, flags, tgt, &page, &ro);
+        r = walk(g, c, a, flags, tgt, &page, &ro, &kind);
         if (r) goto fault;
         *phys = page + (a & 0xfff);
         if (o->accessrw == 1) ro = 1;
@@ -310,6 +335,22 @@ int sg_xlate(struct simgpu *g, const struct sg_vmctx *c, const struct sg_dmaobj 
         r = NV_G80_VM_FAULT_PAGE_READ_ONLY + 1;
         goto fault;
     }
+    /* Storage type and compression: the DMA object's fields override the
+     * PTE's unless they say "use VM" (STORAGE_TYPE 0x7f, COMPRESSION 3;
+     * g80-vm.rst word 0 bits 22-28 / 29-30). Unpaged objects have no PTE.
+     * The model keeps every kind linear and uncompressed, so anything but
+     * PITCH/NONE is a warning. */
+    st = (o->w[0] & NV_G80_DMAOBJ_FLAGS_STORAGE_TYPE__MASK) >> NV_G80_DMAOBJ_FLAGS_STORAGE_TYPE__SHIFT;
+    comp = (o->w[0] & NV_G80_DMAOBJ_FLAGS_COMPRESSION__MASK) >> NV_G80_DMAOBJ_FLAGS_COMPRESSION__SHIFT;
+    if (st == NV_G80_STORAGE_TYPE_USEVM)
+        st = o->target == 0 ? (kind & 0x7f) : 0;
+    if (comp == NV_G80_COMPRESSION_USEVM)
+        comp = o->target == 0 ? (kind >> 8) & 3 : 0;
+    if ((st || comp) && !(flags & SG_XL_QUIET))
+        sg_warn(g, SIMGPU_ERR_UNMODELLED, st, comp, (u32)logical,
+                "non-PITCH storage type or compression: the model stores data linear and uncompressed");
+    if ((flags & SG_XL_KIND_OUT) && reason)
+        *reason = st | comp << 8;
     return 0;
 fault:
     if (reason) *reason = r - 1;
@@ -321,6 +362,12 @@ fault:
 static int dma_rw(struct simgpu *g, const struct sg_vmctx *c, const struct sg_dmaobj *o,
                   u64 addr, u8 *buf, u32 len, int wr)
 {
+    /* g80-vm.rst DMA object class: "0x2 [read-only], 0x3 [write-only], or
+     * 0x3d [read-write]", "usually validated by fifo engines". */
+    if (o && o->valid && ((o->cls == 2 && wr) || (o->cls == 3 && !wr)))
+        sg_warn(g, SIMGPU_ERR_DOC_AMBIGUOUS, o->sel, o->cls, wr,
+                wr ? "write through a DMA object of class 0x2 (read-only)"
+                   : "read through a DMA object of class 0x3 (write-only)");
     while (len) {
         u64 lin = (o && o->valid ? o->base : 0) + addr;
         u32 chunk = 0x1000 - (u32)(lin & 0xfff);
@@ -414,7 +461,7 @@ void sg_bar_remap(struct simgpu *g, int which)
     struct sg_vmctx c;
     u64 *map = g->bar_map[which];
     u64 prev_new = 0;
-    int in_run = 0, sys_pages = 0;
+    int in_run = 0, sys_pages = 0, kind_pages = 0;
 
     if (!map)
         return;
@@ -438,7 +485,10 @@ void sg_bar_remap(struct simgpu *g, int which)
             } else {
                 u32 tgt, r;
                 u64 phys;
-                if (!sg_xlate(g, &c, &o, p << 12, 0x1000, SG_XL_QUIET | SG_XL_NOTLB, &tgt, &phys, &r)) {
+                if (!sg_xlate(g, &c, &o, p << 12, 0x1000, SG_XL_QUIET | SG_XL_NOTLB | SG_XL_KIND_OUT,
+                              &tgt, &phys, &r)) {
+                    if (r)
+                        kind_pages++;
                     if (tgt == SG_TGT_VRAM) {
                         e = (phys & ~(u64)0xfff) | 1;
                         /* writable unless the PTE/DMA object says RO */
@@ -471,6 +521,9 @@ void sg_bar_remap(struct simgpu *g, int which)
             map[p] = e;
         prev_new = e;
     }
+    if (kind_pages)
+        sg_warn(g, SIMGPU_ERR_UNMODELLED, (u32)which, (u32)kind_pages, 0,
+                "BAR pages with a non-PITCH storage type or compression: the CPU sees them linear");
     if (sys_pages)
         sg_error(g, SIMGPU_ERR_BAR_MAP, (u32)which, (u32)sys_pages, 0,
                  "BAR pages that target system memory are not modelled (left PROT_NONE)");

@@ -259,14 +259,14 @@ int sg_gr_bind(struct simgpu *g, struct sg_chan *ch, u32 subc, u32 addr)
 {
     u32 w = sg_inst_rd32(g, ch->inst_tgt, ch->inst + ((u64)addr << 4));
     u32 cls = w & 0xffff;
-    int k, i;
-    for (i = 0; i < SG_NKIND && ch->gr; i++)
-        if (ch->gr->k[i].notify_pending) {
-            /* intro.rst: NOTIFY "followed by ... an object bind" is an error
-             * (CTXSW_NOTIFY); rnndb has no matching G80 INTR bit. */
-            sg_error(g, SIMGPU_ERR_GR_NOTIFY, ch->id, subc, cls, "object bind while a NOTIFY is pending");
-            ch->gr->k[i].notify_pending = 0;
-        }
+    int k;
+    if (ch->gr && ch->gr->notify_pending) {
+        /* intro.rst: NOTIFY "followed by ... an object bind" is an error
+         * (CTXSW_NOTIFY); rnndb has no matching G80 INTR bit. The pending
+         * notifier is dropped. */
+        sg_error(g, SIMGPU_ERR_GR_NOTIFY, ch->id, subc, cls, "object bind while a NOTIFY is pending");
+        ch->gr->notify_pending = 0;
+    }
     if (cls == 0x30) {
         ch->cls[subc] = cls;
         return SG_OK;
@@ -331,11 +331,12 @@ static int fmt_bpp(u32 f)
 
 /* Copy LINE_COUNT lines of LINE_LENGTH_IN bytes from OFFSET_IN (through
  * DMA_BUFFER_IN, PITCH_IN apart) to OFFSET_OUT (DMA_BUFFER_OUT, PITCH_OUT).
- * m2mf.rst is "todo" and rnndb only names the methods. That a write to
- * BUF_NOTIFY starts the transfer: model follows Mesa here:
- * src/gallium/drivers/nouveau/nv50/nv50_transfer.c:nv50_m2mf_transfer_rect
- * (LINE_LENGTH_IN, LINE_COUNT, FORMAT, BUF_NOTIFY as the last four words),
- * no independent source. */
+ * m2mf.rst is "todo" and rnndb only names the methods. A write to
+ * BUF_NOTIFY starts the transfer: NVIDIA's class header (nouveau
+ * include/nvhw/class/cl5039.h) has BUFFER_NOTIFY as the only action method
+ * besides NO_OPERATION (all others are SET_*), TYPE WRITE_ONLY 0 /
+ * WRITE_THEN_AWAKEN 1, and FORMAT IN/OUT "ONE"; Mesa
+ * nv50/nv50_transfer.c:nv50_m2mf_transfer_rect ends every copy with it. */
 static int m2mf_exec(struct simgpu *g, struct sg_chan *ch, u32 subc, struct sg_grclass *k, u32 data)
 {
     u64 src = M(k, NV50_M2MF_OFFSET_IN) | (u64)(M(k, NV50_M2MF_OFFSET_IN_HIGH) & 0xff) << 32;
@@ -378,9 +379,9 @@ static int m2mf_exec(struct simgpu *g, struct sg_chan *ch, u32 subc, struct sg_g
     free(buf);
     /* intro.rst: "M2MF notifiers are written on M2MF transfer completion.
      * M2MF notifiers cannot be turned off", at 0x10 of the notify object.
-     * BUF_NOTIFY parameter 1 = also interrupt (INTR.BUFFER_NOTIFY "You
-     * asked for m2mf transfer with interrupt after finish"): the model's
-     * reading, by analogy with NOTIFY's WRITE_AND_AWAKEN. */
+     * BUF_NOTIFY parameter 1 (cl5039.h WRITE_THEN_AWAKEN) also raises
+     * INTR.BUFFER_NOTIFY ("You asked for m2mf transfer with interrupt after
+     * finish", pgraph.xml). */
     if (k->dma[SLOT(NV50_2D_DMA_NOTIFY)].valid) {
         if (write_notifier(g, ch, k, 0x10))
             return trap(g, ch, subc, NV50_M2MF_BUF_NOTIFY, data, NV_PGRAPH_TRAP_M2MF, "M2MF notifier write faulted");
@@ -410,6 +411,9 @@ static int get_surf(struct simgpu *g, struct sg_chan *ch, struct sg_grclass *k, 
     s->w = k->m[(base + 0x18) >> 2];
     s->h = k->m[(base + 0x1c) >> 2];
     s->addr = k->m[(base + 0x24) >> 2] | (u64)(k->m[(base + 0x20) >> 2] & 0xff) << 32;
+    /* DMA_DST 0x184, DMA_SRC 0x188 as in rnndb and NVIDIA cl502d.h
+     * (SET_DST_CONTEXT_DMA 0x184, SET_SRC_CONTEXT_DMA 0x188); envytools
+     * graph/2d/intro.rst lists them swapped, marked [XXX]. */
     s->dma = &k->dma[SLOT(src ? NV50_2D_DMA_SRC : NV50_2D_DMA_DST)];
     s->bpp = (u32)fmt_bpp(s->fmt);
     if (!k->m[(base + 0x04) >> 2]) {
@@ -496,17 +500,19 @@ static u32 get_px(const u8 *p, u32 bpp)
     return bpp == 4 ? sg_rd32le(p) : (u32)p[0] | (u32)p[1] << 8;
 }
 
-/* DRAW_SHAPE RECTANGLES: two DRAW_POINT32 points span one rectangle,
- * [x0,x1) x [y0,y1); writing the Y of the second point draws it. Neither
- * envytools docs/hw/graph/2d/solid.rst (G80 methods "todo") nor rnndb nor
- * any file in ref/ (Mesa does not use 2D rectangles) describes this: it is
- * the model's assumption, as the DDX xf86-video-nouveau is remembered to
- * use it (not in ref/, unverified). DST2D: DMA slot 0/b/c. */
-static int fill_rect(struct simgpu *g, struct sg_chan *ch, u32 subc, struct sg_grclass *k, u32 idx, u32 data)
+/* DRAW_SHAPE RECTANGLES: each pair of submitted vertices spans one
+ * rectangle; a vertex is submitted by every DRAW_POINT32_Y(j) write (NVIDIA
+ * cl502d.h: RENDER_SOLID_PRIM_POINT_Y(j) is an action, POINT_SET_X(j)
+ * state). That the second vertex is exclusive ([x0,x1) x [y0,y1)) is in no
+ * source (envytools 2d/solid.rst G80 methods "todo", rnndb only names the
+ * methods, Mesa never draws 2D rectangles): model's assumption, as the
+ * DDX xf86-video-nouveau is remembered to use it (not in ref/,
+ * unverified). Writing DRAW_SHAPE restarts the vertex count (also an
+ * assumption). DST2D: DMA slot 0/b/c. */
+static int fill_rect(struct simgpu *g, struct sg_chan *ch, u32 subc, struct sg_grclass *k, u32 mthd, u32 data)
 {
     struct surf d;
-    s64 x0 = (s32)M(k, NV50_2D_DRAW_POINT32_X(idx - 1)), y0 = (s32)M(k, NV50_2D_DRAW_POINT32_Y(idx - 1));
-    s64 x1 = (s32)M(k, NV50_2D_DRAW_POINT32_X(idx)), y1 = (s32)data;
+    s64 x0 = k->vtx_x[0], y0 = k->vtx_y[0], x1 = k->vtx_x[1], y1 = k->vtx_y[1];
     u32 cfmt = M(k, NV50_2D_DRAW_COLOR_FORMAT), color = M(k, NV50_2D_DRAW_COLOR), rop, y;
     u8 *row;
     if (get_surf(g, ch, k, 0, &d))
@@ -519,6 +525,11 @@ static int fill_rect(struct simgpu *g, struct sg_chan *ch, u32 subc, struct sg_g
     if (op_kind(k, &rop)) {
         sg_warn(g, SIMGPU_ERR_UNMODELLED, ch->id, M(k, NV50_2D_OPERATION), M(k, NV50_2D_ROP),
                 "2D OPERATION/ROP not modelled for solid fills (SRCCOPY and pattern-free ROPs only)");
+        return SG_OK;
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        sg_warn(g, SIMGPU_ERR_DOC_AMBIGUOUS, ch->id, (u32)x1, (u32)y1,
+                "rectangle whose second vertex is not below-right of the first: the model draws nothing");
         return SG_OK;
     }
     if (!clip(k, &d, &x0, &y0, &x1, &y1))
@@ -541,15 +552,16 @@ static int fill_rect(struct simgpu *g, struct sg_chan *ch, u32 subc, struct sg_g
     return SG_OK;
 fault:
     free(row);
-    return trap(g, ch, subc, NV50_2D_DRAW_POINT32_Y(idx), data, NV_PGRAPH_TRAP_PROP, "2D fill faulted");
+    return trap(g, ch, subc, mthd, data, NV_PGRAPH_TRAP_PROP, "2D fill faulted");
 }
 
 /* Blit (SIFM-style "pixels from memory"): BLIT_DST_X/Y/W/H in destination
  * pixels, BLIT_DU_DX/DV_DY and BLIT_SRC_X/Y as 32.32 fixed point (INT is
  * the high word: Mesa nv50_surface.c:nv50_blit_eng2d writes du_dx then
- * du_dx >> 32). Writing BLIT_SRC_Y_INT starts it: model follows Mesa here:
- * src/gallium/drivers/nouveau/nv50/nv50_surface.c:nv50_blit_eng2d
- * ("BLIT_SRC_Y_INT ... trigger"), no independent source. Point sampling:
+ * du_dx >> 32). Writing BLIT_SRC_Y_INT starts it: NVIDIA cl502d.h calls it
+ * PIXELS_FROM_MEMORY_SRC_Y0_INT, the only non-SET_ method of the group
+ * (an action); Mesa nv50_surface.c:nv50_blit_eng2d writes it as the
+ * "trigger". Point sampling:
  * CORNER samples at src + i * du, CENTER at src + (i + 1/2) * du (model's
  * assumption; for 1:1 blits both pick the same pixel). Source and
  * destination may overlap (the model reads the whole source first, as if
@@ -673,32 +685,52 @@ int sg_gr_method(struct simgpu *g, struct sg_chan *ch, u32 subc, u32 mthd, u32 d
 {
     int kind = kind_of(ch->cls[subc]);
     struct sg_grclass *k;
+    struct sg_grchan *gc;
     int r = SG_OK, notify_mthd = 0;
 
     if (kind == SG_K_NONE)
         return SG_OK;   /* NULL object: recorded only */
     k = gk(ch, kind);
+    gc = ch->gr;
     if (mthd >= 0x2000)
         return SG_OK;
+
+    /* intro.rst: "It is an error if a NOTIFY method is followed by another
+     * NOTIFY method, a DMA_NOTIFY method, an object bind, or a subchannel
+     * switch." Only DOUBLE_NOTIFY has a G80 INTR bit (rnndb); for the
+     * others the model reports an error and drops the pending notifier. */
+    if (gc->notify_pending && mthd != NV50_2D_GRAPH_NOTIFY) {
+        if (subc != gc->notify_subc) {
+            sg_error(g, SIMGPU_ERR_GR_NOTIFY, ch->id, subc, gc->notify_subc,
+                     "subchannel switch while a NOTIFY is pending");
+            gc->notify_pending = 0;
+        } else if (mthd == NV50_2D_DMA_NOTIFY) {
+            sg_error(g, SIMGPU_ERR_GR_NOTIFY, ch->id, subc, data, "DMA_NOTIFY right after NOTIFY");
+            gc->notify_pending = 0;
+        }
+    }
     k->m[mthd >> 2] = data;
 
     /* Methods common to all graph objects, intro.rst. */
     if (mthd == NV50_2D_GRAPH_NOTIFY) {
         notify_mthd = 1;
-        if (!k->dma[SLOT(NV50_2D_DMA_NOTIFY)].valid) {
+        if (gc->notify_pending) {
+            g->gr_intr |= NV_PGRAPH_INTR_DOUBLE_NOTIFY;
+            trapped(g, subc, mthd, data);
+            sg_error(g, SIMGPU_ERR_GR_NOTIFY, ch->id, subc, data, "NOTIFY right after NOTIFY (DOUBLE_NOTIFY)");
+            gc->notify_pending = 0;     /* intro.rst: "XXX: what state is changed?"; the model drops it */
+            r = SG_FAIL;
+        } else if (!k->dma[SLOT(NV50_2D_DMA_NOTIFY)].valid) {
             sg_error(g, SIMGPU_ERR_GR_NOTIFY, ch->id, subc, data, "NOTIFY without a notify DMA object");
             r = SG_FAIL;
         } else if (data > NV50_2D_GRAPH_NOTIFY_WRITE_AND_AWAKEN) {
             r = data_error(g, ch, subc, mthd, data, NV_G80_PGRAPH_DATA_ERROR_INVALID_VALUE,
                            "NOTIFY parameter > 1");
-        } else if (k->notify_pending) {
-            g->gr_intr |= NV_PGRAPH_INTR_DOUBLE_NOTIFY;
-            trapped(g, subc, mthd, data);
-            sg_error(g, SIMGPU_ERR_GR_NOTIFY, ch->id, subc, data, "NOTIFY right after NOTIFY (DOUBLE_NOTIFY)");
-            r = SG_FAIL;
         } else {
-            k->notify_pending = 1;
-            k->notify_type = data;
+            gc->notify_pending = 1;
+            gc->notify_type = data;
+            gc->notify_subc = subc;
+            gc->notify_kind = kind;
         }
         return r;
     }
@@ -722,15 +754,25 @@ int sg_gr_method(struct simgpu *g, struct sg_chan *ch, u32 subc, u32 mthd, u32 d
             r = m2mf_exec(g, ch, subc, k, data);
         break;
     case SG_K_2D:
-        if (mthd >= NV50_2D_DRAW_POINT32_X(0) && mthd < NV50_2D_DRAW_POINT32_X(64) &&
-            ((mthd - NV50_2D_DRAW_POINT32_X(0)) & 4) &&
-            (((mthd - NV50_2D_DRAW_POINT32_X(0)) >> 3) & 1)) {
+        if (mthd == NV50_2D_DRAW_SHAPE) {
+            k->vtx_n = 0;   /* model's assumption: a new mode starts a new primitive */
+        } else if (mthd >= NV50_2D_DRAW_POINT32_X(0) && mthd < NV50_2D_DRAW_POINT32_X(64) &&
+                   ((mthd - NV50_2D_DRAW_POINT32_X(0)) & 4)) {
+            /* NVIDIA cl502d.h names DRAW_POINT32_X(j) SET_..._POINT_SET_X
+             * (state) and DRAW_POINT32_Y(j) RENDER_SOLID_PRIM_POINT_Y (an
+             * action): every Y write submits one vertex. */
             u32 idx = (mthd - NV50_2D_DRAW_POINT32_X(0)) >> 3;
-            if (M(k, NV50_2D_DRAW_SHAPE) == NV50_2D_DRAW_SHAPE_RECTANGLES)
-                r = fill_rect(g, ch, subc, k, idx, data);
-            else
+            if (M(k, NV50_2D_DRAW_SHAPE) == NV50_2D_DRAW_SHAPE_RECTANGLES) {
+                k->vtx_x[k->vtx_n] = (s32)M(k, NV50_2D_DRAW_POINT32_X(idx));
+                k->vtx_y[k->vtx_n] = (s32)data;
+                if (++k->vtx_n == 2) {
+                    k->vtx_n = 0;
+                    r = fill_rect(g, ch, subc, k, mthd, data);
+                }
+            } else {
                 sg_warn(g, SIMGPU_ERR_UNMODELLED, ch->id, M(k, NV50_2D_DRAW_SHAPE), 0,
                         "2D DRAW_SHAPE other than RECTANGLES: not drawn");
+            }
         } else if (mthd == NV50_2D_DRAW_POINT16) {
             sg_warn(g, SIMGPU_ERR_UNMODELLED, ch->id, data, 0, "2D DRAW_POINT16: not drawn");
         } else if (mthd == NV50_2D_BLIT_SRC_Y_INT) {
@@ -747,11 +789,11 @@ int sg_gr_method(struct simgpu *g, struct sg_chan *ch, u32 subc, u32 mthd, u32 d
 
     /* intro.rst: "After every method other than NOTIFY and DMA_NOTIFY" a
      * pending notifier is written, then NOTIFY interrupt for type 1. */
-    if (!notify_mthd && k->notify_pending) {
-        k->notify_pending = 0;
-        if (write_notifier(g, ch, k, 0))
+    if (!notify_mthd && gc->notify_pending) {
+        gc->notify_pending = 0;
+        if (write_notifier(g, ch, &gc->k[gc->notify_kind], 0))
             return trap(g, ch, subc, mthd, data, NV_PGRAPH_TRAP_DISPATCH, "notifier write faulted");
-        if (k->notify_type == NV50_2D_GRAPH_NOTIFY_WRITE_AND_AWAKEN)
+        if (gc->notify_type == NV50_2D_GRAPH_NOTIFY_WRITE_AND_AWAKEN)
             g->gr_intr |= NV_PGRAPH_INTR_NOTIFY;
     }
     return r;

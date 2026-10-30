@@ -61,12 +61,14 @@ struct sg_vmctx {
 #define SG_XL_WRITE   1u
 #define SG_XL_QUIET   2u   /* no fault record/event (BAR window build) */
 #define SG_XL_NOTLB   4u   /* fresh walk, do not touch the TLB */
+#define SG_XL_KIND_OUT 8u  /* on success *reason = resolved storage type | compression << 8 */
 
 struct sg_tlbent {
     int valid;
     u64 pd;             /* inst | tgt */
     u64 vpn;            /* va >> 12 */
     u32 tgt, ro;
+    u32 kind;           /* PTE storage type | compression << 8 */
     u64 phys;           /* 4 KiB page address */
 };
 
@@ -77,15 +79,24 @@ enum { SG_K_NONE = -1, SG_K_M2MF = 0, SG_K_2D, SG_K_3D, SG_K_COMPUTE, SG_NKIND }
 struct sg_grclass {
     u32 m[0x2000 / 4];          /* last value written to each method */
     struct sg_dmaobj dma[32];   /* methods 0x180..0x1fc: DMA slots */
-    int notify_pending;
-    u32 notify_type;
+    u32 vtx_n;                  /* 2D: vertices of the primitive being built */
+    s32 vtx_x[2], vtx_y[2];
 };
-struct sg_grchan { struct sg_grclass k[SG_NKIND]; };
+struct sg_grchan {
+    struct sg_grclass k[SG_NKIND];
+    /* intro.rst NOTIFY state ("a notifier write is pending"): one per
+     * PGRAPH context, not per class, so that a subchannel switch can be
+     * detected while it is pending. */
+    int notify_pending;
+    u32 notify_type, notify_subc;
+    int notify_kind;
+};
 
 /* halt reasons, cleared when the host acknowledges the PFIFO interrupt */
 #define SG_HALT_PUSHER 1u
 #define SG_HALT_CACHE  2u
 #define SG_HALT_SEM    4u
+#define SG_HALT_RUNAWAY 8u  /* cleared only by reloading the channel */
 
 struct sg_chan {
     u32 id;
@@ -195,6 +206,7 @@ int  sg_phys_write(struct simgpu *g, u32 tgt, u64 addr, const void *buf, u32 len
 u32  sg_inst_rd32(struct simgpu *g, u32 tgt, u64 addr);
 void sg_inst_wr32(struct simgpu *g, u32 tgt, u64 addr, u32 v);
 void sg_dmaobj_read(struct simgpu *g, u64 inst, u32 inst_tgt, u32 sel, struct sg_dmaobj *o);
+void sg_dmaobj_check_class(struct simgpu *g, const struct sg_dmaobj *o, const char *what);
 int  sg_xlate(struct simgpu *g, const struct sg_vmctx *c, const struct sg_dmaobj *o,
               u64 logical, u32 len, u32 flags, u32 *tgt, u64 *phys, u32 *reason);
 int  sg_dma_read(struct simgpu *g, const struct sg_vmctx *c, const struct sg_dmaobj *o,
