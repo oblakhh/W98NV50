@@ -1,6 +1,6 @@
 # Environment setup
 
-A runbook for the Z77 rig: Fedora host, GTS 250 passed through to a Windows 98 VM, and the toolchain from the design tab. Steps marked **you** need hands, a licence or eyes on a monitor; everything else can be handed to Claude Code once the host boots and the agent has sudo.
+A runbook for the Z77 rig: Ubuntu host, GTS 250 passed through to a Windows 98 VM, and the toolchain from the design tab. Steps marked **you** need hands, a licence or eyes on a monitor; everything else can be handed to Claude Code once the host boots and the agent has sudo.
 
 ## 1. Hardware (you)
 
@@ -10,62 +10,79 @@ A runbook for the Z77 rig: Fedora host, GTS 250 passed through to a Windows 98 V
 - BIOS (update it first if VT-d is missing): Intel Virtualization Technology on, VT-d on, Init Display First = IGFX, Internal Graphics = Enabled, iGPU multi-monitor on. Boot the host in UEFI; the guest BIOS is QEMU's own.
 - For the i3 bare-metal checks later: a COM header bracket on the i3, a USB-to-serial adapter and a null-modem cable to the Z77 host.
 
-## 2. Host OS: Fedora Workstation (you)
+## 2. Host OS: Ubuntu 26.04 LTS (you)
 
-Fedora fits: a recent kernel with current nouveau, QEMU and libvirt in the repos, `mingw32-*` cross packages in the repos, `driverctl` for flipping the card between nouveau and VFIO. Install the current release with the default GNOME desktop, your user in the `wheel` group, and leave 60 GB or more free for VM images.
+Ubuntu 26.04 LTS with the default GNOME desktop (decided 2026-11-01; the plan said Fedora before). It fits: a current nouveau, QEMU in the repos, the `gcc-mingw-w64-i686-win32` cross compiler, which is the one `docs/toolchain.md` measured (the build container was Ubuntu 24.04), `driverctl` in the repos, and an LTS base that stays put for the life of the project. Install with your user in the `sudo` group and leave 60 GB or more free for VM images.
+
+**Secure Boot off** in the BIOS. With it on, Ubuntu locks the kernel down, and lockdown refuses both mmiotrace and the register reads envytools' `nva` tools do; both are needed for the phase-0 reference dumps. Check: `mokutil --sb-state` says disabled and `cat /sys/kernel/security/lockdown` shows `[none]`.
 
 **Kernel and VFIO**
 
 ```
-sudo grubby --update-kernel=ALL --args="intel_iommu=on iommu=pt"
+sudo sed -i 's/^GRUB_CMDLINE_LINUX_DEFAULT="\(.*\)"/GRUB_CMDLINE_LINUX_DEFAULT="\1 intel_iommu=on iommu=pt vfio-pci.disable_idle_d3=1"/' /etc/default/grub
+sudo update-grub                  # or add the three arguments to that line by hand
 sudo reboot
+cat /proc/cmdline                 # the three arguments are there
+sudo dmesg | grep -i dmar         # DMAR: IOMMU enabled
 lspci -nn | grep -i nvidia        # expect 01:00.0 ... [10de:0615]
 find /sys/kernel/iommu_groups/ -type l | grep 01:00   # card alone in its group
 ```
 
+`vfio-pci.disable_idle_d3=1` keeps vfio-pci from powering the idle card down to D3hot, a precaution for the POST state (HANDOVER.md §4.4).
+
 Do not blacklist nouveau. The card switches between nouveau (reference dumps) and VFIO (VM and user-space bring-up) on demand:
 
 ```
-sudo dnf install driverctl
+sudo apt install driverctl
 sudo driverctl set-override 0000:01:00.0 vfio-pci   # VM / user-space work
 sudo driverctl unset-override 0000:01:00.0         # back to nouveau
 ```
 
 If nouveau refuses to release the card because it holds the console, the override is applied at the next boot.
 
+**Keep GNOME off the card.** Mutter (GNOME's compositor) opens every DRM device it finds, including the GTS 250 while nouveau has it, and then `driverctl set-override` blocks until it lets go. Tell it to ignore the card with a udev rule ([mutter honours a `mutter-device-ignore` tag](https://lists.gnome.org/archives/commits-list/2021-June/msg02190.html); its own `61-mutter.rules` uses it for vkms):
+
+```
+echo 'SUBSYSTEM=="drm", KERNELS=="0000:01:00.0", TAG+="mutter-device-ignore"' | sudo tee /etc/udev/rules.d/61-nvlegacy-gpu.rules
+sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=drm
+udevadm info /dev/dri/by-path/pci-0000:01:00.0-card | grep TAGS   # shows mutter-device-ignore
+```
+
+Log out and in once. The host display then stays on the iGPU whatever the card is bound to; `DRI_PRIME=1 glxgears` still renders on nouveau (Mesa opens the render node itself) for the phase-0 trace.
+
 ## 3. Packages (agent)
 
 ```
 # build tools and Linux-side work
-sudo dnf install gcc gcc-c++ clang make cmake ninja-build git gdb \
-  python3 python3-pillow python3-pytest pciutils libpciaccess-devel \
-  libxml2-devel flex bison zlib-devel
+sudo apt install build-essential clang cmake ninja-build git gdb \
+  python3 python3-pil python3-pytest pciutils libpciaccess-dev \
+  libxml2-dev flex bison zlib1g-dev pkg-config
 
-# virtualisation
-sudo dnf group install virtualization
-sudo dnf install qemu-system-x86 seabios-bin socat picocom
-sudo usermod -aG libvirt,kvm $USER
+# virtualisation (plain QEMU, no libvirt: the VM is a script in tools/vm/)
+sudo apt install qemu-system-x86 qemu-utils seabios socat picocom
+sudo usermod -aG kvm $USER
 
-# Windows 32-bit cross compiler (HAL DLL)
-sudo dnf install mingw32-gcc mingw32-binutils mingw32-headers mingw32-crt
+# Windows 32-bit cross compiler (HAL DLL): the win32 thread model, as measured in docs/toolchain.md
+sudo apt install gcc-mingw-w64-i686-win32
+i686-w64-mingw32-gcc --version | head -1      # must end in "-win32"; if it says -posix, update-alternatives --config i686-w64-mingw32-gcc
 
 # moving files into the Win98 disk
-sudo dnf install mtools dosfstools libguestfs-tools
+sudo apt install mtools dosfstools libguestfs-tools
+
+# GRUB rescue ISO for the VBE mode list (HANDOVER.md §4.5)
+sudo apt install xorriso grub-pc-bin grub-common
 
 # screen capture, if the dongle is there
-sudo dnf install ffmpeg-free v4l-utils
+sudo apt install ffmpeg v4l-utils
 ```
-
-If `dnf group install virtualization` complains about the group name, `dnf group list` shows the exact spelling for that release.
 
 **From source or upstream**
 
 | Tool | Where | Notes |
 | --- | --- | --- |
-| Open Watcom 2 | GitHub releases of open-watcom/open-watcom-v2, the Linux x64 installer | Install to `/opt/watcom`, export `WATCOM=/opt/watcom`, `PATH=$WATCOM/binl64:$PATH`, `INCLUDE=$WATCOM/h:$WATCOM/h/win`. Builds vmdisp9x unchanged, which is the first smoke test. |
-| envytools | git clone of envytools/envytools, `cmake -G Ninja` | Provides `nva` (register peek/poke), `nvbios`, `envydis`, `demmt`. `nva` needs the card unbound from nouveau. |
-| Reference sources | linux (drivers/gpu/drm/nouveau), mesa (src/gallium/drivers/nouveau), wine (include/ddrawi.h, d3dhal.h, dlls/ddraw/tests, dlls/d3d8/tests), reactos (sdk/include/ddk) | Shallow clones into a `ref/` directory the agent can grep. |
-| vmdisp9x, vmhal9x, mesa9x, softgpu, patcher9x | JHRobotics on GitHub | vmdisp9x is the fork base; patcher9x fixes Win98 on fast CPUs. |
+| Open Watcom 2 | GitHub releases of open-watcom/open-watcom-v2, the `ow-snapshot.tar.xz` of the Current-build release | Unpack into `/opt/watcom`, export `WATCOM=/opt/watcom`, `PATH=$WATCOM/binl64:$PATH`, `INCLUDE=$WATCOM/h`. Builds vmdisp9x unchanged, which is the first smoke test. |
+| envytools | `tools/gen/fetch-refs.sh` clones it (pinned); `cmake -S ref/envytools -B ref/envytools/build -DCMAKE_BUILD_TYPE=Release && make -C ref/envytools/build -j$(nproc)` | Provides `nva` (register peek/poke), `nvbios`, `envydis`, `demmio`. `nva` needs lockdown off (above). |
+| Reference sources | `tools/gen/fetch-refs.sh`: linux (drivers/gpu/drm/nouveau), mesa, wine, reactos, envytools, the JHRobotics repos, windows-rs | Shallow clones into `ref/` at the pinned commits the checks were run against. |
 | VBEMP 9x | Bearwindows site | Fallback display driver inside the VM. |
 | Win98 DDK, DirectX 8 DDK | Microsoft archives | Reading material for the agent; do not commit them. |
 
@@ -156,7 +173,7 @@ The Linux-side core tool should use the VFIO device interface rather than sysfs 
 
 | Step | You | Agent |
 | --- | --- | --- |
-| Hardware, BIOS, Fedora install | all |  |
+| Hardware, BIOS, Ubuntu install, Secure Boot off | all |  |
 | Kernel args, packages, Open Watcom, envytools, repo | sudo once | all |
 | Win98 install, patcher9x, DirectX, VBEMP | all, interactive | prepares the ISO scripts and transfer disk |
 | Passthrough script and first boot | watch the monitor | writes and runs it |

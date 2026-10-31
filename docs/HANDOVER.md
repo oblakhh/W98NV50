@@ -1,7 +1,7 @@
 # Handover: from the build container to the hardware
 
 Written 2026-10-30 at the end of the pre-hardware work. Audience: Claude
-Code (and you) on the Fedora KDE host of the Z77 rig with the GTS 250 in
+Code (and you) on the Ubuntu 26.04 LTS (GNOME) host of the Z77 rig with the GTS 250 in
 it. Read `CLAUDE.md` first, then this file, then `docs/hw/bringup.md`.
 DESIGN.md and SETUP.md stay the spec and the runbook; this file says what
 exists, what has never touched the card, and what to do in which order.
@@ -49,32 +49,29 @@ plus what changed or was learned since SETUP.md was written.
 
 ### 2.1 You
 
-1. Hardware and BIOS as SETUP.md §1. **Secure Boot off**: Fedora locks the
+1. Hardware and BIOS as SETUP.md §1. **Secure Boot off**: Ubuntu locks the
    kernel down under Secure Boot, and lockdown refuses both mmiotrace and
-   mmap of `/sys/bus/pci/.../resource0` (envytools `nva`), which the
-   phase-0 dumps need. `cat /sys/kernel/security/lockdown` should show
-   `[none]`.
-2. Fedora KDE Plasma (SETUP.md still says the GNOME default; KDE works the
-   same). Kernel arguments:
-
-       sudo grubby --update-kernel=ALL --args="intel_iommu=on iommu=pt vfio-pci.disable_idle_d3=1"
-
-   `disable_idle_d3` keeps vfio-pci from putting the idle card into D3hot;
-   a precaution against losing POST state (§4.4), not a verified need.
-3. KWin on Wayland opens every DRM device it finds. If it grabs the
-   GTS 250 while nouveau has it, switching the card to vfio-pci hangs until
-   KWin lets go. Either restrict KWin to the iGPU (`KWIN_DRM_DEVICES=/dev/dri/cardN`
-   in `/etc/environment`, N from `ls -l /dev/dri/by-path/`; the by-path
-   names contain colons, which this variable uses as its separator), or do
-   the nouveau steps from a text console with SDDM stopped.
+   the register reads of envytools' `nva` tools (they mmap
+   `/sys/bus/pci/.../resource0`), which the phase-0 dumps need.
+   `cat /sys/kernel/security/lockdown` should show `[none]`.
+2. Ubuntu 26.04 LTS with GNOME, kernel arguments and driverctl as
+   SETUP.md §2 (`intel_iommu=on iommu=pt vfio-pci.disable_idle_d3=1`;
+   `disable_idle_d3` keeps vfio-pci from putting the idle card into D3hot,
+   a precaution against losing POST state (§4.4), not a verified need).
+3. The udev rule from SETUP.md §2 that tags the card `mutter-device-ignore`.
+   Without it GNOME's compositor opens the GTS 250 while nouveau has it,
+   and `driverctl set-override ... vfio-pci` blocks until the session lets
+   go. Fallback if the rule does not take: do the nouveau steps (§4.2,
+   §4.3) from a text console with GDM stopped
+   (`sudo systemctl isolate multi-user.target`, back with
+   `graphical.target`).
 4. Decide how the agent gets root: run the `sudo` lines it prints, or allow
    specific commands (driverctl, tee into `/sys/kernel/tracing`, modprobe,
    `build/nv50tool`) in sudoers.
 
 ### 2.2 Agent: packages and toolchains
 
-    # SETUP.md §3 package lists, then:
-    sudo dnf install xorriso grub2-pc-modules grub2-tools-extra   # GRUB ISO for the VBE mode list (§4.5)
+    # SETUP.md §3 apt lines (build tools, QEMU, gcc-mingw-w64-i686-win32, mtools, GRUB ISO tools), then:
 
     # Open Watcom 2 snapshot (the build that docs/toolchain.md measured was dated Oct 24 2026)
     sudo mkdir -p /opt/watcom
@@ -100,21 +97,22 @@ servers; the pinned commits are also in the GitHub mirrors
 `WINE_URL=https://github.com/wine-mirror/wine.git`) if GitLab will not serve
 a commit by hash. Moving a pin is a deliberate change: rerun all checks.
 
-**Fedora's compilers differ from the container's** (Ubuntu, GCC 13.2,
-MinGW GCC 13.2 `-win32`, msvcrt default). Expect:
+**The compilers are newer than the container's** (Ubuntu 24.04: GCC 13.2,
+MinGW GCC 13.2 `-win32`, mingw-w64 11.0.1, msvcrt default). Expect:
 
 - GCC 15 defaults to C23. Our Makefile pins `-std=c99` and the ctxprog
   harness `-std=gnu11`, so the project should not care. envytools (last
   commit 2023) may not build as C23; if it fails on `bool` or old-style
   prototypes, configure with `-DCMAKE_C_FLAGS=-std=gnu17`.
-- Fedora's `mingw32-gcc` may use the posix thread model or default to a
-  different CRT than the measured toolchain. `make mingw-check` is the
-  test: it fails on any import Win98 SE lacks. If the hello DLL imports
-  `ucrtbase`/`api-ms-win-crt-*` or `libwinpthread`, the cross compiler is
-  not the one docs/toolchain.md describes; the quickest known-good is the
-  container's toolchain under podman (`ubuntu:24.04`,
-  `gcc-mingw-w64-i686-win32`). Record which one you use in
-  docs/toolchain.md.
+- `gcc-mingw-w64-i686-win32` is the same package family docs/toolchain.md
+  measured, at a newer version. `make mingw-check` is the test: it fails
+  on any import Win98 SE lacks. If the hello DLL imports `ucrtbase`,
+  `api-ms-win-crt-*` or `libwinpthread`, the alternative points at the
+  posix variant or the package's default CRT changed. The first is fixed
+  with `update-alternatives --config i686-w64-mingw32-gcc`; the second
+  means pinning the CRT in `tools/win98/Makefile` (docs/toolchain.md open
+  question 6 is about exactly this). Record the versions in
+  docs/toolchain.md either way.
 
 ### 2.3 Agent: verify the build before touching the card
 
@@ -193,15 +191,16 @@ The reference for every register sequence the core writes. Procedure:
 docs/hw/bringup.md "On the day the card arrives", step 1. Additions:
 
 - `grep CONFIG_MMIOTRACE= /boot/config-$(uname -r)` must say `y`. If
-  Fedora's kernel lacks it, the trace needs another kernel; record that and
+  Ubuntu's kernel lacks it, the trace needs another kernel; record that and
   carry on with dumps and nouveau's source.
 - mmiotrace only traces mappings made after it is enabled. With the card
   on vfio-pci (nouveau not bound), enable the tracer, enlarge the buffer
   (`echo 131072 > /sys/kernel/tracing/buffer_size_kb`), start the
   `trace_pipe` reader, then `switch-gpu.sh nouveau`. mmiotrace takes all
   but one CPU offline while it runs; that is expected.
-- For a channel and the 3D class: `DRI_PRIME=1 glxgears` in the KDE
-  session (renders on nouveau, shows on the iGPU), or `kmscube -D
+- For a channel and the 3D class: `DRI_PRIME=1 glxgears` in the GNOME
+  session (renders on nouveau, shows on the iGPU; works with the
+  `mutter-device-ignore` rule, since Mesa opens the render node itself), or `kmscube -D
   /dev/dri/cardN` from a text console. A few seconds is enough.
 - Mark phases with `echo 'gears start' > /sys/kernel/tracing/trace_marker`.
 - Keep the raw trace out of git (large); commit the converted
@@ -412,7 +411,8 @@ those tests (rule 1).
    initialisers". Open Watcom 2 accepts them, `//` and inline; the real
    limits are VLAs, compound literals, `_Static_assert` and non-constant
    local aggregate initialisers (CLAUDE.md rule 2, docs/toolchain.md).
-   SETUP.md also still says GNOME. Update the living doc and re-export.
+   The Environment setup tab still says Fedora; the repo's SETUP.md §2–3
+   now describe Ubuntu 26.04 LTS. Update the living doc and re-export.
 2. **vmdisp9x's DDK headers before forking it for phase 2.** vmdisp9x is
    MIT, but some of its `ddk/` headers (e.g. `ddk/ddrawi.h`) carry Microsoft
    DDK text, which the MIT grant cannot cover (hal32/ddi/SOURCES.md

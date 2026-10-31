@@ -2,7 +2,7 @@
 """compare.py golden.png actual.png [threshold] - image diff for the Direct3D tests.
 Prints the mean absolute per-channel difference and the fraction of pixels
 over 8/255; exits 1 if the mean exceeds threshold (default 2.0).
-Requires Pillow (dnf install python3-pillow). Resizes actual to golden's size
+Requires Pillow (apt install python3-pil). Resizes actual to golden's size
 to tolerate capture-dongle scaling; a real pass compares at native size."""
 import sys
 from PIL import Image, ImageChops, ImageStat
