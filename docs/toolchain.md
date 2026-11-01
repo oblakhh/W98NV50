@@ -37,18 +37,26 @@ else `/opt/watcom`.
 **Z77 host, 2026-11-01:** same procedure with the Oct 31 2026 Watcom
 snapshot: `wmake -h` exit 0 in 1.1 s, the same two warnings (W106 in
 vxd_vesa.c, `-Wformat` in fixlink), and all eight outputs have exactly the
-byte sizes in the table below. **Run on the GTS 250 (passthrough VM):
-vesamini does not work.** Installed from vmdisp9x.inf ("VESA PCI Adapter",
-JHRobotics, vesamini.drv + vesamini.vxd; Windows first warns that the
-current VBEMP driver may be a closer match), it offers only 16/256 colours
-and 16 bit (no 32 bit, VBEMP on the same VBE BIOS offers 32 bit), boots into
-the VGA fallback, and after selecting 16 bit 1024x768 Windows reports
-"There is a problem with your display settings. The adapter type is
-incorrect, or the current settings do not work with your hardware." Not
-diagnosed yet; phase 2's drv16/vxd follow vmdisp9x's structure, so where
-vesamini's VBE path fails on the G92's VBE 3.0 BIOS (mode filtering, PM
-interface, LFB/BAR handling) is the first thing to look at, with a debug
-build's serial log (COM1 is captured to ~/win98/serial.log).
+byte sizes in the table below. **But the 16-bit drivers this build makes do
+not load on Windows 98** (all four .drv; found with vesamini on the GTS 250,
+2026-11-01, "16-bit NE fixups" below). The first run looked like a G92
+problem: installed from vmdisp9x.inf, vesamini offered only 16/256 colours
+and 16 bit, booted into VGA, and selecting 16 bit made Windows report "There
+is a problem with your display settings. The adapter type is incorrect, or
+the current settings do not work with your hardware." The VBE side is fine:
+the VxD's debug log shows the G92's VBE 3.0 BIOS answering, 27 LFB modes listed,
+`VESA_init_hw(...) = TRUE`. BOOTLOG.TXT shows `LoadFail = vesamini.drv
+Failure code is 0000` right after DIBENG.DLL loads, and a debug build logging
+to port 0xE9 prints nothing, not even DriverInit's first line: KERNEL
+refuses the module before calling its entry point. With the one bad fixup
+retargeted in the binary, vesamini.drv loads, runs 640x480x16 and switches
+to 1024x768x32 without a restart on the GTS 250 (VBE modes 0x112 and 0x118:
+vesamini always programs 32 bpp and converts from a 16-bit shadow; MTRR
+write-combining over the LFB; docs/hw/STATUS.md). "Only 16/256/16 bit
+offered" was not vesamini either: Display Properties lists colour depths
+through the *active* driver, and in 16 colours that is `vga.drv` (the
+`MODES\4\640,480` entry vmdisp9x.inf writes), which caps the list; with
+vesamini active it offers 24 and 32 bit.
 
 Source: `ref/vmdisp9x` @ 767761d, copied to `/tmp/vmdisp9x-build/` (the ref
 is untouched). The only thing missing from the clone is its `fixlink`
@@ -280,6 +288,53 @@ Either the 16-bit driver uses `__far`/huge pointers and a segment per
 moved most of its work into the 32-bit side). Also: `u32` is
 `unsigned long` in 16-bit code, so a 16-bit printf needs `%lu`/`%lx`.
 
+## 16-bit NE fixups
+
+**Open Watcom 2.0 (Oct 31 2026 snapshot) builds NE modules Windows 98
+refuses from vmdisp9x's source** (upstream builds with Open Watcom 1.9,
+vmdisp9x README). vmdisp9x's `init.c` locks its code segment with
+
+    extern char __based( __segname( "_TEXT" ) ) *pText;
+    GlobalSmartPageLock( (__segment)pText );
+
+wcc gives `__segname("_TEXT")` in that data-pointer context a second,
+empty `_TEXT` segment of class FAR_DATA (`wdis init.obj`: two `_TEXT`
+SEGDEFs, the second one the target of `push _TEXT`). wlink assigns it
+segment 3 (`vesamini.map`: `_TEXT FAR_DATA AUTO 0003:0000 00000000`),
+leaves the empty segment out of the NE segment table (2 entries) and keeps
+the SEGMENT fixup to it. KERNEL's LoadModule then fails with code 0 before
+the entry point runs. The same fixup is in boxvmini, qemumini and vmwsmini.
+Retargeting that one relocation record to segment 1, where `_TEXT` really
+is, makes vesamini.drv load and work (above).
+
+Rules for drv16:
+
+- No `__segname()`-based pointers. The code selector comes from a far
+  function pointer (`(void (__far *)(void))DriverInit`, high word), which
+  links to a valid fixup.
+- Every .drv the build makes goes through `tools/gen/check_ne.py check`
+  (dangling segment fixups, module indexes, fixup chains, entry table,
+  `--min-expver 4.0` after fixlink -40); `check_ne.py dump` lists the
+  segments and fixups.
+- `make watcom-check` step 6 links both idioms with the drv16 link recipe
+  (`system windows dll initglobal`) and expects check_ne to flag the
+  `__segname` one and pass the far-function one. If a Watcom update stops
+  emitting the dangling fixup, that step fails and this section needs
+  revising.
+
+## 16-bit driver logging
+
+**Port 0xE9 works from ring-3 16-bit code in the System VM** (2026-11-01,
+Win98 SE on the GTS 250 VM): `tools/win98/e9test` (a Win16 app doing `outp(0xE9,
+c)`) lands its line in `~/win98/debugcon.log`, which run-win98.sh connects
+with `-debugcon file:$DEBUGCON`; DEBUG.EXE's `o e9 41` in a DOS box does too.
+nv50.drv's debug build logs there (vmdisp9x's `dbgprint.c` with port 0xE9
+and no UART setup or LSR polling). The VxD logs at ring 0 to COM1
+(`~/win98/serial.log`). Not established: whether ring-3 writes to a COM
+port reach QEMU. vmdisp9x's default (DRV on COM2) never got the chance to
+show it here, because the DRV never ran in those boots. On a real machine
+without QEMU, port 0xE9 goes nowhere; release builds do not log from the DRV.
+
 ## MinGW DLL recipe and import findings (DESIGN direction 17)
 
 Probe DLL `tools/win98/hellodll/` (not the HAL): GET_INFO over
@@ -417,3 +472,7 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
    11.0.1 when neither `__CRTDLL__` nor `_UCRT` is set)? It would turn some post-VC6
    CRT calls into compile errors rather than import-audit failures. Not
    tried; to decide with the real msvcrt export list in hand.
+7. Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x
+   (OW 2.0 builds of every .drv fail to load)? Their release builds use
+   OW 1.9 and are unaffected; owner's call, nothing in our tree depends on
+   it.

@@ -40,8 +40,19 @@ $(OUT)/hello/hellosub5.dll: hellodll/hellodll.c hellodll/hellodll.def
 	$(CC) $(DLL_CFLAGS) $(DLL_LDFLAGS) -Wl,--major-subsystem-version,5,--minor-subsystem-version,0 \
 	    -Wl,--major-os-version,5,--minor-os-version,0 hellodll/hellodll.c hellodll/hellodll.def -o $@
 
+# Win16 probe: port 0xE9 as nv50.drv's log channel (docs/toolchain.md
+# "16-bit driver logging"). Open Watcom; copy E9TEST.EXE to the transfer
+# disk and run it in the VM, the line lands in ~/win98/debugcon.log.
+WATCOM ?= /opt/watcom
+e9test: $(OUT)/e9test/e9test.exe
+$(OUT)/e9test/e9test.exe: e9test/e9test.c
+	@mkdir -p $(OUT)/e9test
+	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
+	    wcl -q -bt=windows -l=windows -fo=$(OUT)/e9test/e9test.obj -fe=$@ e9test/e9test.c
+	python3 -I ../gen/check_ne.py check $@
+
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
-	rm -rf $(OUT)/hello
+	rm -rf $(OUT)/hello $(OUT)/e9test
 
-.PHONY: all hellodll hello-test clean
+.PHONY: all hellodll hello-test e9test clean

@@ -19,6 +19,12 @@ Run from the repository root (make watcom-check does). Steps:
   5. abi      tools/gen/abi_layout.py over api.h for host GCC, MinGW i686,
               wcc386 and wcc (each Watcom also at -zp1, to show the layout
               does not depend on packing); all must be identical.
+  6. ne       link two minimal 16-bit DLLs with nv50.drv's recipe (wlink
+              system windows dll) and audit them with check_ne.py: the
+              vmdisp9x idiom `__based(__segname("_TEXT"))` must produce the
+              dangling segment fixup that kept vesamini.drv from loading
+              (docs/toolchain.md "16-bit NE fixups"), the far-function-pointer
+              replacement must be clean.
 
 Watcom is found through $WATCOM, else /opt/watcom. When neither holds a
 Linux wcc386, the check prints SKIP and exits 0, so `make test` works on a
@@ -34,6 +40,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True   # no __pycache__ in the source tree
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # python -I drops the script dir
 import abi_layout  # noqa: E402
+import check_ne    # noqa: E402
 
 ROOT = Path.cwd()
 OUT = ROOT / "build" / "watcom"
@@ -256,6 +263,64 @@ def check_abi(env):
              "containing a u64 with sizeof a multiple of 8; bump NV50CORE_API_VERSION")
 
 
+# ------------------------------------------------------------------ 6. ne
+
+# vmdisp9x init.c takes the selector of _TEXT through a based pointer. wcc
+# 2.0 gives `__segname("_TEXT")` here a second, empty _TEXT segment of class
+# FAR_DATA; wlink drops the empty segment from the NE segment table but keeps
+# the SEGMENT fixup to it, and KERNEL refuses the module (failure code 0).
+NE_TEXT_SEGNAME = """
+extern char __based( __segname( "_TEXT" ) ) *pText;
+#pragma aux DriverInit parm [cx] [di] [es si]
+unsigned __far DriverInit( unsigned cbHeap, unsigned hModule, char __far *lpCmdLine )
+{
+    (void)cbHeap; (void)hModule; (void)lpCmdLine;
+    return (unsigned)(__segment)pText;
+}
+"""
+
+# What drv16 does instead: the code selector from a far function pointer.
+NE_FAR_FN = """
+#pragma aux DriverInit parm [cx] [di] [es si]
+unsigned __far DriverInit( unsigned cbHeap, unsigned hModule, char __far *lpCmdLine )
+{
+    void (__far *self)(void) = (void (__far *)(void))DriverInit;
+    (void)cbHeap; (void)hModule; (void)lpCmdLine;
+    return (unsigned)((unsigned long)self >> 16);
+}
+"""
+
+
+def link_ne(env, name, code):
+    d = OUT / "ne"
+    d.mkdir(parents=True, exist_ok=True)
+    src, obj, dll = d / f"{name}.c", d / f"{name}.obj", d / f"{name}.dll"
+    src.write_text(code)
+    rc, log = compile_w(env, "wcc", DRV16_FLAGS, src, obj)
+    if rc == 0:
+        rc, log = run(["wlink", "op", "quiet", "system", "windows", "dll", "initglobal", "option", "start=DriverInit_",
+                       "file", str(obj), "name", str(dll), "export", "DriverInit_"], env)
+    if rc != 0:
+        fail(f"ne probe {name}: build failed:\n{log.strip()}")
+        return None
+    return check_ne.NE(dll).problems()
+
+
+def check_ne_probes(env):
+    bad = link_ne(env, "text_segname", NE_TEXT_SEGNAME)
+    good = link_ne(env, "far_fn", NE_FAR_FN)
+    if bad is None or good is None:
+        return
+    before = len(failures)
+    if not any("is not in the segment table" in p for p in bad):
+        fail("ne: __based(__segname(\"_TEXT\")) no longer leaves a dangling segment fixup; the Watcom fact "
+             f"changed, update docs/toolchain.md \"16-bit NE fixups\" (check_ne: {bad})")
+    if good:
+        fail(f"ne: the far-function-pointer idiom drv16 uses is not clean: {good}")
+    if len(failures) == before:
+        print("watcom-check: ne: __segname(\"_TEXT\") still yields a dangling NE fixup; far-function idiom clean")
+
+
 def main():
     wat = find_watcom()
     if not wat:
@@ -270,6 +335,7 @@ def main():
     check_vxd(env)
     check_drv16(env)
     check_abi(env)
+    check_ne_probes(env)
     if failures:
         print(f"watcom-check: {len(failures)} failure(s)")
         return 1

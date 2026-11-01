@@ -5,7 +5,8 @@ the PE part runs only when i686-w64-mingw32-gcc is installed).
 Each check_portable rule gets one snippet that must trip it and one close
 variant that must not; abi_layout's parser must reject non-fixed-width
 members and its OMF/ELF extraction must round-trip; check_imports must
-see a denylisted import and a TLS directory.
+see a denylisted import and a TLS directory; check_ne must pass a clean
+synthetic NE module and report each defect planted in a copy of it.
 """
 import contextlib
 import io
@@ -21,6 +22,7 @@ sys.path.insert(0, str(GEN))
 import abi_layout       # noqa: E402
 import check_portable   # noqa: E402
 import check_imports    # noqa: E402
+import check_ne         # noqa: E402
 
 failed = 0
 
@@ -35,6 +37,35 @@ def expect(cond, what):
 def quiet_check(args):
     with contextlib.redirect_stdout(io.StringIO()):
         return check_imports.check(args)
+
+
+def make_ne(fixups=((2, 0, 2, 2, 0),), chain=0xFFFF, entry_seg=1, expver=0x400, **_):
+    """A two-segment NE module importing KERNEL: segment 1 (16 bytes of code,
+    its fixups, the word at offset 2 = `chain`), segment 2 (16 bytes of data),
+    one movable entry point into `entry_seg`."""
+    import struct
+    mods = [b"KERNEL"]
+    segtab, modtab = 0x40, 0x40 + 16
+    imp = b"\x00" + b"".join(bytes([len(m)]) + m for m in mods)
+    imptab = modtab + 2 * len(mods)
+    ent = bytes([1, 0xFF, 0x01, 0xCD, 0x3F, entry_seg, 0, 0, 0])   # one movable entry, then end
+    enttab = imptab + len(imp)
+    code = bytearray(16)
+    struct.pack_into("<H", code, 2, chain)
+    rel = struct.pack("<H", len(fixups)) + b"".join(struct.pack("<BBHHH", *f) for f in fixups)
+    pos1 = (0x40 + enttab + len(ent) + 15) & ~15
+    pos2 = (pos1 + len(code) + len(rel) + 15) & ~15
+    hdr = b"NE" + struct.pack("<BBHHIHHHHIIHHHHHHHHIHHHBBHHHH", 5, 10, enttab, len(ent), 0, 0x8301, 2, 0x400, 0,
+                              0x00010000, 0, 2, len(mods), 0, segtab, enttab, enttab, modtab, imptab, 0, 1, 4,
+                              0, 2, 8, 0, 0, 0, expver)
+    segs = struct.pack("<HHHH", pos1 >> 4, 16, 0x0170, 16) + struct.pack("<HHHH", pos2 >> 4, 16, 0x0071, 16)
+    mz = bytearray(0x40)
+    mz[:2] = b"MZ"
+    struct.pack_into("<I", mz, 0x3C, 0x40)
+    out = bytearray(mz + hdr + segs + struct.pack("<H", 1) + imp + ent)
+    out += bytes(pos1 - len(out)) + code + rel
+    out += bytes(pos2 - len(out)) + bytes(16)
+    return bytes(out)
 
 
 def portable_findings(tmp, rel, code):
@@ -200,6 +231,34 @@ with tempfile.TemporaryDirectory() as td:
             expect("T@0" in check_imports.PE(dll).exports(), "exports of t.dll")
     else:
         print("test_gen_tools: MinGW not found, check_imports PE tests skipped")
+
+    # check_ne on synthetic NE modules: one clean, then one defect each.
+    def ne_problems(name, **kw):
+        p = tmp / f"{name}.drv"
+        p.write_bytes(make_ne(**kw))
+        return check_ne.NE(p).problems(0x400)
+
+    clean = ne_problems("clean")
+    expect(clean == [], f"clean NE module reported: {clean}")
+    probs = ne_problems("dangling", fixups=[(2, 0, 2, 3, 0)])           # SEGMENT -> seg 3 of 2
+    expect(len(probs) == 1 and "target segment 3 is not in the segment table" in probs[0],
+           f"dangling segment fixup: {probs}")
+    probs = ne_problems("badmod", fixups=[(3, 1, 2, 2, 5)])             # FAR_ADDR -> module 2 of 1
+    expect(len(probs) == 1 and "module index 2" in probs[0], f"module index: {probs}")
+    probs = ne_problems("loop", fixups=[(2, 0, 2, 2, 0)], chain=0x0002)
+    expect(len(probs) == 1 and "loops" in probs[0], f"looping chain: {probs}")
+    probs = ne_problems("leaves", fixups=[(2, 0, 2, 2, 0)], chain=0x0100)
+    expect(len(probs) == 1 and "leaves the segment" in probs[0], f"chain off the segment: {probs}")
+    probs = ne_problems("additive", fixups=[(2, 4, 2, 2, 0)], chain=0x1234)   # additive: no chain
+    expect(probs == [], f"additive fixup followed as a chain: {probs}")
+    probs = ne_problems("entry", entry_seg=5)
+    expect(len(probs) == 1 and "entry @1: segment 5" in probs[0], f"entry into missing segment: {probs}")
+    probs = ne_problems("expver", expver=0x30A)
+    expect(len(probs) == 1 and "expected Windows version 3.10" in probs[0], f"expver: {probs}")
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc_bad = check_ne.check([str(tmp / "dangling.drv")])
+        rc_ok = check_ne.check([str(tmp / "clean.drv"), "--min-expver", "4.0"])
+    expect(rc_bad == 1 and rc_ok == 0, f"check_ne.check exit codes {rc_bad}, {rc_ok}")
 
 if failed:
     print(f"test_gen_tools: {failed} failure(s)")

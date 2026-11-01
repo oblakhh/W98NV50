@@ -8,3 +8,21 @@ calls the VxD for allocation, mode set and fence waits.
 
 Start by building vmdisp9x unchanged with the installed Open Watcom as the
 toolchain check (CLAUDE.md direction 19), then copy its makefile here.
+
+Before writing code here, read docs/toolchain.md "16-bit NE fixups" and
+"16-bit driver logging" (2026-11-01):
+
+- vmdisp9x's 16-bit drivers built with our Open Watcom 2.0 do not load:
+  `extern char __based(__segname("_TEXT")) *pText` in its init.c leaves a
+  fixup into a segment the NE table does not have, and KERNEL refuses the
+  module before DriverInit (BOOTLOG.TXT: `LoadFail = ... Failure code is
+  0000`). Do not copy that idiom; take the code selector from a far
+  function pointer. The makefile must run `tools/gen/check_ne.py check
+  --min-expver 4.0` on nv50.drv after fixlink; `make watcom-check` keeps
+  the toolchain fact under test.
+- Debug output goes to port 0xE9 (QEMU debugcon, `~/win98/debugcon.log`),
+  which works from ring-3 16-bit code in the System VM; the VxD logs to
+  COM1. If the DRV logs nothing at all, read BOOTLOG.TXT first: in 16
+  colours Windows loads vga.drv instead of ours, and a refused module never
+  runs a single line (docs/SETUP.md "Boot log every boot").
+

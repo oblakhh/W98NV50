@@ -222,5 +222,30 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   ref/vmdisp9x @ 767761d) fails on the GTS 250 in the passthrough VM where
   VBEMP works on the same VBE BIOS: only 4/8/16 bpp offered, VGA fallback,
   "adapter type is incorrect" after choosing 16 bpp 1024x768
-  (docs/toolchain.md). Open, first item for phase 2.
+  (docs/toolchain.md). ~~Open, first item for phase 2.~~ Resolved the same
+  day: not the card. The Open Watcom 2.0 build of vesamini.drv has a fixup
+  into a segment missing from its segment table, so KERNEL refuses the
+  module before DriverInit runs (BOOTLOG.TXT `LoadFail = vesamini.drv
+  Failure code is 0000`; docs/toolchain.md "16-bit NE fixups").
+- 2026-11-01, **vmdisp9x's vesamini works on the GTS 250** once that one
+  fixup is retargeted (debug build, VxD log on COM1, DRV log on port 0xE9):
+  the VxD finds VBE 3.0 with 27 LFB modes (8/16/32 bpp, 320x200 to
+  1600x1200, LFB at guest-physical 0xFB000000) and maps the 14 MB the BIOS reports as
+  TotalMemory (as in ref/dumps/2026-11-01-vbe-modes.txt; the "real_memory=32 MB"
+  in its log is vesamini's own VRAMLimit). The 16-bit desktop at boot runs on
+  VBE 0x112 (640x480x32; vesamini always programs a 32-bpp VBE mode and
+  shows other depths through its converted system-memory shadow, pitch 1280),
+  1024x768x32 switches without a restart (VBE 0x118, pitch 4096), MTRR
+  write-combining over the LFB. Verified on the monitor through the webcam
+  and in both logs. So the card's VBE BIOS works as a fallback modesetter
+  for a vmdisp9x-style driver; verified: 32-bpp VBE modes at 640x480 and
+  1024x768 (8/16-bpp VBE modes not exercised: vesamini prefers 32 bpp, and
+  this BIOS has a 32-bpp mode at every resolution it lists).
+  Open: with vesamini active the guest never finishes shutting down. The
+  DRV's `Disable` runs (0xE9 log), then the screen stays black, the VxD's
+  System_Exit handler never logs, VMM keeps running (EIP moving in VMM code,
+  `info registers`), no ACPI power-off after 4 minutes. Shutdowns with
+  vga.drv or VBEMP active power off. Not diagnosed (vmdisp9x's code, not
+  ours), but our VxD/DRV need the same return to VGA at shutdown, so test
+  shutdown early.
 
