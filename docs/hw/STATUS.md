@@ -300,4 +300,20 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   nv50_core_init (BAR3 VM over instmem) it should not, yet VBEMP's
   repaints after nvblit looked right. To check with REG_PEEK/BAR reads;
   nv50.drv uses BAR1 (GET_INFO bar1_lin), the proven path.
+- 2026-11-01, **nv50.drv (D1, unaccelerated) runs the Win98 desktop on the
+  GTS 250**: installed from drv16/nv50.inf (matched by PCI id, no "closer
+  match" question), nv50core.vxd loads at boot as the display's minivdd
+  (control messages 0x1B, 0x22, 0x02, 0x03, ...), DriverInit gets GET_INFO
+  through the PM API, 27 VBE modes through DPMI, the framebuffer selector
+  over BAR1 (DPMI-built: 1077, base 80038000, limit 0075ffff), VBE mode
+  0x118 for 1024x768x32, the DIB engine draws everything. Display
+  Properties: "EV2436W on NVIDIA GeForce GTS 250 (nvlegacy)", 16/256/16-bit/
+  32-bit offered; switch without restart to 800x600x16 (VBE 0x114, pitch
+  1600) and back, both through ReEnable. **Shutdown powers off** (DRV
+  Disable, then the VxD's System_Exit 0x05 and System_Exit2 0x25), unlike
+  vesamini. First attempt: exception 0D in the DIB engine at its first
+  drawing, with the framebuffer selector made by KERNEL's AllocSelector(0)
+  + SetSelectorLimit (limit above 1 MB); DPMI 0000h/0007h/0008h fixed it.
+  Snapshot `nv50-d1`. Not yet tried: 8 bpp, other resolutions, DOS box,
+  restart cycles.
 

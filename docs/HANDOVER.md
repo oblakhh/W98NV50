@@ -21,9 +21,12 @@ Phases 0 and 1 passed (`docs/hw/STATUS.md`); phase 2 is under way on the
   our build); our own `nv50core.vxd` (V1: loads, maps the card, GET_INFO;
   V2: engines, channels, BOs, fences); **first milestone reached: our 2D
   fills and blit on the VBEMP desktop** (`tools/win98/nvblit`).
-- **Next:** `drv16/README.md` "Plan" (nv50.drv D1-D4), with the VxD
-  additions it needs (device id 0x4E35, PM API entry for 16-bit callers,
-  loading at boot). Then IRQ via VPICD.
+- **nv50.drv (D1, unaccelerated) runs the desktop** on our VxD (loaded at
+  boot as the minivdd, PM API id 0x4E35), VBE through DPMI, DIB engine
+  drawing; live mode switches and shutdown work. Snapshot `nv50-d1`.
+- **Next:** finish D1's checks (8 bpp, all resolutions, DOS box), then D2/D3
+  (GDI channel and accelerated BitBlt), `drv16/README.md` "Plan"; IRQ via
+  VPICD; the BAR3 VBE-alias question (docs/hw/questions.md).
 - **Upstream bugs** we find go to `issues/` (gitignored) for the owner.
 
 Sections 1-6 below describe the state at the original handover and the

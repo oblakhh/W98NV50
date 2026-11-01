@@ -192,14 +192,56 @@ WORD   ScreenSelector = 0;          /* over the BAR1 mapping: VRAM 0, the VBE sc
 
 /* A selector for the framebuffer: base = the VxD's linear mapping of BAR1
  * (ring-3 readable in every process), limit = what the largest VBE mode
- * needs, rounded to 64 KiB. */
+ * needs, rounded to 64 KiB. DPMI 0000h/0007h/0008h, not KERNEL's
+ * AllocSelector(0) + SetSelectorLimit: the limit is above 1 MB, which
+ * needs a page-granular descriptor, and DPMI's set-limit makes one (the
+ * KERNEL route gave the DIB engine a selector it faulted on, exception 0D
+ * at the first drawing, 2026-11-01). Statics for the inline assembly. */
+static WORD  dpmi_sel;
+static DWORD dpmi_base, dpmi_limit;
+static WORD  dpmi_fail;
+
 static WORD make_fb_selector(DWORD linear, DWORD bytes)
 {
-    UINT sel = AllocSelector(0);
-    if (!sel) return 0;
-    SetSelectorBase(sel, linear);
-    SetSelectorLimit(sel, bytes - 1);
-    return (WORD)sel;
+    dpmi_base = linear;
+    dpmi_limit = bytes - 1;          /* bytes is a multiple of 64 KiB: low 12 bits all ones */
+    dpmi_sel = 0;
+    dpmi_fail = 0;
+    _asm {
+        push    bx
+        push    cx
+        push    dx
+        mov     ax, 0000h           ; allocate one LDT descriptor (data, r/w, present)
+        mov     cx, 1
+        int     31h
+        jc      failed
+        mov     dpmi_sel, ax
+        mov     bx, ax
+        mov     ax, 0007h           ; set segment base
+        mov     cx, word ptr dpmi_base+2
+        mov     dx, word ptr dpmi_base
+        int     31h
+        jc      failed
+        mov     ax, 0008h           ; set segment limit
+        mov     bx, dpmi_sel
+        mov     cx, word ptr dpmi_limit+2
+        mov     dx, word ptr dpmi_limit
+        int     31h
+        jnc     done
+    failed:
+        mov     dpmi_fail, 1
+    done:
+        pop     dx
+        pop     cx
+        pop     bx
+    }
+    if (dpmi_fail) {
+        dbg_printf( "make_fb_selector: DPMI failed (selector %x)\n", dpmi_sel );
+        return 0;
+    }
+    dbg_printf( "make_fb_selector: %x base %lx limit %lx (asked %lx)\n", dpmi_sel, GetSelectorBase( dpmi_sel ),
+                GetSelectorLimit( dpmi_sel ), dpmi_limit );
+    return dpmi_sel;
 }
 
 /* This is a standard DLL entry point. Note that DS is already set

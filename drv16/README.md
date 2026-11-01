@@ -39,10 +39,26 @@ sources and can be forked.
 | Step | What | Done when |
 | --- | --- | --- |
 | D0 | VxD: device id 0x4E35 (free in RBIL table 02642), PM API entry (`DDB_PM_API_Proc`) taking the api.h codes from 16-bit callers | **done 2026-11-01**: `tools/win98/pm16test` gets GET_INFO and REG_PEEK through INT 2Fh AX=1684h (STATUS.md) |
-| D1 | VxD loads at boot as the display class's `minivdd`; nv50.drv unaccelerated: DriverInit, Enable/Disable/ReEnable, ValidateMode, VBE modes (4F00/4F01/4F02 with LFB) via the VxD or DPMI INT 10h, framebuffer selector, palette (8 bpp), DIBENG for all drawing, INF | desktop at 640x480..1600x1200 in 8/16/32 bpp, mode switches without restart, DOS box and shutdown work |
+| D1 | **runs 2026-11-01** (STATUS.md; 8 bpp, all resolutions, DOS box still to check). VxD loads at boot as the display class's `minivdd`; nv50.drv unaccelerated: DriverInit, Enable/Disable/ReEnable, ValidateMode, VBE modes (4F00/4F01/4F02 with LFB) via the VxD or DPMI INT 10h, framebuffer selector, palette (8 bpp), DIBENG for all drawing, INF | desktop at 640x480..1600x1200 in 8/16/32 bpp, mode switches without restart, DOS box and shutdown work |
 | D2 | GDI channel: the DRV opens a channel through the VxD, writes the pushbuffer through a flat selector, fence before DIBENG touches the framebuffer (busy flag) | a 16-bit fill reaches the screen |
 | D3 | Accelerated BitBlt (solid/pattern fills, screen-to-screen copies), then text/stretch | desktop visibly faster; stress (windows dragged, menus) clean |
 | D4 | Phase-2 exit: stable accelerated desktop in all modes, hours of use | STATUS.md gate |
 
 Shutdown must be tested from D1 on: with vmdisp9x's vesamini the guest
 never finished shutting down on this card (docs/hw/STATUS.md).
+
+## Trying a build in the VM
+
+    make -C vxd && make -C drv16
+    # VM off: D:\NV50 holds the INF, the DRV and the VxD
+    mcopy -o -i ~/win98/transfer.img@@1M drv16/nv50.inf ::/NV50/NV50.INF
+    mcopy -o -i ~/win98/transfer.img@@1M build/win98/drv16/nv50.drv ::/NV50/NV50.DRV
+    mcopy -o -i ~/win98/transfer.img@@1M build/win98/vxd/nv50core.vxd ::/NV50/NV50CORE.VXD
+    qemu-img snapshot -a p2-base ~/win98/win98.qcow2   # VBEMP desktop
+    tools/vm/run-win98.sh &                            # wait for the desktop
+    tools/vm/install-display.sh 'd:\nv50'              # Have Disk, restart
+
+The DRV logs to `~/win98/debugcon.log` (port 0xE9), the VxD to
+`~/win98/serial.log`. A DRV that faults at boot leaves Windows unusable:
+revert to `p2-base` and reinstall rather than repairing in place.
+
