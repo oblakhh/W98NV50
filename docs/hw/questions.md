@@ -3,7 +3,7 @@
 Carried over from the design doc. Move an item to STATUS.md once it is
 answered on the real card.
 
-- [ ] Which VBE modes does the GTS 250 BIOS list (320x240, 512x384, 8 bpp)? → phase 0, from the passthrough VM where SeaBIOS runs the card's option ROM: docs/HANDOVER.md §4.5 (there is no `nv50tool vbe-modes`)
+- [x] Which VBE modes does the GTS 250 BIOS list (320x240, 512x384, 8 bpp)? → answered 2026-11-01 (STATUS.md): 320x240 yes at 8/16/32 bpp (0x134-0x136), 512x384 no, 8 bpp yes (paletted 320x200 up to 1600x1200); no 15 bpp or 24 bpp modes
 - [ ] Do VGA DAC writes (0x3C8/0x3C9) change the LUT in VBE direct-colour modes?
 - [ ] Boot clocks and fan duty left by the VBIOS; temperature under 3D load without driver fan control (`nvbios` perf table, `nva` PDAEMON/therm registers)
 - [ ] NV50_2D colour key: do `COLOR_KEY_ENABLE/FORMAT/COLOR_KEY` match DirectDraw source keying? Destination keying?

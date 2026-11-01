@@ -1,0 +1,76 @@
+SeaBIOS (version 1.17.0-debian-1.17.0-1ubuntu1)
+BUILD: gcc: (Ubuntu 15.2.0-15ubuntu1) 15.2.0 binutils: (GNU Binutils for Ubuntu) 2.46
+No Xen hypervisor found.
+Running on QEMU (i440fx)
+physbits: signature="GenuineIntel", pae=yes, lm=yes, phys-bits=40, valid=no
+cpuid 0x40000000: eax 40000001, signature 'KVMKVMKVM'
+Running on KVM
+Found QEMU fw_cfg
+QEMU fw_cfg DMA interface supported
+qemu/e820: addr 0x00000000feffc000 len 0x0000000000004000 [reserved]
+qemu/e820: addr 0x0000000000000000 len 0x0000000008000000 [RAM]
+Relocating init from 0x000d6220 to 0x06febfc0 (size 81824)
+Moving pm_base to 0x600
+kvmclock: at 0xe98e0 (msr 0x4b564d01)
+kvmclock: stable tsc, 3202 MHz
+CPU Mhz=3202 (kvmclock)
+=== PCI bus & bridge init ===
+PCI: pci_bios_init_bus_rec bus = 0x0
+=== PCI device probing ===
+Found 5 PCI devices (max PCI bus is 00)
+=== PCI new allocation pass #1 ===
+PCI: check devices
+=== PCI new allocation pass #2 ===
+PCI: IO: c000 - c08f
+PCI: 32: 0000000080000000 - 00000000fec00000
+PCI: map device bdf=00:02.0  bar 5, addr 0000c000, size 00000080 [io]
+PCI: map device bdf=00:01.1  bar 4, addr 0000c080, size 00000010 [io]
+PCI: map device bdf=00:02.0  bar 3, addr fa000000, size 02000000 [mem]
+PCI: map device bdf=00:02.0  bar 0, addr fc000000, size 01000000 [mem]
+PCI: map device bdf=00:02.0  bar 6, addr fd000000, size 00010000 [mem]
+PCI: map device bdf=00:02.0  bar 1, addr e0000000, size 10000000 [prefmem]
+PCI: init bdf=00:00.0 id=8086:1237
+PCI: init bdf=00:01.0 id=8086:7000
+PIIX3/PIIX4 init: elcr=00 0c
+PCI: init bdf=00:01.1 id=8086:7010
+PCI: init bdf=00:01.3 id=8086:7113
+PCI: init bdf=00:02.0 id=10de:0615
+PCI: Using 00:02.0 for primary VGA
+Found 1 cpu(s) max supported 1 cpu(s)
+Copying PIR from 0x06fffd40 to 0x000f5540
+Copying MPTABLE from 0x00006de4/6fe2f70 to 0x000f5460
+Copying SMBIOS from 0x00006de4 to 0x000f52b0
+table(50434146)=0x07fe21c0 (via rsdt)
+ACPI: parse DSDT at 0x07fe0040 (len 8576)
+Scan for VGA option rom
+Running option rom at c000:0003
+Turning on vga text mode console
+SeaBIOS (version 1.17.0-debian-1.17.0-1ubuntu1)
+ATA controller 1 at 1f0/3f4/0 (irq 14 dev 9)
+ATA controller 2 at 170/374/0 (irq 15 dev 9)
+Searching bootorder for: HALT
+Found 0 lpt ports
+Found 1 serial ports
+PS2 keyboard initialized
+DVD/CD [ata1-0: QEMU DVD-ROM ATAPI-4 DVD/CD]
+Searching bootorder for: /pci@i0cf8/*@1,1/drive@1/disk@0
+Searching bios-geometry for: /pci@i0cf8/*@1,1/drive@1/disk@0
+All threads complete.
+Scan for option roms
+Searching bootorder for: /rom@genroms/kvmvapic.bin
+Searching bootorder for: HALT
+Running option rom at cd80:0003
+Space available for UMB: d0000-e9000, f4dc0-f51e0
+Returned 16646144 bytes of ZoneHigh
+e820 map has 7 items:
+  0: 0000000000000000 - 000000000009fc00 = 1 RAM
+  1: 000000000009fc00 - 00000000000a0000 = 2 RESERVED
+  2: 00000000000f0000 - 0000000000100000 = 2 RESERVED
+  3: 0000000000100000 - 0000000007fe0000 = 1 RAM
+  4: 0000000007fe0000 - 0000000008000000 = 2 RESERVED
+  5: 00000000feffc000 - 00000000ff000000 = 2 RESERVED
+  6: 00000000fffc0000 - 0000000100000000 = 2 RESERVED
+enter handle_19:
+  NULL
+Booting from DVD/CD...
+Booting from 0000:7c00

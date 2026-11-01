@@ -5,7 +5,7 @@ criterion in DESIGN.md is met and the evidence is linked here.
 
 | Date | Phase | Gate | Evidence | Passed by |
 | --- | --- | --- | --- | --- |
-| — | 0 | VBE mode list and nouveau MMIO dumps in `ref/dumps/`; `nv50tool info` reads BOOT0 over VFIO | — | — |
+| 2026-11-01 | 0 | VBE mode list and nouveau MMIO dumps in `ref/dumps/`; `nv50tool info` reads BOOT0 over VFIO | `ref/dumps/2026-11-01-vbe-modes.txt`; `ref/dumps/2026-11-01-after-modeset.txt`, `-after-3d.txt`; `nv50tool info` and the facts below | the owner, on the rig |
 
 ## Hardware facts established so far
 
@@ -118,3 +118,44 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   `~/nvlegacy-traces/2026-11-01-vbe-warm-hang.seabios.log`. Untested
   hypothesis: a second POST of a warm card hangs; next test is a cold card
   (host reboot with the vfio-pci override, so nothing POSTs it first).
+  **Superseded by the iGPU VGA I/O finding below: warm or cold does not
+  matter.**
+- 2026-11-01, host (not the card): **Ubuntu 26.04's driverctl 0.115-2build1
+  installs its udev rule and unit at `/` instead of under /usr/lib**
+  (`dpkg -L driverctl`: `/rules.d/05-driverctl.rules`, `/driverctl@.service`,
+  `/vfio_name`), so a saved override (`/etc/driverctl.d/pci-0000:01:00.0` =
+  vfio-pci) is not applied at boot: after a reboot nouveau bound the card
+  again (12:02:53). Even when the hook works it runs from the udev event
+  after module autoload, so it cannot keep nouveau from touching the card
+  first. The udev rule giving /dev/vfio/2 to the user works but systemd-udevd
+  warns that device ownership by a non-system user is deprecated.
+- 2026-11-01, `nv50tool info` after a host boot in which nothing loaded a
+  driver for the card: **the UEFI firmware does not POST the GTS 250** (the
+  ROM has only a legacy x86 image): VRAM size reads 0 (0x10020c = 0), PTIMER
+  0 and stopped, PMC_ENABLE `40030000`, PFB 0x100200-0x10020c all 0. `info`
+  still exits 0 in that state. The VM's option ROM run afterwards (which
+  crashed in its display part, see next item) left PFB exactly as nouveau
+  sets it (`01001000`, `01559000`, `40000000`), PTIMER running, PMC_ENABLE
+  `c0110111`.
+- 2026-11-01, **cause of the option-ROM failures in the VM: the host iGPU
+  decodes the VM's VGA I/O.** With the iGPU (00:02.0, i915) at PCI COMMAND
+  `0407` (I/O decode on), sampled with lspci during a VM run: iGPU `I/O+`
+  throughout, GTS 250 `I/O+ Mem+`, root port 00:01.0 BridgeCtl `VGA+`. i915
+  reports "decodes=none" to the VGA arbiter, so the arbiter never turns the
+  iGPU's I/O off, and per i915's own comment (display/intel_vga.c:133) the
+  iGPU takes any VGA I/O access while its I/O decode is on. The NVIDIA ROM
+  then reads Intel values from 0x3c0-0x3df: it looped (warm card, monitor
+  attached) or ran off into empty memory (cold card; warm card without
+  monitor; KVM "emulation failure" at EIP 0xa0000 / 0x9ffff), never
+  returning to SeaBIOS. With `setpci -s 00:02.0 COMMAND=0406` (I/O decode
+  off, everything else unchanged; host desktop unaffected) the same ROM, on
+  a warm card, finished and GRUB printed the mode list 12 s after start.
+  `tools/vm/igpu-vga.sh` now does this around every VM run.
+- 2026-11-01, **VBE mode list** (`ref/dumps/2026-11-01-vbe-modes.txt`, GRUB
+  `videoinfo` in the passthrough VM, our ROM dump as romfile): VBE 3.0, OEM
+  software rev 98.146 (= 0x62.0x92), total memory 14336 KiB as reported by
+  VBE. 30 modes: 8 bpp paletted 320x200 (0x130), 320x240 (0x134), 320x400
+  (0x131), 640x400, 640x480, 800x600, 1024x768, 1280x1024, 1600x1200; 4 bpp
+  planar 800x600, 1024x768, 1280x1024; 16 bpp 5:6:5 and 32 bpp 8:8:8:8 at
+  320x200, 320x240, 320x400, 640x400, 640x480, 800x600, 1024x768,
+  1280x1024, 1600x1200. No 512x384, no 15 bpp (5:5:5), no 24 bpp packed.

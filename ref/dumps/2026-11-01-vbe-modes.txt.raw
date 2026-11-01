@@ -1,0 +1,38 @@
+[H[J[1;1Hnvlegacy: videoinfo begin
+List of supported video modes:
+Legend: mask/position=red/green/blue/reserved
+Adapter `VESA BIOS Extension Video Driver':
+  VBE info:   version: 3.0  OEM software rev: 98.146
+              total memory: 14336 KiB
+  0x100  640 x  400 x  8 ( 640)  Paletted 
+  0x101  640 x  480 x  8 ( 640)  Paletted 
+  0x102  800 x  600 x  4 ( 100)  Paletted Planar 
+  0x103  800 x  600 x  8 ( 800)  Paletted 
+  0x104 1024 x  768 x  4 ( 128)  Paletted Planar 
+  0x105 1024 x  768 x  8 (1024)  Paletted 
+  0x106 1280 x 1024 x  4 ( 160)  Paletted Planar 
+  0x107 1280 x 1024 x  8 (1280)  Paletted 
+  0x10e  320 x  200 x 16 ( 640)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x10f  320 x  200 x 32 (1280)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x111  640 x  480 x 16 (1280)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x112  640 x  480 x 32 (2560)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x114  800 x  600 x 16 (1600)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x115  800 x  600 x 32 (3200)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x117 1024 x  768 x 16 (2048)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x118 1024 x  768 x 32 (4096)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x11a 1280 x 1024 x 16 (2560)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x11b 1280 x 1024 x 32 (5120)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x130  320 x  200 x  8 ( 320)  Paletted 
+  0x131  320 x  400 x  8 ( 320)  Paletted 
+  0x132  320 x  400 x 16 ( 640)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x133  320 x  400 x 32 (1280)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x134  320 x  240 x  8 ( 320)  Paletted 
+  0x135  320 x  240 x 16 ( 640)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x136  320 x  240 x 32 (1280)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x13d  640 x  400 x 16 (1280)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x13e  640 x  400 x 32 (2560)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+  0x145 1600 x 1200 x  8 (1600)  Paletted 
+  0x146 1600 x 1200 x 16 (3200)  Direct color, mask: 5/6/5/0  pos: 11/5/0/0
+  0x14a 1600 x 1200 x 32 (6400)  Direct color, mask: 8/8/8/8  pos: 16/8/0/24
+nvlegacy: videoinfo end
+

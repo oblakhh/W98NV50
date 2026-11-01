@@ -8,9 +8,12 @@ if they disagree with code, the code is wrong until a human says otherwise.
 
 ## Current phase
 
-**Phase 0: setup and reconnaissance.** Exit criterion: VBE mode list and
-MMIO register dumps under nouveau captured into `ref/dumps/`, and
-`tools/linux/nv50tool info` reads the chipset id from the card over VFIO.
+**Phase 1: GPU core in Linux user space via VFIO** (page tables, channels,
+PGRAPH init, fences). Exit criterion: 2D blits on screen, 1 h stress clean
+(what counts as "on screen" under VFIO is open: HANDOVER.md §9.4). Phase 0
+passed 2026-11-01 (`docs/hw/STATUS.md`). Start at HANDOVER.md §5.1: compare
+nouveau's trace (`ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz`) with our
+golden traces before our init runs on the card.
 
 Phase gates and exit criteria are in the "Phased plan" section of DESIGN.md.
 Do not start a phase's work before the previous gate is recorded as passed in
