@@ -373,4 +373,14 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   previous boot's state (vfio does not reset the core) and opens the
   channel; the two boots with the 32-bit fix passed the self-test (the
   earlier failures were the IB_EMPTY bug above, not the restart).
+- 2026-11-02, D3 at every depth: live switches 32 -> 16 -> 8 -> 32 bpp at
+  1024x768 (VBE 0x117, 0x105, 0x118); the self-test passes in each
+  (`accel: self-test 1024x768x16: ok`, `...x8: ok`) and the desktop looks
+  right. Full-screen DOS box at 8 bpp and back with the GDI channel open:
+  SwitchToBgnd waits for the GPU, RestoreDesktopMode sets VBE 0x105 again,
+  the self-test after it passes, palette right. Open (also in D1, so not
+  acceleration): back in its window, the DOS box shows its text from
+  before the full-screen part (the `ver` typed there is missing) plus a
+  stray text cursor; probably the windowed DOS box's copy of the text
+  screen, which needs mini-VDD support our VxD does not have yet.
 
