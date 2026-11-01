@@ -33,6 +33,7 @@
 #define VMM__PageAllocate         0x0053
 #define VMM__PageFree             0x0055
 #define VMM__MapPhysToLinear      0x006C
+#define VMM__SelectorMapFlat      0x006E
 
 /* _HeapAllocate flags */
 #define HEAPZEROINIT       0x00000001u
@@ -58,7 +59,7 @@
 struct vxd_ddb {
     u32 next;                 /* 0x00 VMM's list link, 0 in the file */
     u16 sdk_version;          /* 0x04 */
-    u16 device_id;            /* 0x06 VXD_ID_UNDEFINED: no services, no INT 2F API */
+    u16 device_id;            /* 0x06 needed for an INT 2Fh AX=1684h API entry; 0 = none */
     u8  major_version;        /* 0x08 */
     u8  minor_version;        /* 0x09 */
     u16 flags;                /* 0x0A VMM's, 0 */
@@ -128,6 +129,22 @@ typedef char vmm9x_dioc_size_check[sizeof(struct dioc_params) == 0x30 ? 1 : -1];
 #define ERROR_INVALID_PARAMETER  87u
 #define ERROR_INSUFFICIENT_BUFFER 122u
 
+/* ------------------------------------------------------------ client registers
+ * A V86/PM API procedure gets EBP pointing at the caller's saved registers
+ * (VMM's client register structure); results go back by changing them. */
+struct client_regs {
+    u32 edi, esi, ebp, reserved0;   /* 0x00 */
+    u32 ebx, edx, ecx, eax;         /* 0x10 */
+    u32 error, eip;                 /* 0x20 */
+    u16 cs, pad1;                   /* 0x28 */
+    u32 eflags, esp;                /* 0x2C */
+    u16 ss, pad2, es, pad3;         /* 0x34 */
+    u16 ds, pad4, fs, pad5;         /* 0x3C */
+    u16 gs, pad6;                   /* 0x44 */
+};
+typedef char vmm9x_crs_size_check[sizeof(struct client_regs) == 0x48 ? 1 : -1];
+#define CLIENT_CF 0x00000001u
+
 /* ------------------------------------------------------------ register services */
 u32 vmm_get_sys_vm_handle(void);
 #pragma aux vmm_get_sys_vm_handle = 0xCD 0x20 0x03 0x00 0x01 0x00 value [ebx] modify exact [ebx];
@@ -147,6 +164,8 @@ unsigned long long __cdecl vmm_page_allocate(u32 pages, u32 type, u32 vm, u32 al
 u32 __cdecl vmm_page_free(u32 handle, u32 flags);
 /* 0xFFFFFFFF on failure */
 u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags);
+/* linear base of a selector in that VM's GDT/LDT, 0xFFFFFFFF on failure */
+u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 flags);
 
 /* ------------------------------------------------------------ CPU */
 u32 cpu_save_flags_cli(void);

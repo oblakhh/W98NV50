@@ -23,3 +23,6 @@ be searched; numbers and layouts are interface facts, checked against:
 | other control message numbers in vmm9x.h | — | yes | not yet |
 | `DIOCParams` layout, `DIOC_OPEN` 0, `DIOC_CLOSEHANDLE` -1 | — | yes | GET_INFO/REG_PEEK buffers arrive at +0x10..+0x20 |
 | `PG_SYS`, `PAGE*` flags, `HEAPZEROINIT` | — | yes | not exercised yet |
+| `_SelectorMapFlat` 0x006E | yes | yes | pm16test's 16:16 pointers resolve |
+| client register structure (EAX at 0x1C, EFlags at 0x2C, 0x48 bytes) | — | yes | PM API results reach the 16-bit caller |
+| control messages 0x0F, 0x1D, 0x1E, 0x20, 0x21, 0x33 | — | yes (Set_Device_Focus, Create_Thread, Thread_Init, Thread_Not_Executeable, Destroy_Thread, Create_Process) | received |

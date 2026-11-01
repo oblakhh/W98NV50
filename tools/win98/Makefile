@@ -9,6 +9,7 @@ DLL_CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tab
 DLL_LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
               -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s
 OUT ?= ../../build/win98
+WATCOM ?= /opt/watcom
 
 all:
 	@echo "tools/win98: nothing to build yet (phase 2)"
@@ -61,10 +62,18 @@ $(OUT)/nvblit/nvblit.exe: nvblit/nvblit.c $(PB_DIR)/pb.c $(PB_DIR)/pb_nv50.c $(P
 	    $(LOADER_LDFLAGS) -lgdi32 -lmsvcrt -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# D0 test (drv16/README.md): a Win16 caller reaches nv50core.vxd through its
+# PM API entry (api.h "16-bit callers"). Run "nvinfo /hold" first.
+pm16test: $(OUT)/pm16test/pm16test.exe
+$(OUT)/pm16test/pm16test.exe: pm16test/pm16test.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
+	@mkdir -p $(OUT)/pm16test
+	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
+	    wcl -q -bt=windows -l=windows -3 -I../../core/include -fo=$(OUT)/pm16test/pm16test.obj -fe=$@ pm16test/pm16test.c
+	python3 -I ../gen/check_ne.py check $@
+
 # Win16 probe: port 0xE9 as nv50.drv's log channel (docs/toolchain.md
 # "16-bit driver logging"). Open Watcom; copy E9TEST.EXE to the transfer
 # disk and run it in the VM, the line lands in ~/win98/debugcon.log.
-WATCOM ?= /opt/watcom
 e9test: $(OUT)/e9test/e9test.exe
 $(OUT)/e9test/e9test.exe: e9test/e9test.c
 	@mkdir -p $(OUT)/e9test
@@ -74,6 +83,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test
 
-.PHONY: all hellodll hello-test nvinfo nvblit e9test clean
+.PHONY: all hellodll hello-test nvinfo nvblit pm16test e9test clean

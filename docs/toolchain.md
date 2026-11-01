@@ -324,6 +324,20 @@ Win98 SE (docs/hw/STATUS.md):
   (BAR0 e55c0000, BAR1 8312a000, BAR3 e6600000 in the VM), so reloading
   does not leak address space.
 
+## 16-bit inline assembly (Open Watcom 2.0 wcc)
+
+Found writing `tools/win98/pm16test` (2026-11-01):
+
+- With Watcom's default 16-bit register calling convention, function
+  parameters live in registers (DX:AX for a `u32`), and an `_asm` block
+  that names one fails with "E1156: Assembler error: 'Operand is
+  expected'", reported at the function's first line. Copy them to statics
+  (or locals the compiler keeps in memory) first.
+- `seg` (and other assembler operators) cannot be C variable names used in
+  `_asm`; same error message.
+- 32-bit registers need `-3` (or higher) and no `.386` directive inside
+  `_asm` (that is a syntax error there).
+
 ## 16-bit NE fixups
 
 **Open Watcom 2.0 (Oct 31 2026 snapshot) builds NE modules Windows 98

@@ -17,13 +17,14 @@
 #include "vxd.h"
 
 static void vxd_control(void);
+static void vxd_pm_api(void);
 
 /* Exported as ordinal 1 (vxd/Makefile: export NV50CORE_DDB.1). */
 struct vxd_ddb NV50CORE_DDB = {
-    0, DDB_SDK_VERSION_95, VXD_ID_UNDEFINED, NV50VXD_MAJOR, NV50VXD_MINOR, 0,
+    0, DDB_SDK_VERSION_95, NV50CORE_VXD_ID, NV50VXD_MAJOR, NV50VXD_MINOR, 0,
     { 'N', 'V', '5', '0', 'C', 'O', 'R', 'E' },
     UNDEFINED_INIT_ORDER,
-    (u32)vxd_control, 0, 0, 0, 0, 0, 0, 0, 0,
+    (u32)vxd_control, 0, (u32)vxd_pm_api, 0, 0, 0, 0, 0, 0,
     DDB_SIG_PREV, sizeof(struct vxd_ddb), { DDB_SIG_RSV1, DDB_SIG_RSV2, DDB_SIG_RSV3 }
 };
 
@@ -91,3 +92,50 @@ __declspec(naked) static void vxd_control(void)
         ret
     }
 }
+
+/* ------------------------------------------------------------ 16-bit PM API
+ * api.h "16-bit callers": the same requests as DeviceIoControl, with the
+ * caller's 16:16 pointers in ECX/EDX translated through its LDT. */
+static u32 far_to_linear(u32 vm, u32 farp)
+{
+    u32 base;
+    if (!farp) return 0;
+    base = vmm_selector_map_flat(vm, farp >> 16, 0);
+    return base == 0xFFFFFFFFu ? 0xFFFFFFFFu : base + (farp & 0xFFFFu);
+}
+
+void __cdecl nv50vxd_pm_api(u32 vm, struct client_regs *r)
+{
+    struct dioc_params p;
+    u32 e, in_size, out_size;
+    os_memset(&p, 0, sizeof p);
+    p.vm_handle = vm;
+    p.io_control_code = r->eax;
+    if (!vxd_ioctl_sizes(r->eax, &in_size, &out_size)) {
+        e = ERROR_NOT_SUPPORTED;
+    } else {
+        p.in_buf = in_size ? far_to_linear(vm, r->ecx) : 0;
+        p.in_size = in_size;
+        p.out_buf = out_size ? far_to_linear(vm, r->edx) : 0;
+        p.out_size = out_size;
+        if (p.in_buf == 0xFFFFFFFFu || p.out_buf == 0xFFFFFFFFu) e = ERROR_INVALID_PARAMETER;
+        else e = vxd_ioctl(&vxd, &p);
+    }
+    r->eax = e;
+    if (e) r->eflags |= CLIENT_CF;
+    else r->eflags &= ~CLIENT_CF;
+}
+
+/* VMM calls the PM API procedure with EBX = VM handle, EBP = client
+ * registers. */
+__declspec(naked) static void vxd_pm_api(void)
+{
+    _asm {
+        push    ebp
+        push    ebx
+        call    nv50vxd_pm_api
+        add     esp, 8
+        ret
+    }
+}
+

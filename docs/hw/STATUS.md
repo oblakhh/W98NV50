@@ -277,4 +277,14 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   kicks from clients are possible. Caveat for screen tests: a console
   tool's own window is repainted over the drawing when it closes; run them
   with `start /m`.
+- 2026-11-01, **D0: 16-bit callers reach nv50core.vxd** (drv16/README.md):
+  with the VxD held loaded by `nvinfo /hold`, the Win16 program
+  `tools/win98/pm16test` gets the PM API entry 003b:03e2 from INT 2Fh
+  AX=1684h BX=4E35h (the device id now in the DDB) and calls GET_INFO and
+  REG_PEEK(0) with 16:16 pointers (EAX = code, ECX/EDX = in/out): api 2,
+  NV92, boot0 092a80a2, 1024 MB, BAR1 linear 831cb000 (the linear address
+  differs per boot: 8312a000 in the earlier boot), PMC_BOOT_0 092a80a2.
+  The VxD translates the pointers with _SelectorMapFlat. Control messages
+  seen besides 0x1B/0x23/0x1C: 0x0F, 0x1D, 0x1E, 0x20, 0x21, 0x33 (thread
+  and process notifications, numbers as in vxd/vmm9x.h's table).
 

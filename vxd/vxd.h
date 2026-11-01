@@ -23,4 +23,8 @@ struct vxd_state {
  * code (the caller's GetLastError). */
 u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p);
 
+/* The in/out struct sizes of an api.h code, for callers that pass bare
+ * pointers (the 16-bit PM API). NV_FALSE for codes the VxD does not serve. */
+nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size);
+
 #endif

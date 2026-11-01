@@ -40,3 +40,9 @@ __declspec(naked) u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 fl
     (void)phys; (void)bytes; (void)flags;
     VMM_JMP(VMM__MapPhysToLinear)
 }
+
+__declspec(naked) u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 flags)
+{
+    (void)vm; (void)selector; (void)flags;
+    VMM_JMP(VMM__SelectorMapFlat)
+}

@@ -155,3 +155,23 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return ERROR_NOT_SUPPORTED;
     }
 }
+
+nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
+{
+    u32 i = 0, o = 0;
+    switch (code) {
+    case NV50_IOCTL_GET_INFO:     o = sizeof(struct nv50_info); break;
+    case NV50_IOCTL_REG_PEEK:     i = sizeof(struct nv50_reg_in); o = sizeof(struct nv50_reg_out); break;
+    case NV50_IOCTL_BO_ALLOC:     i = sizeof(struct nv50_bo_alloc_in); o = sizeof(struct nv50_bo_alloc_out); break;
+    case NV50_IOCTL_BO_FREE:      i = sizeof(struct nv50_bo_free_in); break;
+    case NV50_IOCTL_CHAN_CREATE:  i = sizeof(struct nv50_chan_create_in); o = sizeof(struct nv50_chan_create_out); break;
+    case NV50_IOCTL_CHAN_DESTROY: i = sizeof(struct nv50_chan_destroy_in); break;
+    case NV50_IOCTL_SUBMIT:       i = sizeof(struct nv50_submit_in); o = sizeof(struct nv50_submit_out); break;
+    case NV50_IOCTL_FENCE_WAIT:   i = sizeof(struct nv50_fence_wait_in); o = sizeof(struct nv50_fence_wait_out); break;
+    default: return NV_FALSE;
+    }
+    *in_size = i;
+    *out_size = o;
+    return NV_TRUE;
+}
+

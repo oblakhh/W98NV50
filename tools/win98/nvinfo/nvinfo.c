@@ -5,7 +5,8 @@
  * The VxD is loaded dynamically from this program's own directory
  * (CreateFile("\\\\.\\<dir>\\NV50CORE.VXD")); FILE_FLAG_DELETE_ON_CLOSE
  * makes VXDLDR unload it again when the handle closes, so a new build can
- * be tried without rebooting. Output goes to the console and to NVINFO.TXT
+ * be tried without rebooting ("nvinfo /hold" keeps it loaded for 60 s,
+ * for 16-bit tests; no dialog, so keystrokes sent to the VM go elsewhere). Output goes to the console and to NVINFO.TXT
  * next to the program (the transfer disk: read it on the host with mtools).
  *
  * CRT-free like tools/win98/hello/loader.c: KERNEL32 and USER32 only.
@@ -89,6 +90,10 @@ void __stdcall start(void)
         if (e) wsprintfA(buf, "REG_PEEK %06lx %s: error %lu\r\n", regs[i].off, regs[i].what, e);
         else wsprintfA(buf, "REG_PEEK %06lx %s = %08lx\r\n", regs[i].off, regs[i].what, v);
         say(buf);
+    }
+    if (lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "/hold") == 0) {
+        say("nvinfo: /hold: the VxD stays loaded for 60 s\r\n");
+        Sleep(60000);
     }
     wsprintfA(buf, "nvinfo: CloseHandle %s\r\n", CloseHandle(h) ? "ok" : "FAILED");
     say(buf);

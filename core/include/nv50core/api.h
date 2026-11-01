@@ -37,6 +37,18 @@
 #define NV50CORE_API_VERSION   2u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
+/* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
+ * of DeviceIoControl: INT 2Fh with AX = 1684h, BX = NV50CORE_VXD_ID returns
+ * it in ES:DI (0:0 when the VxD is not loaded). Far-call it with
+ *   EAX = NV50_IOCTL_* code
+ *   ECX = 16:16 pointer to the code's in struct (0 if it has none)
+ *   EDX = 16:16 pointer to the code's out struct (0 if it has none)
+ * The structs are the ones below, with their api.h sizes. On return EAX is
+ * 0 or a Win32 error code (as GetLastError after DeviceIoControl), and the
+ * carry flag is set when EAX is not 0. 0x4E35 is free in RBIL's VxD id
+ * table (02642). */
+#define NV50CORE_VXD_ID        0x4E35u
+
 /* ---------------------------------------------------------------- codes */
 enum nv50_ioctl {
     NV50_IOCTL_GET_INFO      = 0x0001,
