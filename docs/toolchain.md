@@ -34,6 +34,22 @@ else `/opt/watcom`.
 
 ## vmdisp9x builds unchanged (DESIGN direction 19)
 
+**Z77 host, 2026-11-01:** same procedure with the Oct 31 2026 Watcom
+snapshot: `wmake -h` exit 0 in 1.1 s, the same two warnings (W106 in
+vxd_vesa.c, `-Wformat` in fixlink), and all eight outputs have exactly the
+byte sizes in the table below. **Run on the GTS 250 (passthrough VM):
+vesamini does not work.** Installed from vmdisp9x.inf ("VESA PCI Adapter",
+JHRobotics, vesamini.drv + vesamini.vxd; Windows first warns that the
+current VBEMP driver may be a closer match), it offers only 16/256 colours
+and 16 bit (no 32 bit, VBEMP on the same VBE BIOS offers 32 bit), boots into
+the VGA fallback, and after selecting 16 bit 1024x768 Windows reports
+"There is a problem with your display settings. The adapter type is
+incorrect, or the current settings do not work with your hardware." Not
+diagnosed yet; phase 2's drv16/vxd follow vmdisp9x's structure, so where
+vesamini's VBE path fails on the G92's VBE 3.0 BIOS (mode filtering, PM
+interface, LFB/BAR handling) is the first thing to look at, with a debug
+build's serial log (COM1 is captured to ~/win98/serial.log).
+
 Source: `ref/vmdisp9x` @ 767761d, copied to `/tmp/vmdisp9x-build/` (the ref
 is untouched). The only thing missing from the clone is its `fixlink`
 submodule (JHRobotics/fixlink @ c1fd1d2, the commit the superproject pins),

@@ -209,4 +209,18 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   VRAM and back to host memory, 0 wrong words; the GPU fetched a 23-word
   pushbuffer segment from host memory (IOVA 0x100063000) and executed it
   (64x32 fill, fence), 0 wrong pixels; no DMAR faults.
+- 2026-11-01, **Windows 98 SE on the GTS 250 through passthrough**
+  (`tools/vm/run-win98.sh`, iGPU VGA I/O off): boots on the card's VGA BIOS
+  (16-colour VGA driver first), guest restarts re-POST the card fine, VBEMP
+  (VBE miniport) runs 1024x768x32 on the card's own VBE BIOS; depths offered
+  2/16/256/16-bit/32-bit, no 24-bit, matching the VBE mode list. Windows
+  names the monitor "EV2436W" (EIZO) from the EDID read through the VBIOS
+  (VBE/DDC), although nouveau reported "DDC responded, but no EDID" for the
+  same monitor on DVI-I-1: the analog/digital DDC handling on the DVI-I
+  connector differs between the two (open, matters for native modesetting).
+- 2026-11-01, vmdisp9x's VESA driver (vesamini, built unchanged from
+  ref/vmdisp9x @ 767761d) fails on the GTS 250 in the passthrough VM where
+  VBEMP works on the same VBE BIOS: only 4/8/16 bpp offered, VGA fallback,
+  "adapter type is incorrect" after choosing 16 bpp 1024x768
+  (docs/toolchain.md). Open, first item for phase 2.
 
