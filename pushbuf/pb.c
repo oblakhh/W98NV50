@@ -17,9 +17,9 @@ static void pb_zero(void *d, u32 n) { u8 *p = (u8 *)d; while (n--) *p++ = 0; }
 #  define PB_WMB() ((void)0)
 #endif
 
-void pb_init_ptrs(struct pb *p, volatile u32 *base, gpu_addr gpu, u32 size_bytes,
-                  volatile u32 *ib, gpu_addr ib_gpu, u32 ib_entries,
-                  volatile u8 *ctrl, volatile u32 *fence, gpu_addr fence_gpu, u32 chan)
+void pb_init_ptrs(struct pb *p, volatile u32 PB_FAR *base, gpu_addr gpu, u32 size_bytes,
+                  volatile u32 PB_FAR *ib, gpu_addr ib_gpu, u32 ib_entries,
+                  volatile u8 PB_FAR *ctrl, volatile u32 PB_FAR *fence, gpu_addr fence_gpu, u32 chan)
 {
     pb_zero(p, sizeof *p);
     p->base = base;
@@ -34,10 +34,11 @@ void pb_init_ptrs(struct pb *p, volatile u32 *base, gpu_addr gpu, u32 size_bytes
     p->chan = chan;
     p->user = ctrl;
     /* Read back the hardware IB_PUT so a re-opened channel continues where it was. */
-    p->ib_put = *(volatile u32 *)(p->ctrl + NV50_CHAN_IB_PUT) % p->ib_entries;
+    p->ib_put = *(volatile u32 PB_FAR *)(p->ctrl + NV50_CHAN_IB_PUT) % p->ib_entries;
     p->ib_kicked = p->ib_put;
 }
 
+#if !(defined(__WATCOMC__) && !defined(__386__))
 void pb_init(struct pb *p, const struct nv50_chan_create_out *ch)
 {
     pb_init_ptrs(p, (volatile u32 *)(uptr)ch->pb_lin, ch->pb_gpu, ch->pb_size,
@@ -45,6 +46,7 @@ void pb_init(struct pb *p, const struct nv50_chan_create_out *ch)
                  (volatile u8 *)(uptr)ch->ctrl_lin, (volatile u32 *)(uptr)ch->fence_lin,
                  ch->fence_gpu, ch->chan);
 }
+#endif
 
 /* Control-page offsets of the GET pointers (rnndb fifo/g80_pfifo.xml
  * USER_DMA: DMA_MGET 0x58, DMA_MGET_HIGH 0x5c with VALID bit 31 and
@@ -57,15 +59,17 @@ void pb_init(struct pb *p, const struct nv50_chan_create_out *ch)
 
 static u32 pb_rd_user(const struct pb *p, u32 off)
 {
-    return *(volatile const u32 *)(p->user + off);
+    return *(volatile const u32 PB_FAR *)(p->user + off);
 }
 
-/* Give the client a chance to wait; non-zero = give up. */
-static int pb_wait(struct pb *p, u32 *polls)
+/* Give the client a chance to wait; non-zero = give up. n counts this
+ * wait's calls from 0 (callers pass polls++). By value, not by pointer: in
+ * the 16-bit driver (-zu, SS != DS) the address of a local is not a near
+ * pointer. */
+static int pb_wait(struct pb *p, u32 n)
 {
-    u32 n = (*polls)++;
     if (p->wait) return p->wait(p, n, p->cb_ctx);
-    return *polls >= PB_POLLS_NO_WAITFN;
+    return n + 1 >= PB_POLLS_NO_WAITFN;
 }
 
 /* The GPU's fetch position in the ring, in words (nvif_chan506f_read_get:
@@ -96,7 +100,7 @@ static int pb_submit_pending(struct pb *p)
     if (count == 0) return 0;
     PB_WMB();
     if (p->submit) r = p->submit(p, p->ib_kicked, count, p->cb_ctx);
-    else *(volatile u32 *)(p->ctrl + NV50_CHAN_IB_PUT) = p->ib_put;
+    else *(volatile u32 PB_FAR *)(p->ctrl + NV50_CHAN_IB_PUT) = p->ib_put;
     if (r == 0) {
         p->ib_kicked = p->ib_put;
         p->submitted = 1;
@@ -114,7 +118,7 @@ static int pb_ib_wait(struct pb *p)
         u32 get = pb_rd_user(p, NV50_CHAN_IB_GET) % p->ib_entries;
         if ((get + p->ib_entries - p->ib_put - 1) % p->ib_entries) return 0;
         if (pb_submit_pending(p)) return 1;
-        if (pb_wait(p, &polls)) return 1;
+        if (pb_wait(p, polls++)) return 1;
     }
 }
 
@@ -154,7 +158,7 @@ u32 pb_space(struct pb *p, u32 words_needed)
             if (free >= words_needed) return free;
             if (pb_close_segment(p) || pb_submit_pending(p)) return 0;
             if (get == 0) {
-                if (pb_wait(p, &polls)) return 0;
+                if (pb_wait(p, polls++)) return 0;
                 continue;
             }
             p->cur = 0;
@@ -169,7 +173,7 @@ u32 pb_space(struct pb *p, u32 words_needed)
         free = get - p->cur - 1;
         if (free >= words_needed) return free;
         if (pb_close_segment(p) || pb_submit_pending(p)) return 0;
-        if (pb_wait(p, &polls)) return 0;
+        if (pb_wait(p, polls++)) return 0;
     }
 }
 

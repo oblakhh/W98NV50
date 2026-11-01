@@ -283,6 +283,17 @@ def check_drv16(env):
         print(f"watcom-check: drv16: ddi16 {', '.join(DDI16_HEADERS)} compile with wcc "
               "(small and large model, -zp4), DDK sizes hold")
 
+    # nv50.drv links pushbuf/pb.c and pb_nv50.c itself (16-bit, small model,
+    # SS != DS): far pointers into the channel (PB_FAR), no addresses of locals
+    # passed as near pointers.
+    before = len(failures)
+    for src in ("pushbuf/pb.c", "pushbuf/pb_nv50.c"):
+        rc, log = compile_w(env, "wcc", DRV16_FLAGS, ROOT / src, OUT / f"drv16_{Path(src).stem}.obj")
+        if rc != 0:
+            fail(f"wcc (16-bit) over {src}:\n{log.strip()}")
+    if len(failures) == before:
+        print("watcom-check: drv16: pushbuf/pb.c and pb_nv50.c compile with wcc (16-bit small model, -zu)")
+
 
 # ------------------------------------------------------------------ 5. abi
 

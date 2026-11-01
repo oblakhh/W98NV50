@@ -32,6 +32,17 @@
 
 struct pb;
 
+/* Pointers into the channel's memory. 32-bit clients use flat pointers.
+ * The 16-bit display driver (Open Watcom, small model) gives each region a
+ * selector, so the pointers are far and each region must fit one 64 KB
+ * segment: nv50.drv asks for a 64 KB pushbuffer (docs/toolchain.md "The
+ * 16-bit headers"). */
+#if defined(__WATCOMC__) && !defined(__386__)
+#define PB_FAR __far
+#else
+#define PB_FAR
+#endif
+
 /* Called while pb waits for the GPU to consume ring or IB space; `polls`
  * counts the calls of this wait, 0 on the first. Return 0 to poll again,
  * non-zero to give up (pb_space then returns 0, pb_kick fails). pb is
@@ -46,19 +57,19 @@ typedef int  (*pb_wait_fn)(struct pb *p, u32 polls, void *ctx);
 typedef int  (*pb_submit_fn)(struct pb *p, u32 first, u32 count, void *ctx);
 
 struct pb {
-    volatile u32 *base;     /* pushbuffer ring, CPU writable */
+    volatile u32 PB_FAR *base;   /* pushbuffer ring, CPU writable */
     gpu_addr gpu;           /* its GPU address */
     u32 size_words;
     u32 cur;                /* next free word */
     u32 seg_start;          /* first word of the segment not yet in an IB entry */
 
-    volatile u32 *ib;       /* IB ring, 2 words per entry */
+    volatile u32 PB_FAR *ib;     /* IB ring, 2 words per entry */
     gpu_addr ib_gpu;
     u32 ib_entries;
     u32 ib_put;             /* software copy of the IB_PUT index */
 
-    volatile u8 *ctrl;      /* channel control page */
-    volatile u32 *fence;    /* fence page word 0 */
+    volatile u8 PB_FAR *ctrl;    /* channel control page */
+    volatile u32 PB_FAR *fence;  /* fence page word 0 */
     gpu_addr fence_gpu;
     u32 fence_seq;
     u32 chan;
@@ -68,7 +79,7 @@ struct pb {
      * pushbuffer is free up to the GPU's fetch position, read from the
      * control page's DMA_MGET/DMA_MGET_HIGH (0x58/0x5c, valid when bit 31
      * is set), and the IB ring up to IB_GET (0x88). */
-    volatile u8 *user;      /* control page the GET pointers are read from; pb_init sets it to ctrl */
+    volatile u8 PB_FAR *user;    /* control page the GET pointers are read from; pb_init sets it to ctrl */
     u32 hw_get;             /* last valid fetch position, in words from base */
     u32 ib_kicked;          /* IB index up to which entries were handed to the GPU */
     u32 submitted;          /* entries were handed over at least once: DMA_MGET is ours from then on */
@@ -86,11 +97,13 @@ struct pb {
  * current segment, hands it to the GPU and continues at word 0 once the GPU
  * has moved past it. Callers must not emit more than they asked for. */
 u32  pb_space(struct pb *p, u32 words_needed);
-void pb_init(struct pb *p, const struct nv50_chan_create_out *ch);
+#if !(defined(__WATCOMC__) && !defined(__386__))
+void pb_init(struct pb *p, const struct nv50_chan_create_out *ch);   /* flat clients only */
+#endif
 /* Same, from pointers; used by pb_init and by hosts where the u32 lin fields cannot hold a pointer (Linux tests). */
-void pb_init_ptrs(struct pb *p, volatile u32 *base, gpu_addr gpu, u32 size_bytes,
-                  volatile u32 *ib, gpu_addr ib_gpu, u32 ib_entries,
-                  volatile u8 *ctrl, volatile u32 *fence, gpu_addr fence_gpu, u32 chan);
+void pb_init_ptrs(struct pb *p, volatile u32 PB_FAR *base, gpu_addr gpu, u32 size_bytes,
+                  volatile u32 PB_FAR *ib, gpu_addr ib_gpu, u32 ib_entries,
+                  volatile u8 PB_FAR *ctrl, volatile u32 PB_FAR *fence, gpu_addr fence_gpu, u32 chan);
 
 static __inline void pb_push(struct pb *p, u32 v)
 {
