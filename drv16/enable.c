@@ -284,20 +284,10 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
             HookInt2Fh();
         }
         
-        /* GDI channel (accel.c); D2 check: a GPU fill of the whole screen,
-         * read back through the framebuffer selector. GDI repaints next. */
-        if( accel_init() ) {
-            DWORD want = wBpp == 8 ? 0x5Aul : wBpp == 16 ? 0x1234ul : 0x00123456ul;
-            DWORD got;
-            accel_fill( 0, 0, wScreenX, wScreenY, want );
-            accel_sync();
-            got = *(volatile DWORD FAR *)MK_FP( ScreenSelector, 0 );
-            if( wBpp == 8 ) got &= 0xFF;
-            else if( wBpp == 16 ) got &= 0xFFFF;
-            else got &= 0xFFFFFF;
-            dbg_printf( "Enable: GPU fill %ux%u: pixel 0,0 = %lx, want %lx: %s\n", wScreenX, wScreenY, got, want,
-                        got == want ? "ok" : "WRONG" );
-        }
+        /* GDI channel (accel.c), checked on the card before GDI uses it;
+         * GDI repaints next. */
+        if( accel_init() )
+            accel_selftest();
 
         /* DDCreateDriverObject (the DirectDraw hand-off) returns in phase 3. */
         wEnabled = 1;

@@ -41,7 +41,7 @@ void pb_init_ptrs(struct pb *p, volatile u32 PB_FAR *base, gpu_addr gpu, u32 siz
     p->chan = chan;
     p->user = ctrl;
     /* Read back the hardware IB_PUT so a re-opened channel continues where it was. */
-    p->ib_put = *(volatile u32 PB_FAR *)(p->ctrl + NV50_CHAN_IB_PUT) % p->ib_entries;
+    p->ib_put = PB_RD32(p->ctrl + NV50_CHAN_IB_PUT) % p->ib_entries;
     p->ib_kicked = p->ib_put;
 }
 
@@ -66,7 +66,7 @@ void pb_init(struct pb *p, const struct nv50_chan_create_out *ch)
 
 static u32 pb_rd_user(const struct pb *p, u32 off)
 {
-    return *(volatile const u32 PB_FAR *)(p->user + off);
+    return PB_RD32(p->user + off);
 }
 
 /* Give the client a chance to wait; non-zero = give up. n counts this
@@ -99,15 +99,29 @@ static u32 pb_read_get(struct pb *p)
     return p->hw_get;
 }
 
+/* Before the kick, as nouveau's WRITE_PUT for pushbuffers in VRAM
+ * (nouveau_dma.h: mb(), then nouveau_bo_rd32(push.buffer, 0)): a barrier
+ * and a read through BAR1, which returns only after the writes before it.
+ * (Not the cause of the IB_EMPTY hang of 2026-11-01, which was split
+ * 16-bit stores to IB_PUT, see PB_WR32; neither this nor a g84_bar_flush
+ * changed it.) */
+static u32 pb_flush_sink;
+static void pb_flush_writes(struct pb *p)
+{
+    u32 last = (p->ib_put + p->ib_entries - 1) % p->ib_entries;
+    PB_WMB();
+    pb_flush_sink += PB_RD32(&p->ib[last * 2 + 1]);
+}
+
 /* Hands the entries not handed over yet to the GPU. */
 static int pb_submit_pending(struct pb *p)
 {
     u32 count = (p->ib_put + p->ib_entries - p->ib_kicked) % p->ib_entries;
     int r = 0;
     if (count == 0) return 0;
-    PB_WMB();
+    pb_flush_writes(p);
     if (p->submit) r = p->submit(p, p->ib_kicked, count, p->cb_ctx);
-    else *(volatile u32 PB_FAR *)(p->ctrl + NV50_CHAN_IB_PUT) = p->ib_put;
+    else PB_WR32(p->ctrl + NV50_CHAN_IB_PUT, p->ib_put);
     if (r == 0) {
         p->ib_kicked = p->ib_put;
         p->submitted = 1;
@@ -143,8 +157,8 @@ static int pb_close_segment(struct pb *p)
      * upper_32_bits(addr) | (size >> 2) << 10. NON_MAIN (bit 41) stays 0. */
     entry = (addr & NV_IB_ENTRY_ADDRESS__MASK) |
             (((u64)words << NV_IB_ENTRY_SIZE__SHIFT) & NV_IB_ENTRY_SIZE__MASK);
-    p->ib[p->ib_put * 2 + 0] = (u32)entry;
-    p->ib[p->ib_put * 2 + 1] = (u32)(entry >> 32);
+    PB_WR32(&p->ib[p->ib_put * 2 + 0], (u32)entry);
+    PB_WR32(&p->ib[p->ib_put * 2 + 1], (u32)(entry >> 32));
     p->ib_put = (p->ib_put + 1) % p->ib_entries;
     p->seg_start = p->cur;
     return 0;

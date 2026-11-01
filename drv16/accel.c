@@ -12,11 +12,24 @@
  * submitted; the PDevice's deBeginAccess (enable.c) calls accel_sync()
  * before the CPU touches pixels.
  *
- * Every wait has a timeout (CLAUDE.md rule 7): on expiry acceleration is
- * switched off for good, the reason goes to the debug port, and the
- * driver carries on in software. Time comes from the BIOS tick counter at
- * 0040:006C (18.2 Hz): USER's GetTickCount would make the driver import
- * USER, which loads it.
+ * D3: accel_bitblt() takes GDI's BitBlt on the screen for the ROPs the 2D
+ * engine does as plain fills and copies (BLACKNESS, WHITENESS, PATCOPY
+ * with a solid brush, screen-to-screen SRCCOPY); the rest goes to the DIB
+ * engine. The DIB engine's software cursor lives in the framebuffer, so
+ * each operation excludes it (DIB_BeginAccess CURSOREXCLUDE) and waits for
+ * the GPU before DIB_EndAccess draws it back: otherwise the cursor's saved
+ * background would be read before the GPU wrote it. A hardware cursor
+ * would make that wait unnecessary.
+ *
+ * Waits (CLAUDE.md rule 7): spin on the fence page for a while (an
+ * operation normally ends within microseconds), then hand the wait to the
+ * core through FENCE_WAIT. The core keeps time itself (RDTSC), decodes
+ * PGRAPH traps while it waits (no IRQ yet) and on timeout logs PGRAPH and
+ * PFIFO state to COM1. If that wait fails too, acceleration is switched off
+ * for good, the last operation goes to the debug port, and the driver
+ * carries on in software. (The first version timed its own wait on the
+ * BIOS tick counter at 0040:006C; that left the hang unexplained, see
+ * docs/hw/STATUS.md.)
  */
 #include "nv50drv.h"
 #include "pb.h"
@@ -27,7 +40,8 @@
 
 #define GDI_PB_SIZE     0x10000ul       /* one 64 KB selector (PB_FAR) */
 #define GDI_IB_ENTRIES  512u
-#define WAIT_TICKS      37u             /* 2 s at 18.2 Hz */
+#define SPIN_POLLS      5000u           /* fence-page reads before asking the core */
+#define CORE_WAIT_MS    2000u
 
 BOOL accel_busy = FALSE;
 
@@ -36,58 +50,59 @@ static struct nv50_chan_create_out chan;
 static gpu_addr fb_gpu;
 static BOOL ready, broken;
 static u32 last_seq;
-static WORD bios_sel;
+static DWORD n_slow;                    /* waits that needed the core */
 
-static DWORD ticks(void)
-{
-    if (!bios_sel) {
-        static WORD seg_arg, sel_ret;
-        seg_arg = 0x0040;
-        sel_ret = 0;
-        _asm {
-            push    bx
-            mov     bx, seg_arg
-            mov     ax, 0002h           ; DPMI: selector for a real-mode segment
-            int     31h
-            jc      failed
-            mov     sel_ret, ax
-        failed:
-            pop     bx
-        }
-        bios_sel = sel_ret;
-        if (!bios_sel) return 0;
-    }
-    return *(volatile DWORD FAR *)MK_FP(bios_sel, 0x6C);
-}
+/* The last operation handed to the GPU, for the hang report. */
+static char last_kind = '-';
+static WORD last_a, last_b, last_c, last_d, last_e, last_f;
 
 static void give_up(const char *why)
 {
     broken = TRUE;
     ready = FALSE;
     accel_busy = FALSE;
-    dbg_printf("accel: %s; GPU acceleration off (fence page %lx, last fence %lx)\n", why,
-               gdi.fence ? *gdi.fence : 0ul, last_seq);
+    dbg_printf("accel: %s; GPU acceleration off (fence page %lx, last fence %lx, last op %c %u,%u %u,%u %u,%u)\n",
+               why, gdi.fence ? PB_RD32(gdi.fence) : 0ul, last_seq, last_kind, last_a, last_b, last_c, last_d,
+               last_e, last_f);
 }
 
-static DWORD wait_start;
+/* Fence last_seq through the core: TRUE once it has passed. */
+static BOOL core_wait(const char *what)
+{
+    struct nv50_fence_wait_in in;
+    struct nv50_fence_wait_out out;
+    DWORD e;
+    in.chan = chan.chan;
+    in.seq = last_seq;
+    in.timeout_ms = CORE_WAIT_MS;
+    out.status = 0xFFFFFFFFul;
+    out.current_seq = 0;
+    e = nvvxd_call(NV50_IOCTL_FENCE_WAIT, &in, &out);
+    n_slow++;
+    if (e == 0 && out.status == NV50_OK) return TRUE;
+    dbg_printf("accel: %s: FENCE_WAIT %lu for fence %lx: status %lx, current %lx (core log on COM1)\n",
+               what, e, last_seq, out.status, out.current_seq);
+    give_up("GPU did not finish");
+    return FALSE;
+}
 
 /* pb.c asks this while it waits for ring or IB space. */
 static int ring_wait(struct pb *p, u32 polls, void *ctx)
 {
     (void)p; (void)ctx;
-    if (polls == 0) wait_start = ticks();
-    if (ticks() - wait_start > WAIT_TICKS) {
-        give_up("no pushbuffer/IB space after 2 s");
+    if (polls % SPIN_POLLS != SPIN_POLLS - 1) return 0;
+    if (polls / SPIN_POLLS >= 3) {
+        give_up("no pushbuffer/IB space with the GPU idle");
         return 1;
     }
-    return 0;
+    return core_wait("ring space") ? 0 : 1;
 }
 
 static BOOL kick(void)
 {
     u32 seq = pb_fence(&gdi);
     if (!seq || pb_kick(&gdi)) {
-        give_up("fence/kick refused");
+        if (!broken) give_up("fence/kick refused");
         return FALSE;
     }
     last_seq = seq;
@@ -97,16 +112,16 @@ static BOOL kick(void)
 
 void accel_sync(void)
 {
-    DWORD t0;
+    u32 n;
     if (!accel_busy) return;
-    t0 = ticks();
-    while ((long)(*gdi.fence - last_seq) < 0) {
-        if (ticks() - t0 > WAIT_TICKS) {
-            give_up("fence wait timed out after 2 s");
+    for (n = 0; n < SPIN_POLLS; n++) {
+        if ((long)(PB_RD32(gdi.fence) - last_seq) >= 0) {
+            accel_busy = FALSE;
             return;
         }
     }
-    accel_busy = FALSE;
+    if (core_wait("sync"))
+        accel_busy = FALSE;
 }
 
 static u32 surface_format(void)
@@ -162,8 +177,13 @@ BOOL accel_init(void)
     if (broken) return FALSE;
     ready = TRUE;
     dbg_printf("accel: GDI channel %lu, pb %lx (%lu KB), fence %lu, scanout at GPU %lx%08lx\n", chan.chan,
-               chan.pb_lin, chan.pb_size >> 10, *gdi.fence, (DWORD)(fb_gpu >> 32), (DWORD)fb_gpu);
+               chan.pb_lin, chan.pb_size >> 10, PB_RD32(gdi.fence), (DWORD)(fb_gpu >> 32), (DWORD)fb_gpu);
     return TRUE;
+}
+
+static BOOL depth_ok(void)
+{
+    return wBpp == 8 || wBpp == 16 || wBpp == 32;
 }
 
 /* Solid fill of [x0, x1) x [y0, y1) on the visible screen; color in the
@@ -171,7 +191,7 @@ BOOL accel_init(void)
 BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color)
 {
     u32 fmt;
-    if (!ready || x0 >= x1 || y0 >= y1) return FALSE;
+    if (!ready || !depth_ok() || x0 >= x1 || y0 >= y1) return FALSE;
     fmt = surface_format();
     if (!pb_space(&gdi, PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_FILL_WORDS)) {
         give_up("no ring space for a fill");
@@ -179,5 +199,168 @@ BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color)
     }
     pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
     pb_nv50_2d_fill(&gdi, fmt, color, x0, y0, x1, y1);
+    last_kind = 'F'; last_a = x0; last_b = y0; last_c = x1; last_d = y1;
+    last_e = (WORD)(color >> 16); last_f = (WORD)color;
     return kick();
+}
+
+/* Copy w x h from (sx, sy) to (dx, dy) on the visible screen; the regions
+ * may overlap (hwctx sets SET_PIXELS_FROM_MEMORY_SAFE_OVERLAP). */
+BOOL accel_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h)
+{
+    u32 fmt;
+    if (!ready || !depth_ok() || !w || !h) return FALSE;
+    fmt = surface_format();
+    if (!pb_space(&gdi, 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS)) {
+        give_up("no ring space for a copy");
+        return FALSE;
+    }
+    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_blit(&gdi, dx, dy, w, h, sx, sy);
+    last_kind = 'C'; last_a = dx; last_b = dy; last_c = w; last_d = h; last_e = sx; last_f = sy;
+    return kick();
+}
+
+/* ------------------------------------------------------------- self-test */
+
+/* Pixel (x, y) of the screen through the framebuffer selector; only for
+ * offsets below 64 KB (the self-test's rows 0..15, x < 256). */
+static DWORD read_px(WORD x, WORD y)
+{
+    DWORD off = (DWORD)y * wScreenPitchBytes + (DWORD)x * (wBpp >> 3);
+    const BYTE FAR *p = (const BYTE FAR *)MK_FP(ScreenSelector, (WORD)off);
+    if (off + 4 > 0x10000ul) return 0xFFFFFFFFul;
+    if (wBpp == 8) return *p;
+    if (wBpp == 16) return *(const WORD FAR *)p;
+    return *(const DWORD FAR *)p & 0x00FFFFFFul;
+}
+
+static DWORD pix(DWORD rgb)
+{
+    if (wBpp == 8) return rgb & 0xFF;
+    if (wBpp == 16) return rgb & 0xFFFF;
+    return rgb & 0x00FFFFFFul;
+}
+
+static BOOL expect(const char *what, WORD x, WORD y, DWORD want)
+{
+    DWORD got = read_px(x, y);
+    if (got == pix(want)) return TRUE;
+    dbg_printf("accel: self-test %s: pixel %u,%u = %lx, want %lx\n", what, x, y, got, pix(want));
+    return FALSE;
+}
+
+/* Checks fill and overlapping copies on the card, top left of the screen
+ * (GDI repaints after a mode set anyway). Copies to the right and
+ * downwards are the cases a naive front-to-back copy gets wrong. On a
+ * wrong pixel acceleration is switched off. */
+BOOL accel_selftest(void)
+{
+    const DWORD A = 0x00A5C3E1ul, B = 0x003C5A78ul, C = 0x0012F00Ful;
+    BOOL ok;
+    if (!ready || !depth_ok()) return FALSE;
+    /* background C, then a row: [0,64) A, [64,128) B */
+    if (!accel_fill(0, 0, 256, 16, pix(C)) ||
+        !accel_fill(0, 0, 64, 1, pix(A)) || !accel_fill(64, 0, 128, 1, pix(B)) ||
+        /* rows 10 = A, 11 = B, 16 wide */
+        !accel_fill(0, 10, 16, 11, pix(A)) || !accel_fill(0, 11, 16, 12, pix(B)))
+        return FALSE;
+    /* copy the row 32 to the right, the two rows one down */
+    if (!accel_copy(32, 0, 0, 0, 128, 1) || !accel_copy(0, 11, 0, 10, 16, 2))
+        return FALSE;
+    accel_sync();
+    if (broken) return FALSE;
+    ok = expect("fill", 200, 5, C) && expect("fill", 10, 0, A) &&
+         expect("copy right", 40, 0, A) && expect("copy right", 100, 0, B) &&
+         expect("copy right", 159, 0, B) && expect("copy right", 160, 0, C) &&
+         expect("copy down", 5, 10, A) && expect("copy down", 5, 11, A) &&
+         expect("copy down", 5, 12, B) && expect("copy down", 5, 13, C);
+    dbg_printf("accel: self-test %ux%ux%u: %s\n", wScreenX, wScreenY, wBpp, ok ? "ok" : "FAILED");
+    if (!ok) {
+        broken = TRUE;
+        ready = FALSE;
+    }
+    return ok;
+}
+
+/* ---------------------------------------------------------------- BitBlt */
+
+static DWORD n_fill, n_copy, n_soft;   /* counts for the debug log */
+
+static BOOL on_screen(LPDIBENGINE d)
+{
+    return d && (d->deFlags & VRAM) && !(d->deFlags & BUSY) &&
+           d->deBitsSelector == ScreenSelector && d->deBitsOffset == 0;
+}
+
+/* The colour of a solid brush as the DIB engine realised it: style
+ * BS_SOLID, one colour (COLORSOLID), the mode's depth; the first pixel
+ * of the colour pattern (all 64 are the same). */
+static BOOL solid_brush(LPBRUSH b, DWORD FAR *color)  /* far: &local is SS-relative (-zu) */
+{
+    const DIB_Brush8 FAR *b8 = (const DIB_Brush8 FAR *)b;
+    if (!b8 || b8->dp8BrushStyle != BS_SOLID || !(b8->dp8BrushFlags & COLORSOLID) ||
+        b8->dp8BrushBpp != wBpp)
+        return FALSE;
+    switch (wBpp) {
+    case 8:  *color = ((const DIB_Brush8 FAR *)b)->dp8BrushBits[0]; return TRUE;
+    case 16: *color = *(const WORD FAR *)((const DIB_Brush16 FAR *)b)->dp16BrushBits; return TRUE;
+    case 32: *color = *(const DWORD FAR *)((const DIB_Brush32 FAR *)b)->dp32BrushBits; return TRUE;
+    }
+    return FALSE;
+}
+
+BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, WORD sy,
+                  WORD w, WORD h, DWORD rop3, LPBRUSH brush)
+{
+    BYTE rop = (BYTE)(rop3 >> 16);
+    DWORD color = 0;
+    WORD l, t, r, b;
+    BOOL ok;
+
+    if (!ready || !w || !h || !depth_ok() || !on_screen(dst) ||
+        (DWORD)dx + w > wScreenX || (DWORD)dy + h > wScreenY)
+        goto soft;
+    switch (rop) {
+    case 0x00: color = 0; break;                    /* BLACKNESS */
+    case 0xFF: color = 0xFFFFFFFFul; break;         /* WHITENESS */
+    case 0xF0:                                      /* PATCOPY */
+        if (!solid_brush(brush, &color)) goto soft;
+        break;
+    case 0xCC:                                      /* SRCCOPY */
+        if (!on_screen(src) || (DWORD)sx + w > wScreenX || (DWORD)sy + h > wScreenY) goto soft;
+        break;
+    default:
+        goto soft;
+    }
+
+    l = dx; t = dy; r = dx + w - 1; b = dy + h - 1;  /* inclusive, as BeginAccess wants */
+    if (rop == 0xCC) {
+        if (sx < l) l = sx;
+        if (sy < t) t = sy;
+        if (sx + w - 1 > r) r = sx + w - 1;
+        if (sy + h - 1 > b) b = sy + h - 1;
+    }
+    DIB_BeginAccess((LPPDEVICE)dst, l, t, r, b, CURSOREXCLUDE);
+    if (rop == 0xCC) {
+        ok = accel_copy(dx, dy, sx, sy, w, h);
+        n_copy++;
+    } else {
+        ok = accel_fill(dx, dy, dx + w, dy + h, pix(color));
+        n_fill++;
+    }
+    accel_sync();
+    DIB_EndAccess((LPPDEVICE)dst, CURSOREXCLUDE);
+    if (ok && !broken) {
+        DWORD total = n_fill + n_copy;
+        if (!(total & (total - 1)) || !(total & 0xFFFul))   /* 1, 2, 4, ... then every 4096 */
+            dbg_printf("accel: BitBlt by GPU: %lu fills, %lu copies; %lu to the DIB engine; %lu slow waits\n",
+                       n_fill, n_copy, n_soft, n_slow);
+        return TRUE;
+    }
+    /* The GPU failed (logged by give_up); the DIB engine draws it. */
+soft:
+    n_soft++;
+    return FALSE;
 }

@@ -57,6 +57,11 @@ extern WORD  OurVMHandle;
 BOOL accel_init(void);                  /* open the channel once the mode is set; FALSE = software only */
 void accel_sync(void);                  /* wait until the GPU has finished what we gave it */
 BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color);  /* solid rectangle on the screen */
+BOOL accel_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h); /* screen to screen, may overlap */
+BOOL accel_selftest(void);              /* fill + overlapping copies, read back; FALSE switches accel off */
+/* GDI BitBlt; TRUE = the GPU drew it, FALSE = hand it to DIB_BitBlt. */
+BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, WORD sy,
+                  WORD w, WORD h, DWORD rop3, LPBRUSH brush);
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

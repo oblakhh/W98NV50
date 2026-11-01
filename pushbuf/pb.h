@@ -43,6 +43,37 @@ struct pb;
 #define PB_FAR
 #endif
 
+/* One 32-bit load or store, for the channel's registers and for words the
+ * GPU reads or writes (ring, IB, fence). 32-bit code does that anyway; the
+ * 16-bit driver would split a u32 access into two 16-bit ones. The
+ * control area takes only 32-bit accesses (envytools fifo/dma-pusher.rst:
+ * "Everything in the area should be accessed as 32-bit integers, like
+ * almost all of the MMIO space"): nv50.drv's split IB_PUT stores made the
+ * pusher run into IB entries never written (DMA_PUSHER IB_EMPTY,
+ * 2026-11-01, docs/hw/STATUS.md). A split fence read can tear when the
+ * sequence crosses 0xFFFF. */
+#if defined(__WATCOMC__) && !defined(__386__)
+u32  pb_rd32_16(volatile const void PB_FAR *a);
+void pb_wr32_16(volatile void PB_FAR *a, u32 v);
+#pragma aux pb_rd32_16 = \
+    ".386"                \
+    "mov eax, es:[bx]"    \
+    "mov edx, eax"        \
+    "shr edx, 16"         \
+    parm [es bx] value [dx ax];
+#pragma aux pb_wr32_16 = \
+    ".386"                \
+    "shl edx, 16"         \
+    "mov dx, ax"          \
+    "mov es:[bx], edx"    \
+    parm [es bx] [dx ax];
+#define PB_RD32(a)      pb_rd32_16((volatile const void PB_FAR *)(a))
+#define PB_WR32(a, v)   pb_wr32_16((volatile void PB_FAR *)(a), (v))
+#else
+#define PB_RD32(a)      (*(volatile const u32 *)(a))
+#define PB_WR32(a, v)   (*(volatile u32 *)(a) = (v))
+#endif
+
 /* Called while pb waits for the GPU to consume ring or IB space; `polls`
  * counts the calls of this wait, 0 on the first. Return 0 to poll again,
  * non-zero to give up (pb_space then returns 0, pb_kick fails). pb is
@@ -107,7 +138,8 @@ void pb_init_ptrs(struct pb *p, volatile u32 PB_FAR *base, gpu_addr gpu, u32 siz
 
 static __inline void pb_push(struct pb *p, u32 v)
 {
-    p->base[p->cur++] = v;
+    u32 i = p->cur++;
+    PB_WR32(&p->base[i], v);
 }
 
 static __inline void pb_begin(struct pb *p, u32 subc, u32 mthd, u32 n)
@@ -151,7 +183,7 @@ int  pb_kick(struct pb *p);
 /* Is sequence `seq` complete? Wrap-safe. */
 static __inline nv_bool pb_fence_passed(const struct pb *p, u32 seq)
 {
-    return (s32)(*p->fence - seq) >= 0;
+    return (s32)(PB_RD32(p->fence) - seq) >= 0;
 }
 
 #endif /* NV50_PB_H */

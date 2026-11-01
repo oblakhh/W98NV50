@@ -372,6 +372,34 @@ Rules for drv16:
   emitting the dangling fixup, that step fails and this section needs
   revising.
 
+## 16-bit code that talks to the GPU (nv50.drv, 2026-11-01)
+
+Three traps hit while linking pushbuf/pb.c into nv50.drv (wcc, small model,
+`-zu`). `make watcom-check` compiles pb.c and pb_nv50.c 16-bit with warnings
+as errors; the first two are runtime traps that compiler can't catch.
+
+- **A `u32` load or store is two 16-bit accesses.** wcc with `-6` still
+  splits `*(volatile u32 __far *)p = v` into `mov es:[bx],cx` /
+  `mov es:2[bx],dx`. The GPU's channel control area wants 32-bit accesses
+  only (envytools fifo/dma-pusher.rst: "Everything in the area should be
+  accessed as 32-bit integers, like almost all of the MMIO space"). Split
+  IB_PUT stores made the pusher fetch IB entries that were never written
+  (DMA_PUSHER IB_EMPTY, docs/hw/STATUS.md). pb.h's `PB_RD32`/`PB_WR32` are
+  one `mov eax, es:[bx]` / `mov es:[bx], edx` in 16-bit builds (`#pragma
+  aux` with `.386`, which is allowed there, unlike inside `_asm`). Use them
+  for every register access and for every word the GPU reads or writes
+  (ring, IB, fence page). A split fence read can also tear when the
+  sequence number crosses 0xFFFF.
+- **`&local` is not a near pointer.** With `-zu` (SS != DS, required for
+  a driver called on other stacks), the address of a local is
+  SS-relative. Passing it where a near pointer is expected truncates it
+  (W112 "Pointer truncated"). Pass by value, or declare the parameter
+  `FAR`.
+- **`[esp]` is not the stack top.** pb.c's 32-bit write barrier
+  `lock or dword ptr [esp], 0` uses all of ESP, whose upper half is
+  undefined in 16-bit code: fatal exception 0B in nv50.drv. The 16-bit
+  build locks a word in DS instead.
+
 ## 16-bit driver logging
 
 **Port 0xE9 works from ring-3 16-bit code in the System VM** (2026-11-01,

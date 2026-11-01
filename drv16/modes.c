@@ -36,7 +36,6 @@ const struct vbe_mode *cur_mode = NULL;  /* the mode SetDisplayMode set */
 
 WORD wScreenX       = 0;
 WORD wScreenY       = 0;
-WORD BitBltDevProc  = 0;
 WORD wPDeviceFlags  = 0;
 
  WORD    wScreenPitchBytes = 0;  /* Current scanline pitch. */
@@ -207,7 +206,6 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
         wScreenY = cur_mode->height;
         wScreenPitchBytes = cur_mode->pitch;
 
-        BitBltDevProc     = NULL;       /* No acceleration implemented. */
 
         wPDeviceFlags     = MINIDRIVER | VRAM | OFFSCREEN;
         if( wBpp == 16 ) {
@@ -324,6 +322,10 @@ void __far RestoreDesktopMode( void )
 
     /* Poke the VDD now that everything is restored. */
     CallVDD( VDD_SAVE_DRIVER_STATE );
+
+    /* Is the GDI channel still good after the VBIOS had the screen? The
+     * repaint that follows covers the test pixels. */
+    accel_selftest();
 
     ClearVisibleScreen();
 }

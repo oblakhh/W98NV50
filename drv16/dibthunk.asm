@@ -89,9 +89,7 @@ SetCursor:
 
 ;; Forwarders that simply jump to the DIB Engine.
 ;; Sorted by ordinal number.
-ifndef HWBLT
-DIBFWD	BitBlt
-endif
+;; BitBlt is ours (dibcall.c, accel.c).
 DIBFWD	ColorInfo
 ;DIBFWD	Control
 DIBFWD	EnumDFonts

@@ -160,6 +160,7 @@ VOID WINAPI __loadds UserRepaintDisable( BOOL bDisable )
 void SwitchToBgnd( void )
 {
     dbg_printf( "SwitchToBgnd\n" );
+    accel_sync();                       /* GPU idle before the VDD takes the screen */
 #ifdef SVGA
     SVGA_HW_disable();
 #endif

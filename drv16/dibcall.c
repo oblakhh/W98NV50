@@ -29,8 +29,10 @@ THE SOFTWARE.
 /* This file defines the DDI ExtTextOut, which <windows.h> also declares as
  * the GDI API: rename the API's prototype while the header is read. */
 #define ExtTextOut ExtTextOut_GDI_API
+#define BitBlt BitBlt_GDI_API
 #include "nv50drv.h"
 #undef ExtTextOut
+#undef BitBlt
 #include <string.h>
 
 /*
@@ -73,37 +75,18 @@ void WINAPI __loadds CheckCursor( void )
         DIB_CheckCursorExt(lpDriverPDevice);
 }
 
-/* If there is no hardware screen-to-screen BitBlt, there's no point in
- * this and we can just forward BitBlt to the DIB Engine.
- */
-#ifdef HWBLT
-
-extern BOOL WINAPI (* BitBltDevProc)( LPDIBENGINE, WORD, WORD, LPPDEVICE, WORD, WORD,
-                                      WORD, WORD, DWORD, LPBRUSH, LPDRAWMODE );
-
-/* See if a hardware BitBlt can be done. */
+/* BitBlt: the GPU takes fills and screen-to-screen copies it can do
+ * (accel.c, drv16/README.md D3); everything else goes to the DIB engine.
+ * nvlegacy: replaces upstream's HWBLT stub (drv16/FORKED.md). */
 BOOL WINAPI __loadds BitBlt( LPDIBENGINE lpDestDev, WORD wDestX, WORD wDestY, LPPDEVICE lpSrcDev,
                     WORD wSrcX, WORD wSrcY, WORD wXext, WORD wYext, DWORD dwRop3,
                     LPBRUSH lpPBrush, LPDRAWMODE lpDrawMode )
 {
-    WORD    dstFlags = lpDestDev->deFlags;
-
-    /* The destination must be video memory and not busy. */
-    if( (dstFlags & VRAM) && !(dstFlags & BUSY) ) {
-        /* If palette translation is needed, only proceed if source
-         * and destination device are identical.
-         */
-        if( !(dstFlags & PALETTE_XLAT) || (lpDestDev == lpSrcDev) ) {
-            /* If there is a hardware acceleration callback, use it. */
-            if( BitBltDevProc ) {
-                return( BitBltDevProc( lpDestDev, wDestX, wDestY, lpSrcDev, wSrcX, wSrcY, wXext, wYext, dwRop3, lpPBrush, lpDrawMode ) );
-            }
-        }
-    }
+    if( accel_bitblt( lpDestDev, wDestX, wDestY, (LPDIBENGINE)lpSrcDev, wSrcX, wSrcY, wXext, wYext,
+                      dwRop3, lpPBrush ) )
+        return( TRUE );
     return( DIB_BitBlt( lpDestDev, wDestX, wDestY, lpSrcDev, wSrcX, wSrcY, wXext, wYext, dwRop3, lpPBrush, lpDrawMode ) );
 }
-
-#endif
 
 #ifndef ETO_GLYPH_INDEX
 #define ETO_GLYPH_INDEX 0x0010

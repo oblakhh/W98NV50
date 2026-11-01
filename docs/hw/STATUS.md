@@ -341,4 +341,36 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   where the previous VM run's setup was still in place (vfio's bus reset
   does not reset the core, see above). One mode, one sample; the BAR3
   alias question in questions.md stays open.
+- 2026-11-02, **nv50.drv D3 (first part): GDI's BitBlt on the GPU.**
+  BLACKNESS, WHITENESS, PATCOPY with a solid brush and screen-to-screen
+  SRCCOPY go through the GDI channel; the rest goes to the DIB engine.
+  The self-test at every Enable passes on the card: fill, a copy 32 px to
+  the right over its own source and a copy one row down over its own
+  source come out right, so SET_PIXELS_FROM_MEMORY_SAFE_OVERLAP (Mesa's
+  hwctx value) handles overlapping blits in hardware. Booting to the
+  desktop, typing 40 lines into Notepad, paging, and moving the window:
+  4085 GPU fills and 11 copies, every one waited for in under 5000 fence
+  polls, nothing on COM1, the screen right on the monitor.
+- 2026-11-02, **16-bit stores to the channel control area hang the
+  pusher (DMA_PUSHER IB_EMPTY).** The first D3 runs stopped after 6 to 33
+  kicks: `fifo: DMA_PUSHER ... (err: IB_EMPTY)`, DMA get == put at the end
+  of the last good segment (word counts match exactly), i.e. the pusher
+  fetched an IB entry of length 0 (envytools dma-pusher.rst: "An attempt
+  to submit IB entry with length zero will raise DMA_PUSHER error of type
+  IB_EMPTY"), and the IB slots past the last entry written are zero
+  (CHAN_CREATE zeroes the ring). Not the cause: a BAR1 read-back before the kick
+  (nouveau's WRITE_PUT), then g84_bar_flush (0x070000) before the kick;
+  the hang stayed with both. The cause: wcc compiled the 32-bit IB_PUT
+  store as two 16-bit stores, and the control area takes only 32-bit
+  accesses (envytools: "Everything in the area should be accessed as
+  32-bit integers"). With one 32-bit `mov` (pb.h PB_WR32) the hang is gone
+  (the run above). docs/toolchain.md "16-bit code that talks to the GPU".
+  Earlier, the driver's own 2 s timeout (BIOS tick count) had reported
+  only "fence wait timed out": waits now fall back to the core's
+  FENCE_WAIT, which dumped PGRAPH/PFIFO and found the DMA_PUSHER error.
+- 2026-11-02, guest restarts (Start > Restart, six in a row) with the
+  GDI channel open: each boot's VxD brings the engines up again over the
+  previous boot's state (vfio does not reset the core) and opens the
+  channel; the two boots with the 32-bit fix passed the self-test (the
+  earlier failures were the IB_EMPTY bug above, not the restart).
 
