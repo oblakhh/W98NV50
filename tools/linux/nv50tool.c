@@ -149,7 +149,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|stress ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -168,6 +168,12 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "chan-test")) r = bringup_init(&core) || bringup_chan_test(&core);
     else if (!strcmp(argv[1], "fill-test")) r = bringup_init(&core) || bringup_fill_test(&core);
     else if (!strcmp(argv[1], "copy-test")) r = bringup_init(&core) || bringup_copy_test(&core);
+    else if (!strcmp(argv[1], "stress"))
+        /* stress [seconds=60] [seed=1] [faults=1] */
+        r = bringup_init(&core) ||
+            bringup_stress(&core, argc > 2 ? (u32)strtoul(argv[2], NULL, 0) : 60,
+                           0, argc > 3 ? (u32)strtoul(argv[3], NULL, 0) : 1,
+                           argc > 4 ? atoi(argv[4]) : 1);
     else { fprintf(stderr, "unknown command %s\n", argv[1]); r = 2; }
     nv50_core_close(&core);
     return r;

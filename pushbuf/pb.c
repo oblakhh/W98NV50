@@ -32,8 +32,10 @@ void pb_init_ptrs(struct pb *p, volatile u32 *base, gpu_addr gpu, u32 size_bytes
     p->fence = fence;
     p->fence_gpu = fence_gpu;
     p->chan = chan;
+    p->user = ctrl;
     /* Read back the hardware IB_PUT so a re-opened channel continues where it was. */
     p->ib_put = *(volatile u32 *)(p->ctrl + NV50_CHAN_IB_PUT) % p->ib_entries;
+    p->ib_kicked = p->ib_put;
 }
 
 void pb_init(struct pb *p, const struct nv50_chan_create_out *ch)
@@ -44,11 +46,84 @@ void pb_init(struct pb *p, const struct nv50_chan_create_out *ch)
                  ch->fence_gpu, ch->chan);
 }
 
-static void pb_close_segment(struct pb *p)
+/* Control-page offsets of the GET pointers (rnndb fifo/g80_pfifo.xml
+ * USER_DMA: DMA_MGET 0x58, DMA_MGET_HIGH 0x5c with VALID bit 31 and
+ * ADDR_HIGH 7:0, IB_GET 0x88; test_pb.c checks them against the generated
+ * header). nouveau nvif/chan506f.c reads the same three. */
+#define PB_USER_MGET        0x58
+#define PB_USER_MGET_HIGH   0x5c
+#define PB_MGET_VALID       0x80000000u
+#define PB_POLLS_NO_WAITFN  1000000u
+
+static u32 pb_rd_user(const struct pb *p, u32 off)
+{
+    return *(volatile const u32 *)(p->user + off);
+}
+
+/* Give the client a chance to wait; non-zero = give up. */
+static int pb_wait(struct pb *p, u32 *polls)
+{
+    u32 n = (*polls)++;
+    if (p->wait) return p->wait(p, n, p->cb_ctx);
+    return *polls >= PB_POLLS_NO_WAITFN;
+}
+
+/* The GPU's fetch position in the ring, in words (nvif_chan506f_read_get:
+ * keep the last value while DMA_MGET is not valid). A position outside the
+ * ring (another buffer) is ignored: nv50_chan_submit only accepts entries
+ * inside it. */
+static u32 pb_read_get(struct pb *p)
+{
+    u32 lo, hi;
+    /* Before our first submission the value is not about our data (the core
+     * creates RAMFC zeroed, so it should read invalid anyway). */
+    if (!p->submitted) return p->hw_get;
+    lo = pb_rd_user(p, PB_USER_MGET);
+    hi = pb_rd_user(p, PB_USER_MGET_HIGH);
+    if (hi & PB_MGET_VALID) {
+        u64 a = (u64)(hi & 0xffu) << 32 | lo;
+        if (a >= p->gpu && a <= p->gpu + (u64)p->size_words * 4)
+            p->hw_get = (u32)((a - p->gpu) >> 2);
+    }
+    return p->hw_get;
+}
+
+/* Hands the entries not handed over yet to the GPU. */
+static int pb_submit_pending(struct pb *p)
+{
+    u32 count = (p->ib_put + p->ib_entries - p->ib_kicked) % p->ib_entries;
+    int r = 0;
+    if (count == 0) return 0;
+    PB_WMB();
+    if (p->submit) r = p->submit(p, p->ib_kicked, count, p->cb_ctx);
+    else *(volatile u32 *)(p->ctrl + NV50_CHAN_IB_PUT) = p->ib_put;
+    if (r == 0) {
+        p->ib_kicked = p->ib_put;
+        p->submitted = 1;
+    }
+    return r;
+}
+
+/* Waits for a free IB slot (nvif_chan_gpfifo_wait: free = GET - PUT - 1).
+ * Entries not handed over are handed over first, or the GPU would never
+ * free one. */
+static int pb_ib_wait(struct pb *p)
+{
+    u32 polls = 0;
+    for (;;) {
+        u32 get = pb_rd_user(p, NV50_CHAN_IB_GET) % p->ib_entries;
+        if ((get + p->ib_entries - p->ib_put - 1) % p->ib_entries) return 0;
+        if (pb_submit_pending(p)) return 1;
+        if (pb_wait(p, &polls)) return 1;
+    }
+}
+
+static int pb_close_segment(struct pb *p)
 {
     u32 words = p->cur - p->seg_start;
     u64 addr, entry;
-    if (words == 0) return;
+    if (words == 0) return 0;
+    if (pb_ib_wait(p)) return 1;
     addr = p->gpu + (u64)p->seg_start * 4;
     /* IB entry (rnndb fifo/g80_pfifo.xml bitset IB_ENTRY, nv50_defs.h):
      * ADDRESS bits 39:2 hold the byte address, SIZE bits 63:42 hold the
@@ -61,27 +136,49 @@ static void pb_close_segment(struct pb *p)
     p->ib[p->ib_put * 2 + 1] = (u32)(entry >> 32);
     p->ib_put = (p->ib_put + 1) % p->ib_entries;
     p->seg_start = p->cur;
+    return 0;
 }
 
 u32 pb_space(struct pb *p, u32 words_needed)
 {
-    /* Wrap to the start when the tail cannot hold the request. The reader
-     * is the GPU via IB entries, so wrapping is free; overwriting data the
-     * GPU has not consumed is what fences are for, and the caller waits on
-     * the fence that covered the region before reusing it. Phase 1 adds
-     * that bookkeeping (per-segment fence sequences). */
-    if (p->cur + words_needed > p->size_words) {
-        pb_close_segment(p);
-        p->cur = 0;
-        p->seg_start = 0;
+    u32 polls = 0;
+    /* One word always stays free so that GET == cur means "all consumed". */
+    if (words_needed + 1 > p->size_words) return 0;
+    for (;;) {
+        u32 get = pb_read_get(p), free;
+        if (get <= p->cur) {
+            /* The GPU is behind us in this lap (or has caught up): the tail
+             * is free. nvif_chan_dma_wait: if the tail is too short, submit
+             * what we have and continue at word 0 once the GPU has left it. */
+            free = p->size_words - p->cur;
+            if (free >= words_needed) return free;
+            if (pb_close_segment(p) || pb_submit_pending(p)) return 0;
+            if (get == 0) {
+                if (pb_wait(p, &polls)) return 0;
+                continue;
+            }
+            p->cur = 0;
+            p->seg_start = 0;
+            continue;
+        }
+        /* Wrapped: free up to one word before the GPU. Everything between
+         * here and GET was handed over in the previous lap. If that is not
+         * enough, the GPU may already be idle at the wrap point with this
+         * lap's words not handed over yet: hand them over before waiting,
+         * or it never moves (review 2026-11-01). */
+        free = get - p->cur - 1;
+        if (free >= words_needed) return free;
+        if (pb_close_segment(p) || pb_submit_pending(p)) return 0;
+        if (pb_wait(p, &polls)) return 0;
     }
-    return p->size_words - p->cur;
 }
 
 u32 pb_fence(struct pb *p)
 {
-    u32 seq = ++p->fence_seq;
-    pb_space(p, 8);
+    u32 seq;
+    if (!pb_space(p, 5)) return 0;
+    seq = ++p->fence_seq;
+    if (seq == 0) seq = ++p->fence_seq;   /* 0 means "no fence" to callers */
     /* Same five words as Mesa nv50/nv50_screen.c nv50_screen_fence_emit():
      * NV50_FIFO_PKHDR(NV50_3D(QUERY_ADDRESS_HIGH), 4); PUSH_DATAh(addr);
      * PUSH_DATA(addr); PUSH_DATA(seq); PUSH_DATA(QUERY_GET bits), with the
@@ -94,9 +191,8 @@ u32 pb_fence(struct pb *p)
     return seq;
 }
 
-void pb_kick(struct pb *p)
+int pb_kick(struct pb *p)
 {
-    pb_close_segment(p);
-    PB_WMB();
-    *(volatile u32 *)(p->ctrl + NV50_CHAN_IB_PUT) = p->ib_put;
+    if (pb_close_segment(p)) return 1;
+    return pb_submit_pending(p);
 }

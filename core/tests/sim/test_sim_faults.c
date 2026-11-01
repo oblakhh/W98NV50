@@ -132,14 +132,13 @@ static void test_m2mf_fault(void)
     stop(&bc);
 }
 
-/* Queue a fence without waiting for it (bringup_kick_wait minus the wait). */
+/* Queue a fence without waiting for it (bringup_kick_wait minus the wait);
+ * pb_kick hands the entries to nv50_chan_submit through bringup's hook. */
 static u32 queue_fence(struct bringup_chan *bc)
 {
-    u32 first = bc->pb.ib_put, count, seq, cur;
-    seq = pb_fence(&bc->pb);
-    pb_kick(&bc->pb);
-    count = (bc->pb.ib_put + bc->pb.ib_entries - first) % bc->pb.ib_entries;
-    CHECK(nv50_chan_submit(&core, bc->out.chan, first, count, &cur) == NV50_OK);
+    u32 seq = pb_fence(&bc->pb);
+    CHECK(seq != 0);
+    CHECK(pb_kick(&bc->pb) == 0);
     return seq;
 }
 

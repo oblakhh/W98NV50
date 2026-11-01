@@ -30,6 +30,21 @@
 #include "nv50core/types.h"
 #include "nv50core/api.h"
 
+struct pb;
+
+/* Called while pb waits for the GPU to consume ring or IB space; `polls`
+ * counts the calls of this wait, 0 on the first. Return 0 to poll again,
+ * non-zero to give up (pb_space then returns 0, pb_kick fails). pb is
+ * freestanding, so the client owns the delay, the timeout and the hang
+ * report (CLAUDE.md rule 7). With no callback pb polls a bounded number of
+ * times and gives up without any report, so every client that drives a real
+ * card must set one. */
+typedef int  (*pb_wait_fn)(struct pb *p, u32 polls, void *ctx);
+/* Hands IB entries [first, first + count) (indices modulo ib_entries) to
+ * the GPU. Default: write IB_PUT in the control page. nv50tool routes it
+ * through nv50_chan_submit, which checks the entries first. */
+typedef int  (*pb_submit_fn)(struct pb *p, u32 first, u32 count, void *ctx);
+
 struct pb {
     volatile u32 *base;     /* pushbuffer ring, CPU writable */
     gpu_addr gpu;           /* its GPU address */
@@ -47,13 +62,29 @@ struct pb {
     gpu_addr fence_gpu;
     u32 fence_seq;
     u32 chan;
+
+    /* Ring reuse (as nouveau nvif/chan.c nvif_chan_dma_wait and
+     * nvif_chan_gpfifo_wait with chan506f.c's read_get functions): the
+     * pushbuffer is free up to the GPU's fetch position, read from the
+     * control page's DMA_MGET/DMA_MGET_HIGH (0x58/0x5c, valid when bit 31
+     * is set), and the IB ring up to IB_GET (0x88). */
+    volatile u8 *user;      /* control page the GET pointers are read from; pb_init sets it to ctrl */
+    u32 hw_get;             /* last valid fetch position, in words from base */
+    u32 ib_kicked;          /* IB index up to which entries were handed to the GPU */
+    u32 submitted;          /* entries were handed over at least once: DMA_MGET is ours from then on */
+    pb_wait_fn wait;
+    pb_submit_fn submit;
+    void *cb_ctx;
 };
 
 #define PB_HDR_INCR(subc, mthd, n)   ((u32)(n) << 18 | (u32)(subc) << 13 | (u32)(mthd))
 #define PB_HDR_NI(subc, mthd, n)     (0x40000000u | PB_HDR_INCR(subc, mthd, n))
 
-/* Space check: callers must ensure room before emitting; pb_space() wraps
- * the ring when the tail is too small and returns the words available. */
+/* Makes room for words_needed contiguous words and returns the words
+ * available (>= words_needed), or 0 if the wait for the GPU was given up
+ * (then nothing may be emitted). Reaching the end of the ring closes the
+ * current segment, hands it to the GPU and continues at word 0 once the GPU
+ * has moved past it. Callers must not emit more than they asked for. */
 u32  pb_space(struct pb *p, u32 words_needed);
 void pb_init(struct pb *p, const struct nv50_chan_create_out *ch);
 /* Same, from pointers; used by pb_init and by hosts where the u32 lin fields cannot hold a pointer (Linux tests). */
@@ -97,10 +128,12 @@ static __inline void pb_push64(struct pb *p, u64 v)   /* high word first, as the
  * includes DMA_QUERY, to its VRAM ctxdma); the core binds the 3D class in
  * every channel's RAMHT (core/gr.c), the client emits the bind. Why not an
  * M2MF copy or a PFIFO semaphore: docs/hw/bringup.md "Fences". */
-u32  pb_fence(struct pb *p);
+u32  pb_fence(struct pb *p);   /* 0 if there was no room (the wait gave up) */
 
-/* Closes the current segment into an IB entry and rings the doorbell. */
-void pb_kick(struct pb *p);
+/* Closes the current segment into an IB entry and hands every entry not
+ * yet handed over to the GPU (the submit callback, or IB_PUT). Returns 0,
+ * or non-zero if an IB slot never became free or the submit failed. */
+int  pb_kick(struct pb *p);
 
 /* Is sequence `seq` complete? Wrap-safe. */
 static __inline nv_bool pb_fence_passed(const struct pb *p, u32 seq)

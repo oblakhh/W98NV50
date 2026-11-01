@@ -85,9 +85,9 @@ $(BUILD)/mmio/core/os/sim_os.o: INC += -Itools/simgpu
 
 # Integration tests: the core over simgpu, running nv50tool's bring-up
 # checks (tools/linux/bringup.c). Only when tools/simgpu exists.
-$(BUILD)/core/tests/sim/%: core/tests/sim/%.c tools/linux/bringup.c tools/linux/bringup.h $(SIM_LIB) $(SIMGPU_LIB) $(PB_OBJ)
+$(BUILD)/core/tests/sim/%: core/tests/sim/%.c tools/linux/bringup.c tools/linux/stress.c tools/linux/bringup.h $(SIM_LIB) $(SIMGPU_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Itools/simgpu -Itools/linux $< tools/linux/bringup.c $(PB_OBJ) $(SIM_LIB) $(SIMGPU_LIB) -o $@
+	$(CC) $(CFLAGS) -DNV50_OS_MMIO_FUNCS=1 $(INC) -Itools/simgpu -Itools/linux $< tools/linux/bringup.c tools/linux/stress.c $(PB_OBJ) $(SIM_LIB) $(SIMGPU_LIB) -o $@
 
 $(SHADER_LIB): $(SHADER_OBJ)
 	$(AR) rcs $@ $^

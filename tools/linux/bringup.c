@@ -21,6 +21,7 @@
 #include "bringup.h"
 #include "nv50_classes.h"
 #include "hw/nv50_defs.h"
+#include "os/os.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -41,7 +42,58 @@ int bringup_init(struct nv50_core *c)
     return 0;
 }
 
+/* pb callbacks. Space waits time out like fence waits (rule 7: log the
+ * PFIFO/PGRAPH state before anything else happens), and give up at once on
+ * a channel the interrupt handler marked errored. */
+static int bringup_pb_wait(struct pb *p, u32 polls, void *ctx)
+{
+    struct bringup_chan *bc = (struct bringup_chan *)ctx;
+    struct nv50_core *c = bc->core;
+    u64 now = os_time_us();
+    if (polls == 0) {
+        bc->wait_start_us = now;
+        bc->waits++;
+    }
+    if (p->user == (volatile u8 *)bc->user_shadow) {
+        /* no CPU mapping of BAR0 (simgpu): refresh the three GET pointers pb reads */
+        u32 base = c->chans[p->chan].user;
+        bc->user_shadow[0x58 / 4] = nv_rd32(c, base + 0x58);
+        bc->user_shadow[0x5c / 4] = nv_rd32(c, base + 0x5c);
+        bc->user_shadow[0x88 / 4] = nv_rd32(c, base + 0x88);
+    }
+    /* as nv50_fence_wait: without an interrupt line, nothing else acks the
+     * traps that would mark the channel errored */
+    if (!c->have_irq) nv50_intr(c);
+    if (c->chans[p->chan].errored) {
+        os_err("pb: chan %u waiting for ring space: channel errored", p->chan);
+        nv50_dump_hang_state(c, p->chan);
+        return 1;
+    }
+    if (now - bc->wait_start_us >= (u64)bc->wait_timeout_ms * 1000ull) {
+        os_err("pb: chan %u: no ring/IB space after %u ms (cur %u, GPU at %u, IB put %u)",
+               p->chan, bc->wait_timeout_ms, p->cur, p->hw_get, p->ib_put);
+        nv50_dump_hang_state(c, p->chan);
+        return 1;
+    }
+    os_sleep_us(polls < 100 ? 1 : 50);
+    return 0;
+}
+
+static int bringup_pb_submit(struct pb *p, u32 first, u32 count, void *ctx)
+{
+    struct bringup_chan *bc = (struct bringup_chan *)ctx;
+    u32 cur;
+    int r = nv50_chan_submit(bc->core, p->chan, first, count, &cur);
+    if (r != NV50_OK) printf("submit: FAILED (%d), entries %u+%u\n", r, first, count);
+    return r != NV50_OK;
+}
+
 int bringup_chan_open(struct nv50_core *c, struct bringup_chan *bc)
+{
+    return bringup_chan_open_ex(c, bc, 0, 0);
+}
+
+int bringup_chan_open_ex(struct nv50_core *c, struct bringup_chan *bc, u32 pb_size, u32 ib_entries)
 {
     struct nv50_chan_create_in in;
     struct nv50_chan *ch;
@@ -52,6 +104,8 @@ int bringup_chan_open(struct nv50_core *c, struct bringup_chan *bc)
     memset(bc, 0, sizeof *bc);
     memset(&in, 0, sizeof in);
     in.client_type = NV50_CLIENT_TOOL;
+    in.pb_size = pb_size;
+    in.ib_entries = ib_entries;
     if ((r = nv50_chan_create(c, &in, 0, &bc->out)) != NV50_OK) {
         printf("chan: create FAILED (%d)\n", r);
         return 1;
@@ -61,9 +115,19 @@ int bringup_chan_open(struct nv50_core *c, struct bringup_chan *bc)
                  (volatile u32 *)ch->ib->cpu, bc->out.ib_gpu, bc->out.ib_entries,
                  (volatile u8 *)bc->ctrl_dummy, (volatile u32 *)ch->fence->cpu, bc->out.fence_gpu,
                  bc->out.chan);
+    /* GET pointers from the real control page; entries through the core */
+    p->user = c->bar0.cpu ? (volatile u8 *)c->bar0.cpu + ch->user : (volatile u8 *)bc->user_shadow;
+    p->wait = bringup_pb_wait;
+    p->submit = bringup_pb_submit;
+    p->cb_ctx = bc;
+    bc->core = c;
+    bc->wait_timeout_ms = 2000;
 
     /* nv50_screen_init_hwctx */
-    pb_space(p, 64);
+    if (!pb_space(p, 64)) {
+        bringup_chan_close(c, bc);
+        return 1;
+    }
     pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_SUBCHAN_OBJECT, NV50_HANDLE_M2MF);
     pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_DMA_NOTIFY, 3);
     pb_push(p, NV50_HANDLE_NOTIFY);
@@ -98,14 +162,11 @@ int bringup_chan_open(struct nv50_core *c, struct bringup_chan *bc)
 int bringup_kick_wait(struct nv50_core *c, struct bringup_chan *bc, u32 timeout_ms)
 {
     struct pb *p = &bc->pb;
-    u32 first = p->ib_put, count, seq, cur;
+    u32 seq;
     int r;
 
-    seq = pb_fence(p);
-    pb_kick(p);
-    count = (p->ib_put + p->ib_entries - first) % p->ib_entries;
-    if ((r = nv50_chan_submit(c, bc->out.chan, first, count, &cur)) != NV50_OK) {
-        printf("submit: FAILED (%d)\n", r);
+    if ((seq = pb_fence(p)) == 0 || pb_kick(p)) {
+        printf("kick: FAILED (no ring space or submit refused)\n");
         return 1;
     }
     r = nv50_fence_wait(c, bc->out.chan, seq, timeout_ms);

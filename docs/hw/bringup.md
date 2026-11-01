@@ -311,11 +311,12 @@ compared: reads/polls, instance-memory (M/3) contents beyond structure.
   (line 286). Our `vram.c` heap is untyped, so `nv50_bo_alloc` refuses any
   non-zero memtype (`NV50_ERR_UNSUPP`) until it is typed. Tiled surfaces
   (phase 2+) need this first.
-- **Pushbuffer wrap is not fenced.** `pb_space` (pushbuf/pb.c) wraps to
-  the start of the ring without checking that the GPU has consumed what is
-  there; callers must wait on a fence covering the old data first. Needed:
-  per-segment fence sequences in `struct pb`, and `pb_space` waiting on the
-  oldest one it overwrites.
+- ~~Pushbuffer wrap is not fenced.~~ Closed 2026-11-01: `pb_space` and
+  `pb_kick` wait for the GPU as nouveau's `nvif_chan_dma_wait` /
+  `nvif_chan_gpfifo_wait` do, from DMA_MGET (0x58/0x5c) and IB_GET (0x88) in
+  the control page, with client wait/submit callbacks (pushbuf/pb.h); tested
+  in `test_pb` and, with wraps and IB-full waits, in `test_sim_stress`;
+  independently reviewed before the card run.
 - **Teardown drain stops at PFIFO.** `chan_drain` waits for the IB and
   pushbuffer to be fetched and CACHE1's DMA pointers to meet; methods still
   queued in CACHE1 (0x3210/0x3270, not compared: simgpu keeps them as plain
