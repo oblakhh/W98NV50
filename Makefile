@@ -124,6 +124,7 @@ test: all gen-stale
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
 	@echo "== golden MMIO traces (core/tests/traces)"; $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces $(BUILD)/traces
 	@$(PYTHON) -I tools/gen/mmt2trace.py selftest
+	@$(PYTHON) -I tools/gen/nvapeek2dump.py selftest
 	@if [ -d ref/linux/drivers/gpu/drm/nouveau/nvkm ]; then \
 	    $(PYTHON) -I tools/gen/mmt2trace.py srccheck ref/linux/drivers/gpu/drm/nouveau/nvkm core/tests/traces/*.trace; \
 	else echo "srccheck: SKIP (no ref/linux; tools/gen/fetch-refs.sh)"; fi
