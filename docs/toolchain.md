@@ -389,9 +389,14 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
 
 ## Open questions
 
-1. Does Win98 SE accept a DLL whose TLS directory has no callbacks, and
-   does it reject subsystem versions above 4.0? The check treats both as
-   errors; neither has been tried on Win98.
+1. ~~Does Win98 SE accept a DLL whose TLS directory has no callbacks, and
+   does it reject subsystem versions above 4.0?~~ Answered 2026-11-01 in
+   the VM (`make -C tools/win98 hello-test`, HELLO.EXE writes D:\HELLO.TXT):
+   on Windows 4.10.2222 A a DLL with a TLS directory and 0 callbacks loads
+   and runs like the plain one (so the audit's "no TLS directory" is policy,
+   not a load failure: static TLS in a LoadLibrary'd DLL still does not work
+   before Vista); a DLL with subsystem/OS version 5.0 fails LoadLibrary with
+   GetLastError 31. The audit's subsystem <= 4.0 rule is necessary.
 2. Is `msvcrt.dll` acceptable for nv50hal.dll, or should it follow
    vmhal9x to `-nostdlib` + nocrt? DDRAW loads the HAL into every
    DirectDraw process; msvcrt is a system DLL on 98 SE, so the choice is
@@ -400,8 +405,12 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
 4. `fixlink -vxd32` and `-shared` are needed but are not in our tree;
    `vxd/makefile` and `hal32/Makefile` will have to build fixlink (MIT,
    JHRobotics) as vmdisp9x does or carry an equivalent.
-5. The hello DLL has not been run on Win98 yet (SETUP.md checklist item);
-   that needs the VM and a small loader EXE.
+5. ~~The hello DLL has not been run on Win98 yet.~~ Done 2026-11-01: built
+   with the recipe above it loads on Win98 SE, its exports resolve, the
+   libgcc 64-bit division, x87 float, msvcrt heap and memcpy work, and
+   FreeLibrary succeeds (`tools/win98/hello/loader.c`). MinGW picked image
+   bases 0x6e840000/0x64280000 (private arena); the HAL still wants
+   `--image-base` above 0x80000000 (shared arena) as vmhal9x does.
 6. Should the HAL recipe pin `-D__MSVCRT_VERSION__=0x600` so the
    MinGW-w64 headers declare only what Win98 SE's msvcrt.dll (6.x, VC6
    era) provides, instead of the default 0x700 (`_mingw.h` in mingw-w64

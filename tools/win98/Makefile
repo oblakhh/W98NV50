@@ -19,7 +19,29 @@ $(OUT)/hellodll.dll: hellodll/hellodll.c hellodll/hellodll.def ../../core/includ
 	@mkdir -p $(OUT)
 	$(CC) $(DLL_CFLAGS) $(DLL_LDFLAGS) hellodll/hellodll.c hellodll/hellodll.def -o $@
 
+# Win98 load test of the DLL recipe (docs/toolchain.md open questions 1 and 5):
+# the probe DLL, a variant with a TLS directory without callbacks, one with
+# subsystem/OS version 5.0, and a CRT-free loader that writes D:\HELLO.TXT.
+# Copy $(OUT)/hello/ to the transfer disk and run HELLO.EXE in the VM.
+LOADER_LDFLAGS = -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,console \
+                 -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32
+hello-test: $(OUT)/hello/hello.exe $(OUT)/hello/hellodll.dll $(OUT)/hello/hellotls.dll $(OUT)/hello/hellosub5.dll
+$(OUT)/hello/hello.exe: hello/loader.c
+	@mkdir -p $(OUT)/hello
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra hello/loader.c $(LOADER_LDFLAGS) -o $@
+$(OUT)/hello/hellodll.dll: $(OUT)/hellodll.dll
+	@mkdir -p $(OUT)/hello
+	cp $< $@
+$(OUT)/hello/hellotls.dll: hellodll/hellodll.c hellodll/hellodll.def
+	@mkdir -p $(OUT)/hello
+	$(CC) $(DLL_CFLAGS) -DHELLO_TLS $(DLL_LDFLAGS) hellodll/hellodll.c hellodll/hellodll.def -o $@
+$(OUT)/hello/hellosub5.dll: hellodll/hellodll.c hellodll/hellodll.def
+	@mkdir -p $(OUT)/hello
+	$(CC) $(DLL_CFLAGS) $(DLL_LDFLAGS) -Wl,--major-subsystem-version,5,--minor-subsystem-version,0 \
+	    -Wl,--major-os-version,5,--minor-os-version,0 hellodll/hellodll.c hellodll/hellodll.def -o $@
+
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
+	rm -rf $(OUT)/hello
 
-.PHONY: all hellodll clean
+.PHONY: all hellodll hello-test clean

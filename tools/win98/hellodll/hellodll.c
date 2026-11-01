@@ -56,6 +56,20 @@ DWORD __stdcall HelloHeap(DWORD n)
     return r;
 }
 
+#ifdef HELLO_TLS
+/* Probe for docs/toolchain.md open question 1: a TLS directory whose
+ * callback list is empty (what an MSVC-built DLL with __declspec(thread)
+ * data and no TLS callbacks carries). GNU ld fills the PE TLS data
+ * directory from the symbol __tls_used (C name _tls_used on i386). */
+unsigned long _tls_index = 0;
+char _tls_start __attribute__((section(".tls"))) = 0;
+char _tls_end __attribute__((section(".tls$ZZZ"))) = 0;
+static const PIMAGE_TLS_CALLBACK hello_tls_callbacks[1] __attribute__((section(".rdata"))) = { 0 };
+const IMAGE_TLS_DIRECTORY _tls_used = {
+    (DWORD)&_tls_start, (DWORD)&_tls_end, (DWORD)&_tls_index, (DWORD)hello_tls_callbacks, 0, 0
+};
+#endif
+
 /* Entry point when linked with -nostartfiles: no MinGW CRT startup, so no
  * TLS directory, no pseudo-relocation code and no atexit table. */
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
