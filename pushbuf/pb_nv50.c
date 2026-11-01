@@ -1,0 +1,89 @@
+/*
+ * pb_nv50.c - see pb_nv50.h. The sequences were proven on the card by
+ * nv50tool's fill-test and the 1 h stress run (docs/hw/STATUS.md), where
+ * they lived in tools/linux/bringup.c and stress.c.
+ */
+#include "pb_nv50.h"
+#include "nv50_classes.h"
+#include "nv50core/api.h"
+
+int pb_nv50_hwctx(struct pb *p)
+{
+    u32 i;
+    if (!pb_space(p, 64)) return 1;
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_SUBCHAN_OBJECT, NV50_HANDLE_M2MF);
+    pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_DMA_NOTIFY, 3);
+    pb_push(p, NV50_HANDLE_NOTIFY);
+    pb_push(p, NV50_HANDLE_DMA_VRAM);
+    pb_push(p, NV50_HANDLE_DMA_VRAM);
+
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_SUBCHAN_OBJECT, NV50_HANDLE_2D);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DMA_NOTIFY, 4);
+    pb_push(p, NV50_HANDLE_NOTIFY);
+    pb_push(p, NV50_HANDLE_DMA_VRAM);
+    pb_push(p, NV50_HANDLE_DMA_VRAM);
+    pb_push(p, NV50_HANDLE_DMA_VRAM);
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_OPERATION, NV50_2D_OPERATION_SRCCOPY);
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_CLIP_ENABLE, 0);
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_COLOR_KEY_ENABLE, 0);
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_SET_PIXELS_FROM_MEMORY_SAFE_OVERLAP, 1);
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_COND_MODE, NV50_2D_COND_MODE_ALWAYS);
+
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_SUBCHAN_OBJECT, NV50_HANDLE_3D);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_COND_MODE, NV50_3D_COND_MODE_ALWAYS);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_DMA_NOTIFY, NV50_HANDLE_NOTIFY);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_DMA_ZETA, 11);   /* ZETA .. CLIPID, includes DMA_QUERY */
+    for (i = 0; i < 11; i++)
+        pb_push(p, NV50_HANDLE_DMA_VRAM);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_DMA_COLOR(0), NV50_3D_DMA_COLOR__LEN);
+    for (i = 0; i < NV50_3D_DMA_COLOR__LEN; i++)
+        pb_push(p, NV50_HANDLE_DMA_VRAM);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_REG_MODE, NV50_3D_REG_MODE_STRIPED);
+    return 0;
+}
+
+void pb_nv50_2d_surface(struct pb *p, int src, gpu_addr addr, u32 pitch, u32 width, u32 height, u32 format)
+{
+    /* nv50_2d_texture_set, linear: FORMAT, LINEAR, then PITCH..ADDRESS_LOW */
+    pb_begin(p, NV50_SUBCH_2D, src ? NV50_2D_SRC_FORMAT : NV50_2D_DST_FORMAT, 2);
+    pb_push(p, format);
+    pb_push(p, 1);
+    pb_begin(p, NV50_SUBCH_2D, src ? NV50_2D_SRC_PITCH : NV50_2D_DST_PITCH, 5);
+    pb_push(p, pitch);
+    pb_push(p, width);
+    pb_push(p, height);
+    pb_push64(p, addr);
+}
+
+void pb_nv50_2d_fill(struct pb *p, u32 format, u32 color, u32 x0, u32 y0, u32 x1, u32 y1)
+{
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DRAW_SHAPE, 3);
+    pb_push(p, NV50_2D_DRAW_SHAPE_RECTANGLES);
+    pb_push(p, format);
+    pb_push(p, color);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DRAW_POINT32_X(0), 4);
+    pb_push(p, x0);
+    pb_push(p, y0);
+    pb_push(p, x1);
+    pb_push(p, y1);
+}
+
+void pb_nv50_2d_blit(struct pb *p, u32 dx, u32 dy, u32 w, u32 h, u32 sx, u32 sy)
+{
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_BLIT_CONTROL, NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_DST_X, 4);
+    pb_push(p, dx);
+    pb_push(p, dy);
+    pb_push(p, w);
+    pb_push(p, h);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_DU_DX_FRACT, 4);
+    pb_push(p, 0);
+    pb_push(p, 1);
+    pb_push(p, 0);
+    pb_push(p, 1);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_SRC_X_FRACT, 4);   /* SRC_Y_INT last: starts the blit */
+    pb_push(p, 0);
+    pb_push(p, sx);
+    pb_push(p, 0);
+    pb_push(p, sy);
+}

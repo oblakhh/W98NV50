@@ -162,6 +162,7 @@ static void nv50_core_fini_locked(struct nv50_core *c)
     c->fifo_ready = NV_FALSE;
     c->gr_ready = NV_FALSE;
     bar_fini(c);
+    nv50_scanout_unmap(c);
     nv50_mmu_fini(c);
     nv50_fb_fini(c);
     if (c->instmem_ready) vram_heap_fini(&c->instmem);
@@ -334,4 +335,5 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out)
     out->fb_width = c->fb_width;
     out->fb_height = c->fb_height;
     out->fb_bpp = c->fb_bpp;
+    out->fb_gpu = c->fb_gpu;
 }

@@ -20,6 +20,7 @@
  */
 #include "bringup.h"
 #include "nv50_classes.h"
+#include "pb_nv50.h"
 #include "hw/nv50_defs.h"
 #include "hw/nv50_regs.h"
 #include "os/os.h"
@@ -99,7 +100,6 @@ int bringup_chan_open_ex(struct nv50_core *c, struct bringup_chan *bc, u32 pb_si
     struct nv50_chan_create_in in;
     struct nv50_chan *ch;
     struct pb *p = &bc->pb;
-    u32 i;
     int r;
 
     memset(bc, 0, sizeof *bc);
@@ -124,39 +124,10 @@ int bringup_chan_open_ex(struct nv50_core *c, struct bringup_chan *bc, u32 pb_si
     bc->core = c;
     bc->wait_timeout_ms = 2000;
 
-    /* nv50_screen_init_hwctx */
-    if (!pb_space(p, 64)) {
+    if (pb_nv50_hwctx(p)) {    /* pushbuf/pb_nv50.c, shared with the Win98 clients */
         bringup_chan_close(c, bc);
         return 1;
     }
-    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_SUBCHAN_OBJECT, NV50_HANDLE_M2MF);
-    pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_DMA_NOTIFY, 3);
-    pb_push(p, NV50_HANDLE_NOTIFY);
-    pb_push(p, NV50_HANDLE_DMA_VRAM);
-    pb_push(p, NV50_HANDLE_DMA_VRAM);
-
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_SUBCHAN_OBJECT, NV50_HANDLE_2D);
-    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DMA_NOTIFY, 4);
-    pb_push(p, NV50_HANDLE_NOTIFY);
-    pb_push(p, NV50_HANDLE_DMA_VRAM);
-    pb_push(p, NV50_HANDLE_DMA_VRAM);
-    pb_push(p, NV50_HANDLE_DMA_VRAM);
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_OPERATION, NV50_2D_OPERATION_SRCCOPY);
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_CLIP_ENABLE, 0);
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_COLOR_KEY_ENABLE, 0);
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_SET_PIXELS_FROM_MEMORY_SAFE_OVERLAP, 1);
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_COND_MODE, NV50_2D_COND_MODE_ALWAYS);
-
-    pb_method1(p, NV50_SUBCH_3D, NV50_3D_SUBCHAN_OBJECT, NV50_HANDLE_3D);
-    pb_method1(p, NV50_SUBCH_3D, NV50_3D_COND_MODE, NV50_3D_COND_MODE_ALWAYS);
-    pb_method1(p, NV50_SUBCH_3D, NV50_3D_DMA_NOTIFY, NV50_HANDLE_NOTIFY);
-    pb_begin(p, NV50_SUBCH_3D, NV50_3D_DMA_ZETA, 11);   /* ZETA .. CLIPID, includes DMA_QUERY */
-    for (i = 0; i < 11; i++)
-        pb_push(p, NV50_HANDLE_DMA_VRAM);
-    pb_begin(p, NV50_SUBCH_3D, NV50_3D_DMA_COLOR(0), NV50_3D_DMA_COLOR__LEN);
-    for (i = 0; i < NV50_3D_DMA_COLOR__LEN; i++)
-        pb_push(p, NV50_HANDLE_DMA_VRAM);
-    pb_method1(p, NV50_SUBCH_3D, NV50_3D_REG_MODE, NV50_3D_REG_MODE_STRIPED);
     return 0;
 }
 
@@ -224,26 +195,9 @@ int bringup_fill_test(struct nv50_core *c)
         for (x = 0; x < w; x++)
             px[y * w + x] = 0x01010101u * (x & 0xff);   /* known background */
 
-    pb_space(&bc.pb, 32);
-    /* nv50_2d_texture_set, linear */
-    pb_begin(&bc.pb, NV50_SUBCH_2D, NV50_2D_DST_FORMAT, 2);
-    pb_push(&bc.pb, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
-    pb_push(&bc.pb, 1);   /* DST_LINEAR */
-    pb_begin(&bc.pb, NV50_SUBCH_2D, NV50_2D_DST_PITCH, 5);
-    pb_push(&bc.pb, pitch);
-    pb_push(&bc.pb, w);
-    pb_push(&bc.pb, h);
-    pb_push64(&bc.pb, bo->gpu);
-    /* solid rectangle */
-    pb_begin(&bc.pb, NV50_SUBCH_2D, NV50_2D_DRAW_SHAPE, 3);
-    pb_push(&bc.pb, NV50_2D_DRAW_SHAPE_RECTANGLES);
-    pb_push(&bc.pb, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
-    pb_push(&bc.pb, color);
-    pb_begin(&bc.pb, NV50_SUBCH_2D, NV50_2D_DRAW_POINT32_X(0), 4);
-    pb_push(&bc.pb, x0);
-    pb_push(&bc.pb, y0);
-    pb_push(&bc.pb, x1);
-    pb_push(&bc.pb, y1);
+    pb_space(&bc.pb, PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_FILL_WORDS);
+    pb_nv50_2d_surface(&bc.pb, 0, bo->gpu, pitch, w, h, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
+    pb_nv50_2d_fill(&bc.pb, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, color, x0, y0, x1, y1);
     if (bringup_kick_wait(c, &bc, 2000)) {
         printf("fill-test: FAILED (no fence)\n");
         bringup_chan_close(c, &bc);

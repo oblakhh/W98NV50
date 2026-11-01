@@ -82,7 +82,13 @@ struct nv50_info {
     u32 fb_offset;          /* current scanout offset in VRAM (VBE framebuffer) */
     u32 fb_pitch;
     u32 fb_width, fb_height, fb_bpp;
-    u32 reserved[9];        /* 9, not 8: keeps sizeof a multiple of 8 (112) */
+    u32 pad0;               /* explicit: fb_gpu at 80 under every compiler */
+    gpu_addr fb_gpu;        /* GPU VA of VRAM 0 as the VBE scanout window, for 2D
+                             * clients drawing on the visible framebuffer (the
+                             * window covers fb_offset + fb_pitch * fb_height);
+                             * 0 until the engines are initialised. Was reserved
+                             * space in version 2's first layout: compatible. */
+    u32 reserved[6];        /* sizeof stays 112 */
 };
 
 #define NV50_COREF_DEBUG        (1u << 0)   /* REG_PEEK/POKE and SUBMIT validation available */

@@ -38,6 +38,7 @@
  */
 #include "bringup.h"
 #include "nv50_classes.h"
+#include "pb_nv50.h"
 #include "hw/nv50_defs.h"
 #include "os/os.h"
 #include <stdio.h>
@@ -137,16 +138,7 @@ static void free_bo(struct nv50_core *c, struct nv50_bo **bo)
 
 static void surf_dst(struct pb *p, const struct surf *s, int src)
 {
-    /* nv50_2d_texture_set, linear: FORMAT, LINEAR, then PITCH..ADDRESS_LOW */
-    u32 mthd = src ? NV50_2D_SRC_FORMAT : NV50_2D_DST_FORMAT;
-    pb_begin(p, NV50_SUBCH_2D, mthd, 2);
-    pb_push(p, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
-    pb_push(p, 1);
-    pb_begin(p, NV50_SUBCH_2D, src ? NV50_2D_SRC_PITCH : NV50_2D_DST_PITCH, 5);
-    pb_push(p, SPITCH);
-    pb_push(p, SW);
-    pb_push(p, SH);
-    pb_push64(p, s->bo->gpu);
+    pb_nv50_2d_surface(p, src, s->bo->gpu, SPITCH, SW, SH, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
 }
 
 static int op_fill(struct worker *w, struct stats *st)
@@ -158,15 +150,7 @@ static int op_fill(struct worker *w, struct stats *st)
     u32 color = rnd(), x, y;
     if (!pb_space(p, 32)) return 1;
     surf_dst(p, s, 0);
-    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DRAW_SHAPE, 3);
-    pb_push(p, NV50_2D_DRAW_SHAPE_RECTANGLES);
-    pb_push(p, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
-    pb_push(p, color);
-    pb_begin(p, NV50_SUBCH_2D, NV50_2D_DRAW_POINT32_X(0), 4);
-    pb_push(p, x0);
-    pb_push(p, y0);
-    pb_push(p, x1);
-    pb_push(p, y1);
+    pb_nv50_2d_fill(p, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, color, x0, y0, x1, y1);
     for (y = y0; y < y1; y++)
         for (x = x0; x < x1; x++)
             s->ref[y * SW + x] = color;
@@ -187,22 +171,7 @@ static int op_blit(struct worker *w, struct stats *st)
     if (!pb_space(p, 48)) return 1;
     surf_dst(p, dst, 0);
     surf_dst(p, src, 1);
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_BLIT_CONTROL, NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE);
-    pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_DST_X, 4);
-    pb_push(p, dx);
-    pb_push(p, dy);
-    pb_push(p, bw);
-    pb_push(p, bh);
-    pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_DU_DX_FRACT, 4);
-    pb_push(p, 0);
-    pb_push(p, 1);
-    pb_push(p, 0);
-    pb_push(p, 1);
-    pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_SRC_X_FRACT, 4);   /* SRC_Y_INT last: starts the blit */
-    pb_push(p, 0);
-    pb_push(p, sx);
-    pb_push(p, 0);
-    pb_push(p, sy);
+    pb_nv50_2d_blit(p, dx, dy, bw, bh, sx, sy);
     for (y = 0; y < bh; y++)
         for (x = 0; x < bw; x++)
             dst->ref[(dy + y) * SW + dx + x] = src->ref[(sy + y) * SW + sx + x];

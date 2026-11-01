@@ -197,6 +197,7 @@ struct nv50_core {
     struct nv50_vm bar3_vm, bar1_vm;
     struct vram_heap bar1_va;
     u64 bar1_ident;             /* BAR1 [0, bar1_ident) maps VRAM [0, bar1_ident) */
+    gpu_addr fb_gpu;            /* GPU VA of VRAM [0, bar1_ident), nv50_scanout_map; 0 = not mapped */
 
     /* mmu.c */
     struct nv50_vm vm;          /* shared by every channel */
@@ -322,6 +323,8 @@ void nv50_owner_release_all(struct nv50_core *c, u32 owner);
 int  nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);
 int  nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
+int  nv50_scanout_map(struct nv50_core *c);
+void nv50_scanout_unmap(struct nv50_core *c);
 
 /* util (intr.c): nvkm_snprintbf/nvkm_enum_find equivalents for log lines */
 struct nv50_bitfield { u32 mask; const char *name; };
