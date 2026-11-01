@@ -145,6 +145,26 @@ static int IsModeOK( WORD wXRes, WORD wYRes, WORD wBpp )
 /* Clear the visible screen by setting it to all black (zeros).
  * JH: off-screen region to the right is not affected
  */
+/* DESIGN.md direction 3: does the VBIOS's mode set leave our BAR1/BAR3
+ * VM setup (0x1708, 0x170c) and the PRAMIN window (0x1700) alone? Logged
+ * around every VBE call while it is an open question. */
+static void log_bar_regs( const char *when )
+{
+    static const DWORD regs[3] = { 0x001700ul, 0x001708ul, 0x00170cul };
+    DWORD v[3];
+    struct nv50_reg_in in;
+    struct nv50_reg_out out;
+    int i;
+    for( i = 0; i < 3; i++ ) {
+        in.offset = regs[i];
+        in.value = 0;
+        out.value = 0xFFFFFFFFul;
+        nvvxd_call( NV50_IOCTL_REG_PEEK, &in, &out );
+        v[i] = out.value;
+    }
+    dbg_printf( "SetDisplayMode: %s: 1700 %lx 1708 %lx 170c %lx\n", when, v[0], v[1], v[2] );
+}
+
 static void ClearVisibleScreen( void )
 {
     /* VBE 4F02 without bit 15 has cleared the framebuffer already. */
@@ -162,6 +182,8 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
 
     /* Inform the VDD that the mode is about to change. */
     CallVDD( VDD_PRE_MODE_CHANGE );
+    accel_sync();                       /* no GPU work in flight across the BIOS call */
+    log_bar_regs( "before VBE" );
 
     {
         const struct vbe_mode *m = vbe_find( &vbe, wXRes, wYRes, wBpp );
@@ -178,6 +200,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
             return( 0 );
         cur_mode = m;
     }
+    log_bar_regs( "after VBE" );
 
     if( bFullSet ) {
         wScreenX = cur_mode->width;

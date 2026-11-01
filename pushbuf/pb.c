@@ -9,10 +9,17 @@ static void pb_zero(void *d, u32 n) { u8 *p = (u8 *)d; while (n--) *p++ = 0; }
 
 #if defined(__GNUC__)
 #  define PB_WMB() __sync_synchronize()
-#elif defined(__WATCOMC__)
+#elif defined(__WATCOMC__) && defined(__386__)
    void pb_wmb_(void);
 #  pragma aux pb_wmb_ = "lock or dword ptr [esp], 0" modify exact [] ;
 #  define PB_WMB() pb_wmb_()
+#elif defined(__WATCOMC__)
+/* 16-bit (nv50.drv): [esp] means SS with all 32 bits of ESP, whose upper
+ * half is undefined in 16-bit code (it faulted, exception 0B, 2026-11-01).
+ * A locked read-modify-write of a word in DS orders the stores the same. */
+static u16 pb_wmb_word;
+static void pb_wmb16(void) { _asm { lock or pb_wmb_word, 0 } }
+#  define PB_WMB() pb_wmb16()
 #else
 #  define PB_WMB() ((void)0)
 #endif

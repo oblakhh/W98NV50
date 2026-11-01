@@ -15,12 +15,12 @@ DEBUG  ?= 1
 
 WENV   := WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win
 CFLAGS := -q -wx -we -wcd=303 -fr -s -zu -zls -6 -fp6 -zW -bt=windows -ms
-INC    := -I. -Iddi16 -I$(ROOT)/core/include -I$(ROOT)/hal32/ddi
+INC    := -I. -Iddi16 -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/hal32/ddi
 ifeq ($(DEBUG),1)
 CFLAGS += -DDBGPRINT
 endif
 
-SRCS   := init enable modes palette control dibcall scrsw vbe nvvxd
+SRCS   := init enable modes palette control dibcall scrsw vbe nvvxd accel pb pb_nv50
 ifeq ($(DEBUG),1)
 SRCS   += dbgprint
 endif
@@ -31,6 +31,9 @@ RES    := config colortab fonts fonts120
 all: $(OUT)/nv50.drv
 
 $(OUT)/%.obj: %.c $(wildcard *.h ddi16/*.h) $(ROOT)/core/include/nv50core/api.h
+	@mkdir -p $(OUT)
+	$(WENV) wcc $(CFLAGS) $(INC) -fo=$@ $<
+$(OUT)/%.obj: $(ROOT)/pushbuf/%.c $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h
 	@mkdir -p $(OUT)
 	$(WENV) wcc $(CFLAGS) $(INC) -fo=$@ $<
 $(OUT)/%.obj: %.asm

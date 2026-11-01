@@ -47,10 +47,17 @@ void FAR SetRAMDAC_far(UINT bStart, UINT bCount, RGBQUAD FAR *lpPal);
 
 /* init.c */
 void ReadDisplayConfig(void);
+WORD dpmi_selector(DWORD linear, DWORD bytes);   /* data selector over a linear range, 0 on failure */
 extern struct nv50_info nvinfo;         /* GET_INFO at DriverInit */
 extern WORD  ScreenSelector;            /* selector over the BAR1 mapping (VRAM 0 = VBE scanout) */
 extern DWORD VDDEntryPoint;
 extern WORD  OurVMHandle;
+
+/* accel.c: the GDI channel (drv16/README.md D2/D3) */
+BOOL accel_init(void);                  /* open the channel once the mode is set; FALSE = software only */
+void accel_sync(void);                  /* wait until the GPU has finished what we gave it */
+BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color);  /* solid rectangle on the screen */
+extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */
 extern FARPROC RepaintFunc;

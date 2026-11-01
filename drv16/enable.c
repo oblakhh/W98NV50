@@ -32,6 +32,7 @@ THE SOFTWARE.
 
 #include "nv50drv.h"
 #include <string.h>
+#include <i86.h>
 
 /* Pretend we have a 208 by 156 mm screen. */
 #define DISPLAY_HORZ_MM     208
@@ -147,6 +148,8 @@ DWORD PASCAL CreateDIBPDeviceX( LPBITMAPINFO lpInfo, LPPDEVICE lpDevice, LPVOID 
  * GDI channel's last fence here before the CPU touches pixels. */
 VOID WINAPI __loadds BeginAccess_NV50( LPPDEVICE lpDevice, WORD wLeft, WORD wTop, WORD wRight, WORD wBottom, WORD wFlags )
 {
+    if( accel_busy )
+        accel_sync();
     DIB_BeginAccess( lpDevice, wLeft, wTop, wRight, wBottom, wFlags );
 }
 
@@ -281,6 +284,21 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
             HookInt2Fh();
         }
         
+        /* GDI channel (accel.c); D2 check: a GPU fill of the whole screen,
+         * read back through the framebuffer selector. GDI repaints next. */
+        if( accel_init() ) {
+            DWORD want = wBpp == 8 ? 0x5Aul : wBpp == 16 ? 0x1234ul : 0x00123456ul;
+            DWORD got;
+            accel_fill( 0, 0, wScreenX, wScreenY, want );
+            accel_sync();
+            got = *(volatile DWORD FAR *)MK_FP( ScreenSelector, 0 );
+            if( wBpp == 8 ) got &= 0xFF;
+            else if( wBpp == 16 ) got &= 0xFFFF;
+            else got &= 0xFFFFFF;
+            dbg_printf( "Enable: GPU fill %ux%u: pixel 0,0 = %lx, want %lx: %s\n", wScreenX, wScreenY, got, want,
+                        got == want ? "ok" : "WRONG" );
+        }
+
         /* DDCreateDriverObject (the DirectDraw hand-off) returns in phase 3. */
         wEnabled = 1;
         

@@ -323,4 +323,22 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   through the banked 64 KB VGA window (C000:4535), and under passthrough
   QEMU traps every one of those writes; nv50.drv now sets VBE bit 15 (keep
   memory) and lets GDI repaint.
+- 2026-11-01, **nv50.drv D2: the driver's own GDI channel draws on the
+  screen.** At Enable, nv50.drv calls CHAN_CREATE through the PM API (the
+  first client request, so the VxD brings up the engines then), gets
+  channel 1 with a 64 KB pushbuffer, gives the pushbuffer, IB ring,
+  control page and fence page a DPMI selector each, and writes methods
+  with pushbuf/pb.c itself (16-bit, far pointers). A 2D fill of the whole
+  1024x768x32 screen with 0x123456, fenced, read back through the
+  framebuffer selector at pixel 0,0: `00123456, want 00123456: ok`; GDI's
+  repaint afterwards looked normal on the monitor. First attempt: fatal
+  exception 0B at 031F:0F6A, pb.c's write barrier `lock or dword ptr
+  [esp], 0` in 16-bit code (ESP's upper half undefined there); the 16-bit
+  build now locks a word in DS instead.
+- 2026-11-01, a VBE mode set (0x118, keep-memory bit) leaves 0x1700
+  (PRAMIN window) and 0x1708/0x170c (BAR1/BAR3 VM: 80000422/80000420) as
+  they were: logged by nv50.drv around the VBE call (REG_PEEK), in a boot
+  where the previous VM run's setup was still in place (vfio's bus reset
+  does not reset the core, see above). One mode, one sample; the BAR3
+  alias question in questions.md stays open.
 

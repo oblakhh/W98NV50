@@ -201,10 +201,12 @@ static WORD  dpmi_sel;
 static DWORD dpmi_base, dpmi_limit;
 static WORD  dpmi_fail;
 
-static WORD make_fb_selector(DWORD linear, DWORD bytes)
+WORD dpmi_selector(DWORD linear, DWORD bytes)
 {
+    if (bytes > 0x100000ul)          /* page-granular above 1 MB: limit's low 12 bits all ones */
+        bytes = (bytes + 0xFFFul) & ~0xFFFul;
     dpmi_base = linear;
-    dpmi_limit = bytes - 1;          /* bytes is a multiple of 64 KiB: low 12 bits all ones */
+    dpmi_limit = bytes - 1;
     dpmi_sel = 0;
     dpmi_fail = 0;
     _asm {
@@ -236,10 +238,10 @@ static WORD make_fb_selector(DWORD linear, DWORD bytes)
         pop     bx
     }
     if (dpmi_fail) {
-        dbg_printf( "make_fb_selector: DPMI failed (selector %x)\n", dpmi_sel );
+        dbg_printf( "dpmi_selector: DPMI failed (selector %x)\n", dpmi_sel );
         return 0;
     }
-    dbg_printf( "make_fb_selector: %x base %lx limit %lx (asked %lx)\n", dpmi_sel, GetSelectorBase( dpmi_sel ),
+    dbg_printf( "dpmi_selector: %x base %lx limit %lx (asked %lx)\n", dpmi_sel, GetSelectorBase( dpmi_sel ),
                 GetSelectorLimit( dpmi_sel ), dpmi_limit );
     return dpmi_sel;
 }
@@ -295,7 +297,7 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
         if( need > fb_bytes ) fb_bytes = need;
     }
     fb_bytes = (fb_bytes + 0xFFFFul) & ~0xFFFFul;
-    ScreenSelector = make_fb_selector( nvinfo.bar1_lin, fb_bytes );
+    ScreenSelector = dpmi_selector( nvinfo.bar1_lin, fb_bytes );
     dbg_printf( "DriverInit: VBE %x, %u modes, framebuffer selector %x (%lu KB)\n", vbe.version, vbe.count,
                 ScreenSelector, fb_bytes >> 10 );
     if( !ScreenSelector ) return 0;
