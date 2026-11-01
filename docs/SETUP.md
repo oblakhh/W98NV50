@@ -30,15 +30,17 @@ find /sys/kernel/iommu_groups/ -type l | grep 01:00   # card alone in its group
 
 `vfio-pci.disable_idle_d3=1` keeps vfio-pci from powering the idle card down to D3hot, a precaution for the POST state (HANDOVER.md §4.4).
 
-Do not blacklist nouveau. The card switches between nouveau (reference dumps) and VFIO (VM and user-space bring-up) on demand:
+**The card boots cold on vfio-pci** (changed 2026-11-01; this section said "do not blacklist nouveau" before). nouveau is not auto-loaded and nothing on the host touches the card at boot; it switches to nouveau (reference dumps) on demand. This was chosen while the option ROM kept failing in the VM, before the cause turned out to be the iGPU's VGA I/O decode (below, §4); a warm card is fine for the VM, but a host that leaves the card alone unless asked stays the default:
 
 ```
 sudo apt install driverctl
-sudo driverctl set-override 0000:01:00.0 vfio-pci   # VM / user-space work
-sudo driverctl unset-override 0000:01:00.0         # back to nouveau
+tools/vm/switch-gpu.sh vfio      # once: saves the override (driverctl set-override 0000:01:00.0 vfio-pci)
+sudo tools/vm/host-setup.sh      # blacklist nouveau autoload, fix driverctl's boot hook, vfio group, sudoers; reboot
+tools/vm/switch-gpu.sh nouveau   # on demand: modprobe nouveau, driverctl unset-override
+tools/vm/switch-gpu.sh vfio      # back
 ```
 
-If nouveau refuses to release the card because it holds the console, the override is applied at the next boot.
+Ubuntu 26.04's driverctl (0.115-2build1) installs its udev rule and systemd unit at `/` instead of under `/usr/lib`, so saved overrides are not applied at boot; `host-setup.sh` copies them to `/etc`. Once nouveau has had the card it stays POSTed until the host reboots (vfio's bus reset does not reset the G92 core); the VM does not mind.
 
 **Keep GNOME off the card.** Mutter (GNOME's compositor) opens every DRM device it finds, including the GTS 250 while nouveau has it, and then `driverctl set-override` blocks until it lets go. Tell it to ignore the card with a udev rule ([mutter honours a `mutter-device-ignore` tag](https://lists.gnome.org/archives/commits-list/2021-June/msg02190.html); its own `61-mutter.rules` uses it for vkms):
 
@@ -118,7 +120,7 @@ After Setup: run patcher9x from the transfer disk, install the DirectX runtime, 
   -gdb tcp::1234
 ```
 
-The GTS 250 is now the VM's only VGA; SeaBIOS runs the card's VBIOS, so Win98 boots with VBEMP on the real card. The known weak spot is legacy VGA routing on an Intel-graphics host: the i915 driver may not release the legacy VGA ranges, and then the guest stays black. Escalation order:
+The GTS 250 is now the VM's only VGA; SeaBIOS runs the card's VBIOS, so Win98 boots with VBEMP on the real card. The known weak spot is legacy VGA routing on an Intel-graphics host, and it is real on this one (verified 2026-11-01, docs/hw/STATUS.md): i915 leaves the iGPU's PCI I/O decode on and tells the VGA arbiter it decodes nothing legacy, so the iGPU answers the guest's VGA I/O and the card's option ROM never finishes (it loops or crashes, the guest stays black). **Fix in use:** `tools/vm/igpu-vga.sh off` clears only the iGPU's I/O-decode bit for the duration of a VM run (`run-win98.sh` and `vbe-modes.sh` do it and restore it on exit; host desktop unaffected); with that the ROM finishes in seconds. Earlier escalation ideas, kept in case it comes back:
 
 1. Pass the ROM explicitly: `-device vfio-pci,host=01:00.0,x-vga=on,romfile=gts250.rom`, with the ROM dumped beforehand from `/sys/bus/pci/devices/0000:01:00.0/rom` (echo 1 into the sibling `rom` enable first).
 2. Boot the host with `video=efifb:off` so nothing claims the VGA console early.

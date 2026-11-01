@@ -3,7 +3,10 @@
 . "$(dirname "$0")/vm.conf"
 case "$1" in
   vfio)    sudo driverctl set-override   "$GPU_BDF" vfio-pci ;;
-  nouveau) sudo driverctl unset-override "$GPU_BDF" ;;
+  nouveau) # nouveau is not auto-loaded (host-setup.sh); load it first, it
+           # leaves the card alone while the vfio-pci override is in place
+           sudo modprobe nouveau
+           sudo driverctl unset-override "$GPU_BDF" ;;
   *) echo "usage: $0 vfio|nouveau" >&2; exit 2 ;;
 esac
 sleep 1

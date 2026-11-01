@@ -54,6 +54,10 @@ restore() {
 }
 trap restore EXIT
 
+# nouveau may not be loaded (host-setup.sh blacklists autoload). Loading
+# the module before tracing keeps its init out of the trace; it does not
+# touch the card while the vfio-pci override holds it.
+modprobe nouveau
 echo 0 > $T/tracing_on
 echo $BUF_KB > $T/buffer_size_kb
 echo 0 > $T/options/overwrite
