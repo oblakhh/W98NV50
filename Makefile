@@ -60,7 +60,7 @@ CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check
+.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
@@ -171,6 +171,10 @@ hw-test: $(NV50TOOL)
 # hal32/ddi headers against the reference DDI headers in ref/ (MinGW i686)
 ddi-check:
 	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh
+
+# drv16/ddi16 headers against vmdisp9x's DDK headers in ref/ (Open Watcom wcc)
+drv16-check:
+	@BUILD=$(BUILD) $(PYTHON) -I tools/gen/drv16_layout_check.py
 
 # Register/method headers from the committed rnndb snapshot (CLAUDE.md rule 4).
 GEN_HEADERS := nv50_defs.h nv50_regs.h nv50_2d.h nv50_3d.h nv50_m2mf.h

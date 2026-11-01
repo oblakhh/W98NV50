@@ -1,0 +1,16 @@
+# Allowlist of tools/gen/drv16_layout_check.py (make drv16-check).
+# Format: <kind> <name> <reason>. Every entry must match something.
+#   alias     OURS REF reason   the reference (vmdisp9x ddk/) spells the name REF
+#   ours-only NAME        item the reference lacks
+#   packed    STRUCT      may differ when the reference is built at its own -zp2
+#   differs   FUNC.argN   prototype argument size deliberately not the reference's
+
+alias PHYSBITMAP BITMAP <windows.h> owns the DDK name BITMAP for the logical bitmap
+alias LPPHYSBITMAP LPBITMAP pointer to the same
+
+packed FONTINFO the .FNT header layout: dfWeight at 17, dfCharSet at 19, ...; vmdisp9x never reads the members
+packed TEXTXFORM GDI's own struc: ftAccelerator at 15; vmdisp9x never reads the members
+
+differs DIB_StretchDIBits.arg11 lpBits must be far (4 bytes); the reference's 'VOID *' is a 2-byte near pointer in the small model
+differs DIB_ExtTextOutExt.arg13 lpDrawTextBitmap: far pointer to a driver routine (4 bytes); the reference's 'LPVOID *' is near (2)
+differs DIB_ExtTextOutExt.arg14 lpDrawRect: likewise

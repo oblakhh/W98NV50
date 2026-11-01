@@ -30,7 +30,7 @@ Do not start a phase's work before the previous gate is recorded as passed in
     make deploy     # copies install/ to the VM's SMB share (tools/vm/)
     make clean
 
-    make gen-check / shader-hw-check / ddi-check   # cross-checks that need ref/ (tools/gen/fetch-refs.sh)
+    make gen-check / shader-hw-check / ddi-check / drv16-check   # cross-checks that need ref/ (tools/gen/fetch-refs.sh)
 
 Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 (Open Watcom 2 in /opt/watcom) and `i686-w64-mingw32-gcc` on PATH.

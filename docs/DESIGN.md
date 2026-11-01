@@ -48,6 +48,7 @@ One ring-0 VxD owns the hardware: memory, channels, fences and interrupts. Every
 
 **Memory placement**
 
+- **What Windows 98 sees of VRAM (owner guidance 2026-11-01):** at most 256 MB. Win98 has known trouble with large video memory (address-space exhaustion, software that misreads large sizes; R. Loew documented such issues), and 256 MB is plenty there. Two separate limits: the CPU mappings are BAR0 (16 MB), BAR1 (256 MB, the hardware's CPU window onto VRAM) and BAR3 (32 MB), whatever the card's VRAM size; the video memory reported to DirectDraw/Direct3D (and any other Windows-facing total) is capped at 256 MB, configurable. The GPU itself keeps using all of its VRAM through its own page tables (render targets, textures, the core's heaps), so the chip is not slowed by the cap.
 - Everything lives in VRAM during bring-up, pushbuffers included. That removes DMA to system memory from the first milestones.
 - Later, a pinned system-memory ring (locked pages, physical addresses entered into the GPU page table) holds streamed vertex data and upload staging.
 - Ring-3 access needs no special mapping on Win9x: pages the VxD maps with `_MapPhysToLinear` or allocates with `_PageAllocate` live in the system arena, which is readable and writable from ring 3 in every process (this is how Win9x DirectDraw hands out framebuffer pointers). The core only has to hand the linear address to the client.
