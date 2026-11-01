@@ -139,7 +139,15 @@ The GTS 250 is now the VM's only VGA; SeaBIOS runs the card's VBIOS, so Win98 bo
 
 **Deploying a driver build.** Over the SMB share: run `install.bat` from the share, reboot. Without networking: VM off, `mcopy` the files onto the transfer disk, VM on, run the batch file. Later a small Win98 agent can watch the share and install automatically, which removes the manual step.
 
-**Serial port.** The VxD writes COM1's ports directly for logging. Disable COM1 in the guest's Device Manager so Win98's own serial driver does not fight over it; QEMU's `-serial file:serial.log` captures everything.
+**Serial port.** The VxD writes COM1's ports directly for logging. Disable COM1 in the guest's Device Manager so Win98's own serial driver does not fight over it; QEMU's `-serial file:serial.log` captures everything. Done in the VM 2026-11-01 (Device Manager > Ports > COM1 > "Disable in this hardware profile", snapshot `p2-base`); a debug VxD's messages land in `~/win98/serial.log` with COM1 enabled and disabled.
+
+**Debug port 0xE9 for 16-bit code.** `run-win98.sh` also passes `-debugcon file:$DEBUGCON` (`~/win98/debugcon.log`): bytes a guest writes to port 0xE9 land there, from DOS boxes and from ring-3 Win16 code alike (`tools/win98/e9test`, docs/toolchain.md "16-bit driver logging"). nv50.drv's debug build logs there; the VxD keeps COM1. QEMU truncates the file when it starts.
+
+**Boot log every boot.** MSDOS.SYS in the VM has `BootMenu=1`, `BootMenuDefault=2`, `BootMenuDelay=2` (added 2026-11-01 with `attrib -r -s -h` and `echo ...>>c:\msdos.sys` from the Run box), so every boot takes "Logged (\BOOTLOG.TXT)" after two seconds. BOOTLOG.TXT names every VxD and 16-bit driver load and the failure code of a refused one (`LoadFail = vesamini.drv Failure code is 0000`): the first place to look when a display driver silently falls back to VGA. `win /b` does not work from "Restart in MS-DOS mode" (Windows treats `/b` as a program to run).
+
+**Looking inside the guest.** `tools/vm/vmget.sh BOOTLOG.TXT WINDOWS/SYSTEM.DAT WINDOWS/SYSTEM.INI` copies files off C: (a raw copy of the qcow2 via `qemu-img convert -U` plus mtools; works while the VM runs, but shut the guest down first for files written in this boot, the guest's write cache is not on disk). `tools/vm/w9xreg.py SYSTEM.DAT 'class\display'` prints registry keys. For display drivers: `Enum\PCI\VEN_10DE&DEV_0615...\Driver` names the `Class\Display\NNNN` key, whose `DEFAULT\drv`/`minivdd` are the 16-bit driver and mini-VDD, and `Config\0001\Display\Settings` holds the current `BitsPerPixel`/`Resolution`. In 16 colours Windows uses `vga.drv` (the `MODES\4\640,480` entry), not the installed driver, and Display Properties then offers only the depths vga.drv allows. Writing a file onto the transfer disk while the guest runs is safe only in place (same size, `dd conv=notrunc` at the file's data offset from `mshowfat`); otherwise stop the VM first.
+
+**Snapshot `p2-base`** (2026-11-01 21:30, the base for installing nv50): `clean-install` (VBEMP 1024x768x32) plus COM1 disabled and the boot menu above, taken after a clean power-off. No snapshot with vmdisp9x's vesamini: with vesamini active the guest does not finish shutting down (black screen after the DRV's `Disable`, the VxD's System_Exit never logs, no power-off; with vga.drv or VBEMP it powers off), so any such snapshot would follow a forced stop. The patched vesamini (`vesamini.drv` with the NE fixup fixed, debug build logging to COM1/0xE9), its INF and the logs of the run are in `~/win98/vmdisp9x-dbg/` to reinstall from `D:` if a VBE reference desktop is needed.
 
 **Running the Wine test suites on Win98.** Wine's ddraw and d3d8 tests cross-compile with MinGW, but several call APIs Win98 lacks, mostly Unicode variants. Build them with `-DUNICODE` off, stub what remains, and if that is not enough run them under KernelEx inside a second, clearly labelled VM image, never in the clean driver-test image, since KernelEx patches system DLLs.
 
@@ -171,14 +179,14 @@ The Linux-side core tool should use the VFIO device interface rather than sysfs 
 - [ ] Card alone in its IOMMU group
 - [ ] `driverctl` switches the card both ways without a reboot
 - [ ] `nva` reads the chipset id from the card (`nvapeek 0`)
-- [ ] vmdisp9x builds with Open Watcom; a hello DLL builds with `i686-w64-mingw32-gcc` and runs in the VM
-- [ ] Win98 boots with VBEMP on the passed-through GTS 250, serial.log receives output
+- [x] vmdisp9x builds with Open Watcom; a hello DLL builds with `i686-w64-mingw32-gcc` and runs in the VM (2026-11-01; vmdisp9x's .drv files need the NE fixup fix to load, docs/toolchain.md)
+- [x] Win98 boots with VBEMP on the passed-through GTS 250, serial.log receives output (2026-11-01)
 - [ ] Offline snapshot restores a clean install
 - [ ] Capture dongle frame grabbed with `ffmpeg`
 - [ ] Null-modem link from the i3 reaches the host (`picocom`)
 - [ ] Guest reaches the SMB share (`\\10.0.2.4\qemu`) and a file copied there appears in the VM
 - [ ] Reference MMIO dumps taken under nouveau (after modeset, after a 3D test) are committed to `ref/dumps`
-- [ ] COM1 disabled in the guest's Device Manager; a VxD test message lands in `serial.log`
+- [x] COM1 disabled in the guest's Device Manager; a VxD test message lands in `serial.log` (2026-11-01, vesamini's debug VxD)
 
 ## 8. Who does what
 

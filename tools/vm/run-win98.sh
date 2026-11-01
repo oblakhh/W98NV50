@@ -24,7 +24,7 @@ COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime
   -drive file=$DISK,if=ide,index=0
   -drive file=$TRANSFER,format=raw,if=ide,index=1
   -device pcnet,netdev=n0 -netdev user,id=n0$SMB
-  -serial file:$SERIAL -monitor unix:$MON,server,nowait
+  -serial file:$SERIAL -debugcon file:$DEBUGCON -monitor unix:$MON,server,nowait
   -display ${VM_DISPLAY:-none}
   -gdb tcp::1234
   -usb -device usb-tablet"
