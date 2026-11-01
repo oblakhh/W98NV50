@@ -12,4 +12,109 @@ criterion in DESIGN.md is met and the evidence is linked here.
 Record here anything verified on the actual GTS 250, with the date and the
 command or tool that produced it. Guesses go in `questions.md`, not here.
 
-- (none yet)
+- 2026-11-01, `lspci -nnk -s 01:00`: PCI ID `10de:0615` rev a2, subsystem
+  MSI `1462:1543`, at 0000:01:00.0 behind root port 00:01.0. No HDMI audio
+  function. Host boot VGA is the iGPU (`boot_vga` 1 on 00:02.0, 0 on 01:00.0).
+- 2026-11-01, `lspci -vv -s 01:00.0`: BAR0 16 MiB @ f6000000 (32-bit, non-pref),
+  BAR1 256 MiB @ e0000000 (64-bit, pref), BAR3 32 MiB @ f4000000 (64-bit,
+  non-pref), BAR5 I/O 128 B @ e000, expansion ROM 128 KiB.
+- 2026-11-01, `/sys/kernel/iommu_groups`: IOMMU group 2 = {00:01.0 (root
+  port), 01:00.0}. The card is the only endpoint in its group.
+- 2026-11-01, `/sys/bus/pci/devices/0000:01:00.0/reset_method`: `bus` only
+  (no FLR, as expected for the G92). HANDOVER.md §4.4: vfio-pci will use a
+  secondary-bus reset on open/release unless reset_method is cleared.
+- 2026-11-01, nouveau's boot log (`journalctl -k`): VBIOS 62.92.89.00.07,
+  1024 MiB GDDR3. No display attached at that boot ("Cannot find any crtc
+  or sizes").
+- 2026-11-01, `nvapeek` under nouveau (`ref/dumps/2026-11-01-after-modeset.txt`):
+  **BOOT0 = `092a80a2`**, chipset 0x92: the G92b reports 0x92 (ctxprog.md
+  "To verify" step 1). **0x1540 = `f30f00ff`**: `(live ^ 0x030f00ff) &
+  0x03ff03ff == 0`, so the committed context program's unit-mask input is
+  right (step 2); bits 28-31 (UNK28, UNK29, VDEC, UNK31) are set and outside
+  the generator's mask. **0x10020c = `40000000`** (1 GiB VRAM). PMC_ENABLE
+  0x200 = `dff3d113` in that state. All 38912 registers of nv50tool's dump
+  ranges read without an nva error.
+- 2026-11-01, display: the monitor (analog, through a DVI-I-to-VGA adapter on
+  connector DVI-I-1) answers DDC but sends no EDID, and nouveau's DAC load
+  detection does not see it. Forced with `echo on > /sys/class/drm/card1-DVI-I-1/status`
+  (nouveau picks the analog encoder for a forced DVI-I, nouveau_connector.c:838),
+  nouveau sets 1024x768 on it and the monitor syncs.
+- 2026-11-01, `kmscube -D /dev/dri/card1` under nouveau: Mesa 26.0.8 reports
+  renderer "NV92", OpenGL ES 3.0; the cube renders on the analog output.
+  `ref/dumps/2026-11-01-after-3d.txt` is the dump after it exited; against
+  after-modeset 600 PGRAPH, 135 PDISPLAY, 5 PFIFO, 5 PTIMER, 2 PBUS, 1 PFB
+  registers differ.
+- 2026-11-01, **reading nv50tool's dump ranges raises PBUS MMIO read faults**
+  (nouveau logs `bus: MMIO read of ... FAULT at 1000xx`, bus/nv50.c:63,
+  rate-limited to 10 lines). The logged addresses are all in PFB
+  0x100000-0x100fff (two runs: 0x100010, 0x100044-0x100064, 0x100050,
+  0x100060, 0x100070, 0x10008c, 0x100094, 0x1000a4, 0x1000bc, 0x1000d0,
+  0x1000e8, 0x100100); the log is a sample (the handler reports the address
+  latched in 0x9084 when it runs), so the full set is unknown. Faulting reads
+  return 0 to nvapeek. Benign under nouveau (it acks 0x1100 bit 3; kmscube
+  ran normally afterwards). Open: the exact set, and what `nv50tool dump`
+  does about it (questions.md).
+- 2026-11-01, nouveau unbind (`driverctl set-override ... vfio-pci`) logs
+  `fifo: CACHE_ERROR - ch 1 [(udev-worker)] subc 4` for methods 0x0000
+  (data 0x74c1), 0x0180, 0x0184, 0x0188: nouveau's own kernel channel on its
+  way out, not our code. The card then sits on vfio-pci in D0.
+- 2026-11-01, **mmiotrace through `cat trace_pipe` loses data silently** on
+  this kernel (7.0.0-42-generic): a 1.42M-line trace of nouveau binding plus
+  kmscube had 3701 records cut mid-line with the following text missing, and
+  no "Lost N events" MARK. Seen first as nouveau's context-program upload
+  showing 142 of 259 words: the 142 equal `nv92_ctxprog[]` word for word at
+  their positions, the gaps are contiguous (words 51-143 and 236-259) and sit
+  at a cut line, so this is trace loss, not a different program. Raw file
+  kept as `~/nvlegacy-traces/2026-11-01-nouveau-bind-warm.LOSSY-trace_pipe.mmiotrace`,
+  not usable as a reference. `tools/linux/mmiotrace-nouveau.sh` now reads the
+  non-consuming `trace` file once after the run instead. Also seen in that
+  trace: nouveau uploads the context program when kmscube first uses PGRAPH,
+  not at bind (the upload is after the "kmscube start" marker).
+- 2026-11-01, **nouveau uploads exactly `nv92_ctxprog[]`** (ctxprog.md "To
+  verify" step 3): in a complete mmiotrace (2066279 events, 0 overrun, 0
+  dropped; converted with phase markers as
+  `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz`) nouveau writes
+  0x400324 = 0, then 259 words to 0x400328, identical in order and value to
+  `build/ctxprog/harness --writes`. The upload comes after the "kmscube
+  start" marker. Trace taken with the card POSTed and previously driven by
+  nouveau ("warm"), so it has no VBIOS init-script execution.
+- 2026-11-01, **over VFIO, `NV50_DEBUG=1 build/nv50tool info`** (as user,
+  /dev/vfio/2 owned via udev): BOOT0 `092a80a2`, chipset NV92, VRAM
+  1024 MB (usable 1022), BAR1 256 MB, exit 0.
+- 2026-11-01, **vfio-pci's bus reset does not reset the GPU core**: every
+  open/release of the device logs `vfio-pci 0000:01:00.0: resetting` /
+  `pcieport 0000:00:01.0: unlocked secondary bus reset` (1.1 s). Across those
+  resets PTIMER kept counting (0x33356c29fa0 -> 0x33854ae0f80 = 21.4 s, the
+  wall-clock interval), PMC_ENABLE stayed nouveau's `dff3d113`, PFB 0x100200
+  = `01001000`, 0x100204 = `01559000`, 0x10020c = `40000000`. The POST
+  state (memory controller trained) survives VFIO; `reset_method` need not be
+  cleared (HANDOVER.md §4.4). Not yet seen: a card that nouveau never
+  touched since power-on.
+- 2026-11-01, after nouveau's unbind 0x1708 = 0 and 0x170c = 0 (BAR1/BAR2
+  VM off, nouveau bar/nv50.c:61/:81), 0x1700 = `00003fd0`. **`nv50tool
+  vram-test`**: 1 MiB at VRAM 0x1000000 through linear BAR1, 0 mismatches,
+  no DMAR/AER lines. First write to the card by our code.
+- 2026-11-01, **VBIOS image** via `build/nv50tool rom` (PROM through BAR0,
+  over VFIO, without nouveau's 0x50 bit-0 step): signature 55 aa, 119 blocks
+  = 60928 bytes (nvbios: size 0xee00), checksum 0, PCIR 10de:0615 last-image,
+  code type x86, date string 08/19/09, version 62.92.89.00.07 (nouveau),
+  subsystem 1462:1543. sha256 of the 64 KiB dump
+  `a05ecbcc6cc0240f7d0dbb39f949e1180ab0cc540b1da166c5c6a8c743f41f3c`. Kept
+  at `~/win98/gts250.rom`, not in git (HANDOVER.md §9.3). DCB 4.0: DVI-I
+  connector 0 = ANALOG (OR 1) + TMDS (OR 0) on I2C 0, connector 1 = ANALOG
+  (OR 2) + TMDS (OR 1) on I2C 1.
+- 2026-11-01, **the card's option ROM does not finish in the passthrough VM
+  when the card was POSTed before** (by firmware/nouveau, then vfio's bus
+  reset, which does not reset the core): `tools/vm/vbe-modes.sh` (QEMU
+  10.2.1, SeaBIOS 1.17.0, x-vga=on, romfile = our dump) stops after SeaBIOS
+  "Running option rom at c000:0003"; three runs, 120 s, 60 s and 600 s, no
+  GRUB output. The ROM does run: afterwards PTIMER had restarted and
+  PMC_ENABLE read `c0110111`, and the card still answered `info` normally.
+  A 40 s QEMU trace (x-no-mmap, vfio_region_*/vfio_vga_*/nvidia quirks)
+  shows progress, not one tight loop: long runs of VGA register reads (0x3cc,
+  CR22, CR4B; ~250k per burst), between them BAR5-window accesses to PMC,
+  PFB/PLL and PTIMER registers, then PDISPLAY 0x619xxx/0x61cxxx, at the end
+  DAC 1 (0x61a804/808/80c/868) and 0x619e48. SeaBIOS log kept as
+  `~/nvlegacy-traces/2026-11-01-vbe-warm-hang.seabios.log`. Untested
+  hypothesis: a second POST of a warm card hangs; next test is a cold card
+  (host reboot with the vfio-pci override, so nothing POSTs it first).
