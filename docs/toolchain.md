@@ -472,7 +472,6 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
    11.0.1 when neither `__CRTDLL__` nor `_UCRT` is set)? It would turn some post-VC6
    CRT calls into compile errors rather than import-audit failures. Not
    tried; to decide with the real msvcrt export list in hand.
-7. Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x
-   (OW 2.0 builds of every .drv fail to load)? Their release builds use
-   OW 1.9 and are unaffected; owner's call, nothing in our tree depends on
-   it.
+7. ~~Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x?~~
+   Written up as `issues/vmdisp9x-ow2-segname-text-fixup.md` for the owner
+   to file (CLAUDE.md conventions); nothing in our tree depends on it.

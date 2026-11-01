@@ -75,3 +75,9 @@ Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 - Every hardware finding, however small, gets a line in `docs/hw/` with the
   date and how it was verified.
 - Commits are small and name the phase: `p1: fifo: create IB-mode channel`.
+- Bugs found in other projects (vmdisp9x, QuickInstall, distro packages...)
+  go into `issues/` (gitignored), one Markdown file per issue: title, link to
+  the affected repository or tracker, status (ready / draft), description,
+  reproduction, evidence. The owner files them; do not ask, just write the
+  file and keep working. The finding itself still goes into our docs
+  (docs/hw/, docs/toolchain.md, SETUP.md) like any other.
