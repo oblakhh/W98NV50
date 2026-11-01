@@ -23,6 +23,7 @@ import abi_layout       # noqa: E402
 import check_portable   # noqa: E402
 import check_imports    # noqa: E402
 import check_ne         # noqa: E402
+import w9xfix           # noqa: E402
 
 failed = 0
 
@@ -259,6 +260,32 @@ with tempfile.TemporaryDirectory() as td:
         rc_bad = check_ne.check([str(tmp / "dangling.drv")])
         rc_ok = check_ne.check([str(tmp / "clean.drv"), "--min-expver", "4.0"])
     expect(rc_bad == 1 and rc_ok == 0, f"check_ne.check exit codes {rc_bad}, {rc_ok}")
+
+    # w9xfix: LE objects as wlink leaves them (bases 0x10000/0x17000, the data
+    # object not executable) must come out executable at base 0; checked
+    # byte-for-byte against fixlink -vxd32 on vesamini.vxd (docs/toolchain.md).
+    import struct
+    le = bytearray(0x40 + 0x100)
+    le[:2] = b"MZ"
+    struct.pack_into("<I", le, 0x3C, 0x40)
+    le[0x40:0x42] = b"LE"
+    struct.pack_into("<II", le, 0x40 + 0x40, 0xC4, 2)              # object table at LE+0xC4, 2 objects
+    struct.pack_into("<IIIIII", le, 0x40 + 0xC4, 0x6A8A, 0x10000, 0x2045, 1, 7, 0)
+    struct.pack_into("<IIIIII", le, 0x40 + 0xC4 + 24, 0x20E8, 0x17000, 0x2043, 8, 3, 0)
+    vxd = tmp / "t.vxd"
+    vxd.write_bytes(bytes(le))
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc_before = w9xfix.check_vxd(str(vxd))
+        w9xfix.fix_vxd(str(vxd))
+        rc_after = w9xfix.check_vxd(str(vxd))
+    objs = w9xfix.le_objects(vxd.read_bytes())
+    expect(rc_before == 1 and rc_after == 0 and [(o["base"], o["flags"]) for o in objs] == [(0, 0x2045), (0, 0x2047)],
+           f"w9xfix vxd: {rc_before} {rc_after} {objs}")
+    drv = tmp / "ver.drv"
+    drv.write_bytes(make_ne(expver=0x30A))
+    with contextlib.redirect_stdout(io.StringIO()):
+        w9xfix.set_expver(str(drv), "4.0")
+    expect(check_ne.NE(drv).expver == 0x400, "w9xfix expver did not set 4.0")
 
 if failed:
     print(f"test_gen_tools: {failed} failure(s)")
