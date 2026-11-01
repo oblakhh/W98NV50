@@ -62,6 +62,16 @@ $(OUT)/nvblit/nvblit.exe: nvblit/nvblit.c $(PB_DIR)/pb.c $(PB_DIR)/pb_nv50.c $(P
 	    $(LOADER_LDFLAGS) -lgdi32 -lmsvcrt -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# D3 measurement (drv16/README.md): GDI operations timed with nv50.drv's GPU
+# drawing on and off (escape NV50_ESC_ACCEL); results on port 0xE9.
+gdibench: $(OUT)/gdibench/gdibench.exe
+$(OUT)/gdibench/gdibench.exe: gdibench/gdibench.c
+	@mkdir -p $(OUT)/gdibench
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    gdibench/gdibench.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lmsvcrt -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 # D0 test (drv16/README.md): a Win16 caller reaches nv50core.vxd through its
 # PM API entry (api.h "16-bit callers"). Run "nvinfo /hold" first.
 pm16test: $(OUT)/pm16test/pm16test.exe
@@ -91,6 +101,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench
 
-.PHONY: all hellodll hello-test nvinfo nvblit pm16test vbetest e9test clean
+.PHONY: all hellodll hello-test nvinfo nvblit pm16test vbetest e9test gdibench clean

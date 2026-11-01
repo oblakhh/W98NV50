@@ -383,4 +383,20 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   before the full-screen part (the `ver` typed there is missing) plus a
   stray text cursor; probably the windowed DOS box's copy of the text
   screen, which needs mini-VDD support our VxD does not have yet.
+- 2026-11-02, **gdibench, first numbers** (tools/win98/gdibench, 1024x768x32,
+  GPU drawing on, then off through nv50.drv's escape 0x4E35; per
+  operation): fill 64x64 39 us vs 163 us (x4); fill 512x512 175 us vs
+  10.2 ms (x58); full-screen scroll by 8 px 382 us vs **1.04 s** (x2731);
+  not accelerated yet, so equal: PATINVERT 256x256 87.6 ms, text 60
+  characters 32 us transparent / 170 us opaque, memory->screen 256x256
+  2.6 ms, screen->memory 256x256 78 ms. So CPU writes to VRAM through BAR1
+  run at about 100 MB/s (25 Mpix/s at 32 bpp) and **CPU reads at about
+  3 MB/s** (about 1.3 us per 32-bit read under VFIO): every operation where
+  the DIB engine reads the screen (destination ROPs such as PATINVERT,
+  screen->memory, the software cursor's save-under) is very slow, and
+  moving it to the GPU is what counts. BitBlt fallbacks during
+  ordinary use (boot, Start menu, Explorer, Notepad, first 512 GPU
+  operations): destination not the screen 813, memory->screen SRCCOPY
+  162, other ROPs 151 (0x5A PATINVERT 110, 0x88 16, 0xBB 13, 0x66 8, 0xB8
+  4), patterned brushes 8; 150 ExtTextOut calls on the screen.
 

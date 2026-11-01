@@ -62,6 +62,11 @@ BOOL accel_selftest(void);              /* fill + overlapping copies, read back;
 /* GDI BitBlt; TRUE = the GPU drew it, FALSE = hand it to DIB_BitBlt. */
 BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, WORD sy,
                   WORD w, WORD h, DWORD rop3, LPBRUSH brush);
+void accel_note_text(LPDIBENGINE dst, BOOL opaque);  /* ExtTextOut statistics */
+BOOL accel_enable(WORD on);             /* 0 off, 1 on, 0xFFFF ask; returns the previous setting */
+/* Private escape: input one WORD as for accel_enable; returns 1 + the
+ * previous setting (1 = was off, 2 = was on). tools/win98/gdibench. */
+#define NV50_ESC_ACCEL      0x4E35
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

@@ -52,6 +52,7 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         case MOUSETRAILS:
         case QUERYESCSUPPORT:
         case QUERYDIBSUPPORT:
+        case NV50_ESC_ACCEL:
           rc = 1;
           break;
         default:
@@ -78,6 +79,12 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
       dbg_printf("QUERYDIBSUPPORT -> DIB\n");
       return DIB_Control(lpDevice, function, lpInput, lpOutput);
     } /* QUERYDIBSUPPORT */
+    case NV50_ESC_ACCEL:    /* nvlegacy: GPU drawing off/on, for measuring */
+    {
+      if(lpInput)
+        rc = 1 + accel_enable( *((LPWORD)lpInput) );
+      break;
+    }
   } /* switch */
 
 #ifdef DBGPRINT

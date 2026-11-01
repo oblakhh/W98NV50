@@ -44,6 +44,7 @@
 #define CORE_WAIT_MS    2000u
 
 BOOL accel_busy = FALSE;
+static BOOL enabled = TRUE;             /* NV50_ESC_ACCEL (control.c) */
 
 static struct pb gdi;
 static struct nv50_chan_create_out chan;
@@ -288,6 +289,61 @@ BOOL accel_selftest(void)
 
 static DWORD n_fill, n_copy, n_soft;   /* counts for the debug log */
 
+/* Why a BitBlt went to the DIB engine, for choosing what to accelerate
+ * next (drv16/README.md D3); logged with the GPU counts. */
+enum { WHY_OFF, WHY_DST_MEM, WHY_BOUNDS, WHY_ROP, WHY_BRUSH, WHY_SRC_MEM, WHY_GPU, WHY_N };
+static DWORD why[WHY_N];
+#define ROP_SLOTS 6
+static BYTE  rop_id[ROP_SLOTS];
+static DWORD rop_n[ROP_SLOTS], rop_other;
+static DWORD src_same, src_mono, src_other;    /* WHY_SRC_MEM by source depth */
+static DWORD n_text, n_text_opaque;            /* ExtTextOut on the screen (dibcall.c) */
+
+static void note_rop(BYTE rop)
+{
+    int i;
+    for (i = 0; i < ROP_SLOTS; i++) {
+        if (rop_n[i] && rop_id[i] == rop) { rop_n[i]++; return; }
+        if (!rop_n[i]) { rop_id[i] = rop; rop_n[i] = 1; return; }
+    }
+    rop_other++;
+}
+
+/* Switch GPU drawing off (0) or on (1), or only ask (0xFFFF); returns the
+ * previous setting. For measuring (tools/win98/gdibench). */
+BOOL accel_enable(WORD on)
+{
+    BOOL was = enabled;
+    if (on != 0xFFFF) {
+        accel_sync();
+        enabled = on != 0;
+        dbg_printf("accel: GPU drawing %s by escape\n", enabled ? "on" : "off");
+    }
+    return was;
+}
+
+void accel_note_text(LPDIBENGINE dst, BOOL opaque)
+{
+    if (dst && dst->deBitsSelector == ScreenSelector && (dst->deFlags & VRAM)) {
+        n_text++;
+        if (opaque) n_text_opaque++;
+    }
+}
+
+static void log_counts(void)
+{
+    dbg_printf("accel: BitBlt by GPU: %lu fills, %lu copies; %lu to the DIB engine; %lu slow waits\n",
+               n_fill, n_copy, n_soft, n_slow);
+    dbg_printf("accel:   DIB engine because: off %lu, dst not screen %lu, bounds %lu, brush %lu, "
+               "src in memory %lu (same depth %lu, 1 bpp %lu, other %lu), GPU failed %lu\n",
+               why[WHY_OFF], why[WHY_DST_MEM], why[WHY_BOUNDS], why[WHY_BRUSH], why[WHY_SRC_MEM],
+               src_same, src_mono, src_other, why[WHY_GPU]);
+    dbg_printf("accel:   rops %lu: %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu other %lu; "
+               "ExtTextOut on screen %lu (opaque %lu)\n", why[WHY_ROP],
+               rop_id[0], rop_n[0], rop_id[1], rop_n[1], rop_id[2], rop_n[2], rop_id[3], rop_n[3],
+               rop_id[4], rop_n[4], rop_id[5], rop_n[5], rop_other, n_text, n_text_opaque);
+}
+
 static BOOL on_screen(LPDIBENGINE d)
 {
     return d && (d->deFlags & VRAM) && !(d->deFlags & BUSY) &&
@@ -319,19 +375,29 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
     WORD l, t, r, b;
     BOOL ok;
 
-    if (!ready || !w || !h || !depth_ok() || !on_screen(dst) ||
-        (DWORD)dx + w > wScreenX || (DWORD)dy + h > wScreenY)
-        goto soft;
+    if (!ready || !enabled || !depth_ok()) { why[WHY_OFF]++; goto soft; }
+    if (!on_screen(dst)) { why[WHY_DST_MEM]++; goto soft; }
+    if (!w || !h || (DWORD)dx + w > wScreenX || (DWORD)dy + h > wScreenY) { why[WHY_BOUNDS]++; goto soft; }
     switch (rop) {
     case 0x00: color = 0; break;                    /* BLACKNESS */
     case 0xFF: color = 0xFFFFFFFFul; break;         /* WHITENESS */
     case 0xF0:                                      /* PATCOPY */
-        if (!solid_brush(brush, &color)) goto soft;
+        if (!solid_brush(brush, &color)) { why[WHY_BRUSH]++; goto soft; }
         break;
     case 0xCC:                                      /* SRCCOPY */
-        if (!on_screen(src) || (DWORD)sx + w > wScreenX || (DWORD)sy + h > wScreenY) goto soft;
+        if (!on_screen(src)) {
+            why[WHY_SRC_MEM]++;
+            if (!src) src_other++;
+            else if (src->deBitsPixel == wBpp) src_same++;
+            else if (src->deBitsPixel == 1) src_mono++;
+            else src_other++;
+            goto soft;
+        }
+        if ((DWORD)sx + w > wScreenX || (DWORD)sy + h > wScreenY) { why[WHY_BOUNDS]++; goto soft; }
         break;
     default:
+        why[WHY_ROP]++;
+        note_rop(rop);
         goto soft;
     }
 
@@ -355,11 +421,11 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
     if (ok && !broken) {
         DWORD total = n_fill + n_copy;
         if (!(total & (total - 1)) || !(total & 0xFFFul))   /* 1, 2, 4, ... then every 4096 */
-            dbg_printf("accel: BitBlt by GPU: %lu fills, %lu copies; %lu to the DIB engine; %lu slow waits\n",
-                       n_fill, n_copy, n_soft, n_slow);
+            log_counts();
         return TRUE;
     }
     /* The GPU failed (logged by give_up); the DIB engine draws it. */
+    why[WHY_GPU]++;
 soft:
     n_soft++;
     return FALSE;
