@@ -18,6 +18,20 @@
 
 static struct nv50_core core;
 static const char *dir;
+/* The default fake device, or the one given by NV50_TRACE_VRAM_MB,
+ * NV50_TRACE_BOOT0, NV50_TRACE_UNITS (hex): with the real card's values the
+ * traces become directly comparable with a nouveau mmiotrace of that card
+ * (VRAM-size-dependent addresses line up). The committed golden traces use
+ * the defaults. */
+static struct fake_cfg fc = { 0x092a00a2, 0x030f00ff, 64, 256, 32, 1 };
+
+static void card_from_env(void)
+{
+    const char *e;
+    if ((e = getenv("NV50_TRACE_VRAM_MB")) && *e) fc.vram_mb = (u32)strtoul(e, NULL, 0);
+    if ((e = getenv("NV50_TRACE_BOOT0")) && *e) fc.boot0 = (u32)strtoul(e, NULL, 16);
+    if ((e = getenv("NV50_TRACE_UNITS")) && *e) fc.units = (u32)strtoul(e, NULL, 16);
+}
 
 static FILE *open_step(const char *name, const char *what)
 {
@@ -27,7 +41,8 @@ static FILE *open_step(const char *name, const char *what)
     f = fopen(path, "w");
     if (!f) { perror(path); exit(1); }
     fprintf(f, "# step: %s\n", what);
-    fprintf(f, "# fake device: boot0 092a00a2, 0x1540 030f00ff, 64 MiB VRAM, BAR1 256 MiB, BAR3 32 MiB\n");
+    fprintf(f, "# fake device: boot0 %08x, 0x1540 %08x, %u MiB VRAM, BAR1 %u MiB, BAR3 %u MiB\n",
+            (unsigned)fc.boot0, (unsigned)fc.units, (unsigned)fc.vram_mb, (unsigned)fc.bar1_mb, (unsigned)fc.bar3_mb);
     fake_trace_open(f);
     return f;
 }
@@ -56,7 +71,8 @@ int main(void)
     if (!dir || !*dir) dir = "build/traces";
     mkdir(dir, 0777);
 
-    fake_configure(NULL);
+    card_from_env();
+    fake_configure(&fc);
     fake_log_quiet(1);
     check(nv50_core_open(&core), "nv50_core_open");
 

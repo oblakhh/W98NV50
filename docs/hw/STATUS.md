@@ -159,3 +159,24 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   planar 800x600, 1024x768, 1280x1024; 16 bpp 5:6:5 and 32 bpp 8:8:8:8 at
   320x200, 320x240, 320x400, 640x400, 640x480, 800x600, 1024x768,
   1280x1024, 1600x1200. No 512x384, no 15 bpp (5:5:5), no 24 bpp packed.
+- 2026-11-01, **our bring-up on the card (HANDOVER.md §5.2), first run, card
+  POSTed by its own option ROM in the VM, NV50_DEBUG=1, kernel log clean
+  (no DMAR, no AER)**: `nv50tool init`: instmem 32 MiB at VRAM 0x3df00000
+  (the top 1 MiB left to the VBIOS), BAR3 VM over it, BAR1 VM with a 16 MiB
+  identity window, ctxprog uploaded (259 words), context 66700 bytes,
+  PMC_ENABLE ends at `dff3d113` (nouveau's value too). `chan-test`: channel
+  1 (inst 0x3fbbf000), M2MF 5039 / 2D 502d / 3D 8297 bound on subchannels
+  0/1/2, fences 1-3 written by the 3D class's QUERY_GET. `fill-test`:
+  256x64 A8R8G8B8 surface, rect (16,8)-(200,40), every pixel of the
+  surface checked, 0 wrong: **the 2D RECTANGLES second corner (x1, y1) is
+  exclusive** and nothing outside is touched. `copy-test`: 200704 bytes
+  through M2MF in two chunks, 0 wrong words, no DMAOBJ_LIMIT fault with the
+  notifier ctxdma as configured (bringup.md finding 8). No interrupt lines
+  logged during the four tests (no PNVIO/GPIO storm).
+- 2026-11-01, from nouveau's trace: reads of 0x32ec return the run-list
+  length (0, 1, 2), consistent with rnndb's LEN 11:0; neither bit 8 nor
+  bit 12 was ever seen set (the commit was always done by the first poll),
+  so which bit means "pending" is still open. `rsvd_head`/`rsvd_tail` are
+  constants in nouveau (ram/ramnv50.c:546-547: 256 KiB, 1 MiB), not read
+  from the card; ours are the same.
+

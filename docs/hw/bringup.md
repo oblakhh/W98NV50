@@ -274,6 +274,31 @@ Order matters: dumps and traces of nouveau first (rule 5), our code second.
    linux_vfio, or compare register dumps after each step with `nv50tool
    dump`).
 
+## Comparison with nouveau's trace on the card (2026-11-01)
+
+HANDOVER.md §5.1, done before any of our init ran on the card. nouveau's
+side: `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz` (nouveau binding the
+card from vfio-pci, then kmscube; complete, phase marks). Our side: the six
+golden-trace steps regenerated for this card with
+`NV50_TRACE_VRAM_MB=1024 NV50_TRACE_BOOT0=092a80a2 NV50_TRACE_UNITS=f30f00ff
+build/core/tests/test_trace` (core/tests/test_trace.c; the committed golden
+traces keep the 64 MiB defaults), so VRAM-size-dependent addresses line up.
+BAR0 writes only, runs expanded, each step aligned to its best-matching
+window of nouveau's trace (channel steps against kmscube's channel 2, our
+channel relabelled 0x2604 -> 0x2608).
+
+| Step | Our writes | Equal to nouveau | Every remaining difference |
+| --- | --- | --- | --- |
+| 01 core-early | 8 | 3 | nouveau resets every engine and inits PBUS, PTIMER, display, CRYPT ("PMC resets", "PBUS, PTIMER init" rows); 0x200 = ffffffff, 0x140 = 1, 0x100c90 = 001d07ff identical; 0x100c08 is the flush page's bus address (ours: an IOVA) |
+| 02 bar-init | 31 | 27 | ours flushes twice more (BAR1 identity window, instance carve-out: "BAR1" and "instance memory" rows); PRAMIN window 0x3fd0/0x3fe0 and 0x1704 = 4003fee0 identical |
+| 03 fifo-init | 140 | 137 | 0x200 RMW on a different start value (same bit); run list at 0x3fcdf000 vs 0x3fbdf000 and nouveau's BAR flush before it ("instance memory" row) |
+| 04 gr-init | 335 | 335 | none: traps, unit loops, ctxprog upload (259 words), ctxctl, zcull identical in order and value |
+| 05 chan-create | 48 | 26 | channel 1 vs 2 and a one-entry run list (nouveau's kernel channel stays in it); instance addresses; our PFIFO VM flushes (0x100c80 = 00050001) and the GR TLB flush at context creation ("TLB flush" row) |
+| 06 chan-destroy | 29 | 10 | same structure (stop, g84_ectx_bind via 0x2520/0x32fc, flush, run list commit, unbind); 0x2520 is a masked RMW of the hardware value 003b003b (nouveau never writes it otherwise; the fake reads 0); nouveau resets PGRAPH after its last GR channel ("FIFO/GR init: on first use") |
+
+No difference outside the divergence table and the fake device. Not
+compared: reads/polls, instance-memory (M/3) contents beyond structure.
+
 ## Known gaps
 
 - **VRAM heap has no bank-swizzle type separation.** nouveau gives every
@@ -304,15 +329,14 @@ Order matters: dumps and traces of nouveau first (rule 5), our code second.
 - Does the card invalidate PFIFO's TLB on a channel switch (nouveau never
   flushes VM engine 5)? Our extra flush is harmless if it does.
 - The engine-context word 3 (finding 1).
-- The 2D rectangle protocol (DRAW_SHAPE RECTANGLES + two DRAW_POINT32
-  corners): that each DRAW_POINT32_Y submits a vertex and a pair spans a
-  rectangle is NVIDIA's cl502d.h (simgpu README); that (x1, y1) is
-  exclusive is from memory of xf86-video-nouveau, in no reference under
-  `ref/`; `fill-test` checks it.
+- ~~The 2D rectangle protocol~~: answered on the card 2026-11-01
+  (`fill-test`, every pixel of the surface checked): a DRAW_POINT32 pair
+  spans the rectangle and (x1, y1) is exclusive (STATUS.md).
 - Is the PFIFO cache array really at 0x90000 on G80 (nouveau's NV40 path)?
-- The GTS 250's BAR3 size (simgpu assumes the documented 16 MiB minimum;
-  our carve-out never exceeds BAR3).
-- `rsvd_head`/`rsvd_tail` actually used by this VBIOS (docs/hw/questions.md).
+- ~~The GTS 250's BAR3 size~~: 32 MiB (lspci, STATUS.md); the carve-out
+  is 32 MiB on this card.
+- ~~`rsvd_head`/`rsvd_tail`~~: nouveau hardcodes 256 KiB / 1 MiB
+  (ramnv50.c:546-547), as we do (STATUS.md).
 - Which VBE framebuffer size to keep identity-mapped when the geometry is
   unknown (16 MiB default).
 
