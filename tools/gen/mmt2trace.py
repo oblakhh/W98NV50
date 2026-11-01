@@ -169,9 +169,16 @@ def convert_text(text, bars=None):
     """Kernel mmiotrace text (raw) or demmio output -> trace items.
 
     Raw lines: 'W 4 <ts> <map> <phys> <value> ...'; BAR bases from the
-    first NVIDIA 'PCIDEV' line (as demmio parses it) or from `bars`."""
+    first NVIDIA 'PCIDEV' line (as demmio parses it) or from `bars`.
+    trace_marker lines ('MARK <ts> <text>', e.g. the phase markers of
+    tools/linux/mmiotrace-nouveau.sh) become '# mark: <text>' comments, so a
+    converted trace can still be cut at them."""
     items = []
     for line in text.splitlines():
+        if line.startswith("MARK "):
+            t = line.split(None, 2)
+            items.append("# mark: " + (t[2].strip() if len(t) > 2 else ""))
+            continue
         if line.startswith("PCIDEV ") and bars is None:
             t = line.split()
             if len(t) >= 15 and int(t[2], 16) >> 16 == 0x10de:
@@ -344,11 +351,13 @@ W3 00001014 00000002 # d
     # kernel mmiotrace raw, NVIDIA device with BAR0 at 0xf2000000 (lengths 16M/256M/32M)
     mmt = ("PCIDEV 0100 10de0615 10 f2000000 e000000c 0 f000000c 0 0 0 1000000 10000000 0 2000000 0 0 0 nvidia\n"
            "W 4 1.000 1 0xf2400804 0xc0000000 0x0 0\n"
+           "MARK 1.0005 nvlegacy: bind\n"
            "W 4 1.001 1 0xf2001700 0x30 0x0 0\n"
            "W 4 1.002 1 0xf2700008 0x5 0x0 0\n"
            "R 4 1.003 1 0xf0000010 0x7 0x0 0\n")
     got = convert_text(mmt).splitlines()[1:]
-    assert got == ["W0 00400804 c0000000", "W0 00001700 00000030", "WM 00300008 00000005", "R3 00000010 00000007"], got
+    assert got == ["W0 00400804 c0000000", "# mark: nvlegacy: bind", "W0 00001700 00000030", "WM 00300008 00000005",
+                   "R3 00000010 00000007"], got
     # demmio output
     dm = ("[0] 18.000001 MMIO32 W 0x400804 0xc0000000 PGRAPH.DISPATCH_TRAP <= 0xc0000000\n"
           "[0] MMIO32 W 0x400328 0x00600000 PGRAPH.CTXCTL_DATA <= ret\n"
