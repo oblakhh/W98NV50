@@ -288,6 +288,42 @@ Either the 16-bit driver uses `__far`/huge pointers and a segment per
 moved most of its work into the 32-bit side). Also: `u32` is
 `unsigned long` in 16-bit code, so a 16-bit printf needs `%lu`/`%lx`.
 
+## nv50core.vxd: build recipe that loads (2026-11-01)
+
+What `vxd/Makefile` does, each part shown to work by the VxD loading on
+Win98 SE (docs/hw/STATUS.md):
+
+- **GNU make drives wcc386/wlink directly**; no wmake. Compiler flags are
+  `watcom_check.py`'s `VXD_FLAGS` (the ones the portable core is proven
+  with), `-bt=vxd`, `-6s` stack calling convention.
+- **wlink:** `system win_vxd dynamic`, `option nodefaultlibs`, every
+  segment `PRELOAD NONDISCARDABLE`, `export NV50CORE_DDB.1`, and
+  `library $WATCOM/lib386/nt/clib3s.lib` for the 64-bit helpers only (the
+  map shows modules i8d, i8m, i8s and nothing else; `make watcom-check`
+  step 7 enforces it).
+- **Post-link fix: `tools/gen/w9xfix.py vxd`**, our replacement for
+  `fixlink -vxd32`: every LE object gets the EXECUTABLE flag and relocation
+  base 0. On vmdisp9x's vesamini.vxd its output is byte-identical to
+  fixlink's (`w9xfix.py expver` likewise to `fixlink -40` on an NE file).
+  This answers open question 4 below without carrying fixlink.
+- **The DDB need not be first.** Ours is at 0002:797c (after CONST and
+  CONST2) and loads; vmdisp9x's `VXD_DDB` is not first either (0002:0e4c in
+  vesamini.vxd), despite a source comment saying it must be.
+- **VMM calls:** register services as `#pragma aux` byte sequences
+  (`CD 20 svc dev`); C-convention services as naked `__cdecl` functions
+  whose body is the dynalink in jump form (`int 20h; dw 0x8000+svc; dw 1`,
+  `vxd/vmm9x.c`), so VMM returns straight to our caller. `_PageAllocate`'s
+  EDX:EAX result comes back as an `unsigned long long`. The control
+  procedure is a naked wrapper that pushes EAX..EDI for a `__cdecl` C
+  function and turns its result into the carry flag.
+- **Dynamic loading for development:** `CreateFile("\\.\D:\NV\NV50CORE.VXD",
+  0, 0, NULL, OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, NULL)` loads it from
+  that path (Sys_Dynamic_Device_Init), and closing the handle unloads it
+  (Sys_Dynamic_Device_Exit), so a new build needs no reboot.
+  `_MapPhysToLinear` hands back the same linear addresses on every load
+  (BAR0 e55c0000, BAR1 8312a000, BAR3 e6600000 in the VM), so reloading
+  does not leak address space.
+
 ## 16-bit NE fixups
 
 **Open Watcom 2.0 (Oct 31 2026 snapshot) builds NE modules Windows 98
@@ -457,9 +493,10 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
    DirectDraw process; msvcrt is a system DLL on 98 SE, so the choice is
    about robustness, not availability.
 3. pb.h in the 16-bit driver (near pointers, above).
-4. `fixlink -vxd32` and `-shared` are needed but are not in our tree;
-   `vxd/makefile` and `hal32/Makefile` will have to build fixlink (MIT,
-   JHRobotics) as vmdisp9x does or carry an equivalent.
+4. ~~`fixlink -vxd32` and `-shared` are needed but are not in our tree.~~
+   `-vxd32` and `-40`: `tools/gen/w9xfix.py` (byte-identical results,
+   "nv50core.vxd: build recipe" above). `-shared` (PE sections shared, for
+   nv50hal.dll) is still open; add it to w9xfix.py when hal32 links.
 5. ~~The hello DLL has not been run on Win98 yet.~~ Done 2026-11-01: built
    with the recipe above it loads on Win98 SE, its exports resolve, the
    libgcc 64-bit division, x87 float, msvcrt heap and memcpy work, and

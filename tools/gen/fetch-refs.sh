@@ -57,6 +57,16 @@ c https://github.com/JHRobotics/vmhal9x.git   vmhal9x    8bc480e4d7a93bbf208526a
 c https://github.com/JHRobotics/softgpu.git   softgpu    be7a6421068a1d1f475b8939a24237921490c2b8
 c https://github.com/JHRobotics/patcher9x.git patcher9x  b6e30d4b5a396dcd453b6c8e6733fd5b5cbce59e
 
+# Ralf Brown's Interrupt List r61 (freely redistributable): INTERRUP.F holds
+# the VMM VxD service table (INT 20h, table 01265) vxd/SOURCES.md checks
+# vxd/vmm9x.h against. One zip, pinned by its SHA-256.
+if [ "$mode" != --status ] && [ ! -f rbil/INTERRUP.F ]; then
+    mkdir -p rbil
+    curl -fsSL -o rbil/inter61b.zip https://www.cs.cmu.edu/~ralf/interrupt-list/inter61b.zip
+    echo "713e9e218eda694ed2bac8d5f02378f935f3e3132b79c92c44c14101e76b88a7  rbil/inter61b.zip" | sha256sum -c -
+    (cd rbil && unzip -qo inter61b.zip)
+fi
+
 # windows-rs: Microsoft's bindings generated from the SDK/WDK headers
 # (win32metadata), MIT/Apache-2.0. A machine-readable copy of d3dhal.h,
 # ddrawi.h, ddraw.h and d3d9types.h for `make ddi-check`; only the four

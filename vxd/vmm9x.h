@@ -1,0 +1,170 @@
+/*
+ * vmm9x.h - the part of the Windows 9x VMM interface nv50core.vxd uses.
+ *
+ * Written for nvlegacy (MIT); nothing copied. Names follow the DDK's so
+ * the documentation can be searched; values and layouts are interface
+ * facts, checked as listed in vxd/SOURCES.md. Open Watcom wcc386 only
+ * (pragma aux, naked functions, inline assembly).
+ *
+ * A VxD calls another VxD with `int 20h` followed by a dword: service
+ * number in the low word, device id in the high word. VMM patches the six
+ * bytes into an indirect call on first use. With bit 15 of the service
+ * number set it becomes an indirect jump instead, which is how the
+ * C-convention services (arguments on the stack, result in EAX/EDX) are
+ * wrapped: a naked function whose only content is the dynalink.
+ */
+#ifndef NV50_VMM9X_H
+#define NV50_VMM9X_H
+
+#include "nv50core/types.h"
+
+/* ------------------------------------------------------------ device ids */
+#define VXD_ID_UNDEFINED   0x0000u
+#define VXD_ID_VMM         0x0001u
+#define VXD_ID_VPICD       0x0003u
+
+/* ------------------------------------------------------------ VMM services
+ * Numbers: RBIL table 01265 (INT 20h, VxD 0001h); vxd/SOURCES.md. */
+#define VMM_Get_Cur_VM_Handle     0x0001
+#define VMM_Get_Sys_VM_Handle     0x0003
+#define VMM_Get_System_Time       0x003F
+#define VMM__HeapAllocate         0x004F
+#define VMM__HeapFree             0x0051
+#define VMM__PageAllocate         0x0053
+#define VMM__PageFree             0x0055
+#define VMM__MapPhysToLinear      0x006C
+
+/* _HeapAllocate flags */
+#define HEAPZEROINIT       0x00000001u
+/* _PageAllocate page types and flags */
+#define PG_SYS             1u
+#define PAGEZEROINIT       0x00000001u
+#define PAGEUSEALIGN       0x00000002u
+#define PAGECONTIG         0x00000004u
+#define PAGEFIXED          0x00000008u
+
+/* ------------------------------------------------------------ DDB
+ * Device Descriptor Block: what VMM finds through the module's ordinal-1
+ * export. 0x50 bytes; the Windows 95 extension (DDB_Win32_Service_Table
+ * onwards) is marked by the 'Prev' signature and DDB_Size. */
+#define DDB_SDK_VERSION_95   0x0400u
+#define UNDEFINED_INIT_ORDER 0x80000000u
+#define DDB_SIG_PREV         0x50726576u   /* 'Prev' as a little-endian dword: "verP" in the file */
+#define DDB_SIG_RSV1         0x52737631u   /* 'Rsv1' */
+#define DDB_SIG_RSV2         0x52737632u
+#define DDB_SIG_RSV3         0x52737633u
+
+#pragma pack(push, 1)
+struct vxd_ddb {
+    u32 next;                 /* 0x00 VMM's list link, 0 in the file */
+    u16 sdk_version;          /* 0x04 */
+    u16 device_id;            /* 0x06 VXD_ID_UNDEFINED: no services, no INT 2F API */
+    u8  major_version;        /* 0x08 */
+    u8  minor_version;        /* 0x09 */
+    u16 flags;                /* 0x0A VMM's, 0 */
+    char name[8];             /* 0x0C blank-padded, upper case */
+    u32 init_order;           /* 0x14 */
+    u32 control_proc;         /* 0x18 register interface, see vxd/main.c */
+    u32 v86_api_proc;         /* 0x1C */
+    u32 pm_api_proc;          /* 0x20 */
+    u32 v86_api_csip;         /* 0x24 */
+    u32 pm_api_csip;          /* 0x28 */
+    u32 reference_data;       /* 0x2C */
+    u32 service_table;        /* 0x30 */
+    u32 service_count;        /* 0x34 */
+    u32 win32_service_table;  /* 0x38 */
+    u32 prev;                 /* 0x3C DDB_SIG_PREV */
+    u32 size;                 /* 0x40 sizeof(struct vxd_ddb) */
+    u32 reserved[3];          /* 0x44 DDB_SIG_RSV1..3 */
+};
+#pragma pack(pop)
+typedef char vmm9x_ddb_size_check[sizeof(struct vxd_ddb) == 0x50 ? 1 : -1];
+
+/* ------------------------------------------------------------ control messages
+ * EAX of the control procedure. Only the ones nv50core.vxd handles or
+ * logs; numbers in vxd/SOURCES.md. */
+#define SYS_CRITICAL_INIT        0x00
+#define DEVICE_INIT              0x01
+#define INIT_COMPLETE            0x02
+#define SYS_VM_INIT              0x03
+#define SYS_VM_TERMINATE         0x04
+#define SYSTEM_EXIT              0x05
+#define SYS_CRITICAL_EXIT        0x06
+#define SYS_DYNAMIC_DEVICE_INIT  0x1B
+#define SYS_DYNAMIC_DEVICE_EXIT  0x1C
+#define W32_DEVICEIOCONTROL      0x23
+#define CREATE_PROCESS           0x33
+#define DESTROY_PROCESS          0x34
+
+/* ------------------------------------------------------------ W32_DEVICEIOCONTROL
+ * ESI points at this block (VWIN32 fills it from the caller's
+ * DeviceIoControl). The buffers are the caller's linear addresses, valid
+ * in the caller's context, which is where the message arrives. */
+struct dioc_params {
+    u32 internal1;            /* 0x00 client register structure */
+    u32 vm_handle;            /* 0x04 */
+    u32 internal2;            /* 0x08 DDB */
+    u32 io_control_code;      /* 0x0C dwIoControlCode */
+    u32 in_buf;               /* 0x10 lpvInBuffer */
+    u32 in_size;              /* 0x14 cbInBuffer */
+    u32 out_buf;              /* 0x18 lpvOutBuffer */
+    u32 out_size;             /* 0x1C cbOutBuffer */
+    u32 bytes_returned;       /* 0x20 lpcbBytesReturned (may be 0) */
+    u32 overlapped;           /* 0x24 lpoOverlapped */
+    u32 device_handle;        /* 0x28 hDevice */
+    u32 process_tag;          /* 0x2C tagProcess */
+};
+typedef char vmm9x_dioc_size_check[sizeof(struct dioc_params) == 0x30 ? 1 : -1];
+
+#define DIOC_OPEN          0x00000000u   /* CreateFile; also DIOC_GETVERSION */
+#define DIOC_CLOSEHANDLE   0xFFFFFFFFu   /* CloseHandle */
+
+/* Win32 error codes a W32_DEVICEIOCONTROL handler returns in EAX
+ * (GetLastError in the caller). */
+#define ERROR_INVALID_FUNCTION   1u
+#define ERROR_NOT_ENOUGH_MEMORY  8u
+#define ERROR_GEN_FAILURE        31u
+#define ERROR_NOT_SUPPORTED      50u
+#define ERROR_INVALID_PARAMETER  87u
+#define ERROR_INSUFFICIENT_BUFFER 122u
+
+/* ------------------------------------------------------------ register services */
+u32 vmm_get_sys_vm_handle(void);
+#pragma aux vmm_get_sys_vm_handle = 0xCD 0x20 0x03 0x00 0x01 0x00 value [ebx] modify exact [ebx];
+u32 vmm_get_cur_vm_handle(void);
+#pragma aux vmm_get_cur_vm_handle = 0xCD 0x20 0x01 0x00 0x01 0x00 value [ebx] modify exact [ebx];
+/* milliseconds since Windows started */
+u32 vmm_get_system_time(void);
+#pragma aux vmm_get_system_time = 0xCD 0x20 0x3F 0x00 0x01 0x00 value [eax] modify exact [eax];
+
+/* ------------------------------------------------------------ C-convention services
+ * vxd/vmm9x.c: naked __cdecl functions that jump into VMM. */
+u32 __cdecl vmm_heap_allocate(u32 bytes, u32 flags);
+u32 __cdecl vmm_heap_free(u32 addr, u32 flags);
+/* returns EDX:EAX = linear address : memory handle */
+unsigned long long __cdecl vmm_page_allocate(u32 pages, u32 type, u32 vm, u32 align_mask,
+                                             u32 min_phys, u32 max_phys, u32 *phys, u32 flags);
+u32 __cdecl vmm_page_free(u32 handle, u32 flags);
+/* 0xFFFFFFFF on failure */
+u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags);
+
+/* ------------------------------------------------------------ CPU */
+u32 cpu_save_flags_cli(void);
+#pragma aux cpu_save_flags_cli = "pushfd" "cli" "pop eax" value [eax] modify exact [eax];
+void cpu_restore_flags(u32 f);
+#pragma aux cpu_restore_flags = "push eax" "popfd" parm [eax] modify exact [];
+unsigned long long cpu_rdtsc(void);
+#pragma aux cpu_rdtsc = 0x0F 0x31 value [edx eax] modify exact [edx eax];
+void cpu_halt_forever(void);
+#pragma aux cpu_halt_forever = "cli" "L1: hlt" "jmp L1" aborts;
+
+u8 io_in8(u16 port);
+#pragma aux io_in8 = "in al, dx" parm [dx] value [al] modify exact [al];
+void io_out8(u16 port, u8 v);
+#pragma aux io_out8 = "out dx, al" parm [dx] [al] modify exact [];
+u32 io_in32(u16 port);
+#pragma aux io_in32 = "in eax, dx" parm [dx] value [eax] modify exact [eax];
+void io_out32(u16 port, u32 v);
+#pragma aux io_out32 = "out dx, eax" parm [dx] [eax] modify exact [];
+
+#endif /* NV50_VMM9X_H */

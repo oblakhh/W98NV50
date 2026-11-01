@@ -25,6 +25,9 @@ Run from the repository root (make watcom-check does). Steps:
               dangling segment fixup that kept vesamini.drv from loading
               (docs/toolchain.md "16-bit NE fixups"), the far-function-pointer
               replacement must be clean.
+  7. link     build nv50core.vxd (vxd/Makefile) and check the result: LE
+              objects executable at base 0 (w9xfix.py check-vxd), the DDB
+              exported, and nothing from clib3s but the 64-bit helpers.
 
 Watcom is found through $WATCOM, else /opt/watcom. When neither holds a
 Linux wcc386, the check prints SKIP and exits 0, so `make test` works on a
@@ -41,6 +44,7 @@ sys.dont_write_bytecode = True   # no __pycache__ in the source tree
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # python -I drops the script dir
 import abi_layout  # noqa: E402
 import check_ne    # noqa: E402
+import w9xfix      # noqa: E402
 
 ROOT = Path.cwd()
 OUT = ROOT / "build" / "watcom"
@@ -321,6 +325,30 @@ def check_ne_probes(env):
         print("watcom-check: ne: __segname(\"_TEXT\") still yields a dangling NE fixup; far-function idiom clean")
 
 
+# ------------------------------------------------------------------ 7. link
+
+def check_vxd_link(env):
+    out = OUT / "vxd"
+    rc, log = run(["make", "--no-print-directory", "-s", "-C", "vxd", f"OUT={out}", f"WATCOM={env['WATCOM']}"], env)
+    if rc != 0:
+        fail(f"vxd: build failed:\n{log.strip()[-3000:]}")
+        return
+    before = len(failures)
+    vxd = out / "nv50core.vxd"
+    bad = [o for o in w9xfix.le_objects(vxd.read_bytes()) if o["base"] != 0 or not o["flags"] & w9xfix.LE_OBJ_EXECUTABLE]
+    if bad:
+        fail(f"vxd: LE objects not fixed: {bad}")
+    mp = (out / "nv50core.map").read_text(errors="replace")
+    if not re.search(r"^\S+\s+NV50CORE_DDB$", mp, re.M):
+        fail("vxd: NV50CORE_DDB missing from the map")
+    clib = set(re.findall(r"clib3s\.lib\((\w+)\)", mp))
+    if not clib <= {"i8d", "i8m", "i8s"}:
+        fail(f"vxd: clib3s modules beyond the 64-bit helpers: {sorted(clib)}")
+    if len(failures) == before:
+        print(f"watcom-check: link: nv50core.vxd {vxd.stat().st_size} bytes, LE fixed, DDB exported, "
+              f"clib3s only {sorted(clib)}")
+
+
 def main():
     wat = find_watcom()
     if not wat:
@@ -336,6 +364,7 @@ def main():
     check_drv16(env)
     check_abi(env)
     check_ne_probes(env)
+    check_vxd_link(env)
     if failures:
         print(f"watcom-check: {len(failures)} failure(s)")
         return 1

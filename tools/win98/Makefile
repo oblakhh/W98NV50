@@ -40,6 +40,15 @@ $(OUT)/hello/hellosub5.dll: hellodll/hellodll.c hellodll/hellodll.def
 	$(CC) $(DLL_CFLAGS) $(DLL_LDFLAGS) -Wl,--major-subsystem-version,5,--minor-subsystem-version,0 \
 	    -Wl,--major-os-version,5,--minor-os-version,0 hellodll/hellodll.c hellodll/hellodll.def -o $@
 
+# First nv50core.vxd client (vxd/README.md): loads the VxD from its own
+# directory, GET_INFO, REG_PEEK, unloads. CRT-free like the hello loader.
+nvinfo: $(OUT)/nvinfo/nvinfo.exe
+$(OUT)/nvinfo/nvinfo.exe: nvinfo/nvinfo.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
+	@mkdir -p $(OUT)/nvinfo
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include nvinfo/nvinfo.c $(LOADER_LDFLAGS) -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 # Win16 probe: port 0xE9 as nv50.drv's log channel (docs/toolchain.md
 # "16-bit driver logging"). Open Watcom; copy E9TEST.EXE to the transfer
 # disk and run it in the VM, the line lands in ~/win98/debugcon.log.
@@ -53,6 +62,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
-	rm -rf $(OUT)/hello $(OUT)/e9test
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo
 
-.PHONY: all hellodll hello-test e9test clean
+.PHONY: all hellodll hello-test nvinfo e9test clean

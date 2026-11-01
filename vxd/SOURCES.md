@@ -1,0 +1,25 @@
+# vmm9x.h provenance
+
+`vxd/vmm9x.h` and `vxd/vmm9x.c` were written for nvlegacy (MIT). No
+Microsoft DDK text and no vmdisp9x code was copied (owner decision
+2026-11-01, HANDOVER.md §9.2). Names follow the DDK so its documentation can
+be searched; numbers and layouts are interface facts, checked against:
+
+| Tag | What | How it is used |
+| --- | --- | --- |
+| RBIL | Ralf Brown's Interrupt List r61, `INTERRUP.F`, INT 20h "VMM - VxD SERVICES", table 01265 (`ref/rbil/`, fetched from www.cs.cmu.edu/~ralf/interrupt-list/) | VMM service numbers |
+| vmd | `ref/vmdisp9x/vmm.h` @ 767761d (MIT at repository level, but by its own header partly derived from DDK98's VMM.H) | reference only: service numbers, DDB layout and signature values, control message numbers, DIOC codes |
+| VM | the Win98 SE guest, nv50core.vxd's log (docs/hw/STATUS.md 2026-11-01) | runtime confirmation |
+
+| Item | RBIL | vmd | VM |
+| --- | --- | --- | --- |
+| `Get_Cur_VM_Handle` 0x0001, `Get_Sys_VM_Handle` 0x0003 | yes | yes | sys VM handle returned |
+| `Get_System_Time` 0x003F | yes | yes | TSC calibration got 50 ms |
+| `_HeapAllocate` 0x004F, `_HeapFree` 0x0051 | yes | yes | not exercised yet |
+| `_PageAllocate` 0x0053, `_PageFree` 0x0055 | yes | yes | not exercised yet |
+| `_MapPhysToLinear` 0x006C | yes ("map physical address to linear address") | yes | BAR0/1/3 mapped |
+| DDB layout (0x50 bytes), 'Prev', DDB_Size, 'Rsv1'..'Rsv3', SDK version 0x0400, `Undefined_Init_Order` | — | yes | VxD loads |
+| control messages `Sys_Dynamic_Device_Init` 0x1B, `Sys_Dynamic_Device_Exit` 0x1C, `W32_DeviceIoControl` 0x23 | — | yes | received in that order on load/ioctl/unload |
+| other control message numbers in vmm9x.h | — | yes | not yet |
+| `DIOCParams` layout, `DIOC_OPEN` 0, `DIOC_CLOSEHANDLE` -1 | — | yes | GET_INFO/REG_PEEK buffers arrive at +0x10..+0x20 |
+| `PG_SYS`, `PAGE*` flags, `HEAPZEROINIT` | — | yes | not exercised yet |

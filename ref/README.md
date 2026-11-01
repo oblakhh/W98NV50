@@ -11,6 +11,7 @@ gitignored; `tools/gen/fetch-refs.sh` recreates it.
     vmdisp9x/   16-bit driver and VxD template (Open Watcom build)
     vmhal9x/    DirectDraw HAL structure
     softgpu/    packaging reference
+    rbil/       Ralf Brown's Interrupt List r61 (INTERRUP.F: VMM VxD services, vxd/SOURCES.md)
 
 `dumps/` is committed: MMIO dumps taken under nouveau on this card, and the
 VBIOS image. Name them `<date>-<state>.txt`, e.g. `2026-10-25-after-modeset.txt`.

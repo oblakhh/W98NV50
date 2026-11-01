@@ -1,0 +1,93 @@
+/*
+ * main.c - nv50core.vxd: Device Descriptor Block and control procedure.
+ *
+ * A dynamically loadable VxD. For now it is loaded by a client's
+ * CreateFile("\\\\.\\NV50CORE.VXD") (tools/win98/nvinfo) and unloaded when
+ * the last FILE_FLAG_DELETE_ON_CLOSE handle closes; the display driver will
+ * later load it at boot. On load it finds and maps the card
+ * (nv50_core_open) but does not initialise the engines: VBEMP or the VGA
+ * driver keeps the screen meanwhile.
+ *
+ * VMM calls the control procedure with the message in EAX, the VM handle
+ * in EBX and message-specific values in ECX, EDX, ESI, EDI; carry set
+ * means failure (for the init messages: do not load), and for
+ * W32_DEVICEIOCONTROL EAX is the result (0 or a Win32 error code).
+ */
+#include "vxd.h"
+
+static void vxd_control(void);
+
+/* Exported as ordinal 1 (vxd/Makefile: export NV50CORE_DDB.1). */
+struct vxd_ddb NV50CORE_DDB = {
+    0, DDB_SDK_VERSION_95, VXD_ID_UNDEFINED, NV50VXD_MAJOR, NV50VXD_MINOR, 0,
+    { 'N', 'V', '5', '0', 'C', 'O', 'R', 'E' },
+    UNDEFINED_INIT_ORDER,
+    (u32)vxd_control, 0, 0, 0, 0, 0, 0, 0, 0,
+    DDB_SIG_PREV, sizeof(struct vxd_ddb), { DDB_SIG_RSV1, DDB_SIG_RSV2, DDB_SIG_RSV3 }
+};
+
+static struct nv50_core core;
+static nv_bool core_open;
+static u32 seen_msgs[2];        /* first time each message 0..63 arrives, it is logged */
+
+static u32 vxd_init(u32 msg)
+{
+    int r;
+    os_info("nv50core.vxd %u.%u: %s, api %u, sys VM %08x", NV50VXD_MAJOR, NV50VXD_MINOR,
+            msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
+    r = nv50_core_open(&core);
+    core_open = r == NV50_OK;
+    if (!core_open) os_err("nv50_core_open failed (%d); staying loaded for GET_INFO", r);
+    return 0;
+}
+
+static void vxd_exit(void)
+{
+    if (core_open) nv50_core_close(&core);
+    core_open = NV_FALSE;
+    os_info("nv50core.vxd: unloaded");
+}
+
+u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
+{
+    (void)ecx; (void)edi;
+    if (msg < 64 && !(seen_msgs[msg >> 5] & (1u << (msg & 31)))) {
+        seen_msgs[msg >> 5] |= 1u << (msg & 31);
+        os_info("control: first message %02x (vm %08x edx %08x esi %08x)", msg, vm, edx, esi);
+    }
+    switch (msg) {
+    case DEVICE_INIT:
+    case SYS_DYNAMIC_DEVICE_INIT:
+        return vxd_init(msg);
+    case SYS_DYNAMIC_DEVICE_EXIT:
+        vxd_exit();
+        return 0;
+    case W32_DEVICEIOCONTROL:
+        return vxd_ioctl(&core, core_open, (struct dioc_params *)esi);
+    default:
+        return 0;
+    }
+}
+
+/* Register interface -> __cdecl, then carry = (result != 0). ECX and EDX
+ * are kept; the C function keeps EBX, ESI, EDI and EBP. */
+__declspec(naked) static void vxd_control(void)
+{
+    _asm {
+        push    ecx
+        push    edx
+        push    edi
+        push    esi
+        push    edx
+        push    ecx
+        push    ebx
+        push    eax
+        call    nv50vxd_control
+        add     esp, 24
+        pop     edx
+        pop     ecx
+        cmp     eax, 1
+        cmc
+        ret
+    }
+}

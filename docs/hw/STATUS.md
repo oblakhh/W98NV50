@@ -248,4 +248,16 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   vga.drv or VBEMP active power off. Not diagnosed (vmdisp9x's code, not
   ours), but our VxD/DRV need the same return to VGA at shutdown, so test
   shutdown early.
+- 2026-11-01, **nv50core.vxd (milestone V1) on the GTS 250** in the Win98 SE
+  VM (snapshot p2-base, VBEMP 1024x768x32): loaded dynamically by
+  `tools/win98/nvinfo` (control messages 0x1B, 0x23, 0x1C as expected), TSC
+  calibrated at 3202 MHz against Get_System_Time, card at PCI 00:03.0
+  10de:0615 (command 0107, IRQ line 11), BAR0 fc000000 16 MB, BAR1
+  e0000000 256 MB, BAR3 fa000000 32 MB (guest-physical), all three mapped
+  with _MapPhysToLinear; PMC_BOOT_0 092a80a2, VRAM 1024 MB; from ring 3
+  GET_INFO and REG_PEEK agree (0x1540 f30f00ff, PFB_MEM_AMOUNT 40000000,
+  PMC_ENABLE c0110111, 0x1700 = 00003ff0, BAR1/BAR3 VM registers 0x1708 and
+  0x170c both 0: the VBIOS leaves BAR1 a linear window). Unloads cleanly;
+  three load/unload cycles got the same linear addresses. VBEMP's desktop
+  unaffected (engines not initialised in V1).
 
