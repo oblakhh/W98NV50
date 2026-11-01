@@ -331,7 +331,21 @@ export and TLS directories per the PE/COFF specification):
 list fails too), on a denylisted import, on a TLS directory, and on a
 subsystem version above 4.0.
 
-**Making the real Win98 SE lists (do this once the VM exists):** copy
+**The real lists exist (2026-11-01).** `tools/win98/exports/win98se/*.txt`
+come from the VM's own DLLs (Windows 98 SE via QuickInstall "Patched, Stock
+Installation", plus DirectX 9.0c; copied out of the disk image with
+`qemu-img convert -O raw` + `mcopy -i disk.raw@@1M`, since libguestfs cannot
+read Ubuntu's root-only /boot/vmlinuz): KERNEL32 4.10.0.2222, USER32
+4.10.0.2231, GDI32 4.10.0.2225, ADVAPI32 4.80.0.1675, MSVCRT 6.0.8397.0,
+DDRAW 4.9.0.904 (DirectX 9.0c), 5825 names. USER32/GDI32/ADVAPI32 carry
+updates over the original SE build; an export in them may be missing on an
+unpatched SE. `make mingw-check` uses the lists now. The suspects below are
+settled by them: EncodePointer/DecodePointer absent, InitializeCriticalSection
+AndSpinCount present, `_aligned_malloc`, `_get_errno`, `*_s` absent; also
+absent and easy to hit: C99 `vsnprintf` (only `_vsnprintf`), `strtoull`,
+`GetFileSizeEx`, `SetFilePointerEx`.
+
+**Making the real Win98 SE lists (as done above):** copy
 `C:\WINDOWS\SYSTEM\KERNEL32.DLL`, `USER32.DLL`, `GDI32.DLL`,
 `ADVAPI32.DLL`, `MSVCRT.DLL` and `DDRAW.DLL` out of the guest (transfer
 disk or SMB share, docs/SETUP.md), then
