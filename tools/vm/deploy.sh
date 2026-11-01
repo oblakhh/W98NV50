@@ -8,5 +8,5 @@ cp install/out/* "$DEPLOY/nv50/"
 echo "deployed to $DEPLOY/nv50 (guest: \\\\10.0.2.4\\qemu\\nv50)"
 if ! pgrep -f "file=$DISK" >/dev/null 2>&1; then
   echo "VM is off: also writing to the transfer disk"
-  mcopy -o -i "$TRANSFER" -s "$DEPLOY/nv50" ::/
+  mcopy -o -i "$TRANSFER_MT" -s "$DEPLOY/nv50" ::/
 fi

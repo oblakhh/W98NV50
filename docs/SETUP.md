@@ -95,12 +95,21 @@ Use a plain QEMU script in the repo rather than libvirt: `x-vga=on` needs raw QE
 **Disk images**
 
 ```
-mkdir -p ~/win98 && cd ~/win98
-qemu-img create -f qcow2 win98.qcow2 8G
-qemu-img create -f raw transfer.img 2G && mkfs.vfat -F 32 transfer.img
+tools/vm/make-transfer.sh     # ~/win98/win98.qcow2 (8 GB) and transfer.img (2 GB, MBR + FAT32 at 1 MiB)
 ```
 
-`transfer.img` is a second IDE disk. The host writes to it with `mcopy -i transfer.img file ::/` while the VM is off; Windows sees it as drive D. Files only move that way, so guest tools such as a framebuffer dump utility write their output there too.
+`transfer.img` is a second IDE disk with one FAT32 partition (Windows 98 does not use an unpartitioned fixed disk; with the partition it shows up as drive D: "TRANSFER", verified 2026-11-01). The host writes to it with `mcopy -i ~/win98/transfer.img@@1M file ::/` (`$TRANSFER_MT` in vm.conf) while the VM is off. Files only move that way, so guest tools such as a framebuffer dump utility write their output there too.
+
+**Install, as done on 2026-11-01 (agent, headless).** Windows 9x QuickInstall v1.1.0 (oerg866, `~/Downloads/win98qi_v1.1.0_ALL.iso`), variant "Windows 98SE (Patched, Stock Installation, DirectX 6.1a)", extras folder copied (3DMark 99/2000/2001 and other tools land on C:). Its El Torito loader hangs under SeaBIOS (a divide by zero in its progress bar, the size it divides by reads 0), so QEMU boots the installer kernel directly:
+
+```
+xorriso -osirrox on -indev ~/Downloads/win98qi_v1.1.0_ALL.iso -extract /bzImage.cd ~/win98/qi/bzImage.cd
+tools/vm/run-win98.sh install ~/Downloads/win98qi_v1.1.0_ALL.iso ~/win98/qi/bzImage.cd
+```
+
+The VM runs without a window (`VM_DISPLAY=gtk` for one); `tools/vm/vmctl.py` takes screenshots of the emulated VGA (`shot x.png`) and sends keys (`keys ...`, `type ...`) over the monitor socket. In the installer: [DISK] → sda → wipe → cfdisk (one primary FAT32 LBA partition, bootable, write), [INSTALL] → sda1. After "installation was successful", stop QEMU (the `-kernel` boot would repeat) and boot from disk with `run-win98.sh std`; first boot detects hardware, reboots once, asks about the daylight-saving clock. Offline snapshots: `qi-installed` (after the copy), `win98-base` (after first boot). Still to do in the guest: DirectX 9.0c runtime, a VESA driver for the passthrough card, then `clean-install`.
+
+The original instructions for a manual install from a Win98 SE CD follow.
 
 **Install (you).** Boot from the Win98 SE ISO with QEMU's standard VGA, since Setup is far happier there:
 
