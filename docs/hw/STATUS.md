@@ -5,6 +5,7 @@ criterion in DESIGN.md is met and the evidence is linked here.
 
 | Date | Phase | Gate | Evidence | Passed by |
 | --- | --- | --- | --- | --- |
+| 2026-11-01 | 1 | 2D blits on screen, 1 h stress clean. "On screen" decided by the owner 2026-11-01: blits verified pixel-exact by read-back count for phase 1; seeing them on the monitor is the first phase-2 milestone (HANDOVER.md §9.4) | `nv50tool fill-test`/`stress` read-back verification; 1 h `nv50tool stress 3600 3 1`, clean (`~/nvlegacy-traces/2026-11-01-stress-1h.log`, facts below) | the owner, on the rig |
 | 2026-11-01 | 0 | VBE mode list and nouveau MMIO dumps in `ref/dumps/`; `nv50tool info` reads BOOT0 over VFIO | `ref/dumps/2026-11-01-vbe-modes.txt`; `ref/dumps/2026-11-01-after-modeset.txt`, `-after-3d.txt`; `nv50tool info` and the facts below | the owner, on the rig |
 
 ## Hardware facts established so far
@@ -194,4 +195,18 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   4 channels with PGRAPH contexts switching for 2 minutes, no trap other
   than the injected ones. **GR and PFIFO TLB flushes are enough for VA
   reuse** (76 re-allocations, verified).
+- 2026-11-01, **1 h stress clean on the card**: `nv50tool stress 3600 3 1`
+  (14:38-15:38): 36404 rounds, 123733 fills, 123002 blits, 122773 M2MF
+  copies, 122803 fence bursts (2028957 fences), 30719 full verifications
+  against the CPU reference (1221 Mpx drawn, 3849 MB copied), 6266 wraps of
+  the 4 KiB ring with 15154 waits for the GPU, 1138 channel re-creates, 2275
+  BO re-allocations, 1517 injected faults (506 CACHE_ERROR, 506 DMA_PUSHER,
+  505 M2MF VM faults) each handled as intended; the only error lines are
+  those faults' own logs (505/506 of each kind); exit 0, no DMAR/AER. Log:
+  `~/nvlegacy-traces/2026-11-01-stress-1h.log` (not in git, 10622 [E] lines).
+- 2026-11-01, **`nv50tool sysmem-test` on the card**: M2MF 200704 bytes from
+  pinned host memory (IOVA 0x100001000, GPU VA 0x20002000, aperture 2) to
+  VRAM and back to host memory, 0 wrong words; the GPU fetched a 23-word
+  pushbuffer segment from host memory (IOVA 0x100063000) and executed it
+  (64x32 fill, fence), 0 wrong pixels; no DMAR faults.
 

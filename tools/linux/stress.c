@@ -354,8 +354,12 @@ static int fault_run(struct nv50_core *c, u32 kind, struct stats *st)
 
 /* ---------------------------------------------------------------- main loop */
 
-static void report(const struct stats *st, u64 t_us)
+static void report(const struct stats *st, const struct worker *wk, u64 t_us)
 {
+    u64 waits = st->ring_waits;
+    u32 i;
+    for (i = 0; i < NWORK; i++)
+        if (wk[i].open) waits += wk[i].bc.waits;   /* closed channels were added to ring_waits */
     printf("stress: %4llu s, %llu rounds: fill %llu blit %llu copy %llu fences %llu (+%llu), "
            "%llu verifies, %llu Mpx, %llu MB, %llu pb wraps, %llu space waits, %llu chan re-creates, "
            "%llu BO re-allocs, faults %llu/%llu/%llu\n",
@@ -364,7 +368,7 @@ static void report(const struct stats *st, u64 t_us)
            (unsigned long long)st->ops[OP_COPY], (unsigned long long)st->ops[OP_FENCES],
            (unsigned long long)st->fences, (unsigned long long)st->verifies,
            (unsigned long long)(st->pixels >> 20), (unsigned long long)(st->bytes >> 20),
-           (unsigned long long)st->wraps, (unsigned long long)st->ring_waits,
+           (unsigned long long)st->wraps, (unsigned long long)waits,
            (unsigned long long)st->chan_recreate, (unsigned long long)st->bo_churn,
            (unsigned long long)st->faults_ok[0], (unsigned long long)st->faults_ok[1],
            (unsigned long long)st->faults_ok[2]);
@@ -396,7 +400,7 @@ int bringup_stress(struct nv50_core *c, u32 seconds, u32 rounds_max, u32 seed, i
         u64 now = os_time_us();
         if ((seconds && now - t0 >= (u64)seconds * 1000000ull) || (rounds_max && st.rounds >= rounds_max)) break;
         if (now >= next_report) {
-            report(&st, now - t0);
+            report(&st, wk, now - t0);
             next_report += (u64)report_s * 1000000ull;
         }
         /* work on every worker, then wait for all: PGRAPH switches between their contexts */
@@ -458,11 +462,9 @@ int bringup_stress(struct nv50_core *c, u32 seconds, u32 rounds_max, u32 seed, i
         if (!bad && faults && st.rounds % 24 == 12)
             bad = fault_run(c, (u32)(st.rounds / 24) % 3, &st);
     }
-    for (i = 0; i < NWORK; i++) {
+    for (i = 0; i < NWORK; i++)
         if (!bad && wk[i].open) bad = verify(&wk[i], (int)i, &st);
-        st.ring_waits += wk[i].bc.waits;
-    }
-    report(&st, os_time_us() - t0);
+    report(&st, wk, os_time_us() - t0);
     bringup_stress_wraps = st.wraps;
     for (i = 0; i < NWORK; i++) {
         /* after a failure other workers may still have work in flight: let it
