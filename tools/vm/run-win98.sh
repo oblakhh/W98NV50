@@ -21,6 +21,9 @@ case "$1" in
     DRV=$(basename "$(readlink /sys/bus/pci/devices/$GPU_BDF/driver 2>/dev/null)")
     [ "$DRV" = vfio-pci ] || { echo "GPU not bound to vfio-pci (run switch-gpu.sh vfio)" >&2; exit 1; }
     ROMOPT=""; [ -f "$ROM" ] && ROMOPT=",romfile=$ROM"
-    exec qemu-system-x86_64 $COMMON -vga none \
+    # the iGPU must not answer the guest's VGA I/O (igpu-vga.sh); restored on exit
+    "$(dirname "$0")/igpu-vga.sh" off
+    trap '"$(dirname "$0")/igpu-vga.sh" on' EXIT
+    qemu-system-x86_64 $COMMON -vga none \
       -device vfio-pci,host=${GPU_BDF#0000:},x-vga=on$ROMOPT ;;
 esac

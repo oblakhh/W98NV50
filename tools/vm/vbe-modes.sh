@@ -25,12 +25,16 @@ fi
 mkdir -p "$(dirname "$ISO")"
 grub-mkrescue -d /usr/lib/grub/i386-pc -o "$ISO" "$HERE/vbe-iso" 2> "$ISO.log" || { cat "$ISO.log" >&2; exit 1; }
 
-ROMOPT=""; [ -f "$ROM" ] && ROMOPT=",romfile=$ROM"
+ROMOPT=""; [ -f "$ROM" ] && [ "${VBE_ROMFILE:-}" != none ] && ROMOPT=",romfile=$ROM"   # VBE_ROMFILE=none: QEMU reads the ROM BAR itself
 # VBE_DEV_OPTS / VBE_QEMU_OPTS: debugging hooks, e.g.
 #   VBE_DEV_OPTS=,x-no-mmap=on VBE_QEMU_OPTS="-trace vfio_region_* -trace vfio_quirk_nvidia* -D t.log"
 VIDEO="-vga none -device vfio-pci,host=${GPU_BDF#0000:},x-vga=on$ROMOPT${VBE_DEV_OPTS:-}"
 [ "${VBE_STD:-}" = 1 ] && VIDEO="-vga std"     # self-test on QEMU's own VGA, card untouched
 rm -f "$OUT" "$OUT.raw" "$OUT.seabios"
+if [ "${VBE_STD:-}" != 1 ]; then
+    "$HERE/igpu-vga.sh" off             # else the iGPU answers the VM's VGA I/O (igpu-vga.sh)
+    trap '"$HERE/igpu-vga.sh" on' EXIT
+fi
 # SeaBIOS writes its debug log (option-ROM init, boot progress) to I/O port 0x402.
 timeout ${VBE_TIMEOUT:-120} qemu-system-x86_64 -machine pc,accel=kvm -m $GUEST_MB -nodefaults $VIDEO \
     -chardev file,id=seabios,path="$OUT.seabios" -device isa-debugcon,iobase=0x402,chardev=seabios \
