@@ -179,4 +179,19 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   so which bit means "pending" is still open. `rsvd_head`/`rsvd_tail` are
   constants in nouveau (ram/ramnv50.c:546-547: 256 KiB, 1 MiB), not read
   from the card; ours are the same.
+- 2026-11-01, **`nv50tool stress` on the card** (tools/linux/stress.c, after
+  an independent review): `stress 60 1 0` (no faults): 608 rounds, ~8000
+  fills/blits/M2MF copies/fence bursts on 3 worker channels plus 33390
+  fences, 516 full verifications against the CPU reference, 103 wraps of the
+  4 KiB ring, 19 channel re-creates, 38 BO re-allocations (VA reuse), all
+  correct, no DMAR/AER. `stress 60 2 1` (faults on): the same plus 25
+  injected faults, each as expected: 9 CACHE_ERROR (decoded as `subc 5 mthd
+  0100`, the method we sent: **the PFIFO cache array is at 0x90000 on G92**,
+  nouveau's NV40 path, bringup.md open question), 8 DMA_PUSHER INVALID_CMD
+  (channel killed), 8 M2MF writes to VA 0x1000 (`fb: trapped write at 1000
+  ... M2M_OUT ... PT_NOT_PRESENT`, TRAP_M2MF, channel continued); workers
+  unaffected. **Engine-context word 3 is accepted** (bringup.md finding 1):
+  4 channels with PGRAPH contexts switching for 2 minutes, no trap other
+  than the injected ones. **GR and PFIFO TLB flushes are enough for VA
+  reuse** (76 re-allocations, verified).
 

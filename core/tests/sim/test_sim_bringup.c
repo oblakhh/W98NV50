@@ -106,6 +106,7 @@ int main(void)
         r |= bringup_chan_test(&core);
         r |= bringup_fill_test(&core);
         r |= bringup_copy_test(&core);
+        r |= bringup_sysmem_test(&core);
         /* several channels at once, then a round trip on each */
         {
             struct bringup_chan bc[3];

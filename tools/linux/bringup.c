@@ -21,6 +21,7 @@
 #include "bringup.h"
 #include "nv50_classes.h"
 #include "hw/nv50_defs.h"
+#include "hw/nv50_regs.h"
 #include "os/os.h"
 #include <stdio.h>
 #include <string.h>
@@ -320,4 +321,156 @@ int bringup_copy_test(struct nv50_core *c)
     bringup_chan_close(c, &bc);
     printf("copy-test: %s\n", bad ? "FAILED" : "ok");
     return bad ? 1 : 0;
+}
+
+/* ---------------------------------------------------------------- sysmem */
+
+/* HANDOVER.md §5.4 "System-memory paths": pinned host memory mapped into the
+ * GPU VM with aperture 2 (core/mmu.c, NVKM_MEM_TARGET_HOST, snooped). Part 1:
+ * M2MF host -> VRAM -> host. Part 2: the GPU fetches a pushbuffer segment
+ * from host memory; the IB entry and IB_PUT are written directly, as a ring-3
+ * client does (nv50_chan_submit accepts only the channel's VRAM pushbuffer). */
+static struct nv50_bo *bo_sysmem(struct nv50_core *c, u64 size)
+{
+    struct nv50_bo_alloc_in in;
+    struct nv50_bo_alloc_out out;
+    memset(&in, 0, sizeof in);
+    in.size = size;
+    in.domain = NV50_BO_DOMAIN_SYSMEM;
+    in.flags = NV50_BO_FLAG_CPU_MAP;
+    if (nv50_bo_alloc(c, &in, 0, &out) != NV50_OK) return NULL;
+    return nv50_bo_lookup(c, out.handle);
+}
+
+static void m2mf_copy(struct pb *p, gpu_addr src, gpu_addr dst, u32 size)
+{
+    u32 done = 0;
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, NV50_M2MF_LAYOUT_IN_PITCH);
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, NV50_M2MF_LAYOUT_OUT_PITCH);
+    while (done < size) {
+        u32 bytes = size - done > (1u << 17) ? (1u << 17) : size - done;
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
+        pb_push(p, (u32)((src + done) >> 32));
+        pb_push(p, (u32)((dst + done) >> 32));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, 2);
+        pb_push(p, (u32)(src + done));
+        pb_push(p, (u32)(dst + done));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, 4);
+        pb_push(p, bytes);
+        pb_push(p, 1);
+        pb_push(p, NV50_M2MF_FORMAT_OUTPUT_INC_1 | NV50_M2MF_FORMAT_INPUT_INC_1);
+        pb_push(p, 0);
+        done += bytes;
+    }
+}
+
+/* pb submit hook for a pushbuffer outside the channel's own: IB_PUT direct */
+static int bringup_pb_submit_direct(struct pb *p, u32 first, u32 count, void *ctx)
+{
+    struct bringup_chan *bc = (struct bringup_chan *)ctx;
+    nv_wr32(bc->core, NV_USER_DMA_IB_PUT(p->chan), (first + count) % p->ib_entries);
+    return 0;
+}
+
+int bringup_sysmem_test(struct nv50_core *c)
+{
+    const u32 size = 3 * 65536 + 4096;
+    const u32 w = 64, h = 32, color = 0xff11aa55;
+    struct bringup_chan bc;
+    struct nv50_bo *s = 0, *v = 0, *d = 0, *pbo = 0, *surf = 0;
+    struct nv50_chan *ch;
+    struct pb p2;
+    volatile u32 *sv, *vv, *dv, *px;
+    u32 i, bad1 = 0, bad2 = 0, seq;
+    int fail = 0;
+
+    if (bringup_chan_open(c, &bc) || bringup_kick_wait(c, &bc, 2000)) return 1;
+    ch = &c->chans[bc.out.chan];
+
+    /* part 1: M2MF host -> VRAM -> host */
+    s = bo_sysmem(c, size);
+    d = bo_sysmem(c, size);
+    v = nv50_bo_new_kernel(c, size, 0);
+    if (!s || !d || !v || !s->cpu || !d->cpu || !v->cpu) { printf("sysmem-test: BO alloc FAILED\n"); fail = 1; goto out; }
+    sv = (volatile u32 *)s->cpu;
+    vv = (volatile u32 *)v->cpu;
+    dv = (volatile u32 *)d->cpu;
+    for (i = 0; i < size / 4; i++) {
+        sv[i] = i * 0x2545f491u + 7;
+        vv[i] = 0;
+        dv[i] = 0xdeadbeef;
+    }
+    __sync_synchronize();
+    if (!pb_space(&bc.pb, 64)) { fail = 1; goto out; }
+    m2mf_copy(&bc.pb, s->gpu, v->gpu, size);
+    m2mf_copy(&bc.pb, v->gpu, d->gpu, size);
+    if (bringup_kick_wait(c, &bc, 2000)) { printf("sysmem-test: copy fence FAILED\n"); fail = 1; goto out; }
+    for (i = 0; i < size / 4; i++) {
+        u32 want = i * 0x2545f491u + 7;
+        if (vv[i] != want || dv[i] != want) {
+            if (bad1 < 5) printf("sysmem-test: word %u: VRAM %08x host %08x, want %08x\n", i, vv[i], dv[i], want);
+            bad1++;
+        }
+    }
+    printf("sysmem-test: M2MF %u bytes host (bus %llx, GPU %llx) -> VRAM %llx -> host (GPU %llx): %u wrong words\n",
+           size, (unsigned long long)s->sys.bus, (unsigned long long)s->gpu, (unsigned long long)v->vram_offset,
+           (unsigned long long)d->gpu, bad1);
+
+    /* part 2: a pushbuffer segment in host memory */
+    pbo = bo_sysmem(c, 4096);
+    surf = nv50_bo_new_kernel(c, (u64)w * 4 * h, 0);
+    if (!pbo || !surf || !surf->cpu) { printf("sysmem-test: BO alloc FAILED\n"); fail = 1; goto out; }
+    px = (volatile u32 *)surf->cpu;
+    for (i = 0; i < w * h; i++) px[i] = 0x12345678;
+    __sync_synchronize();
+    pb_init_ptrs(&p2, (volatile u32 *)pbo->cpu, pbo->gpu, 4096,
+                 (volatile u32 *)ch->ib->cpu, bc.out.ib_gpu, bc.out.ib_entries,
+                 (volatile u8 *)bc.ctrl_dummy, (volatile u32 *)ch->fence->cpu, bc.out.fence_gpu, bc.out.chan);
+    p2.user = bc.pb.user;                       /* DMA_MGET points into the VRAM ring: ignored as "not ours" */
+    p2.ib_put = p2.ib_kicked = bc.pb.ib_put;    /* continue where the channel's own ring left the IB */
+    p2.fence_seq = bc.pb.fence_seq;
+    p2.wait = bc.pb.wait;
+    p2.submit = bringup_pb_submit_direct;
+    p2.cb_ctx = &bc;
+    if (!pb_space(&p2, 32)) { fail = 1; goto out; }
+    pb_begin(&p2, NV50_SUBCH_2D, NV50_2D_DST_FORMAT, 2);
+    pb_push(&p2, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
+    pb_push(&p2, 1);
+    pb_begin(&p2, NV50_SUBCH_2D, NV50_2D_DST_PITCH, 5);
+    pb_push(&p2, w * 4);
+    pb_push(&p2, w);
+    pb_push(&p2, h);
+    pb_push64(&p2, surf->gpu);
+    pb_begin(&p2, NV50_SUBCH_2D, NV50_2D_DRAW_SHAPE, 3);
+    pb_push(&p2, NV50_2D_DRAW_SHAPE_RECTANGLES);
+    pb_push(&p2, NV_G80_SURFACE_FORMAT_BGRA8_UNORM);
+    pb_push(&p2, color);
+    pb_begin(&p2, NV50_SUBCH_2D, NV50_2D_DRAW_POINT32_X(0), 4);
+    pb_push(&p2, 0);
+    pb_push(&p2, 0);
+    pb_push(&p2, w);
+    pb_push(&p2, h);
+    seq = pb_fence(&p2);
+    if (!seq || pb_kick(&p2) || nv50_fence_wait(c, bc.out.chan, seq, 2000) != NV50_OK) {
+        printf("sysmem-test: host pushbuffer: fence %u FAILED\n", seq);
+        fail = 1;
+        goto out;
+    }
+    for (i = 0; i < w * h; i++)
+        if (px[i] != color) bad2++;
+    printf("sysmem-test: pushbuffer in host memory (bus %llx, GPU %llx), %u words: fill %ux%u, fence %u, %u wrong pixels\n",
+           (unsigned long long)pbo->sys.bus, (unsigned long long)pbo->gpu, p2.cur, w, h, seq, bad2);
+    /* keep the channel's own ring consistent for anything after this */
+    bc.pb.ib_put = bc.pb.ib_kicked = p2.ib_put;
+    bc.pb.fence_seq = p2.fence_seq;
+out:
+    if (s) nv50_bo_free(c, s->handle, 0, 0);
+    if (d) nv50_bo_free(c, d->handle, 0, 0);
+    if (v) nv50_bo_free(c, v->handle, 0, 0);
+    if (pbo) nv50_bo_free(c, pbo->handle, 0, 0);
+    if (surf) nv50_bo_free(c, surf->handle, 0, 0);
+    bringup_chan_close(c, &bc);
+    fail |= bad1 || bad2;
+    printf("sysmem-test: %s\n", fail ? "FAILED" : "ok");
+    return fail;
 }

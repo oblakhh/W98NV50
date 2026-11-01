@@ -28,6 +28,7 @@ void bringup_chan_close(struct nv50_core *c, struct bringup_chan *bc);
 int  bringup_chan_test(struct nv50_core *c);
 int  bringup_fill_test(struct nv50_core *c);
 int  bringup_copy_test(struct nv50_core *c);
+int  bringup_sysmem_test(struct nv50_core *c);  /* M2MF through host memory; a pushbuffer in host memory */
 /* stress.c: worker channels with fills/blits/copies/fence bursts checked
  * against a CPU reference, BO and channel churn, injected faults. Runs until
  * `seconds` or `rounds_max` (0 = no limit) or the first failure. */

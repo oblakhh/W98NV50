@@ -127,7 +127,8 @@ the channel, not the machine).
 
 All checks pass: 0 model errors; fill (184×32 rectangle in a 256×64
 A8R8G8B8 surface) and copy (200704 bytes in two 128 KiB M2MF chunks) exact;
-fences on 3 concurrent channels; VA reuse. 18 model warnings of two kinds,
+fences on 3 concurrent channels; VA reuse. (Since 2026-11-01 the run also
+includes `sysmem-test`: 24 warnings, the same two kinds.) 18 model warnings of two kinds,
 both explained below (16 engine-context word 3, finding 1; 2 notifier
 limit byte, finding 8). The model's review-round checks (CACHE1 writes
 taking effect, storage type/compression, class direction, RAMFC
@@ -329,11 +330,15 @@ compared: reads/polls, instance-memory (M/3) contents beyond structure.
 - 0x32ec bit 8 vs rnndb's LEN 11:0 / bit 12 (docs/hw/registers.md).
 - Does the card invalidate PFIFO's TLB on a channel switch (nouveau never
   flushes VM engine 5)? Our extra flush is harmless if it does.
-- The engine-context word 3 (finding 1).
+- ~~The engine-context word 3 (finding 1).~~ Accepted by the card:
+  `nv50tool stress`, 4 channels with PGRAPH contexts, no unexpected trap
+  (STATUS.md 2026-11-01).
 - ~~The 2D rectangle protocol~~: answered on the card 2026-11-01
   (`fill-test`, every pixel of the surface checked): a DRAW_POINT32 pair
   spans the rectangle and (x1, y1) is exclusive (STATUS.md).
-- Is the PFIFO cache array really at 0x90000 on G80 (nouveau's NV40 path)?
+- ~~Is the PFIFO cache array really at 0x90000 on G80?~~ Yes: on the card
+  the CACHE_ERROR decode shows the injected method (`subc 5 mthd 0100`),
+  2026-11-01 (STATUS.md).
 - ~~The GTS 250's BAR3 size~~: 32 MiB (lspci, STATUS.md); the carve-out
   is 32 MiB on this card.
 - ~~`rsvd_head`/`rsvd_tail`~~: nouveau hardcodes 256 KiB / 1 MiB
