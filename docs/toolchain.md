@@ -14,6 +14,18 @@ otherwise).
 | MinGW-w64 | GCC 13.2.0 (`13-win32`, win32 thread model), binutils 2.41.90, mingw-w64 runtime 11.0.1 (Ubuntu packages), default CRT msvcrt | `nv50hal.dll`, `tools/win98` |
 | Host GCC | 13 | `nv50tool`, tests, ABI column |
 
+The table is the Ubuntu 24.04 build container, where every fact in this file
+was measured. **Z77 host (Ubuntu 26.04.1, 2026-11-01):** Open Watcom 2.0 beta
+snapshot dated "Oct 31 2026"; MinGW-w64 GCC 13.2.0 (`13-win32`, package
+`gcc-mingw-w64-i686-win32` 13.2.0-6ubuntu1+26.1, the only alternative
+installed), binutils 2.45.90, mingw-w64 runtime 13.0.0, default CRT still
+msvcrt (`__MSVCRT_VERSION__` 0x600); host GCC 15.2.0; envytools @ f102b82
+builds unchanged (its CMake pins `-std=gnu11`). With these, `make test`
+(watcom-check and mingw-check included, no SKIP), `make gen-check`,
+`make shader-hw-check` (240 programs, 7181 instructions, 0 failures) and
+`make ddi-check` (3292 items, 3 without reference, 0 unexplained) all pass,
+the same numbers as in the container.
+
 Environment for Watcom: `WATCOM=/opt/watcom PATH=/opt/watcom/binl64:$PATH
 INCLUDE=/opt/watcom/h`. `INCLUDE` is required: vmdisp9x's `dbgprint.c` is
 compiled without `-I` and fails with "Unable to open 'stdint.h'" without it.
