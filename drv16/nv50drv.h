@@ -67,6 +67,10 @@ BOOL accel_enable(WORD on);             /* 0 off, 1 on, 0xFFFF ask; returns the 
 /* Private escape: input one WORD as for accel_enable; returns 1 + the
  * previous setting (1 = was off, 2 = was on). tools/win98/gdibench. */
 #define NV50_ESC_ACCEL      0x4E35
+/* Private escape: returns 1 + the number of operations the GPU has drawn
+ * (low 30 bits). tools/win98/gdibench check. */
+#define NV50_ESC_COUNT      0x4E36
+DWORD accel_count(void);
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

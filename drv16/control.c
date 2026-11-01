@@ -53,6 +53,7 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         case QUERYESCSUPPORT:
         case QUERYDIBSUPPORT:
         case NV50_ESC_ACCEL:
+        case NV50_ESC_COUNT:
           rc = 1;
           break;
         default:
@@ -79,6 +80,9 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
       dbg_printf("QUERYDIBSUPPORT -> DIB\n");
       return DIB_Control(lpDevice, function, lpInput, lpOutput);
     } /* QUERYDIBSUPPORT */
+    case NV50_ESC_COUNT:    /* nvlegacy: GPU operations so far, for gdibench check */
+      rc = 1 + (LONG)(accel_count() & 0x3FFFFFFFul);
+      break;
     case NV50_ESC_ACCEL:    /* nvlegacy: GPU drawing off/on, for measuring */
     {
       if(lpInput)

@@ -10,6 +10,13 @@
  * one pass runs. Every test ends with GdiFlush and is timed with
  * QueryPerformanceCounter.
  *
+ * "gdibench check" instead compares: each case (ROPs, brushes, screen to
+ * screen blits) is drawn on the same background once with GPU drawing on
+ * and once with it off (the DIB engine, the reference), both read back
+ * and compared pixel by pixel. Reports mismatches and how many operations
+ * the GPU did (escape NV50_ESC_COUNT), so a case the driver hands to the
+ * DIB engine is visible as "GPU 0".
+ *
  * Output: port 0xE9 (QEMU debugcon, ~/win98/debugcon.log), which ring-3
  * code in the System VM may write (docs/toolchain.md "16-bit driver
  * logging"). Nothing is written to disk. No CRT startup; msvcrt only for
@@ -18,6 +25,7 @@
 #include <windows.h>
 
 #define NV50_ESC_ACCEL 0x4E35   /* drv16/nv50drv.h */
+#define NV50_ESC_COUNT 0x4E36
 
 static void e9(const char *s)
 {
@@ -119,6 +127,186 @@ static int set_accel(WORD on)
     return ExtEscape(dc, NV50_ESC_ACCEL, sizeof on, (LPCSTR)&on, 0, NULL);
 }
 
+/* ------------------------------------------------------------ check mode */
+
+enum brushkind { B_NONE, B_SOLID, B_HATCH, B_MONO, B_COLOR };
+enum opkind { OP_PAT, OP_BLT };
+
+struct ccase {
+    const char *name;
+    enum opkind op;
+    DWORD rop;
+    enum brushkind brush;
+    int bk_transparent;
+    int org_x, org_y;           /* brush origin */
+    int x, y, w, h;             /* destination, relative to the test area */
+    int sx, sy;                 /* source (OP_BLT), relative to the test area */
+};
+
+#define AX 301                  /* test area on the screen: odd position */
+#define AY 203
+#define AW 160
+#define AH 120
+
+static const struct ccase cases[] = {
+    { "PATCOPY solid",            OP_PAT, PATCOPY,    B_SOLID, 0, 0, 0,  10, 10, 100, 50,  0,  0 },
+    { "BLACKNESS",                OP_PAT, BLACKNESS,  B_NONE,  0, 0, 0,   5,  7,  33, 21,  0,  0 },
+    { "WHITENESS",                OP_PAT, WHITENESS,  B_NONE,  0, 0, 0,   5,  7,  33, 21,  0,  0 },
+    { "DSTINVERT",                OP_PAT, DSTINVERT,  B_NONE,  0, 0, 0,   3,  4, 120, 90,  0,  0 },
+    { "PATINVERT solid",          OP_PAT, PATINVERT,  B_SOLID, 0, 0, 0,   3,  4, 120, 90,  0,  0 },
+    { "PATCOPY hatched",          OP_PAT, PATCOPY,    B_HATCH, 0, 0, 0,   1,  2, 150, 100, 0,  0 },
+    { "PATCOPY hatched transp.",  OP_PAT, PATCOPY,    B_HATCH, 1, 0, 0,   1,  2, 150, 100, 0,  0 },
+    { "PATINVERT hatched",        OP_PAT, PATINVERT,  B_HATCH, 0, 0, 0,   1,  2, 150, 100, 0,  0 },
+    { "PATCOPY mono pattern",     OP_PAT, PATCOPY,    B_MONO,  0, 0, 0,   7,  9, 131, 77,  0,  0 },
+    { "PATINVERT mono pattern",   OP_PAT, PATINVERT,  B_MONO,  0, 0, 0,   7,  9, 131, 77,  0,  0 },
+    { "PATCOPY color pattern",    OP_PAT, PATCOPY,    B_COLOR, 0, 0, 0,   7,  9, 131, 77,  0,  0 },
+    { "PATCOPY color, org 3,5",   OP_PAT, PATCOPY,    B_COLOR, 0, 3, 5,   7,  9, 131, 77,  0,  0 },
+    { "PATINVERT mono, org 1,6",  OP_PAT, PATINVERT,  B_MONO,  0, 1, 6,   7,  9, 131, 77,  0,  0 },
+    { "PATCOPY solid 1x1",        OP_PAT, PATCOPY,    B_SOLID, 0, 0, 0,  50, 50,   1,  1,  0,  0 },
+    { "PATINVERT solid 1x60",     OP_PAT, PATINVERT,  B_SOLID, 0, 0, 0,  50, 30,   1, 60,  0,  0 },
+    { "SRCCOPY right+down",       OP_BLT, SRCCOPY,    B_NONE,  0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "SRCCOPY left+up",          OP_BLT, SRCCOPY,    B_NONE,  0, 0, 0,   3,  2,  90, 70, 20, 15 },
+    { "SRCINVERT",                OP_BLT, SRCINVERT,  B_NONE,  0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "SRCAND",                   OP_BLT, SRCAND,     B_NONE,  0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "SRCPAINT",                 OP_BLT, SRCPAINT,   B_NONE,  0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "NOTSRCCOPY",               OP_BLT, NOTSRCCOPY, B_NONE,  0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "MERGEPAINT",               OP_BLT, MERGEPAINT, B_NONE,  0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "MERGECOPY solid",          OP_BLT, MERGECOPY,  B_SOLID, 0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "0xB8074A solid",           OP_BLT, 0xB8074A,   B_SOLID, 0, 0, 0,  20, 15,  90, 70,  3,  2 },
+    { "0xB8074A color pattern",   OP_BLT, 0xB8074A,   B_COLOR, 0, 0, 0,  20, 15,  90, 70,  3,  2 },
+};
+#define NCASES (int)(sizeof cases / sizeof cases[0])
+
+static HDC bgdc, rddc;
+static DWORD *rdbits;
+static DWORD *result[2];
+
+static HBRUSH make_brush(enum brushkind k)
+{
+    static const WORD halftone[8] = { 0x55, 0xAA, 0x55, 0xAA, 0x33, 0xCC, 0x0F, 0xF0 };
+    HBITMAP bm;
+    HDC m;
+    HBRUSH b;
+    int x, y;
+    switch (k) {
+    case B_SOLID: return CreateSolidBrush(RGB(0x30, 0x90, 0xC0));
+    case B_HATCH: return CreateHatchBrush(HS_DIAGCROSS, RGB(0xE0, 0x20, 0x40));
+    case B_MONO:
+        bm = CreateBitmap(8, 8, 1, 1, halftone);
+        b = CreatePatternBrush(bm);
+        DeleteObject(bm);
+        return b;
+    case B_COLOR:
+        bm = CreateCompatibleBitmap(dc, 8, 8);
+        m = CreateCompatibleDC(dc);
+        SelectObject(m, bm);
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++)
+                SetPixel(m, x, y, RGB(x * 32, y * 32, (x ^ y) * 32));
+        DeleteDC(m);
+        b = CreatePatternBrush(bm);
+        DeleteObject(bm);
+        return b;
+    default:
+        return NULL;
+    }
+}
+
+/* The background: a memory bitmap with something different in every pixel
+ * neighbourhood, copied to the test area before each run. */
+static void make_background(void)
+{
+    HBITMAP bm = CreateCompatibleBitmap(dc, AW, AH);
+    int x, y;
+    bgdc = CreateCompatibleDC(dc);
+    SelectObject(bgdc, bm);
+    for (y = 0; y < AH; y++)
+        for (x = 0; x < AW; x++)
+            SetPixel(bgdc, x, y, RGB((x * 7 + y) & 0xFF, (y * 5 + x * 3) & 0xFF, ((x ^ y) * 9) & 0xFF));
+}
+
+static void make_readback(void)
+{
+    BITMAPINFO bi;
+    void *bits;
+    HBITMAP bm;
+    ZeroMemory(&bi, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = AW;
+    bi.bmiHeader.biHeight = -AH;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    bm = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    rddc = CreateCompatibleDC(dc);
+    SelectObject(rddc, bm);
+    rdbits = (DWORD *)bits;
+    result[0] = (DWORD *)GlobalAlloc(GMEM_FIXED, AW * AH * 4);
+    result[1] = (DWORD *)GlobalAlloc(GMEM_FIXED, AW * AH * 4);
+}
+
+static void run_case(const struct ccase *c, DWORD *out)
+{
+    HBRUSH b = make_brush(c->brush), old = NULL;
+    int i;
+    BitBlt(dc, AX, AY, AW, AH, bgdc, 0, 0, SRCCOPY);
+    SetBkMode(dc, c->bk_transparent ? TRANSPARENT : OPAQUE);
+    SetTextColor(dc, RGB(0x10, 0x20, 0x30));
+    SetBkColor(dc, RGB(0xF0, 0xE0, 0x80));
+    SetBrushOrgEx(dc, c->org_x, c->org_y, NULL);
+    if (b) old = (HBRUSH)SelectObject(dc, b);
+    if (c->op == OP_PAT)
+        PatBlt(dc, AX + c->x, AY + c->y, c->w, c->h, c->rop);
+    else
+        BitBlt(dc, AX + c->x, AY + c->y, c->w, c->h, dc, AX + c->sx, AY + c->sy, c->rop);
+    if (b) {
+        SelectObject(dc, old);
+        DeleteObject(b);
+    }
+    SetBrushOrgEx(dc, 0, 0, NULL);
+    GdiFlush();
+    BitBlt(rddc, 0, 0, AW, AH, dc, AX, AY, SRCCOPY);
+    GdiFlush();
+    for (i = 0; i < AW * AH; i++) out[i] = rdbits[i] & 0x00FFFFFF;
+}
+
+static void run_check(void)
+{
+    char buf[256];
+    int i, k, bad_cases = 0, gpu_cases = 0;
+    make_background();
+    make_readback();
+    wsprintfA(buf, "gdicheck: %dx%dx%d, test area %dx%d at %d,%d, %d cases\r\n", W, H, BPP, AW, AH, AX, AY, NCASES);
+    e9(buf);
+    for (i = 0; i < NCASES; i++) {
+        const struct ccase *c = &cases[i];
+        int before, after, bad = 0, first = -1;
+        set_accel(1);
+        before = ExtEscape(dc, NV50_ESC_COUNT, 0, NULL, 0, NULL);
+        run_case(c, result[0]);
+        after = ExtEscape(dc, NV50_ESC_COUNT, 0, NULL, 0, NULL);
+        set_accel(0);
+        run_case(c, result[1]);
+        for (k = 0; k < AW * AH; k++)
+            if (result[0][k] != result[1][k]) {
+                if (first < 0) first = k;
+                bad++;
+            }
+        if (after - before > 0) gpu_cases++;
+        if (bad) bad_cases++;
+        if (bad)
+            wsprintfA(buf, "gdicheck: %-26s GPU %d  MISMATCH %d px, first at %d,%d: GPU %06lx, DIB engine %06lx\r\n",
+                      c->name, after - before, bad, first % AW, first / AW, result[0][first], result[1][first]);
+        else
+            wsprintfA(buf, "gdicheck: %-26s GPU %d  ok\r\n", c->name, after - before);
+        e9(buf);
+        pump(20);
+    }
+    set_accel(1);
+    wsprintfA(buf, "gdicheck: %d cases, %d drawn by the GPU, %d mismatched\r\n", NCASES, gpu_cases, bad_cases);
+    e9(buf);
+}
+
 void __stdcall start(void)
 {
     char buf[256];
@@ -157,6 +345,22 @@ void __stdcall start(void)
     PatBlt(dc, 0, 0, W, H, PATCOPY);
 
     was = set_accel(0xFFFF);        /* 1 = off, 2 = on, else no nv50.drv */
+    {
+        const char *cl = GetCommandLineA();
+        int j;
+        for (j = 0; cl[j]; j++)
+            if (cl[j] == 'c' && cl[j + 1] == 'h' && cl[j + 2] == 'e' && cl[j + 3] == 'c' && cl[j + 4] == 'k')
+                break;
+        if (cl[j]) {
+            if (was == 1 || was == 2) run_check();
+            else e9("gdicheck: needs nv50.drv (escape 0x4E35)\r\n");
+            e9("gdibench: done\r\n");
+            ShowCursor(TRUE);
+            ReleaseDC(wnd, dc);
+            DestroyWindow(wnd);
+            ExitProcess(0);
+        }
+    }
     passes = (was == 1 || was == 2) ? 2 : 1;
     wsprintfA(buf, "gdibench: %dx%dx%d, QPC %lu Hz, nv50.drv escape %d (%s)\r\n", W, H, BPP,
               (DWORD)freq.QuadPart, was, passes == 2 ? "GPU on and off" : "one pass");

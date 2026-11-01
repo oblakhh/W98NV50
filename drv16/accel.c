@@ -322,6 +322,11 @@ BOOL accel_enable(WORD on)
     return was;
 }
 
+DWORD accel_count(void)
+{
+    return n_fill + n_copy;
+}
+
 void accel_note_text(LPDIBENGINE dst, BOOL opaque)
 {
     if (dst && dst->deBitsSelector == ScreenSelector && (dst->deFlags & VRAM)) {
