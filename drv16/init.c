@@ -1,0 +1,261 @@
+/*****************************************************************************
+
+Copyright (c) 2022  Michal Necasek
+              2023  Philip Kelley
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+*****************************************************************************/
+
+/* Display driver module initialization.
+ *
+ * Modified for nvlegacy (drv16/FORKED.md): nv50core.vxd instead of the
+ * FBHDA VxD protocol, VBE modes read here (vbe.c), the framebuffer as a
+ * selector over the VxD's BAR1 mapping, the code segment locked through a
+ * far function pointer (not __segname("_TEXT"), which leaves a dangling
+ * NE fixup with Open Watcom 2.0: docs/toolchain.md "16-bit NE fixups").
+ */
+
+#include "nv50drv.h"
+
+/* GlobalSmartPageLock is a semi-undocumented function. Not officially
+ * documented but described in KB Article Q180586. */
+UINT WINAPI GlobalSmartPageLock( HGLOBAL hglb );
+
+WORD    wScrX       = 640;  /* Current X resolution. */
+WORD    wScrY       = 480;  /* Current Y resolution. */
+WORD    wDpi        = 96;   /* Current DPI setting. */
+WORD    wBpp        = 8;    /* Current BPP setting. */
+WORD    wPalettized = 0;    /* Non-zero if palettized. */
+WORD    wFreqMin    = 0;    /* Frame refresh rate (Hz) */
+WORD    wFreqMax    = 0;
+
+WORD    OurVMHandle   = 0;  /* The current VM's ID. */
+DWORD   VDDEntryPoint = 0;  /* The VDD entry point. */
+
+/* On Entry:
+ * EAX    = Function code (VDD_GET_DISPLAY_CONFIG)
+ * EBX    = This VM's handle
+ * ECX    = Size of DISPLAYINFO structure
+ * EDX    = Zero to tell VDD to try virtualizing
+ * ES:EDI = Pointer to DISPLAYINFO structure to be
+ *          filled
+ *
+ * On Return:
+ * EAX    = Return code (0 = succeess, -1 = failed)
+ */
+extern DWORD CallVDDGetDispConf( WORD Function, WORD wDInfSize, LPVOID pDInf );
+#pragma aux CallVDDGetDispConf =    \
+    ".386"                          \
+    "movzx  eax, ax"                \
+    "movzx  ecx, cx"                \
+    "movzx  ebx, OurVMHandle"       \
+    "movzx  edi, di"                \
+    "call   dword ptr VDDEntryPoint"\
+    "mov    edx, eax"               \
+    "shr    edx, 16"                \
+    parm [ax] [cx] [es di] modify [bx];
+/* phkelley:               ^^^^^^^^^^^
+ * This was a bug in the upstream driver where bx was being trashed.
+ */
+
+#pragma code_seg( _INIT )
+
+/* Read the display settings from SYSTEM.INI or Registry.
+ */
+void ReadDisplayConfig( void )
+{
+    WORD        wX, wY;
+    UINT        bIgnoreRegistry;
+    MODEDESC    mode;
+
+    /* Get the DPI, default to 96. */
+    wDpi = GetPrivateProfileInt( "display", "dpi", 96, "system.ini" );
+
+    /* Get X and Y resolution. */
+    wX = GetPrivateProfileInt( "display", "x_resolution", 0, "system.ini" );
+    wY = GetPrivateProfileInt( "display", "y_resolution", 0, "system.ini" );
+
+    /* Get the bits per pixel. */
+    wBpp = GetPrivateProfileInt( "display", "bpp", 0, "system.ini" );
+
+    /* Get refresh rate */
+    wFreqMin = 0;
+    wFreqMax = GetPrivateProfileInt( "display", "refreshRate", 0, "system.ini" );
+    if(wFreqMax >= 0x8000) /* negative */
+    {
+    	wFreqMax = 0;
+    }
+    if(wFreqMax > 0)
+    {
+    	wFreqMin = wFreqMax-1;
+    }
+
+    dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi\n", wX, wY, wBpp, wDpi );
+
+    bIgnoreRegistry = GetPrivateProfileInt( "display", "IgnoreRegistry", 0, "system.ini" );
+
+    if( !bIgnoreRegistry ) {
+        DISPLAYINFO DispInfo;
+        DWORD       dwRc;
+
+        dwRc = CallVDDGetDispConf( VDD_GET_DISPLAY_CONFIG, sizeof( DispInfo ), &DispInfo );
+        if( (dwRc != VDD_GET_DISPLAY_CONFIG) && !dwRc ) {
+            /* Call succeeded, use the data. */
+            wScrX = DispInfo.diXRes;
+            wScrY = DispInfo.diYRes;
+            wBpp = DispInfo.diBpp;
+
+            dbg_printf( "Registry: %ux%u %ubpp %udpi\n", DispInfo.diXRes, DispInfo.diYRes, DispInfo.diBpp, DispInfo.diDPI );
+            
+            if((DispInfo.diInfoFlags & (MONITOR_INFO_NOT_VALID | MONITOR_INFO_DISABLED_BY_USER)) == 0)
+            {
+            	if((DispInfo.diInfoFlags & REFRESH_RATE_MAX_ONLY) != 0)
+            	{
+            		wFreqMax = DispInfo.diRefreshRateMax;
+            		if(wFreqMax > 0)
+            		{
+            			wFreqMin = wFreqMax-1;
+            		}
+            	}
+            	else
+            	{
+            		wFreqMax = DispInfo.diRefreshRateMax;
+            		wFreqMin = DispInfo.diRefreshRateMin;
+            	}
+            }
+
+            /* DPI might not be set, careful. */
+            if( DispInfo.diDPI )
+                wDpi = DispInfo.diDPI;
+        } else {
+            dbg_printf( "VDD_GET_DISPLAY_CONFIG failed, dwRc=%lX\n",dwRc );
+        }
+    }
+
+    mode.xRes = wScrX;
+    mode.yRes = wScrY;
+    mode.bpp  = wBpp;
+    
+    dbg_printf( "Entry: %ux%u\n", wScrX, wScrY);
+
+    if( !FixModeInfo( &mode ) ) {
+        /* Values were changed. */
+        wScrX = mode.xRes;
+        wScrY = mode.yRes;
+        wBpp  = mode.bpp;
+    }
+    
+    dbg_printf( "After fix: %ux%u %u bpp\n", wScrX, wScrY, wBpp);
+
+    /* For 8bpp, read the 'palettized' setting. Default to enabled. */
+    if( wBpp == 8 )
+        wPalettized = GetPrivateProfileInt( "display", "palettized", 1, "system.ini" );
+    else
+        wPalettized = 0;
+}
+
+#define VDD_ID      10  /* Virtual Display Driver ID. */
+#define CONFIGMG_ID 51  /* Configuration Manager Driver ID. */
+
+/* Get Device API Entry Point. */
+void __far *int_2F_GetEP( unsigned ax, unsigned bx );
+#pragma aux int_2F_GetEP =  \
+    "int    2Fh"            \
+    parm [ax] [bx] value [es di];
+
+/* Get "magic number" (current Virtual Machine ID) for VDD calls. */
+WORD int_2F_GetVMID( unsigned ax );
+#pragma aux int_2F_GetVMID =    \
+    "int    2Fh"                \
+    parm [ax] value [bx];
+
+struct nv50_info nvinfo;            /* GET_INFO at DriverInit */
+struct vbe_state vbe;               /* the card's VBE modes */
+WORD   ScreenSelector = 0;          /* over the BAR1 mapping: VRAM 0, the VBE scanout */
+
+/* A selector for the framebuffer: base = the VxD's linear mapping of BAR1
+ * (ring-3 readable in every process), limit = what the largest VBE mode
+ * needs, rounded to 64 KiB. */
+static WORD make_fb_selector(DWORD linear, DWORD bytes)
+{
+    UINT sel = AllocSelector(0);
+    if (!sel) return 0;
+    SetSelectorBase(sel, linear);
+    SetSelectorLimit(sel, bytes - 1);
+    return (WORD)sel;
+}
+
+/* This is a standard DLL entry point. Note that DS is already set
+ * to point to this DLL's data segment on entry.
+ */
+
+#pragma aux DriverInit parm [cx] [di] [es si]
+
+UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
+{
+    void (__far *self)( void ) = (void (__far *)( void ))DriverInit;
+    DWORD e, fb_bytes = 0;
+    WORD i;
+
+    dbg_printf( "DriverInit: ENTER\n" );
+
+    /* Lock the code segment (selector of a function in it). */
+    GlobalSmartPageLock( (HGLOBAL)((DWORD)self >> 16) );
+
+    /* Query the entry point of the Virtual Display Device. */
+    VDDEntryPoint = (DWORD)int_2F_GetEP( 0x1684, VDD_ID );
+
+    /* Obtain the "magic number" needed for VDD calls. */
+    OurVMHandle = int_2F_GetVMID( 0x1683 );
+
+    dbg_printf( "DriverInit: VDDEntryPoint=%WP, OurVMHandle=%x\n", VDDEntryPoint, OurVMHandle );
+
+    /* Read the display configuration before doing anything else. */
+    ReadDisplayConfig();
+
+    /* nv50core.vxd: loaded at boot as our minivdd (nv50.inf) */
+    if( !nvvxd_connect() ) {
+        dbg_printf( "DriverInit: nv50core.vxd not loaded (no API entry for id 4E35)\n" );
+        return 0;
+    }
+    e = nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo );
+    if( e || nvinfo.api_version != NV50CORE_API_VERSION || !nvinfo.chipset || !nvinfo.bar1_lin ) {
+        dbg_printf( "DriverInit: GET_INFO %lu: api %lu chipset %lx bar1 %lx\n", e, nvinfo.api_version,
+                    nvinfo.chipset, nvinfo.bar1_lin );
+        return 0;
+    }
+    dbg_printf( "DriverInit: NV%lx, VRAM %lu MB, BAR1 %lu MB at %lx\n", nvinfo.chipset,
+                (DWORD)(nvinfo.vram_size >> 20), nvinfo.bar1_size >> 20, nvinfo.bar1_lin );
+
+    if( vbe_init( &vbe ) ) {
+        dbg_printf( "DriverInit: no VBE modes\n" );
+        return 0;
+    }
+    for( i = 0; i < vbe.count; i++ ) {
+        DWORD need = (DWORD)vbe.modes[i].pitch * vbe.modes[i].height;
+        if( need > fb_bytes ) fb_bytes = need;
+    }
+    fb_bytes = (fb_bytes + 0xFFFFul) & ~0xFFFFul;
+    ScreenSelector = make_fb_selector( nvinfo.bar1_lin, fb_bytes );
+    dbg_printf( "DriverInit: VBE %x, %u modes, framebuffer selector %x (%lu KB)\n", vbe.version, vbe.count,
+                ScreenSelector, fb_bytes >> 10 );
+    if( !ScreenSelector ) return 0;
+    return( 1 );    /* Success. */
+}

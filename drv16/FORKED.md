@@ -1,0 +1,29 @@
+# Files forked from vmdisp9x
+
+DESIGN.md "Display driver": nv50.drv is forked from vmdisp9x's display
+driver (JHRobotics/vmdisp9x @ 767761d, which builds on Michal Necasek's
+boxv9x). These files started as copies of the upstream files and are
+modified for nvlegacy; the upstream copyright notices stay in them, and
+`LICENSE.vmdisp9x` is the repository licence that covers the files
+without their own notice. Everything else in drv16/ (vbe.c, the
+nv50core.vxd glue, `ddi16/`) is ours.
+
+| Here | Upstream | Changes |
+| --- | --- | --- |
+| init.c | init.c | VxD connect replaced by nv50core.vxd's PM API (api.h); no FBHDA |
+| enable.c | enable.c | framebuffer from VBE + GET_INFO bar1_lin instead of FBHDA |
+| modes.c | modes.c | VBE through drv16/vbe.c; no FBHDA, no SVGA/QEMU paths |
+| palette.c | palette.c | VGA DAC ports (no FBHDA) |
+| control.c | control.c | escapes only; DirectDraw/3D parts removed until phase 3 |
+| dibcall.c | dibcall.c | DIB engine software cursor only (no VxD cursor), no DDIGammaRamp |
+| dibthunk.asm | dibthunk.asm | as upstream |
+| scrsw.c, sswhook.asm | scrsw.c, sswhook.asm | includes only |
+| dbgprint.c | dbgprint.c | port 0xE9 only, no UART code |
+| res/config.c, colortab.c, fonts.c, fonts120.c, fonttmpl.c | res/ | includes only |
+| res/display.rcv | res/display.rcv | our names in the version block (credits kept); drv16/version.h is ours |
+| res/nv50.rc | res/vesamini.rc | names |
+| nv50.def | — | written fresh: the export ordinals of vesamini's link (ValidateMode.700 included), without DDIGammaRamp |
+
+Not forked: vmdisp9x's `ddk/*.h`, `minidrv.h` and `vmm.h` (headers are
+written fresh, HANDOVER.md §9.2; `ddi16/`), its VxDs, `pm16_calls*.c`
+(FBHDA protocol) and `dddrv.c` (DirectDraw, phase 3).

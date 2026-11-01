@@ -1,0 +1,93 @@
+/*
+ * nv50drv.h - state and functions shared by nv50.drv's sources.
+ *
+ * Written for nvlegacy in place of vmdisp9x's minidrv.h (drv16/FORKED.md);
+ * the forked files use the same global names, so they are kept.
+ */
+#ifndef NV50_DRV16_NV50DRV_H
+#define NV50_DRV16_NV50DRV_H
+
+#include <windows.h>
+#include "gdi16.h"
+#include "dibeng16.h"
+#include "valmode16.h"
+#include "minivdd16.h"
+#include "vbe.h"
+#include "nvvxd.h"
+
+#define DRV_VERSION         0x0400      /* the DDI version we implement: Windows 95/98 */
+
+/* INT 2Fh AX values the VDD/kernel sends around DOS-box screen switches
+ * (scrsw.c hooks INT 2Fh for them). */
+#define STOP_IO_TRAP        0x4000
+#define SCREEN_SWITCH_OUT   0x4001
+#define SCREEN_SWITCH_IN    0x4002
+#define ENTER_CRIT_REG      0x4003
+#define EXIT_CRIT_REG       0x4004
+#define START_IO_TRAP       0x4007
+
+typedef struct {
+    WORD xRes;
+    WORD yRes;
+    WORD bpp;
+} MODEDESC, FAR *LPMODEDESC;
+
+/* modes.c */
+WORD FixModeInfo(LPMODEDESC lpMode);
+WORD CalcPitch(WORD x, WORD bpp);
+int  PhysicalEnable(void);
+void PhysicalDisable(void);
+void FAR RestoreDesktopMode(void);
+extern struct vbe_state vbe;            /* VBE modes, filled by DriverInit */
+extern const struct vbe_mode *cur_mode; /* the mode PhysicalEnable set */
+extern WORD wScreenPitchBytes;
+
+/* palette.c */
+void FAR SetRAMDAC_far(UINT bStart, UINT bCount, RGBQUAD FAR *lpPal);
+
+/* init.c */
+void ReadDisplayConfig(void);
+extern struct nv50_info nvinfo;         /* GET_INFO at DriverInit */
+extern WORD  ScreenSelector;            /* selector over the BAR1 mapping (VRAM 0 = VBE scanout) */
+extern DWORD VDDEntryPoint;
+extern WORD  OurVMHandle;
+
+/* scrsw.c */
+extern FARPROC RepaintFunc;
+void HookInt2Fh(void);
+void UnhookInt2Fh(void);
+
+/* dbgprint.c (port 0xE9) */
+#ifdef DBGPRINT
+void dbg_printf(const char *s, ...);
+#else
+#define dbg_printf(...)
+#endif
+
+extern LPDIBENGINE lpDriverPDevice;     /* the DIB engine PDevice we hand GDI */
+extern WORD wPalettized;                /* non-zero in palettized (8 bpp) modes */
+extern WORD wPDeviceFlags;              /* deFlags for the current mode */
+extern WORD wDpi;
+extern WORD wBpp;
+extern WORD wScrX, wScrY;               /* configured resolution */
+extern WORD wFreqMin, wFreqMax;         /* refresh request (VBE 3.0 CRTC later) */
+extern WORD wScreenX, wScreenY;         /* current resolution */
+extern WORD wEnabled;
+extern RGBQUAD FAR *lpColorTable;
+
+void int_2Fh(unsigned ax);
+#pragma aux int_2Fh = "int 2Fh" parm [ax];
+
+/* One VDD API call with EBX = our VM handle (VDD API, minivdd16.h codes). */
+void CallVDD(unsigned fn);
+#pragma aux CallVDD =               \
+    "push   eax"                    \
+    "push   ebx"                    \
+    "movzx  eax, ax"                \
+    "movzx  ebx, OurVMHandle"       \
+    "call   dword ptr VDDEntryPoint"\
+    "pop    ebx"                    \
+    "pop    eax"                    \
+    parm [ax];
+
+#endif
