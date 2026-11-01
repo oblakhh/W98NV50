@@ -287,4 +287,17 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   The VxD translates the pointers with _SelectorMapFlat. Control messages
   seen besides 0x1B/0x23/0x1C: 0x0F, 0x1D, 0x1E, 0x20, 0x21, 0x33 (thread
   and process notifications, numbers as in vxd/vmm9x.h's table).
+- 2026-11-01, **VBE from 16-bit protected mode through DPMI works**
+  (`drv16/vbe.c` via `tools/win98/vbetest`, a Win16 app: INT 31h AX=0300h
+  INT 10h, GlobalDosAlloc buffer): VBE 3.00, TotalMemory 14336 KiB, the
+  same 27 LFB modes vesamini's VxD found, LinBytesPerScanLine = width x
+  bytes per pixel everywhere (640x480x32: 2560 ... 1600x1200x32: 6400).
+  **Open:** every mode's PhysBasePtr is 0xFB000000, which is inside the
+  guest's BAR3 (0xFA000000, 32 MB) at +16 MB, not BAR1 (0xE0000000, 256
+  MB). vesamini drew through 0xFB000000 and nvblit through the GPU at
+  VRAM 0 / BAR1 offset 0, and both showed on the monitor, so in the
+  VBIOS's state that part of BAR3 apparently aliases VRAM 0; after
+  nv50_core_init (BAR3 VM over instmem) it should not, yet VBEMP's
+  repaints after nvblit looked right. To check with REG_PEEK/BAR reads;
+  nv50.drv uses BAR1 (GET_INFO bar1_lin), the proven path.
 

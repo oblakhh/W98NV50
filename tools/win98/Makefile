@@ -71,6 +71,14 @@ $(OUT)/pm16test/pm16test.exe: pm16test/pm16test.c ../../core/include/nv50core/ap
 	    wcl -q -bt=windows -l=windows -3 -I../../core/include -fo=$(OUT)/pm16test/pm16test.obj -fe=$@ pm16test/pm16test.c
 	python3 -I ../gen/check_ne.py check $@
 
+# drv16/vbe.c from a Win16 app: VBE mode list through DPMI, sets no mode.
+vbetest: $(OUT)/vbetest/vbetest.exe
+$(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c ../../drv16/vbe.c ../../drv16/vbe.h
+	@mkdir -p $(OUT)/vbetest
+	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
+	    wcl -q -bt=windows -l=windows -3 -I../../drv16 -fo=$(OUT)/vbetest/ -fe=$@ vbetest/vbetest.c ../../drv16/vbe.c
+	python3 -I ../gen/check_ne.py check $@
+
 # Win16 probe: port 0xE9 as nv50.drv's log channel (docs/toolchain.md
 # "16-bit driver logging"). Open Watcom; copy E9TEST.EXE to the transfer
 # disk and run it in the VM, the line lands in ~/win98/debugcon.log.
@@ -83,6 +91,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest
 
-.PHONY: all hellodll hello-test nvinfo nvblit pm16test e9test clean
+.PHONY: all hellodll hello-test nvinfo nvblit pm16test vbetest e9test clean
