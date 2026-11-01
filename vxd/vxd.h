@@ -11,9 +11,16 @@
 #define NV50VXD_MAJOR 0
 #define NV50VXD_MINOR 1
 
+/* The VxD's one device. */
+struct vxd_state {
+    struct nv50_core core;
+    nv_bool open;           /* nv50_core_open succeeded: BARs mapped */
+    nv_bool init_tried;     /* nv50_core_init was attempted (once per load) */
+    nv_bool ready;          /* engines initialised and the scanout mapped */
+};
+
 /* ioctl.c: one W32_DEVICEIOCONTROL request; returns 0 or a Win32 error
- * code (the caller's GetLastError). core_open says whether
- * nv50_core_open succeeded. */
-u32 vxd_ioctl(struct nv50_core *c, nv_bool core_open, struct dioc_params *p);
+ * code (the caller's GetLastError). */
+u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p);
 
 #endif

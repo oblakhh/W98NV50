@@ -2,9 +2,18 @@
  * ioctl.c - DeviceIoControl requests on \\.\NV50CORE (api.h).
  *
  * Buffers are the calling process's linear addresses; W32_DEVICEIOCONTROL
- * runs in that process's context, so they are dereferenced directly after
- * the size checks. Results go back through out_buf and, when the caller
- * passed one, *bytes_returned.
+ * runs in that process's context, so they are read and written directly
+ * after the size checks. Results go back through out_buf and, when the
+ * caller passed one, *bytes_returned. Core status codes (enum nv50_status)
+ * are mapped to Win32 errors for GetLastError; the out structs carry the
+ * detail where api.h has a status field.
+ *
+ * The engines are initialised on the first request that needs them
+ * (BO_ALLOC, CHAN_CREATE), not at load: GET_INFO and REG_PEEK stay free of
+ * side effects, and a failed init can be read back through the log.
+ *
+ * Owner of what a client allocates: 0 for now (nv50_owner_release_all
+ * ignores it); the process-termination hook comes with the display driver.
  */
 #include "vxd.h"
 
@@ -16,8 +25,52 @@ static u32 reply(struct dioc_params *p, const void *data, u32 size)
     return 0;
 }
 
-u32 vxd_ioctl(struct nv50_core *c, nv_bool core_open, struct dioc_params *p)
+static u32 request(struct dioc_params *p, void *in, u32 size)
 {
+    if (!p->in_buf || p->in_size < size) return ERROR_INVALID_PARAMETER;
+    os_memcpy(in, (const void *)p->in_buf, size);
+    return 0;
+}
+
+static u32 win32_error(int status)
+{
+    switch (status) {
+    case NV50_OK:          return 0;
+    case NV50_ERR_INVAL:   return ERROR_INVALID_PARAMETER;
+    case NV50_ERR_NOMEM:   return ERROR_NOT_ENOUGH_MEMORY;
+    case NV50_ERR_UNSUPP:  return ERROR_NOT_SUPPORTED;
+    default:               return ERROR_GEN_FAILURE;
+    }
+}
+
+static int ensure_ready(struct vxd_state *v)
+{
+    int r;
+    if (v->ready) return NV50_OK;
+    if (!v->open || v->init_tried) return NV50_ERR_HW;
+    v->init_tried = NV_TRUE;
+    os_info("init: engines, first client request");
+    r = nv50_core_init(&v->core);
+    if (r != NV50_OK) {
+        os_err("init: nv50_core_init failed (%d)", r);
+        return r;
+    }
+    r = nv50_scanout_map(&v->core);
+    if (r != NV50_OK) {
+        os_err("init: scanout map failed (%d)", r);
+        return r;
+    }
+    v->ready = NV_TRUE;
+    os_info("init: ready, PMC_ENABLE %08x", nv_rd32(&v->core, 0x000200));
+    return NV50_OK;
+}
+
+u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
+{
+    struct nv50_core *c = &v->core;
+    u32 e;
+    int r;
+
     switch (p->io_control_code) {
     case DIOC_OPEN:
     case DIOC_CLOSEHANDLE:
@@ -26,7 +79,7 @@ u32 vxd_ioctl(struct nv50_core *c, nv_bool core_open, struct dioc_params *p)
     case NV50_IOCTL_GET_INFO: {
         struct nv50_info info;
         nv50_core_get_info(c, &info);
-        if (!core_open) info.chipset = 0;      /* client sees "no device" */
+        if (!v->open) info.chipset = 0;        /* client sees "no device" */
         return reply(p, &info, sizeof info);
     }
 
@@ -35,11 +88,66 @@ u32 vxd_ioctl(struct nv50_core *c, nv_bool core_open, struct dioc_params *p)
          * registers clients are expected to look at (ids, scanout state). */
         struct nv50_reg_in in;
         struct nv50_reg_out out;
-        if (!core_open) return ERROR_GEN_FAILURE;
-        if (!p->in_buf || p->in_size < sizeof in) return ERROR_INVALID_PARAMETER;
-        os_memcpy(&in, (const void *)p->in_buf, sizeof in);
+        if (!v->open) return ERROR_GEN_FAILURE;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
         if ((in.offset & 3u) || in.offset >= c->bar0.size) return ERROR_INVALID_PARAMETER;
         out.value = nv_rd32(c, in.offset);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_BO_ALLOC: {
+        struct nv50_bo_alloc_in in;
+        struct nv50_bo_alloc_out out;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
+        os_memset(&out, 0, sizeof out);
+        if ((r = nv50_bo_alloc(c, &in, 0, &out)) != NV50_OK) return win32_error(r);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_BO_FREE: {
+        struct nv50_bo_free_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->ready) return ERROR_GEN_FAILURE;
+        return win32_error(nv50_bo_free(c, in.handle, in.chan, in.fence_seq));
+    }
+
+    case NV50_IOCTL_CHAN_CREATE: {
+        struct nv50_chan_create_in in;
+        struct nv50_chan_create_out out;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
+        os_memset(&out, 0, sizeof out);
+        if ((r = nv50_chan_create(c, &in, 0, &out)) != NV50_OK) return win32_error(r);
+        os_info("chan %u: pb %08x ib %08x ctrl %08x fence %08x", out.chan, out.pb_lin, out.ib_lin,
+                out.ctrl_lin, out.fence_lin);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_CHAN_DESTROY: {
+        struct nv50_chan_destroy_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->ready) return ERROR_GEN_FAILURE;
+        return win32_error(nv50_chan_destroy(c, in.chan));
+    }
+
+    case NV50_IOCTL_SUBMIT: {
+        struct nv50_submit_in in;
+        struct nv50_submit_out out;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->ready) return ERROR_GEN_FAILURE;
+        if ((r = nv50_chan_submit(c, in.chan, in.ib_first, in.ib_count, &out.fence_seq)) != NV50_OK)
+            return win32_error(r);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_FENCE_WAIT: {
+        struct nv50_fence_wait_in in;
+        struct nv50_fence_wait_out out;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->ready) return ERROR_GEN_FAILURE;
+        out.status = (u32)nv50_fence_wait(c, in.chan, in.seq, in.timeout_ms);
+        out.current_seq = nv50_fence_current(c, in.chan);
         return reply(p, &out, sizeof out);
     }
 

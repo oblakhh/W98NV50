@@ -5,8 +5,9 @@
  * CreateFile("\\\\.\\NV50CORE.VXD") (tools/win98/nvinfo) and unloaded when
  * the last FILE_FLAG_DELETE_ON_CLOSE handle closes; the display driver will
  * later load it at boot. On load it finds and maps the card
- * (nv50_core_open) but does not initialise the engines: VBEMP or the VGA
- * driver keeps the screen meanwhile.
+ * (nv50_core_open); the engines are initialised on the first request that
+ * needs them (ioctl.c), with the VBE scanout kept where it is (BAR1
+ * identity window), so VBEMP keeps drawing the desktop meanwhile.
  *
  * VMM calls the control procedure with the message in EAX, the VM handle
  * in EBX and message-specific values in ECX, EDX, ESI, EDI; carry set
@@ -26,8 +27,7 @@ struct vxd_ddb NV50CORE_DDB = {
     DDB_SIG_PREV, sizeof(struct vxd_ddb), { DDB_SIG_RSV1, DDB_SIG_RSV2, DDB_SIG_RSV3 }
 };
 
-static struct nv50_core core;
-static nv_bool core_open;
+static struct vxd_state vxd;
 static u32 seen_msgs[2];        /* first time each message 0..63 arrives, it is logged */
 
 static u32 vxd_init(u32 msg)
@@ -35,16 +35,16 @@ static u32 vxd_init(u32 msg)
     int r;
     os_info("nv50core.vxd %u.%u: %s, api %u, sys VM %08x", NV50VXD_MAJOR, NV50VXD_MINOR,
             msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
-    r = nv50_core_open(&core);
-    core_open = r == NV50_OK;
-    if (!core_open) os_err("nv50_core_open failed (%d); staying loaded for GET_INFO", r);
+    r = nv50_core_open(&vxd.core);
+    vxd.open = r == NV50_OK;
+    if (!vxd.open) os_err("nv50_core_open failed (%d); staying loaded for GET_INFO", r);
     return 0;
 }
 
 static void vxd_exit(void)
 {
-    if (core_open) nv50_core_close(&core);
-    core_open = NV_FALSE;
+    if (vxd.open) nv50_core_close(&vxd.core);   /* fini: channels, BOs, BAR1 back to linear */
+    vxd.open = vxd.ready = vxd.init_tried = NV_FALSE;
     os_info("nv50core.vxd: unloaded");
 }
 
@@ -63,7 +63,7 @@ u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
         vxd_exit();
         return 0;
     case W32_DEVICEIOCONTROL:
-        return vxd_ioctl(&core, core_open, (struct dioc_params *)esi);
+        return vxd_ioctl(&vxd, (struct dioc_params *)esi);
     default:
         return 0;
     }

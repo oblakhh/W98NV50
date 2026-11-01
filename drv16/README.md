@@ -1,28 +1,48 @@
 # drv16/ — nv50.drv (Open Watcom 16-bit, phase 2)
 
-Fork of vmdisp9x's display driver on DIBENG. Files per DESIGN.md:
-`init.c enable.c modes.c dib.c accel.c ddhal16.c flat.asm vxdcall.asm
-nv50.def nv50.rc makefile`. The GDI acceleration path writes the GDI
-channel's pushbuffer through a flat selector (`pushbuf/pb.h`) and only
-calls the VxD for allocation, mode set and fence waits.
+The Win98 display driver: a DIB-engine (DIBENG) minidriver. GDI draws
+through DIBENG in software by default; nv50.drv sets modes and accelerates
+the calls that matter (solid/pattern fills, screen-to-screen blits, later
+text and stretches) on the GDI channel of nv50core.vxd.
 
-Start by building vmdisp9x unchanged with the installed Open Watcom as the
-toolchain check (CLAUDE.md direction 19), then copy its makefile here.
+## Provenance
 
-Before writing code here, read docs/toolchain.md "16-bit NE fixups" and
-"16-bit driver logging" (2026-11-01):
+DESIGN.md: forked from vmdisp9x's display driver (JHRobotics, itself based
+on Michal Necasek's boxv9x; MIT, notices kept in forked files). The
+headers are written fresh (owner decision 2026-11-01, HANDOVER.md §9.2):
+vmdisp9x's `ddk/*.h` and `minidrv.h` are references only, checked like
+hal32/ddi (layouts compiled with wcc and compared). vmdisp9x's resources
+(`res/*.c`: config, colour table, font descriptions) are Necasek's own C
+sources and can be forked.
+
+## Toolchain rules (docs/toolchain.md)
 
 - vmdisp9x's 16-bit drivers built with our Open Watcom 2.0 do not load:
   `extern char __based(__segname("_TEXT")) *pText` in its init.c leaves a
   fixup into a segment the NE table does not have, and KERNEL refuses the
   module before DriverInit (BOOTLOG.TXT: `LoadFail = ... Failure code is
   0000`). Do not copy that idiom; take the code selector from a far
-  function pointer. The makefile must run `tools/gen/check_ne.py check
-  --min-expver 4.0` on nv50.drv after fixlink; `make watcom-check` keeps
-  the toolchain fact under test.
+  function pointer. The build runs `tools/gen/check_ne.py check
+  --min-expver 4.0` on nv50.drv after `w9xfix.py expver`; `make
+  watcom-check` keeps the toolchain fact under test.
 - Debug output goes to port 0xE9 (QEMU debugcon, `~/win98/debugcon.log`),
   which works from ring-3 16-bit code in the System VM; the VxD logs to
   COM1. If the DRV logs nothing at all, read BOOTLOG.TXT first: in 16
   colours Windows loads vga.drv instead of ours, and a refused module never
   runs a single line (docs/SETUP.md "Boot log every boot").
+- `pb.h` in the 16-bit small model has near pointers (toolchain.md "The
+  16-bit headers"): the GDI pushbuffer is written through a flat 32-bit
+  selector, or the acceleration moves into 32-bit code.
 
+## Plan
+
+| Step | What | Done when |
+| --- | --- | --- |
+| D0 | VxD: device id 0x4E35 (free in RBIL table 02642), PM API entry (`DDB_PM_API_Proc`) taking the api.h codes from 16-bit callers; loads at boot as the display class's `minivdd` | a 16-bit test caller gets GET_INFO through INT 2Fh AX=1684h |
+| D1 | nv50.drv unaccelerated: DriverInit, Enable/Disable/ReEnable, ValidateMode, VBE modes (4F00/4F01/4F02 with LFB) via the VxD or DPMI INT 10h, framebuffer selector, palette (8 bpp), DIBENG for all drawing, INF | desktop at 640x480..1600x1200 in 8/16/32 bpp, mode switches without restart, DOS box and shutdown work |
+| D2 | GDI channel: the DRV opens a channel through the VxD, writes the pushbuffer through a flat selector, fence before DIBENG touches the framebuffer (busy flag) | a 16-bit fill reaches the screen |
+| D3 | Accelerated BitBlt (solid/pattern fills, screen-to-screen copies), then text/stretch | desktop visibly faster; stress (windows dragged, menus) clean |
+| D4 | Phase-2 exit: stable accelerated desktop in all modes, hours of use | STATUS.md gate |
+
+Shutdown must be tested from D1 on: with vmdisp9x's vesamini the guest
+never finished shutting down on this card (docs/hw/STATUS.md).

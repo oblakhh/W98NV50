@@ -17,25 +17,35 @@ and that only clib3s's 64-bit helpers are linked.
 
 ## State (2026-11-01)
 
-Milestone V1 works on the GTS 250 (docs/hw/STATUS.md): the VxD loads
-dynamically, finds the card on PCI, maps BAR0/1/3, `nv50_core_open` reads
-PMC_BOOT_0 and the VRAM size, GET_INFO and REG_PEEK answer from ring 3,
-and it unloads cleanly; repeated loads reuse the same linear mappings. It
-does **not** initialise the engines yet; VBEMP keeps the screen.
+V1 and V2 work on the GTS 250 (docs/hw/STATUS.md):
 
-Implemented ioctls: GET_INFO, REG_PEEK (read-only, any build). OS layer
-gaps: `os_irq_hook` (the core polls), `os_int10`, non-contiguous pinned
-memory.
+- V1: loads dynamically, finds the card, maps BAR0/1/3, `nv50_core_open`,
+  GET_INFO and REG_PEEK from ring 3, unloads cleanly; reloads reuse the same
+  linear mappings.
+- V2, the phase-2 milestone "our blits on the monitor": the first
+  BO_ALLOC/CHAN_CREATE initialises the engines (`nv50_core_init`) and maps
+  the VBE scanout window into the GPU VM (`nv50_scanout_map`, GET_INFO
+  `fb_gpu`); `tools/win98/nvblit` fills and blits on the live VBEMP desktop
+  from a ring-3 pushbuffer. VBEMP keeps working through the BAR1 identity
+  window and after unload.
+
+Ioctls: GET_INFO, REG_PEEK (read-only), BO_ALLOC, BO_FREE, CHAN_CREATE,
+CHAN_DESTROY, SUBMIT, FENCE_WAIT. Gaps: no IRQ (`os_irq_hook`; fences
+poll), no `os_int10`/MODE_*, no owner tracking (everything is owner 0;
+unload frees it all), non-contiguous pinned memory, not loadable at boot
+yet.
 
 ## Trying a build in the VM
 
-    make -C vxd && make -C tools/win98 nvinfo
+    make -C vxd && make -C tools/win98 nvinfo nvblit
     # VM off: transfer disk D:\NV
     mcopy -o -i ~/win98/transfer.img@@1M build/win98/vxd/nv50core.vxd ::/NV/NV50CORE.VXD
     mcopy -o -i ~/win98/transfer.img@@1M build/win98/nvinfo/nvinfo.exe ::/NV/NVINFO.EXE
     tools/vm/run-win98.sh          # snapshot p2-base: VBEMP, COM1 disabled
     # in the guest: Run "d:\nv\nvinfo.exe"; output in D:\NV\NVINFO.TXT,
-    # the VxD's log in ~/win98/serial.log
+    # the VxD's log in ~/win98/serial.log. Tools that draw on the screen
+    # (nvblit): Run "start /m d:\nv\nvblit.exe", or the console window's
+    # repaint on exit erases part of the drawing.
 
 nvinfo loads the VxD from its own directory with
 `CreateFile("\\.\D:\NV\NV50CORE.VXD", ..., FILE_FLAG_DELETE_ON_CLOSE)`, so
@@ -45,8 +55,6 @@ place, docs/SETUP.md).
 
 ## Next
 
-V2: `nv50_core_init` in the VxD with VBEMP still driving VBE (the BAR1
-identity window keeps its LFB where it was), then BO_ALLOC, CHAN_CREATE,
-FENCE_WAIT and a ring-3 test client that fills and blits on the visible
-desktop: the phase-2 milestone "our blits on the monitor". After that the
-IRQ through VPICD, then loading at boot for nv50.drv.
+IRQ through VPICD (fences sleep instead of spin), loading at boot (the
+display driver's `minivdd=` or SYSTEM.INI), owner tracking via the
+process-termination hook, then nv50.drv on top (drv16/README.md).

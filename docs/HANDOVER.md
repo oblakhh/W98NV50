@@ -10,6 +10,25 @@ exists, what has never touched the card, and what to do in which order.
 statement in the code and docs is "from source, unverified on hardware"
 until a line in `docs/hw/STATUS.md` says otherwise.
 
+## 0. Current state (2026-11-01, update this first)
+
+Phases 0 and 1 passed (`docs/hw/STATUS.md`); phase 2 is under way on the
+`p0-hw-bringup` branch (not merged).
+
+- **Done in phase 2:** VM tooling (debug port, boot log, guest files and
+  registry, snapshot `p2-base`); vmdisp9x's vesamini failure explained (an
+  Open Watcom 2.0 NE fixup, not the card; `tools/gen/check_ne.py` guards
+  our build); our own `nv50core.vxd` (V1: loads, maps the card, GET_INFO;
+  V2: engines, channels, BOs, fences); **first milestone reached: our 2D
+  fills and blit on the VBEMP desktop** (`tools/win98/nvblit`).
+- **Next:** `drv16/README.md` "Plan" (nv50.drv D1-D4), with the VxD
+  additions it needs (device id 0x4E35, PM API entry for 16-bit callers,
+  loading at boot). Then IRQ via VPICD.
+- **Upstream bugs** we find go to `issues/` (gitignored) for the owner.
+
+Sections 1-6 below describe the state at the original handover and the
+phase 0/1 work; they are history now.
+
 ## 1. State at handover
 
 Phase 0 is open: none of its gate items need anything but the card and the

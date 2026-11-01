@@ -260,4 +260,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   0x170c both 0: the VBIOS leaves BAR1 a linear window). Unloads cleanly;
   three load/unload cycles got the same linear addresses. VBEMP's desktop
   unaffected (engines not initialised in V1).
+- 2026-11-01, **phase-2 first milestone: our blits on the monitor.**
+  `tools/win98/nvblit` through nv50core.vxd in the Win98 VM (VBEMP
+  1024x768x32 desktop): the VxD initialises the engines on the first
+  CHAN_CREATE (no IRQ, polled fences; instmem 32 MiB at VRAM 3df00000, BAR1
+  VM with a 16 MiB identity window, ctxprog 259 words, context 66700 bytes,
+  PMC_ENABLE dff3d113) and maps VRAM [0, 16 MiB) at GPU 4000000000 as the
+  VBE scanout; nvblit writes the pushbuffer in ring 3 (pb.c, pb_nv50.c),
+  kicks through SUBMIT, waits with FENCE_WAIT (each fence 0 ms): three
+  128x128 solid bars (2D engine fills) and a screen-to-screen 2D blit of the
+  first bar, all 4 x 16384 pixels right when read back through BAR1, and on
+  the monitor (webcam, 22:21). VBEMP keeps drawing through BAR1 during and
+  after (identity window, then BAR1 back to linear on unload); two runs, two
+  inits, two clean unloads. Ring 3 can read and write the channel control
+  page (BAR0 mapping at e61c2000, IsBadRead/WritePtr), so direct IB_PUT
+  kicks from clients are possible. Caveat for screen tests: a console
+  tool's own window is repainted over the drawing when it closes; run them
+  with `start /m`.
 

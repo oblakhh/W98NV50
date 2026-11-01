@@ -49,6 +49,18 @@ $(OUT)/nvinfo/nvinfo.exe: nvinfo/nvinfo.c ../../core/include/nv50core/api.h ../.
 	    -I../../core/include nvinfo/nvinfo.c $(LOADER_LDFLAGS) -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# Phase-2 milestone test: our fills and a blit on the desktop through
+# nv50core.vxd, pushbuffer written in ring 3 (pushbuf/pb.c, pb_nv50.c).
+PB_DIR = ../../pushbuf
+nvblit: $(OUT)/nvblit/nvblit.exe
+$(OUT)/nvblit/nvblit.exe: nvblit/nvblit.c $(PB_DIR)/pb.c $(PB_DIR)/pb_nv50.c $(PB_DIR)/pb.h $(PB_DIR)/pb_nv50.h \
+                          ../../core/include/nv50core/api.h
+	@mkdir -p $(OUT)/nvblit
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include -I../../core -I$(PB_DIR) nvblit/nvblit.c $(PB_DIR)/pb.c $(PB_DIR)/pb_nv50.c \
+	    $(LOADER_LDFLAGS) -lgdi32 -lmsvcrt -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 # Win16 probe: port 0xE9 as nv50.drv's log channel (docs/toolchain.md
 # "16-bit driver logging"). Open Watcom; copy E9TEST.EXE to the transfer
 # disk and run it in the VM, the line lands in ~/win98/debugcon.log.
@@ -62,6 +74,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit
 
-.PHONY: all hellodll hello-test nvinfo e9test clean
+.PHONY: all hellodll hello-test nvinfo nvblit e9test clean
