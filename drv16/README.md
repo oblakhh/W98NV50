@@ -39,7 +39,7 @@ sources and can be forked.
 | Step | What | Done when |
 | --- | --- | --- |
 | D0 | VxD: device id 0x4E35 (free in RBIL table 02642), PM API entry (`DDB_PM_API_Proc`) taking the api.h codes from 16-bit callers | **done 2026-11-01**: `tools/win98/pm16test` gets GET_INFO and REG_PEEK through INT 2Fh AX=1684h (STATUS.md) |
-| D1 | **runs 2026-11-01** (STATUS.md; 8 bpp, all resolutions, DOS box still to check). VxD loads at boot as the display class's `minivdd`; nv50.drv unaccelerated: DriverInit, Enable/Disable/ReEnable, ValidateMode, VBE modes (4F00/4F01/4F02 with LFB) via the VxD or DPMI INT 10h, framebuffer selector, palette (8 bpp), DIBENG for all drawing, INF | desktop at 640x480..1600x1200 in 8/16/32 bpp, mode switches without restart, DOS box and shutdown work |
+| D1 | **done 2026-11-01** (STATUS.md): 8/16/32 bpp, 640x480 to 1600x1200, live switches, DOS box, shutdown. VxD loads at boot as the display class's `minivdd`; nv50.drv unaccelerated: DriverInit, Enable/Disable/ReEnable, ValidateMode, VBE modes (4F00/4F01/4F02 with LFB) via the VxD or DPMI INT 10h, framebuffer selector, palette (8 bpp), DIBENG for all drawing, INF | desktop at 640x480..1600x1200 in 8/16/32 bpp, mode switches without restart, DOS box and shutdown work |
 | D2 | GDI channel: the DRV opens a channel through the VxD, writes the pushbuffer through a flat selector, fence before DIBENG touches the framebuffer (busy flag) | a 16-bit fill reaches the screen |
 | D3 | Accelerated BitBlt (solid/pattern fills, screen-to-screen copies), then text/stretch | desktop visibly faster; stress (windows dragged, menus) clean |
 | D4 | Phase-2 exit: stable accelerated desktop in all modes, hours of use | STATUS.md gate |

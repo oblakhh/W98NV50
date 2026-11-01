@@ -314,6 +314,13 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   vesamini. First attempt: exception 0D in the DIB engine at its first
   drawing, with the framebuffer selector made by KERNEL's AllocSelector(0)
   + SetSelectorLimit (limit above 1 MB); DPMI 0000h/0007h/0008h fixed it.
-  Snapshot `nv50-d1`. Not yet tried: 8 bpp, other resolutions, DOS box,
-  restart cycles.
+  Snapshot `nv50-d1`. Same session, later: 640x480x8 (VBE 0x101, palette
+  through the VGA DAC ports in the VBE mode: colours right, which answers
+  questions.md's DAC item for 8 bpp), 1600x1200x32 (VBE 0x14A, pitch 6400),
+  and a full-screen DOS box round trip (SwitchToBgnd, text mode, back
+  through RestoreDesktopMode and a repaint) all work. The 1600x1200x32 mode
+  set took about a minute: the VBIOS clears the framebuffer with `rep stosw`
+  through the banked 64 KB VGA window (C000:4535), and under passthrough
+  QEMU traps every one of those writes; nv50.drv now sets VBE bit 15 (keep
+  memory) and lets GDI repaint.
 

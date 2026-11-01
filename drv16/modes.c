@@ -168,7 +168,11 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
         WORD st;
         if( !m )
             return( 0 );
-        st = vbe_set_mode( m->number, FALSE );
+        /* Keep memory (VBE bit 15): the BIOS clears through the banked
+         * 64 KB VGA window, which under passthrough is trapped write by
+         * write (1600x1200x32 took about a minute, 2026-11-01); GDI
+         * repaints the whole screen after a mode set anyway. */
+        st = vbe_set_mode( m->number, TRUE );
         dbg_printf( "SetDisplayMode: VBE mode %x -> %x, pitch %u\n", m->number, st, m->pitch );
         if( st != 0x004F )
             return( 0 );
