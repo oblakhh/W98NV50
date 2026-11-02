@@ -25,9 +25,18 @@ DWORD vid_total(void)
 SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
 {
     DWORD i = (DWORD)g->dwReserved1;
-    if (!i || i > MAX_SURFACES) return NULL;
-    if (!surfs[i - 1].handle || surfs[i - 1].cpu != (DWORD)g->fpVidMem) return NULL;
-    return &surfs[i - 1];
+    if (i && i <= MAX_SURFACES && surfs[i - 1].handle && surfs[i - 1].cpu == (DWORD)g->fpVidMem)
+        return &surfs[i - 1];
+    /* flip chain buffers: DirectDraw moves the memory between the chain's
+     * surfaces on Flip, so look them up by address */
+    if (blk && blk->halFlipChain)
+        for (i = 0; i < MAX_SURFACES; i++)
+            if (surfs[i].handle == WINDOW_HANDLE && surfs[i].cpu == (DWORD)g->fpVidMem &&
+                surfs[i].bpp == blk->cur.bpp && surfs[i].pitch == blk->cur.pitch) {
+                g->dwReserved1 = i + 1;
+                return &surfs[i];
+            }
+    return NULL;
 }
 
 /* Bits per pixel of a format we can place: RGB 8 (palettised), 16, 32. */
@@ -49,11 +58,17 @@ static DWORD surface_bpp(LPDDRAWI_DDRAWSURFACE_LCL s)
     return blk->cur.bpp;
 }
 
+static void chain_free(const char *why);
+
 static void surf_free(SURFREC *r)
 {
     struct nv50_bo_free_in in;
     DWORD e;
     chan_wait(r->last_seq);             /* the GPU is done with it */
+    if (r->window) {                    /* flip chain buffer: the chain goes as a whole */
+        chain_free("destroyed");
+        return;
+    }
     ZeroMemory(&in, sizeof in);
     in.handle = r->handle;
     if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
@@ -110,6 +125,64 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     return DD_OK;
 }
 
+/* The flip chain's buffers, all of them: DirectDraw destroys a complex
+ * chain as a unit, but need not call DestroySurface for every member
+ * (seen 2026-11-02), and a new chain means the old one is dead. GDI's
+ * screen goes back on display and the window back to nv50.drv. */
+static void chain_free(const char *why)
+{
+    DWORD i, n = 0;
+    for (i = 0; i < MAX_SURFACES; i++)
+        if (surfs[i].handle == WINDOW_HANDLE) {
+            chan_wait(surfs[i].last_seq);
+            ZeroMemory(&surfs[i], sizeof surfs[i]);
+            n++;
+        }
+    flip_reset();
+    blk->halFlipChain = 0;
+    hal_log("flip chain %s: %lu buffers freed", why, n);
+}
+
+/* A flip chain (primary + back buffers) in the VBE window: the front at
+ * offset 0, where GDI's screen and the VBE scanout are, the back buffers
+ * one frame apart after it (64 KB steps). One chain at a time; while it
+ * exists nv50.drv keeps its SaveScreenBitmap copies out of the window
+ * (nv50dd.h halFlipChain). */
+static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
+{
+    DWORD n = d->dwSCnt, pitch = blk->cur.pitch, frame, i, k, slot = 1, off;
+    frame = (pitch * blk->cur.height + 0xFFFF) & ~0xFFFFul;
+    if (blk->halFlipChain) chain_free("left over");
+    if (!fb_gpu || pitch % 64) return DDERR_OUTOFVIDEOMEMORY;
+    if (frame * n > blk->fbWindow) return DDERR_OUTOFVIDEOMEMORY;
+    for (i = 0; i < n; i++) {
+        LPDDRAWI_DDRAWSURFACE_LCL s = d->lplpSList[i];
+        LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
+        for (k = 0; k < MAX_SURFACES && surfs[k].handle; k++)
+            ;
+        if (k == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
+        off = (s->ddsCaps.dwCaps & (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FRONTBUFFER)) ? 0 : frame * slot++;
+        ZeroMemory(&surfs[k], sizeof surfs[k]);
+        surfs[k].handle = WINDOW_HANDLE;
+        surfs[k].window = TRUE;
+        surfs[k].win_off = off;
+        surfs[k].cpu = blk->fbFlat + off;
+        surfs[k].gpu = fb_gpu + off;
+        surfs[k].size = frame;
+        surfs[k].pitch = pitch;
+        surfs[k].width = g->wWidth;
+        surfs[k].height = g->wHeight;
+        surfs[k].bpp = blk->cur.bpp;
+        g->fpVidMem = surfs[k].cpu;
+        g->lPitch = (LONG)pitch;
+        g->dwReserved1 = k + 1;
+        s->ddsCaps.dwCaps |= DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM;
+    }
+    blk->halFlipChain = n;
+    hal_log("flip chain: %lu buffers of %lu KB in the VBE window, pitch %lu", n, frame >> 10, pitch);
+    return DD_OK;
+}
+
 DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d)
 {
     d->ddRVal = DD_OK;
@@ -128,6 +201,12 @@ DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d)
 {
     DWORD i, n = d->dwSCnt;
     HRESULT hr = DD_OK;
+    LPDDRAWI_DDRAWSURFACE_LCL s0 = d->lplpSList[0];
+    if ((s0->ddsCaps.dwCaps & (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP)) == (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP) &&
+        !(s0->ddsCaps.dwCaps & (DDSCAPS_3DDEVICE | DDSCAPS_OVERLAY | DDSCAPS_SYSTEMMEMORY))) {
+        d->ddRVal = chain_alloc(d);
+        return DDHAL_DRIVER_HANDLED;
+    }
     for (i = 0; i < n; i++)
         if (d->lplpSList[i]->ddsCaps.dwCaps & NOT_YET) {
             hal_log("CreateSurface: %lu surface(s), caps %08lx: DirectDraw's", n, d->lplpSList[i]->ddsCaps.dwCaps);
@@ -172,8 +251,9 @@ DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d)
 DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
 {
     SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
+    flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
     if (r) chan_wait(r->last_seq);
-    else wait_gdi();
+    if (!r || (r->window && r->win_off < blk->cur.pitch * blk->cur.height)) wait_gdi();
     return DDHAL_DRIVER_NOTHANDLED;
 }
 

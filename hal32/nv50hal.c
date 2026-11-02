@@ -137,12 +137,18 @@ DWORD WINAPI DriverInit(DWORD context)
     chan_init();
 
     a->cb.dwSize = sizeof a->cb;
-    a->cb.dwFlags = DDHAL_CB32_CREATESURFACE | DDHAL_CB32_CANCREATESURFACE;
+    a->cb.dwFlags = DDHAL_CB32_CREATESURFACE | DDHAL_CB32_CANCREATESURFACE | DDHAL_CB32_WAITFORVERTICALBLANK |
+                    DDHAL_CB32_GETSCANLINE | DDHAL_CB32_FLIPTOGDISURFACE;
     a->cb.CreateSurface = CreateSurface32;
     a->cb.CanCreateSurface = CanCreateSurface32;
+    a->cb.WaitForVerticalBlank = WaitForVerticalBlank32;
+    a->cb.GetScanLine = GetScanLine32;
+    a->cb.FlipToGDISurface = FlipToGDISurface32;
     a->scb.dwSize = sizeof a->scb;
     a->scb.dwFlags = DDHAL_SURFCB32_DESTROYSURFACE | DDHAL_SURFCB32_LOCK | DDHAL_SURFCB32_BLT |
-                     DDHAL_SURFCB32_GETBLTSTATUS;
+                     DDHAL_SURFCB32_GETBLTSTATUS | DDHAL_SURFCB32_FLIP | DDHAL_SURFCB32_GETFLIPSTATUS;
+    a->scb.Flip = Flip32;
+    a->scb.GetFlipStatus = GetFlipStatus32;
     a->scb.DestroySurface = DestroySurface32;
     a->scb.Lock = Lock32;
     a->scb.Blt = Blt32;
@@ -182,7 +188,8 @@ DWORD WINAPI DriverInit(DWORD context)
                               DDFXCAPS_BLTSHRINKY | DDFXCAPS_BLTSHRINKYN;
         hi->ddCaps.dwRops[(SRCCOPY >> 16) / 32] |= 1ul << ((SRCCOPY >> 16) % 32);
     }
-    hi->ddCaps.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;
+    hi->ddCaps.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_FLIP;
+    hi->ddCaps.dwCaps |= DDCAPS_READSCANLINE;
     hi->ddCaps.dwCaps2 = DDCAPS2_WIDESURFACES;         /* the 2D engine takes up to 8192 wide */
     hi->ddCaps.dwVidMemTotal = vid_total();
     hi->ddCaps.dwVidMemFree = vid_total() - vid_used;

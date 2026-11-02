@@ -17,6 +17,12 @@
  *   reference), and the results are compared byte for byte: colour fills,
  *   copies, overlapping copies in four directions, clipped blits, the
  *   primary as destination and as source; plus fill/copy timings.
+ * H3 (flip): in each exclusive mode a flip chain (front + 1 back buffer,
+ *   + 2 at 32 bpp): after every Flip the display's start, read from
+ *   nv50core.vxd (SCANOUT_STATUS), must be the memory DirectDraw now calls
+ *   the front buffer; flips per second with DDFLIP_WAIT (vsync), vertical
+ *   blank waits, GetScanLine; after the chain is gone the display shows
+ *   GDI's screen (offset 0) again.
  * Modes: exclusive full screen, SetDisplayMode 640x480 at 8/16/32 bpp (the
  *   hand-off's DDCREATEDRIVEROBJECT again), in each the primary and an
  *   offscreen surface written, blitted and compared through Lock, and the
@@ -29,6 +35,7 @@
 #include <windows.h>
 #include <initguid.h>
 #include <ddraw.h>
+#include "nv50core/api.h"
 
 static int fails;
 
@@ -897,6 +904,173 @@ static void test_surfaces(LPDIRECTDRAW dd, LPDIRECTDRAW2 dd2)
     test_bltcheck(dd);
 }
 
+/* ---------------------------------------------------------------- flip */
+
+static HANDLE vxd_dev;
+static DWORD fb_lin;                    /* VRAM 0 through BAR1 (GET_INFO bar1_lin) */
+
+static BOOL vxd_open(void)
+{
+    struct nv50_info info;
+    DWORD got;
+    if (vxd_dev) return vxd_dev != INVALID_HANDLE_VALUE;
+    vxd_dev = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (vxd_dev == INVALID_HANDLE_VALUE) return FALSE;
+    ZeroMemory(&info, sizeof info);
+    if (!DeviceIoControl(vxd_dev, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL)) return FALSE;
+    fb_lin = info.bar1_lin;
+    return TRUE;
+}
+
+static BOOL scan_status(struct nv50_scanout_status_out *st)
+{
+    DWORD got;
+    ZeroMemory(st, sizeof *st);
+    return vxd_open() && DeviceIoControl(vxd_dev, NV50_IOCTL_SCANOUT_STATUS, NULL, 0, st, sizeof *st, &got, NULL);
+}
+
+static DWORD surf_ptr(LPDIRECTDRAWSURFACE s)
+{
+    DDSURFACEDESC sd;
+    DWORD p = 0;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        p = (DWORD)sd.lpSurface;
+        IDirectDrawSurface_Unlock(s, NULL);
+    }
+    return p;
+}
+
+static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
+{
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    struct nv50_scanout_status_out st;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DDBLTFX fx;
+    HRESULT hr;
+    DWORD i, t0, ms, bad = 0, in_vb = 0, mn = 0xFFFFFFFF, mx = 0, line;
+    char what[200];
+
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = backs;
+    hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL);
+    wsprintfA(what, "flip %lu bpp: create a flip chain with %lu back buffer(s)", bpp, backs);
+    check(SUCCEEDED(hr), what, hr);
+    if (FAILED(hr)) return;
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    hr = IDirectDrawSurface_GetAttachedSurface(front, &caps, &back);
+    if (FAILED(hr)) {
+        check(FALSE, "flip: back buffer", hr);
+        goto out;
+    }
+    /* each flip: the display's start is what DirectDraw now calls the front */
+    for (i = 0; i < 6; i++) {
+        ZeroMemory(&fx, sizeof fx);
+        fx.dwSize = sizeof fx;
+        fx.dwFillColor = (i * 0x3F) & (bpp == 8 ? 0xFF : bpp == 16 ? 0xFFFF : 0xFFFFFF);
+        IDirectDrawSurface_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+        if (FAILED(hr) || !scan_status(&st) || st.base != surf_ptr(front) - fb_lin) {
+            if (!bad++) {
+                struct nv50_scanout_status_out st2;
+                Sleep(20);
+                scan_status(&st2);
+                say("flip %lu: hr %08lx, display start %lx (20 ms later %lx), front at %lx", i, hr, st.base, st2.base,
+                    surf_ptr(front) - fb_lin);
+            }
+        }
+    }
+    wsprintfA(what, "flip %lu bpp, %lu back: 6 flips, the display shows the front buffer after each: %lu wrong", bpp,
+              backs, bad);
+    check(bad == 0, what, 0);
+
+    t0 = GetTickCount();
+    for (i = 0; i < 120; i++) IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+    ms = GetTickCount() - t0;
+    say("flip %lu bpp, %lu back: 120 flips with DDFLIP_WAIT in %lu ms (%lu per second)", bpp, backs, ms,
+        ms ? 120000 / ms : 0);
+    check(ms >= 1500 && ms <= 3000, "flip: flips wait for the display (about 60 per second)", 0);
+
+    t0 = GetTickCount();
+    for (i = 0; i < 60; i++) IDirectDraw_WaitForVerticalBlank(dd, DDWAITVB_BLOCKBEGIN, NULL);
+    ms = GetTickCount() - t0;
+    wsprintfA(what, "flip %lu bpp: 60 x WaitForVerticalBlank(BLOCKBEGIN) in %lu ms", bpp, ms);
+    check(ms >= 900 && ms <= 1200, what, 0);
+
+    for (i = 0; i < 2000; i++) {
+        hr = IDirectDraw_GetScanLine(dd, &line);
+        if (hr == DDERR_VERTICALBLANKINPROGRESS) in_vb++;
+        else if (SUCCEEDED(hr)) {
+            if (line < mn) mn = line;
+            if (line > mx) mx = line;
+        }
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    IDirectDraw_GetDisplayMode(dd, &sd);
+    wsprintfA(what, "flip %lu bpp: GetScanLine 0..%lu seen %lu..%lu, %lu of 2000 in vertical blank", bpp,
+              sd.dwHeight - 1, mn, mx, in_vb);
+    check(mx < sd.dwHeight && in_vb > 0 && in_vb < 2000, what, 0);
+out:
+    if (back) IDirectDrawSurface_Release(back);
+    IDirectDrawSurface_Release(front);
+    wsprintfA(what, "flip %lu bpp: chain released, the display shows offset %lx", bpp,
+              scan_status(&st) ? st.base : 0xFFFFFFFF);
+    check(scan_status(&st) && st.base == 0, what, 0);
+}
+
+/* ddtest fliptrace: after each of 20 flips, the display start and the
+ * line over about two frames, every change logged (research, H3). */
+static void flip_trace(LPDIRECTDRAW dd, HWND wnd)
+{
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    struct nv50_scanout_status_out st;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    HRESULT hr;
+    DWORD i, k, last_base, t0, want;
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    IDirectDraw_SetDisplayMode(dd, 640, 480, 32);
+    settle(wnd, TRUE);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = 1;
+    if (FAILED(hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) {
+        say("fliptrace: no chain %08lx", hr);
+        goto out;
+    }
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    IDirectDrawSurface_GetAttachedSurface(front, &caps, &back);
+    for (i = 0; i < 20; i++) {
+        hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+        want = surf_ptr(front) - fb_lin;
+        scan_status(&st);
+        last_base = st.base;
+        say("fliptrace %lu: hr %08lx, front %lx, start %lx at line %lu", i, hr, want, st.base, st.line);
+        t0 = GetTickCount();
+        for (k = 0; GetTickCount() - t0 < 40; k++) {
+            scan_status(&st);
+            if (st.base != last_base) {
+                say("fliptrace %lu: sample %lu (%lu ms), line %lu: start %lx -> %lx", i, k, GetTickCount() - t0,
+                    st.line, last_base, st.base);
+                last_base = st.base;
+            }
+        }
+    }
+out:
+    if (back) IDirectDrawSurface_Release(back);
+    if (front) IDirectDrawSurface_Release(front);
+    IDirectDraw_RestoreDisplayMode(dd);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+}
+
 static void test_modes(LPDIRECTDRAW dd, HWND wnd)
 {
     static const DWORD depths[3] = { 8, 16, 32 };
@@ -956,6 +1130,8 @@ static void test_modes(LPDIRECTDRAW dd, HWND wnd)
         IDirectDrawSurface_Release(prim);
         test_primary_source(dd);
         test_bltcheck(dd);
+        test_flip(dd, depths[i], 1);
+        if (depths[i] == 32) test_flip(dd, depths[i], 2);
     }
     hr = IDirectDraw_RestoreDisplayMode(dd);
     check(SUCCEEDED(hr), "modes: RestoreDisplayMode", hr);
@@ -973,6 +1149,7 @@ void __stdcall start(void)
     HWND wnd;
     char what[200];
     BOOL desktop_only = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 7, "desktop") == 0;
+    BOOL fliptrace = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 9, "fliptrace") == 0;
 
     ZeroMemory(&wc, sizeof wc);
     wc.lpfnWndProc = wndproc;
@@ -999,6 +1176,10 @@ void __stdcall start(void)
     hr = IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
     check(SUCCEEDED(hr), "SetCooperativeLevel(NORMAL)", hr);
 
+    if (fliptrace) {
+        flip_trace(dd, wnd);
+        goto out;
+    }
     test_primary(dd);
     test_surfaces(dd, dd2);
     if (!desktop_only) test_modes(dd, wnd);

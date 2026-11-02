@@ -634,6 +634,37 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   rectangle stays within one pixel of ours. ddtest's acceptance: every
   pixel within one source pixel of the HAL's rule (ddtest computes it),
   and equal to the emulation at 32 bpp, unkeyed, unclipped.
+- 2026-11-02, **Display start in the VBE modes** (tools/win98/dispprobe:
+  nv50.drv's escape 0x4E39 calls VBE 4F07, the probe diffs registers
+  read through nv50core.vxd and reads the VGA CRTC through ports 3D4/3D5).
+  4F07 moves the picture (photographed: start 384 lines down). It keeps
+  the start in the VGA CRTC registers in 4-byte units: CR0D bits 7:0,
+  CR0C bits 15:8 (standard VGA; envytools' nv_vga.xml calls these
+  CURSOR_ADDR) and CR35 bits 23:16 (NVIDIA; read 0 through the ports
+  even after writing 0x57 to CR1F). The display engine mirrors the CRTC
+  registers byte by byte at 0x619400 + index (rnndb PDISPLAY.VGA.CR):
+  start 0 / 1 / 3 / 64 / 65 / 767 lines and 7 pixels at 1024x768x32 read
+  0x61940c = 00 / 04 / 0c / 00 / 04 / fc and 0x0700, 0x619434 (CR35 in
+  bits 15:8) = 0 / 0 / 0 / 0x100 / 0x100 / 0xb00. Nothing else in
+  0x600000-0x61ffff or 0x640000-0x64ffff followed the start (blocks
+  reading 0xffffff04, 0x00000004 or 0x0000003f change between reads:
+  unclaimed addresses). The head's line counter 0x616340 runs 0..805
+  at 1024x768@60 (vertical blank lines 801..32, sync 0..4, nouveau's
+  timing registers 0x610ae8.. agree); VGA input status bit 3 (3DA) is
+  set 0.7 % of the time (the 5 sync lines). 4F07 with BL=0x80 (set
+  during vertical retrace) takes 32 ms a call. A read through the VxD
+  (REG_PEEK) takes 1.35 us.
+- 2026-11-02, **CRTC start address writes through the MMIO mirror need a
+  read in between.** nv50core.vxd's SCANOUT_BASE first wrote CR35, CR0C
+  and CR0D as three byte writes in a row: 2 of 20 starts (dispprobe
+  write, offsets 0x1000..0x139000) read back with CR0C at an older value
+  (0x138000 read 0x100000, 0x133000 read 0x139000, the CR0C of a write
+  three earlier) while CR35 and CR0D were right; the wrong value stayed.
+  CR0C and CR0D share one dword of the mirror (0x61940c), so a byte write
+  evidently merges into a stale copy of the dword when it follows the
+  other byte too closely. With a read of each byte after its write (the
+  read makes the posted write land) 0 of 20 were wrong and the retry the
+  core then does was never needed (nothing on COM1).
 - 2026-11-02, **Phase 3 H2 done.** `ddtest`, one run through
   1024x768x32 and exclusive 640x480x8/16/32: 143 checks, 0 failures.
   On the 2D engine, compared with DirectDraw's emulation: colour fills,

@@ -209,6 +209,8 @@ static BOOL target_of(LPDDRAWI_DDRAWSURFACE_LCL s, TARGET *t)
         t->h = r->height;
         t->bpp = r->bpp;
         t->rec = r;
+        /* a flip chain buffer over GDI's screen orders with GDI like the primary */
+        t->primary = r->window && r->win_off < blk->cur.pitch * blk->cur.height;
     } else if ((DWORD)g->fpVidMem >= blk->fbFlat && (DWORD)g->fpVidMem - blk->fbFlat < blk->fbWindow) {
         t->gpu = fb_gpu + ((DWORD)g->fpVidMem - blk->fbFlat);
         t->pitch = (DWORD)g->lPitch;
@@ -347,6 +349,7 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
     }
 
     primary = dst.primary || (!fill && src.primary);
+    flip_wait_for((DWORD)d->lpDDDestSurface->lpGbl->fpVidMem);   /* not on what is still on screen */
     if (primary) wait_gdi();
     if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS)) {
         give_up("no ring space");

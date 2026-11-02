@@ -60,6 +60,7 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         case NV50_ESC_COUNT:
         case NV50_ESC_LOG:
         case NV50_ESC_TRAP:
+        case NV50_ESC_DISPSTART:
           rc = 1;
           break;
         default:
@@ -91,6 +92,21 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
       break;
     case NV50_ESC_TRAP:     /* nvlegacy: provoke a PGRAPH trap (IRQ check) */
       rc = 1 + accel_trap_test();
+      break;
+    case NV50_ESC_DISPSTART: /* nvlegacy: VBE 4F07, for tools/win98/dispprobe */
+      if (lpInput) {
+        WORD FAR *in = (WORD FAR *)lpInput;
+        WORD x = in[1], y = in[2], ax;
+        accel_sync();
+        ax = vbe_display_start(in[0], &x, &y);
+        dbg_printf("dispstart: 4F07 bl %x x %u y %u -> ax %x (%u,%u)\n", in[0], in[1], in[2], ax, x, y);
+        if (lpOutput) {
+          ((WORD FAR *)lpOutput)[0] = ax;
+          ((WORD FAR *)lpOutput)[1] = x;
+          ((WORD FAR *)lpOutput)[2] = y;
+        }
+        rc = 1 + (LONG)ax;
+      }
       break;
     case NV50_ESC_LOG:      /* nvlegacy: statistics to the debug log */
       accel_log();

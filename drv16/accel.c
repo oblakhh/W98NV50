@@ -630,6 +630,10 @@ WORD accel_save_screen(LPRECT rc, WORD cmd)
         goto fail;
     l = rc->left; t = rc->top; w = rc->right - rc->left; h = rc->bottom - rc->top;
     if ((DWORD)wScreenY + t + h > surf_rows()) goto fail;
+    if (dd_window_taken()) {            /* a DirectDraw flip chain lives there now: GDI repaints */
+        ssb_held = FALSE;
+        goto fail;
+    }
     if (cmd == 0) {                     /* SSB_SAVE */
         if (ssb_held) goto fail;
         ssb_l = l; ssb_t = t; ssb_w = w; ssb_h = h;

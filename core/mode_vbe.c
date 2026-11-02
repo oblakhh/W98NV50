@@ -6,6 +6,7 @@
  * NV50_MODEF_NATIVE.
  */
 #include "nv50core/core.h"
+#include "hw/nv50_regs_extra.h"
 
 int nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out)
 { (void)c; os_memset(out, 0, sizeof *out); return NV50_ERR_UNSUPP; }
@@ -13,8 +14,81 @@ int nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out)
 int nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out)
 { (void)c; (void)in; (void)out; return NV50_ERR_UNSUPP; }
 
+/* The head that shows the picture: the first whose timing state is a real
+ * mode (the VBIOS leaves placeholders such as 5 x 8 in the unused one). */
+static u32 vbe_head(struct nv50_core *c)
+{
+    u32 h;
+    for (h = 0; h < 2; h++)
+        if ((nv_rd32(c, NV_PDISPLAY_HEAD_TOTAL(h)) >> 16) >= 64) return h;
+    return 0;
+}
+
+static u32 vga_start(struct nv50_core *c)
+{
+    return (u32)nv_rd08(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_EXT)) << 16 |
+           (u32)nv_rd08(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_HI)) << 8 |
+           nv_rd08(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_LO));
+}
+
+/* One CRTC byte, then a read of it: the read makes the write land before
+ * the next one (posted writes). */
+static void vga_cr_write(struct nv50_core *c, u32 index, u8 v)
+{
+    nv_wr08(c, NV_PDISPLAY_VGA_CR(index), v);
+    (void)nv_rd08(c, NV_PDISPLAY_VGA_CR(index));
+}
+
+/* CR0C and CR0D share a dword of the mirror (with CR0E/CR0F, the cursor
+ * location, kept as read). Two byte writes to them left CR0C at an older
+ * value 2 times in 20 on the GTS 250, and still about once in 100 with a
+ * read after each (2026-11-02, docs/hw/STATUS.md): one dword write. */
+static void vga_start_lo_write(struct nv50_core *c, u32 u)
+{
+    u32 v = nv_rd32(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_HI));
+    nv_wr32(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_HI), (v & 0xffff0000u) | ((u >> 8) & 0xffu) | (u & 0xffu) << 8);
+    (void)nv_rd32(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_HI));
+}
+
+/* VBE modes: the VGA CRTC's start address (nv50_regs_extra.h), as VBE
+ * 4F07 sets it, in 4-byte units: CR0D bits 7:0, CR0C 15:8, CR35 23:16.
+ * Verified after writing, and written again if it does not read back.
+ * The display takes it at the next frame; waiting for that is the
+ * caller's (SCANOUT_STATUS). */
 int nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank)
-{ (void)c; (void)vram_offset; (void)wait_vblank; return NV50_ERR_UNSUPP; }
+{
+    u32 u = vram_offset >> 2, got = 0, tries;
+    if (wait_vblank || (vram_offset & 3) || !c->bar1_ident || vram_offset >= c->bar1_ident) return NV50_ERR_INVAL;
+    os_lock();
+    for (tries = 0; tries < 3; tries++) {
+        vga_cr_write(c, NV_VGA_CR_START_EXT, (u8)(u >> 16));
+        vga_start_lo_write(c, u);
+        if ((got = vga_start(c)) == (u & 0xffffff)) break;
+    }
+    os_unlock();
+    if (tries) os_warn("scanout: start %x read back as %x, %u tries", vram_offset, got << 2, tries + (tries < 3));
+    return tries < 3 ? NV50_OK : NV50_ERR_HW;
+}
+
+int nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out)
+{
+    u32 h = vbe_head(c);
+    os_memset(out, 0, sizeof *out);
+    out->head = h;
+    out->line = nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(h)) & 0xffff;
+    out->total = nv_rd32(c, NV_PDISPLAY_HEAD_TOTAL(h)) >> 16;
+    out->active_first = nv_rd32(c, NV_PDISPLAY_HEAD_VBLANK_END(h)) >> 16;
+    out->active_end = nv_rd32(c, NV_PDISPLAY_HEAD_VBLANK_START(h)) >> 16;
+    out->sync_end = nv_rd32(c, NV_PDISPLAY_HEAD_SYNC_END(h)) >> 16;
+    out->base = vga_start(c) << 2;
+    {
+        /* htotal * vtotal / clock without 64-bit arithmetic (the VxD) */
+        u32 khz = nv_rd32(c, NV_PDISPLAY_HEAD_CLOCK(h)) & 0x3fffff;
+        u32 px = (nv_rd32(c, NV_PDISPLAY_HEAD_TOTAL(h)) & 0xffff) * out->total;
+        out->frame_us = khz ? px / khz * 1000 + px % khz * 1000 / khz : 0;
+    }
+    return NV50_OK;
+}
 
 /* ours: map the VBE scanout window, VRAM [0, bar1_ident), into the shared
  * GPU VM once, so 2D clients can draw on the visible framebuffer

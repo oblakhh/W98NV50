@@ -49,4 +49,37 @@
 #define NV_PFB_MEM_AMOUNT_NOUVEAU_HIGH_MASK  0x000000ffu
 #define NV_PFB_MEM_AMOUNT_NOUVEAU_LOW_MASK   0xffffff00u
 
+/* PDISPLAY.VGA.CR: the VGA CRTC registers, one byte each at
+ * 0x619400 + index (rnndb display/g80_pdisplay.xml: PDISPLAY at 0x610000,
+ * array VGA at +0x8000, CR at +0x1400, a reg8 per index). VERIFIED on the
+ * GTS 250 (2026-11-02, tools/win98/dispprobe, docs/hw/STATUS.md): in the
+ * VBE modes the scanout starts at the address these hold, in 4-byte
+ * units: CR0D bits 7:0, CR0C bits 15:8 (the standard VGA start address;
+ * rnndb's display/nv_vga.xml calls CR0C/CR0D CURSOR_ADDR, which in VGA
+ * is CR0E/CR0F) and CR35 bits 23:16 (NVIDIA extension), as VBE 4F07 left
+ * them for x and y offsets from 7 pixels to 767 lines. */
+#define NV_PDISPLAY_VGA_CR(i)            (0x00619400 + (i))
+#define NV_VGA_CR_START_HI               0x0c
+#define NV_VGA_CR_START_LO               0x0d
+#define NV_VGA_CR_START_EXT              0x35
+
+/* Head raster position and timing state, as nouveau reads them on every
+ * NV50 (nvkm/engine/disp/nv50.c): nv50_head_rgpos reads the line at
+ * 0x616340 + head * 0x800 (bits 15:0; reading it latches the pixel at
+ * 0x616344), nv50_head_state the timings at 0x610ae8 + head * 0x540 (+4:
+ * the armed copy): VBLANK_END 0x610ae8, VBLANK_START 0x610af0, TOTAL
+ * 0x610af8, SYNC_END 0x610b00, each v << 16 | h; the pixel clock in kHz
+ * at 0x610ad0 bits 21:0 (65000 at 1024x768@60: 65 MHz). rnndb lists these only
+ * from GT215 on (HEAD_STAT). VERIFIED on the GTS 250 (2026-11-02,
+ * dispprobe, 1024x768@60): head 0 total 806 x 1344, vertical blank ends
+ * at line 33 and starts at 801, sync ends at 5; the line counter runs
+ * 0..805, one wrap per frame; head 1 holds placeholders (total 5 x 8). */
+#define NV_PDISPLAY_HEAD_CLOCK(h)        (0x00610ad0 + (h) * 0x540)   /* bits 21:0: pixel clock, kHz (nv50_head_state) */
+#define NV_PDISPLAY_HEAD_RG_VLINE(h)     (0x00616340 + (h) * 0x800)
+#define NV_PDISPLAY_HEAD_RG_HLINE(h)     (0x00616344 + (h) * 0x800)
+#define NV_PDISPLAY_HEAD_VBLANK_END(h)   (0x00610ae8 + (h) * 0x540)
+#define NV_PDISPLAY_HEAD_VBLANK_START(h) (0x00610af0 + (h) * 0x540)
+#define NV_PDISPLAY_HEAD_TOTAL(h)        (0x00610af8 + (h) * 0x540)
+#define NV_PDISPLAY_HEAD_SYNC_END(h)     (0x00610b00 + (h) * 0x540)
+
 #endif /* NV50_REGS_EXTRA_H */

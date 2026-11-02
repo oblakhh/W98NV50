@@ -76,6 +76,7 @@ DWORD accel_ctrl_flat(void);            /* GDI channel control area, flat; 0 wit
 /* dd.c: the DirectDraw hand-off (Control DCICOMMAND); -1 = not ours */
 LONG dd_command(LPVOID lpInput, LPVOID lpOutput);
 void dd_mode_changed(void);             /* Enable: a mode was set, tell DirectDraw (SetInfo reset) */
+BOOL dd_window_taken(void);             /* a DirectDraw flip chain uses the VBE window below the screen */
 /* The three accel_cursor_* run at interrupt time: they never call the VxD
  * and change no 32-bit register state (pb.h PB_RD32). */
 /* Private escape: input one WORD as for accel_enable; returns 1 + the
@@ -92,6 +93,10 @@ void accel_log(void);
  * returns 2 if acceleration survived, 1 if not. */
 #define NV50_ESC_TRAP       0x4E38
 BOOL accel_trap_test(void);
+/* Private escape (research, tools/win98/dispprobe): VBE 4F07 display
+ * start. In: WORD bl (0x00 set, 0x80 set in vertical retrace, 0x01 get),
+ * x, y. Out (optional): WORD ax, x, y. Returns 1 + AX. */
+#define NV50_ESC_DISPSTART  0x4E39
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

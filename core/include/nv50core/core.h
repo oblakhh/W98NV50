@@ -323,6 +323,7 @@ void nv50_owner_release_all(struct nv50_core *c, u32 owner);
 int  nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);
 int  nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
+int  nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_scanout_map(struct nv50_core *c);
 void nv50_scanout_unmap(struct nv50_core *c);
 
@@ -340,6 +341,8 @@ int  nv50_wait_ne(struct nv50_core *c, u32 reg, u32 mask, u32 val, u32 ms);
 /* convenience */
 static __inline u32 nv_rd32(struct nv50_core *c, u32 off) { return os_rd32(&c->bar0, off); }
 static __inline void nv_wr32(struct nv50_core *c, u32 off, u32 v) { os_wr32(&c->bar0, off, v); }
+static __inline u8 nv_rd08(struct nv50_core *c, u32 off) { return os_rd08(&c->bar0, off); }
+static __inline void nv_wr08(struct nv50_core *c, u32 off, u8 v) { os_wr08(&c->bar0, off, v); }
 static __inline u32 nv_mask(struct nv50_core *c, u32 off, u32 mask, u32 val)
 {
     u32 t = nv_rd32(c, off);

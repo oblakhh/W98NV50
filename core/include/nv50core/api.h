@@ -61,6 +61,7 @@ enum nv50_ioctl {
     NV50_IOCTL_MODE_LIST     = 0x0040,
     NV50_IOCTL_MODE_SET      = 0x0041,
     NV50_IOCTL_SCANOUT_BASE  = 0x0042,
+    NV50_IOCTL_SCANOUT_STATUS = 0x0043,
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
@@ -248,9 +249,25 @@ struct nv50_mode_set_out {
     u32 fb_pitch;
 };
 
+/* SCANOUT_BASE moves the start of the picture the head shows. In the VBE
+ * modes the start must lie in the VBE window [0, fb_gpu_size) and be
+ * 4-byte aligned; wait_vblank must be 0 (the caller times the write with
+ * SCANOUT_STATUS: the display takes the new start at the next frame). */
 struct nv50_scanout_base_in {
     u32 vram_offset;
     u32 wait_vblank;
+};
+
+/* SCANOUT_STATUS: where the head showing the desktop is in its frame. */
+struct nv50_scanout_status_out {
+    u32 head;
+    u32 line;               /* raster line, 0 .. total - 1 */
+    u32 total;              /* lines per frame */
+    u32 active_first;       /* first visible line (vertical blank has ended) */
+    u32 active_end;         /* first line of vertical blank */
+    u32 sync_end;           /* vertical sync is lines 0 .. sync_end - 1 */
+    u32 base;               /* scanout start, byte offset in VRAM */
+    u32 frame_us;           /* one frame, from the pixel clock and the totals (0 = unknown) */
 };
 
 /* ---------------------------------------------------------------- debug */

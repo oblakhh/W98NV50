@@ -131,6 +131,20 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return win32_error(nv50_chan_destroy(c, in.chan));
     }
 
+    case NV50_IOCTL_SCANOUT_BASE: {
+        struct nv50_scanout_base_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        return win32_error(nv50_scanout_base(c, in.vram_offset, in.wait_vblank != 0));
+    }
+
+    case NV50_IOCTL_SCANOUT_STATUS: {
+        struct nv50_scanout_status_out out;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        nv50_scanout_status(c, &out);
+        return reply(p, &out, sizeof out);
+    }
+
     case NV50_IOCTL_SUBMIT: {
         struct nv50_submit_in in;
         struct nv50_submit_out out;

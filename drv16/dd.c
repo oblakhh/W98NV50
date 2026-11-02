@@ -14,6 +14,7 @@
 #include "nv50drv.h"
 #include "ddhandoff9x.h"
 #include "nv50dd.h"
+#include "pb.h"
 #include <string.h>
 #include <i86.h>
 
@@ -156,6 +157,12 @@ static BOOL dd_create_driver_object(BOOL reset)
     dbg_printf("dd: SetInfo(%x:%x, reset %u) for %ux%ux%u (mode %u): %s\n", blk_sel, (WORD)blk->halInfoOff, reset,
                wScreenX, wScreenY, wBpp, (WORD)blk->curIndex, ok ? "ok" : "refused");
     return ok;
+}
+
+/* Does a DirectDraw flip chain use the VBE window below the screen? */
+BOOL dd_window_taken(void)
+{
+    return blk && PB_RD32(&blk->halFlipChain) != 0;
 }
 
 /* Enable has set a mode: DirectDraw, once it has our HAL, hears of it

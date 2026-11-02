@@ -39,9 +39,12 @@ typedef struct {
     DWORD pitch;
     DWORD width, height, bpp;
     BOOL  alpha;            /* the format has an alpha channel (DDPF_ALPHAPIXELS) */
+    BOOL  window;           /* flip chain buffer in the VBE window (no BO; handle WINDOW_HANDLE) */
+    DWORD win_off;          /* its VRAM offset */
     DWORD last_seq;         /* last DirectDraw-channel fence that used it (0 = none) */
 } SURFREC;
 
+#define WINDOW_HANDLE 0xFFFFFFFFul
 SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g);
 DWORD    vid_total(void);
 DWORD    format_bpp(const DDPIXELFORMAT *pf);
@@ -60,5 +63,15 @@ void  chan_wait(DWORD seq);             /* wait for it (rule 7: logs and gives u
 void  wait_gdi(void);                   /* the GDI channel's last fence (nv50.drv's drawing) */
 DWORD WINAPI Blt32(LPDDHAL_BLTDATA d);
 DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);
+
+/* flip.c: flips and vertical blank */
+BOOL  flip_done(void);
+void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has */
+void  flip_reset(void);                 /* GDI's screen back on display */
+DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d);
+DWORD WINAPI GetFlipStatus32(LPDDHAL_GETFLIPSTATUSDATA d);
+DWORD WINAPI WaitForVerticalBlank32(LPDDHAL_WAITFORVERTICALBLANKDATA d);
+DWORD WINAPI GetScanLine32(LPDDHAL_GETSCANLINEDATA d);
+DWORD WINAPI FlipToGDISurface32(LPDDHAL_FLIPTOGDISURFACEDATA d);
 
 #endif

@@ -171,6 +171,18 @@ WORD vbe_set_scanline(WORD pixels)
     return (WORD)rm.ebx;
 }
 
+/* VBE 4F07, display start: bl 0x00 set, 0x80 set during vertical retrace,
+ * 0x01 get (returned in *x, *y). Returns AX (0x004F = done). */
+WORD vbe_display_start(WORD bl, WORD FAR *x, WORD FAR *y)
+{
+    vbe_call(0x4F07, bl, *x, *y, 0);
+    if (bl == 0x01 && (WORD)rm.eax == 0x004F) {
+        *x = (WORD)rm.ecx;
+        *y = (WORD)rm.edx;
+    }
+    return (WORD)rm.eax;
+}
+
 void vbe_text_mode(void)
 {
     _fmemset(&rm, 0, sizeof rm);

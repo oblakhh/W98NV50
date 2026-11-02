@@ -24,7 +24,7 @@
 #define NV50DD_H
 
 #define NV50DD_MAGIC        0x44443550ul    /* 'P5DD' little endian */
-#define NV50DD_VERSION      2ul         /* 2: the DirectDraw channel (H2) */
+#define NV50DD_VERSION      3ul         /* 2: the DirectDraw channel (H2); 3: flip chains (H3) */
 #define NV50DD_BLOCK_SIZE   0x4000ul        /* 16 KB, under one 64 KB selector */
 #define NV50DD_MAX_MODES    48
 #define NV50DD_HAL_NAME     "NV50HAL.DLL"
@@ -85,6 +85,9 @@ typedef struct {
     DWORD halLastSeq;       /* last fence the HAL submitted */
     DWORD halBroken;        /* the HAL gave up on its channel: blits in software */
     DWORD halPb[64];        /* the channel's struct pb (pushbuf/pb.h), HAL only */
+    DWORD halFlipChain;     /* nonzero while a flip chain's buffers fill the VBE
+                             * window below the screen: nv50.drv keeps its
+                             * SaveScreenBitmap copies out of there (H3) */
     DWORD reserved[16];
 
     /* followed by the HAL area: DDHALINFO, callback tables, mode list */
