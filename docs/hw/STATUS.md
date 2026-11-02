@@ -448,4 +448,12 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   (USER then used its own way, correct on screen), Run dialog 347x163,
   Notepad's Edit menu over 12 lines of text restored exactly. gdibench
   check unchanged (0 pixels off).
+- 2026-11-02, 1600x1200x32 (VBE 0x14A, pitch 6400): the first switch
+  there failed nv50.drv's own self-test, not the GPU: its read-back covers
+  the first 64 KB of the screen only, and rows 10 to 13 lie beyond that at
+  this pitch, so acceleration switched itself off and the desktop ran on
+  the DIB engine (correctly). The test now uses rows 0 to 5; with it, the
+  self-test passes at 1600x1200x32, `gdibench check` there is 24 GPU
+  cases with 0 pixels off, and the Start menu (SaveScreenBitmap, 1421
+  off-screen rows at this pitch) restores cleanly.
 

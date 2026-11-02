@@ -343,7 +343,8 @@ BOOL accel_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h)
 /* ------------------------------------------------------------- self-test */
 
 /* Pixel (x, y) of the screen through the framebuffer selector; only for
- * offsets below 64 KB (the self-test's rows 0..15, x < 256). */
+ * offsets below 64 KB (the self-test's rows 0..5, x < 256: pitches up to
+ * 10900 bytes). */
 static DWORD read_px(WORD x, WORD y)
 {
     DWORD off = (DWORD)y * wScreenPitchBytes + (DWORD)x * (wBpp >> 3);
@@ -378,22 +379,24 @@ BOOL accel_selftest(void)
     const DWORD A = 0x00A5C3E1ul, B = 0x003C5A78ul, C = 0x0012F00Ful;
     BOOL ok;
     if (!ready || !depth_ok()) return FALSE;
-    /* background C, then a row: [0,64) A, [64,128) B */
-    if (!accel_fill(0, 0, 256, 16, pix(C)) ||
+    /* Rows 0 to 5 only: read_px reaches the first 64 KB of the screen,
+     * which at 1600x1200x32 (pitch 6400) ends in row 10 (a layout down to
+     * row 13 failed there, 2026-11-02). Background C, then row 0:
+     * [0,64) A, [64,128) B; rows 2 = A, 3 = B, 16 wide. */
+    if (!accel_fill(0, 0, 256, 6, pix(C)) ||
         !accel_fill(0, 0, 64, 1, pix(A)) || !accel_fill(64, 0, 128, 1, pix(B)) ||
-        /* rows 10 = A, 11 = B, 16 wide */
-        !accel_fill(0, 10, 16, 11, pix(A)) || !accel_fill(0, 11, 16, 12, pix(B)))
+        !accel_fill(0, 2, 16, 3, pix(A)) || !accel_fill(0, 3, 16, 4, pix(B)))
         return FALSE;
     /* copy the row 32 to the right, the two rows one down */
-    if (!accel_copy(32, 0, 0, 0, 128, 1) || !accel_copy(0, 11, 0, 10, 16, 2))
+    if (!accel_copy(32, 0, 0, 0, 128, 1) || !accel_copy(0, 3, 0, 2, 16, 2))
         return FALSE;
     accel_sync();
     if (broken) return FALSE;
     ok = expect("fill", 200, 5, C) && expect("fill", 10, 0, A) &&
          expect("copy right", 40, 0, A) && expect("copy right", 100, 0, B) &&
          expect("copy right", 159, 0, B) && expect("copy right", 160, 0, C) &&
-         expect("copy down", 5, 10, A) && expect("copy down", 5, 11, A) &&
-         expect("copy down", 5, 12, B) && expect("copy down", 5, 13, C);
+         expect("copy down", 5, 2, A) && expect("copy down", 5, 3, A) &&
+         expect("copy down", 5, 4, B) && expect("copy down", 5, 5, C);
     dbg_printf("accel: self-test %ux%ux%u: %s\n", wScreenX, wScreenY, wBpp, ok ? "ok" : "FAILED");
     if (!ok) {
         broken = TRUE;

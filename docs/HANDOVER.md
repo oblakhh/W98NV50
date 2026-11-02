@@ -21,12 +21,22 @@ Phases 0 and 1 passed (`docs/hw/STATUS.md`); phase 2 is under way on the
   our build); our own `nv50core.vxd` (V1: loads, maps the card, GET_INFO;
   V2: engines, channels, BOs, fences); **first milestone reached: our 2D
   fills and blit on the VBEMP desktop** (`tools/win98/nvblit`).
-- **nv50.drv (D1, unaccelerated) runs the desktop** on our VxD (loaded at
-  boot as the minivdd, PM API id 0x4E35), VBE through DPMI, DIB engine
-  drawing; live mode switches and shutdown work. Snapshot `nv50-d1`.
-- **Next:** finish D1's checks (8 bpp, all resolutions, DOS box), then D2/D3
-  (GDI channel and accelerated BitBlt), `drv16/README.md` "Plan"; IRQ via
-  VPICD; the BAR3 VBE-alias question (docs/hw/questions.md).
+- **nv50.drv runs an accelerated desktop** (D1 done, D2 done, D3 well
+  along) on our VxD (loaded at boot as the minivdd, PM API id 0x4E35):
+  VBE through DPMI, its own GDI channel (accel.c, pushbuf/pb.c linked
+  16-bit). On the GPU, asynchronously: every BitBlt ROP3 with the screen
+  or no source, every brush but transparent hatches, SaveScreenBitmap
+  through off-screen VRAM. `tools/win98/gdibench` measures it (fills x5
+  to x60, scrolling x2800, PATINVERT x500) and `gdibench check` compares
+  25 cases with the DIB engine pixel by pixel (0 off at 8/16/32 bpp,
+  1024x768 and 1600x1200). Dev loop without reinstalling: SETUP.md "Dev
+  loop". Snapshot `nv50-d1` predates all of D2/D3 (not updated: the VM
+  ran without a clean power-off since).
+- **Next:** the rest of D3: text (ExtTextOut, mono glyph expansion),
+  memory<->screen blits (CPU reads of VRAM run at about 3 MB/s), then D4;
+  the windowed DOS box's stale text after full screen (mini-VDD);
+  IRQ via VPICD; the BAR3 VBE-alias question (docs/hw/questions.md).
+  Pitfalls of 16-bit code that drives the GPU: docs/toolchain.md.
 - **Upstream bugs** we find go to `issues/` (gitignored) for the owner.
 
 Sections 1-6 below describe the state at the original handover and the
