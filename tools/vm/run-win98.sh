@@ -12,6 +12,18 @@
 # VM_DISPLAY: QEMU -display backend, default none (the agent drives the VM
 # through the monitor socket with tools/vm/vmctl.py: screenshots of the
 # emulated VGA, key presses). VM_DISPLAY=gtk opens a window on the desktop.
+# VM_INPUT: how keyboard and mouse reach the guest.
+#   tablet (default)  QEMU's USB tablet plus PS/2, for the agent's runs
+#                     (vmctl.py keys and mouse_move use the PS/2 devices)
+#   window            PS/2 only, to use with VM_DISPLAY=gtk: click into the
+#                     window and QEMU grabs keyboard and mouse for the guest,
+#                     Ctrl+Alt+G gives them back (Win98 has no driver for the
+#                     USB tablet, so the mouse must be the PS/2 one)
+#   evdev             the host's keyboard and mouse go to the guest directly
+#                     (QEMU input-linux, VM_KBD/VM_MOUSE in vm.conf); press
+#                     both Ctrl keys to switch them between host and guest.
+#                     Needs read/write on the two event devices, e.g. once per
+#                     host boot: sudo setfacl -m u:$USER:rw "$VM_KBD" "$VM_MOUSE"
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
 . "$(dirname "$0")/vm.conf"
@@ -20,6 +32,18 @@ SMB=""
 if command -v smbd > /dev/null || [ -x /usr/sbin/smbd ]; then SMB=",smb=$DEPLOY"
 else echo "run-win98.sh: no smbd, starting without the SMB share (transfer disk only)" >&2; fi
 
+case "${VM_INPUT:-tablet}" in
+  tablet) INPUT="-usb -device usb-tablet" ;;
+  window) INPUT="" ;;
+  evdev)
+    for d in "$VM_KBD" "$VM_MOUSE"; do
+      [ -r "$d" ] && [ -w "$d" ] || { echo "run-win98.sh: no access to $d (sudo setfacl -m u:$USER:rw \"$VM_KBD\" \"$VM_MOUSE\")" >&2; exit 1; }
+    done
+    INPUT="-object input-linux,id=hostkbd,evdev=$VM_KBD,grab_all=on,repeat=on
+      -object input-linux,id=hostmouse,evdev=$VM_MOUSE" ;;
+  *) echo "run-win98.sh: VM_INPUT must be tablet, window or evdev" >&2; exit 1 ;;
+esac
+
 COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime
   -drive file=$DISK,if=ide,index=0
   -drive file=$TRANSFER,format=raw,if=ide,index=1
@@ -27,7 +51,7 @@ COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime
   -serial file:$SERIAL -debugcon file:$DEBUGCON -monitor unix:$MON,server,nowait
   -display ${VM_DISPLAY:-none}
   -gdb tcp::1234
-  -usb -device usb-tablet"
+  $INPUT"
 
 case "$1" in
   install)
