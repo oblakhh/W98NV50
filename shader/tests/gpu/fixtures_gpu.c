@@ -127,8 +127,9 @@ static void run_pixel(struct tcase *t, const struct sh_ir_module *m, const struc
     float tol = t->tol > GPU_TOL ? t->tol : GPU_TOL;
     static const float marker[4] = { MARKER, MARKER, MARKER, MARKER };
 
+    int depth = 0;
     for (k = 0; k < m->noutput; k++)
-        if (m->outputs[k].usage == IR_SEM_DEPTH) { skip("writes depth (needs a zeta buffer)"); return; }
+        if (m->outputs[k].usage == IR_SEM_DEPTH) depth = 1;
     if (sh_nv50_compile(m, &fp, &d)) { skip("the backend does not translate it"); return; }
     /* a sampler the program uses without a fixture texture: the
      * interpreter's missing texture, (0, 0, 0, 1) (sampler.c sh_tex_sample) */
@@ -176,8 +177,9 @@ static void run_pixel(struct tcase *t, const struct sh_ir_module *m, const struc
     for (i = 0; i < fp.nv50.ninput && i < 64; i++) memcpy(vcb[i], iio->inputs[fp.nv50.in[i].ir_slot], 16);
     memset(fcb, 0, sizeof fcb);
     sh_nv50_build_user_cb(&fp, (const float (*)[4])t->consts, 256, fcb, 4096);
-    gpu3d_targets(gpu, nrt, RT_W, RT_H, NV_G80_SURFACE_FORMAT_RGBA32_FLOAT, 16);
+    gpu3d_targets(gpu, nrt, RT_W, RT_H, NV_G80_SURFACE_FORMAT_RGBA32_FLOAT, 16, depth ? GPU3D_ZETA : 0);
     gpu3d_clear(gpu, marker);
+    gpu3d_clear_depth(gpu, 0.1234567f);
     if (gpu3d_programs(gpu, &vp, &fp, &lk)) { report("FAIL", t, "program upload"); g_fail++; goto out; }
     gpu3d_constants(gpu, 0, SH_NV50_CB_USER, (const float (*)[4])vcb, vp.nv50.user_cb_vec4 > fp.nv50.ninput ?
                     vp.nv50.user_cb_vec4 : fp.nv50.ninput);
@@ -207,11 +209,18 @@ static void run_pixel(struct tcase *t, const struct sh_ir_module *m, const struc
                         report("NOTE", t, why);
                     }
                 }
+    if (depth)
+        for (y = 0; y < RT_H; y++)
+            for (x = 0; x < RT_W; x++)
+                if (fbits(gpu3d_depth(gpu, x, y)) != fbits(gpu3d_depth(gpu, 0, 0)) && !bad++)
+                    report("NOTE", t, "depth differs between pixels");
     if (bad) g_nonuniform++;
     gpu_discard = !memcmp(gpu3d_pixel(gpu, 0, 0, 0), marker, 16);
     memset(gout, 0, sizeof gout);
-    for (k = 0; k < m->noutput; k++)
+    for (k = 0; k < m->noutput; k++) {
         if (m->outputs[k].usage == IR_SEM_COLOR) memcpy(gout[k], gpu3d_pixel(gpu, m->outputs[k].usage_index, 0, 0), 16);
+        if (m->outputs[k].usage == IR_SEM_DEPTH) gout[k][0] = gpu3d_depth(gpu, 0, 0);
+    }
 
     /* the simulator in the HAL's mode, with the card's w */
     memset(&sio, 0, sizeof sio);
@@ -233,13 +242,15 @@ static void run_pixel(struct tcase *t, const struct sh_ir_module *m, const struc
     }
     if (!gpu_discard)
         for (k = 0; k < m->noutput; k++) {
-            if (m->outputs[k].usage != IR_SEM_COLOR) continue;
+            if (m->outputs[k].usage != IR_SEM_COLOR && m->outputs[k].usage != IR_SEM_DEPTH) continue;
             for (c = 0; c < 4; c++) {
                 if (!(m->outputs[k].mask & (1u << c))) continue;
+                if (m->outputs[k].usage == IR_SEM_DEPTH && c) continue;
                 if (sim_same && memcmp(&gout[k][c], &sio.outputs[k][c], 4)) sim_same = 0;
                 if (interp_ok && !sh_float_close(gout[k][c], iio->outputs[k][c], tol)) {
                     interp_ok = 0;
-                    snprintf(why, sizeof why, "oC%u.%c: card %.9g (%08x), interpreter %.9g, simulator %.9g",
+                    snprintf(why, sizeof why, "%s%u.%c: card %.9g (%08x), interpreter %.9g, simulator %.9g",
+                             m->outputs[k].usage == IR_SEM_DEPTH ? "oDepth" : "oC",
                              (unsigned)m->outputs[k].usage_index, "xyzw"[c], (double)gout[k][c],
                              (unsigned)fbits(gout[k][c]), (double)iio->outputs[k][c], (double)sio.outputs[k][c]);
                 }
@@ -360,7 +371,7 @@ static void run_vertex(struct tcase *t, const struct sh_ir_module *m, const stru
             lk.result_map[i] = (u32)map[4 * i] | (u32)map[4 * i + 1] << 8 | (u32)map[4 * i + 2] << 16 |
                                (u32)map[4 * i + 3] << 24;
         lk.semantic_ptsz = 0;        /* the program's point size does not move the point */
-        gpu3d_targets(gpu, 1, RT_W, RT_H, NV_G80_SURFACE_FORMAT_RGBA32_FLOAT, 16);
+        gpu3d_targets(gpu, 1, RT_W, RT_H, NV_G80_SURFACE_FORMAT_RGBA32_FLOAT, 16, 0);
         gpu3d_clear(gpu, marker);
         if (gpu3d_programs(gpu, &vp, &passthru, &lk)) { report("FAIL", t, "program upload"); g_fail++; goto out; }
         gpu3d_constants(gpu, 0, SH_NV50_CB_USER, (const float (*)[4])vcb, vp.nv50.user_cb_vec4 ? vp.nv50.user_cb_vec4 : 1);

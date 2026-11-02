@@ -31,6 +31,8 @@ struct gpu3d {
     struct nv50_bo *tls, *stack;
     struct nv50_bo *rt[GPU3D_MAX_RT];
     struct nv50_bo *txc;                /* TIC table at +0, TSC table at +0x10000 */
+    struct nv50_bo *zeta;               /* Z32_FLOAT, block-linear, when GPU3D_ZETA */
+    u32 tiled;                          /* render targets block-linear (tile mode 0) */
     struct nv50_bo *tex[GPU3D_MAX_TEX];
     u32 nrt, w, h, pitch, format, bpp;  /* render targets: pitch-linear, all alike */
     u32 draws;
@@ -39,10 +41,16 @@ struct gpu3d {
 int  gpu3d_open(struct gpu3d *g, struct nv50_core *c);
 void gpu3d_close(struct gpu3d *g);
 
-/* n pitch-linear render targets of w x h in format (NV_G80_SURFACE_FORMAT_*)
- * with bpp bytes per pixel; replaces the previous ones. */
-int  gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp);
+/* n render targets of w x h in format (NV_G80_SURFACE_FORMAT_*) with bpp
+ * bytes per pixel, pitch-linear, or block-linear with GPU3D_TILED; with
+ * GPU3D_ZETA (implies GPU3D_TILED, as Mesa never pairs a linear colour
+ * target with zeta) also a Z32_FLOAT depth buffer, depth test ALWAYS with
+ * writes. Replaces the previous ones. */
+#define GPU3D_TILED  1u
+#define GPU3D_ZETA   2u
+int  gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 flags);
 void gpu3d_clear(struct gpu3d *g, const float rgba[4]);
+void gpu3d_clear_depth(struct gpu3d *g, float z);
 
 /* Code upload (CPU through BAR1) and every per-program and linkage method. */
 int  gpu3d_programs(struct gpu3d *g, const struct sh_program *vp, const struct sh_program *fp,
@@ -69,5 +77,6 @@ void gpu3d_point_size(struct gpu3d *g, float size);
 /* Fence after rendering and wait; 0 = the render targets can be read. */
 int  gpu3d_finish(struct gpu3d *g, u32 timeout_ms);
 const void *gpu3d_pixel(const struct gpu3d *g, u32 rt, u32 x, u32 y);
+float gpu3d_depth(const struct gpu3d *g, u32 x, u32 y);
 
 #endif

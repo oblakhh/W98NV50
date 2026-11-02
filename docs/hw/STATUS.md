@@ -838,3 +838,12 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     ps 1.4 texld/texcrd/bem and the point/linear/wrap/clamp cases match;
     linear filtering at the fixture's sample point too.
   - Left: the 7 programs that write depth (a zeta buffer).
+- 2026-11-03, **Phase 4: all 160 shader fixture programs run on the card,
+  all equal to the interpreter and to the simulator bit for bit**
+  (`build/shader-gpu fixtures`). The 7 programs that write depth draw with
+  a block-linear colour target (kind 0x74, RT_HORIZ = width, tile mode 0)
+  and a Z32_FLOAT zeta buffer (kind 0x40, type 0x01; depth test ALWAYS
+  with writes). The depth read back at every pixel equals the
+  interpreter's oDepth. Block-linear addressing for the read-back (64 B x
+  4-row GOBs, row-major, linear inside the GOB) holds on the card, also for
+  the colour targets.

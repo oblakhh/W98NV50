@@ -238,25 +238,35 @@ void gpu3d_close(struct gpu3d *g)
     if (g->tls) nv50_bo_free(c, g->tls->handle, 0, 0);
     if (g->stack) nv50_bo_free(c, g->stack->handle, 0, 0);
     if (g->txc) nv50_bo_free(c, g->txc->handle, 0, 0);
+    if (g->zeta) nv50_bo_free(c, g->zeta->handle, 0, 0);
     for (i = 0; i < GPU3D_MAX_TEX; i++)
         if (g->tex[i]) nv50_bo_free(c, g->tex[i]->handle, 0, 0);
     bringup_chan_close(c, &g->bc);
     memset(g, 0, sizeof *g);
 }
 
-/* nv50_validate_fb for linear miptrees (state_validate.c:20-147,
- * miptree.c:237-251, 371): pitch aligned to 64, rows rounded up to a power
- * of two (at least 8) for the ROP's prefetch, PTE memtype 0. */
-int gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp)
+/* nv50_validate_fb (state_validate.c:20-147) for linear miptrees
+ * (miptree.c:237-251, 371: pitch aligned to 64, rows rounded up to a power
+ * of two, at least 8, for the ROP's prefetch, PTE kind 0) or block-linear
+ * ones with tile mode 0 (one 64 B x 4-row GOB per block; Mesa's kinds:
+ * 0x74 for 128-bit colour, 0x70 below, 0x40 for Z32_FLOAT,
+ * miptree.c nv50_mt_choose_storage_type). */
+int gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 flags)
 {
     struct pb *p = &g->bc.pb;
-    u32 i, rows = 8;
+    u32 i, rows = 8, zpitch;
     if (n == 0 || n > GPU3D_MAX_RT) return 1;
     for (i = 0; i < GPU3D_MAX_RT; i++)
         if (g->rt[i]) {
             nv50_bo_free(g->core, g->rt[i]->handle, 0, 0);
             g->rt[i] = NULL;
         }
+    if (g->zeta) {
+        nv50_bo_free(g->core, g->zeta->handle, 0, 0);
+        g->zeta = NULL;
+    }
+    if (flags & GPU3D_ZETA) flags |= GPU3D_TILED;
+    g->tiled = (flags & GPU3D_TILED) != 0;
     while (rows < h) rows <<= 1;
     g->nrt = n;
     g->w = w;
@@ -264,8 +274,13 @@ int gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp)
     g->format = format;
     g->bpp = bpp;
     g->pitch = (w * bpp + 63) & ~63u;
-    for (i = 0; i < n; i++)
-        if (!(g->rt[i] = bo(g->core, (u64)g->pitch * rows, "render target"))) return 1;
+    for (i = 0; i < n; i++) {
+        g->rt[i] = g->tiled ? bo_kind(g->core, (u64)g->pitch * ((h + 3) & ~3u), bpp == 16 ? 0x74 : 0x70, "render target")
+                            : bo(g->core, (u64)g->pitch * rows, "render target");
+        if (!g->rt[i]) return 1;
+    }
+    zpitch = (w * 4 + 63) & ~63u;
+    if ((flags & GPU3D_ZETA) && !(g->zeta = bo_kind(g->core, (u64)zpitch * ((h + 3) & ~3u), 0x40, "zeta"))) return 1;
     nv50_bar_flush(g->core);
 
     pb_space(p, 20 + 10 * n);
@@ -276,14 +291,32 @@ int gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp)
     for (i = 0; i < n; i++) {
         addr2(g, NV50_3D_RT_ADDRESS_HIGH(i), g->rt[i]->gpu, 3);
         pb_push(p, format);
-        pb_push(p, 0);                               /* RT_BLOCK_DIMENSIONS: pitch layout */
+        pb_push(p, 0);                               /* RT_BLOCK_DIMENSIONS: tile mode 0 (or pitch) */
         pb_push(p, 0);                               /* RT_LAYER_STRIDE */
         pb_begin(p, S3D, NV50_3D_RT_HORIZ(i), 2);
-        pb_push(p, NV50_3D_RT_HORIZ_LAYOUT_PITCH | g->pitch);
+        pb_push(p, g->tiled ? w : NV50_3D_RT_HORIZ_LAYOUT_PITCH | g->pitch);
         pb_push(p, h);
     }
     m1(g, NV50_3D_RT_ARRAY_MODE, 0);
-    m1(g, NV50_3D_ZETA_ENABLE, 0);
+    if (g->zeta) {
+        pb_space(p, 24);
+        addr2(g, NV50_3D_ZETA_ADDRESS_HIGH, g->zeta->gpu, 3);
+        pb_push(p, NV_G80_ZETA_FORMAT_Z32_FLOAT);
+        pb_push(p, 0);                               /* ZETA_BLOCK_DIMENSIONS: tile mode 0 */
+        pb_push(p, 0);                               /* ZETA_LAYER_STRIDE */
+        m1(g, NV50_3D_ZETA_ENABLE, 1);
+        pb_begin(p, S3D, NV50_3D_ZETA_HORIZ, 3);
+        pb_push(p, w);
+        pb_push(p, h);
+        pb_push(p, 1u << 16 | 1);                    /* ZETA_ARRAY_MODE: one layer (state_validate.c:111) */
+        m1(g, NV50_3D_DEPTH_TEST_ENABLE, 1);
+        m1(g, NV50_3D_DEPTH_TEST_FUNC, NV50_3D_DEPTH_TEST_FUNC_ALWAYS);
+        m1(g, NV50_3D_DEPTH_WRITE_ENABLE, 1);
+    } else {
+        m1(g, NV50_3D_ZETA_ENABLE, 0);
+        m1(g, NV50_3D_DEPTH_TEST_ENABLE, 0);
+        m1(g, NV50_3D_DEPTH_WRITE_ENABLE, 0);
+    }
     pb_begin(p, S3D, NV50_3D_VIEWPORT_HORIZ(0), 2);  /* the clear rectangle (CLEAR_RECT_VIEWPORT) */
     pb_push(p, w << 16);
     pb_push(p, h << 16);
@@ -461,6 +494,17 @@ void gpu3d_point_size(struct gpu3d *g, float size)
     m1(g, NV50_3D_POINT_SIZE, fui(size));
 }
 
+void gpu3d_clear_depth(struct gpu3d *g, float z)
+{
+    struct pb *p = &g->bc.pb;
+    if (!g->zeta) return;
+    pb_space(p, 8);
+    m1(g, NV50_3D_RT_ARRAY_MODE, 512);
+    m1(g, NV50_3D_CLEAR_DEPTH, fui(z));
+    m1(g, NV50_3D_CLEAR_BUFFERS, NV50_3D_CLEAR_BUFFERS_Z);
+    m1(g, NV50_3D_RT_ARRAY_MODE, 0);
+}
+
 /* The blitter's immediate mode (surface.c:1457-1481): per vertex every
  * other attribute first, attribute 0 last (INFERRED: the write that
  * completes attribute 0 emits the vertex, as glVertex). */
@@ -495,7 +539,24 @@ int gpu3d_finish(struct gpu3d *g, u32 timeout_ms)
     return bringup_kick_wait(g->core, &g->bc, timeout_ms);
 }
 
+/* byte offset of (x, y) in a surface: pitch-linear, or block-linear with
+ * tile mode 0 (64 B x 4-row GOBs, row-major, linear inside a GOB:
+ * resource.h NV50_TILE_SIZE_*, INFERRED inside the GOB for Tesla) */
+static size_t surf_off(u32 tiled, u32 pitch, u32 bpp, u32 x, u32 y)
+{
+    if (!tiled) return (size_t)y * pitch + (size_t)x * bpp;
+    return ((size_t)(y / 4) * (pitch / 64) + (x * bpp) / 64) * 256 + (y % 4) * 64 + (x * bpp) % 64;
+}
+
 const void *gpu3d_pixel(const struct gpu3d *g, u32 rt, u32 x, u32 y)
 {
-    return (const u8 *)g->rt[rt]->cpu + (size_t)y * g->pitch + (size_t)x * g->bpp;
+    return (const u8 *)g->rt[rt]->cpu + surf_off(g->tiled, g->pitch, g->bpp, x, y);
+}
+
+float gpu3d_depth(const struct gpu3d *g, u32 x, u32 y)
+{
+    float z;
+    if (!g->zeta) return 0.0f;
+    memcpy(&z, (const u8 *)g->zeta->cpu + surf_off(1, (g->w * 4 + 63) & ~63u, 4, x, y), 4);
+    return z;
 }

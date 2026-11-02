@@ -41,6 +41,7 @@ BGRA8 and RGBA32F, 0 wrong pixels; STATUS.md). **S1 and S2 2026-11-02**
 depth output and all 38 vertex fixtures match the interpreter, and all 113
 equal the simulator bit for bit. **S3 2026-11-03**: 2D and cube textures
 (cube maps block-linear on PTE kind 0x74; kind 0 traps LINEAR_MISMATCH):
-153 of 160 fixture programs match, all bit for bit as the simulator. Open:
-the 7 fixtures that write depth (a zeta buffer: Z32_FLOAT, kind 0x40, is
-type 0x01 and allowed).
+153 of 160 fixture programs match, all bit for bit as the simulator; with
+a Z32_FLOAT zeta buffer (kind 0x40) and block-linear colour targets the 7
+that write depth too: **all 160 fixture programs match on the card**
+(2026-11-03). Next: S4.

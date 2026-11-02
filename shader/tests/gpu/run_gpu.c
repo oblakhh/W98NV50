@@ -69,7 +69,7 @@ static int smoke_one(struct gpu3d *g, const struct sh_program *vp, const struct 
         v[i].a[apos][3] = 1;
         memcpy(v[i].a[acol], red, sizeof red);
     }
-    if (gpu3d_targets(g, 1, 64, 64, format, bpp)) return 1;
+    if (gpu3d_targets(g, 1, 64, 64, format, bpp, 0)) return 1;
     gpu3d_clear(g, blue);
     if (gpu3d_programs(g, vp, fp, lk)) return 1;
     gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, v, 3, nattr);
