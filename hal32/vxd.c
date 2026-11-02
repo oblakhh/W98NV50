@@ -7,12 +7,50 @@
  * every client does) and closed in DLL_PROCESS_DETACH. Buffer objects and
  * channels are global in the VxD, so any process's handle may free or use
  * what another process's handle made.
+ *
+ * DirectDraw does not load the HAL into the application's process, so
+ * DLL_PROCESS_DETACH does not come when an application exits, and Win98
+ * reuses process ids (they are process database addresses): an entry can
+ * outlive its process, and the next process with that id would use a
+ * handle that is not its own (seen: ERROR_INVALID_HANDLE from
+ * SCANOUT_BASE when the DDEx samples ran one after the other; in another
+ * process the same value may name some other device). So the process that
+ * opens a handle also adds a local atom: the local atom table belongs to
+ * the process, is not inherited and goes with it. An entry counts only if
+ * the calling process has the atom; a full table gives back the slots of
+ * processes that have exited.
  */
 #include "hal.h"
 
 #define MAX_PROCESSES 64
 static struct { DWORD pid; HANDLE h; } procs[MAX_PROCESSES];
 u64 fb_gpu;
+
+static const char vxd_mark[] = "nv50hal.dll VxD handle";
+
+/* Slots of processes that have exited (OpenProcess fails or the process
+ * has an exit code). Their handles went with them: nothing to close. */
+static int reclaim(void)
+{
+    int i, slot = -1, n = 0;
+    for (i = 0; i < MAX_PROCESSES; i++) {
+        HANDLE p;
+        DWORD code = 0;
+        if (!procs[i].pid) continue;
+        p = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, procs[i].pid);
+        if (p) {
+            if (!GetExitCodeProcess(p, &code)) code = 0;
+            CloseHandle(p);
+            if (code == STILL_ACTIVE) continue;
+        }
+        procs[i].pid = 0;
+        procs[i].h = NULL;
+        n++;
+        if (slot < 0) slot = i;
+    }
+    hal_log("VxD handles: %d slots of exited processes given back", n);
+    return slot;
+}
 
 static HANDLE vxd(void)
 {
@@ -21,10 +59,16 @@ static HANDLE vxd(void)
     HANDLE h;
     int i, slot = -1;
     for (i = 0; i < MAX_PROCESSES; i++) {
-        if (procs[i].pid == pid) return procs[i].h;
+        if (procs[i].pid == pid) {
+            if (FindAtomA(vxd_mark)) return procs[i].h;
+            /* an exited process with the same id: its handle is not ours */
+            hal_log("VxD handle %08lx of an exited process %08lx dropped", (DWORD)procs[i].h, pid);
+            procs[i].pid = 0;
+            procs[i].h = NULL;
+        }
         if (!procs[i].pid && slot < 0) slot = i;
     }
-    if (slot < 0) {
+    if (slot < 0 && (slot = reclaim()) < 0) {
         hal_log("more than %d processes use DirectDraw", MAX_PROCESSES);
         return NULL;
     }
@@ -40,6 +84,11 @@ static HANDLE vxd(void)
         CloseHandle(h);
         return NULL;
     }
+    if (!AddAtomA(vxd_mark)) {
+        hal_log("AddAtom failed (error %lu)", GetLastError());
+        CloseHandle(h);
+        return NULL;
+    }
     fb_gpu = info.fb_gpu;
     procs[slot].pid = pid;
     procs[slot].h = h;
@@ -50,12 +99,15 @@ void vxd_close(void)
 {
     DWORD pid = GetCurrentProcessId();
     int i;
+    ATOM a = FindAtomA(vxd_mark);
+    if (!a) return;                     /* not opened by this process */
     for (i = 0; i < MAX_PROCESSES; i++)
         if (procs[i].pid == pid) {
             CloseHandle(procs[i].h);
             procs[i].pid = 0;
             procs[i].h = NULL;
         }
+    DeleteAtom(a);
 }
 
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
