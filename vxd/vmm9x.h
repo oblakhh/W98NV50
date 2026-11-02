@@ -22,6 +22,7 @@
 #define VXD_ID_UNDEFINED   0x0000u
 #define VXD_ID_VMM         0x0001u
 #define VXD_ID_VPICD       0x0003u
+#define VXD_ID_MTRR        0x004Au      /* MTRR.VXD (RBIL table 01309) */
 
 /* ------------------------------------------------------------ VMM services
  * Numbers: RBIL table 01265 (INT 20h, VxD 0001h); vxd/SOURCES.md. */
@@ -166,6 +167,16 @@ u32 __cdecl vmm_page_free(u32 handle, u32 flags);
 u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags);
 /* linear base of a selector in that VM's GDT/LDT, 0xFFFFFFFF on failure */
 u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 flags);
+
+/* ------------------------------------------------------------ MTRR.VXD
+ * Service 0 Get_Version (RBIL 01309; carry set when the VxD is not
+ * loaded, as for any VxD's service 0), service 1
+ * MTRRSetPhysicalCacheTypeRange(phys_lo, phys_hi, bytes, type), stdcall
+ * (as vmdisp9x's vxd_mtrr.c calls it); type 2 = MTRR_FRAMEBUFFERCACHED,
+ * write-combining. vxd/vmm9x.c. */
+#define MTRR_FRAMEBUFFERCACHED   2u
+u32 __cdecl mtrr_get_version(void);     /* 0: MTRR.VXD not loaded */
+u32 __stdcall mtrr_set_physical_cache_type_range(u32 phys_lo, u32 phys_hi, u32 bytes, u32 type);
 
 /* ------------------------------------------------------------ CPU */
 u32 cpu_save_flags_cli(void);

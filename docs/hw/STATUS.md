@@ -456,4 +456,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   self-test passes at 1600x1200x32, `gdibench check` there is 24 GPU
   cases with 0 pixels off, and the Start menu (SaveScreenBitmap, 1421
   off-screen rows at this pitch) restores cleanly.
+- 2026-11-02, **BAR1 write-combining through PAT: CPU writes into VRAM
+  about 25x faster.** Windows 98's MTRR.VXD (VxD 004Ah,
+  MTRRSetPhysicalCacheTypeRange FRAMEBUFFERCACHED, as display drivers use
+  it) answers STATUS_NOT_SUPPORTED (c00000bb) on this AMD host; it was
+  written for Intel P6 CPUs, and guest MTRRs would not reach the hardware
+  under AMD nested paging anyway. The VxD therefore sets PAT entry 4 to
+  WC and bit 7 in BAR1's 4 KB PTEs (Win98 never sets that bit; every PTE
+  was first checked to map BAR1's physical page; page directory reached
+  through CR3 and _MapPhysToLinear). The PAT MSR read 0007010600070106
+  before (entry 1 already WC, not the reset value WT). gdibench, CPU path
+  (the DIB engine), before -> after: fill 64x64 163 -> 8 us, fill 512x512
+  10.3 ms -> 360 us (726 Mpix/s, about 2.9 GB/s), opaque text 60 characters
+  173 -> 17 us, transparent 38 -> 15 us, memory->screen 256x256 2.6 ms ->
+  97 us; reads stay uncached (full-screen scroll in software 1.04 -> 0.52 s,
+  screen->memory 78 -> 55 ms). GPU numbers unchanged; a 64x64 GPU fill
+  (19 us of CPU time) is now slower than the CPU's. `gdibench check`: 0
+  pixels off.
 

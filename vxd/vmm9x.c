@@ -46,3 +46,25 @@ __declspec(naked) u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 fl
     (void)vm; (void)selector; (void)flags;
     VMM_JMP(VMM__SelectorMapFlat)
 }
+
+/* MTRR.VXD (vmm9x.h): Get_Version in its register form, carry = absent. */
+__declspec(naked) u32 __cdecl mtrr_get_version(void)
+{
+    _asm {
+        int     20h
+        dw      0x0000
+        dw      0x004A
+        jc      absent
+        or      eax, 1          ; present, whatever the version reads
+        ret
+    absent:
+        xor     eax, eax
+        ret
+    }
+}
+
+__declspec(naked) u32 __stdcall mtrr_set_physical_cache_type_range(u32 phys_lo, u32 phys_hi, u32 bytes, u32 type)
+{
+    (void)phys_lo; (void)phys_hi; (void)bytes; (void)type;
+    _asm { int 20h } _asm { dw 0x8000 + 0x0001 } _asm { dw 0x004A }
+}

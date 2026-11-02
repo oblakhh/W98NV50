@@ -319,6 +319,114 @@ static int bar_info(enum os_bar bar, u64 *phys, u64 *size)
     return 0;
 }
 
+/* ------------------------------------------------------------ write-combining
+ * The CPU writes into VRAM through BAR1 (the DIB engine, pushbuffers); kept
+ * uncached that runs at about 100 MB/s (docs/hw/STATUS.md 2026-11-02).
+ *
+ * 1. MTRR.VXD (MTRRSetPhysicalCacheTypeRange, FRAMEBUFFERCACHED), what
+ *    display drivers use. Windows 98's MTRR.VXD answers STATUS_NOT_SUPPORTED
+ *    (c00000bb) on the AMD host of the test VM, and guest MTRRs would not
+ *    reach the hardware under AMD nested paging anyway.
+ * 2. Otherwise PAT: entry 4 (PTE bit 7 set, PCD = PWT = 0) becomes WC and
+ *    BAR1's 4 KB PTEs get bit 7. Windows 98 predates PAT and never sets bit
+ *    7 in a 4 KB PTE, so no other mapping changes type. The page tables are
+ *    reached by mapping CR3's page directory and the page tables with
+ *    _MapPhysToLinear (a few dozen pages of linear space, never released),
+ *    and every PTE is checked to point at BAR1's physical page before it is
+ *    touched; anything unexpected leaves the mapping uncached. */
+static u32 cpu_read_cr3(void);
+#pragma aux cpu_read_cr3 = "mov eax, cr3" value [eax] modify exact [eax];
+static void cpu_invlpg(u32 lin);
+#pragma aux cpu_invlpg = "invlpg [eax]" parm [eax] modify exact [];
+static void cpu_cpuid1(u32 *edx_out);
+#pragma aux cpu_cpuid1 = "push ebx" "push edi" "mov edi, eax" "mov eax, 1" "cpuid" "mov [edi], edx" "pop edi" "pop ebx" \
+    parm [eax] modify exact [eax ecx edx];
+static void cpu_rdmsr(u32 msr, u32 *lo, u32 *hi);
+#pragma aux cpu_rdmsr = "push esi" "mov esi, edx" "rdmsr" "mov [esi], eax" "mov [ebx], edx" "pop esi" \
+    parm [ecx] [edx] [ebx] modify exact [eax edx];
+static void cpu_wrmsr(u32 msr, u32 lo, u32 hi);
+#pragma aux cpu_wrmsr = "wrmsr" parm [ecx] [eax] [edx] modify exact [];
+
+#define MSR_PAT         0x277u
+#define PAT_WC          0x01u
+#define PTE_P           0x001u
+#define PTE_PWT         0x008u
+#define PTE_PCD         0x010u
+#define PDE_PS          0x080u
+#define PTE_PAT         0x080u          /* in a 4 KB PTE */
+
+static u32 pat_pt_lin[256];             /* page table mappings, per 4 MB of the BAR */
+
+static int bar_pat_write_combine(u32 lin, u32 phys, u32 size)
+{
+    u32 edx = 0, lo = 0, hi = 0, cr3, pd_lin, i, npages = size >> 12, done = 0;
+    volatile u32 *pd, *pt = 0;
+    u32 pt_index = 0xFFFFFFFFu, first_pde = lin >> 22;
+
+    cpu_cpuid1(&edx);
+    if (!(edx & (1u << 16))) {
+        os_warn("bar1: no PAT on this CPU, framebuffer stays uncached");
+        return -1;
+    }
+    cr3 = cpu_read_cr3();
+    pd_lin = vmm_map_phys_to_linear(cr3 & ~0xFFFu, 4096, 0);
+    if (pd_lin == 0xFFFFFFFFu) {
+        os_warn("bar1: cannot map the page directory (CR3 %08x)", cr3);
+        return -1;
+    }
+    pd = (volatile u32 *)pd_lin;
+    /* Check every PTE first, change nothing on a surprise. */
+    for (i = 0; i < npages; i++) {
+        u32 l = lin + (i << 12), pde = pd[l >> 22], pte;
+        if (!(pde & PTE_P) || (pde & PDE_PS)) {
+            os_warn("bar1: PDE %08x for %08x is %s, framebuffer stays uncached", pde, l,
+                    (pde & PTE_P) ? "a 4 MB page" : "not present");
+            return -1;
+        }
+        if ((l >> 22) != pt_index) {
+            u32 m = (l >> 22) - first_pde < 256u ? vmm_map_phys_to_linear(pde & ~0xFFFu, 4096, 0) : 0xFFFFFFFFu;
+            if (m == 0xFFFFFFFFu) {
+                os_warn("bar1: cannot map the page table at %08x", pde & ~0xFFFu);
+                return -1;
+            }
+            pat_pt_lin[(l >> 22) - first_pde] = m;
+            pt = (volatile u32 *)m;
+            pt_index = l >> 22;
+        }
+        pte = pt[(l >> 12) & 0x3FFu];
+        if (!(pte & PTE_P) || (pte & ~0xFFFu) != phys + (i << 12)) {
+            os_warn("bar1: PTE %08x for %08x does not map %08x, framebuffer stays uncached", pte, l,
+                    phys + (i << 12));
+            return -1;
+        }
+    }
+    cpu_rdmsr(MSR_PAT, &lo, &hi);
+    if ((hi & 0xFFu) != PAT_WC) cpu_wrmsr(MSR_PAT, lo, (hi & ~0xFFu) | PAT_WC);
+    for (i = 0; i < npages; i++) {
+        u32 l = lin + (i << 12), idx = (l >> 12) & 0x3FFu;
+        pt = (volatile u32 *)pat_pt_lin[(l >> 22) - first_pde];
+        pt[idx] = (pt[idx] & ~(PTE_PCD | PTE_PWT)) | PTE_PAT;
+        cpu_invlpg(l);
+        done++;
+    }
+    os_info("bar1: write-combining through PAT entry 4 (PAT %08x%08x -> %08x%08x), %u pages", hi, lo,
+            (hi & ~0xFFu) | PAT_WC, lo, done);
+    return 0;
+}
+
+static void bar_write_combine(u32 lin, u32 phys, u32 size)
+{
+    if (mtrr_get_version()) {
+        u32 st = mtrr_set_physical_cache_type_range(phys, 0, size, MTRR_FRAMEBUFFERCACHED);
+        if (st == 0) {
+            os_info("bar1: write-combining through MTRR.VXD");
+            return;
+        }
+        os_info("bar1: MTRR.VXD refused write-combining (status %08x), trying PAT", st);
+    }
+    bar_pat_write_combine(lin, phys, size);
+}
+
 int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
 {
     u64 phys, full;
@@ -339,6 +447,10 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
     out->phys = phys;
     out->size = size;
     os_info("bar%u: phys %08x size %u MB -> linear %08x", (u32)bar, (u32)phys, (u32)(size >> 20), lin);
+    /* Readers are unaffected (WC reads are uncached too); pb.c's locked
+     * barrier and the uncached IB_PUT store drain the write-combining
+     * buffers before each kick (Intel SDM 11.3.1). */
+    if (bar == OS_BAR1_FB) bar_write_combine(lin, (u32)phys, (u32)size);
     return 0;
 }
 
