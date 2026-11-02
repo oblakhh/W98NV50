@@ -12,6 +12,9 @@
  *
  * "gdibench stats" only makes the driver log its BitBlt statistics.
  * "gdibench trap" provokes a PGRAPH trap and times the recovery (IRQ path).
+ * "gdibench soak N" draws a random mix of everything for N minutes with the
+ * cursor visible, runs the check every minute and switches the mode every
+ * ten minutes (D4 "hours of use").
  * "gdibench matrix" runs the check in every 8, 16 and 32 bpp mode the
  * driver offers (EnumDisplaySettings), switching live with
  * ChangeDisplaySettings, and returns to the starting mode.
@@ -336,6 +339,104 @@ static void run_check(void)
     GlobalFree(result[1]);
 }
 
+/* ----------------------------------------------------------------- soak */
+
+static DWORD rnd_state = 12345;
+static DWORD rnd(DWORD n)
+{
+    rnd_state = rnd_state * 1103515245ul + 12345ul;
+    return (rnd_state >> 8) % n;
+}
+
+static void soak_one(void)
+{
+    static const DWORD rops[] = { SRCCOPY, SRCINVERT, SRCAND, SRCPAINT, NOTSRCCOPY, MERGEPAINT, 0xB8074A };
+    int x = (int)rnd(W), y = (int)rnd(H), w = 1 + (int)rnd(W / 2), h = 1 + (int)rnd(H / 2);
+    HBRUSH b = NULL, old = NULL;
+    DWORD k = rnd(100);
+    if (x + w > W) w = W - x;
+    if (y + h > H) h = H - y;
+    if (k < 70) {                       /* brushes for the PatBlt kinds */
+        DWORD bk = rnd(4);
+        b = make_brush(bk == 0 ? B_SOLID : bk == 1 ? B_HATCH : bk == 2 ? B_MONO : B_COLOR);
+        old = (HBRUSH)SelectObject(dc, b);
+        SetBrushOrgEx(dc, (int)rnd(8), (int)rnd(8), NULL);
+    }
+    if (k < 35)       PatBlt(dc, x, y, w, h, PATCOPY);
+    else if (k < 50)  PatBlt(dc, x, y, w, h, PATINVERT);
+    else if (k < 55)  PatBlt(dc, x, y, w, h, DSTINVERT);
+    else if (k < 70)  BitBlt(dc, x, y, w, h, dc, (int)rnd(W - w + 1), (int)rnd(H - h + 1), rops[rnd(7)]);
+    else if (k < 85)  { SetBkMode(dc, rnd(2) ? OPAQUE : TRANSPARENT); TextOutA(dc, x, y, text60, 1 + (int)rnd(59)); }
+    else if (k < 95)  BitBlt(dc, x, y, w < 256 ? w : 256, h < 256 ? h : 256, mem, 0, 0, SRCCOPY);
+    else              BitBlt(dc, (int)rnd(W - w + 1), (int)rnd(H - h + 1), w, h, dc, x, y, SRCCOPY);
+    if (b) {
+        SelectObject(dc, old);
+        DeleteObject(b);
+    }
+}
+
+static void soak(HWND wnd, int minutes)
+{
+    char buf[256];
+    DWORD t0 = GetTickCount(), last_check = t0, ops = 0;
+    int checks = 0, bad = 0, switches = 0;
+    DEVMODEA start, dm;
+    ShowCursor(TRUE);
+    ZeroMemory(&start, sizeof start);
+    start.dmSize = sizeof start;
+    EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &start);
+    wsprintfA(buf, "gdisoak: %d minutes at %dx%dx%d\r\n", minutes, W, H, BPP);
+    e9(buf);
+    while (GetTickCount() - t0 < (DWORD)minutes * 60000ul) {
+        int i;
+        for (i = 0; i < 500; i++) soak_one();
+        ops += 500;
+        pump(10);
+        if (GetTickCount() - last_check >= 60000ul) {
+            DWORD m = (GetTickCount() - t0) / 60000ul;
+            last_check = GetTickCount();
+            run_check();
+            checks++;
+            if (check_bad_cases) bad++;
+            wsprintfA(buf, "gdisoak: minute %lu, %lu operations, check %d: %d on the GPU, %d mismatched (%d checks, %d bad, %d mode switches)\r\n",
+                      m, ops, checks, check_gpu_cases, check_bad_cases, checks, bad, switches);
+            e9(buf);
+            ExtEscape(dc, NV50_ESC_LOG, 0, NULL, 0, NULL);
+            if (m % 10 == 0) {          /* a live mode switch and back */
+                DWORD n, k = 0, want = (DWORD)(switches * 4 + 1) % 15;   /* the want-th mode of 8 bpp and up */
+                DEVMODEA pick = start;
+                for (n = 0; ; n++) {
+                    ZeroMemory(&dm, sizeof dm);
+                    dm.dmSize = sizeof dm;
+                    if (!EnumDisplaySettingsA(NULL, n, &dm)) break;
+                    if (dm.dmBitsPerPel < 8) continue;
+                    if (k++ == want) { pick = dm; break; }
+                }
+                dm = pick;
+                dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+                ReleaseDC(wnd, dc);
+                ChangeDisplaySettingsA(&dm, 0);
+                pump(2000);
+                start.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+                ChangeDisplaySettingsA(&start, 0);
+                W = GetSystemMetrics(SM_CXSCREEN);
+                H = GetSystemMetrics(SM_CYSCREEN);
+                SetWindowPos(wnd, HWND_TOPMOST, 0, 0, W, H, SWP_SHOWWINDOW);
+                pump(1500);
+                dc = GetDC(wnd);
+                SelectObject(dc, GetStockObject(ANSI_VAR_FONT));
+                switches++;
+                wsprintfA(buf, "gdisoak: switched to %lux%lux%lu and back\r\n", dm.dmPelsWidth, dm.dmPelsHeight,
+                          dm.dmBitsPerPel);
+                e9(buf);
+            }
+        }
+    }
+    wsprintfA(buf, "gdisoak: done, %d minutes, %lu operations, %d checks, %d bad, %d mode switches\r\n", minutes, ops,
+              checks, bad, switches);
+    e9(buf);
+}
+
 /* Every mode of 8 bpp and up: switch, cover the screen, check, next. */
 static void run_matrix(HWND wnd)
 {
@@ -426,6 +527,21 @@ void __stdcall start(void)
     {
         const char *cl = GetCommandLineA();
         int j;
+        for (j = 0; cl[j]; j++)         /* "gdibench soak N" */
+            if (cl[j] == 's' && cl[j + 1] == 'o' && cl[j + 2] == 'a' && cl[j + 3] == 'k')
+                break;
+        if (cl[j]) {
+            int minutes = 0, q = j + 4;
+            while (cl[q] == ' ') q++;
+            while (cl[q] >= '0' && cl[q] <= '9') minutes = minutes * 10 + (cl[q++] - '0');
+            if (minutes <= 0) minutes = 60;
+            if (was == 1 || was == 2) soak(wnd, minutes);
+            else e9("gdisoak: needs nv50.drv\r\n");
+            e9("gdibench: done\r\n");
+            ReleaseDC(wnd, dc);
+            DestroyWindow(wnd);
+            ExitProcess(0);
+        }
         for (j = 0; cl[j]; j++)         /* "gdibench trap": provoke a PGRAPH trap, time the recovery */
             if (cl[j] == 't' && cl[j + 1] == 'r' && cl[j + 2] == 'a' && cl[j + 3] == 'p')
                 break;

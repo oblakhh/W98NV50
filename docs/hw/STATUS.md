@@ -543,4 +543,15 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   on, 9.8 ms in all (mostly the serial log). Before, the same kind of trap
   stalled PGRAPH until the driver's 2 s wait gave up. gdibench check right
   after: 0 pixels off.
+- 2026-11-02, **D4 soak, 60 minutes, clean.** `gdibench soak 60` at
+  1024x768x32 with the cursor visible and moved by the host the whole time
+  (QEMU mouse_move every 0.15 s): 2,866,000 random GDI operations (fills of
+  every size with solid, hatched, mono and colour brushes, PATINVERT,
+  DSTINVERT, screen-to-screen BitBlt with seven ROPs, transparent and
+  opaque text, memory->screen); the GPU drew 1,086,673 fills and 564,015
+  copies (207,345 of them waited for the cursor), 0 slow waits, 0 cursor
+  waits cut short; 59 pixel checks against the DIB engine, 0 bad; 5 live
+  mode switches and back (800x600x8, 640x480x16, 1600x1200x16,
+  1280x1024x32, 1024x768x8), self-test passing in each; nothing on COM1;
+  the desktop right on the monitor afterwards.
 

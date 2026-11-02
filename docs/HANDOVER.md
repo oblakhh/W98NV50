@@ -21,22 +21,29 @@ Phases 0 and 1 passed (`docs/hw/STATUS.md`); phase 2 is under way on the
   our build); our own `nv50core.vxd` (V1: loads, maps the card, GET_INFO;
   V2: engines, channels, BOs, fences); **first milestone reached: our 2D
   fills and blit on the VBEMP desktop** (`tools/win98/nvblit`).
-- **nv50.drv runs an accelerated desktop** (D1 done, D2 done, D3 well
-  along) on our VxD (loaded at boot as the minivdd, PM API id 0x4E35):
-  VBE through DPMI, its own GDI channel (accel.c, pushbuf/pb.c linked
-  16-bit). On the GPU, asynchronously: every BitBlt ROP3 with the screen
-  or no source, every brush but transparent hatches, SaveScreenBitmap
-  through off-screen VRAM. `tools/win98/gdibench` measures it (fills x5
-  to x60, scrolling x2800, PATINVERT x500) and `gdibench check` compares
-  25 cases with the DIB engine pixel by pixel (0 off at 8/16/32 bpp,
-  1024x768 and 1600x1200). Dev loop without reinstalling: SETUP.md "Dev
-  loop". Snapshot `nv50-d1` predates all of D2/D3 (not updated: the VM
-  ran without a clean power-off since).
-- **Next:** the rest of D3: text (ExtTextOut, mono glyph expansion),
-  memory<->screen blits (CPU reads of VRAM run at about 3 MB/s), then D4;
-  the windowed DOS box's stale text after full screen (mini-VDD);
-  IRQ via VPICD; the BAR3 VBE-alias question (docs/hw/questions.md).
-  Pitfalls of 16-bit code that drives the GPU: docs/toolchain.md.
+- **nv50.drv runs an accelerated desktop** (D1-D3 done, D4 under way) on
+  our VxD (loaded at boot as the minivdd, PM API id 0x4E35): VBE through
+  DPMI, its own GDI channel (accel.c, pushbuf/pb.c linked 16-bit). On the
+  GPU, asynchronously, with REF_CNT fences: every BitBlt ROP3 with the
+  screen or no source, every brush but transparent hatches, pure fills of
+  12288 pixels and more (smaller ones are faster on the CPU),
+  SaveScreenBitmap through off-screen VRAM. The VxD maps BAR1
+  write-combining through PAT (MTRR.VXD refuses on AMD), so the CPU path
+  (text, small fills, memory->screen) is 10-29x faster than uncached, and
+  takes the card's IRQ through VPICD, so PGRAPH traps are decoded and
+  acknowledged when they happen. Checked by `tools/win98/gdibench`
+  (README there): `check` and `matrix` show 0 pixels off against the DIB
+  engine in all 15 modes (640x480..1600x1200 at 8/16/32 bpp); DOS box
+  round trips with the mouse moving pass. Dev loop without reinstalling:
+  SETUP.md "Dev loop". Snapshot `nv50-d1` predates all of D2-D4.
+- **Next:** the Phase 2 gate (owner sign-off, STATUS.md): a 60-minute
+  `gdibench soak` with the mouse moving ran clean (2.9 million operations,
+  59 checks, 5 mode switches); a longer unattended soak is one command. Open: the windowed DOS box shows stale text
+  after full screen (also in D1): our VxD registers no mini-VDD functions
+  with VDD (vmdisp9x's vxd_vdd.c registers REGISTER_DISPLAY_DRIVER,
+  GET_CHIP_ID, CHECK_SCREEN_SWITCH_OK, the VESA save/restore calls...);
+  the BAR3 VBE-alias question (docs/hw/questions.md). Pitfalls of 16-bit
+  code that drives the GPU, interrupt time included: docs/toolchain.md.
 - **Upstream bugs** we find go to `issues/` (gitignored) for the owner.
 
 Sections 1-6 below describe the state at the original handover and the
