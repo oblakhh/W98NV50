@@ -32,6 +32,13 @@
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
 . "$(dirname "$0")/vm.conf"
+# One VM at a time: a second QEMU fails on the passed-through card, but
+# only after it has replaced the monitor socket $MON, which cuts the
+# running VM off from vmctl.py (2026-11-02).
+if pid=$(pgrep -f "qemu-system.*file=$DISK" | head -1) && [ -n "$pid" ]; then
+  echo "run-win98.sh: a VM is already running on $DISK (pid $pid); stop it first" >&2
+  exit 1
+fi
 mkdir -p "$DEPLOY"
 SMB=""
 if command -v smbd > /dev/null || [ -x /usr/sbin/smbd ]; then SMB=",smb=$DEPLOY"
