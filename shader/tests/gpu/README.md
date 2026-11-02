@@ -36,4 +36,8 @@ Each step is done when its check passes on the card and the result is in
 | S5 | Phase 4 exit | STATUS.md gate, owner sign-off |
 
 Progress: **S0 done 2026-11-02** (`build/shader-gpu smoke`: the triangle at
-BGRA8 and RGBA32F, 0 wrong pixels; STATUS.md).
+BGRA8 and RGBA32F, 0 wrong pixels; STATUS.md). **S1 and S2 2026-11-02**
+(`build/shader-gpu fixtures`): all 75 pixel fixtures without textures or
+depth output and all 38 vertex fixtures match the interpreter, and all 113
+equal the simulator bit for bit. Open from S1: the 5 fixtures that write
+depth (a zeta buffer, block-linear, comes with S3's tiled layouts).

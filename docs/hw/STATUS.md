@@ -800,3 +800,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - window coordinates work with VIEWPORT_TRANSFORM_EN 0;
   - the push buffer's ROP fence (QUERY_GET CROP) makes the target
     readable through BAR1.
+- 2026-11-02, **Phase 4 S1 and S2: 113 shader fixture programs run on the
+  card, all identical to the simulator** (`build/shader-gpu fixtures`,
+  shader/tests/gpu/fixtures_gpu.c, the fixture harness with a GPU hook).
+  - Pixel programs (S1): a vertex program built as IR feeds every input
+    of the program under test from a vertex constant. All 75 fixtures
+    without textures or depth output match the interpreter, and every
+    covered pixel of the 8x8 target is identical.
+  - Vertex programs (S2): one point; the result map takes the position
+    from the constant entries (0x41 0x41 0x40 0x41), and routes the
+    program's o[] words, 4 per draw, into a pass-through pixel program.
+    All 38 fixtures match, among them relative addressing through a0,
+    lit/expp/logp, skinning, uninitialised temps, fog and point size.
+  - Bit for bit, all 113 card results equal envytools' FP/SFU models in
+    our ISA simulator (HAL mode, w = 1). So the simulator's arithmetic
+    and its decode of these programs hold on silicon.
+  - Not yet run: 42 texture fixtures (S3) and 5 that write depth (need a
+    zeta buffer). Our backend has one colour output only ("more than one
+    colour output" for MRT).

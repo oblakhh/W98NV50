@@ -1,11 +1,13 @@
 /*
  * run_gpu.c - the shader tests on the GTS 250 (README.md, phase 4).
  *
- *   build/shader-gpu smoke      S0: a triangle from a compiled vs/ps pair
+ *   build/shader-gpu smoke             S0: a triangle from a compiled vs/ps pair
+ *   build/shader-gpu fixtures [name]   S1..: the shader fixtures on the card
  *
  * Needs the card bound to vfio-pci and the Win98 VM off (make hw-test).
  */
 #include "gpu3d.h"
+#include "fixtures_gpu.h"
 #include "d3dasm.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
@@ -148,7 +150,7 @@ int main(int argc, char **argv)
 {
     int r;
     if (argc < 2) {
-        fprintf(stderr, "usage: shader-gpu smoke\n");
+        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -158,6 +160,13 @@ int main(int argc, char **argv)
     }
     if (bringup_init(&core)) r = 1;
     else if (!strcmp(argv[1], "smoke")) r = smoke();
+    else if (!strcmp(argv[1], "fixtures")) {
+        struct gpu3d g;
+        if ((r = gpu3d_open(&g, &core)) == 0) {
+            r = gpu_fixtures(&g, argc - 1, argv + 1);
+            gpu3d_close(&g);
+        }
+    }
     else {
         fprintf(stderr, "unknown command %s\n", argv[1]);
         r = 2;

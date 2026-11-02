@@ -56,7 +56,7 @@ SIMGPU_TESTS := $(patsubst tools/simgpu/tests/%.c,$(BUILD)/tools/simgpu/tests/%,
 NV50TOOL     := $(BUILD)/nv50tool
 NV50TOOL_SRC := $(wildcard tools/linux/*.c)
 SHADER_GPU     := $(BUILD)/shader-gpu
-SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/gen/d3dasm.c
+SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/gen/d3dasm.c $(wildcard shader/backend/nv50/sim/*.c)
 
 CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/tests/test_*.c))
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
@@ -103,9 +103,9 @@ $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 
 # Phase 4: the shader tests on the card (shader/tests/gpu/README.md). Built
 # with everything else, run only by hw-test (needs the card on vfio-pci).
-$(SHADER_GPU): $(SHADER_GPU_SRC) $(wildcard shader/tests/gpu/*.h) tools/linux/bringup.h tools/gen/d3dasm.h $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
+$(SHADER_GPU): $(SHADER_GPU_SRC) $(wildcard shader/tests/gpu/*.h) tools/linux/bringup.h tools/gen/d3dasm.h shader/tests/test_fixtures.c $(wildcard shader/backend/nv50/sim/*.h) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) -Itools/linux -Itools/gen $(SHADER_GPU_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
+	$(CC) $(CFLAGS) $(INC) -Itools/linux -Itools/gen -Ishader/tests $(SHADER_GPU_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
 
 # Tests link the libraries; test files are self-contained and print "ok" or fail non-zero.
 # Core tests run the MMIO-function build of the core over the fake OS layer.
