@@ -1,0 +1,63 @@
+/*
+ * gpu3d.h - a minimal NV84_3D (class 0x8297) driver for running our
+ * compiled shader programs on the GTS 250 from Linux (shader/tests/gpu,
+ * phase 4). It sits on the core and nv50tool's channel helpers
+ * (tools/linux/bringup.c): one channel, VRAM buffers for code, constants
+ * and render targets, programs and linkage from sh_nv50_info /
+ * sh_nv50_link, immediate-mode draws in screen space, and the push
+ * buffer's fence (3D QUERY_GET from the colour ROP) before read-back.
+ *
+ * Method sequences follow Mesa's nv50 driver (cited in gpu3d.c); what
+ * Mesa does not show directly is marked INFERRED there and is what the
+ * S0 check (README.md) has to confirm on the card.
+ */
+#ifndef NV50_GPU3D_H
+#define NV50_GPU3D_H
+
+#include "nv50core/core.h"
+#include "bringup.h"
+#include "shader.h"
+
+#define GPU3D_MAX_RT     4
+#define GPU3D_MAX_ATTR   16
+
+struct gpu3d {
+    struct nv50_core *core;
+    struct bringup_chan bc;
+    struct nv50_bo *code;               /* VP segment at +0, FP segment at +GPU3D_FP_SEG */
+    struct nv50_bo *cb;                 /* constant buffers, 64 KiB each (GPU3D_CB_*) */
+    struct nv50_bo *tls, *stack;
+    struct nv50_bo *rt[GPU3D_MAX_RT];
+    u32 nrt, w, h, pitch, format, bpp;  /* render targets: pitch-linear, all alike */
+    u32 draws;
+};
+
+int  gpu3d_open(struct gpu3d *g, struct nv50_core *c);
+void gpu3d_close(struct gpu3d *g);
+
+/* n pitch-linear render targets of w x h in format (NV_G80_SURFACE_FORMAT_*)
+ * with bpp bytes per pixel; replaces the previous ones. */
+int  gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp);
+void gpu3d_clear(struct gpu3d *g, const float rgba[4]);
+
+/* Code upload (CPU through BAR1) and every per-program and linkage method. */
+int  gpu3d_programs(struct gpu3d *g, const struct sh_program *vp, const struct sh_program *fp,
+                    const struct sh_nv50_linkage *lk);
+
+/* c-space `space` (SH_NV50_CB_USER / SH_NV50_CB_AUX) of the vertex or
+ * fragment program: bound with size round_up(nvec4 * 16, 256), the padding
+ * zeroed, data written in-band (CB_ADDR / CB_DATA). */
+void gpu3d_constants(struct gpu3d *g, int fragment, u32 space, const float (*v)[4], u32 nvec4);
+
+/* Immediate-mode draw: prim is NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_*; each
+ * vertex gives attributes 0..nattr-1 (4 floats each); positions are in
+ * window pixels (the viewport transform is off). */
+struct gpu3d_vertex { float a[GPU3D_MAX_ATTR][4]; };
+void gpu3d_draw(struct gpu3d *g, u32 prim, const struct gpu3d_vertex *v, u32 nv, u32 nattr);
+void gpu3d_point_size(struct gpu3d *g, float size);
+
+/* Fence after rendering and wait; 0 = the render targets can be read. */
+int  gpu3d_finish(struct gpu3d *g, u32 timeout_ms);
+const void *gpu3d_pixel(const struct gpu3d *g, u32 rt, u32 x, u32 y);
+
+#endif

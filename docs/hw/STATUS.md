@@ -785,3 +785,18 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   idle monitor power-off reached nv50.drv as SwitchToBgnd (black screen,
   backlight on), and a key press brought the desktop back (SwitchToFgnd,
   mode set, self-test ok, repaint).
+- 2026-11-02, **Phase 4 S0: the 3D engine runs programs from our compiler**
+  (`build/shader-gpu smoke`, shader/tests/gpu). A vs_1_1 (`mov oPos, v0`,
+  `mov oD0, v1`) and a ps_1_1 (`mov r0, v0`), compiled by our backend and
+  linked by `sh_nv50_link`, draw a constant-red triangle in window pixels
+  on a 64x64 pitch-linear target cleared to blue: 990 pixels inside red,
+  2676 outside blue, 0 wrong, at BGRA8 and at RGBA32F (exact floats). This
+  confirms on the card what Mesa's sources only implied:
+  - a vertex is emitted when immediate-mode attribute 0 is written last
+    (VTX_ATTR_4F, every attribute CONST and unfetched);
+  - code written by the CPU through BAR1 runs after a BAR flush and
+    CODE_CB_FLUSH;
+  - a linear render target works (RT_HORIZ LAYOUT_PITCH | pitch);
+  - window coordinates work with VIEWPORT_TRANSFORM_EN 0;
+  - the push buffer's ROP fence (QUERY_GET CROP) makes the target
+    readable through BAR1.

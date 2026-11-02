@@ -1,0 +1,39 @@
+# shader/tests/gpu — the shader tests on the GTS 250 (phase 4)
+
+Phase 4's exit criterion (DESIGN.md): every shader test matches the CPU
+interpreter, run on the card. So far the backend has only been checked
+against the ISA simulator (`backend/nv50/sim`), which decodes with
+envytools' tables and computes with envytools' bit-exact FP/SFU models,
+but makes explicit ASSUMPTIONs where the references are silent
+(`backend/nv50/README.md`). This directory runs the same programs on the
+3D engine and reads the results back.
+
+- `gpu3d.c`, `gpu3d.h`: a small 3D-engine driver over the core on Linux
+  (nv50tool's VFIO path, `tools/linux/bringup.c` channel helpers):
+  buffers for code, constants, render targets, textures; program and
+  linkage state from `sh_nv50_info` / `sh_nv50_link`; immediate-mode draws;
+  a fence the 3D engine releases after rendering; read-back through BAR1.
+- `run_gpu.c` (built as `build/shader-gpu`, not one of the `test_*`
+  programs `make test` runs): the fixture harness (`test_fixtures.c`) with a GPU
+  hook, like `test_nv50_fixtures.c` does for the simulator. Runs only under
+  `make hw-test` (the card bound to vfio-pci, the Win98 VM off).
+
+The method sequences follow Mesa's nv50 driver (`nv50_screen_init_hwctx`,
+the state validators, the 3D blitter), cited per step in `gpu3d.c`.
+
+## Plan
+
+Each step is done when its check passes on the card and the result is in
+`docs/hw/STATUS.md`.
+
+| Step | What | Done when |
+| --- | --- | --- |
+| S0 | 3D engine on the card: the rest of the 3D context init, a pitch-linear render target, VP and FP code upload, constant buffers, immediate-mode triangle, fence after rendering, read-back | a triangle drawn with a vs_1_1 / ps_1_1 pair compiled by our backend reads back exactly (colour inside, clear colour outside), at BGRA8 and RGBA32F |
+| S1 | Pixel programs: every ps fixture without textures. A generated vertex program outputs the fixture's inputs as constants (w = 1, so interpolation keeps them exact); the program under test writes oC0..oC3 to RGBA32F targets; a discarded pixel keeps the clear value | every such fixture matches the interpreter within the backend tolerance, or differs only in a documented hardware behaviour (HWDIFF) that the simulator reproduces |
+| S2 | Vertex programs: every vs fixture. One point; `VP_RESULT_MAP` takes HPOS from the constant map values (0x40 / 0x41), so the point lands at a known pixel whatever the program computes, and routes all o[] words into a generated pass-through pixel program (flat inputs, MRT outputs), several draws if needed | as S1, for the vs fixtures |
+| S3 | Textures: TIC/TSC, 2D textures (pitch-linear), then cube and volume maps (block-linear layout) | the texture fixtures (ps_1_x tex*, projected and cube lookups, texkill, bem) match |
+| S4 | The rest: fixed-function programs (`test_ff_nv50`), `test_nv50` unit programs, and one micro-test per simulator ASSUMPTION (exit on a skipped instruction, `ld c[]` beyond the bound, cube major-axis pre-division, MUL_ZERO_WINS in mul and mad) | every ASSUMPTION is confirmed or corrected in the simulator and the README, and the suites pass on the card |
+| S5 | Phase 4 exit | STATUS.md gate, owner sign-off |
+
+Progress: **S0 done 2026-11-02** (`build/shader-gpu smoke`: the triangle at
+BGRA8 and RGBA32F, 0 wrong pixels; STATUS.md).

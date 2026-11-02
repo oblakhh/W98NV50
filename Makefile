@@ -55,6 +55,8 @@ SIMGPU_TESTS := $(patsubst tools/simgpu/tests/%.c,$(BUILD)/tools/simgpu/tests/%,
 # ---------------------------------------------------------------- tools and tests
 NV50TOOL     := $(BUILD)/nv50tool
 NV50TOOL_SRC := $(wildcard tools/linux/*.c)
+SHADER_GPU     := $(BUILD)/shader-gpu
+SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/gen/d3dasm.c
 
 CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/tests/test_*.c))
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
@@ -62,7 +64,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 
 .PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -98,6 +100,12 @@ $(SIMGPU_LIB): $(SIMGPU_OBJ)
 $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $(NV50TOOL_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -o $@
+
+# Phase 4: the shader tests on the card (shader/tests/gpu/README.md). Built
+# with everything else, run only by hw-test (needs the card on vfio-pci).
+$(SHADER_GPU): $(SHADER_GPU_SRC) $(wildcard shader/tests/gpu/*.h) tools/linux/bringup.h tools/gen/d3dasm.h $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Itools/linux -Itools/gen $(SHADER_GPU_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
 
 # Tests link the libraries; test files are self-contained and print "ok" or fail non-zero.
 # Core tests run the MMIO-function build of the core over the fake OS layer.
@@ -165,8 +173,8 @@ mingw-check:
 	    --deny tools/win98/exports/denylist-provisional.txt \
 	    $$(ls $(WIN98_EXPORTS)/*.txt >/dev/null 2>&1 && echo --exports $(WIN98_EXPORTS))
 
-hw-test: $(NV50TOOL)
-	@tools/linux/hw-test.sh $(NV50TOOL)
+hw-test: $(NV50TOOL) $(SHADER_GPU)
+	@tools/linux/hw-test.sh $(NV50TOOL) $(SHADER_GPU)
 
 # hal32/ddi headers against the reference DDI headers in ref/ (MinGW i686)
 ddi-check:
