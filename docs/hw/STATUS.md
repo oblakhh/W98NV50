@@ -564,4 +564,17 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   4096) and a 32x32 pattern written there read back through GDI, 121 of
   121 sample pixels right. Sequence and runtime details:
   docs/ddi/handoff.md.
+- 2026-11-02, **Phase 3 H1: offscreen surfaces in video memory.** nv50hal
+  allocates each offscreen surface as a VRAM buffer object of
+  nv50core.vxd (pitch-linear, BAR1-mapped, pitch a multiple of 64);
+  `ddtest`, 26 checks, 0 failures: surfaces of 300x200 at 8/16/32 bpp,
+  1x1 and 2048x2048x32 (16 MB, needs DDCAPS2_WIDESURFACES) written and
+  read back through Lock byte for byte; GetAvailableVidMem 240 MB, 64
+  surfaces of 256 KB allocated and released without a leak; a surface
+  blitted to the primary by DirectDraw's emulation and read back by GDI;
+  exclusive full screen at 640x480x8/16/32 and back to 1024x768x32
+  through SetDisplayMode, with nv50.drv telling DirectDraw each new mode
+  (SetInfo reset from Enable, no DDCREATEDRIVEROBJECT arrives), the
+  primary's pitch and format right and a blitted surface byte-exact in
+  each. Details: docs/ddi/handoff.md.
 

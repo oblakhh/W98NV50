@@ -134,8 +134,9 @@ static BOOL dd_block(void)
     return TRUE;
 }
 
-/* DDCREATEDRIVEROBJECT: the current mode into DDHALINFO, then SetInfo. */
-static BOOL dd_create_driver_object(void)
+/* DDCREATEDRIVEROBJECT, and Enable after a mode change (reset): the
+ * current mode into DDHALINFO, then SetInfo. */
+static BOOL dd_create_driver_object(BOOL reset)
 {
     NV50DD_VMIHEAD FAR *vmi;
     BOOL ok;
@@ -151,10 +152,17 @@ static BOOL dd_create_driver_object(void)
     vmi->lDisplayPitch = wScreenPitchBytes;
     pixel_format(wBpp, &vmi->ddpfDisplay);
     *(DWORD FAR *)MK_FP(blk_sel, (WORD)blk->halModeIndexOff) = blk->curIndex;
-    ok = lpSetInfo(MK_FP(blk_sel, (WORD)blk->halInfoOff), FALSE);
-    dbg_printf("dd: SetInfo(%x:%x) for %ux%ux%u (mode %u): %s\n", blk_sel, (WORD)blk->halInfoOff, wScreenX, wScreenY,
-               wBpp, (WORD)blk->curIndex, ok ? "ok" : "refused");
+    ok = lpSetInfo(MK_FP(blk_sel, (WORD)blk->halInfoOff), reset);
+    dbg_printf("dd: SetInfo(%x:%x, reset %u) for %ux%ux%u (mode %u): %s\n", blk_sel, (WORD)blk->halInfoOff, reset,
+               wScreenX, wScreenY, wBpp, (WORD)blk->curIndex, ok ? "ok" : "refused");
     return ok;
+}
+
+/* Enable has set a mode: DirectDraw, once it has our HAL, hears of it
+ * only through SetInfo with reset (vmdisp9x does the same). */
+void dd_mode_changed(void)
+{
+    if (blk && blk->halReady && lpSetInfo) dd_create_driver_object(TRUE);
 }
 
 /* Control(DCICOMMAND); -1 = not ours. */
@@ -197,7 +205,7 @@ LONG dd_command(LPVOID lpInput, LPVOID lpOutput)
         return 1;
     }
     case DDCREATEDRIVEROBJECT:
-        if (!dd_create_driver_object()) return 0;
+        if (!dd_create_driver_object(FALSE)) return 0;
         if (lpOutput) *(DWORD FAR *)lpOutput = blk->halInstance;
         return 1;
     }

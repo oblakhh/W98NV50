@@ -289,7 +289,9 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
         if( accel_init() )
             accel_selftest();
 
-        /* DDCreateDriverObject (the DirectDraw hand-off) returns in phase 3. */
+        /* DirectDraw learns the new mode from us: it sends no
+         * DDCREATEDRIVEROBJECT after a mode change (docs/ddi/handoff.md). */
+        dd_mode_changed();
         wEnabled = 1;
         
         return( 1 );

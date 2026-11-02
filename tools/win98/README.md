@@ -21,8 +21,12 @@
   Copy `build/win98/gdibench/gdibench.exe` to the transfer disk (`D:\BENCH`)
   and restart the guest (SETUP.md "Dev loop") before running it.
 - `ddtest/` — checks of nv50hal.dll, the DirectDraw HAL (hal32/README.md);
-  output to port 0xE9. H0: DirectDrawCreate, the driver and HEL caps, a
-  pattern written into the primary through Lock and read back with GDI.
+  one line per check to port 0xE9, failures say FAIL, the last line counts
+  them. H0: DirectDrawCreate, caps, the primary written through Lock and
+  read back with GDI. H1: video-memory surfaces at 8/16/32 bpp written and
+  read back, a 64-surface leak check, a 16 MB surface, a blit to the
+  primary. Then exclusive full screen at 640x480x8/16/32 (switches the
+  mode; `ddtest desktop` skips this part).
 
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).

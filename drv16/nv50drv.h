@@ -75,6 +75,7 @@ DWORD accel_ctrl_flat(void);            /* GDI channel control area, flat; 0 wit
 
 /* dd.c: the DirectDraw hand-off (Control DCICOMMAND); -1 = not ours */
 LONG dd_command(LPVOID lpInput, LPVOID lpOutput);
+void dd_mode_changed(void);             /* Enable: a mode was set, tell DirectDraw (SetInfo reset) */
 /* The three accel_cursor_* run at interrupt time: they never call the VxD
  * and change no 32-bit register state (pb.h PB_RD32). */
 /* Private escape: input one WORD as for accel_enable; returns 1 + the

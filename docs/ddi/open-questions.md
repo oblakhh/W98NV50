@@ -27,7 +27,9 @@ Windows SDK `d3dhal.h`/`ddrawi.h` text, see `hal32/ddi/SOURCES.md`).
    `GETD3DCAPS8` (for d3d8.dll applications under the 9.0c runtime) or only
    `GETD3DCAPS9`? Are `GETEXTENDEDMODECOUNT`, `GETADAPTERGROUP`,
    `GETMULTISAMPLEQUALITYLEVELS` and `DEFER_AGP_FREES` ever sent on 9x?
-4. **GetDriverInfo order and refusals.** Order of GUID queries on 9x and
+4. **GetDriverInfo order and refusals.** (Order of the declined GUIDs
+   recorded 2026-11-02 in `handoff.md`; declining all but the
+   miscellaneous callbacks leaves a working DirectDraw object.) Order of GUID queries on 9x and
    the runtime's reaction to `DDHAL_DRIVER_NOTHANDLED` versus `HANDLED` +
    `DDERR_CURRENTLYNOTAVAIL` (vmhal9x answers unknown GDI2 types with the
    latter).

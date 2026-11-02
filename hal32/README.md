@@ -28,7 +28,7 @@ result is in `docs/hw/STATUS.md`.
 | H5 | Phase 3 exit (DESIGN.md): the DX7 SDK DirectDraw samples of `tests/sdk/README.md` and one DirectDraw game | STATUS.md gate, owner sign-off |
 
 Progress: **H0 done 2026-11-02** (`docs/hw/STATUS.md`, sequence in
-`docs/ddi/handoff.md`).
+`docs/ddi/handoff.md`). **H1 done 2026-11-02** (ddtest, 26 checks).
 
 Design decisions taken for H0 (2026-11-02):
 
@@ -47,3 +47,27 @@ Design decisions taken for H0 (2026-11-02):
 - vmdisp9x's dddrv.c (16-bit) and vmhal9x's vmhal9x.c/ddraw.c (32-bit)
   are the reference for the sequence; nothing is copied (owner decision
   2026-11-01 for the 16-bit headers applies to the hand-off code too).
+
+Design decisions taken for H1 (2026-11-02):
+
+- Surfaces are driver-allocated as DESIGN.md says, not carved by the
+  runtime from heaps in `vmiData` (vmhal9x's way, `DDHAL_PLEASEALLOC_*`):
+  CreateSurface allocates a VRAM buffer object per offscreen surface
+  (`BO_ALLOC`, pitch-linear, `CPU_MAP`), sets `fpVidMem` to its BAR1
+  address and `lPitch` (a multiple of 64, as the 2D engine needs), and
+  keeps the BO handle and GPU address in a record that
+  `DDRAWI_DDRAWSURFACE_GBL.dwReserved1` points to. DestroySurface frees
+  it. The primary and anything H1 does not place yet (flip chains,
+  overlays, textures, Z buffers, execute buffers) stay with the runtime.
+- GetAvailableVidMem: no heaps, so the runtime asks GetDriverInfo
+  (`GUID_MiscellaneousCallbacks`, GetAvailDriverMemory). Total = the
+  Windows-facing VRAM total (256 MB cap) less the 16 MB window the
+  primary lives in; free = total less our surfaces.
+- The HAL's data is shared by all processes (sections shared), but a
+  DeviceIoControl handle belongs to one process: the HAL keeps one handle
+  on nv50core.vxd per process, in a table keyed by process id, opened on
+  first use and closed in DLL_PROCESS_DETACH. Buffer objects are global in
+  the VxD, so a surface may be freed from another process than the one
+  that made it (the runtime does this when a mode change loses surfaces).
+- Not yet: reclaiming the buffer objects of a process that dies without
+  DirectDraw's cleanup (the VxD records owner 0; `vxd/ioctl.c`).

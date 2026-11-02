@@ -45,3 +45,56 @@ nv50hal.dll is linked at 0xB0100000 with every section shared
 the shared block were visible to nv50.drv. Whether a private-arena base
 would fail has not been tried (open-questions.md 6: confirmed as
 sufficient, not as necessary).
+
+## Mode changes (2026-11-02, ddtest modes)
+
+A mode change through `IDirectDraw::SetDisplayMode` (and any other mode
+change) brings **no new DDCREATEDRIVEROBJECT**: the runtime kept
+describing the old mode (1024x768x32, pitch 4096) after nv50.drv had set
+640x480x8. The driver has to tell it: nv50.drv calls
+`SetInfo(DDHALINFO, reset = TRUE)` at the end of every successful
+Enable (`dd_mode_changed`, as vmdisp9x's enable.c does), after which the
+primary, the pitch and new surfaces were right at 640x480x8/16/32 and
+back at 1024x768x32. After each such SetInfo the runtime re-queries three
+GetDriverInfo GUIDs (D3DExtendedCaps, KernelCaps, DDMoreSurfaceCaps) and
+the classic DCI command 1.
+
+## GetDriverInfo queries (2026-11-02)
+
+With `DDHALINFO_GETDRIVERINFOSET`, right after the first SetInfo, the 9x
+runtime asked for, in this order (GUID: expected size), everything
+declined except GUID_MiscellaneousCallbacks, which nv50hal answers and
+does not log (its position in the order is therefore not recorded):
+CLSID_DirectDraw d7b70ee0-4340 (40; not a DDI GUID, presumably a probe
+for drivers that answer every GUID), Miscellaneous2Callbacks (24),
+VideoPortCallbacks (72), MotionCompCallbacks (48), ColorControlCallbacks
+(12), D3DCallbacks2 (28), D3DCallbacks3 (24), KernelCallbacks (16),
+ZPixelFormats (996), D3DExtendedCaps (116), KernelCaps (12),
+DDMoreSurfaceCaps (16). Declining all of them leaves a working
+DirectDraw object (no 3D).
+
+## Driver-allocated surfaces (2026-11-02, ddtest H1)
+
+With no heaps in `vmiData` (`dwNumHeaps` 0), the 9x runtime accepts a
+CreateSurface callback that sets `lpGbl->fpVidMem` (a BAR1 address of a
+VRAM buffer object) and `lPitch` itself and returns HANDLED/DD_OK:
+Lock hands out `fpVidMem`, the surface reports
+DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM (set by the HAL),
+DestroySurface is called on Release, and GetAvailableVidMem takes its
+numbers from GetAvailDriverMemory (GUID_MiscellaneousCallbacks).
+DirectDraw's own emulation blits from such surfaces to the primary.
+
+- Surfaces wider than the primary are refused by the runtime itself
+  (DDERR_INVALIDPARAMS, the driver is not called) unless the driver sets
+  `DDCAPS2_WIDESURFACES`; with it a 2048x2048x32 surface works at
+  1024x768.
+- `ddCaps.dwCaps2` as reported gains DDCAPS2_CANRENDERWINDOWED
+  (0x00080000), set by the runtime.
+- The emulation's Blt onto the primary goes through the driver's Lock
+  callback (one Lock per blit and per read-back, logged by nv50hal), so
+  the HAL's wait for the GDI channel's last fence orders CPU writes after
+  GDI's queued GPU drawing. A first ddtest run that blitted next to a
+  1x1 window failed at 640x480x32 because the desktop repainted the
+  region *after* the blit (a mode change makes Explorer repaint
+  asynchronously); with the window covering the screen and its messages
+  pumped, as a full-screen program does, every mode passed.
