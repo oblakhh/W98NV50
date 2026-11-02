@@ -25,5 +25,6 @@ be searched; numbers and layouts are interface facts, checked against:
 | `PG_SYS`, `PAGE*` flags, `HEAPZEROINIT` | — | yes | not exercised yet |
 | `_SelectorMapFlat` 0x006E | yes | yes | pm16test's 16:16 pointers resolve |
 | client register structure (EAX at 0x1C, EFlags at 0x2C, 0x48 bytes) | — | yes | PM API results reach the 16-bit caller |
+| VPICD (0003h) services 0001h Virtualize_IRQ, 0004h Phys_EOI, 0009h Physically_Unmask, 0011h Force_Default_Behavior; VPICD_IRQ_Descriptor layout, VPICD_OPT_CAN_SHARE 0x0002 | yes (service numbers) | yes (`vpicd.h`) | IRQ 11 virtualized, a provoked PGRAPH trap serviced |
 | MTRR.VXD id 004Ah, service 0 Get_Version, service 1 MTRRSetPhysicalCacheTypeRange (4 stdcall arguments, cache type 2 = framebuffer/WC) | yes (id, services 0 and 1, no names for 1) | yes (`mtrr.h`, `vxd_mtrr.c`) | Get_Version present; service 1 returns c00000bb (not supported) on the AMD host |
 | control messages 0x0F, 0x1D, 0x1E, 0x20, 0x21, 0x33 | — | yes (Set_Device_Focus, Create_Thread, Thread_Init, Thread_Not_Executeable, Destroy_Thread, Create_Process) | received |

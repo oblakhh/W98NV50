@@ -11,6 +11,7 @@
  * QueryPerformanceCounter.
  *
  * "gdibench stats" only makes the driver log its BitBlt statistics.
+ * "gdibench trap" provokes a PGRAPH trap and times the recovery (IRQ path).
  * "gdibench matrix" runs the check in every 8, 16 and 32 bpp mode the
  * driver offers (EnumDisplaySettings), switching live with
  * ChangeDisplaySettings, and returns to the starting mode.
@@ -31,6 +32,7 @@
 #define NV50_ESC_ACCEL 0x4E35   /* drv16/nv50drv.h */
 #define NV50_ESC_COUNT 0x4E36
 #define NV50_ESC_LOG   0x4E37
+#define NV50_ESC_TRAP  0x4E38
 
 static void e9(const char *s)
 {
@@ -424,6 +426,24 @@ void __stdcall start(void)
     {
         const char *cl = GetCommandLineA();
         int j;
+        for (j = 0; cl[j]; j++)         /* "gdibench trap": provoke a PGRAPH trap, time the recovery */
+            if (cl[j] == 't' && cl[j + 1] == 'r' && cl[j + 2] == 'a' && cl[j + 3] == 'p')
+                break;
+        if (cl[j]) {
+            LARGE_INTEGER a, b;
+            int r;
+            QueryPerformanceCounter(&a);
+            r = ExtEscape(dc, NV50_ESC_TRAP, 0, NULL, 0, NULL);
+            QueryPerformanceCounter(&b);
+            wsprintfA(buf, "gdibench: trap test: escape %d (2 = acceleration survived), %lu us\r\n", r,
+                      (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / freq.QuadPart));
+            e9(buf);
+            e9("gdibench: done\r\n");
+            ShowCursor(TRUE);
+            ReleaseDC(wnd, dc);
+            DestroyWindow(wnd);
+            ExitProcess(0);
+        }
         for (j = 0; cl[j]; j++)         /* "gdibench stats": only the driver's statistics */
             if (cl[j] == 's' && cl[j + 1] == 't' && cl[j + 2] == 'a' && cl[j + 3] == 't' && cl[j + 4] == 's')
                 break;

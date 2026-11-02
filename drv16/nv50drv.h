@@ -82,6 +82,10 @@ DWORD accel_count(void);
 /* Private escape: writes the BitBlt statistics to the debug log. */
 #define NV50_ESC_LOG        0x4E37
 void accel_log(void);
+/* Private escape: provoke a PGRAPH trap and wait past it (IRQ check);
+ * returns 2 if acceleration survived, 1 if not. */
+#define NV50_ESC_TRAP       0x4E38
+BOOL accel_trap_test(void);
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

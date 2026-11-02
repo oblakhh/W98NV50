@@ -641,6 +641,25 @@ fail:
     return 0;
 }
 
+/* Debug (escape NV50_ESC_TRAP): make PGRAPH trap on purpose with an
+ * invalid 2D OPERATION value (the enum ends at 6), then wait for the
+ * fence after it. With the VxD's IRQ the core decodes and acknowledges
+ * the trap at once and the wait ends; without it the wait runs into its
+ * 2 s and acceleration goes off. TRUE if acceleration is still on. */
+BOOL accel_trap_test(void)
+{
+    if (!ready) return FALSE;
+    accel_sync();
+    if (!pb_space(&gdi, 2)) return FALSE;
+    pb_method1(&gdi, NV50_SUBCH_2D, NV50_2D_OPERATION, 7);
+    st_op = 0x100;                      /* the next operation sets OPERATION again */
+    dbg_printf("accel: trap test: 2D OPERATION 7 sent\n");
+    if (!kick()) return FALSE;
+    accel_sync();
+    dbg_printf("accel: trap test: %s\n", broken ? "the wait failed, acceleration off" : "fence passed");
+    return !broken;
+}
+
 void accel_log(void)
 {
     log_counts();

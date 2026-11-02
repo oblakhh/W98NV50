@@ -531,4 +531,16 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     pitch to the DIB engine; the mode then passes like the others. A
     self-test failure now keeps only that mode in software (the next mode
     set retries), instead of switching acceleration off for good.
+- 2026-11-02, **GPU interrupts through VPICD.** nv50core.vxd virtualizes
+  the card's INTx (PCI 0x3C: IRQ 11 in the VM) with VPICD_Virtualize_IRQ,
+  shareable (vmdisp9x had given up on this, believing VDD owns every PCI
+  display IRQ; here VPICD accepted it). The hardware interrupt procedure
+  claims an interrupt only when PMC_INTR shows a source, lets the core's
+  nv50_intr decode and acknowledge it, then EOIs. Test (`gdibench trap`,
+  escape 0x4E38): an invalid 2D OPERATION value (7) makes PGRAPH trap;
+  COM1 shows `gr: DATA_ERROR 00000005 [INVALID_ENUM] ... class 502d mthd
+  02ac data 00000007`, the REF fence after it passes, acceleration stays
+  on, 9.8 ms in all (mostly the serial log). Before, the same kind of trap
+  stalled PGRAPH until the driver's 2 s wait gave up. gdibench check right
+  after: 0 pixels off.
 

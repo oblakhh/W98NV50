@@ -13,7 +13,7 @@
  *                       tried even when not asked for, since the core maps
  *                       only contiguous sysmem (bo.c).
  *   os_malloc/os_free   _HeapAllocate(HEAPZEROINIT) / _HeapFree
- *   os_irq_hook         not yet: returns -1, the core polls (intr.c)
+ *   os_irq_hook         VPICD, shared line (below); on refusal the core polls
  *   os_lock/os_unlock   pushfd; cli ... popfd with a nesting stack. Single
  *                       CPU (Win9x), and a VPICD handler runs with
  *                       interrupts off, so this is the whole lock.
@@ -319,6 +319,13 @@ static int bar_info(enum os_bar bar, u64 *phys, u64 *size)
     return 0;
 }
 
+/* IRQ state (os_irq_hook below); BAR0's mapping fills in irq_pmc_intr. */
+static os_irq_fn irq_fn;
+static void *irq_ctx;
+static u32 irq_handle, irq_line, irq_count, irq_result;
+static volatile u32 *irq_pmc_intr;              /* BAR0 + 0x100 (PMC_INTR_HOST) */
+static struct vpicd_irq_descriptor irq_vid;
+
 /* ------------------------------------------------------------ write-combining
  * The CPU writes into VRAM through BAR1 (the DIB engine, pushbuffers); kept
  * uncached that runs at about 100 MB/s (docs/hw/STATUS.md 2026-11-02).
@@ -451,6 +458,7 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
      * barrier and the uncached IB_PUT store drain the write-combining
      * buffers before each kick (Intel SDM 11.3.1). */
     if (bar == OS_BAR1_FB) bar_write_combine(lin, (u32)phys, (u32)size);
+    if (bar == OS_BAR0_MMIO) irq_pmc_intr = (volatile u32 *)(lin + 0x100u);   /* PMC_INTR_HOST */
     return 0;
 }
 
@@ -512,15 +520,69 @@ void os_pinned_free(struct os_pinned *p)
     os_memset(p, 0, sizeof *p);
 }
 
-/* ------------------------------------------------------------------ IRQ, INT 10h (phase 2, later) */
+/* ------------------------------------------------------------------ IRQ
+ * The card's INTx (PCI config 0x3C) through VPICD, shared: VDD or another
+ * driver may sit on the same line. The hardware interrupt procedure
+ * claims the interrupt only when PMC_INTR (BAR0 0x100) shows a source,
+ * lets the core service it (nv50_intr clears the sources and rearms),
+ * then EOIs; otherwise it returns with carry set and VPICD asks the next
+ * handler. If VPICD refuses (the line taken without sharing), the core
+ * keeps polling from its waits (intr.c). */
+
+static u32 irq_service(void)
+{
+    if (!irq_fn || !irq_pmc_intr || !*irq_pmc_intr) return 0;
+    irq_fn(irq_ctx);
+    vpicd_phys_eoi(irq_handle);
+    irq_count++;
+    return 1;
+}
+
+__declspec(naked) static void irq_hw_entry(void)
+{
+    _asm {
+        pushad
+        call    irq_service
+        mov     irq_result, eax
+        popad
+        cmp     irq_result, 1           ; carry = not ours
+        ret
+    }
+}
 
 int os_irq_hook(os_irq_fn fn, void *ctx)
 {
-    (void)fn; (void)ctx;
-    return -1;
+    irq_line = pci_found ? (cfg_read(pci_bdf, 0x3C) & 0xFFu) : 0;
+    if (!irq_line || irq_line >= 16 || !irq_pmc_intr) {
+        os_warn("irq: no usable line (%u)", irq_line);
+        return -1;
+    }
+    irq_fn = fn;
+    irq_ctx = ctx;
+    os_memset(&irq_vid, 0, sizeof irq_vid);
+    irq_vid.irq_number = (u16)irq_line;
+    irq_vid.options = VPICD_OPT_CAN_SHARE;
+    irq_vid.hw_int_proc = (u32)irq_hw_entry;
+    irq_vid.iret_time_out = 500;
+    irq_handle = vpicd_virtualize_irq(&irq_vid);
+    if (!irq_handle) {
+        os_warn("irq %u: VPICD_Virtualize_IRQ refused (line taken without sharing?)", irq_line);
+        irq_fn = 0;
+        return -1;
+    }
+    vpicd_physically_unmask(irq_handle);
+    os_info("irq %u: hooked through VPICD, handle %08x", irq_line, irq_handle);
+    return 0;
 }
 
-void os_irq_unhook(void) { }
+void os_irq_unhook(void)
+{
+    if (!irq_handle) return;
+    vpicd_force_default_behavior(irq_handle);
+    os_info("irq %u: released after %u interrupts", irq_line, irq_count);
+    irq_handle = 0;
+    irq_fn = 0;
+}
 
 int os_int10(struct os_int10_regs *r)
 {

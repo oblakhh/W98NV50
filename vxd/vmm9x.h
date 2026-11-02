@@ -168,6 +168,40 @@ u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags);
 /* linear base of a selector in that VM's GDT/LDT, 0xFFFFFFFF on failure */
 u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 flags);
 
+/* ------------------------------------------------------------ VPICD
+ * Register-interface services of VxD 0003h (RBIL table 01266): 0001h
+ * Virtualize_IRQ (EDI = descriptor; EAX = IRQ handle, carry on failure),
+ * 0004h Phys_EOI, 0009h Physically_Unmask, 0011h Force_Default_Behavior
+ * (EAX = IRQ handle). The descriptor (VPICD_IRQ_Descriptor, 0x24 bytes)
+ * and option bits as the DDK names them; cross-checked against vmdisp9x's
+ * vpicd.h (reference only). The hardware interrupt procedure is entered
+ * with EAX = IRQ handle and EBX = the current VM and returns with carry
+ * set when the interrupt was not its device's (shared line). */
+struct vpicd_irq_descriptor {
+    u16 irq_number;
+    u16 options;
+    u32 hw_int_proc;
+    u32 virt_int_proc;
+    u32 eoi_proc;
+    u32 mask_change_proc;
+    u32 iret_proc;
+    u32 iret_time_out;
+    u32 hw_int_ref;
+};
+#define VPICD_OPT_READ_HW_IRR   0x0001u
+#define VPICD_OPT_CAN_SHARE     0x0002u
+u32 vpicd_virtualize_irq(struct vpicd_irq_descriptor *vid);     /* 0 on failure */
+#pragma aux vpicd_virtualize_irq = 0xCD 0x20 0x01 0x00 0x03 0x00 /* int 20h; VPICD_Virtualize_IRQ */ \
+    0x73 0x02                                       /* jnc +2 */ \
+    0x33 0xC0                                       /* xor eax, eax */ \
+    parm [edi] value [eax] modify exact [eax ecx edx];
+void vpicd_phys_eoi(u32 handle);
+#pragma aux vpicd_phys_eoi = 0xCD 0x20 0x04 0x00 0x03 0x00 parm [eax] modify exact [eax ecx edx];
+void vpicd_physically_unmask(u32 handle);
+#pragma aux vpicd_physically_unmask = 0xCD 0x20 0x09 0x00 0x03 0x00 parm [eax] modify exact [eax ecx edx];
+void vpicd_force_default_behavior(u32 handle);
+#pragma aux vpicd_force_default_behavior = 0xCD 0x20 0x11 0x00 0x03 0x00 parm [eax] modify exact [eax ecx edx];
+
 /* ------------------------------------------------------------ MTRR.VXD
  * Service 0 Get_Version (RBIL 01309; carry set when the VxD is not
  * loaded, as for any VxD's service 0), service 1

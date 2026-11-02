@@ -55,6 +55,7 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         case NV50_ESC_ACCEL:
         case NV50_ESC_COUNT:
         case NV50_ESC_LOG:
+        case NV50_ESC_TRAP:
           rc = 1;
           break;
         default:
@@ -81,6 +82,9 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
       dbg_printf("QUERYDIBSUPPORT -> DIB\n");
       return DIB_Control(lpDevice, function, lpInput, lpOutput);
     } /* QUERYDIBSUPPORT */
+    case NV50_ESC_TRAP:     /* nvlegacy: provoke a PGRAPH trap (IRQ check) */
+      rc = 1 + accel_trap_test();
+      break;
     case NV50_ESC_LOG:      /* nvlegacy: statistics to the debug log */
       accel_log();
       rc = 1;
