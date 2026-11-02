@@ -33,6 +33,7 @@ struct gpu3d {
     struct nv50_bo *txc;                /* TIC table at +0, TSC table at +0x10000 */
     struct nv50_bo *zeta;               /* Z32_FLOAT, block-linear, when GPU3D_ZETA */
     u32 tiled;                          /* render targets block-linear (tile mode 0) */
+    u32 vp_next, fp_next;               /* next free code offset in each segment (a ring) */
     struct nv50_bo *tex[GPU3D_MAX_TEX];
     u32 nrt, w, h, pitch, format, bpp;  /* render targets: pitch-linear, all alike */
     u32 draws;

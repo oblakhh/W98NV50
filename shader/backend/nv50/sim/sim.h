@@ -55,6 +55,8 @@ struct nv50_sim {
     int sfu_libm;
     int mad_rn;
     int minmax_libm;
+    u32 tex_weight_bits;         /* linear filter weights rounded to 1/2^n (sh_texture.weight_bits);
+                                  * 0 = the textures' own setting. The card: 8 (gpu runner) */
     u32 r[128];
     u32 a[8];                    /* $a0..$a7 (16-bit); $a0 reads 0 */
     u8  c[4];                    /* $c0..$c3: bit 0 Z, 1 S, 2 C, 3 O */
@@ -96,6 +98,7 @@ struct nv50_sim_io {
     int sfu_libm;
     int mad_rn;
     int minmax_libm;
+    u32 tex_weight_bits;         /* see struct nv50_sim */
     int sfu_err;                 /* ignored: the SFU model is bit-exact (kept for old callers) */
     /* results */
     float outputs[32][4];

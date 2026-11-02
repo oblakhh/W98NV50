@@ -3,11 +3,15 @@
  *
  *   build/shader-gpu smoke             S0: a triangle from a compiled vs/ps pair
  *   build/shader-gpu fixtures [name]   S1..: the shader fixtures on the card
+ *   build/shader-gpu ff                S4: the fixed-function suite on the card
+ *   build/shader-gpu filter            S4: the texture unit's linear filter weights
  *
  * Needs the card bound to vfio-pci and the Win98 VM off (make hw-test).
  */
 #include "gpu3d.h"
 #include "fixtures_gpu.h"
+#include "ff_gpu.h"
+#include "gpu_stage.h"
 #include "d3dasm.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
@@ -15,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 static struct nv50_core core;
 
@@ -116,6 +121,276 @@ static int smoke_one(struct gpu3d *g, const struct sh_program *vp, const struct 
     return bad ? 1 : 0;
 }
 
+/* Linear filter weights: a 2x1 RGBA32F texture (texels 0 and 1 in every
+ * channel), sampled at u = 0.25 + k / 2048, i.e. the
+ * exact fraction f = k / 1024 between the two texel centres (ps_1_1 tex);
+ * the result is
+ * the card's weight for texel 1. */
+static int filter_probe(void)
+{
+    static const char ps[] = "ps_1_1\n tex t0\n mov r0, t0\n";
+    static const float texels[2][4] = { { 0, 0, 0, 0 }, { 1, 1, 1, 1 } };
+    u32 toks[256], n, k, distinct = 0, worst_k = 0;
+    char err[200];
+    struct sh_parse_opts o;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    struct sh_interp_io io;
+    struct sh_texture t;
+    struct gpu_stage_result r;
+    struct gpu3d g;
+    float prev = -1, worst = 0, zero[1][4] = { { 0, 0, 0, 0 } };
+    s32 in_slot = -1, out_slot = -1;
+    if (d3dasm(ps, toks, 256, &n, err, sizeof err)) { printf("filter: %s\n", err); return 1; }
+    sh_parse_opts_init(&o);
+    o.level = SH_LEVEL_SM3;
+    if (sh_parse_tokens(toks, n, &o, &m, &d)) { printf("filter: %s\n", d.msg); return 1; }
+    in_slot = ir_find_input(&m, IR_SEM_TEXCOORD, 0);
+    out_slot = ir_find_output(&m, IR_SEM_COLOR, 0);
+    memset(&t, 0, sizeof t);
+    t.target = IR_TEX_2D;
+    t.width = 2;
+    t.height = 1;
+    t.depth = 1;
+    t.texels = &texels[0][0];
+    t.filter = SH_FILTER_LINEAR;
+    t.address[0] = t.address[1] = t.address[2] = SH_ADDR_CLAMP;
+    if (gpu3d_open(&g, &core)) return 1;
+    gpu_stage_init(&g);
+    for (k = 0; k <= 1024; k++) {
+        float f = (float)k / 1024.0f, wgt, e;
+        sh_interp_io_init(&io);
+        io.fconst = (const float (*)[4])zero;
+        io.nfconst = 1;
+        io.tex[0] = &t;
+        io.inputs[in_slot][0] = 0.25f + (float)k / 2048.0f;
+        io.inputs[in_slot][1] = 0.5f;
+        if (sh_interp_run(&m, &io, &d)) { printf("filter: interpreter: %s\n", d.msg); break; }
+        gpu_run_stage(&m, &io, 1.0f, &r);
+        wgt = r.out[out_slot][0];
+        if (wgt != prev) distinct++;
+        prev = wgt;
+        e = wgt - f;
+        if (e < 0) e = -e;
+        if (e > worst) { worst = e; worst_k = k; }
+        if (k % 64 == 0 || (k >= 1 && k <= 12) || (k >= 1012))
+            printf("filter: f = %4u/1024 = %.6f -> card %.9g (x256 = %.4f), interpreter %.9g\n", k, f, wgt,
+                   wgt * 256.0f, io.outputs[out_slot][0]);
+    }
+    printf("filter: %u distinct weights over 1025 fractions; worst |card - f| = %.9g at f = %u/1024\n", distinct,
+           worst, worst_k);
+    {
+        /* texel precision inside the filter: arbitrary values at exact weights */
+        static const float tv[2][4] = { { 0.123456789f, 0.333333343f, 0.777777791f, 0.987654321f },
+                                        { 0.555555582f, 0.000123456f, 1.5f, -0.75f } };
+        static const u32 ks[5] = { 0, 256, 512, 768, 1024 };
+        u32 j, c;
+        t.texels = &tv[0][0];
+        for (j = 0; j < 5; j++) {
+            float f = (float)ks[j] / 1024.0f;
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &t;
+            io.inputs[in_slot][0] = 0.25f + (float)ks[j] / 2048.0f;
+            io.inputs[in_slot][1] = 0.5f;
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f, &r);
+            for (c = 0; c < 4; c++) {
+                float exact = tv[0][c] * (1.0f - f) + tv[1][c] * f, got = r.out[out_slot][c];
+                u32 ge, gg;
+                memcpy(&ge, &exact, 4);
+                memcpy(&gg, &got, 4);
+                printf("filter2: f %.2f ch %u: card %.9g (%08x), exact %.9g (%08x), diff %d ulp\n", f, c, got, gg, exact,
+                       ge, (int)(gg - ge));
+            }
+        }
+    }
+    {
+        /* the weight for non-dyadic coordinates: texels 0 1 0 1, u = j / 997
+         * (wrap), so R is the weight of the right texel or 1 - it; which
+         * rounding of which quantity reproduces the card? */
+        static const float tw[4][4] = { { 0, 0, 0, 0 }, { 1, 1, 1, 1 }, { 0, 0, 0, 0 }, { 1, 1, 1, 1 } };
+        static const char *const mname[6] = {
+            "exact float weight", "weight = frac(u*w-0.5) rounded half up to 1/256",
+            "weight = frac(u*w-0.5) truncated to 1/256", "u*w rounded half up to 1/256, then -0.5",
+            "u*w truncated to 1/256, then -0.5", "u rounded to 1/2^16 first, then as model 1" };
+        u32 j, mm, miss[6] = { 0, 0, 0, 0, 0, 0 }, shown = 0;
+        t.width = 4;
+        t.texels = &tw[0][0];
+        t.address[0] = t.address[1] = SH_ADDR_WRAP;
+        for (j = 0; j < 997; j++) {
+            float u = (float)j / 997.0f, x = u * 4.0f - 0.5f, fl = floorf(x), got, wcard;
+            int ix = (int)fl;
+            double xd;
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &t;
+            io.inputs[in_slot][0] = u;
+            io.inputs[in_slot][1] = 0.5f;
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f, &r);
+            got = r.out[out_slot][0];
+            wcard = ((ix % 2) + 2) % 2 == 0 ? got : 1.0f - got;       /* weight of texel ix + 1 */
+            for (mm = 0; mm < 6; mm++) {
+                float wm;
+                switch (mm) {
+                case 0: wm = x - fl; break;
+                case 1: wm = floorf((x - fl) * 256.0f + 0.5f) / 256.0f; break;
+                case 2: wm = floorf((x - fl) * 256.0f) / 256.0f; break;
+                case 3: xd = floor((double)u * 4.0 * 256.0 + 0.5) / 256.0 - 0.5; wm = (float)(xd - floor(xd)); break;
+                case 4: xd = floor((double)u * 4.0 * 256.0) / 256.0 - 0.5; wm = (float)(xd - floor(xd)); break;
+                default: {
+                    float uq = floorf(u * 65536.0f + 0.5f) / 65536.0f, xq = uq * 4.0f - 0.5f;
+                    wm = floorf((xq - floorf(xq)) * 256.0f + 0.5f) / 256.0f;
+                } break;
+                }
+                if (wm != wcard && !(wm == 1.0f && wcard == 0.0f)) miss[mm]++;
+            }
+            if (shown < 12 && (j % 83 == 0)) {
+                shown++;
+                printf("filter3: u = %u/997 = %.9g, u*4-0.5 = %.9g, card weight %.9g (x256 = %.3f), exact %.9g\n", j, u, x,
+                       wcard, wcard * 256.0f, x - fl);
+            }
+        }
+        for (mm = 0; mm < 6; mm++) printf("filter3: model %u (%s): %u of 997 differ\n", mm, mname[mm], miss[mm]);
+    }
+    {
+        /* 2D: texel (x, y) = (x/4, y/4, 0, 1) on 4x4, wrap; R and G give the
+         * weights the card used on each axis away from the seam */
+        static float t2[16][4];
+        static const float uv[6][2] = { { 0.4f, -0.3f }, { 0.4f, 0.7f }, { 0.1f, 0.2f }, { 0.6f, 0.45f },
+                                        { 0.33f, 0.66f }, { 0.4f, 0.3f } };
+        u32 j, x, y;
+        for (y = 0; y < 4; y++)
+            for (x = 0; x < 4; x++) {
+                t2[y * 4 + x][0] = (float)x / 4.0f;
+                t2[y * 4 + x][1] = (float)y / 4.0f;
+                t2[y * 4 + x][2] = 0;
+                t2[y * 4 + x][3] = 1;
+            }
+        t.width = 4;
+        t.height = 4;
+        t.texels = &t2[0][0];
+        t.address[0] = t.address[1] = SH_ADDR_WRAP;
+        for (j = 0; j < 6; j++) {
+            float fu = uv[j][0] * 4.0f - 0.5f, fv = uv[j][1] * 4.0f - 0.5f;
+            float a = fu - floorf(fu), b = fv - floorf(fv), got[4];
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &t;
+            io.inputs[in_slot][0] = uv[j][0];
+            io.inputs[in_slot][1] = uv[j][1];
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f, &r);
+            memcpy(got, r.out[out_slot], 16);
+            printf("filter4: (u,v) = (%g, %g): card R %.9g G %.9g (x1024: %.3f %.3f), interp R %.9g G %.9g; "
+                   "exact a %.6f b %.6f, model a*256 %.0f b*256 %.0f\n", uv[j][0], uv[j][1], got[0], got[1],
+                   got[0] * 1024.0f, got[1] * 1024.0f, io.outputs[out_slot][0], io.outputs[out_slot][1], a, b,
+                   floorf(a * 256.0f + 0.5f), floorf(b * 256.0f + 0.5f));
+        }
+    }
+    {
+        /* random texels (as test_ff's make_tex) at the failing coordinate */
+        static float t5[16][4];
+        static const float uv[4][2] = { { 0.4f, -0.3f }, { 0.25f, 0.75f }, { 0.1f, 0.2f }, { 0.6f, 0.45f } };
+        u32 j, c, seed = 12345;
+        for (j = 0; j < 64; j++) {
+            seed = seed * 1103515245u + 12345u;
+            (&t5[0][0])[j] = (float)((seed >> 8) % 1000001u) / 1000000.0f;
+        }
+        t.texels = &t5[0][0];
+        for (j = 0; j < 4; j++) {
+            struct sh_texture tq = t;
+            float crd[3], model[4], got[4];
+            crd[0] = uv[j][0];
+            crd[1] = uv[j][1];
+            crd[2] = 0;
+            tq.weight_bits = 8;
+            sh_tex_sample(&tq, crd, model);
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &t;
+            io.inputs[in_slot][0] = uv[j][0];
+            io.inputs[in_slot][1] = uv[j][1];
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f, &r);
+            memcpy(got, r.out[out_slot], 16);
+            for (c = 0; c < 4; c++)
+                printf("filter5: (%g, %g) ch %u: card %.9g, 8-bit model %.9g, exact %.9g, card - model %.3g\n", uv[j][0],
+                       uv[j][1], c, got[c], model[c], io.outputs[out_slot][c], got[c] - model[c]);
+        }
+    }
+    {
+        /* the four bilinear weights directly: 2x2, texel (0,0) = (1,0,0,0),
+         * (1,0) = (0,1,0,0), (0,1) = (0,0,1,0), (1,1) = (0,0,0,1); u, v in
+         * (0.25, 0.75) so the four are texels (0..1, 0..1) */
+        static const float t6[4][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+        u32 j, shown = 0, nsep = 0, nprod = 0, n = 0, nrule2 = 0;
+        t.width = 2;
+        t.height = 2;
+        t.texels = &t6[0][0];
+        t.address[0] = t.address[1] = SH_ADDR_CLAMP;
+        for (j = 1; j < 400; j++) {
+            float u = 0.25f + 0.5f * (float)((j * 37) % 401) / 401.0f, v = 0.25f + 0.5f * (float)((j * 91) % 409) / 409.0f;
+            float a = u * 2.0f - 0.5f, b = v * 2.0f - 0.5f, A = floorf(a * 256.0f + 0.5f), B = floorf(b * 256.0f + 0.5f);
+            float got[4], sep[4], prod[4], q[4];
+            u32 c, okp = 1, oks = 1;
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &t;
+            io.inputs[in_slot][0] = u;
+            io.inputs[in_slot][1] = v;
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f, &r);
+            memcpy(got, r.out[out_slot], 16);
+            sep[0] = (256 - A) * (256 - B) / 65536.0f;
+            sep[1] = A * (256 - B) / 65536.0f;
+            sep[2] = (256 - A) * B / 65536.0f;
+            sep[3] = A * B / 65536.0f;
+            for (c = 0; c < 4; c++) {
+                q[c] = got[c] * 65536.0f;
+                prod[c] = floorf(sep[c] * 256.0f + 0.5f) / 256.0f;
+                if (fabsf(got[c] - sep[c]) > 1e-7f) oks = 0;
+                if (fabsf(got[c] - prod[c]) > 1e-7f) okp = 0;
+            }
+            n++;
+            nsep += oks;
+            nprod += okp;
+            {
+                /* rule 2: w11 = A*B/256 rounded half up, the others from it */
+                float w11 = floorf(A * B / 256.0f + 0.5f), r2[4];
+                u32 okr = 1;
+                r2[3] = w11;
+                r2[1] = A - w11;
+                r2[2] = B - w11;
+                r2[0] = 256.0f - A - B + w11;
+                for (c = 0; c < 4; c++)
+                    if (fabsf(got[c] * 256.0f - r2[c]) > 1e-4f) okr = 0;
+                nrule2 += okr;
+                if (!okp)
+                    printf("filter6: miss a %.5f b %.5f (A %3.0f B %3.0f): card x256 = %.2f %.2f %.2f %.2f; each rounded %.0f %.0f %.0f %.0f; "
+                           "rule 2 %.0f %.0f %.0f %.0f\n", a, b, A, B, got[0] * 256, got[1] * 256, got[2] * 256, got[3] * 256,
+                           prod[0] * 256, prod[1] * 256, prod[2] * 256, prod[3] * 256, r2[0], r2[1], r2[2], r2[3]);
+            }
+            if (shown < 10) {
+                shown++;
+                printf("filter6: a %.5f b %.5f (A %3.0f B %3.0f): card w x65536 = %.2f %.2f %.2f %.2f; separable %.0f %.0f %.0f %.0f\n",
+                       a, b, A, B, q[0], q[1], q[2], q[3], sep[0] * 65536, sep[1] * 65536, sep[2] * 65536, sep[3] * 65536);
+            }
+        }
+        printf("filter6: %u samples: %u match separable 8-bit weights, %u match products rounded to 1/256, %u rule 2 "
+               "(w11 = A*B/256 rounded half up, w10 = A - w11, w01 = B - w11, w00 = 256 - A - B + w11)\n", n, nsep, nprod, nrule2);
+    }
+    gpu3d_close(&g);
+    ir_module_fini(&m);
+    return 0;
+}
+
 static int smoke(void)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
@@ -150,7 +425,7 @@ int main(int argc, char **argv)
 {
     int r;
     if (argc < 2) {
-        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring]\n");
+        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -160,6 +435,14 @@ int main(int argc, char **argv)
     }
     if (bringup_init(&core)) r = 1;
     else if (!strcmp(argv[1], "smoke")) r = smoke();
+    else if (!strcmp(argv[1], "filter")) r = filter_probe();
+    else if (!strcmp(argv[1], "ff")) {
+        struct gpu3d g;
+        if ((r = gpu3d_open(&g, &core)) == 0) {
+            r = gpu_ff(&g);
+            gpu3d_close(&g);
+        }
+    }
     else if (!strcmp(argv[1], "fixtures")) {
         struct gpu3d g;
         if ((r = gpu3d_open(&g, &core)) == 0) {

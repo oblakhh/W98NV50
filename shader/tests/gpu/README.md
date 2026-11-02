@@ -44,4 +44,15 @@ equal the simulator bit for bit. **S3 2026-11-03**: 2D and cube textures
 153 of 160 fixture programs match, all bit for bit as the simulator; with
 a Z32_FLOAT zeta buffer (kind 0x40) and block-linear colour targets the 7
 that write depth too: **all 160 fixture programs match on the card**
-(2026-11-03). Next: S4.
+(2026-11-03). **S4 (started 2026-11-03)**: the fixed-function suite
+(`build/shader-gpu ff`): 3305 of 3394 program runs match the interpreter or
+differ as the simulator predicts; the texture unit's filter weights were
+measured (`build/shader-gpu filter`) and are modelled in the sampler
+(`weight_bits`) and the simulator (`tex_weight_bits`). Open: 8 runs with
+filtered textures (4x4 cube maps; a run-to-run variation), volume textures
+(81 runs skipped), the micro-tests per ASSUMPTION.
+
+Files: `gpu3d.[ch]` the 3D driver, `gpu_stage.[ch]` one program run on the
+card (shared), `fixtures_gpu.c` the fixture harness, `ff_gpu.c` the
+fixed-function suite, `run_gpu.c` the commands (smoke, fixtures, ff,
+filter).

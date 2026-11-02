@@ -7,6 +7,7 @@
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define S3D NV50_SUBCH_3D
@@ -37,6 +38,17 @@ static u32 fui(float f)
     union { float f; u32 u; } x;
     x.f = f;
     return x.u;
+}
+
+/* Posted CPU writes through BAR1: a read back through the same mapping
+ * makes them land before anything that follows (PCIe ordering: a read
+ * does not pass earlier posted writes). */
+static void land(const void *p, size_t n)
+{
+    volatile const u32 *q = (volatile const u32 *)p;
+    size_t i;
+    for (i = 0; i < n / 4; i += 16) (void)q[i];
+    if (n >= 4) (void)q[n / 4 - 1];
 }
 
 static void m1(struct gpu3d *g, u32 mthd, u32 v)
@@ -340,7 +352,11 @@ void gpu3d_clear(struct gpu3d *g, const float rgba[4])
 }
 
 /* nv50_program_upload (program.c:519-526) with the CPU writing the code
- * through BAR1 (INFERRED: BAR flush, then CODE_CB_FLUSH before the draw),
+ * through BAR1 (BAR flush, then CODE_CB_FLUSH before the draw). Each
+ * program goes to the next free place of its segment, as Mesa's code heap
+ * places it (program.c:464), not over the previous one: rewriting the
+ * same offset let a program run with stale instructions (the fixed-function
+ * suite: a result changed between two identical draws, 2026-11-03).
  * nv50_vertprog_validate / nv50_fragprog_validate (shader_state.c:159-250)
  * and nv50_fp_linkage_validate (:556-596). The caller has waited for the
  * previous draw (gpu3d_finish) before replacing code. */
@@ -349,13 +365,24 @@ int gpu3d_programs(struct gpu3d *g, const struct sh_program *vp, const struct sh
 {
     struct pb *p = &g->bc.pb;
     const struct sh_nv50_info *vi = &vp->nv50, *fi = &fp->nv50;
-    u32 i;
+    u32 i, vp_off, fp_off;
     if (vp->code_words * 4 + 0x1000 > (GPU3D_FP_SEG - GPU3D_VP_SEG) || fp->code_words * 4 + 0x1000 > (1u << 19)) {
         printf("gpu3d: program too large\n");
         return 1;
     }
-    memcpy((u8 *)g->code->cpu + GPU3D_VP_SEG, vp->code, vp->code_words * 4);
-    memcpy((u8 *)g->code->cpu + GPU3D_FP_SEG, fp->code, fp->code_words * 4);
+    {
+        u32 vsz = (vp->code_words * 4 + 0xff) & ~0xffu, fsz = (fp->code_words * 4 + 0xff) & ~0xffu;
+        if (g->vp_next + vsz + 0x1000 > (1u << 19)) g->vp_next = 0;
+        if (g->fp_next + fsz + 0x1000 > (1u << 19)) g->fp_next = 0;
+        vp_off = g->vp_next;
+        fp_off = g->fp_next;
+        g->vp_next += vsz;
+        g->fp_next += fsz;
+    }
+    memcpy((u8 *)g->code->cpu + GPU3D_VP_SEG + vp_off, vp->code, vp->code_words * 4);
+    memcpy((u8 *)g->code->cpu + GPU3D_FP_SEG + fp_off, fp->code, fp->code_words * 4);
+    land((u8 *)g->code->cpu + GPU3D_VP_SEG + vp_off, vp->code_words * 4);
+    land((u8 *)g->code->cpu + GPU3D_FP_SEG + fp_off, fp->code_words * 4);
     nv50_bar_flush(g->core);
 
     pb_space(p, 60);
@@ -365,12 +392,12 @@ int gpu3d_programs(struct gpu3d *g, const struct sh_program *vp, const struct sh
     pb_push(p, vi->vp_attr_en[1]);
     m1(g, NV50_3D_VP_REG_ALLOC_RESULT, vi->vp_result_count);
     m1(g, NV50_3D_VP_REG_ALLOC_TEMP, vi->gpr_count);
-    m1(g, NV50_3D_VP_START_ID, 0);
+    m1(g, NV50_3D_VP_START_ID, vp_off);
     m1(g, NV50_3D_FP_REG_ALLOC_TEMP, fi->gpr_count);
     m1(g, NV50_3D_FP_RESULT_COUNT, fi->fp_result_count);
     m1(g, NV50_3D_FP_CONTROL, fi->fp_control);
     m1(g, NV50_3D_FP_CTRL_UNK196C, fi->fp_ctrl_196c);
-    m1(g, NV50_3D_FP_START_ID, 0);
+    m1(g, NV50_3D_FP_START_ID, fp_off);
     m1(g, NV50_3D_VP_RESULT_MAP_SIZE, lk->result_map_size);
     pb_begin(p, S3D, NV50_3D_VP_RESULT_MAP(0), lk->result_map_words);
     for (i = 0; i < lk->result_map_words; i++) pb_push(p, lk->result_map[i]);
@@ -433,7 +460,7 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
         pitch = (t->width * 16 + 63) & ~63u;
         size = pitch * t->height;
     }
-    if (g->tex[unit]) nv50_bo_free(g->core, g->tex[unit]->handle, 0, 0);
+    if (g->tex[unit]) nv50_bo_free(g->core, g->tex[unit]->handle, 0, 0);   /* keeping them changed nothing (2026-11-03) */
     /* block-linear needs a tiled kind: on memtype 0 the texture unit traps
      * TRAP_TEXTURE LINEAR_MISMATCH (seen 2026-11-03); Mesa's kind for
      * 128-bit colour is 0x74 (miptree.c nv50_mt_choose_storage_type) */
@@ -477,11 +504,15 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     for (i = 0; i < 4; i++) tsc[4 + i] = fui(t->border[i]);
     memcpy((u8 *)g->txc->cpu + 32 * unit, tic, 32);
     memcpy((u8 *)g->txc->cpu + GPU3D_TSC_OFF + 32 * unit, tsc, 32);
+    land(dst, size);
+    land((u8 *)g->txc->cpu + 32 * unit, 32);
+    land((u8 *)g->txc->cpu + GPU3D_TSC_OFF + 32 * unit, 32);
     nv50_bar_flush(g->core);
 
-    pb_space(p, 12);
+    pb_space(p, 14);
     m1(g, NV50_3D_TIC_FLUSH, 0);
     m1(g, NV50_3D_TSC_FLUSH, 0);
+    m1(g, NV50_3D_GRAPH_SERIALIZE, 0);                                /* nv50_texture_barrier (context.c:53-56) */
     m1(g, NV50_3D_TEX_CACHE_CTL, 0x20);
     m1(g, NV50_3D_BIND_TIC(2), unit << 9 | unit << 1 | 1);           /* fragment stage */
     m1(g, NV50_3D_BIND_TSC(2), unit << 12 | unit << 4 | 1);

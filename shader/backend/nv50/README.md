@@ -246,6 +246,17 @@ other one is explained by these rows.
 | cube lookup with a zero or infinite direction | sampler's choice | undefined | |
 | relative read with index <= -4096 or >= 4096 | 0 | aliases another constant | 16-bit addressing |
 
+
+**Texture filtering (measured on the GTS 250, 2026-11-03,
+`shader/tests/gpu`).** The texture unit rounds linear filter weights: each
+axis weight is frac(u * size - 0.5) rounded half up to 1/256, and the four
+bilinear weights are w11 = A * B / 256 rounded half up (A, B the rounded
+axis weights), w10 = A - w11, w01 = B - w11, w00 = 256 - A - B + w11. At
+exact weights FP32 texels blend exactly. The interpreter keeps exact
+weights (the D3D reference); `sh_texture.weight_bits = 8` gives the card's
+rule in the sampler, and `tex_weight_bits` in the simulator, which the
+card runner sets. Volume textures: the same rounding per axis assumed,
+unverified.
 ## 6. Validation
 
 - `make test` runs `test_nv50_fixtures` (all 160 non-error shader

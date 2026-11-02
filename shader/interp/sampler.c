@@ -50,6 +50,21 @@ static void fetch(const struct sh_texture *t, int x, int y, int z, float out[4])
     out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = p[3];
 }
 
+/* A linear filter weight as the texture unit uses it: with weight_bits n,
+ * rounded half up to a multiple of 1/2^n. The G92 does this with n = 8:
+ * sampling texels 0 and 1 at the 1025 fractions k/1024 gives 257 distinct
+ * weights, k/1024 * 256 rounded half up (0.5 -> 1, 1.5 -> 2, 253.5 -> 254),
+ * and at 997 coordinates u = j/997 the weight is frac(u * width - 0.5)
+ * rounded so, not u or u * width (shader-gpu filter, docs/hw/STATUS.md
+ * 2026-11-03). Bilinear weights: see sample_2d. */
+static float weight(const struct sh_texture *t, float x)
+{
+    float s;
+    if (!t->weight_bits) return x;
+    s = (float)(1u << t->weight_bits);
+    return floorf(x * s + 0.5f) / s;
+}
+
 static float safe_floor(float v)
 {
     if (!(v > -1e9f)) return -1e9f;     /* NaN and huge negative */
@@ -68,8 +83,20 @@ static void sample_2d(const struct sh_texture *t, float u, float v, int layer, f
         fetch(t, ix, iy + 1, layer, c01); fetch(t, ix + 1, iy + 1, layer, c11);
         if (!(a >= 0.0f && a <= 1.0f)) a = 0.0f;
         if (!(b >= 0.0f && b <= 1.0f)) b = 0.0f;
-        for (k = 0; k < 4; k++)
-            out[k] = (c00[k] * (1 - a) + c10[k] * a) * (1 - b) + (c01[k] * (1 - a) + c11[k] * a) * b;
+        if (t->weight_bits) {
+            /* The G92's four weights, in units of 1/2^n: A, B the rounded
+             * axis weights, the corner w11 = A * B / 2^n rounded half up,
+             * the others from it so the four sum to 2^n. Read directly from
+             * a 2x2 texture with one-hot texels at 399 (u, v): all match
+             * (rounding each product instead missed 7). */
+            float sc = (float)(1u << t->weight_bits), A = floorf(a * sc + 0.5f), B = floorf(b * sc + 0.5f);
+            float W11 = floorf(A * B / sc + 0.5f);
+            float w00 = (sc - A - B + W11) / sc, w10 = (A - W11) / sc, w01 = (B - W11) / sc, w11 = W11 / sc;
+            for (k = 0; k < 4; k++) out[k] = c00[k] * w00 + c10[k] * w10 + c01[k] * w01 + c11[k] * w11;
+        } else {
+            for (k = 0; k < 4; k++)
+                out[k] = (c00[k] * (1 - a) + c10[k] * a) * (1 - b) + (c01[k] * (1 - a) + c11[k] * a) * b;
+        }
     } else {
         fetch(t, (int)safe_floor(u * (float)t->width), (int)safe_floor(v * (float)t->height), layer, out);
     }
@@ -87,6 +114,9 @@ static void sample_3d(const struct sh_texture *t, const float c[3], float out[4]
         if (!(a >= 0.0f && a <= 1.0f)) a = 0.0f;
         if (!(b >= 0.0f && b <= 1.0f)) b = 0.0f;
         if (!(g >= 0.0f && g <= 1.0f)) g = 0.0f;
+        a = weight(t, a);        /* volumes: separable rounded weights, unverified on the card */
+        b = weight(t, b);
+        g = weight(t, g);
         for (layer = 0; layer < 2; layer++) {
             float c00[4], c10[4], c01[4], c11[4], *dst = layer ? hi : lo;
             fetch(t, ix, iy, iz + layer, c00); fetch(t, ix + 1, iy, iz + layer, c10);

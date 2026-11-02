@@ -282,10 +282,16 @@ static int no_cdst(struct nv50_sim *s, ull insn, u32 pc)
     return 0;
 }
 
-static void sample(const struct sh_texture *t, const float *crd, u32 n, float res[4])
+static void sample(const struct sh_texture *t, const float *crd, u32 n, u32 weight_bits, float res[4])
 {
     float c[3];
+    struct sh_texture tw;
     c[0] = crd[0]; c[1] = n > 1 ? crd[1] : 0.0f; c[2] = n > 2 ? crd[2] : 0.0f;
+    if (t && weight_bits) {
+        tw = *t;
+        tw.weight_bits = weight_bits;
+        t = &tw;
+    }
     sh_tex_sample(t, c, res);
 }
 
@@ -671,7 +677,7 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
                 float m = fmaxf(fabsf(crd[0]), fmaxf(fabsf(crd[1]), fabsf(crd[2])));
                 if (isfinite(m) && m != 0.0f && fabsf(m - 1.0f) > 1e-5f) return fail(s, pc, "cube coordinates not normalised to the major axis%s", NULL);
             }
-            sample(t, crd, ncoord, res);
+            sample(t, crd, ncoord, s->tex_weight_bits, res);
             for (k = 0, j = 0; k < 4; k++) if (mask & (1u << k)) wr(s, base + j++, b_of(res[k]));
             break;
         }
@@ -720,6 +726,7 @@ int nv50_sim_run_program(const struct sh_program *p, struct nv50_sim_io *io, cha
     s->cb[info->cb_aux] = &acb[0][0];
     s->cb_bytes[info->cb_aux] = 16 * 16;
     for (k = 0; k < 16; k++) s->tex[k] = io->tex[k];
+    s->tex_weight_bits = io->tex_weight_bits;
 
     if (p->stage == SH_STAGE_VERTEX) {
         /* a[]: enabled components of attributes 0..15 packed in order

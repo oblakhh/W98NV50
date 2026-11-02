@@ -847,3 +847,40 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   interpreter's oDepth. Block-linear addressing for the read-back (64 B x
   4-row GOBs, row-major, linear inside the GOB) holds on the card, also for
   the colour targets.
+- 2026-11-03, **G92 texture filtering, measured** (`build/shader-gpu
+  filter`; RGBA32F textures, linear filtering, ps_1_1 `tex`).
+  - **Axis weights.** The weight is frac(u * width - 0.5) rounded half up
+    to a multiple of 1/256: texels 0 and 1 sampled at the 1025 fractions
+    k/1024 give 257 distinct weights (0.5/256 -> 1/256, 253.5/256 ->
+    254/256). At 997 non-dyadic coordinates u = j/997 this rule matches all
+    997. Rounding u * width first misses 2, rounding u to 2^-16 first misses
+    8, truncating misses 498.
+  - **Bilinear weights.** A 2x2 texture with one-hot texels returns the
+    four weights directly. With A and B the rounded axis weights (units of
+    1/256), w11 = A * B / 256 rounded half up, w10 = A - w11,
+    w01 = B - w11, w00 = 256 - A - B + w11, so they always sum to 256: all
+    399 samples match. Rounding each product separately misses 7.
+  - **Texel values.** At exact weights the result equals
+    t0 * (1 - f) + t1 * f in float, bit for bit, for arbitrary FP32 texels.
+  - The interpreter keeps exact weights (the D3D reference). The sampler
+    has the card's rule as `sh_texture.weight_bits = 8`, and the simulator
+    as the mode `tex_weight_bits`, which the card runner turns on.
+- 2026-11-03, **Phase 4 S4 (started): the fixed-function suite on the
+  card** (`build/shader-gpu ff`: test_ff's Windows-recorded results,
+  reference comparisons and 200 random states, every vertex and pixel
+  program on the 3D engine).
+  - 3394 program runs: 3054 match the interpreter, and 251 differ as the
+    simulator with the measured filter weights predicts. 3106 equal the
+    simulator bit for bit.
+  - 81 skipped: volume textures, which the runner does not build yet.
+  - 8 fail, all pixel programs that sample filtered textures:
+    - Some programs sample 4x4 cube maps with linear filtering. The card
+      differs from the interpreter and the simulator by up to 0.13,
+      stably; cube-face orientation (an open assumption in sampler.c)
+      is the first suspect.
+    - Others differ from run to run: the same draw gives 0.857, 1, 0.912
+      and 1, and the whole suite reproduces that sequence. Ruled out:
+      reuse of texture buffers, code at a reused offset, BAR writes
+      landing late (now read back) and a missing GRAPH_SERIALIZE before
+      TEX_CACHE_CTL.
+    - Under investigation.

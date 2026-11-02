@@ -29,6 +29,8 @@ struct sh_texture {
     u32 filter;                /* enum sh_tex_filter (min = mag, no mips) */
     u32 address[3];            /* enum sh_tex_address for u, v, w */
     float border[4];
+    u32 weight_bits;           /* linear filter weights: 0 = exact (the D3D reference), n = rounded
+                                * half up to 1/2^n (the G92 texture unit: 8, measured; sampler.c) */
 };
 
 struct sh_interp_io {
