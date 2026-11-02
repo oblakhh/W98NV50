@@ -9,7 +9,7 @@ shader level needed, phase it becomes testable, status.
 | 3DMark2001 SE | DX8.1 | vs1.1 ps1.1–1.4 | 6 | not yet |
 | 3DMark03 | DX9 | sm2 (+sm1 tests) | 7 | not yet (runs natively on 98 SE) |
 | Far Cry 1.3x | DX9 | sm2/sm3 | 7 | to verify 98 SE support |
-| (DirectDraw title, to choose) | DX7 ddraw | 2D | 3 | not yet |
+| Dink Smallwood 1.08 (freeware, dinknetwork.com) | ddraw | 2D, 8 bpp | 3 | chosen 2026-11-02 |
 | (DX6/7 titles, to choose) | | | 5 | |
 | (DX8 titles, to choose) | | | 6 | |
 

@@ -701,3 +701,70 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   BLT, BLTCOLORFILL, COLORKEY (SRCBLT), BLTSTRETCH (+ FX stretch/shrink),
   ROP SRCCOPY.
 
+- 2026-11-02, **CRTC mirror byte writes clobber the dword's other three
+  registers.** This replaces the explanation of the entry "need a read in
+  between". DDEx1 at 640x480x8 showed noise after its first flip, even
+  once it had flipped back to offset 0. `ddtest look8` diffed 0x619400..
+  0x6194ff around the flips: our CR35 byte write (0x619435) left CR34 at
+  0x38, then 0x07, while VBE 4F07 to the same start kept CR34 at 0. With
+  4F07 the 8-bpp picture was right (photographed). At 32 bpp the junk in
+  CR34 had shown nothing visible. nv50core.vxd now writes every CRTC
+  register as its dword, read-modify-write; the 8-bpp flips then
+  photographed right (front and back at 0x50000). The fake BAR0 in
+  core/tests now puts junk into the other bytes of a byte write there, so
+  test_scanout fails on the old code. `dispprobe enc8`: at 8 bpp 4F07 also
+  keeps the start in 4-byte units with CR35 = bits 23:16 (y = 410 / 512 /
+  819 / 1600 at pitch 640: CR35 1 / 1 / 1 / 3).
+- 2026-11-02, **when the display takes a new start: at line counter =
+  picture height.** `ddtest latch` writes the start straight through the
+  VxD: a white buffer at line L1, black again at line L2, then 8 black
+  frames, repeated for 6 s per case. The webcam recorded each case at 30
+  fps with a 33 ms exposure; a white frame that reaches the screen shows
+  as a bright video frame (mean luma 222 against 45-67). At 640x480 (counter
+  0 = sync, total 525, picture 33..512 by the timing registers):
+  white at 100 then black at 300 of the same frame was never seen, so the
+  start is latched, not taken at once. White at 100, 350, 420, 450, 465
+  or 475 with black at line 5 of the next frame was seen. White at 480,
+  485, 495, 505 or 520 with black at 5 or 40 of the next frame was not
+  seen. At 1024x768 (total 806, picture 33..800) white at 700..766 was
+  seen and at 770, 776, 790 or 803 not. So the take point is the
+  picture's height (480, 768), 33 lines before the blank. `ddtest band`
+  places the picture on the counter: palette entry 0 white from line x1
+  to x2 shows on screen rows ≈ x - 33..36 (photographed against marker
+  rows), as the timing registers say. The display evidently fetches a
+  frame from counter 0 on and shows it 33 lines later, taking the next
+  start once the fetch is done, so a flip cannot tear. SCANOUT_STATUS
+  reports this point as take_line (API 3).
+- 2026-11-02, **guest clocks under load.** On an idle guest, QPC,
+  timeGetTime and GetTickCount agree (3001 ms by QPC, 3002 ms by the
+  others) and the line counter wraps 60 times per QPC second
+  (`ddtest rate`). Under Donuts' load the guest's clocks run slow against
+  the host: the HAL's 600-flip statistics lines arrived 10.04 s apart by
+  the host's clock but measured 9.66 s inside the guest, so Donuts' own
+  frame counter shows 62 at 60 Hz in this VM. With nv50hal's time
+  fallback for flip completion set to exactly the take point, 2 % of
+  Donuts' flips counted done early (61.2 flips a second by the host's
+  clock at 59.96 Hz). The fallback now keeps a frame of margin and the
+  line counter decides: 600 flips in 10.04 s by the host's clock, all seen
+  taken on the counter.
+- 2026-11-02, **Phase 3 H5: DX7 SDK DirectDraw samples on the card.**
+  The binaries come from Microsoft's DirectX 7.0a SDK (archive.org item
+  dx7adxf, dx7adxf.exe md5 e55086ddcef274fbfe47fc3199ae4386,
+  DXF/samples/multimedia/ddraw/bin) and reach the guest on a CD image.
+  Photographed:
+  - DDEx1 and DDEx2 (8-bit flips, GDI text into the back buffer through
+    GetDC, DDEx2's bitmap); DDEx3 (BltFast from offscreen surfaces);
+    DDEx4 (colour-keyed sprites); DDEx5 (sprites plus palette animation).
+  - Donuts (640x480x32: splash, game with ship, donuts, shots, score).
+  - Stretch (windowed stretches at 1x1, 3x3, 3x1 through a clipper).
+  - Wormhole (8-bit palette animation); FSWindow (16-bit flip chain with a
+    GDI dialog over it).
+  - DDOverlay says the adapter has no overlays; ModeTest lists 640x480 to
+    1600x1200 at 8/16/32.
+
+  Two driver bugs turned up on the way: the CR34 clobber above, and stale
+  VxD handles. DirectDraw does not load nv50hal.dll into the application
+  (no DLL_PROCESS_DETACH), and Win98 reuses process ids, so the next
+  process with the same id used a closed handle (ERROR_INVALID_HANDLE from
+  SCANOUT_BASE). The HAL now marks each process that opened a handle with a
+  local atom. `ddtest` after the fixes: 171 checks, 0 failures.

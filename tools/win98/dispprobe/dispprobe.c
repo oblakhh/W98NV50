@@ -173,6 +173,40 @@ void __stdcall start(void)
         say("done");
         ExitProcess(0);
     }
+    {
+        /* enc8 / enc16: the same at 640x480 in that depth (the start
+         * address unit may depend on the mode) */
+        const char *cl = GetCommandLineA() + lstrlenA(GetCommandLineA());
+        DWORD depth = lstrcmpiA(cl - 4, "enc8") == 0 ? 8 : lstrcmpiA(cl - 5, "enc16") == 0 ? 16 : 0;
+        if (depth) {
+            DEVMODEA dm;
+            static const WORD xs[10] = { 0, 0, 0, 0, 0, 7, 0, 0, 0, 0 }, ys[10] = { 0, 1, 3, 64, 65, 0, 410, 512, 819, 1600 };
+            int k;
+            ZeroMemory(&dm, sizeof dm);
+            dm.dmSize = sizeof dm;
+            dm.dmPelsWidth = 640;
+            dm.dmPelsHeight = 480;
+            dm.dmBitsPerPel = depth;
+            dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+            say("enc%lu: ChangeDisplaySettings %ld", depth, ChangeDisplaySettingsA(&dm, CDS_FULLSCREEN));
+            Sleep(1500);
+            ReleaseDC(NULL, dc);
+            dc = GetDC(NULL);
+            for (k = 0; k < 10; k++) {
+                DWORD c, e;
+                WORD ax = dispstart(dc, 0x00, xs[k], ys[k], NULL, NULL);
+                c = peek(0x61940c);
+                e = peek(0x619434);
+                say("enc%lu: 4F07 %04x x %u y %u (%lx bytes at pitch %lu): CR0C %02lx CR0D %02lx CR35 %02lx -> %lx units", depth, ax, xs[k],
+                    ys[k], (DWORD)ys[k] * 640 * (depth / 8) + xs[k] * (depth / 8), 640 * (depth / 8), c & 0xff,
+                    c >> 8 & 0xff, e >> 8 & 0xff, (e >> 8 & 0xff) << 16 | (c & 0xff) << 8 | (c >> 8 & 0xff));
+            }
+            dispstart(dc, 0x00, 0, 0, NULL, NULL);
+            ChangeDisplaySettingsA(NULL, 0);
+            say("done");
+            ExitProcess(0);
+        }
+    }
     if (lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 3, "enc") == 0) {
         /* the start address encoding: CR0C/CR0D and 0x619400-0x6194fc */
         static const WORD xs[7] = { 0, 0, 0, 0, 0, 0, 7 }, ys[7] = { 0, 1, 3, 64, 65, 767, 0 };

@@ -11,8 +11,10 @@ DLL_LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
 OUT ?= ../../build/win98
 WATCOM ?= /opt/watcom
 
-all:
-	@echo "tools/win98: nothing to build yet (phase 2)"
+# Every guest tool, so `make win98` rebuilds them when api.h changes (an
+# ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
+# 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
+all: nvinfo nvblit dispprobe ddtest gdibench pm16test
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll

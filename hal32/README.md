@@ -34,7 +34,12 @@ keys and stretches on the GPU against DirectDraw's emulation). **H3**
 flips, vertical blank and scan line work (ddtest, 2026-11-02, 167
 checks); its SDK check (DDEx1-DDEx3) waits for the DX7 SDK samples.
 **H4** palettes reach the DAC, 0.45 ms per 256 entries (ddtest,
-2026-11-02, 171 checks); its SDK check likewise.
+2026-11-02, 171 checks). **H5 (samples) 2026-11-02**: DDEx1-DDEx5,
+Donuts, Stretch, Wormhole and FSWindow run right on the card
+(photographed). DDOverlay reports no overlays and ModeTest lists the
+modes. Three driver bugs were found and fixed on the way: the CR34
+clobber, stale VxD handles and the flip take point (all in STATUS.md).
+The DirectDraw game is next (tests/games.md).
 
 Design decisions taken for H0 (2026-11-02):
 
@@ -134,10 +139,16 @@ Design decisions taken for H3 (2026-11-02):
   (nv50dd.h halFlipChain). The 16 MB window holds two 1600x1200x32
   buffers (7.4 MB each) or four at 1024x768x32; a chain that does not fit
   gets DDERR_OUTOFVIDEOMEMORY.
-- Flip: waits for the target's GPU work, never writes during vertical
-  sync, and counts as done once the head has begun a new frame
-  (SCANOUT_STATUS line wrap, or the frame time since the write). Lock
-  and Blt on the buffer that is leaving the screen wait until it has.
+- Flip: waits for the target's GPU work, then writes the start, but not
+  in the 8 lines before SCANOUT_STATUS's take_line. The display takes a
+  new start when the line counter reaches the picture's height (measured
+  in H5, docs/hw/STATUS.md). The flip counts as done once the counter has
+  passed take_line after the write; a write that may have crossed it
+  counts as landed after it. The frame time since the write decides only
+  with a frame to spare, because the guest's clocks drift under load.
+  Lock and Blt on the buffer that is leaving the screen wait until the
+  flip is done. (Until H5 the take point was assumed at the line wrap,
+  which let Donuts drop frames.)
 - No FlipToGDISurface callback (docs/ddi/handoff.md).
 
 Design decisions taken for H4 (2026-11-02):

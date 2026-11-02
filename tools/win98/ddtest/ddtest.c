@@ -918,6 +918,12 @@ static BOOL vxd_open(void)
     if (vxd_dev == INVALID_HANDLE_VALUE) return FALSE;
     ZeroMemory(&info, sizeof info);
     if (!DeviceIoControl(vxd_dev, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL)) return FALSE;
+    if (info.api_version != NV50CORE_API_VERSION) {
+        check(FALSE, "nv50core.vxd: API version (ddtest and the VxD from different builds)", info.api_version);
+        CloseHandle(vxd_dev);
+        vxd_dev = INVALID_HANDLE_VALUE;
+        return FALSE;
+    }
     fb_lin = info.bar1_lin;
     return TRUE;
 }
@@ -1120,6 +1126,255 @@ out:
     check(scan_status(&st) && st.base == 0, what, 0);
 }
 
+/* Bytes != 0 in a surface, and the bounding box of them. */
+static DWORD nonzero(LPDIRECTDRAWSURFACE s, RECT *box)
+{
+    DDSURFACEDESC sd;
+    DWORD x, y, n = 0, row;
+    SetRect(box, 100000, 100000, -1, -1);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) return 0xFFFFFFFF;
+    row = sd.dwWidth * (sd.ddpfPixelFormat.dwRGBBitCount / 8);
+    for (y = 0; y < sd.dwHeight; y++)
+        for (x = 0; x < row; x++)
+            if (((const BYTE *)sd.lpSurface)[y * sd.lPitch + x]) {
+                n++;
+                if ((LONG)x < box->left) box->left = x;
+                if ((LONG)y < box->top) box->top = y;
+                if ((LONG)x > box->right) box->right = x;
+                if ((LONG)y > box->bottom) box->bottom = y;
+            }
+    IDirectDrawSurface_Unlock(s, NULL);
+    return n;
+}
+
+/* ddtest ddex1: DDEx1's frame (colour fill, GDI text through GetDC, Flip)
+ * with the memory checked after each step (research, H5). */
+static void ddex1_like(LPDIRECTDRAW dd, HWND wnd)
+{
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    struct nv50_scanout_status_out st;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DDBLTFX fx;
+    HDC hdc;
+    RECT box;
+    HRESULT hr;
+    DWORD n;
+    int frame;
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    IDirectDraw_SetDisplayMode(dd, 640, 480, 8);
+    settle(wnd, TRUE);
+    vxd_open();
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = 1;
+    if (FAILED(hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) {
+        say("ddex1: chain %08lx", hr);
+        goto out;
+    }
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    IDirectDrawSurface_GetAttachedSurface(front, &caps, &back);
+    for (frame = 0; frame < 3; frame++) {
+        n = nonzero(back, &box);
+        say("ddex1 frame %d: back %lx before the fill: %lu bytes not 0", frame, surf_ptr(back) - fb_lin, n);
+        ZeroMemory(&fx, sizeof fx);
+        fx.dwSize = sizeof fx;
+        fx.dwFillColor = 0;
+        hr = IDirectDrawSurface_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        n = nonzero(back, &box);
+        say("ddex1 frame %d: fill %08lx, then %lu bytes not 0", frame, hr, n);
+        if ((hr = IDirectDrawSurface_GetDC(back, &hdc)) == DD_OK) {
+            SetBkColor(hdc, RGB(0, 0, 255));
+            SetTextColor(hdc, RGB(255, 255, 0));
+            TextOut(hdc, 0, 0, "Page one of DDEx1", 17);
+            TextOut(hdc, 200, 200, "middle", 6);
+            IDirectDrawSurface_ReleaseDC(back, hdc);
+        }
+        n = nonzero(back, &box);
+        say("ddex1 frame %d: GetDC %08lx, after the text %lu bytes not 0 in %ld,%ld-%ld,%ld", frame, hr, n, box.left,
+            box.top, box.right, box.bottom);
+        n = nonzero(front, &box);
+        say("ddex1 frame %d: front %lx has %lu bytes not 0 in %ld,%ld-%ld,%ld", frame, surf_ptr(front) - fb_lin, n,
+            box.left, box.top, box.right, box.bottom);
+        hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+        scan_status(&st);
+        n = nonzero(front, &box);
+        say("ddex1 frame %d: flip %08lx, display start %lx, front %lx with %lu bytes not 0 in %ld,%ld-%ld,%ld", frame,
+            hr, st.base, surf_ptr(front) - fb_lin, n, box.left, box.top, box.right, box.bottom);
+    }
+    Sleep(3000);        /* for the camera */
+out:
+    if (back) IDirectDrawSurface_Release(back);
+    if (front) IDirectDrawSurface_Release(front);
+    IDirectDraw_RestoreDisplayMode(dd);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+}
+
+/* ddtest look8/look16/look32: known pictures for the camera, 5 s each:
+ * the primary alone, then a flip chain's front and back (research, H5). */
+static DWORD look_px(DWORD bpp, int c)
+{
+    static const DWORD rgb[6] = { 0x000000, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0xFFFF00 };
+    DWORD v = rgb[c];
+    if (bpp == 8) return (DWORD)c;
+    if (bpp == 16) return (v >> 8 & 0xF800) | (v >> 5 & 0x07E0) | (v >> 3 & 0x001F);
+    return v;
+}
+
+static void look_draw(LPDIRECTDRAWSURFACE s, DWORD bpp, int kind)
+{
+    DDSURFACEDESC sd;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT, NULL))) {
+        say("look: Lock failed");
+        return;
+    }
+    for (y = 0; y < sd.dwHeight; y++) {
+        BYTE *row = (BYTE *)sd.lpSurface + y * sd.lPitch;
+        for (x = 0; x < sd.dwWidth; x++) {
+            int c;
+            if (kind == 0) c = x < sd.dwWidth / 3 ? 1 : x < sd.dwWidth * 2 / 3 ? 2 : 3;        /* bars R G B */
+            else if (kind == 1) c = (x >= 100 && x < 200 && y >= 100 && y < 200) ? 4 : y < sd.dwHeight / 2 ? 1 : 2;
+            else c = x < sd.dwWidth / 2 ? 3 : 5;                                              /* blue | yellow */
+            if (bpp == 8) row[x] = (BYTE)look_px(bpp, c);
+            else if (bpp == 16) ((WORD *)row)[x] = (WORD)look_px(bpp, c);
+            else ((DWORD *)row)[x] = look_px(bpp, c);
+        }
+    }
+    IDirectDrawSurface_Unlock(s, NULL);
+}
+
+/* Register snapshots for look/vlook: the VGA CR mirror and the heads'
+ * timing blocks; the changes between two are logged. */
+#define SNAP_N (64 + 128 + 128)
+static void snap(DWORD *v)
+{
+    int i;
+    for (i = 0; i < 64; i++) v[i] = reg_peek(0x619400 + i * 4);
+    for (i = 0; i < 128; i++) v[64 + i] = reg_peek(0x610a00 + i * 4);
+    for (i = 0; i < 128; i++) v[192 + i] = reg_peek(0x610f40 + i * 4);
+}
+
+static void snap_diff(const char *what, const DWORD *a, const DWORD *b)
+{
+    int i, n = 0;
+    for (i = 0; i < SNAP_N; i++)
+        if (a[i] != b[i]) {
+            DWORD off = i < 64 ? 0x619400 + i * 4 : i < 192 ? 0x610a00 + (i - 64) * 4 : 0x610f40 + (i - 192) * 4;
+            say("%s: %06lx %08lx -> %08lx", what, off, a[i], b[i]);
+            n++;
+        }
+    say("%s: %d registers changed", what, n);
+}
+
+static WORD esc_dispstart(WORD x, WORD y)
+{
+    WORD in[3], out[3];
+    HDC dc = GetDC(NULL);
+    in[0] = 0;
+    in[1] = x;
+    in[2] = y;
+    out[0] = 0;
+    ExtEscape(dc, 0x4E39, sizeof in, (LPCSTR)in, sizeof out, (LPSTR)out);   /* NV50_ESC_DISPSTART: VBE 4F07 */
+    ReleaseDC(NULL, dc);
+    return out[0];
+}
+
+static void look(LPDIRECTDRAW dd, HWND wnd, DWORD bpp, BOOL vbios)
+{
+    static DWORD r0[SNAP_N], r1[SNAP_N], r2[SNAP_N];
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    LPDIRECTDRAWPALETTE pal = NULL;
+    struct nv50_scanout_status_out st;
+    static PALETTEENTRY pe[256];
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    HRESULT hr;
+    int i;
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    hr = IDirectDraw_SetDisplayMode(dd, 640, 480, bpp);
+    settle(wnd, TRUE);
+    vxd_open();
+    if (bpp == 8) {
+        for (i = 0; i < 6; i++) {
+            DWORD v = look_px(32, i);
+            pe[i].peRed = (BYTE)(v >> 16);
+            pe[i].peGreen = (BYTE)(v >> 8);
+            pe[i].peBlue = (BYTE)v;
+        }
+        IDirectDraw_CreatePalette(dd, DDPCAPS_8BIT | DDPCAPS_ALLOW256, pe, &pal, NULL);
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+    if (SUCCEEDED(IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) {
+        if (pal) IDirectDrawSurface_SetPalette(front, pal);
+        look_draw(front, bpp, 0);
+        scan_status(&st);
+        say("look%lu 0: primary alone, red | green | blue bars; mode %08lx, start %lx, primary at %lx", bpp, hr,
+            st.base, surf_ptr(front) - fb_lin);
+        Sleep(5000);
+        IDirectDrawSurface_Release(front);
+        front = NULL;
+    }
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = 1;
+    if (FAILED(hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) {
+        say("look: chain %08lx", hr);
+        goto out;
+    }
+    if (pal) IDirectDrawSurface_SetPalette(front, pal);
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    IDirectDrawSurface_GetAttachedSurface(front, &caps, &back);
+    look_draw(front, bpp, 1);
+    look_draw(back, bpp, 2);
+    scan_status(&st);
+    say("look%lu 1: chain front, red top, green bottom, white box; start %lx, front at %lx", bpp, st.base,
+        surf_ptr(front) - fb_lin);
+    Sleep(5000);
+    snap(r0);
+    if (vbios) {
+        DWORD off = surf_ptr(back) - fb_lin;
+        hr = esc_dispstart(0, (WORD)(off / (640 * (bpp / 8))));
+    } else {
+        hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+    }
+    snap(r1);
+    scan_status(&st);
+    say("look%lu 2: after a %s, blue | yellow; %08lx, start %lx", bpp, vbios ? "VBE 4F07" : "flip", hr, st.base);
+    snap_diff("look: first flip", r0, r1);
+    Sleep(5000);
+    if (vbios) hr = esc_dispstart(0, 0);
+    else hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+    snap(r2);
+    scan_status(&st);
+    {
+        RECT box;
+        DWORD nf = nonzero(front, &box), nb;
+        RECT bb;
+        nb = nonzero(back, &bb);
+        say("look%lu 3: back, red top, green bottom, white box; %08lx, start %lx; front at %lx: %lu bytes not 0 in "
+            "%ld,%ld-%ld,%ld; back at %lx: %lu", bpp, hr, st.base, surf_ptr(front) - fb_lin, nf, box.left, box.top,
+            box.right, box.bottom, surf_ptr(back) - fb_lin, nb);
+    }
+    snap_diff("look: second flip", r1, r2);
+    Sleep(10000);
+out:
+    if (back) IDirectDrawSurface_Release(back);
+    if (front) IDirectDrawSurface_Release(front);
+    if (pal) IDirectDrawPalette_Release(pal);
+    IDirectDraw_RestoreDisplayMode(dd);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+}
+
 /* ddtest flip3: does a pending blit on the back buffer defer the first
  * flip of a triple-buffered chain? (research, H3) */
 static void flip3(LPDIRECTDRAW dd, HWND wnd)
@@ -1217,6 +1472,254 @@ out:
     IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
 }
 
+/* ddtest rate: the refresh as the line counter shows it against what
+ * SCANOUT_STATUS reports (frame_us), and flips a second the way Donuts
+ * flips (Flip without DDFLIP_WAIT, again while WASSTILLDRAWING). */
+static void flip_rate(LPDIRECTDRAW dd, HWND wnd)
+{
+    static const DWORD depths[3] = { 8, 16, 32 };
+    int d;
+    LARGE_INTEGER f, a, b;
+    QueryPerformanceFrequency(&f);
+    {
+        /* the clocks games measure frame rates with, against QPC (which the
+         * line counter above agrees with) */
+        typedef DWORD(WINAPI * TGT)(void);
+        HMODULE mm = LoadLibraryA("WINMM.DLL");
+        TGT tgt = mm ? (TGT)GetProcAddress(mm, "timeGetTime") : NULL;
+        DWORD tg0, tc0;
+        QueryPerformanceCounter(&a);
+        tg0 = tgt ? tgt() : 0;
+        tc0 = GetTickCount();
+        Sleep(3000);
+        QueryPerformanceCounter(&b);
+        say("rate: in %lu us by QPC: timeGetTime %lu ms, GetTickCount %lu ms",
+            (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart), tgt ? tgt() - tg0 : 0, GetTickCount() - tc0);
+    }
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    for (d = 0; d < 3; d++) {
+        LPDIRECTDRAWSURFACE front = NULL;
+        struct nv50_scanout_status_out st;
+        DDSURFACEDESC sd;
+        HRESULT hr;
+        DWORD wraps = 0, prev, i, retries = 0, early = 0, us;
+        IDirectDraw_SetDisplayMode(dd, 640, 480, depths[d]);
+        settle(wnd, TRUE);
+        scan_status(&st);
+        say("rate %lu bpp: head %lu, total %lu lines, active %lu..%lu, sync end %lu, frame_us %lu", depths[d], st.head,
+            st.total, st.active_first, st.active_end, st.sync_end, st.frame_us);
+        prev = st.line;
+        QueryPerformanceCounter(&a);
+        do {
+            scan_status(&st);
+            if (st.line < prev) wraps++;
+            prev = st.line;
+            QueryPerformanceCounter(&b);
+        } while ((b.QuadPart - a.QuadPart) * 1000 / f.QuadPart < 1000);
+        us = (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart);
+        say("rate %lu bpp: %lu line counter wraps in %lu us: %lu us a frame", depths[d], wraps, us, wraps ? us / wraps : 0);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+        sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+        sd.dwBackBufferCount = 1;
+        if (FAILED(hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) {
+            say("rate: no chain %08lx", hr);
+            continue;
+        }
+        IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+        QueryPerformanceCounter(&a);
+        for (i = 0; i < 120; i++) {
+            LARGE_INTEGER c0, c1;
+            QueryPerformanceCounter(&c0);
+            while ((hr = IDirectDrawSurface_Flip(front, NULL, 0)) == DDERR_WASSTILLDRAWING) retries++;
+            QueryPerformanceCounter(&c1);
+            if (i && (c1.QuadPart - c0.QuadPart) * 1000000 / f.QuadPart < 12000) early++;
+        }
+        QueryPerformanceCounter(&b);
+        us = (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart);
+        say("rate %lu bpp: 120 flips in %lu us = %lu.%lu a second; %lu WASSTILLDRAWING; %lu flips came < 12 ms "
+            "after the previous", depths[d], us, 120000000 / us, 120000000 % us * 10 / us, retries, early);
+        IDirectDrawSurface_Release(front);
+    }
+    IDirectDraw_RestoreDisplayMode(dd);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+}
+
+/* ddtest latch: when does the display take a new CRTC start? White at
+ * line L1, black again at line L2 (same or next frame), 8 black frames,
+ * repeated for 6 s per case; the camera records whether white frames
+ * reach the screen (research for flip.c, H5). The start is written
+ * straight through the VxD, not through Flip. */
+static BOOL base_set(DWORD off)
+{
+    struct nv50_scanout_base_in in;
+    DWORD got;
+    in.vram_offset = off;
+    in.wait_vblank = 0;
+    return DeviceIoControl(vxd_dev, NV50_IOCTL_SCANOUT_BASE, &in, sizeof in, NULL, 0, &got, NULL);
+}
+
+/* until the line counter passes line l (prev < l <= line, or a wrap
+ * that lands at or after l); gives up after 50 ms */
+static DWORD wait_line(DWORD l)
+{
+    struct nv50_scanout_status_out st;
+    DWORD prev, t0 = GetTickCount();
+    scan_status(&st);
+    prev = st.line;
+    for (;;) {
+        scan_status(&st);
+        if ((prev < l && st.line >= l) || (st.line < prev && st.line >= l)) return st.line;
+        prev = st.line;
+        if (GetTickCount() - t0 > 50) return 0xFFFFFFFF;
+    }
+}
+
+static void wait_wrap(void)
+{
+    struct nv50_scanout_status_out st;
+    DWORD prev, t0 = GetTickCount();
+    scan_status(&st);
+    prev = st.line;
+    while (GetTickCount() - t0 < 50) {
+        scan_status(&st);
+        if (st.line < prev) return;
+        prev = st.line;
+    }
+}
+
+struct latch_case { DWORD l1, l2, next; };
+static const struct latch_case latch_cases1[6] = {
+    { 100, 300, 0 }, { 100, 5, 1 }, { 520, 5, 1 }, { 520, 40, 1 }, { 505, 5, 1 }, { 200, 200, 1 } };
+static const struct latch_case latch_cases2[8] = {
+    { 350, 5, 1 }, { 420, 5, 1 }, { 450, 5, 1 }, { 465, 5, 1 }, { 475, 5, 1 }, { 480, 5, 1 }, { 485, 5, 1 }, { 495, 5, 1 } };
+
+static const struct latch_case latch_cases3[8] = {
+    { 700, 5, 1 }, { 755, 5, 1 }, { 762, 5, 1 }, { 766, 5, 1 }, { 770, 5, 1 }, { 776, 5, 1 }, { 790, 5, 1 }, { 803, 5, 1 } };
+
+static void latch_probe(LPDIRECTDRAW dd, HWND wnd, const struct latch_case *cases, int ncases, DWORD w, DWORD h)
+{
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DDBLTFX fx;
+    DWORD a, b, k, n, at1, at2, bad;
+    int c;
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    IDirectDraw_SetDisplayMode(dd, w, h, 32);
+    settle(wnd, TRUE);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = 1;
+    if (FAILED(IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) {
+        say("latch: no chain");
+        goto out;
+    }
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    IDirectDrawSurface_GetAttachedSurface(front, &caps, &back);
+    fx_fill(&fx, 0);
+    IDirectDrawSurface_Blt(front, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    fx_fill(&fx, 0xFFFFFF);
+    IDirectDrawSurface_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    a = surf_ptr(front) - fb_lin;
+    b = surf_ptr(back) - fb_lin;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    base_set(a);
+    Sleep(3000);
+    for (c = 0; c < ncases; c++) {
+        DWORD t0;
+        say("latch %d: start, white at line %lu, black at line %lu of the %s frame", c, cases[c].l1, cases[c].l2,
+            cases[c].next ? "next" : "same");
+        t0 = GetTickCount();
+        n = bad = 0;
+        while (GetTickCount() - t0 < 6000) {
+            at1 = wait_line(cases[c].l1);
+            base_set(b);
+            if (cases[c].next) wait_wrap();
+            at2 = wait_line(cases[c].l2);
+            base_set(a);
+            if (at1 > cases[c].l1 + 3 || at2 > cases[c].l2 + 3) bad++;
+            n++;
+            for (k = 0; k < 8; k++) wait_wrap();
+        }
+        say("latch %d: end, %lu cycles, %lu with a write more than 3 lines late", c, n, bad);
+        Sleep(2000);
+    }
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+    base_set(a);
+out:
+    if (back) IDirectDrawSurface_Release(back);
+    if (front) IDirectDrawSurface_Release(front);
+    IDirectDraw_RestoreDisplayMode(dd);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+}
+
+/* ddtest band: where the picture lies on the line counter. 640x480x8,
+ * black screen with grey rows 0-1, 239-240 and 478-479; each frame palette
+ * entry 0 turns white at line x1 and black at line x2 (the DAC changes at
+ * once), so a photo shows a white band over the screen rows the display
+ * sends while the counter is in [x1, x2). */
+static void pal_set(DWORD first, DWORD count, const DWORD *rgb)
+{
+    static struct nv50_palette_set_in in;
+    DWORD got, i;
+    in.first = first;
+    in.count = count;
+    for (i = 0; i < count; i++) in.rgb[i] = rgb[i];
+    DeviceIoControl(vxd_dev, NV50_IOCTL_PALETTE_SET, &in, sizeof in, NULL, 0, &got, NULL);
+}
+
+static void band_probe(LPDIRECTDRAW dd, HWND wnd)
+{
+    static const DWORD bands[3][2] = { { 100, 140 }, { 400, 440 }, { 500, 60 } };
+    static const DWORD black = 0, white = 0xFFFFFF, grey[2] = { 0, 0x808080 };
+    LPDIRECTDRAWSURFACE prim = NULL;
+    DDSURFACEDESC sd;
+    DWORD y, x;
+    int c;
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    IDirectDraw_SetDisplayMode(dd, 640, 480, 8);
+    settle(wnd, TRUE);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+    if (FAILED(IDirectDraw_CreateSurface(dd, &sd, &prim, NULL))) {
+        say("band: no primary");
+        goto out;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface_Lock(prim, NULL, &sd, DDLOCK_WAIT, NULL))) {
+        for (y = 0; y < 480; y++)
+            for (x = 0; x < 640; x++)
+                ((BYTE *)sd.lpSurface)[y * sd.lPitch + x] =
+                    (BYTE)(y <= 1 || y == 239 || y == 240 || y >= 478 || x <= 1 || x >= 638 ? 1 : 0);
+        IDirectDrawSurface_Unlock(prim, NULL);
+    }
+    pal_set(0, 2, grey);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    for (c = 0; c < 3; c++) {
+        DWORD t0 = GetTickCount();
+        say("band %d: start, white from line %lu to line %lu", c, bands[c][0], bands[c][1]);
+        while (GetTickCount() - t0 < 6000) {
+            wait_line(bands[c][0]);
+            pal_set(0, 1, &white);
+            wait_line(bands[c][1]);
+            pal_set(0, 1, &black);
+        }
+        say("band %d: end", c);
+    }
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+out:
+    if (prim) IDirectDrawSurface_Release(prim);
+    IDirectDraw_RestoreDisplayMode(dd);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+}
+
 static void test_modes(LPDIRECTDRAW dd, HWND wnd)
 {
     static const DWORD depths[3] = { 8, 16, 32 };
@@ -1299,6 +1802,17 @@ void __stdcall start(void)
     BOOL fliptrace = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 9, "fliptrace") == 0;
     BOOL flip3_ = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "flip3") == 0;
     BOOL palonly = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 3, "pal") == 0;
+    BOOL ddex1 = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "ddex1") == 0;
+    BOOL latch = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "latch") == 0;
+    BOOL latch2 = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "latch2") == 0;
+    BOOL latch3 = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "latch3") == 0;
+    BOOL band = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "band") == 0;
+    BOOL rate = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "rate") == 0;
+    BOOL vlook = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "vlook8") == 0;
+    DWORD look_bpp = vlook ? 8 : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "look8") == 0    ? 8
+                     : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look16") == 0 ? 16
+                     : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look32") == 0 ? 32
+                                                                                                     : 0;
 
     ZeroMemory(&wc, sizeof wc);
     wc.lpfnWndProc = wndproc;
@@ -1331,6 +1845,31 @@ void __stdcall start(void)
     }
     if (flip3_) {
         flip3(dd, wnd);
+        goto out;
+    }
+    if (latch || latch2 || latch3) {
+        vxd_open();
+        if (latch3) latch_probe(dd, wnd, latch_cases3, 8, 1024, 768);
+        else if (latch2) latch_probe(dd, wnd, latch_cases2, 8, 640, 480);
+        else latch_probe(dd, wnd, latch_cases1, 6, 640, 480);
+        goto out;
+    }
+    if (band) {
+        vxd_open();
+        band_probe(dd, wnd);
+        goto out;
+    }
+    if (rate) {
+        vxd_open();
+        flip_rate(dd, wnd);
+        goto out;
+    }
+    if (look_bpp) {
+        look(dd, wnd, look_bpp, vlook);
+        goto out;
+    }
+    if (ddex1) {
+        ddex1_like(dd, wnd);
         goto out;
     }
     if (palonly) {

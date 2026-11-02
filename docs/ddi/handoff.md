@@ -47,7 +47,12 @@ callbacks are reached at their shared-arena addresses. (Which process
 holds the load, DDHELP presumably, was not checked.) ddtest loads the DLL
 itself when it needs it, which maps the same shared instance. The HAL
 therefore opens its nv50core.vxd handle lazily in whichever process
-calls (hal32/vxd.c).
+calls (hal32/vxd.c). For the same reason DLL_PROCESS_DETACH does not come
+when an application exits, and Win98 reuses process ids, so a table of
+handles keyed by process id goes stale. The next DDEx sample got the
+previous one's closed handle (ERROR_INVALID_HANDLE, 2026-11-02). The HAL
+marks each process that opened a handle with a local atom, which the
+process does not pass on and which goes away with it.
 
 nv50hal.dll is linked at 0xB0100000 with every section shared
 (`tools/gen/w9xfix.py shared`); it loaded there and DriverInit's writes to
