@@ -47,8 +47,7 @@
 
 #define GDI_PB_SIZE     0x10000ul       /* one 64 KB selector (PB_FAR) */
 #define GDI_IB_ENTRIES  512u
-#define SPIN_POLLS      5000u           /* fence-page reads before asking the core */
-#define CORE_WAIT_MS    2000u
+#define SPIN_POLLS      5000u           /* REF reads before the long wait */
 
 BOOL accel_busy = FALSE;
 
@@ -82,7 +81,9 @@ static BOOL ready, broken;
 static u32 last_seq;
 static DWORD n_slow;                    /* waits that needed the core */
 static void log_counts(void);
+static DWORD n_irq_late;
 static u32 st_op, st_rop;               /* 2D OPERATION/ROP as last emitted */
+static DWORD st_surf_key[2];            /* 2D destination/source surface as last emitted (set_surface) */
 
 /* The last operation handed to the GPU, for the hang report. */
 static char last_kind = '-';
@@ -98,22 +99,35 @@ static void give_up(const char *why)
                last_e, last_f);
 }
 
-/* Fence last_seq through the core: TRUE once it has passed. */
-static BOOL core_wait(const char *what)
+/* Has the GPU passed the last fence? One 32-bit read of the channel's
+ * REF counter (pb_ref) and of last_seq each: either may be read at
+ * interrupt time (pb.h PB_RD32). */
+static BOOL ref_passed(void)
+{
+    return (long)(PB_RD32(gdi.ctrl + PB_CHAN_REF) - PB_RD32(&last_seq)) >= 0;
+}
+
+/* The long wait (CLAUDE.md rule 7): up to about 2 s of REF reads (about
+ * 1.3 us each), then the core logs PGRAPH/PFIFO state through a short
+ * FENCE_WAIT that cannot succeed (the fence page is not used by pb_ref
+ * fences, so its value + 1 never arrives), and acceleration goes off. */
+#define LONG_POLLS 1500000ul
+static BOOL long_wait(const char *what)
 {
     struct nv50_fence_wait_in in;
     struct nv50_fence_wait_out out;
-    DWORD e;
+    DWORD n, e;
+    n_slow++;
+    for (n = 0; n < LONG_POLLS; n++)
+        if (ref_passed()) return TRUE;
     in.chan = chan.chan;
-    in.seq = last_seq;
-    in.timeout_ms = CORE_WAIT_MS;
+    in.seq = PB_RD32(gdi.fence) + 1;
+    in.timeout_ms = 50;
     out.status = 0xFFFFFFFFul;
     out.current_seq = 0;
     e = nvvxd_call(NV50_IOCTL_FENCE_WAIT, &in, &out);
-    n_slow++;
-    if (e == 0 && out.status == NV50_OK) return TRUE;
-    dbg_printf("accel: %s: FENCE_WAIT %lu for fence %lx: status %lx, current %lx (core log on COM1)\n",
-               what, e, last_seq, out.status, out.current_seq);
+    dbg_printf("accel: %s: REF %lx, want %lx after 2 s; core FENCE_WAIT %lu status %lx (hang state on COM1)\n",
+               what, PB_RD32(gdi.ctrl + PB_CHAN_REF), PB_RD32(&last_seq), e, out.status);
     give_up("GPU did not finish");
     return FALSE;
 }
@@ -127,17 +141,17 @@ static int ring_wait(struct pb *p, u32 polls, void *ctx)
         give_up("no pushbuffer/IB space with the GPU idle");
         return 1;
     }
-    return core_wait("ring space") ? 0 : 1;
+    return long_wait("ring space") ? 0 : 1;
 }
 
 static BOOL kick(void)
 {
-    u32 seq = pb_fence(&gdi);
+    u32 seq = pb_ref(&gdi);
     if (!seq || pb_kick(&gdi)) {
         if (!broken) give_up("fence/kick refused");
         return FALSE;
     }
-    last_seq = seq;
+    PB_WR32(&last_seq, seq);            /* one store: the cursor reads it at interrupt time */
     accel_busy = TRUE;
     return TRUE;
 }
@@ -147,13 +161,32 @@ void accel_sync(void)
     u32 n;
     if (!accel_busy) return;
     for (n = 0; n < SPIN_POLLS; n++) {
-        if ((long)(PB_RD32(gdi.fence) - last_seq) >= 0) {
+        if (ref_passed()) {
             accel_busy = FALSE;
             return;
         }
     }
-    if (core_wait("sync"))
+    if (long_wait("sync"))
         accel_busy = FALSE;
+}
+
+/* The same for the cursor entry points, which USER calls at interrupt
+ * time: no call into the VxD from there, only a bounded spin (about
+ * 50 ms). A queue that takes longer is not a hang yet: the cursor is then
+ * drawn without waiting (at worst a cursor-sized glitch the next repaint
+ * fixes) and the next wait in normal context decides. */
+#define IRQ_SPIN_POLLS 40000u
+static void accel_sync_irq(void)
+{
+    u32 n;
+    if (!accel_busy) return;
+    for (n = 0; n < IRQ_SPIN_POLLS; n++) {
+        if (ref_passed()) {
+            accel_busy = FALSE;
+            return;
+        }
+    }
+    n_irq_late++;
 }
 
 static u32 surface_format(void)
@@ -208,6 +241,7 @@ BOOL accel_init(void)
     if (pb_nv50_hwctx(&gdi) || !kick()) return FALSE;
     st_op = NV50_2D_OPERATION_SRCCOPY;  /* as hwctx leaves it */
     st_rop = 0x100;                     /* not set yet */
+    st_surf_key[0] = st_surf_key[1] = 0;
     accel_sync();
     if (broken) return FALSE;
     ready = TRUE;
@@ -219,6 +253,19 @@ BOOL accel_init(void)
 static BOOL depth_ok(void)
 {
     return wBpp == 8 || wBpp == 16 || wBpp == 32;
+}
+
+/* The 2D object's destination (0) and source (1) surface as last
+ * emitted: the screen with this pitch, format and height. Re-sent only
+ * when one of them changes (a mode set), not with every operation; the
+ * caller has reserved PB_NV50_2D_SURFACE_WORDS for each. */
+static void set_surface(int src, u32 fmt)
+{
+    WORD rows = surf_rows();
+    DWORD key = (DWORD)wScreenPitchBytes << 16 ^ (DWORD)rows << 4 ^ fmt ^ (DWORD)wScreenX << 20;
+    if (st_surf_key[src] == key) return;
+    pb_nv50_2d_surface(&gdi, src, fb_gpu, wScreenPitchBytes, wScreenX, rows, fmt);
+    st_surf_key[src] = key;
 }
 
 /* Emits OPERATION/ROP when they differ from what the 2D object has; the
@@ -278,7 +325,7 @@ static BOOL accel_rop_fill(WORD x0, WORD y0, WORD x1, WORD y1, BYTE rop, const s
     }
     set_op(NV50_2D_OPERATION_ROP, rop);
     emit_pattern(pt);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
+    set_surface(0, fmt);
     pb_nv50_2d_fill(&gdi, fmt, 0, x0, y0, x1, y1);
     last_kind = 'R'; last_a = x0; last_b = y0; last_c = x1; last_d = y1; last_e = rop; last_f = pt->kind;
     return kick();
@@ -295,8 +342,8 @@ static BOOL accel_rop_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h, B
     }
     set_op(NV50_2D_OPERATION_ROP, rop);
     emit_pattern(pt);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
-    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
+    set_surface(0, fmt);
+    set_surface(1, fmt);
     pb_nv50_2d_blit(&gdi, dx, dy, w, h, sx, sy);
     last_kind = 'X'; last_a = dx; last_b = dy; last_c = w; last_d = h; last_e = rop; last_f = pt->kind;
     return kick();
@@ -314,7 +361,7 @@ BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color)
         return FALSE;
     }
     set_op(NV50_2D_OPERATION_SRCCOPY, 0);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
+    set_surface(0, fmt);
     pb_nv50_2d_fill(&gdi, fmt, color, x0, y0, x1, y1);
     last_kind = 'F'; last_a = x0; last_b = y0; last_c = x1; last_d = y1;
     last_e = (WORD)(color >> 16); last_f = (WORD)color;
@@ -333,8 +380,8 @@ BOOL accel_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h)
         return FALSE;
     }
     set_op(NV50_2D_OPERATION_SRCCOPY, 0);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
-    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
+    set_surface(0, fmt);
+    set_surface(1, fmt);
     pb_nv50_2d_blit(&gdi, dx, dy, w, h, sx, sy);
     last_kind = 'C'; last_a = dx; last_b = dy; last_c = w; last_d = h; last_e = sx; last_f = sy;
     return kick();
@@ -412,7 +459,17 @@ static DWORD n_cursor_sync;             /* operations that waited because of the
 
 /* Why a BitBlt went to the DIB engine, for choosing what to accelerate
  * next (drv16/README.md D3); logged with the GPU counts. */
-enum { WHY_OFF, WHY_DST_MEM, WHY_BOUNDS, WHY_BRUSH, WHY_SRC_MEM, WHY_GPU, WHY_N };
+enum { WHY_OFF, WHY_DST_MEM, WHY_BOUNDS, WHY_BRUSH, WHY_SRC_MEM, WHY_GPU, WHY_SMALL, WHY_N };
+
+/* Pure fills (no destination or source read) smaller than this go to the
+ * DIB engine: with BAR1 write-combining the CPU fills at about
+ * 2.4 us + n / 680 us for n pixels, the GPU path costs about 15.6 us +
+ * n / 1800 us when operations come back to back (gdibench 2026-11-02:
+ * 64x64 8 vs 18 us, 512x512 362 vs 161 us), crossing near 14000 pixels;
+ * a single fill on an idle GPU costs about 10 us, crossing lower. Anything
+ * that reads the screen stays on the GPU at any size: CPU reads of VRAM
+ * run at about 3 MB/s. */
+#define SMALL_FILL_PIXELS 12288ul
 static DWORD why[WHY_N];
 #define ROP_SLOTS 6
 static BYTE  rop_id[ROP_SLOTS];
@@ -449,13 +506,18 @@ void accel_cursor_move(int x, int y)
 {
     cur_x = x;
     cur_y = y;
-    if (accel_busy) accel_sync();
+    accel_sync_irq();
+}
+
+void accel_cursor_check(void)
+{
+    accel_sync_irq();
 }
 
 void accel_cursor_shape(LPVOID shape)
 {
     const NV_CURSORSHAPE FAR *cs = (const NV_CURSORSHAPE FAR *)shape;
-    if (accel_busy) accel_sync();
+    accel_sync_irq();
     if (cs) {
         cur_hx = cs->xHotSpot;
         cur_hy = cs->yHotSpot;
@@ -573,10 +635,10 @@ void accel_note_text(LPDIBENGINE dst, BOOL opaque)
 static void log_counts(void)
 {
     dbg_printf("accel: BitBlt by GPU: %lu fills, %lu copies (%lu waited for the cursor); %lu to the DIB engine; "
-               "%lu slow waits\n", n_fill, n_copy, n_cursor_sync, n_soft, n_slow);
-    dbg_printf("accel:   DIB engine because: off %lu, dst not screen %lu, bounds %lu, brush %lu, "
+               "%lu slow waits, %lu cursor waits cut short\n", n_fill, n_copy, n_cursor_sync, n_soft, n_slow, n_irq_late);
+    dbg_printf("accel:   DIB engine because: off %lu, small fill %lu, dst not screen %lu, bounds %lu, brush %lu, "
                "src in memory %lu (same depth %lu, 1 bpp %lu, other %lu), GPU failed %lu\n",
-               why[WHY_OFF], why[WHY_DST_MEM], why[WHY_BOUNDS], why[WHY_BRUSH], why[WHY_SRC_MEM],
+               why[WHY_OFF], why[WHY_SMALL], why[WHY_DST_MEM], why[WHY_BOUNDS], why[WHY_BRUSH], why[WHY_SRC_MEM],
                src_same, src_mono, src_other, why[WHY_GPU]);
     dbg_printf("accel:   SaveScreenBitmap: %lu saved, %lu restored, %lu discarded, %lu refused\n",
                n_ssb[0], n_ssb[1], n_ssb[2], n_ssb[3]);
@@ -678,6 +740,10 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
             goto soft;
         }
         if ((DWORD)sx + w > wScreenX || (DWORD)sy + h > wScreenY) { why[WHY_BOUNDS]++; goto soft; }
+    }
+    if (!use_s && !(((rop >> 1) ^ rop) & 0x55) && (DWORD)w * h < SMALL_FILL_PIXELS) {
+        why[WHY_SMALL]++;                       /* the CPU is faster here */
+        goto soft;
     }
     pt.kind = PAT_NONE;
     pt.solid = FALSE;

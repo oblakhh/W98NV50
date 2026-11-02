@@ -75,8 +75,7 @@ WORD WINAPI __loadds SetCursor_driver(LPVOID lpCursor)
 /* Exported as DISPLAY.104 */
 void WINAPI __loadds CheckCursor( void )
 {
-    if(accel_busy)
-        accel_sync();
+    accel_cursor_check();
     if(wEnabled)
         DIB_CheckCursorExt(lpDriverPDevice);
 }

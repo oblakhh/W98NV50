@@ -68,6 +68,9 @@ void accel_cursor_move(int x, int y);   /* MoveCursor: wait for the GPU, note th
 WORD accel_save_screen(LPRECT rc, WORD cmd);  /* SaveScreenBitmap: 0 save, 1 restore, 2 discard */
 void accel_ssb_discard(void);           /* mode set, DOS box: the saved bits are gone */
 void accel_cursor_shape(LPVOID shape);  /* SetCursor (NULL hides it) */
+void accel_cursor_check(void);          /* CheckCursor */
+/* The three accel_cursor_* run at interrupt time: they never call the VxD
+ * and change no 32-bit register state (pb.h PB_RD32). */
 /* Private escape: input one WORD as for accel_enable; returns 1 + the
  * previous setting (1 = was off, 2 = was on). tools/win98/gdibench. */
 #define NV50_ESC_ACCEL      0x4E35

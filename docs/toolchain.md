@@ -374,7 +374,7 @@ Rules for drv16:
 
 ## 16-bit code that talks to the GPU (nv50.drv, 2026-11-01)
 
-Three traps hit while linking pushbuf/pb.c into nv50.drv (wcc, small model,
+Four traps hit while linking pushbuf/pb.c into nv50.drv (wcc, small model,
 `-zu`). `make watcom-check` compiles pb.c and pb_nv50.c 16-bit with warnings
 as errors; the first two are runtime traps that compiler can't catch.
 
@@ -390,6 +390,16 @@ as errors; the first two are runtime traps that compiler can't catch.
   for every register access and for every word the GPU reads or writes
   (ring, IB, fence page). A split fence read can also tear when the
   sequence number crosses 0xFFFF.
+- **Code that runs at interrupt time must not change 32-bit register
+  state.** USER calls a display driver's MoveCursor, SetCursor and
+  CheckCursor from the mouse and timer interrupts, on top of whatever
+  16-bit code was running, and nothing saves the upper halves of EAX..EDI
+  for it. A helper that loaded a 32-bit value through EAX/EDX hung Windows
+  at random (docs/hw/STATUS.md 2026-11-02). PB_RD32/PB_WR32 therefore do
+  their work in ECX between `push ecx` and `pop ecx`, and touch only AX
+  and DX; `wdis` over accel.obj, pb.obj and pb_nv50.obj shows no other
+  32-bit register use (wcc itself emits none in this code). Keep it so,
+  and keep VxD calls out of the interrupt-time paths.
 - **`&local` is not a near pointer.** With `-zu` (SS != DS, required for
   a driver called on other stacks), the address of a local is
   SS-relative. Passing it where a near pointer is expected truncates it

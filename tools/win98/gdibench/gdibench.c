@@ -36,7 +36,7 @@ static void e9(const char *s)
     }
 }
 
-enum kind { FILL, SCROLL, PATINV, TEXT_T, TEXT_O, M2S, S2M, TEXT_T_SWOFF };
+enum kind { FILL, SCROLL, PATINV, TEXT_T, TEXT_O, M2S, S2M, TEXT_T_SWOFF, FILL_SPACED };
 
 struct test {
     const char *name;
@@ -47,6 +47,9 @@ struct test {
 static const struct test tests[] = {
     { "fill 64x64 PATCOPY",        FILL,   4000,   64,   64 },
     { "fill 512x512 PATCOPY",      FILL,    500,  512,  512 },
+    /* each fill followed by 50 us of waiting: the GPU is idle at every call,
+     * so (GPU - CPU) / n is the driver's submission cost, not the GPU's */
+    { "fill 64x64, 50 us apart",   FILL_SPACED, 2000, 64,  64 },
     { "scroll full screen 8px",    SCROLL,   50,    0,    0 },   /* about 1 s each in software */
     { "PATINVERT 256x256",         PATINV,  100,  256,  256 },
     { "text 60 chars transparent", TEXT_T, 2000,    0,    0 },
@@ -99,6 +102,13 @@ static DWORD run(const struct test *t)
         y = (i * 53) % (H - th + 1);
         switch (t->kind) {
         case FILL:   PatBlt(dc, x, y, tw, th, PATCOPY); break;
+        case FILL_SPACED: {
+            LARGE_INTEGER t0, t1;
+            PatBlt(dc, x, y, tw, th, PATCOPY);
+            QueryPerformanceCounter(&t0);
+            do QueryPerformanceCounter(&t1); while ((t1.QuadPart - t0.QuadPart) * 1000000 < 50 * freq.QuadPart);
+            break;
+        }
         case PATINV: PatBlt(dc, x, y, tw, th, PATINVERT); break;
         case SCROLL: BitBlt(dc, 0, 0, W, H - 8, dc, 0, 8, SRCCOPY); break;
         case TEXT_T:
@@ -166,6 +176,8 @@ static const struct ccase cases[] = {
     { "PATCOPY color, org 3,5",   OP_PAT, PATCOPY,    B_COLOR, 0, 3, 5,   7,  9, 131, 77,  0,  0 },
     { "PATINVERT mono, org 1,6",  OP_PAT, PATINVERT,  B_MONO,  0, 1, 6,   7,  9, 131, 77,  0,  0 },
     { "PATCOPY solid 1x1",        OP_PAT, PATCOPY,    B_SOLID, 0, 0, 0,  50, 50,   1,  1,  0,  0 },
+    { "PATCOPY hatched, full",    OP_PAT, PATCOPY,    B_HATCH, 0, 0, 0,   0,  0, 160, 120, 0,  0 },
+    { "PATCOPY color, org, full", OP_PAT, PATCOPY,    B_COLOR, 0, 5, 2,   0,  0, 160, 120, 0,  0 },
     { "PATINVERT solid 1x60",     OP_PAT, PATINVERT,  B_SOLID, 0, 0, 0,  50, 30,   1, 60,  0,  0 },
     { "SRCCOPY right+down",       OP_BLT, SRCCOPY,    B_NONE,  0, 0, 0,  20, 15,  90, 70,  3,  2 },
     { "SRCCOPY left+up",          OP_BLT, SRCCOPY,    B_NONE,  0, 0, 0,   3,  2,  90, 70, 20, 15 },

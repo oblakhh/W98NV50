@@ -473,4 +473,30 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   screen->memory 78 -> 55 ms). GPU numbers unchanged; a 64x64 GPU fill
   (19 us of CPU time) is now slower than the CPU's. `gdibench check`: 0
   pixels off.
+- 2026-11-02, **hang after a full-screen DOS box: interrupt-time code
+  destroyed 32-bit registers.** Windows hung (System VM idle in KERNEL,
+  VMM looping, GPU idle with everything fetched and done, read through the
+  QEMU monitor: fence = IB_GET = IB_PUT, PGRAPH_STATUS 0) after
+  RestoreDesktopMode, at random: reproducible on demand, gone once debug
+  prints changed the timing. Cause: USER calls MoveCursor/CheckCursor/
+  SetCursor at interrupt time, these waited for the GPU, and that wait read
+  the fence with pb.h's 16-bit helper, which used EAX/EDX, so the upper
+  halves of those registers changed under whatever 386 code was
+  interrupted (the DIB engine, KERNEL, the helper's own store sequence).
+  The helpers now work in ECX (saved and restored) and change only AX/DX;
+  the interrupt-time wait never calls into the VxD. After: three
+  full-screen round trips with the mouse moving all the time, each
+  followed by SwitchToFgnd and a passing self-test.
+- 2026-11-02, GPU cost per small operation: a 64x64 fill takes about
+  10 us of CPU time when the GPU is idle, but 18-20 us each when fills come
+  back to back (GPU-bound). Not the fence: replacing the 3D QUERY fence by
+  the FIFO's REF_CNT counter (method 0x50, read at USER+0x48; envytools:
+  the puller waits for the engine to be idle first; nouveau's nv10/nv50
+  fence) gave 20 -> 18 us; not the per-operation surface setup either
+  (caching it changed nothing measurable). Cause unknown. So pure fills
+  (no destination or source read) below 12288 pixels now go to the DIB
+  engine, which with write-combining fills at about 2.4 us + n/680 us
+  (gdibench: 64x64 now 8 us; 512x512 still on the GPU, 163 vs 361 us).
+  REF_CNT is kept as the per-operation fence (2 words, no memory write);
+  gdibench check (27 cases) 0 pixels off with it.
 
