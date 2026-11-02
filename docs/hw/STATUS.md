@@ -884,3 +884,24 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
       landing late (now read back) and a missing GRAPH_SERIALIZE before
       TEX_CACHE_CTL.
     - Under investigation.
+- 2026-11-03, **texture results arrive asynchronously; the backend reused
+  their registers** (found by the fixed-function suite on the card).
+  - The program: `texauto all` writes four registers, but the program
+    read only three, so the register allocator gave the fourth ($r8) to
+    an ALU result. The fetch's late write then overwrote it now and then.
+  - The same draw read 0.857, 1, 0.912 and 1 in four runs. Every
+    simulator and interpreter run gave 0.953.
+  - Ruled out first: texture buffer reuse, code at a reused offset, BAR
+    write ordering, a missing GRAPH_SERIALIZE before TEX_CACHE_CTL, and
+    two filtered textures as such (a minimal two-texture program was
+    stable over 12 runs).
+  - Fix (backend): a fetch writes only the components read after it,
+    packed from the group base as the texture mask packs them (envydis:
+    enabled components take consecutive registers), so a register a
+    fetch writes is never reused before something reads it. The mask was
+    always .xyzw before (opt.c tex_masks, emit.c).
+  - The simulator now reports an ALU write to a register a fetch writes
+    and nothing has read. `make test` caught that hazard in existing
+    programs (BEM, the Windows bump cases) until the fix.
+  - After the fix, the fixed-function suite has 2 failures left, both
+    cube maps (below), and no draw with differing pixels.

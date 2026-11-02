@@ -391,6 +391,64 @@ static int filter_probe(void)
     return 0;
 }
 
+/* Two filtered textures in one program, the same draw repeated: does the
+ * card give the same value every time? (the fixed-function suite's
+ * run-to-run variation) */
+static int tex2_probe(const char *text, int linear)
+{
+    static float ta[16][4], tb[16][4];
+    u32 toks[256], n, k, j, seed = 777;
+    char err[200];
+    struct sh_parse_opts o;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    struct sh_interp_io io;
+    struct sh_texture t0, t1;
+    struct gpu_stage_result r;
+    struct gpu3d g;
+    float zero[1][4] = { { 0, 0, 0, 0 } };
+    s32 s0, s1, oc;
+    for (k = 0; k < 64; k++) {
+        seed = seed * 1103515245u + 12345u;
+        (&ta[0][0])[k] = (float)((seed >> 8) % 1000001u) / 1000000.0f;
+        seed = seed * 1103515245u + 12345u;
+        (&tb[0][0])[k] = (float)((seed >> 8) % 1000001u) / 1000000.0f;
+    }
+    if (d3dasm(text, toks, 256, &n, err, sizeof err)) { printf("tex2: %s\n", err); return 1; }
+    sh_parse_opts_init(&o);
+    if (sh_parse_tokens(toks, n, &o, &m, &d)) { printf("tex2: %s\n", d.msg); return 1; }
+    s0 = ir_find_input(&m, IR_SEM_TEXCOORD, 0);
+    s1 = ir_find_input(&m, IR_SEM_TEXCOORD, 1);
+    oc = ir_find_output(&m, IR_SEM_COLOR, 0);
+    memset(&t0, 0, sizeof t0);
+    t0.target = IR_TEX_2D;
+    t0.width = t0.height = 4;
+    t0.depth = 1;
+    t0.filter = linear ? SH_FILTER_LINEAR : SH_FILTER_POINT;
+    t1 = t0;
+    t0.texels = &ta[0][0];
+    t1.texels = &tb[0][0];
+    if (gpu3d_open(&g, &core)) return 1;
+    gpu_stage_init(&g);
+    for (j = 0; j < 12; j++) {
+        sh_interp_io_init(&io);
+        io.fconst = (const float (*)[4])zero;
+        io.nfconst = 1;
+        io.tex[0] = &t0;
+        io.tex[1] = &t1;
+        if (s0 >= 0) { io.inputs[s0][0] = 0.25f; io.inputs[s0][1] = 0.75f; }
+        if (s1 >= 0) { io.inputs[s1][0] = 0.4f; io.inputs[s1][1] = -0.3f; }
+        sh_interp_run(&m, &io, &d);
+        gpu_run_stage(&m, &io, 1.0f / 16384.0f, &r);
+        printf("tex2 %s, output %s: run %2u: card %.9g %.9g %.9g %.9g (verdict %d)\n", linear ? "linear" : "point",
+               strstr(text, "mov r0, t1") ? "t1" : "t0", j, r.out[oc][0], r.out[oc][1], r.out[oc][2], r.out[oc][3],
+               r.verdict);
+    }
+    gpu3d_close(&g);
+    ir_module_fini(&m);
+    return 0;
+}
+
 static int smoke(void)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
@@ -436,6 +494,11 @@ int main(int argc, char **argv)
     if (bringup_init(&core)) r = 1;
     else if (!strcmp(argv[1], "smoke")) r = smoke();
     else if (!strcmp(argv[1], "filter")) r = filter_probe();
+    else if (!strcmp(argv[1], "tex2")) {
+        r = tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t1\n", 1);
+        r |= tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t0\n", 1);
+        r |= tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t1\n", 0);
+    }
     else if (!strcmp(argv[1], "ff")) {
         struct gpu3d g;
         if ((r = gpu3d_open(&g, &core)) == 0) {

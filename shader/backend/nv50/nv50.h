@@ -87,7 +87,7 @@ struct nv50_src {
 struct nv50_inst {
     u8  op;         /* enum nv50_lop */
     u8  nsrc;
-    u8  cc;         /* enum nv50_cc for SET / SEL / KILL */
+    u8  cc;         /* enum nv50_cc for SET / SEL / KILL; LOP_TEX: result mask (opt.c tex_masks) */
     u8  sub;        /* LDC: c-space; INTERP: mode; CVT: kind; TEX: kind | flags */
     u8  sat;
     u8  arel;       /* LDC: address register 1..4, 0 = none */

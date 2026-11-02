@@ -184,9 +184,10 @@ static void emit_inst(struct em *e, const struct nv50_inst *in)
     case LOP_TEX: {
         const struct nv50_group *g = &e->L->groups[in->group];
         u32 kind = in->sub & 0xf, unit = in->aux & 0x1f;
+        u32 mask = in->cc ? in->cc : 0xfu;                             /* opt.c tex_masks */
         u32 w0 = NV50_TEX_W0 | NV50_DST((u32)g->base) | (unit << 9) | (unit << 17) |
-                 (((in->imm - 1) & 3u) << 22) | (3u << 25);             /* mask .xy */
-        u32 w1 = (3u << 14) | al;                                       /* mask .zw */
+                 (((in->imm - 1) & 3u) << 22) | ((mask & 3u) << 25);    /* mask .xy */
+        u32 w1 = ((mask & 0xcu) << 12) | al;                            /* mask .zw */
         if (in->sub & NV50_TEXF_CUBE) w0 |= NV50_TEX_W0_CUBE;
         w1 |= kind == NV50_TEXK_BIAS ? NV50_TEX_W1_BIAS : kind == NV50_TEXK_LOD ? NV50_TEX_W1_LOD : NV50_TEX_W1_AUTO;
         out2(e, w0, w1);

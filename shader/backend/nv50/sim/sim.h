@@ -58,6 +58,10 @@ struct nv50_sim {
     u32 tex_weight_bits;         /* linear filter weights rounded to 1/2^n (sh_texture.weight_bits);
                                   * 0 = the textures' own setting. The card: 8 (gpu runner) */
     u32 r[128];
+    u8  tex_pending[128];        /* a texture fetch writes this register and nothing has read it yet */
+    u8  in_tex_write;
+    u8  hazard;                  /* an ALU wrote a register in tex_pending (reported as an error) */
+    u8  hazard_reg;
     u32 a[8];                    /* $a0..$a7 (16-bit); $a0 reads 0 */
     u8  c[4];                    /* $c0..$c3: bit 0 Z, 1 S, 2 C, 3 O */
     u32 attr[128];               /* VP: a[] space, 32-bit words */

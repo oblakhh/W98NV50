@@ -170,8 +170,26 @@ static int fail(struct nv50_sim *s, u32 pc, const char *fmt, const char *a)
 static float f_of(u32 b) { float f; memcpy(&f, &b, 4); return f; }
 static u32 b_of(float f) { u32 b; memcpy(&b, &f, 4); return b; }
 
-static u32 rd(const struct nv50_sim *s, u32 r) { return r < s->gpr_limit && r < 128 ? s->r[r] : 0u; }
-static void wr(struct nv50_sim *s, u32 r, u32 v) { if (r < s->gpr_limit && r < 128) s->r[r] = v; }
+/* Texture results arrive asynchronously: a read of a destination waits for
+ * it, but an ALU write to a destination nothing has read yet can be
+ * overwritten later by the fetch. Seen on the GTS 250 (2026-11-03): a
+ * program that reused the register of an unused texture component for an
+ * ALU result gave a different value on each run (shader/tests/gpu). The
+ * simulator reports such a write as an error; the backend writes only the
+ * components it reads (tex mask) so it never happens. */
+static u32 rd(const struct nv50_sim *s, u32 r)
+{
+    if (r < 128) ((struct nv50_sim *)s)->tex_pending[r] = 0;
+    return r < s->gpr_limit && r < 128 ? s->r[r] : 0u;
+}
+static void wr(struct nv50_sim *s, u32 r, u32 v)
+{
+    if (r < 128 && s->tex_pending[r] && !s->in_tex_write && !s->hazard) {
+        s->hazard = 1;
+        s->hazard_reg = (u8)r;
+    }
+    if (r < s->gpr_limit && r < 128) s->r[r] = v;
+}
 
 void nv50_sim_init(struct nv50_sim *s, int ptype)
 {
@@ -678,13 +696,25 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
                 if (isfinite(m) && m != 0.0f && fabsf(m - 1.0f) > 1e-5f) return fail(s, pc, "cube coordinates not normalised to the major axis%s", NULL);
             }
             sample(t, crd, ncoord, s->tex_weight_bits, res);
-            for (k = 0, j = 0; k < 4; k++) if (mask & (1u << k)) wr(s, base + j++, b_of(res[k]));
+            s->in_tex_write = 1;
+            for (k = 0, j = 0; k < 4; k++)
+                if (mask & (1u << k)) {
+                    if (base + j < 128) s->tex_pending[base + j] = 1;
+                    wr(s, base + j++, b_of(res[k]));
+                }
+            s->in_tex_write = 0;
             break;
         }
         case H_NOP:
             break;
         default:
             return fail(s, pc, "internal: handler%s", NULL);
+        }
+        if (s->hazard) {
+            char what[16];
+            snprintf(what, sizeof what, "%u", (unsigned)s->hazard_reg);
+            return fail(s, pc, "write to $r%s, which a texture fetch writes and nothing has read yet (the fetch "
+                        "may overwrite it later)", what);
         }
         n = 2;
         pc += n;
