@@ -9,7 +9,7 @@ shader level needed, phase it becomes testable, status.
 | 3DMark2001 SE | DX8.1 | vs1.1 ps1.1–1.4 | 6 | not yet |
 | 3DMark03 | DX9 | sm2 (+sm1 tests) | 7 | not yet (runs natively on 98 SE) |
 | Far Cry 1.3x | DX9 | sm2/sm3 | 7 | to verify 98 SE support |
-| Dink Smallwood 1.08 (freeware, dinknetwork.com) | ddraw | 2D, 8 bpp | 3 | chosen 2026-11-02 |
+| Dink Smallwood 1.08 (freeware, dinknetwork.com) | ddraw | 2D, 8 bpp | 3 | runs (2026-11-02): 640x480x8 flip chain, title, game start, walking, in-game menu, quit to the desktop; 59.7 flips a second (docs/hw/STATUS.md) |
 | (DX6/7 titles, to choose) | | | 5 | |
 | (DX8 titles, to choose) | | | 6 | |
 

@@ -12,12 +12,13 @@ until a line in `docs/hw/STATUS.md` says otherwise.
 
 ## 0. Current state (2026-11-02, update this first)
 
-Phases 0, 1 and 2 passed (`docs/hw/STATUS.md`); phase 3 (DirectDraw HAL)
-is under way on the `p0-hw-bringup` branch (not merged, not pushed).
+Phases 0, 1 and 2 passed (`docs/hw/STATUS.md`). Phase 3 (DirectDraw HAL)
+meets its exit criterion and waits for the owner's sign-off. All of it is
+on the `p0-hw-bringup` branch (not merged, not pushed).
 
 - **Phase 2** (signed off 2026-11-02): nv50.drv + nv50core.vxd give an
   accelerated, pixel-exact desktop in all 15 VBE modes (gdibench).
-- **Phase 3, H0-H4 done** (`hal32/README.md`, every step's checks in
+- **Phase 3, H0-H5 done** (`hal32/README.md`, every step's checks in
   `tools/win98/ddtest`, 171 checks, 0 failures):
   - H0: the DCICOMMAND hand-off; nv50hal.dll (MinGW, shared arena,
     sections shared) builds DDHALINFO in a block nv50.drv shares.
@@ -28,22 +29,34 @@ is under way on the `p0-hw-bringup` branch (not merged, not pushed).
     DirectDraw's emulation.
   - H3: flip chains in the VBE window, flips by moving the VGA CRTC start
     address (found with tools/win98/dispprobe), vertical blank and scan
-    line from the head's line counter (new ioctls SCANOUT_BASE/STATUS).
+    line from the head's line counter (ioctls SCANOUT_BASE/STATUS).
+    The display takes a new start when the line counter reaches the
+    picture's height (SCANOUT_STATUS take_line, API 3, measured with
+    webcam video).
   - H4: 8-bit palettes; nv50.drv loads the DAC through the VxD
     (PALETTE_SET), 19x faster than the ports.
+  - H5: the DX7 SDK DirectDraw samples (DDEx1-5, Donuts, Stretch,
+    Wormhole, FSWindow; tests/sdk/README.md) and Dink Smallwood 1.08
+    (tests/games.md) run on the card. Bugs fixed on the way: CRTC mirror
+    byte writes clobbering CR34 (8-bpp noise), stale VxD handles after
+    process-id reuse, and flips counted done before the display took them.
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
-- **Next:** H5, the phase 3 exit (DESIGN.md): the DX7 SDK DirectDraw
-  samples of `tests/sdk/README.md` and one DirectDraw game. Both need
-  the owner (the SDK samples and a game are not in the repository).
-  Meanwhile: the windowed DOS box still shows stale text after full
-  screen (no mini-VDD functions registered with VDD); native modesetting
-  (1920x1200, hardware cursor) is the parallel track.
-- **Dev loop:** drivers through the transfer disk and a guest restart
-  (SETUP.md "Dev loop"); test tools without a restart on an ISO in the
-  guest's CD drive (`xorriso -as mkisofs -J -o x.iso dir`, then
-  `vmctl.py hmp change ide1-cd0 x.iso`; the guest sees it as E:). The
-  SMB share needs Samba on the host (not installed).
+- **Next:** the owner signs off phase 3 (gate row in STATUS.md). Then,
+  per DESIGN.md, phase 4: the shader compiler (Linux, parallel track).
+  Still open from earlier phases: the windowed DOS box shows stale text
+  after full screen (no mini-VDD functions registered with VDD); native
+  modesetting (1920x1200, hardware cursor) is the parallel track;
+  overlays are not offered (DDOverlay says so).
+- **Dev loop:** drivers go through the transfer disk and a guest restart
+  (SETUP.md "Dev loop"). Test tools and downloads go without a restart on
+  an ISO in the guest's CD drive (`xorriso -as mkisofs -J -o x.iso dir`,
+  then `vmctl.py hmp change ide1-cd0 x.iso`; the guest sees it as E:).
+  The DX7 SDK samples and the game installer are in
+  `~/win98/downloads/dx7sdk/dx7samples.iso` on the host. Samba is
+  installed now (the guest side of the share is untried). For mouse
+  clicks, run `vmctl.py hmp "mouse_set 2"` first (SETUP.md). The webcam
+  may record video for timing questions (watch disk space).
 - **Upstream bugs** we find go to `issues/` (gitignored) for the owner.
 
 Sections 1-6 below describe the state at the original handover and the

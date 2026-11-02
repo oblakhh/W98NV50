@@ -768,3 +768,19 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   process with the same id used a closed handle (ERROR_INVALID_HANDLE from
   SCANOUT_BASE). The HAL now marks each process that opened a handle with a
   local atom. `ddtest` after the fixes: 171 checks, 0 failures.
+- 2026-11-02, **Phase 3 H5: a DirectDraw game, Dink Smallwood 1.08** (RTsoft,
+  freeware; dinksmallwood108.exe from dinknetwork.com, sha256
+  d6be28b01602813df02439d4d2974bd38820dc9ce0ea71da5110fc825a360d8e,
+  installed with its NSIS installer, started through its DFArc2 front
+  end with True Color and Windowed off). Photographed:
+  - the title screen (640x480x8 flip chain, palette, animated signpost);
+  - the start of the game (Dink's house, fire animation, status bar,
+    dialogue text), Dink walking with his mother moving around;
+  - the in-game menu over the dimmed scene, and quitting back to the
+    1024x768x32 desktop (mode restored, self-test ok).
+
+  The HAL's statistics: 600 flips in 10.04 s (guest clock), every one seen
+  taken on the line counter, nothing on COM1. Same session: Windows'
+  idle monitor power-off reached nv50.drv as SwitchToBgnd (black screen,
+  backlight on), and a key press brought the desktop back (SwitchToFgnd,
+  mode set, self-test ok, repaint).

@@ -14,7 +14,9 @@
 # emulated VGA, key presses). VM_DISPLAY=gtk opens a window on the desktop.
 # VM_INPUT: how keyboard and mouse reach the guest.
 #   tablet (default)  QEMU's USB tablet plus PS/2, for the agent's runs
-#                     (vmctl.py keys and mouse_move use the PS/2 devices)
+#                     (vmctl.py keys use the PS/2 keyboard; for hmp mouse_move
+#                     and mouse_button run `hmp "mouse_set 2"` first, or they
+#                     go to the tablet, which Win98 has no driver for)
 #   window            PS/2 only, to use with VM_DISPLAY=gtk and `std`: click
 #                     into the window and QEMU grabs keyboard and mouse for the
 #                     guest, Ctrl+Alt+G gives them back (Win98 has no driver
