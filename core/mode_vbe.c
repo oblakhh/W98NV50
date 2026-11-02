@@ -31,18 +31,25 @@ static u32 vga_start(struct nv50_core *c)
            nv_rd08(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_LO));
 }
 
-/* One CRTC byte, then a read of it: the read makes the write land before
- * the next one (posted writes). */
+/* The CRTC mirror (0x619400 + index) takes whole dwords: a byte write
+ * sets the dword's other three registers to whatever else was on the bus.
+ * Seen on the GTS 250 (2026-11-02, docs/hw/STATUS.md): two byte writes to
+ * CR0D and CR0C left CR0C at an older value 2 times in 20; a byte write of
+ * CR35 left CR34 at 0x38, then 0x07, which broke the 8-bpp picture (the
+ * DDEx samples showed noise after their first flip; the VBIOS's 4F07,
+ * which keeps CR34 at 0, did not). So a register is written as its dword,
+ * read-modify-write, and read back so the write lands (posted writes). */
 static void vga_cr_write(struct nv50_core *c, u32 index, u8 v)
 {
-    nv_wr08(c, NV_PDISPLAY_VGA_CR(index), v);
-    (void)nv_rd08(c, NV_PDISPLAY_VGA_CR(index));
+    u32 off = NV_PDISPLAY_VGA_CR(index) & ~3u, sh = (NV_PDISPLAY_VGA_CR(index) & 3u) * 8;
+    u32 w = nv_rd32(c, off);
+    nv_wr32(c, off, (w & ~(0xffu << sh)) | (u32)v << sh);
+    (void)nv_rd32(c, off);
 }
 
-/* CR0C and CR0D share a dword of the mirror (with CR0E/CR0F, the cursor
- * location, kept as read). Two byte writes to them left CR0C at an older
- * value 2 times in 20 on the GTS 250, and still about once in 100 with a
- * read after each (2026-11-02, docs/hw/STATUS.md): one dword write. */
+/* CR0C and CR0D share a dword (with CR0E/CR0F, the cursor location, kept
+ * as read): both in one write, so the display never takes half of a new
+ * start. */
 static void vga_start_lo_write(struct nv50_core *c, u32 u)
 {
     u32 v = nv_rd32(c, NV_PDISPLAY_VGA_CR(NV_VGA_CR_START_HI));

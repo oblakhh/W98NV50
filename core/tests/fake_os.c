@@ -162,6 +162,11 @@ void os_wr08(const struct os_bar_map *m, u32 off, u8 v)
 {
     if (which(m) == 0) {
         u32 w = bar0[(off & ~3u) / 4];
+        /* The GTS 250's VGA CRTC mirror takes whole dwords: a byte write
+         * leaves the other three bytes at whatever else was on the bus
+         * (docs/hw/STATUS.md 2026-11-02). Junk here, so code that writes
+         * a byte there fails its test. */
+        if (off >= 0x619400u && off < 0x619500u) w = 0x38073807u;
         w &= ~(0xffu << ((off & 3) * 8));
         w |= (u32)v << ((off & 3) * 8);
         bar0_write(off & ~3u, w);
