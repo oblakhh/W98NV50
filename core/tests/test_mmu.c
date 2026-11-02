@@ -202,18 +202,28 @@ static void test_map(void)
         CHECK_EQ((vram64(bp->pt.addr + ((off & 0x1fffffff) >> 12) * 8) >> 40) & 0x7f, 0x70);
         nv50_bar1_unmap(&core, off, 0x1000);
     }
-    /* tiled kinds are refused for BOs until the VRAM heap separates
-     * bank-swizzle types (bo.c, docs/hw/bringup.md "Known gaps") */
+    /* kinds of type 0x01 (no bank swizzle, like memtype 0) are valid on
+     * the untyped heap; bank-swizzled kinds are refused until the heap is
+     * typed (bo.c, docs/hw/bringup.md "Known gaps") */
     {
         struct nv50_bo_alloc_in in;
         struct nv50_bo_alloc_out out;
+        struct nv50_bo *b;
         memset(&in, 0, sizeof in);
         in.size = 0x10000;
         in.domain = NV50_BO_DOMAIN_VRAM;
-        in.memtype = 0x70;
+        in.memtype = 0x72;                       /* type 0x02 */
         CHECK_EQ(nv50_bo_alloc(&core, &in, 0, &out), NV50_ERR_UNSUPP);
+        in.memtype = 0x74;                       /* type 0x01: tiled 128-bit colour (Mesa nv50_miptree.c) */
+        CHECK_EQ(nv50_bo_alloc(&core, &in, 0, &out), NV50_OK);
+        b = nv50_bo_lookup(&core, out.handle);
+        CHECK(b && b->memtype == 0x74);
+        in.memtype = 0x70;
+        CHECK_EQ(nv50_bo_alloc(&core, &in, 0, &out), NV50_OK);
         in.memtype = 0;
         CHECK_EQ(nv50_bo_alloc(&core, &in, 0, &out), NV50_OK);
+        CHECK_EQ(nv50_mmu_kind_type(0x18), 0x02);
+        CHECK_EQ(nv50_mmu_kind_type(0x01), 0x7f);
     }
     /* no GR context yet: nouveau's engref would flush nothing here; we
      * flush VM engine 5 (PFIFO) for the channel VM (mmu.c nv50_vm_flush) */

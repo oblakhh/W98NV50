@@ -65,12 +65,15 @@ static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_
     if (in->align & (in->align - 1)) return NV50_ERR_INVAL;
     if (!nv50_mmu_kind_valid(in->memtype)) return NV50_ERR_INVAL;
     if (in->domain == NV50_BO_DOMAIN_SYSMEM && in->memtype) return NV50_ERR_INVAL;
-    if (in->memtype) {
-        /* Tiled/compressed kinds need the VRAM heap split by bank-swizzle
-         * type (fb/ramnv50.c nv50_ram_ctor + nvkm_mm node types,
-         * mmu/vmmnv50.c nv50_vmm_valid); not implemented, see
-         * docs/hw/bringup.md "Known gaps". Linear only until then. */
-        os_err("bo: memtype %02x refused: VRAM heap has no bank-swizzle type separation yet", in->memtype);
+    if (nv50_mmu_kind_type(in->memtype) != 0x01) {
+        /* nouveau types VRAM by bank swizzle (fb/ramnv50.c nv50_ram_ctor +
+         * nvkm_mm node types) and refuses a kind whose type differs from
+         * the memory's (mmu/vmmnv50.c nv50_vmm_valid, line 286). Our heap is
+         * untyped, i.e. all of it is what memtype 0 is, type 0x01 "no bank
+         * swizzle": kinds of that type (0x70 / 0x74 tiled colour, ...) are
+         * valid on it, swizzled ones (type 0x02) need the typed heap first
+         * (docs/hw/bringup.md "Known gaps"). */
+        os_err("bo: memtype %02x refused: bank-swizzled kinds need a typed VRAM heap", in->memtype);
         return NV50_ERR_UNSUPP;
     }
     if (!c->vram_ready) return NV50_ERR_HW;

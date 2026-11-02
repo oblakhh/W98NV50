@@ -309,9 +309,12 @@ compared: reads/polls, instance-memory (M/3) contents beyond structure.
   `nvkm_mm` with the rblock granularity from `fb/ramnv50.c nv50_ram_ctor`
   (lines 578-581, `nv50_fb_vram_rblock`), and `mmu/vmmnv50.c
   nv50_vmm_valid` refuses a kind whose type differs from the memory's
-  (line 286). Our `vram.c` heap is untyped, so `nv50_bo_alloc` refuses any
-  non-zero memtype (`NV50_ERR_UNSUPP`) until it is typed. Tiled surfaces
-  (phase 2+) need this first.
+  (line 286). Our `vram.c` heap is untyped, i.e. all of type 0x01 (what
+  memtype 0 is), so `nv50_bo_alloc` accepts kinds of type 0x01 (0x70 and
+  0x74, Mesa's tiled colour kinds, among them; 2026-11-03, for block-linear
+  textures, which the texture unit refuses on memtype 0 with
+  TRAP_TEXTURE LINEAR_MISMATCH) and refuses bank-swizzled kinds (type 0x02,
+  e.g. the zeta kinds 0x18..0x1b) with `NV50_ERR_UNSUPP` until it is typed.
 - ~~Pushbuffer wrap is not fenced.~~ Closed 2026-11-01: `pb_space` and
   `pb_kick` wait for the GPU as nouveau's `nvif_chan_dma_wait` /
   `nvif_chan_gpfifo_wait` do, from DMA_MGET (0x58/0x5c) and IB_GET (0x88) in

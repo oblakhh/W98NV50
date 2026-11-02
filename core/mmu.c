@@ -61,6 +61,12 @@ nv_bool nv50_mmu_kind_valid(u32 kind)
     return kind < 128 && nv50_kind[kind] != 0x7f;
 }
 
+/* nv50_kind[]: 0x01 no bank swizzle, 0x02 bank swizzled, 0x7f invalid */
+u32 nv50_mmu_kind_type(u32 kind)
+{
+    return kind < 128 ? nv50_kind[kind] : 0x7f;
+}
+
 /* mmu/vmmnv50.c nv50_vmm_pde */
 int nv50_vm_pde(const struct nv50_vm_pgt *pgt, u64 *pdata)
 {

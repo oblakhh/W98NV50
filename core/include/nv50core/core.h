@@ -263,6 +263,7 @@ void nv50_vm_unmap(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size, u3
 void nv50_vm_flush(struct nv50_core *c, struct nv50_vm *vm);
 int  nv50_vm_pde(const struct nv50_vm_pgt *pgt, u64 *pdata);   /* NV50_ERR_INVAL for an unexpected table */
 u64  nv50_vm_pte(u64 addr, const struct nv50_vm_map *map, u32 log2blk);
+u32  nv50_mmu_kind_type(u32 kind);                  /* 0x01 no bank swizzle, 0x02 swizzled, 0x7f invalid */
 nv_bool nv50_mmu_kind_valid(u32 kind);
 int  nv50_mmu_init(struct nv50_core *c);
 int  nv50_mmu_map(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtype, u32 shift, gpu_addr *va);
