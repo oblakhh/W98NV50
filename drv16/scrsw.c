@@ -161,6 +161,7 @@ void SwitchToBgnd( void )
 {
     dbg_printf( "SwitchToBgnd\n" );
     accel_sync();                       /* GPU idle before the VDD takes the screen */
+    accel_ssb_discard();
 #ifdef SVGA
     SVGA_HW_disable();
 #endif

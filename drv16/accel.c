@@ -67,6 +67,17 @@ static BOOL enabled = TRUE;             /* NV50_ESC_ACCEL (control.c) */
 static struct pb gdi;
 static struct nv50_chan_create_out chan;
 static gpu_addr fb_gpu;
+static DWORD fb_gpu_size;               /* VRAM [0, fb_gpu_size) is mapped at fb_gpu */
+
+/* Rows of the 2D surface over the scanout window: the visible screen plus
+ * the off-screen rows below it (SaveScreenBitmap), at most 8192. */
+static WORD surf_rows(void)
+{
+    DWORD r = wScreenPitchBytes ? fb_gpu_size / wScreenPitchBytes : 0;
+    if (r > 8192) r = 8192;
+    if (r < wScreenY) r = wScreenY;
+    return (WORD)r;
+}
 static BOOL ready, broken;
 static u32 last_seq;
 static DWORD n_slow;                    /* waits that needed the core */
@@ -173,6 +184,7 @@ BOOL accel_init(void)
     }
     e = nvvxd_call(NV50_IOCTL_GET_INFO, NULL, &nvinfo);
     fb_gpu = nvinfo.fb_gpu;
+    fb_gpu_size = nvinfo.fb_gpu_size;
     if (e || !fb_gpu || chan.pb_size > GDI_PB_SIZE) {
         dbg_printf("accel: GET_INFO %lu, fb_gpu %lx, pb %lu bytes: software only\n", e, (DWORD)fb_gpu, chan.pb_size);
         broken = TRUE;
@@ -266,7 +278,7 @@ static BOOL accel_rop_fill(WORD x0, WORD y0, WORD x1, WORD y1, BYTE rop, const s
     }
     set_op(NV50_2D_OPERATION_ROP, rop);
     emit_pattern(pt);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
     pb_nv50_2d_fill(&gdi, fmt, 0, x0, y0, x1, y1);
     last_kind = 'R'; last_a = x0; last_b = y0; last_c = x1; last_d = y1; last_e = rop; last_f = pt->kind;
     return kick();
@@ -283,8 +295,8 @@ static BOOL accel_rop_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h, B
     }
     set_op(NV50_2D_OPERATION_ROP, rop);
     emit_pattern(pt);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
-    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
+    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
     pb_nv50_2d_blit(&gdi, dx, dy, w, h, sx, sy);
     last_kind = 'X'; last_a = dx; last_b = dy; last_c = w; last_d = h; last_e = rop; last_f = pt->kind;
     return kick();
@@ -302,7 +314,7 @@ BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color)
         return FALSE;
     }
     set_op(NV50_2D_OPERATION_SRCCOPY, 0);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
     pb_nv50_2d_fill(&gdi, fmt, color, x0, y0, x1, y1);
     last_kind = 'F'; last_a = x0; last_b = y0; last_c = x1; last_d = y1;
     last_e = (WORD)(color >> 16); last_f = (WORD)color;
@@ -321,8 +333,8 @@ BOOL accel_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h)
         return FALSE;
     }
     set_op(NV50_2D_OPERATION_SRCCOPY, 0);
-    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
-    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
+    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, surf_rows(), fmt);
     pb_nv50_2d_blit(&gdi, dx, dy, w, h, sx, sy);
     last_kind = 'C'; last_a = dx; last_b = dy; last_c = w; last_d = h; last_e = sx; last_f = sy;
     return kick();
@@ -462,6 +474,81 @@ static BOOL cursor_hits(int l, int t, int r, int b)
     return !(r < cl || l > cl + cur_w + 1 || b < ct || t > ct + cur_h + 1);
 }
 
+/* SaveScreenBitmap (DDI ordinal 92, dibcall.c) for menus, tooltips and
+ * other CS_SAVEBITS windows: USER saves the screen under such a window
+ * and restores it when the window goes. Without this, USER copies the
+ * screen into a memory bitmap, i.e. the CPU reads VRAM (about 3 MB/s).
+ * Here the GPU copies the rectangle to the same x, y + screen height in
+ * the off-screen rows of the scanout window and back. One saved bitmap
+ * at a time, as the DDI has it (USER keeps no handle); a second save,
+ * a rectangle that does not fit, or a restore of another rectangle fail
+ * (return 0), and USER falls back to its own way. Mode sets and the DOS
+ * box discard it (the VBIOS may have written there). */
+static BOOL ssb_held;
+static WORD ssb_l, ssb_t, ssb_w, ssb_h;
+static DWORD n_ssb[4];                  /* save, restore, discard, failed */
+
+void accel_ssb_discard(void)
+{
+    ssb_held = FALSE;
+}
+
+/* Screen-to-screen copy with the cursor excluded from the source and the
+ * destination (the saved bits must not contain the cursor). */
+static BOOL ssb_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h)
+{
+    BOOL ok;
+    DIB_BeginAccess((LPPDEVICE)lpDriverPDevice, ssb_l, ssb_t, ssb_l + w - 1, ssb_t + h - 1, CURSOREXCLUDE);
+    ok = accel_copy(dx, dy, sx, sy, w, h);
+    if (cursor_hits(ssb_l, ssb_t, ssb_l + w - 1, ssb_t + h - 1)) accel_sync();
+    DIB_EndAccess((LPPDEVICE)lpDriverPDevice, CURSOREXCLUDE);
+    return ok && !broken;
+}
+
+WORD accel_save_screen(LPRECT rc, WORD cmd)
+{
+    WORD l, t, w, h;
+    BOOL ok = FALSE;
+    static int logged;
+
+    if (cmd == 2) {                     /* SSB_DISCARD */
+        ssb_held = FALSE;
+        n_ssb[2]++;
+        return 1;
+    }
+    if (!ready || !enabled || !depth_ok() || !rc || cmd > 1 ||
+        rc->left < 0 || rc->top < 0 || rc->right > (int)wScreenX || rc->bottom > (int)wScreenY ||
+        rc->left >= rc->right || rc->top >= rc->bottom)
+        goto fail;
+    l = rc->left; t = rc->top; w = rc->right - rc->left; h = rc->bottom - rc->top;
+    if ((DWORD)wScreenY + t + h > surf_rows()) goto fail;
+    if (cmd == 0) {                     /* SSB_SAVE */
+        if (ssb_held) goto fail;
+        ssb_l = l; ssb_t = t; ssb_w = w; ssb_h = h;
+        ok = ssb_copy(l, wScreenY + t, l, t, w, h);
+        ssb_held = ok;
+    } else {                            /* SSB_RESTORE */
+        if (!ssb_held || l != ssb_l || t != ssb_t || w != ssb_w || h != ssb_h) goto fail;
+        ok = ssb_copy(l, t, l, wScreenY + t, w, h);
+        ssb_held = FALSE;
+    }
+    if (!ok) goto fail;
+    n_ssb[cmd]++;
+    if (logged < 8) {
+        logged++;
+        dbg_printf("accel: SaveScreenBitmap %s %u,%u %ux%u\n", cmd ? "restore" : "save", l, t, w, h);
+    }
+    return 1;
+fail:
+    n_ssb[3]++;
+    if (logged < 8) {
+        logged++;
+        dbg_printf("accel: SaveScreenBitmap %u (%d,%d)-(%d,%d) refused (held %u)\n", cmd,
+                   rc ? rc->left : -1, rc ? rc->top : -1, rc ? rc->right : -1, rc ? rc->bottom : -1, ssb_held);
+    }
+    return 0;
+}
+
 void accel_log(void)
 {
     log_counts();
@@ -488,6 +575,8 @@ static void log_counts(void)
                "src in memory %lu (same depth %lu, 1 bpp %lu, other %lu), GPU failed %lu\n",
                why[WHY_OFF], why[WHY_DST_MEM], why[WHY_BOUNDS], why[WHY_BRUSH], why[WHY_SRC_MEM],
                src_same, src_mono, src_other, why[WHY_GPU]);
+    dbg_printf("accel:   SaveScreenBitmap: %lu saved, %lu restored, %lu discarded, %lu refused\n",
+               n_ssb[0], n_ssb[1], n_ssb[2], n_ssb[3]);
     dbg_printf("accel:   memory-source rops: %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu other %lu; "
                "ExtTextOut on screen %lu (opaque %lu)\n",
                rop_id[0], rop_n[0], rop_id[1], rop_n[1], rop_id[2], rop_n[2], rop_id[3], rop_n[3],

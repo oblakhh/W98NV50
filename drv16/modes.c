@@ -182,6 +182,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
     /* Inform the VDD that the mode is about to change. */
     CallVDD( VDD_PRE_MODE_CHANGE );
     accel_sync();                       /* no GPU work in flight across the BIOS call */
+    accel_ssb_discard();                /* off-screen VRAM is not ours across a mode set */
     log_bar_regs( "before VBE" );
 
     {

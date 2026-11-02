@@ -38,6 +38,7 @@ EXPORTS
     SelectBitmap           @29
     BitmapBits             @30
     ReEnable               @31
+    SaveScreenBitmap       @92
     Inquire                @101
     SetCursor              @102
     MoveCursor             @103

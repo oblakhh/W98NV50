@@ -81,6 +81,15 @@ void WINAPI __loadds CheckCursor( void )
         DIB_CheckCursorExt(lpDriverPDevice);
 }
 
+/* SaveScreenBitmap (DDI ordinal 92, nvlegacy): USER saves the screen under
+ * menus, tooltips and other CS_SAVEBITS windows; the GPU keeps it in
+ * off-screen VRAM (accel.c). GDI calls it because GDIINFO has
+ * RC_SAVEBITMAP (enable.c). */
+WORD WINAPI __loadds SaveScreenBitmap( LPRECT lpRect, WORD wCommand )
+{
+    return( accel_save_screen( lpRect, wCommand ) );
+}
+
 /* BitBlt: the GPU takes fills and screen-to-screen copies it can do
  * (accel.c, drv16/README.md D3); everything else goes to the DIB engine.
  * nvlegacy: replaces upstream's HWBLT stub (drv16/FORKED.md). */

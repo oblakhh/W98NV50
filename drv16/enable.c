@@ -402,6 +402,9 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
             wCount *= 4;
             lpInfo->dpDEVICEsize += sizeof( BITMAPINFOHEADER ) + 8 + wCount;
         }
+        /* nvlegacy: SaveScreenBitmap (dibcall.c) in every mode; it fails
+         * harmlessly while the GPU is not available. */
+        lpInfo->dpRaster |= RC_SAVEBITMAP;
         
         /* apply changes */
         //DIB_Enable( lpInfo, 1, NULL, NULL, NULL );

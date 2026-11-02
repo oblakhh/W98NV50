@@ -100,7 +100,12 @@ struct nv50_info {
                              * window covers fb_offset + fb_pitch * fb_height);
                              * 0 until the engines are initialised. Was reserved
                              * space in version 2's first layout: compatible. */
-    u32 reserved[6];        /* sizeof stays 112 */
+    u32 fb_gpu_size;        /* bytes of VRAM from 0 mapped at fb_gpu (at least the
+                             * scanout; the rest past the visible screen is free
+                             * for the display driver's off-screen use, e.g.
+                             * SaveScreenBitmap). 0 while fb_gpu is 0. Was
+                             * reserved space: compatible. */
+    u32 reserved[5];        /* sizeof stays 112 */
 };
 
 #define NV50_COREF_DEBUG        (1u << 0)   /* REG_PEEK/POKE and SUBMIT validation available */

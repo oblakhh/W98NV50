@@ -336,4 +336,5 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out)
     out->fb_height = c->fb_height;
     out->fb_bpp = c->fb_bpp;
     out->fb_gpu = c->fb_gpu;
+    out->fb_gpu_size = c->fb_gpu ? (u32)c->bar1_ident : 0;
 }

@@ -436,4 +436,16 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   15 %. Hypothesis, unverified: the GPU's MMU/TLB state after the 2D
   engine worked through the framebuffer's channel mapping makes the
   CPU's BAR1 writes pay page-table walks.
+- 2026-11-02, **SaveScreenBitmap on the GPU** (DDI ordinal 92, new export;
+  GDIINFO RC_SAVEBITMAP in every mode). USER calls it for menus, the Run
+  dialog and other CS_SAVEBITS windows: save (0) when the window appears,
+  restore (1) with the same rectangle when it goes, discard (2) when the
+  area underneath changed. The driver copies the rectangle to the same
+  x, y + screen height in the off-screen rows of the scanout window (core
+  GET_INFO fb_gpu_size, new, 16 MB: 4096 rows at 1024x768x32) and back,
+  so no CPU reads of VRAM. Seen on the card: Start menu 193x342 saved and
+  restored, its Programs submenu's save refused while the first was held
+  (USER then used its own way, correct on screen), Run dialog 347x163,
+  Notepad's Edit menu over 12 lines of text restored exactly. gdibench
+  check unchanged (0 pixels off).
 
