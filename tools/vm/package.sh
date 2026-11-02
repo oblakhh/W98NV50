@@ -1,11 +1,18 @@
 #!/bin/sh
-# package.sh - gather the Win98 binaries into install/out/ for deploy.
+# package.sh - gather the Win98 build into install/out/ for deploy.sh:
+#   out/        nv50.inf (drv16/), nv50.drv, nv50core.vxd, nv50hal.dll,
+#               install.bat
+#   out/bench/  the guest test tools (tools/win98, build/win98/<tool>/)
+#   out/devcopy.bat  the dev-loop copy script (docs/SETUP.md "Dev loop")
 set -e
 cd "$(dirname "$0")/../.."
-OUT=install/out; rm -rf "$OUT"; mkdir -p "$OUT"
-cp install/nv50.inf "$OUT/"
-for f in vxd/nv50core.vxd drv16/nv50.drv hal32/nv50hal.dll tools/win98/*.exe; do
-  [ -f "$f" ] && cp "$f" "$OUT/" || echo "missing: $f (not built yet)"
+B=build/win98
+OUT=install/out; rm -rf "$OUT"; mkdir -p "$OUT/bench"
+cp drv16/nv50.inf install/install.bat install/devcopy.bat "$OUT/"
+for f in $B/vxd/nv50core.vxd $B/drv16/nv50.drv $B/hal32/nv50hal.dll; do
+  if [ -f "$f" ]; then cp "$f" "$OUT/"; else echo "missing: $f (not built yet)"; exit 1; fi
 done
-cp install/install.bat "$OUT/"
-echo "packaged into $OUT"
+for f in $B/*/*.exe; do
+  [ -f "$f" ] && cp "$f" "$OUT/bench/"
+done
+echo "packaged into $OUT: $(ls "$OUT" | tr '\n' ' ')"
