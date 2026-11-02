@@ -175,7 +175,11 @@ DWORD WINAPI DriverInit(DWORD context)
      * emulation (tools/win98/ddtest). */
     hi->ddCaps.dwCaps = DDCAPS_GDI;     /* the hardware is shared with GDI */
     if (chan_ready()) {
-        hi->ddCaps.dwCaps |= DDCAPS_BLT | DDCAPS_BLTCOLORFILL;
+        hi->ddCaps.dwCaps |= DDCAPS_BLT | DDCAPS_BLTCOLORFILL | DDCAPS_COLORKEY | DDCAPS_BLTSTRETCH;
+        hi->ddCaps.dwCKeyCaps = DDCKEYCAPS_SRCBLT;
+        hi->ddCaps.dwFXCaps = DDFXCAPS_BLTSTRETCHX | DDFXCAPS_BLTSTRETCHXN | DDFXCAPS_BLTSTRETCHY |
+                              DDFXCAPS_BLTSTRETCHYN | DDFXCAPS_BLTSHRINKX | DDFXCAPS_BLTSHRINKXN |
+                              DDFXCAPS_BLTSHRINKY | DDFXCAPS_BLTSHRINKYN;
         hi->ddCaps.dwRops[(SRCCOPY >> 16) / 32] |= 1ul << ((SRCCOPY >> 16) % 32);
     }
     hi->ddCaps.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN;

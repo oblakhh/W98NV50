@@ -38,6 +38,7 @@ typedef struct {
     DWORD size;
     DWORD pitch;
     DWORD width, height, bpp;
+    BOOL  alpha;            /* the format has an alpha channel (DDPF_ALPHAPIXELS) */
     DWORD last_seq;         /* last DirectDraw-channel fence that used it (0 = none) */
 } SURFREC;
 

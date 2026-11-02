@@ -29,8 +29,8 @@ result is in `docs/hw/STATUS.md`.
 
 Progress: **H0 done 2026-11-02** (`docs/hw/STATUS.md`, sequence in
 `docs/ddi/handoff.md`). **H1 done 2026-11-02** (ddtest, 26 checks).
-H2 in progress: fills and copies on the GPU, checked against the
-emulation (2026-11-02); colour keys and stretching next.
+**H2 done 2026-11-02** (ddtest, 143 checks: fills, copies, source colour
+keys and stretches on the GPU against DirectDraw's emulation).
 
 Design decisions taken for H0 (2026-11-02):
 
@@ -98,6 +98,18 @@ Design decisions taken for H2 (2026-11-02):
   unsubmitted work) without a lock shared by nv50.drv and the HAL. Left
   for when measurements ask for it.
 - Caps follow ddcheck (ddtest's bltcheck: the HAL on video memory against
-  DirectDraw's emulation on system memory, byte for byte): DDCAPS_BLT,
-  DDCAPS_BLTCOLORFILL and the SRCCOPY ROP; colour keys and stretching come
-  with their own cases.
+  DirectDraw's emulation on system memory): DDCAPS_BLT,
+  DDCAPS_BLTCOLORFILL, the SRCCOPY ROP, DDCAPS_COLORKEY with
+  DDCKEYCAPS_SRCBLT, DDCAPS_BLTSTRETCH with the stretch/shrink FX caps
+  (integer and arbitrary). Not on the GPU, so not advertised: other ROPs,
+  destination colour keys, key ranges, mirroring, keyed blits from
+  surfaces with an alpha channel; DirectDraw's emulation does them.
+- Colour keys need OPERATION_SRCCOPY_AND and, at 32 bpp, the source read
+  as BGRX8 with a 24-bit key; the X byte of keyed pixels becomes 0xFF
+  (docs/hw/STATUS.md). ddtest compares 32-bpp keyed results without it.
+- Stretching follows the emulation's sampling rule as measured
+  (floor((i*s + e0)/d), e0 = s - d/2 shrinking, s/2 enlarging). It is
+  exact against the emulation at 32 bpp unclipped; the emulation's
+  clipped, 16-bpp and keyed stretchers differ among themselves by a
+  pixel, so there ddtest accepts one source pixel of difference, and it
+  checks the GPU against the rule itself (docs/hw/STATUS.md).

@@ -25,8 +25,12 @@
   them. H0: DirectDrawCreate, caps, the primary written through Lock and
   read back with GDI. H1: video-memory surfaces at 8/16/32 bpp written and
   read back, a 64-surface leak check, a 16 MB surface, a blit to the
-  primary. Then exclusive full screen at 640x480x8/16/32 (switches the
-  mode; `ddtest desktop` skips this part).
+  primary. H2 (bltcheck): every Blt case on video memory (the HAL) and on
+  system memory (DirectDraw's emulation), compared: fills, copies,
+  overlaps, clip lists, source colour keys, stretches (the source carries
+  its own coordinates, so each pixel's origin is checked against the
+  HAL's sampling rule). Then exclusive full screen at 640x480x8/16/32
+  (switches the mode; `ddtest desktop` skips this part).
 
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).

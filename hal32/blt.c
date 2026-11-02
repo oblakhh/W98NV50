@@ -31,12 +31,14 @@ SASSERT(sizeof(struct pb) <= sizeof(((NV50DD_BLOCK *)0)->halPb), pb_fits);
  * sends everything again. */
 typedef struct {
     u64 gpu;
-    DWORD pitch, w, h, bpp;
+    DWORD pitch, w, h, bpp, fmt;
     BOOL primary;
     SURFREC *rec;
 } TARGET;
 static BOOL  st_valid;
 static TARGET st_surf[2];
+static DWORD st_ckey_on, st_ckey_fmt, st_ckey, st_op;
+
 
 static DWORD n_blt, n_fill, n_soft;     /* counts for the log */
 
@@ -217,6 +219,7 @@ static BOOL target_of(LPDDRAWI_DDRAWSURFACE_LCL s, TARGET *t)
     } else {
         return FALSE;
     }
+    t->fmt = fmt_of(t->bpp);
     return t->pitch % 64 == 0 && t->w && t->h && t->w <= 8192 && t->h <= 8192 &&
            (t->bpp == 8 || t->bpp == 16 || t->bpp == 32);
 }
@@ -224,19 +227,59 @@ static BOOL target_of(LPDDRAWI_DDRAWSURFACE_LCL s, TARGET *t)
 static void set_surface(int src, const TARGET *t)
 {
     TARGET *c = &st_surf[src];
-    if (st_valid && c->gpu == t->gpu && c->pitch == t->pitch && c->w == t->w && c->h == t->h && c->bpp == t->bpp)
+    if (st_valid && c->gpu == t->gpu && c->pitch == t->pitch && c->w == t->w && c->h == t->h && c->fmt == t->fmt)
         return;
-    pb_nv50_2d_surface(PB(), src, t->gpu, t->pitch, t->w, t->h, fmt_of(t->bpp));
+    pb_nv50_2d_surface(PB(), src, t->gpu, t->pitch, t->w, t->h, t->fmt);
     *c = *t;
 }
 
 /* Blt flags this step does on the GPU; anything else stays with DirectDraw. */
-#define BLT_SOFT (DDBLT_KEYSRC | DDBLT_KEYSRCOVERRIDE | DDBLT_KEYDEST | DDBLT_KEYDESTOVERRIDE | DDBLT_DDFX | \
+#define BLT_SOFT (DDBLT_KEYDEST | DDBLT_KEYDESTOVERRIDE | DDBLT_DDFX | \
                   DDBLT_ALPHADEST | DDBLT_ALPHASRC | DDBLT_ALPHADESTNEG | DDBLT_ALPHASRCNEG | \
                   DDBLT_ALPHADESTCONSTOVERRIDE | DDBLT_ALPHADESTSURFACEOVERRIDE | DDBLT_ALPHAEDGEBLEND | \
                   DDBLT_ALPHASRCCONSTOVERRIDE | DDBLT_ALPHASRCSURFACEOVERRIDE | DDBLT_ZBUFFER | \
                   DDBLT_ZBUFFERDESTCONSTOVERRIDE | DDBLT_ZBUFFERDESTOVERRIDE | DDBLT_ZBUFFERSRCCONSTOVERRIDE | \
                   DDBLT_ZBUFFERSRCOVERRIDE | DDBLT_DEPTHFILL | DDBLT_ROTATIONANGLE | DDBLT_DDROPS)
+
+/* Colour keys (measured against the emulation, docs/hw/STATUS.md
+ * 2026-11-02): the engine applies the key only with the _AND operations,
+ * and a match works by making the pixel's alpha 0, which SRCCOPY_AND
+ * drops; so a 32-bpp source must be read as BGRX8 (else source pixels
+ * whose top byte happens to be 0 vanish too), and the key compares 24
+ * bits as the emulation does. The X byte of the pixels written then
+ * becomes 0xFF: fine for X8R8G8B8, so keyed blits from surfaces with real
+ * alpha stay with the emulation. */
+static u32 key_format(DWORD bpp)
+{
+    if (bpp == 8) return NV50_2D_COLOR_KEY_FORMAT_8BPP;
+    if (bpp == 16) return NV50_2D_COLOR_KEY_FORMAT_16BPP;
+    return NV50_2D_COLOR_KEY_FORMAT_24BPP;
+}
+
+static void set_key(DWORD on, DWORD fmt, DWORD key)
+{
+    if (st_valid && st_ckey_on == on && (!on || (st_ckey_fmt == fmt && st_ckey == key))) return;
+    pb_nv50_2d_color_key(PB(), on, fmt, key);
+    st_ckey_on = on;
+    st_ckey_fmt = fmt;
+    st_ckey = key;
+}
+
+/* Stretching, one axis: s source pixels from s0 onto d destination
+ * pixels; destination pixel k (from the destination rectangle's edge)
+ * starts the run. DirectDraw's emulation takes source pixel
+ * floor((i*s + e0) / d) for destination pixel i, with e0 = s - d/2 when
+ * shrinking and s/2 when enlarging (measured, docs/hw/STATUS.md
+ * 2026-11-02). The 2D engine samples floor(SRC + i*DU + 1/2); with DU and
+ * SRC rounded up the error stays below 1/d for any i < 8192, so the floor
+ * is the same. */
+static void stretch_axis(LONG s0, LONG s, LONG d, LONG k, u64 *du, s64 *src)
+{
+    u64 e0 = s > d ? (u64)(s - d / 2) : (u64)(s / 2);
+    u64 num = (u64)k * (u64)s + e0;
+    *du = (((u64)s << 32) + (u64)d - 1) / (u64)d;
+    *src = (s64)(((num << 32) + (u64)d - 1) / (u64)d) - ((s64)1 << 31) + ((s64)s0 << 32);
+}
 
 static DWORD soft(LPDDHAL_BLTDATA d, const char *why)
 {
@@ -249,10 +292,11 @@ static DWORD soft(LPDDHAL_BLTDATA d, const char *why)
 DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
 {
     TARGET dst, src;
-    BOOL fill, primary;
+    BOOL fill, primary, stretch = FALSE, keyed;
     const RECTL *db, *sb;
     const RECT *rects;
-    DWORD n, i, seq, color = 0;
+    DWORD n, i, seq, color = 0, key = 0;
+    LONG sw = 0, sh = 0, dw = 0, dh = 0;
 
     if (!chan_ready()) return soft(d, "no channel");
     if (d->dwFlags & BLT_SOFT) return soft(d, "flags");
@@ -278,8 +322,29 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
         n = 1;
         rects = (const RECT *)&d->rDest;
     }
-    if (!fill && (db->right - db->left != sb->right - sb->left || db->bottom - db->top != sb->bottom - sb->top))
-        return soft(d, "stretch");
+    keyed = !fill && (d->dwFlags & (DDBLT_KEYSRC | DDBLT_KEYSRCOVERRIDE)) != 0;
+    if (keyed) {
+        const DDCOLORKEY *ck = (d->dwFlags & DDBLT_KEYSRCOVERRIDE) ? &d->bltFX.ddckSrcColorkey
+                                                                   : &d->lpDDSrcSurface->ddckCKSrcBlt;
+        if (ck->dwColorSpaceLowValue != ck->dwColorSpaceHighValue) return soft(d, "key range");
+        key = ck->dwColorSpaceLowValue;
+        if (src.bpp == 8) key &= 0xFF;
+        else if (src.bpp == 16) key &= 0xFFFF;
+        else key &= 0xFFFFFF;
+        if (src.bpp == 32) {
+            if (src.rec ? src.rec->alpha : FALSE) return soft(d, "key on a surface with alpha");
+            src.fmt = NV_G80_SURFACE_FORMAT_BGRX8_UNORM;
+        }
+    }
+    if (!fill && (db->right - db->left != sb->right - sb->left || db->bottom - db->top != sb->bottom - sb->top)) {
+        dw = db->right - db->left;
+        dh = db->bottom - db->top;
+        sw = sb->right - sb->left;
+        sh = sb->bottom - sb->top;
+        if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return soft(d, "mirrored or empty stretch");
+        if (dw > 8192 || dh > 8192 || sw > 8192 || sh > 8192) return soft(d, "stretch too large");
+        stretch = TRUE;
+    }
 
     primary = dst.primary || (!fill && src.primary);
     if (primary) wait_gdi();
@@ -287,9 +352,20 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
         give_up("no ring space");
         return DDHAL_DRIVER_NOTHANDLED;
     }
-    if (!st_valid) pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    if (!pb_space(PB(), PB_NV50_2D_COLOR_KEY_WORDS)) {
+        give_up("no ring space");
+        return DDHAL_DRIVER_NOTHANDLED;
+    }
+    /* The colour key is one of the per-pixel conditions only the _AND
+     * operations apply (as in NVIDIA's earlier 2D classes). */
+    {
+        DWORD op = keyed ? NV50_2D_OPERATION_SRCCOPY_AND : NV50_2D_OPERATION_SRCCOPY;
+        if (!st_valid || st_op != op) pb_nv50_2d_operation(PB(), op, 0);
+        st_op = op;
+    }
     set_surface(0, &dst);
     if (!fill) set_surface(1, &src);
+    set_key(keyed, keyed ? key_format(src.bpp) : 0, key);
     st_valid = TRUE;
     for (i = 0; i < n; i++) {
         LONG l = rects[i].left, t = rects[i].top, r = rects[i].right, b = rects[i].bottom;
@@ -304,6 +380,13 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
         }
         if (fill) {
             pb_nv50_2d_fill(PB(), fmt_of(dst.bpp), color, l, t, r, b);
+        } else if (stretch) {
+            u64 du, dv;
+            s64 ox, oy;
+            stretch_axis(sb->left, sw, dw, l - db->left, &du, &ox);
+            stretch_axis(sb->top, sh, dh, t - db->top, &dv, &oy);
+            pb_nv50_2d_blit_scaled(PB(), l, t, r - l, b - t, (u32)(du >> 32), (u32)du, (u32)(dv >> 32), (u32)dv,
+                                   (u32)((u64)ox >> 32), (u32)ox, (u32)((u64)oy >> 32), (u32)oy);
         } else {
             LONG sx = sb->left + (l - db->left), sy = sb->top + (t - db->top);
             if (sx < 0 || sy < 0 || sx + (r - l) > (LONG)src.w || sy + (b - t) > (LONG)src.h) continue;

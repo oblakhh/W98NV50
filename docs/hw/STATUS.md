@@ -593,4 +593,54 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   about 3 MB/s (about 85 ms per copy). At that size the GPU is not faster
   than the CPU in system memory (5-10 ms): about 50 us per operation, the
   per-operation floor already seen with GDI.
+- 2026-11-02, **NV50_2D colour key** (ddtest against DirectDraw's
+  emulation, three runs). COLOR_KEY_FORMAT / COLOR_KEY / COLOR_KEY_ENABLE
+  are ignored with OPERATION_SRCCOPY (3): one pixel in five, the key
+  pixels of the test pattern, came out copied. With SRCCOPY_AND (0) the
+  key works and 8/16-bpp results equal the emulation's. At 32 bpp with the
+  source described as BGRA8, source pixels whose top byte is 0 vanished
+  as well as the key pixels: a key match evidently sets the pixel's alpha
+  to 0 and SRCCOPY_AND drops alpha-0 pixels. With the source described as
+  BGRX8 and COLOR_KEY_FORMAT_24BPP only the key pixels are dropped and the
+  colour bytes equal the emulation's; the top (X) byte of the pixels
+  written becomes 0xFF. With COLOR_KEY_FORMAT_32BPP almost nothing was
+  written (key alpha 0 against opaque pixels, presumably). The emulation
+  compares 32-bpp keys as 24 bits (a pixel equal to the key except for the
+  top byte was transparent for both).
+- 2026-11-02, **NV50_2D stretched blit sampling** (ddtest: a source that
+  holds its own coordinates, stretched by the GPU with five different
+  origins and by the emulation, the chosen source pixels compared on the
+  host). With point sampling the engine takes source pixel
+  floor(SRC + i * DU + 1/2) for destination pixel i (SRC = BLIT_SRC_X,
+  DU = BLIT_DU_DX, 32.32): every one of the five origins' results fits
+  that. DirectDraw's emulation takes floor((i * sw + e0) / dw) with
+  e0 = sw - floor(dw/2) when shrinking (exact for 256->200, 256->150,
+  256->100, 255->3) and e0 = floor(sw/2) when enlarging (exact for 100->256
+  and 5->41; for 7->255 and 3->37 it chose one pixel lower at one
+  position, so its enlarging rule has a detail four cases do not pin
+  down). Clipped stretches in the emulation deviate by +-1 from the
+  unclipped mapping (DirectDraw splits them into sub-blits with rounded
+  source rectangles, presumably). nv50hal uses the two rules with SRC and
+  DU rounded up. Where (i * sw + e0) / dw is exactly an integer the engine
+  still lands one source pixel lower (seen in one column of 213<-160,
+  255<-7 and 37<-3): it evidently truncates the 32.32 values to fewer
+  fraction bits, so rounding up by 2^-32 is lost. The emulation lands
+  lower at those points too, which is the "one pixel lower" of its
+  enlarging rule above: with it the GPU equals the emulation in every
+  unclipped 32-bpp case tried, 37<-3 (37 pixels one off) excepted.
+  Elsewhere in the emulation: its 16-bpp shrink 200x150 <- 256x256 picks
+  source pixels up to 2 away from both its own 8/32-bpp result and ours
+  (a 16-bit fast path, presumably), and its keyed shrink of the same
+  rectangle stays within one pixel of ours. ddtest's acceptance: every
+  pixel within one source pixel of the HAL's rule (ddtest computes it),
+  and equal to the emulation at 32 bpp, unkeyed, unclipped.
+- 2026-11-02, **Phase 3 H2 done.** `ddtest`, one run through
+  1024x768x32 and exclusive 640x480x8/16/32: 143 checks, 0 failures.
+  On the 2D engine, compared with DirectDraw's emulation: colour fills,
+  SRCCOPY copies (overlapping in four directions, clipped), source colour
+  keys (surface key and override, 8/16/32 bpp), stretches (nine cases
+  per depth incl. clipped and keyed), the primary as source and
+  destination; no blit went to software (nv50hal logs those). Caps:
+  BLT, BLTCOLORFILL, COLORKEY (SRCBLT), BLTSTRETCH (+ FX stretch/shrink),
+  ROP SRCCOPY.
 

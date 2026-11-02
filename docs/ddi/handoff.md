@@ -40,6 +40,15 @@ pixels written there read back through GDI (121 of 121).
 
 ## Placement of the HAL DLL
 
+DirectDraw need not load the HAL into the application's process: in
+ddtest, after DirectDrawCreate and many HAL calls,
+`GetModuleHandle("NV50HAL.DLL")` returned NULL (2026-11-02); the
+callbacks are reached at their shared-arena addresses. (Which process
+holds the load, DDHELP presumably, was not checked.) ddtest loads the DLL
+itself when it needs it, which maps the same shared instance. The HAL
+therefore opens its nv50core.vxd handle lazily in whichever process
+calls (hal32/vxd.c).
+
 nv50hal.dll is linked at 0xB0100000 with every section shared
 (`tools/gen/w9xfix.py shared`); it loaded there and DriverInit's writes to
 the shared block were visible to nv50.drv. Whether a private-arena base

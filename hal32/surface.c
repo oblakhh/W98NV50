@@ -100,6 +100,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].width = g->wWidth;
     surfs[i].height = g->wHeight;
     surfs[i].bpp = bpp;
+    surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
     vid_used += surfs[i].size;
     g->fpVidMem = out.cpu_lin;
     g->lPitch = (LONG)pitch;

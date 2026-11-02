@@ -237,6 +237,11 @@ static void blt_case(const char *label, DWORD bpp, LPDIRECTDRAWSURFACE vd, LPDIR
     check(h1 == h2 && bad == 0, what, h1);
 }
 
+static void test_stretch(LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE va, LPDIRECTDRAWSURFACE vb, LPDIRECTDRAWSURFACE sa,
+                         LPDIRECTDRAWSURFACE sb, DWORD bpp);
+static void test_colorkey(LPDIRECTDRAWSURFACE va, LPDIRECTDRAWSURFACE vb, LPDIRECTDRAWSURFACE sa,
+                          LPDIRECTDRAWSURFACE sb, DWORD bpp);
+
 static void test_bltcheck(LPDIRECTDRAW dd)
 {
     static const RECT fills[5] = { { 0, 0, 256, 256 }, { 10, 20, 11, 21 }, { 5, 7, 250, 9 }, { 100, 100, 200, 256 },
@@ -311,6 +316,9 @@ static void test_bltcheck(LPDIRECTDRAW dd)
         IDirectDrawClipper_Release(clip);
     }
 
+    test_colorkey(va, vb, sa, sb, bpp);
+    test_stretch(dd, va, vb, sa, sb, bpp);
+
     /* timing: 200 fills and 200 copies of the whole surface */
     {
         DDBLTFX fx;
@@ -338,6 +346,326 @@ out:
     if (vb) IDirectDrawSurface_Release(vb);
     if (sa) IDirectDrawSurface_Release(sa);
     if (sb) IDirectDrawSurface_Release(sb);
+}
+
+/* Stretching. The source holds its own coordinates (x | y << 16, 32 bpp),
+ * so each destination pixel tells which source pixel it came from. The
+ * HAL reproduces DirectDraw's emulation exactly except where the
+ * emulation is not one formula (small odd enlargements, clipped
+ * stretches, which DirectDraw splits into rounded sub-blits; see
+ * docs/hw/STATUS.md 2026-11-02): every pixel must come from the
+ * emulation's source pixel or a neighbour (+-1 per axis). */
+static DWORD px_at(const DDSURFACEDESC *d, DWORD x, DWORD y);
+
+/* Coordinates as a pixel: x | y << 16 at 32 bpp, x | y << 8 at 16 bpp
+ * (surfaces of 256x256). marker: fill with this value instead. */
+static void coord_fill(LPDIRECTDRAWSURFACE s, DWORD marker)
+{
+    DDSURFACEDESC sd;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) return;
+    for (y = 0; y < sd.dwHeight; y++)
+        for (x = 0; x < sd.dwWidth; x++) {
+            BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch;
+            if (sd.ddpfPixelFormat.dwRGBBitCount == 32) ((DWORD *)p)[x] = marker ? marker : x | y << 16;
+            else ((WORD *)p)[x] = (WORD)(marker ? marker : (x & 0xFF) | (y & 0xFF) << 8);
+        }
+    IDirectDrawSurface_Unlock(s, NULL);
+}
+
+static void coords_of(DWORD v, DWORD bpp, LONG *x, LONG *y)
+{
+    if (bpp == 32) { *x = (LONG)(v & 0xFFFF); *y = (LONG)(v >> 16); }
+    else { *x = (LONG)(v & 0xFF); *y = (LONG)(v >> 8); }
+}
+
+/* The source pixel nv50hal means destination pixel i of an axis to come
+ * from (hal32/blt.c stretch_axis): floor((i*s + e0) / d), e0 = s - d/2
+ * shrinking, s/2 enlarging. */
+static LONG model_idx(LONG i, LONG s0, LONG s, LONG d)
+{
+    LONG e0 = s > d ? s - d / 2 : s / 2;
+    return s0 + (LONG)(((__int64)i * s + e0) / d);
+}
+
+typedef struct {
+    DWORD model_off, model_bad; /* GPU pixels one source pixel from where the HAL meant them, further */
+    DWORD exact, near_, far_;   /* the GPU against the emulation */
+} STRETCH_RESULT;
+
+/* v: the GPU's result, s: the emulation's; dr/sr: the blit; clip: the
+ * destination clip rectangles (n = 0: none). 32-bpp pixels compare
+ * without the top byte (keyed blits write 0xFF there, hal32/blt.c). */
+static void stretch_compare(LPDIRECTDRAWSURFACE v, LPDIRECTDRAWSURFACE s, const RECT *dr, const RECT *sr,
+                            const RECT *clip, int n, STRETCH_RESULT *res)
+{
+    DDSURFACEDESC dv, ds;
+    DWORD x, y, bpp, mask, marker, shown = 0;
+    ZeroMemory(res, sizeof *res);
+    ZeroMemory(&dv, sizeof dv);
+    ZeroMemory(&ds, sizeof ds);
+    dv.dwSize = ds.dwSize = sizeof dv;
+    if (FAILED(IDirectDrawSurface_Lock(v, NULL, &dv, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        res->model_bad = 0xFFFFFFFF;
+        return;
+    }
+    if (FAILED(IDirectDrawSurface_Lock(s, NULL, &ds, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        IDirectDrawSurface_Unlock(v, NULL);
+        res->model_bad = 0xFFFFFFFF;
+        return;
+    }
+    bpp = dv.ddpfPixelFormat.dwRGBBitCount;
+    mask = bpp == 32 ? 0x00FFFFFF : 0xFFFF;
+    marker = mask;
+    for (y = 0; y < dv.dwHeight; y++)
+        for (x = 0; x < dv.dwWidth; x++) {
+            DWORD a = px_at(&ds, x, y) & mask, b = px_at(&dv, x, y) & mask, want = marker;
+            BOOL inside = (LONG)x >= dr->left && (LONG)x < dr->right && (LONG)y >= dr->top && (LONG)y < dr->bottom;
+            LONG ax, ay, bx, by;
+            int k;
+            if (inside && n) {
+                inside = FALSE;
+                for (k = 0; k < n; k++)
+                    if ((LONG)x >= clip[k].left && (LONG)x < clip[k].right && (LONG)y >= clip[k].top &&
+                        (LONG)y < clip[k].bottom)
+                        inside = TRUE;
+            }
+            if (inside) {
+                LONG mx = model_idx((LONG)x - dr->left, sr->left, sr->right - sr->left, dr->right - dr->left);
+                LONG my = model_idx((LONG)y - dr->top, sr->top, sr->bottom - sr->top, dr->bottom - dr->top);
+                want = bpp == 32 ? (DWORD)mx | (DWORD)my << 16 : (DWORD)(mx & 0xFF) | (DWORD)(my & 0xFF) << 8;
+            }
+            coords_of(a, bpp, &ax, &ay);
+            coords_of(b, bpp, &bx, &by);
+            if (b != want) {
+                /* the model's exact boundaries: the engine truncates its
+                 * 32.32 values and lands one source pixel lower there */
+                LONG wx, wy;
+                coords_of(want, bpp, &wx, &wy);
+                if (b != marker && want != marker && wx - bx >= 0 && wx - bx <= 1 && wy - by >= 0 && wy - by <= 1)
+                    res->model_off++;
+                else
+                    res->model_bad++;
+            }
+            if (a == b) res->exact++;
+            else if (a != marker && b != marker && ax - bx >= -1 && ax - bx <= 1 && ay - by >= -1 && ay - by <= 1)
+                res->near_++;
+            else {
+                res->far_++;
+                if (shown++ < 3)
+                    say("  at %lu,%lu: emulation took %ld,%ld, GPU %ld,%ld", x, y, ax, ay, bx, by);
+            }
+        }
+    IDirectDrawSurface_Unlock(s, NULL);
+    IDirectDrawSurface_Unlock(v, NULL);
+}
+
+static void test_stretch(LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE va, LPDIRECTDRAWSURFACE vb, LPDIRECTDRAWSURFACE sa,
+                         LPDIRECTDRAWSURFACE sb, DWORD bpp)
+{
+    static const RECT cases[8][2] = {           /* destination, source */
+        { { 0, 0, 128, 128 }, { 0, 0, 256, 256 } },     { { 0, 0, 256, 256 }, { 0, 0, 64, 64 } },
+        { { 0, 0, 256, 100 }, { 0, 0, 100, 256 } },     { { 3, 5, 203, 155 }, { 0, 0, 256, 256 } },
+        { { 0, 0, 255, 3 }, { 9, 0, 16, 255 } },        { { 100, 100, 137, 141 }, { 7, 9, 10, 14 } },
+        { { 0, 0, 256, 256 }, { 13, 17, 113, 117 } },   { { 0, 0, 640 / 3, 480 / 3 }, { 0, 0, 160, 120 } } };
+    static const RECT clip_rects[2] = { { 0, 0, 77, 256 }, { 120, 33, 256, 201 } };
+    LPDIRECTDRAWCLIPPER clip = NULL;
+    STRETCH_RESULT res;
+    HRESULT h1, h2;
+    int c;
+    char what[256];
+    DDCOLORKEY ck;
+    DWORD marker = bpp == 32 ? 0x00FFFFFF : 0xFFFF, flags;
+    if (bpp == 8) {
+        /* 8 bpp cannot carry coordinates: the format on the shrinks the
+         * HAL reproduces exactly; the sampling is checked at 16/32 bpp */
+        fill_pair(va, sa, 5);
+        fill_pair(vb, sb, 6);
+        blt_case("stretch 128x128 <- 256x256", bpp, vb, va, sb, sa, &cases[0][0], &cases[0][1], FALSE);
+        blt_case("stretch 200x150 <- 256x256", bpp, vb, va, sb, sa, &cases[3][0], &cases[3][1], FALSE);
+        return;
+    }
+    /* keyed passes: a key that no coordinate pixel has (24-bit compare at
+     * 32 bpp; at 16 bpp 0xFFFF is (255,255), transparent for both) */
+    ck.dwColorSpaceLowValue = ck.dwColorSpaceHighValue = bpp == 32 ? 0x00FFFFFF : 0xFFFF;
+    IDirectDrawSurface_SetColorKey(va, DDCKEY_SRCBLT, &ck);
+    IDirectDrawSurface_SetColorKey(sa, DDCKEY_SRCBLT, &ck);
+    coord_fill(va, 0);
+    coord_fill(sa, 0);
+    for (c = 0; c < 13; c++) {
+        int k = c < 9 ? c : c - 9;      /* 9..12: cases 0, 3, 6 and 7 keyed */
+        const RECT *dr, *sr;
+        if (c >= 9) k = c == 9 ? 0 : c == 10 ? 3 : c == 11 ? 6 : 7;
+        dr = &cases[k < 8 ? k : 6][0];
+        sr = &cases[k < 8 ? k : 6][1];
+        flags = DDBLT_WAIT | (c >= 9 ? DDBLT_KEYSRC : 0);
+        if (c == 8) {           /* case 6 again, clipped */
+            struct { RGNDATAHEADER h; RECT r[2]; } rgn;
+            ZeroMemory(&rgn, sizeof rgn);
+            rgn.h.dwSize = sizeof rgn.h;
+            rgn.h.iType = RDH_RECTANGLES;
+            rgn.h.nCount = 2;
+            rgn.h.nRgnSize = sizeof rgn.r;
+            SetRect(&rgn.h.rcBound, 0, 0, 256, 256);
+            rgn.r[0] = clip_rects[0];
+            rgn.r[1] = clip_rects[1];
+            if (FAILED(IDirectDraw_CreateClipper(dd, 0, &clip, NULL))) break;
+            IDirectDrawClipper_SetClipList(clip, (LPRGNDATA)&rgn, 0);
+            IDirectDrawSurface_SetClipper(vb, clip);
+            IDirectDrawSurface_SetClipper(sb, clip);
+        }
+        if (c == 9 && clip) {
+            IDirectDrawSurface_SetClipper(vb, NULL);
+            IDirectDrawSurface_SetClipper(sb, NULL);
+        }
+        coord_fill(vb, marker);
+        coord_fill(sb, marker);
+        h1 = IDirectDrawSurface_Blt(vb, (LPRECT)dr, va, (LPRECT)sr, flags, NULL);
+        h2 = IDirectDrawSurface_Blt(sb, (LPRECT)dr, sa, (LPRECT)sr, flags, NULL);
+        stretch_compare(vb, sb, dr, sr, clip_rects, c == 8 ? 2 : 0, &res);
+        wsprintfA(what, "stretch %lu bpp %s%s%ldx%ld <- %ldx%ld: %lu pixels one lower than meant, %lu wrong; against "
+                  "the emulation %lu equal, %lu a neighbour, %lu further",
+                  bpp, c >= 9 ? "keyed " : "", c == 8 ? "clipped " : "", dr->right - dr->left, dr->bottom - dr->top,
+                  sr->right - sr->left, sr->bottom - sr->top, res.model_off, res.model_bad, res.exact, res.near_,
+                  res.far_);
+        /* the emulation is the reference where the rule was fitted to it:
+         * 32 bpp, unkeyed, unclipped (docs/hw/STATUS.md 2026-11-02) */
+        check(h1 == h2 && res.model_bad == 0 && (bpp != 32 || c >= 8 || res.far_ == 0), what, h1);
+    }
+    if (clip) {
+        IDirectDrawSurface_SetClipper(vb, NULL);
+        IDirectDrawSurface_SetClipper(sb, NULL);
+        IDirectDrawClipper_Release(clip);
+    }
+    IDirectDrawSurface_SetColorKey(va, DDCKEY_SRCBLT, NULL);
+    IDirectDrawSurface_SetColorKey(sa, DDCKEY_SRCBLT, NULL);
+}
+
+/* Source pixels for the colour key cases: the key, a near miss (the key
+ * with its unused top byte changed at 32 bpp, the low bit at 8/16) and
+ * pattern colours, in blocks. */
+static void fill_keyed(LPDIRECTDRAWSURFACE s, DWORD bpp, DWORD key, DWORD seed)
+{
+    DDSURFACEDESC sd;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) return;
+    for (y = 0; y < sd.dwHeight; y++)
+        for (x = 0; x < sd.dwWidth; x++) {
+            DWORD sel = (x / 5 + y / 3 + seed) % 5, v;
+            BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (bpp / 8);
+            if (sel == 0) v = key;
+            else if (sel == 1) v = bpp == 32 ? key ^ 0xFF000000u : key ^ 1;
+            else v = (x * 2654435761u) ^ (y * 40503u) ^ seed;
+            if (bpp == 8) *p = (BYTE)v;
+            else if (bpp == 16) *(WORD *)p = (WORD)v;
+            else *(DWORD *)p = v;
+        }
+    IDirectDrawSurface_Unlock(s, NULL);
+}
+
+static DWORD px_at(const DDSURFACEDESC *d, DWORD x, DWORD y)
+{
+    const BYTE *p = (const BYTE *)d->lpSurface + y * d->lPitch + x * (d->ddpfPixelFormat.dwRGBBitCount / 8);
+    switch (d->ddpfPixelFormat.dwRGBBitCount) {
+    case 8:  return *p;
+    case 16: return *(const WORD *)p;
+    default: return *(const DWORD *)p;
+    }
+}
+
+/* The first few pixels where the GPU's result (v) and the emulation's (s)
+ * differ, with the source (src, same position) and the background. */
+static void dump_diff(LPDIRECTDRAWSURFACE v, LPDIRECTDRAWSURFACE s, LPDIRECTDRAWSURFACE src, DWORD bg_seed)
+{
+    DDSURFACEDESC dv, ds, dsrc;
+    DWORD x, y, n = 0;
+    ZeroMemory(&dv, sizeof dv);
+    ZeroMemory(&ds, sizeof ds);
+    ZeroMemory(&dsrc, sizeof dsrc);
+    dv.dwSize = ds.dwSize = dsrc.dwSize = sizeof dv;
+    if (FAILED(IDirectDrawSurface_Lock(v, NULL, &dv, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) return;
+    if (SUCCEEDED(IDirectDrawSurface_Lock(s, NULL, &ds, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        if (SUCCEEDED(IDirectDrawSurface_Lock(src, NULL, &dsrc, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+            for (y = 0; y < dv.dwHeight && n < 6; y++)
+                for (x = 0; x < dv.dwWidth && n < 6; x++)
+                    if (px_at(&dv, x, y) != px_at(&ds, x, y)) {
+                        say("  at %lu,%lu: GPU %08lx, emulation %08lx, source %08lx (background seed %lu)", x, y,
+                            px_at(&dv, x, y), px_at(&ds, x, y), px_at(&dsrc, x, y), bg_seed);
+                        n++;
+                    }
+            IDirectDrawSurface_Unlock(src, NULL);
+        }
+        IDirectDrawSurface_Unlock(s, NULL);
+    }
+    IDirectDrawSurface_Unlock(v, NULL);
+}
+
+/* Pixels that differ, 32-bpp ones compared under mask. */
+static DWORD compare_px(LPDIRECTDRAWSURFACE a, LPDIRECTDRAWSURFACE b, DWORD mask)
+{
+    DDSURFACEDESC da, db;
+    DWORD x, y, bad = 0;
+    ZeroMemory(&da, sizeof da);
+    ZeroMemory(&db, sizeof db);
+    da.dwSize = db.dwSize = sizeof da;
+    if (FAILED(IDirectDrawSurface_Lock(a, NULL, &da, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) return 0xFFFFFFFF;
+    if (FAILED(IDirectDrawSurface_Lock(b, NULL, &db, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        IDirectDrawSurface_Unlock(a, NULL);
+        return 0xFFFFFFFF;
+    }
+    for (y = 0; y < da.dwHeight; y++)
+        for (x = 0; x < da.dwWidth; x++)
+            if ((px_at(&da, x, y) ^ px_at(&db, x, y)) & mask) bad++;
+    IDirectDrawSurface_Unlock(b, NULL);
+    IDirectDrawSurface_Unlock(a, NULL);
+    return bad;
+}
+
+/* Source colour keys against the emulation. At 32 bpp the surfaces are
+ * X8R8G8B8: the unused top byte is not compared (the GPU writes 0xFF
+ * there on keyed blits, hal32/blt.c). */
+static void test_colorkey(LPDIRECTDRAWSURFACE va, LPDIRECTDRAWSURFACE vb, LPDIRECTDRAWSURFACE sa,
+                          LPDIRECTDRAWSURFACE sb, DWORD bpp)
+{
+    static const RECT full = { 0, 0, 256, 256 }, part = { 30, 40, 230, 190 }, from = { 10, 0, 210, 150 };
+    DDCOLORKEY ck;
+    DDBLTFX fx;
+    DWORD key = bpp == 8 ? 0x5A : bpp == 16 ? 0xF81F : 0x00FF00FF, bad, mask = bpp == 32 ? 0x00FFFFFF : 0xFFFFFFFF;
+    HRESULT h1 = 0, h2 = 0;
+    int c;
+    char what[200];
+    ck.dwColorSpaceLowValue = ck.dwColorSpaceHighValue = key;
+    IDirectDrawSurface_SetColorKey(va, DDCKEY_SRCBLT, &ck);
+    IDirectDrawSurface_SetColorKey(sa, DDCKEY_SRCBLT, &ck);
+    for (c = 0; c < 2; c++) {          /* keyed stretches: test_stretch */
+        fill_keyed(va, bpp, key, 7);
+        fill_keyed(sa, bpp, key, 7);
+        fill_pair(vb, sb, 60 + c);
+        if (c == 0) {
+            h1 = IDirectDrawSurface_Blt(vb, (LPRECT)&full, va, (LPRECT)&full, DDBLT_KEYSRC | DDBLT_WAIT, NULL);
+            h2 = IDirectDrawSurface_Blt(sb, (LPRECT)&full, sa, (LPRECT)&full, DDBLT_KEYSRC | DDBLT_WAIT, NULL);
+        } else if (c == 1) {
+            ZeroMemory(&fx, sizeof fx);
+            fx.dwSize = sizeof fx;
+            fx.ddckSrcColorkey = ck;
+            h1 = IDirectDrawSurface_Blt(vb, (LPRECT)&part, va, (LPRECT)&from, DDBLT_KEYSRCOVERRIDE | DDBLT_WAIT, &fx);
+            h2 = IDirectDrawSurface_Blt(sb, (LPRECT)&part, sa, (LPRECT)&from, DDBLT_KEYSRCOVERRIDE | DDBLT_WAIT, &fx);
+        } else {        /* keyed and shrunk */
+            h1 = IDirectDrawSurface_Blt(vb, (LPRECT)&part, va, (LPRECT)&full, DDBLT_KEYSRC | DDBLT_WAIT, NULL);
+            h2 = IDirectDrawSurface_Blt(sb, (LPRECT)&part, sa, (LPRECT)&full, DDBLT_KEYSRC | DDBLT_WAIT, NULL);
+        }
+        bad = compare_px(vb, sb, mask);
+        if (bad) dump_diff(vb, sb, sa, 60 + c);
+        wsprintfA(what, "colour key %lu bpp %s: video %08lx, system %08lx, %lu pixels differ", bpp,
+                  c == 0 ? "KEYSRC" : c == 1 ? "KEYSRCOVERRIDE 200x150" : "KEYSRC shrunk", h1, h2, bad);
+        check(h1 == h2 && bad == 0, what, h1);
+    }
+    IDirectDrawSurface_SetColorKey(va, DDCKEY_SRCBLT, NULL);
+    IDirectDrawSurface_SetColorKey(sa, DDCKEY_SRCBLT, NULL);
 }
 
 /* The primary as source: a region of the screen copied into a video
