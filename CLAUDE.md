@@ -8,13 +8,15 @@ if they disagree with code, the code is wrong until a human says otherwise.
 
 ## Current phase
 
-**Phase 3: DirectDraw HAL** (nv50hal.dll: blits, colour keys, flips, 8-bit
-palettes). Exit criterion: SDK samples and a DirectDraw game run. Phase 2
-passed 2026-11-02 (`docs/hw/STATUS.md`): nv50.drv + nv50core.vxd give an
-accelerated, pixel-exact desktop in all 15 VBE modes, checked with
-`tools/win98/gdibench`. Start from `hal32/README.md` (plan H0..H5),
-HANDOVER.md §0 and `docs/ddi/`. Native modesetting (1920x1200, hardware
-cursor, gamma, tear-free flips) stays the parallel Linux-side track.
+**Phase 4: shader compiler on the card** (sm1 front end, fixed-function
+generators, NV50 backend in `shader/`). Exit criterion: all tests match the
+CPU interpreter, run on the GTS 250 (so far only against the ISA simulator).
+Phase 3 passed 2026-11-02 (`docs/hw/STATUS.md`): the DX7 SDK DirectDraw
+samples and Dink Smallwood run on nv50hal.dll. Start from HANDOVER.md §7
+(what the GPU runner must do) and `shader/backend/nv50/README.md`. The
+card works from Linux over VFIO for this, so the Win98 VM must be off.
+Native modesetting (1920x1200, hardware cursor, gamma) stays the parallel
+Linux-side track.
 
 Phase gates and exit criteria are in the "Phased plan" section of DESIGN.md.
 Do not start a phase's work before the previous gate is recorded as passed in

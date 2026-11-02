@@ -12,13 +12,13 @@ until a line in `docs/hw/STATUS.md` says otherwise.
 
 ## 0. Current state (2026-11-02, update this first)
 
-Phases 0, 1 and 2 passed (`docs/hw/STATUS.md`). Phase 3 (DirectDraw HAL)
-meets its exit criterion and waits for the owner's sign-off. All of it is
+Phases 0, 1, 2 and 3 passed (`docs/hw/STATUS.md`; phase 3 signed off
+2026-11-02). Phase 4 (shader compiler on the card) is next. All of it is
 on the `p0-hw-bringup` branch (not merged, not pushed).
 
 - **Phase 2** (signed off 2026-11-02): nv50.drv + nv50core.vxd give an
   accelerated, pixel-exact desktop in all 15 VBE modes (gdibench).
-- **Phase 3, H0-H5 done** (`hal32/README.md`, every step's checks in
+- **Phase 3** (signed off 2026-11-02), **H0-H5** (`hal32/README.md`, every step's checks in
   `tools/win98/ddtest`, 171 checks, 0 failures):
   - H0: the DCICOMMAND hand-off; nv50hal.dll (MinGW, shared arena,
     sections shared) builds DDHALINFO in a block nv50.drv shares.
@@ -42,8 +42,9 @@ on the `p0-hw-bringup` branch (not merged, not pushed).
     process-id reuse, and flips counted done before the display took them.
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
-- **Next:** the owner signs off phase 3 (gate row in STATUS.md). Then,
-  per DESIGN.md, phase 4: the shader compiler (Linux, parallel track).
+- **Next:** phase 4, the shader compiler on the card (§7 below): a GPU
+  runner in nv50tool over VFIO that runs the shader tests on the GTS 250
+  and compares with the CPU interpreter.
   Still open from earlier phases: the windowed DOS box shows stale text
   after full screen (no mini-VDD functions registered with VDD); native
   modesetting (1920x1200, hardware cursor) is the parallel track;
