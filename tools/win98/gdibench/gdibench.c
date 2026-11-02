@@ -10,6 +10,7 @@
  * one pass runs. Every test ends with GdiFlush and is timed with
  * QueryPerformanceCounter.
  *
+ * "gdibench stats" only makes the driver log its BitBlt statistics.
  * "gdibench check" instead compares: each case (ROPs, brushes, screen to
  * screen blits) is drawn on the same background once with GPU drawing on
  * and once with it off (the DIB engine, the reference), both read back
@@ -364,6 +365,17 @@ void __stdcall start(void)
     {
         const char *cl = GetCommandLineA();
         int j;
+        for (j = 0; cl[j]; j++)         /* "gdibench stats": only the driver's statistics */
+            if (cl[j] == 's' && cl[j + 1] == 't' && cl[j + 2] == 'a' && cl[j + 3] == 't' && cl[j + 4] == 's')
+                break;
+        if (cl[j]) {
+            ExtEscape(dc, NV50_ESC_LOG, 0, NULL, 0, NULL);
+            e9("gdibench: done\r\n");
+            ShowCursor(TRUE);
+            ReleaseDC(wnd, dc);
+            DestroyWindow(wnd);
+            ExitProcess(0);
+        }
         for (j = 0; cl[j]; j++)
             if (cl[j] == 'c' && cl[j + 1] == 'h' && cl[j + 2] == 'e' && cl[j + 3] == 'c' && cl[j + 4] == 'k')
                 break;

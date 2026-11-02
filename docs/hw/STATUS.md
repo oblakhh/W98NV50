@@ -499,4 +499,13 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   (gdibench: 64x64 now 8 us; 512x512 still on the GPU, 163 vs 361 us).
   REF_CNT is kept as the per-operation fence (2 words, no memory write);
   gdibench check (27 cases) 0 pixels off with it.
+- 2026-11-02, what an ordinary session leaves to software (boot, Explorer
+  in C:\WINDOWS, its menus, moving a window, Notepad with 25 lines and its
+  Edit menu, Alt+Tab, the mouse moving throughout; `gdibench stats`):
+  2357 fills and 4 copies on the GPU; to the DIB engine: 3542 small fills
+  (by design), 1021 BitBlts between memory bitmaps, 358 memory->screen (271
+  at screen depth, 87 from 1 bpp), 1653 ExtTextOut calls; menus 12 saves
+  and 12 restores through SaveScreenBitmap; **screen->memory 0**. With
+  write-combining all of these are fast, so a GPU path for reading the
+  screen back is not needed for the desktop.
 

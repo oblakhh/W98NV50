@@ -475,6 +475,7 @@ static DWORD why[WHY_N];
 static BYTE  rop_id[ROP_SLOTS];
 static DWORD rop_n[ROP_SLOTS], rop_other;
 static DWORD src_same, src_mono, src_other;    /* WHY_SRC_MEM by source depth */
+static DWORD n_s2m, px_s2m;                     /* screen -> memory BitBlts and their pixels */
 static DWORD n_text, n_text_opaque;            /* ExtTextOut on the screen (dibcall.c) */
 
 static void note_rop(BYTE rop)
@@ -640,8 +641,8 @@ static void log_counts(void)
                "src in memory %lu (same depth %lu, 1 bpp %lu, other %lu), GPU failed %lu\n",
                why[WHY_OFF], why[WHY_SMALL], why[WHY_DST_MEM], why[WHY_BOUNDS], why[WHY_BRUSH], why[WHY_SRC_MEM],
                src_same, src_mono, src_other, why[WHY_GPU]);
-    dbg_printf("accel:   SaveScreenBitmap: %lu saved, %lu restored, %lu discarded, %lu refused\n",
-               n_ssb[0], n_ssb[1], n_ssb[2], n_ssb[3]);
+    dbg_printf("accel:   SaveScreenBitmap: %lu saved, %lu restored, %lu discarded, %lu refused; "
+               "screen->memory %lu (%lu pixels)\n", n_ssb[0], n_ssb[1], n_ssb[2], n_ssb[3], n_s2m, px_s2m);
     dbg_printf("accel:   memory-source rops: %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu other %lu; "
                "ExtTextOut on screen %lu (opaque %lu)\n",
                rop_id[0], rop_n[0], rop_id[1], rop_n[1], rop_id[2], rop_n[2], rop_id[3], rop_n[3],
@@ -727,7 +728,14 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
     BOOL ok;
 
     if (!ready || !enabled || !depth_ok()) { why[WHY_OFF]++; goto soft; }
-    if (!on_screen(dst)) { why[WHY_DST_MEM]++; goto soft; }
+    if (!on_screen(dst)) {
+        why[WHY_DST_MEM]++;
+        if (use_s && on_screen(src)) {          /* screen -> memory: the CPU reads VRAM */
+            n_s2m++;
+            px_s2m += (DWORD)w * h;
+        }
+        goto soft;
+    }
     if (!w || !h || (DWORD)dx + w > wScreenX || (DWORD)dy + h > wScreenY) { why[WHY_BOUNDS]++; goto soft; }
     if (use_s) {
         if (!on_screen(src)) {
