@@ -125,8 +125,9 @@ int main(void)
     r = pb_space(&p, 700);
     CHECK(w.calls == 2 && r == 999);
 
-    /* giving up: pb_space returns 0, nothing moves */
-    p.cur = p.seg_start = 10; p.hw_get = 0;
+    /* giving up: pb_space returns 0, nothing moves (the GPU is still at
+     * 11 of the previous lap, as the client last read it: hw_get) */
+    p.cur = p.seg_start = 10; p.hw_get = 11;
     set_mget(p.gpu + 11 * 4, 1);
     memset(&w, 0, sizeof w); w.give_up_at = 5;
     CHECK(pb_space(&p, 8) == 0 && w.calls == 5 && p.cur == 10);
@@ -143,6 +144,7 @@ int main(void)
     p.cur = p.seg_start = 0; p.hw_get = 0; set_mget(p.gpu, 1);
     k = p.ib_put;
     ctrl[0x88 / 4] = (k + 1) % 32;                       /* GET one ahead of PUT: no free slot */
+    p.ib_get_seen = ctrl[0x88 / 4];                      /* ... as last read */
     memset(&w, 0, sizeof w); w.advance_at = 2; w.ib = 1; w.new_ib_get = (k + 5) % 32;
     pb_push(&p, 0x11); pb_push(&p, 0x22);
     CHECK(pb_kick(&p) == 0);
@@ -150,6 +152,7 @@ int main(void)
     CHECK(p.ib_kicked == p.ib_put);
     /* still full and the wait gives up: pb_kick fails, the segment stays open */
     ctrl[0x88 / 4] = (p.ib_put + 1) % 32;
+    p.ib_get_seen = ctrl[0x88 / 4];
     memset(&w, 0, sizeof w); w.give_up_at = 3;
     pb_push(&p, 0x33);
     CHECK(pb_kick(&p) != 0 && w.calls == 3 && p.cur - p.seg_start == 1);
@@ -186,11 +189,19 @@ int main(void)
         CHECK(q.submitted == 0 && pb_space(&q, 8) == 64 && q.hw_get == 0);
         pb_push(&q, 1);
         CHECK(pb_kick(&q) == 0 && q.submitted == 1);
-        CHECK(pb_space(&q, 8) == 28 && q.hw_get == 30);   /* now it is read: 30 > cur 1 counts as the previous lap, free 30 - 1 - 1 */
+        /* while the room known from the last read suffices, DMA_MGET is not
+         * read at all (pb_space's fast path) */
+        CHECK(pb_space(&q, 8) == 63 && q.hw_get == 0);
+        /* needing more than the last read promises reads it: at cur 40 the
+         * tail has 24 words, MGET says 30 (behind cur: this lap), so the
+         * ring wraps to 0, where 30 - 0 - 1 = 29 < 30 words: wait, give up */
+        q.cur = q.seg_start = 40;
+        q.wait = wait_cb; memset(&w, 0, sizeof w); w.give_up_at = 1;
+        CHECK(pb_space(&q, 30) == 0 && q.hw_get == 30);
     }
 
     /* pb_fence returns 0 when there is no room */
-    p.cur = p.seg_start = 10; p.hw_get = 0; set_mget(p.gpu + 11 * 4, 1);
+    p.cur = p.seg_start = 10; p.hw_get = 11; set_mget(p.gpu + 11 * 4, 1);
     memset(&w, 0, sizeof w); w.give_up_at = 1;
     k = p.fence_seq;
     CHECK(pb_fence(&p) == 0 && p.fence_seq == k);

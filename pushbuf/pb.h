@@ -53,20 +53,33 @@ struct pb;
  * 2026-11-01, docs/hw/STATUS.md). A split fence read can tear when the
  * sequence crosses 0xFFFF. */
 #if defined(__WATCOMC__) && !defined(__386__)
+/* The upper halves of the 32-bit registers are not ours: 16-bit code that
+ * runs at interrupt time (nv50.drv's MoveCursor/CheckCursor wait for the
+ * GPU) would otherwise change them under whatever 386 code it interrupted
+ * (the DIB engine, KERNEL, or these very helpers). So the work is done in
+ * ECX, saved and restored, and only AX and DX change. A first version used
+ * EAX/EDX directly and hung Windows at random after a DOS box
+ * (docs/hw/STATUS.md 2026-11-02). */
 u32  pb_rd32_16(volatile const void PB_FAR *a);
 void pb_wr32_16(volatile void PB_FAR *a, u32 v);
 #pragma aux pb_rd32_16 = \
     ".386"                \
-    "mov eax, es:[bx]"    \
-    "mov edx, eax"        \
-    "shr edx, 16"         \
-    parm [es bx] value [dx ax];
+    "push ecx"            \
+    "mov ecx, es:[bx]"    \
+    "mov ax, cx"          \
+    "shr ecx, 16"         \
+    "mov dx, cx"          \
+    "pop ecx"             \
+    parm [es bx] value [dx ax] modify exact [ax dx];
 #pragma aux pb_wr32_16 = \
     ".386"                \
-    "shl edx, 16"         \
-    "mov dx, ax"          \
-    "mov es:[bx], edx"    \
-    parm [es bx] [dx ax];
+    "push ecx"            \
+    "mov cx, dx"          \
+    "shl ecx, 16"         \
+    "mov cx, ax"          \
+    "mov es:[bx], ecx"    \
+    "pop ecx"             \
+    parm [es bx] [dx ax] modify exact [];
 #define PB_RD32(a)      pb_rd32_16((volatile const void PB_FAR *)(a))
 #define PB_WR32(a, v)   pb_wr32_16((volatile void PB_FAR *)(a), (v))
 #else
@@ -112,6 +125,7 @@ struct pb {
      * is set), and the IB ring up to IB_GET (0x88). */
     volatile u8 PB_FAR *user;    /* control page the GET pointers are read from; pb_init sets it to ctrl */
     u32 hw_get;             /* last valid fetch position, in words from base */
+    u32 ib_get_seen;        /* IB_GET as last read */
     u32 ib_kicked;          /* IB index up to which entries were handed to the GPU */
     u32 submitted;          /* entries were handed over at least once: DMA_MGET is ours from then on */
     pb_wait_fn wait;
@@ -174,6 +188,21 @@ static __inline void pb_push64(struct pb *p, u64 v)   /* high word first, as the
  * every channel's RAMHT (core/gr.c), the client emits the bind. Why not an
  * M2MF copy or a PFIFO semaphore: docs/hw/bringup.md "Fences". */
 u32  pb_fence(struct pb *p);   /* 0 if there was no room (the wait gave up) */
+
+/* A cheaper fence: the channel's reference counter. The FIFO method
+ * REF_CNT (0x50, any subchannel) makes the puller wait until the engine
+ * is idle and then sets the counter, which the control area shows at
+ * 0x48 (envytools fifo/puller.rst "Syncing with host: reference counter";
+ * rnndb USER_DMA.REF; nouveau's nv10/nv50_fence). No memory write and no
+ * 3D query, so no pipeline drain beyond the wait for idle. Takes the next
+ * sequence number from the same counter as pb_fence. 2 words; 0 if there
+ * was no room. */
+#define PB_CHAN_REF 0x48
+u32  pb_ref(struct pb *p);
+static __inline nv_bool pb_ref_passed(const struct pb *p, u32 seq)
+{
+    return (s32)(PB_RD32(p->ctrl + PB_CHAN_REF) - seq) >= 0;
+}
 
 /* Closes the current segment into an IB entry and hands every entry not
  * yet handed over to the GPU (the submit callback, or IB_PUT). Returns 0,

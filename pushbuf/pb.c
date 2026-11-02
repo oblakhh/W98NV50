@@ -43,6 +43,7 @@ void pb_init_ptrs(struct pb *p, volatile u32 PB_FAR *base, gpu_addr gpu, u32 siz
     /* Read back the hardware IB_PUT so a re-opened channel continues where it was. */
     p->ib_put = PB_RD32(p->ctrl + NV50_CHAN_IB_PUT) % p->ib_entries;
     p->ib_kicked = p->ib_put;
+    p->ib_get_seen = PB_RD32(p->ctrl + NV50_CHAN_IB_GET) % p->ib_entries;
 }
 
 #if !(defined(__WATCOMC__) && !defined(__386__))
@@ -135,8 +136,13 @@ static int pb_submit_pending(struct pb *p)
 static int pb_ib_wait(struct pb *p)
 {
     u32 polls = 0;
+    /* By the IB_GET read last time: GET only moves towards PUT, so this
+     * never finds room that is not there, and it spares a read of the
+     * control page (uncached, about 1.3 us under VFIO) per kick. */
+    if ((p->ib_get_seen + p->ib_entries - p->ib_put - 1) % p->ib_entries) return 0;
     for (;;) {
         u32 get = pb_rd_user(p, NV50_CHAN_IB_GET) % p->ib_entries;
+        p->ib_get_seen = get;
         if ((get + p->ib_entries - p->ib_put - 1) % p->ib_entries) return 0;
         if (pb_submit_pending(p)) return 1;
         if (pb_wait(p, polls++)) return 1;
@@ -169,6 +175,14 @@ u32 pb_space(struct pb *p, u32 words_needed)
     u32 polls = 0;
     /* One word always stays free so that GET == cur means "all consumed". */
     if (words_needed + 1 > p->size_words) return 0;
+    /* By the fetch position read last time: the GPU only moves on from
+     * there, so the room this finds is there (it may find too little; then
+     * the loop below reads the hardware). Spares two uncached reads per
+     * call while the ring has room, which is nearly always. */
+    {
+        u32 get = p->hw_get, free = get <= p->cur ? p->size_words - p->cur : get - p->cur - 1;
+        if (free >= words_needed) return free;
+    }
     for (;;) {
         u32 get = pb_read_get(p), free;
         if (get <= p->cur) {
@@ -213,6 +227,16 @@ u32 pb_fence(struct pb *p)
     pb_push64(p, p->fence_gpu);
     pb_push(p, seq);
     pb_push(p, NV50_FENCE_QUERY_GET);
+    return seq;
+}
+
+u32 pb_ref(struct pb *p)
+{
+    u32 seq;
+    if (!pb_space(p, 2)) return 0;
+    seq = ++p->fence_seq;
+    if (seq == 0) seq = ++p->fence_seq;   /* 0 means "no fence" to callers */
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_SUBCHAN_REF_CNT, seq);
     return seq;
 }
 
