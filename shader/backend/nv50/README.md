@@ -255,8 +255,13 @@ axis weights), w10 = A - w11, w01 = B - w11, w00 = 256 - A - B + w11. At
 exact weights FP32 texels blend exactly. The interpreter keeps exact
 weights (the D3D reference); `sh_texture.weight_bits = 8` gives the card's
 rule in the sampler, and `tex_weight_bits` in the simulator, which the
-card runner sets. Volume textures: the same rounding per axis assumed,
-unverified.
+card runner sets. Volume textures (measured the same way, 299 one-hot
+samples and 400 random 4x4x4 wrap lookups, all exact): per slice z the
+total T = C or 256 - C (C the rounded z weight), then, rounding each
+product half up, X1 = A * T / 256, X0 = T - X1, w11 = X1 * B / 256,
+w10 = X1 - w11, w00 = X0 * (256 - B) / 256, w01 = X0 - w00. For T = 256
+this is the bilinear rule above. Cube maps filter within a face (the
+runner clamps them); ties between major axes go z before y before x.
 ## 6. Validation
 
 - `make test` runs `test_nv50_fixtures` (all 160 non-error shader

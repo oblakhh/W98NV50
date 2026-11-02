@@ -450,12 +450,16 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     u32 tic[8], tsc[8], x, y, f, pitch, faces = 1, size, i;
     u8 *dst;
     if (unit >= GPU3D_MAX_TEX) { snprintf(why, whylen, "texture unit %u", unit); return 1; }
-    if (t->target != IR_TEX_2D && t->target != IR_TEX_CUBE) { snprintf(why, whylen, "volume textures"); return 1; }
-    if (t->target == IR_TEX_CUBE) {
-        if (t->width > 4 || t->height > 4) { snprintf(why, whylen, "cube faces above 4x4"); return 1; }
-        faces = 6;
-        pitch = 64;                     /* one 64 B x 4 row GOB per face (tile mode 0) */
-        size = 6 * 256;
+    if (t->target == IR_TEX_CUBE || t->target == IR_TEX_3D) {
+        if (t->width > 4 || t->height > 4) { snprintf(why, whylen, "cube faces / volume slices above 4x4"); return 1; }
+        if (t->target == IR_TEX_3D && (t->depth < 1 || t->depth > 4)) { snprintf(why, whylen, "volume depth above 4"); return 1; }
+        /* one 64 B x 4-row GOB per face or slice: cube tile mode 0 (faces
+         * 256 B apart), volume tile mode 0x200 (miptree.c
+         * nv50_tex_choose_tile_dims: 4 GOBs deep, the slices 256 B apart
+         * inside one block) */
+        faces = t->target == IR_TEX_CUBE ? 6 : t->depth;
+        pitch = 64;
+        size = t->target == IR_TEX_CUBE ? 6 * 256 : 4 * 256;
     } else {
         pitch = (t->width * 16 + 63) & ~63u;
         size = pitch * t->height;
@@ -464,7 +468,7 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     /* block-linear needs a tiled kind: on memtype 0 the texture unit traps
      * TRAP_TEXTURE LINEAR_MISMATCH (seen 2026-11-03); Mesa's kind for
      * 128-bit colour is 0x74 (miptree.c nv50_mt_choose_storage_type) */
-    if (!(g->tex[unit] = bo_kind(g->core, size < 4096 ? 4096 : size, t->target == IR_TEX_CUBE ? 0x74 : 0, "texture"))) {
+    if (!(g->tex[unit] = bo_kind(g->core, size < 4096 ? 4096 : size, t->target != IR_TEX_2D ? 0x74 : 0, "texture"))) {
         snprintf(why, whylen, "texture allocation");
         return 1;
     }
@@ -486,6 +490,13 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
         tic[3] = 0x00300000;
         tic[4] = 0x80000000u | t->width;
         tic[5] = t->height | 1u << 16;                                    /* depth = layers / 6 */
+        tic[6] = 0x03000000;
+        tic[7] = 0;
+    } else if (t->target == IR_TEX_3D) {
+        tic[2] |= NV_TIC_2_TEXTURE_TYPE_THREE_D | NV_TIC_2_LAYOUT_BLOCKLINEAR | NV_TIC_2_GOBS_PER_BLOCK_DEPTH_FOUR;
+        tic[3] = 0x00300000;
+        tic[4] = 0x80000000u | t->width;
+        tic[5] = t->height | t->depth << 16;
         tic[6] = 0x03000000;
         tic[7] = 0;
     } else {

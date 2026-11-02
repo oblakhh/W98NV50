@@ -566,6 +566,134 @@ static int cube_probe(void)
     return 0;
 }
 
+/* Trilinear weights: 2x2x2 volume, one slice one-hot (R..A = the four
+ * texels of the slice), the other zero; two draws per (u, v, w) give the
+ * eight corner weights, compared exactly with the sampler's model
+ * (sampler.c sample_3d, weight_bits 8). TRI_DUMP=1 prints them. Then a
+ * random 4x4x4 volume with wrap at random coordinates. */
+static int tri_probe(void)
+{
+    static const char ps[] = "ps_1_1\n tex t0\n mov r0, t0\n";
+    static float tv[2][8][4];
+    u32 toks[256], n, j, sl, k, total = 0, exact = 0, shown = 0;
+    char err[200];
+    struct sh_parse_opts o;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    struct sh_interp_io io;
+    struct sh_texture t[2];
+    struct gpu_stage_result r;
+    struct gpu3d g;
+    float zero[1][4] = { { 0, 0, 0, 0 } };
+    s32 in_slot, out_slot;
+    memset(tv, 0, sizeof tv);
+    for (sl = 0; sl < 2; sl++)
+        for (k = 0; k < 4; k++) tv[sl][sl * 4 + k][k] = 1.0f;
+    if (d3dasm(ps, toks, 256, &n, err, sizeof err)) { printf("tri: %s\n", err); return 1; }
+    sh_parse_opts_init(&o);
+    o.ps1_tex_target[0] = IR_TEX_3D;
+    if (sh_parse_tokens(toks, n, &o, &m, &d)) { printf("tri: %s\n", d.msg); return 1; }
+    in_slot = ir_find_input(&m, IR_SEM_TEXCOORD, 0);
+    out_slot = ir_find_output(&m, IR_SEM_COLOR, 0);
+    for (sl = 0; sl < 2; sl++) {
+        memset(&t[sl], 0, sizeof t[sl]);
+        t[sl].target = IR_TEX_3D;
+        t[sl].width = t[sl].height = t[sl].depth = 2;
+        t[sl].texels = &tv[sl][0][0];
+        t[sl].filter = SH_FILTER_LINEAR;
+        t[sl].address[0] = t[sl].address[1] = t[sl].address[2] = SH_ADDR_CLAMP;
+    }
+    if (gpu3d_open(&g, &core)) return 1;
+    gpu_stage_init(&g);
+    for (j = 1; j < 300; j++) {
+        float crd[3], cw[8], mw[8];
+        int same = 1;
+        crd[0] = 0.25f + 0.5f * (float)((j * 37) % 401) / 401.0f;
+        crd[1] = 0.25f + 0.5f * (float)((j * 91) % 409) / 409.0f;
+        crd[2] = 0.25f + 0.5f * (float)((j * 53) % 397) / 397.0f;
+        for (sl = 0; sl < 2; sl++) {
+            float model[4];
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &t[sl];
+            io.inputs[in_slot][0] = crd[0];
+            io.inputs[in_slot][1] = crd[1];
+            io.inputs[in_slot][2] = crd[2];
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f, &r);
+            t[sl].weight_bits = 8;
+            sh_tex_sample(&t[sl], crd, model);
+            t[sl].weight_bits = 0;
+            for (k = 0; k < 4; k++) {
+                cw[sl * 4 + k] = r.out[out_slot][k] * 256.0f;
+                mw[sl * 4 + k] = model[k] * 256.0f;
+                if (cw[sl * 4 + k] != mw[sl * 4 + k]) same = 0;
+            }
+        }
+        total++;
+        exact += same;
+        if (getenv("TRI_DUMP") || (!same && shown++ < 6))
+            printf("tri: (%g %g %g) card x256: %g %g %g %g | %g %g %g %g; model %g %g %g %g | %g %g %g %g\n", crd[0],
+                   crd[1], crd[2], cw[0], cw[1], cw[2], cw[3], cw[4], cw[5], cw[6], cw[7], mw[0], mw[1], mw[2], mw[3],
+                   mw[4], mw[5], mw[6], mw[7]);
+    }
+    printf("tri: %u samples of a one-hot 2x2x2 volume: %u give the sampler model's eight weights exactly\n", total, exact);
+    {
+        /* random 4x4x4 volume, wrap, random coordinates: card vs the sampler model */
+        static float tr[64][4];
+        u32 seed = 4242, i, close = 0, cnt = 0, wrapc = 0, wrapcnt = 0;
+        float worst = 0;
+        struct sh_texture tq;
+        for (i = 0; i < 256; i++) {
+            seed = seed * 1103515245u + 12345u;
+            (&tr[0][0])[i] = (float)((seed >> 8) % 1000001u) / 1000000.0f;
+        }
+        memset(&tq, 0, sizeof tq);
+        tq.target = IR_TEX_3D;
+        tq.width = tq.height = tq.depth = 4;
+        tq.texels = &tr[0][0];
+        tq.filter = SH_FILTER_LINEAR;
+        for (j = 0; j < 400; j++) {
+            float crd[3], model[4], e = 0;
+            int interior;
+            u32 c;
+            for (c = 0; c < 3; c++) {
+                seed = seed * 1103515245u + 12345u;
+                crd[c] = (float)((seed >> 8) % 20001u) / 10000.0f - 0.5f;     /* [-0.5, 1.5] */
+            }
+            interior = crd[0] > 0.125f && crd[0] < 0.875f && crd[1] > 0.125f && crd[1] < 0.875f && crd[2] > 0.125f && crd[2] < 0.875f;
+            tq.weight_bits = 8;
+            sh_tex_sample(&tq, crd, model);
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &tq;
+            io.inputs[in_slot][0] = crd[0];
+            io.inputs[in_slot][1] = crd[1];
+            io.inputs[in_slot][2] = crd[2];
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f, &r);
+            for (c = 0; c < 4; c++) {
+                float dd = fabsf(r.out[out_slot][c] - model[c]);
+                if (dd > e) e = dd;
+            }
+            if (interior) { cnt++; if (e < 1e-6f) close++; }
+            else { wrapcnt++; if (e < 1e-6f) wrapc++; }
+            if (e > worst) worst = e;
+            if (getenv("TRI_VERBOSE") && e >= 1e-6f && cnt + wrapcnt < 60)
+                printf("tri4: (%g %g %g) %s: card %g %g %g %g model %g %g %g %g\n", crd[0], crd[1], crd[2],
+                       interior ? "interior" : "wraps", r.out[out_slot][0], r.out[out_slot][1], r.out[out_slot][2],
+                       r.out[out_slot][3], model[0], model[1], model[2], model[3]);
+        }
+        printf("tri4: 4x4x4 wrap, 400 random coordinates: interior %u of %u within 1e-6 of the model, wrapping %u of %u; "
+               "worst %g\n", close, cnt, wrapc, wrapcnt, worst);
+    }
+    gpu3d_close(&g);
+    ir_module_fini(&m);
+    return 0;
+}
+
 static int smoke(void)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
@@ -612,6 +740,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "smoke")) r = smoke();
     else if (!strcmp(argv[1], "filter")) r = filter_probe();
     else if (!strcmp(argv[1], "cube")) r = cube_probe();
+    else if (!strcmp(argv[1], "tri")) r = tri_probe();
     else if (!strcmp(argv[1], "tex2")) {
         r = tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t1\n", 1);
         r |= tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t0\n", 1);

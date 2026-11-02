@@ -78,7 +78,7 @@ static int ff_gpu_stage(const struct sh_ir_module *m, struct sh_interp_io *io)
                 char path[64];
                 FILE *f;
                 u32 w;
-                snprintf(path, sizeof path, "ff-gpu-fail-%u.words", (unsigned)f_fail);
+                snprintf(path, sizeof path, "build/ff-gpu-fail-%u.words", (unsigned)f_fail);
                 if (!sh_nv50_compile(m, &pp, &dd) && (f = fopen(path, "w"))) {
                     for (w = 0; w < pp.code_words; w++) fprintf(f, "0x%08x%s", (unsigned)pp.code[w], (w & 1) ? "\n" : " ");
                     fclose(f);

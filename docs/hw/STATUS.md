@@ -931,3 +931,29 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - 81 runs with volume textures are skipped (the runner has no 3D
     textures yet).
   - All 160 fixture programs still match bit for bit.
+- 2026-11-03, **volume textures on the G92: layout and trilinear weights,
+  measured** (`build/shader-gpu tri`).
+  - Layout: RGBA32F volumes up to 4x4x4 are block-linear with 4 GOBs per
+    block in depth (TIC GOBS_PER_BLOCK_DEPTH_FOUR, PTE kind 0x74, as Mesa
+    picks for small volumes): slice z at byte z * 256 inside the block.
+  - Weights: 299 lookups of a 2x2x2 volume with one-hot texels give the
+    eight corner weights directly. They are all, exactly: per slice z the
+    total T = C or 256 - C, then (each product rounded half up)
+    X1 = A * T / 256, X0 = T - X1, w11 = X1 * B / 256, w10 = X1 - w11,
+    w00 = X0 * (256 - B) / 256, w01 = X0 - w00. A, B and C are the rounded
+    axis weights.
+  - Separable products (0 of 299), the 2D rule per slice (127), and the
+    2D rule on x and z followed by a y split (291) do not fit. The 8
+    misses of the last were all exact ties, and they showed the x totals
+    of the two slices are rounded independently (they can sum to A + 1).
+  - For T = 256 the rule is identical to the measured bilinear rule for
+    all 65536 (A, B).
+  - 400 random lookups of a random 4x4x4 volume with wrap match the
+    sampler model within 1.2e-7.
+- 2026-11-03, **Phase 4 S4: the fixed-function suite passes on the card
+  with nothing skipped** (`build/shader-gpu ff`: 8110 checks, 0
+  failures).
+  - 3394 program runs: 3115 match the interpreter, and 279 differ as the
+    simulator with the card's filter weights predicts. 3186 equal the
+    simulator bit for bit.
+  - All 160 fixture programs still match bit for bit.

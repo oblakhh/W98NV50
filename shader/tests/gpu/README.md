@@ -48,11 +48,18 @@ that write depth too: **all 160 fixture programs match on the card**
 (`build/shader-gpu ff`): 3305 of 3394 program runs match the interpreter or
 differ as the simulator predicts; the texture unit's filter weights were
 measured (`build/shader-gpu filter`) and are modelled in the sampler
-(`weight_bits`) and the simulator (`tex_weight_bits`). Open: 8 runs with
-filtered textures (4x4 cube maps; a run-to-run variation), volume textures
-(81 runs skipped), the micro-tests per ASSUMPTION.
+(`weight_bits`) and the simulator (`tex_weight_bits`). The run-to-run
+variation was the backend reusing registers a texture fetch still writes
+(fixed: fetches write only the components read). Cube maps: the face table
+holds on the card, ties and the zero direction now follow it, and cube
+faces are clamped (`build/shader-gpu cube`). Volume textures (block-linear,
+4 GOBs deep) with the trilinear weights measured (`build/shader-gpu tri`):
+**the fixed-function suite passes on the card, 8110 checks, 0 failures, 0
+skipped** (2026-11-03). Open: the micro-tests per ASSUMPTION.
 
 Files: `gpu3d.[ch]` the 3D driver, `gpu_stage.[ch]` one program run on the
 card (shared), `fixtures_gpu.c` the fixture harness, `ff_gpu.c` the
 fixed-function suite, `run_gpu.c` the commands (smoke, fixtures, ff,
-filter).
+and the probes filter, cube, tri). `FF_GPU_DUMP=n` dumps the first n
+failing fixed-function runs (inputs, textures, IR; code words in
+`build/ff-gpu-fail-N.words` for envydis).

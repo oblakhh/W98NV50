@@ -53,20 +53,14 @@ static void fetch(const struct sh_texture *t, int x, int y, int z, float out[4])
     out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = p[3];
 }
 
-/* A linear filter weight as the texture unit uses it: with weight_bits n,
- * rounded half up to a multiple of 1/2^n. The G92 does this with n = 8:
- * sampling texels 0 and 1 at the 1025 fractions k/1024 gives 257 distinct
- * weights, k/1024 * 256 rounded half up (0.5 -> 1, 1.5 -> 2, 253.5 -> 254),
- * and at 997 coordinates u = j/997 the weight is frac(u * width - 0.5)
- * rounded so, not u or u * width (shader-gpu filter, docs/hw/STATUS.md
- * 2026-11-03). Bilinear weights: see sample_2d. */
-static float weight(const struct sh_texture *t, float x)
-{
-    float s;
-    if (!t->weight_bits) return x;
-    s = (float)(1u << t->weight_bits);
-    return floorf(x * s + 0.5f) / s;
-}
+/* Linear filter weights as the texture unit uses them (weight_bits n):
+ * each axis weight is rounded half up to a multiple of 1/2^n. The G92
+ * does this with n = 8: sampling texels 0 and 1 at the 1025 fractions
+ * k/1024 gives 257 distinct weights, k/1024 * 256 rounded half up
+ * (0.5 -> 1, 1.5 -> 2, 253.5 -> 254), and at 997 coordinates u = j/997
+ * the weight is frac(u * width - 0.5) rounded so, not u or u * width
+ * (shader-gpu filter, docs/hw/STATUS.md 2026-11-03). The corner weights
+ * built from them: sample_2d, sample_3d. */
 
 static float safe_floor(float v)
 {
@@ -117,9 +111,42 @@ static void sample_3d(const struct sh_texture *t, const float c[3], float out[4]
         if (!(a >= 0.0f && a <= 1.0f)) a = 0.0f;
         if (!(b >= 0.0f && b <= 1.0f)) b = 0.0f;
         if (!(g >= 0.0f && g <= 1.0f)) g = 0.0f;
-        a = weight(t, a);        /* volumes: separable rounded weights, unverified on the card */
-        b = weight(t, b);
-        g = weight(t, g);
+        if (t->weight_bits) {
+            /* The G92's eight weights (units of 1/2^n), read from a 2x2x2
+             * volume with one-hot texels at 299 (u, v, w): all match
+             * (shader-gpu tri, docs/hw/STATUS.md 2026-11-03). A, B, C are
+             * the rounded axis weights; each slice z has the total T = C
+             * (z = 1) or 2^n - C (z = 0), and within it, rounding each
+             * product half up:
+             *   X1 = A * T, X0 = T - X1          (x totals)
+             *   w11 = X1 * B, w10 = X1 - w11
+             *   w00 = X0 * (2^n - B), w01 = X0 - w00
+             * For T = 2^n this is exactly the 2D rule of sample_2d (all
+             * 65536 (A, B)). */
+            float sc = (float)(1u << t->weight_bits), A = floorf(a * sc + 0.5f), B = floorf(b * sc + 0.5f);
+            float C = floorf(g * sc + 0.5f), w[8];
+            int z;
+            for (z = 0; z < 2; z++) {
+                float T = z ? C : sc - C, X1 = floorf(A * T / sc + 0.5f), X0 = T - X1;
+                float w11 = floorf(X1 * B / sc + 0.5f), w00 = floorf(X0 * (sc - B) / sc + 0.5f);
+                w[z * 4 + 0] = w00 / sc;                 /* index z * 4 + y * 2 + x */
+                w[z * 4 + 1] = (X1 - w11) / sc;
+                w[z * 4 + 2] = (X0 - w00) / sc;
+                w[z * 4 + 3] = w11 / sc;
+            }
+            for (layer = 0; layer < 2; layer++) {
+                float c00[4], c10[4], c01[4], c11[4];
+                fetch(t, ix, iy, iz + layer, c00); fetch(t, ix + 1, iy, iz + layer, c10);
+                fetch(t, ix, iy + 1, iz + layer, c01); fetch(t, ix + 1, iy + 1, iz + layer, c11);
+                for (k = 0; k < 4; k++) {
+                    float v = c00[k] * w[layer * 4] + c10[k] * w[layer * 4 + 1] + c01[k] * w[layer * 4 + 2] +
+                              c11[k] * w[layer * 4 + 3];
+                    if (layer) out[k] += v;
+                    else out[k] = v;
+                }
+            }
+            return;
+        }
         for (layer = 0; layer < 2; layer++) {
             float c00[4], c10[4], c01[4], c11[4], *dst = layer ? hi : lo;
             fetch(t, ix, iy, iz + layer, c00); fetch(t, ix + 1, iy, iz + layer, c10);
