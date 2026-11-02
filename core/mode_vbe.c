@@ -88,6 +88,14 @@ int nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out
     out->active_end = nv_rd32(c, NV_PDISPLAY_HEAD_VBLANK_START(h)) >> 16;
     out->sync_end = nv_rd32(c, NV_PDISPLAY_HEAD_SYNC_END(h)) >> 16;
     out->base = vga_start(c) << 2;
+    /* The display takes a new start when the line counter reaches the
+     * picture's height (counted from sync, not from the first visible
+     * line): white written at line 475 of 640x480 showed, at 480 not; at
+     * 1024x768 at 766 it showed, at 770 not (2026-11-02, webcam video,
+     * docs/hw/STATUS.md). That is active_first lines before the blank:
+     * the display evidently fetches a frame from line 0 and shows it from
+     * active_first on, so the start is taken when the fetch is done. */
+    out->take_line = out->active_end > out->active_first ? out->active_end - out->active_first : 0;
     {
         /* htotal * vtotal / clock without 64-bit arithmetic (the VxD) */
         u32 khz = nv_rd32(c, NV_PDISPLAY_HEAD_CLOCK(h)) & 0x3fffff;

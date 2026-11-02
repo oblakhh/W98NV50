@@ -4,10 +4,15 @@
  * In the VBE modes the head shows the picture that starts at the VGA
  * CRTC's start address; nv50core.vxd moves it (SCANOUT_BASE) and reports
  * where the head is in its frame (SCANOUT_STATUS). The display takes a
- * new start at the beginning of the next frame (line 0 of the counter,
- * where vertical sync starts, as VGA does), so a flip is written outside
- * the sync lines and counts as done once the line counter has wrapped
- * after the write. Measured: docs/hw/STATUS.md 2026-11-02.
+ * new start when the line counter (0 = vertical sync) reaches take_line,
+ * the picture's height: 33 lines before the blank in both 640x480 and
+ * 1024x768, since it fetches a frame ahead of showing it (measured with
+ * webcam video, docs/hw/STATUS.md 2026-11-02). A flip counts as done once
+ * the counter has passed take_line after the write: in the same frame if
+ * it was written before, else in the next. The first version took line 0
+ * for the take point; flips written in the last 33 visible lines or the
+ * blank then counted done a frame early, and Donuts, which flips at any
+ * line, drew 63 frames a second at 60 Hz, dropping some.
  *
  * Flip chains live in the VBE window (surface.c): the front buffer at
  * offset 0, where GDI's screen is, the back buffers after it. No
@@ -18,14 +23,22 @@
  */
 #include "hal.h"
 
-static DWORD flip_pending;      /* a start was written, the frame has not begun yet */
+static DWORD flip_pending;      /* a start was written, the display has not taken it yet */
 static DWORD flip_line;         /* line counter when it was written (or last seen) */
+static DWORD flip_wraps;        /* counter wraps seen since the write */
 static DWORD flip_tick;
-static DWORD flip_wline, flip_total, flip_frame_us;   /* at the write */
+static DWORD flip_wline, flip_total, flip_frame_us, flip_take;   /* at the write */
 static LARGE_INTEGER flip_qpc, qpf;
 static DWORD flip_old_cpu;      /* memory shown before the flip: not to be drawn on yet */
 static DWORD scan_base;         /* the start we set last (VRAM offset) */
 static DWORD n_flips;
+
+/* Statistics per chain, logged every 600 flips for the first reports:
+ * how flips end (H5: Donuts showed 64 frames a second at 60 Hz). */
+static struct {
+    DWORD writes, still, by_line, timed, limit, nostatus, reports, late_max, crossed;
+    LARGE_INTEGER t0;
+} fs;
 
 static BOOL scan_status(struct nv50_scanout_status_out *st)
 {
@@ -51,35 +64,58 @@ static BOOL set_base(DWORD off)
     return TRUE;
 }
 
-/* Has the display taken the last flip? The line counter wraps when the
- * next frame begins. A caller may poll less than once a frame and miss
- * the wrap, so the time since the write counts too: the frame in which
- * the start was written ends (total - write line) lines later. Timed with
- * QueryPerformanceCounter: GetTickCount moves in steps of several ms on
- * Win98, and a 20 ms limit on it let flips count as done after ~15 ms,
- * inside a 16.7 ms frame (ddtest: 78 "flips" a second at 60 Hz). */
+/* Lines from the write to the take point. */
+static DWORD lines_to_take(void)
+{
+    return flip_wline < flip_take ? flip_take - flip_wline : flip_total - flip_wline + flip_take;
+}
+
+/* Has the display taken the last flip? Seen on the counter: it passed
+ * take_line after the write (a wrap counts as passing it when the write
+ * came before take_line). The counter is the display's own clock and
+ * decides whenever the caller polls at least once a frame (DDFLIP_WAIT,
+ * flip_wait_for). A caller that polls less often can miss both the wrap
+ * and the take, so time decides too, but only with a frame to spare:
+ * the guest's clocks are not the display's. Under Donuts' load the
+ * guest's QueryPerformanceCounter ran 4 % slow against the host and, by
+ * the flips it let through, ahead of the display at times (lost timer
+ * ticks replayed in a VM): with the time limit at exactly the take,
+ * 2 % of Donuts' flips counted done before it (61.2 a second by the
+ * host's clock at 59.96 Hz, docs/hw/STATUS.md 2026-11-02). GetTickCount
+ * is too coarse for this on Win98 (78 "flips" a second with it). */
 BOOL flip_done(void)
 {
     struct nv50_scanout_status_out st;
     LARGE_INTEGER now;
     if (!flip_pending) return TRUE;
-    if (!scan_status(&st) || st.line < flip_line) {
+    if (!scan_status(&st)) {
+        fs.nostatus++;
+        flip_pending = 0;
+        return TRUE;
+    }
+    if (st.line < flip_line) flip_wraps++;
+    flip_line = st.line;
+    if (flip_wline < flip_take ? (flip_wraps || st.line >= flip_take)
+                               : (flip_wraps >= 2 || (flip_wraps && st.line >= flip_take))) {
+        fs.by_line++;
         flip_pending = 0;
         return TRUE;
     }
     QueryPerformanceCounter(&now);
     if (qpf.QuadPart && flip_total) {
         __int64 us = (now.QuadPart - flip_qpc.QuadPart) * 1000000 / qpf.QuadPart;
-        __int64 left = (flip_frame_us ? (__int64)(flip_total - flip_wline) * flip_frame_us / flip_total : 50000) + 300;
+        __int64 left = flip_frame_us ? (__int64)lines_to_take() * flip_frame_us / flip_total + flip_frame_us : 50000;
         if (us >= left || us > 100000) {
+            if (us >= left) fs.timed++;
+            else fs.limit++;
             flip_pending = 0;
             return TRUE;
         }
     } else if (GetTickCount() - flip_tick > 50) {
+        fs.limit++;
         flip_pending = 0;
         return TRUE;
     }
-    flip_line = st.line;
     return FALSE;
 }
 
@@ -105,6 +141,26 @@ void flip_new_chain(void)
 {
     n_flips = 0;
     n_calls = 0;
+    ZeroMemory(&fs, sizeof fs);
+}
+
+static void flip_stats(void)
+{
+    LARGE_INTEGER now;
+    __int64 us;
+    if (!qpf.QuadPart) return;
+    QueryPerformanceCounter(&now);
+    if (fs.writes == 1) fs.t0 = now;
+    if (fs.writes % 600 != 1 || fs.writes == 1 || fs.reports >= 6) return;
+    us = (now.QuadPart - fs.t0.QuadPart) * 1000000 / qpf.QuadPart;
+    fs.reports++;
+    hal_log("flips: 600 in %lu ms (%lu.%lu a second); WASSTILLDRAWING %lu; seen taken on the counter %lu, by time "
+            "%lu, by the 100 ms limit %lu, status failed %lu; a write took up to %lu lines, %lu may have crossed the "
+            "take point",
+            (DWORD)(us / 1000), (DWORD)(600000000 / us), (DWORD)(600000000 % us * 10 / us), fs.still, fs.by_line,
+            fs.timed, fs.limit, fs.nostatus, fs.late_max, fs.crossed);
+    fs.t0 = now;
+    fs.still = fs.by_line = fs.timed = fs.limit = fs.nostatus = fs.late_max = fs.crossed = 0;
 }
 
 DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
@@ -121,34 +177,59 @@ DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
         return DDHAL_DRIVER_HANDLED;
     }
     if (!flip_done()) {
+        fs.still++;
         d->ddRVal = DDERR_WASSTILLDRAWING;      /* DirectDraw tries again with DDFLIP_WAIT */
         return DDHAL_DRIVER_HANDLED;
     }
     chan_wait(targ->last_seq);                  /* the new picture is finished */
     ZeroMemory(&st, sizeof st);
     t0 = GetTickCount();
-    while (scan_status(&st) && st.line < st.sync_end && GetTickCount() - t0 < 5)
-        ;                                       /* not while the display takes the start */
+    /* Not in the 8 lines before the take point: CR35 and CR0C/CR0D are two
+     * writes, and the bookkeeping needs to know which side of the take
+     * point the write lands. A write took up to 7 lines in Donuts (an
+     * interrupt or a task switch in the VxD call); one that may have
+     * crossed the take point counts as landed after it (below). */
+    while (scan_status(&st) && st.take_line && st.line + 8 >= st.take_line && st.line <= st.take_line &&
+           GetTickCount() - t0 < 5)
+        ;
     if (!set_base(targ->win_off)) {
         d->ddRVal = DDERR_GENERIC;
         return DDHAL_DRIVER_HANDLED;
     }
+    flip_total = st.total;
+    flip_frame_us = st.frame_us;
+    flip_take = st.take_line ? st.take_line : st.active_end;
     {
         struct nv50_scanout_status_out rb;
-        scan_status(&rb);
+        DWORD late;
+        BOOL wrapped;
+        if (!scan_status(&rb)) rb = st;
         if (rb.base != targ->win_off)
             hal_log("Flip #%lu to %lx (from %lx, %lu buffers) at line %lu: the start reads %lx", ++n_flips,
                     targ->win_off, curr ? curr->win_off : 0xFFFFFFFF, blk->halFlipChain, st.line, rb.base);
+        wrapped = rb.line < st.line;
+        late = wrapped ? rb.line + st.total - st.line : rb.line - st.line;
+        if (late > fs.late_max) fs.late_max = late;
+        /* The write landed between the two reads. If the take point lies
+         * between them too, count from the second read: at worst the flip
+         * then waits a frame more than it needs, never a frame too little. */
+        if (st.line < flip_take && (wrapped || rb.line >= flip_take)) {
+            flip_wline = rb.line;
+            flip_wraps = 0;
+            fs.crossed++;
+        } else {
+            flip_wline = st.line;
+            flip_wraps = wrapped ? 1 : 0;
+        }
+        flip_line = rb.line;
     }
     flip_pending = 1;
-    flip_line = st.line;
-    flip_wline = st.line;
-    flip_total = st.total;
-    flip_frame_us = st.frame_us;
     flip_tick = GetTickCount();
     if (!qpf.QuadPart) QueryPerformanceFrequency(&qpf);
     QueryPerformanceCounter(&flip_qpc);
     flip_old_cpu = curr ? curr->cpu : 0;
+    fs.writes++;
+    flip_stats();
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }

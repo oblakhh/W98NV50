@@ -34,7 +34,7 @@
 /* 2: explicit padding in nv50_info and nv50_chan_create_out; version 1 laid
  *    them out differently under 16-bit wcc (-zp2) than under the 32-bit
  *    compilers. */
-#define NV50CORE_API_VERSION   2u
+#define NV50CORE_API_VERSION   3u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -253,7 +253,8 @@ struct nv50_mode_set_out {
 /* SCANOUT_BASE moves the start of the picture the head shows. In the VBE
  * modes the start must lie in the VBE window [0, fb_gpu_size) and be
  * 4-byte aligned; wait_vblank must be 0 (the caller times the write with
- * SCANOUT_STATUS: the display takes the new start at the next frame). */
+ * SCANOUT_STATUS: the display takes the new start when the raster line
+ * next reaches take_line). */
 struct nv50_scanout_base_in {
     u32 vram_offset;
     u32 wait_vblank;
@@ -278,6 +279,7 @@ struct nv50_scanout_status_out {
     u32 sync_end;           /* vertical sync is lines 0 .. sync_end - 1 */
     u32 base;               /* scanout start, byte offset in VRAM */
     u32 frame_us;           /* one frame, from the pixel clock and the totals (0 = unknown) */
+    u32 take_line;          /* the display takes a new start when line reaches this (API 3) */
 };
 
 /* ---------------------------------------------------------------- debug */

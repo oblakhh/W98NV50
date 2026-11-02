@@ -61,6 +61,7 @@ int main(void)
     u = 0x2abcd4;
     CHECK_EQ(st.base, u);
     CHECK_EQ(st.frame_us, 16665);           /* 1344 * 806 / 65 MHz = 16665.6 us */
+    CHECK_EQ(st.take_line, 768);            /* the picture's height (measured on the card) */
 
     /* head 1 when head 0 holds the placeholders */
     fake_set_reg(NV_PDISPLAY_HEAD_TOTAL(0), 0x00050008u);
