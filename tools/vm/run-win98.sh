@@ -15,10 +15,13 @@
 # VM_INPUT: how keyboard and mouse reach the guest.
 #   tablet (default)  QEMU's USB tablet plus PS/2, for the agent's runs
 #                     (vmctl.py keys and mouse_move use the PS/2 devices)
-#   window            PS/2 only, to use with VM_DISPLAY=gtk: click into the
-#                     window and QEMU grabs keyboard and mouse for the guest,
-#                     Ctrl+Alt+G gives them back (Win98 has no driver for the
-#                     USB tablet, so the mouse must be the PS/2 one)
+#   window            PS/2 only, to use with VM_DISPLAY=gtk and `std`: click
+#                     into the window and QEMU grabs keyboard and mouse for the
+#                     guest, Ctrl+Alt+G gives them back (Win98 has no driver
+#                     for the USB tablet, so the mouse must be the PS/2 one).
+#                     Not with the GTS 250 passed through: with -vga none QEMU
+#                     has no graphical console, its window shows the parallel
+#                     port's text console and keys go there (2026-11-02)
 #   evdev             the host's keyboard and mouse go to the guest directly
 #                     (QEMU input-linux, VM_KBD/VM_MOUSE in vm.conf); press
 #                     both Ctrl keys to switch them between host and guest.
@@ -62,6 +65,7 @@ case "$1" in
     exec qemu-system-x86_64 $COMMON -vga std -cdrom "$2" -boot d ;;
   std)     exec qemu-system-x86_64 $COMMON -vga std ;;
   *)
+    [ "${VM_INPUT:-tablet}" = window ] && { echo "run-win98.sh: VM_INPUT=window needs an emulated display (std); with the GTS 250 use VM_INPUT=evdev" >&2; exit 1; }
     DRV=$(basename "$(readlink /sys/bus/pci/devices/$GPU_BDF/driver 2>/dev/null)")
     [ "$DRV" = vfio-pci ] || { echo "GPU not bound to vfio-pci (run switch-gpu.sh vfio)" >&2; exit 1; }
     ROMOPT=""; [ -f "$ROM" ] && ROMOPT=",romfile=$ROM"

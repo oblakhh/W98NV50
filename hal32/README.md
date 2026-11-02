@@ -12,3 +12,32 @@ DirectDraw and Direct3D HAL, DX9 DDI level, as laid out in DESIGN.md.
 
 Link flags (direction 17): `-march=i686 -mno-sse -mfpmath=387 -static-libgcc
 -nostdlib`-ish discipline, Win98-era imports only, audited with `objdump -p`.
+
+## Phase 3 plan (DirectDraw HAL)
+
+Steps in order; each is done when its check passes on the card and the
+result is in `docs/hw/STATUS.md`.
+
+| Step | What | Done when |
+| --- | --- | --- |
+| H0 | Hand-off. nv50.drv answers `DCICOMMAND` (`ddhandoff9x.h`): DDVERSIONINFO, DDNEWCALLBACKFNS (keeps DDRAW16's `SetInfo`), DDGET32BITDRIVERNAME (`NV50HAL.DLL`, `DriverInit`, the shared block's flat address), DDCREATEDRIVEROBJECT (current mode into the block, `SetInfo`). nv50hal.dll (MinGW recipe, docs/toolchain.md): `DriverInit` fills DDHALINFO, caps and callback tables inside the shared block, with 16:16 pointers made from the block's selector; nothing accelerated yet | a test program (`tools/win98/ddtest`) gets a DirectDraw object with our caps, locks the primary, writes pixels, reads them back with GDI |
+| H1 | Surfaces in video memory: CreateSurface/DestroySurface with `BO_ALLOC` (CPU pointer through BAR1, GPU address kept), Lock/Unlock waiting for the surface's last GPU use | ddtest creates, locks, fills and reads back offscreen video-memory surfaces at 8/16/32 bpp |
+| H2 | Blt on the GPU: the HAL's own channel (`CHAN_CREATE` through DeviceIoControl), copies, fills, stretches, ROPs, source and destination colour keys (`NV50_2D COLOR_KEY_*`, DESIGN open question), GetBltStatus; ordering against the GDI channel on the primary | a `ddcheck` (like `gdibench check`) compares every Blt case with DirectDraw's own software emulation, pixel for pixel |
+| H3 | Flip and vertical blank: `SCANOUT_BASE` (display start inside the VBE framebuffer allocation, as VBE 4F07 does), WaitForVerticalBlank/GetScanLine (VGA input status 0x3DA in the VBE phase), GetFlipStatus | DDEx1-DDEx3 flip without stalls; ddtest measures flips per second |
+| H4 | 8-bit palettes: SetEntries through the VGA DAC (as nv50.drv's palette.c) | palette samples (DDEx2/DDEx3, Donuts at 8 bpp) show right colours |
+| H5 | Phase 3 exit (DESIGN.md): the DX7 SDK DirectDraw samples of `tests/sdk/README.md` and one DirectDraw game | STATUS.md gate, owner sign-off |
+
+Design decisions taken for H0 (2026-11-02):
+
+- The shared block is page-locked 16-bit global memory that nv50.drv
+  allocates once: a 16:16 address for DDRAW16 and the 16-bit side, a flat
+  one for the HAL. DDHALINFO and its tables contain only 4-byte members
+  (`hal32/ddi/ddrawi9x.h`), so the HAL can build them there with 16:16
+  pointers for DDRAW16, using the headers that `make ddi-check` verifies,
+  and nv50.drv needs no 16-bit DDK structures beyond a DWORD view of the
+  mode-dependent fields (current mode, primary, heaps), which it refreshes
+  on every DDCREATEDRIVEROBJECT (a mode change calls it again without
+  calling the HAL).
+- vmdisp9x's dddrv.c (16-bit) and vmhal9x's vmhal9x.c/ddraw.c (32-bit)
+  are the reference for the sequence; nothing is copied (owner decision
+  2026-11-01 for the 16-bit headers applies to the hand-off code too).

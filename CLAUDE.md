@@ -8,14 +8,13 @@ if they disagree with code, the code is wrong until a human says otherwise.
 
 ## Current phase
 
-**Phase 2: Win98 desktop on the core** (VxD + nv50.drv with GPU fills and
-blits). Exit criterion: stable accelerated desktop, all modes. Phase 1
-passed 2026-11-01 (`docs/hw/STATUS.md`); its first milestone, our blits on
-the monitor, was reached the same day (nv50core.vxd + tools/win98/nvblit on
-the VBEMP desktop, `vxd/README.md`). Start
-from `vxd/README.md`, `drv16/README.md` and HANDOVER.md §6. The 16-bit and
-VxD headers are written fresh, not copied from vmdisp9x (owner decision
-2026-11-01, HANDOVER.md §9.2).
+**Phase 3: DirectDraw HAL** (nv50hal.dll: blits, colour keys, flips, 8-bit
+palettes). Exit criterion: SDK samples and a DirectDraw game run. Phase 2
+passed 2026-11-02 (`docs/hw/STATUS.md`): nv50.drv + nv50core.vxd give an
+accelerated, pixel-exact desktop in all 15 VBE modes, checked with
+`tools/win98/gdibench`. Start from `hal32/README.md` (plan H0..H5),
+HANDOVER.md §0 and `docs/ddi/`. Native modesetting (1920x1200, hardware
+cursor, gamma, tear-free flips) stays the parallel Linux-side track.
 
 Phase gates and exit criteria are in the "Phased plan" section of DESIGN.md.
 Do not start a phase's work before the previous gate is recorded as passed in
