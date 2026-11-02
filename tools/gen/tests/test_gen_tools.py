@@ -287,6 +287,30 @@ with tempfile.TemporaryDirectory() as td:
         w9xfix.set_expver(str(drv), "4.0")
     expect(check_ne.NE(drv).expver == 0x400, "w9xfix expver did not set 4.0")
 
+    # w9xfix shared: a minimal PE with two sections (.text, .data) comes out
+    # with IMAGE_SCN_MEM_SHARED on both and nothing else changed.
+    pe = bytearray(0x200)
+    pe[:2] = b"MZ"
+    struct.pack_into("<I", pe, 0x3C, 0x80)
+    pe[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<HH", pe, 0x84, 0x14C, 2)                      # i386, 2 sections
+    struct.pack_into("<H", pe, 0x84 + 16, 0xE0)                       # SizeOfOptionalHeader
+    tbl = 0x80 + 24 + 0xE0
+    pe[tbl:tbl + 5] = b".text"
+    struct.pack_into("<I", pe, tbl + 36, 0x60000020)
+    pe[tbl + 40:tbl + 45] = b".data"
+    struct.pack_into("<I", pe, tbl + 40 + 36, 0xC0000040)
+    dll = tmp / "t.dll"
+    dll.write_bytes(bytes(pe))
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc_before = w9xfix.check_shared(str(dll))
+        w9xfix.fix_shared(str(dll))
+        rc_after = w9xfix.check_shared(str(dll))
+    after = bytes(dll.read_bytes())
+    _, secs = w9xfix.pe_sections(after)
+    expect(rc_before == 1 and rc_after == 0 and secs == [(".text", 0x70000020), (".data", 0xD0000040)]
+           and after[:tbl] == bytes(pe[:tbl]), f"w9xfix shared: {rc_before} {rc_after} {secs}")
+
 if failed:
     print(f"test_gen_tools: {failed} failure(s)")
     sys.exit(1)

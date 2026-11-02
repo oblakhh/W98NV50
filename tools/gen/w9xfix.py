@@ -13,8 +13,16 @@ IBM/Microsoft linear executable format, NE: the Windows 3.x new executable).
                     what RC's -40 does; wrc has no such option. Display
                     drivers want 4.0 (vmdisp9x: fixlink -40).
   check-vxd FILE    exit 1 unless every LE object is executable with base 0
+  shared FILE.dll   PE: mark every section shared (IMAGE_SCN_MEM_SHARED),
+                    fixlink -shared, emulating MS link /SECTION:...,S. With
+                    an image base in the shared arena (above 0x80000000)
+                    Windows 9x then maps one copy of the DLL at the same
+                    address in every process, which a DirectDraw HAL needs:
+                    DirectDraw keeps its callback addresses in one driver
+                    object for all processes (docs/toolchain.md).
+  check-shared FILE exit 1 unless every PE section is shared
 
-All three print what they found. Self-test: tools/gen/tests/test_gen_tools.py.
+All of them print what they found. Self-test: tools/gen/tests/test_gen_tools.py.
 """
 import struct
 import sys
@@ -82,11 +90,55 @@ def set_expver(path, ver):
     return 0
 
 
+IMAGE_SCN_MEM_SHARED = 0x10000000
+
+
+def pe_sections(d):
+    """(table offset, [(name, characteristics)]) of a PE image."""
+    if d[:2] != b"MZ":
+        raise SystemExit("not an MZ executable")
+    off, = struct.unpack_from("<I", d, 0x3C)
+    if d[off:off + 4] != b"PE\0\0":
+        raise SystemExit("no PE header")
+    nsec, = struct.unpack_from("<H", d, off + 6)
+    optsize, = struct.unpack_from("<H", d, off + 20)
+    table = off + 24 + optsize
+    secs = []
+    for i in range(nsec):
+        e = table + 40 * i
+        name = d[e:e + 8].rstrip(b"\0").decode("ascii", "replace")
+        ch, = struct.unpack_from("<I", d, e + 36)
+        secs.append((name, ch))
+    return table, secs
+
+
+def fix_shared(path):
+    d = bytearray(open(path, "rb").read())
+    table, secs = pe_sections(d)
+    for i, (name, ch) in enumerate(secs):
+        struct.pack_into("<I", d, table + 40 * i + 36, ch | IMAGE_SCN_MEM_SHARED)
+        print(f"{path}: section {name}: {ch:08x} -> {ch | IMAGE_SCN_MEM_SHARED:08x}")
+    open(path, "wb").write(d)
+    return 0
+
+
+def check_shared(path):
+    _, secs = pe_sections(open(path, "rb").read())
+    bad = [n for n, ch in secs if not ch & IMAGE_SCN_MEM_SHARED]
+    for n in bad:
+        print(f"{path}: section {n} is not shared")
+    return 1 if bad else 0
+
+
 def main(argv):
     if len(argv) == 2 and argv[0] == "vxd":
         return fix_vxd(argv[1])
     if len(argv) == 2 and argv[0] == "check-vxd":
         return check_vxd(argv[1])
+    if len(argv) == 2 and argv[0] == "shared":
+        return fix_shared(argv[1])
+    if len(argv) == 2 and argv[0] == "check-shared":
+        return check_shared(argv[1])
     if len(argv) == 3 and argv[0] == "expver":
         return set_expver(argv[1], argv[2])
     print(__doc__, file=sys.stderr)

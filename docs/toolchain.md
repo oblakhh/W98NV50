@@ -100,7 +100,7 @@ What it needs, precisely:
 - **fixlink**, a host tool built with `gcc` from the submodule:
   `-vxd32` repairs wlink's LE object layout and flags (without it the VxD
   does not load, per fixlink's README), `-40` sets the NE expected Windows
-  version to 4.0, `-shared` (for the HAL, below) marks PE sections shared.
+  version to 4.0, `shared` (fixlink `-shared`, for the HAL, below) marks PE sections shared.
 - Link recipes: 16-bit driver `system windows dll initglobal`, start
   `DriverInit_`, `library dibeng.lib`, `library clibs.lib`; VxD
   `system win_vxd dynamic`, `option nodefaultlibs`, `export VXD_DDB.1`,
@@ -547,8 +547,9 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
 3. pb.h in the 16-bit driver (near pointers, above).
 4. ~~`fixlink -vxd32` and `-shared` are needed but are not in our tree.~~
    `-vxd32` and `-40`: `tools/gen/w9xfix.py` (byte-identical results,
-   "nv50core.vxd: build recipe" above). `-shared` (PE sections shared, for
-   nv50hal.dll) is still open; add it to w9xfix.py when hal32 links.
+   "nv50core.vxd: build recipe" above). `-shared`: `w9xfix.py shared` / `check-shared` (2026-11-02), used by
+   hal32/Makefile; nv50hal.dll at 0xB0100000 loads and works under
+   DirectDraw (docs/ddi/handoff.md).
 5. ~~The hello DLL has not been run on Win98 yet.~~ Done 2026-11-01: built
    with the recipe above it loads on Win98 SE, its exports resolve, the
    libgcc 64-bit division, x87 float, msvcrt heap and memcpy work, and
