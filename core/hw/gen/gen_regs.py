@@ -64,6 +64,7 @@ ROOT_FILES = [
     "graph/g80_2d.xml",
     "graph/g80_3d.xml",
     "graph/nv_m2mf.xml",
+    "graph/g80_texture.xml",
 ]
 
 CHIPSET = "G92"
@@ -108,7 +109,15 @@ DEFS_STANDALONE = [
     "G80_VM_CLIENT",   # enum, memory/g80_vm.xml
     "G80_VM_FAULT",    # enum, memory/g80_vm.xml
     "G80_VSTATUS",     # enum, g80_defs.xml (PGRAPH.VSTATUS_* fields)
+    "TIC",             # domain, graph/g80_texture.xml: texture image control entry (32 bytes)
+    "TSC",             # domain, graph/g80_texture.xml: texture sampler control entry (32 bytes)
 ]
+
+# Variant sets other than chipset and obj-class, with the variant every
+# output selects. graph/g80_texture.xml: TIC.0's COMPONENTS_SIZES depends on
+# gk20a_extended_components (USE_COMPONENT_SIZES_EXTENDED, a GK20A-only
+# bit); the G92 has no extended format, so NO.
+EXTRA_SELECT = {"gk20a_extended_components": "NO"}
 
 # Enums that are variant sets, not value sets. A reference to them by
 # type= is not expanded; the selected variant's value is emitted instead.
@@ -1263,7 +1272,7 @@ def generate(rnndb, outdir, write=True):
 
     names = {}
     results = {}
-    chipsel = Selection(db, {"chipset": CHIPSET})
+    chipsel = Selection(db, dict({"chipset": CHIPSET}, **EXTRA_SELECT))
     chip_enum = db.enums["chipset"]
     chip_val = [v for v in chip_enum.vals if v.name == CHIPSET][0]
 
@@ -1281,7 +1290,7 @@ def generate(rnndb, outdir, write=True):
     # ---- classes
     objclass = db.enums["obj-class"]
     for co in CLASS_OUTPUTS:
-        sel = Selection(db, {"chipset": CHIPSET, "obj-class": co["class"]})
+        sel = Selection(db, dict({"chipset": CHIPSET, "obj-class": co["class"]}, **EXTRA_SELECT))
         cv = [v for v in objclass.vals if v.name == co["class"]][0]
         cvc = prep(db, cv.var, prep(db, objclass.var, None, "obj-class"), f"obj-class {cv.name}")
         if not chipsel.alive(cvc, f"obj-class {cv.name}"):

@@ -6,7 +6,7 @@
  * Input:     core/hw/gen/rnndb, envytools rnndb snapshot at commit
  *            f102b82381f3f11cee113d16374c87091db039d9
  * Variant:   chipset G92
- * Contents:  IB_ENTRY, G80_RAMFC, G80_QUERY, G80_DMAOBJ, G80_PDE, G80_PTE, G80_VM_ENGINE, G80_VM_CLIENT, G80_VM_FAULT, G80_VSTATUS,
+ * Contents:  IB_ENTRY, G80_RAMFC, G80_QUERY, G80_DMAOBJ, G80_PDE, G80_PTE, G80_VM_ENGINE, G80_VM_CLIENT, G80_VM_FAULT, G80_VSTATUS, TIC, TSC,
  *            plus every shared enum/bitset the other generated headers name.
  *
  * Naming: every macro is <P>_<rnndb full name>, <P> being this header's
@@ -32,7 +32,9 @@
  *   g80_defs.xml
  *   memory/g80_vm.xml
  *   fifo/g80_pfifo.xml
+ *   nv_defs.xml
  *   graph/nv_3ddefs.xml
+ *   graph/g80_texture.xml
  *
  * The rnndb these definitions come from is Copyright (C) 2006 and later
  * by the following authors (rnndb copyright.xml):
@@ -349,6 +351,327 @@
 #define NV_G80_VSTATUS_BLOCKED                          0x00000005
 #define NV_G80_VSTATUS_PAUSED                           0x00000007
 
+/* domain TIC (graph/g80_texture.xml) */
+#define NV_TIC__SIZE                                    0x00000020
+#define NV_TIC_0                                        0x00000000
+#define NV_TIC_0_PACK_COMPONENTS                        0x40000000
+#define NV_TIC_0_W_SOURCE__MASK                         0x38000000  /* enum G80_TIC_SOURCE: NV_G80_TIC_SOURCE_* in nv50_defs.h */
+#define NV_TIC_0_W_SOURCE__SHIFT                        27
+#define NV_TIC_0_Z_SOURCE__MASK                         0x07000000  /* enum G80_TIC_SOURCE: NV_G80_TIC_SOURCE_* in nv50_defs.h */
+#define NV_TIC_0_Z_SOURCE__SHIFT                        24
+#define NV_TIC_0_Y_SOURCE__MASK                         0x00e00000  /* enum G80_TIC_SOURCE: NV_G80_TIC_SOURCE_* in nv50_defs.h */
+#define NV_TIC_0_Y_SOURCE__SHIFT                        21
+#define NV_TIC_0_X_SOURCE__MASK                         0x001c0000  /* enum G80_TIC_SOURCE: NV_G80_TIC_SOURCE_* in nv50_defs.h */
+#define NV_TIC_0_X_SOURCE__SHIFT                        18
+#define NV_TIC_0_A_DATA_TYPE__MASK                      0x00038000  /* enum G80_TIC_TYPE: NV_G80_TIC_TYPE_* in nv50_defs.h */
+#define NV_TIC_0_A_DATA_TYPE__SHIFT                     15
+#define NV_TIC_0_B_DATA_TYPE__MASK                      0x00007000  /* enum G80_TIC_TYPE: NV_G80_TIC_TYPE_* in nv50_defs.h */
+#define NV_TIC_0_B_DATA_TYPE__SHIFT                     12
+#define NV_TIC_0_G_DATA_TYPE__MASK                      0x00000e00  /* enum G80_TIC_TYPE: NV_G80_TIC_TYPE_* in nv50_defs.h */
+#define NV_TIC_0_G_DATA_TYPE__SHIFT                     9
+#define NV_TIC_0_R_DATA_TYPE__MASK                      0x000001c0  /* enum G80_TIC_TYPE: NV_G80_TIC_TYPE_* in nv50_defs.h */
+#define NV_TIC_0_R_DATA_TYPE__SHIFT                     6
+#define NV_TIC_0_COMPONENTS_SIZES__MASK                 0x0000003f
+#define NV_TIC_0_COMPONENTS_SIZES__SHIFT                0
+#define NV_TIC_0_COMPONENTS_SIZES_R32_G32_B32_A32       0x00000001
+#define NV_TIC_0_COMPONENTS_SIZES_R16_G16_B16_A16       0x00000003
+#define NV_TIC_0_COMPONENTS_SIZES_R32_G32               0x00000004
+#define NV_TIC_0_COMPONENTS_SIZES_R32_B24G8             0x00000005
+#define NV_TIC_0_COMPONENTS_SIZES_X8B8G8R8              0x00000007
+#define NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8              0x00000008
+#define NV_TIC_0_COMPONENTS_SIZES_A2B10G10R10           0x00000009
+#define NV_TIC_0_COMPONENTS_SIZES_R16_G16               0x0000000c
+#define NV_TIC_0_COMPONENTS_SIZES_G8R24                 0x0000000d
+#define NV_TIC_0_COMPONENTS_SIZES_G24R8                 0x0000000e
+#define NV_TIC_0_COMPONENTS_SIZES_R32                   0x0000000f
+#define NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4              0x00000012
+#define NV_TIC_0_COMPONENTS_SIZES_A5B5G5R1              0x00000013
+#define NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5              0x00000014
+#define NV_TIC_0_COMPONENTS_SIZES_B5G6R5                0x00000015
+#define NV_TIC_0_COMPONENTS_SIZES_B6G5R5                0x00000016
+#define NV_TIC_0_COMPONENTS_SIZES_G8R8                  0x00000018
+#define NV_TIC_0_COMPONENTS_SIZES_R16                   0x0000001b
+#define NV_TIC_0_COMPONENTS_SIZES_Y8_VIDEO              0x0000001c
+#define NV_TIC_0_COMPONENTS_SIZES_R8                    0x0000001d
+#define NV_TIC_0_COMPONENTS_SIZES_G4R4                  0x0000001e
+#define NV_TIC_0_COMPONENTS_SIZES_R1                    0x0000001f
+#define NV_TIC_0_COMPONENTS_SIZES_E5B9G9R9_SHAREDEXP    0x00000020
+#define NV_TIC_0_COMPONENTS_SIZES_BF10GF11RF11          0x00000021
+#define NV_TIC_0_COMPONENTS_SIZES_G8B8G8R8              0x00000022
+#define NV_TIC_0_COMPONENTS_SIZES_B8G8R8G8              0x00000023
+#define NV_TIC_0_COMPONENTS_SIZES_DXT1                  0x00000024
+#define NV_TIC_0_COMPONENTS_SIZES_DXT23                 0x00000025
+#define NV_TIC_0_COMPONENTS_SIZES_DXT45                 0x00000026
+#define NV_TIC_0_COMPONENTS_SIZES_DXN1                  0x00000027
+#define NV_TIC_0_COMPONENTS_SIZES_DXN2                  0x00000028
+#define NV_TIC_0_COMPONENTS_SIZES_Z24S8                 0x00000029
+#define NV_TIC_0_COMPONENTS_SIZES_X8Z24                 0x0000002a
+#define NV_TIC_0_COMPONENTS_SIZES_S8Z24                 0x0000002b
+#define NV_TIC_0_COMPONENTS_SIZES_X4V4Z24__COV4R4V      0x0000002c
+#define NV_TIC_0_COMPONENTS_SIZES_X4V4Z24__COV8R8V      0x0000002d
+#define NV_TIC_0_COMPONENTS_SIZES_V8Z24__COV4R12V       0x0000002e
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32                  0x0000002f
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32_X24S8            0x00000030
+#define NV_TIC_0_COMPONENTS_SIZES_X8Z24_X20V4S8__COV4R4V 0x00000031
+#define NV_TIC_0_COMPONENTS_SIZES_X8Z24_X20V4S8__COV8R8V 0x00000032
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32_X20V4X8__COV4R4V 0x00000033
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32_X20V4X8__COV8R8V 0x00000034
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32_X20V4S8__COV4R4V 0x00000035
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32_X20V4S8__COV8R8V 0x00000036
+#define NV_TIC_0_COMPONENTS_SIZES_X8Z24_X16V8S8__COV4R12V 0x00000037
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32_X16V8X8__COV4R12V 0x00000038
+#define NV_TIC_0_COMPONENTS_SIZES_ZF32_X16V8S8__COV4R12V 0x00000039
+
+#define NV_TIC_1                                        0x00000004
+#define NV_TIC_1_OFFSET_LOWER__MASK                     0xffffffff
+#define NV_TIC_1_OFFSET_LOWER__SHIFT                    0
+
+#define NV_TIC_2                                        0x00000008
+#define NV_TIC_2_OFFSET_UPPER__MASK                     0x000000ff
+#define NV_TIC_2_OFFSET_UPPER__SHIFT                    0
+#define NV_TIC_2_ANISO_SPREAD_MAX_LOG2_LSB__MASK        0x00000300
+#define NV_TIC_2_ANISO_SPREAD_MAX_LOG2_LSB__SHIFT       8
+#define NV_TIC_2_SRGB_CONVERSION                        0x00000400
+#define NV_TIC_2_ANISO_SPREAD_MAX_LOG2_MSB              0x00000800
+#define NV_TIC_2_LOD_ANISO_QUALITY_2                    0x00001000
+#define NV_TIC_2_COLOR_KEY_OP                           0x00002000
+#define NV_TIC_2_TEXTURE_TYPE__MASK                     0x0003c000
+#define NV_TIC_2_TEXTURE_TYPE__SHIFT                    14
+#define NV_TIC_2_TEXTURE_TYPE_ONE_D                     0x00000000
+#define NV_TIC_2_TEXTURE_TYPE_TWO_D                     0x00004000
+#define NV_TIC_2_TEXTURE_TYPE_THREE_D                   0x00008000
+#define NV_TIC_2_TEXTURE_TYPE_CUBEMAP                   0x0000c000
+#define NV_TIC_2_TEXTURE_TYPE_ONE_D_ARRAY               0x00010000
+#define NV_TIC_2_TEXTURE_TYPE_TWO_D_ARRAY               0x00014000
+#define NV_TIC_2_TEXTURE_TYPE_ONE_D_BUFFER              0x00018000
+#define NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP           0x0001c000
+#define NV_TIC_2_TEXTURE_TYPE_CUBE_ARRAY                0x00020000
+#define NV_TIC_2_LAYOUT__MASK                           0x00040000
+#define NV_TIC_2_LAYOUT__SHIFT                          18
+#define NV_TIC_2_LAYOUT_BLOCKLINEAR                     0x00000000
+#define NV_TIC_2_LAYOUT_PITCH                           0x00040000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH__MASK             0x00380000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH__SHIFT            19
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH__MIN              0x00000000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH__MAX              0x00000000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH_ONE               0x00000000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH_TWO               0x00080000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH_FOUR              0x00100000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH_EIGHT             0x00180000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH_SIXTEEN           0x00200000
+#define NV_TIC_2_GOBS_PER_BLOCK_WIDTH_THIRTYTWO         0x00280000
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT__MASK            0x01c00000
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT__SHIFT           22
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT_ONE              0x00000000
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT_TWO              0x00400000
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT_FOUR             0x00800000
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT_EIGHT            0x00c00000
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT_SIXTEEN          0x01000000
+#define NV_TIC_2_GOBS_PER_BLOCK_HEIGHT_THIRTYTWO        0x01400000
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH__MASK             0x0e000000
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH__SHIFT            25
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH_ONE               0x00000000
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH_TWO               0x02000000
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH_FOUR              0x04000000
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH_EIGHT             0x06000000
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH_SIXTEEN           0x08000000
+#define NV_TIC_2_GOBS_PER_BLOCK_DEPTH_THIRTYTWO         0x0a000000
+#define NV_TIC_2_SECTOR_PROMOTION__MASK                 0x30000000
+#define NV_TIC_2_SECTOR_PROMOTION__SHIFT                28
+#define NV_TIC_2_SECTOR_PROMOTION_NO_PROMOTION          0x00000000
+#define NV_TIC_2_SECTOR_PROMOTION_PROMOTE_TO_2_V        0x10000000
+#define NV_TIC_2_SECTOR_PROMOTION_PROMOTE_TO_2_H        0x20000000
+#define NV_TIC_2_SECTOR_PROMOTION_PROMOTE_TO_4          0x30000000
+#define NV_TIC_2_BORDER_SOURCE__MASK                    0x40000000
+#define NV_TIC_2_BORDER_SOURCE__SHIFT                   30
+#define NV_TIC_2_BORDER_SOURCE_TEXTURE                  0x00000000
+#define NV_TIC_2_BORDER_SOURCE_COLOR                    0x40000000
+#define NV_TIC_2_NORMALIZED_COORDS                      0x80000000
+
+#define NV_TIC_3                                        0x0000000c
+#define NV_TIC_3_PITCH__MASK                            0x000fffff
+#define NV_TIC_3_PITCH__SHIFT                           0
+#define NV_TIC_3_LOD_ANISO_QUALITY__MASK                0x00100000
+#define NV_TIC_3_LOD_ANISO_QUALITY__SHIFT               20
+#define NV_TIC_3_LOD_ANISO_QUALITY_LOW                  0x00000000
+#define NV_TIC_3_LOD_ANISO_QUALITY_HIGH                 0x00100000
+#define NV_TIC_3_LOD_ISO_QUALITY__MASK                  0x00200000
+#define NV_TIC_3_LOD_ISO_QUALITY__SHIFT                 21
+#define NV_TIC_3_LOD_ISO_QUALITY_LOW                    0x00000000
+#define NV_TIC_3_LOD_ISO_QUALITY_HIGH                   0x00200000
+#define NV_TIC_3_ANISO_COARSE_SPREAD_MODIFIER__MASK     0x00c00000
+#define NV_TIC_3_ANISO_COARSE_SPREAD_MODIFIER__SHIFT    22
+#define NV_TIC_3_ANISO_COARSE_SPREAD_MODIFIER_NONE      0x00000000
+#define NV_TIC_3_ANISO_COARSE_SPREAD_MODIFIER_CONST_ONE 0x00400000
+#define NV_TIC_3_ANISO_COARSE_SPREAD_MODIFIER_CONST_TWO 0x00800000
+#define NV_TIC_3_ANISO_COARSE_SPREAD_MODIFIER_SQRT      0x00c00000
+#define NV_TIC_3_ANISO_SPREAD_SCALE__MASK               0x1f000000
+#define NV_TIC_3_ANISO_SPREAD_SCALE__SHIFT              24
+#define NV_TIC_3_USE_HEADER_OPT_CONTROL                 0x20000000
+#define NV_TIC_3_ANISO_CLAMP_AT_MAX_LOD                 0x40000000
+#define NV_TIC_3_ANISO_POW2                             0x80000000
+
+#define NV_TIC_4                                        0x00000010
+#define NV_TIC_4_WIDTH__MASK                            0x3fffffff
+#define NV_TIC_4_WIDTH__SHIFT                           0
+#define NV_TIC_4_DEPTH_TEXTURE                          0x40000000
+#define NV_TIC_4_USE_TEXTURE_HEADER_V2                  0x80000000
+
+#define NV_TIC_5                                        0x00000014
+#define NV_TIC_5_MAP_MIP_LEVEL__MASK                    0xf0000000
+#define NV_TIC_5_MAP_MIP_LEVEL__SHIFT                   28
+#define NV_TIC_5_DEPTH__MASK                            0x0fff0000
+#define NV_TIC_5_DEPTH__SHIFT                           16
+#define NV_TIC_5_HEIGHT__MASK                           0x0000ffff
+#define NV_TIC_5_HEIGHT__SHIFT                          0
+
+#define NV_TIC_6                                        0x00000018
+#define NV_TIC_6_TRILIN_OPT__MASK                       0x0000001f
+#define NV_TIC_6_TRILIN_OPT__SHIFT                      0
+#define NV_TIC_6_MIP_LOD_BIAS__MASK                     0x0003ffe0
+#define NV_TIC_6_MIP_LOD_BIAS__SHIFT                    5
+#define NV_TIC_6_MIP_LOD_BIAS__RADIX                    0x00000008
+#define NV_TIC_6_ANISO_BIAS__MASK                       0x00780000
+#define NV_TIC_6_ANISO_BIAS__SHIFT                      19
+#define NV_TIC_6_ANISO_BIAS__RADIX                      0x00000004
+#define NV_TIC_6_ANISO_FINE_SPREAD_FUNC__MASK           0x01800000
+#define NV_TIC_6_ANISO_FINE_SPREAD_FUNC__SHIFT          23
+#define NV_TIC_6_ANISO_FINE_SPREAD_FUNC_HALF            0x00000000
+#define NV_TIC_6_ANISO_FINE_SPREAD_FUNC_ONE             0x00800000
+#define NV_TIC_6_ANISO_FINE_SPREAD_FUNC_TWO             0x01000000
+#define NV_TIC_6_ANISO_FINE_SPREAD_FUNC_MAX             0x01800000
+#define NV_TIC_6_ANISO_COARSE_SPREAD_FUNC__MASK         0x06000000
+#define NV_TIC_6_ANISO_COARSE_SPREAD_FUNC__SHIFT        25
+#define NV_TIC_6_ANISO_COARSE_SPREAD_FUNC_HALF          0x00000000
+#define NV_TIC_6_ANISO_COARSE_SPREAD_FUNC_ONE           0x02000000
+#define NV_TIC_6_ANISO_COARSE_SPREAD_FUNC_TWO           0x04000000
+#define NV_TIC_6_ANISO_COARSE_SPREAD_FUNC_MAX           0x06000000
+#define NV_TIC_6_MAX_ANISOTROPY__MASK                   0x38000000
+#define NV_TIC_6_MAX_ANISOTROPY__SHIFT                  27
+#define NV_TIC_6_MAX_ANISOTROPY_1_TO_1                  0x00000000
+#define NV_TIC_6_MAX_ANISOTROPY_2_TO_1                  0x08000000
+#define NV_TIC_6_MAX_ANISOTROPY_4_TO_1                  0x10000000
+#define NV_TIC_6_MAX_ANISOTROPY_6_TO_1                  0x18000000
+#define NV_TIC_6_MAX_ANISOTROPY_8_TO_1                  0x20000000
+#define NV_TIC_6_MAX_ANISOTROPY_10_TO_1                 0x28000000
+#define NV_TIC_6_MAX_ANISOTROPY_12_TO_1                 0x30000000
+#define NV_TIC_6_MAX_ANISOTROPY_16_TO_1                 0x38000000
+#define NV_TIC_6_ANISO_FINE_SPREAD_MODIFIER__MASK       0xc0000000
+#define NV_TIC_6_ANISO_FINE_SPREAD_MODIFIER__SHIFT      30
+#define NV_TIC_6_ANISO_FINE_SPREAD_MODIFIER_NONE        0x00000000
+#define NV_TIC_6_ANISO_FINE_SPREAD_MODIFIER_CONST_ONE   0x40000000
+#define NV_TIC_6_ANISO_FINE_SPREAD_MODIFIER_CONST_TWO   0x80000000
+#define NV_TIC_6_ANISO_FINE_SPREAD_MODIFIER_SQRT        0xc0000000
+
+#define NV_TIC_7                                        0x0000001c
+#define NV_TIC_7_RES_VIEW_MIN_MIP_LEVEL__MASK           0x0000000f
+#define NV_TIC_7_RES_VIEW_MIN_MIP_LEVEL__SHIFT          0
+#define NV_TIC_7_RES_VIEW_MAX_MIP_LEVEL__MASK           0x000000f0
+#define NV_TIC_7_RES_VIEW_MAX_MIP_LEVEL__SHIFT          4
+#define NV_TIC_7_HEIGHT_MSB                             0x00000100
+#define NV_TIC_7_MULTI_SAMPLE_COUNT__MASK               0x0000f000
+#define NV_TIC_7_MULTI_SAMPLE_COUNT__SHIFT              12
+#define NV_TIC_7_MULTI_SAMPLE_COUNT_1X1                 0x00000000
+#define NV_TIC_7_MULTI_SAMPLE_COUNT_2X1                 0x00001000
+#define NV_TIC_7_MULTI_SAMPLE_COUNT_2X2                 0x00002000
+#define NV_TIC_7_MULTI_SAMPLE_COUNT_4X2                 0x00003000
+#define NV_TIC_7_MULTI_SAMPLE_COUNT_2X2_VC_4            0x00008000
+#define NV_TIC_7_MULTI_SAMPLE_COUNT_2X2_VC_12           0x00009000
+#define NV_TIC_7_MULTI_SAMPLE_COUNT_4X2_VC_8            0x0000a000
+#define NV_TIC_7_MIN_LOD_CLAMP__MASK                    0x0fff0000
+#define NV_TIC_7_MIN_LOD_CLAMP__SHIFT                   16
+#define NV_TIC_7_MIN_LOD_CLAMP__RADIX                   0x00000008
+#define NV_TIC_7_DEPTH_MSB__MASK                        0x70000000
+#define NV_TIC_7_DEPTH_MSB__SHIFT                       28
+
+/* domain TSC (graph/g80_texture.xml) */
+#define NV_TSC__SIZE                                    0x00000020
+#define NV_TSC_0                                        0x00000000
+#define NV_TSC_0_ADDRESS_U__MASK                        0x00000007  /* enum G80_TSC_WRAP: NV_G80_TSC_WRAP_* in nv50_defs.h */
+#define NV_TSC_0_ADDRESS_U__SHIFT                       0
+#define NV_TSC_0_ADDRESS_V__MASK                        0x00000038  /* enum G80_TSC_WRAP: NV_G80_TSC_WRAP_* in nv50_defs.h */
+#define NV_TSC_0_ADDRESS_V__SHIFT                       3
+#define NV_TSC_0_ADDRESS_P__MASK                        0x000001c0  /* enum G80_TSC_WRAP: NV_G80_TSC_WRAP_* in nv50_defs.h */
+#define NV_TSC_0_ADDRESS_P__SHIFT                       6
+#define NV_TSC_0_DEPTH_COMPARE                          0x00000200
+#define NV_TSC_0_DEPTH_COMPARE_FUNC__MASK               0x00001c00
+#define NV_TSC_0_DEPTH_COMPARE_FUNC__SHIFT              10
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_NEVER               0x00000000
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_LESS                0x00000400
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_EQUAL               0x00000800
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_LEQUAL              0x00000c00
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_GREATER             0x00001000
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_NOTEQUAL            0x00001400
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_GEQUAL              0x00001800
+#define NV_TSC_0_DEPTH_COMPARE_FUNC_ALWAYS              0x00001c00
+#define NV_TSC_0_SRGB_CONVERSION                        0x00002000
+#define NV_TSC_0_FONT_FILTER_WIDTH__MASK                0x0001c000
+#define NV_TSC_0_FONT_FILTER_WIDTH__SHIFT               14
+#define NV_TSC_0_FONT_FILTER_HEIGHT__MASK               0x000e0000
+#define NV_TSC_0_FONT_FILTER_HEIGHT__SHIFT              17
+#define NV_TSC_0_MAX_ANISOTROPY__MASK                   0x00700000
+#define NV_TSC_0_MAX_ANISOTROPY__SHIFT                  20
+#define NV_TSC_0_MAX_ANISOTROPY_1_TO_1                  0x00000000
+#define NV_TSC_0_MAX_ANISOTROPY_2_TO_1                  0x00100000
+#define NV_TSC_0_MAX_ANISOTROPY_4_TO_1                  0x00200000
+#define NV_TSC_0_MAX_ANISOTROPY_6_TO_1                  0x00300000
+#define NV_TSC_0_MAX_ANISOTROPY_8_TO_1                  0x00400000
+#define NV_TSC_0_MAX_ANISOTROPY_10_TO_1                 0x00500000
+#define NV_TSC_0_MAX_ANISOTROPY_12_TO_1                 0x00600000
+#define NV_TSC_0_MAX_ANISOTROPY_16_TO_1                 0x00700000
+
+#define NV_TSC_1                                        0x00000004
+#define NV_TSC_1_MAG_FILTER__MASK                       0x00000003
+#define NV_TSC_1_MAG_FILTER__SHIFT                      0
+#define NV_TSC_1_MAG_FILTER_NEAREST                     0x00000001
+#define NV_TSC_1_MAG_FILTER_LINEAR                      0x00000002
+#define NV_TSC_1_MIN_FILTER__MASK                       0x00000030
+#define NV_TSC_1_MIN_FILTER__SHIFT                      4
+#define NV_TSC_1_MIN_FILTER_NEAREST                     0x00000010
+#define NV_TSC_1_MIN_FILTER_LINEAR                      0x00000020
+#define NV_TSC_1_MIP_FILTER__MASK                       0x000000c0
+#define NV_TSC_1_MIP_FILTER__SHIFT                      6
+#define NV_TSC_1_MIP_FILTER_NONE                        0x00000040
+#define NV_TSC_1_MIP_FILTER_NEAREST                     0x00000080
+#define NV_TSC_1_MIP_FILTER_LINEAR                      0x000000c0
+#define NV_TSC_1_MIP_LOD_BIAS__MASK                     0x01fff000
+#define NV_TSC_1_MIP_LOD_BIAS__SHIFT                    12
+#define NV_TSC_1_MIP_LOD_BIAS__RADIX                    0x00000008
+#define NV_TSC_1_TRILIN_OPT__MASK                       0x7c000000
+#define NV_TSC_1_TRILIN_OPT__SHIFT                      26
+
+#define NV_TSC_2                                        0x00000008
+#define NV_TSC_2_MIN_LOD_CLAMP__MASK                    0x00000fff
+#define NV_TSC_2_MIN_LOD_CLAMP__SHIFT                   0
+#define NV_TSC_2_MIN_LOD_CLAMP__RADIX                   0x00000008
+#define NV_TSC_2_MAX_LOD_CLAMP__MASK                    0x00fff000
+#define NV_TSC_2_MAX_LOD_CLAMP__SHIFT                   12
+#define NV_TSC_2_MAX_LOD_CLAMP__RADIX                   0x00000008
+#define NV_TSC_2_SRGB_BORDER_COLOR_R__MASK              0xff000000
+#define NV_TSC_2_SRGB_BORDER_COLOR_R__SHIFT             24
+
+#define NV_TSC_3                                        0x0000000c
+#define NV_TSC_3_SRGB_BORDER_COLOR_G__MASK              0x000ff000
+#define NV_TSC_3_SRGB_BORDER_COLOR_G__SHIFT             12
+#define NV_TSC_3_SRGB_BORDER_COLOR_B__MASK              0x0ff00000
+#define NV_TSC_3_SRGB_BORDER_COLOR_B__SHIFT             20
+
+#define NV_TSC_4                                        0x00000010
+#define NV_TSC_4_BORDER_COLOR_R__MASK                   0xffffffff
+#define NV_TSC_4_BORDER_COLOR_R__SHIFT                  0
+
+#define NV_TSC_5                                        0x00000014
+#define NV_TSC_5_BORDER_COLOR_G__MASK                   0xffffffff
+#define NV_TSC_5_BORDER_COLOR_G__SHIFT                  0
+
+#define NV_TSC_6                                        0x00000018
+#define NV_TSC_6_BORDER_COLOR_B__MASK                   0xffffffff
+#define NV_TSC_6_BORDER_COLOR_B__SHIFT                  0
+
+#define NV_TSC_7                                        0x0000001c
+#define NV_TSC_7_BORDER_COLOR_A__MASK                   0xffffffff
+#define NV_TSC_7_BORDER_COLOR_A__SHIFT                  0
+
 /* enum G80_STORAGE_TYPE (memory/g80_vm.xml) */
 #define NV_G80_STORAGE_TYPE_PITCH                       0x00000000
 #define NV_G80_STORAGE_TYPE_S8_Z24_MS1                  0x00000010
@@ -571,5 +894,33 @@
 #define NV_G80_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR        0x0000c901
 #define NV_G80_BLEND_FACTOR_SRC1_ALPHA                  0x0000c902
 #define NV_G80_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA        0x0000c903
+
+/* enum G80_TIC_SOURCE (g80_defs.xml) */
+#define NV_G80_TIC_SOURCE_ZERO                          0x00000000
+#define NV_G80_TIC_SOURCE_R                             0x00000002
+#define NV_G80_TIC_SOURCE_G                             0x00000003
+#define NV_G80_TIC_SOURCE_B                             0x00000004
+#define NV_G80_TIC_SOURCE_A                             0x00000005
+#define NV_G80_TIC_SOURCE_ONE_INT                       0x00000006
+#define NV_G80_TIC_SOURCE_ONE_FLOAT                     0x00000007
+
+/* enum G80_TIC_TYPE (g80_defs.xml) */
+#define NV_G80_TIC_TYPE_SNORM                           0x00000001
+#define NV_G80_TIC_TYPE_UNORM                           0x00000002
+#define NV_G80_TIC_TYPE_SINT                            0x00000003
+#define NV_G80_TIC_TYPE_UINT                            0x00000004
+#define NV_G80_TIC_TYPE_SNORM_FORCE_FP16                0x00000005
+#define NV_G80_TIC_TYPE_UNORM_FORCE_FP16                0x00000006
+#define NV_G80_TIC_TYPE_FLOAT                           0x00000007
+
+/* enum G80_TSC_WRAP (graph/g80_texture.xml) */
+#define NV_G80_TSC_WRAP_WRAP                            0x00000000
+#define NV_G80_TSC_WRAP_MIRROR                          0x00000001
+#define NV_G80_TSC_WRAP_CLAMP_TO_EDGE                   0x00000002
+#define NV_G80_TSC_WRAP_BORDER                          0x00000003
+#define NV_G80_TSC_WRAP_CLAMP_OGL                       0x00000004
+#define NV_G80_TSC_WRAP_MIRROR_ONCE_CLAMP_TO_EDGE       0x00000005
+#define NV_G80_TSC_WRAP_MIRROR_ONCE_BORDER              0x00000006
+#define NV_G80_TSC_WRAP_MIRROR_ONCE_CLAMP_OGL           0x00000007
 
 #endif /* NV50_DEFS_H */

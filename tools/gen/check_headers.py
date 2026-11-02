@@ -202,10 +202,6 @@ RESIDUALS = {
     "G80_ZETA_FORMAT_Z16_UNORM":
         "g80_defs.xml G80_ZETA_FORMAT: variants=\"G200-\"; Mesa agrees, nv50_screen.c "
         "nv50_screen_is_format_supported() rejects Z16_UNORM below NVA0_3D_CLASS",
-    "G80_TIC_SOURCE_*":
-        "texture image control enums (graph/g80_texture.xml users): no TIC/TSC header is generated yet",
-    "G80_TIC_TYPE_*":
-        "texture image control enums (graph/g80_texture.xml users): no TIC/TSC header is generated yet",
     "NV01_SUBCHAN__SIZE":
         "domain size of the bare SUBCHAN domain; gen_regs.py emits __SIZE only for named domains",
 }
@@ -541,6 +537,8 @@ def check_oracle():
     for f in gen_regs.ROOT_FILES:
         gen_regs.parse_file(db, f)
     chip = ["-v", "chipset", gen_regs.CHIPSET]
+    for vs, vv in sorted(gen_regs.EXTRA_SELECT.items()):
+        chip += ["-v", vs, vv]
     runs = [["-p", "NV"] + chip + ["-K", f"CHIPSET_{gen_regs.CHIPSET}", "chipset", gen_regs.CHIPSET,
                                    "-d", "NV_MMIO"] + [a for p in gen_regs.MMIO_SELECT for a in ("-s", p)]]
     for co in gen_regs.CLASS_OUTPUTS:
@@ -691,7 +689,10 @@ def check_lookup():
             else:
                 f, cls = CLASS_ROOT[hname]
                 base = ["-f", f, "-a", "G92", "-d", "SUBCHAN"]
-            extra = ["--", "-v", "obj-class", CLASS_ROOT[hname][1]] if hname in CLASS_ROOT else []
+            extra = ["-v", "obj-class", CLASS_ROOT[hname][1]] if hname in CLASS_ROOT else []
+            for vs, vv in sorted(gen_regs.EXTRA_SELECT.items()):
+                extra += ["-v", vs, vv]
+            extra = ["--"] + extra if extra else []
             idx = [n - 1 for n in e["lens"]]
             addr = e["offset"] + sum(i * s for i, s in zip(idx, e["strides"]))
             # the header must say what the manifest says
