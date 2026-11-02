@@ -6,9 +6,12 @@
  * Conventions (D3D9): texel i covers [i, i+1) / size, its centre is at
  * (i + 0.5) / size; point sampling picks floor(u * size); linear sampling
  * blends around u * size - 0.5. Cube face selection uses the major-axis
- * table of the OpenGL 2.1 specification (table 3.21); that D3D uses the
- * same per-face orientation is an assumption to verify on hardware or
- * refrast - the tests only depend on the face choice, not orientation.
+ * table of the OpenGL 2.1 specification (table 3.21); the G92 agrees at
+ * every texel centre of 4x4 faces (shader-gpu cube, docs/hw/STATUS.md
+ * 2026-11-03). Ties between axes of equal magnitude, which D3D leaves
+ * open, go as on the G92: z before y before x; a zero direction samples
+ * the +Z face's centre (the card with the backend's normalisation,
+ * 0 * rcp(0) = 0 under MUL_ZERO_WINS).
  */
 #include "interp/interp.h"
 #include <math.h>
@@ -137,15 +140,20 @@ static void sample_cube(const struct sh_texture *t, const float c[3], float out[
     float sc, tc, ma;
     int face;
     struct sh_texture ft = *t;
-    if (ax >= ay && ax >= az) {
-        ma = ax;
-        if (rx >= 0) { face = 0; sc = -rz; tc = -ry; } else { face = 1; sc = rz; tc = -ry; }
-    } else if (ay >= az) {
+    if (az >= ax && az >= ay) {
+        ma = az;
+        if (rz >= 0) { face = 4; sc = rx; tc = -ry; } else { face = 5; sc = -rx; tc = -ry; }
+    } else if (ay >= ax) {
         ma = ay;
         if (ry >= 0) { face = 2; sc = rx; tc = rz; } else { face = 3; sc = rx; tc = -rz; }
     } else {
-        ma = az;
-        if (rz >= 0) { face = 4; sc = rx; tc = -ry; } else { face = 5; sc = -rx; tc = -ry; }
+        ma = ax;
+        if (rx >= 0) { face = 0; sc = -rz; tc = -ry; } else { face = 1; sc = rz; tc = -ry; }
+    }
+    if (ma == 0.0f) {                    /* the zero direction: +Z, centre */
+        face = 4;
+        sc = tc = 0.0f;
+        ma = 1.0f;
     }
     if (!(ma > 0.0f)) { out[0] = out[1] = out[2] = 0.0f; out[3] = 1.0f; return; }
     ft.address[0] = ft.address[1] = SH_ADDR_CLAMP;   /* no seamless filtering across faces */

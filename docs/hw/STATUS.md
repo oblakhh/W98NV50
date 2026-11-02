@@ -905,3 +905,29 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     programs (BEM, the Windows bump cases) until the fix.
   - After the fix, the fixed-function suite has 2 failures left, both
     cube maps (below), and no draw with differing pixels.
+- 2026-11-03, **cube maps on the G92, measured** (`build/shader-gpu cube`;
+  4x4 RGBA32F faces whose texels encode face, x and y, point sampled).
+  - All 96 texel centres on the 6 faces land where the OpenGL face table
+    (sampler.c, an assumption until now) says.
+  - Ties between axes of equal magnitude go z before y before x:
+    (1,1,1) -> +Z, (1,1,0) -> +Y, (0,1,1) -> +Z, (1,0,1) -> +Z. The
+    interpreter had x before y before z; D3D leaves ties open, so the
+    interpreter now follows the card.
+  - A zero direction reaches the card as (0,0,0) (the backend's
+    normalisation, 0 * rcp(0) = 0 under MUL_ZERO_WINS) and samples the +Z
+    face's centre. The interpreter returned (0,0,0,1); it now gives the
+    same as the card.
+  - The fixed-function cube cases also need CLAMP addressing on the
+    faces: D3D9 cube maps filter within a face, so the HAL must set
+    CLAMP_TO_EDGE for cube textures whatever the address state says.
+    With WRAP, linear filtering pulled in the face's opposite edge (off
+    by up to 0.13).
+- 2026-11-03, **Phase 4: the fixed-function suite passes on the card**
+  (`build/shader-gpu ff`: 8110 checks, 0 failures; test_ff's
+  Windows-recorded results, reference comparisons and 200 random states).
+  - 3394 program runs: 3058 match the interpreter, and 255 differ as the
+    simulator with the card's filter weights predicts. 3114 equal the
+    simulator bit for bit; no draw has differing pixels.
+  - 81 runs with volume textures are skipped (the runner has no 3D
+    textures yet).
+  - All 160 fixture programs still match bit for bit.

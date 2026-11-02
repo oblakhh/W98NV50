@@ -495,8 +495,15 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
         tic[5] = 1u << 16 | t->height;
         tic[6] = tic[7] = 0;
     }
-    tsc[0] = 0x00026000u | wrap[t->address[0] & 3] << NV_TSC_0_ADDRESS_U__SHIFT |
-             wrap[t->address[1] & 3] << NV_TSC_0_ADDRESS_V__SHIFT | wrap[t->address[2] & 3] << NV_TSC_0_ADDRESS_P__SHIFT;
+    if (t->target == IR_TEX_CUBE)
+        /* D3D9 cube maps filter within a face, clamped (no seamless
+         * filtering; sampler.c sample_cube): the address modes do not apply */
+        tsc[0] = 0x00026000u | NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_U__SHIFT |
+                 NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_V__SHIFT |
+                 NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_P__SHIFT;
+    else
+        tsc[0] = 0x00026000u | wrap[t->address[0] & 3] << NV_TSC_0_ADDRESS_U__SHIFT |
+                 wrap[t->address[1] & 3] << NV_TSC_0_ADDRESS_V__SHIFT | wrap[t->address[2] & 3] << NV_TSC_0_ADDRESS_P__SHIFT;
     tsc[1] = (t->filter == SH_FILTER_LINEAR ? NV_TSC_1_MAG_FILTER_LINEAR | NV_TSC_1_MIN_FILTER_LINEAR
                                             : NV_TSC_1_MAG_FILTER_NEAREST | NV_TSC_1_MIN_FILTER_NEAREST) |
              NV_TSC_1_MIP_FILTER_NONE;

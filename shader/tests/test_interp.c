@@ -402,9 +402,16 @@ static void test_sampler(void)
         c[0] = -0.5f; c[1] = -0.5f; c[2] = 1;
         sh_tex_sample(&t, c, o);
         CHECK(o[0] == 42.0f, "+Z face: (-0.5,-0.5,1) -> s = 0.25, t = 0.75 -> texel (0,1) (GL table 3.21) got %g", (double)o[0]);
+        /* ties and the zero direction as the G92 resolves them (sampler.c) */
         c[0] = 0; c[1] = 0; c[2] = 0;
         sh_tex_sample(&t, c, o);
-        CHECK(o[0] == 0 && o[3] == 1, "zero direction gives (0,0,0,1)");
+        CHECK(o[0] == 43.0f, "zero direction: +Z face centre, texel (1,1) got %g", (double)o[0]);
+        c[0] = 1; c[1] = 1; c[2] = 1;
+        sh_tex_sample(&t, c, o);
+        CHECK(o[0] == 41.0f, "tie (1,1,1): +Z face (z before y before x), s = 1, t = -1 -> texel (1,0) got %g", (double)o[0]);
+        c[0] = 1; c[1] = 1; c[2] = 0;
+        sh_tex_sample(&t, c, o);
+        CHECK(o[0] >= 20.0f && o[0] < 30.0f, "tie (1,1,0): +Y face (y before x) got %g", (double)o[0]);
     }
     sh_tex_sample(NULL, c, o);
     CHECK(o[0] == 0 && o[1] == 0 && o[2] == 0 && o[3] == 1, "no texture gives (0,0,0,1)");

@@ -449,6 +449,123 @@ static int tex2_probe(const char *text, int linear)
     return 0;
 }
 
+/* Cube maps: 4x4 faces whose texels say where they are, R = (face + 1) / 8,
+ * G = (x + 0.5) / 4, B = (y + 0.5) / 4, A = 1; point sampled at every texel
+ * centre of every face with a direction the interpreter maps to that
+ * texel (sampler.c sample_cube, the OpenGL face table), and with the zero
+ * direction. */
+static int cube_probe(void)
+{
+    static const char ps[] = "ps_1_1\n tex t0\n mov r0, t0\n";
+    static float tc[6 * 16][4];
+    u32 toks[256], n, f, x, y, bad = 0;
+    char err[200];
+    struct sh_parse_opts o;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    struct sh_interp_io io;
+    struct sh_texture t;
+    struct gpu_stage_result r;
+    struct gpu3d g;
+    float zero[1][4] = { { 0, 0, 0, 0 } };
+    s32 in_slot, out_slot;
+    for (f = 0; f < 6; f++)
+        for (y = 0; y < 4; y++)
+            for (x = 0; x < 4; x++) {
+                float *p = tc[(f * 4 + y) * 4 + x];
+                p[0] = (float)(f + 1) / 8.0f;
+                p[1] = ((float)x + 0.5f) / 4.0f;
+                p[2] = ((float)y + 0.5f) / 4.0f;
+                p[3] = 1.0f;
+            }
+    if (d3dasm(ps, toks, 256, &n, err, sizeof err)) { printf("cube: %s\n", err); return 1; }
+    sh_parse_opts_init(&o);
+    o.ps1_tex_target[0] = IR_TEX_CUBE;
+    if (sh_parse_tokens(toks, n, &o, &m, &d)) { printf("cube: %s\n", d.msg); return 1; }
+    in_slot = ir_find_input(&m, IR_SEM_TEXCOORD, 0);
+    out_slot = ir_find_output(&m, IR_SEM_COLOR, 0);
+    memset(&t, 0, sizeof t);
+    t.target = IR_TEX_CUBE;
+    t.width = t.height = 4;
+    t.depth = 1;
+    t.texels = &tc[0][0];
+    t.filter = SH_FILTER_POINT;
+    t.address[0] = t.address[1] = t.address[2] = SH_ADDR_CLAMP;
+    if (gpu3d_open(&g, &core)) return 1;
+    gpu_stage_init(&g);
+    for (f = 0; f <= 6; f++)
+        for (y = 0; y < 4; y++)
+            for (x = 0; x < 4; x++) {
+                /* the face's (sc, tc) for the texel centre, then the direction */
+                float sc = ((float)x + 0.5f) / 2.0f - 1.0f, tcv = ((float)y + 0.5f) / 2.0f - 1.0f, dir[3] = { 0, 0, 0 };
+                float *got;
+                int cf, cx, cy, wf, wx, wy;
+                if (f == 6 && (x || y)) continue;           /* the zero direction once */
+                switch (f) {
+                case 0: dir[0] = 1; dir[2] = -sc; dir[1] = -tcv; break;
+                case 1: dir[0] = -1; dir[2] = sc; dir[1] = -tcv; break;
+                case 2: dir[1] = 1; dir[0] = sc; dir[2] = tcv; break;
+                case 3: dir[1] = -1; dir[0] = sc; dir[2] = -tcv; break;
+                case 4: dir[2] = 1; dir[0] = sc; dir[1] = -tcv; break;
+                case 5: dir[2] = -1; dir[0] = -sc; dir[1] = -tcv; break;
+                default: break;
+                }
+                sh_interp_io_init(&io);
+                io.fconst = (const float (*)[4])zero;
+                io.nfconst = 1;
+                io.tex[0] = &t;
+                io.inputs[in_slot][0] = dir[0];
+                io.inputs[in_slot][1] = dir[1];
+                io.inputs[in_slot][2] = dir[2];
+                sh_interp_run(&m, &io, &d);
+                gpu_run_stage(&m, &io, 1.0f / 16384.0f, &r);
+                got = r.out[out_slot];
+                cf = (int)(got[0] * 8.0f + 0.5f) - 1;
+                cx = (int)(got[1] * 4.0f);
+                cy = (int)(got[2] * 4.0f);
+                wf = (int)(io.outputs[out_slot][0] * 8.0f + 0.5f) - 1;
+                wx = (int)(io.outputs[out_slot][1] * 4.0f);
+                wy = (int)(io.outputs[out_slot][2] * 4.0f);
+                if (f == 6)
+                    printf("cube: zero direction: card face %d texel (%d,%d) = %g %g %g %g, interpreter %g %g %g %g\n", cf, cx,
+                           cy, got[0], got[1], got[2], got[3], io.outputs[out_slot][0], io.outputs[out_slot][1],
+                           io.outputs[out_slot][2], io.outputs[out_slot][3]);
+                else if (cf != wf || cx != wx || cy != wy) {
+                    if (bad++ < 24)
+                        printf("cube: dir (%g %g %g): card face %d texel (%d,%d), interpreter face %d texel (%d,%d)\n",
+                               dir[0], dir[1], dir[2], cf, cx, cy, wf, wx, wy);
+                }
+            }
+    printf("cube: 96 texel centres on 6 faces: %u differ from the interpreter's face table\n", bad);
+    {
+        /* ties between axes of equal magnitude */
+        static const float dirs[14][3] = { { 1, 1, 1 }, { -1, -1, -1 }, { 1, 1, 0 }, { -1, 1, 0 }, { 1, -1, 0 },
+                                           { 0, 1, 1 }, { 0, -1, 1 }, { 0, 1, -1 }, { 1, 0, 1 }, { -1, 0, 1 },
+                                           { 1, 0, -1 }, { 0.5f, 0.5f, 0.5f }, { 1, 1, -1 }, { -1, 1, 1 } };
+        u32 j;
+        for (j = 0; j < 14; j++) {
+            float *got;
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])zero;
+            io.nfconst = 1;
+            io.tex[0] = &t;
+            io.inputs[in_slot][0] = dirs[j][0];
+            io.inputs[in_slot][1] = dirs[j][1];
+            io.inputs[in_slot][2] = dirs[j][2];
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f / 16384.0f, &r);
+            got = r.out[out_slot];
+            printf("cube: tie (%g %g %g): card face %d texel (%d,%d), interpreter face %d texel (%d,%d)\n", dirs[j][0],
+                   dirs[j][1], dirs[j][2], (int)(got[0] * 8.0f + 0.5f) - 1, (int)(got[1] * 4.0f), (int)(got[2] * 4.0f),
+                   (int)(io.outputs[out_slot][0] * 8.0f + 0.5f) - 1, (int)(io.outputs[out_slot][1] * 4.0f),
+                   (int)(io.outputs[out_slot][2] * 4.0f));
+        }
+    }
+    gpu3d_close(&g);
+    ir_module_fini(&m);
+    return 0;
+}
+
 static int smoke(void)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
@@ -494,6 +611,7 @@ int main(int argc, char **argv)
     if (bringup_init(&core)) r = 1;
     else if (!strcmp(argv[1], "smoke")) r = smoke();
     else if (!strcmp(argv[1], "filter")) r = filter_probe();
+    else if (!strcmp(argv[1], "cube")) r = cube_probe();
     else if (!strcmp(argv[1], "tex2")) {
         r = tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t1\n", 1);
         r |= tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t0\n", 1);
