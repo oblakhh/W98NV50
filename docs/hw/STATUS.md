@@ -818,3 +818,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - Not yet run: 42 texture fixtures (S3) and 5 that write depth (need a
     zeta buffer). Our backend has one colour output only ("more than one
     colour output" for MRT).
+- 2026-11-03, **Phase 4 S3: textures on the card. 153 of 160 shader fixture
+  programs run, all equal to the interpreter and to the simulator bit for
+  bit** (`build/shader-gpu fixtures`).
+  - Textures are RGBA32F (the fixtures' float texels, some negative)
+    with TIC/TSC entries generated from rnndb g80_texture.xml: 2D
+    pitch-linear (TWO_D_NO_MIPMAP), cube maps block-linear (one 64 B x
+    4-row GOB per face).
+  - Block-linear on PTE kind 0 traps: TRAP_TEXTURE TP0 00000009
+    LINEAR_MISMATCH at the next fence, and the draw reads 0. The texture
+    unit checks the layout against the page's kind.
+  - With Mesa's kind for 128-bit colour, 0x74 (type 0x01, no bank swizzle;
+    the core now accepts such kinds), all four cube cases are right: face
+    selection through texm3x3tex, texm3x3spec / vspec reflection, BumpEarth.
+  - A sampler the program uses without a fixture texture gets the
+    interpreter's missing texture, (0, 0, 0, 1). A left-over binding from the
+    case before had broken one fixture.
+  - All of ps 1.x tex/texcoord/texkill/texbem/texreg2*/texm3x2*/texm3x3*,
+    ps 1.4 texld/texcrd/bem and the point/linear/wrap/clamp cases match;
+    linear filtering at the fixture's sample point too.
+  - Left: the 7 programs that write depth (a zeta buffer).

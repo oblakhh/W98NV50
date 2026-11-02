@@ -28,6 +28,9 @@
 #define GPU3D_CB_FP_AUX   2u
 #define GPU3D_CB_SLOTS    3u
 #define GPU3D_CB_SLOT     0x10000u
+/* TIC and TSC tables, 2048 entries of 32 bytes each (screen.c:573-581) */
+#define GPU3D_TXC_SIZE    0x20000u
+#define GPU3D_TSC_OFF     0x10000u
 
 static u32 fui(float f)
 {
@@ -78,6 +81,10 @@ static void init_state(struct gpu3d *g)
     addr2(g, NV50_3D_STACK_ADDRESS_HIGH, g->stack->gpu, 1);
     pb_push(p, GPU3D_STACK_LOG);
     for (i = 0; i < 3; i++) m1(g, NV50_3D_TEX_LIMITS(i), 0x54);
+    addr2(g, NV50_3D_TIC_ADDRESS_HIGH, g->txc->gpu, 1);
+    pb_push(p, 2047);
+    addr2(g, NV50_3D_TSC_ADDRESS_HIGH, g->txc->gpu + GPU3D_TSC_OFF, 1);
+    pb_push(p, 2047);
     m1(g, NV50_3D_LINKED_TSC, 0);
     m1(g, NV50_3D_CLIP_RECTS_EN, 0);
     m1(g, NV50_3D_CLIP_RECTS_MODE, NV50_3D_CLIP_RECTS_MODE_INSIDE_ANY);
@@ -177,13 +184,35 @@ static struct nv50_bo *bo(struct nv50_core *c, u64 size, const char *what)
     return b;
 }
 
+/* A CPU-mapped VRAM buffer with PTE kind `memtype` (the BAR1 mapping
+ * carries it too, so the CPU sees the bytes where the GPU does). */
+static struct nv50_bo *bo_kind(struct nv50_core *c, u64 size, u32 memtype, const char *what)
+{
+    struct nv50_bo_alloc_in in;
+    struct nv50_bo_alloc_out out;
+    struct nv50_bo *b;
+    memset(&in, 0, sizeof in);
+    in.size = size;
+    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.memtype = memtype;
+    in.layout = memtype ? NV50_BO_LAYOUT_BLOCK : 0;
+    in.flags = NV50_BO_FLAG_CPU_MAP;
+    if (nv50_bo_alloc(c, &in, 0, &out) != NV50_OK || !(b = nv50_bo_lookup(c, out.handle)) || !b->cpu) {
+        printf("gpu3d: %s (%llu bytes, kind %02x): allocation FAILED\n", what, (unsigned long long)size, memtype);
+        return NULL;
+    }
+    memset(b->cpu, 0, (size_t)size);
+    return b;
+}
+
 int gpu3d_open(struct gpu3d *g, struct nv50_core *c)
 {
     memset(g, 0, sizeof *g);
     g->core = c;
     if (bringup_chan_open(c, &g->bc)) return 1;
     if (!(g->code = bo(c, GPU3D_CODE_SIZE, "code")) || !(g->cb = bo(c, GPU3D_CB_SLOTS * GPU3D_CB_SLOT, "constants")) ||
-        !(g->tls = bo(c, GPU3D_TLS_SIZE, "local memory")) || !(g->stack = bo(c, GPU3D_STACK_SIZE, "stack"))) {
+        !(g->tls = bo(c, GPU3D_TLS_SIZE, "local memory")) || !(g->stack = bo(c, GPU3D_STACK_SIZE, "stack")) ||
+        !(g->txc = bo(c, GPU3D_TXC_SIZE, "TIC/TSC tables"))) {
         gpu3d_close(g);
         return 1;
     }
@@ -208,6 +237,9 @@ void gpu3d_close(struct gpu3d *g)
     if (g->cb) nv50_bo_free(c, g->cb->handle, 0, 0);
     if (g->tls) nv50_bo_free(c, g->tls->handle, 0, 0);
     if (g->stack) nv50_bo_free(c, g->stack->handle, 0, 0);
+    if (g->txc) nv50_bo_free(c, g->txc->handle, 0, 0);
+    for (i = 0; i < GPU3D_MAX_TEX; i++)
+        if (g->tex[i]) nv50_bo_free(c, g->tex[i]->handle, 0, 0);
     bringup_chan_close(c, &g->bc);
     memset(g, 0, sizeof *g);
 }
@@ -345,6 +377,82 @@ void gpu3d_constants(struct gpu3d *g, int fragment, u32 space, const float (*v)[
         pb_begin_ni(p, S3D, NV50_3D_CB_DATA(0), chunk);
         for (k = 0; k < chunk; k++) pb_push(p, w + k < nvec4 * 4 ? src[w + k] : 0);
     }
+}
+
+/* nv50_create_texture_view (tex.c:96-215) and nv50_sampler_state_create
+ * (state.c:492-585) for RGBA32F; CPU writes, then TIC_FLUSH / TSC_FLUSH and
+ * TEX_CACHE_CTL (tex.c:299-302, 364, 444; INFERRED for CPU writes). */
+int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *why, size_t whylen)
+{
+    static const u32 wrap[4] = { NV_G80_TSC_WRAP_WRAP, NV_G80_TSC_WRAP_CLAMP_TO_EDGE, NV_G80_TSC_WRAP_MIRROR,
+                                 NV_G80_TSC_WRAP_BORDER };       /* SH_ADDR_WRAP, CLAMP, MIRROR, BORDER */
+    struct pb *p = &g->bc.pb;
+    u32 tic[8], tsc[8], x, y, f, pitch, faces = 1, size, i;
+    u8 *dst;
+    if (unit >= GPU3D_MAX_TEX) { snprintf(why, whylen, "texture unit %u", unit); return 1; }
+    if (t->target != IR_TEX_2D && t->target != IR_TEX_CUBE) { snprintf(why, whylen, "volume textures"); return 1; }
+    if (t->target == IR_TEX_CUBE) {
+        if (t->width > 4 || t->height > 4) { snprintf(why, whylen, "cube faces above 4x4"); return 1; }
+        faces = 6;
+        pitch = 64;                     /* one 64 B x 4 row GOB per face (tile mode 0) */
+        size = 6 * 256;
+    } else {
+        pitch = (t->width * 16 + 63) & ~63u;
+        size = pitch * t->height;
+    }
+    if (g->tex[unit]) nv50_bo_free(g->core, g->tex[unit]->handle, 0, 0);
+    /* block-linear needs a tiled kind: on memtype 0 the texture unit traps
+     * TRAP_TEXTURE LINEAR_MISMATCH (seen 2026-11-03); Mesa's kind for
+     * 128-bit colour is 0x74 (miptree.c nv50_mt_choose_storage_type) */
+    if (!(g->tex[unit] = bo_kind(g->core, size < 4096 ? 4096 : size, t->target == IR_TEX_CUBE ? 0x74 : 0, "texture"))) {
+        snprintf(why, whylen, "texture allocation");
+        return 1;
+    }
+    dst = (u8 *)g->tex[unit]->cpu;
+    for (f = 0; f < faces; f++)
+        for (y = 0; y < t->height; y++)
+            for (x = 0; x < t->width; x++)
+                memcpy(dst + f * 256 + y * pitch + x * 16, t->texels + 4u * ((f * t->height + y) * t->width + x), 16);
+
+    tic[0] = (NV_TIC_0_COMPONENTS_SIZES_R32_G32_B32_A32 << NV_TIC_0_COMPONENTS_SIZES__SHIFT) |
+             (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_R_DATA_TYPE__SHIFT) | (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_G_DATA_TYPE__SHIFT) |
+             (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_B_DATA_TYPE__SHIFT) | (NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_A_DATA_TYPE__SHIFT) |
+             (NV_G80_TIC_SOURCE_R << NV_TIC_0_X_SOURCE__SHIFT) | (NV_G80_TIC_SOURCE_G << NV_TIC_0_Y_SOURCE__SHIFT) |
+             (NV_G80_TIC_SOURCE_B << NV_TIC_0_Z_SOURCE__SHIFT) | (NV_G80_TIC_SOURCE_A << NV_TIC_0_W_SOURCE__SHIFT);
+    tic[1] = (u32)g->tex[unit]->gpu;
+    tic[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS | (u32)(g->tex[unit]->gpu >> 32);
+    if (t->target == IR_TEX_CUBE) {
+        tic[2] |= NV_TIC_2_TEXTURE_TYPE_CUBEMAP | NV_TIC_2_LAYOUT_BLOCKLINEAR;   /* GOBs per block 1 x 1 x 1 */
+        tic[3] = 0x00300000;
+        tic[4] = 0x80000000u | t->width;
+        tic[5] = t->height | 1u << 16;                                    /* depth = layers / 6 */
+        tic[6] = 0x03000000;
+        tic[7] = 0;
+    } else {
+        tic[2] |= NV_TIC_2_LAYOUT_PITCH | NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP;
+        tic[3] = pitch;
+        tic[4] = t->width;
+        tic[5] = 1u << 16 | t->height;
+        tic[6] = tic[7] = 0;
+    }
+    tsc[0] = 0x00026000u | wrap[t->address[0] & 3] << NV_TSC_0_ADDRESS_U__SHIFT |
+             wrap[t->address[1] & 3] << NV_TSC_0_ADDRESS_V__SHIFT | wrap[t->address[2] & 3] << NV_TSC_0_ADDRESS_P__SHIFT;
+    tsc[1] = (t->filter == SH_FILTER_LINEAR ? NV_TSC_1_MAG_FILTER_LINEAR | NV_TSC_1_MIN_FILTER_LINEAR
+                                            : NV_TSC_1_MAG_FILTER_NEAREST | NV_TSC_1_MIN_FILTER_NEAREST) |
+             NV_TSC_1_MIP_FILTER_NONE;
+    tsc[2] = tsc[3] = 0;
+    for (i = 0; i < 4; i++) tsc[4 + i] = fui(t->border[i]);
+    memcpy((u8 *)g->txc->cpu + 32 * unit, tic, 32);
+    memcpy((u8 *)g->txc->cpu + GPU3D_TSC_OFF + 32 * unit, tsc, 32);
+    nv50_bar_flush(g->core);
+
+    pb_space(p, 12);
+    m1(g, NV50_3D_TIC_FLUSH, 0);
+    m1(g, NV50_3D_TSC_FLUSH, 0);
+    m1(g, NV50_3D_TEX_CACHE_CTL, 0x20);
+    m1(g, NV50_3D_BIND_TIC(2), unit << 9 | unit << 1 | 1);           /* fragment stage */
+    m1(g, NV50_3D_BIND_TSC(2), unit << 12 | unit << 4 | 1);
+    return 0;
 }
 
 void gpu3d_point_size(struct gpu3d *g, float size)

@@ -130,6 +130,30 @@ static void run_pixel(struct tcase *t, const struct sh_ir_module *m, const struc
     for (k = 0; k < m->noutput; k++)
         if (m->outputs[k].usage == IR_SEM_DEPTH) { skip("writes depth (needs a zeta buffer)"); return; }
     if (sh_nv50_compile(m, &fp, &d)) { skip("the backend does not translate it"); return; }
+    /* a sampler the program uses without a fixture texture: the
+     * interpreter's missing texture, (0, 0, 0, 1) (sampler.c sh_tex_sample) */
+    for (k = 0; k < MAX_TEX && k < 16; k++)
+        if ((fp.nv50.sampler_mask & (1u << k)) && !t->texels[k]) {
+            static const float none[6][4] = { { 0, 0, 0, 1 }, { 0, 0, 0, 1 }, { 0, 0, 0, 1 },
+                                             { 0, 0, 0, 1 }, { 0, 0, 0, 1 }, { 0, 0, 0, 1 } };
+            struct sh_texture nt;
+            memset(&nt, 0, sizeof nt);
+            nt.target = fp.nv50.sampler_target[k] == IR_TEX_CUBE ? IR_TEX_CUBE : IR_TEX_2D;
+            nt.width = nt.height = nt.depth = 1;
+            nt.texels = &none[0][0];
+            nt.address[0] = nt.address[1] = nt.address[2] = SH_ADDR_CLAMP;
+            if (gpu3d_texture(gpu, k, &nt, why, sizeof why)) {
+                skip("texture not supported by the runner");
+                sh_program_free(&fp);
+                return;
+            }
+        }
+    for (k = 0; k < MAX_TEX; k++)
+        if (t->texels[k] && (fp.nv50.sampler_mask & (1u << k)) && gpu3d_texture(gpu, k, &t->tex[k], why, sizeof why)) {
+            skip(t->tex[k].target == IR_TEX_3D ? "volume textures" : "texture not supported by the runner");
+            sh_program_free(&fp);
+            return;
+        }
     if (make_vp(&fp, &vp, why, sizeof why)) {
         report("FAIL", t, why);
         g_fail++;
@@ -195,6 +219,8 @@ static void run_pixel(struct tcase *t, const struct sh_ir_module *m, const struc
     sio.consts = (const float (*)[4])t->consts;
     sio.nconst = 256;
     memcpy(sio.bumpenv, t->bumpenv, sizeof sio.bumpenv);
+    for (k = 0; k < MAX_TEX && k < 16; k++)
+        if (t->texels[k]) sio.tex[k] = &t->tex[k];
     sio.w = 1.0f;
     sio.zero_wins = 1;
     if (nv50_sim_run_program(&fp, &sio, err, sizeof err)) sim_same = 0;
@@ -378,10 +404,7 @@ out:
 
 static void gpu_fixture_check(struct tcase *t, const struct sh_ir_module *m, const struct sh_interp_io *iio)
 {
-    u32 k;
     g_cases++;
-    for (k = 0; k < MAX_TEX; k++)
-        if (t->texels[k]) { skip("textures (S3)"); return; }
     if (m->stage == SH_STAGE_VERTEX) { run_vertex(t, m, iio); return; }
     run_pixel(t, m, iio);
 }

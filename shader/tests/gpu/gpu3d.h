@@ -17,9 +17,11 @@
 #include "nv50core/core.h"
 #include "bringup.h"
 #include "shader.h"
+#include "interp/interp.h"          /* struct sh_texture */
 
 #define GPU3D_MAX_RT     4
 #define GPU3D_MAX_ATTR   16
+#define GPU3D_MAX_TEX    16
 
 struct gpu3d {
     struct nv50_core *core;
@@ -28,6 +30,8 @@ struct gpu3d {
     struct nv50_bo *cb;                 /* constant buffers, 64 KiB each (GPU3D_CB_*) */
     struct nv50_bo *tls, *stack;
     struct nv50_bo *rt[GPU3D_MAX_RT];
+    struct nv50_bo *txc;                /* TIC table at +0, TSC table at +0x10000 */
+    struct nv50_bo *tex[GPU3D_MAX_TEX];
     u32 nrt, w, h, pitch, format, bpp;  /* render targets: pitch-linear, all alike */
     u32 draws;
 };
@@ -48,6 +52,12 @@ int  gpu3d_programs(struct gpu3d *g, const struct sh_program *vp, const struct s
  * fragment program: bound with size round_up(nvec4 * 16, 256), the padding
  * zeroed, data written in-band (CB_ADDR / CB_DATA). */
 void gpu3d_constants(struct gpu3d *g, int fragment, u32 space, const float (*v)[4], u32 nvec4);
+
+/* Texture `unit` for the fragment program from an interpreter texture
+ * (RGBA32F texels): TIC and TSC entry `unit`, bound to unit `unit` (our
+ * compiler's TIC = TSC = sampler index). 2D: pitch-linear; cube maps:
+ * block-linear, faces up to 4x4. 0 = bound, 1 = not supported (why). */
+int  gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *why, size_t whylen);
 
 /* Immediate-mode draw: prim is NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_*; each
  * vertex gives attributes 0..nattr-1 (4 floats each); positions are in
