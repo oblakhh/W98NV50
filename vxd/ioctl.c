@@ -145,6 +145,13 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
+    case NV50_IOCTL_PALETTE_SET: {
+        static struct nv50_palette_set_in in;    /* 1 KB: not on the VxD stack */
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        return win32_error(nv50_palette_set(c, in.first, in.count, in.rgb));
+    }
+
     case NV50_IOCTL_SUBMIT: {
         struct nv50_submit_in in;
         struct nv50_submit_out out;
@@ -182,6 +189,9 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_CHAN_DESTROY: i = sizeof(struct nv50_chan_destroy_in); break;
     case NV50_IOCTL_SUBMIT:       i = sizeof(struct nv50_submit_in); o = sizeof(struct nv50_submit_out); break;
     case NV50_IOCTL_FENCE_WAIT:   i = sizeof(struct nv50_fence_wait_in); o = sizeof(struct nv50_fence_wait_out); break;
+    case NV50_IOCTL_SCANOUT_BASE: i = sizeof(struct nv50_scanout_base_in); break;
+    case NV50_IOCTL_SCANOUT_STATUS: o = sizeof(struct nv50_scanout_status_out); break;
+    case NV50_IOCTL_PALETTE_SET:  i = sizeof(struct nv50_palette_set_in); break;
     default: return NV_FALSE;
     }
     *in_size = i;

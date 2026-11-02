@@ -33,6 +33,8 @@ Progress: **H0 done 2026-11-02** (`docs/hw/STATUS.md`, sequence in
 keys and stretches on the GPU against DirectDraw's emulation). **H3**
 flips, vertical blank and scan line work (ddtest, 2026-11-02, 167
 checks); its SDK check (DDEx1-DDEx3) waits for the DX7 SDK samples.
+**H4** palettes reach the DAC, 0.45 ms per 256 entries (ddtest,
+2026-11-02, 171 checks); its SDK check likewise.
 
 Design decisions taken for H0 (2026-11-02):
 
@@ -137,3 +139,13 @@ Design decisions taken for H3 (2026-11-02):
   (SCANOUT_STATUS line wrap, or the frame time since the write). Lock
   and Blt on the buffer that is leaving the screen wait until it has.
 - No FlipToGDISurface callback (docs/ddi/handoff.md).
+
+Design decisions taken for H4 (2026-11-02):
+
+- No palette callbacks in the HAL. The 9x runtime sets the primary's
+  palette through DDRAW16 and the display driver's SetPalette whatever
+  the HAL offers (CreatePalette/SetPalette/SetEntries were never called,
+  also with DDCAPS_PALETTE and DDSCAPS_PALETTE). The speed is made in
+  nv50.drv: its SetRAMDAC loads the DAC with one nv50core.vxd call
+  (PALETTE_SET, the display engine's mirror of the DAC) instead of 768
+  trapped port writes, the ports staying the fallback.

@@ -124,3 +124,20 @@ void nv50_scanout_unmap(struct nv50_core *c)
     os_unlock();
 }
 
+/* The VGA DAC through the display engine's mirror (nv50_regs_extra.h):
+ * one dword per entry, so nothing depends on the DAC's index register,
+ * which nv50.drv uses through the ports. 6 bits per colour, as the VBE
+ * modes run the DAC; bits 31:24 kept as read. */
+int nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb)
+{
+    u32 i;
+    if (first > 256 || count > 256 - first) return NV50_ERR_INVAL;
+    os_lock();
+    for (i = 0; i < count; i++) {
+        u32 v = rgb[i], off = NV_PDISPLAY_VGA_PAL(first + i);
+        nv_wr32(c, off, (nv_rd32(c, off) & 0xff000000u) | (v >> 2 & 0x3f0000u) | (v >> 2 & 0x3f00u) |
+                        (v >> 2 & 0x3fu));
+    }
+    os_unlock();
+    return NV50_OK;
+}

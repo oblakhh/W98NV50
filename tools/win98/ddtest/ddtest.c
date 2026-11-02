@@ -929,6 +929,102 @@ static BOOL scan_status(struct nv50_scanout_status_out *st)
     return vxd_open() && DeviceIoControl(vxd_dev, NV50_IOCTL_SCANOUT_STATUS, NULL, 0, st, sizeof *st, &got, NULL);
 }
 
+static DWORD reg_peek(DWORD off)
+{
+    struct nv50_reg_in in;
+    struct nv50_reg_out out;
+    DWORD got;
+    in.offset = off;
+    in.value = 0;
+    out.value = 0xDEADDEAD;
+    if (vxd_open()) DeviceIoControl(vxd_dev, NV50_IOCTL_REG_PEEK, &in, sizeof in, &out, sizeof out, &got, NULL);
+    return out.value;
+}
+
+static BYTE port_in(WORD port)
+{
+    BYTE v;
+    __asm__ volatile("inb %w1, %b0" : "=a"(v) : "d"(port));
+    return v;
+}
+
+static void port_out(WORD port, BYTE v)
+{
+    __asm__ volatile("outb %b0, %w1" : : "a"(v), "d"(port));
+}
+
+/* H4: a palette on the 8-bit primary reaches the DAC. Read back through
+ * the DAC ports (6 bits) and the display engine's mirror (0x619800 +
+ * entry * 4: B, G, R bytes, rnndb PDISPLAY.VGA.PAL). */
+static void test_palette(LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE prim)
+{
+    static PALETTEENTRY pe[256], pe2[64];
+    LPDIRECTDRAWPALETTE pal = NULL;
+    HRESULT hr;
+    DWORD i, bad_port = 0, bad_mmio6 = 0, bad_mmio8 = 0, t0, ms;
+    char what[200];
+    for (i = 0; i < 256; i++) {
+        pe[i].peRed = (BYTE)i;
+        pe[i].peGreen = (BYTE)(255 - i);
+        pe[i].peBlue = (BYTE)(i * 7);
+        pe[i].peFlags = 0;
+    }
+    hr = IDirectDraw_CreatePalette(dd, DDPCAPS_8BIT | DDPCAPS_ALLOW256, pe, &pal, NULL);
+    check(SUCCEEDED(hr), "palette: CreatePalette 256", hr);
+    if (FAILED(hr)) return;
+    hr = IDirectDrawSurface_SetPalette(prim, pal);
+    check(SUCCEEDED(hr), "palette: attached to the primary", hr);
+    Sleep(50);
+    for (i = 0; i < 256; i++) {
+        BYTE r, g, b;
+        DWORD m = reg_peek(0x619800 + i * 4);
+        port_out(0x3C7, (BYTE)i);
+        r = port_in(0x3C9);
+        g = port_in(0x3C9);
+        b = port_in(0x3C9);
+        if (r != pe[i].peRed >> 2 || g != pe[i].peGreen >> 2 || b != pe[i].peBlue >> 2) {
+            if (!bad_port++) say("palette: entry %lu: DAC %02x %02x %02x, want %02x %02x %02x", i, r, g, b,
+                                 pe[i].peRed >> 2, pe[i].peGreen >> 2, pe[i].peBlue >> 2);
+        }
+        if ((m & 0xFFFFFF) != ((DWORD)(pe[i].peRed >> 2) << 16 | (DWORD)(pe[i].peGreen >> 2) << 8 | (pe[i].peBlue >> 2)))
+            bad_mmio6++;
+        if ((m & 0xFFFFFF) != ((DWORD)pe[i].peRed << 16 | (DWORD)pe[i].peGreen << 8 | pe[i].peBlue)) bad_mmio8++;
+        if (i == 1 || i == 200) say("palette: entry %lu mirror %08lx (set %02x %02x %02x)", i, m, pe[i].peRed,
+                                    pe[i].peGreen, pe[i].peBlue);
+    }
+    wsprintfA(what, "palette: 256 entries in the DAC: %lu wrong by ports; mirror as 6-bit %lu wrong, as 8-bit %lu wrong",
+              bad_port, bad_mmio6, bad_mmio8);
+    check(bad_port == 0, what, 0);
+    for (i = 0; i < 64; i++) {
+        pe2[i].peRed = (BYTE)(i * 4);
+        pe2[i].peGreen = 0x80;
+        pe2[i].peBlue = (BYTE)(255 - i * 4);
+        pe2[i].peFlags = 0;
+    }
+    hr = IDirectDrawPalette_SetEntries(pal, 0, 100, 64, pe2);
+    Sleep(20);
+    bad_port = 0;
+    for (i = 0; i < 64; i++) {
+        BYTE r, g, b;
+        port_out(0x3C7, (BYTE)(100 + i));
+        r = port_in(0x3C9);
+        g = port_in(0x3C9);
+        b = port_in(0x3C9);
+        if (r != pe2[i].peRed >> 2 || g != pe2[i].peGreen >> 2 || b != pe2[i].peBlue >> 2) bad_port++;
+    }
+    wsprintfA(what, "palette: SetEntries 100..163: %lu wrong", bad_port);
+    check(SUCCEEDED(hr) && bad_port == 0, what, hr);
+    t0 = GetTickCount();
+    for (i = 0; i < 100; i++) {
+        pe[0].peRed = (BYTE)i;
+        IDirectDrawPalette_SetEntries(pal, 0, 0, 256, pe);
+    }
+    ms = GetTickCount() - t0;
+    say("palette: 100 x SetEntries of 256 entries: %lu ms", ms);
+    IDirectDrawSurface_SetPalette(prim, NULL);
+    IDirectDrawPalette_Release(pal);
+}
+
 static DWORD surf_ptr(LPDIRECTDRAWSURFACE s)
 {
     DDSURFACEDESC sd;
@@ -1177,6 +1273,7 @@ static void test_modes(LPDIRECTDRAW dd, HWND wnd)
         } else {
             check(FALSE, "modes: create a surface in the primary's format", hr);
         }
+        if (depths[i] == 8) test_palette(dd, prim);
         IDirectDrawSurface_Release(prim);
         test_primary_source(dd);
         test_bltcheck(dd);
@@ -1201,6 +1298,7 @@ void __stdcall start(void)
     BOOL desktop_only = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 7, "desktop") == 0;
     BOOL fliptrace = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 9, "fliptrace") == 0;
     BOOL flip3_ = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "flip3") == 0;
+    BOOL palonly = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 3, "pal") == 0;
 
     ZeroMemory(&wc, sizeof wc);
     wc.lpfnWndProc = wndproc;
@@ -1233,6 +1331,24 @@ void __stdcall start(void)
     }
     if (flip3_) {
         flip3(dd, wnd);
+        goto out;
+    }
+    if (palonly) {
+        LPDIRECTDRAWSURFACE prim = NULL;
+        DDSURFACEDESC psd;
+        IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+        IDirectDraw_SetDisplayMode(dd, 640, 480, 8);
+        settle(wnd, TRUE);
+        ZeroMemory(&psd, sizeof psd);
+        psd.dwSize = sizeof psd;
+        psd.dwFlags = DDSD_CAPS;
+        psd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+        if (SUCCEEDED(IDirectDraw_CreateSurface(dd, &psd, &prim, NULL))) {
+            test_palette(dd, prim);
+            IDirectDrawSurface_Release(prim);
+        }
+        IDirectDraw_RestoreDisplayMode(dd);
+        IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
         goto out;
     }
     test_primary(dd);

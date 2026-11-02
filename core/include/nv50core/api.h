@@ -62,6 +62,7 @@ enum nv50_ioctl {
     NV50_IOCTL_MODE_SET      = 0x0041,
     NV50_IOCTL_SCANOUT_BASE  = 0x0042,
     NV50_IOCTL_SCANOUT_STATUS = 0x0043,
+    NV50_IOCTL_PALETTE_SET   = 0x0044,
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
@@ -256,6 +257,15 @@ struct nv50_mode_set_out {
 struct nv50_scanout_base_in {
     u32 vram_offset;
     u32 wait_vblank;
+};
+
+/* PALETTE_SET: DAC entries first .. first + count - 1 (first + count <=
+ * 256), each 0x00RRGGBB with 8 bits per colour; the DAC of the VBE modes
+ * keeps the top 6. */
+struct nv50_palette_set_in {
+    u32 first;
+    u32 count;
+    u32 rgb[256];
 };
 
 /* SCANOUT_STATUS: where the head showing the desktop is in its frame. */

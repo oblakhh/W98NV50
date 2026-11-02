@@ -152,11 +152,13 @@ DWORD WINAPI DriverInit(DWORD context)
                      DDHAL_SURFCB32_GETBLTSTATUS | DDHAL_SURFCB32_FLIP | DDHAL_SURFCB32_GETFLIPSTATUS;
     a->scb.Flip = Flip32;
     a->scb.GetFlipStatus = GetFlipStatus32;
+
     a->scb.DestroySurface = DestroySurface32;
     a->scb.Lock = Lock32;
     a->scb.Blt = Blt32;
     a->scb.GetBltStatus = GetBltStatus32;
     a->pcb.dwSize = sizeof a->pcb;
+
     a->ecb.dwSize = sizeof a->ecb;
     fill_modes(a);
 
@@ -193,6 +195,11 @@ DWORD WINAPI DriverInit(DWORD context)
     }
     hi->ddCaps.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_FLIP;
     hi->ddCaps.dwCaps |= DDCAPS_READSCANLINE;
+    /* Palettes: none of the HAL's palette callbacks (CreatePalette,
+     * SetPalette, SetEntries), with or without DDCAPS_PALETTE and
+     * DDSCAPS_PALETTE, was ever called for the primary's palette (ddtest
+     * 2026-11-02): DDRAW16 hands it to nv50.drv's SetPalette, which is
+     * where the DAC is made fast (drv16/palette.c). */
     hi->ddCaps.dwCaps2 = DDCAPS2_WIDESURFACES;         /* the 2D engine takes up to 8192 wide */
     hi->ddCaps.dwVidMemTotal = vid_total();
     hi->ddCaps.dwVidMemFree = vid_total() - vid_used;

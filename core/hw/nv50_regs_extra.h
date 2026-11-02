@@ -82,4 +82,12 @@
 #define NV_PDISPLAY_HEAD_TOTAL(h)        (0x00610af8 + (h) * 0x540)
 #define NV_PDISPLAY_HEAD_SYNC_END(h)     (0x00610b00 + (h) * 0x540)
 
+/* PDISPLAY.VGA.PAL: the VGA DAC, one dword per entry at 0x619800 +
+ * entry * 4 (rnndb display/g80_pdisplay.xml: array PAL at +0x1800 of
+ * VGA, stride 4, reg8 B, G, R). VERIFIED on the GTS 250 (2026-11-02,
+ * ddtest palette): after the DAC was loaded through ports 3C8/3C9 the
+ * mirror held the same 6-bit values, B in bits 7:0, G in 15:8, R in
+ * 23:16, bits 31:24 zero. */
+#define NV_PDISPLAY_VGA_PAL(i)           (0x00619800 + (i) * 4)
+
 #endif /* NV50_REGS_EXTRA_H */

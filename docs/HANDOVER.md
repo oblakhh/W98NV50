@@ -10,40 +10,40 @@ exists, what has never touched the card, and what to do in which order.
 statement in the code and docs is "from source, unverified on hardware"
 until a line in `docs/hw/STATUS.md` says otherwise.
 
-## 0. Current state (2026-11-01, update this first)
+## 0. Current state (2026-11-02, update this first)
 
-Phases 0 and 1 passed (`docs/hw/STATUS.md`); phase 2 is under way on the
-`p0-hw-bringup` branch (not merged).
+Phases 0, 1 and 2 passed (`docs/hw/STATUS.md`); phase 3 (DirectDraw HAL)
+is under way on the `p0-hw-bringup` branch (not merged, not pushed).
 
-- **Done in phase 2:** VM tooling (debug port, boot log, guest files and
-  registry, snapshot `p2-base`); vmdisp9x's vesamini failure explained (an
-  Open Watcom 2.0 NE fixup, not the card; `tools/gen/check_ne.py` guards
-  our build); our own `nv50core.vxd` (V1: loads, maps the card, GET_INFO;
-  V2: engines, channels, BOs, fences); **first milestone reached: our 2D
-  fills and blit on the VBEMP desktop** (`tools/win98/nvblit`).
-- **nv50.drv runs an accelerated desktop** (D1-D3 done, D4 under way) on
-  our VxD (loaded at boot as the minivdd, PM API id 0x4E35): VBE through
-  DPMI, its own GDI channel (accel.c, pushbuf/pb.c linked 16-bit). On the
-  GPU, asynchronously, with REF_CNT fences: every BitBlt ROP3 with the
-  screen or no source, every brush but transparent hatches, pure fills of
-  12288 pixels and more (smaller ones are faster on the CPU),
-  SaveScreenBitmap through off-screen VRAM. The VxD maps BAR1
-  write-combining through PAT (MTRR.VXD refuses on AMD), so the CPU path
-  (text, small fills, memory->screen) is 10-29x faster than uncached, and
-  takes the card's IRQ through VPICD, so PGRAPH traps are decoded and
-  acknowledged when they happen. Checked by `tools/win98/gdibench`
-  (README there): `check` and `matrix` show 0 pixels off against the DIB
-  engine in all 15 modes (640x480..1600x1200 at 8/16/32 bpp); DOS box
-  round trips with the mouse moving pass. Dev loop without reinstalling:
-  SETUP.md "Dev loop". Snapshot `nv50-d1` predates all of D2-D4.
-- **Next:** the Phase 2 gate (owner sign-off, STATUS.md): a 60-minute
-  `gdibench soak` with the mouse moving ran clean (2.9 million operations,
-  59 checks, 5 mode switches); a longer unattended soak is one command. Open: the windowed DOS box shows stale text
-  after full screen (also in D1): our VxD registers no mini-VDD functions
-  with VDD (vmdisp9x's vxd_vdd.c registers REGISTER_DISPLAY_DRIVER,
-  GET_CHIP_ID, CHECK_SCREEN_SWITCH_OK, the VESA save/restore calls...);
-  the BAR3 VBE-alias question (docs/hw/questions.md). Pitfalls of 16-bit
-  code that drives the GPU, interrupt time included: docs/toolchain.md.
+- **Phase 2** (signed off 2026-11-02): nv50.drv + nv50core.vxd give an
+  accelerated, pixel-exact desktop in all 15 VBE modes (gdibench).
+- **Phase 3, H0-H4 done** (`hal32/README.md`, every step's checks in
+  `tools/win98/ddtest`, 171 checks, 0 failures):
+  - H0: the DCICOMMAND hand-off; nv50hal.dll (MinGW, shared arena,
+    sections shared) builds DDHALINFO in a block nv50.drv shares.
+  - H1: offscreen surfaces are VRAM buffer objects; nv50.drv tells
+    DirectDraw about mode changes with SetInfo(reset).
+  - H2: Blt on the 2D engine on DirectDraw's own channel: fills, copies,
+    clip lists, source colour keys, stretching; every case compared with
+    DirectDraw's emulation.
+  - H3: flip chains in the VBE window, flips by moving the VGA CRTC start
+    address (found with tools/win98/dispprobe), vertical blank and scan
+    line from the head's line counter (new ioctls SCANOUT_BASE/STATUS).
+  - H4: 8-bit palettes; nv50.drv loads the DAC through the VxD
+    (PALETTE_SET), 19x faster than the ports.
+  - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
+    findings: STATUS.md entries of 2026-11-02.
+- **Next:** H5, the phase 3 exit (DESIGN.md): the DX7 SDK DirectDraw
+  samples of `tests/sdk/README.md` and one DirectDraw game. Both need
+  the owner (the SDK samples and a game are not in the repository).
+  Meanwhile: the windowed DOS box still shows stale text after full
+  screen (no mini-VDD functions registered with VDD); native modesetting
+  (1920x1200, hardware cursor) is the parallel track.
+- **Dev loop:** drivers through the transfer disk and a guest restart
+  (SETUP.md "Dev loop"); test tools without a restart on an ISO in the
+  guest's CD drive (`xorriso -as mkisofs -J -o x.iso dir`, then
+  `vmctl.py hmp change ide1-cd0 x.iso`; the guest sees it as E:). The
+  SMB share needs Samba on the host (not installed).
 - **Upstream bugs** we find go to `issues/` (gitignored) for the owner.
 
 Sections 1-6 below describe the state at the original handover and the

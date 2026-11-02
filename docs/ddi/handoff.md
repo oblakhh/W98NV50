@@ -108,6 +108,15 @@ DirectDraw's own emulation blits from such surfaces to the primary.
   asynchronously); with the window covering the screen and its messages
   pumped, as a full-screen program does, every mode passed.
 
+## Palettes (2026-11-02, ddtest H4)
+
+The 9x runtime sets the 8-bit primary's palette through DDRAW16 and the
+display driver's SetPalette (DDI ordinal), for CreatePalette,
+SetPalette and SetEntries alike: none of the HAL's palette callbacks
+(DDHAL_CB32_CREATEPALETTE, DDHAL_SURFCB32_SETPALETTE,
+DDHAL_PALCB32_SETENTRIES/DESTROYPALETTE) was called, with or without
+DDCAPS_PALETTE in dwCaps and DDSCAPS_PALETTE in the surface caps.
+
 ## Flip chains (2026-11-02, ddtest H3, nv50hal logging every Flip,
 ## GetFlipStatus, FlipToGDISurface and DestroySurface)
 

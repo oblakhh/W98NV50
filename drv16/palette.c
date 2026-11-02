@@ -37,10 +37,25 @@ THE SOFTWARE.
 
 #pragma code_seg( _TEXT )
 
-/* Load the VGA DAC with values from color table. */
+/* Load the VGA DAC with values from color table: through nv50core.vxd
+ * (PALETTE_SET, the display engine's mirror of the DAC) in one call. The
+ * DAC ports are trapped in the system VM: 768 OUTs made a 256-entry
+ * palette cost 8.4 ms (ddtest, 2026-11-02), too slow for DirectDraw
+ * palette animation, which ends here (DDRAW16 calls SetPalette). The
+ * ports stay the fallback until the VxD is there. */
+static struct nv50_palette_set_in pal_in;
 static void SetRAMDAC( UINT bStart, UINT bCount, RGBQUAD FAR *lpPal )
 {
     UINT i;
+    if( bStart < 256 && bCount <= 256 - bStart ) {
+        pal_in.first = bStart;
+        pal_in.count = bCount;
+        for( i = 0; i < bCount; i++ )
+            pal_in.rgb[i] = (DWORD)lpPal[bStart + i].rgbRed << 16 | (DWORD)lpPal[bStart + i].rgbGreen << 8 |
+                            lpPal[bStart + i].rgbBlue;
+        if( nvvxd_call( NV50_IOCTL_PALETTE_SET, &pal_in, NULL ) == 0 )
+            return;
+    }
     outp( VGA_DAC_W_INDEX, bStart );
     for( i = 0; i < bCount; i++ ) {
         outp( VGA_DAC_DATA, lpPal[bStart + i].rgbRed >> 2 );

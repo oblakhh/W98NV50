@@ -665,6 +665,16 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   other byte too closely. With a read of each byte after its write (the
   read makes the posted write land) 0 of 20 were wrong and the retry the
   core then does was never needed (nothing on COM1).
+- 2026-11-02, **Phase 3 H4: 8-bit palettes.** A DirectDraw palette on
+  the 8-bit primary reaches the DAC through DDRAW16 and nv50.drv's
+  SetPalette, not through the HAL's palette callbacks (never called, with
+  or without DDCAPS_PALETTE/DDSCAPS_PALETTE and a CreatePalette
+  callback). Through the DAC ports a 256-entry SetEntries took 8.4 ms
+  (768 trapped OUTs in the system VM); nv50.drv now loads the DAC through
+  nv50core.vxd (PALETTE_SET, one call writing the display engine's DAC
+  mirror at 0x619800): 0.45 ms. `ddtest` at 640x480x8: all 256 entries
+  and a 64-entry update read back right through the ports (so the mirror
+  is the DAC the display uses); full run 171 checks, 0 failures.
 - 2026-11-02, **Phase 3 H3: flips and vertical blank.** nv50hal puts
   flip chains in the VBE window (front at 0, back buffers 64 KB-aligned
   after it) and flips by moving the CRTC start (SCANOUT_BASE); flips

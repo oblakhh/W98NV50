@@ -70,6 +70,17 @@ int main(void)
     CHECK_EQ(st.head, 1);
     CHECK_EQ(st.line, 0x42);
 
+    /* palette: 6-bit B/G/R into the mirror, the top byte kept */
+    {
+        u32 rgb[2] = { 0x00ff8040u, 0x00030201u };
+        fake_set_reg(NV_PDISPLAY_VGA_PAL(7), 0x5a000000u);
+        CHECK(nv50_palette_set(&c, 7, 2, rgb) == NV50_OK);
+        CHECK_EQ(fake_reg(NV_PDISPLAY_VGA_PAL(7)), 0x5a3f2010u);
+        CHECK_EQ(fake_reg(NV_PDISPLAY_VGA_PAL(8)), 0x00000000u);
+        CHECK(nv50_palette_set(&c, 255, 2, rgb) == NV50_ERR_INVAL);
+        CHECK(nv50_palette_set(&c, 255, 1, rgb) == NV50_OK);
+    }
+
     if (fails) return 1;
     printf("test_scanout: ok\n");
     return 0;
