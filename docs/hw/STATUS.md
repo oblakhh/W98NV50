@@ -399,4 +399,25 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   operations): destination not the screen 813, memory->screen SRCCOPY
   162, other ROPs 151 (0x5A PATINVERT 110, 0x88 16, 0xBB 13, 0x66 8, 0xB8
   4), patterned brushes 8; 150 ExtTextOut calls on the screen.
+- 2026-11-02, **D3: any ROP3 and any brush on the GPU, checked pixel for
+  pixel against the DIB engine.** `gdibench check` (25 cases: BLACKNESS,
+  WHITENESS, DSTINVERT, PATCOPY/PATINVERT with solid, hatched, mono-bitmap
+  and colour-bitmap brushes, brush origins 3,5 and 1,6, 1x1 and 1x60
+  rectangles, overlapping screen-to-screen SRCCOPY both ways, SRCINVERT,
+  SRCAND, SRCPAINT, NOTSRCCOPY, MERGEPAINT, MERGECOPY and 0xB8074A with
+  solid and colour patterns): 24 cases drawn by the GPU and **0 pixels
+  different from the DIB engine at 8, 16 and 32 bpp** (1024x768). The 25th,
+  a hatched brush on a transparent background, stays in software by
+  design. What the hardware and the DIB engine do, as confirmed by that:
+  the 2D engine's ROP register (OPERATION_ROP) takes Windows ROP3 codes
+  as they are, also on 8 bpp palette indices (R8_UNORM); the DIB engine
+  realises brushes with the brush origin already applied and rows
+  top-down, so PATTERN_OFFSET stays 0; dp*BrushMono rows are 4 bytes,
+  most significant bit leftmost (PATTERN_BITMAP_FORMAT CGA6); for a brush
+  from a 1 bpp bitmap, 0 bits take the DC's text colour and 1 bits the
+  background colour; the colour cells dp*BrushBits load into
+  PATTERN_X8R8G8B8 / R5G6B5 / Y8 unchanged. dp*BrushBpp is a format code:
+  32 and 8 in those modes, **20 in the 5-6-5 16 bpp mode** (flags then
+  0x81, COLORSOLID plus a bit 0x80 the DDK does not name). gdibench at
+  32 bpp: PATINVERT 256x256 87.8 ms -> 169 us (x519).
 

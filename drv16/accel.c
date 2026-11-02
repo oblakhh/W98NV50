@@ -52,6 +52,7 @@ static gpu_addr fb_gpu;
 static BOOL ready, broken;
 static u32 last_seq;
 static DWORD n_slow;                    /* waits that needed the core */
+static u32 st_op, st_rop;               /* 2D OPERATION/ROP as last emitted */
 
 /* The last operation handed to the GPU, for the hang report. */
 static char last_kind = '-';
@@ -174,6 +175,8 @@ BOOL accel_init(void)
     gdi.wait = ring_wait;
     gdi.submit = NULL;                  /* direct: IB_PUT in the control page */
     if (pb_nv50_hwctx(&gdi) || !kick()) return FALSE;
+    st_op = NV50_2D_OPERATION_SRCCOPY;  /* as hwctx leaves it */
+    st_rop = 0x100;                     /* not set yet */
     accel_sync();
     if (broken) return FALSE;
     ready = TRUE;
@@ -187,6 +190,87 @@ static BOOL depth_ok(void)
     return wBpp == 8 || wBpp == 16 || wBpp == 32;
 }
 
+/* Emits OPERATION/ROP when they differ from what the 2D object has; the
+ * caller has reserved PB_NV50_2D_OPERATION_WORDS. */
+static void set_op(u32 op, u32 rop)
+{
+    if (op == st_op && (op != NV50_2D_OPERATION_ROP || rop == st_rop)) return;
+    pb_nv50_2d_operation(&gdi, op, rop);
+    st_op = op;
+    st_rop = op == NV50_2D_OPERATION_ROP ? rop : 0x100;
+}
+
+/* A brush as the 2D engine's pattern. */
+struct pat {
+    BYTE kind;                          /* PAT_NONE, PAT_MONO, PAT_COLOR */
+    BOOL solid;                         /* one colour: color */
+    DWORD color, c0, c1, lo, hi;        /* mono: colours for 0 and 1 bits, the 64 bits */
+    const u32 FAR *cells;               /* colour: the 8x8 cells in the mode's format */
+};
+#define PAT_NONE  0
+#define PAT_MONO  1
+#define PAT_COLOR 2
+
+static u32 pattern_color_format(void)
+{
+    switch (wBpp) {
+    case 8:  return NV50_2D_PATTERN_COLOR_FORMAT_X16A8Y8;
+    case 16: return NV50_2D_PATTERN_COLOR_FORMAT_A16R5G6B5;
+    default: return NV50_2D_PATTERN_COLOR_FORMAT_A8R8G8B8;
+    }
+}
+
+static u32 pattern_words(const struct pat FAR *pt)
+{
+    return pt->kind == PAT_MONO ? PB_NV50_2D_PATTERN_MONO_WORDS :
+           pt->kind == PAT_COLOR ? PB_NV50_2D_PATTERN_COLOR_WORDS : 0;
+}
+
+static void emit_pattern(const struct pat FAR *pt)
+{
+    if (pt->kind == PAT_MONO) {
+        u32 a = wBpp == 32 ? 0xFF000000ul : 0;
+        pb_nv50_2d_pattern_mono(&gdi, 0, 0, pattern_color_format(), pt->c0 | a, pt->c1 | a, pt->lo, pt->hi);
+    } else if (pt->kind == PAT_COLOR) {
+        pb_nv50_2d_pattern_color(&gdi, 0, 0, wBpp, pt->cells);
+    }
+}
+
+/* [x0, x1) x [y0, y1) with a raster operation that has no source operand. */
+static BOOL accel_rop_fill(WORD x0, WORD y0, WORD x1, WORD y1, BYTE rop, const struct pat FAR *pt)
+{
+    u32 fmt = surface_format();
+    if (!pb_space(&gdi, PB_NV50_2D_OPERATION_WORDS + pattern_words(pt) + PB_NV50_2D_SURFACE_WORDS +
+                        PB_NV50_2D_FILL_WORDS)) {
+        give_up("no ring space for a ROP fill");
+        return FALSE;
+    }
+    set_op(NV50_2D_OPERATION_ROP, rop);
+    emit_pattern(pt);
+    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_fill(&gdi, fmt, 0, x0, y0, x1, y1);
+    last_kind = 'R'; last_a = x0; last_b = y0; last_c = x1; last_d = y1; last_e = rop; last_f = pt->kind;
+    return kick();
+}
+
+/* Screen to screen with a raster operation (source, pattern, destination). */
+static BOOL accel_rop_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h, BYTE rop, const struct pat FAR *pt)
+{
+    u32 fmt = surface_format();
+    if (!pb_space(&gdi, PB_NV50_2D_OPERATION_WORDS + pattern_words(pt) + 2 * PB_NV50_2D_SURFACE_WORDS +
+                        PB_NV50_2D_BLIT_WORDS)) {
+        give_up("no ring space for a ROP copy");
+        return FALSE;
+    }
+    set_op(NV50_2D_OPERATION_ROP, rop);
+    emit_pattern(pt);
+    pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
+    pb_nv50_2d_blit(&gdi, dx, dy, w, h, sx, sy);
+    last_kind = 'X'; last_a = dx; last_b = dy; last_c = w; last_d = h; last_e = rop; last_f = pt->kind;
+    return kick();
+}
+
 /* Solid fill of [x0, x1) x [y0, y1) on the visible screen; color in the
  * mode's pixel format (the DIB engine's physical colour). */
 BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color)
@@ -194,10 +278,11 @@ BOOL accel_fill(WORD x0, WORD y0, WORD x1, WORD y1, DWORD color)
     u32 fmt;
     if (!ready || !depth_ok() || x0 >= x1 || y0 >= y1) return FALSE;
     fmt = surface_format();
-    if (!pb_space(&gdi, PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_FILL_WORDS)) {
+    if (!pb_space(&gdi, PB_NV50_2D_OPERATION_WORDS + PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_FILL_WORDS)) {
         give_up("no ring space for a fill");
         return FALSE;
     }
+    set_op(NV50_2D_OPERATION_SRCCOPY, 0);
     pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
     pb_nv50_2d_fill(&gdi, fmt, color, x0, y0, x1, y1);
     last_kind = 'F'; last_a = x0; last_b = y0; last_c = x1; last_d = y1;
@@ -212,10 +297,11 @@ BOOL accel_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h)
     u32 fmt;
     if (!ready || !depth_ok() || !w || !h) return FALSE;
     fmt = surface_format();
-    if (!pb_space(&gdi, 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS)) {
+    if (!pb_space(&gdi, PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS)) {
         give_up("no ring space for a copy");
         return FALSE;
     }
+    set_op(NV50_2D_OPERATION_SRCCOPY, 0);
     pb_nv50_2d_surface(&gdi, 0, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
     pb_nv50_2d_surface(&gdi, 1, fb_gpu, wScreenPitchBytes, wScreenX, wScreenY, fmt);
     pb_nv50_2d_blit(&gdi, dx, dy, w, h, sx, sy);
@@ -291,7 +377,7 @@ static DWORD n_fill, n_copy, n_soft;   /* counts for the debug log */
 
 /* Why a BitBlt went to the DIB engine, for choosing what to accelerate
  * next (drv16/README.md D3); logged with the GPU counts. */
-enum { WHY_OFF, WHY_DST_MEM, WHY_BOUNDS, WHY_ROP, WHY_BRUSH, WHY_SRC_MEM, WHY_GPU, WHY_N };
+enum { WHY_OFF, WHY_DST_MEM, WHY_BOUNDS, WHY_BRUSH, WHY_SRC_MEM, WHY_GPU, WHY_N };
 static DWORD why[WHY_N];
 #define ROP_SLOTS 6
 static BYTE  rop_id[ROP_SLOTS];
@@ -343,8 +429,8 @@ static void log_counts(void)
                "src in memory %lu (same depth %lu, 1 bpp %lu, other %lu), GPU failed %lu\n",
                why[WHY_OFF], why[WHY_DST_MEM], why[WHY_BOUNDS], why[WHY_BRUSH], why[WHY_SRC_MEM],
                src_same, src_mono, src_other, why[WHY_GPU]);
-    dbg_printf("accel:   rops %lu: %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu other %lu; "
-               "ExtTextOut on screen %lu (opaque %lu)\n", why[WHY_ROP],
+    dbg_printf("accel:   memory-source rops: %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu %02x:%lu other %lu; "
+               "ExtTextOut on screen %lu (opaque %lu)\n",
                rop_id[0], rop_n[0], rop_id[1], rop_n[1], rop_id[2], rop_n[2], rop_id[3], rop_n[3],
                rop_id[4], rop_n[4], rop_id[5], rop_n[5], rop_other, n_text, n_text_opaque);
 }
@@ -355,43 +441,85 @@ static BOOL on_screen(LPDIBENGINE d)
            d->deBitsSelector == ScreenSelector && d->deBitsOffset == 0;
 }
 
-/* The colour of a solid brush as the DIB engine realised it: style
- * BS_SOLID, one colour (COLORSOLID), the mode's depth; the first pixel
- * of the colour pattern (all 64 are the same). */
-static BOOL solid_brush(LPBRUSH b, DWORD FAR *color)  /* far: &local is SS-relative (-zu) */
+/* The brush as a pattern, from what DIB_RealizeObject left (dibeng16.h):
+ * - solid (BS_SOLID, COLORSOLID): one colour, the first cell of the colour
+ *   pattern;
+ * - from a 1 bpp bitmap (PATTERNMONO): the mono bits, coloured at draw time
+ *   from the DC: 0 bits in the text colour, 1 bits in the background
+ *   colour (Windows' rule for mono to colour);
+ * - anything else (hatched with an opaque background, dithered, colour
+ *   bitmaps): the colour pattern.
+ * Hatched brushes on a transparent background leave pixels alone, which a
+ * pattern cannot express: FALSE, the DIB engine draws it. Rows top-down,
+ * the brush origin already applied by the realisation (checked by
+ * tools/win98/gdibench check). */
+static BOOL brush_pattern(LPBRUSH b, LPDRAWMODE dm, struct pat FAR *pt)
 {
-    const DIB_Brush8 FAR *b8 = (const DIB_Brush8 FAR *)b;
-    if (!b8 || b8->dp8BrushStyle != BS_SOLID || !(b8->dp8BrushFlags & COLORSOLID) ||
-        b8->dp8BrushBpp != wBpp)
-        return FALSE;
-    switch (wBpp) {
-    case 8:  *color = ((const DIB_Brush8 FAR *)b)->dp8BrushBits[0]; return TRUE;
-    case 16: *color = *(const WORD FAR *)((const DIB_Brush16 FAR *)b)->dp16BrushBits; return TRUE;
-    case 32: *color = *(const DWORD FAR *)((const DIB_Brush32 FAR *)b)->dp32BrushBits; return TRUE;
+    const DIB_Brush8 FAR *h = (const DIB_Brush8 FAR *)b;
+    const BYTE FAR *bits;
+    int y;
+    static int logged;
+    /* dp*BrushBpp is a format code ("Brush Bits per pixel format", DDK
+     * dibeng.h): 8 and 32 in those modes, but 20 (0x14) in the 5-6-5 16 bpp
+     * mode (seen 2026-11-02, flags then 0x81: COLORSOLID plus 0x80, which
+     * the DDK does not name). */
+    BOOL fmt_ok = h && (h->dp8BrushBpp == wBpp || (wBpp == 16 && h->dp8BrushBpp == 20));
+    if (h && !fmt_ok && logged < 6) {
+        logged++;
+        dbg_printf("accel: brush not used: flags %x format %u style %u (mode %u bpp)\n", h->dp8BrushFlags,
+                   h->dp8BrushBpp, h->dp8BrushStyle, wBpp);
     }
-    return FALSE;
+    if (!fmt_ok) return FALSE;
+    if (h->dp8BrushStyle == BS_NULL) return FALSE;
+    switch (wBpp) {
+    case 8:  bits = ((const DIB_Brush8 FAR *)b)->dp8BrushBits; break;
+    case 16: bits = ((const DIB_Brush16 FAR *)b)->dp16BrushBits; break;
+    default: bits = ((const DIB_Brush32 FAR *)b)->dp32BrushBits; break;
+    }
+    pt->solid = FALSE;
+    if (h->dp8BrushStyle == BS_SOLID && (h->dp8BrushFlags & COLORSOLID)) {
+        pt->color = wBpp == 8 ? bits[0] : wBpp == 16 ? *(const WORD FAR *)bits : *(const DWORD FAR *)bits;
+        pt->kind = PAT_MONO;
+        pt->solid = TRUE;
+        pt->c0 = pt->c1 = pix(pt->color);
+        pt->lo = pt->hi = 0;
+        return TRUE;
+    }
+    if (h->dp8BrushFlags & PATTERNMONO) {
+        if (!dm) return FALSE;
+        pt->kind = PAT_MONO;
+        pt->c0 = pix(dm->TextColor);
+        pt->c1 = pix(dm->bkColor);
+        pt->lo = pt->hi = 0;
+        for (y = 0; y < 4; y++) {
+            pt->lo |= (DWORD)h->dp8BrushMono[y * 4] << (8 * y);
+            pt->hi |= (DWORD)h->dp8BrushMono[(y + 4) * 4] << (8 * y);
+        }
+        return TRUE;
+    }
+    if (h->dp8BrushStyle == BS_HATCHED && (!dm || dm->bkMode == TRANSPARENT)) return FALSE;
+    pt->kind = PAT_COLOR;
+    pt->cells = (const u32 FAR *)bits;
+    return TRUE;
 }
 
 BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, WORD sy,
-                  WORD w, WORD h, DWORD rop3, LPBRUSH brush)
+                  WORD w, WORD h, DWORD rop3, LPBRUSH brush, LPDRAWMODE dm)
 {
     BYTE rop = (BYTE)(rop3 >> 16);
-    DWORD color = 0;
+    BOOL use_p = ((rop >> 4) ^ rop) & 0x0F;     /* result depends on the pattern */
+    BOOL use_s = ((rop >> 2) ^ rop) & 0x33;     /* ... on the source */
+    struct pat pt;
     WORD l, t, r, b;
     BOOL ok;
 
     if (!ready || !enabled || !depth_ok()) { why[WHY_OFF]++; goto soft; }
     if (!on_screen(dst)) { why[WHY_DST_MEM]++; goto soft; }
     if (!w || !h || (DWORD)dx + w > wScreenX || (DWORD)dy + h > wScreenY) { why[WHY_BOUNDS]++; goto soft; }
-    switch (rop) {
-    case 0x00: color = 0; break;                    /* BLACKNESS */
-    case 0xFF: color = 0xFFFFFFFFul; break;         /* WHITENESS */
-    case 0xF0:                                      /* PATCOPY */
-        if (!solid_brush(brush, &color)) { why[WHY_BRUSH]++; goto soft; }
-        break;
-    case 0xCC:                                      /* SRCCOPY */
+    if (use_s) {
         if (!on_screen(src)) {
             why[WHY_SRC_MEM]++;
+            note_rop(rop);
             if (!src) src_other++;
             else if (src->deBitsPixel == wBpp) src_same++;
             else if (src->deBitsPixel == 1) src_mono++;
@@ -399,26 +527,32 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
             goto soft;
         }
         if ((DWORD)sx + w > wScreenX || (DWORD)sy + h > wScreenY) { why[WHY_BOUNDS]++; goto soft; }
-        break;
-    default:
-        why[WHY_ROP]++;
-        note_rop(rop);
-        goto soft;
     }
+    pt.kind = PAT_NONE;
+    pt.solid = FALSE;
+    if (use_p && !brush_pattern(brush, dm, &pt)) { why[WHY_BRUSH]++; goto soft; }
 
     l = dx; t = dy; r = dx + w - 1; b = dy + h - 1;  /* inclusive, as BeginAccess wants */
-    if (rop == 0xCC) {
+    if (use_s) {
         if (sx < l) l = sx;
         if (sy < t) t = sy;
         if (sx + w - 1 > r) r = sx + w - 1;
         if (sy + h - 1 > b) b = sy + h - 1;
     }
     DIB_BeginAccess((LPPDEVICE)dst, l, t, r, b, CURSOREXCLUDE);
-    if (rop == 0xCC) {
+    if (rop == 0xCC) {                                  /* SRCCOPY */
         ok = accel_copy(dx, dy, sx, sy, w, h);
         n_copy++;
+    } else if (rop == 0x00 || rop == 0xFF || (rop == 0xF0 && pt.solid)) {
+        /* BLACKNESS, WHITENESS, PATCOPY with one colour: a plain fill */
+        ok = accel_fill(dx, dy, dx + w, dy + h,
+                        rop == 0x00 ? 0 : rop == 0xFF ? pix(0xFFFFFFFFul) : pix(pt.color));
+        n_fill++;
+    } else if (use_s) {
+        ok = accel_rop_copy(dx, dy, sx, sy, w, h, rop, &pt);
+        n_copy++;
     } else {
-        ok = accel_fill(dx, dy, dx + w, dy + h, pix(color));
+        ok = accel_rop_fill(dx, dy, dx + w, dy + h, rop, &pt);
         n_fill++;
     }
     accel_sync();

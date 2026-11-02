@@ -83,7 +83,7 @@ BOOL WINAPI __loadds BitBlt( LPDIBENGINE lpDestDev, WORD wDestX, WORD wDestY, LP
                     LPBRUSH lpPBrush, LPDRAWMODE lpDrawMode )
 {
     if( accel_bitblt( lpDestDev, wDestX, wDestY, (LPDIBENGINE)lpSrcDev, wSrcX, wSrcY, wXext, wYext,
-                      dwRop3, lpPBrush ) )
+                      dwRop3, lpPBrush, lpDrawMode ) )
         return( TRUE );
     return( DIB_BitBlt( lpDestDev, wDestX, wDestY, lpSrcDev, wSrcX, wSrcY, wXext, wYext, dwRop3, lpPBrush, lpDrawMode ) );
 }

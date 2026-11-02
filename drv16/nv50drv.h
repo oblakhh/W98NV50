@@ -61,7 +61,7 @@ BOOL accel_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h); /* screen t
 BOOL accel_selftest(void);              /* fill + overlapping copies, read back; FALSE switches accel off */
 /* GDI BitBlt; TRUE = the GPU drew it, FALSE = hand it to DIB_BitBlt. */
 BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, WORD sy,
-                  WORD w, WORD h, DWORD rop3, LPBRUSH brush);
+                  WORD w, WORD h, DWORD rop3, LPBRUSH brush, LPDRAWMODE dm);
 void accel_note_text(LPDIBENGINE dst, BOOL opaque);  /* ExtTextOut statistics */
 BOOL accel_enable(WORD on);             /* 0 off, 1 on, 0xFFFF ask; returns the previous setting */
 /* Private escape: input one WORD as for accel_enable; returns 1 + the

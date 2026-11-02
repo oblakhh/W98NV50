@@ -87,3 +87,45 @@ void pb_nv50_2d_blit(struct pb *p, u32 dx, u32 dy, u32 w, u32 h, u32 sx, u32 sy)
     pb_push(p, 0);
     pb_push(p, sy);
 }
+
+void pb_nv50_2d_operation(struct pb *p, u32 operation, u32 rop3)
+{
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_ROP, rop3 & 0xff);
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_OPERATION, operation);
+}
+
+static void pattern_offset_select(struct pb *p, u32 off_x, u32 off_y, u32 select)
+{
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_PATTERN_OFFSET, 2);      /* OFFSET, SELECT */
+    pb_push(p, ((off_x << NV50_2D_PATTERN_OFFSET_X__SHIFT) & NV50_2D_PATTERN_OFFSET_X__MASK) |
+               ((off_y << NV50_2D_PATTERN_OFFSET_Y__SHIFT) & NV50_2D_PATTERN_OFFSET_Y__MASK));
+    pb_push(p, select);
+}
+
+void pb_nv50_2d_pattern_mono(struct pb *p, u32 off_x, u32 off_y, u32 color_format,
+                             u32 c0, u32 c1, u32 bits_lo, u32 bits_hi)
+{
+    pattern_offset_select(p, off_x, off_y, NV50_2D_PATTERN_SELECT_BITMAP_8X8);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_PATTERN_COLOR_FORMAT, 2);  /* COLOR_FORMAT, BITMAP_FORMAT */
+    pb_push(p, color_format);
+    pb_push(p, NV50_2D_PATTERN_BITMAP_FORMAT_CGA6);
+    pb_begin(p, NV50_SUBCH_2D, NV50_2D_PATTERN_BITMAP_COLOR(0), 4);  /* COLOR[0..1], BITMAP[0..1] */
+    pb_push(p, c0);
+    pb_push(p, c1);
+    pb_push(p, bits_lo);
+    pb_push(p, bits_hi);
+}
+
+void pb_nv50_2d_pattern_color(struct pb *p, u32 off_x, u32 off_y, u32 bpp, const u32 PB_FAR *cells)
+{
+    u32 mthd, n, i;
+    switch (bpp) {
+    case 8:  mthd = NV50_2D_PATTERN_Y8(0);       n = NV50_2D_PATTERN_Y8__LEN; break;
+    case 16: mthd = NV50_2D_PATTERN_R5G6B5(0);   n = NV50_2D_PATTERN_R5G6B5__LEN; break;
+    default: mthd = NV50_2D_PATTERN_X8R8G8B8(0); n = NV50_2D_PATTERN_X8R8G8B8__LEN; break;
+    }
+    pattern_offset_select(p, off_x, off_y, NV50_2D_PATTERN_SELECT_COLOR);
+    pb_begin(p, NV50_SUBCH_2D, mthd, n);
+    for (i = 0; i < n; i++)
+        pb_push(p, cells[i]);
+}

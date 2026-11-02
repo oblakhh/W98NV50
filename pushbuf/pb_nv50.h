@@ -34,4 +34,31 @@ void pb_nv50_2d_fill(struct pb *p, u32 format, u32 color, u32 x0, u32 y0, u32 x1
 #define PB_NV50_2D_BLIT_WORDS 17
 void pb_nv50_2d_blit(struct pb *p, u32 dx, u32 dy, u32 w, u32 h, u32 sx, u32 sy);
 
+/* Raster operation for the fills and blits that follow: rop3 in Windows'
+ * encoding (pattern 0xF0, source 0xCC, destination 0xAA), the ROP register
+ * the 2D engine applies with OPERATION_ROP (nouveau's X driver writes the
+ * same codes, envytools graph/2d/intro.rst). operation is
+ * NV50_2D_OPERATION_SRCCOPY (rop3 ignored) or _ROP. For a fill, the
+ * source is the fill colour. 4 words. */
+#define PB_NV50_2D_OPERATION_WORDS 4
+void pb_nv50_2d_operation(struct pb *p, u32 operation, u32 rop3);
+
+/* 8x8 two-colour pattern: bits in Windows' order (one byte per row, row 0
+ * in the low byte of bits_lo, the most significant bit of each byte is
+ * the leftmost pixel: PATTERN_BITMAP_FORMAT CGA6), c0 for 0 bits, c1 for 1
+ * bits, in color_format (NV50_2D_PATTERN_COLOR_FORMAT_*). The pattern
+ * pixel for destination (x, y) is ((y + off_y) & 7, (x + off_x) & 7)
+ * (PATTERN_OFFSET, envytools graph/2d/pattern.rst). 11 words. */
+#define PB_NV50_2D_PATTERN_MONO_WORDS 11
+void pb_nv50_2d_pattern_mono(struct pb *p, u32 off_x, u32 off_y, u32 color_format,
+                             u32 c0, u32 c1, u32 bits_lo, u32 bits_hi);
+
+/* 8x8 colour pattern in the destination's own pixel format, raster order
+ * (cell y * 8 + x), packed into words as the surface stores it: 64 words
+ * at 32 bpp (X8R8G8B8), 32 at 16 bpp (R5G6B5, the first pixel in the low
+ * half), 16 at 8 bpp (Y8). The DIB engine's realised brush bits have this
+ * layout. Up to PB_NV50_2D_PATTERN_COLOR_WORDS words. */
+#define PB_NV50_2D_PATTERN_COLOR_WORDS 68
+void pb_nv50_2d_pattern_color(struct pb *p, u32 off_x, u32 off_y, u32 bpp, const u32 PB_FAR *cells);
+
 #endif
