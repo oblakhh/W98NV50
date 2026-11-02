@@ -10,7 +10,11 @@
  * after the write. Measured: docs/hw/STATUS.md 2026-11-02.
  *
  * Flip chains live in the VBE window (surface.c): the front buffer at
- * offset 0, where GDI's screen is, the back buffers after it.
+ * offset 0, where GDI's screen is, the back buffers after it. No
+ * FlipToGDISurface callback: with it the runtime skips Flip for the first
+ * flip away from GDI's surface (docs/ddi/handoff.md); without it, it
+ * gets back to GDI's surface with an ordinary Flip, and destroying the
+ * chain puts offset 0 back on screen (flip_reset).
  */
 #include "hal.h"
 
@@ -88,12 +92,19 @@ void flip_wait_for(DWORD cpu)
         ;
 }
 
-/* GDI's screen back on display (FlipToGDISurface, the last chain surface
- * destroyed). */
+/* GDI's screen back on display (the chain destroyed). */
 void flip_reset(void)
 {
     if (scan_base) set_base(0);
     flip_pending = 0;
+}
+
+static DWORD n_calls;            /* callbacks logged for the current chain */
+
+void flip_new_chain(void)
+{
+    n_flips = 0;
+    n_calls = 0;
 }
 
 DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
@@ -101,6 +112,9 @@ DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
     struct nv50_scanout_status_out st;
     SURFREC *targ = surf_of(d->lpSurfTarg->lpGbl), *curr = surf_of(d->lpSurfCurr->lpGbl);
     DWORD t0;
+    if (++n_calls <= 2)
+        hal_log("Flip call %lu of this chain: flags %08lx, to %lx, from %lx, a flip pending: %lu", n_calls, d->dwFlags,
+                targ ? targ->win_off : 0xFFFFFFFF, curr ? curr->win_off : 0xFFFFFFFF, flip_pending);
     if (!targ || !targ->window) {
         hal_log("Flip to a surface outside the VBE window (%08lx)", (DWORD)d->lpSurfTarg->lpGbl->fpVidMem);
         d->ddRVal = DDERR_GENERIC;
@@ -122,9 +136,9 @@ DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
     {
         struct nv50_scanout_status_out rb;
         scan_status(&rb);
-        if (++n_flips <= 4 || rb.base != targ->win_off)
-            hal_log("Flip #%lu to %lx (from %lx, %lu buffers) at line %lu: start reads %lx", n_flips, targ->win_off,
-                    curr ? curr->win_off : 0xFFFFFFFF, blk->halFlipChain, st.line, rb.base);
+        if (rb.base != targ->win_off)
+            hal_log("Flip #%lu to %lx (from %lx, %lu buffers) at line %lu: the start reads %lx", ++n_flips,
+                    targ->win_off, curr ? curr->win_off : 0xFFFFFFFF, blk->halFlipChain, st.line, rb.base);
     }
     flip_pending = 1;
     flip_line = st.line;
@@ -186,9 +200,3 @@ DWORD WINAPI GetScanLine32(LPDDHAL_GETSCANLINEDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
-DWORD WINAPI FlipToGDISurface32(LPDDHAL_FLIPTOGDISURFACEDATA d)
-{
-    flip_reset();
-    d->ddRVal = DD_OK;
-    return DDHAL_DRIVER_HANDLED;
-}

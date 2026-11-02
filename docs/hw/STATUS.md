@@ -665,6 +665,22 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   other byte too closely. With a read of each byte after its write (the
   read makes the posted write land) 0 of 20 were wrong and the retry the
   core then does was never needed (nothing on COM1).
+- 2026-11-02, **Phase 3 H3: flips and vertical blank.** nv50hal puts
+  flip chains in the VBE window (front at 0, back buffers 64 KB-aligned
+  after it) and flips by moving the CRTC start (SCANOUT_BASE); flips
+  count as done when the line counter has wrapped since the write or the
+  write's frame has ended (frame time from the pixel clock, timed with
+  QueryPerformanceCounter). `ddtest`, 0 failures in 167 checks, at
+  640x480x8/16/32: after each of 6 flips the start read back from the
+  VxD is the memory DirectDraw calls the front buffer (double and triple
+  buffering), 120 flips with DDFLIP_WAIT take 2005 ms (59.9 a second,
+  the mode's 60 Hz), 60 WaitForVerticalBlank(BLOCKBEGIN) take 1000 ms,
+  GetScanLine returns 0..479 and DDERR_VERTICALBLANKINPROGRESS 7-9 % of
+  the time (the blank's share of the frame), and releasing the chain
+  puts offset 0 (GDI's screen) back. Two driver bugs found on the way
+  (docs/ddi/handoff.md): GetTickCount's coarse steps made flips "done"
+  inside the frame (78 a second), and a registered FlipToGDISurface
+  callback made the runtime skip Flip for later chains.
 - 2026-11-02, **Phase 3 H2 done.** `ddtest`, one run through
   1024x768x32 and exclusive 640x480x8/16/32: 143 checks, 0 failures.
   On the 2D engine, compared with DirectDraw's emulation: colour fills,

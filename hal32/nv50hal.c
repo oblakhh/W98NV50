@@ -137,13 +137,16 @@ DWORD WINAPI DriverInit(DWORD context)
     chan_init();
 
     a->cb.dwSize = sizeof a->cb;
+    /* No FlipToGDISurface: with it, DirectDraw stops calling Flip for the
+     * first flip away from GDI's surface and reports FlipToGDISurface(0)
+     * instead (seen 2026-11-02, docs/ddi/handoff.md); without it, it flips
+     * back to GDI's surface with an ordinary Flip, as with vmhal9x. */
     a->cb.dwFlags = DDHAL_CB32_CREATESURFACE | DDHAL_CB32_CANCREATESURFACE | DDHAL_CB32_WAITFORVERTICALBLANK |
-                    DDHAL_CB32_GETSCANLINE | DDHAL_CB32_FLIPTOGDISURFACE;
+                    DDHAL_CB32_GETSCANLINE;
     a->cb.CreateSurface = CreateSurface32;
     a->cb.CanCreateSurface = CanCreateSurface32;
     a->cb.WaitForVerticalBlank = WaitForVerticalBlank32;
     a->cb.GetScanLine = GetScanLine32;
-    a->cb.FlipToGDISurface = FlipToGDISurface32;
     a->scb.dwSize = sizeof a->scb;
     a->scb.dwFlags = DDHAL_SURFCB32_DESTROYSURFACE | DDHAL_SURFCB32_LOCK | DDHAL_SURFCB32_BLT |
                      DDHAL_SURFCB32_GETBLTSTATUS | DDHAL_SURFCB32_FLIP | DDHAL_SURFCB32_GETFLIPSTATUS;

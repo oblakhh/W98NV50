@@ -30,7 +30,9 @@ result is in `docs/hw/STATUS.md`.
 Progress: **H0 done 2026-11-02** (`docs/hw/STATUS.md`, sequence in
 `docs/ddi/handoff.md`). **H1 done 2026-11-02** (ddtest, 26 checks).
 **H2 done 2026-11-02** (ddtest, 143 checks: fills, copies, source colour
-keys and stretches on the GPU against DirectDraw's emulation).
+keys and stretches on the GPU against DirectDraw's emulation). **H3**
+flips, vertical blank and scan line work (ddtest, 2026-11-02, 167
+checks); its SDK check (DDEx1-DDEx3) waits for the DX7 SDK samples.
 
 Design decisions taken for H0 (2026-11-02):
 
@@ -113,3 +115,25 @@ Design decisions taken for H2 (2026-11-02):
   clipped, 16-bpp and keyed stretchers differ among themselves by a
   pixel, so there ddtest accepts one source pixel of difference, and it
   checks the GPU against the rule itself (docs/hw/STATUS.md).
+
+Design decisions taken for H3 (2026-11-02):
+
+- The display start in the VBE modes is the VGA CRTC start address
+  (CR0D/CR0C/CR35, found with tools/win98/dispprobe; docs/hw/STATUS.md),
+  written by the core (SCANOUT_BASE) through the display engine's MMIO
+  mirror, CR0C/CR0D as one dword and read back. No VBE call: 4F07 with
+  "wait for retrace" takes 32 ms. Native modesetting (EVO) replaces this
+  on the parallel track.
+- Flip chains live in the VBE window, which is outside the VRAM heap and
+  mapped at fb_gpu for the 2D engine: the front at offset 0 (GDI's
+  screen, which is what DirectDraw's primary is), the back buffers one
+  64 KB-aligned frame apart after it. One chain at a time. While one
+  exists nv50.drv keeps its SaveScreenBitmap copies out of the window
+  (nv50dd.h halFlipChain). The 16 MB window holds two 1600x1200x32
+  buffers (7.4 MB each) or four at 1024x768x32; a chain that does not fit
+  gets DDERR_OUTOFVIDEOMEMORY.
+- Flip: waits for the target's GPU work, never writes during vertical
+  sync, and counts as done once the head has begun a new frame
+  (SCANOUT_STATUS line wrap, or the frame time since the write). Lock
+  and Blt on the buffer that is leaving the screen wait until it has.
+- No FlipToGDISurface callback (docs/ddi/handoff.md).

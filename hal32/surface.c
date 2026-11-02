@@ -177,8 +177,10 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         g->lPitch = (LONG)pitch;
         g->dwReserved1 = k + 1;
         s->ddsCaps.dwCaps |= DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM;
+        hal_log("flip chain surface %lu: caps %08lx, offset %lx", i, s->ddsCaps.dwCaps, off);
     }
     blk->halFlipChain = n;
+    flip_new_chain();
     hal_log("flip chain: %lu buffers of %lu KB in the VBE window, pitch %lu", n, frame >> 10, pitch);
     return DD_OK;
 }
@@ -236,7 +238,21 @@ DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = d->lpDDSurface->lpGbl;
     SURFREC *r = surf_of(g);
-    if (!r) return DDHAL_DRIVER_NOTHANDLED;
+    DWORD caps = d->lpDDSurface->ddsCaps.dwCaps;
+    if (caps & DDSCAPS_FLIP)
+        hal_log("DestroySurface: flip chain member at %lx, caps %08lx, %s", (DWORD)g->fpVidMem, caps,
+                r ? "ours" : "already freed with its chain");
+    if (!r) {
+        /* a chain member whose chain went with an earlier member: the
+         * memory was the VBE window's, nothing is left to free; saying
+         * NOTHANDLED would leave DirectDraw to free it from its heaps */
+        if ((caps & DDSCAPS_FLIP) && (DWORD)g->fpVidMem - blk->fbFlat < blk->fbWindow) {
+            g->dwReserved1 = 0;
+            d->ddRVal = DD_OK;
+            return DDHAL_DRIVER_HANDLED;
+        }
+        return DDHAL_DRIVER_NOTHANDLED;
+    }
     surf_free(r);
     g->fpVidMem = 0;
     g->dwReserved1 = 0;

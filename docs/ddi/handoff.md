@@ -107,3 +107,28 @@ DirectDraw's own emulation blits from such surfaces to the primary.
   region *after* the blit (a mode change makes Explorer repaint
   asynchronously); with the window covering the screen and its messages
   pumped, as a full-screen program does, every mode passed.
+
+## Flip chains (2026-11-02, ddtest H3, nv50hal logging every Flip,
+## GetFlipStatus, FlipToGDISurface and DestroySurface)
+
+- `Flip` reaches the HAL with `dwFlags` 0 even when the application
+  passed DDFLIP_WAIT: the runtime keeps the flag and calls Flip again
+  for as long as the HAL answers DDERR_WASSTILLDRAWING (11 calls while a
+  flip was pending in one case).
+- After the HAL's Flip the runtime moves the memory along the chain
+  (lpSurfCurr's `fpVidMem` becomes the target's, and so on), so a
+  surface's memory changes under its GBL; nv50hal finds chain buffers
+  by address (hal32/surface.c).
+- **FlipToGDISurface changes how the runtime flips.** With the callback
+  registered, the first flip of every chain after the first one in a
+  DirectDraw object (once a chain had been torn down, which calls
+  `FlipToGDISurface(dwToGDI 1)`) came as `FlipToGDISurface(dwToGDI 0)`
+  ("away from GDI's surface") instead of a Flip: the runtime moved its
+  pointers, the HAL was never asked to show the new front, and the
+  display stayed on GDI's screen. vmhal9x does not register the
+  callback; nv50hal no longer does either, and the runtime then uses
+  ordinary Flips to get back to GDI's surface.
+- DestroySurface: when a chain is released, the runtime called
+  DestroySurface for a chain member whose caps no longer had
+  DDSCAPS_FLIP, and not for every member; nv50hal frees the whole chain
+  on the first one and answers DD_OK for members already gone.

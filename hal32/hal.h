@@ -68,10 +68,10 @@ DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);
 BOOL  flip_done(void);
 void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has */
 void  flip_reset(void);                 /* GDI's screen back on display */
+void  flip_new_chain(void);             /* log the next chain's first flips */
 DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d);
 DWORD WINAPI GetFlipStatus32(LPDDHAL_GETFLIPSTATUSDATA d);
 DWORD WINAPI WaitForVerticalBlank32(LPDDHAL_WAITFORVERTICALBLANKDATA d);
 DWORD WINAPI GetScanLine32(LPDDHAL_GETSCANLINEDATA d);
-DWORD WINAPI FlipToGDISurface32(LPDDHAL_FLIPTOGDISURFACEDATA d);
 
 #endif

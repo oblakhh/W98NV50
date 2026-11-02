@@ -1024,6 +1024,56 @@ out:
     check(scan_status(&st) && st.base == 0, what, 0);
 }
 
+/* ddtest flip3: does a pending blit on the back buffer defer the first
+ * flip of a triple-buffered chain? (research, H3) */
+static void flip3(LPDIRECTDRAW dd, HWND wnd)
+{
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    struct nv50_scanout_status_out st;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DDBLTFX fx;
+    HRESULT hr;
+    int k, round;
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    IDirectDraw_SetDisplayMode(dd, 640, 480, 32);
+    settle(wnd, TRUE);
+    vxd_open();
+    for (round = 0; round < 4; round++) {
+        BOOL wait_blt = round & 1, do_blt = round < 2 || round == 3;
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+        sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+        sd.dwBackBufferCount = 2;
+        if (FAILED(hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) break;
+        caps.dwCaps = DDSCAPS_BACKBUFFER;
+        IDirectDrawSurface_GetAttachedSurface(front, &caps, &back);
+        if (do_blt) {
+            ZeroMemory(&fx, sizeof fx);
+            fx.dwSize = sizeof fx;
+            fx.dwFillColor = 0x123456;
+            IDirectDrawSurface_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        }
+        if (wait_blt)
+            for (k = 0; k < 1000 && IDirectDrawSurface_GetBltStatus(back, DDGBS_ISBLTDONE) != DD_OK; k++)
+                Sleep(1);
+        hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+        scan_status(&st);
+        say("flip3 round %d (blit %d, waited for it %d): hr %08lx, display start %lx, front %lx", round, do_blt,
+            wait_blt, hr, st.base, surf_ptr(front) - fb_lin);
+        Sleep(100);
+        scan_status(&st);
+        say("flip3 round %d: 100 ms later the display start is %lx", round, st.base);
+        if (back) IDirectDrawSurface_Release(back);
+        back = NULL;
+        IDirectDrawSurface_Release(front);
+        front = NULL;
+    }
+    IDirectDraw_RestoreDisplayMode(dd);
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+}
+
 /* ddtest fliptrace: after each of 20 flips, the display start and the
  * line over about two frames, every change logged (research, H3). */
 static void flip_trace(LPDIRECTDRAW dd, HWND wnd)
@@ -1150,6 +1200,7 @@ void __stdcall start(void)
     char what[200];
     BOOL desktop_only = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 7, "desktop") == 0;
     BOOL fliptrace = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 9, "fliptrace") == 0;
+    BOOL flip3_ = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "flip3") == 0;
 
     ZeroMemory(&wc, sizeof wc);
     wc.lpfnWndProc = wndproc;
@@ -1178,6 +1229,10 @@ void __stdcall start(void)
 
     if (fliptrace) {
         flip_trace(dd, wnd);
+        goto out;
+    }
+    if (flip3_) {
+        flip3(dd, wnd);
         goto out;
     }
     test_primary(dd);
