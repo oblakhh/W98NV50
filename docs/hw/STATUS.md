@@ -555,4 +555,13 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   mode switches and back (800x600x8, 640x480x16, 1600x1200x16,
   1280x1024x32, 1024x768x8), self-test passing in each; nothing on COM1;
   the desktop right on the monitor afterwards.
+- 2026-11-02, **Phase 3 H0: DirectDraw takes our HAL.** `ddtest` at
+  1024x768x32: DirectDraw asked nv50.drv for the HAL (DCICOMMAND), loaded
+  NV50HAL.DLL (base 0xB0100000, sections shared), called DriverInit with
+  the shared block; SetInfo accepted the DDHALINFO built there (27 modes,
+  current mode 12); DirectDrawCreate, primary CreateSurface, Lock and
+  Unlock returned DD_OK; Lock gave the BAR1 primary (0x80038000, pitch
+  4096) and a 32x32 pattern written there read back through GDI, 121 of
+  121 sample pixels right. Sequence and runtime details:
+  docs/ddi/handoff.md.
 

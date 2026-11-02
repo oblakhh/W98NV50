@@ -7,6 +7,7 @@ entry with the runtime version it was observed on and how.
 Current files:
 
 - `headers.md` — the `hal32/ddi/` DDI headers: coverage, verification, known gaps
+- `handoff.md` — the DCICOMMAND hand-off as observed on 98 SE + DX9.0c (order, pointer kinds, versions)
 - `open-questions.md` — runtime behaviour the headers cannot tell us, to settle on the VM
 - `dp2-responses.md` — how DX9 query results return through DrawPrimitives2 (from documentation)
 

@@ -149,6 +149,21 @@ static int ring_wait(struct pb *p, u32 polls, void *ctx)
     return long_wait("ring space") ? 0 : 1;
 }
 
+/* The DirectDraw block's copy of last_seq (dd.c): nv50hal.dll waits for
+ * it before the CPU touches the primary. */
+static DWORD FAR *seq_mirror;
+
+void accel_set_seq_mirror(DWORD FAR *p)
+{
+    seq_mirror = p;
+    if (p) PB_WR32(p, PB_RD32(&last_seq));
+}
+
+DWORD accel_ctrl_flat(void)
+{
+    return ready ? chan.ctrl_lin : 0;
+}
+
 static BOOL kick(void)
 {
     u32 seq = pb_ref(&gdi);
@@ -157,6 +172,7 @@ static BOOL kick(void)
         return FALSE;
     }
     PB_WR32(&last_seq, seq);            /* one store: the cursor reads it at interrupt time */
+    if (seq_mirror) PB_WR32(seq_mirror, seq);   /* and other processes (nv50hal.dll) */
     accel_busy = TRUE;
     return TRUE;
 }

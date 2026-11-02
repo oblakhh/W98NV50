@@ -1,7 +1,34 @@
-CC = i686-w64-mingw32-gcc
-CFLAGS = -O2 -march=i686 -mno-sse -mfpmath=387 -Wall -std=c99 \
-         -I../core/include -I../pushbuf -I../shader/include -Iddi
-all:
-	@echo "nv50hal.dll: not implemented yet (phase 3)"; exit 1
+# hal32/Makefile - nv50hal.dll, the DirectDraw/Direct3D HAL (MinGW i686).
+#
+# Link recipe (docs/toolchain.md "MinGW DLL recipe"): no CRT startup, our
+# DllMain as the entry, kernel32/user32 only for what the code calls,
+# libgcc statically; image base in the Win9x shared arena and every section
+# shared (w9xfix.py shared), so one copy serves all processes, as a
+# DirectDraw HAL needs; imports audited against Win98 SE's export lists.
+CC      = i686-w64-mingw32-gcc
+ROOT    = ..
+OUT    ?= $(ROOT)/build/win98/hal32
+CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables \
+          -Wall -Wextra -std=gnu99 \
+          -I$(ROOT)/core/include -I$(ROOT)/pushbuf -I$(ROOT)/shader/include -Iddi -I.
+BASE    = 0xB0100000
+LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
+          -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s
+LIBS    = -lkernel32 -luser32 -lgcc
+
+SRCS    = nv50hal.c
+HDRS    = nv50dd.h $(wildcard ddi/*.h)
+
+all: $(OUT)/nv50hal.dll
+
+$(OUT)/nv50hal.dll: $(SRCS) $(HDRS) nv50hal.def
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(SRCS) nv50hal.def $(LDFLAGS) $(LIBS) -o $@
+	python3 -I $(ROOT)/tools/gen/w9xfix.py shared $@ > /dev/null
+	python3 -I $(ROOT)/tools/gen/w9xfix.py check-shared $@
+	python3 -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se
+
 clean:
-	rm -f *.o *.dll
+	rm -rf $(OUT)
+
+.PHONY: all clean

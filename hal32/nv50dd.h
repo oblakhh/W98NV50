@@ -1,0 +1,85 @@
+/*
+ * nv50dd.h - the block nv50.drv shares with nv50hal.dll for the DirectDraw
+ * hand-off (hal32/README.md, H0).
+ *
+ * nv50.drv allocates it once (DPMI memory in the shared arena, with an LDT
+ * selector over it) and hands its flat address to DirectDraw as the
+ * DD32BITDRIVERDATA context. The sequence (hal32/ddi/ddhandoff9x.h):
+ *
+ *   DDNEWCALLBACKFNS      nv50.drv keeps DDRAW16's SetInfo
+ *   DDGET32BITDRIVERNAME  nv50.drv: "NV50HAL.DLL", "DriverInit", the block
+ *   DriverInit(block)     nv50hal.dll builds DDHALINFO and the callback
+ *                         tables in the block's HAL area, with 16:16
+ *                         pointers (sel16:offset) where DDRAW16 reads them,
+ *                         and records where the mode-dependent fields are
+ *   DDCREATEDRIVEROBJECT  nv50.drv writes the current mode into those fields
+ *                         and calls SetInfo(sel16:halinfo_off, reset); a
+ *                         mode change repeats only this step
+ *
+ * Shared by drv16 (Open Watcom, 16-bit) and hal32 (MinGW, 32-bit): DWORD and
+ * char members only, so the layout is the same at any packing >= 2. DWORD
+ * must be the 32-bit unsigned type on both sides (<windows.h>).
+ */
+#ifndef NV50DD_H
+#define NV50DD_H
+
+#define NV50DD_MAGIC        0x44443550ul    /* 'P5DD' little endian */
+#define NV50DD_VERSION      1ul
+#define NV50DD_BLOCK_SIZE   0x4000ul        /* 16 KB, under one 64 KB selector */
+#define NV50DD_MAX_MODES    48
+#define NV50DD_HAL_NAME     "NV50HAL.DLL"
+#define NV50DD_HAL_ENTRY    "DriverInit"
+
+/* One display mode nv50.drv can set (its VBE list, 8 bpp and up). */
+typedef struct {
+    DWORD width, height, bpp, pitch;
+} NV50DD_MODE;
+
+/* The leading part of DDPIXELFORMAT and VIDMEMINFO (ddrawi9x.h), the fields
+ * nv50.drv refreshes on every DDCREATEDRIVEROBJECT. The HAL asserts these
+ * match its full declarations. */
+typedef struct {
+    DWORD dwSize, dwFlags, dwFourCC, dwRGBBitCount;
+    DWORD dwRBitMask, dwGBitMask, dwBBitMask, dwRGBAlphaBitMask;
+} NV50DD_PIXELFORMAT;
+
+typedef struct {
+    DWORD fpPrimary, dwFlags, dwDisplayWidth, dwDisplayHeight, lDisplayPitch;
+    NV50DD_PIXELFORMAT ddpfDisplay;
+} NV50DD_VMIHEAD;
+
+typedef struct {
+    DWORD magic, version, size;
+    DWORD sel16;            /* selector over the block: 16:16 = sel16:offset */
+    DWORD flat;             /* the block's flat address */
+
+    /* --- written by nv50.drv ------------------------------------------ */
+    DWORD lpPDevice;        /* 16:16 address of nv50.drv's PDEVICE */
+    DWORD fbFlat;           /* flat address of VRAM 0 through BAR1 (the primary) */
+    DWORD fbWindow;         /* bytes from fbFlat the CPU may use (BAR1 identity window) */
+    DWORD vramSize;         /* VRAM bytes Windows may count (capped, DESIGN.md) */
+    NV50DD_MODE cur;        /* the mode being shown */
+    DWORD curIndex;         /* its index in modes[] */
+    DWORD numModes;
+    NV50DD_MODE modes[NV50DD_MAX_MODES];
+    DWORD gdiCtrlFlat;      /* GDI channel control area (REF at +0x48), 0 = none */
+    DWORD gdiLastSeq;       /* the GDI channel's last fence; the screen is up to
+                             * date for the CPU once REF has reached it */
+    DWORD runtimeVersion;   /* DDVERSIONINFO as the runtime sent it (log) */
+
+    /* --- written by nv50hal.dll (DriverInit) -------------------------- */
+    DWORD halReady;         /* nonzero once DriverInit has built the HAL area */
+    DWORD halInfoOff;       /* offset of DDHALINFO in the block */
+    DWORD halVmiOff;        /* offset of DDHALINFO.vmiData (NV50DD_VMIHEAD) */
+    DWORD halModeIndexOff;  /* offset of DDHALINFO.dwModeIndex */
+    DWORD halInits;         /* DriverInit calls (one per process using DirectDraw) */
+    DWORD halInstance;      /* nv50hal.dll's module handle: DDHALINFO.hInstance,
+                             * and DDCREATEDRIVEROBJECT's output (as vmdisp9x) */
+    DWORD reserved[16];
+
+    /* followed by the HAL area: DDHALINFO, callback tables, mode list */
+} NV50DD_BLOCK;
+
+#define NV50DD_HAL_AREA_OFF ((DWORD)sizeof(NV50DD_BLOCK))
+
+#endif

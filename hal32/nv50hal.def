@@ -1,0 +1,3 @@
+LIBRARY NV50HAL.DLL
+EXPORTS
+    DriverInit = DriverInit@4

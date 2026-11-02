@@ -22,9 +22,10 @@
  *  2. ddraw sends Control(DCICOMMAND) with a DCICMD whose dwVersion is
  *     DD_VERSION and dwCommand one of the DD* sub-codes below:
  *       DDVERSIONINFO        out: DDVERSIONDATA (runtime tells / asks version)
- *       DDNEWCALLBACKFNS     dwParam1 = 32-bit flat pointer to DDHALDDRAWFNS
+ *       DDNEWCALLBACKFNS     dwParam1 = 16:16 pointer to DDHALDDRAWFNS
  *                            (DDHAL_SetInfo, VidMemAlloc, VidMemFree in
- *                            DDRAW16.DLL); the driver keeps lpSetInfo
+ *                            DDRAW16.DLL, all 16:16); the driver keeps
+ *                            lpSetInfo (observed 2026-11-02, docs/ddi/handoff.md)
  *       DDGET32BITDRIVERNAME out: DD32BITDRIVERDATA naming the 32-bit HAL
  *                            DLL, its init entry point and a context DWORD
  *       DDCREATEDRIVEROBJECT driver builds DDHALINFO and calls

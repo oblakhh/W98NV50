@@ -20,6 +20,9 @@
   - `gdibench trap`: provokes a PGRAPH trap and times the recovery (IRQ path).
   Copy `build/win98/gdibench/gdibench.exe` to the transfer disk (`D:\BENCH`)
   and restart the guest (SETUP.md "Dev loop") before running it.
+- `ddtest/` — checks of nv50hal.dll, the DirectDraw HAL (hal32/README.md);
+  output to port 0xE9. H0: DirectDrawCreate, the driver and HEL caps, a
+  pattern written into the primary through Lock and read back with GDI.
 
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).

@@ -70,6 +70,11 @@ void accel_ssb_discard(void);           /* mode set, DOS box: the saved bits are
 void accel_mode_changing(void);         /* a new mode gets its own chance (self-test, pitch) */
 void accel_cursor_shape(LPVOID shape);  /* SetCursor (NULL hides it) */
 void accel_cursor_check(void);          /* CheckCursor */
+void accel_set_seq_mirror(DWORD FAR *p);   /* also publish the GDI channel's last fence there */
+DWORD accel_ctrl_flat(void);            /* GDI channel control area, flat; 0 without acceleration */
+
+/* dd.c: the DirectDraw hand-off (Control DCICOMMAND); -1 = not ours */
+LONG dd_command(LPVOID lpInput, LPVOID lpOutput);
 /* The three accel_cursor_* run at interrupt time: they never call the VxD
  * and change no 32-bit register state (pb.h PB_RD32). */
 /* Private escape: input one WORD as for accel_enable; returns 1 + the

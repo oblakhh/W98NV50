@@ -30,6 +30,7 @@ THE SOFTWARE.
  */
 
 #include "nv50drv.h"
+#include "ddhandoff9x.h"
 
 #ifndef QUERYESCSUPPORT
 #define QUERYESCSUPPORT 8
@@ -52,6 +53,9 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         case MOUSETRAILS:
         case QUERYESCSUPPORT:
         case QUERYDIBSUPPORT:
+        case DCICOMMAND:
+          rc = DD_HAL_VERSION;      /* DirectDraw hand-off (dd.c) */
+          break;
         case NV50_ESC_ACCEL:
         case NV50_ESC_COUNT:
         case NV50_ESC_LOG:
@@ -82,6 +86,9 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
       dbg_printf("QUERYDIBSUPPORT -> DIB\n");
       return DIB_Control(lpDevice, function, lpInput, lpOutput);
     } /* QUERYDIBSUPPORT */
+    case DCICOMMAND:        /* nvlegacy: DirectDraw hand-off */
+      rc = dd_command( lpInput, lpOutput );
+      break;
     case NV50_ESC_TRAP:     /* nvlegacy: provoke a PGRAPH trap (IRQ check) */
       rc = 1 + accel_trap_test();
       break;

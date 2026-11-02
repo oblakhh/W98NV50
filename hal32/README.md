@@ -27,11 +27,17 @@ result is in `docs/hw/STATUS.md`.
 | H4 | 8-bit palettes: SetEntries through the VGA DAC (as nv50.drv's palette.c) | palette samples (DDEx2/DDEx3, Donuts at 8 bpp) show right colours |
 | H5 | Phase 3 exit (DESIGN.md): the DX7 SDK DirectDraw samples of `tests/sdk/README.md` and one DirectDraw game | STATUS.md gate, owner sign-off |
 
+Progress: **H0 done 2026-11-02** (`docs/hw/STATUS.md`, sequence in
+`docs/ddi/handoff.md`).
+
 Design decisions taken for H0 (2026-11-02):
 
-- The shared block is page-locked 16-bit global memory that nv50.drv
-  allocates once: a 16:16 address for DDRAW16 and the 16-bit side, a flat
-  one for the HAL. DDHALINFO and its tables contain only 4-byte members
+- The shared block (`hal32/nv50dd.h`, 16 KB) is DPMI memory (int 31h
+  0501h, which lands in the shared arena) that nv50.drv allocates once,
+  with an LDT selector over it: a 16:16 address for DDRAW16 and the
+  16-bit side, a flat one for the HAL. It is touched only outside
+  interrupt time (nv50.drv mirrors the GDI channel's last fence there from
+  `kick()`), so it need not be locked. DDHALINFO and its tables contain only 4-byte members
   (`hal32/ddi/ddrawi9x.h`), so the HAL can build them there with 16:16
   pointers for DDRAW16, using the headers that `make ddi-check` verifies,
   and nv50.drv needs no 16-bit DDK structures beyond a DWORD view of the

@@ -13,7 +13,9 @@ Windows SDK `d3dhal.h`/`ddrawi.h` text, see `hal32/ddi/SOURCES.md`).
 
 ## Hand-off and versions
 
-1. **Runtime version numbers.** What `DDVERSIONDATA.dwHALVersion` does
+1. **Runtime version numbers.** (Partly answered 2026-11-02,
+   `handoff.md`: `DDVERSIONINFO` arrives twice, `dwParam1` 0x930 then
+   0x902; the GDI2 `dwDXVersion` values are still open.) What `DDVERSIONDATA.dwHALVersion` does
    ddraw ask/tell in `DDVERSIONINFO`, and what `dwDXVersion` arrives in
    `D3DGDI2_TYPE_DXVERSION` for DX7, DX8 and DX9 applications on the 9.0c
    runtime? (`DD_RUNTIME_VERSION` is 0x0902 in ReactOS, 0x0700 in the
@@ -33,7 +35,8 @@ Windows SDK `d3dhal.h`/`ddrawi.h` text, see `hal32/ddi/SOURCES.md`).
    `DD32BITDRIVERDATA.szEntryPoint` function: is it the `dwContext` of
    `DDHAL_GETDRIVERINFODATA` and `dwInstance` of
    `DDHAL_GETHEAPALIGNMENTDATA`? vmhal9x returns 1 on success.
-6. **DLL placement.** vmhal9x's README says the HAL DLL must be loaded in
+6. **DLL placement.** (Answered as sufficient 2026-11-02, `handoff.md`:
+   base 0xB0100000 with all sections shared works.) vmhal9x's README says the HAL DLL must be loaded in
    the shared arena (image base above 2 GB) with its sections marked
    `IMAGE_SCN_MEM_SHARED`, because the 16-bit driver calls into it and it
    stays loaded for all processes. Confirm, and decide the base for

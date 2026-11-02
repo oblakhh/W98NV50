@@ -15,12 +15,12 @@ DEBUG  ?= 1
 
 WENV   := WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win
 CFLAGS := -q -wx -we -wcd=303 -fr -s -zu -zls -6 -fp6 -zW -bt=windows -ms
-INC    := -I. -Iddi16 -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/hal32/ddi
+INC    := -I. -Iddi16 -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/hal32 -I$(ROOT)/hal32/ddi
 ifeq ($(DEBUG),1)
 CFLAGS += -DDBGPRINT
 endif
 
-SRCS   := init enable modes palette control dibcall scrsw vbe nvvxd accel pb pb_nv50
+SRCS   := init enable modes palette control dibcall scrsw vbe nvvxd accel dd pb pb_nv50
 ifeq ($(DEBUG),1)
 SRCS   += dbgprint
 endif
