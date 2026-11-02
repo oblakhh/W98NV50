@@ -165,6 +165,12 @@ WORD vbe_set_mode(WORD number, BOOL keep_memory)
     return (WORD)rm.eax;
 }
 
+WORD vbe_set_scanline(WORD pixels)
+{
+    if (vbe_call(0x4F06, 0x0000, pixels, 0, 0)) return 0;
+    return (WORD)rm.ebx;
+}
+
 void vbe_text_mode(void)
 {
     _fmemset(&rm, 0, sizeof rm);

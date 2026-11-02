@@ -508,4 +508,27 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   and 12 restores through SaveScreenBitmap; **screen->memory 0**. With
   write-combining all of these are fast, so a GPU path for reading the
   screen back is not needed for the desktop.
+- 2026-11-02, **D4: every mode accelerated and identical to the DIB
+  engine.** `gdibench matrix` switches live (ChangeDisplaySettings) through
+  all 15 modes the driver offers, 640x480, 800x600, 1024x768, 1280x1024 and
+  1600x1200 at 8, 16 and 32 bpp, and runs the 27-case check in each: 19
+  cases on the GPU (the rest are small fills, by design, and transparent
+  hatches), 0 pixels different, in every mode. Two problems the first
+  runs found:
+  - After a switch from 32 to 8 bpp, DSTINVERT (a ROP without a pattern)
+    raised PGRAPH DATA_ERROR 0x38 (undocumented; envytools lists the 2D
+    format errors 0x31/0x33/0x34 next to it) on the fill coordinates, with
+    the 32 bpp pattern state of before still loaded. A ROP operation in a
+    new depth now first loads a neutral mono pattern in that depth's
+    format. Side lesson: with no IRQ handler yet, the unacknowledged trap
+    stalled PGRAPH until the 2 s wait ran out and acceleration went off;
+    the core's FENCE_WAIT then acknowledged it and REF arrived at once.
+  - 800x600x8 (VBE pitch 800, the only pitch here that is not a multiple
+    of 64) failed the self-test: the overlapping copy downwards came out
+    wrong. Mesa aligns linear surfaces to 64 bytes for this hardware. The
+    driver now asks VBE 4F06 for a logical scanline of 832 pixels when
+    the pitch is not aligned (the VBIOS gives 832 bytes) and reports that
+    pitch to the DIB engine; the mode then passes like the others. A
+    self-test failure now keeps only that mode in software (the next mode
+    set retries), instead of switching acceleration off for good.
 

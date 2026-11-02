@@ -42,6 +42,9 @@ WORD vbe_set_mode(WORD number, BOOL keep_memory);
 
 /* INT 10h AX=0003h: 80x25 text, what Windows expects to find on exit. */
 void vbe_text_mode(void);
+/* 4F06 BL=0: logical scanline length in pixels for the current mode;
+ * returns the bytes per scanline the BIOS set, 0 on failure. */
+WORD vbe_set_scanline(WORD pixels);
 
 /* 4F09: count palette entries from first, entries as B, G, R, 0 bytes in
  * 6-bit DAC format unless the DAC was switched to 8 bits. VBE status. */

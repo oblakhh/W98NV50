@@ -78,12 +78,17 @@ static WORD surf_rows(void)
     return (WORD)r;
 }
 static BOOL ready, broken;
+/* This mode is drawn in software: its self-test failed, or the 2D engine
+ * cannot take its pitch. Unlike `broken` (a GPU hang or channel error,
+ * for good), the next mode set clears it. */
+static BOOL mode_bad;
 static u32 last_seq;
 static DWORD n_slow;                    /* waits that needed the core */
 static void log_counts(void);
 static DWORD n_irq_late;
 static u32 st_op, st_rop;               /* 2D OPERATION/ROP as last emitted */
 static DWORD st_surf_key[2];            /* 2D destination/source surface as last emitted (set_surface) */
+static WORD st_pat_bpp;                 /* depth the 2D pattern state was last set for */
 
 /* The last operation handed to the GPU, for the hang report. */
 static char last_kind = '-';
@@ -242,6 +247,7 @@ BOOL accel_init(void)
     st_op = NV50_2D_OPERATION_SRCCOPY;  /* as hwctx leaves it */
     st_rop = 0x100;                     /* not set yet */
     st_surf_key[0] = st_surf_key[1] = 0;
+    st_pat_bpp = 0;
     accel_sync();
     if (broken) return FALSE;
     ready = TRUE;
@@ -252,7 +258,19 @@ BOOL accel_init(void)
 
 static BOOL depth_ok(void)
 {
+    if (mode_bad) return FALSE;
+    if (wScreenPitchBytes % 64) {           /* see modes.c SetDisplayMode */
+        dbg_printf("accel: pitch %u is not a multiple of 64: %ux%ux%u in software\n", wScreenPitchBytes,
+                   wScreenX, wScreenY, wBpp);
+        mode_bad = TRUE;
+        return FALSE;
+    }
     return wBpp == 8 || wBpp == 16 || wBpp == 32;
+}
+
+void accel_mode_changing(void)
+{
+    mode_bad = FALSE;
 }
 
 /* The 2D object's destination (0) and source (1) surface as last
@@ -300,17 +318,28 @@ static u32 pattern_color_format(void)
 
 static u32 pattern_words(const struct pat FAR *pt)
 {
-    return pt->kind == PAT_MONO ? PB_NV50_2D_PATTERN_MONO_WORDS :
-           pt->kind == PAT_COLOR ? PB_NV50_2D_PATTERN_COLOR_WORDS : 0;
+    return pt->kind == PAT_COLOR ? PB_NV50_2D_PATTERN_COLOR_WORDS : PB_NV50_2D_PATTERN_MONO_WORDS;
 }
 
+/* The pattern for a ROP operation. One that does not use the pattern still
+ * needs pattern state that fits the destination: after a switch from 32 to
+ * 8 bpp, DSTINVERT on the screen raised PGRAPH DATA_ERROR 0x38 (not in
+ * envytools; next to its 2D format errors 0x33/0x34) on the coordinates,
+ * with a 32 bpp pattern left from before (gdibench matrix, 2026-11-02). So
+ * in a new depth such an operation first loads a neutral mono pattern in
+ * the current format. */
 static void emit_pattern(const struct pat FAR *pt)
 {
     if (pt->kind == PAT_MONO) {
         u32 a = wBpp == 32 ? 0xFF000000ul : 0;
         pb_nv50_2d_pattern_mono(&gdi, 0, 0, pattern_color_format(), pt->c0 | a, pt->c1 | a, pt->lo, pt->hi);
+        st_pat_bpp = wBpp;
     } else if (pt->kind == PAT_COLOR) {
         pb_nv50_2d_pattern_color(&gdi, 0, 0, wBpp, pt->cells);
+        st_pat_bpp = wBpp;
+    } else if (st_pat_bpp != wBpp) {
+        pb_nv50_2d_pattern_mono(&gdi, 0, 0, pattern_color_format(), 0, 0, 0, 0);
+        st_pat_bpp = wBpp;
     }
 }
 
@@ -444,11 +473,8 @@ BOOL accel_selftest(void)
          expect("copy right", 159, 0, B) && expect("copy right", 160, 0, C) &&
          expect("copy down", 5, 2, A) && expect("copy down", 5, 3, A) &&
          expect("copy down", 5, 4, B) && expect("copy down", 5, 5, C);
-    dbg_printf("accel: self-test %ux%ux%u: %s\n", wScreenX, wScreenY, wBpp, ok ? "ok" : "FAILED");
-    if (!ok) {
-        broken = TRUE;
-        ready = FALSE;
-    }
+    dbg_printf("accel: self-test %ux%ux%u: %s\n", wScreenX, wScreenY, wBpp, ok ? "ok" : "FAILED, this mode in software");
+    if (!ok) mode_bad = TRUE;
     return ok;
 }
 

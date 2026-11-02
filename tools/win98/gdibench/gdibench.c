@@ -11,6 +11,9 @@
  * QueryPerformanceCounter.
  *
  * "gdibench stats" only makes the driver log its BitBlt statistics.
+ * "gdibench matrix" runs the check in every 8, 16 and 32 bpp mode the
+ * driver offers (EnumDisplaySettings), switching live with
+ * ChangeDisplaySettings, and returns to the starting mode.
  * "gdibench check" instead compares: each case (ROPs, brushes, screen to
  * screen blits) is drawn on the same background once with GPU drawing on
  * and once with it off (the DIB engine, the reference), both read back
@@ -286,6 +289,8 @@ static void run_case(const struct ccase *c, DWORD *out)
     for (i = 0; i < AW * AH; i++) out[i] = rdbits[i] & 0x00FFFFFF;
 }
 
+static int check_bad_cases, check_gpu_cases;
+
 static void run_check(void)
 {
     char buf[256];
@@ -320,6 +325,60 @@ static void run_check(void)
     }
     set_accel(1);
     wsprintfA(buf, "gdicheck: %d cases, %d drawn by the GPU, %d mismatched\r\n", NCASES, gpu_cases, bad_cases);
+    e9(buf);
+    check_bad_cases = bad_cases;
+    check_gpu_cases = gpu_cases;
+    DeleteDC(bgdc);
+    DeleteDC(rddc);
+    GlobalFree(result[0]);
+    GlobalFree(result[1]);
+}
+
+/* Every mode of 8 bpp and up: switch, cover the screen, check, next. */
+static void run_matrix(HWND wnd)
+{
+    DEVMODEA dm, start;
+    char buf[256];
+    DWORD i;
+    int n = 0, bad = 0, failed = 0;
+    ZeroMemory(&start, sizeof start);
+    start.dmSize = sizeof start;
+    EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &start);
+    for (i = 0; ; i++) {
+        LONG r;
+        ZeroMemory(&dm, sizeof dm);
+        dm.dmSize = sizeof dm;
+        if (!EnumDisplaySettingsA(NULL, i, &dm)) break;
+        if (dm.dmBitsPerPel < 8) continue;
+        dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+        ReleaseDC(wnd, dc);
+        r = ChangeDisplaySettingsA(&dm, 0);
+        W = GetSystemMetrics(SM_CXSCREEN);
+        H = GetSystemMetrics(SM_CYSCREEN);
+        SetWindowPos(wnd, HWND_TOPMOST, 0, 0, W, H, SWP_SHOWWINDOW);
+        pump(1500);
+        dc = GetDC(wnd);
+        BPP = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
+        if (r != DISP_CHANGE_SUCCESSFUL || W != (int)dm.dmPelsWidth || BPP != (int)dm.dmBitsPerPel) {
+            wsprintfA(buf, "gdimatrix: %lux%lux%lu: ChangeDisplaySettings %ld, now %dx%dx%d\r\n", dm.dmPelsWidth,
+                      dm.dmPelsHeight, dm.dmBitsPerPel, r, W, H, BPP);
+            e9(buf);
+            failed++;
+            continue;
+        }
+        n++;
+        run_check();
+        if (check_bad_cases) bad++;
+        wsprintfA(buf, "gdimatrix: %dx%dx%d: %d cases on the GPU, %d mismatched\r\n", W, H, BPP,
+                  check_gpu_cases, check_bad_cases);
+        e9(buf);
+    }
+    ReleaseDC(wnd, dc);
+    start.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
+    ChangeDisplaySettingsA(&start, 0);
+    pump(1500);
+    dc = GetDC(wnd);
+    wsprintfA(buf, "gdimatrix: %d modes checked, %d with mismatches, %d could not be set\r\n", n, bad, failed);
     e9(buf);
 }
 
@@ -377,11 +436,16 @@ void __stdcall start(void)
             ExitProcess(0);
         }
         for (j = 0; cl[j]; j++)
-            if (cl[j] == 'c' && cl[j + 1] == 'h' && cl[j + 2] == 'e' && cl[j + 3] == 'c' && cl[j + 4] == 'k')
+            if ((cl[j] == 'c' && cl[j + 1] == 'h' && cl[j + 2] == 'e' && cl[j + 3] == 'c' && cl[j + 4] == 'k') ||
+                (cl[j] == 'm' && cl[j + 1] == 'a' && cl[j + 2] == 't' && cl[j + 3] == 'r'))
                 break;
         if (cl[j]) {
-            if (was == 1 || was == 2) run_check();
-            else e9("gdicheck: needs nv50.drv (escape 0x4E35)\r\n");
+            int m;
+            for (m = 0; cl[m]; m++)
+                if (cl[m] == 'm' && cl[m + 1] == 'a' && cl[m + 2] == 't' && cl[m + 3] == 'r') break;
+            if (!(was == 1 || was == 2)) e9("gdicheck: needs nv50.drv (escape 0x4E35)\r\n");
+            else if (cl[m]) run_matrix(wnd);
+            else run_check();
             e9("gdibench: done\r\n");
             ShowCursor(TRUE);
             ReleaseDC(wnd, dc);

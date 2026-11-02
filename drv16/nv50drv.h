@@ -67,6 +67,7 @@ BOOL accel_enable(WORD on);             /* 0 off, 1 on, 0xFFFF ask; returns the 
 void accel_cursor_move(int x, int y);   /* MoveCursor: wait for the GPU, note the position */
 WORD accel_save_screen(LPRECT rc, WORD cmd);  /* SaveScreenBitmap: 0 save, 1 restore, 2 discard */
 void accel_ssb_discard(void);           /* mode set, DOS box: the saved bits are gone */
+void accel_mode_changing(void);         /* a new mode gets its own chance (self-test, pitch) */
 void accel_cursor_shape(LPVOID shape);  /* SetCursor (NULL hides it) */
 void accel_cursor_check(void);          /* CheckCursor */
 /* The three accel_cursor_* run at interrupt time: they never call the VxD

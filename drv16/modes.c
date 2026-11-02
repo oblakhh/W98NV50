@@ -33,6 +33,7 @@ THE SOFTWARE.
 #include <string.h> /* _fmemset */
 
 const struct vbe_mode *cur_mode = NULL;  /* the mode SetDisplayMode set */
+static WORD cur_pitch;                  /* its pitch, possibly lengthened through 4F06 */
 
 WORD wScreenX       = 0;
 WORD wScreenY       = 0;
@@ -183,6 +184,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
     CallVDD( VDD_PRE_MODE_CHANGE );
     accel_sync();                       /* no GPU work in flight across the BIOS call */
     accel_ssb_discard();                /* off-screen VRAM is not ours across a mode set */
+    accel_mode_changing();
     log_bar_regs( "before VBE" );
 
     {
@@ -199,13 +201,28 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
         if( st != 0x004F )
             return( 0 );
         cur_mode = m;
+        cur_pitch = m->pitch;
+        /* The GPU's 2D engine wants a pitch that is a multiple of 64
+         * bytes (Mesa aligns linear surfaces so); the VBIOS gives 800x600x8
+         * a pitch of 800, where the 2D self-test failed (2026-11-02). Ask
+         * VBE for a longer logical scanline; the DIB engine takes whatever
+         * pitch we report. */
+        if( cur_pitch % 64 ) {
+            WORD bytespp = (m->bpp + 7) / 8;
+            WORD want = (WORD)((cur_pitch + 63) & ~63) / bytespp;
+            WORD got = vbe_set_scanline( want );
+            dbg_printf( "SetDisplayMode: pitch %u not a multiple of 64: 4F06 for %u pixels -> %u bytes\n",
+                        cur_pitch, want, got );
+            if( got >= cur_pitch && got % 64 == 0 )
+                cur_pitch = got;
+        }
     }
     log_bar_regs( "after VBE" );
 
     if( bFullSet ) {
         wScreenX = cur_mode->width;
         wScreenY = cur_mode->height;
-        wScreenPitchBytes = cur_mode->pitch;
+        wScreenPitchBytes = cur_pitch;
 
 
         wPDeviceFlags     = MINIDRIVER | VRAM | OFFSCREEN;
