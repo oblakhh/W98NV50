@@ -577,4 +577,20 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   (SetInfo reset from Enable, no DDCREATEDRIVEROBJECT arrives), the
   primary's pitch and format right and a blitted surface byte-exact in
   each. Details: docs/ddi/handoff.md.
+- 2026-11-02, **Phase 3 H2 (first half): Blt on the 2D engine.** nv50hal
+  has its own channel (channel 2, 256 KB pushbuffer, created by the first
+  DriverInit, kept in nv50.drv's shared block) and does colour fills and
+  same-format SRCCOPY copies on the 2D engine, clip lists included; caps
+  DDCAPS_BLT | DDCAPS_BLTCOLORFILL and the SRCCOPY ROP. `ddtest`
+  bltcheck, each case on video memory (the HAL) and on system memory
+  (DirectDraw's emulation, the reference), compared byte for byte: 16
+  cases (5 fills down to 1x1, 5 copies, overlapping copies in four
+  directions, a clipped fill and copy through a two-rectangle clip list)
+  plus the primary as source, at 1024x768x32 and 640x480x8/16/32: all
+  identical, 0 failures in the whole run. That the GPU did the work, not
+  the emulation on video memory: 200 x (fill + copy) of 256x256 took
+  6-20 ms on video memory, where an emulated copy would read VRAM at
+  about 3 MB/s (about 85 ms per copy). At that size the GPU is not faster
+  than the CPU in system memory (5-10 ms): about 50 us per operation, the
+  per-operation floor already seen with GDI.
 

@@ -12,9 +12,15 @@
  *   byte; 64 surfaces allocated and released with GetAvailableVidMem
  *   checked for leaks; one 16 MB surface; a surface blitted to the primary
  *   (by DirectDraw's emulation until H2) and read back with GDI.
+ * H2 (bltcheck): every Blt case runs on video-memory surfaces (the HAL,
+ *   on the GPU) and on system-memory copies (DirectDraw's emulation, the
+ *   reference), and the results are compared byte for byte: colour fills,
+ *   copies, overlapping copies in four directions, clipped blits, the
+ *   primary as destination and as source; plus fill/copy timings.
  * Modes: exclusive full screen, SetDisplayMode 640x480 at 8/16/32 bpp (the
  *   hand-off's DDCREATEDRIVEROBJECT again), in each the primary and an
- *   offscreen surface written, blitted and compared through Lock.
+ *   offscreen surface written, blitted and compared through Lock, and the
+ *   bltcheck.
  *
  * Every check prints one "ddtest: ..." line to port 0xE9 (QEMU debugcon,
  * ~/win98/debugcon.log); failures contain "FAIL". The last line counts
@@ -137,6 +143,242 @@ static DWORD bytes(LPDIRECTDRAWSURFACE s, DWORD seed, BOOL write, DDSURFACEDESC 
     }
     IDirectDrawSurface_Unlock(s, NULL);
     return bad;
+}
+
+/* ------------------------------------------------------------- bltcheck */
+
+static DWORD rnd_state = 12345;
+static DWORD rnd(void)
+{
+    rnd_state = rnd_state * 1103515245u + 12345u;
+    return rnd_state >> 8;
+}
+
+static HRESULT make_plain(LPDIRECTDRAW dd, DWORD w, DWORD h, BOOL sysmem, LPDIRECTDRAWSURFACE *out)
+{
+    DDSURFACEDESC sd;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
+    sd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | (sysmem ? DDSCAPS_SYSTEMMEMORY : DDSCAPS_VIDEOMEMORY);
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    *out = NULL;
+    return IDirectDraw_CreateSurface(dd, &sd, out, NULL);
+}
+
+/* Bytes that differ between two surfaces of the same size and format;
+ * *at = the first one as y << 16 | x (in bytes). */
+static DWORD compare(LPDIRECTDRAWSURFACE a, LPDIRECTDRAWSURFACE b, DWORD *at)
+{
+    DDSURFACEDESC da, db;
+    DWORD x, y, row, bad = 0;
+    ZeroMemory(&da, sizeof da);
+    ZeroMemory(&db, sizeof db);
+    da.dwSize = db.dwSize = sizeof da;
+    *at = 0;
+    if (FAILED(IDirectDrawSurface_Lock(a, NULL, &da, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) return 0xFFFFFFFF;
+    if (FAILED(IDirectDrawSurface_Lock(b, NULL, &db, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        IDirectDrawSurface_Unlock(a, NULL);
+        return 0xFFFFFFFF;
+    }
+    row = da.dwWidth * (da.ddpfPixelFormat.dwRGBBitCount / 8);
+    for (y = 0; y < da.dwHeight; y++) {
+        const BYTE *pa = (const BYTE *)da.lpSurface + y * da.lPitch;
+        const BYTE *pb = (const BYTE *)db.lpSurface + y * db.lPitch;
+        for (x = 0; x < row; x++)
+            if (pa[x] != pb[x]) {
+                if (!bad) *at = y << 16 | x;
+                bad++;
+            }
+    }
+    IDirectDrawSurface_Unlock(b, NULL);
+    IDirectDrawSurface_Unlock(a, NULL);
+    return bad;
+}
+
+/* The same bytes into a surface pair. */
+static void fill_pair(LPDIRECTDRAWSURFACE v, LPDIRECTDRAWSURFACE s, DWORD seed)
+{
+    DDSURFACEDESC sd;
+    HRESULT hr;
+    bytes(v, seed, TRUE, &sd, &hr);
+    bytes(s, seed, TRUE, &sd, &hr);
+}
+
+static void fx_fill(DDBLTFX *fx, DWORD color)
+{
+    ZeroMemory(fx, sizeof *fx);
+    fx->dwSize = sizeof *fx;
+    fx->dwFillColor = color;
+}
+
+/* One case on both pairs: (vd, vs) in video memory, (sd, ss) in system
+ * memory; src NULL = colour fill. */
+static void blt_case(const char *label, DWORD bpp, LPDIRECTDRAWSURFACE vd, LPDIRECTDRAWSURFACE vs,
+                     LPDIRECTDRAWSURFACE sd, LPDIRECTDRAWSURFACE ss, const RECT *dr, const RECT *sr, BOOL fill)
+{
+    DDBLTFX fx;
+    HRESULT h1, h2;
+    DWORD bad, at;
+    char what[200];
+    DWORD color = rnd() ^ rnd() << 8;
+    fx_fill(&fx, bpp == 8 ? color & 0xFF : bpp == 16 ? color & 0xFFFF : color);
+    if (fill) {
+        h1 = IDirectDrawSurface_Blt(vd, (LPRECT)dr, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        h2 = IDirectDrawSurface_Blt(sd, (LPRECT)dr, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    } else {
+        h1 = IDirectDrawSurface_Blt(vd, (LPRECT)dr, vs, (LPRECT)sr, DDBLT_WAIT, NULL);
+        h2 = IDirectDrawSurface_Blt(sd, (LPRECT)dr, ss, (LPRECT)sr, DDBLT_WAIT, NULL);
+    }
+    bad = compare(vd, sd, &at);
+    wsprintfA(what, "bltcheck %lu bpp %s: video %08lx, system %08lx, %lu bytes differ (first at %lu,%lu)", bpp, label,
+              h1, h2, bad, at & 0xFFFF, at >> 16);
+    check(h1 == h2 && bad == 0, what, h1);
+}
+
+static void test_bltcheck(LPDIRECTDRAW dd)
+{
+    static const RECT fills[5] = { { 0, 0, 256, 256 }, { 10, 20, 11, 21 }, { 5, 7, 250, 9 }, { 100, 100, 200, 256 },
+                                   { 255, 0, 256, 256 } };
+    static const RECT copies[5][2] = {
+        { { 10, 10, 74, 74 }, { 0, 0, 64, 64 } },       { { 0, 0, 64, 64 }, { 192, 192, 256, 256 } },
+        { { 0, 0, 256, 256 }, { 0, 0, 256, 256 } },     { { 37, 41, 38, 42 }, { 200, 3, 201, 4 } },
+        { { 0, 5, 256, 6 }, { 0, 100, 256, 101 } } };
+    static const RECT overlaps[4][2] = {
+        { { 10, 10, 210, 210 }, { 0, 0, 200, 200 } },   { { 0, 0, 200, 200 }, { 10, 10, 210, 210 } },
+        { { 0, 64, 256, 192 }, { 0, 0, 256, 128 } },    { { 0, 0, 206, 256 }, { 50, 0, 256, 256 } } };
+    LPDIRECTDRAWSURFACE va = NULL, vb = NULL, sa = NULL, sb = NULL;
+    LPDIRECTDRAWCLIPPER clip = NULL;
+    DDSURFACEDESC desc;
+    HRESULT hr;
+    DWORD bpp, t0, t_v, t_s;
+    int i;
+    char label[64], what[200];
+
+    if (FAILED(hr = make_plain(dd, 256, 256, FALSE, &va)) || FAILED(hr = make_plain(dd, 256, 256, FALSE, &vb)) ||
+        FAILED(hr = make_plain(dd, 256, 256, TRUE, &sa)) || FAILED(hr = make_plain(dd, 256, 256, TRUE, &sb))) {
+        check(FALSE, "bltcheck: surfaces", hr);
+        goto out;
+    }
+    ZeroMemory(&desc, sizeof desc);
+    desc.dwSize = sizeof desc;
+    IDirectDrawSurface_GetSurfaceDesc(va, &desc);
+    bpp = desc.ddpfPixelFormat.dwRGBBitCount;
+    fill_pair(va, sa, 1);
+    fill_pair(vb, sb, 2);
+
+    for (i = 0; i < 5; i++) {
+        wsprintfA(label, "fill %ld,%ld-%ld,%ld", fills[i].left, fills[i].top, fills[i].right, fills[i].bottom);
+        blt_case(label, bpp, vb, NULL, sb, NULL, &fills[i], NULL, TRUE);
+    }
+    fill_pair(vb, sb, 3);
+    for (i = 0; i < 5; i++) {
+        wsprintfA(label, "copy %ld,%ld -> %ld,%ld (%ldx%ld)", copies[i][1].left, copies[i][1].top,
+                  copies[i][0].left, copies[i][0].top, copies[i][0].right - copies[i][0].left,
+                  copies[i][0].bottom - copies[i][0].top);
+        blt_case(label, bpp, vb, va, sb, sa, &copies[i][0], &copies[i][1], FALSE);
+    }
+    for (i = 0; i < 4; i++) {
+        fill_pair(vb, sb, 10 + i);
+        wsprintfA(label, "overlap %ld,%ld -> %ld,%ld", overlaps[i][1].left, overlaps[i][1].top,
+                  overlaps[i][0].left, overlaps[i][0].top);
+        blt_case(label, bpp, vb, vb, sb, sb, &overlaps[i][0], &overlaps[i][1], FALSE);
+    }
+
+    /* clipped: two rectangles of a clip list on both destinations */
+    if (SUCCEEDED(IDirectDraw_CreateClipper(dd, 0, &clip, NULL))) {
+        struct { RGNDATAHEADER h; RECT r[2]; } rgn;
+        ZeroMemory(&rgn, sizeof rgn);
+        rgn.h.dwSize = sizeof rgn.h;
+        rgn.h.iType = RDH_RECTANGLES;
+        rgn.h.nCount = 2;
+        rgn.h.nRgnSize = sizeof rgn.r;
+        SetRect(&rgn.h.rcBound, 0, 0, 256, 256);
+        SetRect(&rgn.r[0], 0, 0, 100, 256);
+        SetRect(&rgn.r[1], 150, 30, 256, 200);
+        hr = IDirectDrawClipper_SetClipList(clip, (LPRGNDATA)&rgn, 0);
+        fill_pair(vb, sb, 20);
+        if (SUCCEEDED(hr) && SUCCEEDED(IDirectDrawSurface_SetClipper(vb, clip)) &&
+            SUCCEEDED(IDirectDrawSurface_SetClipper(sb, clip))) {
+            blt_case("clipped fill", bpp, vb, NULL, sb, NULL, &fills[0], NULL, TRUE);
+            blt_case("clipped copy", bpp, vb, va, sb, sa, &copies[2][0], &copies[2][1], FALSE);
+            IDirectDrawSurface_SetClipper(vb, NULL);
+            IDirectDrawSurface_SetClipper(sb, NULL);
+        } else {
+            check(FALSE, "bltcheck: clip list", hr);
+        }
+        IDirectDrawClipper_Release(clip);
+    }
+
+    /* timing: 200 fills and 200 copies of the whole surface */
+    {
+        DDBLTFX fx;
+        RECT full = { 0, 0, 256, 256 };
+        fx_fill(&fx, 0x5A);
+        t0 = GetTickCount();
+        for (i = 0; i < 200; i++) {
+            IDirectDrawSurface_Blt(vb, &full, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+            IDirectDrawSurface_Blt(vb, &full, va, &full, DDBLT_WAIT, NULL);
+        }
+        compare(vb, vb, (DWORD *)&t_v);  /* waits for the GPU through Lock */
+        t_v = GetTickCount() - t0;
+        t0 = GetTickCount();
+        for (i = 0; i < 200; i++) {
+            IDirectDrawSurface_Blt(sb, &full, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+            IDirectDrawSurface_Blt(sb, &full, sa, &full, DDBLT_WAIT, NULL);
+        }
+        t_s = GetTickCount() - t0;
+        wsprintfA(what, "bltcheck %lu bpp timing: 200 x (fill + copy) of 256x256: video memory %lu ms, system memory %lu ms",
+                  bpp, t_v, t_s);
+        say("%s", what);
+    }
+out:
+    if (va) IDirectDrawSurface_Release(va);
+    if (vb) IDirectDrawSurface_Release(vb);
+    if (sa) IDirectDrawSurface_Release(sa);
+    if (sb) IDirectDrawSurface_Release(sb);
+}
+
+/* The primary as source: a region of the screen copied into a video
+ * memory surface, compared with the same region read through Lock. */
+static void test_primary_source(LPDIRECTDRAW dd)
+{
+    LPDIRECTDRAWSURFACE prim = NULL, v = NULL;
+    DDSURFACEDESC sd, pd;
+    RECT r = { 64, 32, 192, 160 }, z = { 0, 0, 128, 128 };
+    HRESULT hr;
+    DWORD x, y, row, bad = 0, Bpp;
+    char what[160];
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+    if (FAILED(IDirectDraw_CreateSurface(dd, &sd, &prim, NULL))) return;
+    if (FAILED(make_plain(dd, 128, 128, FALSE, &v))) goto out;
+    hr = IDirectDrawSurface_Blt(v, &z, prim, &r, DDBLT_WAIT, NULL);
+    ZeroMemory(&sd, sizeof sd);
+    ZeroMemory(&pd, sizeof pd);
+    sd.dwSize = pd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface_Lock(v, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        if (SUCCEEDED(IDirectDrawSurface_Lock(prim, NULL, &pd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+            Bpp = pd.ddpfPixelFormat.dwRGBBitCount / 8;
+            row = 128 * Bpp;
+            for (y = 0; y < 128; y++) {
+                const BYTE *a = (const BYTE *)sd.lpSurface + y * sd.lPitch;
+                const BYTE *b = (const BYTE *)pd.lpSurface + (r.top + y) * pd.lPitch + r.left * Bpp;
+                for (x = 0; x < row; x++)
+                    if (a[x] != b[x]) bad++;
+            }
+            IDirectDrawSurface_Unlock(prim, NULL);
+        }
+        IDirectDrawSurface_Unlock(v, NULL);
+    }
+    wsprintfA(what, "bltcheck primary -> video memory 128x128: %lu bytes differ", bad);
+    check(SUCCEEDED(hr) && bad == 0, what, hr);
+out:
+    if (v) IDirectDrawSurface_Release(v);
+    IDirectDrawSurface_Release(prim);
 }
 
 static void vidmem(LPDIRECTDRAW2 dd2, DWORD *total, DWORD *free_)
@@ -323,6 +565,8 @@ static void test_surfaces(LPDIRECTDRAW dd, LPDIRECTDRAW2 dd2)
     check(made == 64 && free1 < free0 && free2 == free0, what, hr);
 
     test_blt_to_screen(dd);
+    test_primary_source(dd);
+    test_bltcheck(dd);
 }
 
 static void test_modes(LPDIRECTDRAW dd, HWND wnd)
@@ -382,6 +626,8 @@ static void test_modes(LPDIRECTDRAW dd, HWND wnd)
             check(FALSE, "modes: create a surface in the primary's format", hr);
         }
         IDirectDrawSurface_Release(prim);
+        test_primary_source(dd);
+        test_bltcheck(dd);
     }
     hr = IDirectDraw_RestoreDisplayMode(dd);
     check(SUCCEEDED(hr), "modes: RestoreDisplayMode", hr);

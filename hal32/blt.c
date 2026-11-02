@@ -1,0 +1,329 @@
+/*
+ * blt.c - nv50hal.dll's DirectDraw channel and Blt on the 2D engine
+ * (hal32/README.md H2).
+ *
+ * One channel for all processes, created by the first DriverInit and kept
+ * in nv50.drv's shared block together with its struct pb (the DLL unloads
+ * whenever no process uses DirectDraw; the block lives as long as
+ * nv50.drv). The HAL writes the pushbuffer and kicks IB_PUT itself, like
+ * nv50.drv's GDI channel (DESIGN.md "Submission path"); every kick ends
+ * with a REF fence (pb_ref), and each surface remembers the last fence
+ * that used it, for Lock, GetBltStatus and DestroySurface.
+ *
+ * Ordering with GDI, which draws on the primary through its own channel
+ * and the CPU: a blit that touches the primary first waits for the GDI
+ * channel's last fence (wait_gdi), and then for its own fence before Blt
+ * returns, so nothing GDI does afterwards can be overtaken by it. Blits
+ * between offscreen surfaces stay asynchronous. (hal32/README.md, H2
+ * decisions.)
+ */
+#include "hal.h"
+#include "pb_nv50.h"
+#include "nv50_classes.h"
+#include "hw/nv50_defs.h"
+
+#define HAL_PB_SIZE (256u * 1024u)
+#define PB() ((struct pb *)(void *)blk->halPb)
+SASSERT(sizeof(struct pb) <= sizeof(((NV50DD_BLOCK *)0)->halPb), pb_fits);
+
+/* The 2D object's state as last emitted on the channel. Lost when the DLL
+ * is reloaded (the GPU keeps it): zero means "unknown", so the next blit
+ * sends everything again. */
+typedef struct {
+    u64 gpu;
+    DWORD pitch, w, h, bpp;
+    BOOL primary;
+    SURFREC *rec;
+} TARGET;
+static BOOL  st_valid;
+static TARGET st_surf[2];
+
+static DWORD n_blt, n_fill, n_soft;     /* counts for the log */
+
+static void give_up(const char *why)
+{
+    blk->halBroken = 1;
+    hal_log("%s: DirectDraw channel %lu off, blits in software from now on", why, blk->halChan);
+}
+
+BOOL chan_ready(void)
+{
+    return blk && blk->halChan && !blk->halBroken;
+}
+
+static DWORD ref_now(void)
+{
+    return *(volatile const DWORD *)(blk->halCtrlFlat + PB_CHAN_REF);
+}
+
+BOOL chan_passed(DWORD seq)
+{
+    if (!seq || !blk || !blk->halChan) return TRUE;
+    return (LONG)(ref_now() - seq) >= 0;
+}
+
+/* Rule 7: about 2 s, then the core logs PGRAPH/PFIFO through a FENCE_WAIT
+ * that cannot succeed (pb_ref fences do not touch the fence page), and the
+ * channel is given up. */
+void chan_wait(DWORD seq)
+{
+    DWORD t0;
+    struct nv50_fence_wait_in in;
+    struct nv50_fence_wait_out out;
+    if (chan_passed(seq) || blk->halBroken) return;
+    t0 = GetTickCount();
+    while (!chan_passed(seq))
+        if (GetTickCount() - t0 > 2000) {
+            ZeroMemory(&in, sizeof in);
+            in.chan = blk->halChan;
+            in.seq = *PB()->fence + 1;
+            in.timeout_ms = 50;
+            ZeroMemory(&out, sizeof out);
+            vxd_call(NV50_IOCTL_FENCE_WAIT, &in, sizeof in, &out, sizeof out);
+            hal_log("fence %lx not reached in 2 s (REF %lx); hang state on COM1", seq, ref_now());
+            give_up("GPU did not finish");
+            return;
+        }
+}
+
+/* The GDI channel's last fence: nv50.drv's drawing on the primary is done
+ * before the HAL or the CPU touches it. */
+static DWORD primary_locks;             /* logged while small */
+
+void wait_gdi(void)
+{
+    volatile const DWORD *ref;
+    DWORD want, t0;
+    if (!blk || !blk->gdiCtrlFlat) return;
+    ref = (volatile const DWORD *)(blk->gdiCtrlFlat + PB_CHAN_REF);
+    want = blk->gdiLastSeq;
+    if (++primary_locks <= 4)
+        hal_log("GDI wait #%lu: REF %lx, last fence %lx", primary_locks, *ref, want);
+    if ((LONG)(*ref - want) >= 0) return;
+    t0 = GetTickCount();
+    while ((LONG)(*ref - want) < 0)
+        if (GetTickCount() - t0 > 2000) {
+            hal_log("GDI channel did not reach fence %lx (REF %lx) in 2 s", want, *ref);
+            return;
+        }
+}
+
+/* pb.c asks this while it waits for ring or IB space. */
+static DWORD ring_t0;
+static int ring_wait(struct pb *p, u32 polls, void *ctx)
+{
+    (void)p; (void)ctx;
+    if (polls % 4096 != 4095) return 0;
+    if (polls == 4095) ring_t0 = GetTickCount();
+    else if (GetTickCount() - ring_t0 > 2000) {
+        give_up("no pushbuffer/IB space for 2 s");
+        return 1;
+    }
+    return 0;
+}
+
+static DWORD submit(void)
+{
+    DWORD seq = pb_ref(PB());
+    if (!seq || pb_kick(PB())) {
+        give_up("fence/kick refused");
+        return 0;
+    }
+    blk->halLastSeq = seq;
+    return seq;
+}
+
+void chan_init(void)
+{
+    struct nv50_chan_create_in in;
+    struct nv50_chan_create_out out;
+    struct nv50_info info;
+    DWORD e, seq;
+
+    st_valid = FALSE;
+    ZeroMemory(&info, sizeof info);
+    if (vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info) == 0) fb_gpu = info.fb_gpu;
+    if (blk->halBroken) return;
+    if (blk->halChan) {                 /* made by an earlier load of the DLL: its callbacks are ours now */
+        PB()->wait = ring_wait;
+        PB()->submit = NULL;
+        return;
+    }
+    if (!fb_gpu) {
+        hal_log("no GPU address for the framebuffer: blits in software");
+        blk->halBroken = 1;
+        return;
+    }
+    ZeroMemory(&in, sizeof in);
+    in.client_type = NV50_CLIENT_DDRAW;
+    in.pb_size = HAL_PB_SIZE;
+    ZeroMemory(&out, sizeof out);
+    if ((e = vxd_call(NV50_IOCTL_CHAN_CREATE, &in, sizeof in, &out, sizeof out)) != 0 || !out.ctrl_lin) {
+        hal_log("CHAN_CREATE failed (%lu): blits in software", e);
+        blk->halBroken = 1;
+        return;
+    }
+    ZeroMemory(blk->halPb, sizeof blk->halPb);
+    pb_init(PB(), &out);
+    PB()->wait = ring_wait;
+    PB()->submit = NULL;                /* direct: IB_PUT in the control page */
+    blk->halCtrlFlat = out.ctrl_lin;
+    blk->halChan = out.chan;
+    if (pb_nv50_hwctx(PB())) {
+        give_up("hwctx");
+        return;
+    }
+    seq = submit();
+    chan_wait(seq);
+    if (chan_ready())
+        hal_log("DirectDraw channel %lu: pb %08lx (%lu KB), control %08lx, framebuffer at GPU %08lx%08lx", out.chan,
+                out.pb_lin, out.pb_size >> 10, out.ctrl_lin, (DWORD)(fb_gpu >> 32), (DWORD)fb_gpu);
+}
+
+/* ------------------------------------------------------------- the 2D engine */
+
+static u32 fmt_of(DWORD bpp)
+{
+    switch (bpp) {
+    case 8:  return NV_G80_SURFACE_FORMAT_R8_UNORM;
+    case 16: return NV_G80_SURFACE_FORMAT_B5G6R5_UNORM;
+    default: return NV_G80_SURFACE_FORMAT_BGRA8_UNORM;
+    }
+}
+
+/* Where a surface is for the 2D engine: ours (surfs[]) or the primary (in
+ * the VBE window, mapped at fb_gpu). FALSE: not reachable by the GPU. */
+static BOOL target_of(LPDDRAWI_DDRAWSURFACE_LCL s, TARGET *t)
+{
+    LPDDRAWI_DDRAWSURFACE_GBL g;
+    SURFREC *r;
+    if (!s) return FALSE;
+    g = s->lpGbl;
+    ZeroMemory(t, sizeof *t);
+    if ((r = surf_of(g)) != NULL) {
+        t->gpu = r->gpu;
+        t->pitch = r->pitch;
+        t->w = r->width;
+        t->h = r->height;
+        t->bpp = r->bpp;
+        t->rec = r;
+    } else if ((DWORD)g->fpVidMem >= blk->fbFlat && (DWORD)g->fpVidMem - blk->fbFlat < blk->fbWindow) {
+        t->gpu = fb_gpu + ((DWORD)g->fpVidMem - blk->fbFlat);
+        t->pitch = (DWORD)g->lPitch;
+        t->w = g->wWidth;
+        t->h = g->wHeight;
+        t->bpp = blk->cur.bpp;
+        t->primary = TRUE;
+    } else {
+        return FALSE;
+    }
+    return t->pitch % 64 == 0 && t->w && t->h && t->w <= 8192 && t->h <= 8192 &&
+           (t->bpp == 8 || t->bpp == 16 || t->bpp == 32);
+}
+
+static void set_surface(int src, const TARGET *t)
+{
+    TARGET *c = &st_surf[src];
+    if (st_valid && c->gpu == t->gpu && c->pitch == t->pitch && c->w == t->w && c->h == t->h && c->bpp == t->bpp)
+        return;
+    pb_nv50_2d_surface(PB(), src, t->gpu, t->pitch, t->w, t->h, fmt_of(t->bpp));
+    *c = *t;
+}
+
+/* Blt flags this step does on the GPU; anything else stays with DirectDraw. */
+#define BLT_SOFT (DDBLT_KEYSRC | DDBLT_KEYSRCOVERRIDE | DDBLT_KEYDEST | DDBLT_KEYDESTOVERRIDE | DDBLT_DDFX | \
+                  DDBLT_ALPHADEST | DDBLT_ALPHASRC | DDBLT_ALPHADESTNEG | DDBLT_ALPHASRCNEG | \
+                  DDBLT_ALPHADESTCONSTOVERRIDE | DDBLT_ALPHADESTSURFACEOVERRIDE | DDBLT_ALPHAEDGEBLEND | \
+                  DDBLT_ALPHASRCCONSTOVERRIDE | DDBLT_ALPHASRCSURFACEOVERRIDE | DDBLT_ZBUFFER | \
+                  DDBLT_ZBUFFERDESTCONSTOVERRIDE | DDBLT_ZBUFFERDESTOVERRIDE | DDBLT_ZBUFFERSRCCONSTOVERRIDE | \
+                  DDBLT_ZBUFFERSRCOVERRIDE | DDBLT_DEPTHFILL | DDBLT_ROTATIONANGLE | DDBLT_DDROPS)
+
+static DWORD soft(LPDDHAL_BLTDATA d, const char *why)
+{
+    if (++n_soft <= 32)
+        hal_log("Blt flags %08lx rop %08lx (%ld,%ld)-(%ld,%ld): software, %s", d->dwFlags, d->bltFX.dwROP,
+                d->rDest.left, d->rDest.top, d->rDest.right, d->rDest.bottom, why);
+    return DDHAL_DRIVER_NOTHANDLED;
+}
+
+DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
+{
+    TARGET dst, src;
+    BOOL fill, primary;
+    const RECTL *db, *sb;
+    const RECT *rects;
+    DWORD n, i, seq, color = 0;
+
+    if (!chan_ready()) return soft(d, "no channel");
+    if (d->dwFlags & BLT_SOFT) return soft(d, "flags");
+    if (!target_of(d->lpDDDestSurface, &dst)) return soft(d, "destination not on the GPU");
+    fill = (d->dwFlags & DDBLT_COLORFILL) != 0;
+    if (fill) {
+        color = d->bltFX.dwFillColor;
+        if (dst.bpp == 8) color &= 0xFF;
+        else if (dst.bpp == 16) color &= 0xFFFF;
+    } else {
+        if (!(d->dwFlags & DDBLT_ROP) || d->bltFX.dwROP != SRCCOPY) return soft(d, "ROP");
+        if (!target_of(d->lpDDSrcSurface, &src)) return soft(d, "source not on the GPU");
+        if (src.bpp != dst.bpp) return soft(d, "formats differ");
+    }
+    if (d->IsClipped) {
+        db = &d->rOrigDest;
+        sb = &d->rOrigSrc;
+        n = d->dwRectCnt;
+        rects = d->prDestRects;
+    } else {
+        db = &d->rDest;
+        sb = &d->rSrc;
+        n = 1;
+        rects = (const RECT *)&d->rDest;
+    }
+    if (!fill && (db->right - db->left != sb->right - sb->left || db->bottom - db->top != sb->bottom - sb->top))
+        return soft(d, "stretch");
+
+    primary = dst.primary || (!fill && src.primary);
+    if (primary) wait_gdi();
+    if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS)) {
+        give_up("no ring space");
+        return DDHAL_DRIVER_NOTHANDLED;
+    }
+    if (!st_valid) pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    set_surface(0, &dst);
+    if (!fill) set_surface(1, &src);
+    st_valid = TRUE;
+    for (i = 0; i < n; i++) {
+        LONG l = rects[i].left, t = rects[i].top, r = rects[i].right, b = rects[i].bottom;
+        if (l < 0) l = 0;
+        if (t < 0) t = 0;
+        if (r > (LONG)dst.w) r = dst.w;
+        if (b > (LONG)dst.h) b = dst.h;
+        if (l >= r || t >= b) continue;
+        if (!pb_space(PB(), fill ? PB_NV50_2D_FILL_WORDS : PB_NV50_2D_BLIT_WORDS)) {
+            give_up("no ring space");
+            return DDHAL_DRIVER_NOTHANDLED;
+        }
+        if (fill) {
+            pb_nv50_2d_fill(PB(), fmt_of(dst.bpp), color, l, t, r, b);
+        } else {
+            LONG sx = sb->left + (l - db->left), sy = sb->top + (t - db->top);
+            if (sx < 0 || sy < 0 || sx + (r - l) > (LONG)src.w || sy + (b - t) > (LONG)src.h) continue;
+            pb_nv50_2d_blit(PB(), l, t, r - l, b - t, sx, sy);
+        }
+    }
+    if (!(seq = submit())) return DDHAL_DRIVER_NOTHANDLED;
+    if (dst.rec) dst.rec->last_seq = seq;
+    if (!fill && src.rec) src.rec->last_seq = seq;
+    if (fill) n_fill++;
+    else n_blt++;
+    if (primary) chan_wait(seq);
+    d->ddRVal = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d)
+{
+    SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
+    if (d->dwFlags & DDGBS_CANBLT) d->ddRVal = DD_OK;  /* the ring takes more work at any time */
+    else d->ddRVal = !r || chan_passed(r->last_seq) ? DD_OK : DDERR_WASSTILLDRAWING;
+    return DDHAL_DRIVER_HANDLED;
+}

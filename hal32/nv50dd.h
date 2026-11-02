@@ -24,7 +24,7 @@
 #define NV50DD_H
 
 #define NV50DD_MAGIC        0x44443550ul    /* 'P5DD' little endian */
-#define NV50DD_VERSION      1ul
+#define NV50DD_VERSION      2ul         /* 2: the DirectDraw channel (H2) */
 #define NV50DD_BLOCK_SIZE   0x4000ul        /* 16 KB, under one 64 KB selector */
 #define NV50DD_MAX_MODES    48
 #define NV50DD_HAL_NAME     "NV50HAL.DLL"
@@ -75,6 +75,16 @@ typedef struct {
     DWORD halInits;         /* DriverInit calls (one per process using DirectDraw) */
     DWORD halInstance;      /* nv50hal.dll's module handle: DDHALINFO.hInstance,
                              * and DDCREATEDRIVEROBJECT's output (as vmdisp9x) */
+
+    /* --- the DirectDraw channel (nv50hal.dll, H2) ------------------------
+     * Created once by the first process that loads the HAL and kept here,
+     * not in the DLL: the DLL unloads whenever no process uses DirectDraw,
+     * the block stays as long as nv50.drv. */
+    DWORD halChan;          /* channel id, 0 = none yet */
+    DWORD halCtrlFlat;      /* its control page (REF at +0x48) */
+    DWORD halLastSeq;       /* last fence the HAL submitted */
+    DWORD halBroken;        /* the HAL gave up on its channel: blits in software */
+    DWORD halPb[64];        /* the channel's struct pb (pushbuf/pb.h), HAL only */
     DWORD reserved[16];
 
     /* followed by the HAL area: DDHALINFO, callback tables, mode list */

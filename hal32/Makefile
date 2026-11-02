@@ -9,15 +9,15 @@ CC      = i686-w64-mingw32-gcc
 ROOT    = ..
 OUT    ?= $(ROOT)/build/win98/hal32
 CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables \
-          -Wall -Wextra -std=gnu99 \
-          -I$(ROOT)/core/include -I$(ROOT)/pushbuf -I$(ROOT)/shader/include -Iddi -I.
+          -Wall -Wextra -std=gnu99 -fno-strict-aliasing \
+          -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/shader/include -Iddi -I.
 BASE    = 0xB0100000
 LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
           -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s
 LIBS    = -lkernel32 -luser32 -lgcc
 
-SRCS    = nv50hal.c
-HDRS    = nv50dd.h $(wildcard ddi/*.h)
+SRCS    = nv50hal.c vxd.c surface.c blt.c $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c
+HDRS    = hal.h nv50dd.h $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h
 
 all: $(OUT)/nv50hal.dll
 

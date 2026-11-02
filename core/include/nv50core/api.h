@@ -153,9 +153,10 @@ struct nv50_bo_free_in {
 
 /* ---------------------------------------------------------------- channels */
 enum nv50_client_type {
-    NV50_CLIENT_GDI   = 1,  /* shared by nv50.drv and DirectDraw blits */
+    NV50_CLIENT_GDI   = 1,  /* nv50.drv */
     NV50_CLIENT_D3D   = 2,  /* one per Direct3D context */
-    NV50_CLIENT_TOOL  = 3   /* nv50tool, tests */
+    NV50_CLIENT_TOOL  = 3,  /* nv50tool, tests */
+    NV50_CLIENT_DDRAW = 4   /* nv50hal.dll's DirectDraw channel, one for all processes */
 };
 
 /* Subchannel assignments every client agrees on; see pushbuf/nv50_classes.h */

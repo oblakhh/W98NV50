@@ -29,6 +29,8 @@ result is in `docs/hw/STATUS.md`.
 
 Progress: **H0 done 2026-11-02** (`docs/hw/STATUS.md`, sequence in
 `docs/ddi/handoff.md`). **H1 done 2026-11-02** (ddtest, 26 checks).
+H2 in progress: fills and copies on the GPU, checked against the
+emulation (2026-11-02); colour keys and stretching next.
 
 Design decisions taken for H0 (2026-11-02):
 
@@ -71,3 +73,31 @@ Design decisions taken for H1 (2026-11-02):
   that made it (the runtime does this when a mode change loses surfaces).
 - Not yet: reclaiming the buffer objects of a process that dies without
   DirectDraw's cleanup (the VxD records owner 0; `vxd/ioctl.c`).
+
+Design decisions taken for H2 (2026-11-02):
+
+- DirectDraw has its own channel (`NV50_CLIENT_DDRAW`, appended to api.h),
+  one for all processes, created by the first DriverInit; its id, control
+  page and `struct pb` live in nv50.drv's shared block, which outlives the
+  DLL (it unloads whenever no program uses DirectDraw). DESIGN.md says
+  both "its own channel" (the nv50hal.dll section) and "one [channel]
+  shared by GDI and DirectDraw" (the CHAN_CREATE row of the ioctl table);
+  this follows the former. Sharing the GDI channel would need nv50.drv's
+  pushbuffer state in shared memory and a lock between 16-bit GDI code and
+  32-bit HAL threads around every write. **For the owner:** the table row
+  should be reconciled.
+- Ordering with GDI. A HAL blit that touches the primary waits for the GDI
+  channel's last fence first (as Lock does), and for its own fence before
+  Blt returns. Anything GDI does afterwards therefore comes after it,
+  without nv50.drv knowing about the HAL. Blits between offscreen surfaces
+  stay asynchronous; each surface records the last fence that used it
+  (Lock, GetBltStatus and DestroySurface wait for it). An asynchronous
+  primary needs a protocol both sides follow: publishing fences and
+  waiting for each other's either races (a kick between the other side's
+  check and its publish) or deadlocks (each waits for the other's
+  unsubmitted work) without a lock shared by nv50.drv and the HAL. Left
+  for when measurements ask for it.
+- Caps follow ddcheck (ddtest's bltcheck: the HAL on video memory against
+  DirectDraw's emulation on system memory, byte for byte): DDCAPS_BLT,
+  DDCAPS_BLTCOLORFILL and the SRCCOPY ROP; colour keys and stretching come
+  with their own cases.
