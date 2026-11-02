@@ -476,6 +476,7 @@ UINT WINAPI __loadds Disable( LPVOID lpDevice )
     LPDIBENGINE lpEng = lpDevice;
 
     dbg_printf( "Disable: lpDevice=%WP\n", lpDevice );
+    accel_sync();                       /* GPU idle before the screen goes */
 
     /* Start disabling and mark the PDevice busy. */
     wEnabled = 0;

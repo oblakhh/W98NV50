@@ -52,14 +52,18 @@ THE SOFTWARE.
 
 #pragma code_seg( _TEXT )
 
+/* nvlegacy: the three cursor entry points wait for GPU work first (the
+ * DIB engine draws the cursor into the framebuffer; accel.c). */
 void WINAPI __loadds MoveCursor(int absX, int absY)
 {
+    accel_cursor_move(absX, absY);
     if(wEnabled)
         DIB_MoveCursorExt(absX, absY, lpDriverPDevice);
 }
 
 WORD WINAPI __loadds SetCursor_driver(LPVOID lpCursor)
 {
+    accel_cursor_shape(lpCursor);
     if(wEnabled)
     {
         DIB_SetCursorExt(lpCursor, lpDriverPDevice);
@@ -71,6 +75,8 @@ WORD WINAPI __loadds SetCursor_driver(LPVOID lpCursor)
 /* Exported as DISPLAY.104 */
 void WINAPI __loadds CheckCursor( void )
 {
+    if(accel_busy)
+        accel_sync();
     if(wEnabled)
         DIB_CheckCursorExt(lpDriverPDevice);
 }

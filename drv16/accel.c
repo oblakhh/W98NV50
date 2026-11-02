@@ -12,14 +12,21 @@
  * submitted; the PDevice's deBeginAccess (enable.c) calls accel_sync()
  * before the CPU touches pixels.
  *
- * D3: accel_bitblt() takes GDI's BitBlt on the screen for the ROPs the 2D
- * engine does as plain fills and copies (BLACKNESS, WHITENESS, PATCOPY
- * with a solid brush, screen-to-screen SRCCOPY); the rest goes to the DIB
- * engine. The DIB engine's software cursor lives in the framebuffer, so
- * each operation excludes it (DIB_BeginAccess CURSOREXCLUDE) and waits for
- * the GPU before DIB_EndAccess draws it back: otherwise the cursor's saved
- * background would be read before the GPU wrote it. A hardware cursor
- * would make that wait unnecessary.
+ * D3: accel_bitblt() takes GDI's BitBlt on the screen for every ROP3
+ * whose source is the screen or absent; the rest goes to the DIB engine.
+ *
+ * GPU work runs asynchronously: an operation is kicked and the driver
+ * returns. Something waits for the GPU only before the CPU touches the
+ * screen: the DIB engine's deBeginAccess (enable.c), the software cursor
+ * (MoveCursor, SetCursor and CheckCursor, which USER may call from the
+ * mouse interrupt: accel_cursor_*), mode sets, the DOS box and Disable.
+ * The cursor lives in the framebuffer, so each operation still brackets
+ * itself with DIB_BeginAccess/EndAccess CURSOREXCLUDE (while that is open
+ * the DIB engine does not draw the cursor into the rectangle), and waits
+ * before EndAccess only if the cursor's rectangle, as last reported by
+ * MoveCursor/SetCursor, intersects the operation, because EndAccess then
+ * draws the cursor back over it. A hardware cursor would make all of this
+ * unnecessary.
  *
  * Waits (CLAUDE.md rule 7): spin on the fence page for a while (an
  * operation normally ends within microseconds), then hand the wait to the
@@ -44,6 +51,17 @@
 #define CORE_WAIT_MS    2000u
 
 BOOL accel_busy = FALSE;
+
+/* The software cursor as USER last set it (DDK98 CURSORSHAPE). */
+typedef struct {
+    short xHotSpot, yHotSpot;
+    short cx, cy;
+    short cbWidth;
+    BYTE  Planes;
+    BYTE  BitsPixel;
+} NV_CURSORSHAPE;
+static BOOL cur_known, cur_visible;
+static int cur_x, cur_y, cur_hx, cur_hy, cur_w, cur_h;
 static BOOL enabled = TRUE;             /* NV50_ESC_ACCEL (control.c) */
 
 static struct pb gdi;
@@ -52,6 +70,7 @@ static gpu_addr fb_gpu;
 static BOOL ready, broken;
 static u32 last_seq;
 static DWORD n_slow;                    /* waits that needed the core */
+static void log_counts(void);
 static u32 st_op, st_rop;               /* 2D OPERATION/ROP as last emitted */
 
 /* The last operation handed to the GPU, for the hang report. */
@@ -374,6 +393,7 @@ BOOL accel_selftest(void)
 /* ---------------------------------------------------------------- BitBlt */
 
 static DWORD n_fill, n_copy, n_soft;   /* counts for the debug log */
+static DWORD n_cursor_sync;             /* operations that waited because of the cursor */
 
 /* Why a BitBlt went to the DIB engine, for choosing what to accelerate
  * next (drv16/README.md D3); logged with the GPU counts. */
@@ -408,6 +428,45 @@ BOOL accel_enable(WORD on)
     return was;
 }
 
+/* MoveCursor (dibcall.c), possibly at interrupt time: the DIB engine is
+ * about to draw the cursor. */
+void accel_cursor_move(int x, int y)
+{
+    cur_x = x;
+    cur_y = y;
+    if (accel_busy) accel_sync();
+}
+
+void accel_cursor_shape(LPVOID shape)
+{
+    const NV_CURSORSHAPE FAR *cs = (const NV_CURSORSHAPE FAR *)shape;
+    if (accel_busy) accel_sync();
+    if (cs) {
+        cur_hx = cs->xHotSpot;
+        cur_hy = cs->yHotSpot;
+        cur_w = cs->cx;
+        cur_h = cs->cy;
+    }
+    cur_visible = cs != NULL;
+    cur_known = TRUE;
+}
+
+/* Does the cursor (1 pixel of margin) meet the inclusive rectangle? */
+static BOOL cursor_hits(int l, int t, int r, int b)
+{
+    int cl, ct;
+    if (!cur_known) return TRUE;
+    if (!cur_visible) return FALSE;
+    cl = cur_x - cur_hx - 1;
+    ct = cur_y - cur_hy - 1;
+    return !(r < cl || l > cl + cur_w + 1 || b < ct || t > ct + cur_h + 1);
+}
+
+void accel_log(void)
+{
+    log_counts();
+}
+
 DWORD accel_count(void)
 {
     return n_fill + n_copy;
@@ -423,8 +482,8 @@ void accel_note_text(LPDIBENGINE dst, BOOL opaque)
 
 static void log_counts(void)
 {
-    dbg_printf("accel: BitBlt by GPU: %lu fills, %lu copies; %lu to the DIB engine; %lu slow waits\n",
-               n_fill, n_copy, n_soft, n_slow);
+    dbg_printf("accel: BitBlt by GPU: %lu fills, %lu copies (%lu waited for the cursor); %lu to the DIB engine; "
+               "%lu slow waits\n", n_fill, n_copy, n_cursor_sync, n_soft, n_slow);
     dbg_printf("accel:   DIB engine because: off %lu, dst not screen %lu, bounds %lu, brush %lu, "
                "src in memory %lu (same depth %lu, 1 bpp %lu, other %lu), GPU failed %lu\n",
                why[WHY_OFF], why[WHY_DST_MEM], why[WHY_BOUNDS], why[WHY_BRUSH], why[WHY_SRC_MEM],
@@ -555,7 +614,10 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
         ok = accel_rop_fill(dx, dy, dx + w, dy + h, rop, &pt);
         n_fill++;
     }
-    accel_sync();
+    if (cursor_hits(l, t, r, b)) {      /* EndAccess draws the cursor back over it */
+        accel_sync();
+        n_cursor_sync++;
+    }
     DIB_EndAccess((LPPDEVICE)dst, CURSOREXCLUDE);
     if (ok && !broken) {
         DWORD total = n_fill + n_copy;

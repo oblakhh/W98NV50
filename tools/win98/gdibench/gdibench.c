@@ -26,6 +26,7 @@
 
 #define NV50_ESC_ACCEL 0x4E35   /* drv16/nv50drv.h */
 #define NV50_ESC_COUNT 0x4E36
+#define NV50_ESC_LOG   0x4E37
 
 static void e9(const char *s)
 {
@@ -35,7 +36,7 @@ static void e9(const char *s)
     }
 }
 
-enum kind { FILL, SCROLL, PATINV, TEXT_T, TEXT_O, M2S, S2M };
+enum kind { FILL, SCROLL, PATINV, TEXT_T, TEXT_O, M2S, S2M, TEXT_T_SWOFF };
 
 struct test {
     const char *name;
@@ -84,12 +85,12 @@ static DWORD run(const struct test *t)
 {
     LARGE_INTEGER a, b;
     int i, x, y, tw = t->w, th = t->h;
-    if (t->kind == TEXT_T || t->kind == TEXT_O) {
+    if (t->kind == TEXT_T || t->kind == TEXT_O || t->kind == TEXT_T_SWOFF) {
         SIZE sz;
         GetTextExtentPoint32A(dc, text60, 60, &sz);
         tw = sz.cx;
         th = sz.cy;
-        SetBkMode(dc, t->kind == TEXT_T ? TRANSPARENT : OPAQUE);
+        SetBkMode(dc, t->kind == TEXT_O ? OPAQUE : TRANSPARENT);
     }
     GdiFlush();
     QueryPerformanceCounter(&a);
@@ -101,12 +102,14 @@ static DWORD run(const struct test *t)
         case PATINV: PatBlt(dc, x, y, tw, th, PATINVERT); break;
         case SCROLL: BitBlt(dc, 0, 0, W, H - 8, dc, 0, 8, SRCCOPY); break;
         case TEXT_T:
-        case TEXT_O: TextOutA(dc, x, y, text60, 60); break;
+        case TEXT_O:
+        case TEXT_T_SWOFF: TextOutA(dc, x, y, text60, 60); break;
         case M2S:    BitBlt(dc, x, y, tw, th, mem, 0, 0, SRCCOPY); break;
         case S2M:    BitBlt(mem, 0, 0, tw, th, dc, x, y, SRCCOPY); break;
         }
     }
     GdiFlush();
+    GetPixel(dc, 0, 0);     /* a CPU read of the screen: waits for queued GPU work */
     QueryPerformanceCounter(&b);
     return (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / freq.QuadPart);
 }
@@ -114,7 +117,7 @@ static DWORD run(const struct test *t)
 static DWORD pixels(const struct test *t)
 {
     if (t->kind == SCROLL) return (DWORD)W * (DWORD)(H - 8);
-    if (t->kind == TEXT_T || t->kind == TEXT_O) {
+    if (t->kind == TEXT_T || t->kind == TEXT_O || t->kind == TEXT_T_SWOFF) {
         SIZE sz;
         GetTextExtentPoint32A(dc, text60, 60, &sz);
         return (DWORD)sz.cx * (DWORD)sz.cy;
@@ -314,7 +317,8 @@ void __stdcall start(void)
     HWND wnd;
     HBRUSH br;
     HBITMAP bm;
-    DWORD us[2][16];
+    DWORD us[3][16];
+    int gpu_ops[16];
     int pass, i, passes, was;
 
     W = GetSystemMetrics(SM_CXSCREEN);
@@ -361,33 +365,46 @@ void __stdcall start(void)
             ExitProcess(0);
         }
     }
-    passes = (was == 1 || was == 2) ? 2 : 1;
+    passes = (was == 1 || was == 2) ? 3 : 1;    /* GPU, CPU, GPU again (order effects) */
     wsprintfA(buf, "gdibench: %dx%dx%d, QPC %lu Hz, nv50.drv escape %d (%s)\r\n", W, H, BPP,
-              (DWORD)freq.QuadPart, was, passes == 2 ? "GPU on and off" : "one pass");
+              (DWORD)freq.QuadPart, was, passes == 3 ? "GPU, CPU, GPU again; GPU = the better run" : "one pass");
     e9(buf);
 
     for (pass = 0; pass < passes; pass++) {
-        if (passes == 2) set_accel(pass == 0 ? 1 : 0);
+        if (passes == 3) set_accel(pass == 1 ? 0 : 1);
         for (i = 0; i < NTESTS; i++) {
+            int c0 = ExtEscape(dc, NV50_ESC_COUNT, 0, NULL, 0, NULL);
+            int swoff = tests[i].kind == TEXT_T_SWOFF && passes == 3 && pass != 1;
+            if (swoff) set_accel(0);
             us[pass][i] = run(&tests[i]);
+            if (swoff) set_accel(1);
+            if (pass == 0) gpu_ops[i] = ExtEscape(dc, NV50_ESC_COUNT, 0, NULL, 0, NULL) - c0;
             pump(50);
         }
     }
-    if (passes == 2) set_accel(was == 2 ? 1 : 0);
+    if (passes == 3) set_accel(was == 2 ? 1 : 0);
 
     for (i = 0; i < NTESTS; i++) {
         const struct test *t = &tests[i];
         DWORD px = pixels(t), n = (DWORD)t->n;
-        DWORD on = us[0][i] ? us[0][i] : 1, off = passes == 2 && us[1][i] ? us[1][i] : 1;
-        if (passes == 2)
-            wsprintfA(buf, "gdibench: %-27s x%-4lu  GPU %8lu us (%5lu us/op, %4lu Mpix/s)  CPU %8lu us (%5lu us/op, %4lu Mpix/s)  x%lu.%lu\r\n",
-                      t->name, n, on, on / n, (DWORD)((ULONGLONG)px * n / on), off, off / n,
+        DWORD on = us[0][i] ? us[0][i] : 1, off = passes == 3 && us[1][i] ? us[1][i] : 1;
+        DWORD again = passes == 3 && us[2][i] ? us[2][i] : 1;
+        if (again < on) on = again;     /* the better of the two GPU runs */
+        if (passes == 3)
+            wsprintfA(buf, "gdibench: %-27s x%-4lu  GPU %8lu us (%5lu us/op, %4lu Mpix/s, %d GPU ops)  CPU %8lu us (%5lu us/op, %4lu Mpix/s)  x%lu.%lu\r\n",
+                      t->name, n, on, on / n, (DWORD)((ULONGLONG)px * n / on), gpu_ops[i], off, off / n,
                       (DWORD)((ULONGLONG)px * n / off), off / on, (off * 10 / on) % 10);
         else
             wsprintfA(buf, "gdibench: %-27s x%-4lu  %8lu us (%5lu us/op, %4lu Mpix/s)\r\n",
                       t->name, n, on, on / n, (DWORD)((ULONGLONG)px * n / on));
         e9(buf);
     }
+    if (passes == 3)
+        for (i = 0; i < NTESTS; i++) {
+            wsprintfA(buf, "gdibench: raw %-27s GPU %lu us, CPU %lu us, GPU again %lu us\r\n",
+                      tests[i].name, us[0][i], us[1][i], us[2][i]);
+            e9(buf);
+        }
     e9("gdibench: done\r\n");
 
     ShowCursor(TRUE);

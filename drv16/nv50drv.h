@@ -64,6 +64,8 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
                   WORD w, WORD h, DWORD rop3, LPBRUSH brush, LPDRAWMODE dm);
 void accel_note_text(LPDIBENGINE dst, BOOL opaque);  /* ExtTextOut statistics */
 BOOL accel_enable(WORD on);             /* 0 off, 1 on, 0xFFFF ask; returns the previous setting */
+void accel_cursor_move(int x, int y);   /* MoveCursor: wait for the GPU, note the position */
+void accel_cursor_shape(LPVOID shape);  /* SetCursor (NULL hides it) */
 /* Private escape: input one WORD as for accel_enable; returns 1 + the
  * previous setting (1 = was off, 2 = was on). tools/win98/gdibench. */
 #define NV50_ESC_ACCEL      0x4E35
@@ -71,6 +73,9 @@ BOOL accel_enable(WORD on);             /* 0 off, 1 on, 0xFFFF ask; returns the 
  * (low 30 bits). tools/win98/gdibench check. */
 #define NV50_ESC_COUNT      0x4E36
 DWORD accel_count(void);
+/* Private escape: writes the BitBlt statistics to the debug log. */
+#define NV50_ESC_LOG        0x4E37
+void accel_log(void);
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

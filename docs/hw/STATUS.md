@@ -420,4 +420,20 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   32 and 8 in those modes, **20 in the 5-6-5 16 bpp mode** (flags then
   0x81, COLORSOLID plus a bit 0x80 the DDK does not name). gdibench at
   32 bpp: PATINVERT 256x256 87.8 ms -> 169 us (x519).
+- 2026-11-02, **D3: GPU work runs asynchronously.** An operation waits
+  for its fence only if the software cursor's rectangle meets it (the
+  DIB engine draws the cursor back at EndAccess); otherwise the next CPU
+  access waits (deBeginAccess, MoveCursor/SetCursor/CheckCursor, mode
+  set, DOS box, Disable). `gdibench check` still 24 GPU cases, 0 pixels
+  off. 64x64 fills 31 -> 23 us per call (the rest is the Win32-to-GDI16
+  path, the pushbuffer writes through BAR1 and the kick); large
+  operations unchanged (GPU-bound). Observation, not explained: CPU
+  drawing right after GPU drawing is slower for a while. Transparent
+  text (2000 calls, never touching the GPU) took 95-103 ms right after
+  the GPU PATINVERT test against 77 ms after the CPU one, independent of
+  the driver's GPU switch (a test with the switch off placed there was
+  as slow), and equal again one test later; run-to-run spread is about
+  15 %. Hypothesis, unverified: the GPU's MMU/TLB state after the 2D
+  engine worked through the framebuffer's channel mapping makes the
+  CPU's BAR1 writes pay page-table walks.
 
