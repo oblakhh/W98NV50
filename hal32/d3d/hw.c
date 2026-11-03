@@ -13,11 +13,16 @@
 #include "g3d.h"
 #include "hw/nv50_defs.h"
 
+#define NBUF 6                          /* code, tls, stack, txc, cb, vertex ring */
+#define RING_SIZE (4u << 20)
+#define RING_SEGS 4
+
 static struct {
     BOOL  ready, failed;
-    DWORD h[5];                         /* code, tls, stack, txc, cb */
-    u64   gpu[5];
-    DWORD cpu[5];
+    DWORD h[NBUF];
+    u64   gpu[NBUF];
+    DWORD cpu[NBUF];
+    DWORD ring_pos, ring_seq[RING_SEGS];
     /* the framebuffer last emitted */
     SURFREC *rt, *z;
     DWORD rt_w, rt_h;
@@ -51,7 +56,7 @@ BOOL d3dhw_ready(void)
     if (hw.ready) return TRUE;
     if (hw.failed || !chan_ready()) return FALSE;
     if (!alloc(0, G3D_CODE_SIZE, TRUE) || !alloc(1, G3D_TLS_SIZE, FALSE) || !alloc(2, G3D_STACK_SIZE, FALSE) ||
-        !alloc(3, G3D_TXC_SIZE, TRUE) || !alloc(4, 4 * G3D_CB_MAX, FALSE)) {
+        !alloc(3, G3D_TXC_SIZE, TRUE) || !alloc(4, 4 * G3D_CB_MAX, FALSE) || !alloc(5, RING_SIZE, TRUE)) {
         hw.failed = TRUE;
         d3dhw_fini();
         return FALSE;
@@ -65,6 +70,9 @@ BOOL d3dhw_ready(void)
     chan_wait(seq);
     hw.ready = chan_ready();
     hw.rt = hw.z = NULL;
+    hw.ring_pos = 0;
+    ZeroMemory(hw.ring_seq, sizeof hw.ring_seq);
+    d3dhw_fb_changed = TRUE;
     hal_log("3D: context buffers at code %08lx, tables %08lx: %s", (DWORD)hw.gpu[0], (DWORD)hw.gpu[3],
             hw.ready ? "ready" : "FAILED");
     return hw.ready;
@@ -74,7 +82,7 @@ void d3dhw_fini(void)
 {
     DWORD i;
     if (hw.ready) chan_wait(blk->halLastSeq);
-    for (i = 0; i < 5; i++)
+    for (i = 0; i < NBUF; i++)
         if (hw.h[i]) {
             struct nv50_bo_free_in in;
             ZeroMemory(&in, sizeof in);
@@ -85,12 +93,46 @@ void d3dhw_fini(void)
     hw.ready = FALSE;
 }
 
+BOOL d3dhw_fb_changed;
+
+DWORD d3dhw_code_cpu(void) { return hw.cpu[0]; }
+u64   d3dhw_cb_gpu(void) { return hw.gpu[4]; }
+
+/* n bytes of the vertex ring for the CPU to fill; *gpu gets their GPU
+ * address. Segments are reused once the fence of their last use passed. */
+BYTE *d3dhw_ring(DWORD n, u64 *gpu)
+{
+    DWORD seg_size = RING_SIZE / RING_SEGS, pos = (hw.ring_pos + 15) & ~15ul, seg, nseg;
+    if (n > seg_size) return NULL;
+    seg = pos / seg_size;
+    if (pos + n > RING_SIZE || (pos + n - 1) / seg_size != seg) {
+        nseg = (seg + 1) % RING_SEGS;   /* the next segment, from its start */
+        pos = nseg * seg_size;
+        seg = nseg;
+        chan_wait(hw.ring_seq[seg]);
+    } else if (pos % seg_size == 0) {
+        chan_wait(hw.ring_seq[seg]);
+    }
+    hw.ring_pos = pos + n;
+    *gpu = hw.gpu[5] + pos;
+    return (BYTE *)hw.cpu[5] + pos;
+}
+
+/* the fence that ends the ring's current use */
+void d3dhw_ring_fence(DWORD seq)
+{
+    DWORD seg_size = RING_SIZE / RING_SEGS, seg = (hw.ring_pos ? hw.ring_pos - 1 : 0) / seg_size;
+    hw.ring_seq[seg] = seq;
+}
+
 /* forget a surface the hardware state names (it is going away) */
 void d3dhw_forget(SURFREC *r)
 {
     if (hw.rt == r) hw.rt = NULL;
     if (hw.z == r) hw.z = NULL;
 }
+
+SURFREC *d3dhw_bound_z(void) { return hw.z; }
 
 static SURFREC *rec_of(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
@@ -115,6 +157,7 @@ SURFREC *d3dhw_bind(D3DCTX *c)
     t.pitch = 0;
     g3d_targets(chan_pb(), 1, &t, rt->width, rt->height);
     g3d_zeta(chan_pb(), z ? z->gpu : 0, z ? z->zfmt : 0, rt->width, rt->height);
+    d3dhw_fb_changed = TRUE;            /* viewport, scissor and depth state were reset */
     hw.rt = rt;
     hw.z = z;
     hw.rt_w = rt->width;

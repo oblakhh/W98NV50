@@ -9,6 +9,15 @@
  * CPU writes through Lock must survive a later Clear of another rectangle
  * (the shadow takes the linear surface's content before drawing).
  *
+ * D2 (pre-transformed draws): scenes of XYZRHW vertices drawn on the HAL
+ * device and on DX7's RGB software device into targets of the same
+ * format, compared pixel for pixel: coverage exactly (a pixel drawn on
+ * one and not the other), colours within a tolerance (interpolation
+ * precision differs). Scenes: culling of clockwise/counter-clockwise
+ * triangles, Gouraud colours, the fill rule on shared edges, the depth
+ * test, alpha blending and alpha test, strips, fans, indexed lists,
+ * lines, points, specular add, flat shading.
+ *
  * Every check prints one "d3dtest: ..." line to port 0xE9 (QEMU debugcon,
  * ~/win98/debugcon.log); failures contain "FAIL", skips "SKIP". The last
  * line counts them. Nothing on disk.
@@ -198,6 +207,263 @@ out:
     IDirectDrawSurface7_Release(rt);
 }
 
+/* ------------------------------------------------------------- D2 scenes */
+
+typedef struct { float x, y, z, rhw; DWORD c, s; } TLV;   /* XYZRHW | DIFFUSE | SPECULAR */
+#define TLV_FVF (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_SPECULAR)
+
+static TLV tv(float x, float y, float z, DWORD c)
+{
+    TLV v;
+    v.x = x; v.y = y; v.z = z; v.rhw = 1.0f; v.c = c; v.s = 0;
+    return v;
+}
+
+static void base_state(LPDIRECT3DDEVICE7 d)
+{
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DITHERENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SPECULARENABLE, FALSE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+}
+
+static void tri(LPDIRECT3DDEVICE7 d, TLV a, TLV b, TLV c)
+{
+    TLV v[3];
+    v[0] = a; v[1] = b; v[2] = c;
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLELIST, TLV_FVF, v, 3, 0);
+}
+
+static void scene_cull(LPDIRECT3DDEVICE7 d, DWORD mode)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CULLMODE, mode);
+    /* clockwise on screen (y down) on the left, counter-clockwise on the right */
+    tri(d, tv(4, 4, 0.5f, 0xFFFF0000), tv(30, 6, 0.5f, 0xFFFF0000), tv(8, 40, 0.5f, 0xFFFF0000));
+    tri(d, tv(40, 4, 0.5f, 0xFF00FF00), tv(44, 40, 0.5f, 0xFF00FF00), tv(66, 6, 0.5f, 0xFF00FF00));
+}
+static void scene_cull_none(LPDIRECT3DDEVICE7 d) { scene_cull(d, D3DCULL_NONE); }
+static void scene_cull_ccw(LPDIRECT3DDEVICE7 d) { scene_cull(d, D3DCULL_CCW); }
+static void scene_cull_cw(LPDIRECT3DDEVICE7 d) { scene_cull(d, D3DCULL_CW); }
+
+static void scene_gouraud(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    tri(d, tv(2, 2, 0.5f, 0xFFFF0000), tv(67, 10, 0.5f, 0xFF00FF00), tv(20, 43, 0.5f, 0xFF0000FF));
+}
+
+static void scene_flat(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    tri(d, tv(2, 2, 0.5f, 0xFF20C040), tv(67, 10, 0.5f, 0xFF00FF00), tv(20, 43, 0.5f, 0xFF0000FF));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_GOURAUD);
+}
+
+/* edges on pixel centres and between them: a fan of thin triangles
+ * sharing edges, and a quad split along its diagonal */
+static void scene_fill(LPDIRECT3DDEVICE7 d)
+{
+    DWORD i;
+    base_state(d);
+    for (i = 0; i < 8; i++) {
+        float a = 3.0f + (float)i * 4.0f, b = a + 4.0f;
+        DWORD c = 0xFF000000 | (i * 0x1F3D7B);
+        tri(d, tv(35, 22, 0.5f, c), tv(a, 2, 0.5f, c), tv(b, 2, 0.5f, c));
+        tri(d, tv(35, 22, 0.5f, c ^ 0x00FFFFFF), tv(b + 30, 42, 0.5f, c ^ 0x00FFFFFF), tv(a + 30, 42, 0.5f, c ^ 0x00FFFFFF));
+    }
+    tri(d, tv(2.5f, 30.5f, 0.5f, 0xFFFFFF00), tv(20.5f, 30.5f, 0.5f, 0xFFFFFF00), tv(2.5f, 43.5f, 0.5f, 0xFFFFFF00));
+    tri(d, tv(20.5f, 30.5f, 0.5f, 0xFF00FFFF), tv(20.5f, 43.5f, 0.5f, 0xFF00FFFF), tv(2.5f, 43.5f, 0.5f, 0xFF00FFFF));
+}
+
+static void scene_depth(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESS);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    /* far red, then near green over part of it, then a sloped blue through both */
+    tri(d, tv(2, 2, 0.8f, 0xFFFF0000), tv(60, 4, 0.8f, 0xFFFF0000), tv(10, 40, 0.8f, 0xFFFF0000));
+    tri(d, tv(20, 10, 0.3f, 0xFF00FF00), tv(66, 12, 0.3f, 0xFF00FF00), tv(30, 43, 0.3f, 0xFF00FF00));
+    tri(d, tv(4, 30, 0.0f, 0xFF0000FF), tv(68, 20, 1.0f, 0xFF0000FF), tv(50, 44, 0.5f, 0xFF0000FF));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
+static void scene_blend(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    tri(d, tv(2, 2, 0.5f, 0xFFFF0000), tv(60, 4, 0.5f, 0xFF0000FF), tv(10, 40, 0.5f, 0xFF00FF00));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    tri(d, tv(20, 10, 0.5f, 0x80FFFFFF), tv(66, 12, 0.5f, 0x40FFFF00), tv(30, 43, 0.5f, 0xC000FFFF));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ONE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE);
+    tri(d, tv(40, 2, 0.5f, 0xFF202020), tv(68, 30, 0.5f, 0xFF404040), tv(44, 30, 0.5f, 0xFF606060));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+}
+
+static void scene_alphatest(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHATESTENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHAREF, 0x80);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+    tri(d, tv(2, 2, 0.5f, 0x00FF0000), tv(68, 4, 0.5f, 0xFFFF0000), tv(10, 44, 0.5f, 0xFFFF0000));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHATESTENABLE, FALSE);
+}
+
+static void scene_prims(LPDIRECT3DDEVICE7 d)
+{
+    TLV v[8];
+    WORD idx[6] = { 0, 1, 2, 2, 1, 3 };
+    base_state(d);
+    v[0] = tv(2, 2, 0.5f, 0xFFFF0000); v[1] = tv(20, 2, 0.5f, 0xFF00FF00);
+    v[2] = tv(2, 18, 0.5f, 0xFF0000FF); v[3] = tv(22, 20, 0.5f, 0xFFFFFFFF);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TLV_FVF, v, 4, 0);
+    v[0] = tv(45, 12, 0.5f, 0xFF808080); v[1] = tv(45, 2, 0.5f, 0xFFFF0000); v[2] = tv(58, 6, 0.5f, 0xFF00FF00);
+    v[3] = tv(60, 18, 0.5f, 0xFF0000FF); v[4] = tv(48, 24, 0.5f, 0xFFFFFF00); v[5] = tv(34, 16, 0.5f, 0xFF00FFFF);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLEFAN, TLV_FVF, v, 6, 0);
+    v[0] = tv(4, 26, 0.5f, 0xFFFF00FF); v[1] = tv(24, 26, 0.5f, 0xFF00FF00);
+    v[2] = tv(4, 42, 0.5f, 0xFF0000FF); v[3] = tv(26, 44, 0.5f, 0xFFFFFFFF);
+    IDirect3DDevice7_DrawIndexedPrimitive(d, D3DPT_TRIANGLELIST, TLV_FVF, v, 4, idx, 6, 0);
+    v[0] = tv(30.5f, 30.5f, 0.5f, 0xFFFFFFFF); v[1] = tv(68.5f, 33.5f, 0.5f, 0xFFFFFFFF);
+    v[2] = tv(30.5f, 40.5f, 0.5f, 0xFFFF8000); v[3] = tv(50.5f, 44.5f, 0.5f, 0xFFFF8000);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_LINELIST, TLV_FVF, v, 4, 0);
+    v[0] = tv(60, 40, 0.5f, 0xFFFFFFFF); v[1] = tv(62, 42, 0.5f, 0xFF00FF00); v[2] = tv(64, 38, 0.5f, 0xFFFF0000);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_POINTLIST, TLV_FVF, v, 3, 0);
+}
+
+static void scene_specular(LPDIRECT3DDEVICE7 d)
+{
+    TLV a = tv(2, 2, 0.5f, 0xFF402010), b = tv(67, 10, 0.5f, 0xFF102040), c = tv(20, 43, 0.5f, 0xFF204010);
+    base_state(d);
+    a.s = 0xFF800000; b.s = 0xFF008000; c.s = 0xFF000080;
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SPECULARENABLE, TRUE);
+    tri(d, a, b, c);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SPECULARENABLE, FALSE);
+}
+
+typedef void (*SCENE)(LPDIRECT3DDEVICE7);
+
+/* the scene on a device of the given type into a w x h target of format pf */
+static BOOL render(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, REFCLSID type, DWORD mem, const DDPIXELFORMAT *pf, DWORD w,
+                   DWORD h, SCENE scene, LPDIRECTDRAWSURFACE7 *out)
+{
+    LPDIRECTDRAWSURFACE7 rt, z;
+    LPDIRECT3DDEVICE7 dev = NULL;
+    DDPIXELFORMAT zpf;
+    HRESULT hr;
+    *out = NULL;
+    rt = surface(dd, w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | mem, pf, &hr);
+    if (!rt) return FALSE;
+    ZeroMemory(&zpf, sizeof zpf);
+    zpf.dwSize = sizeof zpf;
+    zpf.dwFlags = DDPF_ZBUFFER;
+    zpf.dwZBufferBitDepth = 16;
+    zpf.dwZBitMask = 0xFFFF;
+    z = surface(dd, w, h, DDSCAPS_ZBUFFER | mem, &zpf, &hr);
+    if (z) IDirectDrawSurface7_AddAttachedSurface(rt, z);
+    if (FAILED(IDirect3D7_CreateDevice(d3d, type, rt, &dev))) {
+        if (z) IDirectDrawSurface7_Release(z);
+        IDirectDrawSurface7_Release(rt);
+        return FALSE;
+    }
+    IDirect3DDevice7_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0xFF101010, 1.0f, 0);
+    IDirect3DDevice7_BeginScene(dev);
+    scene(dev);
+    IDirect3DDevice7_EndScene(dev);
+    IDirect3DDevice7_Release(dev);
+    if (z) IDirectDrawSurface7_Release(z);
+    *out = rt;
+    return TRUE;
+}
+
+static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const char *name, DWORD tol)
+{
+    const DWORD w = 70, h = 45;
+    LPDIRECTDRAWSURFACE7 a, b;
+    DDSURFACEDESC2 sa, sb;
+    DDPIXELFORMAT pf;
+    DWORD x, y, cover = 0, color = 0, worst = 0, nshow = 0;
+    char where[200];
+    const char *ref;
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB;
+    pf.dwRGBBitCount = 32;
+    pf.dwRBitMask = 0x00FF0000;
+    pf.dwGBitMask = 0x0000FF00;
+    pf.dwBBitMask = 0x000000FF;
+    if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
+        check(FALSE, "D2 %s: HAL device", name);
+        return;
+    }
+    /* the reference rasterizer when it is enabled (the SDK's
+     * enablerefrast.reg), else the RGB software device, which is not
+     * exact on edges through pixel centres */
+    if (render(dd, d3d, &IID_IDirect3DRefDevice, DDSCAPS_SYSTEMMEMORY, &pf, w, h, scene, &b)) {
+        ref = "reference";
+    } else if (render(dd, d3d, &IID_IDirect3DRGBDevice, DDSCAPS_SYSTEMMEMORY, &pf, w, h, scene, &b)) {
+        ref = "RGB";
+    } else {
+        say("SKIP D2 %s: no software device to compare with", name);
+        IDirectDrawSurface7_Release(a);
+        return;
+    }
+    where[0] = 0;
+    ZeroMemory(&sa, sizeof sa);
+    sa.dwSize = sizeof sa;
+    ZeroMemory(&sb, sizeof sb);
+    sb.dwSize = sizeof sb;
+    if (SUCCEEDED(IDirectDrawSurface7_Lock(a, NULL, &sa, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        if (SUCCEEDED(IDirectDrawSurface7_Lock(b, NULL, &sb, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+            for (y = 0; y < h; y++)
+                for (x = 0; x < w; x++) {
+                    DWORD pa = pixel(&sa, 32, x, y) & 0xFFFFFF, pb = pixel(&sb, 32, x, y) & 0xFFFFFF, k, d = 0;
+                    BOOL ca = pa != 0x101010, cb = pb != 0x101010;
+                    for (k = 0; k < 24; k += 8) {
+                        DWORD u = (pa >> k) & 0xFF, v = (pb >> k) & 0xFF, dd_ = u > v ? u - v : v - u;
+                        if (dd_ > d) d = dd_;
+                    }
+                    if (ca != cb) cover++;
+                    else if (d > tol) color++;
+                    if (d > worst) worst = d;
+                    if ((ca != cb || d > tol) && nshow < 3) {
+                        wsprintfA(where + lstrlenA(where), " (%lu,%lu) %06lx/%06lx", x, y, pa, pb);
+                        nshow++;
+                    }
+                }
+            IDirectDrawSurface7_Unlock(b, NULL);
+        }
+        IDirectDrawSurface7_Unlock(a, NULL);
+    }
+    check(!cover && !color, "D2 %s vs %s: %lu pixels covered on one device only, %lu differ by more than %lu (worst "
+          "%lu)%s%s", name, ref, cover, color, tol, worst, nshow ? "; HAL/ref at" : "", where);
+    IDirectDrawSurface7_Release(a);
+    IDirectDrawSurface7_Release(b);
+}
+
+static void d2_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    compare_scene(dd, d3d, scene_cull_none, "both windings, no culling", 2);
+    compare_scene(dd, d3d, scene_cull_ccw, "cull CCW", 2);
+    compare_scene(dd, d3d, scene_cull_cw, "cull CW", 2);
+    compare_scene(dd, d3d, scene_gouraud, "Gouraud", 4);
+    compare_scene(dd, d3d, scene_flat, "flat shading", 2);
+    compare_scene(dd, d3d, scene_fill, "fill rule", 2);
+    compare_scene(dd, d3d, scene_depth, "depth test", 2);
+    compare_scene(dd, d3d, scene_blend, "alpha blending", 4);
+    compare_scene(dd, d3d, scene_alphatest, "alpha test", 4);
+    compare_scene(dd, d3d, scene_prims, "strip, fan, indexed, lines, points", 4);
+    compare_scene(dd, d3d, scene_specular, "specular add", 4);
+}
+
 void __stdcall start(void)
 {
     HMODULE ddraw = LoadLibraryA("ddraw.dll");
@@ -225,6 +491,7 @@ void __stdcall start(void)
     p565.dwGBitMask = 0x07E0;
     p565.dwBBitMask = 0x001F;
     targets_and_clears(dd, d3d, &p565, "R5G6B5");
+    d2_scenes(dd, d3d);
     IDirect3D7_Release(d3d);
 done:
     if (dd) IDirectDraw7_Release(dd);

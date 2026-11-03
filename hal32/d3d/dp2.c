@@ -196,10 +196,44 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     }
     case D3DDP2OP_CLEAR: {
         const D3DHAL_DP2CLEAR *k = (const D3DHAL_DP2CLEAR *)p;
+        d3d_draw_flush(ctx);            /* draws before the clear go first */
         d3dhw_clear(ctx, k->dwFlags, k->dwFillColor, k->dvFillDepth, k->dwFillStencil, k->Rects, c->wStateCount);
         break;
     }
+    case D3DDP2OP_RENDERSTATE: {
+        DWORD i;
+        for (i = 0; i < c->wStateCount; i++) {
+            const D3DHAL_DP2RENDERSTATE *r = (const D3DHAL_DP2RENDERSTATE *)p + i;
+            d3d_set_rs(ctx, (DWORD)r->RenderState, r->dwState);
+        }
+        break;
+    }
+    case D3DDP2OP_TEXTURESTAGESTATE: {
+        DWORD i;
+        for (i = 0; i < c->wStateCount; i++) {
+            const D3DHAL_DP2TEXTURESTAGESTATE *t = (const D3DHAL_DP2TEXTURESTAGESTATE *)p + i;
+            d3d_set_tss(ctx, t->wStage, t->TSState, t->dwValue);
+        }
+        break;
+    }
+    case D3DDP2OP_VIEWPORTINFO: {
+        const D3DHAL_DP2VIEWPORTINFO *v = (const D3DHAL_DP2VIEWPORTINFO *)p + (c->wStateCount ? c->wStateCount - 1 : 0);
+        ctx->vx = v->dwX;
+        ctx->vy = v->dwY;
+        ctx->vw = v->dwWidth;
+        ctx->vh = v->dwHeight;
+        ctx->dirty |= D3DDIRTY_VIEWPORT;
+        break;
+    }
+    case D3DDP2OP_ZRANGE: {
+        const D3DHAL_DP2ZRANGE *z = (const D3DHAL_DP2ZRANGE *)p + (c->wStateCount ? c->wStateCount - 1 : 0);
+        ctx->zmin = z->dvMinZ;
+        ctx->zmax = z->dvMaxZ;
+        ctx->dirty |= D3DDIRTY_VIEWPORT;
+        break;
+    }
     default:
+        if (is_draw(c->bCommand)) d3d_draw_token(ctx, c);
         break;
     }
 }
@@ -223,6 +257,12 @@ DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
     start = (const BYTE *)d->lpDDCommands->lpGbl->fpVidMem + d->dwCommandOffset;
     end = start + d->dwCommandLength;
     ctx->dp2_calls++;
+    {
+        /* the vertices the call's primitive tokens index */
+        const BYTE *vb = (d->dwFlags & D3DHALDP2_USERMEMVERTICES) ? (const BYTE *)d->lpVertices
+                         : d->lpDDVertex ? (const BYTE *)d->lpDDVertex->lpGbl->fpVidMem : NULL;
+        d3d_vertices(ctx, vb ? vb + d->dwVertexOffset : NULL, stride, d->dwVertexType, d->dwVertexLength);
+    }
     if (ctx->dp2_calls <= 8 || (ctx->dp2_calls & 1023) == 0)
         D3D_LOG("DP2 ctx %lu call %lu: flags %lx, FVF %lx, vertex size %lu, commands %lu bytes, vertices %lu..+%lu (%s)",
                 ctx->id, ctx->dp2_calls, d->dwFlags, d->dwVertexType, stride, d->dwCommandLength, d->dwVertexOffset,
@@ -257,6 +297,7 @@ DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         log_token(c, ctx);
         execute(c, ctx);
     }
+    d3d_draw_flush(ctx);
     d->ddrval = DD_OK;
     d->dwErrorOffset = 0;
     return DDHAL_DRIVER_HANDLED;

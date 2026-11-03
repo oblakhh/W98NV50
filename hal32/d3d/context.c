@@ -73,6 +73,7 @@ DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d)
     ctxs[i].z_handle = z && z->lpSurfMore ? z->lpSurfMore->dwSurfaceHandle : 0;
     ctxs[i].rt = rt;
     ctxs[i].z = z;
+    d3d_ctx_init(&ctxs[i]);
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
             (DWORD)ctxs[i].ddlcl);
     log_surface("target", rt);

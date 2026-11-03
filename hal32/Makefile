@@ -10,14 +10,20 @@ ROOT    = ..
 OUT    ?= $(ROOT)/build/win98/hal32
 CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables \
           -Wall -Wextra -std=gnu99 -fno-strict-aliasing \
-          -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/shader/include -Iddi -I.
+          -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/shader/include -I$(ROOT)/shader -Iddi -I. \
+          -D__USE_MINGW_ANSI_STDIO=0
 BASE    = 0xB0100000
 LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
           -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s
 LIBS    = -lkernel32 -luser32 -lgcc
 
-SRCS    = nv50hal.c vxd.c surface.c blt.c flip.c $(wildcard d3d/*.c) $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c $(ROOT)/pushbuf/g3d.c
-HDRS    = hal.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h
+# the shader compiler (phase 5 D2: fixed-function programs), without the IR
+# printer (debug only) and the ISA simulator; crt.c gives it its C library
+SHADER  = $(filter-out $(ROOT)/shader/ir/print.c,$(wildcard $(ROOT)/shader/ir/*.c)) \
+          $(wildcard $(ROOT)/shader/frontend/*.c) $(wildcard $(ROOT)/shader/backend/nv50/*.c)
+SRCS    = nv50hal.c vxd.c surface.c blt.c flip.c crt.c $(wildcard d3d/*.c) $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c \
+          $(ROOT)/pushbuf/g3d.c $(SHADER)
+HDRS    = $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) hal.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h
 
 all: $(OUT)/nv50hal.dll
 

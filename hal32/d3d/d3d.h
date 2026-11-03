@@ -11,6 +11,7 @@
 #define NV50_D3D_H
 
 #include "hal.h"
+#include "frontend/keys.h"
 
 /* init.c: DriverInit and GetDriverInfo */
 void d3d_fill_halinfo(DDHALINFO *hi);
@@ -28,7 +29,19 @@ typedef struct {
     DWORD dp2_calls, draws;
     DWORD tokens[128];                  /* DrawPrimitives2 tokens seen, by D3DDP2OP_* */
     DWORD logged[128];                  /* of those, logged */
+    /* D2: state for drawing */
+    struct ff_d3d_state ff;             /* what the fixed-function programs depend on */
+    DWORD rs[256];                      /* render states (D3DRS numbers < 256) */
+    DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
+    float zmin, zmax;                   /* ZRANGE */
+    DWORD dirty;                        /* D3DDIRTY_* */
 } D3DCTX;
+
+#define D3DDIRTY_RS        0x1u         /* render states that are 3D-class state */
+#define D3DDIRTY_VIEWPORT  0x2u
+#define D3DDIRTY_VSCONST   0x4u         /* vertex program constants */
+#define D3DDIRTY_PSCONST   0x8u         /* pixel program constants */
+#define D3DDIRTY_ALL       0xfu
 
 D3DCTX *ctx_of(ULONG_PTR id);
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);
@@ -41,8 +54,24 @@ DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d);
 
 /* hw.c: the 3D engine on the DirectDraw channel */
 BOOL     d3dhw_ready(void);
+extern BOOL d3dhw_fb_changed;           /* the framebuffer was emitted again (viewport etc. reset) */
+DWORD    d3dhw_code_cpu(void);          /* CPU address of the code buffer (G3D_VP_SEG / G3D_FP_SEG) */
+u64      d3dhw_cb_gpu(void);            /* constant buffers, G3D_CB_MAX each */
+BYTE    *d3dhw_ring(DWORD n, u64 *gpu); /* vertex ring space */
+void     d3dhw_ring_fence(DWORD seq);
+SURFREC *d3dhw_bound_z(void);           /* the Z buffer of the framebuffer, or NULL */
 SURFREC *d3dhw_bind(D3DCTX *c);         /* the context's targets as the framebuffer; its RT or NULL */
 void     d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, const RECT *rects, DWORD n);
+
+/* draw.c: drawing (D2) */
+void d3d_ctx_init(D3DCTX *c);           /* D3D's default state */
+void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v);
+void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v);
+/* one DrawPrimitives2 call's vertex buffer: base, vertex size, FVF, vertices */
+void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count);
+/* a DP2 primitive token */
+void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
+void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
 
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);
