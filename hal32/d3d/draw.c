@@ -47,6 +47,7 @@ void d3d_ctx_init(D3DCTX *c)
 {
     DWORD i;
     ff_state_init(&c->ff);
+    tnl_init(c);
     c->rs[D3DRS_ZENABLE] = 1;
     c->rs[D3DRS_ZWRITEENABLE] = 1;
     c->rs[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
@@ -119,6 +120,7 @@ static struct {
     u64 vtx_gpu;                        /* vertex streams as bound */
     DWORD vtx_fvf, vtx_stride;
     BOOL d2_init;
+    BOOL vp_rhw;                        /* the viewport as emitted is for XYZRHW vertices */
 } st;
 
 static void cache_reset(void)
@@ -359,13 +361,13 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
     float x = (float)c->vx, y = (float)c->vy, fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
     ZeroMemory(k, sizeof k);
-    /* XYZRHW: screen -> clip with D3D's pixel centres (ffconst.h): the
-     * centre of pixel i is at x = i in D3D and at window x = i + 0.5 */
+    /* XYZRHW: screen -> clip (ffconst.h); D3D's pixel centres (pixel i
+     * at x = i, at window x = i + 0.5) are the viewport's half pixel */
     k[FFVS_C_SCREEN_SCALE][0] = 2.0f / w;
     k[FFVS_C_SCREEN_SCALE][1] = -2.0f / h;
     k[FFVS_C_SCREEN_SCALE][2] = 1.0f;
-    k[FFVS_C_SCREEN_OFFSET][0] = -1.0f - 2.0f * x / w + 1.0f / w;
-    k[FFVS_C_SCREEN_OFFSET][1] = 1.0f + 2.0f * y / h - 1.0f / h;
+    k[FFVS_C_SCREEN_OFFSET][0] = -1.0f - 2.0f * x / w;
+    k[FFVS_C_SCREEN_OFFSET][1] = 1.0f + 2.0f * y / h;
     d3dcolor(c->rs[D3DRS_AMBIENT], k[FFVS_C_AMBIENT]);
     if (fe != fs) {
         k[FFVS_C_FOG][0] = fe;
@@ -380,6 +382,7 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     k[FFVS_C_POINTSCALE][1] = rsf(c, D3DRS_POINTSCALE_B);
     k[FFVS_C_POINTSCALE][2] = rsf(c, D3DRS_POINTSCALE_C);
     k[FFVS_C_POINTSCALE][3] = h;
+    if (!(c->ff.decl & FF_DECL_XYZRHW)) tnl_constants(c, k, c->light_order);   /* D4 */
     upload_cb(0, vp, (const float (*)[4])k, 256, 0, SH_NV50_CB_USER);
 }
 
@@ -520,6 +523,10 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
 {
     struct pb *p = chan_pb();
     DWORD x = c->vx, y = c->vy, w = c->vw ? c->vw : rt->width, h = c->vh ? c->vh : rt->height;
+    BOOL rhw = (c->ff.decl & FF_DECL_XYZRHW) != 0;
+    /* depth: XYZRHW z is the depth itself; clip-space z [0, 1] maps to
+     * the viewport's MinZ..MaxZ (ZRANGE) */
+    float zs = rhw ? 1.0f : c->zmax - c->zmin, zt = rhw ? 0.0f : c->zmin;
     if (x + w > rt->width) w = rt->width > x ? rt->width - x : 0;
     if (y + h > rt->height) h = rt->height > y ? rt->height - y : 0;
     pb_space(p, 30);
@@ -528,19 +535,20 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
         m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK7 | 0x1000);
         st.d2_init = TRUE;
     }
-    /* window = ndc * scale + translate; the screen->clip constants make
-     * window coordinates D3D's screen coordinates (+ half a pixel) */
+    /* window = ndc * scale + translate: D3D's screen coordinates plus half
+     * a pixel (D3D's pixel centres are integers, the hardware's at .5) */
     pb_begin(p, S3D, NV50_3D_VIEWPORT_SCALE_X(0), 3);
     pb_push(p, fui((float)w * 0.5f));
     pb_push(p, fui(-(float)h * 0.5f));
-    pb_push(p, fui(1.0f));
+    pb_push(p, fui(zs));
     pb_begin(p, S3D, NV50_3D_VIEWPORT_TRANSLATE_X(0), 3);
-    pb_push(p, fui((float)x + (float)w * 0.5f));
-    pb_push(p, fui((float)y + (float)h * 0.5f));
-    pb_push(p, fui(0.0f));
+    pb_push(p, fui((float)x + (float)w * 0.5f + 0.5f));
+    pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f));
+    pb_push(p, fui(zt));
     pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
-    pb_push(p, fui(0.0f));
-    pb_push(p, fui(1.0f));
+    pb_push(p, fui(rhw ? 0.0f : c->zmin));
+    pb_push(p, fui(rhw ? 1.0f : c->zmax));
+    st.vp_rhw = rhw;
     pb_begin(p, S3D, NV50_3D_VIEWPORT_HORIZ(0), 2);   /* also what clears cover */
     pb_push(p, x | w << 16);
     pb_push(p, y | h << 16);
@@ -596,11 +604,14 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     /* textures of the stages up to the first disabled one */
     for (i = 0; i < FF_MAX_STAGES && c->ff.tss[i].colorop != D3DTOP_DISABLE; i++)
         if (d3dtex_present(c, i)) c->ff.tex_target[i] = IR_TEX_2D;
-    c->ff.nlights = 0;                  /* lights: D4 */
+    if (c->ff.decl & FF_DECL_XYZRHW) c->ff.nlights = 0;
+    else tnl_lights(c);                 /* D4 */
+    if (((c->ff.decl & FF_DECL_XYZRHW) != 0) != st.vp_rhw) c->dirty |= D3DDIRTY_VIEWPORT | D3DDIRTY_VSCONST;
     c->ff.draw_points = points;
     c->ff.vs_is_ff = 1;
     c->ff.ps_is_ff = 1;
     ff_build_keys(&c->ff, &vk, &pk, order);
+    CopyMemory(c->light_order, order, sizeof order);
     vp = get_prog(0, &vk, sizeof vk);
     fp = get_prog(1, &pk, sizeof pk);
     if (!vp || !fp) return FALSE;

@@ -1170,3 +1170,25 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     texture matches the RGB device exactly, and a Load of a 6-level
     chain fills every level. DX7 refuses a NULL source rectangle for
     Load (E_INVALIDARG).
+- 2026-11-03, **Phase 5 D4: transform and lighting on the card**
+  (`tools/win98/d3dtest`: 24 D4 checks, 0 failures overall).
+  - Untransformed vertices on the T&L HAL device go through the
+    fixed-function vertex programs. They are compared with the HAL
+    device where the DX7 runtime transforms and lights in software (same
+    rasterizer, perspective camera), and with the RGB device
+    (orthographic camera).
+  - The T&L results:
+    - coverage is exact in every scene: transforms with perspective and
+      the depth test, clipping at the near plane and the viewport edges,
+      the viewport's depth range against pre-transformed geometry;
+    - two directional lights, a point light with range and attenuation, a
+      spot light, specular with and without a local viewer, and material
+      sources are within 2 levels of the runtime's software lighting;
+    - vertex fog is within 1;
+    - texture coordinates, a texture matrix, camera-space-normal texgen
+      and both together are exact.
+  - The RGB device interpolates colours linearly on the screen where the
+    G92 interpolates them perspective-correctly: up to 9 levels across
+    large perspective triangles. The RGB device also does not texture
+    untransformed vertices (it shows the vertex colour, or nothing with
+    texgen).

@@ -76,11 +76,21 @@ static void fill_gdd(void)
     gdd.dwSize = sizeof gdd;
     h->dwSize = sizeof *h;
     h->dwFlags = D3DDD_COLORMODEL | D3DDD_DEVCAPS | D3DDD_TRICAPS | D3DDD_LINECAPS | D3DDD_DEVICERENDERBITDEPTH |
-                 D3DDD_DEVICEZBUFFERBITDEPTH;
+                 D3DDD_DEVICEZBUFFERBITDEPTH | D3DDD_TRANSFORMCAPS | D3DDD_LIGHTINGCAPS | D3DDD_BCLIPPING;
     h->dcmColorModel = D3DCOLOR_RGB;
+    /* D4: transform and lighting through the fixed-function vertex
+     * programs (the runtime then offers the T&L HAL device) */
     h->dwDevCaps = D3DDEVCAPS_FLOATTLVERTEX | D3DDEVCAPS_EXECUTESYSTEMMEMORY | D3DDEVCAPS_TLVERTEXSYSTEMMEMORY |
                    D3DDEVCAPS_TEXTUREVIDEOMEMORY | D3DDEVCAPS_DRAWPRIMTLVERTEX | D3DDEVCAPS_DRAWPRIMITIVES2 |
-                   D3DDEVCAPS_DRAWPRIMITIVES2EX | D3DDEVCAPS_HWRASTERIZATION | D3DDEVCAPS_CANRENDERAFTERFLIP;
+                   D3DDEVCAPS_DRAWPRIMITIVES2EX | D3DDEVCAPS_HWRASTERIZATION | D3DDEVCAPS_CANRENDERAFTERFLIP |
+                   D3DDEVCAPS_HWTRANSFORMANDLIGHT;
+    h->dtcTransformCaps.dwSize = sizeof h->dtcTransformCaps;
+    h->dtcTransformCaps.dwCaps = D3DTRANSFORMCAPS_CLIP;
+    h->bClipping = TRUE;
+    h->dlcLightingCaps.dwSize = sizeof h->dlcLightingCaps;
+    h->dlcLightingCaps.dwCaps = D3DLIGHTCAPS_POINT | D3DLIGHTCAPS_SPOT | D3DLIGHTCAPS_DIRECTIONAL;
+    h->dlcLightingCaps.dwLightingModel = D3DLIGHTINGMODEL_RGB;
+    h->dlcLightingCaps.dwNumLights = 8;
     primcaps(&h->dpcTriCaps);
     primcaps(&h->dpcLineCaps);
     h->dwDeviceRenderBitDepth = DDBD_16 | DDBD_32;
@@ -124,11 +134,13 @@ static void extcaps(D3DHAL_D3DEXTENDEDCAPS *e)
                          D3DTEXOPCAPS_MODULATEINVCOLOR_ADDALPHA | D3DTEXOPCAPS_DOTPRODUCT3;
     e->wMaxTextureBlendStages = 8;
     e->wMaxSimultaneousTextures = 8;
-    e->dwMaxActiveLights = 0;           /* no hardware T&L until D4 */
+    e->dwMaxActiveLights = 8;           /* D4 */
     e->dvMaxVertexW = 1e10f;
-    e->wMaxUserClipPlanes = 0;
-    e->wMaxVertexBlendMatrices = 0;
-    e->dwVertexProcessingCaps = 0;
+    e->wMaxUserClipPlanes = 0;          /* the vertex programs have no clip distances (FF.md gaps) */
+    e->wMaxVertexBlendMatrices = 0;     /* not tested yet */
+    e->dwVertexProcessingCaps = D3DVTXPCAPS_TEXGEN | D3DVTXPCAPS_MATERIALSOURCE7 | D3DVTXPCAPS_VERTEXFOG |
+                                D3DVTXPCAPS_DIRECTIONALLIGHTS | D3DVTXPCAPS_POSITIONALLIGHTS |
+                                D3DVTXPCAPS_LOCALVIEWER;
 }
 
 void d3d_fill_halinfo(DDHALINFO *hi)

@@ -18,6 +18,8 @@ void d3d_fill_halinfo(DDHALINFO *hi);
 int  d3d_get_driver_info(LPDDHAL_GETDRIVERINFODATA d);     /* 1: answered */
 PFND3DPARSEUNKNOWNCOMMAND d3d_parse_unknown(void);          /* this process's, or NULL */
 
+#define D3D_MAX_LIGHTS 32               /* light indices the HAL keeps; higher ones are ignored */
+
 /* context.c: contexts and DrawPrimitives2 surface handles */
 typedef struct {
     DWORD id;                           /* dwhContext, 0 = free slot */
@@ -36,6 +38,13 @@ typedef struct {
     LPDDRAWI_DDRAWSURFACE_LCL tex_lcl[FF_MAX_STAGES];  /* their surfaces as of handle generation tex_gen */
     DWORD tex_gen[FF_MAX_STAGES];
     DWORD ts[FF_MAX_STAGES][32];        /* texture stage states by D3DTSS_* number (sampler state) */
+    /* D4: transform and lighting (tnl.c) */
+    D3DMATRIX world[4];                 /* WORLD, WORLD1..3 */
+    D3DMATRIX view, proj, texm[FF_MAX_STAGES];
+    D3DMATERIAL7 mat;
+    struct { BYTE used, on; D3DLIGHT7 l; } light[D3D_MAX_LIGHTS];
+    BYTE light_map[FF_MAX_LIGHTS];      /* enabled light k (key state order) -> light[] index */
+    BYTE light_order[FF_MAX_LIGHTS];    /* ff_build_keys: constant slot -> enabled light k */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
     DWORD dirty;                        /* D3DDIRTY_* */
@@ -78,6 +87,15 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
 /* a DP2 primitive token */
 void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
 void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
+
+/* tnl.c: transform and lighting state (D4) */
+void tnl_init(D3DCTX *c);
+void tnl_set_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);
+void tnl_create_light(D3DCTX *c, DWORD index);
+void tnl_set_light(D3DCTX *c, DWORD index, DWORD what, const D3DLIGHT7 *l);
+void tnl_set_material(D3DCTX *c, const D3DMATERIAL7 *m);
+void tnl_lights(D3DCTX *c);                     /* enabled lights into c->ff */
+void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order);
 
 /* texture.c: textures (D3) */
 BOOL d3dtex_present(D3DCTX *c, DWORD stage);   /* a texture the 3D engine can sample is set */

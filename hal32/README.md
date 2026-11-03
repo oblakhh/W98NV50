@@ -154,6 +154,28 @@ Design decisions taken for D3 (2026-11-03):
   system-memory texture; a destination handle of 0 (preload a managed
   texture) does nothing, as the runtime manages textures here.
 
+Design decisions taken for D4 (2026-11-03):
+
+- The HAL reports D3DDEVCAPS_HWTRANSFORMANDLIGHT, 8 active lights
+  (directional, point, spot), texture coordinate generation, material
+  sources, vertex fog and the local viewer, so the runtime offers the
+  T&L HAL device. Not yet: vertex blending (wMaxVertexBlendMatrices 0)
+  and user clip planes (the vertex programs have no clip distances).
+- SETTRANSFORM (DX7 numbers 1-6 and 16-23, and DX8's 256+n), CREATELIGHT,
+  SETLIGHT and SETMATERIAL fill the context's shadow (d3d/tnl.c); before
+  a draw of untransformed vertices the vertex program's constants are
+  computed from it as ffconst.h prescribes: matrices as columns,
+  WORLD(n) * VIEW with the normal matrix from the 4x4 inverse, lights in
+  view space in the order ff_build_keys gives, the table-fog depth
+  select from the projection. Lights beyond index 31 are ignored.
+- D3D's half-pixel offset is in the viewport translation for all vertices
+  (XYZRHW's screen-to-clip constants no longer carry it). Depth: clip z
+  [0, 1] maps to the viewport's MinZ..MaxZ (ZRANGE) for untransformed
+  vertices; XYZRHW z is the depth itself. The viewport is emitted again
+  when a draw switches between the two.
+- The vertex ring grew to 16 MB (4 MB per call), as the runtime hands
+  over whole vertex buffers with T&L.
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the

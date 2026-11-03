@@ -14,7 +14,7 @@
 #include "hw/nv50_defs.h"
 
 #define NBUF 6                          /* code, tls, stack, txc, cb, vertex ring */
-#define RING_SIZE (4u << 20)
+#define RING_SIZE (16u << 20)            /* 4 segments of 4 MB: whole vertex buffers per call (D4) */
 #define RING_SEGS 4
 
 static struct {

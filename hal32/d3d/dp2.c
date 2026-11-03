@@ -231,6 +231,34 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         ctx->dirty |= D3DDIRTY_VIEWPORT;
         break;
     }
+    case D3DDP2OP_SETTRANSFORM: {
+        DWORD i;
+        for (i = 0; i < c->wStateCount; i++) {
+            const D3DHAL_DP2SETTRANSFORM *t = (const D3DHAL_DP2SETTRANSFORM *)p + i;
+            tnl_set_transform(ctx, (DWORD)t->xfrmType, &t->matrix);
+        }
+        break;
+    }
+    case D3DDP2OP_CREATELIGHT: {
+        DWORD i;
+        for (i = 0; i < c->wStateCount; i++) tnl_create_light(ctx, ((const D3DHAL_DP2CREATELIGHT *)p + i)->dwIndex);
+        break;
+    }
+    case D3DDP2OP_SETLIGHT: {
+        const BYTE *q = p;              /* the token's extent was checked (token_end) */
+        DWORD i;
+        for (i = 0; i < c->wStateCount; i++) {
+            const D3DHAL_DP2SETLIGHT *l = (const D3DHAL_DP2SETLIGHT *)q;
+            q += sizeof *l;
+            tnl_set_light(ctx, l->dwIndex, l->dwDataType,
+                          l->dwDataType == D3DHAL_SETLIGHT_DATA ? (const D3DLIGHT7 *)q : NULL);
+            if (l->dwDataType == D3DHAL_SETLIGHT_DATA) q += sizeof(D3DLIGHT7);
+        }
+        break;
+    }
+    case D3DDP2OP_SETMATERIAL:
+        if (c->wStateCount) tnl_set_material(ctx, (const D3DMATERIAL7 *)p + (c->wStateCount - 1));
+        break;
     case D3DDP2OP_ZRANGE: {
         const D3DHAL_DP2ZRANGE *z = (const D3DHAL_DP2ZRANGE *)p + (c->wStateCount ? c->wStateCount - 1 : 0);
         ctx->zmin = z->dvMinZ;

@@ -26,6 +26,14 @@
  * own textures (video memory for the HAL, system memory for the RGB
  * device) with the same texels.
  *
+ * D4 (transform and lighting): scenes of untransformed vertices on the
+ * T&L HAL device against the RGB device, whose transform and lighting is
+ * the runtime's software pipeline: transforms with a perspective
+ * projection and the depth test, clipping at the near plane and the
+ * viewport, directional, point and spot lights, specular with and
+ * without a local viewer, material sources, vertex fog, texture
+ * coordinate generation, and the viewport's depth range.
+ *
  * Every check prints one "d3dtest: ..." line to port 0xE9 (QEMU debugcon,
  * ~/win98/debugcon.log); failures contain "FAIL", skips "SKIP". The last
  * line counts them. Nothing on disk.
@@ -513,6 +521,8 @@ static BOOL render(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, REFCLSID type, DWORD mem, 
 static BOOL soft_check;                 /* a known gap: report, do not count */
 
 static const char *phase = "D2";
+static const GUID *g_hal = &IID_IDirect3DHALDevice;     /* the HAL device scenes run on (D4: T&L HAL) */
+static BOOL g_ref_hal;                  /* D4: compare with the HAL device, where the runtime does T&L */
 
 static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const char *name, DWORD tol)
 {
@@ -520,7 +530,7 @@ static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const 
     LPDIRECTDRAWSURFACE7 a, b;
     DDSURFACEDESC2 sa, sb;
     DDPIXELFORMAT pf;
-    DWORD x, y, cover = 0, color = 0, worst = 0, nshow = 0;
+    DWORD x, y, cover = 0, color = 0, worst = 0, nshow = 0, drawn = 0;
     char where[200];
     const char *ref;
     ZeroMemory(&pf, sizeof pf);
@@ -530,14 +540,21 @@ static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const 
     pf.dwRBitMask = 0x00FF0000;
     pf.dwGBitMask = 0x0000FF00;
     pf.dwBBitMask = 0x000000FF;
-    if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
+    if (!render(dd, d3d, g_hal, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
         check(FALSE, "%s %s: HAL device", phase, name);
         return;
     }
     /* the reference rasterizer when it is enabled (the SDK's
      * enablerefrast.reg), else the RGB software device, which is not
      * exact on edges through pixel centres */
-    if (render(dd, d3d, &IID_IDirect3DRefDevice, DDSCAPS_SYSTEMMEMORY, &pf, w, h, scene, &b)) {
+    if (g_ref_hal) {
+        if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &b)) {
+            check(FALSE, "%s %s: HAL device with the runtime's T&L", phase, name);
+            IDirectDrawSurface7_Release(a);
+            return;
+        }
+        ref = "software T&L";
+    } else if (render(dd, d3d, &IID_IDirect3DRefDevice, DDSCAPS_SYSTEMMEMORY, &pf, w, h, scene, &b)) {
         ref = "reference";
     } else if (render(dd, d3d, &IID_IDirect3DRGBDevice, DDSCAPS_SYSTEMMEMORY, &pf, w, h, scene, &b)) {
         ref = "RGB";
@@ -561,6 +578,7 @@ static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const 
                         DWORD u = (pa >> k) & 0xFF, v = (pb >> k) & 0xFF, dd_ = u > v ? u - v : v - u;
                         if (dd_ > d) d = dd_;
                     }
+                    drawn += ca;
                     if (ca != cb) cover++;
                     else if (d > tol) color++;
                     if (d > worst) worst = d;
@@ -577,8 +595,9 @@ static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const 
         say("NOTE %s %s vs %s (known gap): %lu pixels covered on one device only, %lu differ by more than %lu%s%s", phase,
             name, ref, cover, color, tol, nshow ? "; HAL/ref at" : "", where);
     else
-        check(!cover && !color, "%s %s vs %s: %lu pixels covered on one device only, %lu differ by more than %lu (worst "
-              "%lu)%s%s", phase, name, ref, cover, color, tol, worst, nshow ? "; HAL/ref at" : "", where);
+        check(!cover && !color && drawn, "%s %s vs %s: %lu pixels covered on one device only, %lu differ by more than "
+              "%lu (worst %lu, %lu drawn)%s%s", phase, name, ref, cover, color, tol, worst, drawn,
+              nshow ? "; HAL/ref at" : "", where);
     IDirectDrawSurface7_Release(a);
     IDirectDrawSurface7_Release(b);
 }
@@ -992,7 +1011,7 @@ static void expect_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const c
     DWORD x, y, bad = 0, worst = 0, nshow = 0;
     char where[200];
     where[0] = 0;
-    if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
+    if (!render(dd, d3d, g_hal, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
         check(FALSE, "%s %s: HAL device", phase, name);
         return;
     }
@@ -1377,6 +1396,319 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     phase = "D2";
 }
 
+/* ------------------------------------------------------------- D4 scenes */
+
+typedef struct { float x, y, z, nx, ny, nz; DWORD c; float u, v; } LVX;
+#define LVX_FVF (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_DIFFUSE | D3DFVF_TEX1)
+
+/* sin and cos without a C library: Taylor series after reduction */
+static float tsin(float x)
+{
+    float x2, r;
+    while (x > 3.14159265f) x -= 6.28318531f;
+    while (x < -3.14159265f) x += 6.28318531f;
+    x2 = x * x;
+    r = x * (1.0f - x2 / 6.0f * (1.0f - x2 / 20.0f * (1.0f - x2 / 42.0f * (1.0f - x2 / 72.0f * (1.0f - x2 / 110.0f *
+        (1.0f - x2 / 156.0f))))));
+    return r;
+}
+static float tcos(float x) { return tsin(x + 1.57079633f); }
+
+static void mat_identity(D3DMATRIX *m)
+{
+    ZeroMemory(m, sizeof *m);
+    m->_11 = m->_22 = m->_33 = m->_44 = 1.0f;
+}
+
+/* camera at (0, 0, -4) looking along +z, planes at 1 and 20, with a 60
+ * degree vertical field, or orthographic over 4.6 units (g_ortho): the
+ * RGB device interpolates colours linearly on the screen, the G92
+ * perspective-correctly, so scenes that judge lighting use the
+ * orthographic camera, where the two agree; the world turned by (ax, ay)
+ * radians */
+static BOOL g_ortho;
+
+static void camera(LPDIRECT3DDEVICE7 d, float ax, float ay)
+{
+    D3DMATRIX m;
+    float h = 1.7320508f, w = h * 45.0f / 70.0f, q = 20.0f / 19.0f, ca = tcos(ax), sa = tsin(ax), cb = tcos(ay),
+          sb = tsin(ay);
+    ZeroMemory(&m, sizeof m);
+    if (g_ortho) {
+        m._11 = 2.0f / (4.6f * 70.0f / 45.0f); m._22 = 2.0f / 4.6f; m._33 = 1.0f / 19.0f; m._43 = -1.0f / 19.0f;
+        m._44 = 1.0f;
+    } else {
+        m._11 = w; m._22 = h; m._33 = q; m._34 = 1.0f; m._43 = -q;
+    }
+    IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_PROJECTION, &m);
+    mat_identity(&m);
+    m._43 = 4.0f;
+    IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_VIEW, &m);
+    /* rotation about x by ax, then about y by ay (row vectors) */
+    mat_identity(&m);
+    m._11 = cb;       m._12 = 0.0f; m._13 = -sb;
+    m._21 = sa * sb;  m._22 = ca;   m._23 = sa * cb;
+    m._31 = ca * sb;  m._32 = -sa;  m._33 = ca * cb;
+    IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_WORLD, &m);
+}
+
+static void tnl_base(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CULLMODE, D3DCULL_CCW);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    camera(d, 0.3f, 0.5f);
+}
+
+/* a sphere of radius r: 10 stacks x 14 slices, indexed, colours by position */
+static void sphere(LPDIRECT3DDEVICE7 d, float r, float cx)
+{
+    static LVX v[11 * 15];
+    static WORD idx[10 * 14 * 6];
+    DWORD i, j, n = 0;
+    for (i = 0; i <= 10; i++)
+        for (j = 0; j <= 14; j++) {
+            float th = 3.14159265f * (float)i / 10.0f, ph = 6.28318531f * (float)j / 14.0f;
+            LVX *p = &v[i * 15 + j];
+            p->nx = tsin(th) * tcos(ph);
+            p->ny = tcos(th);
+            p->nz = tsin(th) * tsin(ph);
+            p->x = cx + r * p->nx;
+            p->y = r * p->ny;
+            p->z = r * p->nz;
+            p->c = 0xFF000000 | (DWORD)(128 + 127 * p->nx) << 16 | (DWORD)(128 + 127 * p->ny) << 8 |
+                   (DWORD)(128 + 127 * p->nz);
+            p->u = (float)j / 14.0f;
+            p->v = (float)i / 10.0f;
+        }
+    for (i = 0; i < 10; i++)
+        for (j = 0; j < 14; j++) {
+            WORD a = (WORD)(i * 15 + j), b = (WORD)(a + 1), c = (WORD)(a + 15), e = (WORD)(c + 1);
+            idx[n++] = a; idx[n++] = b; idx[n++] = c;     /* clockwise seen from outside */
+            idx[n++] = b; idx[n++] = e; idx[n++] = c;
+        }
+    IDirect3DDevice7_DrawIndexedPrimitive(d, D3DPT_TRIANGLELIST, LVX_FVF, v, 11 * 15, idx, n, 0);
+}
+
+static void scene_tnl_transform(LPDIRECT3DDEVICE7 d)
+{
+    tnl_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, FALSE);
+    sphere(d, 1.2f, -0.8f);
+    sphere(d, 1.0f, 0.9f);              /* intersecting: the depth test decides */
+}
+
+/* reaching through the near plane and out of the viewport */
+static void scene_tnl_clip(LPDIRECT3DDEVICE7 d)
+{
+    tnl_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+    sphere(d, 3.3f, 0.6f);
+}
+
+static void light_dir(D3DLIGHT7 *l, D3DLIGHTTYPE t, float dx, float dy, float dz)
+{
+    ZeroMemory(l, sizeof *l);
+    l->dltType = t;
+    l->dcvDiffuse.r = 1.0f; l->dcvDiffuse.g = 0.9f; l->dcvDiffuse.b = 0.7f;
+    l->dcvSpecular.r = l->dcvSpecular.g = l->dcvSpecular.b = 1.0f;
+    l->dcvAmbient.r = 0.1f; l->dcvAmbient.g = 0.1f; l->dcvAmbient.b = 0.2f;
+    l->dvDirection.x = dx; l->dvDirection.y = dy; l->dvDirection.z = dz;
+    l->dvRange = 100.0f;
+}
+
+static void material(LPDIRECT3DDEVICE7 d, float power)
+{
+    D3DMATERIAL7 m;
+    ZeroMemory(&m, sizeof m);
+    m.dcvDiffuse.r = 0.8f; m.dcvDiffuse.g = 0.6f; m.dcvDiffuse.b = 0.4f; m.dcvDiffuse.a = 1.0f;
+    m.dcvAmbient.r = 0.5f; m.dcvAmbient.g = 0.5f; m.dcvAmbient.b = 0.5f;
+    m.dcvSpecular.r = 0.9f; m.dcvSpecular.g = 0.9f; m.dcvSpecular.b = 0.9f;
+    m.dcvEmissive.b = 0.1f;
+    m.dvPower = power;
+    IDirect3DDevice7_SetMaterial(d, &m);
+}
+
+static void lit_base(LPDIRECT3DDEVICE7 d)
+{
+    tnl_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_COLORVERTEX, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_AMBIENT, 0xFF202020);
+    material(d, 0.0f);
+}
+
+static void scene_tnl_directional(LPDIRECT3DDEVICE7 d)
+{
+    D3DLIGHT7 l;
+    lit_base(d);
+    light_dir(&l, D3DLIGHT_DIRECTIONAL, 0.5f, -0.6f, 1.0f);
+    IDirect3DDevice7_SetLight(d, 0, &l);
+    IDirect3DDevice7_LightEnable(d, 0, TRUE);
+    light_dir(&l, D3DLIGHT_DIRECTIONAL, -1.0f, 0.2f, 0.3f);
+    l.dcvDiffuse.r = 0.0f; l.dcvDiffuse.g = 0.3f; l.dcvDiffuse.b = 0.6f;
+    IDirect3DDevice7_SetLight(d, 3, &l);
+    IDirect3DDevice7_LightEnable(d, 3, TRUE);
+    sphere(d, 1.6f, 0.0f);
+}
+
+static void scene_tnl_point(LPDIRECT3DDEVICE7 d)
+{
+    D3DLIGHT7 l;
+    lit_base(d);
+    light_dir(&l, D3DLIGHT_POINT, 0, 0, 0);
+    l.dvPosition.x = 1.5f; l.dvPosition.y = 1.0f; l.dvPosition.z = -2.0f;
+    l.dvRange = 4.5f;
+    l.dvAttenuation0 = 0.2f; l.dvAttenuation1 = 0.3f; l.dvAttenuation2 = 0.05f;
+    IDirect3DDevice7_SetLight(d, 1, &l);
+    IDirect3DDevice7_LightEnable(d, 1, TRUE);
+    sphere(d, 1.6f, 0.0f);
+}
+
+static void scene_tnl_spot(LPDIRECT3DDEVICE7 d)
+{
+    D3DLIGHT7 l;
+    lit_base(d);
+    light_dir(&l, D3DLIGHT_SPOT, -0.3f, -0.2f, 1.0f);
+    l.dvPosition.x = 0.8f; l.dvPosition.y = 0.6f; l.dvPosition.z = -3.0f;
+    l.dvAttenuation0 = 1.0f;
+    l.dvTheta = 0.3f;
+    l.dvPhi = 0.7f;
+    l.dvFalloff = 1.0f;
+    IDirect3DDevice7_SetLight(d, 0, &l);
+    IDirect3DDevice7_LightEnable(d, 0, TRUE);
+    sphere(d, 1.6f, 0.0f);
+}
+
+static BOOL g_localviewer;
+static void scene_tnl_specular(LPDIRECT3DDEVICE7 d)
+{
+    D3DLIGHT7 l;
+    lit_base(d);
+    material(d, 12.0f);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SPECULARENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LOCALVIEWER, g_localviewer);
+    light_dir(&l, D3DLIGHT_DIRECTIONAL, 0.4f, -0.5f, 1.0f);
+    IDirect3DDevice7_SetLight(d, 0, &l);
+    IDirect3DDevice7_LightEnable(d, 0, TRUE);
+    sphere(d, 1.6f, 0.0f);
+}
+
+/* vertex colours as diffuse and ambient material, emissive from the material */
+static void scene_tnl_matsource(LPDIRECT3DDEVICE7 d)
+{
+    D3DLIGHT7 l;
+    lit_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_COLORVERTEX, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DIFFUSEMATERIALSOURCE, D3DMCS_COLOR1);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_AMBIENTMATERIALSOURCE, D3DMCS_COLOR1);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_EMISSIVEMATERIALSOURCE, D3DMCS_MATERIAL);
+    light_dir(&l, D3DLIGHT_DIRECTIONAL, 0.5f, -0.6f, 1.0f);
+    IDirect3DDevice7_SetLight(d, 0, &l);
+    IDirect3DDevice7_LightEnable(d, 0, TRUE);
+    sphere(d, 1.6f, 0.0f);
+}
+
+static void scene_tnl_fog(LPDIRECT3DDEVICE7 d)
+{
+    union { float f; DWORD u; } a, b;
+    tnl_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGCOLOR, 0x00406080);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGVERTEXMODE, D3DFOG_LINEAR);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGTABLEMODE, D3DFOG_NONE);
+    a.f = 2.5f;
+    b.f = 5.5f;
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGSTART, a.u);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGEND, b.u);
+    sphere(d, 1.6f, 0.0f);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGENABLE, FALSE);
+}
+
+/* texture coordinates under T&L: the vertices' own, through a texture
+ * matrix, generated from the camera-space normal, and both; point
+ * sampling of 8 x 8 colours */
+static DWORD g_texmode;                 /* bit 0: texture matrix, bit 1: camera-space normal */
+static void scene_tnl_texgen(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(8, 8, TF_A8R8G8B8, 1, tx_grid);
+    D3DMATRIX m;
+    if (!t) return;
+    tnl_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, FALSE);
+    IDirect3DDevice7_SetTexture(d, 0, t);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    if (g_texmode & 2) IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACENORMAL);
+    if (g_texmode & 1) {
+        IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+        mat_identity(&m);
+        m._11 = 0.5f; m._22 = -0.5f; m._41 = 0.5f; m._42 = 0.5f;
+        IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_TEXTURE0, &m);
+    }
+    sphere(d, 1.6f, 0.0f);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_TEXCOORDINDEX, 0);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+}
+
+/* a viewport of the right half with depth 0.5..1: the sphere's depth
+ * against a pre-transformed quad at z 0.74 */
+static void scene_tnl_viewport(LPDIRECT3DDEVICE7 d)
+{
+    D3DVIEWPORT7 vp;
+    tnl_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, FALSE);
+    vp.dwX = 30;
+    vp.dwY = 5;
+    vp.dwWidth = 40;
+    vp.dwHeight = 36;
+    vp.dvMinZ = 0.5f;
+    vp.dvMaxZ = 1.0f;
+    IDirect3DDevice7_SetViewport(d, &vp);
+    sphere(d, 1.6f, 0.0f);
+    tri(d, tv(20, 0, 0.74f, 0xFFFFFFFF), tv(70, 0, 0.74f, 0xFFFFFFFF), tv(70, 45, 0.74f, 0xFFFFFFFF));
+}
+
+/* each D4 scene twice: against the HAL device with the runtime's T&L
+ * (the same rasterizer, perspective camera), and against the RGB device
+ * (orthographic camera; not for textures: the RGB device does not
+ * texture untransformed vertices, seen 2026-11-03) */
+static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    DWORD pass;
+    phase = "D4";
+    g_hal = &IID_IDirect3DTnLHalDevice;
+    for (pass = 0; pass < 2; pass++) {
+        g_ref_hal = pass == 0;
+        g_ortho = pass == 1;
+        compare_scene(dd, d3d, scene_tnl_transform, "transform, depth", 2);
+        compare_scene(dd, d3d, scene_tnl_clip, "clipping (near plane, viewport)", 2);
+        compare_scene(dd, d3d, scene_tnl_directional, "two directional lights", 3);
+        compare_scene(dd, d3d, scene_tnl_point, "point light, attenuation, range", 3);
+        compare_scene(dd, d3d, scene_tnl_spot, "spot light", 3);
+        g_localviewer = FALSE;
+        compare_scene(dd, d3d, scene_tnl_specular, "specular", 3);
+        g_localviewer = TRUE;
+        compare_scene(dd, d3d, scene_tnl_specular, "specular, local viewer", 3);
+        compare_scene(dd, d3d, scene_tnl_matsource, "material sources", 3);
+        compare_scene(dd, d3d, scene_tnl_fog, "vertex fog", 4);
+        compare_scene(dd, d3d, scene_tnl_viewport, "viewport depth range", 2);
+        if (pass == 0)
+            for (g_texmode = 0; g_texmode < 4; g_texmode++)
+                compare_scene(dd, d3d, scene_tnl_texgen,
+                              g_texmode == 0 ? "texture coordinates" : g_texmode == 1 ? "texture matrix"
+                              : g_texmode == 2 ? "texgen (camera-space normal)" : "texgen and texture matrix", 0);
+    }
+    g_ref_hal = FALSE;
+    g_ortho = FALSE;
+    g_hal = &IID_IDirect3DHALDevice;
+    phase = "D2";
+}
+
 void __stdcall start(void)
 {
     HMODULE ddraw = LoadLibraryA("ddraw.dll");
@@ -1406,6 +1738,7 @@ void __stdcall start(void)
     targets_and_clears(dd, d3d, &p565, "R5G6B5");
     d2_scenes(dd, d3d);
     d3_scenes(dd, d3d);
+    d4_scenes(dd, d3d);
     IDirect3D7_Release(d3d);
 done:
     if (dd) IDirectDraw7_Release(dd);
