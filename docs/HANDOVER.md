@@ -13,9 +13,10 @@ until a line in `docs/hw/STATUS.md` says otherwise.
 ## 0. Current state (2026-11-03, update this first)
 
 Phases 0 to 4 passed (`docs/hw/STATUS.md`; phase 4 signed off
-2026-11-03). Phase 5 (Direct3D, fixed function) is in progress: D0-D5
-done, D6 (3DMark2000, then the gate) next. All of it is on the
-`p0-hw-bringup` branch (not merged, not pushed).
+2026-11-03). Phase 5 (Direct3D, fixed function): D0-D6 done, the gate
+evidence is in STATUS.md and awaits the owner's sign-off; D7 (the DX8/DX9
+DDI path) is open. All of it is on the `p0-hw-bringup` branch (not
+merged, not pushed).
 
 - **Phase 5** (`hal32/README.md` D0-D7, `hal32/d3d/`): the DX7 DP2 DDI in
   nv50hal.dll on DirectDraw's channel. D2 rasterisation and blending, D3
@@ -25,7 +26,9 @@ done, D6 (3DMark2000, then the gate) next. All of it is on the
   with software T&L or CPU-exact expectations (0 failures). D5: all 27
   DX7 SDK Direct3D samples and the five tutorials run
   (`tests/sdk/README.md`); BumpEarth's device rebuild and the Enumerate
-  tutorial's T&L choice fail by the programs' own bugs. Fixed on the way
+  tutorial's T&L choice fail by the programs' own bugs. D6: 3DMark2000's
+  default benchmark completes (4306 3DMarks at the 60 Hz vertical blank)
+  after the HAL took every system-to-video SRCCOPY itself. Fixed on the way
   (STATUS.md 2026-11-03): msvcrt imports in the shared-arena HAL hung
   Windows when a second Direct3D process started; flip chains move
   surface handles with the memory (render to texture in full screen).
@@ -72,9 +75,10 @@ done, D6 (3DMark2000, then the gate) next. All of it is on the
     process-id reuse, and flips counted done before the display took them.
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
-- **Next:** D6, 3DMark2000 on the card (QuickInstall's
-  `extras/Tools/3DMARK00.exe`), then the phase 5 gate with the owner's
-  sign-off; D7, the DX8/DX9 DDI path.
+- **Next:** the owner's sign-off of the phase 5 gate (3DMark2000 v1.1
+  is installed in the guest, `C:\Program Files\MadOnion.com\3DMark2000`;
+  default benchmark 4306, vsync-capped); then D7, the DX8/DX9 DDI path,
+  and phase 6 once the gate is recorded.
   Still open from earlier phases: the windowed DOS box shows stale text
   after full screen (no mini-VDD functions registered with VDD); native
   modesetting (1920x1200, hardware cursor) is the parallel track;

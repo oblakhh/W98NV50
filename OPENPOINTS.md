@@ -1,0 +1,230 @@
+# Open points
+
+Everything known to be open after phases 0 to 5, in one place (state of
+2026-11-03, branch `p0-hw-bringup`). Each item names where its evidence
+lives. When an item is closed, record the finding where the item says
+(usually `docs/hw/STATUS.md`) and delete it here; new open points go
+into the section of the phase they belong to.
+
+Phases 0-4 are signed off; phase 5's gate evidence is in STATUS.md and
+waits for the owner.
+
+## 1. Decisions and actions for the owner
+
+- **Phase 5 gate sign-off.** DX7 SDK Direct3D samples and 3DMark2000 run
+  on the card (STATUS.md gate table, `tests/sdk/README.md`,
+  `tests/games.md`). The guest has 3DMark2000 v1.1 installed
+  (`C:\Program Files\MadOnion.com\3DMark2000`, desktop shortcut).
+- **DESIGN.md is a living doc that has drifted** (HANDOVER.md §9.1): its
+  conventions still say "no designated initialisers" (Open Watcom 2
+  accepts them; the real limits are in CLAUDE.md rule 2), and its
+  environment tab still says Fedora (SETUP.md describes Ubuntu 26.04).
+  Update and re-export.
+- **DDK-derived headers in `drv16/` and `vxd/`** (HANDOVER.md §9.2):
+  `hal32/ddi` was written fresh because vmdisp9x's `ddk/` headers carry
+  Microsoft DDK text; decide whether drv16/vxd keep vmdisp9x's headers or
+  get our own.
+- **The VBIOS image in git** (HANDOVER.md §9.3, §4.6), if the repository
+  is or becomes public.
+- **Merged branches on origin** (`all-integ`, `p0-ddi-headers`,
+  `p1-core-port`, `p1-simgpu`, `p4-shader-*`) can be deleted (HANDOVER.md
+  §9.5). Nothing of this branch is pushed.
+- **Upstream bug reports to file** (`issues/`, gitignored):
+  envytools rnndb CR0C/CR0D/CR35 and the G80 head raster position (ready);
+  driverctl's files installed at / on Ubuntu (ready); Open Watcom 2
+  `__segname("_TEXT")` dangling fixup in vmdisp9x's 16-bit drivers (ready);
+  vesamini never finishing Windows shutdown on the G92 (draft: reproduce
+  with an upstream Open Watcom 1.9 build first); QuickInstall's El Torito
+  loader dividing by zero under SeaBIOS (ready).
+- **The game list** (DESIGN.md open questions, `tests/games.md`): the DX6/7
+  and DX8 titles are still "to choose"; for phase 7, whether Far Cry 1.3x
+  and early Half-Life 2 builds run on 98 SE without KernelEx
+  (`docs/hw/questions.md`; 3DMark03 is confirmed, 3DMark05/06 are out).
+
+## 2. Phase 5: Direct3D, fixed function (`hal32/d3d/`)
+
+### Not implemented
+
+- **D7: the DX8/DX9 runtime path** with the same fixed function
+  (GetDriverInfo2 caps, the DX8 format list, DX8/DX9 DP2 tokens;
+  `hal32/README.md` D7). Its DDI questions are open in
+  `docs/ddi/open-questions.md`: items 1-5 and 7 (versions, GETDDIVERSION,
+  caps queries per runtime, GUID order, the init entry's return value,
+  SetInfo on mode changes), 8-9 and 11 (DX9 token details, vertex
+  declarations, sampler encoding), 14-19 and 21 (DDI-only render states,
+  lpdwRStates, buffer swapping, Clear paths, CreateSurfaceEx coverage,
+  vertex/index buffers, lock flags), 22-23 (DX8 format list, Z formats),
+  and `dp2-responses.md`'s RESPONSECONTINUE. Also open: does the 9.0c
+  runtime accept a DX8-level `D3DCAPS8` driver, or must `D3DCAPS9` be
+  there from the start (`docs/hw/questions.md`).
+- **Colour keying in Direct3D** (D3DRENDERSTATE_COLORKEYENABLE, keyed
+  textures): not handled by the HAL.
+- **Lines**: drawn with the hardware's (GL) rules; D3D's last pixel
+  (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene,
+  reported as a known gap (STATUS.md D2, `hal32/README.md`).
+- **Vertex blending**: `wMaxVertexBlendMatrices` is 0.
+- **Not advertised**: anisotropic filtering (`dwMaxAnisotropy` 1), range
+  fog, edge antialiasing (3DMark2000's caps list shows all three "No");
+  D3DRENDERSTATE_ANTIALIAS is ignored (EnvCube asks for SORTINDEPENDENT on
+  its cube faces).
+- **L6V5U5 bump maps**: not offered because the G92 reads the 5-bit du/dv
+  unsigned (STATUS.md D3). Could be offered by converting to X8L8V8U8 on
+  upload. Without it BumpEarth has no second format to fall back to (see
+  "program bugs" below).
+- **Z buffers are always Z32_FLOAT** (with an 8-bit stencil when asked):
+  the bank-swizzled Z16/Z24S8 kinds need the typed VRAM heap (section 5).
+- **Flips always wait for the vertical blank**: no DDFLIP_NOVSYNC /
+  DDCAPS2_FLIPNOVSYNC, so 3DMark2000's numbers are all at 60 Hz (4306
+  3DMarks says it runs, not how fast). A performance pass has not been
+  done at all (render-target shadows are copied to the linear surface on
+  every Flip, Lock and Blt; DXT rows under 64 bytes and system-to-video
+  blits go through the CPU).
+
+### Robustness
+
+- **A fault inside a HAL callback hangs Windows**: the runtime catches it
+  while holding its locks (seen twice on 2026-11-03: the msvcrt import and
+  a stale surface local; STATUS.md D5). MinGW C has no `__try`; consider
+  validating pointers before use or a small SEH frame in assembly around
+  the callback bodies.
+- **The handle table keeps entries of attached surfaces** whose release
+  the runtime never announces (it announces the top surface only). Only
+  flip-chain entries are dereferenced now (`d3d_surface`), but the table
+  only shrinks when a handle number is reused.
+- **Buffer objects of a process that dies without DirectDraw's cleanup
+  are not reclaimed** (the VxD records owner 0; `hal32/README.md`,
+  `vxd/ioctl.c`).
+- **CPU copies onto GDI's screen** (system-to-video SRCCOPY with a clip
+  list) do not exclude the software cursor; untested with the cursor over
+  the destination.
+- **GDI and DirectDraw channels are ordered only by waits on each other's
+  fences**; a shared lock between nv50.drv and the HAL was left "for when
+  measurements ask for it" (`hal32/README.md` H2).
+
+### Tests not run or only partly
+
+- **`make hw-test` with the clip-distance programs** (Linux side, card on
+  vfio-pci, VM off): the user clip planes were checked in the simulator
+  and on the card under Windows, not by the Linux GPU tests.
+- **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
+  run at 32 bpp or another resolution; its per-test numbers were read off
+  photos.
+- **MFCTex's preset texture-stage effects** (the combo box was not driven;
+  the sample validates and draws).
+- **Golden images**: `tests/sdk/README.md` plans comparisons against
+  Windows XP with NVIDIA's driver; phases 3 and 5 were judged by photos
+  (and d3dtest against the RGB device / software T&L). The DX7 reference
+  rasterizer is not installed (the SDK ships only its symbols).
+
+### Program bugs (not ours; recorded so nobody chases them)
+
+- **BumpEarth** fails on any device rebuild (Alt-Enter, maximising):
+  `GetMenuState(IDM_U8V8) == MF_ENABLED` is false once the item is
+  checked. Works windowed (STATUS.md D5).
+- **Enumerate tutorial** with the T&L HAL device: puts the Z buffer in
+  system memory (it tests for `IID_IDirect3DHALDevice` only), so the
+  device cannot be created. Works on the HAL device.
+
+## 3. Phase 4: shader compiler (`shader/`)
+
+- **One colour output only** in the NV50 backend (MRT is phase 7;
+  STATUS.md S2).
+- **Table fog behind a programmable vertex shader** gives wrong output
+  unless the HAL acts (`FF_UNSUP_TABLE_FOG_VS`; `shader/frontend/FF.md`
+  §8). Needs a fragment depth/w input semantic or a vertex-shader
+  epilogue. Matters for DX8 games (phase 6).
+- **Fixed-function fog after ps < 3.0 pixel shaders** is not generated
+  (FF.md §8).
+- **D3DRS_WRAP0-7** (cylindrical texture wrapping) is not emulated
+  (FF.md §8).
+- **Pre-DX7 behaviour** (DX6 light attenuation, DX5 TEXTUREMAPBLEND) is
+  not handled; the runtime does T&L for those interfaces today (FF.md §8).
+
+## 4. Phases 2-3: GDI driver and DirectDraw (`drv16/`, `vxd/`, `hal32/`)
+
+- **Windowed DOS box shows stale text** after a full-screen round trip:
+  needs mini-VDD support the VxD does not have (STATUS.md 2026-11-02,
+  HANDOVER.md §0).
+- **Overlays** are not offered (DDOverlay says "no overlays"; Mosquito not
+  run). Open hardware question: can the NV50 overlay layer scale YUV
+  (`docs/hw/questions.md`).
+- **Blit operations left to DirectDraw's emulation**: ROPs other than
+  SRCCOPY, destination colour keys, key ranges, mirroring, keyed blits
+  from surfaces with alpha (`hal32/README.md` H2). Correct, but on the CPU.
+- **Software cursor**: drawn into the framebuffer, so every GPU operation
+  brackets itself with DIB_BeginAccess/EndAccess; a hardware cursor would
+  remove that (`drv16/accel.c`). Part of the native modesetting track.
+- **Unexplained: CPU drawing right after GPU drawing is slower for a
+  while** (95-103 ms against 77 ms in gdibench; the MMU/TLB hypothesis is
+  unverified; STATUS.md 2026-11-02).
+- **Guest clocks run slow under load** in this VM (QPC/timeGetTime 3.8 %
+  slow during Donuts; flip completion keeps a frame of margin for it;
+  STATUS.md 2026-11-02). A VM property, but it affects any timing
+  measured inside the guest.
+- **`vxd/README.md`'s gap list is out of date**: the VxD now loads at boot
+  as the display's minivdd and takes the card's interrupt through VPICD
+  (STATUS.md 2026-11-01/02);
+  still true are owner tracking (owner 0), `os_int10`/MODE_* and
+  non-contiguous pinned memory. Refresh the README.
+
+## 5. Phases 0-1: core and hardware questions (`core/`, `docs/hw/`)
+
+- **Typed VRAM heap** (bank-swizzled kinds): `vram.c` is untyped, so
+  `nv50_bo_alloc` refuses the zeta kinds 0x18-0x1b and every other
+  type-0x02 kind (`docs/hw/bringup.md` "Known gaps"). Blocks Z16/Z24S8
+  surfaces and compression.
+- **Teardown drain stops at PFIFO**: methods still in CACHE1 and work
+  PGRAPH is executing are left to the context-save kick; a client fence
+  before destroy is the reliable wait (`bringup.md` "Known gaps").
+- **0x32ec run-list "pending" bit**: bit 8 (nouveau) or rnndb's layout
+  (bit 12) never seen set (`bringup.md`, `registers.md`).
+- **Does the card invalidate PFIFO's TLB on a channel switch?** (nouveau
+  never flushes VM engine 5; our extra flush is harmless; `bringup.md`).
+- **Which VBE framebuffer size to keep identity-mapped** in BAR1 when the
+  geometry is unknown (16 MiB default; `bringup.md`).
+- **The full set of addresses that raise a PBUS MMIO read fault**
+  (0x1100 bit 3) in nv50tool's dump ranges, and what `nv50tool dump` does
+  about them (`docs/hw/questions.md`, STATUS.md 2026-11-01).
+- **Where the VBE framebuffer lives**: every mode's PhysBasePtr is
+  0xFB000000 = BAR3 + 16 MB, which aliased VRAM 0 in the VBIOS's state;
+  after `nv50_core_init` turns BAR3 into a VM over instmem it should not,
+  yet VBEMP's repaints looked right. To check with REG_PEEK/BAR reads;
+  nv50.drv uses BAR1 (`docs/hw/questions.md`, STATUS.md 2026-11-01).
+- **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
+  (palette through the DAC works); open for 16/32 bpp gamma
+  (`docs/hw/questions.md`, DESIGN.md).
+- **Boot clocks, fan duty and temperature under 3D load** without driver
+  fan control (`docs/hw/questions.md`). Nobody has looked at the card's
+  temperature during the long 3D runs of phases 4-5.
+- **Display connector / EDID**: the monitor (analog, through a
+  DVI-I-to-VGA adapter) gets no EDID through nouveau ("DDC responded, but
+  no EDID") while Windows reads it through the VBIOS (VBE/DDC): the
+  analog/digital DDC handling on the DVI-I connector differs between the
+  two (STATUS.md 2026-11-01); matters for native modesetting.
+
+## 6. Parallel and later tracks
+
+- **Native modesetting** (1920x1200, hardware cursor, gamma): the
+  Linux-side track; PDISPLAY is not ported, the desktop runs on VBE modes
+  (CLAUDE.md, DESIGN.md).
+- **Phases 6 and 7** (shader models 1-3, 3DMark2001 SE, 3DMark03, the game
+  list) start after the phase 5 gate (DESIGN.md "Phased plan").
+
+## 7. Environment
+
+- **SETUP.md's verification checklist** still has every box unticked,
+  though most of it has been in daily use since 2026-11-01 (VFIO
+  passthrough without DMAR faults, driverctl both ways through
+  `switch-gpu.sh`, nva reads, offline snapshots, nouveau's MMIO dumps in
+  `ref/dumps`).
+  Still really open: the HDMI capture dongle (webcam photos and video are
+  used instead), the null-modem link for the i3 bare-metal checks, and a
+  check that the guest reaches the SMB share. Tick or prune the list.
+- **The guest's IDE disk runs in PIO mode**: installing 3DMark2000 wrote
+  at about 1 MB a minute (`rep outsw` to port 0x1F0, QEMU mostly idle).
+  Fine for now, slow for big installs (phase 6/7 games); worth checking
+  the IDE driver's DMA mode or a different disk controller in
+  `tools/vm/run-win98.sh`.
+- **No offline snapshot since phase 2** (`nv50-d1` is the latest named
+  one); the guest now has 3DMark2000 on C: and phase 3-5 drivers through
+  DEVCOPY. Take one with the VM off.

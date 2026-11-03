@@ -321,47 +321,122 @@ static DWORD soft(LPDDHAL_BLTDATA d, const char *why)
     return DDHAL_DRIVER_NOTHANDLED;
 }
 
-/* System memory onto one of our textures, a plain copy of the same
- * format: how the runtime loads a managed texture into video memory.
- * DirectDraw's emulation cannot do it for bump maps (the draw then fails
- * with E_NOTIMPL, seen 2026-11-03), so the CPU copies the rows here, for
- * every texture format (DXT: rows of blocks). Anything else from system
- * memory stays with the emulation. TRUE: done. */
-static BOOL sysmem_to_texture(LPDDHAL_BLTDATA d)
+/* System memory onto video memory, a plain copy of the same format, done
+ * by the CPU. The HAL offers these blits (DDCAPS_CANBLTSYSMEM, SRCCOPY in
+ * dwSVBRops) because DirectDraw's emulation cannot load a managed bump
+ * map (the draw then failed with E_NOTIMPL, 2026-11-03); with the cap
+ * set, the runtime brings every system-to-video SRCCOPY here, and one the
+ * HAL declines comes back to the application as DDERR_UNSUPPORTED
+ * (3DMark2000's full-screen image between its tests, 2026-11-03). So
+ * every destination is taken: our surfaces (textures incl. DXT, offscreen
+ * surfaces, flip chain buffers, render targets with a Direct3D shadow)
+ * and GDI's screen, through the clip list when there is one. TRUE: done. */
+static BOOL copy_rows(BYTE *dbase, DWORD dpitch, const BYTE *sbase, DWORD spitch, LONG dx, LONG dy, LONG sx, LONG sy,
+                      LONG w, LONG h, DWORD bw, DWORD bpb)
 {
-    LPDDRAWI_DDRAWSURFACE_LCL ds = d->lpDDDestSurface, ss = d->lpDDSrcSurface;
-    SURFREC *r;
-    const DDPIXELFORMAT *pf;
-    DWORD bpp, bw, bpb, row, rows, y, spitch;
+    DWORD y, row, rows;
     const BYTE *sp;
     BYTE *dp;
-    if (!ds || !ss || !(ds->ddsCaps.dwCaps & DDSCAPS_TEXTURE) || !(ss->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY))
-        return FALSE;
-    if (!(r = surf_of(ds->lpGbl)) || r->zeta || r->window || r->sh_handle || surf_of(ss->lpGbl)) return FALSE;
+    if (w <= 0 || h <= 0) return TRUE;
+    if ((dx | dy | sx | sy) & (LONG)(bw - 1)) return FALSE;
+    row = ((DWORD)w + bw - 1) / bw * bpb;
+    rows = ((DWORD)h + bw - 1) / bw;
+    sp = sbase + (DWORD)sy / bw * spitch + (DWORD)sx / bw * bpb;
+    dp = dbase + (DWORD)dy / bw * dpitch + (DWORD)dx / bw * bpb;
+    for (y = 0; y < rows; y++) CopyMemory(dp + y * dpitch, sp + y * spitch, row);
+    return TRUE;
+}
+
+static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL ds = d->lpDDDestSurface, ss = d->lpDDSrcSurface;
+    LPDDRAWI_DDRAWSURFACE_GBL dg;
+    SURFREC *r;
+    const DDPIXELFORMAT *pf;
+    DWORD bpp, dbpp, fourcc, bw, bpb, spitch, dpitch, dw, dh, i;
+    LONG ox, oy;
+    const RECT *db;
+    BYTE *dbase;
+    BOOL screen;
+    if (!ds || !ss || !(ss->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY) || surf_of(ss->lpGbl)) return FALSE;
     if ((d->dwFlags & ~(DDBLT_ROP | DDBLT_WAIT | DDBLT_ASYNC)) || !(d->dwFlags & DDBLT_ROP) ||
-        d->bltFX.dwROP != SRCCOPY || d->IsClipped)
+        d->bltFX.dwROP != SRCCOPY)
         return FALSE;
-    if (d->rDest.right - d->rDest.left != d->rSrc.right - d->rSrc.left ||
-        d->rDest.bottom - d->rDest.top != d->rSrc.bottom - d->rSrc.top || d->rSrc.left < 0 || d->rSrc.top < 0 ||
-        d->rDest.left < 0 || d->rDest.top < 0 || (DWORD)d->rDest.right > r->width ||
-        (DWORD)d->rDest.bottom > r->height || (DWORD)d->rSrc.right > ss->lpGbl->wWidth ||
-        (DWORD)d->rSrc.bottom > ss->lpGbl->wHeight)
+    dg = ds->lpGbl;
+    if ((r = surf_of(dg)) != NULL) {
+        if (r->zeta) return FALSE;
+        dbpp = r->bpp;
+        fourcc = r->fourcc;
+        dpitch = r->pitch;
+        dw = r->width;
+        dh = r->height;
+        dbase = (BYTE *)r->cpu;
+        screen = r->window && r->win_off < blk->cur.pitch * blk->cur.height;
+    } else if ((DWORD)dg->fpVidMem >= blk->fbFlat && (DWORD)dg->fpVidMem - blk->fbFlat < blk->fbWindow) {
+        dbpp = blk->cur.bpp;               /* GDI's screen */
+        fourcc = 0;
+        dpitch = (DWORD)dg->lPitch;
+        dw = dg->wWidth;
+        dh = dg->wHeight;
+        dbase = (BYTE *)dg->fpVidMem;
+        screen = TRUE;
+    } else {
         return FALSE;
+    }
+    if (d->IsClipped) {
+        if (d->rOrigDest.right - d->rOrigDest.left != d->rOrigSrc.right - d->rOrigSrc.left ||
+            d->rOrigDest.bottom - d->rOrigDest.top != d->rOrigSrc.bottom - d->rOrigSrc.top)
+            return FALSE;                       /* a stretch */
+    } else if (d->rDest.right - d->rDest.left != d->rSrc.right - d->rSrc.left ||
+               d->rDest.bottom - d->rDest.top != d->rSrc.bottom - d->rSrc.top || d->rSrc.left < 0 ||
+               d->rSrc.top < 0 || d->rDest.left < 0 || d->rDest.top < 0 || (DWORD)d->rDest.right > dw ||
+               (DWORD)d->rDest.bottom > dh || (DWORD)d->rSrc.right > ss->lpGbl->wWidth ||
+               (DWORD)d->rSrc.bottom > ss->lpGbl->wHeight) {
+        return FALSE;
+    }
     pf = (ss->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? &ss->lpGbl->ddpfSurface : NULL;
     bpp = pf ? format_bpp(pf) : blk->cur.bpp;
-    if (bpp != r->bpp || (pf && (pf->dwFlags & DDPF_FOURCC) ? pf->dwFourCC : 0) != r->fourcc) return FALSE;
-    bw = r->fourcc ? 4 : 1;
-    bpb = r->fourcc ? (bpp == 4 ? 8 : 16) : bpp / 8;
-    if (!bpb || ((d->rSrc.left | d->rSrc.top | d->rDest.left | d->rDest.top) & (bw - 1))) return FALSE;
+    if (bpp != dbpp || (pf && (pf->dwFlags & DDPF_FOURCC) ? pf->dwFourCC : 0) != fourcc) return FALSE;
+    bw = fourcc ? 4 : 1;
+    bpb = fourcc ? (bpp == 4 ? 8 : 16) : bpp / 8;
+    if (!bpb) return FALSE;
     /* system-memory DXT rows are packed like ours; RGB rows have lPitch */
-    spitch = r->fourcc ? ((ss->lpGbl->wWidth + 3) / 4) * bpb : (DWORD)ss->lpGbl->lPitch;
-    row = ((DWORD)(d->rSrc.right - d->rSrc.left) + bw - 1) / bw * bpb;
-    rows = ((DWORD)(d->rSrc.bottom - d->rSrc.top) + bw - 1) / bw;
-    sp = (const BYTE *)ss->lpGbl->fpVidMem + (DWORD)d->rSrc.top / bw * spitch + (DWORD)d->rSrc.left / bw * bpb;
-    dp = (BYTE *)r->cpu + (DWORD)d->rDest.top / bw * r->pitch + (DWORD)d->rDest.left / bw * bpb;
-    chan_wait(r->last_seq);             /* no copy of ours still reads it */
-    for (y = 0; y < rows; y++) CopyMemory(dp + y * r->pitch, sp + y * spitch, row);
-    r->cpu_written = TRUE;
+    spitch = fourcc ? ((ss->lpGbl->wWidth + 3) / 4) * bpb : (DWORD)ss->lpGbl->lPitch;
+    if (fourcc && d->IsClipped) return FALSE;
+    /* the destination's memory free of everything in flight */
+    flip_wait_for((DWORD)dg->fpVidMem);        /* not while it is still on screen */
+    if (r) {
+        shadow_resolve(r);                      /* Direct3D's picture into the linear memory first */
+        chan_wait(r->last_seq);
+    } else {
+        chan_wait(blk->halLastSeq);
+    }
+    if (screen) wait_gdi();
+    if (d->IsClipped) {
+        /* prDestRects are in destination coordinates; the source follows
+         * the unclipped rectangles' offset */
+        ox = d->rOrigSrc.left - d->rOrigDest.left;
+        oy = d->rOrigSrc.top - d->rOrigDest.top;
+        for (i = 0; i < d->dwRectCnt; i++) {
+            /* each piece within both surfaces */
+            LONG l, t, rr, bb;
+            db = &d->prDestRects[i];
+            l = max(max(db->left, 0), -ox);
+            t = max(max(db->top, 0), -oy);
+            rr = min(min(db->right, (LONG)dw), (LONG)ss->lpGbl->wWidth - ox);
+            bb = min(min(db->bottom, (LONG)dh), (LONG)ss->lpGbl->wHeight - oy);
+            copy_rows(dbase, dpitch, (const BYTE *)ss->lpGbl->fpVidMem, spitch, l, t, l + ox, t + oy, rr - l, bb - t,
+                      bw, bpb);
+        }
+    } else if (!copy_rows(dbase, dpitch, (const BYTE *)ss->lpGbl->fpVidMem, spitch, d->rDest.left, d->rDest.top,
+                          d->rSrc.left, d->rSrc.top, d->rDest.right - d->rDest.left, d->rDest.bottom - d->rDest.top,
+                          bw, bpb)) {
+        return FALSE;
+    }
+    if (r) {
+        r->cpu_written = TRUE;
+        if (r->sh_handle) r->sh_lin_newer = TRUE;
+    }
     d->ddRVal = DD_OK;
     return TRUE;
 }
@@ -386,7 +461,7 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
     LONG sw = 0, sh = 0, dw = 0, dh = 0;
 
     if (!chan_ready()) return soft(d, "no channel");
-    if (sysmem_to_texture(d)) return DDHAL_DRIVER_HANDLED;
+    if (sysmem_copy(d)) return DDHAL_DRIVER_HANDLED;
     if (d->dwFlags & BLT_SOFT) return soft(d, "flags");
     if (!target_of(d->lpDDDestSurface, &dst)) return soft(d, "destination not on the GPU");
     fill = (d->dwFlags & DDBLT_COLORFILL) != 0;

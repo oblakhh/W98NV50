@@ -297,6 +297,15 @@ static void test_bltcheck(LPDIRECTDRAW dd)
                   overlaps[i][0].left, overlaps[i][0].top);
         blt_case(label, bpp, vb, vb, sb, sb, &overlaps[i][0], &overlaps[i][1], FALSE);
     }
+    /* system memory onto video memory (DDCAPS_CANBLTSYSMEM: the HAL's CPU
+     * copy; a declined one came back as DDERR_UNSUPPORTED, 2026-11-03) */
+    fill_pair(vb, sb, 4);
+    for (i = 0; i < 5; i++) {
+        wsprintfA(label, "sysmem copy %ld,%ld -> %ld,%ld (%ldx%ld)", copies[i][1].left, copies[i][1].top,
+                  copies[i][0].left, copies[i][0].top, copies[i][0].right - copies[i][0].left,
+                  copies[i][0].bottom - copies[i][0].top);
+        blt_case(label, bpp, vb, sa, sb, sa, &copies[i][0], &copies[i][1], FALSE);
+    }
 
     /* clipped: two rectangles of a clip list on both destinations */
     if (SUCCEEDED(IDirectDraw_CreateClipper(dd, 0, &clip, NULL))) {
@@ -315,6 +324,8 @@ static void test_bltcheck(LPDIRECTDRAW dd)
             SUCCEEDED(IDirectDrawSurface_SetClipper(sb, clip))) {
             blt_case("clipped fill", bpp, vb, NULL, sb, NULL, &fills[0], NULL, TRUE);
             blt_case("clipped copy", bpp, vb, va, sb, sa, &copies[2][0], &copies[2][1], FALSE);
+            fill_pair(vb, sb, 21);
+            blt_case("clipped sysmem copy", bpp, vb, sa, sb, sa, &copies[2][0], &copies[2][1], FALSE);
             IDirectDrawSurface_SetClipper(vb, NULL);
             IDirectDrawSurface_SetClipper(sb, NULL);
         } else {

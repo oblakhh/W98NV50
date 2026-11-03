@@ -5,6 +5,7 @@ criterion in DESIGN.md is met and the evidence is linked here.
 
 | Date | Phase | Gate | Evidence | Passed by |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | 5 | The DX7 SDK Direct3D samples and 3DMark2000 run on the card | nv50hal.dll (DP2 DDI, fixed function through the shader compiler) with nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: all 27 DX7.0a SDK Direct3D samples and the five tutorials run right, photographed (tests/sdk/README.md; BumpEarth's device rebuild and the Enumerate tutorial's T&L choice fail by the programs' own bugs, entries below); 3DMark2000 v1.1 default benchmark (1024x768x16, hardware T&L, triple buffering, 20 tests) completes, every scene photographed right, 4306 3DMarks, capped by the 60 Hz vertical blank (tests/games.md); d3dtest 0 failures, ddtest 0 failures | awaiting the owner's sign-off |
 | 2026-11-03 | 4 | All tests match the CPU interpreter (sm1 compiler, run on the GTS 250) | `make hw-test` (22 s, card on vfio-pci): `build/shader-gpu fixtures` 160 of 160 fixture programs match the interpreter bit for bit; `ff` 8110 checks, 0 failures (3394 vertex/pixel program runs, 1103 linked VP -> FP chains); `nv50` 3027 runs of test_nv50's direct-IR and random programs plus 24 linked vs_1_1 -> ps_1_4 draws at w = 1, 2, 0.5, 0 failures, also with the registers poisoned. Every difference from the interpreter is one the simulator reproduces in the card's mode (measured filter weights, MUL_ZERO_WINS). The simulator's assumptions measured (`assume`), hardware rules found and handled: texture results waited for only through the first register, write masks, filter weights, cube faces, coordinate wrap and NaN (entries below of 2026-11-03; shader/tests/gpu/README.md) | the owner |
 | 2026-11-02 | 3 | SDK samples and a DirectDraw game run | nv50hal.dll with nv50.drv + nv50core.vxd (API 3) on the GTS 250 in the Win98 SE VM: the DX7.0a SDK DirectDraw samples DDEx1-DDEx5, Donuts, Stretch (plus Wormhole, FSWindow; DDOverlay reports no overlays) and Dink Smallwood 1.08 run right, photographed (tests/sdk/README.md, tests/games.md, entries below of 2026-11-02); `ddtest` 171 checks, 0 failures; flips paced by the display (59.8 a second by the host's clock). Owner tried the samples and the game himself. Open, outside the criterion: overlays not offered; the windowed DOS box issue from phase 2 | the owner |
 | 2026-11-02 | 2 | Stable accelerated desktop, all modes | nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: `gdibench matrix` 15 modes (640x480..1600x1200 at 8/16/32 bpp), 0 pixels different from the DIB engine; `gdibench soak 60` with the mouse moving, 2.9 million operations, 59 checks, 5 live mode switches, nothing on COM1; DOS box round trips, guest restarts, shutdown; owner tried it with his own keyboard and mouse (entries below, 2026-11-02). Open, outside the criterion: the windowed DOS box shows stale text after full screen (no mini-VDD functions yet); modes stop at 1600x1200 because the VBIOS lists nothing larger (native modesetting track) | the owner |
@@ -1238,6 +1239,42 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-03, **Phase 5 D6: 3DMark2000 completes** (with the blit fix
+  below). Default benchmark, 1024x768x16, Z16, T16, triple buffering, D3D
+  hardware T&L, all 20 tests; photographed every 40 s: Helicopter
+  (terrain, trees, fog, smoke trails, HUD), Adventure (town, harbour,
+  lit houses, ship, water, compass), fill rate, high polygon count
+  (several coloured lights), texture rendering speed, bump mapping
+  (emboss 1-3 pass, environment), and the between-tests screens. Score
+  4306 3DMarks, CPU 478. The Details list (read off photos, small digits
+  approximate): game tests 59-60 fps, fill rate about 189 MTexels/s
+  single and multi texturing, high polygon count about 9300 kTriangles/s,
+  texture rendering speed 8-64 MB 60.2 down to about 57.6 fps, bump
+  mapping 60.1 fps. Everything sits at the display's 60 Hz: 3DMark's
+  flips come with flags 0 and the HAL waits for the vertical blank, so
+  the score says the benchmark runs, not how fast the card is. The
+  triple-buffered chain's render target handles cycled 1, 2, 3 in
+  SETRENDERTARGET (the D5 handle fix at work).
+- 2026-11-03, **Phase 5 D6: 3DMark2000, first runs**.
+  - Installed from QuickInstall's `extras/Tools/3DMARK00.exe` (v1.1, the
+    free edition: "Purchase Later" at the registration step). The default
+    benchmark (1024x768x16, 16-bit textures and Z, triple buffering,
+    hardware T&L) ran Game 1 (Helicopter) and Game 2 (Adventure) on the
+    card, photographed right, 44-60 flips a second. Then it stopped:
+    "3DMark could not initialize your 3D Accelerator ...
+    DirectDrawSurface4 ... DDERR_UNSUPPORTED".
+  - The last HAL log line before it was a full-screen Blt from a
+    system-memory surface onto the back buffer, which the HAL declined
+    (DDHAL_DRIVER_NOTHANDLED). Since the managed-texture work the HAL
+    advertises DDCAPS_CANBLTSYSMEM with SRCCOPY system-to-video blits,
+    and with that cap the runtime does not fall back to its emulation for
+    a declined one: the application gets DDERR_UNSUPPORTED. The HAL's
+    CPU copy for system memory now takes every plain SRCCOPY of the same
+    format onto video memory: our surfaces (textures incl. DXT, offscreen,
+    flip chain buffers, render targets with a Direct3D shadow, resolved
+    first and marked after), and GDI's screen, through the clip list.
+    ddtest checks system-to-video copies (five rectangles, clipped, at 8,
+    16 and 32 bpp) against the same copies in system memory: 0 failures.
 - 2026-11-03, **Phase 5 D5: a second Direct3D process hung Windows**
   (fixed; ddtest and d3dtest unaffected, they run alone).
   - Seen three times during the SDK survey: MFCTex started while MFCFog

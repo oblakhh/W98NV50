@@ -67,6 +67,7 @@ Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 | What is known about this card | `docs/hw/` |
 | What the Win9x DDI really does | `docs/ddi/`, then the DDK docs (not in repo) |
 | Test status per phase | `docs/hw/STATUS.md`, `tests/games.md` |
+| What is still open, all phases | `OPENPOINTS.md` |
 
 ## Conventions
 

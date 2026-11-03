@@ -5,7 +5,7 @@ shader level needed, phase it becomes testable, status.
 
 | Game | Interface | Needs | Phase | Status |
 | --- | --- | --- | --- | --- |
-| 3DMark2000 | DX7 | fixed function | 5 | not yet |
+| 3DMark2000 | DX7 | fixed function | 5 | runs (2026-11-03): v1.1 default benchmark, 1024x768x16, hardware T&L, all 20 tests complete and look right (photographed); 4306 3DMarks, every test at the 60 Hz vertical blank (docs/hw/STATUS.md) |
 | 3DMark2001 SE | DX8.1 | vs1.1 ps1.1–1.4 | 6 | not yet |
 | 3DMark03 | DX9 | sm2 (+sm1 tests) | 7 | not yet (runs natively on 98 SE) |
 | Far Cry 1.3x | DX9 | sm2/sm3 | 7 | to verify 98 SE support |
