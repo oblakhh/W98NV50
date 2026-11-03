@@ -277,9 +277,20 @@ runner clamps them); ties between major axes go z before y before x.
   (review the diff).
 - The simulator (`sim/`) decodes with g80.c's tables and fields, copied
   with line numbers, independently of `isa.h`, and computes with the
-  nvhw models (section 5). Its remaining model assumptions (exit on a
-  skipped instruction, `ld c[]` bounds, cube normalisation) are marked
-  ASSUMPTION in `sim.c`.
+  nvhw models (section 5). Its former model assumptions are measured on
+  the card (`build/shader-gpu assume`, 2026-11-03):
+  - An exit flag on an instruction whose predicate is false still ends
+    the program; only the write is skipped. The simulator had assumed
+    the exit was skipped too. The backend never relied on it: it puts
+    exit only on unpredicated instructions.
+  - `ld c[]` at or beyond the bound size reads 0, also where memory
+    holds data.
+  - `texauto cube` needs the major axis at +-1. The card picks the face
+    by it but does not divide the other two coordinates.
+  - MUL_ZERO_WINS: mul and mad give +0 for 0 * +-inf and 0 * NaN, in
+    vertex and pixel programs. Without the flag the result is NaN
+    0x7fffffff. The simulator matches bit for bit in 16 of 16 runs.
+  No ASSUMPTION is left in `sim.c`.
 
 ## 7. Extending to sm2 / sm3
 

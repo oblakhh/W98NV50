@@ -14,9 +14,10 @@
  * run with an error, and bit patterns g80.c does not know are reported
  * as unknown.
  *
- * Where the hardware behaviour is not documented in the references the
- * model makes an explicit assumption; each one is marked "ASSUMPTION" in
- * sim.c and listed in shader/backend/nv50/README.md.
+ * Where the references do not document the hardware's behaviour, the
+ * model follows measurements on the GTS 250 (shader/tests/gpu, `assume`
+ * and the probes; docs/hw/STATUS.md); a new unmeasured guess is marked
+ * "ASSUMPTION" in sim.c and listed in shader/backend/nv50/README.md.
  */
 #ifndef NV50_SH_SIM_H
 #define NV50_SH_SIM_H

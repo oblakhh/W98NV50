@@ -22,8 +22,21 @@ struct gpu_stage_result {
     int discarded;                      /* pixel programs: discard fired on the card */
     float out[IR_MAX_IO][4];            /* the card's outputs by IR output slot (compared components) */
     u8 got[IR_MAX_IO];                  /* components present in out[] */
+    float sim_out[IR_MAX_IO][4];        /* the simulator's outputs, when sim_ran */
+    int sim_ran;                        /* the simulator ran the program to its end */
+    char sim_err[256];                  /* else why not */
     char why[512];
 };
+
+/* Micro-tests (assume_gpu.c): patch edits the compiled program under test
+ * (code may be reallocated with malloc) before the card and the simulator
+ * run it; pre_constants runs before a pixel program's user constants are
+ * bound, so data it binds there stays beyond the smaller bound;
+ * gpu_stage_zero_wins sets MUL_ZERO_WINS on the card and in the simulator
+ * (default on, as the HAL runs). */
+extern void (*gpu_stage_patch)(struct sh_program *p);
+extern void (*gpu_stage_pre_constants)(struct gpu3d *g);
+void gpu_stage_zero_wins(int on);
 
 void gpu_stage_init(struct gpu3d *g);
 /* m with the inputs, constants (fconst / nfconst), bump-env values and

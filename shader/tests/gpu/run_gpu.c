@@ -11,6 +11,7 @@
 #include "gpu3d.h"
 #include "fixtures_gpu.h"
 #include "ff_gpu.h"
+#include "assume_gpu.h"
 #include "gpu_stage.h"
 #include "d3dasm.h"
 #include "hw/nv50_3d.h"
@@ -745,6 +746,13 @@ int main(int argc, char **argv)
         r = tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t1\n", 1);
         r |= tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t0\n", 1);
         r |= tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t1\n", 0);
+    }
+    else if (!strcmp(argv[1], "assume")) {
+        struct gpu3d g;
+        if ((r = gpu3d_open(&g, &core)) == 0) {
+            r = gpu_assume(&g, argc > 2 ? argv[2] : NULL);
+            gpu3d_close(&g);
+        }
     }
     else if (!strcmp(argv[1], "ff")) {
         struct gpu3d g;

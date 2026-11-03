@@ -55,11 +55,18 @@ holds on the card, ties and the zero direction now follow it, and cube
 faces are clamped (`build/shader-gpu cube`). Volume textures (block-linear,
 4 GOBs deep) with the trilinear weights measured (`build/shader-gpu tri`):
 **the fixed-function suite passes on the card, 8110 checks, 0 failures, 0
-skipped** (2026-11-03). Open: the micro-tests per ASSUMPTION.
+skipped** (2026-11-03). The simulator's model assumptions, measured
+(`build/shader-gpu assume`, 2026-11-03): `ld c[]` bounds, cube
+normalisation and MUL_ZERO_WINS as assumed. An exit flag on a predicated
+instruction ends the program even when the predicate is false; the
+simulator now models that (the backend never emits it). Open for S4:
+`test_nv50`'s programs (random IR differential, ops outside sm1) on the
+card.
 
 Files: `gpu3d.[ch]` the 3D driver, `gpu_stage.[ch]` one program run on the
 card (shared), `fixtures_gpu.c` the fixture harness, `ff_gpu.c` the
 fixed-function suite, `run_gpu.c` the commands (smoke, fixtures, ff,
-and the probes filter, cube, tri). `FF_GPU_DUMP=n` dumps the first n
+the probes filter, cube, tri, and `assume [exit|cbound|cube|zerowins]`).
+`assume_gpu.c` holds the micro-tests. `FF_GPU_DUMP=n` dumps the first n
 failing fixed-function runs (inputs, textures, IR; code words in
 `build/ff-gpu-fail-N.words` for envydis).

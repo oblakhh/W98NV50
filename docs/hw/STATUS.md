@@ -957,3 +957,31 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     simulator with the card's filter weights predicts. 3186 equal the
     simulator bit for bit.
   - All 160 fixture programs still match bit for bit.
+- 2026-11-03, **the ISA simulator's four model assumptions, measured on
+  the card** (`build/shader-gpu assume`; small programs, some patched
+  where the backend never emits what is tested).
+  - **exit** (assumption wrong, now fixed in sim.c): an exit flag ends
+    the program even when the instruction's predicate is false, also
+    for `exit (never) nop` (f0000001 e0000001). Only the instruction's
+    write is skipped.
+    - With `exit (never) nop` in front of out = c1, the output was
+      leftover register contents, in 3 of 3 runs.
+    - In a cmp program, an exit on each of the 8 predicated movs ended
+      the program there in all 8, 4 of them with a false predicate.
+    - Pitfall: registers keep what earlier programs (even earlier
+      processes) left in them. A first run seemed to show "no exit",
+      because the leftovers equalled the expected constant.
+    - The backend never puts exit on a predicated instruction (it
+      appends an exit nop), so no emitted code changes.
+  - **cbound** (confirmed): `ld c[]` at or beyond the bound size reads 0.
+    Memory there held 777.0 (read back through BAR1), yet the card read
+    0. Tested at words 64, 65, 1020, 4092 and 16380 with a 256 B bound.
+  - **cube** (confirmed): `texauto cube` needs the major axis at +-1.
+    - The face is still chosen by the major axis, but the other two
+      coordinates map as (sc + 1) / 2 without division.
+    - At major axis 2, 54 of 96 texel centres were right; at 0.5 and
+      at 1/32, 24 of 96. The control at 1 got 96 of 96.
+  - **MUL_ZERO_WINS** (confirmed, 16 of 16 runs bit for bit with the
+    simulator): mul and mad give +0 for 0 * +-inf, -0 * inf and 0 * NaN,
+    in vertex and pixel programs. With ISA_FLAGS 0 they give NaN
+    0x7fffffff.

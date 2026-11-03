@@ -39,10 +39,27 @@
 
 static struct gpu3d *gpu;
 static const float marker[4] = { MARKER, MARKER, MARKER, MARKER };
+static int zero_wins = 1;
+
+void (*gpu_stage_patch)(struct sh_program *p);
+void (*gpu_stage_pre_constants)(struct gpu3d *g);
 
 void gpu_stage_init(struct gpu3d *g)
 {
     gpu = g;
+}
+
+void gpu_stage_zero_wins(int on)
+{
+    zero_wins = on;
+    gpu3d_isa_flags(gpu, on ? NV50_3D_ISA_FLAGS_MUL_ZERO_WINS : 0);
+}
+
+static void sim_result(struct gpu_stage_result *r, int ret, const struct nv50_sim_io *sio, const char *err)
+{
+    r->sim_ran = ret == 0;
+    memcpy(r->sim_out, sio->outputs, sizeof r->sim_out);
+    snprintf(r->sim_err, sizeof r->sim_err, "%s", ret ? err : "");
 }
 
 static u32 fbits(float f)
@@ -137,7 +154,7 @@ static void sim_io(struct nv50_sim_io *sio, const struct sh_interp_io *iio)
     memcpy(sio->bumpenv, iio->bumpenv, sizeof sio->bumpenv);
     for (k = 0; k < NTEX; k++) sio->tex[k] = iio->tex[k];
     sio->w = 1.0f;
-    sio->zero_wins = 1;
+    sio->zero_wins = zero_wins;
     sio->tex_weight_bits = 8;    /* measured: shader-gpu filter, sampler.c weight() */
 }
 
@@ -157,6 +174,7 @@ static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *i
     for (k = 0; k < m->noutput; k++)
         if (m->outputs[k].usage == IR_SEM_DEPTH) depth = 1;
     if (sh_nv50_compile(m, &fp, &d)) { verdict(r, GPU_SKIP, "the backend does not translate it: %s", d.msg); return; }
+    if (gpu_stage_patch) gpu_stage_patch(&fp);
     if (bind_textures(&fp, iio, r)) goto out;
     if (make_vp(&fp, &vp, why, sizeof why)) { verdict(r, GPU_FAIL, "%s", why); goto out; }
     if (sh_nv50_link(&vp, &fp, &lk, &d)) { verdict(r, GPU_FAIL, "link: %s", d.msg); goto out; }
@@ -176,6 +194,7 @@ static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *i
     if (gpu3d_programs(gpu, &vp, &fp, &lk)) { verdict(r, GPU_FAIL, "program upload%s", NULL); goto out; }
     gpu3d_constants(gpu, 0, SH_NV50_CB_USER, (const float (*)[4])vcb,
                     vp.nv50.user_cb_vec4 > fp.nv50.ninput ? vp.nv50.user_cb_vec4 : fp.nv50.ninput);
+    if (gpu_stage_pre_constants) gpu_stage_pre_constants(gpu);
     gpu3d_constants(gpu, 1, SH_NV50_CB_USER, (const float (*)[4])fcb, fp.nv50.user_cb_vec4 ? fp.nv50.user_cb_vec4 : 1);
     if (fp.nv50.bumpenv_mask) {
         memset(acb, 0, sizeof acb);
@@ -211,7 +230,11 @@ static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *i
     }
 
     sim_io(&sio, iio);
-    r->sim_exact = nv50_sim_run_program(&fp, &sio, err, sizeof err) == 0 && sio.discarded == r->discarded;
+    {
+        int ret = nv50_sim_run_program(&fp, &sio, err, sizeof err);
+        sim_result(r, ret, &sio, err);
+        r->sim_exact = ret == 0 && sio.discarded == r->discarded;
+    }
     sim_close = r->sim_exact;
     if (r->discarded != iio->discarded) {
         interp_ok = 0;
@@ -284,6 +307,7 @@ static void run_vertex(const struct sh_ir_module *m, const struct sh_interp_io *
 
     if (make_passthru(why, sizeof why)) { verdict(r, GPU_FAIL, "%s", why); return; }
     if (sh_nv50_compile(m, &vp, &d)) { verdict(r, GPU_SKIP, "the backend does not translate it: %s", d.msg); return; }
+    if (gpu_stage_patch) gpu_stage_patch(&vp);
     for (j = 0; j < vp.nv50.noutput; j++) {
         u32 slot = vp.nv50.out[j].ir_slot, want = m->outputs[slot].mask & vp.nv50.out[j].mask;
         if (m->outputs[slot].flags & IR_IOF_SCALAR) want &= 1u;
@@ -296,7 +320,11 @@ static void run_vertex(const struct sh_ir_module *m, const struct sh_interp_io *
             }
     }
     sim_io(&sio, iio);
-    r->sim_exact = nv50_sim_run_program(&vp, &sio, err, sizeof err) == 0;
+    {
+        int ret = nv50_sim_run_program(&vp, &sio, err, sizeof err);
+        sim_result(r, ret, &sio, err);
+        r->sim_exact = ret == 0;
+    }
 
     memset(vcb, 0, sizeof vcb);
     sh_nv50_build_user_cb(&vp, iio->fconst, iio->nfconst, vcb, 4096);

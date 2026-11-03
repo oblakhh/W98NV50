@@ -73,6 +73,10 @@ int  gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *
  * window pixels (the viewport transform is off). */
 struct gpu3d_vertex { float a[GPU3D_MAX_ATTR][4]; };
 void gpu3d_draw(struct gpu3d *g, u32 prim, const struct gpu3d_vertex *v, u32 nv, u32 nattr);
+/* a constant buffer word as memory holds it, read through BAR1 */
+float gpu3d_cb_word(const struct gpu3d *g, int fragment, u32 space, u32 word);
+/* NV50_3D_ISA_FLAGS (init: MUL_ZERO_WINS, as the HAL sets it) */
+void gpu3d_isa_flags(struct gpu3d *g, u32 flags);
 void gpu3d_point_size(struct gpu3d *g, float size);
 
 /* Fence after rendering and wait; 0 = the render targets can be read. */

@@ -375,8 +375,14 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             int p = pred_true(BF(0x27, 5), s->c[BF(0x2c, 2)]);
             if (p < 0) return fail(s, pc, "invalid predicate%s", NULL);
             if (!p) {
-                /* ASSUMPTION: an exit attached to a skipped instruction is
-                 * also skipped (the backend never emits that combination) */
+                /* An exit attached to a skipped instruction still ends the
+                 * program; only the instruction's write is skipped
+                 * (measured, shader-gpu assume exit, docs/hw/STATUS.md
+                 * 2026-11-03: with 'exit (never) nop' first and with exit
+                 * on predicated-off movs). The backend puts exit only on
+                 * unpredicated instructions (an exit nop after a
+                 * predicated last one). */
+                if (exit_after) return 0;
                 pc += 2;
                 continue;
             }
@@ -420,8 +426,12 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             off = BF(9, 14) * 4;                         /* fmem32_imm */
             a = s->a[BF(0x1a, 2) | (BF(0x22, 1) << 2)] & 0xffffu;
             /* 16-bit address arithmetic ([isa] "c0[]-c15[]: 16-bit
-             * byte-oriented addressing"). ASSUMPTION: reads at or beyond
-             * the bound size return 0 (D3D10 rule; not documented). */
+             * byte-oriented addressing"). Reads at or beyond the bound
+             * size return 0, whatever memory holds there (measured,
+             * shader-gpu assume cbound, docs/hw/STATUS.md 2026-11-03).
+             * The card's bound is the size rounded up to 256 B, padded
+             * with zeros, so the program's user_cb_vec4 * 16 here gives
+             * the same values. */
             addr = (a + off) & 0xffffu;
             if (addr & 3u) return fail(s, pc, "unaligned c[] read%s", NULL);
             if (s->cb[space] && addr + 4 <= s->cb_bytes[space]) v = b_of(s->cb[space][addr / 4]);
@@ -689,9 +699,12 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
                 printf("sim: tex unit %u argc %u coords %g %g %g %g\n", (unsigned)unit, (unsigned)argc,
                        (double)crd[0], (double)crd[1], (double)(argc > 2 ? crd[2] : 0.0f), (double)(argc > 3 ? crd[3] : 0.0f));
             if (cube) {
-                /* ASSUMPTION: the hardware wants the major axis at +-1 (Mesa
-                 * normalises before texauto cube); a direction is scale
-                 * invariant for the software sampler, so check it here. */
+                /* texauto cube wants the major axis at +-1, as Mesa
+                 * normalises: the card picks the face by the major axis
+                 * but maps the other two as (sc + 1) / 2 without dividing
+                 * by it (measured, shader-gpu assume cube, docs/hw/STATUS.md
+                 * 2026-11-03). The software sampler divides, so an
+                 * unnormalised direction is a backend error here. */
                 float m = fmaxf(fabsf(crd[0]), fmaxf(fabsf(crd[1]), fabsf(crd[2])));
                 if (isfinite(m) && m != 0.0f && fabsf(m - 1.0f) > 1e-5f) return fail(s, pc, "cube coordinates not normalised to the major axis%s", NULL);
             }

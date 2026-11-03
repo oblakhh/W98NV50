@@ -439,6 +439,15 @@ void gpu3d_constants(struct gpu3d *g, int fragment, u32 space, const float (*v)[
     }
 }
 
+/* word `word` of the constant buffer as memory holds it (after a fence) */
+float gpu3d_cb_word(const struct gpu3d *g, int fragment, u32 space, u32 word)
+{
+    u32 buf = !fragment ? GPU3D_CB_VP_USER : space == SH_NV50_CB_AUX ? GPU3D_CB_FP_AUX : GPU3D_CB_FP_USER;
+    float f;
+    memcpy(&f, (const u8 *)g->cb->cpu + (u64)buf * GPU3D_CB_SLOT + (word & 0x3fffu) * 4u, 4);
+    return f;
+}
+
 /* nv50_create_texture_view (tex.c:96-215) and nv50_sampler_state_create
  * (state.c:492-585) for RGBA32F; CPU writes, then TIC_FLUSH / TSC_FLUSH and
  * TEX_CACHE_CTL (tex.c:299-302, 364, 444; INFERRED for CPU writes). */
@@ -535,6 +544,12 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     m1(g, NV50_3D_BIND_TIC(2), unit << 9 | unit << 1 | 1);           /* fragment stage */
     m1(g, NV50_3D_BIND_TSC(2), unit << 12 | unit << 4 | 1);
     return 0;
+}
+
+void gpu3d_isa_flags(struct gpu3d *g, u32 flags)
+{
+    pb_space(&g->bc.pb, 2);
+    m1(g, NV50_3D_ISA_FLAGS, flags);
 }
 
 void gpu3d_point_size(struct gpu3d *g, float size)
