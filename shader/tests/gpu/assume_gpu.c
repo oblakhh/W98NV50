@@ -384,6 +384,365 @@ static void test_zerowins(void)
     (void)bf;
 }
 
+/* --------------------------------------------------------------- texmask */
+
+/* texauto's write mask: envydis (atomvec_d) packs the enabled components
+ * into consecutive registers from the group base; the backend relies on it
+ * (opt.c tex_masks). Every mask 1..15, with out = the enabled components of
+ * a 1x1 texture (0.1, 0.2, 0.3, 0.4) */
+static void test_texmask(void)
+{
+    static const float texel[4] = { 0.1f, 0.2f, 0.3f, 0.4f };
+    static const float zero[1][4] = { { 0, 0, 0, 0 } };
+    struct sh_texture t;
+    u32 mask, ok = 0;
+    memset(&t, 0, sizeof t);
+    t.target = IR_TEX_2D;
+    t.width = t.height = t.depth = 1;
+    t.texels = texel;
+    t.filter = SH_FILTER_POINT;
+    t.address[0] = t.address[1] = t.address[2] = SH_ADDR_CLAMP;
+    for (mask = 1; mask < 16; mask++) {
+        struct sh_ir_module m;
+        struct sh_interp_io io;
+        struct sh_diag d;
+        struct gpu_stage_result r;
+        struct ir_inst *in;
+        s32 tmp, i0, o;
+        u32 sw[4], n = 0, k, good = 1;
+        for (k = 0; k < 4; k++)
+            if (mask & (1u << k)) sw[n++] = k;
+        for (k = n; k < 4; k++) sw[k] = sw[k % n];
+        ir_module_init(&m, SH_STAGE_PIXEL);
+        m.sampler_target[0] = IR_TEX_2D;
+        m.sampler_mask = 1;
+        tmp = ir_new_temp(&m);
+        i0 = ir_input_slot(&m, IR_SEM_TEXCOORD, 0);
+        o = ir_output_slot(&m, IR_SEM_COLOR, 0);
+        in = ir_emit(&m, IR_OP_TEX);
+        in->dst = ir_dst_reg(IR_FILE_TEMP, tmp, 15);
+        in->src[0] = ir_src_reg(IR_FILE_INPUT, i0);
+        in->sampler = 0;
+        in->tex_target = IR_TEX_2D;
+        in = ir_emit(&m, IR_OP_MOV);
+        in->dst = ir_dst_reg(IR_FILE_OUTPUT, o, 15);
+        in->src[0] = ir_src_swz(ir_src_reg(IR_FILE_TEMP, tmp), sw[0], sw[1], sw[2], sw[3]);
+        ir_compute_usage(&m);
+        if (ir_validate(&m, &d)) { printf("assume: texmask: %s\n", d.msg); ir_module_fini(&m); continue; }
+        sh_interp_io_init(&io);
+        io.fconst = zero;
+        io.nfconst = 1;
+        io.tex[0] = &t;
+        io.inputs[i0][0] = io.inputs[i0][1] = 0.5f;
+        sh_interp_run(&m, &io, &d);
+        gpu_run_stage(&m, &io, 1.0f / 16384.0f, &r);
+        for (k = 0; k < 4; k++)
+            if (fb(r.out[o][k]) != fb(texel[sw[k]])) good = 0;
+        ok += good;
+        printf("assume: texmask: mask %c%c%c%c: card %g %g %g %g, expected %g %g %g %g%s\n", (mask & 1) ? 'x' : '_',
+               (mask & 2) ? 'y' : '_', (mask & 4) ? 'z' : '_', (mask & 8) ? 'w' : '_', (double)r.out[o][0],
+               (double)r.out[o][1], (double)r.out[o][2], (double)r.out[o][3], (double)texel[sw[0]], (double)texel[sw[1]],
+               (double)texel[sw[2]], (double)texel[sw[3]], good ? "" : "  DIFFERENT");
+        ir_module_fini(&m);
+    }
+    printf("assume: texmask: %u of 15 masks deliver the enabled components packed from the group base\n", (unsigned)ok);
+}
+
+/* ---------------------------------------------------------------- texinf */
+
+/* infinite, NaN and huge 2D coordinates: a 4x4 texture whose texel (x, y)
+ * holds ((x + 0.5) / 4, (y + 0.5) / 4, 0, 1), point and linear, wrap and
+ * clamp; the card's result next to the interpreter's */
+static void test_texinf(void)
+{
+    static float tx[16][4];
+    static const float us[] = { INFINITY, -INFINITY, NAN, 1e9f, 1e20f, -1e20f, 3e38f, 16777216.0f, 8388608.5f, 0.3f };
+    struct sh_texture t;
+    struct sh_ir_module m;
+    struct ir_inst *in;
+    struct sh_diag d;
+    s32 tmp, o;
+    u32 x, y, j, mode;
+    for (y = 0; y < 4; y++)
+        for (x = 0; x < 4; x++) {
+            tx[y * 4 + x][0] = ((float)x + 0.5f) / 4.0f;
+            tx[y * 4 + x][1] = ((float)y + 0.5f) / 4.0f;
+            tx[y * 4 + x][2] = 0.0f;
+            tx[y * 4 + x][3] = 1.0f;
+        }
+    ir_module_init(&m, SH_STAGE_PIXEL);
+    m.sampler_target[0] = IR_TEX_2D;
+    m.sampler_mask = 1;
+    tmp = ir_new_temp(&m);
+    o = ir_output_slot(&m, IR_SEM_COLOR, 0);
+    in = ir_emit(&m, IR_OP_TEX);
+    in->dst = ir_dst_reg(IR_FILE_TEMP, tmp, 15);
+    in->src[0] = ir_src_reg(IR_FILE_CONST, 0);    /* not interpolated: inf stays inf */
+    in->sampler = 0;
+    in->tex_target = IR_TEX_2D;
+    in = ir_emit(&m, IR_OP_MOV);
+    in->dst = ir_dst_reg(IR_FILE_OUTPUT, o, 15);
+    in->src[0] = ir_src_reg(IR_FILE_TEMP, tmp);
+    ir_compute_usage(&m);
+    if (ir_validate(&m, &d)) { printf("assume: texinf: %s\n", d.msg); ir_module_fini(&m); return; }
+    for (mode = 0; mode < 4; mode++) {
+        memset(&t, 0, sizeof t);
+        t.target = IR_TEX_2D;
+        t.width = t.height = 4;
+        t.depth = 1;
+        t.texels = &tx[0][0];
+        t.filter = (mode & 1) ? SH_FILTER_LINEAR : SH_FILTER_POINT;
+        t.address[0] = t.address[1] = t.address[2] = (mode & 2) ? SH_ADDR_CLAMP : SH_ADDR_WRAP;
+        for (j = 0; j < sizeof us / sizeof us[0]; j++) {
+            struct sh_interp_io io;
+            struct gpu_stage_result r;
+            float cst[1][4];
+            cst[0][0] = us[j];
+            cst[0][1] = 0.3f;
+            cst[0][2] = cst[0][3] = 0.0f;
+            sh_interp_io_init(&io);
+            io.fconst = (const float (*)[4])cst;
+            io.nfconst = 1;
+            io.tex[0] = &t;
+            sh_interp_run(&m, &io, &d);
+            gpu_run_stage(&m, &io, 1.0f / 16384.0f, &r);
+            printf("assume: texinf: %s %s u = %g, v = 0.3: card %.6g %.6g %.6g %.6g, interpreter %.6g %.6g %.6g %.6g\n",
+                   (mode & 1) ? "linear" : "point", (mode & 2) ? "clamp" : "wrap", (double)us[j], (double)r.out[o][0],
+                   (double)r.out[o][1], (double)r.out[o][2], (double)r.out[o][3], (double)io.outputs[o][0],
+                   (double)io.outputs[o][1], (double)io.outputs[o][2], (double)io.outputs[o][3]);
+        }
+    }
+    ir_module_fini(&m);
+}
+
+/* --------------------------------------------------------------- texwrap */
+
+/* where WRAP applies: a 2x1 texture (R = 0, 1), linear, so R is the weight
+ * of texel 1; u with integer parts up to 2^20. Model A scales first
+ * (fu = u * 2 - 0.5), model B wraps first (fu = (u - floor(u)) * 2 - 0.5);
+ * both round the weight half up to 1/256. */
+static float wrap_model(float u, int wrap_first)
+{
+    float fu, a, A, x0;
+    int i0;
+    if (wrap_first) u = u - floorf(u);
+    fu = u * 2.0f - 0.5f;
+    x0 = floorf(fu);
+    a = fu - x0;
+    A = floorf(a * 256.0f + 0.5f) / 256.0f;
+    i0 = (int)fmodf(x0, 2.0f);
+    if (i0 < 0) i0 += 2;
+    return i0 ? 1.0f - A : A;          /* texel i0 weight 1 - A, texel i0 + 1 weight A; R = weight of texel 1 */
+}
+
+static void test_texwrap(void)
+{
+    static const float tx[2][4] = { { 0, 0, 0, 1 }, { 1, 0, 0, 1 } };
+    static const float zero[1][4] = { { 0, 0, 0, 0 } };
+    struct sh_texture t;
+    struct sh_ir_module m;
+    struct ir_inst *in;
+    struct sh_diag d;
+    s32 tmp, i0, o;
+    u32 j, seed = 99, na = 0, nb = 0, n = 0, shown = 0;
+    ir_module_init(&m, SH_STAGE_PIXEL);
+    m.sampler_target[0] = IR_TEX_2D;
+    m.sampler_mask = 1;
+    tmp = ir_new_temp(&m);
+    i0 = ir_input_slot(&m, IR_SEM_TEXCOORD, 0);
+    o = ir_output_slot(&m, IR_SEM_COLOR, 0);
+    in = ir_emit(&m, IR_OP_TEX);
+    in->dst = ir_dst_reg(IR_FILE_TEMP, tmp, 15);
+    in->src[0] = ir_src_reg(IR_FILE_INPUT, i0);
+    in->sampler = 0;
+    in->tex_target = IR_TEX_2D;
+    in = ir_emit(&m, IR_OP_MOV);
+    in->dst = ir_dst_reg(IR_FILE_OUTPUT, o, 15);
+    in->src[0] = ir_src_reg(IR_FILE_TEMP, tmp);
+    ir_compute_usage(&m);
+    if (ir_validate(&m, &d)) { printf("assume: texwrap: %s\n", d.msg); ir_module_fini(&m); return; }
+    memset(&t, 0, sizeof t);
+    t.target = IR_TEX_2D;
+    t.width = 2;
+    t.height = t.depth = 1;
+    t.texels = &tx[0][0];
+    t.filter = SH_FILTER_LINEAR;
+    t.address[0] = t.address[1] = t.address[2] = SH_ADDR_WRAP;
+    for (j = 0; j < 600; j++) {
+        struct sh_interp_io io;
+        struct gpu_stage_result r;
+        float u, a, b;
+        seed = seed * 1103515245u + 12345u;
+        u = (float)((seed >> 8) % 1000u) / 1000.0f + (float)(1u << (j % 21)) * ((j & 1) ? -1.0f : 1.0f);
+        sh_interp_io_init(&io);
+        io.fconst = zero;
+        io.nfconst = 1;
+        io.tex[0] = &t;
+        io.inputs[i0][0] = u;
+        io.inputs[i0][1] = 0.5f;
+        sh_interp_run(&m, &io, &d);
+        gpu_run_stage(&m, &io, 1.0f, &r);
+        a = wrap_model(u, 0);
+        b = wrap_model(u, 1);
+        n++;
+        na += r.out[o][0] == a;
+        nb += r.out[o][0] == b;
+        if (r.out[o][0] != b && shown++ < 8)
+            printf("assume: texwrap: u = %.9g: card %.9g, scale first %.9g, wrap first %.9g\n", (double)u,
+                   (double)r.out[o][0], (double)a, (double)b);
+    }
+    printf("assume: texwrap: %u coordinates with integer parts up to 2^20: scale first matches %u, wrap first %u\n",
+           (unsigned)n, (unsigned)na, (unsigned)nb);
+    ir_module_fini(&m);
+}
+
+/* ---------------------------------------------------------------- texraw */
+
+/* Does a read of a texture result wait for it? A negative result: in this
+ * short program every read saw the results, also of registers other than
+ * the first, but in random program 2217 of test_nv50 a read of .w before
+ * .x got the value the register held before the fetch, and only a read of
+ * the first destination register waits (docs/hw/STATUS.md 2026-11-03;
+ * emit.c tex_wait). Kept as the record of what does not show it; the
+ * simulator rejects this code (a stale read), so only the card is judged.
+ * Hand-written pixel code
+ * (envydis-checked): poison $r7 = -8, coordinates $r4..$r6 = 0.15625,
+ * texauto 3D (or 2D) into $r4:$r5:$r6:$r7, then at once the variant's
+ * read into $r0, mov $r1 $r7, $r2 = 0, $r3 = 1. Every texel of the 2x2x2
+ * volume (or 2x2 texture) is (0.125, 0.25, 0.5, 0.75), exact through any
+ * filter: a read that waits sees w = 0.75 / z = 0.5, a stale one -8 /
+ * 0.15625. */
+static u32 raw_first[2];
+static int raw_2d, raw_no_poison;
+
+/* every register $r0..$r15 = -8, then exit: what later programs find */
+static void patch_poison(struct sh_program *p)
+{
+    u32 w[40], n = 0, k;
+    for (k = 0; k < 16; k++) { w[n++] = 0x10008001u | k << 2; w[n++] = 0x0c100003u; }   /* mov b32 $rk 0xc1000000 */
+    w[n++] = 0xf0000001u; w[n++] = 0xe0000781u;                                         /* exit nop */
+    free(p->code);
+    p->code = (u32 *)malloc(n * 4u);
+    if (!p->code) { p->code_words = 0; return; }
+    memcpy(p->code, w, n * 4u);
+    p->code_words = n;
+    p->nv50.instructions = n / 2;
+    p->nv50.gpr_count = p->gpr_count = 16;
+}
+
+static void patch_raw(struct sh_program *p)
+{
+    u32 w[32], n = 0;
+    if (!raw_no_poison) { w[n++] = 0x1000801du; w[n++] = 0x0c100003u; }   /* mov b32 $r7 0xc1000000 */
+    w[n++] = 0x10008011u; w[n++] = 0x03e20003u;          /* mov b32 $r4 0x3e200000 */
+    w[n++] = 0x10000815u; w[n++] = 0x0403c780u;          /* mov b32 $r5 $r4 */
+    w[n++] = 0x10000819u; w[n++] = 0x0403c780u;          /* mov b32 $r6 $r4 */
+    if (raw_2d) { w[n++] = 0xf6400011u; w[n++] = 0x0000c780u; }   /* texauto all $r4:$r5:$r6:$r7 $t0 $s0 $r4:$r5 */
+    else { w[n++] = 0xf6840411u; w[n++] = 0x0000c780u; }          /* texauto all $r4:$r5:$r6:$r7 $t2 $s2 $r4:$r5:$r6 */
+    w[n++] = raw_first[0]; w[n++] = raw_first[1];
+    w[n++] = 0x10000e05u; w[n++] = 0x0403c780u;          /* mov b32 $r1 $r7 */
+    w[n++] = 0x10008009u; w[n++] = 0x00000003u;          /* mov b32 $r2 0 */
+    w[n++] = 0x1000800du; w[n++] = 0x03f80003u;          /* mov b32 $r3 0x3f800000 (w1 bits 0-1 = 3: immediate, no exit) */
+    w[n++] = 0xf0000001u; w[n++] = 0xe0000781u;          /* exit nop */
+    free(p->code);
+    p->code = (u32 *)malloc(n * 4u);
+    if (!p->code) { p->code_words = 0; return; }
+    memcpy(p->code, w, n * 4u);
+    p->code_words = n;
+    p->nv50.instructions = n / 2;
+    if (p->nv50.gpr_count < 8) p->nv50.gpr_count = 8;
+    if (p->gpr_count < 8) p->gpr_count = 8;
+}
+
+static void test_texraw(void)
+{
+    static const struct { const char *name; u32 w0, w1; float want; } v[] = {
+        { "min $r0 $r6 $r7 (z, w)", 0xb0070c01u, 0xa0000780u, 0.5f },
+        { "min $r0 $r7 $r6 (w, z)", 0xb0060e01u, 0xa0000780u, 0.5f },
+        { "min $r0 $r7 $r7 (w, w)", 0xb0070e01u, 0xa0000780u, 0.75f },
+        { "min $r0 $r6 $r6 (z, z)", 0xb0060c01u, 0xa0000780u, 0.5f },
+        { "mov $r0 $r7 (w)", 0x10000e01u, 0x0403c780u, 0.75f },
+        { "mov $r0 $r4 (x)", 0x10000801u, 0x0403c780u, 0.125f },
+    };
+    static float texels[8][4];
+    struct sh_texture t[3];
+    struct sh_ir_module m;
+    struct ir_inst *in;
+    struct sh_diag d;
+    s32 tmp, o;
+    u32 k, j, rep, dim, cfg;
+    for (k = 0; k < 8; k++) { texels[k][0] = 0.125f; texels[k][1] = 0.25f; texels[k][2] = 0.5f; texels[k][3] = 0.75f; }
+    for (cfg = 0; cfg < 4; cfg++) {
+        /* cfg 0/1: 3D / 2D, point clamp, -8 written in the program; cfg 2/3:
+         * 3D linear wrap, the -8 left by a program run just before (cfg 3:
+         * twice the runs) */
+        u32 unit;
+        dim = cfg == 1;
+        unit = dim ? 0 : 2;
+        raw_2d = (int)dim;
+        raw_no_poison = cfg >= 2;
+        ir_module_init(&m, SH_STAGE_PIXEL);
+        m.sampler_target[unit] = (u8)(dim ? IR_TEX_2D : IR_TEX_3D);
+        m.sampler_mask = 1u << unit;
+        tmp = ir_new_temp(&m);
+        o = ir_output_slot(&m, IR_SEM_COLOR, 0);
+        in = ir_emit(&m, IR_OP_TEX);
+        in->dst = ir_dst_reg(IR_FILE_TEMP, tmp, 15);
+        in->src[0] = ir_src_reg(IR_FILE_CONST, 0);
+        in->sampler = (u8)unit;
+        in->tex_target = (u8)(dim ? IR_TEX_2D : IR_TEX_3D);
+        in = ir_emit(&m, IR_OP_MOV);
+        in->dst = ir_dst_reg(IR_FILE_OUTPUT, o, 15);
+        in->src[0] = ir_src_reg(IR_FILE_TEMP, tmp);
+        ir_compute_usage(&m);
+        if (ir_validate(&m, &d)) { printf("assume: texraw: %s\n", d.msg); ir_module_fini(&m); return; }
+        memset(t, 0, sizeof t);
+        t[unit].target = dim ? IR_TEX_2D : IR_TEX_3D;
+        t[unit].width = t[unit].height = 2;
+        t[unit].depth = dim ? 1 : 2;
+        t[unit].texels = &texels[0][0];
+        t[unit].filter = cfg >= 2 ? SH_FILTER_LINEAR : SH_FILTER_POINT;
+        t[unit].address[0] = t[unit].address[1] = t[unit].address[2] = cfg >= 2 ? SH_ADDR_WRAP : SH_ADDR_CLAMP;
+        gpu_stage_patch = patch_raw;
+        for (j = 0; j < sizeof v / sizeof v[0]; j++) {
+            u32 stale0 = 0, stale1 = 0, runs = 8;
+            float first = 0, second = 0;
+            raw_first[0] = v[j].w0;
+            raw_first[1] = v[j].w1;
+            if (cfg == 3) runs = 16;
+            for (rep = 0; rep < runs; rep++) {
+                struct sh_interp_io io;
+                struct gpu_stage_result r;
+                static const float cst[1][4] = { { 0.15625f, 0.15625f, 0.15625f, 0 } };
+                if (raw_no_poison) {
+                    sh_interp_io_init(&io);
+                    io.fconst = cst;
+                    io.nfconst = 1;
+                    io.tex[unit] = &t[unit];
+                    gpu_stage_patch = patch_poison;
+                    sh_interp_run(&m, &io, &d);
+                    gpu_run_stage(&m, &io, 1.0f / 16384.0f, &r);
+                    gpu_stage_patch = patch_raw;
+                }
+                sh_interp_io_init(&io);
+                io.fconst = cst;
+                io.nfconst = 1;
+                io.tex[unit] = &t[unit];
+                sh_interp_run(&m, &io, &d);
+                gpu_run_stage(&m, &io, 1.0f / 16384.0f, &r);
+                if (r.out[o][0] != v[j].want) { stale0++; first = r.out[o][0]; }
+                if (r.out[o][1] != 0.75f) { stale1++; second = r.out[o][1]; }
+            }
+            printf("assume: texraw: %s%s: '%s' right after texauto: %u of %u runs on the card not the texel "
+                   "(last %g); the mov $r1 $r7 after it: %u (last %g)\n", dim ? "2D" : "3D",
+                   cfg >= 2 ? " linear wrap, registers -8 from the program before" : " point clamp", v[j].name,
+                   (unsigned)stale0, (unsigned)runs, (double)first, (unsigned)stale1, (double)second);
+        }
+        gpu_stage_patch = NULL;
+        ir_module_fini(&m);
+    }
+}
+
 int gpu_assume(struct gpu3d *g, const char *which)
 {
     G = g;
@@ -392,5 +751,9 @@ int gpu_assume(struct gpu3d *g, const char *which)
     if (!which || !strcmp(which, "cbound")) test_cbound();
     if (!which || !strcmp(which, "cube")) test_cube();
     if (!which || !strcmp(which, "zerowins")) test_zerowins();
+    if (!which || !strcmp(which, "texmask")) test_texmask();
+    if (!which || !strcmp(which, "texinf")) test_texinf();
+    if (!which || !strcmp(which, "texwrap")) test_texwrap();
+    if (!which || !strcmp(which, "texraw")) test_texraw();
     return 0;
 }

@@ -62,6 +62,20 @@ static void fetch(const struct sh_texture *t, int x, int y, int z, float out[4])
  * (shader-gpu filter, docs/hw/STATUS.md 2026-11-03). The corner weights
  * built from them: sample_2d, sample_3d. */
 
+/* A coordinate as the texture unit takes it (G92, shader-gpu assume texinf
+ * and texwrap, docs/hw/STATUS.md 2026-11-03): WRAP applies to the
+ * normalised coordinate before it is scaled to texels, u - floor(u) (600
+ * of 600 coordinates up to 2^20 exact; scaling first missed 15); then a
+ * NaN coordinate becomes 0, so under WRAP +-inf and huge values sample as
+ * u = 0, and under CLAMP +inf / -inf take the last / first texel like any
+ * huge value while NaN takes the first. Measured with WRAP and CLAMP; D3D
+ * leaves all of it open. */
+static float coord(float u, u32 mode)
+{
+    if (mode == SH_ADDR_WRAP) u = u - floorf(u);   /* NaN for +-inf */
+    return u == u ? u : 0.0f;
+}
+
 static float safe_floor(float v)
 {
     if (!(v > -1e9f)) return -1e9f;     /* NaN and huge negative */
@@ -71,6 +85,8 @@ static float safe_floor(float v)
 
 static void sample_2d(const struct sh_texture *t, float u, float v, int layer, float out[4])
 {
+    u = coord(u, t->address[0]);
+    v = coord(v, t->address[1]);
     if (t->filter == SH_FILTER_LINEAR) {
         float fu = u * (float)t->width - 0.5f, fv = v * (float)t->height - 0.5f;
         float x0 = safe_floor(fu), y0 = safe_floor(fv);
@@ -99,8 +115,12 @@ static void sample_2d(const struct sh_texture *t, float u, float v, int layer, f
     }
 }
 
-static void sample_3d(const struct sh_texture *t, const float c[3], float out[4])
+static void sample_3d(const struct sh_texture *t, const float cin[3], float out[4])
 {
+    float c[3];
+    c[0] = coord(cin[0], t->address[0]);
+    c[1] = coord(cin[1], t->address[1]);
+    c[2] = coord(cin[2], t->address[2]);
     if (t->filter == SH_FILTER_LINEAR) {
         float fw = c[2] * (float)t->depth - 0.5f, z0 = safe_floor(fw), g = fw - z0, lo[4], hi[4];
         int iz = (int)z0, k;
