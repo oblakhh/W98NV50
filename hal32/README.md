@@ -13,6 +13,23 @@ DirectDraw and Direct3D HAL, DX9 DDI level, as laid out in DESIGN.md.
 Link flags (direction 17): `-march=i686 -mno-sse -mfpmath=387 -static-libgcc
 -nostdlib`-ish discipline, Win98-era imports only, audited with `objdump -p`.
 
+## Phase 5 plan (Direct3D, fixed function)
+
+Gate (DESIGN.md): the DX7 SDK Direct3D Immediate Mode samples and
+3DMark2000 run on the card. Steps in order; each is done when its check
+passes on the card and the result is in `docs/hw/STATUS.md`.
+
+| Step | What | Done when |
+| --- | --- | --- |
+| D0 | Discovery: a Direct3D HAL device appears at DX7 level. DDHALINFO's D3D fields, GetDriverInfo (D3DCallbacks2/3, extended caps, Z formats, Miscellaneous2 callbacks, GetDriverInfo2 minimal), ContextCreate/Destroy, a DrawPrimitives2 that logs every token and draws nothing | a DX7 sample creates a HAL device; the logged call sequence answers the open questions of `docs/ddi/open-questions.md` that it can (moved to topic files) |
+| D1 | 3D on the card from the HAL: the method sequences of `shader/tests/gpu/gpu3d.c` moved into `pushbuf/` and shared; a channel per context; render targets block-linear (a linear colour target with Z is refused by the G92, STATUS.md 2026-11-03) as shadows of DirectDraw's surfaces, copied to the linear surface on Flip, Blt and Lock; Z buffers (D16, D24S8); Clear2 and DP2 CLEAR | a test program clears colour and Z and reads both back through Lock |
+| D2 | Pre-transformed draws: DP2 primitives (lists, strips, fans, indexed), vertex data into a ring, vertex fetch, viewport and D3D pixel centres, pass-through vertex program, fixed-function pixel program for diffuse/specular; depth, cull, blend, alpha test, shade and fill render states | a test program draws known scenes on the HAL device and on the reference rasterizer and compares them |
+| D3 | Textures: CreateSurface for textures (block-linear with a staging copy for Lock), CreateSurfaceEx handles, TEXBLT, TIC/TSC from the texture stage states, 16/32-bit RGB and DXT1-5, the fixed-function pixel pipeline | the test program's texture cases against the reference rasterizer |
+| D4 | Transform and lighting: untransformed vertices, SETTRANSFORM, lights, material, fog, clip planes through the fixed-function vertex programs | the test program's T&L cases against the reference rasterizer |
+| D5 | The DX7 SDK Direct3D samples (`tests/sdk/README.md`) | each runs right, photographed |
+| D6 | 3DMark2000; then the phase 5 gate | STATUS.md gate, owner sign-off |
+| D7 | The DX8/DX9 runtime path with the same fixed function: GetDriverInfo2 caps (D3DCAPS8/9 without shaders), the DX8 format list, the DX8/DX9 DP2 tokens | DX8.1/DX9 SDK fixed-function samples |
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the

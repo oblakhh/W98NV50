@@ -1,0 +1,283 @@
+/*
+ * g3d.c - see g3d.h. Moved from shader/tests/gpu/gpu3d.c (phase 4), which
+ * verified each sequence on the GTS 250.
+ */
+#include "g3d.h"
+#include "nv50_classes.h"
+#include "hw/nv50_defs.h"
+
+#define S3D NV50_SUBCH_3D
+
+static u32 fui(float f)
+{
+    union { float f; u32 u; } x;
+    x.f = f;
+    return x.u;
+}
+
+static void m1(struct pb *p, u32 mthd, u32 v)
+{
+    pb_method1(p, S3D, mthd, v);
+}
+
+static void addr2(struct pb *p, u32 mthd, gpu_addr a, u32 n_more)
+{
+    pb_begin(p, S3D, mthd, 2 + n_more);
+    pb_push64(p, a);
+}
+
+void g3d_init(struct pb *p, const struct g3d_bufs *b)
+{
+    u32 i;
+    pb_space(p, 160);
+    m1(p, NV50_3D_UNK1400_LANES, 0xf);
+    m1(p, NV50_3D_WATCHDOG_TIMER, 0x18);             /* a stuck program is killed (rule 7) */
+    m1(p, NV50_3D_ZETA_COMP_ENABLE, 0);              /* no compressed kinds */
+    pb_begin(p, S3D, NV50_3D_RT_COMP_ENABLE(0), 8);
+    for (i = 0; i < 8; i++) pb_push(p, 0);
+    m1(p, NV50_3D_RT_CONTROL, 1);
+    m1(p, NV50_3D_CSAA_ENABLE, 0);
+    m1(p, NV50_3D_MULTISAMPLE_ENABLE, 0);
+    m1(p, NV50_3D_MULTISAMPLE_MODE, NV50_3D_MULTISAMPLE_MODE_1X1);
+    m1(p, NV50_3D_MULTISAMPLE_CTRL, 0);
+    m1(p, NV50_3D_BLEND_SEPARATE_ALPHA, 1);
+    m1(p, NV50_3D_SCREEN_Y_CONTROL, 0);              /* window row 0 = first row in memory */
+    pb_begin(p, S3D, NV50_3D_WINDOW_OFFSET_X, 2);
+    pb_push(p, 0);
+    pb_push(p, 0);
+    m1(p, NV50_3D_ZCULL_REGION, 0x3f);               /* none */
+    addr2(p, NV50_3D_VP_ADDRESS_HIGH, b->code + G3D_VP_SEG, 0);
+    addr2(p, NV50_3D_FP_ADDRESS_HIGH, b->code + G3D_FP_SEG, 0);
+    addr2(p, NV50_3D_LOCAL_ADDRESS_HIGH, b->tls, 1);
+    pb_push(p, G3D_TLS_LOG);
+    addr2(p, NV50_3D_STACK_ADDRESS_HIGH, b->stack, 1);
+    pb_push(p, G3D_STACK_LOG);
+    for (i = 0; i < 3; i++) m1(p, NV50_3D_TEX_LIMITS(i), 0x54);
+    addr2(p, NV50_3D_TIC_ADDRESS_HIGH, b->txc, 1);
+    pb_push(p, 2047);
+    addr2(p, NV50_3D_TSC_ADDRESS_HIGH, b->txc + G3D_TSC_OFF, 1);
+    pb_push(p, 2047);
+    m1(p, NV50_3D_LINKED_TSC, 0);
+    m1(p, NV50_3D_CLIP_RECTS_EN, 0);
+    m1(p, NV50_3D_CLIP_RECTS_MODE, NV50_3D_CLIP_RECTS_MODE_INSIDE_ANY);
+    pb_begin(p, S3D, NV50_3D_CLIP_RECT_HORIZ(0), 16);
+    for (i = 0; i < 16; i++) pb_push(p, 0);
+    m1(p, NV50_3D_CLIPID_ENABLE, 0);
+    pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
+    pb_push(p, fui(0.0f));
+    pb_push(p, fui(1.0f));
+    m1(p, NV50_3D_CLEAR_FLAGS, NV50_3D_CLEAR_FLAGS_CLEAR_RECT_VIEWPORT);
+    m1(p, NV50_3D_SCISSOR_ENABLE(0), 1);             /* scissors do the x/y clipping (screen.c:617) */
+    m1(p, NV50_3D_RASTERIZE_ENABLE, 1);
+    m1(p, NV50_3D_POINT_RASTER_RULES, 0);            /* OGL */
+    m1(p, NV50_3D_EDGEFLAG, 1);
+    m1(p, NV50_3D_VB_ELEMENT_BASE, 0);
+    m1(p, NV50_3D_VERTEX_ID_BASE, 0);
+    m1(p, NV50_3D_UNK0FDC, 1);
+    m1(p, NV50_3D_UNK19C0, 1);
+    m1(p, NV50_3D_STRMOUT_ENABLE, 0);
+    m1(p, NV50_3D_STRMOUT_PRIMITIVE_LIMIT, 0);
+    m1(p, NV50_3D_STRMOUT_PARAMS_LATCH, 1);
+    m1(p, NV50_3D_CLIP_DISTANCE_ENABLE, 0);
+    m1(p, NV50_3D_CLIP_DISTANCE_MODE, 0);
+    pb_begin(p, S3D, NV50_3D_MSAA_MASK(0), 4);
+    for (i = 0; i < 4; i++) pb_push(p, 0xffff);
+
+    /* a plain draw (state.c:117-435, the blitter srf.c:1174-1228) */
+    pb_space(p, 120);
+    m1(p, NV50_3D_BLEND_ENABLE_COMMON, 1);
+    m1(p, NV50_3D_COLOR_MASK_COMMON, 1);
+    m1(p, NV50_3D_BLEND_ENABLE(0), 0);
+    m1(p, NV50_3D_LOGIC_OP_ENABLE, 0);
+    m1(p, NV50_3D_COLOR_MASK(0), 0x1111);
+    m1(p, NV50_3D_SHADE_MODEL, NV50_3D_SHADE_MODEL_SMOOTH);
+    m1(p, NV50_3D_PROVOKING_VERTEX_LAST, 0);         /* D3D: flat takes the first vertex */
+    m1(p, NV50_3D_VERTEX_TWO_SIDE_ENABLE, 0);
+    m1(p, NV50_3D_FRAG_COLOR_CLAMP_EN, 0);           /* float outputs unclamped */
+    m1(p, NV50_3D_LINE_WIDTH, fui(1.0f));
+    m1(p, NV50_3D_LINE_SMOOTH_ENABLE, 0);
+    m1(p, NV50_3D_LINE_STIPPLE_ENABLE, 0);
+    m1(p, NV50_3D_POINT_SIZE, fui(1.0f));
+    m1(p, NV50_3D_POINT_SPRITE_ENABLE, 0);
+    m1(p, NV50_3D_POINT_SMOOTH_ENABLE, 0);
+    for (i = 0; i < 8; i++) m1(p, NV50_3D_POINT_COORD_REPLACE_MAP(i), 0);
+    pb_begin(p, S3D, NV50_3D_POLYGON_MODE_FRONT, 3);
+    pb_push(p, NV50_3D_POLYGON_MODE_FRONT_FILL);
+    pb_push(p, NV50_3D_POLYGON_MODE_BACK_FILL);
+    pb_push(p, 0);
+    pb_begin(p, S3D, NV50_3D_CULL_FACE_ENABLE, 3);
+    pb_push(p, 0);
+    pb_push(p, NV50_3D_FRONT_FACE_CCW);
+    pb_push(p, NV50_3D_CULL_FACE_BACK);
+    m1(p, NV50_3D_POLYGON_STIPPLE_ENABLE, 0);
+    pb_begin(p, S3D, NV50_3D_POLYGON_OFFSET_POINT_ENABLE, 3);
+    pb_push(p, 0);
+    pb_push(p, 0);
+    pb_push(p, 0);
+    m1(p, NV50_3D_DEPTH_CLIP_NEGATIVE_Z, 1);         /* D3D: z clipped to [0, 1] */
+    m1(p, NV50_3D_PIXEL_CENTER_INTEGER, 0);
+    m1(p, NV50_3D_DEPTH_WRITE_ENABLE, 0);
+    m1(p, NV50_3D_DEPTH_TEST_ENABLE, 0);
+    m1(p, NV50_3D_DEPTH_BOUNDS_EN, 0);
+    m1(p, NV50_3D_STENCIL_ENABLE, 0);
+    m1(p, NV50_3D_STENCIL_TWO_SIDE_ENABLE, 0);
+    m1(p, NV50_3D_ALPHA_TEST_ENABLE, 0);
+    m1(p, NV50_3D_ISA_FLAGS, NV50_3D_ISA_FLAGS_MUL_ZERO_WINS);   /* backend README section 2 */
+
+    /* positions in window pixels: the blitter's way (srf.c:1424-1429) */
+    m1(p, NV50_3D_VIEWPORT_TRANSFORM_EN, 0);
+    m1(p, NV50_3D_VIEW_VOLUME_CLIP_CTRL, 0x1);
+
+    /* immediate-mode attributes only: every attribute "constant", i.e. the
+     * latest VTX_ATTR value, no fetch (vbo.c:138-142, 325-359) */
+    pb_space(p, 60);
+    pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_ATTRIB(0), 16);
+    for (i = 0; i < 16; i++) pb_push(p, 0x7e080010);  /* FLOAT, 32_32_32_32, CONST */
+    for (i = 0; i < 16; i++) m1(p, NV50_3D_VERTEX_ARRAY_FETCH(i), 0);
+    pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_PER_INSTANCE(0), 16);
+    for (i = 0; i < 16; i++) pb_push(p, 0);
+
+    /* program-independent linkage methods (shader_state.c:556-596) */
+    m1(p, NV50_3D_VP_GP_BUILTIN_ATTR_EN, 0);
+    m1(p, NV50_3D_SEMANTIC_PRIM_ID, 0);
+    m1(p, NV50_3D_SEMANTIC_VIEWPORT, 0);
+    m1(p, NV50_3D_LAYER, 0);
+    m1(p, NV50_3D_GP_ENABLE, 0);
+}
+
+void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h)
+{
+    u32 i;
+    pb_space(p, 20 + 10 * n);
+    m1(p, NV50_3D_RT_CONTROL, 0x0fac6880u | n);       /* (076543210 << 4) | n: RT i -> output i */
+    pb_begin(p, S3D, NV50_3D_SCREEN_SCISSOR_HORIZ, 2);
+    pb_push(p, w << 16);
+    pb_push(p, h << 16);
+    for (i = 0; i < n; i++) {
+        addr2(p, NV50_3D_RT_ADDRESS_HIGH(i), rt[i].addr, 3);
+        pb_push(p, rt[i].format);
+        pb_push(p, 0);                               /* RT_BLOCK_DIMENSIONS: tile mode 0 (or pitch) */
+        pb_push(p, 0);                               /* RT_LAYER_STRIDE */
+        pb_begin(p, S3D, NV50_3D_RT_HORIZ(i), 2);
+        pb_push(p, rt[i].tiled ? w : NV50_3D_RT_HORIZ_LAYOUT_PITCH | rt[i].pitch);
+        pb_push(p, h);
+    }
+    m1(p, NV50_3D_RT_ARRAY_MODE, 0);
+    pb_begin(p, S3D, NV50_3D_VIEWPORT_HORIZ(0), 2);  /* the clear rectangle (CLEAR_RECT_VIEWPORT) */
+    pb_push(p, w << 16);
+    pb_push(p, h << 16);
+    pb_begin(p, S3D, NV50_3D_SCISSOR_HORIZ(0), 2);   /* draws: the whole target */
+    pb_push(p, w << 16);
+    pb_push(p, h << 16);
+}
+
+void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h)
+{
+    pb_space(p, 24);
+    if (!addr) {
+        m1(p, NV50_3D_ZETA_ENABLE, 0);
+        m1(p, NV50_3D_DEPTH_TEST_ENABLE, 0);
+        m1(p, NV50_3D_DEPTH_WRITE_ENABLE, 0);
+        return;
+    }
+    addr2(p, NV50_3D_ZETA_ADDRESS_HIGH, addr, 3);
+    pb_push(p, format);
+    pb_push(p, 0);                                   /* ZETA_BLOCK_DIMENSIONS: tile mode 0 */
+    pb_push(p, 0);                                   /* ZETA_LAYER_STRIDE */
+    m1(p, NV50_3D_ZETA_ENABLE, 1);
+    pb_begin(p, S3D, NV50_3D_ZETA_HORIZ, 3);
+    pb_push(p, w);
+    pb_push(p, h);
+    pb_push(p, 1u << 16 | 1);                        /* ZETA_ARRAY_MODE: one layer (state_validate.c:111) */
+    m1(p, NV50_3D_DEPTH_TEST_ENABLE, 1);
+    m1(p, NV50_3D_DEPTH_TEST_FUNC, NV50_3D_DEPTH_TEST_FUNC_ALWAYS);
+    m1(p, NV50_3D_DEPTH_WRITE_ENABLE, 1);
+}
+
+void g3d_clear_color(struct pb *p, u32 n, const float rgba[4])
+{
+    u32 i;
+    pb_space(p, 16 + 2 * n);
+    m1(p, NV50_3D_RT_ARRAY_MODE, 512);
+    pb_begin(p, S3D, NV50_3D_CLEAR_COLOR(0), 4);
+    for (i = 0; i < 4; i++) pb_push(p, fui(rgba[i]));
+    for (i = 0; i < n; i++) m1(p, NV50_3D_CLEAR_BUFFERS, 0x3cu | i << 6);
+    m1(p, NV50_3D_RT_ARRAY_MODE, 0);
+}
+
+void g3d_clear_depth(struct pb *p, float z)
+{
+    pb_space(p, 8);
+    m1(p, NV50_3D_RT_ARRAY_MODE, 512);
+    m1(p, NV50_3D_CLEAR_DEPTH, fui(z));
+    m1(p, NV50_3D_CLEAR_BUFFERS, NV50_3D_CLEAR_BUFFERS_Z);
+    m1(p, NV50_3D_RT_ARRAY_MODE, 0);
+}
+
+void g3d_programs(struct pb *p, const struct sh_nv50_info *vi, u32 vp_off, const struct sh_nv50_info *fi,
+                  u32 fp_off, const struct sh_nv50_linkage *lk)
+{
+    u32 i;
+    pb_space(p, 60);
+    m1(p, NV50_3D_CODE_CB_FLUSH, 0);
+    pb_begin(p, S3D, NV50_3D_VP_ATTR_EN(0), 2);
+    pb_push(p, vi->vp_attr_en[0]);
+    pb_push(p, vi->vp_attr_en[1]);
+    m1(p, NV50_3D_VP_REG_ALLOC_RESULT, vi->vp_result_count);
+    m1(p, NV50_3D_VP_REG_ALLOC_TEMP, vi->gpr_count);
+    m1(p, NV50_3D_VP_START_ID, vp_off);
+    m1(p, NV50_3D_FP_REG_ALLOC_TEMP, fi->gpr_count);
+    m1(p, NV50_3D_FP_RESULT_COUNT, fi->fp_result_count);
+    m1(p, NV50_3D_FP_CONTROL, fi->fp_control);
+    m1(p, NV50_3D_FP_CTRL_UNK196C, fi->fp_ctrl_196c);
+    m1(p, NV50_3D_FP_START_ID, fp_off);
+    m1(p, NV50_3D_VP_RESULT_MAP_SIZE, lk->result_map_size);
+    pb_begin(p, S3D, NV50_3D_VP_RESULT_MAP(0), lk->result_map_words);
+    for (i = 0; i < lk->result_map_words; i++) pb_push(p, lk->result_map[i]);
+    pb_begin(p, S3D, NV50_3D_GP_VIEWPORT_ID_ENABLE, 5);
+    pb_push(p, 0);                                   /* GP_VIEWPORT_ID_ENABLE */
+    pb_push(p, lk->semantic_color);                  /* SEMANTIC_COLOR */
+    pb_push(p, 4);                                   /* SEMANTIC_CLIP: (0 << 8) | 4 */
+    pb_push(p, 0);                                   /* SEMANTIC_LAYER */
+    pb_push(p, lk->semantic_ptsz);                   /* SEMANTIC_PTSZ */
+    m1(p, NV50_3D_FP_INTERPOLANT_CTRL, lk->fp_interp);
+    pb_begin(p, S3D, NV50_3D_NOPERSPECTIVE_BITMAP(0), 4);
+    for (i = 0; i < 4; i++) pb_push(p, lk->noperspective[i]);
+}
+
+void g3d_cb_bind(struct pb *p, u32 buf, gpu_addr addr, u32 size, int fragment, u32 space)
+{
+    pb_space(p, 8);
+    addr2(p, NV50_3D_CB_DEF_ADDRESS_HIGH, addr, 1);
+    pb_push(p, buf << 16 | (size & 0xffff));
+    m1(p, NV50_3D_SET_PROGRAM_CB, buf << 12 | space << 8 | (fragment ? 0x30u : 0x00u) | 1);
+}
+
+void g3d_cb_data(struct pb *p, u32 buf, u32 first, const u32 *data, u32 words, u32 fill)
+{
+    u32 total = fill > words ? fill : words, w, chunk;
+    for (w = 0; w < total; w += chunk) {
+        u32 k;
+        chunk = total - w > 1024 ? 1024 : total - w;
+        pb_space(p, chunk + 4);
+        m1(p, NV50_3D_CB_ADDR, (first + w) << 8 | buf);
+        pb_begin_ni(p, S3D, NV50_3D_CB_DATA(0), chunk);
+        for (k = 0; k < chunk; k++) pb_push(p, w + k < words ? data[w + k] : 0);
+    }
+}
+
+void g3d_tex_flush(struct pb *p)
+{
+    pb_space(p, 8);
+    m1(p, NV50_3D_TIC_FLUSH, 0);
+    m1(p, NV50_3D_TSC_FLUSH, 0);
+    m1(p, NV50_3D_GRAPH_SERIALIZE, 0);
+    m1(p, NV50_3D_TEX_CACHE_CTL, 0x20);
+}
+
+void g3d_tex_bind(struct pb *p, u32 stage, u32 unit, u32 tic, u32 tsc)
+{
+    pb_space(p, 4);
+    m1(p, NV50_3D_BIND_TIC(stage), tic << 9 | unit << 1 | 1);
+    m1(p, NV50_3D_BIND_TSC(stage), tsc << 12 | unit << 4 | 1);
+}

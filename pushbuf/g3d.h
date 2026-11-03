@@ -1,0 +1,99 @@
+/*
+ * g3d.h - NV84_3D (G84_3D, class 0x8297) method sequences shared by the
+ * Direct3D HAL (hal32/d3d) and the Linux shader runner
+ * (shader/tests/gpu/gpu3d.c), which verified every one of them on the GTS
+ * 250 in phase 4 (docs/hw/STATUS.md). Mesa references are to
+ * ref/mesa/src/gallium/drivers/nouveau/nv50/nv50_<file>.c, method names to
+ * core/hw/nv50_3d.h (rnndb g80_3d.xml).
+ *
+ * Only method emission lives here: buffers, CPU writes and fences belong to
+ * the client (VxD ioctls in the HAL, the core library on Linux). 32-bit
+ * clients only; needs -Icore -Ishader/include.
+ */
+#ifndef NV50_G3D_H
+#define NV50_G3D_H
+
+#include "pb.h"
+#include "shader.h"
+
+/* The fixed buffers of a 3D context, sized as Mesa sizes them
+ * (screen.c:835-894): code segments per stage at stage << 19 plus a 4 KiB
+ * pad (the GP prefetches past the end); TLS for 4 temporaries per thread
+ * (64 B) and the stack for 8 TPs x 2 MPs (0x1540 = 0xf30f00ff on this
+ * card), 32 warps of 32 threads; TIC and TSC tables of 2048 entries of 32
+ * bytes (screen.c:573-581). */
+#define G3D_CODE_SIZE   ((3u << 19) + 0x1000u)
+#define G3D_VP_SEG      (0u << 19)
+#define G3D_FP_SEG      (2u << 19)
+#define G3D_SEG_SIZE    (1u << 19)
+#define G3D_TLS_SIZE    (64u * 8u * 2u * 32u * 32u)        /* 1 MiB */
+#define G3D_TLS_LOG     3u                                 /* log2(64 / 8) */
+#define G3D_STACK_SIZE  (8u * 2u * 32u * 64u * 8u)         /* 256 KiB */
+#define G3D_STACK_LOG   4u
+#define G3D_TXC_SIZE    0x20000u                           /* TIC table, then TSC table */
+#define G3D_TSC_OFF     0x10000u
+#define G3D_CB_MAX      0x10000u                           /* bytes per constant buffer */
+
+struct g3d_bufs {
+    gpu_addr code;          /* G3D_CODE_SIZE */
+    gpu_addr tls;           /* G3D_TLS_SIZE */
+    gpu_addr stack;         /* G3D_STACK_SIZE */
+    gpu_addr txc;           /* G3D_TXC_SIZE */
+};
+
+/* screen.c:456-646 after what pb_nv50_hwctx already does (:414-455), the
+ * always-off units of shader_state.c:675-683 and state_validate.c:374-428,
+ * and a plain draw's state (state.c:117-435): no blending, no depth, no
+ * culling, flat shading from the first vertex as D3D wants, z clipped to
+ * [0, 1], MUL_ZERO_WINS, the viewport transform off (positions in window
+ * pixels), immediate-mode attributes. Clients override what they need. */
+void g3d_init(struct pb *p, const struct g3d_bufs *b);
+
+/* A colour render target: block-linear tile mode 0 (w in pixels) or pitch
+ * (pitch in bytes). A depth buffer needs block-linear colour targets: the
+ * G92 raises RT_LINEAR_WITH_ZETA otherwise (STATUS.md 2026-11-03). */
+struct g3d_rt {
+    gpu_addr addr;
+    u32 format;             /* NV_G80_SURFACE_FORMAT_* */
+    u32 tiled;
+    u32 pitch;              /* pitch layout only */
+};
+
+/* nv50_validate_fb (state_validate.c:20-147): n targets of w x h, the
+ * screen scissor, RT i -> fragment output i, and the viewport rectangle
+ * clears use (CLEAR_RECT_VIEWPORT) and the scissor of draws set to the
+ * whole target. */
+void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h);
+/* the depth buffer (block-linear tile mode 0), or none (addr 0) */
+void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h);
+
+/* nv50_clear (surface.c:457-562): all four components of targets 0..n-1 */
+void g3d_clear_color(struct pb *p, u32 n, const float rgba[4]);
+void g3d_clear_depth(struct pb *p, float z);
+
+/* nv50_vertprog_validate / nv50_fragprog_validate (shader_state.c:159-250)
+ * and nv50_fp_linkage_validate (:556-596) for programs whose code the
+ * client has written at vp_off / fp_off of the code segments: first
+ * CODE_CB_FLUSH, then every per-program and linkage method. */
+void g3d_programs(struct pb *p, const struct sh_nv50_info *vi, u32 vp_off, const struct sh_nv50_info *fi,
+                  u32 fp_off, const struct sh_nv50_linkage *lk);
+
+/* CB_DEF_ADDRESS / SET_PROGRAM_CB (shader_state.c:44-106,
+ * screen.c:522-540): constant buffer `buf` (0..127) at addr with `size`
+ * bytes (a multiple of 256, at most G3D_CB_MAX) as c-space `space` of the
+ * vertex or fragment stage. */
+void g3d_cb_bind(struct pb *p, u32 buf, gpu_addr addr, u32 size, int fragment, u32 space);
+/* in-band data (CB_ADDR, non-incrementing CB_DATA: transfer.c
+ * nv50_cb_bo_push): `words` words at word offset `first` of buffer `buf`,
+ * then zeros up to `fill` words in total (fill <= words: none) */
+void g3d_cb_data(struct pb *p, u32 buf, u32 first, const u32 *data, u32 words, u32 fill);
+
+/* After the client wrote TIC/TSC entries (and texels) with the CPU:
+ * TIC_FLUSH, TSC_FLUSH, then nv50_texture_barrier (context.c:53-56)
+ * (tex.c:299-302, 364, 444; INFERRED for CPU writes, verified in phase 4) */
+void g3d_tex_flush(struct pb *p);
+/* entry tic / tsc of the tables as texture unit `unit` of `stage`
+ * (0 vertex, 1 geometry, 2 fragment) */
+void g3d_tex_bind(struct pb *p, u32 stage, u32 unit, u32 tic, u32 tsc);
+
+#endif
