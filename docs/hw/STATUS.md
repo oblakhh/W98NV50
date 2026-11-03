@@ -1063,3 +1063,19 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     be block-linear. The VBE window scans out linear memory, so
     presenting such a back buffer needs a 2D-engine copy (block-linear
     to pitch) rather than a CRTC flip alone.
+- 2026-11-03, **Phase 5 D0: the Direct3D HAL device appears** (Win98 SE
+  VM, DirectX 9.0c runtime, nv50hal.dll with `hal32/d3d/`).
+  - The device is DX7-level: no hardware T&L and no GetDriverInfo2, and
+    it draws nothing yet.
+  - The DX7 SDK samples Boids (windowed) and Billboard (windowed, then
+    full screen at 640x480x16 through Alt+Enter) create HAL contexts
+    (interface 3).
+  - They register their targets, Z buffers, textures and the runtime's
+    system-memory vertex buffers through CreateSurfaceEx.
+  - They send DrawPrimitives2 streams that the HAL's walker sizes token
+    by token with no unknowns: 188,735 calls and 10.8 million draw
+    tokens from Boids.
+  - Full screen: a two-buffer flip chain in the VBE window, the back
+    buffer as render target, flips through Flip, and a SETRENDERTARGET
+    every frame.
+  - Call sequence: `docs/ddi/d3d-handshake.md`.

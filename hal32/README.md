@@ -30,6 +30,30 @@ passes on the card and the result is in `docs/hw/STATUS.md`.
 | D6 | 3DMark2000; then the phase 5 gate | STATUS.md gate, owner sign-off |
 | D7 | The DX8/DX9 runtime path with the same fixed function: GetDriverInfo2 caps (D3DCAPS8/9 without shaders), the DX8 format list, the DX8/DX9 DP2 tokens | DX8.1/DX9 SDK fixed-function samples |
 
+Design decisions taken for D0 (2026-11-03):
+
+- Direct3D lives in `d3d/` of the same shared DLL. DDHALINFO carries flat
+  32-bit pointers to the global driver data and the DX3 callback table
+  in the DLL's shared data; GetDriverInfo answers D3DCallbacks2/3,
+  D3DExtendedCaps, ZPixelFormats, D3DParseUnknownCommandCallback and
+  Miscellaneous2Callbacks (CreateSurfaceEx, GetDriverState,
+  DestroyDDLocal). The sequence was studied in ref/vmhal9x (MIT), which
+  keeps its D3D state in a second, per-process DLL; nothing is copied.
+- Contexts and surface handles are global tables (the DLL's data is
+  shared); handles are keyed by DirectDraw local object and handle, as
+  CreateSurfaceEx gives them. The runtime's parser for unknown tokens is
+  kept per process, since it lives in each process's runtime DLL.
+- No hardware T&L until D4: the runtime transforms and lights in
+  software and sends pre-transformed vertices. No GetDriverInfo2 until
+  D7, so only DX7 caps are asked for.
+- Textures, Z buffers and offscreen 3D targets are pitch-linear buffer
+  objects in D0, and 3D flip chains use the VBE-window chain of H3. D1
+  moves render targets and Z to block-linear storage (a linear colour
+  target with Z is refused by the G92).
+- DrawPrimitives2 walks every DX7 token by its DDK size and hands unknown
+  ones to the runtime's parser; D0 only logs (debugcon, a budget of 400
+  lines, first sightings of each token, render state and stage state).
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the

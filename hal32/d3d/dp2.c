@@ -1,0 +1,263 @@
+/*
+ * dp2.c - DrawPrimitives2 and the other per-context calls (hal32/README.md
+ * D0: walk and log the token stream, draw nothing).
+ *
+ * The walk is the parser later steps build on: every token's payload size
+ * from the DDK layouts (hal32/ddi/d3dhal9x.h). Primitive tokens carry
+ * wPrimitiveCount, state tokens wStateCount records; the IMM tokens' inline
+ * vertices start at the next DWORD boundary (the command header is 4 bytes,
+ * but the previous payload may end on a WORD). Tokens we do not know go to
+ * the runtime's parser (GUID_D3DParseUnknownCommandCallback), which hands
+ * back where to resume.
+ */
+#include "d3d/d3d.h"
+
+static const char *opname(DWORD op)
+{
+    switch (op) {
+    case D3DDP2OP_POINTS: return "POINTS";
+    case D3DDP2OP_INDEXEDLINELIST: return "INDEXEDLINELIST";
+    case D3DDP2OP_INDEXEDTRIANGLELIST: return "INDEXEDTRIANGLELIST";
+    case D3DDP2OP_RENDERSTATE: return "RENDERSTATE";
+    case D3DDP2OP_LINELIST: return "LINELIST";
+    case D3DDP2OP_LINESTRIP: return "LINESTRIP";
+    case D3DDP2OP_INDEXEDLINESTRIP: return "INDEXEDLINESTRIP";
+    case D3DDP2OP_TRIANGLELIST: return "TRIANGLELIST";
+    case D3DDP2OP_TRIANGLESTRIP: return "TRIANGLESTRIP";
+    case D3DDP2OP_INDEXEDTRIANGLESTRIP: return "INDEXEDTRIANGLESTRIP";
+    case D3DDP2OP_TRIANGLEFAN: return "TRIANGLEFAN";
+    case D3DDP2OP_INDEXEDTRIANGLEFAN: return "INDEXEDTRIANGLEFAN";
+    case D3DDP2OP_TRIANGLEFAN_IMM: return "TRIANGLEFAN_IMM";
+    case D3DDP2OP_LINELIST_IMM: return "LINELIST_IMM";
+    case D3DDP2OP_TEXTURESTAGESTATE: return "TEXTURESTAGESTATE";
+    case D3DDP2OP_INDEXEDTRIANGLELIST2: return "INDEXEDTRIANGLELIST2";
+    case D3DDP2OP_INDEXEDLINELIST2: return "INDEXEDLINELIST2";
+    case D3DDP2OP_VIEWPORTINFO: return "VIEWPORTINFO";
+    case D3DDP2OP_WINFO: return "WINFO";
+    case D3DDP2OP_SETPALETTE: return "SETPALETTE";
+    case D3DDP2OP_UPDATEPALETTE: return "UPDATEPALETTE";
+    case D3DDP2OP_ZRANGE: return "ZRANGE";
+    case D3DDP2OP_SETMATERIAL: return "SETMATERIAL";
+    case D3DDP2OP_SETLIGHT: return "SETLIGHT";
+    case D3DDP2OP_CREATELIGHT: return "CREATELIGHT";
+    case D3DDP2OP_SETTRANSFORM: return "SETTRANSFORM";
+    case D3DDP2OP_EXT: return "EXT";
+    case D3DDP2OP_TEXBLT: return "TEXBLT";
+    case D3DDP2OP_STATESET: return "STATESET";
+    case D3DDP2OP_SETPRIORITY: return "SETPRIORITY";
+    case D3DDP2OP_SETRENDERTARGET: return "SETRENDERTARGET";
+    case D3DDP2OP_CLEAR: return "CLEAR";
+    case D3DDP2OP_SETTEXLOD: return "SETTEXLOD";
+    case D3DDP2OP_SETCLIPPLANE: return "SETCLIPPLANE";
+    }
+    return "?";
+}
+
+static int is_draw(DWORD op)
+{
+    return (op >= D3DDP2OP_POINTS && op <= D3DDP2OP_INDEXEDTRIANGLELIST) ||
+           (op >= D3DDP2OP_LINELIST && op <= D3DDP2OP_LINELIST_IMM) || op == D3DDP2OP_INDEXEDTRIANGLELIST2 ||
+           op == D3DDP2OP_INDEXEDLINELIST2;
+}
+
+/* Where the token at c ends, or NULL for a token we cannot size. */
+static const BYTE *token_end(const D3DHAL_DP2COMMAND *c, const BYTE *end, DWORD stride)
+{
+    const BYTE *p = (const BYTE *)(c + 1), *imm = (const BYTE *)(((DWORD)p + 3) & ~3ul);
+    DWORD n = c->wPrimitiveCount, i;
+    switch (c->bCommand) {
+    case D3DDP2OP_POINTS: return p + n * sizeof(D3DHAL_DP2POINTS);
+    case D3DDP2OP_INDEXEDLINELIST: return p + n * sizeof(D3DHAL_DP2INDEXEDLINELIST);
+    case D3DDP2OP_INDEXEDTRIANGLELIST: return p + n * sizeof(D3DHAL_DP2INDEXEDTRIANGLELIST);
+    case D3DDP2OP_RENDERSTATE: return p + n * sizeof(D3DHAL_DP2RENDERSTATE);
+    case D3DDP2OP_LINELIST:
+    case D3DDP2OP_LINESTRIP:
+    case D3DDP2OP_TRIANGLELIST:
+    case D3DDP2OP_TRIANGLESTRIP:
+    case D3DDP2OP_TRIANGLEFAN: return p + sizeof(WORD);     /* one start vertex */
+    case D3DDP2OP_INDEXEDLINESTRIP: return p + (n + 1) * sizeof(WORD);
+    case D3DDP2OP_INDEXEDTRIANGLESTRIP:
+    case D3DDP2OP_INDEXEDTRIANGLEFAN: return p + (n + 2) * sizeof(WORD);
+    case D3DDP2OP_TRIANGLEFAN_IMM: return imm + sizeof(D3DHAL_DP2TRIANGLEFAN_IMM) + (n + 2) * stride;
+    case D3DDP2OP_LINELIST_IMM: return imm + n * 2 * stride;
+    case D3DDP2OP_TEXTURESTAGESTATE: return p + n * sizeof(D3DHAL_DP2TEXTURESTAGESTATE);
+    case D3DDP2OP_INDEXEDTRIANGLELIST2: return p + sizeof(D3DHAL_DP2STARTVERTEX) + n * sizeof(D3DHAL_DP2INDEXEDTRIANGLELIST2);
+    case D3DDP2OP_INDEXEDLINELIST2: return p + sizeof(D3DHAL_DP2STARTVERTEX) + n * sizeof(D3DHAL_DP2INDEXEDLINELIST);
+    case D3DDP2OP_VIEWPORTINFO: return p + n * sizeof(D3DHAL_DP2VIEWPORTINFO);
+    case D3DDP2OP_WINFO: return p + n * sizeof(D3DHAL_DP2WINFO);
+    case D3DDP2OP_SETPALETTE: return p + n * sizeof(D3DHAL_DP2SETPALETTE);
+    case D3DDP2OP_UPDATEPALETTE:
+        for (i = 0; i < n && p + sizeof(D3DHAL_DP2UPDATEPALETTE) <= end; i++)
+            p += sizeof(D3DHAL_DP2UPDATEPALETTE) + ((const D3DHAL_DP2UPDATEPALETTE *)p)->wNumEntries * sizeof(DWORD);
+        return p;
+    case D3DDP2OP_ZRANGE: return p + n * sizeof(D3DHAL_DP2ZRANGE);
+    case D3DDP2OP_SETMATERIAL: return p + n * sizeof(D3DHAL_DP2SETMATERIAL);
+    case D3DDP2OP_SETLIGHT:
+        for (i = 0; i < n && p + sizeof(D3DHAL_DP2SETLIGHT) <= end; i++)
+            p += sizeof(D3DHAL_DP2SETLIGHT) +
+                 (((const D3DHAL_DP2SETLIGHT *)p)->dwDataType == D3DHAL_SETLIGHT_DATA ? sizeof(D3DLIGHT7) : 0);
+        return p;
+    case D3DDP2OP_CREATELIGHT: return p + n * sizeof(D3DHAL_DP2CREATELIGHT);
+    case D3DDP2OP_SETTRANSFORM: return p + n * sizeof(D3DHAL_DP2SETTRANSFORM);
+    case D3DDP2OP_TEXBLT: return p + n * sizeof(D3DHAL_DP2TEXBLT);
+    case D3DDP2OP_STATESET: return p + n * sizeof(D3DHAL_DP2STATESET);
+    case D3DDP2OP_SETPRIORITY: return p + n * sizeof(D3DHAL_DP2SETPRIORITY);
+    case D3DDP2OP_SETRENDERTARGET: return p + n * sizeof(D3DHAL_DP2SETRENDERTARGET);
+    case D3DDP2OP_CLEAR: return p + offsetof(D3DHAL_DP2CLEAR, Rects) + n * sizeof(RECT);
+    case D3DDP2OP_SETTEXLOD: return p + n * sizeof(D3DHAL_DP2SETTEXLOD);
+    case D3DDP2OP_SETCLIPPLANE: return p + n * sizeof(D3DHAL_DP2SETCLIPPLANE);
+    }
+    return NULL;
+}
+
+/* first sightings, for the log */
+static DWORD seen_op[4], seen_rs[8], seen_tss[2];
+static int first(DWORD *bits, DWORD n, DWORD max)
+{
+    if (n >= max) return 0;
+    if (bits[n / 32] & (1ul << (n % 32))) return 0;
+    bits[n / 32] |= 1ul << (n % 32);
+    return 1;
+}
+
+static void log_token(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
+{
+    const BYTE *p = (const BYTE *)(c + 1);
+    DWORD n = c->wPrimitiveCount, i;
+    ctx->tokens[c->bCommand & 127]++;
+    /* details of the first few of each kind per context */
+    if (ctx->logged[c->bCommand & 127]++ >= 4 && c->bCommand != D3DDP2OP_RENDERSTATE &&
+        c->bCommand != D3DDP2OP_TEXTURESTAGESTATE && c->bCommand != D3DDP2OP_SETTRANSFORM)
+        return;
+    if (first(seen_op, c->bCommand, 128))
+        D3D_LOG("  ctx %lu: first %s (%u), count %lu", ctx->id, opname(c->bCommand), c->bCommand, n);
+    switch (c->bCommand) {
+    case D3DDP2OP_RENDERSTATE:
+        for (i = 0; i < n; i++) {
+            const D3DHAL_DP2RENDERSTATE *r = (const D3DHAL_DP2RENDERSTATE *)p + i;
+            if (first(seen_rs, (DWORD)r->RenderState, 256)) D3D_LOG("    render state %lu = %08lx", (DWORD)r->RenderState, r->dwState);
+        }
+        break;
+    case D3DDP2OP_TEXTURESTAGESTATE:
+        for (i = 0; i < n; i++) {
+            const D3DHAL_DP2TEXTURESTAGESTATE *t = (const D3DHAL_DP2TEXTURESTAGESTATE *)p + i;
+            if (first(seen_tss, t->TSState, 64)) D3D_LOG("    stage %u state %u = %08lx", t->wStage, t->TSState, t->dwValue);
+        }
+        break;
+    case D3DDP2OP_VIEWPORTINFO: {
+        const D3DHAL_DP2VIEWPORTINFO *v = (const D3DHAL_DP2VIEWPORTINFO *)p;
+        D3D_LOG("    viewport %lu,%lu %lux%lu", v->dwX, v->dwY, v->dwWidth, v->dwHeight);
+        break;
+    }
+    case D3DDP2OP_SETRENDERTARGET: {
+        const D3DHAL_DP2SETRENDERTARGET *r = (const D3DHAL_DP2SETRENDERTARGET *)p;
+        D3D_LOG("    set render target %lu, z %lu", r->hRenderTarget, r->hZBuffer);
+        break;
+    }
+    case D3DDP2OP_TEXBLT: {
+        const D3DHAL_DP2TEXBLT *t = (const D3DHAL_DP2TEXBLT *)p;
+        D3D_LOG("    texblt %lu <- %lu at %ld,%ld src %ld,%ld-%ld,%ld flags %lx", t->dwDDDestSurface, t->dwDDSrcSurface,
+                t->pDest.x, t->pDest.y, t->rSrc.left, t->rSrc.top, t->rSrc.right, t->rSrc.bottom, t->dwFlags);
+        break;
+    }
+    case D3DDP2OP_CLEAR: {
+        const D3DHAL_DP2CLEAR *k = (const D3DHAL_DP2CLEAR *)p;
+        D3D_LOG("    clear flags %lx colour %08lx, %lu rects", k->dwFlags, k->dwFillColor, n);
+        break;
+    }
+    case D3DDP2OP_SETTRANSFORM: {
+        const D3DHAL_DP2SETTRANSFORM *t = (const D3DHAL_DP2SETTRANSFORM *)p;
+        if (first(seen_op, 64 + ((DWORD)t->xfrmType & 63), 128)) D3D_LOG("    transform type %lu", (DWORD)t->xfrmType);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
+{
+    D3DCTX *ctx = ctx_of(d->dwhContext);
+    const BYTE *cmd, *start, *end, *next;
+    DWORD stride;
+    if (!ctx) {
+        d->ddrval = D3DHAL_CONTEXT_BAD;
+        d->dwErrorOffset = 0;
+        return DDHAL_DRIVER_HANDLED;
+    }
+    stride = d->dwVertexSize;
+    if (!d->lpDDCommands || !d->lpDDCommands->lpGbl->fpVidMem) {
+        d->ddrval = DDERR_INVALIDPARAMS;
+        d->dwErrorOffset = 0;
+        return DDHAL_DRIVER_HANDLED;
+    }
+    start = (const BYTE *)d->lpDDCommands->lpGbl->fpVidMem + d->dwCommandOffset;
+    end = start + d->dwCommandLength;
+    ctx->dp2_calls++;
+    if (ctx->dp2_calls <= 8 || (ctx->dp2_calls & 1023) == 0)
+        D3D_LOG("DP2 ctx %lu call %lu: flags %lx, FVF %lx, vertex size %lu, commands %lu bytes, vertices %lu..+%lu (%s)",
+                ctx->id, ctx->dp2_calls, d->dwFlags, d->dwVertexType, stride, d->dwCommandLength, d->dwVertexOffset,
+                d->dwVertexLength, (d->dwFlags & D3DHALDP2_USERMEMVERTICES) ? "user memory" : "surface");
+    for (cmd = start; cmd + sizeof(D3DHAL_DP2COMMAND) <= end; cmd = next) {
+        const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)cmd;
+        next = token_end(c, end, stride);
+        if (!next) {
+            PFND3DPARSEUNKNOWNCOMMAND fn = d3d_parse_unknown();
+            LPVOID resume = NULL;
+            HRESULT hr;
+            if (first(seen_op, c->bCommand, 128)) D3D_LOG("  ctx %lu: token %u to the runtime's parser", ctx->id, c->bCommand);
+            hr = fn ? fn((LPVOID)cmd, &resume) : D3DERR_COMMAND_UNPARSED;
+            if (hr != DD_OK || !resume) {
+                hal_log("DP2 ctx %lu: token %u at %lu unparsed (%08lx)", ctx->id, c->bCommand, (DWORD)(cmd - start),
+                        (DWORD)hr);
+                d->ddrval = hr != DD_OK ? hr : D3DERR_COMMAND_UNPARSED;
+                d->dwErrorOffset = (DWORD)(cmd - start);
+                return DDHAL_DRIVER_HANDLED;
+            }
+            next = (const BYTE *)resume;
+            continue;
+        }
+        if (next > end) {
+            hal_log("DP2 ctx %lu: token %s (%u) count %u overruns the buffer by %lu", ctx->id, opname(c->bCommand),
+                    c->bCommand, c->wPrimitiveCount, (DWORD)(next - end));
+            d->ddrval = D3DERR_COMMAND_UNPARSED;
+            d->dwErrorOffset = (DWORD)(cmd - start);
+            return DDHAL_DRIVER_HANDLED;
+        }
+        if (is_draw(c->bCommand)) ctx->draws++;
+        log_token(c, ctx);
+    }
+    d->ddrval = DD_OK;
+    d->dwErrorOffset = 0;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d)
+{
+    D3D_LOG("Clear2 ctx %lu: flags %lx colour %08lx depth %d/1000 stencil %lu, %lu rects", (DWORD)d->dwhContext,
+            d->dwFlags, d->dwFillColor, (int)(d->dvFillDepth * 1000.0f), d->dwFillStencil, d->dwNumRects);
+    d->ddrval = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d)
+{
+    D3D_LOG("ValidateTextureStageState ctx %lu", (DWORD)d->dwhContext);
+    d->dwNumPasses = 1;
+    d->ddrval = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d)
+{
+    hal_log("SetRenderTarget (DX5 path) ctx %lu", (DWORD)d->dwhContext);
+    d->ddrval = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d)
+{
+    D3D_LOG("Clear (DX5 path) ctx %lu: flags %lx, %lu rects", (DWORD)d->dwhContext, d->dwFlags, d->dwNumRects);
+    d->ddrval = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}

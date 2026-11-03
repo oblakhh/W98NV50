@@ -10,6 +10,7 @@ Current files:
 - `handoff.md` — the DCICOMMAND hand-off as observed on 98 SE + DX9.0c (order, pointer kinds, versions)
 - `open-questions.md` — runtime behaviour the headers cannot tell us, to settle on the VM
 - `dp2-responses.md` — how DX9 query results return through DrawPrimitives2 (from documentation)
+- `d3d-handshake.md` — the Direct3D DX7 path as observed: GetDriverInfo order, contexts, CreateSurfaceEx, DrawPrimitives2 traffic
 
 Suggested files as they become necessary:
 

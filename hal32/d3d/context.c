@@ -1,0 +1,189 @@
+/*
+ * context.c - Direct3D contexts and DrawPrimitives2 surface handles
+ * (hal32/README.md D0).
+ *
+ * ContextCreate gets the interface version in dwhContext (5 DX9, 4 DX8,
+ * 3 DX7, 2 DX6, 1 DX5, 0 DX3; ref/vmhal9x d3dhal.c, read for the sequence)
+ * and returns our context id there. From DX7 on the targets are surface
+ * locals whose lpSurfMore->dwSurfaceHandle is the handle DrawPrimitives2
+ * names them by; CreateSurfaceEx tells us those handles (fpVidMem 0:
+ * the handle goes away). Handles belong to a DirectDraw local object
+ * (one per process and DirectDraw object), so the table is keyed by both.
+ */
+#include "d3d/d3d.h"
+
+#define MAX_CTX 32
+static D3DCTX ctxs[MAX_CTX];
+static DWORD next_id = 1;
+
+#define MAX_HANDLES 4096
+static struct {
+    LPDDRAWI_DIRECTDRAW_LCL ddlcl;
+    DWORD handle;
+    LPDDRAWI_DDRAWSURFACE_LCL lcl;
+} handles[MAX_HANDLES];
+
+DWORD d3d_log_budget = 700;
+
+D3DCTX *ctx_of(ULONG_PTR id)
+{
+    DWORD i;
+    for (i = 0; i < MAX_CTX; i++)
+        if (ctxs[i].id && ctxs[i].id == (DWORD)id) return &ctxs[i];
+    return NULL;
+}
+
+static void log_surface(const char *what, LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    LPDDRAWI_DDRAWSURFACE_GBL g;
+    if (!s) { D3D_LOG("  %s: none", what); return; }
+    g = s->lpGbl;
+    D3D_LOG("  %s: handle %lu, caps %08lx/%08lx, %lux%lu, fpVidMem %08lx, pitch %ld, pf flags %08lx bits %lu", what,
+            s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0, s->ddsCaps.dwCaps,
+            s->lpSurfMore ? s->lpSurfMore->ddsCapsEx.dwCaps2 : 0, (DWORD)g->wWidth, (DWORD)g->wHeight,
+            (DWORD)g->fpVidMem, g->lPitch, (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? g->ddpfSurface.dwFlags : 0,
+            (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? g->ddpfSurface.dwRGBBitCount : 0);
+}
+
+DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d)
+{
+    DWORD i, dxif = (DWORD)d->dwhContext;
+    LPDDRAWI_DDRAWSURFACE_LCL rt, z;
+    for (i = 0; i < MAX_CTX && ctxs[i].id; i++)
+        ;
+    if (i == MAX_CTX) {
+        hal_log("ContextCreate: out of contexts");
+        d->ddrval = D3DHAL_OUTOFCONTEXTS;
+        return DDHAL_DRIVER_HANDLED;
+    }
+    if (dxif >= 3) {                    /* DX7+: surface locals */
+        rt = d->lpDDSLcl;
+        z = d->lpDDSZLcl;
+    } else {                            /* interface pointers */
+        rt = d->lpDDS ? ((LPDDRAWI_DDRAWSURFACE_INT)d->lpDDS)->lpLcl : NULL;
+        z = d->lpDDSZ ? ((LPDDRAWI_DDRAWSURFACE_INT)d->lpDDSZ)->lpLcl : NULL;
+    }
+    ZeroMemory(&ctxs[i], sizeof ctxs[i]);
+    ctxs[i].id = next_id++;
+    if (!next_id) next_id = 1;
+    ctxs[i].pid = GetCurrentProcessId();
+    ctxs[i].dxif = dxif;
+    ctxs[i].ddlcl = dxif >= 3 ? d->lpDDLcl : NULL;
+    ctxs[i].rt_handle = rt && rt->lpSurfMore ? rt->lpSurfMore->dwSurfaceHandle : 0;
+    ctxs[i].z_handle = z && z->lpSurfMore ? z->lpSurfMore->dwSurfaceHandle : 0;
+    hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
+            (DWORD)ctxs[i].ddlcl);
+    log_surface("target", rt);
+    log_surface("z", z);
+    d->dwhContext = ctxs[i].id;
+    d->ddrval = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI ContextDestroy32(LPD3DHAL_CONTEXTDESTROYDATA d)
+{
+    D3DCTX *c = ctx_of(d->dwhContext);
+    if (!c) {
+        d->ddrval = D3DHAL_CONTEXT_BAD;
+        return DDHAL_DRIVER_HANDLED;
+    }
+    hal_log("ContextDestroy: context %lu after %lu DrawPrimitives2 calls, %lu draw tokens", c->id, c->dp2_calls,
+            c->draws);
+    {
+        DWORD i;
+        for (i = 0; i < 128; i++)
+            if (c->tokens[i]) hal_log("  token %lu: %lu", i, c->tokens[i]);
+    }
+    ZeroMemory(c, sizeof *c);
+    d->ddrval = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI ContextDestroyAll32(LPD3DHAL_CONTEXTDESTROYALLDATA d)
+{
+    DWORD i, n = 0;
+    for (i = 0; i < MAX_CTX; i++)
+        if (ctxs[i].id && ctxs[i].pid == d->dwPID) {
+            ZeroMemory(&ctxs[i], sizeof ctxs[i]);
+            n++;
+        }
+    hal_log("ContextDestroyAll: pid %lx, %lu contexts", d->dwPID, n);
+    d->ddrval = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+/* ----------------------------------------------------- surface handles */
+
+LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
+{
+    DWORD i;
+    for (i = 0; i < MAX_HANDLES; i++)
+        if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) return handles[i].lcl;
+    return NULL;
+}
+
+static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
+{
+    DWORD i;
+    for (i = 0; i < MAX_HANDLES; i++)
+        if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) ZeroMemory(&handles[i], sizeof handles[i]);
+}
+
+static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s, DWORD depth)
+{
+    DWORD i, h = s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0, freei = MAX_HANDLES;
+    LPATTACHLIST a;
+    if (!h || depth > 16) return;
+    for (i = 0; i < MAX_HANDLES; i++) {
+        if (handles[i].handle == h && handles[i].ddlcl == ddlcl) { freei = i; break; }
+        if (!handles[i].handle && freei == MAX_HANDLES) freei = i;
+    }
+    if (freei == MAX_HANDLES) { hal_log("CreateSurfaceEx: handle table full"); return; }
+    handles[freei].ddlcl = ddlcl;
+    handles[freei].handle = h;
+    handles[freei].lcl = s;
+    log_surface(depth ? "  attached" : "CreateSurfaceEx", s);
+    /* mip levels and cube faces hang off the top surface, each with its
+     * own handle; the runtime calls CreateSurfaceEx for the top only */
+    for (a = s->lpAttachList; a; a = a->lpLink)
+        if (a->lpAttached && (a->lpAttached->ddsCaps.dwCaps & DDSCAPS_MIPMAP ||
+                              (a->lpAttached->lpSurfMore && (a->lpAttached->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_CUBEMAP))))
+            remember(ddlcl, a->lpAttached, depth + 1);
+}
+
+DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL s = d->lpDDSLcl;
+    if (!s) {
+        d->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
+    }
+    if (!s->lpGbl->fpVidMem) {          /* the handle goes away */
+        D3D_LOG("CreateSurfaceEx: handle %lu released", s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0);
+        if (s->lpSurfMore) forget(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle);
+    } else {
+        remember(d->lpDDLcl, s, 0);
+    }
+    d->ddRVal = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI GetDriverState32(LPDDHAL_GETDRIVERSTATEDATA d)
+{
+    D3D_LOG("GetDriverState: flags %08lx, context %lu, %lu bytes", d->dwFlags, (DWORD)d->dwhContext, d->dwLength);
+    d->ddRVal = DDERR_UNSUPPORTED;
+    return DDHAL_DRIVER_HANDLED;
+}
+
+DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d)
+{
+    DWORD i, n = 0;
+    for (i = 0; i < MAX_HANDLES; i++)
+        if (handles[i].handle && handles[i].ddlcl == d->pDDLcl) {
+            ZeroMemory(&handles[i], sizeof handles[i]);
+            n++;
+        }
+    hal_log("DestroyDDLocal: dd local %08lx, %lu handles", (DWORD)d->pDDLcl, n);
+    d->ddRVal = DD_OK;
+    return DDHAL_DRIVER_HANDLED;
+}

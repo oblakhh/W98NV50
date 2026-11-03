@@ -16,8 +16,8 @@ LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
           -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s
 LIBS    = -lkernel32 -luser32 -lgcc
 
-SRCS    = nv50hal.c vxd.c surface.c blt.c flip.c $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c
-HDRS    = hal.h nv50dd.h $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h
+SRCS    = nv50hal.c vxd.c surface.c blt.c flip.c $(wildcard d3d/*.c) $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c
+HDRS    = hal.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h
 
 all: $(OUT)/nv50hal.dll
 

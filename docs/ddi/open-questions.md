@@ -11,6 +11,12 @@ Status: open unless marked otherwise (2026-10-24; updated 2026-10-30 after
 the review found Microsoft-derived references: windows-rs bindings and the
 Windows SDK `d3dhal.h`/`ddrawi.h` text, see `hal32/ddi/SOURCES.md`).
 
+Partly answered 2026-11-03 for the DX7 path by `d3d-handshake.md`
+(questions 4, 16, 17, 18): the GetDriverInfo order with D3D, the
+buffer flags DrawPrimitives2 receives, Clear as a DP2 token, and
+CreateSurfaceEx covering targets, Z, textures and the runtime's
+system-memory vertex buffers. The DX8/DX9 questions wait for D7.
+
 ## Hand-off and versions
 
 1. **Runtime version numbers.** (Partly answered 2026-11-02,

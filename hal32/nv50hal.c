@@ -22,6 +22,7 @@
  */
 #include <initguid.h>               /* GetDriverInfo GUIDs: defined in this file */
 #include "hal.h"
+#include "d3d/d3d.h"
 
 /* nv50.drv writes the mode-dependent fields through nv50dd.h's views. */
 SASSERT(sizeof(NV50DD_PIXELFORMAT) == sizeof(DDPIXELFORMAT), pixfmt);
@@ -77,6 +78,7 @@ static DWORD far16(const void *p)
 
 static DWORD WINAPI GetDriverInfo32(LPDDHAL_GETDRIVERINFODATA d)
 {
+    if (d3d_get_driver_info(d)) return DDHAL_DRIVER_HANDLED;
     if (IsEqualGUID(&d->guidInfo, &GUID_MiscellaneousCallbacks)) {
         DDHAL_DDMISCELLANEOUSCALLBACKS m;
         ZeroMemory(&m, sizeof m);
@@ -203,6 +205,7 @@ DWORD WINAPI DriverInit(DWORD context)
     hi->ddCaps.dwCaps2 = DDCAPS2_WIDESURFACES;         /* the 2D engine takes up to 8192 wide */
     hi->ddCaps.dwVidMemTotal = vid_total();
     hi->ddCaps.dwVidMemFree = vid_total() - vid_used;
+    if (chan_ready()) d3d_fill_halinfo(hi);   /* Direct3D (phase 5, d3d/) */
     hi->GetDriverInfo = GetDriverInfo32;
     hi->dwMonitorFrequency = 60;
     hi->dwModeIndex = blk->curIndex;

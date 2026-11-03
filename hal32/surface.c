@@ -39,10 +39,12 @@ SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
     return NULL;
 }
 
-/* Bits per pixel of a format we can place: RGB 8 (palettised), 16, 32. */
+/* Bits per pixel of a format we can place: RGB 8 (palettised), 16, 32;
+ * Z buffers of 16 or 24/32 bits (D0: linear like the rest). */
 DWORD format_bpp(const DDPIXELFORMAT *pf)
 {
     if (pf->dwFlags & DDPF_FOURCC) return 0;
+    if (pf->dwFlags & DDPF_ZBUFFER) return pf->dwZBufferBitDepth <= 16 ? 16 : 32;
     if (!(pf->dwFlags & DDPF_RGB)) return 0;
     switch (pf->dwRGBBitCount) {
     case 8:  return (pf->dwFlags & DDPF_PALETTEINDEXED8) ? 8 : 0;
@@ -193,19 +195,24 @@ DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
-/* Surface kinds we place ourselves: offscreen plain, nothing that the 3D
- * engine, the overlay or the flip chain (H3) will want in another layout. */
+/* Surface kinds we place ourselves: offscreen plain, and since phase 5
+ * D0 textures (with their mip levels), Z buffers and offscreen 3D targets,
+ * all pitch-linear for now (D1/D3 give the 3D engine's surfaces
+ * block-linear storage). Not ours: system memory, overlays, execute and
+ * vertex buffers, and flip chains outside the path above. */
 #define NOT_YET (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FRONTBUFFER | DDSCAPS_BACKBUFFER | DDSCAPS_FLIP | \
-                 DDSCAPS_OVERLAY | DDSCAPS_TEXTURE | DDSCAPS_ZBUFFER | DDSCAPS_3DDEVICE | DDSCAPS_EXECUTEBUFFER | \
-                 DDSCAPS_MIPMAP | DDSCAPS_SYSTEMMEMORY | DDSCAPS_NONLOCALVIDMEM | DDSCAPS_MODEX)
+                 DDSCAPS_OVERLAY | DDSCAPS_EXECUTEBUFFER | DDSCAPS_SYSTEMMEMORY | DDSCAPS_NONLOCALVIDMEM | \
+                 DDSCAPS_MODEX)
 
 DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d)
 {
     DWORD i, n = d->dwSCnt;
     HRESULT hr = DD_OK;
     LPDDRAWI_DDRAWSURFACE_LCL s0 = d->lplpSList[0];
+    /* flip chains, also those Direct3D renders into (D0: linear in the
+     * VBE window; D1 renders into block-linear shadows) */
     if ((s0->ddsCaps.dwCaps & (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP)) == (DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP) &&
-        !(s0->ddsCaps.dwCaps & (DDSCAPS_3DDEVICE | DDSCAPS_OVERLAY | DDSCAPS_SYSTEMMEMORY))) {
+        !(s0->ddsCaps.dwCaps & (DDSCAPS_OVERLAY | DDSCAPS_SYSTEMMEMORY))) {
         d->ddRVal = chain_alloc(d);
         return DDHAL_DRIVER_HANDLED;
     }
