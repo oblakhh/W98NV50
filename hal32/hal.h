@@ -27,6 +27,9 @@ void hal_log(const char *fmt, ...);
 
 /* vxd.c: nv50core.vxd through this process's handle */
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size);   /* 0 or a Win32 error */
+/* HAL entry tracing: another process's call while one is inside is logged */
+void hal_enter(const char *what, DWORD *save);
+void hal_leave(const DWORD *save);
 void  vxd_close(void);
 extern u64   fb_gpu;                    /* GPU address of VRAM 0 (the primary), from GET_INFO */
 

@@ -5,6 +5,9 @@
 # libgcc statically; image base in the Win9x shared arena and every section
 # shared (w9xfix.py shared), so one copy serves all processes, as a
 # DirectDraw HAL needs; imports audited against Win98 SE's export lists.
+# -nodefaultlibs: the gcc driver otherwise adds -lmsvcrt, and a call GCC
+# emits itself (memset for a large zeroing, memcmp) then binds to msvcrt.dll,
+# which is per process; check_imports --only-dlls keeps it that way.
 CC      = i686-w64-mingw32-gcc
 ROOT    = ..
 OUT    ?= $(ROOT)/build/win98/hal32
@@ -13,7 +16,7 @@ CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables 
           -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/shader/include -I$(ROOT)/shader -Iddi -I. \
           -D__USE_MINGW_ANSI_STDIO=0
 BASE    = 0xB0100000
-LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
+LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
           -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s
 LIBS    = -lkernel32 -luser32 -lgcc
 
@@ -32,7 +35,8 @@ $(OUT)/nv50hal.dll: $(SRCS) $(HDRS) nv50hal.def
 	$(CC) $(CFLAGS) $(SRCS) nv50hal.def $(LDFLAGS) $(LIBS) -o $@
 	python3 -I $(ROOT)/tools/gen/w9xfix.py shared $@ > /dev/null
 	python3 -I $(ROOT)/tools/gen/w9xfix.py check-shared $@
-	python3 -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se
+	python3 -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se \
+	        --only-dlls kernel32.dll,user32.dll
 
 clean:
 	rm -rf $(OUT)

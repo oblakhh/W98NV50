@@ -5,8 +5,14 @@
  *
  * Not msvcrt.dll: this DLL's import table is in its shared data, patched
  * once, and msvcrt is loaded per process (at its preferred base usually,
- * but not by contract); kernel32 and user32 live in the shared arena at
- * one address for every process.
+ * but not by contract, and not at all in a process that links its C
+ * runtime statically); kernel32 and user32 live in the shared arena at
+ * one address for every process. GCC calls memset/memcpy/memmove/memcmp
+ * on its own (struct zeroing and copies), so they are here too, and the
+ * link uses -nodefaultlibs: until 2026-11-03 memset and memcmp came from
+ * msvcrt.dll, and the second Direct3D process to start jumped through the
+ * shared import table into unmapped memory in its ContextCreate, which
+ * hung Windows (docs/hw/STATUS.md).
  *
  * Memory comes from the calling process's heap: the compiler allocates
  * and frees within one call, and the HAL copies what it keeps (code into
@@ -39,6 +45,37 @@ void *realloc(void *p, size_t n)
 void free(void *p)
 {
     if (p) HeapFree(GetProcessHeap(), 0, p);
+}
+
+/* GCC would turn these loops back into calls to themselves */
+#pragma GCC optimize("no-tree-loop-distribute-patterns")
+
+void *memset(void *d, int c, size_t n)
+{
+    unsigned char *dd = (unsigned char *)d;
+    DWORD w = (unsigned char)c * 0x01010101u;
+    while (n && ((DWORD)dd & 3)) { *dd++ = (unsigned char)c; n--; }
+    for (; n >= 4; n -= 4, dd += 4) *(DWORD *)dd = w;
+    while (n--) *dd++ = (unsigned char)c;
+    return d;
+}
+
+void *memcpy(void *d, const void *s, size_t n)
+{
+    unsigned char *dd = (unsigned char *)d;
+    const unsigned char *ss = (const unsigned char *)s;
+    if ((((DWORD)dd | (DWORD)ss) & 3) == 0)
+        for (; n >= 4; n -= 4, dd += 4, ss += 4) *(DWORD *)dd = *(const DWORD *)ss;
+    while (n--) *dd++ = *ss++;
+    return d;
+}
+
+int memcmp(const void *a, const void *b, size_t n)
+{
+    const unsigned char *x = (const unsigned char *)a, *y = (const unsigned char *)b;
+    for (; n; n--, x++, y++)
+        if (*x != *y) return *x < *y ? -1 : 1;
+    return 0;
 }
 
 void *memmove(void *d, const void *s, size_t n)

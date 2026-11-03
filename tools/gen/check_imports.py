@@ -8,11 +8,20 @@ Subcommands:
   exports DLL                print a DLL's exports, one per line: every name,
                              then "#N" for every ordinal; this is how the
                              per-DLL lists are made from the real system
-  check PE [--exports DIR] [--deny FILE] [--max-subsystem M.N] [--allow-tls]
+  check PE [--exports DIR] [--deny FILE] [--only-dlls A,B,..] [--max-subsystem M.N] [--allow-tls]
                              fail on any import that is
                                - not exported by DIR/<dll>.txt (when --exports
                                  is given; a missing list is a failure too)
                                - listed in a deny file ("DLL NAME  # reason")
+                               - from a DLL not named by --only-dlls (when
+                                 given). nv50hal.dll needs this: it lives in
+                                 the shared arena with ONE import table, patched
+                                 by whichever process loaded it first, so it may
+                                 import only from DLLs that sit at one address
+                                 in every process (kernel32, user32). An import
+                                 from msvcrt.dll (per process, private arena)
+                                 jumps into nothing in a second DirectDraw
+                                 process: docs/hw/STATUS.md 2026-11-03.
                              and on a PE header Win98 should not see:
                                - a TLS directory (DESIGN 17: no TLS callbacks;
                                  also static TLS in a LoadLibrary'd DLL does not
@@ -172,7 +181,7 @@ def load_deny(path):
 
 
 def check(argv):
-    pe_path, exports_dir, deny_file, max_sub, allow_tls = None, None, None, (4, 0), False
+    pe_path, exports_dir, deny_file, max_sub, allow_tls, only = None, None, None, (4, 0), False, None
     it = iter(argv)
     for a in it:
         if a == "--exports":
@@ -184,6 +193,8 @@ def check(argv):
             max_sub = (int(m.group(1)), int(m.group(2)))
         elif a == "--allow-tls":
             allow_tls = True
+        elif a == "--only-dlls":
+            only = {d.strip().lower() for d in next(it).split(",") if d.strip()}
         elif pe_path is None:
             pe_path = a
         else:
@@ -203,6 +214,10 @@ def check(argv):
             ex = lists.get(dll.lower())
             if ex is not None and name not in ex:
                 problems.append(f"{dll} {name}: not exported by {exports_dir}/{Path(dll).stem.lower()}.txt")
+    if only is not None:
+        for dll in sorted({d.lower() for d, _ in imps} - only):
+            names = sorted(n for d, n in imps if d.lower() == dll)
+            problems.append(f"imports from {dll} ({', '.join(names)}), but only {', '.join(sorted(only))} may be imported")
     if deny_file:
         deny = load_deny(deny_file)
         for dll, name in imps:

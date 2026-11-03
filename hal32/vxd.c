@@ -15,18 +15,48 @@
  * handle that is not its own (seen: ERROR_INVALID_HANDLE from
  * SCANOUT_BASE when the DDEx samples ran one after the other; in another
  * process the same value may name some other device). So the process that
- * opens a handle also adds a local atom: the local atom table belongs to
- * the process, is not inherited and goes with it. An entry counts only if
- * the calling process has the atom; a full table gives back the slots of
- * processes that have exited.
+ * opens a handle also commits a marker page in its private arena, with a
+ * cookie the slot remembers: the page goes with the process, and an entry
+ * counts only if the calling process has the page with that cookie. A full
+ * table gives back the slots of processes that have exited.
+ *
+ * The marker was a local atom until 2026-11-03: FindAtomA thunks to 16-bit
+ * KERNEL and takes the Win16 lock, on every VxD call (each flip, vblank
+ * poll, allocation and fence wait), inside callbacks that run under
+ * DirectDraw's and Direct3D's locks. VirtualQuery goes to VMM directly.
  */
 #include "hal.h"
 
 #define MAX_PROCESSES 64
-static struct { DWORD pid; HANDLE h; } procs[MAX_PROCESSES];
+static struct {
+    DWORD pid;
+    HANDLE h;
+    volatile DWORD *mark;               /* in the opening process's private arena */
+    DWORD cookie;
+} procs[MAX_PROCESSES];
+static DWORD cookies;
 u64 fb_gpu;
 
-static const char vxd_mark[] = "nv50hal.dll VxD handle";
+/* Does the calling process own slot i: its marker page is committed,
+ * readable and holds the slot's cookie and process id. */
+static BOOL owns(int i)
+{
+    MEMORY_BASIC_INFORMATION mi;
+    volatile DWORD *m = procs[i].mark;
+    if (!m || VirtualQuery((LPCVOID)m, &mi, sizeof mi) != sizeof mi) return FALSE;
+    if (mi.State != MEM_COMMIT || (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) ||
+        !(mi.Protect & (PAGE_READWRITE | PAGE_READONLY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_READ)))
+        return FALSE;
+    return m[0] == procs[i].cookie && m[1] == procs[i].pid;
+}
+
+static void forget(int i)
+{
+    procs[i].pid = 0;
+    procs[i].h = NULL;
+    procs[i].mark = NULL;
+    procs[i].cookie = 0;
+}
 
 /* Slots of processes that have exited (OpenProcess fails or the process
  * has an exit code). Their handles went with them: nothing to close. */
@@ -43,8 +73,7 @@ static int reclaim(void)
             CloseHandle(p);
             if (code == STILL_ACTIVE) continue;
         }
-        procs[i].pid = 0;
-        procs[i].h = NULL;
+        forget(i);
         n++;
         if (slot < 0) slot = i;
     }
@@ -56,15 +85,15 @@ static HANDLE vxd(void)
 {
     DWORD pid = GetCurrentProcessId(), got;
     struct nv50_info info;
+    volatile DWORD *mark;
     HANDLE h;
     int i, slot = -1;
     for (i = 0; i < MAX_PROCESSES; i++) {
         if (procs[i].pid == pid) {
-            if (FindAtomA(vxd_mark)) return procs[i].h;
+            if (owns(i)) return procs[i].h;
             /* an exited process with the same id: its handle is not ours */
             hal_log("VxD handle %08lx of an exited process %08lx dropped", (DWORD)procs[i].h, pid);
-            procs[i].pid = 0;
-            procs[i].h = NULL;
+            forget(i);
         }
         if (!procs[i].pid && slot < 0) slot = i;
     }
@@ -84,14 +113,19 @@ static HANDLE vxd(void)
         CloseHandle(h);
         return NULL;
     }
-    if (!AddAtomA(vxd_mark)) {
-        hal_log("AddAtom failed (error %lu)", GetLastError());
+    mark = (volatile DWORD *)VirtualAlloc(NULL, 4096, MEM_COMMIT, PAGE_READWRITE);
+    if (!mark) {
+        hal_log("VirtualAlloc for the VxD handle's marker failed (error %lu)", GetLastError());
         CloseHandle(h);
         return NULL;
     }
+    procs[slot].cookie = (GetTickCount() ^ (++cookies << 16) ^ pid) | 1;
+    mark[0] = procs[slot].cookie;
+    mark[1] = pid;
     fb_gpu = info.fb_gpu;
     procs[slot].pid = pid;
     procs[slot].h = h;
+    procs[slot].mark = mark;
     return h;
 }
 
@@ -99,22 +133,52 @@ void vxd_close(void)
 {
     DWORD pid = GetCurrentProcessId();
     int i;
-    ATOM a = FindAtomA(vxd_mark);
-    if (!a) return;                     /* not opened by this process */
     for (i = 0; i < MAX_PROCESSES; i++)
-        if (procs[i].pid == pid) {
+        if (procs[i].pid == pid && owns(i)) {   /* opened by this process */
             CloseHandle(procs[i].h);
-            procs[i].pid = 0;
-            procs[i].h = NULL;
+            VirtualFree((LPVOID)procs[i].mark, 0, MEM_RELEASE);
+            forget(i);
         }
-    DeleteAtom(a);
 }
 
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
 {
     HANDLE h = vxd();
-    DWORD got;
+    DWORD got, t0 = GetTickCount(), r = 0, dt;
     if (!h) return ERROR_DEV_NOT_EXIST;
-    if (!DeviceIoControl(h, code, in, in_size, out, out_size, &got, NULL)) return GetLastError();
-    return 0;
+    if (!DeviceIoControl(h, code, in, in_size, out, out_size, &got, NULL)) r = GetLastError();
+    if ((dt = GetTickCount() - t0) > 200) hal_log("VxD call %08lx took %lu ms (pid %lx)", code, dt, GetCurrentProcessId());
+    return r;
+}
+
+/* Which process is inside a HAL entry point (every callback goes through
+ * hal_enter/hal_leave): a call from another process meanwhile is logged,
+ * as the HAL's state is shared and nothing serialises it but the callers.
+ * The first calls after a change of process are logged too (a budget of
+ * 300), which shows what a second DirectDraw process asked for. */
+static volatile DWORD in_pid, in_t0, last_pid, switches;
+static const char *volatile in_what;
+
+void hal_enter(const char *what, DWORD *save)
+{
+    DWORD me = GetCurrentProcessId();
+    save[0] = in_pid;
+    save[1] = (DWORD)in_what;
+    if (in_pid && in_pid != me)
+        hal_log("%s (pid %lx) entered while %s (pid %lx) is inside for %lu ms", what, me, in_what ? in_what : "?",
+                in_pid, GetTickCount() - in_t0);
+    if (me != last_pid) {
+        if (switches < 300) hal_log("pid %lx: %s (after pid %lx)", me, what, last_pid);
+        switches++;
+        last_pid = me;
+    }
+    in_pid = me;
+    in_what = what;
+    in_t0 = GetTickCount();
+}
+
+void hal_leave(const DWORD *save)
+{
+    in_pid = save[0];
+    in_what = (const char *)save[1];
 }

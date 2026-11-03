@@ -231,7 +231,17 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
     return DD_OK;
 }
 
+static DWORD CanCreateSurface32_body(LPDDHAL_CANCREATESURFACEDATA d);
 DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("CanCreateSurface", save);
+    r = CanCreateSurface32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD CanCreateSurface32_body(LPDDHAL_CANCREATESURFACEDATA d)
 {
     d->ddRVal = DD_OK;
     if (d->bIsDifferentPixelFormat && !format_bpp(&d->lpDDSurfaceDesc->ddpfPixelFormat))
@@ -248,7 +258,17 @@ DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d)
                  DDSCAPS_OVERLAY | DDSCAPS_EXECUTEBUFFER | DDSCAPS_SYSTEMMEMORY | DDSCAPS_NONLOCALVIDMEM | \
                  DDSCAPS_MODEX)
 
+static DWORD CreateSurface32_body(LPDDHAL_CREATESURFACEDATA d);
 DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("CreateSurface", save);
+    r = CreateSurface32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD CreateSurface32_body(LPDDHAL_CREATESURFACEDATA d)
 {
     DWORD i, n = d->dwSCnt;
     HRESULT hr = DD_OK;
@@ -285,7 +305,17 @@ DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d);
 DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("DestroySurface", save);
+    r = DestroySurface32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = d->lpDDSurface->lpGbl;
     SURFREC *r = surf_of(g);
@@ -315,7 +345,17 @@ DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d)
  * for their last fence on the DirectDraw channel, the primary for the GDI
  * channel (blits to the primary already finish before Blt returns, blt.c).
  * DirectDraw then computes the pointer from fpVidMem. */
+static DWORD Lock32_body(LPDDHAL_LOCKDATA d);
 DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("Lock", save);
+    r = Lock32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
 {
     SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
     if (r && r->zeta) {                 /* block-linear float depth: nothing the CPU could use */
@@ -336,7 +376,17 @@ DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
     return DDHAL_DRIVER_NOTHANDLED;
 }
 
+static DWORD GetAvailDriverMemory32_body(LPDDHAL_GETAVAILDRIVERMEMORYDATA d);
 DWORD WINAPI GetAvailDriverMemory32(LPDDHAL_GETAVAILDRIVERMEMORYDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("GetAvailDriverMemory", save);
+    r = GetAvailDriverMemory32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD GetAvailDriverMemory32_body(LPDDHAL_GETAVAILDRIVERMEMORYDATA d)
 {
     d->dwTotal = vid_total();
     d->dwFree = d->dwTotal > vid_used ? d->dwTotal - vid_used : 0;

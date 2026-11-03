@@ -280,7 +280,17 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     }
 }
 
+static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d);
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
+{
+    DWORD save[2], r;
+    hal_enter("DrawPrimitives2", save);
+    r = DrawPrimitives2_32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 {
     D3DCTX *ctx = ctx_of(d->dwhContext);
     const BYTE *cmd, *start, *end, *next;
@@ -345,7 +355,17 @@ DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD Clear2_32_body(LPD3DHAL_CLEAR2DATA d);
 DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d)
+{
+    DWORD save[2], r;
+    hal_enter("Clear2", save);
+    r = Clear2_32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD Clear2_32_body(LPD3DHAL_CLEAR2DATA d)
 {
     D3DCTX *ctx = ctx_of(d->dwhContext);
     D3D_LOG("Clear2 ctx %lu: flags %lx colour %08lx depth %d/1000 stencil %lu, %lu rects", (DWORD)d->dwhContext,
@@ -356,7 +376,17 @@ DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD ValidateTextureStageState32_body(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d);
 DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("ValidateTextureStageState", save);
+    r = ValidateTextureStageState32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD ValidateTextureStageState32_body(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d)
 {
     D3D_LOG("ValidateTextureStageState ctx %lu", (DWORD)d->dwhContext);
     d->dwNumPasses = 1;
@@ -364,14 +394,34 @@ DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA 
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD SetRenderTarget32_body(LPD3DHAL_SETRENDERTARGETDATA d);
 DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("SetRenderTarget", save);
+    r = SetRenderTarget32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD SetRenderTarget32_body(LPD3DHAL_SETRENDERTARGETDATA d)
 {
     hal_log("SetRenderTarget (DX5 path) ctx %lu", (DWORD)d->dwhContext);
     d->ddrval = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD Clear32_body(LPD3DHAL_CLEARDATA d);
 DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("Clear", save);
+    r = Clear32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD Clear32_body(LPD3DHAL_CLEARDATA d)
 {
     D3D_LOG("Clear (DX5 path) ctx %lu: flags %lx, %lu rects", (DWORD)d->dwhContext, d->dwFlags, d->dwNumRects);
     d->ddrval = DD_OK;

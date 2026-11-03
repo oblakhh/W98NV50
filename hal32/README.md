@@ -93,6 +93,19 @@ Design decisions taken for D2 (2026-11-03):
   in its shared data and patched once, while msvcrt loads per process.
   No allocation outlives the call that made it: the program cache keeps
   code in the code buffer and copies of the program info and defs.
+  The link uses -nodefaultlibs and crt.c has memset/memcpy/memcmp too:
+  until 2026-11-03 the gcc driver's -lmsvcrt supplied the memset and
+  memcmp that GCC emits on its own, and a second Direct3D process hung
+  Windows in its first ContextCreate (docs/hw/STATUS.md). The build
+  fails if the DLL imports from anything but KERNEL32 and USER32
+  (check_imports --only-dlls).
+- Nothing in a callback may take the Win16 lock: callbacks run under
+  DirectDraw's and Direct3D's locks, and a thread holding the Win16
+  lock may be waiting for those. KERNEL32 functions that thunk to
+  16-bit KERNEL do (atoms, for one; disassemble before using a new
+  one: a `mov cl, n` / `jmp` into the thunk dispatcher gives it away).
+  The per-process VxD handle is validated with a marker page and
+  VirtualQuery, not a local atom (vxd.c).
 - Pixel centres: XYZRHW vertices go through the fixed-function vertex
   program's screen-to-clip mapping, with the half pixel folded into the
   offset (ffconst.h). The viewport transform maps the result back to

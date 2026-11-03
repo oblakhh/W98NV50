@@ -45,7 +45,17 @@ static void log_surface(const char *what, LPDDRAWI_DDRAWSURFACE_LCL s)
             (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? g->ddpfSurface.dwRGBBitCount : 0);
 }
 
+static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d);
 DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("ContextCreate", save);
+    r = ContextCreate32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
 {
     DWORD i, dxif = (DWORD)d->dwhContext;
     LPDDRAWI_DDRAWSURFACE_LCL rt, z;
@@ -84,7 +94,17 @@ DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d);
 DWORD WINAPI ContextDestroy32(LPD3DHAL_CONTEXTDESTROYDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("ContextDestroy", save);
+    r = ContextDestroy32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
 {
     D3DCTX *c = ctx_of(d->dwhContext);
     if (!c) {
@@ -103,7 +123,17 @@ DWORD WINAPI ContextDestroy32(LPD3DHAL_CONTEXTDESTROYDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d);
 DWORD WINAPI ContextDestroyAll32(LPD3DHAL_CONTEXTDESTROYALLDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("ContextDestroyAll", save);
+    r = ContextDestroyAll32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d)
 {
     DWORD i, n = 0;
     for (i = 0; i < MAX_CTX; i++)
@@ -160,7 +190,17 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
             remember(ddlcl, a->lpAttached, depth + 1);
 }
 
+static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d);
 DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("CreateSurfaceEx", save);
+    r = CreateSurfaceEx32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d)
 {
     LPDDRAWI_DDRAWSURFACE_LCL s = d->lpDDSLcl;
     if (!s) {
@@ -179,14 +219,34 @@ DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD GetDriverState32_body(LPDDHAL_GETDRIVERSTATEDATA d);
 DWORD WINAPI GetDriverState32(LPDDHAL_GETDRIVERSTATEDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("GetDriverState", save);
+    r = GetDriverState32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD GetDriverState32_body(LPDDHAL_GETDRIVERSTATEDATA d)
 {
     D3D_LOG("GetDriverState: flags %08lx, context %lu, %lu bytes", d->dwFlags, (DWORD)d->dwhContext, d->dwLength);
     d->ddRVal = DDERR_UNSUPPORTED;
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD DestroyDDLocal32_body(LPDDHAL_DESTROYDDLOCALDATA d);
 DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("DestroyDDLocal", save);
+    r = DestroyDDLocal32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD DestroyDDLocal32_body(LPDDHAL_DESTROYDDLOCALDATA d)
 {
     DWORD i, n = 0;
     for (i = 0; i < MAX_HANDLES; i++)

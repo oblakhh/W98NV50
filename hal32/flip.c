@@ -163,7 +163,17 @@ static void flip_stats(void)
     fs.still = fs.by_line = fs.timed = fs.limit = fs.nostatus = fs.late_max = fs.crossed = 0;
 }
 
+static DWORD Flip32_body(LPDDHAL_FLIPDATA d);
 DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("Flip", save);
+    r = Flip32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
 {
     struct nv50_scanout_status_out st;
     SURFREC *targ = surf_of(d->lpSurfTarg->lpGbl), *curr = surf_of(d->lpSurfCurr->lpGbl);
@@ -235,13 +245,33 @@ DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD GetFlipStatus32_body(LPDDHAL_GETFLIPSTATUSDATA d);
 DWORD WINAPI GetFlipStatus32(LPDDHAL_GETFLIPSTATUSDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("GetFlipStatus", save);
+    r = GetFlipStatus32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD GetFlipStatus32_body(LPDDHAL_GETFLIPSTATUSDATA d)
 {
     d->ddRVal = flip_done() ? DD_OK : DDERR_WASSTILLDRAWING;
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d);
 DWORD WINAPI WaitForVerticalBlank32(LPDDHAL_WAITFORVERTICALBLANKDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("WaitForVerticalBlank", save);
+    r = WaitForVerticalBlank32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d)
 {
     struct nv50_scanout_status_out st;
     DWORD t0 = GetTickCount();
@@ -269,7 +299,17 @@ DWORD WINAPI WaitForVerticalBlank32(LPDDHAL_WAITFORVERTICALBLANKDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD GetScanLine32_body(LPDDHAL_GETSCANLINEDATA d);
 DWORD WINAPI GetScanLine32(LPDDHAL_GETSCANLINEDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("GetScanLine", save);
+    r = GetScanLine32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD GetScanLine32_body(LPDDHAL_GETSCANLINEDATA d)
 {
     struct nv50_scanout_status_out st;
     if (!scan_status(&st)) return DDHAL_DRIVER_NOTHANDLED;

@@ -366,7 +366,17 @@ static BOOL sysmem_to_texture(LPDDHAL_BLTDATA d)
     return TRUE;
 }
 
+static DWORD Blt32_body(LPDDHAL_BLTDATA d);
 DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("Blt", save);
+    r = Blt32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD Blt32_body(LPDDHAL_BLTDATA d)
 {
     TARGET dst, src;
     BOOL fill, primary, stretch = FALSE, keyed;
@@ -489,7 +499,17 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
     return DDHAL_DRIVER_HANDLED;
 }
 
+static DWORD GetBltStatus32_body(LPDDHAL_GETBLTSTATUSDATA d);
 DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d)
+{
+    DWORD save[2], r;
+    hal_enter("GetBltStatus", save);
+    r = GetBltStatus32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD GetBltStatus32_body(LPDDHAL_GETBLTSTATUSDATA d)
 {
     SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
     if (d->dwFlags & DDGBS_CANBLT) d->ddRVal = DD_OK;  /* the ring takes more work at any time */

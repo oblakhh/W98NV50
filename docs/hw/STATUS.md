@@ -1238,3 +1238,35 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-03, **Phase 5 D5: a second Direct3D process hung Windows**
+  (fixed; ddtest and d3dtest unaffected, they run alone).
+  - Seen three times during the SDK survey: MFCTex started while MFCFog
+    was open, EnvCube while the Enumerate tutorial was open, and a second
+    Boids next to a first. The new process's window stayed white, the
+    keyboard was dead, the CPU sat in VMM; system_reset was the only way
+    out. Boids next to Notepad was fine.
+  - HAL entry tracing (every callback now goes through hal_enter, which
+    logs a call that overlaps another process's and the first calls
+    after a change of process) showed the second process entering
+    ContextCreate and never getting as far as its first log line.
+  - QEMU's monitor told the rest. An exception context in guest RAM had
+    EIP 78001000 with EAX pointing at the HAL's context array, and the
+    HAL's import slot for memset (0xB0297108) held 0x78001000: msvcrt.dll
+    in the process that had loaded the HAL. In the second process nothing
+    is mapped there (`x/4x 0x78001000`: cannot access memory). The HAL
+    lives in the shared arena with one import table; the gcc driver had
+    linked memset and memcmp from msvcrt.dll although the Makefile named
+    only kernel32 and user32 (docs/toolchain.md, correction).
+  - Fix: -nodefaultlibs, memset/memcpy/memcmp in crt.c, and the build
+    refuses imports from anything but KERNEL32/USER32. Two Boids now draw
+    side by side (contexts 1 and 2, the second at 1129 fps windowed),
+    and MFCTex validates and draws (photographed).
+  - Found on the way: FindAtomA, which the HAL called on every VxD call
+    to validate its per-process handle, thunks to 16-bit KERNEL and takes
+    the Win16 lock (KERNEL32 disassembly: `push 21h` / `jmp` to the
+    `mov cl, n` thunk dispatcher). Replaced with a marker page in the
+    process's private arena, checked with VirtualQuery (no thunk).
+  - DirectDraw aliases the card's physical ranges for every process
+    (HEAPALIASINFO: A0000, B0000, BAR0 16 MB, BAR1 256 MB, BAR3 32 MB at
+    user-writable shared-arena addresses); read from
+    DDRAWI_DIRECTDRAW_GBL.phaiHeapAliases while chasing this.

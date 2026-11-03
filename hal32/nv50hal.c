@@ -77,7 +77,17 @@ static DWORD far16(const void *p)
 
 /* ------------------------------------------------------------ GetDriverInfo */
 
+static DWORD GetDriverInfo32_body(LPDDHAL_GETDRIVERINFODATA d);
 static DWORD WINAPI GetDriverInfo32(LPDDHAL_GETDRIVERINFODATA d)
+{
+    DWORD save[2], r;
+    hal_enter("GetDriverInfo", save);
+    r = GetDriverInfo32_body(d);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD GetDriverInfo32_body(LPDDHAL_GETDRIVERINFODATA d)
 {
     if (d3d_get_driver_info(d)) return DDHAL_DRIVER_HANDLED;
     if (IsEqualGUID(&d->guidInfo, &GUID_MiscellaneousCallbacks)) {

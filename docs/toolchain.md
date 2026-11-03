@@ -468,6 +468,19 @@ msvcrt ones (`_lock`, `_unlock`, `_iob`, `_initterm`, `_amsg_exit`) are
 believed present in the VC6-era msvcrt.dll that 98 SE ships, but that is
 **unverified** until the real export list is in the tree.
 
+**Correction (2026-11-03): `-nostartfiles` does not drop the default
+libraries.** The gcc driver still adds `-lmingwex -lmsvcrt`, so a call GCC
+emits on its own (memset for zeroing a large struct, memcmp for a struct
+compare) binds to msvcrt.dll even when the source never names it.
+nv50hal.dll imported memset and memcmp that way. For a DLL in the shared
+arena that is a crash: the one import table is patched by the first
+process, and msvcrt.dll is per process (absent altogether from a process
+with a static C runtime). hal32 now links with `-nodefaultlibs`, supplies
+memset/memcpy/memmove/memcmp in crt.c (compiled with
+`no-tree-loop-distribute-patterns`, so GCC does not turn the loops back
+into calls to themselves) and runs `check_imports.py --only-dlls
+kernel32.dll,user32.dll`.
+
 Recommendations for `hal32/`: link as hellodll does (`-nostartfiles`, own
 `DllMain` entry, `.def` exports), or go further to vmhal9x's `-nostdlib`
 plus a small CRT if msvcrt turns out to be a problem; use the win32 thread
