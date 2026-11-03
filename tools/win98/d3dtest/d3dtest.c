@@ -732,7 +732,14 @@ static void fill_level(LPDIRECTDRAWSURFACE7 s, DWORD f, DWORD l, TEXELS tx)
 
 /* a w x h texture of format f with `levels` mip levels (1: none) for the
  * device being rendered on, filled by tx; NULL if it cannot be made */
+static LPDIRECTDRAWSURFACE7 texture_in(DWORD w, DWORD h, DWORD f, DWORD levels, TEXELS tx, DWORD mem);
+
 static LPDIRECTDRAWSURFACE7 texture(DWORD w, DWORD h, DWORD f, DWORD levels, TEXELS tx)
+{
+    return texture_in(w, h, f, levels, tx, g_mem);
+}
+
+static LPDIRECTDRAWSURFACE7 texture_in(DWORD w, DWORD h, DWORD f, DWORD levels, TEXELS tx, DWORD mem)
 {
     DDSURFACEDESC2 sd;
     LPDIRECTDRAWSURFACE7 s = NULL, l;
@@ -746,7 +753,7 @@ static LPDIRECTDRAWSURFACE7 texture(DWORD w, DWORD h, DWORD f, DWORD levels, TEX
     sd.dwWidth = w;
     sd.dwHeight = h;
     sd.dwMipMapCount = levels;
-    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | g_mem | (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | mem | (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
     sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
     sd.ddpfPixelFormat.dwFlags = DDPF_RGB | (tfmt[f].a ? DDPF_ALPHAPIXELS : 0);
     sd.ddpfPixelFormat.dwRGBBitCount = tfmt[f].bpp;
@@ -756,7 +763,7 @@ static LPDIRECTDRAWSURFACE7 texture(DWORD w, DWORD h, DWORD f, DWORD levels, TEX
     sd.ddpfPixelFormat.dwRGBAlphaBitMask = tfmt[f].a;
     if (FAILED(hr = IDirectDraw7_CreateSurface(g_dd, &sd, &s, NULL))) {
         say("texture %lux%lu %s, %lu levels, %s memory: CreateSurface %08lx", w, h, tfmt[f].name, levels,
-            g_mem == DDSCAPS_VIDEOMEMORY ? "video" : "system", hr);
+            mem == DDSCAPS_VIDEOMEMORY ? "video" : "system", hr);
         return NULL;
     }
     g_tex[g_ntex++] = s;
@@ -968,6 +975,8 @@ static void scene_tex_update(LPDIRECT3DDEVICE7 d)
     quad(d, 33.5f, -0.5f, 65.5f, 31.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
 }
 
+static DWORD want_dxt1(DWORD x, DWORD y);
+
 /* The scene on the HAL device against what it must give, pixel by pixel
  * (RGB; NOCHECK: not judged). For what the RGB device does not do
  * exactly: its bilinear weights are coarse, its LOD is an approximation
@@ -1007,6 +1016,18 @@ static void expect_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const c
         IDirectDrawSurface7_Unlock(a, NULL);
     } else {
         bad = w * h;
+    }
+    if (bad && want == want_dxt1 &&
+        SUCCEEDED(IDirectDrawSurface7_Lock(a, NULL, &sa, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        DWORD tx, ty;                   /* the card's texels, for working out its decoding */
+        for (ty = 0; ty < 8; ty++) {
+            char line[200];
+            line[0] = 0;
+            for (tx = 0; tx < 8; tx++)
+                wsprintfA(line + lstrlenA(line), " %06lx", pixel(&sa, 32, tx * 8 + 4, ty * 5 + 2) & 0xFFFFFF);
+            say("  DXT1 texels row %lu:%s", ty, line);
+        }
+        IDirectDrawSurface7_Unlock(a, NULL);
     }
     check(!bad, "%s %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", phase, name, bad, tol, worst,
           nshow ? "; HAL/expected at" : "", where);
@@ -1080,6 +1101,250 @@ static DWORD want_stages(DWORD x, DWORD y)
                   (float)(t & 0xFF) * 128.0f / 255.0f);
 }
 
+/* IDirect3DDevice7::Load (TEXBLT): part of a system-memory texture into
+ * the device's texture at an offset, then a whole mip chain */
+static void scene_load(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 dst = texture(8, 8, TF_A8R8G8B8, 1, tx_levels),
+                         src = texture_in(8, 8, TF_A8R8G8B8, 1, tx_grid, DDSCAPS_SYSTEMMEMORY);
+    POINT pt;
+    RECT r;
+    HRESULT hr;
+    if (!dst || !src) return;
+    pt.x = 1;
+    pt.y = 3;
+    SetRect(&r, 2, 2, 6, 5);
+    if (FAILED(hr = IDirect3DDevice7_Load(d, dst, &pt, src, &r, 0))) say("Load: %08lx", hr);
+    tex_base(d, dst);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+static void scene_load_mip(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 dst = texture(32, 32, TF_A8R8G8B8, 6, tx_grid),
+                         src = texture_in(32, 32, TF_A8R8G8B8, 6, tx_levels, DDSCAPS_SYSTEMMEMORY);
+    float x = -0.5f, s = 32.0f;
+    POINT pt;
+    RECT r;
+    DWORD i;
+    HRESULT hr;
+    if (!dst || !src) return;
+    pt.x = pt.y = 0;
+    SetRect(&r, 0, 0, 32, 32);          /* DX7 refuses a NULL rectangle here (E_INVALIDARG, seen 2026-11-03) */
+    if (FAILED(hr = IDirect3DDevice7_Load(d, dst, &pt, src, &r, 0))) say("Load: %08lx", hr);
+    tex_base(d, dst);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_POINT);
+    for (i = 0; i < 5; i++, x += s + 1.0f, s *= 0.5f) quad(d, x, -0.5f, x + s, -0.5f + s, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* ------------------------------------------------- DXT (compressed) */
+
+/* block (bx, by) of level l, 8 or 16 bytes */
+typedef void (*BLOCKS)(DWORD l, DWORD bx, DWORD by, BYTE *out);
+
+static LPDIRECTDRAWSURFACE7 texture_dxt(DWORD w, DWORD h, DWORD fourcc, DWORD levels, BLOCKS bf)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 s = NULL, l;
+    DDSCAPS2 caps;
+    DWORD i, bs = fourcc == MAKEFOURCC('D', 'X', 'T', '1') ? 8 : 16;
+    HRESULT hr;
+    if (g_ntex == 16) return NULL;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | (levels > 1 ? DDSD_MIPMAPCOUNT : 0);
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    sd.dwMipMapCount = levels;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | g_mem | (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_FOURCC;
+    sd.ddpfPixelFormat.dwFourCC = fourcc;
+    if (FAILED(hr = IDirectDraw7_CreateSurface(g_dd, &sd, &s, NULL))) {
+        say("texture %lux%lu %.4s, %lu levels: CreateSurface %08lx", w, h, (const char *)&fourcc, levels, hr);
+        return NULL;
+    }
+    g_tex[g_ntex++] = s;
+    l = s;
+    IDirectDrawSurface7_AddRef(l);
+    for (i = 0; i < levels && l; i++) {
+        LPDIRECTDRAWSURFACE7 next = NULL;
+        DDSURFACEDESC2 ld;
+        ZeroMemory(&ld, sizeof ld);
+        ld.dwSize = sizeof ld;
+        if (SUCCEEDED(IDirectDrawSurface7_Lock(l, NULL, &ld, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+            DWORD nbx = (ld.dwWidth + 3) / 4, nby = (ld.dwHeight + 3) / 4, x, y;
+            if (i == 0 && (ld.dwFlags & DDSD_LINEARSIZE) && ld.dwLinearSize != nbx * nby * bs)
+                say("NOTE %.4s %lux%lu: linear size %lu, expected %lu", (const char *)&fourcc, w, h, ld.dwLinearSize,
+                    nbx * nby * bs);
+            for (y = 0; y < nby; y++)   /* blocks packed row after row */
+                for (x = 0; x < nbx; x++) bf(i, x, y, (BYTE *)ld.lpSurface + (y * nbx + x) * bs);
+            IDirectDrawSurface7_Unlock(l, NULL);
+        }
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+        if (i + 1 < levels) IDirectDrawSurface7_GetAttachedSurface(l, &caps, &next);
+        IDirectDrawSurface7_Release(l);
+        l = next;
+    }
+    if (l) IDirectDrawSurface7_Release(l);
+    return s;
+}
+
+static void put16(BYTE *p, DWORD v) { p[0] = (BYTE)v; p[1] = (BYTE)(v >> 8); }
+static void put32(BYTE *p, DWORD v) { put16(p, v & 0xFFFF); put16(p + 2, v >> 16); }
+
+/* 565 -> 8-bit channels by bit replication */
+static DWORD rgb565(DWORD c)
+{
+    DWORD r = c >> 11, g = (c >> 5) & 63, b = c & 31;
+    return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
+
+/* DXT1 colour blocks of the 8 x 8 texture: block 0 and 3 have four
+ * colours (c0 > c1), 1 and 2 three and transparent black (c0 <= c1);
+ * texel (x, y) of a block uses index (x + y) & 3 */
+static const DWORD dxt1_c[4][2] = { { 0xF800, 0x001F }, { 0x07E0, 0xFFE0 }, { 0x0010, 0x8410 }, { 0xFFFF, 0x0000 } };
+
+static void dxt1_colors(DWORD l, DWORD bx, DWORD by, BYTE *out)
+{
+    DWORD k = by * 2 + bx, idx = 0, i;
+    (void)l;
+    for (i = 0; i < 16; i++) idx |= (((i & 3) + (i >> 2)) & 3) << (2 * i);
+    put16(out, dxt1_c[k][0]);
+    put16(out + 2, dxt1_c[k][1]);
+    put32(out + 4, idx);
+}
+
+/* The G92's DXT1 decoding (measured 2026-11-03, STATUS.md): red and blue
+ * interpolated from the 5-bit values, (2a + b) * 22 / 8 (four colours)
+ * or (a + b) * 33 / 8 (three); green from the expanded 8-bit values with
+ * weights 80/256 and 128/256 and its own rounding. It is the decoder
+ * rgbcx calls cBC1NVidia; the plain thirds of the format description
+ * are up to 5 levels off in green. */
+static int cdiv(int a, int b) { return a / b; }          /* C truncation, as written */
+
+static DWORD dxt1_texel(DWORD x, DWORD y)
+{
+    DWORD k = (y / 4) * 2 + x / 4, i = ((x & 3) + (y & 3)) & 3, c0 = dxt1_c[k][0], c1 = dxt1_c[k][1];
+    int r0 = (int)(c0 >> 11), g0 = (int)((c0 >> 5) & 63), b0 = (int)(c0 & 31);
+    int r1 = (int)(c1 >> 11), g1 = (int)((c1 >> 5) & 63), b1 = (int)(c1 & 31);
+    int G0 = g0 << 2 | g0 >> 4, G1 = g1 << 2 | g1 >> 4, gd = G1 - G0, r, g, b;
+    if (i == 0) return rgb565(c0);
+    if (i == 1) return rgb565(c1);
+    if (c0 > c1) {
+        if (i == 2) {
+            r = (2 * r0 + r1) * 22 / 8;
+            g = cdiv(256 * G0 + cdiv(gd, 4) + 128 + gd * 80, 256);
+            b = (2 * b0 + b1) * 22 / 8;
+        } else {
+            r = (2 * r1 + r0) * 22 / 8;
+            g = cdiv(256 * G1 - cdiv(gd, 4) + 128 - gd * 80, 256);
+            b = (2 * b1 + b0) * 22 / 8;
+        }
+    } else {
+        if (i == 3) return 0;           /* transparent black */
+        r = (r0 + r1) * 33 / 8;
+        g = cdiv(256 * G0 + cdiv(gd, 4) + 128 + gd * 128, 256);
+        b = (b0 + b1) * 33 / 8;
+    }
+    return (DWORD)r << 16 | (DWORD)g << 8 | (DWORD)b;
+}
+
+static void scene_dxt1(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture_dxt(8, 8, MAKEFOURCC('D', 'X', 'T', '1'), 1, dxt1_colors);
+    if (!t) return;
+    tex_base(d, t);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+static DWORD want_dxt1(DWORD x, DWORD y)
+{
+    if (x >= 64 || y >= 40) return 0x101010;
+    return dxt1_texel(x / 8, y / 5);
+}
+
+/* a 32 x 32 DXT1 chain, a solid colour per level (565-exact) */
+static void dxt1_levels(DWORD l, DWORD bx, DWORD by, BYTE *out)
+{
+    static const DWORD c[6] = { 0xF800, 0x07E0, 0x001F, 0xFFE0, 0x07FF, 0xF81F };
+    (void)bx;
+    (void)by;
+    put16(out, c[l % 6]);
+    put16(out + 2, c[l % 6]);
+    put32(out + 4, 0);
+}
+
+static void scene_dxt1_mip(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture_dxt(32, 32, MAKEFOURCC('D', 'X', 'T', '1'), 6, dxt1_levels);
+    float x = -0.5f, s = 32.0f;
+    DWORD i;
+    if (!t) return;
+    tex_base(d, t);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_POINT);
+    for (i = 0; i < 5; i++, x += s + 1.0f, s *= 0.5f) quad(d, x, -0.5f, x + s, -0.5f + s, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* DXT3: explicit 4-bit alpha a = (x + 4y) & 15; DXT5: alpha0 = 0xF0,
+ * alpha1 = 0x30, index (x + y) & 7. Shown as grey (ALPHAREPLICATE). */
+static void dxt3_alpha(DWORD l, DWORD bx, DWORD by, BYTE *out)
+{
+    DWORD i;
+    (void)l;
+    (void)bx;
+    (void)by;
+    for (i = 0; i < 16; i += 2) out[i / 2] = (BYTE)((((i & 3) + 4 * (i >> 2)) & 15) | ((((i + 1) & 3) + 4 * ((i + 1) >> 2)) & 15) << 4);
+    put16(out + 8, 0xFFFF);
+    put16(out + 10, 0xFFFF);
+    put32(out + 12, 0);
+}
+
+static void dxt5_alpha(DWORD l, DWORD bx, DWORD by, BYTE *out)
+{
+    DWORD i, b;
+    (void)l;
+    (void)bx;
+    (void)by;
+    ZeroMemory(out, 16);
+    out[0] = 0xF0;
+    out[1] = 0x30;
+    for (i = 0; i < 16; i++) {          /* 48 bits of 3-bit indices from byte 2 */
+        DWORD v = ((i & 3) + (i >> 2)) & 7;
+        for (b = 0; b < 3; b++)
+            if ((v >> b) & 1) out[2 + (3 * i + b) / 8] |= (BYTE)(1u << ((3 * i + b) % 8));
+    }
+    put16(out + 8, 0xFFFF);
+    put16(out + 10, 0xFFFF);
+}
+
+static DWORD scene_fourcc;
+static void scene_dxt_alpha(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture_dxt(4, 4, scene_fourcc, 1,
+                                         scene_fourcc == MAKEFOURCC('D', 'X', 'T', '3') ? dxt3_alpha : dxt5_alpha);
+    if (!t) return;
+    tex_base(d, t);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE | D3DTA_ALPHAREPLICATE);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+static DWORD want_dxt_alpha(DWORD x, DWORD y)
+{
+    DWORD tx, ty, a;
+    if (x >= 64 || y >= 40) return 0x101010;
+    tx = x / 16;
+    ty = y / 10;
+    if (scene_fourcc == MAKEFOURCC('D', 'X', 'T', '3')) {
+        a = ((tx + 4 * ty) & 15) * 17;
+    } else {
+        DWORD i = (tx + ty) & 7;
+        a = i == 0 ? 0xF0 : i == 1 ? 0x30 : ((8 - i) * 0xF0 + (i - 1) * 0x30 + 3) / 7;
+    }
+    return a << 16 | a << 8 | a;
+}
+
 static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 {
     static char names[5][40];
@@ -1101,6 +1366,14 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     scene_fmt = TF_A4R4G4B4;
     compare_scene(dd, d3d, scene_tex_alpha, "texture alpha, A4R4G4B4", 12);
     compare_scene(dd, d3d, scene_tex_update, "texture written between draws", 0);
+    compare_scene(dd, d3d, scene_load, "Load of a rectangle (TEXBLT)", 0);
+    expect_scene(dd, d3d, scene_load_mip, "Load of a mip chain (TEXBLT)", want_mip, 0);
+    expect_scene(dd, d3d, scene_dxt1, "DXT1 colours", want_dxt1, 0);
+    expect_scene(dd, d3d, scene_dxt1_mip, "DXT1 mip levels (32 to 2)", want_mip, 0);
+    scene_fourcc = MAKEFOURCC('D', 'X', 'T', '3');
+    expect_scene(dd, d3d, scene_dxt_alpha, "DXT3 alpha", want_dxt_alpha, 1);
+    scene_fourcc = MAKEFOURCC('D', 'X', 'T', '5');
+    expect_scene(dd, d3d, scene_dxt_alpha, "DXT5 alpha", want_dxt_alpha, 2);
     phase = "D2";
 }
 

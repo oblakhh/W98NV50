@@ -18,7 +18,7 @@
 
 static D3DHAL_GLOBALDRIVERDATA gdd;
 static D3DHAL_CALLBACKS        cb1;
-static DDSURFACEDESC           texfmt[5];
+static DDSURFACEDESC           texfmt[10];
 
 /* ------------------------------------------------------------- caps */
 
@@ -71,6 +71,7 @@ static void texformat(DDSURFACEDESC *s, DWORD flags, DWORD bits, DWORD a, DWORD 
 static void fill_gdd(void)
 {
     D3DDEVICEDESC_V1 *h = &gdd.hwCaps;
+    DWORD i;
     ZeroMemory(&gdd, sizeof gdd);
     gdd.dwSize = sizeof gdd;
     h->dwSize = sizeof *h;
@@ -91,6 +92,10 @@ static void fill_gdd(void)
     texformat(&texfmt[2], DDPF_RGB, 16, 0, 0xF800, 0x07E0, 0x001F);
     texformat(&texfmt[3], DDPF_RGB | DDPF_ALPHAPIXELS, 16, 0x8000, 0x7C00, 0x03E0, 0x001F);
     texformat(&texfmt[4], DDPF_RGB | DDPF_ALPHAPIXELS, 16, 0xF000, 0x0F00, 0x00F0, 0x000F);
+    for (i = 0; i < 5; i++) {           /* DXT1-5 */
+        texformat(&texfmt[5 + i], DDPF_FOURCC, 0, 0, 0, 0, 0);
+        texfmt[5 + i].ddpfPixelFormat.dwFourCC = MAKEFOURCC('D', 'X', 'T', '1' + i);
+    }
     gdd.dwNumTextureFormats = sizeof texfmt / sizeof texfmt[0];
     gdd.lpTextureFormats = texfmt;
 }

@@ -216,6 +216,12 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         }
         break;
     }
+    case D3DDP2OP_TEXBLT: {
+        DWORD i;
+        d3d_draw_flush(ctx);            /* draws before it sample the old texels */
+        for (i = 0; i < c->wStateCount; i++) d3dtex_blt(ctx, (const D3DHAL_DP2TEXBLT *)p + i);
+        break;
+    }
     case D3DDP2OP_VIEWPORTINFO: {
         const D3DHAL_DP2VIEWPORTINFO *v = (const D3DHAL_DP2VIEWPORTINFO *)p + (c->wStateCount ? c->wStateCount - 1 : 0);
         ctx->vx = v->dwX;

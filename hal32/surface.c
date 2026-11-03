@@ -41,10 +41,19 @@ SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
 }
 
 /* Bits per pixel of a format we can place: RGB 8 (palettised), 16, 32;
- * Z buffers of 16 or 24/32 bits (D0: linear like the rest). */
+ * Z buffers of 16 or 24/32 bits; DXT1 (4 bits a texel) and DXT2-5 (8). */
 DWORD format_bpp(const DDPIXELFORMAT *pf)
 {
-    if (pf->dwFlags & DDPF_FOURCC) return 0;
+    if (pf->dwFlags & DDPF_FOURCC) {
+        switch (pf->dwFourCC) {
+        case MAKEFOURCC('D', 'X', 'T', '1'): return 4;
+        case MAKEFOURCC('D', 'X', 'T', '2'):
+        case MAKEFOURCC('D', 'X', 'T', '3'):
+        case MAKEFOURCC('D', 'X', 'T', '4'):
+        case MAKEFOURCC('D', 'X', 'T', '5'): return 8;
+        }
+        return 0;
+    }
     if (pf->dwFlags & DDPF_ZBUFFER) return pf->dwZBufferBitDepth <= 16 ? 16 : 32;
     if (!(pf->dwFlags & DDPF_RGB)) return 0;
     switch (pf->dwRGBBitCount) {
@@ -101,6 +110,12 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         ;
     if (i == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
     pitch = ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul;     /* the 2D engine wants pitch % 64 == 0 */
+    if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC)) {
+        /* DXTn: rows of 4x4 blocks packed one after the other, as
+         * applications copy them (vmhal9x ddraw.c SurfaceDataSize) */
+        pitch = (((DWORD)g->wWidth + 3) / 4) * (bpp == 4 ? 8u : 16u);
+        rows = ((DWORD)g->wHeight + 3) / 4;
+    }
     ZeroMemory(&in, sizeof in);
     in.align = 4096;
     in.domain = NV50_BO_DOMAIN_VRAM;
@@ -138,9 +153,14 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
     surfs[i].zeta = zeta;
     surfs[i].zfmt = stencil ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT : NV_G80_ZETA_FORMAT_Z32_FLOAT;
+    surfs[i].fourcc = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC)
+                          ? g->ddpfSurface.dwFourCC : 0;
     vid_used += surfs[i].size;
     g->fpVidMem = out.cpu_lin;
     g->lPitch = (LONG)(zeta ? ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul : pitch);
+    /* compressed: DirectDraw reports lPitch as dwLinearSize, the whole
+     * surface (Windows' behaviour as Wine's ddraw tests have it) */
+    if (surfs[i].fourcc) g->lPitch = (LONG)(pitch * rows);
     g->dwReserved1 = i + 1;
     s->ddsCaps.dwCaps &= ~(DWORD)(DDSCAPS_SYSTEMMEMORY | DDSCAPS_NONLOCALVIDMEM);
     s->ddsCaps.dwCaps |= DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM;

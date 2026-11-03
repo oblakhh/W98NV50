@@ -139,6 +139,20 @@ Design decisions taken for D3 (2026-11-03):
   done and the cap is not set.
 - Stencil follows the render states when the Z buffer has stencil
   (Z32F_S8); one-sided only (DX7 has no two-sided stencil).
+- DXT1-5: listed as FourCC codes in DDHALINFO and as texture formats.
+  The surfaces hold rows of 4x4 blocks packed one after the other (as
+  applications copy them), and lPitch is the whole size (DirectDraw
+  reports it as dwLinearSize, Windows' behaviour per Wine's tests). The
+  block-linear copy is made from blocks as if they were BGRA8 pixels
+  (8 or 16 bytes = 2 or 4 pixels) in Mesa's layout from the rows of
+  blocks. Rows that are not 64-byte aligned (levels under 32 texels for
+  DXT1, 16 for DXT3/5), which the 2D engine does not take, are realigned
+  by the CPU into the vertex ring first. DirectDraw's Blt is not offered
+  for compressed surfaces.
+- TEXBLT (IDirect3DDevice7::Load) copies with the CPU, level by level
+  (the rectangle halved per level), since its source is usually a
+  system-memory texture; a destination handle of 0 (preload a managed
+  texture) does nothing, as the runtime manages textures here.
 
 ## Phase 3 plan (DirectDraw HAL)
 

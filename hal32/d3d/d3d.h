@@ -85,6 +85,7 @@ void d3dtex_bind(D3DCTX *c, DWORD stage);      /* up to date, with its sampler, 
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
 void d3dtex_unbind(void);
+void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);
 
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);

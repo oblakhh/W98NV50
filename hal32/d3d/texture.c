@@ -2,7 +2,8 @@
  * texture.c - textures for the 3D engine (hal32/README.md D3).
  *
  * DirectDraw gives every mip level its own pitch-linear surface, which the
- * CPU (Lock) and the 2D engine (Blt) write. The 3D engine samples a
+ * CPU (Lock) and the 2D engine (Blt) write; DXT1-5 levels are rows of
+ * 4x4 blocks packed one after the other. The 3D engine samples a
  * block-linear copy of the whole chain, laid out as Mesa lays out a 2D
  * miptree (nv50_miptree.c nv50_miptree_init_layout_tiled: per level a
  * tile mode from its height, pitch aligned to 64 bytes, rows to the tile
@@ -10,7 +11,9 @@
  * draw samples the texture and brought up to date before a draw when a
  * level was written since (SURFREC.cpu_written, or drawn into: its render
  * target shadow is newer), by 2D-engine copies on the DirectDraw channel,
- * so they are in order with the draws around them.
+ * so they are in order with the draws around them. A level whose rows are
+ * not 64-byte aligned (small DXT levels), which the 2D engine does not
+ * take, goes through the vertex ring first, copied by the CPU.
  *
  * Each texture has a fixed TIC entry, its slot here; sampler states get
  * TSC entries from a cache. The CPU writes an entry only while no queued
@@ -35,26 +38,40 @@
 #define SWZ(x, y, z, w) (NV_G80_TIC_SOURCE_##x << NV_TIC_0_X_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##y << NV_TIC_0_Y_SOURCE__SHIFT | \
                          NV_G80_TIC_SOURCE_##z << NV_TIC_0_Z_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##w << NV_TIC_0_W_SOURCE__SHIFT)
 typedef struct {
-    DWORD bpp, rmask, amask;
+    DWORD bpp, rmask, amask, fourcc;
+    DWORD bw, bpb;                      /* block width and height (texels), bytes per block */
     DWORD tic0;
-    DWORD copy;                         /* 2D-engine format of a raw copy */
+    DWORD copy, cpb;                    /* 2D-engine format of a raw copy, its bytes per pixel */
     const char *name;
 } TXFMT;
+#define BGRA8 NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4
+#define RAW16 NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2
 static const TXFMT fmts[] = {
-    { 32, 0x00FF0000, 0xFF000000, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, A),
-      NV_G80_SURFACE_FORMAT_BGRA8_UNORM, "A8R8G8B8" },
-    { 32, 0x00FF0000, 0, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, ONE_FLOAT),
-      NV_G80_SURFACE_FORMAT_BGRA8_UNORM, "X8R8G8B8" },
-    { 16, 0xF800, 0, NV_TIC_0_COMPONENTS_SIZES_B5G6R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT),
-      NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, "R5G6B5" },
-    { 16, 0x7C00, 0x8000, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, A),
-      NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, "A1R5G5B5" },
-    { 16, 0x7C00, 0, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT),
-      NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, "X1R5G5B5" },
-    { 16, 0x0F00, 0xF000, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, A),
-      NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, "A4R4G4B4" },
-    { 16, 0x0F00, 0, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, ONE_FLOAT),
-      NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, "X4R4G4B4" },
+    { 32, 0x00FF0000, 0xFF000000, 0, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, A), BGRA8,
+      "A8R8G8B8" },
+    { 32, 0x00FF0000, 0, 0, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), BGRA8,
+      "X8R8G8B8" },
+    { 16, 0xF800, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_B5G6R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16, "R5G6B5" },
+    { 16, 0x7C00, 0x8000, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, A), RAW16,
+      "A1R5G5B5" },
+    { 16, 0x7C00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
+      "X1R5G5B5" },
+    { 16, 0x0F00, 0xF000, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, A), RAW16,
+      "A4R4G4B4" },
+    { 16, 0x0F00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
+      "X4R4G4B4" },
+    /* DXT: Mesa's DXT1_RGBA, DXT3_RGBA, DXT5_RGBA; DXT2 and DXT4 are the
+     * same blocks with premultiplied colour, which sampling ignores */
+    { 4, 0, 0, MAKEFOURCC('D', 'X', 'T', '1'), 4, 8, NV_TIC_0_COMPONENTS_SIZES_DXT1 | UNORM4 | SWZ(R, G, B, A), BGRA8,
+      "DXT1" },
+    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '2'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT23 | UNORM4 | SWZ(R, G, B, A),
+      BGRA8, "DXT2" },
+    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '3'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT23 | UNORM4 | SWZ(R, G, B, A),
+      BGRA8, "DXT3" },
+    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '4'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT45 | UNORM4 | SWZ(R, G, B, A),
+      BGRA8, "DXT4" },
+    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '5'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT45 | UNORM4 | SWZ(R, G, B, A),
+      BGRA8, "DXT5" },
 };
 #define NFMT (sizeof fmts / sizeof fmts[0])
 
@@ -79,23 +96,32 @@ static DWORD tile_mode(DWORD h)
     return ny > 64 ? 0x40 : ny > 32 ? 0x30 : ny > 16 ? 0x20 : ny > 8 ? 0x10 : 0;
 }
 
-/* byte offset of level l in the block-linear copy and its tile mode;
- * l == nlvl gives the total size */
+/* a level's size in blocks (texels for RGB formats) */
+static DWORD blocks_x(const TEX *t, DWORD l) { return (t->lvl[l]->width + fmts[t->fmt].bw - 1) / fmts[t->fmt].bw; }
+static DWORD blocks_y(const TEX *t, DWORD l) { return (t->lvl[l]->height + fmts[t->fmt].bw - 1) / fmts[t->fmt].bw; }
+
+/* byte offset of level l in the block-linear copy and its tile mode
+ * (Mesa: from the rows of blocks); l == nlvl gives the total size */
 static DWORD level_offset(const TEX *t, DWORD l, DWORD *tm)
 {
-    DWORD i, off = 0, bytes = fmts[t->fmt].bpp / 8;
+    DWORD i, off = 0;
     for (i = 0; i < t->nlvl; i++) {
-        DWORD m = tile_mode(t->lvl[i]->height), rows = 4u << (m >> 4);
+        DWORD by = blocks_y(t, i), m = tile_mode(by), rows = 4u << (m >> 4);
         if (i == l) break;
-        off += ((t->lvl[i]->width * bytes + 63) & ~63ul) * ((t->lvl[i]->height + rows - 1) & ~(rows - 1));
+        off += ((blocks_x(t, i) * fmts[t->fmt].bpb + 63) & ~63ul) * ((by + rows - 1) & ~(rows - 1));
     }
-    if (tm) *tm = i < t->nlvl ? tile_mode(t->lvl[i]->height) : 0;
+    if (tm) *tm = i < t->nlvl ? tile_mode(blocks_y(t, i)) : 0;
     return off;
 }
 
 static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
 {
     DWORD i, rmask, amask;
+    if (r->fourcc) {
+        for (i = 0; i < NFMT; i++)
+            if (fmts[i].fourcc == r->fourcc) return i;
+        return NFMT;
+    }
     if (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) {
         const DDPIXELFORMAT *pf = &s->lpGbl->ddpfSurface;
         if (!(pf->dwFlags & DDPF_RGB) || (pf->dwFlags & (DDPF_PALETTEINDEXED8 | DDPF_FOURCC))) return NFMT;
@@ -106,7 +132,7 @@ static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
         amask = 0;
     }
     for (i = 0; i < NFMT; i++)
-        if (fmts[i].bpp == r->bpp && fmts[i].rmask == rmask && fmts[i].amask == amask) return i;
+        if (!fmts[i].fourcc && fmts[i].bpp == r->bpp && fmts[i].rmask == rmask && fmts[i].amask == amask) return i;
     return NFMT;
 }
 
@@ -189,7 +215,8 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
         DWORD want_w = top->width >> t->nlvl, want_h = top->height >> t->nlvl;
         if (!want_w) want_w = 1;
         if (!want_h) want_h = 1;
-        if (!r || r->zeta || r->bpp != top->bpp || r->width != want_w || r->height != want_h ||
+        if (!r || r->zeta || r->bpp != top->bpp || r->fourcc != top->fourcc || r->width != want_w ||
+            r->height != want_h ||
             (r->tex_slot && r->tex_slot != i + 1))
             break;
         t->lvl[t->nlvl++] = r;
@@ -327,6 +354,105 @@ static DWORD sampler(const D3DCTX *c, DWORD stage)
     return i;
 }
 
+/* ------------------------------------------------------------- TEXBLT */
+
+/* where a surface's texels are for the CPU: pointer, row pitch, bytes per
+ * block, block size; FALSE if it is nothing a texture copy can use */
+static BOOL texels(LPDDRAWI_DDRAWSURFACE_LCL s, BYTE **p, DWORD *pitch, DWORD *bpb, DWORD *bw)
+{
+    LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
+    SURFREC *r = surf_of(g);
+    DWORD bpp = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? format_bpp(&g->ddpfSurface) : blk->cur.bpp;
+    if (!g->fpVidMem || !bpp || (r && r->zeta)) return FALSE;
+    *p = (BYTE *)g->fpVidMem;
+    *bw = 1;
+    *bpb = bpp / 8;
+    *pitch = (DWORD)g->lPitch;
+    if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC)) {
+        *bw = 4;
+        *bpb = bpp == 4 ? 8 : 16;
+        *pitch = ((g->wWidth + 3) / 4) * *bpb;  /* rows of blocks packed (lPitch is the whole size) */
+    }
+    if (r) {                            /* ours: the GPU is done with it, drawings are in it */
+        shadow_resolve(r);
+        chan_wait(r->last_seq);
+        *pitch = r->pitch;
+    }
+    return TRUE;
+}
+
+/* D3DDP2OP_TEXBLT (IDirect3DDevice7::Load): the rectangle of the source
+ * texture to the point of the destination, in every mip level both have
+ * (the rectangle halved per level); by the CPU, as the source is mostly
+ * a system-memory texture. A destination handle of 0 asks to preload a
+ * managed texture, which the runtime manages here: nothing to do. */
+void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL dst, src;
+    LONG x = b->pDest.x, y = b->pDest.y, l = b->rSrc.left, t = b->rSrc.top, rr = b->rSrc.right, bb = b->rSrc.bottom;
+    DWORD lv;
+    if (!b->dwDDDestSurface) return;
+    dst = d3d_surface(c->ddlcl, b->dwDDDestSurface);
+    src = d3d_surface(c->ddlcl, b->dwDDSrcSurface);
+    if (!dst || !src) return;
+    if (rr <= l || bb <= t) {           /* an empty rectangle: the whole source */
+        l = t = 0;
+        rr = src->lpGbl->wWidth;
+        bb = src->lpGbl->wHeight;
+    }
+    for (lv = 0; dst && src && lv < MAX_LEVELS; lv++) {
+        BYTE *sp, *dp;
+        DWORD spitch, dpitch, sbpb, dbpb, sbw, dbw, row, rows, k;
+        SURFREC *dr = surf_of(dst->lpGbl);
+        LONG w, h;
+        if (!texels(src, &sp, &spitch, &sbpb, &sbw) || !texels(dst, &dp, &dpitch, &dbpb, &dbw) || sbpb != dbpb ||
+            sbw != dbw)
+            break;
+        if (rr > (LONG)src->lpGbl->wWidth) rr = src->lpGbl->wWidth;
+        if (bb > (LONG)src->lpGbl->wHeight) bb = src->lpGbl->wHeight;
+        w = rr - l;
+        h = bb - t;
+        if (x + w > (LONG)dst->lpGbl->wWidth) w = (LONG)dst->lpGbl->wWidth - x;
+        if (y + h > (LONG)dst->lpGbl->wHeight) h = (LONG)dst->lpGbl->wHeight - y;
+        if (w <= 0 || h <= 0 || l < 0 || t < 0 || x < 0 || y < 0) break;
+        row = ((DWORD)w + sbw - 1) / sbw * sbpb;
+        rows = ((DWORD)h + sbw - 1) / sbw;
+        for (k = 0; k < rows; k++)
+            CopyMemory(dp + ((DWORD)y / dbw + k) * dpitch + (DWORD)x / dbw * dbpb,
+                       sp + ((DWORD)t / sbw + k) * spitch + (DWORD)l / sbw * sbpb, row);
+        if (dr) {
+            dr->cpu_written = TRUE;
+            if (dr->sh_handle) dr->sh_lin_newer = TRUE;
+        }
+        /* the next level: half of everything */
+        x /= 2; y /= 2; l /= 2; t /= 2;
+        rr = (rr + 1) / 2;
+        bb = (bb + 1) / 2;
+        dst = next_level(dst);
+        src = next_level(src);
+    }
+}
+
+/* level l from its DirectDraw surface into the block-linear copy */
+static void upload(TEX *t, DWORD l)
+{
+    SURFREC *r = t->lvl[l];
+    const TXFMT *f = &fmts[t->fmt];
+    DWORD tm, off = level_offset(t, l, &tm), row = blocks_x(t, l) * f->bpb, rows = blocks_y(t, l);
+    u64 src = r->gpu;
+    DWORD pitch = r->pitch;
+    if (pitch % 64) {                   /* rows the 2D engine does not take: realigned by the CPU */
+        DWORD y, aligned = (row + 63) & ~63ul;
+        BYTE *dst = d3dhw_ring(aligned * rows + 256, &src);
+        if (!dst) return;
+        dst += (DWORD)((256 - (src & 255)) & 255);
+        src = (src + 255) & ~(u64)255;
+        for (y = 0; y < rows; y++) CopyMemory(dst + y * aligned, (const BYTE *)r->cpu + y * pitch, row);
+        pitch = aligned;
+    }
+    blt_copy(t->gpu + off, 0, tm, src, pitch, 0, row / f->cpb, rows, f->copy);
+}
+
 /* Before a draw that samples the stage's texture as texture unit `stage`
  * of the fragment program: the block-linear copy brought up to date, the
  * sampler, the binding. */
@@ -339,21 +465,21 @@ void d3dtex_bind(D3DCTX *c, DWORD stage)
     slot = (DWORD)(t - tex);
     for (l = 0; l < t->nlvl; l++) {
         SURFREC *r = t->lvl[l];
-        DWORD tm, off;
         if (r->sh_handle && r->sh_gpu_newer) {  /* rendered into: that first */
             shadow_resolve(r);
             r->cpu_written = TRUE;
         }
         if (!r->cpu_written) continue;
-        off = level_offset(t, l, &tm);
-        blt_copy(t->gpu + off, 0, tm, r->gpu, r->pitch, 0, r->width, r->height, fmts[t->fmt].copy);
+        upload(t, l);
         r->cpu_written = FALSE;
         n++;
     }
     if (n) {
         n_uploads += n;
-        if ((seq = chan_submit()) != 0)
+        if ((seq = chan_submit()) != 0) {
             for (l = 0; l < t->nlvl; l++) t->lvl[l]->last_seq = seq;   /* a Lock waits for the copy */
+            d3dhw_ring_fence(seq);      /* staged rows */
+        }
         flush_needed = TRUE;
     }
     tsc = sampler(c, stage);

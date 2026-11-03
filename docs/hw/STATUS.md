@@ -1144,3 +1144,29 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - DX7 SDK Boids (textured globe), Billboard (alpha-tested trees,
     clouds, shadows) and MTexture (single-pass multitexture) run full
     screen at 59.76 fps with the runtime's software T&L.
+- 2026-11-03, **Phase 5 D3: DXT1-5 and TEXBLT; the G92's DXT1 decoding**
+  (`tools/win98/d3dtest`: 20 D3 checks, 0 failures overall).
+  - DXT1-5 textures sample correctly from block-linear copies made by
+    the 2D engine treating each block as 2 (DXT1) or 4 (DXT3/5) BGRA8
+    pixels, in Mesa's layout from the rows of blocks. A 32 x 32 DXT1
+    chain down to 2 x 2 is exact; its levels under 32 texels go through
+    a CPU realignment, because their rows are not 64-byte aligned.
+  - DXT3 explicit alpha is exact. DXT5 interpolated alpha is within 2 of
+    ((8 - i) a0 + (i - 1) a1) / 7.
+  - **DXT1 colour decoding is NVIDIA's, not the format description's.**
+    Point-sampled texels of four blocks (two four-colour, two
+    three-colour) read back through the HAL:
+    - red and blue are interpolated from the 5-bit values:
+      (2a + b) * 22 / 8 with four colours, (a + b) * 33 / 8 with three;
+    - green is interpolated from the 8-bit expansions g0, g1 with
+      d = g1 - g0: (256 g0 + d/4 + 128 + 80 d) / 256 for colour 2 and
+      (256 g1 - d/4 + 128 - 80 d) / 256 for colour 3 (128 d for the
+      three-colour mid point), C integer division throughout;
+    - all 16 interpolated texels match this exactly. It is the decoder
+      rgbcx calls cBC1NVidia. White/black blocks give green 0xaf/0x50
+      where thirds give 0xaa/0x55.
+    - d3dtest checks DXT1 against this model with tolerance 0.
+  - TEXBLT (IDirect3DDevice7::Load) of a rectangle from a system-memory
+    texture matches the RGB device exactly, and a Load of a 6-level
+    chain fills every level. DX7 refuses a NULL source rectangle for
+    Load (E_INVALIDARG).

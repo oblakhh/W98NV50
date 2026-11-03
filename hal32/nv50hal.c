@@ -40,6 +40,7 @@ typedef struct {
     DDHAL_DDPALETTECALLBACKS pcb;
     DDHAL_DDEXEBUFCALLBACKS  ecb;
     DDHALMODEINFO            modes[NV50DD_MAX_MODES];
+    DWORD                    fourcc[5];          /* DXT1-5 textures (phase 5 D3) */
 } HALAREA;
 SASSERT(NV50DD_HAL_AREA_OFF + sizeof(HALAREA) <= NV50DD_BLOCK_SIZE, fits);
 
@@ -205,7 +206,16 @@ DWORD WINAPI DriverInit(DWORD context)
     hi->ddCaps.dwCaps2 = DDCAPS2_WIDESURFACES;         /* the 2D engine takes up to 8192 wide */
     hi->ddCaps.dwVidMemTotal = vid_total();
     hi->ddCaps.dwVidMemFree = vid_total() - vid_used;
-    if (chan_ready()) d3d_fill_halinfo(hi);   /* Direct3D (phase 5, d3d/) */
+    if (chan_ready()) {                 /* Direct3D (phase 5, d3d/) */
+        d3d_fill_halinfo(hi);
+        a->fourcc[0] = MAKEFOURCC('D', 'X', 'T', '1');
+        a->fourcc[1] = MAKEFOURCC('D', 'X', 'T', '2');
+        a->fourcc[2] = MAKEFOURCC('D', 'X', 'T', '3');
+        a->fourcc[3] = MAKEFOURCC('D', 'X', 'T', '4');
+        a->fourcc[4] = MAKEFOURCC('D', 'X', 'T', '5');
+        hi->ddCaps.dwNumFourCCCodes = 5;
+        hi->lpdwFourCC = (LPDWORD)far16(a->fourcc);
+    }
     hi->GetDriverInfo = GetDriverInfo32;
     hi->dwMonitorFrequency = 60;
     hi->dwModeIndex = blk->curIndex;

@@ -58,6 +58,7 @@ typedef struct {
      * upload last read it (d3d/texture.c clears it) */
     BOOL  cpu_written;
     DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
+    DWORD fourcc;           /* DXT1-5: rows of 4x4 blocks, pitch = one row of blocks; 0 = RGB */
 } SURFREC;
 
 #define WINDOW_HANDLE 0xFFFFFFFFul

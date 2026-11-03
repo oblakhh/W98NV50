@@ -214,6 +214,7 @@ static BOOL target_of(LPDDRAWI_DDRAWSURFACE_LCL s, TARGET *t)
     g = s->lpGbl;
     ZeroMemory(t, sizeof *t);
     if ((r = surf_of(g)) != NULL) {
+        if (r->fourcc) return FALSE;    /* compressed: not pixels the 2D engine knows */
         t->gpu = r->gpu;
         t->pitch = r->pitch;
         t->w = r->width;
