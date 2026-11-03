@@ -214,6 +214,38 @@ void g3d_clear_depth(struct pb *p, float z)
     m1(p, NV50_3D_RT_ARRAY_MODE, 0);
 }
 
+void g3d_clear(struct pb *p, u32 buffers, const float rgba[4], float z, u32 stencil, u32 x0, u32 y0, u32 x1, u32 y1,
+               u32 w, u32 h)
+{
+    u32 mode = 0, i;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    if (x1 <= x0 || y1 <= y0) return;
+    pb_space(p, 24);
+    pb_begin(p, S3D, NV50_3D_SCREEN_SCISSOR_HORIZ, 2);
+    pb_push(p, x0 | (x1 - x0) << 16);
+    pb_push(p, y0 | (y1 - y0) << 16);
+    m1(p, NV50_3D_RT_ARRAY_MODE, 512);
+    if (buffers & G3D_CLEAR_COLOR) {
+        pb_begin(p, S3D, NV50_3D_CLEAR_COLOR(0), 4);
+        for (i = 0; i < 4; i++) pb_push(p, fui(rgba[i]));
+        mode |= NV50_3D_CLEAR_BUFFERS_R | NV50_3D_CLEAR_BUFFERS_G | NV50_3D_CLEAR_BUFFERS_B | NV50_3D_CLEAR_BUFFERS_A;
+    }
+    if (buffers & G3D_CLEAR_DEPTH) {
+        m1(p, NV50_3D_CLEAR_DEPTH, fui(z));
+        mode |= NV50_3D_CLEAR_BUFFERS_Z;
+    }
+    if (buffers & G3D_CLEAR_STENCIL) {
+        m1(p, NV50_3D_CLEAR_STENCIL, stencil & 0xff);
+        mode |= NV50_3D_CLEAR_BUFFERS_S;
+    }
+    if (mode) m1(p, NV50_3D_CLEAR_BUFFERS, mode);
+    m1(p, NV50_3D_RT_ARRAY_MODE, 0);
+    pb_begin(p, S3D, NV50_3D_SCREEN_SCISSOR_HORIZ, 2);
+    pb_push(p, w << 16);
+    pb_push(p, h << 16);
+}
+
 void g3d_programs(struct pb *p, const struct sh_nv50_info *vi, u32 vp_off, const struct sh_nv50_info *fi,
                   u32 fp_off, const struct sh_nv50_linkage *lk)
 {

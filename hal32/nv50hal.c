@@ -227,13 +227,17 @@ DWORD WINAPI DriverInit(DWORD context)
     return 1;                           /* nonzero: success (vmhal9x returns 1 too) */
 }
 
+static LONG attached;                   /* processes that have the DLL loaded (shared data) */
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         hal_instance = inst;
         DisableThreadLibraryCalls(inst);
+        attached++;
     } else if (reason == DLL_PROCESS_DETACH) {
+        if (--attached == 0 && blk) d3dhw_fini();   /* the DLL goes: the 3D buffers with it */
         vxd_close();
     }
     return TRUE;

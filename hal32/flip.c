@@ -181,6 +181,7 @@ DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
         d->ddRVal = DDERR_WASSTILLDRAWING;      /* DirectDraw tries again with DDFLIP_WAIT */
         return DDHAL_DRIVER_HANDLED;
     }
+    shadow_resolve(targ);                       /* Direct3D: what was drawn into the shadow */
     chan_wait(targ->last_seq);                  /* the new picture is finished */
     ZeroMemory(&st, sizeof st);
     t0 = GetTickCount();

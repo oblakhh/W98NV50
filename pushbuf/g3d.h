@@ -70,6 +70,16 @@ void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h);
 /* nv50_clear (surface.c:457-562): all four components of targets 0..n-1 */
 void g3d_clear_color(struct pb *p, u32 n, const float rgba[4]);
 void g3d_clear_depth(struct pb *p, float z);
+/* nv50_clear with a scissor state: what `buffers` says (G3D_CLEAR_*) of
+ * colour target 0 and the depth/stencil buffer, inside (x0,y0)-(x1,y1)
+ * through SCREEN_SCISSOR, which is then put back to the target's w x h.
+ * The clear rectangle is also bounded by viewport 0 (CLEAR_RECT_VIEWPORT,
+ * g3d_init). */
+#define G3D_CLEAR_COLOR   1u
+#define G3D_CLEAR_DEPTH   2u
+#define G3D_CLEAR_STENCIL 4u
+void g3d_clear(struct pb *p, u32 buffers, const float rgba[4], float z, u32 stencil, u32 x0, u32 y0, u32 x1, u32 y1,
+               u32 w, u32 h);
 
 /* nv50_vertprog_validate / nv50_fragprog_validate (shader_state.c:159-250)
  * and nv50_fp_linkage_validate (:556-596) for programs whose code the

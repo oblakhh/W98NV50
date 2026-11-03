@@ -42,6 +42,18 @@ typedef struct {
     BOOL  window;           /* flip chain buffer in the VBE window (no BO; handle WINDOW_HANDLE) */
     DWORD win_off;          /* its VRAM offset */
     DWORD last_seq;         /* last DirectDraw-channel fence that used it (0 = none) */
+    /* Direct3D (phase 5): a render target's block-linear shadow, which the
+     * 3D engine draws into (a linear colour target with a Z buffer is
+     * refused by the G92); the linear surface is what DirectDraw, GDI and
+     * the display see. Each side may be the newer one (d3d/shadow.c). */
+    DWORD sh_handle;        /* shadow BO, 0 = none */
+    u64   sh_gpu;
+    DWORD sh_fmt;           /* NV_G80_SURFACE_FORMAT_* the 3D engine renders */
+    BOOL  sh_gpu_newer;     /* drawn into since the last copy to the linear surface */
+    BOOL  sh_lin_newer;     /* the linear surface written since the last copy to the shadow */
+    /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access */
+    BOOL  zeta;
+    DWORD zfmt;             /* NV_G80_ZETA_FORMAT_* */
 } SURFREC;
 
 #define WINDOW_HANDLE 0xFFFFFFFFul
@@ -58,11 +70,25 @@ extern DWORD vid_used;
 /* blt.c: the DirectDraw channel and the 2D engine */
 void  chan_init(void);                  /* DriverInit: create or take over the channel */
 BOOL  chan_ready(void);
+struct pb *chan_pb(void);               /* its pushbuffer (also for the 3D engine, d3d/) */
+DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = channel given up */
+/* 2D-engine copy of w x h pixels between two surfaces, each pitch-linear
+ * (pitch) or block-linear tile mode 0 (pitch 0); same format both sides */
+void  blt_copy(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD w, DWORD h, DWORD fmt);
 BOOL  chan_passed(DWORD seq);           /* has the channel passed fence seq (0 = always) */
 void  chan_wait(DWORD seq);             /* wait for it (rule 7: logs and gives up after ~2 s) */
 void  wait_gdi(void);                   /* the GDI channel's last fence (nv50.drv's drawing) */
 DWORD WINAPI Blt32(LPDDHAL_BLTDATA d);
 DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);
+
+/* d3d/shadow.c: render target shadows (no-ops for surfaces without one) */
+BOOL  shadow_attach(SURFREC *r);        /* give a render target its shadow */
+void  shadow_upload(SURFREC *r);        /* linear -> shadow if the linear side is newer (emits, no kick) */
+void  shadow_resolve(SURFREC *r);       /* shadow -> linear if the GPU side is newer (emits, kicks) */
+void  shadow_free(SURFREC *r);
+/* d3d/hw.c: a surface is going away; the 3D state must not name it */
+void  d3dhw_forget(SURFREC *r);
+void  d3dhw_fini(void);                 /* the last process detaches: free the 3D buffers */
 
 /* flip.c: flips and vertical blank */
 BOOL  flip_done(void);

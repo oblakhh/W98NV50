@@ -1079,3 +1079,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     buffer as render target, flips through Flip, and a SETRENDERTARGET
     every frame.
   - Call sequence: `docs/ddi/d3d-handshake.md`.
+- 2026-11-03, **Phase 5 D1: Direct3D clears on the card**
+  (`tools/win98/d3dtest`, 16 checks, 0 failures).
+  - The setup: a DX7 HAL device on a 70x45 offscreen render target with
+    a Z buffer attached, in the desktop's 32-bit format and in R5G6B5.
+  - Clear (colour and Z) of the whole target and of a rectangle runs on
+    the 3D engine. The draw goes into a block-linear shadow, which the
+    2D engine copies into the linear surface for Lock; every pixel came
+    back right.
+  - A Blt of the target shows the same pixels.
+  - Rows written by the CPU through Lock survive a later Clear of
+    another rectangle (the shadow takes the linear content first).
+  - The 2D engine's block-linear <-> pitch copies were checked first
+    from Linux (`build/shader-gpu rtcopy`, BGRA8 and B5G6R5, 70x45):
+    0 pixels differ in either direction.
+  - The clear colour's float-to-unorm conversion rounds exact ties
+    downward: 0.5 gives 0x7f in 8 bits and 31.5 gives 31 in 6 bits.
+    Irrelevant for D3D's 8-bit clear colours, which convert without ties.
+  - Billboard full screen: each buffer of the flip chain gets its own
+    shadow, and flips go on. Billboard draws its picture with triangles,
+    so the screen shows nothing of it before D2.

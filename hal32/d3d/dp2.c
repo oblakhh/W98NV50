@@ -175,6 +175,35 @@ static void log_token(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     }
 }
 
+/* what D1 does with a token: targets and clears */
+static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
+{
+    const BYTE *p = (const BYTE *)(c + 1);
+    switch (c->bCommand) {
+    case D3DDP2OP_SETRENDERTARGET: {
+        const D3DHAL_DP2SETRENDERTARGET *r = (const D3DHAL_DP2SETRENDERTARGET *)p + (c->wStateCount - 1);
+        LPDDRAWI_DDRAWSURFACE_LCL rt, z;
+        if (!c->wStateCount) break;
+        rt = d3d_surface(ctx->ddlcl, r->hRenderTarget);
+        z = r->hZBuffer ? d3d_surface(ctx->ddlcl, r->hZBuffer) : NULL;
+        if (rt) {
+            ctx->rt = rt;
+            ctx->rt_handle = r->hRenderTarget;
+        }
+        ctx->z = z;
+        ctx->z_handle = r->hZBuffer;
+        break;
+    }
+    case D3DDP2OP_CLEAR: {
+        const D3DHAL_DP2CLEAR *k = (const D3DHAL_DP2CLEAR *)p;
+        d3dhw_clear(ctx, k->dwFlags, k->dwFillColor, k->dvFillDepth, k->dwFillStencil, k->Rects, c->wStateCount);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 {
     D3DCTX *ctx = ctx_of(d->dwhContext);
@@ -226,6 +255,7 @@ DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         }
         if (is_draw(c->bCommand)) ctx->draws++;
         log_token(c, ctx);
+        execute(c, ctx);
     }
     d->ddrval = DD_OK;
     d->dwErrorOffset = 0;
@@ -234,8 +264,11 @@ DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 
 DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d)
 {
+    D3DCTX *ctx = ctx_of(d->dwhContext);
     D3D_LOG("Clear2 ctx %lu: flags %lx colour %08lx depth %d/1000 stencil %lu, %lu rects", (DWORD)d->dwhContext,
             d->dwFlags, d->dwFillColor, (int)(d->dvFillDepth * 1000.0f), d->dwFillStencil, d->dwNumRects);
+    if (ctx) d3dhw_clear(ctx, d->dwFlags, d->dwFillColor, d->dvFillDepth, d->dwFillStencil, (const RECT *)d->lpRects,
+                         d->dwNumRects);
     d->ddrval = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }

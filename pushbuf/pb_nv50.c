@@ -55,6 +55,22 @@ void pb_nv50_2d_surface(struct pb *p, int src, gpu_addr addr, u32 pitch, u32 wid
     pb_push64(p, addr);
 }
 
+void pb_nv50_2d_surface_tiled(struct pb *p, int src, gpu_addr addr, u32 tile_mode, u32 width, u32 height, u32 format)
+{
+    /* nv50_2d_texture_set, block-linear: FORMAT, LINEAR = 0, TILE_MODE,
+     * DEPTH, LAYER, then WIDTH..ADDRESS_LOW (surface.c:128-139) */
+    pb_begin(p, NV50_SUBCH_2D, src ? NV50_2D_SRC_FORMAT : NV50_2D_DST_FORMAT, 5);
+    pb_push(p, format);
+    pb_push(p, 0);
+    pb_push(p, tile_mode);
+    pb_push(p, 1);
+    pb_push(p, 0);
+    pb_begin(p, NV50_SUBCH_2D, src ? NV50_2D_SRC_WIDTH : NV50_2D_DST_WIDTH, 4);
+    pb_push(p, width);
+    pb_push(p, height);
+    pb_push64(p, addr);
+}
+
 void pb_nv50_2d_fill(struct pb *p, u32 format, u32 color, u32 x0, u32 y0, u32 x1, u32 y1)
 {
     pb_begin(p, NV50_SUBCH_2D, NV50_2D_DRAW_SHAPE, 3);

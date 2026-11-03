@@ -54,6 +54,36 @@ Design decisions taken for D0 (2026-11-03):
   ones to the runtime's parser; D0 only logs (debugcon, a budget of 400
   lines, first sightings of each token, render state and stage state).
 
+Design decisions taken for D1 (2026-11-03):
+
+- The 3D object runs on the DirectDraw channel (every channel has it
+  bound, core/gr.c), not on a channel per context as DESIGN.md's ioctl
+  table says. Rendering, the shadow copies and DirectDraw's Blt and Flip
+  then stay in one order without fences between channels, and Win98
+  games run one context at a time. Contexts share the channel's 3D
+  state; what a context needs is emitted when it draws (the framebuffer
+  so far). **For the owner:** DESIGN.md's CHAN_CREATE row (one channel
+  per D3D context) should be reconciled with this.
+- Render targets: the 3D engine draws into a block-linear shadow of the
+  DirectDraw surface (kind 0x70); the linear surface stays what
+  DirectDraw, GDI and the display see. Whichever side was written last
+  is the newer one, and the 2D engine copies on the DirectDraw channel:
+  linear to shadow before drawing, shadow to linear before a Blt from or
+  onto the surface, a Flip to it or a Lock of it. A Blt onto it or a
+  writable Lock makes the linear side newer. Shadows follow the memory
+  (SURFREC), so flip chains, whose memory moves between surfaces on
+  Flip, keep theirs.
+- Z buffers are block-linear Z32_FLOAT (kind 0x40), or Z32_FLOAT with an
+  8-bit stencil (kind 0x60), whatever depth the application asked for.
+  Mesa's kinds for Z16 and Z24S8 are bank-swizzled, which the core does
+  not hand out (it has no typed VRAM heap). A float depth buffer is at
+  least as precise as 24-bit fixed point over [0, 1]; depth bias units
+  differ and wait for a game that needs them. The CPU cannot lock Z
+  buffers (DDERR_CANTLOCKSURFACE, logged).
+- The 3D context's buffers (code, local memory, stack, TIC/TSC tables,
+  constants) are allocated on first use and freed when the last process
+  detaches the DLL; g3d_init is emitted after each allocation.
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the

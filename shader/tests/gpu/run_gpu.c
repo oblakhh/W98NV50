@@ -12,9 +12,12 @@
 #include "fixtures_gpu.h"
 #include "ff_gpu.h"
 #include "assume_gpu.h"
+#include "g3d.h"
+#include "pb_nv50.h"
 #include "nv50_gpu.h"
 #include "gpu_stage.h"
 #include "d3dasm.h"
+#include "hw/nv50_2d.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "ir/ir.h"
@@ -696,6 +699,73 @@ static int tri_probe(void)
     return 0;
 }
 
+/* D3D render targets (phase 5 D1): a block-linear colour target filled
+ * by two clears (the second limited to a rectangle by SCREEN_SCISSOR),
+ * copied to a pitch buffer with the 2D engine and compared with what the
+ * CPU reads of the block-linear layout; then a CPU pattern copied the
+ * other way. BGRA8 and B5G6R5. */
+static int rtcopy_probe(void)
+{
+    static const struct { u32 fmt, bpp; const char *name; } f[2] = {
+        { NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, "BGRA8" }, { NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2, "B5G6R5" } };
+    static const float ca[4] = { 0.25f, 0.5f, 0.75f, 1.0f }, cb[4] = { 1.0f, 0.0f, 0.5f, 0.0f };
+    const u32 w = 70, h = 45;
+    struct gpu3d g;
+    u32 k, x, y, bad = 0;
+    if (gpu3d_open(&g, &core)) return 1;
+    for (k = 0; k < 2; k++) {
+        u32 pitch = (w * f[k].bpp + 63) & ~63u, wrong1 = 0, wrong2 = 0, wrong3 = 0;
+        struct nv50_bo *lin;
+        struct pb *p = &g.bc.pb;
+        gpu3d_targets(&g, 1, w, h, f[k].fmt, f[k].bpp, GPU3D_TILED);
+        g3d_clear(p, G3D_CLEAR_COLOR, ca, 0, 0, 0, 0, w, h, w, h);
+        g3d_clear(p, G3D_CLEAR_COLOR, cb, 0, 0, 10, 5, 31, 22, w, h);
+        if (!(lin = nv50_bo_new_kernel(&core, (u64)pitch * h, 0)) || !lin->cpu) { printf("rtcopy: no buffer\n"); return 1; }
+        memset(lin->cpu, 0xee, (size_t)pitch * h);
+        nv50_bar_flush(&core);
+        pb_space(p, 40);
+        pb_nv50_2d_operation(p, NV50_2D_OPERATION_SRCCOPY, 0);
+        pb_nv50_2d_surface(p, 0, lin->gpu, pitch, w, h, f[k].fmt);
+        pb_nv50_2d_surface_tiled(p, 1, g.rt[0]->gpu, 0, w, h, f[k].fmt);
+        pb_nv50_2d_blit(p, 0, 0, w, h, 0, 0);
+        if (gpu3d_finish(&g, 2000)) { printf("rtcopy: no fence\n"); return 1; }
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                const u8 *t = (const u8 *)gpu3d_pixel(&g, 0, x, y), *l = (const u8 *)lin->cpu + y * pitch + x * f[k].bpp;
+                int inb = x >= 10 && x < 31 && y >= 5 && y < 22;
+                u32 want = f[k].bpp == 4 ? (inb ? 0x00ff0080u : 0xff4080bfu) : (inb ? 0xf810u : 0x441bu);
+                u32 got = 0;
+                memcpy(&got, t, f[k].bpp);
+                if (memcmp(t, l, f[k].bpp)) wrong1++;
+                if (got != want && !(f[k].bpp == 4 && (got == (want | 0x00000000u) || ((got ^ want) & 0xfefefefe) == 0))) wrong2++;
+            }
+        printf("rtcopy %s: clears seen through the CPU: %u of %u pixels not as expected (pixel (0,0) %08x, (15,10) %08x); "
+               "2D copy block-linear -> pitch: %u differ\n", f[k].name, wrong2, w * h,
+               *(const u32 *)gpu3d_pixel(&g, 0, 0, 0) & (f[k].bpp == 4 ? 0xffffffffu : 0xffffu),
+               *(const u32 *)gpu3d_pixel(&g, 0, 15, 10) & (f[k].bpp == 4 ? 0xffffffffu : 0xffffu), wrong1);
+        /* the other way: a CPU pattern into the pitch buffer, copied to the block-linear target */
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                u32 v = (x * 0x01030507u) ^ (y * 0x11131719u);
+                memcpy((u8 *)lin->cpu + y * pitch + x * f[k].bpp, &v, f[k].bpp);
+            }
+        nv50_bar_flush(&core);
+        pb_space(p, 40);
+        pb_nv50_2d_surface_tiled(p, 0, g.rt[0]->gpu, 0, w, h, f[k].fmt);
+        pb_nv50_2d_surface(p, 1, lin->gpu, pitch, w, h, f[k].fmt);
+        pb_nv50_2d_blit(p, 0, 0, w, h, 0, 0);
+        if (gpu3d_finish(&g, 2000)) { printf("rtcopy: no fence\n"); return 1; }
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++)
+                if (memcmp(gpu3d_pixel(&g, 0, x, y), (const u8 *)lin->cpu + y * pitch + x * f[k].bpp, f[k].bpp)) wrong3++;
+        printf("rtcopy %s: 2D copy pitch -> block-linear: %u of %u pixels differ\n", f[k].name, wrong3, w * h);
+        bad += wrong1 + wrong2 + wrong3;
+        nv50_bo_free(&core, lin->handle, 0, 0);
+    }
+    gpu3d_close(&g);
+    return bad ? 1 : 0;
+}
+
 static int smoke(void)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
@@ -743,6 +813,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "filter")) r = filter_probe();
     else if (!strcmp(argv[1], "cube")) r = cube_probe();
     else if (!strcmp(argv[1], "tri")) r = tri_probe();
+    else if (!strcmp(argv[1], "rtcopy")) r = rtcopy_probe();
     else if (!strcmp(argv[1], "tex2")) {
         r = tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t1\n", 1);
         r |= tex2_probe("ps_1_1\n tex t0\n tex t1\n mov r0, t0\n", 1);

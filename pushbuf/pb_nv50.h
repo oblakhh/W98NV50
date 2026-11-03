@@ -22,8 +22,11 @@ int  pb_nv50_hwctx(struct pb *p);
 
 /* 2D surface, pitch-linear: src != 0 sets the source, else the
  * destination. 9 words. */
-#define PB_NV50_2D_SURFACE_WORDS 9
+#define PB_NV50_2D_SURFACE_WORDS 11
 void pb_nv50_2d_surface(struct pb *p, int src, gpu_addr addr, u32 pitch, u32 width, u32 height, u32 format);
+/* a block-linear surface (one layer; tile_mode as Mesa's level tile_mode,
+ * 0 = one GOB high) */
+void pb_nv50_2d_surface_tiled(struct pb *p, int src, gpu_addr addr, u32 tile_mode, u32 width, u32 height, u32 format);
 
 /* Solid rectangle [x0, x1) x [y0, y1) in the destination surface. 9 words. */
 #define PB_NV50_2D_FILL_WORDS 9

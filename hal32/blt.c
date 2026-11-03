@@ -41,6 +41,7 @@ static DWORD st_ckey_on, st_ckey_fmt, st_ckey, st_op;
 
 
 static DWORD n_blt, n_fill, n_soft;     /* counts for the log */
+static DWORD submit(void);
 
 static void give_up(const char *why)
 {
@@ -122,6 +123,16 @@ static int ring_wait(struct pb *p, u32 polls, void *ctx)
         return 1;
     }
     return 0;
+}
+
+struct pb *chan_pb(void)
+{
+    return PB();
+}
+
+DWORD chan_submit(void)
+{
+    return submit();
 }
 
 static DWORD submit(void)
@@ -233,6 +244,23 @@ static void set_surface(int src, const TARGET *t)
         return;
     pb_nv50_2d_surface(PB(), src, t->gpu, t->pitch, t->w, t->h, t->fmt);
     *c = *t;
+}
+
+void blt_copy(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD w, DWORD h, DWORD fmt)
+{
+    if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_COLOR_KEY_WORDS +
+                          PB_NV50_2D_BLIT_WORDS)) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    pb_nv50_2d_color_key(PB(), 0, 0, 0);
+    if (dst_pitch) pb_nv50_2d_surface(PB(), 0, dst, dst_pitch, w, h, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, w, h, fmt);
+    if (src_pitch) pb_nv50_2d_surface(PB(), 1, src, src_pitch, w, h, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 1, src, 0, w, h, fmt);
+    pb_nv50_2d_blit(PB(), 0, 0, w, h, 0, 0);
+    st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
 
 /* Blt flags this step does on the GPU; anything else stays with DirectDraw. */
@@ -350,6 +378,9 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
 
     primary = dst.primary || (!fill && src.primary);
     flip_wait_for((DWORD)d->lpDDDestSurface->lpGbl->fpVidMem);   /* not on what is still on screen */
+    /* Direct3D render targets: the linear surfaces must hold what was drawn */
+    if (!fill && src.rec) shadow_resolve(src.rec);
+    if (dst.rec) shadow_resolve(dst.rec);
     if (primary) wait_gdi();
     if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS)) {
         give_up("no ring space");
@@ -397,7 +428,10 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
         }
     }
     if (!(seq = submit())) return DDHAL_DRIVER_NOTHANDLED;
-    if (dst.rec) dst.rec->last_seq = seq;
+    if (dst.rec) {
+        dst.rec->last_seq = seq;
+        if (dst.rec->sh_handle) dst.rec->sh_lin_newer = TRUE;
+    }
     if (!fill && src.rec) src.rec->last_seq = seq;
     if (fill) n_fill++;
     else n_blt++;

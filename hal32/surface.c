@@ -10,6 +10,7 @@
  * (vmiData.fpPrimary).
  */
 #include "hal.h"
+#include "hw/nv50_defs.h"
 
 #define MAX_SURFACES 4096
 static SURFREC surfs[MAX_SURFACES];
@@ -67,6 +68,8 @@ static void surf_free(SURFREC *r)
     struct nv50_bo_free_in in;
     DWORD e;
     chan_wait(r->last_seq);             /* the GPU is done with it */
+    d3dhw_forget(r);
+    shadow_free(r);
     if (r->window) {                    /* flip chain buffer: the chain goes as a whole */
         chain_free("destroyed");
         return;
@@ -79,23 +82,38 @@ static void surf_free(SURFREC *r)
     ZeroMemory(r, sizeof *r);
 }
 
-/* A VRAM buffer object for one surface; DD_OK or a DDERR. */
+/* A VRAM buffer object for one surface; DD_OK or a DDERR.
+ *
+ * Z buffers (phase 5 D1) are block-linear for the 3D engine and never
+ * touched by the CPU: Z32_FLOAT, or Z32_FLOAT with an 8-bit stencil
+ * when the format asks for stencil. Mesa's kinds for Z16 (0x6c) and Z24S8
+ * (0x28) are bank-swizzled, which the core does not give out yet; the
+ * float depth buffer is at least as precise as 24-bit fixed point over
+ * [0, 1] (hal32/README.md D1). */
 static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
-    DWORD i, pitch, e;
+    DWORD i, pitch, e, rows = g->wHeight;
+    BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE;
     for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
         ;
     if (i == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
     pitch = ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul;     /* the 2D engine wants pitch % 64 == 0 */
     ZeroMemory(&in, sizeof in);
-    in.size = (u64)pitch * g->wHeight;
     in.align = 4096;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_PITCH;
     in.flags = NV50_BO_FLAG_CPU_MAP;
+    if (zeta) {
+        stencil = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_STENCILBUFFER);
+        pitch = ((DWORD)g->wWidth * (stencil ? 8u : 4u) + 63) & ~63ul;
+        rows = (rows + 3) & ~3ul;       /* tile mode 0: GOBs of 64 bytes x 4 rows */
+        in.layout = NV50_BO_LAYOUT_BLOCK;
+        in.memtype = stencil ? 0x60 : 0x40;
+    }
+    in.size = (u64)pitch * rows;
     if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
     ZeroMemory(&out, sizeof out);
     if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.cpu_lin) {
@@ -118,9 +136,11 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].height = g->wHeight;
     surfs[i].bpp = bpp;
     surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
+    surfs[i].zeta = zeta;
+    surfs[i].zfmt = stencil ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT : NV_G80_ZETA_FORMAT_Z32_FLOAT;
     vid_used += surfs[i].size;
     g->fpVidMem = out.cpu_lin;
-    g->lPitch = (LONG)pitch;
+    g->lPitch = (LONG)(zeta ? ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul : pitch);
     g->dwReserved1 = i + 1;
     s->ddsCaps.dwCaps &= ~(DWORD)(DDSCAPS_SYSTEMMEMORY | DDSCAPS_NONLOCALVIDMEM);
     s->ddsCaps.dwCaps |= DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM;
@@ -137,6 +157,8 @@ static void chain_free(const char *why)
     for (i = 0; i < MAX_SURFACES; i++)
         if (surfs[i].handle == WINDOW_HANDLE) {
             chan_wait(surfs[i].last_seq);
+            d3dhw_forget(&surfs[i]);
+            shadow_free(&surfs[i]);
             ZeroMemory(&surfs[i], sizeof surfs[i]);
             n++;
         }
@@ -274,8 +296,17 @@ DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d)
 DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
 {
     SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
+    if (r && r->zeta) {                 /* block-linear float depth: nothing the CPU could use */
+        hal_log("Lock of a Z buffer (%lux%lu): refused", r->width, r->height);
+        d->ddRVal = DDERR_CANTLOCKSURFACE;
+        return DDHAL_DRIVER_HANDLED;
+    }
     flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
-    if (r) chan_wait(r->last_seq);
+    if (r) {
+        shadow_resolve(r);              /* Direct3D: what was drawn, into the linear surface */
+        chan_wait(r->last_seq);
+        if (r->sh_handle && !(d->dwFlags & DDLOCK_READONLY)) r->sh_lin_newer = TRUE;
+    }
     if (!r || (r->window && r->win_off < blk->cur.pitch * blk->cur.height)) wait_gdi();
     return DDHAL_DRIVER_NOTHANDLED;
 }
