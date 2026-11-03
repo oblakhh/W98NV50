@@ -5,6 +5,7 @@ criterion in DESIGN.md is met and the evidence is linked here.
 
 | Date | Phase | Gate | Evidence | Passed by |
 | --- | --- | --- | --- | --- |
+| 2026-11-03 | 4 | All tests match the CPU interpreter (sm1 compiler, run on the GTS 250) | `make hw-test` (22 s, card on vfio-pci): `build/shader-gpu fixtures` 160 of 160 fixture programs match the interpreter bit for bit; `ff` 8110 checks, 0 failures (3394 vertex/pixel program runs, 1103 linked VP -> FP chains); `nv50` 3027 runs of test_nv50's direct-IR and random programs plus 24 linked vs_1_1 -> ps_1_4 draws at w = 1, 2, 0.5, 0 failures, also with the registers poisoned. Every difference from the interpreter is one the simulator reproduces in the card's mode (measured filter weights, MUL_ZERO_WINS). The simulator's assumptions measured (`assume`), hardware rules found and handled: texture results waited for only through the first register, write masks, filter weights, cube faces, coordinate wrap and NaN (entries below of 2026-11-03; shader/tests/gpu/README.md) | the owner |
 | 2026-11-02 | 3 | SDK samples and a DirectDraw game run | nv50hal.dll with nv50.drv + nv50core.vxd (API 3) on the GTS 250 in the Win98 SE VM: the DX7.0a SDK DirectDraw samples DDEx1-DDEx5, Donuts, Stretch (plus Wormhole, FSWindow; DDOverlay reports no overlays) and Dink Smallwood 1.08 run right, photographed (tests/sdk/README.md, tests/games.md, entries below of 2026-11-02); `ddtest` 171 checks, 0 failures; flips paced by the display (59.8 a second by the host's clock). Owner tried the samples and the game himself. Open, outside the criterion: overlays not offered; the windowed DOS box issue from phase 2 | the owner |
 | 2026-11-02 | 2 | Stable accelerated desktop, all modes | nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: `gdibench matrix` 15 modes (640x480..1600x1200 at 8/16/32 bpp), 0 pixels different from the DIB engine; `gdibench soak 60` with the mouse moving, 2.9 million operations, 59 checks, 5 live mode switches, nothing on COM1; DOS box round trips, guest restarts, shutdown; owner tried it with his own keyboard and mouse (entries below, 2026-11-02). Open, outside the criterion: the windowed DOS box shows stale text after full screen (no mini-VDD functions yet); modes stop at 1600x1200 because the VBIOS lists nothing larger (native modesetting track) | the owner |
 | 2026-11-01 | 1 | 2D blits on screen, 1 h stress clean. "On screen" decided by the owner 2026-11-01: blits verified pixel-exact by read-back count for phase 1; seeing them on the monitor is the first phase-2 milestone (HANDOVER.md §9.4) | `nv50tool fill-test`/`stress` read-back verification; 1 h `nv50tool stress 3600 3 1`, clean (`~/nvlegacy-traces/2026-11-01-stress-1h.log`, facts below) | the owner, on the rig |
@@ -1034,3 +1035,31 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     each pixel program (`NV50_GPU_POISON`).
   - Fixtures 160 of 160, fixed-function suite 8110 checks: all still
     pass. `make hw-test` now runs ff and nv50 as well.
+- 2026-11-03, **linked programs on the card** (Phase 4 S4).
+  - **Linkage pair** (`build/shader-gpu nv50 link`): test_nv50's vs_1_1
+    -> ps_1_4 pair, linked by sh_nv50_link, in 24 draws: the VP
+    computes the position with w = 1, 2 and 0.5, and the pixel program
+    reads oT1.xyw through t1_dw.
+    - All 24 match the interpreter's vs -> ps chain, and every covered
+      pixel is equal.
+    - This covers perspective interpolation with w != 1, which the
+      per-stage runner (w = 1) does not.
+  - **Fixed-function chains**: `build/shader-gpu ff` now also draws each
+    of test_ff_nv50's linked VP -> FP chains as one point.
+    - The result map takes HPOS from its constant entries; the other
+      outputs go to the interpolants as linked.
+    - 1103 chains: 849 match the per-stage chain, and 254 match the
+      simulator's run of the same linked chain in the card's mode
+      (filtered textures). None fail.
+  - `make hw-test` (info, vram-test, smoke, fixtures, ff, nv50) passes
+    in 22 s.
+- 2026-11-03, **no linear colour target with a depth buffer** (Phase 5
+  design input; gpu3d with the colour target left pitch-linear while
+  ZETA_ENABLE = 1, `build/shader-gpu fixtures`, the 7 depth programs).
+  - Every draw raised PGRAPH DATA_ERROR 0x12, which nouveau names
+    RT_LINEAR_WITH_ZETA (methods 0x500 / 0x508). Mesa never pairs the
+    two either (state_validate.c).
+  - Consequence for Direct3D: a render target used with a Z buffer must
+    be block-linear. The VBE window scans out linear memory, so
+    presenting such a back buffer needs a 2D-engine copy (block-linear
+    to pitch) rather than a CRTC flip alone.

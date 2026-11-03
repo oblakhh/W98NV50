@@ -63,9 +63,12 @@ simulator now models that (the backend never emits it). `test_nv50`'s
 programs on the card (`build/shader-gpu nv50`, 2026-11-03): 3027 runs, 0
 failures, after two findings it brought: texture coordinates (WRAP before
 scaling, NaN as 0; the sampler follows) and texture results (a read waits
-only on the fetch's first register; the backend now emits a wait). **S4
-done**; `make hw-test` runs smoke, fixtures, ff and nv50. Next: S5, the
-owner's sign-off.
+only on the fetch's first register; the backend now emits a wait).
+Linked programs on the card: test_nv50's vs_1_1 -> ps_1_4 pair at w = 1, 2
+and 0.5 (24 draws), and test_ff_nv50's 1103 fixed-function VP -> FP
+chains drawn as points (`ff`); none fail. **S4 done**; `make hw-test`
+runs smoke, fixtures, ff and nv50 (22 s). Next: S5, the owner's
+sign-off.
 
 Files: `gpu3d.[ch]` the 3D driver, `gpu_stage.[ch]` one program run on the
 card (shared), `fixtures_gpu.c` the fixture harness, `ff_gpu.c` the

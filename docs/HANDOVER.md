@@ -10,11 +10,24 @@ exists, what has never touched the card, and what to do in which order.
 statement in the code and docs is "from source, unverified on hardware"
 until a line in `docs/hw/STATUS.md` says otherwise.
 
-## 0. Current state (2026-11-02, update this first)
+## 0. Current state (2026-11-03, update this first)
 
-Phases 0, 1, 2 and 3 passed (`docs/hw/STATUS.md`; phase 3 signed off
-2026-11-02). Phase 4 (shader compiler on the card) is next. All of it is
-on the `p0-hw-bringup` branch (not merged, not pushed).
+Phases 0 to 4 passed (`docs/hw/STATUS.md`; phase 4 signed off
+2026-11-03). Phase 5 (Direct3D, fixed function) is next. All of it is on
+the `p0-hw-bringup` branch (not merged, not pushed).
+
+- **Phase 4** (signed off 2026-11-03): the shader compiler's programs run
+  on the GTS 250 from Linux (`shader/tests/gpu`, `build/shader-gpu`, a
+  minimal NV84_3D driver over VFIO) and match the CPU interpreter:
+  fixtures, the fixed-function suite with its linked chains, test_nv50's
+  random programs (`make hw-test`). Hardware rules found on the way and
+  handled in the backend / sampler: texture results are waited for only
+  through the first destination register (emit.c tex_wait), unread
+  components must not be written (tex_masks), filter weights in 1/256,
+  cube face ties, coordinate wrap before scaling, NaN coordinates as 0.
+  The HAL's Direct3D part must use the same rules: CLAMP for cube maps,
+  MUL_ZERO_WINS, the code upload and TIC/TSC sequences of
+  `shader/tests/gpu/gpu3d.c` (each cited to Mesa).
 
 - **Phase 2** (signed off 2026-11-02): nv50.drv + nv50core.vxd give an
   accelerated, pixel-exact desktop in all 15 VBE modes (gdibench).
@@ -42,9 +55,10 @@ on the `p0-hw-bringup` branch (not merged, not pushed).
     process-id reuse, and flips counted done before the display took them.
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
-- **Next:** phase 4, the shader compiler on the card (§7 below): a GPU
-  runner in nv50tool over VFIO that runs the shader tests on the GTS 250
-  and compares with the CPU interpreter.
+- **Next:** phase 5, Direct3D with fixed function in nv50hal.dll
+  (`hal32/d3d/`): the DX9 DDI over the Win9x DirectDraw HAL, 3D state on
+  DirectDraw's channel, programs from the fixed-function generators.
+  Gate: the DX7 SDK Direct3D samples and 3DMark2000.
   Still open from earlier phases: the windowed DOS box shows stale text
   after full screen (no mini-VDD functions registered with VDD); native
   modesetting (1920x1200, hardware cursor) is the parallel track;

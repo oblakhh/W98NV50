@@ -7,6 +7,8 @@
  * and compares with both, like fixtures_gpu.c.
  */
 #include "gpu_stage.h"
+#include "hw/nv50_3d.h"
+#include "hw/nv50_defs.h"
 
 struct env;
 static void card_check(const char *what, const struct sh_ir_module *m, const struct env *e);
@@ -228,18 +230,145 @@ static void card_check(const char *what, const struct sh_ir_module *m, const str
     }
 }
 
+/* test_nv50's linkage pair on the card: the vs_1_1 program computes the
+ * position (m4x4 with c0..c3 chosen so that w = W and x / w, y / w cover
+ * the 8x8 target; an x / y without the division covers it too), routes
+ * colour and texcoords through the result map (oT1.xyw, oT0 swizzled,
+ * oPts last), and the ps_1_4 program reads them (t1_dw projection). The
+ * colour and texcoord inputs are the same at the three vertices, so the
+ * interpolated inputs are constant: the interpreter's vs -> ps chain gives
+ * the colour. W = 1, 2, 0.5: perspective interpolation divides by w and
+ * multiplies back. */
+static u32 l_runs, l_fail;
+
+static void card_linkage(struct gpu3d *g)
+{
+    static const char *vs =
+        "vs_1_1\n dcl_position v0\n dcl_color v1\n dcl_texcoord v2\n"
+        " m4x4 oPos, v0, c0\n mov oD0, v1\n mov oT1.xyw, v2\n mov oT0, v2.yxwz\n mov oPts, c4.x\n";
+    static const char *ps = "ps_1_4\n texcrd r0.rgb, t1_dw.xyw\n texcrd r1.rgb, t0\n mad r0, r0, r1, v0\n";
+    static const float marker[4] = { -12345.0f, -12345.0f, -12345.0f, -12345.0f };
+    static const float ws[3] = { 1.0f, 2.0f, 0.5f };
+    static float vcb[256][4], fcb[256][4];
+    struct env *e = (struct env *)malloc(sizeof *e);
+    struct sh_parse_opts o;
+    u32 it, seed;
+    if (!e) return;
+    sh_parse_opts_init(&o);
+    for (it = 0; it < 3; it++)
+        for (seed = 0; seed < 8; seed++) {
+            struct sh_program vp, fp;
+            struct sh_nv50_linkage lk;
+            struct sh_ir_module vm, pm;
+            struct sh_interp_io vio, pio;
+            struct sh_diag d;
+            struct gpu3d_vertex v[3];
+            u32 toks[1024], n, k, c, x, y, nattr = 1, ok = 1, other = 0;
+            char err[128];
+            float W = ws[it], got[4];
+            env_init(e, 77 + seed);
+            memset(e->consts, 0, 5 * sizeof e->consts[0]);
+            e->consts[0][0] = W; e->consts[1][1] = W; e->consts[2][3] = 0.5f * W; e->consts[3][3] = W;   /* oPos = (Wx, Wy, W/2, W) */
+            e->consts[4][0] = 1.0f;
+            memset(&vp, 0, sizeof vp);
+            memset(&fp, 0, sizeof fp);
+            if (compile_asm(vs, &o, &vp, &d) || compile_asm(ps, &o, &fp, &d) || sh_nv50_link(&vp, &fp, &lk, &d)) {
+                printf("FAIL card linkage: compile / link: %s\n", d.msg);
+                l_fail++;
+                sh_program_free(&vp);
+                sh_program_free(&fp);
+                continue;
+            }
+            /* interpreter: vs at vertex 0, ps on its outputs by semantic */
+            if (d3dasm(vs, toks, 1024, &n, err, sizeof err) || sh_parse_tokens(toks, n, &o, &vm, &d)) break;
+            if (d3dasm(ps, toks, 1024, &n, err, sizeof err) || sh_parse_tokens(toks, n, &o, &pm, &d)) { ir_module_fini(&vm); break; }
+            sh_interp_io_init(&vio);
+            vio.fconst = (const float (*)[4])e->consts;
+            vio.nfconst = 256;
+            memcpy(vio.inputs, e->inputs, sizeof vio.inputs);
+            for (k = 0; k < vm.ninput; k++)
+                if (vm.inputs[k].usage == IR_SEM_POSITION) {
+                    vio.inputs[k][0] = 0; vio.inputs[k][1] = 0; vio.inputs[k][2] = 0; vio.inputs[k][3] = 1;
+                }
+            sh_interp_run(&vm, &vio, &d);
+            sh_interp_io_init(&pio);
+            pio.fconst = (const float (*)[4])e->consts;
+            pio.nfconst = 256;
+            for (k = 0; k < pm.ninput; k++) {
+                s32 vo = ir_find_output(&vm, pm.inputs[k].usage, pm.inputs[k].usage_index);
+                for (c = 0; c < 4; c++) pio.inputs[k][c] = vo >= 0 ? vio.outputs[vo][c] : (c == 3 ? 1.0f : 0.0f);
+            }
+            sh_interp_run(&pm, &pio, &d);
+
+            /* the card */
+            memset(v, 0, sizeof v);
+            for (k = 0; k < vp.nv50.ninput; k++) {
+                u32 hw = vp.nv50.in[k].hw, slot = vp.nv50.in[k].ir_slot, i;
+                if (hw >= GPU3D_MAX_ATTR) continue;
+                for (i = 0; i < 3; i++) memcpy(v[i].a[hw], e->inputs[slot], 16);
+                if (vm.inputs[slot].usage == IR_SEM_POSITION)
+                    for (i = 0; i < 3; i++) {
+                        v[i].a[hw][0] = i == 1 ? 16.0f : 0.0f;
+                        v[i].a[hw][1] = i == 2 ? 16.0f : 0.0f;
+                        v[i].a[hw][2] = 0.0f;
+                        v[i].a[hw][3] = 1.0f;
+                    }
+                if (hw + 1 > nattr) nattr = hw + 1;
+            }
+            memset(vcb, 0, sizeof vcb);
+            memset(fcb, 0, sizeof fcb);
+            sh_nv50_build_user_cb(&vp, (const float (*)[4])e->consts, 256, vcb, 256);
+            sh_nv50_build_user_cb(&fp, (const float (*)[4])e->consts, 256, fcb, 256);
+            gpu3d_targets(g, 1, 8, 8, NV_G80_SURFACE_FORMAT_RGBA32_FLOAT, 16, 0);
+            gpu3d_clear(g, marker);
+            if (gpu3d_programs(g, &vp, &fp, &lk)) ok = 0;
+            gpu3d_constants(g, 0, SH_NV50_CB_USER, (const float (*)[4])vcb, vp.nv50.user_cb_vec4 ? vp.nv50.user_cb_vec4 : 1);
+            gpu3d_constants(g, 1, SH_NV50_CB_USER, (const float (*)[4])fcb, fp.nv50.user_cb_vec4 ? fp.nv50.user_cb_vec4 : 1);
+            gpu3d_draw(g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, v, 3, nattr);
+            if (gpu3d_finish(g, 2000)) ok = 0;
+            memcpy(got, gpu3d_pixel(g, 0, 0, 0), 16);
+            for (y = 0; y < 8; y++)
+                for (x = 0; x < 8; x++) {
+                    const float *q = (const float *)gpu3d_pixel(g, 0, x, y);
+                    if (memcmp(q, marker, 16) && memcmp(q, got, 16)) other++;
+                }
+            for (c = 0; c < 4; c++)
+                if (!sh_float_close(got[c], pio.outputs[0][c], TOL)) ok = 0;
+            l_runs++;
+            if (!ok || other) {
+                l_fail++;
+                printf("FAIL card linkage W %g seed %u: card %.9g %.9g %.9g %.9g, interpreter %.9g %.9g %.9g %.9g; %u covered "
+                       "pixels differ\n", (double)W, (unsigned)seed, (double)got[0], (double)got[1], (double)got[2],
+                       (double)got[3], (double)pio.outputs[0][0], (double)pio.outputs[0][1], (double)pio.outputs[0][2],
+                       (double)pio.outputs[0][3], (unsigned)other);
+            }
+            ir_module_fini(&pm);
+            ir_module_fini(&vm);
+            sh_program_free(&vp);
+            sh_program_free(&fp);
+        }
+    printf("nv50-gpu linkage: %u linked vs_1_1 -> ps_1_4 draws (w = 1, 2, 0.5), %u fail\n", (unsigned)l_runs,
+           (unsigned)l_fail);
+    free(e);
+}
+
 int gpu_nv50(struct gpu3d *g, int argc, char **argv)
 {
     u32 first = 1, count = 3000;
     gpu_stage_init(g);
     if (argc > 1 && !strcmp(argv[1], "-v")) { c_verbose = 1; argc--; argv++; }
+    if (argc > 1 && !strcmp(argv[1], "link")) {
+        card_linkage(g);
+        return l_fail ? 1 : 0;
+    }
     if (argc > 2) { first = (u32)atoi(argv[1]); count = (u32)atoi(argv[2]); }
     else test_ops();
     test_random(first, count);
+    if (argc <= 2) card_linkage(g);
     printf("nv50-gpu: %u program runs: %u match the interpreter, %u differ as the simulator predicts, %u fail, "
            "%u skipped; %u bit for bit as the simulator; %u with pixels that differ\n", (unsigned)c_runs,
            (unsigned)c_pass, (unsigned)c_simdiff, (unsigned)c_fail, (unsigned)c_skip, (unsigned)c_simexact,
            (unsigned)c_nonuniform);
     (void)test_nv50_main;
-    return c_fail || n_fail ? 1 : 0;
+    return c_fail || n_fail || l_fail ? 1 : 0;
 }

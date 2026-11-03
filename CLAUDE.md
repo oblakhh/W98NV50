@@ -8,15 +8,14 @@ if they disagree with code, the code is wrong until a human says otherwise.
 
 ## Current phase
 
-**Phase 4: shader compiler on the card** (sm1 front end, fixed-function
-generators, NV50 backend in `shader/`). Exit criterion: all tests match the
-CPU interpreter, run on the GTS 250 (so far only against the ISA simulator).
-Phase 3 passed 2026-11-02 (`docs/hw/STATUS.md`): the DX7 SDK DirectDraw
-samples and Dink Smallwood run on nv50hal.dll. Start from HANDOVER.md §7
-(what the GPU runner must do) and `shader/backend/nv50/README.md`. The
-card works from Linux over VFIO for this, so the Win98 VM must be off.
-Native modesetting (1920x1200, hardware cursor, gamma) stays the parallel
-Linux-side track.
+**Phase 5: Direct3D, DX9 DDI, fixed function** (`hal32/d3d/`, on the
+shader compiler's fixed-function generators and NV50 backend). Exit
+criterion: the DX7 SDK Direct3D samples and 3DMark2000 run on the card.
+Phase 4 passed 2026-11-03 (`docs/hw/STATUS.md`): every shader test runs on
+the GTS 250 and matches the CPU interpreter (`make hw-test`, card on
+vfio-pci, VM off). Start from HANDOVER.md §0 and the Direct3D part of
+DESIGN.md. Native modesetting (1920x1200, hardware cursor, gamma) stays
+the parallel Linux-side track.
 
 Phase gates and exit criteria are in the "Phased plan" section of DESIGN.md.
 Do not start a phase's work before the previous gate is recorded as passed in
