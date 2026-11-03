@@ -55,6 +55,8 @@ DWORD format_bpp(const DDPIXELFORMAT *pf)
         return 0;
     }
     if (pf->dwFlags & DDPF_ZBUFFER) return pf->dwZBufferBitDepth <= 16 ? 16 : 32;
+    if (pf->dwFlags & DDPF_BUMPDUDV)    /* bump maps: V8U8, L6V5U5, X8L8V8U8 */
+        return pf->dwBumpBitCount == 16 || pf->dwBumpBitCount == 32 ? pf->dwBumpBitCount : 0;
     if (!(pf->dwFlags & DDPF_RGB)) return 0;
     switch (pf->dwRGBBitCount) {
     case 8:  return (pf->dwFlags & DDPF_PALETTEINDEXED8) ? 8 : 0;

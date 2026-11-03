@@ -149,6 +149,15 @@ Design decisions taken for D3 (2026-11-03):
   DXT1, 16 for DXT3/5), which the 2D engine does not take, are realigned
   by the CPU into the vertex ring first. DirectDraw's Blt is not offered
   for compressed surfaces.
+- Bump maps: V8U8 and X8L8V8U8 (du, dv signed, luminance unsigned in .z
+  through the TIC's per-component types and swizzle); the bump-env
+  matrices and luminance scale/offset go to the pixel program's aux
+  c-space (constant buffer 2). L6V5U5 is not offered: the G92 reads its
+  5-bit du/dv unsigned.
+- Cube maps: Mesa's layout (faces in D3D's order, each a mip chain, face
+  stride = the chain aligned to level 0's tile); DirectDraw creates them
+  in video memory only after GetDriverInfo(GUID_DDMoreSurfaceCaps)
+  reports DDSCAPS2_CUBEMAP (docs/ddi/d3d-handshake.md).
 - TEXBLT (IDirect3DDevice7::Load) copies with the CPU, level by level
   (the rectangle halved per level), since its source is usually a
   system-memory texture; a destination handle of 0 (preload a managed

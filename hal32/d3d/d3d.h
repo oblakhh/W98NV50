@@ -98,7 +98,7 @@ void tnl_lights(D3DCTX *c);                     /* enabled lights into c->ff */
 void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order);
 
 /* texture.c: textures (D3) */
-BOOL d3dtex_present(D3DCTX *c, DWORD stage);   /* a texture the 3D engine can sample is set */
+DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / IR_TEX_CUBE of the stage's texture, 0 = none */
 void d3dtex_bind(D3DCTX *c, DWORD stage);      /* up to date, with its sampler, as fragment unit `stage` */
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);

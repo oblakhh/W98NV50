@@ -14,11 +14,12 @@
  * check passes, a sample that uses it draws nothing. CLAUDE.md rule 1
  * (caps9.c) is about the DX9 caps, which D0 does not report.
  */
+#include <stddef.h>
 #include "d3d/d3d.h"
 
 static D3DHAL_GLOBALDRIVERDATA gdd;
 static D3DHAL_CALLBACKS        cb1;
-static DDSURFACEDESC           texfmt[10];
+static DDSURFACEDESC           texfmt[12];
 
 /* ------------------------------------------------------------- caps */
 
@@ -41,7 +42,8 @@ static void primcaps(D3DPRIMCAPS *c)
                      D3DPSHADECAPS_SPECULARGOURAUDRGB | D3DPSHADECAPS_ALPHAFLATBLEND |
                      D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGFLAT | D3DPSHADECAPS_FOGGOURAUD;
     /* no D3DPTEXTURECAPS_TRANSPARENCY: colour-keyed textures are not done yet */
-    c->dwTextureCaps = D3DPTEXTURECAPS_PERSPECTIVE | D3DPTEXTURECAPS_ALPHA | D3DPTEXTURECAPS_POW2;
+    c->dwTextureCaps = D3DPTEXTURECAPS_PERSPECTIVE | D3DPTEXTURECAPS_ALPHA | D3DPTEXTURECAPS_POW2 |
+                       D3DPTEXTURECAPS_CUBEMAP;
     c->dwTextureFilterCaps = D3DPTFILTERCAPS_NEAREST | D3DPTFILTERCAPS_LINEAR | D3DPTFILTERCAPS_MIPNEAREST |
                              D3DPTFILTERCAPS_MIPLINEAR | D3DPTFILTERCAPS_LINEARMIPNEAREST |
                              D3DPTFILTERCAPS_LINEARMIPLINEAR | D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR |
@@ -106,6 +108,10 @@ static void fill_gdd(void)
         texformat(&texfmt[5 + i], DDPF_FOURCC, 0, 0, 0, 0, 0);
         texfmt[5 + i].ddpfPixelFormat.dwFourCC = MAKEFOURCC('D', 'X', 'T', '1' + i);
     }
+    /* bump maps: du, dv (and luminance) masks in the RGB mask fields */
+    texformat(&texfmt[10], DDPF_BUMPDUDV, 16, 0, 0x00FF, 0xFF00, 0);
+    texformat(&texfmt[11], DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 32, 0, 0x00FF, 0xFF00, 0x00FF0000);
+    /* not L6V5U5: read unsigned by the G92 (STATUS.md 2026-11-03) */
     gdd.dwNumTextureFormats = sizeof texfmt / sizeof texfmt[0];
     gdd.lpTextureFormats = texfmt;
 }
@@ -131,7 +137,8 @@ static void extcaps(D3DHAL_D3DEXTENDEDCAPS *e)
                          D3DTEXOPCAPS_BLENDFACTORALPHA | D3DTEXOPCAPS_BLENDTEXTUREALPHAPM |
                          D3DTEXOPCAPS_BLENDCURRENTALPHA | D3DTEXOPCAPS_MODULATEALPHA_ADDCOLOR |
                          D3DTEXOPCAPS_MODULATECOLOR_ADDALPHA | D3DTEXOPCAPS_MODULATEINVALPHA_ADDCOLOR |
-                         D3DTEXOPCAPS_MODULATEINVCOLOR_ADDALPHA | D3DTEXOPCAPS_DOTPRODUCT3;
+                         D3DTEXOPCAPS_MODULATEINVCOLOR_ADDALPHA | D3DTEXOPCAPS_DOTPRODUCT3 |
+                         D3DTEXOPCAPS_BUMPENVMAP | D3DTEXOPCAPS_BUMPENVMAPLUMINANCE;
     e->wMaxTextureBlendStages = 8;
     e->wMaxSimultaneousTextures = 8;
     e->dwMaxActiveLights = 8;           /* D4 */
@@ -195,7 +202,22 @@ static void reply(LPDDHAL_GETDRIVERINFODATA d, const void *data, DWORD size)
 int d3d_get_driver_info(LPDDHAL_GETDRIVERINFODATA d)
 {
     const GUID *g = &d->guidInfo;
-    if (IsEqualGUID(g, &GUID_D3DCallbacks2)) {
+    if (IsEqualGUID(g, &GUID_DDMoreSurfaceCaps)) {
+        /* the DDSCAPS2 bits DirectDraw lets an application ask of us: cube
+         * maps (D3). One heap-restriction entry per heap follows; with no
+         * heaps (vmiData.dwNumHeaps 0) the reply is dwSize and ddsCapsMore
+         * only, 16 bytes, which is what DirectDraw expects: a 40-byte reply
+         * made it drop the hardware driver (DDERR_NODIRECTDRAWHW, seen
+         * 2026-11-03) */
+        DDMORESURFACECAPS m;
+        DWORD size = (DWORD)offsetof(DDMORESURFACECAPS, ddsExtendedHeapRestrictions);
+        ZeroMemory(&m, sizeof m);
+        m.dwSize = size;
+        m.ddsCapsMore.dwCaps2 = DDSCAPS2_CUBEMAP;
+        reply(d, &m, size);
+        D3D_LOG("GetDriverInfo DDMoreSurfaceCaps: cube maps (expected %lu, actual %lu)", d->dwExpectedSize, size);
+        return 1;
+    } else if (IsEqualGUID(g, &GUID_D3DCallbacks2)) {
         D3DHAL_CALLBACKS2 c;
         ZeroMemory(&c, sizeof c);
         c.dwSize = sizeof c;

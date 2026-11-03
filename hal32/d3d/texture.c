@@ -15,6 +15,11 @@
  * not 64-byte aligned (small DXT levels), which the 2D engine does not
  * take, goes through the vertex ring first, copied by the CPU.
  *
+ * Cube maps (DX7: six faces, the root is +X, each face a mip chain) are
+ * Mesa's cube layout: the faces one after the other in D3D's (and GL's)
+ * order, each a 2D chain, the face stride the chain's size aligned to
+ * the tile of level 0 (layer_stride).
+ *
  * Each texture has a fixed TIC entry, its slot here; sampler states get
  * TSC entries from a cache. The CPU writes an entry only while no queued
  * work can read it (a free slot, or after waiting for the channel), and
@@ -24,6 +29,7 @@
 #include "d3d/d3d.h"
 #include "g3d.h"
 #include "hw/nv50_defs.h"
+#include "ir/ir.h"
 
 #define MAX_TEX    1024                 /* TIC entries 0..1023 (the table has 2048) */
 #define MAX_LEVELS 13                   /* 4096 x 4096 */
@@ -37,6 +43,9 @@
                 NV_G80_TIC_TYPE_UNORM << NV_TIC_0_B_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UNORM << NV_TIC_0_A_DATA_TYPE__SHIFT)
 #define SWZ(x, y, z, w) (NV_G80_TIC_SOURCE_##x << NV_TIC_0_X_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##y << NV_TIC_0_Y_SOURCE__SHIFT | \
                          NV_G80_TIC_SOURCE_##z << NV_TIC_0_Z_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##w << NV_TIC_0_W_SOURCE__SHIFT)
+#define BUMP4 (NV_G80_TIC_TYPE_SNORM << NV_TIC_0_R_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_SNORM << NV_TIC_0_G_DATA_TYPE__SHIFT | \
+               NV_G80_TIC_TYPE_UNORM << NV_TIC_0_B_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UNORM << NV_TIC_0_A_DATA_TYPE__SHIFT)
+#define BUMP 0x80000000u                /* in .fourcc: a DDPF_BUMPDUDV format (rmask = du, amask = luminance) */
 typedef struct {
     DWORD bpp, rmask, amask, fourcc;
     DWORD bw, bpb;                      /* block width and height (texels), bytes per block */
@@ -60,6 +69,14 @@ static const TXFMT fmts[] = {
       "A4R4G4B4" },
     { 16, 0x0F00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
       "X4R4G4B4" },
+    /* bump maps: du and dv signed, luminance unsigned in .z (FF.md: the
+     * fixed-function programs read du, dv from .xy and L from .z) */
+    { 16, 0x00FF, 0, BUMP, 1, 2, NV_TIC_0_COMPONENTS_SIZES_G8R8 | BUMP4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), RAW16,
+      "V8U8" },
+    /* not L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the
+     * TIC type says (STATUS.md 2026-11-03) */
+    { 32, 0x00FF, 0x00FF0000, BUMP, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | BUMP4 | SWZ(R, G, B, ONE_FLOAT), BGRA8,
+      "X8L8V8U8" },
     /* DXT: Mesa's DXT1_RGBA, DXT3_RGBA, DXT5_RGBA; DXT2 and DXT4 are the
      * same blocks with premultiplied colour, which sampling ignores */
     { 4, 0, 0, MAKEFOURCC('D', 'X', 'T', '1'), 4, 8, NV_TIC_0_COMPONENTS_SIZES_DXT1 | UNORM4 | SWZ(R, G, B, A), BGRA8,
@@ -76,11 +93,12 @@ static const TXFMT fmts[] = {
 #define NFMT (sizeof fmts / sizeof fmts[0])
 
 typedef struct {
-    SURFREC *lvl[MAX_LEVELS];           /* lvl[0] == NULL: free slot */
-    DWORD nlvl, fmt;
+    SURFREC *lvl[6 * MAX_LEVELS];       /* face f level l at f * MAX_LEVELS + l; lvl[0] == NULL: free slot */
+    DWORD nlvl, nface, fmt;
     DWORD bo;
     u64   gpu;
 } TEX;
+#define LVL(t, f, l) ((t)->lvl[(f) * MAX_LEVELS + (l)])
 
 static TEX tex[MAX_TEX];
 static DWORD tsc_tab[MAX_TSC][8], n_tsc;
@@ -114,12 +132,31 @@ static DWORD level_offset(const TEX *t, DWORD l, DWORD *tm)
     return off;
 }
 
+/* bytes from one cube face to the next: Mesa's layer_stride, the chain
+ * aligned to NV50_TILE_SIZE of level 0's tile mode (256 << (tm >> 4)) */
+static DWORD face_stride(const TEX *t)
+{
+    DWORD tm0, a;
+    level_offset(t, 0, &tm0);
+    a = 256u << (tm0 >> 4);
+    return (level_offset(t, t->nlvl, NULL) + a - 1) & ~(a - 1);
+}
+
 static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
 {
     DWORD i, rmask, amask;
     if (r->fourcc) {
         for (i = 0; i < NFMT; i++)
             if (fmts[i].fourcc == r->fourcc) return i;
+        return NFMT;
+    }
+    if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (s->lpGbl->ddpfSurface.dwFlags & DDPF_BUMPDUDV)) {
+        const DDPIXELFORMAT *pf = &s->lpGbl->ddpfSurface;
+        DWORD lum = (pf->dwFlags & DDPF_BUMPLUMINANCE) ? pf->dwBumpLuminanceBitMask : 0;
+        for (i = 0; i < NFMT; i++)
+            if (fmts[i].fourcc == BUMP && fmts[i].bpp == pf->dwBumpBitCount && fmts[i].rmask == pf->dwBumpDuBitMask &&
+                fmts[i].amask == lum)
+                return i;
         return NFMT;
     }
     if (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) {
@@ -154,7 +191,7 @@ static void free_slot(DWORD i)
     struct nv50_bo_free_in in;
     DWORD l;
     chan_wait(blk->halLastSeq);         /* no queued draw samples it any more */
-    for (l = 0; l < t->nlvl; l++)
+    for (l = 0; l < 6 * MAX_LEVELS; l++)
         if (t->lvl[l]) t->lvl[l]->tex_slot = 0;
     if (t->bo) {
         ZeroMemory(&in, sizeof in);
@@ -188,12 +225,29 @@ void d3dtex_unbind(void)
     for (i = 0; i < FF_MAX_STAGES; i++) bound_tic[i] = bound_tsc[i] = ~0ul;
 }
 
+/* face k of a DX7 cube map whose root (+X) is s */
+static LPDDRAWI_DDRAWSURFACE_LCL cube_face(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD k)
+{
+    LPATTACHLIST a;
+    DWORD want = DDSCAPS2_CUBEMAP_POSITIVEX << k;
+    if (!k) return s;
+    for (a = s->lpAttachList; a; a = a->lpLink)
+        if (a->lpAttached && a->lpAttached->lpSurfMore && (a->lpAttached->lpSurfMore->ddsCapsEx.dwCaps2 & want))
+            return a->lpAttached;
+    return NULL;
+}
+
+static BOOL is_cube(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    return s->lpSurfMore && (s->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_CUBEMAP);
+}
+
 static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
 {
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
     LPDDRAWI_DDRAWSURFACE_LCL l = s;
-    DWORD i, f = format_of(s, top), e, tm0, *w;
+    DWORD i, f = format_of(s, top), e, tm0, *w, k, n;
     TEX *t;
     if (f == NFMT) {
         D3D_LOG("texture %lux%lu, %lu bpp: format not supported", top->width, top->height, top->bpp);
@@ -223,8 +277,28 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
         l = next_level(l);
     }
     if (!t->nlvl) { ZeroMemory(t, sizeof *t); return NULL; }
+    t->nface = 1;
+    if (is_cube(s)) {                   /* the other five faces, each with the same chain */
+        for (k = 1; k < 6; k++) {
+            l = cube_face(s, k);
+            for (n = 0; l && n < t->nlvl; n++) {
+                SURFREC *r = surf_of(l->lpGbl);
+                if (!r || r->width != LVL(t, 0, n)->width || r->height != LVL(t, 0, n)->height || r->bpp != top->bpp ||
+                    (r->tex_slot && r->tex_slot != i + 1))
+                    break;
+                LVL(t, k, n) = r;
+                l = next_level(l);
+            }
+            if (n < t->nlvl) {
+                D3D_LOG("cube map %lux%lu: face %lu incomplete", top->width, top->height, k);
+                ZeroMemory(t, sizeof *t);
+                return NULL;
+            }
+        }
+        t->nface = 6;
+    }
     ZeroMemory(&in, sizeof in);
-    in.size = (level_offset(t, t->nlvl, NULL) + 4095) & ~4095ul;
+    in.size = ((t->nface == 6 ? 6 * face_stride(t) : level_offset(t, t->nlvl, NULL)) + 4095) & ~4095ul;
     in.align = 4096;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_BLOCK;
@@ -237,27 +311,29 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     }
     t->bo = out.handle;
     t->gpu = out.gpu;
-    for (e = 0; e < t->nlvl; e++) {
-        t->lvl[e]->tex_slot = i + 1;
-        t->lvl[e]->cpu_written = TRUE;  /* everything goes up once */
-    }
+    for (k = 0; k < t->nface; k++)
+        for (e = 0; e < t->nlvl; e++) {
+            LVL(t, k, e)->tex_slot = i + 1;
+            LVL(t, k, e)->cpu_written = TRUE;   /* everything goes up once */
+        }
     /* nv50_create_texture_view, block-linear 2D, class > NV50_3D */
     level_offset(t, 0, &tm0);
     w = (DWORD *)(d3dhw_txc_cpu() + i * 32);
     w[0] = fmts[f].tic0;
     w[1] = (DWORD)t->gpu;
-    w[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS | NV_TIC_2_TEXTURE_TYPE_TWO_D |
-           NV_TIC_2_LAYOUT_BLOCKLINEAR | ((DWORD)(t->gpu >> 32) & 0xFF) | (tm0 & 0xF0) << 18;
+    w[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS |
+           (t->nface == 6 ? NV_TIC_2_TEXTURE_TYPE_CUBEMAP : NV_TIC_2_TEXTURE_TYPE_TWO_D) | NV_TIC_2_LAYOUT_BLOCKLINEAR |
+           ((DWORD)(t->gpu >> 32) & 0xFF) | (tm0 & 0xF0) << 18;
     w[3] = 0x00300000;
     w[4] = 0x80000000u | top->width;
-    w[5] = top->height | 1u << 16 | (t->nlvl - 1) << NV_TIC_5_MAP_MIP_LEVEL__SHIFT;
+    w[5] = top->height | 1u << 16 | (t->nlvl - 1) << NV_TIC_5_MAP_MIP_LEVEL__SHIFT;   /* depth: cubes = 6 / 6 */
     w[6] = 0x03000000;
     w[7] = (t->nlvl - 1) << 4;          /* levels 0..nlvl-1 */
     (void)*(volatile DWORD *)&w[7];
     flush_needed = TRUE;
     n_created++;
-    D3D_LOG("texture %lu: %lux%lu %s, %lu levels, TIC %lu, %lu KB at %08lx", n_created, top->width, top->height,
-            fmts[f].name, t->nlvl, i, (DWORD)(in.size >> 10), (DWORD)t->gpu);
+    D3D_LOG("texture %lu: %lux%lu %s%s, %lu levels, TIC %lu, %lu KB at %08lx", n_created, top->width, top->height,
+            fmts[f].name, t->nface == 6 ? " cube" : "", t->nlvl, i, (DWORD)(in.size >> 10), (DWORD)t->gpu);
     return t;
 }
 
@@ -275,11 +351,13 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
     return create(*lcl, r);
 }
 
-/* whether the stage has a texture the 3D engine can sample (made here) */
-BOOL d3dtex_present(D3DCTX *c, DWORD stage)
+/* the stage's texture as the 3D engine samples it (made here): IR_TEX_2D,
+ * IR_TEX_CUBE, or 0 for none */
+DWORD d3dtex_target(D3DCTX *c, DWORD stage)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
-    return stage < FF_MAX_STAGES && tex_of(c, stage, &lcl) != NULL;
+    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl) : NULL;
+    return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
 static DWORD wrap(DWORD a)
@@ -433,12 +511,13 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
     }
 }
 
-/* level l from its DirectDraw surface into the block-linear copy */
-static void upload(TEX *t, DWORD l)
+/* face k level l from its DirectDraw surface into the block-linear copy */
+static void upload(TEX *t, DWORD k, DWORD l)
 {
-    SURFREC *r = t->lvl[l];
+    SURFREC *r = LVL(t, k, l);
     const TXFMT *f = &fmts[t->fmt];
-    DWORD tm, off = level_offset(t, l, &tm), row = blocks_x(t, l) * f->bpb, rows = blocks_y(t, l);
+    DWORD tm, off = level_offset(t, l, &tm) + (k ? k * face_stride(t) : 0), row = blocks_x(t, l) * f->bpb,
+          rows = blocks_y(t, l);
     u64 src = r->gpu;
     DWORD pitch = r->pitch;
     if (pitch % 64) {                   /* rows the 2D engine does not take: realigned by the CPU */
@@ -460,24 +539,26 @@ void d3dtex_bind(D3DCTX *c, DWORD stage)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     TEX *t = tex_of(c, stage, &lcl);
-    DWORD l, slot, tsc, n = 0, seq;
+    DWORD l, k, slot, tsc, n = 0, seq;
     if (!t) return;
     slot = (DWORD)(t - tex);
-    for (l = 0; l < t->nlvl; l++) {
-        SURFREC *r = t->lvl[l];
-        if (r->sh_handle && r->sh_gpu_newer) {  /* rendered into: that first */
-            shadow_resolve(r);
-            r->cpu_written = TRUE;
+    for (k = 0; k < t->nface; k++)
+        for (l = 0; l < t->nlvl; l++) {
+            SURFREC *r = LVL(t, k, l);
+            if (r->sh_handle && r->sh_gpu_newer) {  /* rendered into: that first */
+                shadow_resolve(r);
+                r->cpu_written = TRUE;
+            }
+            if (!r->cpu_written) continue;
+            upload(t, k, l);
+            r->cpu_written = FALSE;
+            n++;
         }
-        if (!r->cpu_written) continue;
-        upload(t, l);
-        r->cpu_written = FALSE;
-        n++;
-    }
     if (n) {
         n_uploads += n;
         if ((seq = chan_submit()) != 0) {
-            for (l = 0; l < t->nlvl; l++) t->lvl[l]->last_seq = seq;   /* a Lock waits for the copy */
+            for (k = 0; k < t->nface; k++)
+                for (l = 0; l < t->nlvl; l++) LVL(t, k, l)->last_seq = seq;   /* a Lock waits for the copy */
             d3dhw_ring_fence(seq);      /* staged rows */
         }
         flush_needed = TRUE;

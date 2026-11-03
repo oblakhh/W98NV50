@@ -26,10 +26,19 @@ object's release):
 | GUID_ZPixelFormats | 996 (room for the count and 41 formats) | 3 formats |
 | GUID_D3DExtendedCaps | 116 (the whole DX7 structure) | DX7 caps |
 | GUID_KernelCaps | 12 | declined |
-| GUID_DDMoreSurfaceCaps | 16 | declined |
+| GUID_DDMoreSurfaceCaps | 16 | declined (D0); since D3: `DDSCAPS2_CUBEMAP` |
 
 GUID_MiscellaneousCallbacks is asked as well (answered by the DirectDraw
 part since H1). Declining the others did no harm.
+
+GUID_DDMoreSurfaceCaps (2026-11-03): without it, DirectDraw 7 refuses to
+create cube maps in video memory (CreateSurface fails before the HAL is
+called). The reply is `dwSize` and `ddsCapsMore` followed by one
+heap-restriction pair per heap of `vmiData`; with no heaps that is 16
+bytes, the expected size. A 40-byte reply (the C structure with its one
+array entry, `dwSize` 40) made DirectDraw drop the hardware driver
+altogether: every CreateSurface of the process then failed with
+DDERR_NODIRECTDRAWHW.
 
 ## Contexts and surfaces
 

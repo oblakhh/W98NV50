@@ -1192,3 +1192,18 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     large perspective triangles. The RGB device also does not texture
     untransformed vertices (it shows the vertex colour, or nothing with
     texgen).
+- 2026-11-03, **Phase 5 D3: bump mapping and cube maps** (d3dtest, 0
+  failures).
+  - BUMPENVMAP with a V8U8 map, and BUMPENVMAPLUMINANCE with an X8L8V8U8
+    map, move the next stage's coordinates and scale its colour exactly
+    as computed: G8R8 and A8B8G8R8 TIC formats with SNORM du/dv and UNORM
+    luminance.
+  - **L6V5U5 (TIC B6G5R5) reads du and dv unsigned** whatever the TIC
+    types say. A map of du = +8, dv = -8 (5-bit two's complement 24),
+    L = 32 shifted u by 0 texels and v by +1 where +1 and -1 were
+    expected. That is what 8/31 and 24/31 times the matrix (15/64) give;
+    the luminance (32/63) was right. L6V5U5 is not offered.
+  - A 4 x 4 cube map in Mesa's layout, sampled through 3D texture
+    coordinates over every texel of all six faces, matches D3D's face
+    selection and (sc, tc) formulas exactly; faces in D3D's order are the
+    hardware's layers.

@@ -1156,6 +1156,200 @@ static void scene_load_mip(LPDIRECT3DDEVICE7 d)
     for (i = 0; i < 5; i++, x += s + 1.0f, s *= 0.5f) quad(d, x, -0.5f, x + s, -0.5f + s, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
 }
 
+/* ------------------------------------------------- bump mapping */
+
+/* a 4 x 4 bump map of one value in V8U8, L6V5U5 or X8L8V8U8; stage 0
+ * BUMPENVMAP(LUMINANCE) moves stage 1's coordinates into the 8 x 8 grid
+ * by +1 texel in u and -1 in v (the matrix undoes the format's scale) */
+static DWORD scene_bump_fmt;            /* 0 V8U8, 1 L6V5U5, 2 X8L8V8U8 */
+static LPDIRECTDRAWSURFACE7 bump_texture(void)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 t = NULL;
+    DWORD x, y;
+    if (g_ntex == 16) return NULL;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
+    sd.dwWidth = sd.dwHeight = 4;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | g_mem;
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_BUMPDUDV | (scene_bump_fmt ? DDPF_BUMPLUMINANCE : 0);
+    sd.ddpfPixelFormat.dwBumpBitCount = scene_bump_fmt == 2 ? 32 : 16;
+    sd.ddpfPixelFormat.dwBumpDuBitMask = scene_bump_fmt == 1 ? 0x001F : 0x00FF;
+    sd.ddpfPixelFormat.dwBumpDvBitMask = scene_bump_fmt == 1 ? 0x03E0 : 0xFF00;
+    sd.ddpfPixelFormat.dwBumpLuminanceBitMask = scene_bump_fmt == 1 ? 0xFC00 : scene_bump_fmt == 2 ? 0x00FF0000 : 0;
+    if (FAILED(IDirectDraw7_CreateSurface(g_dd, &sd, &t, NULL))) {
+        say("bump texture format %lu: CreateSurface failed", scene_bump_fmt);
+        return NULL;
+    }
+    g_tex[g_ntex++] = t;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface7_Lock(t, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+        for (y = 0; y < 4; y++)
+            for (x = 0; x < 4; x++) {
+                BYTE *q = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (scene_bump_fmt == 2 ? 4 : 2);
+                if (scene_bump_fmt == 0) *(WORD *)q = 0xC040;                     /* du 64, dv -64 */
+                else if (scene_bump_fmt == 1) *(WORD *)q = 32 << 10 | 24 << 5 | 8; /* du 8, dv -8, L 32 */
+                else *(DWORD *)q = 0x0080C040;                                    /* du 64, dv -64, L 128 */
+            }
+        IDirectDrawSurface7_Unlock(t, NULL);
+    }
+    return t;
+}
+
+static void scene_bump(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 b = bump_texture(), t = texture(8, 8, TF_A8R8G8B8, 1, tx_grid);
+    union { float f; DWORD u; } m, z, one;
+    if (!b || !t) return;
+    tex_base(d, b);
+    /* one texel of the grid (1/8) per unit of the format's du/dv: 64/127 or 8/15 */
+    m.f = scene_bump_fmt == 1 ? 15.0f / 64.0f : 127.0f / 512.0f;
+    z.f = 0.0f;
+    one.f = 1.0f;
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, scene_bump_fmt ? D3DTOP_BUMPENVMAPLUMINANCE
+                                                                                : D3DTOP_BUMPENVMAP);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT00, m.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT01, z.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT10, z.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT11, m.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVLSCALE, one.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVLOFFSET, z.u);
+    IDirect3DDevice7_SetTexture(d, 1, t);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_TEXCOORDINDEX, 0);
+    tex_state(d, 1, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+    IDirect3DDevice7_SetTexture(d, 1, NULL);
+}
+
+static DWORD want_bump(DWORD x, DWORD y)
+{
+    DWORD t;
+    float l = scene_bump_fmt == 1 ? 32.0f / 63.0f : scene_bump_fmt == 2 ? 128.0f / 255.0f : 1.0f;
+    if (x >= 64 || y >= 40) return 0x101010;
+    t = tx_grid(0, (x / 8 + 1) & 7, (y / 5 + 7) & 7);
+    return rgb_of((float)((t >> 16) & 0xFF) * l, (float)((t >> 8) & 0xFF) * l, (float)(t & 0xFF) * l);
+}
+
+/* ------------------------------------------------- cube maps */
+
+/* a 4 x 4 cube map, texel (x, y) of face f = (40 f, 60 x + 30, 60 y + 30) */
+static DWORD cube_texel(DWORD f, DWORD x, DWORD y)
+{
+    return 0xFF000000 | (40 * f) << 16 | (60 * x + 30) << 8 | (60 * y + 30);
+}
+
+static LPDIRECTDRAWSURFACE7 cube_texture(void)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 s = NULL;
+    DWORD f, x, y;
+    if (g_ntex == 16) return NULL;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
+    sd.dwWidth = sd.dwHeight = 4;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_COMPLEX | g_mem;
+    sd.ddsCaps.dwCaps2 = DDSCAPS2_CUBEMAP | DDSCAPS2_CUBEMAP_ALLFACES;
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | DDPF_ALPHAPIXELS;
+    sd.ddpfPixelFormat.dwRGBBitCount = 32;
+    sd.ddpfPixelFormat.dwRBitMask = 0x00FF0000;
+    sd.ddpfPixelFormat.dwGBitMask = 0x0000FF00;
+    sd.ddpfPixelFormat.dwBBitMask = 0x000000FF;
+    sd.ddpfPixelFormat.dwRGBAlphaBitMask = 0xFF000000;
+    if (FAILED(IDirectDraw7_CreateSurface(g_dd, &sd, &s, NULL))) {
+        say("cube texture: CreateSurface failed");
+        return NULL;
+    }
+    g_tex[g_ntex++] = s;
+    for (f = 0; f < 6; f++) {
+        LPDIRECTDRAWSURFACE7 face = s;
+        DDSURFACEDESC2 ld;
+        if (f) {
+            DDSCAPS2 caps;
+            ZeroMemory(&caps, sizeof caps);
+            caps.dwCaps = DDSCAPS_TEXTURE;
+            caps.dwCaps2 = DDSCAPS2_CUBEMAP_POSITIVEX << f;
+            if (FAILED(IDirectDrawSurface7_GetAttachedSurface(s, &caps, &face))) continue;
+        }
+        ZeroMemory(&ld, sizeof ld);
+        ld.dwSize = sizeof ld;
+        if (SUCCEEDED(IDirectDrawSurface7_Lock(face, NULL, &ld, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+            for (y = 0; y < 4; y++)
+                for (x = 0; x < 4; x++) *(DWORD *)((BYTE *)ld.lpSurface + y * ld.lPitch + 4 * x) = cube_texel(f, x, y);
+            IDirectDrawSurface7_Unlock(face, NULL);
+        }
+        if (f) IDirectDrawSurface7_Release(face);
+    }
+    return s;
+}
+
+typedef struct { float x, y, z, rhw; DWORD c, s; float u, v, w; } CTLV;
+#define CTLV_FVF (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_SPECULAR | D3DFVF_TEX1 | D3DFVF_TEXCOORDSIZE3(0))
+
+/* the direction for face f with face coordinates (a, b) = (sc, tc) / |ma|
+ * of D3D's cube addressing */
+static void cube_dir(DWORD f, float a, float b, float *d)
+{
+    switch (f) {
+    case 0: d[0] = 1; d[1] = -b; d[2] = -a; break;
+    case 1: d[0] = -1; d[1] = -b; d[2] = a; break;
+    case 2: d[0] = a; d[1] = 1; d[2] = b; break;
+    case 3: d[0] = a; d[1] = -1; d[2] = -b; break;
+    case 4: d[0] = a; d[1] = -b; d[2] = 1; break;
+    default: d[0] = -a; d[1] = -b; d[2] = -1; break;
+    }
+}
+
+/* face f on a 22 x 20 quad at column f % 3, row f / 3, (a, b) from -0.9 to 0.9 */
+static void scene_cube(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = cube_texture();
+    DWORD f, i;
+    if (!t) return;
+    tex_base(d, t);
+    for (f = 0; f < 6; f++) {
+        CTLV v[4];
+        float x0 = 0.5f + 23.0f * (float)(f % 3), y0 = 0.5f + 22.0f * (float)(f / 3);
+        for (i = 0; i < 4; i++) {
+            float a = (i & 1) ? 0.9f : -0.9f, b = (i & 2) ? 0.9f : -0.9f, dir[3];
+            cube_dir(f, a, b, dir);
+            v[i].x = x0 + ((i & 1) ? 22.0f : 0.0f);
+            v[i].y = y0 + ((i & 2) ? 20.0f : 0.0f);
+            v[i].z = 0.5f;
+            v[i].rhw = 1.0f;
+            v[i].c = 0xFFFFFFFF;
+            v[i].s = 0;
+            v[i].u = dir[0];
+            v[i].v = dir[1];
+            v[i].w = dir[2];
+        }
+        IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, CTLV_FVF, v, 4, 0);
+    }
+}
+
+static DWORD want_cube(DWORD x, DWORD y)
+{
+    DWORD f;
+    for (f = 0; f < 6; f++) {
+        DWORD x0 = 1 + 23 * (f % 3), y0 = 1 + 22 * (f / 3);
+        if (x >= x0 && x < x0 + 22 && y >= y0 && y < y0 + 20) {
+            float a = -0.9f + 1.8f * ((float)(x - x0) + 0.5f) / 22.0f, b = -0.9f + 1.8f * ((float)(y - y0) + 0.5f) / 20.0f;
+            return cube_texel(f, (DWORD)((a + 1.0f) * 2.0f), (DWORD)((b + 1.0f) * 2.0f)) & 0xFFFFFF;
+        }
+    }
+    return 0x101010;
+}
+
 /* ------------------------------------------------- DXT (compressed) */
 
 /* block (bx, by) of level l, 8 or 16 bytes */
@@ -1387,6 +1581,10 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     compare_scene(dd, d3d, scene_tex_update, "texture written between draws", 0);
     compare_scene(dd, d3d, scene_load, "Load of a rectangle (TEXBLT)", 0);
     expect_scene(dd, d3d, scene_load_mip, "Load of a mip chain (TEXBLT)", want_mip, 0);
+    for (scene_bump_fmt = 0; scene_bump_fmt < 3; scene_bump_fmt += 2)  /* not L6V5U5: not offered */
+        expect_scene(dd, d3d, scene_bump, scene_bump_fmt == 0 ? "bump env map, V8U8"
+                     : "bump env map with luminance, X8L8V8U8", want_bump, 1);
+    expect_scene(dd, d3d, scene_cube, "cube map faces and orientation", want_cube, 0);
     expect_scene(dd, d3d, scene_dxt1, "DXT1 colours", want_dxt1, 0);
     expect_scene(dd, d3d, scene_dxt1_mip, "DXT1 mip levels (32 to 2)", want_mip, 0);
     scene_fourcc = MAKEFOURCC('D', 'X', 'T', '3');

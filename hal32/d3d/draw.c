@@ -29,6 +29,13 @@ static u32 fui(float f)
     return x.u;
 }
 
+static float dwf(DWORD u)
+{
+    union { DWORD u; float f; } x;
+    x.u = u;
+    return x.f;
+}
+
 static float rsf(const D3DCTX *c, DWORD rs)
 {
     union { DWORD u; float f; } x;
@@ -399,6 +406,25 @@ static void ps_constants(D3DCTX *c, const PROG *fp)
     }
     k[2][2] = rsf(c, D3DRS_FOGDENSITY);
     upload_cb(1, fp, (const float (*)[4])k, 16, 1, SH_NV50_CB_USER);
+    if (fp->info.bumpenv_mask) {        /* bump-env matrices and luminance scale/offset: aux c-space, buffer 2 */
+        static float be[16][4], cb[16][4];
+        struct sh_program sp;
+        DWORD s;
+        for (s = 0; s < 8; s++) {
+            const DWORD *t = c->ts[s];
+            be[2 * s][0] = dwf(t[D3DTSS_BUMPENVMAT00]);
+            be[2 * s][1] = dwf(t[D3DTSS_BUMPENVMAT01]);
+            be[2 * s][2] = dwf(t[D3DTSS_BUMPENVMAT10]);
+            be[2 * s][3] = dwf(t[D3DTSS_BUMPENVMAT11]);
+            be[2 * s + 1][0] = dwf(t[D3DTSS_BUMPENVLSCALE]);
+            be[2 * s + 1][1] = dwf(t[D3DTSS_BUMPENVLOFFSET]);
+            be[2 * s + 1][2] = be[2 * s + 1][3] = 0.0f;
+        }
+        as_program(fp, &sp);
+        sh_nv50_build_aux_cb(&sp, (const float (*)[4])be, cb, 16);
+        g3d_cb_bind(chan_pb(), 2, d3dhw_cb_gpu() + 2u * G3D_CB_MAX, 256, 1, SH_NV50_CB_AUX);
+        g3d_cb_data(chan_pb(), 2, 0, (const u32 *)cb, 64, 64);
+    }
 }
 
 /* --------------------------------------------- render states, viewport */
@@ -603,7 +629,7 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     }
     /* textures of the stages up to the first disabled one */
     for (i = 0; i < FF_MAX_STAGES && c->ff.tss[i].colorop != D3DTOP_DISABLE; i++)
-        if (d3dtex_present(c, i)) c->ff.tex_target[i] = IR_TEX_2D;
+        c->ff.tex_target[i] = (u8)d3dtex_target(c, i);
     if (c->ff.decl & FF_DECL_XYZRHW) c->ff.nlights = 0;
     else tnl_lights(c);                 /* D4 */
     if (((c->ff.decl & FF_DECL_XYZRHW) != 0) != st.vp_rhw) c->dirty |= D3DDIRTY_VIEWPORT | D3DDIRTY_VSCONST;
