@@ -112,6 +112,34 @@ Design decisions taken for D2 (2026-11-03):
   pixel (LASTPIXEL) and picks rows differently in places; d3dtest
   reports the difference as a known gap.
 
+Design decisions taken for D3 (2026-11-03):
+
+- Textures stay DirectDraw surfaces, pitch-linear, one per mip level,
+  so Lock and Blt need nothing new. The 3D engine samples a block-linear
+  copy of the whole chain (d3d/texture.c), laid out as Mesa lays out a
+  2D miptree: per level the tile mode from its height, the pitch aligned
+  to 64 bytes, the rows to the tile height. The copy is made when a draw
+  first samples the texture; a level is copied again (2D engine, raw
+  bytes) before the next draw that samples it once it was written:
+  `SURFREC.cpu_written` is set by a writable Lock and by a Blt onto it, and
+  a texture that was rendered into is resolved from its render target
+  shadow first. The copies run on the DirectDraw channel ahead of the
+  draw; a Lock waits for them (the level's `last_seq`).
+- A texture's TIC entry is its slot (0..1023) and is written once when
+  the copy is made. Sampler states become TSC entries through a cache of
+  512; when it is full the HAL waits for the channel and starts again.
+  The CPU writes an entry only while no queued work can read it, and
+  TIC_FLUSH, TSC_FLUSH and the texture cache invalidation precede the
+  draw that first uses a new entry or new texels.
+- Freeing a texture waits for the DirectDraw channel (no per-texture
+  fence yet): textures are freed rarely.
+- Texture formats as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
+  A1R5G5B5, A4R4G4B4, with Mesa's TIC words for the matching gallium
+  formats. Colour-keyed textures (D3DPTEXTURECAPS_TRANSPARENCY) are not
+  done and the cap is not set.
+- Stencil follows the render states when the Z buffer has stencil
+  (Z32F_S8); one-sided only (DX7 has no two-sided stencil).
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the

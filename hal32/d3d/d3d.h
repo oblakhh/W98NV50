@@ -32,6 +32,10 @@ typedef struct {
     /* D2: state for drawing */
     struct ff_d3d_state ff;             /* what the fixed-function programs depend on */
     DWORD rs[256];                      /* render states (D3DRS numbers < 256) */
+    DWORD tex_handle[FF_MAX_STAGES];    /* D3DTSS_TEXTUREMAP: surface handles, 0 = none */
+    LPDDRAWI_DDRAWSURFACE_LCL tex_lcl[FF_MAX_STAGES];  /* their surfaces as of handle generation tex_gen */
+    DWORD tex_gen[FF_MAX_STAGES];
+    DWORD ts[FF_MAX_STAGES][32];        /* texture stage states by D3DTSS_* number (sampler state) */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
     DWORD dirty;                        /* D3DDIRTY_* */
@@ -44,6 +48,7 @@ typedef struct {
 #define D3DDIRTY_ALL       0xfu
 
 D3DCTX *ctx_of(ULONG_PTR id);
+extern DWORD d3d_handle_gen;            /* changes whenever a surface handle comes or goes (never 0) */
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);
 DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d);
 DWORD WINAPI ContextDestroy32(LPD3DHAL_CONTEXTDESTROYDATA d);
@@ -56,6 +61,7 @@ DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d);
 BOOL     d3dhw_ready(void);
 extern BOOL d3dhw_fb_changed;           /* the framebuffer was emitted again (viewport etc. reset) */
 DWORD    d3dhw_code_cpu(void);          /* CPU address of the code buffer (G3D_VP_SEG / G3D_FP_SEG) */
+DWORD    d3dhw_txc_cpu(void);           /* CPU address of the TIC table (TSC table at G3D_TSC_OFF) */
 u64      d3dhw_cb_gpu(void);            /* constant buffers, G3D_CB_MAX each */
 BYTE    *d3dhw_ring(DWORD n, u64 *gpu); /* vertex ring space */
 void     d3dhw_ring_fence(DWORD seq);
@@ -72,6 +78,13 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
 /* a DP2 primitive token */
 void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
 void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
+
+/* texture.c: textures (D3) */
+BOOL d3dtex_present(D3DCTX *c, DWORD stage);   /* a texture the 3D engine can sample is set */
+void d3dtex_bind(D3DCTX *c, DWORD stage);      /* up to date, with its sampler, as fragment unit `stage` */
+void d3dtex_forget(SURFREC *r);
+void d3dtex_reset(void);
+void d3dtex_unbind(void);
 
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);

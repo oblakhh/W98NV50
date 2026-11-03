@@ -45,6 +45,7 @@ static void m1(DWORD mthd, DWORD v)
 
 void d3d_ctx_init(D3DCTX *c)
 {
+    DWORD i;
     ff_state_init(&c->ff);
     c->rs[D3DRS_ZENABLE] = 1;
     c->rs[D3DRS_ZWRITEENABLE] = 1;
@@ -57,6 +58,9 @@ void d3d_ctx_init(D3DCTX *c)
     c->rs[D3DRS_ALPHAFUNC] = D3DCMP_ALWAYS;
     c->rs[D3DRS_BLENDOP] = D3DBLENDOP_ADD;
     c->rs[D3DRS_COLORWRITEENABLE] = 0xF;
+    c->rs[D3DRS_STENCILFAIL] = c->rs[D3DRS_STENCILZFAIL] = c->rs[D3DRS_STENCILPASS] = D3DSTENCILOP_KEEP;
+    c->rs[D3DRS_STENCILFUNC] = D3DCMP_ALWAYS;
+    c->rs[D3DRS_STENCILMASK] = c->rs[D3DRS_STENCILWRITEMASK] = 0xFFFFFFFF;
     c->rs[D3DRS_POINTSIZE] = fui(1.0f);
     c->rs[D3DRS_POINTSIZE_MAX] = fui(64.0f);
     c->rs[D3DRS_FOGEND] = fui(1.0f);
@@ -64,6 +68,13 @@ void d3d_ctx_init(D3DCTX *c)
     c->zmin = 0.0f;
     c->zmax = 1.0f;
     c->dirty = D3DDIRTY_ALL;
+    for (i = 0; i < FF_MAX_STAGES; i++) {   /* D3D's sampler defaults */
+        c->ts[i][D3DTSS_ADDRESSU] = c->ts[i][D3DTSS_ADDRESSV] = c->ts[i][25] = D3DTADDRESS_WRAP;
+        c->ts[i][D3DTSS_MAGFILTER] = D3DTFG_POINT;
+        c->ts[i][D3DTSS_MINFILTER] = D3DTFN_POINT;
+        c->ts[i][D3DTSS_MIPFILTER] = D3DTFP_NONE;
+        c->ts[i][D3DTSS_MAXANISOTROPY] = 1;
+    }
 }
 
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
@@ -75,7 +86,15 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
 
 void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
 {
-    if (stage < FF_MAX_STAGES) ff_state_set_tss(&c->ff, stage, tss, v);
+    if (stage >= FF_MAX_STAGES) return;
+    if (tss == D3DTSS_TEXTUREMAP) {     /* DX7: a CreateSurfaceEx handle */
+        c->tex_handle[stage] = v;
+        c->tex_gen[stage] = 0;
+        return;
+    }
+    if (tss < 32) c->ts[stage][tss] = v;
+    if (tss == D3DTSS_ADDRESS) c->ts[stage][D3DTSS_ADDRESSU] = c->ts[stage][D3DTSS_ADDRESSV] = v;
+    ff_state_set_tss(&c->ff, stage, tss, v);
     c->dirty |= D3DDIRTY_PSCONST;
 }
 
@@ -424,6 +443,21 @@ static DWORD gl_blendop(DWORD op)
     return 0x8006;
 }
 
+/* D3DSTENCILOP_* to GL's numbers (nvgl_stencil_op) */
+static DWORD gl_stencil_op(DWORD op)
+{
+    switch (op) {
+    case D3DSTENCILOP_ZERO: return 0x0000;
+    case D3DSTENCILOP_REPLACE: return 0x1e01;
+    case D3DSTENCILOP_INCRSAT: return 0x1e02;
+    case D3DSTENCILOP_DECRSAT: return 0x1e03;
+    case D3DSTENCILOP_INVERT: return 0x150a;
+    case D3DSTENCILOP_INCR: return 0x8507;
+    case D3DSTENCILOP_DECR: return 0x8508;
+    }
+    return 0x1e00;                      /* KEEP */
+}
+
 static void emit_rs(D3DCTX *c)
 {
     struct pb *p = chan_pb();
@@ -432,10 +466,25 @@ static void emit_rs(D3DCTX *c)
     /* DX6 BOTHSRCALPHA / BOTHINVSRCALPHA: source and destination together */
     if (src == D3DBLEND_BOTHSRCALPHA) { src = D3DBLEND_SRCALPHA; dst = D3DBLEND_INVSRCALPHA; }
     else if (src == D3DBLEND_BOTHINVSRCALPHA) { src = D3DBLEND_INVSRCALPHA; dst = D3DBLEND_SRCALPHA; }
-    pb_space(p, 60);
+    pb_space(p, 80);
     m1(NV50_3D_DEPTH_TEST_ENABLE, z && c->rs[D3DRS_ZENABLE] != 0);
     m1(NV50_3D_DEPTH_WRITE_ENABLE, z && c->rs[D3DRS_ZENABLE] != 0 && c->rs[D3DRS_ZWRITEENABLE] != 0);
     m1(NV50_3D_DEPTH_TEST_FUNC, gl_cmp(c->rs[D3DRS_ZFUNC]));
+    /* stencil (nv50_zsa_state_create), with a buffer that has it */
+    if (z && d3dhw_bound_z()->zfmt == NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT && c->rs[D3DRS_STENCILENABLE]) {
+        pb_begin(p, S3D, NV50_3D_STENCIL_ENABLE, 8);
+        pb_push(p, 1);
+        pb_push(p, gl_stencil_op(c->rs[D3DRS_STENCILFAIL]));
+        pb_push(p, gl_stencil_op(c->rs[D3DRS_STENCILZFAIL]));
+        pb_push(p, gl_stencil_op(c->rs[D3DRS_STENCILPASS]));
+        pb_push(p, gl_cmp(c->rs[D3DRS_STENCILFUNC]));
+        pb_push(p, c->rs[D3DRS_STENCILREF] & 0xFF);
+        pb_push(p, c->rs[D3DRS_STENCILWRITEMASK] & 0xFF);
+        pb_push(p, c->rs[D3DRS_STENCILMASK] & 0xFF);
+    } else {
+        m1(NV50_3D_STENCIL_ENABLE, 0);
+    }
+    m1(NV50_3D_STENCIL_TWO_SIDE_ENABLE, 0);
     /* D3D's triangles are clockwise on screen (y down) when they face the
      * viewer; window y here is D3D's y (SCREEN_Y_CONTROL 0) */
     cw = NV50_3D_FRONT_FACE_CW;
@@ -542,8 +591,11 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     c->ff.decl = v.decl;
     for (i = 0; i < FF_MAX_STAGES; i++) {
         c->ff.decl_tc_dims[i] = v.tc_dims[i];
-        c->ff.tex_target[i] = 0;        /* textures: D3 */
+        c->ff.tex_target[i] = 0;
     }
+    /* textures of the stages up to the first disabled one */
+    for (i = 0; i < FF_MAX_STAGES && c->ff.tss[i].colorop != D3DTOP_DISABLE; i++)
+        if (d3dtex_present(c, i)) c->ff.tex_target[i] = IR_TEX_2D;
     c->ff.nlights = 0;                  /* lights: D4 */
     c->ff.draw_points = points;
     c->ff.vs_is_ff = 1;
@@ -568,6 +620,8 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         st.vp = vp;
         st.fp = fp;
     }
+    for (i = 0; i < FF_MAX_STAGES; i++)
+        if (fp->info.sampler_mask & (1u << i)) d3dtex_bind(c, i);
     if (c->dirty & D3DDIRTY_RS) emit_rs(c);
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; }
     if (c->dirty & D3DDIRTY_VSCONST) vs_constants(c, vp, rt);

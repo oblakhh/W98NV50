@@ -117,6 +117,8 @@ DWORD WINAPI ContextDestroyAll32(LPD3DHAL_CONTEXTDESTROYALLDATA d)
 
 /* ----------------------------------------------------- surface handles */
 
+DWORD d3d_handle_gen = 1;
+
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 {
     DWORD i;
@@ -130,6 +132,7 @@ static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
     DWORD i;
     for (i = 0; i < MAX_HANDLES; i++)
         if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) ZeroMemory(&handles[i], sizeof handles[i]);
+    if (!++d3d_handle_gen) d3d_handle_gen = 1;
 }
 
 static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s, DWORD depth)
@@ -145,6 +148,7 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
     handles[freei].ddlcl = ddlcl;
     handles[freei].handle = h;
     handles[freei].lcl = s;
+    if (!++d3d_handle_gen) d3d_handle_gen = 1;
     log_surface(depth ? "  attached" : "CreateSurfaceEx", s);
     /* mip levels and cube faces hang off the top surface, each with its
      * own handle; the runtime calls CreateSurfaceEx for the top only */
@@ -186,6 +190,7 @@ DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d)
             ZeroMemory(&handles[i], sizeof handles[i]);
             n++;
         }
+    if (!++d3d_handle_gen) d3d_handle_gen = 1;
     hal_log("DestroyDDLocal: dd local %08lx, %lu handles", (DWORD)d->pDDLcl, n);
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;

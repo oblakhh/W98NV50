@@ -73,6 +73,7 @@ BOOL d3dhw_ready(void)
     hw.ring_pos = 0;
     ZeroMemory(hw.ring_seq, sizeof hw.ring_seq);
     d3dhw_fb_changed = TRUE;
+    d3dtex_reset();                     /* new tables */
     hal_log("3D: context buffers at code %08lx, tables %08lx: %s", (DWORD)hw.gpu[0], (DWORD)hw.gpu[3],
             hw.ready ? "ready" : "FAILED");
     return hw.ready;
@@ -81,7 +82,10 @@ BOOL d3dhw_ready(void)
 void d3dhw_fini(void)
 {
     DWORD i;
-    if (hw.ready) chan_wait(blk->halLastSeq);
+    if (hw.ready) {
+        d3dtex_reset();                 /* the textures' copies go with the tables */
+        chan_wait(blk->halLastSeq);
+    }
     for (i = 0; i < NBUF; i++)
         if (hw.h[i]) {
             struct nv50_bo_free_in in;
@@ -96,6 +100,7 @@ void d3dhw_fini(void)
 BOOL d3dhw_fb_changed;
 
 DWORD d3dhw_code_cpu(void) { return hw.cpu[0]; }
+DWORD d3dhw_txc_cpu(void) { return hw.cpu[3]; }
 u64   d3dhw_cb_gpu(void) { return hw.gpu[4]; }
 
 /* n bytes of the vertex ring for the CPU to fill; *gpu gets their GPU
@@ -128,6 +133,7 @@ void d3dhw_ring_fence(DWORD seq)
 /* forget a surface the hardware state names (it is going away) */
 void d3dhw_forget(SURFREC *r)
 {
+    d3dtex_forget(r);
     if (hw.rt == r) hw.rt = NULL;
     if (hw.z == r) hw.z = NULL;
 }

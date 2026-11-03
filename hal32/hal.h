@@ -54,6 +54,10 @@ typedef struct {
     /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access */
     BOOL  zeta;
     DWORD zfmt;             /* NV_G80_ZETA_FORMAT_* */
+    /* written by the CPU (a writable Lock) or a Blt since a texture
+     * upload last read it (d3d/texture.c clears it) */
+    BOOL  cpu_written;
+    DWORD tex_slot;         /* a level of texture slot - 1 (d3d/texture.c), 0 = none */
 } SURFREC;
 
 #define WINDOW_HANDLE 0xFFFFFFFFul
@@ -73,8 +77,10 @@ BOOL  chan_ready(void);
 struct pb *chan_pb(void);               /* its pushbuffer (also for the 3D engine, d3d/) */
 DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = channel given up */
 /* 2D-engine copy of w x h pixels between two surfaces, each pitch-linear
- * (pitch) or block-linear tile mode 0 (pitch 0); same format both sides */
-void  blt_copy(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD w, DWORD h, DWORD fmt);
+ * (pitch) or block-linear (pitch 0, tile mode tm: Mesa's level tile_mode);
+ * same format both sides */
+void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
+               DWORD fmt);
 BOOL  chan_passed(DWORD seq);           /* has the channel passed fence seq (0 = always) */
 void  chan_wait(DWORD seq);             /* wait for it (rule 7: logs and gives up after ~2 s) */
 void  wait_gdi(void);                   /* the GDI channel's last fence (nv50.drv's drawing) */

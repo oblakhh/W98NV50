@@ -305,7 +305,10 @@ DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
     if (r) {
         shadow_resolve(r);              /* Direct3D: what was drawn, into the linear surface */
         chan_wait(r->last_seq);
-        if (r->sh_handle && !(d->dwFlags & DDLOCK_READONLY)) r->sh_lin_newer = TRUE;
+        if (!(d->dwFlags & DDLOCK_READONLY)) {
+            r->cpu_written = TRUE;
+            if (r->sh_handle) r->sh_lin_newer = TRUE;
+        }
     }
     if (!r || (r->window && r->win_off < blk->cur.pitch * blk->cur.height)) wait_gdi();
     return DDHAL_DRIVER_NOTHANDLED;

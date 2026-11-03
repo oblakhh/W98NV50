@@ -18,6 +18,14 @@
  * test, alpha blending and alpha test, strips, fans, indexed lists,
  * lines, points, specular add, flat shading.
  *
+ * D3 (textures): scenes with textures compared with the RGB device the
+ * same way: point sampling in each texture format, bilinear filtering,
+ * the address modes, mip levels by size, LOD bias and MAXMIPLEVEL, a
+ * linear mip filter, two stages, texture alpha with blending, and a
+ * texture written between two draws of one scene. Each device gets its
+ * own textures (video memory for the HAL, system memory for the RGB
+ * device) with the same texels.
+ *
  * Every check prints one "d3dtest: ..." line to port 0xE9 (QEMU debugcon,
  * ~/win98/debugcon.log); failures contain "FAIL", skips "SKIP". The last
  * line counts them. Nothing on disk.
@@ -28,6 +36,7 @@
 #include <d3d.h>
 
 static int fails;
+static BOOL g_stencil;                  /* render(): a Z buffer with 8 stencil bits (D24S8) */
 
 static void e9(const char *s)
 {
@@ -375,6 +384,56 @@ static void scene_points(LPDIRECT3DDEVICE7 d)
     IDirect3DDevice7_DrawPrimitive(d, D3DPT_POINTLIST, TLV_FVF, v, 3, 0);
 }
 
+/* stencil: REPLACE where a triangle passes, EQUAL / NOTEQUAL tests, a
+ * z-fail INCRSAT, a read mask, DECR wrapping below 0 and a write mask */
+static void sten(LPDIRECT3DDEVICE7 d, DWORD func, DWORD ref, DWORD pass, DWORD zfail, DWORD mask, DWORD wmask)
+{
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILFUNC, func);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILREF, ref);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILPASS, pass);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILZFAIL, zfail);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILFAIL, D3DSTENCILOP_KEEP);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILMASK, mask);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILWRITEMASK, wmask);
+}
+
+static void scene_stencil(LPDIRECT3DDEVICE7 d)
+{
+    float ox = off_x, oy = off_y;
+    off_x = 18.0f / 64.0f;              /* every pixel centre >= 0.014 pixels from an edge (searched) */
+    off_y = 2.0f / 64.0f;
+    base_state(d);
+    /* 1 where the first triangle is (drawn red) */
+    sten(d, D3DCMP_ALWAYS, 1, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP, 0xFF, 0xFF);
+    tri(d, tv(2, 2, 0.5f, 0xFFFF0000), tv(40, 4, 0.5f, 0xFFFF0000), tv(6, 40, 0.5f, 0xFFFF0000));
+    /* green where it is 1, inside a bigger triangle that increments everywhere it passes */
+    sten(d, D3DCMP_EQUAL, 1, D3DSTENCILOP_INCRSAT, D3DSTENCILOP_KEEP, 0xFF, 0xFF);
+    tri(d, tv(0, 0, 0.5f, 0xFF00FF00), tv(66, 0, 0.5f, 0xFF00FF00), tv(0, 44, 0.5f, 0xFF00FF00));
+    /* a near quad in Z only, then a far one whose z-fails increment */
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);     /* Z only: 0 x src + 1 x dst */
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ZERO);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE);
+    tri(d, tv(30, 10, 0.2f, 0xFFFFFFFF), tv(68, 12, 0.2f, 0xFFFFFFFF), tv(40, 44, 0.2f, 0xFFFFFFFF));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    sten(d, D3DCMP_ALWAYS, 0, D3DSTENCILOP_KEEP, D3DSTENCILOP_INCRSAT, 0xFF, 0xFF);
+    tri(d, tv(20, 20, 0.8f, 0xFF0000FF), tv(68, 22, 0.8f, 0xFF0000FF), tv(30, 44, 0.8f, 0xFF0000FF));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    /* yellow where the low bits are 1 (read mask 0x0F, ref 0x31) */
+    sten(d, D3DCMP_EQUAL, 0x31, D3DSTENCILOP_KEEP, D3DSTENCILOP_KEEP, 0x0F, 0xFF);
+    tri(d, tv(0, 0, 0.5f, 0xFFFFFF00), tv(68, 0, 0.5f, 0xFFFFFF00), tv(68, 44, 0.5f, 0xFFFFFF00));
+    /* where it is 0: DECR wraps to 255 (written through mask 0xF0: 0xF0), then magenta where 0xF0 */
+    sten(d, D3DCMP_EQUAL, 0, D3DSTENCILOP_DECR, D3DSTENCILOP_KEEP, 0xFF, 0xF0);
+    tri(d, tv(44, 2, 0.5f, 0x00000000), tv(68, 2, 0.5f, 0x00000000), tv(68, 30, 0.5f, 0x00000000));
+    sten(d, D3DCMP_EQUAL, 0xF0, D3DSTENCILOP_KEEP, D3DSTENCILOP_KEEP, 0xFF, 0xFF);
+    tri(d, tv(0, 0, 0.5f, 0xFFFF00FF), tv(68, 0, 0.5f, 0xFFFF00FF), tv(68, 44, 0.5f, 0xFFFF00FF));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILENABLE, FALSE);
+    off_x = ox;
+    off_y = oy;
+}
+
 static void scene_specular(LPDIRECT3DDEVICE7 d)
 {
     TLV a = tv(2, 2, 0.5f, 0xFF402010), b = tv(67, 10, 0.5f, 0xFF102040), c = tv(20, 43, 0.5f, 0xFF204010);
@@ -387,6 +446,21 @@ static void scene_specular(LPDIRECT3DDEVICE7 d)
 
 typedef void (*SCENE)(LPDIRECT3DDEVICE7);
 
+/* textures of the scene being rendered: made for the device's memory
+ * type, released after the device */
+static LPDIRECTDRAW7 g_dd;
+static DWORD g_mem;
+static LPDIRECTDRAWSURFACE7 g_tex[16];
+static DWORD g_ntex;
+
+static void release_textures(void)
+{
+    while (g_ntex) {
+        LPDIRECTDRAWSURFACE7 t = g_tex[--g_ntex];
+        IDirectDrawSurface7_Release(t);
+    }
+}
+
 /* the scene on a device of the given type into a w x h target of format pf */
 static BOOL render(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, REFCLSID type, DWORD mem, const DDPIXELFORMAT *pf, DWORD w,
                    DWORD h, SCENE scene, LPDIRECTDRAWSURFACE7 *out)
@@ -396,6 +470,8 @@ static BOOL render(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, REFCLSID type, DWORD mem, 
     DDPIXELFORMAT zpf;
     HRESULT hr;
     *out = NULL;
+    g_dd = dd;
+    g_mem = mem;
     rt = surface(dd, w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | mem, pf, &hr);
     if (!rt) return FALSE;
     ZeroMemory(&zpf, sizeof zpf);
@@ -403,6 +479,13 @@ static BOOL render(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, REFCLSID type, DWORD mem, 
     zpf.dwFlags = DDPF_ZBUFFER;
     zpf.dwZBufferBitDepth = 16;
     zpf.dwZBitMask = 0xFFFF;
+    if (g_stencil) {
+        zpf.dwFlags |= DDPF_STENCILBUFFER;
+        zpf.dwZBufferBitDepth = 32;
+        zpf.dwStencilBitDepth = 8;
+        zpf.dwZBitMask = 0xFFFFFF00;
+        zpf.dwStencilBitMask = 0x000000FF;
+    }
     z = surface(dd, w, h, DDSCAPS_ZBUFFER | mem, &zpf, &hr);
     if (z) IDirectDrawSurface7_AddAttachedSurface(rt, z);
     if (FAILED(IDirect3D7_CreateDevice(d3d, type, rt, &dev))) {
@@ -410,17 +493,26 @@ static BOOL render(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, REFCLSID type, DWORD mem, 
         IDirectDrawSurface7_Release(rt);
         return FALSE;
     }
-    IDirect3DDevice7_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0xFF101010, 1.0f, 0);
+    if (g_stencil && !z) {              /* no stencil buffer on this device: nothing to compare */
+        IDirect3DDevice7_Release(dev);
+        IDirectDrawSurface7_Release(rt);
+        return FALSE;
+    }
+    IDirect3DDevice7_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | (g_stencil ? D3DCLEAR_STENCIL : 0),
+                           0xFF101010, 1.0f, 0);
     IDirect3DDevice7_BeginScene(dev);
     scene(dev);
     IDirect3DDevice7_EndScene(dev);
     IDirect3DDevice7_Release(dev);
+    release_textures();
     if (z) IDirectDrawSurface7_Release(z);
     *out = rt;
     return TRUE;
 }
 
 static BOOL soft_check;                 /* a known gap: report, do not count */
+
+static const char *phase = "D2";
 
 static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const char *name, DWORD tol)
 {
@@ -439,7 +531,7 @@ static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const 
     pf.dwGBitMask = 0x0000FF00;
     pf.dwBBitMask = 0x000000FF;
     if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
-        check(FALSE, "D2 %s: HAL device", name);
+        check(FALSE, "%s %s: HAL device", phase, name);
         return;
     }
     /* the reference rasterizer when it is enabled (the SDK's
@@ -450,7 +542,7 @@ static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const 
     } else if (render(dd, d3d, &IID_IDirect3DRGBDevice, DDSCAPS_SYSTEMMEMORY, &pf, w, h, scene, &b)) {
         ref = "RGB";
     } else {
-        say("SKIP D2 %s: no software device to compare with", name);
+        say("SKIP %s %s: no software device to compare with", phase, name);
         IDirectDrawSurface7_Release(a);
         return;
     }
@@ -482,11 +574,11 @@ static void compare_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const 
         IDirectDrawSurface7_Unlock(a, NULL);
     }
     if (soft_check && (cover || color))
-        say("NOTE D2 %s vs %s (known gap): %lu pixels covered on one device only, %lu differ by more than %lu%s%s", name,
-            ref, cover, color, tol, nshow ? "; HAL/ref at" : "", where);
+        say("NOTE %s %s vs %s (known gap): %lu pixels covered on one device only, %lu differ by more than %lu%s%s", phase,
+            name, ref, cover, color, tol, nshow ? "; HAL/ref at" : "", where);
     else
-        check(!cover && !color, "D2 %s vs %s: %lu pixels covered on one device only, %lu differ by more than %lu (worst "
-              "%lu)%s%s", name, ref, cover, color, tol, worst, nshow ? "; HAL/ref at" : "", where);
+        check(!cover && !color, "%s %s vs %s: %lu pixels covered on one device only, %lu differ by more than %lu (worst "
+              "%lu)%s%s", phase, name, ref, cover, color, tol, worst, nshow ? "; HAL/ref at" : "", where);
     IDirectDrawSurface7_Release(a);
     IDirectDrawSurface7_Release(b);
 }
@@ -589,6 +681,427 @@ static void d2_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     compare_scene(dd, d3d, scene_lines, "lines", 4);
     soft_check = FALSE;
     compare_scene(dd, d3d, scene_specular, "specular add", 4);
+    g_stencil = TRUE;
+    compare_scene(dd, d3d, scene_stencil, "stencil", 2);
+    g_stencil = FALSE;
+}
+
+/* ------------------------------------------------------------- D3 scenes */
+
+typedef struct { float x, y, z, rhw; DWORD c, s; float u0, v0, u1, v1; } TTLV;
+#define TTLV_FVF (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_SPECULAR | D3DFVF_TEX2)
+
+/* texel generators: ARGB of texel (x, y) of level l */
+typedef DWORD (*TEXELS)(DWORD l, DWORD x, DWORD y);
+
+static const struct { const char *name; DWORD bpp, r, g, b, a; } tfmt[] = {
+    { "A8R8G8B8", 32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000 },
+    { "X8R8G8B8", 32, 0x00FF0000, 0x0000FF00, 0x000000FF, 0 },
+    { "R5G6B5", 16, 0xF800, 0x07E0, 0x001F, 0 },
+    { "A1R5G5B5", 16, 0x7C00, 0x03E0, 0x001F, 0x8000 },
+    { "A4R4G4B4", 16, 0x0F00, 0x00F0, 0x000F, 0xF000 },
+};
+enum { TF_A8R8G8B8, TF_X8R8G8B8, TF_R5G6B5, TF_A1R5G5B5, TF_A4R4G4B4 };
+
+static DWORD field(DWORD v8, DWORD mask)        /* an 8-bit value into a mask's bits (top bits) */
+{
+    DWORD shift = 0, bits = 0;
+    if (!mask) return 0;
+    while (!((mask >> shift) & 1)) shift++;
+    while ((mask >> (shift + bits)) & 1) bits++;
+    return ((v8 >> (8 - bits)) << shift) & mask;
+}
+
+static void fill_level(LPDIRECTDRAWSURFACE7 s, DWORD f, DWORD l, TEXELS tx)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) return;
+    for (y = 0; y < sd.dwHeight; y++)
+        for (x = 0; x < sd.dwWidth; x++) {
+            DWORD c = tx(l, x, y), v = field(c >> 16 & 0xFF, tfmt[f].r) | field(c >> 8 & 0xFF, tfmt[f].g) |
+                                         field(c & 0xFF, tfmt[f].b) | field(c >> 24, tfmt[f].a);
+            BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (tfmt[f].bpp / 8);
+            if (tfmt[f].bpp == 16) *(WORD *)p = (WORD)v;
+            else *(DWORD *)p = v;
+        }
+    IDirectDrawSurface7_Unlock(s, NULL);
+}
+
+/* a w x h texture of format f with `levels` mip levels (1: none) for the
+ * device being rendered on, filled by tx; NULL if it cannot be made */
+static LPDIRECTDRAWSURFACE7 texture(DWORD w, DWORD h, DWORD f, DWORD levels, TEXELS tx)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 s = NULL, l;
+    DDSCAPS2 caps;
+    DWORD i;
+    HRESULT hr;
+    if (g_ntex == 16) return NULL;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | (levels > 1 ? DDSD_MIPMAPCOUNT : 0);
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    sd.dwMipMapCount = levels;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | g_mem | (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | (tfmt[f].a ? DDPF_ALPHAPIXELS : 0);
+    sd.ddpfPixelFormat.dwRGBBitCount = tfmt[f].bpp;
+    sd.ddpfPixelFormat.dwRBitMask = tfmt[f].r;
+    sd.ddpfPixelFormat.dwGBitMask = tfmt[f].g;
+    sd.ddpfPixelFormat.dwBBitMask = tfmt[f].b;
+    sd.ddpfPixelFormat.dwRGBAlphaBitMask = tfmt[f].a;
+    if (FAILED(hr = IDirectDraw7_CreateSurface(g_dd, &sd, &s, NULL))) {
+        say("texture %lux%lu %s, %lu levels, %s memory: CreateSurface %08lx", w, h, tfmt[f].name, levels,
+            g_mem == DDSCAPS_VIDEOMEMORY ? "video" : "system", hr);
+        return NULL;
+    }
+    g_tex[g_ntex++] = s;
+    l = s;
+    IDirectDrawSurface7_AddRef(l);
+    for (i = 0; i < levels && l; i++) {
+        LPDIRECTDRAWSURFACE7 next = NULL;
+        fill_level(l, f, i, tx);
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+        if (i + 1 < levels) IDirectDrawSurface7_GetAttachedSurface(l, &caps, &next);
+        IDirectDrawSurface7_Release(l);
+        l = next;
+    }
+    if (l) IDirectDrawSurface7_Release(l);
+    return s;
+}
+
+/* 64 distinct colours by texel position (6 bits: x 0..7, y 0..7) */
+static DWORD tx_grid(DWORD l, DWORD x, DWORD y)
+{
+    DWORD k = (y & 7) * 8 + (x & 7);
+    (void)l;
+    return 0xFF000000 | ((k & 3) * 0x55) << 16 | (((k >> 2) & 3) * 0x55) << 8 | ((k >> 4) & 3) * 0x55;
+}
+
+/* the grid with alpha falling along x */
+static DWORD tx_alpha(DWORD l, DWORD x, DWORD y)
+{
+    return (tx_grid(l, x, y) & 0xFFFFFF) | (0xFF - (x & 7) * 0x22) << 24;
+}
+
+/* a solid colour per mip level */
+static DWORD tx_levels(DWORD l, DWORD x, DWORD y)
+{
+    static const DWORD c[6] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00, 0xFF00FFFF, 0xFFFF00FF };
+    (void)x;
+    (void)y;
+    return c[l % 6];
+}
+
+/* a quad (two triangles) from (x0, y0) to (x1, y1) with texture
+ * coordinates (u0, v0) to (u1, v1) for both sets */
+static void quad(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+                 DWORD color)
+{
+    TTLV v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].x = (i & 1) ? x1 : x0;
+        v[i].y = (i & 2) ? y1 : y0;
+        v[i].z = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].c = color;
+        v[i].s = 0;
+        v[i].u0 = v[i].u1 = (i & 1) ? u1 : u0;
+        v[i].v0 = v[i].v1 = (i & 2) ? v1 : v0;
+    }
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TTLV_FVF, v, 4, 0);
+}
+
+static void tex_state(LPDIRECT3DDEVICE7 d, DWORD stage, DWORD mag, DWORD min, DWORD mip)
+{
+    IDirect3DDevice7_SetTextureStageState(d, stage, D3DTSS_MAGFILTER, mag);
+    IDirect3DDevice7_SetTextureStageState(d, stage, D3DTSS_MINFILTER, min);
+    IDirect3DDevice7_SetTextureStageState(d, stage, D3DTSS_MIPFILTER, mip);
+}
+
+/* base state, stage 0 = the texture alone */
+static void tex_base(LPDIRECT3DDEVICE7 d, LPDIRECTDRAWSURFACE7 t)
+{
+    base_state(d);
+    IDirect3DDevice7_SetTexture(d, 0, t);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
+}
+
+/* point sampling, 8 x 8 pixels per texel: no pixel centre near a texel
+ * edge (quad edges halfway between pixel centres) */
+static DWORD scene_fmt;
+static void scene_tex_point(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(8, 8, scene_fmt, 1, tx_grid);
+    if (!t) return;
+    tex_base(d, t);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+static void scene_tex_bilinear(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(8, 8, TF_A8R8G8B8, 1, tx_grid);
+    if (!t) return;
+    tex_base(d, t);
+    tex_state(d, 0, D3DTFG_LINEAR, D3DTFN_LINEAR, D3DTFP_NONE);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* each address mode on a quad with coordinates -1..2 (12 texels over 32
+ * pixels: no pixel centre on a texel edge) */
+static void scene_tex_address(LPDIRECT3DDEVICE7 d)
+{
+    static const DWORD mode[4] = { D3DTADDRESS_WRAP, D3DTADDRESS_MIRROR, D3DTADDRESS_CLAMP, D3DTADDRESS_BORDER };
+    LPDIRECTDRAWSURFACE7 t = texture(4, 4, TF_A8R8G8B8, 1, tx_grid);
+    DWORD i;
+    if (!t) return;
+    tex_base(d, t);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BORDERCOLOR, 0xFF80FF40);
+    for (i = 0; i < 4; i++) {
+        float x = -0.5f + (float)(i & 1) * 34.0f, y = -0.5f + (float)(i >> 1) * 22.0f;
+        IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ADDRESSU, mode[i]);
+        IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ADDRESSV, mode[i]);
+        quad(d, x, y, x + 32.0f, y + 20.0f, -1.0f, -1.0f, 2.0f, 2.0f, 0xFFFFFFFF);
+    }
+}
+
+/* a 32 x 32 texture with 6 levels on quads of 32, 16, 8, 4 and 2 pixels:
+ * LOD 0..4 exactly, nearest level */
+static void scene_tex_mip(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(32, 32, TF_A8R8G8B8, 6, tx_levels);
+    float x = -0.5f, s = 32.0f;
+    DWORD i;
+    if (!t) return;
+    tex_base(d, t);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_POINT);
+    for (i = 0; i < 5; i++, x += s + 1.0f, s *= 0.5f) quad(d, x, -0.5f, x + s, -0.5f + s, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* LOD bias +1 and MAXMIPLEVEL 2 on 32-pixel quads (LOD 0) */
+static void scene_tex_lod(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(32, 32, TF_A8R8G8B8, 6, tx_levels);
+    union { float f; DWORD u; } b;
+    if (!t) return;
+    tex_base(d, t);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_POINT);
+    b.f = 1.0f;
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_MIPMAPLODBIAS, b.u);
+    quad(d, -0.5f, -0.5f, 31.5f, 31.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+    b.f = 0.0f;
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_MIPMAPLODBIAS, b.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_MAXMIPLEVEL, 2);
+    quad(d, 33.5f, -0.5f, 65.5f, 31.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* a linear mip filter halfway between two levels: quad of 32/sqrt(2) */
+static void scene_tex_miplinear(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(32, 32, TF_A8R8G8B8, 6, tx_levels);
+    if (!t) return;
+    tex_base(d, t);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_LINEAR);
+    quad(d, -0.5f, -0.5f, 22.127f, 22.127f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* stage 0: texture x diffuse; stage 1: + a second texture */
+static void scene_tex_stages(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t0 = texture(8, 8, TF_A8R8G8B8, 1, tx_grid), t1 = texture(4, 4, TF_R5G6B5, 1, tx_levels);
+    if (!t0 || !t1) return;
+    tex_base(d, t0);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    IDirect3DDevice7_SetTexture(d, 1, t1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLOROP, D3DTOP_ADD);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLORARG2, D3DTA_CURRENT);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ALPHAARG1, D3DTA_CURRENT);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_TEXCOORDINDEX, 1);
+    tex_state(d, 1, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF406080);
+    IDirect3DDevice7_SetTexture(d, 1, NULL);
+}
+
+/* texture alpha blended over the background and a diffuse quad */
+static void scene_tex_alpha(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(8, 8, scene_fmt, 1, tx_alpha);
+    if (!t) return;
+    base_state(d);
+    quad(d, 20.5f, 10.5f, 50.5f, 30.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF2080F0);
+    tex_base(d, t);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+}
+
+/* the texture is written between two draws: the second must see it */
+static DWORD tx_other(DWORD l, DWORD x, DWORD y)
+{
+    return tx_grid(l, 7 - x, y) ^ 0x00FFFFFF;
+}
+
+static void scene_tex_update(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(8, 8, TF_A8R8G8B8, 1, tx_grid);
+    if (!t) return;
+    tex_base(d, t);
+    quad(d, -0.5f, -0.5f, 31.5f, 31.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+    fill_level(t, TF_A8R8G8B8, 0, tx_other);
+    quad(d, 33.5f, -0.5f, 65.5f, 31.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* The scene on the HAL device against what it must give, pixel by pixel
+ * (RGB; NOCHECK: not judged). For what the RGB device does not do
+ * exactly: its bilinear weights are coarse, its LOD is an approximation
+ * that ignores the LOD bias, and it does one texture stage. */
+#define NOCHECK 0xFFFFFFFFu
+typedef DWORD (*EXPECT)(DWORD x, DWORD y);
+
+static void expect_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const char *name, EXPECT want, DWORD tol)
+{
+    const DWORD w = 70, h = 45;
+    LPDIRECTDRAWSURFACE7 a;
+    DDSURFACEDESC2 sa;
+    DWORD x, y, bad = 0, worst = 0, nshow = 0;
+    char where[200];
+    where[0] = 0;
+    if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
+        check(FALSE, "%s %s: HAL device", phase, name);
+        return;
+    }
+    ZeroMemory(&sa, sizeof sa);
+    sa.dwSize = sizeof sa;
+    if (SUCCEEDED(IDirectDrawSurface7_Lock(a, NULL, &sa, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                DWORD e = want(x, y), g = pixel(&sa, 32, x, y) & 0xFFFFFF, k, d = 0;
+                if (e == NOCHECK) continue;
+                for (k = 0; k < 24; k += 8) {
+                    DWORD u = (g >> k) & 0xFF, v = (e >> k) & 0xFF, dd_ = u > v ? u - v : v - u;
+                    if (dd_ > d) d = dd_;
+                }
+                if (d > worst) worst = d;
+                if (d > tol) {
+                    bad++;
+                    if (nshow++ < 3) wsprintfA(where + lstrlenA(where), " (%lu,%lu) %06lx/%06lx", x, y, g, e & 0xFFFFFF);
+                }
+            }
+        IDirectDrawSurface7_Unlock(a, NULL);
+    } else {
+        bad = w * h;
+    }
+    check(!bad, "%s %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", phase, name, bad, tol, worst,
+          nshow ? "; HAL/expected at" : "", where);
+    IDirectDrawSurface7_Release(a);
+}
+
+static DWORD rgb_of(float r, float g, float b)
+{
+    DWORD c[3], i;
+    float f[3];
+    f[0] = r; f[1] = g; f[2] = b;
+    for (i = 0; i < 3; i++) {
+        float v = f[i] < 0.0f ? 0.0f : f[i] > 255.0f ? 255.0f : f[i];
+        c[i] = (DWORD)(v + 0.5f);
+    }
+    return c[0] << 16 | c[1] << 8 | c[2];
+}
+
+/* bilinear of the 8 x 8 grid, wrapped, on the 64 x 40 quad */
+static DWORD want_bilinear(DWORD x, DWORD y)
+{
+    float u, v, fx, fy, acc[3] = { 0, 0, 0 };
+    int x0, y0, i, k;
+    if (x >= 64 || y >= 40) return 0x101010;
+    u = ((float)x + 0.5f) / 64.0f * 8.0f - 0.5f;
+    v = ((float)y + 0.5f) / 40.0f * 8.0f - 0.5f;
+    x0 = u < 0 ? -1 : (int)u;
+    y0 = v < 0 ? -1 : (int)v;
+    fx = u - (float)x0;
+    fy = v - (float)y0;
+    for (i = 0; i < 4; i++) {
+        DWORD t = tx_grid(0, (DWORD)(x0 + (i & 1)) & 7, (DWORD)(y0 + (i >> 1)) & 7);
+        float wgt = ((i & 1) ? fx : 1.0f - fx) * ((i >> 1) ? fy : 1.0f - fy);
+        for (k = 0; k < 3; k++) acc[k] += wgt * (float)((t >> (16 - 8 * k)) & 0xFF);
+    }
+    return rgb_of(acc[0], acc[1], acc[2]);
+}
+
+/* quads of 32, 16, 8, 4, 2 pixels: levels 0..4 */
+static DWORD want_mip(DWORD x, DWORD y)
+{
+    float x0 = -0.5f, s = 32.0f;
+    DWORD i;
+    for (i = 0; i < 5; i++, x0 += s + 1.0f, s *= 0.5f)
+        if ((float)x > x0 && (float)x < x0 + s && (float)y < -0.5f + s) return tx_levels(i, 0, 0) & 0xFFFFFF;
+    return 0x101010;
+}
+
+/* LOD 0 + bias 1: level 1; MAXMIPLEVEL 2: level 2 */
+static DWORD want_lod(DWORD x, DWORD y)
+{
+    if (y < 32 && x < 32) return tx_levels(1, 0, 0) & 0xFFFFFF;
+    if (y < 32 && x >= 34 && x < 66) return tx_levels(2, 0, 0) & 0xFFFFFF;
+    return 0x101010;
+}
+
+/* LOD 0.5 with a linear mip filter: levels 0 and 1 half and half */
+static DWORD want_miplinear(DWORD x, DWORD y)
+{
+    if (x <= 22 && y <= 22) return rgb_of(127.5f, 127.5f, 0.0f);
+    return 0x101010;
+}
+
+/* stage 0: grid x diffuse 406080; stage 1: + red (4 x 4 R5G6B5 level 0) */
+static DWORD want_stages(DWORD x, DWORD y)
+{
+    DWORD t;
+    if (x >= 64 || y >= 40) return 0x101010;
+    t = tx_grid(0, x / 8, y / 5);
+    return rgb_of((float)((t >> 16) & 0xFF) * 64.0f / 255.0f + 255.0f, (float)((t >> 8) & 0xFF) * 96.0f / 255.0f,
+                  (float)(t & 0xFF) * 128.0f / 255.0f);
+}
+
+static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static char names[5][40];
+    DWORD f;
+    phase = "D3";
+    for (f = 0; f < 5; f++) {
+        scene_fmt = f;
+        wsprintfA(names[f], "point sampling, %s", tfmt[f].name);
+        compare_scene(dd, d3d, scene_tex_point, names[f], f >= TF_R5G6B5 ? 8 : 0);
+    }
+    expect_scene(dd, d3d, scene_tex_bilinear, "bilinear", want_bilinear, 1);
+    compare_scene(dd, d3d, scene_tex_address, "address modes", 0);
+    expect_scene(dd, d3d, scene_tex_mip, "mip levels by size", want_mip, 0);
+    expect_scene(dd, d3d, scene_tex_lod, "LOD bias, MAXMIPLEVEL", want_lod, 0);
+    expect_scene(dd, d3d, scene_tex_miplinear, "linear mip filter", want_miplinear, 2);
+    expect_scene(dd, d3d, scene_tex_stages, "two stages", want_stages, 1);
+    scene_fmt = TF_A8R8G8B8;
+    compare_scene(dd, d3d, scene_tex_alpha, "texture alpha, A8R8G8B8", 4);
+    scene_fmt = TF_A4R4G4B4;
+    compare_scene(dd, d3d, scene_tex_alpha, "texture alpha, A4R4G4B4", 12);
+    compare_scene(dd, d3d, scene_tex_update, "texture written between draws", 0);
+    phase = "D2";
 }
 
 void __stdcall start(void)
@@ -619,6 +1132,7 @@ void __stdcall start(void)
     p565.dwBBitMask = 0x001F;
     targets_and_clears(dd, d3d, &p565, "R5G6B5");
     d2_scenes(dd, d3d);
+    d3_scenes(dd, d3d);
     IDirect3D7_Release(d3d);
 done:
     if (dd) IDirectDraw7_Release(dd);

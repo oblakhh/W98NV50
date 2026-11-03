@@ -61,7 +61,7 @@ void shadow_upload(SURFREC *r)
 {
     if (!r->sh_handle || !r->sh_lin_newer) return;
     if (r->window && r->win_off < blk->cur.pitch * blk->cur.height) wait_gdi();   /* GDI's screen */
-    blt_copy(r->sh_gpu, 0, r->gpu, r->pitch, r->width, r->height, copy_format(r));
+    blt_copy(r->sh_gpu, 0, 0, r->gpu, r->pitch, 0, r->width, r->height, copy_format(r));
     r->sh_lin_newer = FALSE;
 }
 
@@ -69,7 +69,7 @@ void shadow_resolve(SURFREC *r)
 {
     DWORD seq;
     if (!r->sh_handle || !r->sh_gpu_newer) return;
-    blt_copy(r->gpu, r->pitch, r->sh_gpu, 0, r->width, r->height, copy_format(r));
+    blt_copy(r->gpu, r->pitch, 0, r->sh_gpu, 0, 0, r->width, r->height, copy_format(r));
     r->sh_gpu_newer = FALSE;
     if ((seq = chan_submit()) != 0) r->last_seq = seq;
 }

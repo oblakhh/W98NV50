@@ -1119,3 +1119,28 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     symbols, so enablerefrast.reg finds nothing.
   - Boids (DX7 SDK) runs full screen at 640x480x16, flip-paced at 59.76
     fps, with the runtime's software T&L; textures are missing until D3.
+- 2026-11-03, **Phase 5 D3: textures on the card; D2 stencil**
+  (`tools/win98/d3dtest`: 16 D1, 14 D2 and 14 D3 checks, 0 failures).
+  - Block-linear mip chains copied from DirectDraw's linear levels by the
+    2D engine, in Mesa's miptree layout (per-level tile mode from the
+    height), sample correctly: point sampling in A8R8G8B8, X8R8G8B8,
+    R5G6B5, A1R5G5B5 and A4R4G4B4 matches the RGB device exactly (16-bit
+    formats within 7 levels: the RGB device expands 5/6-bit channels by
+    shifting, the G92 by bit replication).
+  - Address modes WRAP/MIRROR/CLAMP/BORDER match the RGB device exactly.
+    Texture alpha with blending is within 2 levels, and a texture
+    written between two draws is picked up.
+  - Checked against exact CPU values instead of the RGB device, which
+    is not exact there:
+    - bilinear filtering: within 1 level (the RGB device's weights are
+      coarse, 5 levels off);
+    - mip level selection by size (LOD 0..4): exact;
+    - LOD bias and MAXMIPLEVEL: exact (the RGB device ignores the LOD
+      bias);
+    - a linear mip filter at LOD 0.5: within 1 level;
+    - two texture stages: within 1 level (the RGB device does only one).
+  - Stencil (REPLACE, INCRSAT, z-fail, read and write masks, DECR
+    wrapping) matches the RGB device with a D24S8 buffer (Z32F_S8 here).
+  - DX7 SDK Boids (textured globe), Billboard (alpha-tested trees,
+    clouds, shadows) and MTexture (single-pass multitexture) run full
+    screen at 59.76 fps with the runtime's software T&L.

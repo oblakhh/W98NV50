@@ -246,7 +246,8 @@ static void set_surface(int src, const TARGET *t)
     *c = *t;
 }
 
-void blt_copy(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD w, DWORD h, DWORD fmt)
+void blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
+              DWORD fmt)
 {
     if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_COLOR_KEY_WORDS +
                           PB_NV50_2D_BLIT_WORDS)) {
@@ -256,9 +257,9 @@ void blt_copy(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD w, DWORD
     pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
     pb_nv50_2d_color_key(PB(), 0, 0, 0);
     if (dst_pitch) pb_nv50_2d_surface(PB(), 0, dst, dst_pitch, w, h, fmt);
-    else pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, w, h, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 0, dst, dst_tm, w, h, fmt);
     if (src_pitch) pb_nv50_2d_surface(PB(), 1, src, src_pitch, w, h, fmt);
-    else pb_nv50_2d_surface_tiled(PB(), 1, src, 0, w, h, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 1, src, src_tm, w, h, fmt);
     pb_nv50_2d_blit(PB(), 0, 0, w, h, 0, 0);
     st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
@@ -430,6 +431,7 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
     if (!(seq = submit())) return DDHAL_DRIVER_NOTHANDLED;
     if (dst.rec) {
         dst.rec->last_seq = seq;
+        dst.rec->cpu_written = TRUE;
         if (dst.rec->sh_handle) dst.rec->sh_lin_newer = TRUE;
     }
     if (!fill && src.rec) src.rec->last_seq = seq;
