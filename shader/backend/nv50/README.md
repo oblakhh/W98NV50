@@ -262,6 +262,23 @@ product half up, X1 = A * T / 256, X0 = T - X1, w11 = X1 * B / 256,
 w10 = X1 - w11, w00 = X0 * (256 - B) / 256, w01 = X0 - w00. For T = 256
 this is the bilinear rule above. Cube maps filter within a face (the
 runner clamps them); ties between major axes go z before y before x.
+Coordinates: WRAP applies to the normalised coordinate before scaling
+(u - floor(u)), and NaN becomes 0 (`sampler.c coord()`).
+
+**Texture results (measured, 2026-11-03).** A fetch's results arrive
+asynchronously.
+- A read waits for them only if it reads the fetch's first destination
+  register; then all of them are there.
+- A read of another of its registers before that sees the old value.
+- An ALU write to one of its registers may be overwritten by the fetch
+  later.
+- The backend therefore:
+  - writes only the components that are read, packed from the first
+    register (opt.c `tex_masks`; envydis' mask packing holds for all 15
+    masks on the card);
+  - emits `mov b32 # $rfirst` before the first instruction that touches
+    the results without reading the first register (emit.c `tex_wait`).
+- The simulator reports both hazards as errors.
 ## 6. Validation
 
 - `make test` runs `test_nv50_fixtures` (all 160 non-error shader

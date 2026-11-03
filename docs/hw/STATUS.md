@@ -985,3 +985,52 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     simulator): mul and mad give +0 for 0 * +-inf, -0 * inf and 0 * NaN,
     in vertex and pixel programs. With ISA_FLAGS 0 they give NaN
     0x7fffffff.
+- 2026-11-03, **texture coordinates on the G92: where WRAP applies, and
+  NaN** (`build/shader-gpu assume texwrap` / `texinf`; found by
+  test_nv50's random programs 1651 and 2473, which divided by a zero
+  input and sampled at inf).
+  - WRAP applies to the normalised coordinate before it is scaled to
+    texels: u - floor(u). Over 600 coordinates with integer parts up to
+    2^20, this matched all 600 exactly; scaling first matched 585.
+  - A NaN coordinate becomes 0. Under WRAP, +-inf and huge values
+    therefore sample as u = 0 (inf - floor(inf) is NaN).
+  - Under CLAMP, +inf / -inf take the last / first texel like any huge
+    value, and NaN takes the first.
+  - Pitfall: an infinite *input* reaches a pixel program as NaN,
+    because interpolating a constant inf gives NaN. The probe reads its
+    coordinate from c0 for that reason.
+  - D3D leaves all of this open. The sampler (`sampler.c coord()`)
+    now follows the card in the interpreter too.
+  - The mask packing envydis describes holds for all 15 texauto masks:
+    enabled components land in consecutive registers from the first
+    (`assume texmask`).
+- 2026-11-03, **a read waits for a texture fetch only if it reads the
+  fetch's first destination register** (test_nv50 random program 2217
+  on the card).
+  - Symptom: `texauto` into $r7..$r10, then `min $r2 $r9 $r10` read .w
+    as the value $r10 held before the fetch: -8, which the same
+    program writes to $r10 near its end, left by earlier threads.
+  - Discard then fired on some runs and not on others, depending on
+    what the registers held.
+  - Inserting `mov b32 # $r7` (bit bucket destination) after the fetch
+    fixes it; `mov # $r8`, `$r9`, `$r10` or 4 nops do not.
+  - Once the first register is read, all results are there.
+  - A short hand-written program (`assume texraw`) always saw its
+    results in time. The race needs a longer program.
+  - Fix (emit.c `tex_wait`): before the first instruction that reads or
+    writes a register of a fetch not yet waited for, without reading its
+    first register, the backend emits `mov b32 # $rfirst`. That adds 2
+    instructions over the 240 programs of `make shader-hw-check`.
+  - The simulator reports such a stale read as an error. Without the
+    fix, it flags 30 of test_nv50's 3000 random programs; the card had
+    exposed 1.
+- 2026-11-03, **Phase 4 S4: test_nv50's programs pass on the card**
+  (`build/shader-gpu nv50`: the 27 direct-IR op programs and the 3000
+  random IR programs, vertex and pixel).
+  - 3027 runs: 2839 match the interpreter, and 188 differ as the
+    simulator with the card's rules predicts. 2914 equal the simulator
+    bit for bit.
+  - The same holds with every register poisoned (8, then -0.5) before
+    each pixel program (`NV50_GPU_POISON`).
+  - Fixtures 160 of 160, fixed-function suite 8110 checks: all still
+    pass. `make hw-test` now runs ff and nv50 as well.

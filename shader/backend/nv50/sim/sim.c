@@ -177,9 +177,25 @@ static u32 b_of(float f) { u32 b; memcpy(&b, &f, 4); return b; }
  * ALU result gave a different value on each run (shader/tests/gpu). The
  * simulator reports such a write as an error; the backend writes only the
  * components it reads (tex mask) so it never happens. */
-static u32 rd(const struct nv50_sim *s, u32 r)
+static u32 rd(const struct nv50_sim *cs, u32 r)
 {
-    if (r < 128) ((struct nv50_sim *)s)->tex_pending[r] = 0;
+    struct nv50_sim *s = (struct nv50_sim *)cs;
+    /* A read waits for a texture fetch only if it reads the fetch's first
+     * destination register; then all its results are there. A read of
+     * another of its registers before that sees the old value (measured,
+     * shader-gpu assume texraw and nv50 random 2217, docs/hw/STATUS.md
+     * 2026-11-03); emit.c puts a "mov b32 # $rfirst" in front of such a
+     * reader. */
+    if (r < 128 && s->tex_pending[r]) {
+        u32 f = s->tex_pending[r], k;
+        if (r == f - 1u) {
+            for (k = 0; k < 128; k++)
+                if (s->tex_pending[k] == f) s->tex_pending[k] = 0;
+        } else if (!s->stale) {
+            s->stale = 1;
+            s->stale_reg = (u8)r;
+        }
+    }
     return r < s->gpr_limit && r < 128 ? s->r[r] : 0u;
 }
 static void wr(struct nv50_sim *s, u32 r, u32 v)
@@ -712,7 +728,13 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             s->in_tex_write = 1;
             for (k = 0, j = 0; k < 4; k++)
                 if (mask & (1u << k)) {
-                    if (base + j < 128) s->tex_pending[base + j] = 1;
+                    if (base + j < 128) {
+                        if (s->tex_pending[base + j] && !s->hazard) {     /* an earlier fetch not waited for */
+                            s->hazard = 1;
+                            s->hazard_reg = (u8)(base + j);
+                        }
+                        s->tex_pending[base + j] = (u8)(base + 1u);
+                    }
                     wr(s, base + j++, b_of(res[k]));
                 }
             s->in_tex_write = 0;
@@ -726,8 +748,17 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
         if (s->hazard) {
             char what[16];
             snprintf(what, sizeof what, "%u", (unsigned)s->hazard_reg);
-            return fail(s, pc, "write to $r%s, which a texture fetch writes and nothing has read yet (the fetch "
+            return fail(s, pc, "write to $r%s, which a texture fetch writes and nothing has waited for (the fetch "
                         "may overwrite it later)", what);
+        }
+        if (s->stale) {
+            char what[40];
+            s->stale = 0;
+            if (s->tex_pending[s->stale_reg]) {
+                snprintf(what, sizeof what, "%u before its first register $r%u", (unsigned)s->stale_reg,
+                         (unsigned)(s->tex_pending[s->stale_reg] - 1u));
+                return fail(s, pc, "read of texture result $r%s (the G92 waits only on that one: stale value)", what);
+            }
         }
         n = 2;
         pc += n;

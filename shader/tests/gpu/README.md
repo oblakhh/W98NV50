@@ -59,14 +59,34 @@ skipped** (2026-11-03). The simulator's model assumptions, measured
 (`build/shader-gpu assume`, 2026-11-03): `ld c[]` bounds, cube
 normalisation and MUL_ZERO_WINS as assumed. An exit flag on a predicated
 instruction ends the program even when the predicate is false; the
-simulator now models that (the backend never emits it). Open for S4:
-`test_nv50`'s programs (random IR differential, ops outside sm1) on the
-card.
+simulator now models that (the backend never emits it). `test_nv50`'s
+programs on the card (`build/shader-gpu nv50`, 2026-11-03): 3027 runs, 0
+failures, after two findings it brought: texture coordinates (WRAP before
+scaling, NaN as 0; the sampler follows) and texture results (a read waits
+only on the fetch's first register; the backend now emits a wait). **S4
+done**; `make hw-test` runs smoke, fixtures, ff and nv50. Next: S5, the
+owner's sign-off.
 
 Files: `gpu3d.[ch]` the 3D driver, `gpu_stage.[ch]` one program run on the
 card (shared), `fixtures_gpu.c` the fixture harness, `ff_gpu.c` the
 fixed-function suite, `run_gpu.c` the commands (smoke, fixtures, ff,
-the probes filter, cube, tri, and `assume [exit|cbound|cube|zerowins]`).
-`assume_gpu.c` holds the micro-tests. `FF_GPU_DUMP=n` dumps the first n
+the probes filter, cube, tri, `assume
+[exit|cbound|cube|zerowins|texmask|texinf|texwrap|texraw]`, and `nv50
+[-v] [first count]`). `assume_gpu.c` holds the micro-tests, `nv50_gpu.c`
+runs test_nv50.c's programs.
+
+Debugging switches (environment):
+- `GPU3D_TRACE=1` prints each program's code offsets.
+- `GPU3D_CODE_RING=bytes` shrinks the code ring, so code addresses are
+  reused sooner.
+- `GPU3D_CODE_START=vp,fp` sets the first offsets.
+- `NV50_GPU_POISON=v` (with `NV50_GPU_POISON_REG=n`): before each pixel
+  program of `nv50`, a program leaves every register, or only $r<n>, at
+  v. Registers keep what earlier programs left.
+- `NV50_GPU_TEXDUMP=1`: the first fetch's results become the output.
+- `NV50_GPU_KILLDUMP=1`: the first discard becomes a flag, and the
+  output is the flag and the values it compared.
+- `NV50_GPU_INSERT=w0:w1,...`: instructions inserted after each fetch,
+  together with KILLDUMP. `FF_GPU_DUMP=n` dumps the first n
 failing fixed-function runs (inputs, textures, IR; code words in
 `build/ff-gpu-fail-N.words` for envydis).

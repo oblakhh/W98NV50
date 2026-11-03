@@ -32,6 +32,12 @@
 
 #define TOL (1.0f / 16384.0f)
 
+/* shader/tests/gpu/nv50_gpu.c builds this file with a hook that also runs
+ * each direct-IR and random program on the card */
+#ifndef NV50_CARD_HOOK
+#define NV50_CARD_HOOK(what, m, e) ((void)0)
+#endif
+
 static u32 n_fail, n_check;
 static int verbose;
 static FILE *dump_index;
@@ -339,6 +345,7 @@ static void finish_and_check(const char *name, struct sh_ir_module *m, u32 seed)
             snprintf(nm, sizeof nm, "op:%s", name);
             dump_program(nm, &p);
             r = classify(name, m, &p, e, MODE_IEEE | MODE_FNZ);
+            NV50_CARD_HOOK(name, m, e);
             n_check++;
             if (r > 0) printf("  %s: documented hardware difference (mode 0x%x)\n", name, (unsigned)r);
             if (r < 0) { n_fail++; ir_print(m, print_line, NULL); }
@@ -656,6 +663,7 @@ static void test_random(u32 first, u32 count)
          * approximation flipping a discontinuous function (comparison,
          * floor, texel choice, kill) relative to the interpreter's libm */
         r = classify(name, &m, &p, e, MODE_IEEE | MODE_FNZ | MODE_LIBM | MODE_RANGE | MODE_MADRN | MODE_ZSIGN);
+        NV50_CARD_HOOK(name, &m, e);
         if (r < 0) { fail++; if (verbose) ir_print(&m, print_line, NULL); }
         else if (r == 0) pass++;
         else {

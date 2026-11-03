@@ -103,7 +103,7 @@ $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 
 # Phase 4: the shader tests on the card (shader/tests/gpu/README.md). Built
 # with everything else, run only by hw-test (needs the card on vfio-pci).
-$(SHADER_GPU): $(SHADER_GPU_SRC) $(wildcard shader/tests/gpu/*.h) tools/linux/bringup.h tools/gen/d3dasm.h shader/tests/test_fixtures.c shader/tests/test_ff.c $(wildcard shader/backend/nv50/sim/*.h) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
+$(SHADER_GPU): $(SHADER_GPU_SRC) $(wildcard shader/tests/gpu/*.h) tools/linux/bringup.h tools/gen/d3dasm.h shader/tests/test_fixtures.c shader/tests/test_ff.c shader/tests/test_nv50.c shader/tests/nv50_modes.h $(wildcard shader/backend/nv50/sim/*.h) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Itools/linux -Itools/gen -Ishader/tests $(SHADER_GPU_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
 

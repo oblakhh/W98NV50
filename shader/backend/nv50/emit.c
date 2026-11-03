@@ -28,6 +28,8 @@ struct em {
     u32 *w;
     u32 n, cap;
     int oom;
+    u32 npend;                  /* texture fetches not waited for: registers first..last */
+    struct { u32 first, last; } pend[16];
 };
 
 static void out2(struct em *e, u32 w0, u32 w1)
@@ -198,13 +200,56 @@ static void emit_inst(struct em *e, const struct nv50_inst *in)
     }
 }
 
+/* A read waits for a texture fetch only if it reads the fetch's first
+ * destination register (then all its results are there); a read of
+ * another of its registers before that gets the old value, and a write may
+ * be overwritten by the fetch later (GTS 250, docs/hw/STATUS.md
+ * 2026-11-03: shader-gpu nv50 random 2217 read .w as the value its
+ * previous run had left). So before the first instruction that reads or
+ * writes a register of a fetch not waited for, without reading its first
+ * register, comes "mov b32 # $rfirst" (bit bucket destination: [mesa]
+ * setDst), which waits. sim.c reports a stale read. */
+static void tex_wait(struct em *e, const struct nv50_inst *in)
+{
+    s32 u[8], d[8];
+    u32 nu = nv50_inst_uses(e->L, in, u, 8), nd = nv50_inst_defs(e->L, in, d, 8), k = 0, j;
+    while (k < e->npend) {
+        u32 first = e->pend[k].first, last = e->pend[k].last;
+        int reads_first = 0, touches = 0;
+        for (j = 0; j < nu; j++) {
+            u32 r = R(e, u[j]);
+            if (r == first && in->op != LOP_TEX) reads_first = 1;   /* an ALU operand read; a fetch's own read is not known to wait */
+            if (r >= first && r <= last) touches = 1;
+        }
+        for (j = 0; j < nd; j++) {
+            u32 r = R(e, d[j]);
+            if (r >= first && r <= last) touches = 1;
+        }
+        if (!reads_first && !touches) { k++; continue; }
+        if (!reads_first)
+            out2(e, NV50_MOV_W0 | NV50_W0_DST_BUCKET | NV50_SRC1(first),
+                 NV50_MOV_W1 | NV50_W1_DST_TYPE | NV50_W1_PRED_ALWAYS);
+        e->pend[k] = e->pend[--e->npend];
+    }
+    if (in->op == LOP_TEX && e->npend < 16) {
+        u32 mask = in->cc ? in->cc : 0xfu, n = 0;
+        for (j = 0; j < 4; j++) n += (mask >> j) & 1u;
+        e->pend[e->npend].first = (u32)e->L->groups[in->group].base;
+        e->pend[e->npend].last = e->pend[e->npend].first + n - 1u;
+        e->npend++;
+    }
+}
+
 int nv50_emit(const struct nv50_lir *L, u32 **code, u32 *nwords, struct sh_diag *diag)
 {
     struct em e;
     u32 i;
     memset(&e, 0, sizeof e);
     e.L = L;
-    for (i = 0; i < L->ninst; i++) emit_inst(&e, &L->insts[i]);
+    for (i = 0; i < L->ninst; i++) {
+        tex_wait(&e, &L->insts[i]);
+        emit_inst(&e, &L->insts[i]);
+    }
     /* exit */
     if (e.n >= 2) {
         u32 w0 = e.w[e.n - 2], w1 = e.w[e.n - 1];

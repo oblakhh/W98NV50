@@ -8,5 +8,7 @@ echo "== vram-test";           $T vram-test
 if [ -n "${2:-}" ]; then
   echo "== shader-gpu smoke (phase 4 S0)"; $2 smoke
   echo "== shader-gpu fixtures (phase 4 S1..)"; $2 fixtures
+  echo "== shader-gpu ff (phase 4 S4)"; $2 ff
+  echo "== shader-gpu nv50 (phase 4 S4)"; $2 nv50
 fi
 echo "hw tests passed"

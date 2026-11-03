@@ -372,10 +372,23 @@ int gpu3d_programs(struct gpu3d *g, const struct sh_program *vp, const struct sh
     }
     {
         u32 vsz = (vp->code_words * 4 + 0xff) & ~0xffu, fsz = (fp->code_words * 4 + 0xff) & ~0xffu;
-        if (g->vp_next + vsz + 0x1000 > (1u << 19)) g->vp_next = 0;
-        if (g->fp_next + fsz + 0x1000 > (1u << 19)) g->fp_next = 0;
+        u32 ring = 1u << 19;
+        const char *e = getenv("GPU3D_CODE_RING");      /* bytes, to test reuse of code addresses */
+        const char *st = getenv("GPU3D_CODE_START");    /* "vp,fp": the first programs' offsets */
+        if (st && !g->draws && !g->vp_next && !g->fp_next) {
+            char *end;
+            g->vp_next = (u32)strtoul(st, &end, 0) & ~0xffu;
+            if (*end == ',') g->fp_next = (u32)strtoul(end + 1, NULL, 0) & ~0xffu;
+        }
+        if (e && strtoul(e, NULL, 0) >= 0x2000 && strtoul(e, NULL, 0) <= ring) ring = (u32)strtoul(e, NULL, 0);
+        if (g->vp_next + vsz + 0x1000 > ring) g->vp_next = 0;
+        if (g->fp_next + fsz + 0x1000 > ring) g->fp_next = 0;
         vp_off = g->vp_next;
         fp_off = g->fp_next;
+        if (getenv("GPU3D_TRACE"))
+            printf("gpu3d: vp at 0x%05x (%u words, %u gprs), fp at 0x%05x (%u words, %u gprs)\n", (unsigned)vp_off,
+                   (unsigned)vp->code_words, (unsigned)vp->nv50.gpr_count, (unsigned)fp_off, (unsigned)fp->code_words,
+                   (unsigned)fp->nv50.gpr_count);
         g->vp_next += vsz;
         g->fp_next += fsz;
     }
