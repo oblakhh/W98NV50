@@ -80,6 +80,16 @@ waits for the owner.
   every Flip, Lock and Blt; DXT rows under 64 bytes and system-to-video
   blits go through the CPU).
 
+### Rendering faults seen
+
+- **3DMark2000 Adventure: monk vertices spike to the screen edge** in some
+  frames (owner's photos, 2026-11-03). Probable cause and a fix are in
+  (STATUS.md, "spikes from the monks": draws indexing past the DP2 call's
+  dwVertexLength read zeros from the GPU); not yet run on the card. Check
+  the HAL log for "draws reference N vertices, the call gives M". A
+  d3dtest case for it (indices past dwNumVertices of a
+  DrawIndexedPrimitiveVB) would pin down what the runtime sends.
+
 ### Robustness
 
 - **A fault inside a HAL callback hangs Windows**: the runtime catches it

@@ -110,6 +110,62 @@ static const BYTE *token_end(const D3DHAL_DP2COMMAND *c, const BYTE *end, DWORD 
     return NULL;
 }
 
+/* One past the highest vertex the call's draw tokens reference, relative
+ * to dwVertexOffset. The HAL copies and binds the call's vertices by
+ * count, and the GPU reads past the array limit as zeros: a position
+ * (0, 0, 0, 0) has w = 0 after the transform, so its triangles reach to
+ * the edge of the screen. dwVertexLength is what the runtime says the
+ * call uses; this is what its tokens use. */
+static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride)
+{
+    const BYTE *cmd, *next;
+    DWORD need = 0;
+    for (cmd = start; cmd + sizeof(D3DHAL_DP2COMMAND) <= end; cmd = next) {
+        const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)cmd;
+        const BYTE *p = (const BYTE *)(c + 1);
+        const WORD *idx = NULL;
+        DWORD n = c->wPrimitiveCount, i, top = 0, base = 0, cnt = 0, per = 1, step = 1;
+        next = token_end(c, end, stride);
+        if (!next || next > end) break;     /* the runtime's parser's tokens: the main loop's business */
+        switch (c->bCommand) {
+        case D3DDP2OP_POINTS:
+            for (i = 0; i < n; i++) {
+                const D3DHAL_DP2POINTS *q = (const D3DHAL_DP2POINTS *)p + i;
+                if ((DWORD)q->wVStart + q->wCount > top) top = (DWORD)q->wVStart + q->wCount;
+            }
+            break;
+        case D3DDP2OP_LINELIST: top = *(const WORD *)p + 2 * n; break;
+        case D3DDP2OP_LINESTRIP: top = *(const WORD *)p + n + 1; break;
+        case D3DDP2OP_TRIANGLELIST: top = *(const WORD *)p + 3 * n; break;
+        case D3DDP2OP_TRIANGLESTRIP:
+        case D3DDP2OP_TRIANGLEFAN: top = *(const WORD *)p + n + 2; break;
+        case D3DDP2OP_INDEXEDLINELIST: idx = (const WORD *)p; cnt = 2 * n; per = 2; step = 2; break;
+        case D3DDP2OP_INDEXEDLINESTRIP: idx = (const WORD *)p; cnt = n + 1; break;
+        case D3DDP2OP_INDEXEDTRIANGLELIST: idx = (const WORD *)p; cnt = 3 * n; per = 3; step = 4; break;
+        case D3DDP2OP_INDEXEDTRIANGLESTRIP:
+        case D3DDP2OP_INDEXEDTRIANGLEFAN: idx = (const WORD *)p; cnt = n + 2; break;
+        case D3DDP2OP_INDEXEDTRIANGLELIST2:
+            base = ((const D3DHAL_DP2STARTVERTEX *)p)->wVStart;
+            idx = (const WORD *)(p + sizeof(D3DHAL_DP2STARTVERTEX));
+            cnt = 3 * n; per = 3; step = 3;
+            break;
+        case D3DDP2OP_INDEXEDLINELIST2:
+            base = ((const D3DHAL_DP2STARTVERTEX *)p)->wVStart;
+            idx = (const WORD *)(p + sizeof(D3DHAL_DP2STARTVERTEX));
+            cnt = 2 * n; per = 2; step = 2;
+            break;
+        default:
+            break;
+        }
+        for (i = 0; idx && i < cnt; i++) {
+            DWORD v = base + idx[(i / per) * step + i % per] + 1;
+            if (v > top) top = v;
+        }
+        if (top > need) need = top;
+    }
+    return need;
+}
+
 /* first sightings, for the log */
 static DWORD seen_op[4], seen_rs[8], seen_tss[2];
 static int first(DWORD *bits, DWORD n, DWORD max)
@@ -176,6 +232,7 @@ static void log_token(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
 }
 
 static DWORD n_unknown_rt;           /* SETRENDERTARGET handles we do not know, logged */
+static DWORD n_short;                /* DP2 calls whose draws reach past dwVertexLength, logged */
 
 /* what D1 does with a token: targets and clears */
 static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
@@ -319,7 +376,24 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         /* the vertices the call's primitive tokens index */
         const BYTE *vb = (d->dwFlags & D3DHALDP2_USERMEMVERTICES) ? (const BYTE *)d->lpVertices
                          : d->lpDDVertex ? (const BYTE *)d->lpDDVertex->lpGbl->fpVidMem : NULL;
-        d3d_vertices(ctx, vb ? vb + d->dwVertexOffset : NULL, stride, d->dwVertexType, d->dwVertexLength);
+        DWORD count = d->dwVertexLength, need = vertices_used(start, end, stride), avail = count;
+        if (need > count) {
+            /* a vertex buffer surface: as far as it goes (the GPU of a
+             * driver that binds the whole buffer reads them too); user
+             * memory: only what the runtime said, reading on could fault */
+            if (!(d->dwFlags & D3DHALDP2_USERMEMVERTICES) && d->lpDDVertex && stride) {
+                DWORD all = d->lpDDVertex->lpGbl->dwLinearSize / stride;
+                avail = all > d->dwVertexOffset ? all - d->dwVertexOffset : 0;
+                if (avail < count) avail = count;
+            }
+            if (n_short++ < 16)
+                hal_log("DP2 ctx %lu call %lu: draws reference %lu vertices, the call gives %lu (%s; %lu used)",
+                        ctx->id, ctx->dp2_calls, need, count,
+                        (d->dwFlags & D3DHALDP2_USERMEMVERTICES) ? "user memory" : "vertex buffer",
+                        need < avail ? need : avail);
+            count = need < avail ? need : avail;
+        }
+        d3d_vertices(ctx, vb ? vb + d->dwVertexOffset : NULL, stride, d->dwVertexType, count);
     }
     if (ctx->dp2_calls <= 8 || (ctx->dp2_calls & 1023) == 0)
         D3D_LOG("DP2 ctx %lu call %lu: flags %lx, FVF %lx, vertex size %lu, commands %lu bytes, vertices %lu..+%lu (%s)",

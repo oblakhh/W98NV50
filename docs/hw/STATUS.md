@@ -1239,6 +1239,20 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-03, **3DMark2000 Adventure: spikes from the monks** (seen by
+  the owner on the monitor; not yet re-tested). In some frames some of the
+  monks' triangles stretch to the edge of the screen. Hypothesis from the
+  code: the HAL copied and bound exactly dwVertexLength vertices per DP2
+  call (VERTEX_ARRAY_LIMIT from that count), the GPU reads an index past
+  the limit as zeros, and a position (0, 0, 0, 0) has w = 0 after the
+  transform. If the runtime batches several DrawIndexedPrimitiveVB calls
+  into one DP2 call with a vertex length that does not cover all their
+  indices, that happens only in the frames where the batching does it.
+  The HAL now scans each call's draw tokens for the highest vertex they
+  reference and copies that many (from a vertex buffer surface as far as
+  the buffer goes; from user memory only dwVertexLength, as reading on
+  could fault), and logs "draws reference N vertices, the call gives M"
+  (16 times). To verify: that log line during Adventure, and no spikes.
 - 2026-11-03, **Phase 5 D6: 3DMark2000 completes** (with the blit fix
   below). Default benchmark, 1024x768x16, Z16, T16, triple buffering, D3D
   hardware T&L, all 20 tests; photographed every 40 s: Helicopter
