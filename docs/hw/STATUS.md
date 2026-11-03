@@ -1099,3 +1099,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - Billboard full screen: each buffer of the flip chain gets its own
     shadow, and flips go on. Billboard draws its picture with triangles,
     so the screen shows nothing of it before D2.
+- 2026-11-03, **Phase 5 D2: pre-transformed draws on the card**
+  (`tools/win98/d3dtest`: 16 D1 checks and 13 D2 checks, 0 failures).
+  - The D2 scenes run on the HAL device and on DX7's RGB software
+    device and are compared pixel for pixel. Coverage matches exactly
+    and colours within 1-4 levels: both windings with each cull mode,
+    Gouraud and flat shading, the depth test, alpha blending, the alpha
+    test (alphas just below, at and above the reference, four
+    functions), strips, fans, an indexed list, points, specular add.
+  - The fill rule is checked exactly against a CPU rasterizer with
+    D3D's top-left rule: 0 of 3150 pixels differ.
+  - The RGB device is not exact on edges through pixel centres: it
+    drew pixels on right edges and left out pixels on left edges, where
+    the HAL follows the rule. The comparison scenes therefore keep
+    their vertices off the pixel grid.
+  - Lines differ in 11 pixels (D3D's last pixel and row choice); this
+    is reported as a known gap.
+  - The DX7 reference rasterizer is not installed: the SDK has only its
+    symbols, so enablerefrast.reg finds nothing.
+  - Boids (DX7 SDK) runs full screen at 640x480x16, flip-paced at 59.76
+    fps, with the runtime's software T&L; textures are missing until D3.

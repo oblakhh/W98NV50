@@ -84,6 +84,34 @@ Design decisions taken for D1 (2026-11-03):
   constants) are allocated on first use and freed when the last process
   detaches the DLL; g3d_init is emitted after each allocation.
 
+Design decisions taken for D2 (2026-11-03):
+
+- The shader compiler (shader/ir, frontend, backend/nv50) is linked into
+  nv50hal.dll with a small C library of its own (crt.c): memory from
+  the calling process's heap through kernel32, memmove, a heapsort, a
+  vsnprintf for diagnostics. Not msvcrt.dll: the DLL's import table is
+  in its shared data and patched once, while msvcrt loads per process.
+  No allocation outlives the call that made it: the program cache keeps
+  code in the code buffer and copies of the program info and defs.
+- Pixel centres: XYZRHW vertices go through the fixed-function vertex
+  program's screen-to-clip mapping, with the half pixel folded into the
+  offset (ffconst.h). The viewport transform maps the result back to
+  D3D's screen coordinates plus half a pixel, so D3D's integer pixel
+  centres land on the hardware's. PIXEL_CENTER_INTEGER only changes the
+  fragment position input, not where pixels are sampled.
+- With SCREEN_Y_CONTROL 0, window y is D3D's y, and FRONT_FACE CW
+  selects D3D's front faces: D3DCULL_CCW culls back faces, D3DCULL_CW
+  front faces.
+- Each DrawPrimitives2 call's vertices (system memory) are copied once
+  into a 4 MB VRAM ring of four segments, each guarded by the fence of
+  its last use. IMM tokens copy their inline vertices separately.
+  Indexed tokens send their WORD indices inline (VB_ELEMENT_U16, U32 for
+  an odd last one), with VB_ELEMENT_BASE for the start vertex of
+  INDEXEDTRIANGLELIST2/INDEXEDLINELIST2.
+- Lines are drawn with the hardware's (GL) rules. D3D draws the last
+  pixel (LASTPIXEL) and picks rows differently in places; d3dtest
+  reports the difference as a known gap.
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the
