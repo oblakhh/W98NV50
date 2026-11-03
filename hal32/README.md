@@ -158,6 +158,13 @@ Design decisions taken for D3 (2026-11-03):
   stride = the chain aligned to level 0's tile); DirectDraw creates them
   in video memory only after GetDriverInfo(GUID_DDMoreSurfaceCaps)
   reports DDSCAPS2_CUBEMAP (docs/ddi/d3d-handshake.md).
+- Managed textures (DDSCAPS2_TEXTUREMANAGE): the runtime copies the
+  system-memory original into its video-memory copy with a DirectDraw
+  Blt. DirectDraw's emulation cannot blit bump formats (the draw then
+  fails with E_NOTIMPL), so the HAL offers system-to-video blits
+  (DDCAPS_CANBLTSYSMEM, SRCCOPY) and does plain same-format copies onto
+  its textures with the CPU, every format including DXT; every other
+  system-memory blit is handed back to the emulation as before.
 - TEXBLT (IDirect3DDevice7::Load) copies with the CPU, level by level
   (the rectangle halved per level), since its source is usually a
   system-memory texture; a destination handle of 0 (preload a managed

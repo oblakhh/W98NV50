@@ -459,6 +459,7 @@ typedef void (*SCENE)(LPDIRECT3DDEVICE7);
 static LPDIRECTDRAW7 g_dd;
 static DWORD g_mem;
 static LPDIRECTDRAWSURFACE7 g_tex[16];
+static BOOL g_managed;                  /* textures DDSCAPS2_TEXTUREMANAGE (the runtime places them) */
 static DWORD g_ntex;
 
 static void release_textures(void)
@@ -772,7 +773,8 @@ static LPDIRECTDRAWSURFACE7 texture_in(DWORD w, DWORD h, DWORD f, DWORD levels, 
     sd.dwWidth = w;
     sd.dwHeight = h;
     sd.dwMipMapCount = levels;
-    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | mem | (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | (g_managed ? 0 : mem) | (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    if (g_managed) sd.ddsCaps.dwCaps2 = DDSCAPS2_TEXTUREMANAGE;
     sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
     sd.ddpfPixelFormat.dwFlags = DDPF_RGB | (tfmt[f].a ? DDPF_ALPHAPIXELS : 0);
     sd.ddpfPixelFormat.dwRGBBitCount = tfmt[f].bpp;
@@ -996,6 +998,8 @@ static void scene_tex_update(LPDIRECT3DDEVICE7 d)
 
 static DWORD want_dxt1(DWORD x, DWORD y);
 
+static DWORD want_point565(DWORD x, DWORD y);
+
 /* The scene on the HAL device against what it must give, pixel by pixel
  * (RGB; NOCHECK: not judged). For what the RGB device does not do
  * exactly: its bilinear weights are coarse, its LOD is an approximation
@@ -1051,6 +1055,14 @@ static void expect_scene(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, SCENE scene, const c
     check(!bad, "%s %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", phase, name, bad, tol, worst,
           nshow ? "; HAL/expected at" : "", where);
     IDirectDrawSurface7_Release(a);
+}
+
+/* the 8 x 8 grid on the 64 x 40 quad (point sampling; 16-bit formats
+ * keep the grid's 0x55 steps up to rounding) */
+static DWORD want_point565(DWORD x, DWORD y)
+{
+    if (x >= 64 || y >= 40) return 0x101010;
+    return tx_grid(0, x / 8, y / 5) & 0xFFFFFF;
 }
 
 static DWORD rgb_of(float r, float g, float b)
@@ -1172,7 +1184,8 @@ static LPDIRECTDRAWSURFACE7 bump_texture(void)
     sd.dwSize = sizeof sd;
     sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
     sd.dwWidth = sd.dwHeight = 4;
-    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | g_mem;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | (g_managed ? 0 : g_mem);
+    if (g_managed) sd.ddsCaps.dwCaps2 = DDSCAPS2_TEXTUREMANAGE;
     sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
     sd.ddpfPixelFormat.dwFlags = DDPF_BUMPDUDV | (scene_bump_fmt ? DDPF_BUMPLUMINANCE : 0);
     sd.ddpfPixelFormat.dwBumpBitCount = scene_bump_fmt == 2 ? 32 : 16;
@@ -1228,6 +1241,70 @@ static void scene_bump(LPDIRECT3DDEVICE7 d)
     tex_state(d, 1, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
     quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
     IDirect3DDevice7_SetTexture(d, 1, NULL);
+}
+
+/* BumpWaves' setup: V8U8 with BUMPENVMAPLUMINANCE (no luminance in the
+ * map: L = 1), LSCALE 0.9, stage 1 through the second coordinate set,
+ * which is the first moved by +2 texels in u */
+static void scene_bump_set1(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 b, t;
+    union { float f; DWORD u; } m, z, ls;
+    TTLV v[4];
+    DWORD i;
+    scene_bump_fmt = 0;
+    b = bump_texture();
+    t = texture(8, 8, TF_A8R8G8B8, 1, tx_grid);
+    if (!b || !t) return;
+    tex_base(d, b);
+    m.f = 127.0f / 512.0f;
+    z.f = 0.0f;
+    ls.f = 0.9f;
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_BUMPENVMAPLUMINANCE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG2, D3DTA_CURRENT);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT00, m.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT01, z.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT10, z.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT11, m.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVLSCALE, ls.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVLOFFSET, z.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ADDRESS, D3DTADDRESS_MIRROR);
+    IDirect3DDevice7_SetTexture(d, 1, t);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLORARG2, D3DTA_CURRENT);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_TEXCOORDINDEX, 1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ADDRESS, D3DTADDRESS_MIRROR);
+    tex_state(d, 1, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
+    for (i = 0; i < 4; i++) {
+        v[i].x = (i & 1) ? 63.5f : -0.5f;
+        v[i].y = (i & 2) ? 39.5f : -0.5f;
+        v[i].z = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].c = 0xFFFFFFFF;
+        v[i].s = 0;
+        v[i].u0 = (i & 1) ? 1.0f : 0.0f;
+        v[i].v0 = (i & 2) ? 1.0f : 0.0f;
+        v[i].u1 = v[i].u0 + 0.25f;
+        v[i].v1 = v[i].v0;
+    }
+    {
+        HRESULT hr = IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TTLV_FVF, v, 4, 0);
+        if (FAILED(hr)) say("bump scene: DrawPrimitive %08lx", hr);
+    }
+    IDirect3DDevice7_SetTexture(d, 1, NULL);
+}
+
+/* mirror: texel index k of 8 past the edge comes back as 15 - k */
+static DWORD want_bump_set1(DWORD x, DWORD y)
+{
+    DWORD t, tx = x / 8 + 1 + 2, ty = (y / 5 + 7) & 7;
+    if (x >= 64 || y >= 40) return 0x101010;
+    if (y / 5 == 0) ty = 0;             /* v - 1/8 below 0 mirrors back onto row 0 */
+    if (tx > 7) tx = 15 - tx;
+    t = tx_grid(0, tx, ty);
+    return rgb_of((float)((t >> 16) & 0xFF) * 0.9f, (float)((t >> 8) & 0xFF) * 0.9f, (float)(t & 0xFF) * 0.9f);
 }
 
 static DWORD want_bump(DWORD x, DWORD y)
@@ -1584,6 +1661,12 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     for (scene_bump_fmt = 0; scene_bump_fmt < 3; scene_bump_fmt += 2)  /* not L6V5U5: not offered */
         expect_scene(dd, d3d, scene_bump, scene_bump_fmt == 0 ? "bump env map, V8U8"
                      : "bump env map with luminance, X8L8V8U8", want_bump, 1);
+    expect_scene(dd, d3d, scene_bump_set1, "bump luminance, V8U8, second coordinate set, mirror", want_bump_set1, 1);
+    g_managed = TRUE;                   /* the same with textures the runtime manages (BumpWaves, BumpEarth) */
+    expect_scene(dd, d3d, scene_bump_set1, "bump luminance, managed textures", want_bump_set1, 1);
+    scene_fmt = TF_R5G6B5;
+    expect_scene(dd, d3d, scene_tex_point, "point sampling, managed R5G6B5 texture", want_point565, 8);
+    g_managed = FALSE;
     expect_scene(dd, d3d, scene_cube, "cube map faces and orientation", want_cube, 0);
     expect_scene(dd, d3d, scene_dxt1, "DXT1 colours", want_dxt1, 0);
     expect_scene(dd, d3d, scene_dxt1_mip, "DXT1 mip levels (32 to 2)", want_mip, 0);

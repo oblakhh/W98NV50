@@ -321,6 +321,51 @@ static DWORD soft(LPDDHAL_BLTDATA d, const char *why)
     return DDHAL_DRIVER_NOTHANDLED;
 }
 
+/* System memory onto one of our textures, a plain copy of the same
+ * format: how the runtime loads a managed texture into video memory.
+ * DirectDraw's emulation cannot do it for bump maps (the draw then fails
+ * with E_NOTIMPL, seen 2026-11-03), so the CPU copies the rows here, for
+ * every texture format (DXT: rows of blocks). Anything else from system
+ * memory stays with the emulation. TRUE: done. */
+static BOOL sysmem_to_texture(LPDDHAL_BLTDATA d)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL ds = d->lpDDDestSurface, ss = d->lpDDSrcSurface;
+    SURFREC *r;
+    const DDPIXELFORMAT *pf;
+    DWORD bpp, bw, bpb, row, rows, y, spitch;
+    const BYTE *sp;
+    BYTE *dp;
+    if (!ds || !ss || !(ds->ddsCaps.dwCaps & DDSCAPS_TEXTURE) || !(ss->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY))
+        return FALSE;
+    if (!(r = surf_of(ds->lpGbl)) || r->zeta || r->window || r->sh_handle || surf_of(ss->lpGbl)) return FALSE;
+    if ((d->dwFlags & ~(DDBLT_ROP | DDBLT_WAIT | DDBLT_ASYNC)) || !(d->dwFlags & DDBLT_ROP) ||
+        d->bltFX.dwROP != SRCCOPY || d->IsClipped)
+        return FALSE;
+    if (d->rDest.right - d->rDest.left != d->rSrc.right - d->rSrc.left ||
+        d->rDest.bottom - d->rDest.top != d->rSrc.bottom - d->rSrc.top || d->rSrc.left < 0 || d->rSrc.top < 0 ||
+        d->rDest.left < 0 || d->rDest.top < 0 || (DWORD)d->rDest.right > r->width ||
+        (DWORD)d->rDest.bottom > r->height || (DWORD)d->rSrc.right > ss->lpGbl->wWidth ||
+        (DWORD)d->rSrc.bottom > ss->lpGbl->wHeight)
+        return FALSE;
+    pf = (ss->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? &ss->lpGbl->ddpfSurface : NULL;
+    bpp = pf ? format_bpp(pf) : blk->cur.bpp;
+    if (bpp != r->bpp || (pf && (pf->dwFlags & DDPF_FOURCC) ? pf->dwFourCC : 0) != r->fourcc) return FALSE;
+    bw = r->fourcc ? 4 : 1;
+    bpb = r->fourcc ? (bpp == 4 ? 8 : 16) : bpp / 8;
+    if (!bpb || ((d->rSrc.left | d->rSrc.top | d->rDest.left | d->rDest.top) & (bw - 1))) return FALSE;
+    /* system-memory DXT rows are packed like ours; RGB rows have lPitch */
+    spitch = r->fourcc ? ((ss->lpGbl->wWidth + 3) / 4) * bpb : (DWORD)ss->lpGbl->lPitch;
+    row = ((DWORD)(d->rSrc.right - d->rSrc.left) + bw - 1) / bw * bpb;
+    rows = ((DWORD)(d->rSrc.bottom - d->rSrc.top) + bw - 1) / bw;
+    sp = (const BYTE *)ss->lpGbl->fpVidMem + (DWORD)d->rSrc.top / bw * spitch + (DWORD)d->rSrc.left / bw * bpb;
+    dp = (BYTE *)r->cpu + (DWORD)d->rDest.top / bw * r->pitch + (DWORD)d->rDest.left / bw * bpb;
+    chan_wait(r->last_seq);             /* no copy of ours still reads it */
+    for (y = 0; y < rows; y++) CopyMemory(dp + y * r->pitch, sp + y * spitch, row);
+    r->cpu_written = TRUE;
+    d->ddRVal = DD_OK;
+    return TRUE;
+}
+
 DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
 {
     TARGET dst, src;
@@ -331,6 +376,7 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
     LONG sw = 0, sh = 0, dw = 0, dh = 0;
 
     if (!chan_ready()) return soft(d, "no channel");
+    if (sysmem_to_texture(d)) return DDHAL_DRIVER_HANDLED;
     if (d->dwFlags & BLT_SOFT) return soft(d, "flags");
     if (!target_of(d->lpDDDestSurface, &dst)) return soft(d, "destination not on the GPU");
     fill = (d->dwFlags & DDBLT_COLORFILL) != 0;

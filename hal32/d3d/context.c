@@ -49,6 +49,7 @@ DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d)
 {
     DWORD i, dxif = (DWORD)d->dwhContext;
     LPDDRAWI_DDRAWSURFACE_LCL rt, z;
+    if (d3d_log_budget < 300) d3d_log_budget = 300;    /* each context gets its first calls logged */
     for (i = 0; i < MAX_CTX && ctxs[i].id; i++)
         ;
     if (i == MAX_CTX) {
@@ -145,6 +146,7 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
         if (!handles[i].handle && freei == MAX_HANDLES) freei = i;
     }
     if (freei == MAX_HANDLES) { hal_log("CreateSurfaceEx: handle table full"); return; }
+    if (handles[freei].handle == h && handles[freei].lcl == s) return;   /* the same again: nothing new */
     handles[freei].ddlcl = ddlcl;
     handles[freei].handle = h;
     handles[freei].lcl = s;
@@ -169,6 +171,8 @@ DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
         D3D_LOG("CreateSurfaceEx: handle %lu released", s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0);
         if (s->lpSurfMore) forget(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle);
     } else {
+        if (s->lpSurfMore && !d3d_surface(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle))
+            D3D_LOG("CreateSurfaceEx: handle %lu for dd local %08lx", s->lpSurfMore->dwSurfaceHandle, (DWORD)d->lpDDLcl);
         remember(d->lpDDLcl, s, 0);
     }
     d->ddRVal = DD_OK;

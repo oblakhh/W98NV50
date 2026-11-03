@@ -1207,3 +1207,22 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     coordinates over every texel of all six faces, matches D3D's face
     selection and (sc, tc) formulas exactly; faces in D3D's order are the
     hardware's layers.
+- 2026-11-03, **Phase 5 D3/D5: managed textures; DX7 SDK survey, first
+  batch** (d3dtest 0 failures; ddtest 171 checks, 0 failures).
+  - A managed (DDSCAPS2_TEXTUREMANAGE) V8U8 bump map made DrawPrimitive
+    fail with E_NOTIMPL: the runtime fills the video-memory copy with a
+    DirectDraw Blt from system memory, which DirectDraw's emulation does
+    not do for bump formats. With DDCAPS_CANBLTSYSMEM and the HAL
+    copying same-format system-memory blits onto its textures, the
+    managed bump map and a managed R5G6B5 texture draw exactly.
+  - The runtime announced the BumpWaves bump map's handle again with
+    CreateSurfaceEx every frame while it could not load it (278 times in
+    one run).
+  - DX7 SDK samples, full screen 640x480x16 on the T&L HAL device,
+    photographed:
+    - right: Bend, Boids, Billboard, MTexture, Compress (DXT1), Dolphin,
+      Filter, Fireworks, Flare;
+    - wrong: BumpEarth (the managed bump map; fixed above, to be
+      re-run), BumpWaves (white water, same cause), EnvCube (almost all
+      white), ClipMirror (the reflection is not clipped: no user clip
+      planes yet).

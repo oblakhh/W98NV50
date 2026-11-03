@@ -345,7 +345,13 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
         c->tex_gen[stage] = d3d_handle_gen;
     }
     *lcl = c->tex_lcl[stage];
-    if (!*lcl || !(r = surf_of((*lcl)->lpGbl))) return NULL;
+    if (!*lcl || !(r = surf_of((*lcl)->lpGbl))) {
+        static DWORD nmiss;
+        if (c->tex_handle[stage] && nmiss++ < 16)
+            D3D_LOG("stage %lu texture handle %lu: %s (dd local %08lx)", stage, c->tex_handle[stage],
+                    *lcl ? "not a surface of ours" : "no such handle", (DWORD)c->ddlcl);
+        return NULL;
+    }
     if (r->tex_slot && r->tex_slot <= MAX_TEX && tex[r->tex_slot - 1].lvl[0] == r) return &tex[r->tex_slot - 1];
     if (r->tex_slot) return NULL;       /* a lower level of another texture: not on its own (yet) */
     return create(*lcl, r);

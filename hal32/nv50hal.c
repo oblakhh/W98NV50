@@ -195,6 +195,11 @@ DWORD WINAPI DriverInit(DWORD context)
                               DDFXCAPS_BLTSTRETCHYN | DDFXCAPS_BLTSHRINKX | DDFXCAPS_BLTSHRINKXN |
                               DDFXCAPS_BLTSHRINKY | DDFXCAPS_BLTSHRINKYN;
         hi->ddCaps.dwRops[(SRCCOPY >> 16) / 32] |= 1ul << ((SRCCOPY >> 16) % 32);
+        /* system memory -> video memory: plain copies onto textures (managed
+         * textures, phase 5 D3); the rest goes back to the emulation */
+        hi->ddCaps.dwCaps |= DDCAPS_CANBLTSYSMEM;
+        hi->ddCaps.dwSVBCaps = DDCAPS_BLT;
+        hi->ddCaps.dwSVBRops[(SRCCOPY >> 16) / 32] |= 1ul << ((SRCCOPY >> 16) % 32);
     }
     hi->ddCaps.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_FLIP;
     hi->ddCaps.dwCaps |= DDCAPS_READSCANLINE;
