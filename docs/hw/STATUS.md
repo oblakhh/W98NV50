@@ -1240,7 +1240,8 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
 - 2026-11-03, **3DMark2000 Adventure: spikes from the monks** (seen by
-  the owner on the monitor; not yet re-tested). In some frames some of the
+  the owner on the monitor; **fixed**, confirmed by the owner on the
+  monitor with the VERTEX_ARRAY_FLUSH build below). In some frames some of the
   monks' triangles stretch to the edge of the screen. Hypothesis from the
   code: the HAL copied and bound exactly dwVertexLength vertices per DP2
   call (VERTEX_ARRAY_LIMIT from that count), the GPU reads an index past
@@ -1253,6 +1254,18 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   the buffer goes; from user memory only dwVertexLength, as reading on
   could fault), and logs "draws reference N vertices, the call gives M"
   (16 times). To verify: that log line during Adventure, and no spikes.
+  - The owner's run with that build: spikes still there, and the log line
+    never came, so indices stay within dwVertexLength; not the cause (the
+    scan stays as a guard).
+  - Next candidate, from Mesa: nv50_vbo.c emits VERTEX_ARRAY_FLUSH before
+    a draw whenever user vertex data was uploaded (vbo_dirty); the HAL
+    never did, and its vertex ring is rewritten in place on every lap, so
+    the vertex fetch may serve what it read at those addresses a lap ago.
+    The HAL now flushes after every copy into the ring. Also fixed: a
+    batch that wrote two ring segments fenced only the last one. The
+    owner's run of Adventure with this build: no more spikes. So the G92's
+    vertex fetch does keep data across draws, and CPU-written vertex data
+    needs VERTEX_ARRAY_FLUSH before the GPU reads it.
 - 2026-11-03, **Phase 5 D6: 3DMark2000 completes** (with the blit fix
   below). Default benchmark, 1024x768x16, Z16, T16, triple buffering, D3D
   hardware T&L, all 20 tests; photographed every 40 s: Helicopter

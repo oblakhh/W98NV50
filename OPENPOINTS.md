@@ -80,16 +80,6 @@ waits for the owner.
   every Flip, Lock and Blt; DXT rows under 64 bytes and system-to-video
   blits go through the CPU).
 
-### Rendering faults seen
-
-- **3DMark2000 Adventure: monk vertices spike to the screen edge** in some
-  frames (owner's photos, 2026-11-03). Probable cause and a fix are in
-  (STATUS.md, "spikes from the monks": draws indexing past the DP2 call's
-  dwVertexLength read zeros from the GPU); not yet run on the card. Check
-  the HAL log for "draws reference N vertices, the call gives M". A
-  d3dtest case for it (indices past dwNumVertices of a
-  DrawIndexedPrimitiveVB) would pin down what the runtime sends.
-
 ### Robustness
 
 - **A fault inside a HAL callback hangs Windows**: the runtime catches it
@@ -203,9 +193,17 @@ waits for the owner.
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma
   (`docs/hw/questions.md`, DESIGN.md).
-- **Boot clocks, fan duty and temperature under 3D load** without driver
-  fan control (`docs/hw/questions.md`). Nobody has looked at the card's
-  temperature during the long 3D runs of phases 4-5.
+- **Fan control (owner's request, 2026-11-03: the fans run at full speed
+  all the time).** No phase owns it; DESIGN.md's risk table says "watch
+  temperatures, port nouveau's fan and clock code only if needed". Plan
+  (Friday, before D7): read the temperature (G92 uses nouveau's g84
+  therm: raw sensor at 0x20400) on Linux and in the VxD log, idle and
+  under 3DMark2000; then port the PWM fan control (nouveau
+  `therm/nv50.c` PWM registers, the fan's GPIO line and the fan/trip
+  tables from the VBIOS, `therm/fanpwm.c`, `temp.c`) into core/, driven
+  by a VxD timer, checked against nouveau's register dumps first
+  (CLAUDE.md rule 5). Boot clocks stay as the VBIOS leaves them
+  (`docs/hw/questions.md`).
 - **Display connector / EDID**: the monitor (analog, through a
   DVI-I-to-VGA adapter) gets no EDID through nouveau ("DDC responded, but
   no EDID") while Windows reads it through the VBIOS (VBE/DDC): the

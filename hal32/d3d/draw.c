@@ -603,6 +603,8 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
     call.drew = FALSE;
 }
 
+static void vtx_flush(void);
+
 /* everything a draw needs; FALSE: nothing to draw into, or no programs */
 static BOOL prepare(D3DCTX *c, BOOL points)
 {
@@ -670,6 +672,7 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         BYTE *dst = d3dhw_ring(bytes, &call.gpu);
         if (!dst) { hal_log("3D: %lu bytes of vertices do not fit the ring", bytes); return FALSE; }
         CopyMemory(dst, call.base, bytes);
+        vtx_flush();
     }
     if (!call.gpu) return FALSE;
     if (st.vtx_gpu != call.gpu || st.vtx_fvf != call.fvf || st.vtx_stride != call.stride) {
@@ -679,6 +682,19 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         st.vtx_stride = call.stride;
     }
     return TRUE;
+}
+
+/* The CPU wrote vertex data the GPU is about to fetch: the vertex fetch
+ * may still hold what it read at those addresses on the ring's last lap.
+ * Mesa does the same after every upload of user vertex data
+ * (nv50_vbo.c: vbo_dirty -> VERTEX_ARRAY_FLUSH before the draw). Without
+ * it 3DMark2000's monks had vertices from elsewhere in some frames
+ * (2026-11-03). */
+static void vtx_flush(void)
+{
+    struct pb *p = chan_pb();
+    pb_space(p, 2);
+    m1(NV50_3D_VERTEX_ARRAY_FLUSH, 0);
 }
 
 static void draw_arrays(DWORD prim, DWORD first, DWORD count)
@@ -732,6 +748,7 @@ static void draw_inline(D3DCTX *c, DWORD prim, const BYTE *v, DWORD count)
     dst = d3dhw_ring(bytes, &gpu);
     if (!dst) return;
     CopyMemory(dst, v, bytes);
+    vtx_flush();
     bind_streams(st.vp, call.fvf, call.stride, gpu, count);
     st.vtx_gpu = 0;                     /* the call's own vertices are bound again for the next token */
     draw_arrays(prim, 0, count);

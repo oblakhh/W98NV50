@@ -23,6 +23,7 @@ static struct {
     u64   gpu[NBUF];
     DWORD cpu[NBUF];
     DWORD ring_pos, ring_seq[RING_SEGS];
+    DWORD ring_used;                    /* segments written since the last ring fence (bit per segment) */
     /* the framebuffer last emitted */
     SURFREC *rt, *z;
     DWORD rt_w, rt_h;
@@ -72,6 +73,7 @@ BOOL d3dhw_ready(void)
     hw.rt = hw.z = NULL;
     hw.ring_pos = 0;
     ZeroMemory(hw.ring_seq, sizeof hw.ring_seq);
+    hw.ring_used = 0;
     d3dhw_fb_changed = TRUE;
     d3dtex_reset();                     /* new tables */
     hal_log("3D: context buffers at code %08lx, tables %08lx: %s", (DWORD)hw.gpu[0], (DWORD)hw.gpu[3],
@@ -119,15 +121,20 @@ BYTE *d3dhw_ring(DWORD n, u64 *gpu)
         chan_wait(hw.ring_seq[seg]);
     }
     hw.ring_pos = pos + n;
+    hw.ring_used |= 1u << seg;
     *gpu = hw.gpu[5] + pos;
     return (BYTE *)hw.cpu[5] + pos;
 }
 
-/* the fence that ends the ring's current use */
+/* the fence that ends the ring's current use: for every segment written
+ * since the last one (a batch can start in one segment and go on in the
+ * next; only the last one used to get the fence) */
 void d3dhw_ring_fence(DWORD seq)
 {
-    DWORD seg_size = RING_SIZE / RING_SEGS, seg = (hw.ring_pos ? hw.ring_pos - 1 : 0) / seg_size;
-    hw.ring_seq[seg] = seq;
+    DWORD seg;
+    for (seg = 0; seg < RING_SEGS; seg++)
+        if (hw.ring_used & (1u << seg)) hw.ring_seq[seg] = seq;
+    hw.ring_used = 0;
 }
 
 /* forget a surface the hardware state names (it is going away) */
