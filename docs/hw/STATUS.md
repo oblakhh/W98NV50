@@ -1266,6 +1266,44 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     the Win16 lock (KERNEL32 disassembly: `push 21h` / `jmp` to the
     `mov cl, n` thunk dispatcher). Replaced with a marker page in the
     process's private arena, checked with VirtualQuery (no thunk).
+  - EnvCube full screen (640x480x16) was almost white on the monitor,
+    while windowed it was right. Reading both flip buffers out of the
+    guest (QEMU `memsave` through nv50core's BAR1 window, now
+    `tools/vm/fbdump.py`) showed one buffer with right frames and the
+    other white: every 3D frame went into the buffer at 800d8000, and the
+    monitor alternated. Two causes. CreateSurfaceEx registered only mip
+    levels and cube faces off a surface's attach list, so the back buffer
+    of a flip chain (handle 2) was unknown and EnvCube's SETRENDERTARGET
+    back to it after the six cube faces went nowhere. And Flip moves the
+    surface handles along with the memory (docs/ddi/handoff.md), so a
+    handle has to be resolved to the local that holds it now, not the one
+    it was registered with. With both fixed both buffers get frames and
+    the photo shows the scene (59.76 fps). Samples that never re-select
+    the back buffer by handle were not affected.
+  - The first versions of that lookup read surface locals that were
+    already gone: the handle table keeps the locals of attached surfaces
+    whose release is never announced (a release announces only the top
+    surface), and a handle can come back for a new surface, whose
+    CreateSurfaceEx then looked the old entry up. d3dtest died in its
+    first texture scene ("invalid page fault in module <unknown> at
+    0000:b0106fc4", a read of lpSurfMore->dwSurfaceHandle through a freed
+    local; the exception context was also found by scanning guest RAM).
+    Now only entries registered as flip chain members (DDSCAPS_FLIP) are
+    looked into, and CreateSurfaceEx checks the table without reading any
+    local.
+  - BumpEarth's "Generic application error" on Alt-Enter is the
+    sample's: any device rebuild runs InitDeviceObjects again, which
+    takes `GetMenuState(IDM_U8V8) == MF_ENABLED` to mean V8U8 is there,
+    but the item is checked by then (MF_CHECKED), and the other two
+    formats it accepts are L6V5U5 (not offered, above) and a 24-bit
+    U8V8L8 nobody has. Maximising the window at 32 bpp (another rebuild)
+    fails the same way. It runs right windowed.
+  - The D5 survey is complete: all 27 DX7 SDK Direct3D samples and the
+    five tutorials, results in tests/sdk/README.md. Two failures are the
+    programs' own: BumpEarth's device rebuild (above) and the Enumerate
+    tutorial, which gives the T&L HAL device a system-memory Z buffer
+    (it tests for IID_IDirect3DHALDevice only); on the HAL device it is
+    right. d3dtest: 0 failures after all of today's HAL changes.
   - DirectDraw aliases the card's physical ranges for every process
     (HEAPALIASINFO: A0000, B0000, BAR0 16 MB, BAR1 256 MB, BAR3 32 MB at
     user-writable shared-arena addresses); read from

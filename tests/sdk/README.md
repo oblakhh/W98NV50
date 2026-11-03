@@ -33,3 +33,47 @@ webcam photos of the card's monitor (details: docs/hw/STATUS.md 2026-11-02):
 | FSWindow | 640x480x16 | flip chain with a GDI dialog over it: right |
 | DDOverlay | | "no overlays" (none advertised; deferred). Mosquito, the other overlay sample, not run |
 | ModeTest | | lists 640x480..1600x1200 at 8/16/32 |
+
+Phase 5 D5, DX7.0a SDK Direct3D samples (`DXF/samples/multimedia/d3dim/bin`)
+and the five DX7 tutorials (built from `src/tutorials` with MinGW), GTS 250
+in the Win98 SE VM, nv50hal.dll, on the T&L HAL device unless noted.
+Full screen is the samples' Alt-Enter switch, 640x480x16; windowed is the
+1024x768x32 desktop. Judged by webcam photos of the card's monitor, and for
+EnvCube by both flip buffers read out of the guest (`tools/vm/fbdump.py`).
+Details: docs/hw/STATUS.md 2026-11-03. The DX7 SDK has five tutorials, not
+six as the table above says.
+
+| Sample | Mode | Result |
+| --- | --- | --- |
+| Bend | full screen | right |
+| Billboard | full screen | right |
+| Boids | full screen; two windowed at once | right (two processes at once since the msvcrt fix) |
+| BumpEarth | windowed | right. Alt-Enter or maximising: the sample's own "Generic application error" on any device rebuild (STATUS.md) |
+| BumpWaves | full screen | right (managed V8U8 bump map) |
+| ClipMirror | full screen | right (user clip planes) |
+| Compress | full screen | right (DXT1) |
+| Dolphin | full screen | right |
+| EnvCube | windowed, full screen | right (render to cube faces; full screen since the flip-chain handle fix) |
+| Filter | full screen | right |
+| Fireworks | full screen | right |
+| Flare | full screen | right |
+| Lightmap | full screen | right |
+| Lights | full screen | right |
+| MFCFog | windowed (MFC) | right |
+| MFCTex | windowed (MFC) | "Device validated OK", draws; the preset combo was not driven |
+| Mipmap | full screen | right |
+| MTexture | full screen | right |
+| ShadowVol | full screen | right (stencil) |
+| ShadowVol2 | full screen | right |
+| SphereMap | full screen | right |
+| StencilDepth | full screen | right |
+| StencilMirror | full screen | right |
+| VBuffer | full screen | right |
+| VideoTex | full screen | right |
+| WBuffer | full screen | right |
+| XFile | full screen | right (tiger.x) |
+| Tutorial Triangle | windowed | right |
+| Tutorial DrawPrims | windowed | right |
+| Tutorial ZBuffer | windowed | right |
+| Tutorial Texture | windowed | right |
+| Tutorial Enumerate | windowed | lists RGB Emulation, Direct3D HAL, Direct3D T&L HAL; on the HAL device right (lit cones). The T&L HAL choice exits at once: the tutorial puts the Z buffer in video memory only for IID_IDirect3DHALDevice (winmain.cpp:424), and a hardware device does not take a system-memory Z buffer |

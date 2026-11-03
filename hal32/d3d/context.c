@@ -21,6 +21,7 @@ static struct {
     LPDDRAWI_DIRECTDRAW_LCL ddlcl;
     DWORD handle;
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
+    BOOL flip;                          /* a flip chain member: its handle moves (d3d_surface) */
 } handles[MAX_HANDLES];
 
 DWORD d3d_log_budget = 700;
@@ -150,12 +151,47 @@ static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d)
 
 DWORD d3d_handle_gen = 1;
 
-LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
+/* The table entry for a handle, or MAX_HANDLES; reads no surface local:
+ * an entry can name a local that is gone (a release announces the top
+ * surface only, and a handle may come back for a new surface before its
+ * CreateSurfaceEx). */
+static DWORD entry(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 {
     DWORD i;
     for (i = 0; i < MAX_HANDLES; i++)
-        if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) return handles[i].lcl;
-    return NULL;
+        if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) break;
+    return i;
+}
+
+/* The surface local that holds `handle` now. Flip moves the handles of a
+ * chain's surfaces along with their memory (traced 2026-11-03: after each
+ * flip the back buffer's local carried the other handle), so a chain
+ * member's handle may sit in another member's local by now, reached
+ * through the attach lists. Only flip chain members are looked into, and
+ * only from the registered member on: reading a local that is gone
+ * faulted inside the runtime's locks and stopped d3dtest (2026-11-03). */
+LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL seen[16], s;
+    LPATTACHLIST a;
+    DWORD i, n = 0, next = 0;
+    if ((i = entry(ddlcl, handle)) == MAX_HANDLES) return NULL;
+    s = handles[i].lcl;
+    if (!handles[i].flip || !s || !s->lpSurfMore || s->lpSurfMore->dwSurfaceHandle == handle) return s;
+    seen[n++] = s;
+    while (next < n) {
+        for (a = seen[next++]->lpAttachList; a; a = a->lpLink) {
+            LPDDRAWI_DDRAWSURFACE_LCL t = a->lpAttached;
+            if (!t) continue;
+            for (i = 0; i < n && seen[i] != t; i++)
+                ;
+            if (i < n) continue;
+            if (t->lpSurfMore && t->lpSurfMore->dwSurfaceHandle == handle) return t;
+            if (n == sizeof seen / sizeof seen[0]) return s;
+            seen[n++] = t;
+        }
+    }
+    return s;
 }
 
 static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
@@ -180,14 +216,17 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
     handles[freei].ddlcl = ddlcl;
     handles[freei].handle = h;
     handles[freei].lcl = s;
+    handles[freei].flip = (s->ddsCaps.dwCaps & DDSCAPS_FLIP) != 0;
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
     log_surface(depth ? "  attached" : "CreateSurfaceEx", s);
-    /* mip levels and cube faces hang off the top surface, each with its
-     * own handle; the runtime calls CreateSurfaceEx for the top only */
+    /* mip levels, cube faces and a flip chain's back buffers hang off
+     * the top surface, each with its own handle; the runtime calls
+     * CreateSurfaceEx for the top only. (Until 2026-11-03 only mip levels
+     * and faces were walked: a full-screen back buffer had no handle here,
+     * and EnvCube's SETRENDERTARGET back to it went nowhere.) A flip
+     * chain's list leads back to the front: the check above ends it. */
     for (a = s->lpAttachList; a; a = a->lpLink)
-        if (a->lpAttached && (a->lpAttached->ddsCaps.dwCaps & DDSCAPS_MIPMAP ||
-                              (a->lpAttached->lpSurfMore && (a->lpAttached->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_CUBEMAP))))
-            remember(ddlcl, a->lpAttached, depth + 1);
+        if (a->lpAttached && a->lpAttached != s) remember(ddlcl, a->lpAttached, depth + 1);
 }
 
 static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d);
@@ -211,7 +250,7 @@ static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d)
         D3D_LOG("CreateSurfaceEx: handle %lu released", s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0);
         if (s->lpSurfMore) forget(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle);
     } else {
-        if (s->lpSurfMore && !d3d_surface(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle))
+        if (s->lpSurfMore && entry(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle) == MAX_HANDLES)
             D3D_LOG("CreateSurfaceEx: handle %lu for dd local %08lx", s->lpSurfMore->dwSurfaceHandle, (DWORD)d->lpDDLcl);
         remember(d->lpDDLcl, s, 0);
     }

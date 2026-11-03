@@ -13,8 +13,25 @@ until a line in `docs/hw/STATUS.md` says otherwise.
 ## 0. Current state (2026-11-03, update this first)
 
 Phases 0 to 4 passed (`docs/hw/STATUS.md`; phase 4 signed off
-2026-11-03). Phase 5 (Direct3D, fixed function) is next. All of it is on
-the `p0-hw-bringup` branch (not merged, not pushed).
+2026-11-03). Phase 5 (Direct3D, fixed function) is in progress: D0-D5
+done, D6 (3DMark2000, then the gate) next. All of it is on the
+`p0-hw-bringup` branch (not merged, not pushed).
+
+- **Phase 5** (`hal32/README.md` D0-D7, `hal32/d3d/`): the DX7 DP2 DDI in
+  nv50hal.dll on DirectDraw's channel. D2 rasterisation and blending, D3
+  textures (all 12 formats incl. DXT1-5, V8U8, X8L8V8U8, cube maps,
+  managed textures, TEXBLT), D4 hardware T&L and user clip planes, each
+  checked by `tools/win98/d3dtest` against the RGB device, the HAL device
+  with software T&L or CPU-exact expectations (0 failures). D5: all 27
+  DX7 SDK Direct3D samples and the five tutorials run
+  (`tests/sdk/README.md`); BumpEarth's device rebuild and the Enumerate
+  tutorial's T&L choice fail by the programs' own bugs. Fixed on the way
+  (STATUS.md 2026-11-03): msvcrt imports in the shared-arena HAL hung
+  Windows when a second Direct3D process started; flip chains move
+  surface handles with the memory (render to texture in full screen).
+  `tools/vm/fbdump.py` reads a surface's exact pixels out of the guest.
+  Not done: colour keys in D3D, LASTPIXEL for lines, vertex blending,
+  the Linux hw-test of clip distances (VM off), D7 (DX8/9 DDI).
 
 - **Phase 4** (signed off 2026-11-03): the shader compiler's programs run
   on the GTS 250 from Linux (`shader/tests/gpu`, `build/shader-gpu`, a
@@ -55,10 +72,9 @@ the `p0-hw-bringup` branch (not merged, not pushed).
     process-id reuse, and flips counted done before the display took them.
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
-- **Next:** phase 5, Direct3D with fixed function in nv50hal.dll
-  (`hal32/d3d/`): the DX9 DDI over the Win9x DirectDraw HAL, 3D state on
-  DirectDraw's channel, programs from the fixed-function generators.
-  Gate: the DX7 SDK Direct3D samples and 3DMark2000.
+- **Next:** D6, 3DMark2000 on the card (QuickInstall's
+  `extras/Tools/3DMARK00.exe`), then the phase 5 gate with the owner's
+  sign-off; D7, the DX8/DX9 DDI path.
   Still open from earlier phases: the windowed DOS box shows stale text
   after full screen (no mini-VDD functions registered with VDD); native
   modesetting (1920x1200, hardware cursor) is the parallel track;

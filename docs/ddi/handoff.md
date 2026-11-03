@@ -133,6 +133,17 @@ DDCAPS_PALETTE in dwCaps and DDSCAPS_PALETTE in the surface caps.
   (lpSurfCurr's `fpVidMem` becomes the target's, and so on), so a
   surface's memory changes under its GBL; nv50hal finds chain buffers
   by address (hal32/surface.c).
+- **The surface handles move with the memory too** (2026-11-03, EnvCube
+  full screen, nv50hal tracing every Flip's surfaces): with a two-buffer
+  chain, Flip's target local kept its address and GBL while its
+  `fpVidMem` and its `lpSurfMore->dwSurfaceHandle` alternated together
+  (800d8000 with handle 2, 80038000 with handle 1). A handle names memory,
+  not a surface local: DP2 SETRENDERTARGET(h) means the local that holds
+  h now. nv50hal's handle table resolves a handle to its current holder
+  (hal32/d3d/context.c d3d_surface).
+- **CreateSurfaceEx comes for a chain's front only.** The back buffers
+  (and mip levels, cube faces) are on the attach list, each with its own
+  handle; the driver walks the list (cyclic for a flip chain).
 - **FlipToGDISurface changes how the runtime flips.** With the callback
   registered, the first flip of every chain after the first one in a
   DirectDraw object (once a chain had been torn down, which calls

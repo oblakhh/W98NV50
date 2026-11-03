@@ -175,6 +175,8 @@ static void log_token(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     }
 }
 
+static DWORD n_unknown_rt;           /* SETRENDERTARGET handles we do not know, logged */
+
 /* what D1 does with a token: targets and clears */
 static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
 {
@@ -189,7 +191,11 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         if (rt) {
             ctx->rt = rt;
             ctx->rt_handle = r->hRenderTarget;
-        }
+        } else if (n_unknown_rt++ < 8)
+            hal_log("SETRENDERTARGET: no surface for handle %lu (dd local %08lx): drawing stays on handle %lu",
+                    r->hRenderTarget, (DWORD)ctx->ddlcl, ctx->rt_handle);
+        if (r->hZBuffer && !z && n_unknown_rt++ < 8)
+            hal_log("SETRENDERTARGET: no surface for Z handle %lu", r->hZBuffer);
         ctx->z = z;
         ctx->z_handle = r->hZBuffer;
         break;
