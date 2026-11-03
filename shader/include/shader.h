@@ -85,7 +85,7 @@ int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *op
  * layout contract, the I/O conventions and the linkage rules are in
  * shader/backend/nv50/README.md.
  */
-#define SH_NV50_INFO_VERSION   1
+#define SH_NV50_INFO_VERSION   2       /* 2: vp_clip_* */
 #define SH_NV50_MAX_IO         32
 #define SH_NV50_SLOT_NONE      0xffu
 #define SH_NV50_CB_USER        0u    /* c-space of the float constants c# (both stages) */
@@ -115,6 +115,8 @@ struct sh_nv50_info {
     u32 vp_attr_en[2];         /* VP_ATTR_EN(0..1): 4 bits per attribute */
     u32 vp_result_count;       /* VP_REG_ALLOC_RESULT: o[] words written */
     u32 vp_psize_slot;         /* o[] word of PSIZE0, SLOT_NONE if not written */
+    u32 vp_clip_mask;          /* CLIPDIST planes written (bit k = plane k, k < 8) */
+    u8  vp_clip_slot[8];       /* o[] word of CLIPDISTk */
     /* fragment programs */
     u32 fp_interp;             /* FP_INTERPOLANT_CTRL without the OFFSET field (see sh_nv50_link) */
     u32 fp_control;            /* FP_CONTROL */
@@ -190,7 +192,9 @@ struct sh_nv50_linkage {
     u32 fp_interp;             /* FP_INTERPOLANT_CTRL */
     u32 noperspective[4];      /* NOPERSPECTIVE_BITMAP(i) */
     u32 semantic_color;        /* SEMANTIC_COLOR */
+    u32 semantic_clip;         /* SEMANTIC_CLIP: (clip distances << 8) | their first map entry (4) */
     u32 semantic_ptsz;         /* SEMANTIC_PTSZ */
+    u32 clip_enable;           /* CLIP_DISTANCE_ENABLE: the planes the program writes */
 };
 int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
                  struct sh_nv50_linkage *out, struct sh_diag *diag);

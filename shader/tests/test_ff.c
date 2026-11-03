@@ -159,6 +159,7 @@ struct scene {
     float tween;
     float tfactor[4], tss_const[8][4];
     float bumpmat[8][4], lscale[8], loffset[8];
+    float clipplane[8][4];      /* user clip planes in view space (the HAL transforms them) */
     struct sh_texture texture[8];
     u32 npal;
 };
@@ -169,7 +170,7 @@ struct vin {
 };
 
 struct vout {
-    float pos[4], diffuse[4], specular[4], fog, psize, tc[8][4];
+    float pos[4], diffuse[4], specular[4], fog, psize, tc[8][4], clip[8];
 };
 
 static void scene_init(struct scene *sc)
@@ -223,6 +224,7 @@ static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
     set4(VSC[FFVS_C_POINT], sc->point_size, sc->point_min, sc->point_max, 0);
     set4(VSC[FFVS_C_POINTSCALE], sc->ps_a, sc->ps_b, sc->ps_c, sc->vp_h);
     VSC[FFVS_C_TWEEN][0] = sc->tween;
+    for (i = 0; i < 8; i++) memcpy(VSC[FFVS_C_CLIPPLANE + (s32)i], sc->clipplane[i], 16);
     for (i = 0; i < nl; i++) {
         const struct light *l = &sc->lights[order[i]];
         float p[4], d[4];
@@ -333,6 +335,11 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
     }
     if (s->normalize_normals) norm3(n);
     vm4(E, &sc->proj, o->pos);
+    /* user clip planes: the signed distance in view space */
+    for (i = 0; i < 8; i++)
+        if (s->clip_plane_enable & (1u << i))
+            o->clip[i] = E[0] * sc->clipplane[i][0] + E[1] * sc->clipplane[i][1] + E[2] * sc->clipplane[i][2] +
+                         E[3] * sc->clipplane[i][3];
 
     /* lighting: D3D9 SDK "Mathematics of Lighting" */
     if (s->lighting) {
@@ -739,6 +746,7 @@ static int run_vs(const struct scene *sc, const struct progs *p, const struct vi
         case IR_SEM_FOG: o->fog = x[0]; break;
         case IR_SEM_PSIZE: o->psize = x[0]; break;
         case IR_SEM_TEXCOORD: memcpy(o->tc[s->usage_index], x, 16); break;
+        case IR_SEM_CLIPDIST: if (s->usage_index < 8) o->clip[s->usage_index] = x[0]; break;
         default: break;
         }
     }
@@ -814,6 +822,10 @@ static int compare(const char *what, const struct scene *sc, const struct vin *v
     for (i = 0; i < 8; i++)
         if (p.vk.tc_out_mask & (1u << i))
             CMP(close4(ro.tc[i], go.tc[i], tol), "tc%d ref " V4 " got " V4, i, A4(ro.tc[i]), A4(go.tc[i]));
+    for (i = 0; i < 8; i++)
+        if (p.vk.clip_planes & (1u << i))
+            CMP(sh_float_close(ro.clip[i], go.clip[i], tol), "clip%d ref %.6g got %.6g", i, (double)ro.clip[i],
+                (double)go.clip[i]);
     if (sc->s.ps_is_ff) {
         vout_to_pin(&ro, &rin);
         vout_to_pin(&go, &gin);
@@ -1734,6 +1746,8 @@ static void random_scene(struct scene *sc, struct vin *v)
     sc->fog_start = frnd(0, 2); sc->fog_end = sc->fog_start + frnd(0.5f, 8); sc->fog_density = frnd(0.05f, 1);
     set4(sc->fog_color, frnd(0, 1), frnd(0, 1), frnd(0, 1), 1);
     sc->s.draw_points = rnd(6) == 0; sc->s.point_scale_enable = rnd(2);
+    sc->s.clip_plane_enable = rnd(3) == 0 ? rnd(256) : 0;
+    for (i = 0; i < 8; i++) set4(sc->clipplane[i], frnd(-1, 1), frnd(-1, 1), frnd(-1, 1), frnd(-3, 3));
     sc->ps_a = frnd(0.1f, 1); sc->ps_b = frnd(0, 1); sc->ps_c = frnd(0, 1);
     sc->point_min = frnd(0, 2); sc->point_max = sc->point_min + frnd(1, 30);
     set4(sc->tfactor, frnd(0, 1), frnd(0, 1), frnd(0, 1), frnd(0, 1));

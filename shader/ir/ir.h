@@ -270,6 +270,8 @@ enum ir_semantic {
     IR_SEM_GENERIC = 32,   /* vertex input without a dcl (DX8 vs_1_1): usage_index = v# */
     IR_SEM_VPOS = 33,      /* ps_3_0 vPos */
     IR_SEM_VFACE = 34,     /* ps_3_0 vFace */
+    IR_SEM_CLIPDIST = 35,  /* vertex output: a user clip distance, scalar (.x); usage_index = plane 0..7;
+                              the primitive keeps where it is >= 0 */
     IR_SEM_COUNT
 };
 

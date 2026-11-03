@@ -352,6 +352,25 @@ static void gen_fog(struct vsctx *v)
     ffg_op1(g, IR_OP_EX2, ffg_do(of, IR_MASK_X), ffg_t(t))->dst.sat = 1;
 }
 
+/* ------------------------------------------------- user clip planes */
+
+/* CLIPDISTk = dp4(view-space position, c[CLIPPLANE + k]) for each enabled
+ * plane: the hardware keeps what is >= 0 (D3D: dot(P, plane) >= 0 is
+ * inside); the HAL uploads the planes in view space (ffconst.h) */
+static void gen_clip(struct vsctx *v)
+{
+    const struct ffvs_key *k = v->k;
+    struct ffg *g = &v->g;
+    u32 i;
+    for (i = 0; i < 8; i++) {
+        s32 o;
+        if (!(k->clip_planes & (1u << i))) continue;
+        o = ffg_out(g, IR_SEM_CLIPDIST, i);
+        g->m->outputs[o].flags |= IR_IOF_SCALAR;
+        ffg_op2(g, IR_OP_DP4, ffg_do(o, IR_MASK_X), ffg_t(v->ec), ffg_c(FFVS_C_CLIPPLANE + (s32)i));
+    }
+}
+
 /* --------------------------------------------------------- point size */
 
 static void gen_point(struct vsctx *v)
@@ -519,6 +538,7 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
         gen_transform(&v);
         gen_colours(&v);
         gen_fog(&v);
+        gen_clip(&v);
     }
     gen_point(&v);
     for (i = 0; i < FF_MAX_STAGES; i++)

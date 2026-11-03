@@ -1936,6 +1936,20 @@ static void scene_tnl_texgen(LPDIRECT3DDEVICE7 d)
     IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
 }
 
+/* two user clip planes (world space): keep x >= -0.3 and y <= 0.5 */
+static void scene_tnl_clipplanes(LPDIRECT3DDEVICE7 d)
+{
+    float p0[4] = { 1.0f, 0.0f, 0.0f, 0.3f }, p1[4] = { 0.0f, -1.0f, 0.0f, 0.5f };
+    tnl_base(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_LIGHTING, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice7_SetClipPlane(d, 0, p0);
+    IDirect3DDevice7_SetClipPlane(d, 2, p1);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPLANEENABLE, (1u << 0) | (1u << 2));
+    sphere(d, 1.6f, 0.0f);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPLANEENABLE, 0);
+}
+
 /* a viewport of the right half with depth 0.5..1: the sphere's depth
  * against a pre-transformed quad at z 0.74 */
 static void scene_tnl_viewport(LPDIRECT3DDEVICE7 d)
@@ -1978,6 +1992,7 @@ static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
         compare_scene(dd, d3d, scene_tnl_matsource, "material sources", 3);
         compare_scene(dd, d3d, scene_tnl_fog, "vertex fog", 4);
         compare_scene(dd, d3d, scene_tnl_viewport, "viewport depth range", 2);
+        compare_scene(dd, d3d, scene_tnl_clipplanes, "user clip planes", 2);
         if (pass == 0)
             for (g_texmode = 0; g_texmode < 4; g_texmode++)
                 compare_scene(dd, d3d, scene_tnl_texgen,
@@ -1988,6 +2003,81 @@ static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     g_ortho = FALSE;
     g_hal = &IID_IDirect3DHALDevice;
     phase = "D2";
+}
+
+/* d3dtest fs16: in 640x480x16 full screen, what the T&L HAL device lists
+ * as texture formats, and whether a managed V8U8 texture can be made
+ * (BumpEarth fails there and not on the 32-bit desktop) */
+static HRESULT CALLBACK list_format(DDPIXELFORMAT *pf, VOID *ctx)
+{
+    (void)ctx;
+    say("  format flags %08lx fourcc %08lx bits %lu masks %08lx %08lx %08lx %08lx", pf->dwFlags, pf->dwFourCC,
+        pf->dwRGBBitCount, pf->dwRBitMask, pf->dwGBitMask, pf->dwBBitMask, pf->dwRGBAlphaBitMask);
+    return DDENUMRET_OK;
+}
+
+static void probe_fs16(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    HWND wnd = CreateWindowExA(WS_EX_TOPMOST, "STATIC", "d3dtest", WS_POPUP | WS_VISIBLE, 0, 0, 640, 480, NULL, NULL,
+                               NULL, NULL);
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE7 prim = NULL, back = NULL, t = NULL;
+    LPDIRECT3DDEVICE7 dev = NULL;
+    DDSCAPS2 caps;
+    HRESULT hr;
+    hr = IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    say("fs16: SetCooperativeLevel %08lx", hr);
+    hr = IDirectDraw7_SetDisplayMode(dd, 640, 480, 16, 0, 0);
+    say("fs16: SetDisplayMode 640x480x16 %08lx", hr);
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_3DDEVICE;
+    sd.dwBackBufferCount = 1;
+    hr = IDirectDraw7_CreateSurface(dd, &sd, &prim, NULL);
+    say("fs16: flip chain %08lx", hr);
+    if (prim) {
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_BACKBUFFER;
+        IDirectDrawSurface7_GetAttachedSurface(prim, &caps, &back);
+    }
+    if (back) hr = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DTnLHalDevice, back, &dev);
+    say("fs16: T&L HAL device %08lx", hr);
+    if (dev) {
+        IDirect3DDevice7_EnumTextureFormats(dev, list_format, NULL);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | DDSD_TEXTURESTAGE;
+        sd.dwWidth = 512;
+        sd.dwHeight = 256;
+        sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE;
+        sd.ddsCaps.dwCaps2 = DDSCAPS2_TEXTUREMANAGE;
+        sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+        sd.ddpfPixelFormat.dwFlags = DDPF_BUMPDUDV;
+        sd.ddpfPixelFormat.dwBumpBitCount = 16;
+        sd.ddpfPixelFormat.dwBumpDuBitMask = 0xFF;
+        sd.ddpfPixelFormat.dwBumpDvBitMask = 0xFF00;
+        hr = IDirectDraw7_CreateSurface(dd, &sd, &t, NULL);
+        say("fs16: managed V8U8 512x256: %08lx", hr);
+        if (t) IDirectDrawSurface7_Release(t);
+        sd.ddsCaps.dwCaps2 = 0;
+        sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_VIDEOMEMORY;
+        t = NULL;
+        hr = IDirectDraw7_CreateSurface(dd, &sd, &t, NULL);
+        say("fs16: video-memory V8U8 512x256: %08lx", hr);
+        if (t) IDirectDrawSurface7_Release(t);
+        sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_SYSTEMMEMORY;
+        t = NULL;
+        hr = IDirectDraw7_CreateSurface(dd, &sd, &t, NULL);
+        say("fs16: system-memory V8U8 512x256: %08lx", hr);
+        if (t) IDirectDrawSurface7_Release(t);
+        IDirect3DDevice7_Release(dev);
+    }
+    if (back) IDirectDrawSurface7_Release(back);
+    if (prim) IDirectDrawSurface7_Release(prim);
+    IDirectDraw7_RestoreDisplayMode(dd);
+    IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+    DestroyWindow(wnd);
 }
 
 void __stdcall start(void)
@@ -2006,6 +2096,11 @@ void __stdcall start(void)
     IDirectDraw7_SetCooperativeLevel(dd, NULL, DDSCL_NORMAL);
     if (FAILED(hr = IDirectDraw7_QueryInterface(dd, &IID_IDirect3D7, (LPVOID *)&d3d))) {
         check(FALSE, "IDirect3D7 (%08lx)", hr);
+        goto done;
+    }
+    if (lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "fs16") == 0) {
+        probe_fs16(dd, d3d);
+        IDirect3D7_Release(d3d);
         goto done;
     }
     targets_and_clears(dd, d3d, NULL, "desktop format");

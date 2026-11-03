@@ -69,6 +69,14 @@ void tnl_set_light(D3DCTX *c, DWORD index, DWORD what, const D3DLIGHT7 *l)
     c->dirty |= D3DDIRTY_VSCONST;
 }
 
+/* SETCLIPPLANE: the plane in world space (fixed function) */
+void tnl_set_clip_plane(D3DCTX *c, DWORD index, const float *plane)
+{
+    if (index >= 8) return;
+    CopyMemory(c->clipplane[index], plane, 4 * sizeof(float));
+    c->dirty |= D3DDIRTY_VSCONST;
+}
+
 void tnl_set_material(D3DCTX *c, const D3DMATERIAL7 *m)
 {
     c->mat = *m;
@@ -233,6 +241,19 @@ void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order)
         }
     }
     for (s = 0; s < FF_MAX_STAGES; s++) columns(&k[FFVS_C_TEXMAT(s)], &c->texm[s]);
+    /* user clip planes to view space: a point x (row vector) is inside if
+     * x_world . p >= 0; x_world = x_view * inverse(VIEW), so the view-space
+     * plane is inverse(VIEW) * p (p as a column) */
+    {
+        D3DMATRIX iv;
+        if (!invert(&iv, &c->view)) iv = c->view;
+        for (n = 0; n < 8; n++) {
+            const float *p = c->clipplane[n], *m = &iv._11;
+            DWORD i;
+            for (i = 0; i < 4; i++)
+                k[FFVS_C_CLIPPLANE + n][i] = m[i * 4] * p[0] + m[i * 4 + 1] * p[1] + m[i * 4 + 2] * p[2] + m[i * 4 + 3] * p[3];
+        }
+    }
     for (s = 0; s < c->ff.nlights; s++) {
         const D3DLIGHT7 *l = &c->light[c->light_map[order ? order[s] : s]].l;
         float *L = k[FFVS_C_LIGHT(s)], v[4], d[4], r;

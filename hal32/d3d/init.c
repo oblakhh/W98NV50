@@ -143,7 +143,7 @@ static void extcaps(D3DHAL_D3DEXTENDEDCAPS *e)
     e->wMaxSimultaneousTextures = 8;
     e->dwMaxActiveLights = 8;           /* D4 */
     e->dvMaxVertexW = 1e10f;
-    e->wMaxUserClipPlanes = 0;          /* the vertex programs have no clip distances (FF.md gaps) */
+    e->wMaxUserClipPlanes = 6;          /* CLIPDIST outputs of the vertex programs (D4) */
     e->wMaxVertexBlendMatrices = 0;     /* not tested yet */
     e->dwVertexProcessingCaps = D3DVTXPCAPS_TEXGEN | D3DVTXPCAPS_MATERIALSOURCE7 | D3DVTXPCAPS_VERTEXFOG |
                                 D3DVTXPCAPS_DIRECTIONALLIGHTS | D3DVTXPCAPS_POSITIONALLIGHTS |

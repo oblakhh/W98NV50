@@ -256,6 +256,14 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         }
         break;
     }
+    case D3DDP2OP_SETCLIPPLANE: {
+        DWORD i;
+        for (i = 0; i < c->wStateCount; i++) {
+            const D3DHAL_DP2SETCLIPPLANE *cp = (const D3DHAL_DP2SETCLIPPLANE *)p + i;
+            tnl_set_clip_plane(ctx, cp->dwIndex, cp->plane);
+        }
+        break;
+    }
     case D3DDP2OP_SETMATERIAL:
         if (c->wStateCount) tnl_set_material(ctx, (const D3DMATERIAL7 *)p + (c->wStateCount - 1));
         break;

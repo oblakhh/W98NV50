@@ -1226,3 +1226,15 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
       re-run), BumpWaves (white water, same cause), EnvCube (almost all
       white), ClipMirror (the reflection is not clipped: no user clip
       planes yet).
+- 2026-11-03, **Phase 5 D4: user clip planes on the card**
+  (d3dtest 0 failures).
+  - The fixed-function vertex programs write one clip-distance output
+    per enabled plane, dp4 of the view-space position and the plane; the
+    linkage puts them right after the position in the result map, with
+    SEMANTIC_CLIP = (count << 8) | 4 and CLIP_DISTANCE_ENABLE.
+  - Two planes on a sphere match the runtime's software clipping
+    exactly in coverage, against the HAL device and against the RGB
+    device.
+  - ClipMirror now clips its reflection to the mirror (photographed).
+  - The shader tests (`make test`) check the clip distances of random
+    fixed-function scenes in the interpreter and the NV50 simulator.

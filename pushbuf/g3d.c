@@ -250,7 +250,7 @@ void g3d_programs(struct pb *p, const struct sh_nv50_info *vi, u32 vp_off, const
                   u32 fp_off, const struct sh_nv50_linkage *lk)
 {
     u32 i;
-    pb_space(p, 60);
+    pb_space(p, 80);
     m1(p, NV50_3D_CODE_CB_FLUSH, 0);
     pb_begin(p, S3D, NV50_3D_VP_ATTR_EN(0), 2);
     pb_push(p, vi->vp_attr_en[0]);
@@ -269,10 +269,12 @@ void g3d_programs(struct pb *p, const struct sh_nv50_info *vi, u32 vp_off, const
     pb_begin(p, S3D, NV50_3D_GP_VIEWPORT_ID_ENABLE, 5);
     pb_push(p, 0);                                   /* GP_VIEWPORT_ID_ENABLE */
     pb_push(p, lk->semantic_color);                  /* SEMANTIC_COLOR */
-    pb_push(p, 4);                                   /* SEMANTIC_CLIP: (0 << 8) | 4 */
+    pb_push(p, lk->semantic_clip);                   /* SEMANTIC_CLIP: (clip distances << 8) | 4 */
     pb_push(p, 0);                                   /* SEMANTIC_LAYER */
     pb_push(p, lk->semantic_ptsz);                   /* SEMANTIC_PTSZ */
     m1(p, NV50_3D_FP_INTERPOLANT_CTRL, lk->fp_interp);
+    m1(p, NV50_3D_CLIP_DISTANCE_ENABLE, lk->clip_enable);   /* nv50_validate_clip */
+    m1(p, NV50_3D_CLIP_DISTANCE_MODE, 0);                   /* all clip, none cull */
     pb_begin(p, S3D, NV50_3D_NOPERSPECTIVE_BITMAP(0), 4);
     for (i = 0; i < 4; i++) pb_push(p, lk->noperspective[i]);
 }

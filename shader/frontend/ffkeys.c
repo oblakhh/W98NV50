@@ -341,7 +341,9 @@ static void build_vs(const struct ff_d3d_state *s, const struct ffps_key *pk, st
         k->emissive_src == FF_D3DMCS_COLOR2 || k->specular_src == FF_D3DMCS_COLOR2)
         k->has_specular = (s->decl & FF_DECL_SPECULAR) ? 1 : 0;
 
-    k->clip_planes = (u8)(s->clip_plane_enable & 0xffu);
+    /* user clip planes: untransformed vertices only (the vertex program
+     * has no view-space position for XYZRHW) */
+    k->clip_planes = (s->decl & FF_DECL_XYZRHW) ? 0 : (u8)(s->clip_plane_enable & 0xffu);
 }
 
 u32 ff_state_unsupported(const struct ff_d3d_state *s)
@@ -350,8 +352,6 @@ u32 ff_state_unsupported(const struct ff_d3d_state *s)
     if (s->ps_is_ff && !s->vs_is_ff && s->fog_enable &&
         s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR)
         r |= FF_UNSUP_TABLE_FOG_VS;
-    if (s->vs_is_ff && !(s->decl & FF_DECL_XYZRHW) && (s->clip_plane_enable & 0xffu))
-        r |= FF_UNSUP_CLIP_PLANES;
     return r;
 }
 

@@ -83,6 +83,7 @@ const char *ir_semantic_name(u32 usage)
     if (usage == IR_SEM_GENERIC) return "GENERIC";
     if (usage == IR_SEM_VPOS) return "VPOS";
     if (usage == IR_SEM_VFACE) return "VFACE";
+    if (usage == IR_SEM_CLIPDIST) return "CLIPDIST";
     return "?";
 }
 

@@ -244,7 +244,13 @@ static void test_canonical(void)
     a.vs_is_ff = 1;
     CHECK(ff_state_unsupported(&a) == 0, "FF VS table fog reported unsupported");
     a.clip_plane_enable = 5;
-    CHECK(ff_state_unsupported(&a) == FF_UNSUP_CLIP_PLANES, "clip planes not reported");
+    CHECK(ff_state_unsupported(&a) == 0, "clip planes reported unsupported (they are generated)");
+    keys(&a, &VK1, &PK1);
+    CHECK(VK1.clip_planes == 5, "clip planes not in the vertex key (%u)", VK1.clip_planes);
+    a.decl |= FF_DECL_XYZRHW;
+    keys(&a, &VK1, &PK1);
+    CHECK(VK1.clip_planes == 0, "clip planes in an XYZRHW key (%u)", VK1.clip_planes);
+    a.decl &= ~FF_DECL_XYZRHW;
     a.vs_is_ff = 0; a.fog_enable = 0;
     CHECK(ff_state_unsupported(&a) == 0, "clip planes with an app VS reported (the shader clips)");
 

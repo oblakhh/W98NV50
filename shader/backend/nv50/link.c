@@ -88,6 +88,7 @@ static int assign_vp(const struct sh_ir_module *m, struct sh_nv50_info *info,
         n = 4;
     }
     info->vp_psize_slot = SH_NV50_SLOT_NONE;
+    info->vp_clip_mask = 0;
     for (k = 0; k < m->noutput; k++) {
         struct sh_nv50_varying *v;
         u32 mask = m->outputs[k].mask & 15u;
@@ -105,6 +106,10 @@ static int assign_vp(const struct sh_ir_module *m, struct sh_nv50_info *info,
         }
         if (m->outputs[k].usage == IR_SEM_PSIZE && m->outputs[k].usage_index == 0 && (mask & 1))
             info->vp_psize_slot = v->slot[0];
+        if (m->outputs[k].usage == IR_SEM_CLIPDIST && m->outputs[k].usage_index < 8 && (mask & 1)) {
+            info->vp_clip_mask |= 1u << m->outputs[k].usage_index;
+            info->vp_clip_slot[m->outputs[k].usage_index] = v->slot[0];
+        }
     }
     if (n > 64)
         return sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "nv50: %u vertex output components (max 64)", (unsigned)n);
@@ -287,6 +292,18 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
         if (hpos) map[m] = hpos->slot[c];
         m++;
     }
+    /* clip distances right after HPOS, planes 0 .. the last written one
+     * (nv50_fp_linkage_validate: map[m++] = clpd[c]; SEMANTIC_CLIP
+     * (clpd_nr << 8) | 4); unwritten planes in between stay undefined
+     * and are not enabled */
+    out->clip_enable = v->vp_clip_mask & 0xffu;
+    n = 0;
+    for (c = 0; c < 8; c++) if (out->clip_enable & (1u << c)) n = c + 1;
+    for (c = 0; c < n; c++) {
+        if (out->clip_enable & (1u << c)) map[m] = v->vp_clip_slot[c];
+        m++;
+    }
+    out->semantic_clip = (n << 8) | 4;
     out->semantic_color = f->fp_semantic_color | (m << 8);   /* BFC0_ID = FFC0_ID: no two-sided colour */
     out->semantic_color += m - 4;
     out->fp_interp = f->fp_interp | (m << FP_INTERPOLANT_CTRL_OFFSET__SHIFT);

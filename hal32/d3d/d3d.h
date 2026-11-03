@@ -42,6 +42,7 @@ typedef struct {
     D3DMATRIX world[4];                 /* WORLD, WORLD1..3 */
     D3DMATRIX view, proj, texm[FF_MAX_STAGES];
     D3DMATERIAL7 mat;
+    float clipplane[8][4];              /* user clip planes, world space (SETCLIPPLANE) */
     struct { BYTE used, on; D3DLIGHT7 l; } light[D3D_MAX_LIGHTS];
     BYTE light_map[FF_MAX_LIGHTS];      /* enabled light k (key state order) -> light[] index */
     BYTE light_order[FF_MAX_LIGHTS];    /* ff_build_keys: constant slot -> enabled light k */
@@ -94,6 +95,7 @@ void tnl_set_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);
 void tnl_create_light(D3DCTX *c, DWORD index);
 void tnl_set_light(D3DCTX *c, DWORD index, DWORD what, const D3DLIGHT7 *l);
 void tnl_set_material(D3DCTX *c, const D3DMATERIAL7 *m);
+void tnl_set_clip_plane(D3DCTX *c, DWORD index, const float *plane);
 void tnl_lights(D3DCTX *c);                     /* enabled lights into c->ff */
 void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order);
 

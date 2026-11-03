@@ -175,8 +175,11 @@ Design decisions taken for D4 (2026-11-03):
 - The HAL reports D3DDEVCAPS_HWTRANSFORMANDLIGHT, 8 active lights
   (directional, point, spot), texture coordinate generation, material
   sources, vertex fog and the local viewer, so the runtime offers the
-  T&L HAL device. Not yet: vertex blending (wMaxVertexBlendMatrices 0)
-  and user clip planes (the vertex programs have no clip distances).
+  T&L HAL device. Not yet: vertex blending (wMaxVertexBlendMatrices 0).
+- User clip planes (6): SETCLIPPLANE planes in world space, moved to
+  view space with the inverse of VIEW; the vertex programs write one
+  IR_SEM_CLIPDIST output per enabled plane, which the linkage maps right
+  after the position (SEMANTIC_CLIP, CLIP_DISTANCE_ENABLE), as Mesa does.
 - SETTRANSFORM (DX7 numbers 1-6 and 16-23, and DX8's 256+n), CREATELIGHT,
   SETLIGHT and SETMATERIAL fill the context's shadow (d3d/tnl.c); before
   a draw of untransformed vertices the vertex program's constants are

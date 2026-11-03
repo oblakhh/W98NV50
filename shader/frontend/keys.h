@@ -223,7 +223,7 @@ struct ffvs_key {
     u8 point_size;             /* write PSIZE0 (the draw is a point list) */
     u8 point_per_vertex;       /* PSIZE0 in the declaration (else D3DRS_POINTSIZE) */
     u8 point_scale;            /* D3DRS_POINTSCALEENABLE (not for XYZRHW) */
-    u8 clip_planes;            /* D3DRS_CLIPPLANEENABLE bits 0..7; NOT generated yet (FF.md "Gaps") */
+    u8 clip_planes;            /* D3DRS_CLIPPLANEENABLE bits 0..7: CLIPDIST outputs (0 for XYZRHW) */
     u8 tc_out_mask;            /* bit i: write TEXCOORDi for stage i */
     u8 pad0;
     u8 tc_gen[FF_MAX_STAGES];  /* enum ffvs_texgen, D3DTSS_TEXCOORDINDEX high word */
@@ -343,11 +343,11 @@ void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffp
  *                          once and either accepts unfogged output or falls
  *                          back (e.g. vertex fog from oFog when the shader
  *                          writes it, which is wrong for EXP/EXP2 depth).
- *   FF_UNSUP_CLIP_PLANES   user clip planes with the FF vertex stage: not
- *                          clipped (no clip-distance outputs in the IR).
+ *   FF_UNSUP_CLIP_PLANES   (no longer reported since the vertex programs write
+ *                          IR_SEM_CLIPDIST outputs; the value stays reserved)
  */
 #define FF_UNSUP_TABLE_FOG_VS  0x1u
-#define FF_UNSUP_CLIP_PLANES   0x2u
+#define FF_UNSUP_CLIP_PLANES   0x2u     /* no longer reported: clip planes are generated */
 u32 ff_state_unsupported(const struct ff_d3d_state *s);
 
 /* FNV-1a over the key bytes, for the program cache. */

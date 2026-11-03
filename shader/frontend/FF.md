@@ -294,12 +294,11 @@ lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
 
 ## 8. Gaps
 
-* **User clip planes**: the IR has no clip-distance semantic. The key
-  records `D3DRS_CLIPPLANEENABLE` and `c[24..31]` is reserved, but nothing
-  is generated; `ff_state_unsupported()` reports `FF_UNSUP_CLIP_PLANES`.
-  Proposal for the IR owner: append `IR_SEM_CLIPDIST`
-  (scalar, `usage_index` = plane); the vertex program would then write
-  `dp4(E, c[24 + k])` (planes transformed to view space by the HAL).
+* **User clip planes** are generated (since 2026-11-03): for each plane k
+  of `D3DRS_CLIPPLANEENABLE` the vertex program writes the scalar output
+  `IR_SEM_CLIPDIST` k = `dp4(E, c[24 + k])`, E the view-space position;
+  the HAL uploads the planes transformed to view space. Not for XYZRHW
+  vertices (the key's `clip_planes` is 0 there).
 * **Table fog behind a programmable vertex shader — WRONG OUTPUT unless the
   HAL acts.** Common in DX8 games (vs_1_1 + FOGTABLEMODE, no pixel
   shader). The FF pixel program takes the table-fog depth from FOG0, but
