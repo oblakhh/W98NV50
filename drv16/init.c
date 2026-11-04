@@ -162,6 +162,7 @@ void ReadDisplayConfig( void )
         wBpp  = mode.bpp;
     }
     
+    FallbackMode();     /* a mode change: the VBE list is known by now */
     dbg_printf( "After fix: %ux%u %u bpp\n", wScrX, wScrY, wBpp);
 
     /* For 8bpp, read the 'palettized' setting. Default to enabled. */
@@ -301,5 +302,6 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
     dbg_printf( "DriverInit: VBE %x, %u modes, framebuffer selector %x (%lu KB)\n", vbe.version, vbe.count,
                 ScreenSelector, fb_bytes >> 10 );
     if( !ScreenSelector ) return 0;
+    FallbackMode();     /* before Enable tells GDI the screen size */
     return( 1 );    /* Success. */
 }

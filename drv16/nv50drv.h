@@ -39,6 +39,7 @@ int  PhysicalEnable(void);
 void PhysicalDisable(void);
 void FAR RestoreDesktopMode(void);
 extern struct vbe_state vbe;            /* VBE modes, filled by DriverInit */
+void FallbackMode(void);                /* modes.c: an offered mode if the requested one is not */
 extern const struct vbe_mode *cur_mode; /* the mode PhysicalEnable set */
 extern WORD wScreenPitchBytes;
 

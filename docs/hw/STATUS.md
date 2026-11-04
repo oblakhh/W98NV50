@@ -1239,6 +1239,20 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-04, **a DVI-to-HDMI capture card shrinks the VBIOS's mode list.**
+  With a MacroSilicon MS2130 USB capture card ("C1-1 USB3 Video",
+  345f:2130) on the GTS 250 through a DVI-to-HDMI cable, attached when
+  the VM booted: VBE reported 18 modes instead of 27, and the framebuffer
+  the modes need shrank to 1920 KB, i.e. the 9 modes of 1024x768,
+  1280x1024 and 1600x1200 were gone and 800x600 was the largest (the
+  list itself was not logged). nv50.drv's PhysicalEnable then refused the
+  registry's 1024x768x32 and Windows had no display; the capture card
+  showed noise, then "no signal". Probably the VBIOS limits VBE modes to
+  what it reads from the attached display over DDC (not verified: the
+  capture card's EDID was not read). nv50.drv now falls back to the
+  largest offered mode inside the requested one (same depth first),
+  before GDI is told the screen size (`FallbackMode`, drv16/modes.c). Not
+  yet booted with it.
 - 2026-11-03, **3DMark2000 Adventure: spikes from the monks** (seen by
   the owner on the monitor; **fixed**, confirmed by the owner on the
   monitor with the VERTEX_ARRAY_FLUSH build below). In some frames some of the

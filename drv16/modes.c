@@ -236,6 +236,41 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
 }
 
 
+/* The VBIOS's mode list depends on what is attached when it runs: with a
+ * DVI-to-HDMI capture card on the GTS 250 it offered 18 modes up to
+ * 800x600 instead of 27 up to 1600x1200 (2026-11-04), and the registry's
+ * 1024x768x32 then left Windows without a display. If the requested mode
+ * is not offered, take the largest offered mode inside it, the same depth
+ * first, then any depth; else the first one. Runs once the VBE list is
+ * known and before GDI is told the screen size (Enable's GDIINFO). */
+void FallbackMode( void )
+{
+    WORD i, pass, best = 0xFFFF;
+    DWORD area, best_area = 0;
+    if( !vbe.count || IsModeOK( wScrX, wScrY, wBpp ) ) return;
+    for( pass = 0; pass < 2 && best == 0xFFFF; pass++ ) {
+        for( i = 0; i < vbe.count; i++ ) {
+            const struct vbe_mode *m = &vbe.modes[i];
+            if( pass == 0 && m->bpp != wBpp ) continue;
+            if( m->width > wScrX || m->height > wScrY || !IsModeOK( m->width, m->height, m->bpp ) ) continue;
+            area = (DWORD)m->width * m->height;
+            if( best == 0xFFFF || area > best_area ) { best = i; best_area = area; }
+        }
+    }
+    if( best == 0xFFFF && IsModeOK( vbe.modes[0].width, vbe.modes[0].height, vbe.modes[0].bpp ) )
+        best = 0;
+    if( best == 0xFFFF ) {
+        dbg_printf( "FallbackMode: %ux%ux%u not offered, and nothing to fall back to\n", wScrX, wScrY, wBpp );
+        return;
+    }
+    dbg_printf( "FallbackMode: %ux%ux%u is not among the VBIOS's %u modes now; using %ux%ux%u\n", wScrX, wScrY,
+                wBpp, vbe.count, vbe.modes[best].width, vbe.modes[best].height, vbe.modes[best].bpp );
+    wScrX = vbe.modes[best].width;
+    wScrY = vbe.modes[best].height;
+    wBpp  = vbe.modes[best].bpp;
+}
+
+
 /* Forward declaration. */
 void __far RestoreDesktopMode( void );
 
@@ -245,7 +280,7 @@ int PhysicalEnable( void )
     
     dbg_printf("PhysicalEnable: continue with %ux%u\n", wScrX, wScrY);
     if( !IsModeOK( wScrX, wScrY, wBpp ) ) {
-        /* Can't find mode, oopsie. */
+        /* Can't find mode, oopsie (FallbackMode found none either). */
         dbg_printf( "PhysicalEnable: Mode not valid! wScrX=%u wScrY=%u wBpp=%u\n", wScrX, wScrY, wBpp );
         return( 0 );
     }
