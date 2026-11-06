@@ -167,6 +167,16 @@ waits for the owner.
   still true are owner tracking (owner 0), `os_int10`/MODE_* and
   non-contiguous pinned memory. Refresh the README.
 
+- **ddtest H0/H1 fail on a 16-bit desktop** (2026-11-06): GDI reads
+  each 5-bit channel one step higher than DirectDraw wrote it. Find out
+  whether the DIB engine's 16-bpp GetPixel rounds that way (then fix the
+  test) or our 16-bpp format/readback is off. 3DMark2000 runs at 16 bpp,
+  so this matters beyond the test.
+- **A failed display start sends Windows to vga.drv for good**
+  (2026-11-06): it came back only through Display Properties. Worth a
+  note in the install docs, or a check at boot that the INF's 4-bit
+  entry is not the one in use.
+
 ## 5. Phases 0-1: core and hardware questions (`core/`, `docs/hw/`)
 
 - **Typed VRAM heap** (bank-swizzled kinds): `vram.c` is untyped, so
@@ -215,6 +225,26 @@ waits for the owner.
 - **Native modesetting** (1920x1200, hardware cursor, gamma): the
   Linux-side track; PDISPLAY is not ported, the desktop runs on VBE modes
   (CLAUDE.md, DESIGN.md).
+  - **Scaling on flat panels** (owner's request, 2026-11-06): with a
+    1080p display drive 1080p and scale every lower mode up, choosable
+    like NVIDIA's old drivers: the monitor scales, the GPU stretches, the
+    GPU keeps proportions (the owner's preference, and the default).
+    Nouveau has all of them for this display engine
+    (`dispnv50/head.c` nv50_head_atomic_check_view: none, centre, full
+    screen, aspect). The VBE path cannot choose: the VBIOS stretches
+    (STATUS.md 2026-11-06). A CRT on the DAC gets its modes natively, as
+    now, and must keep working.
+  - **A driver tab in Display Properties > Advanced** (owner's request):
+    a 32-bit property-sheet extension DLL (registered under the display
+    class's `shellex\PropertySheetHandlers`), settings in the driver's
+    registry key, read by nv50.drv/the VxD at mode set. First toggles:
+    scaling mode; later candidates: fan curve, refresh rate, gamma.
+  - When: together with native modesetting, which scaling needs. Order
+    agreed with the owner 2026-11-06: fan control, a code review of
+    phase 5 by a fresh agent, the phase 5 gate, D7, then native modesetting (with scaling and
+    the tab) before phase 6, since 1920x1200, GetScanLine on digital
+    outputs, the VBIOS's flaky mode list with the capture card and the
+    stretched picture all come back to it.
 - **Phases 6 and 7** (shader models 1-3, 3DMark2001 SE, 3DMark03, the game
   list) start after the phase 5 gate (DESIGN.md "Phased plan").
 
@@ -225,9 +255,17 @@ waits for the owner.
   passthrough without DMAR faults, driverctl both ways through
   `switch-gpu.sh`, nva reads, offline snapshots, nouveau's MMIO dumps in
   `ref/dumps`).
-  Still really open: the HDMI capture dongle (webcam photos and video are
-  used instead), the null-modem link for the i3 bare-metal checks, and a
+  Still really open (the capture dongle is ticked since 2026-11-06,
+  `tools/vm/capshot.py`): the null-modem link for the i3 bare-metal checks, and a
   check that the guest reaches the SMB share. Tick or prune the list.
+- **SMB share for the guest** (2026-11-06): needs no root. QEMU's
+  built-in `smb=` cannot enable SMB1, which Win98 needs and current
+  Samba disables; instead run smbd ourselves with our own smb.conf
+  (`server min protocol = NT1`, guest access) through
+  `-netdev user,guestfwd=tcp:10.0.2.4:139-cmd:smbd ...`, as QEMU does
+  internally, plus the guest's network client and PCnet driver. Gain is
+  modest (driver changes need a guest reboot anyway; tools come by ISO):
+  do it when phase 6/7 game installs or file exchange need it.
 - **The guest's IDE disk runs in PIO mode**: installing 3DMark2000 wrote
   at about 1 MB a minute (`rep outsw` to port 0x1F0, QEMU mostly idle).
   Fine for now, slow for big installs (phase 6/7 games); worth checking

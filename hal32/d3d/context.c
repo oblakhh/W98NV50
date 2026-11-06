@@ -16,13 +16,19 @@
 static D3DCTX ctxs[MAX_CTX];
 static DWORD next_id = 1;
 
-#define MAX_HANDLES 4096
+/* 3DMark2000's texture tests hold more than 4096 surface handles at once
+ * (mip levels count; 2026-11-06: the old 4096 filled up with the leaks
+ * fixed). Lookups scan linearly, but texture.c caches them per stage
+ * until the table changes (d3d_handle_gen). */
+#define MAX_HANDLES 16384
 static struct {
     LPDDRAWI_DIRECTDRAW_LCL ddlcl;
     DWORD handle;
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     BOOL flip;                          /* a flip chain member: its handle moves (d3d_surface) */
+    DWORD root;                         /* the top surface's handle that brought it in (forget) */
 } handles[MAX_HANDLES];
+static DWORD n_table_full;
 
 DWORD d3d_log_budget = 700;
 
@@ -115,6 +121,16 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
     hal_log("ContextDestroy: context %lu after %lu DrawPrimitives2 calls, %lu draw tokens", c->id, c->dp2_calls,
             c->draws);
     {
+        DWORD i, used = 0, roots = 0, hmax = 0;
+        for (i = 0; i < MAX_HANDLES; i++)
+            if (handles[i].handle) {
+                used++;
+                if (handles[i].root) roots++;
+                if (handles[i].handle > hmax) hmax = handles[i].handle;
+            }
+        hal_log("  handle table: %lu of %u used (%lu attached), highest handle %lu", used, MAX_HANDLES, roots, hmax);
+    }
+    {
         DWORD i;
         for (i = 0; i < 128; i++)
             if (c->tokens[i]) hal_log("  token %lu: %lu", i, c->tokens[i]);
@@ -194,15 +210,42 @@ LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handl
     return s;
 }
 
+/* A release names the top surface only, so the handles of its mip levels,
+ * faces and back buffers go with it (their root). Video-memory surfaces
+ * get no release at all: d3d_surface_destroyed. Until 2026-11-06 neither
+ * was done and 3DMark2000's textures filled the table halfway through
+ * the benchmark ("handle table full" 698 times). */
 static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 {
     DWORD i;
     for (i = 0; i < MAX_HANDLES; i++)
-        if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) ZeroMemory(&handles[i], sizeof handles[i]);
+        if ((handles[i].handle == handle || handles[i].root == handle) && handles[i].ddlcl == ddlcl)
+            ZeroMemory(&handles[i], sizeof handles[i]);
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
 }
 
-static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s, DWORD depth)
+/* DestroySurface of one of our surfaces: video-memory surfaces get no
+ * releasing CreateSurfaceEx (only system-memory ones do, 2026-11-06:
+ * 3DMark2000's textures still filled the table after `forget` took the
+ * attached handles along), so their entries go here, by local, with
+ * whatever they brought in. */
+void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    DWORD i, j;
+    for (i = 0; i < MAX_HANDLES; i++) {
+        if (!handles[i].handle || handles[i].lcl != s) continue;
+        {
+            DWORD h = handles[i].handle;
+            LPDDRAWI_DIRECTDRAW_LCL dl = handles[i].ddlcl;
+            ZeroMemory(&handles[i], sizeof handles[i]);
+            for (j = 0; j < MAX_HANDLES; j++)
+                if (handles[j].root == h && handles[j].ddlcl == dl) ZeroMemory(&handles[j], sizeof handles[j]);
+        }
+    }
+    if (!++d3d_handle_gen) d3d_handle_gen = 1;
+}
+
+static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s, DWORD root, DWORD depth)
 {
     DWORD i, h = s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0, freei = MAX_HANDLES;
     LPATTACHLIST a;
@@ -211,12 +254,31 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
         if (handles[i].handle == h && handles[i].ddlcl == ddlcl) { freei = i; break; }
         if (!handles[i].handle && freei == MAX_HANDLES) freei = i;
     }
-    if (freei == MAX_HANDLES) { hal_log("CreateSurfaceEx: handle table full"); return; }
-    if (handles[freei].handle == h && handles[freei].lcl == s) return;   /* the same again: nothing new */
+    if (freei == MAX_HANDLES) {
+        if (!n_table_full++ || !(n_table_full & 1023)) {
+            DWORD used = 0, roots = 0, flips = 0, hmax = 0;
+            for (i = 0; i < MAX_HANDLES; i++) {
+                if (!handles[i].handle) continue;
+                used++;
+                if (handles[i].root) roots++;
+                if (handles[i].flip) flips++;
+                if (handles[i].handle > hmax) hmax = handles[i].handle;
+            }
+            hal_log("CreateSurfaceEx: handle table full (%lu times): %lu used, %lu attached, %lu flip, highest handle %lu, now %lu",
+                    n_table_full, used, roots, flips, hmax, h);
+        }
+        return;
+    }
+    if (!depth) root = h;
+    if (handles[freei].handle == h && handles[freei].lcl == s) {        /* the same again: nothing new */
+        if (!depth) handles[freei].root = 0;                            /* a top surface of its own now */
+        return;
+    }
     handles[freei].ddlcl = ddlcl;
     handles[freei].handle = h;
     handles[freei].lcl = s;
     handles[freei].flip = (s->ddsCaps.dwCaps & DDSCAPS_FLIP) != 0;
+    handles[freei].root = depth ? root : 0;
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
     log_surface(depth ? "  attached" : "CreateSurfaceEx", s);
     /* mip levels, cube faces and a flip chain's back buffers hang off
@@ -226,7 +288,7 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
      * and EnvCube's SETRENDERTARGET back to it went nowhere.) A flip
      * chain's list leads back to the front: the check above ends it. */
     for (a = s->lpAttachList; a; a = a->lpLink)
-        if (a->lpAttached && a->lpAttached != s) remember(ddlcl, a->lpAttached, depth + 1);
+        if (a->lpAttached && a->lpAttached != s) remember(ddlcl, a->lpAttached, root, depth + 1);
 }
 
 static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d);
@@ -252,7 +314,7 @@ static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d)
     } else {
         if (s->lpSurfMore && entry(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle) == MAX_HANDLES)
             D3D_LOG("CreateSurfaceEx: handle %lu for dd local %08lx", s->lpSurfMore->dwSurfaceHandle, (DWORD)d->lpDDLcl);
-        remember(d->lpDDLcl, s, 0);
+        remember(d->lpDDLcl, s, 0, 0);
     }
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;

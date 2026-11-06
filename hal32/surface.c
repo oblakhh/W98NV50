@@ -10,6 +10,7 @@
  * (vmiData.fpPrimary).
  */
 #include "hal.h"
+#include "d3d/d3d.h"
 #include "hw/nv50_defs.h"
 
 #define MAX_SURFACES 4096
@@ -320,6 +321,7 @@ static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d)
     LPDDRAWI_DDRAWSURFACE_GBL g = d->lpDDSurface->lpGbl;
     SURFREC *r = surf_of(g);
     DWORD caps = d->lpDDSurface->ddsCaps.dwCaps;
+    d3d_surface_destroyed(d->lpDDSurface);
     if (caps & DDSCAPS_FLIP)
         hal_log("DestroySurface: flip chain member at %lx, caps %08lx, %s", (DWORD)g->fpVidMem, caps,
                 r ? "ours" : "already freed with its chain");

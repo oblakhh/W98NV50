@@ -1247,7 +1247,9 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   First: PEG" the host's own POST and BIOS screens are clean on the card,
   and the VM's output is a picture again (owner, watching the capture
   card). Not explained yet; the setting matches the target machine (the
-  card as the only display). The 2026-11-04 entry below (18 VBE modes)
+  card as the only display). Every VM start resets the card (entry
+  below), so the setting can only matter through what the host does with
+  the card before the VM starts. The 2026-11-04 entry below (18 VBE modes)
   was taken in the garbled setup.
 - 2026-11-06, **the capture card decodes the card's DVI RGB as YCbCr**
   (MacroSilicon MS2130 on DVI-I port 1 through a DVI-to-HDMI cable): the
@@ -1259,6 +1261,58 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   way. Channel order confirmed on the Win98 boot logo and desktop
   (teal desktop, red/green/blue/yellow flag) the same evening;
   `tools/vm/capshot.py` does the swap.
+- 2026-11-06, **after Wednesday's failed start Windows ran the INF's
+  16-colour vga.drv, not nv50.drv.** debugcon.log stayed empty for every
+  boot since; Display Properties showed 16 colours, 640x480 (the INF's
+  `MODES\4\640,480` entry with `drv=vga.drv`; SYSTEM.INI's
+  `display.drv=pnpdrvr.drv` is the normal PnP stub). Choosing High Color
+  and restarting brought nv50.drv back (VBE 28 modes with the capture
+  card on DVI-I port 2), then 1024x768x32. While vga.drv runs desk.cpl
+  offers only 16, 256 and High Color; under nv50.drv True Color too.
+  Changing the mode live works (ReEnable, self-test ok), but answering
+  "keep this setting?" with Y through QEMU's sendkey reverted it twice;
+  "restart with the new settings" kept it. FallbackMode did not trigger
+  (640x480x16 was offered).
+- 2026-11-06, **3DMark2000 overflowed the HAL's surface handle table**
+  ("CreateSurfaceEx: handle table full" 698 times from halfway through
+  the benchmark; the Monday gate runs had the same table, so textures
+  may have been missing in later tests unnoticed). Two leaks: a release
+  (CreateSurfaceEx with fpVidMem 0) names the top surface only, and
+  video-memory surfaces get no release at all, only DestroySurface. The
+  HAL now frees an entry with its top surface and on DestroySurface;
+  each test then ends with 7 entries. 3DMark's texture tests still hold
+  more than 4096 at once, so the table has 16384. Run with the fix: no
+  overflow, 4318 3DMarks (1024x768x16, screen read with fbdump.py).
+- 2026-11-06, **the VBIOS's picture of the capture card changes from call
+  to call.** After a 3DMark2000 run (4305 3DMarks) the VBIOS refused
+  4F02 for 1024x768 (0117, 0118: AX 014F) while 800x600 (0114) still set;
+  Windows stayed in 3DMark's mode. A fresh POST then set 1024x768 again
+  but reported 27 modes in 7552 KB (28 in 5120 KB earlier that day), and
+  the capture card got no signal at all: both SORs powered off (bit 0 of
+  0x61c004/0x61c804 clear, the bit nouveau's g94.c sets to power one up),
+  head 0 at 1024x768@60 (1344x806, 65 MHz) on the DAC only. Reading: the
+  VBIOS decides outputs and modes from the display's EDID over DDC at
+  POST and at each 4F02, and the MS2130's DDC answers unreliably. Not
+  verified (no EDID read of ours). Native modesetting would read the EDID
+  itself and choose; until then the capture card is a convenience, not a
+  reference, and the gate runs stay on the analog monitor.
+- 2026-11-06, **GetScanLine counts the panel's lines on the digital
+  output**: ddtest's four flip cases at 640x480 saw 0..1079 (capture card
+  on DVI; the VBIOS runs a native 1080-line timing and scales, the
+  picture stretched to 16:9; a Mac's 4:3 output keeps its aspect on the
+  same card, owner). The head's timing registers do not show it: head 0
+  read 800x525 at 25.18 MHz, VBLANK 34..514 (640x480 VGA timing) while
+  the screen was at 1024x768 (`xp` on BAR0 0x610ad0..0x610b00, head 1
+  placeholders), so scaling the counter by them does nothing. Flips still
+  paced at 60 a second. Left for native modesetting (which also sets the
+  scaler's aspect). Otherwise ddtest at 1024x768x32 had no failures,
+  d3dtest 82 checks, 0 failures.
+- 2026-11-06, **ddtest's H0/H1 GDI readback fails on a 16-bit desktop**
+  (never run there before; the gate runs were on 1024x768x32, where both
+  pass): GDI's GetPixel returns each 5-bit channel one step higher than
+  written, 0x18 as 0x20, 0x30 as 0x38 (pixel 103,100), 1 of 121 and 0 of
+  121 right. Not yet known whether the test's expectation or the 16-bpp
+  readback is wrong (OPENPOINTS.md).
 - 2026-11-06, **the capture card needs up to ~1 s after opening before it
   shows the input.** Until then it sends its own "no signal" picture,
   flat grey (7, 7, 7), even with the GTS 250 sending: single frames
