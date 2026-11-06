@@ -45,6 +45,7 @@
 
 static int fails;
 static BOOL g_stencil;                  /* render(): a Z buffer with 8 stencil bits (D24S8) */
+static BOOL g_z24;                      /* render(): Z24X8 (32 bits, no stencil) instead of Z16 */
 
 static void e9(const char *s)
 {
@@ -342,18 +343,19 @@ static void scene_blend(LPDIRECT3DDEVICE7 d)
 /* constant alphas just below, at and above the reference, per function */
 static void scene_alphatest(LPDIRECT3DDEVICE7 d)
 {
-    static const DWORD fn[4] = { D3DCMP_GREATEREQUAL, D3DCMP_LESS, D3DCMP_EQUAL, D3DCMP_NOTEQUAL };
+    static const DWORD fn[8] = { D3DCMP_GREATEREQUAL, D3DCMP_LESS, D3DCMP_EQUAL, D3DCMP_NOTEQUAL,
+                                 D3DCMP_NEVER, D3DCMP_LESSEQUAL, D3DCMP_GREATER, D3DCMP_ALWAYS };
     static const DWORD a[3] = { 0x7F, 0x80, 0x81 };
     DWORD i, k;
     base_state(d);
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHATESTENABLE, TRUE);
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHAREF, 0x80);
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 8; i++) {
         IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHAFUNC, fn[i]);
         for (k = 0; k < 3; k++) {
-            float x = 2.0f + (float)k * 22.0f, y = 2.0f + (float)i * 10.0f;
+            float x = 2.0f + (float)k * 22.0f, y = 1.0f + (float)i * 5.0f;
             DWORD c = a[k] << 24 | 0x00FF8040;
-            tri(d, tv(x, y, 0.5f, c), tv(x + 20, y, 0.5f, c), tv(x, y + 9, 0.5f, c));
+            tri(d, tv(x, y, 0.5f, c), tv(x + 20, y, 0.5f, c), tv(x, y + 4, 0.5f, c));
         }
     }
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHATESTENABLE, FALSE);
@@ -488,6 +490,11 @@ static BOOL render(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, REFCLSID type, DWORD mem, 
     zpf.dwFlags = DDPF_ZBUFFER;
     zpf.dwZBufferBitDepth = 16;
     zpf.dwZBitMask = 0xFFFF;
+    if (g_z24 && (mem & DDSCAPS_VIDEOMEMORY)) {     /* the HAL; the software devices have no Z24X8 and
+                                                     * compare in Z16 (the scenes need no more) */
+        zpf.dwZBufferBitDepth = 32;
+        zpf.dwZBitMask = 0x00FFFFFF;
+    }
     if (g_stencil) {
         zpf.dwFlags |= DDPF_STENCILBUFFER;
         zpf.dwZBufferBitDepth = 32;
@@ -683,6 +690,118 @@ static void fill_exact(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     IDirectDrawSurface7_Release(a);
 }
 
+/* an axis-aligned rectangle: its edges stay off_x/off_y away from pixel centres */
+static void rect(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, float z, DWORD c)
+{
+    tri(d, tv(x0, y0, z, c), tv(x1, y0, z, c), tv(x0, y1, z, c));
+    tri(d, tv(x1, y0, z, c), tv(x1, y1, z, c), tv(x0, y1, z, c));
+}
+
+/* every Z function: a far, an equal and a near rectangle against what is
+ * there (a red one at 0.5, the cleared 1.0 elsewhere) */
+static DWORD g_zfunc;
+static void scene_zfunc(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    rect(d, 4, 4, 40, 40, 0.5f, 0xFFFF0000);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, g_zfunc);
+    rect(d, 20, 2, 66, 14, 0.25f, 0xFF00FF00);     /* nearer than red and than the clear */
+    rect(d, 10, 18, 60, 28, 0.5f, 0xFF0000FF);     /* equal to red, nearer than the clear */
+    rect(d, 2, 32, 68, 43, 0.75f, 0xFFFFFF00);     /* farther than red, nearer than the clear */
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
+/* a blend factor pair over a background of varied colour: a gradient in
+ * colour and alpha drawn with SRCBLEND/DESTBLEND = g_src/g_dst */
+static DWORD g_src, g_dst;
+static void scene_blendfactor(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    rect(d, 0, 0, 35, 44, 0.5f, 0xFFC04020);
+    rect(d, 35, 0, 70, 44, 0.5f, 0xFF2080E0);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, g_src);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, g_dst);
+    tri(d, tv(2, 2, 0.5f, 0x20FF0000), tv(68, 4, 0.5f, 0xE000FF00), tv(10, 42, 0.5f, 0x8040A0FF));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+}
+
+/* a stencil op on 0xFF (left) and 0x00 (right), then a colour per result */
+static DWORD g_sop;
+static void scene_stencil_op(LPDIRECT3DDEVICE7 d)
+{
+    static const DWORD ref[5] = { 0x00, 0x01, 0xFE, 0xFF, 0x80 };
+    static const DWORD col[5] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00, 0xFFFF00FF };
+    DWORD i;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);     /* stencil only */
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ZERO);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE);
+    sten(d, D3DCMP_ALWAYS, 0xFF, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP, 0xFF, 0xFF);
+    rect(d, 0, 0, 35, 44, 0.5f, 0xFFFFFFFF);
+    sten(d, D3DCMP_ALWAYS, 0x80, g_sop, D3DSTENCILOP_KEEP, 0xFF, 0xFF);
+    rect(d, 4, 4, 66, 40, 0.5f, 0xFFFFFFFF);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    for (i = 0; i < 5; i++) {
+        sten(d, D3DCMP_EQUAL, ref[i], D3DSTENCILOP_KEEP, D3DSTENCILOP_KEEP, 0xFF, 0xFF);
+        rect(d, 0, 0, 70, 44, 0.5f, col[i]);
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_STENCILENABLE, FALSE);
+}
+
+static void d2_caps_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const struct { DWORD v; const char *n; } cmp[8] = {
+        { D3DCMP_NEVER, "NEVER" }, { D3DCMP_LESS, "LESS" }, { D3DCMP_EQUAL, "EQUAL" },
+        { D3DCMP_LESSEQUAL, "LESSEQUAL" }, { D3DCMP_GREATER, "GREATER" }, { D3DCMP_NOTEQUAL, "NOTEQUAL" },
+        { D3DCMP_GREATEREQUAL, "GREATEREQUAL" }, { D3DCMP_ALWAYS, "ALWAYS" } };
+    static const struct { DWORD v; const char *n; } bl[13] = {
+        { D3DBLEND_ZERO, "ZERO" }, { D3DBLEND_ONE, "ONE" }, { D3DBLEND_SRCCOLOR, "SRCCOLOR" },
+        { D3DBLEND_INVSRCCOLOR, "INVSRCCOLOR" }, { D3DBLEND_SRCALPHA, "SRCALPHA" },
+        { D3DBLEND_INVSRCALPHA, "INVSRCALPHA" }, { D3DBLEND_DESTALPHA, "DESTALPHA" },
+        { D3DBLEND_INVDESTALPHA, "INVDESTALPHA" }, { D3DBLEND_DESTCOLOR, "DESTCOLOR" },
+        { D3DBLEND_INVDESTCOLOR, "INVDESTCOLOR" }, { D3DBLEND_SRCALPHASAT, "SRCALPHASAT" },
+        { D3DBLEND_BOTHSRCALPHA, "BOTHSRCALPHA" }, { D3DBLEND_BOTHINVSRCALPHA, "BOTHINVSRCALPHA" } };
+    static const struct { DWORD v; const char *n; } sop[8] = {
+        { D3DSTENCILOP_KEEP, "KEEP" }, { D3DSTENCILOP_ZERO, "ZERO" }, { D3DSTENCILOP_REPLACE, "REPLACE" },
+        { D3DSTENCILOP_INCRSAT, "INCRSAT" }, { D3DSTENCILOP_DECRSAT, "DECRSAT" },
+        { D3DSTENCILOP_INVERT, "INVERT" }, { D3DSTENCILOP_INCR, "INCR" }, { D3DSTENCILOP_DECR, "DECR" } };
+    static char name[64];
+    DWORD i;
+    for (i = 0; i < 8; i++) {
+        g_zfunc = cmp[i].v;
+        wsprintfA(name, "Z function %s", cmp[i].n);
+        compare_scene(dd, d3d, scene_zfunc, name, 2);
+    }
+    g_z24 = TRUE;                       /* the 32-bit Z format without stencil */
+    compare_scene(dd, d3d, scene_depth, "depth test, Z24X8", 2);
+    g_zfunc = D3DCMP_LESSEQUAL;
+    compare_scene(dd, d3d, scene_zfunc, "Z function LESSEQUAL, Z24X8", 2);
+    g_z24 = FALSE;
+    for (i = 0; i < 13; i++) {          /* each as source factor (destination ZERO; BOTH* set both) */
+        g_src = bl[i].v;
+        g_dst = D3DBLEND_ZERO;
+        wsprintfA(name, "blend source %s", bl[i].n);
+        compare_scene(dd, d3d, scene_blendfactor, name, 4);
+    }
+    for (i = 0; i < 10; i++) {          /* each that may be a destination factor (source ONE) */
+        g_src = D3DBLEND_ONE;
+        g_dst = bl[i].v;
+        wsprintfA(name, "blend destination %s", bl[i].n);
+        compare_scene(dd, d3d, scene_blendfactor, name, 4);
+    }
+    g_stencil = TRUE;
+    for (i = 0; i < 8; i++) {
+        g_sop = sop[i].v;
+        wsprintfA(name, "stencil op %s", sop[i].n);
+        compare_scene(dd, d3d, scene_stencil_op, name, 2);
+    }
+    g_stencil = FALSE;
+}
+
 static void d2_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 {
     fill_exact(dd, d3d);
@@ -704,6 +823,7 @@ static void d2_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     g_stencil = TRUE;
     compare_scene(dd, d3d, scene_stencil, "stencil", 2);
     g_stencil = FALSE;
+    d2_caps_scenes(dd, d3d);
 }
 
 /* ------------------------------------------------------------- D3 scenes */
@@ -1610,10 +1730,12 @@ static void dxt5_alpha(DWORD l, DWORD bx, DWORD by, BYTE *out)
 }
 
 static DWORD scene_fourcc;
+/* DXT2/DXT4 are DXT3/DXT5 with premultiplied colour: the same blocks, decoded the same */
+#define DXT23(fc) ((fc) == MAKEFOURCC('D', 'X', 'T', '2') || (fc) == MAKEFOURCC('D', 'X', 'T', '3'))
 static void scene_dxt_alpha(LPDIRECT3DDEVICE7 d)
 {
     LPDIRECTDRAWSURFACE7 t = texture_dxt(4, 4, scene_fourcc, 1,
-                                         scene_fourcc == MAKEFOURCC('D', 'X', 'T', '3') ? dxt3_alpha : dxt5_alpha);
+                                         DXT23(scene_fourcc) ? dxt3_alpha : dxt5_alpha);
     if (!t) return;
     tex_base(d, t);
     IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE | D3DTA_ALPHAREPLICATE);
@@ -1626,7 +1748,7 @@ static DWORD want_dxt_alpha(DWORD x, DWORD y)
     if (x >= 64 || y >= 40) return 0x101010;
     tx = x / 16;
     ty = y / 10;
-    if (scene_fourcc == MAKEFOURCC('D', 'X', 'T', '3')) {
+    if (DXT23(scene_fourcc)) {
         a = ((tx + 4 * ty) & 15) * 17;
     } else {
         DWORD i = (tx + ty) & 7;
@@ -1674,6 +1796,10 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     expect_scene(dd, d3d, scene_dxt_alpha, "DXT3 alpha", want_dxt_alpha, 1);
     scene_fourcc = MAKEFOURCC('D', 'X', 'T', '5');
     expect_scene(dd, d3d, scene_dxt_alpha, "DXT5 alpha", want_dxt_alpha, 2);
+    scene_fourcc = MAKEFOURCC('D', 'X', 'T', '2');
+    expect_scene(dd, d3d, scene_dxt_alpha, "DXT2 alpha", want_dxt_alpha, 1);
+    scene_fourcc = MAKEFOURCC('D', 'X', 'T', '4');
+    expect_scene(dd, d3d, scene_dxt_alpha, "DXT4 alpha", want_dxt_alpha, 2);
     phase = "D2";
 }
 
