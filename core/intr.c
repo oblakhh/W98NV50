@@ -515,10 +515,14 @@ static void nv50_intr_locked(struct nv50_core *c)
         /* A unit we have no handler (and no nouveau-sourced mask) for: the
          * PMC has only the master enable, so the line stays asserted. Stop
          * taking interrupts; fences and traps are polled from here on. */
-        char buf[96];
-        nv50_snprintbf(buf, sizeof buf, g84_mc_unhandled, stat & ~handled);
-        os_err("intr: unhandled PMC sources %08x [%s]; PMC interrupts OFF, fences and traps poll from now on",
-               stat & ~handled, buf);
+        u32 fresh = stat & ~handled & ~c->intr_unhandled;
+        if (fresh) {    /* once per source: the polled waits come through here again and again */
+            char buf[96];
+            nv50_snprintbf(buf, sizeof buf, g84_mc_unhandled, fresh);
+            os_err("intr: unhandled PMC sources %08x [%s]; PMC interrupts OFF, fences and traps poll from now on",
+                   fresh, buf);
+            c->intr_unhandled |= fresh;
+        }
         c->have_irq = NV_FALSE;
         return;   /* stays unarmed */
     }

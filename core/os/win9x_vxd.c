@@ -324,6 +324,7 @@ static os_irq_fn irq_fn;
 static void *irq_ctx;
 static u32 irq_handle, irq_line, irq_count, irq_result;
 static volatile u32 *irq_pmc_intr;              /* BAR0 + 0x100 (PMC_INTR_HOST) */
+static volatile u32 *irq_pmc_en;                /* BAR0 + 0x140 (PMC_INTR_EN_HOST) */
 static struct vpicd_irq_descriptor irq_vid;
 
 /* ------------------------------------------------------------ write-combining
@@ -458,7 +459,10 @@ int os_bar_map(enum os_bar bar, u64 size, struct os_bar_map *out)
      * barrier and the uncached IB_PUT store drain the write-combining
      * buffers before each kick (Intel SDM 11.3.1). */
     if (bar == OS_BAR1_FB) bar_write_combine(lin, (u32)phys, (u32)size);
-    if (bar == OS_BAR0_MMIO) irq_pmc_intr = (volatile u32 *)(lin + 0x100u);   /* PMC_INTR_HOST */
+    if (bar == OS_BAR0_MMIO) {
+        irq_pmc_intr = (volatile u32 *)(lin + 0x100u);  /* PMC_INTR_HOST */
+        irq_pmc_en = (volatile u32 *)(lin + 0x140u);    /* PMC_INTR_EN_HOST */
+    }
     return 0;
 }
 
@@ -531,7 +535,11 @@ void os_pinned_free(struct os_pinned *p)
 
 static u32 irq_service(void)
 {
-    if (!irq_fn || !irq_pmc_intr || !*irq_pmc_intr) return 0;
+    /* ours only while the core has the card's interrupts armed: after an
+     * unhandled source (intr.c) it leaves them off, the stray bit stays in
+     * PMC_INTR_HOST, and claiming every interrupt on the shared line would
+     * starve the other device (review 2026-11-06) */
+    if (!irq_fn || !irq_pmc_intr || !*irq_pmc_intr || !irq_pmc_en || !*irq_pmc_en) return 0;
     irq_fn(irq_ctx);
     vpicd_phys_eoi(irq_handle);
     irq_count++;

@@ -131,6 +131,7 @@ struct nv50_bo {
     u64 bar1_off;               /* offset in BAR1 when CPU-mapped through the BAR1 VM, else ~0 */
     void *cpu;                  /* CPU mapping if requested */
     u32 owner;                  /* process id on Win9x, 0 on Linux */
+    nv_bool kernel;             /* the core's own (a channel's pb/ib/fence): clients cannot free it */
     u32 pending_free_chan, pending_free_seq;
     struct nv50_bo *next;
 };
@@ -242,6 +243,7 @@ struct nv50_core {
     nv_bool debug;
     nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
     nv_bool have_irq;
+    u32 intr_unhandled;         /* intr.c: PMC sources already reported as unhandled */
     nv_bool vram_ready, instmem_ready, mmu_ready, bar_ready, fifo_ready, gr_ready;
 };
 
@@ -260,6 +262,7 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out);
 /* therm.c */
 int  nv50_therm_parse(const struct nv50_rom *r, struct nv50_therm *t);
 int  nv50_therm_init(struct nv50_core *c);          /* VBIOS fan tables through PROM; NV50_OK = we drive the fan */
+void nv50_therm_safe(struct nv50_core *c);          /* we stop driving it: max duty, so it cannot stay low */
 void nv50_therm_tick(struct nv50_core *c, u32 ms);  /* every `ms` (the VxD: 500) */
 
 /* instmem.c */
@@ -302,6 +305,7 @@ void nv50_mmu_fini(struct nv50_core *c);
 int  nv50_vram_init(struct nv50_core *c);
 int  nv50_bo_alloc(struct nv50_core *c, const struct nv50_bo_alloc_in *in, u32 owner, struct nv50_bo_alloc_out *out);
 int  nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq);
+int  nv50_bo_free_client(struct nv50_core *c, u32 handle, u32 chan, u32 seq);  /* an ioctl: not kernel BOs; deferred = OK */
 struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle);
 struct nv50_bo *nv50_bo_new_kernel(struct nv50_core *c, u64 size, u32 flags);   /* core-owned VRAM BO, CPU-mapped */
 void nv50_bo_reap(struct nv50_core *c);             /* free BOs whose gating fence passed */

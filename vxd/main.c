@@ -47,6 +47,11 @@ void __cdecl nv50vxd_fan_tick(void)
     if (!fan_on) return;
     nv50_therm_tick(&vxd.core, FAN_TICK_MS);
     fan_timeout = vmm_set_global_time_out(FAN_TICK_MS, 0, fan_timeout_entry);
+    if (!fan_timeout) {                 /* nothing would drive the fan again: leave it at max */
+        fan_on = NV_FALSE;
+        nv50_therm_safe(&vxd.core);
+        os_err("therm: Set_Global_Time_Out refused a re-arm; fan at max from now on");
+    }
 }
 
 /* VMM's time-out callback: registers as VMM left them for the caller */
@@ -78,6 +83,7 @@ static void fan_stop(void)
     if (fan_timeout) vmm_cancel_time_out(fan_timeout);
     fan_timeout = 0;
     cpu_restore_flags(f);
+    nv50_therm_safe(&vxd.core);         /* unloaded: nobody watches the temperature any more */
 }
 
 static u32 vxd_init(u32 msg)

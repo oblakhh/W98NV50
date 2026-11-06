@@ -109,7 +109,7 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         struct nv50_bo_free_in in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->ready) return ERROR_GEN_FAILURE;
-        return win32_error(nv50_bo_free(c, in.handle, in.chan, in.fence_seq));
+        return win32_error(nv50_bo_free_client(c, in.handle, in.chan, in.fence_seq));
     }
 
     case NV50_IOCTL_CHAN_CREATE: {
@@ -167,7 +167,9 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         struct nv50_fence_wait_out out;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->ready) return ERROR_GEN_FAILURE;
-        out.status = (u32)nv50_fence_wait(c, in.chan, in.seq, in.timeout_ms);
+        /* the wait spins in ring 0 and Win9x runs nothing else meanwhile:
+         * at most 10 s from a client (clients wait in 50 ms slices) */
+        out.status = (u32)nv50_fence_wait(c, in.chan, in.seq, in.timeout_ms < 10000u ? in.timeout_ms : 10000u);
         out.current_seq = nv50_fence_current(c, in.chan);
         return reply(p, &out, sizeof out);
     }

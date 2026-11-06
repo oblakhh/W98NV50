@@ -287,6 +287,17 @@ int nv50_therm_init(struct nv50_core *c)
     return NV50_OK;
 }
 
+void nv50_therm_safe(struct nv50_core *c)
+{
+    struct nv50_therm *t = &c->therm;
+    if (!t->ok) return;
+    os_lock();
+    duty_set(c, t, t->max_duty);
+    os_unlock();
+    t->percent = t->max_duty;
+    t->ok = NV_FALSE;
+}
+
 /* therm/fan.c nvkm_fan_update, called every `ms`: 3 % toward the target
  * per bump period (up) or slow-down period (down); straight to max at the
  * top of the range or without a reading. */

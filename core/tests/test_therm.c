@@ -161,6 +161,14 @@ int main(void)
     nv50_therm_tick(&c, 500);
     CHECK_EQ(fake_reg(0xe118), (4155 - (4155 * 72 + 99) / 100) | 0x80000000u);
 
+    /* we stop driving it (timer gone, VxD unloaded): max, and no more ticks */
+    nv50_therm_safe(&c);
+    CHECK_EQ(fake_reg(0xe118), (4155 - 4155) | 0x80000000u);   /* inverted: 100 % is duty 0 */
+    CHECK(!c.therm.ok);
+    fake_set_reg(0xe118, 1234);
+    nv50_therm_tick(&c, 500);
+    CHECK_EQ(fake_reg(0xe118), 1234);
+
     /* no sensor: the fan is left alone */
     fake_set_reg(0x21000 + 0x1a8, 0);
     CHECK(nv50_therm_init(&c) == NV50_ERR_UNSUPP);

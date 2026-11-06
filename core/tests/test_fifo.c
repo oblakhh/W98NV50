@@ -121,6 +121,11 @@ static void test_channel(void)
     CHECK(nv50_chan_create(&core, &in, 0, &out) == NV50_OK);
     CHECK_EQ(out.chan, 1);   /* chid 0 is unusable (fifo/nv50.c nv50_fifo_chid_ctor) */
     ch = &core.chans[out.chan];
+    /* a client cannot free the channel's own buffers, nor name a channel past the table */
+    CHECK(nv50_bo_free_client(&core, ch->fence->handle, 0, 0) == NV50_ERR_INVAL);
+    CHECK(nv50_bo_free_client(&core, ch->pb->handle, 0, 0) == NV50_ERR_INVAL);
+    CHECK(nv50_bo_lookup(&core, ch->fence->handle) == ch->fence);
+    CHECK(nv50_bo_free_client(&core, 12345, NV50_MAX_CHANNELS, 1) == NV50_ERR_INVAL);
     ramfc = ch->ramfc.addr;
 
     /* channel table: RAMFC address >> 8, enabled (fifo/g84.c g84_chan_bind) */

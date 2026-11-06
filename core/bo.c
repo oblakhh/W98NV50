@@ -162,8 +162,11 @@ struct nv50_bo *nv50_bo_new_kernel(struct nv50_core *c, u64 size, u32 flags)
     in.size = size;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.flags = flags | NV50_BO_FLAG_CPU_MAP;
+    struct nv50_bo *b;
     if (nv50_bo_alloc(c, &in, 0, &out) != NV50_OK) return NULL;
-    return nv50_bo_lookup(c, out.handle);
+    b = nv50_bo_lookup(c, out.handle);
+    if (b) b->kernel = NV_TRUE;
+    return b;
 }
 
 static int nv50_bo_free_locked(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
@@ -182,6 +185,23 @@ static int nv50_bo_free_locked(struct nv50_core *c, u32 handle, u32 chan, u32 se
         return NV50_OK;
     }
     return NV50_ERR_INVAL;
+}
+
+/* BO_FREE from a client: a wrong handle must not take a channel's own
+ * buffers (review 2026-11-06: freeing a channel's fence page left
+ * ch->fence dangling), and a channel number the reaper cannot look up is
+ * refused. A free deferred until the fence passes is a success. */
+int nv50_bo_free_client(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
+{
+    struct nv50_bo *b;
+    int r;
+    if (chan >= NV50_MAX_CHANNELS) return NV50_ERR_INVAL;
+    os_lock();
+    b = nv50_bo_lookup(c, handle);
+    if (!b || b->kernel) r = NV50_ERR_INVAL;
+    else r = nv50_bo_free_locked(c, handle, chan, seq);
+    os_unlock();
+    return r == NV50_ERR_BUSY ? NV50_OK : r;
 }
 
 int nv50_bo_free(struct nv50_core *c, u32 handle, u32 chan, u32 seq)
