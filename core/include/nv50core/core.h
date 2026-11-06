@@ -175,6 +175,25 @@ struct nv50_chan {
 
 /* ---------------------------------------------------------------- the core */
 
+/* therm.c: the VBIOS image, read a byte at a time (PROM on the card, a
+ * buffer in the tests) */
+struct nv50_rom {
+    u8 (*rd8)(void *ctx, u32 off);
+    void *ctx;
+    u32 size;
+};
+
+/* therm.c: the fan as the VBIOS describes it, and its state */
+struct nv50_therm {
+    nv_bool ok, invert, written;
+    u32 line, ctrl, bit, pwm;   /* GPIO line; therm/nv50.c pwm_info */
+    u32 divs, pwm_freq;
+    u8 min_duty, max_duty, t_lo, t_hi;
+    u32 bump_ms, slow_ms;
+    u32 percent, since_ms, log_ms;
+    int temp;
+};
+
 struct nv50_core {
     struct os_bar_map bar0, bar1, bar3;
     u32 boot0, chipset;
@@ -209,6 +228,9 @@ struct nv50_core {
     u32 runl_order[NV50_MAX_CHANNELS];
     u32 runl_n;
 
+    /* therm.c */
+    struct nv50_therm therm;
+
     /* gr.c */
     u32 units;                  /* 0x1540 */
     u32 grctx_size;             /* nv50_gr.size */
@@ -234,6 +256,11 @@ void nv50_bar_flush(struct nv50_core *c);           /* g84_bar_flush */
 int  nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u32 kind, u64 *bar1_off);
 void nv50_bar1_unmap(struct nv50_core *c, u64 bar1_off, u64 size);
 void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out);
+
+/* therm.c */
+int  nv50_therm_parse(const struct nv50_rom *r, struct nv50_therm *t);
+int  nv50_therm_init(struct nv50_core *c);          /* VBIOS fan tables through PROM; NV50_OK = we drive the fan */
+void nv50_therm_tick(struct nv50_core *c, u32 ms);  /* every `ms` (the VxD: 500) */
 
 /* instmem.c */
 int  nv50_instmem_init(struct nv50_core *c);

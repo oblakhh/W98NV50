@@ -31,6 +31,55 @@ struct vxd_ddb NV50CORE_DDB = {
 static struct vxd_state vxd;
 static u32 seen_msgs[2];        /* first time each message 0..63 arrives, it is logged */
 
+/* ------------------------------------------------------------ fan control
+ * core/therm.c every FAN_TICK_MS, from a global time-out that re-arms
+ * itself. Started at load when the VBIOS describes a PWM fan; until then
+ * (and without one) the fan stays as the VBIOS set it. */
+#define FAN_TICK_MS 500u
+static u32 fan_timeout;
+static nv_bool fan_on;
+static void fan_timeout_entry(void);
+void __cdecl nv50vxd_fan_tick(void);
+
+void __cdecl nv50vxd_fan_tick(void)
+{
+    fan_timeout = 0;
+    if (!fan_on) return;
+    nv50_therm_tick(&vxd.core, FAN_TICK_MS);
+    fan_timeout = vmm_set_global_time_out(FAN_TICK_MS, 0, fan_timeout_entry);
+}
+
+/* VMM's time-out callback: registers as VMM left them for the caller */
+__declspec(naked) static void fan_timeout_entry(void)
+{
+    _asm {
+        pushad
+        call    nv50vxd_fan_tick
+        popad
+        ret
+    }
+}
+
+static void fan_start(void)
+{
+    if (nv50_therm_init(&vxd.core) != NV50_OK) return;
+    fan_on = NV_TRUE;
+    fan_timeout = vmm_set_global_time_out(FAN_TICK_MS, 0, fan_timeout_entry);
+    if (!fan_timeout) {
+        fan_on = NV_FALSE;
+        os_err("therm: Set_Global_Time_Out refused; fan left as the VBIOS set it");
+    }
+}
+
+static void fan_stop(void)
+{
+    u32 f = cpu_save_flags_cli();
+    fan_on = NV_FALSE;
+    if (fan_timeout) vmm_cancel_time_out(fan_timeout);
+    fan_timeout = 0;
+    cpu_restore_flags(f);
+}
+
 static u32 vxd_init(u32 msg)
 {
     int r;
@@ -39,11 +88,13 @@ static u32 vxd_init(u32 msg)
     r = nv50_core_open(&vxd.core);
     vxd.open = r == NV50_OK;
     if (!vxd.open) os_err("nv50_core_open failed (%d); staying loaded for GET_INFO", r);
+    else fan_start();
     return 0;
 }
 
 static void vxd_exit(void)
 {
+    fan_stop();
     if (vxd.open) nv50_core_close(&vxd.core);   /* fini: channels, BOs, BAR1 back to linear */
     vxd.open = vxd.ready = vxd.init_tried = NV_FALSE;
     os_info("nv50core.vxd: unloaded");

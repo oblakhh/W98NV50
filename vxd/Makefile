@@ -16,7 +16,7 @@ WENV   := WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h
 CFLAGS := -q -wx -we -wcd=303 -fr -s -zl -zls -mf -fpi87 -ei -6s -fp6 -oeatxhn -d0 -zastd=c99 -bt=vxd
 INC    := -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I.
 
-CORE   := bar bo fence fifo gr gr_ctxprog instmem intr mmu mode_vbe owner vram
+CORE   := bar bo fence fifo gr gr_ctxprog instmem intr mmu mode_vbe owner therm vram
 # main.obj first: the DDB is the first thing in the data object
 OBJS   := $(OUT)/main.obj $(OUT)/ioctl.obj $(OUT)/vmm9x.obj $(OUT)/win9x_vxd.obj \
           $(addprefix $(OUT)/core_,$(addsuffix .obj,$(CORE)))

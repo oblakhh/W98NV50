@@ -155,6 +155,18 @@ u32 vmm_get_cur_vm_handle(void);
 u32 vmm_get_system_time(void);
 #pragma aux vmm_get_system_time = 0xCD 0x20 0x3F 0x00 0x01 0x00 value [eax] modify exact [eax];
 
+/* Set_Global_Time_Out (VMM 003Ch): EAX = milliseconds, EDX = reference
+ * data, ESI = callback; returns the time-out handle in ESI (0 if none).
+ * Cancel_Time_Out (003Eh): ESI = handle. Numbers as in vmdisp9x's vmm.h
+ * (reference only). The callback runs asynchronously (from the timer
+ * interrupt's event processing) with ECX = lateness in ms and EDX = the
+ * reference data; it may only use asynchronous services, which these
+ * two are, and touches nothing but MMIO (vxd/main.c fan_tick). */
+u32 vmm_set_global_time_out(u32 ms, u32 ref, void (*cb)(void));
+#pragma aux vmm_set_global_time_out = 0xCD 0x20 0x3C 0x00 0x01 0x00 parm [eax] [edx] [esi] value [esi] modify exact [esi];
+void vmm_cancel_time_out(u32 handle);
+#pragma aux vmm_cancel_time_out = 0xCD 0x20 0x3E 0x00 0x01 0x00 parm [esi] modify exact [esi];
+
 /* ------------------------------------------------------------ C-convention services
  * vxd/vmm9x.c: naked __cdecl functions that jump into VMM. */
 u32 __cdecl vmm_heap_allocate(u32 bytes, u32 flags);
