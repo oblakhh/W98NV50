@@ -1256,7 +1256,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   space control (v4l2: brightness, contrast, saturation, hue only). The
   JPEG planes are the original channels: Y = G, Cb = B, Cr = R (R and B
   at half horizontal resolution, 4:2:2); black comes out (1, 0, 1) that
-  way. Channel order still to confirm on a coloured picture.
+  way. Channel order confirmed on the Win98 boot logo and desktop
+  (teal desktop, red/green/blue/yellow flag) the same evening;
+  `tools/vm/capshot.py` does the swap.
+- 2026-11-06, **the capture card needs up to ~1 s after opening before it
+  shows the input.** Until then it sends its own "no signal" picture,
+  flat grey (7, 7, 7), even with the GTS 250 sending: single frames
+  taken 20-25 frames after opening read "no signal" on a running
+  desktop, 35 frames later the desktop, and sometimes it is there at
+  once (same running VM, five tries). For an hour that evening this
+  looked like the VM leaving the card's digital outputs dark; a
+  continuous stream through a VM reset showed POST, the boot logo and
+  the desktop on DVI-I port 2. capshot.py skips 60 frames and exits 3 on
+  the no-signal picture. Also seen that evening (kernel log): every QEMU
+  start and every `system_reset` does a secondary bus reset of the card
+  (`vfio-pci 0000:01:00.0: resetting`, `unlocked secondary bus reset`),
+  so the VM always POSTs a card in its power-on state, whatever the host
+  BIOS did with it before.
 - 2026-11-04, **a DVI-to-HDMI capture card shrinks the VBIOS's mode list.**
   With a MacroSilicon MS2130 USB capture card ("C1-1 USB3 Video",
   345f:2130) on the GTS 250 through a DVI-to-HDMI cable, attached when
