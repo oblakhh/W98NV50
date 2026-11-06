@@ -216,10 +216,10 @@ static void duty_set(struct nv50_core *c, const struct nv50_therm *t, u32 percen
 {
     u32 duty = (t->divs * percent + 99u) / 100u;
     if (t->invert) duty = t->divs - duty;
-    NV_SRC("subdev/therm/nv50.c:89 nv50_fan_pwm_set");
+    NV_SRC("subdev/therm/nv50.c:90 nv50_fan_pwm_set");
     nv_wr32(c, PWM_DIVS(t->pwm), t->divs);
     nv_wr32(c, PWM_DUTY(t->pwm), duty | 0x80000000u);
-    NV_SRC("subdev/therm/nv50.c:59 nv50_fan_pwm_ctrl");
+    NV_SRC("subdev/therm/nv50.c:61 nv50_fan_pwm_ctrl");
     nv_mask(c, t->ctrl, 0x00010001u << t->bit, 1u << t->bit);
 }
 
