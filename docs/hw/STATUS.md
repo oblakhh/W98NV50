@@ -1239,6 +1239,24 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-06, **garbled output with the host's iGPU as primary display;
+  clean with the GTS 250 as primary.** After a cold boot the card's
+  output was a garbled dither pattern from the VM's POST on, on the
+  capture card and on the monitor (DVI-VGA and DVI direct); the capture
+  card works with a MacBook. With the host BIOS set to "Init Display
+  First: PEG" the host's own POST and BIOS screens are clean on the card,
+  and the VM's output is a picture again (owner, watching the capture
+  card). Not explained yet; the setting matches the target machine (the
+  card as the only display). The 2026-11-04 entry below (18 VBE modes)
+  was taken in the garbled setup.
+- 2026-11-06, **the capture card decodes the card's DVI RGB as YCbCr**
+  (MacroSilicon MS2130 on DVI-I port 1 through a DVI-to-HDMI cable): the
+  card's black arrives as RGB (0, 133, 0), which is YCbCr (0, 0, 0)
+  converted. DVI carries no AVI InfoFrame, and the card has no colour
+  space control (v4l2: brightness, contrast, saturation, hue only). The
+  JPEG planes are the original channels: Y = G, Cb = B, Cr = R (R and B
+  at half horizontal resolution, 4:2:2); black comes out (1, 0, 1) that
+  way. Channel order still to confirm on a coloured picture.
 - 2026-11-04, **a DVI-to-HDMI capture card shrinks the VBIOS's mode list.**
   With a MacroSilicon MS2130 USB capture card ("C1-1 USB3 Video",
   345f:2130) on the GTS 250 through a DVI-to-HDMI cable, attached when
