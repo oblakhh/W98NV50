@@ -5,7 +5,8 @@ answered on the real card.
 
 - [x] Which VBE modes does the GTS 250 BIOS list (320x240, 512x384, 8 bpp)? → answered 2026-11-01 (STATUS.md): 320x240 yes at 8/16/32 bpp (0x134-0x136), 512x384 no, 8 bpp yes (paletted 320x200 up to 1600x1200); no 15 bpp or 24 bpp modes
 - [ ] Do VGA DAC writes (0x3C8/0x3C9) change the LUT in VBE direct-colour modes?
-- [ ] Boot clocks and fan duty left by the VBIOS; temperature under 3D load without driver fan control (`nvbios` perf table, `nva` PDAEMON/therm registers)
+- [x] Fan duty left by the VBIOS; temperature under 3D load → answered 2026-11-06 (STATUS.md): 73 % on GPIO 4's PWM, 41-48 C under 3DMark2000 at 73 % and at 27 %; the driver now runs the VBIOS's linear fan mode (core/therm.c)
+- [ ] Boot clocks left by the VBIOS (`nvbios` perf table, `nva` PDAEMON registers)
 - [ ] NV50_2D colour key: do `COLOR_KEY_ENABLE/FORMAT/COLOR_KEY` match DirectDraw source keying? Destination keying?
 - [ ] Can the NV50 display overlay layer scale YUV for DirectDraw overlays?
 - [x] Exact `rsvd_head` / `rsvd_tail` the VBIOS reserves → nouveau does not read them from the card; ram/ramnv50.c:546-547 hardcodes 256 KiB / 1 MiB, the same as ours (STATUS.md 2026-11-01)

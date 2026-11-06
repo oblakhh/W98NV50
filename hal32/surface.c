@@ -319,9 +319,15 @@ DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d)
 static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = d->lpDDSurface->lpGbl;
-    SURFREC *r = surf_of(g);
+    SURFREC *r;
     DWORD caps = d->lpDDSurface->ddsCaps.dwCaps;
     d3d_surface_destroyed(d->lpDDSurface);
+    /* not one of ours: surf_of's address match would take a primary
+     * DirectDraw made itself (another process's windowed one) for the live
+     * flip chain's front and free the chain (review 2026-11-06); so ask
+     * surf_of only for our surfaces and flip chain members */
+    if (!g->dwReserved1 && !(caps & DDSCAPS_FLIP)) return DDHAL_DRIVER_NOTHANDLED;
+    r = surf_of(g);
     if (caps & DDSCAPS_FLIP)
         hal_log("DestroySurface: flip chain member at %lx, caps %08lx, %s", (DWORD)g->fpVidMem, caps,
                 r ? "ours" : "already freed with its chain");

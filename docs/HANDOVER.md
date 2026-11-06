@@ -10,7 +10,7 @@ exists, what has never touched the card, and what to do in which order.
 statement in the code and docs is "from source, unverified on hardware"
 until a line in `docs/hw/STATUS.md` says otherwise.
 
-## 0. Current state (2026-11-03, update this first)
+## 0. Current state (2026-11-06, update this first)
 
 Phases 0 to 4 passed (`docs/hw/STATUS.md`; phase 4 signed off
 2026-11-03). Phase 5 (Direct3D, fixed function): D0-D6 done, the gate
@@ -23,7 +23,9 @@ merged, not pushed).
   textures (all 12 formats incl. DXT1-5, V8U8, X8L8V8U8, cube maps,
   managed textures, TEXBLT), D4 hardware T&L and user clip planes, each
   checked by `tools/win98/d3dtest` against the RGB device, the HAL device
-  with software T&L or CPU-exact expectations (0 failures). D5: all 27
+  with software T&L or CPU-exact expectations (125 checks, 0 failures,
+  since 2026-11-06 including every advertised Z/alpha function, blend
+  factor and stencil op, DXT2/DXT4 and Z24X8). D5: all 27
   DX7 SDK Direct3D samples and the five tutorials run
   (`tests/sdk/README.md`); BumpEarth's device rebuild and the Enumerate
   tutorial's T&L choice fail by the programs' own bugs. D6: 3DMark2000's
@@ -35,6 +37,20 @@ merged, not pushed).
   `tools/vm/fbdump.py` reads a surface's exact pixels out of the guest.
   Not done: colour keys in D3D, LASTPIXEL for lines, vertex blending,
   the Linux hw-test of clip distances (VM off), D7 (DX8/9 DDI).
+  - Since the gate runs (2026-11-04 to 11-06, STATUS.md): 3DMark's monks'
+    vertex spikes (VERTEX_ARRAY_FLUSH after writing the vertex ring) and a
+    surface handle table that overflowed during the benchmark (entries
+    freed with their top surface and on DestroySurface) are fixed, so the
+    gate run's 4306 is superseded by 4318-4320 (three runs). Three review agents
+    read the HAL, the VxD and the rules; their fixes are in, the rest is
+    in OPENPOINTS.md. Fan control (core/therm.c, the VBIOS's linear fan
+    mode) runs in the VxD: 27 % and 48 C under 3DMark2000.
+  - Environment: the host BIOS is set to "Init Display First: PEG"; a USB
+    capture card on DVI gives a picture (`tools/vm/capshot.py`, colours
+    swapped back), but the VBIOS's output choice for it varies from boot
+    to boot; `tools/vm/fbdump.py 0x80038000 W H PITCH BPP` reads the
+    screen exactly from VRAM. Windows fell back to the INF's vga.drv after
+    a failed start once (Display Properties brings nv50.drv back).
 
 - **Phase 4** (signed off 2026-11-03): the shader compiler's programs run
   on the GTS 250 from Linux (`shader/tests/gpu`, `build/shader-gpu`, a
@@ -75,10 +91,12 @@ merged, not pushed).
     process-id reuse, and flips counted done before the display took them.
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
-- **Next:** the owner's sign-off of the phase 5 gate (3DMark2000 v1.1
-  is installed in the guest, `C:\Program Files\MadOnion.com\3DMark2000`;
-  default benchmark 4306, vsync-capped); then D7, the DX8/DX9 DDI path,
-  and phase 6 once the gate is recorded.
+- **Next** (order agreed with the owner 2026-11-06): the owner's sign-off
+  of the phase 5 gate (3DMark2000 v1.1 is installed in the guest,
+  `C:\Program Files\MadOnion.com\3DMark2000`; vsync-capped); then D7, the
+  DX8/DX9 DDI path; then native modesetting with flat-panel scaling
+  (keep proportions by default) and a driver tab in Display Properties;
+  then phase 6. Everything open: `OPENPOINTS.md`.
   Still open from earlier phases: the windowed DOS box shows stale text
   after full screen (no mini-VDD functions registered with VDD); native
   modesetting (1920x1200, hardware cursor) is the parallel track;

@@ -231,16 +231,26 @@ static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
  * whatever they brought in. */
 void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
-    DWORD i, j;
+    DWORD i, j, k;
     for (i = 0; i < MAX_HANDLES; i++) {
         if (!handles[i].handle || handles[i].lcl != s) continue;
         {
-            DWORD h = handles[i].handle;
+            /* a flip chain goes as a whole (surface.c chain_free) whichever
+             * member DestroySurface names: drop the family from its top */
+            DWORD h = handles[i].flip && handles[i].root ? handles[i].root : handles[i].handle;
             LPDDRAWI_DIRECTDRAW_LCL dl = handles[i].ddlcl;
             ZeroMemory(&handles[i], sizeof handles[i]);
             for (j = 0; j < MAX_HANDLES; j++)
-                if (handles[j].root == h && handles[j].ddlcl == dl) ZeroMemory(&handles[j], sizeof handles[j]);
+                if ((handles[j].root == h || handles[j].handle == h) && handles[j].ddlcl == dl)
+                    ZeroMemory(&handles[j], sizeof handles[j]);
         }
+    }
+    /* contexts must not keep the local: a later draw would read freed memory */
+    for (i = 0; i < MAX_CTX; i++) {
+        if (ctxs[i].rt == s) ctxs[i].rt = NULL;
+        if (ctxs[i].z == s) ctxs[i].z = NULL;
+        for (k = 0; k < FF_MAX_STAGES; k++)
+            if (ctxs[i].tex_lcl[k] == s) ctxs[i].tex_lcl[k] = NULL;
     }
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
 }
@@ -310,7 +320,8 @@ static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d)
     }
     if (!s->lpGbl->fpVidMem) {          /* the handle goes away */
         D3D_LOG("CreateSurfaceEx: handle %lu released", s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0);
-        if (s->lpSurfMore) forget(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle);
+        if (s->lpSurfMore && s->lpSurfMore->dwSurfaceHandle)        /* 0 would match every top entry */
+            forget(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle);
     } else {
         if (s->lpSurfMore && entry(d->lpDDLcl, s->lpSurfMore->dwSurfaceHandle) == MAX_HANDLES)
             D3D_LOG("CreateSurfaceEx: handle %lu for dd local %08lx", s->lpSurfMore->dwSurfaceHandle, (DWORD)d->lpDDLcl);

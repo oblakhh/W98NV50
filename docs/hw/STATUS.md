@@ -5,7 +5,7 @@ criterion in DESIGN.md is met and the evidence is linked here.
 
 | Date | Phase | Gate | Evidence | Passed by |
 | --- | --- | --- | --- | --- |
-| 2026-11-03 | 5 | The DX7 SDK Direct3D samples and 3DMark2000 run on the card | nv50hal.dll (DP2 DDI, fixed function through the shader compiler) with nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: all 27 DX7.0a SDK Direct3D samples and the five tutorials run right, photographed (tests/sdk/README.md; BumpEarth's device rebuild and the Enumerate tutorial's T&L choice fail by the programs' own bugs, entries below); 3DMark2000 v1.1 default benchmark (1024x768x16, hardware T&L, triple buffering, 20 tests) completes, every scene photographed right, 4306 3DMarks, capped by the 60 Hz vertical blank (tests/games.md); d3dtest 0 failures, ddtest 0 failures | awaiting the owner's sign-off |
+| 2026-11-03 | 5 | The DX7 SDK Direct3D samples and 3DMark2000 run on the card | nv50hal.dll (DP2 DDI, fixed function through the shader compiler) with nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: all 27 DX7.0a SDK Direct3D samples and the five tutorials run right, photographed (tests/sdk/README.md; BumpEarth's device rebuild and the Enumerate tutorial's T&L choice fail by the programs' own bugs, entries below); 3DMark2000 v1.1 default benchmark (1024x768x16, hardware T&L, triple buffering, 20 tests) completes, every scene photographed right, 4306 3DMarks, capped by the 60 Hz vertical blank (tests/games.md); d3dtest 0 failures, ddtest 0 failures. Since then (entries of 2026-11-04 to 11-06): the monks' vertex spikes in Adventure and a handle-table overflow during the benchmark were found and fixed, and the review fixes are in; rerun 2026-11-06 with all of them: 3DMark2000 completes at 4320 (fan control on), d3dtest 125 checks 0 failures (now every advertised Z/alpha function, blend factor, stencil op, DXT2/4, Z24X8), ddtest 0 failures at 1024x768x32 (H0/H1 fail on a 16-bit desktop, open), EnvCube right. MFCTex's preset effects not driven (tests/sdk/README.md) | awaiting the owner's sign-off |
 | 2026-11-03 | 4 | All tests match the CPU interpreter (sm1 compiler, run on the GTS 250) | `make hw-test` (22 s, card on vfio-pci): `build/shader-gpu fixtures` 160 of 160 fixture programs match the interpreter bit for bit; `ff` 8110 checks, 0 failures (3394 vertex/pixel program runs, 1103 linked VP -> FP chains); `nv50` 3027 runs of test_nv50's direct-IR and random programs plus 24 linked vs_1_1 -> ps_1_4 draws at w = 1, 2, 0.5, 0 failures, also with the registers poisoned. Every difference from the interpreter is one the simulator reproduces in the card's mode (measured filter weights, MUL_ZERO_WINS). The simulator's assumptions measured (`assume`), hardware rules found and handled: texture results waited for only through the first register, write masks, filter weights, cube faces, coordinate wrap and NaN (entries below of 2026-11-03; shader/tests/gpu/README.md) | the owner |
 | 2026-11-02 | 3 | SDK samples and a DirectDraw game run | nv50hal.dll with nv50.drv + nv50core.vxd (API 3) on the GTS 250 in the Win98 SE VM: the DX7.0a SDK DirectDraw samples DDEx1-DDEx5, Donuts, Stretch (plus Wormhole, FSWindow; DDOverlay reports no overlays) and Dink Smallwood 1.08 run right, photographed (tests/sdk/README.md, tests/games.md, entries below of 2026-11-02); `ddtest` 171 checks, 0 failures; flips paced by the display (59.8 a second by the host's clock). Owner tried the samples and the game himself. Open, outside the criterion: overlays not offered; the windowed DOS box issue from phase 2 | the owner |
 | 2026-11-02 | 2 | Stable accelerated desktop, all modes | nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: `gdibench matrix` 15 modes (640x480..1600x1200 at 8/16/32 bpp), 0 pixels different from the DIB engine; `gdibench soak 60` with the mouse moving, 2.9 million operations, 59 checks, 5 live mode switches, nothing on COM1; DOS box round trips, guest restarts, shutdown; owner tried it with his own keyboard and mouse (entries below, 2026-11-02). Open, outside the criterion: the windowed DOS box shows stale text after full screen (no mini-VDD functions yet); modes stop at 1600x1200 because the VBIOS lists nothing larger (native modesetting track) | the owner |
@@ -1273,6 +1273,35 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   "keep this setting?" with Y through QEMU's sendkey reverted it twice;
   "restart with the new settings" kept it. FallbackMode did not trigger
   (640x480x16 was offered).
+- 2026-11-06, **fan control: the driver runs the VBIOS's linear fan
+  mode.** The VBIOS (decoded with envytools' nvbios, then parsed by
+  core/therm.c through PROM) puts the fan PWM on GPIO 4 (PWM 0, not
+  inverted, func 0x09 with param set), PWM frequency 2500 Hz, duty
+  27-100 %, linear from 60 C to 90 C, bump period 500 ms, slow-down
+  2500 ms, critical 105 C. It left the PWM at period 4155, duty 3033
+  (73 %; read with QEMU `xp` on BAR0 0xe114/0xe118, 0xe100 = 0x5910);
+  nouveau's formula gives a period of 4166 for this card (0x410c = 2,
+  0xc040 bit 23 set), the driver keeps the VBIOS's. The sensor (0x20400
+  after fuse 0x1a8 = 1) read 41-44 C idle at 73 % and 41-42 C under
+  3DMark2000 at 73 %. With nv50core.vxd driving it (500 ms ticks): 72 % to
+  27 % in 40 s at 43 C, then a full 3DMark2000 run at 27 % peaked at
+  48 C, below the 60 C where the curve starts (serial.log "therm:" lines,
+  QEMU `xp` every 20 s). No nouveau MMIO dump covers these registers yet
+  (rule 5): the writes follow nouveau's code (therm/nv50.c, fanpwm.c) and
+  the VBIOS's own register values. A failed timer re-arm or an unload
+  leaves the fan at max duty.
+- 2026-11-06, **review fixes, verified on the card.** Three review agents
+  read the HAL, the VxD/core and the rules. Fixed: the shared-line IRQ
+  handler kept claiming interrupts after the core gave up on an
+  unhandled source; that source was logged on every polled wait; BO_FREE
+  from a client could free a channel's own buffers; client fence waits
+  were uncapped (now 10 s); DestroySurface could take another process's
+  windowed primary for the flip chain's front; SETRENDERTARGET booked the
+  draws before it to the new target; contexts kept destroyed surface
+  locals. d3dtest now covers every advertised Z/alpha function, blend
+  factor and stencil op, DXT2/DXT4 and Z24X8: 125 checks, 0 failures at
+  1024x768x32; ddtest 0 failures (analog output this boot); EnvCube
+  right.
 - 2026-11-06, **3DMark2000 overflowed the HAL's surface handle table**
   ("CreateSurfaceEx: handle table full" 698 times from halfway through
   the benchmark; the Monday gate runs had the same table, so textures

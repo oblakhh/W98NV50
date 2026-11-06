@@ -1,7 +1,7 @@
 # Open points
 
 Everything known to be open after phases 0 to 5, in one place (state of
-2026-11-03, branch `p0-hw-bringup`). Each item names where its evidence
+2026-11-06, branch `p0-hw-bringup`). Each item names where its evidence
 lives. When an item is closed, record the finding where the item says
 (usually `docs/hw/STATUS.md`) and delete it here; new open points go
 into the section of the phase they belong to.
@@ -87,10 +87,21 @@ waits for the owner.
   a stale surface local; STATUS.md D5). MinGW C has no `__try`; consider
   validating pointers before use or a small SEH frame in assembly around
   the callback bodies.
-- **The handle table keeps entries of attached surfaces** whose release
-  the runtime never announces (it announces the top surface only). Only
-  flip-chain entries are dereferenced now (`d3d_surface`), but the table
-  only shrinks when a handle number is reused.
+- **Left from the 2026-11-06 reviews** (all checked against the code,
+  none seen on the card yet):
+  - nv50hal.dll's six 3D buffers (incl. the 16 MB vertex ring) leak when
+    the DLL unloads with processes still counted as attached (a process
+    killed without DLL_PROCESS_DETACH); `hal32/nv50hal.c` `attached`.
+  - `vid_used` counts only surface BOs, not texture copies, render-target
+    shadows or the 3D buffers: GetAvailDriverMemory over-reports free
+    VRAM (allocation still fails cleanly).
+  - A mip level or cube face set as a texture on its own draws untextured
+    without a log line (`hal32/d3d/texture.c` tex_slot).
+  - The VxD's PM API maps a caller's selector base without checking its
+    limit against the request size (`vxd/main.c` far_to_linear).
+  - `nv50_core_init`, run lists and channel drains hold interrupts off for
+    long stretches (up to 10-20 s on a failing channel); the fan timer
+    cannot tick meanwhile.
 - **Buffer objects of a process that dies without DirectDraw's cleanup
   are not reclaimed** (the VxD records owner 0; `hal32/README.md`,
   `vxd/ioctl.c`).
@@ -109,6 +120,15 @@ waits for the owner.
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
+- **Caps without a test of their own** (rule 1 covers shader versions,
+  texture formats and multisample types; these are the rest, from the
+  2026-11-06 review): the legacy texture-blend caps (DECAL, MODULATE,
+  ... in dwTextureBlendCaps; no code handles TEXTUREMAPBLEND, which the
+  DX7 interface does not use), 4096x4096 textures and MaxTextureRepeat
+  8192, D3DPRASTERCAPS_DITHER (only ever turned off), READSCANLINE on a
+  digital output (counts the panel's lines, STATUS.md). Test them or drop
+  the caps before games depend on them.
+- **ddtest's H0/H1 on a 16-bit desktop** (see section 4).
 - **MFCTex's preset texture-stage effects** (the combo box was not driven;
   the sample validates and draws).
 - **Golden images**: `tests/sdk/README.md` plans comparisons against
@@ -203,17 +223,12 @@ waits for the owner.
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma
   (`docs/hw/questions.md`, DESIGN.md).
-- **Fan control (owner's request, 2026-11-03: the fans run at full speed
-  all the time).** No phase owns it; DESIGN.md's risk table says "watch
-  temperatures, port nouveau's fan and clock code only if needed". Plan
-  (Friday, before D7): read the temperature (G92 uses nouveau's g84
-  therm: raw sensor at 0x20400) on Linux and in the VxD log, idle and
-  under 3DMark2000; then port the PWM fan control (nouveau
-  `therm/nv50.c` PWM registers, the fan's GPIO line and the fan/trip
-  tables from the VBIOS, `therm/fanpwm.c`, `temp.c`) into core/, driven
-  by a VxD timer, checked against nouveau's register dumps first
-  (CLAUDE.md rule 5). Boot clocks stay as the VBIOS leaves them
-  (`docs/hw/questions.md`).
+- **Fan control: done 2026-11-06** (core/therm.c, STATUS.md). Open: a
+  nouveau MMIO dump with nouveau driving the fan (0xe100, 0xe114/0xe118,
+  0x88050) to diff against (rule 5; VM off, card on nouveau); the
+  temperature and duty are only in the VxD's serial log (no ioctl yet;
+  the settings tab could show them); trip-point VBIOS tables are not
+  driven (left as the VBIOS set them).
 - **Display connector / EDID**: the monitor (analog, through a
   DVI-I-to-VGA adapter) gets no EDID through nouveau ("DDC responded, but
   no EDID") while Windows reads it through the VBIOS (VBE/DDC): the

@@ -243,6 +243,7 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         const D3DHAL_DP2SETRENDERTARGET *r = (const D3DHAL_DP2SETRENDERTARGET *)p + (c->wStateCount - 1);
         LPDDRAWI_DDRAWSURFACE_LCL rt, z;
         if (!c->wStateCount) break;
+        d3d_draw_flush(ctx);            /* draws before the switch are the old target's (fences, shadow) */
         rt = d3d_surface(ctx->ddlcl, r->hRenderTarget);
         z = r->hZBuffer ? d3d_surface(ctx->ddlcl, r->hZBuffer) : NULL;
         if (rt) {
