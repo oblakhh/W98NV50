@@ -8,19 +8,17 @@ if they disagree with code, the code is wrong until a human says otherwise.
 
 ## Current phase
 
-**Phase 6: vertex shaders 1.1, pixel shaders 1.1-1.4** (the full DX8.1
-feature level, where Direct3D ends; no sm 2/3). Plan: `docs/phase6-plan.md`
-(steps P0-P7). Phase 5 (Direct3D fixed function, `hal32/d3d/`) passed
-2026-11-07 (owner's sign-off, `docs/hw/STATUS.md`), and D7, its DX8
-runtime path, is done for DX8 applications (OPENPOINTS.md §2). After
-phase 6, in the order set by the owner 2026-11-07 (DESIGN.md "Scope
-decision"): native modesetting with scaling and clone mode, the driver
-tab, stabilisation, OpenGL (OPENPOINTS.md §6).
-Phase 4 passed 2026-11-03 (`docs/hw/STATUS.md`): every shader test runs on
-the GTS 250 and matches the CPU interpreter (`make hw-test`, card on
-vfio-pci, VM off). Start from HANDOVER.md §0 and the Direct3D part of
-DESIGN.md. Native modesetting (1920x1200, hardware cursor, gamma) stays
-the parallel Linux-side track.
+**Native modesetting** (with flat-panel scaling and clone mode), in the
+order the owner set 2026-11-07 (DESIGN.md "Scope decision"): then the
+driver tab in Display Properties, stabilisation, OpenGL (OPENPOINTS.md
+§6). Plan: `docs/modeset-plan.md` (once committed); the track's code
+lives in `core/disp/`, developed on Linux through VFIO (`nv50tool`,
+output on the capture card, `tools/vm/capshot.py`) and folded into the
+VxD. Phase 6 (vs 1.1, ps 1.1-1.4: the full DX8.1 level, where Direct3D
+ends) passed 2026-11-07 (owner's go-ahead, `docs/hw/STATUS.md`);
+`docs/phase6-plan.md` keeps its leftovers. Phase 5 passed 2026-11-07,
+phase 4 on 2026-11-03 (`make hw-test`, card on vfio-pci, VM off; run it
+only on a card nothing has used since the host booted, SETUP.md).
 
 Phase gates and exit criteria are in the "Phased plan" section of DESIGN.md.
 Do not start a phase's work before the previous gate is recorded as passed in

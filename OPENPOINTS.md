@@ -155,17 +155,15 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
-- **Phase 6 in the HAL (2026-11-07, 5d01248)**: application shaders
-  run (3DMark2001 complete, STATUS.md), but still open: d3d8test shader
-  scenes behind the vs 1.1 / ps 1.4 caps (rule 1; being written), fog
-  behind a pixel shader and table fog behind a vertex shader (section
-  3), user clip planes with a vertex shader (ignored today), point size
-  from a vertex shader (MaxPointSize 1), A8R8G8B8 render-target and
-  Q8W8V8U8/V16U16 scenes in d3d8test, the shader token arena (2 MB,
-  1024 entries) and program cache (160) under a game that creates
-  hundreds of shaders, DX9 applications' shaders (phase6-plan P6), the
-  owner's look at Nature, Pixel Shader, Advanced Pixel Shader and
-  VolumeFog on the monitor.
+- **Phase 6 leftovers** (gate passed 2026-11-07; d3d8test 195/0, fog and
+  clip epilogues in, STATUS.md): the confirming `make hw-test` of the
+  10_epilogue fixtures with the runner fix (65b00dc) on a fresh card;
+  UT2003 demo on hardware vertex shaders (owner); point size from a
+  vertex shader (MaxPointSize 1); the shader token arena (2 MB, 1024
+  entries) and program cache (160) under games that create hundreds of
+  shaders; DX9 applications' shaders on the DX8-level device (phase6-plan
+  P6); 3DMark2001 watched on a monitor once the capture card shows our
+  output (native modesetting).
 - **Caps without a test of their own** (rule 1 covers shader versions,
   texture formats and multisample types; these are the rest, from the
   2026-11-06 review): the legacy texture-blend caps (DECAL, MODULATE,

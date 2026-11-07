@@ -12,14 +12,16 @@ until a line in `docs/hw/STATUS.md` says otherwise.
 
 ## 0. Current state (2026-11-07, update this first)
 
-Phases 0 to 5 passed (`docs/hw/STATUS.md`; phase 5 signed off by the
-owner 2026-11-07 after watching 3DMark2000 on the analog monitor and
-playing Unreal Tournament; Deus Ex hangs loading a save, OPENPOINTS §2).
+Phases 0 to 6 passed (`docs/hw/STATUS.md`; phase 5 signed off by the
+owner 2026-11-07 after watching 3DMark2000 and playing Unreal
+Tournament; phase 6 the same night on his go-ahead after 3DMark2001's
+Nature frames: all 17 tests on the card, 6585 3DMarks, d3d8test 195/0).
 Next, in the order the owner set on 2026-11-07 (DESIGN.md "Scope
-decision"): D7 (the DX8 DDI path; done for DX8 applications the same
-day, OPENPOINTS §2), phase 6 (vs 1.1, ps 1.1-1.4; plan in
-docs/phase6-plan.md), then native modesetting with scaling and clone
-mode, the driver tab, stabilisation, OpenGL. The VM now has
+decision"): native modesetting with scaling and clone mode (plan:
+docs/modeset-plan.md), the driver tab, stabilisation, OpenGL. The
+capture card is now the card's only display (owner, 2026-11-07):
+capshot.py sees BIOS, menus and safe mode; under nv50.drv the VBIOS
+lights only the DAC, so no picture there until native modesetting. The VM now has
 a games disk (E:), QEMU's Sound Blaster 16 and the host's keyboard and
 mouse (both Shift keys switch; SETUP.md §4). All of it is on the `p0-hw-bringup` branch (not
 merged, not pushed).

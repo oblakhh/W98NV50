@@ -1239,6 +1239,60 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-07 (late), **Phase 6 gate passed: the owner's go-ahead** ("Go
+  ahead", after the 3DMark2001 Nature frames read out of VRAM; the owner
+  could not watch on a monitor, the capture card being the only display
+  and dark under the VBIOS's output choice). Exit criterion (DESIGN.md
+  phased plan): 3DMark2001 SE and most of the game list.
+  - 3DMark2001 SE: all 17 tests on the card, 6585 3DMarks (entries
+    below); Nature's lake right after the TEXBLT and fog fixes.
+  - Shader conformance behind the caps (CLAUDE.md rule 1): d3d8test 195
+    checks, 0 failures (vs 1.1, ps 1.1-1.4, fog after ps, state blocks);
+    the compiler's fixtures on the card (`make hw-test`, phase 4 suites
+    all match; the new epilogue fixtures' runner fix to be confirmed on
+    the next fresh card).
+  - Games: Max Payne 2 with its pixel and vertex shaders (menus, comic
+    intro, cutscene blur, hospital gameplay), Max Payne, UT2003 demo
+    (owner-played before the vertex-shader caps; to recheck with
+    hardware vertex processing), DX8.1 SDK: 35 of 36 Direct3D samples on
+    the HAL (VolumeTexture and RTPatch use features not advertised).
+  - Left open (OPENPOINTS §2): the hw-test confirmation, DX9
+    applications' shaders (phase6-plan P6), UT2003 on hardware vertex
+    shaders, point size from a vertex shader, the shader arena and
+    program cache under shader-heavy games.
+- 2026-11-07 (late), **Phase 6: d3d8test with shader scenes, 195 checks,
+  0 failures; Nature's lake right.**
+  - d3d8test (scenes by a Fable agent, tokens assembled at build time from
+    tools/win98/d3d8test/shaders.asm): vs 1.1 (m4x4, a0.x, SKIP/UBYTE4/
+    SHORT2/D3DCOLOR inputs, D3DVSD_CONST, oD0 saturation, oFog, handle
+    reuse), ps 1.1-1.4 (modifiers, co-issue, cnd, lrp, texbem, texreg2ar,
+    texm3x2tex, texm3x3tex into a cube, texkill, texcrd/texld/_x8/phase,
+    texdepth, projected tex, Q8W8V8U8 signed), fog after ps 1.1 (table and
+    vertex, Wine fog_with_shader_test), state blocks with shaders and
+    their constants; shader caps checks.
+  - Its first run found three driver bugs, fixed: TEXBLT copied
+    Q8W8V8U8/V16U16 as DXT blocks (only the first texel row arrived; the
+    lake's normal map goes this way); XYZRHW with COUNT3 | PROJECTED was
+    not divided (the FF VS now puts the last coordinate into w for
+    pre-transformed vertices too); fog behind a pixel shader (compiler
+    epilogue, a Fable agent's work: shader/frontend/fog.c, fragment
+    position input).
+  - 3DMark2001 Nature again (fbdump every 3 s): the lake is rippled water
+    reflecting the shore and the trees, 60 fps
+    (~/win98/evidence/2026-11-07-p6/nature-after-fixes/).
+  - `make hw-test` on a fresh card (host rebooted): every older suite
+    matches; the new 10_epilogue fixtures: 4 skipped (fragment 1/w != 1,
+    the runner draws at w = 1), 1 failed at negative z (the runner's
+    triangle was depth-clipped; fixture moved), 3 clip-plane cases failed
+    through a runner bug (it read the VP outputs without the clip
+    distances' result-map entries; the card follows Mesa's layout:
+    SEMANTIC_CLIP n takes map entries 4..4+n-1, FP inputs from OFFSET).
+    Fixed in 65b00dc; to be confirmed on the next fresh card.
+  - Capture card as the card's only display (owner's rewiring): BIOS
+    screens, the Windows startup menu and safe mode are visible
+    (capshot.py); with nv50.drv running the VBIOS lit only the DAC both
+    boots (27 modes in 7552 KB, the 2026-11-06 pattern), no picture on
+    the capture card until native modesetting.
 - 2026-11-07, **Phase 6: application shaders in the HAL; 3DMark2001 SE
   runs every test.** Commits 5d01248, 0306e3a. The caps advertise vs 1.1
   (256 constants) and ps 1.4 (range 8); the HAL compiles the
