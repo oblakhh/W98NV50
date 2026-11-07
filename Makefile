@@ -23,14 +23,14 @@ CFLAGS  += -std=c99 -Wall -Wextra -Wpedantic -Wno-unused-parameter \
 INC     := -Icore/include -Icore -Ipushbuf -Ishader/include -Ishader
 
 # ---------------------------------------------------------------- core
-CORE_SRC := $(wildcard core/*.c) core/os/linux_vfio.c
+CORE_SRC := $(wildcard core/*.c core/bios/*.c core/disp/*.c) core/os/linux_vfio.c
 CORE_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(CORE_SRC))
 CORE_LIB := $(BUILD)/libnv50core.a
 
 # The core again with NV50_OS_MMIO_FUNCS (core/os/os.h): register access
 # through extern functions, for the unit-test fake (core/tests/fake_os.c)
 # and the simgpu OS layer (core/os/sim_os.c). No OS layer in this library.
-MMIO_OBJ := $(patsubst core/%.c,$(BUILD)/mmio/core/%.o,$(wildcard core/*.c))
+MMIO_OBJ := $(patsubst core/%.c,$(BUILD)/mmio/core/%.o,$(wildcard core/*.c core/bios/*.c core/disp/*.c))
 MMIO_LIB := $(BUILD)/libnv50core_mmio.a
 FAKE_OS  := $(BUILD)/mmio/core/tests/fake_os.o
 # build/libnv50core_sim.a = the same objects + sim_os.o, once tools/simgpu exists

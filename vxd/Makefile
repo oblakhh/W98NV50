@@ -17,11 +17,17 @@ CFLAGS := -q -wx -we -wcd=303 -fr -s -zl -zls -mf -fpi87 -ei -6s -fp6 -oeatxhn -
 INC    := -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I.
 
 CORE   := bar bo fence fifo gr gr_ctxprog instmem intr mmu mode_vbe owner therm vram
+# core/bios (VBIOS tables and init-script interpreter, M0) and core/disp
+BIOS   := tables init devinit
+DISP   := i2c
 # main.obj first: the DDB is the first thing in the data object
 OBJS   := $(OUT)/main.obj $(OUT)/ioctl.obj $(OUT)/vmm9x.obj $(OUT)/win9x_vxd.obj \
-          $(addprefix $(OUT)/core_,$(addsuffix .obj,$(CORE)))
+          $(addprefix $(OUT)/core_,$(addsuffix .obj,$(CORE))) \
+          $(addprefix $(OUT)/bios_,$(addsuffix .obj,$(BIOS))) \
+          $(addprefix $(OUT)/disp_,$(addsuffix .obj,$(DISP)))
 HDRS   := vmm9x.h vxd.h $(wildcard $(ROOT)/core/include/nv50core/*.h) $(ROOT)/core/os/os.h \
-          $(wildcard $(ROOT)/core/hw/*.h) $(wildcard $(ROOT)/core/*.h)
+          $(wildcard $(ROOT)/core/hw/*.h) $(wildcard $(ROOT)/core/*.h) \
+          $(wildcard $(ROOT)/core/bios/*.h) $(wildcard $(ROOT)/core/disp/*.h)
 
 all: $(OUT)/nv50core.vxd
 
@@ -32,6 +38,12 @@ $(OUT)/win9x_vxd.obj: $(ROOT)/core/os/win9x_vxd.c $(HDRS)
 	@mkdir -p $(OUT)
 	$(WENV) wcc386 $(CFLAGS) $(INC) -fo=$@ $<
 $(OUT)/core_%.obj: $(ROOT)/core/%.c $(HDRS)
+	@mkdir -p $(OUT)
+	$(WENV) wcc386 $(CFLAGS) $(INC) -fo=$@ $<
+$(OUT)/bios_%.obj: $(ROOT)/core/bios/%.c $(HDRS)
+	@mkdir -p $(OUT)
+	$(WENV) wcc386 $(CFLAGS) $(INC) -fo=$@ $<
+$(OUT)/disp_%.obj: $(ROOT)/core/disp/%.c $(HDRS)
 	@mkdir -p $(OUT)
 	$(WENV) wcc386 $(CFLAGS) $(INC) -fo=$@ $<
 
