@@ -8,6 +8,14 @@
                                                '\\n' = Enter)
     vmctl.py [--sock PATH] hmp COMMAND...      any monitor command, prints the reply
     vmctl.py [--sock PATH] wait-quit [SECS]    wait until QEMU has exited (socket gone)
+    vmctl.py [--sock PATH] click X Y [move]    left click at screen pixel (X, Y) with the
+                                               PS/2 mouse ("move": only move there)
+
+click: QEMU's mouse_move is relative, so the pointer is first pushed into
+the top-left corner and then moved in steps of 5 mickeys, below Windows'
+acceleration threshold (1:1). Needs the PS/2 mouse active: `hmp "mouse_set 2"`
+once per VM start (SETUP.md). Exact at 1024x768 (3DMark2001's dialogs,
+2026-11-07); in a game the pointer follows the game's own scaling.
 
 The socket is the one run-win98.sh and the install command create
 (vm.conf MON, default ~/win98/mon.sock). A screendump only shows something
@@ -104,6 +112,23 @@ def main(argv):
         for ch in " ".join(args).encode().decode("unicode_escape"):
             m.cmd(f"sendkey {keyname(ch)}")
             time.sleep(0.08)
+        return 0
+    if op == "click":
+        x, y = int(args[0]), int(args[1])
+        for _ in range(60):
+            m.cmd("mouse_move -40 -40")
+            time.sleep(0.01)
+        cx = cy = 0
+        while cx < x or cy < y:
+            dx, dy = min(5, x - cx), min(5, y - cy)
+            m.cmd(f"mouse_move {dx} {dy}")
+            time.sleep(0.02)            # one PS/2 packet at a time: merged ones are accelerated
+            cx += dx
+            cy += dy
+        if args[2:3] != ["move"]:
+            m.cmd("mouse_button 1")
+            time.sleep(0.1)
+            m.cmd("mouse_button 0")
         return 0
     if op == "hmp":
         try:
