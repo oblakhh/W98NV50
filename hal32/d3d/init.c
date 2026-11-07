@@ -207,7 +207,7 @@ static void caps8(D3DCAPS8 *c)
      * for strides up to 21 bytes, bigger ones are refused with a log line */
     c->MaxPrimitiveCount = 0xFFFF;
     c->MaxVertexIndex = 0xFFFFF;        /* > 0xFFFF: 32-bit indices (d3d8test draws index 70000) */
-    c->MaxStreams = 1;                  /* FVF vertices in stream 0; declarations over streams: not yet */
+    c->MaxStreams = 16;                 /* declarations over streams (d3d8test, 2026-11-07); hardware has 16 arrays */
     c->MaxStreamStride = 256;
 }
 

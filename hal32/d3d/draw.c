@@ -136,8 +136,7 @@ static DWORD seg_next[2], n_compiled;
 static struct {
     D3DCTX *owner;                      /* the context whose state was emitted last */
     PROG *vp, *fp;
-    u64 vtx_gpu;                        /* vertex streams as bound */
-    DWORD vtx_fvf, vtx_stride;
+    DWORD vtx_gen;                      /* the call.gen whose streams are bound, 0 = none */
     BOOL d2_init;
     BOOL vp_rhw;                        /* the viewport as emitted is for XYZRHW vertices */
 } st;
@@ -212,18 +211,10 @@ static PROG *get_prog(DWORD stage, const void *key, DWORD keylen)
     return p;
 }
 
-/* ------------------------------------------------- vertex fetch (FVF) */
+/* ------------------------------------------- vertex fetch (FVF, D7 decl) */
 
-typedef struct {
-    BYTE present, comps, offset;
-    DWORD fmt;                          /* VERTEX_ARRAY_ATTRIB format/type bits */
-} VELEM;
-
-typedef struct {
-    VELEM pos, normal, psize, diffuse, specular, tc[8];
-    DWORD decl;                         /* FF_DECL_* */
-    BYTE  tc_dims[8];
-} FVFINFO;
+typedef D3DVELEM VELEM;
+typedef D3DVLAYOUT FVFINFO;
 
 static DWORD float_fmt(DWORD n)
 {
@@ -232,58 +223,149 @@ static DWORD float_fmt(DWORD n)
     return f[n] | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT;
 }
 
-static void parse_fvf(DWORD fvf, FVFINFO *v)
+#define FMT_D3DCOLOR (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM | \
+                      NV50_3D_VERTEX_ARRAY_ATTRIB_BGRA)     /* bytes B, G, R, A */
+
+static void elem(FVFINFO *v, VELEM *e, DWORD stream, DWORD off, DWORD comps, DWORD fmt, DWORD bytes)
+{
+    e->present = 1;
+    e->stream = (BYTE)stream;
+    e->offset = (BYTE)off;
+    e->comps = (BYTE)comps;
+    e->fmt = fmt;
+    v->streams |= (WORD)(1u << stream);
+    if (off + bytes > v->vsize[stream]) v->vsize[stream] = (WORD)(off + bytes);
+}
+
+void d3d_parse_fvf(DWORD fvf, FVFINFO *v)
 {
     DWORD off = 0, i, ntex;
     static const BYTE tcsize[4] = { 2, 3, 4, 1 };   /* D3DFVF_TEXCOORDSIZEn codes */
     ZeroMemory(v, sizeof *v);
     switch (fvf & D3DFVF_POSITION_MASK) {
+    case 0:                             /* no position: nothing to draw (the draw is refused) */
+        break;
     case D3DFVF_XYZRHW:
-        v->pos.present = 1; v->pos.comps = 4; v->pos.fmt = float_fmt(4); off = 16;
+        elem(v, &v->pos, 0, 0, 4, float_fmt(4), 16);
+        off = 16;
         v->decl |= FF_DECL_XYZRHW;
         break;
     case D3DFVF_XYZ:
-        v->pos.present = 1; v->pos.comps = 3; v->pos.fmt = float_fmt(3); off = 12;
+        elem(v, &v->pos, 0, 0, 3, float_fmt(3), 12);
+        off = 12;
         break;
     default: {                          /* XYZB1..5: blending weights after xyz (D4) */
         DWORD nb = (((fvf & D3DFVF_POSITION_MASK) - D3DFVF_XYZB1) >> 1) + 1;
-        v->pos.present = 1; v->pos.comps = 3; v->pos.fmt = float_fmt(3);
+        elem(v, &v->pos, 0, 0, 3, float_fmt(3), 12);
         off = 12 + 4 * nb;
         break;
     }
     }
     if (fvf & D3DFVF_NORMAL) {
-        v->normal.present = 1; v->normal.comps = 3; v->normal.offset = (BYTE)off; v->normal.fmt = float_fmt(3);
+        elem(v, &v->normal, 0, off, 3, float_fmt(3), 12);
         off += 12;
         v->decl |= FF_DECL_NORMAL;
     }
     if (fvf & D3DFVF_PSIZE) {
-        v->psize.present = 1; v->psize.comps = 1; v->psize.offset = (BYTE)off; v->psize.fmt = float_fmt(1);
+        elem(v, &v->psize, 0, off, 1, float_fmt(1), 4);
         off += 4;
         v->decl |= FF_DECL_PSIZE;
     }
-    if (fvf & D3DFVF_DIFFUSE) {         /* D3DCOLOR: bytes B, G, R, A */
-        v->diffuse.present = 1; v->diffuse.comps = 4; v->diffuse.offset = (BYTE)off;
-        v->diffuse.fmt = NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM |
-                         NV50_3D_VERTEX_ARRAY_ATTRIB_BGRA;
+    if (fvf & D3DFVF_DIFFUSE) {
+        elem(v, &v->diffuse, 0, off, 4, FMT_D3DCOLOR, 4);
         off += 4;
         v->decl |= FF_DECL_DIFFUSE;
     }
     if (fvf & D3DFVF_SPECULAR) {
-        v->specular = v->diffuse;
-        v->specular.present = 1; v->specular.comps = 4; v->specular.offset = (BYTE)off;
-        v->specular.fmt = NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM |
-                          NV50_3D_VERTEX_ARRAY_ATTRIB_BGRA;
+        elem(v, &v->specular, 0, off, 4, FMT_D3DCOLOR, 4);
         off += 4;
         v->decl |= FF_DECL_SPECULAR;
     }
     ntex = (fvf & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
     for (i = 0; i < ntex && i < 8; i++) {
         DWORD n = tcsize[(fvf >> (16 + 2 * i)) & 3];
-        v->tc[i].present = 1; v->tc[i].comps = (BYTE)n; v->tc[i].offset = (BYTE)off; v->tc[i].fmt = float_fmt(n);
+        elem(v, &v->tc[i], 0, off, n, float_fmt(n), 4 * n);
         v->tc_dims[i] = (BYTE)n;
         off += 4 * n;
     }
+}
+
+/* DX8 declaration tokens (d3d8types.h D3DVSD_*): STREAM selects a stream
+ * and restarts the offset at 0, STREAMDATA REG places a register's data
+ * there, SKIP passes DWORDs over, CONSTMEM carries constants for a vertex
+ * shader (none for fixed function), EXT is skipped, END ends it. The
+ * registers are the fixed-function inputs (D3DVSDE_*): tweening
+ * (POSITION2, NORMAL2), the tessellator and blend weights are not
+ * advertised, so a declaration using them is refused. */
+const char *d3d_parse_decl(const DWORD *tok, DWORD n, FVFINFO *v)
+{
+    static const BYTE dsize[8] = { 4, 8, 12, 16, 4, 4, 4, 8 };    /* D3DVSDT_* bytes */
+    static const BYTE dcomp[8] = { 1, 2, 3, 4, 4, 4, 2, 4 };
+    DWORD i, stream = 0, off = 0;
+    ZeroMemory(v, sizeof *v);
+    for (i = 0; i < n; i++) {
+        DWORD t = tok[i], type = t >> 29;
+        if (t == 0xFFFFFFFFul) break;   /* D3DVSD_END */
+        switch (type) {
+        case 0:                         /* NOP */
+            break;
+        case 1:                         /* STREAM */
+            if (t & (1ul << 28)) return "tessellator stream";
+            stream = t & 0xF;
+            off = 0;
+            break;
+        case 2:                         /* STREAMDATA: REG or SKIP */
+            if (t & (1ul << 28)) {
+                off += 4 * ((t >> 16) & 0xF);
+            } else {
+                DWORD reg = t & 0x1F, dt = (t >> 16) & 0xF, fmt;
+                VELEM *e;
+                if (dt > 7) return "unknown data type";
+                switch (dt) {
+                case 4: fmt = FMT_D3DCOLOR; break;     /* D3DCOLOR */
+                case 5: fmt = NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_USCALED; break;
+                case 6: fmt = NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_16_16 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_SSCALED; break;
+                case 7: fmt = NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_16_16_16_16 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_SSCALED; break;
+                default: fmt = float_fmt(dt + 1); break;
+                }
+                switch (reg) {
+                case 0:                 /* POSITION: xyz (fixed function has no w input) */
+                    if (dt != 2) return "position not FLOAT3";
+                    e = &v->pos;
+                    break;
+                case 3: e = &v->normal; v->decl |= FF_DECL_NORMAL; break;
+                case 4: e = &v->psize; v->decl |= FF_DECL_PSIZE; break;
+                case 5: e = &v->diffuse; v->decl |= FF_DECL_DIFFUSE; break;
+                case 6: e = &v->specular; v->decl |= FF_DECL_SPECULAR; break;
+                case 1: return "blend weights (no vertex blending advertised)";
+                case 2: return "blend indices (no indexed vertex blending advertised)";
+                default:
+                    if (reg >= 7 && reg <= 14) {
+                        e = &v->tc[reg - 7];
+                        v->tc_dims[reg - 7] = dcomp[dt];
+                        break;
+                    }
+                    return "tweening or an unknown register";
+                }
+                if (off + dsize[dt] > 256) return "element past 256 bytes";
+                elem(v, e, stream, off, dcomp[dt], fmt, dsize[dt]);
+                off += dsize[dt];
+            }
+            break;
+        case 3:
+            return "tessellator";
+        case 4:                         /* CONSTMEM: count 4-DWORD constants follow */
+            i += 4 * ((t >> 25) & 0xF);
+            break;
+        case 5:                         /* EXT: count DWORDs follow */
+            i += (t >> 24) & 0x1F;
+            break;
+        default:
+            return "unknown token";
+        }
+    }
+    if (!v->pos.present) return "no position";
+    return NULL;
 }
 
 static const VELEM *elem_for(const FVFINFO *v, DWORD sem, DWORD idx)
@@ -299,22 +381,20 @@ static const VELEM *elem_for(const FVFINFO *v, DWORD sem, DWORD idx)
     return NULL;
 }
 
-/* the vertex program's inputs from the vertices at gpu (count of them) */
-static void bind_streams(const PROG *vp, DWORD fvf, DWORD stride, u64 gpu, DWORD count)
+/* the vertex program's inputs from streams at gpu[s], stride[s] apart,
+ * count vertices in each (bytes[s] of them in the ring) */
+static void bind_streams(const PROG *vp, const FVFINFO *v, const DWORD *stride, const u64 *gpu, const DWORD *bytes)
 {
     struct pb *p = chan_pb();
-    FVFINFO v;
     DWORD attrib[16], fetch_on = 0, k, a;
-    u64 limit = gpu + (u64)stride * (count ? count : 1) - 1;
-    parse_fvf(fvf, &v);
     for (a = 0; a < 16; a++) attrib[a] = 0x7e080010;           /* FLOAT 32_32_32_32 CONST: (0, 0, 0, 1) */
     for (k = 0; k < vp->info.ninput; k++) {
         const struct sh_nv50_varying *in = &vp->info.in[k];
-        const VELEM *e = elem_for(&v, in->sem, in->sem_index);
+        const VELEM *e = elem_for(v, in->sem, in->sem_index);
         a = in->hw;
         if (a >= 16) continue;
         if (e && e->present) {
-            attrib[a] = e->fmt | a;     /* stream a, offset 0: the stream address has the element offset */
+            attrib[a] = e->fmt | a;     /* array a, offset 0: the array address has the element offset */
             fetch_on |= 1u << a;
         }
     }
@@ -323,7 +403,7 @@ static void bind_streams(const PROG *vp, DWORD fvf, DWORD stride, u64 gpu, DWORD
     for (a = 0; a < 16; a++) pb_push(p, attrib[a]);
     for (k = 0; k < vp->info.ninput; k++) {
         const struct sh_nv50_varying *in = &vp->info.in[k];
-        const VELEM *e = elem_for(&v, in->sem, in->sem_index);
+        const VELEM *e = elem_for(v, in->sem, in->sem_index);
         a = in->hw;
         if (a >= 16) continue;
         if (!(fetch_on & (1u << a))) {
@@ -338,10 +418,10 @@ static void bind_streams(const PROG *vp, DWORD fvf, DWORD stride, u64 gpu, DWORD
             continue;
         }
         pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_FETCH(a), 3);
-        pb_push(p, NV50_3D_VERTEX_ARRAY_FETCH_ENABLE | stride);
-        pb_push64(p, gpu + e->offset);
+        pb_push(p, NV50_3D_VERTEX_ARRAY_FETCH_ENABLE | stride[e->stream]);
+        pb_push64(p, gpu[e->stream] + e->offset);
         pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_LIMIT_HIGH(a), 2);
-        pb_push64(p, limit);
+        pb_push64(p, gpu[e->stream] + (bytes[e->stream] ? bytes[e->stream] : 1) - 1);
     }
     for (a = 0; a < 16; a++)
         if (!(fetch_on & (1u << a))) {
@@ -597,22 +677,67 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
 
 /* ----------------------------------------------------------- the draw */
 
-static struct {
-    const BYTE *base;                   /* this DrawPrimitives2 call's vertices */
-    DWORD stride, fvf, count;
-    u64 gpu;                            /* their copy in the vertex ring, 0 = not yet */
-    BOOL drew;
-} call;
+/* The vertices being drawn: this DrawPrimitives2 call's (DX7 tokens,
+ * stream 0 with its FVF), or a DX8 draw's streams while d3d_draw8 runs */
+typedef struct {
+    const BYTE *base[D3D_MAX_STREAMS];  /* the first vertex of each stream the layout reads */
+    DWORD stride[D3D_MAX_STREAMS];
+    DWORD bytes[D3D_MAX_STREAMS];       /* copied of each: (count - 1) * stride + the layout's vsize */
+    u64 gpu[D3D_MAX_STREAMS];           /* their copies in the vertex ring */
+    DWORD count;
+    FVFINFO lay;
+    BOOL copied;                        /* in the ring */
+    DWORD gen;                          /* changes with every new set of vertices or copy (never 0) */
+} CALLVTX;
+static CALLVTX call;
+static BOOL call_drew;
+static DWORD vtx_gen;
+
+static DWORD next_gen(void)
+{
+    if (!++vtx_gen) vtx_gen = 1;
+    return vtx_gen;
+}
 
 void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count)
 {
     (void)c;
-    call.base = base;
-    call.stride = stride;
-    call.fvf = fvf;
+    call.base[0] = base;
+    call.stride[0] = stride;
     call.count = count;
-    call.gpu = 0;
-    call.drew = FALSE;
+    d3d_parse_fvf(fvf, &call.lay);
+    call.copied = FALSE;
+    call.gen = next_gen();
+    call_drew = FALSE;
+}
+
+/* the streams of `call` into the vertex ring, one allocation, each
+ * stream's copy 16-byte aligned; FALSE: they do not fit */
+static BOOL copy_streams(void)
+{
+    DWORD s, total = 0, off[D3D_MAX_STREAMS];
+    u64 gpu;
+    BYTE *dst;
+    for (s = 0; s < D3D_MAX_STREAMS; s++) {
+        call.bytes[s] = 0;
+        if (!(call.lay.streams & (1u << s)) || !call.base[s]) continue;
+        call.bytes[s] = (call.count - 1) * call.stride[s] + call.lay.vsize[s];
+        off[s] = total;
+        total += (call.bytes[s] + 15) & ~15ul;
+    }
+    if (!total) return FALSE;
+    if (!(dst = d3dhw_ring(total, &gpu))) {
+        hal_log("3D: %lu bytes of vertices do not fit the ring", total);
+        return FALSE;
+    }
+    for (s = 0; s < D3D_MAX_STREAMS; s++)
+        if (call.bytes[s]) {
+            CopyMemory(dst + off[s], call.base[s], call.bytes[s]);
+            call.gpu[s] = gpu + off[s];
+        }
+    call.copied = TRUE;
+    call.gen = next_gen();
+    return TRUE;
 }
 
 static void vtx_flush(void);
@@ -624,7 +749,6 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     struct ffps_key pk;
     u8 order[FF_MAX_LIGHTS];
     PROG *vp, *fp;
-    FVFINFO v;
     SURFREC *rt = d3dhw_bind(c);
     DWORD i;
     if (!rt) return FALSE;
@@ -632,13 +756,13 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         c->dirty |= D3DDIRTY_ALL;
         st.owner = c;
         st.vp = st.fp = NULL;
-        st.vtx_gpu = 0;
+        st.vtx_gen = 0;
         d3dhw_fb_changed = FALSE;
     }
-    parse_fvf(call.fvf, &v);
-    c->ff.decl = v.decl;
+    if (!call.lay.pos.present || !call.count) return FALSE;
+    c->ff.decl = call.lay.decl;
     for (i = 0; i < FF_MAX_STAGES; i++) {
-        c->ff.decl_tc_dims[i] = v.tc_dims[i];
+        c->ff.decl_tc_dims[i] = call.lay.tc_dims[i];
         c->ff.tex_target[i] = 0;
     }
     /* textures of the stages up to the first disabled one */
@@ -666,7 +790,7 @@ static BOOL prepare(D3DCTX *c, BOOL points)
             return FALSE;
         }
         g3d_programs(chan_pb(), &vp->info, vp->off, &fp->info, fp->off, &lk);
-        if (vp != st.vp) { c->dirty |= D3DDIRTY_VSCONST; st.vtx_gpu = 0; }
+        if (vp != st.vp) { c->dirty |= D3DDIRTY_VSCONST; st.vtx_gen = 0; }
         if (fp != st.fp) c->dirty |= D3DDIRTY_PSCONST;
         st.vp = vp;
         st.fp = fp;
@@ -679,19 +803,13 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     if (c->dirty & D3DDIRTY_PSCONST) ps_constants(c, fp);
     c->dirty = 0;
     /* the call's vertices into the ring, once */
-    if (!call.gpu && call.base && call.count) {
-        DWORD bytes = call.count * call.stride;
-        BYTE *dst = d3dhw_ring(bytes, &call.gpu);
-        if (!dst) { hal_log("3D: %lu bytes of vertices do not fit the ring", bytes); return FALSE; }
-        CopyMemory(dst, call.base, bytes);
+    if (!call.copied) {
+        if (!copy_streams()) return FALSE;
         vtx_flush();
     }
-    if (!call.gpu) return FALSE;
-    if (st.vtx_gpu != call.gpu || st.vtx_fvf != call.fvf || st.vtx_stride != call.stride) {
-        bind_streams(vp, call.fvf, call.stride, call.gpu, call.count);
-        st.vtx_gpu = call.gpu;
-        st.vtx_fvf = call.fvf;
-        st.vtx_stride = call.stride;
+    if (st.vtx_gen != call.gen) {
+        bind_streams(vp, &call.lay, call.stride, call.gpu, call.bytes);
+        st.vtx_gen = call.gen;
     }
     return TRUE;
 }
@@ -753,16 +871,18 @@ static void draw_indexed(DWORD prim, const WORD *idx, DWORD n, DWORD per, DWORD 
 /* IMM tokens: vertices inline in the command buffer */
 static void draw_inline(D3DCTX *c, DWORD prim, const BYTE *v, DWORD count)
 {
-    DWORD bytes = count * call.stride;
-    u64 gpu;
+    DWORD bytes = count * call.stride[0];
+    u64 gpu[D3D_MAX_STREAMS];
+    DWORD sz[D3D_MAX_STREAMS];
     BYTE *dst;
     if (!count || !st.vp) return;
-    dst = d3dhw_ring(bytes, &gpu);
+    dst = d3dhw_ring(bytes, &gpu[0]);
     if (!dst) return;
     CopyMemory(dst, v, bytes);
     vtx_flush();
-    bind_streams(st.vp, call.fvf, call.stride, gpu, count);
-    st.vtx_gpu = 0;                     /* the call's own vertices are bound again for the next token */
+    sz[0] = bytes;
+    bind_streams(st.vp, &call.lay, call.stride, gpu, sz);   /* DX7: the FVF reads stream 0 only */
+    st.vtx_gen = 0;                     /* the call's own vertices are bound again for the next token */
     draw_arrays(prim, 0, count);
     (void)c;
 }
@@ -773,7 +893,7 @@ void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd)
     DWORD n = cmd->wPrimitiveCount, i;
     BOOL points = cmd->bCommand == D3DDP2OP_POINTS;
     if (!n || !prepare(c, points)) return;
-    call.drew = TRUE;
+    call_drew = TRUE;
     switch (cmd->bCommand) {
     case D3DDP2OP_POINTS:
         for (i = 0; i < n; i++) {
@@ -890,42 +1010,42 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
  * the primitive's own count). With indices, index - sub numbers a vertex
  * from vb. The vertices go into the ring like a DX7 call's; the call's own
  * (DX7 tokens in the same DrawPrimitives2) are bound again afterwards. */
-void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *vb, DWORD stride, DWORD n_v, const BYTE *ib,
-               DWORD istride, DWORD sub)
+void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, DWORD n_v,
+               const BYTE *ib, DWORD istride, DWORD sub)
 {
-    const BYTE *base = call.base;
-    DWORD st_ = call.stride, fvf = call.fvf, count = call.count, prim, nverts;
-    u64 gpu = call.gpu;
+    static CALLVTX saved;               /* the call's own vertices (DX7 tokens); not on the stack: 1 KB */
+    DWORD prim, nverts, s;
     static DWORD trace;
-    if (!vb || !stride || !prim8(pt, nprims, &prim, &nverts)) return;
-    if (trace < 12) hal_log("  d3d_draw8: prim %lu, %lu vertices of %lu bytes from %08lx", pt, ib ? n_v : nverts, stride,
-                            (DWORD)vb);
-    call.base = vb;
-    call.stride = stride;
-    call.fvf = c->fvf8;
+    if (!c->lay8_ok || !prim8(pt, nprims, &prim, &nverts)) return;
+    if (trace < 12) hal_log("  d3d_draw8: prim %lu, %lu vertices, streams %x, stream 0 %lu bytes apart from %08lx", pt,
+                            ib ? n_v : nverts, c->lay8.streams, stride[0], (DWORD)vb[0]);
+    saved = call;
+    for (s = 0; s < D3D_MAX_STREAMS; s++) {
+        call.base[s] = vb[s];
+        call.stride[s] = stride[s];
+    }
+    call.lay = c->lay8;
     call.count = ib ? n_v : nverts;
-    call.gpu = 0;
+    call.copied = FALSE;
+    call.gen = next_gen();
     if (call.count && prepare(c, pt == D3DPT_POINTLIST)) {
-        call.drew = TRUE;
-        if (trace < 12) hal_log("  d3d_draw8: prepared, ring %08lx%08lx", (DWORD)(call.gpu >> 32), (DWORD)call.gpu);
+        call_drew = TRUE;
+        if (trace < 12) hal_log("  d3d_draw8: prepared, ring %08lx%08lx", (DWORD)(call.gpu[0] >> 32), (DWORD)call.gpu[0]);
         if (ib) draw_elements(prim, ib, istride, nverts, sub);
         else draw_arrays(prim, 0, nverts);
     }
     if (trace < 12) hal_log("  d3d_draw8: done");
     trace++;
-    call.base = base;
-    call.stride = st_;
-    call.fvf = fvf;
-    call.count = count;
-    call.gpu = gpu;
+    call = saved;
+    call.gen = next_gen();              /* bound again if a DX7 token follows */
 }
 
 void d3d_draw_flush(D3DCTX *c)
 {
     SURFREC *rt;
     DWORD seq;
-    if (!call.drew) return;
-    call.drew = FALSE;
+    if (!call_drew) return;
+    call_drew = FALSE;
     rt = c->rt ? surf_of(c->rt->lpGbl) : NULL;
     if (!(seq = chan_submit())) return;
     d3dhw_ring_fence(seq);

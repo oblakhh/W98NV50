@@ -74,7 +74,15 @@ without execute-buffer callbacks (question 19).
    `D3DDECL_END()` terminator, and is the terminator present in the stream?
    (Confirmed: `D3DHAL_DP2VERTEXSHADER` is reused for
    SET/DELETE VERTEXSHADERDECL/FUNC; in SETVERTEXSHADERDECL bit 0 set marks
-   a declaration handle, clear an FVF code.)
+   a declaration handle, clear an FVF code.) DX8 part answered on the card
+   (2026-11-07, d3d8test): CREATEVERTEXSHADER carries the D3DVSD_* tokens
+   with D3DVSD_END() inside dwDeclSize (16 bytes for STREAM, two REGs,
+   END); the runtime's handle has bit 0 set (3 for d3d8test's) and is
+   the one SETVERTEXSHADER and DELETEVERTEXSHADER pass. For fixed-function
+   processing it refuses SKIP and every type the FVF has no form for
+   (FLOAT4/UBYTE4 colours, SHORT/UBYTE4/D3DCOLOR texture coordinates,
+   SHORT4 normals) before the driver sees them. The DX9 element-count
+   question stays open.
 10. *Answered from documentation (2026-10-30):* see
     [dp2-responses.md](dp2-responses.md). Still open there:
     `RESPONSECONTINUE` semantics and how the 9x runtime polls.

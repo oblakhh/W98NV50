@@ -1239,6 +1239,22 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-07, **Phase 5 D7: vertex declarations over 16 streams.**
+  `MaxStreams` 16; CREATEVERTEXSHADER without code is parsed into the
+  fixed-function layout, each stream's vertex range copied into the ring
+  and bound per attribute (hal32/README.md D7). d3d8test: 112 checks, 0
+  failures (new: a declaration from user memory; position and colour on
+  streams 0 + 1 and 3 + 0, DrawPrimitive at vertex 3 and indexed with base
+  vertex 3, the colour stream's stride past its data; a second
+  texture-coordinate set on stream 1; normals on stream 1 under a light).
+  d3dtest: 0 failures. The runtime's declarations arrive with D3DVSD_END
+  inside dwDeclSize, handle 3 (bit 0 set). For fixed-function processing
+  the DX8 runtime refuses SKIP and FLOAT4/UBYTE4 colours,
+  SHORT2/UBYTE4/D3DCOLOR texture coordinates and SHORT4 normals with
+  D3DERR_INVALIDCALL before the driver sees them (d3d8test's probe);
+  FLOAT1 point size and D3DCOLOR specular are taken. No game seen so far
+  sends a declaration: they use FVF codes, or software vertex processing
+  where they want vertex shaders (UT2003, 3DMark2001's shader tests).
 - 2026-11-07, **Phase 5 D7: 3DMark2001 and UT2003 watched by the owner.**
   On the analog monitor, host keyboard and mouse in the guest:
   - 3DMark2001 SE: the owner's first look found Dragothic's rider, the

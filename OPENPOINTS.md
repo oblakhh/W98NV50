@@ -50,8 +50,8 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 - **D7: the DX8/DX9 runtime path** (started 2026-11-07: DX8 caps and
   formats, the stream-0 FVF draws, d3d8test 52/0, 3DMark2001 SE completes
-  at 5345; hal32/README.md D7). Still open: vertex declarations
-  (CREATEVERTEXSHADER) and several streams, the DX8.1/DX9 SDK samples,
+  at 5345; hal32/README.md D7; vertex declarations over 16 streams
+  2026-11-07, d3d8test 112/0). Still open: the DX8.1/DX9 SDK samples,
   Max Payne 2 (on the games disk), GETD3DCAPS9 if needed. Done
   2026-11-07: the owner watched 3DMark2001 (after the light fix), Max
   Payne and the UT2003 demo; UT2003's occasional frame drops are not

@@ -215,12 +215,28 @@ Design decisions taken for D7 (2026-11-07):
   list; everything else DDERR_CURRENTLYNOTAVAIL. The 9.0c runtime runs
   DX9 applications on it through its own conversion. D3DCAPS8 is the DX7
   caps in the DX8 layout plus BLENDOP and COLORWRITEENABLE (d3d8test),
-  `MaxStreams` 1 (FVF vertices in stream 0; declarations over several
-  streams later), no shader versions (phase 6), `MaxPointSize` 1 (the
+  `MaxStreams` 16 (declarations over streams, below), no shader
+  versions (phase 6), `MaxPointSize` 1 (the
   runtime emulates sizes and sprites), 32-bit indices.
-- DX8 draws (DRAWPRIMITIVE and relatives) copy the range of stream 0
-  they use into the vertex ring, like a DX7 call's vertices, and push the
-  indices inline (`VB_ELEMENT_U16/U32`, rebased to the copied range).
+- One vertex layout type (`D3DVLAYOUT`, d3d.h) for FVF codes and DX8
+  declarations: per fixed-function input its stream, offset, components
+  and the hardware's attribute format. CREATEVERTEXSHADER without code
+  parses the declaration into a table keyed by (context, handle), 512
+  entries in the shared data; SETVERTEXSHADER copies the layout into the
+  context (an FVF code is parsed there). The parser knows every DX8 data
+  type (FLOAT1-4, D3DCOLOR, UBYTE4, SHORT2/4) and SKIP, but for
+  fixed-function processing the DX8 runtime only accepts the FVF's types
+  and refuses SKIP (d3d8test's probe, 2026-11-07), so the rest waits for
+  vertex shaders. Blend weights, tweening and the tessellator are
+  refused (not advertised).
+- DX8 draws (DRAWPRIMITIVE and relatives) copy, per stream the layout
+  reads, the vertex range they use into one vertex-ring allocation (each
+  stream 16-byte aligned), and bind one hardware vertex array per
+  attribute at its stream's copy plus the element's offset, with that
+  stream's stride. All streams start at the same vertex index; the
+  tokens that give stream 0's start in bytes (DRAWPRIMITIVE2,
+  CLIPPEDTRIANGLEFAN, DRAWINDEXEDPRIMITIVE2) give the others theirs as
+  that offset over stream 0's stride. Indices are pushed inline (`VB_ELEMENT_U16/U32`, rebased to the copied range).
   Vertex and index buffers stay in system memory (no execute-buffer
   callbacks); video-memory buffers and the GPU's own index fetch are an
   optimisation for later.
@@ -236,9 +252,11 @@ Design decisions taken for D7 (2026-11-07):
 
 Progress: **D7 started 2026-11-07**: d3d8test 52 checks, 0 failures;
 3DMark2001 SE completes (5345 3DMarks, the shader tests skipped as "not
-supported by hardware"); d3dtest still 125, 0. Open: vertex declarations
-(CREATEVERTEXSHADER, several streams), the DX8.1/DX9 SDK samples,
-D3DCAPS9 (`GETD3DCAPS9`) if a DX9 application needs it.
+supported by hardware"); d3dtest still 125, 0. Same day: lights keyed
+by the application's index, mipmapped cube maps in every format,
+vertex declarations over up to 16 streams (d3d8test 112 checks, 0
+failures). Open: the DX8.1/DX9 SDK samples, D3DCAPS9 (`GETD3DCAPS9`) if
+a DX9 application needs it.
 
 ## Phase 3 plan (DirectDraw HAL)
 

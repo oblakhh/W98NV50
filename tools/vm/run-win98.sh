@@ -34,7 +34,9 @@
 #   DMA 1/5) and an AdLib OPL2 (388) played through the host's PulseAudio/
 #   PipeWire; Win98 finds them with Add New Hardware (not PnP). none: no sound.
 # The games disk ($GAMES, make-games.sh) is attached as E: when it exists.
-# VM_CD=<iso> puts a CD image in a CD drive (secondary slave).
+# VM_CD=<iso> puts a CD image in the CD drive (secondary slave, ide1-cd1);
+# without it the drive is empty, for `vmctl.py hmp "change ide1-cd1 x.iso"`
+# (test tools without a reboot, SETUP.md).
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
 . "$(dirname "$0")/vm.conf"
@@ -75,6 +77,8 @@ if [ -n "${VM_CD:-}" ]; then
   # through a link: QEMU's -drive takes no spaces or commas in the name
   ln -sf "$(realpath "$VM_CD")" "$VM_DIR/cd.iso"
   DISKS="$DISKS -drive file=$VM_DIR/cd.iso,format=raw,if=ide,index=3,media=cdrom,readonly=on"
+else
+  DISKS="$DISKS -drive if=ide,index=3,media=cdrom"
 fi
 
 COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime

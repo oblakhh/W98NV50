@@ -161,6 +161,7 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
         for (i = 0; i < 128; i++)
             if (c->tokens[i]) hal_log("  token %lu: %lu", i, c->tokens[i]);
     }
+    d3d_decl_forget(c->id);
     ZeroMemory(c, sizeof *c);
     d->ddrval = DD_OK;
     return DDHAL_DRIVER_HANDLED;
@@ -181,6 +182,7 @@ static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d)
     DWORD i, n = 0;
     for (i = 0; i < MAX_CTX; i++)
         if (ctxs[i].id && ctxs[i].pid == d->dwPID) {
+            d3d_decl_forget(ctxs[i].id);
             ZeroMemory(&ctxs[i], sizeof ctxs[i]);
             n++;
         }

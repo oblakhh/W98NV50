@@ -357,10 +357,63 @@ static const BYTE *buffer_of(D3DCTX *ctx, DWORD handle, DWORD *size)
     return (const BYTE *)s->lpGbl->fpVidMem;
 }
 
-static const BYTE *stream0(D3DCTX *ctx, DWORD *size)
+/* stream s's memory and size: a vertex buffer, or the call's user memory */
+static const BYTE *stream_mem(D3DCTX *ctx, DWORD s, DWORD *size)
 {
-    if (ctx->s0_um) { *size = call_um_size; return call_um; }
-    return buffer_of(ctx, ctx->s0_handle, size);
+    if (ctx->strm_um & (1u << s)) { *size = call_um_size; return call_um; }
+    return buffer_of(ctx, ctx->strm_handle[s], size);
+}
+
+/* Vertex declarations (CREATEVERTEXSHADER without code: fixed-function
+ * "shaders"), their layouts by (context, handle). The table is the DLL's
+ * shared data like the contexts; full: the creation is logged and draws
+ * with the handle are refused. */
+#define MAX_DECL8 512
+static struct { DWORD ctx, handle; BYTE ok; D3DVLAYOUT lay; } decl8[MAX_DECL8];
+static DWORD n_decl_log;
+
+static int decl_find(DWORD ctx_id, DWORD handle)
+{
+    int i;
+    for (i = 0; i < MAX_DECL8; i++)
+        if (decl8[i].ctx == ctx_id && decl8[i].handle == handle) return i;
+    return -1;
+}
+
+void d3d_decl_forget(DWORD ctx_id)
+{
+    int i;
+    for (i = 0; i < MAX_DECL8; i++)
+        if (decl8[i].ctx == ctx_id) decl8[i].ctx = 0;
+}
+
+static void decl_create(D3DCTX *ctx, const D3DHAL_DP2CREATEVERTEXSHADER *v)
+{
+    const DWORD *tok = (const DWORD *)(v + 1);
+    const char *why;
+    int i = decl_find(ctx->id, v->dwHandle);
+    if (i < 0) {
+        for (i = 0; i < MAX_DECL8 && decl8[i].ctx; i++) {}  /* a free entry */
+        if (i == MAX_DECL8) {
+            hal_log("DP2 ctx %lu: CREATEVERTEXSHADER %lx: the declaration table is full (%u)", ctx->id, v->dwHandle,
+                    MAX_DECL8);
+            return;
+        }
+    }
+    why = d3d_parse_decl(tok, v->dwDeclSize / 4, &decl8[i].lay);
+    if (!why && v->dwCodeSize) why = "has shader code (no vertex shaders advertised)";
+    decl8[i].ctx = ctx->id;
+    decl8[i].handle = v->dwHandle;
+    decl8[i].ok = !why;
+    if (n_decl_log < 24 || why) {
+        DWORD k, n = v->dwDeclSize / 4 < 12 ? v->dwDeclSize / 4 : 12;
+        char hex[12 * 9 + 1], *o = hex;
+        for (k = 0; k < n; k++) o += wsprintfA(o, "%08lx ", tok[k]);
+        *o = 0;
+        if (n_decl_log++ < 48)
+            hal_log("DP2 ctx %lu: declaration %lx (%lu bytes, code %lu): %s; streams %x; %s", ctx->id, v->dwHandle,
+                    v->dwDeclSize, v->dwCodeSize, why ? why : "ok", decl8[i].lay.streams, hex);
+    }
 }
 
 static void bad8(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
@@ -383,12 +436,6 @@ static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD
     }
     *lo = n ? a : 0;
     *hi = n ? b : 0;
-}
-
-/* first + count elements of `unit` bytes inside size bytes? */
-static BOOL inside(DWORD size, DWORD first, DWORD count, DWORD unit)
-{
-    return size == 0xFFFFFFFFul || ((u64)first + count) * unit <= size;
 }
 
 /* one DX8 draw token record: the stream 0 range and the indices */
@@ -454,88 +501,108 @@ static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWO
 }
 
 static DWORD n_trace8;                  /* the first DX8 draws, step by step */
+
+/* One DX8 draw token record. The layout's streams start at one vertex
+ * index, vfirst; DRAWPRIMITIVE2, CLIPPEDTRIANGLEFAN and
+ * DRAWINDEXEDPRIMITIVE2 give stream 0's start in bytes instead (off0),
+ * and the other streams then start at off0 / stride 0. Indexed draws copy
+ * the vertices the indices use, [lo, hi] from the base, not
+ * MinIndex/NumVertices: applications pass loose ranges, and a vertex
+ * outside the copy reads as (0, 0, 0, 0), w = 0, a spike across the
+ * screen (3DMark2000's monks, STATUS.md 2026-11-03; 2026-11-07 review). */
 static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
 {
-    DWORD vsize = 0, isize = 0, stride = ctx->s0_stride;
-    const BYTE *vb = stream0(ctx, &vsize), *ib;
-    first_format(ctx, op, vb, stride, vsize);
-    if (n_trace8 < 12)
-        hal_log("DX8 draw %lu: %s, stream 0 handle %lu%s stride %lu at %08lx (%lu bytes), FVF %lx, rec %08lx %08lx %08lx",
-                n_trace8, opname(op), ctx->s0_handle, ctx->s0_um ? " (user memory)" : "", stride, (DWORD)vb, vsize,
-                ctx->fvf8, ((const DWORD *)rec)[0], ((const DWORD *)rec)[1], ((const DWORD *)rec)[2]);
-    n_trace8++;
-    if (ctx->vs_handle & 1) { bad8(ctx, "declaration vertex shader", ctx->vs_handle, 0); return; }
-    if (!vb || !stride) { bad8(ctx, "no stream 0", ctx->s0_handle, stride); return; }
+    const D3DVLAYOUT *L = &ctx->lay8;
+    const BYTE *mem[D3D_MAX_STREAMS], *vb[D3D_MAX_STREAMS], *ib = NULL;
+    DWORD size[D3D_MAX_STREAMS], s, pt, nprims, nv, istride = 0, lo = 0, hi = 0, ni = 0;
+    DWORD stride0 = ctx->strm_stride[0];
+    __int64 vfirst = 0, off0 = 0, total = 0;
+    BOOL by_off0 = FALSE;
+    if (!ctx->lay8_ok) {
+        bad8(ctx, ctx->vs_handle & 1 ? "a declaration we cannot draw with" : "no FVF set", ctx->vs_handle, 0);
+        return;
+    }
+    for (s = 0; s < D3D_MAX_STREAMS; s++) {
+        mem[s] = vb[s] = NULL;
+        size[s] = 0;
+        if (!(L->streams & (1u << s))) continue;
+        if (!(mem[s] = stream_mem(ctx, s, &size[s]))) { bad8(ctx, "no vertices on a stream", s, ctx->strm_handle[s]); return; }
+    }
     switch (op) {
     case D3DDP2OP_DRAWPRIMITIVE: {
         const D3DHAL_DP2DRAWPRIMITIVE *d = (const D3DHAL_DP2DRAWPRIMITIVE *)rec;
-        DWORD nv = verts_for(d->primType, d->PrimitiveCount);
-        if (!inside(vsize, d->VStart, nv, stride)) { bad8(ctx, "vertices past the buffer", d->VStart, nv); return; }
-        if ((u64)nv * stride > DRAW8_MAX_BYTES) { bad8(ctx, "draw larger than a ring segment", nv, stride); return; }
-        d3d_draw8(ctx, d->primType, d->PrimitiveCount, vb + d->VStart * stride, stride, nv, NULL, 0, 0);
+        pt = d->primType; nprims = d->PrimitiveCount;
+        vfirst = d->VStart;
+        nv = verts_for(pt, nprims);
         break;
     }
     case D3DDP2OP_DRAWPRIMITIVE2: {
         const D3DHAL_DP2DRAWPRIMITIVE2 *d = (const D3DHAL_DP2DRAWPRIMITIVE2 *)rec;
-        DWORD nv = verts_for(d->primType, d->PrimitiveCount);
-        if (vsize != 0xFFFFFFFFul && (u64)d->FirstVertexOffset + (u64)nv * stride > vsize) {
-            bad8(ctx, "vertices past the buffer", d->FirstVertexOffset, nv);
-            return;
-        }
-        if ((u64)nv * stride > DRAW8_MAX_BYTES) { bad8(ctx, "draw larger than a ring segment", nv, stride); return; }
-        d3d_draw8(ctx, d->primType, d->PrimitiveCount, vb + d->FirstVertexOffset, stride, nv, NULL, 0, 0);
+        pt = d->primType; nprims = d->PrimitiveCount;
+        off0 = d->FirstVertexOffset; by_off0 = TRUE;
+        nv = verts_for(pt, nprims);
         break;
     }
     case D3DDP2OP_CLIPPEDTRIANGLEFAN: {
         const D3DHAL_CLIPPEDTRIANGLEFAN *d = (const D3DHAL_CLIPPEDTRIANGLEFAN *)rec;
-        DWORD nv = d->PrimitiveCount + 2;
-        if ((vsize != 0xFFFFFFFFul && (u64)d->FirstVertexOffset + (u64)nv * stride > vsize) ||
-            (u64)nv * stride > DRAW8_MAX_BYTES) {
-            bad8(ctx, "fan past the buffer or a ring segment", d->FirstVertexOffset, nv);
-            return;
-        }
-        d3d_draw8(ctx, D3DPT_TRIANGLEFAN, d->PrimitiveCount, vb + d->FirstVertexOffset, stride, nv, NULL, 0, 0);
+        pt = D3DPT_TRIANGLEFAN; nprims = d->PrimitiveCount;
+        off0 = d->FirstVertexOffset; by_off0 = TRUE;
+        nv = nprims + 2;
         break;
     }
     case D3DDP2OP_DRAWINDEXEDPRIMITIVE:
     case D3DDP2OP_DRAWINDEXEDPRIMITIVE2: {
-        /* The vertices copied are those the indices use, [lo, hi] from the
-         * base, not MinIndex/NumVertices: applications pass loose ranges,
-         * and a vertex outside the copy reads as (0, 0, 0, 0), w = 0, a
-         * spike across the screen (3DMark2000's monks, STATUS.md
-         * 2026-11-03; 2026-11-07 review) */
-        DWORD pt, nprims, istride = ctx->ib_stride, ni, lo, hi;
-        __int64 base;                   /* bytes from the stream start to index 0 */
-        DWORD ioff;                     /* bytes from the index buffer start */
+        DWORD ioff, isize = 0;
+        istride = ctx->ib_stride;
         if (op == D3DDP2OP_DRAWINDEXEDPRIMITIVE) {
             const D3DHAL_DP2DRAWINDEXEDPRIMITIVE *d = (const D3DHAL_DP2DRAWINDEXEDPRIMITIVE *)rec;
             pt = d->primType; nprims = d->PrimitiveCount;
-            base = (__int64)d->BaseVertexIndex * stride;
+            vfirst = (__int64)d->BaseVertexIndex;
             ioff = d->StartIndex * istride;
         } else {
             const D3DHAL_DP2DRAWINDEXEDPRIMITIVE2 *d = (const D3DHAL_DP2DRAWINDEXEDPRIMITIVE2 *)rec;
             pt = d->primType; nprims = d->PrimitiveCount;
-            base = d->BaseVertexOffset;
+            off0 = d->BaseVertexOffset; by_off0 = TRUE;
             ioff = d->StartIndexOffset;
         }
         ib = buffer_of(ctx, ctx->ib_handle, &isize);
         ni = verts_for(pt, nprims);
         if (!ib || (istride != 2 && istride != 4)) { bad8(ctx, "no index buffer", ctx->ib_handle, istride); return; }
         if ((u64)ioff + (u64)ni * istride > isize) { bad8(ctx, "indices past the buffer", ioff, ni); return; }
-        index_range(ib + ioff, istride, ni, &lo, &hi);
-        base += (__int64)lo * stride;
-        if (!ni || base < 0 || (vsize != 0xFFFFFFFFul && base + ((__int64)hi - lo + 1) * stride > (__int64)vsize)) {
-            bad8(ctx, "vertices past the buffer", (DWORD)base, hi - lo + 1);
-            return;
-        }
-        if (((u64)hi - lo + 1) * stride > DRAW8_MAX_BYTES) {
-            bad8(ctx, "draw larger than a ring segment", hi - lo + 1, stride);
-            return;
-        }
-        d3d_draw8(ctx, pt, nprims, vb + (DWORD)base, stride, hi - lo + 1, ib + ioff, istride, lo);
+        ib += ioff;
+        index_range(ib, istride, ni, &lo, &hi);
+        nv = hi - lo + 1;
         break;
     }
+    default:
+        return;
     }
+    if (by_off0) vfirst = stride0 ? off0 / (__int64)stride0 : 0;
+    else off0 = vfirst * (__int64)stride0;
+    vfirst += lo;
+    off0 += (__int64)lo * stride0;
+    if (!nv || !verts_for(pt, nprims)) { bad8(ctx, "empty or unknown primitive", pt, nprims); return; }
+    for (s = 0; s < D3D_MAX_STREAMS; s++) {
+        __int64 start, bytes;
+        if (!mem[s]) continue;
+        start = s == 0 ? off0 : vfirst * (__int64)ctx->strm_stride[s];
+        bytes = (__int64)(nv - 1) * ctx->strm_stride[s] + L->vsize[s];
+        if (start < 0 || (size[s] != 0xFFFFFFFFul && start + bytes > (__int64)size[s])) {
+            bad8(ctx, "vertices past the buffer", s, (DWORD)start);
+            return;
+        }
+        total += (bytes + 15) & ~(__int64)15;  /* as the ring copy aligns them (draw.c copy_streams) */
+        vb[s] = mem[s] + (DWORD)start;
+    }
+    if (total > DRAW8_MAX_BYTES) { bad8(ctx, "draw larger than a ring segment", nv, (DWORD)total); return; }
+    first_format(ctx, op, vb[0], stride0, size[0]);
+    if (n_trace8 < 12)
+        hal_log("DX8 draw %lu: %s, streams %x, stream 0 handle %lu%s stride %lu, %lu vertices from %08lx, shader %lx, "
+                "rec %08lx %08lx %08lx", n_trace8, opname(op), L->streams, ctx->strm_handle[0],
+                ctx->strm_um & 1 ? " (user memory)" : "", stride0, nv, (DWORD)vb[0], ctx->vs_handle,
+                ((const DWORD *)rec)[0], ((const DWORD *)rec)[1], ((const DWORD *)rec)[2]);
+    n_trace8++;
+    d3d_draw8(ctx, pt, nprims, vb, ctx->strm_stride, nv, ib, istride, lo);
 }
 
 static DWORD rec_size8(DWORD op)
@@ -564,28 +631,40 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     case D3DDP2OP_SETVERTEXSHADER:
         if (!n) break;
         ctx->vs_handle = ((const D3DHAL_DP2VERTEXSHADER *)p)[n - 1].dwHandle;
-        if (!(ctx->vs_handle & 1)) ctx->fvf8 = ctx->vs_handle;
-        else note8(ctx, "SETVERTEXSHADER with a declaration handle (not supported yet)", ctx->vs_handle, 0);
+        ctx->fvf8 = 0;
+        ctx->lay8_ok = 0;
+        if (!(ctx->vs_handle & 1)) {
+            ctx->fvf8 = ctx->vs_handle;
+            d3d_parse_fvf(ctx->fvf8, &ctx->lay8);
+            ctx->lay8_ok = ctx->lay8.pos.present;
+        } else {
+            int k = decl_find(ctx->id, ctx->vs_handle);
+            if (k >= 0 && decl8[k].ok) {
+                ctx->lay8 = decl8[k].lay;
+                ctx->lay8_ok = 1;
+            } else note8(ctx, k < 0 ? "SETVERTEXSHADER: no such declaration" : "SETVERTEXSHADER: a declaration we cannot draw with",
+                         ctx->vs_handle, 0);
+        }
         break;
     case D3DDP2OP_SETSTREAMSOURCE:
         for (i = 0; i < n; i++) {
             const D3DHAL_DP2SETSTREAMSOURCE *q = (const D3DHAL_DP2SETSTREAMSOURCE *)p + i;
             if (n_trace8 < 12) hal_log("SETSTREAMSOURCE stream %lu handle %lu stride %lu", q->dwStream, q->dwVBHandle, q->dwStride);
-            if (q->dwStream == 0) {
-                ctx->s0_handle = q->dwVBHandle;
-                ctx->s0_stride = q->dwStride;
-                ctx->s0_um = 0;
-            } else if (q->dwVBHandle) note8(ctx, "SETSTREAMSOURCE on a stream above 0", q->dwStream, q->dwVBHandle);
+            if (q->dwStream < D3D_MAX_STREAMS) {
+                ctx->strm_handle[q->dwStream] = q->dwVBHandle;
+                ctx->strm_stride[q->dwStream] = q->dwStride;
+                ctx->strm_um &= (WORD)~(1u << q->dwStream);
+            } else note8(ctx, "SETSTREAMSOURCE on a stream above 15", q->dwStream, q->dwVBHandle);
         }
         break;
     case D3DDP2OP_SETSTREAMSOURCEUM:
         for (i = 0; i < n; i++) {
             const D3DHAL_DP2SETSTREAMSOURCEUM *q = (const D3DHAL_DP2SETSTREAMSOURCEUM *)p + i;
-            if (q->dwStream == 0) {
-                ctx->s0_handle = 0;
-                ctx->s0_stride = q->dwStride;
-                ctx->s0_um = 1;
-            } else note8(ctx, "SETSTREAMSOURCEUM on a stream above 0", q->dwStream, 0);
+            if (q->dwStream < D3D_MAX_STREAMS) {
+                ctx->strm_handle[q->dwStream] = 0;
+                ctx->strm_stride[q->dwStream] = q->dwStride;
+                ctx->strm_um |= (WORD)(1u << q->dwStream);
+            } else note8(ctx, "SETSTREAMSOURCEUM on a stream above 15", q->dwStream, 0);
         }
         break;
     case D3DDP2OP_SETINDICES:
@@ -623,9 +702,17 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
             note8(ctx, "SETPIXELSHADER with a shader (none advertised)", ((const D3DHAL_DP2PIXELSHADER *)p)[n - 1].dwHandle, 0);
         break;
     case D3DDP2OP_CREATEVERTEXSHADER:
-        if (!n) break;
-        note8(ctx, "CREATEVERTEXSHADER (handle, decl bytes)", ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwHandle,
-              ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwDeclSize);
+        for (i = 0; i < n; i++) {           /* each record followed by its declaration and code */
+            const D3DHAL_DP2CREATEVERTEXSHADER *v = (const D3DHAL_DP2CREATEVERTEXSHADER *)p;
+            decl_create(ctx, v);
+            p += sizeof *v + v->dwDeclSize + v->dwCodeSize;
+        }
+        break;
+    case D3DDP2OP_DELETEVERTEXSHADER:
+        for (i = 0; i < n; i++) {
+            int k = decl_find(ctx->id, ((const D3DHAL_DP2VERTEXSHADER *)p)[i].dwHandle);
+            if (k >= 0) decl8[k].ctx = 0;
+        }
         break;
     case D3DDP2OP_CREATEPIXELSHADER:
     case D3DDP2OP_DRAWRECTPATCH:

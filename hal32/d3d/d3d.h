@@ -24,6 +24,27 @@ PFND3DPARSEUNKNOWNCOMMAND d3d_parse_unknown(void);          /* this process's, o
  * polygon creatures drew black, its Car Chase high detail too dark) */
 #define D3D_MAX_LIGHTS 128
 
+/* D7: where the fixed-function inputs come from, from an FVF code or a
+ * DX8 vertex declaration (draw.c d3d_parse_fvf / d3d_parse_decl): per
+ * element its stream, byte offset in that stream's vertex, components and
+ * the hardware's VERTEX_ARRAY_ATTRIB format bits */
+#define D3D_MAX_STREAMS 16
+typedef struct {
+    BYTE present, comps, offset, stream;
+    DWORD fmt;
+} D3DVELEM;
+typedef struct {
+    D3DVELEM pos, normal, psize, diffuse, specular, tc[8];
+    DWORD decl;                         /* FF_DECL_* */
+    BYTE  tc_dims[8];
+    WORD  streams;                      /* mask of the streams the elements read */
+    WORD  vsize[D3D_MAX_STREAMS];       /* per stream: the bytes of a vertex the elements cover */
+} D3DVLAYOUT;
+void d3d_parse_fvf(DWORD fvf, D3DVLAYOUT *v);
+/* a DX8 declaration (D3DVSD_* tokens, n DWORDs at most): NULL, or why it
+ * cannot feed the fixed-function pipeline */
+const char *d3d_parse_decl(const DWORD *tok, DWORD n, D3DVLAYOUT *v);
+
 /* context.c: contexts and DrawPrimitives2 surface handles */
 typedef struct {
     DWORD id;                           /* dwhContext, 0 = free slot */
@@ -50,11 +71,14 @@ typedef struct {
     struct { BYTE used, on; DWORD index; D3DLIGHT7 l; } light[D3D_MAX_LIGHTS];
     BYTE light_map[FF_MAX_LIGHTS];      /* enabled light k (key state order) -> light[] index */
     BYTE light_order[FF_MAX_LIGHTS];    /* ff_build_keys: constant slot -> enabled light k */
-    /* D7: the DX8 vertex source (stream 0 with an FVF; MaxStreams 1) */
-    DWORD fvf8;                         /* SETVERTEXSHADER: the FVF code (bit 0 clear) */
+    /* D7: the DX8 vertex source: an FVF code or a declaration over streams */
+    DWORD fvf8;                         /* SETVERTEXSHADER: the FVF code (bit 0 clear), else 0 */
     DWORD vs_handle;                    /* SETVERTEXSHADER as given (a declaration if bit 0 is set) */
-    DWORD s0_handle, s0_stride;         /* SETSTREAMSOURCE (handle 0: none) */
-    BYTE  s0_um;                        /* SETSTREAMSOURCEUM: the call's user-memory vertices */
+    D3DVLAYOUT lay8;                    /* its layout */
+    BYTE  lay8_ok;                      /* 0: no vertex shader set, or one we cannot draw with */
+    DWORD strm_handle[D3D_MAX_STREAMS]; /* SETSTREAMSOURCE (handle 0: none) */
+    DWORD strm_stride[D3D_MAX_STREAMS];
+    WORD  strm_um;                      /* SETSTREAMSOURCEUM: streams that are the call's user memory */
     DWORD ib_handle, ib_stride;         /* SETINDICES */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
@@ -98,8 +122,10 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v);
 void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count);
 /* a DP2 primitive token */
 void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
-void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *vb, DWORD stride, DWORD n_v, const BYTE *ib,
-               DWORD istride, DWORD sub);  /* D7: DX8 draws from stream 0 */
+/* D7: a DX8 draw with c->lay8 from vb[s] (stride[s] apart) for each stream
+ * s of the layout, n_v vertices */
+void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, DWORD n_v,
+               const BYTE *ib, DWORD istride, DWORD sub);
 void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
 
 /* tnl.c: transform and lighting state (D4) */
@@ -123,6 +149,7 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);
 
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);
+void d3d_decl_forget(DWORD ctx_id);     /* D7: the context's vertex declarations go */
 DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d);
 DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d);
 DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d);

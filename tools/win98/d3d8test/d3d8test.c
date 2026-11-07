@@ -18,7 +18,9 @@
  * primitive type, untransformed vertices through SetTransform and through
  * MultiplyTransform, the blend operations (D3DPMISCCAPS_BLENDOP), the
  * colour write mask (D3DPMISCCAPS_COLORWRITEENABLE), and the DX8 filter
- * numbers (D3DTEXF_*) for magnification and the mip filter.
+ * numbers (D3DTEXF_*) for magnification and the mip filter. Vertex
+ * declarations (fixed-function vertex shaders) over several streams, with
+ * SKIP, a second texture-coordinate set and normals on their own stream.
  *
  * Every check prints one "d3d8test: ..." line to port 0xE9 (QEMU
  * debugcon, ~/win98/debugcon.log); failures contain "FAIL". The last line
@@ -874,6 +876,267 @@ static void cube_tests(void)
     }
 }
 
+/* ------------------------------------------- vertex declarations (D7) */
+
+/* Fixed-function "vertex shaders" made of a declaration only
+ * (CreateVertexShader without a function: CREATEVERTEXSHADER, then
+ * SETVERTEXSHADER with its handle). A declaration cannot describe
+ * transformed vertices, so these scenes go through the ortho transform
+ * (x, y in pixels) with lighting off unless said otherwise. */
+
+static void xf_ortho(void)
+{
+    D3DMATRIX i, p;
+    ident(&i);
+    ortho(&p);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_VIEW, &i);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_PROJECTION, &p);
+}
+
+static DWORD make_decl(const DWORD *d, const char *what)
+{
+    DWORD h = 0;
+    HRESULT hr = IDirect3DDevice8_CreateVertexShader(g_dev, d, NULL, &h, 0);
+    check(SUCCEEDED(hr), "CreateVertexShader, declaration %s (%08lx), handle %lx", what, hr, h);
+    return SUCCEEDED(hr) ? h : 0;
+}
+
+static void drop_decl(DWORD h)
+{
+    IDirect3DDevice8_SetVertexShader(g_dev, LV_FVF);
+    if (h) IDirect3DDevice8_DeleteVertexShader(g_dev, h);
+}
+
+static void lv_rect(LV *v, int x0, int y0, int x1, int y1, DWORD c)
+{
+    v[0] = lv((float)x0, (float)y0, c); v[1] = lv((float)x1, (float)y0, c); v[2] = lv((float)x0, (float)y1, c);
+    v[3] = lv((float)x1, (float)y0, c); v[4] = lv((float)x1, (float)y1, c); v[5] = lv((float)x0, (float)y1, c);
+}
+
+/* one stream, position and D3DCOLOR: the LV_FVF layout as a declaration,
+ * from user memory */
+static void scene_decl_up(void)
+{
+    static const DWORD d[] = { D3DVSD_STREAM(0), D3DVSD_REG(D3DVSDE_POSITION, D3DVSDT_FLOAT3),
+                               D3DVSD_REG(D3DVSDE_DIFFUSE, D3DVSDT_D3DCOLOR), D3DVSD_END() };
+    DWORD h = make_decl(d, "position + D3DCOLOR");
+    LV v[18];
+    want_three();
+    if (!h) return;
+    xf_ortho();
+    lv_rect(v, R1);
+    lv_rect(v + 6, R2);
+    lv_rect(v + 12, R3);
+    IDirect3DDevice8_SetVertexShader(g_dev, h);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 6, v, sizeof(LV));
+    drop_decl(h);
+}
+
+/* positions (FLOAT3, 12 bytes) and colours (D3DCOLOR, then a DWORD the
+ * declaration does not mention: stride 8) on two streams, 3 junk vertices before the 18 of the three
+ * rectangles in both. g_arg bit 0: indexed (BaseVertexIndex 3, two junk
+ * indices before StartIndex); bit 1: position on stream 3, colour on
+ * stream 0 (the position need not be on stream 0) */
+typedef struct { float x, y, z; } P3;
+typedef struct { DWORD c, junk; } C4;
+static BOOL scene_decl_streams(DWORD mode)
+{
+    DWORD ps = mode & 2 ? 3 : 0, cs = mode & 2 ? 0 : 1, h, i;
+    DWORD d[8];
+    P3 pos[3 + 18];
+    C4 col[3 + 18];
+    LV v[18];
+    WORD idx[2 + 18];
+    IDirect3DVertexBuffer8 *vp, *vc;
+    IDirect3DIndexBuffer8 *ib = NULL;
+    want_three();
+    d[0] = D3DVSD_STREAM(ps);
+    d[1] = D3DVSD_REG(D3DVSDE_POSITION, D3DVSDT_FLOAT3);
+    d[2] = D3DVSD_STREAM(cs);
+    d[3] = D3DVSD_REG(D3DVSDE_DIFFUSE, D3DVSDT_D3DCOLOR);
+    d[4] = D3DVSD_END();
+    lv_rect(v, R1);
+    lv_rect(v + 6, R2);
+    lv_rect(v + 12, R3);
+    pos[0].x = 0; pos[0].y = 0; pos[1].x = 127; pos[1].y = 0; pos[2].x = 0; pos[2].y = 127;    /* junk: covers all */
+    for (i = 0; i < 3; i++) { pos[i].z = 0.5f; col[i].c = 0xFFFFFFFF; col[i].junk = 0; }
+    for (i = 0; i < 18; i++) {
+        pos[3 + i].x = v[i].x; pos[3 + i].y = v[i].y; pos[3 + i].z = 0.5f;
+        col[3 + i].junk = 0xFFFFFFFF;   /* white if read as the next vertex's colour */
+        col[3 + i].c = v[i].c;
+    }
+    idx[0] = idx[1] = 20;               /* junk, before StartIndex */
+    for (i = 0; i < 18; i++) idx[2 + i] = (WORD)i;
+    vp = make_vb(pos, sizeof pos, 0, D3DPOOL_DEFAULT);
+    vc = make_vb(col, sizeof col, 0, D3DPOOL_DEFAULT);
+    if (mode & 1) ib = make_ib(idx, sizeof idx, D3DFMT_INDEX16);
+    h = make_decl(d, mode & 2 ? "position on stream 3, D3DCOLOR on 0" : "position on 0, D3DCOLOR on 1");
+    if (!vp || !vc || ((mode & 1) && !ib) || !h) {
+        if (vp) IDirect3DVertexBuffer8_Release(vp);
+        if (vc) IDirect3DVertexBuffer8_Release(vc);
+        if (ib) IDirect3DIndexBuffer8_Release(ib);
+        drop_decl(h);
+        return FALSE;
+    }
+    xf_ortho();
+    IDirect3DDevice8_SetVertexShader(g_dev, h);
+    IDirect3DDevice8_SetStreamSource(g_dev, ps, vp, sizeof(P3));
+    IDirect3DDevice8_SetStreamSource(g_dev, cs, vc, sizeof(C4));
+    if (mode & 1) {
+        IDirect3DDevice8_SetIndices(g_dev, ib, 3);
+        IDirect3DDevice8_DrawIndexedPrimitive(g_dev, D3DPT_TRIANGLELIST, 0, 18, 2, 6);
+        IDirect3DDevice8_SetIndices(g_dev, NULL, 0);
+        IDirect3DIndexBuffer8_Release(ib);
+    } else
+        IDirect3DDevice8_DrawPrimitive(g_dev, D3DPT_TRIANGLELIST, 3, 6);
+    IDirect3DDevice8_SetStreamSource(g_dev, ps, NULL, 0);
+    IDirect3DDevice8_SetStreamSource(g_dev, cs, NULL, 0);
+    IDirect3DVertexBuffer8_Release(vp);
+    IDirect3DVertexBuffer8_Release(vc);
+    drop_decl(h);
+    return TRUE;
+}
+
+/* FLOAT2 texture coordinates on stream 1 as TEXCOORD0 (g_arg 0; 8 more
+ * bytes the declaration does not mention after each), or as
+ * TEXCOORD1 behind a TEXCOORD0 of junk (1; stage 0 reads set 1), the
+ * position on stream 0: the 4x4 checker magnified 16 times (as
+ * scene_mag_point). For fixed-function vertex processing the DX8 runtime
+ * takes only the FVF's types and no SKIP (decl_probe), so SHORT2, UBYTE4
+ * and SKIP wait for vertex shaders. */
+static IDirect3DTexture8 *g_dtex;
+static BOOL scene_decl_tc(DWORD set1)
+{
+    static const float q[4][2] = { { 0, 0 }, { 64, 0 }, { 0, 64 }, { 64, 64 } };
+    P3 pos[4];
+    float tc[4][4];                     /* set 0 (junk with set1), set 1 */
+    DWORD d[7], h, i;
+    int x, y;
+    IDirect3DVertexBuffer8 *vp, *vt;
+    want_fill(0x00202020);
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 64; x++) want[y][x] = tx_checker(0, x / 16, y / 16) & 0x00FFFFFF;
+    for (i = 0; i < 4; i++) {
+        float u = q[i][0] > 0 ? 1.0f : 0.0f, v = q[i][1] > 0 ? 1.0f : 0.0f;
+        pos[i].x = q[i][0]; pos[i].y = q[i][1]; pos[i].z = 0.5f;
+        if (set1) { tc[i][0] = 0.6f; tc[i][1] = 0.6f; tc[i][2] = u; tc[i][3] = v; }
+        else { tc[i][0] = u; tc[i][1] = v; tc[i][2] = tc[i][3] = 0.6f; }
+    }
+    d[0] = D3DVSD_STREAM(0);
+    d[1] = D3DVSD_REG(D3DVSDE_POSITION, D3DVSDT_FLOAT3);
+    d[2] = D3DVSD_STREAM(1);
+    d[3] = D3DVSD_REG(D3DVSDE_TEXCOORD0, D3DVSDT_FLOAT2);
+    d[4] = set1 ? D3DVSD_REG(D3DVSDE_TEXCOORD1, D3DVSDT_FLOAT2) : D3DVSD_END();
+    d[5] = D3DVSD_END();                /* set 0 alone: the stream's stride (16) is past its 8 bytes */
+    vp = make_vb(pos, sizeof pos, 0, D3DPOOL_DEFAULT);
+    vt = make_vb(tc, sizeof tc, 0, D3DPOOL_DEFAULT);
+    h = make_decl(d, set1 ? "TEXCOORD0 + TEXCOORD1 on stream 1" : "TEXCOORD0 on stream 1, stride 16");
+    if (!vp || !vt || !h || !g_dtex) {
+        if (vp) IDirect3DVertexBuffer8_Release(vp);
+        if (vt) IDirect3DVertexBuffer8_Release(vt);
+        drop_decl(h);
+        return FALSE;
+    }
+    xf_ortho();
+    tex_stage(g_dtex, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_TEXCOORDINDEX, set1);
+    IDirect3DDevice8_SetVertexShader(g_dev, h);
+    IDirect3DDevice8_SetStreamSource(g_dev, 0, vp, sizeof(P3));
+    IDirect3DDevice8_SetStreamSource(g_dev, 1, vt, sizeof tc[0]);
+    IDirect3DDevice8_DrawPrimitive(g_dev, D3DPT_TRIANGLESTRIP, 0, 2);
+    IDirect3DDevice8_SetStreamSource(g_dev, 0, NULL, 0);
+    IDirect3DDevice8_SetStreamSource(g_dev, 1, NULL, 0);
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_TEXCOORDINDEX, 0);
+    IDirect3DVertexBuffer8_Release(vp);
+    IDirect3DVertexBuffer8_Release(vt);
+    drop_decl(h);
+    return TRUE;
+}
+
+/* which declarations the runtime takes for fixed-function vertex
+ * processing: logged, not checked (the runtime's rule, not ours) */
+static void decl_probe(void)
+{
+    static const struct { DWORD reg, type; const char *n; } pr[] = {
+        { D3DVSDE_DIFFUSE, D3DVSDT_FLOAT4, "FLOAT4 diffuse" }, { D3DVSDE_DIFFUSE, D3DVSDT_UBYTE4, "UBYTE4 diffuse" },
+        { D3DVSDE_TEXCOORD0, D3DVSDT_SHORT2, "SHORT2 texcoord" }, { D3DVSDE_TEXCOORD0, D3DVSDT_UBYTE4, "UBYTE4 texcoord" },
+        { D3DVSDE_TEXCOORD0, D3DVSDT_D3DCOLOR, "D3DCOLOR texcoord" }, { D3DVSDE_NORMAL, D3DVSDT_SHORT4, "SHORT4 normal" },
+        { D3DVSDE_PSIZE, D3DVSDT_FLOAT1, "FLOAT1 point size" }, { D3DVSDE_SPECULAR, D3DVSDT_D3DCOLOR, "D3DCOLOR specular" },
+    };
+    DWORD d[5], h, i;
+    {
+        HRESULT hr;
+        d[0] = D3DVSD_STREAM(0);
+        d[1] = D3DVSD_REG(D3DVSDE_POSITION, D3DVSDT_FLOAT3);
+        d[2] = D3DVSD_SKIP(1);
+        d[3] = D3DVSD_REG(D3DVSDE_DIFFUSE, D3DVSDT_D3DCOLOR);
+        d[4] = D3DVSD_END();
+        h = 0;
+        hr = IDirect3DDevice8_CreateVertexShader(g_dev, d, NULL, &h, 0);
+        say("declaration probe: position, SKIP(1), D3DCOLOR: %s (%08lx)", SUCCEEDED(hr) ? "taken" : "refused", hr);
+        if (SUCCEEDED(hr)) IDirect3DDevice8_DeleteVertexShader(g_dev, h);
+    }
+    for (i = 0; i < sizeof pr / sizeof pr[0]; i++) {
+        HRESULT hr;
+        d[0] = D3DVSD_STREAM(0);
+        d[1] = D3DVSD_REG(D3DVSDE_POSITION, D3DVSDT_FLOAT3);
+        d[2] = D3DVSD_REG(pr[i].reg, pr[i].type);
+        d[3] = D3DVSD_END();
+        h = 0;
+        hr = IDirect3DDevice8_CreateVertexShader(g_dev, d, NULL, &h, 0);
+        say("declaration probe: position + %s: %s (%08lx)", pr[i].n, SUCCEEDED(hr) ? "taken" : "refused", hr);
+        if (SUCCEEDED(hr)) IDirect3DDevice8_DeleteVertexShader(g_dev, h);
+    }
+}
+
+/* scene_light's quad with the normals on stream 1: (128, 191, 255) */
+static BOOL scene_decl_light(void)
+{
+    static const DWORD d[] = { D3DVSD_STREAM(0), D3DVSD_REG(D3DVSDE_POSITION, D3DVSDT_FLOAT3), D3DVSD_STREAM(1),
+                               D3DVSD_REG(D3DVSDE_NORMAL, D3DVSDT_FLOAT3), D3DVSD_END() };
+    static const P3 pos[4] = { { 20, 20, 0.5f }, { 100, 20, 0.5f }, { 20, 100, 0.5f }, { 100, 100, 0.5f } };
+    static const P3 nrm[4] = { { 0, 0, -1 }, { 0, 0, -1 }, { 0, 0, -1 }, { 0, 0, -1 } };
+    D3DLIGHT8 l;
+    D3DMATERIAL8 m;
+    DWORD h;
+    IDirect3DVertexBuffer8 *vp = make_vb(pos, sizeof pos, 0, D3DPOOL_DEFAULT), *vn = make_vb(nrm, sizeof nrm, 0, D3DPOOL_DEFAULT);
+    want_fill(0x00202020);
+    want_rect(20, 20, 100, 100, 0x0080BFFF);
+    h = make_decl(d, "normals on stream 1");
+    if (!vp || !vn || !h) {
+        if (vp) IDirect3DVertexBuffer8_Release(vp);
+        if (vn) IDirect3DVertexBuffer8_Release(vn);
+        drop_decl(h);
+        return FALSE;
+    }
+    xf_ortho();
+    ZeroMemory(&m, sizeof m);
+    m.Diffuse.r = m.Diffuse.g = m.Diffuse.b = m.Diffuse.a = 1.0f;
+    IDirect3DDevice8_SetMaterial(g_dev, &m);
+    ZeroMemory(&l, sizeof l);
+    l.Type = D3DLIGHT_DIRECTIONAL;
+    l.Diffuse.r = 0.5f; l.Diffuse.g = 0.75f; l.Diffuse.b = 1.0f; l.Diffuse.a = 1.0f;
+    l.Direction.z = 1.0f;
+    IDirect3DDevice8_SetLight(g_dev, 7, &l);
+    IDirect3DDevice8_LightEnable(g_dev, 7, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_LIGHTING, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_AMBIENT, 0);
+    IDirect3DDevice8_SetVertexShader(g_dev, h);
+    IDirect3DDevice8_SetStreamSource(g_dev, 0, vp, sizeof(P3));
+    IDirect3DDevice8_SetStreamSource(g_dev, 1, vn, sizeof(P3));
+    IDirect3DDevice8_DrawPrimitive(g_dev, D3DPT_TRIANGLESTRIP, 0, 2);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice8_LightEnable(g_dev, 7, FALSE);
+    IDirect3DDevice8_SetStreamSource(g_dev, 0, NULL, 0);
+    IDirect3DDevice8_SetStreamSource(g_dev, 1, NULL, 0);
+    IDirect3DVertexBuffer8_Release(vp);
+    IDirect3DVertexBuffer8_Release(vn);
+    drop_decl(h);
+    return TRUE;
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
@@ -903,6 +1166,9 @@ static IDirect3DTexture8 *g_tex;
 static void s_mag_point(void) { scene_mag_point(g_tex); }
 static void s_mip(void) { scene_mip(g_tex, g_arg); }
 static void s_bigindex(void) { g_ok = scene_bigindex(); }
+static void s_decl_streams(void) { g_ok = scene_decl_streams(g_arg); }
+static void s_decl_tc(void) { g_ok = scene_decl_tc(g_arg); }
+static void s_decl_light(void) { g_ok = scene_decl_light(); }
 
 static void caps_and_formats(D3DDISPLAYMODE *dm)
 {
@@ -933,7 +1199,7 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
         c.MaxStreams, c.MaxVertexIndex, c.VertexShaderVersion, c.PixelShaderVersion, c.MaxActiveLights,
         c.MaxUserClipPlanes, c.MaxTextureBlendStages);
     check(c.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT, "the HAL does transform and lighting");
-    check(c.MaxStreams >= 1, "MaxStreams %lu: a DX8-level driver", c.MaxStreams);
+    check(c.MaxStreams == 16, "MaxStreams %lu: 16 (declarations over streams, D7)", c.MaxStreams);
     check(c.VertexShaderVersion == 0 && c.PixelShaderVersion == 0, "no shader versions (phase 6)");
     check((c.PrimitiveMiscCaps & (D3DPMISCCAPS_BLENDOP | D3DPMISCCAPS_COLORWRITEENABLE)) ==
           (D3DPMISCCAPS_BLENDOP | D3DPMISCCAPS_COLORWRITEENABLE), "BLENDOP and COLORWRITEENABLE caps");
@@ -1050,6 +1316,25 @@ static void tests(void)
         IDirect3DTexture8_Release(g_tex);
     }
     cube_tests();
+    decl_probe();
+    run(scene_decl_up, "declaration: position + D3DCOLOR, DrawPrimitiveUP", 1);
+    for (i = 0; i < 4; i++) {
+        static const char *dn[4] = { "streams 0 + 1, DrawPrimitive at 3", "streams 0 + 1, indexed, base 3",
+                                     "streams 3 + 0, DrawPrimitive at 3", "streams 3 + 0, indexed, base 3" };
+        g_arg = (DWORD)i;
+        wsprintfA(name, "declaration: %s", dn[i]);
+        run(s_decl_streams, name, 1);
+        check(g_ok, "%s: buffers and declaration created", name);
+    }
+    g_dtex = make_tex(4, 4, 1, tx_checker);
+    for (i = 0; i < 2; i++) {
+        g_arg = (DWORD)i;
+        run(s_decl_tc, i ? "declaration: TEXCOORD1 on stream 1, stage 0 reads set 1" : "declaration: TEXCOORD0 on stream 1, stride 16", 0);
+        check(g_ok, "texture-coordinate scene %d set up", i);
+    }
+    if (g_dtex) IDirect3DTexture8_Release(g_dtex);
+    run(s_decl_light, "declaration: normals on stream 1, lit", 2);
+    check(g_ok, "lit declaration scene set up");
     g_tex = make_tex(64, 64, 3, tx_levels);
     check(g_tex != NULL, "64x64 texture, 3 levels");
     if (g_tex) {
