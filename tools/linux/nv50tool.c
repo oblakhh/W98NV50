@@ -12,6 +12,12 @@
  *   nv50tool chan-test          init, create a channel, bind M2MF/2D/3D, three fence round trips
  *   nv50tool fill-test          init, NV50_2D solid rectangle into a VRAM BO, read back via BAR1
  *   nv50tool copy-test          init, M2MF linear copy between VRAM BOs, compare via BAR1
+ *   nv50tool bios-trace [--rom f] dry run of the VBIOS POST scripts (core/bios): nouveau-style
+ *                               trace of every opcode on stderr, nothing written to the card;
+ *                               the ROM from PROM, or from a file (then no card is needed)
+ *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
+ *                               nouveau does at device init, only when CR00/CR1A say the card
+ *                               was never POSTed (--force: run them anyway; docs/modeset-plan.md M0)
  *
  * The phase-1 commands are ports of nouveau's bring-up, from source and
  * unverified on hardware; run them per docs/hw/bringup.md, not blind.
@@ -26,6 +32,7 @@
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
+#include "bios/bios.h"
 #include "bringup.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,25 +147,118 @@ static int cmd_vram_test(void)
     return bad ? 1 : 0;
 }
 
+/* ---------------------------------------------------------------- VBIOS (core/bios) */
+
+static u8 rom_image[0x10000];
+
+/* The image from a file (bios-trace --rom) or from PROM (the card open). */
+static int bios_load(struct nv50_core *c, const char *file, struct nv50_bios *b)
+{
+    if (file) {
+        FILE *f = fopen(file, "rb");
+        size_t n = f ? fread(rom_image, 1, sizeof rom_image, f) : 0;
+        if (f) fclose(f);
+        if (n < 0x200) { perror(file); return 1; }
+        if (nv50_bios_parse(b, rom_image, (u32)n, 0x92)) return 1;
+        b->crystal = 27000;
+        return 0;
+    }
+    return nv50_bios_load_prom(c, b, rom_image, sizeof rom_image) ? 1 : 0;
+}
+
+struct trace_stat { u32 ops; u32 refused; };
+
+static void trace_op(void *ctx, const struct nv50_bios_init *init, u8 opcode, const char *name)
+{
+    struct trace_stat *st = (struct trace_stat *)ctx;
+    (void)init;
+    st->ops++;
+    if (!nv50_bios_opcode_ported(opcode)) st->refused++;
+    (void)name;
+}
+
+/* bios-trace: nvbios_post with execute 0, then the DCB display scripts the
+ * same way; the trace lines are os_log debug output (stderr). */
+static int cmd_bios_trace(struct nv50_core *c, const char *file)
+{
+    struct nv50_bios b;
+    struct trace_stat st;
+    struct nv50_dcb_output outp;
+    struct nv50_bios_outp info;
+    struct nv50_bios_init init;
+    enum os_log_level prev = getenv("NV50_DEBUG") ? OS_LOG_DBG : OS_LOG_WARN;
+    u8 ver = 0xff, hdr, cnt, len;
+    u32 ops, writes;
+    int i = 0, r;
+
+    if (bios_load(c, file, &b)) return 1;
+    memset(&st, 0, sizeof st);
+    printf("vbios %02x.%02x.%02x.%02x.%02x, %u bytes, BIT at %04x, init table scripts:",
+           b.ver_major, b.ver_chip, b.ver_minor, b.ver_micro, b.ver_patch, b.size, b.bit_offset);
+    for (i = 0; nv50_bios_script(&b, i); i++) printf(" %04x", nv50_bios_script(&b, i));
+    printf(", unknown %04x\n", nv50_bios_unknown_script(&b));
+    if (c) printf("strap 0x101000 = %08x: ramcfg group %u of %u\n", nv_rd32(c, 0x101000),
+                  nv50_bios_ramcfg_index(&b, nv_rd32(c, 0x101000)), nv50_bios_ramcfg_count(&b));
+    else   printf("no card: strap reads as 0, ramcfg group %u of %u\n", nv50_bios_ramcfg_index(&b, 0), nv50_bios_ramcfg_count(&b));
+
+    os_log_set_level(OS_LOG_DBG);
+    r = nv50_bios_post_scripts(&b, c, NV_FALSE, trace_op, &st, &ops, &writes);
+    for (i = 0; nv50_dcb_outp_parse(&b, (u8)i, &ver, &len, &outp); i++) {
+        if (!nv50_bios_outp_match(&b, outp.hasht, outp.hashm, &ver, &hdr, &cnt, &len, &info)) continue;
+        os_dbg("vbios: dcb %d type %x or %x: display script 0 at 0x%04x", i, outp.type, outp.or_, info.script[0]);
+        nv50_bios_init_setup(&init, &b, c, info.script[0], NV_FALSE);
+        init.outp = &outp;
+        init.on_op = trace_op;
+        init.on_op_ctx = &st;
+        if (!r) r = nv50_bios_exec(&init);
+    }
+    os_log_set_level(prev);
+    printf("bios-trace: %u opcodes walked, %u register writes, %u refused%s\n", st.ops, writes, st.refused,
+           r ? " (STOPPED: the POST would fail at the first one)" : "");
+    return r ? 1 : 0;
+}
+
+static int cmd_post(struct nv50_core *c, int force)
+{
+    struct nv50_bios b;
+    struct trace_stat st;
+    nv_bool posted = NV_FALSE;
+    int r;
+
+    if (bios_load(c, NULL, &b)) return 1;
+    memset(&st, 0, sizeof st);
+    if (!getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_INFO);
+    r = nv50_devinit_post(c, &b, force ? NV_TRUE : NV_FALSE, &posted, trace_op, &st);
+    printf("post: %s, %u opcodes, %s\n", posted ? "init tables and display scripts RUN" : "card already POSTed, scripts walked only (--force to run them)",
+           st.ops, r ? "FAILED on a refused opcode" : "ok");
+    return r ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     int r, i, j, force = 0;
+    const char *rom_file = NULL;
     for (i = j = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--force")) force = 1;
+        else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_file = argv[++i];
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
+    if (!strcmp(argv[1], "bios-trace") && rom_file)
+        return cmd_bios_trace(NULL, rom_file);       /* no card needed */
     if ((r = nv50_core_open(&core)) != NV50_OK) {
         fprintf(stderr, "core open failed (%d)\n", r);
         return 1;
     }
     core.force_init = force ? NV_TRUE : NV_FALSE;
     if      (!strcmp(argv[1], "info"))      r = cmd_info();
+    else if (!strcmp(argv[1], "bios-trace")) r = cmd_bios_trace(&core, NULL);
+    else if (!strcmp(argv[1], "post"))      r = cmd_post(&core, force);
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);
