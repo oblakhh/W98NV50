@@ -28,7 +28,8 @@
  * texturing, handle reuse, oFog), pixel shaders 1.1-1.4 (modulate, the
  * constant clamp, modifiers, co-issue, cnd, lrp, texbem, texreg2ar,
  * texm3x2tex, texkill, phase/texld/_x8, texdepth, projected tex,
- * texm3x3tex into a cube, Q8W8V8U8, fog after a shader). The shaders are assembled at build
+ * texm3x3tex into a cube, Q8W8V8U8, fog after a shader) and state blocks
+ * holding shaders and their constants. The shaders are assembled at build
  * time from shaders.asm (tools/gen/d3dasm -h). Scenes known to fail
  * today print "FAIL(known: why)" and are counted apart.
  *
@@ -2161,6 +2162,78 @@ static void scene_ps_fog(void)
     ps_done(g_psh);
 }
 
+/* ---------------------------------------- state blocks with shaders (P3) */
+
+/* A vertex shader colouring from c4 and a pixel shader multiplying by
+ * c0. CreateStateBlock(D3DSBT_ALL) over c4 white, the pixel shader set,
+ * c0 = (1, 0.6, 0.2); then c4 blue, c0 grey, no pixel shader: the left
+ * rectangle is blue (fixed function). Applied: the right one is (255,
+ * 153, 51); a constant not restored gives (0, 0, 51) or (51, 51, 51), the
+ * shader handle not restored white. */
+static void scene_sb_all(void)
+{
+    DWORD hv = make_vs(decl_v0, vs_m4x4_const, "for the state block scenes"), sb = 0;
+    HRESULT hr;
+    g_psh = make_ps(ps_mulv0c0, "mul r0, v0, c0 (state blocks)");
+    want_fill(0x00202020);
+    want_rect(8, 8, 56, 56, 0x000000FF);
+    want_rect(72, 8, 120, 56, 0x00FF9933);
+    if (!hv || !g_psh) { drop_vs(hv); drop_ps(g_psh); return; }
+    vs_consts();
+    VSC(4, 1, 1, 1, 1);
+    PSC(0, 1.0f, 0.6f, 0.2f, 1.0f);
+    IDirect3DDevice8_SetVertexShader(g_dev, hv);
+    IDirect3DDevice8_SetPixelShader(g_dev, g_psh);
+    hr = IDirect3DDevice8_CreateStateBlock(g_dev, D3DSBT_ALL, &sb);
+    check(SUCCEEDED(hr), "CreateStateBlock(D3DSBT_ALL) with shaders bound (%08lx), handle %lx", hr, sb);
+    VSC(4, 0, 0, 1, 1);
+    PSC(0, 0.2f, 0.2f, 0.2f, 1.0f);
+    IDirect3DDevice8_SetPixelShader(g_dev, 0);
+    vs_rect(8, 8, 56, 56);
+    if (sb) {
+        IDirect3DDevice8_ApplyStateBlock(g_dev, sb);
+        vs_rect(72, 8, 120, 56);
+        IDirect3DDevice8_DeleteStateBlock(g_dev, sb);
+    }
+    IDirect3DDevice8_SetPixelShader(g_dev, 0);
+    drop_ps(g_psh);
+    drop_vs(hv);
+}
+
+/* A block recorded with SetPixelShader, SetPixelShaderConstant c0 =
+ * (0.2, 1, 0.6) and SetVertexShaderConstant c4 = (1, 0.4, 1): recording
+ * leaves the device alone (left rectangle white, no pixel shader);
+ * applied: (51, 102, 153). */
+static void scene_sb_record(void)
+{
+    DWORD hv = make_vs(decl_v0, vs_m4x4_const, "for the recorded block"), sb = 0;
+    HRESULT hr;
+    g_psh = make_ps(ps_mulv0c0, "mul r0, v0, c0 (recorded block)");
+    want_fill(0x00202020);
+    want_rect(8, 8, 56, 56, 0x00FFFFFF);
+    want_rect(72, 8, 120, 56, 0x00336699);
+    if (!hv || !g_psh) { drop_vs(hv); drop_ps(g_psh); return; }
+    vs_consts();
+    VSC(4, 1, 1, 1, 1);
+    PSC(0, 1, 1, 1, 1);
+    IDirect3DDevice8_SetVertexShader(g_dev, hv);
+    IDirect3DDevice8_SetPixelShader(g_dev, 0);
+    IDirect3DDevice8_BeginStateBlock(g_dev);
+    IDirect3DDevice8_SetPixelShader(g_dev, g_psh);
+    PSC(0, 0.2f, 1.0f, 0.6f, 1.0f);
+    VSC(4, 1.0f, 0.4f, 1.0f, 1.0f);
+    hr = IDirect3DDevice8_EndStateBlock(g_dev, &sb);
+    check(SUCCEEDED(hr), "EndStateBlock of SetPixelShader + shader constants (%08lx), handle %lx", hr, sb);
+    vs_rect(8, 8, 56, 56);
+    if (sb) {
+        IDirect3DDevice8_ApplyStateBlock(g_dev, sb);
+        vs_rect(72, 8, 120, 56);
+        IDirect3DDevice8_DeleteStateBlock(g_dev, sb);
+    }
+    drop_ps(g_psh);
+    drop_vs(hv);
+}
+
 /* the shader scenes, after the fixed-function ones */
 static void run(void (*s)(void), const char *name, int tol);
 static void shader_tests(void)
@@ -2206,6 +2279,8 @@ static void shader_tests(void)
     run(scene_ps_fog, "ps_1_1 then vertex fog LINEAR (Wine fog_with_shader_test)", 1);
     g_known = NULL;
 
+    run(scene_sb_all, "state block D3DSBT_ALL: vertex shader constants, pixel shader, its constants", 1);
+    run(scene_sb_record, "state block recorded: SetPixelShader, SetPixelShaderConstant, SetVertexShaderConstant", 1);
 
     if (g_stex) IDirect3DTexture8_Release(g_stex);
     if (g_map) IDirect3DTexture8_Release(g_map);
