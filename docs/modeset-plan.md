@@ -70,7 +70,11 @@ clock divider and SOR clock (`nv50.c:1296-1305`, 193-200), then the 3.0
 script (1138-1155). `nv50_sor_power` (212-229) only powers the block:
 the dump shows both SORs powered and dark.
 
-Without code: (a) an HDMI EDID emulator between the DVI-HDMI cable and
+**Found 2026-11-08 (V): no purchase needed.** The MS2130 answers DDC only
+while its stream is open; with tools/vm/capview.sh started before the VM
+the VBIOS lights TMDS and the desktop is on the capture card under the
+VBE driver (SETUP.md, STATUS.md 2026-11-08). M1 is done the same way.
+The options considered before that finding: (a) an HDMI EDID emulator between the DVI-HDMI cable and
 the MS2130 gives the VBIOS a stable EDID, so it should pick TMDS at every
 POST (I; a purchase, the owner's call; also a stable reference later);
 (b) at most an evening probing NVIDIA's INT 10h OEM display selection
