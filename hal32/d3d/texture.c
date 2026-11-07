@@ -45,6 +45,8 @@
                          NV_G80_TIC_SOURCE_##z << NV_TIC_0_Z_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##w << NV_TIC_0_W_SOURCE__SHIFT)
 #define BUMP4 (NV_G80_TIC_TYPE_SNORM << NV_TIC_0_R_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_SNORM << NV_TIC_0_G_DATA_TYPE__SHIFT | \
                NV_G80_TIC_TYPE_UNORM << NV_TIC_0_B_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UNORM << NV_TIC_0_A_DATA_TYPE__SHIFT)
+#define SNORM4 (NV_G80_TIC_TYPE_SNORM << NV_TIC_0_R_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_SNORM << NV_TIC_0_G_DATA_TYPE__SHIFT | \
+                NV_G80_TIC_TYPE_SNORM << NV_TIC_0_B_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_SNORM << NV_TIC_0_A_DATA_TYPE__SHIFT)
 #define BUMP 0x80000000u                /* in .fourcc: a DDPF_BUMPDUDV format (rmask = du, amask = luminance) */
 typedef struct {
     DWORD bpp, rmask, amask, fourcc;
@@ -77,6 +79,13 @@ static const TXFMT fmts[] = {
      * TIC type says (STATUS.md 2026-11-03) */
     { 32, 0x00FF, 0x00FF0000, BUMP, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | BUMP4 | SWZ(R, G, B, ONE_FLOAT), BGRA8,
       "X8L8V8U8" },
+    /* DX8's four-component and 16-bit bump formats (normal maps for
+     * pixel shaders, 3DMark2001's Nature and pixel shader tests): the
+     * runtime passes the D3DFORMAT as the FOURCC; all components signed */
+    { 32, 0, 0, D3DFMT_Q8W8V8U8, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | SNORM4 | SWZ(R, G, B, A), BGRA8,
+      "Q8W8V8U8" },
+    { 32, 0, 0, D3DFMT_V16U16, 1, 4, NV_TIC_0_COMPONENTS_SIZES_R16_G16 | SNORM4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), BGRA8,
+      "V16U16" },
     /* DXT: Mesa's DXT1_RGBA, DXT3_RGBA, DXT5_RGBA; DXT2 and DXT4 are the
      * same blocks with premultiplied colour, which sampling ignores */
     { 4, 0, 0, MAKEFOURCC('D', 'X', 'T', '1'), 4, 8, NV_TIC_0_COMPONENTS_SIZES_DXT1 | UNORM4 | SWZ(R, G, B, A), BGRA8,
@@ -332,6 +341,12 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     (void)*(volatile DWORD *)&w[7];
     flush_needed = TRUE;
     n_created++;
+    if (fmts[f].fourcc == BUMP || fmts[f].tic0 == (NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | SNORM4 | SWZ(R, G, B, A)) ||
+        (fmts[f].tic0 & 0x7f) == NV_TIC_0_COMPONENTS_SIZES_R16_G16 || t->nface == 6) {
+        static DWORD n_sig;             /* signed formats and cubes (phase 6 bring-up): past the log budget */
+        if (n_sig++ < 32) hal_log("texture %lu: %lux%lu %s%s, %lu levels, TIC %lu", n_created, top->width, top->height,
+                                  fmts[f].name, t->nface == 6 ? " cube" : "", t->nlvl, i);
+    } else
     D3D_LOG("texture %lu: %lux%lu %s%s, %lu levels, TIC %lu, %lu KB at %08lx", n_created, top->width, top->height,
             fmts[f].name, t->nface == 6 ? " cube" : "", t->nlvl, i, (DWORD)(in.size >> 10), (DWORD)t->gpu);
     return t;

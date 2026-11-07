@@ -64,6 +64,8 @@ DWORD format_bpp(const DDPIXELFORMAT *pf)
         case MAKEFOURCC('D', 'X', 'T', '3'):
         case MAKEFOURCC('D', 'X', 'T', '4'):
         case MAKEFOURCC('D', 'X', 'T', '5'): return 8;
+        case D3DFMT_Q8W8V8U8:           /* DX8 formats with no DDPIXELFORMAT: the D3DFORMAT as the FOURCC */
+        case D3DFMT_V16U16: return 32;
         }
         return 0;
     }
@@ -114,6 +116,12 @@ static void surf_free(SURFREC *r)
  * (0x28) are bank-swizzled, which the core does not give out yet; the
  * float depth buffer is at least as precise as 24-bit fixed point over
  * [0, 1] (hal32/README.md D1). */
+BOOL is_dxt(DWORD fourcc)
+{
+    return fourcc >= MAKEFOURCC('D', 'X', 'T', '1') && fourcc <= MAKEFOURCC('D', 'X', 'T', '5') &&
+           (fourcc & 0x00FFFFFF) == (MAKEFOURCC('D', 'X', 'T', '1') & 0x00FFFFFF);
+}
+
 static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
@@ -125,7 +133,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         ;
     if (i == MAX_SURFACES) return DDERR_OUTOFVIDEOMEMORY;
     pitch = ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul;     /* the 2D engine wants pitch % 64 == 0 */
-    if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC)) {
+    if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC) && is_dxt(g->ddpfSurface.dwFourCC)) {
         /* DXTn: rows of 4x4 blocks packed one after the other, as
          * applications copy them (vmhal9x ddraw.c SurfaceDataSize) */
         pitch = (((DWORD)g->wWidth + 3) / 4) * (bpp == 4 ? 8u : 16u);
@@ -175,7 +183,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     g->lPitch = (LONG)(zeta ? ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul : pitch);
     /* compressed: DirectDraw reports lPitch as dwLinearSize, the whole
      * surface (Windows' behaviour as Wine's ddraw tests have it) */
-    if (surfs[i].fourcc) g->lPitch = (LONG)(pitch * rows);
+    if (is_dxt(surfs[i].fourcc)) g->lPitch = (LONG)(pitch * rows);
     g->dwReserved1 = i + 1;
     s->ddsCaps.dwCaps &= ~(DWORD)(DDSCAPS_SYSTEMMEMORY | DDSCAPS_NONLOCALVIDMEM);
     s->ddsCaps.dwCaps |= DDSCAPS_VIDEOMEMORY | DDSCAPS_LOCALVIDMEM;

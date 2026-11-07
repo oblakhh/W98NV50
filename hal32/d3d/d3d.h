@@ -39,11 +39,27 @@ typedef struct {
     BYTE  tc_dims[8];
     WORD  streams;                      /* mask of the streams the elements read */
     WORD  vsize[D3D_MAX_STREAMS];       /* per stream: the bytes of a vertex the elements cover */
+    WORD  vreg_mask;                    /* phase 6: a vertex shader's declaration, inputs v0..v15 by register */
+    D3DVELEM vreg[16];
 } D3DVLAYOUT;
 void d3d_parse_fvf(DWORD fvf, D3DVLAYOUT *v);
 /* a DX8 declaration (D3DVSD_* tokens, n DWORDs at most): NULL, or why it
- * cannot feed the fixed-function pipeline */
-const char *d3d_parse_decl(const DWORD *tok, DWORD n, D3DVLAYOUT *v);
+ * cannot feed the fixed-function pipeline (vs = 0) or a vertex shader
+ * (vs = 1: registers v0..v15 into vreg[], every data type) */
+const char *d3d_parse_decl(const DWORD *tok, DWORD n, D3DVLAYOUT *v, int vs);
+
+/* shader.c: DX8 shader tokens by (context, kind, handle) (phase 6) */
+#define D3DSH_VS 0
+#define D3DSH_PS 1
+DWORD d3dsh_create(DWORD ctx_id, DWORD kind, DWORD handle, const DWORD *pre, DWORD npre, const DWORD *code, DWORD ncode);
+int   d3dsh_find(DWORD ctx_id, DWORD kind, DWORD handle);   /* entry index, -1: none */
+DWORD d3dsh_serial(int i);
+int   d3dsh_live(int i, DWORD serial);                    /* entry i still holds that shader */
+const DWORD *d3dsh_code(int i, DWORD *ncode);             /* the shader's tokens */
+const DWORD *d3dsh_pre(int i, DWORD *npre);               /* vs: its declaration */
+BYTE *d3dsh_bad(int i);                                   /* set when it does not compile */
+void  d3dsh_delete(DWORD ctx_id, DWORD kind, DWORD handle);
+void  d3dsh_forget(DWORD ctx_id);
 
 /* context.c: contexts and DrawPrimitives2 surface handles */
 typedef struct {
@@ -83,6 +99,12 @@ typedef struct {
     WORD  strm_um;                      /* SETSTREAMSOURCEUM: streams that are the call's user memory */
     DWORD ib_handle, ib_stride;         /* SETINDICES */
     DWORD sb_rec;                       /* D7: recording into state block entry sb_rec - 1 (dp2.c), 0: not */
+    /* phase 6: shaders (shader.c entries; the serial tells a recreated handle) */
+    DWORD vs_serial;                    /* the bound vertex shader with code, 0: none (FVF or a plain declaration) */
+    DWORD ps_handle, ps_serial;         /* SETPIXELSHADER; serial 0: fixed function */
+    int   vs_idx, ps_idx;               /* their entries when the serials were taken */
+    float vs_const[256][4];             /* SETVERTEXSHADERCONST, declaration CONSTMEM */
+    float ps_const[8][4];               /* SETPIXELSHADERCONST */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
     DWORD dirty;                        /* D3DDIRTY_* */

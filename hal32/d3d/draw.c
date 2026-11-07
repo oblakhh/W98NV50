@@ -128,16 +128,16 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
 /* ------------------------------------------------------ program cache */
 
 #define MAX_PROGS 160
-#define MAX_DEFS  32
+#define MAX_DEFS  96                     /* vs_1_1 may def any of c0..c95 */
 typedef struct {
-    DWORD used, stage, hash, keylen;
+    DWORD used, stage, user, hash, keylen;  /* user: compiled from an application's tokens (key UKEY) */
     BYTE  key[sizeof(struct ffvs_key) > sizeof(struct ffps_key) ? sizeof(struct ffvs_key) : sizeof(struct ffps_key)];
     DWORD off;                          /* in the stage's code segment */
     struct sh_nv50_info info;
     struct sh_nv50_def defs[MAX_DEFS];
 } PROG;
 static PROG progs[MAX_PROGS];
-static DWORD seg_next[2], n_compiled;
+static DWORD seg_next[2], n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog;
 
 /* what the hardware state says (the DirectDraw channel's 3D object) */
 static struct {
@@ -154,6 +154,7 @@ static void cache_reset(void)
     ZeroMemory(progs, sizeof progs);
     seg_next[0] = seg_next[1] = 0;
     st.vp = st.fp = NULL;
+    cache_epoch++;
     hal_log("3D: program cache reset after %lu programs", n_compiled);
 }
 
@@ -166,7 +167,14 @@ static void as_program(const PROG *p, struct sh_program *out)
     out->nv50.defs = (struct sh_nv50_def *)p->defs;
 }
 
-static PROG *get_prog(DWORD stage, const void *key, DWORD keylen)
+/* phase 6: an application's shader, by its shader.c serial and the
+ * state the compile depends on */
+typedef struct {
+    DWORD serial;
+    struct sh_parse_opts o;
+} UKEY;
+
+static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, const DWORD *tok, DWORD ntok)
 {
     DWORD h = ff_key_hash(key, keylen), i, freei = MAX_PROGS, bytes, *dst;
     struct sh_program sp;
@@ -174,15 +182,19 @@ static PROG *get_prog(DWORD stage, const void *key, DWORD keylen)
     int r;
     PROG *p;
     for (i = 0; i < MAX_PROGS; i++) {
-        if (progs[i].used && progs[i].stage == stage && progs[i].hash == h && progs[i].keylen == keylen &&
-            !memcmp(progs[i].key, key, keylen))
+        if (progs[i].used && progs[i].stage == stage && progs[i].user == user && progs[i].hash == h &&
+            progs[i].keylen == keylen && !memcmp(progs[i].key, key, keylen))
             return &progs[i];
         if (!progs[i].used && freei == MAX_PROGS) freei = i;
     }
     ZeroMemory(&sp, sizeof sp);
-    r = stage ? sh_compile_ffps((const struct ffps_key *)key, &sp, &d) : sh_compile_ffvs((const struct ffvs_key *)key, &sp, &d);
+    if (user)
+        r = sh_compile_tokens_opts((const u32 *)tok, ntok, &((const UKEY *)key)->o, &sp, &d);
+    else
+        r = stage ? sh_compile_ffps((const struct ffps_key *)key, &sp, &d) : sh_compile_ffvs((const struct ffvs_key *)key, &sp, &d);
     if (r != SH_OK) {
-        hal_log("3D: %s program does not compile: %s", stage ? "pixel" : "vertex", d.msg);
+        hal_log("3D: %s%s program does not compile: %s (token %lx: %08lx)", user ? "application's " : "",
+                stage ? "pixel" : "vertex", d.msg, d.token, user && d.token < ntok ? tok[d.token] : 0);
         return NULL;
     }
     bytes = (sp.code_words * 4 + 255) & ~255ul;
@@ -198,6 +210,7 @@ static PROG *get_prog(DWORD stage, const void *key, DWORD keylen)
     p = &progs[freei];
     ZeroMemory(p, sizeof *p);
     p->used = 1;
+    p->user = user;
     p->stage = stage;
     p->hash = h;
     p->keylen = keylen;
@@ -213,8 +226,12 @@ static PROG *get_prog(DWORD stage, const void *key, DWORD keylen)
     (void)*(volatile DWORD *)&dst[sp.code_words - 1];   /* the writes land before what follows */
     sh_program_free(&sp);
     n_compiled++;
-    D3D_LOG("3D: %s program %lu: %lu instructions at %lx, %lu inputs, %lu gprs", stage ? "pixel" : "vertex",
-            n_compiled, p->info.instructions, p->off, p->info.ninput, p->info.gpr_count);
+    if (user && n_ulog++ < 64) hal_log("3D: application's %s shader (serial %lu): program %lu, %lu instructions, %lu inputs, %lu outputs, "
+                      "%lu gprs, %lu defs, samplers %lx", stage ? "pixel" : "vertex", ((const UKEY *)key)->serial, n_compiled,
+                      p->info.instructions, p->info.ninput, p->info.noutput, p->info.gpr_count, p->info.ndef,
+                      p->info.sampler_mask);
+    else D3D_LOG("3D: %s program %lu: %lu instructions at %lx, %lu inputs, %lu gprs", stage ? "pixel" : "vertex",
+                 n_compiled, p->info.instructions, p->off, p->info.ninput, p->info.gpr_count);
     return p;
 }
 
@@ -304,7 +321,7 @@ void d3d_parse_fvf(DWORD fvf, FVFINFO *v)
  * registers are the fixed-function inputs (D3DVSDE_*): tweening
  * (POSITION2, NORMAL2), the tessellator and blend weights are not
  * advertised, so a declaration using them is refused. */
-const char *d3d_parse_decl(const DWORD *tok, DWORD n, FVFINFO *v)
+const char *d3d_parse_decl(const DWORD *tok, DWORD n, FVFINFO *v, int vs)
 {
     static const BYTE dsize[8] = { 4, 8, 12, 16, 4, 4, 4, 8 };    /* D3DVSDT_* bytes */
     static const BYTE dcomp[8] = { 1, 2, 3, 4, 4, 4, 2, 4 };
@@ -334,6 +351,14 @@ const char *d3d_parse_decl(const DWORD *tok, DWORD n, FVFINFO *v)
                 case 6: fmt = NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_16_16 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_SSCALED; break;
                 case 7: fmt = NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_16_16_16_16 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_SSCALED; break;
                 default: fmt = float_fmt(dt + 1); break;
+                }
+                if (vs) {               /* a vertex shader: v# as given, any type (phase 6) */
+                    if (reg >= 16) return "vertex shader input above v15";
+                    if (off + dsize[dt] > 256) return "element past 256 bytes";
+                    elem(v, &v->vreg[reg], stream, off, dcomp[dt], fmt, dsize[dt]);
+                    v->vreg_mask |= (WORD)(1u << reg);
+                    off += dsize[dt];
+                    break;
                 }
                 switch (reg) {
                 case 0:                 /* POSITION: xyz (fixed function has no w input) */
@@ -371,7 +396,7 @@ const char *d3d_parse_decl(const DWORD *tok, DWORD n, FVFINFO *v)
             return "unknown token";
         }
     }
-    if (!v->pos.present) return "no position";
+    if (vs ? !v->vreg_mask : !v->pos.present) return vs ? "no inputs" : "no position";
     return NULL;
 }
 
@@ -384,6 +409,7 @@ static const VELEM *elem_for(const FVFINFO *v, DWORD sem, DWORD idx)
     case IR_SEM_PSIZE: return &v->psize;
     case IR_SEM_COLOR: return idx == 0 ? &v->diffuse : idx == 1 ? &v->specular : NULL;
     case IR_SEM_TEXCOORD: return idx < 8 ? &v->tc[idx] : NULL;
+    case IR_SEM_GENERIC: return idx < 16 && v->vreg_mask ? &v->vreg[idx] : NULL;   /* DX8 vs_1_1: v# */
     }
     return NULL;
 }
@@ -464,6 +490,10 @@ static void d3dcolor(DWORD c, float out[4])
 static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
 {
     static float k[256][4];
+    if (vp->user) {                     /* an application's shader: its constants as set */
+        upload_cb(0, vp, (const float (*)[4])c->vs_const, 256, 0, SH_NV50_CB_USER);
+        return;
+    }
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
     float x = (float)c->vx, y = (float)c->vy, fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
     ZeroMemory(k, sizeof k);
@@ -496,15 +526,19 @@ static void ps_constants(D3DCTX *c, const PROG *fp)
 {
     static float k[16][4];
     float fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
-    ZeroMemory(k, sizeof k);
-    d3dcolor(c->rs[D3DRS_TEXTUREFACTOR], k[0]);
-    d3dcolor(c->rs[D3DRS_FOGCOLOR], k[1]);
-    if (fe != fs) {
-        k[2][0] = fe;
-        k[2][1] = 1.0f / (fe - fs);
+    if (fp->user) {                     /* c0..c7 as set; the program's defs and ps 1.x clamp in upload_cb */
+        upload_cb(1, fp, (const float (*)[4])c->ps_const, 8, 1, SH_NV50_CB_USER);
+    } else {
+        ZeroMemory(k, sizeof k);
+        d3dcolor(c->rs[D3DRS_TEXTUREFACTOR], k[0]);
+        d3dcolor(c->rs[D3DRS_FOGCOLOR], k[1]);
+        if (fe != fs) {
+            k[2][0] = fe;
+            k[2][1] = 1.0f / (fe - fs);
+        }
+        k[2][2] = rsf(c, D3DRS_FOGDENSITY);
+        upload_cb(1, fp, (const float (*)[4])k, 16, 1, SH_NV50_CB_USER);
     }
-    k[2][2] = rsf(c, D3DRS_FOGDENSITY);
-    upload_cb(1, fp, (const float (*)[4])k, 16, 1, SH_NV50_CB_USER);
     if (fp->info.bumpenv_mask) {        /* bump-env matrices and luminance scale/offset: aux c-space, buffer 2 */
         static float be[16][4], cb[16][4];
         struct sh_program sp;
@@ -754,12 +788,57 @@ static BOOL copy_streams(void)
 static void vtx_flush(void);
 
 /* everything a draw needs; FALSE: nothing to draw into, or no programs */
+/* the program of the context's vertex (stage 0) or pixel (1) shader,
+ * compiled for the current state; NULL: none we can draw with (logged) */
+static PROG *user_prog(D3DCTX *c, DWORD stage)
+{
+    DWORD serial = stage ? c->ps_serial : c->vs_serial, ntok, i;
+    int *idx = stage ? &c->ps_idx : &c->vs_idx;
+    const DWORD *tok;
+    UKEY k;
+    PROG *p;
+    if (!serial) return NULL;
+    if (!d3dsh_live(*idx, serial)) {    /* a handle we do not have */
+        if (n_unbound++ < 8) hal_log("3D: draw skipped: the %s shader set is not there (serial %lx)", stage ? "pixel" : "vertex",
+                                     serial);
+        return NULL;
+    }
+    if (*d3dsh_bad(*idx)) return NULL;
+    tok = d3dsh_code(*idx, &ntok);
+    ZeroMemory(&k, sizeof k);
+    k.serial = serial;
+    sh_parse_opts_init(&k.o);
+    k.o.level = SH_LEVEL_SM1;
+    if (stage) {
+        /* ps 1.0-1.3 sample the texture bound to stage N: its type and
+         * projection; 1.4 advertised, so every 1.x shader gets [-8, 8]
+         * (shader/ir/README.md section 10) */
+        for (i = 0; i < 8; i++) {
+            k.o.ps1_tex_target[i] = (u8)d3dtex_target(c, i);
+            if (c->ts[i][D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED) k.o.ps1_projected |= 1u << i;
+        }
+        k.o.ps1_max_value = 8.0f;
+    }
+    p = get_prog(stage, 1, &k, sizeof k, tok, ntok);
+    if (!p) *d3dsh_bad(*idx) = 1;       /* logged once by get_prog; its draws are skipped */
+    else if (stage && n_compiled != n_ps_seen && n_pslog++ < 48) {  /* compiled just now: the state it was for */
+        n_ps_seen = n_compiled;
+        hal_log("3D: pixel shader serial %lu for targets %u %u %u %u, projected %lx; ttff %lx %lx %lx %lx, tci %lx %lx %lx %lx",
+                serial, k.o.ps1_tex_target[0], k.o.ps1_tex_target[1], k.o.ps1_tex_target[2], k.o.ps1_tex_target[3],
+                k.o.ps1_projected, c->ts[0][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[1][D3DTSS_TEXTURETRANSFORMFLAGS],
+                c->ts[2][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[3][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[0][D3DTSS_TEXCOORDINDEX],
+                c->ts[1][D3DTSS_TEXCOORDINDEX], c->ts[2][D3DTSS_TEXCOORDINDEX], c->ts[3][D3DTSS_TEXCOORDINDEX]);
+    }
+    return p;
+}
+
 static BOOL prepare(D3DCTX *c, BOOL points)
 {
     struct ffvs_key vk;
     struct ffps_key pk;
     u8 order[FF_MAX_LIGHTS];
-    PROG *vp, *fp;
+    PROG *vp, *fp, *uvp, *ufp;
+    DWORD epoch, tries;
     SURFREC *rt = d3dhw_bind(c);
     DWORD i;
     if (!rt) return FALSE;
@@ -770,7 +849,22 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         st.vtx_gen = 0;
         d3dhw_fb_changed = FALSE;
     }
-    if (!call.lay.pos.present || !call.count) return FALSE;
+    if ((!call.lay.pos.present && !call.lay.vreg_mask) || !call.count) return FALSE;
+    /* phase 6: the application's shaders. A vertex shader only with its
+     * own declaration's layout (a DX7 token's FVF vertices in the same
+     * call use the fixed-function one) */
+    tries = 0;
+again:
+    epoch = cache_epoch;
+    uvp = ufp = NULL;
+    if (call.lay.vreg_mask) {
+        if (!(uvp = user_prog(c, 0))) return FALSE;
+    }
+    if (c->ps_serial && !(ufp = user_prog(c, 1))) return FALSE;
+    if (epoch != cache_epoch) {         /* the pixel shader's compile reset the cache */
+        if (tries++) return FALSE;
+        goto again;
+    }
     c->ff.decl = call.lay.decl;
     for (i = 0; i < FF_MAX_STAGES; i++) {
         c->ff.decl_tc_dims[i] = call.lay.tc_dims[i];
@@ -783,13 +877,22 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     else tnl_lights(c);                 /* D4 */
     if (((c->ff.decl & FF_DECL_XYZRHW) != 0) != st.vp_rhw) c->dirty |= D3DDIRTY_VIEWPORT | D3DDIRTY_VSCONST;
     c->ff.draw_points = points;
-    c->ff.vs_is_ff = 1;
-    c->ff.ps_is_ff = 1;
+    c->ff.vs_is_ff = !uvp;
+    c->ff.ps_is_ff = !ufp;
+    c->ff.vs_writes_fog = 0;
+    if (uvp)
+        for (i = 0; i < uvp->info.noutput; i++)
+            if (uvp->info.out[i].sem == IR_SEM_FOG) c->ff.vs_writes_fog = 1;
     ff_build_keys(&c->ff, &vk, &pk, order);
     CopyMemory(c->light_order, order, sizeof order);
-    vp = get_prog(0, &vk, sizeof vk);
-    fp = get_prog(1, &pk, sizeof pk);
+    vp = uvp ? uvp : get_prog(0, 0, &vk, sizeof vk, NULL, 0);
+    fp = ufp ? ufp : get_prog(1, 0, &pk, sizeof pk, NULL, 0);
     if (!vp || !fp) return FALSE;
+    /* a compile reset the cache: the programs got before it are gone */
+    if (epoch != cache_epoch) {
+        if (tries++) return FALSE;
+        goto again;
+    }
     if (vp != st.vp || fp != st.fp) {
         struct sh_program sv, sf;
         struct sh_nv50_linkage lk;

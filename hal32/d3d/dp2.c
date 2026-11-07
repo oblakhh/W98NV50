@@ -388,6 +388,21 @@ void d3d_decl_forget(DWORD ctx_id)
     for (i = 0; i < MAX_DECL8; i++)
         if (decl8[i].ctx == ctx_id) decl8[i].ctx = 0;
     sb_forget(ctx_id);
+    d3dsh_forget(ctx_id);
+}
+
+static DWORD n_psh_log, n_vsh_log;
+
+/* a shader's tokens into the log, 8 to a line (phase 6 bring-up) */
+static void log_tokens(const char *what, const DWORD *t, DWORD n)
+{
+    DWORD i, k;
+    for (i = 0; i < n; i += 8) {
+        char line[8 * 9 + 1], *o = line;
+        for (k = i; k < n && k < i + 8; k++) o += wsprintfA(o, "%08lx ", t[k]);
+        *o = 0;
+        hal_log("  %s %3lu: %s", what, i, line);
+    }
 }
 
 static void decl_create(D3DCTX *ctx, const D3DHAL_DP2CREATEVERTEXSHADER *v)
@@ -403,8 +418,13 @@ static void decl_create(D3DCTX *ctx, const D3DHAL_DP2CREATEVERTEXSHADER *v)
             return;
         }
     }
-    why = d3d_parse_decl(tok, v->dwDeclSize / 4, &decl8[i].lay);
-    if (!why && v->dwCodeSize) why = "has shader code (no vertex shaders advertised)";
+    why = d3d_parse_decl(tok, v->dwDeclSize / 4, &decl8[i].lay, v->dwCodeSize != 0);
+    /* phase 6: a vertex shader; its code (and declaration, for CONSTMEM)
+     * into shader.c */
+    if (!why && v->dwCodeSize && n_vsh_log++ < 32) log_tokens("vs", tok + v->dwDeclSize / 4, v->dwCodeSize / 4);
+    if (!why && v->dwCodeSize &&
+        !d3dsh_create(ctx->id, D3DSH_VS, v->dwHandle, tok, v->dwDeclSize / 4, tok + v->dwDeclSize / 4, v->dwCodeSize / 4))
+        why = "no room for the shader";
     decl8[i].ctx = ctx->id;
     decl8[i].handle = v->dwHandle;
     decl8[i].ok = !why;
@@ -636,6 +656,28 @@ static DWORD rec_size8(DWORD op)
     return 0;
 }
 
+/* SETVERTEXSHADER of a shader with code: its entry, and the constants
+ * its declaration carries (D3DVSD_CONST: count vec4 from address) */
+static void vs_bind(D3DCTX *ctx)
+{
+    const DWORD *t;
+    DWORD n, i;
+    ctx->vs_idx = d3dsh_find(ctx->id, D3DSH_VS, ctx->vs_handle);
+    ctx->vs_serial = d3dsh_serial(ctx->vs_idx);
+    if (!ctx->vs_serial) { ctx->lay8_ok = 0; return; }
+    t = d3dsh_pre(ctx->vs_idx, &n);
+    for (i = 0; i < n && t[i] != 0xFFFFFFFFul; i++) {
+        DWORD type = t[i] >> 29;
+        if (type == 4) {                /* CONSTMEM */
+            DWORD cnt = (t[i] >> 25) & 0xF, addr = t[i] & 0x7F, k;
+            for (k = 0; k < cnt && i + 4 * (k + 1) < n; k++)
+                if (addr + k < 256) CopyMemory(ctx->vs_const[addr + k], &t[i + 1 + 4 * k], 16);
+            i += 4 * cnt;
+            ctx->dirty |= D3DDIRTY_VSCONST;
+        } else if (type == 5) i += (t[i] >> 24) & 0x1F;
+    }
+}
+
 static DWORD n_note8;                   /* DX8 tokens we accept without acting, logged */
 static void note8(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
 {
@@ -652,6 +694,7 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         ctx->vs_handle = ((const D3DHAL_DP2VERTEXSHADER *)p)[n - 1].dwHandle;
         ctx->fvf8 = 0;
         ctx->lay8_ok = 0;
+        ctx->vs_serial = 0;
         if (!(ctx->vs_handle & 1)) {
             ctx->fvf8 = ctx->vs_handle;
             d3d_parse_fvf(ctx->fvf8, &ctx->lay8);
@@ -661,6 +704,7 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
             if (k >= 0 && decl8[k].ok) {
                 ctx->lay8 = decl8[k].lay;
                 ctx->lay8_ok = 1;
+                if (ctx->lay8.vreg_mask) vs_bind(ctx);
             } else note8(ctx, k < 0 ? "SETVERTEXSHADER: no such declaration" : "SETVERTEXSHADER: a declaration we cannot draw with",
                          ctx->vs_handle, 0);
         }
@@ -717,8 +761,51 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         }
         break;
     case D3DDP2OP_SETPIXELSHADER:
-        if (n && ((const D3DHAL_DP2PIXELSHADER *)p)[n - 1].dwHandle)
-            note8(ctx, "SETPIXELSHADER with a shader (none advertised)", ((const D3DHAL_DP2PIXELSHADER *)p)[n - 1].dwHandle, 0);
+        if (!n) break;
+        ctx->ps_handle = ((const D3DHAL_DP2PIXELSHADER *)p)[n - 1].dwHandle;
+        ctx->ps_serial = 0;
+        if (ctx->ps_handle) {
+            ctx->ps_idx = d3dsh_find(ctx->id, D3DSH_PS, ctx->ps_handle);
+            ctx->ps_serial = d3dsh_serial(ctx->ps_idx);
+            /* a handle we do not have: its draws are skipped (as with a
+             * pixel shader that does not compile) rather than drawn with
+             * fixed function */
+            if (!ctx->ps_serial) { note8(ctx, "SETPIXELSHADER: no such shader", ctx->ps_handle, 0); ctx->ps_serial = ~0ul; }
+        }
+        ctx->dirty |= D3DDIRTY_PSCONST;
+        break;
+    case D3DDP2OP_SETVERTEXSHADERCONST:
+    case D3DDP2OP_SETPIXELSHADERCONST:
+        for (i = 0; i < n; i++) {           /* each record followed by its constants */
+            const D3DHAL_DP2SETVERTEXSHADERCONST *k = (const D3DHAL_DP2SETVERTEXSHADERCONST *)p;
+            DWORD max = c->bCommand == D3DDP2OP_SETVERTEXSHADERCONST ? 256 : 8, r = k->dwRegister, m = k->dwCount;
+            float (*dst)[4] = c->bCommand == D3DDP2OP_SETVERTEXSHADERCONST ? ctx->vs_const : ctx->ps_const;
+            if (r < max) CopyMemory(dst[r], k + 1, (m < max - r ? m : max - r) * 16);
+            if (r >= max || m > max - r) note8(ctx, "shader constants past the last register", r, m);
+            p += sizeof *k + m * 16;
+        }
+        ctx->dirty |= c->bCommand == D3DDP2OP_SETVERTEXSHADERCONST ? D3DDIRTY_VSCONST : D3DDIRTY_PSCONST;
+        break;
+    case D3DDP2OP_CREATEPIXELSHADER:
+        for (i = 0; i < n; i++) {
+            const D3DHAL_DP2CREATEPIXELSHADER *v = (const D3DHAL_DP2CREATEPIXELSHADER *)p;
+            if (!d3dsh_create(ctx->id, D3DSH_PS, v->dwHandle, NULL, 0, (const DWORD *)(v + 1), v->dwCodeSize / 4))
+                note8(ctx, "CREATEPIXELSHADER: no room", v->dwHandle, v->dwCodeSize);
+            else if (n_psh_log++ < 32) {
+                hal_log("DP2 ctx %lu: pixel shader %lx, %lu bytes, version %08lx", ctx->id, v->dwHandle, v->dwCodeSize,
+                        v->dwCodeSize >= 4 ? *(const DWORD *)(v + 1) : 0);
+                log_tokens("ps", (const DWORD *)(v + 1), v->dwCodeSize / 4);
+            }
+            p += sizeof *v + v->dwCodeSize;
+        }
+        break;
+    case D3DDP2OP_DELETEPIXELSHADER:
+        for (i = 0; i < n; i++) {
+            DWORD h = ((const D3DHAL_DP2PIXELSHADER *)p)[i].dwHandle;
+            d3dsh_delete(ctx->id, D3DSH_PS, h);
+            /* the bound one: back to fixed function, as Wine's d3d8 */
+            if (h == ctx->ps_handle) { ctx->ps_handle = ctx->ps_serial = 0; ctx->dirty |= D3DDIRTY_PSCONST; }
+        }
         break;
     case D3DDP2OP_CREATEVERTEXSHADER:
         for (i = 0; i < n; i++) {           /* each record followed by its declaration and code */
@@ -731,15 +818,19 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         for (i = 0; i < n; i++) {
             int k = decl_find(ctx->id, ((const D3DHAL_DP2VERTEXSHADER *)p)[i].dwHandle);
             if (k >= 0) decl8[k].ctx = 0;
+            d3dsh_delete(ctx->id, D3DSH_VS, ((const D3DHAL_DP2VERTEXSHADER *)p)[i].dwHandle);
+            if (((const D3DHAL_DP2VERTEXSHADER *)p)[i].dwHandle == ctx->vs_handle) {
+                ctx->vs_serial = 0;
+                ctx->lay8_ok = 0;
+            }
         }
         break;
-    case D3DDP2OP_CREATEPIXELSHADER:
     case D3DDP2OP_DRAWRECTPATCH:
     case D3DDP2OP_DRAWTRIPATCH:
     case D3DDP2OP_VOLUMEBLT:
         note8(ctx, opname(c->bCommand), c->bCommand, n);
         break;
-    default:                            /* DELETE*SHADER, *SHADERCONST, ADDDIRTYRECT/BOX: nothing to do */
+    default:                            /* ADDDIRTYRECT/BOX: nothing to do */
         break;
     }
 }
@@ -1043,7 +1134,24 @@ static void sb_capture(D3DCTX *ctx, int b)
                 ((D3DHAL_DP2SETINDICES *)q + i)->dwStride = ctx->ib_stride;
             }
             break;
-        default:                        /* WINFO, MULTIPLYTRANSFORM, shaders and their constants: as recorded */
+        case D3DDP2OP_SETPIXELSHADER:
+            for (i = 0; i < n; i++) ((D3DHAL_DP2PIXELSHADER *)q + i)->dwHandle = ctx->ps_handle;
+            break;
+        case D3DDP2OP_SETVERTEXSHADERCONST:
+        case D3DDP2OP_SETPIXELSHADERCONST: {
+            BYTE *r = (BYTE *)q;
+            DWORD max = c->bCommand == D3DDP2OP_SETVERTEXSHADERCONST ? 256 : 8;
+            float (*src)[4] = c->bCommand == D3DDP2OP_SETVERTEXSHADERCONST ? ctx->vs_const : ctx->ps_const;
+            for (i = 0; i < n && r + sizeof(D3DHAL_DP2SETVERTEXSHADERCONST) <= next; i++) {
+                D3DHAL_DP2SETVERTEXSHADERCONST *k = (D3DHAL_DP2SETVERTEXSHADERCONST *)r;
+                if (k->dwRegister < max && k->dwCount <= max - k->dwRegister &&
+                    r + sizeof *k + k->dwCount * 16 <= next)
+                    CopyMemory(k + 1, src[k->dwRegister], k->dwCount * 16);
+                r += sizeof *k + k->dwCount * 16;
+            }
+            break;
+        }
+        default:                        /* WINFO, MULTIPLYTRANSFORM: as recorded */
             break;
         }
         p = next;

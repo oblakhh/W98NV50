@@ -214,7 +214,7 @@ static BOOL target_of(LPDDRAWI_DDRAWSURFACE_LCL s, TARGET *t)
     g = s->lpGbl;
     ZeroMemory(t, sizeof *t);
     if ((r = surf_of(g)) != NULL) {
-        if (r->fourcc) return FALSE;    /* compressed: not pixels the 2D engine knows */
+        if (is_dxt(r->fourcc)) return FALSE;    /* compressed: not pixels the 2D engine knows */
         t->gpu = r->gpu;
         t->pitch = r->pitch;
         t->w = r->width;
@@ -397,6 +397,8 @@ static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
     pf = (ss->dwFlags & DDRAWISURF_HASPIXELFORMAT) ? &ss->lpGbl->ddpfSurface : NULL;
     bpp = pf ? format_bpp(pf) : blk->cur.bpp;
     if (bpp != dbpp || (pf && (pf->dwFlags & DDPF_FOURCC) ? pf->dwFourCC : 0) != fourcc) return FALSE;
+    /* DX8's Q8W8V8U8 and V16U16 come as FOURCCs too: pixels, not blocks */
+    if (!is_dxt(fourcc)) fourcc = 0;
     bw = fourcc ? 4 : 1;
     bpb = fourcc ? (bpp == 4 ? 8 : 16) : bpp / 8;
     if (!bpb) return FALSE;

@@ -66,6 +66,7 @@ typedef struct {
 
 #define WINDOW_HANDLE 0xFFFFFFFFul
 SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g);
+BOOL is_dxt(DWORD fourcc);              /* a DXT1-5 FOURCC (block-compressed); DX8's Q8W8V8U8 / V16U16 are not */
 DWORD surf_index_at(DWORD cpu);         /* D7: a record by its CPU address, 1-based, 0: none */
 DWORD    vid_total(void);
 DWORD    format_bpp(const DDPIXELFORMAT *pf);

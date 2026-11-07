@@ -214,6 +214,16 @@ static void caps8(D3DCAPS8 *c)
     c->MaxVertexIndex = 0xFFFFF;        /* > 0xFFFF: 32-bit indices (d3d8test draws index 70000) */
     c->MaxStreams = 16;                 /* declarations over streams (d3d8test, 2026-11-07); hardware has 16 arrays */
     c->MaxStreamStride = 256;
+    /* phase 6: the compiler's sm1 front end and NV50 backend match the
+     * CPU interpreter on the card for every fixture (make hw-test, phase 4
+     * gate 2026-11-03), ps 1.4 included; the HAL's d3d8test shader scenes
+     * are still to come (docs/phase6-plan.md P1/P2). 256 constants: the
+     * constant buffer holds them and the fixtures address c255. A 1.4
+     * device runs every 1.x shader with registers in [-8, 8]. */
+    c->VertexShaderVersion = D3DVS_VERSION(1, 1);
+    c->MaxVertexShaderConst = 256;
+    c->PixelShaderVersion = D3DPS_VERSION(1, 4);
+    c->MaxPixelShaderValue = 8.0f;
 }
 
 /* The DX8 format list: DDPF_D3DFORMAT entries, the D3DFORMAT in dwFourCC
@@ -239,6 +249,8 @@ static const struct { DWORD fmt, ops; } fmt8[] = {
     { D3DFMT_DXT5, OP_TEX | OP_CUBE },
     { D3DFMT_V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP },
     { D3DFMT_X8L8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP },
+    { D3DFMT_Q8W8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP },  /* phase 6: signed normal maps (texture.c) */
+    { D3DFMT_V16U16, OP_TEX | D3DFORMAT_OP_BUMPMAP },
     { D3DFMT_D16, OP_Z },
     { D3DFMT_D24X8, OP_Z },
     { D3DFMT_D24S8, OP_Z },
