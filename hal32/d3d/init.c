@@ -238,7 +238,11 @@ static const struct { DWORD fmt, ops; } fmt8[] = {
     /* cube maps with mip levels: the formats d3d8test's cube scenes check
      * (UT2003 refuses to start without mipmapped cubes, 2026-11-07) */
     { D3DFMT_X8R8G8B8, OP_TEX | OP_CUBE | OP_TARGET },
-    { D3DFMT_A8R8G8B8, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN },
+    /* A8R8G8B8 render targets (textures too): the shadow draws BGRA8
+     * (shadow.c); a display of X8R8G8B8 renders into it "up to alpha".
+     * VolumeFog (DX8.1 SDK) renders depth into A8R8G8B8 textures */
+    { D3DFMT_A8R8G8B8, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN | D3DFORMAT_OP_OFFSCREEN_RENDERTARGET |
+                           D3DFORMAT_OP_SAME_FORMAT_UP_TO_ALPHA_RENDERTARGET },
     { D3DFMT_R5G6B5, OP_TEX | OP_CUBE | OP_TARGET },
     { D3DFMT_A1R5G5B5, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN },
     { D3DFMT_A4R4G4B4, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN },
