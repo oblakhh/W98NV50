@@ -19,6 +19,10 @@ grey 7, purple after the plane swap) even when the GTS 250 is sending;
 no-signal picture is reported and exits 3. The frame is 1920x1080, the card's scaled picture of whatever mode
 the GTS 250 sends. Needs ffmpeg; no Python dependencies.
 
+The plane swap is applied only when the frame looks swapped (chroma near
+0 over large areas): with the dongle's EDID seen at POST (stream open
+while the VM starts) the colours arrive right (2026-11-08).
+
 While tools/vm/capview.sh holds the device (a person watching), the frame
 comes from its latest.jpg instead: the first one written after the call
 (the file is fresh: under 2 s old). --skip does not apply then.
@@ -103,6 +107,23 @@ def main(argv):
         return 1
     y, cb, cr = d[0:n:997], d[n:2 * n:997], d[2 * n:3 * n:997]
     nosignal = not raw and max(y) <= 8 and all(abs(v - 128) <= 4 for v in cb + cr)
+    # Is the picture really YCbCr? When the VBIOS saw the dongle's EDID at
+    # POST (the stream was open) it sends the picture as to an HDMI display
+    # and the colours arrive right; otherwise the planes are G, B, R. Real
+    # chroma near 0 is rare (saturated blue-free or red-free colours only);
+    # swapped planes have it wherever blue or red is low: black, green,
+    # Windows' teal (2026-11-08).
+    if not raw and not nosignal:
+        low = sum(1 for v in cb + cr if v < 20)
+        if low * 20 < len(cb) + len(cr):          # under 5 %: proper YCbCr
+            raw = True
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuvj444p",
+                                "-s", f"{W}x{H}", "-i", "-", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+                               input=d, capture_output=True, timeout=60)
+            d = r.stdout
+            if len(d) != 3 * n:
+                print("capshot: YCbCr to RGB failed", file=sys.stderr)
+                return 1
     if raw:
         rgb = d
     else:

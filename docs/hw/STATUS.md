@@ -1239,6 +1239,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **the capture card's EDID exists only while its stream is
+  open; with it the VBIOS lights TMDS under nv50.drv.** nouveau bound
+  with the dongle idle: both DVI-I connectors disconnected, no EDID.
+  With an ffmpeg reading /dev/video0: DVI-I-1 connected, a 256-byte EDID
+  (ref/dumps/2026-11-08-ms2130-edid.bin), modes from 1920x1080. VM booted
+  with tools/vm/capview.sh running: VBE reports 28 modes in 5120 KB (the
+  good pattern of 2026-11-06; 27 in 7552 KB without it), and the desktop
+  is on the capture card at 1024x768x32 scaled to 1080 lines, colours
+  right (black (0, 0, 0); no plane swap: the VBIOS treats the sink as HDMI).
+  - Modesetting plan M1 done: dump with nouveau driving TMDS
+    (ref/dumps/2026-11-08-nouveau-tmds.txt): 0x610b70/0x610b74 = 0x101
+    (0 with the analog monitor, 2026-11-01), head 0 total 2200x1125 (CEA
+    1080p60), 0x61c004 = 1, 0x61c804 = 10000001.
+  - After the VM session, nouveau's bind re-initialised the card for
+    Linux: `make hw-test` passed info and vram-test (0 mismatches) without
+    a host reboot. Shader fixtures: 173 of 179 match, 4 skipped (1/w), 2
+    clip-distance cases still read wrong words (being fixed).
 - 2026-11-07 (late), **Phase 6 gate passed: the owner's go-ahead** ("Go
   ahead", after the 3DMark2001 Nature frames read out of VRAM; the owner
   could not watch on a monitor, the capture card being the only display

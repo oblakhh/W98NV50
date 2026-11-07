@@ -2,25 +2,33 @@
 # capview.sh - share the capture card: a live window for a person and the
 # latest frame for tools, from one reader of the device.
 #
-#   capview.sh [--dev /dev/videoN] [--no-window]
+#   capview.sh [--dev /dev/videoN] [--no-window] [--swap]
+#
+# Start it BEFORE the VM: the MS2130 answers DDC (its EDID) only while its
+# stream is open, and the VBIOS picks the digital output from the EDID at
+# POST and at each mode set. Then the card treats it as an HDMI display
+# and the colours arrive right (2026-11-08). Without the EDID the VBIOS
+# drives the DAC only, or, when it did light TMDS, sends RGB the dongle
+# takes for YCbCr: --swap puts those planes back in the window.
 #
 # The MS2130 dongle (tools/vm/capshot.py) can be opened by one process at a
 # time. This one ffmpeg reads it and copies the MJPEG frames, undecoded, to
 #   - $CAP_DIR/latest.jpg (default $XDG_RUNTIME_DIR/nvlegacy-cap, a tmpfs),
 #     rewritten atomically with every frame; capshot.py reads it instead of
 #     the device while it is fresh (under 2 s old);
-#   - ffplay, which shows them with the colour planes put back (the dongle
-#     takes DVI's RGB for YCbCr: Y = G, Cb = B, Cr = R; the filter turns the
-#     planes back into G, B, R, the same as capshot.py's decoding, bit for
-#     bit, 2026-11-07).
+#   - ffplay, which shows them (with --swap: the colour planes put back,
+#     Y = G, Cb = B, Cr = R, the same as capshot.py's decoding of a swapped
+#     frame, bit for bit, 2026-11-07).
 # Stop it with q in the window or Ctrl-C.
 DEV=/dev/video0
 WINDOW=1
+VF=null
 while [ $# -gt 0 ]; do
     case "$1" in
     --dev) DEV=$2; shift 2 ;;
     --no-window) WINDOW=0; shift ;;
-    *) echo "usage: $0 [--dev /dev/videoN] [--no-window]" >&2; exit 2 ;;
+    --swap) VF="format=yuvj444p,mergeplanes=0x000102:gbrp"; shift ;;
+    *) echo "usage: $0 [--dev /dev/videoN] [--no-window] [--swap]" >&2; exit 2 ;;
     esac
 done
 DIR=${CAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/nvlegacy-cap}
@@ -33,4 +41,4 @@ fi
 # shellcheck disable=SC2086
 ffmpeg $IN $FILE -map 0:v -c:v copy -f mjpeg - |
     ffplay -hide_banner -loglevel error -fflags nobuffer -flags low_delay -framedrop \
-        -window_title "GTS 250 (capture card)" -vf "format=yuvj444p,mergeplanes=0x000102:gbrp" -f mjpeg -
+        -window_title "GTS 250 (capture card)" -vf "$VF" -f mjpeg -
