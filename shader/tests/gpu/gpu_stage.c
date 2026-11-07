@@ -275,6 +275,8 @@ out:
     sh_program_free(&fp);
 }
 
+#define FP_INTERP_OFFSET_SHIFT 8     /* FP_INTERPOLANT_CTRL.OFFSET: first result-map entry of the FP inputs */
+
 /* pass-through pixel program: flat TEXCOORD0 -> COLOR0 */
 static struct sh_program passthru;
 static int passthru_ok;
@@ -350,6 +352,18 @@ static void run_vertex(const struct sh_ir_module *m, const struct sh_interp_io *
         if (hw + 1 > nattr) nattr = hw + 1;
     }
     if (sh_nv50_link(&vp, &passthru, &lk, &d)) { verdict(r, GPU_FAIL, "link: %s", d.msg); goto out; }
+    /* Clip-distance outputs are read back as plain words like the others:
+     * the card must not clip the point by them, and the map below is HPOS
+     * + the batch's four words. sh_nv50_link had reserved entries 4.. for
+     * the planes (SEMANTIC_CLIP, CLIP_DISTANCE_ENABLE) and started the FP
+     * inputs behind them (the OFFSET of FP_INTERPOLANT_CTRL and the ids of
+     * SEMANTIC_COLOR); with those left in, the card read the words after
+     * the planes and clipped by the words themselves (hw-test 2026-11-07:
+     * o[1] read 0, o[0] read o[1], a point with 8 planes drew nothing). */
+    lk.clip_enable = 0;
+    lk.semantic_clip = 4;
+    lk.fp_interp = (lk.fp_interp & ~0xff00u) | (4u << FP_INTERP_OFFSET_SHIFT);
+    lk.semantic_color = passthru.nv50.fp_semantic_color | (4u << 8);
     for (b = 0; b < nw; b += 4) {
         u8 map[8];
         float got[4];
