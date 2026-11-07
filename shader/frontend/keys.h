@@ -33,7 +33,7 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 1           /* bump on any change of key layout or meaning */
+#define FF_KEY_VERSION 2           /* bump on any change of key layout or meaning */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -237,8 +237,8 @@ struct ffvs_key {
 enum ffps_fog {
     FFPS_FOG_NONE = 0,
     FFPS_FOG_FACTOR,           /* blend with FOG0.x (vertex fog factor or oFog) */
-    FFPS_FOG_SPECALPHA,        /* blend with COLOR1.w (programmable VS without oFog) */
-    FFPS_FOG_LINEAR,           /* table fog, FOG0.x is the depth */
+    FFPS_FOG_SPECALPHA,        /* blend with COLOR1.w (programmable VS with oD1 but without oFog) */
+    FFPS_FOG_LINEAR,           /* table fog, FOG0.x is the depth (fog_pos: the fragment position) */
     FFPS_FOG_EXP,
     FFPS_FOG_EXP2
 };
@@ -262,6 +262,10 @@ struct ffps_key {
     u8 nstages;                    /* stages before the first COLOROP == DISABLE */
     u8 specular_add;               /* D3DRS_SPECULARENABLE: add COLOR1.rgb after the stages */
     u8 fog;                        /* enum ffps_fog */
+    u8 fog_pos;                    /* table fog: depth from the fragment position input (IR_SEM_POSITION:
+                                    * window z, 1/w) through c[FFPS_C_FOGSEL], not from FOG0: the vertex
+                                    * shader is the application's (FF.md section 5) */
+    u8 pad0[3];
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -315,6 +319,7 @@ struct ff_d3d_state {
     u32 vs_is_ff;                          /* no vertex shader bound */
     u32 ps_is_ff;                          /* no pixel shader bound */
     u32 vs_writes_fog;                     /* programmable VS writes oFog (FF PS fog source) */
+    u32 vs_writes_specular;                /* programmable VS writes oD1 (fog source without oFog) */
 };
 
 void ff_state_init(struct ff_d3d_state *s);
@@ -334,21 +339,23 @@ void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffp
                    u8 light_order[FF_MAX_LIGHTS]);
 
 /*
- * State the generated programs cannot reproduce yet (FF.md "Gaps"); the
- * HAL must check this per draw and not draw silently wrong:
- *   FF_UNSUP_TABLE_FOG_VS  FOGTABLEMODE with a programmable vertex shader and
- *                          the FF pixel stage: the pixel program has no depth
- *                          source; ff_build_keys then builds the pixel key
- *                          WITHOUT fog (oFog is not a depth). The HAL logs it
- *                          once and either accepts unfogged output or falls
- *                          back (e.g. vertex fog from oFog when the shader
- *                          writes it, which is wrong for EXP/EXP2 depth).
- *   FF_UNSUP_CLIP_PLANES   (no longer reported since the vertex programs write
- *                          IR_SEM_CLIPDIST outputs; the value stays reserved)
+ * State the generated programs cannot reproduce (FF.md "Gaps"); the HAL
+ * checks this per draw and does not draw silently wrong. Nothing is
+ * reported today; the values stay reserved:
+ *   FF_UNSUP_TABLE_FOG_VS  (no longer reported: the pixel program takes the
+ *                          table-fog depth from the fragment position behind
+ *                          an application vertex shader, key fog_pos)
+ *   FF_UNSUP_CLIP_PLANES   (no longer reported: the vertex programs write
+ *                          IR_SEM_CLIPDIST outputs)
  */
-#define FF_UNSUP_TABLE_FOG_VS  0x1u
+#define FF_UNSUP_TABLE_FOG_VS  0x1u     /* no longer reported: fog_pos */
 #define FF_UNSUP_CLIP_PLANES   0x2u     /* no longer reported: clip planes are generated */
 u32 ff_state_unsupported(const struct ff_d3d_state *s);
+
+/* The fog mode of the pixel stage for this state (enum ffps_fog = enum
+ * sh_ps_fog): what the FF pixel key gets, and what the HAL passes as
+ * sh_parse_opts.ps_fog behind an application pixel shader. */
+u32 ff_fog_mode(const struct ff_d3d_state *s);
 
 /* FNV-1a over the key bytes, for the program cache. */
 u32 ff_key_hash(const void *key, u32 size);

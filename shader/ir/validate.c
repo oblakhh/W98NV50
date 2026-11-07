@@ -51,7 +51,7 @@ static int check_src(const struct sh_ir_module *m, const struct ir_inst *in, u32
         if (src->index != 0) FAIL("ir %u (%s): src%u %s%d out of range", i, name, s, ir_file_name(src->file), (int)src->index);
         break;
     case IR_FILE_BUMPENV:
-        if (src->index < 0 || src->index >= 2 * IR_MAX_STAGES) FAIL("ir %u (%s): src%u be%d out of range", i, name, s, (int)src->index);
+        if (src->index < 0 || src->index >= IR_MAX_AUX) FAIL("ir %u (%s): src%u be%d out of range", i, name, s, (int)src->index);
         break;
     default:
         FAIL("ir %u (%s): src%u has file %s", i, name, s, ir_file_name(src->file));

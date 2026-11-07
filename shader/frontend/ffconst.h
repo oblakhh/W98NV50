@@ -141,7 +141,17 @@
 #define FFPS_C_FOG              2
 #define FFPS_C_TSSCONST0        3   /* D3DTSS_CONSTANT of stage i at 3 + i */
 #define FFPS_C_TSSCONST(i)     (FFPS_C_TSSCONST0 + (i))                   /* 3..10 */
-#define FFPS_CONST_COUNT       11
+/*
+ * Table-fog depth behind an application vertex shader (key fog_pos): the
+ * pixel program reads the fragment position (window z, 1 / w) and takes
+ * d = |(pos.z * A + B) / pos.w|, (A, B, 0, 0) here. For an affine
+ * projection (the vertex output z is the depth, FFVS_C_FOGSEL) A = 1 /
+ * (zmax - zmin), B = -zmin / (zmax - zmin) of the viewport's depth range
+ * (d = z_clip = z_ndc * w); else A = 0, B = 1 (d = w). Same values as
+ * ir.h IR_AUX_FOGSEL for the fog epilogue behind a pixel shader.
+ */
+#define FFPS_C_FOGSEL          11
+#define FFPS_CONST_COUNT       12
 
 /*
  * Bump mapping does not use c[]: the pixel program reads IR_FILE_BUMPENV

@@ -91,4 +91,17 @@ static __inline struct ir_dst ffg_do(s32 slot, u32 mask) { return ir_dst_reg(IR_
 static __inline void ffg_mov(struct ffg *g, struct ir_dst d, struct ir_src a) { ffg_op1(g, IR_OP_MOV, d, a); }
 static __inline void ffg_sat(struct ffg *g, struct ir_dst d, struct ir_src a) { ffg_op1(g, IR_OP_MOV, d, a)->dst.sat = 1; }
 
+/*
+ * fog.c: the fog stage (FF.md section 5) on temp rgb.xyz: mode is enum
+ * sh_ps_fog (= enum ffps_fog); color / param / sel are the constant
+ * operands (FOGCOLOR; (end, 1/(end-start), density); (A, B) of the depth
+ * from the position input), depth_pos selects the fragment position
+ * input as the table-fog depth instead of FOG0.
+ */
+struct ffg_fog {
+    struct ir_src color, param, sel;
+    int depth_pos;
+};
+void ffg_fog(struct ffg *g, u32 mode, const struct ffg_fog *c, s32 rgb);
+
 #endif /* NV50_SH_FFGEN_H */

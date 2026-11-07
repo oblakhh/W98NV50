@@ -146,16 +146,21 @@ static s32 out_slot(const struct sh_ir_module *m, const char *name)
     if (!strcasecmp(name, "oFog")) return ir_find_output(m, IR_SEM_FOG, 0);
     if (!strcasecmp(name, "oPts")) return ir_find_output(m, IR_SEM_PSIZE, 0);
     if (!strcasecmp(name, "oDepth")) return ir_find_output(m, IR_SEM_DEPTH, 0);
+    if (!strncasecmp(name, "oClip", 5)) { n = (u32)atoi(name + 5); return ir_find_output(m, IR_SEM_CLIPDIST, n); }
     if (!strncasecmp(name, "oD", 2)) { n = (u32)atoi(name + 2); return ir_find_output(m, IR_SEM_COLOR, n); }
     if (!strncasecmp(name, "oC", 2)) { n = (u32)atoi(name + 2); return ir_find_output(m, IR_SEM_COLOR, n); }
     if (!strncasecmp(name, "oT", 2)) { n = (u32)atoi(name + 2); return ir_find_output(m, IR_SEM_TEXCOORD, n); }
     return -2;
 }
 
+/* inputs the epilogues add have no D3D register: "fog" = FOG0 (the vertex
+ * fog factor), "pos" = POSITION0 (fragment window x y z, 1 / w) */
 static s32 in_slot(const struct sh_ir_module *m, const char *name)
 {
     u32 k, n = (u32)atoi(name + 1);
     u32 reg = (name[0] == 't' || name[0] == 'T') ? IR_D3D_T : IR_D3D_V;
+    if (!strcasecmp(name, "fog")) return ir_find_input(m, IR_SEM_FOG, 0);
+    if (!strcasecmp(name, "pos")) return ir_find_input(m, IR_SEM_POSITION, 0);
     for (k = 0; k < m->ninput; k++)
         if (m->inputs[k].d3d_reg == reg && m->inputs[k].d3d_index == n) return (s32)k;
     return -1;
@@ -400,6 +405,13 @@ static int run_file(const char *path, const char *filter)
             else if (!strcmp(key, "maxvalue")) t->opts.ps1_max_value = (float)atof(val);
             else if (!strcmp(key, "level")) t->opts.level = (u32)atoi(val);
             else if (!strcmp(key, "vsconst")) t->opts.vs_max_const = (u32)atoi(val);
+            else if (!strcmp(key, "clip")) t->opts.vs_clip_mask = (u32)strtoul(val, NULL, 0);
+            else if (!strcmp(key, "fog")) {
+                static const char *const modes[] = { "none", "factor", "specalpha", "linear", "exp", "exp2" };
+                u32 i, found = 0;
+                for (i = 0; i < 6; i++) if (!strcmp(val, modes[i])) { t->opts.ps_fog = i; found = 1; }
+                if (!found) { printf("FAIL %s:%d: unknown fog mode %s\n", path, line, val); n_fail++; }
+            }
             else if (!strcmp(key, "textype")) {
                 char kind[16];
                 if (sscanf(s + 4, "%*s %u %15s", &a, kind) == 2 && a < 8)
@@ -409,6 +421,16 @@ static int run_file(const char *path, const char *filter)
         }
         if (!strncmp(s, "tex ", 4)) {
             if (parse_tex(t, s + 4, line)) { printf("FAIL %s:%d: bad texture\n", path, line); n_fail++; }
+            continue;
+        }
+        if (!strncmp(s, "aux ", 4)) {          /* an aux c-space entry as is (ir.h IR_AUX_*) */
+            float v[4] = { 0, 0, 0, 0 };
+            char *eq = strchr(s, '=');
+            u32 i = (u32)atoi(s + 4);
+            int n;
+            if (!eq || i >= IR_MAX_AUX || (n = parse_list(eq + 1, v, 4)) < 1) { printf("FAIL %s:%d: bad aux\n", path, line); n_fail++; continue; }
+            while (n < 4) { v[n] = v[n - 1]; n++; }
+            memcpy(t->bumpenv[i], v, 16);
             continue;
         }
         if (!strncmp(s, "bumpenv ", 8)) {
@@ -435,7 +457,7 @@ static int run_file(const char *path, const char *filter)
             if (reg[0] == 'c' && reg[1] >= '0' && reg[1] <= '9') {
                 u32 i = (u32)atoi(reg + 1);
                 if (i < 256) memcpy(t->consts[i], v, 16);
-            } else if ((reg[0] == 'v' || reg[0] == 't') && t->ninputs < 24) {
+            } else if ((reg[0] == 'v' || reg[0] == 't' || !strcmp(reg, "fog") || !strcmp(reg, "pos")) && t->ninputs < 24) {
                 snprintf(t->inputs[t->ninputs].name, sizeof t->inputs[0].name, "%s", reg);
                 memcpy(t->inputs[t->ninputs].v, v, 16);
                 t->ninputs++;

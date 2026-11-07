@@ -53,12 +53,13 @@ static void test_layout(void)
         FIELD(ffps_stage, result_temp), FIELD(ffps_stage, tex), FIELD(ffps_stage, proj), FIELD(ffps_stage, bump)
     };
     static const struct field ps[] = {
-        FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog), FIELD(ffps_key, st)
+        FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),
+        FIELD(ffps_key, fog_pos), FIELD(ffps_key, pad0), FIELD(ffps_key, st)
     };
     check_layout("ffvs_key", vs, NV_ARRAY_SIZE(vs), sizeof(struct ffvs_key));
     check_layout("ffps_stage", st, NV_ARRAY_SIZE(st), sizeof(struct ffps_stage));
     check_layout("ffps_key", ps, NV_ARRAY_SIZE(ps), sizeof(struct ffps_key));
-    CHECK(sizeof(struct ffps_key) == 4 + FF_MAX_STAGES * sizeof(struct ffps_stage), "ffps_key stage array padded");
+    CHECK(sizeof(struct ffps_key) == 8 + FF_MAX_STAGES * sizeof(struct ffps_stage), "ffps_key stage array padded");
 }
 
 /* ------------------------------------------------------ canonical keys */
@@ -236,14 +237,30 @@ static void test_canonical(void)
     CHECK(VK1.nlights_dir == 2 && VK1.nlights_point == 1 && o1[0] == 1 && o1[1] == 2 && o1[2] == 0,
           "parallel point slots: dir %u point %u order %u %u %u", VK1.nlights_dir, VK1.nlights_point, o1[0], o1[1], o1[2]);
 
-    /* table fog behind a programmable VS: no depth source -> no fog in the
-     * key, and reported as unsupported */
+    /* table fog behind a programmable VS: the depth comes from the
+     * fragment position (fog_pos), not from oFog */
     base(&a); a.fog_enable = 1; a.fog_table_mode = FF_D3DFOG_EXP; a.vs_is_ff = 0; a.vs_writes_fog = 1;
     keys(&a, &VK1, &PK1);
-    CHECK(PK1.fog == FFPS_FOG_NONE, "table fog with an app VS reads oFog as depth (fog %u)", PK1.fog);
-    CHECK(ff_state_unsupported(&a) == FF_UNSUP_TABLE_FOG_VS, "table fog with an app VS not reported");
+    CHECK(PK1.fog == FFPS_FOG_EXP && PK1.fog_pos == 1, "table fog with an app VS: fog %u pos %u", PK1.fog, PK1.fog_pos);
+    CHECK(ff_state_unsupported(&a) == 0, "table fog with an app VS reported unsupported (fog_pos generates it)");
+    CHECK(ff_fog_mode(&a) == FFPS_FOG_EXP, "ff_fog_mode table");
     a.vs_is_ff = 1;
+    keys(&a, &VK1, &PK1);
+    CHECK(PK1.fog == FFPS_FOG_EXP && PK1.fog_pos == 0, "FF VS table fog: fog %u pos %u", PK1.fog, PK1.fog_pos);
     CHECK(ff_state_unsupported(&a) == 0, "FF VS table fog reported unsupported");
+    /* vertex fog behind a programmable VS: oFog, else oD1.w, else FOG0 (0: fully fogged) */
+    a.fog_table_mode = FF_D3DFOG_NONE; a.fog_vertex_mode = FF_D3DFOG_LINEAR; a.vs_is_ff = 0;
+    a.vs_writes_fog = 1; a.vs_writes_specular = 1;
+    keys(&a, &VK1, &PK1);
+    CHECK(PK1.fog == FFPS_FOG_FACTOR && !PK1.fog_pos, "app VS with oFog: fog %u", PK1.fog);
+    a.vs_writes_fog = 0;
+    keys(&a, &VK1, &PK1);
+    CHECK(PK1.fog == FFPS_FOG_SPECALPHA, "app VS with oD1 only: fog %u", PK1.fog);
+    a.vs_writes_specular = 0;
+    keys(&a, &VK1, &PK1);
+    CHECK(PK1.fog == FFPS_FOG_FACTOR, "app VS without oFog and oD1: fog %u (FOG0 reads 0)", PK1.fog);
+    CHECK(ff_fog_mode(&a) == FFPS_FOG_FACTOR, "ff_fog_mode vertex");
+    a.vs_is_ff = 1;
     a.clip_plane_enable = 5;
     CHECK(ff_state_unsupported(&a) == 0, "clip planes reported unsupported (they are generated)");
     keys(&a, &VK1, &PK1);

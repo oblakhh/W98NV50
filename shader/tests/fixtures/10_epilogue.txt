@@ -1,0 +1,262 @@
+# Epilogues the front end appends for the fixed-function stages D3D runs
+# after a shader below 3.0 (shader.h sh_parse_opts.ps_fog / vs_clip_mask):
+#
+# Fog after a ps 1.x shader. Semantics from the Windows results recorded in
+# Wine dlls/d3d8/tests/visual.c fog_with_shader_test (GeForce 7600GS, XP):
+# with a vertex shader the oFog value is the fog factor as is, whatever
+# FOGVERTEXMODE says; a vertex shader writing no oFog gives a fully fogged
+# quad; FOGTABLEMODE wins and uses the fragment depth with the LINEAR /
+# EXP / EXP2 formulas (D3D9 SDK "Fog Formulas"); the pixel shader's alpha
+# is untouched. Specular is NOT added after a pixel shader (Wine d3d8
+# test_specular_shaders: vs + ps with SPECULARENABLE gives the ps result
+# 0x7f00, not 0xff00). Constants: aux 16 = fog colour, 17 = (end,
+# 1/(end-start), density), 18 = (A, B) with depth d = |(pos.z*A + B)/pos.w|
+# of the fragment position (window z, 1/w): (0, 1) gives w, (1/(zmax-zmin),
+# -zmin/(zmax-zmin)) gives z_clip = z_ndc * w.
+#
+# User clip planes behind a vs 1.x shader: CLIPDIST k = dp4(oPos, plane k),
+# planes in clip space as the application set them (D3D8 SetClipPlane with
+# programmable vertex processing; Wine glsl_shader.c dot(gl_Position,
+# clip_planes[k]), stateblock.c leaves them untransformed with a vs).
+
+=== fog epilogue: vertex fog factor behind ps_1_1
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog factor
+v0 = 0.8 0.4 0.2 0.6
+fog = 0.25
+aux 16 = 0 1 0 1
+expect oC0 = 0.2 0.85 0.05 0.6          ; f = 0.25: rgb = 0.25 * (0.8, 0.4, 0.2) + 0.75 * (0, 1, 0); alpha stays 0.6
+
+=== fog epilogue: factor saturates
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog factor
+v0 = 0.8 0.4 0.2 0.6
+fog = 1.5
+aux 16 = 0 1 0 1
+expect oC0 = 0.8 0.4 0.2 0.6            ; sat(1.5) = 1: no fog
+
+=== fog epilogue: no oFog from the vertex shader is fully fogged
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog factor
+v0 = 0.8 0.4 0.2 0.6
+aux 16 = 0.1 0.2 0.3 1
+expect oC0 = 0.1 0.2 0.3 0.6            ; FOG0 unwritten reads 0: f = 0 -> fog colour (Windows: fully fogged quad)
+
+=== fog epilogue: specular alpha as the factor
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog specalpha
+v0 = 1 0 0 1
+v1 = 0.3 0.3 0.3 0.5
+aux 16 = 0 0 1 1
+expect oC0 = 0.5 0 0.5 1                ; f = v1.a = 0.5: 0.5 * (1, 0, 0) + 0.5 * (0, 0, 1)
+
+=== fog epilogue: linear table fog of w (perspective projection)
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog linear
+v0 = 0.8 0.4 0.2 0.6
+pos = 10 20 0.3 0.25
+aux 16 = 0 1 0 1
+aux 17 = 6 0.25 1 0
+aux 18 = 0 1 0 0
+expect oC0 = 0.4 0.7 0.1 0.6            ; d = |(0.3 * 0 + 1) / 0.25| = 4 = w; f = (end 6 - 4) * 0.25 = 0.5; rgb = 0.5 * v0 + 0.5 * green
+
+=== fog epilogue: linear table fog of z (affine projection, depth range 0..1)
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog linear
+v0 = 0.8 0.4 0.2 0.6
+pos = 10 20 0.3 1
+aux 16 = 0 1 0 1
+aux 17 = 0.9 1.25 1 0
+aux 18 = 1 0 0 0
+expect oC0 = 0.6 0.55 0.15 0.6          ; d = |(0.3 * 1 + 0) / 1| = 0.3 = z; f = (0.9 - 0.3) * 1.25 = 0.75; 0.75 * v0 + 0.25 * green
+
+=== fog epilogue: linear table fog of z with a depth range 0.2..0.8 and w = 2
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog linear
+v0 = 0.8 0.4 0.2 0.6
+pos = 10 20 0.5 0.5
+aux 16 = 0 1 0 1
+aux 17 = 2 0.5 1 0
+aux 18 = 5/3 -1/3 0 0
+expect oC0 = 0.4 0.7 0.1 0.6            ; z_ndc = (0.5 - 0.2) / 0.6 = 0.5 = 0.5 * 5/3 - 1/3; w = 1 / 0.5 = 2; d = z_ndc * w = 1; f = (2 - 1) * 0.5 = 0.5
+
+=== fog epilogue: linear table fog beyond the end is the fog colour
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog linear
+v0 = 0.8 0.4 0.2 0.6
+pos = 0 0 0.5 0.1
+aux 16 = 0 1 0 1
+aux 17 = 6 0.25 1 0
+aux 18 = 0 1 0 0
+expect oC0 = 0 1 0 0.6                  ; d = w = 10 > end 6: f = sat((6 - 10) * 0.25) = 0
+
+=== fog epilogue: linear table fog before the start is unfogged
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog linear
+v0 = 0.8 0.4 0.2 0.6
+pos = 0 0 0.5 1
+aux 16 = 0 1 0 1
+aux 17 = 6 0.25 1 0
+aux 18 = 0 1 0 0
+expect oC0 = 0.8 0.4 0.2 0.6            ; d = w = 1 < start 2: f = sat((6 - 1) * 0.25) = 1
+
+=== fog epilogue: exp table fog of w
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog exp
+v0 = 1 0 0 1
+pos = 0 0 0.5 1
+aux 16 = 0 0 1 1
+aux 17 = 0 0 0.5 0
+aux 18 = 0 1 0 0
+tol 1e-4
+expect oC0 = 0.60653066 0 0.39346934 1  ; d = w = 1; f = e^-(1 * 0.5) = 0.6065306597 (Python math.exp(-0.5)); rgb = f * red + (1 - f) * blue
+
+=== fog epilogue: exp2 table fog of w
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog exp2
+v0 = 1 0 0 1
+pos = 0 0 0.5 0.5
+aux 16 = 0 0 1 1
+aux 17 = 0 0 0.5 0
+aux 18 = 0 1 0 0
+tol 1e-4
+expect oC0 = 0.36787944 0 0.63212056 1  ; d = w = 2; f = e^-(2 * 0.5)^2 = e^-1 = 0.3678794412 (math.exp(-1))
+
+=== fog epilogue: exp table fog of z with the depth sign dropped
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog exp
+v0 = 1 0 0 1
+pos = 0 0 -0.5 1
+aux 16 = 0 0 1 1
+aux 17 = 0 0 1 0
+aux 18 = 1 0 0 0
+tol 1e-4
+expect oC0 = 0.60653066 0 0.39346934 1  ; d = |(-0.5 * 1 + 0) / 1| = 0.5 (GeForce 8+ take |depth|, FF.md section 5); f = e^-0.5
+
+=== fog epilogue after a ps_1_4 shader with two phases
+asm:
+    ps_1_4
+    def c0, 1, 0.5, 1, 0.5
+    mov r0, c0
+    phase
+    mul r0, r0, v1
+.
+opt fog factor
+v1 = 0.5 0.5 0.5 0.5
+fog = 0.5
+aux 16 = 0 0 0 1
+expect oC0 = 0.25 0.125 0.25 0.25       ; r0 = c0 * v1 = (0.5, 0.25, 0.5, 0.25); f = 0.5 towards black: (0.25, 0.125, 0.25), alpha 0.25
+
+=== fog epilogue: a shader that used c0 keeps its constants (fog constants are in the aux space)
+asm:
+    ps_1_1
+    def c0, 0.5, 0.5, 0.5, 1
+    mul r0, v0, c0
+.
+opt fog linear
+v0 = 1 1 1 1
+pos = 0 0 0.5 1
+aux 16 = 0 0 0 1
+aux 17 = 100 0.01 1 0
+aux 18 = 0 1 0 0
+expect oC0 = 0.495 0.495 0.495 1        ; r0 = 0.5; d = w = 1; f = (100 - 1) * 0.01 = 0.99; 0.99 * 0.5 + 0.01 * 0 (end 100 would be clamped to 1 in c-space)
+
+=== fog epilogue: none leaves the shader alone
+asm:
+    ps_1_1
+    mov r0, v0
+.
+opt fog none
+v0 = 0.8 0.4 0.2 0.6
+fog = 0
+aux 16 = 0 1 0 1
+expect oC0 = 0.8 0.4 0.2 0.6            ; no epilogue
+
+=== clip epilogue: vs_1_1 with two clip planes
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oD0, v1
+.
+opt clip 5
+v0 = 1 2 3 1
+v1 = 0.5 0.5 0.5 1
+aux 0 = 1 0 0 -0.5
+aux 2 = 0 0 1 -4
+expect oPos = 1 2 3 1                   ; the position passes through the epilogue's temp
+expect oClip0.x = 0.5                   ; dp4((1, 2, 3, 1), (1, 0, 0, -0.5)) = 1 - 0.5 (plane 0, bit 0)
+expect oClip2.x = -1                    ; dp4((1, 2, 3, 1), (0, 0, 1, -4)) = 3 - 4 (plane 2, bit 2)
+expect oD0 = 0.5 0.5 0.5 1              ; untouched
+
+=== clip epilogue: oPos written in parts and from a computation
+asm:
+    vs_1_1
+    mul r0, v0, c0
+    mov oPos.xyz, r0
+    mov oPos.w, c1.w
+.
+opt clip 0x82
+v0 = 1 2 3 1
+c0 = 2 2 2 2
+c1 = 0 0 0 0.5
+aux 1 = 0 1 0 0
+aux 7 = 0 0 0 2
+expect oPos = 2 4 6 0.5                 ; r0 = 2 * v0, w from c1.w
+expect oClip1.x = 4                     ; dp4((2, 4, 6, 0.5), (0, 1, 0, 0)) = 4 (plane 1)
+expect oClip7.x = 1                     ; dp4((2, 4, 6, 0.5), (0, 0, 0, 2)) = 1 (plane 7)
+
+=== clip epilogue: unwritten oPos.w is 0 in the plane distance too
+asm:
+    vs_1_1
+    mov oPos.xyz, v0
+.
+opt clip 1
+v0 = 1 2 3 1
+aux 0 = 0 0 0 1
+expect oPos = 1 2 3 0                   ; unwritten components store 0 (backend README section 2)
+expect oClip0.x = 0                     ; dp4((1, 2, 3, 0), (0, 0, 0, 1)) = 0
+
+=== clip epilogue: no planes enabled changes nothing
+asm:
+    vs_1_1
+    mov oPos, v0
+.
+opt clip 0
+v0 = 1 2 3 1
+expect oPos = 1 2 3 1                   ; plain copy

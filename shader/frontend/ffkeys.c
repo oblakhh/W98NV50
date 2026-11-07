@@ -211,14 +211,27 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
         st->proj = st->tex && st->tex != IR_TEX_CUBE && (s->tss[i].ttff & FF_D3DTTFF_PROJECTED) ? 1 : 0;
     }
     k->specular_add = s->specular_enable ? 1 : 0;
-    if (!s->fog_enable) k->fog = FFPS_FOG_NONE;
-    else if (!s->vs_is_ff && s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR)
-        k->fog = FFPS_FOG_NONE;     /* no depth source: see ff_state_unsupported() */
-    else if (s->fog_table_mode == FF_D3DFOG_LINEAR) k->fog = FFPS_FOG_LINEAR;
-    else if (s->fog_table_mode == FF_D3DFOG_EXP) k->fog = FFPS_FOG_EXP;
-    else if (s->fog_table_mode == FF_D3DFOG_EXP2) k->fog = FFPS_FOG_EXP2;
-    else if (s->vs_is_ff || s->vs_writes_fog) k->fog = FFPS_FOG_FACTOR;
-    else k->fog = FFPS_FOG_SPECALPHA;
+    k->fog = (u8)ff_fog_mode(s);
+    k->fog_pos = (u8)(k->fog >= FFPS_FOG_LINEAR && !s->vs_is_ff);
+}
+
+/* The fog stage of the pixel program (fixed-function or an application's
+ * ps 1.x: the same D3D stage). Table mode wins; the depth comes from the
+ * FF vertex program's FOG0, or behind an application vertex shader from
+ * the fragment position (ffps key fog_pos / sh_parse_opts.ps_fog). Vertex
+ * fog: the factor in FOG0 (FF vertex program, or oFog); a vertex shader
+ * writing oD1 but not oFog supplies the specular alpha (Wine glsl_shader.c
+ * shader_glsl_generate_vs_epilogue), one writing neither leaves FOG0 at 0:
+ * fully fogged (Windows, Wine d3d8 visual.c fog_with_shader_test vs
+ * without oFog + vertex fog). */
+u32 ff_fog_mode(const struct ff_d3d_state *s)
+{
+    if (!s->fog_enable) return FFPS_FOG_NONE;
+    if (s->fog_table_mode == FF_D3DFOG_LINEAR) return FFPS_FOG_LINEAR;
+    if (s->fog_table_mode == FF_D3DFOG_EXP) return FFPS_FOG_EXP;
+    if (s->fog_table_mode == FF_D3DFOG_EXP2) return FFPS_FOG_EXP2;
+    if (s->vs_is_ff || s->vs_writes_fog || !s->vs_writes_specular) return FFPS_FOG_FACTOR;
+    return FFPS_FOG_SPECALPHA;
 }
 
 static u8 validate_mcs(u32 src, u32 decl)
@@ -352,11 +365,8 @@ static void build_vs(const struct ff_d3d_state *s, const struct ffps_key *pk, st
 
 u32 ff_state_unsupported(const struct ff_d3d_state *s)
 {
-    u32 r = 0;
-    if (s->ps_is_ff && !s->vs_is_ff && s->fog_enable &&
-        s->fog_table_mode >= FF_D3DFOG_EXP && s->fog_table_mode <= FF_D3DFOG_LINEAR)
-        r |= FF_UNSUP_TABLE_FOG_VS;
-    return r;
+    (void)s;                /* table fog behind a vertex shader and clip planes are generated now */
+    return 0;
 }
 
 void ff_build_keys(const struct ff_d3d_state *s, struct ffvs_key *vk, struct ffps_key *pk,

@@ -62,6 +62,38 @@ struct sh_parse_opts {
     u32   ps1_projected;       /* ps 1.0-1.3: bit N = D3DTTFF_PROJECTED on stage N (tex, texbem) */
     float ps1_max_value;       /* ps 1.x register range; 0 = per version (1.0 for 1.0-1.3, 8.0 for 1.4) */
     u32   vs_max_const;        /* vs float constants available; 0 = 256 */
+    /*
+     * Epilogues: the fixed-function stages D3D runs after a shader below
+     * 3.0 (both part of the program cache key).
+     *
+     * ps_fog (enum sh_ps_fog): the fog stage after a ps 1.x shader
+     * (D3DRS_FOGENABLE). FACTOR blends with the FOG0 input (the FF vertex
+     * program's factor, or oFog; a vertex shader writing neither oFog nor
+     * oD1 leaves it 0 = fully fogged, as Windows); SPECALPHA with COLOR1.w
+     * (a vertex shader with oD1 but no oFog); LINEAR / EXP / EXP2 are
+     * D3DRS_FOGTABLEMODE of the fragment depth (the IR_SEM_POSITION pixel
+     * input; z or w of the clip position by IR_AUX_FOGSEL). Fog colour and
+     * parameters come from the aux c-space (ir.h IR_AUX_FOG*), never from
+     * the application's c0-c7.
+     *
+     * vs_clip_mask: D3DRS_CLIPPLANEENABLE bits with a vertex shader bound:
+     * the program writes CLIPDIST k = dp4(oPos, aux[IR_AUX_CLIPPLANE + k])
+     * for each set bit; the planes are in clip space, as the application
+     * set them (D3D8/9 SetClipPlane with programmable vertex processing;
+     * Wine stateblock.c keeps them untransformed with a vs, glsl_shader.c
+     * dots them with gl_Position).
+     */
+    u32   ps_fog;
+    u32   vs_clip_mask;
+};
+
+enum sh_ps_fog {              /* same numbering as keys.h enum ffps_fog */
+    SH_PS_FOG_NONE = 0,
+    SH_PS_FOG_FACTOR,
+    SH_PS_FOG_SPECALPHA,
+    SH_PS_FOG_LINEAR,
+    SH_PS_FOG_EXP,
+    SH_PS_FOG_EXP2
 };
 
 void sh_parse_opts_init(struct sh_parse_opts *o);

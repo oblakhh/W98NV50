@@ -21,8 +21,6 @@
 #include "frontend/ffconst.h"
 #include "frontend/ffgen.h"
 
-#define LOG2E 1.44269504f
-
 struct psctx {
     struct ffg g;
     const struct ffps_key *k;
@@ -199,7 +197,8 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
 
     if (!k || !m) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: NULL key or module");
     if (ir_module_init(m, SH_STAGE_PIXEL)) return sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffps: out of memory");
-    if (k->version != FF_KEY_VERSION || k->nstages > FF_MAX_STAGES || k->fog > FFPS_FOG_EXP2) {
+    if (k->version != FF_KEY_VERSION || k->nstages > FF_MAX_STAGES || k->fog > FFPS_FOG_EXP2 || k->fog_pos > 1 ||
+        (k->fog_pos && k->fog < FFPS_FOG_LINEAR)) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: bad key (version %u, %u stages, fog %u)",
                            k->version, k->nstages, k->fog);
@@ -251,26 +250,16 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     if (k->specular_add)
         ffg_op2(g, IR_OP_ADD, ffg_dt(p.cur, IR_MASK_XYZ), ffg_t(p.cur), in_specular(&p))->dst.sat = 1;
     if (k->fog != FFPS_FOG_NONE) {
-        s32 f = ffg_temp(g);
-        if (k->fog == FFPS_FOG_SPECALPHA) {
-            ffg_sat(g, ffg_dt(f, IR_MASK_X), ffg_rep(in_specular(&p), FFG_W));
-        } else {
-            s32 fs = ffg_in(g, IR_SEM_FOG, 0);
-            m->inputs[fs].flags |= IR_IOF_SCALAR;
-            if (k->fog == FFPS_FOG_FACTOR) {
-                ffg_sat(g, ffg_dt(f, IR_MASK_X), ffg_rep(ffg_i(fs), FFG_X));
-            } else if (k->fog == FFPS_FOG_LINEAR) {       /* (end - d) * scale */
-                ffg_op2(g, IR_OP_ADD, ffg_dt(f, IR_MASK_X), ffg_rep(ffg_c(FFPS_C_FOG), FFG_X), ffg_neg(ffg_rep(ffg_i(fs), FFG_X)));
-                ffg_op2(g, IR_OP_MUL, ffg_dt(f, IR_MASK_X), ffg_t(f), ffg_rep(ffg_c(FFPS_C_FOG), FFG_Y))->dst.sat = 1;
-            } else {                                      /* e^-(d*density) or e^-(d*density)^2 */
-                ffg_op2(g, IR_OP_MUL, ffg_dt(f, IR_MASK_X), ffg_rep(ffg_i(fs), FFG_X), ffg_rep(ffg_c(FFPS_C_FOG), FFG_Z));
-                if (k->fog == FFPS_FOG_EXP2) ffg_op2(g, IR_OP_MUL, ffg_dt(f, IR_MASK_X), ffg_t(f), ffg_t(f));
-                ffg_op2(g, IR_OP_MUL, ffg_dt(f, IR_MASK_X), ffg_t(f), ffg_l1(-LOG2E));
-                ffg_op1(g, IR_OP_EX2, ffg_dt(f, IR_MASK_X), ffg_t(f))->dst.sat = 1;
-            }
-        }
-        /* rgb = f * rgb + (1 - f) * fog colour */
-        ffg_op(g, IR_OP_LRP, ffg_dt(p.cur, IR_MASK_XYZ), ffg_rep(ffg_t(f), FFG_X), ffg_t(p.cur), ffg_c(FFPS_C_FOGCOLOR));
+        /* the fog stage (fog.c): the factor from FOG0 / COLOR1.w, or
+         * table fog of FOG0's depth, or behind an application vertex
+         * shader (fog_pos) of the fragment position through c[FOGSEL] */
+        struct ffg_fog fc;
+        fc.color = ffg_c(FFPS_C_FOGCOLOR);
+        fc.param = ffg_c(FFPS_C_FOG);
+        fc.sel = ffg_c(FFPS_C_FOGSEL);
+        fc.depth_pos = k->fog_pos != 0;
+        if (k->fog == FFPS_FOG_SPECALPHA) in_specular(&p);    /* the slot the key builder expects */
+        ffg_fog(g, k->fog, &fc, p.cur);
     }
     ffg_mov(g, ffg_do(oc, IR_MASK_XYZW), ffg_t(p.cur));
 

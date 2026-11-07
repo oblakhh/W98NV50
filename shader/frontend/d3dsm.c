@@ -21,6 +21,7 @@
 #include "shader.h"
 #include "ir/ir.h"
 #include "frontend/d3dtok.h"
+#include "frontend/ffgen.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -167,6 +168,7 @@ struct fe {
     int has_dcl;
     u8  vdcl_usage[16], vdcl_index[16], vdcl_set[16];
     int opos_written;
+    s32 pos_tmp;       /* vs with the clip-plane epilogue: oPos writes land here, -1 otherwise */
     int code_seen;     /* an arithmetic or texture instruction was translated */
     /* texm3x2 / texm3x3 sequences */
     u32 mat_rows;      /* pads seen so far in the current sequence */
@@ -624,7 +626,11 @@ static int dst_param(struct fe *f, u32 tok, int allow_mods, struct ir_dst *out, 
         case SM_SPR_RASTOUT:
             if (num > SM_SRO_POINT_SIZE) return ERR(SH_ERR_REGISTER, "token %u: rasterizer output %u out of range", f->at, num);
             d.file = IR_FILE_OUTPUT; di->kind = DK_OUT;
-            if (num == SM_SRO_POSITION) { d.index = slot_out(f, IR_SEM_POSITION, 0, IR_D3D_OPOS, 0); f->opos_written = 1; }
+            if (num == SM_SRO_POSITION) {
+                f->opos_written = 1;
+                if (f->pos_tmp >= 0) { d.file = IR_FILE_TEMP; d.index = f->pos_tmp; }   /* copied to oPos by epilogue_clip */
+                else d.index = slot_out(f, IR_SEM_POSITION, 0, IR_D3D_OPOS, 0);
+            }
             else if (num == SM_SRO_FOG) d.index = slot_out(f, IR_SEM_FOG, 0, IR_D3D_OFOG, 0);
             else d.index = slot_out(f, IR_SEM_PSIZE, 0, IR_D3D_OPTS, 0);
             break;
@@ -1306,6 +1312,70 @@ static int zero_init(struct fe *f)
     return SH_OK;
 }
 
+static int oom_err(struct fe *f);
+
+/* ================================================================ epilogues */
+
+/* Instructions a fixed-function helper (ffgen.h) appended: generated,
+ * no originating token. */
+static void mark_generated(struct fe *f, u32 first)
+{
+    u32 i;
+    for (i = first; i < f->m->ninst; i++) {
+        f->m->insts[i].flags |= IR_INSTF_GENERATED;
+        f->m->insts[i].origin = IR_ORIGIN_NONE;
+    }
+}
+
+/* The fog stage after a ps 1.x shader (sh_parse_opts.ps_fog) on r0.rgb,
+ * before r0 becomes the colour output: D3D applies fixed-function fog
+ * behind pixel shaders below 3.0 (fog.c). Constants from the aux c-space
+ * (IR_AUX_FOG*), the depth of table modes from the fragment position. */
+static int epilogue_fog(struct fe *f)
+{
+    struct ffg g;
+    struct ffg_fog c;
+    u32 first = f->m->ninst;
+    s32 s;
+    if (f->o->ps_fog > SH_PS_FOG_EXP2) return ERR(SH_ERR_ARG, "ps_fog option %lu out of range", (unsigned long)f->o->ps_fog);
+    memset(&g, 0, sizeof g);
+    g.m = f->m;
+    c.color = S(IR_FILE_BUMPENV, IR_AUX_FOGCOLOR);
+    c.param = S(IR_FILE_BUMPENV, IR_AUX_FOG);
+    c.sel = S(IR_FILE_BUMPENV, IR_AUX_FOGSEL);
+    c.depth_pos = 1;
+    ffg_fog(&g, f->o->ps_fog, &c, 0);
+    if (g.err) { f->oom = g.err == 1 ? 1 : 2; return oom_err(f); }
+    mark_generated(f, first);
+    /* the inputs it added, named for the tests: v1 if the shader did not read it */
+    s = ir_find_input(f->m, IR_SEM_COLOR, 1);
+    if (s >= 0 && f->m->inputs[s].d3d_reg == IR_D3D_NONE) { f->m->inputs[s].d3d_reg = IR_D3D_V; f->m->inputs[s].d3d_index = 1; }
+    return SH_OK;
+}
+
+/* User clip planes behind a vs 1.x shader (sh_parse_opts.vs_clip_mask):
+ * oPos was accumulated in pos_tmp; store it and write CLIPDIST k =
+ * dp4(oPos, plane k) for every enabled plane. The planes are in clip
+ * space, as the application set them (D3D8/9 SetClipPlane with a vertex
+ * shader; Wine glsl_shader.c dot(gl_Position, clip_planes[k])), from
+ * the aux c-space (IR_AUX_CLIPPLANE + k). */
+static int epilogue_clip(struct fe *f)
+{
+    u32 k;
+    s32 o = slot_out(f, IR_SEM_POSITION, 0, IR_D3D_OPOS, 0);
+    op1(f, IR_OP_MOV, D(IR_FILE_OUTPUT, o, IR_MASK_XYZW), S(IR_FILE_TEMP, f->pos_tmp));
+    for (k = 0; k < 8; k++) {
+        s32 oc;
+        if (!(f->o->vs_clip_mask & (1u << k))) continue;
+        oc = slot_out(f, IR_SEM_CLIPDIST, k, IR_D3D_NONE, k);
+        if (f->oom) return oom_err(f);
+        f->m->outputs[oc].flags |= IR_IOF_SCALAR;
+        op2(f, IR_OP_DP4, D(IR_FILE_OUTPUT, oc, IR_MASK_X), S(IR_FILE_TEMP, f->pos_tmp),
+            S(IR_FILE_BUMPENV, IR_AUX_CLIPPLANE + (s32)k));
+    }
+    return f->oom ? oom_err(f) : SH_OK;
+}
+
 static int oom_err(struct fe *f)
 {
     if (f->oom == 2) return ERR(SH_ERR_LIMIT, "too many temporaries or I/O slots");
@@ -1380,11 +1450,19 @@ static int translate(struct fe *f)
     if (f->mat_rows) return ERR(SH_ERR_RULE, "shader ends inside a texm3x%u sequence", f->mat_size);
 
     if (f->stage == SH_STAGE_PIXEL) {
-        /* ps 1.x: r0 is the colour output */
-        s32 o = slot_out(f, IR_SEM_COLOR, 0, IR_D3D_OC, 0);
+        /* ps 1.x: r0 is the colour output, after the fog stage if any */
+        s32 o;
+        if (f->o->ps_fog != SH_PS_FOG_NONE) {
+            r = epilogue_fog(f);
+            if (r) return r;
+        }
+        o = slot_out(f, IR_SEM_COLOR, 0, IR_D3D_OC, 0);
         op1(f, IR_OP_MOV, D(IR_FILE_OUTPUT, o, IR_MASK_XYZW), S(IR_FILE_TEMP, 0));
     } else if (!f->opos_written) {
         return ERR(SH_ERR_RULE, "vertex shader does not write oPos");
+    } else if (f->pos_tmp >= 0) {
+        r = epilogue_clip(f);
+        if (r) return r;
     }
     if (f->oom) return oom_err(f);
     return zero_init(f);
@@ -1411,6 +1489,7 @@ int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *op
     f->diag = diag;
     f->m = m;
     f->at = 0;
+    f->pos_tmp = -1;
 
     v = tokens[0];
     if ((v & 0xFFFF0000u) == 0xFFFE0000u) f->stage = SH_STAGE_VERTEX;
@@ -1445,6 +1524,7 @@ int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *op
         f->max_c = opts->vs_max_const ? opts->vs_max_const : 256;
         if (f->max_c > 8192) f->max_c = 8192;
         m->ntemp = VS_NTEMP_D3D;
+        if (opts->vs_clip_mask & 0xffu) f->pos_tmp = tmp(f);    /* oPos is needed by the clip epilogue */
     } else {
         f->max_v = 2; f->max_c = 8;
         f->max_r = f->ver == V(1,4) ? 6 : 2;

@@ -160,6 +160,7 @@ struct scene {
     float tfactor[4], tss_const[8][4];
     float bumpmat[8][4], lscale[8], loffset[8];
     float clipplane[8][4];      /* user clip planes in view space (the HAL transforms them) */
+    float zmin, zmax;           /* the viewport's depth range (table fog behind an application VS) */
     struct sh_texture texture[8];
     u32 npal;
 };
@@ -187,6 +188,7 @@ static void scene_init(struct scene *sc)
     sc->fog_density = 1.0f;
     sc->point_size = 1.0f; sc->point_min = 0.0f; sc->point_max = 64.0f; sc->ps_a = 1.0f;
     sc->vp_w = 640; sc->vp_h = 480;
+    sc->zmin = 0.0f; sc->zmax = 1.0f;
     set4(sc->tfactor, 1, 1, 1, 1);
 }
 
@@ -258,6 +260,11 @@ static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
     set4(PSC[FFPS_C_FOGCOLOR], sc->fog_color[0], sc->fog_color[1], sc->fog_color[2], 0);
     set4(PSC[FFPS_C_FOG], sc->fog_end, sc->fog_end != sc->fog_start ? 1.0f / (sc->fog_end - sc->fog_start) : INFINITY,
          sc->fog_density, 0);
+    /* table-fog depth from the fragment position behind an application VS
+     * (ffconst.h FFPS_C_FOGSEL): z_clip = z_ndc * w for an affine
+     * projection, else w */
+    if (proj_affine(&sc->proj)) set4(PSC[FFPS_C_FOGSEL], 1.0f / (sc->zmax - sc->zmin), -sc->zmin / (sc->zmax - sc->zmin), 0, 0);
+    else set4(PSC[FFPS_C_FOGSEL], 0, 1, 0, 0);
     for (i = 0; i < 8; i++) memcpy(PSC[FFPS_C_TSSCONST((s32)i)], sc->tss_const[i], 16);
     for (i = 0; i < 8; i++) {
         memcpy(BUMPENV[2 * i], sc->bumpmat[i], 16);
@@ -473,7 +480,7 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
 
 /* ====================================================== reference: pixel */
 
-struct pin { float diffuse[4], specular[4], tc[8][4], fog; };
+struct pin { float diffuse[4], specular[4], tc[8][4], fog, pos[4]; };   /* pos: window x y z, 1 / w */
 
 static int top_args(u32 op)    /* bit0 arg1, bit1 arg2, bit2 arg0 */
 {
@@ -635,13 +642,19 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
     }
     memcpy(out, p.cur, 16);
     if (s->specular_enable) for (k = 0; k < 3; k++) out[k] = sat(out[k] + in->specular[k]);
-    if (s->fog_enable && !(!s->vs_is_ff && s->fog_table_mode >= 1 && s->fog_table_mode <= 3)) {
-        /* (table fog behind an application VS is not reproduced: no fog, FF.md section 8) */
+    if (s->fog_enable) {
         float f, d = in->fog;
+        if (!s->vs_is_ff && s->fog_table_mode >= 1 && s->fog_table_mode <= 3) {
+            /* behind an application VS the pixel stage takes the depth from
+             * the fragment position: z_clip = z_ndc * w (affine projection,
+             * NVIDIA: the vertex output z) or w (FF.md section 5) */
+            float w = 1.0f / in->pos[3], zn = (in->pos[2] - sc->zmin) / (sc->zmax - sc->zmin);
+            d = fabsf(proj_affine(&sc->proj) ? zn * w : w);
+        }
         if (s->fog_table_mode == FF_D3DFOG_LINEAR) f = (sc->fog_end - d) / (sc->fog_end - sc->fog_start);
         else if (s->fog_table_mode == FF_D3DFOG_EXP) f = expf(-d * sc->fog_density);
         else if (s->fog_table_mode == FF_D3DFOG_EXP2) f = expf(-(d * sc->fog_density) * (d * sc->fog_density));
-        else if (s->vs_is_ff || s->vs_writes_fog) f = in->fog;
+        else if (s->vs_is_ff || s->vs_writes_fog || !s->vs_writes_specular) f = in->fog;  /* no oFog, no oD1: FOG0 reads 0 */
         else f = in->specular[3];
         f = sat(f);
         for (k = 0; k < 3; k++) out[k] = f * out[k] + (1 - f) * sc->fog_color[k];
@@ -774,6 +787,7 @@ static int run_ps(const struct scene *sc, const struct progs *p, const struct pi
         case IR_SEM_COLOR: memcpy(x, s->usage_index ? in->specular : in->diffuse, 16); break;
         case IR_SEM_TEXCOORD: memcpy(x, in->tc[s->usage_index], 16); break;
         case IR_SEM_FOG: set4(x, in->fog, 0, 0, 0); break;
+        case IR_SEM_POSITION: memcpy(x, in->pos, 16); break;
         default: break;
         }
     }
@@ -786,12 +800,17 @@ static int run_ps(const struct scene *sc, const struct progs *p, const struct pi
     return 0;
 }
 
-static void vout_to_pin(const struct vout *o, struct pin *p)
+/* the vertex outputs as the pixel program sees them at the vertex itself;
+ * the fragment position is the clip position after the division and the
+ * viewport's depth range (x, y are not read by any program) */
+static void vout_to_pin(const struct scene *sc, const struct vout *o, struct pin *p)
 {
+    float w = o->pos[3] != 0.0f ? o->pos[3] : 1.0f;
     memcpy(p->diffuse, o->diffuse, 16);
     memcpy(p->specular, o->specular, 16);
     memcpy(p->tc, o->tc, sizeof p->tc);
     p->fog = o->fog;
+    set4(p->pos, o->pos[0] / w, o->pos[1] / w, o->pos[2] / w * (sc->zmax - sc->zmin) + sc->zmin, 1.0f / w);
 }
 
 static int close4(const float *a, const float *b, float tol)
@@ -829,8 +848,8 @@ static int compare(const char *what, const struct scene *sc, const struct vin *v
             CMP(sh_float_close(ro.clip[i], go.clip[i], tol), "clip%d ref %.6g got %.6g", i, (double)ro.clip[i],
                 (double)go.clip[i]);
     if (sc->s.ps_is_ff) {
-        vout_to_pin(&ro, &rin);
-        vout_to_pin(&go, &gin);
+        vout_to_pin(sc, &ro, &rin);
+        vout_to_pin(sc, &go, &gin);
         ref_ps(sc, &rin, rc);
         if (run_ps(sc, &p, &gin, gc)) CMP(0, "ps run failed");
         else CMP(close4(rc, gc, tol), "colour ref " V4 " got " V4, A4(rc), A4(gc));
@@ -949,7 +968,7 @@ static void test_windows_specular(void)
             v.pos[2] = 1.0f; v.pos[3] = 1.0f;
             v.normal[2] = -1.0f;
             run_vs(&sc, &p, &v, &o);
-            vout_to_pin(&o, &pin);
+            vout_to_pin(&sc, &o, &pin);
             run_ps(&sc, &p, &pin, c);           /* diffuse 0 + specular add */
             argb(exp, t[i].c[j]);
             for (k = 0; k < 3; k++) {
@@ -1001,7 +1020,7 @@ static void test_windows_color_vertex(void)
         else argb(v.specular, 0xffff0000);
         if (build(&sc, &p)) { CHECK(0, "color_vertex %u: build", i); unbuild(&p); continue; }
         run_vs(&sc, &p, &v, &o);
-        vout_to_pin(&o, &pin);
+        vout_to_pin(&sc, &o, &pin);
         run_ps(&sc, &p, &pin, c);
         argb(e, t[i].res);
         for (k = 0; k < 3; k++)
@@ -1050,7 +1069,7 @@ static void test_windows_texop(void)
         argb(v.diffuse, 0x55ff0000);
         if (build(&sc, &p)) { CHECK(0, "texop %u: build", i); unbuild(&p); continue; }
         run_vs(&sc, &p, &v, &o);
-        vout_to_pin(&o, &pin);
+        vout_to_pin(&sc, &o, &pin);
         run_ps(&sc, &p, &pin, c);
         ref_ps(&sc, &pin, r);
         argb(e, t[i].res);
@@ -1114,7 +1133,7 @@ static void test_windows_bump(void)
         v.pos[3] = 1;
         set4(v.tc[0], u, vv, 0, 0); set4(v.tc[1], u, vv, 0, 0);   /* the quad's interpolated coordinates */
         run_vs(&sc, &p, &v, &o);
-        vout_to_pin(&o, &pin);
+        vout_to_pin(&sc, &o, &pin);
         run_ps(&sc, &p, &pin, c);
         ref_ps(&sc, &pin, r);
         argb(e, pts[i].c);
@@ -1144,7 +1163,7 @@ static void test_windows_bump(void)
         v.pos[3] = 1;
         set4(v.tc[0], 0.5f, 0.5f, 0, 0); set4(v.tc[1], 0.5f, 0.5f, 0, 0);
         run_vs(&sc, &p, &v, &o);
-        vout_to_pin(&o, &pin);
+        vout_to_pin(&sc, &o, &pin);
         run_ps(&sc, &p, &pin, c);
         argb(e, lum[i].c);
         for (k = 0; k < 3; k++)
@@ -1202,7 +1221,7 @@ static void test_windows_fog(void)
                             else expect = 1.0f - expf(-src * src);
                         }
                         run_vs(&sc, &p, &v, &o);
-                        vout_to_pin(&o, &pin);
+                        vout_to_pin(&sc, &o, &pin);
                         run_ps(&sc, &p, &pin, c);
                         /* colour = f * blue + (1 - f) * (0, 1, 1): green = 1 - f */
                         CHECK(fabsf(c[1] - expect) <= 1e-4f && fabsf(c[0]) <= 1e-6f && fabsf(c[2] - 1) <= 1e-6f,
@@ -1488,6 +1507,91 @@ static void test_fog_modes(void)
         sc.fog_start = sc.fog_end = 2.0f;
         set4(sc.fog_color, 0.3f, 0.6f, 0.9f, 1);
         compare("linear vertex fog, start == end", &sc, &v, 2e-4f);
+    }
+}
+
+/* The fixed-function pixel program behind an application vertex shader:
+ * table fog takes the depth from the fragment position (key fog_pos,
+ * FFPS_C_FOGSEL), vertex fog the factor from oFog, else oD1.w, else 0.
+ * No FF vertex program: the pixel inputs are given directly. */
+static void test_fog_behind_vs(void)
+{
+    static const struct { float z, w; } px[] = { { 0.25f, 1.0f }, { 0.6f, 0.5f }, { 0.9f, 8.0f }, { 0.05f, 0.125f } };
+    u32 tm, aff, zr, i, mode;
+    for (tm = FF_D3DFOG_EXP; tm <= FF_D3DFOG_LINEAR; tm++)
+        for (aff = 0; aff < 2; aff++)
+            for (zr = 0; zr < 2; zr++) {
+                struct scene sc;
+                struct progs p;
+                struct sh_diag d;
+                u8 order[8];
+                char what[96];
+                basic_scene(&sc);
+                sc.s.lighting = 0;
+                sc.s.vs_is_ff = 0;
+                sc.s.fog_enable = 1; sc.s.fog_table_mode = tm;
+                sc.fog_start = 0.2f; sc.fog_end = 3.0f; sc.fog_density = 0.7f;
+                set4(sc.fog_color, 0.3f, 0.6f, 0.9f, 1);
+                if (aff) { sc.proj = ident(); sc.proj.m[10] = 0.5f; sc.proj.m[14] = 0.1f; }
+                if (zr) { sc.zmin = 0.2f; sc.zmax = 0.8f; }
+                snprintf(what, sizeof what, "table fog %u behind a vs, affine %u, zrange %u", tm, aff, zr);
+                memset(&p, 0, sizeof p);
+                ff_build_keys(&sc.s, NULL, &p.pk, order);
+                fill_consts(&sc, order, 0);
+                CHECK(p.pk.fog == (tm == FF_D3DFOG_LINEAR ? FFPS_FOG_LINEAR : tm == FF_D3DFOG_EXP ? FFPS_FOG_EXP : FFPS_FOG_EXP2) &&
+                      p.pk.fog_pos == 1, "%s: key fog %u pos %u", what, p.pk.fog, p.pk.fog_pos);
+                if (sh_build_ffps(&p.pk, &p.ps, &d)) { CHECK(0, "%s: ffps: %s", what, d.msg); continue; }
+                p.have_ps = 1;
+                CHECK(ir_find_input(&p.ps, IR_SEM_POSITION, 0) >= 0, "%s: no position input", what);
+                CHECK(ir_find_input(&p.ps, IR_SEM_FOG, 0) < 0, "%s: reads FOG0", what);
+                for (i = 0; i < NV_ARRAY_SIZE(px); i++) {
+                    struct pin in;
+                    float c[4], r[4];
+                    memset(&in, 0, sizeof in);
+                    set4(in.diffuse, 0.8f, 0.4f, 0.2f, 0.7f);
+                    set4(in.pos, 100.5f, 20.5f, px[i].z, 1.0f / px[i].w);
+                    if (run_ps(&sc, &p, &in, c)) { CHECK(0, "%s: ps run", what); continue; }
+                    ref_ps(&sc, &in, r);
+                    checks++;
+                    if (!close4(c, r, 2e-4f)) { fails++; printf("FAIL %s, z %g w %g: ref " V4 " got " V4 "\n", what, (double)px[i].z, (double)px[i].w, A4(r), A4(c)); }
+                }
+                unbuild(&p);
+            }
+    /* vertex fog behind a vs: oFog is the factor; without it oD1.w; without both 0 */
+    for (mode = 0; mode < 3; mode++) {
+        struct scene sc;
+        struct progs p;
+        struct sh_diag d;
+        struct pin in;
+        float c[4], r[4];
+        u8 order[8];
+        basic_scene(&sc);
+        sc.s.lighting = 0;
+        sc.s.vs_is_ff = 0;
+        sc.s.vs_writes_fog = mode == 0;
+        sc.s.vs_writes_specular = mode == 1;
+        sc.s.fog_enable = 1; sc.s.fog_vertex_mode = FF_D3DFOG_EXP;   /* the mode does not matter with a vs */
+        set4(sc.fog_color, 0.3f, 0.6f, 0.9f, 1);
+        memset(&p, 0, sizeof p);
+        ff_build_keys(&sc.s, NULL, &p.pk, order);
+        fill_consts(&sc, order, 0);
+        CHECK(p.pk.fog == (mode == 1 ? FFPS_FOG_SPECALPHA : FFPS_FOG_FACTOR) && !p.pk.fog_pos, "vertex fog behind a vs %u: key fog %u", mode, p.pk.fog);
+        if (sh_build_ffps(&p.pk, &p.ps, &d)) { CHECK(0, "vertex fog behind a vs %u: ffps: %s", mode, d.msg); continue; }
+        p.have_ps = 1;
+        memset(&in, 0, sizeof in);
+        set4(in.diffuse, 0.8f, 0.4f, 0.2f, 0.7f);
+        set4(in.specular, 0.1f, 0.1f, 0.1f, 0.25f);
+        in.fog = mode == 0 ? 0.5f : 0.0f;                         /* unwritten oFog reads 0 */
+        if (run_ps(&sc, &p, &in, c)) { CHECK(0, "vertex fog behind a vs %u: ps run", mode); unbuild(&p); continue; }
+        ref_ps(&sc, &in, r);
+        checks++;
+        if (!close4(c, r, 2e-4f)) { fails++; printf("FAIL vertex fog behind a vs %u: ref " V4 " got " V4 "\n", mode, A4(r), A4(c)); }
+        checks++;
+        if (mode == 2 && !(sh_float_close(c[0], sc.fog_color[0], 2e-4f) && sh_float_close(c[1], sc.fog_color[1], 2e-4f) &&
+                           sh_float_close(c[2], sc.fog_color[2], 2e-4f) && c[3] == in.diffuse[3])) {
+            fails++; printf("FAIL vs without oFog and oD1: not fully fogged " V4 "\n", A4(c));
+        }
+        unbuild(&p);
     }
 }
 
@@ -1964,7 +2068,7 @@ static void test_wine_texture_blending(void)
         v.pos[3] = 1;
         argb(v.diffuse, 0x80ffff02);
         run_vs(&sc, &p, &v, &o);
-        vout_to_pin(&o, &pin);
+        vout_to_pin(&sc, &o, &pin);
         run_ps(&sc, &p, &pin, c);
         CHECK(match(c, tests[i].expected & 0xffffff, 1) && fabsf(c[3] - ((tests[i].expected >> 24) / 255.0f)) * 255.0f <= 1.5f,
               "texture_blending case %u: got %02x%06x Windows %08x", i, (u32)(c[3] * 255.0f + 0.5f), to_argb(c), tests[i].expected);
@@ -1989,14 +2093,14 @@ static void test_wine_small_ps_cases(void)
     sc.s.tss[0].colorop = FF_D3DTOP_ADD; sc.s.tss[0].colorarg1 = 0; sc.s.tss[0].colorarg2 = 0;
     sc.s.tss[1].colorop = FF_D3DTOP_SUBTRACT; sc.s.tss[1].colorarg1 = 1; sc.s.tss[1].colorarg2 = 3;
     memset(&v, 0, sizeof v); v.pos[3] = 1; argb(v.diffuse, 0xffffffff);
-    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&sc, &o, &pin); run_ps(&sc, &p, &pin, c);
         CHECK(match(c, 0x808080, 1), "texop_range >1: got %06x Windows 808080", to_argb(c)); }
     unbuild(&p);
     /* (texture 0 - tfactor .5) sat + diffuse 1 = 1 */
     const_tex(&sc, 0, 0x00000000);
     sc.s.tss[0].colorop = FF_D3DTOP_SUBTRACT; sc.s.tss[0].colorarg1 = 2; sc.s.tss[0].colorarg2 = 3;
     sc.s.tss[1].colorop = FF_D3DTOP_ADD; sc.s.tss[1].colorarg1 = 1; sc.s.tss[1].colorarg2 = 0;
-    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&sc, &o, &pin); run_ps(&sc, &p, &pin, c);
         CHECK(match(c, 0xffffff, 1), "texop_range <0: got %06x Windows ffffff", to_argb(c)); }
     unbuild(&p);
 
@@ -2008,7 +2112,7 @@ static void test_wine_small_ps_cases(void)
     sc.s.tss[1].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[1].colorarg1 = 1 | FF_D3DTA_ALPHAREPLICATE;
     sc.s.tss[1].alphaop = FF_D3DTOP_DISABLE;
     memset(&v, 0, sizeof v); v.pos[3] = 1; argb(v.diffuse, 0x408080c0);
-    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&sc, &o, &pin); run_ps(&sc, &p, &pin, c);
         CHECK(match(c, 0x808080, 4), "dp3_alpha: got %06x Windows 808080", to_argb(c)); }
     unbuild(&p);
 
@@ -2016,7 +2120,7 @@ static void test_wine_small_ps_cases(void)
     scene_init(&sc); sc.s.lighting = 0; sc.s.decl = FF_DECL_DIFFUSE;
     sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = 0 | FF_D3DTA_ALPHAREPLICATE;
     memset(&v, 0, sizeof v); v.pos[3] = 1; argb(v.diffuse, 0x80ff00ff);
-    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+    if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&sc, &o, &pin); run_ps(&sc, &p, &pin, c);
         CHECK(match(c, 0x808080, 1), "alphareplicate: got %06x Windows 808080", to_argb(c)); }
     unbuild(&p);
     printf("  texop_range / dp3_alpha / alphareplicate: 4 Windows cases\n");
@@ -2036,7 +2140,7 @@ static void test_wine_fog_cases(void)
         sc.s.fog_enable = 1; sc.s.fog_table_mode = FF_D3DFOG_LINEAR; sc.fog_start = 0; sc.fog_end = 1;
         argb(sc.fog_color, 0x0000ff00);
         memset(&v, 0, sizeof v); set4(v.pos, 320, 240, zw[i].z, zw[i].w); argb(v.diffuse, 0xffff0000);
-        if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+        if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&sc, &o, &pin); run_ps(&sc, &p, &pin, c);
             CHECK(match(c, zw[i].c, 2), "table_fog_zw %u: got %06x Windows %06x", i, to_argb(c), zw[i].c); }
         unbuild(&p);
     }
@@ -2054,7 +2158,7 @@ static void test_wine_fog_cases(void)
             argb(sc.fog_color, 0x0000ff00);
             sc.proj = ident(); sc.proj.m[10] = 0.0f;
             memset(&v, 0, sizeof v); set4(v.pos, 0, 0, -.5f, 1); argb(v.diffuse, 0xffff0000);
-            if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+            if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&sc, &o, &pin); run_ps(&sc, &p, &pin, c);
                 CHECK(match(c, nf[i].c, 2), "negative vertex fog %u: got %06x Windows %06x", i, to_argb(c), nf[i].c); }
             unbuild(&p);
         }
@@ -2068,7 +2172,7 @@ static void test_wine_fog_cases(void)
             sc.fog_start = i ? -1.0f : 0.0f; sc.fog_end = i ? 0.0f : 1.0f;
             argb(sc.fog_color, 0x0000ff00);
             memset(&v, 0, sizeof v); set4(v.pos, 320, 240, -.5f, 1); argb(v.diffuse, 0xffff0000);
-            if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&o, &pin); run_ps(&sc, &p, &pin, c);
+            if (!build(&sc, &p)) { run_vs(&sc, &p, &v, &o); vout_to_pin(&sc, &o, &pin); run_ps(&sc, &p, &pin, c);
                 CHECK(match(c, exp, 2), "negative table fog (GeForce8+ abs) %u: got %06x Windows %06x", i, to_argb(c), exp); }
             unbuild(&p);
         }
@@ -2311,6 +2415,7 @@ static int ff_run_all(const char *name)
     test_lights();
     test_blend();
     test_fog_modes();
+    test_fog_behind_vs();
     test_texgen_xform();
     test_points();
     test_texops();
