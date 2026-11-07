@@ -15,8 +15,11 @@ until a line in `docs/hw/STATUS.md` says otherwise.
 Phases 0 to 5 passed (`docs/hw/STATUS.md`; phase 5 signed off by the
 owner 2026-11-07 after watching 3DMark2000 on the analog monitor and
 playing Unreal Tournament; Deus Ex hangs loading a save, OPENPOINTS §2).
-Next, in the agreed order: D7 (the DX8/DX9 DDI path), then native
-modesetting with scaling and the driver tab, then phase 6. The VM now has
+Next, in the order the owner set on 2026-11-07 (DESIGN.md "Scope
+decision"): D7 (the DX8 DDI path; done for DX8 applications the same
+day, OPENPOINTS §2), phase 6 (vs 1.1, ps 1.1-1.4; plan in
+docs/phase6-plan.md), then native modesetting with scaling and clone
+mode, the driver tab, stabilisation, OpenGL. The VM now has
 a games disk (E:), QEMU's Sound Blaster 16 and the host's keyboard and
 mouse (both Shift keys switch; SETUP.md §4). All of it is on the `p0-hw-bringup` branch (not
 merged, not pushed).
@@ -94,12 +97,11 @@ merged, not pushed).
     process-id reuse, and flips counted done before the display took them.
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
-- **Next** (order agreed with the owner 2026-11-06): the owner's sign-off
-  of the phase 5 gate (3DMark2000 v1.1 is installed in the guest,
-  `C:\Program Files\MadOnion.com\3DMark2000`; vsync-capped); then D7, the
-  DX8/DX9 DDI path; then native modesetting with flat-panel scaling
-  (keep proportions by default) and a driver tab in Display Properties;
-  then phase 6. Everything open: `OPENPOINTS.md`.
+- **Next** (order set by the owner 2026-11-07, replacing the one of
+  2026-11-06): phase 6 (docs/phase6-plan.md), then native modesetting
+  with flat-panel scaling (keep proportions by default) and clone mode,
+  a driver tab in Display Properties, stabilisation, OpenGL. The phase 5
+  gate and D7 are done. Everything open: `OPENPOINTS.md`.
   Still open from earlier phases: the windowed DOS box shows stale text
   after full screen (no mini-VDD functions registered with VDD); native
   modesetting (1920x1200, hardware cursor) is the parallel track;

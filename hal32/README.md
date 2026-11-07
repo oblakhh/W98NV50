@@ -250,13 +250,29 @@ Design decisions taken for D7 (2026-11-07):
   they are mapped to the DX7 numbers the sampler code reads (the DX8
   defaults arrive as MIPFILTER 0, which DX7 does not have).
 
+- State blocks (DP2 STATESET) are the driver's job on the DX8 runtime,
+  for non-pure devices too (OptimizedMesh: 116446 in one context).
+  Between BEGIN and END the recordable state tokens are copied raw into
+  the block and not executed (as vmhal9x); EXECUTE replays them through
+  the normal token path; CAPTURE rewrites each recorded value from the
+  context's current state (stage states from a copy kept as the runtime
+  sent them, before the DX8 filter mapping). Blocks live in a 1 MB arena
+  in the shared data, compacted when full, one recording at a time.
+  CREATE (pure devices only) is logged, not done.
+- `D3DPTEXTURECAPS_PROJECTED` is advertised: without it the runtime
+  strips D3DTTFF_PROJECTED and the count before the driver sees them.
+- A stream stride shorter than the layout is accepted (DX8 does not
+  check it): the elements read into the next vertex, past the buffer's
+  end as 0.
+
 Progress: **D7 started 2026-11-07**: d3d8test 52 checks, 0 failures;
 3DMark2001 SE completes (5345 3DMarks, the shader tests skipped as "not
 supported by hardware"); d3dtest still 125, 0. Same day: lights keyed
 by the application's index, mipmapped cube maps in every format,
-vertex declarations over up to 16 streams (d3d8test 112 checks, 0
-failures). Open: the DX8.1/DX9 SDK samples, D3DCAPS9 (`GETD3DCAPS9`) if
-a DX9 application needs it.
+vertex declarations over up to 16 streams; state blocks, projected
+texture coordinates, short strides (d3d8test 121 checks, 0 failures);
+the DX8.1 SDK samples (tests/sdk/README.md). Open: D3DCAPS9
+(`GETD3DCAPS9`) if a DX9 application needs it.
 
 ## Phase 3 plan (DirectDraw HAL)
 

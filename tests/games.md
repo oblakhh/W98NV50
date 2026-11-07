@@ -14,7 +14,8 @@ shader level needed, phase it becomes testable, status.
 | Deus Ex | DX6/7 (Direct3D renderer) | fixed function | 5 | hangs loading a saved game (2026-11-07): the game blocks at "LOADING", Windows stays up (docs/hw/STATUS.md); not diagnosed |
 | Max Payne (v1.05) | DX8 | fixed function | 5 (D7) | starts on the DX8 path (2026-11-07): launcher offers "D3D Hardware T&L", 640x480x32 flip chain, main menu over its animated 3D background, New Game and the in-engine intro cutscene look right (fbdump frames, ~/win98/evidence/2026-11-07-3dm2001/); owner: "looked good" |
 | Unreal Tournament 2003 demo (v2206) | DX8.1 | fixed function (software vertex processing) | 5 (D7) | runs (2026-11-07, played by the owner after the cube-map fix b63f6ae): "looks great", frame rate good most of the time with some drops (not measured) |
-| (on the games disk, not tried: Max Payne 2, Return to Castle Wolfenstein (OpenGL, phase 8), Motorhead, Sega Bass Fishing, DOS games) | | | | |
+| Max Payne 2 (v1.01, German) | DX9 runtime, DX8-level device | fixed function | 5 (D7) | runs (2026-11-07, D7 at ab6d00b): launcher offers the GTS 250 with "D3D Hardware T&L", 640x480x32 flip chain; main menu, difficulty menu, the graphic-novel intro, the in-engine cutscene (motion blur) and the first level (hospital, HUD) look right in fbdump frames (~/win98/evidence/2026-11-07-mp2/); no refused draws; not yet played by the owner |
+| (on the games disk, not tried: Return to Castle Wolfenstein (OpenGL, phase 8), Motorhead, Sega Bass Fishing, DOS games) | | | | |
 | (DX8 titles, to choose) | | | 6 | |
 
 Not possible without KernelEx (excluded): 3DMark05, 3DMark06.

@@ -8,15 +8,14 @@ if they disagree with code, the code is wrong until a human says otherwise.
 
 ## Current phase
 
-**Phase 5: Direct3D, DX9 DDI, fixed function** (`hal32/d3d/`, on the
-shader compiler's fixed-function generators and NV50 backend). Exit
-criterion: the DX7 SDK Direct3D samples and 3DMark2000 run on the card.
-**Gate passed 2026-11-07** (owner's sign-off, `docs/hw/STATUS.md`). Order
-set by the owner 2026-11-07 (DESIGN.md "Scope decision"): D7 (the DX8
-runtime path, OPENPOINTS.md §2), phase 6 (vs 1.1, ps 1.1-1.4: the full
-DX8.1 feature level, where Direct3D ends; no sm 2/3), then native
-modesetting with scaling and clone mode, the driver tab, stabilisation,
-OpenGL (OPENPOINTS.md §6).
+**Phase 6: vertex shaders 1.1, pixel shaders 1.1-1.4** (the full DX8.1
+feature level, where Direct3D ends; no sm 2/3). Plan: `docs/phase6-plan.md`
+(steps P0-P7). Phase 5 (Direct3D fixed function, `hal32/d3d/`) passed
+2026-11-07 (owner's sign-off, `docs/hw/STATUS.md`), and D7, its DX8
+runtime path, is done for DX8 applications (OPENPOINTS.md §2). After
+phase 6, in the order set by the owner 2026-11-07 (DESIGN.md "Scope
+decision"): native modesetting with scaling and clone mode, the driver
+tab, stabilisation, OpenGL (OPENPOINTS.md §6).
 Phase 4 passed 2026-11-03 (`docs/hw/STATUS.md`): every shader test runs on
 the GTS 250 and matches the CPU interpreter (`make hw-test`, card on
 vfio-pci, VM off). Start from HANDOVER.md §0 and the Direct3D part of

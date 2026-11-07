@@ -48,16 +48,15 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ### Not implemented
 
-- **D7: the DX8/DX9 runtime path** (started 2026-11-07: DX8 caps and
-  formats, the stream-0 FVF draws, d3d8test 52/0, 3DMark2001 SE completes
-  at 5345; hal32/README.md D7; vertex declarations over 16 streams
-  2026-11-07, d3d8test 112/0). Still open: the DX8.1/DX9 SDK samples,
-  Max Payne 2 (on the games disk), GETD3DCAPS9 if needed. Done
-  2026-11-07: the owner watched 3DMark2001 (after the light fix), Max
-  Payne and the UT2003 demo; UT2003's occasional frame drops are not
-  measured yet. Two processes inside the HAL at once were logged
-  ("DestroySurface entered while DrawPrimitives2 is inside"): the HAL is
-  not serialised across processes; harmless so far. The original item: with the same fixed function
+- **D7: the DX8/DX9 runtime path**: done for DX8 applications
+  (2026-11-07; hal32/README.md D7): DX8 caps and formats, vertex
+  declarations over 16 streams, state blocks, projected textures;
+  d3d8test 121/0; 3DMark2001 SE (5364), Max Payne 1 and 2, the UT2003
+  demo and the 36 DX8.1 SDK samples run (tests/sdk/README.md,
+  tests/games.md). Still open: UT2003's occasional frame drops (not
+  measured), DX9 applications (the phase 6 plan's P6 check: does a
+  DX8-level driver get their 1.x shaders, is GETD3DCAPS9 needed), the
+  DX9 SDK samples. The original item: with the same fixed function
   (GetDriverInfo2 caps, the DX8 format list, DX8/DX9 DP2 tokens;
   `hal32/README.md` D7). Its DDI questions are open in
   `docs/ddi/open-questions.md`: items 1-5 and 7 (versions, GETDDIVERSION,

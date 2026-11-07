@@ -113,6 +113,18 @@ without execute-buffer callbacks (question 19).
 17. **Clear paths.** Does the DX9 runtime ever call `Clear2` once
     `D3DDP2OP_CLEAR` is supported, or only DP2?
 
+- *Answered on the card (2026-11-07):* **state blocks.** The DX8 runtime
+  sends `D3DDP2OP_STATESET` (BEGIN, END, EXECUTE, CAPTURE, DELETE) to a
+  DX8-level driver for a non-pure HAL device and expects the driver to
+  record and replay them; nothing is emulated (ignoring them left
+  CD3DFont's states set in every DX8.1 SDK sample). The tokens between
+  BEGIN and END come in the same DP2 buffer as everything else. A
+  D3DSBT_ALL block from CreateStateBlock arrives as BEGIN, about 21 KB of
+  state tokens, END (d3d8test). Also: without
+  `D3DPTEXTURECAPS_PROJECTED` the runtime rewrites
+  `COUNT3 | PROJECTED` to `COUNT2` on hardware vertex processing (no
+  divide anywhere).
+
 ## Surfaces and handles
 
 18. **CreateSurfaceEx coverage.** Is `CreateSurfaceEx` called for every

@@ -77,3 +77,26 @@ six as the table above says.
 | Tutorial ZBuffer | windowed | right |
 | Tutorial Texture | windowed | right |
 | Tutorial Enumerate | windowed | lists RGB Emulation, Direct3D HAL, Direct3D T&L HAL; on the HAL device right (lit cones). The T&L HAL choice exits at once: the tutorial puts the Z buffer in video memory only for IID_IDirect3DHALDevice (winmain.cpp:424), and a hardware device does not take a system-memory Z buffer |
+
+D7 (2026-11-07), DX8.1 SDK binaries (`DXSDK/samples/Multimedia/Direct3D/bin`
+from archive.org's `dx81sdk_full.exe`, MD5 28533018267fa278bb1c603a67d86d2f;
+media through the `DX81SDK Samples Path` registry value), GTS 250 in the
+Win98 SE VM with the DX9.0c runtime, nv50hal.dll at ab6d00b, the samples'
+default windowed 400x300x32 device. Judged by screen dumps through BAR1
+(`tools/vm/fbdump.py`, ~/win98/evidence/2026-11-07-dx81sdk/, "before" =
+first run, "after" = with the fixes). "sw vp" / "mixed vp": the sample
+chose software or mixed vertex processing itself (no vertex shaders or
+vertex blending advertised).
+
+| Sample | Result |
+| --- | --- |
+| BillBoard, BumpEarth, BumpLens, ClipMirror, DotProduct3, Emboss, FishEye, Lighting, MFCFog, MFCTex, Pick, ProgressiveMesh, StencilDepth (D24S8), StencilMirror, Text3D | right |
+| BumpUnderWater, OptimizedMesh, ShadowVolume, Water | right since the state blocks (first run: black, or the mesh missing: CD3DFont's alpha test and blending stayed set) |
+| CubeMap | right since short strides are accepted (the teapot was refused: FVF 0x112 over 24-byte vertices) |
+| BumpWaves | right since `D3DPTEXTURECAPS_PROJECTED` (the water was undivided stripes) |
+| EnhancedMesh | draws the mesh; N-patches are not advertised, so no tessellation |
+| Cull | draws; its second (debug) view not judged |
+| DolphinVS, PointSprites, SphereMap, VertexBlend, VertexShader (sw vp), SkinnedMesh (mixed vp) | right through the runtime's vertex processing |
+| BumpSelfShadow, MFCPixelShader, VolumeFog | need pixel shaders: the sample offers the reference rasterizer (phase 6) |
+| VolumeTexture | volume textures not advertised: reference rasterizer |
+| RTPatch | patches not advertised: reference rasterizer |

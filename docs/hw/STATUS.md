@@ -1239,6 +1239,33 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-07, **Phase 5 D7: DX8.1 SDK samples; state blocks, projected
+  textures.** All 36 Direct3D samples of the DX8.1 SDK run (table in
+  tests/sdk/README.md): 30 on the HAL, the other 6 need features not
+  advertised (pixel shaders, volume textures, patches) and offer the
+  reference rasterizer. Found on the way (ab6d00b):
+  - The runtime sends state blocks (DP2 STATESET) to the driver and
+    emulates nothing: 116446 in OptimizedMesh's context, CD3DFont's
+    capture and two applies per text draw. Ignored, the font's alpha
+    test and blending stayed set; meshes lit with material alpha 0
+    vanished, scenes went black. Now recorded and replayed (hal32/README
+    D7). Likely to matter for games too.
+  - Without `D3DPTEXTURECAPS_PROJECTED` the runtime turns
+    `COUNT3 | PROJECTED` into `COUNT2` (HAL log `ttff 2`): BumpWaves'
+    water was undivided stripes. Found by a Fable analysis that ran the
+    sample's state through the shader frontend, the NV50 backend and its
+    simulator on Linux (all correct) and named the missing cap; the HAL
+    log confirmed it.
+  - CubeMap's teapot: FVF 0x112 (32 bytes) over a 24-byte vertex buffer,
+    refused as "vertices past the buffer"; short strides are legal in
+    DX8 and now accepted.
+  d3d8test 121 checks, 0 failures (new: state blocks; camera-space texgen
+  with COUNT3 | PROJECTED, alone and behind BUMPENVMAP); d3dtest 0
+  failures. Evidence: ~/win98/evidence/2026-11-07-dx81sdk/.
+  - 3DMark2001 SE again: 5364 3DMarks; it sends no state blocks.
+  - Max Payne 2 (v1.01): menus, the graphic-novel intro, the in-engine
+    cutscene and the first level render right on D3D hardware T&L
+    (tests/games.md).
 - 2026-11-07, **Phase 5 D7: vertex declarations over 16 streams.**
   `MaxStreams` 16; CREATEVERTEXSHADER without code is parsed into the
   fixed-function layout, each stream's vertex range copied into the ring
