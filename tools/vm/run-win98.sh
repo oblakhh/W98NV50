@@ -25,8 +25,9 @@
 #                     has no graphical console, its window shows the parallel
 #                     port's text console and keys go there (2026-11-02)
 #   evdev             the host's keyboard and mouse go to the guest directly
-#                     (QEMU input-linux, VM_KBD/VM_MOUSE in vm.conf); press
-#                     both Ctrl keys to switch them between host and guest.
+#                     (QEMU input-linux, VM_KBD/VM_MOUSE in vm.conf); the
+#                     keys of VM_GRAB_TOGGLE (vm.conf, default both Shift
+#                     keys) switch them between host and guest.
 #                     Needs read/write on the two event devices, e.g. once per
 #                     host boot: sudo setfacl -m u:$USER:rw "$VM_KBD" "$VM_MOUSE"
 # VM_SOUND: sb16 (vm.conf default) adds a Sound Blaster 16 (port 220, IRQ 5,
@@ -56,7 +57,7 @@ case "${VM_INPUT:-tablet}" in
     for d in "$VM_KBD" "$VM_MOUSE"; do
       [ -r "$d" ] && [ -w "$d" ] || { echo "run-win98.sh: no access to $d (sudo setfacl -m u:$USER:rw \"$VM_KBD\" \"$VM_MOUSE\")" >&2; exit 1; }
     done
-    INPUT="-object input-linux,id=hostkbd,evdev=$VM_KBD,grab_all=on,repeat=on
+    INPUT="-object input-linux,id=hostkbd,evdev=$VM_KBD,grab_all=on,repeat=on,grab-toggle=${VM_GRAB_TOGGLE:-shift-shift}
       -object input-linux,id=hostmouse,evdev=$VM_MOUSE" ;;
   *) echo "run-win98.sh: VM_INPUT must be tablet, window or evdev" >&2; exit 1 ;;
 esac

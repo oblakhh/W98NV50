@@ -10,12 +10,15 @@ exists, what has never touched the card, and what to do in which order.
 statement in the code and docs is "from source, unverified on hardware"
 until a line in `docs/hw/STATUS.md` says otherwise.
 
-## 0. Current state (2026-11-06, update this first)
+## 0. Current state (2026-11-07, update this first)
 
-Phases 0 to 4 passed (`docs/hw/STATUS.md`; phase 4 signed off
-2026-11-03). Phase 5 (Direct3D, fixed function): D0-D6 done, the gate
-evidence is in STATUS.md and awaits the owner's sign-off; D7 (the DX8/DX9
-DDI path) is open. All of it is on the `p0-hw-bringup` branch (not
+Phases 0 to 5 passed (`docs/hw/STATUS.md`; phase 5 signed off by the
+owner 2026-11-07 after watching 3DMark2000 on the analog monitor and
+playing Unreal Tournament; Deus Ex hangs loading a save, OPENPOINTS §2).
+Next, in the agreed order: D7 (the DX8/DX9 DDI path), then native
+modesetting with scaling and the driver tab, then phase 6. The VM now has
+a games disk (E:), QEMU's Sound Blaster 16 and the host's keyboard and
+mouse (both Shift keys switch; SETUP.md §4). All of it is on the `p0-hw-bringup` branch (not
 merged, not pushed).
 
 - **Phase 5** (`hal32/README.md` D0-D7, `hal32/d3d/`): the DX7 DP2 DDI in

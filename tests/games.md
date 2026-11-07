@@ -10,7 +10,9 @@ shader level needed, phase it becomes testable, status.
 | 3DMark03 | DX9 | sm2 (+sm1 tests) | 7 | not yet (runs natively on 98 SE) |
 | Far Cry 1.3x | DX9 | sm2/sm3 | 7 | to verify 98 SE support |
 | Dink Smallwood 1.08 (freeware, dinknetwork.com) | ddraw | 2D, 8 bpp | 3 | runs (2026-11-02): 640x480x8 flip chain, title, game start, walking, in-game menu, quit to the desktop; 59.7 flips a second (docs/hw/STATUS.md) |
-| (DX6/7 titles, to choose) | | | 5 | |
+| Unreal Tournament (GOTY) | DX6/7 (Direct3D renderer) | fixed function | 5 | runs (2026-11-07, played by the owner, sound on QEMU's SB16) |
+| Deus Ex | DX6/7 (Direct3D renderer) | fixed function | 5 | hangs loading a saved game (2026-11-07): the game blocks at "LOADING", Windows stays up (docs/hw/STATUS.md); not diagnosed |
+| (on the games disk, not tried: Max Payne 1 and 2, Return to Castle Wolfenstein (OpenGL, phase 8), Motorhead, Sega Bass Fishing, DOS games) | | | | |
 | (DX8 titles, to choose) | | | 6 | |
 
 Not possible without KernelEx (excluded): 3DMark05, 3DMark06.

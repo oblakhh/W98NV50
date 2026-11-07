@@ -1,20 +1,17 @@
 # Open points
 
 Everything known to be open after phases 0 to 5, in one place (state of
-2026-11-06, branch `p0-hw-bringup`). Each item names where its evidence
+2026-11-07, branch `p0-hw-bringup`). Each item names where its evidence
 lives. When an item is closed, record the finding where the item says
 (usually `docs/hw/STATUS.md`) and delete it here; new open points go
 into the section of the phase they belong to.
 
-Phases 0-4 are signed off; phase 5's gate evidence is in STATUS.md and
-waits for the owner.
+Phases 0-5 are signed off (phase 5 on 2026-11-07). Before phase 6, in
+the order agreed with the owner: D7 (section 2), then native modesetting
+with scaling and the driver tab (section 6).
 
 ## 1. Decisions and actions for the owner
 
-- **Phase 5 gate sign-off.** DX7 SDK Direct3D samples and 3DMark2000 run
-  on the card (STATUS.md gate table, `tests/sdk/README.md`,
-  `tests/games.md`). The guest has 3DMark2000 v1.1 installed
-  (`C:\Program Files\MadOnion.com\3DMark2000`, desktop shortcut).
 - **DESIGN.md is a living doc that has drifted** (HANDOVER.md §9.1): its
   conventions still say "no designated initialisers" (Open Watcom 2
   accepts them; the real limits are in CLAUDE.md rule 2), and its
@@ -36,8 +33,10 @@ waits for the owner.
   vesamini never finishing Windows shutdown on the G92 (draft: reproduce
   with an upstream Open Watcom 1.9 build first); QuickInstall's El Torito
   loader dividing by zero under SeaBIOS (ready).
-- **The game list** (DESIGN.md open questions, `tests/games.md`): the DX6/7
-  and DX8 titles are still "to choose"; for phase 7, whether Far Cry 1.3x
+- **The game list** (DESIGN.md open questions, `tests/games.md`): the
+  owner's games are on the VM's games disk (E:, SETUP.md §4); Unreal
+  Tournament runs, Deus Ex hangs (section 2); the rest of the DX6/7 and
+  the DX8 titles are still "to choose"; for phase 7, whether Far Cry 1.3x
   and early Half-Life 2 builds run on 98 SE without KernelEx
   (`docs/hw/questions.md`; 3DMark03 is confirmed, 3DMark05/06 are out).
 
@@ -135,6 +134,18 @@ waits for the owner.
   Windows XP with NVIDIA's driver; phases 3 and 5 were judged by photos
   (and d3dtest against the RGB device / software T&L). The DX7 reference
   rasterizer is not installed (the SDK ships only its symbols).
+
+- **Deus Ex hangs loading a saved game** (STATUS.md 2026-11-07): blocked
+  at "LOADING", Windows stays up, no fence timeout. Not yet known whether
+  it is our HAL (a flip was pending at the last logged call), the game, or
+  the VM (QEMU's SB16, timing). First steps: its log
+  (`System\DeusEx.log` on E:), the HAL log with every call, the same save
+  with sound off and with the software renderer. The owner: revisit games
+  that half work later, the VM setup may be part of it.
+- **3DMark2000's CPU test "cannot run"** (2026-11-07): the exact message
+  is not read yet. The guest CPU has SSE and 98 SE enables it, so the
+  cause is open (the test's display-mode or T&L conditions, or the CPU
+  model QEMU reports).
 
 ### Program bugs (not ours; recorded so nobody chases them)
 

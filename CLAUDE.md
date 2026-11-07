@@ -11,6 +11,10 @@ if they disagree with code, the code is wrong until a human says otherwise.
 **Phase 5: Direct3D, DX9 DDI, fixed function** (`hal32/d3d/`, on the
 shader compiler's fixed-function generators and NV50 backend). Exit
 criterion: the DX7 SDK Direct3D samples and 3DMark2000 run on the card.
+**Gate passed 2026-11-07** (owner's sign-off, `docs/hw/STATUS.md`). Before
+phase 6, in the order agreed with the owner: D7 (the DX8/DX9 runtime path,
+OPENPOINTS.md §2), then native modesetting with flat-panel scaling and a
+driver tab in Display Properties (OPENPOINTS.md §6).
 Phase 4 passed 2026-11-03 (`docs/hw/STATUS.md`): every shader test runs on
 the GTS 250 and matches the CPU interpreter (`make hw-test`, card on
 vfio-pci, VM off). Start from HANDOVER.md §0 and the Direct3D part of

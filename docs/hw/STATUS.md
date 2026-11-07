@@ -5,7 +5,7 @@ criterion in DESIGN.md is met and the evidence is linked here.
 
 | Date | Phase | Gate | Evidence | Passed by |
 | --- | --- | --- | --- | --- |
-| 2026-11-03 | 5 | The DX7 SDK Direct3D samples and 3DMark2000 run on the card | nv50hal.dll (DP2 DDI, fixed function through the shader compiler) with nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: all 27 DX7.0a SDK Direct3D samples and the five tutorials run right, photographed (tests/sdk/README.md; BumpEarth's device rebuild and the Enumerate tutorial's T&L choice fail by the programs' own bugs, entries below); 3DMark2000 v1.1 default benchmark (1024x768x16, hardware T&L, triple buffering, 20 tests) completes, every scene photographed right, 4306 3DMarks, capped by the 60 Hz vertical blank (tests/games.md); d3dtest 0 failures, ddtest 0 failures. Since then (entries of 2026-11-04 to 11-06): the monks' vertex spikes in Adventure and a handle-table overflow during the benchmark were found and fixed, and the review fixes are in; rerun 2026-11-06 with all of them: 3DMark2000 completes at 4320 (fan control on), d3dtest 125 checks 0 failures (now every advertised Z/alpha function, blend factor, stencil op, DXT2/4, Z24X8), ddtest 0 failures at 1024x768x32 (H0/H1 fail on a 16-bit desktop, open), EnvCube right. MFCTex's preset effects not driven (tests/sdk/README.md) | awaiting the owner's sign-off |
+| 2026-11-07 | 5 | The DX7 SDK Direct3D samples and 3DMark2000 run on the card | nv50hal.dll (DP2 DDI, fixed function through the shader compiler) with nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: all 27 DX7.0a SDK Direct3D samples and the five tutorials run right, photographed (tests/sdk/README.md; BumpEarth's device rebuild and the Enumerate tutorial's T&L choice fail by the programs' own bugs, entries below); 3DMark2000 v1.1 default benchmark (1024x768x16, hardware T&L, triple buffering, 20 tests) completes, every scene photographed right, 4306 3DMarks, capped by the 60 Hz vertical blank (tests/games.md); d3dtest 0 failures, ddtest 0 failures. Since then (entries of 2026-11-04 to 11-06): the monks' vertex spikes in Adventure and a handle-table overflow during the benchmark were found and fixed, and the review fixes are in; rerun 2026-11-06 with all of them: 3DMark2000 completes at 4320 (fan control on), d3dtest 125 checks 0 failures (now every advertised Z/alpha function, blend factor, stencil op, DXT2/4, Z24X8), ddtest 0 failures at 1024x768x32 (H0/H1 fail on a 16-bit desktop, open), EnvCube right. MFCTex's preset effects not driven (tests/sdk/README.md). Sign-off run 2026-11-07: the owner watched a 3DMark2000 default benchmark on the analog monitor ("flawless") and played Unreal Tournament (Direct3D, with sound); Deus Ex hung loading a saved game (entry 2026-11-07, open) | the owner, 2026-11-07 |
 | 2026-11-03 | 4 | All tests match the CPU interpreter (sm1 compiler, run on the GTS 250) | `make hw-test` (22 s, card on vfio-pci): `build/shader-gpu fixtures` 160 of 160 fixture programs match the interpreter bit for bit; `ff` 8110 checks, 0 failures (3394 vertex/pixel program runs, 1103 linked VP -> FP chains); `nv50` 3027 runs of test_nv50's direct-IR and random programs plus 24 linked vs_1_1 -> ps_1_4 draws at w = 1, 2, 0.5, 0 failures, also with the registers poisoned. Every difference from the interpreter is one the simulator reproduces in the card's mode (measured filter weights, MUL_ZERO_WINS). The simulator's assumptions measured (`assume`), hardware rules found and handled: texture results waited for only through the first register, write masks, filter weights, cube faces, coordinate wrap and NaN (entries below of 2026-11-03; shader/tests/gpu/README.md) | the owner |
 | 2026-11-02 | 3 | SDK samples and a DirectDraw game run | nv50hal.dll with nv50.drv + nv50core.vxd (API 3) on the GTS 250 in the Win98 SE VM: the DX7.0a SDK DirectDraw samples DDEx1-DDEx5, Donuts, Stretch (plus Wormhole, FSWindow; DDOverlay reports no overlays) and Dink Smallwood 1.08 run right, photographed (tests/sdk/README.md, tests/games.md, entries below of 2026-11-02); `ddtest` 171 checks, 0 failures; flips paced by the display (59.8 a second by the host's clock). Owner tried the samples and the game himself. Open, outside the criterion: overlays not offered; the windowed DOS box issue from phase 2 | the owner |
 | 2026-11-02 | 2 | Stable accelerated desktop, all modes | nv50.drv + nv50core.vxd on the GTS 250 in the Win98 SE VM: `gdibench matrix` 15 modes (640x480..1600x1200 at 8/16/32 bpp), 0 pixels different from the DIB engine; `gdibench soak 60` with the mouse moving, 2.9 million operations, 59 checks, 5 live mode switches, nothing on COM1; DOS box round trips, guest restarts, shutdown; owner tried it with his own keyboard and mouse (entries below, 2026-11-02). Open, outside the criterion: the windowed DOS box shows stale text after full screen (no mini-VDD functions yet); modes stop at 1600x1200 because the VBIOS lists nothing larger (native modesetting track) | the owner |
@@ -1239,6 +1239,25 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-07, **phase 5 gate signed off by the owner; first games.**
+  On the analog monitor (VGA on DVI-I port 1; the capture card on port 2
+  got no picture this boot, the VBIOS drove the DAC only), with the host's
+  keyboard and mouse in the guest and QEMU's Sound Blaster 16 (SETUP.md
+  §4, games disk and sound):
+  - 3DMark2000 default benchmark: completes, watched by the owner,
+    "flawless". Its CPU test reports that it cannot run; the message has
+    not been read yet. The VM's CPU (`-cpu pentium3`) has SSE and Win98 SE
+    enables it, so the cause is open (OPENPOINTS §2).
+  - Unreal Tournament (GOTY, from the games disk, Direct3D renderer):
+    "ran like a champ" (owner), sound through the SB16.
+  - Deus Ex: hangs at "LOADING" when loading a saved game. The system
+    stays up: the guest CPU idles in the APM BIOS (HLT), the fan timer
+    keeps logging, no fence-wait timeout in the logs, and Ctrl+Alt+Del's
+    Close Program lists "Deus Ex [Not responding]"; the game is blocked,
+    not spinning. Last HAL activity: texture creation and two flips of a
+    1024x768x32 triple-buffer chain (the second with a flip still
+    pending). Not diagnosed (OPENPOINTS §2).
+  - Duke Nukem 3D's DOS setup runs in a DOS box from E:.
 - 2026-11-06, **garbled output with the host's iGPU as primary display;
   clean with the GTS 250 as primary.** After a cold boot the card's
   output was a garbled dither pattern from the VM's POST on, on the
