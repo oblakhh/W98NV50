@@ -32,6 +32,8 @@
 # VM_SOUND: sb16 (vm.conf default) adds a Sound Blaster 16 (port 220, IRQ 5,
 #   DMA 1/5) and an AdLib OPL2 (388) played through the host's PulseAudio/
 #   PipeWire; Win98 finds them with Add New Hardware (not PnP). none: no sound.
+# The games disk ($GAMES, make-games.sh) is attached as E: when it exists.
+# VM_CD=<iso> puts a CD image in a CD drive (secondary slave).
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
 . "$(dirname "$0")/vm.conf"
@@ -65,9 +67,18 @@ case "${VM_SOUND:-none}" in
   *) echo "run-win98.sh: VM_SOUND must be sb16 or none" >&2; exit 1 ;;
 esac
 
+DISKS=""
+[ -f "$GAMES" ] && DISKS="-drive file=$GAMES,format=raw,if=ide,index=2"
+if [ -n "${VM_CD:-}" ]; then
+  [ -f "$VM_CD" ] || { echo "run-win98.sh: no CD image $VM_CD" >&2; exit 1; }
+  # through a link: QEMU's -drive takes no spaces or commas in the name
+  ln -sf "$(realpath "$VM_CD")" "$VM_DIR/cd.iso"
+  DISKS="$DISKS -drive file=$VM_DIR/cd.iso,format=raw,if=ide,index=3,media=cdrom,readonly=on"
+fi
+
 COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime
   -drive file=$DISK,if=ide,index=0
-  -drive file=$TRANSFER,format=raw,if=ide,index=1
+  -drive file=$TRANSFER,format=raw,if=ide,index=1 $DISKS
   -device pcnet,netdev=n0 -netdev user,id=n0$SMB
   -serial file:$SERIAL -debugcon file:$DEBUGCON -monitor unix:$MON,server,nowait
   -display ${VM_DISPLAY:-none}
