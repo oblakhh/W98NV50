@@ -1255,6 +1255,8 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   FLOAT1 point size and D3DCOLOR specular are taken. No game seen so far
   sends a declaration: they use FVF codes, or software vertex processing
   where they want vertex shaders (UT2003, 3DMark2001's shader tests).
+  3DMark2001 SE with MaxStreams 16: completes, 5350 3DMarks (5345 and
+  5277 before), still no declarations and no refused draws.
 - 2026-11-07, **Phase 5 D7: 3DMark2001 and UT2003 watched by the owner.**
   On the analog monitor, host keyboard and mouse in the guest:
   - 3DMark2001 SE: the owner's first look found Dragothic's rider, the
