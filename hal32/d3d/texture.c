@@ -486,7 +486,8 @@ static BOOL texels(LPDDRAWI_DDRAWSURFACE_LCL s, BYTE **p, DWORD *pitch, DWORD *b
     *bw = 1;
     *bpb = bpp / 8;
     *pitch = (DWORD)g->lPitch;
-    if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC)) {
+    if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC) &&
+        is_dxt(g->ddpfSurface.dwFourCC)) {     /* not Q8W8V8U8 / V16U16: pixels with lPitch */
         *bw = 4;
         *bpb = bpp == 4 ? 8 : 16;
         *pitch = ((g->wWidth + 3) / 4) * *bpb;  /* rows of blocks packed (lPitch is the whole size) */

@@ -269,7 +269,11 @@ static void build_vs(const struct ff_d3d_state *s, const struct ffps_key *pk, st
         } else if (gen != FFVS_TCG_POSITION) {
             need_normal = 1;
         }
-        if (rhw) continue;     /* pre-transformed: coordinates pass through untouched */
+        if (rhw) {             /* pre-transformed: no texture matrix; PROJECTED still divides by the
+                                * last coordinate (d3d8test ps_1_1 COUNT3 | PROJECTED, 2026-11-07) */
+            k->tc_proj[i] = (u8)((t->ttff & FF_D3DTTFF_PROJECTED) && k->tc_dims[i] >= 2 && k->tc_dims[i] < 4);
+            continue;
+        }
         count = t->ttff & ~(u32)FF_D3DTTFF_PROJECTED;
         k->tc_xform[i] = (u8)(count >= 2 && count <= 4 ? count : 0);
         k->tc_proj[i] = (u8)((t->ttff & FF_D3DTTFF_PROJECTED) && k->tc_xform[i] != 4);

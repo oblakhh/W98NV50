@@ -191,12 +191,13 @@ static void test_canonical(void)
     b.fog_vertex_mode = FF_D3DFOG_NONE;
     CHECK(same(&a, &b), "XYZRHW: vertex fog mode matters (always specular alpha)");
 
-    /* texture transform: COUNT1 is no transform; RHW ignores the transform */
+    /* texture transform: COUNT1 is no transform; RHW ignores the transform
+     * (PROJECTED still divides there: not part of this check) */
     base(&a); b = a; b.tss[0].ttff = FF_D3DTTFF_COUNT1;
     CHECK(same_vs(&a, &b), "COUNT1 differs from DISABLE");
     b.tss[0].ttff = 0xfffffe03u;
     CHECK(same_vs(&a, &b), "invalid count differs from DISABLE");
-    base(&a); a.decl |= FF_DECL_XYZRHW; b = a; b.tss[0].ttff = FF_D3DTTFF_COUNT3 | FF_D3DTTFF_PROJECTED;
+    base(&a); a.decl |= FF_DECL_XYZRHW; b = a; b.tss[0].ttff = FF_D3DTTFF_COUNT3;
     b.tss[0].texcoordindex = FF_D3DTSS_TCI_CAMERASPACENORMAL;
     CHECK(same_vs(&a, &b), "XYZRHW: transform or texgen changes the vertex key");
 

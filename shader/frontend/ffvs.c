@@ -420,8 +420,13 @@ static void gen_texcoord(struct vsctx *v, u32 i)
     u32 n, x = k->tc_xform[i];
 
     if (k->xyzrhw) {
-        if (k->tc_dims[i]) ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
-        else ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f));
+        if (k->tc_dims[i]) {
+            ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
+            if (k->tc_proj[i])  /* the last coordinate into w, which the pixel stage divides by */
+                ffg_mov(g, ffg_do(o, IR_MASK_W), ffg_rep(ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])), k->tc_dims[i] - 1));
+        } else {
+            ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f));
+        }
         return;
     }
     /* a = the source vector, n = its component count */

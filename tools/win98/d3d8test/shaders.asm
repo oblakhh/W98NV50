@@ -143,10 +143,12 @@ ps_1_4
 def c0, 0.125, 0.125, 0.125, 1
 texcrd r0.xyz, t0
 texld r2, t0
+mov r0.a, c0.a
 mul_x8 r0.xyz, r0, c0
 phase
 texld r1, r0
-mul r0, r1, r2
+mul r0.rgb, r1, r2
++mov r0.a, c0.a
 
 # Wine d3d9 visual.c texdepth_test shader_code
 === ps_texdepth

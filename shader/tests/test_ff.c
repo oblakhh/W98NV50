@@ -297,6 +297,8 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
             u32 set = s->tss[i].texcoordindex & 0xffff;
             int d = ref_tc_dims(sc, set);
             if (d) { set4(o->tc[i], 0, 0, 0, 1); memcpy(o->tc[i], v->tc[set], (size_t)d * 4); }
+            /* PROJECTED divides by the last coordinate (no texture matrix) */
+            if (d >= 2 && d < 4 && (s->tss[i].ttff & FF_D3DTTFF_PROJECTED)) o->tc[i][3] = o->tc[i][d - 1];
         }
         return;
     }

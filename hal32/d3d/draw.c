@@ -814,7 +814,8 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
          * projection; 1.4 advertised, so every 1.x shader gets [-8, 8]
          * (shader/ir/README.md section 10) */
         for (i = 0; i < 8; i++) {
-            k.o.ps1_tex_target[i] = (u8)d3dtex_target(c, i);
+            DWORD t = d3dtex_target(c, i);
+            k.o.ps1_tex_target[i] = (u8)(t ? t : IR_TEX_2D);  /* none samples like 2D: one program, not two */
             if (c->ts[i][D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED) k.o.ps1_projected |= 1u << i;
         }
         k.o.ps1_max_value = 8.0f;
