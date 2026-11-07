@@ -1239,6 +1239,32 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-07, **Phase 5 D7: 3DMark2001 and UT2003 watched by the owner.**
+  On the analog monitor, host keyboard and mouse in the guest:
+  - 3DMark2001 SE: the owner's first look found Dragothic's rider, the
+    High Polygon Count creatures and the EMBM creature black and Car
+    Chase high detail too dark. Cause: the HAL kept lights in a table
+    indexed by the light number and dropped numbers from 32 up; DX8
+    applications number lights freely (3DMark2001 uses high numbers, more
+    of them in high detail). Lights are now 128 slots keyed by the
+    application's index (a3489e6; d3d8test checks a light numbered 1000).
+    Rewatched: every fixed-function test looks right; Nature and the two
+    pixel shader tests stay "not supported" until phase 6.
+  - The fill-rate test hung once (the guest CPU in a page-fault loop in
+    ring 0, constant CR2): a 280-character HAL log line overflowed
+    hal_log's 256-byte stack buffer (wvsprintf writes up to 1024 without a
+    bound). Buffer now 1025 bytes (6db5e20).
+  - UT2003 demo (DX8.1, installed from the games disk): "CreateCubeTexture
+    failed" at start; fixed by mipmapped cube maps in every texture format
+    (b63f6ae, d3d8test 89 checks, 0 failures). The owner played it: "looks
+    great", frame rate good most of the time with some drops (not
+    measured). It uses software vertex processing (the runtime transforms,
+    our DX8 XYZRHW draws).
+  - Max Payne: "looked good" (owner).
+  - Clicks in UT2003's menus and 3DMark2000's resolution list jumped the
+    pointer to the top left: QEMU's USB tablet was still the active
+    mouse after attaching the host's devices live (SETUP.md, `mouse_set 2`),
+    not the driver.
 - 2026-11-07, **Phase 5 D7: the DX8 path; 3DMark2001 SE completes.**
   nv50hal.dll as a DX8-level driver (hal32/README.md D7) on the GTS 250,
   Win98 SE with the DX9.0c runtime:

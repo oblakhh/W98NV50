@@ -52,8 +52,12 @@ stabilisation and compatibility, then OpenGL (section 6).
   formats, the stream-0 FVF draws, d3d8test 52/0, 3DMark2001 SE completes
   at 5345; hal32/README.md D7). Still open: vertex declarations
   (CREATEVERTEXSHADER) and several streams, the DX8.1/DX9 SDK samples,
-  Max Payne 1/2 (on the games disk), an owner's look at 3DMark2001 on the
-  monitor, GETD3DCAPS9 if needed. The original item: with the same fixed function
+  Max Payne 2 (on the games disk), GETD3DCAPS9 if needed. Done
+  2026-11-07: the owner watched 3DMark2001 (after the light fix), Max
+  Payne and the UT2003 demo; UT2003's occasional frame drops are not
+  measured yet. Two processes inside the HAL at once were logged
+  ("DestroySurface entered while DrawPrimitives2 is inside"): the HAL is
+  not serialised across processes; harmless so far. The original item: with the same fixed function
   (GetDriverInfo2 caps, the DX8 format list, DX8/DX9 DP2 tokens;
   `hal32/README.md` D7). Its DDI questions are open in
   `docs/ddi/open-questions.md`: items 1-5 and 7 (versions, GETDDIVERSION,
