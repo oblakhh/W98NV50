@@ -1,0 +1,29 @@
+#!/bin/sh
+# nvlegacy-gpu-bind nouveau|vfio - hand the GTS 250 to a driver through sysfs.
+#
+# Installed root-owned to /usr/local/sbin by host-setup.sh and allowed in
+# sudoers with exactly these two arguments. driverctl cannot do this on the
+# host's kernel 7.0 (`unset-override` does nothing: "No overridable devices
+# found. Kernel too old?", 2026-11-07), so the switch goes through
+# driver_override, unbind and drivers_probe. The card's address is fixed
+# here, not taken from the caller. The saved boot override
+# (/etc/driverctl.d) is left alone: the card always boots on vfio-pci.
+set -eu
+BDF=0000:01:00.0
+DEV=/sys/bus/pci/devices/$BDF
+case "${1:-}" in
+nouveau) modprobe nouveau; want=nouveau ;;
+vfio)    modprobe vfio-pci; want=vfio-pci ;;
+*) echo "usage: $0 nouveau|vfio" >&2; exit 2 ;;
+esac
+# not while a VM has the card: unbinding vfio-pci then waits for QEMU
+if pgrep -f '^qemu-system' > /dev/null; then
+    echo "$0: a QEMU is running; stop the VM first" >&2
+    exit 1
+fi
+cur=""
+[ -e "$DEV/driver" ] && cur=$(basename "$(readlink "$DEV/driver")")
+[ "$cur" = "$want" ] && { echo "$BDF already bound to $want"; exit 0; }
+echo "$want" > "$DEV/driver_override"
+[ -n "$cur" ] && echo "$BDF" > "/sys/bus/pci/drivers/$cur/unbind"
+echo "$BDF" > /sys/bus/pci/drivers_probe

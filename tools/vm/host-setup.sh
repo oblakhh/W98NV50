@@ -16,9 +16,11 @@
 #    (/etc/driverctl.d/pci-0000:01:00.0 = vfio-pci) then binds the card.
 # 3. /dev/vfio/<group> belongs to group nvlegacy (systemd-udevd deprecates
 #    OWNER= for non-system users); the user is added to it.
-# 4. sudoers: the two driverctl switches, `modprobe nouveau`, nvapeek, and
-#    the two setpci lines of tools/vm/igpu-vga.sh (iGPU I/O decode off/on
-#    around VM runs).
+# 4. sudoers: the two driverctl switches, `modprobe nouveau`, nvapeek, the
+#    two setpci lines of tools/vm/igpu-vga.sh (iGPU I/O decode off/on
+#    around VM runs), and nvlegacy-gpu-bind nouveau|vfio (installed here
+#    root-owned to /usr/local/sbin: the sysfs switch switch-gpu.sh uses,
+#    since driverctl unset-override does nothing on kernel 7.0).
 set -eu
 [ "$(id -u)" = 0 ] || { echo "$0: run as root" >&2; exit 1; }
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -59,7 +61,8 @@ echo "SUBSYSTEM==\"vfio\", KERNEL==\"$GROUP_NR\", GROUP=\"nvlegacy\", MODE=\"066
     > /etc/udev/rules.d/62-nvlegacy-vfio.rules
 udevadm control --reload
 
-echo "== 4. sudoers"
+echo "== 4. sudoers (and the bind helper)"
+install -o root -g root -m 755 "$REPO/tools/vm/nvlegacy-gpu-bind" /usr/local/sbin/nvlegacy-gpu-bind
 # sudoers wants ':' escaped inside command arguments
 IGE=$(echo "${IGPU_BDF#0000:}" | sed 's/:/\\:/g')
 cat > /etc/sudoers.d/nvlegacy.tmp <<EOF
@@ -69,6 +72,8 @@ $U ALL=(root) NOPASSWD: /usr/sbin/driverctl set-override 0000\\:01\\:00.0 vfio-p
                         /usr/sbin/driverctl unset-override 0000\\:01\\:00.0, \\
                         /usr/sbin/modprobe nouveau, \\
                         /usr/local/sbin/nvapeek, \\
+                        /usr/local/sbin/nvlegacy-gpu-bind nouveau, \\
+                        /usr/local/sbin/nvlegacy-gpu-bind vfio, \\
                         /usr/bin/setpci -s $IGE COMMAND=0\\:1, \\
                         /usr/bin/setpci -s $IGE COMMAND=1\\:1
 EOF
