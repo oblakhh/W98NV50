@@ -380,11 +380,14 @@ static int decl_find(DWORD ctx_id, DWORD handle)
     return -1;
 }
 
+static void sb_forget(DWORD ctx_id);
+
 void d3d_decl_forget(DWORD ctx_id)
 {
     int i;
     for (i = 0; i < MAX_DECL8; i++)
         if (decl8[i].ctx == ctx_id) decl8[i].ctx = 0;
+    sb_forget(ctx_id);
 }
 
 static void decl_create(D3DCTX *ctx, const D3DHAL_DP2CREATEVERTEXSHADER *v)
@@ -443,7 +446,7 @@ static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD
  * (what the runtime's own vertex processing sends, 2026-11-07: 3DMark2001's
  * skinned meshes drew black) */
 static struct { BYTE op; DWORD fvf, stride, ctx; } seen8[96];
-static DWORD n_seen8;
+static DWORD n_seen8, next_seen8;     /* full: the oldest entry goes (new contexts are logged too) */
 static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWORD vsize)
 {
     char hex[3 * 32 + 1];
@@ -451,12 +454,13 @@ static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWO
     static const char dig[] = "0123456789abcdef";
     for (i = 0; i < n_seen8; i++)
         if (seen8[i].op == op && seen8[i].fvf == ctx->fvf8 && seen8[i].stride == stride && seen8[i].ctx == ctx->id) return;
-    if (n_seen8 == sizeof seen8 / sizeof seen8[0]) return;
-    seen8[n_seen8].op = (BYTE)op;
-    seen8[n_seen8].fvf = ctx->fvf8;
-    seen8[n_seen8].stride = stride;
-    seen8[n_seen8].ctx = ctx->id;
-    n_seen8++;
+    i = next_seen8;
+    next_seen8 = (next_seen8 + 1) % (sizeof seen8 / sizeof seen8[0]);
+    if (n_seen8 < sizeof seen8 / sizeof seen8[0]) n_seen8++;
+    seen8[i].op = (BYTE)op;
+    seen8[i].fvf = ctx->fvf8;
+    seen8[i].stride = stride;
+    seen8[i].ctx = ctx->id;
     n = stride < 32 ? stride : 32;
     if (!v || vsize < n || IsBadReadPtr(v, n)) n = 0;
     for (i = 0; i < n; i++) {
@@ -514,7 +518,7 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
 {
     const D3DVLAYOUT *L = &ctx->lay8;
     const BYTE *mem[D3D_MAX_STREAMS], *vb[D3D_MAX_STREAMS], *ib = NULL;
-    DWORD size[D3D_MAX_STREAMS], s, pt, nprims, nv, istride = 0, lo = 0, hi = 0, ni = 0;
+    DWORD size[D3D_MAX_STREAMS], avail[D3D_MAX_STREAMS], s, pt, nprims, nv, istride = 0, lo = 0, hi = 0, ni = 0;
     DWORD stride0 = ctx->strm_stride[0];
     __int64 vfirst = 0, off0 = 0, total = 0;
     BOOL by_off0 = FALSE;
@@ -524,7 +528,7 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
     }
     for (s = 0; s < D3D_MAX_STREAMS; s++) {
         mem[s] = vb[s] = NULL;
-        size[s] = 0;
+        size[s] = avail[s] = 0;
         if (!(L->streams & (1u << s))) continue;
         if (!(mem[s] = stream_mem(ctx, s, &size[s]))) { bad8(ctx, "no vertices on a stream", s, ctx->strm_handle[s]); return; }
     }
@@ -587,7 +591,22 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
         if (!mem[s]) continue;
         start = s == 0 ? off0 : vfirst * (__int64)ctx->strm_stride[s];
         bytes = (__int64)(nv - 1) * ctx->strm_stride[s] + L->vsize[s];
-        if (start < 0 || (size[s] != 0xFFFFFFFFul && start + bytes > (__int64)size[s])) {
+        /* A stride shorter than the layout is legal in DX8 (nothing checks
+         * it): the elements then read into the next vertex, and the last
+         * vertex's past the buffer. CubeMap's teapot: FVF 0x112 (32 bytes)
+         * over a 24-byte vertex buffer; its texture coordinates are
+         * generated, so the bytes read are unused (2026-11-07). Every
+         * vertex must start inside the buffer; what lies past it reads
+         * as 0 (draw.c copy_streams). */
+        avail[s] = size[s] == 0xFFFFFFFFul ? 0xFFFFFFFFul
+                 : start < (__int64)size[s] ? (DWORD)((__int64)size[s] - start) : 0;
+        if (start < 0 || (size[s] != 0xFFFFFFFFul &&
+                          start + (__int64)(nv - 1) * ctx->strm_stride[s] >= (__int64)size[s])) {
+            if (n_bad8 < 16)
+                hal_log("DP2 ctx %lu: %s: stream %lu from byte %ld, %lu vertices of stride %lu (%lu bytes, layout %u) "
+                        "past its %lu bytes (handle %lu%s), indices %lu..%lu", ctx->id, opname(op), s, (long)start, nv,
+                        ctx->strm_stride[s], (DWORD)bytes, L->vsize[s], size[s], ctx->strm_handle[s],
+                        ctx->strm_um & (1u << s) ? ", user memory" : "", lo, hi);
             bad8(ctx, "vertices past the buffer", s, (DWORD)start);
             return;
         }
@@ -602,7 +621,7 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
                 ctx->strm_um & 1 ? " (user memory)" : "", stride0, nv, (DWORD)vb[0], ctx->vs_handle,
                 ((const DWORD *)rec)[0], ((const DWORD *)rec)[1], ((const DWORD *)rec)[2]);
     n_trace8++;
-    d3d_draw8(ctx, pt, nprims, vb, ctx->strm_stride, nv, ib, istride, lo);
+    d3d_draw8(ctx, pt, nprims, vb, ctx->strm_stride, avail, nv, ib, istride, lo);
 }
 
 static DWORD rec_size8(DWORD op)
@@ -839,6 +858,261 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     }
 }
 
+/* ------------------------------------------------ state blocks (STATESET) */
+
+/* The runtime hands state blocks to the driver (STATESET; 2026-11-07:
+ * OptimizedMesh sent 116446 in one context, CD3DFont's capture and two
+ * applies per DrawText; ignored, the font's alpha test and blending
+ * stayed on and the mesh, lit with material alpha 0, vanished). Between
+ * BEGIN and END the state tokens are recorded, not executed (as vmhal9x);
+ * a block keeps them as the raw DP2 tokens, EXECUTE replays them through
+ * execute(), CAPTURE rewrites their values from the context's current
+ * state. CREATE (pure devices only) is not supported yet: logged, the
+ * block stays empty. The blocks live in one arena in the shared data,
+ * compacted when full; one recording at a time (it is at the arena top). */
+#define MAX_SB 512
+#define SB_ARENA (1ul << 20)
+static struct { DWORD ctx, handle, off, len; BYTE live, broken; } sb[MAX_SB];
+static BYTE sb_arena[SB_ARENA];
+static DWORD sb_top, n_sb_log;
+static int sb_recording = -1;           /* the entry being recorded, -1: none */
+
+static void sb_log(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
+{
+    if (n_sb_log++ < 24) hal_log("DP2 ctx %lu: state block: %s (%lu, %lu)", ctx->id, what, a, b);
+}
+
+static int sb_find(DWORD ctx_id, DWORD handle)
+{
+    int i;
+    for (i = 0; i < MAX_SB; i++)
+        if (sb[i].live && sb[i].ctx == ctx_id && sb[i].handle == handle) return i;
+    return -1;
+}
+
+/* live blocks moved down in arena order, the gaps of deleted ones closed */
+static void sb_compact(void)
+{
+    DWORD top = 0;
+    for (;;) {
+        int i, low = -1;
+        for (i = 0; i < MAX_SB; i++)    /* the live block lowest in the arena at or above top */
+            if (sb[i].live && sb[i].off >= top && (low < 0 || sb[i].off < sb[low].off)) low = i;
+        if (low < 0) break;
+        if (sb[low].off != top) MoveMemory(sb_arena + top, sb_arena + sb[low].off, sb[low].len);
+        sb[low].off = top;
+        top += sb[low].len;
+    }
+    sb_top = top;
+}
+
+static void sb_forget(DWORD ctx_id)
+{
+    int i;
+    for (i = 0; i < MAX_SB; i++)
+        if (sb[i].live && sb[i].ctx == ctx_id) {
+            if (i == sb_recording) sb_recording = -1;
+            sb[i].live = 0;
+        }
+}
+
+static void sb_delete(D3DCTX *ctx, DWORD handle)
+{
+    int i = sb_find(ctx->id, handle);
+    if (i < 0) return;
+    if (i == sb_recording) { sb_recording = -1; ctx->sb_rec = 0; }
+    sb[i].live = 0;
+}
+
+static BOOL sb_records(DWORD op)
+{
+    switch (op) {
+    case D3DDP2OP_RENDERSTATE: case D3DDP2OP_TEXTURESTAGESTATE: case D3DDP2OP_VIEWPORTINFO: case D3DDP2OP_WINFO:
+    case D3DDP2OP_ZRANGE: case D3DDP2OP_SETMATERIAL: case D3DDP2OP_SETLIGHT: case D3DDP2OP_CREATELIGHT:
+    case D3DDP2OP_SETTRANSFORM: case D3DDP2OP_MULTIPLYTRANSFORM: case D3DDP2OP_SETCLIPPLANE:
+    case D3DDP2OP_SETVERTEXSHADER: case D3DDP2OP_SETPIXELSHADER: case D3DDP2OP_SETVERTEXSHADERCONST:
+    case D3DDP2OP_SETPIXELSHADERCONST: case D3DDP2OP_SETSTREAMSOURCE: case D3DDP2OP_SETINDICES:
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* a token [c, end) while ctx records: into the block; TRUE if taken */
+static BOOL sb_record(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c, const BYTE *end)
+{
+    int i = (int)ctx->sb_rec - 1;
+    DWORD n = (DWORD)(end - (const BYTE *)c);
+    if (!sb_records(c->bCommand)) return FALSE;
+    if (c->bCommand == D3DDP2OP_CREATELIGHT) execute(c, ctx);     /* making a light is not state */
+    if (i < 0 || i != sb_recording || sb[i].broken) return TRUE;
+    if (sb_top + n > SB_ARENA) sb_compact();
+    if (sb_top + n > SB_ARENA) {
+        sb[i].broken = 1;
+        sb_log(ctx, "arena full, block incomplete", sb[i].handle, sb[i].len);
+        return TRUE;
+    }
+    CopyMemory(sb_arena + sb_top, c, n);
+    sb_top += n;
+    sb[i].len += n;
+    return TRUE;
+}
+
+/* the block's recorded values replaced by the context's current ones */
+static void sb_capture(D3DCTX *ctx, int b)
+{
+    BYTE *p = sb_arena + sb[b].off, *end = p + sb[b].len;
+    while (p + sizeof(D3DHAL_DP2COMMAND) <= end) {
+        D3DHAL_DP2COMMAND *c = (D3DHAL_DP2COMMAND *)p;
+        BYTE *q = (BYTE *)(c + 1), *next = (BYTE *)token_end(c, end, 0);
+        DWORD i, n = c->wStateCount;
+        if (!next || next > end) break;
+        switch (c->bCommand) {
+        case D3DDP2OP_RENDERSTATE:
+            for (i = 0; i < n; i++) {
+                D3DHAL_DP2RENDERSTATE *r = (D3DHAL_DP2RENDERSTATE *)q + i;
+                if ((DWORD)r->RenderState < 256) r->dwState = ctx->rs[r->RenderState];
+            }
+            break;
+        case D3DDP2OP_TEXTURESTAGESTATE:
+            for (i = 0; i < n; i++) {
+                D3DHAL_DP2TEXTURESTAGESTATE *t = (D3DHAL_DP2TEXTURESTAGESTATE *)q + i;
+                if (t->wStage >= FF_MAX_STAGES || t->TSState >= 32) continue;
+                t->dwValue = t->TSState == D3DTSS_TEXTUREMAP ? ctx->tex_handle[t->wStage]
+                           : t->TSState == D3DTSS_ADDRESS ? ctx->ts_raw[t->wStage][D3DTSS_ADDRESSU]  /* DX7's U+V */
+                           : ctx->ts_raw[t->wStage][t->TSState];
+            }
+            break;
+        case D3DDP2OP_VIEWPORTINFO:
+            for (i = 0; i < n; i++) {
+                D3DHAL_DP2VIEWPORTINFO *v = (D3DHAL_DP2VIEWPORTINFO *)q + i;
+                v->dwX = ctx->vx; v->dwY = ctx->vy; v->dwWidth = ctx->vw; v->dwHeight = ctx->vh;
+            }
+            break;
+        case D3DDP2OP_ZRANGE:
+            for (i = 0; i < n; i++) {
+                ((D3DHAL_DP2ZRANGE *)q + i)->dvMinZ = ctx->zmin;
+                ((D3DHAL_DP2ZRANGE *)q + i)->dvMaxZ = ctx->zmax;
+            }
+            break;
+        case D3DDP2OP_SETMATERIAL:
+            for (i = 0; i < n; i++) *((D3DMATERIAL7 *)q + i) = ctx->mat;
+            break;
+        case D3DDP2OP_SETTRANSFORM:
+            for (i = 0; i < n; i++) {
+                D3DHAL_DP2SETTRANSFORM *t = (D3DHAL_DP2SETTRANSFORM *)q + i;
+                const D3DMATRIX *m = tnl_transform(ctx, (DWORD)t->xfrmType);
+                if (m) t->matrix = *m;
+            }
+            break;
+        case D3DDP2OP_SETLIGHT:
+            for (i = 0; i < n; i++) {
+                D3DHAL_DP2SETLIGHT *l = (D3DHAL_DP2SETLIGHT *)q;
+                BYTE on;
+                D3DLIGHT7 data;
+                BOOL known = tnl_light_get(ctx, l->dwIndex, &on, &data);
+                q += sizeof *l;
+                if (l->dwDataType == D3DHAL_SETLIGHT_DATA) {
+                    if (known) *(D3DLIGHT7 *)q = data;
+                    q += sizeof(D3DLIGHT7);
+                } else if (known)
+                    l->dwDataType = on ? D3DHAL_SETLIGHT_ENABLE : D3DHAL_SETLIGHT_DISABLE;
+            }
+            break;
+        case D3DDP2OP_SETCLIPPLANE:
+            for (i = 0; i < n; i++) {
+                D3DHAL_DP2SETCLIPPLANE *cp = (D3DHAL_DP2SETCLIPPLANE *)q + i;
+                if (cp->dwIndex < 8) CopyMemory(cp->plane, ctx->clipplane[cp->dwIndex], sizeof cp->plane);
+            }
+            break;
+        case D3DDP2OP_SETVERTEXSHADER:
+            for (i = 0; i < n; i++) ((D3DHAL_DP2VERTEXSHADER *)q + i)->dwHandle = ctx->vs_handle;
+            break;
+        case D3DDP2OP_SETSTREAMSOURCE:
+            for (i = 0; i < n; i++) {
+                D3DHAL_DP2SETSTREAMSOURCE *s = (D3DHAL_DP2SETSTREAMSOURCE *)q + i;
+                /* a stream now on user memory has no handle to capture */
+                if (s->dwStream < D3D_MAX_STREAMS && !(ctx->strm_um & (1u << s->dwStream))) {
+                    s->dwVBHandle = ctx->strm_handle[s->dwStream];
+                    s->dwStride = ctx->strm_stride[s->dwStream];
+                }
+            }
+            break;
+        case D3DDP2OP_SETINDICES:
+            for (i = 0; i < n; i++) {
+                ((D3DHAL_DP2SETINDICES *)q + i)->dwVBHandle = ctx->ib_handle;
+                ((D3DHAL_DP2SETINDICES *)q + i)->dwStride = ctx->ib_stride;
+            }
+            break;
+        default:                        /* WINFO, MULTIPLYTRANSFORM, shaders and their constants: as recorded */
+            break;
+        }
+        p = next;
+    }
+}
+
+static void sb_execute(D3DCTX *ctx, int b)
+{
+    const BYTE *p = sb_arena + sb[b].off, *end = p + sb[b].len;
+    while (p + sizeof(D3DHAL_DP2COMMAND) <= end) {
+        const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)p;
+        const BYTE *next = token_end(c, end, 0);
+        if (!next || next > end) break;
+        execute(c, ctx);
+        p = next;
+    }
+}
+
+static void stateset(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c)
+{
+    const D3DHAL_DP2STATESET *s = (const D3DHAL_DP2STATESET *)(c + 1);
+    DWORD k;
+    for (k = 0; k < c->wStateCount; k++, s++) {
+        int i;
+        switch (s->dwOperation) {
+        case D3DHAL_STATESETBEGIN:
+            sb_delete(ctx, s->dwParam);
+            if (sb_recording >= 0) {
+                sb_log(ctx, sb[sb_recording].ctx == ctx->id ? "BEGIN while recording; ignored"
+                                                            : "BEGIN while another context records; ignored",
+                       s->dwParam, sb[sb_recording].ctx);
+                break;
+            }
+            for (i = 0; i < MAX_SB && sb[i].live; i++) {}
+            if (i == MAX_SB) { sb_log(ctx, "no free entry", s->dwParam, MAX_SB); break; }
+            sb[i].ctx = ctx->id;
+            sb[i].handle = s->dwParam;
+            sb[i].off = sb_top;
+            sb[i].len = 0;
+            sb[i].broken = 0;
+            sb[i].live = 1;
+            sb_recording = i;
+            ctx->sb_rec = (DWORD)i + 1;
+            break;
+        case D3DHAL_STATESETEND:
+            if (ctx->sb_rec && (int)ctx->sb_rec - 1 == sb_recording) {
+                sb_recording = -1;
+                sb_log(ctx, "recorded (handle, bytes)", sb[ctx->sb_rec - 1].handle, sb[ctx->sb_rec - 1].len);
+            }
+            ctx->sb_rec = 0;
+            break;
+        case D3DHAL_STATESETDELETE:
+            sb_delete(ctx, s->dwParam);
+            break;
+        case D3DHAL_STATESETEXECUTE:
+            if ((i = sb_find(ctx->id, s->dwParam)) >= 0) sb_execute(ctx, i);
+            else sb_log(ctx, "EXECUTE of an unknown block", s->dwParam, 0);
+            break;
+        case D3DHAL_STATESETCAPTURE:
+            if ((i = sb_find(ctx->id, s->dwParam)) >= 0) sb_capture(ctx, i);
+            else sb_log(ctx, "CAPTURE of an unknown block", s->dwParam, 0);
+            break;
+        default:                        /* CREATE (pure device) */
+            sb_log(ctx, "operation not supported (CREATE: pure device)", s->dwOperation, s->dwParam);
+            break;
+        }
+    }
+}
+
 static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d);
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 {
@@ -927,7 +1201,8 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         }
         if (is_draw(c->bCommand) || is_draw8(c->bCommand)) ctx->draws++;
         log_token(c, ctx);
-        execute(c, ctx);
+        if (c->bCommand == D3DDP2OP_STATESET) stateset(ctx, c);
+        else if (!ctx->sb_rec || !sb_record(ctx, c, next)) execute(c, ctx);
     }
     d3d_draw_flush(ctx);
     d->ddrval = DD_OK;

@@ -21,6 +21,7 @@
  * numbers (D3DTEXF_*) for magnification and the mip filter. Vertex
  * declarations (fixed-function vertex shaders) over several streams, with
  * SKIP, a second texture-coordinate set and normals on their own stream.
+ * State blocks (recorded, applied, captured, D3DSBT_ALL).
  *
  * Every check prints one "d3d8test: ..." line to port 0xE9 (QEMU
  * debugcon, ~/win98/debugcon.log); failures contain "FAIL". The last line
@@ -73,13 +74,22 @@ static void check(BOOL ok, const char *fmt, ...)
 
 /* ------------------------------------------------------------ images */
 
+/* no C runtime: GCC turns zeroing loops into memset calls */
+void *memset(void *d, int c, unsigned int n)
+{
+    volatile BYTE *p = (volatile BYTE *)d;
+    while (n--) *p++ = (BYTE)c;
+    return d;
+}
+
 static DWORD want[H][W];                /* the expected image, X8R8G8B8 */
+static BYTE anyok[H][W];                /* 1: any colour is right (on a sampling boundary) */
 
 static void want_fill(DWORD c)
 {
     int x, y;
     for (y = 0; y < H; y++)
-        for (x = 0; x < W; x++) want[y][x] = c;
+        for (x = 0; x < W; x++) { want[y][x] = c; anyok[y][x] = 0; }
 }
 
 static void want_rect(int x0, int y0, int x1, int y1, DWORD c)
@@ -130,7 +140,7 @@ static void compare(const char *what, int tol)
         for (x = 0; x < W; x++) {
             const BYTE *p = (const BYTE *)lr.pBits + y * lr.Pitch + x * (g_bpp / 8);
             DWORD got = widen(g_bpp == 16 ? *(const WORD *)p : *(const DWORD *)p), w = narrow(want[y][x]);
-            if (chan_diff(got, w) > tol) {
+            if (!anyok[y][x] && chan_diff(got, w) > tol) {
                 if (!bad) { bx = x; by = y; got0 = got; want0 = w; }
                 if (bad < 8) say("     %s: %d,%d is %06lx, want %06lx", what, x, y, got, w);
                 bad++;
@@ -1137,6 +1147,154 @@ static BOOL scene_decl_light(void)
     return TRUE;
 }
 
+/* -------------------------------- projected texgen behind a bump stage */
+
+/* BumpWaves' water (DX8.1 SDK; drew as stripes, 2026-11-07): stage 1
+ * looks its texture up through D3DTSS_TCI_CAMERASPACEPOSITION, the
+ * texture matrix and D3DTTFF_COUNT3 | PROJECTED, behind a BUMPENVMAP
+ * stage 0. Here: a quad over x, y in [0, 64) pixels (ortho, view and world
+ * identity, so camera space is pixels) with z from 0.25 at x = 0 to 0.75
+ * at x = 64; the matrix gives (A x, A y, z), so u = A x / z; the texture
+ * has four columns (red, green, blue, yellow), point sampled, clamped.
+ * g_arg 0: stage 0 passes white, no bump; 1: stage 0 BUMPENVMAP with
+ * (du, dv) = 0; 2: du = 64 (V8U8), BUMPENVMAT00 0.25: u += 0.126, added
+ * after the divide. */
+#define PB_A (0.75f / 64.0f)
+static DWORD tx_cols(UINT l, UINT x, UINT y) { (void)l; (void)y; return checker[x & 3]; }
+static IDirect3DTexture8 *g_ptex;
+
+static IDirect3DTexture8 *make_bump(BYTE du)
+{
+    IDirect3DTexture8 *t = NULL;
+    D3DLOCKED_RECT lr;
+    UINT x, y;
+    if (FAILED(IDirect3DDevice8_CreateTexture(g_dev, 4, 4, 1, 0, D3DFMT_V8U8, D3DPOOL_MANAGED, &t))) return NULL;
+    if (FAILED(IDirect3DTexture8_LockRect(t, 0, &lr, NULL, 0))) { IDirect3DTexture8_Release(t); return NULL; }
+    for (y = 0; y < 4; y++)
+        for (x = 0; x < 4; x++) ((WORD *)((BYTE *)lr.pBits + y * lr.Pitch))[x] = du;   /* dv 0 */
+    IDirect3DTexture8_UnlockRect(t, 0);
+    return t;
+}
+
+typedef struct { float x, y, z, u, v; } PBV;
+static BOOL scene_projbump(DWORD mode)
+{
+    PBV q[4];
+    D3DMATRIX tm;
+    IDirect3DTexture8 *bump = NULL;
+    float off = 0.0f;
+    int x, y;
+    static const float qx[4] = { 0, 64, 0, 64 }, qy[4] = { 0, 0, 64, 64 };
+    for (x = 0; x < 4; x++) {
+        q[x].x = qx[x]; q[x].y = qy[x]; q[x].z = 0.25f + 0.5f * qx[x] / 64.0f; q[x].u = q[x].v = 0.5f;
+    }
+    want_fill(0x00202020);
+    if (mode == 2) off = (64.0f / 127.0f) * 0.25f;
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 64; x++) {
+            float xc = x + 0.5f, z = 0.25f + 0.5f * xc / 64.0f, u = PB_A * xc / z + off, t = u * 4.0f;
+            int k = t < 0 ? 0 : t >= 3.999f ? 3 : (int)t;
+            want[y][x] = checker[k] & 0x00FFFFFF;
+            if (t - (float)(int)t < 0.03f || t - (float)(int)t > 0.97f) anyok[y][x] = 1;
+        }
+    if (!g_ptex) return FALSE;
+    if (mode) {
+        bump = make_bump(mode == 2 ? 64 : 0);
+        if (!bump) return FALSE;
+    }
+    xf_ortho();
+    ZeroMemory(&tm, sizeof tm);
+    tm._11 = PB_A; tm._22 = PB_A; tm._33 = 1.0f;
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_TEXTURE1, &tm);
+    if (mode) {
+        IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)bump);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLOROP, D3DTOP_BUMPENVMAP);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLORARG2, D3DTA_CURRENT);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_BUMPENVMAT00, 0x3E800000);     /* 0.25 */
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_BUMPENVMAT01, 0);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_BUMPENVMAT10, 0);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_BUMPENVMAT11, 0);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+    } else {
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    }
+    IDirect3DDevice8_SetTexture(g_dev, 1, (IDirect3DBaseTexture8 *)g_ptex);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_MINFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEPOSITION | 1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT3 | D3DTTFF_PROJECTED);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 2, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    IDirect3DDevice8_SetVertexShader(g_dev, D3DFVF_XYZ | D3DFVF_TEX1);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, q, sizeof(PBV));
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_TEXCOORDINDEX, 1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 1, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+    IDirect3DDevice8_SetTexture(g_dev, 1, NULL);
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    if (bump) IDirect3DTexture8_Release(bump);
+    return TRUE;
+}
+
+/* ------------------------------------------------- state blocks (D7) */
+
+/* Four rectangles coloured by the texture factor (stage 0 selects
+ * TFACTOR), each drawn after a state-block step: (1) a block recorded
+ * with TFACTOR red: recording must not change the device, blue; (2) the
+ * block applied: red; (3) green captured into it, blue set, applied:
+ * green; (4) CreateStateBlock(D3DSBT_ALL) over yellow, blue set, applied:
+ * yellow. The runtime hands these to the driver (DP2 STATESET); ignored,
+ * CD3DFont's states leaked into the samples' scenes (2026-11-07). */
+static void tf_rect(int x0, int y0, int x1, int y1)
+{
+    TLV v[6];
+    rect_list(v, x0, y0, x1, y1, 0);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+}
+
+static void scene_stateblock(void)
+{
+    DWORD h = 0, h2 = 0;
+    HRESULT hr;
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLORARG1, D3DTA_TFACTOR);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_TEXTUREFACTOR, 0xFF0000FF);
+    IDirect3DDevice8_BeginStateBlock(g_dev);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_TEXTUREFACTOR, 0xFFFF0000);
+    hr = IDirect3DDevice8_EndStateBlock(g_dev, &h);
+    check(SUCCEEDED(hr), "BeginStateBlock/EndStateBlock (%08lx), handle %lx", hr, h);
+    tf_rect(8, 8, 56, 56);                                  /* blue */
+    IDirect3DDevice8_ApplyStateBlock(g_dev, h);
+    tf_rect(72, 8, 120, 56);                                /* red */
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_TEXTUREFACTOR, 0xFF00FF00);
+    IDirect3DDevice8_CaptureStateBlock(g_dev, h);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_TEXTUREFACTOR, 0xFF0000FF);
+    IDirect3DDevice8_ApplyStateBlock(g_dev, h);
+    tf_rect(8, 72, 56, 120);                                /* green */
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_TEXTUREFACTOR, 0xFFFFFF00);
+    hr = IDirect3DDevice8_CreateStateBlock(g_dev, D3DSBT_ALL, &h2);
+    check(SUCCEEDED(hr), "CreateStateBlock(D3DSBT_ALL) (%08lx), handle %lx", hr, h2);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_TEXTUREFACTOR, 0xFF0000FF);
+    if (h2) IDirect3DDevice8_ApplyStateBlock(g_dev, h2);
+    tf_rect(72, 72, 120, 120);                              /* yellow */
+    if (h) IDirect3DDevice8_DeleteStateBlock(g_dev, h);
+    if (h2) IDirect3DDevice8_DeleteStateBlock(g_dev, h2);
+    want_fill(0x00202020);
+    want_rect(8, 8, 56, 56, 0x000000FF);
+    want_rect(72, 8, 120, 56, 0x00FF0000);
+    want_rect(8, 72, 56, 120, 0x0000FF00);
+    want_rect(72, 72, 120, 120, 0x00FFFF00);
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
@@ -1169,6 +1327,7 @@ static void s_bigindex(void) { g_ok = scene_bigindex(); }
 static void s_decl_streams(void) { g_ok = scene_decl_streams(g_arg); }
 static void s_decl_tc(void) { g_ok = scene_decl_tc(g_arg); }
 static void s_decl_light(void) { g_ok = scene_decl_light(); }
+static void s_projbump(void) { g_ok = scene_projbump(g_arg); }
 
 static void caps_and_formats(D3DDISPLAYMODE *dm)
 {
@@ -1316,6 +1475,16 @@ static void tests(void)
         IDirect3DTexture8_Release(g_tex);
     }
     cube_tests();
+    run(scene_stateblock, "state blocks: record, apply, capture, CreateStateBlock(ALL)", 0);
+    g_ptex = make_tex(4, 4, 1, tx_cols);
+    for (i = 0; i < 3; i++) {
+        static const char *pn[3] = { "camera-space texgen, COUNT3 | PROJECTED", "the same behind BUMPENVMAP, bump 0",
+                                     "the same behind BUMPENVMAP, du 64 x 0.25" };
+        g_arg = (DWORD)i;
+        run(s_projbump, pn[i], 0);
+        check(g_ok, "%s: set up", pn[i]);
+    }
+    if (g_ptex) IDirect3DTexture8_Release(g_ptex);
     decl_probe();
     run(scene_decl_up, "declaration: position + D3DCOLOR, DrawPrimitiveUP", 1);
     for (i = 0; i < 4; i++) {

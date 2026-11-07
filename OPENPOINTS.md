@@ -114,6 +114,29 @@ stabilisation and compatibility, then OpenGL (section 6).
   - `nv50_core_init`, run lists and channel drains hold interrupts off for
     long stretches (up to 10-20 s on a failing channel); the fan timer
     cannot tick meanwhile.
+- **State blocks (STATESET, 2026-11-07), left from the review**:
+  - One recording at a time across all processes (the block being
+    recorded is the arena top): a second context's BEGIN meanwhile is
+    refused and its state tokens execute instead; and another process's
+    EXECUTE can walk the arena while a recording compacts it. Part of the
+    HAL not being serialised across processes (Two processes, below).
+  - MULTIPLYTRANSFORM inside a recording is replayed as a multiply on
+    every apply (D3D8 records the product); shader constants are not
+    refreshed by CAPTURE (matters with phase 6's shaders).
+  - Blocks and declarations of a process that dies without
+    ContextDestroy/ContextDestroyAll stay until the table or arena is
+    full (its contexts stay in the context table too; same as the buffer
+    objects below).
+  - User-memory streams have no known size (`call_um_size` 0xFFFFFFFF):
+    with a stride shorter than the layout, the copy reads up to
+    vsize - stride bytes past the application's last vertex. Use the DP2
+    header's vertex count once it is verified what it holds for
+    SETSTREAMSOURCEUM calls.
+- **Two processes inside the HAL at once** ("DestroySurface entered while
+  DrawPrimitives2 is inside", 3DMark2001, 2026-11-07): nothing serialises
+  the HAL's entry points across processes; the draw state (`call`), the
+  state block arena and the handle table are shared. Harmless so far; a
+  lock around the entry points is the fix (stabilisation phase).
 - **Buffer objects of a process that dies without DirectDraw's cleanup
   are not reclaimed** (the VxD records owner 0; `hal32/README.md`,
   `vxd/ioctl.c`).

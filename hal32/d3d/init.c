@@ -43,8 +43,13 @@ static void primcaps(D3DPRIMCAPS *c)
                      D3DPSHADECAPS_SPECULARGOURAUDRGB | D3DPSHADECAPS_ALPHAFLATBLEND |
                      D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGFLAT | D3DPSHADECAPS_FOGGOURAUD;
     /* no D3DPTEXTURECAPS_TRANSPARENCY: colour-keyed textures are not done yet */
+    /* PROJECTED: without it the DX8 runtime drops D3DTTFF_PROJECTED (and
+     * the count: COUNT3|PROJECTED arrived as COUNT2) before the driver
+     * sees it, and BumpWaves' water drew undivided (stripes, 2026-11-07).
+     * The fixed-function programs divide by the last counted component
+     * (shader/tests test_ff projected cases; d3d8test projected texgen) */
     c->dwTextureCaps = D3DPTEXTURECAPS_PERSPECTIVE | D3DPTEXTURECAPS_ALPHA | D3DPTEXTURECAPS_POW2 |
-                       D3DPTEXTURECAPS_CUBEMAP;
+                       D3DPTEXTURECAPS_CUBEMAP | D3DPTEXTURECAPS_PROJECTED;
     c->dwTextureFilterCaps = D3DPTFILTERCAPS_NEAREST | D3DPTFILTERCAPS_LINEAR | D3DPTFILTERCAPS_MIPNEAREST |
                              D3DPTFILTERCAPS_MIPLINEAR | D3DPTFILTERCAPS_LINEARMIPNEAREST |
                              D3DPTFILTERCAPS_LINEARMIPLINEAR | D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR |

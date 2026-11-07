@@ -52,13 +52,18 @@ void tnl_set_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m)
 
 /* MULTIPLYTRANSFORM (DX8): the matrix becomes m * current, as
  * IDirect3DDevice8::MultiplyTransform defines it */
+const D3DMATRIX *tnl_transform(const D3DCTX *c, DWORD type)
+{
+    return type == TS_WORLD ? &c->world[0] : type == TS_VIEW ? &c->view
+         : type == TS_PROJECTION ? &c->proj
+         : type >= TS_WORLD1 && type <= TS_WORLD3 ? &c->world[type - 3]
+         : type >= TS_TEXTURE0 && type <= TS_TEXTURE7 ? &c->texm[type - TS_TEXTURE0]
+         : type >= 256 && type < 260 ? &c->world[type - 256] : NULL;
+}
+
 void tnl_multiply_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m)
 {
-    const D3DMATRIX *cur = type == TS_WORLD ? &c->world[0] : type == TS_VIEW ? &c->view
-                         : type == TS_PROJECTION ? &c->proj
-                         : type >= TS_WORLD1 && type <= TS_WORLD3 ? &c->world[type - 3]
-                         : type >= TS_TEXTURE0 && type <= TS_TEXTURE7 ? &c->texm[type - TS_TEXTURE0]
-                         : type >= 256 && type < 260 ? &c->world[type - 256] : NULL;
+    const D3DMATRIX *cur = tnl_transform(c, type);
     const float *a = &m->_11, *b;
     D3DMATRIX r;
     float *o = &r._11;
@@ -95,6 +100,19 @@ static int light_slot(D3DCTX *c, DWORD index)
     c->light[free_].used = 1;
     c->light[free_].index = index;
     return free_;
+}
+
+/* light `index` as it is now, without making a slot; FALSE: not known */
+BOOL tnl_light_get(const D3DCTX *c, DWORD index, BYTE *on, D3DLIGHT7 *l)
+{
+    int i;
+    for (i = 0; i < D3D_MAX_LIGHTS; i++)
+        if (c->light[i].used && c->light[i].index == index) {
+            *on = c->light[i].on;
+            *l = c->light[i].l;
+            return TRUE;
+        }
+    return FALSE;
 }
 
 void tnl_create_light(D3DCTX *c, DWORD index)

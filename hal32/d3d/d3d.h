@@ -63,6 +63,8 @@ typedef struct {
     LPDDRAWI_DDRAWSURFACE_LCL tex_lcl[FF_MAX_STAGES];  /* their surfaces as of handle generation tex_gen */
     DWORD tex_gen[FF_MAX_STAGES];
     DWORD ts[FF_MAX_STAGES][32];        /* texture stage states by D3DTSS_* number (sampler state) */
+    DWORD ts_raw[FF_MAX_STAGES][32];    /* the same as the runtime sent them (DX8 filter numbers unmapped), for
+                                           state block capture */
     /* D4: transform and lighting (tnl.c) */
     D3DMATRIX world[4];                 /* WORLD, WORLD1..3 */
     D3DMATRIX view, proj, texm[FF_MAX_STAGES];
@@ -80,6 +82,7 @@ typedef struct {
     DWORD strm_stride[D3D_MAX_STREAMS];
     WORD  strm_um;                      /* SETSTREAMSOURCEUM: streams that are the call's user memory */
     DWORD ib_handle, ib_stride;         /* SETINDICES */
+    DWORD sb_rec;                       /* D7: recording into state block entry sb_rec - 1 (dp2.c), 0: not */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
     DWORD dirty;                        /* D3DDIRTY_* */
@@ -122,16 +125,19 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v);
 void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count);
 /* a DP2 primitive token */
 void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
-/* D7: a DX8 draw with c->lay8 from vb[s] (stride[s] apart) for each stream
- * s of the layout, n_v vertices */
-void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, DWORD n_v,
-               const BYTE *ib, DWORD istride, DWORD sub);
+/* D7: a DX8 draw with c->lay8 from vb[s] (stride[s] apart, avail[s]
+ * bytes readable there, 0xFFFFFFFF: not known) for each stream s of the
+ * layout, n_v vertices */
+void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, const DWORD *avail,
+               DWORD n_v, const BYTE *ib, DWORD istride, DWORD sub);
 void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
 
 /* tnl.c: transform and lighting state (D4) */
 void tnl_init(D3DCTX *c);
 void tnl_set_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);
 void tnl_multiply_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);  /* D7: m * current */
+const D3DMATRIX *tnl_transform(const D3DCTX *c, DWORD type);            /* the current matrix, NULL: no such type */
+BOOL tnl_light_get(const D3DCTX *c, DWORD index, BYTE *on, D3DLIGHT7 *l);
 void tnl_create_light(D3DCTX *c, DWORD index);
 void tnl_set_light(D3DCTX *c, DWORD index, DWORD what, const D3DLIGHT7 *l);
 void tnl_set_material(D3DCTX *c, const D3DMATERIAL7 *m);
@@ -149,7 +155,7 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);
 
 /* dp2.c: DrawPrimitives2 and the other per-context calls */
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d);
-void d3d_decl_forget(DWORD ctx_id);     /* D7: the context's vertex declarations go */
+void d3d_decl_forget(DWORD ctx_id);     /* D7: the context's vertex declarations and state blocks go */
 DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d);
 DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d);
 DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d);

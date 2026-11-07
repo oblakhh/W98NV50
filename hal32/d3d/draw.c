@@ -83,6 +83,12 @@ void d3d_ctx_init(D3DCTX *c)
         c->ts[i][D3DTSS_MIPFILTER] = D3DTFP_NONE;
         c->ts[i][D3DTSS_MAXANISOTROPY] = 1;
     }
+    /* the raw values state block capture reads (dp2.c): the same defaults,
+     * the mip filter in DX8 numbering for DX8 contexts (D3DTEXF_NONE 0;
+     * POINT is 1 in both); 2026-11-07 review */
+    CopyMemory(c->ts_raw, c->ts, sizeof c->ts_raw);
+    if (c->dxif >= 4)
+        for (i = 0; i < FF_MAX_STAGES; i++) c->ts_raw[i][D3DTSS_MIPFILTER] = D3DTEXF_NONE;
 }
 
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
@@ -95,6 +101,7 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
 void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
 {
     if (stage >= FF_MAX_STAGES) return;
+    if (tss < 32) c->ts_raw[stage][tss] = v;
     if (tss == D3DTSS_TEXTUREMAP) {     /* DX7: a CreateSurfaceEx handle */
         c->tex_handle[stage] = v;
         c->tex_gen[stage] = 0;
@@ -683,6 +690,7 @@ typedef struct {
     const BYTE *base[D3D_MAX_STREAMS];  /* the first vertex of each stream the layout reads */
     DWORD stride[D3D_MAX_STREAMS];
     DWORD bytes[D3D_MAX_STREAMS];       /* copied of each: (count - 1) * stride + the layout's vsize */
+    DWORD avail[D3D_MAX_STREAMS];       /* readable at base[s]; less than bytes: the rest reads as 0 */
     u64 gpu[D3D_MAX_STREAMS];           /* their copies in the vertex ring */
     DWORD count;
     FVFINFO lay;
@@ -704,6 +712,7 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
     (void)c;
     call.base[0] = base;
     call.stride[0] = stride;
+    call.avail[0] = 0xFFFFFFFFul;       /* DX7: dwVertexLength covers the call's draws (dp2.c) */
     call.count = count;
     d3d_parse_fvf(fvf, &call.lay);
     call.copied = FALSE;
@@ -732,7 +741,9 @@ static BOOL copy_streams(void)
     }
     for (s = 0; s < D3D_MAX_STREAMS; s++)
         if (call.bytes[s]) {
-            CopyMemory(dst + off[s], call.base[s], call.bytes[s]);
+            DWORD n = call.avail[s] < call.bytes[s] ? call.avail[s] : call.bytes[s];
+            CopyMemory(dst + off[s], call.base[s], n);
+            if (n < call.bytes[s]) ZeroMemory(dst + off[s] + n, call.bytes[s] - n);
             call.gpu[s] = gpu + off[s];
         }
     call.copied = TRUE;
@@ -1010,8 +1021,8 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
  * the primitive's own count). With indices, index - sub numbers a vertex
  * from vb. The vertices go into the ring like a DX7 call's; the call's own
  * (DX7 tokens in the same DrawPrimitives2) are bound again afterwards. */
-void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, DWORD n_v,
-               const BYTE *ib, DWORD istride, DWORD sub)
+void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, const DWORD *avail,
+               DWORD n_v, const BYTE *ib, DWORD istride, DWORD sub)
 {
     static CALLVTX saved;               /* the call's own vertices (DX7 tokens); not on the stack: 1 KB */
     DWORD prim, nverts, s;
@@ -1023,6 +1034,7 @@ void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const D
     for (s = 0; s < D3D_MAX_STREAMS; s++) {
         call.base[s] = vb[s];
         call.stride[s] = stride[s];
+        call.avail[s] = avail[s];
     }
     call.lay = c->lay8;
     call.count = ib ? n_v : nverts;
