@@ -11,7 +11,7 @@ if they disagree with code, the code is wrong until a human says otherwise.
 **Native modesetting** (with flat-panel scaling and clone mode), in the
 order the owner set 2026-11-07 (DESIGN.md "Scope decision"): then the
 driver tab in Display Properties, stabilisation, OpenGL (OPENPOINTS.md
-§6). Plan: `docs/modeset-plan.md` (once committed); the track's code
+§6). Plan: `docs/modeset-plan.md` (steps M0-M8); the track's code
 lives in `core/disp/`, developed on Linux through VFIO (`nv50tool`,
 output on the capture card, `tools/vm/capshot.py`) and folded into the
 VxD. Phase 6 (vs 1.1, ps 1.1-1.4: the full DX8.1 level, where Direct3D

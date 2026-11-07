@@ -1,0 +1,201 @@
+<!-- Native modesetting plan, drafted 2026-11-08 by a Fable planning agent
+from the code and docs at commit f0fe02c, reviewed and adopted by the
+working session (spot checks: init.c 2347 lines, nvbios_post at
+init.c:2321, devinit/nv50.c:96-103, cl507d.h:131 SOR_SET_CONTROL;
+review notes in section 6). "V" = verified by reading, "I" = inferred.
+N = ref/linux/drivers/gpu/drm/nouveau. Steps follow the phase 6 pattern:
+small, each done when its check passes on the card, the result in
+docs/hw/STATUS.md. -->
+
+# Native modesetting plan (2026-11-08)
+
+Goal (DESIGN.md "Scope decision", owner 2026-11-07): native modesetting
+with flat-panel scaling and clone mode (VGA monitor and capture card at
+once); then the driver tab, stabilisation, OpenGL. First practical win:
+a picture on the capture card, the card's only display since 2026-11-07,
+while our driver runs.
+
+## 1. What exists
+
+- **VBE path (V).** `drv16/modes.c:179-230` SetDisplayMode:
+  VDD_PRE_MODE_CHANGE, accel_sync, `vbe_set_mode` (4F02 | 0xC000,
+  `drv16/vbe.c:162`), 4F06 for a 64-byte pitch, FallbackMode (246) when
+  the VBIOS's list shrinks. The VxD cannot do INT 10h
+  (`core/os/win9x_vxd.c:595` returns -1). `core/mode_vbe.c`:
+  MODE_LIST/MODE_SET are `NV50_ERR_UNSUPP` stubs (11-15); SCANOUT_BASE
+  writes the VGA CRTC mirror at 0x619400 (43-80), SCANOUT_STATUS reads
+  head timing from 0x610ad0/0x610ae8, `vbe_head()` picks the head whose
+  vtotal >= 64 (19-24); PALETTE_SET writes 0x619800. `api.h` v3 already
+  reserves `NV50_COREF_NATIVE_DISP`, `NV50_MODEF_NATIVE`,
+  `struct nv50_mode`, `mode_set_in{id,refresh}` (224-251). `core/disp/`
+  holds only a README. PDISPLAY interrupts are "unhandled, logged"
+  (`core/intr.c:22`, 488). Registers: `core/hw/nv50_regs_extra.h:52-91`;
+  `g80_pdisplay.xml` is in the generator's input (`gen_regs.py:63`),
+  `nv_evo.xml` (EVO methods) is not.
+- **Hardware facts (V, STATUS.md).** DCB (nvbios on
+  `~/win98/gts250.rom`): 0 ANALOG OR1 I2C0 conn0; 1 TMDS SOR0 I2C0 conn0
+  (HDMI-capable); 2 ANALOG I2C1 conn1; 3 TMDS SOR1 I2C1 conn1. I2C ports
+  0/1 = PNVIO loc 0/1 (bit-bang at 0xe138 + loc*0x18,
+  `N/nvkm/subdev/i2c/busnv50.c:94`). Display script table v0x21: TMDS
+  subtables 6/7 with scripts 0xb822/26/27 and clock-compare scripts of
+  3-6 ZM_REG each; DAC subtable 0 scripts empty. Init script table: 5
+  main scripts; the ROM uses ~28 opcodes (NV_REG, ZM_REG, CALL,
+  ZM_REG_SEQUENCE, RAM_RESTRICT_ZM_REG_GROUP, COPY_ZM_REG, XLAT, TIME,
+  CONDITION, MACRO, COPY_NV_REG, ZM_CR, SUB, RAM_RESTRICT_PLL,
+  CONDITION_TIME, CR, REPEAT, CR_INDEX_ADDR, COPY, ZM_I2C_BYTE,
+  IO_*CONDITION, IO, GPIO, COMPUTE_MEM, RESUME, NOT, DONE). nouveau's
+  after-modeset dump (analog monitor): 0x610200=2d0b001b,
+  0x610204=01085633, 0x610010=003fbb09 (a core channel exists),
+  0x61c004/0x61c804=10000001 (SORs powered) while 0x610b70/74=0 (no SOR
+  attached), head 0 clock 0x0080fde8 = 65000 kHz. G92 uses the g84
+  display class (`N/nvkm/engine/device/base.c:963`) and g84 devinit
+  (948).
+- **Under VBE (V, STATUS 11-04..11-07):** the VBIOS picks outputs from
+  DDC at POST and at each 4F02; with the MS2130 alone both SORs are off
+  and head 0 drives the DAC; GetScanLine counts the panel's 1080 lines
+  while the head registers show the 640x480 timing (the VBIOS uses the
+  scaler through EVO; I).
+
+## 2. Interim option: route a SOR after the VBE set, from the VxD
+
+**Not feasible at register level; it needs the EVO core channel and the
+IED scripts, i.e. M3 + M4.** Head-to-OR routing is a core-channel
+method, `SOR_SET_CONTROL(or) = 0x600 + or*0x40`
+(`N/include/nvhw/class/cl507d.h:131`, used by `N/dispnv50/sor507d.c:44`);
+nouveau only reads that state back at 0x610b70
+(`N/nvkm/engine/disp/nv50.c:231-249`) and writes no routing register.
+Lighting TMDS also needs supervisor stages 2.0-3.0: VPLL
+(`nv50.c:1308-1315`), the IED "on" scripts (`nv50.c:1029-1083`), RG
+clock divider and SOR clock (`nv50.c:1296-1305`, 193-200), then the 3.0
+script (1138-1155). `nv50_sor_power` (212-229) only powers the block:
+the dump shows both SORs powered and dark.
+
+Without code: (a) an HDMI EDID emulator between the DVI-HDMI cable and
+the MS2130 gives the VBIOS a stable EDID, so it should pick TMDS at every
+POST (I; a purchase, the owner's call; also a stable reference later);
+(b) at most an evening probing NVIDIA's INT 10h OEM display selection
+(4F14) from a Win16 test program (I; unknown whether this ROM has it).
+
+## 3. Steps
+
+**M0 — VBIOS init-table interpreter and `nv50tool post` (Linux).** Port
+`N/nvkm/subdev/bios/init.c` (only the ~28 opcodes above execute; the
+rest trace and refuse loudly), `bit.c`, `dcb.c`, `conn.c`, `i2c.c`,
+`gpio.c`, `disp.c` (display script table, `nvbios_outp_match`/`ocfg`/
+`oclk`), `pll.c` + `nv04_pll_calc` + `nv50_devinit_pll_set`
+(`N/nvkm/subdev/devinit/nv50.c:28-63`), VGA port access through the
+0x601000 mirror (`N/nvkm/engine/disp/vga.c:27-115`), strap 0x101000 and
+ramcfg (`init.c:1611`, 456). POST = `nvbios_post` (`init.c:2321-2345`)
+then script[0] of every DCB entry (`devinit/nv50.c:120-135`). Guard with
+nouveau's "already POSTed" heuristic (`devinit/nv50.c:96-103`) and a
+`--force`. ROM from the card (PROM), not `~/win98/gts250.rom`. Tests:
+`core/tests/test_bios.c` runs every script against the fake BAR0 and
+compares the trace with nvbios's (a committed fixture). *Done when:*
+after a VM session, `nv50tool post && make hw-test` passes without a
+host reboot, and the dry-run trace of scripts 0-4 matches nvbios opcode
+by opcode. Step 0 because it ends the card-state trap (SETUP.md
+2026-11-07) for every later Linux step and gives M4 its output scripts.
+
+**M1 — Golden TMDS dump (Linux, fresh card or after M0).** Bind nouveau
+with the capture card attached (see section 6: switch-gpu.sh needs a
+fix first), confirm the picture with `capshot.py`, dump with
+`nouveau-dump.sh` to `ref/dumps/<date>-nouveau-tmds.txt`, save the EDID
+from `/sys/class/drm/card*-DVI-I-*/edid`. *Done when:* the dump is kept
+and shows 0x610b70/74 with the SOR attached, SOR 0x61c0xx state, head
+timing 1920x1080@60 (rule 5 base for M4).
+
+**M2 — `core/disp` probe: DCB, connectors, EDID (Linux).** `nv50tool
+disp-probe`: parse DCB/conn (M0's tables), bit-bang I2C EDID read at
+0x50 on both ports (`busnv50.c`, `bus.c`), retries logged. *Done when:*
+the MS2130's EDID (same bytes as M1) is read on the right port, which
+settles DVI-I "port 1 vs 2" (STATUS is inconsistent), and the analog
+port reports "no EDID" as nouveau does.
+
+**M3 — EVO core channel and supervisor (Linux).** From `nv50_disp_init`
+(`nv50.c:1516-1578`: caps copy, steal-from-VBIOS handshake at 0x610024
+bit 8 / 0x6194e8, 0x610010 = inst | 9, 0x61002c = 0x370), `oneinit`
+(64 KB inst + 4 KB ramht, 1639-1646, from our instmem, never the VBIOS
+areas), `nv50_disp_core_init` (963-990), the pushbuffer DMA object, the
+notifier (`N/dispnv50/core507d.c:34-100`), supervisor dispatch
+(`nv50.c:1365-1434`, intr 1471-1505). Polled in nv50tool; a PDISPLAY
+handler in `core/intr.c` for the VxD. Every wait times out and logs
+0x610020/24/30 and the core method mirror (rule 7). *Done when:*
+SET_NOTIFIER + UPDATE completes, GET_CAPABILITIES reads back, and a
+PDISPLAY interrupt is acked.
+
+**M4 — First native mode on TMDS, visible on capshot (Linux).** Head
+mode/view/base/core methods (`N/dispnv50/head507d.c:346-430`, 203-277),
+`SOR_SET_CONTROL` proto SINGLE_TMDS_A/B by link
+(`N/dispnv50/disp.c:1780-1795`), supervisor 1.0/2.0/2.1/2.2/3.0 with
+the IED scripts, `nv50_sor_clock`, `nv50_sor_power`; no g94 WARs (g84
+class). `nv50tool disp-set --out tmds0 --mode 1920x1080` scans a test
+pattern from a VRAM BO. *Done when:* capshot shows the pattern and the
+PDISPLAY diff against M1's dump has no unexplained difference.
+
+**M5 — DAC and clone (Linux; the owner's monitor for the DAC).**
+`DAC_SET_CONTROL` (`N/dispnv50/dac507d.c`, disp.c:492-520), DAC power
+and clock. Clone = both ORs owned by head 0 (one timing); two-head clone
+only if the VGA monitor rejects the shared timing. *Done when:* the
+pattern is on the monitor alone, then on monitor and capture card
+together.
+
+**M6 — Scaling (Linux).** Viewport in/out and the none/centre/full/
+aspect math (`N/dispnv50/head.c:127-206`, `head507d_view` 401-430);
+output timing from the EDID's preferred mode, a fixed CEA 1920x1080 when
+the EDID fails. *Done when:* a 640x480 request runs the head at 1080p
+and capshot measures 1440 picture columns centred (aspect), 1920
+(full), 640 (none/centre).
+
+**M7 — Into the VxD and nv50.drv (VM).** API v4: `mode_set_in` gains
+output/scaling fields, GET_INFO the outputs and the native flag;
+MODE_LIST from EDID + a fixed table, MODE_SET native, SCANOUT_BASE via
+HEAD_SET_OFFSET + UPDATE (vblank-synchronous; keep `take_line` for
+`hal32/flip.c`), SCANOUT_STATUS unchanged, PALETTE_SET through the
+256-entry LUT (`head507d_olut`) in our VRAM. drv16 calls MODE_SET when
+`NV50_COREF_NATIVE_DISP`, else the VBE path stays; RestoreDesktopMode
+re-runs the native set after the VDD's text-mode return. A registry
+value for the scaling mode (the future driver tab). *Done when:* the
+desktop comes up at 1024x768x32 on the capture card at every boot,
+ddtest/d3dtest/d3d8test pass, a full-screen DOS box round trip works,
+1920x1080 and 1920x1200 are in the INF and set, and the owner sees it.
+
+**M8 (optional tail) — hardware cursor and gamma**: cursor PIO channel
+(`N/dispnv50/curs507a.c`), LUT for GammaControl; ends the DIB
+software-cursor brackets (`drv16/accel.c`).
+
+## 4. Risks and open questions
+
+- VBIOS EVO state at takeover: the 0x610024 bit 8 handshake
+  (`nv50.c:1562-1570`) and whether the VBIOS's 4F02 still works after we
+  have driven EVO (DOS boxes). Settle: REG_PEEK 0x610024/0x610200 after
+  a VBE set in the VM; the DOS-box round trip in M7.
+- The MS2130's DDC is unreliable for us too: settle in M2 (retry
+  statistics); fallback timing in M6.
+- POST on an already POSTed card may wedge it (memory init): guard in
+  M0; test on a fresh host boot first.
+- Supervisor latency in the VxD: the IED scripts run at interrupt time
+  with TIME opcodes (ms waits); the alternative is polling in MODE_SET.
+  Decide in M7 after measuring in M3.
+- GetScanLine with scaling reports output lines (0..1079): document,
+  keep `take_line` from the real timing.
+- VRAM: LUT, cursor, notifier and pushbuffer from our heap, never the
+  first 256 KB or the last 1 MB (rule 6).
+
+## 5. Reviewers
+
+Fable reviews for M0 (interpreter semantics against nvbios, the POST
+guard), M3 (channel, supervisor, interrupt hang paths), M7 (ABI v4,
+drv16 Disable/Enable path).
+
+## 6. Review notes (working session, 2026-11-08)
+
+- `tools/vm/switch-gpu.sh nouveau` cannot hand the card to nouveau on
+  this host: `driverctl unset-override` does nothing on kernel 7.0
+  (`driverctl list-overrides`: "No overridable devices found. Kernel too
+  old?"), so the card stays on vfio-pci (2026-11-07). M1 needs the
+  switch through sysfs instead (driver_override, unbind, bind), which
+  needs root: either the owner runs it, or host-setup.sh gains exact
+  sudoers rules for those writes.
+- M0's acceptance run ("after a VM session") is also its riskiest test:
+  a failed POST can need a host reboot. Run the dry-run trace and the
+  fake-BAR0 tests first; the first real POST on a card the VM used.
