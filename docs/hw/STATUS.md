@@ -1239,6 +1239,49 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **modesetting M0: the VBIOS init-script interpreter and
+  POST are in (`core/bios/`), from source, not yet run on the card.** What
+  was verified, all by `make test` (core/tests/test_bios.c) on the ROM
+  image `~/win98/gts250.rom` and the fake BAR0, not on hardware:
+  - The ROM's init tables use 29 opcodes (core/bios/README.md lists them);
+    the dry run of every script, subroutine and display script visits
+    exactly the instructions envytools' `nvbios -p scripts` lists, same
+    offsets, same opcodes (533 instructions, fixture
+    core/tests/bios/gts250-scripts.txt via tools/gen/nvbios_fixture.py);
+    the POST dry run (nvbios_post: scripts 0-4 then the script at init
+    table + 14, 0xddb2) walks 365 opcodes in nvbios's order. The whole
+    POST executed against the fake card (all registers 0, strap 0)
+    reaches 372 of the 533 instructions and refuses none.
+  - The PLL calculator (`nv04_pll_calc` port) with the ROM's VPLL limits
+    (VCO1 250-500 MHz, input 4-14, N 20-255, M 1-2; VCO2 500-1000, input
+    27-75; P <= 6; 27 MHz) gives N1 34 M1 2 N2 17 M2 15 P 3 = 65025 kHz for
+    65000 kHz, i.e. 0x614104 = 00020022 and 0x614108 = 300f0011, the values
+    nouveau left in `ref/dumps/2026-11-01-after-modeset.txt`.
+  - The MEMORY (0x4008), CORE (0x4028), SHADER (0x4020), VDEC (0x4030) and
+    0xe818 PLL limit records have `vco1.max_inputfreq = 0` ("inputfreq
+    [14-0]MHz" in nvbios), so nouveau's `getMNP_double` skips every M1 and
+    the four RAM_RESTRICT_PLL opcodes of script 0 (via SUB 7, 8, 6, 9:
+    MPLL 1100 MHz, shader, core, vdec) end in "failed to prog pll"
+    warnings: nouveau's POST of this card never reprograms those PLLs,
+    and the port reproduces that. Only the VPLLs are computable.
+  - In nouveau the I2C buses are enabled by the i2c subdev's init, which
+    runs after devinit (include/nvkm/core/layout.h order; i2c/bus.c:146
+    returns -EIO before that), so script 0's ZM_I2C_BYTE at 0xca1a
+    (I2C[0x80] = the table's default port 2 = PNVIO loc 3 at 0xe180,
+    address 0x6a, reg 0x80 = 0x86, under IO_CONDITION 4) never reaches the
+    wire during a nouveau POST; the port drops it the same way
+    (`i2c_enabled` off for POST) and logs it.
+  - DCB 4.0 `or` is a bitmask (DCB 0 DAC1 = 2, 1 SOR0 = 1, 2 DAC2 = 4,
+    3 SOR1 = 2); nvbios prints the index. The TMDS entries match display
+    subtables 6/7 (scripts 0xb822/26/27), the DACs subtable 0 with empty
+    scripts, as `nv50_devinit_init` would run them.
+  - The POST guard is nouveau's: CR00 and CR1A both zero through the
+    0x601000 port mirror means "adaptor not initialised"; otherwise the
+    scripts are only walked. `nv50tool post` honours it, `--force`
+    overrides it. Not run on the card: the first `nv50tool bios-trace`
+    (dry run on the real PROM, strap read) and `post` are the main
+    session's, after a host boot that nothing else has POSTed the card
+    in (docs/modeset-plan.md M0, section 6).
 - 2026-11-08, **the capture card's EDID exists only while its stream is
   open; with it the VBIOS lights TMDS under nv50.drv.** nouveau bound
   with the dongle idle: both DVI-I connectors disconnected, no EDID.

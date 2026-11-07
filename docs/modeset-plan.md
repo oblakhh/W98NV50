@@ -100,6 +100,17 @@ host reboot, and the dry-run trace of scripts 0-4 matches nvbios opcode
 by opcode. Step 0 because it ends the card-state trap (SETUP.md
 2026-11-07) for every later Linux step and gives M4 its output scripts.
 
+*Status 2026-11-08:* the Linux side is in (`core/bios/`, `core/disp/i2c.c`,
+`nv50tool bios-trace` and `post`, `core/tests/test_bios.c`; STATUS.md entry
+of that date). The dry-run trace matches nvbios for every script; the
+acceptance run on the card (bios-trace on the real PROM first, then `post`
+on a card nothing has POSTed since the host booted, then `make hw-test`)
+is still to do. Note from the port: the ROM's non-VPLL PLL limits make
+nouveau's calculator fail, so the POST's RAM_RESTRICT_PLL opcodes (MPLL,
+core, shader, vdec) only warn in nouveau and here; the PFB register groups
+(RAM_RESTRICT_ZM_REG_GROUP) do execute, which is the remaining
+memory-init risk on a warm card.
+
 **M1 — Golden TMDS dump (Linux, fresh card or after M0).** Bind nouveau
 with the capture card attached (see section 6: switch-gpu.sh needs a
 fix first), confirm the picture with `capshot.py`, dump with
