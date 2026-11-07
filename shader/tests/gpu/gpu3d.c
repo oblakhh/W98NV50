@@ -21,12 +21,20 @@
 #define GPU3D_STACK_SIZE  G3D_STACK_SIZE
 #define GPU3D_TXC_SIZE    G3D_TXC_SIZE
 #define GPU3D_TSC_OFF     G3D_TSC_OFF
-/* constant buffers: 64 KiB each, buffer index = slot */
+/* constant buffers: 64 KiB each, buffer index = slot (the HAL's layout,
+ * hal32/d3d/draw.c upload_cb / upload_aux) */
 #define GPU3D_CB_VP_USER  0u
 #define GPU3D_CB_FP_USER  1u
 #define GPU3D_CB_FP_AUX   2u
-#define GPU3D_CB_SLOTS    3u
+#define GPU3D_CB_VP_AUX   3u
+#define GPU3D_CB_SLOTS    4u
 #define GPU3D_CB_SLOT     G3D_CB_MAX
+
+static u32 cb_slot(int fragment, u32 space)
+{
+    if (space == SH_NV50_CB_AUX) return fragment ? GPU3D_CB_FP_AUX : GPU3D_CB_VP_AUX;
+    return fragment ? GPU3D_CB_FP_USER : GPU3D_CB_VP_USER;
+}
 
 static u32 fui(float f)
 {
@@ -249,7 +257,7 @@ int gpu3d_programs(struct gpu3d *g, const struct sh_program *vp, const struct sh
 void gpu3d_constants(struct gpu3d *g, int fragment, u32 space, const float (*v)[4], u32 nvec4)
 {
     struct pb *p = &g->bc.pb;
-    u32 buf = !fragment ? GPU3D_CB_VP_USER : space == SH_NV50_CB_AUX ? GPU3D_CB_FP_AUX : GPU3D_CB_FP_USER;
+    u32 buf = cb_slot(fragment, space);
     u32 size = (nvec4 * 16 + 255) & ~255u, words;
     const u32 *src = (const u32 *)v;
     if (size == 0) size = 256;
@@ -262,7 +270,7 @@ void gpu3d_constants(struct gpu3d *g, int fragment, u32 space, const float (*v)[
 /* word `word` of the constant buffer as memory holds it (after a fence) */
 float gpu3d_cb_word(const struct gpu3d *g, int fragment, u32 space, u32 word)
 {
-    u32 buf = !fragment ? GPU3D_CB_VP_USER : space == SH_NV50_CB_AUX ? GPU3D_CB_FP_AUX : GPU3D_CB_FP_USER;
+    u32 buf = cb_slot(fragment, space);
     float f;
     memcpy(&f, (const u8 *)g->cb->cpu + (u64)buf * GPU3D_CB_SLOT + (word & 0x3fffu) * 4u, 4);
     return f;

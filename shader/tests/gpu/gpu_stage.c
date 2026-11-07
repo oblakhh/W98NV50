@@ -310,7 +310,7 @@ static int make_passthru(char *why, size_t whylen)
 
 static void run_vertex(const struct sh_ir_module *m, const struct sh_interp_io *iio, float tol, struct gpu_stage_result *r)
 {
-    static float vcb[4096][4], zero[1][4];
+    static float vcb[4096][4], acb[IR_MAX_AUX][4], zero[1][4];
     struct sh_program vp;
     struct sh_nv50_linkage lk;
     struct sh_diag d;
@@ -382,6 +382,11 @@ static void run_vertex(const struct sh_ir_module *m, const struct sh_interp_io *
         gpu3d_clear(gpu, marker);
         if (gpu3d_programs(gpu, &vp, &passthru, &lk)) { verdict(r, GPU_FAIL, "program upload%s", NULL); goto out; }
         gpu3d_constants(gpu, 0, SH_NV50_CB_USER, (const float (*)[4])vcb, vp.nv50.user_cb_vec4 ? vp.nv50.user_cb_vec4 : 1);
+        if (vp.nv50.aux_count) {     /* the clip-plane epilogue reads the planes from the aux c-space (fixture `aux` lines) */
+            memset(acb, 0, sizeof acb);
+            sh_nv50_build_aux_cb(&vp, (const float (*)[4])iio->bumpenv, acb, IR_MAX_AUX);
+            gpu3d_constants(gpu, 0, SH_NV50_CB_AUX, (const float (*)[4])acb, IR_MAX_AUX);
+        }
         gpu3d_constants(gpu, 1, SH_NV50_CB_USER, (const float (*)[4])zero, 1);
         gpu3d_point_size(gpu, 2.0f);
         gpu3d_draw(gpu, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_POINTS, &v, 1, nattr);

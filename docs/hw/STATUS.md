@@ -1255,7 +1255,22 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - After the VM session, nouveau's bind re-initialised the card for
     Linux: `make hw-test` passed info and vram-test (0 mismatches) without
     a host reboot. Shader fixtures: 173 of 179 match, 4 skipped (1/w), 2
-    clip-distance cases still read wrong words (being fixed).
+    clip-distance cases still read wrong words (cause in the entry below).
+- 2026-11-08, **the clip-epilogue fixtures with several planes failed on
+  the card because the GPU runner never bound the vertex aux c-space.**
+  `make hw-test` 2026-11-07 (after 65b00dc): 10_epilogue.txt:211 read
+  CLIPDIST0 (o[8]) as 0 and :227 read CLIPDIST1 (o[4]) as 0.25
+  (0x3e800000) while the interpreter and the simulator agreed (0.5, 4);
+  :244 passed only because its expected distance was 0. The epilogue
+  reads the planes from `SH_NV50_CB_AUX` (c-space 1 of the vertex
+  program); `shader/tests/gpu/gpu_stage.c run_vertex` bound only the
+  user c-space, so the card read an unbound c-space: 0 in one program,
+  a stale word in the other (so an unbound c-space does not reliably
+  read 0; `cbound` above is about reads beyond a *bound* size). The
+  runner now binds the vertex aux buffer (slot 3, as the HAL's
+  `upload_aux`) when `aux_count` is set, and :244 expects 3 instead of
+  0. The backend's `vp_clip_slot` / result map and the HAL path
+  (`vs_constants` binds buffer 3) were right. To confirm on the card.
 - 2026-11-07 (late), **Phase 6 gate passed: the owner's go-ahead** ("Go
   ahead", after the 3DMark2001 Nature frames read out of VRAM; the owner
   could not watch on a monitor, the capture card being the only display
