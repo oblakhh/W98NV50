@@ -237,8 +237,13 @@ static s32 load_input(struct lw *w, u32 k, u32 c)
         set_def(w, d);
     } else {
         u32 flat = (m->inputs[k].flags & IR_IOF_FLAT) != 0;
+        /* the fragment position (window x y z, 1 / w) is interpolated
+         * linearly without the perspective multiply (Mesa
+         * nv50_ir_lowering_nv50.cpp handleRDSV SV_POSITION: mkInterp(
+         * NV50_IR_INTERP_LINEAR)) */
+        u32 linear = m->inputs[k].usage == IR_SEM_POSITION;
         if (addr / 4 > NV50_INTERP_OFF_MAX) { fail(w, SH_ERR_LIMIT, "interpolant address"); return 0; }
-        if (!flat && w->wreg < 0) {
+        if (!flat && !linear && w->wreg < 0) {
             /* w for perspective correction: Mesa (Converter::run, fragment
              * programs) interpolates position.w linearly and takes rcp. */
             s32 t = newv(w);
@@ -255,9 +260,9 @@ static s32 load_input(struct lw *w, u32 k, u32 c)
         if (!in) return 0;
         in->dst = d;
         in->aux = addr;
-        in->sub = (u8)(flat ? NV50_INTERP_FLAT : NV50_INTERP_PERSP);
-        if (!flat) { in->nsrc = 1; in->src[0].v = w->wreg; }
-        if (!flat && (m->inputs[k].flags & IR_IOF_CENTROID)) in->sub |= 0x80;   /* centroid */
+        in->sub = (u8)(flat ? NV50_INTERP_FLAT : linear ? NV50_INTERP_LINEAR : NV50_INTERP_PERSP);
+        if (!flat && !linear) { in->nsrc = 1; in->src[0].v = w->wreg; }
+        if (!flat && !linear && (m->inputs[k].flags & IR_IOF_CENTROID)) in->sub |= 0x80;   /* centroid */
         set_def(w, d);
     }
     w->in[k][c] = d;

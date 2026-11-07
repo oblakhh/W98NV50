@@ -823,14 +823,27 @@ int nv50_sim_run_program(const struct sh_program *p, struct nv50_sim_io *io, cha
             }
         }
     } else {
-        /* v[]: the position components selected by UMASK first (only w),
-         * then the inputs in order, enabled components packed */
+        /* v[]: the position components selected by UMASK first (x y z w
+         * order; w always: 1 / w), then the inputs in order, enabled
+         * components packed. A program reading the position (IR_SEM_
+         * POSITION input, gl_FragCoord-like: window x y z, 1 / w) gets
+         * io->inputs[] of that slot there, and its w is the pixel's clip
+         * w for the perspective division of the other inputs. */
         float w = io->w != 0.0f ? io->w : 2.0f;
-        u32 slot = 0;
-        if (!(info->fp_interp & 0x08000000u)) { snprintf(err, errlen, "FP_INTERPOLANT_CTRL without position.w"); free(s); return -1; }
-        s->vary[slot++] = 1.0f / w;
+        u32 slot = 0, umask = (info->fp_interp >> 24) & 15u, npos = 0;
+        const struct sh_nv50_varying *pv = NULL;
+        if (!(umask & 8u)) { snprintf(err, errlen, "FP_INTERPOLANT_CTRL without position.w"); free(s); return -1; }
+        for (k = 0; k < info->ninput; k++) if (info->in[k].sem == IR_SEM_POSITION) pv = &info->in[k];
+        if (pv && (pv->mask & 8u) && io->inputs[pv->ir_slot][3] != 0.0f) w = 1.0f / io->inputs[pv->ir_slot][3];
+        for (c = 0; c < 4; c++) {
+            if (!(umask & (1u << c))) continue;
+            if (pv && pv->slot[c] != slot) { snprintf(err, errlen, "metadata: position interpolant order"); free(s); return -1; }
+            s->vary[slot++] = c == 3 ? 1.0f / w : pv ? io->inputs[pv->ir_slot][c] : 0.0f;
+            npos++;
+        }
         for (k = 0; k < info->ninput; k++) {
             const struct sh_nv50_varying *v = &info->in[k];
+            if (v == pv) continue;
             for (c = 0; c < 4; c++) {
                 float x;
                 if (!(v->mask & (1u << c))) continue;
@@ -839,7 +852,7 @@ int nv50_sim_run_program(const struct sh_program *p, struct nv50_sim_io *io, cha
                 s->vary[slot++] = (v->flat || v->linear) ? x : x / w;
             }
         }
-        if ((info->fp_interp & 0xff) != slot - 1) { snprintf(err, errlen, "FP_INTERPOLANT_CTRL COUNT %u, layout has %u", (unsigned)(info->fp_interp & 0xff), (unsigned)(slot - 1)); free(s); return -1; }
+        if ((info->fp_interp & 0xff) != slot - npos) { snprintf(err, errlen, "FP_INTERPOLANT_CTRL COUNT %u, layout has %u", (unsigned)(info->fp_interp & 0xff), (unsigned)(slot - npos)); free(s); return -1; }
     }
 
     r = nv50_sim_exec(s, p->code, p->code_words);

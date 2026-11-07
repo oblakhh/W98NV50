@@ -253,7 +253,9 @@ struct ir_inst {
 
 /* I/O semantics. Values 0..13 equal D3DDECLUSAGE_* (d3d9types.h). */
 enum ir_semantic {
-    IR_SEM_POSITION = 0,
+    IR_SEM_POSITION = 0,   /* vertex input / output: object / clip position. Pixel INPUT: the
+                              fragment position as gl_FragCoord: .xy window pixel coordinates,
+                              .z window depth (after the viewport depth range, 0..1), .w = 1 / clip w */
     IR_SEM_BLENDWEIGHT = 1,
     IR_SEM_BLENDINDICES = 2,
     IR_SEM_NORMAL = 3,

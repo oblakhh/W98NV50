@@ -94,7 +94,8 @@ static int make_vp(const struct sh_program *fp, struct sh_program *vp, char *why
     in->src[0] = ir_src_reg(IR_FILE_INPUT, ip);
     for (i = 0; i < fp->nv50.ninput; i++) {
         u32 sem = fp->nv50.in[i].sem, mask = 0xf;
-        if (sem == IR_SEM_VPOS || sem == IR_SEM_VFACE || sem == IR_SEM_POSITION) {
+        if (sem == IR_SEM_POSITION) continue;      /* the rasteriser's, from HPOS (run_pixel sets it) */
+        if (sem == IR_SEM_VPOS || sem == IR_SEM_VFACE) {
             snprintf(why, whylen, "fragment input %s", ir_semantic_name(sem));
             ir_module_fini(&vm);
             return 1;
@@ -205,6 +206,19 @@ static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *i
     v[1].a[0][0] = 16;
     v[2].a[0][1] = 16;
     for (i = 0; i < 3; i++) v[i].a[0][3] = 1;
+    /* a program reading the fragment position (IR_SEM_POSITION: window
+     * x y z, 1 / w) sees the rasteriser's: the triangle is drawn in window
+     * coordinates at w = 1, so pos.z is the vertices' z; x, y differ per
+     * pixel and 1 / w != 1 cannot be produced here */
+    for (k = 0; k < m->ninput; k++)
+        if (m->inputs[k].usage == IR_SEM_POSITION && m->inputs[k].usage_index == 0) {
+            const float *pz = iio->inputs[k];
+            if ((m->inputs[k].mask & 3u) || ((m->inputs[k].mask & 8u) && pz[3] != 1.0f)) {
+                verdict(r, GPU_SKIP, "fragment position x, y or 1 / w != 1%s", NULL);
+                goto out;
+            }
+            for (i = 0; i < 3; i++) v[i].a[0][2] = pz[2];
+        }
     gpu3d_draw(gpu, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, v, 3, 1);
     if (gpu3d_finish(gpu, 2000)) { verdict(r, GPU_FAIL, "no fence after the draw (the core logs the hang)%s", NULL); goto out; }
 

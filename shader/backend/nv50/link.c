@@ -120,22 +120,42 @@ static int assign_vp(const struct sh_ir_module *m, struct sh_nv50_info *info,
 static int assign_fp(const struct sh_ir_module *m, struct sh_nv50_info *info,
                      struct nv50_io_layout *lay, struct sh_diag *diag)
 {
-    u32 k, c, pass, nintp = 0, nflat = 0, nres = 0, ncolor = 0;
+    u32 k, c, pass, nintp = 0, nflat = 0, nres = 0, ncolor = 0, umask;
     u32 order = 0;
+    s32 pos;
 
     for (k = 0; k < m->ninput; k++) {
         u32 u = m->inputs[k].usage;
-        if (u == IR_SEM_VPOS || u == IR_SEM_VFACE || u == IR_SEM_POSITION)
+        if (u == IR_SEM_VPOS || u == IR_SEM_VFACE || (u == IR_SEM_POSITION && m->inputs[k].usage_index != 0))
             return sh_diag_set(diag, SH_ERR_UNSUPPORTED, ~0u, "nv50: fragment input %s not translated yet", ir_semantic_name(u));
     }
-    /* Position: the program reads none of x/y/z, but w is always made
-     * available for perspective interpolation: "if (!(prog->fp.interp &
-     * (8 << 24))) { ++nintp; prog->fp.interp |= 8 << 24; }" - it gets
-     * interpolant 0 (v[0x0], TargetNV50::parseDriverInfo: sysvalLocation
-     * [SV_POSITION] = 0, wposMask = 0x8). */
-    info->fp_interp = FP_INTERPOLANT_CTRL_UMASK_W;
-    lay->posw_addr = 0;
-    nintp = 1;
+    /* Position (nv50_fragprog_assign_slots): the components the program
+     * reads (IR_SEM_POSITION input: window x y z, 1 / w) come first, in
+     * x y z w order, one interpolant each, FP_INTERPOLANT_CTRL.UMASK says
+     * which; w is always there for perspective interpolation: "if
+     * (!(prog->fp.interp & (8 << 24))) { ++nintp; prog->fp.interp |= 8 <<
+     * 24; }" (TargetNV50::parseDriverInfo: sysvalLocation[SV_POSITION] =
+     * 0, wposMask; the lowering reads them with linear interp). */
+    pos = ir_find_input(m, IR_SEM_POSITION, 0);
+    umask = (pos >= 0 ? (m->inputs[pos].mask & 15u) : 0u) | 8u;
+    info->fp_interp = umask << 24;
+    if (pos >= 0) {
+        struct sh_nv50_varying *v = &info->in[order++];
+        varying_init(v, &m->inputs[pos], (u32)pos);
+        v->mask = (u8)umask;
+        v->linear = 1;
+        v->hw = 0;
+        for (c = 0; c < 4; c++) {
+            if (!(umask & (1u << c))) continue;
+            v->slot[c] = (u8)nintp;
+            lay->in_addr[pos][c] = (u16)(nintp * 4);
+            if (c == 3) lay->posw_addr = (u16)(nintp * 4);
+            nintp++;
+        }
+    } else {
+        lay->posw_addr = 0;
+        nintp = 1;
+    }
 
     /* non-flat inputs first, flat ones last ("nv50 wants flat FP inputs last") */
     for (pass = 0; pass < 2; pass++) {
@@ -143,6 +163,7 @@ static int assign_fp(const struct sh_ir_module *m, struct sh_nv50_info *info,
             struct sh_nv50_varying *v;
             u32 flat = (m->inputs[k].flags & IR_IOF_FLAT) ? 1u : 0u;
             u32 mask = m->inputs[k].mask & 15u;
+            if ((s32)k == pos) continue;
             if (flat != pass) continue;
             v = &info->in[order++];
             varying_init(v, &m->inputs[k], k);
@@ -165,7 +186,7 @@ static int assign_fp(const struct sh_ir_module *m, struct sh_nv50_info *info,
         }
     }
     info->ninput = order;
-    nintp -= 1;                                   /* "subtract position inputs" */
+    nintp -= bitcount4(umask);                    /* "subtract position inputs" */
     info->fp_interp |= (nintp - nflat) << FP_INTERPOLANT_CTRL_COUNT_NONFLAT__SHIFT;
     info->fp_interp |= nintp << FP_INTERPOLANT_CTRL_COUNT__SHIFT;
     info->fp_semantic_color = (4u << SEMANTIC_COLOR_FFC0_ID__SHIFT) + (ncolor << SEMANTIC_COLOR_COLR_NR__SHIFT);
@@ -309,6 +330,7 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
     out->fp_interp = f->fp_interp | (m << FP_INTERPOLANT_CTRL_OFFSET__SHIFT);
     for (i = 0; i < f->ninput; i++) {
         const struct sh_nv50_varying *src = NULL;
+        if (f->in[i].sem == IR_SEM_POSITION) continue;  /* the fragment position: interpolated from HPOS, not mapped */
         for (n = 0; n < v->noutput; n++)
             if (v->out[n].sem == f->in[i].sem && v->out[n].sem_index == f->in[i].sem_index) { src = &v->out[n]; break; }
         m = vec4_map(map, m, lin, &f->in[i], src);
