@@ -14,7 +14,7 @@ WATCOM ?= /opt/watcom
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo nvblit dispprobe ddtest d3dtest gdibench pm16test
+all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gdibench pm16test
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -82,6 +82,15 @@ $(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# Phase 5 D7: the DX8 path (DX8 HAL device), results on port 0xE9.
+d3d8test: $(OUT)/d3d8test/d3d8test.exe
+$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c
+	@mkdir -p $(OUT)/d3d8test
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    d3d8test/d3d8test.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 ddtest: $(OUT)/ddtest/ddtest.exe
 $(OUT)/ddtest/ddtest.exe: ddtest/ddtest.c ../../core/include/nv50core/api.h
 	@mkdir -p $(OUT)/ddtest
@@ -129,6 +138,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/dispprobe
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/dispprobe
 
-.PHONY: all hellodll hello-test nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest dispprobe clean
+.PHONY: all hellodll hello-test nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test dispprobe clean

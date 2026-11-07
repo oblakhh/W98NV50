@@ -49,8 +49,63 @@ static const char *opname(DWORD op)
     case D3DDP2OP_CLEAR: return "CLEAR";
     case D3DDP2OP_SETTEXLOD: return "SETTEXLOD";
     case D3DDP2OP_SETCLIPPLANE: return "SETCLIPPLANE";
+    case D3DDP2OP_CREATEVERTEXSHADER: return "CREATEVERTEXSHADER";
+    case D3DDP2OP_DELETEVERTEXSHADER: return "DELETEVERTEXSHADER";
+    case D3DDP2OP_SETVERTEXSHADER: return "SETVERTEXSHADER";
+    case D3DDP2OP_SETVERTEXSHADERCONST: return "SETVERTEXSHADERCONST";
+    case D3DDP2OP_SETSTREAMSOURCE: return "SETSTREAMSOURCE";
+    case D3DDP2OP_SETSTREAMSOURCEUM: return "SETSTREAMSOURCEUM";
+    case D3DDP2OP_SETINDICES: return "SETINDICES";
+    case D3DDP2OP_DRAWPRIMITIVE: return "DRAWPRIMITIVE";
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE: return "DRAWINDEXEDPRIMITIVE";
+    case D3DDP2OP_CREATEPIXELSHADER: return "CREATEPIXELSHADER";
+    case D3DDP2OP_DELETEPIXELSHADER: return "DELETEPIXELSHADER";
+    case D3DDP2OP_SETPIXELSHADER: return "SETPIXELSHADER";
+    case D3DDP2OP_SETPIXELSHADERCONST: return "SETPIXELSHADERCONST";
+    case D3DDP2OP_CLIPPEDTRIANGLEFAN: return "CLIPPEDTRIANGLEFAN";
+    case D3DDP2OP_DRAWPRIMITIVE2: return "DRAWPRIMITIVE2";
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE2: return "DRAWINDEXEDPRIMITIVE2";
+    case D3DDP2OP_DRAWRECTPATCH: return "DRAWRECTPATCH";
+    case D3DDP2OP_DRAWTRIPATCH: return "DRAWTRIPATCH";
+    case D3DDP2OP_VOLUMEBLT: return "VOLUMEBLT";
+    case D3DDP2OP_BUFFERBLT: return "BUFFERBLT";
+    case D3DDP2OP_MULTIPLYTRANSFORM: return "MULTIPLYTRANSFORM";
+    case D3DDP2OP_ADDDIRTYRECT: return "ADDDIRTYRECT";
+    case D3DDP2OP_ADDDIRTYBOX: return "ADDDIRTYBOX";
     }
     return "?";
+}
+
+/* DX8 draws (D7): from the stream sources, not the call's vertices */
+static int is_draw8(DWORD op)
+{
+    return op == D3DDP2OP_DRAWPRIMITIVE || op == D3DDP2OP_DRAWINDEXEDPRIMITIVE || op == D3DDP2OP_CLIPPEDTRIANGLEFAN ||
+           op == D3DDP2OP_DRAWPRIMITIVE2 || op == D3DDP2OP_DRAWINDEXEDPRIMITIVE2;
+}
+
+/* the tokens with a header and then `extra` bytes of payload per record */
+static const BYTE *walk_var(const BYTE *p, const BYTE *end, DWORD n, DWORD hdr, int kind)
+{
+    DWORD i;
+    for (i = 0; i < n; i++) {
+        DWORD extra;
+        if (p + hdr > end) return p + hdr;      /* overruns: the caller reports it */
+        switch (kind) {
+        case 0: extra = ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwDeclSize +
+                        ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwCodeSize; break;
+        case 1: extra = ((const D3DHAL_DP2SETVERTEXSHADERCONST *)p)->dwCount * 16; break;
+        case 2: extra = ((const D3DHAL_DP2CREATEPIXELSHADER *)p)->dwCodeSize; break;
+        default: {                          /* patches: segment floats and info by flags */
+            DWORD f = ((const D3DHAL_DP2DRAWRECTPATCH *)p)->Flags;
+            extra = ((f & RTPATCHFLAG_HASSEGS) ? (kind == 3 ? 4 : 3) * sizeof(float) : 0) +
+                    ((f & RTPATCHFLAG_HASINFO) ? (kind == 3 ? sizeof(D3DRECTPATCH_INFO) : sizeof(D3DTRIPATCH_INFO)) : 0);
+            break;
+        }
+        }
+        if (extra > (DWORD)(end - p)) return end + 1;
+        p += hdr + extra;
+    }
+    return p;
 }
 
 static int is_draw(DWORD op)
@@ -106,6 +161,30 @@ static const BYTE *token_end(const D3DHAL_DP2COMMAND *c, const BYTE *end, DWORD 
     case D3DDP2OP_CLEAR: return p + offsetof(D3DHAL_DP2CLEAR, Rects) + n * sizeof(RECT);
     case D3DDP2OP_SETTEXLOD: return p + n * sizeof(D3DHAL_DP2SETTEXLOD);
     case D3DDP2OP_SETCLIPPLANE: return p + n * sizeof(D3DHAL_DP2SETCLIPPLANE);
+    /* DX8 (D7) */
+    case D3DDP2OP_CREATEVERTEXSHADER: return walk_var(p, end, n, sizeof(D3DHAL_DP2CREATEVERTEXSHADER), 0);
+    case D3DDP2OP_DELETEVERTEXSHADER:
+    case D3DDP2OP_SETVERTEXSHADER: return p + n * sizeof(D3DHAL_DP2VERTEXSHADER);
+    case D3DDP2OP_SETVERTEXSHADERCONST:
+    case D3DDP2OP_SETPIXELSHADERCONST: return walk_var(p, end, n, sizeof(D3DHAL_DP2SETVERTEXSHADERCONST), 1);
+    case D3DDP2OP_SETSTREAMSOURCE: return p + n * sizeof(D3DHAL_DP2SETSTREAMSOURCE);
+    case D3DDP2OP_SETSTREAMSOURCEUM: return p + n * sizeof(D3DHAL_DP2SETSTREAMSOURCEUM);
+    case D3DDP2OP_SETINDICES: return p + n * sizeof(D3DHAL_DP2SETINDICES);
+    case D3DDP2OP_DRAWPRIMITIVE: return p + n * sizeof(D3DHAL_DP2DRAWPRIMITIVE);
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE: return p + n * sizeof(D3DHAL_DP2DRAWINDEXEDPRIMITIVE);
+    case D3DDP2OP_CREATEPIXELSHADER: return walk_var(p, end, n, sizeof(D3DHAL_DP2CREATEPIXELSHADER), 2);
+    case D3DDP2OP_DELETEPIXELSHADER:
+    case D3DDP2OP_SETPIXELSHADER: return p + n * sizeof(D3DHAL_DP2PIXELSHADER);
+    case D3DDP2OP_CLIPPEDTRIANGLEFAN: return p + n * sizeof(D3DHAL_CLIPPEDTRIANGLEFAN);
+    case D3DDP2OP_DRAWPRIMITIVE2: return p + n * sizeof(D3DHAL_DP2DRAWPRIMITIVE2);
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE2: return p + n * sizeof(D3DHAL_DP2DRAWINDEXEDPRIMITIVE2);
+    case D3DDP2OP_DRAWRECTPATCH: return walk_var(p, end, n, sizeof(D3DHAL_DP2DRAWRECTPATCH), 3);
+    case D3DDP2OP_DRAWTRIPATCH: return walk_var(p, end, n, sizeof(D3DHAL_DP2DRAWTRIPATCH), 4);
+    case D3DDP2OP_VOLUMEBLT: return p + n * sizeof(D3DHAL_DP2VOLUMEBLT);
+    case D3DDP2OP_BUFFERBLT: return p + n * sizeof(D3DHAL_DP2BUFFERBLT);
+    case D3DDP2OP_MULTIPLYTRANSFORM: return p + n * sizeof(D3DHAL_DP2MULTIPLYTRANSFORM);
+    case D3DDP2OP_ADDDIRTYRECT: return p + n * sizeof(D3DHAL_DP2ADDDIRTYRECT);
+    case D3DDP2OP_ADDDIRTYBOX: return p + n * sizeof(D3DHAL_DP2ADDDIRTYBOX);
     }
     return NULL;
 }
@@ -232,6 +311,232 @@ static void log_token(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
 }
 
 static DWORD n_unknown_rt;           /* SETRENDERTARGET handles we do not know, logged */
+
+/* ------------------------------------------------------ DX8 tokens (D7) */
+
+/* this call's user-memory vertices (SETSTREAMSOURCEUM), for every context
+ * of the process: DrawPrimitives2 sets them before it walks the tokens */
+static const BYTE *call_um;
+static DWORD call_um_size;              /* bytes, 0xFFFFFFFF: not known */
+static DWORD n_bad8;                    /* DX8 draws refused, logged */
+
+static DWORD verts_for(DWORD pt, DWORD n)
+{
+    switch (pt) {
+    case D3DPT_POINTLIST: return n;
+    case D3DPT_LINELIST: return 2 * n;
+    case D3DPT_LINESTRIP: return n + 1;
+    case D3DPT_TRIANGLELIST: return 3 * n;
+    case D3DPT_TRIANGLESTRIP:
+    case D3DPT_TRIANGLEFAN: return n + 2;
+    }
+    return 0;
+}
+
+/* a vertex or index buffer surface: its memory (system memory for the
+ * runtime's buffers; a linear address for video memory) and its size */
+static DWORD n_trace_buf;
+static const BYTE *buffer_of(D3DCTX *ctx, DWORD handle, DWORD *size)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL s = handle ? d3d_surface(ctx->ddlcl, handle) : NULL;
+    if (n_trace_buf < 8) {
+        n_trace_buf++;
+        hal_log("buffer_of handle %lu: lcl %08lx (readable %d), gbl %08lx", handle, (DWORD)s,
+                s ? !IsBadReadPtr(s, sizeof *s) : 0, s && !IsBadReadPtr(s, sizeof *s) ? (DWORD)s->lpGbl : 0);
+    }
+    if (!s || IsBadReadPtr(s, sizeof *s) || IsBadReadPtr(s->lpGbl, sizeof *s->lpGbl) || !s->lpGbl->fpVidMem) return NULL;
+    *size = s->lpGbl->dwLinearSize;
+    return (const BYTE *)s->lpGbl->fpVidMem;
+}
+
+static const BYTE *stream0(D3DCTX *ctx, DWORD *size)
+{
+    if (ctx->s0_um) { *size = call_um_size; return call_um; }
+    return buffer_of(ctx, ctx->s0_handle, size);
+}
+
+static void bad8(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
+{
+    if (n_bad8++ < 16) hal_log("DP2 ctx %lu: DX8 draw skipped: %s (%lu, %lu)", ctx->id, what, a, b);
+}
+
+/* first + count elements of `unit` bytes inside size bytes? */
+static BOOL inside(DWORD size, DWORD first, DWORD count, DWORD unit)
+{
+    return size == 0xFFFFFFFFul || ((u64)first + count) * unit <= size;
+}
+
+/* one DX8 draw token record: the stream 0 range and the indices */
+static DWORD n_trace8;                  /* the first DX8 draws, step by step */
+static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
+{
+    DWORD vsize = 0, isize = 0, stride = ctx->s0_stride;
+    const BYTE *vb = stream0(ctx, &vsize), *ib;
+    if (n_trace8 < 12)
+        hal_log("DX8 draw %lu: %s, stream 0 handle %lu%s stride %lu at %08lx (%lu bytes), FVF %lx, rec %08lx %08lx %08lx",
+                n_trace8, opname(op), ctx->s0_handle, ctx->s0_um ? " (user memory)" : "", stride, (DWORD)vb, vsize,
+                ctx->fvf8, ((const DWORD *)rec)[0], ((const DWORD *)rec)[1], ((const DWORD *)rec)[2]);
+    n_trace8++;
+    if (ctx->vs_handle & 1) { bad8(ctx, "declaration vertex shader", ctx->vs_handle, 0); return; }
+    if (!vb || !stride) { bad8(ctx, "no stream 0", ctx->s0_handle, stride); return; }
+    switch (op) {
+    case D3DDP2OP_DRAWPRIMITIVE: {
+        const D3DHAL_DP2DRAWPRIMITIVE *d = (const D3DHAL_DP2DRAWPRIMITIVE *)rec;
+        DWORD nv = verts_for(d->primType, d->PrimitiveCount);
+        if (!inside(vsize, d->VStart, nv, stride)) { bad8(ctx, "vertices past the buffer", d->VStart, nv); return; }
+        d3d_draw8(ctx, d->primType, d->PrimitiveCount, vb + d->VStart * stride, stride, nv, NULL, 0, 0);
+        break;
+    }
+    case D3DDP2OP_DRAWPRIMITIVE2: {
+        const D3DHAL_DP2DRAWPRIMITIVE2 *d = (const D3DHAL_DP2DRAWPRIMITIVE2 *)rec;
+        DWORD nv = verts_for(d->primType, d->PrimitiveCount);
+        if (vsize != 0xFFFFFFFFul && (u64)d->FirstVertexOffset + (u64)nv * stride > vsize) {
+            bad8(ctx, "vertices past the buffer", d->FirstVertexOffset, nv);
+            return;
+        }
+        d3d_draw8(ctx, d->primType, d->PrimitiveCount, vb + d->FirstVertexOffset, stride, nv, NULL, 0, 0);
+        break;
+    }
+    case D3DDP2OP_CLIPPEDTRIANGLEFAN: {
+        const D3DHAL_CLIPPEDTRIANGLEFAN *d = (const D3DHAL_CLIPPEDTRIANGLEFAN *)rec;
+        DWORD nv = d->PrimitiveCount + 2;
+        if (vsize != 0xFFFFFFFFul && (u64)d->FirstVertexOffset + (u64)nv * stride > vsize) {
+            bad8(ctx, "fan past the buffer", d->FirstVertexOffset, nv);
+            return;
+        }
+        d3d_draw8(ctx, D3DPT_TRIANGLEFAN, d->PrimitiveCount, vb + d->FirstVertexOffset, stride, nv, NULL, 0, 0);
+        break;
+    }
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE:
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE2: {
+        DWORD pt, nprims, minidx, nverts, istride = ctx->ib_stride, ni;
+        LONG vbase;                     /* bytes from the stream start to vertex MinIndex */
+        DWORD ioff;                     /* bytes from the index buffer start */
+        if (op == D3DDP2OP_DRAWINDEXEDPRIMITIVE) {
+            const D3DHAL_DP2DRAWINDEXEDPRIMITIVE *d = (const D3DHAL_DP2DRAWINDEXEDPRIMITIVE *)rec;
+            pt = d->primType; nprims = d->PrimitiveCount; minidx = d->MinIndex; nverts = d->NumVertices;
+            vbase = (d->BaseVertexIndex + (LONG)d->MinIndex) * (LONG)stride;
+            ioff = d->StartIndex * istride;
+        } else {
+            const D3DHAL_DP2DRAWINDEXEDPRIMITIVE2 *d = (const D3DHAL_DP2DRAWINDEXEDPRIMITIVE2 *)rec;
+            pt = d->primType; nprims = d->PrimitiveCount; minidx = d->MinIndex; nverts = d->NumVertices;
+            vbase = d->BaseVertexOffset + (LONG)(d->MinIndex * stride);
+            ioff = d->StartIndexOffset;
+        }
+        ib = buffer_of(ctx, ctx->ib_handle, &isize);
+        ni = verts_for(pt, nprims);
+        if (!ib || (istride != 2 && istride != 4)) { bad8(ctx, "no index buffer", ctx->ib_handle, istride); return; }
+        if ((u64)ioff + (u64)ni * istride > isize) { bad8(ctx, "indices past the buffer", ioff, ni); return; }
+        if (vbase < 0 || (vsize != 0xFFFFFFFFul && (u64)vbase + (u64)nverts * stride > vsize)) {
+            bad8(ctx, "vertices past the buffer", (DWORD)vbase, nverts);
+            return;
+        }
+        d3d_draw8(ctx, pt, nprims, vb + vbase, stride, nverts, ib + ioff, istride, minidx);
+        break;
+    }
+    }
+}
+
+static DWORD rec_size8(DWORD op)
+{
+    switch (op) {
+    case D3DDP2OP_DRAWPRIMITIVE: return sizeof(D3DHAL_DP2DRAWPRIMITIVE);
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE: return sizeof(D3DHAL_DP2DRAWINDEXEDPRIMITIVE);
+    case D3DDP2OP_CLIPPEDTRIANGLEFAN: return sizeof(D3DHAL_CLIPPEDTRIANGLEFAN);
+    case D3DDP2OP_DRAWPRIMITIVE2: return sizeof(D3DHAL_DP2DRAWPRIMITIVE2);
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE2: return sizeof(D3DHAL_DP2DRAWINDEXEDPRIMITIVE2);
+    }
+    return 0;
+}
+
+static DWORD n_note8;                   /* DX8 tokens we accept without acting, logged */
+static void note8(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
+{
+    if (n_note8++ < 32) hal_log("DP2 ctx %lu: %s (%lx, %lx)", ctx->id, what, a, b);
+}
+
+static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
+{
+    const BYTE *p = (const BYTE *)(c + 1);
+    DWORD n = c->wStateCount, i;
+    switch (c->bCommand) {
+    case D3DDP2OP_SETVERTEXSHADER:
+        if (!n) break;
+        ctx->vs_handle = ((const D3DHAL_DP2VERTEXSHADER *)p)[n - 1].dwHandle;
+        if (!(ctx->vs_handle & 1)) ctx->fvf8 = ctx->vs_handle;
+        else note8(ctx, "SETVERTEXSHADER with a declaration handle (not supported yet)", ctx->vs_handle, 0);
+        break;
+    case D3DDP2OP_SETSTREAMSOURCE:
+        for (i = 0; i < n; i++) {
+            const D3DHAL_DP2SETSTREAMSOURCE *q = (const D3DHAL_DP2SETSTREAMSOURCE *)p + i;
+            if (n_trace8 < 12) hal_log("SETSTREAMSOURCE stream %lu handle %lu stride %lu", q->dwStream, q->dwVBHandle, q->dwStride);
+            if (q->dwStream == 0) {
+                ctx->s0_handle = q->dwVBHandle;
+                ctx->s0_stride = q->dwStride;
+                ctx->s0_um = 0;
+            } else if (q->dwVBHandle) note8(ctx, "SETSTREAMSOURCE on a stream above 0", q->dwStream, q->dwVBHandle);
+        }
+        break;
+    case D3DDP2OP_SETSTREAMSOURCEUM:
+        for (i = 0; i < n; i++) {
+            const D3DHAL_DP2SETSTREAMSOURCEUM *q = (const D3DHAL_DP2SETSTREAMSOURCEUM *)p + i;
+            if (q->dwStream == 0) {
+                ctx->s0_handle = 0;
+                ctx->s0_stride = q->dwStride;
+                ctx->s0_um = 1;
+            } else note8(ctx, "SETSTREAMSOURCEUM on a stream above 0", q->dwStream, 0);
+        }
+        break;
+    case D3DDP2OP_SETINDICES:
+        if (!n) break;
+        ctx->ib_handle = ((const D3DHAL_DP2SETINDICES *)p)[n - 1].dwVBHandle;
+        ctx->ib_stride = ((const D3DHAL_DP2SETINDICES *)p)[n - 1].dwStride;
+        break;
+    case D3DDP2OP_DRAWPRIMITIVE:
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE:
+    case D3DDP2OP_CLIPPEDTRIANGLEFAN:
+    case D3DDP2OP_DRAWPRIMITIVE2:
+    case D3DDP2OP_DRAWINDEXEDPRIMITIVE2:
+        for (i = 0; i < c->wPrimitiveCount; i++) draw8(ctx, c->bCommand, p + i * rec_size8(c->bCommand));
+        break;
+    case D3DDP2OP_MULTIPLYTRANSFORM:
+        for (i = 0; i < n; i++) {
+            const D3DHAL_DP2MULTIPLYTRANSFORM *t = (const D3DHAL_DP2MULTIPLYTRANSFORM *)p + i;
+            tnl_multiply_transform(ctx, (DWORD)t->xfrmType, &t->matrix);
+        }
+        break;
+    case D3DDP2OP_BUFFERBLT:
+        d3d_draw_flush(ctx);            /* draws before it read the old contents */
+        for (i = 0; i < n; i++) {
+            const D3DHAL_DP2BUFFERBLT *b = (const D3DHAL_DP2BUFFERBLT *)p + i;
+            DWORD ds = 0, ss = 0;
+            BYTE *dst = (BYTE *)buffer_of(ctx, b->dwDDDestSurface, &ds);
+            const BYTE *src = buffer_of(ctx, b->dwDDSrcSurface, &ss);
+            if (dst && src && (u64)b->rSrc.Offset + b->rSrc.Size <= ss && (u64)b->dwOffset + b->rSrc.Size <= ds)
+                CopyMemory(dst + b->dwOffset, src + b->rSrc.Offset, b->rSrc.Size);
+            else note8(ctx, "BUFFERBLT outside the buffers", b->dwDDDestSurface, b->dwDDSrcSurface);
+        }
+        break;
+    case D3DDP2OP_SETPIXELSHADER:
+        if (n && ((const D3DHAL_DP2PIXELSHADER *)p)[n - 1].dwHandle)
+            note8(ctx, "SETPIXELSHADER with a shader (none advertised)", ((const D3DHAL_DP2PIXELSHADER *)p)[n - 1].dwHandle, 0);
+        break;
+    case D3DDP2OP_CREATEVERTEXSHADER:
+        note8(ctx, "CREATEVERTEXSHADER (handle, decl bytes)", ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwHandle,
+              ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwDeclSize);
+        break;
+    case D3DDP2OP_CREATEPIXELSHADER:
+    case D3DDP2OP_DRAWRECTPATCH:
+    case D3DDP2OP_DRAWTRIPATCH:
+    case D3DDP2OP_VOLUMEBLT:
+        note8(ctx, opname(c->bCommand), c->bCommand, n);
+        break;
+    default:                            /* DELETE*SHADER, *SHADERCONST, ADDDIRTYRECT/BOX: nothing to do */
+        break;
+    }
+}
+
+
 static DWORD n_short;                /* DP2 calls whose draws reach past dwVertexLength, logged */
 
 /* what D1 does with a token: targets and clears */
@@ -340,6 +645,7 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     }
     default:
         if (is_draw(c->bCommand)) d3d_draw_token(ctx, c);
+        else if (c->bCommand >= D3DDP2OP_CREATEVERTEXSHADER && c->bCommand <= D3DDP2OP_ADDDIRTYBOX) execute8(c, ctx);
         break;
     }
 }
@@ -395,6 +701,10 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
             count = need < avail ? need : avail;
         }
         d3d_vertices(ctx, vb ? vb + d->dwVertexOffset : NULL, stride, d->dwVertexType, count);
+        /* D7: SETSTREAMSOURCEUM's vertices are this call's user memory */
+        call_um = (d->dwFlags & D3DHALDP2_USERMEMVERTICES) && d->lpVertices ? (const BYTE *)d->lpVertices + d->dwVertexOffset
+                                                                          : NULL;
+        call_um_size = 0xFFFFFFFFul;
     }
     if (ctx->dp2_calls <= 8 || (ctx->dp2_calls & 1023) == 0)
         D3D_LOG("DP2 ctx %lu call %lu: flags %lx, FVF %lx, vertex size %lu, commands %lu bytes, vertices %lu..+%lu (%s)",
@@ -426,7 +736,7 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
             d->dwErrorOffset = (DWORD)(cmd - start);
             return DDHAL_DRIVER_HANDLED;
         }
-        if (is_draw(c->bCommand)) ctx->draws++;
+        if (is_draw(c->bCommand) || is_draw8(c->bCommand)) ctx->draws++;
         log_token(c, ctx);
         execute(c, ctx);
     }

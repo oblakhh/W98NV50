@@ -41,6 +41,18 @@ SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
     return NULL;
 }
 
+/* D7: the record (1-based index, 0: none) of the video memory at cpu, for
+ * the DX8 runtime's CreateSurfaceEx locals, whose global is not the one
+ * CreateSurface saw (d3d/context.c remember) */
+DWORD surf_index_at(DWORD cpu)
+{
+    DWORD i;
+    if (!cpu) return 0;
+    for (i = 0; i < MAX_SURFACES; i++)
+        if (surfs[i].handle && surfs[i].cpu == cpu) return i + 1;
+    return 0;
+}
+
 /* Bits per pixel of a format we can place: RGB 8 (palettised), 16, 32;
  * Z buffers of 16 or 24/32 bits; DXT1 (4 bits a texel) and DXT2-5 (8). */
 DWORD format_bpp(const DDPIXELFORMAT *pf)

@@ -6,13 +6,14 @@
  * pointers to the global driver data and the DX3 callback table, both in
  * this DLL's shared data; GetDriverInfo answers the D3D GUIDs.
  *
- * D0 caps. The device is DX7-level without hardware transform and
- * lighting: the runtime then transforms and lights in software and sends
- * pre-transformed vertices (D2-D3 draw those; D4 adds T&L). No
- * DDHALINFO_GETDRIVERINFO2 yet, so DX8/DX9 caps are not asked for (D7).
- * What the caps promise is what phase 5 will implement; until a step's
- * check passes, a sample that uses it draws nothing. CLAUDE.md rule 1
- * (caps9.c) is about the DX9 caps, which D0 does not report.
+ * The DX7 caps (D3DHAL_GLOBALDRIVERDATA, D3DExtendedCaps) describe a
+ * DX7 HAL device with hardware transform and lighting (D0-D6). D7: with
+ * DDHALINFO_GETDRIVERINFO2 the runtime also asks GetDriverInfo2 and gets
+ * DX8-level caps (D3DCAPS8 without shaders) and the DX8 format list; the
+ * DX9 runtime runs DX9 applications on a DX8-level driver through its own
+ * conversion (ref/vmhal9x does the same, README "DDI 8"). The DX8 caps are
+ * the DX7 ones in the DX8 layout, plus what d3d8test checks (CLAUDE.md
+ * rule 1: no shader versions, no multisample types).
  */
 #include <stddef.h>
 #include "d3d/d3d.h"
@@ -150,6 +151,136 @@ static void extcaps(D3DHAL_D3DEXTENDEDCAPS *e)
                                 D3DVTXPCAPS_LOCALVIEWER;
 }
 
+/* ------------------------------------------------- DX8 caps (D7) */
+
+static void caps8(D3DCAPS8 *c)
+{
+    const D3DDEVICEDESC_V1 *h = &gdd.hwCaps;
+    D3DHAL_D3DEXTENDEDCAPS e;
+    extcaps(&e);
+    ZeroMemory(c, sizeof *c);
+    c->DeviceType = D3DDEVTYPE_HAL;
+    c->Caps2 = D3DCAPS2_CANRENDERWINDOWED;
+    c->PresentationIntervals = D3DPRESENT_INTERVAL_IMMEDIATE | D3DPRESENT_INTERVAL_ONE;
+    c->DevCaps = h->dwDevCaps;
+    /* COLORWRITEENABLE and BLENDOP: render states the DX7 interface has no
+     * caps bit for; d3d8test checks both */
+    c->PrimitiveMiscCaps = h->dpcTriCaps.dwMiscCaps | D3DPMISCCAPS_COLORWRITEENABLE | D3DPMISCCAPS_BLENDOP;
+    c->RasterCaps = h->dpcTriCaps.dwRasterCaps;
+    c->ZCmpCaps = h->dpcTriCaps.dwZCmpCaps;
+    c->SrcBlendCaps = h->dpcTriCaps.dwSrcBlendCaps;
+    c->DestBlendCaps = h->dpcTriCaps.dwDestBlendCaps;
+    c->AlphaCmpCaps = h->dpcTriCaps.dwAlphaCmpCaps;
+    c->ShadeCaps = h->dpcTriCaps.dwShadeCaps;
+    /* the DX7 bits keep their values; MIPMAP and CUBEMAP_POW2 are DX8's
+     * names for what the DX7 device does (mipmaps, power-of-two cubes) */
+    c->TextureCaps = h->dpcTriCaps.dwTextureCaps | D3DPTEXTURECAPS_MIPMAP | D3DPTEXTURECAPS_CUBEMAP_POW2;
+    /* only the DX6+ filter bits (MINF/MIPF/MAGF), the DX5 ones are gone */
+    c->TextureFilterCaps = h->dpcTriCaps.dwTextureFilterCaps &
+                           (D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR | D3DPTFILTERCAPS_MIPFPOINT |
+                            D3DPTFILTERCAPS_MIPFLINEAR | D3DPTFILTERCAPS_MAGFPOINT | D3DPTFILTERCAPS_MAGFLINEAR);
+    c->CubeTextureFilterCaps = c->TextureFilterCaps;
+    c->TextureAddressCaps = h->dpcTriCaps.dwTextureAddressCaps;
+    c->LineCaps = D3DLINECAPS_TEXTURE | D3DLINECAPS_ZTEST | D3DLINECAPS_BLEND | D3DLINECAPS_ALPHACMP | D3DLINECAPS_FOG;
+    c->MaxTextureWidth = e.dwMaxTextureWidth;
+    c->MaxTextureHeight = e.dwMaxTextureHeight;
+    c->MaxTextureRepeat = e.dwMaxTextureRepeat;
+    c->MaxTextureAspectRatio = e.dwMaxTextureAspectRatio;
+    c->MaxAnisotropy = e.dwMaxAnisotropy;
+    c->MaxVertexW = e.dvMaxVertexW;
+    c->StencilCaps = e.dwStencilCaps;
+    c->FVFCaps = e.dwFVFCaps;
+    c->TextureOpCaps = e.dwTextureOpCaps;
+    c->MaxTextureBlendStages = e.wMaxTextureBlendStages;
+    c->MaxSimultaneousTextures = e.wMaxSimultaneousTextures;
+    c->VertexProcessingCaps = D3DVTXPCAPS_TEXGEN | D3DVTXPCAPS_MATERIALSOURCE7 | D3DVTXPCAPS_DIRECTIONALLIGHTS |
+                              D3DVTXPCAPS_POSITIONALLIGHTS | D3DVTXPCAPS_LOCALVIEWER;
+    c->MaxActiveLights = e.dwMaxActiveLights;
+    c->MaxUserClipPlanes = e.wMaxUserClipPlanes;
+    c->MaxPointSize = 1.0f;             /* point size and sprites: not tested yet, the runtime emulates */
+    c->MaxPrimitiveCount = 0xFFFFF;
+    c->MaxVertexIndex = 0xFFFFFF;       /* > 0xFFFF: 32-bit indices (d3d8test) */
+    c->MaxStreams = 1;                  /* FVF vertices in stream 0; declarations over streams: not yet */
+    c->MaxStreamStride = 256;
+}
+
+/* The DX8 format list: DDPF_D3DFORMAT entries, the D3DFORMAT in dwFourCC
+ * and what the format can be used for in dwOperations. Only formats the
+ * DX7 path draws and samples (d3dtest; CLAUDE.md rule 1). */
+#define OP_TEX      D3DFORMAT_OP_TEXTURE
+#define OP_CUBE     D3DFORMAT_OP_CUBETEXTURE
+#define OP_TARGET   (D3DFORMAT_OP_OFFSCREEN_RENDERTARGET | D3DFORMAT_OP_SAME_FORMAT_RENDERTARGET | \
+                     D3DFORMAT_OP_DISPLAYMODE | D3DFORMAT_OP_3DACCELERATION | D3DFORMAT_OP_OFFSCREENPLAIN)
+#define OP_Z        (D3DFORMAT_OP_ZSTENCIL | D3DFORMAT_OP_ZSTENCIL_WITH_ARBITRARY_COLOR_DEPTH)
+static const struct { DWORD fmt, ops; } fmt8[] = {
+    { D3DFMT_X8R8G8B8, OP_TEX | OP_CUBE | OP_TARGET },
+    { D3DFMT_A8R8G8B8, OP_TEX | OP_CUBE | D3DFORMAT_OP_SAME_FORMAT_UP_TO_ALPHA_RENDERTARGET | D3DFORMAT_OP_OFFSCREENPLAIN },
+    { D3DFMT_R5G6B5, OP_TEX | OP_CUBE | OP_TARGET },
+    { D3DFMT_A1R5G5B5, OP_TEX | D3DFORMAT_OP_OFFSCREENPLAIN },
+    { D3DFMT_A4R4G4B4, OP_TEX | D3DFORMAT_OP_OFFSCREENPLAIN },
+    { D3DFMT_DXT1, OP_TEX },
+    { D3DFMT_DXT2, OP_TEX },
+    { D3DFMT_DXT3, OP_TEX },
+    { D3DFMT_DXT4, OP_TEX },
+    { D3DFMT_DXT5, OP_TEX },
+    { D3DFMT_V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP },
+    { D3DFMT_X8L8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP },
+    { D3DFMT_D16, OP_Z },
+    { D3DFMT_D24X8, OP_Z },
+    { D3DFMT_D24S8, OP_Z },
+};
+#define N_FMT8 (sizeof fmt8 / sizeof fmt8[0])
+
+/* GetDriverInfo2 (GUID_GetDriverInfo2, DD_GETDRIVERINFO2DATA first in
+ * lpvData). Every query is logged: which ones the 9x runtimes send is
+ * docs/ddi/open-questions.md 1-3. Unknown ones get DDERR_CURRENTLYNOTAVAIL
+ * like vmhal9x's. */
+static void driver_info2(LPDDHAL_GETDRIVERINFODATA d)
+{
+    DD_GETDRIVERINFO2DATA *q = (DD_GETDRIVERINFO2DATA *)d->lpvData;
+    static DWORD logged[64];
+    DWORD t = q->dwType, n = 0;
+    d->ddRVal = DD_OK;
+    switch (t) {
+    case D3DGDI2_TYPE_DXVERSION:
+        D3D_LOG("GetDriverInfo2 DXVERSION: runtime %lx", ((DD_DXVERSION *)q)->dwDXVersion);
+        n = sizeof(DD_DXVERSION);
+        break;
+    case D3DGDI2_TYPE_GETD3DCAPS8: {
+        D3DCAPS8 c;
+        caps8(&c);
+        n = d->dwExpectedSize < sizeof c ? d->dwExpectedSize : sizeof c;
+        CopyMemory(d->lpvData, &c, n);
+        break;
+    }
+    case D3DGDI2_TYPE_GETFORMATCOUNT:
+        ((DD_GETFORMATCOUNTDATA *)q)->dwFormatCount = N_FMT8;
+        n = sizeof(DD_GETFORMATCOUNTDATA);
+        break;
+    case D3DGDI2_TYPE_GETFORMAT: {
+        DD_GETFORMATDATA *f = (DD_GETFORMATDATA *)q;
+        if (f->dwFormatIndex >= N_FMT8) {
+            d->ddRVal = DDERR_INVALIDPARAMS;
+            break;
+        }
+        ZeroMemory(&f->format, sizeof f->format);
+        f->format.dwSize = sizeof f->format;
+        f->format.dwFlags = DDPF_D3DFORMAT;
+        f->format.dwFourCC = fmt8[f->dwFormatIndex].fmt;
+        f->format.dwOperations = fmt8[f->dwFormatIndex].ops;
+        n = sizeof(DD_GETFORMATDATA);
+        break;
+    }
+    default:
+        d->ddRVal = DDERR_CURRENTLYNOTAVAIL;
+        break;
+    }
+    d->dwActualSize = n;
+    if (t < 64 && logged[t]++ < 2)
+        D3D_LOG("GetDriverInfo2 type %lu (expected %lu): %s, %lu bytes", t, d->dwExpectedSize,
+                d->ddRVal == DD_OK ? "answered" : "declined", n);
+}
+
 void d3d_fill_halinfo(DDHALINFO *hi)
 {
     fill_gdd();
@@ -264,6 +395,11 @@ int d3d_get_driver_info(LPDDHAL_GETDRIVERINFODATA d)
         set_parser((PFND3DPARSEUNKNOWNCOMMAND)d->lpvData);
         d->dwActualSize = 0;
         d->ddRVal = DD_OK;
+    } else if (IsEqualGUID(g, &GUID_GetDriverInfo2)) {
+        /* the same GUID is the stereo mode query when the magic is absent */
+        if (!d->lpvData || d->dwExpectedSize < sizeof(DD_GETDRIVERINFO2DATA) || !D3DGDI_IS_GDI2(d)) return 0;
+        driver_info2(d);
+        return 1;
     } else if (IsEqualGUID(g, &GUID_Miscellaneous2Callbacks)) {
         DDHAL_DDMISCELLANEOUS2CALLBACKS m;
         ZeroMemory(&m, sizeof m);

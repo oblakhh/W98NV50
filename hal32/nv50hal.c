@@ -236,7 +236,7 @@ DWORD WINAPI DriverInit(DWORD context)
     hi->dwModeIndex = blk->curIndex;
     hi->dwNumModes = blk->numModes;
     hi->lpModeInfo = (LPDDHALMODEINFO)far16(a->modes);
-    hi->dwFlags = DDHALINFO_ISPRIMARYDISPLAY | DDHALINFO_GETDRIVERINFOSET;
+    hi->dwFlags = DDHALINFO_ISPRIMARYDISPLAY | DDHALINFO_GETDRIVERINFOSET | DDHALINFO_GETDRIVERINFO2;   /* D7: DX8 caps */
     hi->lpPDevice = (LPVOID)blk->lpPDevice;
     hi->hInstance = (DWORD)hal_instance;
 

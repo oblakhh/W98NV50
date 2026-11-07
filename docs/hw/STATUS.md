@@ -1239,6 +1239,40 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-07, **Phase 5 D7: the DX8 path; 3DMark2001 SE completes.**
+  nv50hal.dll as a DX8-level driver (hal32/README.md D7) on the GTS 250,
+  Win98 SE with the DX9.0c runtime:
+  - GetDriverInfo2 is asked DXVERSION (0x802 for DX8 applications),
+    GETD3DCAPS8 (212 bytes expected), GETFORMATCOUNT and GETFORMAT (52
+    bytes each); nothing else so far. A DX8 application's ContextCreate
+    passes interface 4. Its default stage states carry D3DTEXF filter
+    numbers (MIPFILTER 0), mapped to DX7's in the HAL.
+  - The DX8 runtime's CreateSurfaceEx locals are temporary: a vertex
+    buffer's local read during the draw had fpVidMem 4; the fault inside
+    the HAL hung Windows (screen frozen behind the fault dialog). Its
+    video-memory textures' locals likewise ("not a surface of ours", drawn
+    white). Fixed by copying the structures at CreateSurfaceEx.
+  - `tools/win98/d3d8test`: 52 checks, 0 failures (caps and formats,
+    user-memory, vertex-buffer and 16/32-bit indexed draws with base and
+    minimum indices, points and lines, transforms and MultiplyTransform,
+    the five blend operations, the colour write mask, D3DTEXF point and
+    linear magnification, mip filters NONE/POINT/LINEAR). d3dtest: 125
+    checks, 0 failures.
+  - 3DMark2001 SE (installed from QuickInstall's extras), default
+    benchmark at 1024x768x32, D3D hardware T&L: completes, 5345 3DMarks
+    (5277 on a second run while frames were read out). Game 1-3 low and
+    high 57.7-60.1 fps (vertical blank), Nature, Pixel Shader and Advanced
+    Pixel Shader "not supported by hardware", fill rate 2892/3023
+    MTexels/s, high polygon count 62.9/62.8 MTriangles/s, EMBM 59.9 fps,
+    DOT3 60.0 fps, vertex shader (the runtime's software shader) 58.2 fps,
+    point sprites 11.8 MSprites/s. Frames read with fbdump.py every 12 s
+    look right (Car Chase, Dragothic, Lobby, fill rate, polygons, DOT3,
+    the vertex-shader crowd); not yet watched on a monitor
+    (~/win98/evidence/2026-11-07-3dm2001/).
+  - Max Payne v1.05 (DX8, from the games disk): the launcher offers D3D
+    hardware T&L; at 640x480x32 the main menu, the difficulty menu and the
+    in-engine intro cutscene look right in fbdump frames; no refused DX8
+    draws or other errors in the HAL log.
 - 2026-11-07, **phase 5 gate signed off by the owner; first games.**
   On the analog monitor (VGA on DVI-I port 1; the capture card on port 2
   got no picture this boot, the VBIOS drove the DAC only), with the host's

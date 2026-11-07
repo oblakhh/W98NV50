@@ -208,6 +208,38 @@ Design decisions taken for D4 (2026-11-03):
 - The vertex ring grew to 16 MB (4 MB per call), as the runtime hands
   over whole vertex buffers with T&L.
 
+Design decisions taken for D7 (2026-11-07):
+
+- A DX8-level driver (DDI 8, as ref/vmhal9x): `DDHALINFO_GETDRIVERINFO2`
+  and GetDriverInfo2 answering DXVERSION, GETD3DCAPS8 and the DX8 format
+  list; everything else DDERR_CURRENTLYNOTAVAIL. The 9.0c runtime runs
+  DX9 applications on it through its own conversion. D3DCAPS8 is the DX7
+  caps in the DX8 layout plus BLENDOP and COLORWRITEENABLE (d3d8test),
+  `MaxStreams` 1 (FVF vertices in stream 0; declarations over several
+  streams later), no shader versions (phase 6), `MaxPointSize` 1 (the
+  runtime emulates sizes and sprites), 32-bit indices.
+- DX8 draws (DRAWPRIMITIVE and relatives) copy the range of stream 0
+  they use into the vertex ring, like a DX7 call's vertices, and push the
+  indices inline (`VB_ELEMENT_U16/U32`, rebased to the copied range).
+  Vertex and index buffers stay in system memory (no execute-buffer
+  callbacks); video-memory buffers and the GPU's own index fetch are an
+  optimisation for later.
+- The DX8 runtime's CreateSurfaceEx locals do not outlive the call (its
+  system-memory buffers, and its video-memory textures, whose global is
+  not the one CreateSurface tagged). The handle table keeps a copy of
+  every non-flip surface's local, global and more structures, with the
+  attach list rebuilt from the copies and our record in the copy's
+  `dwReserved1`; DestroySurface finds them by record as well as by local.
+- DX8 contexts (ContextCreate interface 4) send D3DTEXF_* filter values;
+  they are mapped to the DX7 numbers the sampler code reads (the DX8
+  defaults arrive as MIPFILTER 0, which DX7 does not have).
+
+Progress: **D7 started 2026-11-07**: d3d8test 52 checks, 0 failures;
+3DMark2001 SE completes (5345 3DMarks, the shader tests skipped as "not
+supported by hardware"); d3dtest still 125, 0. Open: vertex declarations
+(CREATEVERTEXSHADER, several streams), the DX8.1/DX9 SDK samples,
+D3DCAPS9 (`GETD3DCAPS9`) if a DX9 application needs it.
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the

@@ -66,6 +66,7 @@ typedef struct {
 
 #define WINDOW_HANDLE 0xFFFFFFFFul
 SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g);
+DWORD surf_index_at(DWORD cpu);         /* D7: a record by its CPU address, 1-based, 0: none */
 DWORD    vid_total(void);
 DWORD    format_bpp(const DDPIXELFORMAT *pf);
 DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d);

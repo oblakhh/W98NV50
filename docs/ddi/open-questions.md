@@ -17,6 +17,16 @@ buffer flags DrawPrimitives2 receives, Clear as a DP2 token, and
 CreateSurfaceEx covering targets, Z, textures and the runtime's
 system-memory vertex buffers. The DX8/DX9 questions wait for D7.
 
+Partly answered 2026-11-07 by D7 (docs/hw/STATUS.md, a DX8-level driver):
+DX8 applications on the 9.0c runtime send DXVERSION 0x802 (question 1)
+and ask GETD3DCAPS8, GETFORMATCOUNT and GETFORMAT only (question 3: no
+GETD3DCAPS9 for a DX8-level driver so far); their contexts get interface
+4 and D3DTEXF filter numbers (question 12: no translation for a DX8-level
+driver); CreateSurfaceEx names vertex and index buffers too, but its
+locals are temporary for DX8 applications (question 18: copy what is
+needed during the call); vertex and index buffers stay in system memory
+without execute-buffer callbacks (question 19).
+
 ## Hand-off and versions
 
 1. **Runtime version numbers.** (Partly answered 2026-11-02,

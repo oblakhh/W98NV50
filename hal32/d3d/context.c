@@ -21,10 +21,32 @@ static DWORD next_id = 1;
  * fixed). Lookups scan linearly, but texture.c caches them per stage
  * until the table changes (d3d_handle_gen). */
 #define MAX_HANDLES 16384
+/* D7: the DX8 runtime describes its system-memory surfaces (vertex and
+ * index buffers, the system copies of managed textures, its command
+ * buffers) with locals that live only as long as the CreateSurfaceEx
+ * call: afterwards the memory holds other things (2026-11-07, a vertex
+ * buffer read back with fpVidMem 4 faulted inside d3d8test's draw and
+ * hung Windows), and so do its video-memory ones (textures). DX7's locals
+ * live as long as the surface. So every surface but a flip chain's is
+ * kept as a copy of its local, global and more structures, its attach
+ * list rebuilt from the copies of its levels and faces; the memory they
+ * describe stays the runtime's (system memory) or ours (video memory,
+ * named in the copy's dwReserved1 as surf_of expects). */
+#define MAX_ATTACH 8
+typedef struct {
+    DDRAWI_DDRAWSURFACE_LCL lcl;
+    DDRAWI_DDRAWSURFACE_GBL gbl;
+    DDRAWI_DDRAWSURFACE_MORE more;
+    ATTACHLIST att[MAX_ATTACH];
+    DWORD pid;                          /* the process whose heap holds it */
+} SURFCOPY;
+
 static struct {
     LPDDRAWI_DIRECTDRAW_LCL ddlcl;
     DWORD handle;
-    LPDDRAWI_DDRAWSURFACE_LCL lcl;
+    LPDDRAWI_DDRAWSURFACE_LCL lcl;      /* what lookups get: the runtime's local or our copy */
+    LPDDRAWI_DDRAWSURFACE_LCL orig;     /* the runtime's local as CreateSurfaceEx gave it */
+    SURFCOPY *copy;
     BOOL flip;                          /* a flip chain member: its handle moves (d3d_surface) */
     DWORD root;                         /* the top surface's handle that brought it in (forget) */
 } handles[MAX_HANDLES];
@@ -167,6 +189,25 @@ static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d)
 
 DWORD d3d_handle_gen = 1;
 
+/* an entry goes: no context may keep its copy, and the copy goes too if
+ * this process's heap holds it (another process's heap is not ours to
+ * free; Windows frees it with the process) */
+static void clear_entry(DWORD i)
+{
+    SURFCOPY *c = handles[i].copy;
+    DWORD j, k;
+    if (c) {
+        for (j = 0; j < MAX_CTX; j++) {
+            if (ctxs[j].rt == &c->lcl) ctxs[j].rt = NULL;
+            if (ctxs[j].z == &c->lcl) ctxs[j].z = NULL;
+            for (k = 0; k < FF_MAX_STAGES; k++)
+                if (ctxs[j].tex_lcl[k] == &c->lcl) ctxs[j].tex_lcl[k] = NULL;
+        }
+        if (c->pid == GetCurrentProcessId()) HeapFree(GetProcessHeap(), 0, c);
+    }
+    ZeroMemory(&handles[i], sizeof handles[i]);
+}
+
 /* The table entry for a handle, or MAX_HANDLES; reads no surface local:
  * an entry can name a local that is gone (a release announces the top
  * surface only, and a handle may come back for a new surface before its
@@ -220,7 +261,7 @@ static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
     DWORD i;
     for (i = 0; i < MAX_HANDLES; i++)
         if ((handles[i].handle == handle || handles[i].root == handle) && handles[i].ddlcl == ddlcl)
-            ZeroMemory(&handles[i], sizeof handles[i]);
+            clear_entry(i);
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
 }
 
@@ -231,18 +272,24 @@ static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
  * whatever they brought in. */
 void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
-    DWORD i, j, k;
+    DWORD i, j, k, rec = surf_of(s->lpGbl) ? (DWORD)s->lpGbl->dwReserved1 : 0;
     for (i = 0; i < MAX_HANDLES; i++) {
-        if (!handles[i].handle || handles[i].lcl != s) continue;
+        /* by local, or (the DX8 runtime's copies, whose local was another)
+         * by our record of the memory */
+        if (!handles[i].handle) continue;
+        if (handles[i].orig != s &&
+            !(rec && handles[i].copy && handles[i].copy->gbl.dwReserved1 == rec &&
+              handles[i].copy->gbl.fpVidMem == s->lpGbl->fpVidMem))
+            continue;
         {
             /* a flip chain goes as a whole (surface.c chain_free) whichever
              * member DestroySurface names: drop the family from its top */
             DWORD h = handles[i].flip && handles[i].root ? handles[i].root : handles[i].handle;
             LPDDRAWI_DIRECTDRAW_LCL dl = handles[i].ddlcl;
-            ZeroMemory(&handles[i], sizeof handles[i]);
+            clear_entry(i);
             for (j = 0; j < MAX_HANDLES; j++)
                 if ((handles[j].root == h || handles[j].handle == h) && handles[j].ddlcl == dl)
-                    ZeroMemory(&handles[j], sizeof handles[j]);
+                    clear_entry(j);
         }
     }
     /* contexts must not keep the local: a later draw would read freed memory */
@@ -255,11 +302,15 @@ void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
 }
 
-static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s, DWORD root, DWORD depth)
+/* the entry for s (and what hangs off it); returns what lookups of its
+ * handle get, for the parent's copy to link to */
+static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s, DWORD root,
+                                          DWORD depth)
 {
-    DWORD i, h = s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0, freei = MAX_HANDLES;
+    DWORD i, h = s->lpSurfMore ? s->lpSurfMore->dwSurfaceHandle : 0, freei = MAX_HANDLES, n = 0, vid = 0;
     LPATTACHLIST a;
-    if (!h || depth > 16) return;
+    SURFCOPY *c = NULL;
+    if (!h || depth > 16) return NULL;
     for (i = 0; i < MAX_HANDLES; i++) {
         if (handles[i].handle == h && handles[i].ddlcl == ddlcl) { freei = i; break; }
         if (!handles[i].handle && freei == MAX_HANDLES) freei = i;
@@ -277,16 +328,39 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
             hal_log("CreateSurfaceEx: handle table full (%lu times): %lu used, %lu attached, %lu flip, highest handle %lu, now %lu",
                     n_table_full, used, roots, flips, hmax, h);
         }
-        return;
+        return NULL;
     }
     if (!depth) root = h;
-    if (handles[freei].handle == h && handles[freei].lcl == s) {        /* the same again: nothing new */
+    if (handles[freei].handle == h && handles[freei].orig == s && !handles[freei].copy) {   /* the same again */
         if (!depth) handles[freei].root = 0;                            /* a top surface of its own now */
-        return;
+        return handles[freei].lcl;
+    }
+    if (handles[freei].handle) clear_entry(freei);
+    /* every surface but a flip chain's is kept as a copy (above): video
+     * memory names our record in it, found by address if the global is
+     * not one CreateSurface saw (2026-11-07: d3d8test's managed texture
+     * read through the runtime's local after the call was "not a surface
+     * of ours" and drew white). Flip chains move their memory and handles
+     * between real locals (d3d_surface). */
+    if (!(s->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY))
+        vid = surf_of(s->lpGbl) ? (DWORD)s->lpGbl->dwReserved1 : surf_index_at((DWORD)s->lpGbl->fpVidMem);
+    if (!(s->ddsCaps.dwCaps & DDSCAPS_FLIP) &&
+        (c = (SURFCOPY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *c)) != NULL) {
+        c->lcl = *s;
+        c->gbl = *s->lpGbl;
+        if (s->lpSurfMore) c->more = *s->lpSurfMore;
+        c->lcl.lpGbl = &c->gbl;
+        c->lcl.lpSurfMore = s->lpSurfMore ? &c->more : NULL;
+        c->lcl.lpAttachList = NULL;
+        c->lcl.lpAttachListFrom = NULL;
+        if (vid) c->gbl.dwReserved1 = vid;
+        c->pid = GetCurrentProcessId();
     }
     handles[freei].ddlcl = ddlcl;
     handles[freei].handle = h;
-    handles[freei].lcl = s;
+    handles[freei].orig = s;
+    handles[freei].copy = c;
+    handles[freei].lcl = c ? &c->lcl : s;
     handles[freei].flip = (s->ddsCaps.dwCaps & DDSCAPS_FLIP) != 0;
     handles[freei].root = depth ? root : 0;
     if (!++d3d_handle_gen) d3d_handle_gen = 1;
@@ -298,7 +372,17 @@ static void remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAWI_DDRAWSURFACE_LCL s,
      * and EnvCube's SETRENDERTARGET back to it went nowhere.) A flip
      * chain's list leads back to the front: the check above ends it. */
     for (a = s->lpAttachList; a; a = a->lpLink)
-        if (a->lpAttached && a->lpAttached != s) remember(ddlcl, a->lpAttached, root, depth + 1);
+        if (a->lpAttached && a->lpAttached != s) {
+            LPDDRAWI_DDRAWSURFACE_LCL t = remember(ddlcl, a->lpAttached, root, depth + 1);
+            if (c && t && n < MAX_ATTACH) {
+                c->att[n].dwFlags = a->dwFlags;
+                c->att[n].lpAttached = t;
+                if (n) c->att[n - 1].lpLink = &c->att[n];
+                n++;
+            }
+        }
+    if (c && n) c->lcl.lpAttachList = &c->att[0];
+    return handles[freei].lcl;
 }
 
 static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d);
@@ -363,7 +447,7 @@ static DWORD DestroyDDLocal32_body(LPDDHAL_DESTROYDDLOCALDATA d)
     DWORD i, n = 0;
     for (i = 0; i < MAX_HANDLES; i++)
         if (handles[i].handle && handles[i].ddlcl == d->pDDLcl) {
-            ZeroMemory(&handles[i], sizeof handles[i]);
+            clear_entry(i);
             n++;
         }
     if (!++d3d_handle_gen) d3d_handle_gen = 1;

@@ -100,6 +100,18 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
         c->tex_gen[stage] = 0;
         return;
     }
+    /* DX8+ contexts (interface 4 and up) send D3DTEXF_* filters; the
+     * sampler code reads the DX7 D3DTFG/TFN/TFP numbers (open question
+     * 12: the runtime does not translate for a DX8-level driver, as
+     * vmhal9x's mesa3d.c also assumes) */
+    if (c->dxif >= 4) {
+        if (tss == D3DTSS_MAGFILTER) v = v == D3DTEXF_POINT ? D3DTFG_POINT : v == D3DTEXF_ANISOTROPIC ? D3DTFG_ANISOTROPIC
+                                         : v == D3DTEXF_NONE ? D3DTFG_POINT : D3DTFG_LINEAR;
+        else if (tss == D3DTSS_MINFILTER) v = v == D3DTEXF_POINT || v == D3DTEXF_NONE ? D3DTFN_POINT
+                                              : v == D3DTEXF_ANISOTROPIC ? D3DTFN_ANISOTROPIC : D3DTFN_LINEAR;
+        else if (tss == D3DTSS_MIPFILTER) v = v == D3DTEXF_NONE ? D3DTFP_NONE : v == D3DTEXF_POINT ? D3DTFP_POINT
+                                              : D3DTFP_LINEAR;
+    }
     if (tss < 32) c->ts[stage][tss] = v;
     if (tss == D3DTSS_ADDRESS) c->ts[stage][D3DTSS_ADDRESSU] = c->ts[stage][D3DTSS_ADDRESSV] = v;
     ff_state_set_tss(&c->ff, stage, tss, v);
@@ -820,6 +832,92 @@ void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd)
     default:
         break;
     }
+}
+
+/* ------------------------------------------------------- DX8 draws (D7) */
+
+/* D3DPRIMITIVETYPE and a primitive count: the GPU's primitive, vertices */
+static BOOL prim8(DWORD pt, DWORD n, DWORD *prim, DWORD *nverts)
+{
+    switch (pt) {
+    case D3DPT_POINTLIST: *prim = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_POINTS; *nverts = n; break;
+    case D3DPT_LINELIST: *prim = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_LINES; *nverts = 2 * n; break;
+    case D3DPT_LINESTRIP: *prim = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_LINE_STRIP; *nverts = n + 1; break;
+    case D3DPT_TRIANGLELIST: *prim = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES; *nverts = 3 * n; break;
+    case D3DPT_TRIANGLESTRIP: *prim = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLE_STRIP; *nverts = n + 2; break;
+    case D3DPT_TRIANGLEFAN: *prim = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLE_FAN; *nverts = n + 2; break;
+    default: return FALSE;
+    }
+    return n != 0;
+}
+
+/* n indices of istride bytes (2 or 4) at ib, each minus sub, inline in
+ * the push buffer (VB_ELEMENT_U16 takes two per word, the odd one first
+ * through U32); at most 2047 words per method header */
+static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DWORD sub)
+{
+    struct pb *p = chan_pb();
+    DWORD i = 0, j, k;
+    pb_space(p, 2);
+    m1(NV50_3D_VERTEX_BEGIN_GL, prim);
+    if (istride == 4) {
+        const DWORD *x = (const DWORD *)ib;
+        while (i < n) {
+            k = n - i < 2047 ? n - i : 2047;
+            pb_space(p, k + 1);
+            pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U32, k);
+            for (j = 0; j < k; j++) pb_push(p, x[i++] - sub);
+        }
+    } else {
+        const WORD *x = (const WORD *)ib;
+        if (n & 1) {
+            pb_space(p, 2);
+            pb_method1(p, S3D, NV50_3D_VB_ELEMENT_U32, (DWORD)x[i++] - sub);
+        }
+        while (i < n) {
+            k = (n - i) / 2 < 2047 ? (n - i) / 2 : 2047;
+            pb_space(p, k + 1);
+            pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U16, k);
+            for (j = 0; j < k; j++, i += 2) pb_push(p, (((DWORD)x[i] - sub) & 0xFFFF) | ((DWORD)x[i + 1] - sub) << 16);
+        }
+    }
+    pb_space(p, 2);
+    m1(NV50_3D_VERTEX_END_GL, 0);
+}
+
+/* A DX8 draw (DRAWPRIMITIVE and relatives) of the FVF vertices of stream
+ * 0: vb is the first vertex the draw can use, n_v of them (non-indexed:
+ * the primitive's own count). With indices, index - sub numbers a vertex
+ * from vb. The vertices go into the ring like a DX7 call's; the call's own
+ * (DX7 tokens in the same DrawPrimitives2) are bound again afterwards. */
+void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *vb, DWORD stride, DWORD n_v, const BYTE *ib,
+               DWORD istride, DWORD sub)
+{
+    const BYTE *base = call.base;
+    DWORD st_ = call.stride, fvf = call.fvf, count = call.count, prim, nverts;
+    u64 gpu = call.gpu;
+    static DWORD trace;
+    if (!vb || !stride || !prim8(pt, nprims, &prim, &nverts)) return;
+    if (trace < 12) hal_log("  d3d_draw8: prim %lu, %lu vertices of %lu bytes from %08lx", pt, ib ? n_v : nverts, stride,
+                            (DWORD)vb);
+    call.base = vb;
+    call.stride = stride;
+    call.fvf = c->fvf8;
+    call.count = ib ? n_v : nverts;
+    call.gpu = 0;
+    if (call.count && prepare(c, pt == D3DPT_POINTLIST)) {
+        call.drew = TRUE;
+        if (trace < 12) hal_log("  d3d_draw8: prepared, ring %08lx%08lx", (DWORD)(call.gpu >> 32), (DWORD)call.gpu);
+        if (ib) draw_elements(prim, ib, istride, nverts, sub);
+        else draw_arrays(prim, 0, nverts);
+    }
+    if (trace < 12) hal_log("  d3d_draw8: done");
+    trace++;
+    call.base = base;
+    call.stride = st_;
+    call.fvf = fvf;
+    call.count = count;
+    call.gpu = gpu;
 }
 
 void d3d_draw_flush(D3DCTX *c)

@@ -46,6 +46,12 @@ typedef struct {
     struct { BYTE used, on; D3DLIGHT7 l; } light[D3D_MAX_LIGHTS];
     BYTE light_map[FF_MAX_LIGHTS];      /* enabled light k (key state order) -> light[] index */
     BYTE light_order[FF_MAX_LIGHTS];    /* ff_build_keys: constant slot -> enabled light k */
+    /* D7: the DX8 vertex source (stream 0 with an FVF; MaxStreams 1) */
+    DWORD fvf8;                         /* SETVERTEXSHADER: the FVF code (bit 0 clear) */
+    DWORD vs_handle;                    /* SETVERTEXSHADER as given (a declaration if bit 0 is set) */
+    DWORD s0_handle, s0_stride;         /* SETSTREAMSOURCE (handle 0: none) */
+    BYTE  s0_um;                        /* SETSTREAMSOURCEUM: the call's user-memory vertices */
+    DWORD ib_handle, ib_stride;         /* SETINDICES */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
     DWORD dirty;                        /* D3DDIRTY_* */
@@ -88,11 +94,14 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v);
 void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD count);
 /* a DP2 primitive token */
 void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
+void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *vb, DWORD stride, DWORD n_v, const BYTE *ib,
+               DWORD istride, DWORD sub);  /* D7: DX8 draws from stream 0 */
 void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
 
 /* tnl.c: transform and lighting state (D4) */
 void tnl_init(D3DCTX *c);
 void tnl_set_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);
+void tnl_multiply_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);  /* D7: m * current */
 void tnl_create_light(D3DCTX *c, DWORD index);
 void tnl_set_light(D3DCTX *c, DWORD index, DWORD what, const D3DLIGHT7 *l);
 void tnl_set_material(D3DCTX *c, const D3DMATERIAL7 *m);

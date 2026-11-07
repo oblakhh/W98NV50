@@ -44,7 +44,12 @@ with scaling and the driver tab (section 6).
 
 ### Not implemented
 
-- **D7: the DX8/DX9 runtime path** with the same fixed function
+- **D7: the DX8/DX9 runtime path** (started 2026-11-07: DX8 caps and
+  formats, the stream-0 FVF draws, d3d8test 52/0, 3DMark2001 SE completes
+  at 5345; hal32/README.md D7). Still open: vertex declarations
+  (CREATEVERTEXSHADER) and several streams, the DX8.1/DX9 SDK samples,
+  Max Payne 1/2 (on the games disk), an owner's look at 3DMark2001 on the
+  monitor, GETD3DCAPS9 if needed. The original item: with the same fixed function
   (GetDriverInfo2 caps, the DX8 format list, DX8/DX9 DP2 tokens;
   `hal32/README.md` D7). Its DDI questions are open in
   `docs/ddi/open-questions.md`: items 1-5 and 7 (versions, GETDDIVERSION,
