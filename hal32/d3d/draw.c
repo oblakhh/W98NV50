@@ -487,11 +487,66 @@ static void d3dcolor(DWORD c, float out[4])
     out[3] = (float)(c >> 24) / 255.0f;
 }
 
+/* the aux c-space (SH_NV50_CB_AUX) of a program: buffer buf (2 for the
+ * pixel stage, 3 for the vertex stage) with the IR_FILE_BUMPENV layout
+ * (ir.h): IR_MAX_AUX vec4, bound size rounded to 256 bytes */
+static void upload_aux(DWORD buf, const PROG *pr, const float (*aux)[4], int fragment)
+{
+    static float cb[IR_MAX_AUX][4];
+    struct sh_program sp;
+    DWORD size = (IR_MAX_AUX * 16 + 255) & ~255ul;
+    as_program(pr, &sp);
+    sh_nv50_build_aux_cb(&sp, aux, cb, IR_MAX_AUX);
+    g3d_cb_bind(chan_pb(), buf, d3dhw_cb_gpu() + (u64)buf * G3D_CB_MAX, size, fragment, SH_NV50_CB_AUX);
+    g3d_cb_data(chan_pb(), buf, 0, (const u32 *)cb, IR_MAX_AUX * 4, size / 4);
+}
+
+/*
+ * The fog stage's constants, the same for the fixed-function pixel
+ * program (ffconst.h FFPS_C_FOGCOLOR / FOG / FOGSEL) and the epilogue
+ * behind an application pixel shader (ir.h IR_AUX_FOGCOLOR / FOG /
+ * FOGSEL): colour; (end, 1 / (end - start), density); and the depth
+ * select for table fog from the fragment position (window z, 1 / w): d =
+ * |(z * A + B) / (1 / w)|. D3D picks z or w by the projection matrix,
+ * also with a vertex shader bound (Wine stateblock.c ortho_fog, the DX8
+ * docs ask for a W-friendly projection matrix for W fog with shaders):
+ * affine -> z_clip = z_ndc * w through the viewport's depth range, else w.
+ */
+static void fog_constants(const D3DCTX *c, float color[4], float param[4], float sel[4])
+{
+    const D3DMATRIX *p = &c->proj;
+    float fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND), zr = c->zmax - c->zmin;
+    d3dcolor(c->rs[D3DRS_FOGCOLOR], color);
+    param[0] = param[1] = 0.0f;
+    if (fe != fs) {
+        param[0] = fe;
+        param[1] = 1.0f / (fe - fs);
+    }
+    param[2] = rsf(c, D3DRS_FOGDENSITY);
+    param[3] = 0.0f;
+    if (zr == 0.0f) zr = 1.0f;
+    if (p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f) {
+        sel[0] = 1.0f / zr;
+        sel[1] = -c->zmin / zr;
+    } else {
+        sel[0] = 0.0f;
+        sel[1] = 1.0f;
+    }
+    sel[2] = sel[3] = 0.0f;
+}
+
 static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
 {
     static float k[256][4];
     if (vp->user) {                     /* an application's shader: its constants as set */
         upload_cb(0, vp, (const float (*)[4])c->vs_const, 256, 0, SH_NV50_CB_USER);
+        if (vp->info.aux_count) {       /* the clip-plane epilogue: planes as the application set them (clip space) */
+            static float aux[IR_MAX_AUX][4];
+            DWORD i;
+            ZeroMemory(aux, sizeof aux);
+            for (i = 0; i < 8; i++) CopyMemory(aux[IR_AUX_CLIPPLANE + i], c->clipplane[i], 16);
+            upload_aux(3, vp, (const float (*)[4])aux, 0);
+        }
         return;
     }
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
@@ -525,38 +580,36 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
 static void ps_constants(D3DCTX *c, const PROG *fp)
 {
     static float k[16][4];
-    float fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
+    float color[4], param[4], sel[4];
+    fog_constants(c, color, param, sel);
     if (fp->user) {                     /* c0..c7 as set; the program's defs and ps 1.x clamp in upload_cb */
         upload_cb(1, fp, (const float (*)[4])c->ps_const, 8, 1, SH_NV50_CB_USER);
     } else {
         ZeroMemory(k, sizeof k);
-        d3dcolor(c->rs[D3DRS_TEXTUREFACTOR], k[0]);
-        d3dcolor(c->rs[D3DRS_FOGCOLOR], k[1]);
-        if (fe != fs) {
-            k[2][0] = fe;
-            k[2][1] = 1.0f / (fe - fs);
-        }
-        k[2][2] = rsf(c, D3DRS_FOGDENSITY);
+        d3dcolor(c->rs[D3DRS_TEXTUREFACTOR], k[FFPS_C_TFACTOR]);
+        CopyMemory(k[FFPS_C_FOGCOLOR], color, 16);
+        CopyMemory(k[FFPS_C_FOG], param, 16);
+        CopyMemory(k[FFPS_C_FOGSEL], sel, 16);
         upload_cb(1, fp, (const float (*)[4])k, 16, 1, SH_NV50_CB_USER);
     }
-    if (fp->info.bumpenv_mask) {        /* bump-env matrices and luminance scale/offset: aux c-space, buffer 2 */
-        static float be[16][4], cb[16][4];
-        struct sh_program sp;
+    if (fp->info.aux_count) {           /* aux c-space, buffer 2: bump-env matrices and luminance scale/offset
+                                         * (both program kinds), the fog stage behind an application pixel shader */
+        static float aux[IR_MAX_AUX][4];
         DWORD s;
+        ZeroMemory(aux, sizeof aux);
         for (s = 0; s < 8; s++) {
             const DWORD *t = c->ts[s];
-            be[2 * s][0] = dwf(t[D3DTSS_BUMPENVMAT00]);
-            be[2 * s][1] = dwf(t[D3DTSS_BUMPENVMAT01]);
-            be[2 * s][2] = dwf(t[D3DTSS_BUMPENVMAT10]);
-            be[2 * s][3] = dwf(t[D3DTSS_BUMPENVMAT11]);
-            be[2 * s + 1][0] = dwf(t[D3DTSS_BUMPENVLSCALE]);
-            be[2 * s + 1][1] = dwf(t[D3DTSS_BUMPENVLOFFSET]);
-            be[2 * s + 1][2] = be[2 * s + 1][3] = 0.0f;
+            aux[2 * s][0] = dwf(t[D3DTSS_BUMPENVMAT00]);
+            aux[2 * s][1] = dwf(t[D3DTSS_BUMPENVMAT01]);
+            aux[2 * s][2] = dwf(t[D3DTSS_BUMPENVMAT10]);
+            aux[2 * s][3] = dwf(t[D3DTSS_BUMPENVMAT11]);
+            aux[2 * s + 1][0] = dwf(t[D3DTSS_BUMPENVLSCALE]);
+            aux[2 * s + 1][1] = dwf(t[D3DTSS_BUMPENVLOFFSET]);
         }
-        as_program(fp, &sp);
-        sh_nv50_build_aux_cb(&sp, (const float (*)[4])be, cb, 16);
-        g3d_cb_bind(chan_pb(), 2, d3dhw_cb_gpu() + 2u * G3D_CB_MAX, 256, 1, SH_NV50_CB_AUX);
-        g3d_cb_data(chan_pb(), 2, 0, (const u32 *)cb, 64, 64);
+        CopyMemory(aux[IR_AUX_FOGCOLOR], color, 16);
+        CopyMemory(aux[IR_AUX_FOG], param, 16);
+        CopyMemory(aux[IR_AUX_FOGSEL], sel, 16);
+        upload_aux(2, fp, (const float (*)[4])aux, 1);
     }
 }
 
@@ -819,14 +872,23 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
             if (c->ts[i][D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED) k.o.ps1_projected |= 1u << i;
         }
         k.o.ps1_max_value = 8.0f;
+        /* the fog stage D3D runs after a ps 1.x shader (shader.h ps_fog):
+         * the key builder's mode for this state (prepare() sets
+         * ff.vs_is_ff / vs_writes_* before compiling the pixel shader);
+         * its constants go to the aux c-space (ps_constants) */
+        k.o.ps_fog = ff_fog_mode(&c->ff);
+    } else {
+        /* user clip planes with a vertex shader: CLIPDIST k = dp4(oPos,
+         * plane k), the planes in clip space as set (vs_constants) */
+        k.o.vs_clip_mask = c->rs[D3DRS_CLIPPLANEENABLE] & 0xffu;
     }
     p = get_prog(stage, 1, &k, sizeof k, tok, ntok);
     if (!p) *d3dsh_bad(*idx) = 1;       /* logged once by get_prog; its draws are skipped */
     else if (stage && n_compiled != n_ps_seen && n_pslog++ < 48) {  /* compiled just now: the state it was for */
         n_ps_seen = n_compiled;
-        hal_log("3D: pixel shader serial %lu for targets %u %u %u %u, projected %lx; ttff %lx %lx %lx %lx, tci %lx %lx %lx %lx",
+        hal_log("3D: pixel shader serial %lu for targets %u %u %u %u, projected %lx, fog %lu; ttff %lx %lx %lx %lx, tci %lx %lx %lx %lx",
                 serial, k.o.ps1_tex_target[0], k.o.ps1_tex_target[1], k.o.ps1_tex_target[2], k.o.ps1_tex_target[3],
-                k.o.ps1_projected, c->ts[0][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[1][D3DTSS_TEXTURETRANSFORMFLAGS],
+                k.o.ps1_projected, k.o.ps_fog, c->ts[0][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[1][D3DTSS_TEXTURETRANSFORMFLAGS],
                 c->ts[2][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[3][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[0][D3DTSS_TEXCOORDINDEX],
                 c->ts[1][D3DTSS_TEXCOORDINDEX], c->ts[2][D3DTSS_TEXCOORDINDEX], c->ts[3][D3DTSS_TEXCOORDINDEX]);
     }
@@ -861,6 +923,16 @@ again:
     if (call.lay.vreg_mask) {
         if (!(uvp = user_prog(c, 0))) return FALSE;
     }
+    /* what the vertex stage gives the pixel stage's fog (ff_fog_mode, for
+     * the FF pixel key and the epilogue option of an application's pixel
+     * shader): oFog, else oD1.w, else nothing (fully fogged) */
+    c->ff.vs_is_ff = !uvp;
+    c->ff.vs_writes_fog = c->ff.vs_writes_specular = 0;
+    if (uvp)
+        for (i = 0; i < uvp->info.noutput; i++) {
+            if (uvp->info.out[i].sem == IR_SEM_FOG) c->ff.vs_writes_fog = 1;
+            if (uvp->info.out[i].sem == IR_SEM_COLOR && uvp->info.out[i].sem_index == 1) c->ff.vs_writes_specular = 1;
+        }
     if (c->ps_serial && !(ufp = user_prog(c, 1))) return FALSE;
     if (epoch != cache_epoch) {         /* the pixel shader's compile reset the cache */
         if (tries++) return FALSE;
@@ -878,12 +950,7 @@ again:
     else tnl_lights(c);                 /* D4 */
     if (((c->ff.decl & FF_DECL_XYZRHW) != 0) != st.vp_rhw) c->dirty |= D3DDIRTY_VIEWPORT | D3DDIRTY_VSCONST;
     c->ff.draw_points = points;
-    c->ff.vs_is_ff = !uvp;
     c->ff.ps_is_ff = !ufp;
-    c->ff.vs_writes_fog = 0;
-    if (uvp)
-        for (i = 0; i < uvp->info.noutput; i++)
-            if (uvp->info.out[i].sem == IR_SEM_FOG) c->ff.vs_writes_fog = 1;
     ff_build_keys(&c->ff, &vk, &pk, order);
     CopyMemory(c->light_order, order, sizeof order);
     vp = uvp ? uvp : get_prog(0, 0, &vk, sizeof vk, NULL, 0);
@@ -914,6 +981,9 @@ again:
         if (fp->info.sampler_mask & (1u << i)) d3dtex_bind(c, i);
     if (c->dirty & D3DDIRTY_RS) emit_rs(c);
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; }
+    /* the pixel stage's table-fog depth select follows the projection
+     * matrix and the depth range, which only mark the vertex constants */
+    if (c->dirty & D3DDIRTY_VSCONST) c->dirty |= D3DDIRTY_PSCONST;
     if (c->dirty & D3DDIRTY_VSCONST) vs_constants(c, vp, rt);
     if (c->dirty & D3DDIRTY_PSCONST) ps_constants(c, fp);
     c->dirty = 0;
