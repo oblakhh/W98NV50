@@ -65,7 +65,9 @@ The pixel program writes `COLOR0`. It reads `COLOR0`, `COLOR1` (for
 `D3DTA_SPECULAR`, specular add, `FFPS_FOG_SPECALPHA`), `TEXCOORDi` for
 every sampling stage and `FOG0` for fog other than `SPECALPHA`. A
 programmable vertex shader in front of the FF pixel program provides the
-same semantics (oD0, oD1, oTn, oFog).
+same semantics (oD0, oD1, oTn, oFog); table fog behind it (key `fog_pos`)
+reads the fragment position input `POSITION0` (window z, 1 / w; ir/README.md
+section 2) instead of `FOG0`.
 
 ## 3. Constants
 
@@ -105,6 +107,7 @@ the same layout the ps 1.x bump instructions use.
 | 1 | `D3DRS_FOGCOLOR` |
 | 2 | table fog (end, 1/(end-start), density) |
 | 3-10 | `D3DTSS_CONSTANT` per stage |
+| 11 | table-fog depth select behind an application VS (A, B): d = \|(pos.z * A + B) / pos.w\| |
 | `be[2s]`, `be[2s+1]` | `IR_FILE_BUMPENV`: BUMPENVMAT00/01/10/11, (LSCALE, LOFFSET) of stage s |
 
 ## 4. Keys
@@ -146,7 +149,7 @@ Constant-only state never enters a key.
 | `st[i].proj` | `D3DTTFF_PROJECTED` | only for 2D/volume |
 | `st[i].bump` | previous stage BUMPENVMAP(LUMINANCE) | only if this stage samples |
 | `specular_add` | `D3DRS_SPECULARENABLE` | |
-| `fog` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind | table modes (FF VS only; with an application VS: NONE and `FF_UNSUP_TABLE_FOG_VS`, section 8); else FACTOR (FF VS or VS writing oFog) or SPECALPHA |
+| `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 
 ## 5. Formulas
 
@@ -193,7 +196,19 @@ on `d = |E.z|` or `|E.xyz|` (range): LINEAR `(end - d)/(end - start)`
 `|z_clip|` (affine projection) or `|w_clip|` (W: `test_fog`; NVIDIA uses
 the vertex output z, GeForce 8+ take abs), XYZRHW passes screen z or
 `1/rhw`; the pixel program applies the same three formulas. Final
-`rgb = f * rgb + (1 - f) * FOGCOLOR`, after specular add.
+`rgb = f * rgb + (1 - f) * FOGCOLOR`, after specular add. The same stage
+(`fog.c`) runs behind an application pixel shader (`sh_parse_opts.ps_fog`),
+without specular add (W: Wine d3d8 `test_specular_shaders`: vs + ps with
+SPECULARENABLE gives the ps result 0x7f00, not 0xff00; the FF pixel program
+behind a vs does add it: 0x7f3f). With an application vertex shader:
+oFog is the factor as is, whatever FOGVERTEXMODE says; no oFog and no oD1
+is fully fogged; table mode wins and uses the fragment depth (W:
+`fog_with_shader_test`, GeForce 7600GS data). That depth comes from the
+fragment position input: `d = |(pos.z * A + B) / pos.w|`, (A, B) = (1 /
+(zmax - zmin), -zmin / (zmax - zmin)) for an affine projection matrix
+(`z_clip = z_ndc * w`, the vertex output z) and (0, 1) otherwise (`w`);
+D3D picks z or w by the projection matrix even with a vertex shader (Wine
+`stateblock.c` `ortho_fog`).
 
 **Texture coordinates.** Sources: passthru set (its declared components),
 camera-space normal `n`, position `E.xyz`, reflection
@@ -299,21 +314,19 @@ lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
   `IR_SEM_CLIPDIST` k = `dp4(E, c[24 + k])`, E the view-space position;
   the HAL uploads the planes transformed to view space. Not for XYZRHW
   vertices (the key's `clip_planes` is 0 there).
-* **Table fog behind a programmable vertex shader — WRONG OUTPUT unless the
-  HAL acts.** Common in DX8 games (vs_1_1 + FOGTABLEMODE, no pixel
-  shader). The FF pixel program takes the table-fog depth from FOG0, but
-  an application VS writes oFog (a factor) or nothing there. So
-  `ff_build_keys` builds that pixel key **without fog**, and
-  `ff_state_unsupported()` returns `FF_UNSUP_TABLE_FOG_VS`. The HAL must
-  check it per draw, log it once per context, and choose knowingly:
-  unfogged output, or vertex-fog semantics from oFog when the shader
-  writes it (wrong curve for EXP/EXP2). Never use the table key as is.
-  The real fix is a fragment depth/w input semantic in the IR (the NV50
-  FP can interpolate position z/w, backend README section 2) or a
-  vertex-shader epilogue that writes |z| or |w| to FOG0.
-* **Fog after a ps < 3.0 pixel shader**: D3D9 applies fixed-function fog
-  after 1.x/2.0 pixel shaders. Not part of these generators: needs an
-  epilogue appended to D3D-front-end modules (same formulas, FOG0 input).
+* **Table fog behind a programmable vertex shader** (closed 2026-11-07):
+  the pixel key's `fog_pos` takes the depth from the fragment position
+  input (section 5); `FF_UNSUP_TABLE_FOG_VS` is no longer reported.
+  Unverified on the card until `make hw-test` runs the `10_epilogue.txt`
+  fixtures and `test_fog_behind_vs` (the position input is new).
+* **Fog after a ps < 3.0 pixel shader** (closed 2026-11-07): the D3D front
+  end appends the same stage (`fog.c`) with `sh_parse_opts.ps_fog`, its
+  constants in the aux c-space; sm2 is out of scope.
+* **User clip planes with an application vertex shader** (2026-11-07):
+  `sh_parse_opts.vs_clip_mask` appends `CLIPDIST k = dp4(oPos, plane k)`,
+  the planes in clip space as set (Wine `stateblock.c`: untransformed with
+  a vs; `glsl_shader.c`: `dot(gl_Position, clip_planes[k])`); the HAL
+  uploads them to the vertex aux c-space.
 * **Point sprites**: coordinate replacement (`D3DRS_POINTSPRITEENABLE`) is
   left to the hardware's point-coordinate replacement on the TEXCOORD
   interpolants (DESIGN.md "Point sprites"); the pixel key does not see it.

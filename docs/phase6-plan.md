@@ -126,12 +126,21 @@ P0 Compiler side, on Linux, then `make hw-test` (card on vfio-pci, VM off)
   b. ps epilogue option: `sh_parse_opts.ps_fog` {mode, table?} appends the FF
      fog blend (FF.md §5 formulas, FOG0 input as factor or, with the FP
      position input of (c), depth) to a ps_1_x module; `vs_writes_fog` stays
-     the FF-PS path.
+     the FF-PS path. **Done 2026-11-07** (shader/frontend/fog.c, constants
+     in the aux c-space IR_AUX_FOG*, fixtures 10_epilogue.txt; the mode
+     comes from `ff_fog_mode`, shared with the FF pixel key).
   c. Backend: fragment position z/w input (Mesa nv50_fragprog_assign_slots,
      interpolant 0 is position.w already) -> IR_SEM_POSITION input in FP; the
      FF PS table-fog depth source and (b) use it; closes FF_UNSUP_TABLE_FOG_VS.
+     **Done on Linux 2026-11-07** (backend README §2; FF key `fog_pos`,
+     test_ff `test_fog_behind_vs`); **card check pending**: `make hw-test`
+     runs the 10_epilogue fixtures (position z at w = 1; the runner skips
+     1/w != 1) and the FF suite.
   d. vs epilogue for user clip planes: CLIPDIST k = dp4(oPos, plane k) (D3D8:
-     planes are in clip space when a VS is bound; I) — or defer with a log.
+     planes are in clip space when a VS is bound; V: Wine stateblock.c keeps
+     them untransformed with a vs, glsl_shader.c dots them with gl_Position).
+     **Done 2026-11-07** (`sh_parse_opts.vs_clip_mask`, planes in the vertex
+     aux c-space; fixtures 10_epilogue.txt).
   e. Fixtures: the 14 SDK .vsh/.psh as 08_real cases (hand-derived
      expectations), a ps_1_1 + fog epilogue case, a table-fog-behind-VS case,
      a dcl'd vs_1_1 case bound by v#.
@@ -199,6 +208,10 @@ P3 State blocks and lifetime
 
 P4 Fog/depth completion on the card
   - P0c on the HAL: table fog behind a user VS (DX8 games), fog after ps.
+    HAL side done 2026-11-07 (draw.c: `ps_fog` / `vs_clip_mask` in UKEY,
+    fog constants for both program kinds, aux buffers 2 (pixel) and 3
+    (vertex clip planes)); the depth select follows the projection matrix
+    and the depth range as for the FF path.
   - d3d8test fog scenes: FOGTABLEMODE LINEAR with a vs_1_1; FOGVERTEXMODE with
     oFog; fog with ps_1_1 (port of Wine fog_with_shader_test cases).
   Done when: scenes pass; FF.md §8 entries closed.
@@ -236,17 +249,22 @@ P7 Gate: STATUS.md entry, owner sign-off; DESIGN/OPENPOINTS/README updates.
 3. Program cache: 160 PROG entries, 512 KB code per stage, FF keys and shader
    programs sharing; games create hundreds of shaders (UT2003). Settle: count
    in the HAL log; LRU over the code heap if resets show up during play.
-4. Specular add and fog with pixel shaders (semantics). Settle: Wine
-   wined3d (glsl_shader.c shader_glsl_generate_fog / ps epilogue, state.c
-   specular) and the d3d8 visual tests; then d3d8test cases.
+4. Specular add and fog with pixel shaders (semantics). Settled 2026-11-07
+   from Wine (Windows-recorded data): no specular add after a pixel shader
+   (d3d8 test_specular_shaders: vs + ps + SPECULARENABLE = 0x7f00), the FF
+   pixel program behind a vs does add it (0x7f3f); fog after a ps < 3.0 is
+   the FF stage (glsl_shader.c ps epilogue, fog_with_shader_test: oFog is
+   the factor as is, table mode wins with the fragment depth, no oFog =
+   fully fogged). d3d8test cases still to write (P4).
 5. ps 1.x range: 1.1 shaders get [-8,8] when 1.4 is advertised (IR README
    §10, Wine cnd_test); confirmed behaviour of real hardware only through
    Wine's measurements. Accept.
 6. Table-fog depth: fragment position input not translated (backend README
    §2). Settle in P0c with a fixture on the card.
 7. Clip planes with a user VS: plane space (clip space in DX8 when a VS is
-   bound; I) and the VS epilogue. Settle: SDK docs + Wine
-   (wined3d: clip planes with shaders), test ClipMirror-like scene with a VS.
+   bound; V: Wine stateblock.c / glsl_shader.c, 2026-11-07) and the VS
+   epilogue (done, P0d). Still to test: a ClipMirror-like scene with a VS
+   on the card.
 8. Point sprites / point size with a user VS (oPts): MaxPointSize 1 today,
    the runtime emulates for software VP only (I). Settle: PointSprites.exe with
    hardware VP after P1; if needed implement VP point size (vp_psize_slot

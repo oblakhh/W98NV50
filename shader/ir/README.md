@@ -60,7 +60,8 @@ oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
 | `ntemp` | every `IR_FILE_TEMP` index is `< ntemp`; temps may be sparse |
 | `inputs[0..ninput)`, `outputs[0..noutput)` | I/O slot table: semantic (`usage`, `usage_index`), `mask` of components read/written, flags, and the D3D register it came from (diagnostics). **Slot numbers are arbitrary; link by semantic.** |
 | `sampler_target[s]`, `sampler_mask` | texture target per sampler; every texture op on sampler `s` uses exactly `sampler_target[s]` |
-| `bumpenv_mask` | stages whose `IR_FILE_BUMPENV` constants are read |
+| `bumpenv_mask` | stages whose `IR_FILE_BUMPENV` bump-env constants are read |
+| `aux_count` | highest `IR_FILE_BUMPENV` index read + 1 (the aux c-space to bind; 0 = none) |
 | `const_count` | highest absolutely addressed `c#` + 1 (incl. defs) |
 | `const_rel_range` | set by the front end, kept by `ir_compute_usage`: relative `c#` reads stay below it; 0 = 256 (D3D). The backend binds `max(range, const_count)` vec4 for relative modules (FF indexed blending: 2168) |
 | `const_clamp` | > 0: every read of `IR_FILE_CONST` is clamped to `[-const_clamp, const_clamp]` (ps 1.x: 1.0). The HAL clamps on upload; `fdefs` are already clamped. |
@@ -70,8 +71,12 @@ oracle:    sh_interp_run(&module, &io, &diag)          interp/ (Linux only)
 Semantics (`enum ir_semantic`) use the `D3DDECLUSAGE` values 0..13 plus
 `IR_SEM_GENERIC` (a DX8 `vs_1_1` input without `dcl`: `usage_index` is the
 `v#` number and the HAL maps it through the DX8 vertex declaration),
-`IR_SEM_VPOS`, `IR_SEM_VFACE`. Outputs flagged `IR_IOF_SCALAR` (FOG, PSIZE,
-DEPTH) use `.x` only.
+`IR_SEM_VPOS`, `IR_SEM_VFACE`, `IR_SEM_CLIPDIST` (vertex output: user clip
+distance k, scalar). A pixel-program **input** `POSITION0` is the fragment
+position as `gl_FragCoord`: `.xy` window pixels, `.z` window depth (after
+the viewport's depth range), `.w` = 1 / clip w; the fog stage behind a
+vertex shader reads `.z` / `.w` (`frontend/fog.c`). Outputs flagged
+`IR_IOF_SCALAR` (FOG, PSIZE, DEPTH, CLIPDIST) use `.x` only.
 
 What the D3D front end produces:
 
@@ -96,7 +101,7 @@ What the D3D front end produces:
 | `ADDR` | `a0` | int4 | only as `rel` | MOVA only | sm1 uses `.x` |
 | `LOOP` | `aL` | int | only as `rel` | LOOP only | |
 | `PRED` | `p0` | bool4 | IF/CALLNZ/`pred` | SETP only | |
-| `BUMPENV` | `be#` | float4 | yes | no | `be(2s)` = (BUMPENVMAT00, 01, 10, 11) of stage s, `be(2s+1)` = (LSCALE, LOFFSET, 0, 0) |
+| `BUMPENV` | `be#` | float4 | yes | no | driver-side constants, index < `IR_MAX_AUX` (24), never clamped. Pixel: `be(2s)` = (BUMPENVMAT00, 01, 10, 11) of stage s, `be(2s+1)` = (LSCALE, LOFFSET, 0, 0); `be16..18` the fog stage behind a shader (`IR_AUX_FOGCOLOR`, `IR_AUX_FOG`, `IR_AUX_FOGSEL`). Vertex: `be0..7` user clip planes (`IR_AUX_CLIPPLANE`) |
 
 Float sources (`TEMP INPUT CONST IMM BUMPENV`) are allowed in every
 arithmetic, texture and comparison position. The other files only where

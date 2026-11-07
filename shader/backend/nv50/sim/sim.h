@@ -93,7 +93,9 @@ int  nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords);
  * contract): user c-space built with sh_nv50_build_user_cb from consts
  * (nconst entries), aux c-space from bumpenv, vertex attributes packed per
  * VP_ATTR_EN, interpolants laid out per FP_INTERPOLANT_CTRL and the input
- * order, perspective inputs stored as value / W with position.w = 1 / W.
+ * order, perspective inputs stored as value / W with position.w = 1 / W;
+ * a program reading the position (IR_SEM_POSITION input) gets that slot's
+ * inputs[] as window x y z and 1 / w, and W = 1 / its w.
  * inputs / outputs are indexed by IR slot. written[k] = component mask.
  */
 struct nv50_sim_io {

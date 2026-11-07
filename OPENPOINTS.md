@@ -207,12 +207,12 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 - **One colour output only** in the NV50 backend (MRT is phase 7;
   STATUS.md S2).
-- **Table fog behind a programmable vertex shader** gives wrong output
-  unless the HAL acts (`FF_UNSUP_TABLE_FOG_VS`; `shader/frontend/FF.md`
-  §8). Needs a fragment depth/w input semantic or a vertex-shader
-  epilogue. Matters for DX8 games (phase 6).
-- **Fixed-function fog after ps < 3.0 pixel shaders** is not generated
-  (FF.md §8).
+- **Table fog behind a programmable vertex shader** and **fixed-function
+  fog after ps < 3.0 pixel shaders**: generated since 2026-11-07 (FF.md
+  §8: fragment position input, `fog.c`, `sh_parse_opts.ps_fog`); the
+  position input is unverified on the card until the next `make hw-test`
+  (fixtures `10_epilogue.txt`, test_ff `test_fog_behind_vs`), and the
+  card runner only checks it at w = 1 (`shader/tests/gpu/gpu_stage.c`).
 - **D3DRS_WRAP0-7** (cylindrical texture wrapping) is not emulated
   (FF.md §8).
 - **Pre-DX7 behaviour** (DX6 light attenuation, DX5 TEXTUREMAPBLEND) is

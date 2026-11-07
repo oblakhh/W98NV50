@@ -30,7 +30,7 @@ Each program type (vertex, fragment) has 16 c-spaces bound with
 | c-space | `sh_nv50_info` field | Contents |
 | --- | --- | --- |
 | 0 = `SH_NV50_CB_USER` | `cb_user` | float constants: `c#` at byte `16 * #`, components x y z w at +0 +4 +8 +12, IEEE float32 |
-| 1 = `SH_NV50_CB_AUX` | `cb_aux` | pixel programs: bump-env of stage s at vec4 `2s` = (MAT00, MAT01, MAT10, MAT11) and `2s+1` = (LSCALE, LOFFSET, 0, 0); stages in `bumpenv_mask` |
+| 1 = `SH_NV50_CB_AUX` | `cb_aux` | driver-side constants (`IR_FILE_BUMPENV`, `ir.h` layout, `IR_MAX_AUX` = 24 vec4, bind when `aux_count` != 0). Pixel programs: bump-env of stage s at vec4 `2s` = (MAT00, MAT01, MAT10, MAT11) and `2s+1` = (LSCALE, LOFFSET, 0, 0) (stages in `bumpenv_mask`); the fog stage behind an application pixel shader at 16 (FOGCOLOR), 17 (end, 1/(end-start), density), 18 (depth select A, B). Vertex programs: user clip planes 0..7 as the application set them (clip space) for the clip epilogue |
 
 Rules for the user c-space image (reference implementation:
 `sh_nv50_build_user_cb`, used by the tests):
@@ -50,8 +50,10 @@ Rules for the user c-space image (reference implementation:
    read that lands there reads whatever the buffer holds on hardware; the
    simulator and the interpreter return 0.
 
-The bump-env image is not clamped. Immediate values never live in a
-c-space; they are `mov b32 $r, imm` in the code.
+The aux image is not clamped (`sh_nv50_build_aux_cb` copies it as is), which
+is why the fog stage's constants live there and not in the application's
+clamped `c0-c7`. Immediate values never live in a c-space; they are
+`mov b32 $r, imm` in the code.
 
 Fixed-function programs (`shader/frontend/FF.md`, `ffconst.h`) use the
 same two c-spaces with the same rules: their `c[]` layout (matrices,
@@ -94,13 +96,21 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
 
 **Fragment programs** (Mesa `nv50_fragprog_assign_slots`):
 
-- Interpolant 0 is position.w (`FP_INTERPOLANT_CTRL.UMASK_W`); the program
-  computes `w = rcp(interp v[0])` once and reads every non-flat input with
-  `interp $r, v[addr], w` (perspective). Inputs follow in IR slot order,
-  non-flat first, flat (`IR_IOF_FLAT`) last, enabled components packed.
-  `fp_interp` = UMASK | COUNT_NONFLAT | COUNT (OFFSET is filled in by
-  `sh_nv50_link`). Position x/y/z, VPOS and VFACE inputs are not
-  translated yet.
+- The first interpolants are the position components the program reads
+  (an `IR_SEM_POSITION` input: window x, y, window depth z, and w = 1 /
+  clip w, like `gl_FragCoord`), in x y z w order, w always present
+  (`FP_INTERPOLANT_CTRL.UMASK`, `nv50_fragprog_assign_slots`; Mesa's
+  `TargetNV50::parseDriverInfo` places `SV_POSITION` at 0 with `wposMask`).
+  They are read with linear `interp` (Mesa `handleRDSV` `SV_POSITION`);
+  the program computes `w = rcp(interp v[posw])` once and reads every
+  other non-flat input with `interp $r, v[addr], w` (perspective). The
+  linker leaves the position input out of the result map. Inputs follow
+  in IR slot order, non-flat first, flat (`IR_IOF_FLAT`) last, enabled
+  components packed. `fp_interp` = UMASK | COUNT_NONFLAT | COUNT (OFFSET is
+  filled in by `sh_nv50_link`). Position z and w are what the table-fog
+  epilogue uses (`frontend/fog.c`); x, y are laid out but **unverified on
+  the card** (the fixture runner draws at w = 1 and checks z only); VPOS
+  and VFACE inputs are not translated yet.
 - Colour output i is in result registers `$r(4i)..$r(4i+3)` at exit;
   depth follows the colours (`fp_depth_reg`, `$r4` for one colour).
   `fp_result_count` = `FP_RESULT_COUNT`. `fp_control` = `FP_CONTROL`
@@ -327,7 +337,8 @@ asynchronously.
   once per group. The backend emits them directly today, which is only
   correct for quad-uniform bias / LOD; implement the split before
   accepting `texldb` / `texldl`.
-- More than one colour output, VPOS / VFACE inputs, relative input /
+- More than one colour output, VPOS / VFACE inputs (the position input's
+  x, y are there, untested), relative input /
   output addressing (sm3), vertex texture fetch (`texlod` in VPs).
 - The 64-register immediate-form limit does not apply: only long forms
   with 7-bit register fields are used (128 registers).
