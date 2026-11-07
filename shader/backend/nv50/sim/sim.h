@@ -100,7 +100,7 @@ struct nv50_sim_io {
     float inputs[32][4];
     const float (*consts)[4];
     u32 nconst;
-    float bumpenv[16][4];
+    float bumpenv[IR_MAX_AUX][4];    /* the aux c-space image source (IR_FILE_BUMPENV layout) */
     const struct sh_texture *tex[16];
     float w;                     /* clip w of the pixel (default 2) */
     int zero_wins;               /* modes, see struct nv50_sim (the HAL runs D3D with zero_wins = 1) */

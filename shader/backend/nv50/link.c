@@ -250,6 +250,7 @@ int nv50_assign_io(const struct sh_ir_module *m, struct sh_nv50_info *info,
     info->const_rel = (m->flags & IR_MODF_CONST_REL) ? 1u : 0u;
     info->const_clamp = m->const_clamp;
     info->bumpenv_mask = m->bumpenv_mask;
+    info->aux_count = m->aux_count;
     info->sampler_mask = m->sampler_mask;
     for (k = 0; k < 16; k++) info->sampler_target[k] = m->sampler_target[k];
     for (k = 0; k < m->nfdef; k++) if (m->fdefs[k].index + 1 > maxdef) maxdef = m->fdefs[k].index + 1;
@@ -378,5 +379,5 @@ void sh_nv50_build_aux_cb(const struct sh_program *p, const float (*bumpenv)[4],
     u32 i, k;
     (void)p;
     for (i = 0; i < ncb; i++)
-        for (k = 0; k < 4; k++) cb[i][k] = (bumpenv && i < 2 * IR_MAX_STAGES) ? bumpenv[i][k] : 0.0f;
+        for (k = 0; k < 4; k++) cb[i][k] = (bumpenv && i < IR_MAX_AUX) ? bumpenv[i][k] : 0.0f;
 }

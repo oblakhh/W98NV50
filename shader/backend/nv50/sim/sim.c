@@ -772,7 +772,7 @@ int nv50_sim_run_program(const struct sh_program *p, struct nv50_sim_io *io, cha
 {
     struct nv50_sim *s;
     const struct sh_nv50_info *info = &p->nv50;
-    static float ucb[4096][4], acb[16][4];
+    static float ucb[4096][4], acb[IR_MAX_AUX][4];
     u32 k, c, n;
     int r;
     s = (struct nv50_sim *)malloc(sizeof *s);
@@ -796,9 +796,9 @@ int nv50_sim_run_program(const struct sh_program *p, struct nv50_sim_io *io, cha
     sh_nv50_build_user_cb(p, io->consts, io->nconst, ucb, info->user_cb_vec4);
     s->cb[info->cb_user] = &ucb[0][0];
     s->cb_bytes[info->cb_user] = info->user_cb_vec4 * 16;
-    sh_nv50_build_aux_cb(p, (const float (*)[4])io->bumpenv, acb, 16);
+    sh_nv50_build_aux_cb(p, (const float (*)[4])io->bumpenv, acb, IR_MAX_AUX);
     s->cb[info->cb_aux] = &acb[0][0];
-    s->cb_bytes[info->cb_aux] = 16 * 16;
+    s->cb_bytes[info->cb_aux] = IR_MAX_AUX * 16;
     for (k = 0; k < 16; k++) s->tex[k] = io->tex[k];
     s->tex_weight_bits = io->tex_weight_bits;
 

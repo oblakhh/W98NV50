@@ -114,7 +114,7 @@ static void fetch(const struct ctx *c, const struct ir_src *s, float v[4])
         for (k = 0; k < 4; k++) v[k] = c->p0[k] ? 1.0f : 0.0f;
         break;
     case IR_FILE_BUMPENV:
-        if (idx >= 0 && idx < 2 * IR_MAX_STAGES) memcpy(v, c->io->bumpenv[idx], 16);
+        if (idx >= 0 && idx < IR_MAX_AUX) memcpy(v, c->io->bumpenv[idx], 16);
         else v[0] = v[1] = v[2] = v[3] = 0.0f;
         break;
     default:

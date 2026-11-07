@@ -176,7 +176,7 @@ static void test_keys(void)
 struct env {
     float consts[256][4];
     float inputs[IR_MAX_IO][4];
-    float bumpenv[16][4];
+    float bumpenv[IR_MAX_AUX][4];
     struct sh_texture tex[4];
     float texels[4][6 * 4 * 4 * 4];
 };

@@ -161,7 +161,7 @@ static void sim_io(struct nv50_sim_io *sio, const struct sh_interp_io *iio)
 
 static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *iio, float tol, struct gpu_stage_result *r)
 {
-    static float vcb[64][4], fcb[4096][4], acb[16][4];
+    static float vcb[64][4], fcb[4096][4], acb[IR_MAX_AUX][4];
     struct sh_program fp, vp;
     struct sh_nv50_linkage lk;
     struct sh_diag d;
@@ -197,10 +197,10 @@ static void run_pixel(const struct sh_ir_module *m, const struct sh_interp_io *i
                     vp.nv50.user_cb_vec4 > fp.nv50.ninput ? vp.nv50.user_cb_vec4 : fp.nv50.ninput);
     if (gpu_stage_pre_constants) gpu_stage_pre_constants(gpu);
     gpu3d_constants(gpu, 1, SH_NV50_CB_USER, (const float (*)[4])fcb, fp.nv50.user_cb_vec4 ? fp.nv50.user_cb_vec4 : 1);
-    if (fp.nv50.bumpenv_mask) {
+    if (fp.nv50.aux_count) {
         memset(acb, 0, sizeof acb);
-        sh_nv50_build_aux_cb(&fp, (const float (*)[4])iio->bumpenv, acb, 16);
-        gpu3d_constants(gpu, 1, SH_NV50_CB_AUX, (const float (*)[4])acb, 16);
+        sh_nv50_build_aux_cb(&fp, (const float (*)[4])iio->bumpenv, acb, IR_MAX_AUX);
+        gpu3d_constants(gpu, 1, SH_NV50_CB_AUX, (const float (*)[4])acb, IR_MAX_AUX);
     }
     memset(v, 0, sizeof v);
     v[1].a[0][0] = 16;

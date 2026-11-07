@@ -39,7 +39,7 @@ struct tcase {
     u32 nconst;
     struct { char name[16]; float v[4]; } inputs[24];
     u32 ninputs;
-    float bumpenv[16][4];
+    float bumpenv[IR_MAX_AUX][4];
     struct sh_texture tex[MAX_TEX];
     float *texels[MAX_TEX];
     struct expect ex[MAX_EXPECT];

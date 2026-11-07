@@ -302,6 +302,7 @@ void ir_compute_usage(struct sh_ir_module *m)
     for (i = 0; i < m->ninput; i++) m->inputs[i].mask = 0;
     for (i = 0; i < m->noutput; i++) m->outputs[i].mask = 0;
     m->bumpenv_mask = 0;
+    m->aux_count = 0;
     m->const_count = 0;
     m->flags = 0;
     for (i = 0; i < m->nfdef; i++)
@@ -330,6 +331,8 @@ void ir_compute_usage(struct sh_ir_module *m)
                 break;
             case IR_FILE_BUMPENV:
                 if (src->index >= 0 && src->index < 2 * IR_MAX_STAGES) m->bumpenv_mask |= 1u << (src->index / 2);
+                if (src->index >= 0 && src->index < IR_MAX_AUX && (u32)src->index + 1 > m->aux_count)
+                    m->aux_count = (u32)src->index + 1;
                 break;
             default:
                 break;

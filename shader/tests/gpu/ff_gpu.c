@@ -121,7 +121,7 @@ static u32 ch_runs, ch_pass, ch_simdiff, ch_fail, ch_skip;
 static int sim_chain(const struct scene *sc, const struct sh_program *vp, const struct sh_program *fp, const u8 *map,
                      const struct sh_nv50_linkage *lk, const struct sh_interp_io *vin, float got[4], char *err, size_t errlen)
 {
-    static float ucb[4096][4], fcb[4096][4], acb[16][4];
+    static float ucb[4096][4], fcb[4096][4], acb[IR_MAX_AUX][4];
     struct nv50_sim *s = (struct nv50_sim *)calloc(1, sizeof *s), *f = (struct nv50_sim *)calloc(1, sizeof *f);
     u32 k, c, word = 0, attr, off, cnt, j;
     int r = -1;
@@ -159,9 +159,9 @@ static int sim_chain(const struct scene *sc, const struct sh_program *vp, const 
     sh_nv50_build_user_cb(fp, (const float (*)[4])PSC, FFPS_CONST_COUNT, fcb, fp->nv50.user_cb_vec4);
     f->cb[fp->nv50.cb_user] = &fcb[0][0];
     f->cb_bytes[fp->nv50.cb_user] = (fp->nv50.user_cb_vec4 ? fp->nv50.user_cb_vec4 : 1) * 16;
-    sh_nv50_build_aux_cb(fp, (const float (*)[4])BUMPENV, acb, 16);
+    sh_nv50_build_aux_cb(fp, (const float (*)[4])BUMPENV, acb, IR_MAX_AUX);
     f->cb[fp->nv50.cb_aux] = &acb[0][0];
-    f->cb_bytes[fp->nv50.cb_aux] = 16 * 16;
+    f->cb_bytes[fp->nv50.cb_aux] = IR_MAX_AUX * 16;
     for (k = 0; k < 8; k++) f->tex[k] = &sc->texture[k];
     if (nv50_sim_exec(f, fp->code, fp->code_words)) { snprintf(err, errlen, "FP: %.200s", f->err); goto out; }
     for (c = 0; c < 4; c++) memcpy(&got[c], &f->r[c], 4);
@@ -176,7 +176,7 @@ static void card_chain(const char *what, const struct scene *sc, const struct pr
                        const float colour[4], float tol)
 {
     static const float marker[4] = { -12345.0f, -12345.0f, -12345.0f, -12345.0f };
-    static float ucb[4096][4], fcb[4096][4], acb[16][4];
+    static float ucb[4096][4], fcb[4096][4], acb[IR_MAX_AUX][4];
     struct sh_program vp, fp;
     struct sh_nv50_linkage lk;
     struct sh_diag d;
@@ -220,9 +220,9 @@ static void card_chain(const char *what, const struct scene *sc, const struct pr
     if (gpu3d_programs(ffg, &vp, &fp, &lk)) { CHECK(0, "%s: card chain: upload", what); ch_fail++; goto out; }
     gpu3d_constants(ffg, 0, SH_NV50_CB_USER, (const float (*)[4])ucb, vp.nv50.user_cb_vec4 ? vp.nv50.user_cb_vec4 : 1);
     gpu3d_constants(ffg, 1, SH_NV50_CB_USER, (const float (*)[4])fcb, fp.nv50.user_cb_vec4 ? fp.nv50.user_cb_vec4 : 1);
-    if (fp.nv50.bumpenv_mask) {
-        sh_nv50_build_aux_cb(&fp, (const float (*)[4])BUMPENV, acb, 16);
-        gpu3d_constants(ffg, 1, SH_NV50_CB_AUX, (const float (*)[4])acb, 16);
+    if (fp.nv50.aux_count) {
+        sh_nv50_build_aux_cb(&fp, (const float (*)[4])BUMPENV, acb, IR_MAX_AUX);
+        gpu3d_constants(ffg, 1, SH_NV50_CB_AUX, (const float (*)[4])acb, IR_MAX_AUX);
     }
     gpu3d_point_size(ffg, 2.0f);
     gpu3d_draw(ffg, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_POINTS, &v, 1, nattr);

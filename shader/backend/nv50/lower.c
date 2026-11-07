@@ -42,7 +42,7 @@ struct lw {
     s32 in[IR_MAX_IO][4];
     s32 *cmemo;                        /* user c-space, index * 4 + comp */
     u32 ncmemo;
-    s32 bememo[2 * IR_MAX_STAGES * 4];
+    s32 bememo[IR_MAX_AUX * 4];
     u32 immbits[MAX_IMM];
     s32 immv[MAX_IMM];
     u32 nimm;
@@ -304,7 +304,7 @@ static s32 fetch_comp(struct lw *w, const struct ir_src *s, u32 comp)
         }
         return ldc(w, SH_NV50_CB_USER, (u32)s->index * 16 + comp * 4, 0);
     case IR_FILE_BUMPENV:
-        if (s->index < 0 || s->index >= 2 * IR_MAX_STAGES) { fail(w, SH_ERR_IR, "bump-env index"); return 0; }
+        if (s->index < 0 || s->index >= IR_MAX_AUX) { fail(w, SH_ERR_IR, "aux constant index"); return 0; }
         v = w->bememo[s->index * 4 + (s32)comp];
         if (v < 0) {
             v = ldc(w, SH_NV50_CB_AUX, (u32)s->index * 16 + comp * 4, 0);

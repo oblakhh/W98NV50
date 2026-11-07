@@ -41,7 +41,7 @@ struct sh_interp_io {
     s32 iconst[16][4];                 /* i# */
     u32 bconst[16];                    /* b# */
     const struct sh_texture *tex[IR_MAX_SAMPLERS];
-    float bumpenv[2 * IR_MAX_STAGES][4]; /* IR_FILE_BUMPENV layout */
+    float bumpenv[IR_MAX_AUX][4];      /* IR_FILE_BUMPENV layout (bump-env, fog, clip planes) */
     u32 max_steps;                     /* 0 = default (1 << 22) */
 
     /* outputs (initialised by the caller; unwritten components keep their value) */

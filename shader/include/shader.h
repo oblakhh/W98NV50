@@ -85,11 +85,12 @@ int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *op
  * layout contract, the I/O conventions and the linkage rules are in
  * shader/backend/nv50/README.md.
  */
-#define SH_NV50_INFO_VERSION   2       /* 2: vp_clip_* */
+#define SH_NV50_INFO_VERSION   3       /* 2: vp_clip_*; 3: aux_count, fragment position input */
 #define SH_NV50_MAX_IO         32
 #define SH_NV50_SLOT_NONE      0xffu
 #define SH_NV50_CB_USER        0u    /* c-space of the float constants c# (both stages) */
-#define SH_NV50_CB_AUX         1u    /* c-space of the bump-env constants (pixel stage) */
+#define SH_NV50_CB_AUX         1u    /* c-space of the driver-side constants (IR_FILE_BUMPENV: bump-env, fog
+                                      * behind a pixel shader; clip planes behind a vertex shader) */
 
 struct sh_nv50_varying {
     u8 sem, sem_index;         /* enum ir_semantic (shader/ir/ir.h) and index */
@@ -132,6 +133,7 @@ struct sh_nv50_info {
     u32 const_rel;             /* reads c# relatively (bind the full constant range) */
     float const_clamp;         /* > 0: clamp every uploaded c# to [-clamp, clamp] (ps 1.x) */
     u32 bumpenv_mask;          /* stages whose bump-env values the aux c-space must hold */
+    u32 aux_count;             /* vec4 entries of the aux c-space the program reads (0: not bound) */
     u32 sampler_mask;
     u8  sampler_target[16];    /* enum ir_tex_target per sampler */
     u32 ndef;
@@ -204,12 +206,15 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
  * builds the user c-space image for program p from the application's
  * float constants (app[0..napp), missing entries read 0): defs replace
  * application values, then const_clamp applies. cb has room for ncb vec4.
- * The aux image holds bump-env stage s at vec4 2s (MAT00 MAT01 MAT10 MAT11)
- * and 2s+1 (LSCALE LOFFSET 0 0).
+ * The aux image (aux[0..IR_MAX_AUX), the IR_FILE_BUMPENV layout of
+ * shader/ir/ir.h) holds bump-env stage s at vec4 2s (MAT00 MAT01 MAT10
+ * MAT11) and 2s+1 (LSCALE LOFFSET 0 0), the fog values of an epilogue at
+ * IR_AUX_FOG*, and for vertex programs the clip planes at IR_AUX_CLIPPLANE;
+ * bind it when info.aux_count is not 0, at least aux_count vec4.
  */
 void sh_nv50_build_user_cb(const struct sh_program *p, const float (*app)[4], u32 napp,
                            float (*cb)[4], u32 ncb);
-void sh_nv50_build_aux_cb(const struct sh_program *p, const float (*bumpenv)[4],
+void sh_nv50_build_aux_cb(const struct sh_program *p, const float (*aux)[4],
                           float (*cb)[4], u32 ncb);
 
 

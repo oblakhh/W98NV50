@@ -42,12 +42,24 @@ enum ir_file {
     IR_FILE_ADDR,          /* address register a0: integer vec4 (sm1 uses .x only) */
     IR_FILE_LOOP,          /* loop counter aL: integer scalar (sm3), set by LOOP */
     IR_FILE_PRED,          /* predicate p0: boolean vec4 (sm2x/sm3), written by SETP */
-    IR_FILE_BUMPENV,       /* per-stage texture state, read only:
+    IR_FILE_BUMPENV,       /* driver-side constants (the aux c-space, never clamped), read only,
+                            * index < IR_MAX_AUX. Pixel programs:
                             *   index 2*s+0 = (BUMPENVMAT00, BUMPENVMAT01, BUMPENVMAT10, BUMPENVMAT11)
                             *   index 2*s+1 = (BUMPENVLSCALE, BUMPENVLOFFSET, 0, 0)
-                            * for texture stage s (D3DTSS_* of that stage). */
+                            * for texture stage s (D3DTSS_* of that stage), then the fog of the
+                            * epilogue behind an application pixel shader (IR_AUX_FOG*).
+                            * Vertex programs: IR_AUX_CLIPPLANE + k = user clip plane k (clip space). */
     IR_FILE_COUNT
 };
+
+/* IR_FILE_BUMPENV layout beyond the bump-env values (shader.h sh_parse_opts) */
+#define IR_AUX_FOGCOLOR   16   /* pixel: D3DRS_FOGCOLOR as RGBA floats */
+#define IR_AUX_FOG        17   /* pixel: (end, 1 / (end - start), density, 0); start == end: (0, 0, density, 0) */
+#define IR_AUX_FOGSEL     18   /* pixel: (A, B, 0, 0): table-fog depth = |(pos.z * A + B) / pos.w| of the
+                                * fragment position input (A = zsel / (zmax - zmin), B = wsel - zsel *
+                                * zmin / (zmax - zmin); zsel = 1 for an affine projection, else wsel = 1) */
+#define IR_AUX_CLIPPLANE  0    /* vertex: planes 0..7 as the application set them (clip space) */
+#define IR_MAX_AUX        24
 
 /* swizzle selectors */
 #define IR_SWZ_X 0
@@ -338,6 +350,7 @@ struct sh_ir_module {
     u8  sampler_target[IR_MAX_SAMPLERS];   /* enum ir_tex_target; NONE = unused */
     u32 sampler_mask;      /* bit s set if any texture op uses sampler s */
     u32 bumpenv_mask;      /* bit s set if IR_FILE_BUMPENV of stage s is read */
+    u32 aux_count;         /* highest IR_FILE_BUMPENV index read + 1 (0: the aux c-space is not read) */
 
     u32 const_count;       /* highest c# read with absolute addressing + 1 */
     float const_clamp;     /* > 0: every read of IR_FILE_CONST is clamped to
