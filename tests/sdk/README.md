@@ -96,7 +96,9 @@ vertex blending advertised).
 | BumpWaves | right since `D3DPTEXTURECAPS_PROJECTED` (the water was undivided stripes) |
 | EnhancedMesh | draws the mesh; N-patches are not advertised, so no tessellation |
 | Cull | draws; its second (debug) view not judged |
-| DolphinVS, PointSprites, SphereMap, VertexBlend, VertexShader (sw vp), SkinnedMesh (mixed vp) | right through the runtime's vertex processing |
-| BumpSelfShadow, MFCPixelShader, VolumeFog | need pixel shaders: the sample offers the reference rasterizer (phase 6) |
+| PointSprites, SphereMap, VertexBlend, SkinnedMesh (mixed vp) | right through the runtime's vertex processing |
+| BumpSelfShadow, MFCPixelShader | on the HAL since phase 6 (2026-11-07): BumpSelfShadow's Earth bump-mapped, MFCPixelShader's shader 0 (the other five not yet switched to) |
+| VolumeFog | on the HAL since A8R8G8B8 render targets (phase 6, 2026-11-07): fog volume among green pillars, not yet judged against a reference |
+| VertexShader, DolphinVS | hardware vertex processing since phase 6 (2026-11-07), right |
 | VolumeTexture | volume textures not advertised: reference rasterizer |
 | RTPatch | patches not advertised: reference rasterizer |

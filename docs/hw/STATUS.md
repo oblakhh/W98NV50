@@ -1239,6 +1239,38 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-07, **Phase 6: application shaders in the HAL; 3DMark2001 SE
+  runs every test.** Commits 5d01248, 0306e3a. The caps advertise vs 1.1
+  (256 constants) and ps 1.4 (range 8); the HAL compiles the
+  applications' tokens at the draw that uses them (hal32/d3d/shader.c,
+  draw.c user_prog), user VS with fixed-function PS and the reverse
+  included. d3d8test has no shader scenes yet (being written); the caps
+  rest on the compiler's fixtures matching on the card (phase 4 gate).
+  - 3DMark2001 SE, default benchmark, 1024x768x32, D3D hardware T&L,
+    all 17 tests: **6585 3DMarks** (5364 without the shader tests). Every
+    game test 59.6-59.9 fps (vertical blank), Nature 59.9, fill rate
+    2882/3020 MTexels/s, high polygon count 60.6/59.8 MTriangles/s, EMBM
+    59.9, DOT3 60.1, Vertex Shader 60.0 (now on the card; 58.2 through
+    the runtime's software shader), Pixel Shader 59.9, Advanced Pixel
+    Shader (ps 1.4) 59.8, point sprites 10.7 MSprites/s. Frames read
+    with fbdump.py every 12 s (~/win98/evidence/2026-11-07-p6/); not yet
+    watched on the monitor by the owner.
+  - Before it ran: "device does not support bump normal maps". Nature
+    uses a Q8W8V8U8 normal map (512x512, 3 levels) with a ps 1.0
+    texm3x3vspec water shader behind the fixed-function VS (FVF
+    0xA80442: three 4D texture coordinate sets carrying the tangent
+    frame and the eye vector). The DX8 runtime passes Q8W8V8U8 and
+    V16U16 as DDPF_FOURCC with the D3DFORMAT number (63, 64); now
+    offered and sampled SNORM. A system-memory Blt then copied them as
+    DXT blocks (any FOURCC was taken as compressed): the lake showed
+    horizontal block garbage; fixed (hal32/blt.c is_dxt).
+  - Nature's lake: grey ripple streaks with darker bands (reflected
+    tree lines) in the frames; fog behind a pixel shader is not applied
+    yet, so its distance haze is missing (phase6-plan P0b).
+  - DX8.1 SDK: MFCPixelShader, BumpSelfShadow, VertexShader, DolphinVS
+    run on the HAL with hardware vertex processing; VolumeFog too since
+    A8R8G8B8 is a render-target format (it fell back to the reference
+    rasterizer: "Device does not support this Usage/ResType").
 - 2026-11-07, **Phase 5 D7: DX8.1 SDK samples; state blocks, projected
   textures.** All 36 Direct3D samples of the DX8.1 SDK run (table in
   tests/sdk/README.md): 30 on the HAL, the other 6 need features not

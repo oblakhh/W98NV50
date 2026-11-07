@@ -120,8 +120,9 @@ stabilisation and compatibility, then OpenGL (section 6).
     EXECUTE can walk the arena while a recording compacts it. Part of the
     HAL not being serialised across processes (Two processes, below).
   - MULTIPLYTRANSFORM inside a recording is replayed as a multiply on
-    every apply (D3D8 records the product); shader constants are not
-    refreshed by CAPTURE (matters with phase 6's shaders).
+    every apply (D3D8 records the product). Shader constants and the
+    pixel shader handle are refreshed by CAPTURE since phase 6 (d3d8test
+    scene pending).
   - Blocks and declarations of a process that dies without
     ContextDestroy/ContextDestroyAll stay until the table or arena is
     full (its contexts stay in the context table too; same as the buffer
@@ -154,6 +155,17 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
+- **Phase 6 in the HAL (2026-11-07, 5d01248)**: application shaders
+  run (3DMark2001 complete, STATUS.md), but still open: d3d8test shader
+  scenes behind the vs 1.1 / ps 1.4 caps (rule 1; being written), fog
+  behind a pixel shader and table fog behind a vertex shader (section
+  3), user clip planes with a vertex shader (ignored today), point size
+  from a vertex shader (MaxPointSize 1), A8R8G8B8 render-target and
+  Q8W8V8U8/V16U16 scenes in d3d8test, the shader token arena (2 MB,
+  1024 entries) and program cache (160) under a game that creates
+  hundreds of shaders, DX9 applications' shaders (phase6-plan P6), the
+  owner's look at Nature, Pixel Shader, Advanced Pixel Shader and
+  VolumeFog on the monitor.
 - **Caps without a test of their own** (rule 1 covers shader versions,
   texture formats and multisample types; these are the rest, from the
   2026-11-06 review): the legacy texture-blend caps (DECAL, MODULATE,
