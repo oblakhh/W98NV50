@@ -83,11 +83,22 @@ $(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # Phase 5 D7: the DX8 path (DX8 HAL device), results on port 0xE9.
+# Phase 6: its vertex and pixel shader scenes take their tokens from
+# shaders.h, assembled at build time from d3d8test/shaders.asm by the test
+# assembler tools/gen/d3dasm.c built for the host (no d3dx8 on Win98).
+HOSTCC ?= cc
+$(OUT)/d3dasm: ../gen/d3dasm.c ../gen/d3dasm.h ../../shader/frontend/d3dtok.h ../../core/include/nv50core/types.h
+	@mkdir -p $(OUT)
+	$(HOSTCC) -O1 -std=c99 -Wall -Wextra -D_GNU_SOURCE -DNV50_HOST_LINUX=1 -DD3DASM_MAIN \
+	    -I../../core/include -I../../shader ../gen/d3dasm.c -o $@
+$(OUT)/d3d8test/shaders.h: d3d8test/shaders.asm $(OUT)/d3dasm
+	@mkdir -p $(OUT)/d3d8test
+	$(OUT)/d3dasm -h tools/win98/d3d8test/shaders.asm < d3d8test/shaders.asm > $@.tmp && mv $@.tmp $@
 d3d8test: $(OUT)/d3d8test/d3d8test.exe
-$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c
+$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(OUT)/d3d8test/shaders.h
 	@mkdir -p $(OUT)/d3d8test
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    d3d8test/d3d8test.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -I$(OUT)/d3d8test d3d8test/d3d8test.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
@@ -137,7 +148,7 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 	python3 -I ../gen/check_ne.py check $@
 
 clean:
-	rm -f *.exe $(OUT)/hellodll.dll
+	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
 	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/dispprobe
 
 .PHONY: all hellodll hello-test nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test dispprobe clean
