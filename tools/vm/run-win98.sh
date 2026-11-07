@@ -29,6 +29,9 @@
 #                     both Ctrl keys to switch them between host and guest.
 #                     Needs read/write on the two event devices, e.g. once per
 #                     host boot: sudo setfacl -m u:$USER:rw "$VM_KBD" "$VM_MOUSE"
+# VM_SOUND: sb16 (vm.conf default) adds a Sound Blaster 16 (port 220, IRQ 5,
+#   DMA 1/5) and an AdLib OPL2 (388) played through the host's PulseAudio/
+#   PipeWire; Win98 finds them with Add New Hardware (not PnP). none: no sound.
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
 . "$(dirname "$0")/vm.conf"
@@ -56,6 +59,12 @@ case "${VM_INPUT:-tablet}" in
   *) echo "run-win98.sh: VM_INPUT must be tablet, window or evdev" >&2; exit 1 ;;
 esac
 
+case "${VM_SOUND:-none}" in
+  sb16) SOUND="-audiodev pa,id=snd0 -device sb16,audiodev=snd0 -device adlib,audiodev=snd0" ;;
+  none) SOUND="" ;;
+  *) echo "run-win98.sh: VM_SOUND must be sb16 or none" >&2; exit 1 ;;
+esac
+
 COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime
   -drive file=$DISK,if=ide,index=0
   -drive file=$TRANSFER,format=raw,if=ide,index=1
@@ -63,7 +72,7 @@ COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime
   -serial file:$SERIAL -debugcon file:$DEBUGCON -monitor unix:$MON,server,nowait
   -display ${VM_DISPLAY:-none}
   -gdb tcp::1234
-  $INPUT"
+  $INPUT $SOUND"
 
 case "$1" in
   install)
