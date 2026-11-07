@@ -74,22 +74,41 @@ void tnl_multiply_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m)
     tnl_set_transform(c, type, &r);
 }
 
+/* the slot of light `index`, made if need be: a free slot, else one whose
+ * light is off (its data is lost; logged), else none */
+static int light_slot(D3DCTX *c, DWORD index)
+{
+    static DWORD n_evicted;
+    int i, free_ = -1, off = -1;
+    for (i = 0; i < D3D_MAX_LIGHTS; i++) {
+        if (c->light[i].used && c->light[i].index == index) return i;
+        if (!c->light[i].used && free_ < 0) free_ = i;
+        if (c->light[i].used && !c->light[i].on && off < 0) off = i;
+    }
+    if (free_ < 0) {
+        if (off < 0) return -1;
+        if (n_evicted++ < 8) hal_log("ctx %lu: %d light slots used, light %lu takes the slot of %lu (off)", c->id,
+                                     D3D_MAX_LIGHTS, index, c->light[off].index);
+        free_ = off;
+    }
+    ZeroMemory(&c->light[free_], sizeof c->light[free_]);
+    c->light[free_].used = 1;
+    c->light[free_].index = index;
+    return free_;
+}
+
 void tnl_create_light(D3DCTX *c, DWORD index)
 {
-    if (index >= D3D_MAX_LIGHTS) return;
-    if (!c->light[index].used) {
-        ZeroMemory(&c->light[index], sizeof c->light[index]);
-        c->light[index].used = 1;
-    }
+    light_slot(c, index);
 }
 
 void tnl_set_light(D3DCTX *c, DWORD index, DWORD what, const D3DLIGHT7 *l)
 {
-    if (index >= D3D_MAX_LIGHTS) return;
-    c->light[index].used = 1;
-    if (what == D3DHAL_SETLIGHT_ENABLE) c->light[index].on = 1;
-    else if (what == D3DHAL_SETLIGHT_DISABLE) c->light[index].on = 0;
-    else if (what == D3DHAL_SETLIGHT_DATA && l) c->light[index].l = *l;
+    int k = light_slot(c, index);
+    if (k < 0) return;
+    if (what == D3DHAL_SETLIGHT_ENABLE) c->light[k].on = 1;
+    else if (what == D3DHAL_SETLIGHT_DISABLE) c->light[k].on = 0;
+    else if (what == D3DHAL_SETLIGHT_DATA && l) c->light[k].l = *l;
     c->dirty |= D3DDIRTY_VSCONST;
 }
 

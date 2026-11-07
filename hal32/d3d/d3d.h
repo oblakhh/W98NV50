@@ -18,7 +18,11 @@ void d3d_fill_halinfo(DDHALINFO *hi);
 int  d3d_get_driver_info(LPDDHAL_GETDRIVERINFODATA d);     /* 1: answered */
 PFND3DPARSEUNKNOWNCOMMAND d3d_parse_unknown(void);          /* this process's, or NULL */
 
-#define D3D_MAX_LIGHTS 32               /* light indices the HAL keeps; higher ones are ignored */
+/* Lights the HAL keeps per context, in slots keyed by the application's
+ * light index (any DWORD: DX8 programs number them as they like; until
+ * 2026-11-07 indices of 32 and up were dropped and 3DMark2001's high
+ * polygon creatures drew black, its Car Chase high detail too dark) */
+#define D3D_MAX_LIGHTS 128
 
 /* context.c: contexts and DrawPrimitives2 surface handles */
 typedef struct {
@@ -43,7 +47,7 @@ typedef struct {
     D3DMATRIX view, proj, texm[FF_MAX_STAGES];
     D3DMATERIAL7 mat;
     float clipplane[8][4];              /* user clip planes, world space (SETCLIPPLANE) */
-    struct { BYTE used, on; D3DLIGHT7 l; } light[D3D_MAX_LIGHTS];
+    struct { BYTE used, on; DWORD index; D3DLIGHT7 l; } light[D3D_MAX_LIGHTS];
     BYTE light_map[FF_MAX_LIGHTS];      /* enabled light k (key state order) -> light[] index */
     BYTE light_order[FF_MAX_LIGHTS];    /* ff_build_keys: constant slot -> enabled light k */
     /* D7: the DX8 vertex source (stream 0 with an FVF; MaxStreams 1) */

@@ -395,7 +395,7 @@ static BOOL inside(DWORD size, DWORD first, DWORD count, DWORD unit)
 /* each (token, FVF, stride) once: the format and the first vertex, raw
  * (what the runtime's own vertex processing sends, 2026-11-07: 3DMark2001's
  * skinned meshes drew black) */
-static struct { BYTE op; DWORD fvf, stride; } seen8[32];
+static struct { BYTE op; DWORD fvf, stride, ctx; } seen8[96];
 static DWORD n_seen8;
 static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWORD vsize)
 {
@@ -403,11 +403,12 @@ static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWO
     DWORD i, n;
     static const char dig[] = "0123456789abcdef";
     for (i = 0; i < n_seen8; i++)
-        if (seen8[i].op == op && seen8[i].fvf == ctx->fvf8 && seen8[i].stride == stride) return;
+        if (seen8[i].op == op && seen8[i].fvf == ctx->fvf8 && seen8[i].stride == stride && seen8[i].ctx == ctx->id) return;
     if (n_seen8 == sizeof seen8 / sizeof seen8[0]) return;
     seen8[n_seen8].op = (BYTE)op;
     seen8[n_seen8].fvf = ctx->fvf8;
     seen8[n_seen8].stride = stride;
+    seen8[n_seen8].ctx = ctx->id;
     n_seen8++;
     n = stride < 32 ? stride : 32;
     if (!v || vsize < n || IsBadReadPtr(v, n)) n = 0;
@@ -417,8 +418,30 @@ static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWO
         hex[3 * i + 2] = ' ';
     }
     hex[3 * n] = 0;
-    hal_log("DX8 %s: FVF %lx (shader handle %lx), stride %lu, first vertex %s", opname(op), ctx->fvf8, ctx->vs_handle,
-            stride, hex);
+    hal_log("DX8 ctx %lu %s: FVF %lx (shader handle %lx), stride %lu, first vertex %s", ctx->id, opname(op), ctx->fvf8,
+            ctx->vs_handle, stride, hex);
+    if (ctx->rs[D3DRS_LIGHTING] && (ctx->fvf8 & D3DFVF_POSITION_MASK) != D3DFVF_XYZRHW) {
+        /* floats as thousandths (wvsprintf has no %f) */
+#define K(x) ((LONG)((x) * 1000.0f))
+        const D3DMATERIAL7 *m = &ctx->mat;
+        DWORD k;
+        hal_log("  material diffuse %ld %ld %ld %ld ambient %ld %ld %ld emissive %ld %ld %ld; colorvertex %lu "
+                "src diff/spec/amb/emis %lu/%lu/%lu/%lu normalize %lu localviewer %lu vertexblend %lu",
+                K(m->dcvDiffuse.r), K(m->dcvDiffuse.g), K(m->dcvDiffuse.b), K(m->dcvDiffuse.a), K(m->dcvAmbient.r),
+                K(m->dcvAmbient.g), K(m->dcvAmbient.b), K(m->dcvEmissive.r), K(m->dcvEmissive.g), K(m->dcvEmissive.b),
+                ctx->rs[141], ctx->rs[145], ctx->rs[146], ctx->rs[147], ctx->rs[148], ctx->rs[143], ctx->rs[142],
+                ctx->rs[151]);
+        for (k = 0; k < D3D_MAX_LIGHTS; k++) {
+            const D3DLIGHT7 *l = &ctx->light[k].l;
+            if (!ctx->light[k].used || !ctx->light[k].on) continue;
+            hal_log("  light %lu (slot %lu): type %lu diffuse %ld %ld %ld pos %ld %ld %ld dir %ld %ld %ld range %ld att %ld %ld %ld",
+                    ctx->light[k].index, k, (DWORD)l->dltType, K(l->dcvDiffuse.r), K(l->dcvDiffuse.g), K(l->dcvDiffuse.b), K(l->dvPosition.x),
+                    K(l->dvPosition.y), K(l->dvPosition.z), K(l->dvDirection.x), K(l->dvDirection.y),
+                    K(l->dvDirection.z), l->dvRange > 2e6f ? 2000000000L : K(l->dvRange), K(l->dvAttenuation0),
+                    K(l->dvAttenuation1), K(l->dvAttenuation2));
+        }
+#undef K
+    }
     hal_log("  rs: lighting %lu fog %lu/%lu/%lu specular %lu blend %lu %lu/%lu alphatest %lu tfactor %08lx ambient %08lx",
             ctx->rs[D3DRS_LIGHTING], ctx->rs[D3DRS_FOGENABLE], ctx->rs[D3DRS_FOGTABLEMODE], ctx->rs[D3DRS_FOGVERTEXMODE],
             ctx->rs[D3DRS_SPECULARENABLE], ctx->rs[D3DRS_ALPHABLENDENABLE], ctx->rs[D3DRS_SRCBLEND],

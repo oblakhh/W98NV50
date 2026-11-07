@@ -499,6 +499,51 @@ static void scene_tnl(BOOL multiply)
     want_rect((10 + 6) * 2, (35 + 4) * 2, (45 + 6) * 2, (58 + 4) * 2, 0x000000FF);
 }
 
+/* ------------------------------------------------------------ lighting */
+
+static DWORD g_arg;                     /* a scene's parameter (run() takes none) */
+
+/* a quad facing the viewer (normal toward -z), lit by one directional
+ * light shining along +z with diffuse (0.5, 0.75, 1.0), material diffuse
+ * white, ambient black: (128, 191, 255). The light has index 1000 (DX8
+ * programs number lights freely; the HAL once kept only indices below
+ * 32). g_arg 0: the light is switched off again: black. */
+typedef struct { float x, y, z, nx, ny, nz; } NV;
+#define NV_FVF (D3DFVF_XYZ | D3DFVF_NORMAL)
+static void scene_light(void)
+{
+    D3DMATRIX i, p;
+    D3DLIGHT8 l;
+    D3DMATERIAL8 m;
+    NV v[4];
+    int k;
+    ident(&i);
+    ortho(&p);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_VIEW, &i);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_PROJECTION, &p);
+    ZeroMemory(&m, sizeof m);
+    m.Diffuse.r = m.Diffuse.g = m.Diffuse.b = m.Diffuse.a = 1.0f;
+    IDirect3DDevice8_SetMaterial(g_dev, &m);
+    ZeroMemory(&l, sizeof l);
+    l.Type = D3DLIGHT_DIRECTIONAL;
+    l.Diffuse.r = 0.5f; l.Diffuse.g = 0.75f; l.Diffuse.b = 1.0f; l.Diffuse.a = 1.0f;
+    l.Direction.z = 1.0f;
+    IDirect3DDevice8_SetLight(g_dev, 1000, &l);
+    IDirect3DDevice8_LightEnable(g_dev, 1000, TRUE);
+    if (!g_arg) IDirect3DDevice8_LightEnable(g_dev, 1000, FALSE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_LIGHTING, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_AMBIENT, 0);
+    for (k = 0; k < 4; k++) { v[k].z = 0.5f; v[k].nx = v[k].ny = 0; v[k].nz = -1.0f; }
+    v[0].x = 20; v[0].y = 20; v[1].x = 100; v[1].y = 20; v[2].x = 20; v[2].y = 100; v[3].x = 100; v[3].y = 100;
+    IDirect3DDevice8_SetVertexShader(g_dev, NV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(NV));
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice8_LightEnable(g_dev, 1000, FALSE);
+    want_fill(0x00202020);
+    want_rect(20, 20, 100, 100, g_arg ? 0x0080BFFF : 0x00000000);
+}
+
 /* ------------------------------------------------------------ blending */
 
 static DWORD sat(int v) { return v < 0 ? 0 : v > 255 ? 255 : (DWORD)v; }
@@ -846,7 +891,6 @@ static void run(SCENE s, const char *name, int tol)
     compare(name, tol);
 }
 
-static DWORD g_arg;
 static void s_blendop(void) { scene_blendop(g_arg); }
 static void s_colorwrite(void) { scene_colorwrite(g_arg); }
 static void s_tnl(void) { scene_tnl(g_arg != 0); }
@@ -977,6 +1021,10 @@ static void tests(void)
     run(s_three_iup, "DrawIndexedPrimitiveUP, MinIndex 2", 0);
     run(scene_points_lines, "points, lines, a line strip", 0);
     run(scene_depth, "depth test LESS on D16", 0);
+    g_arg = 1;
+    run(scene_light, "a directional light with index 1000", 2);
+    g_arg = 0;
+    run(scene_light, "light 1000 switched off: black", 0);
     run(s_bigindex, "32-bit indices 70000-70003, MinIndex 0, NumVertices 70004", 0);
     check(g_ok, "70004-vertex buffer and its index buffer created");
     g_arg = 0;

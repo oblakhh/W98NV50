@@ -337,6 +337,21 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     return t;
 }
 
+/* a stage whose texture does not resolve samples nothing (the stage
+ * passes CURRENT on): logged once per context and handle (2026-11-07,
+ * looking for 3DMark2001's black objects) */
+static void miss(D3DCTX *c, DWORD stage, const char *why)
+{
+    static struct { DWORD ctx, handle; } seen[64];
+    static DWORD n;
+    DWORD i;
+    for (i = 0; i < n; i++)
+        if (seen[i].ctx == c->id && seen[i].handle == c->tex_handle[stage]) return;
+    if (n < 64) { seen[n].ctx = c->id; seen[n].handle = c->tex_handle[stage]; n++; }
+    else return;
+    hal_log("ctx %lu stage %lu texture handle %lu: %s", c->id, stage, c->tex_handle[stage], why);
+}
+
 static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
 {
     SURFREC *r;
@@ -346,15 +361,19 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
     }
     *lcl = c->tex_lcl[stage];
     if (!*lcl || !(r = surf_of((*lcl)->lpGbl))) {
-        static DWORD nmiss;
-        if (c->tex_handle[stage] && nmiss++ < 16)
-            D3D_LOG("stage %lu texture handle %lu: %s (dd local %08lx)", stage, c->tex_handle[stage],
-                    *lcl ? "not a surface of ours" : "no such handle", (DWORD)c->ddlcl);
+        miss(c, stage, *lcl ? "not a surface of ours" : "no such handle");
         return NULL;
     }
     if (r->tex_slot && r->tex_slot <= MAX_TEX && tex[r->tex_slot - 1].lvl[0] == r) return &tex[r->tex_slot - 1];
-    if (r->tex_slot) return NULL;       /* a lower level of another texture: not on its own (yet) */
-    return create(*lcl, r);
+    if (r->tex_slot) {                  /* a lower level of another texture: not on its own (yet) */
+        miss(c, stage, "a lower level of another texture");
+        return NULL;
+    }
+    {
+        TEX *t = create(*lcl, r);
+        if (!t) miss(c, stage, "create failed (levels or format)");
+        return t;
+    }
 }
 
 /* the stage's texture as the 3D engine samples it (made here): IR_TEX_2D,
