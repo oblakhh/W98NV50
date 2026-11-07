@@ -7,8 +7,12 @@ lives. When an item is closed, record the finding where the item says
 into the section of the phase they belong to.
 
 Phases 0-5 are signed off (phase 5 on 2026-11-07). Before phase 6, in
-the order agreed with the owner: D7 (section 2), then native modesetting
-with scaling and the driver tab (section 6).
+the order set by the owner 2026-11-07 (DESIGN.md "Scope decision"): D7
+(section 2), phase 6 up to the full DX8.1 feature level (vs 1.1, ps
+1.1-1.4; sm 2/3 dropped), then native modesetting with scaling and clone
+mode (VGA and the capture card in parallel), the driver tab (vsync, fan
+mode, an fps limiter at fractions of the refresh rate, scaling),
+stabilisation and compatibility, then OpenGL (section 6).
 
 ## 1. Decisions and actions for the owner
 

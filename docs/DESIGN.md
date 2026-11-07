@@ -370,6 +370,17 @@ _Diagram (see the live design doc). Phases and exit criteria:_
 
 _Native modesetting is a third track on Linux that starts after phase 1 and lands when stable._
 
+**Scope decision by the owner, 2026-11-07:** Direct3D ends at the full
+DirectX 8.1 feature level (fixed function, T&L, vertex shaders 1.1 and
+pixel shaders 1.1-1.4: phase 6). Phase 7 (sm 2.0/3.0) is dropped: real
+DirectX 9 gaming is a Windows XP affair, and no game needs DX9 that does
+not also run on XP. The driver still serves the DX9.0c runtime (DX9
+applications run on the DX8-level device). After phase 6, in this order:
+native modesetting (flat-panel scaling, clone mode so VGA and the capture
+card run in parallel), the driver tab (vsync, fan mode, an fps limiter at
+fractions of the refresh rate, scaling), stabilisation and compatibility,
+then OpenGL (phase 8, now wanted).
+
 The shader compiler runs on Linux, so it can be built in parallel with the Windows 98 2D work; both are needed before Direct3D starts. Native modesetting is a third track: Linux-side display work that can start after phase 1 and is folded in when stable. OpenGL waits until the DirectX 9 goal is met.
 
 ## Implementation directions
