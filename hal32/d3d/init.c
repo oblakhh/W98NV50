@@ -161,8 +161,9 @@ static void caps8(D3DCAPS8 *c)
     ZeroMemory(c, sizeof *c);
     c->DeviceType = D3DDEVTYPE_HAL;
     c->Caps2 = D3DCAPS2_CANRENDERWINDOWED;
-    c->PresentationIntervals = D3DPRESENT_INTERVAL_IMMEDIATE | D3DPRESENT_INTERVAL_ONE;
-    c->DevCaps = h->dwDevCaps;
+    /* not IMMEDIATE: Flip32 waits for the take point whatever the flags */
+    c->PresentationIntervals = D3DPRESENT_INTERVAL_ONE;
+    c->DevCaps = h->dwDevCaps & ~(DWORD)D3DDEVCAPS_FLOATTLVERTEX;     /* a DX7 bit, undefined in DX8 */
     /* COLORWRITEENABLE and BLENDOP: render states the DX7 interface has no
      * caps bit for; d3d8test checks both */
     c->PrimitiveMiscCaps = h->dpcTriCaps.dwMiscCaps | D3DPMISCCAPS_COLORWRITEENABLE | D3DPMISCCAPS_BLENDOP;
@@ -171,7 +172,9 @@ static void caps8(D3DCAPS8 *c)
     c->SrcBlendCaps = h->dpcTriCaps.dwSrcBlendCaps;
     c->DestBlendCaps = h->dpcTriCaps.dwDestBlendCaps;
     c->AlphaCmpCaps = h->dpcTriCaps.dwAlphaCmpCaps;
-    c->ShadeCaps = h->dpcTriCaps.dwShadeCaps;
+    /* DX8 keeps only the Gouraud bits */
+    c->ShadeCaps = h->dpcTriCaps.dwShadeCaps & (D3DPSHADECAPS_COLORGOURAUDRGB | D3DPSHADECAPS_SPECULARGOURAUDRGB |
+                                                D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGGOURAUD);
     /* the DX7 bits keep their values; MIPMAP and CUBEMAP_POW2 are DX8's
      * names for what the DX7 device does (mipmaps, power-of-two cubes) */
     c->TextureCaps = h->dpcTriCaps.dwTextureCaps | D3DPTEXTURECAPS_MIPMAP | D3DPTEXTURECAPS_CUBEMAP_POW2;
@@ -198,8 +201,11 @@ static void caps8(D3DCAPS8 *c)
     c->MaxActiveLights = e.dwMaxActiveLights;
     c->MaxUserClipPlanes = e.wMaxUserClipPlanes;
     c->MaxPointSize = 1.0f;             /* point size and sprites: not tested yet, the runtime emulates */
-    c->MaxPrimitiveCount = 0xFFFFF;
-    c->MaxVertexIndex = 0xFFFFFF;       /* > 0xFFFF: 32-bit indices (d3d8test) */
+    /* a draw copies the vertices it uses into one 4 MB ring segment
+     * (dp2.c DRAW8_MAX_BYTES): 65535 primitives of a list stay below it
+     * for strides up to 21 bytes, bigger ones are refused with a log line */
+    c->MaxPrimitiveCount = 0xFFFF;
+    c->MaxVertexIndex = 0xFFFFF;        /* > 0xFFFF: 32-bit indices (d3d8test draws index 70000) */
     c->MaxStreams = 1;                  /* FVF vertices in stream 0; declarations over streams: not yet */
     c->MaxStreamStride = 256;
 }
@@ -213,9 +219,10 @@ static void caps8(D3DCAPS8 *c)
                      D3DFORMAT_OP_DISPLAYMODE | D3DFORMAT_OP_3DACCELERATION | D3DFORMAT_OP_OFFSCREENPLAIN)
 #define OP_Z        (D3DFORMAT_OP_ZSTENCIL | D3DFORMAT_OP_ZSTENCIL_WITH_ARBITRARY_COLOR_DEPTH)
 static const struct { DWORD fmt, ops; } fmt8[] = {
-    { D3DFMT_X8R8G8B8, OP_TEX | OP_CUBE | OP_TARGET },
-    { D3DFMT_A8R8G8B8, OP_TEX | OP_CUBE | D3DFORMAT_OP_SAME_FORMAT_UP_TO_ALPHA_RENDERTARGET | D3DFORMAT_OP_OFFSCREENPLAIN },
-    { D3DFMT_R5G6B5, OP_TEX | OP_CUBE | OP_TARGET },
+    /* cube maps: A8R8G8B8 is the one d3dtest's cube scene uses */
+    { D3DFMT_X8R8G8B8, OP_TEX | OP_TARGET },
+    { D3DFMT_A8R8G8B8, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN },
+    { D3DFMT_R5G6B5, OP_TEX | OP_TARGET },
     { D3DFMT_A1R5G5B5, OP_TEX | D3DFORMAT_OP_OFFSCREENPLAIN },
     { D3DFMT_A4R4G4B4, OP_TEX | D3DFORMAT_OP_OFFSCREENPLAIN },
     { D3DFMT_DXT1, OP_TEX },
@@ -247,9 +254,13 @@ static void driver_info2(LPDDHAL_GETDRIVERINFODATA d)
         n = sizeof(DD_DXVERSION);
         break;
     case D3DGDI2_TYPE_GETD3DCAPS8: {
+        /* the size wanted is the request's own dwExpectedSize (the DDK's
+         * rule; the outer one equals it on the 9x runtime, 212, while NT
+         * passes the stereo-mode size there) */
         D3DCAPS8 c;
+        DWORD want = q->dwExpectedSize ? q->dwExpectedSize : d->dwExpectedSize;
         caps8(&c);
-        n = d->dwExpectedSize < sizeof c ? d->dwExpectedSize : sizeof c;
+        n = want < sizeof c ? want : sizeof c;
         CopyMemory(d->lpvData, &c, n);
         break;
     }

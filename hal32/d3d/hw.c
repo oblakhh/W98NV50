@@ -105,6 +105,20 @@ DWORD d3dhw_code_cpu(void) { return hw.cpu[0]; }
 DWORD d3dhw_txc_cpu(void) { return hw.cpu[3]; }
 u64   d3dhw_cb_gpu(void) { return hw.gpu[4]; }
 
+/* A segment about to be written from its start: wait for the fence of
+ * its last use. If that use is in the batch not yet fenced (one
+ * DrawPrimitives2 call's DX8 draws can go round the whole ring, each
+ * copying its own range), submit and fence the batch first, or the CPU
+ * overwrites vertices the GPU has not fetched (2026-11-07 review). */
+static void seg_take(DWORD seg)
+{
+    if (hw.ring_used & (1u << seg)) {
+        DWORD seq = chan_submit();
+        if (seq) d3dhw_ring_fence(seq);
+    }
+    chan_wait(hw.ring_seq[seg]);
+}
+
 /* n bytes of the vertex ring for the CPU to fill; *gpu gets their GPU
  * address. Segments are reused once the fence of their last use passed. */
 BYTE *d3dhw_ring(DWORD n, u64 *gpu)
@@ -116,9 +130,9 @@ BYTE *d3dhw_ring(DWORD n, u64 *gpu)
         nseg = (seg + 1) % RING_SEGS;   /* the next segment, from its start */
         pos = nseg * seg_size;
         seg = nseg;
-        chan_wait(hw.ring_seq[seg]);
+        seg_take(seg);
     } else if (pos % seg_size == 0) {
-        chan_wait(hw.ring_seq[seg]);
+        seg_take(seg);
     }
     hw.ring_pos = pos + n;
     hw.ring_used |= 1u << seg;

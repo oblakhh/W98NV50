@@ -91,9 +91,17 @@ static const BYTE *walk_var(const BYTE *p, const BYTE *end, DWORD n, DWORD hdr, 
         DWORD extra;
         if (p + hdr > end) return p + hdr;      /* overruns: the caller reports it */
         switch (kind) {
-        case 0: extra = ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwDeclSize +
-                        ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwCodeSize; break;
-        case 1: extra = ((const D3DHAL_DP2SETVERTEXSHADERCONST *)p)->dwCount * 16; break;
+        case 0: {
+            DWORD a = ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwDeclSize,
+                  b = ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwCodeSize;
+            if (a > 0x10000000ul || b > 0x10000000ul) return end + 1;   /* nonsense: no wrap into range */
+            extra = a + b;
+            break;
+        }
+        case 1:
+            if (((const D3DHAL_DP2SETVERTEXSHADERCONST *)p)->dwCount > 0x0FFFFFFFul) return end + 1;
+            extra = ((const D3DHAL_DP2SETVERTEXSHADERCONST *)p)->dwCount * 16;
+            break;
         case 2: extra = ((const D3DHAL_DP2CREATEPIXELSHADER *)p)->dwCodeSize; break;
         default: {                          /* patches: segment floats and info by flags */
             DWORD f = ((const D3DHAL_DP2DRAWRECTPATCH *)p)->Flags;
@@ -360,6 +368,23 @@ static void bad8(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
     if (n_bad8++ < 16) hal_log("DP2 ctx %lu: DX8 draw skipped: %s (%lu, %lu)", ctx->id, what, a, b);
 }
 
+/* The most bytes of vertices one draw may copy: a ring segment (4 MB,
+ * hw.c). Bigger draws are refused with a log line. */
+#define DRAW8_MAX_BYTES (4ul << 20)
+
+/* the smallest and largest of n indices of istride bytes */
+static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD *hi)
+{
+    DWORD i, a = 0xFFFFFFFFul, b = 0;
+    for (i = 0; i < n; i++) {
+        DWORD v = istride == 4 ? ((const DWORD *)ib)[i] : ((const WORD *)ib)[i];
+        if (v < a) a = v;
+        if (v > b) b = v;
+    }
+    *lo = n ? a : 0;
+    *hi = n ? b : 0;
+}
+
 /* first + count elements of `unit` bytes inside size bytes? */
 static BOOL inside(DWORD size, DWORD first, DWORD count, DWORD unit)
 {
@@ -367,11 +392,50 @@ static BOOL inside(DWORD size, DWORD first, DWORD count, DWORD unit)
 }
 
 /* one DX8 draw token record: the stream 0 range and the indices */
+/* each (token, FVF, stride) once: the format and the first vertex, raw
+ * (what the runtime's own vertex processing sends, 2026-11-07: 3DMark2001's
+ * skinned meshes drew black) */
+static struct { BYTE op; DWORD fvf, stride; } seen8[32];
+static DWORD n_seen8;
+static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWORD vsize)
+{
+    char hex[3 * 32 + 1];
+    DWORD i, n;
+    static const char dig[] = "0123456789abcdef";
+    for (i = 0; i < n_seen8; i++)
+        if (seen8[i].op == op && seen8[i].fvf == ctx->fvf8 && seen8[i].stride == stride) return;
+    if (n_seen8 == sizeof seen8 / sizeof seen8[0]) return;
+    seen8[n_seen8].op = (BYTE)op;
+    seen8[n_seen8].fvf = ctx->fvf8;
+    seen8[n_seen8].stride = stride;
+    n_seen8++;
+    n = stride < 32 ? stride : 32;
+    if (!v || vsize < n || IsBadReadPtr(v, n)) n = 0;
+    for (i = 0; i < n; i++) {
+        hex[3 * i] = dig[v[i] >> 4];
+        hex[3 * i + 1] = dig[v[i] & 15];
+        hex[3 * i + 2] = ' ';
+    }
+    hex[3 * n] = 0;
+    hal_log("DX8 %s: FVF %lx (shader handle %lx), stride %lu, first vertex %s", opname(op), ctx->fvf8, ctx->vs_handle,
+            stride, hex);
+    hal_log("  rs: lighting %lu fog %lu/%lu/%lu specular %lu blend %lu %lu/%lu alphatest %lu tfactor %08lx ambient %08lx",
+            ctx->rs[D3DRS_LIGHTING], ctx->rs[D3DRS_FOGENABLE], ctx->rs[D3DRS_FOGTABLEMODE], ctx->rs[D3DRS_FOGVERTEXMODE],
+            ctx->rs[D3DRS_SPECULARENABLE], ctx->rs[D3DRS_ALPHABLENDENABLE], ctx->rs[D3DRS_SRCBLEND],
+            ctx->rs[D3DRS_DESTBLEND], ctx->rs[D3DRS_ALPHATESTENABLE], ctx->rs[D3DRS_TEXTUREFACTOR], ctx->rs[D3DRS_AMBIENT]);
+    for (i = 0; i < 3; i++)
+        hal_log("  stage %lu: tex %lu, color %lu(%lx,%lx) alpha %lu(%lx,%lx) tci %lx ttff %lx result %lx", i,
+                ctx->tex_handle[i], ctx->ts[i][D3DTSS_COLOROP], ctx->ts[i][D3DTSS_COLORARG1], ctx->ts[i][D3DTSS_COLORARG2],
+                ctx->ts[i][D3DTSS_ALPHAOP], ctx->ts[i][D3DTSS_ALPHAARG1], ctx->ts[i][D3DTSS_ALPHAARG2],
+                ctx->ts[i][D3DTSS_TEXCOORDINDEX], ctx->ts[i][D3DTSS_TEXTURETRANSFORMFLAGS], ctx->ts[i][28]);
+}
+
 static DWORD n_trace8;                  /* the first DX8 draws, step by step */
 static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
 {
     DWORD vsize = 0, isize = 0, stride = ctx->s0_stride;
     const BYTE *vb = stream0(ctx, &vsize), *ib;
+    first_format(ctx, op, vb, stride, vsize);
     if (n_trace8 < 12)
         hal_log("DX8 draw %lu: %s, stream 0 handle %lu%s stride %lu at %08lx (%lu bytes), FVF %lx, rec %08lx %08lx %08lx",
                 n_trace8, opname(op), ctx->s0_handle, ctx->s0_um ? " (user memory)" : "", stride, (DWORD)vb, vsize,
@@ -384,6 +448,7 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
         const D3DHAL_DP2DRAWPRIMITIVE *d = (const D3DHAL_DP2DRAWPRIMITIVE *)rec;
         DWORD nv = verts_for(d->primType, d->PrimitiveCount);
         if (!inside(vsize, d->VStart, nv, stride)) { bad8(ctx, "vertices past the buffer", d->VStart, nv); return; }
+        if ((u64)nv * stride > DRAW8_MAX_BYTES) { bad8(ctx, "draw larger than a ring segment", nv, stride); return; }
         d3d_draw8(ctx, d->primType, d->PrimitiveCount, vb + d->VStart * stride, stride, nv, NULL, 0, 0);
         break;
     }
@@ -394,14 +459,16 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
             bad8(ctx, "vertices past the buffer", d->FirstVertexOffset, nv);
             return;
         }
+        if ((u64)nv * stride > DRAW8_MAX_BYTES) { bad8(ctx, "draw larger than a ring segment", nv, stride); return; }
         d3d_draw8(ctx, d->primType, d->PrimitiveCount, vb + d->FirstVertexOffset, stride, nv, NULL, 0, 0);
         break;
     }
     case D3DDP2OP_CLIPPEDTRIANGLEFAN: {
         const D3DHAL_CLIPPEDTRIANGLEFAN *d = (const D3DHAL_CLIPPEDTRIANGLEFAN *)rec;
         DWORD nv = d->PrimitiveCount + 2;
-        if (vsize != 0xFFFFFFFFul && (u64)d->FirstVertexOffset + (u64)nv * stride > vsize) {
-            bad8(ctx, "fan past the buffer", d->FirstVertexOffset, nv);
+        if ((vsize != 0xFFFFFFFFul && (u64)d->FirstVertexOffset + (u64)nv * stride > vsize) ||
+            (u64)nv * stride > DRAW8_MAX_BYTES) {
+            bad8(ctx, "fan past the buffer or a ring segment", d->FirstVertexOffset, nv);
             return;
         }
         d3d_draw8(ctx, D3DPT_TRIANGLEFAN, d->PrimitiveCount, vb + d->FirstVertexOffset, stride, nv, NULL, 0, 0);
@@ -409,29 +476,40 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
     }
     case D3DDP2OP_DRAWINDEXEDPRIMITIVE:
     case D3DDP2OP_DRAWINDEXEDPRIMITIVE2: {
-        DWORD pt, nprims, minidx, nverts, istride = ctx->ib_stride, ni;
-        LONG vbase;                     /* bytes from the stream start to vertex MinIndex */
+        /* The vertices copied are those the indices use, [lo, hi] from the
+         * base, not MinIndex/NumVertices: applications pass loose ranges,
+         * and a vertex outside the copy reads as (0, 0, 0, 0), w = 0, a
+         * spike across the screen (3DMark2000's monks, STATUS.md
+         * 2026-11-03; 2026-11-07 review) */
+        DWORD pt, nprims, istride = ctx->ib_stride, ni, lo, hi;
+        __int64 base;                   /* bytes from the stream start to index 0 */
         DWORD ioff;                     /* bytes from the index buffer start */
         if (op == D3DDP2OP_DRAWINDEXEDPRIMITIVE) {
             const D3DHAL_DP2DRAWINDEXEDPRIMITIVE *d = (const D3DHAL_DP2DRAWINDEXEDPRIMITIVE *)rec;
-            pt = d->primType; nprims = d->PrimitiveCount; minidx = d->MinIndex; nverts = d->NumVertices;
-            vbase = (d->BaseVertexIndex + (LONG)d->MinIndex) * (LONG)stride;
+            pt = d->primType; nprims = d->PrimitiveCount;
+            base = (__int64)d->BaseVertexIndex * stride;
             ioff = d->StartIndex * istride;
         } else {
             const D3DHAL_DP2DRAWINDEXEDPRIMITIVE2 *d = (const D3DHAL_DP2DRAWINDEXEDPRIMITIVE2 *)rec;
-            pt = d->primType; nprims = d->PrimitiveCount; minidx = d->MinIndex; nverts = d->NumVertices;
-            vbase = d->BaseVertexOffset + (LONG)(d->MinIndex * stride);
+            pt = d->primType; nprims = d->PrimitiveCount;
+            base = d->BaseVertexOffset;
             ioff = d->StartIndexOffset;
         }
         ib = buffer_of(ctx, ctx->ib_handle, &isize);
         ni = verts_for(pt, nprims);
         if (!ib || (istride != 2 && istride != 4)) { bad8(ctx, "no index buffer", ctx->ib_handle, istride); return; }
         if ((u64)ioff + (u64)ni * istride > isize) { bad8(ctx, "indices past the buffer", ioff, ni); return; }
-        if (vbase < 0 || (vsize != 0xFFFFFFFFul && (u64)vbase + (u64)nverts * stride > vsize)) {
-            bad8(ctx, "vertices past the buffer", (DWORD)vbase, nverts);
+        index_range(ib + ioff, istride, ni, &lo, &hi);
+        base += (__int64)lo * stride;
+        if (!ni || base < 0 || (vsize != 0xFFFFFFFFul && base + ((__int64)hi - lo + 1) * stride > (__int64)vsize)) {
+            bad8(ctx, "vertices past the buffer", (DWORD)base, hi - lo + 1);
             return;
         }
-        d3d_draw8(ctx, pt, nprims, vb + vbase, stride, nverts, ib + ioff, istride, minidx);
+        if (((u64)hi - lo + 1) * stride > DRAW8_MAX_BYTES) {
+            bad8(ctx, "draw larger than a ring segment", hi - lo + 1, stride);
+            return;
+        }
+        d3d_draw8(ctx, pt, nprims, vb + (DWORD)base, stride, hi - lo + 1, ib + ioff, istride, lo);
         break;
     }
     }
@@ -522,6 +600,7 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
             note8(ctx, "SETPIXELSHADER with a shader (none advertised)", ((const D3DHAL_DP2PIXELSHADER *)p)[n - 1].dwHandle, 0);
         break;
     case D3DDP2OP_CREATEVERTEXSHADER:
+        if (!n) break;
         note8(ctx, "CREATEVERTEXSHADER (handle, decl bytes)", ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwHandle,
               ((const D3DHAL_DP2CREATEVERTEXSHADER *)p)->dwDeclSize);
         break;

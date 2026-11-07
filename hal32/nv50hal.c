@@ -59,7 +59,10 @@ static void e9(const char *s)
 
 void hal_log(const char *fmt, ...)
 {
-    char buf[256];
+    /* wvsprintf writes up to 1024 characters and takes no size: a 256-byte
+     * buffer let a long log line overwrite the stack (2026-11-07: a vertex
+     * dump of 280 characters hung Windows in 3DMark2001's fill-rate test) */
+    char buf[1025];
     va_list ap;
     va_start(ap, fmt);
     wvsprintfA(buf, fmt, ap);

@@ -111,8 +111,12 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     ctxs[i].ddlcl = dxif >= 3 ? d->lpDDLcl : NULL;
     ctxs[i].rt_handle = rt && rt->lpSurfMore ? rt->lpSurfMore->dwSurfaceHandle : 0;
     ctxs[i].z_handle = z && z->lpSurfMore ? z->lpSurfMore->dwSurfaceHandle : 0;
-    ctxs[i].rt = rt;
-    ctxs[i].z = z;
+    /* the DX8 runtime's locals may not outlive the call: the handle
+     * table's copy where there is one (2026-11-07 review) */
+    ctxs[i].rt = ctxs[i].rt_handle && ctxs[i].ddlcl && d3d_surface(ctxs[i].ddlcl, ctxs[i].rt_handle)
+                     ? d3d_surface(ctxs[i].ddlcl, ctxs[i].rt_handle) : rt;
+    ctxs[i].z = ctxs[i].z_handle && ctxs[i].ddlcl && d3d_surface(ctxs[i].ddlcl, ctxs[i].z_handle)
+                    ? d3d_surface(ctxs[i].ddlcl, ctxs[i].z_handle) : z;
     d3d_ctx_init(&ctxs[i]);
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
             (DWORD)ctxs[i].ddlcl);
@@ -196,6 +200,19 @@ static void clear_entry(DWORD i)
 {
     SURFCOPY *c = handles[i].copy;
     DWORD j, k;
+    if (c && handles[i].root) {
+        /* a level, face or attached surface: its parent's copy must not
+         * link to it any more (texture.c walks those lists; 2026-11-07
+         * review). The parent is one of the same family. */
+        for (j = 0; j < MAX_HANDLES; j++) {
+            SURFCOPY *p = handles[j].copy;
+            if (!p || j == i || handles[j].ddlcl != handles[i].ddlcl ||
+                (handles[j].handle != handles[i].root && handles[j].root != handles[i].root))
+                continue;
+            for (k = 0; k < MAX_ATTACH; k++)
+                if (p->att[k].lpAttached == &c->lcl) p->att[k].lpAttached = NULL;
+        }
+    }
     if (c) {
         for (j = 0; j < MAX_CTX; j++) {
             if (ctxs[j].rt == &c->lcl) ctxs[j].rt = NULL;
@@ -346,13 +363,26 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
         vid = surf_of(s->lpGbl) ? (DWORD)s->lpGbl->dwReserved1 : surf_index_at((DWORD)s->lpGbl->fpVidMem);
     if (!(s->ddsCaps.dwCaps & DDSCAPS_FLIP) &&
         (c = (SURFCOPY *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *c)) != NULL) {
-        c->lcl = *s;
-        c->gbl = *s->lpGbl;
-        if (s->lpSurfMore) c->more = *s->lpSurfMore;
+        /* field by field, only what the HAL reads: the DX8 runtime's
+         * structures are shorter than DirectDraw's own, and copying them
+         * whole read past their end; where that was a page end in the
+         * shared arena, Windows hung in a page-fault loop (2026-11-07,
+         * CR2 0x90cb5000 during 3DMark2001's fill-rate test) */
+        c->lcl.ddsCaps = s->ddsCaps;
+        c->lcl.dwFlags = s->dwFlags;
+        c->gbl.fpVidMem = s->lpGbl->fpVidMem;
+        c->gbl.lPitch = s->lpGbl->lPitch;         /* dwLinearSize for buffers: the same DWORD */
+        c->gbl.wWidth = s->lpGbl->wWidth;
+        c->gbl.wHeight = s->lpGbl->wHeight;
+        if (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) c->gbl.ddpfSurface = s->lpGbl->ddpfSurface;
+        if (s->lpSurfMore) {
+            c->more.dwSize = sizeof c->more;
+            c->more.dwMipMapCount = s->lpSurfMore->dwMipMapCount;
+            c->more.ddsCapsEx = s->lpSurfMore->ddsCapsEx;
+            c->more.dwSurfaceHandle = s->lpSurfMore->dwSurfaceHandle;
+        }
         c->lcl.lpGbl = &c->gbl;
         c->lcl.lpSurfMore = s->lpSurfMore ? &c->more : NULL;
-        c->lcl.lpAttachList = NULL;
-        c->lcl.lpAttachListFrom = NULL;
         if (vid) c->gbl.dwReserved1 = vid;
         c->pid = GetCurrentProcessId();
     }
@@ -382,6 +412,13 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
             }
         }
     if (c && n) c->lcl.lpAttachList = &c->att[0];
+    /* contexts drawing into this handle follow the new copy (clear_entry
+     * took them off the old one; only SETRENDERTARGET sets them again) */
+    for (i = 0; i < MAX_CTX; i++) {
+        if (!ctxs[i].id || ctxs[i].ddlcl != ddlcl) continue;
+        if (ctxs[i].rt_handle == h && (!ctxs[i].rt || ctxs[i].rt == s)) ctxs[i].rt = handles[freei].lcl;
+        if (ctxs[i].z_handle == h && (!ctxs[i].z || ctxs[i].z == s)) ctxs[i].z = handles[freei].lcl;
+    }
     return handles[freei].lcl;
 }
 

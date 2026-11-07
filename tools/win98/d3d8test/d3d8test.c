@@ -346,15 +346,85 @@ static void scene_points_lines(void)
     TLV p[4], l[4];
     p[0] = tv(10.1f, 10.17f, 0x00FF0000); p[1] = tv(20.1f, 10.17f, 0x0000FF00);
     p[2] = tv(30.1f, 12.17f, 0x000000FF); p[3] = tv(40.1f, 14.17f, 0x00FFFF00);
-    l[0] = tv(10.0f, 40.5f, 0x00FF00FF); l[1] = tv(60.0f, 40.5f, 0x00FF00FF);
-    l[2] = tv(10.0f, 50.5f, 0x0000FFFF); l[3] = tv(90.0f, 50.5f, 0x0000FFFF);
+    TLV s[3];
+    /* on the row's pixel centres (D3D: integer coordinates) */
+    l[0] = tv(10.0f, 40.0f, 0x00FF00FF); l[1] = tv(60.0f, 40.0f, 0x00FF00FF);
+    l[2] = tv(10.0f, 50.0f, 0x0000FFFF); l[3] = tv(90.0f, 50.0f, 0x0000FFFF);
+    s[0] = tv(10.0f, 60.0f, 0x00FFFFFF); s[1] = tv(40.0f, 60.0f, 0x00FFFFFF); s[2] = tv(70.0f, 60.0f, 0x00FFFFFF);
     IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
     IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 4, p, sizeof(TLV));
     IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_LINELIST, 2, l, sizeof(TLV));
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_LINESTRIP, 2, s, sizeof(TLV));
     want_fill(0x00202020);
     want[10][10] = 0x00FF0000; want[10][20] = 0x0000FF00; want[12][30] = 0x000000FF; want[14][40] = 0x00FFFF00;
     want_rect(10, 40, 60, 41, 0x00FF00FF);
     want_rect(10, 50, 90, 51, 0x0000FFFF);
+    want_rect(10, 60, 70, 61, 0x00FFFFFF);
+}
+
+/* the depth test on the D16 buffer: far red, near blue over its right
+ * half, then green between them over both: green shows over red only */
+static void scene_depth(void)
+{
+    TLV v[6];
+    int k;
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZWRITEENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZFUNC, D3DCMP_LESS);
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    rect_list(v, 10, 10, 110, 110, 0x00FF0000);
+    for (k = 0; k < 6; k++) v[k].z = 0.8f;
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+    rect_list(v, 60, 10, 110, 110, 0x000000FF);
+    for (k = 0; k < 6; k++) v[k].z = 0.2f;
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+    rect_list(v, 30, 40, 90, 80, 0x0000FF00);
+    for (k = 0; k < 6; k++) v[k].z = 0.5f;
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZENABLE, FALSE);
+    want_fill(0x00202020);
+    want_rect(10, 10, 60, 110, 0x00FF0000);
+    want_rect(60, 10, 110, 110, 0x000000FF);
+    want_rect(30, 40, 60, 80, 0x0000FF00);
+}
+
+/* 32-bit indices above 0xFFFF, with the loose range applications pass
+ * (MinIndex 0, NumVertices the whole buffer): R1 from vertices 70000+ */
+static BOOL scene_bigindex(void)
+{
+    enum { NV = 70004 };
+    static const DWORD idx[6] = { 70000, 70001, 70002, 70001, 70003, 70002 };
+    IDirect3DVertexBuffer8 *vb = NULL;
+    IDirect3DIndexBuffer8 *ib;
+    TLV *p, s[4];
+    int i;
+    if (FAILED(IDirect3DDevice8_CreateVertexBuffer(g_dev, NV * sizeof(TLV), D3DUSAGE_WRITEONLY, TLV_FVF, D3DPOOL_DEFAULT,
+                                                   &vb)))
+        return FALSE;
+    if (FAILED(IDirect3DVertexBuffer8_Lock(vb, 0, 0, (BYTE **)&p, 0))) {
+        IDirect3DVertexBuffer8_Release(vb);
+        return FALSE;
+    }
+    for (i = 0; i < NV; i++) p[i] = tv(0, 0, 0x00FFFFFF);
+    rect_strip(s, R1);
+    for (i = 0; i < 4; i++) p[70000 + i] = s[i];
+    IDirect3DVertexBuffer8_Unlock(vb);
+    ib = make_ib(idx, sizeof idx, D3DFMT_INDEX32);
+    if (!ib) {
+        IDirect3DVertexBuffer8_Release(vb);
+        return FALSE;
+    }
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    IDirect3DDevice8_SetStreamSource(g_dev, 0, vb, sizeof(TLV));
+    IDirect3DDevice8_SetIndices(g_dev, ib, 0);
+    IDirect3DDevice8_DrawIndexedPrimitive(g_dev, D3DPT_TRIANGLELIST, 0, NV, 0, 2);
+    IDirect3DDevice8_SetStreamSource(g_dev, 0, NULL, 0);
+    IDirect3DDevice8_SetIndices(g_dev, NULL, 0);
+    IDirect3DVertexBuffer8_Release(vb);
+    IDirect3DIndexBuffer8_Release(ib);
+    want_fill(0x00202020);
+    want_rect(R1);
+    return TRUE;
 }
 
 /* untransformed vertices: an orthographic projection that maps x, y in
@@ -383,23 +453,29 @@ static LV lv(float x, float y, DWORD c)
     return v;
 }
 
-/* world moves the rectangles by (+6, +4); multiply: built as identity
- * world, then MultiplyTransform with the translation (and the projection
- * through MultiplyTransform onto an identity) */
+/* world = translate (6, 4), then scale 2: v' = (v + t) * 2. Set
+ * directly, or as the scale with MultiplyTransform by the translation,
+ * which gives translation * scale only in the right order (the other
+ * order puts everything 6, 4 pixels off) */
 static void scene_tnl(BOOL multiply)
 {
-    D3DMATRIX w, p, i;
+    D3DMATRIX w, p, i, t, sc;
     LV v[6];
     int k;
     ident(&i);
-    ident(&w);
-    w._41 = 6.0f;
-    w._42 = 4.0f;
+    ident(&t);
+    t._41 = 6.0f;
+    t._42 = 4.0f;
+    ident(&sc);
+    sc._11 = sc._22 = 2.0f;
+    w = sc;                             /* t * sc */
+    w._41 = 12.0f;
+    w._42 = 8.0f;
     ortho(&p);
     IDirect3DDevice8_SetTransform(g_dev, D3DTS_VIEW, &i);
     if (multiply) {
-        IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
-        IDirect3DDevice8_MultiplyTransform(g_dev, D3DTS_WORLD, &w);
+        IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &sc);
+        IDirect3DDevice8_MultiplyTransform(g_dev, D3DTS_WORLD, &t);
         IDirect3DDevice8_SetTransform(g_dev, D3DTS_PROJECTION, &i);
         IDirect3DDevice8_MultiplyTransform(g_dev, D3DTS_PROJECTION, &p);
     } else {
@@ -408,7 +484,7 @@ static void scene_tnl(BOOL multiply)
     }
     IDirect3DDevice8_SetVertexShader(g_dev, LV_FVF);
     {
-        static const int r[3][4] = { { 8, 8, 40, 30 }, { 50, 20, 100, 60 }, { 20, 70, 90, 120 } };
+        static const int r[3][4] = { { 4, 4, 20, 15 }, { 25, 10, 50, 30 }, { 10, 35, 45, 58 } };
         static const DWORD col[3] = { 0x00FF0000, 0x0000FF00, 0x000000FF };
         for (k = 0; k < 3; k++) {
             float x0 = (float)r[k][0], y0 = (float)r[k][1], x1 = (float)r[k][2], y1 = (float)r[k][3];
@@ -418,9 +494,9 @@ static void scene_tnl(BOOL multiply)
         }
     }
     want_fill(0x00202020);
-    want_rect(8 + 6, 8 + 4, 40 + 6, 30 + 4, 0x00FF0000);
-    want_rect(50 + 6, 20 + 4, 100 + 6, 60 + 4, 0x0000FF00);
-    want_rect(20 + 6, 70 + 4, 90 + 6, 120 + 4, 0x000000FF);
+    want_rect((4 + 6) * 2, (4 + 4) * 2, (20 + 6) * 2, (15 + 4) * 2, 0x00FF0000);
+    want_rect((25 + 6) * 2, (10 + 4) * 2, (50 + 6) * 2, (30 + 4) * 2, 0x0000FF00);
+    want_rect((10 + 6) * 2, (35 + 4) * 2, (45 + 6) * 2, (58 + 4) * 2, 0x000000FF);
 }
 
 /* ------------------------------------------------------------ blending */
@@ -591,6 +667,34 @@ static void scene_mip(IDirect3DTexture8 *t, DWORD mip)
     want_rect(0, 0, 32, 32, (mip == D3DTEXF_NONE ? level_col[0] : level_col[1]) & 0x00FFFFFF);
 }
 
+/* D3DTEXF_LINEAR between levels: drawn at 45 of 64 texels (LOD about
+ * 0.5) the colour mixes level 0 (red) and level 1 (green); D3DTEXF_POINT
+ * gives one of them (a mip filter read as DX7's POINT/NONE fails) */
+static void mip_between(IDirect3DTexture8 *t)
+{
+    D3DLOCKED_RECT lr;
+    DWORD c[2];
+    int k;
+    for (k = 0; k < 2; k++) {
+        tex_stage(t, D3DTEXF_POINT, D3DTEXF_POINT, k ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+        clear(0x00202020);
+        if (!begin()) return;
+        tex_quad(0, 0, 45, 45);
+        end();
+        if (FAILED(IDirect3DSurface8_LockRect(g_rt, &lr, NULL, D3DLOCK_READONLY))) {
+            check(FALSE, "mip between levels: LockRect failed");
+            return;
+        }
+        c[k] = widen(g_bpp == 16 ? ((const WORD *)((const BYTE *)lr.pBits + 22 * lr.Pitch))[22]
+                                 : ((const DWORD *)((const BYTE *)lr.pBits + 22 * lr.Pitch))[22]);
+        IDirect3DSurface8_UnlockRect(g_rt);
+    }
+    check((((c[0] >> 16) & 0xFF) > 0xE0) != (((c[0] >> 8) & 0xFF) > 0xE0),
+          "mip filter D3DTEXF_POINT at LOD 0.5: one level (%06lx)", c[0]);
+    check(((c[1] >> 16) & 0xFF) > 0x30 && ((c[1] >> 16) & 0xFF) < 0xD0 && ((c[1] >> 8) & 0xFF) > 0x30 &&
+          ((c[1] >> 8) & 0xFF) < 0xD0, "mip filter D3DTEXF_LINEAR at LOD 0.5: levels 0 and 1 mixed (%06lx)", c[1]);
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
@@ -620,6 +724,7 @@ static void s_three_ib(void) { g_ok = scene_indexed(g_arg != 0); want_three(); }
 static IDirect3DTexture8 *g_tex;
 static void s_mag_point(void) { scene_mag_point(g_tex); }
 static void s_mip(void) { scene_mip(g_tex, g_arg); }
+static void s_bigindex(void) { g_ok = scene_bigindex(); }
 
 static void caps_and_formats(D3DDISPLAYMODE *dm)
 {
@@ -736,11 +841,14 @@ static void tests(void)
     run(s_three_ib, "DrawIndexedPrimitive, 32-bit indices", 0);
     check(g_ok, "32-bit index buffer created");
     run(s_three_iup, "DrawIndexedPrimitiveUP, MinIndex 2", 0);
-    run(scene_points_lines, "points and lines", 0);
+    run(scene_points_lines, "points, lines, a line strip", 0);
+    run(scene_depth, "depth test LESS on D16", 0);
+    run(s_bigindex, "32-bit indices 70000-70003, MinIndex 0, NumVertices 70004", 0);
+    check(g_ok, "70004-vertex buffer and its index buffer created");
     g_arg = 0;
-    run(s_tnl, "untransformed vertices: SetTransform world, view, projection", 1);
+    run(s_tnl, "untransformed vertices: SetTransform world (translate * scale), view, projection", 1);
     g_arg = 1;
-    run(s_tnl, "untransformed vertices: MultiplyTransform", 1);
+    run(s_tnl, "untransformed vertices: MultiplyTransform (scale, then by the translation)", 1);
     for (i = 0; i < 5; i++) {
         g_arg = ops[i];
         wsprintfA(name, "blend operation %s", opn[i]);
@@ -768,6 +876,8 @@ static void tests(void)
         run(s_mip, "minify, mip filter D3DTEXF_POINT: level 1", 0);
         g_arg = D3DTEXF_LINEAR;
         run(s_mip, "minify, mip filter D3DTEXF_LINEAR at LOD 1: level 1", 2);
+        base_state();
+        mip_between(g_tex);
         IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
         IDirect3DTexture8_Release(g_tex);
     }
