@@ -177,7 +177,8 @@ static void caps8(D3DCAPS8 *c)
                                                 D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGGOURAUD);
     /* the DX7 bits keep their values; MIPMAP and CUBEMAP_POW2 are DX8's
      * names for what the DX7 device does (mipmaps, power-of-two cubes) */
-    c->TextureCaps = h->dpcTriCaps.dwTextureCaps | D3DPTEXTURECAPS_MIPMAP | D3DPTEXTURECAPS_CUBEMAP_POW2;
+    c->TextureCaps = h->dpcTriCaps.dwTextureCaps | D3DPTEXTURECAPS_MIPMAP | D3DPTEXTURECAPS_CUBEMAP_POW2 |
+                     D3DPTEXTURECAPS_MIPCUBEMAP;     /* d3d8test: cubes with two levels */
     /* only the DX6+ filter bits (MINF/MIPF/MAGF), the DX5 ones are gone */
     c->TextureFilterCaps = h->dpcTriCaps.dwTextureFilterCaps &
                            (D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR | D3DPTFILTERCAPS_MIPFPOINT |
@@ -219,17 +220,18 @@ static void caps8(D3DCAPS8 *c)
                      D3DFORMAT_OP_DISPLAYMODE | D3DFORMAT_OP_3DACCELERATION | D3DFORMAT_OP_OFFSCREENPLAIN)
 #define OP_Z        (D3DFORMAT_OP_ZSTENCIL | D3DFORMAT_OP_ZSTENCIL_WITH_ARBITRARY_COLOR_DEPTH)
 static const struct { DWORD fmt, ops; } fmt8[] = {
-    /* cube maps: A8R8G8B8 is the one d3dtest's cube scene uses */
-    { D3DFMT_X8R8G8B8, OP_TEX | OP_TARGET },
+    /* cube maps with mip levels: the formats d3d8test's cube scenes check
+     * (UT2003 refuses to start without mipmapped cubes, 2026-11-07) */
+    { D3DFMT_X8R8G8B8, OP_TEX | OP_CUBE | OP_TARGET },
     { D3DFMT_A8R8G8B8, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN },
-    { D3DFMT_R5G6B5, OP_TEX | OP_TARGET },
-    { D3DFMT_A1R5G5B5, OP_TEX | D3DFORMAT_OP_OFFSCREENPLAIN },
-    { D3DFMT_A4R4G4B4, OP_TEX | D3DFORMAT_OP_OFFSCREENPLAIN },
-    { D3DFMT_DXT1, OP_TEX },
-    { D3DFMT_DXT2, OP_TEX },
-    { D3DFMT_DXT3, OP_TEX },
-    { D3DFMT_DXT4, OP_TEX },
-    { D3DFMT_DXT5, OP_TEX },
+    { D3DFMT_R5G6B5, OP_TEX | OP_CUBE | OP_TARGET },
+    { D3DFMT_A1R5G5B5, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN },
+    { D3DFMT_A4R4G4B4, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN },
+    { D3DFMT_DXT1, OP_TEX | OP_CUBE },
+    { D3DFMT_DXT2, OP_TEX | OP_CUBE },
+    { D3DFMT_DXT3, OP_TEX | OP_CUBE },
+    { D3DFMT_DXT4, OP_TEX | OP_CUBE },
+    { D3DFMT_DXT5, OP_TEX | OP_CUBE },
     { D3DFMT_V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP },
     { D3DFMT_X8L8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP },
     { D3DFMT_D16, OP_Z },

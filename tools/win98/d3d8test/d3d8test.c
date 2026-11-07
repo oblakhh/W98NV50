@@ -695,6 +695,140 @@ static void mip_between(IDirect3DTexture8 *t)
           ((c[1] >> 8) & 0xFF) < 0xD0, "mip filter D3DTEXF_LINEAR at LOD 0.5: levels 0 and 1 mixed (%06lx)", c[1]);
 }
 
+/* ------------------------------------------------------------ cube maps */
+
+static void run(void (*s)(void), const char *name, int tol);
+
+/* A cube texture with mip levels in format f: face k, level l a solid
+ * colour; drawn as 8 quads (face centres along +-X/Y/Z at level 0 and
+ * level 1 by minification) with 3D texture coordinates, point sampled. */
+static DWORD cube_col(DWORD f, DWORD l)
+{
+    static const DWORD c[6] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00, 0xFFFF00FF, 0xFF00FFFF };
+    DWORD v = c[f];
+    return l ? (v & 0xFF808080) | 0x00404040 : v;   /* level 1: the same hue, other values */
+}
+
+static WORD to565(DWORD c) { return (WORD)(((c >> 8) & 0xF800) | ((c >> 5) & 0x07E0) | ((c >> 3) & 0x001F)); }
+static WORD to1555(DWORD c) { return (WORD)(0x8000 | ((c >> 9) & 0x7C00) | ((c >> 6) & 0x03E0) | ((c >> 3) & 0x001F)); }
+static WORD to4444(DWORD c) { return (WORD)(0xF000 | ((c >> 12) & 0x0F00) | ((c >> 8) & 0x00F0) | ((c >> 4) & 0x000F)); }
+
+static IDirect3DCubeTexture8 *make_cube(D3DFORMAT fmt, UINT size)
+{
+    IDirect3DCubeTexture8 *t = NULL;
+    DWORD f, l, x, y;
+    if (FAILED(IDirect3DDevice8_CreateCubeTexture(g_dev, size, 2, 0, fmt, D3DPOOL_MANAGED, &t))) return NULL;
+    for (f = 0; f < 6; f++)
+        for (l = 0; l < 2; l++) {
+            D3DLOCKED_RECT lr;
+            DWORD n = size >> l, c = cube_col(f, l);
+            if (FAILED(IDirect3DCubeTexture8_LockRect(t, (D3DCUBEMAP_FACES)f, l, &lr, NULL, 0))) {
+                IDirect3DCubeTexture8_Release(t);
+                return NULL;
+            }
+            if (fmt == D3DFMT_DXT1) {           /* 4x4 blocks: colour0 = colour1, all indices 0 */
+                for (y = 0; y < (n + 3) / 4; y++)
+                    for (x = 0; x < (n + 3) / 4; x++) {
+                        WORD *b = (WORD *)((BYTE *)lr.pBits + y * lr.Pitch + x * 8);
+                        b[0] = b[1] = to565(c);
+                        b[2] = b[3] = 0;
+                    }
+            } else if (fmt == D3DFMT_DXT2 || fmt == D3DFMT_DXT3 || fmt == D3DFMT_DXT4 || fmt == D3DFMT_DXT5) {
+                /* 16-byte blocks: an opaque alpha block (DXT2/3: all
+                 * nibbles 15; DXT4/5: alpha0 = alpha1 = 255, indices 0),
+                 * then the colour block as in DXT1 */
+                for (y = 0; y < (n + 3) / 4; y++)
+                    for (x = 0; x < (n + 3) / 4; x++) {
+                        WORD *b = (WORD *)((BYTE *)lr.pBits + y * lr.Pitch + x * 16);
+                        if (fmt == D3DFMT_DXT2 || fmt == D3DFMT_DXT3) b[0] = b[1] = b[2] = b[3] = 0xFFFF;
+                        else { b[0] = 0xFFFF; b[1] = b[2] = b[3] = 0; }
+                        b[4] = b[5] = to565(c);
+                        b[6] = b[7] = 0;
+                    }
+            } else {
+                for (y = 0; y < n; y++)
+                    for (x = 0; x < n; x++) {
+                        BYTE *p = (BYTE *)lr.pBits + y * lr.Pitch;
+                        if (fmt == D3DFMT_R5G6B5) ((WORD *)p)[x] = to565(c);
+                        else if (fmt == D3DFMT_A1R5G5B5) ((WORD *)p)[x] = to1555(c);
+                        else if (fmt == D3DFMT_A4R4G4B4) ((WORD *)p)[x] = to4444(c);
+                        else ((DWORD *)p)[x] = c;
+                    }
+            }
+            IDirect3DCubeTexture8_UnlockRect(t, (D3DCUBEMAP_FACES)f, l);
+        }
+    return t;
+}
+
+typedef struct { float x, y, z, rhw; float u, v, w; } CUBEV;
+#define CUBEV_FVF (D3DFVF_XYZRHW | D3DFVF_TEX1 | D3DFVF_TEXCOORDSIZE3(0))
+
+static void cube_quad(float x0, float y0, float x1, float y1, const float *dir)
+{
+    CUBEV v[4];
+    int k;
+    for (k = 0; k < 4; k++) {
+        v[k].z = 0.5f; v[k].rhw = 1.0f;
+        v[k].u = dir[0]; v[k].v = dir[1]; v[k].w = dir[2];
+    }
+    v[0].x = x0; v[0].y = y0; v[1].x = x1; v[1].y = y0; v[2].x = x0; v[2].y = y1; v[3].x = x1; v[3].y = y1;
+    IDirect3DDevice8_SetVertexShader(g_dev, CUBEV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(CUBEV));
+}
+
+/* level 0: the six faces in 20x20 quads (the direction constant over the
+ * quad, so LOD 0); level 1 needs a derivative: a quad whose direction
+ * changes by two texels per pixel would do, but a constant direction
+ * gives LOD 0 everywhere, so level 1 is checked with MAXMIPLEVEL 1 */
+static D3DFORMAT g_cubefmt;
+static IDirect3DCubeTexture8 *g_cube;
+static DWORD g_cubelvl;
+static void s_cube(void)
+{
+    static const float dir[6][3] = { { 1, 0.1f, 0.1f }, { -1, 0.1f, 0.1f }, { 0.1f, 1, 0.1f },
+                                     { 0.1f, -1, 0.1f }, { 0.1f, 0.1f, 1 }, { 0.1f, 0.1f, -1 } };
+    DWORD f;
+    IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)g_cube);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MIPFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAXMIPLEVEL, g_cubelvl);
+    want_fill(0x00202020);
+    for (f = 0; f < 6; f++) {
+        float x0 = (float)(4 + (f % 3) * 40), y0 = (float)(4 + (f / 3) * 40);
+        cube_quad(x0, y0, x0 + 20, y0 + 20, dir[f]);
+        want_rect((int)x0, (int)y0, (int)x0 + 20, (int)y0 + 20, cube_col(f, g_cubelvl) & 0x00FFFFFF);
+    }
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAXMIPLEVEL, 0);
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+}
+
+static void cube_tests(void)
+{
+    static const struct { D3DFORMAT f; const char *n; int tol; } cf[] = {
+        { D3DFMT_A8R8G8B8, "A8R8G8B8", 0 }, { D3DFMT_X8R8G8B8, "X8R8G8B8", 0 },
+        { D3DFMT_R5G6B5, "R5G6B5", 8 }, { D3DFMT_A1R5G5B5, "A1R5G5B5", 8 }, { D3DFMT_A4R4G4B4, "A4R4G4B4", 17 },
+        { D3DFMT_DXT1, "DXT1", 8 }, { D3DFMT_DXT2, "DXT2", 8 }, { D3DFMT_DXT3, "DXT3", 8 },
+        { D3DFMT_DXT4, "DXT4", 8 }, { D3DFMT_DXT5, "DXT5", 8 },
+    };
+    char name[96];
+    UINT i;
+    for (i = 0; i < sizeof cf / sizeof cf[0]; i++) {
+        g_cubefmt = cf[i].f;
+        g_cube = make_cube(cf[i].f, 16);
+        check(g_cube != NULL, "%s cube texture, 16x16, 2 levels (CreateCubeTexture)", cf[i].n);
+        if (!g_cube) continue;
+        for (g_cubelvl = 0; g_cubelvl < 2; g_cubelvl++) {
+            wsprintfA(name, "%s cube map, six faces, level %lu", cf[i].n, g_cubelvl);
+            run(s_cube, name, cf[i].tol);
+        }
+        IDirect3DCubeTexture8_Release(g_cube);
+        g_cube = NULL;
+    }
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
@@ -867,6 +1001,7 @@ static void tests(void)
         mag_linear(g_tex);
         IDirect3DTexture8_Release(g_tex);
     }
+    cube_tests();
     g_tex = make_tex(64, 64, 3, tx_levels);
     check(g_tex != NULL, "64x64 texture, 3 levels");
     if (g_tex) {
