@@ -118,6 +118,10 @@ fix first), confirm the picture with `capshot.py`, dump with
 from `/sys/class/drm/card*-DVI-I-*/edid`. *Done when:* the dump is kept
 and shows 0x610b70/74 with the SOR attached, SOR 0x61c0xx state, head
 timing 1920x1080@60 (rule 5 base for M4).
+*Status 2026-11-08: done.* nouveau bound while capview streamed:
+`ref/dumps/2026-11-08-nouveau-tmds.txt` (0x610b70/74 = 0x101, head 0
+total 2200x1125) and the EDID `ref/dumps/2026-11-08-ms2130-edid.bin`
+(STATUS.md).
 
 **M2 — `core/disp` probe: DCB, connectors, EDID (Linux).** `nv50tool
 disp-probe`: parse DCB/conn (M0's tables), bit-bang I2C EDID read at
@@ -125,6 +129,11 @@ disp-probe`: parse DCB/conn (M0's tables), bit-bang I2C EDID read at
 the MS2130's EDID (same bytes as M1) is read on the right port, which
 settles DVI-I "port 1 vs 2" (STATUS is inconsistent), and the analog
 port reports "no EDID" as nouveau does.
+*Status 2026-11-08: done* (`nv50tool disp-probe`, 7603f21): DCB connector
+0 = I2C 0 (port 0xe138) = DVI-I-1 under nouveau = the capture card; its
+EDID ("HD TO USB", HJW 2130, preferred 1920x1080 CEA timing) on the
+first try, identical to nouveau's; I2C 1: none. Read on a card the VM
+had left un-POSTed for Linux.
 
 **M3 — EVO core channel and supervisor (Linux).** From `nv50_disp_init`
 (`nv50.c:1516-1578`: caps copy, steal-from-VBIOS handshake at 0x610024
