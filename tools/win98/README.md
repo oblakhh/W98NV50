@@ -6,6 +6,15 @@
   stream a game sends, for the Linux replay tool (phase 5).
 - `nvinfo.c` — opens `\\.\NV50CORE`, calls GET_INFO and prints it; the first
   thing to run after the VxD loads (phase 2).
+- `nvset/` — the driver's settings through nv50core.vxd (SETTINGS_GET/SET,
+  api.h API 8; docs/drivertab-plan.md T0), what the driver tab's Apply
+  will do: `nvset` prints them, `nvset vsync app|on|off`, `nvset fps 1..4`
+  (refresh / N), `nvset scale none|centre|full|aspect`, `nvset fan
+  auto|vbios|fixed N`, `nvset output auto|tmds|dac|clone`, `nvset reset`;
+  several pairs in one call. Prints what the VxD stored (it clamps) to the
+  console and port 0xE9. Only vsync and fps are applied today (the HAL,
+  T3); the others are stored for T2/T4/T6, and nothing survives a reboot
+  until T2 (the registry).
 - `gdibench/` — measures and checks nv50.drv's 2D path through plain GDI
   calls; all output goes to port 0xE9 (`~/win98/debugcon.log`), nothing to
   disk. Uses nv50.drv's private escapes 0x4E35..0x4E38 (`drv16/nv50drv.h`).

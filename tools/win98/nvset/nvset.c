@@ -1,0 +1,231 @@
+/*
+ * nvset.exe - the driver's settings from the command line, through
+ * nv50core.vxd (SETTINGS_GET / SETTINGS_SET, api.h API 8). What the
+ * driver tab's Apply will do (docs/drivertab-plan.md T0), so every step of
+ * the tab track can be tried before the tab exists:
+ *
+ *   NVSET                      the settings (the same as NVSET SHOW)
+ *   NVSET vsync app|on|off     full-screen flips: the application's flags,
+ *                              always wait for the display, never wait
+ *   NVSET fps 1|2|3|4          at most refresh / N flips a second (1/1..1/4;
+ *                              "off" = 1)
+ *   NVSET scale none|centre|full|aspect
+ *   NVSET fan auto|vbios|fixed [percent]
+ *   NVSET output auto|tmds|dac|clone
+ *   NVSET reset                every setting back to its default
+ *
+ * Several pairs go in one call (NVSET vsync off fps 2): one SETTINGS_SET.
+ * The VxD clamps (core/settings.c) and answers what it stored, which is
+ * what is printed. Today only vsync and fps are applied (nv50hal.dll, at
+ * the next flip chain or within 250 ms while flipping); scale (T2), fan
+ * (T4) and output (T6) are stored for the steps that apply them, and
+ * nothing survives a reboot until T2 (the registry).
+ *
+ * Output: the console and port 0xE9 ("nvset: ..." in debugcon.log).
+ * Exit code 0 when the settings were read (and stored), 1 when the VxD
+ * refused, 2 for a usage error. CRT-free like iniset and nvinfo: kernel32
+ * and user32 only (core/settings.c for the defaults).
+ */
+#include <windows.h>
+#include "nv50core/api.h"
+#include "settings.h"
+
+/* no C runtime: GCC may emit these for struct copies and zeroing loops
+ * (core/settings.c) */
+void *memset(void *d, int c, unsigned int n);
+void *memcpy(void *d, const void *s, unsigned int n);
+void *memset(void *d, int c, unsigned int n)
+{
+    volatile BYTE *p = (volatile BYTE *)d;
+    while (n--) *p++ = (BYTE)c;
+    return d;
+}
+void *memcpy(void *d, const void *s, unsigned int n)
+{
+    volatile BYTE *p = (volatile BYTE *)d;
+    const BYTE *q = (const BYTE *)s;
+    while (n--) *p++ = *q++;
+    return d;
+}
+
+static void e9(const char *s)
+{
+    while (*s) {
+        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
+        s++;
+    }
+}
+
+static void say(const char *fmt, ...)
+{
+    char buf[600];
+    DWORD n;
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    va_list ap;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    lstrcatA(buf, "\r\n");
+    if (h != INVALID_HANDLE_VALUE && h != NULL) WriteFile(h, buf, (DWORD)lstrlenA(buf), &n, NULL);
+    e9("nvset: ");
+    e9(buf);
+}
+
+/* Split the command line in place; quotes group words. Returns argc. */
+static int split(char *p, char **argv, int max)
+{
+    int argc = 0;
+    while (*p) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) break;
+        if (argc == max) break;
+        if (*p == '"') {
+            argv[argc++] = ++p;
+            while (*p && *p != '"') p++;
+        } else {
+            argv[argc++] = p;
+            while (*p && *p != ' ' && *p != '\t') p++;
+        }
+        if (*p) *p++ = 0;
+    }
+    return argc;
+}
+
+static const char *const vsync_names[3] = { "app", "on", "off" };
+static const char *const scale_names[4] = { "none", "centre", "full", "aspect" };
+static const char *const fan_names[3] = { "auto", "fixed", "vbios" };
+static const char *const output_names[4] = { "auto", "tmds", "dac", "clone" };
+
+static const char *name_of(const char *const *names, DWORD n, DWORD v)
+{
+    return v < n ? names[v] : "?";
+}
+
+/* index of word in names, or the number it spells (0..n-1); -1 if neither */
+static int choice(const char *word, const char *const *names, int n)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (lstrcmpiA(word, names[i]) == 0) return i;
+    if (word[0] >= '0' && word[0] < '0' + n && !word[1]) return word[0] - '0';
+    return -1;
+}
+
+/* a decimal number, -1 if the word is not one */
+static int number(const char *w)
+{
+    int v = 0;
+    if (!*w) return -1;
+    for (; *w; w++) {
+        if (*w < '0' || *w > '9' || v > 100000) return -1;
+        v = v * 10 + (*w - '0');
+    }
+    return v;
+}
+
+static void show(const char *what, const struct nv50_settings *s)
+{
+    say("%s gen %lu: vsync %s, fps 1/%lu, scale %s, fan %s (fixed %lu %%), output %s", what, (DWORD)s->gen,
+        name_of(vsync_names, 3, s->vsync), (DWORD)s->fps_div, name_of(scale_names, 4, s->scale),
+        name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, name_of(output_names, 4, s->output));
+}
+
+static void usage(void)
+{
+    say("usage: NVSET [show | reset | vsync app|on|off | fps 1..4 | scale none|centre|full|aspect |");
+    say("              fan auto|vbios|fixed [percent] | output auto|tmds|dac|clone] ...");
+}
+
+void __stdcall start(void)
+{
+    static char line[1024];
+    char *argv[24];
+    struct nv50_info info;
+    struct nv50_settings cur, want, got;
+    HANDLE h;
+    DWORD n = 0;
+    int argc, i, v;
+    BOOL set = FALSE;
+    UINT rc = 0;
+
+    lstrcpynA(line, GetCommandLineA(), sizeof line);
+    argc = split(line, argv, 24);           /* argv[0] = the program */
+
+    h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        say("cannot open %s (error %lu): is nv50core.vxd loaded (the nvlegacy driver installed)?", NV50CORE_DEVICE_NAME,
+            GetLastError());
+        ExitProcess(1);
+    }
+    ZeroMemory(&info, sizeof info);
+    if (!DeviceIoControl(h, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &n, NULL) ||
+        info.api_version != NV50CORE_API_VERSION) {
+        say("nv50core.vxd: GET_INFO error %lu, API %lu (nvset is API %lu: the VxD and nvset come from different "
+            "builds)", GetLastError(), (DWORD)info.api_version, (DWORD)NV50CORE_API_VERSION);
+        ExitProcess(1);
+    }
+    ZeroMemory(&cur, sizeof cur);
+    if (!DeviceIoControl(h, NV50_IOCTL_SETTINGS_GET, NULL, 0, &cur, sizeof cur, &n, NULL) || n != sizeof cur) {
+        say("SETTINGS_GET failed (error %lu, %lu bytes)", GetLastError(), n);
+        ExitProcess(1);
+    }
+    want = cur;
+
+    for (i = 1; i < argc && !rc; i++) {
+        const char *k = argv[i], *val = i + 1 < argc ? argv[i + 1] : "";
+        if (lstrcmpiA(k, "show") == 0) continue;
+        if (lstrcmpiA(k, "reset") == 0) {
+            nv50_settings_defaults(&want);
+            set = TRUE;
+            continue;
+        }
+        if (lstrcmpiA(k, "vsync") == 0 && (v = choice(val, vsync_names, 3)) >= 0) {
+            want.vsync = (u32)v;
+        } else if (lstrcmpiA(k, "fps") == 0 && (lstrcmpiA(val, "off") == 0 || lstrcmpiA(val, "none") == 0)) {
+            want.fps_div = 1;
+        } else if (lstrcmpiA(k, "fps") == 0 && val[0] == '1' && val[1] == '/' && (v = number(val + 2)) >= 1) {
+            want.fps_div = (u32)v;
+        } else if (lstrcmpiA(k, "fps") == 0 && (v = number(val)) >= 1) {
+            want.fps_div = (u32)v;          /* the VxD clamps to 1..4 */
+        } else if (lstrcmpiA(k, "scale") == 0 && (v = choice(lstrcmpiA(val, "center") ? val : "centre", scale_names, 4)) >= 0) {
+            want.scale = (u32)v;
+        } else if (lstrcmpiA(k, "fan") == 0 && (v = choice(val, fan_names, 3)) >= 0) {
+            want.fan_mode = (u32)v;
+            if (v == (int)NV50_FAN_FIXED && i + 2 < argc && number(argv[i + 2]) >= 0) {
+                want.fan_fixed = (u32)number(argv[i + 2]);
+                i++;
+            }
+        } else if (lstrcmpiA(k, "output") == 0 && (v = choice(val, output_names, 4)) >= 0) {
+            want.output = (u32)v;           /* auto 0, tmds 1, dac 2, clone 3 = the NV50_OUTPUT_* mask */
+        } else {
+            say("not understood: %s %s", k, val);
+            usage();
+            rc = 2;
+            break;
+        }
+        set = TRUE;
+        i++;                                /* the value */
+    }
+    if (rc) ExitProcess(rc);
+
+    if (!set) {
+        show("settings", &cur);
+        ExitProcess(0);
+    }
+    show("was", &cur);
+    ZeroMemory(&got, sizeof got);
+    if (!DeviceIoControl(h, NV50_IOCTL_SETTINGS_SET, &want, sizeof want, &got, sizeof got, &n, NULL) || n != sizeof got) {
+        say("SETTINGS_SET failed (error %lu, %lu bytes)", GetLastError(), n);
+        ExitProcess(1);
+    }
+    show("now", &got);
+    if (got.fps_div != want.fps_div || got.fan_fixed != want.fan_fixed || got.scale != want.scale ||
+        got.vsync != want.vsync || got.fan_mode != want.fan_mode || got.output != want.output)
+        say("the VxD clamped what was asked (fps 1/%lu, fan fixed %lu %%) to the range it takes", (DWORD)want.fps_div,
+            (DWORD)want.fan_fixed);
+    if (got.gen == cur.gen) say("nothing changed");
+    if (got.scale != cur.scale || got.fan_mode != cur.fan_mode || got.fan_fixed != cur.fan_fixed || got.output != cur.output)
+        say("stored; scale, fan and output are not applied yet (docs/drivertab-plan.md T2, T4, T6)");
+    CloseHandle(h);
+    ExitProcess(0);
+}

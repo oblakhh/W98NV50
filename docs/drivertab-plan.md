@@ -421,6 +421,24 @@ test` passes with the new tests, `make watcom-check` accepts the headers
 under the four compilers. *Parallel with M5:* yes (new files; api.h
 appended; one hunk in nv50dd.h and nv50drv.h, which M5 does not touch).
 
+*Status 2026-11-08 (T0 done on Linux):* API 8 (M5 had taken 7).
+`struct nv50_settings` is in api.h (the ABI, 64 bytes: `gen`, `scale`,
+`vsync`, `fps_div`, `fan_mode`, `fan_fixed`, `output`, `gamma[3]`, `flags`,
+`reserved[5]` for T9/T10 with 0 = the application's choice); the model
+(defaults, clamp, the store SETTINGS_SET does with `gen` bumped on a
+change, and the flip rules of T3) in `core/settings.{h,c}`, tested by
+`core/tests/test_settings.c`; abi_layout: 27 structs identical under the
+six compiler columns. The VxD keeps the settings in memory (defaults at
+load); THERM_GET/SET have codes and layouts but answer
+ERROR_NOT_SUPPORTED until T4; `NV50_MODE_SETF_VIEW_ONLY` is defined and
+ignored by the core until T2; `NV50_ESC_SETTINGS` is reserved in
+nv50drv.h, not answered. Deviation: no settings in the NV50DD block (no
+nv50dd.h version 5): the HAL reads them from the VxD with SETTINGS_GET
+(at every flip chain and D3D context, and at most every 250 ms while
+flipping, by `gen`), so nothing has to mirror them and nvset works
+without nv50.drv. nvset does the ioctl part of Apply only (the registry
+and the escape come with T2).
+
 **T1 — Registration probe (VM, half a day).** `tools/win98/tabprobe/
 tabprobe.dll`: the COM skeleton of §2.1 (class factory, `IShellExtInit`,
 `IShellPropSheetExt`, one page with a static text "nvlegacy probe"),
