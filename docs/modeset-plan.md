@@ -150,6 +150,17 @@ handler in `core/intr.c` for the VxD. Every wait times out and logs
 0x610020/24/30 and the core method mirror (rule 7). *Done when:*
 SET_NOTIFIER + UPDATE completes, GET_CAPABILITIES reads back, and a
 PDISPLAY interrupt is acked.
+*Status 2026-11-08: done* (`core/disp/{disp.h,evo.c,disp.c}`, `nv50tool
+disp-init`, `core/tests/test_disp.c`; STATUS.md entry "M3 and M4"). The
+supervisor is not run in the interrupt: `nv50_disp_intr` acks and records
+the stage, `nv50_disp_super` runs it when polled (nv50tool) — the VxD's
+choice (ISR, timer or MODE_SET polling) is M7's. Divergences: the push
+buffer is a VRAM BO (0x610204 target 01; nouveau uses host memory), the
+ctxdma needs the ACCESS_RW bits (0x0019003d), a running channel is
+deactivated before its re-init. An UPDATE without a head change raises
+no supervisor interrupt; the first PDISPLAY interrupts seen and acked
+were M4's three stages (the handover path never triggered: the VM-POSTed
+card leaves EVO idle, 0x610024 bit 8 clear).
 
 **M4 — First native mode on TMDS, visible on capshot (Linux).** Head
 mode/view/base/core methods (`N/dispnv50/head507d.c:346-430`, 203-277),
@@ -159,6 +170,16 @@ the IED scripts, `nv50_sor_clock`, `nv50_sor_power`; no g94 WARs (g84
 class). `nv50tool disp-set --out tmds0 --mode 1920x1080` scans a test
 pattern from a VRAM BO. *Done when:* capshot shows the pattern and the
 PDISPLAY diff against M1's dump has no unexplained difference.
+*Status 2026-11-08: done* (`core/disp/mode.c`, `nv50tool disp-set
+[--out N] [--hold s] [--dump f]`): the pattern is on the capture card at
+1920x1080 pixel for pixel (`capshot.py --raw`: the default plane-swap
+heuristic misfires on the flat bars), every method mirror word we push
+matches nouveau's TMDS dump, and the remaining register differences are
+listed in STATUS.md: all explained except a handful of bits (0x61c0e4,
+0x610c00-38, 0x616404/470) that go with nouveau's HDMI path or its extra
+channels, to settle in M5 and when HDMI is added. The sink is driven as
+DVI (no infoframes, no 0x6165a4 HDMI_CTRL). Only CEA 1080p60 until M6;
+the DAC detaches (DAC_SET_CONTROL 0) when it owns the head.
 
 **M5 — DAC and clone (Linux; the owner's monitor for the DAC).**
 `DAC_SET_CONTROL` (`N/dispnv50/dac507d.c`, disp.c:492-520), DAC power

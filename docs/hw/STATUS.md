@@ -1239,6 +1239,77 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08 (late), **modesetting M3 and M4: our EVO core channel drives
+  the capture card at 1920x1080 natively** (`core/disp/`, `nv50tool
+  disp-init` / `disp-set`, branch commits `disp: M3:` / `disp: M4:`).
+  Card state at the start: EVO idle (0x610010 = 1, 0x610200 = 48000008,
+  head 0 placeholder timing 8x5, 0x6194e8 = 0, 0x610024 bit 8 clear: no
+  VBIOS handover needed; the VM had last POSTed the card). Verified:
+  - `disp-init`: caps copies, 0x610010 = inst >> 8 | 9, 0x61002c = 0x370,
+    the core channel comes up (0x610200 = c909001b, then 490e001b idle),
+    SET_CONTEXT_DMA_NOTIFIER + SET_NOTIFIER_CONTROL + UPDATE completes
+    (notifier 0bef0001 with a timestamp), GET_CAPABILITIES reads back
+    0x00345575 in notifier word 1. An UPDATE without a head change
+    raises no supervisor interrupt.
+  - `disp-set`: head 0 -> DCB 1 (TMDS, SOR0, link 3) at CEA 1080p60
+    from a VRAM BO at 0x1010000 (A8R8G8B8, pitch 7680). Three supervisor
+    interrupts (0x610024 bits 4, 5, 6; 0x610030 = 2a0/2b0/2b0), stages
+    1.0 (OffInt1 of the armed SOR, none the first time), 2.0, 2.1 (VPLL0
+    = 10000611 / 00020014 / 200a0016 = 148500 kHz, the very values
+    nouveau left), 2.2 (OnInt2 script 0xb661: 31 opcodes, 19 writes,
+    incl. 0x61c00c/10/14/18 and the 0x61c0e8/ec INIT_XLAT pairs from
+    0x21048; rg clock 0x614200 div 0; SOR clock 0x614300 & 0x707 = 0),
+    3.0 (no script: the ROM's TMDS ocfg has clkcmp[1] = 0, "missing IEDT
+    RSS 1", nouveau's OUTP_DBG case). Armed state after: head 0 total
+    2200x1125, blank 2111-191/1120-40, sync end 43/4, 148500 kHz,
+    0x610b70 = 0x101, 0x610200 = 2d0b001b (nouveau's value exactly),
+    0x61c004 = 1, 0x61c030 = 38800. The test pattern (8 bars, 1-pixel
+    white border, 1-pixel black line, grey ramp) is on the capture card
+    pixel for pixel: border at rows 0/1079 and columns 0/1919, bars 240
+    px wide, no cropping or scaling; colours right in `capshot.py --raw`
+    (black 0,0,0, white 255,255,255). The default capshot plane-swap
+    heuristic misfires on this pattern (large flat saturated areas) and
+    turns white into (128,255,128): use --raw for the native path until
+    the heuristic is revisited. The mode stays up after nv50tool exits
+    (vfio's release does not reset PDISPLAY) and a second `disp-set`
+    over the live mode works (channel deactivated and re-initialised,
+    OffInt1/OffInt2 of the armed SOR run, three stages again).
+  - Two hardware answers on the way (both fixed in the code): the EVO
+    ctxdma needs nouveau's access bits, flags0 0x0019003d (ACCESS_RW
+    0x80000 | PRIV_US | VRAM | 0x3d); with 0x0011003d the engine answers
+    ERROR 4 INVALID_ARG code 84 on SET_CONTEXT_DMA_NOTIFIER. And a core
+    channel left running must be deactivated (0x610200 bits 4 and 1:0
+    off, as nv50_disp_core_fini) before its push address is rewritten,
+    else the first method after the re-init gives ERROR 1 PUSHBUFFER_ERR
+    code 02; the fini wait for 0x001e0000 to clear times out with
+    0x490e0008 left and the init still succeeds.
+  - Dump diff (rule 5) against ref/dumps/2026-11-08-nouveau-tmds.txt,
+    PDISPLAY 0x610000-0x61ffff after `disp-set` (dump kept with the
+    session's scratch files): every head 0 method mirror word we push
+    matches (0x610ad0 824414, 0x610ae8 2800bf, 0x610af0 460083f,
+    0x610af8 4650898, 0x610b00 4002b, 0x610b08 1, 0x610b10 27d,
+    0x610b18/40/48/50 4380780, 0x610b20 101e00, 0x610ac8 cf00, 0x610a38
+    f0000001, 0x610a18 301, 0x610ab8 100, 0x610a70 2, 0x610ae0 40000,
+    0x610b70 101, 0x610b9c f0000000, 0x610bb8 0), as do VPLL0,
+    0x614200/0x614300, 0x61c004/008/00c/010/018/01c/030 and 0x610200.
+    Explained differences: 0x610010 (our inst at 0x3fef0000),
+    0x610204 (push buffer in VRAM, target 01, vs nouveau's host memory
+    03), 0x610028 (nouveau enables the error interrupt of all 9
+    channels), 0x610210-0x610280 and the base/overlay mirrors
+    0x610858-0x610918/0x617858-0x617918 (nouveau's base, overlay and
+    cursor channels; we have only the core, so HEAD_SET_OFFSET 0x610a84
+    carries the surface, 0x10100, where nouveau's is 0), 0x6165xx and
+    0x61733c (nouveau drives the sink as HDMI with infoframes; we send
+    DVI), 0x614a80 (DAC1 clock: nouveau's nv50_dac_clock ran for the
+    analog path once), 0x618xxx/0x619xxx (legacy VGA CRTC and palette
+    state, from the host's text console under nouveau vs the VM's last
+    POST here), 0x616340/44 (raster position), 0x61c090-9c (scrambler
+    values), 0x610018 and 0x610080 (counter; last error record).
+    Unexplained, harmless so far: 0x61c0e4 bit 13 (80002300 vs
+    80000100), 0x610090/98/a0 (0x82c/80c vs 0x80), 0x610c00-08 (5 vs
+    2004), 0x610c38 (11 vs 9), 0x616110 bit 7, 0x616310 bit 1, 0x616404,
+    0x616470 — candidates for nouveau's HDMI/audio enable or its other
+    channels; to settle when the DAC (M5) and HDMI are done.
 - 2026-11-08, **the "card trap" was BAR1/BAR3 left in VM mode; M0 run on
   the card; `make hw-test` passes completely after a VM session.**
   - After a VM session: 0x1704 = 4003fee0, 0x1708 = 80000422, 0x170c =

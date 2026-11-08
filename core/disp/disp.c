@@ -300,8 +300,10 @@ static void super_ied_on(struct nv50_core *c, u32 head, struct nv50_ior *ior, in
     }
     data = nv50_bios_oclk_match(d->bios, iedtrs.clkcmp[id], khz);
     if (!data) {
-        os_warn("disp: dcb %d: missing IEDT RSS %d for %02x:%02x %u khz", ior->asy.outp, id, ior->asy.proto_evo,
-                flags, khz);
+        /* nouveau: OUTP_DBG. This ROM's TMDS entries have no OnInt3 clock
+         * compare table (clkcmp[1] = 0), so stage 3.0 runs no script. */
+        os_info("disp: dcb %d: missing IEDT RSS %d for %02x:%02x %u khz (clkcmp %04x %04x)", ior->asy.outp, id,
+                ior->asy.proto_evo, flags, khz, iedtrs.clkcmp[0], iedtrs.clkcmp[1]);
         return;
     }
     run_script(c, data, (u32)ior->asy.outp, (int)ior->id, (int)ior->asy.link, (int)head, id ? "OnInt3" : "OnInt2");
