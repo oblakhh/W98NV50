@@ -170,7 +170,7 @@ static void caps_add_dtd(struct nv50_edid_caps *caps, const u8 *d)
 static void caps_add_std(struct nv50_edid_caps *caps, u8 b0, u8 b1, u8 revision)
 {
     u32 w, h;
-    if ((b0 == 0x01 && b1 == 0x01) || b0 == 0x00) return;
+    if (b0 <= 0x01) return;                             /* 01 01 unused; 01 00 and 00 00 seen too (the MS2130) */
     w = ((u32)b0 + 31u) * 8u;
     switch (b1 >> 6) {
     case 0: h = revision < 3 ? w : w * 10u / 16u; break;
@@ -242,6 +242,8 @@ int nv50_edid_caps_parse(const u8 *edid, u32 len, struct nv50_edid_caps *caps)
             caps->hmin = d[7] + (((off >> 2) & 3u) == 3u ? 255u : 0u);
             caps->hmax = d[8] + (((off >> 2) & 2u) ? 255u : 0u);
             caps->max_clock = (u32)d[9] * 10000u;
+            if (caps->id.revision >= 4) caps->gtf = (edid[24] & 1u) && (d[10] == 0x00 || d[10] == 0x02);
+            else caps->gtf = (edid[24] & 1u) ? NV_TRUE : NV_FALSE;
         } else if (d[3] == 0xfa) {                      /* six more standard timings */
             for (k = 0; k < 6; k++) caps_add_std(caps, d[5 + 2 * k], d[6 + 2 * k], caps->id.revision);
         }

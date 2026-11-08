@@ -26,6 +26,13 @@
  *
  * Positions: USER's MoveCursor coordinates are desktop pixels; the engine
  * composes the cursor before the scaler, so no mapping for a scaled mode.
+ *
+ * Two screens (API 9, the display policy's clone on two heads): each head
+ * has its own cursor channel; GET_INFO curs_heads says how many pages to
+ * write (head h's at curs_lin + h * 0x1000, BAR0 0x647000 and 0x648000),
+ * and the selector covers them all. The same desktop position goes to
+ * both: each head scales the desktop, cursor included, onto its own
+ * timing.
  */
 #include "nv50drv.h"
 #include "pb.h"
@@ -42,8 +49,9 @@ typedef struct {
 } NV_CURSORSHAPE;
 
 BOOL hwcur_active = FALSE;              /* the hardware shows the current shape */
-static WORD curs_sel;                   /* DPMI selector over the cursor channel's user page */
-static DWORD curs_lin;                  /* its linear address (GET_INFO curs_lin), 0 = no page */
+static WORD curs_sel;                   /* DPMI selector over the cursor channels' user pages (8 KB) */
+static DWORD curs_lin;                  /* the first one's linear address (GET_INFO curs_lin), 0 = no page */
+static WORD curs_pages;                 /* pages to write: 1, 2 with a second screen (GET_INFO curs_heads) */
 static BOOL shape_hw;                   /* the last SetCursor's verdict was HW (the VxD keeps the shape across mode sets) */
 static int hot_x, hot_y;                /* the shape's hot spot */
 static int last_x = -1, last_y = -1;    /* the last MoveCursor (hot spot position) */
@@ -55,18 +63,20 @@ static DWORD n_moves, n_sets, n_soft, n_free_waits, n_free_lost;
 void hwcur_move( int x, int y )
 {
     volatile BYTE PB_FAR *page;
-    WORD n;
+    WORD n, h;
     last_x = x;
     last_y = y;
     if( !hwcur_active || !curs_sel ) return;
-    page = (volatile BYTE PB_FAR *)MK_FP( curs_sel, 0 );
-    for( n = 0; n < 2000; n++ ) {       /* FREE >= 4: at once normally (about 1 us a read) */
-        if( (PB_RD32( page + NV50_CURS_FREE ) & 0x3F) >= 4 ) break;
-        if( n == 0 ) n_free_waits++;
+    for( h = 0; h < curs_pages; h++ ) {
+        page = (volatile BYTE PB_FAR *)MK_FP( curs_sel, h * 0x1000u );
+        for( n = 0; n < 2000; n++ ) {   /* FREE >= 4: at once normally (about 1 us a read) */
+            if( (PB_RD32( page + NV50_CURS_FREE ) & 0x3F) >= 4 ) break;
+            if( n == 0 ) n_free_waits++;
+        }
+        if( n == 2000 ) { n_free_lost++; continue; }
+        PB_WR32( page + NV50_CURS_POINT, ((DWORD)(WORD)(x - hot_x)) | ((DWORD)(WORD)(y - hot_y) << 16) );
+        PB_WR32( page + NV50_CURS_UPDATE, 0 );
     }
-    if( n == 2000 ) { n_free_lost++; return; }
-    PB_WR32( page + NV50_CURS_POINT, ((DWORD)(WORD)(x - hot_x)) | ((DWORD)(WORD)(y - hot_y) << 16) );
-    PB_WR32( page + NV50_CURS_UPDATE, 0 );
     n_moves++;
 }
 
@@ -158,13 +168,16 @@ void hwcur_mode_set( void )
 {
     DWORD e = nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo );
     DWORD lin = e ? 0 : nvinfo.curs_lin;
-    if( lin != curs_lin ) {
+    WORD pages = (WORD)(e || !lin ? 0 : nvinfo.curs_heads > 2 ? 2 : nvinfo.curs_heads ? nvinfo.curs_heads : 1);
+    if( lin != curs_lin || pages != curs_pages ) {
         curs_lin = lin;
+        curs_pages = 0;                 /* no writes while the selector moves */
         if( lin ) {
-            if( !curs_sel ) curs_sel = dpmi_selector( lin, 0x1000 );
+            if( !curs_sel ) curs_sel = dpmi_selector( lin, 0x2000 );    /* both heads' pages, whatever is up */
             else SetSelectorBase( curs_sel, lin );
         }
-        dbg_printf( "hwcur: cursor page at %lx (selector %x)\n", lin, curs_sel );
+        curs_pages = pages;
+        dbg_printf( "hwcur: cursor page(s) at %lx: %u (selector %x)\n", lin, curs_pages, curs_sel );
     }
     if( curs_lin && curs_sel && shape_hw ) {
         hwcur_active = TRUE;

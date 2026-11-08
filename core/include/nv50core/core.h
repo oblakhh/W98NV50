@@ -379,9 +379,10 @@ u32  nv50_native_curs_lin(const struct nv50_core *c);     /* GET_INFO curs_lin (
 
 /* mode_vbe.c: the api.h display calls; each goes to disp/native.c when
  * the native path is in use (nv50_mode_list probes for it) */
-int  nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);
+int  nv50_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *in, struct nv50_mode_list_out *out);
 int  nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
 int  nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy);
+int  nv50_disp_ports(struct nv50_core *c, struct nv50_disp_ports_out *out);     /* API 9: DISP_PORTS */
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
 int  nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);

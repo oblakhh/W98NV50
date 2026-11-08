@@ -88,6 +88,9 @@ struct nv50_edid_caps {
     nv_bool valid;              /* from an EDID; NV_FALSE: the no-EDID cap (nv50_edid_caps_none) */
     nv_bool digital;            /* byte 20 bit 7: a digital input (DVI, HDMI, DP) */
     nv_bool range;              /* a range-limit descriptor (0xfd) */
+    nv_bool gtf;                /* GTF timings inside the range are declared too: EDID 1.3 feature byte 24
+                                 * bit 0; 1.4 the same bit (continuous frequency) with the range
+                                 * descriptor's default or secondary GTF (byte 10 = 0 or 2) */
     u32 vmin, vmax;             /* Hz, from the range descriptor */
     u32 hmin, hmax;             /* kHz */
     u32 max_clock;              /* kHz, 0 when not stated */
@@ -114,6 +117,7 @@ void nv50_edid_caps_none(struct nv50_edid_caps *caps);
 #define NV50_EDID_WHY_VFREQ     (1u << 2)   /* vertical frequency outside them */
 #define NV50_EDID_WHY_CLOCK     (1u << 3)   /* pixel clock above the stated maximum */
 #define NV50_EDID_WHY_UNLISTED  (1u << 4)   /* not a listed mode (digital, or analog without range limits) */
+#define NV50_EDID_WHY_NOGTF     (1u << 5)   /* a GTF timing for a screen that does not declare GTF (the caller's check) */
 u32  nv50_edid_check(const struct nv50_edid_caps *caps, const struct nv50_disp_timing *t);
 /* the no-EDID cap's limits */
 #define NV50_EDID_NONE_W        1024u

@@ -173,6 +173,7 @@ int nv50_disp_timing_gtf(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t)
 
 int nv50_disp_timing_std(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t)
 {
+    int r;
     u32 i;
     for (i = 0; i < sizeof dmt_std / sizeof dmt_std[0]; i++) {
         if (dmt_std[i].w != w || dmt_std[i].h != h || dmt_std[i].hz != hz) continue;
@@ -184,7 +185,8 @@ int nv50_disp_timing_std(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t)
         t->nvsync = dmt_std[i].nv ? NV_TRUE : NV_FALSE;
         return 0;
     }
-    return nv50_disp_timing_gtf(w, h, hz, t);
+    r = nv50_disp_timing_gtf(w, h, hz, t);
+    return r ? r : 1;
 }
 
 /* nv50_head_atomic_check_view (dispnv50/head.c), the CENTER/ASPECT

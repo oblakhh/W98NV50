@@ -95,3 +95,117 @@ void vxd_settings_save(struct vxd_state *v)
     else os_info("settings: gen %u written to HKLM\\%s (%u values%s)", v->settings.gen, NV50_SETTINGS_KEY,
                  NV50_SETTINGS_NREG, e ? ", flush failed: on disk at shutdown" : ", flushed");
 }
+
+/* ---------------------------------------------------------------- the refresh rates in MODES
+ * Display Properties (desk.cpl, Settings > Advanced > Adapter) offers the
+ * refresh rates a mode's key under the display class key lists in its
+ * default value, "60,72,75" (Win9x DDK: a display INF writes them as
+ * HKR,"MODES\bpp\w,h",,,"rates"; our INF lists the modes without rates).
+ * The display policy (docs/display-policy.md "Windows' Display
+ * Properties") wants only what the primary screen can take, so after
+ * every MODE_LIST whose verdicts differ from the ones written last, the
+ * VxD writes each native mode's rates for the primary screen (MODE_LIST's
+ * refresh_mask) into its existing key; a mode the primary cannot take
+ * gets its default rate only when it has one, else nothing is written
+ * (ValidateMode keeps it out of the list anyway). Only keys that exist are
+ * touched (the INF made them); the class key is the one whose DEFAULT
+ * names nv50core.vxd as its minivdd. One line per write pass. */
+
+#define CLASS_DISPLAY "System\\CurrentControlSet\\Services\\Class\\Display\\"
+
+static u32 str_put(char *d, u32 at, u32 max, const char *s)
+{
+    while (*s && at + 1 < max) d[at++] = *s++;
+    d[at] = 0;
+    return at;
+}
+
+static u32 num_put(char *d, u32 at, u32 max, u32 v, u32 width)
+{
+    char t[12];
+    u32 n = 0;
+    do { t[n++] = (char)('0' + v % 10u); v /= 10u; } while (v && n < sizeof t);
+    while (n < width && n < sizeof t) t[n++] = '0';
+    while (n && at + 1 < max) d[at++] = t[--n];
+    d[at] = 0;
+    return at;
+}
+
+static nv_bool ieq(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        char x = *a, y = *b;
+        if (x >= 'A' && x <= 'Z') x = (char)(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z') y = (char)(y - 'A' + 'a');
+        if (x != y) return NV_FALSE;
+    }
+    return *a == *b;
+}
+
+/* "System\...\Display\NNNN" of our adapter into `path`, its length; 0 none */
+static u32 class_key(char *path, u32 max)
+{
+    u32 i, n, key, type, size, e;
+    for (i = 0; i < 16; i++) {
+        n = str_put(path, 0, max, CLASS_DISPLAY);
+        n = num_put(path, n, max, i, 4);
+        str_put(path, n, max, "\\DEFAULT");
+        if (vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, path, &key)) continue;
+        os_memset(&val, 0, sizeof val);
+        size = sizeof val.b - 1;
+        type = 0;
+        e = vmm_reg_query_value_ex(key, "minivdd", NULL, &type, val.b, &size);
+        vmm_reg_close_key(key);
+        if (e == 0 && type == NV50_REG_SZ && ieq((const char *)val.b, "nv50core.vxd")) {
+            path[n] = 0;
+            return n;
+        }
+    }
+    return 0;
+}
+
+void vxd_modes_refresh(struct vxd_state *v, const struct nv50_mode_list_out *list)
+{
+    static char path[160];
+    static char rates[48];
+    u32 base, i, k, sum = 0x811c9dc5u, wrote = 0, absent = 0, bad = 0;
+    if (!list->count || !(list->modes[0].flags & NV50_MODEF_NATIVE)) return;
+    for (i = 0; i < list->count; i++)
+        sum = (sum ^ (list->modes[i].refresh_mask | list->modes[i].refresh << 16 | (list->modes[i].flags & NV50_MODEF_FITS) << 28)) * 16777619u;
+    if (v->modes_written && sum == v->modes_sum) return;
+    base = class_key(path, sizeof path);
+    if (!base) {
+        os_warn("modes: no display class key names nv50core.vxd as its minivdd: the refresh rates are not written");
+        v->modes_written = NV_TRUE;
+        v->modes_sum = sum;
+        return;
+    }
+    for (i = 0; i < list->count; i++) {
+        const struct nv50_mode *m = &list->modes[i];
+        u32 n = 0, key, e;
+        rates[0] = 0;
+        for (k = 0; k < NV50_REFRESH_N; k++) {
+            if (!(m->refresh_mask & (1u << k))) continue;
+            if (n) n = str_put(rates, n, sizeof rates, ",");
+            n = num_put(rates, n, sizeof rates, NV50_REFRESH_RATE(k), 0);
+        }
+        if (!n && (m->flags & NV50_MODEF_FITS) && m->refresh) n = num_put(rates, 0, sizeof rates, m->refresh, 0);
+        if (!n) continue;
+        k = str_put(path, base, sizeof path, "\\MODES\\");
+        k = num_put(path, k, sizeof path, m->bpp, 0);
+        k = str_put(path, k, sizeof path, "\\");
+        k = num_put(path, k, sizeof path, m->width, 0);
+        k = str_put(path, k, sizeof path, ",");
+        num_put(path, k, sizeof path, m->height, 0);
+        if (vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, path, &key)) { absent++; continue; }
+        e = vmm_reg_set_value_ex(key, "", 0, NV50_REG_SZ, rates, n + 1);
+        vmm_reg_close_key(key);
+        if (e) bad++;
+        else wrote++;
+    }
+    path[base] = 0;
+    os_info("modes: the primary's refresh rates written to %u mode key(s) under HKLM\\%s\\MODES (%u not there, %u failed)",
+            wrote, path, absent, bad);
+    v->modes_written = NV_TRUE;
+    v->modes_sum = sum;
+}

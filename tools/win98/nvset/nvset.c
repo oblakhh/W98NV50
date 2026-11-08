@@ -1,6 +1,6 @@
 /*
  * nvset.exe - the driver's settings from the command line, through
- * nv50core.vxd (SETTINGS_GET / SETTINGS_SET, api.h API 8). What the
+ * nv50core.vxd (SETTINGS_GET / SETTINGS_SET, api.h API 9). What the
  * driver tab's Apply will do (docs/drivertab-plan.md T0), so every step of
  * the tab track can be tried before the tab exists:
  *
@@ -9,19 +9,23 @@
  *                              always wait for the display, never wait
  *   NVSET fps 1|2|3|4          at most refresh / N flips a second (1/1..1/4;
  *                              "off" = 1)
- *   NVSET scale none|centre|full|aspect
+ *   NVSET scale1 centre|full|aspect   port 1's scaling (a digital screen)
+ *   NVSET scale2 centre|full|aspect   port 2's
+ *   NVSET primary 1|2          the primary screen's port when two are connected
+ *   NVSET secondary on|off     the same picture on the second screen (head 1)
  *   NVSET fan auto|vbios|fixed [percent]
- *   NVSET output auto|tmds|dac|clone
  *   NVSET reset                every setting back to its default
  *
  * Several pairs go in one call (NVSET vsync off fps 2): one SETTINGS_SET.
  * The VxD clamps (core/settings.c), keeps what it stored in the registry
  * (HKLM\Software\nvlegacy\nv50, T2) and answers it, which is what is
  * printed. vsync and fps apply at the next flip chain or within 250 ms
- * while flipping (nv50hal.dll); scale and output at once: when one of them
- * changed, nvset sends nv50.drv the escape NV50_ESC_SETTINGS on the
- * display, which sets the mode again with them (T2); the fan (T4) is
- * stored for the step that applies it.
+ * while flipping (nv50hal.dll); the display policy (primary, secondary,
+ * scaling; docs/display-policy.md) at once: when one of them changed,
+ * nvset sends nv50.drv the escape NV50_ESC_SETTINGS on the display, which
+ * sets the mode again with them (T2); a primary that cannot take the
+ * desktop mode applies at the next start. The fan (T4) is stored for the
+ * step that applies it.
  *
  * Output: the console and port 0xE9 ("nvset: ..." in debugcon.log).
  * Exit code 0 when the settings were read (and stored), 1 when the VxD
@@ -39,6 +43,7 @@
 #define NV50_ESCS_INI_SCALE 0x02
 #define NV50_ESCS_INI_OUT   0x04
 #define NV50_ESCS_NOTNATIVE 0x08
+#define NV50_ESCS_NEXTBOOT  0x10
 
 /* no C runtime: GCC may emit these for struct copies and zeroing loops
  * (core/settings.c) */
@@ -102,9 +107,9 @@ static int split(char *p, char **argv, int max)
 }
 
 static const char *const vsync_names[3] = { "app", "on", "off" };
-static const char *const scale_names[4] = { "none", "centre", "full", "aspect" };
+static const char *const scale_names[4] = { "centre", "centre", "full", "aspect" };   /* 0 (none) is centre */
 static const char *const fan_names[3] = { "auto", "fixed", "vbios" };
-static const char *const output_names[4] = { "auto", "tmds", "dac", "clone" };
+static const char *const onoff_names[2] = { "off", "on" };
 
 static const char *name_of(const char *const *names, DWORD n, DWORD v)
 {
@@ -135,15 +140,23 @@ static int number(const char *w)
 
 static void show(const char *what, const struct nv50_settings *s)
 {
-    say("%s gen %lu: vsync %s, fps 1/%lu, scale %s, fan %s (fixed %lu %%), output %s", what, (DWORD)s->gen,
-        name_of(vsync_names, 3, s->vsync), (DWORD)s->fps_div, name_of(scale_names, 4, s->scale),
-        name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, name_of(output_names, 4, s->output));
+    say("%s gen %lu: primary port %lu, secondary %s, scaling port 1 %s port 2 %s, vsync %s, fps 1/%lu, fan %s (fixed %lu %%)",
+        what, (DWORD)s->gen, (DWORD)s->primary, name_of(onoff_names, 2, s->secondary), name_of(scale_names, 4, s->scale1),
+        name_of(scale_names, 4, s->scale2), name_of(vsync_names, 3, s->vsync), (DWORD)s->fps_div,
+        name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed);
 }
 
 static void usage(void)
 {
-    say("usage: NVSET [show | reset | vsync app|on|off | fps 1..4 | scale none|centre|full|aspect |");
-    say("              fan auto|vbios|fixed [percent] | output auto|tmds|dac|clone] ...");
+    say("usage: NVSET [show | reset | vsync app|on|off | fps 1..4 | scale1 centre|full|aspect | scale2 ... |");
+    say("              primary 1|2 | secondary on|off | fan auto|vbios|fixed [percent]] ...");
+}
+
+/* "centre", "center", "none", "full", "aspect" (or 1..3) -> NV50_SCALE_*, -1 */
+static int scale_choice(const char *w)
+{
+    if (lstrcmpiA(w, "center") == 0 || lstrcmpiA(w, "none") == 0 || lstrcmpiA(w, "centered") == 0) return (int)NV50_SCALE_CENTRE;
+    return choice(w, scale_names, 4);
 }
 
 void __stdcall start(void)
@@ -197,16 +210,20 @@ void __stdcall start(void)
             want.fps_div = (u32)v;
         } else if (lstrcmpiA(k, "fps") == 0 && (v = number(val)) >= 1) {
             want.fps_div = (u32)v;          /* the VxD clamps to 1..4 */
-        } else if (lstrcmpiA(k, "scale") == 0 && (v = choice(lstrcmpiA(val, "center") ? val : "centre", scale_names, 4)) >= 0) {
-            want.scale = (u32)v;
+        } else if ((lstrcmpiA(k, "scale1") == 0 || lstrcmpiA(k, "scale") == 0) && (v = scale_choice(val)) >= 0) {
+            want.scale1 = (u32)(v ? v : (int)NV50_SCALE_CENTRE);
+        } else if (lstrcmpiA(k, "scale2") == 0 && (v = scale_choice(val)) >= 0) {
+            want.scale2 = (u32)(v ? v : (int)NV50_SCALE_CENTRE);
+        } else if (lstrcmpiA(k, "primary") == 0 && (lstrcmpiA(val, "1") == 0 || lstrcmpiA(val, "2") == 0)) {
+            want.primary = (u32)(val[0] - '0');
+        } else if (lstrcmpiA(k, "secondary") == 0 && (v = choice(val, onoff_names, 2)) >= 0) {
+            want.secondary = (u32)v;
         } else if (lstrcmpiA(k, "fan") == 0 && (v = choice(val, fan_names, 3)) >= 0) {
             want.fan_mode = (u32)v;
             if (v == (int)NV50_FAN_FIXED && i + 2 < argc && number(argv[i + 2]) >= 0) {
                 want.fan_fixed = (u32)number(argv[i + 2]);
                 i++;
             }
-        } else if (lstrcmpiA(k, "output") == 0 && (v = choice(val, output_names, 4)) >= 0) {
-            want.output = (u32)v;           /* auto 0, tmds 1, dac 2, clone 3 = the NV50_OUTPUT_* mask */
         } else {
             say("not understood: %s %s", k, val);
             usage();
@@ -229,35 +246,35 @@ void __stdcall start(void)
         ExitProcess(1);
     }
     show("now", &got);
-    if (got.fps_div != want.fps_div || got.fan_fixed != want.fan_fixed || got.scale != want.scale ||
-        got.vsync != want.vsync || got.fan_mode != want.fan_mode || got.output != want.output)
+    if (got.fps_div != want.fps_div || got.fan_fixed != want.fan_fixed || got.scale1 != want.scale1 ||
+        got.vsync != want.vsync || got.fan_mode != want.fan_mode || got.primary != want.primary)
         say("the VxD clamped what was asked (fps 1/%lu, fan fixed %lu %%) to the range it takes", (DWORD)want.fps_div,
             (DWORD)want.fan_fixed);
     if (got.gen == cur.gen) say("nothing changed");
     if (got.fan_mode != cur.fan_mode || got.fan_fixed != cur.fan_fixed)
         say("stored; the fan mode is not applied yet (docs/drivertab-plan.md T4)");
-    if (got.scale != cur.scale || got.output != cur.output) {
-        /* nv50.drv takes scale and output from the VxD; the escape makes it
-         * look now (a mode set again when they differ from the mode up) */
+    if (got.scale1 != cur.scale1 || got.scale2 != cur.scale2 || got.primary != cur.primary || got.secondary != cur.secondary) {
+        /* nv50.drv takes the display policy from the VxD; the escape makes
+         * it look now (a mode set again when it differs from the mode up) */
         HDC dc = GetDC(NULL);
         DWORD q = NV50_ESC_SETTINGS;        /* QUERYESCSUPPORT: a 32-bit int from Win32 (GDI passes it on) */
         int r = dc ? ExtEscape(dc, QUERYESCSUPPORT, sizeof q, (LPCSTR)&q, 0, NULL) : 0;
         if (r <= 0) {
-            say("nv50.drv does not take NV50_ESC_SETTINGS (QUERYESCSUPPORT %d): scale and output apply at the next "
+            say("nv50.drv does not take NV50_ESC_SETTINGS (QUERYESCSUPPORT %d): the display settings apply at the next "
                 "mode set", r);
         } else {
             r = ExtEscape(dc, NV50_ESC_SETTINGS, 0, NULL, 0, NULL);
             if (r <= 0) {
                 say("nv50.drv: NV50_ESC_SETTINGS %d: the display could not take them; nv50.drv stored the previous "
-                    "scale and output again%s (debugcon.log has why)", r,
+                    "display settings again%s (debugcon.log has why)", r,
                     r == -2 ? " and the desktop is on the VBE path until Windows restarts" : "");
                 rc = 1;
             } else {
                 r -= 1;
-                say("nv50.drv: %s%s%s", (r & NV50_ESCS_RESET) ? "the mode was set again with them" :
-                    (r & NV50_ESCS_NOTNATIVE) ? "the VBE path: scale and output do not apply" : "nothing to set again",
-                    (r & NV50_ESCS_INI_SCALE) ? "; SYSTEM.INI [display] ScalingMode overrides the scale" : "",
-                    (r & NV50_ESCS_INI_OUT) ? "; SYSTEM.INI [display] Outputs overrides the output" : "");
+                say("nv50.drv: %s", (r & NV50_ESCS_RESET) ? "the mode was set again with them" :
+                    (r & NV50_ESCS_NEXTBOOT) ? "that primary screen cannot take the desktop mode: stored, it applies at "
+                    "the next start (in 640x480 at 60 Hz if it must)" :
+                    (r & NV50_ESCS_NOTNATIVE) ? "the VBE path: the display settings do not apply" : "nothing to set again");
             }
         }
         if (dc) ReleaseDC(NULL, dc);

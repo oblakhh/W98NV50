@@ -131,6 +131,7 @@ typedef char vmm9x_dioc_size_check[sizeof(struct dioc_params) == 0x30 ? 1 : -1];
  * (GetLastError in the caller). */
 #define ERROR_INVALID_FUNCTION   1u
 #define ERROR_NOT_ENOUGH_MEMORY  8u
+#define ERROR_INVALID_DATA       13u      /* NV50_ERR_RANGE (API 9): the primary screen cannot take the mode */
 #define ERROR_GEN_FAILURE        31u
 #define ERROR_NOT_SUPPORTED      50u
 #define ERROR_INVALID_PARAMETER  87u

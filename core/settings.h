@@ -20,22 +20,26 @@
 #define NV50_FAN_FIXED_DEFAULT  50u     /* percent: what "fixed" starts at before the user moves it */
 
 /* nv50_settings_clamp / nv50_settings_store: which fields a call changed */
-#define NV50_SETTING_SCALE      (1u << 0)
+#define NV50_SETTING_SCALE1     (1u << 0)
 #define NV50_SETTING_VSYNC      (1u << 1)
 #define NV50_SETTING_FPS_DIV    (1u << 2)
 #define NV50_SETTING_FAN_MODE   (1u << 3)
 #define NV50_SETTING_FAN_FIXED  (1u << 4)
-#define NV50_SETTING_OUTPUT     (1u << 5)
+#define NV50_SETTING_PRIMARY    (1u << 5)   /* API 9: was OUTPUT */
 #define NV50_SETTING_RESERVED   (1u << 6)   /* gamma[], flags or reserved[] */
+#define NV50_SETTING_SECONDARY  (1u << 7)   /* API 9 */
+#define NV50_SETTING_SCALE2     (1u << 8)   /* API 9 */
+#define NV50_SETTING_DISPLAY    (NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2)
 
 /* Every field at its default, gen 0. */
 void nv50_settings_defaults(struct nv50_settings *s);
 
 /* Brings every field into its range in place: a number outside it to the
  * nearest end (fps_div 0 -> 1, 9 -> 4; fan_fixed 150 -> 100), an unknown
- * choice to the default (vsync 7 -> APP, scale 9 -> ASPECT, an output mask
- * with an unknown bit -> AUTO), the reserved fields to 0. gen is left
- * alone. Returns the NV50_SETTING_* bits of the fields it changed. */
+ * choice to the default (vsync 7 -> APP, a scale 9 -> CENTRE, primary 3 ->
+ * 1, secondary 2 -> off), NONE to CENTRE (the same picture; API 9 keeps
+ * one name for it), the reserved fields to 0. gen is left alone. Returns
+ * the NV50_SETTING_* bits of the fields it changed. */
 u32 nv50_settings_clamp(struct nv50_settings *s);
 
 /* SETTINGS_SET: *cur becomes a clamped copy of *in, with cur's gen, bumped
@@ -46,14 +50,16 @@ u32 nv50_settings_clamp(struct nv50_settings *s);
 u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *in, u32 *clamped);
 
 /* The registry form (docs/drivertab-plan.md T2): HKLM\NV50_SETTINGS_KEY
- * holds one DWORD value per stored field, named like the field ("scale",
- * "vsync", "fps_div", "fan_mode", "fan_fixed", "output"). nv50core.vxd
+ * holds one DWORD value per stored field, named like the field ("scale1",
+ * "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
+ * "scale2"; API 9: the "scale" and "output" values of API 8 are no longer
+ * read, so the display starts from the policy's defaults). nv50core.vxd
  * reads them at load (a value that is absent or not a number keeps its
  * default; then the whole set is clamped) and writes all of them after
  * every SETTINGS_SET that changed a value. gen, gamma[], flags and
  * reserved[] are not stored. */
 #define NV50_SETTINGS_KEY   "Software\\nvlegacy\\nv50"
-#define NV50_SETTINGS_NREG  6u
+#define NV50_SETTINGS_NREG  8u
 
 /* The i-th stored value (0 .. NV50_SETTINGS_NREG - 1): its name, and its
  * NV50_SETTING_* bit in *bit (may be NULL); NULL past the end. */

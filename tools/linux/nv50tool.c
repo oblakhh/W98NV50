@@ -23,8 +23,11 @@
  *   nv50tool disp-state         read-only: PDISPLAY status and the core method mirror
  *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
- *   nv50tool native-set [--outputs auto|tmds|dac|clone] [--src WxH] [--bpp 8|32] [--scale m] [--hold s] [--release leave|fini|full]
- *                             the VxD's own sequence through the api.h calls (core/disp/native.c, M5/M7)
+ *   nv50tool native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH]
+ *                       [--bpp 8|32] [--hold s] [--release leave|fini|full]
+ *                             the VxD's own sequence through the api.h calls (core/disp/native.c, M5/M7, the
+ *                             display policy: docs/display-policy.md); m = centre|full|aspect
+ *   nv50tool disp-ports        the probe and DISP_PORTS: what is on each port (API 9)
  *   nv50tool disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH]
  *                     [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f]
  *                     [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y]
@@ -902,42 +905,63 @@ static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const 
     return bad;
 }
 
-/* ------------------------------------------------- native-set (M5/M7): the api.h path */
+/* ------------------------------------------------- native-set (M5/M7, the display policy): the api.h path */
 
-static const char *outputs_name(u32 m)
+static u32 pol_primary = 1, pol_secondary = 0, pol_scale1 = NV50_SCALE_CENTRE, pol_scale2 = NV50_SCALE_CENTRE;
+static u32 pol_refresh;                 /* --refresh N|optimal: mode_set_in.refresh */
+
+static const char *screen_str(u32 s)
 {
-    return m == NV50_OUTPUT_TMDS ? "tmds" : m == NV50_OUTPUT_DAC ? "dac" : m == NV50_OUTPUT_CLONE ? "clone" : m ? "?" : "auto";
+    return s == NV50_SCREEN_DIGITAL ? "digital" : s == NV50_SCREEN_ANALOG ? "analog" : "none";
 }
 
-static int parse_outputs(const char *s, u32 *m)
+static const char *sec_str(u32 w)
 {
-    if (!s || !strcmp(s, "auto")) *m = NV50_OUTPUT_AUTO;
-    else if (!strcmp(s, "tmds")) *m = NV50_OUTPUT_TMDS;
-    else if (!strcmp(s, "dac")) *m = NV50_OUTPUT_DAC;
-    else if (!strcmp(s, "clone")) *m = NV50_OUTPUT_CLONE;
-    else if (s[0] >= '0' && s[0] <= '3' && !s[1]) *m = (u32)(s[0] - '0');
-    else return -1;
-    return 0;
+    switch (w) {
+    case NV50_SEC_UP: return "up";
+    case NV50_SEC_OFF: return "off (setting)";
+    case NV50_SEC_NOSCREEN: return "off (no second screen)";
+    case NV50_SEC_NOFIT: return "off (nothing fits)";
+    case NV50_SEC_FAILED: return "FAILED";
+    default: return "no mode set yet";
+    }
+}
+
+static void print_ports(struct nv50_core *c)
+{
+    struct nv50_disp_ports_out po;
+    u32 i;
+    int r = nv50_disp_ports(c, &po);
+    printf("DISP_PORTS -> %d: state %u, %u screen(s)%s, primary port %u, secondary port %u (%s)\n", r, po.state, po.screens,
+           po.blind ? " (none found: port 1 blind)" : "", po.primary, po.secondary, sec_str(po.sec_why));
+    for (i = 0; r == NV50_OK && i < 2; i++) {
+        const struct nv50_port_info *p = &po.port[i];
+        printf("  port %u: %s screen \"%s\"%s, dcb DAC %d TMDS %d, preferred %ux%u@%u, head %d%s", i + 1, screen_str(p->screen),
+               (const char *)p->name, p->edid ? " (EDID)" : "", (int)p->dcb_dac, (int)p->dcb_tmds, p->pref_width, p->pref_height,
+               p->pref_refresh, (int)p->head, p->head != ~0u ? "" : " (not driven)");
+        if (p->head != ~0u) printf(": %ux%u@%u scale %u", p->width, p->height, p->refresh, p->scale);
+        printf("\n");
+    }
 }
 
 /* native-set: what nv50core.vxd does for nv50.drv, on Linux: the full core
- * init (as the VxD's), MODE_LIST (the probe: ROM, DCB, the EDIDs, the DAC
- * load detect), GET_INFO, MODE_SET with the outputs asked, the pattern
- * drawn at mode_set_out.fb_offset through BAR1, a hold with the supervisor
- * poll (the VxD's tick), then MODE_RELEASE with the policy asked (fini by
- * default, so the engine is down at exit; leave keeps the picture). */
-static int cmd_native_set(struct nv50_core *c, const char *outputs_name_in, const char *src, const char *scale_name, u32 hold,
-                          const char *release_name)
+ * init (as the VxD's), MODE_LIST for the primary (the probe: ROM, DCB, the
+ * ports' EDIDs and the DAC load detect; each mode's verdict), DISP_PORTS,
+ * MODE_SET with the policy asked (--primary 1|2, --secondary on|off,
+ * --scale1/--scale2, --refresh), the pattern drawn at mode_set_out.fb_offset
+ * through BAR1, a hold with the supervisor poll (the VxD's tick), then
+ * MODE_RELEASE with the policy asked (fini by default, so the engine is
+ * down at exit; leave keeps the picture). */
+static int cmd_native_set(struct nv50_core *c, const char *src, u32 hold, const char *release_name)
 {
     static struct nv50_mode_list_out list;
+    struct nv50_mode_list_in li;
     struct nv50_mode_set_in in;
     struct nv50_mode_set_out out;
     struct nv50_info info;
-    u32 outputs, scale, src_w = 1024, src_h = 768, i, id = ~0u, policy;
+    u32 src_w = 1024, src_h = 768, i, k, id = ~0u, policy;
     int r;
 
-    if (parse_outputs(outputs_name_in, &outputs)) { fprintf(stderr, "native-set: --outputs takes auto, tmds, dac or clone\n"); return 2; }
-    if (parse_scale(scale_name, &scale)) { fprintf(stderr, "native-set: --scale takes none, centre, full or aspect\n"); return 2; }
     if (src && parse_wh(src, &src_w, &src_h)) { fprintf(stderr, "native-set: --src takes WxH\n"); return 2; }
     if (fb_bpp != 8 && fb_bpp != 32) { fprintf(stderr, "native-set: --bpp takes 8 or 32\n"); return 2; }
     if (!release_name || !strcmp(release_name, "fini")) policy = NV50_PARK_FINI;
@@ -946,35 +970,51 @@ static int cmd_native_set(struct nv50_core *c, const char *outputs_name_in, cons
     else { fprintf(stderr, "native-set: --release takes leave, fini or full\n"); return 2; }
 
     if (bringup_init(c)) return 1;
-    r = nv50_mode_list(c, &list);
-    printf("MODE_LIST -> %d: %u mode(s)%s\n", r, list.count, list.count && (list.modes[0].flags & NV50_MODEF_NATIVE) ? " (native)" : "");
+    memset(&li, 0, sizeof li);
+    li.primary = pol_primary;
+    r = nv50_mode_list(c, &li, &list);
+    printf("MODE_LIST (primary %u) -> %d: %u mode(s)%s\n", pol_primary, r, list.count,
+           list.count && (list.modes[0].flags & NV50_MODEF_NATIVE) ? " (native)" : "");
     if (r != NV50_OK) return 1;
-    for (i = 0; i < list.count; i++)
-        if (list.modes[i].width == src_w && list.modes[i].height == src_h && list.modes[i].bpp == fb_bpp) id = i;
+    for (i = 0; i < list.count; i++) {
+        const struct nv50_mode *m = &list.modes[i];
+        if (m->width == src_w && m->height == src_h && m->bpp == fb_bpp) id = i;
+        if (m->bpp != 32) continue;
+        printf("  %4ux%-4u %s", m->width, m->height, m->flags & NV50_MODEF_FITS ? "fits" : "DOES NOT FIT");
+        if (m->flags & NV50_MODEF_FITS) {
+            printf(", default %u Hz, rates", m->refresh);
+            for (k = 0; k < NV50_REFRESH_N; k++) if (m->refresh_mask & (1u << k)) printf(" %u", NV50_REFRESH_RATE(k));
+        }
+        printf("\n");
+    }
     if (id == ~0u) { fprintf(stderr, "native-set: %ux%ux%u is not in the native table\n", src_w, src_h, fb_bpp); return 2; }
-    nv50_core_get_info(c, &info);
-    printf("GET_INFO: api %u flags %x disp state %u, TMDS dcb %d, outputs offered %x (%s), up %x, DAC dcb %d, load detect %s, timing %ux%u\n",
-           info.api_version, info.core_flags, info.disp_state, (int)info.disp_outp, info.disp_outputs, outputs_name(info.disp_outputs),
-           info.disp_outputs_up, (int)info.disp_dac_outp,
-           info.disp_dac_load == NV50_DACLOAD_NOTRUN ? "not run" : info.disp_dac_load == NV50_DACLOAD_NORESULT ? "no result" :
-           info.disp_dac_load ? "MONITOR SEEN" : "no monitor", info.disp_out_width, info.disp_out_height);
+    print_ports(c);
 
     memset(&in, 0, sizeof in);
     in.id = id;
-    in.scale = scale;
-    in.outputs = outputs;
+    in.refresh = pol_refresh;
+    in.primary = pol_primary;
+    in.secondary = pol_secondary;
+    in.scale1 = pol_scale1;
+    in.scale2 = pol_scale2;
     r = nv50_mode_set(c, &in, &out);
-    printf("MODE_SET id %u (%ux%ux%u) scale %u outputs %s -> %d: fb at VRAM %x pitch %u, picture %ux%u on %ux%u, outputs %x (%s)\n", id,
-           src_w, src_h, fb_bpp, scale, outputs_name(outputs), r, out.fb_offset, out.fb_pitch, out.view_width, out.view_height,
-           out.out_width, out.out_height, out.outputs, outputs_name(out.outputs));
+    printf("MODE_SET id %u (%ux%ux%u) refresh %u primary %u secondary %u scale %u/%u -> %d: fb at VRAM %x pitch %u; "
+           "head 0 port %u %ux%u@%u picture %ux%u; secondary port %u %ux%u@%u (%s)\n", id, src_w, src_h, fb_bpp, pol_refresh,
+           pol_primary, pol_secondary, pol_scale1, pol_scale2, r, out.fb_offset, out.fb_pitch, out.primary, out.out_width,
+           out.out_height, out.refresh, out.view_width, out.view_height, out.secondary, out.sec_width, out.sec_height,
+           out.sec_refresh, sec_str(out.sec_why));
     if (r != NV50_OK) {
         nv50_core_get_info(c, &info);
-        printf("native-set: FAILED; disp state %u (the VBE fallback would run now)\n", info.disp_state);
+        printf("native-set: %s; disp state %u\n", r == NV50_ERR_RANGE ? "REFUSED (the primary cannot take the mode; the display "
+               "driver would start in 640x480 at 60 Hz)" : "FAILED (the VBE fallback would run now)", info.disp_state);
         return 1;
     }
     nv50_core_get_info(c, &info);
-    printf("GET_INFO after the set: state %u, outputs up %x, fb_offset %x, timing %ux%u, curs_lin %s\n", info.disp_state,
-           info.disp_outputs_up, info.fb_offset, info.disp_out_width, info.disp_out_height, info.curs_lin ? "mapped" : "0");
+    printf("GET_INFO after the set: state %u, screens %x, heads %x, primary port %u secondary port %u, %u Hz, dcb %d, fb_offset %x, "
+           "timing %ux%u, curs_lin %s (%u page(s))\n", info.disp_state, info.disp_screens, info.disp_heads, info.disp_primary,
+           info.disp_secondary, info.disp_refresh, (int)info.disp_outp, info.fb_offset, info.disp_out_width, info.disp_out_height,
+           info.curs_lin ? "mapped" : "0", info.curs_heads);
+    print_ports(c);
     /* the pattern where nv50.drv would draw: BAR1 offset fb_offset (the identity window) */
     if (!c->bar1.cpu || out.fb_offset + (u64)out.fb_pitch * out.height > c->bar1_ident) {
         fprintf(stderr, "native-set: no BAR1 mapping of the framebuffer\n");
@@ -993,8 +1033,17 @@ static int cmd_native_set(struct nv50_core *c, const char *outputs_name_in, cons
     }
     r = nv50_mode_release(c, NV50_RELEASE_OTHER, policy);
     nv50_core_get_info(c, &info);
-    printf("MODE_RELEASE (%s) -> %d: state %u, outputs up %x, engine %s\n", release_name ? release_name : "fini", r, info.disp_state,
-           info.disp_outputs_up, c->disp ? "still up" : "down");
+    printf("MODE_RELEASE (%s) -> %d: state %u, heads %x, engine %s\n", release_name ? release_name : "fini", r, info.disp_state,
+           info.disp_heads, c->disp ? "still up" : "down");
+    return 0;
+}
+
+static int parse_scale_api(const char *s, u32 *v)
+{
+    if (!strcmp(s, "centre") || !strcmp(s, "center") || !strcmp(s, "centered") || !strcmp(s, "none")) *v = NV50_SCALE_CENTRE;
+    else if (!strcmp(s, "full")) *v = NV50_SCALE_FULL;
+    else if (!strcmp(s, "aspect")) *v = NV50_SCALE_ASPECT;
+    else return -1;
     return 0;
 }
 
@@ -1003,7 +1052,7 @@ int main(int argc, char **argv)
     int r, i, j, force = 0;
     u32 hold = 0, outps = 0;
     const char *rom_file = NULL, *save_file = NULL, *dump_file = NULL, *mode = NULL, *src = NULL, *scale = NULL;
-    const char *outputs = NULL, *release = NULL;
+    const char *release = NULL;
     for (i = j = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_file = argv[++i];
@@ -1027,7 +1076,15 @@ int main(int argc, char **argv)
             }
         }
         else if (!strcmp(argv[i], "--load-detect")) disp_load_detect = 1;
-        else if (!strcmp(argv[i], "--outputs") && i + 1 < argc) outputs = argv[++i];
+        else if (!strcmp(argv[i], "--primary") && i + 1 < argc) pol_primary = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--secondary") && i + 1 < argc) { i++; pol_secondary = !strcmp(argv[i], "on") || !strcmp(argv[i], "1"); }
+        else if ((!strcmp(argv[i], "--scale1") || !strcmp(argv[i], "--scale2")) && i + 1 < argc) {
+            u32 v;
+            if (parse_scale_api(argv[i + 1], &v)) { fprintf(stderr, "%s takes centre, full or aspect\n", argv[i]); return 2; }
+            if (argv[i][7] == '1') pol_scale1 = v; else pol_scale2 = v;
+            i++;
+        }
+        else if (!strcmp(argv[i], "--refresh") && i + 1 < argc) { i++; pol_refresh = !strcmp(argv[i], "optimal") ? NV50_REFRESH_OPTIMAL : (u32)strtoul(argv[i], NULL, 0); }
         else if (!strcmp(argv[i], "--release") && i + 1 < argc) release = argv[++i];
         else if (!strcmp(argv[i], "--cycles") && i + 1 < argc) disp_cycles = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--keep")) disp_keep = 1;
@@ -1045,7 +1102,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|native-set [--outputs auto|tmds|dac|clone] [--src WxH] [--bpp 8|32] [--scale m] [--hold s] [--release leave|fini|full]|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -1063,7 +1120,8 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
     else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outps, mode, src, scale, hold, dump_file);
-    else if (!strcmp(argv[1], "native-set")) r = cmd_native_set(&core, outputs, src, scale, hold, release);
+    else if (!strcmp(argv[1], "native-set")) r = cmd_native_set(&core, src, hold, release);
+    else if (!strcmp(argv[1], "disp-ports")) { r = bringup_init(&core); if (!r) print_ports(&core); }
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);

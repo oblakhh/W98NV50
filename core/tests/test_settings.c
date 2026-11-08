@@ -2,28 +2,32 @@
  * the store SETTINGS_SET does, the registry form (names, fields, parsing
  * the value data), the flip rule per vsync / fps setting and application
  * flags, and the take-point counting nv50hal.dll's Flip uses; plus the
- * API 8 layouts. No hardware, no fake card. */
+ * API 8/9 layouts (API 9: the display policy's primary, secondary and
+ * per-port scaling in output's and two reserved slots). No hardware, no
+ * fake card. */
 #include "testcore.h"
 #include "settings.h"
 
 static void test_abi(void)
 {
-    CHECK_EQ(NV50CORE_API_VERSION, 8);
+    CHECK_EQ(NV50CORE_API_VERSION, 9);
     CHECK_EQ(NV50_IOCTL_SETTINGS_GET, 0x50);
     CHECK_EQ(NV50_IOCTL_SETTINGS_SET, 0x51);
     CHECK_EQ(NV50_IOCTL_THERM_GET, 0x52);
     CHECK_EQ(NV50_IOCTL_THERM_SET, 0x53);
     CHECK_EQ(sizeof(struct nv50_settings), 64);
     CHECK_EQ(offsetof(struct nv50_settings, gen), 0);
-    CHECK_EQ(offsetof(struct nv50_settings, scale), 4);
+    CHECK_EQ(offsetof(struct nv50_settings, scale1), 4);         /* API 8's scale */
     CHECK_EQ(offsetof(struct nv50_settings, vsync), 8);
     CHECK_EQ(offsetof(struct nv50_settings, fps_div), 12);
     CHECK_EQ(offsetof(struct nv50_settings, fan_mode), 16);
     CHECK_EQ(offsetof(struct nv50_settings, fan_fixed), 20);
-    CHECK_EQ(offsetof(struct nv50_settings, output), 24);
+    CHECK_EQ(offsetof(struct nv50_settings, primary), 24);       /* API 8's output */
     CHECK_EQ(offsetof(struct nv50_settings, gamma), 28);
     CHECK_EQ(offsetof(struct nv50_settings, flags), 40);
-    CHECK_EQ(offsetof(struct nv50_settings, reserved), 44);
+    CHECK_EQ(offsetof(struct nv50_settings, secondary), 44);     /* API 8's reserved[0] */
+    CHECK_EQ(offsetof(struct nv50_settings, scale2), 48);
+    CHECK_EQ(offsetof(struct nv50_settings, reserved), 52);
     CHECK_EQ(sizeof(struct nv50_therm_info_out), 64);
     CHECK_EQ(offsetof(struct nv50_therm_info_out, t_hi), 40);
     CHECK_EQ(sizeof(struct nv50_therm_set_in), 16);
@@ -37,15 +41,17 @@ static void test_defaults(void)
     memset(&s, 0xa5, sizeof s);
     nv50_settings_defaults(&s);
     CHECK_EQ(s.gen, 0);
-    CHECK_EQ(s.scale, NV50_SCALE_ASPECT);
+    CHECK_EQ(s.scale1, NV50_SCALE_CENTRE);              /* the policy: centred is the default */
     CHECK_EQ(s.vsync, NV50_VSYNC_APP);
     CHECK_EQ(s.fps_div, 1);
     CHECK_EQ(s.fan_mode, NV50_FAN_AUTO);
     CHECK_EQ(s.fan_fixed, 50);
-    CHECK_EQ(s.output, NV50_OUTPUT_AUTO);
+    CHECK_EQ(s.primary, 1);
+    CHECK_EQ(s.secondary, NV50_SECONDARY_OFF);
+    CHECK_EQ(s.scale2, NV50_SCALE_CENTRE);
     for (i = 0; i < 3; i++) CHECK_EQ(s.gamma[i], 0);
     CHECK_EQ(s.flags, 0);
-    for (i = 0; i < 5; i++) CHECK_EQ(s.reserved[i], 0);
+    for (i = 0; i < 3; i++) CHECK_EQ(s.reserved[i], 0);
     CHECK_EQ(nv50_settings_clamp(&s), 0);       /* the defaults are in range */
 }
 
@@ -56,45 +62,55 @@ static void test_clamp(void)
     nv50_settings_defaults(&d);
     /* every valid value passes unchanged */
     s = d;
-    s.scale = NV50_SCALE_NONE; s.vsync = NV50_VSYNC_OFF; s.fps_div = 4; s.fan_mode = NV50_FAN_VBIOS;
-    s.fan_fixed = 0; s.output = NV50_OUTPUT_CLONE; s.gen = 77;
+    s.scale1 = NV50_SCALE_ASPECT; s.vsync = NV50_VSYNC_OFF; s.fps_div = 4; s.fan_mode = NV50_FAN_VBIOS;
+    s.fan_fixed = 0; s.primary = 2; s.secondary = NV50_SECONDARY_ON; s.scale2 = NV50_SCALE_FULL; s.gen = 77;
     CHECK_EQ(nv50_settings_clamp(&s), 0);
-    CHECK_EQ(s.scale, NV50_SCALE_NONE);
+    CHECK_EQ(s.scale1, NV50_SCALE_ASPECT);
     CHECK_EQ(s.vsync, NV50_VSYNC_OFF);
     CHECK_EQ(s.fps_div, 4);
     CHECK_EQ(s.fan_mode, NV50_FAN_VBIOS);
     CHECK_EQ(s.fan_fixed, 0);
-    CHECK_EQ(s.output, NV50_OUTPUT_CLONE);
+    CHECK_EQ(s.primary, 2);
+    CHECK_EQ(s.secondary, NV50_SECONDARY_ON);
+    CHECK_EQ(s.scale2, NV50_SCALE_FULL);
     CHECK_EQ(s.gen, 77);                        /* gen is not the clamp's business */
-    s.fan_fixed = 100; s.output = NV50_OUTPUT_DAC; s.vsync = NV50_VSYNC_ON;
+    s.fan_fixed = 100; s.primary = 1; s.vsync = NV50_VSYNC_ON; s.scale1 = NV50_SCALE_CENTRE;
     CHECK_EQ(nv50_settings_clamp(&s), 0);
     /* out of range: the nearest end for numbers, the default for choices */
     s = d;
-    s.scale = 4; s.vsync = 3; s.fps_div = 0; s.fan_mode = 3; s.fan_fixed = 101; s.output = 4;
+    s.scale1 = 4; s.vsync = 3; s.fps_div = 0; s.fan_mode = 3; s.fan_fixed = 101; s.primary = 3; s.secondary = 2;
+    s.scale2 = 0xffffffffu;
     m = nv50_settings_clamp(&s);
-    CHECK_EQ(m, NV50_SETTING_SCALE | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
-                    NV50_SETTING_FAN_FIXED | NV50_SETTING_OUTPUT);
-    CHECK_EQ(s.scale, NV50_SCALE_ASPECT);
+    CHECK_EQ(m, NV50_SETTING_SCALE1 | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
+                    NV50_SETTING_FAN_FIXED | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2);
+    CHECK_EQ(s.scale1, NV50_SCALE_CENTRE);
     CHECK_EQ(s.vsync, NV50_VSYNC_APP);
     CHECK_EQ(s.fps_div, 1);
     CHECK_EQ(s.fan_mode, NV50_FAN_AUTO);
     CHECK_EQ(s.fan_fixed, 100);
-    CHECK_EQ(s.output, NV50_OUTPUT_AUTO);
+    CHECK_EQ(s.primary, 1);
+    CHECK_EQ(s.secondary, NV50_SECONDARY_OFF);
+    CHECK_EQ(s.scale2, NV50_SCALE_CENTRE);
+    /* "none" (API 8's default name for the 1:1 picture) is stored as centred */
+    s.scale1 = NV50_SCALE_NONE; s.primary = 0;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY);
+    CHECK_EQ(s.scale1, NV50_SCALE_CENTRE);
+    CHECK_EQ(s.primary, 1);
     s.fps_div = 5;
     CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV);
     CHECK_EQ(s.fps_div, 4);
-    s.fps_div = 0xffffffffu; s.output = NV50_OUTPUT_TMDS | 0x80000000u; s.vsync = 0xffffffffu;
-    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV | NV50_SETTING_OUTPUT | NV50_SETTING_VSYNC);
+    s.fps_div = 0xffffffffu; s.secondary = 0x80000001u; s.vsync = 0xffffffffu;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV | NV50_SETTING_SECONDARY | NV50_SETTING_VSYNC);
     CHECK_EQ(s.fps_div, 4);
-    CHECK_EQ(s.output, NV50_OUTPUT_AUTO);
+    CHECK_EQ(s.secondary, NV50_SECONDARY_OFF);
     CHECK_EQ(s.vsync, NV50_VSYNC_APP);
     /* the reserved fields go to 0 */
     s = d;
-    s.gamma[1] = 140; s.flags = 1; s.reserved[4] = 9;
+    s.gamma[1] = 140; s.flags = 1; s.reserved[2] = 9;
     CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_RESERVED);
     CHECK_EQ(s.gamma[1], 0);
     CHECK_EQ(s.flags, 0);
-    CHECK_EQ(s.reserved[4], 0);
+    CHECK_EQ(s.reserved[2], 0);
 }
 
 static void test_store(void)
@@ -129,17 +145,18 @@ static void test_store(void)
     CHECK_EQ(cur.gen, 2);
     /* a value clamped to what is stored already changes nothing */
     in.fps_div = 4; in.fan_fixed = 100; in.flags = 0;
-    in.output = 0x10;                   /* unknown bit -> AUTO, which it is */
+    in.primary = 7;                     /* unknown port -> 1, which it is */
     m = nv50_settings_store(&cur, &in, &c);
     CHECK_EQ(m, 0);
-    CHECK_EQ(c, NV50_SETTING_OUTPUT);
+    CHECK_EQ(c, NV50_SETTING_PRIMARY);
     CHECK_EQ(cur.gen, 2);
     /* every field */
-    in.scale = NV50_SCALE_FULL; in.vsync = NV50_VSYNC_ON; in.fps_div = 2; in.fan_mode = NV50_FAN_FIXED;
-    in.fan_fixed = 40; in.output = NV50_OUTPUT_DAC;
+    in.scale1 = NV50_SCALE_FULL; in.vsync = NV50_VSYNC_ON; in.fps_div = 2; in.fan_mode = NV50_FAN_FIXED;
+    in.fan_fixed = 40; in.primary = 2; in.secondary = NV50_SECONDARY_ON; in.scale2 = NV50_SCALE_ASPECT;
     m = nv50_settings_store(&cur, &in, NULL);
-    CHECK_EQ(m, NV50_SETTING_SCALE | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
-                    NV50_SETTING_FAN_FIXED | NV50_SETTING_OUTPUT);
+    CHECK_EQ(m, NV50_SETTING_SCALE1 | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
+                    NV50_SETTING_FAN_FIXED | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2);
+    CHECK_EQ(m & NV50_SETTING_DISPLAY, NV50_SETTING_DISPLAY);
     CHECK_EQ(cur.gen, 3);
     CHECK_EQ(cur.fan_fixed, 40);
     /* gen wraps past 0 */
@@ -153,11 +170,12 @@ static void test_store(void)
  * once, and a load as the VxD does it (defaults, the values found, clamp). */
 static void test_reg_map(void)
 {
-    static const char *const names[6] = { "scale", "vsync", "fps_div", "fan_mode", "fan_fixed", "output" };
+    static const char *const names[8] = { "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
+                                          "scale2" };
     struct nv50_settings s, d;
-    u32 i, bit, all = 0, bits[6];
+    u32 i, bit, all = 0, bits[8];
     u32 *f;
-    CHECK_EQ(NV50_SETTINGS_NREG, 6);
+    CHECK_EQ(NV50_SETTINGS_NREG, 8);
     CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\nvlegacy\\nv50") == 0);
     nv50_settings_defaults(&s);
     for (i = 0; i < NV50_SETTINGS_NREG; i++) {
@@ -165,40 +183,48 @@ static void test_reg_map(void)
         CHECK(n != NULL && strcmp(n, names[i]) == 0);
         CHECK(bit && !(bit & (bit - 1)));           /* one bit each */
         CHECK(!(all & bit));
+        CHECK(bit != NV50_SETTING_RESERVED);
         all |= bit;
         bits[i] = bit;
         f = nv50_settings_reg_field(&s, i);
         CHECK(f != NULL);
-        /* the field sits inside the struct, past gen, before gamma[] */
-        CHECK((u8 *)f >= (u8 *)&s.scale && (u8 *)f <= (u8 *)&s.output);
+        /* the field sits inside the struct, past gen, not in gamma[] or reserved[] */
+        CHECK((u8 *)f >= (u8 *)&s.scale1 && (u8 *)f <= (u8 *)&s.scale2);
+        CHECK(!((u8 *)f >= (u8 *)&s.gamma[0] && (u8 *)f <= (u8 *)&s.flags));
         CHECK(nv50_settings_reg_name(i, NULL) == n);
     }
-    CHECK_EQ(all, NV50_SETTING_SCALE | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
-                      NV50_SETTING_FAN_FIXED | NV50_SETTING_OUTPUT);
+    CHECK_EQ(all, NV50_SETTING_SCALE1 | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
+                      NV50_SETTING_FAN_FIXED | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2);
     CHECK(nv50_settings_reg_name(NV50_SETTINGS_NREG, &bit) == NULL);
     CHECK(nv50_settings_reg_field(&s, NV50_SETTINGS_NREG) == NULL);
     /* each name names its field: a distinct value per field comes back by name */
-    CHECK(nv50_settings_reg_field(&s, 0) == &s.scale && bits[0] == NV50_SETTING_SCALE);
+    CHECK(nv50_settings_reg_field(&s, 0) == &s.scale1 && bits[0] == NV50_SETTING_SCALE1);
     CHECK(nv50_settings_reg_field(&s, 1) == &s.vsync && bits[1] == NV50_SETTING_VSYNC);
     CHECK(nv50_settings_reg_field(&s, 2) == &s.fps_div && bits[2] == NV50_SETTING_FPS_DIV);
     CHECK(nv50_settings_reg_field(&s, 3) == &s.fan_mode && bits[3] == NV50_SETTING_FAN_MODE);
     CHECK(nv50_settings_reg_field(&s, 4) == &s.fan_fixed && bits[4] == NV50_SETTING_FAN_FIXED);
-    CHECK(nv50_settings_reg_field(&s, 5) == &s.output && bits[5] == NV50_SETTING_OUTPUT);
-    /* a load: three values found (one out of range), three absent */
+    CHECK(nv50_settings_reg_field(&s, 5) == &s.primary && bits[5] == NV50_SETTING_PRIMARY);
+    CHECK(nv50_settings_reg_field(&s, 6) == &s.secondary && bits[6] == NV50_SETTING_SECONDARY);
+    CHECK(nv50_settings_reg_field(&s, 7) == &s.scale2 && bits[7] == NV50_SETTING_SCALE2);
+    /* a load: four values found (one out of range), four absent */
     nv50_settings_defaults(&d);
     nv50_settings_defaults(&s);
     *nv50_settings_reg_field(&s, 0) = NV50_SCALE_FULL;
     *nv50_settings_reg_field(&s, 2) = 9;
-    *nv50_settings_reg_field(&s, 5) = NV50_OUTPUT_DAC;
+    *nv50_settings_reg_field(&s, 5) = 2;
+    *nv50_settings_reg_field(&s, 6) = NV50_SECONDARY_ON;
     CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV);
-    CHECK_EQ(s.scale, NV50_SCALE_FULL);
+    CHECK_EQ(s.scale1, NV50_SCALE_FULL);
     CHECK_EQ(s.fps_div, NV50_FPS_DIV_MAX);
-    CHECK_EQ(s.output, NV50_OUTPUT_DAC);
+    CHECK_EQ(s.primary, 2);
+    CHECK_EQ(s.secondary, NV50_SECONDARY_ON);
+    CHECK_EQ(s.scale2, d.scale2);
     CHECK_EQ(s.vsync, d.vsync);
     CHECK_EQ(s.fan_mode, d.fan_mode);
     CHECK_EQ(s.fan_fixed, d.fan_fixed);
     CHECK_EQ(s.gen, 0);
 }
+
 
 static void parse_ok(u32 type, const char *data, u32 len, u32 want, int line)
 {

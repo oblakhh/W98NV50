@@ -40,6 +40,7 @@ static u32 win32_error(int status)
     case NV50_ERR_NOMEM:   return ERROR_NOT_ENOUGH_MEMORY;
     case NV50_ERR_UNSUPP:  return ERROR_NOT_SUPPORTED;
     case NV50_ERR_TIMEOUT: return ERROR_TIMEOUT;
+    case NV50_ERR_RANGE:   return ERROR_INVALID_DATA;
     default:               return ERROR_GEN_FAILURE;
     }
 }
@@ -137,12 +138,30 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
      * the display engine on the first call and after a MODE_RELEASE, and
      * starts the supervisor tick (main.c) that runs the stages the ISR
      * records outside any wait. Every step logs to COM1. */
+    /* API 9: MODE_LIST takes the primary port the caller applies (each
+     * mode's verdict for that screen); without an in buffer the stored
+     * setting's. After a successful probe the refresh rates the primary
+     * takes go into the display class key's MODES values for Display
+     * Properties (registry.c vxd_modes_refresh). */
     case NV50_IOCTL_MODE_LIST: {
-        static struct nv50_mode_list_out out;    /* 1.8 KB: not on the VxD stack */
+        static struct nv50_mode_list_out out;    /* 2 KB: not on the VxD stack */
+        struct nv50_mode_list_in in;
         if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
-        os_info("ioctl: MODE_LIST");
-        r = nv50_mode_list(c, &out);
+        in.primary = v->settings.primary;
+        in.reserved = 0;
+        if (p->in_buf && p->in_size >= sizeof in && (e = request(p, &in, sizeof in)) != 0) return e;
+        os_info("ioctl: MODE_LIST for primary port %u", in.primary);
+        r = nv50_mode_list(c, &in, &out);
         os_info("ioctl: MODE_LIST -> %d, %u mode(s)%s", r, out.count, (out.count && (out.modes[0].flags & NV50_MODEF_NATIVE)) ? " (native)" : "");
+        if (r != NV50_OK) return win32_error(r);
+        vxd_modes_refresh(v, &out);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_DISP_PORTS: {
+        struct nv50_disp_ports_out out;
+        if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
+        r = nv50_disp_ports(c, &out);
         if (r != NV50_OK) return win32_error(r);
         return reply(p, &out, sizeof out);
     }
@@ -152,14 +171,16 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         struct nv50_mode_set_out out;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
-        os_info("ioctl: MODE_SET id %u scale %u flags %x outputs %x", in.id, in.scale, in.flags, in.outputs);
+        os_info("ioctl: MODE_SET id %u refresh %u flags %x primary %u secondary %u scale %u/%u", in.id, in.refresh, in.flags,
+                in.primary, in.secondary, in.scale1, in.scale2);
         r = nv50_mode_set(c, &in, &out);
         /* the framebuffer's VRAM offset is what every client must draw at
          * (API 5): a dark screen with a wrong base is diagnosed from here
          * and nv50.drv's "framebuffer at VRAM" line in debugcon */
-        os_info("ioctl: MODE_SET -> %d: %ux%ux%u pitch %u at VRAM %x, picture %ux%u on %ux%u, outputs %x", r, out.width,
-                out.height, out.bpp, out.fb_pitch, out.fb_offset, out.view_width, out.view_height, out.out_width, out.out_height,
-                out.outputs);
+        os_info("ioctl: MODE_SET -> %d: %ux%ux%u pitch %u at VRAM %x; head 0 port %u picture %ux%u on %ux%u @ %u Hz; "
+                "secondary port %u %ux%u @ %u Hz (why %u)", r, out.width, out.height, out.bpp, out.fb_pitch, out.fb_offset,
+                out.primary, out.view_width, out.view_height, out.out_width, out.out_height, out.refresh, out.secondary,
+                out.sec_width, out.sec_height, out.sec_refresh, out.sec_why);
         if (c->disp) vxd_disp_tick_start();
         if (r != NV50_OK) return win32_error(r);
         return reply(p, &out, sizeof out);
@@ -252,9 +273,9 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         u32 changed, clamped;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         changed = nv50_settings_store(&v->settings, &in, &clamped);
-        os_info("settings: SET gen %u: scale %u, vsync %u, fps divider %u, fan mode %u at %u %%, output %x "
-                "(changed %x, clamped %x)", s->gen, s->scale, s->vsync, s->fps_div, s->fan_mode, s->fan_fixed,
-                s->output, changed, clamped);
+        os_info("settings: SET gen %u: primary port %u, secondary %s, scaling %u/%u, vsync %u, fps divider %u, fan mode %u "
+                "at %u %% (changed %x, clamped %x)", s->gen, s->primary, s->secondary ? "on" : "off", s->scale1, s->scale2,
+                s->vsync, s->fps_div, s->fan_mode, s->fan_fixed, changed, clamped);
         if (changed) vxd_settings_save(v);
         if (!p->out_buf) return 0;      /* the stored copy back is optional */
         return reply(p, s, sizeof *s);
@@ -289,7 +310,8 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_CHAN_DESTROY: i = sizeof(struct nv50_chan_destroy_in); break;
     case NV50_IOCTL_SUBMIT:       i = sizeof(struct nv50_submit_in); o = sizeof(struct nv50_submit_out); break;
     case NV50_IOCTL_FENCE_WAIT:   i = sizeof(struct nv50_fence_wait_in); o = sizeof(struct nv50_fence_wait_out); break;
-    case NV50_IOCTL_MODE_LIST:    o = sizeof(struct nv50_mode_list_out); break;
+    case NV50_IOCTL_MODE_LIST:    i = sizeof(struct nv50_mode_list_in); o = sizeof(struct nv50_mode_list_out); break;
+    case NV50_IOCTL_DISP_PORTS:   o = sizeof(struct nv50_disp_ports_out); break;
     case NV50_IOCTL_MODE_SET:     i = sizeof(struct nv50_mode_set_in); o = sizeof(struct nv50_mode_set_out); break;
     case NV50_IOCTL_MODE_RELEASE: i = sizeof(struct nv50_mode_release_in); break;
     case NV50_IOCTL_SCANOUT_BASE: i = sizeof(struct nv50_scanout_base_in); break;

@@ -460,8 +460,9 @@ int  nv50_disp_timing_dmt(u32 w, u32 h, struct nv50_disp_timing *t);
 
 /* The output timing of an analog screen (the display policy): VESA DMT
  * at the desktop size and refresh when DMT has it (normal blanking;
- * 1920x1080@60 is CEA's), else GTF (nv50_disp_timing_gtf). -1 for a size
- * or rate GTF cannot do either. */
+ * 1920x1080@60 is CEA's): 0; else GTF (nv50_disp_timing_gtf): 1, for a
+ * screen that declares GTF only (nv50_edid_caps.gtf); -1 for a size or
+ * rate GTF cannot do either. */
 int  nv50_disp_timing_std(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t);
 int  nv50_disp_timing_gtf(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t);
 
@@ -526,28 +527,35 @@ struct nv50_cursor_conv {
 u32  nv50_cursor_convert(const struct nv50_cursor_set_in *in, const u8 *bits, const u32 *palette, u32 *argb,
                          struct nv50_cursor_conv *out);
 
-/* ---------------------------------------------------------------- native.c (M7)
+/* ---------------------------------------------------------------- native.c (M7, the display policy)
  * The api.h display calls when the native path is in use: the probe (ROM,
- * DCB, EDID), the fixed mode table, MODE_SET with the engine init on first
- * use, SCANOUT_BASE/STATUS and PALETTE_SET on the core channel, and
- * MODE_RELEASE, which parks the engine for the VBIOS. State in c->native
- * (struct nv50_native, allocated by the probe, freed by nv50_native_fini),
- * which outlives the engine (c->disp) across a release. */
+ * DCB, the ports' EDIDs and the DAC load detect), the fixed mode table
+ * with each mode's verdict for the primary screen, MODE_SET with the
+ * engine init on first use, SCANOUT_BASE/STATUS and PALETTE_SET on the
+ * core channel, and MODE_RELEASE, which parks the engine for the VBIOS.
+ * State in c->native (struct nv50_native, allocated by the probe, freed by
+ * nv50_native_fini), which outlives the engine (c->disp) across a release.
+ * The policy (docs/display-policy.md) is the caller's: mode_list_in and
+ * mode_set_in carry the primary port, the secondary switch and the
+ * per-port scaling (nv50.drv takes them from the settings). */
 
-/* the fixed desktop mode table, independent of the sink (pure) */
+/* the fixed desktop mode table, independent of the screens (pure) */
 void nv50_native_mode_table(struct nv50_mode_list_out *out);
 /* the probe, once (its result is kept, also a failure): the ROM from PROM,
- * the DCB, the EDID of every TMDS output over its I2C port (the first with
- * one is the output; none: the first TMDS output with the CEA 1080p60
- * timing). NV50_OK (state AVAIL) or an error (state FAILED). Needs
- * c->vram_ready/instmem_ready (the engine init will). */
+ * the DCB's two connectors as ports 1 and 2, each port's EDID over its
+ * DDC lines and the load detect on its DAC; the screen type from the
+ * EDID's input byte, else ANALOG when the load detect saw one. NV50_OK
+ * (state AVAIL) or an error (state FAILED). Needs c->vram_ready and
+ * instmem_ready (the engine init will). */
 int  nv50_native_probe(struct nv50_core *c);
-int  nv50_native_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);
+int  nv50_native_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *in, struct nv50_mode_list_out *out);
 int  nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
 int  nv50_native_release(struct nv50_core *c, u32 reason, u32 policy);
 int  nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset);
 int  nv50_native_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);
+/* API 9: DISP_PORTS (probes first) */
+int  nv50_native_ports(struct nv50_core *c, struct nv50_disp_ports_out *out);
 /* M8: CURSOR_SET (the shape converted into the other half of the cursor
  * BO and shown, or hidden; the result as api.h says) and CURSOR_MOVE (the
  * hot spot's position, through the cursor channel). `bits` is the mapped
@@ -561,6 +569,16 @@ nv_bool nv50_native_up(const struct nv50_core *c);       /* a native mode is up:
 nv_bool nv50_native_avail(const struct nv50_core *c);    /* the probe succeeded: MODE_SET goes native */
 void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);   /* core_flags and the disp_* words */
 void nv50_native_fini(struct nv50_core *c);              /* core close: the ROM and the state freed (the engine first) */
+
+/* Test hooks (core/tests): the EDID each port's DDC lines answer with
+ * (the fake card's I2C answers nothing), and the DAC load detect's result
+ * per port (NV50_DACLOAD_*; 0 = run it). NULL / 0 in production. */
+struct nv50_native_hooks {
+    const u8 *edid[2];
+    u32 edid_len[2];
+    u32 load[2];
+};
+extern struct nv50_native_hooks nv50_native_hooks;
 
 /* the fixed table's dimensions (also for tests) */
 #define NV50_NATIVE_SIZES   7
@@ -578,46 +596,99 @@ void nv50_native_fini(struct nv50_core *c);              /* core close: the ROM 
  * VBE path keeps 0 (the VBIOS's own modes scan out from VRAM 0). */
 #define NV50_NATIVE_FB_OFFSET   0x00100000u
 
+/* What the card itself can send (pixel clock, kHz): the DAC's RAMDAC
+ * limit, and single-link TMDS (dual link is untested here: a digital
+ * screen whose preferred timing needs it gets its largest listed timing
+ * that fits one link) */
+#define NV50_NATIVE_DAC_MAX     400000u
+#define NV50_NATIVE_TMDS_MAX    165000u
+
+/* A port: one of the card's DVI-I connectors (DCB connector 0 = port 1,
+ * 1 = port 2) with its analog and digital DCB entries and what the probe
+ * found on it. */
+#define NV50_NATIVE_PORTS   2
+struct nv50_port {
+    u32 id;                         /* 1, 2 */
+    u32 dac_outp, tmds_outp;        /* the connector's DCB entries, ~0 none */
+    u32 i2c;                        /* its DDC port (the entries' DCB I2C index), ~0 none */
+    u32 screen;                     /* NV50_SCREEN_* */
+    u32 load;                       /* NV50_DACLOAD_* of its DAC */
+    struct nv50_edid_caps caps;     /* caps.valid NV_FALSE: no EDID (the no-EDID cap) */
+    char name[24];                  /* "ENC EV2436W", "no EDID", "nothing" */
+};
+
+/* The policy's decisions for one port, pure (core/tests/test_native.c):
+ * the timing the port's screen gets for a w x h desktop at `hz` (a digital
+ * screen: its preferred timing whatever hz says; analog, or `blind` (no
+ * screen found, both signals): the mode's own DMT/GTF timing at hz, inside
+ * the EDID's limits or the no-EDID cap, and the card's). 0, or -1 with the
+ * NV50_EDID_WHY_* bits in *why (NV50_NATIVE_WHY_* for the card's own
+ * limits and a timing that does not exist). */
+#define NV50_NATIVE_WHY_CARD    (1u << 8)   /* above what the DAC / one TMDS link sends */
+#define NV50_NATIVE_WHY_NOTIME  (1u << 9)   /* no DMT/GTF timing for that size and rate, or no usable DTD */
+int  nv50_native_port_timing(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, u32 hz, struct nv50_disp_timing *t,
+                             u32 *why);
+/* The NV50_REFRESH_RATE(i) a port's screen takes for w x h (bit i), and
+ * the rate MODE_SET takes for refresh 0 (*def; 0 when nothing fits): 60
+ * when it fits, else the highest that does; a digital screen's mask is its
+ * preferred timing's rate (when it is one of the list; *def that rate). */
+u32  nv50_native_port_rates(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, u32 *def);
+/* The rate MODE_SET uses for a request: 0 the default, NV50_REFRESH_OPTIMAL
+ * the highest that fits, else the request when it fits, else the highest
+ * fitting rate below it, else the lowest above it; 0 when nothing fits. A
+ * digital screen: its preferred timing's rate. */
+u32  nv50_native_pick_hz(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, u32 req);
+/* The primary port's index (0, 1): the only screen, or with two the
+ * preferred port (1, 2; anything else 1); with none port 1 (blind). */
+u32  nv50_native_primary(const struct nv50_port *ports, u32 pref);
+
+/* what head h shows */
+struct nv50_native_head {
+    nv_bool on;
+    u32 port;                       /* index into ports[] */
+    u32 outps;                      /* DCB mask */
+    struct nv50_disp_timing t;
+    u32 scale;                      /* NV50_SCALE_* in effect (analog: CENTRE, 1:1 anyway) */
+    struct nv50_disp_view view;
+};
+
 struct nv50_native {
     u8 *rom;                        /* the PROM image (os_malloc), NV50_NATIVE_ROM_SIZE */
     struct nv50_bios bios;
     nv_bool bios_ok;
     u32 state;                      /* NV50_DISPS_* (api.h) */
-    u32 outp;                       /* DCB index of the TMDS output (= tmds_outp, the DAC's when there is none), ~0 none */
-    u32 head;                       /* 0 */
-    struct nv50_disp_timing timing; /* the output timing of the mode up (or of the AUTO choice before a set) */
-    nv_bool edid_ok;                /* ...from an EDID */
-    char sink[32];                  /* "HJW 2130 HD TO USB" or "no EDID" */
-    u32 scale;                      /* the mode up's NV50_SCALE_* */
-    /* M5: the two kinds of output on the head (api.h NV50_OUTPUT_*) */
-    u32 tmds_outp, dac_outp;        /* DCB indices, ~0 none */
-    struct nv50_disp_timing tmds_timing, dac_timing;    /* their sinks' EDID preferred timings (tmds: CEA 1080p60 without one) */
-    nv_bool tmds_edid, dac_edid;
-    char tmds_sink[32], dac_sink[32];
-    u32 dac_load;                   /* NV50_DACLOAD_* */
-    u32 outputs_avail;              /* NV50_OUTPUT_* the DCB offers */
-    u32 outputs_up;                 /* ...driven by the mode up (0 none) */
+    struct nv50_port port[NV50_NATIVE_PORTS];
+    u32 screens;                    /* ports with a screen */
+    nv_bool blind;                  /* no screen found: port 1, both signals, the no-EDID cap */
+    /* the policy of the mode up (mode_set_in) */
+    u32 pol_primary, pol_secondary, pol_scale[NV50_NATIVE_PORTS];
+    struct nv50_native_head head[NV50_DISP_HEADS];
+    u32 sec_why;                    /* NV50_SEC_* of the last set */
+    u32 refresh;                    /* the primary's rate, Hz */
     struct nv50_mode cur;           /* the mode up (id ~0: none) */
     struct nv50_disp_fb fb;
-    struct nv50_disp_view view;
-    struct nv50_bo *lut;            /* 8 bpp: two LUT tables (NV50_DISP_LUT_BYTES each, 4 KiB apart) */
-    u32 lut_half;                   /* the table the head shows now, 0 or 1 */
+    struct nv50_bo *lut;            /* 8 bpp: two LUT tables (NV50_DISP_LUT_BYTES each, 4 KiB apart), both heads */
+    u32 lut_half;                   /* the table the heads show now, 0 or 1 */
     u32 palette[256];               /* the palette as set (0x00RRGGBB) */
     u32 scan_base;                  /* the last SCANOUT_BASE */
     u32 sets, releases, inits;      /* statistics for the log */
     /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
      * shape change writes the other one and switches: the engine may still
-     * read the old one until the vertical blank); `hwcur` is what the head
-     * shows (re-pushed by every mode set, so the shape survives a mode
-     * change and a release); `shape` is the last CURSOR_SET's verdict. */
+     * read the old one until the vertical blank); `hwcur` is what the
+     * heads show (re-pushed by every mode set, so the shape survives a
+     * mode change and a release); `shape` is the last CURSOR_SET's verdict. */
     struct nv50_bo *curs_bo;        /* 2 x NV50_CURS_IMAGE_BYTES, 256-byte aligned */
-    u32 curs_half;                  /* the image the head shows now, 0 or 1 */
+    u32 curs_half;                  /* the image the heads show now, 0 or 1 */
     struct nv50_disp_cursor hwcur;
     struct nv50_cursor_set_out shape;
     u32 curs_hot_x, curs_hot_y;     /* the shape's hot spot (CURSOR_MOVE subtracts it) */
     s32 curs_x, curs_y;             /* the last CURSOR_MOVE (hot spot position), re-sent after a mode set */
     nv_bool curs_pos_known;
     u32 curs_sets, curs_moves;      /* statistics */
+    /* API 9: DISP_IDENTIFY's pictures, one per head (the desktop's size
+     * and format), kept until the next mode set or release */
+    struct nv50_bo *ident_bo[NV50_DISP_HEADS];
+    nv_bool ident_on;
 };
 #define NV50_NATIVE_ROM_SIZE    0x10000
 

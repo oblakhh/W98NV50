@@ -10,31 +10,35 @@ void nv50_settings_defaults(struct nv50_settings *s)
 {
     u32 i;
     s->gen = 0;
-    s->scale = NV50_SCALE_ASPECT;
+    s->scale1 = NV50_SCALE_CENTRE;
     s->vsync = NV50_VSYNC_APP;
     s->fps_div = 1;
     s->fan_mode = NV50_FAN_AUTO;
     s->fan_fixed = NV50_FAN_FIXED_DEFAULT;
-    s->output = NV50_OUTPUT_AUTO;
+    s->primary = 1;
     for (i = 0; i < 3; i++) s->gamma[i] = 0;
     s->flags = 0;
-    for (i = 0; i < 5; i++) s->reserved[i] = 0;
+    s->secondary = NV50_SECONDARY_OFF;
+    s->scale2 = NV50_SCALE_CENTRE;
+    for (i = 0; i < 3; i++) s->reserved[i] = 0;
 }
 
 u32 nv50_settings_clamp(struct nv50_settings *s)
 {
     u32 m = 0, i;
-    if (s->scale > NV50_SCALE_ASPECT) { s->scale = NV50_SCALE_ASPECT; m |= NV50_SETTING_SCALE; }
+    if (s->scale1 > NV50_SCALE_ASPECT || s->scale1 == NV50_SCALE_NONE) { s->scale1 = NV50_SCALE_CENTRE; m |= NV50_SETTING_SCALE1; }
+    if (s->scale2 > NV50_SCALE_ASPECT || s->scale2 == NV50_SCALE_NONE) { s->scale2 = NV50_SCALE_CENTRE; m |= NV50_SETTING_SCALE2; }
     if (s->vsync > NV50_VSYNC_OFF) { s->vsync = NV50_VSYNC_APP; m |= NV50_SETTING_VSYNC; }
     if (s->fps_div == 0) { s->fps_div = 1; m |= NV50_SETTING_FPS_DIV; }
     if (s->fps_div > NV50_FPS_DIV_MAX) { s->fps_div = NV50_FPS_DIV_MAX; m |= NV50_SETTING_FPS_DIV; }
     if (s->fan_mode > NV50_FAN_VBIOS) { s->fan_mode = NV50_FAN_AUTO; m |= NV50_SETTING_FAN_MODE; }
     if (s->fan_fixed > 100) { s->fan_fixed = 100; m |= NV50_SETTING_FAN_FIXED; }
-    if (s->output & ~NV50_OUTPUT_CLONE) { s->output = NV50_OUTPUT_AUTO; m |= NV50_SETTING_OUTPUT; }
+    if (s->primary != 1 && s->primary != 2) { s->primary = 1; m |= NV50_SETTING_PRIMARY; }
+    if (s->secondary > NV50_SECONDARY_ON) { s->secondary = NV50_SECONDARY_OFF; m |= NV50_SETTING_SECONDARY; }
     for (i = 0; i < 3; i++)
         if (s->gamma[i]) { s->gamma[i] = 0; m |= NV50_SETTING_RESERVED; }
     if (s->flags) { s->flags = 0; m |= NV50_SETTING_RESERVED; }
-    for (i = 0; i < 5; i++)
+    for (i = 0; i < 3; i++)
         if (s->reserved[i]) { s->reserved[i] = 0; m |= NV50_SETTING_RESERVED; }
     return m;
 }
@@ -48,12 +52,14 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
     *cur = *in;
     c = nv50_settings_clamp(cur);
     if (clamped) *clamped = c;
-    if (cur->scale != old.scale) m |= NV50_SETTING_SCALE;
+    if (cur->scale1 != old.scale1) m |= NV50_SETTING_SCALE1;
     if (cur->vsync != old.vsync) m |= NV50_SETTING_VSYNC;
     if (cur->fps_div != old.fps_div) m |= NV50_SETTING_FPS_DIV;
     if (cur->fan_mode != old.fan_mode) m |= NV50_SETTING_FAN_MODE;
     if (cur->fan_fixed != old.fan_fixed) m |= NV50_SETTING_FAN_FIXED;
-    if (cur->output != old.output) m |= NV50_SETTING_OUTPUT;
+    if (cur->primary != old.primary) m |= NV50_SETTING_PRIMARY;
+    if (cur->secondary != old.secondary) m |= NV50_SETTING_SECONDARY;
+    if (cur->scale2 != old.scale2) m |= NV50_SETTING_SCALE2;
     /* the reserved fields are 0 on both sides after a clamp */
     cur->gen = old.gen;
     if (m) {
@@ -65,11 +71,11 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 
 /* in the order the VxD logs them */
 static const char *const reg_names[NV50_SETTINGS_NREG] = {
-    "scale", "vsync", "fps_div", "fan_mode", "fan_fixed", "output"
+    "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2"
 };
 static const u32 reg_bits[NV50_SETTINGS_NREG] = {
-    NV50_SETTING_SCALE, NV50_SETTING_VSYNC, NV50_SETTING_FPS_DIV, NV50_SETTING_FAN_MODE, NV50_SETTING_FAN_FIXED,
-    NV50_SETTING_OUTPUT
+    NV50_SETTING_SCALE1, NV50_SETTING_VSYNC, NV50_SETTING_FPS_DIV, NV50_SETTING_FAN_MODE, NV50_SETTING_FAN_FIXED,
+    NV50_SETTING_PRIMARY, NV50_SETTING_SECONDARY, NV50_SETTING_SCALE2
 };
 
 const char *nv50_settings_reg_name(u32 i, u32 *bit)
@@ -82,12 +88,14 @@ const char *nv50_settings_reg_name(u32 i, u32 *bit)
 u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i)
 {
     switch (i) {
-    case 0: return &s->scale;
+    case 0: return &s->scale1;
     case 1: return &s->vsync;
     case 2: return &s->fps_div;
     case 3: return &s->fan_mode;
     case 4: return &s->fan_fixed;
-    case 5: return &s->output;
+    case 5: return &s->primary;
+    case 6: return &s->secondary;
+    case 7: return &s->scale2;
     default: return NULL;
     }
 }

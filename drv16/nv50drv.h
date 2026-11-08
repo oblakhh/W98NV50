@@ -61,10 +61,11 @@ BOOL native_init(void);                 /* DriverInit: MODE_LIST; TRUE = the nat
 void native_release(WORD reason);       /* before the VBIOS gets the display (DOS box, Disable); no-op on VBE */
 extern BOOL native_active;              /* the native path sets the modes now */
 extern WORD wNativeDisplay, wReleasePolicy;     /* SYSTEM.INI keys (init.c) */
-extern WORD wScalingMode, wOutputs;     /* what the next native set uses (settings_get) */
-#define NV50_INI_ABSENT 0xFFFFu         /* wIniScale / wIniOutputs: the key is not in SYSTEM.INI */
-extern WORD wIniScale, wIniOutputs;     /* SYSTEM.INI ScalingMode / Outputs, NV50_INI_ABSENT when not there */
-BOOL settings_get(void);                /* init.c: SETTINGS_GET into wScalingMode / wOutputs; FALSE = no answer */
+extern WORD wPrimary, wSecondary;       /* the display policy the next native set applies (settings_get, API 9) */
+extern WORD wScale1, wScale2;           /* each port's scaling (digital screens) */
+extern DWORD dwRefresh;                 /* the refresh Display Properties chose (0, Hz, NV50_REFRESH_OPTIMAL) */
+BOOL settings_get(void);                /* init.c: SETTINGS_GET into wPrimary .. wScale2; FALSE = no answer */
+BOOL native_verdicts(void);             /* modes.c: MODE_LIST again for wPrimary (which modes fit the primary screen) */
 extern struct nv50_settings nvsettings; /* init.c: what the last SETTINGS_GET answered (the VxD's raw values) */
 LONG native_settings(void);             /* modes.c: NV50_ESC_SETTINGS (below) */
 void RepaintScreen(void);               /* scrsw.c: USER repaints the screen (or later, when it asked so) */
@@ -144,23 +145,29 @@ BOOL accel_trap_test(void);
 #define NV50_ESC_DISPSTART  0x4E39
 /* Private escape (docs/drivertab-plan.md T2): the driver's settings
  * changed (the tab after SETTINGS_SET). No input, no output. nv50.drv
- * reads them again (settings_get) and, when the scaling or the outputs
- * differ from what the native mode up has, sets the same mode again with
- * them (the full mode set: no view-only path). Returns 1 + NV50_ESCS_*
- * bits, or on failure (the debug log says why):
+ * reads them again (settings_get) and, when the display policy (API 9:
+ * primary port, second screen, scaling) differs from what the native mode
+ * up has, sets the same mode again with it (the full mode set: no
+ * view-only path). Returns 1 + NV50_ESCS_* bits, or on failure (the debug
+ * log says why):
  *   -1  SETTINGS_GET failed; or the set with the new values failed and the
  *       mode is up again natively with the old ones
  *   -2  the set failed in the display engine, which the core then refuses
  *       for the rest of the session: the desktop is on the VBE path until
  *       Windows restarts
- * After a failed set nv50.drv also stores the old scaling and outputs in
- * the VxD again (SETTINGS_SET), so the failing pair is not what the next
- * boot or the next mode set takes. */
+ * After a failed set nv50.drv also stores the old values in the VxD again
+ * (SETTINGS_SET), so the failing ones are not what the next boot or the
+ * next mode set takes. One exception (NV50_ESCS_NEXTBOOT): the new
+ * primary screen cannot take the desktop mode (MODE_SET NV50_ERR_RANGE,
+ * nothing touched). The desktop stays as it is with the old values, the
+ * new ones stay stored, and the next start applies them (in 640x480 at 60
+ * Hz when that screen cannot take the stored mode). */
 #define NV50_ESC_SETTINGS   0x4E3A
-#define NV50_ESCS_RESET     0x01        /* the mode was set again with the new scaling / outputs */
-#define NV50_ESCS_INI_SCALE 0x02        /* SYSTEM.INI ScalingMode overrides the scaling setting */
-#define NV50_ESCS_INI_OUT   0x04        /* SYSTEM.INI Outputs overrides the output setting */
-#define NV50_ESCS_NOTNATIVE 0x08        /* the VBE path: scaling and outputs do not apply */
+#define NV50_ESCS_RESET     0x01        /* the mode was set again with the new policy */
+#define NV50_ESCS_INI_SCALE 0x02        /* API 8 (SYSTEM.INI ScalingMode overrode the scaling); never set since API 9 */
+#define NV50_ESCS_INI_OUT   0x04        /* API 8 (SYSTEM.INI Outputs); never set since API 9 */
+#define NV50_ESCS_NOTNATIVE 0x08        /* the VBE path: the policy does not apply */
+#define NV50_ESCS_NEXTBOOT  0x10        /* API 9: the new primary cannot take the desktop mode: stored, applies at the next start */
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

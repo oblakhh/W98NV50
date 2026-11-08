@@ -23,12 +23,20 @@ struct vxd_state {
      * there; written back by every SETTINGS_SET that changes a value
      * (registry.c, docs/drivertab-plan.md T2) */
     struct nv50_settings settings;
+    /* API 9: the refresh rates last written into the MODES keys
+     * (registry.c vxd_modes_refresh), by a hash of MODE_LIST's verdicts */
+    nv_bool modes_written;
+    u32 modes_sum;
 };
 
 /* registry.c: v->settings from HKLM\Software\nvlegacy\nv50 (defaults for
  * what is absent, then clamped; one COM1 line per value), and back. */
 void vxd_settings_load(struct vxd_state *v);
 void vxd_settings_save(struct vxd_state *v);
+/* registry.c: MODE_LIST's refresh rates for the primary into the display
+ * class key's MODES\bpp\w,h default values, for Display Properties
+ * (API 9, the display policy); only when they changed since the last write */
+void vxd_modes_refresh(struct vxd_state *v, const struct nv50_mode_list_out *list);
 
 /* ioctl.c: one W32_DEVICEIOCONTROL request; returns 0 or a Win32 error
  * code (the caller's GetLastError). */

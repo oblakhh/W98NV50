@@ -133,6 +133,20 @@ WORD CalcPitch( WORD x, WORD bpp )
 }
 
 
+/* API 9: the native list's verdict for the primary screen (MODE_LIST's
+ * NV50_MODEF_FITS for wPrimary); TRUE on the VBE path */
+static struct nv50_mode_list_out native_list;   /* 2 KB: static, not on the stack */
+static BOOL native_fits( WORD wXRes, WORD wYRes, WORD wBpp )
+{
+    WORD i;
+    if( !native_active ) return TRUE;
+    for( i = 0; i < native_list.count; i++ ) {
+        const struct nv50_mode *m = &native_list.modes[i];
+        if( m->width == wXRes && m->height == wYRes && m->bpp == wBpp ) return (m->flags & NV50_MODEF_FITS) ? TRUE : FALSE;
+    }
+    return FALSE;
+}
+
 /* Return non-zero if given mode is supported. */
 static int IsModeOK( WORD wXRes, WORD wYRes, WORD wBpp )
 {
@@ -149,19 +163,47 @@ static int IsModeOK( WORD wXRes, WORD wYRes, WORD wBpp )
     if( !vbe_find( modelist, wXRes, wYRes, wBpp ) )
         return( 0 );
 
+    /* native: the primary screen must be able to take it (its EDID's
+     * limits, or the no-EDID cap; docs/display-policy.md) */
+    if( !native_fits( wXRes, wYRes, wBpp ) )
+        return( 0 );
+
     return( 1 );
 }
 
 
-/* DriverInit: MODE_LIST. The VxD probes (ROM, DCB, EDID) on this call and
- * answers ERROR_NOT_SUPPORTED when the native path is not available. */
-static struct nv50_mode_list_out native_list;   /* 1.8 KB: static, not on the stack */
+/* MODE_LIST for the primary port the next set applies (wPrimary): each
+ * mode's verdict for that screen, the VxD writes its refresh rates for
+ * Display Properties. FALSE when the VxD did not answer (the verdicts stay). */
+static struct nv50_mode_list_in native_list_in;
+BOOL native_verdicts( void )
+{
+    DWORD e;
+    WORD i, fit = 0;
+    if( !native_active ) return FALSE;
+    native_list_in.primary = wPrimary;
+    native_list_in.reserved = 0;
+    e = nvvxd_call( NV50_IOCTL_MODE_LIST, &native_list_in, &native_list );
+    if( e ) {
+        dbg_printf( "native_verdicts: MODE_LIST %lu: the verdicts stay\n", e );
+        return FALSE;
+    }
+    for( i = 0; i < native_list.count; i++ ) if( native_list.modes[i].flags & NV50_MODEF_FITS ) fit++;
+    dbg_printf( "native_verdicts: primary port %u takes %u of %lu modes\n", wPrimary, fit, native_list.count );
+    return TRUE;
+}
+
+/* DriverInit: MODE_LIST. The VxD probes (ROM, DCB, the ports' EDIDs) on
+ * this call and answers ERROR_NOT_SUPPORTED when the native path is not
+ * available. */
 BOOL native_init( void )
 {
     DWORD e;
     WORD i, n = 0;
 
-    e = nvvxd_call( NV50_IOCTL_MODE_LIST, NULL, &native_list );
+    native_list_in.primary = wPrimary;
+    native_list_in.reserved = 0;
+    e = nvvxd_call( NV50_IOCTL_MODE_LIST, &native_list_in, &native_list );
     if( e || !native_list.count || !(native_list.modes[0].flags & NV50_MODEF_NATIVE) ) {
         dbg_printf( "native_init: MODE_LIST %lu, %lu modes, flags %lx: not native\n", e, native_list.count,
                     native_list.count ? native_list.modes[0].flags : 0ul );
@@ -184,20 +226,25 @@ BOOL native_init( void )
     modelist = &native_modes;
     native_active = TRUE;
     e = nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo );
-    dbg_printf( "native_init: %u native modes (first %ux%ux%u pitch %u, %lu Hz); GET_INFO %lu: flags %lx disp state %lu "
-                "dcb %lu sink timing %lux%lu; outputs %lx (DAC dcb %lu, load detect %lx)\n", n, native_modes.modes[0].width,
-                native_modes.modes[0].height, native_modes.modes[0].bpp, native_modes.modes[0].pitch, native_list.modes[0].refresh,
-                e, nvinfo.core_flags, nvinfo.disp_state, nvinfo.disp_outp, nvinfo.disp_out_width, nvinfo.disp_out_height,
-                nvinfo.disp_outputs, nvinfo.disp_dac_outp, nvinfo.disp_dac_load );
+    dbg_printf( "native_init: %u native modes (first %ux%ux%u pitch %u, %lu Hz, %s the primary); GET_INFO %lu: flags %lx "
+                "disp state %lu, screens %lx\n", n, native_modes.modes[0].width, native_modes.modes[0].height,
+                native_modes.modes[0].bpp, native_modes.modes[0].pitch, native_list.modes[0].refresh,
+                (native_list.modes[0].flags & NV50_MODEF_FITS) ? "fits" : "does not fit", e, nvinfo.core_flags,
+                nvinfo.disp_state, nvinfo.disp_screens );
     return TRUE;
 }
 
 
-/* The native mode set: MODE_SET with the configured scaling; the pitch
- * and the framebuffer's VRAM offset come back from the VxD (a 256-byte
- * multiple, so the 2D engine is happy; 1 MiB, above the VBIOS's VRAM).
- * FALSE when the VxD refused (its log says why). */
+/* The native mode set: MODE_SET with the display policy (API 9: the
+ * refresh Display Properties chose, the primary port, the second screen,
+ * each port's scaling); the pitch and the framebuffer's VRAM offset come
+ * back from the VxD (a 256-byte multiple, so the 2D engine is happy; 1
+ * MiB, above the VBIOS's VRAM). FALSE when the VxD refused (its log says
+ * why; native_set_err has the Win32 code: ERROR_INVALID_DATA = the primary
+ * screen cannot take the mode, nothing touched). */
 static DWORD native_fb_offset;          /* MODE_SET's fb_offset, applied by SetDisplayMode (fb_rebase) */
+static DWORD native_set_err;
+#define NV50_WIN32_RANGE    13ul        /* ERROR_INVALID_DATA: NV50_ERR_RANGE */
 static BOOL native_set( const struct vbe_mode *m )
 {
     struct nv50_mode_set_in in;
@@ -205,17 +252,23 @@ static BOOL native_set( const struct vbe_mode *m )
     DWORD e;
 
     in.id = m->number;
-    in.refresh = 0;
-    in.scale = wScalingMode;
+    in.refresh = dwRefresh;
     in.flags = 0;
-    in.outputs = wOutputs;              /* API 7: 0 auto, 1 TMDS, 2 DAC, 3 clone (SYSTEM.INI Outputs=) */
+    in.primary = wPrimary;
+    in.secondary = wSecondary;
+    in.scale1 = wScale1;
+    in.scale2 = wScale2;
     _fmemset( &out, 0, sizeof out );
-    dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) scale %u outputs %u ...\n", m->number, m->width, m->height, m->bpp,
-                wScalingMode, wOutputs );
+    dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) refresh %lu primary %u secondary %u scaling %u/%u ...\n", m->number,
+                m->width, m->height, m->bpp, dwRefresh, wPrimary, wSecondary, wScale1, wScale2 );
     e = nvvxd_call( NV50_IOCTL_MODE_SET, &in, &out );
-    dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu at VRAM %lx, picture %lux%lu on %lux%lu, outputs %lx (set %u)\n", e,
-                out.width, out.height, out.bpp, out.fb_pitch, out.fb_offset, out.view_width, out.view_height, out.out_width,
-                out.out_height, out.outputs, native_sets + 1 );
+    native_set_err = e;
+    dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu at VRAM %lx; port %lu: picture %lux%lu on %lux%lu @ %lu Hz; "
+                "second screen port %lu %lux%lu @ %lu Hz (why %lu) (set %u)\n", e, out.width, out.height, out.bpp, out.fb_pitch,
+                out.fb_offset, out.primary, out.view_width, out.view_height, out.out_width, out.out_height, out.refresh,
+                out.secondary, out.sec_width, out.sec_height, out.sec_refresh, out.sec_why, native_sets + 1 );
+    if( e == NV50_WIN32_RANGE )
+        dbg_printf( "native_set: the primary screen cannot take %ux%u (its limits): nothing was touched\n", m->width, m->height );
     if( e || out.fb_pitch == 0 ) return FALSE;
     /* the framebuffer's base (API 5): page aligned (the selector's base
      * and limit are page granular above 1 MB) and the screen inside the
@@ -312,7 +365,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
     if( native_active ) {
         const struct vbe_mode *m = vbe_find( modelist, wXRes, wYRes, wBpp );
         if( !(flags & SDM_KEEP) )
-            settings_get();             /* scaling and outputs (T2) */
+            settings_get();             /* the display policy (T2, API 9) */
         if( m && native_set( m ) ) {
             log_bar_regs( "after MODE_SET" );
             goto mode_is_set;
@@ -417,7 +470,22 @@ void FallbackMode( void )
 {
     WORD i, pass, best = 0xFFFF;
     DWORD area, best_area = 0;
+    if( native_active ) native_verdicts();      /* the primary may have changed (the tab, a restart) */
     if( !modelist->count || IsModeOK( wScrX, wScrY, wBpp ) ) return;
+    /* The display policy (docs/display-policy.md "Fallback"): when the
+     * primary screen cannot take the stored desktop mode (another monitor,
+     * the other port), start in 640x480 at 60 Hz and let the user pick
+     * again. The depth stays when 640x480 has it. */
+    if( native_active ) {
+        WORD bpp = IsModeOK( 640, 480, wBpp ) ? wBpp : IsModeOK( 640, 480, 8 ) ? 8 : IsModeOK( 640, 480, 16 ) ? 16 : 32;
+        dbg_printf( "FallbackMode: the primary screen (port %u) cannot take %ux%ux%u: 640x480x%u at 60 Hz, pick again\n",
+                    wPrimary, wScrX, wScrY, wBpp, bpp );
+        wScrX = 640;
+        wScrY = 480;
+        wBpp = bpp;
+        dwRefresh = 60;
+        return;
+    }
     for( pass = 0; pass < 2 && best == 0xFFFF; pass++ ) {
         for( i = 0; i < modelist->count; i++ ) {
             const struct vbe_mode *m = &modelist->modes[i];
@@ -495,8 +563,15 @@ UINT WINAPI __loadds ValidateMode( DISPVALMODE FAR *lpValMode )
                 rc = VALMODE_NO_WRONGDRV;
                 break;
             }
-        if( !IsModeOK( lpValMode->dvmXRes, lpValMode->dvmYRes, lpValMode->dvmBpp ) ) {
+        /* native: the verdicts for the primary screen as they are now
+         * (the VxD also writes its refresh rates for Display Properties) */
+        if( native_active ) native_verdicts();
+        if( !vbe_find( modelist, lpValMode->dvmXRes, lpValMode->dvmYRes, lpValMode->dvmBpp ) ) {
             rc = VALMODE_NO_NOMEM;
+            break;
+        }
+        if( !IsModeOK( lpValMode->dvmXRes, lpValMode->dvmYRes, lpValMode->dvmBpp ) ) {
+            rc = VALMODE_NO_UNKNOWN;    /* the primary screen cannot take it (display policy) */
         }
     } while( 0 );
 
@@ -561,60 +636,81 @@ void __far RestoreDesktopMode( void )
 
 
 /* NV50_ESC_SETTINGS (nv50drv.h, control.c): the tab changed the settings.
- * Read them again; when the scaling or the outputs the native mode up was
- * set with differ, set the same mode again with the new ones (the full set
- * SetDisplayMode does after a DOS box, the VDD told as at Enable). If that
- * set fails, the old values go back, into the VxD too, and the mode is set
- * with them: natively again when the core refused the new pair before
- * touching the engine, else through the VBE path (the core refuses a
- * native set after an engine failure until Windows restarts), repainted.
- * Not while the display is not ours (a full-screen DOS box, Disable): the
- * next set takes the new values anyway. In _TEXT like the rest of
- * Control. */
+ * Read them again; when the display policy the native mode up was set
+ * with (primary port, second screen, scaling) differs, set the same mode
+ * again with the new one (the full set SetDisplayMode does after a DOS
+ * box, the VDD told as at Enable). When the new primary cannot take the
+ * desktop mode (NV50_ERR_RANGE, nothing touched) the old policy stays
+ * applied and the new one stored: the next start applies it (in 640x480
+ * if it must). If the set fails otherwise, the old values go back, into
+ * the VxD too, and the mode is set with them: natively again when the
+ * core refused the new values before touching the engine, else through
+ * the VBE path (the core refuses a native set after an engine failure
+ * until Windows restarts), repainted. Not while the display is not ours
+ * (a full-screen DOS box, Disable): the next set takes the new values
+ * anyway. In _TEXT like the rest of Control. */
 LONG native_settings( void )
 {
-    WORD old_scale = wScalingMode, old_outputs = wOutputs;
-    DWORD raw_scale = nvsettings.scale, raw_output = nvsettings.output, e;
+    WORD old_prim = wPrimary, old_sec = wSecondary, old_s1 = wScale1, old_s2 = wScale2;
+    DWORD raw_prim = nvsettings.primary, raw_sec = nvsettings.secondary, raw_s1 = nvsettings.scale1, raw_s2 = nvsettings.scale2, e;
     LONG bits = 0;
     if( !settings_get() ) return -1;
-    if( wIniScale != NV50_INI_ABSENT ) bits |= NV50_ESCS_INI_SCALE;
-    if( wIniOutputs != NV50_INI_ABSENT ) bits |= NV50_ESCS_INI_OUT;
     if( !native_active ) {
-        dbg_printf( "settings: the VBE path: scale %u outputs %u do not apply\n", wScalingMode, wOutputs );
+        dbg_printf( "settings: the VBE path: the display policy does not apply\n" );
         return 1 + (bits | NV50_ESCS_NOTNATIVE);
     }
-    if( wScalingMode == old_scale && wOutputs == old_outputs ) {
-        dbg_printf( "settings: scale %u outputs %u as set: nothing to do for the display\n", wScalingMode, wOutputs );
+    if( wPrimary == old_prim && wSecondary == old_sec && wScale1 == old_s1 && wScale2 == old_s2 ) {
+        dbg_printf( "settings: the display policy as set: nothing to do for the display\n" );
         return 1 + bits;
     }
     if( !wEnabled || !cur_mode ) {
-        dbg_printf( "settings: scale %u outputs %u for the next mode set (the display is not ours now)\n", wScalingMode,
-                    wOutputs );
+        dbg_printf( "settings: the display policy for the next mode set (the display is not ours now)\n" );
         return 1 + bits;
     }
-    dbg_printf( "settings: scale %u -> %u, outputs %u -> %u: %ux%ux%u set again\n", old_scale, wScalingMode, old_outputs,
-                wOutputs, wScreenX, wScreenY, wBpp );
+    dbg_printf( "settings: primary %u -> %u, second screen %u -> %u, scaling %u/%u -> %u/%u: %ux%ux%u set again\n", old_prim,
+                wPrimary, old_sec, wSecondary, old_s1, old_s2, wScale1, wScale2, wScreenX, wScreenY, wBpp );
     if( SetDisplayMode( wScreenX, wScreenY, SDM_KEEP | SDM_NOFALLBACK ) ) {
         CallVDD( VDD_POST_MODE_CHANGE );
         CallVDD( VDD_SAVE_DRIVER_STATE );
-        dbg_printf( "settings: live: scale %u outputs %u\n", wScalingMode, wOutputs );
+        native_verdicts();              /* Display Properties' lists follow the new primary */
+        dbg_printf( "settings: live: primary port %u, second screen %u\n", wPrimary, wSecondary );
         return 1 + (bits | NV50_ESCS_RESET);
     }
     CallVDD( VDD_POST_MODE_CHANGE );    /* the failed attempt's PRE */
-    /* the old pair back, in the VxD too: the failing one must not be what
-     * the next mode set or the next boot takes */
-    nvsettings.scale = raw_scale;
-    nvsettings.output = raw_output;
-    e = nvvxd_call( NV50_IOCTL_SETTINGS_SET, &nvsettings, &nvsettings );
-    dbg_printf( "settings: the set with scale %u outputs %u FAILED: back to scale %u outputs %u (stored: SETTINGS_SET %lu, "
-                "gen %lu)\n", wScalingMode, wOutputs, old_scale, old_outputs, e, nvsettings.gen );
-    wScalingMode = old_scale;
-    wOutputs = old_outputs;
-    if( !SetDisplayMode( wScreenX, wScreenY, SDM_KEEP ) )
-        dbg_printf( "settings: SET FAILED again: the desktop may be dark\n" );
-    CallVDD( VDD_POST_MODE_CHANGE );
-    CallVDD( VDD_SAVE_DRIVER_STATE );
-    if( native_active ) return -1;
+    if( native_set_err == NV50_WIN32_RANGE ) {
+        /* the new primary cannot take this desktop mode: stays stored for
+         * the next start, the desktop keeps the old policy */
+        dbg_printf( "settings: the new primary (port %u) cannot take %ux%ux%u: stored for the next start, the desktop stays on "
+                    "port %u\n", wPrimary, wScreenX, wScreenY, wBpp, old_prim );
+        wPrimary = old_prim;
+        wSecondary = old_sec;
+        wScale1 = old_s1;
+        wScale2 = old_s2;
+        if( !SetDisplayMode( wScreenX, wScreenY, SDM_KEEP ) )
+            dbg_printf( "settings: SET FAILED again: the desktop may be dark\n" );
+        CallVDD( VDD_POST_MODE_CHANGE );
+        CallVDD( VDD_SAVE_DRIVER_STATE );
+        if( native_active ) return 1 + (bits | NV50_ESCS_NEXTBOOT);
+    } else {
+        /* the old values back, in the VxD too: the failing ones must not be
+         * what the next mode set or the next boot takes */
+        nvsettings.primary = raw_prim;
+        nvsettings.secondary = raw_sec;
+        nvsettings.scale1 = raw_s1;
+        nvsettings.scale2 = raw_s2;
+        e = nvvxd_call( NV50_IOCTL_SETTINGS_SET, &nvsettings, &nvsettings );
+        dbg_printf( "settings: the set with primary %u second screen %u scaling %u/%u FAILED: back to the old values (stored: "
+                    "SETTINGS_SET %lu, gen %lu)\n", wPrimary, wSecondary, wScale1, wScale2, e, nvsettings.gen );
+        wPrimary = old_prim;
+        wSecondary = old_sec;
+        wScale1 = old_s1;
+        wScale2 = old_s2;
+        if( !SetDisplayMode( wScreenX, wScreenY, SDM_KEEP ) )
+            dbg_printf( "settings: SET FAILED again: the desktop may be dark\n" );
+        CallVDD( VDD_POST_MODE_CHANGE );
+        CallVDD( VDD_SAVE_DRIVER_STATE );
+        if( native_active ) return -1;
+    }
     /* the VBE fallback: another scanout base (VRAM 0) whose contents are
      * stale, its own DAC, the GPU's 2D on another surface; the pointer
      * comes back with USER's next SetCursor (the DIB engine has none) */

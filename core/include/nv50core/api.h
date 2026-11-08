@@ -59,8 +59,24 @@
  *    reserved with their structs (T4: not served yet); NV50_MODE_SETF_
  *    VIEW_ONLY reserved for mode_set_in.flags (T2). Nothing above changes
  *    layout: new calls only, one bump for the track (vxd_ioctl_sizes and
- *    the ABI layout table grow). */
-#define NV50CORE_API_VERSION   8u
+ *    the ABI layout table grow).
+ * 9: the display policy (docs/display-policy.md): ports and screens
+ *    instead of outputs. MODE_LIST takes the primary port the caller
+ *    applies (struct nv50_mode_list_in) and says per mode whether the
+ *    primary screen can take it and at which refresh rates (nv50_mode
+ *    gains refresh_mask); MODE_SET takes the refresh the user chose and
+ *    the policy (primary, secondary, per-port scaling) instead of scale
+ *    and outputs, refuses a mode the primary cannot take (NV50_ERR_RANGE)
+ *    and reports both heads; the secondary screen runs on head 1 with its
+ *    own timing (clone on two display controllers). nv50_info's display
+ *    words name ports and heads (disp_screens, disp_heads, disp_primary,
+ *    disp_secondary) and gain disp_refresh and curs_heads (the cursor
+ *    channel of each head up). New: DISP_PORTS (what is on each port),
+ *    DISP_IDENTIFY (a large port number on each screen). The settings
+ *    replace output with primary, secondary and scale1/scale2 (scale's
+ *    slot is scale1; NONE is CENTRE). Layout change: nv50_info 136 bytes,
+ *    nv50_mode 32, mode_set_in 28, mode_set_out 68. */
+#define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -92,6 +108,8 @@ enum nv50_ioctl {
     NV50_IOCTL_MODE_RELEASE  = 0x0045,   /* API 4: park the native display for the VBIOS */
     NV50_IOCTL_CURSOR_SET    = 0x0046,   /* API 6: the hardware cursor's shape (native modes only) */
     NV50_IOCTL_CURSOR_MOVE   = 0x0047,   /* API 6: its position, for clients without the user page */
+    NV50_IOCTL_DISP_PORTS    = 0x0048,   /* API 9: the screens on the ports, what each head drives */
+    NV50_IOCTL_DISP_IDENTIFY = 0x0049,   /* API 9: a large port number on each screen, or the desktop again */
     NV50_IOCTL_SETTINGS_GET  = 0x0050,   /* API 8: the driver's settings (struct nv50_settings) */
     NV50_IOCTL_SETTINGS_SET  = 0x0051,   /* API 8: replace them (clamped) */
     NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8: reserved, the fan's state (T4; not served yet) */
@@ -111,7 +129,9 @@ enum nv50_status {
     NV50_ERR_HW         = 6,   /* device not initialised or faulted */
     NV50_ERR_BUSY       = 7,   /* resource still referenced by the GPU */
     NV50_ERR_UNSUPP     = 8,   /* valid request, not implemented in this build */
-    NV50_ERR_DEBUGONLY  = 9    /* REG_PEEK/POKE on a release build */
+    NV50_ERR_DEBUGONLY  = 9,   /* REG_PEEK/POKE on a release build */
+    NV50_ERR_RANGE      = 10   /* API 9: the primary screen cannot take this mode (its EDID's limits,
+                                * or the no-EDID cap): nothing was touched (Win32 ERROR_INVALID_DATA) */
 };
 
 /* ---------------------------------------------------------------- GET_INFO */
@@ -153,37 +173,49 @@ struct nv50_info {
                              * mode is up with the hardware cursor available; 0
                              * otherwise (the VBE path, after MODE_RELEASE, before
                              * MODE_SET). Was reserved. */
-    u32 disp_outputs;       /* API 7: NV50_OUTPUT_* the DCB offers on the desktop's head
-                             * (TMDS: a digital sink such as the capture card; DAC:
-                             * the analog monitor); 0 before the probe */
-    u32 disp_outputs_up;    /* the outputs the native mode up drives, 0 when none */
-    u32 disp_dac_outp;      /* DCB index of the DAC output, 0xffffffff when none */
-    u32 disp_dac_load;      /* NV50_DACLOAD_*: what the DAC load detect saw at the probe */
+    u32 disp_screens;       /* API 9 (was disp_outputs): bit p - 1 set when port p (1, 2) has a
+                             * screen (EDID, or the DAC load detect); 0 before the probe */
+    u32 disp_heads;         /* API 9 (was disp_outputs_up): bit h set while head h shows the
+                             * desktop (0 the primary, 1 the secondary) */
+    u32 disp_primary;       /* API 9: the port head 0 drives (1, 2), 0 none */
+    u32 disp_secondary;     /* API 9: the port head 1 drives, 0 none */
+    u32 disp_refresh;       /* API 9: the primary's refresh in Hz, 0 none */
+    u32 curs_heads;         /* API 9: cursor pages to write: head h's is curs_lin + h * 0x1000 for
+                             * h < curs_heads (1 or 2; the secondary's channel follows the
+                             * primary's, BAR0 0x648000); 0 when curs_lin is 0 */
 };
 
-/* nv50_info.disp_outputs / mode_set_in.outputs / mode_set_out.outputs
- * (API 7). The core picks the DCB entries: the TMDS output is the first
- * on the head whose I2C port gives an EDID (else the first TMDS entry),
- * the DAC output the ANALOG entry whose load detect saw a monitor, else
- * the one with an EDID on a port no TMDS sink answers on, else the first
- * ANALOG entry. */
-#define NV50_OUTPUT_AUTO     0u          /* mode_set_in: the core's choice: TMDS when its sink gave
-                                          * an EDID (the behaviour before API 7); else the DAC when
-                                          * its monitor was seen (EDID or load); else TMDS with the
-                                          * fixed 1080p timing */
-#define NV50_OUTPUT_TMDS     (1u << 0)
-#define NV50_OUTPUT_DAC      (1u << 1)
-#define NV50_OUTPUT_CLONE    (NV50_OUTPUT_TMDS | NV50_OUTPUT_DAC)  /* both on head 0, one timing */
+/* Ports and screens (API 9, docs/display-policy.md). Port 1 is the card's
+ * DVI-I connector 0 (DCB connector 0), port 2 connector 1; each has an
+ * analog (DAC) and a digital (TMDS) DCB entry. The probe reads each
+ * port's EDID over its DDC lines (shared by both entries) and takes the
+ * signal type from it (byte 20 bit 7); without an EDID the DAC load detect
+ * may still find an analog screen. The primary screen is the only one, or
+ * with two the port mode_set_in.primary names; head 0 drives it. The
+ * secondary (mode_set_in.secondary on, a second screen, a timing that
+ * fits) is head 1 with its own timing. With no screen found at all, port 1
+ * is driven blind: both signals at the no-EDID cap. */
+#define NV50_SCREEN_NONE     0u          /* nothing found on the port */
+#define NV50_SCREEN_ANALOG   1u          /* an analog screen (EDID input analog, or no EDID and load seen) */
+#define NV50_SCREEN_DIGITAL  2u          /* a digital screen (EDID input digital) */
 
-/* nv50_info.disp_dac_load: nouveau's DAC load detection, run once at the
- * probe on a DAC no head drives (never a condition for enabling it) */
+/* why the secondary is not up (mode_set_out.sec_why, disp_ports_out) */
+#define NV50_SEC_UP          0u          /* head 1 shows the desktop on it */
+#define NV50_SEC_OFF         1u          /* the setting is off */
+#define NV50_SEC_NOSCREEN    2u          /* no second screen */
+#define NV50_SEC_NOFIT       3u          /* no timing inside its capabilities fits the desktop mode */
+#define NV50_SEC_FAILED      4u          /* head 1 did not come up (logged); the primary is up */
+#define NV50_SEC_NOTSET      5u          /* no native mode set yet */
+
+/* port_info.load: nouveau's DAC load detection, run once at the probe on
+ * a DAC no head drives (never a condition for enabling it) */
 #define NV50_DACLOAD_NOTRUN   0xffffffffu   /* no DAC output, or a head was driving the DAC at probe time */
 #define NV50_DACLOAD_NORESULT 0xfffffffeu   /* the test did not complete */
                                             /* else bits 2:0: a termination seen on R, G, B (0: no monitor) */
 
 #define NV50_COREF_DEBUG        (1u << 0)   /* REG_PEEK/POKE and SUBMIT validation available */
 #define NV50_COREF_NATIVE_DISP  (1u << 1)   /* MODE_LIST/MODE_SET set modes natively (the probe
-                                             * found the ROM and a TMDS output); else the VBE path */
+                                             * found the ROM and the ports); else the VBE path */
 #define NV50_COREF_SYSMEM       (1u << 2)   /* NV50_BO_DOMAIN_SYSMEM allocations work */
 
 /* nv50_info.disp_state */
@@ -301,22 +333,42 @@ struct nv50_submit_out {
 
 /* ---------------------------------------------------------------- modes
  * MODE_LIST: the desktop modes. Native (NV50_COREF_NATIVE_DISP): a fixed
- * table (640x480 .. 1920x1200 at 8/16/32 bpp, core/disp/native.c)
- * independent of the sink; the display engine scales each onto the sink's
- * own timing (EDID preferred mode, or CEA 1080p60 when it has none). The
- * first MODE_LIST probes: ROM, DCB, EDID; NV50_ERR_UNSUPP when the probe
- * fails (then the caller's VBE path stays). */
+ * table (640x480 .. 1920x1200 at 8/16/32 bpp, core/disp/native.c); the
+ * first MODE_LIST probes (ROM, DCB, the ports' EDIDs, the DAC load
+ * detect; NV50_ERR_UNSUPP when it fails: then the caller's VBE path
+ * stays). API 9: each mode says whether the primary screen (chosen with
+ * in->primary as MODE_SET would) can take it (NV50_MODEF_FITS) and at
+ * which refresh rates (refresh_mask over NV50_REFRESH_RATE(i); refresh is
+ * the rate MODE_SET takes for refresh 0). A digital screen is always
+ * driven at its preferred timing with the desktop scaled into it: every
+ * size fits, at that timing's rate. An analog screen gets the mode's own
+ * timing (DMT, else GTF) at a rate inside its EDID's range limits or a
+ * listed mode; without an EDID up to 1024x768 at 60 Hz. */
+struct nv50_mode_list_in {
+    u32 primary;            /* the primary port with two screens (1, 2; 0 = 1) */
+    u32 reserved;           /* 0 */
+};
+
 struct nv50_mode {
     u32 id;                 /* VBE mode number, or the table index when native */
     u32 width, height, bpp;
     u32 pitch;              /* native: a 256-byte multiple (the core surface's pitch) */
-    u32 refresh;            /* Hz, 0 = BIOS default; native: the sink's rate */
+    u32 refresh;            /* Hz, 0 = BIOS default; native: the primary's rate for MODE_SET refresh 0 */
     u32 flags;              /* NV50_MODEF_* */
+    u32 refresh_mask;       /* API 9, native: bit i = the primary can take NV50_REFRESH_RATE(i) */
 };
 
 #define NV50_MODEF_LFB       (1u << 0)
 #define NV50_MODEF_PALETTE   (1u << 1)   /* 8 bpp, DAC (native: LUT) programmable */
 #define NV50_MODEF_NATIVE    (1u << 2)   /* set through the native display path */
+#define NV50_MODEF_FITS      (1u << 3)   /* API 9: the primary screen can take it (else MODE_SET answers
+                                          * NV50_ERR_RANGE and the display driver starts in 640x480) */
+
+/* The refresh rates offered for an analog primary (refresh_mask bits) */
+#define NV50_REFRESH_N       9u
+#define NV50_REFRESH_RATE(i) ((i) == 0 ? 56u : (i) == 1 ? 60u : (i) == 2 ? 65u : (i) == 3 ? 70u : (i) == 4 ? 72u : \
+                              (i) == 5 ? 75u : (i) == 6 ? 85u : (i) == 7 ? 100u : (i) == 8 ? 120u : 0u)
+#define NV50_REFRESH_OPTIMAL 0xffffffffu /* mode_set_in.refresh: the highest rate the primary takes */
 
 #define NV50_MODE_LIST_MAX   64
 
@@ -325,12 +377,13 @@ struct nv50_mode_list_out {
     struct nv50_mode modes[NV50_MODE_LIST_MAX];
 };
 
-/* Scaling of the desktop onto the sink's timing (native only; enum
- * nv50_disp_scale in core/disp/disp.h has the same values). */
-#define NV50_SCALE_NONE      0u  /* 1:1, centred (a larger desktop is scaled down) */
-#define NV50_SCALE_CENTRE    1u  /* the same on this hardware */
+/* Scaling of the desktop onto a digital screen's timing (native only;
+ * enum nv50_disp_scale in core/disp/disp.h has the same values). Per port
+ * (API 9); analog screens never scale (they get the mode's own timing). */
+#define NV50_SCALE_NONE      0u  /* = CENTRE (API 9 stores CENTRE) */
+#define NV50_SCALE_CENTRE    1u  /* 1:1, centred in a black border (a larger desktop is scaled down); the default */
 #define NV50_SCALE_FULL      2u  /* stretched to the whole output */
-#define NV50_SCALE_ASPECT    3u  /* proportions kept: pillar/letterbox (the default) */
+#define NV50_SCALE_ASPECT    3u  /* proportions kept: pillar/letterbox */
 
 /* MODE_SET native: the framebuffer lies inside the scanout window the
  * drivers use today (GET_INFO fb_gpu, BAR1 offset 0) but starts at
@@ -345,18 +398,24 @@ struct nv50_mode_list_out {
  * NV50_ERR_NOMEM (the mode does not fit the window from fb_offset),
  * NV50_ERR_HW / NV50_ERR_TIMEOUT (the engine; state logged).
  *
- * Outputs (API 7): `outputs` names the outputs head 0 drives, all with
- * one timing. With the TMDS output (alone or in a clone) the timing is
- * its sink's EDID preferred mode, or CEA 1080p60 without one, and the
- * desktop is scaled onto it (`scale`); the DAC alone takes its monitor's
- * EDID preferred mode when it has one, else the DMT 60 Hz raster of the
- * desktop mode itself (the monitor scales, as under VBE). */
+ * The policy (API 9, docs/display-policy.md): head 0 drives the primary
+ * screen (the only one, or with two the port `primary` names): a digital
+ * screen at its EDID preferred timing with the desktop scaled in by the
+ * port's scaling, an analog one at the desktop mode's own timing at
+ * `refresh` (or the nearest rate below it that fits; 0 = 60 Hz when it
+ * fits, NV50_REFRESH_OPTIMAL = the highest). NV50_ERR_RANGE when the
+ * primary cannot take the mode at all (nothing touched; MODE_LIST's
+ * NV50_MODEF_FITS said so). With `secondary` on and a second screen, head
+ * 1 shows the same framebuffer on it with its own timing (a digital
+ * screen its preferred, scaled; an analog one the mode at the highest
+ * rate that fits) unless nothing fits (sec_why says). */
 struct nv50_mode_set_in {
     u32 id;
-    u32 refresh;            /* VBE 3.0 CRTC request if non-zero; the native path ignores it */
-    u32 scale;              /* NV50_SCALE_* (API 4) */
-    u32 flags;              /* 0 (API 4, reserved) */
-    u32 outputs;            /* NV50_OUTPUT_* mask, or NV50_OUTPUT_AUTO (API 7) */
+    u32 refresh;            /* API 9: Hz the user chose, 0 the default, NV50_REFRESH_OPTIMAL the highest */
+    u32 flags;              /* 0 (reserved) */
+    u32 primary;            /* API 9: the primary port with two screens: 1 or 2 (0 = 1) */
+    u32 secondary;          /* API 9: NV50_SECONDARY_ON shows the desktop on the second screen too */
+    u32 scale1, scale2;     /* API 9: NV50_SCALE_* of port 1 and port 2 (digital screens) */
 };
 
 struct nv50_mode_set_out {
@@ -364,9 +423,13 @@ struct nv50_mode_set_out {
     u32 fb_pitch;
     u32 width, height, bpp; /* the mode set (API 4) */
     u32 flags;              /* NV50_MODEF_* of the mode set */
-    u32 out_width, out_height;      /* native: the output timing; else the mode */
+    u32 out_width, out_height;      /* native: the primary's timing; else the mode */
     u32 view_width, view_height;    /* native: the picture on that timing (scaling); else the mode */
-    u32 outputs;            /* native: the NV50_OUTPUT_* driven (API 7); 0 on the VBE path */
+    u32 primary;            /* API 9: the port head 0 drives (1, 2); 0 on the VBE path */
+    u32 refresh;            /* API 9: the primary's refresh, Hz */
+    u32 secondary;          /* API 9: the port head 1 drives, 0 none */
+    u32 sec_why;            /* NV50_SEC_* */
+    u32 sec_width, sec_height, sec_refresh;     /* head 1's timing (0 when off) */
 };
 
 /* MODE_RELEASE (API 4): the native display is parked so the VBIOS can
@@ -403,7 +466,8 @@ struct nv50_mode_release_in {
 /* SCANOUT_BASE moves the start of the picture the head shows. The start
  * must lie in the scanout window from the framebuffer's base, [fb_offset,
  * fb_gpu_size) (API 5), and be 4-byte aligned (256-byte aligned in a
- * native mode: HEAD_SET_OFFSET); wait_vblank must
+ * native mode: HEAD_SET_OFFSET, on both heads with one UPDATE, API 9);
+ * wait_vblank must
  * be 0 (the caller times the write with SCANOUT_STATUS: the display takes
  * the new start when the raster line next reaches take_line). Native: the
  * offset is pushed with an UPDATE to the core channel and the display
@@ -533,28 +597,35 @@ struct nv50_cursor_move_in {
  *
  * Who reads what: nv50hal.dll vsync and fps_div (at every flip chain and
  * Direct3D context it creates, and at most every 250 ms while flipping;
- * a changed gen is a changed policy), nv50.drv scale and output (at every
- * native mode set, and at once on its NV50_ESC_SETTINGS escape, T2), the
+ * a changed gen is a changed policy), nv50.drv primary, secondary, scale1
+ * and scale2 (at every native mode set, and at once on its
+ * NV50_ESC_SETTINGS escape, T2; API 9), the
  * fan fan_mode and fan_fixed (T4). Fields marked reserved are stored
  * as 0; a later API gives them a meaning in which 0 is the default (the
  * application's choice), so the layout need not change for them. */
 struct nv50_settings {
     u32 gen;                /* the VxD's generation of the copy: +1 at every SETTINGS_SET that
                              * changed a value; 0 at load */
-    u32 scale;              /* NV50_SCALE_*: the desktop on the sink's timing (native path);
-                             * default NV50_SCALE_ASPECT */
+    u32 scale1;             /* API 9 (was scale): NV50_SCALE_* of port 1 (a digital screen's
+                             * picture on its timing); default NV50_SCALE_CENTRE */
     u32 vsync;              /* NV50_VSYNC_*: full-screen DirectDraw/Direct3D flips; default APP */
     u32 fps_div;            /* 1..NV50_FPS_DIV_MAX: at most refresh / fps_div flips a second
                              * (1 = no limit, the default) */
     u32 fan_mode;           /* NV50_FAN_* (T4: stored, not applied yet); default AUTO */
     u32 fan_fixed;          /* percent for NV50_FAN_FIXED, 0..100; the fan never runs below the
                              * VBIOS's minimum duty nor below its curve (T4); default 50 */
-    u32 output;             /* NV50_OUTPUT_* for the native mode set (T2: nv50.drv passes it,
-                             * AUTO when the card does not offer it); default NV50_OUTPUT_AUTO */
+    u32 primary;            /* API 9 (was output): the primary port with two screens, 1 or 2;
+                             * default 1 */
     u32 gamma[3];           /* reserved (T7, per channel): 0 */
     u32 flags;              /* reserved: 0 */
-    u32 reserved[5];        /* 0; for later settings (anisotropic filtering T9, FSAA T10) */
+    u32 secondary;          /* API 9 (was reserved[0]): NV50_SECONDARY_*; default off */
+    u32 scale2;             /* API 9 (was reserved[1]): NV50_SCALE_* of port 2; default CENTRE */
+    u32 reserved[3];        /* 0; for later settings (anisotropic filtering T9, FSAA T10) */
 };
+
+#define NV50_SECONDARY_OFF  0u  /* one screen: the primary (e.g. a multi-boot machine whose other OS
+                                 * drives the second) */
+#define NV50_SECONDARY_ON   1u  /* the same picture on the second screen, head 1, its own timing */
 
 #define NV50_VSYNC_APP      0u  /* the application decides: DDFLIP_NOVSYNC / DDFLIP_INTERVALn, DX8's
                                  * PresentationInterval */
@@ -600,6 +671,40 @@ struct nv50_therm_set_in {
     u32 fixed;              /* percent for NV50_FAN_FIXED */
     u32 flags;              /* reserved: 0 */
     u32 reserved;
+};
+
+/* ---------------------------------------------------------------- ports (API 9)
+ * DISP_PORTS: what the probe found on each port and what each head drives
+ * now (the tab's Display group). Probes first, as MODE_LIST does. */
+struct nv50_port_info {
+    u32 screen;             /* NV50_SCREEN_* */
+    u32 edid;               /* 1: an EDID was read (the name and limits are its) */
+    u32 head;               /* the head driving the port now (0 primary, 1 secondary), 0xffffffff none */
+    u32 dcb_dac, dcb_tmds;  /* its DCB entries, 0xffffffff none */
+    u32 load;               /* NV50_DACLOAD_* of its DAC */
+    u32 pref_width, pref_height, pref_refresh;  /* the EDID's preferred timing, 0 none */
+    u32 width, height, refresh;     /* the timing it receives now, 0 when no head drives it */
+    u32 scale;              /* NV50_SCALE_* in effect (digital, driven) */
+    u32 name[6];            /* "ENC EV2436W": the EDID's vendor and name, NUL-terminated; "" none */
+};
+
+struct nv50_disp_ports_out {
+    u32 state;              /* NV50_DISPS_* */
+    u32 screens;            /* ports with a screen, 0..2 */
+    u32 primary;            /* the port head 0 drives (1, 2), 0 none */
+    u32 secondary;          /* the port head 1 drives, 0 none */
+    u32 sec_why;            /* NV50_SEC_* */
+    u32 blind;              /* 1: no screen found; port 1 is driven with both signals at the no-EDID cap */
+    struct nv50_port_info port[2];
+};
+
+/* DISP_IDENTIFY: on 1 points each head driving a screen at a picture of
+ * its port's number (white on dark blue, the desktop's size and format)
+ * until a call with on 0, a mode set, a SCANOUT_BASE or a release puts the
+ * desktop back. The tab holds it 3 s. NV50_ERR_HW without a native mode. */
+struct nv50_disp_identify_in {
+    u32 on;
+    u32 reserved;           /* 0 */
 };
 
 /* ---------------------------------------------------------------- debug */

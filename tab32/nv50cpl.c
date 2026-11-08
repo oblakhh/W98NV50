@@ -217,25 +217,21 @@ static void enable(HWND h, int id, BOOL on)
 static void show(HWND h, struct page *p)
 {
     const struct nv50_settings *s = &p->cur;
-    DWORD outs = p->info.disp_outputs;
     BOOL disp = (p->native && p->esc) || p->later;
     char note[200];
     int i;
     p->loading = 1;
-    CheckRadioButton(h, IDC_SCALE_NONE, IDC_SCALE_ASPECT, IDC_SCALE_NONE + (int)(s->scale <= 3 ? s->scale : 3));
-    CheckRadioButton(h, IDC_OUT_AUTO, IDC_OUT_BOTH, IDC_OUT_AUTO + (int)(s->output <= 3 ? s->output : 0));
+    CheckRadioButton(h, IDC_SCALE_NONE, IDC_SCALE_ASPECT, IDC_SCALE_NONE + (int)(s->scale1 <= 3 ? s->scale1 : 1));
+    CheckRadioButton(h, IDC_OUT_AUTO, IDC_OUT_BOTH, IDC_OUT_AUTO);
     CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
     SendDlgItemMessageA(h, IDC_FPS, CB_SETCURSEL, (WPARAM)(s->fps_div >= 1 && s->fps_div <= 4 ? s->fps_div - 1 : 0), 0);
     CheckRadioButton(h, IDC_FAN_AUTO, IDC_FAN_VBIOS, IDC_FAN_AUTO + (int)(s->fan_mode <= 2 ? s->fan_mode : 0));
 
     enable(h, IDC_GRP_DISP, disp);
     enable(h, IDC_SCALE_LBL, disp);
-    enable(h, IDC_OUT_LBL, disp);
+    enable(h, IDC_OUT_LBL, FALSE);
     for (i = IDC_SCALE_NONE; i <= IDC_SCALE_ASPECT; i++) enable(h, i, disp);
-    enable(h, IDC_OUT_AUTO, disp);
-    enable(h, IDC_OUT_TMDS, disp && (outs & NV50_OUTPUT_TMDS));
-    enable(h, IDC_OUT_DAC, disp && (outs & NV50_OUTPUT_DAC));
-    enable(h, IDC_OUT_BOTH, disp && (outs & NV50_OUTPUT_CLONE) == NV50_OUTPUT_CLONE);
+    for (i = IDC_OUT_AUTO; i <= IDC_OUT_BOTH; i++) enable(h, i, FALSE);       /* API 9: the ports replace the outputs */
     if (p->later)
         lstrcpyA(note, "The native display failed this session: applies at the next start.");
     else if (!p->native)
@@ -270,8 +266,7 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
 {
     LRESULT sel;
     int v;
-    if ((v = checked(h, IDC_SCALE_NONE, 4)) >= 0 && (u32)v != p->cur.scale) s->scale = (u32)v;
-    if ((v = checked(h, IDC_OUT_AUTO, 4)) >= 0 && (u32)v != p->cur.output) s->output = (u32)v;   /* NV50_OUTPUT_* = the index */
+    if ((v = checked(h, IDC_SCALE_NONE, 4)) >= 0 && (u32)(v ? v : 1) != p->cur.scale1) s->scale1 = (u32)(v ? v : 1);
     if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
     sel = SendDlgItemMessageA(h, IDC_FPS, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 4 && (u32)sel + 1 != p->cur.fps_div) s->fps_div = (u32)sel + 1;
@@ -345,13 +340,13 @@ static void page_init(HWND h, struct page *p)
     plog("page: GET_INFO %lu (API %lu, disp state %lu, outputs %lx), SETTINGS_GET %lu (gen %lu: scale %s, output %s, "
          "vsync %s, fps 1/%lu), SCANOUT_STATUS %lu (%lu Hz), THERM_GET %lu; native %d (failed this session %d), "
          "escape %s%s; SYSTEM.INI overrides: scale %d, outputs %d", e1, (DWORD)p->info.api_version, (DWORD)p->info.disp_state,
-         (DWORD)p->info.disp_outputs, e2, (DWORD)p->cur.gen, name_of(scale_names, 4, p->cur.scale),
-         name_of(output_names, 4, p->cur.output), name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_div, e3,
+         (DWORD)p->info.disp_screens, e2, (DWORD)p->cur.gen, name_of(scale_names, 4, p->cur.scale1),
+         name_of(output_names, 4, p->cur.primary), name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_div, e3,
          p->hz, p->therm, p->native, p->later, p->esc ? "yes" : "no", created ? " (on the data object's device)" : "",
          p->ini_scale, p->ini_out);
     if (e2) {
         /* nothing to show: the defaults, and Apply will try again */
-        p->cur.scale = NV50_SCALE_ASPECT;
+        p->cur.scale1 = NV50_SCALE_CENTRE;
         p->cur.fps_div = 1;
     }
     fill_fps(h, p);
@@ -390,11 +385,11 @@ static BOOL apply(HWND h, struct page *p)
         return FALSE;
     }
     plog("apply: SETTINGS_SET gen %lu -> %lu: scale %s, output %s, vsync %s, fps 1/%lu", (DWORD)now.gen,
-         (DWORD)got.gen, name_of(scale_names, 4, got.scale), name_of(output_names, 4, got.output),
+         (DWORD)got.gen, name_of(scale_names, 4, got.scale1), name_of(output_names, 4, got.primary),
          name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_div);
     p->cur = got;
     p->dirty = 0;
-    if (got.scale != now.scale || got.output != now.output) {
+    if (got.scale1 != now.scale1) {
         r = settings_escape();
         plog("apply: NV50_ESC_SETTINGS -> %d", r);
         if (r <= 0) {
@@ -403,11 +398,9 @@ static BOOL apply(HWND h, struct page *p)
              * read back what the VxD has */
             if (r == 0) {
                 back = got;
-                back.scale = now.scale;
-                back.output = now.output;
+                back.scale1 = now.scale1;
                 e = vxd_call(NV50_IOCTL_SETTINGS_SET, &back, sizeof back, &got, sizeof got);
-                plog("apply: back to scale %s, output %s: SETTINGS_SET %lu", name_of(scale_names, 4, back.scale),
-                     name_of(output_names, 4, back.output), e);
+                plog("apply: back to scale %s: SETTINGS_SET %lu", name_of(scale_names, 4, back.scale1), e);
             }
             e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &got, sizeof got);
             if (!e) p->cur = got;
@@ -420,8 +413,7 @@ static BOOL apply(HWND h, struct page *p)
                 fill_about(h, p);
             }
             show(h, p);
-            plog("apply: now scale %s, output %s (SETTINGS_GET %lu)", name_of(scale_names, 4, p->cur.scale),
-                 name_of(output_names, 4, p->cur.output), e);
+            plog("apply: now scale %s (SETTINGS_GET %lu)", name_of(scale_names, 4, p->cur.scale1), e);
             complain(h, r == -2 ? "The display engine failed with the new scaling or output. The previous ones are "
                                   "stored again; until Windows restarts the desktop runs on the VBE path. "
                                   "debugcon.log and serial.log have the reasons."
@@ -430,12 +422,7 @@ static BOOL apply(HWND h, struct page *p)
                                   : "nv50.drv did not take the new scaling or output; the previous ones are back.");
             return FALSE;
         }
-        if (((r - 1) & NV50_ESCS_INI_SCALE) && got.scale != now.scale)
-            complain(h, "Saved, but SYSTEM.INI [display] ScalingMode= overrides the scaling: remove that line to use "
-                        "this setting.");
-        if (((r - 1) & NV50_ESCS_INI_OUT) && got.output != now.output)
-            complain(h, "Saved, but SYSTEM.INI [display] Outputs= overrides the output: remove that line to use this "
-                        "setting.");
+
     }
     show(h, p);
     return TRUE;

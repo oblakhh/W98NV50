@@ -11,9 +11,9 @@
 #include "disp/disp.h"
 #include "hw/nv50_regs_extra.h"
 
-int nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out)
+int nv50_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *in, struct nv50_mode_list_out *out)
 {
-    int r = nv50_native_mode_list(c, out);
+    int r = nv50_native_mode_list(c, in, out);
     if (r != NV50_OK && r != NV50_ERR_NOMEM) {
         os_info("mode: no native display path (%d): MODE_LIST unsupported, the VBE path stays", r);
         return NV50_ERR_UNSUPP;
@@ -33,6 +33,14 @@ int nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct
 int nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy)
 {
     return nv50_native_release(c, reason, policy);
+}
+
+/* API 9: the ports (native only: the VBE path has no probe) */
+int nv50_disp_ports(struct nv50_core *c, struct nv50_disp_ports_out *out)
+{
+    int r = nv50_native_ports(c, out);
+    if (r != NV50_OK && r != NV50_ERR_NOMEM) return NV50_ERR_UNSUPP;
+    return r;
 }
 
 /* the hardware cursor (M8) exists only on the native path: the VBE path's
