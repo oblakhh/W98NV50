@@ -11,6 +11,7 @@
  * (one per process and DirectDraw object), so the table is keyed by both.
  */
 #include "d3d/d3d.h"
+#include "shader.h"
 
 #define MAX_CTX 32
 static D3DCTX ctxs[MAX_CTX];
@@ -53,6 +54,36 @@ static struct {
 static DWORD n_table_full;
 
 DWORD d3d_log_budget = 700;
+
+/*
+ * PsDebug (d3d.h, hal32/README.md): read at every ContextCreate, so a new
+ * value takes effect with the next Direct3D context (programs compiled
+ * with another value are other cache entries). ADVAPI32's registry calls
+ * are VxDCalls into VMM's registry on Win98 (RegOpenKeyExA pushes VMM
+ * service 0x10011 and calls KERNEL32 ordinal 2): no 16-bit thunk, no
+ * Win16 lock. ADVAPI32 sits in the shared arena (image base 0xBFE80000,
+ * the VM's copy) like KERNEL32 and USER32, so the DLL's one import table
+ * holds for every process (Makefile --only-dlls).
+ */
+DWORD d3d_ps_debug;
+
+void d3d_read_ps_debug(void)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
+        if (RegQueryValueExA(k, "PsDebug", NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD ||
+            n != sizeof v)
+            v = 0;
+        RegCloseKey(k);
+    }
+    if (v != d3d_ps_debug)
+        hal_log("PsDebug %lx (was %lx): ps 1.4 output %lu%s%s%s%s%s", v, d3d_ps_debug, v & SH_DEBUG_OUT_MASK,
+                (v & SH_DEBUG_TEX_UNALIGNED) ? ", texture blocks unaligned" : "",
+                (v & SH_DEBUG_TEX_WAIT) ? ", wait after every fetch" : "", (v & SH_DEBUG_TEX_LOD0) ? ", texlod 0" : "",
+                (v & D3D_PSDBG_POINT) ? ", point sampling" : "", (v & D3D_PSDBG_CLAMP) ? ", clamp" : "");
+    d3d_ps_debug = v;
+}
 
 D3DCTX *ctx_of(ULONG_PTR id)
 {
@@ -119,6 +150,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
                     ? d3d_surface(ctxs[i].ddlcl, ctxs[i].z_handle) : z;
     d3d_ctx_init(&ctxs[i]);
     hal_settings(TRUE);                 /* the driver's settings as they are now (logged when new) */
+    d3d_read_ps_debug();
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
             (DWORD)ctxs[i].ddlcl);
     log_surface("target", rt);

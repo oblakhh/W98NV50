@@ -102,8 +102,9 @@ Design decisions taken for D2 (2026-11-03):
   until 2026-11-03 the gcc driver's -lmsvcrt supplied the memset and
   memcmp that GCC emits on its own, and a second Direct3D process hung
   Windows in its first ContextCreate (docs/hw/STATUS.md). The build
-  fails if the DLL imports from anything but KERNEL32 and USER32
-  (check_imports --only-dlls).
+  fails if the DLL imports from anything but KERNEL32, USER32 and (for
+  the PsDebug registry value, 2026-11-08) ADVAPI32, the three in the
+  shared arena (check_imports --only-dlls).
 - Nothing in a callback may take the Win16 lock: callbacks run under
   DirectDraw's and Direct3D's locks, and a thread holding the Win16
   lock may be waiting for those. KERNEL32 functions that thunk to
@@ -278,6 +279,60 @@ vertex declarations over up to 16 streams; state blocks, projected
 texture coordinates, short strides (d3d8test 121 checks, 0 failures);
 the DX8.1 SDK samples (tests/sdk/README.md). Open: D3DCAPS9
 (`GETD3DCAPS9`) if a DX9 application needs it.
+
+## PsDebug: bisecting a ps 1.4 shader in the VM
+
+`HKLM\Software\nvlegacy\nv50`, DWORD value `PsDebug` (absent = 0), read
+at every ContextCreate (so: set it, then start the application; the log
+says `PsDebug <value> (was ...)` when it changes). It applies to
+applications' ps 1.4 programs only; everything else draws as always.
+Made for 3DMark2001 SE's Advanced Pixel Shader water (docs/hw/STATUS.md
+2026-11-08), but the output modes work on any ps 1.4 shader.
+
+| Bits | Value | Effect |
+| --- | --- | --- |
+| 0-3 | 0 | normal output |
+| | 1 / 2 / 3 / 7 | r1 / r2 / r3 / r4 as the program leaves them (the water: reflection fetch, refraction fetch, the lrp weight r3 * r4, the r4 fetch) |
+| | 4 | r1.xy at the phase marker (the water: the bumped reflection coordinates) in red / green, blue 0 |
+| | 5 | r0.xy at the phase marker (the water: the bump map's du, dv) as 0.5 + 0.5 x, blue 0.5 |
+| | 6 | r0 before the shader's last instruction (the water: the lrp, before `mul r0, r0, c0`) |
+| | 8 | c0 (as the shader reads it, clamped to [-1, 1]) |
+| 4 | 0x10 | texture register blocks placed as before 2026-11-08 (unaligned; the water: $r1 $r11 $r7 $r15 $r19) |
+| 5 | 0x20 | the program waits for each texture fetch right after issuing it (no two fetches in flight) |
+| 6 | 0x40 | every implicit-LOD fetch as `texlod` with LOD 0 (no derivatives, no LOD) |
+| 8 | 0x100 | the samplers of the draw: point filtering, no anisotropy, mip filter none, LOD clamped to 0 |
+| 9 | 0x200 | the samplers of the draw: CLAMP_TO_EDGE on u, v and w |
+
+Output modes (alpha 1) keep the shader's own result in the program,
+multiplied by 0 and added (MUL_ZERO_WINS makes that exactly +0), so the
+program still makes every fetch in the same order with its blocks in the
+same registers (mode 5 excepted: r0.xy stays live, the phase-2 blocks
+move). What the program computes from a fetch result read too early
+(modes 3 and 6) shows as computed; a fetch result itself (modes 1, 2, 7)
+is read at the end, when it has long arrived. Bits 0-6 are part of the
+program cache key; the log names the value each application program was
+compiled with and where a ps 1.4 program's fetches landed (`texture
+blocks at $r4 $r12 ...`). `shader/tests/test_aps.c` checks the compiler
+bits on the water through the interpreter and the simulator. The
+experiments and what each outcome means: docs/hw/STATUS.md 2026-11-08
+("APS water: a half-warp at a time").
+
+Setting it in the guest: a file `psdebug.reg` with
+
+    REGEDIT4
+
+    [HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50]
+    "PsDebug"=dword:00000010
+
+and `regedit /s psdebug.reg` (dword:00000000 to switch it off).
+
+The registry is read through ADVAPI32 (RegOpenKeyExA / RegQueryValueExA /
+RegCloseKey), which on Win98 SE are VxDCalls into VMM's registry
+(RegOpenKeyExA pushes service 0x10011 and calls KERNEL32 ordinal 2: no
+16-bit thunk, no Win16 lock) and live in the shared arena (ADVAPI32's
+image base 0xBFE80000, as KERNEL32 0xBFF70000 and USER32 0xBFC00000), so
+the DLL's one import table holds in every process; check_imports allows
+kernel32, user32 and advapi32.
 
 ## Phase 3 plan (DirectDraw HAL)
 

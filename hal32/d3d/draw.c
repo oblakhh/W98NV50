@@ -131,6 +131,7 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
 #define MAX_DEFS  96                     /* vs_1_1 may def any of c0..c95 */
 typedef struct {
     DWORD used, stage, user, hash, keylen;  /* user: compiled from an application's tokens (key UKEY) */
+    DWORD ps14;                         /* an application's ps 1.4: PsDebug applies (d3d.h) */
     BYTE  key[sizeof(struct ffvs_key) > sizeof(struct ffps_key) ? sizeof(struct ffvs_key) : sizeof(struct ffps_key)];
     DWORD off;                          /* in the stage's code segment */
     struct sh_nv50_info info;
@@ -211,6 +212,7 @@ static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, co
     ZeroMemory(p, sizeof *p);
     p->used = 1;
     p->user = user;
+    p->ps14 = user && stage && ntok && tok[0] == 0xFFFF0104ul;
     p->stage = stage;
     p->hash = h;
     p->keylen = keylen;
@@ -227,11 +229,19 @@ static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, co
     sh_program_free(&sp);
     n_compiled++;
     if (user && n_ulog++ < 64) hal_log("3D: application's %s shader (serial %lu): program %lu, %lu instructions, %lu inputs, %lu outputs, "
-                      "%lu gprs, %lu defs, samplers %lx", stage ? "pixel" : "vertex", ((const UKEY *)key)->serial, n_compiled,
-                      p->info.instructions, p->info.ninput, p->info.noutput, p->info.gpr_count, p->info.ndef,
-                      p->info.sampler_mask);
+                      "%lu gprs, %lu defs, samplers %lx, PsDebug %lx", stage ? "pixel" : "vertex", ((const UKEY *)key)->serial,
+                      n_compiled, p->info.instructions, p->info.ninput, p->info.noutput, p->info.gpr_count, p->info.ndef,
+                      p->info.sampler_mask, ((const UKEY *)key)->o.debug);
     else D3D_LOG("3D: %s program %lu: %lu instructions at %lx, %lu inputs, %lu gprs", stage ? "pixel" : "vertex",
                  n_compiled, p->info.instructions, p->off, p->info.ninput, p->info.gpr_count);
+    if (p->ps14 && n_ulog <= 64) {      /* where its fetches landed (the APS water: 4 12 8 16 20, before 2026-11-08 1 11 7 15 19) */
+        char line[96], *o = line;
+        DWORD k;
+        for (k = 0; k + 1 < p->info.instructions * 2 && o < line + sizeof line - 8; k += 2)
+            if ((dst[k] & 0xf0000003ul) == 0xf0000001ul && (dst[k + 1] >> 29) <= 2) o += wsprintfA(o, " $r%lu", (dst[k] >> 2) & 0x7ful);
+        *o = 0;
+        hal_log("3D: ps 1.4 program %lu: texture blocks at%s", n_compiled, line);
+    }
     return p;
 }
 
@@ -903,6 +913,9 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
             if (c->ts[i][D3DTSS_TEXTURETRANSFORMFLAGS] & D3DTTFF_PROJECTED) k.o.ps1_projected |= 1u << i;
         }
         k.o.ps1_max_value = 8.0f;
+        /* PsDebug's compiler bits, ps 1.4 only (3DMark2001's Advanced
+         * Pixel Shader water; d3d.h) */
+        if (ntok && tok[0] == 0xFFFF0104ul) k.o.debug = d3d_ps_debug & SH_DEBUG_COMPILER_MASK;
         /* the fog stage D3D runs after a ps 1.x shader (shader.h ps_fog):
          * the key builder's mode for this state (prepare() sets
          * ff.vs_is_ff / vs_writes_* before compiling the pixel shader);
@@ -1009,7 +1022,8 @@ again:
         st.fp = fp;
     }
     for (i = 0; i < FF_MAX_STAGES; i++)
-        if (fp->info.sampler_mask & (1u << i)) d3dtex_bind(c, i);
+        if (fp->info.sampler_mask & (1u << i))
+            d3dtex_bind(c, i, fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0);
     if (c->dirty & D3DDIRTY_RS) emit_rs(c);
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; }
     /* the pixel stage's table-fog depth select follows the projection

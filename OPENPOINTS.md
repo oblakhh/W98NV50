@@ -108,10 +108,12 @@ stabilisation and compatibility, then OpenGL (section 6).
   pushes only CB_ADDR / CB_DATA between draws, after 3DMark2001's
   Advanced Pixel Shader water showed warp-sized blocks of the next draw's
   c0 (docs/hw/STATUS.md). To confirm in the VM: d3d8test's scene "ps_1_4:
-  128 draws, c0 set before each" clean over several runs, then the APS
-  test. If blocks remain, CB_DATA itself races: move to a ring of
-  constant slots bound per upload (Mesa's UBO path, CODE_CB_FLUSH) or
-  GRAPH_SERIALIZE before an upload.
+  128 draws, c0 set before each" clean over several runs, and APS with
+  PsDebug 8 (c0 as the colour: one flat colour, no blocks). If c0 shows
+  blocks, CB_DATA itself races: move to a ring of constant slots bound per
+  upload (Mesa's UBO path, CODE_CB_FLUSH) or GRAPH_SERIALIZE before an
+  upload. (The blocks that stayed after this change have another cause:
+  the APS item under "Tests not run or only partly" below.)
 - **A fault inside a HAL callback hangs Windows**: the runtime catches it
   while holding its locks (seen twice on 2026-11-03: the msvcrt import and
   a stale surface local; STATUS.md D5). MinGW C has no `__try`; consider
@@ -171,21 +173,26 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
-- **3DMark2001 Advanced Pixel Shader: flashing 8x2 / 10x3-pixel white
-  or black boxes on the water** (owner, 2026-11-08). The APS test is the
-  lake with the boat and the fish (ps 1.4; the "Pixel Shader" test is the
-  sunset sea). A 30 fps recording of the capture card (4502 frames,
-  ~/nvlegacy-traces/2026-11-08-aps/) could not tell single-frame boxes from
-  the rippling reed reflections (scaled 1080p, JPEG). Ruled out: missing
-  texture-cache invalidation after render-to-texture (texture.c
-  d3dtex_bind: TIC/TSC flush, GRAPH_SERIALIZE, TEX_CACHE_CTL 0x20, as
-  Mesa's texture barrier). Next: capture at scaling "none" (SYSTEM.INI
-  ScalingMode=0: 1:1 pixels) or with fbdump of the front buffer during
-  APS; run the logged ps 1.4 water shader (DP2 token log, ctx of APS)
-  through the interpreter and the simulator with NaN/Inf inputs (rcp of
-  0, texld from out-of-range r#) to see whether the program can produce
-  1.0/0.0 blocks; the quad pattern (8x2 = 4 quads) hints at derivative or
-  LOD per quad in dependent reads.
+- **3DMark2001 Advanced Pixel Shader blocks: fixed and confirmed 2026-11-08** (texture register blocks aligned to 4; STATUS.md). Remaining: the 1-pixel dark-blue horizon lines (present in both flip buffers), to look at separately.
+- **(was)** **3DMark2001 Advanced Pixel Shader: flashing blocks on the water**
+  (owner, 2026-11-08; the lake with the boat and the fish, ps 1.4). After
+  the constant-buffer and texture-cache fixes (both kept, neither changed
+  the count) the blocks are exactly half-warps (4 quads, never more; 43
+  clusters over three runs) at unrelated places in the two buffers of a
+  sample: a timing hazard inside the water draw. Cause, inferred: the
+  backend placed texture register blocks anywhere, and the water's four
+  fetches in flight each ran into the aligned group of four registers the
+  next one starts in; the G92 seems to wait for a fetch only through the
+  group of its first register (random program 2217 vs `assume texraw`,
+  STATUS.md 2026-11-03/08). Mesa never builds such code. Fixed in the
+  backend (ra.c: blocks on a multiple of 4; the simulator rejects
+  others); PsDebug (hal32/README.md) brings the old placement back and
+  isolates intermediates. **To confirm in the VM**: APS with PsDebug 0
+  (expect no blocks) and 0x10 (expect them back), then the plan in
+  STATUS.md 2026-11-08 ("APS water: a half-warp at a time"). The 1-pixel
+  horizon lines (colour 0x323296, in both buffers) are a separate,
+  deterministic thing: PsDebug 1 and 4 show whether the reflection fetch
+  or its coordinates leave the reflection there.
 - **Phase 6 leftovers** (gate passed 2026-11-07; d3d8test 195/0, fog and
   clip epilogues in, confirmed by `make hw-test` 2026-11-08, STATUS.md):
   UT2003 demo on hardware vertex shaders (owner); point size from a

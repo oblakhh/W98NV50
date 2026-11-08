@@ -169,7 +169,9 @@ void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order);
 
 /* texture.c: textures (D3) */
 DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / IR_TEX_CUBE of the stage's texture, 0 = none */
-void d3dtex_bind(D3DCTX *c, DWORD stage);      /* up to date, with its sampler, as fragment unit `stage` */
+/* up to date, with its sampler, as fragment unit `stage`; dbg: the
+ * PsDebug sampler bits (D3D_PSDBG_*) for this draw, 0 normally */
+void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg);
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
 void d3ddraw_cb_reset(void);            /* draw.c: the constant buffers are new memory (d3dhw_ready) */
@@ -183,6 +185,16 @@ DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d);
 DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d);
 DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d);
 DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d);
+
+/* PsDebug (hal32/README.md "PsDebug"): a bisecting switch for ps 1.4
+ * programs, HKLM\Software\nvlegacy\nv50 PsDebug (DWORD, absent = 0), read
+ * at every ContextCreate. Bits 0-6 go to the compiler (shader.h
+ * SH_DEBUG_*, part of the program cache key); the HAL applies these to the
+ * samplers of a draw with a ps 1.4 program: */
+#define D3D_PSDBG_POINT    0x100u       /* point filtering, no anisotropy, LOD 0 only */
+#define D3D_PSDBG_CLAMP    0x200u       /* CLAMP_TO_EDGE on u, v and w */
+extern DWORD d3d_ps_debug;
+void d3d_read_ps_debug(void);           /* context.c */
 
 /* Log budget: debugcon output traps to the host for every byte, so the
  * D3D paths log the first calls in full and then only what is new. */

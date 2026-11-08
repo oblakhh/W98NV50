@@ -437,14 +437,24 @@ static DWORD fui(float f)
     return x.u;
 }
 
-/* nv50_sampler_state_create from the stage's sampler states; the entry */
-static DWORD sampler(const D3DCTX *c, DWORD stage)
+/* nv50_sampler_state_create from the stage's sampler states; the entry.
+ * dbg: PsDebug's sampler bits for this draw (d3d.h D3D_PSDBG_*) */
+static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
 {
     const DWORD *s = c->ts[stage];
     DWORD k[8], i, mag = s[D3DTSS_MAGFILTER], min = s[D3DTSS_MINFILTER], mip = s[D3DTSS_MIPFILTER], aniso = 1, *w;
+    DWORD au = s[D3DTSS_ADDRESSU], av = s[D3DTSS_ADDRESSV], aw = s[TS_ADDRESSW];
     float bias = dwf(s[D3DTSS_MIPMAPLODBIAS]), minlod = (float)s[D3DTSS_MAXMIPLEVEL];
-    k[0] = 0x00026000u | wrap(s[D3DTSS_ADDRESSU]) << NV_TSC_0_ADDRESS_U__SHIFT |
-           wrap(s[D3DTSS_ADDRESSV]) << NV_TSC_0_ADDRESS_V__SHIFT | wrap(s[TS_ADDRESSW]) << NV_TSC_0_ADDRESS_P__SHIFT;
+    if (dbg & D3D_PSDBG_POINT) {        /* bisecting: one texel of level 0, whatever the derivatives say */
+        mag = D3DTFG_POINT;
+        min = D3DTFN_POINT;
+        mip = D3DTFP_NONE;
+        bias = 0.0f;
+        minlod = 0.0f;
+    }
+    if (dbg & D3D_PSDBG_CLAMP) au = av = aw = D3DTADDRESS_CLAMP;
+    k[0] = 0x00026000u | wrap(au) << NV_TSC_0_ADDRESS_U__SHIFT | wrap(av) << NV_TSC_0_ADDRESS_V__SHIFT |
+           wrap(aw) << NV_TSC_0_ADDRESS_P__SHIFT;
     k[1] = (mag == D3DTFG_POINT ? NV_TSC_1_MAG_FILTER_NEAREST : NV_TSC_1_MAG_FILTER_LINEAR) |
            (min == D3DTFN_POINT ? NV_TSC_1_MIN_FILTER_NEAREST : NV_TSC_1_MIN_FILTER_LINEAR) |
            (mip == D3DTFP_POINT ? NV_TSC_1_MIP_FILTER_NEAREST
@@ -462,7 +472,7 @@ static DWORD sampler(const D3DCTX *c, DWORD stage)
     if (bias > 15.0f) bias = 15.0f;
     k[1] |= ((DWORD)(int)(bias * 256.0f) & 0x1FFF) << 12;
     if (minlod > 15.0f) minlod = 15.0f;  /* MAXMIPLEVEL: the largest level used */
-    k[2] = (DWORD)(15 * 256) << 12 | ((DWORD)(minlod * 256.0f) & 0xFFF);
+    k[2] = (DWORD)((dbg & D3D_PSDBG_POINT) ? 0 : 15 * 256) << 12 | ((DWORD)(minlod * 256.0f) & 0xFFF);
     k[3] = 0;                           /* sRGB border bytes: no sRGB textures */
     k[4] = fui((float)((s[D3DTSS_BORDERCOLOR] >> 16) & 0xFF) / 255.0f);
     k[5] = fui((float)((s[D3DTSS_BORDERCOLOR] >> 8) & 0xFF) / 255.0f);
@@ -589,7 +599,7 @@ static void upload(TEX *t, DWORD k, DWORD l)
 /* Before a draw that samples the stage's texture as texture unit `stage`
  * of the fragment program: the block-linear copy brought up to date, the
  * sampler, the binding. */
-void d3dtex_bind(D3DCTX *c, DWORD stage)
+void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     TEX *t = tex_of(c, stage, &lcl);
@@ -617,7 +627,7 @@ void d3dtex_bind(D3DCTX *c, DWORD stage)
         }
         flush_needed = TRUE;
     }
-    tsc = sampler(c, stage);
+    tsc = sampler(c, stage, dbg);
     if (flush_needed) {
         g3d_tex_flush(chan_pb());
         flush_needed = FALSE;

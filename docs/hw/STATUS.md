@@ -1239,6 +1239,101 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **APS water blocks: cause confirmed on the card**. With
+  texture register blocks aligned to 4 (ra.c, as Mesa; water at $r4 $r12
+  $r8 $r16 $r20) 3DMark2001 APS shows 0 blocks of >= 2 quads in 110 1:1
+  frames; with `PsDebug 0x10` (the old placement, $r1 $r11 $r7 $r15 $r19,
+  identical code otherwise) 18 blocks in 15 of 110 frames, as before the
+  fix (16-22). So a texture result block that crosses an aligned
+  4-register group is read early when another fetch in flight writes into
+  that group: the scoreboard waits per aligned group. PsDebug back to 0.
+- 2026-11-08, **APS water: a half-warp at a time; texture register
+  blocks across register groups (inferred), now on a multiple of 4**
+  (analysis on Linux of the frames and the program; nothing run on the
+  card or in the VM yet).
+  - The unit is a half-warp. Merging the quad-pure dark islands that
+    quaddet.py accepts (bright ring around each) when they lie within
+    20 px of each other, the three runs of the afternoon (scratch
+    aps3-aps5, 351 frames) give 43 clusters of exactly 4 quads, 2 of 3,
+    7 of 2, 60 single quads (mostly scene specks that are in both buffers
+    of a sample), and none of 5 to 8. The four quads are laid out as the
+    rasteriser filled the half-warp: 4x4, 8x2, two 2x4 side by side, an
+    L of three quads with the fourth 12 px away. The blocks of the two
+    buffers of a sample are mostly at unrelated places (one pair on the
+    same row 20 px apart): a timing effect, likelier where the fetches
+    miss the cache, not a fixed function of the pixel's data.
+  - The program as the HAL compiled it (envydis): five fetches into the
+    blocks $r1-$r2 (bump), $r11-$r14 (reflection), $r7-$r10
+    (refraction), $r15-$r18 (r3), $r19-$r22 (r4). The last four are in
+    flight together, and each runs from one aligned group of four
+    registers into the next, the group the next fetch starts in: the
+    refraction's .yzw in the reflection's $r8-$r11, the reflection's in
+    r3's $r12-$r15, r3's in r4's $r16-$r19. Nature's ps 1.1 water (bump in
+    $r0-$r2, cube in $r5-$r7) has no group shared by two fetches in
+    flight, and is clean. (From the log: the first water draw binds the
+    same 1024x512 render target, handle 165, to stages 1 and 2, and its
+    vertex shader writes oT2 = c17: the refraction is read at the bumped
+    reflection coordinates plus a constant offset, i.e. probably the
+    other half of one target; oT3 = the view vector's y, oT4 = v2.)
+  - Why the group would matter: the rule of 2026-11-03 ("only a read of
+    the first register waits") rests on random program 2217, whose block
+    was $r7-$r10, across two groups; there a read of $r8 did not wait and
+    one of $r7 did. `assume texraw` read .z and .w right after its fetch
+    into $r4-$r7 (aligned) and never saw a stale value (five variants
+    reading .z or .w first, 8 to 16 runs each in four configurations),
+    which the first-register rule explains only by "too short a
+    program". Both fit "a read waits for a fetch through the aligned
+    group of four that holds its first register". On that reading a
+    fetch whose results land in the group
+    another fetch waits through can release that wait early, and a
+    half-warp whose own results come late (a cache miss) reads the old
+    registers (its coordinates, leftovers). At `mul $r0 $r15 $r19`, right
+    after r3 lands in r4's group, that is a wrong lrp weight: the lrp
+    extrapolates toward the lake bed (brown) or below 0 (black). Mesa
+    never builds such code: its allocator aligns every vector of 3-4
+    registers to 4 and of 2 to 2 (nv50_ir_util.cpp BitSet::findFreeRange;
+    nv50 GPRs counted in half registers), so a texture result never
+    crosses a group and two fetches never share one.
+  - Change: ra.c places every texture block (width 4) on a multiple of 4
+    (the water: $r4 $r12 $r8 $r16 $r20, 24 registers instead of 23); the
+    simulator rejects a block that is not (make test: the 3000 random
+    programs, 179 fixtures and the fixed-function suite all pass with
+    the check); the key listings ps_tex_modulate and ps_bem_depth only
+    renumber (envydis round trip clean). PsDebug (hal32/README.md) puts
+    the old placement back (0x10, the same words as before, checked by
+    shader/tests/test_aps.c) and shows intermediates.
+  - Ranked low, from the code: the sampler state of stages 1 and 2 (D3D
+    CLAMP is already CLAMP_TO_EDGE in texture.c wrap(), BORDER takes
+    D3DTSS_BORDERCOLOR, every texture of the scene has one level and the
+    TIC says so; a sampler setting acts on the same pixels every frame);
+    NaN or inf from t1.w or bem (t1.w is the mirrored camera's w, > 0 on
+    and next to the water; bem of a [-1, 1] bump is finite; a NaN LOD
+    would hit the same quads in consecutive frames); the Q8W8V8U8 SNORM
+    decode and BUMPENVMAT (systematic, not a flicker); the ps 1.4 [-8, 8]
+    clamps and phase handling (deterministic, IR and listing read); a race
+    between draws (flush before every draw, above).
+  - **To run in the VM** (owner; APS with 1:1 dumps of both buffers as
+    before, quaddet.py over 110 frames; `HKLM\Software\nvlegacy\nv50`
+    DWORD `PsDebug`, set before starting 3DMark; the HAL log names the
+    value and `texture blocks at ...` of the water):
+    1. PsDebug 0 (the new build): expected 0 blocks (16-22 per 110 frames
+       before).
+    2. PsDebug 0x10 (the old placement, same build): expected the blocks
+       back. 0 in run 1 and about 16 or more here settles the cause; then
+       nothing else is needed.
+    3. 0x30 (old placement, wait after every fetch: never two fetches in
+       flight): expected 0. Blocks here would mean a single fetch can be
+       read early, not only through a shared group.
+    4. Which value goes wrong, all with the old placement: 0x13 (r3 * r4,
+       the lrp weight) and 0x16 (the lrp before c0) are expected to show
+       the blocks; 0x11, 0x12, 0x17 (r1, r2, r4 as they end), 0x14 (the
+       bumped coordinates), 0x15 (the bump fetch; this mode moves the
+       later blocks) and 0x18 (c0, one flat colour) clean. Blocks in 0x18
+       would mean the constant buffer races after all; blocks in 0x14 or
+       0x15 that the bump or bem goes wrong first.
+    5. Only if run 1 shows blocks: 0x40 (texlod 0: no derivatives), 0x100
+       (point sampling, LOD 0, no anisotropy), 0x200 (clamp to edge), and
+       the output modes 1-8 without 0x10, to find what else.
 - 2026-11-08, **driver tab T2/T5 in the VM**: `regedit /s NV50CPL.REG`,
   Display Properties > Settings > Advanced shows the "GeForce" tab after
   Color Management (Display: scaling/output, all four outputs offered with

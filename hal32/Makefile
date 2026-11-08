@@ -18,7 +18,10 @@ CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables 
 BASE    = 0xB0100000
 LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
           -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s
-LIBS    = -lkernel32 -luser32 -lgcc
+# advapi32: the PsDebug registry value (d3d/context.c). Like kernel32 and
+# user32 it sits in the shared arena on Win98 SE (image base 0xBFE80000),
+# so the one import table holds in every process.
+LIBS    = -lkernel32 -luser32 -ladvapi32 -lgcc
 
 # the shader compiler (phase 5 D2: fixed-function programs), without the IR
 # printer (debug only) and the ISA simulator; crt.c gives it its C library
@@ -36,7 +39,7 @@ $(OUT)/nv50hal.dll: $(SRCS) $(HDRS) nv50hal.def
 	python3 -I $(ROOT)/tools/gen/w9xfix.py shared $@ > /dev/null
 	python3 -I $(ROOT)/tools/gen/w9xfix.py check-shared $@
 	python3 -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se \
-	        --only-dlls kernel32.dll,user32.dll
+	        --only-dlls kernel32.dll,user32.dll,advapi32.dll
 
 clean:
 	rm -rf $(OUT)
