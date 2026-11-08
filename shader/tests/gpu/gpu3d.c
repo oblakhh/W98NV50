@@ -67,6 +67,7 @@ static void init_state(struct gpu3d *g)
     b.tls = g->tls->gpu;
     b.stack = g->stack->gpu;
     b.txc = g->txc->gpu;
+    b.cb = 0;                           /* the runner binds a slot per program (gpu3d_constants) */
     g3d_init(&g->bc.pb, &b);
 }
 

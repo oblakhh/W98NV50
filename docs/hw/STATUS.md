@@ -1239,6 +1239,69 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **3DMark2001 SE Advanced Pixel Shader: the flashing blocks
+  on the water are the next draw's c0 reaching the water draw; the HAL
+  re-defined and re-bound the constant buffer before every upload.**
+  Symptom (owner, 1:1 dumps of both flip buffers, about 20 % of frames):
+  groups of 2x2 quads of at most 32 pixels (one warp: staircases along the
+  water triangles' edges) of a nearly uniform wrong colour, on the water
+  only; the Nature test (ps_1_1 water) is clean.
+  - Evidence from the frames (the 19 blocks the owner circled,
+    `~/nvlegacy-traces/2026-11-08-aps/frames-1to1`, pixel values read out
+    of the PNGs): in every block the colour is the neighbouring frame's
+    correct colour times one per-channel factor, constant across the
+    block: (0.62, 0.34, 0.19) in s028a, (0.53, 0.32, 0.22) s016b, (0.50,
+    0.26, 0.18) s022a, (0.46, 0.25, 0.13) s008b, (0.60, 0.30, 0.19) s015a
+    (the same brown factor five times), 0 in s022b (black), 0.35 s010b,
+    1.14 s026a, 2.4 s016a, (6.3, 4.8, 3.3) s015b. The water's ps_1_4
+    (tokens at line 1841 of the HAL log `debugcon-aps-run.log`; 87 NV50
+    instructions, five texture fetches, two of them dependent) ends in
+    `mul r0, r0, c0`, the `ld c0[]` being the last thing the program does,
+    so a factor on the finished colour that is uniform per warp (a
+    constant load is per warp) is c0 holding another draw's value: the
+    draws after the water upload their own fragment constants (FF
+    TEXTUREFACTOR, their c0) into the same buffer. Nothing else in the
+    frame is per warp and timing dependent: every texture of the scene has
+    one mip level (HAL log: DXT5, the 1024x512 render target, the
+    Q8W8V8U8 bump map), the TIC/TSC say so (no LOD can pick a wrong
+    level), and the compiled program (envydis listing) has no
+    texture-result hazard under the measured rule (entry of 2026-11-03).
+  - Cause, in the code and against Mesa: `hal32/d3d/draw.c upload_cb`
+    emitted `CB_DEF_ADDRESS_HIGH/LOW`, `CB_DEF_SET` and `SET_PROGRAM_CB`
+    before every `CB_ADDR` / `CB_DATA` upload, i.e. after nearly every
+    draw (any render-state change marks both constant sets dirty). Mesa
+    defines its uniform buffers once (`nv50_screen_init_hwctx`,
+    screen.c:522-545), binds a stage's buffer once
+    (`nv50_constbufs_validate`, shader_state.c:69-73) and pushes only
+    `CB_ADDR` / `CB_DATA` between draws; GL applications update uniforms
+    between back-to-back draws through that path with no serialisation,
+    so `CB_DATA` on its own is ordered against the draw before it, and the
+    re-definition / re-binding in front of it is the one thing our
+    sequence had that Mesa's does not. Nature's water reads its constants
+    at the start of a short program; the APS water reads c0 after five
+    fetches, the window the next draw's upload fell into.
+  - Fix: `g3d_init` defines and binds the HAL's four constant buffers
+    once (g3d.h `G3D_CB_*`: vertex c0..c255 4 KB, fragment 256 B, two aux
+    buffers of 512 B); uploads are `CB_ADDR` / `CB_DATA` only; the vertex
+    user buffer's zero padding covers what the previous upload wrote
+    (`cb_words`), so reads past a program's constants still return 0 as
+    the backend contract says (backend README section 1). Tests:
+    `pushbuf/tests/test_g3d_cb.c` (the init sequence; an upload emits no
+    definition and no binding) and d3d8test "ps_1_4: 128 draws, c0 set
+    before each" (the water's kind of shader over a 4x4 grid of quads with
+    alternating c0, drawn 8 times; a block of the other quad's colour is
+    the race). **To confirm in the VM**: d3d8test's scene with 0 pixels
+    wrong over several runs, then 3DMark2001's Advanced Pixel Shader
+    without blocks (owner, frame dumps as on 2026-11-08). If blocks
+    remain, `CB_DATA` itself races on this card: fall back to a ring of
+    constant slots bound per upload (Mesa's UBO path, with
+    `CODE_CB_FLUSH`) or `GRAPH_SERIALIZE` before an upload.
+  - Apart from this bug: the 1-pixel lines at the horizon are in both flip
+    buffers of a dumped pair (so not single-frame), colour 0x323296
+    whatever is around them, on the far slivers of the water mesh only:
+    consistent with the stage's border colour or edge texel where the
+    perturbed reflection coordinates leave the texture; look again after
+    the fix.
 - 2026-11-08, **driver tab T1: where Win98 SE loads a display tab**
   (tools/win98/tabprobe, three CLSIDs registered at once, debugcon log
   kept in the session; Display Properties opened with `control

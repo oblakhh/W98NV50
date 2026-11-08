@@ -2005,6 +2005,43 @@ static void scene_ps_phase(void)
     ps_done(g_psh);
 }
 
+/* The constant upload against the draw before it (docs/hw/STATUS.md
+ * 2026-11-08, 3DMark2001's Advanced Pixel Shader water): a long ps_1_4
+ * (five texld, two of them dependent, lrp, and c0 read by its last
+ * instruction) over a 4x4 grid of 32x32 quads, c0 set before every draw,
+ * the grid drawn 8 times (128 draws). All five stages sample the solid
+ * texture (dependent coordinates 1..2 clamp to it), so every quad must be
+ * the solid colour times its own c0: white or (0.25, 0.5, 0.125). A block
+ * of the other colour is the draw reading the next draw's c0. */
+static void scene_ps_race(void)
+{
+    float tc[4][12];
+    int pass, i, j;
+    DWORD s;
+    g_psh = make_ps(ps_race, "ps_1_4 five texld (two dependent), lrp, mul r0, r0, c0 last");
+    want_fill(0x00202020);
+    for (j = 0; j < 4; j++)
+        for (i = 0; i < 4; i++)
+            want_rect(i * 32, j * 32, i * 32 + 32, j * 32 + 32,
+                      mulc(0x00FF99FF, (i + j) & 1 ? 0x00FFFFFF : 0x00408020));
+    if (!g_psh || !g_solid) return;
+    for (s = 0; s < 5; s++) ps_stage(s, (IDirect3DBaseTexture8 *)g_solid, D3DTADDRESS_CLAMP);
+    IDirect3DDevice8_SetPixelShader(g_dev, g_psh);
+    tc_2d(tc, 0, TQ0, TQ0, TQ1, TQ1);
+    for (pass = 0; pass < 8; pass++)
+        for (j = 0; j < 4; j++)
+            for (i = 0; i < 4; i++) {
+                if ((i + j) & 1) PSC(0, 1.0f, 1.0f, 1.0f, 1.0f);
+                else PSC(0, 0.25f, 0.5f, 0.125f, 1.0f);
+                ps_quad((float)(i * 32), (float)(j * 32), (float)(i * 32 + 32), (float)(j * 32 + 32), 0xFFFFFFFF, 2,
+                        tc, FVF_T2);
+            }
+    ps_done(g_psh);
+    IDirect3DDevice8_SetTexture(g_dev, 4, NULL);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 4, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 4, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+}
+
 /* Wine d3d9 visual.c texdepth_test: the depth buffer holds a gradient
  * z = (x + 0.25) / 128 over a yellow quad (ZFUNC ALWAYS); then with
  * ZFUNC GREATER and no depth write the shader sets the depth to r5.x /
@@ -2268,6 +2305,7 @@ static void shader_tests(void)
     run(scene_ps_texm3x2, "ps_1_1: texm3x2pad + texm3x2tex (transposed map)", 1);
     run(scene_ps_texkill, "ps_1_1: texkill t0 (x, y cross 0 at 32; z < 0 kills all; w ignored)", 1);
     run(scene_ps_phase, "ps_1_4: texcrd, texld, mul_x8, phase, texld r1, r0", 1);
+    run(scene_ps_race, "ps_1_4: 128 draws, c0 set before each; five texld, c0 read last (constant upload vs the draw before)", 1);
     run(scene_ps_texdepth, "ps_1_4: texdepth r5 against a depth gradient, ZFUNC GREATER", 1);
     run(scene_ps_proj, "ps_1_1: tex t0 with D3DTTFF_COUNT3 | PROJECTED", 1);
     run(scene_ps_texm3x3, "ps_1_1: texm3x3pad, texm3x3pad, texm3x3tex into a cube texture", 1);

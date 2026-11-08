@@ -466,7 +466,40 @@ static void bind_streams(const PROG *vp, const FVFINFO *v, const DWORD *stride, 
 
 /* ------------------------------------------------------------ constants */
 
-static void upload_cb(DWORD buf, const PROG *pr, const float (*c)[4], DWORD napp, int fragment, DWORD space)
+/*
+ * The four constant buffers (g3d.h G3D_CB_*) are defined and bound once,
+ * by g3d_init; a program's constants go in with CB_ADDR / CB_DATA alone,
+ * Mesa's way for user uniforms (nv50_constbufs_validate). Until
+ * 2026-11-08 every upload re-emitted CB_DEF_SET and SET_PROGRAM_CB first,
+ * and the draw still running read the next draw's constants: 3DMark2001's
+ * Advanced Pixel Shader water (87 instructions, c0 read last) came out
+ * multiplied by another draw's c0 in warp-sized blocks (STATUS.md).
+ *
+ * Reads beyond a program's own constants: the backend's contract says
+ * they return 0 (README section 1: the bound size's padding is zeroed,
+ * beyond the bound size the hardware returns 0). The vertex user buffer
+ * is bound at its full 4 KB, so an upload zeroes what the previous
+ * upload wrote past this program's constants (cb_words tracks it); the
+ * other three are always written whole.
+ */
+static DWORD cb_words[4];               /* words the last upload wrote to each buffer (data, not fill) */
+
+void d3ddraw_cb_reset(void)
+{
+    cb_words[G3D_CB_VS_USER] = G3D_CB_VS_USER_SIZE / 4;   /* new memory: zero all of it once */
+    cb_words[G3D_CB_FS_USER] = G3D_CB_FS_USER_SIZE / 4;
+    cb_words[G3D_CB_FS_AUX] = cb_words[G3D_CB_VS_AUX] = G3D_CB_AUX_SIZE / 4;
+}
+
+static void cb_data(DWORD buf, const u32 *data, DWORD words, DWORD size)
+{
+    DWORD fill = size / 4;
+    if (cb_words[buf] > fill) fill = cb_words[buf];
+    g3d_cb_data(chan_pb(), buf, 0, data, words, fill);
+    cb_words[buf] = words;
+}
+
+static void upload_cb(DWORD buf, const PROG *pr, const float (*c)[4], DWORD napp)
 {
     static float cb[256][4];
     struct sh_program sp;
@@ -475,8 +508,7 @@ static void upload_cb(DWORD buf, const PROG *pr, const float (*c)[4], DWORD napp
     as_program(pr, &sp);
     sh_nv50_build_user_cb(&sp, c, napp, cb, n);
     size = (n * 16 + 255) & ~255ul;
-    g3d_cb_bind(chan_pb(), buf, d3dhw_cb_gpu() + (u64)buf * G3D_CB_MAX, size, fragment, space);
-    g3d_cb_data(chan_pb(), buf, 0, (const u32 *)cb, n * 4, size / 4);
+    cb_data(buf, (const u32 *)cb, n * 4, size);
 }
 
 static void d3dcolor(DWORD c, float out[4])
@@ -487,18 +519,17 @@ static void d3dcolor(DWORD c, float out[4])
     out[3] = (float)(c >> 24) / 255.0f;
 }
 
-/* the aux c-space (SH_NV50_CB_AUX) of a program: buffer buf (2 for the
- * pixel stage, 3 for the vertex stage) with the IR_FILE_BUMPENV layout
- * (ir.h): IR_MAX_AUX vec4, bound size rounded to 256 bytes */
-static void upload_aux(DWORD buf, const PROG *pr, const float (*aux)[4], int fragment)
+/* the aux c-space (SH_NV50_CB_AUX) of a program: buffer buf (G3D_CB_FS_AUX
+ * for the pixel stage, G3D_CB_VS_AUX for the vertex stage) with the
+ * IR_FILE_BUMPENV layout (ir.h): IR_MAX_AUX vec4 */
+SASSERT(IR_MAX_AUX * 16 <= G3D_CB_AUX_SIZE, aux_cb_fits);
+static void upload_aux(DWORD buf, const PROG *pr, const float (*aux)[4])
 {
     static float cb[IR_MAX_AUX][4];
     struct sh_program sp;
-    DWORD size = (IR_MAX_AUX * 16 + 255) & ~255ul;
     as_program(pr, &sp);
     sh_nv50_build_aux_cb(&sp, aux, cb, IR_MAX_AUX);
-    g3d_cb_bind(chan_pb(), buf, d3dhw_cb_gpu() + (u64)buf * G3D_CB_MAX, size, fragment, SH_NV50_CB_AUX);
-    g3d_cb_data(chan_pb(), buf, 0, (const u32 *)cb, IR_MAX_AUX * 4, size / 4);
+    cb_data(buf, (const u32 *)cb, IR_MAX_AUX * 4, G3D_CB_AUX_SIZE);
 }
 
 /*
@@ -539,13 +570,13 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
 {
     static float k[256][4];
     if (vp->user) {                     /* an application's shader: its constants as set */
-        upload_cb(0, vp, (const float (*)[4])c->vs_const, 256, 0, SH_NV50_CB_USER);
+        upload_cb(G3D_CB_VS_USER, vp, (const float (*)[4])c->vs_const, 256);
         if (vp->info.aux_count) {       /* the clip-plane epilogue: planes as the application set them (clip space) */
             static float aux[IR_MAX_AUX][4];
             DWORD i;
             ZeroMemory(aux, sizeof aux);
             for (i = 0; i < 8; i++) CopyMemory(aux[IR_AUX_CLIPPLANE + i], c->clipplane[i], 16);
-            upload_aux(3, vp, (const float (*)[4])aux, 0);
+            upload_aux(G3D_CB_VS_AUX, vp, (const float (*)[4])aux);
         }
         return;
     }
@@ -574,7 +605,7 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     k[FFVS_C_POINTSCALE][2] = rsf(c, D3DRS_POINTSCALE_C);
     k[FFVS_C_POINTSCALE][3] = h;
     if (!(c->ff.decl & FF_DECL_XYZRHW)) tnl_constants(c, k, c->light_order);   /* D4 */
-    upload_cb(0, vp, (const float (*)[4])k, 256, 0, SH_NV50_CB_USER);
+    upload_cb(G3D_CB_VS_USER, vp, (const float (*)[4])k, 256);
 }
 
 static void ps_constants(D3DCTX *c, const PROG *fp)
@@ -583,14 +614,14 @@ static void ps_constants(D3DCTX *c, const PROG *fp)
     float color[4], param[4], sel[4];
     fog_constants(c, color, param, sel);
     if (fp->user) {                     /* c0..c7 as set; the program's defs and ps 1.x clamp in upload_cb */
-        upload_cb(1, fp, (const float (*)[4])c->ps_const, 8, 1, SH_NV50_CB_USER);
+        upload_cb(G3D_CB_FS_USER, fp, (const float (*)[4])c->ps_const, 8);
     } else {
         ZeroMemory(k, sizeof k);
         d3dcolor(c->rs[D3DRS_TEXTUREFACTOR], k[FFPS_C_TFACTOR]);
         CopyMemory(k[FFPS_C_FOGCOLOR], color, 16);
         CopyMemory(k[FFPS_C_FOG], param, 16);
         CopyMemory(k[FFPS_C_FOGSEL], sel, 16);
-        upload_cb(1, fp, (const float (*)[4])k, 16, 1, SH_NV50_CB_USER);
+        upload_cb(G3D_CB_FS_USER, fp, (const float (*)[4])k, 16);
     }
     if (fp->info.aux_count) {           /* aux c-space, buffer 2: bump-env matrices and luminance scale/offset
                                          * (both program kinds), the fog stage behind an application pixel shader */
@@ -609,7 +640,7 @@ static void ps_constants(D3DCTX *c, const PROG *fp)
         CopyMemory(aux[IR_AUX_FOGCOLOR], color, 16);
         CopyMemory(aux[IR_AUX_FOG], param, 16);
         CopyMemory(aux[IR_AUX_FOGSEL], sel, 16);
-        upload_aux(2, fp, (const float (*)[4])aux, 1);
+        upload_aux(G3D_CB_FS_AUX, fp, (const float (*)[4])aux);
     }
 }
 

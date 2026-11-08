@@ -66,7 +66,9 @@ BOOL d3dhw_ready(void)
     b.tls = hw.gpu[1];
     b.stack = hw.gpu[2];
     b.txc = hw.gpu[3];
+    b.cb = hw.gpu[4];                   /* the four constant buffers, defined and bound once (g3d.h) */
     g3d_init(chan_pb(), &b);
+    d3ddraw_cb_reset();
     if (!(seq = chan_submit())) { hw.failed = TRUE; return FALSE; }
     chan_wait(seq);
     hw.ready = chan_ready();

@@ -82,7 +82,12 @@ Design decisions taken for D1 (2026-11-03):
   buffers (DDERR_CANTLOCKSURFACE, logged).
 - The 3D context's buffers (code, local memory, stack, TIC/TSC tables,
   constants) are allocated on first use and freed when the last process
-  detaches the DLL; g3d_init is emitted after each allocation.
+  detaches the DLL; g3d_init is emitted after each allocation. It also
+  defines and binds the four constant buffers (g3d.h `G3D_CB_*`), once:
+  between draws the HAL pushes only CB_ADDR / CB_DATA, as Mesa does for
+  uniforms. Re-defining and re-binding before every upload let the next
+  draw's constants reach the draw still running (3DMark2001's Advanced
+  Pixel Shader water, docs/hw/STATUS.md 2026-11-08).
 
 Design decisions taken for D2 (2026-11-03):
 

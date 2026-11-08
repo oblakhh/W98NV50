@@ -172,6 +172,7 @@ DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / IR_TEX_CUBE of the 
 void d3dtex_bind(D3DCTX *c, DWORD stage);      /* up to date, with its sampler, as fragment unit `stage` */
 void d3dtex_forget(SURFREC *r);
 void d3dtex_reset(void);
+void d3ddraw_cb_reset(void);            /* draw.c: the constant buffers are new memory (d3dhw_ready) */
 void d3dtex_unbind(void);
 void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b);
 

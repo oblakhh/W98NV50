@@ -93,6 +93,15 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ### Robustness
 
+- **Constant uploads against the draw before them (2026-11-08)**: the HAL
+  now defines and binds its four constant buffers once (g3d_init) and
+  pushes only CB_ADDR / CB_DATA between draws, after 3DMark2001's
+  Advanced Pixel Shader water showed warp-sized blocks of the next draw's
+  c0 (docs/hw/STATUS.md). To confirm in the VM: d3d8test's scene "ps_1_4:
+  128 draws, c0 set before each" clean over several runs, then the APS
+  test. If blocks remain, CB_DATA itself races: move to a ring of
+  constant slots bound per upload (Mesa's UBO path, CODE_CB_FLUSH) or
+  GRAPH_SERIALIZE before an upload.
 - **A fault inside a HAL callback hangs Windows**: the runtime catches it
   while holding its locks (seen twice on 2026-11-03: the msvcrt import and
   a stale surface local; STATUS.md D5). MinGW C has no `__try`; consider

@@ -34,11 +34,33 @@
 #define G3D_TSC_OFF     0x10000u
 #define G3D_CB_MAX      0x10000u                           /* bytes per constant buffer */
 
+/* The Direct3D HAL's constant buffers: four slots of G3D_CB_MAX in one
+ * allocation (`cb` below), defined (CB_DEF_*) and bound (SET_PROGRAM_CB)
+ * once by g3d_init, as Mesa defines its uniform buffers once in
+ * nv50_screen_init_hwctx (screen.c:522-545) and binds them when a stage
+ * first uses one (shader_state.c:69-73); every later upload is CB_ADDR +
+ * CB_DATA only (g3d_cb_data). Re-defining or re-binding a buffer between
+ * draws, as the HAL did until 2026-11-08, let the constant data of the
+ * next draw reach the programs of the one still running: 3DMark2001's
+ * Advanced Pixel Shader water multiplied by another draw's c0 in warp-sized
+ * blocks (docs/hw/STATUS.md 2026-11-08). The sizes are the bound sizes
+ * the programs see (reads beyond them return 0, `assume cbound`): the
+ * backend's constant contract (backend/nv50/README.md section 1). */
+#define G3D_CB_VS_USER       0u                            /* vertex c-space 0: c0..c255 */
+#define G3D_CB_FS_USER       1u                            /* fragment c-space 0: c0..c7, FF c0..c15 */
+#define G3D_CB_FS_AUX        2u                            /* fragment c-space 1 (SH_NV50_CB_AUX) */
+#define G3D_CB_VS_AUX        3u                            /* vertex c-space 1 */
+#define G3D_CB_VS_USER_SIZE  4096u                         /* 256 vec4, D3D's vertex constant file */
+#define G3D_CB_FS_USER_SIZE  256u                          /* 16 vec4 */
+#define G3D_CB_AUX_SIZE      512u                          /* IR_MAX_AUX (24) vec4 rounded to 256 bytes */
+
 struct g3d_bufs {
     gpu_addr code;          /* G3D_CODE_SIZE */
     gpu_addr tls;           /* G3D_TLS_SIZE */
     gpu_addr stack;         /* G3D_STACK_SIZE */
     gpu_addr txc;           /* G3D_TXC_SIZE */
+    gpu_addr cb;            /* 4 * G3D_CB_MAX, the HAL layout above; 0: the client binds its own
+                             * constant buffers (g3d_cb_bind) */
 };
 
 /* screen.c:456-646 after what pb_nv50_hwctx already does (:414-455), the
@@ -91,11 +113,14 @@ void g3d_programs(struct pb *p, const struct sh_nv50_info *vi, u32 vp_off, const
 /* CB_DEF_ADDRESS / SET_PROGRAM_CB (shader_state.c:44-106,
  * screen.c:522-540): constant buffer `buf` (0..127) at addr with `size`
  * bytes (a multiple of 256, at most G3D_CB_MAX) as c-space `space` of the
- * vertex or fragment stage. */
+ * vertex or fragment stage. Not between draws that use the buffer: see
+ * G3D_CB_VS_USER above (g3d_init does it once for the HAL's buffers). */
 void g3d_cb_bind(struct pb *p, u32 buf, gpu_addr addr, u32 size, int fragment, u32 space);
 /* in-band data (CB_ADDR, non-incrementing CB_DATA: transfer.c
- * nv50_cb_bo_push): `words` words at word offset `first` of buffer `buf`,
- * then zeros up to `fill` words in total (fill <= words: none) */
+ * nv50_cb_bo_push, shader_state.c:74-85): `words` words at word offset
+ * `first` of buffer `buf`, then zeros up to `fill` words in total (fill <=
+ * words: none). The only method sequence that touches a bound buffer
+ * between draws. */
 void g3d_cb_data(struct pb *p, u32 buf, u32 first, const u32 *data, u32 words, u32 fill);
 
 /* After the client wrote TIC/TSC entries (and texels) with the CPU:

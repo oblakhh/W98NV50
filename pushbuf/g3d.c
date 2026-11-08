@@ -143,6 +143,19 @@ void g3d_init(struct pb *p, const struct g3d_bufs *b)
     m1(p, NV50_3D_SEMANTIC_VIEWPORT, 0);
     m1(p, NV50_3D_LAYER, 0);
     m1(p, NV50_3D_GP_ENABLE, 0);
+
+    /* the HAL's constant buffers, defined and bound once (g3d.h
+     * G3D_CB_VS_USER; screen.c:522-545) */
+    if (b->cb) {
+        g3d_cb_bind(p, G3D_CB_VS_USER, b->cb + (gpu_addr)G3D_CB_VS_USER * G3D_CB_MAX, G3D_CB_VS_USER_SIZE, 0,
+                    SH_NV50_CB_USER);
+        g3d_cb_bind(p, G3D_CB_FS_USER, b->cb + (gpu_addr)G3D_CB_FS_USER * G3D_CB_MAX, G3D_CB_FS_USER_SIZE, 1,
+                    SH_NV50_CB_USER);
+        g3d_cb_bind(p, G3D_CB_FS_AUX, b->cb + (gpu_addr)G3D_CB_FS_AUX * G3D_CB_MAX, G3D_CB_AUX_SIZE, 1,
+                    SH_NV50_CB_AUX);
+        g3d_cb_bind(p, G3D_CB_VS_AUX, b->cb + (gpu_addr)G3D_CB_VS_AUX * G3D_CB_MAX, G3D_CB_AUX_SIZE, 0,
+                    SH_NV50_CB_AUX);
+    }
 }
 
 void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h)

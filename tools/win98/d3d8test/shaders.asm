@@ -187,3 +187,23 @@ mov r0, v0
 === ps_mulv0c0
 ps_1_1
 mul r0, v0, c0
+
+# The water of 3DMark2001's Advanced Pixel Shader test, shortened: five
+# samples, two of them through computed coordinates, lrp, and c0 read by
+# the last instruction, long after the draw was launched (the
+# constant-upload scene, docs/hw/STATUS.md 2026-11-08)
+=== ps_race
+ps_1_4
+texld r0, t0
+texcrd r1.xy, t0
+texcrd r2.xy, t0
+add r1.xy, r1, r0
+add r2.xy, r2, r0
+phase
+texld r1, r1
+texld r2, r2
+texld r3, t0
+texld r4, t0
+mul r3, r3, r4
+lrp r0, r3, r2, r1
+mul r0, r0, c0
