@@ -1,0 +1,32 @@
+REGEDIT4
+
+[HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA01}]
+@="nvlegacy tab probe A"
+
+[HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA01}\InprocServer32]
+@="C:\\WINDOWS\\SYSTEM\\TABPROBE.DLL"
+"ThreadingModel"="Apartment"
+
+[HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA02}]
+@="nvlegacy tab probe B"
+
+[HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA02}\InprocServer32]
+@="C:\\WINDOWS\\SYSTEM\\TABPROBE.DLL"
+"ThreadingModel"="Apartment"
+
+[HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA03}]
+@="nvlegacy tab probe C"
+
+[HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA03}\InprocServer32]
+@="C:\\WINDOWS\\SYSTEM\\TABPROBE.DLL"
+"ThreadingModel"="Apartment"
+
+[HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\Class\Display\0002\shellex\PropertySheetHandlers\nvlegacy probe A]
+@="{9357C772-D8A5-47F1-8BC9-19843DE8BA01}"
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Controls Folder\Display\shellex\PropertySheetHandlers\nvlegacy probe B]
+@="{9357C772-D8A5-47F1-8BC9-19843DE8BA02}"
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Controls Folder\Device\shellex\PropertySheetHandlers\nvlegacy probe C]
+@="{9357C772-D8A5-47F1-8BC9-19843DE8BA03}"
+

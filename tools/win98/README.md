@@ -31,6 +31,22 @@
   its own coordinates, so each pixel's origin is checked against the
   HAL's sampling rule). Then exclusive full screen at 640x480x8/16/32
   (switches the mode; `ddtest desktop` skips this part).
+- `tabprobe/` — driver tab step T1 (docs/drivertab-plan.md): a shell
+  extension DLL (COM in-process server, IShellExtInit + IShellPropSheetExt,
+  no CRT) with one CLSID per candidate registration: A = our driver key
+  `Class\Display\0002\shellex\PropertySheetHandlers`, B = `Controls
+  Folder\Display\...`, C = `Controls Folder\Device\...`
+  ({9357C772-D8A5-47F1-8BC9-19843DE8BA01/02/03}). `tabprobe.reg` registers
+  all three at once (DLL at `C:\WINDOWS\SYSTEM\TABPROBE.DLL`; check first
+  that `0002` is the key whose `DEFAULT\drv` is nv50.drv),
+  `tabprobe-remove.reg` takes them out. Every page it adds is titled
+  "nvprobe A/B/C". Everything the shell calls is logged to port 0xE9 and
+  `C:\TABPROBE.LOG` (lines `tabprobe ...`): the CLSID asked, every
+  QueryInterface, Initialize's pidlFolder, data object formats and data,
+  hkeyProgID's values and which known key it matches, AddPages,
+  ReplacePage's page id, the page's WM_INITDIALOG with the sheet's tabs,
+  and once per process the display driver keys and the handlers already
+  registered.
 
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).

@@ -1,0 +1,14 @@
+REGEDIT4
+
+[-HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\Class\Display\0002\shellex\PropertySheetHandlers\nvlegacy probe A]
+
+[-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Controls Folder\Display\shellex\PropertySheetHandlers\nvlegacy probe B]
+
+[-HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Controls Folder\Device\shellex\PropertySheetHandlers\nvlegacy probe C]
+
+[-HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA01}]
+
+[-HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA02}]
+
+[-HKEY_CLASSES_ROOT\CLSID\{9357C772-D8A5-47F1-8BC9-19843DE8BA03}]
+

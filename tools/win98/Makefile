@@ -14,7 +14,7 @@ WATCOM ?= /opt/watcom
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gdibench pm16test iniset
+all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gdibench pm16test iniset tabprobe
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -60,6 +60,28 @@ $(OUT)/iniset/iniset.exe: iniset/iniset.c
 	    iniset/iniset.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,console \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
+# Driver tab T1 (docs/drivertab-plan.md): a shell extension DLL registered
+# by tabprobe.reg under the three candidate keys at once; it logs (port 0xE9
+# and C:\TABPROBE.LOG) which one Display Properties > Settings > Advanced
+# loads and what Initialize gets. COM server without a CRT (-nodefaultlibs,
+# its own memset/memcpy), comctl32 bound at run time; the page is a windres
+# dialog. The .reg files go next to the DLL, so package.sh takes all three.
+WINDRES ?= i686-w64-mingw32-windres
+TAB_LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
+              -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s
+tabprobe: $(OUT)/tabprobe/tabprobe.dll $(OUT)/tabprobe/tabprobe.reg $(OUT)/tabprobe/tabprobe-remove.reg
+$(OUT)/tabprobe/tabprobe.res.o: tabprobe/tabprobe.rc tabprobe/tabprobe.h
+	@mkdir -p $(OUT)/tabprobe
+	$(WINDRES) -O coff tabprobe/tabprobe.rc -o $@
+$(OUT)/tabprobe/tabprobe.dll: tabprobe/tabprobe.c tabprobe/tabprobe.h tabprobe/tabprobe.def $(OUT)/tabprobe/tabprobe.res.o
+	@mkdir -p $(OUT)/tabprobe
+	$(CC) $(DLL_CFLAGS) tabprobe/tabprobe.c tabprobe/tabprobe.def $(OUT)/tabprobe/tabprobe.res.o $(TAB_LDFLAGS) \
+	    -lkernel32 -luser32 -ladvapi32 -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+$(OUT)/tabprobe/%.reg: tabprobe/%.reg
+	@mkdir -p $(OUT)/tabprobe
+	cp $< $@
 
 # Phase-2 milestone test: our fills and a blit on the desktop through
 # nv50core.vxd, pushbuffer written in ring 3 (pushbuf/pb.c, pb_nv50.c).
@@ -158,6 +180,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/dispprobe $(OUT)/iniset
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe
 
-.PHONY: all hellodll hello-test iniset nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test dispprobe clean
+.PHONY: all hellodll hello-test iniset tabprobe nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test dispprobe clean

@@ -439,6 +439,22 @@ received, and the finding is in docs/hw/STATUS.md and in this plan's
 §2.1 (the other two registrations removed). If none shows: the
 fallback decision (applet or EXE) goes to the owner. *Needs:* the VM.
 *Parallel with M5:* yes (tools only).
+*Done 2026-11-08 (VM): A (the adapter's class key) and C load on
+Settings > Advanced, B on the main sheet; hkeyProgID is HKLM for all
+three, the adapter comes from the data object ("Display Device"
+`\\.\Display1`, "Display Name", "Monitor Device"). T5 registers under
+A only; settings stay in `HKLM\Software\nvlegacy\nv50` (§2.6).
+Details: STATUS.md "driver tab T1".* Built: `tools/win98/tabprobe/` (`make win98`
+puts `tabprobe.dll`, `tabprobe.reg`, `tabprobe-remove.reg` into
+install/out/bench). One DLL, three CLSIDs {9357C772-D8A5-47F1-8BC9-
+19843DE8BA01/02/03} for A = HKR (`Class\Display\0002`, the VM's nv50.drv
+key per STATUS.md 2026-11-08; the probe's context dump shows every
+`Class\Display\NNNN`), B = `Controls Folder\Display`, C = `Controls
+Folder\Device`; its tabs are titled "nvprobe A/B/C". hkeyProgID is named
+by matching its contents against the known keys (Win9x cannot name an
+HKEY). comctl32 is bound at run time with GetProcAddress, since no
+comctl32 export list exists yet; the comctl32/ole32/shell32 lists are
+still to be made from the VM's DLLs, for T5 (which may import comctl32).
 
 **T2 — Settings plumbing (Linux + VM).** VxD: `_Reg*` wrappers in
 `vmm9x.c`, `vxd_settings_load` at `DEVICE_INIT` (logs every value and

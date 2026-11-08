@@ -1239,6 +1239,30 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **driver tab T1: where Win98 SE loads a display tab**
+  (tools/win98/tabprobe, three CLSIDs registered at once, debugcon log
+  kept in the session; Display Properties opened with `control
+  desk.cpl`, hosted by RUNDLL32.EXE):
+  - B (`HKLM\...\Controls Folder\Display\shellex\PropertySheetHandlers`)
+    loads when Display Properties opens and adds its tab to the **main**
+    sheet (next to Web/Settings); Initialize gets hkeyProgID = HKLM,
+    pdtobj NULL. Microsoft's "PlusPack CPL Extension" and "DeskHtmlExt"
+    are registered there.
+  - A (`HKLM\System\CurrentControlSet\Services\Class\Display\0002\
+    shellex\PropertySheetHandlers`, our adapter's class key) and C
+    (`...\Controls Folder\Device\...`, where "ICM Monitor Management"
+    lives) both load on Settings > Advanced and add their tabs to "NVIDIA
+    GeForce GTS 250 (nvlegacy) Properties" (General, Adapter, Monitor,
+    Performance, Color Management, then C, then A). Initialize gets
+    hkeyProgID = HKLM (not the class key) and a data object with
+    "Display Device" (`\\.\Display1`, UTF-16), "Display Name" (the
+    DriverDesc) and "Monitor Device".
+  - Removal with `regedit /s` of a REGEDIT4 file with `[-key]` lines
+    works on Win98 SE's regedit; the DLL unloads cleanly (objects 0,
+    pages 0 at PROCESS_DETACH).
+  - Decision for T5: register under the adapter's class key (A: the INF
+    writes `HKR,"shellex\PropertySheetHandlers\nvlegacy",,,"{CLSID}"`),
+    so the tab exists only for our adapter and leaves with the driver.
 - 2026-11-08, **M5 on the owner's monitor** (EIZO EV2436W through a
   DVI-I-to-VGA adapter on connector 1 = DCB 2, DAC2; the owner watched,
   the capture card on connector 0 at the same time):
