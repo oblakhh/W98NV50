@@ -39,6 +39,13 @@ if [ "$WINDOW" = 0 ]; then
     exec ffmpeg $IN $FILE
 fi
 # shellcheck disable=SC2086
-ffmpeg $IN $FILE -map 0:v -c:v copy -f mjpeg - |
-    ffplay -hide_banner -loglevel error -fflags nobuffer -flags low_delay -framedrop \
-        -window_title "GTS 250 (capture card)" -vf "$VF" -f mjpeg -
+# The frames go to ffplay in NUT, still undecoded, so they keep their
+# capture timestamps: a raw MJPEG stream has none, ffplay then played it at
+# its default 25 fps against the dongle's 30, the pipe filled, ffmpeg
+# blocked and the capture queue backed up: about 0.9 s from a mouse move in
+# the VM to the window and to latest.jpg, while the guest drew the pointer
+# within 36 ms (2026-11-08). -sync ext and -framedrop let ffplay drop a
+# late frame instead of falling behind.
+ffmpeg $IN $FILE -map 0:v -c:v copy -f nut - |
+    ffplay -hide_banner -loglevel error -fflags nobuffer -flags low_delay -framedrop -sync ext \
+        -probesize 32 -analyzeduration 0 -window_title "GTS 250 (capture card)" -vf "$VF" -f nut -
