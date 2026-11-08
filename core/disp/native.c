@@ -183,7 +183,7 @@ static int digital_timing(const struct nv50_port *p, struct nv50_disp_timing *t,
 {
     u32 i, best = ~0u;
     if (p->caps.preferred_valid && p->caps.dtd[0].clock <= NV50_NATIVE_TMDS_MAX) best = 0;
-    for (i = 1; best != 0 && i < p->caps.ndtd; i++) {
+    for (i = p->caps.preferred_valid ? 1u : 0u; best != 0 && i < p->caps.ndtd; i++) {
         const struct nv50_disp_timing *d = &p->caps.dtd[i];
         if (d->clock > NV50_NATIVE_TMDS_MAX) continue;
         if (best == ~0u || (u32)d->hdisplay * d->vdisplay > (u32)p->caps.dtd[best].hdisplay * p->caps.dtd[best].vdisplay)
@@ -335,8 +335,10 @@ parse:
 
 /* nouveau's DAC load detect for the port's ANALOG entry (its first OR), on
  * a DAC no head drives (the armed DAC_SET_CONTROL mirror 0x610b5c + id *
- * 8: the test drives the output). NV50_DACLOAD_* */
-static u32 probe_dac_load(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p, const struct nv50_dcb_output *o)
+ * 8: the test drives the output). NV50_DACLOAD_*; a DAC a head drives
+ * (the VBIOS lit an analog screen there) answers NOTRUN and sets *driven. */
+static u32 probe_dac_load(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p, const struct nv50_dcb_output *o,
+                          nv_bool *driven)
 {
     u32 dac, loadval = nv50_bios_dactestval(&n->bios), armed;
     int r;
@@ -344,7 +346,9 @@ static u32 probe_dac_load(struct nv50_core *c, struct nv50_native *n, struct nv5
     if (dac >= NV50_DISP_DACS) return NV50_DACLOAD_NOTRUN;
     armed = nv_rd32(c, 0x610b5c + dac * 8) & 3;
     if (armed) {
-        os_info("native: port %u: DAC%u is driven by head mask %x now: load detect skipped", p->id, dac, armed);
+        os_info("native: port %u: DAC%u is driven by head mask %x now: load detect skipped, an analog screen assumed", p->id,
+                dac, armed);
+        *driven = NV_TRUE;
         return NV50_DACLOAD_NOTRUN;
     }
     if (!loadval) loadval = NV50_DAC_LOADVAL_DEFAULT;
@@ -369,6 +373,7 @@ int nv50_native_probe(struct nv50_core *c)
     struct nv50_dcb_output o, dac_o[NV50_NATIVE_PORTS];
     u32 i, entries = 0;
     u8 ver = 0xff, len;
+    nv_bool driven;
     int r;
 
     if (!n) return NV50_ERR_NOMEM;
@@ -432,9 +437,10 @@ int nv50_native_probe(struct nv50_core *c)
         struct nv50_port *p = &n->port[i];
         if (p->dac_outp == ~0u && p->tmds_outp == ~0u) continue;
         probe_edid(c, n, p);
-        if (p->dac_outp != ~0u) p->load = probe_dac_load(c, n, p, &dac_o[i]);
+        driven = NV_FALSE;
+        if (p->dac_outp != ~0u) p->load = probe_dac_load(c, n, p, &dac_o[i], &driven);
         if (p->caps.valid) p->screen = p->caps.digital ? NV50_SCREEN_DIGITAL : NV50_SCREEN_ANALOG;
-        else if (load_seen(p->load)) p->screen = NV50_SCREEN_ANALOG;
+        else if (load_seen(p->load) || driven) p->screen = NV50_SCREEN_ANALOG;
         else p->screen = NV50_SCREEN_NONE;
         /* the entry the signal needs */
         if (p->screen == NV50_SCREEN_DIGITAL && p->tmds_outp == ~0u) {
@@ -550,6 +556,12 @@ static u32 heads_up(const struct nv50_native *n)
     return (n->head[0].on ? 1u : 0u) | (n->head[1].on ? 2u : 0u);
 }
 
+/* the heads up that have a cursor channel (bit h) */
+static u32 curs_heads(const struct nv50_core *c, const struct nv50_native *n)
+{
+    return heads_up(n) & (c->disp && c->disp->curs1.init ? 3u : 1u);
+}
+
 /* the last CURSOR_MOVE on every head up with a cursor channel; head 0's result */
 static int curs_points(struct nv50_core *c, struct nv50_native *n)
 {
@@ -590,7 +602,7 @@ int nv50_native_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in 
     }
     if (in->flags & NV50_CURSORF_HIDE) {
         os_memset(&cur, 0, sizeof cur);
-        r = n->hwcur.enable ? nv50_disp_set_cursor_heads(c, heads_up(n), &cur) : NV50_OK;
+        r = n->hwcur.enable ? nv50_disp_set_cursor_heads(c, curs_heads(c, n), &cur) : NV50_OK;
         if (r != NV50_OK) {
             os_err("native: cursor hide: push failed (%d)", r);
             return r;
@@ -627,7 +639,7 @@ int nv50_native_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in 
     /* HW: show it; SOFT/OFF: the head's cursor goes off (the caller draws
      * the shape itself, or nothing) */
     if (cur.enable || n->hwcur.enable) {
-        r = nv50_disp_set_cursor_heads(c, heads_up(n), &cur);
+        r = nv50_disp_set_cursor_heads(c, curs_heads(c, n), &cur);
         if (r != NV50_OK) {
             os_err("native: cursor set: push failed (%d)", r);
             return r;
@@ -914,6 +926,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
          * runs against the state the VBIOS expects; and refuse from now on. */
         os_err("native: mode set %u FAILED (%d): releasing the engine for the VBE fallback", in->id, r);
         os_memset(&n->hwcur, 0, sizeof n->hwcur);
+        os_memset(n->head, 0, sizeof n->head);  /* no head-1 park on an engine that just failed */
         nv50_native_release(c, NV50_RELEASE_OTHER, NV50_PARK_FULL);
         n->state = NV50_DISPS_FAILED;
         return r;
@@ -1267,8 +1280,12 @@ int nv50_native_ports(struct nv50_core *c, struct nv50_disp_ports_out *out)
     int r;
     os_memset(out, 0, sizeof *out);
     if ((r = nv50_native_probe(c)) != NV50_OK) {
-        out->state = c->native ? c->native->state : NV50_DISPS_FAILED;
-        return r;
+        /* failed this session after a good probe (an engine failure): the
+         * ports are still known, the tab offers them for the next start */
+        if (!c->native || !c->native->bios_ok || (!c->native->screens && !c->native->blind)) {
+            out->state = c->native ? c->native->state : NV50_DISPS_FAILED;
+            return r;
+        }
     }
     n = c->native;
     out->state = n->state;

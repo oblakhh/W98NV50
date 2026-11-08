@@ -480,6 +480,14 @@ void FallbackMode( void )
      * primary screen cannot take the stored desktop mode (another monitor,
      * the other port), start in 640x480 at 60 Hz and let the user pick
      * again. The depth stays when 640x480 has it. */
+    if( native_active && !IsModeOK( 640, 480, 8 ) && !IsModeOK( 640, 480, 16 ) && !IsModeOK( 640, 480, 32 ) ) {
+        /* the primary takes no native mode at all (a digital screen whose
+         * timings one TMDS link cannot carry): the VBIOS's modes, loudly */
+        dbg_printf( "FallbackMode: the primary screen (port %u) takes no native mode: the VBE path\n", wPrimary );
+        native_active = FALSE;
+        modelist = &vbe;
+        if( !modelist->count || IsModeOK( wScrX, wScrY, wBpp ) ) return;
+    }
     if( native_active ) {
         WORD bpp = IsModeOK( 640, 480, wBpp ) ? wBpp : IsModeOK( 640, 480, 8 ) ? 8 : IsModeOK( 640, 480, 16 ) ? 16 : 32;
         dbg_printf( "FallbackMode: the primary screen (port %u) cannot take %ux%ux%u: 640x480x%u at 60 Hz, pick again\n",

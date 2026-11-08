@@ -106,8 +106,8 @@ void vxd_settings_save(struct vxd_state *v)
  * every MODE_LIST whose verdicts differ from the ones written last, the
  * VxD writes each native mode's rates for the primary screen (MODE_LIST's
  * refresh_mask) into its existing key; a mode the primary cannot take
- * gets its default rate only when it has one, else nothing is written
- * (ValidateMode keeps it out of the list anyway). Only keys that exist are
+ * gets "60" (ValidateMode keeps it out of the list anyway; no other
+ * screen's list stays behind). Only keys that exist are
  * touched (the INF made them); the class key is the one whose DEFAULT
  * names nv50core.vxd as its minivdd. One line per write pass. */
 
@@ -190,7 +190,7 @@ void vxd_modes_refresh(struct vxd_state *v, const struct nv50_mode_list_out *lis
             n = num_put(rates, n, sizeof rates, NV50_REFRESH_RATE(k), 0);
         }
         if (!n && (m->flags & NV50_MODEF_FITS) && m->refresh) n = num_put(rates, 0, sizeof rates, m->refresh, 0);
-        if (!n) continue;
+        if (!n) n = num_put(rates, 0, sizeof rates, 60, 0);    /* not the primary's: hidden by ValidateMode; no stale list */
         k = str_put(path, base, sizeof path, "\\MODES\\");
         k = num_put(path, k, sizeof path, m->bpp, 0);
         k = str_put(path, k, sizeof path, "\\");

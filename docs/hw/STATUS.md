@@ -1315,6 +1315,12 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     left the engine idle (0x610200 49000008, 0x6194e8 0) and every set
     after it worked. A Linux-side hazard only (in the VM the VBIOS answers
     the handover); recover with `disp-init`, not `post --force`.
+  - **The primary swapped in one session** (`native-set --primary 1
+    --secondary on --then-primary 2`): one UPDATE moves DAC2 from head 1
+    to head 0 and SOR0 from head 0 to head 1 (nouveau commits the detach
+    first, flush_disable, then the attach): 3 stages, DAC2 owner 1 and
+    SOR0 owner 2 armed, 0 errors, the capture card shows the 1440x1080
+    picture through head 1 (columns 240-1679).
   - Centred with a desktop larger than the screen (1920x1200 on the
     capture card's 1080p) took nouveau's CENTER path, each side clamped
     on its own: 1920x1080, squashed. Now the proportions are kept in that
@@ -1326,6 +1332,16 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-08, **display policy: the owner's check of port 2** (EIZO
+  EV2436W, an LCD on VGA): `native-set --primary 2 --src 1024x768
+  --refresh 60`: colour bars, the monitor reports 1024x768 at 60 Hz. (A
+  first 75 Hz run was not judged: the 300 s hold had ended before the
+  owner looked.) `native-set --primary 1 --secondary on --identify`: "1"
+  on the capture card (head 0, 1080p), "2" on the EIZO (head 1, 1024x768
+  at 75 Hz): clone on two display controllers works. To change: the
+  secondary got 75 Hz (the highest inside the EDID range); an analog LCD
+  wants 60 (owner): the secondary's default refresh should be the EDID
+  preferred timing's rate.
 - 2026-11-08, **APS water blocks: cause confirmed on the card**. With
   texture register blocks aligned to 4 (ra.c, as Mesa; water at $r4 $r12
   $r8 $r16 $r20) 3DMark2001 APS shows 0 blocks of >= 2 quads in 110 1:1

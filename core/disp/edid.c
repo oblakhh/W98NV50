@@ -204,7 +204,7 @@ static void caps_cea(struct nv50_edid_caps *caps, const u8 *x)
     if (x[0] != 0x02 || dtd > 127) return;
     /* the data block collection, bytes 4 .. dtd - 1: the video data
      * block's (tag 2) short descriptors */
-    for (i = 4; dtd >= 4 && i < dtd; ) {
+    for (i = 4; x[1] >= 3 && dtd >= 4 && i < dtd; ) {      /* revisions 1-2 have no data block collection */
         u32 tag = x[i] >> 5, n = x[i] & 0x1fu;
         if (tag == 2)
             for (k = 1; k <= n && i + k < dtd; k++) {

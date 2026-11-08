@@ -74,6 +74,11 @@ stabilisation and compatibility, then OpenGL (section 6).
   (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene,
   reported as a known gap (STATUS.md D2, `hal32/README.md`).
 - **Vertex blending**: `wMaxVertexBlendMatrices` is 0.
+- **Default refresh of an analog screen** (owner, 2026-11-08): the
+  secondary (no refresh control in Windows) got the highest rate inside
+  the EDID range (75 Hz on the EV2436W, an LCD); use the EDID preferred
+  timing's rate instead (60 on LCDs, often 85 on CRTs), clamped to the
+  range; "Optimal" in Display Properties likewise.
 - **DX8 presentation intervals**: Win98 SE's DX8.1 runtime reports
   PresentationIntervals ONE only although D3DCAPS8 and DDCAPS2 offer
   IMMEDIATE and TWO..FOUR (STATUS.md 2026-11-08 "T0/T3"); find what the

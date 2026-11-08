@@ -24,7 +24,7 @@
  *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
  *   nv50tool native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH]
- *                       [--bpp 8|32] [--identify s] [--hold s] [--release leave|fini|full]
+ *                       [--bpp 8|32] [--identify s] [--then-primary N] [--hold s] [--release leave|fini|full]
  *                             the VxD's own sequence through the api.h calls (core/disp/native.c, M5/M7, the
  *                             display policy: docs/display-policy.md); m = centre|full|aspect
  *   nv50tool disp-ports        the probe and DISP_PORTS: what is on each port (API 9)
@@ -1013,6 +1013,7 @@ static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const 
 
 static u32 pol_primary = 1, pol_secondary = 0, pol_scale1 = NV50_SCALE_CENTRE, pol_scale2 = NV50_SCALE_CENTRE;
 static u32 pol_refresh;                 /* --refresh N|optimal: mode_set_in.refresh */
+static u32 then_primary;                /* --then-primary N: a second MODE_SET with that primary */
 static u32 identify_s;                  /* --identify S: DISP_IDENTIFY on for S seconds during the hold */
 
 static const char *screen_str(u32 s)
@@ -1144,6 +1145,21 @@ static int cmd_native_set(struct nv50_core *c, const char *src, u32 hold, const 
         disp_poll(c, hold * 1000);
         disp_summary(c, "after hold");
     }
+    if (then_primary) {
+        /* the other port primary in the same session: the ORs move between
+         * the heads in one UPDATE (the tab's primary change) */
+        in.primary = then_primary;
+        r = nv50_mode_set(c, &in, &out);
+        printf("MODE_SET again with primary %u -> %d: head 0 port %u %ux%u@%u; secondary port %u %ux%u@%u (%s)\n", then_primary, r,
+               out.primary, out.out_width, out.out_height, out.refresh, out.secondary, out.sec_width, out.sec_height, out.sec_refresh,
+               sec_str(out.sec_why));
+        disp_summary(c, "after the second MODE_SET");
+        if (hold) {
+            printf("holding %u s again (capshot now)\n", hold);
+            fflush(stdout);
+            disp_poll(c, hold * 1000);
+        }
+    }
     r = nv50_mode_release(c, NV50_RELEASE_OTHER, policy);
     nv50_core_get_info(c, &info);
     printf("MODE_RELEASE (%s) -> %d: state %u, heads %x, engine %s\n", release_name ? release_name : "fini", r, info.disp_state,
@@ -1201,6 +1217,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--mode2") && i + 1 < argc) disp_mode2 = argv[++i];
         else if (!strcmp(argv[i], "--flip-test") && i + 1 < argc) disp_flips = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--identify") && i + 1 < argc) identify_s = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--then-primary") && i + 1 < argc) then_primary = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--scale2") && i + 1 < argc) disp_scale2 = argv[++i];
         else if (!strcmp(argv[i], "--load-detect")) disp_load_detect = 1;
         else if (!strcmp(argv[i], "--primary") && i + 1 < argc) pol_primary = (u32)strtoul(argv[++i], NULL, 0);

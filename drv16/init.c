@@ -175,7 +175,7 @@ void ReadDisplayConfig( void )
     
     /* the refresh for the native set (API 9): 0 the adapter's default,
      * "optimal" (a negative rate) the highest the primary takes */
-    dwRefresh = wFreqMax >= 0x8000 ? NV50_REFRESH_OPTIMAL : wFreqMax;
+    dwRefresh = wFreqMax >= 0x8000 ? NV50_REFRESH_OPTIMAL : wFreqMax <= 1 ? 0 : wFreqMax;
     dbg_printf( "Entry: %ux%u, refresh %lu (DISPLAYINFO/SYSTEM.INI %u)\n", wScrX, wScrY, dwRefresh, wFreqMax );
 
     if( !FixModeInfo( &mode ) ) {
