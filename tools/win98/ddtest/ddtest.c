@@ -939,6 +939,17 @@ static BOOL vxd_open(void)
     return TRUE;
 }
 
+/* where the desktop framebuffer starts in VRAM (API 5: 1 MiB on the native
+ * path, out of the VBIOS's first 256 KB; 0 on VBE) */
+static DWORD desktop_offset(void)
+{
+    struct nv50_info info;
+    DWORD got;
+    ZeroMemory(&info, sizeof info);
+    if (!vxd_open() || !DeviceIoControl(vxd_dev, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL)) return 0;
+    return info.fb_offset;
+}
+
 /* the native display path is up (API 4): the palette is the display
  * engine's LUT, not the VGA DAC */
 static BOOL native_display(void)
@@ -1159,7 +1170,7 @@ out:
     IDirectDrawSurface_Release(front);
     wsprintfA(what, "flip %lu bpp: chain released, the display shows offset %lx", bpp,
               scan_status(&st) ? st.base : 0xFFFFFFFF);
-    check(scan_status(&st) && st.base == 0, what, 0);
+    check(scan_status(&st) && st.base == desktop_offset(), what, 0);
 }
 
 /* Bytes != 0 in a surface, and the bounding box of them. */

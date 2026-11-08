@@ -1437,6 +1437,18 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     2004), 0x610c38 (11 vs 9), 0x616110 bit 7, 0x616310 bit 1, 0x616404,
     0x616470 — candidates for nouveau's HDMI/audio enable or its other
     channels; to settle when the DAC (M5) and HDMI are done.
+- 2026-11-08, **framebuffer at VRAM 1 MiB, quiet release (API 5), in the
+  VM**: the native desktop at VRAM 0x100000 (out of the VBIOS's VGA
+  memory and its EVO instance block at VRAM 0); d3d8test 195/0, d3dtest
+  0, ddtest 0 (its "display shows the desktop after the chain" check now
+  reads the API's fb_offset), Dink Smallwood 640x480x8 and back (set 10,
+  11), shutdown with the quiet release ("released to the VBIOS:
+  interrupts off, nothing pending") powers the VM off. DOS boxes not
+  retested (deferred to bare metal, modeset-plan.md "DOS boxes on bare
+  metal"). 3DMark2001 APS: 110 uncompressed 1:1 frames of both flip
+  buffers, taken with the VM paused per sample (QEMU stop, memsave, cont),
+  in ~/nvlegacy-traces/2026-11-08-aps/frames-1to1/ for the owner to mark
+  the boxes.
 - 2026-11-08, **owner's checks on the native path**: 1920x1080 and
   1920x1200 desktops (MODES keys added to Class\Display\0002 by regedit;
   the installed INF predates them) "look and work as they should";
