@@ -243,8 +243,14 @@ struct nv50_core {
     u32 next_handle;
     struct nv50_chan chans[NV50_MAX_CHANNELS];
 
-    /* disp/disp.c: the native display engine, NULL until nv50_disp_init */
+    /* disp/disp.c: the native display engine, NULL until nv50_disp_init
+     * and again after nv50_disp_fini; while up it points at disp_mem */
     struct nv50_disp *disp;
+    /* the engine's state block with its instance memory, RAMHT, push
+     * buffer and notifier (struct nv50_disp_mem): allocated by the first
+     * nv50_disp_init, kept until nv50_disp_mem_free at the core's fini (a
+     * released engine's memory may still be referenced by the VBIOS) */
+    struct nv50_disp *disp_mem;
     /* disp/native.c: the native display path's state (ROM, output, the
      * mode up); outlives c->disp across a MODE_RELEASE. NULL until the
      * probe (nv50_mode_list). */
@@ -365,6 +371,7 @@ void nv50_owner_release_all(struct nv50_core *c, u32 owner);
 /* disp/disp.c (the rest of the display API is disp/disp.h) */
 void nv50_disp_intr(struct nv50_core *c);           /* PMC source 0x04000000, when c->disp exists */
 void nv50_disp_fini(struct nv50_core *c);
+void nv50_disp_mem_free(struct nv50_core *c);       /* the core's fini: after nv50_disp_fini, before instmem goes */
 /* disp/native.c */
 void nv50_native_fini(struct nv50_core *c);         /* after nv50_core_fini: the ROM and the state */
 void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);

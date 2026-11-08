@@ -197,6 +197,7 @@ void nv50_core_fini(struct nv50_core *c)
      * outside the lock: its fini deactivates the core channel with a 2 s
      * wait and runs a last supervisor poll (os_lock is cli in the VxD) */
     if (c->vram_ready && c->disp) nv50_disp_fini(c);
+    if (c->vram_ready) nv50_disp_mem_free(c);   /* the engine's memory, kept across releases, goes with the core */
     os_lock();
     nv50_core_fini_locked(c);
     os_unlock();

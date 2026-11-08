@@ -273,19 +273,19 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
         os_err("disp: 8 bpp needs a LUT in our VRAM, 256-byte aligned (%llx)", (unsigned long long)fb->lut_offset);
         return NV50_ERR_INVAL;
     }
-    /* Rule 6: never the VBIOS's VRAM. The scanout window [0, bar1_ident)
-     * is the exception the VBE path already lives in: the VBIOS's own VBE
-     * modes scan out from VRAM 0, its "VGA memory" head is the picture in
-     * a graphics mode, and every client (GDI, the HAL's flip chains) has
-     * that window at BAR1 offset 0 (DESIGN.md "Take over BAR1"). So a
-     * framebuffer either lies inside the window or above the head. */
+    /* Rule 6: never the VBIOS's VRAM, the first 256 KB included. The
+     * scanout window [0, bar1_ident) is where every client (GDI, the HAL's
+     * flip chains) draws (BAR1 offset 0, DESIGN.md "Take over BAR1"), but
+     * its first 256 KB hold the VBIOS's VGA planes, font and its own EVO
+     * instance block (0x610010 = 1 at boot): a desktop at VRAM 0 overwrote
+     * them (STATUS.md 2026-11-08). So a framebuffer lies above the head,
+     * inside the window (native.c: NV50_NATIVE_FB_OFFSET) or beyond it. */
     {
         u64 end = fb->vram_offset + (u64)fb->pitch * fb->height;
-        nv_bool in_window = c->bar1_ident && end <= c->bar1_ident;
-        if ((!in_window && fb->vram_offset < c->vram_rsvd_head) || end > c->vram_size - c->vram_rsvd_tail) {
-            os_err("disp: fb at %llx + %llu is in VRAM the VBIOS owns (window %llx) or beyond VRAM",
+        if (fb->vram_offset < c->vram_rsvd_head || end > c->vram_size - c->vram_rsvd_tail) {
+            os_err("disp: fb at %llx + %llu is in VRAM the VBIOS owns (head %llx, window %llx) or beyond VRAM",
                    (unsigned long long)fb->vram_offset, (unsigned long long)fb->pitch * fb->height,
-                   (unsigned long long)c->bar1_ident);
+                   (unsigned long long)c->vram_rsvd_head, (unsigned long long)c->bar1_ident);
             return NV50_ERR_INVAL;
         }
     }

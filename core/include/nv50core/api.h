@@ -39,8 +39,12 @@
  *    display path's state and output, mode_set_in takes the scaling mode,
  *    mode_set_out reports the output timing and the picture, MODE_RELEASE
  *    parks the native display for the VBIOS, scanout_status_out gains the
- *    picture rows for GetScanLine under scaling. */
-#define NV50CORE_API_VERSION   4u
+ *    picture rows for GetScanLine under scaling.
+ * 5: the native framebuffer no longer starts at VRAM 0 (the VBIOS's VRAM,
+ *    rule 6) but at the offset mode_set_out.fb_offset / nv50_info.fb_offset
+ *    reports (1 MiB; 0 on the VBE path), and SCANOUT_BASE refuses a start
+ *    below it. No layout change; clients that assumed 0 are wrong. */
+#define NV50CORE_API_VERSION   5u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -100,11 +104,15 @@ struct nv50_info {
     u32 bar1_lin;           /* linear address of the BAR1 mapping, ring-3 readable */
     u64 va_user_base;       /* GPU VA range handed to clients */
     u64 va_user_size;
-    u32 fb_offset;          /* current scanout offset in VRAM (VBE framebuffer) */
+    u32 fb_offset;          /* VRAM offset of the desktop framebuffer's start: 0 on
+                             * the VBE path, 1 MiB after a native MODE_SET (API 5;
+                             * the same value as mode_set_out.fb_offset). The CPU
+                             * sees it at bar1_lin + fb_offset, the GPU at fb_gpu +
+                             * fb_offset; SCANOUT_BASE takes offsets from here up. */
     u32 fb_pitch;
     u32 fb_width, fb_height, fb_bpp;
     u32 pad0;               /* explicit: fb_gpu at 80 under every compiler */
-    gpu_addr fb_gpu;        /* GPU VA of VRAM 0 as the VBE scanout window, for 2D
+    gpu_addr fb_gpu;        /* GPU VA of VRAM 0 as the scanout window, for 2D
                              * clients drawing on the visible framebuffer (the
                              * window covers fb_offset + fb_pitch * fb_height);
                              * 0 until the engines are initialised. Was reserved
@@ -272,14 +280,18 @@ struct nv50_mode_list_out {
 #define NV50_SCALE_FULL      2u  /* stretched to the whole output */
 #define NV50_SCALE_ASPECT    3u  /* proportions kept: pillar/letterbox (the default) */
 
-/* MODE_SET native: the framebuffer is at VRAM 0, the scanout window the
- * drivers use today (fb_offset 0, GET_INFO fb_gpu), with the table's
- * pitch; the first native set initialises the display engine (the VBIOS
- * handover) and a set after MODE_RELEASE initialises it again. The call
- * returns when the mode is up (it polls the supervisor with interrupts
- * on; up to a few seconds on failure, logged). Errors: NV50_ERR_INVAL (id
- * or scale), NV50_ERR_NOMEM (the mode does not fit the scanout window),
- * NV50_ERR_HW / NV50_ERR_TIMEOUT (the engine; state logged). */
+/* MODE_SET native: the framebuffer lies inside the scanout window the
+ * drivers use today (GET_INFO fb_gpu, BAR1 offset 0) but starts at
+ * fb_offset (1 MiB, API 5: the first 256 KB of VRAM are the VBIOS's, rule
+ * 6), with the table's pitch; the caller must place the screen at that
+ * offset (selector base, 2D surface, flip chains) and may use the window
+ * from there to fb_gpu_size. The first native set initialises the display
+ * engine (the VBIOS handover) and a set after MODE_RELEASE initialises it
+ * again. The call returns when the mode is up (it polls the supervisor
+ * with interrupts on; up to a few seconds on failure, logged). Errors:
+ * NV50_ERR_INVAL (id or scale), NV50_ERR_NOMEM (the mode does not fit the
+ * window from fb_offset), NV50_ERR_HW / NV50_ERR_TIMEOUT (the engine;
+ * state logged). */
 struct nv50_mode_set_in {
     u32 id;
     u32 refresh;            /* VBE 3.0 CRTC request if non-zero; the native path ignores it */
@@ -298,16 +310,21 @@ struct nv50_mode_set_out {
 
 /* MODE_RELEASE (API 4): the native display is parked so the VBIOS can
  * drive the card again (a full-screen DOS box, INT 10h text mode at
- * Disable, shutdown). What "parked" means is the policy, selectable
- * until the card has settled it (docs/modeset-plan.md M7):
- *   FULL   the core channel deactivated and the engine finished as a
- *          driver unload does (nouveau's fini; the picture goes), then
- *          EVO handed back to the VBIOS (0x6194e8 bit 0 set again,
- *          0x610010 as found) so its INT 10h finds the state it left
- *   FINI   the fini alone, the handover registers untouched
- *   LEAVE  nothing touched: the VBIOS's INT 10h runs over our live state
- * No-op (NV50_OK) when nothing is up. The next MODE_SET initialises the
- * engine again. */
+ * Disable, shutdown). With every policy the engine's interrupts go off
+ * and nothing of it is touched again until the next MODE_SET (the VBIOS
+ * takes the channel itself and polls INTR_1 bit 8 for its own handover;
+ * STATUS.md 2026-11-08); the policy decides the rest (docs/modeset-plan.md
+ * M7):
+ *   LEAVE  the channel keeps running (the default: the VBIOS deactivates
+ *          and re-initialises it itself; our deactivation made its INT
+ *          10h fail to light the output at shutdown)
+ *   FINI   the core channel deactivated and the engine finished as a
+ *          driver unload does (nouveau's fini; the picture goes)
+ *   FULL   FINI, then EVO handed back to the VBIOS (0x6194e8 bit 0 set
+ *          again, 0x610010 as found) so its INT 10h finds the state it left
+ * No-op (NV50_OK) when nothing is up. The next MODE_SET finishes the
+ * stale state quietly and initialises the engine again; GET_INFO
+ * fb_offset reads 0 from the release to that set. */
 struct nv50_mode_release_in {
     u32 reason;             /* NV50_RELEASE_*, for the log */
     u32 policy;             /* NV50_PARK_* */
@@ -317,14 +334,15 @@ struct nv50_mode_release_in {
 #define NV50_RELEASE_DISABLE 2u  /* Disable: text mode, shutdown, driver change */
 #define NV50_RELEASE_OTHER   3u
 
-#define NV50_PARK_DEFAULT    0u  /* the core's default (FULL) */
+#define NV50_PARK_DEFAULT    0u  /* the core's default (LEAVE) */
 #define NV50_PARK_FULL       1u
 #define NV50_PARK_LEAVE      2u
 #define NV50_PARK_FINI       3u
 
 /* SCANOUT_BASE moves the start of the picture the head shows. The start
- * must lie in the scanout window [0, fb_gpu_size) and be 4-byte aligned
- * (256-byte aligned in a native mode: HEAD_SET_OFFSET); wait_vblank must
+ * must lie in the scanout window from the framebuffer's base, [fb_offset,
+ * fb_gpu_size) (API 5), and be 4-byte aligned (256-byte aligned in a
+ * native mode: HEAD_SET_OFFSET); wait_vblank must
  * be 0 (the caller times the write with SCANOUT_STATUS: the display takes
  * the new start when the raster line next reaches take_line). Native: the
  * offset is pushed with an UPDATE to the core channel and the display

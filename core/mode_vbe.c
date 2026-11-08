@@ -86,7 +86,10 @@ static void vga_start_lo_write(struct nv50_core *c, u32 u)
 int nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank)
 {
     u32 u = vram_offset >> 2, got = 0, tries;
-    if (wait_vblank || (vram_offset & 3) || !c->bar1_ident || vram_offset >= c->bar1_ident) return NV50_ERR_INVAL;
+    /* inside the window and never below the framebuffer's base (0 on the
+     * VBE path, NV50_NATIVE_FB_OFFSET on the native one: rule 6) */
+    if (wait_vblank || (vram_offset & 3) || !c->bar1_ident || vram_offset < c->fb_offset || vram_offset >= c->bar1_ident)
+        return NV50_ERR_INVAL;
     if (nv50_native_up(c)) return nv50_native_scanout_base(c, vram_offset);
     os_lock();
     for (tries = 0; tries < 3; tries++) {

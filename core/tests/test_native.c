@@ -9,7 +9,11 @@
  * handover (the registers the VM showed, STATUS.md 2026-11-08), the
  * methods pushed for 32 and 8 bpp (format, LUT, usage bounds),
  * SCANOUT_BASE/STATUS, PALETTE_SET through the double-buffered LUT,
- * MODE_RELEASE's hand-back and the re-init on the next set. No hardware.
+ * MODE_RELEASE's hand-back and the re-init on the next set; the API 5
+ * framebuffer base (1 MiB, never the VBIOS's VRAM) in every answer, the
+ * quiet release (interrupts off, nothing acked or run while released),
+ * the re-init over the channel the VBIOS leaves without the 2 s wait, and
+ * the engine's memory kept across releases. No hardware.
  */
 #include "testcore.h"
 #include "disp/disp.h"
@@ -39,7 +43,7 @@ static u16 lut16(const struct nv50_native *n, u64 off)
  * compilers, this pins the numbers the VxD's size checks use. */
 static void test_abi(void)
 {
-    CHECK_EQ(NV50CORE_API_VERSION, 4);
+    CHECK_EQ(NV50CORE_API_VERSION, 5);
     CHECK_EQ(sizeof(struct nv50_info), 112);
     CHECK_EQ(offsetof(struct nv50_info, disp_state), 92);
     CHECK_EQ(sizeof(struct nv50_mode), 28);
@@ -186,8 +190,8 @@ static void test_native_rom(void)
     struct nv50_info info;
     struct nv50_disp *d;
     struct nv50_native *n;
-    u64 push, lut;
-    u32 p, i, rgb[256];
+    u64 push, lut, inst_addr;
+    u32 p, i, rgb[256], first_cur;
     int r;
 
     CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
@@ -242,28 +246,34 @@ static void test_native_rom(void)
     if (!d) { free(list); return; }
     CHECK(d->vbios_handover);
     CHECK_EQ(d->vbios_610010, 1);
+    inst_addr = d->mem.inst.addr;
+    first_cur = d->core.cur;                             /* SET_CONTEXT_DMA_NOTIFIER, the mode, UPDATE */
+    CHECK(core.disp_mem == d);
     CHECK_EQ(fake_reg(0x6194e8) & 1, 0);                /* the handshake cleared bit 0 */
-    CHECK_EQ(fake_reg(0x610010), (u32)(d->inst.addr >> 8) | 9);
+    CHECK_EQ(fake_reg(0x610010), (u32)(d->mem.inst.addr >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x370);
     CHECK_EQ(n->state, NV50_DISPS_UP);
     CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 1);
     CHECK(nv50_native_up(&core));
-    CHECK_EQ(out.fb_offset, 0);
+    CHECK_EQ(out.fb_offset, NV50_NATIVE_FB_OFFSET);          /* API 5: above the VBIOS's VRAM */
     CHECK_EQ(out.fb_pitch, 4096);
     CHECK_EQ(out.width, 1024); CHECK_EQ(out.height, 768); CHECK_EQ(out.bpp, 32);
     CHECK(out.flags & NV50_MODEF_NATIVE);
     CHECK_EQ(out.out_width, 1920); CHECK_EQ(out.out_height, 1080);
     CHECK_EQ(out.view_width, 1440); CHECK_EQ(out.view_height, 1080);
     CHECK_EQ(core.fb_pitch, 4096); CHECK_EQ(core.fb_width, 1024); CHECK_EQ(core.fb_height, 768); CHECK_EQ(core.fb_bpp, 32);
-    CHECK_EQ(core.fb_offset, 0);
+    CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
     nv50_core_get_info(&core, &info);
     CHECK_EQ(info.disp_state, NV50_DISPS_UP);
     CHECK_EQ(info.fb_pitch, 4096);
-    /* the pushed surface: OFFSET 0, SIZE 1024x768, STORAGE pitch 4096, A8R8G8B8, LUT off, bounds BPP_32 */
+    CHECK_EQ(info.fb_offset, NV50_NATIVE_FB_OFFSET);         /* what nv50.drv and the HAL read */
+    CHECK(info.fb_offset >= core.vram_rsvd_head);            /* rule 6 */
+    CHECK(info.fb_offset + 4096 * 768 <= core.bar1_ident);
+    /* the pushed surface: OFFSET 1 MiB, SIZE 1024x768, STORAGE pitch 4096, A8R8G8B8, LUT off, bounds BPP_32 */
     push = d->core.push->vram_offset;
     for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0860, 1)) break;
     CHECK(p < NV50_EVO_PUSH_MAX);
-    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), NV50_NATIVE_FB_OFFSET >> 8);
     CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x0868, 4));
     CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x03000400);
     CHECK_EQ(bar1_32(push + (p + 4) * 4), 0x00101000);
@@ -287,29 +297,34 @@ static void test_native_rom(void)
     CHECK_EQ(st.total, 1125);
     CHECK_EQ(st.active_first, 41); CHECK_EQ(st.active_end, 1121); CHECK_EQ(st.sync_end, 4);
     CHECK_EQ(st.take_line, 1121);
-    CHECK_EQ(st.base, 0);
+    CHECK_EQ(st.base, NV50_NATIVE_FB_OFFSET);
     CHECK_EQ(st.pic_first, 41); CHECK_EQ(st.pic_lines, 1080); CHECK_EQ(st.src_lines, 768);
     CHECK(st.frame_us > 16600 && st.frame_us < 16700);
 
-    /* ---- SCANOUT_BASE: HEAD_SET_OFFSET + UPDATE, 256-byte aligned ---- */
+    /* ---- SCANOUT_BASE: HEAD_SET_OFFSET + UPDATE, 256-byte aligned, from
+     * the framebuffer's base up (a flip chain's back buffer) ---- */
     p = d->core.cur;
-    CHECK_EQ(nv50_scanout_base(&core, 0x00100000, NV_FALSE), NV50_OK);
+    CHECK_EQ(nv50_scanout_base(&core, 0x00400000, NV_FALSE), NV50_OK);
     CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0860, 1));
-    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x00100000 >> 8);
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x00400000 >> 8);
     CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x0080, 2));
     CHECK_EQ(bar1_32(push + (p + 3) * 4), 0);
     CHECK_EQ(d->core.cur, p + 5);
     CHECK_EQ(fake_reg(0x640000), (p + 5) << 2);
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
-    CHECK_EQ(st.base, 0x00100000);
-    CHECK_EQ(nv50_scanout_base(&core, 0x00100080, NV_FALSE), NV50_ERR_INVAL);     /* not 256-aligned */
-    CHECK_EQ(nv50_scanout_base(&core, 0x00100000, NV_TRUE), NV50_ERR_INVAL);      /* wait_vblank */
+    CHECK_EQ(st.base, 0x00400000);
+    CHECK_EQ(nv50_scanout_base(&core, 0x00400080, NV_FALSE), NV50_ERR_INVAL);     /* not 256-aligned */
+    CHECK_EQ(nv50_scanout_base(&core, 0x00400000, NV_TRUE), NV50_ERR_INVAL);      /* wait_vblank */
     CHECK_EQ(nv50_scanout_base(&core, (u32)core.bar1_ident, NV_FALSE), NV50_ERR_INVAL);
-    CHECK_EQ(d->core.cur, p + 5);
+    CHECK_EQ(nv50_scanout_base(&core, 0, NV_FALSE), NV50_ERR_INVAL);              /* below the base: the VBIOS's VRAM */
+    CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET - 0x100, NV_FALSE), NV50_ERR_INVAL);
+    CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET, NV_FALSE), NV50_OK); /* the front buffer */
+    CHECK_EQ(d->core.cur, p + 10);
+    p = d->core.cur;
     /* a palette in a direct-colour mode is kept, nothing pushed */
     for (i = 0; i < 256; i++) rgb[i] = i << 16 | (255 - i) << 8 | 0x40;
     CHECK_EQ(nv50_palette_set(&core, 0, 256, rgb), NV50_OK);
-    CHECK_EQ(d->core.cur, p + 5);
+    CHECK_EQ(d->core.cur, p);
     CHECK(n->lut == NULL);
 
     /* ---- 1024x768x8: the LUT allocated and both tables filled from the
@@ -347,7 +362,7 @@ static void test_native_rom(void)
     CHECK_EQ(bar1_32(push + (p + 13) * 4), 0x00000001);  /* USABLE, BPP_8 */
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
     CHECK_EQ(st.pic_first, 41); CHECK_EQ(st.pic_lines, 1080); CHECK_EQ(st.src_lines, 768);
-    CHECK_EQ(st.base, 0);                                 /* a mode set starts at 0 again */
+    CHECK_EQ(st.base, NV50_NATIVE_FB_OFFSET);             /* a mode set starts at the base again */
 
     /* ---- PALETTE_SET in 8 bpp: the other table written, the head pointed
      * at it with an UPDATE ---- */
@@ -372,17 +387,22 @@ static void test_native_rom(void)
     CHECK_EQ(n->lut_half, 0);
 
     /* ---- MODE_RELEASE full: the LUT freed, the engine finished (the
-     * channel deactivated, interrupts off, c->disp gone), EVO handed
-     * back (0x6194e8 bit 0, 0x610010 = 1) ---- */
+     * channel deactivated, interrupts off, c->disp gone, the memory kept),
+     * EVO handed back (0x6194e8 bit 0, 0x610010 = 1), the base 0 again ---- */
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_FULL), NV50_OK);
     CHECK(core.disp == NULL);
+    CHECK(core.disp_mem == d);                           /* the memory block outlives the engine */
     CHECK(n->lut == NULL);
     CHECK_EQ(n->state, NV50_DISPS_RELEASED);
     CHECK_EQ(n->releases, 1);
     CHECK_EQ(fake_reg(0x6194e8) & 1, 1);
     CHECK_EQ(fake_reg(0x610010), 1);
     CHECK_EQ(fake_reg(0x61002c), 0);
+    CHECK_EQ(fake_reg(0x610028), 0);
     CHECK_EQ(fake_reg(0x610200) & 0x13, 0);
+    CHECK_EQ(core.fb_offset, 0);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.fb_offset, 0);
     CHECK(!nv50_native_up(&core));
     CHECK(nv50_native_avail(&core));
     CHECK_EQ(fake_lock_depth(), 0);
@@ -403,22 +423,67 @@ static void test_native_rom(void)
     in.id = 8;
     in.scale = NV50_SCALE_NONE;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
-    CHECK(core.disp != NULL);
+    CHECK(core.disp == d);                               /* the same block, the same memory */
+    CHECK_EQ(d->mem.inst.addr, inst_addr);
+    CHECK_EQ(d->mem.push->vram_offset, push);
     CHECK_EQ(n->inits, 2); CHECK_EQ(n->sets, 3);
     CHECK_EQ(n->state, NV50_DISPS_UP);
     CHECK_EQ(out.view_width, 1024); CHECK_EQ(out.view_height, 768);
+    CHECK_EQ(out.fb_offset, NV50_NATIVE_FB_OFFSET); CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
     CHECK_EQ(st.pic_first, 41 + (1080 - 768) / 2); CHECK_EQ(st.pic_lines, 768); CHECK_EQ(st.src_lines, 768);
 
-    /* ---- the leave policy keeps the engine; the fini policy finishes it
-     * without touching the handover registers ---- */
-    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
-    CHECK(core.disp != NULL);
+    /* ---- the leave policy (the default) keeps the channel running but
+     * releases the engine quietly: interrupts off, nothing pending, the
+     * ISR acks nothing from here on (the VBIOS polls INTR_1 bit 8), no
+     * stage runs; the next set re-inits over the VBIOS's channel without
+     * the 2 s deactivation wait, from the same memory ---- */
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_DEFAULT), NV50_OK);
+    CHECK(core.disp == d);
+    CHECK(d->released);
     CHECK_EQ(n->state, NV50_DISPS_RELEASED);
     CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
+    CHECK_EQ(fake_reg(0x61002c), 0);
+    CHECK_EQ(fake_reg(0x610028), 0);
+    CHECK_EQ(d->super_pending, 0);
+    CHECK_EQ(fake_reg(0x610200) & 0x13, 0x13);           /* the channel runs on */
+    CHECK_EQ(core.fb_offset, 0);
+    /* the VBIOS's INT 10h: it takes the channel, raises its handover
+     * request and enables interrupts; ours acks nothing and clears the
+     * enables again; a stage recorded earlier would not run */
+    fake_set_reg(0x610024, 0x00000100);
+    fake_set_reg(0x6194e8, 0x00000801);
+    fake_set_reg(0x610200, 0x0d02001b);
+    fake_set_reg(0x61002c, 0x00000370);
+    {
+        u32 acks = fake_reg_writes(0x610030);
+        nv50_disp_intr(&core);
+        CHECK_EQ(fake_reg(0x610024), 0x00000100);        /* not acked */
+        CHECK_EQ(fake_reg(0x61002c), 0);
+        CHECK_EQ(d->released_intr, 1);
+        d->super_pending = 0x10;
+        CHECK_EQ(nv50_disp_super_poll(&core), 0);
+        CHECK_EQ(nv50_disp_super(&core), 0);
+        CHECK(!nv50_disp_super_recover(&core, "test"));
+        d->super_pending = 0;
+        CHECK_EQ(fake_reg_writes(0x610030), acks);
+    }
     fake_armed_1080p();
-    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
-    CHECK_EQ(n->inits, 2);                               /* no init: the engine was left up */
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK); /* the capped core-fini wait on the VBIOS's channel: test_disp.c */
+    CHECK_EQ(n->inits, 3);                               /* re-init after every release */
+    CHECK(core.disp == d);
+    CHECK(!d->released);
+    CHECK(d->vbios_handover);                            /* bit 8 was still in INTR_1 for the handshake */
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
+    CHECK_EQ(fake_reg(0x61002c), 0x370);
+    CHECK_EQ(fake_reg(0x610200), 0x01000013);
+    CHECK_EQ(d->mem.inst.addr, inst_addr);
+    CHECK_EQ(fake_reg(0x610010), (u32)(inst_addr >> 8) | 9);
+    CHECK_EQ(d->core.cur, first_cur);                    /* the push buffer started at 0 again: the same methods as the first set */
+    CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
+
+    /* ---- the fini policy finishes it without touching the handover
+     * registers ---- */
     fake_set_reg(0x610010, 0x12345678);
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, NV50_PARK_FINI), NV50_OK);
     CHECK(core.disp == NULL);
@@ -441,10 +506,12 @@ static void test_native_rom(void)
     nv50_core_get_info(&core, &info);
     CHECK_EQ(info.core_flags & NV50_COREF_NATIVE_DISP, 0);
     CHECK_EQ(info.disp_state, NV50_DISPS_FAILED);
+    CHECK_EQ(info.fb_offset, 0);                         /* the VBE fallback draws at VRAM 0 */
 
     nv50_core_close(&core);
     CHECK(core.native == NULL);
     CHECK(core.disp == NULL);
+    CHECK(core.disp_mem == NULL);
     free(list);
 }
 

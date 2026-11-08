@@ -23,13 +23,25 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   4 KiB VRAM push buffer with nouveau's wait/wind/kick (507c headers,
   JUMP, the 5-dword GET distance, the 12 unusable tail dwords), UPDATE
   with the notifier, GET_CAPABILITIES, and the method mirror dump
-  (`nv50_disp_chan_mthd`, g84 lists).
+  (`nv50_disp_chan_mthd`, g84 lists). The deactivation's state wait
+  (`nv50_evo_core_fini`) is nouveau's "0x001e0000 clear" plus the state
+  nouveau's core_init unsticks, `(ctrl & 0x009f0000) == 0x00020000`: the
+  channel the VBIOS leaves after a DOS box reads 0x0d02001b and, after the
+  deactivation, 0x0d020008, where the old wait took its 2 s timeout at
+  every re-init; a foreign channel in another state is capped at 100 ms
+  with one line, our own keeps the 2 s and the state dump.
 - `disp.c` (M3, M7 prep): `nv50_disp_init` (caps copies, VBIOS handover
   at 0x610024 bit 8 / 0x6194e8, 0x610010, 0x61002c = 0x370, IOR power,
   the armed outputs from the hardware; a failed init unwinds through
   `nv50_disp_fini`), `nv50_disp_fini` (an UPDATE in flight drained, the
-  core channel deactivated as nouveau's core_fini, interrupts off, memory
-  freed; outside os_lock), `nv50_disp_intr` (interrupt context: errors
+  core channel deactivated as nouveau's core_fini, interrupts off; the
+  memory stays: `struct nv50_disp_mem`, the instance block, RAMHT,
+  ctxdmas, push buffer and notifier, is allocated by the first init and
+  kept in `c->disp_mem` until the core's fini, since the VBIOS keeps
+  using the instance block 0x610010 points at after a release; a re-init
+  clears the RAMHT, the push buffer and the notifier and rebinds the
+  ctxdmas; outside os_lock), `nv50_disp_release` (the quiet release
+  above), `nv50_disp_intr` (interrupt context: errors
   acked and recorded, vblanks acked, supervisor bits acked and left
   pending, other bits acked and counted, nothing logged),
   `nv50_disp_log_isr` (the poll reports the ISR's records),
@@ -79,17 +91,22 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   1600x1200, 1920x1080, 1920x1200 at 8/16/32 bpp (21 modes, id = index),
   pitch = width * bytes rounded up to 256 (the core surface's STORAGE
   pitch; also a 64-multiple for the 2D engine). MODE_SET puts the
-  framebuffer at VRAM 0 (the scanout window `[0, bar1_ident)` every
-  client uses as BAR1 offset 0 / GET_INFO fb_gpu; `nv50_disp_set_mode`'s
-  rule-6 check allows that window), initialises the engine on the first
-  set and after a release (nv50_disp_init: the VBIOS handover runs, the
-  init records `vbios_handover` and the VBIOS's 0x610010), then
+  framebuffer at VRAM `NV50_NATIVE_FB_OFFSET` = 1 MiB (API 5; inside the
+  scanout window `[0, bar1_ident)` every client uses as BAR1 offset 0 /
+  GET_INFO fb_gpu, but above the VBIOS's first 256 KB, whose VGA planes,
+  font and EVO instance block the desktop at VRAM 0 overwrote: rule 6;
+  `nv50_disp_set_mode` refuses anything below `vram_rsvd_head`), reports
+  it in `mode_set_out.fb_offset` / GET_INFO `fb_offset` (0 again after a
+  release: the VBE path's base), initialises the engine on the first set
+  and after a release (nv50_disp_init: the VBIOS handover runs, the init
+  records `vbios_handover` and the VBIOS's 0x610010), then
   `nv50_disp_set_mode` with the sink's timing and the requested scaling;
   the engine stays up across mode changes (never fini while the desktop
   is on it). A failed set releases the engine FULL and marks the path
   FAILED so the display driver's VBE fallback runs against the state the
   VBIOS left. SCANOUT_BASE pushes HEAD_SET_OFFSET + UPDATE (no notifier;
-  256-byte aligned offsets inside the window). SCANOUT_STATUS reads the
+  256-byte aligned offsets from `fb_offset` to the end of the window;
+  below the base is the VBIOS's VRAM). SCANOUT_STATUS reads the
   head's raster (the sink's timing: 1125 lines at 1080p), `take_line =
   active_end` (an UPDATE is armed at the vertical blank; to measure on
   the card, later is the safe side for the HAL), and names the desktop's
@@ -100,10 +117,19 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   BO, head507d_olut_load's layout: 257 x (R, G, B, pad) u16, value << 6,
   entry 256 = entry 255) and points the head at it with an UPDATE, as
   nouveau does; the palette is kept across modes. MODE_RELEASE parks the
-  engine for the VBIOS with a policy (api.h): FULL = `nv50_disp_fini`
-  (the picture goes) then 0x6194e8 bit 0 set and 0x610010 written back
-  (ours, the inverse of nouveau's steal); FINI = the fini alone; LEAVE =
-  nothing. `nv50_native_fini` (core close) frees the ROM and the state.
+  engine for the VBIOS: with every policy `nv50_disp_release` first (an
+  UPDATE in flight drained for 100 ms, then 0x61002c = 0x610028 = 0,
+  `super_pending` cleared, the engine marked `released`: the ISR acks
+  nothing and only re-clears the enables, the supervisor runs no stage
+  and writes no ack, one log line; the VBIOS takes the running channel
+  itself and polls INTR_1 bit 8 for its own handover), then the policy
+  (api.h): LEAVE (the default) = nothing more; FINI = `nv50_disp_fini`
+  (the picture goes); FULL = the fini, then 0x6194e8 bit 0 set and
+  0x610010 written back (ours, the inverse of nouveau's steal). The next
+  MODE_SET finishes a released engine quietly (no stage, no ack; a channel
+  the VBIOS took is left to it) and re-inits with the handshake on the
+  bit 8 still in INTR_1. `nv50_native_fini` (core close) frees the ROM
+  and the state.
 
 Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,

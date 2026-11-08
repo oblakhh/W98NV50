@@ -116,8 +116,8 @@ struct nv50_disp_timing {
 
 /* The core channel: nvkm_disp_chan (chid 0) + dispnv50 nv50_dmac */
 struct nv50_evo_core {
-    struct nv50_bo *push;       /* 4 KiB VRAM, CPU mapped */
-    struct nv50_bo *sync;       /* 4 KiB VRAM notifier ("disp->sync"), CPU mapped */
+    struct nv50_bo *push;       /* = mem.push while the channel is set up (nv50_evo_core_init) */
+    struct nv50_bo *sync;       /* = mem.sync */
     u32 push_ctrl;              /* 0x610204 value: target | addr >> 8 */
     u32 cur, put;               /* dwords, nv50_dmac.cur/put */
     u32 bgn;                    /* dword where the uncommitted methods start */
@@ -130,12 +130,31 @@ struct nv50_evo_core {
     u32 err_addr, err_data;     /* the 0x610080/84 record of the last one, decoded by nv50_disp_log_isr */
 };
 
-struct nv50_disp_ramht_ent { u32 co, handle; struct nv50_gpuobj inst; };
+/* RAMHT slot `co` holds `handle`, bound to the ctxdma object mem.ctxdma[i] */
+struct nv50_disp_ramht_ent { u32 co, handle; };
 
-struct nv50_disp {
-    const struct nv50_bios *bios;       /* the ROM, for IED scripts and PLLs; may be NULL (no scripts then) */
+/* The display engine's memory, allocated by the first nv50_disp_init and
+ * kept for the core's lifetime (nv50_disp_mem_free at the core's fini),
+ * never freed by nv50_disp_fini: after a release the VBIOS keeps using
+ * the instance block 0x610010 points at (the DOS-box trace of 2026-11-08
+ * showed it running its own mode set over our channel and memory), so
+ * nothing here may be reused by another allocation while the engine is
+ * down. The next init rewrites the RAMHT and the ctxdmas and starts the
+ * push buffer from 0. */
+struct nv50_disp_mem {
     struct nv50_gpuobj inst;            /* 64 KiB: RAMHT, then the ctxdmas (disp->inst) */
     struct nv50_gpuobj ramht;           /* 4 KiB at inst + 0 (disp->ramht) */
+    struct nv50_gpuobj ctxdma[NV50_DISP_RAMHT_OBJ];     /* the 24-byte dmaobjs inside inst */
+    struct nv50_bo *push;               /* 4 KiB VRAM push buffer, CPU mapped */
+    struct nv50_bo *sync;               /* 4 KiB VRAM notifier ("disp->sync"), CPU mapped */
+};
+
+/* The engine's state. One block per core (c->disp_mem), allocated by the
+ * first init; c->disp points at it while the engine is up (init ..
+ * fini). Everything after `mem` is cleared by each init. */
+struct nv50_disp {
+    struct nv50_disp_mem mem;           /* first: survives the fini, see above */
+    const struct nv50_bios *bios;       /* the ROM, for IED scripts and PLLs; may be NULL (no scripts then) */
     u32 ramht_bits, ramht_n;
     struct nv50_disp_ramht_ent ramht_ent[NV50_DISP_RAMHT_OBJ];
 
@@ -174,11 +193,21 @@ struct nv50_disp {
      * set and the 0x6194e8 handshake ran; 0x610010 as the VBIOS left it. */
     nv_bool vbios_handover;
     u32 vbios_610010;
-    /* nv50tool --keep only, never the VxD: nv50_disp_fini releases our
-     * memory but leaves the channel running, so the picture survives the
-     * process (deactivating the core channel on this card resets the head
-     * state and the scanout stops, STATUS.md 2026-11-08 M7 prep). The next
-     * init deactivates it before touching the push address. */
+    /* M7: the engine was released to the VBIOS (nv50_disp_release, from
+     * MODE_RELEASE with any policy): its interrupt enables are off, nothing
+     * is pending, and until the next init nothing of the engine's is
+     * touched: nv50_disp_intr acks nothing (it only re-clears the enables,
+     * the VBIOS may poll INTR_1 bit 8 itself), nv50_disp_super runs no
+     * stage and writes no ack (a stale stage after the VBIOS's own mode set
+     * and an ack with no request latch the engine, STATUS.md 2026-11-08).
+     * The fini of a released engine is quiet; the init re-arms. */
+    nv_bool released;
+    u32 released_intr;          /* PDISPLAY interrupts seen while released (the enables re-cleared, nothing acked) */
+    /* nv50tool --keep only, never the VxD: nv50_disp_fini leaves the
+     * channel running, so the picture survives the process (deactivating
+     * the core channel on this card resets the head state and the scanout
+     * stops, STATUS.md 2026-11-08 M7 prep). The next init deactivates it
+     * before touching the push address. */
     nv_bool keep_channel;
 };
 
@@ -226,14 +255,26 @@ extern struct nv50_disp_hooks nv50_disp_hooks;
 int  nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios);
 /* nv50_disp_fini, in nouveau's order: the core channel deactivated first
  * (nv50_disp_core_fini: 0x610200 bits 4, 1:0 off, state wait, PUT
- * recorded, the channel's error interrupt off), then the engine's
- * interrupt enables off, a supervisor request still pending acked, then
- * the instance memory, RAMHT, ctxdmas, push buffer and notifier freed and
- * c->disp cleared. Leaves "channel off, scanout on": the picture stays,
- * the state the VBIOS leaves for VBE (0x48000008; ours reads 0x490e0008,
- * STATUS.md 2026-11-08). Safe on a half-initialised engine (the init's
- * unwind). Not under os_lock: it waits up to 2 s. */
+ * recorded, the channel's error interrupt off; a channel the VBIOS has
+ * taken, 0x6194e8 bit 1 or INTR_1 bit 8, is left to it), then the
+ * engine's interrupt enables off, a supervisor request still pending
+ * acked (not for a released engine: quiet), then c->disp cleared. The
+ * memory (nv50_disp_mem) stays allocated. Deactivating the channel blanks
+ * the display on this card (STATUS.md 2026-11-08). Safe on a
+ * half-initialised engine (the init's unwind). Not under os_lock: it
+ * waits up to 2 s. */
 void nv50_disp_fini(struct nv50_core *c);
+/* nv50_disp_release (M7, from MODE_RELEASE with every policy): an UPDATE
+ * in flight is drained (100 ms, stages run), then the interrupt enables
+ * go off (0x61002c = 0, 0x610028 = 0), super_pending is cleared and the
+ * engine is marked released (struct nv50_disp.released): from here on
+ * the ISR acks nothing and the supervisor runs nothing until the next
+ * init. The channel keeps running (the VBIOS takes it itself). One log
+ * line. Not under os_lock. */
+void nv50_disp_release(struct nv50_core *c);
+/* The core's fini: frees c->disp_mem (instance block, RAMHT, ctxdmas,
+ * push buffer, notifier). After nv50_disp_fini, while instmem is up. */
+void nv50_disp_mem_free(struct nv50_core *c);
 
 /* nv50_disp_intr: from nv50_intr for PMC bit 0x04000000, in interrupt
  * context: errors acked and recorded (address/data words, the channel
@@ -286,11 +327,19 @@ void nv50_head_rgclk(struct nv50_core *c, u32 head, u32 div);   /* nv50_head_rgc
 /* nv50_disp_core_init + the ctxdmas + core507d_init (SET_CONTEXT_DMA_NOTIFIER) */
 int  nv50_evo_core_init(struct nv50_core *c);
 /* nv50_disp_core_fini + nv50_disp_chan_intr(false): deactivate (0x610200
- * bits 4 then 1:0 off), wait up to 2 s for the state bits 0x001e0000 to
- * clear (on this card they never do: logged in full and passed over, as
- * nouveau does), record PUT in suspend_put, the channel's error interrupt
- * off. The scanout keeps running. */
-void nv50_evo_core_fini(struct nv50_core *c);
+ * bits 4 then 1:0 off), wait for the state bits 0x001e0000 to clear or
+ * for the state nouveau's core_init unsticks ((ctrl & 0x009f0000) ==
+ * 0x00020000: what the channel the VBIOS leaves reads, 0x0d020008 after
+ * the deactivation; the bits never clear there), record PUT in
+ * suspend_put, the channel's error interrupt off. `foreign`: the channel
+ * was the VBIOS's (the init's pre-deactivation): the wait is capped at
+ * 100 ms and a timeout is one line, not a state dump; ours waits 2 s and
+ * dumps (rule 7). The scanout keeps running. */
+void nv50_evo_core_fini(struct nv50_core *c, nv_bool foreign);
+/* the display memory block (struct nv50_disp_mem) allocated on first use,
+ * the RAMHT, push buffer and notifier cleared on every call */
+int  nv50_evo_mem_init(struct nv50_core *c);
+void nv50_evo_mem_free(struct nv50_core *c);
 /* nv50_dmac_wait: room for `dwords` (header included); -1 on timeout, on
  * an errored or uninitialised channel, or (logged) for a request larger
  * than the buffer */
@@ -415,6 +464,17 @@ void nv50_native_fini(struct nv50_core *c);              /* core close: the ROM 
 #define NV50_NATIVE_SIZES   7
 #define NV50_NATIVE_DEPTHS  3
 #define NV50_NATIVE_MODES   (NV50_NATIVE_SIZES * NV50_NATIVE_DEPTHS)
+
+/* Where the native desktop framebuffer starts in VRAM: 1 MiB, above the
+ * VBIOS's head (rule 6: the first 256 KB hold its VGA planes, font and
+ * its own EVO instance block, 0x610010 = 1 at boot). The desktop at VRAM
+ * 0 overwrote them (STATUS.md 2026-11-08: the "comb" on the return from a
+ * DOS box; likely the DOS VM crashes). Every client takes the offset from
+ * the API (GET_INFO fb_offset, mode_set_out.fb_offset); the scanout
+ * window stays [0, bar1_ident) at BAR1 0 / fb_gpu, so 1920x1200x32 (9 MiB)
+ * still fits the 16 MiB default with the window's first MiB unused. The
+ * VBE path keeps 0 (the VBIOS's own modes scan out from VRAM 0). */
+#define NV50_NATIVE_FB_OFFSET   0x00100000u
 
 struct nv50_native {
     u8 *rom;                        /* the PROM image (os_malloc), NV50_NATIVE_ROM_SIZE */

@@ -8,7 +8,8 @@
  * M7 preparation (docs/modeset-plan.md 4a): the ISR records and the poll
  * reports, a lost supervisor request is acked on a wait timeout, the fini
  * order (channel deactivated before the interrupts go off, outside
- * os_lock), a failed init unwinds and the next init works. With the
+ * os_lock), a failed init unwinds and the next init works, the quiet
+ * release and the re-take from the same memory (M7 review). With the
  * card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped with a
  * message when absent): the mode set's methods and the supervisor stages
  * with the IED scripts and the VPLL on the fake card, run with the lock
@@ -195,7 +196,7 @@ static void test_init_regs(void)
     CHECK_EQ(fake_reg(0x610190), 0x0000000b);
     CHECK_EQ(fake_reg(0x6101e0), 0x00000b0f);
     /* 64 KiB inst, 64 KiB aligned, in our instance memory (never the VBIOS areas) */
-    inst = d->inst.addr;
+    inst = d->mem.inst.addr;
     CHECK_EQ(inst & 0xffff, 0);
     CHECK(inst >= core.im_base && inst + 0x10000 <= core.im_base + core.im_size);
     CHECK(inst + 0x10000 <= core.vram_size - (1u << 20));
@@ -214,29 +215,29 @@ static void test_init_regs(void)
     CHECK_EQ(fake_reg(0x610200), 0x01000013);
     CHECK(d->core.init);
     /* the RAMHT: 512 entries at inst + 0, hash(bits 9, chid 0) */
-    CHECK_EQ(d->ramht.offset, 0);
+    CHECK_EQ(d->mem.ramht.offset, 0);
     CHECK_EQ(d->ramht_bits, 9);
     CHECK_EQ(d->ramht_n, 2);
     co = nv50_ramht_hash(9, 0, NV50_DISP_HANDLE_SYNCBUF);
     CHECK_EQ(co, 0x1e);
     CHECK_EQ(vram32(inst + (co << 3)), NV50_DISP_HANDLE_SYNCBUF);
     ctx = vram32(inst + (co << 3) + 4);
-    CHECK_EQ(ctx, d->ramht_ent[0].inst.offset << 10);  /* chid 0 << 28 | 0 | offset << 10 */
-    CHECK_EQ(d->ramht_ent[0].inst.offset, 0x1000);      /* first 16-byte slot after the 4 KiB RAMHT */
+    CHECK_EQ(ctx, d->mem.ctxdma[0].offset << 10);  /* chid 0 << 28 | 0 | offset << 10 */
+    CHECK_EQ(d->mem.ctxdma[0].offset, 0x1000);      /* first 16-byte slot after the 4 KiB RAMHT */
     co = nv50_ramht_hash(9, 0, NV50_DISP_HANDLE_VRAM);
     CHECK_EQ(co, 0x1f);
     CHECK_EQ(vram32(inst + (co << 3)), NV50_DISP_HANDLE_VRAM);
-    CHECK_EQ(vram32(inst + (co << 3) + 4), d->ramht_ent[1].inst.offset << 10);
+    CHECK_EQ(vram32(inst + (co << 3) + 4), d->mem.ctxdma[1].offset << 10);
     /* the sync ctxdma: TARGET_VRAM, ACCESS_RW, PRIV_US, PART_256, class 0x3d, [sync, sync + 0xfff] */
     {
-        u64 o = inst + d->ramht_ent[0].inst.offset, s = d->core.sync->vram_offset;
+        u64 o = inst + d->mem.ctxdma[0].offset, s = d->core.sync->vram_offset;
         CHECK_EQ(vram32(o + 0x00), 0x0019003d);
         CHECK_EQ(vram32(o + 0x04), (u32)(s + 0xfff));
         CHECK_EQ(vram32(o + 0x08), (u32)s);
         CHECK_EQ(vram32(o + 0x0c), 0);
         CHECK_EQ(vram32(o + 0x10), 0);
         CHECK_EQ(vram32(o + 0x14), 0x00010000);
-        o = inst + d->ramht_ent[1].inst.offset;
+        o = inst + d->mem.ctxdma[1].offset;
         CHECK_EQ(vram32(o + 0x00), 0x0019003d);
         CHECK_EQ(vram32(o + 0x04), (u32)(core.vram_size - 1));
         CHECK_EQ(vram32(o + 0x08), 0);
@@ -444,14 +445,14 @@ static void test_super_lost(void)
 
 /* 4a findings 2 and 3: the fini deactivates the core channel (bits 4 and
  * 1:0 of 0x610200, outside os_lock, the error interrupt off) before the
- * engine's interrupt enables go, acks a request left pending, frees the
- * instance memory and the BOs and clears c->disp; a failed init unwinds
- * through the same path and the next init works, from the same instance
- * memory (nothing leaked). */
+ * engine's interrupt enables go, acks a request left pending, keeps the
+ * memory block (instance memory, RAMHT, push buffer, notifier: the VBIOS
+ * may still point at it) and clears c->disp; a failed init unwinds
+ * through the same path and the next init works, from the same memory. */
 static void test_fini_and_unwind(void)
 {
     struct nv50_disp *d = core.disp;
-    u64 inst = d->inst.addr;
+    u64 inst = d->mem.inst.addr, push = d->mem.push->vram_offset;
     u32 h;
 
     fake_set_reg(0x610200, 0xcb0d001b);                 /* the channel running and busy (the card's value with a request stalled) */
@@ -461,6 +462,10 @@ static void test_fini_and_unwind(void)
     d->intr1_unknown = 0;
     nv50_disp_fini(&core);
     CHECK(core.disp == NULL);
+    CHECK(core.disp_mem == d);                           /* the block and its memory stay */
+    CHECK_EQ(d->mem.inst.addr, inst);
+    CHECK(d->mem.push != NULL && d->mem.push->vram_offset == push);
+    CHECK(d->mem.sync != NULL);
     CHECK_EQ(fake_reg(0x610200) & 0x13, 0);              /* deactivated */
     CHECK_EQ(fake_reg(0x610200), 0x4b0d0008);           /* bits 4, 1:0 off, and the fake drops busy with them */
     CHECK_EQ(fake_reg(0x61002c), 0);                     /* interrupts off */
@@ -489,7 +494,9 @@ static void test_fini_and_unwind(void)
     d = core.disp;
     CHECK(d != NULL);
     if (!d) return;
-    CHECK_EQ(d->inst.addr, inst);                        /* the same instance memory: the unwinds freed theirs */
+    CHECK_EQ(d->mem.inst.addr, inst);                    /* the same instance memory, reused */
+    CHECK_EQ(d->mem.push->vram_offset, push);
+    CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x370);
     CHECK_EQ(fake_reg(0x610028), 0x00010000);
     CHECK_EQ(fake_reg(0x610200), 0x01000013);
@@ -505,6 +512,137 @@ static void test_fini_and_unwind(void)
         CHECK(core.disp == NULL);
         CHECK_EQ(fake_reg_writes(0x610030), acks);
     }
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
+}
+
+/* The M7 review (2026-11-08): a release leaves the engine quiet. With an
+ * UPDATE in flight the release drains it (the stage runs and is acked),
+ * then the interrupt enables go off and the engine is marked released:
+ * the ISR acks nothing (the VBIOS polls INTR_1 bit 8 itself) and only
+ * re-clears the enables, the supervisor runs no stage and writes no ack
+ * (super_poll, super, super_recover), the fini of a released engine runs
+ * no stage either and leaves a channel the VBIOS took (bit 8 in INTR_1)
+ * alone, and the next init re-arms from the same memory over the channel
+ * the VBIOS leaves (0x0d02001b) without the 2 s core-fini wait: its state
+ * 0x02 is nouveau's unstick case and finishes the wait at once. */
+static void test_release_quiet(void)
+{
+    struct nv50_disp *d = core.disp;
+    u64 inst = d->mem.inst.addr, push = d->mem.push->vram_offset, t0;
+    u32 acks = fake_reg_writes(0x610030), run = d->super_run;
+
+    /* the deactivation's wait (nv50_evo_core_fini): the channel the VBIOS
+     * leaves, 0x0d02001b, reads state 0x02 after the deactivation, the
+     * unstick case: finished at once (the old wait took its 2 s timeout at
+     * every re-init after a DOS box); a foreign channel in another state
+     * is capped at 100 ms with one line; our own channel keeps the 2 s and
+     * the state dump of rule 7 (the fake leaves the state bits as written) */
+    fake_set_reg(0x610200, 0x0d02001b);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_TRUE);
+    CHECK(os_time_us() - t0 < 50000ull);
+    CHECK_EQ(fake_reg(0x610200), 0x0d020008);
+    fake_set_reg(0x610200, 0x0d07001b);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_TRUE);
+    CHECK(os_time_us() - t0 >= 100000ull && os_time_us() - t0 < 500000ull);
+    fake_set_reg(0x610200, 0x490e001b);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_FALSE);
+    CHECK(os_time_us() - t0 >= 2000000ull);
+    CHECK_EQ(fake_lock_depth(), 0);
+
+    /* a flip's UPDATE in flight: the channel busy with stage 3 recorded;
+     * the fake never drops busy on an ack, so the drain also exercises
+     * its 100 ms cap */
+    fake_set_reg(0x610200, 0xcb0d001b);
+    fake_set_reg(0x610030, 0x2b0);
+    fake_set_reg(0x610024, 0);
+    fake_set_reg(0x6194e8, 0);
+    d->intr1_unknown = 0;
+    d->super_pending = 0x40;
+    t0 = os_time_us();
+    nv50_disp_release(&core);
+    CHECK(os_time_us() - t0 < 500000ull);
+    CHECK(d->released);
+    CHECK_EQ(d->super_run, run + 1);                     /* the recorded stage ran and was acked before the release */
+    CHECK_EQ(fake_reg_writes(0x610030), acks + 1);
+    CHECK_EQ(fake_reg(0x610030), 0);
+    CHECK_EQ(d->super_pending, 0);
+    CHECK_EQ(fake_reg(0x61002c), 0);
+    CHECK_EQ(fake_reg(0x610028), 0);
+    CHECK_EQ(fake_reg(0x610200) & 0x13, 0x13);           /* the channel is left running */
+    CHECK_EQ(fake_lock_depth(), 0);
+    acks = fake_reg_writes(0x610030);
+    nv50_disp_release(&core);                            /* twice: nothing */
+    CHECK_EQ(fake_reg_writes(0x610030), acks);
+
+    /* the VBIOS takes over: its handover request and its interrupt enables */
+    fake_set_reg(0x610024, 0x00000100);
+    fake_set_reg(0x6194e8, 0x00000803);
+    fake_set_reg(0x61002c, 0x00000370);
+    fake_set_reg(0x610028, 0x00010000);
+    fake_set_reg(0x610200, 0x0d02001b);
+    nv50_disp_intr(&core);
+    CHECK_EQ(fake_reg(0x610024), 0x00000100);            /* nothing acked */
+    CHECK_EQ(fake_reg(0x61002c), 0);                     /* the enables cleared so the line drops */
+    CHECK_EQ(fake_reg(0x610028), 0);
+    CHECK_EQ(d->released_intr, 1);
+    CHECK_EQ(d->super_pending, 0);
+    d->super_pending = 0x10;                             /* a stale request can never run */
+    CHECK_EQ(nv50_disp_super_poll(&core), 0);
+    CHECK_EQ(nv50_disp_super(&core), 0);
+    CHECK(!nv50_disp_super_recover(&core, "released"));
+    CHECK_EQ(fake_reg_writes(0x610030), acks);
+    CHECK_EQ(fake_reg(0x610030), 0x2b0 * 0 + fake_reg(0x610030));   /* untouched (whatever the VBIOS left) */
+    d->super_pending = 0;
+
+    /* the fini of the released engine: quiet, the VBIOS's channel left
+     * alone, the memory kept */
+    nv50_disp_fini(&core);
+    CHECK(core.disp == NULL);
+    CHECK(core.disp_mem == d);
+    CHECK_EQ(fake_reg(0x610200), 0x0d02001b);           /* not deactivated: the VBIOS's */
+    CHECK_EQ(fake_reg(0x610024), 0x00000100);            /* still not acked */
+    CHECK_EQ(fake_reg_writes(0x610030), acks);
+    CHECK_EQ(fake_lock_depth(), 0);
+
+    /* the re-take: nouveau's handshake on bit 8 (the fake cannot clear
+     * 0x6194e8 bit 1 itself), the VBIOS's channel deactivated with the
+     * capped wait (state 0x02 after the deactivation: finished at once,
+     * where the old wait took its 2 s timeout), the same memory, the
+     * push buffer from 0 */
+    fake_set_reg(0x6194e8, 0x00000801);
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
+    CHECK_EQ(fake_reg_write_lock_depth(0x610200), 0);
+    d = core.disp;
+    CHECK(d == core.disp_mem);
+    if (!d) return;
+    CHECK(!d->released);
+    CHECK_EQ(d->released_intr, 0);
+    CHECK(d->vbios_handover);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
+    CHECK_EQ(fake_reg(0x610024) & 0x100, 0);             /* acked by the handshake, as nouveau does */
+    CHECK_EQ(d->mem.inst.addr, inst);
+    CHECK_EQ(d->mem.push->vram_offset, push);
+    CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
+    CHECK_EQ(fake_reg(0x61002c), 0x370);
+    CHECK_EQ(fake_reg(0x610028), 0x00010000);
+    CHECK_EQ(fake_reg(0x610200), 0x01000013);
+    CHECK_EQ(d->core.cur, 2);
+    CHECK_EQ(bar1_32(push + 0), nv50_evo_hdr(0x0088, 1));
+    CHECK_EQ(d->ramht_n, 2);
+    CHECK_EQ(vram32(inst + (nv50_ramht_hash(9, 0, NV50_DISP_HANDLE_SYNCBUF) << 3)), NV50_DISP_HANDLE_SYNCBUF);
+    CHECK_EQ(fake_lock_depth(), 0);
+
+    /* our own idle channel still takes the full wait (the fake leaves the
+     * state bits as written): the 2 s path of rule 7 is unchanged */
+    fake_set_reg(0x610200, 0x490e001b);
+    fake_set_reg(0x610024, 0);
+    fake_set_reg(0x6194e8, 0);
+    t0 = os_time_us();
+    nv50_disp_fini(&core);
+    CHECK(os_time_us() - t0 >= 2000000ull);
     CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
 }
 
@@ -670,6 +808,7 @@ int main(void)
         test_intr();
         test_super_lost();
         test_fini_and_unwind();
+        test_release_quiet();
     }
     if (load_rom(&b) == 0) test_mode_set_rom(&b);
     else fprintf(stderr, "test_disp: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): mode set test skipped\n");

@@ -402,7 +402,7 @@ u32 nv50_disp_super(struct nv50_core *c)
 
     if (!d) return 0;
     os_lock();
-    if (d->super_busy || !d->super_pending) {
+    if (d->super_busy || !d->super_pending || d->released) {
         os_unlock();
         return 0;
     }
@@ -457,7 +457,7 @@ nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why)
     u32 super, intr1, ctrl;
     nv_bool lost;
 
-    if (!d) return NV_FALSE;
+    if (!d || d->released) return NV_FALSE;
     os_lock();
     super = nv_rd32(c, NV50_PDISP_SUPERVISOR);
     intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
@@ -484,7 +484,7 @@ nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why)
 
 u32 nv50_disp_super_poll(struct nv50_core *c)
 {
-    if (!c->disp) return 0;
+    if (!c->disp || c->disp->released) return 0;
     if (!c->have_irq) nv50_intr(c);
     nv50_disp_log_isr(c);
     return nv50_disp_super(c);
@@ -578,6 +578,17 @@ void nv50_disp_intr(struct nv50_core *c)
     u32 intr0, intr1, unknown;
 
     if (!d) return;
+    if (d->released) {
+        /* Released for the VBIOS (M7): nothing of the engine's is ours to
+         * ack (it polls INTR_1 bit 8 for its own handover, and acking it
+         * from here is what wedged the latched-ack path). The VBIOS may
+         * have enabled interrupts for its INT 10h: ours go off again so
+         * the PMC line drops; counted, reported by the fini's log line. */
+        nv_wr32(c, NV50_PDISP_INTR_EN_1, 0x00000000);
+        nv_wr32(c, NV_PDISPLAY_INTR_EN_0, 0x00000000);
+        d->released_intr++;
+        return;
+    }
     intr0 = nv_rd32(c, NV_PDISPLAY_INTR_0);
     intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
 
@@ -732,7 +743,7 @@ static int init_regs(struct nv50_core *c)
 
     /* point at display engine memory area (hash table, objects) */
     NV_SRC("engine/disp/nv50.c:1592 nv50_disp_init");
-    nv_wr32(c, 0x610010, (u32)(d->inst.addr >> 8) | 9);
+    nv_wr32(c, 0x610010, (u32)(d->mem.inst.addr >> 8) | 9);
 
     /* enable supervisor interrupts, disable everything else */
     NV_SRC("engine/disp/nv50.c:1595-1596 nv50_disp_init");
@@ -762,9 +773,9 @@ static int init_body(struct nv50_core *c, const struct nv50_bios *bios)
     for (i = 0; i < NV50_DISP_PIORS; i++) { d->pior[i].type = NV50_IOR_PIOR; d->pior[i].id = i; d->pior[i].present = (d->pior_mask >> i) & 1; }
     os_info("disp: heads 2, DACs %x, SORs %x, PIORs %x (0x610184 = %08x)", d->dac_mask, d->sor_mask, d->pior_mask, caps);
 
-    if ((r = nv50_gpuobj_new(c, 0x10000, 0x10000, NV_FALSE, NULL, &d->inst)) != NV50_OK) return r;
-    /* nvkm_ramht_new(device, 0x1000, 0, disp->inst, ..): 512 entries, zeroed */
-    if ((r = nv50_gpuobj_new(c, 0x1000, 0, NV_TRUE, &d->inst, &d->ramht)) != NV50_OK) return r;
+    /* the instance block, RAMHT, push buffer and notifier: allocated on
+     * the first init, kept for the core's lifetime (disp.h nv50_disp_mem) */
+    if ((r = nv50_evo_mem_init(c)) != NV50_OK) return r;
     d->ramht_bits = 9;
     if (nv50_disp_hooks.fail_init == 1) { os_warn("disp: TEST HOOK: init fails after the instance memory"); return NV50_ERR_HW; }
 
@@ -815,25 +826,77 @@ int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
 
     if (!c->vram_ready || !c->instmem_ready) return NV50_ERR_HW;
     if (c->disp) return NV50_ERR_BUSY;
-    d = (struct nv50_disp *)os_malloc(sizeof *d);
-    if (!d) return NV50_ERR_NOMEM;
-    os_memset(d, 0, sizeof *d);
+    d = c->disp_mem;
+    if (!d) {
+        d = (struct nv50_disp *)os_malloc(sizeof *d);
+        if (!d) return NV50_ERR_NOMEM;
+        os_memset(d, 0, sizeof *d);
+        c->disp_mem = d;
+    }
+    /* the state after `mem` starts clean (released, the ISR's records, the
+     * channel bookkeeping); the memory block is reused (nv50_evo_mem_init) */
+    os_memset((u8 *)d + sizeof d->mem, 0, sizeof *d - sizeof d->mem);
     d->bios = bios;
     os_lock();
     c->disp = d;                /* the ISR dispatches to us from here on */
     os_unlock();
     r = init_body(c, bios);
     if (r != NV50_OK) {
-        os_err("disp: init FAILED (%d): undoing it (interrupts off, the channel deactivated if started, memory freed)", r);
+        os_err("disp: init FAILED (%d): undoing it (interrupts off, the channel deactivated if started)", r);
         nv50_disp_fini(c);
     }
     return r;
 }
 
+void nv50_disp_release(struct nv50_core *c)
+{
+    struct nv50_disp *d = c->disp;
+    u64 start;
+    u32 ctrl, ran = 0;
+
+    if (!d || d->released) return;
+    /* an UPDATE in flight (a flip's) finishes with its stages first: a
+     * stage left pending would otherwise be run on the VBIOS's state at
+     * the next poll, or stay behind as a request nobody acks */
+    start = os_time_us();
+    while ((ctrl = nv_rd32(c, 0x610200)) & NV50_DISP_CHAN_BUSY) {
+        if (nv50_disp_super_poll(c)) ran++;
+        if (os_time_us() - start > 100000ull) {
+            os_warn("disp: release: the core channel is still busy (%08x) after 100 ms (%u stage(s) run): left to the VBIOS",
+                    ctrl, ran);
+            break;
+        }
+        os_sleep_us(1000);
+    }
+    os_lock();
+    NV_SRC("engine/disp/nv50.c:1511-1512 nv50_disp_fini (ours: the enables, at the release)");
+    nv_wr32(c, NV50_PDISP_INTR_EN_1, 0x00000000);
+    nv_wr32(c, NV_PDISPLAY_INTR_EN_0, 0x00000000);
+    d->super_pending = 0;
+    d->released = NV_TRUE;
+    os_unlock();
+    os_info("disp: released to the VBIOS: interrupts off, nothing pending (%u stage(s) drained), 0x610200 %08x, "
+            "0x6194e8 %08x, INTR_1 %08x; the engine is not touched until the next init", ran, ctrl,
+            nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), nv_rd32(c, NV_PDISPLAY_INTR_1));
+}
+
+void nv50_disp_mem_free(struct nv50_core *c)
+{
+    struct nv50_disp *d = c->disp_mem;
+    if (!d) return;
+    if (c->disp) {
+        os_warn("disp: memory freed with the engine up: finishing it first");
+        nv50_disp_fini(c);
+    }
+    nv50_evo_mem_free(c);
+    c->disp_mem = NULL;
+    os_free(d);
+}
+
 void nv50_disp_fini(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
-    u32 i, ctrl;
+    u32 ctrl;
     if (!d) return;
 
     /* nvkm_disp_chan_fini first: the channel we started (or got as far as
@@ -843,16 +906,19 @@ void nv50_disp_fini(struct nv50_core *c)
      * lost, must not outlive the engine: rnndb, lockup). One the VBIOS
      * left idle is not touched. */
     ctrl = nv_rd32(c, 0x610200);
-    if ((nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002) || (d->intr1_unknown & 0x00000100))
+    if ((nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002) || (d->intr1_unknown & 0x00000100) ||
+        (d->released && (nv_rd32(c, NV_PDISPLAY_INTR_1) & 0x00000100)))
         /* the VBIOS took the core channel for a mode set of its own (a
          * full-screen DOS box: INTR_1 bit 8, 0x6194e8 bit 1, VM trace
          * 2026-11-08): it is not ours to deactivate any more; trying timed
-         * out for 2 s on its state 0x0d070008 */
+         * out for 2 s on its state 0x0d070008. A released engine's ISR
+         * acks nothing, so bit 8 is still in INTR_1 (the init's handshake
+         * reads it there, as nouveau does). */
         os_info("disp: fini: the VBIOS has taken the core channel (0x6194e8 = %08x, 0x610200 = %08x): left to it",
                 nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), ctrl);
     else if (d->keep_channel && d->core.push_ctrl && (ctrl & 0x00000013))
-        os_warn("disp: fini: the core channel is LEFT RUNNING (keep) over memory we release: the picture stays, the next init deactivates it first");
-    else if (d->core.push_ctrl && (ctrl & 0x00000013)) nv50_evo_core_fini(c);
+        os_warn("disp: fini: the core channel is LEFT RUNNING (keep): the picture stays, the next init deactivates it first");
+    else if (d->core.push_ctrl && (ctrl & 0x00000013)) nv50_evo_core_fini(c, NV_FALSE);
     else if (d->core.push_ctrl) os_info("disp: core channel already inactive (0x610200 = %08x)", ctrl);
 
     /* nvkm_disp_fini -> nv50_disp_fini: "disable all interrupts". nouveau
@@ -862,25 +928,30 @@ void nv50_disp_fini(struct nv50_core *c)
     NV_SRC("engine/disp/nv50.c:1511-1512 nv50_disp_fini (ours: the enables, 0x61002c/0x610028)");
     nv_wr32(c, NV50_PDISP_INTR_EN_1, 0x00000000);
     nv_wr32(c, NV_PDISPLAY_INTR_EN_0, 0x00000000);
-    nv_wr32(c, NV_PDISPLAY_INTR_1, 0x00000000);
-    nv_wr32(c, NV_PDISPLAY_INTR_0, 0x00000000);
-    /* status bits raised since the drain (the deactivation itself may
-     * raise one): the line will not deliver them any more, collect them */
-    nv50_disp_intr(c);
+    if (!d->released) {
+        /* status bits raised since the drain (the deactivation itself may
+         * raise one): the line will not deliver them any more, collect
+         * them. Not for a released engine: its state is the VBIOS's, no
+         * stage of ours may run on it and nothing of its is acked (the
+         * latched-ack wedge, STATUS.md 2026-11-08). */
+        nv_wr32(c, NV_PDISPLAY_INTR_1, 0x00000000);
+        nv_wr32(c, NV_PDISPLAY_INTR_0, 0x00000000);
+        nv50_disp_intr(c);
+    }
     os_unlock();
-    nv50_disp_log_isr(c);
-    if (!nv50_disp_super(c) && nv50_disp_super_recover(c, "fini, interrupts off"))
-        os_err("disp: fini: a supervisor request was raised by the deactivation");
+    if (!d->released) {
+        nv50_disp_log_isr(c);
+        if (!nv50_disp_super(c) && nv50_disp_super_recover(c, "fini, interrupts off"))
+            os_err("disp: fini: a supervisor request was raised by the deactivation");
+    }
 
-    for (i = 0; i < d->ramht_n; i++) nv50_gpuobj_del(c, &d->ramht_ent[i].inst);
-    nv50_gpuobj_del(c, &d->ramht);
-    nv50_gpuobj_del(c, &d->inst);
-    if (d->core.push) nv50_bo_free(c, d->core.push->handle, 0, 0);
-    if (d->core.sync) nv50_bo_free(c, d->core.sync->handle, 0, 0);
-    os_info("disp: fini: 0x610200 = %08x, head 0 raster %08x/%08x (assembly/armed), %u supervisor stage(s) run, %u forced ack(s), %u error(s)",
-            nv_rd32(c, 0x610200), nv_rd32(c, 0x610af8), nv_rd32(c, 0x610afc), d->super_run, d->super_forced, d->errors);
+    /* the memory stays (disp.h nv50_disp_mem): the VBIOS may still use it */
+    d->core.init = NV_FALSE;
+    d->init_done = NV_FALSE;
+    os_info("disp: fini%s: 0x610200 = %08x, head 0 raster %08x/%08x (assembly/armed), %u supervisor stage(s) run, %u forced ack(s), %u error(s), %u interrupt(s) while released",
+            d->released ? " (released engine)" : "", nv_rd32(c, 0x610200), nv_rd32(c, 0x610af8), nv_rd32(c, 0x610afc),
+            d->super_run, d->super_forced, d->errors, d->released_intr);
     os_lock();
     c->disp = NULL;
     os_unlock();
-    os_free(d);
 }

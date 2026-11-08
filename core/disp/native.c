@@ -12,16 +12,21 @@
  *    clear and the display driver keeps its VBE path.
  *  - The mode table is fixed (the desktop sizes the 2D and D3D code run
  *    today at 8/16/32 bpp); the engine scales each onto the output timing
- *    (M6). The framebuffer is VRAM 0 with a 256-byte-multiple pitch: the
- *    scanout window every client already uses (GET_INFO fb_gpu, BAR1
- *    offset 0), so nothing in nv50.drv or nv50hal.dll moves.
+ *    (M6). The framebuffer starts at VRAM NV50_NATIVE_FB_OFFSET (1 MiB,
+ *    above the VBIOS's head: rule 6, disp.h) inside the scanout window
+ *    (BAR1 offset 0 / GET_INFO fb_gpu) with a 256-byte-multiple pitch;
+ *    nv50.drv and nv50hal.dll take the base from GET_INFO fb_offset /
+ *    mode_set_out.fb_offset (0 again on the VBE path).
  *  - MODE_SET initialises the engine on first use (nv50_disp_init: the
  *    VBIOS handover) and after a release. The VBIOS has initialised the
  *    display long before (POST, its VBE mode): the core never POSTs (a
  *    native set after a bare POST completes but the sink stays dark,
  *    STATUS.md 2026-11-08).
- *  - MODE_RELEASE parks the engine for the VBIOS (a DOS box, Disable);
- *    the policy is a parameter until the card settles it (api.h).
+ *  - MODE_RELEASE parks the engine for the VBIOS (a DOS box, Disable):
+ *    with every policy its interrupts go off and it is marked released
+ *    (nv50_disp_release: the ISR acks nothing, no stage runs), then the
+ *    policy decides about the channel and the handover registers
+ *    (api.h). The next MODE_SET finishes the stale state and re-inits.
  *  - SCANOUT_BASE is HEAD_SET_OFFSET + UPDATE, SCANOUT_STATUS reads the
  *    head's raster (the sink's timing) and names the desktop's rows in
  *    it, PALETTE_SET writes the other half of a double-buffered LUT and
@@ -310,34 +315,38 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     os_free(tab);
 
     os_memset(&fb, 0, sizeof fb);
-    fb.vram_offset = 0;                 /* the scanout window: VRAM 0 = BAR1 0 = GET_INFO fb_gpu */
+    fb.vram_offset = NV50_NATIVE_FB_OFFSET;     /* above the VBIOS's head, inside the scanout window (disp.h) */
     fb.width = m.width;
     fb.height = m.height;
     fb.pitch = m.pitch;
     fb.bpp = m.bpp;
     size = (u64)fb.pitch * fb.height;
-    if (!c->bar1_ident || size > c->bar1_ident) {
-        os_err("native: %ux%ux%u (pitch %u, %llu KiB) does not fit the scanout window (%llu KiB)", m.width, m.height, m.bpp,
-               m.pitch, (unsigned long long)(size >> 10), (unsigned long long)(c->bar1_ident >> 10));
+    if (!c->bar1_ident || fb.vram_offset + size > c->bar1_ident) {
+        os_err("native: %ux%ux%u (pitch %u, %llu KiB at VRAM %llx) does not fit the scanout window (%llu KiB)", m.width,
+               m.height, m.bpp, m.pitch, (unsigned long long)(size >> 10), (unsigned long long)fb.vram_offset,
+               (unsigned long long)(c->bar1_ident >> 10));
         return NV50_ERR_NOMEM;
     }
-    os_info("native: mode set %u: %ux%ux%u pitch %u, scale %u, onto dcb %u %ux%u (%s); engine %s, state %s", in->id,
-            m.width, m.height, m.bpp, m.pitch, in->scale, n->outp, n->timing.hdisplay, n->timing.vdisplay, n->sink,
-            c->disp ? "up" : "down", state_name(n->state));
+    os_info("native: mode set %u: %ux%ux%u pitch %u at VRAM %llx, scale %u, onto dcb %u %ux%u (%s); engine %s, state %s",
+            in->id, m.width, m.height, m.bpp, m.pitch, (unsigned long long)fb.vram_offset, in->scale, n->outp,
+            n->timing.hdisplay, n->timing.vdisplay, n->sink, c->disp ? (c->disp->released ? "released" : "up") : "down",
+            state_name(n->state));
 
-    /* Released with the channel left running (policy LEAVE): the VBIOS has
-     * since taken the core channel for its own INT 10h mode set (0x6194e8
-     * bit 1, or INTR_1 bit 8 recorded), so our engine state is stale:
-     * finish it (nv50_disp_fini leaves a VBIOS-held channel alone) and
-     * come up again with the handshake (STATUS.md 2026-11-08). */
-    if (c->disp && ((nv_rd32(c, NV50_DISP_VBIOS_HANDOVER) & 0x00000002) || (c->disp->intr1_unknown & 0x00000100))) {
-        os_info("native: the VBIOS took EVO since our last mode (0x6194e8 = %08x): engine re-init",
-                nv_rd32(c, NV50_DISP_VBIOS_HANDOVER));
+    /* Released (any policy; LEAVE keeps the channel running) or, unexpected,
+     * the VBIOS took the core channel for its own INT 10h mode set
+     * (0x6194e8 bit 1, INTR_1 bit 8) while we thought it ours: our engine
+     * state is stale. Finish it quietly (nv50_disp_fini leaves a
+     * VBIOS-held channel alone, runs no stage of a released engine) and
+     * come up again, with the handshake when the VBIOS asks for it
+     * (STATUS.md 2026-11-08). */
+    if (c->disp && (c->disp->released || (nv_rd32(c, NV50_DISP_VBIOS_HANDOVER) & 0x00000002) ||
+                    (c->disp->intr1_unknown & 0x00000100))) {
+        os_info("native: re-take after a release (0x6194e8 %08x, INTR_1 %08x, 0x610200 %08x): engine re-init",
+                nv_rd32(c, NV50_DISP_VBIOS_HANDOVER), nv_rd32(c, NV_PDISPLAY_INTR_1), nv_rd32(c, 0x610200));
         lut_free(c, n);
         nv50_disp_fini(c);
     }
     if (!c->disp) {
-        log_release_state(c, "before the engine init");
         r = nv50_disp_init(c, n->bios_ok ? &n->bios : NULL);
         n->inits++;
         if (r != NV50_OK) {
@@ -367,9 +376,9 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     n->cur = m;
     n->scale = in->scale;
     n->fb = fb;
-    n->scan_base = 0;
+    n->scan_base = (u32)fb.vram_offset;
     nv50_disp_view_calc(fb.width, fb.height, n->timing.hdisplay, n->timing.vdisplay, in->scale, &n->view);
-    c->fb_offset = 0;
+    c->fb_offset = (u32)fb.vram_offset;         /* GET_INFO: every client reads the base from here */
     c->fb_pitch = fb.pitch;
     c->fb_width = fb.width;
     c->fb_height = fb.height;
@@ -377,7 +386,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     n->state = NV50_DISPS_UP;
     n->sets++;
 
-    out->fb_offset = 0;
+    out->fb_offset = (u32)fb.vram_offset;
     out->fb_pitch = fb.pitch;
     out->width = m.width;
     out->height = m.height;
@@ -387,9 +396,9 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     out->out_height = n->timing.vdisplay;
     out->view_width = n->view.ow;
     out->view_height = n->view.oh;
-    os_info("native: mode %ux%ux%u up (set %u): picture %ux%u on %ux%u, %u supervisor stage(s) so far, %u forced ack(s), %u error(s)",
-            m.width, m.height, m.bpp, n->sets, n->view.ow, n->view.oh, n->timing.hdisplay, n->timing.vdisplay,
-            c->disp->super_run, c->disp->super_forced, c->disp->errors);
+    os_info("native: mode %ux%ux%u up (set %u): framebuffer at VRAM %x pitch %u, picture %ux%u on %ux%u, %u supervisor stage(s) so far, %u forced ack(s), %u error(s)",
+            m.width, m.height, m.bpp, n->sets, c->fb_offset, fb.pitch, n->view.ow, n->view.oh, n->timing.hdisplay,
+            n->timing.vdisplay, c->disp->super_run, c->disp->super_forced, c->disp->errors);
     return NV50_OK;
 }
 
@@ -403,8 +412,11 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     if (policy > NV50_PARK_FINI) return NV50_ERR_INVAL;
     os_info("native: release (reason %u, policy %s): state %s, engine %s, mode %s", reason,
             policy == NV50_PARK_FULL ? "full" : policy == NV50_PARK_LEAVE ? "leave" : "fini",
-            n ? state_name(n->state) : "not probed", c->disp ? "up" : "down",
+            n ? state_name(n->state) : "not probed", c->disp ? (c->disp->released ? "released" : "up") : "down",
             n && n->cur.id != ~0u ? "up" : "none");
+    /* the VBIOS's VBE modes scan out from VRAM 0: GET_INFO's base follows
+     * the display driver's fallback; the next native set moves it again */
+    c->fb_offset = 0;
     if (!c->disp) {
         if (n && n->state == NV50_DISPS_UP) n->state = NV50_DISPS_RELEASED;
         return NV50_OK;
@@ -412,6 +424,11 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     log_release_state(c, "before the release");
     handover = c->disp->vbios_handover;
     v610010 = c->disp->vbios_610010;
+    /* every policy: interrupts off, nothing pending, the engine marked
+     * released (the ISR acks nothing, the supervisor runs nothing from
+     * here on: the VBIOS's INT 10h takes the channel itself and polls
+     * INTR_1 bit 8 for its own handover, STATUS.md 2026-11-08) */
+    nv50_disp_release(c);
     if (policy != NV50_PARK_LEAVE) {
         if (n) lut_free(c, n);
         nv50_disp_fini(c);              /* the channel deactivated: the picture goes (STATUS.md 2026-11-08) */
@@ -444,7 +461,9 @@ int nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset)
     struct nv50_native *n = c->native;
     int r;
     if (!nv50_native_up(c)) return NV50_ERR_HW;
-    if ((vram_offset & 0xff) || vram_offset >= c->bar1_ident) return NV50_ERR_INVAL;
+    /* inside the window and never below the framebuffer's base (the
+     * VBIOS's VRAM, rule 6): a flip chain's buffers are fb_offset + k * frame */
+    if ((vram_offset & 0xff) || vram_offset < c->fb_offset || vram_offset >= c->bar1_ident) return NV50_ERR_INVAL;
     r = nv50_disp_set_offset(c, n->head, vram_offset);
     if (r == NV50_OK) n->scan_base = vram_offset;
     else os_err("native: scanout base %x: push failed (%d)", vram_offset, r);

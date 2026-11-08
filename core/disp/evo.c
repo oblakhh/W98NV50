@@ -199,11 +199,14 @@ static nv_bool ramht_slot_used(const struct nv50_disp *d, u32 co)
 /* nv50_disp_dmac_bind -> nvkm_ramht_insert(ramht, object, chid, -10,
  * handle, chid << 28 | chid) for the core (chid 0): the object is bound
  * into disp->inst (nvkm_object_bind(.., 16, ..): head allocation, 16-byte
- * aligned), then context |= inst offset << 10. */
+ * aligned), then context |= inst offset << 10. The dmaobj's instance
+ * memory (mem.ctxdma[i]) is allocated on the first init and rewritten on
+ * every one (the memory outlives the engine, disp.h). */
 static int ramht_add(struct nv50_core *c, u32 handle, u64 start, u64 limit)
 {
     struct nv50_disp *d = c->disp;
     struct nv50_disp_ramht_ent *e;
+    struct nv50_gpuobj *o;
     const u32 chid = 0;
     u32 co, ho, context;
     int r;
@@ -215,20 +218,61 @@ static int ramht_add(struct nv50_core *c, u32 handle, u64 start, u64 limit)
         if (co == ho) return NV50_ERR_NOMEM;
     }
     e = &d->ramht_ent[d->ramht_n];
-    os_memset(e, 0, sizeof *e);
+    o = &d->mem.ctxdma[d->ramht_n];
     e->co = co;
     e->handle = handle;
-    if ((r = nv50_gpuobj_new(c, 24, 16, NV_FALSE, &d->inst, &e->inst)) != NV50_OK) return r;
-    nv50_evo_dmaobj_vram(c, &e->inst, start, limit);
+    if (!o->size && (r = nv50_gpuobj_new(c, 24, 16, NV_FALSE, &d->mem.inst, o)) != NV50_OK) return r;
+    nv50_evo_dmaobj_vram(c, o, start, limit);
     d->ramht_n++;
-    context = (chid << 28) | chid | (e->inst.offset << 10);
+    context = (chid << 28) | chid | (o->offset << 10);
     NV_SRC("core/ramht.c:93-94 nvkm_ramht_update (disp, addr -10)");
-    nv50_wo32(c, &d->ramht, (co << 3) + 0, handle);
-    nv50_wo32(c, &d->ramht, (co << 3) + 4, context);
+    nv50_wo32(c, &d->mem.ramht, (co << 3) + 0, handle);
+    nv50_wo32(c, &d->mem.ramht, (co << 3) + 4, context);
     nv50_instmem_done(c);
     os_dbg("disp: ramht[%03x] = %08x %08x (ctxdma at inst+%04x: %llx..%llx)", co, handle, context,
-           e->inst.offset, (unsigned long long)start, (unsigned long long)limit);
+           o->offset, (unsigned long long)start, (unsigned long long)limit);
     return NV50_OK;
+}
+
+/* ---------------------------------------------------------------- the memory block */
+
+int nv50_evo_mem_init(struct nv50_core *c)
+{
+    struct nv50_disp_mem *m = &c->disp->mem;
+    u32 i;
+    int r;
+
+    if (!m->inst.size && (r = nv50_gpuobj_new(c, 0x10000, 0x10000, NV_FALSE, NULL, &m->inst)) != NV50_OK) return r;
+    /* nvkm_ramht_new(device, 0x1000, 0, disp->inst, ..): 512 entries, zeroed */
+    if (!m->ramht.size && (r = nv50_gpuobj_new(c, 0x1000, 0, NV_TRUE, &m->inst, &m->ramht)) != NV50_OK) return r;
+    if (!m->push) m->push = nv50_bo_new_kernel(c, NV50_EVO_PUSH_SIZE, NV50_BO_FLAG_ZERO);
+    if (!m->sync) m->sync = nv50_bo_new_kernel(c, 0x1000, NV50_BO_FLAG_ZERO);
+    if (!m->push || !m->sync || !m->push->cpu || !m->sync->cpu) {
+        os_err("disp: cannot allocate the push buffer and notifier (CPU-mapped VRAM)");
+        return NV50_ERR_NOMEM;
+    }
+    /* a re-init: whatever the VBIOS did with the memory while it had the
+     * engine (it ran its mode set over our channel, 0x610010 ours), the
+     * hash table, the push buffer and the notifier start empty */
+    for (i = 0; i < 0x1000; i += 4) nv50_wo32(c, &m->ramht, i, 0);
+    nv50_instmem_done(c);
+    os_memset(m->push->cpu, 0, NV50_EVO_PUSH_SIZE);
+    os_memset(m->sync->cpu, 0, 0x1000);
+    os_wmb();
+    return NV50_OK;
+}
+
+void nv50_evo_mem_free(struct nv50_core *c)
+{
+    struct nv50_disp *d = c->disp_mem;
+    u32 i;
+    if (!d) return;
+    for (i = 0; i < NV50_DISP_RAMHT_OBJ; i++) if (d->mem.ctxdma[i].size) nv50_gpuobj_del(c, &d->mem.ctxdma[i]);
+    if (d->mem.ramht.size) nv50_gpuobj_del(c, &d->mem.ramht);
+    if (d->mem.inst.size) nv50_gpuobj_del(c, &d->mem.inst);
+    if (d->mem.push) nv50_bo_free(c, d->mem.push->handle, 0, 0);
+    if (d->mem.sync) nv50_bo_free(c, d->mem.sync->handle, 0, 0);
+    os_memset(&d->mem, 0, sizeof d->mem);
 }
 
 /* ---------------------------------------------------------------- core channel init */
@@ -272,23 +316,48 @@ static void core_drain(struct nv50_core *c, const char *why)
         os_info("disp: %s: drained an UPDATE in flight: %u stage(s) run, 0x610200 = %08x", why, ran, ctrl);
 }
 
-void nv50_evo_core_fini(struct nv50_core *c)
+/* The deactivation's state wait, nouveau's "!(0x610200 & 0x001e0000)"
+ * plus the state its core_init then unsticks: (ctrl & 0x009f0000) ==
+ * 0x00020000 is finished too. On the card our own idle channel passes in
+ * 32 ms (0x49000008), a channel with a supervisor request stalled never
+ * does (0xcb0d0008), and the channel the VBIOS leaves after the handover
+ * reads 0x0d02001b, after the deactivation 0x0d020008: state 0x02, the
+ * unstick case, and the bits never clear, so the old wait cost the 2 s
+ * timeout at every re-init after a DOS box (STATUS.md 2026-11-08). */
+static int core_fini_wait(struct nv50_core *c, u32 ms, u32 *ctrl)
+{
+    u64 start = os_time_us();
+    for (;;) {
+        *ctrl = nv_rd32(c, NV50_PDISP_CHAN_CTRL(0));
+        if (!(*ctrl & 0x001e0000) || (*ctrl & 0x009f0000) == 0x00020000) return 0;
+        if (os_time_us() - start > (u64)ms * 1000ull) return -1;
+        os_sleep_us(100);
+    }
+}
+
+void nv50_evo_core_fini(struct nv50_core *c, nv_bool foreign)
 {
     struct nv50_evo_core *k = &c->disp->core;
     u32 ctrl;
 
-    core_drain(c, "core fini");
+    core_drain(c, foreign ? "pre-init core fini" : "core fini");
     NV_SRC("engine/disp/nv50.c:949-950 nv50_disp_core_fini deactivate");
     nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000010, 0x00000000);
     nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000003, 0x00000000);
     NV_SRC("engine/disp/nv50.c:951-957 nv50_disp_core_fini wait");
-    if (nv50_wait_eq(c, NV50_PDISP_CHAN_CTRL(0), 0x001e0000, 0, 2000)) {
-        /* nouveau's nvkm_error, after which it proceeds; on this card
-         * 0x490e0008 stays (bits 17-19 set) and the next init succeeds
-         * (STATUS.md 2026-11-08). Rule 7: the whole state, then on. */
-        os_err("disp: core fini: %08x (state bits 0x001e0000 still set after 2 s; proceeding as nouveau does)",
-               nv_rd32(c, NV50_PDISP_CHAN_CTRL(0)));
-        nv50_disp_log_state(c, "core fini");
+    if (core_fini_wait(c, foreign ? 100 : 2000, &ctrl)) {
+        if (foreign) {
+            /* not ours to diagnose: the VBIOS's channel in a state we do
+             * not know; the init's own busy wait says whether it matters */
+            os_warn("disp: pre-init core fini: the VBIOS's channel reads %08x after 100 ms (state bits 0x001e0000 set); proceeding",
+                    ctrl);
+        } else {
+            /* nouveau's nvkm_error, after which it proceeds; on this card
+             * 0x490e0008 stays (bits 17-19 set) and the next init succeeds
+             * (STATUS.md 2026-11-08). Rule 7: the whole state, then on. */
+            os_err("disp: core fini: %08x (state bits 0x001e0000 still set after 2 s; proceeding as nouveau does)", ctrl);
+            nv50_disp_log_state(c, "core fini");
+        }
     }
     NV_SRC("engine/disp/nv50.c:959 nv50_disp_core_fini suspend_put");
     k->suspend_put = nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_PUT);
@@ -307,19 +376,15 @@ int nv50_evo_core_init(struct nv50_core *c)
     u32 ctrl;
     int r;
 
-    k->push = nv50_bo_new_kernel(c, NV50_EVO_PUSH_SIZE, NV50_BO_FLAG_ZERO);
-    k->sync = nv50_bo_new_kernel(c, 0x1000, NV50_BO_FLAG_ZERO);
-    if (!k->push || !k->sync || !k->push->cpu || !k->sync->cpu) {
-        os_err("disp: cannot allocate the push buffer and notifier (CPU-mapped VRAM)");
-        return NV50_ERR_NOMEM;
-    }
+    k->push = d->mem.push;              /* nv50_evo_mem_init: allocated once, cleared for this init */
+    k->sync = d->mem.sync;
     /* nv50_disp_dmac_push: NVKM_MEM_TARGET_VRAM -> 1, | addr >> 8 */
     k->push_ctrl = 0x00000001u | (u32)(k->push->vram_offset >> 8);
     k->cur = k->put = k->bgn = 0;
     k->suspend_put = 0;
     os_info("disp: core channel: push buffer VRAM %llx (0x610204 = %08x), notifier VRAM %llx, inst %llx",
             (unsigned long long)k->push->vram_offset, k->push_ctrl, (unsigned long long)k->sync->vram_offset,
-            (unsigned long long)d->inst.addr);
+            (unsigned long long)d->mem.inst.addr);
 
     /* nvkm_disp_chan_init: intr(true), then init */
     NV_SRC("engine/disp/nv50.c:593 nv50_disp_chan_intr");
@@ -330,14 +395,15 @@ int nv50_evo_core_init(struct nv50_core *c)
             nv_rd32(c, NV50_PDISP_CHAN_PUSH(0)), nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_PUT),
             nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_GET));
     /* Ours: a channel left running by a previous owner (a run of this code
-     * that never reached nv50_disp_fini; the VBIOS leaves it inactive,
-     * 0x48000008 on this card, and so does our fini now) is deactivated
-     * first, as nv50_disp_core_fini does at suspend. Rewriting the push
-     * address under a live channel gave PUSHBUFFER_ERR 02 on the first
-     * method after the re-init (2026-11-08). Its PUT is not ours to
-     * resume from: this push buffer is new and starts at 0. */
+     * that never reached nv50_disp_fini; the VBIOS after a DOS box's mode
+     * set, 0x0d02001b after the handover; after a VBE set it leaves it
+     * inactive, 0x48000008) is deactivated first, as nv50_disp_core_fini
+     * does at suspend, with the wait capped (core_fini_wait). Rewriting
+     * the push address under a live channel gave PUSHBUFFER_ERR 02 on the
+     * first method after the re-init (2026-11-08). Its PUT is not ours to
+     * resume from: this push buffer starts at 0 again. */
     if (ctrl & 0x00000013) {
-        nv50_evo_core_fini(c);
+        nv50_evo_core_fini(c, NV_TRUE);
         k->suspend_put = 0;
         nv_mask(c, NV_PDISPLAY_INTR_EN_0, 0x00010001u << 0, 0x00010000u << 0);
         ctrl = nv_rd32(c, NV50_PDISP_CHAN_CTRL(0));
