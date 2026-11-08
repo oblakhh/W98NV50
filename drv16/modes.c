@@ -235,6 +235,9 @@ void native_release( WORD reason )
     e = nvvxd_call( NV50_IOCTL_MODE_RELEASE, &in, NULL );
     dbg_printf( "native_release: MODE_RELEASE -> %lu\n", e );
     native_releases++;
+    /* Not here: an INT 10h (mode 3) through DPMI from SwitchToBgnd
+     * deadlocked Windows when the switch came from a DOS VM being
+     * terminated after a fault (2026-11-08, the call never returned). */
 }
 #pragma code_seg( _INIT )
 
