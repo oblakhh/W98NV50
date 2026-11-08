@@ -1437,6 +1437,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     2004), 0x610c38 (11 vs 9), 0x616110 bit 7, 0x616310 bit 1, 0x616404,
     0x616470 — candidates for nouveau's HDMI/audio enable or its other
     channels; to settle when the DAC (M5) and HDMI are done.
+- 2026-11-08, **modesetting M7 in the VM: native desktop works, the
+  full-screen DOS box does not.** Boot: MODE_LIST probes the EDID, the
+  first MODE_SET runs the VBIOS handover (3 us), core channel up, three
+  supervisor stages; 1024x768x32 shown 1440x1080 pillarboxed on 1080p
+  (columns 240-1679). d3d8test 195/0, d3dtest 0, ddtest 0 failures (after
+  the 827d LUT ctxdma fix and ddtest's time-based GetScanLine sampling);
+  mode sets 640x480x8/16/32 and back. Full-screen DOS box: the VBIOS
+  raised its handover request (INTR_1 bit 8, 0x6194e8 = 0x803) BEFORE our
+  release in SwitchToBgnd, left head 0 at the 800x525 VGA timing, no
+  picture; core fini timed out (0x0d070008); the return's native set
+  failed (5), the VBE fallback's 4F02 failed (014f), desktop dark; the DOS
+  box crashed ("illegal operation"). Next: answer the VBIOS's bit-8
+  request promptly (tick/ISR: deactivate, 0x6194e8 bit 0) and init over a
+  channel left busy. Until fixed, avoid full-screen DOS boxes with the
+  native path (SYSTEM.INI [display] NativeDisplay=0 for VBE).
 - 2026-11-08, **the VBIOS's EVO state under a VBE desktop** (QEMU `xp` on
   BAR0 in the running VM; Windows at VBE mode 0118, 1024x768x32, the
   capture card driven by the VBIOS after reading the dongle's EDID):
