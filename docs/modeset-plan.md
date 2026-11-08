@@ -105,7 +105,11 @@ by opcode. Step 0 because it ends the card-state trap (SETUP.md
 of that date). The dry-run trace matches nvbios for every script; the
 acceptance run on the card (bios-trace on the real PROM first, then `post`
 on a card nothing has POSTed since the host booted, then `make hw-test`)
-is still to do. Note from the port: the ROM's non-VPLL PLL limits make
+was done on the card the same day: bios-trace on the PROM matches, `post
+--force` runs the whole POST cleanly (432 opcodes), and the post-VM failure
+it was meant to cure turned out to be BAR1/BAR3 left in VM mode, now reset
+at core open; `make hw-test` passes after a VM session. *M0 done.* Note
+from the port: the ROM's non-VPLL PLL limits make
 nouveau's calculator fail, so the POST's RAM_RESTRICT_PLL opcodes (MPLL,
 core, shader, vdec) only warn in nouveau and here; the PFB register groups
 (RAM_RESTRICT_ZM_REG_GROUP) do execute, which is the remaining

@@ -149,15 +149,11 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ### Tests not run or only partly
 
-- **`make hw-test` with the clip-distance programs** (Linux side, card on
-  vfio-pci, VM off): the user clip planes were checked in the simulator
-  and on the card under Windows, not by the Linux GPU tests.
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
 - **Phase 6 leftovers** (gate passed 2026-11-07; d3d8test 195/0, fog and
-  clip epilogues in, STATUS.md): the confirming `make hw-test` of the
-  10_epilogue fixtures with the runner fix (65b00dc) on a fresh card;
+  clip epilogues in, confirmed by `make hw-test` 2026-11-08, STATUS.md):
   UT2003 demo on hardware vertex shaders (owner); point size from a
   vertex shader (MaxPointSize 1); the shader token arena (2 MB, 1024
   entries) and program cache (160) under games that create hundreds of

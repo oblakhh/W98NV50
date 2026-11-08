@@ -206,6 +206,11 @@ static void card_chain(const char *what, const struct scene *sc, const struct pr
     for (k = 0; k < lk.result_map_words; k++)
         lk.result_map[k] = (u32)map[4 * k] | (u32)map[4 * k + 1] << 8 | (u32)map[4 * k + 2] << 16 | (u32)map[4 * k + 3] << 24;
     lk.semantic_ptsz = 0;
+    /* the point sits at a fixed HPOS while its clip distances come from the
+     * random scene: the card would clip it by them (35 of 1103 chains drew
+     * nothing, hw-test 2026-11-08). This test is about the colour through
+     * the linkage; the clip distances keep their map entries, unused. */
+    lk.clip_enable = 0;
     sh_nv50_build_user_cb(&vp, (const float (*)[4])VSC, FFVS_CONST_COUNT, ucb, 4096);
     sh_nv50_build_user_cb(&fp, (const float (*)[4])PSC, FFPS_CONST_COUNT, fcb, 4096);
     memset(&v, 0, sizeof v);

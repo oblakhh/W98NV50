@@ -71,6 +71,25 @@ int nv50_core_open(struct nv50_core *c)
     if (os_bar_map(OS_BAR1_FB, 0, &c->bar1)) { os_err("BAR1 map failed"); return NV50_ERR_HW; }
     if (os_bar_map(OS_BAR3_RAMIN, 0, &c->bar3)) { os_warn("BAR3 map failed; instance memory will go through the PRAMIN window"); }
 
+    /* BAR1/BAR3 left in VM mode by a previous owner: back to linear, as
+     * nvkm_bar_fini leaves them (bar_fini below). Nothing of ours owns them
+     * at open. A VM session's VxD leaves 0x1708 = 0x80000422 and 0x170c =
+     * 0x80000420 behind (QEMU's bus reset does not clear PBUS, nor does the
+     * VBIOS's POST), and BAR1 then reads through the dead VM's page tables:
+     * vram-test saw 243712 of 262144 words wrong (2026-11-08). nouveau's
+     * unbind runs the same fini, which is why binding it once "fixed" the
+     * card. */
+    {
+        u32 b1 = nv_rd32(c, NV_PBUS_HOST_MEM_BAR1), b3 = nv_rd32(c, NV_PBUS_HOST_MEM_BAR3);
+        if (b1 || b3) {
+            os_warn("bar: BAR1 %08x, BAR3 %08x left in VM mode by a previous owner: back to linear", b1, b3);
+            NV_SRC("subdev/bar/nv50.c:61 nv50_bar_bar1_fini");
+            nv_wr32(c, NV_PBUS_HOST_MEM_BAR1, 0x00000000);
+            NV_SRC("subdev/bar/nv50.c:81 nv50_bar_bar2_fini");
+            nv_wr32(c, NV_PBUS_HOST_MEM_BAR3, 0x00000000);
+        }
+    }
+
     /* The VBE framebuffer is whatever the BIOS left at offset 0; the display
      * driver fills in geometry after its first mode set. Linux has no VBE
      * state and leaves these zero. */

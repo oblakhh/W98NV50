@@ -1239,6 +1239,28 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **the "card trap" was BAR1/BAR3 left in VM mode; M0 run on
+  the card; `make hw-test` passes completely after a VM session.**
+  - After a VM session: 0x1704 = 4003fee0, 0x1708 = 80000422, 0x170c =
+    80000420 (the VxD's BAR1 DMA object and BAR3 VM); the Linux tools read
+    VRAM through them (vram-test 243712 mismatches). The CRTC registers
+    CR00/CR1A were set too, so M0's guard rightly called the card POSTed
+    (`nv50tool post`: scripts walked only); `post --force` then ran the
+    whole POST on the card (432 opcodes, none refused, no timeout; the
+    review's GO with the caveat: nothing bound), and vram-test still
+    failed. Fix: `nv50_core_open` resets 0x1708/0x170c to 0 when set (as
+    nvkm_bar_fini): vram-test 0 mismatches.
+  - `nv50tool bios-trace` on the card's PROM: the same instructions as
+    the ROM file; strap 0x101000 = 9f42949a selects ramcfg group 6 of 8.
+  - `make hw-test`: all suites pass. Fixtures 175 of 179 match the
+    interpreter (4 skipped: fragment 1/w != 1), the clip-epilogue fixes
+    confirmed; the FF suite: 1103 linked chains pass after the chain
+    runner stopped clipping its point by the random scene's clip
+    distances (35 chains drew nothing: clip planes had never run in the
+    Linux card tests; OPENPOINTS item closed); nv50: 3000 random programs
+    and 24 linked vs_1_1 -> ps_1_4 draws, 0 failures.
+  - `nv50tool disp-probe` (M2): the capture card's EDID over our own I2C
+    on port 0 (0xe138), identical to nouveau's.
 - 2026-11-08, **modesetting M0: the VBIOS init-script interpreter and
   POST are in (`core/bios/`), from source, not yet run on the card.** What
   was verified, all by `make test` (core/tests/test_bios.c) on the ROM
