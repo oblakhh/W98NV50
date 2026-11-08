@@ -39,6 +39,7 @@ static u32 win32_error(int status)
     case NV50_ERR_INVAL:   return ERROR_INVALID_PARAMETER;
     case NV50_ERR_NOMEM:   return ERROR_NOT_ENOUGH_MEMORY;
     case NV50_ERR_UNSUPP:  return ERROR_NOT_SUPPORTED;
+    case NV50_ERR_TIMEOUT: return ERROR_TIMEOUT;
     default:               return ERROR_GEN_FAILURE;
     }
 }
@@ -131,6 +132,46 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return win32_error(nv50_chan_destroy(c, in.chan));
     }
 
+    /* The native display path (core/disp/native.c, modeset M7). MODE_LIST
+     * probes (ROM, DCB, EDID) and needs the core up; MODE_SET initialises
+     * the display engine on the first call and after a MODE_RELEASE, and
+     * starts the supervisor tick (main.c) that runs the stages the ISR
+     * records outside any wait. Every step logs to COM1. */
+    case NV50_IOCTL_MODE_LIST: {
+        static struct nv50_mode_list_out out;    /* 1.8 KB: not on the VxD stack */
+        if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
+        os_info("ioctl: MODE_LIST");
+        r = nv50_mode_list(c, &out);
+        os_info("ioctl: MODE_LIST -> %d, %u mode(s)%s", r, out.count, (out.count && (out.modes[0].flags & NV50_MODEF_NATIVE)) ? " (native)" : "");
+        if (r != NV50_OK) return win32_error(r);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_MODE_SET: {
+        struct nv50_mode_set_in in;
+        struct nv50_mode_set_out out;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
+        os_info("ioctl: MODE_SET id %u scale %u flags %x", in.id, in.scale, in.flags);
+        r = nv50_mode_set(c, &in, &out);
+        os_info("ioctl: MODE_SET -> %d: %ux%ux%u pitch %u, picture %ux%u on %ux%u", r, out.width, out.height, out.bpp,
+                out.fb_pitch, out.view_width, out.view_height, out.out_width, out.out_height);
+        if (c->disp) vxd_disp_tick_start();
+        if (r != NV50_OK) return win32_error(r);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_MODE_RELEASE: {
+        struct nv50_mode_release_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        os_info("ioctl: MODE_RELEASE reason %u policy %u", in.reason, in.policy);
+        r = nv50_mode_release(c, in.reason, in.policy);
+        if (!c->disp) vxd_disp_tick_stop();
+        os_info("ioctl: MODE_RELEASE -> %d, engine %s", r, c->disp ? "still up (leave)" : "down");
+        return win32_error(r);
+    }
+
     case NV50_IOCTL_SCANOUT_BASE: {
         struct nv50_scanout_base_in in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
@@ -191,6 +232,9 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_CHAN_DESTROY: i = sizeof(struct nv50_chan_destroy_in); break;
     case NV50_IOCTL_SUBMIT:       i = sizeof(struct nv50_submit_in); o = sizeof(struct nv50_submit_out); break;
     case NV50_IOCTL_FENCE_WAIT:   i = sizeof(struct nv50_fence_wait_in); o = sizeof(struct nv50_fence_wait_out); break;
+    case NV50_IOCTL_MODE_LIST:    o = sizeof(struct nv50_mode_list_out); break;
+    case NV50_IOCTL_MODE_SET:     i = sizeof(struct nv50_mode_set_in); o = sizeof(struct nv50_mode_set_out); break;
+    case NV50_IOCTL_MODE_RELEASE: i = sizeof(struct nv50_mode_release_in); break;
     case NV50_IOCTL_SCANOUT_BASE: i = sizeof(struct nv50_scanout_base_in); break;
     case NV50_IOCTL_SCANOUT_STATUS: o = sizeof(struct nv50_scanout_status_out); break;
     case NV50_IOCTL_PALETTE_SET:  i = sizeof(struct nv50_palette_set_in); break;

@@ -129,6 +129,7 @@ typedef char vmm9x_dioc_size_check[sizeof(struct dioc_params) == 0x30 ? 1 : -1];
 #define ERROR_NOT_SUPPORTED      50u
 #define ERROR_INVALID_PARAMETER  87u
 #define ERROR_INSUFFICIENT_BUFFER 122u
+#define ERROR_TIMEOUT            1460u
 
 /* ------------------------------------------------------------ client registers
  * A V86/PM API procedure gets EBP pointing at the caller's saved registers

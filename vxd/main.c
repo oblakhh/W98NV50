@@ -15,6 +15,7 @@
  * W32_DEVICEIOCONTROL EAX is the result (0 or a Win32 error code).
  */
 #include "vxd.h"
+#include "disp/disp.h"
 
 static void vxd_control(void);
 static void vxd_pm_api(void);
@@ -86,6 +87,77 @@ static void fan_stop(void)
     nv50_therm_safe(&vxd.core);         /* unloaded: nobody watches the temperature any more */
 }
 
+/* ------------------------------------------------------------ display supervisor tick
+ * core/disp (modeset M7): the ISR only records a supervisor request; the
+ * stages (IED scripts, VPLL) run from nv50_disp_super_poll with interrupts
+ * on. A mode set polls it itself; this tick serves requests that arrive
+ * outside one (a flip's UPDATE, a lost interrupt's recovery) and reports
+ * the ISR's error records. A VMM time-out callback runs at event time, not
+ * inside a ring-0 ioctl, so it never interleaves with a mode set's poll;
+ * nv50_disp_super's busy flag covers the rest. */
+static u32 disp_timeout;
+static nv_bool disp_tick_on;
+static u32 disp_ticks, disp_stages;
+static void disp_timeout_entry(void);
+void __cdecl nv50vxd_disp_tick(void);
+
+void __cdecl nv50vxd_disp_tick(void)
+{
+    u32 ran;
+    disp_timeout = 0;
+    if (!disp_tick_on) return;
+    if (!vxd.core.disp) {               /* released meanwhile */
+        disp_tick_on = NV_FALSE;
+        os_info("disp tick: engine down, stopped after %u ticks (%u stage(s) run from the tick)", disp_ticks, disp_stages);
+        return;
+    }
+    disp_ticks++;
+    ran = nv50_disp_super_poll(&vxd.core);
+    if (ran) {
+        disp_stages++;
+        os_info("disp tick: supervisor stage %02x run from the tick (tick %u)", ran, disp_ticks);
+    }
+    disp_timeout = vmm_set_global_time_out(NV50VXD_DISP_TICK_MS, 0, disp_timeout_entry);
+    if (!disp_timeout) {
+        disp_tick_on = NV_FALSE;
+        os_err("disp tick: Set_Global_Time_Out refused a re-arm; the supervisor runs only from mode sets from now on");
+    }
+}
+
+__declspec(naked) static void disp_timeout_entry(void)
+{
+    _asm {
+        pushad
+        call    nv50vxd_disp_tick
+        popad
+        ret
+    }
+}
+
+void vxd_disp_tick_start(void)
+{
+    if (disp_tick_on) return;
+    disp_tick_on = NV_TRUE;
+    disp_ticks = disp_stages = 0;
+    disp_timeout = vmm_set_global_time_out(NV50VXD_DISP_TICK_MS, 0, disp_timeout_entry);
+    if (!disp_timeout) {
+        disp_tick_on = NV_FALSE;
+        os_err("disp tick: Set_Global_Time_Out refused; the supervisor runs only from mode sets");
+        return;
+    }
+    os_info("disp tick: started, every %u ms", NV50VXD_DISP_TICK_MS);
+}
+
+void vxd_disp_tick_stop(void)
+{
+    u32 f = cpu_save_flags_cli();
+    if (disp_tick_on && disp_timeout) vmm_cancel_time_out(disp_timeout);
+    disp_timeout = 0;
+    if (disp_tick_on) os_info("disp tick: stopped after %u ticks (%u stage(s) run from the tick)", disp_ticks, disp_stages);
+    disp_tick_on = NV_FALSE;
+    cpu_restore_flags(f);
+}
+
 static u32 vxd_init(u32 msg)
 {
     int r;
@@ -100,6 +172,7 @@ static u32 vxd_init(u32 msg)
 
 static void vxd_exit(void)
 {
+    vxd_disp_tick_stop();
     fan_stop();
     if (vxd.open) nv50_core_close(&vxd.core);   /* fini: channels, BOs, BAR1 back to linear */
     vxd.open = vxd.ready = vxd.init_tried = NV_FALSE;

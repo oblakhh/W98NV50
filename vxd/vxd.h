@@ -27,4 +27,12 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p);
  * pointers (the 16-bit PM API). NV_FALSE for codes the VxD does not serve. */
 nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size);
 
+/* main.c: the display supervisor tick (a global time-out every
+ * NV50VXD_DISP_TICK_MS while the display engine is ours): runs
+ * nv50_disp_super_poll, which reports what the ISR recorded and runs a
+ * pending supervisor stage outside any wait. Idempotent. */
+#define NV50VXD_DISP_TICK_MS 20u
+void vxd_disp_tick_start(void);
+void vxd_disp_tick_stop(void);
+
 #endif
