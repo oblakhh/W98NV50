@@ -117,3 +117,193 @@ int nv50_edid_read(struct nv50_i2c_bus *bus, u8 *out, u32 *len, u32 tries)
     else os_warn("edid: i2c %u: the extension block did not read (%u tries); block 0 kept", bus->index, tries);
     return 0;
 }
+
+/* ---------------------------------------------------------------- capabilities */
+
+u32 nv50_timing_mhz(const struct nv50_disp_timing *t)
+{
+    u64 px = (u64)t->htotal * t->vtotal;
+    if (!px) return 0;
+    return (u32)(((u64)t->clock * 1000000ull + px / 2) / px);
+}
+
+u32 nv50_timing_hz(const struct nv50_disp_timing *t)
+{
+    return (nv50_timing_mhz(t) + 500u) / 1000u;
+}
+
+u32 nv50_timing_hfreq(const struct nv50_disp_timing *t)
+{
+    if (!t->htotal) return 0;
+    return (u32)(((u64)t->clock * 1000ull + t->htotal / 2) / t->htotal);
+}
+
+void nv50_edid_caps_none(struct nv50_edid_caps *caps)
+{
+    os_memset(caps, 0, sizeof *caps);
+}
+
+static void caps_add_mode(struct nv50_edid_caps *caps, u32 w, u32 h, u32 hz, u32 src)
+{
+    u32 i;
+    if (!w || !h || !hz) return;
+    for (i = 0; i < caps->nmodes; i++)
+        if (caps->mode[i].w == w && caps->mode[i].h == h && caps->mode[i].hz == hz) return;
+    if (caps->nmodes >= NV50_EDID_MODES) return;
+    caps->mode[caps->nmodes].w = (u16)w;
+    caps->mode[caps->nmodes].h = (u16)h;
+    caps->mode[caps->nmodes].hz = (u16)hz;
+    caps->mode[caps->nmodes].src = (u16)src;
+    caps->nmodes++;
+}
+
+static void caps_add_dtd(struct nv50_edid_caps *caps, const u8 *d)
+{
+    struct nv50_disp_timing t;
+    if (caps->ndtd >= NV50_EDID_DTDS || nv50_edid_dtd(d, &t)) return;
+    caps->dtd[caps->ndtd++] = t;
+}
+
+/* a standard timing (two bytes; 01 01 unused): width (b0 + 31) * 8, the
+ * height by the aspect bits (EDID 1.3+: 00 16:10, 01 4:3, 10 5:4, 11
+ * 16:9; before 1.3 00 meant 1:1), refresh (b1 & 0x3f) + 60 */
+static void caps_add_std(struct nv50_edid_caps *caps, u8 b0, u8 b1, u8 revision)
+{
+    u32 w, h;
+    if ((b0 == 0x01 && b1 == 0x01) || b0 == 0x00) return;
+    w = ((u32)b0 + 31u) * 8u;
+    switch (b1 >> 6) {
+    case 0: h = revision < 3 ? w : w * 10u / 16u; break;
+    case 1: h = w * 3u / 4u; break;
+    case 2: h = w * 4u / 5u; break;
+    default: h = w * 9u / 16u; break;
+    }
+    caps_add_mode(caps, w, h, (b1 & 0x3fu) + 60u, NV50_EDID_SRC_STD);
+}
+
+/* E-EDID 1.4 table 3.18: the established timings I and II, bit 7 first
+ * (1024x768@87 interlaced left out: the head here drives progressive only) */
+static const struct { u16 w, h, hz; } est_timings[17] = {
+    {  720, 400, 70 }, {  720, 400, 88 }, {  640, 480, 60 }, {  640, 480, 67 },
+    {  640, 480, 72 }, {  640, 480, 75 }, {  800, 600, 56 }, {  800, 600, 60 },
+    {  800, 600, 72 }, {  800, 600, 75 }, {  832, 624, 75 }, {    0,   0,  0 },
+    { 1024, 768, 60 }, { 1024, 768, 70 }, { 1024, 768, 75 }, { 1280, 1024, 75 },
+    { 1152, 870, 75 }
+};
+
+/* CEA-861 VICs of the progressive modes a capture card or a TV lists */
+static const struct { u8 vic; u16 w, h, hz; } cea_vics[] = {
+    { 1, 640, 480, 60 }, { 2, 720, 480, 60 }, { 3, 720, 480, 60 }, { 4, 1280, 720, 60 }, { 16, 1920, 1080, 60 },
+    { 17, 720, 576, 50 }, { 18, 720, 576, 50 }, { 19, 1280, 720, 50 }, { 31, 1920, 1080, 50 },
+    { 32, 1920, 1080, 24 }, { 33, 1920, 1080, 25 }, { 34, 1920, 1080, 30 }
+};
+
+static void caps_cea(struct nv50_edid_caps *caps, const u8 *x)
+{
+    u32 dtd = x[2], i, k;
+    if (x[0] != 0x02 || dtd > 127) return;
+    /* the data block collection, bytes 4 .. dtd - 1: the video data
+     * block's (tag 2) short descriptors */
+    for (i = 4; dtd >= 4 && i < dtd; ) {
+        u32 tag = x[i] >> 5, n = x[i] & 0x1fu;
+        if (tag == 2)
+            for (k = 1; k <= n && i + k < dtd; k++) {
+                u32 vic = x[i + k] & 0x7fu, j;
+                for (j = 0; j < sizeof cea_vics / sizeof cea_vics[0]; j++)
+                    if (cea_vics[j].vic == vic) caps_add_mode(caps, cea_vics[j].w, cea_vics[j].h, cea_vics[j].hz, NV50_EDID_SRC_CEA);
+            }
+        i += n + 1;
+    }
+    for (i = dtd; dtd >= 4 && i + 18 <= 127; i += 18) {
+        if (!x[i] && !x[i + 1]) break;
+        caps_add_dtd(caps, x + i);
+    }
+}
+
+int nv50_edid_caps_parse(const u8 *edid, u32 len, struct nv50_edid_caps *caps)
+{
+    u32 i, k;
+    nv50_edid_caps_none(caps);
+    if (len < NV50_EDID_BLOCK || nv50_edid_parse(edid, &caps->id, NULL)) return -1;
+    caps->valid = NV_TRUE;
+    caps->digital = (edid[20] & 0x80) ? NV_TRUE : NV_FALSE;
+    caps->checksum = edid[127] | (u32)caps->id.product << 8 | (u32)edid[12] << 24;
+    /* descriptor 1 is the preferred timing when it is one */
+    caps_add_dtd(caps, edid + 54);
+    caps->preferred_valid = caps->ndtd ? NV_TRUE : NV_FALSE;
+    for (i = 1; i < 4; i++) {
+        const u8 *d = edid + 54 + 18 * i;
+        if (d[0] || d[1]) { caps_add_dtd(caps, d); continue; }
+        if (d[3] == 0xfd) {                             /* range limits */
+            u32 off = caps->id.revision >= 4 ? d[4] : 0;
+            caps->range = NV_TRUE;
+            caps->vmin = d[5] + ((off & 3u) == 3u ? 255u : 0u);
+            caps->vmax = d[6] + ((off & 2u) ? 255u : 0u);
+            caps->hmin = d[7] + (((off >> 2) & 3u) == 3u ? 255u : 0u);
+            caps->hmax = d[8] + (((off >> 2) & 2u) ? 255u : 0u);
+            caps->max_clock = (u32)d[9] * 10000u;
+        } else if (d[3] == 0xfa) {                      /* six more standard timings */
+            for (k = 0; k < 6; k++) caps_add_std(caps, d[5 + 2 * k], d[6 + 2 * k], caps->id.revision);
+        }
+    }
+    for (i = 0; i < 17; i++) {
+        u32 byte = 35 + i / 8, bit = 7 - (i % 8);
+        if (est_timings[i].w && (edid[byte] >> bit) & 1u)
+            caps_add_mode(caps, est_timings[i].w, est_timings[i].h, est_timings[i].hz, NV50_EDID_SRC_EST);
+    }
+    for (i = 0; i < 8; i++) caps_add_std(caps, edid[38 + 2 * i], edid[39 + 2 * i], caps->id.revision);
+    if (len >= NV50_EDID_MAX && edid[126] && nv50_edid_block_ok(edid + NV50_EDID_BLOCK, NV_FALSE) == 0)
+        caps_cea(caps, edid + NV50_EDID_BLOCK);
+    return 0;
+}
+
+/* a DTD the screen lists, the same raster within 0.5 % of its clock */
+static nv_bool caps_has_dtd(const struct nv50_edid_caps *caps, const struct nv50_disp_timing *t)
+{
+    u32 i;
+    for (i = 0; i < caps->ndtd; i++) {
+        const struct nv50_disp_timing *d = &caps->dtd[i];
+        u32 lo = d->clock - d->clock / 200u, hi = d->clock + d->clock / 200u;
+        if (d->hdisplay == t->hdisplay && d->vdisplay == t->vdisplay && d->htotal == t->htotal && d->vtotal == t->vtotal &&
+            t->clock >= lo && t->clock <= hi)
+            return NV_TRUE;
+    }
+    return NV_FALSE;
+}
+
+static nv_bool caps_listed(const struct nv50_edid_caps *caps, const struct nv50_disp_timing *t)
+{
+    u32 i, mhz = nv50_timing_mhz(t);
+    if (caps_has_dtd(caps, t)) return NV_TRUE;
+    for (i = 0; i < caps->nmodes; i++) {
+        const struct nv50_edid_mode *m = &caps->mode[i];
+        if (m->w == t->hdisplay && m->h == t->vdisplay && mhz + 1000u >= (u32)m->hz * 1000u && mhz <= (u32)m->hz * 1000u + 1000u)
+            return NV_TRUE;
+    }
+    return NV_FALSE;
+}
+
+u32 nv50_edid_check(const struct nv50_edid_caps *caps, const struct nv50_disp_timing *t)
+{
+    u32 why = 0, hz, mhz;
+    if (!t->clock || !t->htotal || !t->vtotal) return NV50_EDID_WHY_UNLISTED;
+    mhz = nv50_timing_mhz(t);
+    if (!caps->valid) {
+        if (t->hdisplay > NV50_EDID_NONE_W || t->vdisplay > NV50_EDID_NONE_H || mhz > NV50_EDID_NONE_MHZ ||
+            t->clock > NV50_EDID_NONE_CLOCK)
+            why |= NV50_EDID_WHY_NOEDID;
+        return why;
+    }
+    if (caps->digital) return caps_listed(caps, t) ? NV50_EDID_FITS : NV50_EDID_WHY_UNLISTED;
+    if (!caps->range) return caps_listed(caps, t) ? NV50_EDID_FITS : NV50_EDID_WHY_UNLISTED;
+    /* the range descriptor's integers: half a unit below the minimum is
+     * inside (59.94 Hz against "60"), a fifth of one above the maximum
+     * (60.004 Hz against "60"; DMT 1600x1200@65's 81.25 kHz is not inside
+     * "81") */
+    hz = nv50_timing_hfreq(t);
+    if (hz + 500u < caps->hmin * 1000u || hz > caps->hmax * 1000u + 200u) why |= NV50_EDID_WHY_HFREQ;
+    if (mhz + 500u < caps->vmin * 1000u || mhz > caps->vmax * 1000u + 200u) why |= NV50_EDID_WHY_VFREQ;
+    if (caps->max_clock && t->clock > caps->max_clock) why |= NV50_EDID_WHY_CLOCK;
+    if (why && caps_has_dtd(caps, t)) why = 0;          /* a detailed timing the screen lists is declared too */
+    return why;
+}

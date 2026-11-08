@@ -43,6 +43,7 @@
 
 #include "nv50core/core.h"
 #include "bios/bios.h"
+#include "disp/edid.h"
 
 /* dispnv50/disp.h: the ctxdma handles the core channel binds */
 #define NV50_DISP_HANDLE_SYNCBUF    0xf0000000u
@@ -108,14 +109,8 @@ struct nv50_head_mode {
     nv_bool interlace;
 };
 
-/* A mode as DRM describes it (drm_display_mode crtc_* fields), the input
- * of nv50_disp_mode_calc. */
-struct nv50_disp_timing {
-    u32 clock;          /* kHz */
-    u16 hdisplay, hsync_start, hsync_end, htotal;
-    u16 vdisplay, vsync_start, vsync_end, vtotal;
-    nv_bool nhsync, nvsync;     /* negative sync polarity */
-};
+/* struct nv50_disp_timing (a DRM-style mode, the input of
+ * nv50_disp_mode_calc) is in disp/edid.h with the EDID's capabilities. */
 
 /* The core channel: nvkm_disp_chan (chid 0) + dispnv50 nv50_dmac */
 struct nv50_evo_core {
@@ -462,6 +457,13 @@ void nv50_disp_timing_1080p60(struct nv50_disp_timing *t);
  * output timing for an analog monitor without an EDID (M5). -1 for a size
  * not in the table. */
 int  nv50_disp_timing_dmt(u32 w, u32 h, struct nv50_disp_timing *t);
+
+/* The output timing of an analog screen (the display policy): VESA DMT
+ * at the desktop size and refresh when DMT has it (normal blanking;
+ * 1920x1080@60 is CEA's), else GTF (nv50_disp_timing_gtf). -1 for a size
+ * or rate GTF cannot do either. */
+int  nv50_disp_timing_std(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t);
+int  nv50_disp_timing_gtf(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t);
 
 /* Pushes HEAD_SET_OFFSET for `head` and an UPDATE without a notifier (a
  * flip: the display takes it at the next vertical blank). Nothing waits. */

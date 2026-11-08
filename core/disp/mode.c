@@ -96,6 +96,97 @@ int nv50_disp_timing_dmt(u32 w, u32 h, struct nv50_disp_timing *t)
     return -1;
 }
 
+/* The VESA DMT timings of the desktop sizes at the refresh rates an
+ * analog screen may get (the display policy: the desktop mode's own
+ * timing at the refresh the user picked), normal blanking only (reduced
+ * blanking is for digital inputs), from drm_edid.c drm_dmt_modes
+ * (ref/linux, DMT 1.0 r13); 1920x1080@60 is CEA-861's (sync ++), as the
+ * 60 Hz table above. */
+static const struct { u16 w, h, hz; u32 clock; u16 hss, hse, ht, vss, vse, vt; u8 nh, nv; } dmt_std[] = {
+    {  640,  480,  60,  25175,  656,  752,  800,  490,  492,  525, 1, 1 },   /* DMT 0x04 */
+    {  640,  480,  72,  31500,  664,  704,  832,  489,  492,  520, 1, 1 },   /* DMT 0x05 */
+    {  640,  480,  75,  31500,  656,  720,  840,  481,  484,  500, 1, 1 },   /* DMT 0x06 */
+    {  640,  480,  85,  36000,  696,  752,  832,  481,  484,  509, 1, 1 },   /* DMT 0x07 */
+    {  800,  600,  56,  36000,  824,  896, 1024,  601,  603,  625, 0, 0 },   /* DMT 0x08 */
+    {  800,  600,  60,  40000,  840,  968, 1056,  601,  605,  628, 0, 0 },   /* DMT 0x09 */
+    {  800,  600,  72,  50000,  856,  976, 1040,  637,  643,  666, 0, 0 },   /* DMT 0x0a */
+    {  800,  600,  75,  49500,  816,  896, 1056,  601,  604,  625, 0, 0 },   /* DMT 0x0b */
+    {  800,  600,  85,  56250,  832,  896, 1048,  601,  604,  631, 0, 0 },   /* DMT 0x0c */
+    { 1024,  768,  60,  65000, 1048, 1184, 1344,  771,  777,  806, 1, 1 },   /* DMT 0x10 */
+    { 1024,  768,  70,  75000, 1048, 1184, 1328,  771,  777,  806, 1, 1 },   /* DMT 0x11 */
+    { 1024,  768,  75,  78750, 1040, 1136, 1312,  769,  772,  800, 0, 0 },   /* DMT 0x12 */
+    { 1024,  768,  85,  94500, 1072, 1168, 1376,  769,  772,  808, 0, 0 },   /* DMT 0x13 */
+    { 1280, 1024,  60, 108000, 1328, 1440, 1688, 1025, 1028, 1066, 0, 0 },   /* DMT 0x23 */
+    { 1280, 1024,  75, 135000, 1296, 1440, 1688, 1025, 1028, 1066, 0, 0 },   /* DMT 0x24 */
+    { 1280, 1024,  85, 157500, 1344, 1504, 1728, 1025, 1028, 1072, 0, 0 },   /* DMT 0x25 */
+    { 1600, 1200,  60, 162000, 1664, 1856, 2160, 1201, 1204, 1250, 0, 0 },   /* DMT 0x33 */
+    { 1600, 1200,  65, 175500, 1664, 1856, 2160, 1201, 1204, 1250, 0, 0 },   /* DMT 0x34 */
+    { 1600, 1200,  70, 189000, 1664, 1856, 2160, 1201, 1204, 1250, 0, 0 },   /* DMT 0x35 */
+    { 1600, 1200,  75, 202500, 1664, 1856, 2160, 1201, 1204, 1250, 0, 0 },   /* DMT 0x36 */
+    { 1600, 1200,  85, 229500, 1664, 1856, 2160, 1201, 1204, 1250, 0, 0 },   /* DMT 0x37 */
+    { 1920, 1080,  60, 148500, 2008, 2052, 2200, 1084, 1089, 1125, 0, 0 },   /* CEA VIC 16 (DMT 0x52) */
+    { 1920, 1200,  60, 193250, 2056, 2256, 2592, 1203, 1209, 1245, 1, 0 },   /* DMT 0x45 */
+    { 1920, 1200,  75, 245250, 2056, 2264, 2608, 1203, 1209, 1255, 1, 0 },   /* DMT 0x46 */
+    { 1920, 1200,  85, 281250, 2064, 2272, 2624, 1203, 1209, 1262, 1, 0 }    /* DMT 0x47 */
+};
+
+/* VESA GTF 1.1 (the default secondary curve: M 600, C 40, K 128, J 20, so
+ * C' 30, M' 300; 8-pixel cells, 1 line minimum porch, 3 lines of vsync,
+ * 550 us minimum vsync + back porch, 8 % hsync), progressive, no margins,
+ * in integer picoseconds. vmdisp9x's vxd_gtf.c (ref/vmdisp9x) is the same
+ * computation in floating point. Checked against the GTF spreadsheet's
+ * values that XFree86's gtf(1) prints (core/tests/test_edid.c): 1024x768@60
+ * 64.11 MHz 1344x795, 800x600@60 38.22 MHz 1024x622, 1280x1024@85 159.36
+ * MHz 1744x1075, sync positions included. Syncs: -h +v. */
+int nv50_disp_timing_gtf(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t)
+{
+    u64 hpe, vfe, hp, duty, blank, total, clock, sync, vbp, vt;
+    if (!w || !h || hz < 20 || hz > 240 || w > 4096 || h > 4096) return -1;
+    w = (w + 4u) / 8u * 8u;
+    /* h_period_est = (1/vfreq - 550 us) / (lines + 1 porch) */
+    hpe = (1000000000000ull / hz - 550000000ull) / (h + 1u);
+    vbp = (550000000ull + hpe / 2) / hpe;                   /* vsync + back porch, lines */
+    vt = h + vbp + 1u;
+    vfe = 1000000000000000ull / (hpe * vt);                 /* the estimated field rate, mHz */
+    hp = hpe * vfe / ((u64)hz * 1000u);                     /* h_period, ps */
+    if (hp * 3u / 1000u >= 300000u) return -1;
+    duty = 300000u - hp * 3u / 1000u;                       /* ideal duty cycle, 1e-6 */
+    blank = ((u64)w * duty / (1000000u - duty) + 8u) / 16u * 16u;
+    total = w + blank;
+    clock = (total * 1000000000ull + hp / 2) / hp;          /* kHz */
+    sync = (total * 8u / 100u + 4u) / 8u * 8u;
+    if (vt > 0xffff || total > 0xffff || blank / 2 <= sync) return -1;
+    os_memset(t, 0, sizeof *t);
+    t->clock = (u32)clock;
+    t->hdisplay = (u16)w;
+    t->hsync_start = (u16)(w + blank / 2 - sync);
+    t->hsync_end = (u16)(w + blank / 2);
+    t->htotal = (u16)total;
+    t->vdisplay = (u16)h;
+    t->vsync_start = (u16)(h + 1u);
+    t->vsync_end = (u16)(h + 4u);
+    t->vtotal = (u16)vt;
+    t->nhsync = NV_TRUE;
+    t->nvsync = NV_FALSE;
+    return 0;
+}
+
+int nv50_disp_timing_std(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t)
+{
+    u32 i;
+    for (i = 0; i < sizeof dmt_std / sizeof dmt_std[0]; i++) {
+        if (dmt_std[i].w != w || dmt_std[i].h != h || dmt_std[i].hz != hz) continue;
+        os_memset(t, 0, sizeof *t);
+        t->clock = dmt_std[i].clock;
+        t->hdisplay = dmt_std[i].w; t->hsync_start = dmt_std[i].hss; t->hsync_end = dmt_std[i].hse; t->htotal = dmt_std[i].ht;
+        t->vdisplay = dmt_std[i].h; t->vsync_start = dmt_std[i].vss; t->vsync_end = dmt_std[i].vse; t->vtotal = dmt_std[i].vt;
+        t->nhsync = dmt_std[i].nh ? NV_TRUE : NV_FALSE;
+        t->nvsync = dmt_std[i].nv ? NV_TRUE : NV_FALSE;
+        return 0;
+    }
+    return nv50_disp_timing_gtf(w, h, hz, t);
+}
+
 /* nv50_head_atomic_check_view (dispnv50/head.c), the CENTER/ASPECT
  * switch: iW/iH from the user mode, oW/oH from the output mode, then
  * CENTER clamps the out viewport to the source and ASPECT shrinks one

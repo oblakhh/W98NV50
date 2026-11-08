@@ -18,7 +18,8 @@
  *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
  *                               nouveau does at device init, only when CR00/CR1A say the card
  *                               was never POSTed (--force: run them anyway; docs/modeset-plan.md M0)
- *   nv50tool disp-probe [--save f]  DCB outputs, connectors, EDID over our I2C (M2)
+ *   nv50tool disp-probe [--save prefix]  DCB outputs, connectors, EDID over our I2C (M2); --save
+ *                               writes each port's EDID to prefix-i2cN.bin
  *   nv50tool disp-state         read-only: PDISPLAY status and the core method mirror
  *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
@@ -370,12 +371,14 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
         found++;
         printf("i2c %d (port %06x): EDID, %u bytes\n", i, bus.addr, len);
         edid_describe(edid);
-        if (save) {
-            FILE *f = fopen(save, "wb");
-            if (!f || fwrite(edid, 1, len, f) != len) perror(save);
-            else printf("    %u bytes saved to %s\n", len, save);
+        if (save) {                     /* every port's EDID: PREFIX-i2cN.bin */
+            char name[512];
+            FILE *f;
+            snprintf(name, sizeof name, "%s-i2c%d.bin", save, i);
+            f = fopen(name, "wb");
+            if (!f || fwrite(edid, 1, len, f) != len) perror(name);
+            else printf("    %u bytes saved to %s\n", len, name);
             if (f) fclose(f);
-            save = NULL;                /* the first display found */
         }
     }
     printf("disp-probe: %d display(s) with an EDID\n", found);
