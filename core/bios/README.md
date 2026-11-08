@@ -26,9 +26,10 @@ only register nouveau reads outside `init_exec` is the ramcfg strap
 `devinit/nv50.c:96-103`) or `force`; CR3F = 0x57; `nvbios_post` with
 execute = post (the 5 scripts of the init table, then the script at table
 + 14); when posted, the first display script of every DCB output
-(`devinit/nv50.c:120-135`). GPIO and I2C init come after devinit in
-nouveau, so an I2C write at POST time fails there with -EIO before it
-reaches the bus; `init->i2c_enabled` reproduces that (off for POST).
+(`devinit/nv50.c:120-135`). nouveau initialises the I2C buses before
+the POST (`nvkm_i2c_preinit`), so script I2C writes reach the wire; with
+a card `init->i2c_enabled` is on. This ROM's one ZM_I2C_BYTE never
+executes (IO_CONDITION 4 false after CR8F = 0).
 
 **Tests** (`core/tests/test_bios.c`, `make test`): a synthetic BIT ROM
 exercising every ported opcode on the fake BAR0 with each write checked;

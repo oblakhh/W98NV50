@@ -417,9 +417,12 @@ static void test_synthetic(void)
     CHECK_EQ(fake_reg(0x009228), 0);                    /* IO_FLAG_CONDITION false */
     CHECK_EQ(fake_reg(0x00e180), 0);                    /* ZM_I2C_BYTE under a false IO_CONDITION: nothing */
 
-    /* ZM_I2C_BYTE executing: dropped while the bus is not enabled (nouveau
-     * before i2c init), bit-banged on PRI = port 2 = 0xe180 when it is */
+    /* ZM_I2C_BYTE executing: on by default with a card (nouveau's buses
+     * exist before POST); dropped when switched off, bit-banged on PRI =
+     * port 2 = 0xe180 when on */
     nv50_bios_init_setup(&init, &b, &c, S_I2C, NV_TRUE);
+    CHECK_EQ(init.i2c_enabled, NV_TRUE);
+    init.i2c_enabled = NV_FALSE;
     CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
     CHECK_EQ(fake_reg_writes(0x00e180), 0);
     init.i2c_enabled = NV_TRUE;

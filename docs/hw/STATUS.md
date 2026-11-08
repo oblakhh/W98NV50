@@ -1264,13 +1264,12 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     MPLL 1100 MHz, shader, core, vdec) end in "failed to prog pll"
     warnings: nouveau's POST of this card never reprograms those PLLs,
     and the port reproduces that. Only the VPLLs are computable.
-  - In nouveau the I2C buses are enabled by the i2c subdev's init, which
-    runs after devinit (include/nvkm/core/layout.h order; i2c/bus.c:146
-    returns -EIO before that), so script 0's ZM_I2C_BYTE at 0xca1a
-    (I2C[0x80] = the table's default port 2 = PNVIO loc 3 at 0xe180,
-    address 0x6a, reg 0x80 = 0x86, under IO_CONDITION 4) never reaches the
-    wire during a nouveau POST; the port drops it the same way
-    (`i2c_enabled` off for POST) and logs it.
+  - Script 0's ZM_I2C_BYTE at 0xca1a (I2C[0x80] = the table's default
+    port 2 = PNVIO loc 3 at 0xe180, address 0x6a, reg 0x80 = 0x86) sits
+    under IO_CONDITION 4 right after ZM_CR C[0x8f] = 0, so it never
+    executes. (The first draft said nouveau's buses were not enabled at
+    POST; the M0 review found nvkm_i2c_preinit runs before nvbios_post,
+    i2c/base.c:167-181, so they are, and the port now enables them too.)
   - DCB 4.0 `or` is a bitmask (DCB 0 DAC1 = 2, 1 SOR0 = 1, 2 DAC2 = 4,
     3 SOR1 = 2); nvbios prints the index. The TMDS entries match display
     subtables 6/7 (scripts 0xb822/26/27), the DACs subtable 0 with empty

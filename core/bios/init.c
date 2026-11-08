@@ -188,18 +188,20 @@ static int init_i2c_index(struct nv50_bios_init *init, u8 index)
     return index;
 }
 
-/* init_wri2cr: nvkm_wri2cr = one write transfer {reg, val}. In nouveau the
- * bus exists but is not enabled while devinit runs (nvkm_i2c_bus_acquire
- * returns -EIO until nvkm_i2c_bus_init, which follows devinit in the
- * subdev order), so POST-time I2C writes never reach the wire; the caller
- * sets i2c_enabled for scripts that run later. */
+/* init_wri2cr: nvkm_wri2cr = one write transfer {reg, val}. nouveau
+ * initialises its I2C buses before nvbios_post ("as early as possible,
+ * since they may be needed by the vbios init scripts", nvkm_i2c_preinit,
+ * i2c/base.c:167-181, device/base.c:3010-3016), so POST-time writes do
+ * reach the wire; i2c_enabled is on by default (nv50_bios_init_setup with
+ * a card). This ROM's only ZM_I2C_BYTE (0xca1a) sits under IO_CONDITION 4
+ * right after CR8F = 0, so it never executes (M0 review, 2026-11-08). */
 static int init_wri2cr(struct nv50_bios_init *init, u8 index, u8 addr, u8 reg, u8 val)
 {
     struct nv50_i2c_bus bus;
     u8 buf[2];
     if (!init_exec(init)) return -1;
     if (!init->i2c_enabled) {
-        trace(init, "\ti2c bus %u not enabled (nouveau: -EIO before i2c init), write dropped", index);
+        warn(init, "i2c bus %u not enabled, write dropped", index);
         return -1;
     }
     if (nv50_i2c_bus_open(init->core, init->bios, init_i2c_index(init, index), &bus)) {
@@ -528,6 +530,9 @@ static void init_condition_time(struct nv50_bios_init *init)
         if (init_condition_met(init, cond)) return;
         os_sleep_us(20000);
     }
+    /* nouveau is silent here; rule 7: the writes up to RESUME are skipped */
+    warn(init, "CONDITION_TIME 0x%02x not met after %u ms, skipping to RESUME", cond,
+         (unsigned)((retry * 50u > 100u ? 100u : retry * 50u) * 20u));
     init_exec_set(init, NV_FALSE);
 }
 
@@ -944,6 +949,7 @@ void nv50_bios_init_setup(struct nv50_bios_init *init, const struct nv50_bios *b
     init->link = 0;
     init->head = -1;
     init->execute = execute ? 1 : 0;
+    init->i2c_enabled = c ? NV_TRUE : NV_FALSE;    /* nouveau's buses exist before POST (init_wri2cr) */
 }
 
 /* nvbios_exec */

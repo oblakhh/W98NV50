@@ -172,7 +172,7 @@ struct nv50_bios_init {             /* init.h struct nvbios_init */
     u8 execute;                     /* bit 0 run, bit 1 condition failed, bit 2 forced */
     u32 nested, repeat, repend, ramcfg;
     /* ours */
-    nv_bool i2c_enabled;            /* I2C opcodes may drive the bus (nouveau: the bus exists only after devinit) */
+    nv_bool i2c_enabled;            /* I2C opcodes may drive the bus (on with a card: nouveau's buses exist before POST) */
     nv50_bios_op_fn on_op;          /* called once per opcode before it runs, known or not */
     void *on_op_ctx;
     u32 ops, writes;                /* opcodes dispatched, register writes made */
