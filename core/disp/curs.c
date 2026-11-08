@@ -38,90 +38,115 @@
 #include "disp/disp.h"
 #include "hw/nv50_regs.h"
 
-#define CURS_CTRL       (0x00610200u + NV50_DISP_CURS_CHID * 0x10u)      /* nv50_disp_pioc_init: 0x610200 + ctrl * 0x10 */
-#define CURS_USER       (0x00640000u + NV50_DISP_CURS_CHID * 0x1000u)    /* nv50_disp_chan_user */
-#define CURS_INTR_MASK  (0x00010001u << NV50_DISP_CURS_CHID)             /* nv50_disp_chan_intr */
-#define CURS_INTR_ON    (0x00010000u << NV50_DISP_CURS_CHID)
+/* head h's channel: chid 7 + h (nvkm_disp_chan_new_: ctrl/user + head) */
+#define CURS_CTRL(h)        (0x00610200u + (NV50_DISP_CURS_CHID + (h)) * 0x10u)     /* nv50_disp_pioc_init: 0x610200 + ctrl * 0x10 */
+#define CURS_USER(h)        (0x00640000u + (NV50_DISP_CURS_CHID + (h)) * 0x1000u)   /* nv50_disp_chan_user */
+#define CURS_INTR_MASK(h)   (0x00010001u << (NV50_DISP_CURS_CHID + (h)))            /* nv50_disp_chan_intr */
+#define CURS_INTR_ON(h)     (0x00010000u << (NV50_DISP_CURS_CHID + (h)))
+
+struct nv50_evo_curs *nv50_curs_of(struct nv50_disp *d, u32 head)
+{
+    return head ? &d->curs1 : &d->curs;
+}
 
 /* ---------------------------------------------------------------- the PIO channel */
 
 /* nvkm_msec(device, 2000, if (!(rd32(ctrl) & 0x00030000)) break) and the
  * state-1 variant */
-static int curs_wait_state(struct nv50_core *c, u32 want, u32 ms)
+static int curs_wait_state(struct nv50_core *c, u32 h, u32 want, u32 ms)
 {
     u64 start = os_time_us();
     for (;;) {
-        u32 v = nv_rd32(c, CURS_CTRL);
+        u32 v = nv_rd32(c, CURS_CTRL(h));
         if ((v & 0x00030000) == want) return 0;
         if (os_time_us() - start > (u64)ms * 1000ull) return -1;
         os_sleep_us(10);
     }
 }
 
-int nv50_curs_chan_init(struct nv50_core *c)
+static int curs_chan_init(struct nv50_core *c, u32 h)
 {
-    struct nv50_disp *d = c->disp;
-    struct nv50_evo_curs *k;
+    struct nv50_evo_curs *k = nv50_curs_of(c->disp, h);
     u32 v;
 
-    if (!d) return NV50_ERR_HW;
-    k = &d->curs;
     os_memset(k, 0, sizeof *k);
     /* nvkm_disp_chan_init: intr(true), then func->init */
-    NV_SRC("engine/disp/nv50.c:557-562 nv50_disp_chan_intr (cursor chid 7)");
-    nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK, CURS_INTR_ON);
-    v = nv_rd32(c, CURS_CTRL);
+    NV_SRC("engine/disp/nv50.c:557-562 nv50_disp_chan_intr (cursor chid 7 + head)");
+    nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK(h), CURS_INTR_ON(h));
+    v = nv_rd32(c, CURS_CTRL(h));
     NV_SRC("engine/disp/nv50.c:593 nv50_disp_pioc_init");
-    nv_wr32(c, CURS_CTRL, 0x00002000);
-    if (curs_wait_state(c, 0x00000000, 2000)) {
-        os_err("disp: cursor channel: timeout0 (0x610270 = %08x, was %08x)", nv_rd32(c, CURS_CTRL), v);
-        nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK, 0);
+    nv_wr32(c, CURS_CTRL(h), 0x00002000);
+    if (curs_wait_state(c, h, 0x00000000, 2000)) {
+        os_err("disp: head %u's cursor channel: timeout0 (0x%06x = %08x, was %08x)", h, CURS_CTRL(h), nv_rd32(c, CURS_CTRL(h)), v);
+        nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK(h), 0);
         return NV50_ERR_TIMEOUT;
     }
     NV_SRC("engine/disp/nv50.c:603 nv50_disp_pioc_init");
-    nv_wr32(c, CURS_CTRL, 0x00000001);
-    if (curs_wait_state(c, 0x00010000, 2000)) {
-        os_err("disp: cursor channel: timeout1 (0x610270 = %08x)", nv_rd32(c, CURS_CTRL));
-        nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK, 0);
+    nv_wr32(c, CURS_CTRL(h), 0x00000001);
+    if (curs_wait_state(c, h, 0x00010000, 2000)) {
+        os_err("disp: head %u's cursor channel: timeout1 (0x%06x = %08x)", h, CURS_CTRL(h), nv_rd32(c, CURS_CTRL(h)));
+        nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK(h), 0);
         return NV50_ERR_TIMEOUT;
     }
     k->init = NV_TRUE;
-    os_info("disp: cursor channel up: 0x610270 = %08x (was %08x), user page at BAR0 %06x, FREE %u", nv_rd32(c, CURS_CTRL), v,
-            CURS_USER, nv_rd32(c, CURS_USER + NV50_CURS_FREE) & 0x3f);
+    os_info("disp: head %u's cursor channel up: 0x%06x = %08x (was %08x), user page at BAR0 %06x, FREE %u", h, CURS_CTRL(h),
+            nv_rd32(c, CURS_CTRL(h)), v, CURS_USER(h), nv_rd32(c, CURS_USER(h) + NV50_CURS_FREE) & 0x3f);
     return NV50_OK;
+}
+
+int nv50_curs_chan_init(struct nv50_core *c)
+{
+    int r;
+    if (!c->disp) return NV50_ERR_HW;
+    r = curs_chan_init(c, 0);
+    if (r != NV50_OK) {
+        os_memset(&c->disp->curs1, 0, sizeof c->disp->curs1);
+        return r;
+    }
+    if (curs_chan_init(c, 1) != NV50_OK)
+        os_err("disp: the second screen (head 1) has no hardware cursor this session");
+    return NV50_OK;
+}
+
+static void curs_chan_fini(struct nv50_core *c, u32 h)
+{
+    struct nv50_evo_curs *k = nv50_curs_of(c->disp, h);
+    u32 v;
+    if (!k->init) return;
+    NV_SRC("engine/disp/nv50.c:574-581 nv50_disp_pioc_fini");
+    nv_mask(c, CURS_CTRL(h), 0x00000001, 0x00000000);
+    if (curs_wait_state(c, h, 0x00000000, 2000))
+        os_err("disp: head %u's cursor channel: fini timeout (0x%06x = %08x); proceeding as nouveau does", h, CURS_CTRL(h),
+               nv_rd32(c, CURS_CTRL(h)));
+    /* nvkm_disp_chan_fini: then intr(false) */
+    nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK(h), 0);
+    v = nv_rd32(c, CURS_CTRL(h));
+    k->init = NV_FALSE;
+    os_info("disp: head %u's cursor channel deactivated: 0x%06x = %08x (%u point(s), %u waited for FREE, %u gave up, %u error(s))",
+            h, CURS_CTRL(h), v, k->points, k->free_waits, k->free_timeouts, k->errored);
 }
 
 void nv50_curs_chan_fini(struct nv50_core *c)
 {
-    struct nv50_disp *d = c->disp;
-    u32 v;
-    if (!d || !d->curs.init) return;
-    NV_SRC("engine/disp/nv50.c:574-581 nv50_disp_pioc_fini");
-    nv_mask(c, CURS_CTRL, 0x00000001, 0x00000000);
-    if (curs_wait_state(c, 0x00000000, 2000))
-        os_err("disp: cursor channel: fini timeout (0x610270 = %08x); proceeding as nouveau does", nv_rd32(c, CURS_CTRL));
-    /* nvkm_disp_chan_fini: then intr(false) */
-    nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK, 0);
-    v = nv_rd32(c, CURS_CTRL);
-    d->curs.init = NV_FALSE;
-    os_info("disp: cursor channel deactivated: 0x610270 = %08x (%u point(s), %u waited for FREE, %u gave up, %u error(s))", v,
-            d->curs.points, d->curs.free_waits, d->curs.free_timeouts, d->curs.errored);
+    if (!c->disp) return;
+    curs_chan_fini(c, 1);
+    curs_chan_fini(c, 0);
 }
 
 /* curs507a_space: FREE >= 4 within 100 ms */
-static int curs_space(struct nv50_core *c)
+static int curs_space(struct nv50_core *c, u32 h)
 {
-    struct nv50_evo_curs *k = &c->disp->curs;
+    struct nv50_evo_curs *k = nv50_curs_of(c->disp, h);
     u64 start = 0;
-    u32 free_ = nv_rd32(c, CURS_USER + NV50_CURS_FREE) & 0x3f;
+    u32 free_ = nv_rd32(c, CURS_USER(h) + NV50_CURS_FREE) & 0x3f;
     if (free_ >= 4) return 0;
     k->free_waits++;
     start = os_time_us();
-    while ((nv_rd32(c, CURS_USER + NV50_CURS_FREE) & 0x3f) < 4) {
+    while ((nv_rd32(c, CURS_USER(h) + NV50_CURS_FREE) & 0x3f) < 4) {
         if (os_time_us() - start > 100000ull) {
             if (++k->free_timeouts == 1)
-                os_err("disp: cursor channel: FREE stayed at %u for 100 ms (0x610270 = %08x); positions may be lost",
-                       nv_rd32(c, CURS_USER + NV50_CURS_FREE) & 0x3f, nv_rd32(c, CURS_CTRL));
+                os_err("disp: head %u's cursor channel: FREE stayed at %u for 100 ms (0x%06x = %08x); positions may be lost", h,
+                       nv_rd32(c, CURS_USER(h) + NV50_CURS_FREE) & 0x3f, CURS_CTRL(h), nv_rd32(c, CURS_CTRL(h)));
             return -1;
         }
         os_sleep_us(10);
@@ -129,17 +154,25 @@ static int curs_space(struct nv50_core *c)
     return 0;
 }
 
-int nv50_curs_point(struct nv50_core *c, s32 x, s32 y)
+int nv50_curs_point_head(struct nv50_core *c, u32 h, s32 x, s32 y)
 {
     struct nv50_disp *d = c->disp;
-    if (!d || !d->curs.init) return NV50_ERR_HW;
-    if (curs_space(c)) return NV50_ERR_TIMEOUT;
+    struct nv50_evo_curs *k;
+    if (!d || h >= NV50_DISP_HEADS) return NV50_ERR_HW;
+    k = nv50_curs_of(d, h);
+    if (!k->init) return NV50_ERR_HW;
+    if (curs_space(c, h)) return NV50_ERR_TIMEOUT;
     NV_SRC("dispnv50/curs507a.c:62-66 curs507a_point");
-    nv_wr32(c, CURS_USER + NV50_CURS_POINT, ((u32)x & 0xffffu) | ((u32)y << 16));
+    nv_wr32(c, CURS_USER(h) + NV50_CURS_POINT, ((u32)x & 0xffffu) | ((u32)y << 16));
     NV_SRC("dispnv50/curs507a.c:50-54 curs507a_update (INTERLOCK_WITH_CORE DISABLE)");
-    nv_wr32(c, CURS_USER + NV50_CURS_UPDATE, 0x00000000);
-    d->curs.points++;
+    nv_wr32(c, CURS_USER(h) + NV50_CURS_UPDATE, 0x00000000);
+    k->points++;
     return NV50_OK;
+}
+
+int nv50_curs_point(struct nv50_core *c, s32 x, s32 y)
+{
+    return nv50_curs_point_head(c, 0, x, y);
 }
 
 /* ---------------------------------------------------------------- the head's cursor methods */
@@ -168,7 +201,14 @@ void nv50_disp_head_cursor(struct nv50_core *c, u32 head, const struct nv50_disp
 
 int nv50_disp_set_cursor(struct nv50_core *c, u32 head, const struct nv50_disp_cursor *cur)
 {
-    if (!c->disp || !c->disp->init_done || head >= NV50_DISP_HEADS) return NV50_ERR_HW;
+    if (head >= NV50_DISP_HEADS) return NV50_ERR_HW;
+    return nv50_disp_set_cursor_heads(c, 1u << head, cur);
+}
+
+int nv50_disp_set_cursor_heads(struct nv50_core *c, u32 heads, const struct nv50_disp_cursor *cur)
+{
+    u32 h, n = 0;
+    if (!c->disp || !c->disp->init_done || !heads || (heads >> NV50_DISP_HEADS)) return NV50_ERR_HW;
     if (cur && cur->enable) {
         if (cur->vram_offset & 0xff || (cur->size != 32 && cur->size != 64) || cur->comp > NV50_CURSOR_COMP_XOR)
             return NV50_ERR_INVAL;
@@ -178,8 +218,9 @@ int nv50_disp_set_cursor(struct nv50_core *c, u32 head, const struct nv50_disp_c
             return NV50_ERR_INVAL;
         }
     }
-    if (nv50_evo_wait(c, NV50_DISP_HEAD_CURSOR_DWORDS + 3)) return NV50_ERR_HW;
-    nv50_disp_head_cursor(c, head, cur);
+    for (h = 0; h < NV50_DISP_HEADS; h++) if (heads & (1u << h)) n++;
+    if (nv50_evo_wait(c, NV50_DISP_HEAD_CURSOR_DWORDS * n + 3)) return NV50_ERR_HW;
+    for (h = 0; h < NV50_DISP_HEADS; h++) if (heads & (1u << h)) nv50_disp_head_cursor(c, h, cur);
     return nv50_evo_update(c, NV_FALSE, 0);
 }
 

@@ -202,7 +202,7 @@ static void test_init_regs(void)
     CHECK(inst + 0x10000 <= core.vram_size - (1u << 20));
     CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x00000370);
-    CHECK_EQ(fake_reg(0x610028), 0x00810000);          /* core and cursor channel error intr (nv50_disp_chan_intr; M8) */
+    CHECK_EQ(fake_reg(0x610028), 0x01810000);          /* core and both cursor channels' error intr (nv50_disp_chan_intr; M8, chid 7 and 8) */
     CHECK_EQ(fake_reg(0x610270), 0x00010001);          /* the cursor PIO channel up (M8, test_cursor.c) */
     /* IOR power: DAC normal state all enabled, SOR pu, PIOR pu */
     CHECK_EQ(fake_reg(0x61a004) & 0x55, 0);
@@ -499,7 +499,7 @@ static void test_fini_and_unwind(void)
     CHECK_EQ(d->mem.push->vram_offset, push);
     CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x370);
-    CHECK_EQ(fake_reg(0x610028), 0x00810000);
+    CHECK_EQ(fake_reg(0x610028), 0x01810000);
     CHECK_EQ(fake_reg(0x610200), 0x01000013);
     CHECK(d->core.init);
     CHECK_EQ(d->core.cur, 2);                            /* SET_CONTEXT_DMA_NOTIFIER pushed again from 0 */
@@ -628,7 +628,7 @@ static void test_release_quiet(void)
     CHECK_EQ(d->mem.push->vram_offset, push);
     CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x370);
-    CHECK_EQ(fake_reg(0x610028), 0x00810000);
+    CHECK_EQ(fake_reg(0x610028), 0x01810000);
     CHECK_EQ(fake_reg(0x610200), 0x01000013);
     CHECK_EQ(d->core.cur, 2);
     CHECK_EQ(bar1_32(push + 0), nv50_evo_hdr(0x0088, 1));

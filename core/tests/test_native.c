@@ -436,20 +436,105 @@ static void test_native_rom(void)
     CHECK_EQ(n->head[0].t.clock, 65000); CHECK(n->head[0].t.nhsync); CHECK(n->head[0].t.nvsync);
     CHECK_EQ(out.sec_why, NV50_SEC_OFF);
 
-    /* ---- back to the capture card for the rest: DAC2 detached ---- */
-    fake_set_reg(0x610b6c, 0);
+    /* ---- clone on two heads (the display policy's secondary): the
+     * capture card on head 0 (1080p, aspect), the EIZO on head 1 at
+     * 1024x768's highest rate inside its limits (DMT 75 Hz), DAC2 owned by
+     * head 1; both heads' methods in one UPDATE, the same surface ---- */
     fake_armed_1080p();
-    fake_set_reg(0x610b6c, 0x00000001);                  /* still armed: the set detaches it */
+    fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 */
+    fake_set_reg(0x611014, 78750 | (2u << 22));          /* head 1's armed clock and raster (+0x540) */
+    fake_set_reg(0x61103c, 800u << 16 | 1312);
+    in.primary = 1;
+    in.secondary = 1;
+    in.refresh = 0;
+    p = d->core.cur;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.refresh, 60);
+    CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    CHECK_EQ(out.sec_width, 1024); CHECK_EQ(out.sec_height, 768); CHECK_EQ(out.sec_refresh, 75);
+    CHECK(n->head[1].on); CHECK_EQ(n->head[1].port, 1); CHECK_EQ(n->head[1].outps, 1u << 2);
+    CHECK_EQ(n->head[1].view.ow, 1024);                  /* analog: 1:1 */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0500, 2)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000002);  /* DAC2: OWNER HEAD1, RGB_CRT */
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 0x00000000);  /* DMT 1024x768@75: ++ */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0600, 1)) break;
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000101);  /* SOR0: head 0 */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0c10, 7)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 800u << 16 | 1312);     /* head 1's RASTER_SIZE */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0c60, 1)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), NV50_NATIVE_FB_OFFSET >> 8);   /* the same framebuffer */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0080, 2)) break;
+    CHECK_EQ(i + 3, d->core.cur);                        /* one UPDATE, at the end */
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.disp_heads, 3); CHECK_EQ(info.disp_primary, 1); CHECK_EQ(info.disp_secondary, 2);
+    CHECK_EQ(info.curs_heads, 2);                        /* both cursor channels up */
+    CHECK(d->curs1.init);
+    {
+        struct nv50_disp_ports_out po;
+        CHECK_EQ(nv50_disp_ports(&core, &po), NV50_OK);
+        CHECK_EQ(po.primary, 1); CHECK_EQ(po.secondary, 2); CHECK_EQ(po.sec_why, NV50_SEC_UP);
+        CHECK_EQ(po.port[0].head, 0); CHECK_EQ(po.port[1].head, 1);
+        CHECK_EQ(po.port[1].width, 1024); CHECK_EQ(po.port[1].refresh, 75);
+    }
+    /* the flip goes to both heads in one UPDATE; the status follows head 0 */
+    p = d->core.cur;
+    CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET, NV_FALSE), NV50_OK);
+    CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0860, 1));
+    CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x0c60, 1));
+    CHECK_EQ(bar1_32(push + (p + 4) * 4), nv50_evo_hdr(0x0080, 2));
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.head, 0); CHECK_EQ(st.total, 1125);
+    /* the cursor to both channels */
+    CHECK_EQ(nv50_cursor_move(&core, 10, 20), NV50_OK);
+    CHECK_EQ(fake_reg(0x647084), (20u << 16) | 10u);
+    CHECK_EQ(fake_reg(0x648084), (20u << 16) | 10u);
+    n->curs_pos_known = NV_FALSE;
+
+    /* the EIZO primary (60 Hz, the default), the capture card on head 1 at
+     * its 1080p with port 1's scaling (aspect) */
+    fake_set_reg(0x610b6c, 0x00000001);                  /* DAC2 on head 0 */
+    fake_set_reg(0x610b74, 0x00000102);                  /* SOR0 on head 1 */
+    fake_set_reg(0x610ad4, 65000 | (2u << 22));
+    fake_set_reg(0x610afc, 806u << 16 | 1344);
+    fake_set_reg(0x611014, 148500 | (2u << 22));
+    fake_set_reg(0x61103c, 0x04650898);
+    in.primary = 2;
+    p = d->core.cur;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 2); CHECK_EQ(out.refresh, 60); CHECK_EQ(out.out_width, 1024);
+    CHECK_EQ(out.secondary, 1); CHECK_EQ(out.sec_width, 1920); CHECK_EQ(out.sec_refresh, 60);
+    CHECK_EQ(n->head[1].scale, NV50_SCALE_ASPECT);
+    CHECK_EQ(n->head[1].view.ow, 1440);
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0600, 1)) break;
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000102);  /* SOR0: head 1, TMDS A */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0500, 2)) break;
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000001);  /* DAC2: head 0 */
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 0x00000003);  /* DMT 1024x768@60: -- */
+    /* a mode the second screen cannot take keeps it off; the primary is up */
+    in.secondary = 1;
+
+    /* ---- back to the capture card alone for the rest: head 1 cleared
+     * (no surface, cursor and LUT off), DAC2 detached ---- */
+    fake_armed_1080p();
+    fake_set_reg(0x610b6c, 0);                           /* detached after the UPDATE */
     in.primary = 1;
     in.secondary = 0;
     p = d->core.cur;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
-    CHECK_EQ(out.primary, 1);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 0); CHECK_EQ(out.sec_why, NV50_SEC_OFF);
+    CHECK(!n->head[1].on);
     for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0500, 1)) break;
     CHECK(i < d->core.cur);
     CHECK_EQ(bar1_32(push + (i + 1) * 4), 0);
-    fake_set_reg(0x610b6c, 0);
-    CHECK_EQ(n->sets, 5);
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0c74, 1)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0);           /* head 1's ISO ctxdma: none */
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.disp_heads, 1); CHECK_EQ(info.curs_heads, 1);
+    CHECK_EQ(n->sets, 7);
 
     /* ---- the mode set pushed the cursor off (no shape yet), the cursor
      * channel is up and GET_INFO maps its user page ---- */
@@ -500,7 +585,7 @@ static void test_native_rom(void)
     CHECK_EQ(fake_reg(0x647084), (49u << 16) | 99u);             /* hot spot 1,1 subtracted */
     CHECK_EQ(nv50_cursor_move(&core, 0, 0), NV50_OK);
     CHECK_EQ(fake_reg(0x647084), 0xffffffffu);                   /* -1, -1 */
-    CHECK_EQ(n->curs_moves, 2);
+    CHECK_EQ(n->curs_moves, 3);
     /* a second shape goes into the other image; the position is re-sent
      * with its hot spot */
     ci.hot_x = 3; ci.hot_y = 7;
@@ -566,7 +651,7 @@ static void test_native_rom(void)
     in.scale1 = NV50_SCALE_FULL;
     p = d->core.cur;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
-    CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 6);        /* the engine stays up across mode changes */
+    CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 8);        /* the engine stays up across mode changes */
     CHECK_EQ(out.fb_pitch, 1024); CHECK_EQ(out.bpp, 8);
     CHECK(out.flags & NV50_MODEF_PALETTE);
     CHECK_EQ(out.view_width, 1920); CHECK_EQ(out.view_height, 1080);
@@ -671,7 +756,7 @@ static void test_native_rom(void)
     CHECK(core.disp == d);                               /* the same block, the same memory */
     CHECK_EQ(d->mem.inst.addr, inst_addr);
     CHECK_EQ(d->mem.push->vram_offset, push);
-    CHECK_EQ(n->inits, 2); CHECK_EQ(n->sets, 7);
+    CHECK_EQ(n->inits, 2); CHECK_EQ(n->sets, 9);
     CHECK_EQ(n->state, NV50_DISPS_UP);
     CHECK_EQ(out.view_width, 1024); CHECK_EQ(out.view_height, 768);
     /* the cursor is back with the mode (M8): the channel up again, the

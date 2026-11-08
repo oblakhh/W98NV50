@@ -32,6 +32,7 @@
  *                     [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f]
  *                     [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y]
  *                     [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor]
+ *                     [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]]
  *                               native mode on the first TMDS output (or DCB entry N): the output
  *                               timing is the sink's EDID preferred mode (--mode 1920x1080 forces
  *                               the CEA fallback), the test pattern (or a flat --fill) is drawn at
@@ -44,7 +45,10 @@
  *                               interrupt and its forced ack); --keep leaves the core channel
  *                               running at exit so the picture stays (the fini's deactivation
  *                               blanks it); --hold keeps the process
- *                               (and its polling) up (M4, M6)
+ *                               (and its polling) up (M4, M6); --out2 drives DCB entries on head 1 as well (the display
+ *                               policy's second screen) with their own timing (their EDID's
+ *                               preferred, or --mode2: DMT, @Hz DMT/GTF) and scaling, the same
+ *                               framebuffer, one UPDATE for both heads
  *
  * The phase-1 commands are ports of nouveau's bring-up, from source and
  * unverified on hardware; run them per docs/hw/bringup.md, not blind.
@@ -557,6 +561,20 @@ static int output_timing(struct nv50_core *c, u32 outps, const char *mode, u32 s
     struct nv50_edid id;
     u8 edid[NV50_EDID_MAX];
     u32 len, i, tried = 0, analog_only = 1;
+    if (mode && strchr(mode, '@')) {          /* WxH@Hz: the analog policy's DMT/GTF timing */
+        char wh[32];
+        u32 w, h, hz = (u32)strtoul(strchr(mode, '@') + 1, NULL, 10), n = (u32)(strchr(mode, '@') - mode);
+        if (n >= sizeof wh) n = sizeof wh - 1;
+        memcpy(wh, mode, n);
+        wh[n] = 0;
+        if (parse_wh(wh, &w, &h) || nv50_disp_timing_std(w, h, hz, t) < 0) {
+            fprintf(stderr, "disp-set: %s: no DMT or GTF timing\n", mode);
+            return -1;
+        }
+        printf("output timing: %ux%u@%u (--mode): %u kHz, total %ux%u, sync %c%c, %u.%03u Hz\n", w, h, hz, t->clock, t->htotal,
+               t->vtotal, t->nhsync ? '-' : '+', t->nvsync ? '-' : '+', nv50_timing_mhz(t) / 1000, nv50_timing_mhz(t) % 1000);
+        return 0;
+    }
     if (mode) {
         u32 w, h;
         if (parse_wh(mode, &w, &h) || nv50_disp_timing_dmt(w, h, t)) {
@@ -783,11 +801,64 @@ static void fill_pattern8(volatile u8 *p, u32 w, u32 h, u32 pitch)
     free(tmp);
 }
 
+/* --out2 / --mode2 / --scale2: head 1 (the display policy's second screen) */
+static u32 disp_outps2;
+static const char *disp_mode2, *disp_scale2;
+static u32 disp_flips;                  /* --flip-test N: N base flips on every head up, each timed per head */
+
+/* --flip-test: HEAD_SET_OFFSET on every head up in one UPDATE (SCANOUT_BASE's
+ * push), alternating between the framebuffer and a second offset, and for
+ * each head the raster line at the push and when its OFFSET mirror (the
+ * g84 list's 0x610a84 + h * 0x540 and the +4 copy) shows the new value:
+ * does one UPDATE wait for both heads' vertical blanks, or does each head
+ * take its own at its own blank? */
+static void flip_test(struct nv50_core *c, u32 heads, u64 a, u64 b, u32 n)
+{
+    u32 k, h;
+    for (k = 0; k < n; k++) {
+        u64 target = (k & 1) ? b : a;
+        u32 want = (u32)(target >> 8), line0[2], seen_line[2], seen_us[2], other[2];
+        u64 t0;
+        int r;
+        for (h = 0; h < 2; h++) { line0[h] = nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(h)) & 0xffff; seen_us[h] = ~0u; seen_line[h] = 0; other[h] = 0; }
+        t0 = os_time_us();
+        r = nv50_disp_set_offset(c, heads, target);
+        while (os_time_us() - t0 < 60000ull) {
+            for (h = 0; h < 2; h++) {
+                if (!(heads & (1u << h)) || seen_us[h] != ~0u) continue;
+                if (nv_rd32(c, 0x610a88 + h * 0x540) == want) {
+                    seen_us[h] = (u32)(os_time_us() - t0);
+                    seen_line[h] = nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(h)) & 0xffff;
+                    other[h] = nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(h ^ 1u)) & 0xffff;
+                }
+            }
+            if ((!(heads & 1u) || seen_us[0] != ~0u) && (!(heads & 2u) || seen_us[1] != ~0u)) break;
+        }
+        printf("flip %u -> %llx (%d): pushed at lines %u/%u; head 0 took it after %d us at line %u (head 1 at %u); "
+               "head 1 after %d us at line %u (head 0 at %u); mirrors %08x/%08x %08x/%08x\n", k, (unsigned long long)target, r,
+               line0[0], line0[1], (int)seen_us[0], seen_line[0], other[0], (int)seen_us[1], seen_line[1], other[1],
+               nv_rd32(c, 0x610a84), nv_rd32(c, 0x610a88), nv_rd32(c, 0x610a84 + 0x540), nv_rd32(c, 0x610a88 + 0x540));
+        /* the same with the notifier: when does the UPDATE complete? */
+        for (h = 0; h < 2; h++) line0[h] = nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(h)) & 0xffff;
+        t0 = os_time_us();
+        if (nv50_evo_wait(c, 2 * 2 + 3) == 0) {
+            for (h = 0; h < 2; h++)
+                if (heads & (1u << h)) nv50_evo_mthd1(c, 0x0860 + h * 0x400, (u32)(target >> 8));
+            r = nv50_evo_update(c, NV_TRUE, 100);
+            printf("        with the notifier (%d): pushed at lines %u/%u, done after %u us at lines %u/%u\n", r, line0[0], line0[1],
+                   (u32)(os_time_us() - t0), nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(0)) & 0xffff,
+                   nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(1)) & 0xffff);
+        }
+        disp_poll(c, 5 + (k % 7) * 3);           /* the next push at another point of the frames */
+    }
+}
+
 /* disp-set [--out N] [--src WxH] [--scale m] [--mode 1920x1080] [--hold s] [--dump f]: M4, M6. */
 static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const char *src, const char *scale_name,
                         u32 hold, const char *dump_file)
 {
-    struct nv50_disp_timing t;
+    struct nv50_disp_timing t, t2;
+    u32 scale2 = NV50_DISP_SCALE_ASPECT;
     struct nv50_disp_fb fb;
     struct nv50_disp_cursor cur;
     struct nv50_bo_alloc_in in;
@@ -831,6 +902,18 @@ static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const 
     }
     if (output_timing(c, outps, mode, src_w, src_h, &t)) return 2;
     if (!src) { src_w = t.hdisplay; src_h = t.vdisplay; }
+    if (disp_outps2) {
+        u32 i;
+        if (disp_scale2 && parse_scale(disp_scale2, &scale2)) { fprintf(stderr, "disp-set: --scale2 takes none, centre, full or aspect\n"); return 2; }
+        for (i = 0; i < NV50_DISP_OUTPS; i++) {
+            if (!(disp_outps2 & (1u << i))) continue;
+            if (!c->disp->outp_valid[i]) { fprintf(stderr, "disp-set: no DCB entry %u\n", i); return 1; }
+            printf("head 1 output: dcb %u %s or %x i2c %u\n", i, dcb_type_name(c->disp->outp[i].type), c->disp->outp[i].or_,
+                   c->disp->outp[i].i2c_index);
+        }
+        printf("head 1: ");
+        if (output_timing(c, disp_outps2, disp_mode2, src_w, src_h, &t2)) return 2;
+    }
 
     if (fb_bpp != 8 && fb_bpp != 32) { fprintf(stderr, "disp-set: --bpp takes 8 or 32\n"); return 2; }
     memset(&in, 0, sizeof in);
@@ -874,13 +957,33 @@ static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const 
             printf("--- cycle %u ---\n", cycle + 1);
             if (disp_engine_up(c)) return 1;
         }
-        r = nv50_disp_set_mode(c, 0, outps, &t, &fb, scale, cur.enable ? &cur : NULL);
+        if (disp_outps2) {
+            struct nv50_disp_head_cfg cfg[NV50_DISP_HEADS];
+            memset(cfg, 0, sizeof cfg);
+            cfg[0].state = NV50_HEADCFG_ON; cfg[0].outps = outps; cfg[0].t = t; cfg[0].scale = scale;
+            cfg[0].cur = cur.enable ? &cur : NULL;
+            cfg[1].state = NV50_HEADCFG_ON; cfg[1].outps = disp_outps2; cfg[1].t = t2; cfg[1].scale = scale2;
+            cfg[1].cur = cur.enable ? &cur : NULL;
+            r = nv50_disp_set_heads(c, cfg, &fb);
+        } else {
+            r = nv50_disp_set_mode(c, 0, outps, &t, &fb, scale, cur.enable ? &cur : NULL);
+        }
         disp_summary(c, "after mode set");
         printf("disp-set: %s\n", r ? "FAILED" : "mode set complete");
+        if (!r && disp_outps2) {
+            u32 k;
+            printf("head 1 armed: total %08x clock %08x; head 0 armed: total %08x clock %08x; owners SOR %08x %08x DAC %08x %08x %08x\n",
+                   nv_rd32(c, 0x610afc + 0x540), nv_rd32(c, 0x610ad4 + 0x540), nv_rd32(c, 0x610afc), nv_rd32(c, 0x610ad4),
+                   nv_rd32(c, 0x610b74), nv_rd32(c, 0x610b7c), nv_rd32(c, 0x610b5c), nv_rd32(c, 0x610b64), nv_rd32(c, 0x610b6c));
+            for (k = 0; k < NV50_DISP_DACS; k++)
+                printf("DAC%u power 0x%06x = %08x\n", k, 0x61a004 + k * 0x800, nv_rd32(c, 0x61a004 + k * 0x800));
+        }
         if (!r && cur.enable) {
             r = nv50_curs_point(c, curs_x - (s32)hot_x, curs_y - (s32)hot_y);
-            printf("cursor: point %d,%d written (%d); 0x610270 %08x FREE %u\n", curs_x - (s32)hot_x, curs_y - (s32)hot_y, r,
-                   nv_rd32(c, 0x610270), nv_rd32(c, 0x647008) & 0x3f);
+            if (disp_outps2) nv50_curs_point_head(c, 1, curs_x - (s32)hot_x, curs_y - (s32)hot_y);
+            printf("cursor: point %d,%d written (%d); 0x610270 %08x FREE %u, 0x610280 %08x FREE %u\n", curs_x - (s32)hot_x,
+                   curs_y - (s32)hot_y, r, nv_rd32(c, 0x610270), nv_rd32(c, 0x647008) & 0x3f, nv_rd32(c, 0x610280),
+                   nv_rd32(c, 0x648008) & 0x3f);
         }
         if (r) {
             /* the recovery after a failed set (the --skip-super demonstration:
@@ -893,6 +996,7 @@ static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const 
         }
     }
     if (!bad) nv50_disp_log_mthd(c);
+    if (!bad && disp_flips) flip_test(c, disp_outps2 ? 3u : 1u, fb.vram_offset, fb.vram_offset + 0x100u * ((fb.pitch * 16u) >> 8), disp_flips);
     if (dump_file) dump_to(dump_file);
     if (hold) {
         printf("holding %u s (capshot now)\n", hold);
@@ -1075,6 +1179,19 @@ int main(int argc, char **argv)
                 p = *end == ',' ? end + 1 : end;
             }
         }
+        else if (!strcmp(argv[i], "--out2") && i + 1 < argc) {
+            const char *p = argv[++i];
+            while (*p) {
+                char *end;
+                unsigned long v = strtoul(p, &end, 0);
+                if (end == p || v >= NV50_DISP_OUTPS) { fprintf(stderr, "--out2: bad DCB index in %s\n", argv[i]); return 2; }
+                disp_outps2 |= 1u << v;
+                p = *end == ',' ? end + 1 : end;
+            }
+        }
+        else if (!strcmp(argv[i], "--mode2") && i + 1 < argc) disp_mode2 = argv[++i];
+        else if (!strcmp(argv[i], "--flip-test") && i + 1 < argc) disp_flips = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--scale2") && i + 1 < argc) disp_scale2 = argv[++i];
         else if (!strcmp(argv[i], "--load-detect")) disp_load_detect = 1;
         else if (!strcmp(argv[i], "--primary") && i + 1 < argc) pol_primary = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--secondary") && i + 1 < argc) { i++; pol_secondary = !strcmp(argv[i], "on") || !strcmp(argv[i], "1"); }

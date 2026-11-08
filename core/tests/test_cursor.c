@@ -219,7 +219,7 @@ static void test_channel(void)
     CHECK(d->curs.init);
     CHECK_EQ(fake_reg(0x610270), 0x00010001);           /* nv50_disp_pioc_init: 0x2000, then 1; the fake raises state 1 */
     CHECK_EQ(fake_reg_writes(0x610270), 2);
-    CHECK_EQ(fake_reg(0x610028), 0x00810000);           /* error interrupts: core (16) and cursor (23) */
+    CHECK_EQ(fake_reg(0x610028), 0x01810000);           /* error interrupts: core (16), the cursors of head 0 (23) and head 1 (24) */
     CHECK(fake_reg_write_seq(0x610270) > fake_reg_write_seq(0x610200));  /* after the core channel */
     seq_init = fake_reg_write_seq(0x610270);
 

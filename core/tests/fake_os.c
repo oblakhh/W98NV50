@@ -98,7 +98,8 @@ static u32 bar0_read(u32 off)
     case 0x001540: return cfg.units;
     case 0x10020c: return (u32)(vram_size & 0xffffff00u) | (u32)((vram_size >> 32) & 0xff);
     case 0x070000: return v & ~3u;
-    case 0x647008: return v ? v : 4;        /* the cursor PIO channel's FREE count: 4 unless a test sets it */
+    case 0x647008:                          /* the cursor PIO channels' FREE counts (heads 0, 1): 4 unless a test sets them */
+    case 0x648008: return v ? v : 4;
     case 0x100c80: return v & ~1u;
     case 0x0032ec: return v & ~0x100u;
     default: break;
@@ -133,7 +134,7 @@ static void bar0_write(u32 off, u32 v)
     /* PDISPLAY cursor PIO channel control (0x610270, chid 7): the state
      * field 17:16 follows the enable, as nv50_disp_pioc_init/fini wait for
      * it (0x2000 -> state 0, 1 -> state 1, bit 0 off -> state 0) */
-    if (off == 0x610270) v = (v & 1) ? (v | 0x00010000u) : (v & ~0x00030000u);
+    if (off == 0x610270 || off == 0x610280) v = (v & 1) ? (v | 0x00010000u) : (v & ~0x00030000u);   /* chid 7, 8 */
     bar0[off / 4] = v;
     writes[off / 4]++;
     wseq[off / 4] = ++write_seq;

@@ -607,10 +607,11 @@ static void intr_error(struct nv50_core *c, u32 chid)
         d->core.err_addr = addr;
         d->core.err_data = data;
         d->core.errored = 1;
-    } else if (chid == NV50_DISP_CURS_CHID) {
-        d->curs.err_addr = addr;        /* the cursor channel (M8): recorded, not fatal (positions only) */
-        d->curs.err_data = data;
-        d->curs.errored++;
+    } else if (chid == NV50_DISP_CURS_CHID || chid == NV50_DISP_CURS_CHID + 1) {
+        struct nv50_evo_curs *k = chid == NV50_DISP_CURS_CHID ? &d->curs : &d->curs1;
+        k->err_addr = addr;             /* a cursor channel (M8): recorded, not fatal (positions only) */
+        k->err_data = data;
+        k->errored++;
     }
     d->errors++;
 }
@@ -632,8 +633,11 @@ void nv50_disp_log_isr(struct nv50_core *c)
                d->core.errored ? "; the core channel is errored" : "");
         if (mthd == 0x0080) nv50_disp_log_mthd(c);
         if (d->curs.errored)
-            os_err("disp: ...of which %u on the cursor channel (chid 7): last addr %08x data %08x", d->curs.errored,
+            os_err("disp: ...of which %u on head 0's cursor channel (chid 7): last addr %08x data %08x", d->curs.errored,
                    d->curs.err_addr, d->curs.err_data);
+        if (d->curs1.errored)
+            os_err("disp: ...of which %u on head 1's cursor channel (chid 8): last addr %08x data %08x", d->curs1.errored,
+                   d->curs1.err_addr, d->curs1.err_data);
         d->errors_logged = n;
     }
     n = d->intr1_unknown_n + d->intr0_unknown_n;
@@ -989,7 +993,7 @@ void nv50_disp_fini(struct nv50_core *c)
     /* the cursor channel first (M8, nvkm's chan fini order: the user
      * channels before the core); a released engine's is the VBIOS's now,
      * and nv50_native_release has deactivated ours before releasing */
-    if (d->curs.init && !d->released) nv50_curs_chan_fini(c);
+    if ((d->curs.init || d->curs1.init) && !d->released) nv50_curs_chan_fini(c);
     if ((nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002) || (d->intr1_unknown & 0x00000100) ||
         (d->released && (nv_rd32(c, NV_PDISPLAY_INTR_1) & 0x00000100)))
         /* the VBIOS took the core channel for a mode set of its own (a

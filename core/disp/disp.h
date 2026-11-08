@@ -128,11 +128,13 @@ struct nv50_evo_core {
     u32 err_addr, err_data;     /* the 0x610080/84 record of the last one, decoded by nv50_disp_log_isr */
 };
 
-/* The cursor PIO channel (M8): nvkm_disp_chan chid 7 (nv50_disp_curs:
- * ctrl 7, user 7), nv50_disp_pioc_init/fini; its user page is BAR0
- * 0x647000 (NV50_PDISP_USER(7)), written directly: FREE, UPDATE,
- * SET_CURSOR_HOT_SPOT_POINT_OUT (cl507a.h). No push buffer, no RAMHT
- * entry. */
+/* The cursor PIO channels (M8): nvkm_disp_chan chid 7 + head
+ * (nv50_disp_curs: ctrl 7, user 7, plus the head index, nvkm_disp_chan_new_
+ * chid.ctrl = user->ctrl + args->v0.id), nv50_disp_pioc_init/fini; head h's
+ * user page is BAR0 0x647000 + h * 0x1000 (NV50_PDISP_USER(7 + h)), written
+ * directly: FREE, UPDATE, SET_CURSOR_HOT_SPOT_POINT_OUT (cl507a.h). No push
+ * buffer, no RAMHT entry. Head 1's (chid 8) serves the display policy's
+ * second screen. */
 #define NV50_DISP_CURS_CHID     7
 struct nv50_evo_curs {
     nv_bool init;               /* nv50_curs_chan_init done */
@@ -179,7 +181,8 @@ struct nv50_disp {
     u32 outp_count;
 
     struct nv50_evo_core core;
-    struct nv50_evo_curs curs;
+    struct nv50_evo_curs curs;          /* head 0's cursor channel (chid 7) */
+    struct nv50_evo_curs curs1;         /* head 1's (chid 8): the second screen's */
 
     /* interrupts. The ISR (nv50_disp_intr) only records: every field it
      * writes is a single 32-bit value; nothing is logged in interrupt
@@ -434,6 +437,31 @@ extern u32 nv50_disp_overscan_color;
  * connector property; the sink is driven as DVI). Pure. */
 void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, struct nv50_disp_view *v);
 
+/* What one head is to do in a mode set (nv50_disp_set_heads) */
+#define NV50_HEADCFG_KEEP   0u      /* not touched (its ORs, surface and cursor stay as they are) */
+#define NV50_HEADCFG_OFF    1u      /* its ORs detached, no surface (ISO ctxdma 0), cursor and LUT off */
+#define NV50_HEADCFG_ON     2u      /* the timing, scaler, surface, LUT and cursor below, driving `outps` */
+struct nv50_disp_head_cfg {
+    u32 state;                      /* NV50_HEADCFG_* */
+    u32 outps;                      /* DCB mask */
+    struct nv50_disp_timing t;      /* the head's own timing */
+    u32 scale;                      /* nv50_disp_scale */
+    const struct nv50_disp_cursor *cur;     /* NULL = off */
+};
+/* The mode set on both heads in one UPDATE (the display policy: head 0
+ * the primary screen, head 1 the secondary, each with its own timing,
+ * scaler and ORs, both scanning `fb`): each head's methods in
+ * nv50_head_flush_set order, a head turned off cleared
+ * (head507d_core_clr/curs_clr/olut_clr), every OR a head takes attached to
+ * it and every other OR armed on a touched head detached, then UPDATE with
+ * the notifier and the supervisor stages (each stage serves every head
+ * that changed; disp.c runs a head's scripts and VPLL by the SUPERVISOR
+ * bits). Checks the armed state per touched head afterwards. Errors as
+ * nv50_disp_set_mode, plus NV50_ERR_INVAL for an OR two heads ask for or
+ * no head left on. */
+int  nv50_disp_set_heads(struct nv50_core *c, const struct nv50_disp_head_cfg *cfg /* [NV50_DISP_HEADS] */,
+                         const struct nv50_disp_fb *fb);
+
 /* The whole mode set on head `head` driving the DCB outputs in `outps`
  * (bit i = DCB entry i; TMDS entries: SOR_SET_CONTROL SINGLE_TMDS_A/B by
  * link; ANALOG entries: DAC_SET_CONTROL OWNER + RGB_CRT and the polarity;
@@ -466,12 +494,14 @@ int  nv50_disp_timing_dmt(u32 w, u32 h, struct nv50_disp_timing *t);
 int  nv50_disp_timing_std(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t);
 int  nv50_disp_timing_gtf(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t);
 
-/* Pushes HEAD_SET_OFFSET for `head` and an UPDATE without a notifier (a
- * flip: the display takes it at the next vertical blank). Nothing waits. */
-int  nv50_disp_set_offset(struct nv50_core *c, u32 head, u64 vram_offset);
-/* Pushes HEAD_SET_BASE_LUT_LO/HI for a new LUT location and an UPDATE
- * (nouveau's double-buffered olut: the new table is written first). */
-int  nv50_disp_set_lut(struct nv50_core *c, u32 head, u64 lut_offset);
+/* Pushes HEAD_SET_OFFSET for every head in `heads` (bit h) and one UPDATE
+ * without a notifier (a flip: the display takes it at the next vertical
+ * blank). Nothing waits. */
+int  nv50_disp_set_offset(struct nv50_core *c, u32 heads, u64 vram_offset);
+/* Pushes HEAD_SET_BASE_LUT_LO/HI for a new LUT location on every head in
+ * `heads` and one UPDATE (nouveau's double-buffered olut: the new table is
+ * written first). */
+int  nv50_disp_set_lut(struct nv50_core *c, u32 heads, u64 lut_offset);
 /* head507d_olut_load's entry format: 257 entries of 4 u16 (R, G, B, pad),
  * each the 8-bit value << 6 (11 significant bits << 3); entry 256 repeats
  * entry 255 for the interpolating modes. `lut` is the CPU mapping. */
@@ -485,18 +515,24 @@ void nv50_disp_lut_write(volatile u16 *lut, u32 first, u32 count, const u32 *rgb
  * OFFSET_CURSOR, CONTEXT_DMA_CURSOR), and the conversion of USER's
  * CURSORSHAPE (api.h CURSOR_SET) into A8R8G8B8. */
 
-/* the cursor PIO channel up (0x610270 = 0x2000, wait; = 1, wait for state
- * 1) with its error interrupt (0x610028 bit 23), as nvkm_disp_chan_init;
- * after the core channel. NV50_ERR_TIMEOUT when the state never arrives
- * (logged); the engine then runs without a hardware cursor. */
+/* both heads' cursor PIO channels up (0x610270 + h * 0x10 = 0x2000, wait;
+ * = 1, wait for state 1) with their error interrupts (0x610028 bits 23,
+ * 24), as nvkm_disp_chan_init; after the core channel. NV50_ERR_TIMEOUT
+ * when head 0's state never arrives (logged); the engine then runs without
+ * a hardware cursor. Head 1's failing leaves the second screen without
+ * one (logged). */
 int  nv50_curs_chan_init(struct nv50_core *c);
-/* the channel deactivated (0x610270 bit 0 off, state wait) and its
- * interrupt off; before the core channel goes down */
+/* the channels deactivated (bit 0 off, state wait) and their interrupts
+ * off; before the core channel goes down */
 void nv50_curs_chan_fini(struct nv50_core *c);
-/* SET_CURSOR_HOT_SPOT_POINT_OUT + UPDATE through the user page: the image's
- * top-left in desktop pixels, signed (the head's hot spot is programmed
- * 0). Waits for FREE >= 4 first (100 ms, logged once). Under no lock. */
+/* SET_CURSOR_HOT_SPOT_POINT_OUT + UPDATE through head 0's user page: the
+ * image's top-left in desktop pixels, signed (the head's hot spot is
+ * programmed 0). Waits for FREE >= 4 first (100 ms, logged once). Under no
+ * lock. nv50_curs_point_head: the same on head `head`'s channel. */
 int  nv50_curs_point(struct nv50_core *c, s32 x, s32 y);
+int  nv50_curs_point_head(struct nv50_core *c, u32 head, s32 x, s32 y);
+/* the channel record of head h (curs, curs1) */
+struct nv50_evo_curs *nv50_curs_of(struct nv50_disp *d, u32 head);
 
 /* What the head shows (head827d_curs_set/_clr): nv50_disp_set_mode takes
  * it with the mode, nv50_disp_set_cursor pushes it alone with an UPDATE. */
@@ -511,8 +547,11 @@ struct nv50_disp_cursor {
  * reservation */
 void nv50_disp_head_cursor(struct nv50_core *c, u32 head, const struct nv50_disp_cursor *cur);
 #define NV50_DISP_HEAD_CURSOR_DWORDS    6
-/* the methods and an UPDATE without a notifier (taken at the vertical blank) */
+/* the methods and an UPDATE without a notifier (taken at the vertical
+ * blank); nv50_disp_set_cursor_heads: on every head in `heads` (bit h),
+ * one UPDATE */
 int  nv50_disp_set_cursor(struct nv50_core *c, u32 head, const struct nv50_disp_cursor *cur);
+int  nv50_disp_set_cursor_heads(struct nv50_core *c, u32 heads, const struct nv50_disp_cursor *cur);
 
 /* The conversion (pure): the masks of a CURSORSHAPE as api.h CURSOR_SET
  * describes them into `argb` (64 x 64 words, 256-byte rows, the shape at

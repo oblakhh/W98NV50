@@ -44,16 +44,26 @@
  *    (nv50_disp_release: the ISR acks nothing, no stage runs), then the
  *    policy decides about the channel and the handover registers
  *    (api.h). The next MODE_SET finishes the stale state and re-inits.
- *  - SCANOUT_BASE is HEAD_SET_OFFSET + UPDATE, SCANOUT_STATUS reads head
- *    0's raster (the primary's timing) and names the desktop's rows in it,
- *    PALETTE_SET writes the other half of a double-buffered LUT and points
- *    the heads at it (nouveau's olut).
+ *  - The secondary (mode_set_in.secondary on, a second screen): head 1
+ *    shows the same framebuffer on it with its own timing, scaler and OR
+ *    (a digital screen its preferred timing with port 2's or port 1's
+ *    scaling, an analog one the desktop mode at the highest rate inside its
+ *    limits), set with head 0 in one UPDATE (nv50_disp_set_heads); off when
+ *    nothing fits (NV50_SEC_NOFIT) or the setting is off, head 1 then
+ *    cleared with its ORs detached. A combined set that fails for another
+ *    reason than a timeout is tried again with the primary alone.
+ *  - SCANOUT_BASE is HEAD_SET_OFFSET on every head up + one UPDATE,
+ *    SCANOUT_STATUS reads head 0's raster (the primary's timing: vsync,
+ *    GetScanLine and the frame limit follow the primary) and names the
+ *    desktop's rows in it, PALETTE_SET writes the other half of a
+ *    double-buffered LUT and points the heads at it (nouveau's olut).
  *  - CURSOR_SET (M8, curs.c) converts USER's shape into the other half of
- *    a double-buffered cursor image BO and pushes the head's cursor
- *    methods with an UPDATE; the shape is kept and pushed again by every
- *    mode set (after a release too). CURSOR_MOVE writes the cursor PIO
- *    channel. MODE_RELEASE turns the cursor off and deactivates its
- *    channel before the engine is released.
+ *    a double-buffered cursor image BO and pushes the cursor methods of
+ *    every head up with an UPDATE; the shape is kept and pushed again by
+ *    every mode set (after a release too). CURSOR_MOVE writes each head's
+ *    cursor PIO channel (nv50.drv writes the pages GET_INFO maps). Before
+ *    the engine is released head 1 is turned off (the VBIOS finds its own
+ *    boot state: one head) and the cursors with their channels.
  *
  * Portable (GCC and Open Watcom). Everything that touches the engine runs
  * outside os_lock (the waits poll with interrupts on).
@@ -532,6 +542,21 @@ static int curs_ensure(struct nv50_core *c, struct nv50_native *n)
     return NV50_OK;
 }
 
+/* the heads showing the desktop (bit h) */
+static u32 heads_up(const struct nv50_native *n)
+{
+    return (n->head[0].on ? 1u : 0u) | (n->head[1].on ? 2u : 0u);
+}
+
+/* the last CURSOR_MOVE on every head up with a cursor channel; head 0's result */
+static int curs_points(struct nv50_core *c, struct nv50_native *n)
+{
+    s32 x = n->curs_x - (s32)n->curs_hot_x, y = n->curs_y - (s32)n->curs_hot_y;
+    int r = nv50_curs_point_head(c, 0, x, y);
+    if (n->head[1].on && c->disp->curs1.init) nv50_curs_point_head(c, 1, x, y);
+    return r;
+}
+
 static const char *comp_name(u32 comp)
 {
     return comp == NV50_CURSOR_COMP_XOR ? "xor" : comp == NV50_CURSOR_COMP_PREMULT ? "premult" : "alpha";
@@ -563,7 +588,7 @@ int nv50_native_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in 
     }
     if (in->flags & NV50_CURSORF_HIDE) {
         os_memset(&cur, 0, sizeof cur);
-        r = n->hwcur.enable ? nv50_disp_set_cursor(c, 0, &cur) : NV50_OK;
+        r = n->hwcur.enable ? nv50_disp_set_cursor_heads(c, heads_up(n), &cur) : NV50_OK;
         if (r != NV50_OK) {
             os_err("native: cursor hide: push failed (%d)", r);
             return r;
@@ -600,7 +625,7 @@ int nv50_native_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in 
     /* HW: show it; SOFT/OFF: the head's cursor goes off (the caller draws
      * the shape itself, or nothing) */
     if (cur.enable || n->hwcur.enable) {
-        r = nv50_disp_set_cursor(c, 0, &cur);
+        r = nv50_disp_set_cursor_heads(c, heads_up(n), &cur);
         if (r != NV50_OK) {
             os_err("native: cursor set: push failed (%d)", r);
             return r;
@@ -618,7 +643,7 @@ int nv50_native_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in 
             comp_name(cv.comp), cv.size, cv.size, half);
     /* the position again: the hot spot may have moved (CURSOR_MOVE clients;
      * the user-page clients re-send theirs) */
-    if (cur.enable && n->curs_pos_known) nv50_curs_point(c, n->curs_x - (s32)n->curs_hot_x, n->curs_y - (s32)n->curs_hot_y);
+    if (cur.enable && n->curs_pos_known) curs_points(c, n);
     return NV50_OK;
 }
 
@@ -631,7 +656,7 @@ int nv50_native_cursor_move(struct nv50_core *c, s32 x, s32 y)
     n->curs_pos_known = NV_TRUE;
     n->curs_moves++;
     if (!c->disp->curs.init) return NV50_ERR_HW;
-    return nv50_curs_point(c, x - (s32)n->curs_hot_x, y - (s32)n->curs_hot_y);
+    return curs_points(c, n);
 }
 
 u32 nv50_native_curs_lin(const struct nv50_core *c)
@@ -649,9 +674,27 @@ static void curs_park(struct nv50_core *c, struct nv50_native *n)
     if (!c->disp || c->disp->released || !c->disp->init_done) return;
     if (!c->disp->curs.init) return;
     os_memset(&off, 0, sizeof off);
-    if (n->hwcur.enable && nv50_disp_set_cursor(c, 0, &off) != NV50_OK)
+    if (n->hwcur.enable && nv50_disp_set_cursor_heads(c, heads_up(n) ? heads_up(n) : 1u, &off) != NV50_OK)
         os_warn("native: release: the cursor-off push failed; the VBIOS inherits the cursor state");
     nv50_curs_chan_fini(c);
+}
+
+/* before the engine is released: head 1 off with its ORs (the VBIOS's own
+ * mode sets drive head 0 only; it finds the state it booted with) */
+static void head1_park(struct nv50_core *c, struct nv50_native *n)
+{
+    struct nv50_disp_head_cfg cfg[NV50_DISP_HEADS];
+    int r;
+    if (!c->disp || c->disp->released || !c->disp->init_done || !n->head[1].on || !n->head[0].on) return;
+    os_memset(cfg, 0, sizeof cfg);
+    cfg[0].state = NV50_HEADCFG_ON;             /* head 0 as it is: the same methods again */
+    cfg[0].outps = n->head[0].outps;
+    cfg[0].t = n->head[0].t;
+    cfg[0].scale = n->head[0].scale;
+    cfg[1].state = NV50_HEADCFG_OFF;
+    r = nv50_disp_set_heads(c, cfg, &n->fb);
+    os_info("native: release: head 1 (port %u) turned off first (%d)", n->port[n->head[1].port].id, r);
+    n->head[1].on = NV_FALSE;
 }
 
 /* ---------------------------------------------------------------- mode set */
@@ -706,8 +749,9 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     struct nv50_mode m;
     struct nv50_disp_fb fb;
     struct nv50_disp_timing t;
-    struct nv50_port *p;
-    u32 prim, hz, why, scale, outps, sec_why;
+    struct nv50_disp_head_cfg cfg[NV50_DISP_HEADS];
+    struct nv50_port *p, *sp;
+    u32 prim, hz, why, scale, outps, sec_why, shz = 0, i;
     u64 size;
     int r;
     char whys[160];
@@ -747,12 +791,27 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
                 m.height);
     outps = port_outps(p, n->blind);
     scale = port_scale(p, n->blind, prim ? in->scale2 : in->scale1);
-    /* the secondary (two display controllers): the clone step */
+    /* the secondary on head 1 (two display controllers, each with its own
+     * timing): a digital screen its preferred timing (the desktop scaled
+     * in), an analog one the mode at the highest rate inside its limits */
+    os_memset(cfg, 0, sizeof cfg);
+    sp = &n->port[prim ^ 1u];
     if (!in->secondary) sec_why = NV50_SEC_OFF;
     else if (n->screens < 2) sec_why = NV50_SEC_NOSCREEN;
     else {
-        sec_why = NV50_SEC_FAILED;
-        os_warn("native: mode set %u: a second screen is asked for; head 1 is not driven by this build", in->id);
+        shz = nv50_native_pick_hz(sp, NV_FALSE, m.width, m.height, NV50_REFRESH_OPTIMAL);
+        if (!shz || nv50_native_port_timing(sp, NV_FALSE, m.width, m.height, shz, &cfg[1].t, &why)) {
+            if (!shz) nv50_native_port_timing(sp, NV_FALSE, m.width, m.height, 60, &cfg[1].t, &why);
+            why_log(whys, sizeof whys, why);
+            os_warn("native: mode set %u: the second screen (port %u, %s, \"%s\") cannot take %ux%u at any rate (%s): it stays off",
+                    in->id, sp->id, screen_name(sp->screen), sp->name, m.width, m.height, whys);
+            sec_why = NV50_SEC_NOFIT;
+        } else {
+            sec_why = NV50_SEC_UP;
+            cfg[1].state = NV50_HEADCFG_ON;
+            cfg[1].outps = port_outps(sp, NV_FALSE);
+            cfg[1].scale = port_scale(sp, NV_FALSE, prim ? in->scale1 : in->scale2);
+        }
     }
 
     os_memset(&fb, 0, sizeof fb);
@@ -773,6 +832,10 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
             (unsigned long long)fb.vram_offset, p->id, screen_name(p->screen), p->name, n->blind ? ", blind" : "", outps,
             t.hdisplay, t.vdisplay, hz, t.clock, scale, sec_name(sec_why),
             c->disp ? (c->disp->released ? "released" : "up") : "down", state_name(n->state));
+    if (sec_why == NV50_SEC_UP)
+        os_info("native: mode set %u: secondary port %u (%s, \"%s\", dcb mask %02x) on head 1: %ux%u @ %u Hz (%u kHz), scale %u",
+                in->id, sp->id, screen_name(sp->screen), sp->name, cfg[1].outps, cfg[1].t.hdisplay, cfg[1].t.vdisplay,
+                nv50_timing_hz(&cfg[1].t), cfg[1].t.clock, cfg[1].scale);
 
     /* Released (any policy; LEAVE keeps the channel running) or, unexpected,
      * the VBIOS took the core channel for its own INT 10h mode set
@@ -813,7 +876,28 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         n->shape.mode = NV50_CURSOR_SOFT;
         n->shape.reason = NV50_CURSOR_WHY_NOCHAN;
     }
-    r = nv50_disp_set_mode(c, 0, outps, &t, &fb, scale, n->hwcur.enable ? &n->hwcur : NULL);
+    cfg[0].state = NV50_HEADCFG_ON;
+    cfg[0].outps = outps;
+    cfg[0].t = t;
+    cfg[0].scale = scale;
+    cfg[0].cur = n->hwcur.enable ? &n->hwcur : NULL;
+    if (cfg[1].state == NV50_HEADCFG_ON) {
+        cfg[1].cur = n->hwcur.enable && c->disp->curs1.init ? &n->hwcur : NULL;
+    } else {
+        /* head 1 cleared when it showed something (the last set's
+         * secondary, or anything the hardware has on it) */
+        nv_bool busy = n->head[1].on;
+        for (i = 0; i < NV50_DISP_DACS; i++) if (c->disp->dac[i].arm.head & 2u) busy = NV_TRUE;
+        for (i = 0; i < NV50_DISP_SORS; i++) if (c->disp->sor[i].arm.head & 2u) busy = NV_TRUE;
+        cfg[1].state = busy ? NV50_HEADCFG_OFF : NV50_HEADCFG_KEEP;
+    }
+    r = nv50_disp_set_heads(c, cfg, &fb);
+    if (r != NV50_OK && r != NV50_ERR_TIMEOUT && cfg[1].state == NV50_HEADCFG_ON) {
+        os_err("native: mode set %u with the second screen FAILED (%d): again with the primary alone", in->id, r);
+        cfg[1].state = NV50_HEADCFG_OFF;
+        sec_why = NV50_SEC_FAILED;
+        r = nv50_disp_set_heads(c, cfg, &fb);
+    }
     if (r != NV50_OK) {
         /* The engine is ours but shows nothing we can trust. Give it back
          * (nv50_native_release FULL) so the display driver's VBE fallback
@@ -837,6 +921,14 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     n->head[0].t = t;
     n->head[0].scale = scale;
     nv50_disp_view_calc(fb.width, fb.height, t.hdisplay, t.vdisplay, scale, &n->head[0].view);
+    if (cfg[1].state == NV50_HEADCFG_ON) {
+        n->head[1].on = NV_TRUE;
+        n->head[1].port = prim ^ 1u;
+        n->head[1].outps = cfg[1].outps;
+        n->head[1].t = cfg[1].t;
+        n->head[1].scale = cfg[1].scale;
+        nv50_disp_view_calc(fb.width, fb.height, cfg[1].t.hdisplay, cfg[1].t.vdisplay, cfg[1].scale, &n->head[1].view);
+    }
     n->sec_why = sec_why;
     n->refresh = hz;
     n->scan_base = (u32)fb.vram_offset;
@@ -847,8 +939,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     c->fb_bpp = fb.bpp;
     n->state = NV50_DISPS_UP;
     n->sets++;
-    if (n->hwcur.enable && n->curs_pos_known)
-        nv50_curs_point(c, n->curs_x - (s32)n->curs_hot_x, n->curs_y - (s32)n->curs_hot_y);
+    if (n->hwcur.enable && n->curs_pos_known) curs_points(c, n);
 
     out->fb_offset = (u32)fb.vram_offset;
     out->fb_pitch = fb.pitch;
@@ -863,10 +954,19 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     out->primary = p->id;
     out->refresh = hz;
     out->sec_why = sec_why;
+    if (n->head[1].on) {
+        out->secondary = sp->id;
+        out->sec_width = n->head[1].t.hdisplay;
+        out->sec_height = n->head[1].t.vdisplay;
+        out->sec_refresh = nv50_timing_hz(&n->head[1].t);
+    }
     os_info("native: mode %ux%ux%u up (set %u): framebuffer at VRAM %x pitch %u; head 0: port %u, picture %ux%u on %ux%u @ %u Hz; "
             "secondary %s; %u supervisor stage(s) so far, %u forced ack(s), %u error(s)", m.width, m.height, m.bpp, n->sets,
             c->fb_offset, fb.pitch, p->id, n->head[0].view.ow, n->head[0].view.oh, t.hdisplay, t.vdisplay, hz, sec_name(sec_why),
             c->disp->super_run, c->disp->super_forced, c->disp->errors);
+    if (n->head[1].on)
+        os_info("native: head 1: port %u, picture %ux%u on %ux%u @ %u Hz", sp->id, n->head[1].view.ow, n->head[1].view.oh,
+                n->head[1].t.hdisplay, n->head[1].t.vdisplay, out->sec_refresh);
     return NV50_OK;
 }
 
@@ -892,6 +992,7 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     log_release_state(c, "before the release");
     handover = c->disp->vbios_handover;
     v610010 = c->disp->vbios_610010;
+    if (n) head1_park(c, n);            /* the second screen off: the VBIOS knows one head */
     if (n) curs_park(c, n);             /* M8: the cursor off, its channel down (the shape stays for the re-take) */
     /* every policy: interrupts off, nothing pending, the engine marked
      * released (the ISR acks nothing, the supervisor runs nothing from
@@ -934,7 +1035,7 @@ int nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset)
     /* inside the window and never below the framebuffer's base (the
      * VBIOS's VRAM, rule 6): a flip chain's buffers are fb_offset + k * frame */
     if ((vram_offset & 0xff) || vram_offset < c->fb_offset || vram_offset >= c->bar1_ident) return NV50_ERR_INVAL;
-    r = nv50_disp_set_offset(c, 0, vram_offset);
+    r = nv50_disp_set_offset(c, heads_up(n), vram_offset);
     if (r == NV50_OK) n->scan_base = vram_offset;
     else os_err("native: scanout base %x: push failed (%d)", vram_offset, r);
     return r;
@@ -987,7 +1088,7 @@ int nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32
     half = n->lut_half ^ 1u;
     nv50_disp_lut_write(lut_table(n, half), 0, 256, n->palette);
     os_wmb();
-    r = nv50_disp_set_lut(c, 0, n->lut->vram_offset + half * NATIVE_LUT_HALF);
+    r = nv50_disp_set_lut(c, heads_up(n), n->lut->vram_offset + half * NATIVE_LUT_HALF);
     if (r != NV50_OK) {
         os_err("native: palette: LUT switch push failed (%d)", r);
         return r;
@@ -1019,7 +1120,7 @@ void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out)
         out->disp_secondary = n->head[1].on ? n->port[n->head[1].port].id : 0;
         out->disp_heads = (h0->on ? 1u : 0u) | (n->head[1].on ? 2u : 0u);
         out->disp_refresh = n->refresh;
-        out->curs_heads = c->disp && c->disp->curs.init ? 1u : 0u;
+        out->curs_heads = !c->disp || !c->disp->curs.init ? 0u : n->head[1].on && c->disp->curs1.init ? 2u : 1u;
     }
 }
 
