@@ -26,7 +26,7 @@ SHADER  = $(filter-out $(ROOT)/shader/ir/print.c,$(wildcard $(ROOT)/shader/ir/*.
           $(wildcard $(ROOT)/shader/frontend/*.c) $(wildcard $(ROOT)/shader/backend/nv50/*.c)
 SRCS    = nv50hal.c vxd.c surface.c blt.c flip.c crt.c $(wildcard d3d/*.c) $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c \
           $(ROOT)/pushbuf/g3d.c $(SHADER)
-HDRS    = $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) hal.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h
+HDRS    = $(wildcard $(ROOT)/core/include/nv50core/*.h) $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) hal.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h
 
 all: $(OUT)/nv50hal.dll
 
