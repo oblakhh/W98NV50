@@ -12,6 +12,9 @@
  *   0x070000 FLUSH_CTRL   reads back with TRIGGER and BUSY clear
  *   0x100c80 TLB_FLUSH    reads back with TRIGGER clear
  *   0x0032ec PLAYLIST_LEN reads back with bit 8 (nouveau's "pending") clear
+ *   0x610020/24 PDISPLAY INTR_0/1  write-one-to-clear (the acks)
+ *   0x610030 SUPERVISOR   a write with bit 31 (the ack) clears the register
+ *   0x610200 core channel a write with bits 1:0 clear also clears bit 31 (busy)
  *   0x700000+ PMEM        the fake VRAM at (0x1700 << 16) + offset
  * Built with NV50_OS_MMIO_FUNCS like the core objects it links with.
  */
@@ -40,6 +43,8 @@ void fake_bar3_alias(u64 vram_addr);
 u32  fake_reg(u32 off);                       /* raw register storage */
 void fake_set_reg(u32 off, u32 v);
 u32  fake_reg_writes(u32 off);                /* how many times the core wrote off */
+u32  fake_reg_write_seq(u32 off);             /* global sequence number of the last write to off (order checks) */
+u32  fake_reg_write_lock_depth(u32 off);      /* os_lock depth at the last write to off; ~0 if never written */
 void fake_trace_open(FILE *f);                /* record every access from now on */
 void fake_trace_close(void);
 void fake_trace_note(const char *what);       /* "# what" line */

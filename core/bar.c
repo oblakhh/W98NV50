@@ -170,7 +170,6 @@ static void nv50_core_fini_locked(struct nv50_core *c)
     struct nv50_bo *b, *n;
 
     if (!c->vram_ready) return;
-    if (c->disp) nv50_disp_fini(c);     /* before its instance memory and BOs go */
     for (i = 1; i < NV50_MAX_CHANNELS; i++)
         if (c->chans[i].active) nv50_chan_destroy(c, i);
     for (b = c->bos; b; b = n) {
@@ -193,6 +192,10 @@ static void nv50_core_fini_locked(struct nv50_core *c)
 
 void nv50_core_fini(struct nv50_core *c)
 {
+    /* the display engine first, before its instance memory and BOs go, and
+     * outside the lock: its fini deactivates the core channel with a 2 s
+     * wait and runs a last supervisor poll (os_lock is cli in the VxD) */
+    if (c->vram_ready && c->disp) nv50_disp_fini(c);
     os_lock();
     nv50_core_fini_locked(c);
     os_unlock();

@@ -11,10 +11,22 @@
  * hardware) and nvkm_outp_route (arm = asy after a modeset). The g84 class
  * (g84.c) uses all of nv50's init, interrupt and supervisor code.
  *
- * Divergences (docs/modeset-plan.md M3):
+ * Divergences (docs/modeset-plan.md M3, section 4a):
  *  - nouveau runs the supervisor from a workqueue; here nv50_disp_intr
  *    only acks and records the stage, nv50_disp_super runs it when the
- *    caller polls (nv50tool) or, later, the VxD's timer/ISR (M7).
+ *    caller polls: nv50_disp_super_poll from the waiters (nv50tool) or
+ *    the VxD's timer/DPC (M7). The stages run with interrupts on (os_lock
+ *    is cli in the VxD; the IED scripts take hundreds of ms); a busy flag
+ *    keeps a re-entry out. The ISR logs nothing: it records, the poll
+ *    reports (nv50_disp_log_isr).
+ *  - A wait that times out or finds the channel errored, and the fini,
+ *    poll once more on the way out and, when the channel is still busy
+ *    with no supervisor request recorded (its interrupt lost), ack it
+ *    without a stage, loudly, so no request ever stays pending (rnndb:
+ *    "always ack ... Otherwise you get a nice lockup").
+ *  - nv50_disp_fini deactivates the core channel (nv50_disp_core_fini)
+ *    before the interrupts go off and the memory is freed, and a failed
+ *    init unwinds through it.
  *  - The IOR counts come from 0x610184 as in nouveau, but when the VBIOS
  *    left it 0 the source register 0x614004 is read instead (the init
  *    copies it there anyway).
@@ -28,6 +40,8 @@
 #define NV50_PDISP_ERR_ADDR(i)  (0x00610080u + (u32)(i) * 8u)
 #define NV50_PDISP_ERR_DATA(i)  (0x00610084u + (u32)(i) * 8u)
 #define NV50_PDISP_VBIOS_HANDOVER 0x006194e8u
+
+struct nv50_disp_hooks nv50_disp_hooks;     /* zero: no hook */
 
 static u32 ior_base(const struct nv50_ior *ior) { return ior->id * 0x800u; }   /* nv50_ior_base */
 
@@ -379,18 +393,34 @@ static void super_3_0(struct nv50_core *c, u32 head)
     super_ied_on(c, head, ior, 1, c->disp->head[head].asy.hz / 1000);
 }
 
-/* nv50_disp_super */
+/* nv50_disp_super. The pending bits are claimed under os_lock (the ISR
+ * writes them); the stages run outside it. */
 u32 nv50_disp_super(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
     u32 pending, super, h;
 
     if (!d) return 0;
+    os_lock();
+    if (d->super_busy || !d->super_pending) {
+        os_unlock();
+        return 0;
+    }
     pending = d->super_pending;
-    if (!pending) return 0;
     d->super_pending = 0;
+    d->super_busy = 1;
+    os_unlock();
+
+    if (nv50_disp_hooks.skip_super) {
+        nv50_disp_hooks.skip_super--;
+        os_warn("disp: TEST HOOK: supervisor request %02x dropped, not run, not acked (a lost interrupt)", pending);
+        d->super_busy = 0;
+        return 0;
+    }
+
     super = nv_rd32(c, NV50_PDISP_SUPERVISOR);
-    os_info("disp: supervisor %08x %08x", pending, super);
+    os_info("disp: supervisor %08x %08x [+%llu ms after the UPDATE]", pending, super,
+            (unsigned long long)((os_time_us() - d->update_us) / 1000));
 
     if (pending & 0x00000010) {
         if (c->debug) nv50_disp_log_mthd(c);
@@ -412,34 +442,79 @@ u32 nv50_disp_super(struct nv50_core *c)
             if (super & (0x00000080u << h)) super_3_0(c, h);
     }
 
-    NV_SRC("engine/disp/nv50.c:1431 nv50_disp_super ack");
-    nv_wr32(c, NV50_PDISP_SUPERVISOR, 0x80000000);
+    NV_SRC("engine/disp/nv50.c:1414 nv50_disp_super ack");
+    nv_wr32(c, NV50_PDISP_SUPERVISOR, NV50_DISP_SUPER_ACK);
     d->super_run++;
+    d->super_busy = 0;
     return pending;
+}
+
+/* The check is under os_lock so the ISR cannot be half way through
+ * recording the request. */
+nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why)
+{
+    struct nv50_disp *d = c->disp;
+    u32 super, intr1, ctrl;
+    nv_bool lost;
+
+    if (!d) return NV_FALSE;
+    os_lock();
+    super = nv_rd32(c, NV50_PDISP_SUPERVISOR);
+    intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
+    ctrl = nv_rd32(c, 0x610200);
+    lost = (ctrl & NV50_DISP_CHAN_BUSY) && !(intr1 & 0x00000070) && !d->super_pending && !d->super_busy;
+    os_unlock();
+    if (!lost) return NV_FALSE;
+    if (super & NV50_DISP_SUPER_ACK) {
+        /* an ack written with no request outstanding stays latched here
+         * (0x800002b0 on the card after a forced ack at the wrong moment,
+         * the channel busy for good, 2026-11-08): another one cannot help */
+        os_err("disp: %s: the core channel is busy (0x610200 = %08x) with an ack already latched in 0x610030 (%08x): "
+               "not acking again; the engine is stuck until a deactivation", why, ctrl, super);
+        return NV_FALSE;
+    }
+    os_err("disp: %s: the core channel is busy (0x610200 = %08x, 0x610030 = %08x) with no supervisor request recorded: "
+           "its interrupt was lost; acked without a stage", why, ctrl, super);
+    nv50_disp_log_state(c, "lost supervisor request");
+    NV_SRC("engine/disp/nv50.c:1414 nv50_disp_super ack (ours: a lost request)");
+    nv_wr32(c, NV50_PDISP_SUPERVISOR, NV50_DISP_SUPER_ACK);
+    d->super_forced++;
+    return NV_TRUE;
+}
+
+u32 nv50_disp_super_poll(struct nv50_core *c)
+{
+    if (!c->disp) return 0;
+    if (!c->have_irq) nv50_intr(c);
+    nv50_disp_log_isr(c);
+    return nv50_disp_super(c);
 }
 
 int nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 ms)
 {
     u64 start = os_time_us();
     u32 polls = 0;
+    const char *fail = NULL;
     for (;;) {
-        if (!c->have_irq) nv50_intr(c);
-        os_lock();
-        nv50_disp_super(c);
-        os_unlock();
+        nv50_disp_super_poll(c);
         if (done(c, ctx)) return 0;
         if (c->disp->core.errored) {
             os_err("disp: wait abandoned: the core channel errored");
-            nv50_disp_log_state(c, "wait, channel errored");
-            return -1;
+            fail = "wait, channel errored";
+            break;
         }
         if (os_time_us() - start > (u64)ms * 1000ull) {
             os_err("disp: wait timed out after %u ms", ms);
-            nv50_disp_log_state(c, "wait timeout");
-            return -1;
+            fail = "wait timeout";
+            break;
         }
         os_sleep_us(polls++ < 1000 ? 10 : 200);
     }
+    nv50_disp_log_state(c, fail);
+    /* nothing may stay pending behind an errored exit: one more poll (a
+     * stage recorded meanwhile runs), then a lost request is acked */
+    if (!nv50_disp_super_poll(c)) nv50_disp_super_recover(c, fail);
+    return -1;
 }
 
 /* ---------------------------------------------------------------- interrupts */
@@ -449,27 +524,54 @@ static const struct nv50_enum intr_error_type[] = {
     { 4, "INVALID_ARG", NULL }, { 5, "INVALID_STATE", NULL }, { 7, "UNRESOLVABLE_HANDLE", NULL }, { 0, NULL, NULL }
 };
 
-/* nv50_disp_intr_error */
+/* nv50_disp_intr_error, split: the ISR acks and records, the poll decodes */
 static void intr_error(struct nv50_core *c, u32 chid)
 {
     struct nv50_disp *d = c->disp;
     u32 data = nv_rd32(c, NV50_PDISP_ERR_DATA(chid));
     u32 addr = nv_rd32(c, NV50_PDISP_ERR_ADDR(chid));
-    u32 code = (addr & 0x00ff0000) >> 16;
-    u32 type = (addr & 0x00007000) >> 12;
-    u32 mthd = (addr & 0x00000ffc);
-    const struct nv50_enum *et = nv50_enum_find(intr_error_type, type);
 
-    os_err("disp: ERROR %u [%s] %02x chid %u mthd %04x data %08x", type, et ? et->name : "", code, chid, mthd, data);
-    if (chid == 0 && mthd == 0x0080) nv50_disp_log_mthd(c);
-    NV_SRC("engine/disp/nv50.c:1485-1486 nv50_disp_intr_error ack");
+    NV_SRC("engine/disp/nv50.c:1466-1467 nv50_disp_intr_error ack");
     nv_wr32(c, NV_PDISPLAY_INTR_0, 0x00010000u << chid);
     nv_wr32(c, NV50_PDISP_ERR_ADDR(chid), 0x90000000);
+    if (chid == 0) {
+        d->core.err_addr = addr;
+        d->core.err_data = data;
+        d->core.errored = 1;
+    }
     d->errors++;
-    if (chid == 0) d->core.errored = NV_TRUE;
 }
 
-/* nv50_disp_intr, with the supervisor work left for nv50_disp_super */
+void nv50_disp_log_isr(struct nv50_core *c)
+{
+    struct nv50_disp *d = c->disp;
+    u32 n;
+    if (!d) return;
+    if (d->errors != d->errors_logged) {
+        u32 addr = d->core.err_addr, data = d->core.err_data;
+        u32 code = (addr & 0x00ff0000) >> 16;
+        u32 type = (addr & 0x00007000) >> 12;
+        u32 mthd = (addr & 0x00000ffc);
+        const struct nv50_enum *et = nv50_enum_find(intr_error_type, type);
+        n = d->errors;
+        os_err("disp: ERROR %u [%s] %02x chid 0 mthd %04x data %08x (%u error interrupt%s since the last report%s)", type,
+               et ? et->name : "", code, mthd, data, n - d->errors_logged, n - d->errors_logged == 1 ? "" : "s",
+               d->core.errored ? "; the core channel is errored" : "");
+        if (mthd == 0x0080) nv50_disp_log_mthd(c);
+        d->errors_logged = n;
+    }
+    n = d->intr1_unknown_n + d->intr0_unknown_n;
+    if (n != d->intr_logged_n) {
+        os_err("disp: %u interrupt%s with bits we do not handle: INTR_1 %08x (%u, masked %08x), INTR_0 %08x (%u, masked %08x)%s",
+               n - d->intr_logged_n, n - d->intr_logged_n == 1 ? "" : "s", d->intr1_unknown, d->intr1_unknown_n,
+               d->intr1_masked, d->intr0_unknown, d->intr0_unknown_n, d->intr0_masked,
+               (d->intr1_unknown & 0x100) ? "; bit 8 is the VBIOS handover (nv50_disp_init)" : "");
+        d->intr_logged_n = n;
+    }
+}
+
+/* nv50_disp_intr, with the supervisor work left for nv50_disp_super and
+ * the logging for nv50_disp_log_isr */
 void nv50_disp_intr(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
@@ -502,21 +604,30 @@ void nv50_disp_intr(struct nv50_core *c)
     if (intr1 & 0x00000070) {
         d->super_pending = intr1 & 0x00000070;
         d->super_seen++;
-        NV_SRC("engine/disp/nv50.c:1530 nv50_disp_intr supervisor ack");
+        NV_SRC("engine/disp/nv50.c:1499-1502 nv50_disp_intr supervisor ack");
         nv_wr32(c, NV_PDISPLAY_INTR_1, d->super_pending);
     }
-    /* ours: anything else (the VBIOS handover bit 8, unknown bits) is acked
-     * and masked, loudly, so the PMC line cannot stay asserted */
+    /* Ours: anything else (bit 8, the VBIOS handover that nv50_disp_init
+     * handles; bit 9; bits 0x370 never enables) is acked so the PMC line
+     * drops, and counted for nv50_disp_log_isr. Not masked, as in nouveau,
+     * unless it storms. */
     unknown = intr1 & ~0x0000007cu;
     if (unknown) {
-        os_err("disp: INTR_1 %08x: unknown bits %08x acked and masked in 0x61002c", intr1, unknown);
         nv_wr32(c, NV_PDISPLAY_INTR_1, unknown);
-        nv_mask(c, NV50_PDISP_INTR_EN_1, unknown, 0);
+        d->intr1_unknown |= unknown;
+        if (++d->intr1_unknown_n >= NV50_DISP_INTR_STORM && !(d->intr1_masked & unknown)) {
+            nv_mask(c, NV50_PDISP_INTR_EN_1, unknown, 0);
+            d->intr1_masked |= unknown;
+        }
     }
-    if (intr0 & ~0x001f001fu) {
-        os_err("disp: INTR_0 %08x: unknown bits %08x acked and masked in 0x610028", intr0, intr0 & ~0x001f001fu);
-        nv_wr32(c, NV_PDISPLAY_INTR_0, intr0 & ~0x001f001fu);
-        nv_mask(c, NV_PDISPLAY_INTR_EN_0, intr0 & ~0x001f001fu, 0);
+    unknown = intr0 & ~0x001f001fu;
+    if (unknown) {
+        nv_wr32(c, NV_PDISPLAY_INTR_0, unknown);
+        d->intr0_unknown |= unknown;
+        if (++d->intr0_unknown_n >= NV50_DISP_INTR_STORM && !(d->intr0_masked & unknown)) {
+            nv_mask(c, NV_PDISPLAY_INTR_EN_0, unknown, 0);
+            d->intr0_masked |= unknown;
+        }
     }
 }
 
@@ -612,19 +723,11 @@ static int init_regs(struct nv50_core *c)
     return NV50_OK;
 }
 
-int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
+static int init_body(struct nv50_core *c, const struct nv50_bios *bios)
 {
-    struct nv50_disp *d;
+    struct nv50_disp *d = c->disp;
     u32 caps, i, n;
     int r;
-
-    if (!c->vram_ready || !c->instmem_ready) return NV50_ERR_HW;
-    if (c->disp) return NV50_ERR_BUSY;
-    d = (struct nv50_disp *)os_malloc(sizeof *d);
-    if (!d) return NV50_ERR_NOMEM;
-    os_memset(d, 0, sizeof *d);
-    c->disp = d;
-    d->bios = bios;
 
     /* ---- nv50_disp_oneinit ---- */
     caps = nv_rd32(c, 0x610184);                 /* nv50_{dac,sor,pior}_cnt */
@@ -645,6 +748,7 @@ int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
     /* nvkm_ramht_new(device, 0x1000, 0, disp->inst, ..): 512 entries, zeroed */
     if ((r = nv50_gpuobj_new(c, 0x1000, 0, NV_TRUE, &d->inst, &d->ramht)) != NV50_OK) return r;
     d->ramht_bits = 9;
+    if (nv50_disp_hooks.fail_init == 1) { os_warn("disp: TEST HOOK: init fails after the instance memory"); return NV50_ERR_HW; }
 
     /* Create output path objects for each VBIOS display path. */
     if (bios) {
@@ -669,6 +773,7 @@ int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
      * resource to 'fully enabled'. */
     for (n = 0; ior_nth(d, n) != NULL; n++)
         if (ior_nth(d, n)->present) nv50_ior_power(c, ior_nth(d, n), NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    if (nv50_disp_hooks.fail_init == 2) { os_warn("disp: TEST HOOK: init fails after the registers"); return NV50_ERR_HW; }
 
     /* the armed state the VBIOS left (nvkm_outp_init) */
     nv50_disp_read_state(c);
@@ -680,24 +785,77 @@ int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
     }
 
     if ((r = nv50_evo_core_init(c)) != NV50_OK) return r;
+    if (nv50_disp_hooks.fail_init == 3) { os_warn("disp: TEST HOOK: init fails after the core channel"); return NV50_ERR_HW; }
     d->init_done = NV_TRUE;
     return NV50_OK;
 }
 
-/* nv50_disp_fini writes the status registers (no-ops as acks); the
- * channel is left running so the picture stays. */
+int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
+{
+    struct nv50_disp *d;
+    int r;
+
+    if (!c->vram_ready || !c->instmem_ready) return NV50_ERR_HW;
+    if (c->disp) return NV50_ERR_BUSY;
+    d = (struct nv50_disp *)os_malloc(sizeof *d);
+    if (!d) return NV50_ERR_NOMEM;
+    os_memset(d, 0, sizeof *d);
+    d->bios = bios;
+    os_lock();
+    c->disp = d;                /* the ISR dispatches to us from here on */
+    os_unlock();
+    r = init_body(c, bios);
+    if (r != NV50_OK) {
+        os_err("disp: init FAILED (%d): undoing it (interrupts off, the channel deactivated if started, memory freed)", r);
+        nv50_disp_fini(c);
+    }
+    return r;
+}
+
 void nv50_disp_fini(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
-    u32 i;
+    u32 i, ctrl;
     if (!d) return;
-    NV_SRC("engine/disp/nv50.c:1540-1541 nv50_disp_fini");
+
+    /* nvkm_disp_chan_fini first: the channel we started (or got as far as
+     * starting: the init's unwind) is deactivated while the interrupts
+     * are still on, after an UPDATE in flight has finished (core_drain:
+     * a stage recorded but not run, or a request whose interrupt was
+     * lost, must not outlive the engine: rnndb, lockup). One the VBIOS
+     * left idle is not touched. */
+    ctrl = nv_rd32(c, 0x610200);
+    if (d->keep_channel && d->core.push_ctrl && (ctrl & 0x00000013))
+        os_warn("disp: fini: the core channel is LEFT RUNNING (keep) over memory we release: the picture stays, the next init deactivates it first");
+    else if (d->core.push_ctrl && (ctrl & 0x00000013)) nv50_evo_core_fini(c);
+    else if (d->core.push_ctrl) os_info("disp: core channel already inactive (0x610200 = %08x)", ctrl);
+
+    /* nvkm_disp_fini -> nv50_disp_fini: "disable all interrupts". nouveau
+     * writes the status registers 0x610024/0x610020 (a no-op); the enables
+     * are what keeps the line quiet once the ISR stops dispatching. */
+    os_lock();
+    NV_SRC("engine/disp/nv50.c:1511-1512 nv50_disp_fini (ours: the enables, 0x61002c/0x610028)");
+    nv_wr32(c, NV50_PDISP_INTR_EN_1, 0x00000000);
+    nv_wr32(c, NV_PDISPLAY_INTR_EN_0, 0x00000000);
     nv_wr32(c, NV_PDISPLAY_INTR_1, 0x00000000);
     nv_wr32(c, NV_PDISPLAY_INTR_0, 0x00000000);
+    /* status bits raised since the drain (the deactivation itself may
+     * raise one): the line will not deliver them any more, collect them */
+    nv50_disp_intr(c);
+    os_unlock();
+    nv50_disp_log_isr(c);
+    if (!nv50_disp_super(c) && nv50_disp_super_recover(c, "fini, interrupts off"))
+        os_err("disp: fini: a supervisor request was raised by the deactivation");
+
     for (i = 0; i < d->ramht_n; i++) nv50_gpuobj_del(c, &d->ramht_ent[i].inst);
     nv50_gpuobj_del(c, &d->ramht);
     nv50_gpuobj_del(c, &d->inst);
-    /* the push and sync BOs are kernel BOs: nv50_core_fini frees them */
+    if (d->core.push) nv50_bo_free(c, d->core.push->handle, 0, 0);
+    if (d->core.sync) nv50_bo_free(c, d->core.sync->handle, 0, 0);
+    os_info("disp: fini: 0x610200 = %08x, head 0 raster %08x/%08x (assembly/armed), %u supervisor stage(s) run, %u forced ack(s), %u error(s)",
+            nv_rd32(c, 0x610200), nv_rd32(c, 0x610af8), nv_rd32(c, 0x610afc), d->super_run, d->super_forced, d->errors);
+    os_lock();
     c->disp = NULL;
+    os_unlock();
     os_free(d);
 }

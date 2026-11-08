@@ -4,10 +4,15 @@
  * nouveau left in the card (ref/dumps/2026-11-08-nouveau-tmds.txt), the
  * scaling view math and the EDID parser on the capture card's EDID (M6), the
  * init register sequence, the display RAMHT and ctxdma words, the UPDATE
- * and GET_CAPABILITIES pushes, the interrupt and supervisor decode. With
- * the card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped with a
+ * and GET_CAPABILITIES pushes, the interrupt and supervisor decode; the
+ * M7 preparation (docs/modeset-plan.md 4a): the ISR records and the poll
+ * reports, a lost supervisor request is acked on a wait timeout, the fini
+ * order (channel deactivated before the interrupts go off, outside
+ * os_lock), a failed init unwinds and the next init works. With the
+ * card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped with a
  * message when absent): the mode set's methods and the supervisor stages
- * with the IED scripts and the VPLL on the fake card. No hardware.
+ * with the IED scripts and the VPLL on the fake card, run with the lock
+ * released. No hardware.
  */
 #include "testcore.h"
 #include "disp/disp.h"
@@ -321,24 +326,184 @@ static void test_intr(void)
     fake_set_reg(0x000100, 0);
     CHECK_EQ(nv50_disp_super(&core), 0x10);
     CHECK_EQ(d->super_pending, 0);
-    CHECK_EQ(fake_reg(0x610030), 0x80000000);
+    CHECK_EQ(fake_reg(0x610030), 0);                     /* acked (the fake clears the register on the ack) */
+    CHECK_EQ(fake_reg_write_lock_depth(0x610030), 0);    /* the stages and the ack run outside os_lock */
+    CHECK_EQ(d->super_busy, 0);
     CHECK_EQ(nv50_disp_super(&core), 0);
     /* stage 2 with the VPLL bit and no VBIOS: logged, no crash, acked */
     fake_set_reg(0x610ad0, 148500 | (2u << 22));
-    fake_set_reg(0x610030, 0x20 | 0x80 | 0x200);
+    fake_set_reg(0x610030, 0x80000000 | 0x20 | 0x80 | 0x200);
     d->super_pending = 0x20;
     CHECK_EQ(nv50_disp_super(&core), 0x20);
-    CHECK_EQ(fake_reg(0x610030), 0x80000000);
-    /* an ERROR on the core channel: decoded, acked, the channel marked */
+    CHECK_EQ(fake_reg(0x610030), 0);
+    /* a re-entry while a stage runs gets nothing and leaves the request recorded */
+    d->super_pending = 0x40;
+    d->super_busy = 1;
+    CHECK_EQ(nv50_disp_super(&core), 0);
+    CHECK_EQ(d->super_pending, 0x40);
+    d->super_busy = 0;
+    d->super_pending = 0;
+    /* INTR_1 bit 8 (the VBIOS handover) and bit 9 outside init: acked and
+     * counted by the ISR, not masked (0x61002c keeps 0x370), reported by
+     * the poll */
+    fake_set_reg(0x610024, 0x100);
+    nv50_disp_intr(&core);
+    CHECK_EQ(d->intr1_unknown, 0x100);
+    CHECK_EQ(d->intr1_unknown_n, 1);
+    CHECK_EQ(fake_reg(0x61002c), 0x370);
+    CHECK_EQ(d->intr1_masked, 0);
+    fake_set_reg(0x610024, 0);
+    nv50_disp_log_isr(&core);
+    CHECK_EQ(d->intr_logged_n, 1);
+    /* an ERROR on the core channel: the ISR acks and records (address and
+     * data words, the channel marked), nothing decoded until the poll */
     fake_set_reg(0x610020, 0x00010000);
     fake_set_reg(0x610080, (7u << 12) | 0x0088);
     fake_set_reg(0x610084, 0xf0000000);
     nv50_disp_intr(&core);
     CHECK_EQ(d->errors, 1);
     CHECK(d->core.errored);
+    CHECK_EQ(d->core.err_addr, (7u << 12) | 0x0088);
+    CHECK_EQ(d->core.err_data, 0xf0000000);
+    CHECK_EQ(d->errors_logged, 0);
     CHECK_EQ(fake_reg(0x610080), 0x90000000);
     CHECK(nv50_evo_wait(&core, 2) != 0);                 /* refused on an errored channel */
+    nv50_disp_log_isr(&core);
+    CHECK_EQ(d->errors_logged, 1);
     fake_set_reg(0x610020, 0);
+    /* a request larger than the push buffer is refused (and logged) */
+    d->core.errored = 0;
+    CHECK(nv50_evo_wait(&core, NV50_EVO_PUSH_MAX + 1) != 0);
+    CHECK(nv50_evo_wait(&core, 2) == 0);
+}
+
+static nv_bool never_done(struct nv50_core *c, void *ctx)
+{
+    (void)c; (void)ctx;
+    return NV_FALSE;
+}
+
+/* 4a finding 1: a supervisor request whose interrupt was lost (the channel
+ * busy, nothing recorded, INTR_1 clear) is acked on the wait's way out, so
+ * a wait that times out leaves nothing pending; one whose interrupt is
+ * still on its way (INTR_1 bit set) is left to the ISR; the periodic poll
+ * never forces an ack */
+static void test_super_lost(void)
+{
+    struct nv50_disp *d = core.disp;
+    u32 run = d->super_run, forced = d->super_forced;
+
+    d->core.errored = 0;
+    core.have_irq = NV_FALSE;                            /* polled, as nv50tool without an IRQ (the fake never fires one) */
+    fake_set_reg(0x000100, 0x04000000);                  /* PMC: PDISPLAY, for the polled nv50_intr */
+    /* stage 1 raised (the card's values: 0x610200 busy, 0x610030 0x2a0),
+     * the ISR records it, the hook drops it: lost */
+    fake_set_reg(0x610024, 0x10);
+    fake_set_reg(0x610030, 0x2a0);
+    fake_set_reg(0x610200, 0xcb0d001b);
+    nv50_disp_hooks.skip_super = 1;
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 5), -1);
+    CHECK_EQ(nv50_disp_hooks.skip_super, 0);
+    CHECK_EQ(fake_reg(0x610030), 0);                     /* acked without a stage */
+    CHECK_EQ(fake_reg_writes(0x610030), 3);              /* once: the two acks of test_intr, then this */
+    CHECK_EQ(d->super_forced, forced + 1);
+    CHECK_EQ(d->super_run, run);
+    CHECK_EQ(d->super_pending, 0);
+    CHECK_EQ(fake_reg_write_lock_depth(0x610030), 0);
+    /* a busy channel with its request's interrupt not yet taken (an IRQ
+     * line, the ISR has not run): no forced ack, not from the poll and not
+     * from a wait's exit */
+    fake_set_reg(0x610024, 0x40);
+    fake_set_reg(0x610030, 0x2b0);
+    core.have_irq = NV_TRUE;
+    CHECK_EQ(nv50_disp_super_poll(&core), 0);
+    CHECK_EQ(fake_reg(0x610030), 0x2b0);
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 5), -1);
+    CHECK_EQ(fake_reg(0x610030), 0x2b0);
+    CHECK_EQ(d->super_forced, forced + 1);
+    /* ...then the ISR runs and the poll runs the stage */
+    core.have_irq = NV_FALSE;
+    CHECK_EQ(nv50_disp_super_poll(&core), 0x40);
+    CHECK_EQ(fake_reg(0x610030), 0);
+    CHECK_EQ(d->super_run, run + 1);
+    CHECK_EQ(d->super_forced, forced + 1);
+    /* nothing pending, the channel still "busy" (the fake clears nothing):
+     * the poll is quiet; a wait's exit acks (the stall case) */
+    CHECK_EQ(nv50_disp_super_poll(&core), 0);
+    CHECK_EQ(d->super_forced, forced + 1);
+    CHECK_EQ(fake_reg(0x610024), 0);
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 5), -1);
+    CHECK_EQ(d->super_forced, forced + 2);
+    /* the channel idle: a wait's exit acks nothing */
+    fake_set_reg(0x610200, 0x490e001b);
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 5), -1);
+    CHECK_EQ(d->super_forced, forced + 2);
+    fake_set_reg(0x000100, 0);
+    core.have_irq = NV_TRUE;
+}
+
+/* 4a findings 2 and 3: the fini deactivates the core channel (bits 4 and
+ * 1:0 of 0x610200, outside os_lock, the error interrupt off) before the
+ * engine's interrupt enables go, acks a request left pending, frees the
+ * instance memory and the BOs and clears c->disp; a failed init unwinds
+ * through the same path and the next init works, from the same instance
+ * memory (nothing leaked). */
+static void test_fini_and_unwind(void)
+{
+    struct nv50_disp *d = core.disp;
+    u64 inst = d->inst.addr;
+    u32 h;
+
+    fake_set_reg(0x610200, 0xcb0d001b);                 /* the channel running and busy (the card's value with a request stalled) */
+    fake_set_reg(0x610030, 0x2a0);
+    fake_set_reg(0x610024, 0);
+    nv50_disp_fini(&core);
+    CHECK(core.disp == NULL);
+    CHECK_EQ(fake_reg(0x610200) & 0x13, 0);              /* deactivated */
+    CHECK_EQ(fake_reg(0x610200), 0x4b0d0008);           /* bits 4, 1:0 off, and the fake drops busy with them */
+    CHECK_EQ(fake_reg(0x61002c), 0);                     /* interrupts off */
+    CHECK_EQ(fake_reg(0x610028), 0);
+    CHECK_EQ(fake_reg(0x610030), 0);                     /* the stalled request acked */
+    CHECK(fake_reg_write_seq(0x610200) < fake_reg_write_seq(0x61002c));   /* channel first, then the enables */
+    CHECK(fake_reg_write_seq(0x610030) < fake_reg_write_seq(0x610200));   /* the lost request acked before the deactivation */
+    CHECK_EQ(fake_reg_write_lock_depth(0x610200), 0);    /* the deactivation and its 2 s wait: not under the lock */
+    CHECK_EQ(fake_lock_depth(), 0);
+    CHECK_EQ(fake_reg(0x610010) & 0xff, 9);              /* nouveau never undoes 0x610010 */
+
+    /* a failed init at each step: undone, the next init clean */
+    for (h = 1; h <= 3; h++) {
+        nv50_disp_hooks.fail_init = h;
+        fake_set_reg(0x61002c, 0x370 * (h > 1));
+        CHECK_EQ(nv50_disp_init(&core, NULL), NV50_ERR_HW);
+        CHECK(core.disp == NULL);
+        CHECK_EQ(fake_reg(0x61002c), 0);
+        CHECK_EQ(fake_reg(0x610028), 0);
+        CHECK_EQ(fake_reg(0x610200) & 0x13, 0);
+        CHECK_EQ(fake_lock_depth(), 0);
+    }
+    nv50_disp_hooks.fail_init = 0;
+    CHECK_EQ(fake_reg(0x610200), 0x01000000);            /* step 3 started the channel (0x01000013) and the unwind deactivated it */
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
+    d = core.disp;
+    CHECK(d != NULL);
+    if (!d) return;
+    CHECK_EQ(d->inst.addr, inst);                        /* the same instance memory: the unwinds freed theirs */
+    CHECK_EQ(fake_reg(0x61002c), 0x370);
+    CHECK_EQ(fake_reg(0x610028), 0x00010000);
+    CHECK_EQ(fake_reg(0x610200), 0x01000013);
+    CHECK(d->core.init);
+    CHECK_EQ(d->core.cur, 2);                            /* SET_CONTEXT_DMA_NOTIFIER pushed again from 0 */
+    CHECK_EQ(fake_reg(0x640000), 2 << 2);
+    /* a second init while one is up is refused, and the fini of a clean
+     * engine (no request pending) writes no ack */
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_ERR_BUSY);
+    {
+        u32 acks = fake_reg_writes(0x610030);
+        nv50_disp_fini(&core);
+        CHECK(core.disp == NULL);
+        CHECK_EQ(fake_reg_writes(0x610030), acks);
+    }
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
 }
 
 /* ---------------------------------------------------------------- with the card's ROM */
@@ -444,6 +609,8 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     d->super_pending = 0x20; fake_set_reg(0x610030, 0x20 | 0x80 | 0x200);
     CHECK_EQ(nv50_disp_super(&core), 0x20);
     CHECK_EQ(fake_reg(0x614100), 0x10000611);
+    CHECK_EQ(fake_reg_write_lock_depth(0x614100), 0);    /* the VPLL and the IED scripts run outside os_lock */
+    CHECK_EQ(fake_reg_write_lock_depth(0x61c00c), 0);
     {
         /* nv50_devinit_pll_set for VPLL0: 0x614104 = M1 << 16 | N1, 0x614108 = P << 28 | M2 << 16 | N2;
          * nouveau's card values 00020014 / 200a0016 = 148500 kHz; ours must reach the same clock */
@@ -457,7 +624,7 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     CHECK_EQ(fake_reg(0x614300) & 0x707, 0);            /* link 1: div 0 */
     d->super_pending = 0x40; fake_set_reg(0x610030, 0x40 | 0x80);
     CHECK_EQ(nv50_disp_super(&core), 0x40);
-    CHECK_EQ(fake_reg(0x610030), 0x80000000);
+    CHECK_EQ(fake_reg(0x610030), 0);
     CHECK_EQ(d->super_run, 3);
 
     /* M6: a 640x480 source scaled with aspect onto the same timing: the
@@ -496,6 +663,8 @@ int main(void)
         test_update_and_caps();
         test_wind();
         test_intr();
+        test_super_lost();
+        test_fini_and_unwind();
     }
     if (load_rom(&b) == 0) test_mode_set_rom(&b);
     else fprintf(stderr, "test_disp: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): mode set test skipped\n");

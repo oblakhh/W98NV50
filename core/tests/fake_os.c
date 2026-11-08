@@ -11,6 +11,10 @@
 static struct fake_cfg cfg;
 static u32 *bar0;            /* register storage, BAR0_SIZE bytes */
 static u32 *writes;          /* write counters per register */
+static u32 *wseq;            /* sequence number of the last write per register */
+static u8 *wlock;            /* os_lock depth at the last write per register */
+static u32 write_seq;
+static u32 lock_depth, lock_count;
 static u8 *vram, *bar1, *bar3;
 static u64 vram_size, bar1_size, bar3_size;
 static u64 now_us;
@@ -50,6 +54,8 @@ u8 *fake_bar3(u64 *size) { if (size) *size = bar3_size; return bar3; }
 u32 fake_reg(u32 off) { return bar0[off / 4]; }
 void fake_set_reg(u32 off, u32 v) { bar0[off / 4] = v; }
 u32 fake_reg_writes(u32 off) { return writes[off / 4]; }
+u32 fake_reg_write_seq(u32 off) { return wseq[off / 4]; }
+u32 fake_reg_write_lock_depth(u32 off) { return writes[off / 4] ? wlock[off / 4] : ~0u; }
 void fake_log_quiet(int q) { quiet = q; }
 
 /* ---------------------------------------------------------------- trace */
@@ -113,8 +119,20 @@ static void bar0_write(u32 off, u32 v)
         else fprintf(stderr, "fake_os: PRAMIN write beyond VRAM: %llx\n", (unsigned long long)a);
         return;
     }
+    /* PDISPLAY SUPERVISOR (0x610030): the ack (bit 31 written) clears the
+     * request, PENDING and the stage bits; any other value is stored (a
+     * test raising a request) */
+    if (off == 0x610030 && (v & 0x80000000u)) v = 0;
+    /* PDISPLAY INTR_0/INTR_1: write-one-to-clear status, as on the card */
+    if (off == 0x610020 || off == 0x610024) v = bar0[off / 4] & ~v;
+    /* PDISPLAY core channel control: disabling the channel (bits 1:0 off)
+     * ends its busy state (bit 31), as the card does (0x49000008 after a
+     * deactivation, STATUS.md 2026-11-08) */
+    if (off == 0x610200 && !(v & 3)) v &= ~0x80000000u;
     bar0[off / 4] = v;
     writes[off / 4]++;
+    wseq[off / 4] = ++write_seq;
+    wlock[off / 4] = (u8)(lock_depth > 255 ? 255 : lock_depth);
 }
 
 static int which(const struct os_bar_map *m)
@@ -180,9 +198,12 @@ void os_wr08(const struct os_bar_map *m, u32 off, u8 v)
 int os_device_open(void)
 {
     if (!cfg.vram_mb) fake_configure(NULL);
-    free(bar0); free(writes); free(vram); free(bar1); free(bar3);
+    free(bar0); free(writes); free(wseq); free(wlock); free(vram); free(bar1); free(bar3);
     bar0 = calloc(1, BAR0_SIZE);
     writes = calloc(1, BAR0_SIZE);
+    wseq = calloc(1, BAR0_SIZE);
+    wlock = calloc(1, BAR0_SIZE / 4);
+    write_seq = 0;
     vram_size = (u64)cfg.vram_mb << 20;
     bar3_size = (u64)cfg.bar3_mb << 20;
     bar1_size = (u64)cfg.bar1_mb << 20;
@@ -192,7 +213,7 @@ int os_device_open(void)
     now_us = 0;
     irq_fn = NULL;
     bar3_alias = ~0ull;
-    return (bar0 && writes && vram && bar1 && bar3) ? 0 : -1;
+    return (bar0 && writes && wseq && wlock && vram && bar1 && bar3) ? 0 : -1;
 }
 
 void os_device_close(void) {}
@@ -215,7 +236,6 @@ u32  os_pci_read32(u32 offset) { (void)offset; return 0; }
 void os_pci_write32(u32 offset, u32 value) { (void)offset; (void)value; }
 void os_wmb(void) {}
 
-static u32 lock_depth, lock_count;
 void os_lock(void) { lock_depth++; lock_count++; }
 void os_unlock(void)
 {

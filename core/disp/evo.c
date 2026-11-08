@@ -18,6 +18,7 @@
  */
 #include "disp/disp.h"
 #include "hw/nv50_regs.h"
+#include "hw/nv50_defs.h"
 
 /* PDISPLAY registers nouveau uses by number (rnndb display/g80_pdisplay.xml
  * names them; not in the generated selection) */
@@ -110,7 +111,10 @@ int nv50_evo_wait(struct nv50_core *c, u32 dwords)
         os_err("disp: evo: channel %s", k->init ? "errored" : "not initialised");
         return -1;
     }
-    if (dwords > NV50_EVO_PUSH_MAX) return -1;
+    if (dwords > NV50_EVO_PUSH_MAX) {
+        os_err("disp: evo: a request of %u dwords exceeds the push buffer (%u usable)", dwords, NV50_EVO_PUSH_MAX);
+        return -1;
+    }
     if (k->cur + dwords >= NV50_EVO_PUSH_MAX) {
         if (evo_wind(c)) return -1;
         nv50_evo_kick(c);
@@ -150,26 +154,37 @@ void nv50_evo_mthd1(struct nv50_core *c, u32 mthd, u32 data)
 
 /* ---------------------------------------------------------------- ctxdmas and the RAMHT */
 
-/* engine/dma/usernv50.c nv50_dmaobj_new for a nv_dma_v0 with TARGET_VRAM,
- * ACCESS_RDWR and no nv50_dma_v0 class data (dispnv50/disp.c
- * nv50_dmac_create): user = PRIV_US 1, part = PART_256 1, comp NONE 0,
- * kind PITCH 0, class NV_DMA_IN_MEMORY:
- *   flags0 = comp << 29 | kind << 22 | user << 20 | 0x00010000 (VRAM)
- *          | 0x00080000 (ACCESS_RW) | class                    = 0x0019003d
- *   flags5 = part << 16
- * then nv50_dmaobj_bind writes the 24-byte object. Without the access bits
- * (rnndb G80_DMAOBJ FLAGS.ACCESSRW = USEVM) the EVO refuses the handle:
- * SET_CONTEXT_DMA_NOTIFIER -> ERROR 4 INVALID_ARG code 84 on the card
- * (2026-11-08). */
+/* The ctxdma words for the core channel's two handles, as nouveau builds
+ * them: dispnv50/disp.c nv50_dmac_create asks NV_DMA_IN_MEMORY objects
+ * with TARGET_VRAM and ACCESS_RDWR and no nv50_dma_v0 class data (lines
+ * 291-311); engine/dma/user.c maps RDWR to NV_MEM_ACCESS_RW (130-131);
+ * engine/dma/usernv50.c nv50_dmaobj_new takes the size == 0 defaults for a
+ * non-VM target, PRIV_US / PART_256 / COMP_NONE / KIND_PITCH (106-109), and
+ *   flags0 = comp << 29 | kind << 22 | user << 20 | class     (121-122)
+ *          | 0x00010000  TARGET_VRAM                           (130)
+ *          | 0x00080000  NV_MEM_ACCESS_RW                      (149-150)
+ *          = 0x0019003d
+ *   flags5 = part << 16 = 0x00010000                          (123)
+ * then nv50_dmaobj_bind writes the 24-byte object (51-57). In rnndb's
+ * terms (memory/g80_vm.xml G80_DMAOBJ, core/hw/nv50_defs.h): TARGET VRAM,
+ * ACCESSRW READ_WRITE, ACCESSUS USER_SUPERVISOR, STORAGE_TYPE 0,
+ * COMPRESSION 0, EXTRA2 PART_CYCLE SHORT.
+ *
+ * M3's first try left ACCESSRW at USEVM (0x0011003d) and the EVO refused
+ * the handle, SET_CONTEXT_DMA_NOTIFIER -> ERROR 4 INVALID_ARG code 84 on
+ * the card (STATUS.md 2026-11-08); with READ_WRITE it works. Why a display
+ * ctxdma with no VM behind it needs the access mode spelled out is open
+ * (docs/hw/questions.md). */
 void nv50_evo_dmaobj_vram(struct nv50_core *c, struct nv50_gpuobj *o, u64 start, u64 limit)
 {
     NV_SRC("engine/dma/usernv50.c:51-57 nv50_dmaobj_bind (disp ctxdma, VRAM, RW, priv US, part 256)");
-    nv50_wo32(c, o, 0x00, (0u << 29) | (0u << 22) | (1u << 20) | 0x00080000u | 0x00010000u | NV50_DISP_DMA_IN_MEMORY);
-    nv50_wo32(c, o, 0x04, (u32)limit);
-    nv50_wo32(c, o, 0x08, (u32)start);
-    nv50_wo32(c, o, 0x0c, (u32)(limit >> 32) << 24 | (u32)(start >> 32));
-    nv50_wo32(c, o, 0x10, 0x00000000);
-    nv50_wo32(c, o, 0x14, 1u << 16);
+    nv50_wo32(c, o, NV_G80_DMAOBJ_FLAGS, NV_G80_DMAOBJ_FLAGS_TARGET_VRAM | NV_G80_DMAOBJ_FLAGS_ACCESSRW_READ_WRITE |
+                                         NV_G80_DMAOBJ_FLAGS_ACCESSUS_USER_SUPERVISOR | NV50_DISP_DMA_IN_MEMORY);
+    nv50_wo32(c, o, NV_G80_DMAOBJ_LIMIT, (u32)limit);
+    nv50_wo32(c, o, NV_G80_DMAOBJ_START, (u32)start);
+    nv50_wo32(c, o, NV_G80_DMAOBJ_EXTRA, (u32)(limit >> 32) << NV_G80_DMAOBJ_EXTRA_LIMIT_HIGH__SHIFT | (u32)(start >> 32));
+    nv50_wo32(c, o, NV_G80_DMAOBJ_COMP, 0x00000000);
+    nv50_wo32(c, o, NV_G80_DMAOBJ_EXTRA2, NV_G80_DMAOBJ_EXTRA2_PART_CYCLE_SHORT);
     nv50_instmem_done(c);
 }
 
@@ -229,6 +244,62 @@ static int core_wait_inactive(struct nv50_core *c, const char *what)
     return NV50_OK;
 }
 
+/* Ours, before the deactivation: an UPDATE in flight finishes first, its
+ * supervisor stages run from here, until the channel is no longer busy
+ * (2 s); a request still outstanding after that with no interrupt recorded
+ * is acked once (nv50_disp_super_recover). A request left stalled blocks
+ * nv50_disp_core_fini's state wait and the next init's busy wait: on the
+ * card a channel deactivated under a stalled stage-2 request read
+ * 0xcb0d0008 after the 2 s wait and the re-init timed out; and an ack
+ * written while no request was outstanding (an earlier version forced one
+ * after 100 ms of quiet) latched 0x610030 bit 31 and left the channel busy
+ * for good (2026-11-08, STATUS.md M7 prep). */
+static void core_drain(struct nv50_core *c, const char *why)
+{
+    u64 start = os_time_us();
+    u32 ctrl, ran = 0;
+
+    while ((ctrl = nv_rd32(c, NV50_PDISP_CHAN_CTRL(0))) & NV50_DISP_CHAN_BUSY) {
+        if (nv50_disp_super_poll(c)) ran++;
+        if (os_time_us() - start > 2000000ull) {
+            os_err("disp: %s: core channel still busy (%08x) after 2 s of draining (%u stage(s) run)", why, ctrl, ran);
+            if (!nv50_disp_super_recover(c, why)) nv50_disp_log_state(c, "core drain");
+            return;
+        }
+        os_sleep_us(1000);
+    }
+    if (ran)
+        os_info("disp: %s: drained an UPDATE in flight: %u stage(s) run, 0x610200 = %08x", why, ran, ctrl);
+}
+
+void nv50_evo_core_fini(struct nv50_core *c)
+{
+    struct nv50_evo_core *k = &c->disp->core;
+    u32 ctrl;
+
+    core_drain(c, "core fini");
+    NV_SRC("engine/disp/nv50.c:949-950 nv50_disp_core_fini deactivate");
+    nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000010, 0x00000000);
+    nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000003, 0x00000000);
+    NV_SRC("engine/disp/nv50.c:951-957 nv50_disp_core_fini wait");
+    if (nv50_wait_eq(c, NV50_PDISP_CHAN_CTRL(0), 0x001e0000, 0, 2000)) {
+        /* nouveau's nvkm_error, after which it proceeds; on this card
+         * 0x490e0008 stays (bits 17-19 set) and the next init succeeds
+         * (STATUS.md 2026-11-08). Rule 7: the whole state, then on. */
+        os_err("disp: core fini: %08x (state bits 0x001e0000 still set after 2 s; proceeding as nouveau does)",
+               nv_rd32(c, NV50_PDISP_CHAN_CTRL(0)));
+        nv50_disp_log_state(c, "core fini");
+    }
+    NV_SRC("engine/disp/nv50.c:959 nv50_disp_core_fini suspend_put");
+    k->suspend_put = nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_PUT);
+    /* nvkm_disp_chan_fini: then intr(false) */
+    NV_SRC("engine/disp/nv50.c:557-561 nv50_disp_chan_intr(false)");
+    nv_mask(c, NV_PDISPLAY_INTR_EN_0, 0x00010001u << 0, 0x00000000);
+    k->init = NV_FALSE;
+    ctrl = nv_rd32(c, NV50_PDISP_CHAN_CTRL(0));
+    os_info("disp: core channel deactivated: 0x610200 = %08x, PUT %08x kept for the next init", ctrl, k->suspend_put);
+}
+
 int nv50_evo_core_init(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
@@ -258,20 +329,17 @@ int nv50_evo_core_init(struct nv50_core *c)
     os_info("disp: core channel state before init: 0x610200 = %08x, push %08x, PUT %08x GET %08x", ctrl,
             nv_rd32(c, NV50_PDISP_CHAN_PUSH(0)), nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_PUT),
             nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_GET));
-    /* Ours: a channel left running by a previous owner (an earlier run of
-     * this code; the VBIOS leaves it inactive, 0x48000008 on this card) is
-     * deactivated first, as nv50_disp_core_fini does at suspend. Rewriting
-     * the push address under a live channel gave PUSHBUFFER_ERR 02 on the
-     * first method after the re-init (2026-11-08). */
+    /* Ours: a channel left running by a previous owner (a run of this code
+     * that never reached nv50_disp_fini; the VBIOS leaves it inactive,
+     * 0x48000008 on this card, and so does our fini now) is deactivated
+     * first, as nv50_disp_core_fini does at suspend. Rewriting the push
+     * address under a live channel gave PUSHBUFFER_ERR 02 on the first
+     * method after the re-init (2026-11-08). Its PUT is not ours to
+     * resume from: this push buffer is new and starts at 0. */
     if (ctrl & 0x00000013) {
-        NV_SRC("engine/disp/nv50.c:946-948 nv50_disp_core_fini");
-        nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000010, 0x00000000);
-        nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000003, 0x00000000);
-        if (nv50_wait_eq(c, NV50_PDISP_CHAN_CTRL(0), 0x001e0000, 0, 2000))
-            /* nouveau's nvkm_error here; on the card 0x490e0008 stays (bits
-             * 17-19) and the init that follows still succeeds (2026-11-08) */
-            os_warn("disp: core fini: %08x (state bits 0x1e0000 did not clear)", nv_rd32(c, NV50_PDISP_CHAN_CTRL(0)));
-        os_info("disp: core channel deactivated: 0x610200 = %08x", nv_rd32(c, NV50_PDISP_CHAN_CTRL(0)));
+        nv50_evo_core_fini(c);
+        k->suspend_put = 0;
+        nv_mask(c, NV_PDISPLAY_INTR_EN_0, 0x00010001u << 0, 0x00010000u << 0);
         ctrl = nv_rd32(c, NV50_PDISP_CHAN_CTRL(0));
     }
 
@@ -331,6 +399,7 @@ int nv50_evo_update(struct nv50_core *c, nv_bool ntfy, u32 ms)
     upd[0] = 0x00000000;                /* UPDATE: no interlocks, NOT_DRIVER_* FALSE, INHIBIT_INTERRUPTS FALSE */
     upd[1] = 0x00000000;                /* SET_NOTIFIER_CONTROL: NOTIFY DISABLE */
     nv50_evo_mthd(c, 0x0080, 2, upd);
+    c->disp->update_us = os_time_us();
     nv50_evo_kick(c);
     if (!ntfy) return NV50_OK;
     w.word = 0;
@@ -442,9 +511,12 @@ void nv50_disp_log_state(struct nv50_core *c, const char *why)
            nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_PUT), nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_GET),
            nv_rd32(c, 0x610080), nv_rd32(c, 0x610084));
     if (d) {
-        os_err("sw: cur %u put %u init %d errored %d; supervisors seen %u run %u pending %02x; errors %u; vblank %u %u",
-               d->core.cur, d->core.put, d->core.init, d->core.errored, d->super_seen, d->super_run, d->super_pending,
-               d->errors, d->vblank[0], d->vblank[1]);
+        os_err("sw: cur %u put %u init %d errored %u (last %08x %08x); supervisors seen %u run %u pending %02x busy %u forced %u; errors %u; vblank %u %u",
+               d->core.cur, d->core.put, d->core.init, d->core.errored, d->core.err_addr, d->core.err_data, d->super_seen,
+               d->super_run, d->super_pending, d->super_busy, d->super_forced, d->errors, d->vblank[0], d->vblank[1]);
+        if (d->intr1_unknown_n || d->intr0_unknown_n)
+            os_err("sw: unknown INTR_1 bits %08x seen %u (masked %08x), INTR_0 bits %08x seen %u (masked %08x)",
+                   d->intr1_unknown, d->intr1_unknown_n, d->intr1_masked, d->intr0_unknown, d->intr0_unknown_n, d->intr0_masked);
         if (d->core.sync && d->core.sync->cpu) {
             volatile u32 *n = (volatile u32 *)d->core.sync->cpu;
             os_err("notifier %08x %08x %08x", n[0], n[1], n[2]);
