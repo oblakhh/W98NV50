@@ -230,6 +230,39 @@ software-cursor brackets (`drv16/accel.c`).
 - VRAM: LUT, cursor, notifier and pushbuffer from our heap, never the
   first 256 KB or the last 1 MB (rule 6).
 
+## 4a. Before M7: the M3/M4 review's findings (Fable review, 2026-11-08)
+
+Verified identical to nouveau: init incl. the VBIOS handover block, core
+channel init, supervisor dispatch, SOR/head state readers, interrupt
+acknowledge order, RAMHT, dmac wait/wind/kick; rule 6 holds; Open Watcom
+clean. To fix (in core/disp, after M6 merges), ranked for the VxD:
+
+1. A supervisor request left pending on a wait timeout (disp.c
+   nv50_disp_wait returns with 0x610030 PENDING unacked) locks EVO up
+   ("always ack a request for clock change", rnndb g80_pdisplay.xml
+   219-223): on timeout run the supervisor once more, else ack 0x80000000
+   and log; in M7 drive it from a timer/DPC too.
+2. nv50_disp_fini frees inst/RAMHT/ctxdmas (and later the push BO) while
+   the channel is active: deactivate first (nouveau core_fini + intr off),
+   leaving "channel off, scanout on", the state the VBIOS leaves for VBE.
+3. A failed init leaves c->disp set and 0x61002c/0x610010 live: on error
+   0x61002c = 0 and nv50_disp_fini.
+4. Core-fini's 0x001e0000 wait timing out (0x490e0008) is logged and
+   passed over, as nouveau does: log the full state (rule 7); record the
+   value in docs/hw.
+5. The ISR dumps the method mirror over COM1 (~200 ms under cli) on an
+   EVO error: record only, the waiter dumps.
+6. The handover path (0x610024 bit 8 / 0x6194e8) will likely run on the
+   first VxD boot (VBE set just before): peek it in the VM first; do not
+   mask INTR_1 bits 8/9.
+7. The supervisor runs the IED scripts and VPLL under os_lock (cli) for
+   up to hundreds of ms: in the VxD run it outside the lock with a busy
+   flag.
+8. The ctxdma ACCESS_RW comment credits nouveau, which sets no such bits
+   (usernv50.c): fix the comment, use the rnndb define, note the open
+   question (our card needed 0x0019003d) in docs/hw.
+9. nv50_evo_wait fails silently for too many dwords.
+
 ## 5. Reviewers
 
 Fable reviews for M0 (interpreter semantics against nvbios, the POST
