@@ -224,7 +224,7 @@ static BOOL target_of(LPDDRAWI_DDRAWSURFACE_LCL s, TARGET *t)
         /* a flip chain buffer over GDI's screen orders with GDI like the primary */
         t->primary = r->window && r->win_off < blk->cur.pitch * blk->cur.height;
     } else if ((DWORD)g->fpVidMem >= blk->fbFlat && (DWORD)g->fpVidMem - blk->fbFlat < blk->fbWindow) {
-        t->gpu = fb_gpu + ((DWORD)g->fpVidMem - blk->fbFlat);
+        t->gpu = fb_gpu + blk->fbOffset + ((DWORD)g->fpVidMem - blk->fbFlat);   /* the primary at the framebuffer's base */
         t->pitch = (DWORD)g->lPitch;
         t->w = g->wWidth;
         t->h = g->wHeight;

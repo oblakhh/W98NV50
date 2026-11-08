@@ -216,8 +216,12 @@ HEAD_SET_OFFSET + UPDATE (vblank-synchronous; keep `take_line` for
 re-runs the native set after the VDD's text-mode return. A registry
 value for the scaling mode (the future driver tab). *Done when:* the
 desktop comes up at 1024x768x32 on the capture card at every boot,
-ddtest/d3dtest/d3d8test pass, a full-screen DOS box round trip works,
-1920x1080 and 1920x1200 are in the INF and set, and the owner sees it.
+ddtest/d3dtest/d3d8test pass, a full-screen DOS box round trip works
+(*deferred to bare metal, 2026-11-08: the round trip works in the VM
+with policy LEAVE, but the DOS VM itself crashes and the desktop's VRAM
+was the VBIOS's until the fix below; the mini-VDD plan, "DOS boxes on
+bare metal", is where it is finished*), 1920x1080 and 1920x1200 are in
+the INF and set, and the owner sees it.
 
 *Status 2026-11-08: code complete, unit-tested, not yet run in the VM*
 (branch commits `disp: M7:`; `core/disp/native.c`, `core/disp/README.md`
@@ -235,15 +239,47 @@ has the mechanics; api.h is v4). Decisions, with what they rest on:
   DriverInit) only reads: ROM, DCB, EDID over I2C. The engine init
   happens inside the first MODE_SET (PhysicalEnable), so if it blanks
   the VBIOS's picture the native mode follows at once.
-- **Framebuffer.** VRAM 0, the scanout window `[0, bar1_ident)` (16 MiB
-  default), pitch = width * bytes rounded to 256: the window every
-  client uses already (BAR1 offset 0, fb_gpu, the HAL's flip chains at
-  64 KiB steps), so nv50.drv and nv50hal.dll change nothing in their
-  surface math; the rule-6 check in `nv50_disp_set_mode` allows the
-  window (the VBIOS's own VBE modes scan out from VRAM 0). 1920x1200x32
-  (9 MiB) fits the desktop; a flip chain of two does not fit 16 MiB
-  (DirectDraw then reports OUTOFVIDEOMEMORY, as today at 1600x1200 with
-  three); raising `NV50_BAR1_IDENT_DEFAULT` is a follow-up.
+- **Framebuffer.** Inside the scanout window `[0, bar1_ident)` (16 MiB
+  default; BAR1 offset 0, fb_gpu, the HAL's flip chains at 64 KiB
+  steps), pitch = width * bytes rounded to 256, but *from VRAM 1 MiB*
+  (`NV50_NATIVE_FB_OFFSET`, API 5, review fix 2026-11-08): the first
+  256 KB are the VBIOS's VGA planes, font and its own EVO instance block
+  (0x610010 = 1 at boot), and the desktop at VRAM 0 overwrote them (the
+  "comb" on the return from a DOS box, STATUS.md 2026-11-08, likely the
+  DOS VM crashes). Every client takes the base from the API: GET_INFO
+  `fb_offset` and `mode_set_out.fb_offset` (0 on the VBE path, also
+  after a release or a failed set). nv50.drv moves the screen
+  selector's base (`fb_rebase`, deBitsOffset stays 0), puts the 2D
+  surface at fb_gpu + offset and writes `fbFlat/fbWindow/fbOffset` into
+  the DirectDraw block at every mode set (`dd_fb_changed`, also for the
+  native->VBE fallback mid-session); the HAL reads `blk->fbOffset` live
+  for a chain's GPU addresses and adds it to SCANOUT_BASE's offsets, and
+  the VxD refuses a scanout start below the base. `nv50_disp_set_mode`'s
+  rule-6 check now refuses anything below `vram_rsvd_head`. Headroom:
+  1920x1200x32 (8.8 MiB) still fits; the window for chains is 15 MiB
+  (three 1280x1024x32 frames exactly, two 1600x1200x32; one 1920x1200x32,
+  as before: DirectDraw reports OUTOFVIDEOMEMORY); raising
+  `NV50_BAR1_IDENT_DEFAULT` is a follow-up. The VxD logs `MODE_SET ->
+  ... at VRAM x`, nv50.drv `framebuffer at VRAM offset x: selector ...`
+  and `dd: framebuffer at VRAM x` at every set, so a dark screen with the
+  picture at the wrong base is read from the logs.
+- **Release (review fixes 2026-11-08).** `nv50_disp_release` runs with
+  every policy: an UPDATE in flight drained (100 ms), 0x61002c = 0x610028
+  = 0, nothing pending, the engine marked released; from there the ISR
+  acks nothing (the VBIOS polls INTR_1 bit 8 itself) and only re-clears
+  the enables, the supervisor runs no stage and writes no ack, and the
+  fini of a released engine is quiet (the latched-ack wedge: a stale
+  stage run on the VBIOS's state and an ack without a request). The
+  engine's memory (`struct nv50_disp_mem`) is allocated once and kept
+  until the core's fini: the VBIOS keeps running over the instance block
+  0x610010 points at. The deactivation's wait treats nouveau's unstick
+  state (`(0x610200 & 0x009f0000) == 0x00020000`, what the VBIOS's
+  channel reads) as finished and caps a foreign channel at 100 ms, so the
+  return from a DOS box no longer freezes 2 s. The next MODE_SET after
+  any release re-inits (`inits` counts up). Tests: test_native.c (the
+  base in every answer, the quiet release, the re-take), test_disp.c
+  `test_release_quiet`. nv50.drv clamps an out-of-range `DisplayRelease`
+  to LEAVE, the default.
 - **DOS boxes / Disable (the riskiest part).** `native_release` in
   nv50.drv runs before the VBIOS gets the display: in SwitchToBgnd (the
   INT 2Fh 4001 hook, before the VDD lets the DOS VM's INT 10h run) and in
@@ -332,6 +368,69 @@ capview.sh before the VM so the dongle has an EDID):
    Disable.
 6. Record the answers in STATUS.md (the handover timing, which release
    policy works, take_line if measured) and close 4a's item 6.
+
+**DOS boxes on bare metal: the mini-VDD plan** (written 2026-11-08, not
+implemented; the VM's DOS box crashes make it a bare-metal item).
+
+Today nv50core.vxd is registered as the display's mini-VDD (nv50.inf
+`HKR,DEFAULT,minivdd,,nv50core.vxd`) but never calls
+`VDD_Get_Mini_Dispatch_Table`, so the VDD runs with no mini-VDD hooks at
+all: PRE/POST_HIRES_TO_VGA, PRE/POST_VGA_TO_HIRES, SAVE/RESTORE_REGISTERS,
+SAVE_MESSAGE_MODE_STATE, DISPLAY_DRIVER_DISABLING, PRE_INT_10_MODE_SET
+are all unserved. nv50.drv does the release from the INT 2Fh 4001 hook
+(SwitchToBgnd), which runs late (the VM trace showed the VBIOS taking
+the channel ~3 s before our release) and from the wrong side (ring 3,
+16-bit, no way to run the VBIOS without INT 10h). The plan:
+
+1. **Register the table.** At `DEVICE_INIT` (the VxD is static now) call
+   `VDD_Get_Mini_Dispatch_Table` (VDD service, returns the table in EDI
+   and its size in ECX) and fill the entries we serve; log the size and
+   which entries were present (the Win98 VDD's table is longer than the
+   Win95 DDK's). Every hook logs one line to COM1 with the VM handle.
+2. **Release in PRE_HIRES_TO_VGA.** The VDD calls it before it lets the
+   DOS VM's INT 10h run: `nv50_mode_release(LEAVE)` from there (the quiet
+   release: interrupts off, nothing pending), the tick stopped. nv50.drv's
+   SwitchToBgnd release stays as the fallback and becomes a no-op when
+   the VxD has already released (state RELEASED).
+3. **Re-take in POST_VGA_TO_HIRES.** The VDD calls it after the system
+   VM's display is to be restored and before RestoreDesktopMode: nothing
+   to do but log and arm the next MODE_SET, which RestoreDesktopMode
+   issues (re-init with the handshake). If the VBIOS left no usable state
+   (dark), the VxD side can re-run the init itself here later.
+4. **SAVE/RESTORE_REGISTERS, SAVE_MESSAGE_MODE_STATE.** Log only at first
+   (what the VDD asks, when); the VBIOS's VGA state is the VDD's business
+   as long as the mode set back goes through INT 10h.
+5. **DISPLAY_DRIVER_DISABLING, PRE_INT_10_MODE_SET.** Log; PRE_INT_10 is
+   the hook to release in should a DOS program's INT 10h come without a
+   HIRES_TO_VGA (windowed DOS box going full screen by the program).
+
+The open question: **putting the head back into VGA mode without INT
+10h**, so the VxD can hand the VBIOS a display already in the state its
+mode 3 expects (today the VBIOS takes our running channel itself, and in
+the VM the DOS VM then crashes). Two routes:
+- *(i)* find the EVO head state the VBIOS leaves for VGA/VBE modes by
+  comparing method mirrors on Linux (`nv50tool disp-state` after a VBE
+  set in the VM vs after our native set; the 800x525 @ 25.18 MHz raster
+  the DOS-box trace showed, SOR0, 0x610b70) and program it ourselves in
+  PRE_HIRES_TO_VGA with our core channel before releasing: the VBIOS's
+  INT 10h then finds its own state. Risk: the VBIOS may also depend on
+  VGA CRTC/sequencer state EVO does not carry.
+- *(ii)* a nested V86 INT 10h mode 3 from PRE_HIRES_TO_VGA
+  (`Begin_Nest_V86_Exec`, `Exec_Int 10h` with AX = 0003h, `End_Nest_Exec`
+  in the system VM's context), i.e. let the VBIOS do its own text mode
+  set under our control, after our release and before the DOS VM's INT
+  10h. Risk: the deadlock seen from ring 3 (an INT 10h through DPMI from
+  SwitchToBgnd while a faulted DOS VM was torn down, 2026-11-08) must not
+  recur from ring 0: run it only when the VDD says the switch is a normal
+  one.
+
+To verify first on bare metal (the VM's DOS VM crashes may be QEMU's
+VGA I/O routing, STATUS.md 2026-11-08): (a) that the table registers and
+PRE_HIRES_TO_VGA / POST_VGA_TO_HIRES arrive, with their timing against
+the VBIOS's takeover (0x6194e8 bit 1, INTR_1 bit 8) in the COM1 log; (b)
+whether a full-screen DOS box shows text with the quiet LEAVE release
+alone (the VBIOS taking the channel itself) and whether the DOS box
+survives; (c) only then route (i) or (ii). Record in STATUS.md.
 
 **M8 (optional tail) — hardware cursor and gamma**: cursor PIO channel
 (`N/dispnv50/curs507a.c`), LUT for GammaControl; ends the DIB

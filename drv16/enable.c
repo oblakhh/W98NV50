@@ -256,7 +256,7 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
       	lpEng->deBitsPixel    = (wBpp + 7) & 0xFFF8; // must be multiple of 8
         lpEng->deReserved1    = 0;
         lpEng->delpPDevice    = 0;
-        lpEng->deBitsOffset   = 0;              /* VBE scanout at VRAM 0 = BAR1 offset 0 */
+        lpEng->deBitsOffset   = 0;              /* the selector is based at the framebuffer (init.c fb_rebase: VRAM 0 VBE, 1 MiB native) */
         lpEng->deBitsSelector = ScreenSelector;
         lpEng->deBitmapInfo   = lpInfo;
         lpEng->deVersion      = 0x400;

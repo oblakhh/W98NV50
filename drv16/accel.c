@@ -66,13 +66,14 @@ static BOOL enabled = TRUE;             /* NV50_ESC_ACCEL (control.c) */
 static struct pb gdi;
 static struct nv50_chan_create_out chan;
 static gpu_addr fb_gpu;
-static DWORD fb_gpu_size;               /* VRAM [0, fb_gpu_size) is mapped at fb_gpu */
+static DWORD fb_gpu_size;               /* VRAM [0, fb_gpu_size) is mapped at fb_gpu; the screen starts at dwFbOffset in it */
 
-/* Rows of the 2D surface over the scanout window: the visible screen plus
- * the off-screen rows below it (SaveScreenBitmap), at most 8192. */
+/* Rows of the 2D surface over the scanout window from the framebuffer's
+ * base: the visible screen plus the off-screen rows below it
+ * (SaveScreenBitmap), at most 8192. */
 static WORD surf_rows(void)
 {
-    DWORD r = wScreenPitchBytes ? fb_gpu_size / wScreenPitchBytes : 0;
+    DWORD r = wScreenPitchBytes && fb_gpu_size > dwFbOffset ? (fb_gpu_size - dwFbOffset) / wScreenPitchBytes : 0;
     if (r > 8192) r = 8192;
     if (r < wScreenY) r = wScreenY;
     return (WORD)r;
@@ -267,8 +268,9 @@ BOOL accel_init(void)
     accel_sync();
     if (broken) return FALSE;
     ready = TRUE;
-    dbg_printf("accel: GDI channel %lu, pb %lx (%lu KB), fence %lu, scanout at GPU %lx%08lx\n", chan.chan,
-               chan.pb_lin, chan.pb_size >> 10, PB_RD32(gdi.fence), (DWORD)(fb_gpu >> 32), (DWORD)fb_gpu);
+    dbg_printf("accel: GDI channel %lu, pb %lx (%lu KB), fence %lu, scanout window at GPU %lx%08lx, screen at +%lx\n",
+               chan.chan, chan.pb_lin, chan.pb_size >> 10, PB_RD32(gdi.fence), (DWORD)(fb_gpu >> 32), (DWORD)fb_gpu,
+               dwFbOffset);
     return TRUE;
 }
 
@@ -296,9 +298,10 @@ void accel_mode_changing(void)
 static void set_surface(int src, u32 fmt)
 {
     WORD rows = surf_rows();
-    DWORD key = (DWORD)wScreenPitchBytes << 16 ^ (DWORD)rows << 4 ^ fmt ^ (DWORD)wScreenX << 20;
+    DWORD key = (DWORD)wScreenPitchBytes << 16 ^ (DWORD)rows << 4 ^ fmt ^ (DWORD)wScreenX << 20 ^ dwFbOffset >> 8;
     if (st_surf_key[src] == key) return;
-    pb_nv50_2d_surface(&gdi, src, fb_gpu, wScreenPitchBytes, wScreenX, rows, fmt);
+    /* the screen in the window at the framebuffer's base (API 5, modes.c) */
+    pb_nv50_2d_surface(&gdi, src, fb_gpu + dwFbOffset, wScreenPitchBytes, wScreenX, rows, fmt);
     st_surf_key[src] = key;
 }
 

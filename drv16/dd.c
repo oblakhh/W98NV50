@@ -106,10 +106,24 @@ static void dd_refresh(void)
         if (blk->modes[i].width == wScreenX && blk->modes[i].height == wScreenY && blk->modes[i].bpp == wBpp)
             blk->curIndex = i;
     blk->lpPDevice = (DWORD)(void FAR *)lpDriverPDevice;
-    blk->fbFlat = nvinfo.bar1_lin;
-    blk->fbWindow = nvinfo.fb_gpu_size ? nvinfo.fb_gpu_size : (DWORD)wScreenPitchBytes * wScreenY;
+    dd_fb_changed();
     blk->vramSize = nvinfo.vram_size > 0x10000000ul ? 0x10000000ul : (DWORD)nvinfo.vram_size;
     blk->gdiCtrlFlat = accel_ctrl_flat();
+}
+
+/* The framebuffer's base (API 5, dwFbOffset): the primary's flat address
+ * and the window from there; the HAL adds fbOffset to fb_gpu for the
+ * GPU's view and to a flip chain's offsets for SCANOUT_BASE. Written at
+ * every mode set (the native->VBE fallback moves it back to 0 without an
+ * Enable), so the HAL reads the block, not a copy. */
+void dd_fb_changed(void)
+{
+    DWORD window = nvinfo.fb_gpu_size ? nvinfo.fb_gpu_size : (DWORD)wScreenPitchBytes * wScreenY + dwFbOffset;
+    if (!blk) return;
+    blk->fbOffset = dwFbOffset;
+    blk->fbFlat = nvinfo.bar1_lin + dwFbOffset;
+    blk->fbWindow = window > dwFbOffset ? window - dwFbOffset : 0;
+    dbg_printf("dd: framebuffer at VRAM %lx: primary %lx, window %lu KB\n", dwFbOffset, blk->fbFlat, blk->fbWindow >> 10);
 }
 
 static BOOL dd_block(void)

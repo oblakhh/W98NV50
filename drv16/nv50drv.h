@@ -63,7 +63,13 @@ void FAR SetRAMDAC_far(UINT bStart, UINT bCount, RGBQUAD FAR *lpPal);
 void ReadDisplayConfig(void);
 WORD dpmi_selector(DWORD linear, DWORD bytes);   /* data selector over a linear range, 0 on failure */
 extern struct nv50_info nvinfo;         /* GET_INFO at DriverInit */
-extern WORD  ScreenSelector;            /* selector over the BAR1 mapping (VRAM 0 = VBE scanout) */
+extern WORD  ScreenSelector;            /* selector over the BAR1 mapping, based at the framebuffer (fb_rebase) */
+/* The framebuffer's VRAM offset (API 5: 0 on the VBE path, MODE_SET's
+ * fb_offset on the native one). The screen selector is based there
+ * (deBitsOffset stays 0); the 2D surface is at fb_gpu + dwFbOffset; the
+ * DirectDraw block's fbFlat/fbWindow/fbOffset follow (dd_fb_changed). */
+extern DWORD dwFbOffset;
+void fb_rebase(DWORD off);              /* modes.c at every mode set; logs the base */
 extern DWORD VDDEntryPoint;
 extern WORD  OurVMHandle;
 
@@ -90,6 +96,7 @@ DWORD accel_ctrl_flat(void);            /* GDI channel control area, flat; 0 wit
 /* dd.c: the DirectDraw hand-off (Control DCICOMMAND); -1 = not ours */
 LONG dd_command(LPVOID lpInput, LPVOID lpOutput);
 void dd_mode_changed(void);             /* Enable: a mode was set, tell DirectDraw (SetInfo reset) */
+void dd_fb_changed(void);               /* every mode set: the block's fbFlat/fbWindow/fbOffset from dwFbOffset */
 BOOL dd_window_taken(void);             /* a DirectDraw flip chain uses the VBE window below the screen */
 /* The three accel_cursor_* run at interrupt time: they never call the VxD
  * and change no 32-bit register state (pb.h PB_RD32). */

@@ -234,7 +234,7 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         surfs[k].window = TRUE;
         surfs[k].win_off = off;
         surfs[k].cpu = blk->fbFlat + off;
-        surfs[k].gpu = fb_gpu + off;
+        surfs[k].gpu = fb_gpu + blk->fbOffset + off;   /* the window from the framebuffer's base (API 5) */
         surfs[k].size = frame;
         surfs[k].pitch = pitch;
         surfs[k].width = g->wWidth;

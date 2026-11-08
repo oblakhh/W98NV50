@@ -24,7 +24,7 @@
 #define NV50DD_H
 
 #define NV50DD_MAGIC        0x44443550ul    /* 'P5DD' little endian */
-#define NV50DD_VERSION      3ul         /* 2: the DirectDraw channel (H2); 3: flip chains (H3) */
+#define NV50DD_VERSION      4ul         /* 2: the DirectDraw channel (H2); 3: flip chains (H3); 4: fbOffset (API 5) */
 #define NV50DD_BLOCK_SIZE   0x4000ul        /* 16 KB, under one 64 KB selector */
 #define NV50DD_MAX_MODES    48
 #define NV50DD_HAL_NAME     "NV50HAL.DLL"
@@ -55,8 +55,12 @@ typedef struct {
 
     /* --- written by nv50.drv ------------------------------------------ */
     DWORD lpPDevice;        /* 16:16 address of nv50.drv's PDEVICE */
-    DWORD fbFlat;           /* flat address of VRAM 0 through BAR1 (the primary) */
-    DWORD fbWindow;         /* bytes from fbFlat the CPU may use (BAR1 identity window) */
+    DWORD fbFlat;           /* flat address of the primary through BAR1 (BAR1 + fbOffset) */
+    DWORD fbWindow;         /* bytes from fbFlat the CPU may use (the rest of the BAR1 identity window) */
+    DWORD fbOffset;         /* VRAM offset of the primary (API 5: 0 VBE, 1 MiB native): the GPU
+                             * sees it at fb_gpu + fbOffset, SCANOUT_BASE takes fbOffset + chain
+                             * offset. Rewritten by nv50.drv at every mode set: read it, do not
+                             * copy it. */
     DWORD vramSize;         /* VRAM bytes Windows may count (capped, DESIGN.md) */
     NV50DD_MODE cur;        /* the mode being shown */
     DWORD curIndex;         /* its index in modes[] */

@@ -115,7 +115,9 @@ void ReadDisplayConfig( void )
     wScalingMode = GetPrivateProfileInt( "display", "ScalingMode", NV50_SCALE_ASPECT, "system.ini" );
     if( wScalingMode > NV50_SCALE_ASPECT ) wScalingMode = NV50_SCALE_ASPECT;
     wReleasePolicy = GetPrivateProfileInt( "display", "DisplayRelease", NV50_PARK_LEAVE, "system.ini" );
-    if( wReleasePolicy < NV50_PARK_FULL || wReleasePolicy > NV50_PARK_FINI ) wReleasePolicy = NV50_PARK_FULL;
+    /* out of range: the default, never FULL (our deactivation before the
+     * VBIOS's INT 10h left the output dark at shutdown, STATUS.md 2026-11-08) */
+    if( wReleasePolicy < NV50_PARK_FULL || wReleasePolicy > NV50_PARK_FINI ) wReleasePolicy = NV50_PARK_LEAVE;
 
     dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi; NativeDisplay=%u ScalingMode=%u DisplayRelease=%u\n", wX, wY, wBpp, wDpi,
                 wNativeDisplay, wScalingMode, wReleasePolicy );
@@ -258,6 +260,32 @@ WORD dpmi_selector(DWORD linear, DWORD bytes)
     return dpmi_sel;
 }
 
+
+/* The framebuffer's VRAM offset (API 5): 0 on the VBE path, what MODE_SET
+ * returned on the native one (1 MiB: the first 256 KB of VRAM are the
+ * VBIOS's). The screen selector's base moves with it so deBitsOffset
+ * stays 0 and the DIB engine, SaveScreenBitmap and the self-test keep
+ * addressing the screen from 0; its limit is the rest of the scanout
+ * window. Logged at every mode set: a dark screen with the picture at the
+ * wrong base is read from here and the VxD's "MODE_SET -> ... at VRAM". */
+DWORD dwFbOffset = 0;
+static DWORD dwFbLimit = 0;             /* the selector's limit at DriverInit (bytes), over the whole window */
+
+void fb_rebase( DWORD off )
+{
+    DWORD bytes = dwFbLimit;
+    if( !ScreenSelector ) return;
+    if( off > bytes ) off = 0;          /* never a base beyond the window */
+    bytes -= off;
+    if( bytes > 0x100000ul ) bytes = (bytes + 0xFFFul) & ~0xFFFul;
+    dwFbOffset = off;
+    SetSelectorBase( ScreenSelector, nvinfo.bar1_lin + off );
+    SetSelectorLimit( ScreenSelector, bytes - 1 );
+    dbg_printf( "framebuffer at VRAM offset %lx: selector %x base %lx limit %lx (BAR1 %lx, window %lu KB)\n", off,
+                ScreenSelector, GetSelectorBase( ScreenSelector ), GetSelectorLimit( ScreenSelector ), nvinfo.bar1_lin,
+                nvinfo.fb_gpu_size >> 10 );
+}
+
 /* This is a standard DLL entry point. Note that DS is already set
  * to point to this DLL's data segment on entry.
  */
@@ -323,10 +351,14 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
         if( need > fb_bytes ) fb_bytes = need;
     }
     fb_bytes = (fb_bytes + 0xFFFFul) & ~0xFFFFul;
-    if( nvinfo.fb_gpu_size && fb_bytes > nvinfo.fb_gpu_size ) fb_bytes = nvinfo.fb_gpu_size;
+    /* the whole scanout window: the screen at the framebuffer's base
+     * (fb_rebase at each mode set; 1 MiB native, 0 VBE) and the off-screen
+     * rows below it (SaveScreenBitmap) */
+    if( nvinfo.fb_gpu_size ) fb_bytes = nvinfo.fb_gpu_size;
     ScreenSelector = dpmi_selector( nvinfo.bar1_lin, fb_bytes );
-    dbg_printf( "DriverInit: %s list, %u modes, framebuffer selector %x (%lu KB)\n", native_active ? "native" : "VBE",
-                modelist->count, ScreenSelector, fb_bytes >> 10 );
+    dwFbLimit = fb_bytes;
+    dbg_printf( "DriverInit: %s list, %u modes, framebuffer selector %x (%lu KB window, base moves with the mode)\n",
+                native_active ? "native" : "VBE", modelist->count, ScreenSelector, fb_bytes >> 10 );
     if( !ScreenSelector ) return 0;
     FallbackMode();     /* before Enable tells GDI the screen size */
     return( 1 );    /* Success. */

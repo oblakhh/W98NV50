@@ -193,8 +193,10 @@ BOOL native_init( void )
 
 
 /* The native mode set: MODE_SET with the configured scaling; the pitch
- * comes back from the VxD (a 256-byte multiple, so the 2D engine is
- * happy). FALSE when the VxD refused (its log says why). */
+ * and the framebuffer's VRAM offset come back from the VxD (a 256-byte
+ * multiple, so the 2D engine is happy; 1 MiB, above the VBIOS's VRAM).
+ * FALSE when the VxD refused (its log says why). */
+static DWORD native_fb_offset;          /* MODE_SET's fb_offset, applied by SetDisplayMode (fb_rebase) */
 static BOOL native_set( const struct vbe_mode *m )
 {
     struct nv50_mode_set_in in;
@@ -208,13 +210,22 @@ static BOOL native_set( const struct vbe_mode *m )
     _fmemset( &out, 0, sizeof out );
     dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) scale %u ...\n", m->number, m->width, m->height, m->bpp, wScalingMode );
     e = nvvxd_call( NV50_IOCTL_MODE_SET, &in, &out );
-    dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu, picture %lux%lu on %lux%lu (set %u)\n", e, out.width,
-                out.height, out.bpp, out.fb_pitch, out.view_width, out.view_height, out.out_width, out.out_height,
-                native_sets + 1 );
-    if( e || out.fb_pitch == 0 || out.fb_offset != 0 ) return FALSE;
+    dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu at VRAM %lx, picture %lux%lu on %lux%lu (set %u)\n", e,
+                out.width, out.height, out.bpp, out.fb_pitch, out.fb_offset, out.view_width, out.view_height, out.out_width,
+                out.out_height, native_sets + 1 );
+    if( e || out.fb_pitch == 0 ) return FALSE;
+    /* the framebuffer's base (API 5): page aligned (the selector's base
+     * and limit are page granular above 1 MB) and the screen inside the
+     * window */
+    if( (out.fb_offset & 0xFFFul) || (nvinfo.fb_gpu_size && out.fb_offset + out.fb_pitch * out.height > nvinfo.fb_gpu_size) ) {
+        dbg_printf( "native_set: framebuffer at VRAM %lx (pitch %lu x %lu) does not fit the window of %lu KB\n", out.fb_offset,
+                    out.fb_pitch, out.height, nvinfo.fb_gpu_size >> 10 );
+        return FALSE;
+    }
     native_sets++;
     cur_mode = m;
     cur_pitch = (WORD)out.fb_pitch;
+    native_fb_offset = out.fb_offset;
     return TRUE;
 }
 
@@ -342,6 +353,11 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
     log_bar_regs( "after VBE" );
 
 mode_is_set:
+    /* the framebuffer's base (API 5): the native set's offset, 0 after a
+     * VBE set (also the fallback mid-session: the screen selector, the
+     * 2D surface and DirectDraw's view move back to VRAM 0) */
+    fb_rebase( native_active ? native_fb_offset : 0 );
+    dd_fb_changed();
     if( bFullSet ) {
         wScreenX = cur_mode->width;
         wScreenY = cur_mode->height;

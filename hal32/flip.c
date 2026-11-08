@@ -50,14 +50,17 @@ static BOOL in_vblank(const struct nv50_scanout_status_out *st)
     return st->line < st->active_first || st->line >= st->active_end;
 }
 
+/* `off` is a chain offset in the window; the VxD takes VRAM offsets, and
+ * the window starts at the framebuffer's base (API 5: blk->fbOffset, 1 MiB
+ * native, 0 VBE; nv50.drv rewrites it at every mode set). */
 static BOOL set_base(DWORD off)
 {
     struct nv50_scanout_base_in in;
     DWORD e;
-    in.vram_offset = off;
+    in.vram_offset = blk->fbOffset + off;
     in.wait_vblank = 0;
     if ((e = vxd_call(NV50_IOCTL_SCANOUT_BASE, &in, sizeof in, NULL, 0)) != 0) {
-        hal_log("SCANOUT_BASE %lx: error %lu", off, e);
+        hal_log("SCANOUT_BASE %lx (framebuffer at %lx + %lx): error %lu", in.vram_offset, blk->fbOffset, off, e);
         return FALSE;
     }
     scan_base = off;
@@ -215,9 +218,9 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
         DWORD late;
         BOOL wrapped;
         if (!scan_status(&rb)) rb = st;
-        if (rb.base != targ->win_off)
-            hal_log("Flip #%lu to %lx (from %lx, %lu buffers) at line %lu: the start reads %lx", ++n_flips,
-                    targ->win_off, curr ? curr->win_off : 0xFFFFFFFF, blk->halFlipChain, st.line, rb.base);
+        if (rb.base != blk->fbOffset + targ->win_off)
+            hal_log("Flip #%lu to %lx (from %lx, %lu buffers, framebuffer at %lx) at line %lu: the start reads %lx", ++n_flips,
+                    targ->win_off, curr ? curr->win_off : 0xFFFFFFFF, blk->halFlipChain, blk->fbOffset, st.line, rb.base);
         wrapped = rb.line < st.line;
         late = wrapped ? rb.line + st.total - st.line : rb.line - st.line;
         if (late > fs.late_max) fs.late_max = late;
