@@ -7,19 +7,20 @@
 
 #define IDD_PAGE            100
 
-/* Display: scaling and outputs (native path only) */
+/* Display: the display policy (native path only, API 9) */
 #define IDC_GRP_DISP        110
-#define IDC_SCALE_LBL       111
-#define IDC_SCALE_NONE      112     /* NV50_SCALE_NONE .. ASPECT, in order */
-#define IDC_SCALE_CENTRE    113
-#define IDC_SCALE_FULL      114
-#define IDC_SCALE_ASPECT    115
-#define IDC_OUT_LBL         116
-#define IDC_OUT_AUTO        117     /* NV50_OUTPUT_AUTO, TMDS, DAC, CLONE, in order */
-#define IDC_OUT_TMDS        118
-#define IDC_OUT_DAC         119
-#define IDC_OUT_BOTH        120
+#define IDC_PRIM_LBL        111
+#define IDC_PRIM_1          112     /* primary port 1, 2, in order */
+#define IDC_PRIM_2          113
+#define IDC_SEC_LBL         114
+#define IDC_SEC_ON          115     /* the second screen: same picture, off, in order */
+#define IDC_SEC_OFF         116
+#define IDC_SCALE1_LBL      117
+#define IDC_SCALE1          118     /* combo: NV50_SCALE_CENTRE .. ASPECT */
+#define IDC_SCALE2_LBL      119
+#define IDC_SCALE2          120
 #define IDC_DISP_NOTE       121
+#define IDC_IDENTIFY        122
 
 /* Direct3D and DirectDraw: vsync and the frame limit */
 #define IDC_GRP_D3D         130

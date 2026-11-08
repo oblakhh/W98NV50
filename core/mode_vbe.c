@@ -35,6 +35,13 @@ int nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy)
     return nv50_native_release(c, reason, policy);
 }
 
+/* API 9: a large port number on each screen (native only) */
+int nv50_disp_identify(struct nv50_core *c, u32 on)
+{
+    if (!nv50_native_up(c)) return NV50_ERR_HW;
+    return nv50_native_identify(c, on ? NV_TRUE : NV_FALSE);
+}
+
 /* API 9: the ports (native only: the VBE path has no probe) */
 int nv50_disp_ports(struct nv50_core *c, struct nv50_disp_ports_out *out)
 {

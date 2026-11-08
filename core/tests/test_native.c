@@ -487,6 +487,45 @@ static void test_native_rom(void)
     CHECK_EQ(bar1_32(push + (p + 4) * 4), nv50_evo_hdr(0x0080, 2));
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
     CHECK_EQ(st.head, 0); CHECK_EQ(st.total, 1125);
+    /* DISP_IDENTIFY: each head points at its own picture of its port's
+     * number (one UPDATE), the desktop again on off and on a flip */
+    p = d->core.cur;
+    CHECK_EQ(nv50_disp_identify(&core, 1), NV50_OK);
+    CHECK(n->ident_on);
+    CHECK(n->ident_bo[0] != NULL && n->ident_bo[1] != NULL);
+    if (n->ident_bo[0] && n->ident_bo[1]) {
+        u32 w;
+        CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0860, 1));
+        CHECK_EQ(bar1_32(push + (p + 1) * 4), (u32)(n->ident_bo[0]->vram_offset >> 8));
+        CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x0c60, 1));
+        CHECK_EQ(bar1_32(push + (p + 3) * 4), (u32)(n->ident_bo[1]->vram_offset >> 8));
+        CHECK_EQ(bar1_32(push + (p + 4) * 4), nv50_evo_hdr(0x0080, 2));
+        CHECK(n->ident_bo[0]->vram_offset >= core.vram_rsvd_head);
+        memcpy(&w, (const u8 *)n->ident_bo[0]->cpu, 4);
+        CHECK_EQ(w, 0xff303030u);                        /* the dark grey ground */
+        /* the "1" on head 0 (port 1): its stem, cell (2, 3) of the 5x7 glyph */
+        {
+            u32 cell = 768 * 6 / 10 / 7, x0 = (1024 - 5 * cell) / 2, y0 = (768 - 7 * cell) / 2;
+            memcpy(&w, (const u8 *)n->ident_bo[0]->cpu + (y0 + 3 * cell + cell / 2) * 4096 + (x0 + 2 * cell + cell / 2) * 4, 4);
+            CHECK_EQ(w, 0xffffffffu);
+            /* the "2" on head 1 (port 2): its bottom bar, row 6 */
+            memcpy(&w, (const u8 *)n->ident_bo[1]->cpu + (y0 + 6 * cell + cell / 2) * 4096 + (x0 + 0 * cell + cell / 2) * 4, 4);
+            CHECK_EQ(w, 0xffffffffu);
+            memcpy(&w, (const u8 *)n->ident_bo[0]->cpu + (y0 + 6 * cell + cell / 2) * 4096 + (x0 + 0 * cell + cell / 2) * 4, 4);
+            CHECK_EQ(w, 0xff303030u);                    /* not in the "1" */
+        }
+    }
+    p = d->core.cur;
+    CHECK_EQ(nv50_disp_identify(&core, 0), NV50_OK);
+    CHECK(!n->ident_on);
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), n->scan_base >> 8);
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), n->scan_base >> 8);
+    p = d->core.cur;
+    CHECK_EQ(nv50_disp_identify(&core, 0), NV50_OK);    /* off again: nothing */
+    CHECK_EQ(d->core.cur, p);
+    CHECK_EQ(nv50_disp_identify(&core, 1), NV50_OK);
+    CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET, NV_FALSE), NV50_OK);
+    CHECK(!n->ident_on);                                 /* a flip ends it */
     /* the cursor to both channels */
     CHECK_EQ(nv50_cursor_move(&core, 10, 20), NV50_OK);
     CHECK_EQ(fake_reg(0x647084), (20u << 16) | 10u);
@@ -535,6 +574,7 @@ static void test_native_rom(void)
     nv50_core_get_info(&core, &info);
     CHECK_EQ(info.disp_heads, 1); CHECK_EQ(info.curs_heads, 1);
     CHECK_EQ(n->sets, 7);
+    CHECK(n->ident_bo[0] == NULL && n->ident_bo[1] == NULL);    /* freed by the mode set */
 
     /* ---- the mode set pushed the cursor off (no shape yet), the cursor
      * channel is up and GET_INFO maps its user page ---- */

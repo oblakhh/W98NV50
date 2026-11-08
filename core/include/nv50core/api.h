@@ -699,7 +699,7 @@ struct nv50_disp_ports_out {
 };
 
 /* DISP_IDENTIFY: on 1 points each head driving a screen at a picture of
- * its port's number (white on dark blue, the desktop's size and format)
+ * its port's number (white on dark grey, the desktop's size and format)
  * until a call with on 0, a mode set, a SCANOUT_BASE or a release puts the
  * desktop back. The tab holds it 3 s. NV50_ERR_HW without a native mode. */
 struct nv50_disp_identify_in {

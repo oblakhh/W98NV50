@@ -542,6 +542,8 @@ static int curs_ensure(struct nv50_core *c, struct nv50_native *n)
     return NV50_OK;
 }
 
+static void ident_free(struct nv50_core *c, struct nv50_native *n);
+
 /* the heads showing the desktop (bit h) */
 static u32 heads_up(const struct nv50_native *n)
 {
@@ -863,6 +865,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         os_info("native: display engine up (init %u): VBIOS handover %s, 0x610010 was %08x, caps %08x %08x", n->inits,
                 c->disp->vbios_handover ? "done" : "not needed", c->disp->vbios_610010, c->disp->caps[0], c->disp->caps[1]);
     }
+    n->ident_on = NV_FALSE;             /* the mode set shows the desktop again (its pictures are freed after it) */
     if (m.bpp == 8) {
         if ((r = lut_ensure(c, n)) != NV50_OK) return r;
         fb.lut_offset = n->lut->vram_offset + n->lut_half * NATIVE_LUT_HALF;
@@ -908,6 +911,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         n->state = NV50_DISPS_FAILED;
         return r;
     }
+    ident_free(c, n);                   /* DISP_IDENTIFY's pictures: the old size, and no head shows them now */
     n->cur = m;
     n->fb = fb;
     n->pol_primary = in->primary ? in->primary : 1;
@@ -992,6 +996,8 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     log_release_state(c, "before the release");
     handover = c->disp->vbios_handover;
     v610010 = c->disp->vbios_610010;
+    if (n && n->ident_on) nv50_native_identify(c, NV_FALSE);
+    if (n) ident_free(c, n);
     if (n) head1_park(c, n);            /* the second screen off: the VBIOS knows one head */
     if (n) curs_park(c, n);             /* M8: the cursor off, its channel down (the shape stays for the re-take) */
     /* every policy: interrupts off, nothing pending, the engine marked
@@ -1037,6 +1043,7 @@ int nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset)
     if ((vram_offset & 0xff) || vram_offset < c->fb_offset || vram_offset >= c->bar1_ident) return NV50_ERR_INVAL;
     r = nv50_disp_set_offset(c, heads_up(n), vram_offset);
     if (r == NV50_OK) n->scan_base = vram_offset;
+    if (r == NV50_OK) n->ident_on = NV_FALSE;   /* a flip ends DISP_IDENTIFY */
     else os_err("native: scanout base %x: push failed (%d)", vram_offset, r);
     return r;
 }
@@ -1096,6 +1103,120 @@ int nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32
     n->lut_half = half;
     n->fb.lut_offset = n->lut->vram_offset + half * NATIVE_LUT_HALF;
     return NV50_OK;
+}
+
+/* ---------------------------------------------------------------- identify (API 9) */
+
+/* 5 x 7 glyphs, bit 4 the left column */
+static const u8 ident_glyph[2][7] = {
+    { 0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e },      /* 1 */
+    { 0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f }       /* 2 */
+};
+
+static void ident_put(u8 *row, u32 x, u32 bpp, u32 v)
+{
+    if (bpp == 8) row[x] = (u8)v;
+    else if (bpp == 16) { row[x * 2] = (u8)v; row[x * 2 + 1] = (u8)(v >> 8); }
+    else { row[x * 4] = (u8)v; row[x * 4 + 1] = (u8)(v >> 8); row[x * 4 + 2] = (u8)(v >> 16); row[x * 4 + 3] = 0xff; }
+}
+
+void nv50_native_ident_draw(u8 *pix, u32 w, u32 h, u32 pitch, u32 bpp, u32 digit, u32 fg, u32 bg)
+{
+    /* the digit 60 % of the height (7 cells), centred */
+    u32 cell = h * 6u / 10u / 7u, x0, y0, x, y;
+    const u8 *g = ident_glyph[digit == 2 ? 1 : 0];
+    if (!cell) cell = 1;
+    x0 = w > 5 * cell ? (w - 5 * cell) / 2 : 0;
+    y0 = h > 7 * cell ? (h - 7 * cell) / 2 : 0;
+    for (y = 0; y < h; y++) {
+        u8 *row = pix + y * pitch;
+        u32 gy = y >= y0 ? (y - y0) / cell : 7;
+        for (x = 0; x < w; x++) {
+            u32 gx = x >= x0 ? (x - x0) / cell : 5;
+            nv_bool on = gy < 7 && gx < 5 && ((g[gy] >> (4 - gx)) & 1u);
+            ident_put(row, x, bpp, on ? fg : bg);
+        }
+    }
+}
+
+/* the colours as pixel values of the desktop's format: white on dark grey
+ * (white on dark blue, 0x000060, made the MS2130 show the whole frame in
+ * false colours, purple and green, STATUS.md 2026-11-08 the display policy);
+ * at 8 bpp the palette's entries nearest to them */
+static void ident_colours(const struct nv50_native *n, u32 bpp, u32 *fg, u32 *bg)
+{
+    u32 i, best_fg = 0, best_bg = 0, dfg = ~0u, dbg = ~0u;
+    if (bpp == 32) { *fg = 0xffffff; *bg = 0x303030; return; }
+    if (bpp == 16) { *fg = 0xffff; *bg = 0x3186; return; }
+    for (i = 0; i < 256; i++) {
+        u32 v = n->palette[i], r = (v >> 16) & 0xff, g = (v >> 8) & 0xff, b = v & 0xff;
+        u32 d1 = (255 - r) * (255 - r) + (255 - g) * (255 - g) + (255 - b) * (255 - b);
+        u32 d2 = (r > 48 ? r - 48 : 48 - r) * (r > 48 ? r - 48 : 48 - r) + (g > 48 ? g - 48 : 48 - g) * (g > 48 ? g - 48 : 48 - g) +
+                 (b > 48 ? b - 48 : 48 - b) * (b > 48 ? b - 48 : 48 - b);
+        if (d1 < dfg) { dfg = d1; best_fg = i; }
+        if (d2 < dbg) { dbg = d2; best_bg = i; }
+    }
+    *fg = best_fg;
+    *bg = best_bg;
+}
+
+static void ident_free(struct nv50_core *c, struct nv50_native *n)
+{
+    u32 h;
+    n->ident_on = NV_FALSE;
+    for (h = 0; h < NV50_DISP_HEADS; h++)
+        if (n->ident_bo[h]) {
+            nv50_bo_free(c, n->ident_bo[h]->handle, 0, 0);
+            n->ident_bo[h] = NULL;
+        }
+}
+
+int nv50_native_identify(struct nv50_core *c, nv_bool on)
+{
+    struct nv50_native *n = c->native;
+    u32 h, heads, size, fg, bg, k = 0;
+    int r;
+    if (!nv50_native_up(c)) return NV50_ERR_HW;
+    heads = heads_up(n);
+    if (!on) {
+        if (!n->ident_on) return NV50_OK;
+        r = nv50_disp_set_offset(c, heads, n->scan_base);
+        n->ident_on = NV_FALSE;
+        os_info("native: identify off: the desktop again at VRAM %x (%d)", n->scan_base, r);
+        return r;
+    }
+    size = n->fb.pitch * n->fb.height;
+    ident_colours(n, n->fb.bpp, &fg, &bg);
+    for (h = 0; h < NV50_DISP_HEADS; h++) {
+        struct nv50_bo *bo;
+        if (!(heads & (1u << h))) continue;
+        if (n->ident_bo[h] && n->ident_bo[h]->size < size) {
+            nv50_bo_free(c, n->ident_bo[h]->handle, 0, 0);
+            n->ident_bo[h] = NULL;
+        }
+        if (!n->ident_bo[h]) {
+            n->ident_bo[h] = nv50_bo_new_kernel(c, size, 0);
+            if (!n->ident_bo[h] || !n->ident_bo[h]->cpu || (n->ident_bo[h]->vram_offset & 0xff)) {
+                os_err("native: identify: no %u KiB of CPU-mapped VRAM for head %u's picture", size >> 10, h);
+                n->ident_bo[h] = NULL;
+                return NV50_ERR_NOMEM;
+            }
+        }
+        bo = n->ident_bo[h];
+        nv50_native_ident_draw((u8 *)bo->cpu, n->fb.width, n->fb.height, n->fb.pitch, n->fb.bpp, n->port[n->head[h].port].id,
+                               fg, bg);
+    }
+    os_wmb();
+    if (nv50_evo_wait(c, 2 * NV50_DISP_HEADS + 3)) return NV50_ERR_HW;
+    for (h = 0; h < NV50_DISP_HEADS; h++) {
+        if (!(heads & (1u << h))) continue;
+        nv50_evo_mthd1(c, 0x0860 + h * 0x400u, (u32)(n->ident_bo[h]->vram_offset >> 8));   /* HEAD_SET_OFFSET */
+        k++;
+    }
+    r = nv50_evo_update(c, NV_FALSE, 0);
+    if (r == NV50_OK) n->ident_on = NV_TRUE;
+    os_info("native: identify on: %u head(s) show their port's number (%d)", k, r);
+    return r;
 }
 
 /* ---------------------------------------------------------------- info, ports, fini */

@@ -1,42 +1,41 @@
 /* nv50cpl.rc - the "GeForce" page of Display Properties > Settings >
  * Advanced (docs/drivertab-plan.md T5): four groups, the radio button
- * rows in the order of their api.h values (nv50cpl.h). nv50cpl.c greys
- * what the card or the display path does not offer. */
+ * rows in the order of their api.h values (nv50cpl.h); the Display group
+ * is the display policy's (docs/display-policy.md). nv50cpl.c greys what
+ * the screens or the display path do not offer. */
 #include <windows.h>
 #include "nv50cpl.h"
 
-IDD_PAGE DIALOG 0, 0, 230, 190
+IDD_PAGE DIALOG 0, 0, 230, 216
 STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "GeForce"
 FONT 8, "MS Sans Serif"
 BEGIN
-    GROUPBOX        "Display", IDC_GRP_DISP, 6, 4, 218, 54
-    LTEXT           "Scaling:", IDC_SCALE_LBL, 12, 17, 42, 8
-    AUTORADIOBUTTON "&None", IDC_SCALE_NONE, 56, 16, 36, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Centre", IDC_SCALE_CENTRE, 94, 16, 38, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "&Full", IDC_SCALE_FULL, 134, 16, 32, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "As&pect", IDC_SCALE_ASPECT, 168, 16, 42, 10, NOT WS_TABSTOP
-    LTEXT           "Output:", IDC_OUT_LBL, 12, 30, 42, 8
-    AUTORADIOBUTTON "A&utomatic", IDC_OUT_AUTO, 56, 29, 46, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Digital", IDC_OUT_TMDS, 104, 29, 38, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "Ana&log", IDC_OUT_DAC, 144, 29, 38, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "&Both", IDC_OUT_BOTH, 184, 29, 34, 10, NOT WS_TABSTOP
-    LTEXT           "", IDC_DISP_NOTE, 12, 43, 206, 10, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "Display", IDC_GRP_DISP, 6, 4, 218, 92
+    LTEXT           "Primary screen:", IDC_PRIM_LBL, 12, 16, 56, 8
+    AUTORADIOBUTTON "Port 1", IDC_PRIM_1, 70, 15, 150, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Port 2", IDC_PRIM_2, 70, 26, 150, 10, NOT WS_TABSTOP
+    LTEXT           "Second screen:", IDC_SEC_LBL, 12, 40, 56, 8
+    AUTORADIOBUTTON "&Same picture", IDC_SEC_ON, 70, 39, 62, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "O&ff", IDC_SEC_OFF, 134, 39, 30, 10, NOT WS_TABSTOP
+    LTEXT           "Scaling, port 1:", IDC_SCALE1_LBL, 12, 54, 56, 8
+    COMBOBOX        IDC_SCALE1, 70, 52, 70, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "Scaling, port 2:", IDC_SCALE2_LBL, 12, 68, 56, 8
+    COMBOBOX        IDC_SCALE2, 70, 66, 70, 48, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    PUSHBUTTON      "&Identify ports", IDC_IDENTIFY, 150, 52, 68, 14, WS_TABSTOP | WS_GROUP
+    LTEXT           "", IDC_DISP_NOTE, 12, 81, 206, 10, SS_NOPREFIX | WS_GROUP
 
-    GROUPBOX        "Direct3D and DirectDraw (full screen)", IDC_GRP_D3D, 6, 62, 218, 46
-    LTEXT           "V-sync:", IDC_VSYNC_LBL, 12, 75, 42, 8
-    AUTORADIOBUTTON "Appl&ication", IDC_VSYNC_APP, 56, 74, 52, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "Always &on", IDC_VSYNC_ON, 110, 74, 48, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "Al&ways off", IDC_VSYNC_OFF, 160, 74, 54, 10, NOT WS_TABSTOP
-    LTEXT           "Frame limit:", IDC_FPS_LBL, 12, 90, 42, 8
-    COMBOBOX        IDC_FPS, 56, 88, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    GROUPBOX        "Direct3D and DirectDraw (full screen)", IDC_GRP_D3D, 6, 100, 218, 44
+    LTEXT           "V-sync:", IDC_VSYNC_LBL, 12, 113, 42, 8
+    AUTORADIOBUTTON "Appl&ication", IDC_VSYNC_APP, 56, 112, 52, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Always &on", IDC_VSYNC_ON, 110, 112, 48, 10, NOT WS_TABSTOP
+    AUTORADIOBUTTON "Al&ways off", IDC_VSYNC_OFF, 160, 112, 54, 10, NOT WS_TABSTOP
+    LTEXT           "Frame limit:", IDC_FPS_LBL, 12, 128, 42, 8
+    COMBOBOX        IDC_FPS, 56, 126, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
 
-    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 112, 218, 34
-    AUTORADIOBUTTON "Automatic", IDC_FAN_AUTO, 56, 123, 46, 10, WS_GROUP | WS_DISABLED
-    AUTORADIOBUTTON "Fixed", IDC_FAN_FIXED, 104, 123, 36, 10, NOT WS_TABSTOP | WS_DISABLED
-    AUTORADIOBUTTON "VBIOS", IDC_FAN_VBIOS, 142, 123, 40, 10, NOT WS_TABSTOP | WS_DISABLED
-    LTEXT           "", IDC_FAN_NOTE, 12, 134, 206, 10, SS_NOPREFIX | WS_GROUP | WS_DISABLED
+    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 148, 218, 24
+    LTEXT           "", IDC_FAN_NOTE, 12, 158, 206, 10, SS_NOPREFIX | WS_GROUP | WS_DISABLED
 
-    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 150, 218, 36
-    LTEXT           "", IDC_ABOUT, 12, 160, 206, 24, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 176, 218, 36
+    LTEXT           "", IDC_ABOUT, 12, 186, 206, 24, SS_NOPREFIX | WS_GROUP
 END

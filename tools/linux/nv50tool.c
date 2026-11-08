@@ -24,7 +24,7 @@
  *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
  *   nv50tool native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH]
- *                       [--bpp 8|32] [--hold s] [--release leave|fini|full]
+ *                       [--bpp 8|32] [--identify s] [--hold s] [--release leave|fini|full]
  *                             the VxD's own sequence through the api.h calls (core/disp/native.c, M5/M7, the
  *                             display policy: docs/display-policy.md); m = centre|full|aspect
  *   nv50tool disp-ports        the probe and DISP_PORTS: what is on each port (API 9)
@@ -1013,6 +1013,7 @@ static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const 
 
 static u32 pol_primary = 1, pol_secondary = 0, pol_scale1 = NV50_SCALE_CENTRE, pol_scale2 = NV50_SCALE_CENTRE;
 static u32 pol_refresh;                 /* --refresh N|optimal: mode_set_in.refresh */
+static u32 identify_s;                  /* --identify S: DISP_IDENTIFY on for S seconds during the hold */
 
 static const char *screen_str(u32 s)
 {
@@ -1129,6 +1130,14 @@ static int cmd_native_set(struct nv50_core *c, const char *src, u32 hold, const 
     }
     os_wmb();
     disp_summary(c, "after MODE_SET");
+    if (identify_s) {
+        r = nv50_disp_identify(c, 1);
+        printf("DISP_IDENTIFY on -> %d: each screen shows its port's number for %u s (capshot now)\n", r, identify_s);
+        fflush(stdout);
+        disp_poll(c, identify_s * 1000);
+        r = nv50_disp_identify(c, 0);
+        printf("DISP_IDENTIFY off -> %d: the desktop again\n", r);
+    }
     if (hold) {
         printf("holding %u s (capshot now; the supervisor poll runs as the VxD's tick does)\n", hold);
         fflush(stdout);
@@ -1191,6 +1200,7 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--mode2") && i + 1 < argc) disp_mode2 = argv[++i];
         else if (!strcmp(argv[i], "--flip-test") && i + 1 < argc) disp_flips = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--identify") && i + 1 < argc) identify_s = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--scale2") && i + 1 < argc) disp_scale2 = argv[++i];
         else if (!strcmp(argv[i], "--load-detect")) disp_load_detect = 1;
         else if (!strcmp(argv[i], "--primary") && i + 1 < argc) pol_primary = (u32)strtoul(argv[++i], NULL, 0);

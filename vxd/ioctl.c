@@ -166,6 +166,16 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
+    /* API 9: the tab's "Identify ports" (on, then off 3 s later) */
+    case NV50_IOCTL_DISP_IDENTIFY: {
+        struct nv50_disp_identify_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        r = nv50_disp_identify(c, in.on);
+        os_info("ioctl: DISP_IDENTIFY %u -> %d", in.on, r);
+        return win32_error(r);
+    }
+
     case NV50_IOCTL_MODE_SET: {
         struct nv50_mode_set_in in;
         struct nv50_mode_set_out out;
@@ -312,6 +322,7 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_FENCE_WAIT:   i = sizeof(struct nv50_fence_wait_in); o = sizeof(struct nv50_fence_wait_out); break;
     case NV50_IOCTL_MODE_LIST:    i = sizeof(struct nv50_mode_list_in); o = sizeof(struct nv50_mode_list_out); break;
     case NV50_IOCTL_DISP_PORTS:   o = sizeof(struct nv50_disp_ports_out); break;
+    case NV50_IOCTL_DISP_IDENTIFY: i = sizeof(struct nv50_disp_identify_in); break;
     case NV50_IOCTL_MODE_SET:     i = sizeof(struct nv50_mode_set_in); o = sizeof(struct nv50_mode_set_out); break;
     case NV50_IOCTL_MODE_RELEASE: i = sizeof(struct nv50_mode_release_in); break;
     case NV50_IOCTL_SCANOUT_BASE: i = sizeof(struct nv50_scanout_base_in); break;

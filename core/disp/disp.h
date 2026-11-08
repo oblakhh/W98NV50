@@ -593,8 +593,16 @@ int  nv50_native_release(struct nv50_core *c, u32 reason, u32 policy);
 int  nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset);
 int  nv50_native_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);
-/* API 9: DISP_PORTS (probes first) */
+/* API 9: DISP_PORTS (probes first) and DISP_IDENTIFY: on, every head up
+ * shows a picture of its port's number (a buffer per head, the desktop's
+ * size and format, white on dark grey; one UPDATE); off, the desktop
+ * again (the last SCANOUT_BASE). A mode set, SCANOUT_BASE and a release
+ * end it too. NV50_ERR_HW without a native mode up. */
 int  nv50_native_ports(struct nv50_core *c, struct nv50_disp_ports_out *out);
+int  nv50_native_identify(struct nv50_core *c, nv_bool on);
+/* the digit picture (pure, for tests): port number `digit` (1, 2) into a
+ * w x h surface of `bpp` with `pitch`, the colours as pixel values */
+void nv50_native_ident_draw(u8 *pix, u32 w, u32 h, u32 pitch, u32 bpp, u32 digit, u32 fg, u32 bg);
 /* M8: CURSOR_SET (the shape converted into the other half of the cursor
  * BO and shown, or hidden; the result as api.h says) and CURSOR_MOVE (the
  * hot spot's position, through the cursor channel). `bits` is the mapped

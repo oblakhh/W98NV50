@@ -3,11 +3,18 @@
  * (docs/drivertab-plan.md T5): the driver's settings for the GeForce
  * GTS 250, one page "GeForce" with four groups:
  *
- *   Display     scaling (none / centre / full / aspect) and the outputs
- *               (automatic / digital / analog / both); a choice the card
- *               does not offer (GET_INFO disp_outputs) is greyed, the whole
- *               group when the native display path is not up (the VBIOS
- *               scales on the VBE path) or nv50.drv does not answer
+ *   Display     the display policy (docs/display-policy.md, API 9): the
+ *               primary screen, port 1 or port 2, each with the screen
+ *               DISP_PORTS found (its EDID name and signal type; greyed
+ *               with one screen); the second screen on or off (a note says
+ *               why it stays off); the scaling of port 1 and of port 2
+ *               (centred / full / keep aspect; a port with a digital screen
+ *               only); "Identify ports", a large port number on each
+ *               screen for 3 s (DISP_IDENTIFY: each display head points at
+ *               a picture of its port's number, so a mirrored desktop still
+ *               shows two different numbers). The group is greyed when
+ *               the native display path is not up (the VBIOS chooses on
+ *               the VBE path) or nv50.drv does not answer
  *               NV50_ESC_SETTINGS; after a native failure this session
  *               (disp_state FAILED) it stays usable, for the next start
  *   Direct3D and DirectDraw (full screen)
@@ -21,11 +28,12 @@
  * shows over the VxD's current copy (the fields the page does not show
  * are kept); the VxD clamps, keeps them in the registry (T2) and the HAL
  * takes vsync and the limit from it at the next flip chain or within
- * 250 ms. When scaling or outputs changed, ExtEscape(NV50_ESC_SETTINGS)
- * on the display DC makes nv50.drv set the mode again with them. If that
- * fails, nv50.drv sets and stores the old scaling and outputs again (on
- * the VBE path when the engine itself failed), and the page says so and
- * stays open. Only the controls the user changed are applied, over the
+ * 250 ms. When a display setting changed, ExtEscape(NV50_ESC_SETTINGS) on
+ * the display DC makes nv50.drv set the mode again with them. A primary
+ * screen that cannot take the desktop mode applies at the next start
+ * (NV50_ESCS_NEXTBOOT; the page says so). If the set fails otherwise,
+ * nv50.drv sets and stores the old values again (on the VBE path when the
+ * engine itself failed), and the page says so and stays open. Only the controls the user changed are applied, over the
  * VxD's copy at Apply (nvset meanwhile is not undone). Cancel: nothing
  * was applied, nothing to undo.
  *
@@ -77,15 +85,14 @@ void *memcpy(void *d, const void *s, size_t n)
 }
 
 /* drv16/nv50drv.h: nv50.drv's private escape for the settings (no data;
- * returns 1 + NV50_ESCS_* bits; -1 the new pair failed and the old one is
- * up again natively; -2 it failed in the engine and the desktop is on the
- * VBE path until Windows restarts; nv50.drv stores the old pair again
- * itself in both cases) */
+ * returns 1 + NV50_ESCS_* bits; -1 the new values failed and the old ones
+ * are up again natively; -2 it failed in the engine and the desktop is on
+ * the VBE path until Windows restarts; nv50.drv stores the old values
+ * again itself in both cases) */
 #define NV50_ESC_SETTINGS   0x4E3A
 #define NV50_ESCS_RESET     0x01
-#define NV50_ESCS_INI_SCALE 0x02
-#define NV50_ESCS_INI_OUT   0x04
 #define NV50_ESCS_NOTNATIVE 0x08
+#define NV50_ESCS_NEXTBOOT  0x10
 
 static const GUID clsid_nv50cpl = { 0x3A5C76D8, 0xD24B, 0x4ED9, { 0x98, 0x7B, 0x3C, 0x42, 0x73, 0x42, 0x1E, 0x6E } };
 
@@ -175,32 +182,30 @@ static int settings_escape(void)
     return r;
 }
 
-/* SYSTEM.INI [display] key present? (nv50.drv takes it over the setting) */
-static int ini_has(const char *key)
-{
-    char v[16];
-    return GetPrivateProfileStringA("display", key, "", v, sizeof v, "system.ini") > 0;
-}
-
 /* ------------------------------------------------------------ the page */
 
 struct page {
     struct nv50_info info;
     struct nv50_settings cur;           /* the VxD's copy at WM_INITDIALOG / after the last Apply */
+    struct nv50_disp_ports_out ports;   /* DISP_PORTS: the screens on the ports, what the heads drive */
+    DWORD ports_e;                      /* its error: 0, or the native path is not there */
     DWORD hz;                           /* the display's refresh, 0 unknown */
     DWORD therm;                        /* THERM_GET's error: ERROR_NOT_SUPPORTED until T4 */
     struct nv50_therm_info_out fan;
-    int native;                         /* the native display path is up: scaling and outputs apply */
-    int later;                          /* it failed this session (VBE now): they apply at the next start */
+    int native;                         /* the native display path is up: the Display group applies */
+    int later;                          /* it failed this session (VBE now): it applies at the next start */
     int esc;                            /* nv50.drv answers NV50_ESC_SETTINGS */
-    int ini_scale, ini_out;             /* SYSTEM.INI overrides */
+    int ident;                          /* DISP_IDENTIFY is on (the timer turns it off) */
     int loading;                        /* WM_INITDIALOG/show: no PSM_CHANGED */
     int dirty;
 };
 
-static const char *const scale_names[4] = { "none", "centre", "full", "aspect" };
-static const char *const output_names[4] = { "auto", "digital", "analog", "both" };
+#define IDENT_TIMER     1
+#define IDENT_MS        3000
+
+static const char *const scale_names[4] = { "centred", "centred", "full", "aspect" };     /* NONE is CENTRE */
 static const char *const vsync_names[3] = { "application", "always on", "always off" };
+static const char *const scale_items[3] = { "Centred (1:1)", "Full screen", "Keep aspect" };   /* NV50_SCALE_CENTRE.. */
 
 static const char *name_of(const char *const *names, DWORD n, DWORD v)
 {
@@ -213,40 +218,80 @@ static void enable(HWND h, int id, BOOL on)
     if (c) EnableWindow(c, on);
 }
 
-/* The controls from p->cur and what the card offers. */
+static const char *screen_word(DWORD s)
+{
+    return s == NV50_SCREEN_DIGITAL ? "digital" : s == NV50_SCREEN_ANALOG ? "analog" : "";
+}
+
+/* "Port 1: ENC EV2436W (analog)", "Port 2: nothing found" */
+static void port_label(char *t, const struct page *p, int i)
+{
+    const struct nv50_port_info *o = &p->ports.port[i];
+    const char *name = (const char *)o->name;
+    if (p->ports_e || o->screen == NV50_SCREEN_NONE)
+        wsprintfA(t, "Port &%d: nothing found", i + 1);
+    else if (!o->edid)
+        wsprintfA(t, "Port &%d: a screen without EDID (%s)", i + 1, screen_word(o->screen));
+    else
+        wsprintfA(t, "Port &%d: %s (%s)", i + 1, name[0] ? name : "unnamed", screen_word(o->screen));
+}
+
+/* The radio buttons, the combo boxes and the notes from p->cur and what
+ * the ports have. */
 static void show(HWND h, struct page *p)
 {
     const struct nv50_settings *s = &p->cur;
-    BOOL disp = (p->native && p->esc) || p->later;
-    char note[200];
+    const struct nv50_disp_ports_out *po = &p->ports;
+    BOOL disp = ((p->native && p->esc) || p->later) && !p->ports_e;
+    BOOL two = disp && po->screens >= 2;
+    char t[240];
     int i;
     p->loading = 1;
-    CheckRadioButton(h, IDC_SCALE_NONE, IDC_SCALE_ASPECT, IDC_SCALE_NONE + (int)(s->scale1 <= 3 ? s->scale1 : 1));
-    CheckRadioButton(h, IDC_OUT_AUTO, IDC_OUT_BOTH, IDC_OUT_AUTO);
+    for (i = 0; i < 2; i++) {
+        port_label(t, p, i);
+        SetDlgItemTextA(h, IDC_PRIM_1 + i, t);
+    }
+    CheckRadioButton(h, IDC_PRIM_1, IDC_PRIM_2, s->primary == 2 ? IDC_PRIM_2 : IDC_PRIM_1);
+    CheckRadioButton(h, IDC_SEC_ON, IDC_SEC_OFF, s->secondary ? IDC_SEC_ON : IDC_SEC_OFF);
+    SendDlgItemMessageA(h, IDC_SCALE1, CB_SETCURSEL, (WPARAM)(s->scale1 >= 1 && s->scale1 <= 3 ? s->scale1 - 1 : 0), 0);
+    SendDlgItemMessageA(h, IDC_SCALE2, CB_SETCURSEL, (WPARAM)(s->scale2 >= 1 && s->scale2 <= 3 ? s->scale2 - 1 : 0), 0);
     CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
     SendDlgItemMessageA(h, IDC_FPS, CB_SETCURSEL, (WPARAM)(s->fps_div >= 1 && s->fps_div <= 4 ? s->fps_div - 1 : 0), 0);
-    CheckRadioButton(h, IDC_FAN_AUTO, IDC_FAN_VBIOS, IDC_FAN_AUTO + (int)(s->fan_mode <= 2 ? s->fan_mode : 0));
 
     enable(h, IDC_GRP_DISP, disp);
-    enable(h, IDC_SCALE_LBL, disp);
-    enable(h, IDC_OUT_LBL, FALSE);
-    for (i = IDC_SCALE_NONE; i <= IDC_SCALE_ASPECT; i++) enable(h, i, disp);
-    for (i = IDC_OUT_AUTO; i <= IDC_OUT_BOTH; i++) enable(h, i, FALSE);       /* API 9: the ports replace the outputs */
+    enable(h, IDC_PRIM_LBL, two);
+    enable(h, IDC_PRIM_1, two);                   /* greyed with one screen: it is the primary */
+    enable(h, IDC_PRIM_2, two);
+    enable(h, IDC_SEC_LBL, disp);
+    enable(h, IDC_SEC_ON, disp);
+    enable(h, IDC_SEC_OFF, disp);
+    enable(h, IDC_SCALE1_LBL, disp && po->port[0].screen == NV50_SCREEN_DIGITAL);   /* analog screens never scale */
+    enable(h, IDC_SCALE1, disp && po->port[0].screen == NV50_SCREEN_DIGITAL);
+    enable(h, IDC_SCALE2_LBL, disp && po->port[1].screen == NV50_SCREEN_DIGITAL);
+    enable(h, IDC_SCALE2, disp && po->port[1].screen == NV50_SCREEN_DIGITAL);
+    enable(h, IDC_IDENTIFY, p->native && !p->ports_e && po->primary);
     if (p->later)
-        lstrcpyA(note, "The native display failed this session: applies at the next start.");
-    else if (!p->native)
-        lstrcpyA(note, "Not available: the VBE path drives the display (the VBIOS scales).");
+        lstrcpyA(t, "The native display failed this session: applies at the next start.");
+    else if (!p->native || p->ports_e)
+        lstrcpyA(t, "Not available: the VBE path drives the display (the VBIOS chooses).");
     else if (!p->esc)
-        lstrcpyA(note, "Not available: nv50.drv does not take settings (an older driver?).");
-    else if (p->ini_scale && p->ini_out)
-        lstrcpyA(note, "SYSTEM.INI [display] ScalingMode and Outputs override these.");
-    else if (p->ini_scale)
-        lstrcpyA(note, "SYSTEM.INI [display] ScalingMode overrides the scaling.");
-    else if (p->ini_out)
-        lstrcpyA(note, "SYSTEM.INI [display] Outputs overrides the output.");
+        lstrcpyA(t, "Not available: nv50.drv does not take settings (an older driver?).");
+    else if (po->blind)
+        lstrcpyA(t, "No screen was recognised: port 1 gets both signals, at most 1024x768 at 60 Hz.");
+    else if (s->secondary && po->sec_why == NV50_SEC_NOFIT)
+        wsprintfA(t, "The second screen stays off: nothing it declares fits %lux%lu.", (DWORD)p->info.fb_width,
+                  (DWORD)p->info.fb_height);
+    else if (s->secondary && po->sec_why == NV50_SEC_NOSCREEN)
+        lstrcpyA(t, "The second screen stays off: only one screen is connected.");
+    else if (s->secondary && po->sec_why == NV50_SEC_FAILED)
+        lstrcpyA(t, "The second screen did not come up (debug logs); the primary is fine.");
+    else if (po->primary && po->port[po->primary - 1].head == 0)
+        wsprintfA(t, "Primary: port %lu at %lux%lu, %lu Hz%s.", (DWORD)po->primary,
+                  (DWORD)po->port[po->primary - 1].width, (DWORD)po->port[po->primary - 1].height,
+                  (DWORD)po->port[po->primary - 1].refresh, po->secondary ? "; the second screen shows the same" : "");
     else
-        lstrcpyA(note, "Applies at once: the desktop mode is set again.");
-    SetDlgItemTextA(h, IDC_DISP_NOTE, note);      /* enabled always: it says why the rest is grey */
+        lstrcpyA(t, "Applies at once: the desktop mode is set again.");
+    SetDlgItemTextA(h, IDC_DISP_NOTE, t);         /* enabled always: it says why the rest is grey */
     p->loading = 0;
 }
 
@@ -266,22 +311,32 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
 {
     LRESULT sel;
     int v;
-    if ((v = checked(h, IDC_SCALE_NONE, 4)) >= 0 && (u32)(v ? v : 1) != p->cur.scale1) s->scale1 = (u32)(v ? v : 1);
+    if ((v = checked(h, IDC_PRIM_1, 2)) >= 0 && (u32)v + 1 != p->cur.primary) s->primary = (u32)v + 1;
+    if ((v = checked(h, IDC_SEC_ON, 2)) >= 0 && (u32)(v == 0) != p->cur.secondary) s->secondary = v == 0 ? NV50_SECONDARY_ON : NV50_SECONDARY_OFF;
+    sel = SendDlgItemMessageA(h, IDC_SCALE1, CB_GETCURSEL, 0, 0);
+    if (sel >= 0 && sel < 3 && (u32)sel + 1 != p->cur.scale1) s->scale1 = (u32)sel + 1;
+    sel = SendDlgItemMessageA(h, IDC_SCALE2, CB_GETCURSEL, 0, 0);
+    if (sel >= 0 && sel < 3 && (u32)sel + 1 != p->cur.scale2) s->scale2 = (u32)sel + 1;
     if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
     sel = SendDlgItemMessageA(h, IDC_FPS, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 4 && (u32)sel + 1 != p->cur.fps_div) s->fps_div = (u32)sel + 1;
 }
 
-static void fill_fps(HWND h, const struct page *p)
+static void fill_lists(HWND h, const struct page *p)
 {
     char t[80];
     DWORD d;
+    int i;
     for (d = 1; d <= NV50_FPS_DIV_MAX; d++) {
         if (d == 1 && p->hz) wsprintfA(t, "None (the display runs at %lu Hz)", p->hz);
         else if (d == 1) lstrcpyA(t, "None");
         else if (p->hz) wsprintfA(t, "1/%lu: at most %lu fps at %lu Hz", d, (p->hz + d / 2) / d, p->hz);
         else wsprintfA(t, "1/%lu of the refresh rate", d);
         SendDlgItemMessageA(h, IDC_FPS, CB_ADDSTRING, 0, (LPARAM)t);
+    }
+    for (i = 0; i < 3; i++) {
+        SendDlgItemMessageA(h, IDC_SCALE1, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
+        SendDlgItemMessageA(h, IDC_SCALE2, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
     }
 }
 
@@ -315,41 +370,53 @@ static void fill_about(HWND h, const struct page *p)
     SetDlgItemTextA(h, IDC_ABOUT, t);
 }
 
-static void page_init(HWND h, struct page *p)
+/* GET_INFO, DISP_PORTS and SCANOUT_STATUS again (after an Apply) */
+static void refresh_state(struct page *p)
 {
     struct nv50_scanout_status_out sc;
-    DWORD e1, e2, e3;
-    int created = 0;
-    HDC dc;
+    DWORD e1, e3;
     memset(&p->info, 0, sizeof p->info);
-    memset(&p->cur, 0, sizeof p->cur);
+    memset(&p->ports, 0, sizeof p->ports);
     memset(&sc, 0, sizeof sc);
-    memset(&p->fan, 0, sizeof p->fan);
     e1 = vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &p->info, sizeof p->info);
-    e2 = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &p->cur, sizeof p->cur);
+    p->ports_e = vxd_call(NV50_IOCTL_DISP_PORTS, NULL, 0, &p->ports, sizeof p->ports);
     e3 = vxd_call(NV50_IOCTL_SCANOUT_STATUS, NULL, 0, &sc, sizeof sc);
-    p->therm = vxd_call(NV50_IOCTL_THERM_GET, NULL, 0, &p->fan, sizeof p->fan);
     p->hz = !e3 && sc.frame_us ? (1000000u + sc.frame_us / 2) / sc.frame_us : 0;
     p->native = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_UP;
     p->later = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_FAILED;
+    plog("page: GET_INFO %lu (API %lu, disp state %lu, screens %lx, heads %lx), DISP_PORTS %lu (%lu screen(s), primary "
+         "port %lu, secondary port %lu, why %lu; port 1 %s \"%s\", port 2 %s \"%s\"), SCANOUT_STATUS %lu (%lu Hz)", e1,
+         (DWORD)p->info.api_version, (DWORD)p->info.disp_state, (DWORD)p->info.disp_screens, (DWORD)p->info.disp_heads,
+         p->ports_e, (DWORD)p->ports.screens, (DWORD)p->ports.primary, (DWORD)p->ports.secondary, (DWORD)p->ports.sec_why,
+         screen_word(p->ports.port[0].screen), (const char *)p->ports.port[0].name, screen_word(p->ports.port[1].screen),
+         (const char *)p->ports.port[1].name, e3, p->hz);
+}
+
+static void page_init(HWND h, struct page *p)
+{
+    DWORD e2;
+    int created = 0;
+    HDC dc;
+    memset(&p->cur, 0, sizeof p->cur);
+    memset(&p->fan, 0, sizeof p->fan);
+    refresh_state(p);
+    e2 = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &p->cur, sizeof p->cur);
+    p->therm = vxd_call(NV50_IOCTL_THERM_GET, NULL, 0, &p->fan, sizeof p->fan);
     dc = display_dc(&created);
     p->esc = dc != NULL;
     if (dc) display_dc_done(dc, created);
-    p->ini_scale = ini_has("ScalingMode");
-    p->ini_out = ini_has("Outputs");
-    plog("page: GET_INFO %lu (API %lu, disp state %lu, outputs %lx), SETTINGS_GET %lu (gen %lu: scale %s, output %s, "
-         "vsync %s, fps 1/%lu), SCANOUT_STATUS %lu (%lu Hz), THERM_GET %lu; native %d (failed this session %d), "
-         "escape %s%s; SYSTEM.INI overrides: scale %d, outputs %d", e1, (DWORD)p->info.api_version, (DWORD)p->info.disp_state,
-         (DWORD)p->info.disp_screens, e2, (DWORD)p->cur.gen, name_of(scale_names, 4, p->cur.scale1),
-         name_of(output_names, 4, p->cur.primary), name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_div, e3,
-         p->hz, p->therm, p->native, p->later, p->esc ? "yes" : "no", created ? " (on the data object's device)" : "",
-         p->ini_scale, p->ini_out);
+    plog("page: SETTINGS_GET %lu (gen %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu), THERM_GET %lu; "
+         "native %d (failed this session %d), escape %s%s", e2, (DWORD)p->cur.gen, (DWORD)p->cur.primary,
+         (DWORD)p->cur.secondary, name_of(scale_names, 4, p->cur.scale1), name_of(scale_names, 4, p->cur.scale2),
+         name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_div, p->therm, p->native, p->later,
+         p->esc ? "yes" : "no", created ? " (on the data object's device)" : "");
     if (e2) {
         /* nothing to show: the defaults, and Apply will try again */
-        p->cur.scale1 = NV50_SCALE_CENTRE;
+        p->cur.primary = 1;
+        p->cur.scale1 = p->cur.scale2 = NV50_SCALE_CENTRE;
         p->cur.fps_div = 1;
     }
-    fill_fps(h, p);
+    fill_lists(h, p);
     fill_fan(h, p);
     fill_about(h, p);
     show(h, p);
@@ -360,13 +427,38 @@ static void complain(HWND h, const char *text)
     MessageBoxA(GetParent(h), text, "GeForce", MB_OK | MB_ICONEXCLAMATION);
 }
 
+/* "Identify ports": a large port number on each screen for 3 s
+ * (DISP_IDENTIFY: each head points at a picture of its port's number,
+ * the desktop comes back on the timer) */
+static void identify(HWND h, struct page *p, int on)
+{
+    struct nv50_disp_identify_in in;
+    DWORD e;
+    in.on = on ? 1u : 0u;
+    in.reserved = 0;
+    if (!on && !p->ident) return;
+    e = vxd_call(NV50_IOCTL_DISP_IDENTIFY, &in, sizeof in, NULL, 0);
+    plog("identify: %s -> %lu", on ? "on" : "off", e);
+    if (on) {
+        if (e) {
+            complain(h, "The ports cannot be shown now (the native display is not up).");
+            return;
+        }
+        p->ident = 1;
+        SetTimer(h, IDENT_TIMER, IDENT_MS, NULL);
+    } else {
+        KillTimer(h, IDENT_TIMER);
+        p->ident = 0;
+    }
+}
+
 /* PSN_APPLY: TRUE when the page may close. */
 static BOOL apply(HWND h, struct page *p)
 {
     struct nv50_settings now, want, got, back;
-    char t[300];
+    char t[400];
     DWORD e;
-    int r, r2;
+    int r, r2, display;
     if (!p->dirty) return TRUE;
     memset(&now, 0, sizeof now);
     if ((e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &now, sizeof now)) != 0) {
@@ -384,45 +476,56 @@ static BOOL apply(HWND h, struct page *p)
         complain(h, t);
         return FALSE;
     }
-    plog("apply: SETTINGS_SET gen %lu -> %lu: scale %s, output %s, vsync %s, fps 1/%lu", (DWORD)now.gen,
-         (DWORD)got.gen, name_of(scale_names, 4, got.scale1), name_of(output_names, 4, got.primary),
-         name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_div);
+    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu", (DWORD)now.gen,
+         (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary, name_of(scale_names, 4, got.scale1),
+         name_of(scale_names, 4, got.scale2), name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_div);
     p->cur = got;
     p->dirty = 0;
-    if (got.scale1 != now.scale1) {
+    display = got.primary != now.primary || got.secondary != now.secondary || got.scale1 != now.scale1 ||
+              got.scale2 != now.scale2;
+    if (display) {
         r = settings_escape();
         plog("apply: NV50_ESC_SETTINGS -> %d", r);
         if (r <= 0) {
-            /* nv50.drv stored the old pair again itself (-1, -2); without
-             * the escape (0) it is still the new one: store it here, then
-             * read back what the VxD has */
+            /* nv50.drv stored the old values again itself (-1, -2); without
+             * the escape (0) they are still the new ones: store the old
+             * ones here, then read back what the VxD has */
             if (r == 0) {
                 back = got;
+                back.primary = now.primary;
+                back.secondary = now.secondary;
                 back.scale1 = now.scale1;
+                back.scale2 = now.scale2;
                 e = vxd_call(NV50_IOCTL_SETTINGS_SET, &back, sizeof back, &got, sizeof got);
-                plog("apply: back to scale %s: SETTINGS_SET %lu", name_of(scale_names, 4, back.scale1), e);
+                plog("apply: the display settings back: SETTINGS_SET %lu", e);
             }
             e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &got, sizeof got);
             if (!e) p->cur = got;
             if (r == -2) {
                 /* the native path is gone until a restart: what the page offers changes */
-                p->native = 0;
                 r2 = (int)vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &p->info, sizeof p->info);
-                p->later = !r2 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) &&
-                           p->info.disp_state == NV50_DISPS_FAILED;
-                fill_about(h, p);
+                (void)r2;
             }
+            refresh_state(p);
+            fill_about(h, p);
             show(h, p);
-            plog("apply: now scale %s (SETTINGS_GET %lu)", name_of(scale_names, 4, p->cur.scale1), e);
-            complain(h, r == -2 ? "The display engine failed with the new scaling or output. The previous ones are "
+            complain(h, r == -2 ? "The display engine failed with the new display settings. The previous ones are "
                                   "stored again; until Windows restarts the desktop runs on the VBE path. "
                                   "debugcon.log and serial.log have the reasons."
-                        : r == -1 ? "The display could not be set with the new scaling or output; the previous ones "
+                        : r == -1 ? "The display could not be set with the new display settings; the previous ones "
                                     "are back. debugcon.log has nv50.drv's reasons."
-                                  : "nv50.drv did not take the new scaling or output; the previous ones are back.");
+                                  : "nv50.drv did not take the new display settings; the previous ones are back.");
             return FALSE;
         }
-
+        refresh_state(p);
+        fill_about(h, p);
+        if ((r - 1) & NV50_ESCS_NEXTBOOT) {
+            wsprintfA(t, "The screen on port %lu cannot show the current desktop mode (%lux%lu). The choice is saved: at "
+                         "the next start the desktop comes up on port %lu, in 640x480 at 60 Hz if it must, and you can "
+                         "pick a mode it takes.", (DWORD)got.primary, (DWORD)p->info.fb_width, (DWORD)p->info.fb_height,
+                      (DWORD)got.primary);
+            complain(h, t);
+        }
     }
     show(h, p);
     return TRUE;
@@ -445,26 +548,36 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND: {
         WORD id = LOWORD(wp), code = HIWORD(wp);
         if (!p || p->loading) break;
-        if ((code == BN_CLICKED && id >= IDC_SCALE_NONE && id <= IDC_VSYNC_OFF) ||
-            (code == CBN_SELCHANGE && id == IDC_FPS)) {
+        if (code == BN_CLICKED && id == IDC_IDENTIFY) {
+            identify(h, p, 1);
+            break;
+        }
+        if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF))) ||
+            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2))) {
             p->dirty = 1;
             SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
         }
         break;
     }
+    case WM_TIMER:
+        if (p && wp == IDENT_TIMER) identify(h, p, 0);
+        break;
     case WM_NOTIFY: {
         const NMHDR *nm = (const NMHDR *)lp;
         switch (nm->code) {
         case PSN_APPLY:
+            if (p) identify(h, p, 0);
             SetWindowLongA(h, DWL_MSGRESULT, p && !apply(h, p) ? PSNRET_INVALID_NOCHANGEPAGE : PSNRET_NOERROR);
             return TRUE;
         case PSN_KILLACTIVE:
+            if (p) identify(h, p, 0);
             SetWindowLongA(h, DWL_MSGRESULT, FALSE);
             return TRUE;
         }
         break;
     }
     case WM_DESTROY:
+        if (p) identify(h, p, 0);
         if (p) HeapFree(GetProcessHeap(), 0, p);
         SetWindowLongA(h, DWL_USER, 0);
         break;
