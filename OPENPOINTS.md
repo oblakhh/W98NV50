@@ -152,6 +152,21 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
+- **3DMark2001 Advanced Pixel Shader: flashing 8x2 / 10x3-pixel white
+  or black boxes on the water** (owner, 2026-11-08). The APS test is the
+  lake with the boat and the fish (ps 1.4; the "Pixel Shader" test is the
+  sunset sea). A 30 fps recording of the capture card (4502 frames,
+  ~/nvlegacy-traces/2026-11-08-aps/) could not tell single-frame boxes from
+  the rippling reed reflections (scaled 1080p, JPEG). Ruled out: missing
+  texture-cache invalidation after render-to-texture (texture.c
+  d3dtex_bind: TIC/TSC flush, GRAPH_SERIALIZE, TEX_CACHE_CTL 0x20, as
+  Mesa's texture barrier). Next: capture at scaling "none" (SYSTEM.INI
+  ScalingMode=0: 1:1 pixels) or with fbdump of the front buffer during
+  APS; run the logged ps 1.4 water shader (DP2 token log, ctx of APS)
+  through the interpreter and the simulator with NaN/Inf inputs (rcp of
+  0, texld from out-of-range r#) to see whether the program can produce
+  1.0/0.0 blocks; the quad pattern (8x2 = 4 quads) hints at derivative or
+  LOD per quad in dependent reads.
 - **Phase 6 leftovers** (gate passed 2026-11-07; d3d8test 195/0, fog and
   clip epilogues in, confirmed by `make hw-test` 2026-11-08, STATUS.md):
   UT2003 demo on hardware vertex shaders (owner); point size from a

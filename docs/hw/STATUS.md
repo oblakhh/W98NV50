@@ -1437,6 +1437,16 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     2004), 0x610c38 (11 vs 9), 0x616110 bit 7, 0x616310 bit 1, 0x616404,
     0x616470 — candidates for nouveau's HDMI/audio enable or its other
     channels; to settle when the DAC (M5) and HDMI are done.
+- 2026-11-08, **owner's checks on the native path**: 1920x1080 and
+  1920x1200 desktops (MODES keys added to Class\Display\0002 by regedit;
+  the installed INF predates them) "look and work as they should";
+  3DMark2001 SE again: Nature perfect; Advanced Pixel Shader shows small
+  white or black boxes (about 8x2 or 10x3 pixels) flashing on the water
+  surface in single frames (to capture frame by frame; open). Dink
+  Smallwood 640x480x8 title screen with the right palette colours on the
+  native LUT (capture). The owner's call: hardware cursor is a must;
+  DOS-box work moves to the bare-metal rig, a final stabilisation round
+  runs on real hardware.
 - 2026-11-08, **release policy LEAVE is the default: the VBIOS takes the
   running channel itself.** With policy FULL (our fini first) the
   shutdown's INT 10h could not light the output again (raster 8x5, SOR
