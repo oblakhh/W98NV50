@@ -249,6 +249,13 @@ struct nv50_disp_view {
     u32 ow, oh;         /* viewport out: the picture on the timing */
 };
 
+/* HEAD_SET_OVERSCAN_COLOR: the colour of the border around the out
+ * viewport, 0x00RRGGBB (10-bit fields, 8-bit values shifted). Default
+ * 0x010101, not nouveau's 0: a pure black border of certain widths makes
+ * the MS2130 capture card lose the picture (mode.c, STATUS.md 2026-11-08
+ * M6). A tunable for M7 (the driver tab) and for sink experiments. */
+extern u32 nv50_disp_overscan_color;
+
 /* nv50_head_atomic_check_view without the overscan compensation (an HDMI
  * connector property; the sink is driven as DVI). Pure. */
 void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, struct nv50_disp_view *v);

@@ -194,6 +194,17 @@ output timing from the EDID's preferred mode, a fixed CEA 1920x1080 when
 the EDID fails. *Done when:* a 640x480 request runs the head at 1080p
 and capshot measures 1440 picture columns centred (aspect), 1920
 (full), 640 (none/centre).
+*Status 2026-11-08: done* (`core/disp/edid.c`, `nv50_disp_view_calc`,
+`nv50tool disp-set --src WxH --scale none|centre|full|aspect`; STATUS.md
+entry "M6"). Output timing = the EDID's first detailed timing read over
+the output's I2C port (the MS2130's 1080p60), else CEA 1080p60. Measured
+on the capture frame: 640x480 aspect 1440x1080 at columns 240-1679, full
+1920x1080, none 640x480 at 640-1279/300-779; 1024x768 aspect 1440;
+1280x1024 aspect 1350 at 285-1634; 1920x1200 aspect 1728. None and
+centre are the same here (nouveau's NONE changes the output timing
+instead). Finding on the way: a pure black border (OVERSCAN_COLOR 0,
+nouveau's value) of certain widths leaves the MS2130 showing "no
+signal"; the default border is 0x010101 now (details in STATUS.md).
 
 **M7 — Into the VxD and nv50.drv (VM).** API v4: `mode_set_in` gains
 output/scaling fields, GET_INFO the outputs and the native flag;

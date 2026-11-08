@@ -36,22 +36,46 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   head507d's view/mode/core/base/ovly/dither/procamp methods,
   `SOR_SET_CONTROL` (SINGLE_TMDS_A/B by link; DUAL_TMDS at >= 165 MHz
   untested), DAC detach, and `nv50_disp_set_mode`, which pushes it all
-  and runs the supervisor stages inside the notifier wait.
+  and runs the supervisor stages inside the notifier wait. M6 added
+  `nv50_disp_view_calc`, nouveau's `nv50_head_atomic_check_view` math
+  (none/centre: 1:1 centred, a larger source clamped; full: stretch;
+  aspect: pillar/letterbox in 13.19 fixed point), and the scaling mode
+  as a parameter of the mode set: the source size is the framebuffer's,
+  the output timing the sink's, VIEWPORT_SIZE_IN/OUT carry the view and
+  the hardware centres the out viewport (507d has no POINT_OUT method).
+  The border colour (HEAD_SET_OVERSCAN_COLOR) is `nv50_disp_overscan_color`,
+  default 0x010101 and not nouveau's black: a pure black border of
+  certain widths makes the capture card drop the picture (STATUS.md
+  2026-11-08 M6).
+- `edid.c` (M6): EDID block 0 (identity, name, extension count) and the
+  detailed timing descriptor to an `nv50_disp_timing` (digital separate
+  sync only), plus the retried I2C read of block 0 and one extension.
+  The output timing is the first descriptor (EDID 1.3+'s preferred
+  mode); `nv50_disp_timing_1080p60` is the fallback when a sink has none.
 
 Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,
 PUT/GET, the error record, the method mirror). Not ported: DP, LVDS, TV,
 HDMI infoframes (the sink is driven as DVI), the base/overlay/cursor
-channels, scaling (M6), the DAC (M5).
+channels, the overscan compensation of nouveau's view math (an HDMI
+connector property), scaler taps other than nouveau's TAPS_1, the DAC
+(M5).
 
 Tests: `core/tests/test_disp.c` (`make test`): the 507c encoding, the
 1080p60 head values against `ref/dumps/2026-11-08-nouveau-tmds.txt`'s
-mirror, the init register sequence, RAMHT and ctxdma words, the pushes,
-interrupt and supervisor decode on the fake BAR0; with the card's ROM
-(`~/win98/gts250.rom` or `NV50_TEST_ROM`) the whole mode set's methods
-and the three supervisor stages with the IED scripts and the VPLL.
+mirror, the view math (640x480, 1024x768 and 1280x1024 aspect on 1080p
+-> 1440, 1440, 1350 columns; full; none/centre; the clamp), the EDID
+parser on the capture card's EDID (`ref/dumps/2026-11-08-ms2130-edid.bin`,
+embedded) and a DMT descriptor, the init register sequence, RAMHT and
+ctxdma words, the pushes, interrupt and supervisor decode on the fake
+BAR0; with the card's ROM (`~/win98/gts250.rom` or `NV50_TEST_ROM`) the
+whole mode set's methods (also scaled) and the three supervisor stages
+with the IED scripts and the VPLL.
 
 Tools: `nv50tool disp-state` (read only), `disp-init [--dump f] [--hold
-s]`, `disp-set [--out N] [--mode 1920x1080] [--hold s] [--dump f]`.
+s]`, `disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect]
+[--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB]
+[--hold s] [--dump f]` (output timing from the EDID, the pattern drawn
+at the source size).
 
 The VBIOS side (tables, init-script interpreter, POST) is `core/bios/`.

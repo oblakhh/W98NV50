@@ -23,12 +23,14 @@
  *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
  *   nv50tool disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080]
- *                     [--hold s] [--dump f]
+ *                     [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f]
  *                               native mode on the first TMDS output (or DCB entry N): the output
  *                               timing is the sink's EDID preferred mode (--mode 1920x1080 forces
- *                               the CEA fallback), the test pattern is drawn at the source size
- *                               (default: the output size) in a VRAM BO and scaled onto the timing
- *                               (default aspect); --hold keeps the process (and its polling) up (M4, M6)
+ *                               the CEA fallback), the test pattern (or a flat --fill) is drawn at
+ *                               the source size (default: the output size) in a VRAM BO and scaled
+ *                               onto the timing (default aspect); --overscan sets the border colour
+ *                               (default 010101, see core/disp/mode.c); --hold keeps the process
+ *                               (and its polling) up (M4, M6)
  *
  * The phase-1 commands are ports of nouveau's bring-up, from source and
  * unverified on hardware; run them per docs/hw/bringup.md, not blind.
@@ -409,6 +411,8 @@ static int cmd_disp_init(struct nv50_core *c, const char *dump_file, u32 hold)
 
 /* Colour bars (SMPTE order) with a 1-pixel white border and a 1-pixel
  * black line inside it, so cropping or scaling shows at the edges. */
+static const char *fill_name = "bars";      /* --fill bars|grey|white: the picture inside the border */
+
 static void fill_pattern(volatile u32 *p, u32 w, u32 h, u32 pitch)
 {
     static const u32 bars[8] = { 0xffffff, 0xffff00, 0x00ffff, 0x00ff00, 0xff00ff, 0xff0000, 0x0000ff, 0x000000 };
@@ -419,6 +423,9 @@ static void fill_pattern(volatile u32 *p, u32 w, u32 h, u32 pitch)
             u32 v;
             if (y == 0 || y == h - 1 || x == 0 || x == w - 1) v = 0xffffff;
             else if (y == 1 || y == h - 2 || x == 1 || x == w - 2) v = 0x000000;
+            else if (!strcmp(fill_name, "grey")) v = 0x808080;
+            else if (!strcmp(fill_name, "white")) v = 0xffffff;
+            else if (!strcmp(fill_name, "black")) v = 0x000000;
             else if (y >= h * 3 / 4) v = ((x * 255) / (w - 1)) * 0x010101;   /* grey ramp */
             else v = bars[(x * 8) / w];
             row[x] = 0xff000000u | v;
@@ -516,7 +523,8 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     if (!src) { src_w = t.hdisplay; src_h = t.vdisplay; }
 
     memset(&in, 0, sizeof in);
-    in.size = (u64)src_w * 4 * src_h;
+    fb.pitch = (src_w * 4 + 255) & ~255u;              /* the core surface pitch is a 256-byte multiple */
+    in.size = (u64)fb.pitch * src_h;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.flags = NV50_BO_FLAG_CPU_MAP;
     if ((r = nv50_bo_alloc(c, &in, 0, &out)) != NV50_OK || !(bo = nv50_bo_lookup(c, out.handle)) || !bo->cpu) {
@@ -527,7 +535,6 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     fb.vram_offset = bo->vram_offset;
     fb.width = src_w;
     fb.height = src_h;
-    fb.pitch = src_w * 4;
     fill_pattern((volatile u32 *)bo->cpu, fb.width, fb.height, fb.pitch);
     printf("framebuffer: %ux%u pitch %u at VRAM %llx (test pattern written through BAR1), scale %s\n", fb.width,
            fb.height, fb.pitch, (unsigned long long)fb.vram_offset, scale_name ? scale_name : "aspect");
@@ -559,13 +566,15 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
         else if (!strcmp(argv[i], "--src") && i + 1 < argc) src = argv[++i];
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = argv[++i];
+        else if (!strcmp(argv[i], "--fill") && i + 1 < argc) fill_name = argv[++i];
+        else if (!strcmp(argv[i], "--overscan") && i + 1 < argc) nv50_disp_overscan_color = (u32)strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--hold") && i + 1 < argc) hold = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) outp = (u32)strtoul(argv[++i], NULL, 0);
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--hold s] [--dump f] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);

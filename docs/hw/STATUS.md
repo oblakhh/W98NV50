@@ -1239,6 +1239,51 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08 (later), **modesetting M6: scaling and the EDID output
+  timing on the card** (`core/disp/edid.c`, `nv50_disp_view_calc`,
+  `nv50tool disp-set --src WxH --scale m`, branch commits `disp: M6:`).
+  The output timing is the first detailed timing of the EDID read over
+  DCB 1's I2C port 0 at mode-set time (the MS2130's CEA 1080p60, read on
+  the first try every run, ~40 runs), the source is a VRAM surface of
+  any size, VIEWPORT_SIZE_IN = source, VIEWPORT_SIZE_OUT = nouveau's
+  `nv50_head_atomic_check_view` result, scaler TAPS_1. Measured with
+  `capshot.py` and PIL (columns/rows above luminance 60; the pattern's
+  1-pixel white border makes the edges exact):
+  - 640x480 aspect: 1440x1080 at columns 240-1679 (240 black a side);
+    full: 1920x1080; none: 640x480 at columns 640-1279, rows 300-779
+    (the hardware centres the out viewport: no POINT_OUT method, no
+    offset of ours). 1024x768 aspect: 1440x1080 at 240-1679. 1280x1024
+    aspect: 1350x1080 at 285-1634. 1920x1200 aspect: 1728x1080 at
+    96-1823. 800x600 centre: 800x600 at 560-1359, 240-839. Odd sizes
+    scan out too (1351 wide: 285 left, 284 right; 1920x1079: rows
+    1-1079); 1350x1080 1:1 with the picture black inside its border
+    lines is fine.
+  - **The MS2130 drops the picture for a pure black border of certain
+    widths.** With OVERSCAN_COLOR 0 (nouveau's value) these out-viewport
+    widths on the 1920 raster left the capture card on its no-signal
+    picture (128,7,128 after capshot's conversion, not GPU black), every
+    time (1350: 8 of 8 runs, with bars, flat grey or flat white pictures):
+    1328, 1336, 1341, 1343, 1346, 1349, 1350, 1353, 1354, 1356, 1620,
+    1904. Fine: 640, 1337-1340, 1342, 1344, 1345, 1347, 1348, 1351, 1352,
+    1355, 1360, 1376, 1440, 1616, 1728, 1913, 1920. No alignment rule
+    fits (1328 and 1904 are multiples of 16, 1351 is odd and fine), and
+    PDISPLAY dumps of 1350 and 1348 differ only in the viewport words,
+    the derived raster window 0x616348/4c (= hblanke+1+x, +width) and
+    counters: no error bit. A red border (ff0000) fails the same way; any
+    border with no zero channel run lights all of them: 808080, 101010,
+    010101, 000010 tested at 1350, 1349, 1328, 1620, 1904. Black
+    *picture* content of the same run lengths (a black 1348/1350/1920
+    surface) is fine, so it is the hardware's border region specifically,
+    which the sink must see differently from picture black (how is
+    unknown; nothing distinguishes them in the registers). Consequence:
+    `nv50_disp_overscan_color` defaults to 0x010101 (visually black),
+    `disp-set --overscan RRGGBB` overrides it, and with that default the
+    whole acceptance set above passed in one run. Whether another sink
+    minds a black border is for M5's monitor.
+  - Also: the source pitch must be a 256-byte multiple (the core
+    surface's STORAGE pitch field), so disp-set pads it (1350 wide ->
+    5632); a bad pitch now fails loudly instead of returning INVAL
+    silently.
 - 2026-11-08 (late), **modesetting M3 and M4: our EVO core channel drives
   the capture card at 1920x1080 natively** (`core/disp/`, `nv50tool
   disp-init` / `disp-set`, branch commits `disp: M3:` / `disp: M4:`).

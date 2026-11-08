@@ -91,7 +91,23 @@ void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, 
 
 #define HEAD(m, h) ((m) + (h) * 0x400u)
 
+/* Not nouveau's 0: on the card (docs/hw/STATUS.md 2026-11-08 M6) the
+ * MS2130 capture card shows its no-signal picture whenever the border
+ * around the out viewport is pure black and of certain widths (285, 287,
+ * 292, 296, 150, 8 px a side, among others; 286, 288, 240, 640 are
+ * fine), independent of the picture content, which may be black. Any
+ * non-zero border colour, 0x010101 included, lights every one of those
+ * cases. Nothing in PDISPLAY differs between a good and a bad width. */
+u32 nv50_disp_overscan_color = 0x010101;
+
 static u32 pack_wh(u32 w, u32 h) { return (w & 0x7fffu) | ((h & 0x7fffu) << 16); }
+
+/* HEAD_SET_OVERSCAN_COLOR: RED 9:0, GRN 19:10, BLU 29:20 (cl507d.h) */
+static u32 overscan_word(u32 rgb)
+{
+    u32 r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
+    return (r << 2) | (g << 12) | (b << 22);
+}
 
 /* head507d_view: the scaler control as nouveau programs it for 507d
  * (TAPS_1 both ways, response bias 0, whatever the ratio), then the in
@@ -114,7 +130,7 @@ static void head_mode(struct nv50_core *c, u32 h, const struct nv50_head_mode *m
     v[0] = (m->clock & 0x3fffffu) | (2u << 22);                    /* PIXEL_CLOCK: FREQUENCY, MODE CLK_CUSTOM */
     v[1] = (m->interlace ? 1u : 0u) << 1;                          /* CONTROL: STRUCTURE */
     nv50_evo_mthd(c, HEAD(0x0804, h), 2, v);
-    v[0] = 0;                                                      /* OVERSCAN_COLOR */
+    v[0] = overscan_word(nv50_disp_overscan_color);                /* OVERSCAN_COLOR */
     v[1] = pack_wh(m->h.active, m->v.active);                      /* RASTER_SIZE */
     v[2] = pack_wh(m->h.synce, m->v.synce);                        /* RASTER_SYNC_END */
     v[3] = pack_wh(m->h.blanke, m->v.blanke);                      /* RASTER_BLANK_END */
@@ -168,11 +184,20 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
         return NV50_ERR_INVAL;
     }
     sor = &d->sor[sor_id];
-    if (fb->vram_offset & 0xff || fb->pitch & 0xff || fb->pitch < fb->width * 4) return NV50_ERR_INVAL;
-    if (fb->vram_offset < c->vram_rsvd_head || fb->vram_offset + (u64)fb->pitch * fb->height > c->vram_size - c->vram_rsvd_tail)
-        return NV50_ERR_INVAL;          /* rule 6: never the VBIOS's VRAM */
-    if (!fb->width || !fb->height || fb->width > 0x7fff || fb->height > 0x7fff || scale > NV50_DISP_SCALE_ASPECT)
+    if (fb->vram_offset & 0xff || fb->pitch & 0xff || fb->pitch < fb->width * 4) {
+        os_err("disp: fb at %llx pitch %u width %u: offset and pitch must be 256-byte multiples, pitch >= width * 4",
+               (unsigned long long)fb->vram_offset, fb->pitch, fb->width);
         return NV50_ERR_INVAL;
+    }
+    if (fb->vram_offset < c->vram_rsvd_head || fb->vram_offset + (u64)fb->pitch * fb->height > c->vram_size - c->vram_rsvd_tail) {
+        os_err("disp: fb at %llx + %llu is in VRAM the VBIOS owns or beyond VRAM", (unsigned long long)fb->vram_offset,
+               (unsigned long long)fb->pitch * fb->height);
+        return NV50_ERR_INVAL;          /* rule 6: never the VBIOS's VRAM */
+    }
+    if (!fb->width || !fb->height || fb->width > 0x7fff || fb->height > 0x7fff || scale > NV50_DISP_SCALE_ASPECT) {
+        os_err("disp: source %ux%u scale %u: bad size or scaling mode", fb->width, fb->height, scale);
+        return NV50_ERR_INVAL;
+    }
 
     nv50_disp_mode_calc(t, &m);
     nv50_disp_view_calc(fb->width, fb->height, t->hdisplay, t->vdisplay, scale, &view);

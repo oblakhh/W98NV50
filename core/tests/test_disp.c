@@ -66,6 +66,8 @@ static void test_view_calc(void)
     CHECK_EQ(v.ow, 1440); CHECK_EQ(v.oh, 1080);
     nv50_disp_view_calc(1280, 1024, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);
     CHECK_EQ(v.ow, 1350); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(1350, 1080, 1920, 1080, NV50_DISP_SCALE_FULL, &v);
+    CHECK_EQ(v.iw, 1350); CHECK_EQ(v.ow, 1920); CHECK_EQ(v.oh, 1080);
     nv50_disp_view_calc(1920, 1080, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);
     CHECK_EQ(v.ow, 1920); CHECK_EQ(v.oh, 1080);
     nv50_disp_view_calc(1920, 1200, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);     /* 16:10 on 16:9: side bars */
@@ -399,7 +401,7 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     CHECK_EQ(bar1_32(push + (p + 7) * 4), nv50_evo_hdr(0x0804, 2)); CHECK_EQ(bar1_32(push + (p + 8) * 4), 0x00824414);
     CHECK_EQ(bar1_32(push + (p + 9) * 4), 0);
     CHECK_EQ(bar1_32(push + (p + 10) * 4), nv50_evo_hdr(0x0810, 7));
-    CHECK_EQ(bar1_32(push + (p + 11) * 4), 0);           /* overscan */
+    CHECK_EQ(bar1_32(push + (p + 11) * 4), 0x00401004);  /* overscan: 0x010101 in 10-bit fields (M6) */
     CHECK_EQ(bar1_32(push + (p + 12) * 4), 0x04650898);  /* raster size */
     CHECK_EQ(bar1_32(push + (p + 13) * 4), 0x0004002b);  /* sync end */
     CHECK_EQ(bar1_32(push + (p + 14) * 4), 0x002800bf);  /* blank end */
