@@ -47,8 +47,14 @@
  * 6: the hardware cursor (docs/modeset-plan.md M8): CURSOR_SET converts
  *    USER's CURSORSHAPE into the display engine's cursor and CURSOR_MOVE
  *    positions it; nv50_info.curs_lin (was reserved) maps the cursor
- *    channel's user page for clients that move it at interrupt time. */
-#define NV50CORE_API_VERSION   6u
+ *    channel's user page for clients that move it at interrupt time.
+ * 7: the outputs (docs/modeset-plan.md M5): mode_set_in.outputs chooses
+ *    the TMDS output, the DAC (the analog monitor) or both (clone, one
+ *    timing on head 0); mode_set_out.outputs says which came up;
+ *    nv50_info gains the outputs the DCB offers, the ones up, the DAC's
+ *    DCB index and its load-detect result. Layout change: mode_set_in 20
+ *    bytes, mode_set_out 44, nv50_info 128. */
+#define NV50CORE_API_VERSION   7u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -136,8 +142,34 @@ struct nv50_info {
                              * page (ring-3 writable, see NV50_CURS_*) while a native
                              * mode is up with the hardware cursor available; 0
                              * otherwise (the VBE path, after MODE_RELEASE, before
-                             * MODE_SET). Was reserved: sizeof stays 112. */
+                             * MODE_SET). Was reserved. */
+    u32 disp_outputs;       /* API 7: NV50_OUTPUT_* the DCB offers on the desktop's head
+                             * (TMDS: a digital sink such as the capture card; DAC:
+                             * the analog monitor); 0 before the probe */
+    u32 disp_outputs_up;    /* the outputs the native mode up drives, 0 when none */
+    u32 disp_dac_outp;      /* DCB index of the DAC output, 0xffffffff when none */
+    u32 disp_dac_load;      /* NV50_DACLOAD_*: what the DAC load detect saw at the probe */
 };
+
+/* nv50_info.disp_outputs / mode_set_in.outputs / mode_set_out.outputs
+ * (API 7). The core picks the DCB entries: the TMDS output is the first
+ * on the head whose I2C port gives an EDID (else the first TMDS entry),
+ * the DAC output the ANALOG entry whose load detect saw a monitor, else
+ * the one with an EDID on a port no TMDS sink answers on, else the first
+ * ANALOG entry. */
+#define NV50_OUTPUT_AUTO     0u          /* mode_set_in: the core's choice: TMDS when its sink gave
+                                          * an EDID (the behaviour before API 7); else the DAC when
+                                          * its monitor was seen (EDID or load); else TMDS with the
+                                          * fixed 1080p timing */
+#define NV50_OUTPUT_TMDS     (1u << 0)
+#define NV50_OUTPUT_DAC      (1u << 1)
+#define NV50_OUTPUT_CLONE    (NV50_OUTPUT_TMDS | NV50_OUTPUT_DAC)  /* both on head 0, one timing */
+
+/* nv50_info.disp_dac_load: nouveau's DAC load detection, run once at the
+ * probe on a DAC no head drives (never a condition for enabling it) */
+#define NV50_DACLOAD_NOTRUN   0xffffffffu   /* no DAC output, or a head was driving the DAC at probe time */
+#define NV50_DACLOAD_NORESULT 0xfffffffeu   /* the test did not complete */
+                                            /* else bits 2:0: a termination seen on R, G, B (0: no monitor) */
 
 #define NV50_COREF_DEBUG        (1u << 0)   /* REG_PEEK/POKE and SUBMIT validation available */
 #define NV50_COREF_NATIVE_DISP  (1u << 1)   /* MODE_LIST/MODE_SET set modes natively (the probe
@@ -299,14 +331,22 @@ struct nv50_mode_list_out {
  * engine (the VBIOS handover) and a set after MODE_RELEASE initialises it
  * again. The call returns when the mode is up (it polls the supervisor
  * with interrupts on; up to a few seconds on failure, logged). Errors:
- * NV50_ERR_INVAL (id or scale), NV50_ERR_NOMEM (the mode does not fit the
- * window from fb_offset), NV50_ERR_HW / NV50_ERR_TIMEOUT (the engine;
- * state logged). */
+ * NV50_ERR_INVAL (id, scale, or an output the DCB does not offer),
+ * NV50_ERR_NOMEM (the mode does not fit the window from fb_offset),
+ * NV50_ERR_HW / NV50_ERR_TIMEOUT (the engine; state logged).
+ *
+ * Outputs (API 7): `outputs` names the outputs head 0 drives, all with
+ * one timing. With the TMDS output (alone or in a clone) the timing is
+ * its sink's EDID preferred mode, or CEA 1080p60 without one, and the
+ * desktop is scaled onto it (`scale`); the DAC alone takes its monitor's
+ * EDID preferred mode when it has one, else the DMT 60 Hz raster of the
+ * desktop mode itself (the monitor scales, as under VBE). */
 struct nv50_mode_set_in {
     u32 id;
     u32 refresh;            /* VBE 3.0 CRTC request if non-zero; the native path ignores it */
     u32 scale;              /* NV50_SCALE_* (API 4) */
     u32 flags;              /* 0 (API 4, reserved) */
+    u32 outputs;            /* NV50_OUTPUT_* mask, or NV50_OUTPUT_AUTO (API 7) */
 };
 
 struct nv50_mode_set_out {
@@ -314,8 +354,9 @@ struct nv50_mode_set_out {
     u32 fb_pitch;
     u32 width, height, bpp; /* the mode set (API 4) */
     u32 flags;              /* NV50_MODEF_* of the mode set */
-    u32 out_width, out_height;      /* native: the sink's timing; else the mode */
+    u32 out_width, out_height;      /* native: the output timing; else the mode */
     u32 view_width, view_height;    /* native: the picture on that timing (scaling); else the mode */
+    u32 outputs;            /* native: the NV50_OUTPUT_* driven (API 7); 0 on the VBE path */
 };
 
 /* MODE_RELEASE (API 4): the native display is parked so the VBIOS can

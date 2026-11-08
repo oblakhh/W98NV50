@@ -325,7 +325,12 @@ stabilisation and compatibility, then OpenGL (section 6).
     a 32-bit property-sheet extension DLL (registered under the display
     class's `shellex\PropertySheetHandlers`), settings in the driver's
     registry key, read by nv50.drv/the VxD at mode set. First toggles:
-    scaling mode; later candidates: fan curve, refresh rate, gamma.
+    scaling mode and the outputs (M5, 2026-11-08: SYSTEM.INI `[display]`
+    `Outputs=` 0 auto / 1 digital (TMDS) / 2 analog monitor (DAC) / 3
+    both (clone), passed to MODE_SET's `outputs` as is; GET_INFO
+    `disp_outputs` says which the DCB offers and `disp_dac_load` whether
+    the load detect saw a monitor, so the tab can grey out what is not
+    there); later candidates: fan curve, refresh rate, gamma.
   - When: together with native modesetting, which scaling needs. Order
     agreed with the owner 2026-11-06: fan control, a code review of
     phase 5 by a fresh agent, the phase 5 gate, D7, then native modesetting (with scaling and

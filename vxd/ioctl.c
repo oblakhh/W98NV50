@@ -152,13 +152,14 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         struct nv50_mode_set_out out;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
-        os_info("ioctl: MODE_SET id %u scale %u flags %x", in.id, in.scale, in.flags);
+        os_info("ioctl: MODE_SET id %u scale %u flags %x outputs %x", in.id, in.scale, in.flags, in.outputs);
         r = nv50_mode_set(c, &in, &out);
         /* the framebuffer's VRAM offset is what every client must draw at
          * (API 5): a dark screen with a wrong base is diagnosed from here
          * and nv50.drv's "framebuffer at VRAM" line in debugcon */
-        os_info("ioctl: MODE_SET -> %d: %ux%ux%u pitch %u at VRAM %x, picture %ux%u on %ux%u", r, out.width, out.height,
-                out.bpp, out.fb_pitch, out.fb_offset, out.view_width, out.view_height, out.out_width, out.out_height);
+        os_info("ioctl: MODE_SET -> %d: %ux%ux%u pitch %u at VRAM %x, picture %ux%u on %ux%u, outputs %x", r, out.width,
+                out.height, out.bpp, out.fb_pitch, out.fb_offset, out.view_width, out.view_height, out.out_width, out.out_height,
+                out.outputs);
         if (c->disp) vxd_disp_tick_start();
         if (r != NV50_OK) return win32_error(r);
         return reply(p, &out, sizeof out);

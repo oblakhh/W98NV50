@@ -185,9 +185,10 @@ BOOL native_init( void )
     native_active = TRUE;
     e = nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo );
     dbg_printf( "native_init: %u native modes (first %ux%ux%u pitch %u, %lu Hz); GET_INFO %lu: flags %lx disp state %lu "
-                "dcb %lu sink timing %lux%lu\n", n, native_modes.modes[0].width, native_modes.modes[0].height,
-                native_modes.modes[0].bpp, native_modes.modes[0].pitch, native_list.modes[0].refresh, e, nvinfo.core_flags,
-                nvinfo.disp_state, nvinfo.disp_outp, nvinfo.disp_out_width, nvinfo.disp_out_height );
+                "dcb %lu sink timing %lux%lu; outputs %lx (DAC dcb %lu, load detect %lx)\n", n, native_modes.modes[0].width,
+                native_modes.modes[0].height, native_modes.modes[0].bpp, native_modes.modes[0].pitch, native_list.modes[0].refresh,
+                e, nvinfo.core_flags, nvinfo.disp_state, nvinfo.disp_outp, nvinfo.disp_out_width, nvinfo.disp_out_height,
+                nvinfo.disp_outputs, nvinfo.disp_dac_outp, nvinfo.disp_dac_load );
     return TRUE;
 }
 
@@ -207,12 +208,14 @@ static BOOL native_set( const struct vbe_mode *m )
     in.refresh = 0;
     in.scale = wScalingMode;
     in.flags = 0;
+    in.outputs = wOutputs;              /* API 7: 0 auto, 1 TMDS, 2 DAC, 3 clone (SYSTEM.INI Outputs=) */
     _fmemset( &out, 0, sizeof out );
-    dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) scale %u ...\n", m->number, m->width, m->height, m->bpp, wScalingMode );
+    dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) scale %u outputs %u ...\n", m->number, m->width, m->height, m->bpp,
+                wScalingMode, wOutputs );
     e = nvvxd_call( NV50_IOCTL_MODE_SET, &in, &out );
-    dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu at VRAM %lx, picture %lux%lu on %lux%lu (set %u)\n", e,
+    dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu at VRAM %lx, picture %lux%lu on %lux%lu, outputs %lx (set %u)\n", e,
                 out.width, out.height, out.bpp, out.fb_pitch, out.fb_offset, out.view_width, out.view_height, out.out_width,
-                out.out_height, native_sets + 1 );
+                out.out_height, out.outputs, native_sets + 1 );
     if( e || out.fb_pitch == 0 ) return FALSE;
     /* the framebuffer's base (API 5): page aligned (the selector's base
      * and limit are page granular above 1 MB) and the screen inside the

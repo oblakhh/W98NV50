@@ -1254,6 +1254,63 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   deactivated ... 0 error(s)` before the quiet release, VM off. The first
   run failed every HAL device: nv50hal.dll was still the API 5 build
   (hal32/Makefile did not depend on core/include/nv50core/*.h; fixed).
+- 2026-11-08, **modesetting M5: the DAC and clone mode on the card**
+  (branch commits `disp: M5:`; `nv50tool disp-probe`, `disp-set --out
+  N[,M]`, `native-set --outputs`; logs and captures in
+  `~/nvlegacy-traces/2026-11-08-m5-dac/`). The owner's analog monitor
+  (EIZO EV2436W, through the DVI-I-to-VGA adapter) on connector 1, the
+  MS2130 capture card on connector 0. What the card showed:
+  - **The monitor answers DDC and sends an EDID on I2C 1** (port 0xe150):
+    address 0x50 acknowledged, a 128-byte EDID 1.3, "ENC" 2386 "EV2436W",
+    no extension, preferred 1920x1200 @ 193.25 MHz (total 2592x1245, sync
+    -+, 59.88 Hz). The 2026-11-01 note ("answers DDC but sends no EDID",
+    under nouveau) was for the same monitor on connector DVI-I-1; on
+    connector 1 with our bit-bang it reads on the first try. Our I2C layer
+    now names the failing step (address NACK / data NACK / clock stuck).
+  - **DAC load detection sees the monitor.** nouveau's `nv50_dac_sense`
+    (`nv50_dac_sense` in core/disp/disp.c) with the VBIOS's BIT A test
+    value, **497** on this ROM (`nv50_bios_dactestval`; nouveau's default
+    is 340): DAC2 (DCB 2, OR mask 4, connector 1) reads 0x61b00c =
+    b81001f1 after the ~10 ms test: bit 31 done, bits 29:27 = 7, a load
+    on R, G and B; DAC1 (DCB 0, connector 0, the capture card's DVI-I)
+    reads 801001f1: done, no load. With nothing on connector 1 (the probe
+    before the owner plugged the monitor in) DAC2 read 801001f1 too. The
+    test works without the engine initialised (run from `disp-probe`) and
+    with it (`disp-set --load-detect`); the DAC's "not attached" power
+    state is left all-off afterwards (0x61b004 = 10550000, what nouveau
+    leaves too). So the 2026-11-01 "nouveau's DAC load detection does not
+    see it" does not hold for this connector; the DAC is never made to
+    depend on it anyway (`Outputs=2`/`3` force it).
+  - **Clone: one head, two ORs.** `nv50_disp_set_mode` with the DCB mask
+    {1, 2}: DAC_SET_CONTROL(2) = 1 (OWNER HEAD0, RGB_CRT) +
+    DAC_SET_POLARITY(2) = 0, SOR_SET_CONTROL(0) = 0x101, one UPDATE: the
+    three supervisor stages run (stage 2.2 runs the OnInt2 script of each
+    OR: dcb 2's 0x11bb, 1 opcode 0 writes, and dcb 1's 0xb661, 31 opcodes
+    19 writes; the DAC clock 0x615280 and the SOR clock 0x614300 both
+    set; stage 3.0 has no clock-compare entry for either, as before),
+    armed state DAC2 owner 1 proto 0 and SOR0 owner 1 proto 1, 0 errors,
+    DAC2 power 0x61b004 = 00550000 (normal state all on). The capture
+    card shows the 1920x1080 pattern pixel for pixel (`04-set-clone.png`)
+    and, through the API path, the 1024x768 pattern pillarboxed 1440x1080
+    (`07-native-clone.png`), as without the DAC. nouveau's supervisor
+    would have run the DAC's scripts only (its `nv50_disp_super_ior_asy`
+    returns the first IOR on the head); ours runs every IOR's
+    (`super_ior_next`), which is the divergence that makes the clone work.
+  - **DAC alone arms every timing asked**: the monitor's EDID 1920x1200 @
+    193250 kHz (head 2592x1245, DAC polarity 1: hsync negative) and DMT
+    1024x768@60 (65000 kHz, 1344x806, polarity 3); SOR0 is left detached
+    and the capture card shows no signal, as expected. 3 stages, 0
+    errors each. **Not verified: what the monitor shows.** The owner's
+    visual check is the next step (the command lines are in
+    docs/modeset-plan.md M5).
+  - Through the API (`nv50tool native-set`, the VxD's sequence): the
+    probe lists outputs 3 (TMDS dcb 1 "HJW HD TO USB", DAC dcb 2 "ENC
+    EV2436W", load detect positive); `--outputs clone` 1024x768 ->
+    1920x1080 on both; `--outputs dac` takes the monitor's 1920x1200 EDID
+    timing (picture 1600x1200); `--outputs auto` picks TMDS (its EDID
+    answered). MODE_RELEASE fini brings the engine down cleanly each time.
+  - Baseline kept: `disp-set --out 1` (TMDS alone) unchanged
+    (`03-set-tmds.png`).
 - 2026-11-08, **modesetting M8: the hardware cursor on the card** (branch
   commits `disp: M8:`; `core/disp/curs.c`, `nv50tool disp-set --cursor`;
   captures and run logs in `~/nvlegacy-traces/2026-11-08-m8-cursor/`, the

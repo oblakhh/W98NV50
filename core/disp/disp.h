@@ -581,12 +581,20 @@ struct nv50_native {
     struct nv50_bios bios;
     nv_bool bios_ok;
     u32 state;                      /* NV50_DISPS_* (api.h) */
-    u32 outp;                       /* DCB index of the output, ~0 none */
+    u32 outp;                       /* DCB index of the TMDS output (= tmds_outp, the DAC's when there is none), ~0 none */
     u32 head;                       /* 0 */
-    struct nv50_disp_timing timing; /* the sink's: EDID preferred, or CEA 1080p60 */
-    nv_bool edid_ok;
+    struct nv50_disp_timing timing; /* the output timing of the mode up (or of the AUTO choice before a set) */
+    nv_bool edid_ok;                /* ...from an EDID */
     char sink[32];                  /* "HJW 2130 HD TO USB" or "no EDID" */
     u32 scale;                      /* the mode up's NV50_SCALE_* */
+    /* M5: the two kinds of output on the head (api.h NV50_OUTPUT_*) */
+    u32 tmds_outp, dac_outp;        /* DCB indices, ~0 none */
+    struct nv50_disp_timing tmds_timing, dac_timing;    /* their sinks' EDID preferred timings (tmds: CEA 1080p60 without one) */
+    nv_bool tmds_edid, dac_edid;
+    char tmds_sink[32], dac_sink[32];
+    u32 dac_load;                   /* NV50_DACLOAD_* */
+    u32 outputs_avail;              /* NV50_OUTPUT_* the DCB offers */
+    u32 outputs_up;                 /* ...driven by the mode up (0 none) */
     struct nv50_mode cur;           /* the mode up (id ~0: none) */
     struct nv50_disp_fb fb;
     struct nv50_disp_view view;

@@ -43,10 +43,12 @@ static u16 lut16(const struct nv50_native *n, u64 off)
  * compilers, this pins the numbers the VxD's size checks use. */
 static void test_abi(void)
 {
-    CHECK_EQ(NV50CORE_API_VERSION, 6);
-    CHECK_EQ(sizeof(struct nv50_info), 112);
+    CHECK_EQ(NV50CORE_API_VERSION, 7);
+    CHECK_EQ(sizeof(struct nv50_info), 128);                      /* API 7: four outputs words appended */
     CHECK_EQ(offsetof(struct nv50_info, disp_state), 92);
     CHECK_EQ(offsetof(struct nv50_info, curs_lin), 108);          /* API 6: was reserved[0] */
+    CHECK_EQ(offsetof(struct nv50_info, disp_outputs), 112);
+    CHECK_EQ(offsetof(struct nv50_info, disp_dac_load), 124);
     CHECK_EQ(sizeof(struct nv50_cursor_set_in), 36);
     CHECK_EQ(sizeof(struct nv50_cursor_set_out), 16);
     CHECK_EQ(sizeof(struct nv50_cursor_move_in), 8);
@@ -54,8 +56,10 @@ static void test_abi(void)
     CHECK_EQ(NV50_IOCTL_CURSOR_MOVE, 0x47);
     CHECK_EQ(sizeof(struct nv50_mode), 28);
     CHECK_EQ(sizeof(struct nv50_mode_list_out), 4 + 64 * 28);
-    CHECK_EQ(sizeof(struct nv50_mode_set_in), 16);
-    CHECK_EQ(sizeof(struct nv50_mode_set_out), 40);
+    CHECK_EQ(sizeof(struct nv50_mode_set_in), 20);                /* API 7: outputs */
+    CHECK_EQ(offsetof(struct nv50_mode_set_in, outputs), 16);
+    CHECK_EQ(sizeof(struct nv50_mode_set_out), 44);
+    CHECK_EQ(offsetof(struct nv50_mode_set_out, outputs), 40);
     CHECK_EQ(sizeof(struct nv50_mode_release_in), 8);
     CHECK_EQ(sizeof(struct nv50_scanout_status_out), 48);
     CHECK_EQ(NV50_IOCTL_MODE_RELEASE, 0x45);
@@ -225,6 +229,18 @@ static void test_native_rom(void)
     CHECK_EQ(n->outp, 1);
     CHECK(!n->edid_ok);
     CHECK_EQ(n->timing.hdisplay, 1920); CHECK_EQ(n->timing.vdisplay, 1080); CHECK_EQ(n->timing.clock, 148500);
+    /* M5: both kinds of output on head 0; the DAC is DCB 0 (DAC1): no EDID
+     * on the fake port, the load detect never completes on the fake card
+     * (0x61a80c reads back the test word, bit 31 clear) */
+    CHECK_EQ(n->tmds_outp, 1);
+    CHECK_EQ(n->dac_outp, 0);
+    CHECK_EQ(n->outputs_avail, NV50_OUTPUT_CLONE);
+    CHECK(!n->dac_edid);
+    CHECK_EQ(n->dac_load, NV50_DACLOAD_NORESULT);
+    CHECK_EQ(fake_reg(0x61a80c), 0);                     /* the test word cleared after the sense */
+    CHECK(fake_reg_writes(0x61a80c) >= 2);
+    CHECK_EQ(fake_reg(0x61a804) & 0x00550000, 0x00550000);   /* DAC1's not-attached state powered off again */
+    CHECK_EQ(n->outputs_up, 0);
     CHECK_EQ(list->count, 21);
     CHECK_EQ(list->modes[0].refresh, 60);
     CHECK(nv50_native_avail(&core));
@@ -235,6 +251,10 @@ static void test_native_rom(void)
     CHECK_EQ(info.disp_state, NV50_DISPS_AVAIL);
     CHECK_EQ(info.disp_outp, 1);
     CHECK_EQ(info.disp_out_width, 1920); CHECK_EQ(info.disp_out_height, 1080);
+    CHECK_EQ(info.disp_outputs, NV50_OUTPUT_CLONE);
+    CHECK_EQ(info.disp_outputs_up, 0);
+    CHECK_EQ(info.disp_dac_outp, 0);
+    CHECK_EQ(info.disp_dac_load, NV50_DACLOAD_NORESULT);
     /* a second list is the cached probe */
     CHECK_EQ(nv50_mode_list(&core, list), NV50_OK);
 
@@ -245,6 +265,8 @@ static void test_native_rom(void)
     in.id = 8; in.scale = 7;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
     in.scale = 0; in.flags = 1;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
+    in.flags = 0; in.outputs = 4;                        /* not an NV50_OUTPUT_* */
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
     CHECK(core.disp == NULL);
 
@@ -270,6 +292,7 @@ static void test_native_rom(void)
     CHECK_EQ(n->state, NV50_DISPS_UP);
     CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 1);
     CHECK(nv50_native_up(&core));
+    CHECK_EQ(out.outputs, NV50_OUTPUT_TMDS);
     CHECK_EQ(out.fb_offset, NV50_NATIVE_FB_OFFSET);          /* API 5: above the VBIOS's VRAM */
     CHECK_EQ(out.fb_pitch, 4096);
     CHECK_EQ(out.width, 1024); CHECK_EQ(out.height, 768); CHECK_EQ(out.bpp, 32);
@@ -304,6 +327,70 @@ static void test_native_rom(void)
     CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x03000400);
     CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x08d8, 2));
     CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x043805a0);
+    /* AUTO with no EDID anywhere and no load seen: TMDS with the fixed timing */
+    CHECK_EQ(out.outputs, NV50_OUTPUT_TMDS);
+    CHECK_EQ(n->outputs_up, NV50_OUTPUT_TMDS);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.disp_outputs_up, NV50_OUTPUT_TMDS);
+
+    /* ---- M5: the DAC alone (DCB 0, DAC1) at the same desktop mode: no
+     * EDID on its port, so the output timing is the mode's own DMT raster
+     * (1024x768@60: 65 MHz, 1344x806, -/-), the picture 1:1; the push has
+     * DAC_SET_CONTROL(1) OWNER HEAD0 + the polarity and SOR0 (armed on the
+     * head by the fake) detached ---- */
+    fake_set_reg(0x610b64, 0x00000001);                  /* DAC1 armed to head 0 after the UPDATE */
+    fake_set_reg(0x610ad4, 65000 | (2u << 22));
+    fake_set_reg(0x610afc, 806u << 16 | 1344);
+    in.outputs = NV50_OUTPUT_DAC;
+    p = d->core.cur;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.outputs, NV50_OUTPUT_DAC);
+    CHECK_EQ(out.out_width, 1024); CHECK_EQ(out.out_height, 768);
+    CHECK_EQ(out.view_width, 1024); CHECK_EQ(out.view_height, 768);
+    CHECK_EQ(n->timing.clock, 65000); CHECK(n->timing.nhsync); CHECK(n->timing.nvsync);
+    CHECK_EQ(n->outputs_up, NV50_OUTPUT_DAC);
+    CHECK_EQ(n->inits, 1);                               /* no re-init for an output change */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0480, 2)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000001);  /* OWNER HEAD0, RGB_CRT */
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 0x00000003);  /* HSYNC and VSYNC negative */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0600, 1)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0);           /* SOR0 OWNER NONE */
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0814, 1) || bar1_32(push + i * 4) == nv50_evo_hdr(0x0810, 7)) break;
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 806u << 16 | 1344);     /* RASTER_SIZE: the DMT raster */
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.disp_outputs_up, NV50_OUTPUT_DAC);
+    CHECK_EQ(info.disp_out_width, 1024); CHECK_EQ(info.disp_out_height, 768);
+
+    /* ---- clone: both on head 0 with the TMDS sink's timing (the fixed
+     * 1080p here), DAC polarity +/+, SOR_SET_CONTROL back ---- */
+    fake_armed_1080p();
+    in.outputs = NV50_OUTPUT_CLONE;
+    p = d->core.cur;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.outputs, NV50_OUTPUT_CLONE);
+    CHECK_EQ(out.out_width, 1920); CHECK_EQ(out.out_height, 1080);
+    CHECK_EQ(out.view_width, 1440); CHECK_EQ(out.view_height, 1080);
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0480, 2)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000001);
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 0x00000000);
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0600, 1)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000101);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.disp_outputs_up, NV50_OUTPUT_CLONE);
+    /* back to AUTO (TMDS) for the rest: DAC1 detached (OWNER NONE pushed) */
+    fake_set_reg(0x610b64, 0);
+    in.outputs = NV50_OUTPUT_AUTO;
+    p = d->core.cur;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.outputs, NV50_OUTPUT_TMDS);
+    for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0480, 1)) break;
+    CHECK(i < d->core.cur);
+    CHECK_EQ(bar1_32(push + (i + 1) * 4), 0);
+    CHECK_EQ(n->sets, 4);
 
     /* ---- the mode set pushed the cursor off (no shape yet), the cursor
      * channel is up and GET_INFO maps its user page ---- */
@@ -420,7 +507,7 @@ static void test_native_rom(void)
     in.scale = NV50_SCALE_FULL;
     p = d->core.cur;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
-    CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 2);        /* the engine stays up across mode changes */
+    CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 5);        /* the engine stays up across mode changes */
     CHECK_EQ(out.fb_pitch, 1024); CHECK_EQ(out.bpp, 8);
     CHECK(out.flags & NV50_MODEF_PALETTE);
     CHECK_EQ(out.view_width, 1920); CHECK_EQ(out.view_height, 1080);
@@ -525,7 +612,7 @@ static void test_native_rom(void)
     CHECK(core.disp == d);                               /* the same block, the same memory */
     CHECK_EQ(d->mem.inst.addr, inst_addr);
     CHECK_EQ(d->mem.push->vram_offset, push);
-    CHECK_EQ(n->inits, 2); CHECK_EQ(n->sets, 3);
+    CHECK_EQ(n->inits, 2); CHECK_EQ(n->sets, 6);
     CHECK_EQ(n->state, NV50_DISPS_UP);
     CHECK_EQ(out.view_width, 1024); CHECK_EQ(out.view_height, 768);
     /* the cursor is back with the mode (M8): the channel up again, the

@@ -50,17 +50,28 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   released behind a busy flag), `nv50_disp_super_poll` (the VxD's
   timer/DPC entry), `nv50_disp_super_recover` (a request whose interrupt
   was lost, acked at a wait's error exit or in the fini), the head/IOR
-  state readers, IOR power and clocks. PMC source 0x04000000 reaches it
-  from `core/intr.c` once `c->disp` exists. Test hooks
+  state readers, IOR power and clocks, and `nv50_dac_sense` (M5:
+  nouveau's DAC load detect with the BIT A test value, run on an idle DAC
+  with or without the engine; it sees the owner's monitor, STATUS.md
+  2026-11-08 M5). Divergence for clone (M5): the supervisor stages run
+  the scripts and clock of every IOR attached to the head
+  (`super_ior_next`), where nouveau takes the first one. PMC source
+  0x04000000 reaches it from `core/intr.c` once `c->disp` exists. Test hooks
   `nv50_disp_hooks.fail_init/skip_super` (nv50tool `--fail-init`,
   `--skip-super`). Deactivating the core channel blanks the display on
   this card (STATUS.md 2026-11-08 M7 prep): `keep_channel` (nv50tool
   `--keep`) leaves it running at exit.
-- `mode.c` (M4): `nv50_head_atomic_check_mode`'s timing math,
+- `mode.c` (M4, M5): `nv50_head_atomic_check_mode`'s timing math,
   head507d's view/mode/core/base/ovly/dither/procamp methods,
   `SOR_SET_CONTROL` (SINGLE_TMDS_A/B by link; DUAL_TMDS at >= 165 MHz
-  untested), DAC detach, and `nv50_disp_set_mode`, which pushes it all
-  and runs the supervisor stages inside the notifier wait. M6 added
+  untested), `DAC_SET_CONTROL` + `DAC_SET_POLARITY` (M5: dac507d_ctrl,
+  OWNER head and RGB_CRT, the sync polarities from the timing), and
+  `nv50_disp_set_mode`, which takes a mask of DCB outputs (one TMDS, one
+  ANALOG, or both = clone on one head with one timing), detaches every
+  other OR the hardware shows on the head, pushes it all and runs the
+  supervisor stages inside the notifier wait. `nv50_disp_timing_dmt`
+  (M5): the DMT 60 Hz rasters of the desktop sizes, the output timing
+  for an analog monitor without an EDID. M6 added
   `nv50_disp_view_calc`, nouveau's `nv50_head_atomic_check_view` math
   (none/centre: 1:1 centred, a larger source clamped; full: stretch;
   aspect: pillar/letterbox in 13.19 fixed point), and the scaling mode
@@ -100,11 +111,21 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   implementations for the other case). State in `c->native` (`struct
   nv50_native`), which outlives the engine across a release. The probe
   (the first MODE_LIST): the ROM from PROM into a 64 KiB `os_malloc`
-  buffer, the DCB, the EDID of each TMDS output on head 0 over its I2C
-  port (3 tries); the first with an EDID is the output and its preferred
-  timing the output timing, none gives the first TMDS entry with CEA
-  1080p60; only reads and the I2C bit-bang, the VBIOS's picture stays. A
-  failure is kept (state FAILED) and NV50_COREF_NATIVE_DISP stays clear.
+  buffer, the DCB, the EDID of each output on head 0 over its I2C port
+  (3 tries; not on a port the TMDS sink answers on, a DVI-I connector's
+  two entries share the DDC lines) and the load detect on each DAC no
+  head drives (M5); the first TMDS entry with an EDID is the TMDS output
+  (its preferred timing its timing, none gives the first TMDS entry with
+  CEA 1080p60), the DAC output is the ANALOG entry whose load detect saw
+  a monitor, else one with an EDID, else the first; only reads, the I2C
+  bit-bang and the ~10 ms load test on an idle DAC, the VBIOS's picture
+  stays. A failure is kept (state FAILED) and NV50_COREF_NATIVE_DISP
+  stays clear. MODE_SET's `outputs` (API 7) picks TMDS, DAC or both
+  (clone): the timing is the TMDS sink's whenever it takes part, the DAC
+  alone takes its monitor's EDID timing, else the desktop mode's own DMT
+  raster; AUTO is TMDS when its sink gave an EDID, else the DAC when its
+  monitor was seen, else TMDS with the fixed timing. GET_INFO reports the
+  outputs offered, the ones up, the DAC's DCB index and the load detect.
   The mode table is fixed: 640x480, 800x600, 1024x768, 1280x1024,
   1600x1200, 1920x1080, 1920x1200 at 8/16/32 bpp (21 modes, id = index),
   pitch = width * bytes rounded up to 256 (the core surface's STORAGE
@@ -161,8 +182,8 @@ Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,
 PUT/GET, the error record, the method mirror). Not ported: DP, LVDS, TV,
 HDMI infoframes (the sink is driven as DVI), the base/overlay channels, the overscan compensation of nouveau's view math (an HDMI
-connector property), scaler taps other than nouveau's TAPS_1, the DAC
-(M5).
+connector property), scaler taps other than nouveau's TAPS_1, a clone
+on two heads (one head drives both ORs here, M5).
 
 In nv50core.vxd (`vxd/ioctl.c`, `vxd/main.c`): MODE_LIST/MODE_SET bring
 the core up first (ensure_ready) and log every step to COM1; a 20 ms
@@ -172,7 +193,8 @@ the ISR records outside a mode set (a flip's UPDATE, a lost interrupt's
 recovery) is run and the ISR's error records are reported; a release
 that finishes the engine stops it. nv50.drv's side: `drv16/modes.c`
 (`native_init`, `native_set`, `native_release`; SYSTEM.INI `[display]`
-`NativeDisplay`, `ScalingMode`, `DisplayRelease`).
+`NativeDisplay`, `ScalingMode`, `DisplayRelease`, `Outputs` (M5: 0 auto,
+1 TMDS, 2 DAC, 3 clone, passed to MODE_SET as is)).
 
 Tests: `core/tests/test_cursor.c` (`make test`): the conversion (mono and
 colour shapes, the 64x64 layout, every verdict), the cursor channel's
@@ -198,11 +220,18 @@ BAR0; with the card's ROM (`~/win98/gts250.rom` or `NV50_TEST_ROM`) the
 whole mode set's methods (also scaled) and the three supervisor stages
 with the IED scripts and the VPLL.
 
-Tools: `nv50tool disp-state` (read only), `disp-init [--dump f] [--hold
-s]`, `disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect]
-[--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB]
-[--hold s] [--dump f]` (output timing from the EDID, the pattern drawn
-at the source size), with `--bpp 8 [--lut ramp|inv]` for an 8 bpp
+Tools: `nv50tool disp-probe` (DCB, connectors, DDC ack and EDID per
+port, the load detect on every idle DAC), `disp-state` (read only),
+`disp-init [--dump f] [--hold s]`, `disp-set [--out N[,M]] [--load-detect]
+[--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill
+bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f]` (output
+timing from the first listed output's EDID, else `--mode` from the DMT
+table, else the source's DMT raster for an analog-only set, else CEA
+1080p60; `--out 1,2` is the clone; the pattern drawn at the source size),
+`native-set [--outputs auto|tmds|dac|clone] [--src WxH] [--bpp 8|32]
+[--scale m] [--hold s] [--release leave|fini|full]` (the VxD's sequence
+through the api.h calls: core init, MODE_LIST, GET_INFO, MODE_SET, the
+pattern at fb_offset, MODE_RELEASE), with `--bpp 8 [--lut ramp|inv]` for an 8 bpp
 framebuffer through the LUT and `--cursor quad|arrow|ibeam|mixed|colour
 [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64]
 [--curs-walk] [--no-cursor]` for the hardware cursor (M8: `quad` is the

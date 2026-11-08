@@ -48,6 +48,7 @@ WORD    wFreqMax    = 0;
 WORD    wNativeDisplay = 1; /* SYSTEM.INI [display] NativeDisplay: 0 forces the VBE path (M7) */
 WORD    wScalingMode   = NV50_SCALE_ASPECT;     /* ScalingMode: 0 none, 1 centre, 2 full, 3 aspect */
 WORD    wReleasePolicy = NV50_PARK_LEAVE;       /* DisplayRelease: 1 full, 2 leave (default: the VBIOS takes the running channel itself, STATUS.md 2026-11-08), 3 fini */
+WORD    wOutputs       = NV50_OUTPUT_AUTO;      /* Outputs (M5, API 7): 0 auto, 1 TMDS (digital), 2 DAC (analog monitor), 3 both (clone) */
 
 WORD    OurVMHandle   = 0;  /* The current VM's ID. */
 DWORD   VDDEntryPoint = 0;  /* The VDD entry point. */
@@ -118,9 +119,14 @@ void ReadDisplayConfig( void )
     /* out of range: the default, never FULL (our deactivation before the
      * VBIOS's INT 10h left the output dark at shutdown, STATUS.md 2026-11-08) */
     if( wReleasePolicy < NV50_PARK_FULL || wReleasePolicy > NV50_PARK_FINI ) wReleasePolicy = NV50_PARK_LEAVE;
+    /* the outputs (M5): passed to MODE_SET as is; the VxD refuses one the
+     * DCB does not offer and nv50.drv falls back to the VBE path, so an
+     * out-of-range value is clamped to AUTO here. The driver tab writes it. */
+    wOutputs = GetPrivateProfileInt( "display", "Outputs", NV50_OUTPUT_AUTO, "system.ini" );
+    if( wOutputs > NV50_OUTPUT_CLONE ) wOutputs = NV50_OUTPUT_AUTO;
 
-    dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi; NativeDisplay=%u ScalingMode=%u DisplayRelease=%u\n", wX, wY, wBpp, wDpi,
-                wNativeDisplay, wScalingMode, wReleasePolicy );
+    dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi; NativeDisplay=%u ScalingMode=%u DisplayRelease=%u Outputs=%u\n", wX, wY, wBpp, wDpi,
+                wNativeDisplay, wScalingMode, wReleasePolicy, wOutputs );
 
     bIgnoreRegistry = GetPrivateProfileInt( "display", "IgnoreRegistry", 0, "system.ini" );
 

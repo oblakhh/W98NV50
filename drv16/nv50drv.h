@@ -54,7 +54,7 @@ extern WORD wScreenPitchBytes;
 BOOL native_init(void);                 /* DriverInit: MODE_LIST; TRUE = the native list is in use */
 void native_release(WORD reason);       /* before the VBIOS gets the display (DOS box, Disable); no-op on VBE */
 extern BOOL native_active;              /* the native path sets the modes now */
-extern WORD wNativeDisplay, wScalingMode, wReleasePolicy;   /* SYSTEM.INI keys (init.c) */
+extern WORD wNativeDisplay, wScalingMode, wReleasePolicy, wOutputs;   /* SYSTEM.INI keys (init.c) */
 
 /* hwcur.c: the hardware cursor on the native path (modesetting M8). While
  * hwcur_active the display engine shows the pointer: the DIB engine has no

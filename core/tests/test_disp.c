@@ -797,6 +797,92 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     fb.width = 0;
     CHECK_EQ(nv50_disp_set_mode(&core, 0, 1u << outp, &t, &fb, NV50_DISP_SCALE_FULL, NULL), NV50_ERR_INVAL);
     CHECK_EQ(d->core.cur, p);
+    /* M5: an empty mask, an entry the DCB has not */
+    fb.width = 1920; fb.height = 1080; fb.pitch = 7680;
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, 0, &t, &fb, NV50_DISP_SCALE_FULL, NULL), NV50_ERR_INVAL);
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, 1u << 9, &t, &fb, NV50_DISP_SCALE_FULL, NULL), NV50_ERR_INVAL);
+    CHECK_EQ(d->core.cur, p);
+
+    /* ---- M5: clone, DCB 1 (TMDS, SOR0) and DCB 2 (ANALOG, DAC2) on head
+     * 0 with the 1080p timing: DAC_SET_CONTROL(2) OWNER HEAD0 + RGB_CRT and
+     * DAC_SET_POLARITY(2) +/+ before SOR_SET_CONTROL(0); then the stages
+     * with both IORs assembled: OnInt2 for each, the DAC2 clock register
+     * 0x615280 and the SOR clock 0x614300 both written ---- */
+    CHECK_EQ(d->outp[2].type, NV50_DCB_OUTPUT_ANALOG);
+    CHECK_EQ(d->outp[2].or_, 4);
+    d->core.errored = NV_FALSE;
+    r = nv50_disp_set_mode(&core, 0, (1u << 1) | (1u << 2), &t, &fb, NV50_DISP_SCALE_FULL, NULL);
+    CHECK_EQ(r, NV50_ERR_TIMEOUT);
+    CHECK_EQ(bar1_32(push + (p + 48) * 4), nv50_evo_hdr(0x0500, 2));
+    CHECK_EQ(bar1_32(push + (p + 49) * 4), 0x00000001);  /* OWNER HEAD0, PROTOCOL RGB_CRT */
+    CHECK_EQ(bar1_32(push + (p + 50) * 4), 0x00000000);  /* POLARITY: both positive (CEA 1080p) */
+    CHECK_EQ(bar1_32(push + (p + 51) * 4), nv50_evo_hdr(0x0600, 1));
+    CHECK_EQ(bar1_32(push + (p + 52) * 4), 0x00000101);
+    CHECK_EQ(bar1_32(push + (p + 53) * 4), nv50_evo_hdr(0x0084, 1));   /* the UPDATE's notifier */
+    CHECK_EQ(d->dac[2].asy.outp, 2);
+    CHECK_EQ(d->sor[0].asy.outp, 1);
+    fake_set_reg(0x610b68, 0x00000001);                  /* DAC2 assembly: head 0, RGB_CRT */
+    fake_set_reg(0x610b70, 0x00000101);
+    d->core.errored = NV_FALSE;
+    d->super_pending = 0x10; fake_set_reg(0x610030, 0x10 | 0x20 | 0x80);
+    CHECK_EQ(nv50_disp_super(&core), 0x10);
+    CHECK_EQ(d->dac[2].asy.head, 1);
+    CHECK_EQ(d->dac[2].asy.proto, NV50_PROTO_CRT);
+    {
+        u32 w_sor = fake_reg_writes(0x614300), w_dac = fake_reg_writes(0x615280), w_rg = fake_reg_writes(0x614200);
+        d->super_pending = 0x20; fake_set_reg(0x610030, 0x20 | 0x80 | 0x200);
+        CHECK_EQ(nv50_disp_super(&core), 0x20);
+        CHECK(fake_reg_writes(0x614300) > w_sor);        /* nv50_sor_clock */
+        CHECK(fake_reg_writes(0x615280) > w_dac);        /* nv50_dac_clock for DAC2 */
+        CHECK(fake_reg_writes(0x614200) > w_rg);         /* the RG divider */
+        CHECK_EQ(fake_reg(0x615280) & 0x07070707, 0);
+    }
+    d->super_pending = 0x40; fake_set_reg(0x610030, 0x40 | 0x80);
+    CHECK_EQ(nv50_disp_super(&core), 0x40);
+    CHECK_EQ(d->super_run, 6);
+
+    /* ---- the DAC alone with a DMT timing: polarity -/-; SOR0, armed on
+     * head 0 by the fake mirror, is detached ---- */
+    {
+        struct nv50_disp_timing dmt;
+        CHECK_EQ(nv50_disp_timing_dmt(1024, 768, &dmt), 0);
+        CHECK_EQ(dmt.clock, 65000); CHECK_EQ(dmt.htotal, 1344); CHECK_EQ(dmt.vtotal, 806);
+        CHECK(dmt.nhsync); CHECK(dmt.nvsync);
+        CHECK_EQ(nv50_disp_timing_dmt(1920, 1200, &dmt), 0);
+        CHECK_EQ(dmt.clock, 154000); CHECK(!dmt.nhsync); CHECK(dmt.nvsync);
+        CHECK_EQ(nv50_disp_timing_dmt(1920, 1080, &dmt), 0);
+        CHECK_EQ(dmt.clock, 148500); CHECK_EQ(dmt.htotal, 2200);
+        CHECK_EQ(nv50_disp_timing_dmt(1234, 567, &dmt), -1);
+        CHECK_EQ(nv50_disp_timing_dmt(1024, 768, &dmt), 0);
+        fake_set_reg(0x610b74, 0x00000101);              /* SOR0 armed on head 0 */
+        nv50_disp_read_state(&core);
+        fb.width = 1024; fb.height = 768; fb.pitch = 4096;
+        d->core.errored = NV_FALSE;
+        p = d->core.cur;
+        r = nv50_disp_set_mode(&core, 0, 1u << 2, &dmt, &fb, NV50_DISP_SCALE_ASPECT, NULL);
+        CHECK_EQ(r, NV50_ERR_TIMEOUT);
+        CHECK_EQ(bar1_32(push + (p + 12) * 4), 806u << 16 | 1344);   /* raster size */
+        CHECK_EQ(bar1_32(push + (p + 48) * 4), nv50_evo_hdr(0x0500, 2));
+        CHECK_EQ(bar1_32(push + (p + 49) * 4), 0x00000001);
+        CHECK_EQ(bar1_32(push + (p + 50) * 4), 0x00000003);  /* -/- */
+        CHECK_EQ(bar1_32(push + (p + 51) * 4), nv50_evo_hdr(0x0600, 1));
+        CHECK_EQ(bar1_32(push + (p + 52) * 4), 0x00000000);  /* SOR0 OWNER NONE */
+        CHECK_EQ(d->sor[0].asy.outp, -1);
+    }
+
+    /* ---- nv50_dac_sense on the fake card: the not-attached power state
+     * up (pu, no data/syncs) then off, the test word written and cleared;
+     * no result because the fake never sets bit 31 ---- */
+    {
+        u32 w = fake_reg_writes(0x61b00c);
+        CHECK_EQ(nv50_dac_sense(&core, 2, 497), -1);
+        CHECK_EQ(fake_reg_writes(0x61b00c), w + 2);
+        CHECK_EQ(fake_reg(0x61b00c), 0);
+        CHECK_EQ(fake_reg(0x61b004) & 0x00550000, 0x00550000);   /* pu, data, vsync, hsync off in the not-attached state */
+        CHECK_EQ(fake_reg(0x61b004) & 0x000000ff, 0);            /* the normal state untouched: all on */
+        CHECK_EQ(nv50_dac_sense(&core, 3, 497), -1);
+        CHECK_EQ(nv50_bios_dactestval(b), 497);                  /* this ROM's BIT A table */
+    }
 }
 
 int main(void)

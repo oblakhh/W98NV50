@@ -188,6 +188,78 @@ only if the VGA monitor rejects the shared timing. *Done when:* the
 pattern is on the monitor alone, then on monitor and capture card
 together.
 
+*Status 2026-11-08: code complete, verified at register level and on the
+capture card; the monitor's picture awaits the owner's eyes* (branch
+commits `disp: M5:`; STATUS.md entry "modesetting M5"). What is in:
+
+- `nv50_disp_set_mode` takes a mask of DCB outputs: TMDS entries get
+  `SOR_SET_CONTROL`, ANALOG entries `DAC_SET_CONTROL` (OWNER head,
+  RGB_CRT) and `DAC_SET_POLARITY` from the timing; every other OR on the
+  head is detached. The supervisor runs the IED scripts and the OR clock
+  for *every* IOR attached to the head (`super_ior_next`; nouveau stops at
+  the first, DRM never gives a CRTC two encoders), which is what lets one
+  head drive SOR0 and DAC2 at once. Verified: clone keeps the capture
+  card's picture pixel for pixel, 3 stages, 0 errors.
+- `nv50_dac_sense`: nouveau's load detect with the BIT A test value (497
+  on this ROM, `nv50_bios_dactestval`). **It sees the owner's monitor on
+  connector 1** (R, G and B), and the monitor's EDID reads on I2C 1
+  (EV2436W, preferred 1920x1200 @ 193.25 MHz): both contrary to the
+  2026-11-01 note under nouveau. Neither is a condition for the DAC.
+- API 7: `mode_set_in.outputs` (AUTO / TMDS / DAC / CLONE),
+  `mode_set_out.outputs`, `nv50_info.disp_outputs/_up/disp_dac_outp/
+  disp_dac_load`. Timing: the TMDS sink's whenever it takes part (so the
+  clone is at the capture card's 1080p60 and the monitor must accept
+  148.5 MHz 1080p, which its EDID's range should: it is a 1920x1200
+  panel); the DAC alone takes its monitor's EDID preferred mode, else the
+  desktop mode's own DMT raster (`nv50_disp_timing_dmt`: 640x480 ..
+  1920x1200 at 60 Hz, the monitor scales as under VBE). AUTO = TMDS when
+  its sink gave an EDID (as before), else the DAC when its monitor was
+  seen (EDID or load), else TMDS with the fixed timing: the VM without
+  capview streaming would now light the analog monitor instead of a dark
+  TMDS.
+- nv50.drv: SYSTEM.INI `[display] Outputs=0..3` (0 auto, 1 TMDS, 2 DAC,
+  3 clone), passed to MODE_SET as is; the driver tab writes it. Nothing
+  else changes in drv16: the pitch, the base and the picture size come
+  back from MODE_SET as before.
+- nv50tool: `disp-probe` (DDC ack per port, EDIDs, load detect on every
+  idle DAC), `disp-set --out N[,M] [--load-detect] [--mode WxH]`,
+  `native-set --outputs auto|tmds|dac|clone` (the VxD's sequence).
+
+*The owner's visual check (the "done when"; a monitor on connector 1, the
+capture card on connector 0, the VM off, the card on vfio-pci):*
+
+1. `build/nv50tool disp-probe` — expect `i2c 1 ... DDC address 0x50
+   acknowledged`, the EV2436W EDID, `DAC2: ... LOAD SEEN, sense bits RGB`.
+2. `build/nv50tool disp-set --out 2 --mode 1024x768 --src 1024x768 --hold 20`
+   — DAC alone at DMT 1024x768@60 (65 MHz, syncs negative), the monitor
+   should sync and show the colour bars with the grey ramp below, a white
+   1-px border and a black line inside it, filling the screen (the
+   monitor scales 1024x768 itself; its OSD should say 1024x768 60 Hz).
+   The capture card shows no signal meanwhile (SOR0 detached).
+3. `build/nv50tool disp-set --out 2 --hold 20` — DAC alone at the
+   monitor's EDID preferred timing (1920x1200 @ 193.25 MHz): the same
+   pattern 1:1, the OSD 1920x1200 60 Hz. If this one fails (no sync /
+   out of range) and 2 works, the analog path is fine and the DAC timing
+   policy should fall back to DMT (one-line change in native.c).
+4. `build/nv50tool disp-set --out 1,2 --hold 20` — clone at the capture
+   card's 1080p60: both the monitor and `python3 tools/vm/capshot.py
+   out.png` show the 1920x1080 pattern. The monitor must accept CEA
+   1080p60 (148.5 MHz) over VGA; if it does not, clone needs a two-head
+   mode (M5's fallback plan) or a scaled 1920x1200 output on the DAC.
+5. `build/nv50tool native-set --outputs clone --src 1024x768 --hold 20`
+   — the VxD's path: the 1024x768 pattern pillarboxed (1440x1080) on
+   both. Then `--outputs dac --src 1024x768`: 1024x768 scaled onto the
+   monitor's 1920x1200 by the GPU (1600x1200 picture, black bands left
+   and right); `--bpp 8` for the LUT path.
+6. In the VM later: SYSTEM.INI `[display] Outputs=3`, boot with capview
+   streaming: the desktop on both; `Outputs=2`: the monitor alone at its
+   1920x1200. Record in STATUS.md.
+
+Open after M5: the DAC alone when the EDID preferred timing is beyond
+what the DAC-to-VGA path carries (choose DMT by a pixel-clock cap?);
+clone with two heads (only if the monitor rejects the shared timing); the
+driver tab's output choice (OPENPOINTS.md).
+
 **M6 — Scaling (Linux).** Viewport in/out and the none/centre/full/
 aspect math (`N/dispnv50/head.c:127-206`, `head507d_view` 401-430);
 output timing from the EDID's preferred mode, a fixed CEA 1920x1080 when
