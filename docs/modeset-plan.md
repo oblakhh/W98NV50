@@ -432,9 +432,100 @@ whether a full-screen DOS box shows text with the quiet LEAVE release
 alone (the VBIOS taking the channel itself) and whether the DOS box
 survives; (c) only then route (i) or (ii). Record in STATUS.md.
 
-**M8 (optional tail) — hardware cursor and gamma**: cursor PIO channel
+**M8 — hardware cursor and gamma**: cursor PIO channel
 (`N/dispnv50/curs507a.c`), LUT for GammaControl; ends the DIB
-software-cursor brackets (`drv16/accel.c`).
+software-cursor brackets (`drv16/accel.c`). The owner made the cursor a
+must (2026-11-08, STATUS.md "owner's checks").
+
+*Status 2026-11-08: the cursor is code complete, verified on the card
+through nv50tool, unit-tested, built into the VxD and nv50.drv, not yet
+run in the VM* (branch commits `disp: M8:`; `core/disp/curs.c`,
+`drv16/hwcur.c`, API 6; STATUS.md entry "modesetting M8"). **Gamma is
+still open** (GammaControl / C1_GAMMA_RAMP through the head's LUT: the
+LUT exists for 8 bpp only; 16/32 bpp would need the LUT on every mode and
+a 256-entry ramp, OPENPOINTS.md). Decisions, with what they rest on:
+
+- **Composition: XOR for every shape.** Windows hands SetCursor an AND/XOR
+  CURSORSHAPE whose inverting pixels (AND 1, XOR 1: the I-beam, the
+  cross) alpha blending cannot express. Measured on the card, the
+  engine's COMPOSITION_XOR is GDI's model exactly: alpha 0xff = opaque
+  colour, any other alpha = screen XOR colour, so transparent is
+  0x00000000, invert 0x00ffffff, a colour cursor's AND-1 colour 0x00rrggbb
+  and opaque 0xffrrggbb. Every shape up to 64x64 is therefore a hardware
+  cursor (`nv50_cursor_convert`); the planned software fallback for mixed
+  shapes is not needed. Only a shape larger than 64x64, or a session whose
+  cursor channel did not come up, answers NV50_CURSOR_SOFT and goes to the
+  DIB engine for that shape. Colour cursors (C1_COLORCURSOR) are converted
+  from the screen's depth (8 bpp through the palette the core holds, 16
+  bpp 5-6-5, 32 bpp xRGB). The image is always the 64x64 layout: a
+  W32_H32 cursor reads 256-byte rows on this chip (STATUS.md).
+- **Position at interrupt time: the user page, no VxD call.** GET_INFO
+  (API 6 `curs_lin`) maps the cursor channel's user page (BAR0 0x647000,
+  ring-3 writable like BAR1's mapping) and nv50.drv keeps a DPMI selector
+  over it, made at the mode set. MoveCursor, which USER calls from the
+  mouse interrupt, is a bounded FREE >= 4 read, the POINT store (the
+  image's top-left, signed 16-bit, the hot spot subtracted by the driver:
+  the engine's hot spot stays 0 as in nouveau) and the UPDATE store:
+  nothing allocated, no lock, no ring transition. The channel is
+  independent of the core channel's push buffer, so a mode set's pushes
+  and a move never contend; a mode set or release turns the page writes
+  off first (`hwcur_mode_changing`) and a stray store into a channel being
+  re-initialised can at worst raise its error interrupt, which the ISR
+  records (INTR_0 bit 23, rnndb FIFO_ERR_CURSOR_0; nouveau's loop stops
+  at bit 20). SetCursor goes through CURSOR_SET (a VxD call: the shape
+  into the other half of a double-buffered 2 x 16 KiB image BO from our
+  heap, then the head methods with an UPDATE); vmdisp9x calls its VxD
+  from SetCursor too. CURSOR_MOVE exists for clients without the page.
+- **Scaler and LUT.** The cursor is composed before the scaler and after
+  the LUT (measured): positions are desktop pixels in every mode and
+  depth and the cursor is scaled with the picture (a 64 px cursor is 90
+  px on a 1024x768 -> 1440x1080 desktop); no mapping anywhere, and an 8
+  bpp desktop's palette does not touch it.
+- **Lifetime.** The shape is kept by the core (`nv50_native.hwcur`) and
+  the head's cursor methods are part of every mode set (`nv50_disp_set_mode`
+  takes the cursor), so a mode change and the re-take after a release show
+  it again; a release (any policy) turns the cursor off with an UPDATE and
+  deactivates the cursor channel before `nv50_disp_release`
+  (`curs_park`), nouveau's chan-fini order. The image BO stays allocated
+  across releases (the VBIOS uses VRAM 0..; ours is at the top). nv50.drv
+  re-sends the last position after each set.
+- **drv16.** While `hwcur_active`, the DIB engine has no cursor
+  (DIB_SetCursorExt(NULL)), accel.c skips the CURSOREXCLUDE brackets and
+  the cursor waits, and MoveCursor/CheckCursor do not wait for the GPU.
+  The VBE path and a SOFT shape keep the old brackets.
+
+*VM test plan (main session; the build in install/out/, API 6: deploy all
+three of nv50core.vxd, nv50.drv, nv50hal.dll and the tools):*
+
+1. Boot with the native desktop. serial.log: after `disp: core channel
+   up`, `disp: cursor channel up: 0x610270 = 00010005 (was ...), user page
+   at BAR0 647000, FREE 4`. debugcon: `hwcur: cursor page at <lin>
+   (selector <sel>)` after `native_set`, then at the first SetCursor
+   `hwcur: shape 32x32 hot x,y 1 bpp -> hardware (comp 2, 64x64)`;
+   serial: `native: cursor 32x32 hot x,y mono xor 1 bpp: N opaque, M
+   inverting, K clear -> hardware (xor, 64 x 64, image 0|1)`. The arrow
+   must look like before, the I-beam (a text field) must invert, the
+   hourglass, resize arrows and hand must be right; move the mouse fast:
+   no lag, no flicker, no trails; park it over text being drawn and over a
+   window being dragged (no cursor-shaped holes: the DIB engine draws no
+   cursor and accel.c no longer waits for it).
+2. `accel: BitBlt by GPU: ... (0 waited for the cursor)` in the accel log
+   lines: the cursor syncs must stay 0 on the native path.
+3. Cursor at the screen edges and corners (negative coordinates), 8 bpp
+   desktop (Dink: the cursor's colours unchanged by the palette), a colour
+   cursor if one is at hand (a theme's animated/colour pointer), mode
+   changes (the cursor must be back after each `native_set`: `hwcur:
+   after the mode set: hardware cursor on`), a full-screen DOS box and
+   back, shutdown.
+4. If the cursor is missing: debugcon `hwcur: ... -> software` names the
+   reason (`CURSOR_SET -> e` or `reason N`: 1 size, 2 format, 3 no
+   channel); serial `disp: cursor channel: timeout0/1` means the PIO
+   channel did not come up (the engine then runs without it, the DIB
+   engine draws). A cursor that does not move: `hwcur: after the mode set:
+   no cursor page` (GET_INFO curs_lin 0: the VxD's mapping) or `... lost`
+   counts (FREE never >= 4). An error interrupt on chid 7 is reported by
+   the poll as `disp: ERROR ... of which N on the cursor channel`.
+5. Record in STATUS.md and close this item; gamma stays open.
 
 ## 4. Risks and open questions
 
@@ -458,7 +549,9 @@ software-cursor brackets (`drv16/accel.c`).
   names the desktop's rows, the HAL maps the line; take_line =
   active_end until measured.*
 - VRAM: LUT, cursor, notifier and pushbuffer from our heap, never the
-  first 256 KB or the last 1 MB (rule 6).
+  first 256 KB or the last 1 MB (rule 6). *M8: the cursor images are a
+  kernel BO from the heap, checked against the head/tail reservations in
+  nv50_disp_set_cursor and nv50_disp_set_mode.*
 
 ## 4a. Before M7: the M3/M4 review's findings (Fable review, 2026-11-08)
 

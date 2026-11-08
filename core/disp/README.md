@@ -77,6 +77,24 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   The output timing is the first descriptor (EDID 1.3+'s preferred
   mode); `nv50_disp_timing_1080p60` is the fallback when a sink has none.
 
+- `curs.c` (M8): the hardware cursor. The cursor PIO channel (chid 7,
+  `nv50_disp_pioc_init/fini`, its error interrupt at 0x610028 bit 23, the
+  user page at 0x647000: FREE, UPDATE, SET_CURSOR_HOT_SPOT_POINT_OUT),
+  brought up by `nv50_disp_init` after the core channel and taken down by
+  the fini before it (not fatal when it fails: the engine runs without a
+  cursor); `nv50_curs_point` (FREE >= 4, then the two stores, the image's
+  top-left signed); the head's cursor methods (`head827d_curs_set/_clr`:
+  CONTROL_CURSOR, OFFSET_CURSOR, CONTEXT_DMA_CURSOR), pushed by every mode
+  set (`nv50_disp_set_mode`'s `cur`) and alone with an UPDATE by
+  `nv50_disp_set_cursor`; and `nv50_cursor_convert`, USER's AND/XOR
+  CURSORSHAPE (mono, or 8/16/32 bpp colour with vmdisp9x's packed row
+  rule) into the 64x64 A8R8G8B8 image for COMPOSITION_XOR, which the card
+  showed to be GDI's model pixel for pixel: alpha 0xff opaque, any other
+  alpha the screen XOR the colour (so 0 transparent, 0x00ffffff invert).
+  Every shape up to 64x64 is a hardware cursor; the image is always the
+  64x64 layout because a W32_H32 cursor reads 256-byte rows (STATUS.md
+  2026-11-08 M8). The cursor is composed before the scaler and after the
+  LUT: desktop coordinates in every mode and depth.
 - `native.c` (M7): the api.h display calls when the native path is in
   use, reached from `core/mode_vbe.c` (which keeps the VBE-era
   implementations for the other case). State in `c->native` (`struct
@@ -129,13 +147,20 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   MODE_SET finishes a released engine quietly (no stage, no ack; a channel
   the VBIOS took is left to it) and re-inits with the handshake on the
   bit 8 still in INTR_1. `nv50_native_fini` (core close) frees the ROM
-  and the state.
+  and the state. M8: CURSOR_SET converts the shape into the other half of
+  a 2 x 16 KiB cursor image BO (our heap) and pushes the head's cursor
+  methods with an UPDATE (HW), or turns the cursor off (HIDE, an empty
+  shape, or SOFT: too large / no channel, then the display driver draws
+  that shape); the shape is kept in `hwcur` and shown again by every mode
+  set and re-take, the last CURSOR_MOVE position re-sent; CURSOR_MOVE
+  subtracts the hot spot and writes the channel; GET_INFO `curs_lin` is
+  the user page while the channel is up; a release parks the cursor first
+  (off with an UPDATE, the channel deactivated: `curs_park`).
 
 Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,
 PUT/GET, the error record, the method mirror). Not ported: DP, LVDS, TV,
-HDMI infoframes (the sink is driven as DVI), the base/overlay/cursor
-channels, the overscan compensation of nouveau's view math (an HDMI
+HDMI infoframes (the sink is driven as DVI), the base/overlay channels, the overscan compensation of nouveau's view math (an HDMI
 connector property), scaler taps other than nouveau's TAPS_1, the DAC
 (M5).
 
@@ -149,7 +174,11 @@ that finishes the engine stops it. nv50.drv's side: `drv16/modes.c`
 (`native_init`, `native_set`, `native_release`; SYSTEM.INI `[display]`
 `NativeDisplay`, `ScalingMode`, `DisplayRelease`).
 
-Tests: `core/tests/test_native.c` (`make test`): the API v4 layout, the
+Tests: `core/tests/test_cursor.c` (`make test`): the conversion (mono and
+colour shapes, the 64x64 layout, every verdict), the cursor channel's
+init/fini sequence and order, the position writes with negative values,
+the head methods and their checks, the chid-7 error interrupt.
+`core/tests/test_native.c`: the API v4 layout, the
 table, the dispatch without a ROM, and with the card's ROM the whole
 sequence nv50.drv runs on the fake card (probe with the EDID fallback,
 list, set with the handover as the VM showed it, the 32 and 8 bpp
@@ -173,7 +202,12 @@ Tools: `nv50tool disp-state` (read only), `disp-init [--dump f] [--hold
 s]`, `disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect]
 [--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB]
 [--hold s] [--dump f]` (output timing from the EDID, the pattern drawn
-at the source size); both take `--cycles N` (fini + init, and the mode
+at the source size), with `--bpp 8 [--lut ramp|inv]` for an 8 bpp
+framebuffer through the LUT and `--cursor quad|arrow|ibeam|mixed|colour
+[--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64]
+[--curs-walk] [--no-cursor]` for the hardware cursor (M8: `quad` is the
+raw composition test image, the others go through `nv50_cursor_convert`;
+`--curs-walk` moves it around and past the edges during the hold); both take `--cycles N` (fini + init, and the mode
 set, N times in one process), `--keep` (the channel left running at
 exit so the picture stays), `--fail-init N` and `--skip-super N` (the
 test hooks).

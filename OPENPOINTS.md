@@ -238,9 +238,13 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **Blit operations left to DirectDraw's emulation**: ROPs other than
   SRCCOPY, destination colour keys, key ranges, mirroring, keyed blits
   from surfaces with alpha (`hal32/README.md` H2). Correct, but on the CPU.
-- **Software cursor**: drawn into the framebuffer, so every GPU operation
-  brackets itself with DIB_BeginAccess/EndAccess; a hardware cursor would
-  remove that (`drv16/accel.c`). Part of the native modesetting track.
+- **Software cursor** (VBE path only since M8, 2026-11-08): drawn into
+  the framebuffer, so every GPU operation brackets itself with
+  DIB_BeginAccess/EndAccess (`drv16/accel.c`). On the native path the
+  display engine's cursor shows every shape (`core/disp/curs.c`,
+  `drv16/hwcur.c`; verified on the card through nv50tool, the VM run is
+  pending: docs/modeset-plan.md M8). Gamma (GammaControl through the
+  head's LUT at 16/32 bpp) is still open.
 - **Unexplained: CPU drawing right after GPU drawing is slower for a
   while** (95-103 ms against 77 ms in gdibench; the MMU/TLB hypothesis is
   unverified; STATUS.md 2026-11-02).

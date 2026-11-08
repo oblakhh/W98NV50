@@ -240,6 +240,7 @@ void native_release( WORD reason )
     struct nv50_mode_release_in in;
     DWORD e;
     if( !native_active ) return;
+    hwcur_mode_changing();              /* the cursor channel goes down with the release (M8) */
     in.reason = reason;
     in.policy = wReleasePolicy;
     dbg_printf( "native_release: reason %u policy %u (release %u) ...\n", reason, wReleasePolicy, native_releases + 1 );
@@ -293,6 +294,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
 
     /* Inform the VDD that the mode is about to change. */
     CallVDD( VDD_PRE_MODE_CHANGE );
+    hwcur_mode_changing();              /* no cursor-page writes from the mouse interrupt meanwhile (M8) */
     accel_sync();                       /* no GPU work in flight across the BIOS call */
     accel_ssb_discard();                /* off-screen VRAM is not ours across a mode set */
     accel_mode_changing();
@@ -358,6 +360,7 @@ mode_is_set:
      * 2D surface and DirectDraw's view move back to VRAM 0) */
     fb_rebase( native_active ? native_fb_offset : 0 );
     dd_fb_changed();
+    hwcur_mode_set();                   /* the cursor page (native) and the kept shape back on (M8) */
     if( bFullSet ) {
         wScreenX = cur_mode->width;
         wScreenY = cur_mode->height;

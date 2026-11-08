@@ -25,8 +25,9 @@
  * the DIB engine does not draw the cursor into the rectangle), and waits
  * before EndAccess only if the cursor's rectangle, as last reported by
  * MoveCursor/SetCursor, intersects the operation, because EndAccess then
- * draws the cursor back over it. A hardware cursor would make all of this
- * unnecessary.
+ * draws the cursor back over it. With the hardware cursor (hwcur.c, M8:
+ * hwcur_active) none of this runs: the DIB engine has no cursor, the
+ * brackets are skipped and the cursor entry points do not wait.
  *
  * Waits (CLAUDE.md rule 7): spin on the fence page for a while (an
  * operation normally ends within microseconds), then hand the wait to the
@@ -547,23 +548,26 @@ BOOL accel_enable(WORD on)
 }
 
 /* MoveCursor (dibcall.c), possibly at interrupt time: the DIB engine is
- * about to draw the cursor. */
+ * about to draw the cursor (not with the hardware cursor: nothing waits). */
 void accel_cursor_move(int x, int y)
 {
     cur_x = x;
     cur_y = y;
-    accel_sync_irq();
+    if (!hwcur_active) accel_sync_irq();
 }
 
 void accel_cursor_check(void)
 {
-    accel_sync_irq();
+    if (!hwcur_active) accel_sync_irq();
 }
 
+/* SetCursor: the DIB engine is about to erase its cursor (if it has one)
+ * and draw the new one (if the hardware does not take it): the wait is
+ * for the erase, so only when the software cursor was in use. */
 void accel_cursor_shape(LPVOID shape)
 {
     const NV_CURSORSHAPE FAR *cs = (const NV_CURSORSHAPE FAR *)shape;
-    accel_sync_irq();
+    if (!hwcur_active) accel_sync_irq();
     if (cs) {
         cur_hx = cs->xHotSpot;
         cur_hy = cs->yHotSpot;
@@ -578,6 +582,7 @@ void accel_cursor_shape(LPVOID shape)
 static BOOL cursor_hits(int l, int t, int r, int b)
 {
     int cl, ct;
+    if (hwcur_active) return FALSE;     /* the display engine draws it: nothing in the framebuffer */
     if (!cur_known) return TRUE;
     if (!cur_visible) return FALSE;
     cl = cur_x - cur_hx - 1;
@@ -608,11 +613,11 @@ void accel_ssb_discard(void)
  * destination (the saved bits must not contain the cursor). */
 static BOOL ssb_copy(WORD dx, WORD dy, WORD sx, WORD sy, WORD w, WORD h)
 {
-    BOOL ok;
-    DIB_BeginAccess((LPPDEVICE)lpDriverPDevice, ssb_l, ssb_t, ssb_l + w - 1, ssb_t + h - 1, CURSOREXCLUDE);
+    BOOL ok, excl = !hwcur_active;
+    if (excl) DIB_BeginAccess((LPPDEVICE)lpDriverPDevice, ssb_l, ssb_t, ssb_l + w - 1, ssb_t + h - 1, CURSOREXCLUDE);
     ok = accel_copy(dx, dy, sx, sy, w, h);
     if (cursor_hits(ssb_l, ssb_t, ssb_l + w - 1, ssb_t + h - 1)) accel_sync();
-    DIB_EndAccess((LPPDEVICE)lpDriverPDevice, CURSOREXCLUDE);
+    if (excl) DIB_EndAccess((LPPDEVICE)lpDriverPDevice, CURSOREXCLUDE);
     return ok && !broken;
 }
 
@@ -793,7 +798,7 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
     BOOL use_s = ((rop >> 2) ^ rop) & 0x33;     /* ... on the source */
     struct pat pt;
     WORD l, t, r, b;
-    BOOL ok;
+    BOOL ok, excl;
 
     if (!ready || !enabled || !depth_ok()) { why[WHY_OFF]++; goto soft; }
     if (!on_screen(dst)) {
@@ -832,7 +837,11 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
         if (sx + w - 1 > r) r = sx + w - 1;
         if (sy + h - 1 > b) b = sy + h - 1;
     }
-    DIB_BeginAccess((LPPDEVICE)dst, l, t, r, b, CURSOREXCLUDE);
+    /* the software cursor's exclusion (the DIB engine erases it from the
+     * rectangle and redraws it at EndAccess); nothing with the hardware
+     * cursor (hwcur.c): no bracket, no wait */
+    excl = !hwcur_active;
+    if (excl) DIB_BeginAccess((LPPDEVICE)dst, l, t, r, b, CURSOREXCLUDE);
     if (rop == 0xCC) {                                  /* SRCCOPY */
         ok = accel_copy(dx, dy, sx, sy, w, h);
         n_copy++;
@@ -852,7 +861,7 @@ BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, W
         accel_sync();
         n_cursor_sync++;
     }
-    DIB_EndAccess((LPPDEVICE)dst, CURSOREXCLUDE);
+    if (excl) DIB_EndAccess((LPPDEVICE)dst, CURSOREXCLUDE);
     if (ok && !broken) {
         DWORD total = n_fill + n_copy;
         if (!(total & (total - 1)) || !(total & 0xFFFul))   /* 1, 2, 4, ... then every 4096 */

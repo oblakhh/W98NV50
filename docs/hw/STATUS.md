@@ -1239,6 +1239,58 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **modesetting M8: the hardware cursor on the card** (branch
+  commits `disp: M8:`; `core/disp/curs.c`, `nv50tool disp-set --cursor`;
+  captures and run logs in `~/nvlegacy-traces/2026-11-08-m8-cursor/`, the
+  desktop 1024x768 aspect-scaled onto the MS2130's 1080p, pillarboxed at
+  columns 240-1679, scale 1.40625). Everything below read from capshot
+  frames with the pixel values sampled.
+  - **The cursor PIO channel (chid 7) comes up as nouveau's pioc_init
+    says**: 0x610270 reads 0x00000004 before, 0x00010005 after (state 1,
+    enabled), FREE (0x647008) reads 4 at every write (685 positions in
+    one walk, none waited); deactivated it reads 0x00000004 again. The
+    head's cursor methods (0x880/0x884/0x89c, mirror 0x610a58/0x610a9c/
+    0x610c68) go with the mode set's UPDATE; no error interrupt in any run.
+  - **COMPOSITION_XOR is GDI's AND/XOR cursor model, pixel for pixel**
+    (`quad-xor.png`, a 64x64 test image over the yellow bar 0xffff00):
+    alpha 0xff white and black show opaque (ffffff, 000000); alpha 0x00
+    white shows the screen XOR the colour (0000e8 = blue); alpha 0x80 red
+    XORs too (15ff00 = green). So 0x00000000 is transparent, 0x00ffffff
+    inverts, 0x00rrggbb is screen ^ colour and 0xffrrggbb opaque: every
+    Windows cursor, inverting pixels included (the I-beam over the grey
+    ramp: 9e -> 6c, `ibeam-crop.png`; the arrow with an inverting shadow,
+    `mixed64-crop.png`), is a hardware cursor. No software fallback for
+    any 32x32 shape. ALPHA_BLEND (`quad-alpha.png`) is a straight blend
+    (alpha 0 transparent, 0x80 red over yellow = ff7e00);
+    PREMULT_ALPHA_BLEND (`quad-premult.png`) XORs an alpha-0 pixel as
+    well and blends the rest. rnndb names the three modes and nothing
+    else; nouveau uses ALPHA_BLEND only.
+  - **A W32_H32 cursor reads 256-byte rows** (`mixed-crop.png`,
+    `colour-crop.png`): a packed 32x32 image (128-byte rows) came out
+    squashed to half its height (every other row) over the previous run's
+    64x64 image, still in that VRAM below the 4 KiB. nouveau never shows a
+    32x32 cursor (DRM's cursor size is 64x64). Every image is laid out
+    64x64 now, the shape at the top-left, the rest transparent
+    (`mixed64-crop.png`: the arrow right).
+  - **Composed before the scaler**: the 64x64 cursor at desktop (100,100)
+    appears at capture (379,140) as a 91x91 square (`quad-alpha.png`,
+    bbox 379..471 / 140..230: 100 * 1.40625 + 240, 64 * 1.40625). Positions
+    are desktop pixels in every scaling mode; the cursor is scaled with
+    the picture; nothing to map in the driver. **Composed after the LUT**
+    (`lut8inv.png`, 8 bpp with the grey ramp inverted: the white bar
+    shows black, the cursor's white pixels stay ffffff): the cursor does
+    not pass through the palette.
+  - **Signed positions and clipping**: the point register takes the
+    image's top-left as signed 16-bit (hot spot 0 in CONTROL_CURSOR): the
+    arrow at (-6,-6) shows its lower-right part in the corner
+    (`topleft6-crop.png`, 10x12 px), the colour arrow at (1010,750) is
+    clipped at the picture's bottom edge (`botright-crop.png`); a cursor
+    entirely off-screen shows nothing and raises nothing.
+  - Not yet run: the VM (nv50.drv's hwcur.c), the DAC (M5) and a 16 bpp
+    desktop with a colour cursor. The capture card's chroma processing
+    smears single-pixel columns (the I-beam's stem is 2 px, read as grey
+    6c instead of 61), so pixel-exact checks of thin features are not
+    possible with it.
 - 2026-11-08 (late night), **the display registers under the VBIOS's VBE
   desktop: the handover path is live** (read by the main session with
   QEMU `xp` on BAR0 while Windows ran on VBE mode 0118 = 1024x768x32 with

@@ -23,8 +23,9 @@ THE SOFTWARE.
 
 *****************************************************************************/
 
-/* Modified for nvlegacy (drv16/FORKED.md): the DIB engine's software
- * cursor only (no VxD cursor), no gamma ramp yet. */
+/* Modified for nvlegacy (drv16/FORKED.md): the display engine's hardware
+ * cursor on the native path (hwcur.c, M8), the DIB engine's software cursor
+ * otherwise; no gamma ramp yet. */
 
 /* This file defines the DDI ExtTextOut, which <windows.h> also declares as
  * the GDI API: rename the API's prototype while the header is read. */
@@ -52,13 +53,19 @@ THE SOFTWARE.
 
 #pragma code_seg( _TEXT )
 
-/* nvlegacy: the three cursor entry points wait for GPU work first (the
- * DIB engine draws the cursor into the framebuffer; accel.c). */
+/* nvlegacy: the cursor entry points. With the hardware cursor (hwcur.c,
+ * native path) MoveCursor writes the cursor channel's page and the DIB
+ * engine only keeps the position (its shape is NULL); otherwise the three
+ * wait for GPU work first (the DIB engine draws the cursor into the
+ * framebuffer; accel.c). MoveCursor and CheckCursor run at interrupt time. */
 void WINAPI __loadds MoveCursor(int absX, int absY)
 {
     accel_cursor_move(absX, absY);
     if(wEnabled)
+    {
+        hwcur_move(absX, absY);
         DIB_MoveCursorExt(absX, absY, lpDriverPDevice);
+    }
 }
 
 WORD WINAPI __loadds SetCursor_driver(LPVOID lpCursor)
@@ -66,7 +73,12 @@ WORD WINAPI __loadds SetCursor_driver(LPVOID lpCursor)
     accel_cursor_shape(lpCursor);
     if(wEnabled)
     {
-        DIB_SetCursorExt(lpCursor, lpDriverPDevice);
+        /* the hardware takes it: the DIB engine's cursor goes (NULL), so it
+         * draws nothing and its CURSOREXCLUDE brackets are no-ops */
+        if(hwcur_set(lpCursor))
+            DIB_SetCursorExt(NULL, lpDriverPDevice);
+        else
+            DIB_SetCursorExt(lpCursor, lpDriverPDevice);
         return 1;
     }
     return 0;

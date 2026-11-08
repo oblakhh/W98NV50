@@ -56,6 +56,17 @@ void native_release(WORD reason);       /* before the VBIOS gets the display (DO
 extern BOOL native_active;              /* the native path sets the modes now */
 extern WORD wNativeDisplay, wScalingMode, wReleasePolicy;   /* SYSTEM.INI keys (init.c) */
 
+/* hwcur.c: the hardware cursor on the native path (modesetting M8). While
+ * hwcur_active the display engine shows the pointer: the DIB engine has no
+ * cursor (SetCursor_driver gave it NULL), accel.c skips the CURSOREXCLUDE
+ * brackets and the cursor waits, and MoveCursor writes the cursor
+ * channel's user page at interrupt time (two far stores, no VxD call). */
+extern BOOL hwcur_active;
+BOOL hwcur_set(LPVOID lpCursor);        /* SetCursor: TRUE = the hardware has it (give the DIB engine NULL) */
+void hwcur_move(int x, int y);          /* MoveCursor, interrupt time */
+void hwcur_mode_changing(void);         /* before a mode set or release: stop writing the page */
+void hwcur_mode_set(void);              /* after a mode set: the page from GET_INFO, the shape back on */
+
 /* palette.c */
 void FAR SetRAMDAC_far(UINT bStart, UINT bCount, RGBQUAD FAR *lpPal);
 

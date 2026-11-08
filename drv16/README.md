@@ -67,6 +67,19 @@ centre, full, aspect; default 3), `DisplayRelease=1..3` (full, leave,
 fini; default 1, the policy the card has yet to settle). Every step logs
 to debugcon; the VxD's side to COM1.
 
+The hardware cursor (M8, `hwcur.c`): on the native path SetCursor hands
+USER's CURSORSHAPE to the VxD (CURSOR_SET), which shows it with the
+display engine's cursor (every shape up to 64x64, inverting pixels
+included), and the DIB engine gets a NULL shape, so it draws no cursor and
+accel.c's CURSOREXCLUDE brackets and cursor waits are skipped
+(`hwcur_active`). MoveCursor at interrupt time writes the cursor channel's
+user page through a DPMI selector (GET_INFO `curs_lin`): FREE, POINT (the
+hot spot subtracted), UPDATE; no VxD call. A shape the VxD declines (too
+large, no cursor channel) is the DIB engine's as before, for that shape;
+the VBE path keeps the software cursor throughout. A mode set or release
+turns the page writes off and the set turns them on again with the shape
+the VxD kept. debugcon: `hwcur: ...` lines.
+
 ## Trying a build in the VM
 
     make -C vxd && make -C drv16

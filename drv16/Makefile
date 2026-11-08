@@ -20,7 +20,7 @@ ifeq ($(DEBUG),1)
 CFLAGS += -DDBGPRINT
 endif
 
-SRCS   := init enable modes palette control dibcall scrsw vbe nvvxd accel dd pb pb_nv50
+SRCS   := init enable modes palette control dibcall scrsw vbe nvvxd accel dd hwcur pb pb_nv50
 ifeq ($(DEBUG),1)
 SRCS   += dbgprint
 endif
