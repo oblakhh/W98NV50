@@ -1239,6 +1239,73 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08 (night), **modesetting M7 preparation: the review's findings
+  fixed on Linux and exercised on the card; the display engine ends the
+  session wedged** (`core/disp/`, `nv50tool disp-set --cycles/--keep/
+  --fail-init/--skip-super`, branch commits `disp: M7 prep:`;
+  docs/modeset-plan.md 4a has the status per finding). What the card
+  showed, in order:
+  - **`nv50_disp_fini` deactivating the core channel blanks the display.**
+    After nouveau's `nv50_disp_core_fini` sequence (0x610200 bits 4 then
+    1:0 off) on our running mode, the method mirror reads the placeholder
+    state in both copies (HEAD 0 0814 = 00050008 armed and assembly, SOR
+    0600 = 0, 0860 = 0) and the capture card shows "no signal". So the
+    "channel off, scanout on" state the VBIOS leaves after a VBE set
+    (0x48000008 with a picture, M3) is not reached by deactivating a
+    channel that owns the heads: the VBIOS drives its picture outside
+    EVO. Consequence for M7: the VxD must not fini the engine while the
+    desktop is on it; `nv50tool --keep` leaves the channel running at
+    exit (the M3-M6 behaviour) so the pattern survives between runs.
+  - **The deactivation's state wait (0x001e0000) passed in 32 ms when
+    the channel was idle** (0x49000008 both at the takeover of a channel
+    left running by the previous run and at a normal fini), and **timed
+    out whenever a supervisor request was outstanding** (0xcb0d0008 with
+    a stage-2 request stalled, 0x8f0d0008 later): M3's 0x490e0008 was
+    that case.
+  - **0x610030 has no PENDING indicator for a request** (rnndb names bit
+    31 so): it reads 0x2a0 idle and with a stage-1 request stalled alike
+    (test hook: the recorded request dropped), 0x2b0 at stages 2 and 3.
+    What shows an outstanding request is **0x610200 bit 31** (channel
+    busy; the init waits for it to clear): 0xcb0d001b while a request
+    waited, 0x2d0b001b with the mode complete. A by-hand ack (poke
+    0x610030 = 0x80000000) with the stage-1 request stalled moved the
+    engine on: INTR_1 raw 0x20 (stage 2), 0x610030 = 0x2b0. The code's
+    recovery (`nv50_disp_super_recover`) uses the busy bit, and only at a
+    wait's error exit and in the fini (a channel is also busy, briefly, on
+    every UPDATE); on the card it acked the dropped stage-1 request at the
+    4 s timeout and stage 2 arrived and ran from the recovery poll.
+  - **An ack written while no request is outstanding latches 0x610030
+    bit 31** (0x800002b0) and does not clear by itself (writing 0 clears
+    it; the next ack latches again). That is rnndb's PENDING: the ack,
+    not the request. The code never acks twice (the latched bit is
+    checked first).
+  - **A stage 2 run with stale state leaves the engine busy for good.**
+    With stage 1 dropped by the hook, `nv50_disp_read_state` never ran,
+    so stage 2.2 looked up the IED "on" script with link 3 ("missing IEDT
+    RS for 01:01") and the SOR was not configured; stage 3 was never
+    raised (3 s of polling), 0x610200 stayed 0x8f0d001b, and from there
+    nothing recovered it: the deactivation left 0x8f0d0008 busy, a
+    re-init timed out on the busy bit (ours and nouveau's: `switch-gpu.sh
+    nouveau` gave "disp: core fini: 8f0d0008", "core827d allocation
+    failed: -16", probe failed), the ack latched, 0x610030 = 0 then one
+    ack did not help. Supervisor stage latency, for the record: stage 1
+    arrives within the same millisecond as the UPDATE, stages 2 and 3 a
+    few ms apart (the `[+N ms]` in the supervisor log). **The card is
+    left in that state (channel 0x8f0d0008, 0x610030 0x800002b0, no
+    picture)**; the VBIOS POST (the VM's start, or `nv50tool post
+    --force`) is the expected cure, not tried from this session (the
+    instruction was to stop after the nouveau cycle). The lesson for the
+    code is in: never drop a stage, never ack without a request, and a
+    failed mode set's wait exit acks only a request the ISR has not
+    recorded (the stage-1 drop is a test hook, not a production path).
+  - Also verified today: the init's unwind (`--fail-init 3` was not
+    reached on the card before the wedge; the fake-card test covers the
+    three steps), the fini order (channel first, interrupts, memory) on
+    three finis, `--cycles` not reached on the card. The ctxdma flags0
+    0x0019003d are what nouveau builds (dispnv50 asks ACCESS_RDWR,
+    usernv50.c sets 0x00080000): the review's finding 8 was mistaken
+    about nouveau, the open question (why ACCESSRW USEVM fails for a
+    display ctxdma) is in docs/hw/questions.md.
 - 2026-11-08 (later), **modesetting M6: scaling and the EDID output
   timing on the card** (`core/disp/edid.c`, `nv50_disp_view_calc`,
   `nv50tool disp-set --src WxH --scale m`, branch commits `disp: M6:`).
@@ -1355,6 +1422,33 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     2004), 0x610c38 (11 vs 9), 0x616110 bit 7, 0x616310 bit 1, 0x616404,
     0x616470 — candidates for nouveau's HDMI/audio enable or its other
     channels; to settle when the DAC (M5) and HDMI are done.
+- 2026-11-08, **the VBIOS's EVO state under a VBE desktop** (QEMU `xp` on
+  BAR0 in the running VM; Windows at VBE mode 0118, 1024x768x32, the
+  capture card driven by the VBIOS after reading the dongle's EDID):
+  0x610024 = 0x100 (bit 8 set: nouveau's VBIOS handover path in
+  nv50_disp_init will run on a native init after VBE), 0x6194e8 = 0x803,
+  0x610200 = 0x48070008, 0x610010 = 1, 0x610030/28/2c = 0, 0x610b70 =
+  0x610b74 = 0x101, head 0 clock 0x610ad0 = 0x02824414 and total
+  0x610af8 = 0x04650898 (2200x1125: the VBIOS runs CEA 1080p60 and
+  scales the 1024x768 desktop itself), 0x61c004 = 1, 0x61c804 =
+  0x10000000. Input for modesetting M7.
+- 2026-11-08, **a wedged display engine recovers through our forced
+  POST; the picture after it needs the VBIOS's own display init.** After
+  the M7-prep agent's skip-super test the core channel stayed busy
+  (0x610200 = 0x8f0d0008, 0x610030 = 0x800002b0) and nouveau's probe
+  failed on it too ("core827d allocation failed: -16"). `nv50tool --force
+  post` (script 0 starts with 0x200 = 0, every engine reset) brought it
+  back to the VBIOS's idle state (0x610200 = 0x48000008, 0x610030 = 0,
+  0x610010 = 1). A native mode set then completed (3 supervisor stages,
+  SOR0 attached, 2200x1125 armed) but the capture card stayed dark; the
+  PLL and SOR control words match the good M4 state, the differences are
+  the head blocks 0x610600-0x61063c and 0x610740-0x6107f4 (head 0 and 1
+  look swapped), 0x610080, 0x610ac0/c4, and 0x61c704-0x61c7fc /
+  0x61cf04-0x61cffc (1 before, 0 now). Reading: the good state followed
+  the VBIOS's x86 display init (INT 10h, VBE) in the VM, which the init
+  scripts do not contain. Not a problem for the VxD (the VBIOS always
+  initialises first); on Linux, recover with `post --force` and then a
+  VM start. Dump: ~/nvlegacy-traces/2026-11-08-after-forced-post-dispset.txt.
 - 2026-11-08, **the "card trap" was BAR1/BAR3 left in VM mode; M0 run on
   the card; `make hw-test` passes completely after a VM session.**
   - After a VM session: 0x1704 = 4003fee0, 0x1708 = 80000422, 0x170c =

@@ -253,26 +253,90 @@ clean. To fix (in core/disp, after M6 merges), ranked for the VxD:
    ("always ack a request for clock change", rnndb g80_pdisplay.xml
    219-223): on timeout run the supervisor once more, else ack 0x80000000
    and log; in M7 drive it from a timer/DPC too.
+   *Done 2026-11-08 (M7 prep), with a correction from the card:* 0x610030
+   bit 31 is not a request indicator (it shows an ack written with no
+   request outstanding, and stays); an outstanding request shows as
+   0x610200 bit 31 (channel busy). `nv50_disp_wait`'s error exits poll
+   once more (`nv50_disp_super_poll`, the VxD's timer/DPC entry) and then
+   `nv50_disp_super_recover` acks a request the ISR never recorded (busy,
+   INTR_1 bits 4-6 clear, nothing pending) and logs the state; the fini's
+   drain does the same after 2 s. Verified on the card with the
+   `--skip-super 1` hook: the dropped stage-1 request was acked at the
+   4 s timeout and stage 2 arrived. The periodic poll never acks by
+   itself. Tests: test_disp.c test_super_lost.
 2. nv50_disp_fini frees inst/RAMHT/ctxdmas (and later the push BO) while
    the channel is active: deactivate first (nouveau core_fini + intr off),
    leaving "channel off, scanout on", the state the VBIOS leaves for VBE.
+   *Done 2026-11-08, with a correction from the card:* `nv50_disp_fini`
+   now drains an UPDATE in flight, runs `nv50_disp_core_fini` (bits 4 and
+   1:0 off, the 2 s state wait, suspend_put, the channel's error interrupt
+   off), then the engine's interrupt enables, then frees everything
+   including the push and sync BOs, outside os_lock (`nv50_core_fini`
+   calls it before taking the lock). But "channel off, scanout on" is not
+   what the hardware gives: deactivating the channel resets the head and
+   SOR state (the mirror reads the placeholder 8x5 in both copies) and the
+   picture goes (capshot: no signal). The VBIOS's picture under VBE is not
+   an EVO channel's. For M7: the VxD never finis the engine while the
+   desktop is on it; `nv50tool --keep` keeps the channel running at exit
+   for the pattern to persist. Tests: test_fini_and_unwind (order by
+   register write sequence, lock depth 0).
 3. A failed init leaves c->disp set and 0x61002c/0x610010 live: on error
    0x61002c = 0 and nv50_disp_fini.
+   *Done 2026-11-08:* `nv50_disp_init` runs `init_body` and on any error
+   `nv50_disp_fini` (0x61002c/0x610028 = 0, a started channel
+   deactivated, memory freed, c->disp NULL); test hook `fail_init` 1-3
+   (`nv50tool --fail-init N`); the fake-card test checks each step and
+   that the next init gets the same instance memory back. Not reached on
+   the card (the wedge below came first).
 4. Core-fini's 0x001e0000 wait timing out (0x490e0008) is logged and
    passed over, as nouveau does: log the full state (rule 7); record the
    value in docs/hw.
+   *Done 2026-11-08:* `nv50_evo_core_fini` logs `nv50_disp_log_state`
+   on the timeout and proceeds. On the card the wait passes in 32 ms on
+   an idle channel (0x49000008) and times out only with a supervisor
+   request outstanding (0xcb0d0008, 0x8f0d0008): STATUS.md.
 5. The ISR dumps the method mirror over COM1 (~200 ms under cli) on an
    EVO error: record only, the waiter dumps.
+   *Done 2026-11-08:* `nv50_disp_intr` acks and records (err_addr,
+   err_data, errored, counts; single 32-bit fields); `nv50_disp_log_isr`
+   (from the poll) decodes as nouveau's nv50_disp_intr_error and dumps
+   the mirror for an UPDATE error. Nothing is logged in interrupt
+   context. Tested on the fake card; the VxD wiring is M7.
 6. The handover path (0x610024 bit 8 / 0x6194e8) will likely run on the
    first VxD boot (VBE set just before): peek it in the VM first; do not
    mask INTR_1 bits 8/9.
+   *Prepared 2026-11-08:* the ISR acks and counts unknown INTR_1/INTR_0
+   bits without masking (a storm of 1000 masks, recorded), the poll
+   reports them; the handover block in init_regs is nouveau's unchanged.
+   The VM peek is M7's first step.
 7. The supervisor runs the IED scripts and VPLL under os_lock (cli) for
    up to hundreds of ms: in the VxD run it outside the lock with a busy
    flag.
+   *Done 2026-11-08:* `nv50_disp_super` claims the pending bits under
+   os_lock and runs the stages with it released, `super_busy` turns a
+   re-entry away; the fake OS records the lock depth per register write
+   (VPLL 0x614100 and the IED script's 0x61c00c at depth 0 in the ROM
+   test). Measured on the card: stage 1 within 1 ms of the UPDATE, stages
+   2 and 3 a few ms apart (the `[+N ms]` in the log).
 8. The ctxdma ACCESS_RW comment credits nouveau, which sets no such bits
    (usernv50.c): fix the comment, use the rnndb define, note the open
    question (our card needed 0x0019003d) in docs/hw.
+   *Done 2026-11-08, the finding corrected:* nouveau does set them
+   (dispnv50 asks ACCESS_RDWR, usernv50.c:149-150 adds 0x00080000), so
+   0x0019003d is nouveau's word too; evo.c derives it line by line and
+   builds it from `NV_G80_DMAOBJ_*`; the open question (why USEVM fails
+   for a display ctxdma) is in docs/hw/questions.md.
 9. nv50_evo_wait fails silently for too many dwords.
+   *Done 2026-11-08:* logged, and tested.
+
+**Incident 2026-11-08 (M7 prep), card wedged:** the `--skip-super`
+exercise left the engine busy for good after stage 2 ran with stale state
+(no stage 3; deactivation, re-init and nouveau's probe time out; acks
+latch): STATUS.md entry of that night, docs/hw/questions.md. The VBIOS
+POST (the VM start or `nv50tool post --force`) is the expected cure. For
+M7 this adds: the VxD's supervisor must never skip a stage, and a mode
+set whose wait fails must not be retried before the channel is idle
+(0x610200 bit 31 clear).
 
 ## 5. Reviewers
 

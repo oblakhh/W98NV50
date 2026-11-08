@@ -29,7 +29,13 @@
  *                               the CEA fallback), the test pattern (or a flat --fill) is drawn at
  *                               the source size (default: the output size) in a VRAM BO and scaled
  *                               onto the timing (default aspect); --overscan sets the border colour
- *                               (default 010101, see core/disp/mode.c); --hold keeps the process
+ *                               (default 010101, see core/disp/mode.c); --cycles N repeats
+ *                               fini + init (+ mode set) N times in one process (M7 prep);
+ *                               --fail-init N / --skip-super N arm the test hooks of
+ *                               core/disp/disp.h (a failed init's unwind; a lost supervisor
+ *                               interrupt and its forced ack); --keep leaves the core channel
+ *                               running at exit so the picture stays (the fini's deactivation
+ *                               blanks it); --hold keeps the process
  *                               (and its polling) up (M4, M6)
  *
  * The phase-1 commands are ports of nouveau's bring-up, from source and
@@ -342,12 +348,13 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
 /* ------------------------------------------------- disp-init / disp-set / disp-state (M3, M4) */
 
 static struct nv50_bios disp_bios;
+static int disp_keep;               /* --keep: leave the channel running at exit (the picture stays) */
 
 /* What the display engine needs from the core, and no more: the gate, the
  * interrupt line, the VRAM heap and instance memory (through the PRAMIN
  * window; no MMU, no BAR VMs, nothing of PFIFO/PGRAPH is touched). The
  * ROM from PROM for the IED scripts and the VPLL limits. */
-static int disp_bringup(struct nv50_core *c)
+static int disp_core_up(struct nv50_core *c)
 {
     int r;
     if ((r = nv50_core_check(c)) != NV50_OK) { fprintf(stderr, "disp: card check failed (%d)\n", r); return 1; }
@@ -355,28 +362,52 @@ static int disp_bringup(struct nv50_core *c)
     if ((r = nv50_vram_init(c)) != NV50_OK) { fprintf(stderr, "disp: vram init failed (%d)\n", r); return 1; }
     if ((r = nv50_instmem_init(c)) != NV50_OK) { fprintf(stderr, "disp: instmem init failed (%d)\n", r); return 1; }
     if (bios_load(c, NULL, &disp_bios)) { fprintf(stderr, "disp: no VBIOS image from PROM\n"); return 1; }
-    if ((r = nv50_disp_init(c, &disp_bios)) != NV50_OK) {
-        fprintf(stderr, "disp: init FAILED (%d)\n", r);
-        nv50_disp_log_state(c, "disp init failed");
+    return 0;
+}
+
+static int disp_engine_up(struct nv50_core *c)
+{
+    int r;
+    if ((r = nv50_disp_init(c, &disp_bios)) == NV50_OK) c->disp->keep_channel = disp_keep ? NV_TRUE : NV_FALSE;
+    if (r != NV50_OK) {
+        fprintf(stderr, "disp: init FAILED (%d); undone: c->disp %s, 0x61002c %08x, 0x610200 %08x\n", r,
+                c->disp ? "STILL SET" : "cleared", nv_rd32(c, 0x61002c), nv_rd32(c, 0x610200));
         return 1;
     }
     return 0;
 }
 
-/* Polls interrupts and supervisors for `ms`; returns the stages run. */
+static int disp_bringup(struct nv50_core *c)
+{
+    return disp_core_up(c) || disp_engine_up(c);
+}
+
+/* Polls interrupts and supervisors for `ms` (nv50_disp_super_poll, the
+ * VxD's timer entry); returns the stages run. */
 static u32 disp_poll(struct nv50_core *c, u32 ms)
 {
     u64 start = os_time_us();
     u32 run = 0;
     while (os_time_us() - start < (u64)ms * 1000ull) {
-        if (!c->have_irq) nv50_intr(c);
-        os_lock();
-        if (nv50_disp_super(c)) run++;
-        os_unlock();
+        if (nv50_disp_super_poll(c)) run++;
         os_sleep_us(1000);
     }
     return run;
 }
+
+/* The explicit fini at the end of a disp command (nv50_core_close would do
+ * it too): the state it leaves is the point of the M7 preparation. */
+static void disp_down(struct nv50_core *c, const char *what)
+{
+    u64 t0 = os_time_us();
+    nv50_disp_fini(c);
+    printf("%s: fini took %llu ms: 0x610200 %08x, 0x61002c %08x 0x610028 %08x, INTR_1 %08x SUPERVISOR %08x, head 0 raster %08x/%08x SOR0 %08x/%08x (assembly/armed)\n",
+           what, (unsigned long long)((os_time_us() - t0) / 1000), nv_rd32(c, 0x610200), nv_rd32(c, 0x61002c),
+           nv_rd32(c, 0x610028), nv_rd32(c, 0x610024), nv_rd32(c, 0x610030), nv_rd32(c, 0x610af8), nv_rd32(c, 0x610afc),
+           nv_rd32(c, 0x610b70), nv_rd32(c, 0x610b74));
+}
+
+static u32 disp_cycles = 1;         /* --cycles N */
 
 static void disp_summary(struct nv50_core *c, const char *what)
 {
@@ -392,19 +423,28 @@ static void disp_summary(struct nv50_core *c, const char *what)
 static int cmd_disp_init(struct nv50_core *c, const char *dump_file, u32 hold)
 {
     int r, bad = 0;
-    if (disp_bringup(c)) return 1;
-    disp_summary(c, "after init");
-    r = nv50_evo_update(c, NV_TRUE, 2000);
-    printf("update with notifier: %s\n", r ? "TIMEOUT" : "complete");
-    if (r) bad = 1;
-    r = nv50_evo_read_caps(c, 2000);
-    printf("GET_CAPABILITIES: %s (%08x %08x)\n", r ? "TIMEOUT" : "read back", c->disp->caps[0], c->disp->caps[1]);
-    if (r) bad = 1;
-    disp_poll(c, hold ? hold * 1000 : 300);
-    disp_summary(c, "after poll");
-    if (c->disp->errors) bad = 1;
+    u32 cycle;
+    if (disp_core_up(c)) return 1;
+    for (cycle = 0; cycle < disp_cycles; cycle++) {
+        if (cycle) {
+            disp_down(c, "cycle fini");
+            printf("--- cycle %u ---\n", cycle + 1);
+        }
+        if (disp_engine_up(c)) return 1;
+        disp_summary(c, "after init");
+        r = nv50_evo_update(c, NV_TRUE, 2000);
+        printf("update with notifier: %s\n", r ? "TIMEOUT" : "complete");
+        if (r) bad = 1;
+        r = nv50_evo_read_caps(c, 2000);
+        printf("GET_CAPABILITIES: %s (%08x %08x)\n", r ? "TIMEOUT" : "read back", c->disp->caps[0], c->disp->caps[1]);
+        if (r) bad = 1;
+        disp_poll(c, hold ? hold * 1000 : 300);
+        disp_summary(c, "after poll");
+        if (c->disp->errors) bad = 1;
+    }
     nv50_disp_log_mthd(c);
     if (dump_file) dump_to(dump_file);
+    disp_down(c, "disp-init");
     printf("disp-init: %s\n", bad ? "FAILED" : "ok");
     return bad;
 }
@@ -498,8 +538,8 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
     struct nv50_bo *bo;
-    u32 scale, src_w = 0, src_h = 0;
-    int r;
+    u32 scale, src_w = 0, src_h = 0, cycle;
+    int r, bad = 0;
 
     if (parse_scale(scale_name, &scale)) {
         fprintf(stderr, "disp-set: --scale takes none, centre, full or aspect\n");
@@ -539,10 +579,26 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     printf("framebuffer: %ux%u pitch %u at VRAM %llx (test pattern written through BAR1), scale %s\n", fb.width,
            fb.height, fb.pitch, (unsigned long long)fb.vram_offset, scale_name ? scale_name : "aspect");
 
-    r = nv50_disp_set_mode(c, 0, outp, &t, &fb, scale);
-    disp_summary(c, "after mode set");
-    printf("disp-set: %s\n", r ? "FAILED" : "mode set complete");
-    if (!r) nv50_disp_log_mthd(c);
+    for (cycle = 0; cycle < disp_cycles; cycle++) {
+        if (cycle) {
+            disp_down(c, "cycle fini");
+            printf("--- cycle %u ---\n", cycle + 1);
+            if (disp_engine_up(c)) return 1;
+        }
+        r = nv50_disp_set_mode(c, 0, outp, &t, &fb, scale);
+        disp_summary(c, "after mode set");
+        printf("disp-set: %s\n", r ? "FAILED" : "mode set complete");
+        if (r) {
+            /* the recovery after a failed set (the --skip-super demonstration:
+             * the lost stage's request acked, the next stages run from the
+             * poll): watch it for 3 s */
+            bad = 1;
+            printf("polling 3 s after the failure (supervisor recovery)\n");
+            disp_poll(c, 3000);
+            disp_summary(c, "after the recovery poll");
+        }
+    }
+    if (!bad) nv50_disp_log_mthd(c);
     if (dump_file) dump_to(dump_file);
     if (hold) {
         printf("holding %u s (capshot now)\n", hold);
@@ -550,7 +606,8 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
         disp_poll(c, hold * 1000);
         disp_summary(c, "after hold");
     }
-    return r ? 1 : 0;
+    disp_down(c, "disp-set");
+    return bad;
 }
 
 int main(int argc, char **argv)
@@ -570,11 +627,15 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--overscan") && i + 1 < argc) nv50_disp_overscan_color = (u32)strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--hold") && i + 1 < argc) hold = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) outp = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--cycles") && i + 1 < argc) disp_cycles = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--keep")) disp_keep = 1;
+        else if (!strcmp(argv[i], "--fail-init") && i + 1 < argc) nv50_disp_hooks.fail_init = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--skip-super") && i + 1 < argc) nv50_disp_hooks.skip_super = (u32)strtoul(argv[++i], NULL, 0);
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
