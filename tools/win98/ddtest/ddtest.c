@@ -939,6 +939,17 @@ static BOOL vxd_open(void)
     return TRUE;
 }
 
+/* the native display path is up (API 4): the palette is the display
+ * engine's LUT, not the VGA DAC */
+static BOOL native_display(void)
+{
+    struct nv50_info info;
+    DWORD got;
+    ZeroMemory(&info, sizeof info);
+    return vxd_open() && DeviceIoControl(vxd_dev, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL) &&
+           info.disp_state == NV50_DISPS_UP;
+}
+
 static BOOL scan_status(struct nv50_scanout_status_out *st)
 {
     DWORD got;
@@ -992,6 +1003,15 @@ static void test_palette(LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE prim)
     hr = IDirectDrawSurface_SetPalette(prim, pal);
     check(SUCCEEDED(hr), "palette: attached to the primary", hr);
     Sleep(50);
+    if (native_display()) {
+        /* the colours go to the display engine's LUT in VRAM (PALETTE_SET);
+         * the DAC ports and the VGA mirror do not show them: judged by
+         * capture instead (STATUS.md 2026-11-08) */
+        hr = IDirectDrawPalette_SetEntries(pal, 0, 100, 64, pe);
+        check(SUCCEEDED(hr), "palette: SetEntries on the native display (colours by capture, not the DAC)", hr);
+        IDirectDrawPalette_Release(pal);
+        return;
+    }
     for (i = 0; i < 256; i++) {
         BYTE r, g, b;
         DWORD m = reg_peek(0x619800 + i * 4);
@@ -1063,7 +1083,7 @@ static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
     DDSCAPS caps;
     DDBLTFX fx;
     HRESULT hr;
-    DWORD i, t0, ms, bad = 0, in_vb = 0, mn = 0xFFFFFFFF, mx = 0, line;
+    DWORD i, t0, ms, bad = 0, in_vb = 0, mn = 0xFFFFFFFF, mx = 0, line, n_samples = 0;
     char what[200];
 
     ZeroMemory(&sd, sizeof sd);
@@ -1115,7 +1135,11 @@ static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
     wsprintfA(what, "flip %lu bpp: 60 x WaitForVerticalBlank(BLOCKBEGIN) in %lu ms", bpp, ms);
     check(ms >= 900 && ms <= 1200, what, 0);
 
-    for (i = 0; i < 2000; i++) {
+    /* over 100 ms (6 frames), not a fixed count: on the native 1080p
+     * timing the blank is 45 of 1125 lines (0.67 ms) and 2000 fast calls
+     * fit between two blanks (2026-11-08) */
+    t0 = GetTickCount();
+    for (i = 0; GetTickCount() - t0 < 100 && i < 1000000; i++) {
         hr = IDirectDraw_GetScanLine(dd, &line);
         if (hr == DDERR_VERTICALBLANKINPROGRESS) in_vb++;
         else if (SUCCEEDED(hr)) {
@@ -1123,12 +1147,13 @@ static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
             if (line > mx) mx = line;
         }
     }
+    n_samples = i;
     ZeroMemory(&sd, sizeof sd);
     sd.dwSize = sizeof sd;
     IDirectDraw_GetDisplayMode(dd, &sd);
-    wsprintfA(what, "flip %lu bpp: GetScanLine 0..%lu seen %lu..%lu, %lu of 2000 in vertical blank", bpp,
-              sd.dwHeight - 1, mn, mx, in_vb);
-    check(mx < sd.dwHeight && in_vb > 0 && in_vb < 2000, what, 0);
+    wsprintfA(what, "flip %lu bpp: GetScanLine 0..%lu seen %lu..%lu, %lu of %lu (100 ms) in vertical blank", bpp,
+              sd.dwHeight - 1, mn, mx, in_vb, n_samples);
+    check(mx < sd.dwHeight && in_vb > 0 && in_vb < n_samples, what, 0);
 out:
     if (back) IDirectDrawSurface_Release(back);
     IDirectDrawSurface_Release(front);
