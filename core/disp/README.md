@@ -108,24 +108,35 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   LUT: desktop coordinates in every mode and depth.
 - `native.c` (M7): the api.h display calls when the native path is in
   use, reached from `core/mode_vbe.c` (which keeps the VBE-era
-  implementations for the other case). State in `c->native` (`struct
+  implementations for the other case), under the display policy since
+  API 9 (docs/display-policy.md). State in `c->native` (`struct
   nv50_native`), which outlives the engine across a release. The probe
-  (the first MODE_LIST): the ROM from PROM into a 64 KiB `os_malloc`
-  buffer, the DCB, the EDID of each output on head 0 over its I2C port
-  (3 tries; not on a port the TMDS sink answers on, a DVI-I connector's
-  two entries share the DDC lines) and the load detect on each DAC no
-  head drives (M5); the first TMDS entry with an EDID is the TMDS output
-  (its preferred timing its timing, none gives the first TMDS entry with
-  CEA 1080p60), the DAC output is the ANALOG entry whose load detect saw
-  a monitor, else one with an EDID, else the first; only reads, the I2C
-  bit-bang and the ~10 ms load test on an idle DAC, the VBIOS's picture
-  stays. A failure is kept (state FAILED) and NV50_COREF_NATIVE_DISP
-  stays clear. MODE_SET's `outputs` (API 7) picks TMDS, DAC or both
-  (clone): the timing is the TMDS sink's whenever it takes part, the DAC
-  alone takes its monitor's EDID timing, else the desktop mode's own DMT
-  raster; AUTO is TMDS when its sink gave an EDID, else the DAC when its
-  monitor was seen, else TMDS with the fixed timing. GET_INFO reports the
-  outputs offered, the ones up, the DAC's DCB index and the load detect.
+  (the first MODE_LIST or DISP_PORTS): the ROM from PROM into a 64 KiB
+  `os_malloc` buffer, the DCB's two connectors as port 1 and port 2
+  (an ANALOG and a TMDS entry each, both heads), one EDID read per port
+  (3 tries; the entries share the DDC lines) parsed into its
+  capabilities (`edid.c` `nv50_edid_caps_parse`: input type, range
+  limits, the listed modes), and the load detect on the port's DAC when
+  no head drives it; the screen is digital or analog by the EDID's input
+  byte, analog by the load detect without one, else none. Only reads,
+  the I2C bit-bang and the ~10 ms load test on an idle DAC, the VBIOS's
+  picture stays. A failure is kept (state FAILED) and
+  NV50_COREF_NATIVE_DISP stays clear. The policy's decisions are pure
+  functions (`nv50_native_primary`, `_port_timing`, `_port_rates`,
+  `_pick_hz`, tested): the primary is the only screen or the port
+  mode_set_in.primary names (none found: port 1 blind, both signals at
+  the no-EDID cap); a digital screen runs at its preferred timing (one
+  TMDS link) with the desktop scaled in by its port's scaling, an analog
+  one at the desktop mode's DMT timing (GTF when it declares GTF) at the
+  refresh asked, inside its limits and the DAC's 400 MHz; MODE_LIST says
+  per mode whether the primary takes it and at which rates, MODE_SET
+  refuses a mode it cannot take (NV50_ERR_RANGE, nothing touched). The
+  secondary (the setting on, a second screen) is head 1 with its own
+  timing, set with head 0 in one UPDATE (`mode.c` `nv50_disp_set_heads`),
+  off when nothing fits; flips, the LUT and the cursor go to both heads,
+  SCANOUT_STATUS follows head 0, head 1 is turned off before a release.
+  DISP_PORTS reports the ports, DISP_IDENTIFY points each head at a
+  picture of its port's number.
   The mode table is fixed: 640x480, 800x600, 1024x768, 1280x1024,
   1600x1200, 1920x1080, 1920x1200 at 8/16/32 bpp (21 modes, id = index),
   pitch = width * bytes rounded up to 256 (the core surface's STORAGE
@@ -182,8 +193,9 @@ Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,
 PUT/GET, the error record, the method mirror). Not ported: DP, LVDS, TV,
 HDMI infoframes (the sink is driven as DVI), the base/overlay channels, the overscan compensation of nouveau's view math (an HDMI
-connector property), scaler taps other than nouveau's TAPS_1, a clone
-on two heads (one head drives both ORs here, M5).
+connector property), scaler taps other than nouveau's TAPS_1. Two
+heads: a head may drive several ORs (the blind port's DAC and SOR, M5),
+and the secondary screen runs on head 1 (the display policy).
 
 In nv50core.vxd (`vxd/ioctl.c`, `vxd/main.c`): MODE_LIST/MODE_SET bring
 the core up first (ensure_ready) and log every step to COM1; a 20 ms
@@ -193,10 +205,12 @@ the ISR records outside a mode set (a flip's UPDATE, a lost interrupt's
 recovery) is run and the ISR's error records are reported; a release
 that finishes the engine stops it. nv50.drv's side: `drv16/modes.c`
 (`native_init`, `native_set`, `native_release`; SYSTEM.INI `[display]`
-`NativeDisplay`, `DisplayRelease`; scaling and outputs (M5: 0 auto, 1
-TMDS, 2 DAC, 3 clone) from the driver's settings since
-docs/drivertab-plan.md T2, with SYSTEM.INI `ScalingMode`/`Outputs` as
-overrides when present).
+`NativeDisplay`, `DisplayRelease`; the display policy (primary,
+secondary, scale1, scale2) from the driver's settings, the refresh from
+DISPLAYINFO; `ValidateMode` and `FallbackMode` keep to what the primary
+takes, 640x480 at 60 Hz when it cannot take the stored mode). The VxD
+writes the primary's refresh rates into the display class key's MODES
+values for Display Properties (`vxd/registry.c` `vxd_modes_refresh`).
 
 Tests: `core/tests/test_cursor.c` (`make test`): the conversion (mono and
 colour shapes, the 64x64 layout, every verdict), the cursor channel's

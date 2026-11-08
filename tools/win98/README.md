@@ -7,10 +7,11 @@
 - `nvinfo.c` — opens `\\.\NV50CORE`, calls GET_INFO and prints it; the first
   thing to run after the VxD loads (phase 2).
 - `nvset/` — the driver's settings through nv50core.vxd (SETTINGS_GET/SET,
-  api.h API 8; docs/drivertab-plan.md T0), what the driver tab's Apply
+  api.h API 9; docs/drivertab-plan.md T0), what the driver tab's Apply
   will do: `nvset` prints them, `nvset vsync app|on|off`, `nvset fps 1..4`
-  (refresh / N), `nvset scale none|centre|full|aspect`, `nvset fan
-  auto|vbios|fixed N`, `nvset output auto|tmds|dac|clone`, `nvset reset`;
+  (refresh / N), `nvset primary 1|2`, `nvset secondary on|off`, `nvset
+  scale1|scale2 centre|full|aspect` (docs/display-policy.md), `nvset fan
+  auto|vbios|fixed N`, `nvset reset`;
   several pairs in one call. Prints what the VxD stored (it clamps) to the
   console and port 0xE9. Only vsync and fps are applied today (the HAL,
   T3); the others are stored for T2/T4/T6, and nothing survives a reboot

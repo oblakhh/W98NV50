@@ -14,6 +14,14 @@
  * blank then counted done a frame early, and Donuts, which flips at any
  * line, drew 63 frames a second at 60 Hz, dropping some.
  *
+ * Two screens (the display policy, API 9): with the second screen on,
+ * the VxD writes each start to both display heads in one UPDATE
+ * (SCANOUT_BASE); SCANOUT_STATUS and with it every take point, vsync,
+ * GetScanLine and the frame limit here follow head 0, the primary screen.
+ * Such an UPDATE completes after the later of the two heads' vertical
+ * blanks (docs/hw/STATUS.md 2026-11-08, the display policy): nothing here
+ * waits on it, the secondary shows each start at its own next blank.
+ *
  * Flip chains live in the VBE window (surface.c): the front buffer at
  * offset 0, where GDI's screen is, the back buffers after it. No
  * FlipToGDISurface callback: with it the runtime skips Flip for the first

@@ -357,6 +357,12 @@ stabilisation and compatibility, then OpenGL (section 6).
     `disp_outputs` says which the DCB offers and `disp_dac_load` whether
     the load detect saw a monitor, so the tab can grey out what is not
     there); later candidates: fan curve, refresh rate, gamma.
+    *2026-11-08 (night):* the outputs are replaced by the display policy
+    (docs/display-policy.md, API 9: ports and screens, the primary's
+    limits, the second screen on head 1, per-port scaling, Identify
+    ports); on the card from Linux, not yet in the VM. Open: the MODES
+    refresh-list format for Display Properties and flip pacing with the
+    second screen on (both to check in the VM).
     *2026-11-08:* T2 and T5 of docs/drivertab-plan.md written, not yet
     run in the VM: the settings in `HKLM\Software\nvlegacy\nv50` (the
     VxD reads and writes them), nv50.drv's `NV50_ESC_SETTINGS`, and

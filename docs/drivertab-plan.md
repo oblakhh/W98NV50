@@ -679,6 +679,16 @@ tab shows the desktop where expected (capture card, the owner's
 monitor, both) and the choice survives a reboot. *Needs:* M5 done, the
 VM, the owner's monitor.
 
+*Status 2026-11-08: replaced by the display policy* (docs/display-policy.md,
+API 9): the Display group has the primary screen (port 1 / port 2 with
+the screens' EDID names and signal types), the second screen (same
+picture / off, with a note when it stays off), the scaling of each port
+(digital screens only) and "Identify ports" (DISP_IDENTIFY, 3 s).
+Settings `primary`, `secondary`, `scale1`, `scale2` (the registry
+values of the same names; API 8's `scale` and `output` are no longer
+read); SYSTEM.INI's `ScalingMode`/`Outputs` overrides are gone. Written
+on Linux, not yet run in the VM.
+
 **T7 — Gamma (optional, owner's decision; Linux then VM).** Core: the
 LUT at every depth on the native path (`lut_ensure` always; the table =
 the gamma ramp, or the palette through the ramp at 8 bpp; `nv50_disp_

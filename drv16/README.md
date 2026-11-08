@@ -67,15 +67,16 @@ safe-mode escape when the desktop stays dark), `DisplayRelease=1..3`
 (full, leave, fini; default 2, leave). Every step logs to debugcon; the
 VxD's side to COM1.
 
-The settings (docs/drivertab-plan.md T2): scaling and outputs come from
-nv50core.vxd (`SETTINGS_GET`, `settings_get` in `init.c`, at DriverInit
-and before every native set; the VxD keeps them in
-`HKLM\Software\nvlegacy\nv50`, the tab and nvset change them). An
-output the card does not offer (GET_INFO `disp_outputs`) becomes auto
-rather than a refused set. SYSTEM.INI `ScalingMode=0..3` (none, centre,
-full, aspect) and `Outputs=0..3` (auto, TMDS, DAC, both) still work but
-only as overrides: when present they win over the settings, and the
-escape reports it. The private escape `NV50_ESC_SETTINGS` (0x4E3A, no
+The settings (docs/drivertab-plan.md T2; the display policy since API 9,
+docs/display-policy.md): the primary port, the second screen and each
+port's scaling come from nv50core.vxd (`SETTINGS_GET`, `settings_get` in
+`init.c`, at DriverInit and before every native set; the VxD keeps them
+in `HKLM\Software\nvlegacy\nv50`, the tab and nvset change them), the
+refresh from DISPLAYINFO. `ValidateMode` and `IsModeOK` keep to what the
+primary screen takes (MODE_LIST's verdicts, `native_verdicts`), and
+`FallbackMode` starts in 640x480 at 60 Hz when it cannot take the stored
+mode. SYSTEM.INI's `ScalingMode` and `Outputs` overrides are gone
+(API 9). The private escape `NV50_ESC_SETTINGS` (0x4E3A, no
 data; `nv50drv.h`) makes nv50.drv read the settings again and, when the
 scaling or the outputs differ from the mode up, set the same mode again
 with them (`native_settings` in `modes.c`: the full set SetDisplayMode

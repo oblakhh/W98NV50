@@ -1239,6 +1239,93 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08 (night), **the display policy on the card (API 9;
+  docs/display-policy.md; `nv50tool disp-probe --save`, `disp-ports`,
+  `native-set --primary/--secondary/--refresh/--identify`, `disp-set
+  --out2/--mode2/--flip-test`; the capture card on port 1, the owner's
+  EIZO EV2436W through the DVI-I-to-VGA adapter on port 2; VM off, card
+  on vfio-pci; logs and captures in the session scratchpad, summarised
+  here)**:
+  - **The EV2436W's EDID** (read with `disp-probe --save`, committed as
+    ref/dumps/2026-11-08-ev2436w-edid.bin; the MS2130's, never committed
+    before, as ref/dumps/2026-11-08-ms2130-edid.bin): EDID 1.3, input
+    analog (byte 20 = 0x68), feature byte 0xea (no default GTF), range
+    limits 55-76 Hz / 31-81 kHz with a maximum pixel clock byte of 0xc8
+    (2000 MHz: meaningless; the card's 400 MHz DAC limit applies),
+    established 640x480@60/72/75, 800x600@56/60/72/75, 1024x768@60/70/75,
+    1280x1024@75, standard 1600x1200, 1280x1024, 1280x960, 1680x1050,
+    1280x720 at 60, preferred DTD = DMT 1920x1200@60 (193.25 MHz) exactly.
+    The MS2130 lists two 2560x1440 DTDs (241.7, 256.25 MHz) in its CEA
+    block and standard timings "01 00" (unused, not "01 01").
+  - **Ports**: DCB connector 0 = port 1 (dcb 0 ANALOG DAC1, dcb 1 TMDS
+    SOR0, I2C 0), connector 1 = port 2 (dcb 2 ANALOG DAC2, dcb 3 TMDS
+    SOR1, I2C 1), every entry for both heads. The probe found port 1
+    digital "HJW HD TO USB" (DAC1 load: none), port 2 analog "ENC
+    EV2436W" (DAC2 load: seen).
+  - **The primary's limits**: with the EIZO primary the mode list offers
+    640x480 60/72/75, 800x600 56/60/72/75, 1024x768 60/70/75, 1280x1024
+    60/75, 1600x1200, 1920x1080 and 1920x1200 at 60 (DMT only: GTF
+    would have added 640x480@65/70 and others, which the EIZO does not
+    declare); 1024x768 at 85 asked -> 75 set (head 0 1312x800 78.75 MHz,
+    DAC2 polarity ++), 1280x1024 "optimal" -> 75 (1688x1066, 135 MHz), 3
+    supervisor stages, 0 errors each. With the capture card primary every
+    size is offered at 60 only and set at its 1080p, the picture centred
+    by default (capture: 1024x768 1:1 at columns 448-1471).
+  - **Clone on two heads** (`disp-set --out 1 --out2 2 --src 1024x768`):
+    head 0 SOR0 at 1080p60, head 1 DAC2 at the EIZO's 1920x1200
+    (2592x1245, 193.25 MHz, sync -+, picture 1600x1200 aspect), one
+    UPDATE, 3 stages (SUPERVISOR 0x7e0/0x7f0: both heads), dcb 2's OnInt2
+    script for head 1, 0 errors; the capture card shows head 0 unchanged.
+    Compared with nouveau driving DAC2 from head 1
+    (ref/dumps/2026-11-08-nouveau-dac-clone.txt): VPLL1 0x614900-908,
+    0x614a00, 0x615280, the DAC2 block 0x61b000-0c, 0x610b68/6c and head
+    1's raster/clock mirror (0x611010-0x611040) identical; differences in
+    head 1's surface, viewport and cursor words (another source size; our
+    cursor on), in 0x611000/04 (00401004 ours, 0 nouveau's), 0x611154/
+    60/6c (0 ours, 1 nouveau's) and 0x6111c8/cc, and 0x61b010 (30000601 ours, 00000601 nouveau's; bits 28-29,
+    unexplained) and 0x61b064 (a counter). Both cursor channels come up
+    as nouveau's chid 7 + head says: 0x610270 and 0x610280 read 00010005,
+    the user pages at BAR0 0x647000 and 0x648000, FREE 4.
+  - Through the API: primary port 2 (EIZO, 1024x768@75 on head 0, DAC2)
+    with the capture card as secondary on head 1 (SOR0 SOR_SET_CONTROL
+    0x102, 1080p, aspect): capture shows the 1440x1080 pillarbox; 8 bpp
+    with the LUT on both heads (full scaling, the grey ramp right on
+    capture). Release (fini): head 1 is turned off first (OffInt1/OffInt2
+    scripts of dcb 1 on head 1, SOR0 detached), then the cursors and the
+    engine, 0 errors.
+  - **One UPDATE with both heads' HEAD_SET_OFFSET completes after the
+    later of the two heads' vertical blanks** (`--flip-test`, notifier
+    UPDATEs): head 1 at 75 Hz (1312x800) against head 0 at 60: pushed at
+    lines 944/241, done 9.3 ms later at head 1's blank start (798) with
+    head 0 long past its own (1121); pushed at 803/715, done at head 0's
+    1119 with head 1 past its blank. Head 0 alone: done at its line
+    1119-1121 (the take_line the HAL uses). Whether head 0 latches at its
+    own blank while the UPDATE waits for head 1 is not visible in any
+    register found: the OFFSET method mirrors (0x610a84/88 + h * 0x540)
+    change 30 us after the push, before any blank. To check in the VM:
+    flip pacing with the second screen on.
+  - **The display engine wedges from the state a FULL release leaves on
+    Linux**: the first `native-set` of the day found 0x6194e8 = 0x803,
+    INTR_1 bit 8, the core channel active (0x0d07001b) and head 0 at
+    800x525; the handover ran, our core channel came up busy
+    (0x8d0f001b) and the mode set's UPDATE never raised a supervisor
+    (timeout, released FULL, which set 0x6194e8 bit 0 again and the
+    hardware raised INTR_1 bit 8 again: the same state). One `nv50tool
+    disp-init` (handover with the channel already inactive, 0x49070008)
+    left the engine idle (0x610200 49000008, 0x6194e8 0) and every set
+    after it worked. A Linux-side hazard only (in the VM the VBIOS answers
+    the handover); recover with `disp-init`, not `post --force`.
+  - Centred with a desktop larger than the screen (1920x1200 on the
+    capture card's 1080p) took nouveau's CENTER path, each side clamped
+    on its own: 1920x1080, squashed. Now the proportions are kept in that
+    case: the capture shows the picture at columns 96-1823 (1728x1080).
+  - **DISP_IDENTIFY**: each head shows its port's number (the capture
+    card "1" whether it is head 0 or head 1). White on dark blue
+    (0x000060) made the MS2130 deliver the whole frame in false colours
+    (border 0x010101 as 80/00/80, the digit as 80/ff/80, the blue as
+    78/00/c2) for as long as it was shown; white on 0x303030 is right
+    (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
+    frame is right too.
 - 2026-11-08, **APS water blocks: cause confirmed on the card**. With
   texture register blocks aligned to 4 (ra.c, as Mesa; water at $r4 $r12
   $r8 $r16 $r20) 3DMark2001 APS shows 0 blocks of >= 2 quads in 110 1:1

@@ -262,6 +262,17 @@ what the DAC-to-VGA path carries (choose DMT by a pixel-clock cap?);
 clone with two heads (only if the monitor rejects the shared timing); the
 driver tab's output choice (OPENPOINTS.md).
 
+*Superseded 2026-11-08 by the display policy (docs/display-policy.md,
+API 9; STATUS.md "the display policy on the card"):* the outputs
+(AUTO/TMDS/DAC/CLONE on one head) are gone. Ports and screens instead:
+the primary screen on head 0 at its own timing (digital: the preferred,
+scaled into; analog: the desktop mode's DMT timing inside the EDID's
+limits), the secondary on head 1 with its own timing, both scanning the
+same framebuffer (`nv50_disp_set_heads`). The one-head clone of M5
+remains only for a port with no screen recognised ("blind": both of
+port 1's signals at the no-EDID cap). Verified on the card from Linux;
+the VM run is next.
+
 **M6 — Scaling (Linux).** Viewport in/out and the none/centre/full/
 aspect math (`N/dispnv50/head.c:127-206`, `head507d_view` 401-430);
 output timing from the EDID's preferred mode, a fixed CEA 1920x1080 when

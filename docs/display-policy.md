@@ -74,3 +74,47 @@ Analog screens never scale (they get the mode's timing).
    own timing and scaler from the same framebuffer; flips update both
    heads; vsync, GetScanLine and the frame limit follow the primary.
 4. The tab's Display group as above, with "Identify ports".
+
+## Status (2026-11-08, API 9)
+
+All four steps are in (commits `disp: policy:` and `tab:`), checked on the
+card from Linux at register level and on the capture card
+(docs/hw/STATUS.md "the display policy on the card"); not yet run in the
+VM. Where the code had to decide something the text above leaves open:
+
+1. **Limits** (core/disp/edid.c `nv50_edid_caps_parse`,
+   `nv50_edid_check`). A range descriptor's integers are inside within
+   half a unit below the minimum and a fifth of one above the maximum
+   (59.94 Hz against "60"; DMT 1600x1200@65's 81.25 kHz is not inside
+   "81"). An analog screen with range limits also takes the detailed
+   timings it lists; without range limits only listed modes. Its timing
+   for a desktop mode is VESA DMT (normal blanking) at the refresh asked,
+   GTF only for a screen that declares GTF (the EV2436W does not). The
+   no-EDID cap allows rates at or below 60 Hz (800x600 at 56 Hz too). A
+   digital screen gets its preferred timing when one TMDS link carries it
+   (165 MHz; dual link is untested), else its largest listed DTD that
+   does. The DAC's 400 MHz is the analog ceiling whatever the EDID says
+   (the EV2436W states 2000 MHz).
+2. **Screens**: one EDID read per port (the connector's two DCB entries
+   share the DDC lines); the signal type from the EDID's input byte;
+   without an EDID an analog screen when the DAC load detect sees one.
+   No screen at all: port 1 is driven blind, both signals at the no-EDID
+   cap. Detection happens at boot (the first MODE_LIST); a screen plugged
+   in later counts from the next start. The primary rule and the
+   fallback as above; a primary chosen in the tab that cannot take the
+   desktop mode applies at the next start (then 640x480 at 60 Hz if it
+   must) instead of being refused. `ValidateMode` keeps out what the
+   primary cannot take; the refresh lists Display Properties offers are
+   written by the VxD into the display class key's `MODES\bpp\w,h`
+   default values ("60,72,75"), the Win9x DDK's format as remembered:
+   **to verify in the VM** (the driver clamps the rate to what the
+   screen takes whatever the list says).
+3. **Clone**: head 1 drives the secondary with its own timing, scaler, OR
+   and cursor channel (chid 8); both heads in one UPDATE. Such an UPDATE
+   completes after the later of the two heads' vertical blanks (measured);
+   flips with the second screen on may be paced by it: **to check in the
+   VM**. Head 1 is turned off before the engine goes to the VBIOS (DOS
+   box, shutdown) and comes back with the next mode set.
+4. **The tab**: "Identify ports" points each head at its own picture of
+   its port's number (white on dark grey) for 3 s; a flip or a mode set
+   ends it early.
