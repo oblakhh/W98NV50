@@ -33,7 +33,7 @@ int sh_compile_tokens_opts(const u32 *tokens, u32 count, const struct sh_parse_o
     memset(out, 0, sizeof *out);
     r = sh_parse_tokens(tokens, count, opts, &m, diag);
     if (r) return r;
-    r = sh_nv50_compile(&m, out, diag);
+    r = sh_nv50_compile_dbg(&m, opts ? opts->debug : 0, out, diag);
     ir_module_fini(&m);
     return r;
 }

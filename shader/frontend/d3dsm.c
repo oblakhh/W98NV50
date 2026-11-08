@@ -178,6 +178,10 @@ struct fe {
     /* co-issue: registers of the second instruction read from copies */
     u32 novr;
     struct { u32 type, num; s32 temp; } ovr[4];
+    /* sh_parse_opts.debug output selector: the snapshot it shows (-1 none
+     * yet) and the instruction the "before the last" snapshot precedes */
+    s32 dbg_snap;
+    u32 dbg_last;
 };
 
 #define ERR(code, ...) sh_diag_set(f->diag, (code), f->at, __VA_ARGS__)
@@ -1376,6 +1380,57 @@ static int epilogue_clip(struct fe *f)
     return f->oom ? oom_err(f) : SH_OK;
 }
 
+/* sh_parse_opts.debug output selector (ps 1.x): the mode, 0 = off */
+static u32 dbg_mode(const struct fe *f)
+{
+    u32 mode = f->o->debug & SH_DEBUG_OUT_MASK;
+    return f->stage == SH_STAGE_PIXEL && mode <= SH_DEBUG_OUT_C0 ? mode : 0;
+}
+
+/* the value a mode shows, copied where the mode takes it (once) */
+static void dbg_snapshot(struct fe *f, s32 reg, u32 mask)
+{
+    if (f->dbg_snap >= 0) return;
+    f->dbg_snap = tmp(f);
+    op1(f, IR_OP_MOV, D(IR_FILE_TEMP, f->dbg_snap, mask), S(IR_FILE_TEMP, reg));
+}
+
+/* A bisecting aid (shader.h SH_DEBUG_OUT_*): the colour output becomes an
+ * intermediate (r, g, b, 1). The shader's own r0 is still computed and
+ * added times 0 (+0 under the HAL's MUL_ZERO_WINS, also for inf / NaN), so
+ * the program keeps every fetch and its instruction order up to there:
+ * a value read too early is shown as it was used, not as it ended. */
+static void epilogue_debug(struct fe *f, s32 o, u32 mode)
+{
+    static const u8 end_reg[9] = { 0, 1, 2, 3, 0, 0, 0, 4, 0 };
+    s32 d = tmp(f);
+    switch (mode) {
+    case SH_DEBUG_OUT_R1: case SH_DEBUG_OUT_R2: case SH_DEBUG_OUT_R3: case SH_DEBUG_OUT_R4:
+        op1(f, IR_OP_MOV, D(IR_FILE_TEMP, d, IR_MASK_XYZW & ~IR_MASK_W), S(IR_FILE_TEMP, end_reg[mode]));
+        break;
+    case SH_DEBUG_OUT_R1_PHASE:         /* no phase marker: the end */
+        dbg_snapshot(f, 1, IR_MASK_X | IR_MASK_Y);
+        op1(f, IR_OP_MOV, D(IR_FILE_TEMP, d, IR_MASK_X | IR_MASK_Y), S(IR_FILE_TEMP, f->dbg_snap));
+        op1(f, IR_OP_MOV, D(IR_FILE_TEMP, d, IR_MASK_Z), ir_src_imm(0, 0, 0, 0));
+        break;
+    case SH_DEBUG_OUT_R0_PHASE:
+        dbg_snapshot(f, 0, IR_MASK_X | IR_MASK_Y);
+        op3(f, IR_OP_MAD, D(IR_FILE_TEMP, d, IR_MASK_X | IR_MASK_Y), S(IR_FILE_TEMP, f->dbg_snap),
+            ir_src_imm(0.5f, 0.5f, 0.5f, 0.5f), ir_src_imm(0.5f, 0.5f, 0.5f, 0.5f));
+        op1(f, IR_OP_MOV, D(IR_FILE_TEMP, d, IR_MASK_Z), ir_src_imm(0.5f, 0.5f, 0.5f, 0.5f));
+        break;
+    case SH_DEBUG_OUT_R0_BEFORE_LAST:   /* a shader without code: r0 as it ends */
+        dbg_snapshot(f, 0, IR_MASK_X | IR_MASK_Y | IR_MASK_Z);
+        op1(f, IR_OP_MOV, D(IR_FILE_TEMP, d, IR_MASK_X | IR_MASK_Y | IR_MASK_Z), S(IR_FILE_TEMP, f->dbg_snap));
+        break;
+    default:                            /* SH_DEBUG_OUT_C0 */
+        op1(f, IR_OP_MOV, D(IR_FILE_TEMP, d, IR_MASK_X | IR_MASK_Y | IR_MASK_Z), S(IR_FILE_CONST, 0));
+        break;
+    }
+    op1(f, IR_OP_MOV, D(IR_FILE_TEMP, d, IR_MASK_W), ir_src_imm(1, 1, 1, 1));
+    op3(f, IR_OP_MAD, D(IR_FILE_OUTPUT, o, IR_MASK_XYZW), S(IR_FILE_TEMP, 0), ir_src_imm(0, 0, 0, 0), S(IR_FILE_TEMP, d));
+}
+
 static int oom_err(struct fe *f)
 {
     if (f->oom == 2) return ERR(SH_ERR_LIMIT, "too many temporaries or I/O slots");
@@ -1390,6 +1445,13 @@ static int translate(struct fe *f)
     struct sh_ir_module *m = f->m;
 
     f->phase2 = !f->has_phase;
+    f->dbg_snap = -1;
+    f->dbg_last = ~0u;
+    if (dbg_mode(f) == SH_DEBUG_OUT_R0_BEFORE_LAST)
+        for (i = 0; i < f->ndi; i++)    /* the last instruction (a co-issued pair: its first half) */
+            if (f->di[i].info->kind != K_NOP && f->di[i].info->kind != K_DEF && f->di[i].info->kind != K_DCL &&
+                f->di[i].info->kind != K_PHASE && !(f->di[i].tok & SM_SI_COISSUE))
+                f->dbg_last = i;
     for (i = 0; i < f->ndi; i++) {
         const struct dinst *d = &f->di[i];
         const struct dinst *next = i + 1 < f->ndi ? &f->di[i + 1] : NULL;
@@ -1397,6 +1459,7 @@ static int translate(struct fe *f)
         f->at = d->at;
         f->novr = 0;
 
+        if (i == f->dbg_last) dbg_snapshot(f, 0, IR_MASK_X | IR_MASK_Y | IR_MASK_Z);
         if (d->tok & SM_SI_COISSUE) {
             /* handled together with the previous instruction */
             return ERR(SH_ERR_RULE, "token %u: co-issued instruction without a partner before it", d->at);
@@ -1416,6 +1479,8 @@ static int translate(struct fe *f)
             if (f->mat_rows) return ERR(SH_ERR_RULE, "token %u: phase inside a texm sequence", f->at);
             f->phase2 = 1;
             f->arith_seen = 0;
+            if (dbg_mode(f) == SH_DEBUG_OUT_R1_PHASE) dbg_snapshot(f, 1, IR_MASK_X | IR_MASK_Y);
+            if (dbg_mode(f) == SH_DEBUG_OUT_R0_PHASE) dbg_snapshot(f, 0, IR_MASK_X | IR_MASK_Y);
             r = SH_OK;
             break;
         case K_TEX:
@@ -1457,7 +1522,8 @@ static int translate(struct fe *f)
             if (r) return r;
         }
         o = slot_out(f, IR_SEM_COLOR, 0, IR_D3D_OC, 0);
-        op1(f, IR_OP_MOV, D(IR_FILE_OUTPUT, o, IR_MASK_XYZW), S(IR_FILE_TEMP, 0));
+        if (dbg_mode(f)) epilogue_debug(f, o, dbg_mode(f));
+        else op1(f, IR_OP_MOV, D(IR_FILE_OUTPUT, o, IR_MASK_XYZW), S(IR_FILE_TEMP, 0));
     } else if (!f->opos_written) {
         return ERR(SH_ERR_RULE, "vertex shader does not write oPos");
     } else if (f->pos_tmp >= 0) {

@@ -85,7 +85,41 @@ struct sh_parse_opts {
      */
     u32   ps_fog;
     u32   vs_clip_mask;
+    /*
+     * debug: bisecting aids (SH_DEBUG_*), 0 in normal use; part of the
+     * cache key like the rest. The HAL sets it from the PsDebug registry
+     * value for ps 1.4 programs only (hal32/README.md "PsDebug").
+     */
+    u32   debug;
 };
+
+/*
+ * sh_parse_opts.debug. Bits 0-3 (ps 1.x only) replace the colour output
+ * by an intermediate, as (r, g, b, 1); the shader's own result stays in
+ * the program (added times 0, so every fetch and the instruction order up
+ * to its last instruction are those of the real program):
+ *   1 r1 at the end            2 r2 at the end          3 r3 at the end
+ *   4 r1.xy at the phase marker (0 in b)
+ *   5 r0.xy at the phase marker, as 0.5 + 0.5 x (0.5 in b)
+ *   6 r0 before the shader's last instruction
+ *   7 r4 at the end            8 c0
+ * ("at the phase marker" is at the end when there is none.)
+ * Bits 4-6 change what the NV50 backend emits, for every program compiled
+ * with them.
+ */
+#define SH_DEBUG_OUT_MASK       0x0000000fu
+#define SH_DEBUG_OUT_R1         1u
+#define SH_DEBUG_OUT_R2         2u
+#define SH_DEBUG_OUT_R3         3u
+#define SH_DEBUG_OUT_R1_PHASE   4u
+#define SH_DEBUG_OUT_R0_PHASE   5u
+#define SH_DEBUG_OUT_R0_BEFORE_LAST 6u
+#define SH_DEBUG_OUT_R4         7u
+#define SH_DEBUG_OUT_C0         8u
+#define SH_DEBUG_TEX_UNALIGNED  0x00000010u  /* texture register blocks at any base register, as before 2026-11-08 */
+#define SH_DEBUG_TEX_WAIT       0x00000020u  /* wait for each texture fetch right after it (mov b32 # $rfirst) */
+#define SH_DEBUG_TEX_LOD0       0x00000040u  /* every implicit-LOD fetch as texlod with LOD 0 (no derivatives) */
+#define SH_DEBUG_COMPILER_MASK  0x0000007fu  /* the bits the compiler reads; the HAL owns the rest */
 
 enum sh_ps_fog {              /* same numbering as keys.h enum ffps_fog */
     SH_PS_FOG_NONE = 0,
@@ -208,8 +242,10 @@ int sh_compile_tokens_opts(const u32 *tokens, u32 count, const struct sh_parse_o
                            struct sh_program *out, struct sh_diag *diag);
 
 /* The NV50 backend on its own: validated IR module -> program. The module
- * is not modified. Used by sh_compile_* and the fixed-function generators. */
+ * is not modified. Used by sh_compile_* and the fixed-function generators.
+ * The _dbg form takes the backend's SH_DEBUG_TEX_* bits (others ignored). */
 int sh_nv50_compile(const struct sh_ir_module *m, struct sh_program *out, struct sh_diag *diag);
+int sh_nv50_compile_dbg(const struct sh_ir_module *m, u32 debug, struct sh_program *out, struct sh_diag *diag);
 
 /*
  * Linkage of a vertex and a fragment program (Mesa nv50_fp_linkage_validate,

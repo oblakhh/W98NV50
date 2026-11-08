@@ -306,9 +306,19 @@ out wrong now and then (docs/hw/STATUS.md 2026-11-08). So:
   - ra.c places every texture block (width 4) on a multiple of 4: one
     aligned group per fetch, never shared by two fetches in flight;
   - the simulator rejects a fetch whose block does not start on a
-    multiple of 4.
-The group reading is inferred, not measured; a comparison in the VM or a
+    multiple of 4;
+  - `SH_DEBUG_TEX_UNALIGNED` (shader.h) restores the old placement, for
+    the comparison in the VM (hal32/README.md "PsDebug").
+The group reading is inferred, not measured; the VM comparison or a
 loaded probe on the card settles it (docs/hw/questions.md).
+
+**Bisecting aids (`sh_parse_opts.debug`, shader.h `SH_DEBUG_*`).** The
+front end can replace a ps 1.x colour output by an intermediate while
+keeping the shader's own result in the program (times 0), so every fetch
+and the order of its instructions stay; the backend can place blocks the
+old way, wait after every fetch, or turn every implicit-LOD fetch into
+`texlod` with LOD 0. `tests/test_aps.c` checks all of them on the APS
+water.
 ## 6. Validation
 
 - `make test` runs `test_nv50_fixtures` (all 160 non-error shader

@@ -617,6 +617,19 @@ static void lower_tex(struct lw *w, const struct ir_inst *in)
     argc = n;
     if (in->op == IR_OP_TXL) { co[argc++] = src(w, in, 0, 3); kind = NV50_TEXK_LOD; }
     else if (in->flags & IR_INSTF_TEX_BIAS) { co[argc++] = src(w, in, 0, 3); kind = NV50_TEXK_BIAS; }
+    else if (w->L->debug & SH_DEBUG_TEX_LOD0) {
+        /* bisecting aid: LOD 0 from a 0 of its own next to the fetch (a
+         * shared immediate would live across the program and move every
+         * block, i.e. change more than the LOD) */
+        s32 z = newv(w);
+        struct nv50_inst *mi = add(w, LOP_MOVI);
+        if (!mi) return;
+        mi->dst = z;
+        mi->imm = 0;
+        set_def(w, z);
+        co[argc++] = V(z);
+        kind = NV50_TEXK_LOD;
+    }
     g = nv50_group_new(w->L, 4, -1);
     if (w->L->oom) { fail(w, SH_ERR_NOMEM, "out of memory"); return; }
     if (g < 0) { fail(w, SH_ERR_LIMIT, "register block too wide"); return; }

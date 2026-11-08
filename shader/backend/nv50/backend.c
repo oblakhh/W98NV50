@@ -33,6 +33,11 @@ static void debug_lir(const struct nv50_lir *L)
 
 int sh_nv50_compile(const struct sh_ir_module *m, struct sh_program *out, struct sh_diag *diag)
 {
+    return sh_nv50_compile_dbg(m, 0, out, diag);
+}
+
+int sh_nv50_compile_dbg(const struct sh_ir_module *m, u32 debug, struct sh_program *out, struct sh_diag *diag)
+{
     struct nv50_io_layout lay;
     struct nv50_lir L;
     u32 gpr = 0, k;
@@ -46,6 +51,7 @@ int sh_nv50_compile(const struct sh_ir_module *m, struct sh_program *out, struct
     r = nv50_assign_io(m, &out->nv50, &lay, diag);
     if (r) goto fail;
     nv50_lir_init(&L, m->stage);
+    L.debug = debug & (SH_DEBUG_TEX_UNALIGNED | SH_DEBUG_TEX_WAIT | SH_DEBUG_TEX_LOD0);
     r = nv50_lower(m, &out->nv50, &lay, &L, diag);
     if (!r) {
         nv50_opt(&L);

@@ -126,6 +126,7 @@ struct nv50_lir {
     u32 ngroup, gcap;
     u32 stage;
     int oom;
+    u32 debug;      /* SH_DEBUG_TEX_* (shader.h): bisecting aids, 0 normally */
 };
 
 /* I/O layout computed before lowering (link.c) */

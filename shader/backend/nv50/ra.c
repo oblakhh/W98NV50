@@ -20,7 +20,8 @@
  * more) came out with a wrong colour now and then; on the G92 a read
  * waits for a fetch only through the group of its first register
  * (shader-gpu: an aligned block read at once was never stale, an
- * unaligned one was; docs/hw/STATUS.md 2026-11-08).
+ * unaligned one was; docs/hw/STATUS.md 2026-11-08). SH_DEBUG_TEX_UNALIGNED
+ * restores the old placement for the comparison in the VM.
  *
  * Positions: instruction i reads its sources at 2i and writes its result
  * at 2i + 1, so a result may reuse a register whose value dies in the same
@@ -111,7 +112,7 @@ int nv50_ra(struct nv50_lir *L, u32 *gpr_count, struct sh_diag *diag)
     for (i = 0; i < nit; i++) {
         s32 base, step = 1;
         if (it[i].base >= 0) continue;              /* fixed */
-        if (it[i].group >= 0) step = 4;             /* texture block: one aligned group */
+        if (it[i].group >= 0 && !(L->debug & SH_DEBUG_TEX_UNALIGNED)) step = 4;   /* texture block: one aligned group */
         for (base = 0; base + it[i].width <= NV50_MAX_GPR; base += step) {
             int ok = 1;
             for (j = 0; j < nit && ok; j++) {

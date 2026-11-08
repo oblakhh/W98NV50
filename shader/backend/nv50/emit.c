@@ -249,6 +249,12 @@ int nv50_emit(const struct nv50_lir *L, u32 **code, u32 *nwords, struct sh_diag 
     for (i = 0; i < L->ninst; i++) {
         tex_wait(&e, &L->insts[i]);
         emit_inst(&e, &L->insts[i]);
+        if (L->insts[i].op == LOP_TEX && (L->debug & SH_DEBUG_TEX_WAIT)) {
+            /* bisecting aid: nothing runs while a fetch is in flight */
+            u32 first = (u32)L->groups[L->insts[i].group].base;
+            out2(&e, NV50_MOV_W0 | NV50_W0_DST_BUCKET | NV50_SRC1(first), NV50_MOV_W1 | NV50_W1_DST_TYPE | NV50_W1_PRED_ALWAYS);
+            if (e.npend && e.pend[e.npend - 1].first == first) e.npend--;   /* tex_wait recorded it last */
+        }
     }
     /* exit */
     if (e.n >= 2) {
