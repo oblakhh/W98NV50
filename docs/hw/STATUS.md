@@ -1239,6 +1239,17 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **driver tab T2/T5 in the VM**: `regedit /s NV50CPL.REG`,
+  Display Properties > Settings > Advanced shows the "GeForce" tab after
+  Color Management (Display: scaling/output, all four outputs offered with
+  both screens attached; D3D/DDraw: vsync, frame limit "the display runs
+  at 60 Hz"; Fan greyed; About: API 8, NV92, 1024 MB, native 1024x768x32
+  on 1920x1080). Apply with scaling Full: `settings: SET gen 1 ... written
+  to HKLM\Software\nvlegacy\nv50 (6 values, flushed)`, the escape re-sets
+  the mode live (picture 1920x1080); Output Both: live clone (`outputs
+  3`). After a restart the VxD reads `scale 2 (registry)`, `output 3
+  (registry)` and boots that way. `nvset reset` back to the defaults
+  (live). The DLL unloads cleanly (objects 0, pages 0).
 - 2026-11-08, **APS water blocks after the constant-buffer change: still
   there** (owner, 10 frames marked in frames-1to1-after-fix). Blocks are
   dark brown to black, uniform, quad-pure (4x4, 6x4 staircases, 8x2,

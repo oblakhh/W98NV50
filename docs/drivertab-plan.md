@@ -636,6 +636,39 @@ applies live where §2 says; the fan readout follows a 3DMark2000 run;
 VM. *Parallel with M5:* yes (new directory; the INF hunk is separate
 from M5's MODES/outputs lines if M5 adds any).
 
+*Status 2026-11-08 (T5 written on Linux, not yet run in the VM):*
+`tab32/nv50cpl.dll` (`make win98`, `install/out/` with `nv50cpl.reg` and
+`nv50cpl-remove.reg`), CLSID {3A5C76D8-D24B-4ED9-987B-3C4273421E6E}, one
+page titled "GeForce" (230x190 DLU): *Display* (scaling none / centre /
+full / aspect, output automatic / digital / analog / both as radio rows,
+each output greyed unless GET_INFO `disp_outputs` offers it, the group
+greyed when the native path is not up or nv50.drv does not answer
+`NV50_ESC_SETTINGS`; a note line for SYSTEM.INI overrides), *Direct3D
+and DirectDraw (full screen)* (vsync application / always on / always
+off; frame limit none, 1/2, 1/3, 1/4 with the fps at the refresh from
+SCANOUT_STATUS `frame_us`), *Fan* (greyed radios auto / fixed / VBIOS
+and "not available yet" while THERM_GET answers ERROR_NOT_SUPPORTED; a
+temperature/duty line once T4 serves it), *About* (VxD API, the page's
+API, chipset, VRAM, display path and mode). No registry access in the
+tab: Apply = SETTINGS_SET over the VxD's current copy (T2: the VxD
+persists; only the controls the user changed go over the VxD's copy at
+Apply), then `NV50_ESC_SETTINGS` on the display DC when scale or output
+changed; a failed escape (nv50.drv has stored the old pair again) is
+reported and keeps the sheet open (PSNRET_INVALID_NOCHANGEPAGE). After
+a native failure this session (GET_INFO `disp_state` FAILED) the Display
+group stays usable with "applies at the next start". Cancel has nothing
+to undo (no live preview: the fan preview waits for T4). Reviewed
+(Win32/COM, the escape's failure path) before registration in the INF;
+the failure-path findings are in.
+Initialize adds no page unless nv50core.vxd answers GET_INFO with API 8
+(it also logs the data object's "Display Device"). Registration: the
+INF's `NV50.Tab` (HKR `shellex\PropertySheetHandlers\nvlegacy` and the
+HKCR class, `InprocServer32` = `nv50cpl.dll`, Apartment), `nv50cpl.dll`
+in `NV50.Copy`; `devcopy.bat` and `install.bat` copy it. Imports:
+kernel32, user32, gdi32 (check_imports `--only-dlls`); comctl32 still
+bound with GetProcAddress (no export list). Log: `nv50cpl: ...` on port
+0xE9.
+
 **T6 — Output / clone control (after M5 merges; VM).** When M5's
 `GET_INFO` lists outputs and `MODE_SET` takes one, the *Output* combo
 box is enabled; `settings.output` goes into `mode_set_in` by

@@ -1,0 +1,38 @@
+# tab32/Makefile - nv50cpl.dll, the driver's page in Display Properties >
+# Settings > Advanced (docs/drivertab-plan.md T5), MinGW i686; `make win98`
+# at the top calls it.
+#
+# The recipe tools/win98/tabprobe proved in the VM (T1): a COM server with
+# no CRT startup (-nostartfiles) and no C library (-nodefaultlibs, its own
+# memset/memcpy), our DllMain as the entry, libgcc statically; the page is
+# a windres dialog. An ordinary per-process DLL (not the HAL's shared
+# arena), imports from kernel32, user32 and gdi32 only, audited against
+# Win98 SE's export lists; comctl32 is bound at run time (nv50cpl.c).
+CC      = i686-w64-mingw32-gcc
+WINDRES = i686-w64-mingw32-windres
+ROOT    = ..
+OUT    ?= $(ROOT)/build/win98/tab32
+PYTHON ?= python3
+CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -std=c99 -Wall -Wextra \
+          -I$(ROOT)/core/include
+LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
+          -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s
+LIBS    = -lkernel32 -luser32 -lgdi32 -lgcc
+HDRS    = nv50cpl.h $(ROOT)/core/include/nv50core/api.h $(ROOT)/core/include/nv50core/types.h
+
+all: $(OUT)/nv50cpl.dll
+
+$(OUT)/nv50cpl.res.o: nv50cpl.rc nv50cpl.h
+	@mkdir -p $(OUT)
+	$(WINDRES) -O coff nv50cpl.rc -o $@
+
+$(OUT)/nv50cpl.dll: nv50cpl.c nv50cpl.def $(HDRS) $(OUT)/nv50cpl.res.o
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) nv50cpl.c nv50cpl.def $(OUT)/nv50cpl.res.o $(LDFLAGS) $(LIBS) -o $@
+	$(PYTHON) -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se \
+	        --only-dlls kernel32.dll,user32.dll,gdi32.dll
+
+clean:
+	rm -rf $(OUT)
+
+.PHONY: all clean

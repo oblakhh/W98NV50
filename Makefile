@@ -5,7 +5,7 @@
 #   make watcom-check  Open Watcom portability and api.h ABI-layout checks
 #   make mingw-check   MinGW DLL recipe and Win98 import audit
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
-#   make win98      drv16 + vxd (Open Watcom) and hal32 (MinGW) into install/out/
+#   make win98      drv16 + vxd (Open Watcom), hal32 and tab32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
 #   make clean
 
@@ -220,6 +220,7 @@ win98:
 	$(MAKE) -C vxd
 	$(MAKE) -C drv16
 	$(MAKE) -C hal32
+	$(MAKE) -C tab32
 	$(MAKE) -C tools/win98
 	tools/vm/package.sh
 
@@ -231,5 +232,6 @@ clean:
 	-$(MAKE) -C vxd clean
 	-$(MAKE) -C drv16 clean
 	-$(MAKE) -C hal32 clean
+	-$(MAKE) -C tab32 clean
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)

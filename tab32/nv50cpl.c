@@ -1,0 +1,755 @@
+/*
+ * nv50cpl.c - nvlegacy's page in Display Properties > Settings > Advanced
+ * (docs/drivertab-plan.md T5): the driver's settings for the GeForce
+ * GTS 250, one page "GeForce" with four groups:
+ *
+ *   Display     scaling (none / centre / full / aspect) and the outputs
+ *               (automatic / digital / analog / both); a choice the card
+ *               does not offer (GET_INFO disp_outputs) is greyed, the whole
+ *               group when the native display path is not up (the VBIOS
+ *               scales on the VBE path) or nv50.drv does not answer
+ *               NV50_ESC_SETTINGS; after a native failure this session
+ *               (disp_state FAILED) it stays usable, for the next start
+ *   Direct3D and DirectDraw (full screen)
+ *               vsync (application / always on / always off) and the frame
+ *               limit (none, 1/2, 1/3, 1/4 of the refresh rate, in Hz when
+ *               SCANOUT_STATUS knows the frame time)
+ *   Fan         greyed: THERM_GET answers ERROR_NOT_SUPPORTED until T4
+ *   About       nv50core.vxd's API, the GPU, the display path and mode
+ *
+ * Apply (and OK): SETTINGS_SET through \\.\NV50CORE with what the page
+ * shows over the VxD's current copy (the fields the page does not show
+ * are kept); the VxD clamps, keeps them in the registry (T2) and the HAL
+ * takes vsync and the limit from it at the next flip chain or within
+ * 250 ms. When scaling or outputs changed, ExtEscape(NV50_ESC_SETTINGS)
+ * on the display DC makes nv50.drv set the mode again with them. If that
+ * fails, nv50.drv sets and stores the old scaling and outputs again (on
+ * the VBE path when the engine itself failed), and the page says so and
+ * stays open. Only the controls the user changed are applied, over the
+ * VxD's copy at Apply (nvset meanwhile is not undone). Cancel: nothing
+ * was applied, nothing to undo.
+ *
+ * Registration (T1's finding, docs/hw/STATUS.md "driver tab T1"): under
+ * the display adapter's class key, HKR\shellex\PropertySheetHandlers\
+ * nvlegacy = NV50CPL_CLSID_STR (drv16/nv50.inf; tab32/nv50cpl.reg for the
+ * dev loop), so desk.cpl loads us only for our adapter. Initialize gets
+ * hkeyProgID = HKLM and a data object with "Display Device"; the page is
+ * added only when nv50core.vxd answers GET_INFO with our API version.
+ *
+ * The DLL: an in-process COM server, one class (IShellExtInit +
+ * IShellPropSheetExt), vtables in C as tools/win98/tabprobe (T1) proved
+ * them in the VM; ANSI, no C runtime (-nodefaultlibs; memset/memcpy below
+ * for what GCC emits itself), imports from kernel32, user32 and gdi32
+ * only (check_imports.py); comctl32 (CreatePropertySheetPageA) is bound at
+ * run time with GetProcAddress, there being no Win98 SE export list for it
+ * yet. Log: port 0xE9 (debugcon.log), lines "nv50cpl: ...".
+ */
+#define COBJMACROS
+#define CONST_VTABLE
+#include <windows.h>
+#include <ole2.h>
+#include <shlobj.h>
+#include <prsht.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include "nv50core/api.h"
+#include "nv50cpl.h"
+
+/* GCC would turn these loops back into calls to themselves */
+#pragma GCC optimize("no-tree-loop-distribute-patterns")
+
+void *memset(void *d, int c, size_t n);
+void *memcpy(void *d, const void *s, size_t n);
+
+void *memset(void *d, int c, size_t n)
+{
+    unsigned char *p = (unsigned char *)d;
+    while (n--) *p++ = (unsigned char)c;
+    return d;
+}
+
+void *memcpy(void *d, const void *s, size_t n)
+{
+    unsigned char *p = (unsigned char *)d;
+    const unsigned char *q = (const unsigned char *)s;
+    while (n--) *p++ = *q++;
+    return d;
+}
+
+/* drv16/nv50drv.h: nv50.drv's private escape for the settings (no data;
+ * returns 1 + NV50_ESCS_* bits; -1 the new pair failed and the old one is
+ * up again natively; -2 it failed in the engine and the desktop is on the
+ * VBE path until Windows restarts; nv50.drv stores the old pair again
+ * itself in both cases) */
+#define NV50_ESC_SETTINGS   0x4E3A
+#define NV50_ESCS_RESET     0x01
+#define NV50_ESCS_INI_SCALE 0x02
+#define NV50_ESCS_INI_OUT   0x04
+#define NV50_ESCS_NOTNATIVE 0x08
+
+static const GUID clsid_nv50cpl = { 0x3A5C76D8, 0xD24B, 0x4ED9, { 0x98, 0x7B, 0x3C, 0x42, 0x73, 0x42, 0x1E, 0x6E } };
+
+static HINSTANCE g_inst;
+static LONG g_objs, g_locks, g_pages;
+static UINT g_refparent;                /* PSP_USEREFPARENT: comctl32 counts live pages here */
+static char g_devname[64];              /* the data object's "Display Device", e.g. \\.\Display1 */
+
+/* ------------------------------------------------------------------ log */
+
+static void e9(const char *s)
+{
+    while (*s) {
+        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
+        s++;
+    }
+}
+
+static void plog(const char *fmt, ...)
+{
+    /* wvsprintfA writes at most 1024 characters and takes no size */
+    char line[1100];
+    va_list ap;
+    lstrcpyA(line, "nv50cpl: ");
+    va_start(ap, fmt);
+    wvsprintfA(line + 9, fmt, ap);
+    va_end(ap);
+    lstrcatA(line, "\r\n");
+    e9(line);
+}
+
+/* --------------------------------------------------------- the driver */
+
+/* One api.h call on \\.\NV50CORE; 0 or the Win32 error. */
+static DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
+{
+    DWORD n = 0, e = 0;
+    HANDLE h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        e = GetLastError();
+        return e ? e : ERROR_FILE_NOT_FOUND;
+    }
+    if (!DeviceIoControl(h, code, in, in_size, out, out_size, &n, NULL)) {
+        e = GetLastError();
+        if (!e) e = ERROR_GEN_FAILURE;
+    } else if (out && n != out_size) {
+        e = ERROR_INVALID_DATA;
+    }
+    CloseHandle(h);
+    return e;
+}
+
+/* A DC on our display driver: the screen's (one monitor, the owner's
+ * setup), else one for the data object's device; NULL when neither
+ * answers QUERYESCSUPPORT for NV50_ESC_SETTINGS. */
+static HDC display_dc(int *created)
+{
+    DWORD q = NV50_ESC_SETTINGS;        /* QUERYESCSUPPORT: a 32-bit int from Win32 (GDI passes it on) */
+    HDC dc = GetDC(NULL);
+    *created = 0;
+    if (dc && ExtEscape(dc, QUERYESCSUPPORT, sizeof q, (LPCSTR)&q, 0, NULL) > 0) return dc;
+    if (dc) ReleaseDC(NULL, dc);
+    if (!g_devname[0]) return NULL;
+    dc = CreateDCA(g_devname, NULL, NULL, NULL);
+    if (dc && ExtEscape(dc, QUERYESCSUPPORT, sizeof q, (LPCSTR)&q, 0, NULL) > 0) {
+        *created = 1;
+        return dc;
+    }
+    if (dc) DeleteDC(dc);
+    return NULL;
+}
+
+static void display_dc_done(HDC dc, int created)
+{
+    if (created) DeleteDC(dc);
+    else ReleaseDC(NULL, dc);
+}
+
+/* NV50_ESC_SETTINGS: 1 + NV50_ESCS_* bits, -1/-2 failed (above), 0 no such escape */
+static int settings_escape(void)
+{
+    int created, r;
+    HDC dc = display_dc(&created);
+    if (!dc) return 0;
+    r = ExtEscape(dc, NV50_ESC_SETTINGS, 0, NULL, 0, NULL);
+    display_dc_done(dc, created);
+    return r;
+}
+
+/* SYSTEM.INI [display] key present? (nv50.drv takes it over the setting) */
+static int ini_has(const char *key)
+{
+    char v[16];
+    return GetPrivateProfileStringA("display", key, "", v, sizeof v, "system.ini") > 0;
+}
+
+/* ------------------------------------------------------------ the page */
+
+struct page {
+    struct nv50_info info;
+    struct nv50_settings cur;           /* the VxD's copy at WM_INITDIALOG / after the last Apply */
+    DWORD hz;                           /* the display's refresh, 0 unknown */
+    DWORD therm;                        /* THERM_GET's error: ERROR_NOT_SUPPORTED until T4 */
+    struct nv50_therm_info_out fan;
+    int native;                         /* the native display path is up: scaling and outputs apply */
+    int later;                          /* it failed this session (VBE now): they apply at the next start */
+    int esc;                            /* nv50.drv answers NV50_ESC_SETTINGS */
+    int ini_scale, ini_out;             /* SYSTEM.INI overrides */
+    int loading;                        /* WM_INITDIALOG/show: no PSM_CHANGED */
+    int dirty;
+};
+
+static const char *const scale_names[4] = { "none", "centre", "full", "aspect" };
+static const char *const output_names[4] = { "auto", "digital", "analog", "both" };
+static const char *const vsync_names[3] = { "application", "always on", "always off" };
+
+static const char *name_of(const char *const *names, DWORD n, DWORD v)
+{
+    return v < n ? names[v] : "?";
+}
+
+static void enable(HWND h, int id, BOOL on)
+{
+    HWND c = GetDlgItem(h, id);
+    if (c) EnableWindow(c, on);
+}
+
+/* The controls from p->cur and what the card offers. */
+static void show(HWND h, struct page *p)
+{
+    const struct nv50_settings *s = &p->cur;
+    DWORD outs = p->info.disp_outputs;
+    BOOL disp = (p->native && p->esc) || p->later;
+    char note[200];
+    int i;
+    p->loading = 1;
+    CheckRadioButton(h, IDC_SCALE_NONE, IDC_SCALE_ASPECT, IDC_SCALE_NONE + (int)(s->scale <= 3 ? s->scale : 3));
+    CheckRadioButton(h, IDC_OUT_AUTO, IDC_OUT_BOTH, IDC_OUT_AUTO + (int)(s->output <= 3 ? s->output : 0));
+    CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
+    SendDlgItemMessageA(h, IDC_FPS, CB_SETCURSEL, (WPARAM)(s->fps_div >= 1 && s->fps_div <= 4 ? s->fps_div - 1 : 0), 0);
+    CheckRadioButton(h, IDC_FAN_AUTO, IDC_FAN_VBIOS, IDC_FAN_AUTO + (int)(s->fan_mode <= 2 ? s->fan_mode : 0));
+
+    enable(h, IDC_GRP_DISP, disp);
+    enable(h, IDC_SCALE_LBL, disp);
+    enable(h, IDC_OUT_LBL, disp);
+    for (i = IDC_SCALE_NONE; i <= IDC_SCALE_ASPECT; i++) enable(h, i, disp);
+    enable(h, IDC_OUT_AUTO, disp);
+    enable(h, IDC_OUT_TMDS, disp && (outs & NV50_OUTPUT_TMDS));
+    enable(h, IDC_OUT_DAC, disp && (outs & NV50_OUTPUT_DAC));
+    enable(h, IDC_OUT_BOTH, disp && (outs & NV50_OUTPUT_CLONE) == NV50_OUTPUT_CLONE);
+    if (p->later)
+        lstrcpyA(note, "The native display failed this session: applies at the next start.");
+    else if (!p->native)
+        lstrcpyA(note, "Not available: the VBE path drives the display (the VBIOS scales).");
+    else if (!p->esc)
+        lstrcpyA(note, "Not available: nv50.drv does not take settings (an older driver?).");
+    else if (p->ini_scale && p->ini_out)
+        lstrcpyA(note, "SYSTEM.INI [display] ScalingMode and Outputs override these.");
+    else if (p->ini_scale)
+        lstrcpyA(note, "SYSTEM.INI [display] ScalingMode overrides the scaling.");
+    else if (p->ini_out)
+        lstrcpyA(note, "SYSTEM.INI [display] Outputs overrides the output.");
+    else
+        lstrcpyA(note, "Applies at once: the desktop mode is set again.");
+    SetDlgItemTextA(h, IDC_DISP_NOTE, note);      /* enabled always: it says why the rest is grey */
+    p->loading = 0;
+}
+
+/* The radio button checked in a row of n, -1 if none. */
+static int checked(HWND h, int first, int n)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (IsDlgButtonChecked(h, first + i) == BST_CHECKED) return i;
+    return -1;
+}
+
+/* Into *s (the VxD's copy now) the controls the user changed against
+ * what the page showed (p->cur): a value nvset or another sheet changed
+ * meanwhile is kept unless the page changed it too. */
+static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
+{
+    LRESULT sel;
+    int v;
+    if ((v = checked(h, IDC_SCALE_NONE, 4)) >= 0 && (u32)v != p->cur.scale) s->scale = (u32)v;
+    if ((v = checked(h, IDC_OUT_AUTO, 4)) >= 0 && (u32)v != p->cur.output) s->output = (u32)v;   /* NV50_OUTPUT_* = the index */
+    if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
+    sel = SendDlgItemMessageA(h, IDC_FPS, CB_GETCURSEL, 0, 0);
+    if (sel >= 0 && sel < 4 && (u32)sel + 1 != p->cur.fps_div) s->fps_div = (u32)sel + 1;
+}
+
+static void fill_fps(HWND h, const struct page *p)
+{
+    char t[80];
+    DWORD d;
+    for (d = 1; d <= NV50_FPS_DIV_MAX; d++) {
+        if (d == 1 && p->hz) wsprintfA(t, "None (the display runs at %lu Hz)", p->hz);
+        else if (d == 1) lstrcpyA(t, "None");
+        else if (p->hz) wsprintfA(t, "1/%lu: at most %lu fps at %lu Hz", d, (p->hz + d / 2) / d, p->hz);
+        else wsprintfA(t, "1/%lu of the refresh rate", d);
+        SendDlgItemMessageA(h, IDC_FPS, CB_ADDSTRING, 0, (LPARAM)t);
+    }
+}
+
+static void fill_fan(HWND h, const struct page *p)
+{
+    char t[160];
+    if (p->therm == 0 && p->fan.ok && p->fan.temp != NV50_THERM_NOTEMP)
+        wsprintfA(t, "Temperature %lu C, fan at %lu %%. Fan modes: not available yet.", (DWORD)p->fan.temp,
+                  (DWORD)p->fan.duty);
+    else if (p->therm == 0 && p->fan.ok)
+        wsprintfA(t, "Fan at %lu %%. Fan modes: not available yet.", (DWORD)p->fan.duty);
+    else
+        lstrcpyA(t, "Not available yet: the driver runs the VBIOS's fan curve.");
+    SetDlgItemTextA(h, IDC_FAN_NOTE, t);
+}
+
+static void fill_about(HWND h, const struct page *p)
+{
+    const struct nv50_info *i = &p->info;
+    char t[400], disp[160], rate[24];
+    rate[0] = 0;
+    if (p->hz) wsprintfA(rate, ", %lu Hz", p->hz);
+    if (p->native)
+        wsprintfA(disp, "native, %lux%lu at %lu bpp on %lux%lu%s", (DWORD)i->fb_width, (DWORD)i->fb_height,
+                  (DWORD)i->fb_bpp, (DWORD)i->disp_out_width, (DWORD)i->disp_out_height, rate);
+    else
+        wsprintfA(disp, "VBE, %lux%lu at %lu bpp%s", (DWORD)i->fb_width, (DWORD)i->fb_height, (DWORD)i->fb_bpp, rate);
+    wsprintfA(t, "nvlegacy display driver: nv50core.vxd API %lu, this page API %lu.\r\n"
+                 "GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
+              (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
+    SetDlgItemTextA(h, IDC_ABOUT, t);
+}
+
+static void page_init(HWND h, struct page *p)
+{
+    struct nv50_scanout_status_out sc;
+    DWORD e1, e2, e3;
+    int created = 0;
+    HDC dc;
+    memset(&p->info, 0, sizeof p->info);
+    memset(&p->cur, 0, sizeof p->cur);
+    memset(&sc, 0, sizeof sc);
+    memset(&p->fan, 0, sizeof p->fan);
+    e1 = vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &p->info, sizeof p->info);
+    e2 = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &p->cur, sizeof p->cur);
+    e3 = vxd_call(NV50_IOCTL_SCANOUT_STATUS, NULL, 0, &sc, sizeof sc);
+    p->therm = vxd_call(NV50_IOCTL_THERM_GET, NULL, 0, &p->fan, sizeof p->fan);
+    p->hz = !e3 && sc.frame_us ? (1000000u + sc.frame_us / 2) / sc.frame_us : 0;
+    p->native = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_UP;
+    p->later = !e1 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) && p->info.disp_state == NV50_DISPS_FAILED;
+    dc = display_dc(&created);
+    p->esc = dc != NULL;
+    if (dc) display_dc_done(dc, created);
+    p->ini_scale = ini_has("ScalingMode");
+    p->ini_out = ini_has("Outputs");
+    plog("page: GET_INFO %lu (API %lu, disp state %lu, outputs %lx), SETTINGS_GET %lu (gen %lu: scale %s, output %s, "
+         "vsync %s, fps 1/%lu), SCANOUT_STATUS %lu (%lu Hz), THERM_GET %lu; native %d (failed this session %d), "
+         "escape %s%s; SYSTEM.INI overrides: scale %d, outputs %d", e1, (DWORD)p->info.api_version, (DWORD)p->info.disp_state,
+         (DWORD)p->info.disp_outputs, e2, (DWORD)p->cur.gen, name_of(scale_names, 4, p->cur.scale),
+         name_of(output_names, 4, p->cur.output), name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_div, e3,
+         p->hz, p->therm, p->native, p->later, p->esc ? "yes" : "no", created ? " (on the data object's device)" : "",
+         p->ini_scale, p->ini_out);
+    if (e2) {
+        /* nothing to show: the defaults, and Apply will try again */
+        p->cur.scale = NV50_SCALE_ASPECT;
+        p->cur.fps_div = 1;
+    }
+    fill_fps(h, p);
+    fill_fan(h, p);
+    fill_about(h, p);
+    show(h, p);
+}
+
+static void complain(HWND h, const char *text)
+{
+    MessageBoxA(GetParent(h), text, "GeForce", MB_OK | MB_ICONEXCLAMATION);
+}
+
+/* PSN_APPLY: TRUE when the page may close. */
+static BOOL apply(HWND h, struct page *p)
+{
+    struct nv50_settings now, want, got, back;
+    char t[300];
+    DWORD e;
+    int r, r2;
+    if (!p->dirty) return TRUE;
+    memset(&now, 0, sizeof now);
+    if ((e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &now, sizeof now)) != 0) {
+        plog("apply: SETTINGS_GET error %lu", e);
+        wsprintfA(t, "nv50core.vxd did not answer (error %lu); nothing was changed.", e);
+        complain(h, t);
+        return FALSE;
+    }
+    want = now;
+    read_controls(h, p, &want);
+    memset(&got, 0, sizeof got);
+    if ((e = vxd_call(NV50_IOCTL_SETTINGS_SET, &want, sizeof want, &got, sizeof got)) != 0) {
+        plog("apply: SETTINGS_SET error %lu", e);
+        wsprintfA(t, "nv50core.vxd refused the settings (error %lu); nothing was changed.", e);
+        complain(h, t);
+        return FALSE;
+    }
+    plog("apply: SETTINGS_SET gen %lu -> %lu: scale %s, output %s, vsync %s, fps 1/%lu", (DWORD)now.gen,
+         (DWORD)got.gen, name_of(scale_names, 4, got.scale), name_of(output_names, 4, got.output),
+         name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_div);
+    p->cur = got;
+    p->dirty = 0;
+    if (got.scale != now.scale || got.output != now.output) {
+        r = settings_escape();
+        plog("apply: NV50_ESC_SETTINGS -> %d", r);
+        if (r <= 0) {
+            /* nv50.drv stored the old pair again itself (-1, -2); without
+             * the escape (0) it is still the new one: store it here, then
+             * read back what the VxD has */
+            if (r == 0) {
+                back = got;
+                back.scale = now.scale;
+                back.output = now.output;
+                e = vxd_call(NV50_IOCTL_SETTINGS_SET, &back, sizeof back, &got, sizeof got);
+                plog("apply: back to scale %s, output %s: SETTINGS_SET %lu", name_of(scale_names, 4, back.scale),
+                     name_of(output_names, 4, back.output), e);
+            }
+            e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &got, sizeof got);
+            if (!e) p->cur = got;
+            if (r == -2) {
+                /* the native path is gone until a restart: what the page offers changes */
+                p->native = 0;
+                r2 = (int)vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &p->info, sizeof p->info);
+                p->later = !r2 && (p->info.core_flags & NV50_COREF_NATIVE_DISP) &&
+                           p->info.disp_state == NV50_DISPS_FAILED;
+                fill_about(h, p);
+            }
+            show(h, p);
+            plog("apply: now scale %s, output %s (SETTINGS_GET %lu)", name_of(scale_names, 4, p->cur.scale),
+                 name_of(output_names, 4, p->cur.output), e);
+            complain(h, r == -2 ? "The display engine failed with the new scaling or output. The previous ones are "
+                                  "stored again; until Windows restarts the desktop runs on the VBE path. "
+                                  "debugcon.log and serial.log have the reasons."
+                        : r == -1 ? "The display could not be set with the new scaling or output; the previous ones "
+                                    "are back. debugcon.log has nv50.drv's reasons."
+                                  : "nv50.drv did not take the new scaling or output; the previous ones are back.");
+            return FALSE;
+        }
+        if (((r - 1) & NV50_ESCS_INI_SCALE) && got.scale != now.scale)
+            complain(h, "Saved, but SYSTEM.INI [display] ScalingMode= overrides the scaling: remove that line to use "
+                        "this setting.");
+        if (((r - 1) & NV50_ESCS_INI_OUT) && got.output != now.output)
+            complain(h, "Saved, but SYSTEM.INI [display] Outputs= overrides the output: remove that line to use this "
+                        "setting.");
+    }
+    show(h, p);
+    return TRUE;
+}
+
+static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    struct page *p = (struct page *)GetWindowLongA(h, DWL_USER);
+    switch (msg) {
+    case WM_INITDIALOG:
+        p = (struct page *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *p);
+        SetWindowLongA(h, DWL_USER, (LONG)p);
+        if (!p) {
+            plog("page: no memory");
+            return TRUE;
+        }
+        p->loading = 1;
+        page_init(h, p);
+        return TRUE;
+    case WM_COMMAND: {
+        WORD id = LOWORD(wp), code = HIWORD(wp);
+        if (!p || p->loading) break;
+        if ((code == BN_CLICKED && id >= IDC_SCALE_NONE && id <= IDC_VSYNC_OFF) ||
+            (code == CBN_SELCHANGE && id == IDC_FPS)) {
+            p->dirty = 1;
+            SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
+        }
+        break;
+    }
+    case WM_NOTIFY: {
+        const NMHDR *nm = (const NMHDR *)lp;
+        switch (nm->code) {
+        case PSN_APPLY:
+            SetWindowLongA(h, DWL_MSGRESULT, p && !apply(h, p) ? PSNRET_INVALID_NOCHANGEPAGE : PSNRET_NOERROR);
+            return TRUE;
+        case PSN_KILLACTIVE:
+            SetWindowLongA(h, DWL_MSGRESULT, FALSE);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_DESTROY:
+        if (p) HeapFree(GetProcessHeap(), 0, p);
+        SetWindowLongA(h, DWL_USER, 0);
+        break;
+    }
+    return FALSE;
+}
+
+static UINT CALLBACK page_cb(HWND h, UINT msg, LPPROPSHEETPAGEA psp)
+{
+    (void)h;
+    (void)psp;
+    if (msg == PSPCB_RELEASE) InterlockedDecrement(&g_pages);
+    return 1;
+}
+
+typedef HPROPSHEETPAGE (WINAPI *create_page_fn)(LPCPROPSHEETPAGEA);
+typedef BOOL (WINAPI *destroy_page_fn)(HPROPSHEETPAGE);
+
+static HMODULE comctl32(void)
+{
+    HMODULE m = GetModuleHandleA("COMCTL32.DLL");
+    return m ? m : LoadLibraryA("COMCTL32.DLL");
+}
+
+/* ------------------------------------------------------- the extension */
+
+struct cpl {
+    IShellExtInit init;             /* also the object's IUnknown */
+    IShellPropSheetExt sheet;
+    LONG refs;
+    int ours;                       /* Initialize found our driver */
+};
+
+#define FROM_INIT(p)  ((struct cpl *)(void *)(p))
+#define FROM_SHEET(p) ((struct cpl *)(void *)((char *)(p) - offsetof(struct cpl, sheet)))
+
+static int guid_eq(const GUID *a, const GUID *b)
+{
+    const DWORD *x = (const DWORD *)a, *y = (const DWORD *)b;
+    return x[0] == y[0] && x[1] == y[1] && x[2] == y[2] && x[3] == y[3];
+}
+
+#define OLE_GUID(l) { l, 0x0000, 0x0000, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } }
+static const GUID iid_unknown = OLE_GUID(0x00000000);
+static const GUID iid_classfactory = OLE_GUID(0x00000001);
+static const GUID iid_shellextinit = OLE_GUID(0x000214E8);
+static const GUID iid_shellpropsheetext = OLE_GUID(0x000214E9);
+
+static HRESULT cpl_qi(struct cpl *o, REFIID riid, void **ppv)
+{
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (guid_eq(riid, &iid_unknown) || guid_eq(riid, &iid_shellextinit))
+        *ppv = &o->init;
+    else if (guid_eq(riid, &iid_shellpropsheetext))
+        *ppv = &o->sheet;
+    if (!*ppv) return E_NOINTERFACE;
+    InterlockedIncrement(&o->refs);
+    return S_OK;
+}
+
+static ULONG cpl_addref(struct cpl *o)
+{
+    return (ULONG)InterlockedIncrement(&o->refs);
+}
+
+static ULONG cpl_release(struct cpl *o)
+{
+    LONG r = InterlockedDecrement(&o->refs);
+    if (r == 0) {
+        HeapFree(GetProcessHeap(), 0, o);
+        InterlockedDecrement(&g_objs);
+    }
+    return (ULONG)r;
+}
+
+static HRESULT STDMETHODCALLTYPE init_qi(IShellExtInit *t, REFIID riid, void **ppv) { return cpl_qi(FROM_INIT(t), riid, ppv); }
+static ULONG STDMETHODCALLTYPE init_addref(IShellExtInit *t) { return cpl_addref(FROM_INIT(t)); }
+static ULONG STDMETHODCALLTYPE init_release(IShellExtInit *t) { return cpl_release(FROM_INIT(t)); }
+
+/* The data object's "Display Device" (UTF-16 on Win98 SE, T1; ANSI taken
+ * too) into g_devname. The medium is not freed: ReleaseStgMedium is
+ * ole32's, and GlobalFree of an HGLOBAL the data object might hand out
+ * again is the riskier side; a few bytes per sheet (tabprobe did the same). */
+static void read_display_device(IDataObject *d)
+{
+    FORMATETC fe;
+    STGMEDIUM m;
+    const BYTE *b;
+    DWORD n, i, j = 0;
+    UINT cf;
+    g_devname[0] = 0;
+    if (!d || !(cf = RegisterClipboardFormatA("Display Device"))) return;
+    fe.cfFormat = (CLIPFORMAT)cf;
+    fe.ptd = NULL;
+    fe.dwAspect = DVASPECT_CONTENT;
+    fe.lindex = -1;
+    fe.tymed = TYMED_HGLOBAL;
+    memset(&m, 0, sizeof m);
+    if (FAILED(IDataObject_GetData(d, &fe, &m))) return;
+    if (m.tymed == TYMED_HGLOBAL && (b = (const BYTE *)GlobalLock(m.hGlobal)) != NULL) {
+        n = (DWORD)GlobalSize(m.hGlobal);
+        if (n >= 2 && b[1] == 0) {                  /* UTF-16 */
+            for (i = 0; i + 1 < n && j < sizeof g_devname - 1; i += 2) {
+                WORD c = (WORD)(b[i] | b[i + 1] << 8);
+                if (!c) break;
+                g_devname[j++] = c < 0x80 ? (char)c : '?';
+            }
+        } else {
+            for (i = 0; i < n && b[i] && j < sizeof g_devname - 1; i++) g_devname[j++] = (char)b[i];
+        }
+        g_devname[j] = 0;
+        GlobalUnlock(m.hGlobal);
+    }
+    if (m.pUnkForRelease) IUnknown_Release(m.pUnkForRelease);
+}
+
+static HRESULT STDMETHODCALLTYPE init_initialize(IShellExtInit *t, PCIDLIST_ABSOLUTE pidl, IDataObject *dobj, HKEY key)
+{
+    struct cpl *o = FROM_INIT(t);
+    struct nv50_info info;
+    DWORD e;
+    (void)pidl;
+    read_display_device(dobj);
+    memset(&info, 0, sizeof info);
+    e = vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info);
+    o->ours = !e && info.api_version == NV50CORE_API_VERSION && info.chipset != 0;
+    plog("Initialize: hkeyProgID %08lX, display device \"%s\"; nv50core.vxd GET_INFO %lu: API %lu (ours %lu), chipset "
+         "%02lX: %s", (DWORD)(ULONG_PTR)key, g_devname, e, (DWORD)info.api_version, (DWORD)NV50CORE_API_VERSION,
+         (DWORD)info.chipset, o->ours ? "our adapter, the page follows" : "NOT ours (or another build): no page");
+    return o->ours ? S_OK : E_FAIL;
+}
+
+static HRESULT STDMETHODCALLTYPE sheet_qi(IShellPropSheetExt *t, REFIID riid, void **ppv) { return cpl_qi(FROM_SHEET(t), riid, ppv); }
+static ULONG STDMETHODCALLTYPE sheet_addref(IShellPropSheetExt *t) { return cpl_addref(FROM_SHEET(t)); }
+static ULONG STDMETHODCALLTYPE sheet_release(IShellPropSheetExt *t) { return cpl_release(FROM_SHEET(t)); }
+
+static HRESULT STDMETHODCALLTYPE sheet_addpages(IShellPropSheetExt *t, LPFNSVADDPROPSHEETPAGE add, LPARAM lp)
+{
+    struct cpl *o = FROM_SHEET(t);
+    HMODULE cc;
+    create_page_fn create;
+    destroy_page_fn destroy;
+    PROPSHEETPAGEA psp;
+    HPROPSHEETPAGE hp;
+    BOOL ok;
+    if (!o->ours) return E_FAIL;
+    cc = comctl32();
+    create = cc ? (create_page_fn)(void *)GetProcAddress(cc, "CreatePropertySheetPageA") : NULL;
+    destroy = cc ? (destroy_page_fn)(void *)GetProcAddress(cc, "DestroyPropertySheetPage") : NULL;
+    if (!create) {
+        plog("AddPages: no CreatePropertySheetPageA in comctl32");
+        return E_FAIL;
+    }
+    memset(&psp, 0, sizeof psp);
+    psp.dwSize = PROPSHEETPAGEA_V1_SIZE;
+    psp.dwFlags = PSP_USECALLBACK | PSP_USEREFPARENT;   /* the title is the dialog's caption, "GeForce" */
+    psp.hInstance = g_inst;
+    psp.pszTemplate = MAKEINTRESOURCEA(IDD_PAGE);
+    psp.pfnDlgProc = page_proc;
+    psp.pfnCallback = page_cb;
+    psp.pcRefParent = &g_refparent;
+    hp = create(&psp);
+    if (!hp) {
+        plog("AddPages: CreatePropertySheetPageA failed, error %lu", GetLastError());
+        return E_FAIL;
+    }
+    InterlockedIncrement(&g_pages);
+    ok = add(hp, lp);
+    plog("AddPages: page %s", ok ? "added" : "refused by the sheet");
+    if (!ok && destroy) destroy(hp);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE sheet_replacepage(IShellPropSheetExt *t, EXPPS id, LPFNSVADDPROPSHEETPAGE rep, LPARAM lp)
+{
+    (void)t;
+    (void)id;
+    (void)rep;
+    (void)lp;
+    return E_NOTIMPL;
+}
+
+static const IShellExtInitVtbl init_vtbl = { init_qi, init_addref, init_release, init_initialize };
+static const IShellPropSheetExtVtbl sheet_vtbl = { sheet_qi, sheet_addref, sheet_release, sheet_addpages,
+                                                   sheet_replacepage };
+
+/* ------------------------------------------------------ class factory */
+
+static HRESULT STDMETHODCALLTYPE cf_qi(IClassFactory *t, REFIID riid, void **ppv)
+{
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (!guid_eq(riid, &iid_unknown) && !guid_eq(riid, &iid_classfactory)) return E_NOINTERFACE;
+    *ppv = t;
+    IClassFactory_AddRef(t);
+    return S_OK;
+}
+
+/* the factory is static; a reference held by the shell keeps the DLL */
+static ULONG STDMETHODCALLTYPE cf_addref(IClassFactory *t)
+{
+    (void)t;
+    return (ULONG)InterlockedIncrement(&g_locks);
+}
+
+static ULONG STDMETHODCALLTYPE cf_release(IClassFactory *t)
+{
+    (void)t;
+    return (ULONG)InterlockedDecrement(&g_locks);
+}
+
+static HRESULT STDMETHODCALLTYPE cf_create(IClassFactory *t, IUnknown *outer, REFIID riid, void **ppv)
+{
+    struct cpl *o;
+    HRESULT hr;
+    (void)t;
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (outer) return CLASS_E_NOAGGREGATION;
+    o = (struct cpl *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *o);
+    if (!o) return E_OUTOFMEMORY;
+    o->init.lpVtbl = &init_vtbl;
+    o->sheet.lpVtbl = &sheet_vtbl;
+    o->refs = 1;
+    InterlockedIncrement(&g_objs);
+    hr = cpl_qi(o, riid, ppv);
+    cpl_release(o);
+    return hr;
+}
+
+static HRESULT STDMETHODCALLTYPE cf_lock(IClassFactory *t, BOOL lock)
+{
+    (void)t;
+    if (lock)
+        InterlockedIncrement(&g_locks);
+    else
+        InterlockedDecrement(&g_locks);
+    return S_OK;
+}
+
+static const IClassFactoryVtbl cf_vtbl = { cf_qi, cf_addref, cf_release, cf_create, cf_lock };
+static IClassFactory factory = { &cf_vtbl };
+
+/* -------------------------------------------------------------- exports */
+
+STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv)
+{
+    if (!ppv) return E_POINTER;
+    *ppv = NULL;
+    if (!guid_eq(rclsid, &clsid_nv50cpl)) return CLASS_E_CLASSNOTAVAILABLE;
+    return cf_qi(&factory, riid, ppv);
+}
+
+STDAPI DllCanUnloadNow(void)
+{
+    return g_objs == 0 && g_locks == 0 && g_pages == 0 && g_refparent == 0 ? S_OK : S_FALSE;
+}
+
+/* Entry point (-nostartfiles: no MinGW CRT startup). */
+BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
+{
+    (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH) {
+        char host[MAX_PATH];
+        g_inst = inst;
+        DisableThreadLibraryCalls(inst);
+        host[0] = 0;
+        GetModuleFileNameA(NULL, host, sizeof host);
+        plog("loaded in %s (API %lu)", host, (DWORD)NV50CORE_API_VERSION);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        plog("unloaded: objects %ld, factory refs %ld, pages %ld", g_objs, g_locks, g_pages);
+    }
+    return TRUE;
+}

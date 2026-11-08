@@ -1,6 +1,9 @@
 ; nv50.inf - nvlegacy display driver for the GeForce GTS 250 (G92b) on
-; Windows 98. Installs nv50.drv (16-bit display driver on the DIB engine)
-; and nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD).
+; Windows 98. Installs nv50.drv (16-bit display driver on the DIB engine),
+; nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD),
+; nv50hal.dll (DirectDraw/Direct3D) and nv50cpl.dll (the "GeForce" page in
+; Display Properties > Settings > Advanced, registered under this adapter's
+; key, HKR, so it leaves with the driver; docs/drivertab-plan.md T5).
 ;
 ; MODES lists a superset; nv50.drv's ValidateMode keeps what the card's VBE
 ; BIOS offers (DESIGN.md implementation direction 7).
@@ -22,6 +25,7 @@ NV50.Copy=11
 nv50.drv=1
 nv50core.vxd=1
 nv50hal.dll=1
+nv50cpl.dll=1
 
 [Manufacturer]
 %Provider%=Models
@@ -32,12 +36,13 @@ nv50hal.dll=1
 [NV50]
 CopyFiles=NV50.Copy
 DelReg=NV50.DelReg
-AddReg=NV50.AddReg,NV50.Modes
+AddReg=NV50.AddReg,NV50.Modes,NV50.Tab
 
 [NV50.Copy]
 nv50.drv,,,0x00000004
 nv50core.vxd,,,0x00000004
 nv50hal.dll,,,0x00000004
+nv50cpl.dll,,,0x00000004
 
 [NV50.DelReg]
 HKR,,Ver
@@ -55,6 +60,14 @@ HKR,DEFAULT,vdd,,"*vdd"
 HKR,DEFAULT,Mode,,"32,640,480"
 HKR,DEFAULT,RefreshRate,,-1
 HKR,DEFAULT,DDC,,1
+
+; the driver tab (tab32/nv50cpl.c): desk.cpl loads the handlers under the
+; adapter's own key on Settings > Advanced (docs/hw/STATUS.md "driver tab T1")
+[NV50.Tab]
+HKR,"shellex\PropertySheetHandlers\nvlegacy",,,"{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}"
+HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}",,,"nvlegacy display settings"
+HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}\InprocServer32",,,"nv50cpl.dll"
+HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}\InprocServer32",ThreadingModel,,"Apartment"
 
 [NV50.Modes]
 HKR,"MODES\4\640,480",drv,,vga.drv

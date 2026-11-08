@@ -350,6 +350,11 @@ stabilisation and compatibility, then OpenGL (section 6).
     `disp_outputs` says which the DCB offers and `disp_dac_load` whether
     the load detect saw a monitor, so the tab can grey out what is not
     there); later candidates: fan curve, refresh rate, gamma.
+    *2026-11-08:* T2 and T5 of docs/drivertab-plan.md written, not yet
+    run in the VM: the settings in `HKLM\Software\nvlegacy\nv50` (the
+    VxD reads and writes them), nv50.drv's `NV50_ESC_SETTINGS`, and
+    `tab32/nv50cpl.dll` ("GeForce" page: scaling, outputs, vsync, frame
+    limit; fan greyed until T4) registered by the INF under HKR.
   - When: together with native modesetting, which scaling needs. Order
     agreed with the owner 2026-11-06: fan control, a code review of
     phase 5 by a fresh agent, the phase 5 gate, D7, then native modesetting (with scaling and
