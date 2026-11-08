@@ -60,25 +60,33 @@ BOOL shadow_attach(SURFREC *r)
 void shadow_upload(SURFREC *r)
 {
     if (!r->sh_handle || !r->sh_lin_newer) return;
+    PROF_PUSH(PC_SHADOW);
+    PROF_COUNT(PK_SHUP, 1);
+    PROF_BYTES(PB_GPUCOPY, r->width * r->height * (r->bpp / 8));
     if (r->window && r->win_off < blk->cur.pitch * blk->cur.height) wait_gdi();   /* GDI's screen */
     blt_copy(r->sh_gpu, 0, 0, r->gpu, r->pitch, 0, r->width, r->height, copy_format(r));
     r->sh_lin_newer = FALSE;
+    PROF_POP(PC_SHADOW);
 }
 
 void shadow_resolve(SURFREC *r)
 {
     DWORD seq;
     if (!r->sh_handle || !r->sh_gpu_newer) return;
+    PROF_PUSH(PC_SHADOW);
+    PROF_COUNT(PK_RESOLVE, 1);
+    PROF_BYTES(PB_GPUCOPY, r->width * r->height * (r->bpp / 8));
     blt_copy(r->gpu, r->pitch, 0, r->sh_gpu, 0, 0, r->width, r->height, copy_format(r));
     r->sh_gpu_newer = FALSE;
     if ((seq = chan_submit()) != 0) r->last_seq = seq;
+    PROF_POP(PC_SHADOW);
 }
 
 void shadow_free(SURFREC *r)
 {
     struct nv50_bo_free_in in;
     if (!r->sh_handle) return;
-    chan_wait(r->last_seq);
+    chan_wait(r->last_seq, PW_FREE);
     ZeroMemory(&in, sizeof in);
     in.handle = r->sh_handle;
     vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);

@@ -64,12 +64,14 @@ void hal_log(const char *fmt, ...)
      * dump of 280 characters hung Windows in 3DMark2001's fill-rate test) */
     char buf[1025];
     va_list ap;
+    PROF_PUSH(PC_LOG);
     va_start(ap, fmt);
     wvsprintfA(buf, fmt, ap);
     va_end(ap);
     e9("nv50hal: ");
     e9(buf);
     e9("\r\n");
+    PROF_POP(PC_LOG);
 }
 
 /* 16:16 address of something inside the block, for DDRAW16. */

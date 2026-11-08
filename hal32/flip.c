@@ -193,7 +193,8 @@ static BOOL flip_write(SURFREC *targ)
 {
     struct nv50_scanout_status_out st;
     DWORD t0, from = scan_base;
-    chan_wait(targ->last_seq);                  /* the new picture is finished */
+    BOOL line_wait = FALSE;
+    chan_wait(targ->last_seq, PW_FLIP_GPU);     /* the new picture is finished */
     ZeroMemory(&st, sizeof st);
     t0 = GetTickCount();
     /* Not in the 8 lines before the take point: CR35 and CR0C/CR0D are two
@@ -203,7 +204,12 @@ static BOOL flip_write(SURFREC *targ)
      * crossed the take point counts as landed after it (below). */
     while (scan_status(&st) && st.take_line && st.line + 8 >= st.take_line && st.line <= st.take_line &&
            GetTickCount() - t0 < 5)
-        ;
+        if (!line_wait) {
+            line_wait = TRUE;
+            PROF_WAIT_BEGIN(PW_FLIP_LINE);
+        }
+    if (line_wait) PROF_WAIT_END(PW_FLIP_LINE);
+    else PROF_WAIT_CHECK(PW_FLIP_LINE);
     if (!set_base(targ->win_off)) return FALSE;
     flip_total = st.total;
     flip_frame_us = st.frame_us;
@@ -264,8 +270,10 @@ void flip_wait_for(DWORD cpu)
     DWORD t0 = GetTickCount();
     if (flip_rule_now.nowait) return;           /* vsync off: it tears, as it always did */
     if (!flip_pending || flip_taken || cpu != flip_old_cpu) return;
+    PROF_WAIT_BEGIN(PW_ONSCREEN);
     while (flip_takes() < 1 && GetTickCount() - t0 < 100)
         ;
+    PROF_WAIT_END(PW_ONSCREEN);
 }
 
 static void flip_summary(void)
@@ -315,6 +323,8 @@ static void flip_stats(void)
 {
     LARGE_INTEGER now;
     __int64 us;
+    PROF_COUNT(PK_FRAMES, 1);
+    if (prof_on) prof_flip_still_(FALSE);
     fs.flips++;
     ft.flips++;
     if (!qpf.QuadPart) return;
@@ -345,6 +355,7 @@ DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
     DWORD save[2], r;
     flip_entry = TRUE;
     hal_enter("Flip", save);
+    PROF_ENTRY(PE_FLIP);
     flip_entry = FALSE;
     r = Flip32_body(d);
     hal_leave(save);
@@ -372,6 +383,8 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
         fs.still++;
         ft.still++;
         if (takes >= 1) fs.limited++;           /* the old start is off screen: only the limit holds it */
+        PROF_COUNT(PK_FLIPSTILL, 1);
+        if (prof_on) prof_flip_still_(TRUE);
         d->ddRVal = DDERR_WASSTILLDRAWING;      /* DirectDraw tries again with DDFLIP_WAIT */
         return DDHAL_DRIVER_HANDLED;
     }
@@ -459,6 +472,7 @@ static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d)
     struct nv50_scanout_status_out st;
     DWORD t0 = GetTickCount();
     if (!scan_status(&st)) return DDHAL_DRIVER_NOTHANDLED;
+    if (d->dwFlags == DDWAITVB_BLOCKBEGIN || d->dwFlags == DDWAITVB_BLOCKEND) PROF_WAIT_BEGIN(PW_VBLANK);
     switch (d->dwFlags) {
     case DDWAITVB_I_TESTVB:
         d->bIsInVB = in_vblank(&st);
@@ -478,6 +492,7 @@ static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d)
     default:
         return DDHAL_DRIVER_NOTHANDLED;
     }
+    PROF_WAIT_END(PW_VBLANK);                   /* nothing when nothing was pushed */
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }

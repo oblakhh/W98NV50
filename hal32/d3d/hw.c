@@ -70,7 +70,7 @@ BOOL d3dhw_ready(void)
     g3d_init(chan_pb(), &b);
     d3ddraw_cb_reset();
     if (!(seq = chan_submit())) { hw.failed = TRUE; return FALSE; }
-    chan_wait(seq);
+    chan_wait(seq, PW_INIT);
     hw.ready = chan_ready();
     hw.rt = hw.z = NULL;
     hw.ring_pos = 0;
@@ -88,7 +88,7 @@ void d3dhw_fini(void)
     DWORD i;
     if (hw.ready) {
         d3dtex_reset();                 /* the textures' copies go with the tables */
-        chan_wait(blk->halLastSeq);
+        chan_wait(blk->halLastSeq, PW_INIT);
     }
     for (i = 0; i < NBUF; i++)
         if (hw.h[i]) {
@@ -118,7 +118,7 @@ static void seg_take(DWORD seg)
         DWORD seq = chan_submit();
         if (seq) d3dhw_ring_fence(seq);
     }
-    chan_wait(hw.ring_seq[seg]);
+    chan_wait(hw.ring_seq[seg], PW_RING);
 }
 
 /* n bytes of the vertex ring for the CPU to fill; *gpu gets their GPU
@@ -198,10 +198,14 @@ SURFREC *d3dhw_bind(D3DCTX *c)
  * bit for bit; colour is a D3DCOLOR (A8R8G8B8) */
 void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, const RECT *rects, DWORD n)
 {
-    SURFREC *rt = d3dhw_bind(c);
+    SURFREC *rt;
     float rgba[4];
     DWORD i, buffers = flags & (G3D_CLEAR_COLOR | G3D_CLEAR_DEPTH | G3D_CLEAR_STENCIL), seq;
-    if (!rt) return;
+    PROF_PUSH(PC_CLEAR);
+    if (!(rt = d3dhw_bind(c))) {
+        PROF_POP(PC_CLEAR);
+        return;
+    }
     if (!hw.z) buffers &= G3D_CLEAR_COLOR;
     rgba[0] = (float)((color >> 16) & 0xFF) / 255.0f;
     rgba[1] = (float)((color >> 8) & 0xFF) / 255.0f;
@@ -218,4 +222,5 @@ void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, co
         rt->last_seq = seq;
         if (hw.z) hw.z->last_seq = seq;
     }
+    PROF_POP(PC_CLEAR);
 }

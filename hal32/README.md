@@ -334,6 +334,59 @@ image base 0xBFE80000, as KERNEL32 0xBFF70000 and USER32 0xBFC00000), so
 the DLL's one import table holds in every process; check_imports allows
 kernel32, user32 and advapi32.
 
+## Profile: where the HAL's time goes
+
+`HKLM\Software\nvlegacy\nv50`, DWORD value `Profile` (absent = 0 = off),
+read at every ContextCreate like PsDebug. Non-zero switches the profile
+on (a value of 500 or more is the summary interval in ms, else 2000);
+the log says `profile on: rdtsc N MHz against QueryPerformanceCounter`
+(rdtsc is calibrated once, 50 ms against QPC, when it goes on). Off,
+every probe is a load and a branch; on, an rdtsc and a few adds, nothing
+logged in the hot path (prof.h, prof.c).
+
+    REGEDIT4
+
+    [HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50]
+    "Profile"=dword:00000001
+
+Every interval with drawing or flips, at the first HAL exit after it, a
+block of five lines `prof #N ...`; at ContextDestroy the same block for
+the whole context (`prof ctx N total`; 3DMark2001 makes a context per
+test, so that is one test's total). Per frame (`/fr`, frames = flips
+taken) or, without flips, per second:
+
+    prof #3 2.0 s: 412 frames (205.9 fps), dp2 3.0/fr, draws 120.0/fr (refused 0.0); in the HAL 2512.3 us/fr of 4856.1 (51.7 %), waiting 830.2 us/fr; clocks core 399 shader 810 memory 399 MHz
+    prof #3 us/fr: walk 60.1 scan 3.2 lookup 25.0 prep 210.4 prog 12.3 tex 80.2 rs 30.1 const 250.7 vtx 700.3 idx 90.4 emit 20.1 submit 15.2 shadow 4.1 flip 40.2 vxd 30.3 log 0.1 | wait 830.2 | entries (calls x us) dp2 3.0x560.1 clear 1.0x20.3 flip 1.0x870.4 other 2.0x5.1
+    prof #3 waits/fr: flip_gpu 1.0x800.1us (passed 0.0) ring 0.1x290.0us (passed 0.9) pb 0.0x0.0us (passed 0.0)
+    prof #3 counts/fr: kicks 5.0 fence reads 12.0 tex flushes 1.0 tex binds 130.0 tex binds emitted 40.0 program binds 20.0 rs 60.0 viewports 2.0 vs const 120.0 ps const 120.0 stream binds 120.0 lookups 240.0 lookup steps 9000.0 vxd 3.0 resolves 1.0
+    prof #3 bytes/fr: vertices 2400000.0 indices 60000.0 constants 500000.0 pushbuffer 700000.0 index scan 30000.0 gpu copies 3145728.0; vxd calls (x us): status 2.0x8.1 base 1.0x9.2
+
+(numbers invented to show the format). Line 1: the interval, frames and
+fps, DrawPrimitives2 calls and draws, the time inside HAL entry points
+against the wall time (the rest is the application, the runtime and
+everything else), the time spent waiting, the clocks (CLOCKS_GET). Line
+2: exclusive time per category (prof.h PC_*; they add up to the time in
+the HAL), then the entry points with calls x average inclusive us.
+`walk` is DrawPrimitives2's own token walk and state tokens, `scan` the
+pass that finds the vertices a DX7 call uses, `lookup` surface handle
+lookups, `prep` draw validation (keys, lights), `prog` program lookups
+and binds, `tex` texture binds and uploads, `rs` render state and
+viewport methods, `const` constant uploads, `vtx` vertex copies into the
+ring and stream binds, `idx` index range scans and inline indices,
+`emit` the draw methods, `submit` the kicks, `shadow` render target
+copies, `cpucopy` CPU copies (Blt from system memory, TEXBLT,
+BUFFERBLT). Line 3: each wait site (prof.h PW_*) as times waited x
+average us, and the times the site found nothing to wait for; `Flip held
+by WASSTILLDRAWING` is the time from a refused Flip to the one taken (the
+runtime's spin, outside the HAL). Line 4: counts (prof.h PK_*): kicks
+(each ends with a REF_CNT, which makes the FIFO wait for the engine to
+go idle), fence reads (uncached control page reads, about 1.3 us each
+under VFIO), texture cache flushes (each with GRAPH_SERIALIZE), the state
+the draws emitted again. Line 5: bytes: vertices the CPU copied into the
+ring (VRAM through BAR1), indices and constants pushed inline, the whole
+pushbuffer, CPU copies, indices read on the CPU, 2D-engine copies; the
+VxD calls by code.
+
 ## Phase 3 plan (DirectDraw HAL)
 
 Steps in order; each is done when its check passes on the card and the

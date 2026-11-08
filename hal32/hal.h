@@ -17,6 +17,7 @@
 #include "nv50core/api.h"
 #include "nv50dd.h"
 #include "pb.h"
+#include "prof.h"
 
 #define SASSERT(c, n) typedef char nv50hal_assert_##n[(c) ? 1 : -1]
 
@@ -93,7 +94,7 @@ DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = 
 void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
                DWORD fmt);
 BOOL  chan_passed(DWORD seq);           /* has the channel passed fence seq (0 = always) */
-void  chan_wait(DWORD seq);             /* wait for it (rule 7: logs and gives up after ~2 s) */
+void  chan_wait(DWORD seq, int site);   /* wait for it (rule 7: logs and gives up after ~2 s); site: PW_* (prof.h) */
 void  wait_gdi(void);                   /* the GDI channel's last fence (nv50.drv's drawing) */
 DWORD WINAPI Blt32(LPDDHAL_BLTDATA d);
 DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);

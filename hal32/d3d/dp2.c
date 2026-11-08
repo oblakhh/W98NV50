@@ -207,6 +207,7 @@ static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride)
 {
     const BYTE *cmd, *next;
     DWORD need = 0;
+    PROF_PUSH(PC_SCAN);
     for (cmd = start; cmd + sizeof(D3DHAL_DP2COMMAND) <= end; cmd = next) {
         const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)cmd;
         const BYTE *p = (const BYTE *)(c + 1);
@@ -244,12 +245,14 @@ static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride)
         default:
             break;
         }
+        if (idx) PROF_BYTES(PB_SCAN, cnt * 2);
         for (i = 0; idx && i < cnt; i++) {
             DWORD v = base + idx[(i / per) * step + i % per] + 1;
             if (v > top) top = v;
         }
         if (top > need) need = top;
     }
+    PROF_POP(PC_SCAN);
     return need;
 }
 
@@ -344,7 +347,17 @@ static DWORD verts_for(DWORD pt, DWORD n)
 /* a vertex or index buffer surface: its memory (system memory for the
  * runtime's buffers; a linear address for video memory) and its size */
 static DWORD n_trace_buf;
+static const BYTE *buffer_of_(D3DCTX *ctx, DWORD handle, DWORD *size);
 static const BYTE *buffer_of(D3DCTX *ctx, DWORD handle, DWORD *size)
+{
+    const BYTE *r;
+    PROF_PUSH(PC_LOOKUP);
+    r = buffer_of_(ctx, handle, size);
+    PROF_POP(PC_LOOKUP);
+    return r;
+}
+
+static const BYTE *buffer_of_(D3DCTX *ctx, DWORD handle, DWORD *size)
 {
     LPDDRAWI_DDRAWSURFACE_LCL s = handle ? d3d_surface(ctx->ddlcl, handle) : NULL;
     if (n_trace_buf < 8) {
@@ -452,6 +465,8 @@ static void bad8(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
 static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD *hi)
 {
     DWORD i, a = 0xFFFFFFFFul, b = 0;
+    PROF_PUSH(PC_IDX);
+    PROF_BYTES(PB_SCAN, n * istride);
     for (i = 0; i < n; i++) {
         DWORD v = istride == 4 ? ((const DWORD *)ib)[i] : ((const WORD *)ib)[i];
         if (v < a) a = v;
@@ -459,6 +474,7 @@ static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD
     }
     *lo = n ? a : 0;
     *hi = n ? b : 0;
+    PROF_POP(PC_IDX);
 }
 
 /* one DX8 draw token record: the stream 0 range and the indices */
@@ -755,9 +771,12 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
             DWORD ds = 0, ss = 0;
             BYTE *dst = (BYTE *)buffer_of(ctx, b->dwDDDestSurface, &ds);
             const BYTE *src = buffer_of(ctx, b->dwDDSrcSurface, &ss);
-            if (dst && src && (u64)b->rSrc.Offset + b->rSrc.Size <= ss && (u64)b->dwOffset + b->rSrc.Size <= ds)
+            if (dst && src && (u64)b->rSrc.Offset + b->rSrc.Size <= ss && (u64)b->dwOffset + b->rSrc.Size <= ds) {
+                PROF_PUSH(PC_CPUCOPY);
+                PROF_BYTES(PB_CPUCOPY, b->rSrc.Size);
                 CopyMemory(dst + b->dwOffset, src + b->rSrc.Offset, b->rSrc.Size);
-            else note8(ctx, "BUFFERBLT outside the buffers", b->dwDDDestSurface, b->dwDDSrcSurface);
+                PROF_POP(PC_CPUCOPY);
+            } else note8(ctx, "BUFFERBLT outside the buffers", b->dwDDDestSurface, b->dwDDSrcSurface);
         }
         break;
     case D3DDP2OP_SETPIXELSHADER:
@@ -888,7 +907,9 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     case D3DDP2OP_TEXBLT: {
         DWORD i;
         d3d_draw_flush(ctx);            /* draws before it sample the old texels */
+        PROF_PUSH(PC_CPUCOPY);
         for (i = 0; i < c->wStateCount; i++) d3dtex_blt(ctx, (const D3DHAL_DP2TEXBLT *)p + i);
+        PROF_POP(PC_CPUCOPY);
         break;
     }
     case D3DDP2OP_VIEWPORTINFO: {
@@ -1227,6 +1248,8 @@ DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 {
     DWORD save[2], r;
     hal_enter("DrawPrimitives2", save);
+    PROF_ENTRY(PE_DP2);
+    PROF_COUNT(PK_DP2, 1);
     r = DrawPrimitives2_32_body(d);
     hal_leave(save);
     return r;
@@ -1324,6 +1347,7 @@ DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d)
 {
     DWORD save[2], r;
     hal_enter("Clear2", save);
+    PROF_ENTRY(PE_CLEAR);
     r = Clear2_32_body(d);
     hal_leave(save);
     return r;

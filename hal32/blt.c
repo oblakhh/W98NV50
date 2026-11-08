@@ -56,6 +56,7 @@ BOOL chan_ready(void)
 
 static DWORD ref_now(void)
 {
+    PROF_COUNT(PK_FREADS, 1);           /* an uncached read of the control page (about 1.3 us under VFIO) */
     return *(volatile const DWORD *)(blk->halCtrlFlat + PB_CHAN_REF);
 }
 
@@ -68,12 +69,16 @@ BOOL chan_passed(DWORD seq)
 /* Rule 7: about 2 s, then the core logs PGRAPH/PFIFO through a FENCE_WAIT
  * that cannot succeed (pb_ref fences do not touch the fence page), and the
  * channel is given up. */
-void chan_wait(DWORD seq)
+void chan_wait(DWORD seq, int site)
 {
     DWORD t0;
     struct nv50_fence_wait_in in;
     struct nv50_fence_wait_out out;
-    if (chan_passed(seq) || blk->halBroken) return;
+    if (chan_passed(seq) || blk->halBroken) {
+        PROF_WAIT_CHECK(site);
+        return;
+    }
+    PROF_WAIT_BEGIN(site);
     t0 = GetTickCount();
     while (!chan_passed(seq))
         if (GetTickCount() - t0 > 2000) {
@@ -85,8 +90,9 @@ void chan_wait(DWORD seq)
             vxd_call(NV50_IOCTL_FENCE_WAIT, &in, sizeof in, &out, sizeof out);
             hal_log("fence %lx not reached in 2 s (REF %lx); hang state on COM1", seq, ref_now());
             give_up("GPU did not finish");
-            return;
+            break;
         }
+    PROF_WAIT_END(site);
 }
 
 /* The GDI channel's last fence: nv50.drv's drawing on the primary is done
@@ -102,13 +108,19 @@ void wait_gdi(void)
     want = blk->gdiLastSeq;
     if (++primary_locks <= 4)
         hal_log("GDI wait #%lu: REF %lx, last fence %lx", primary_locks, *ref, want);
-    if ((LONG)(*ref - want) >= 0) return;
+    PROF_COUNT(PK_FREADS, 1);
+    if ((LONG)(*ref - want) >= 0) {
+        PROF_WAIT_CHECK(PW_GDI);
+        return;
+    }
+    PROF_WAIT_BEGIN(PW_GDI);
     t0 = GetTickCount();
     while ((LONG)(*ref - want) < 0)
         if (GetTickCount() - t0 > 2000) {
             hal_log("GDI channel did not reach fence %lx (REF %lx) in 2 s", want, *ref);
-            return;
+            break;
         }
+    PROF_WAIT_END(PW_GDI);
 }
 
 /* pb.c asks this while it waits for ring or IB space. */
@@ -116,6 +128,7 @@ static DWORD ring_t0;
 static int ring_wait(struct pb *p, u32 polls, void *ctx)
 {
     (void)p; (void)ctx;
+    if (prof_on) prof_ring_wait_(polls);
     if (polls % 4096 != 4095) return 0;
     if (polls == 4095) ring_t0 = GetTickCount();
     else if (GetTickCount() - ring_t0 > 2000) {
@@ -135,14 +148,25 @@ DWORD chan_submit(void)
     return submit();
 }
 
+static DWORD prof_cur;                  /* PB()->cur at the last submit: the pushbuffer bytes between kicks */
 static DWORD submit(void)
 {
-    DWORD seq = pb_ref(PB());
+    DWORD seq;
+    PROF_PUSH(PC_SUBMIT);
+    seq = pb_ref(PB());
+    if (prof_on) {
+        DWORD cur = PB()->cur;
+        prof_k[PK_KICKS]++;
+        prof_b[PB_PUSH] += 4ull * (cur >= prof_cur ? cur - prof_cur : PB()->size_words - prof_cur + cur);
+        prof_cur = cur;
+    }
     if (!seq || pb_kick(PB())) {
+        PROF_POP(PC_SUBMIT);
         give_up("fence/kick refused");
         return 0;
     }
     blk->halLastSeq = seq;
+    PROF_POP(PC_SUBMIT);
     return seq;
 }
 
@@ -187,7 +211,7 @@ void chan_init(void)
         return;
     }
     seq = submit();
-    chan_wait(seq);
+    chan_wait(seq, PW_INIT);
     if (chan_ready())
         hal_log("DirectDraw channel %lu: pb %08lx (%lu KB), control %08lx, framebuffer at GPU %08lx%08lx", out.chan,
                 out.pb_lin, out.pb_size >> 10, out.ctrl_lin, (DWORD)(fb_gpu >> 32), (DWORD)fb_gpu);
@@ -343,6 +367,7 @@ static BOOL copy_rows(BYTE *dbase, DWORD dpitch, const BYTE *sbase, DWORD spitch
     rows = ((DWORD)h + bw - 1) / bw;
     sp = sbase + (DWORD)sy / bw * spitch + (DWORD)sx / bw * bpb;
     dp = dbase + (DWORD)dy / bw * dpitch + (DWORD)dx / bw * bpb;
+    PROF_BYTES(PB_CPUCOPY, row * rows);
     for (y = 0; y < rows; y++) CopyMemory(dp + y * dpitch, sp + y * spitch, row);
     return TRUE;
 }
@@ -409,11 +434,12 @@ static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
     flip_wait_for((DWORD)dg->fpVidMem);        /* not while it is still on screen */
     if (r) {
         shadow_resolve(r);                      /* Direct3D's picture into the linear memory first */
-        chan_wait(r->last_seq);
+        chan_wait(r->last_seq, PW_SYSBLT);
     } else {
-        chan_wait(blk->halLastSeq);
+        chan_wait(blk->halLastSeq, PW_SYSBLT);
     }
     if (screen) wait_gdi();
+    PROF_PUSH(PC_CPUCOPY);
     if (d->IsClipped) {
         /* prDestRects are in destination coordinates; the source follows
          * the unclipped rectangles' offset */
@@ -433,8 +459,10 @@ static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
     } else if (!copy_rows(dbase, dpitch, (const BYTE *)ss->lpGbl->fpVidMem, spitch, d->rDest.left, d->rDest.top,
                           d->rSrc.left, d->rSrc.top, d->rDest.right - d->rDest.left, d->rDest.bottom - d->rDest.top,
                           bw, bpb)) {
+        PROF_POP(PC_CPUCOPY);
         return FALSE;
     }
+    PROF_POP(PC_CPUCOPY);
     if (r) {
         r->cpu_written = TRUE;
         if (r->sh_handle) r->sh_lin_newer = TRUE;
@@ -448,6 +476,7 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
 {
     DWORD save[2], r;
     hal_enter("Blt", save);
+    PROF_ENTRY(PE_BLT);
     r = Blt32_body(d);
     d3dtex_gpu_written();               /* the destination may be a texture */
     hal_leave(save);
@@ -572,7 +601,7 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
     if (!fill && src.rec) src.rec->last_seq = seq;
     if (fill) n_fill++;
     else n_blt++;
-    if (primary) chan_wait(seq);
+    if (primary) chan_wait(seq, PW_BLT);
     d->ddRVal = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }
@@ -592,5 +621,6 @@ static DWORD GetBltStatus32_body(LPDDHAL_GETBLTSTATUSDATA d)
     SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
     if (d->dwFlags & DDGBS_CANBLT) d->ddRVal = DD_OK;  /* the ring takes more work at any time */
     else d->ddRVal = !r || chan_passed(r->last_seq) ? DD_OK : DDERR_WASSTILLDRAWING;
+    if (d->ddRVal != DD_OK) PROF_COUNT(PK_BLTSTILL, 1);
     return DDHAL_DRIVER_HANDLED;
 }

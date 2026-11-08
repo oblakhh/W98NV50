@@ -180,8 +180,18 @@ DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
 {
     HANDLE h = vxd();
     DWORD got, t0 = GetTickCount(), r = 0, dt;
+    unsigned long long p0 = 0;
     if (!h) return ERROR_DEV_NOT_EXIST;
+    if (prof_on) {
+        prof_k[PK_VXD]++;
+        prof_push_(PC_VXD);
+        p0 = prof_tsc();
+    }
     if (!DeviceIoControl(h, code, in, in_size, out, out_size, &got, NULL)) r = GetLastError();
+    if (prof_on) {
+        prof_vxd_(code, prof_tsc() - p0);
+        prof_pop_(PC_VXD);
+    }
     if ((dt = GetTickCount() - t0) > 200) hal_log("VxD call %08lx took %lu ms (pid %lx)", code, dt, GetCurrentProcessId());
     return r;
 }
@@ -210,11 +220,13 @@ void hal_enter(const char *what, DWORD *save)
     in_pid = me;
     in_what = what;
     in_t0 = GetTickCount();
+    if (prof_on) prof_enter_();         /* PROF_ENTRY retags it for the entries counted apart */
     if (!save[0]) flip_poll();          /* vsync off: a start waiting for the display's take point */
 }
 
 void hal_leave(const DWORD *save)
 {
+    if (prof_on) prof_leave_();         /* may log the profile's summary (every 2 s) */
     in_pid = save[0];
     in_what = (const char *)save[1];
 }

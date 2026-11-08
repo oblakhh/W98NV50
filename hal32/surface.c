@@ -93,7 +93,7 @@ static void surf_free(SURFREC *r)
 {
     struct nv50_bo_free_in in;
     DWORD e;
-    chan_wait(r->last_seq);             /* the GPU is done with it */
+    chan_wait(r->last_seq, PW_FREE);    /* the GPU is done with it */
     d3dhw_forget(r);
     shadow_free(r);
     if (r->window) {                    /* flip chain buffer: the chain goes as a whole */
@@ -199,7 +199,7 @@ static void chain_free(const char *why)
     DWORD i, n = 0;
     for (i = 0; i < MAX_SURFACES; i++)
         if (surfs[i].handle == WINDOW_HANDLE) {
-            chan_wait(surfs[i].last_seq);
+            chan_wait(surfs[i].last_seq, PW_FREE);
             d3dhw_forget(&surfs[i]);
             shadow_free(&surfs[i]);
             ZeroMemory(&surfs[i], sizeof surfs[i]);
@@ -378,6 +378,7 @@ DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
 {
     DWORD save[2], r;
     hal_enter("Lock", save);
+    PROF_ENTRY(PE_LOCK);
     r = Lock32_body(d);
     hal_leave(save);
     return r;
@@ -394,7 +395,7 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
     flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
     if (r) {
         shadow_resolve(r);              /* Direct3D: what was drawn, into the linear surface */
-        chan_wait(r->last_seq);
+        chan_wait(r->last_seq, PW_LOCK);
         if (!(d->dwFlags & DDLOCK_READONLY)) {
             r->cpu_written = TRUE;
             if (r->sh_handle) r->sh_lin_newer = TRUE;

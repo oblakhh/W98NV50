@@ -199,7 +199,7 @@ static void free_slot(DWORD i)
     TEX *t = &tex[i];
     struct nv50_bo_free_in in;
     DWORD l;
-    chan_wait(blk->halLastSeq);         /* no queued draw samples it any more */
+    chan_wait(blk->halLastSeq, PW_TEXFREE);    /* no queued draw samples it any more */
     for (l = 0; l < 6 * MAX_LEVELS; l++)
         if (t->lvl[l]) t->lvl[l]->tex_slot = 0;
     if (t->bo) {
@@ -481,7 +481,7 @@ static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
     for (i = 0; i < n_tsc; i++)
         if (!memcmp(tsc_tab[i], k, sizeof k)) return i;
     if (n_tsc == MAX_TSC) {             /* full: start again once nothing queued uses an entry */
-        chan_wait(blk->halLastSeq);
+        chan_wait(blk->halLastSeq, PW_TEXFREE);
         n_tsc = 0;
         d3dtex_unbind();
     }
@@ -516,7 +516,7 @@ static BOOL texels(LPDDRAWI_DDRAWSURFACE_LCL s, BYTE **p, DWORD *pitch, DWORD *b
     }
     if (r) {                            /* ours: the GPU is done with it, drawings are in it */
         shadow_resolve(r);
-        chan_wait(r->last_seq);
+        chan_wait(r->last_seq, PW_TEXBLT);
         *pitch = r->pitch;
     }
     return TRUE;
@@ -559,6 +559,7 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
         if (w <= 0 || h <= 0 || l < 0 || t < 0 || x < 0 || y < 0) break;
         row = ((DWORD)w + sbw - 1) / sbw * sbpb;
         rows = ((DWORD)h + sbw - 1) / sbw;
+        PROF_BYTES(PB_CPUCOPY, row * rows);
         for (k = 0; k < rows; k++)
             CopyMemory(dp + ((DWORD)y / dbw + k) * dpitch + (DWORD)x / dbw * dbpb,
                        sp + ((DWORD)t / sbw + k) * spitch + (DWORD)l / sbw * sbpb, row);
@@ -590,9 +591,12 @@ static void upload(TEX *t, DWORD k, DWORD l)
         if (!dst) return;
         dst += (DWORD)((256 - (src & 255)) & 255);
         src = (src + 255) & ~(u64)255;
+        PROF_BYTES(PB_CPUCOPY, row * rows);
         for (y = 0; y < rows; y++) CopyMemory(dst + y * aligned, (const BYTE *)r->cpu + y * pitch, row);
         pitch = aligned;
     }
+    PROF_COUNT(PK_TEXUP, 1);
+    PROF_BYTES(PB_GPUCOPY, row * rows);
     blt_copy(t->gpu + off, 0, tm, src, pitch, 0, row / f->cpb, rows, f->copy);
 }
 
@@ -602,9 +606,14 @@ static void upload(TEX *t, DWORD k, DWORD l)
 void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
-    TEX *t = tex_of(c, stage, &lcl);
+    TEX *t;
     DWORD l, k, slot, tsc, n = 0, seq;
-    if (!t) return;
+    PROF_PUSH(PC_TEX);
+    PROF_COUNT(PK_TEXBIND, 1);
+    if (!(t = tex_of(c, stage, &lcl))) {
+        PROF_POP(PC_TEX);
+        return;
+    }
     slot = (DWORD)(t - tex);
     for (k = 0; k < t->nface; k++)
         for (l = 0; l < t->nlvl; l++) {
@@ -630,11 +639,14 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
     tsc = sampler(c, stage, dbg);
     if (flush_needed) {
         g3d_tex_flush(chan_pb());
+        PROF_COUNT(PK_TEXFLUSH, 1);
         flush_needed = FALSE;
     }
     if (bound_tic[stage] != slot || bound_tsc[stage] != tsc) {
         g3d_tex_bind(chan_pb(), 2, stage, slot, tsc);
+        PROF_COUNT(PK_TEXBINDHW, 1);
         bound_tic[stage] = slot;
         bound_tsc[stage] = tsc;
     }
+    PROF_POP(PC_TEX);
 }

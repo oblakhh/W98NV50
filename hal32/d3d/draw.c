@@ -151,7 +151,7 @@ static struct {
 
 static void cache_reset(void)
 {
-    chan_wait(blk->halLastSeq);         /* nothing may still run the old code */
+    chan_wait(blk->halLastSeq, PW_PROGRESET);  /* nothing may still run the old code */
     ZeroMemory(progs, sizeof progs);
     seg_next[0] = seg_next[1] = 0;
     st.vp = st.fp = NULL;
@@ -228,6 +228,7 @@ static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, co
     (void)*(volatile DWORD *)&dst[sp.code_words - 1];   /* the writes land before what follows */
     sh_program_free(&sp);
     n_compiled++;
+    PROF_COUNT(PK_COMPILE, 1);
     if (user && n_ulog++ < 64) hal_log("3D: application's %s shader (serial %lu): program %lu, %lu instructions, %lu inputs, %lu outputs, "
                       "%lu gprs, %lu defs, samplers %lx, PsDebug %lx", stage ? "pixel" : "vertex", ((const UKEY *)key)->serial,
                       n_compiled, p->info.instructions, p->info.ninput, p->info.noutput, p->info.gpr_count, p->info.ndef,
@@ -505,6 +506,7 @@ static void cb_data(DWORD buf, const u32 *data, DWORD words, DWORD size)
 {
     DWORD fill = size / 4;
     if (cb_words[buf] > fill) fill = cb_words[buf];
+    PROF_BYTES(PB_CONST, 4 * (fill > words ? fill : words));
     g3d_cb_data(chan_pb(), buf, 0, data, words, fill);
     cb_words[buf] = words;
 }
@@ -863,6 +865,7 @@ static BOOL copy_streams(void)
         total += (call.bytes[s] + 15) & ~15ul;
     }
     if (!total) return FALSE;
+    PROF_BYTES(PB_VTX, total);
     if (!(dst = d3dhw_ring(total, &gpu))) {
         hal_log("3D: %lu bytes of vertices do not fit the ring", total);
         return FALSE;
@@ -939,6 +942,25 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
     return p;
 }
 
+/* the program lookups of prepare(), timed apart */
+static PROG *user_prog_t(D3DCTX *c, DWORD stage)
+{
+    PROG *p;
+    PROF_PUSH(PC_PROG);
+    p = user_prog(c, stage);
+    PROF_POP(PC_PROG);
+    return p;
+}
+
+static PROG *get_prog_t(DWORD stage, const void *key, DWORD keylen)
+{
+    PROG *p;
+    PROF_PUSH(PC_PROG);
+    p = get_prog(stage, 0, key, keylen, NULL, 0);
+    PROF_POP(PC_PROG);
+    return p;
+}
+
 static BOOL prepare(D3DCTX *c, BOOL points)
 {
     struct ffvs_key vk;
@@ -965,7 +987,7 @@ again:
     epoch = cache_epoch;
     uvp = ufp = NULL;
     if (call.lay.vreg_mask) {
-        if (!(uvp = user_prog(c, 0))) return FALSE;
+        if (!(uvp = user_prog_t(c, 0))) return FALSE;
     }
     /* what the vertex stage gives the pixel stage's fog (ff_fog_mode, for
      * the FF pixel key and the epilogue option of an application's pixel
@@ -977,7 +999,7 @@ again:
             if (uvp->info.out[i].sem == IR_SEM_FOG) c->ff.vs_writes_fog = 1;
             if (uvp->info.out[i].sem == IR_SEM_COLOR && uvp->info.out[i].sem_index == 1) c->ff.vs_writes_specular = 1;
         }
-    if (c->ps_serial && !(ufp = user_prog(c, 1))) return FALSE;
+    if (c->ps_serial && !(ufp = user_prog_t(c, 1))) return FALSE;
     if (epoch != cache_epoch) {         /* the pixel shader's compile reset the cache */
         if (tries++) return FALSE;
         goto again;
@@ -988,8 +1010,10 @@ again:
         c->ff.tex_target[i] = 0;
     }
     /* textures of the stages up to the first disabled one */
+    PROF_PUSH(PC_TEX);
     for (i = 0; i < FF_MAX_STAGES && c->ff.tss[i].colorop != D3DTOP_DISABLE; i++)
         c->ff.tex_target[i] = (u8)d3dtex_target(c, i);
+    PROF_POP(PC_TEX);
     if (c->ff.decl & FF_DECL_XYZRHW) c->ff.nlights = 0;
     else tnl_lights(c);                 /* D4 */
     if (((c->ff.decl & FF_DECL_XYZRHW) != 0) != st.vp_rhw) c->dirty |= D3DDIRTY_VIEWPORT | D3DDIRTY_VSCONST;
@@ -997,8 +1021,8 @@ again:
     c->ff.ps_is_ff = !ufp;
     ff_build_keys(&c->ff, &vk, &pk, order);
     CopyMemory(c->light_order, order, sizeof order);
-    vp = uvp ? uvp : get_prog(0, 0, &vk, sizeof vk, NULL, 0);
-    fp = ufp ? ufp : get_prog(1, 0, &pk, sizeof pk, NULL, 0);
+    vp = uvp ? uvp : get_prog_t(0, &vk, sizeof vk);
+    fp = ufp ? ufp : get_prog_t(1, &pk, sizeof pk);
     if (!vp || !fp) return FALSE;
     /* a compile reset the cache: the programs got before it are gone */
     if (epoch != cache_epoch) {
@@ -1009,13 +1033,17 @@ again:
         struct sh_program sv, sf;
         struct sh_nv50_linkage lk;
         struct sh_diag d;
+        PROF_PUSH(PC_PROG);
         as_program(vp, &sv);
         as_program(fp, &sf);
         if (sh_nv50_link(&sv, &sf, &lk, &d) != SH_OK) {
+            PROF_POP(PC_PROG);
             hal_log("3D: programs do not link: %s", d.msg);
             return FALSE;
         }
         g3d_programs(chan_pb(), &vp->info, vp->off, &fp->info, fp->off, &lk);
+        PROF_COUNT(PK_PROGBIND, 1);
+        PROF_POP(PC_PROG);
         if (vp != st.vp) { c->dirty |= D3DDIRTY_VSCONST; st.vtx_gen = 0; }
         if (fp != st.fp) c->dirty |= D3DDIRTY_PSCONST;
         st.vp = vp;
@@ -1024,23 +1052,33 @@ again:
     for (i = 0; i < FF_MAX_STAGES; i++)
         if (fp->info.sampler_mask & (1u << i))
             d3dtex_bind(c, i, fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0);
-    if (c->dirty & D3DDIRTY_RS) emit_rs(c);
-    if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; }
+    PROF_PUSH(PC_RS);
+    if (c->dirty & D3DDIRTY_RS) { emit_rs(c); PROF_COUNT(PK_RS, 1); }
+    if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; PROF_COUNT(PK_VP, 1); }
+    PROF_POP(PC_RS);
     /* the pixel stage's table-fog depth select follows the projection
      * matrix and the depth range, which only mark the vertex constants */
     if (c->dirty & D3DDIRTY_VSCONST) c->dirty |= D3DDIRTY_PSCONST;
-    if (c->dirty & D3DDIRTY_VSCONST) vs_constants(c, vp, rt);
-    if (c->dirty & D3DDIRTY_PSCONST) ps_constants(c, fp);
+    PROF_PUSH(PC_CONST);
+    if (c->dirty & D3DDIRTY_VSCONST) { vs_constants(c, vp, rt); PROF_COUNT(PK_VSCONST, 1); }
+    if (c->dirty & D3DDIRTY_PSCONST) { ps_constants(c, fp); PROF_COUNT(PK_PSCONST, 1); }
+    PROF_POP(PC_CONST);
     c->dirty = 0;
     /* the call's vertices into the ring, once */
+    PROF_PUSH(PC_VTX);
     if (!call.copied) {
-        if (!copy_streams()) return FALSE;
+        if (!copy_streams()) {
+            PROF_POP(PC_VTX);
+            return FALSE;
+        }
         vtx_flush();
     }
     if (st.vtx_gen != call.gen) {
         bind_streams(vp, &call.lay, call.stride, call.gpu, call.bytes);
+        PROF_COUNT(PK_STREAMS, 1);
         st.vtx_gen = call.gen;
     }
+    PROF_POP(PC_VTX);
     return TRUE;
 }
 
@@ -1061,12 +1099,14 @@ static void draw_arrays(DWORD prim, DWORD first, DWORD count)
 {
     struct pb *p = chan_pb();
     if (!count) return;
+    PROF_PUSH(PC_EMIT);
     pb_space(p, 8);
     m1(NV50_3D_VERTEX_BEGIN_GL, prim);
     pb_begin(p, S3D, NV50_3D_VERTEX_BUFFER_FIRST, 2);
     pb_push(p, first);
     pb_push(p, count);
     m1(NV50_3D_VERTEX_END_GL, 0);
+    PROF_POP(PC_EMIT);
 }
 
 /* indices: n of them, `step` WORDs apart (INDEXEDTRIANGLELIST has a
@@ -1076,6 +1116,8 @@ static void draw_indexed(DWORD prim, const WORD *idx, DWORD n, DWORD per, DWORD 
     struct pb *p = chan_pb();
     DWORD i, k, list[2], nl = 0;
     if (!n) return;
+    PROF_PUSH(PC_IDX);
+    PROF_BYTES(PB_IDX, (n + 1) / 2 * 8);    /* a method header and a word per pair */
     pb_space(p, 8);
     m1(NV50_3D_VB_ELEMENT_BASE, base);
     m1(NV50_3D_VERTEX_BEGIN_GL, prim);
@@ -1096,6 +1138,7 @@ static void draw_indexed(DWORD prim, const WORD *idx, DWORD n, DWORD per, DWORD 
     pb_space(p, 4);
     m1(NV50_3D_VERTEX_END_GL, 0);
     m1(NV50_3D_VB_ELEMENT_BASE, 0);
+    PROF_POP(PC_IDX);
 }
 
 /* IMM tokens: vertices inline in the command buffer */
@@ -1106,12 +1149,19 @@ static void draw_inline(D3DCTX *c, DWORD prim, const BYTE *v, DWORD count)
     DWORD sz[D3D_MAX_STREAMS];
     BYTE *dst;
     if (!count || !st.vp) return;
+    PROF_PUSH(PC_VTX);
     dst = d3dhw_ring(bytes, &gpu[0]);
-    if (!dst) return;
+    if (!dst) {
+        PROF_POP(PC_VTX);
+        return;
+    }
+    PROF_BYTES(PB_VTX, bytes);
     CopyMemory(dst, v, bytes);
     vtx_flush();
     sz[0] = bytes;
     bind_streams(st.vp, &call.lay, call.stride, gpu, sz);   /* DX7: the FVF reads stream 0 only */
+    PROF_COUNT(PK_STREAMS, 1);
+    PROF_POP(PC_VTX);
     st.vtx_gen = 0;                     /* the call's own vertices are bound again for the next token */
     draw_arrays(prim, 0, count);
     (void)c;
@@ -1121,8 +1171,13 @@ void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd)
 {
     const BYTE *p = (const BYTE *)(cmd + 1), *imm = (const BYTE *)(((DWORD)p + 3) & ~3ul);
     DWORD n = cmd->wPrimitiveCount, i;
-    BOOL points = cmd->bCommand == D3DDP2OP_POINTS;
-    if (!n || !prepare(c, points)) return;
+    BOOL points = cmd->bCommand == D3DDP2OP_POINTS, ok;
+    if (!n) return;
+    PROF_PUSH(PC_PREP);
+    ok = prepare(c, points);
+    PROF_POP(PC_PREP);
+    PROF_COUNT(ok ? PK_DRAWS : PK_DRAWSKIP, 1);
+    if (!ok) return;
     call_drew = TRUE;
     switch (cmd->bCommand) {
     case D3DDP2OP_POINTS:
@@ -1208,6 +1263,8 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
 {
     struct pb *p = chan_pb();
     DWORD i = 0, j, k;
+    PROF_PUSH(PC_IDX);
+    PROF_BYTES(PB_IDX, istride == 4 ? 4 * n : 2 * n + (n & 1) * 6);
     pb_space(p, 2);
     m1(NV50_3D_VERTEX_BEGIN_GL, prim);
     if (istride == 4) {
@@ -1233,6 +1290,7 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
     }
     pb_space(p, 2);
     m1(NV50_3D_VERTEX_END_GL, 0);
+    PROF_POP(PC_IDX);
 }
 
 /* A DX8 draw (DRAWPRIMITIVE and relatives) of the FVF vertices of stream
@@ -1245,6 +1303,7 @@ void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const D
 {
     static CALLVTX saved;               /* the call's own vertices (DX7 tokens); not on the stack: 1 KB */
     DWORD prim, nverts, s;
+    BOOL ok = FALSE;
     static DWORD trace;
     if (!c->lay8_ok || !prim8(pt, nprims, &prim, &nverts)) return;
     if (trace < 12) hal_log("  d3d_draw8: prim %lu, %lu vertices, streams %x, stream 0 %lu bytes apart from %08lx", pt,
@@ -1259,7 +1318,13 @@ void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const D
     call.count = ib ? n_v : nverts;
     call.copied = FALSE;
     call.gen = next_gen();
-    if (call.count && prepare(c, pt == D3DPT_POINTLIST)) {
+    if (call.count) {
+        PROF_PUSH(PC_PREP);
+        ok = prepare(c, pt == D3DPT_POINTLIST);
+        PROF_POP(PC_PREP);
+        PROF_COUNT(ok ? PK_DRAWS : PK_DRAWSKIP, 1);
+    }
+    if (ok) {
         call_drew = TRUE;
         if (trace < 12) hal_log("  d3d_draw8: prepared, ring %08lx%08lx", (DWORD)(call.gpu[0] >> 32), (DWORD)call.gpu[0]);
         if (ib) draw_elements(prim, ib, istride, nverts, sub);
