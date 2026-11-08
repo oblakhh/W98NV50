@@ -22,9 +22,13 @@
  *   nv50tool disp-state         read-only: PDISPLAY status and the core method mirror
  *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
- *   nv50tool disp-set [--out N] [--mode 1920x1080] [--hold s] [--dump f]  native mode on the
- *                               first TMDS output (or DCB entry N) scanning out a test pattern
- *                               from a VRAM BO; --hold keeps the process (and its polling) up (M4)
+ *   nv50tool disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080]
+ *                     [--hold s] [--dump f]
+ *                               native mode on the first TMDS output (or DCB entry N): the output
+ *                               timing is the sink's EDID preferred mode (--mode 1920x1080 forces
+ *                               the CEA fallback), the test pattern is drawn at the source size
+ *                               (default: the output size) in a VRAM BO and scaled onto the timing
+ *                               (default aspect); --hold keeps the process (and its polling) up (M4, M6)
  *
  * The phase-1 commands are ports of nouveau's bring-up, from source and
  * unverified on hardware; run them per docs/hw/bringup.md, not blind.
@@ -42,6 +46,7 @@
 #include "bios/bios.h"
 #include "disp/i2c.h"
 #include "disp/disp.h"
+#include "disp/edid.h"
 #include "bringup.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -264,44 +269,20 @@ static const char *dcb_type_name(u8 t)
     return "?";
 }
 
-/* one 128-byte EDID block at `offset`: header (block 0) and checksum
- * checked; 0, or -1 (logged by the caller) */
-static int edid_block(struct nv50_i2c_bus *bus, u8 offset, u8 *out)
-{
-    static const u8 hdr[8] = { 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00 };
-    u8 sum = 0;
-    int i;
-    if (nv50_i2c_bus_write_read(bus, 0x50, &offset, 1, out, 128)) return -1;
-    for (i = 0; i < 128; i++) sum = (u8)(sum + out[i]);
-    if (sum) return -1;
-    if (!offset && memcmp(out, hdr, 8)) return -1;
-    return 0;
-}
-
+/* the parsed block 0 (core/disp/edid.c) on one or two lines */
 static void edid_describe(const u8 *e)
 {
-    char name[14] = "";
-    int i, k;
-    u16 mfg = (u16)(e[8] << 8 | e[9]);
-    for (i = 0; i < 4; i++) {           /* descriptors at 54, 72, 90, 108 */
-        const u8 *d = e + 54 + 18 * i;
-        if (d[0] || d[1] || d[3] != 0xfc) continue;
-        for (k = 0; k < 13 && d[5 + k] != 0x0a; k++) name[k] = (char)d[5 + k];
-        name[k] = 0;
-    }
-    printf("    vendor %c%c%c, product %04x, EDID %u.%u, name \"%s\", %u extension block(s)\n",
-           '@' + ((mfg >> 10) & 31), '@' + ((mfg >> 5) & 31), '@' + (mfg & 31), e[10] | e[11] << 8, e[18], e[19],
-           name, e[126]);
-    {
-        const u8 *d = e + 54;           /* the first detailed timing: the preferred mode */
-        u32 clk = (u32)(d[0] | d[1] << 8) * 10;
-        u32 ha = d[2] | (d[4] & 0xf0) << 4, hb = d[3] | (d[4] & 0x0f) << 8;
-        u32 va = d[5] | (d[7] & 0xf0) << 4, vb = d[6] | (d[7] & 0x0f) << 8;
-        if (clk && ha + hb && va + vb) {
-            u64 mhz = (u64)clk * 100000u / ((u64)(ha + hb) * (va + vb));   /* refresh in 1/100 Hz */
-            printf("    preferred %ux%u, %u kHz, total %ux%u, %u.%02u Hz\n", ha, va, clk, ha + hb, va + vb,
-                   (unsigned)(mhz / 100), (unsigned)(mhz % 100));
-        }
+    struct nv50_edid id;
+    struct nv50_disp_timing t;
+    if (nv50_edid_parse(e, &id, &t)) { printf("    not a valid EDID block 0\n"); return; }
+    printf("    vendor %s, product %04x, EDID %u.%u, name \"%s\", %u extension block(s)\n", id.mfg, id.product,
+           id.version, id.revision, id.name, id.extensions);
+    if (id.preferred_valid) {
+        u64 hz = (u64)t.clock * 100000u / ((u64)t.htotal * t.vtotal);   /* refresh in 1/100 Hz */
+        printf("    preferred %ux%u, %u kHz, total %ux%u, sync %c%c, %u.%02u Hz\n", t.hdisplay, t.vdisplay, t.clock,
+               t.htotal, t.vtotal, t.nhsync ? '-' : '+', t.nvsync ? '-' : '+', (unsigned)(hz / 100), (unsigned)(hz % 100));
+    } else {
+        printf("    no usable preferred timing in descriptor 1\n");
     }
 }
 
@@ -330,30 +311,24 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
             printf("  %d: type %02x location %u hpd %02x\n", i, ce.type, ce.location, ce.hpd);
     for (i = 0; i < 8; i++) {
         struct nv50_i2c_bus bus;
-        int tries, ok = 0, fails = 0;
+        u32 len;
         if (!(ports & (1u << i))) continue;
         if (nv50_i2c_bus_open(c, &b, (u8)i, &bus)) {
             printf("i2c %d: not a bit-banged port this tool drives\n", i);
             continue;
         }
         nv50_i2c_bus_init(&bus);
-        for (tries = 0; tries < 20 && !ok; tries++) {
-            if (!edid_block(&bus, 0, edid)) ok = 1;
-            else fails++;
-        }
-        if (!ok) {
-            printf("i2c %d (port %06x): no EDID (%d tries)\n", i, bus.addr, fails);
+        if (nv50_edid_read(&bus, edid, &len, 20)) {
+            printf("i2c %d (port %06x): no EDID\n", i, bus.addr);
             continue;
         }
         found++;
-        printf("i2c %d (port %06x): EDID after %d failed tries\n", i, bus.addr, fails);
+        printf("i2c %d (port %06x): EDID, %u bytes\n", i, bus.addr, len);
         edid_describe(edid);
-        if (edid[126] && edid_block(&bus, 128, edid + 128)) printf("    extension block: read failed\n");
         if (save) {
             FILE *f = fopen(save, "wb");
-            size_t n = edid[126] ? 256 : 128;
-            if (!f || fwrite(edid, 1, n, f) != n) perror(save);
-            else printf("    %u bytes saved to %s\n", (unsigned)n, save);
+            if (!f || fwrite(edid, 1, len, f) != len) perror(save);
+            else printf("    %u bytes saved to %s\n", len, save);
             if (f) fclose(f);
             save = NULL;                /* the first display found */
         }
@@ -451,26 +426,97 @@ static void fill_pattern(volatile u32 *p, u32 w, u32 h, u32 pitch)
     }
 }
 
-/* disp-set [--out N] [--mode 1920x1080] [--hold s] [--dump f]: M4. */
-static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, u32 hold, const char *dump_file)
+/* "WxH" -> w, h; 0 on success */
+static int parse_wh(const char *s, u32 *w, u32 *h)
+{
+    char *end;
+    unsigned long a, b;
+    if (!s) return -1;
+    a = strtoul(s, &end, 10);
+    if (end == s || *end != 'x') return -1;
+    b = strtoul(end + 1, &end, 10);
+    if (*end || !a || !b || a > 0x7fff || b > 0x7fff) return -1;
+    *w = (u32)a;
+    *h = (u32)b;
+    return 0;
+}
+
+static int parse_scale(const char *s, u32 *scale)
+{
+    if (!s || !strcmp(s, "aspect")) *scale = NV50_DISP_SCALE_ASPECT;
+    else if (!strcmp(s, "full")) *scale = NV50_DISP_SCALE_FULL;
+    else if (!strcmp(s, "none")) *scale = NV50_DISP_SCALE_NONE;
+    else if (!strcmp(s, "centre") || !strcmp(s, "center")) *scale = NV50_DISP_SCALE_CENTRE;
+    else return -1;
+    return 0;
+}
+
+/* The output timing (M6): the preferred detailed timing of the EDID read
+ * over the output's I2C port, else CEA 1080p60 (also forced by --mode
+ * 1920x1080, with no EDID read). 0, or -1 for an unusable --mode. */
+static int output_timing(struct nv50_core *c, u32 outp, const char *mode, struct nv50_disp_timing *t)
+{
+    struct nv50_i2c_bus bus;
+    struct nv50_edid id;
+    u8 edid[NV50_EDID_MAX];
+    u32 len;
+    if (mode) {
+        if (strcmp(mode, "1920x1080")) {
+            fprintf(stderr, "disp-set: --mode takes only 1920x1080 (the fixed CEA fallback); the output timing comes from the EDID otherwise\n");
+            return -1;
+        }
+        nv50_disp_timing_1080p60(t);
+        printf("output timing: CEA 1920x1080p60 (--mode)\n");
+        return 0;
+    }
+    if (nv50_i2c_bus_open(c, &disp_bios, c->disp->outp[outp].i2c_index, &bus) == 0) {
+        nv50_i2c_bus_init(&bus);
+        if (nv50_edid_read(&bus, edid, &len, 20) == 0 && nv50_edid_parse(edid, &id, t) == 0 && id.preferred_valid) {
+            printf("output timing: EDID preferred of %s %04x \"%s\": %ux%u, %u kHz, total %ux%u\n", id.mfg, id.product,
+                   id.name, t->hdisplay, t->vdisplay, t->clock, t->htotal, t->vtotal);
+            return 0;
+        }
+    }
+    nv50_disp_timing_1080p60(t);
+    printf("output timing: no usable EDID on i2c %u: CEA 1920x1080p60 fallback\n", c->disp->outp[outp].i2c_index);
+    return 0;
+}
+
+/* disp-set [--out N] [--src WxH] [--scale m] [--mode 1920x1080] [--hold s] [--dump f]: M4, M6. */
+static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const char *src, const char *scale_name,
+                        u32 hold, const char *dump_file)
 {
     struct nv50_disp_timing t;
     struct nv50_disp_fb fb;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
     struct nv50_bo *bo;
+    u32 scale, src_w = 0, src_h = 0;
     int r;
 
-    if (mode && strcmp(mode, "1920x1080")) {
-        fprintf(stderr, "disp-set: only 1920x1080 (the capture card's preferred CEA timing) until M6\n");
+    if (parse_scale(scale_name, &scale)) {
+        fprintf(stderr, "disp-set: --scale takes none, centre, full or aspect\n");
         return 2;
     }
-    nv50_disp_timing_1080p60(&t);
+    if (src && parse_wh(src, &src_w, &src_h)) {
+        fprintf(stderr, "disp-set: --src takes WxH\n");
+        return 2;
+    }
     if (disp_bringup(c)) return 1;
     disp_summary(c, "after init");
 
+    if (outp == ~0u) {      /* the first TMDS output */
+        u32 i;
+        for (i = 0; i < NV50_DISP_OUTPS; i++)
+            if (c->disp->outp_valid[i] && c->disp->outp[i].type == NV50_DCB_OUTPUT_TMDS) { outp = i; break; }
+        if (outp == ~0u) { fprintf(stderr, "disp-set: no TMDS output in the DCB\n"); return 1; }
+    }
+    if (outp >= NV50_DISP_OUTPS || !c->disp->outp_valid[outp]) { fprintf(stderr, "disp-set: no DCB entry %u\n", outp); return 1; }
+    if (output_timing(c, outp, mode, &t)) return 2;
+    if (!src) { src_w = t.hdisplay; src_h = t.vdisplay; }
+
     memset(&in, 0, sizeof in);
-    in.size = (u64)t.hdisplay * 4 * t.vdisplay;
+    in.size = (u64)src_w * 4 * src_h;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.flags = NV50_BO_FLAG_CPU_MAP;
     if ((r = nv50_bo_alloc(c, &in, 0, &out)) != NV50_OK || !(bo = nv50_bo_lookup(c, out.handle)) || !bo->cpu) {
@@ -479,20 +525,14 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, u32 hol
     }
     bo->kernel = NV_TRUE;
     fb.vram_offset = bo->vram_offset;
-    fb.width = t.hdisplay;
-    fb.height = t.vdisplay;
-    fb.pitch = t.hdisplay * 4;
+    fb.width = src_w;
+    fb.height = src_h;
+    fb.pitch = src_w * 4;
     fill_pattern((volatile u32 *)bo->cpu, fb.width, fb.height, fb.pitch);
-    printf("framebuffer: %ux%u pitch %u at VRAM %llx (test pattern written through BAR1)\n", fb.width, fb.height,
-           fb.pitch, (unsigned long long)fb.vram_offset);
+    printf("framebuffer: %ux%u pitch %u at VRAM %llx (test pattern written through BAR1), scale %s\n", fb.width,
+           fb.height, fb.pitch, (unsigned long long)fb.vram_offset, scale_name ? scale_name : "aspect");
 
-    if (outp == ~0u) {      /* the first TMDS output */
-        u32 i;
-        for (i = 0; i < NV50_DISP_OUTPS; i++)
-            if (c->disp->outp_valid[i] && c->disp->outp[i].type == NV50_DCB_OUTPUT_TMDS) { outp = i; break; }
-        if (outp == ~0u) { fprintf(stderr, "disp-set: no TMDS output in the DCB\n"); return 1; }
-    }
-    r = nv50_disp_set_mode(c, 0, outp, &t, &fb);
+    r = nv50_disp_set_mode(c, 0, outp, &t, &fb, scale);
     disp_summary(c, "after mode set");
     printf("disp-set: %s\n", r ? "FAILED" : "mode set complete");
     if (!r) nv50_disp_log_mthd(c);
@@ -510,20 +550,22 @@ int main(int argc, char **argv)
 {
     int r, i, j, force = 0;
     u32 hold = 0, outp = ~0u;
-    const char *rom_file = NULL, *save_file = NULL, *dump_file = NULL, *mode = NULL;
+    const char *rom_file = NULL, *save_file = NULL, *dump_file = NULL, *mode = NULL, *src = NULL, *scale = NULL;
     for (i = j = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_file = argv[++i];
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_file = argv[++i];
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump_file = argv[++i];
         else if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
+        else if (!strcmp(argv[i], "--src") && i + 1 < argc) src = argv[++i];
+        else if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = argv[++i];
         else if (!strcmp(argv[i], "--hold") && i + 1 < argc) hold = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) outp = (u32)strtoul(argv[++i], NULL, 0);
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--mode WxH] [--hold s] [--dump f] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--hold s] [--dump f] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -540,7 +582,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
-    else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outp, mode, hold, dump_file);
+    else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outp, mode, src, scale, hold, dump_file);
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);

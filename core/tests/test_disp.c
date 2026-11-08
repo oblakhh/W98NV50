@@ -2,6 +2,7 @@
  * test_disp.c - the display engine (core/disp) over the fake OS layer: the
  * 507c push buffer encoding, the head timing math against the values
  * nouveau left in the card (ref/dumps/2026-11-08-nouveau-tmds.txt), the
+ * scaling view math and the EDID parser on the capture card's EDID (M6), the
  * init register sequence, the display RAMHT and ctxdma words, the UPDATE
  * and GET_CAPABILITIES pushes, the interrupt and supervisor decode. With
  * the card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped with a
@@ -10,6 +11,7 @@
  */
 #include "testcore.h"
 #include "disp/disp.h"
+#include "disp/edid.h"
 #include "bios/bios.h"
 
 static struct nv50_core core;
@@ -50,6 +52,112 @@ static void test_mode_calc(void)
     CHECK_EQ((u32)m.v.blank2e << 16 | m.v.blank2s, 0x00000001);
     CHECK_EQ(m.v.blankus, 0x27d);
     CHECK(!m.interlace);
+}
+
+/* nv50_head_atomic_check_view's cases on the 1080p timing (M6): aspect
+ * pillarboxes 4:3 sources to 1440 and 5:4 to 1350 columns, full
+ * stretches, none/centre keep 1:1 and clamp a larger source */
+static void test_view_calc(void)
+{
+    struct nv50_disp_view v;
+    nv50_disp_view_calc(640, 480, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);
+    CHECK_EQ(v.iw, 640); CHECK_EQ(v.ih, 480); CHECK_EQ(v.ow, 1440); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(1024, 768, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);
+    CHECK_EQ(v.ow, 1440); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(1280, 1024, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);
+    CHECK_EQ(v.ow, 1350); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(1920, 1080, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);
+    CHECK_EQ(v.ow, 1920); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(1920, 1200, 1920, 1080, NV50_DISP_SCALE_ASPECT, &v);     /* 16:10 on 16:9: side bars */
+    CHECK_EQ(v.ow, 1728); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(1280, 720, 1920, 1200, NV50_DISP_SCALE_ASPECT, &v);      /* 16:9 on 16:10: top/bottom bars */
+    CHECK_EQ(v.ow, 1920); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(640, 480, 1920, 1080, NV50_DISP_SCALE_FULL, &v);
+    CHECK_EQ(v.ow, 1920); CHECK_EQ(v.oh, 1080);
+    nv50_disp_view_calc(640, 480, 1920, 1080, NV50_DISP_SCALE_NONE, &v);
+    CHECK_EQ(v.iw, 640); CHECK_EQ(v.ih, 480); CHECK_EQ(v.ow, 640); CHECK_EQ(v.oh, 480);
+    nv50_disp_view_calc(640, 480, 1920, 1080, NV50_DISP_SCALE_CENTRE, &v);
+    CHECK_EQ(v.ow, 640); CHECK_EQ(v.oh, 480);
+    nv50_disp_view_calc(2048, 1536, 1920, 1080, NV50_DISP_SCALE_CENTRE, &v);     /* larger source: clamped (scaled down) */
+    CHECK_EQ(v.ow, 1920); CHECK_EQ(v.oh, 1080);
+}
+
+/* ref/dumps/2026-11-08-ms2130-edid.bin: the capture card's EDID (HJW 2130
+ * "HD TO USB", 1.3, one CEA extension), read by nouveau and by disp-probe */
+static const u8 edid_ms2130[256] = {
+    0x00,0xff,0xff,0xff,0xff,0xff,0xff,0x00, 0x21,0x57,0x30,0x21,0x34,0xb4,0x34,0x01,
+    0x34,0x21,0x01,0x03,0x80,0x46,0x27,0x78, 0x02,0x28,0x95,0xa7,0x55,0x4e,0xa3,0x26,
+    0x0f,0x50,0x54,0x21,0x08,0x00,0xd1,0xc0, 0x81,0xc0,0x01,0x00,0x01,0x00,0x01,0x00,
+    0x01,0x00,0x01,0x00,0x01,0x00,0x02,0x3a, 0x80,0x18,0x71,0x38,0x2d,0x40,0x58,0x2c,
+    0x45,0x00,0xc4,0x8e,0x21,0x00,0x00,0x1e, 0x00,0x00,0x00,0xfd,0x00,0x18,0x55,0x1e,
+    0x64,0x1e,0x00,0x0a,0x20,0x20,0x20,0x20, 0x20,0x20,0x00,0x00,0x00,0xfc,0x00,0x48,
+    0x44,0x20,0x54,0x4f,0x20,0x55,0x53,0x42, 0x0a,0x20,0x20,0x20,0x00,0x00,0x00,0x10,
+    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, 0x00,0x00,0x00,0x00,0x00,0x00,0x01,0xf4,
+    0x02,0x03,0x30,0x71,0x4e,0x10,0x1f,0x22, 0x21,0x20,0x04,0x13,0x3e,0x3d,0x3c,0x5f,
+    0x64,0x05,0x14,0x23,0x09,0x07,0x07,0x83, 0x01,0x00,0x00,0x6e,0x03,0x0c,0x00,0x10,
+    0x00,0x00,0x3c,0x20,0x00,0x80,0x01,0x02, 0x03,0x04,0xe5,0x0e,0x61,0x60,0x66,0x65,
+    0x6a,0x5e,0x00,0xa0,0xa0,0xa0,0x29,0x50, 0x30,0x20,0x25,0x00,0xb0,0x13,0x32,0x00,
+    0x00,0x18,0x19,0x64,0x00,0x80,0xa3,0xa0, 0x2c,0x50,0xb0,0x10,0x35,0x10,0xb0,0x13,
+    0x32,0x00,0x00,0x18,0x00,0x00,0x00,0x00, 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xaf,
+};
+
+static void test_edid(void)
+{
+    struct nv50_edid e;
+    struct nv50_disp_timing t, ref;
+    u8 bad[256];
+    CHECK_EQ(nv50_edid_block_ok(edid_ms2130, NV_TRUE), 0);
+    CHECK_EQ(nv50_edid_block_ok(edid_ms2130 + 128, NV_FALSE), 0);
+    memset(&t, 0, sizeof t);
+    CHECK_EQ(nv50_edid_parse(edid_ms2130, &e, &t), 0);
+    CHECK(strcmp(e.mfg, "HJW") == 0);
+    CHECK_EQ(e.product, 0x2130);
+    CHECK_EQ(e.version, 1); CHECK_EQ(e.revision, 3);
+    CHECK_EQ(e.extensions, 1);
+    CHECK(strcmp(e.name, "HD TO USB") == 0);
+    CHECK_EQ(e.width_mm, 700); CHECK_EQ(e.height_mm, 390);
+    CHECK(e.preferred_valid);
+    /* the preferred DTD is CEA 1080p60, the timing M4 hard-coded */
+    nv50_disp_timing_1080p60(&ref);
+    CHECK_EQ(t.clock, ref.clock);
+    CHECK_EQ(t.hdisplay, 1920); CHECK_EQ(t.hsync_start, 2008); CHECK_EQ(t.hsync_end, 2052); CHECK_EQ(t.htotal, 2200);
+    CHECK_EQ(t.vdisplay, 1080); CHECK_EQ(t.vsync_start, 1084); CHECK_EQ(t.vsync_end, 1089); CHECK_EQ(t.vtotal, 1125);
+    CHECK(!t.nhsync); CHECK(!t.nvsync);
+    CHECK(memcmp(&t, &ref, sizeof t) == 0);
+    /* descriptors 2-4 are monitor descriptors (range limits, name, dummy): not timings */
+    CHECK_EQ(nv50_edid_dtd(edid_ms2130 + 72, &t), -1);
+    CHECK_EQ(nv50_edid_dtd(edid_ms2130 + 90, &t), -1);
+    CHECK_EQ(nv50_edid_dtd(edid_ms2130 + 108, &t), -1);
+    /* a checksum error, a bad header, an interlaced or analogue-sync DTD are refused */
+    memcpy(bad, edid_ms2130, 256);
+    bad[20] ^= 1;
+    CHECK_EQ(nv50_edid_block_ok(bad, NV_TRUE), -1);
+    CHECK_EQ(nv50_edid_parse(bad, &e, NULL), -1);
+    memcpy(bad, edid_ms2130, 256);
+    bad[7] = 0xff; bad[127] = (u8)(bad[127] - 0xff);
+    CHECK_EQ(nv50_edid_parse(bad, &e, NULL), -1);
+    memcpy(bad, edid_ms2130, 256);
+    bad[54 + 17] |= 0x80;                                /* interlaced */
+    CHECK_EQ(nv50_edid_dtd(bad + 54, &t), -1);
+    memcpy(bad, edid_ms2130, 256);
+    bad[54 + 17] = 0x00;                                 /* analogue composite sync */
+    CHECK_EQ(nv50_edid_dtd(bad + 54, &t), -1);
+    memcpy(bad, edid_ms2130, 256);
+    bad[54 + 17] = 0x18;                                 /* digital separate, both syncs negative */
+    CHECK_EQ(nv50_edid_dtd(bad + 54, &t), 0);
+    CHECK(t.nhsync); CHECK(t.nvsync);
+    /* 1024x768@60 (VESA DMT) as a DTD: 65000 kHz, h 1024 +24 +136 total 1344, v 768 +3 +6 total 806, -h -v */
+    {
+        static const u8 dmt[18] = { 0x64,0x19, 0x00,0x40, 0x41, 0x00,0x26, 0x30, 0x18,0x88, 0x36, 0x00,
+                                    0x00,0x00,0x00,0x00,0x00, 0x18 };
+        CHECK_EQ(nv50_edid_dtd(dmt, &t), 0);
+        CHECK_EQ(t.clock, 65000);
+        CHECK_EQ(t.hdisplay, 1024); CHECK_EQ(t.hsync_start, 1048); CHECK_EQ(t.hsync_end, 1184); CHECK_EQ(t.htotal, 1344);
+        CHECK_EQ(t.vdisplay, 768); CHECK_EQ(t.vsync_start, 771); CHECK_EQ(t.vsync_end, 777); CHECK_EQ(t.vtotal, 806);
+        CHECK(t.nhsync); CHECK(t.nvsync);
+    }
 }
 
 static int disp_up(const struct nv50_bios *b)
@@ -281,7 +389,7 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     fb.width = 1920; fb.height = 1080; fb.pitch = 7680;
     push = d->core.push->vram_offset;
     p = d->core.cur;
-    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb);     /* the fake completes no UPDATE */
+    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL);   /* the fake completes no UPDATE */
     CHECK_EQ(r, NV50_ERR_TIMEOUT);
     /* the methods, in nv50_head_flush_set order, with the dump's values */
     CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x08a4, 1)); CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
@@ -349,6 +457,29 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     CHECK_EQ(nv50_disp_super(&core), 0x40);
     CHECK_EQ(fake_reg(0x610030), 0x80000000);
     CHECK_EQ(d->super_run, 3);
+
+    /* M6: a 640x480 source scaled with aspect onto the same timing: the
+     * view methods carry 640x480 in, 1440x1080 out (and out min), the
+     * core surface is 640x480 with its own pitch, the raster is unchanged */
+    fb.width = 640; fb.height = 480; fb.pitch = 2560;
+    d->core.errored = NV_FALSE;
+    p = d->core.cur;
+    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_ASPECT);
+    CHECK_EQ(r, NV50_ERR_TIMEOUT);
+    CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x08a4, 1)); CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
+    CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x08c8, 1)); CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x01e00280);
+    CHECK_EQ(bar1_32(push + (p + 4) * 4), nv50_evo_hdr(0x08d8, 2)); CHECK_EQ(bar1_32(push + (p + 5) * 4), 0x043805a0);
+    CHECK_EQ(bar1_32(push + (p + 6) * 4), 0x043805a0);
+    CHECK_EQ(bar1_32(push + (p + 12) * 4), 0x04650898);  /* raster size: the output timing */
+    CHECK_EQ(bar1_32(push + (p + 23) * 4), 0x01e00280);  /* core size: the source */
+    CHECK_EQ(bar1_32(push + (p + 24) * 4), 0x00100a00);  /* storage: pitch 2560 */
+    CHECK_EQ(bar1_32(push + (p + 27) * 4), nv50_evo_hdr(0x08c0, 1)); CHECK_EQ(bar1_32(push + (p + 28) * 4), 0);
+    /* an unknown scaling mode or a zero source is refused before anything is pushed */
+    p = d->core.cur;
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, 7), NV50_ERR_INVAL);
+    fb.width = 0;
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL), NV50_ERR_INVAL);
+    CHECK_EQ(d->core.cur, p);
 }
 
 int main(void)
@@ -356,6 +487,8 @@ int main(void)
     struct nv50_bios b;
     test_encoding();
     test_mode_calc();
+    test_view_calc();
+    test_edid();
     test_init_regs();
     if (core.disp) {
         test_update_and_caps();

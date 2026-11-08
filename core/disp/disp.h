@@ -223,19 +223,47 @@ void nv50_disp_mode_calc(const struct nv50_disp_timing *t, struct nv50_head_mode
 
 struct nv50_disp_fb {
     u64 vram_offset;    /* 256-byte aligned */
-    u32 width, height;  /* pixels */
+    u32 width, height;  /* pixels: the source (desktop) size, scaled onto the timing */
     u32 pitch;          /* bytes, 256-byte multiple */
 };
+
+/* Scaling of the source onto the output timing (M6). The DRM scaling
+ * modes as nv50_head_atomic_check_view treats them, with one difference:
+ * nouveau's NONE runs the head at the source timing and leaves the
+ * scaling to the sink; here the output timing is always the sink's
+ * (EDID preferred, or CEA 1080p60), so NONE and CENTRE are the same
+ * thing, a 1:1 picture centred in a black border (and, as in nouveau's
+ * CENTER, a source larger than the output is scaled down). */
+enum nv50_disp_scale {
+    NV50_DISP_SCALE_NONE = 0,
+    NV50_DISP_SCALE_CENTRE,
+    NV50_DISP_SCALE_FULL,       /* stretch to the whole output */
+    NV50_DISP_SCALE_ASPECT      /* keep the proportions: letter/pillarbox */
+};
+
+/* nv50_head_atom.view: what HEAD_SET_VIEWPORT_SIZE_IN/OUT get. The
+ * hardware centres the out viewport in the active area (no POINT_OUT
+ * method exists in 507d); VIEWPORT_POINT_IN stays 0. */
+struct nv50_disp_view {
+    u32 iw, ih;         /* viewport in: the source */
+    u32 ow, oh;         /* viewport out: the picture on the timing */
+};
+
+/* nv50_head_atomic_check_view without the overscan compensation (an HDMI
+ * connector property; the sink is driven as DVI). Pure. */
+void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, struct nv50_disp_view *v);
 
 /* The whole mode set on head `head` driving DCB output `outp` (a TMDS
  * entry: SINGLE_TMDS_A/B by link, SOR by the DCB or mask): head mode/view/
  * core/base/ovly/dither/procamp, LUT off, DACs owning the head detached,
  * SOR_SET_CONTROL, then UPDATE with the notifier, running the supervisor
- * stages (IED scripts, VPLL, clocks) until it completes. */
+ * stages (IED scripts, VPLL, clocks) until it completes. `t` is the
+ * output timing, `fb` the source surface, `scale` an nv50_disp_scale. */
 int  nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv50_disp_timing *t,
-                        const struct nv50_disp_fb *fb);
+                        const struct nv50_disp_fb *fb, u32 scale);
 
-/* The CEA 1920x1080p60 timing (the MS2130's preferred mode) */
+/* The CEA 1920x1080p60 timing (the MS2130's preferred mode, and the
+ * fixed output timing when a sink has no usable EDID) */
 void nv50_disp_timing_1080p60(struct nv50_disp_timing *t);
 
 #endif /* NV50_DISP_H */

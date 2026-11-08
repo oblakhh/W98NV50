@@ -1,7 +1,8 @@
 /*
  * mode.c - head and OR methods, the mode set (disp.h).
  *
- * Ports: dispnv50/head.c nv50_head_atomic_check_mode (the timing math)
+ * Ports: dispnv50/head.c nv50_head_atomic_check_mode (the timing math),
+ * nv50_head_atomic_check_view (the scaling math, M6)
  * and nv50_head_flush_set (method order: view, mode, core, base, ovly,
  * dither, procamp), dispnv50/head507d.c head507d_view/_mode/_core_set/
  * _base/_ovly/_dither/_procamp/_olut_clr, dispnv50/sor507d.c sor507d_ctrl,
@@ -55,18 +56,54 @@ void nv50_disp_timing_1080p60(struct nv50_disp_timing *t)
     t->nvsync = NV_FALSE;
 }
 
+/* nv50_head_atomic_check_view (dispnv50/head.c), the CENTER/ASPECT
+ * switch: iW/iH from the user mode, oW/oH from the output mode, then
+ * CENTER clamps the out viewport to the source and ASPECT shrinks one
+ * out side by the source's aspect ratio in 13.19 fixed point, rounded.
+ * FULL leaves out == the timing (stretch); NONE is CENTRE here (disp.h). */
+void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, struct nv50_disp_view *v)
+{
+    v->iw = src_w;
+    v->ih = src_h;
+    v->ow = out_w;
+    v->oh = out_h;
+    switch (scale) {
+    case NV50_DISP_SCALE_NONE:
+    case NV50_DISP_SCALE_CENTRE:
+        if (v->iw < v->ow) v->ow = v->iw;
+        if (v->ih < v->oh) v->oh = v->ih;
+        break;
+    case NV50_DISP_SCALE_ASPECT:
+        /* outputAR > inputAR <=> oW * iH > iW * oH: pillarbox (shrink
+         * the width), else letterbox (shrink the height) */
+        if (v->ow * v->ih > v->iw * v->oh) {
+            u32 r = (v->iw << 19) / v->ih;
+            v->ow = ((v->oh * r) + (r / 2)) >> 19;
+        } else {
+            u32 r = (v->ih << 19) / v->iw;
+            v->oh = ((v->ow * r) + (r / 2)) >> 19;
+        }
+        break;
+    default:                                /* FULL */
+        break;
+    }
+}
+
 #define HEAD(m, h) ((m) + (h) * 0x400u)
 
 static u32 pack_wh(u32 w, u32 h) { return (w & 0x7fffu) | ((h & 0x7fffu) << 16); }
 
-/* head507d_view: no scaling, viewport in == out == the mode */
-static void head_view(struct nv50_core *c, u32 h, u32 iw, u32 ih, u32 ow, u32 oh)
+/* head507d_view: the scaler control as nouveau programs it for 507d
+ * (TAPS_1 both ways, response bias 0, whatever the ratio), then the in
+ * and out viewports; OUT_MIN = OUT (the scaler never shrinks the picture
+ * below the size asked). */
+static void head_view(struct nv50_core *c, u32 h, const struct nv50_disp_view *v)
 {
     u32 out[2];
     nv50_evo_mthd1(c, HEAD(0x08a4, h), 0x00000000);               /* OUTPUT_SCALER: taps 1, bias 0 */
-    nv50_evo_mthd1(c, HEAD(0x08c8, h), pack_wh(iw, ih));          /* VIEWPORT_SIZE_IN */
-    out[0] = pack_wh(ow, oh);                                      /* VIEWPORT_SIZE_OUT */
-    out[1] = pack_wh(ow, oh);                                      /* VIEWPORT_SIZE_OUT_MIN */
+    nv50_evo_mthd1(c, HEAD(0x08c8, h), pack_wh(v->iw, v->ih));    /* VIEWPORT_SIZE_IN */
+    out[0] = pack_wh(v->ow, v->oh);                                /* VIEWPORT_SIZE_OUT */
+    out[1] = pack_wh(v->ow, v->oh);                                /* VIEWPORT_SIZE_OUT_MIN */
     nv50_evo_mthd(c, HEAD(0x08d8, h), 2, out);
 }
 
@@ -102,11 +139,12 @@ static void head_core(struct nv50_core *c, u32 h, const struct nv50_disp_fb *fb)
 }
 
 int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv50_disp_timing *t,
-                       const struct nv50_disp_fb *fb)
+                       const struct nv50_disp_fb *fb, u32 scale)
 {
     struct nv50_disp *d = c->disp;
     const struct nv50_dcb_output *o;
     struct nv50_head_mode m;
+    struct nv50_disp_view view;
     struct nv50_ior *sor;
     u32 sor_id, proto, ctrl, i, n, run0;
     int r;
@@ -133,8 +171,11 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
     if (fb->vram_offset & 0xff || fb->pitch & 0xff || fb->pitch < fb->width * 4) return NV50_ERR_INVAL;
     if (fb->vram_offset < c->vram_rsvd_head || fb->vram_offset + (u64)fb->pitch * fb->height > c->vram_size - c->vram_rsvd_tail)
         return NV50_ERR_INVAL;          /* rule 6: never the VBIOS's VRAM */
+    if (!fb->width || !fb->height || fb->width > 0x7fff || fb->height > 0x7fff || scale > NV50_DISP_SCALE_ASPECT)
+        return NV50_ERR_INVAL;
 
     nv50_disp_mode_calc(t, &m);
+    nv50_disp_view_calc(fb->width, fb->height, t->hdisplay, t->vdisplay, scale, &view);
 
     /* nv50_sor_atomic_enable: the protocol by link; dual link at >= 165 MHz
      * when the DCB allows both links (not for an HDMI sink: unknown here,
@@ -160,12 +201,14 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
     os_info("disp: head %u -> dcb %u on %s: %ux%u@%u kHz (total %ux%u), SOR_SET_CONTROL %08x, fb VRAM %llx pitch %u",
             head, outp, sor_id ? "SOR1" : "SOR0", t->hdisplay, t->vdisplay, t->clock, t->htotal, t->vtotal, ctrl,
             (unsigned long long)fb->vram_offset, fb->pitch);
+    os_info("disp: view: source %ux%u -> %ux%u on %ux%u (scale %u)", view.iw, view.ih, view.ow, view.oh,
+            t->hdisplay, t->vdisplay, scale);
 
     /* room: view 7 + mode 2+1+8+2 + core 2+5+2 + lut 2 + base 2 + ovly 2 +
      * dither 2 + procamp 2 + dacs 2*3 + sor 2 = 47 */
     if (nv50_evo_wait(c, 48)) return NV50_ERR_HW;
     /* nv50_head_flush_set order */
-    head_view(c, head, fb->width, fb->height, t->hdisplay, t->vdisplay);
+    head_view(c, head, &view);
     head_mode(c, head, &m);
     head_core(c, head, fb);
     nv50_evo_mthd1(c, HEAD(0x0840, head), 0x00000000);           /* head507d_olut_clr: BASE_LUT_LO disable */
