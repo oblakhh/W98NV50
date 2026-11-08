@@ -1239,6 +1239,34 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **M5 on the owner's monitor** (EIZO EV2436W through a
+  DVI-I-to-VGA adapter on connector 1 = DCB 2, DAC2; the owner watched,
+  the capture card on connector 0 at the same time):
+  - nouveau bound first as the reference: it drives DAC2 from head 1 at
+    1920x1200 and the monitor syncs (uninitialised VRAM on it); dump
+    `ref/dumps/2026-11-08-nouveau-dac-clone.txt` (+ .raw). Our DAC-alone
+    state at the same timing matches it in the DAC block (0x61b000-6c,
+    except 0x61b064, apparently a measurement) and in VPLL/clock
+    registers (0x614104/108 = nouveau's head-1 0x614904/908; 0x615280
+    differs only in bit 14/15, which follows the owning head).
+  - Head register 0x61630c (undocumented in rnndb) reads 50000000 with a
+    SOR only (ours and nouveau's) and 41020000 whenever a DAC is on the
+    head, clone included: a status that follows the attached OR, not a
+    fault.
+  - `disp-set --out 1,2` clone 1080p60 (148.5 MHz) and the API path
+    `native-set --outputs clone --src 1024x768` (pillarboxed): the same
+    picture on the monitor and the capture card. DAC alone at the EDID
+    1920x1200 (193.25 MHz, sync -+) and at DMT 1024x768 (65 MHz, sync --,
+    VPLL N1 34 M1 2 N2 17 M2 15 P 3): colour bars, four times in a row,
+    also after `native-set --release fini` + `disp-probe` (load detect on
+    DAC2, 0x61b004 then reads 10550000) as in the first run.
+  - The very first DAC-alone run (1024x768, right after the monitor was
+    plugged in, after disp-probe) showed no signal and could not be
+    reproduced; most likely the monitor (input scan / deep standby after
+    plugging). Unexplained; watch for it on bare metal.
+  - Windows 98 with SYSTEM.INI [display] Outputs=3 (set with the new
+    tools/win98/iniset): `ioctl: MODE_SET ... outputs 3`, the desktop
+    1024x768 pillarboxed on both screens with the hardware cursor (owner).
 - 2026-11-08, **hardware cursor in the VM** (M8, API 6): boot logs
   `disp: cursor channel up: 0x610270 = 00010005 (was 00000004)`, every
   USER shape (arrow, I-beam, hourglass) `-> hardware (xor, 64 x 64)`, 0
