@@ -6,6 +6,7 @@
 #define NV50_VXD_H
 
 #include "nv50core/core.h"
+#include "settings.h"
 #include "vmm9x.h"
 
 #define NV50VXD_MAJOR 0
@@ -17,6 +18,10 @@ struct vxd_state {
     nv_bool open;           /* nv50_core_open succeeded: BARs mapped */
     nv_bool init_tried;     /* nv50_core_init was attempted (once per load) */
     nv_bool ready;          /* engines initialised and the scanout mapped */
+    /* the driver's settings (SETTINGS_GET/SET, api.h API 8): the defaults
+     * at load (core/settings.c), from the registry once docs/drivertab-plan.md
+     * T2 reads it */
+    struct nv50_settings settings;
 };
 
 /* ioctl.c: one W32_DEVICEIOCONTROL request; returns 0 or a Win32 error

@@ -43,7 +43,7 @@ static u16 lut16(const struct nv50_native *n, u64 off)
  * compilers, this pins the numbers the VxD's size checks use. */
 static void test_abi(void)
 {
-    CHECK_EQ(NV50CORE_API_VERSION, 7);
+    CHECK_EQ(NV50CORE_API_VERSION, 8);                            /* API 8: settings appended (test_settings.c) */
     CHECK_EQ(sizeof(struct nv50_info), 128);                      /* API 7: four outputs words appended */
     CHECK_EQ(offsetof(struct nv50_info, disp_state), 92);
     CHECK_EQ(offsetof(struct nv50_info, curs_lin), 108);          /* API 6: was reserved[0] */

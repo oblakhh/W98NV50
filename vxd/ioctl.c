@@ -238,6 +238,26 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
+    /* The driver's settings (api.h API 8, docs/drivertab-plan.md): kept
+     * here for every reader, in memory only (the tab writes the registry,
+     * T2). SET logs what it stored; GET logs nothing (the HAL reads it while
+     * flipping). THERM_GET/SET are reserved for T4: not supported yet. */
+    case NV50_IOCTL_SETTINGS_GET:
+        return reply(p, &v->settings, sizeof v->settings);
+
+    case NV50_IOCTL_SETTINGS_SET: {
+        struct nv50_settings in;
+        const struct nv50_settings *s = &v->settings;
+        u32 changed, clamped;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        changed = nv50_settings_store(&v->settings, &in, &clamped);
+        os_info("settings: SET gen %u: scale %u, vsync %u, fps divider %u, fan mode %u at %u %%, output %x "
+                "(changed %x, clamped %x)", s->gen, s->scale, s->vsync, s->fps_div, s->fan_mode, s->fan_fixed,
+                s->output, changed, clamped);
+        if (!p->out_buf) return 0;      /* the stored copy back is optional */
+        return reply(p, s, sizeof *s);
+    }
+
     case NV50_IOCTL_FENCE_WAIT: {
         struct nv50_fence_wait_in in;
         struct nv50_fence_wait_out out;
@@ -275,6 +295,8 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_PALETTE_SET:  i = sizeof(struct nv50_palette_set_in); break;
     case NV50_IOCTL_CURSOR_SET:   i = sizeof(struct nv50_cursor_set_in); o = sizeof(struct nv50_cursor_set_out); break;
     case NV50_IOCTL_CURSOR_MOVE:  i = sizeof(struct nv50_cursor_move_in); break;
+    case NV50_IOCTL_SETTINGS_GET: o = sizeof(struct nv50_settings); break;
+    case NV50_IOCTL_SETTINGS_SET: i = sizeof(struct nv50_settings); o = sizeof(struct nv50_settings); break;
     default: return NV_FALSE;
     }
     *in_size = i;

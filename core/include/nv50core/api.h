@@ -53,8 +53,14 @@
  *    timing on head 0); mode_set_out.outputs says which came up;
  *    nv50_info gains the outputs the DCB offers, the ones up, the DAC's
  *    DCB index and its load-detect result. Layout change: mode_set_in 20
- *    bytes, mode_set_out 44, nv50_info 128. */
-#define NV50CORE_API_VERSION   7u
+ *    bytes, mode_set_out 44, nv50_info 128.
+ * 8: the driver's settings (docs/drivertab-plan.md T0): SETTINGS_GET and
+ *    SETTINGS_SET with struct nv50_settings (64 bytes); THERM_GET/THERM_SET
+ *    reserved with their structs (T4: not served yet); NV50_MODE_SETF_
+ *    VIEW_ONLY reserved for mode_set_in.flags (T2). Nothing above changes
+ *    layout: new calls only, one bump for the track (vxd_ioctl_sizes and
+ *    the ABI layout table grow). */
+#define NV50CORE_API_VERSION   8u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -86,6 +92,10 @@ enum nv50_ioctl {
     NV50_IOCTL_MODE_RELEASE  = 0x0045,   /* API 4: park the native display for the VBIOS */
     NV50_IOCTL_CURSOR_SET    = 0x0046,   /* API 6: the hardware cursor's shape (native modes only) */
     NV50_IOCTL_CURSOR_MOVE   = 0x0047,   /* API 6: its position, for clients without the user page */
+    NV50_IOCTL_SETTINGS_GET  = 0x0050,   /* API 8: the driver's settings (struct nv50_settings) */
+    NV50_IOCTL_SETTINGS_SET  = 0x0051,   /* API 8: replace them (clamped) */
+    NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8: reserved, the fan's state (T4; not served yet) */
+    NV50_IOCTL_THERM_SET     = 0x0053,   /* API 8: reserved, the fan's mode now (T4; not served yet) */
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
@@ -506,6 +516,86 @@ struct nv50_cursor_move_in {
 #define NV50_CURS_FREE      0x08u   /* r: bits 5:0 = free slots */
 #define NV50_CURS_UPDATE    0x80u   /* w: 0 (bit 0 = interlock with the core channel, unused) */
 #define NV50_CURS_POINT     0x84u   /* w: x 15:0, y 31:16, signed */
+
+/* ---------------------------------------------------------------- settings (API 8)
+ * The driver's user settings (docs/drivertab-plan.md): what the tab in
+ * Display Properties and tools/win98/nvset set, kept by the VxD for every
+ * reader. SETTINGS_GET returns the VxD's copy. SETTINGS_SET replaces it
+ * with `in`, every field clamped first (core/settings.c: a number outside
+ * its range becomes the nearest end, an unknown choice the default, the
+ * reserved fields 0); `gen` in the input is ignored, the VxD bumps it when
+ * a value changed. The out buffer (the struct again) is optional and gets
+ * what was stored. The VxD never writes the registry: the tab does (T2),
+ * and until T2 the copy starts at the defaults at every boot.
+ *
+ * Who reads what: nv50hal.dll vsync and fps_div (at every flip chain and
+ * Direct3D context it creates, and at most every 250 ms while flipping;
+ * a changed gen is a changed policy), nv50.drv scale and output (T2/T6),
+ * the fan fan_mode and fan_fixed (T4). Fields marked reserved are stored
+ * as 0; a later API gives them a meaning in which 0 is the default (the
+ * application's choice), so the layout need not change for them. */
+struct nv50_settings {
+    u32 gen;                /* the VxD's generation of the copy: +1 at every SETTINGS_SET that
+                             * changed a value; 0 at load */
+    u32 scale;              /* NV50_SCALE_*: the desktop on the sink's timing (native path);
+                             * default NV50_SCALE_ASPECT */
+    u32 vsync;              /* NV50_VSYNC_*: full-screen DirectDraw/Direct3D flips; default APP */
+    u32 fps_div;            /* 1..NV50_FPS_DIV_MAX: at most refresh / fps_div flips a second
+                             * (1 = no limit, the default) */
+    u32 fan_mode;           /* NV50_FAN_* (T4: stored, not applied yet); default AUTO */
+    u32 fan_fixed;          /* percent for NV50_FAN_FIXED, 0..100; the fan never runs below the
+                             * VBIOS's minimum duty nor below its curve (T4); default 50 */
+    u32 output;             /* NV50_OUTPUT_* for the native mode set (T6: stored, not applied
+                             * yet); default NV50_OUTPUT_AUTO */
+    u32 gamma[3];           /* reserved (T7, per channel): 0 */
+    u32 flags;              /* reserved: 0 */
+    u32 reserved[5];        /* 0; for later settings (anisotropic filtering T9, FSAA T10) */
+};
+
+#define NV50_VSYNC_APP      0u  /* the application decides: DDFLIP_NOVSYNC / DDFLIP_INTERVALn, DX8's
+                                 * PresentationInterval */
+#define NV50_VSYNC_ON       1u  /* every flip is held until the display has taken the one before;
+                                 * the application's flags are ignored */
+#define NV50_VSYNC_OFF      2u  /* no flip waits for the display (only fps_div still holds them): a
+                                 * start not taken yet is replaced (latest wins, one start per
+                                 * frame reaches the display) */
+#define NV50_FPS_DIV_MAX    4u  /* fps_div: 1/1 .. 1/4 of the refresh rate */
+
+#define NV50_FAN_AUTO       0u  /* the VBIOS's linear curve (what core/therm.c runs) */
+#define NV50_FAN_FIXED      1u  /* fan_fixed percent as a floor under the curve */
+#define NV50_FAN_VBIOS      2u  /* the duty the VBIOS left, as a floor under the curve */
+
+/* mode_set_in.flags (API 8, reserved for docs/drivertab-plan.md T2): change
+ * only the scaling of the mode up (id must be it), without a mode set.
+ * Until T2 the core ignores the flag: a full mode set. */
+#define NV50_MODE_SETF_VIEW_ONLY  (1u << 0)
+
+/* THERM_GET / THERM_SET (API 8: codes and layouts reserved; the VxD
+ * answers ERROR_NOT_SUPPORTED until docs/drivertab-plan.md T4). GET: the
+ * fan as core/therm.c drives it. SET: a mode for now, not stored in the
+ * settings (the tab's preview while a slider moves; SETTINGS_SET is what
+ * persists). */
+struct nv50_therm_info_out {
+    u32 ok;                 /* 1: the driver drives the fan; 0: it is as the VBIOS left it */
+    u32 temp;               /* degrees C; NV50_THERM_NOTEMP when the sensor gives none */
+    u32 duty;               /* percent now */
+    u32 target;             /* percent the mode aims for at this temperature */
+    u32 mode;               /* NV50_FAN_* in effect */
+    u32 fixed;              /* percent for NV50_FAN_FIXED */
+    u32 vbios_duty;         /* percent the VBIOS left (NV50_FAN_VBIOS) */
+    u32 min_duty, max_duty; /* percent: the VBIOS's range */
+    u32 t_lo, t_hi;         /* degrees C: its linear curve, min_duty at t_lo to max_duty at t_hi */
+    u32 reserved[5];
+};
+
+#define NV50_THERM_NOTEMP   0xffffffffu
+
+struct nv50_therm_set_in {
+    u32 mode;               /* NV50_FAN_* */
+    u32 fixed;              /* percent for NV50_FAN_FIXED */
+    u32 flags;              /* reserved: 0 */
+    u32 reserved;
+};
 
 /* ---------------------------------------------------------------- debug */
 struct nv50_reg_in {

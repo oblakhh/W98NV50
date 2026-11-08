@@ -1,0 +1,282 @@
+/* test_settings.c - the settings model (core/settings.c): defaults, clamps,
+ * the store SETTINGS_SET does, the flip rule per vsync / fps setting and
+ * application flags, and the take-point counting nv50hal.dll's Flip uses;
+ * plus the API 8 layouts. No hardware, no fake card. */
+#include "testcore.h"
+#include "settings.h"
+
+static void test_abi(void)
+{
+    CHECK_EQ(NV50CORE_API_VERSION, 8);
+    CHECK_EQ(NV50_IOCTL_SETTINGS_GET, 0x50);
+    CHECK_EQ(NV50_IOCTL_SETTINGS_SET, 0x51);
+    CHECK_EQ(NV50_IOCTL_THERM_GET, 0x52);
+    CHECK_EQ(NV50_IOCTL_THERM_SET, 0x53);
+    CHECK_EQ(sizeof(struct nv50_settings), 64);
+    CHECK_EQ(offsetof(struct nv50_settings, gen), 0);
+    CHECK_EQ(offsetof(struct nv50_settings, scale), 4);
+    CHECK_EQ(offsetof(struct nv50_settings, vsync), 8);
+    CHECK_EQ(offsetof(struct nv50_settings, fps_div), 12);
+    CHECK_EQ(offsetof(struct nv50_settings, fan_mode), 16);
+    CHECK_EQ(offsetof(struct nv50_settings, fan_fixed), 20);
+    CHECK_EQ(offsetof(struct nv50_settings, output), 24);
+    CHECK_EQ(offsetof(struct nv50_settings, gamma), 28);
+    CHECK_EQ(offsetof(struct nv50_settings, flags), 40);
+    CHECK_EQ(offsetof(struct nv50_settings, reserved), 44);
+    CHECK_EQ(sizeof(struct nv50_therm_info_out), 64);
+    CHECK_EQ(offsetof(struct nv50_therm_info_out, t_hi), 40);
+    CHECK_EQ(sizeof(struct nv50_therm_set_in), 16);
+    CHECK_EQ(NV50_MODE_SETF_VIEW_ONLY, 1);
+}
+
+static void test_defaults(void)
+{
+    struct nv50_settings s;
+    u32 i;
+    memset(&s, 0xa5, sizeof s);
+    nv50_settings_defaults(&s);
+    CHECK_EQ(s.gen, 0);
+    CHECK_EQ(s.scale, NV50_SCALE_ASPECT);
+    CHECK_EQ(s.vsync, NV50_VSYNC_APP);
+    CHECK_EQ(s.fps_div, 1);
+    CHECK_EQ(s.fan_mode, NV50_FAN_AUTO);
+    CHECK_EQ(s.fan_fixed, 50);
+    CHECK_EQ(s.output, NV50_OUTPUT_AUTO);
+    for (i = 0; i < 3; i++) CHECK_EQ(s.gamma[i], 0);
+    CHECK_EQ(s.flags, 0);
+    for (i = 0; i < 5; i++) CHECK_EQ(s.reserved[i], 0);
+    CHECK_EQ(nv50_settings_clamp(&s), 0);       /* the defaults are in range */
+}
+
+static void test_clamp(void)
+{
+    struct nv50_settings s, d;
+    u32 m;
+    nv50_settings_defaults(&d);
+    /* every valid value passes unchanged */
+    s = d;
+    s.scale = NV50_SCALE_NONE; s.vsync = NV50_VSYNC_OFF; s.fps_div = 4; s.fan_mode = NV50_FAN_VBIOS;
+    s.fan_fixed = 0; s.output = NV50_OUTPUT_CLONE; s.gen = 77;
+    CHECK_EQ(nv50_settings_clamp(&s), 0);
+    CHECK_EQ(s.scale, NV50_SCALE_NONE);
+    CHECK_EQ(s.vsync, NV50_VSYNC_OFF);
+    CHECK_EQ(s.fps_div, 4);
+    CHECK_EQ(s.fan_mode, NV50_FAN_VBIOS);
+    CHECK_EQ(s.fan_fixed, 0);
+    CHECK_EQ(s.output, NV50_OUTPUT_CLONE);
+    CHECK_EQ(s.gen, 77);                        /* gen is not the clamp's business */
+    s.fan_fixed = 100; s.output = NV50_OUTPUT_DAC; s.vsync = NV50_VSYNC_ON;
+    CHECK_EQ(nv50_settings_clamp(&s), 0);
+    /* out of range: the nearest end for numbers, the default for choices */
+    s = d;
+    s.scale = 4; s.vsync = 3; s.fps_div = 0; s.fan_mode = 3; s.fan_fixed = 101; s.output = 4;
+    m = nv50_settings_clamp(&s);
+    CHECK_EQ(m, NV50_SETTING_SCALE | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
+                    NV50_SETTING_FAN_FIXED | NV50_SETTING_OUTPUT);
+    CHECK_EQ(s.scale, NV50_SCALE_ASPECT);
+    CHECK_EQ(s.vsync, NV50_VSYNC_APP);
+    CHECK_EQ(s.fps_div, 1);
+    CHECK_EQ(s.fan_mode, NV50_FAN_AUTO);
+    CHECK_EQ(s.fan_fixed, 100);
+    CHECK_EQ(s.output, NV50_OUTPUT_AUTO);
+    s.fps_div = 5;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV);
+    CHECK_EQ(s.fps_div, 4);
+    s.fps_div = 0xffffffffu; s.output = NV50_OUTPUT_TMDS | 0x80000000u; s.vsync = 0xffffffffu;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV | NV50_SETTING_OUTPUT | NV50_SETTING_VSYNC);
+    CHECK_EQ(s.fps_div, 4);
+    CHECK_EQ(s.output, NV50_OUTPUT_AUTO);
+    CHECK_EQ(s.vsync, NV50_VSYNC_APP);
+    /* the reserved fields go to 0 */
+    s = d;
+    s.gamma[1] = 140; s.flags = 1; s.reserved[4] = 9;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_RESERVED);
+    CHECK_EQ(s.gamma[1], 0);
+    CHECK_EQ(s.flags, 0);
+    CHECK_EQ(s.reserved[4], 0);
+}
+
+static void test_store(void)
+{
+    struct nv50_settings cur, in;
+    u32 m, c;
+    nv50_settings_defaults(&cur);
+    /* the same values: nothing changes, gen stays; the input's gen is ignored */
+    in = cur;
+    in.gen = 1234;
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, 0);
+    CHECK_EQ(c, 0);
+    CHECK_EQ(cur.gen, 0);
+    /* one value: gen + 1 */
+    in.vsync = NV50_VSYNC_OFF;
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, NV50_SETTING_VSYNC);
+    CHECK_EQ(cur.gen, 1);
+    CHECK_EQ(cur.vsync, NV50_VSYNC_OFF);
+    /* again the same: no bump */
+    CHECK_EQ(nv50_settings_store(&cur, &in, NULL), 0);
+    CHECK_EQ(cur.gen, 1);
+    /* out of range: clamped, reported, stored clamped */
+    in.fps_div = 9; in.fan_fixed = 400; in.flags = 3;
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_FIXED);
+    CHECK_EQ(c, NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_FIXED | NV50_SETTING_RESERVED);
+    CHECK_EQ(cur.fps_div, 4);
+    CHECK_EQ(cur.fan_fixed, 100);
+    CHECK_EQ(cur.flags, 0);
+    CHECK_EQ(cur.gen, 2);
+    /* a value clamped to what is stored already changes nothing */
+    in.fps_div = 4; in.fan_fixed = 100; in.flags = 0;
+    in.output = 0x10;                   /* unknown bit -> AUTO, which it is */
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, 0);
+    CHECK_EQ(c, NV50_SETTING_OUTPUT);
+    CHECK_EQ(cur.gen, 2);
+    /* every field */
+    in.scale = NV50_SCALE_FULL; in.vsync = NV50_VSYNC_ON; in.fps_div = 2; in.fan_mode = NV50_FAN_FIXED;
+    in.fan_fixed = 40; in.output = NV50_OUTPUT_DAC;
+    m = nv50_settings_store(&cur, &in, NULL);
+    CHECK_EQ(m, NV50_SETTING_SCALE | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
+                    NV50_SETTING_FAN_FIXED | NV50_SETTING_OUTPUT);
+    CHECK_EQ(cur.gen, 3);
+    CHECK_EQ(cur.fan_fixed, 40);
+    /* gen wraps past 0 */
+    cur.gen = 0xffffffffu;
+    in.fan_fixed = 41;
+    nv50_settings_store(&cur, &in, NULL);
+    CHECK_EQ(cur.gen, 1);
+}
+
+static void rule(u32 vsync, u32 div, u32 novsync, u32 interval, u32 takes, u32 nowait, u32 latest, int line)
+{
+    struct nv50_settings s;
+    struct nv50_flip_rule r;
+    nv50_settings_defaults(&s);
+    s.vsync = vsync;
+    s.fps_div = div;
+    memset(&r, 0xa5, sizeof r);
+    nv50_flip_rule(&s, novsync, interval, &r);
+    if (r.takes != takes || r.nowait != nowait || r.latest != latest) {
+        fails++;
+        fprintf(stderr, "FAIL %s:%d: vsync %u div %u novsync %u interval %u: takes %u nowait %u latest %u, "
+                        "expected %u %u %u\n", __FILE__, line, vsync, div, novsync, interval, r.takes, r.nowait,
+                r.latest, takes, nowait, latest);
+    }
+}
+#define RULE(v, d, nv, i, t, w, l) rule(v, d, nv, i, t, w, l, __LINE__)
+
+static void test_rule(void)
+{
+    /* application (the default): its flags decide */
+    RULE(NV50_VSYNC_APP, 1, 0, 0, 1, 0, 0);     /* DDFLIP_WAIT: today's flip, one a refresh */
+    RULE(NV50_VSYNC_APP, 1, 0, 1, 1, 0, 0);
+    RULE(NV50_VSYNC_APP, 1, 1, 0, 1, 1, 1);     /* NOVSYNC: latest wins */
+    RULE(NV50_VSYNC_APP, 1, 0, 2, 2, 0, 0);     /* INTERVAL2..4 */
+    RULE(NV50_VSYNC_APP, 1, 0, 3, 3, 0, 0);
+    RULE(NV50_VSYNC_APP, 1, 0, 4, 4, 0, 0);
+    RULE(NV50_VSYNC_APP, 1, 0, 7, 4, 0, 0);     /* 5..7 (bits 24-26) count as 4 */
+    RULE(NV50_VSYNC_APP, 1, 1, 3, 1, 1, 1);     /* NOVSYNC wins over an interval (Wine's ddraw does the same) */
+    /* force on: the flags do not count */
+    RULE(NV50_VSYNC_ON, 1, 1, 0, 1, 0, 0);
+    RULE(NV50_VSYNC_ON, 1, 0, 3, 1, 0, 0);
+    RULE(NV50_VSYNC_ON, 1, 0, 0, 1, 0, 0);
+    /* force off: neither */
+    RULE(NV50_VSYNC_OFF, 1, 0, 0, 1, 1, 1);
+    RULE(NV50_VSYNC_OFF, 1, 0, 4, 1, 1, 1);
+    RULE(NV50_VSYNC_OFF, 1, 1, 0, 1, 1, 1);
+    /* the limiter: a ceiling with every vsync setting, the larger divider wins */
+    RULE(NV50_VSYNC_APP, 2, 0, 0, 2, 0, 0);
+    RULE(NV50_VSYNC_APP, 2, 0, 3, 3, 0, 0);
+    RULE(NV50_VSYNC_APP, 3, 0, 2, 3, 0, 0);
+    RULE(NV50_VSYNC_APP, 2, 1, 0, 2, 1, 0);     /* NOVSYNC under a limiter: held by the divider, no wait on the buffer */
+    RULE(NV50_VSYNC_ON, 4, 0, 2, 4, 0, 0);
+    RULE(NV50_VSYNC_OFF, 2, 0, 0, 2, 1, 0);
+    RULE(NV50_VSYNC_OFF, 3, 0, 4, 3, 1, 0);
+    /* settings a clamp would correct: what the clamp makes of them */
+    RULE(NV50_VSYNC_APP, 0, 0, 0, 1, 0, 0);
+    RULE(NV50_VSYNC_APP, 9, 0, 0, 4, 0, 0);
+    RULE(5, 1, 1, 0, 1, 1, 1);                  /* unknown vsync = APP */
+}
+
+static void test_takes_line(void)
+{
+    /* 640x480 VBE: 525 lines, take at 447 (STATUS.md 2026-11-02) */
+    const u32 take = 447;
+    /* written before the take point: taken in the same frame */
+    CHECK_EQ(nv50_flip_takes_line(100, take, 0, 100), 0);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 0, 446), 0);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 0, 447), 1);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 0, 524), 1);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 1, 0), 1);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 1, 446), 1);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 1, 447), 2);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 2, 50), 2);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 2, 500), 3);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 3, 10), 3);
+    CHECK_EQ(nv50_flip_takes_line(100, take, 3, 450), 4);
+    /* written at or after it: the first take is in the next frame */
+    CHECK_EQ(nv50_flip_takes_line(447, take, 0, 447), 0);
+    CHECK_EQ(nv50_flip_takes_line(447, take, 0, 524), 0);
+    CHECK_EQ(nv50_flip_takes_line(500, take, 1, 0), 0);
+    CHECK_EQ(nv50_flip_takes_line(500, take, 1, 446), 0);
+    CHECK_EQ(nv50_flip_takes_line(500, take, 1, 447), 1);
+    CHECK_EQ(nv50_flip_takes_line(500, take, 2, 3), 1);
+    CHECK_EQ(nv50_flip_takes_line(500, take, 2, 447), 2);
+    CHECK_EQ(nv50_flip_takes_line(500, take, 4, 0), 3);
+    CHECK_EQ(nv50_flip_takes_line(500, take, 4, 460), 4);
+    /* the old rule (hal32/flip.c before T3), taken once, for every write
+     * line and counter position over two frames: the same answer */
+    {
+        u32 wl, l, w, bad = 0;
+        for (wl = 0; wl < 525; wl += 3)
+            for (w = 0; w < 3; w++)
+                for (l = 0; l < 525; l += 2) {
+                    int old = wl < take ? (w || l >= take) : (w >= 2 || (w && l >= take));
+                    if (w == 0 && l < wl) continue;     /* not a reachable sample */
+                    if ((nv50_flip_takes_line(wl, take, w, l) >= 1) != old) bad++;
+                }
+        CHECK_EQ(bad, 0);
+    }
+}
+
+static void test_takes_time(void)
+{
+    /* 1080p60 native: 1125 lines, 16683 us a frame */
+    const u32 total = 1125, frame = 16683;
+    u32 first = 562 * frame / total + frame;        /* 562 lines to the take point */
+    CHECK_EQ(nv50_flip_takes_time(0, 562, total, frame), 0);
+    CHECK_EQ(nv50_flip_takes_time(first - 1, 562, total, frame), 0);
+    CHECK_EQ(nv50_flip_takes_time(first, 562, total, frame), 1);
+    CHECK_EQ(nv50_flip_takes_time(first + frame - 1, 562, total, frame), 1);
+    CHECK_EQ(nv50_flip_takes_time(first + frame, 562, total, frame), 2);
+    CHECK_EQ(nv50_flip_takes_time(first + 3 * frame, 562, total, frame), 4);
+    /* the old time limit: lines * frame / total + frame, exactly */
+    CHECK_EQ(nv50_flip_takes_time(1 * frame / total + frame, 1, total, frame), 1);
+    CHECK_EQ(nv50_flip_takes_time(1 * frame / total + frame - 1, 1, total, frame), 0);
+    CHECK_EQ(nv50_flip_takes_time(1124u * frame / total + frame, 1124, total, frame), 1);
+    CHECK_EQ(nv50_flip_takes_time(1124u * frame / total + frame - 1, 1124, total, frame), 0);
+    /* unknown frame time: one per 50 ms */
+    CHECK_EQ(nv50_flip_takes_time(49999, 100, 0, 0), 0);
+    CHECK_EQ(nv50_flip_takes_time(50000, 100, 0, 0), 1);
+    CHECK_EQ(nv50_flip_takes_time(200000, 100, 525, 0), 4);
+    /* large values do not overflow: a 2 s wait at 50 Hz VBE */
+    CHECK_EQ(nv50_flip_takes_time(2000000, 625, 625, 20000), 99);
+}
+
+int main(void)
+{
+    test_abi();
+    test_defaults();
+    test_clamp();
+    test_store();
+    test_rule();
+    test_takes_line();
+    test_takes_time();
+    if (fails) {
+        fprintf(stderr, "test_settings: %d failure(s)\n", fails);
+        return 1;
+    }
+    printf("test_settings: ok\n");
+    return 0;
+}

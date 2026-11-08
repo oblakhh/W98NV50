@@ -129,6 +129,11 @@ BOOL accel_trap_test(void);
  * start. In: WORD bl (0x00 set, 0x80 set in vertical retrace, 0x01 get),
  * x, y. Out (optional): WORD ax, x, y. Returns 1 + AX. */
 #define NV50_ESC_DISPSTART  0x4E39
+/* Private escape, reserved (docs/drivertab-plan.md T2; not answered yet):
+ * the driver tab's display-side apply. In: struct nv50_settings (api.h);
+ * nv50.drv clamps and keeps it, re-sets the scaling at once when it
+ * changed. */
+#define NV50_ESC_SETTINGS   0x4E3A
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

@@ -1,0 +1,99 @@
+/*
+ * settings.c - the driver's user settings: defaults, clamps, the store
+ * SETTINGS_SET does, and the flip rules nv50hal.dll applies
+ * (docs/drivertab-plan.md T0 and T3; settings.h says who uses what).
+ */
+#include "settings.h"
+
+void nv50_settings_defaults(struct nv50_settings *s)
+{
+    u32 i;
+    s->gen = 0;
+    s->scale = NV50_SCALE_ASPECT;
+    s->vsync = NV50_VSYNC_APP;
+    s->fps_div = 1;
+    s->fan_mode = NV50_FAN_AUTO;
+    s->fan_fixed = NV50_FAN_FIXED_DEFAULT;
+    s->output = NV50_OUTPUT_AUTO;
+    for (i = 0; i < 3; i++) s->gamma[i] = 0;
+    s->flags = 0;
+    for (i = 0; i < 5; i++) s->reserved[i] = 0;
+}
+
+u32 nv50_settings_clamp(struct nv50_settings *s)
+{
+    u32 m = 0, i;
+    if (s->scale > NV50_SCALE_ASPECT) { s->scale = NV50_SCALE_ASPECT; m |= NV50_SETTING_SCALE; }
+    if (s->vsync > NV50_VSYNC_OFF) { s->vsync = NV50_VSYNC_APP; m |= NV50_SETTING_VSYNC; }
+    if (s->fps_div == 0) { s->fps_div = 1; m |= NV50_SETTING_FPS_DIV; }
+    if (s->fps_div > NV50_FPS_DIV_MAX) { s->fps_div = NV50_FPS_DIV_MAX; m |= NV50_SETTING_FPS_DIV; }
+    if (s->fan_mode > NV50_FAN_VBIOS) { s->fan_mode = NV50_FAN_AUTO; m |= NV50_SETTING_FAN_MODE; }
+    if (s->fan_fixed > 100) { s->fan_fixed = 100; m |= NV50_SETTING_FAN_FIXED; }
+    if (s->output & ~NV50_OUTPUT_CLONE) { s->output = NV50_OUTPUT_AUTO; m |= NV50_SETTING_OUTPUT; }
+    for (i = 0; i < 3; i++)
+        if (s->gamma[i]) { s->gamma[i] = 0; m |= NV50_SETTING_RESERVED; }
+    if (s->flags) { s->flags = 0; m |= NV50_SETTING_RESERVED; }
+    for (i = 0; i < 5; i++)
+        if (s->reserved[i]) { s->reserved[i] = 0; m |= NV50_SETTING_RESERVED; }
+    return m;
+}
+
+/* Clamps in *cur, not in a local: nv50.drv (16-bit, SS != DS) cannot pass
+ * the address of a local as a near pointer (docs/toolchain.md). */
+u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *in, u32 *clamped)
+{
+    struct nv50_settings old = *cur;
+    u32 c, m = 0;
+    *cur = *in;
+    c = nv50_settings_clamp(cur);
+    if (clamped) *clamped = c;
+    if (cur->scale != old.scale) m |= NV50_SETTING_SCALE;
+    if (cur->vsync != old.vsync) m |= NV50_SETTING_VSYNC;
+    if (cur->fps_div != old.fps_div) m |= NV50_SETTING_FPS_DIV;
+    if (cur->fan_mode != old.fan_mode) m |= NV50_SETTING_FAN_MODE;
+    if (cur->fan_fixed != old.fan_fixed) m |= NV50_SETTING_FAN_FIXED;
+    if (cur->output != old.output) m |= NV50_SETTING_OUTPUT;
+    /* the reserved fields are 0 on both sides after a clamp */
+    cur->gen = old.gen;
+    if (m) {
+        cur->gen++;
+        if (cur->gen == 0) cur->gen = 1;
+    }
+    return m;
+}
+
+void nv50_flip_rule(const struct nv50_settings *s, u32 app_novsync, u32 app_interval, struct nv50_flip_rule *r)
+{
+    u32 n = 1, div = s->fps_div;
+    switch (s->vsync) {
+    case NV50_VSYNC_ON:
+        r->nowait = 0;
+        break;
+    case NV50_VSYNC_OFF:
+        r->nowait = 1;
+        break;
+    default:                            /* APP, and anything a clamp would make APP */
+        r->nowait = app_novsync ? 1u : 0u;
+        if (!app_novsync && app_interval > 1) n = app_interval < NV50_FPS_DIV_MAX ? app_interval : NV50_FPS_DIV_MAX;
+        break;
+    }
+    if (div == 0) div = 1;
+    if (div > NV50_FPS_DIV_MAX) div = NV50_FPS_DIV_MAX;
+    r->takes = n > div ? n : div;
+    r->latest = r->nowait && r->takes == 1 ? 1u : 0u;
+}
+
+u32 nv50_flip_takes_line(u32 wline, u32 take, u32 wraps, u32 line)
+{
+    u32 at = line >= take ? 1u : 0u;    /* the counter is at or past the take point in this frame */
+    if (wline < take) return wraps + at;        /* the first take is in the frame of the write */
+    return wraps ? wraps - 1 + at : 0;          /* written at or after it: the first take is in the next */
+}
+
+u32 nv50_flip_takes_time(u32 us, u32 lines, u32 total, u32 frame_us)
+{
+    u32 first;
+    if (!frame_us || !total) return us / 50000u;
+    first = lines * (frame_us / total) + lines * (frame_us % total) / total + frame_us;
+    return us < first ? 0 : 1 + (us - first) / frame_us;
+}

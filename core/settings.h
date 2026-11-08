@@ -1,0 +1,89 @@
+/*
+ * settings.h - the driver's user settings (docs/drivertab-plan.md T0): the
+ * defaults, the clamps, and what the vsync and frame-limit settings mean
+ * for one flip.
+ *
+ * The structure itself is ABI (struct nv50_settings in api.h, SETTINGS_GET
+ * and SETTINGS_SET). This file is the model every party shares: the VxD
+ * stores through nv50_settings_store, nv50hal.dll decides each Flip with
+ * nv50_flip_rule and counts the display's take points with
+ * nv50_flip_takes_line / nv50_flip_takes_time, tools/win98/nvset resets
+ * with nv50_settings_defaults. Portable (CLAUDE.md rule 2), no OS calls,
+ * no C library; core/tests/test_settings.c tests every rule.
+ */
+#ifndef NV50CORE_SETTINGS_H
+#define NV50CORE_SETTINGS_H
+
+#include "nv50core/api.h"
+
+#define NV50_FAN_FIXED_DEFAULT  50u     /* percent: what "fixed" starts at before the user moves it */
+
+/* nv50_settings_clamp / nv50_settings_store: which fields a call changed */
+#define NV50_SETTING_SCALE      (1u << 0)
+#define NV50_SETTING_VSYNC      (1u << 1)
+#define NV50_SETTING_FPS_DIV    (1u << 2)
+#define NV50_SETTING_FAN_MODE   (1u << 3)
+#define NV50_SETTING_FAN_FIXED  (1u << 4)
+#define NV50_SETTING_OUTPUT     (1u << 5)
+#define NV50_SETTING_RESERVED   (1u << 6)   /* gamma[], flags or reserved[] */
+
+/* Every field at its default, gen 0. */
+void nv50_settings_defaults(struct nv50_settings *s);
+
+/* Brings every field into its range in place: a number outside it to the
+ * nearest end (fps_div 0 -> 1, 9 -> 4; fan_fixed 150 -> 100), an unknown
+ * choice to the default (vsync 7 -> APP, scale 9 -> ASPECT, an output mask
+ * with an unknown bit -> AUTO), the reserved fields to 0. gen is left
+ * alone. Returns the NV50_SETTING_* bits of the fields it changed. */
+u32 nv50_settings_clamp(struct nv50_settings *s);
+
+/* SETTINGS_SET: *cur becomes a clamped copy of *in, with cur's gen, bumped
+ * by one when any value differs from the old one (gen wraps from
+ * 0xffffffff to 1, never to 0, the value at load). Returns the NV50_SETTING_*
+ * bits of the values that changed; *clamped (may be NULL) gets the bits the
+ * clamp had to correct in *in. */
+u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *in, u32 *clamped);
+
+/* What one Flip does under the settings (hal32/flip.c).
+ *   app_novsync   the application asked not to wait (DDFLIP_NOVSYNC; DX8's
+ *                 D3DPRESENT_INTERVAL_IMMEDIATE)
+ *   app_interval  the application's interval: DDFLIP_INTERVALn's n (2..4),
+ *                 0 or 1 for every refresh; above 4 counts as 4
+ * The rule:
+ *   takes   take points (display refreshes) between two starts written,
+ *           1..NV50_FPS_DIV_MAX: the application's interval (APP only) or
+ *           the settings' fps_div, the larger one (the limiter is a
+ *           ceiling on the rate, whatever the application asked)
+ *   nowait  1: vsync is off for this flip (APP with app_novsync, or OFF):
+ *           drawing on the buffer still on screen does not wait
+ *           (flip_wait_for), GetFlipStatus(ISFLIPDONE) answers done
+ *   latest  1: nowait with takes 1: Flip is never held; a start the display
+ *           has not taken yet is replaced by the newer one (latest wins)
+ *   When latest is 0 a Flip is held (DDERR_WASSTILLDRAWING) until the last
+ *   start written has been taken `takes` times. */
+struct nv50_flip_rule {
+    u32 takes;
+    u32 nowait;
+    u32 latest;
+};
+
+void nv50_flip_rule(const struct nv50_settings *s, u32 app_novsync, u32 app_interval, struct nv50_flip_rule *r);
+
+/* Take points the raster has passed since a start was written, counted on
+ * the display's line counter (SCANOUT_STATUS: take_line, line). The start
+ * was written while the counter read `wline`; `wraps` is how often the
+ * counter went back to a smaller value since (sampled at least once a
+ * frame); `line` is where it is now. The display takes a start when the
+ * counter reaches `take` (api.h scanout_status_out.take_line): in the frame
+ * of the write if it came before take, else in the next one. */
+u32 nv50_flip_takes_line(u32 wline, u32 take, u32 wraps, u32 line);
+
+/* The same by time, `us` microseconds after a write `lines` raster lines
+ * before the take point, for a caller that sampled the counter too seldom
+ * to see its wraps; with a frame to spare at the first take, since the
+ * guest's clocks are not the display's (hal32/flip.c flip_done): 0 until
+ * lines' time plus one frame, then one more each frame. With frame_us or
+ * total 0 (unknown) one take per 50 ms. */
+u32 nv50_flip_takes_time(u32 us, u32 lines, u32 total, u32 frame_us);
+
+#endif
