@@ -114,6 +114,7 @@ enum nv50_ioctl {
     NV50_IOCTL_SETTINGS_SET  = 0x0051,   /* API 8: replace them (clamped) */
     NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8: reserved, the fan's state (T4; not served yet) */
     NV50_IOCTL_THERM_SET     = 0x0053,   /* API 8: reserved, the fan's mode now (T4; not served yet) */
+    NV50_IOCTL_CLOCKS_GET    = 0x0054,   /* the GPU's clocks as the PLLs are set (struct nv50_clocks; read only) */
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
@@ -672,6 +673,34 @@ struct nv50_therm_set_in {
     u32 flags;              /* reserved: 0 */
     u32 reserved;
 };
+
+/* CLOCKS_GET (added in API 9 as a new call, no layout changed: no bump;
+ * an older VxD answers ERROR_NOT_SUPPORTED): the clocks as the PLLs are
+ * set now, decoded as nouveau's nv50_clk_read (core/clk.c); nothing is
+ * written. Frequencies in kHz, 0 when the domain's source is one nouveau
+ * does not decode (its NV50_CLKF_* bit is then clear). The raw registers
+ * follow, for the log. */
+struct nv50_clocks {
+    u32 flags;              /* NV50_CLKF_*: the domains decoded */
+    u32 crystal;            /* the timing crystal from the strap (0x101000) */
+    u32 core, shader, memory;
+    u32 vdec, host, dom6;
+    u32 r_mast;             /* 0x00c040: the sources */
+    u32 r_core[2];          /* 0x004028, 0x00402c: nvpll control and coefficients */
+    u32 r_shader[2];        /* 0x004020, 0x004024: spll */
+    u32 r_mem[2];           /* 0x004008, 0x00400c: mpll */
+    u32 r_xpll[2];          /* 0x004030, 0x004034 */
+    u32 r_divs;             /* 0x004800: the vdec and dom6 dividers */
+    u32 r_refpll;           /* 0x00e81c: the PLLs' reference on the crystal */
+    u32 r_strap;            /* 0x101000 */
+};
+
+#define NV50_CLKF_CORE      (1u << 0)
+#define NV50_CLKF_SHADER    (1u << 1)
+#define NV50_CLKF_MEMORY    (1u << 2)
+#define NV50_CLKF_VDEC      (1u << 3)
+#define NV50_CLKF_HOST      (1u << 4)
+#define NV50_CLKF_DOM6      (1u << 5)
 
 /* ---------------------------------------------------------------- ports (API 9)
  * DISP_PORTS: what the probe found on each port and what each head drives

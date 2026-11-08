@@ -291,6 +291,15 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, s, sizeof *s);
     }
 
+    /* Read only, no log: the HAL asks every couple of seconds while it
+     * profiles (hal32/prof.c). */
+    case NV50_IOCTL_CLOCKS_GET: {
+        struct nv50_clocks out;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        nv50_clk_read(c, &out);
+        return reply(p, &out, sizeof out);
+    }
+
     case NV50_IOCTL_FENCE_WAIT: {
         struct nv50_fence_wait_in in;
         struct nv50_fence_wait_out out;
@@ -332,6 +341,7 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_CURSOR_MOVE:  i = sizeof(struct nv50_cursor_move_in); break;
     case NV50_IOCTL_SETTINGS_GET: o = sizeof(struct nv50_settings); break;
     case NV50_IOCTL_SETTINGS_SET: i = sizeof(struct nv50_settings); o = sizeof(struct nv50_settings); break;
+    case NV50_IOCTL_CLOCKS_GET:   o = sizeof(struct nv50_clocks); break;
     default: return NV_FALSE;
     }
     *in_size = i;

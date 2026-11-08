@@ -282,6 +282,10 @@ int  nv50_therm_init(struct nv50_core *c);          /* VBIOS fan tables through 
 void nv50_therm_safe(struct nv50_core *c);          /* we stop driving it: max duty, so it cannot stay low */
 void nv50_therm_tick(struct nv50_core *c, u32 ms);  /* every `ms` (the VxD: 500) */
 
+/* clk.c: the clocks as the PLLs are set (read only, nvkm/subdev/clk/nv50.c) */
+u32  nv50_clk_crystal(u32 strap);                   /* kHz, from the 0x101000 strap */
+void nv50_clk_read(struct nv50_core *c, struct nv50_clocks *out);
+
 /* instmem.c */
 int  nv50_instmem_init(struct nv50_core *c);
 u32  nv50_instmem_rd32(struct nv50_core *c, u64 vram_addr);

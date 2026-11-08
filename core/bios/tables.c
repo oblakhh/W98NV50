@@ -211,6 +211,89 @@ int nv50_bios_parse(struct nv50_bios *b, const u8 *data, u32 size, u32 chipset)
     return NV50_OK;
 }
 
+/* ---------------------------------------------------------------- performance levels (perf.c) */
+
+/* perf.c:30 nvbios_perf_table, the BIT branch */
+u32 nv50_bios_perf_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *cnt, u8 *len, u8 *snr, u8 *ssz)
+{
+    struct nv50_bit_entry P;
+    u32 perf;
+    if (!nv50_bit_entry(b, 'P', &P) || P.version > 2) return 0;
+    if (!(perf = rd32(b, P.offset))) return 0;
+    *ver = rd08(b, perf + 0);
+    *hdr = rd08(b, perf + 1);
+    if (*ver >= 0x40 && *ver < 0x41) {
+        *cnt = rd08(b, perf + 5);
+        *len = rd08(b, perf + 2);
+        *snr = rd08(b, perf + 4);
+        *ssz = rd08(b, perf + 3);
+        return perf;
+    }
+    if (*ver >= 0x20 && *ver < 0x40) {
+        *cnt = rd08(b, perf + 2);
+        *len = rd08(b, perf + 3);
+        *snr = rd08(b, perf + 4);
+        *ssz = rd08(b, perf + 5);
+        return perf;
+    }
+    return 0;
+}
+
+/* perf.c:79 nvbios_perf_entry and :95 nvbios_perfEp (the chipset 0x49/0x4b
+ * memory case of version 0x2x is not ours: G92 doubles) */
+u32 nv50_bios_perf_parse(const struct nv50_bios *b, int idx, u8 *ver, struct nv50_bios_perf *o)
+{
+    u8 hdr, cnt, len, snr, ssz;
+    u32 perf = nv50_bios_perf_table(b, ver, &hdr, &cnt, &len, &snr, &ssz);
+    os_memset(o, 0, sizeof *o);
+    if (!perf || idx < 0 || idx >= cnt) return 0;
+    perf = perf + hdr + (u32)idx * ((u32)len + (u32)snr * ssz);
+    o->pstate = rd08(b, perf + 0x00);
+    switch (*ver) {
+    case 0x12:
+    case 0x13:
+    case 0x14:
+        o->core = rd32(b, perf + 0x01) * 10;
+        o->memory = rd32(b, perf + 0x05) * 20;
+        o->fanspeed = rd08(b, perf + 0x37);
+        if (len > 0x38) o->voltage = rd08(b, perf + 0x38);
+        break;
+    case 0x21:
+    case 0x23:
+    case 0x24:
+        o->fanspeed = rd08(b, perf + 0x04);
+        o->voltage = rd08(b, perf + 0x05);
+        o->shader = rd16(b, perf + 0x06) * 1000u;
+        o->core = (u32)((s32)o->shader + (s32)(signed char)rd08(b, perf + 0x08) * 1000);
+        o->memory = rd16(b, perf + 0x0b) * 2000u;
+        break;
+    case 0x25:
+        o->fanspeed = rd08(b, perf + 0x04);
+        o->voltage = rd08(b, perf + 0x05);
+        o->core = rd16(b, perf + 0x06) * 1000u;
+        o->shader = rd16(b, perf + 0x0a) * 1000u;
+        o->memory = rd16(b, perf + 0x0c) * 1000u;
+        break;
+    case 0x30:
+    case 0x35:
+        if (*ver == 0x30) o->script = rd16(b, perf + 0x02);
+        o->fanspeed = rd08(b, perf + 0x06);
+        o->voltage = rd08(b, perf + 0x07);
+        o->core = rd16(b, perf + 0x08) * 1000u;
+        o->shader = rd16(b, perf + 0x0a) * 1000u;
+        o->memory = rd16(b, perf + 0x0c) * 1000u;
+        o->vdec = rd16(b, perf + 0x10) * 1000u;
+        o->disp = rd16(b, perf + 0x14) * 1000u;
+        break;
+    case 0x40:
+        o->voltage = rd08(b, perf + 0x02);
+        break;
+    default:
+        return 0;
+    }
+    return perf;
+}
+
 /* ---------------------------------------------------------------- DCB (dcb.c) */
 
 u32 nv50_dcb_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *cnt, u8 *len)

@@ -1332,6 +1332,26 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **the clocks: the card runs at the VBIOS's boot clocks,
+  not its 3D level** (`nv50tool clocks`, card on vfio-pci after VM
+  sessions, VM off; read only: core/clk.c is nouveau's nv50_clk_read for
+  0x92, the levels bios/perf.c's nvbios_perfEp; test_clk checks the
+  decode of these registers worked by hand). Crystal 27 MHz (strap
+  9f42949a); reference PLL e81c 00032001 = 108 MHz; c040 2c801c33;
+  nvpll 4028 80010000/00002505, spll 4020 80010000/00001e02, mpll 4008
+  90596400/00002505: **core 399.6, shader 810.0, memory 399.6 MHz** (vdec
+  199.8, host 277.78, dom6 416.67). The VBIOS (62.92.89.00.07, MSI)
+  performance table, version 0x35, has two levels: pstate 03 core 300 /
+  shader 600 / memory 100 MHz (voltage id 5f), and pstate 0f **760 / 1836
+  / 1150 MHz** (voltage id 78), the 3D level NVIDIA's driver selects
+  (reference GTS 250: 738/1836/1100). So under our driver the GPU runs at
+  53 % of its 3D core clock, 44 % of the shader clock and 35 % of the
+  memory clock; nothing in nvlegacy reclocks (nouveau does not reclock a
+  G92 either: g84_clk_new allows it from 0x94). Consistent with
+  3DMark2001's fill rate of about 2.9-3.0 GTexels/s single and multi
+  alike (memory-bound: a 256-bit bus at 400 MHz GDDR3 is 25.6 GB/s).
+  Reclocking is a separate decision (owner); the HAL's profile summary
+  prints the clocks (CLOCKS_GET).
 - 2026-11-09, **SSE2 HAL, measured** (VM `-cpu pentium3,+sse2`, API 9):
   xmmtest ok (XMM and MXCSR survive task switches). 3DMark2001 SE with
   vsync at "application" scores 6589 (x87) because every game test runs

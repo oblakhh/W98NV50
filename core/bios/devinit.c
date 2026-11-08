@@ -179,13 +179,8 @@ int nv50_bios_load_prom(struct nv50_core *c, struct nv50_bios *b, u8 *buf, u32 s
     if (r) return r;
 
     /* engine/device/base.c:3385-3399: the timing crystal from the strap */
-    strap = nv_rd32(c, 0x101000) & 0x00400040u;
-    switch (strap) {
-    case 0x00000000u: b->crystal = 13500; break;
-    case 0x00000040u: b->crystal = 14318; break;
-    case 0x00400000u: b->crystal = 27000; break;
-    default:          b->crystal = 25000; break;
-    }
+    strap = nv_rd32(c, 0x101000);
+    b->crystal = nv50_clk_crystal(strap);   /* core/clk.c */
     return NV50_OK;
 }
 

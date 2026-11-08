@@ -18,6 +18,9 @@
  *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
  *                               nouveau does at device init, only when CR00/CR1A say the card
  *                               was never POSTed (--force: run them anyway; docs/modeset-plan.md M0)
+ *   nv50tool clocks [--rom f]   read only: the core, shader, memory, vdec, host clocks as the PLLs
+ *                               are set (core/clk.c, nouveau's nv50_clk_read) and the VBIOS
+ *                               performance levels (BIT 'P', bios/perf.c); --rom: the table from a file
  *   nv50tool disp-probe [--save prefix]  DCB outputs, connectors, EDID over our I2C (M2); --save
  *                               writes each port's EDID to prefix-i2cN.bin
  *   nv50tool disp-state         read-only: PDISPLAY status and the core method mirror
@@ -274,6 +277,60 @@ static int cmd_post(struct nv50_core *c, int force)
 }
 
 /* ------------------------------------------------- disp-probe (modeset M2) */
+
+/* clocks: what the PLLs are set to, against the VBIOS's performance
+ * levels. Reads only (the PROM read toggles the ROM shadow as nouveau's
+ * nvbios_prom_init does, like every command that loads the image). */
+static void mhz(const char *name, u32 khz, nv_bool ok)
+{
+    if (ok) printf("  %-8s %4u.%03u MHz\n", name, khz / 1000, khz % 1000);
+    else    printf("  %-8s unknown source\n", name);
+}
+
+static int cmd_clocks(struct nv50_core *c, const char *rom_file)
+{
+    struct nv50_clocks k;
+    struct nv50_bios b;
+    struct nv50_bios_perf e;
+    u8 ver, hdr, cnt, len, snr, ssz;
+    int i, best = -1;
+    u32 best_d = 0xffffffffu;
+    nv50_clk_read(c, &k);
+    printf("clocks (crystal %u kHz, strap %08x):\n", k.crystal, k.r_strap);
+    mhz("core", k.core, (k.flags & NV50_CLKF_CORE) != 0);
+    mhz("shader", k.shader, (k.flags & NV50_CLKF_SHADER) != 0);
+    mhz("memory", k.memory, (k.flags & NV50_CLKF_MEMORY) != 0);
+    mhz("vdec", k.vdec, (k.flags & NV50_CLKF_VDEC) != 0);
+    mhz("host", k.host, (k.flags & NV50_CLKF_HOST) != 0);
+    mhz("dom6", k.dom6, (k.flags & NV50_CLKF_DOM6) != 0);
+    printf("  registers: c040 %08x  nvpll 4028 %08x %08x  spll 4020 %08x %08x  mpll 4008 %08x %08x\n"
+           "             xpll 4030 %08x %08x  divs 4800 %08x  refpll e81c %08x\n",
+           k.r_mast, k.r_core[0], k.r_core[1], k.r_shader[0], k.r_shader[1], k.r_mem[0], k.r_mem[1], k.r_xpll[0],
+           k.r_xpll[1], k.r_divs, k.r_refpll);
+    if (bios_load(rom_file ? NULL : c, rom_file, &b)) { fprintf(stderr, "clocks: no VBIOS image\n"); return 1; }
+    if (!nv50_bios_perf_table(&b, &ver, &hdr, &cnt, &len, &snr, &ssz)) {
+        printf("VBIOS: no performance table (BIT 'P')\n");
+        return 0;
+    }
+    printf("VBIOS %02x.%02x.%02x.%02x.%02x performance table version %02x, %u entries of %u bytes:\n", b.ver_major,
+           b.ver_chip, b.ver_minor, b.ver_micro, b.ver_patch, ver, cnt, len);
+    for (i = 0; i < cnt; i++) {
+        u32 d;
+        if (!nv50_bios_perf_parse(&b, i, &ver, &e)) continue;
+        if (e.pstate == 0xff) { printf("  %d: unused (pstate ff)\n", i); continue; }
+        printf("  %d: pstate %02x  core %4u  shader %4u  memory %4u  vdec %4u  disp %4u MHz  fan %u %%  voltage id %02x\n",
+               i, e.pstate, e.core / 1000, e.shader / 1000, e.memory / 1000, e.vdec / 1000, e.disp / 1000, e.fanspeed,
+               e.voltage);
+        d = (e.core > k.core ? e.core - k.core : k.core - e.core) + (e.shader > k.shader ? e.shader - k.shader : k.shader - e.shader) +
+            (e.memory > k.memory ? e.memory - k.memory : k.memory - e.memory);
+        if (d < best_d) { best_d = d; best = i; }
+    }
+    if (best >= 0 && best_d < 3000)
+        printf("the card runs at entry %d's clocks\n", best);
+    else
+        printf("the card runs at none of the levels (the VBIOS's boot clocks; nothing has reclocked it)\n");
+    return 0;
+}
 
 static const char *dcb_type_name(u8 t)
 {
@@ -1246,7 +1303,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -1260,6 +1317,7 @@ int main(int argc, char **argv)
     if      (!strcmp(argv[1], "info"))      r = cmd_info();
     else if (!strcmp(argv[1], "bios-trace")) r = cmd_bios_trace(&core, NULL);
     else if (!strcmp(argv[1], "post"))      r = cmd_post(&core, force);
+    else if (!strcmp(argv[1], "clocks"))    r = cmd_clocks(&core, rom_file);
     else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);

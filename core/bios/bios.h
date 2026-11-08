@@ -164,6 +164,21 @@ u32  nv50_pll_calc(const struct nv50_bios *b, const struct nv50_pll_limits *info
 u8   nv50_bios_ramcfg_count(const struct nv50_bios *b);
 u8   nv50_bios_ramcfg_index(const struct nv50_bios *b, u32 strap);   /* strap = the 0x101000 value */
 
+/* ---------------------------------------------------------------- performance levels (perf.c) */
+
+/* nvbios_perf_table: the BIT 'P' table (version <= 2, pointer at +0) with
+ * its version, header, entries and entry length (snr/ssz: subentries, a
+ * version 0x40 thing); 0 when absent. BMP ROMs are not supported here. */
+u32  nv50_bios_perf_table(const struct nv50_bios *b, u8 *ver, u8 *hdr, u8 *cnt, u8 *len, u8 *snr, u8 *ssz);
+struct nv50_bios_perf {             /* perf.h struct nvbios_perfE */
+    u8 pstate, fanspeed, voltage;   /* voltage: an entry of the voltage table (its id), not volts */
+    u32 core, shader, memory, vdec, disp;   /* kHz */
+    u32 script;
+};
+/* nvbios_perfEp: entry idx; its address, 0 past the end or for a version
+ * nouveau does not parse (it knows 0x12-0x14, 0x21-0x25, 0x30, 0x35, 0x40) */
+u32  nv50_bios_perf_parse(const struct nv50_bios *b, int idx, u8 *ver, struct nv50_bios_perf *out);
+
 /* ---------------------------------------------------------------- the interpreter (init.c) */
 
 struct nv50_bios_init;
