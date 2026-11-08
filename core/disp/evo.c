@@ -402,6 +402,7 @@ int nv50_evo_update(struct nv50_core *c, nv_bool ntfy, u32 ms)
     c->disp->update_us = os_time_us();
     nv50_evo_kick(c);
     if (!ntfy) return NV50_OK;
+    if (nv50_disp_hooks.fake_update_done) n[0] |= 1u;     /* test hook: the fake card never would */
     w.word = 0;
     if (nv50_disp_wait(c, ntfy_done, &w, ms)) {
         os_err("disp: core notifier timeout (%u ms): notifier %08x", ms, n[0]);

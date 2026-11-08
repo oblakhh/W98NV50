@@ -208,6 +208,7 @@ struct nv50_disp {
 struct nv50_disp_hooks {
     u32 fail_init;      /* nv50_disp_init fails after step N: 1 instance memory, 2 the registers, 3 the core channel */
     u32 skip_super;     /* nv50_disp_super drops the next N recorded requests without running or acking them (a lost interrupt) */
+    u32 fake_update_done;   /* tests only: nv50_evo_update marks its notifier done itself (the fake card completes nothing) */
 };
 extern struct nv50_disp_hooks nv50_disp_hooks;
 

@@ -65,6 +65,46 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   The output timing is the first descriptor (EDID 1.3+'s preferred
   mode); `nv50_disp_timing_1080p60` is the fallback when a sink has none.
 
+- `native.c` (M7): the api.h display calls when the native path is in
+  use, reached from `core/mode_vbe.c` (which keeps the VBE-era
+  implementations for the other case). State in `c->native` (`struct
+  nv50_native`), which outlives the engine across a release. The probe
+  (the first MODE_LIST): the ROM from PROM into a 64 KiB `os_malloc`
+  buffer, the DCB, the EDID of each TMDS output on head 0 over its I2C
+  port (3 tries); the first with an EDID is the output and its preferred
+  timing the output timing, none gives the first TMDS entry with CEA
+  1080p60; only reads and the I2C bit-bang, the VBIOS's picture stays. A
+  failure is kept (state FAILED) and NV50_COREF_NATIVE_DISP stays clear.
+  The mode table is fixed: 640x480, 800x600, 1024x768, 1280x1024,
+  1600x1200, 1920x1080, 1920x1200 at 8/16/32 bpp (21 modes, id = index),
+  pitch = width * bytes rounded up to 256 (the core surface's STORAGE
+  pitch; also a 64-multiple for the 2D engine). MODE_SET puts the
+  framebuffer at VRAM 0 (the scanout window `[0, bar1_ident)` every
+  client uses as BAR1 offset 0 / GET_INFO fb_gpu; `nv50_disp_set_mode`'s
+  rule-6 check allows that window), initialises the engine on the first
+  set and after a release (nv50_disp_init: the VBIOS handover runs, the
+  init records `vbios_handover` and the VBIOS's 0x610010), then
+  `nv50_disp_set_mode` with the sink's timing and the requested scaling;
+  the engine stays up across mode changes (never fini while the desktop
+  is on it). A failed set releases the engine FULL and marks the path
+  FAILED so the display driver's VBE fallback runs against the state the
+  VBIOS left. SCANOUT_BASE pushes HEAD_SET_OFFSET + UPDATE (no notifier;
+  256-byte aligned offsets inside the window). SCANOUT_STATUS reads the
+  head's raster (the sink's timing: 1125 lines at 1080p), `take_line =
+  active_end` (an UPDATE is armed at the vertical blank; to measure on
+  the card, later is the safe side for the HAL), and names the desktop's
+  rows: `pic_first/pic_lines` (the out viewport, centred) and `src_lines`
+  (the mode's height) for GetScanLine. PALETTE_SET (8 bpp: format I8,
+  HEAD_SET_BASE_LUT_LO ENABLE/LORES, _HI = offset >> 8) writes the other
+  table of a double-buffered LUT (two tables 4 KiB apart in one 8 KiB
+  BO, head507d_olut_load's layout: 257 x (R, G, B, pad) u16, value << 6,
+  entry 256 = entry 255) and points the head at it with an UPDATE, as
+  nouveau does; the palette is kept across modes. MODE_RELEASE parks the
+  engine for the VBIOS with a policy (api.h): FULL = `nv50_disp_fini`
+  (the picture goes) then 0x6194e8 bit 0 set and 0x610010 written back
+  (ours, the inverse of nouveau's steal); FINI = the fini alone; LEAVE =
+  nothing. `nv50_native_fini` (core close) frees the ROM and the state.
+
 Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,
 PUT/GET, the error record, the method mirror). Not ported: DP, LVDS, TV,
@@ -73,7 +113,22 @@ channels, the overscan compensation of nouveau's view math (an HDMI
 connector property), scaler taps other than nouveau's TAPS_1, the DAC
 (M5).
 
-Tests: `core/tests/test_disp.c` (`make test`): the M7 preparation (the
+In nv50core.vxd (`vxd/ioctl.c`, `vxd/main.c`): MODE_LIST/MODE_SET bring
+the core up first (ensure_ready) and log every step to COM1; a 20 ms
+global time-out (`vxd_disp_tick_start`, from MODE_SET) runs
+`nv50_disp_super_poll` while the engine is ours, so a supervisor request
+the ISR records outside a mode set (a flip's UPDATE, a lost interrupt's
+recovery) is run and the ISR's error records are reported; a release
+that finishes the engine stops it. nv50.drv's side: `drv16/modes.c`
+(`native_init`, `native_set`, `native_release`; SYSTEM.INI `[display]`
+`NativeDisplay`, `ScalingMode`, `DisplayRelease`).
+
+Tests: `core/tests/test_native.c` (`make test`): the API v4 layout, the
+table, the dispatch without a ROM, and with the card's ROM the whole
+sequence nv50.drv runs on the fake card (probe with the EDID fallback,
+list, set with the handover as the VM showed it, the 32 and 8 bpp
+methods, scanout base/status, the LUT, the three release policies, the
+re-init, a failed set). `core/tests/test_disp.c`: the M7 preparation (the
 ISR's records and the poll's report, a lost supervisor request acked on
 a wait's exit and never from the poll, the fini order by register write
 sequence with the lock released, a failed init's unwind at each step and

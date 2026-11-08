@@ -219,6 +219,114 @@ desktop comes up at 1024x768x32 on the capture card at every boot,
 ddtest/d3dtest/d3d8test pass, a full-screen DOS box round trip works,
 1920x1080 and 1920x1200 are in the INF and set, and the owner sees it.
 
+*Status 2026-11-08: code complete, unit-tested, not yet run in the VM*
+(branch commits `disp: M7:`; `core/disp/native.c`, `core/disp/README.md`
+has the mechanics; api.h is v4). Decisions, with what they rest on:
+
+- **Takeover.** The VM showed (QEMU `xp` on BAR0, desktop on VBE 0118,
+  2026-11-08): 0x610024 = 0x100 (INTR_1 bit 8 set), 0x6194e8 = 0x803,
+  0x610010 = 1, 0x610200 = 0x48070008, 0x610b70/74 = 0x101, head 0 at
+  2200x1125 (the VBIOS scales 1024x768 onto 1080p itself). So
+  `nv50_disp_init`'s handover handshake (nouveau's, unchanged) runs on
+  the first native set in the VxD; the init records that it did and the
+  VBIOS's 0x610010 for the release. The VxD never POSTs and relies on
+  the VBIOS having initialised the display (a native set after a bare
+  POST completes dark, STATUS.md 2026-11-08). The probe (MODE_LIST at
+  DriverInit) only reads: ROM, DCB, EDID over I2C. The engine init
+  happens inside the first MODE_SET (PhysicalEnable), so if it blanks
+  the VBIOS's picture the native mode follows at once.
+- **Framebuffer.** VRAM 0, the scanout window `[0, bar1_ident)` (16 MiB
+  default), pitch = width * bytes rounded to 256: the window every
+  client uses already (BAR1 offset 0, fb_gpu, the HAL's flip chains at
+  64 KiB steps), so nv50.drv and nv50hal.dll change nothing in their
+  surface math; the rule-6 check in `nv50_disp_set_mode` allows the
+  window (the VBIOS's own VBE modes scan out from VRAM 0). 1920x1200x32
+  (9 MiB) fits the desktop; a flip chain of two does not fit 16 MiB
+  (DirectDraw then reports OUTOFVIDEOMEMORY, as today at 1600x1200 with
+  three); raising `NV50_BAR1_IDENT_DEFAULT` is a follow-up.
+- **DOS boxes / Disable (the riskiest part).** `native_release` in
+  nv50.drv runs before the VBIOS gets the display: in SwitchToBgnd (the
+  INT 2Fh 4001 hook, before the VDD lets the DOS VM's INT 10h run) and in
+  PhysicalDisable (before Disable's INT 10h mode 3). The VxD's
+  MODE_RELEASE policy is a SYSTEM.INI key so the card can settle it
+  without a rebuild: FULL (default: `nv50_disp_fini`, which blanks, then
+  0x6194e8 bit 0 set and 0x610010 restored, ours), FINI (fini only),
+  LEAVE (nothing). RestoreDesktopMode re-sets through MODE_SET, which
+  initialises the engine again (the handshake again if the VBIOS raised
+  bit 8). If MODE_SET fails, nv50.drv falls back to the VBE 4F02 for the
+  rest of the session and says so in debugcon.
+- **Supervisor.** The ISR records; a mode set polls `nv50_disp_super_poll`
+  itself (interrupts on); a VxD global time-out every 20 ms runs the
+  poll while the engine is ours, for requests outside a mode set and for
+  the ISR's error reports (VMM time-outs run at event time, never inside
+  a ring-0 ioctl, and `super_busy` guards the rest).
+- **Registry.** SYSTEM.INI `[display]` (read with GetPrivateProfileInt
+  like the driver's other settings; a 16-bit driver has no registry
+  access worth the name): `NativeDisplay=0` forces the VBE path,
+  `ScalingMode=0..3` (none, centre, full, aspect; default 3),
+  `DisplayRelease=1..3` (full, leave, fini; default 1). The driver tab
+  will write them.
+- **GetScanLine under scaling.** SCANOUT_STATUS reports the sink's raster
+  plus the desktop's rows (`pic_first/pic_lines/src_lines`); the HAL maps
+  the line onto the mode's height. `take_line = active_end` (an UPDATE
+  armed at the blank): later than the VBE CRTC's take point, which is the
+  safe side for the HAL; to measure.
+- **8 bpp.** Format I8 through a double-buffered 256-entry LUT, PALETTE_SET
+  switches tables with an UPDATE (nouveau's olut). ddtest's palette runs
+  exercise it.
+
+*VM test plan for the main session* (logs: the VxD on COM1
+`~/win98/serial.log`, nv50.drv on debugcon `~/win98/debugcon.log`; start
+capview.sh before the VM so the dongle has an EDID):
+
+1. Deploy nv50core.vxd, nv50.drv, nv50hal.dll (dev loop), boot. In
+   serial.log expect, in order: `ioctl: MODE_LIST`, `native: probe:
+   display state ...` (the registers above), `native: VBIOS ... from
+   PROM`, `native: dcb 1 ... EDID HJW 2130 "HD TO USB" ... preferred
+   1920x1080` (or `no EDID` and the 1080p fallback), `native: available:
+   dcb 1`, then `ioctl: MODE_SET id 8 scale 3`, `disp: takeover: INTR_1
+   00000100 ... handshake`, `disp: VBIOS handover done in N us`, `disp:
+   core channel up`, `disp: head 0 -> dcb 1 on SOR0: 1920x1080`, three
+   `disp: supervisor` lines, `disp: head 0 armed: 2200x1125`, `native:
+   mode 1024x768x32 up`, `disp tick: started`. In debugcon.log:
+   `native_init: 21 native modes`, `native_set: MODE_SET -> 0:
+   1024x768x32 pitch 4096, picture 1440x1080 on 1920x1080`. The desktop
+   should be on the capture card pillarboxed (1440 of 1920 columns);
+   `capshot.py --raw`.
+2. If the desktop stays dark: read serial.log for the last `disp:` line
+   (a `--- PDISPLAY state` dump names the failing wait), and debugcon for
+   `NATIVE SET FAILED` (the VBE fallback ran) or its absence (the set
+   "succeeded" but the sink shows nothing: compare the mirror lines with
+   M4's good set in STATUS.md). To get a desktop back: boot to Safe mode
+   (F8), edit C:\WINDOWS\SYSTEM.INI `[display]` `NativeDisplay=0`, boot
+   normally (the VBE path as before M7); or copy the previous build.
+3. Mode changes: Display Properties to 800x600x32, 1280x1024x32,
+   1920x1080x32, 1920x1200x32 (new in the INF), 640x480x8 and back to
+   1024x768x32: each a `native_set` line with the expected picture size
+   (1440x1080, 1350x1080, 1920x1080, 1728x1080, 1440x1080), `n->inits`
+   stays 1 (the engine is not re-initialised: `(set N)` counts up,
+   `display engine up (init 1)` appears once). Try `ScalingMode=2` (full)
+   and 0 (centred 1:1) through SYSTEM.INI.
+4. ddtest, d3dtest, d3d8test as in phase 5 (flips go through
+   HEAD_SET_OFFSET + UPDATE now: watch ddtest's flip timing checks and
+   `flips: 600 in N ms` in the HAL log for the rate; GetScanLine's range
+   is the mode's height). The 8 bpp palette tests check PALETTE_SET
+   through the LUT.
+5. The DOS-box round trip (the open hardware question): a full-screen
+   DOS box (Alt+Enter in a command prompt). debugcon: `SwitchToBgnd`,
+   `native_release: reason 1 policy 1`; serial: `native: release ...`,
+   `disp: core channel deactivated`, `native: EVO handed back`, `disp
+   tick: stopped`. Does the DOS box show text? Then Alt+Enter / exit:
+   `RestoreDesktopMode ... native`, `native_set`, `display engine up
+   (init 2)` with `handshake` again if the VBIOS raised bit 8, and the
+   desktop back. If the DOS box is dark with policy 1, try
+   `DisplayRelease=2` (leave) and 3 (fini) in SYSTEM.INI; if the desktop
+   does not return, the serial log of the second MODE_SET says where. A
+   shutdown ("It is now safe...") exercises the same release from
+   Disable.
+6. Record the answers in STATUS.md (the handover timing, which release
+   policy works, take_line if measured) and close 4a's item 6.
+
 **M8 (optional tail) — hardware cursor and gamma**: cursor PIO channel
 (`N/dispnv50/curs507a.c`), LUT for GammaControl; ends the DIB
 software-cursor brackets (`drv16/accel.c`).
@@ -228,16 +336,22 @@ software-cursor brackets (`drv16/accel.c`).
 - VBIOS EVO state at takeover: the 0x610024 bit 8 handshake
   (`nv50.c:1562-1570`) and whether the VBIOS's 4F02 still works after we
   have driven EVO (DOS boxes). Settle: REG_PEEK 0x610024/0x610200 after
-  a VBE set in the VM; the DOS-box round trip in M7.
+  a VBE set in the VM; the DOS-box round trip in M7. *2026-11-08: the
+  first half is read (bit 8 set, 0x6194e8 = 0x803 with the desktop on
+  VBE: the handshake runs); the second is M7's DOS-box test, with the
+  release policy as a SYSTEM.INI key (M7 status above).*
 - The MS2130's DDC is unreliable for us too: settle in M2 (retry
   statistics); fallback timing in M6.
 - POST on an already POSTed card may wedge it (memory init): guard in
   M0; test on a fresh host boot first.
 - Supervisor latency in the VxD: the IED scripts run at interrupt time
   with TIME opcodes (ms waits); the alternative is polling in MODE_SET.
-  Decide in M7 after measuring in M3.
+  Decide in M7 after measuring in M3. *Decided: MODE_SET polls, a 20 ms
+  VxD time-out polls the rest; nothing runs in the ISR.*
 - GetScanLine with scaling reports output lines (0..1079): document,
-  keep `take_line` from the real timing.
+  keep `take_line` from the real timing. *Done in M7: SCANOUT_STATUS
+  names the desktop's rows, the HAL maps the line; take_line =
+  active_end until measured.*
 - VRAM: LUT, cursor, notifier and pushbuffer from our heap, never the
   first 256 KB or the last 1 MB (rule 6).
 
@@ -308,7 +422,10 @@ clean. To fix (in core/disp, after M6 merges), ranked for the VxD:
    *Prepared 2026-11-08:* the ISR acks and counts unknown INTR_1/INTR_0
    bits without masking (a storm of 1000 masks, recorded), the poll
    reports them; the handover block in init_regs is nouveau's unchanged.
-   The VM peek is M7's first step.
+   *The VM peek (2026-11-08, main session): bit 8 is set with the desktop
+   on VBE, 0x6194e8 = 0x803, so the handshake runs on the first native
+   init; whether it completes (bit 1 clears within 2 s) is the first
+   line to read in serial.log at the M7 boot.*
 7. The supervisor runs the IED scripts and VPLL under os_lock (cli) for
    up to hundreds of ms: in the VxD run it outside the lock with a busy
    flag.

@@ -1,0 +1,466 @@
+/*
+ * test_native.c - the native display path behind the api.h calls
+ * (core/disp/native.c, modesetting M7) over the fake OS layer: the API v4
+ * layout, the fixed mode table, the dispatch without a native path, and
+ * with the card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped
+ * with a message when absent) the whole sequence nv50.drv runs: the probe
+ * (PROM, DCB, the EDID read that fails on the fake card and falls back to
+ * CEA 1080p60), MODE_LIST, MODE_SET with the engine init and the VBIOS
+ * handover (the registers the VM showed, STATUS.md 2026-11-08), the
+ * methods pushed for 32 and 8 bpp (format, LUT, usage bounds),
+ * SCANOUT_BASE/STATUS, PALETTE_SET through the double-buffered LUT,
+ * MODE_RELEASE's hand-back and the re-init on the next set. No hardware.
+ */
+#include "testcore.h"
+#include "disp/disp.h"
+#include "bios/bios.h"
+
+static struct nv50_core core;
+
+static u32 bar1_32(u64 off)
+{
+    u8 *b = fake_bar1(NULL);
+    u32 v;
+    memcpy(&v, b + off, 4);
+    return v;
+}
+
+/* a LUT word through the BO's CPU mapping (the fake's BAR1 is a plain
+ * buffer, not a view of its VRAM) */
+static u16 lut16(const struct nv50_native *n, u64 off)
+{
+    u16 x;
+    memcpy(&x, (const u8 *)n->lut->cpu + off, 2);
+    return x;
+}
+
+/* api.h v4: the layout rule (u32/u64 only, explicit padding) and the sizes
+ * every client was built with; tools/gen/abi_layout.py checks the four
+ * compilers, this pins the numbers the VxD's size checks use. */
+static void test_abi(void)
+{
+    CHECK_EQ(NV50CORE_API_VERSION, 4);
+    CHECK_EQ(sizeof(struct nv50_info), 112);
+    CHECK_EQ(offsetof(struct nv50_info, disp_state), 92);
+    CHECK_EQ(sizeof(struct nv50_mode), 28);
+    CHECK_EQ(sizeof(struct nv50_mode_list_out), 4 + 64 * 28);
+    CHECK_EQ(sizeof(struct nv50_mode_set_in), 16);
+    CHECK_EQ(sizeof(struct nv50_mode_set_out), 40);
+    CHECK_EQ(sizeof(struct nv50_mode_release_in), 8);
+    CHECK_EQ(sizeof(struct nv50_scanout_status_out), 48);
+    CHECK_EQ(NV50_IOCTL_MODE_RELEASE, 0x45);
+    CHECK_EQ(NV50_SCALE_NONE, NV50_DISP_SCALE_NONE);
+    CHECK_EQ(NV50_SCALE_CENTRE, NV50_DISP_SCALE_CENTRE);
+    CHECK_EQ(NV50_SCALE_FULL, NV50_DISP_SCALE_FULL);
+    CHECK_EQ(NV50_SCALE_ASPECT, NV50_DISP_SCALE_ASPECT);
+}
+
+/* the fixed table: 7 sizes x 3 depths, ids in order, 256-byte pitches */
+static void test_table(void)
+{
+    struct nv50_mode_list_out out;
+    u32 i;
+    nv50_native_mode_table(&out);
+    CHECK_EQ(out.count, NV50_NATIVE_MODES);
+    CHECK_EQ(out.count, 21);
+    for (i = 0; i < out.count; i++) {
+        const struct nv50_mode *m = &out.modes[i];
+        CHECK_EQ(m->id, i);
+        CHECK_EQ(m->pitch & 0xff, 0);
+        CHECK(m->pitch >= m->width * m->bpp / 8);
+        CHECK(m->pitch < m->width * m->bpp / 8 + 256);
+        CHECK(m->flags & NV50_MODEF_NATIVE);
+        CHECK(m->flags & NV50_MODEF_LFB);
+        CHECK_EQ(!!(m->flags & NV50_MODEF_PALETTE), m->bpp == 8);
+        CHECK(m->bpp == 8 || m->bpp == 16 || m->bpp == 32);
+    }
+    CHECK_EQ(out.modes[0].width, 640);  CHECK_EQ(out.modes[0].height, 480);  CHECK_EQ(out.modes[0].bpp, 8);
+    CHECK_EQ(out.modes[0].pitch, 768);                   /* 640 -> 768 */
+    CHECK_EQ(out.modes[2].bpp, 32);     CHECK_EQ(out.modes[2].pitch, 2560);
+    CHECK_EQ(out.modes[8].width, 1024); CHECK_EQ(out.modes[8].bpp, 32); CHECK_EQ(out.modes[8].pitch, 4096);
+    CHECK_EQ(out.modes[6].width, 1024); CHECK_EQ(out.modes[6].bpp, 8);  CHECK_EQ(out.modes[6].pitch, 1024);
+    CHECK_EQ(out.modes[10].width, 1280); CHECK_EQ(out.modes[10].bpp, 16); CHECK_EQ(out.modes[10].pitch, 2560);
+    CHECK_EQ(out.modes[14].width, 1600); CHECK_EQ(out.modes[14].bpp, 32); CHECK_EQ(out.modes[14].pitch, 6400);
+    CHECK_EQ(out.modes[17].width, 1920); CHECK_EQ(out.modes[17].height, 1080); CHECK_EQ(out.modes[17].pitch, 7680);
+    CHECK_EQ(out.modes[20].width, 1920); CHECK_EQ(out.modes[20].height, 1200); CHECK_EQ(out.modes[20].bpp, 32);
+    CHECK_EQ(out.modes[19].bpp, 16);    CHECK_EQ(out.modes[19].pitch, 3840);
+}
+
+/* the display registers as the VBIOS leaves them with the desktop up in
+ * the VM (QEMU xp, 2026-11-08): the handover path runs on our init */
+static void fake_vbios_display(void)
+{
+    fake_set_reg(0x614004, 0x73704557);
+    fake_set_reg(0x610184, 0x73704557);
+    fake_set_reg(0x616100, 0x0000000b);
+    fake_set_reg(0x61c000, 0x00000b0f);
+    fake_set_reg(0x610024, 0x00000100);         /* INTR_1 bit 8: the VBIOS owns EVO */
+    fake_set_reg(0x6194e8, 0x00000801);         /* the VM read 0x803; the fake cannot clear bit 1 itself */
+    fake_set_reg(0x610010, 0x00000001);
+    fake_set_reg(0x610200, 0x48070008);
+    fake_set_reg(0x610b70, 0x00000101);
+    fake_set_reg(0x610b74, 0x00000101);
+    fake_set_reg(0x610ad0, 0x02824414);
+    fake_set_reg(0x610af8, 0x04650898);
+    fake_set_reg(0x101000, 0x00400000);         /* strap: 27 MHz crystal */
+}
+
+/* no ROM in the fake PROM: the probe fails, every call says so, nothing
+ * is pushed and the VBE implementations keep answering */
+static void test_no_native(void)
+{
+    struct nv50_mode_list_out *list = malloc(sizeof *list);
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_scanout_status_out st;
+    struct nv50_info info;
+
+    CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
+    fake_vbios_display();
+    CHECK_EQ(nv50_mode_list(&core, list), NV50_ERR_UNSUPP);
+    CHECK(core.native != NULL);
+    CHECK_EQ(core.native->state, NV50_DISPS_FAILED);
+    CHECK(!nv50_native_avail(&core));
+    memset(&in, 0, sizeof in);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    CHECK(core.disp == NULL);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_DEFAULT), NV50_OK);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.core_flags & NV50_COREF_NATIVE_DISP, 0);
+    CHECK_EQ(info.disp_state, NV50_DISPS_FAILED);
+    CHECK_EQ(info.disp_outp, 0xffffffffu);
+    /* the VBE scanout status: pic = active = src */
+    fake_set_reg(0x610ae8, 41u << 16);
+    fake_set_reg(0x610af0, 1121u << 16);
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.pic_first, 41); CHECK_EQ(st.pic_lines, 1080); CHECK_EQ(st.src_lines, 1080);
+    CHECK_EQ(st.take_line, 1080);
+    nv50_core_close(&core);
+    CHECK(core.native == NULL);
+    free(list);
+}
+
+static int load_rom_into_prom(void)
+{
+    const char *path = getenv("NV50_TEST_ROM");
+    char buf[512];
+    FILE *f;
+    u8 *rom = malloc(NV50_NATIVE_ROM_SIZE);
+    size_t n;
+    u32 i;
+    if (!path) {
+        const char *home = getenv("HOME");
+        snprintf(buf, sizeof buf, "%s/win98/gts250.rom", home ? home : ".");
+        path = buf;
+    }
+    f = fopen(path, "rb");
+    if (!f) { free(rom); return -1; }
+    memset(rom, 0, NV50_NATIVE_ROM_SIZE);
+    n = fread(rom, 1, NV50_NATIVE_ROM_SIZE, f);
+    fclose(f);
+    if (n < 0x200) { free(rom); return -1; }
+    for (i = 0; i + 4 <= NV50_NATIVE_ROM_SIZE; i += 4)
+        fake_set_reg(0x300000 + i, (u32)rom[i] | (u32)rom[i + 1] << 8 | (u32)rom[i + 2] << 16 | (u32)rom[i + 3] << 24);
+    free(rom);
+    return 0;
+}
+
+/* the mirror the mode set checks after its UPDATE (armed copies, +4) */
+static void fake_armed_1080p(void)
+{
+    fake_set_reg(0x610b74, 0x00000101);         /* SOR0 armed: head 0, TMDS A */
+    fake_set_reg(0x610ad4, 148500 | (2u << 22));
+    fake_set_reg(0x610afc, 0x04650898);
+    fake_set_reg(0x610aec, 41u << 16 | 191);    /* vblanke / hblanke */
+    fake_set_reg(0x610af4, 1121u << 16 | 2111); /* vblanks / hblanks */
+    fake_set_reg(0x610b04, 4u << 16 | 43);
+    fake_set_reg(0x616340, 500);                /* RG_VLINE */
+}
+
+static void test_native_rom(void)
+{
+    struct nv50_mode_list_out *list = malloc(sizeof *list);
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_scanout_status_out st;
+    struct nv50_info info;
+    struct nv50_disp *d;
+    struct nv50_native *n;
+    u64 push, lut;
+    u32 p, i, rgb[256];
+    int r;
+
+    CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
+    fake_vbios_display();
+    CHECK_EQ(load_rom_into_prom(), 0);
+    nv50_disp_hooks.fake_update_done = 1;
+
+    /* ---- the probe: ROM parsed, DCB 1 (TMDS, SOR0) chosen, no EDID on
+     * the fake I2C port, so the CEA 1080p60 fallback ---- */
+    CHECK_EQ(nv50_mode_list(&core, list), NV50_OK);
+    n = core.native;
+    CHECK(n != NULL);
+    if (!n) { free(list); return; }
+    CHECK_EQ(n->state, NV50_DISPS_AVAIL);
+    CHECK(n->bios_ok);
+    CHECK_EQ(n->outp, 1);
+    CHECK(!n->edid_ok);
+    CHECK_EQ(n->timing.hdisplay, 1920); CHECK_EQ(n->timing.vdisplay, 1080); CHECK_EQ(n->timing.clock, 148500);
+    CHECK_EQ(list->count, 21);
+    CHECK_EQ(list->modes[0].refresh, 60);
+    CHECK(nv50_native_avail(&core));
+    CHECK(!nv50_native_up(&core));
+    CHECK(core.disp == NULL);                            /* the probe does not touch the engine */
+    nv50_core_get_info(&core, &info);
+    CHECK(info.core_flags & NV50_COREF_NATIVE_DISP);
+    CHECK_EQ(info.disp_state, NV50_DISPS_AVAIL);
+    CHECK_EQ(info.disp_outp, 1);
+    CHECK_EQ(info.disp_out_width, 1920); CHECK_EQ(info.disp_out_height, 1080);
+    /* a second list is the cached probe */
+    CHECK_EQ(nv50_mode_list(&core, list), NV50_OK);
+
+    /* ---- bad requests before anything is touched ---- */
+    memset(&in, 0, sizeof in);
+    in.id = 99;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
+    in.id = 8; in.scale = 7;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
+    in.scale = 0; in.flags = 1;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_INVAL);
+    CHECK(core.disp == NULL);
+
+    /* ---- 1024x768x32, aspect: the engine init with the VBIOS handover,
+     * then the set ---- */
+    fake_armed_1080p();
+    memset(&in, 0, sizeof in);
+    in.id = 8;
+    in.scale = NV50_SCALE_ASPECT;
+    r = nv50_mode_set(&core, &in, &out);
+    CHECK_EQ(r, NV50_OK);
+    d = core.disp;
+    CHECK(d != NULL);
+    if (!d) { free(list); return; }
+    CHECK(d->vbios_handover);
+    CHECK_EQ(d->vbios_610010, 1);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);                /* the handshake cleared bit 0 */
+    CHECK_EQ(fake_reg(0x610010), (u32)(d->inst.addr >> 8) | 9);
+    CHECK_EQ(fake_reg(0x61002c), 0x370);
+    CHECK_EQ(n->state, NV50_DISPS_UP);
+    CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 1);
+    CHECK(nv50_native_up(&core));
+    CHECK_EQ(out.fb_offset, 0);
+    CHECK_EQ(out.fb_pitch, 4096);
+    CHECK_EQ(out.width, 1024); CHECK_EQ(out.height, 768); CHECK_EQ(out.bpp, 32);
+    CHECK(out.flags & NV50_MODEF_NATIVE);
+    CHECK_EQ(out.out_width, 1920); CHECK_EQ(out.out_height, 1080);
+    CHECK_EQ(out.view_width, 1440); CHECK_EQ(out.view_height, 1080);
+    CHECK_EQ(core.fb_pitch, 4096); CHECK_EQ(core.fb_width, 1024); CHECK_EQ(core.fb_height, 768); CHECK_EQ(core.fb_bpp, 32);
+    CHECK_EQ(core.fb_offset, 0);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.disp_state, NV50_DISPS_UP);
+    CHECK_EQ(info.fb_pitch, 4096);
+    /* the pushed surface: OFFSET 0, SIZE 1024x768, STORAGE pitch 4096, A8R8G8B8, LUT off, bounds BPP_32 */
+    push = d->core.push->vram_offset;
+    for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0860, 1)) break;
+    CHECK(p < NV50_EVO_PUSH_MAX);
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
+    CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x0868, 4));
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x03000400);
+    CHECK_EQ(bar1_32(push + (p + 4) * 4), 0x00101000);
+    CHECK_EQ(bar1_32(push + (p + 5) * 4), 0x0000cf00);
+    CHECK_EQ(bar1_32(push + (p + 9) * 4), nv50_evo_hdr(0x0840, 2));
+    CHECK_EQ(bar1_32(push + (p + 10) * 4), 0);
+    CHECK_EQ(bar1_32(push + (p + 12) * 4), nv50_evo_hdr(0x0900, 1));
+    CHECK_EQ(bar1_32(push + (p + 13) * 4), 0x00000301);
+    /* the view: 1024x768 in, 1440x1080 out */
+    for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x08c8, 1)) break;
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x03000400);
+    CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x08d8, 2));
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x043805a0);
+
+    /* ---- SCANOUT_STATUS: the sink's raster, the desktop's rows ---- */
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.head, 0);
+    CHECK_EQ(st.line, 500);
+    CHECK_EQ(st.total, 1125);
+    CHECK_EQ(st.active_first, 41); CHECK_EQ(st.active_end, 1121); CHECK_EQ(st.sync_end, 4);
+    CHECK_EQ(st.take_line, 1121);
+    CHECK_EQ(st.base, 0);
+    CHECK_EQ(st.pic_first, 41); CHECK_EQ(st.pic_lines, 1080); CHECK_EQ(st.src_lines, 768);
+    CHECK(st.frame_us > 16600 && st.frame_us < 16700);
+
+    /* ---- SCANOUT_BASE: HEAD_SET_OFFSET + UPDATE, 256-byte aligned ---- */
+    p = d->core.cur;
+    CHECK_EQ(nv50_scanout_base(&core, 0x00100000, NV_FALSE), NV50_OK);
+    CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0860, 1));
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x00100000 >> 8);
+    CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x0080, 2));
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), 0);
+    CHECK_EQ(d->core.cur, p + 5);
+    CHECK_EQ(fake_reg(0x640000), (p + 5) << 2);
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.base, 0x00100000);
+    CHECK_EQ(nv50_scanout_base(&core, 0x00100080, NV_FALSE), NV50_ERR_INVAL);     /* not 256-aligned */
+    CHECK_EQ(nv50_scanout_base(&core, 0x00100000, NV_TRUE), NV50_ERR_INVAL);      /* wait_vblank */
+    CHECK_EQ(nv50_scanout_base(&core, (u32)core.bar1_ident, NV_FALSE), NV50_ERR_INVAL);
+    CHECK_EQ(d->core.cur, p + 5);
+    /* a palette in a direct-colour mode is kept, nothing pushed */
+    for (i = 0; i < 256; i++) rgb[i] = i << 16 | (255 - i) << 8 | 0x40;
+    CHECK_EQ(nv50_palette_set(&core, 0, 256, rgb), NV50_OK);
+    CHECK_EQ(d->core.cur, p + 5);
+    CHECK(n->lut == NULL);
+
+    /* ---- 1024x768x8: the LUT allocated and both tables filled from the
+     * palette set above, I8 format, LUT on, bounds BPP_8 ---- */
+    in.id = 6;
+    in.scale = NV50_SCALE_FULL;
+    p = d->core.cur;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(n->inits, 1); CHECK_EQ(n->sets, 2);        /* the engine stays up across mode changes */
+    CHECK_EQ(out.fb_pitch, 1024); CHECK_EQ(out.bpp, 8);
+    CHECK(out.flags & NV50_MODEF_PALETTE);
+    CHECK_EQ(out.view_width, 1920); CHECK_EQ(out.view_height, 1080);
+    CHECK(n->lut != NULL);
+    if (!n->lut) { free(list); return; }
+    lut = n->lut->vram_offset;
+    CHECK_EQ(lut & 0xff, 0);
+    CHECK(lut >= core.vram_rsvd_head);
+    CHECK_EQ(lut16(n, 1 * 8 + 0), 1u << 6);          /* entry 1: R 1, G 254, B 0x40, each << 6 */
+    CHECK_EQ(lut16(n, 1 * 8 + 2), 254u << 6);
+    CHECK_EQ(lut16(n, 1 * 8 + 4), 0x40u << 6);
+    CHECK_EQ(lut16(n, 1 * 8 + 6), 0);
+    CHECK_EQ(lut16(n, 256 * 8 + 0), 255u << 6);      /* entry 256 repeats 255 */
+    CHECK_EQ(lut16(n, 256 * 8 + 2), 0);
+    CHECK_EQ(lut16(n, 0x1000 + 1 * 8 + 0), 1u << 6); /* the second table too */
+    for (; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0868, 4)) break;
+    CHECK(p < NV50_EVO_PUSH_MAX);
+    CHECK_EQ(bar1_32(push + (p + 2) * 4), 0x00100400);   /* pitch 1024 */
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x00001e00);   /* I8 */
+    CHECK_EQ(bar1_32(push + (p + 7) * 4), nv50_evo_hdr(0x0840, 2));
+    CHECK_EQ(bar1_32(push + (p + 8) * 4), 0x80000000);   /* LUT enable, LORES */
+    CHECK_EQ(bar1_32(push + (p + 9) * 4), (u32)(lut >> 8));
+    CHECK_EQ(bar1_32(push + (p + 10) * 4), nv50_evo_hdr(0x0900, 1));
+    CHECK_EQ(bar1_32(push + (p + 11) * 4), 0x00000001);  /* USABLE, BPP_8 */
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.pic_first, 41); CHECK_EQ(st.pic_lines, 1080); CHECK_EQ(st.src_lines, 768);
+    CHECK_EQ(st.base, 0);                                 /* a mode set starts at 0 again */
+
+    /* ---- PALETTE_SET in 8 bpp: the other table written, the head pointed
+     * at it with an UPDATE ---- */
+    p = d->core.cur;
+    for (i = 0; i < 16; i++) rgb[i] = 0x00123456;
+    CHECK_EQ(nv50_palette_set(&core, 16, 16, rgb), NV50_OK);
+    CHECK_EQ(n->lut_half, 1);
+    CHECK_EQ(lut16(n, 0x1000 + 20 * 8 + 0), 0x12u << 6);
+    CHECK_EQ(lut16(n, 0x1000 + 20 * 8 + 2), 0x34u << 6);
+    CHECK_EQ(lut16(n, 0x1000 + 20 * 8 + 4), 0x56u << 6);
+    CHECK_EQ(lut16(n, 0x1000 + 1 * 8 + 0), 1u << 6);  /* the rest kept */
+    CHECK_EQ(lut16(n, 20 * 8 + 0), 20u << 6);         /* the table on show untouched */
+    CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0840, 2));
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x80000000);
+    CHECK_EQ(bar1_32(push + (p + 2) * 4), (u32)((lut + 0x1000) >> 8));
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), nv50_evo_hdr(0x0080, 2));
+    CHECK_EQ(d->core.cur, p + 6);
+    CHECK_EQ(nv50_palette_set(&core, 250, 7, rgb), NV50_ERR_INVAL);
+    CHECK_EQ(nv50_palette_set(&core, 0, 256, rgb), NV50_OK);
+    CHECK_EQ(n->lut_half, 0);
+
+    /* ---- MODE_RELEASE full: the LUT freed, the engine finished (the
+     * channel deactivated, interrupts off, c->disp gone), EVO handed
+     * back (0x6194e8 bit 0, 0x610010 = 1) ---- */
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_DEFAULT), NV50_OK);
+    CHECK(core.disp == NULL);
+    CHECK(n->lut == NULL);
+    CHECK_EQ(n->state, NV50_DISPS_RELEASED);
+    CHECK_EQ(n->releases, 1);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 1);
+    CHECK_EQ(fake_reg(0x610010), 1);
+    CHECK_EQ(fake_reg(0x61002c), 0);
+    CHECK_EQ(fake_reg(0x610200) & 0x13, 0);
+    CHECK(!nv50_native_up(&core));
+    CHECK(nv50_native_avail(&core));
+    CHECK_EQ(fake_lock_depth(), 0);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.disp_state, NV50_DISPS_RELEASED);
+    CHECK(info.core_flags & NV50_COREF_NATIVE_DISP);
+    /* released: the scanout calls answer as the VBE path */
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.pic_lines, st.src_lines);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, NV50_PARK_FULL), NV50_OK);   /* twice: harmless */
+    CHECK_EQ(n->releases, 1);
+
+    /* ---- the next set initialises again (RestoreDesktopMode after a DOS
+     * box): the handover path once more when the VBIOS raised bit 8 ---- */
+    fake_set_reg(0x610024, 0x00000100);
+    fake_set_reg(0x610200, 0x48070008);
+    fake_armed_1080p();
+    in.id = 8;
+    in.scale = NV50_SCALE_NONE;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK(core.disp != NULL);
+    CHECK_EQ(n->inits, 2); CHECK_EQ(n->sets, 3);
+    CHECK_EQ(n->state, NV50_DISPS_UP);
+    CHECK_EQ(out.view_width, 1024); CHECK_EQ(out.view_height, 768);
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.pic_first, 41 + (1080 - 768) / 2); CHECK_EQ(st.pic_lines, 768); CHECK_EQ(st.src_lines, 768);
+
+    /* ---- the leave policy keeps the engine; the fini policy finishes it
+     * without touching the handover registers ---- */
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
+    CHECK(core.disp != NULL);
+    CHECK_EQ(n->state, NV50_DISPS_RELEASED);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(n->inits, 2);                               /* no init: the engine was left up */
+    fake_set_reg(0x610010, 0x12345678);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, NV50_PARK_FINI), NV50_OK);
+    CHECK(core.disp == NULL);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
+    CHECK_EQ(fake_reg(0x610010), 0x12345678);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, 9), NV50_ERR_INVAL);
+
+    /* ---- a failed set releases the engine and turns the path off ---- */
+    fake_set_reg(0x610024, 0x00000100);
+    fake_set_reg(0x610200, 0x48070008);
+    nv50_disp_hooks.fake_update_done = 0;                /* the UPDATE never completes */
+    fake_armed_1080p();
+    r = nv50_mode_set(&core, &in, &out);
+    CHECK_EQ(r, NV50_ERR_TIMEOUT);
+    CHECK(core.disp == NULL);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 1);
+    CHECK(!nv50_native_avail(&core));
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.core_flags & NV50_COREF_NATIVE_DISP, 0);
+    CHECK_EQ(info.disp_state, NV50_DISPS_FAILED);
+
+    nv50_core_close(&core);
+    CHECK(core.native == NULL);
+    CHECK(core.disp == NULL);
+    free(list);
+}
+
+int main(void)
+{
+    test_abi();
+    test_table();
+    test_no_native();
+    {
+        const char *path = getenv("NV50_TEST_ROM");
+        char buf[512];
+        FILE *f;
+        if (!path) {
+            const char *home = getenv("HOME");
+            snprintf(buf, sizeof buf, "%s/win98/gts250.rom", home ? home : ".");
+            path = buf;
+        }
+        f = fopen(path, "rb");
+        if (f) { fclose(f); test_native_rom(); }
+        else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): native sequence skipped\n");
+    }
+    if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }
+    printf("test_native: ok\n");
+    return 0;
+}

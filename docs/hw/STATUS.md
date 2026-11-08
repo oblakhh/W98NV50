@@ -1239,6 +1239,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08 (late night), **the display registers under the VBIOS's VBE
+  desktop: the handover path is live** (read by the main session with
+  QEMU `xp` on BAR0 while Windows ran on VBE mode 0118 = 1024x768x32 with
+  the capture card driven by the VBIOS through the dongle's EDID; the M7
+  code was shaped by it, docs/modeset-plan.md M7 status): 0x610024 =
+  0x00000100 (INTR_1 bit 8 set: nouveau's "steal from vbios" branch of
+  `nv50_disp_init` will run on the first native init in the VxD),
+  0x6194e8 = 0x00000803, 0x610200 = 0x48070008, 0x610010 = 0x00000001,
+  0x610030 = 0, 0x610028 = 0, 0x61002c = 0, 0x610b70 = 0x610b74 = 0x101
+  (both SORs attached, assembly and armed), head 0 0x610ad0 = 0x02824414
+  (148500 kHz), 0x610af8 = 0x04650898 (total 2200x1125: the VBIOS runs
+  CEA 1080p and scales 1024x768 itself), 0x61c004 = 0x00000001, 0x61c804
+  = 0x10000000. Not yet verified: that the handshake completes (bit 1 of
+  0x6194e8 clears) and what state the VBIOS's INT 10h needs back for a
+  DOS box (`nv50_native_release`'s policies, SYSTEM.INI `DisplayRelease`).
 - 2026-11-08 (night), **modesetting M7 preparation: the review's findings
   fixed on Linux and exercised on the card; the display engine ends the
   session wedged** (`core/disp/`, `nv50tool disp-set --cycles/--keep/

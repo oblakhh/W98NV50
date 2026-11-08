@@ -47,6 +47,26 @@ sources and can be forked.
 Shutdown must be tested from D1 on: with vmdisp9x's vesamini the guest
 never finished shutting down on this card (docs/hw/STATUS.md).
 
+## Native modes (modesetting M7, docs/modeset-plan.md)
+
+Since M7 the modes come from nv50core.vxd's display engine when it has
+one to offer: DriverInit asks MODE_LIST after the VBE list (which stays
+the fallback) and, when the VxD's probe found the ROM and a TMDS output,
+offers its fixed table (640x480..1920x1200 at 8/16/32 bpp) to GDI as
+`modelist` (`modes.c`; the VBE list otherwise). SetDisplayMode then
+calls MODE_SET (`native_set`) with the SYSTEM.INI scaling mode and takes
+the pitch the VxD answers (a 256-byte multiple); if the VxD refuses or
+the set fails, it logs `NATIVE SET FAILED` and runs the VBE 4F02 path for
+the rest of the session. Before the VBIOS gets the display, `native_release`
+parks the engine (MODE_RELEASE): in SwitchToBgnd for a full-screen DOS box
+and in PhysicalDisable before Disable's text mode; RestoreDesktopMode sets
+the mode again through MODE_SET, which initialises the engine anew.
+SYSTEM.INI `[display]`: `NativeDisplay=0` forces the VBE path (the
+safe-mode escape when the desktop stays dark), `ScalingMode=0..3` (none,
+centre, full, aspect; default 3), `DisplayRelease=1..3` (full, leave,
+fini; default 1, the policy the card has yet to settle). Every step logs
+to debugcon; the VxD's side to COM1.
+
 ## Trying a build in the VM
 
     make -C vxd && make -C drv16
