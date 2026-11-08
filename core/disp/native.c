@@ -515,7 +515,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         n->shape.mode = NV50_CURSOR_SOFT;
         n->shape.reason = NV50_CURSOR_WHY_NOCHAN;
     }
-    r = nv50_disp_set_mode(c, n->head, n->outp, &n->timing, &fb, in->scale, n->hwcur.enable ? &n->hwcur : NULL);
+    r = nv50_disp_set_mode(c, n->head, 1u << n->outp, &n->timing, &fb, in->scale, n->hwcur.enable ? &n->hwcur : NULL);
     if (r != NV50_OK) {
         /* The engine is ours but shows nothing we can trust. Give it back
          * (nv50_native_release FULL) so the display driver's VBE fallback

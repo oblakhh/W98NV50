@@ -149,6 +149,17 @@ nv_bool nv50_bit_entry(const struct nv50_bios *b, u8 id, struct nv50_bit_entry *
     return NV_FALSE;
 }
 
+u32 nv50_bios_dactestval(const struct nv50_bios *b)
+{
+    struct nv50_bit_entry a;
+    u32 ptr;
+    if (!nv50_bit_entry(b, 'A', &a) || a.length != 3) return 0;
+    ptr = rd16(b, a.offset);
+    if (!ptr || rd08(b, ptr) != 0x10) return 0;
+    if (rd08(b, ptr + 1) != 4 || rd08(b, ptr + 2) != 4 || rd08(b, ptr + 3) != 2) return 0;
+    return rd32(b, ptr + 4) & 0x3ff;
+}
+
 /* nvkm_bios_new, minus the shadow: image chain, BIT, version */
 int nv50_bios_parse(struct nv50_bios *b, const u8 *data, u32 size, u32 chipset)
 {

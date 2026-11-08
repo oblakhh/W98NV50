@@ -22,7 +22,7 @@
  *   nv50tool disp-state         read-only: PDISPLAY status and the core method mirror
  *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
- *   nv50tool disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080]
+ *   nv50tool disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH]
  *                     [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f]
  *                     [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y]
  *                     [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor]
@@ -299,12 +299,36 @@ static void edid_describe(const u8 *e)
 /* disp-probe [--save file]: the DCB outputs and connectors, then the EDID
  * of every I2C port an output uses (address 0x50, retried). Reads the
  * card only through the I2C port registers. */
+static int disp_load_detect;        /* --load-detect: nv50_dac_sense on the DACs (M5) */
+
+/* nv50_dac_sense on DAC `dac` unless a head owns it (0x610b58 + dac * 8 +
+ * 4, the armed DAC_SET_CONTROL: the test drives the output). Prints the
+ * verdict; returns the sense value, -1 none, -2 skipped. */
+static int dac_load_detect(struct nv50_core *c, const struct nv50_bios *b, u32 dac)
+{
+    u32 armed = nv_rd32(c, 0x610b5c + dac * 8) & 3, loadval = nv50_bios_dactestval(b);
+    int r;
+    if (!loadval) loadval = NV50_DAC_LOADVAL_DEFAULT;
+    if (armed) {
+        printf("DAC%u: load detect skipped, head mask %x owns it (0x%06x = %08x)\n", dac, armed, 0x610b5c + dac * 8,
+               nv_rd32(c, 0x610b5c + dac * 8));
+        return -2;
+    }
+    r = nv50_dac_sense(c, dac, loadval);
+    printf("DAC%u: load detect (test value %u%s): %s%s (power 0x%06x = %08x)\n", dac, loadval,
+           nv50_bios_dactestval(b) ? ", BIT A" : ", nouveau's default", r < 0 ? "no result" : r ? "LOAD SEEN, sense bits " : "no load",
+           r > 0 ? (r == 7 ? "RGB" : r == 1 ? "R" : r == 2 ? "G" : r == 4 ? "B" : "some") : "", 0x61a004 + dac * 0x800,
+           nv_rd32(c, 0x61a004 + dac * 0x800));
+    return r;
+}
+
 static int cmd_disp_probe(struct nv50_core *c, const char *save)
 {
     struct nv50_bios b;
     struct nv50_dcb_output o;
     struct nv50_conn_entry ce;
     u8 ver = 0xff, len, ports = 0, edid[256];
+    u32 dacs = 0;
     int i, found = 0;
     if (bios_load(c, NULL, &b)) return 1;
     printf("DCB outputs:\n");
@@ -314,6 +338,7 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
         printf("  %d: %-6s or %x link %x heads %x connector %u i2c %u bus %u\n", i, dcb_type_name(o.type), o.or_,
                o.link, o.heads, o.connector, o.i2c_index, o.bus);
         if (o.i2c_index < 8) ports |= (u8)(1u << o.i2c_index);
+        if (o.type == NV50_DCB_OUTPUT_ANALOG) dacs |= o.or_;
     }
     printf("connectors:\n");
     for (i = 0; nv50_conn_parse(&b, (u8)i, &ver, &len, &ce); i++)
@@ -328,6 +353,14 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
             continue;
         }
         nv50_i2c_bus_init(&bus);
+        /* nouveau_connector_ddc_detect's nvkm_probe_i2c: the address byte
+         * alone (a zero-length write); an ACK means a DDC device is there */
+        {
+            u8 dummy = 0;
+            int ack = nv50_i2c_bus_write(&bus, 0x50, &dummy, 0) == 0;
+            printf("i2c %d (port %06x reads %02x): DDC address 0x50 %s\n", i, bus.addr, nv_rd32(c, bus.addr) & 0xff,
+                   ack ? "acknowledged" : "NOT acknowledged (nothing answers, or no pull-up)");
+        }
         if (nv50_edid_read(&bus, edid, &len, 20)) {
             printf("i2c %d (port %06x): no EDID\n", i, bus.addr);
             continue;
@@ -344,6 +377,13 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
         }
     }
     printf("disp-probe: %d display(s) with an EDID\n", found);
+    /* M5: nouveau's DAC load detection on every DAC the DCB names (the
+     * armed state of 0x610b5c read first: a DAC a head owns is skipped) */
+    printf("DAC load detect (BIT A test value %u; 0 = nouveau's default %u used; the SOR/DAC owners: 0x610b70 %08x 0x610b74 %08x 0x610b5c %08x 0x610b64 %08x 0x610b6c %08x):\n",
+           nv50_bios_dactestval(&b), NV50_DAC_LOADVAL_DEFAULT, nv_rd32(c, 0x610b70), nv_rd32(c, 0x610b74),
+           nv_rd32(c, 0x610b5c), nv_rd32(c, 0x610b64), nv_rd32(c, 0x610b6c));
+    for (i = 0; i < NV50_DISP_DACS; i++)
+        if (dacs & (1u << i)) dac_load_detect(c, &b, (u32)i);
     return 0;
 }
 
@@ -503,31 +543,46 @@ static int parse_scale(const char *s, u32 *scale)
 /* The output timing (M6): the preferred detailed timing of the EDID read
  * over the output's I2C port, else CEA 1080p60 (also forced by --mode
  * 1920x1080, with no EDID read). 0, or -1 for an unusable --mode. */
-static int output_timing(struct nv50_core *c, u32 outp, const char *mode, struct nv50_disp_timing *t)
+static int output_timing(struct nv50_core *c, u32 outps, const char *mode, u32 src_w, u32 src_h, struct nv50_disp_timing *t)
 {
     struct nv50_i2c_bus bus;
     struct nv50_edid id;
     u8 edid[NV50_EDID_MAX];
-    u32 len;
+    u32 len, i, tried = 0, analog_only = 1;
     if (mode) {
-        if (strcmp(mode, "1920x1080")) {
-            fprintf(stderr, "disp-set: --mode takes only 1920x1080 (the fixed CEA fallback); the output timing comes from the EDID otherwise\n");
+        u32 w, h;
+        if (parse_wh(mode, &w, &h) || nv50_disp_timing_dmt(w, h, t)) {
+            fprintf(stderr, "disp-set: --mode takes a size of the DMT table (640x480, 800x600, 1024x768, 1280x1024, 1600x1200, 1920x1080, 1920x1200); the output timing comes from the EDID otherwise\n");
             return -1;
         }
-        nv50_disp_timing_1080p60(t);
-        printf("output timing: CEA 1920x1080p60 (--mode)\n");
+        printf("output timing: %s %ux%u@60 (--mode): %u kHz, total %ux%u, sync %c%c\n", w == 1920 && h == 1080 ? "CEA" : "DMT", w, h,
+               t->clock, t->htotal, t->vtotal, t->nhsync ? '-' : '+', t->nvsync ? '-' : '+');
         return 0;
     }
-    if (nv50_i2c_bus_open(c, &disp_bios, c->disp->outp[outp].i2c_index, &bus) == 0) {
+    /* the first output in the mask with an EDID gives the timing (the
+     * TMDS sink's in a clone; M6) */
+    for (i = 0; i < NV50_DISP_OUTPS; i++) {
+        const struct nv50_dcb_output *o = &c->disp->outp[i];
+        if (!(outps & (1u << i))) continue;
+        if (o->type != NV50_DCB_OUTPUT_ANALOG) analog_only = 0;
+        if (nv50_i2c_bus_open(c, &disp_bios, o->i2c_index, &bus)) continue;
+        tried |= 1u << o->i2c_index;
         nv50_i2c_bus_init(&bus);
         if (nv50_edid_read(&bus, edid, &len, 20) == 0 && nv50_edid_parse(edid, &id, t) == 0 && id.preferred_valid) {
-            printf("output timing: EDID preferred of %s %04x \"%s\": %ux%u, %u kHz, total %ux%u\n", id.mfg, id.product,
-                   id.name, t->hdisplay, t->vdisplay, t->clock, t->htotal, t->vtotal);
+            printf("output timing: EDID preferred of %s %04x \"%s\" (dcb %u, i2c %u): %ux%u, %u kHz, total %ux%u\n", id.mfg,
+                   id.product, id.name, i, o->i2c_index, t->hdisplay, t->vdisplay, t->clock, t->htotal, t->vtotal);
             return 0;
         }
     }
+    /* no EDID: an analog monitor alone gets the source's own DMT raster
+     * (it scales itself, as under VBE); anything with a TMDS sink CEA 1080p60 */
+    if (analog_only && src_w && nv50_disp_timing_dmt(src_w, src_h, t) == 0) {
+        printf("output timing: no EDID on i2c mask %x, analog only: DMT %ux%u@60 of the source (%u kHz, total %ux%u)\n", tried,
+               src_w, src_h, t->clock, t->htotal, t->vtotal);
+        return 0;
+    }
     nv50_disp_timing_1080p60(t);
-    printf("output timing: no usable EDID on i2c %u: CEA 1920x1080p60 fallback\n", c->disp->outp[outp].i2c_index);
+    printf("output timing: no usable EDID on i2c mask %x: CEA 1920x1080p60 fallback\n", tried);
     return 0;
 }
 
@@ -721,7 +776,7 @@ static void fill_pattern8(volatile u8 *p, u32 w, u32 h, u32 pitch)
 }
 
 /* disp-set [--out N] [--src WxH] [--scale m] [--mode 1920x1080] [--hold s] [--dump f]: M4, M6. */
-static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const char *src, const char *scale_name,
+static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const char *src, const char *scale_name,
                         u32 hold, const char *dump_file)
 {
     struct nv50_disp_timing t;
@@ -744,14 +799,29 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     if (disp_bringup(c)) return 1;
     disp_summary(c, "after init");
 
-    if (outp == ~0u) {      /* the first TMDS output */
+    if (!outps) {           /* the first TMDS output */
         u32 i;
         for (i = 0; i < NV50_DISP_OUTPS; i++)
-            if (c->disp->outp_valid[i] && c->disp->outp[i].type == NV50_DCB_OUTPUT_TMDS) { outp = i; break; }
-        if (outp == ~0u) { fprintf(stderr, "disp-set: no TMDS output in the DCB\n"); return 1; }
+            if (c->disp->outp_valid[i] && c->disp->outp[i].type == NV50_DCB_OUTPUT_TMDS) { outps = 1u << i; break; }
+        if (!outps) { fprintf(stderr, "disp-set: no TMDS output in the DCB\n"); return 1; }
     }
-    if (outp >= NV50_DISP_OUTPS || !c->disp->outp_valid[outp]) { fprintf(stderr, "disp-set: no DCB entry %u\n", outp); return 1; }
-    if (output_timing(c, outp, mode, &t)) return 2;
+    {
+        u32 i;
+        for (i = 0; i < NV50_DISP_OUTPS; i++) {
+            if (!(outps & (1u << i))) continue;
+            if (!c->disp->outp_valid[i]) { fprintf(stderr, "disp-set: no DCB entry %u\n", i); return 1; }
+            printf("output: dcb %u %s or %x i2c %u\n", i, dcb_type_name(c->disp->outp[i].type), c->disp->outp[i].or_,
+                   c->disp->outp[i].i2c_index);
+            /* M5: the load detect before the DAC is attached (it would
+             * disturb a driven output), the verdict recorded, never a condition */
+            if (disp_load_detect && c->disp->outp[i].type == NV50_DCB_OUTPUT_ANALOG) {
+                u32 dac;
+                for (dac = 0; dac < NV50_DISP_DACS; dac++) if (c->disp->outp[i].or_ & (1u << dac)) break;
+                if (dac < NV50_DISP_DACS) dac_load_detect(c, &disp_bios, dac);
+            }
+        }
+    }
+    if (output_timing(c, outps, mode, src_w, src_h, &t)) return 2;
     if (!src) { src_w = t.hdisplay; src_h = t.vdisplay; }
 
     if (fb_bpp != 8 && fb_bpp != 32) { fprintf(stderr, "disp-set: --bpp takes 8 or 32\n"); return 2; }
@@ -796,7 +866,7 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
             printf("--- cycle %u ---\n", cycle + 1);
             if (disp_engine_up(c)) return 1;
         }
-        r = nv50_disp_set_mode(c, 0, outp, &t, &fb, scale, cur.enable ? &cur : NULL);
+        r = nv50_disp_set_mode(c, 0, outps, &t, &fb, scale, cur.enable ? &cur : NULL);
         disp_summary(c, "after mode set");
         printf("disp-set: %s\n", r ? "FAILED" : "mode set complete");
         if (!r && cur.enable) {
@@ -830,7 +900,7 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
 int main(int argc, char **argv)
 {
     int r, i, j, force = 0;
-    u32 hold = 0, outp = ~0u;
+    u32 hold = 0, outps = 0;
     const char *rom_file = NULL, *save_file = NULL, *dump_file = NULL, *mode = NULL, *src = NULL, *scale = NULL;
     for (i = j = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--force")) force = 1;
@@ -843,7 +913,18 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fill") && i + 1 < argc) fill_name = argv[++i];
         else if (!strcmp(argv[i], "--overscan") && i + 1 < argc) nv50_disp_overscan_color = (u32)strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--hold") && i + 1 < argc) hold = (u32)strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "--out") && i + 1 < argc) outp = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--out") && i + 1 < argc) {
+            /* a DCB index, or a comma list of them (clone: --out 1,2); repeatable */
+            const char *p = argv[++i];
+            while (*p) {
+                char *end;
+                unsigned long v = strtoul(p, &end, 0);
+                if (end == p || v >= NV50_DISP_OUTPS) { fprintf(stderr, "--out: bad DCB index in %s\n", argv[i]); return 2; }
+                outps |= 1u << v;
+                p = *end == ',' ? end + 1 : end;
+            }
+        }
+        else if (!strcmp(argv[i], "--load-detect")) disp_load_detect = 1;
         else if (!strcmp(argv[i], "--cycles") && i + 1 < argc) disp_cycles = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--keep")) disp_keep = 1;
         else if (!strcmp(argv[i], "--bpp") && i + 1 < argc) fb_bpp = (u32)strtoul(argv[++i], NULL, 0);
@@ -860,7 +941,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -877,7 +958,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
-    else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outp, mode, src, scale, hold, dump_file);
+    else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outps, mode, src, scale, hold, dump_file);
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);

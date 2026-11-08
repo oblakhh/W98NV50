@@ -340,6 +340,18 @@ void nv50_ior_power(struct nv50_core *c, struct nv50_ior *ior, nv_bool normal, n
                     nv_bool data, nv_bool vsync, nv_bool hsync);
 void nv50_sor_clock(struct nv50_core *c, u32 sor, u32 link);     /* nv50_sor_clock */
 void nv50_head_rgclk(struct nv50_core *c, u32 head, u32 div);   /* nv50_head_rgclk */
+/* nv50_dac_sense (M5): nouveau's DAC load detection. The DAC's "not
+ * attached" power state is brought up for a ~10 ms test with `loadval`
+ * (the VBIOS's BIT A value, nv50_bios_dactestval, or
+ * NV50_DAC_LOADVAL_DEFAULT) and powered off again. Returns -1 when the
+ * test never completed (bit 31 clear), else bits 29:27 of 0x61a00c: 0 no
+ * load, non-zero a monitor's termination on R/G/B. Only for a DAC no head
+ * owns (it drives the test level out of the output); works without the
+ * engine (c->disp NULL: the IOR is described locally). One log line. The
+ * owner's analog monitor is not seen by it under nouveau (STATUS.md
+ * 2026-11-01): never a condition for enabling the DAC. */
+int  nv50_dac_sense(struct nv50_core *c, u32 dac, u32 loadval);
+#define NV50_DAC_LOADVAL_DEFAULT    340u    /* dispnv50/disp.c nv50_dac_detect when the VBIOS has none */
 
 /* ---------------------------------------------------------------- evo.c */
 
@@ -427,19 +439,29 @@ extern u32 nv50_disp_overscan_color;
  * connector property; the sink is driven as DVI). Pure. */
 void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, struct nv50_disp_view *v);
 
-/* The whole mode set on head `head` driving DCB output `outp` (a TMDS
- * entry: SINGLE_TMDS_A/B by link, SOR by the DCB or mask): head mode/view/
- * core/base/ovly/dither/procamp, LUT off, the cursor (`cur`, NULL = off),
- * DACs owning the head detached, SOR_SET_CONTROL, then UPDATE with the notifier, running the supervisor
- * stages (IED scripts, VPLL, clocks) until it completes. `t` is the
- * output timing, `fb` the source surface, `scale` an nv50_disp_scale. */
+/* The whole mode set on head `head` driving the DCB outputs in `outps`
+ * (bit i = DCB entry i; TMDS entries: SOR_SET_CONTROL SINGLE_TMDS_A/B by
+ * link; ANALOG entries: DAC_SET_CONTROL OWNER + RGB_CRT and the polarity;
+ * two or more = clone, one timing, M5): head mode/view/core/base/ovly/
+ * dither/procamp, LUT off, the cursor (`cur`, NULL = off), every other
+ * DAC or SOR the hardware shows on this head detached, then UPDATE with
+ * the notifier, running the supervisor stages (IED scripts, VPLL, clocks,
+ * for each OR) until it completes. `t` is the output timing, `fb` the
+ * source surface, `scale` an nv50_disp_scale. NV50_ERR_INVAL for an empty
+ * mask, an unknown entry or two entries on one OR; NV50_ERR_UNSUPP for a
+ * type other than TMDS/ANALOG. */
 struct nv50_disp_cursor;
-int  nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv50_disp_timing *t,
+int  nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outps, const struct nv50_disp_timing *t,
                         const struct nv50_disp_fb *fb, u32 scale, const struct nv50_disp_cursor *cur);
 
 /* The CEA 1920x1080p60 timing (the MS2130's preferred mode, and the
  * fixed output timing when a sink has no usable EDID) */
 void nv50_disp_timing_1080p60(struct nv50_disp_timing *t);
+/* The VESA DMT 60 Hz timing of a desktop size (640x480, 800x600, 1024x768,
+ * 1280x1024, 1600x1200, 1920x1080 (CEA), 1920x1200 reduced blanking): the
+ * output timing for an analog monitor without an EDID (M5). -1 for a size
+ * not in the table. */
+int  nv50_disp_timing_dmt(u32 w, u32 h, struct nv50_disp_timing *t);
 
 /* Pushes HEAD_SET_OFFSET for `head` and an UPDATE without a notifier (a
  * flip: the display takes it at the next vertical blank). Nothing waits. */

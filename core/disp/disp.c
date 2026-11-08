@@ -31,6 +31,9 @@
  *    left it 0 the source register 0x614004 is read instead (the init
  *    copies it there anyway).
  *  - No DP, LVDS, TV: their supervisor branches log and skip.
+ *  - Clone (M5): the supervisor stages run the scripts and clock of every
+ *    IOR attached to the head, not the first one found (super_ior_next),
+ *    so one head can drive a SOR and a DAC at once.
  */
 #include "disp/disp.h"
 #include "hw/nv50_regs.h"
@@ -154,19 +157,25 @@ static const char *ior_name(const struct nv50_ior *ior)
     }
 }
 
-/* nv50_disp_super_ior_asy / _arm */
-static struct nv50_ior *super_ior(struct nv50_disp *d, u32 head, nv_bool arm)
+/* nv50_disp_super_ior_asy / _arm, extended for clone mode (M5): nouveau
+ * returns the first IOR whose state names the head (DRM never gives a
+ * CRTC two encoders), so with a SOR and a DAC both owned by head 0 its
+ * stages would run the DAC's scripts and clock only and the TMDS stays
+ * dark. Here every IOR attached to the head gets its scripts and clock
+ * (each *_SET_CONTROL's OWNER names the head on its own; nothing in the
+ * hardware limits a head to one OR). `*n` is the iterator, 0 to start;
+ * NULL when there are no more. */
+static struct nv50_ior *super_ior_next(struct nv50_disp *d, u32 head, nv_bool arm, u32 *n)
 {
     struct nv50_ior *ior;
-    u32 n;
-    for (n = 0; (ior = ior_nth(d, n)) != NULL; n++) {
+    while ((ior = ior_nth(d, *n)) != NULL) {
         const struct nv50_ior_state *s = arm ? &ior->arm : &ior->asy;
+        (*n)++;
         if (ior->present && (s->head & (1u << head))) {
             os_dbg("disp: head %u %s %s", head, arm ? "on" : "to", ior_name(ior));
             return ior;
         }
     }
-    os_dbg("disp: head %u nothing %s", head, arm ? "attached" : "to attach");
     return NULL;
 }
 
@@ -244,6 +253,40 @@ static void ior_clock(struct nv50_core *c, struct nv50_ior *ior)
         nv_mask(c, 0x614380 + ior_base(ior), 0x00000707, 0x00000001);
         break;
     }
+}
+
+/* nv50_dac_sense: the DAC's "not attached" power state goes to pu with
+ * data/syncs off, the load test register 0x61a00c gets the test value
+ * (0x100000 | loadval), ~9.5 ms later it reads back (bit 31: done, bits
+ * 29:27: which of R/G/B saw a load), then the test is cleared and the
+ * not-attached state is powered off again (nouveau leaves it there: the
+ * card showed 0x10550000 for every DAC after nouveau, 2026-11-08). */
+int nv50_dac_sense(struct nv50_core *c, u32 dac, u32 loadval)
+{
+    struct nv50_ior local, *ior;
+    const u32 doff = dac * 0x800u;
+    u32 v;
+    if (dac >= NV50_DISP_DACS) return -1;
+    if (c->disp && c->disp->dac[dac].present) {
+        ior = &c->disp->dac[dac];
+    } else {
+        os_memset(&local, 0, sizeof local);
+        local.type = NV50_IOR_DAC;
+        local.id = dac;
+        local.present = NV_TRUE;
+        ior = &local;
+    }
+    NV_SRC("engine/disp/nv50.c:284-301 nv50_dac_sense");
+    nv50_ior_power(c, ior, NV_FALSE, NV_TRUE, NV_FALSE, NV_FALSE, NV_FALSE);
+    nv_wr32(c, 0x61a00c + doff, 0x00100000 | (loadval & 0x000fffff));
+    os_sleep_us(9500);
+    v = nv_rd32(c, 0x61a00c + doff);            /* nvkm_mask(.., 0xffffffff, 0) returns the old value */
+    nv_wr32(c, 0x61a00c + doff, 0x00000000);
+    nv50_ior_power(c, ior, NV_FALSE, NV_FALSE, NV_FALSE, NV_FALSE, NV_FALSE);
+    os_info("disp: DAC%u load detect with %u: 0x61a00c read %08x -> %s", dac, loadval, v,
+            !(v & 0x80000000) ? "no result (bit 31 clear)" : (v & 0x38000000) ? "load seen" : "no load");
+    if (!(v & 0x80000000)) return -1;
+    return (int)((v & 0x38000000) >> 27);
 }
 
 /* ---------------------------------------------------------------- IED scripts */
@@ -344,15 +387,19 @@ static void super_ied_off(struct nv50_core *c, u32 head, struct nv50_ior *ior, i
 static void super_1_0(struct nv50_core *c, u32 head)
 {
     struct nv50_ior *ior;
+    u32 n = 0, k = 0;
     os_dbg("disp: head %u supervisor 1.0", head);
-    if ((ior = super_ior(c->disp, head, NV_TRUE)) != NULL) super_ied_off(c, head, ior, 1);
+    while ((ior = super_ior_next(c->disp, head, NV_TRUE, &n)) != NULL) { super_ied_off(c, head, ior, 1); k++; }
+    if (!k) os_dbg("disp: head %u nothing attached", head);
 }
 
 static void super_2_0(struct nv50_core *c, u32 head)
 {
     struct nv50_ior *ior;
+    u32 n = 0, k = 0;
     os_dbg("disp: head %u supervisor 2.0", head);
-    if ((ior = super_ior(c->disp, head, NV_TRUE)) != NULL) super_ied_off(c, head, ior, 2);
+    while ((ior = super_ior_next(c->disp, head, NV_TRUE, &n)) != NULL) { super_ied_off(c, head, ior, 2); k++; }
+    if (!k) os_dbg("disp: head %u nothing attached", head);
 }
 
 static void super_2_1(struct nv50_core *c, u32 head)
@@ -369,28 +416,44 @@ static void super_2_1(struct nv50_core *c, u32 head)
         os_err("disp: head %u: VPLL%u for %u kHz FAILED", head, head, khz);
 }
 
+/* nv50_disp_super_2_2 for every IOR the head drives: OnInt2 script and OR
+ * clock each; the RG clock divider once (nouveau takes it from the one
+ * IOR; a DAC and a SOR both ask 0, a PIOR 1, so the largest wins) */
 static void super_2_2(struct nv50_core *c, u32 head)
 {
     struct nv50_disp *d = c->disp;
     const u32 khz = d->head[head].asy.hz / 1000;
     struct nv50_ior *ior;
+    u32 n = 0, k = 0, rgdiv = 0;
     os_dbg("disp: head %u supervisor 2.2", head);
-    if ((ior = super_ior(d, head, NV_FALSE)) == NULL) return;
-    if (ior->type == NV50_IOR_SOR && ior->asy.proto == NV50_PROTO_LVDS)
-        os_warn("disp: LVDS depth/link override not ported (no LVDS on this board)");
-    super_ied_on(c, head, ior, 0, khz);
-    nv50_head_rgclk(c, head, ior->asy.rgdiv);
-    if (ior->type == NV50_IOR_SOR && ior->asy.proto == NV50_PROTO_DP)
-        os_err("disp: DP link configuration not ported");
-    ior_clock(c, ior);
+    while ((ior = super_ior_next(d, head, NV_FALSE, &n)) != NULL) {
+        if (ior->type == NV50_IOR_SOR && ior->asy.proto == NV50_PROTO_LVDS)
+            os_warn("disp: LVDS depth/link override not ported (no LVDS on this board)");
+        super_ied_on(c, head, ior, 0, khz);
+        if (ior->asy.rgdiv > rgdiv) rgdiv = ior->asy.rgdiv;
+        if (!k) nv50_head_rgclk(c, head, ior->asy.rgdiv);
+        if (ior->type == NV50_IOR_SOR && ior->asy.proto == NV50_PROTO_DP)
+            os_err("disp: DP link configuration not ported");
+        ior_clock(c, ior);
+        k++;
+    }
+    if (!k) { os_dbg("disp: head %u nothing to attach", head); return; }
+    if (k > 1) {
+        nv50_head_rgclk(c, head, rgdiv);
+        os_info("disp: head %u drives %u ORs (clone): scripts and clocks run for each", head, k);
+    }
 }
 
 static void super_3_0(struct nv50_core *c, u32 head)
 {
     struct nv50_ior *ior;
+    u32 n = 0, k = 0;
     os_dbg("disp: head %u supervisor 3.0", head);
-    if ((ior = super_ior(c->disp, head, NV_FALSE)) == NULL) return;
-    super_ied_on(c, head, ior, 1, c->disp->head[head].asy.hz / 1000);
+    while ((ior = super_ior_next(c->disp, head, NV_FALSE, &n)) != NULL) {
+        super_ied_on(c, head, ior, 1, c->disp->head[head].asy.hz / 1000);
+        k++;
+    }
+    if (!k) os_dbg("disp: head %u nothing to attach", head);
 }
 
 /* nv50_disp_super. The pending bits are claimed under os_lock (the ISR

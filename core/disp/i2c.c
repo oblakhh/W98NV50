@@ -151,19 +151,22 @@ static int xfer(struct nv50_i2c_bus *bus, u8 addr, const u8 *wbuf, u32 wlen, u8 
 {
     int ret;
     u32 i;
+    const char *stage = "start (bus busy)";     /* ours: which step failed, for the DDC question (M5) */
 
     ret = i2c_start(bus);
-    if (ret == 0) ret = put_byte(bus, (u8)(addr << 1));
-    for (i = 0; !ret && i < wlen; i++) ret = put_byte(bus, wbuf[i]);
+    if (ret == 0) { stage = "address not acknowledged"; ret = put_byte(bus, (u8)(addr << 1)); }
+    for (i = 0; !ret && i < wlen; i++) { stage = "data byte not acknowledged"; ret = put_byte(bus, wbuf[i]); }
 
     if (!ret && rbuf) {
+        stage = "repeated start (bus busy)";
         ret = i2c_start(bus);
-        if (ret == 0) ret = put_byte(bus, (u8)((addr << 1) | 1));
-        for (i = 0; !ret && i < rlen; i++) ret = get_byte(bus, &rbuf[i], i + 1 == rlen);
+        if (ret == 0) { stage = "read address not acknowledged"; ret = put_byte(bus, (u8)((addr << 1) | 1)); }
+        for (i = 0; !ret && i < rlen; i++) { stage = "read (clock stuck)"; ret = get_byte(bus, &rbuf[i], i + 1 == rlen); }
     }
 
     i2c_stop(bus);
-    if (ret) os_dbg("i2c: bus %u addr %02x: transfer failed", bus->index, addr);
+    if (ret) os_dbg("i2c: bus %u addr %02x: transfer failed: %s (port %06x reads %02x)", bus->index, addr, stage, bus->addr,
+                    nv_rd32(bus->core, bus->addr) & 0xff);
     return ret ? -1 : 0;
 }
 

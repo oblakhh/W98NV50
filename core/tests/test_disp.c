@@ -698,7 +698,7 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     fb.width = 1920; fb.height = 1080; fb.pitch = 7680; fb.bpp = 32;
     push = d->core.push->vram_offset;
     p = d->core.cur;
-    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL, NULL);   /* the fake completes no UPDATE */
+    r = nv50_disp_set_mode(&core, 0, 1u << outp, &t, &fb, NV50_DISP_SCALE_FULL, NULL);   /* the fake completes no UPDATE */
     CHECK_EQ(r, NV50_ERR_TIMEOUT);
     /* the methods, in nv50_head_flush_set order, with the dump's values */
     CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x08a4, 1)); CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
@@ -781,7 +781,7 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     fb.width = 640; fb.height = 480; fb.pitch = 2560;
     d->core.errored = NV_FALSE;
     p = d->core.cur;
-    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_ASPECT, NULL);
+    r = nv50_disp_set_mode(&core, 0, 1u << outp, &t, &fb, NV50_DISP_SCALE_ASPECT, NULL);
     CHECK_EQ(r, NV50_ERR_TIMEOUT);
     CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x08a4, 1)); CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
     CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x08c8, 1)); CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x01e00280);
@@ -793,9 +793,9 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     CHECK_EQ(bar1_32(push + (p + 27) * 4), nv50_evo_hdr(0x08c0, 1)); CHECK_EQ(bar1_32(push + (p + 28) * 4), 0);
     /* an unknown scaling mode or a zero source is refused before anything is pushed */
     p = d->core.cur;
-    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, 7, NULL), NV50_ERR_INVAL);
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, 1u << outp, &t, &fb, 7, NULL), NV50_ERR_INVAL);
     fb.width = 0;
-    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL, NULL), NV50_ERR_INVAL);
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, 1u << outp, &t, &fb, NV50_DISP_SCALE_FULL, NULL), NV50_ERR_INVAL);
     CHECK_EQ(d->core.cur, p);
 }
 

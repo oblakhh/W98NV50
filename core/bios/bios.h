@@ -58,6 +58,12 @@ nv_bool nv50_bios_image(const struct nv50_bios *b, int idx, struct nv50_bios_ima
 
 struct nv50_bit_entry { u8 id, version; u16 length, offset; };
 nv_bool nv50_bit_entry(const struct nv50_bios *b, u8 id, struct nv50_bit_entry *out);
+/* nouveau_bios.c parse_bit_A_tbl_entry: the DAC load-detect test value
+ * from the BIT 'A' (analog) table's loadval table (version 1.0, header 4,
+ * entry 4, 2 entries: the first is the CRT DAC's, the second TV-out's).
+ * 0 when the table is absent or not understood (then the caller uses
+ * nouveau's default 340). */
+u32  nv50_bios_dactestval(const struct nv50_bios *b);
 
 /* ---------------------------------------------------------------- DCB */
 

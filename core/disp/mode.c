@@ -7,10 +7,16 @@
  * dither, procamp), dispnv50/head507d.c head507d_view/_mode/_core_set/
  * _base/_ovly/_dither/_procamp/_olut_clr, dispnv50/sor507d.c sor507d_ctrl,
  * dispnv50/dac507d.c dac507d_ctrl, dispnv50/disp.c nv50_sor_atomic_enable
- * (the TMDS protocol by link) and nv50_dac_atomic_disable, then
- * nv50_disp_atomic_commit_core (UPDATE with the notifier).
+ * (the TMDS protocol by link), nv50_dac_atomic_enable/_disable (M5:
+ * DAC_SET_CONTROL OWNER + RGB_CRT, DAC_SET_POLARITY from the timing's
+ * sync polarities), then nv50_disp_atomic_commit_core (UPDATE with the
+ * notifier).
  *
- * Divergences (docs/modeset-plan.md M4):
+ * Divergences (docs/modeset-plan.md M4, M5):
+ *  - Clone: the mode set takes a mask of DCB outputs and gives every one
+ *    of them to the same head (one timing); nouveau's DRM state has one
+ *    encoder per CRTC. The supervisor runs each OR's scripts and clock
+ *    (disp.c super_ior_next).
  *  - No HDMI (nv50_hdmi_enable's infoframes and 0x6165a4 HDMI_CTRL): the
  *    sink is driven as DVI. nouveau's TMDS dump has them on.
  *  - Values nouveau's DRM state machine derives from connector properties
@@ -55,6 +61,39 @@ void nv50_disp_timing_1080p60(struct nv50_disp_timing *t)
     t->vdisplay = 1080; t->vsync_start = 1084; t->vsync_end = 1089; t->vtotal = 1125;
     t->nhsync = NV_FALSE;
     t->nvsync = NV_FALSE;
+}
+
+/* The VESA DMT 60 Hz timings of the desktop sizes (640x480 .. 1600x1200
+ * and 1920x1200 reduced blanking; 1920x1080 is CEA 1080p60): the output
+ * timing for an analog monitor without an EDID, which has to take the
+ * desktop's own raster like it did under VBE (M5). From the DMT 1.0 r13
+ * tables (drm_edid.c's edid_est/dmt modes carry the same numbers). */
+struct dmt_entry { u16 w, h; u32 clock; u16 hss, hse, ht, vss, vse, vt; u8 nh, nv; };
+static const struct dmt_entry dmt_60[] = {
+    {  640,  480,  25175,  656,  752,  800,  490,  492,  525, 1, 1 },
+    {  800,  600,  40000,  840,  968, 1056,  601,  605,  628, 0, 0 },
+    { 1024,  768,  65000, 1048, 1184, 1344,  771,  777,  806, 1, 1 },
+    { 1280, 1024, 108000, 1328, 1440, 1688, 1025, 1028, 1066, 0, 0 },
+    { 1600, 1200, 162000, 1664, 1856, 2160, 1201, 1204, 1250, 0, 0 },
+    { 1920, 1080, 148500, 2008, 2052, 2200, 1084, 1089, 1125, 0, 0 },
+    { 1920, 1200, 154000, 1968, 2000, 2080, 1203, 1209, 1235, 0, 1 }
+};
+
+int nv50_disp_timing_dmt(u32 w, u32 h, struct nv50_disp_timing *t)
+{
+    u32 i;
+    for (i = 0; i < sizeof dmt_60 / sizeof dmt_60[0]; i++) {
+        const struct dmt_entry *e = &dmt_60[i];
+        if (e->w != w || e->h != h) continue;
+        os_memset(t, 0, sizeof *t);
+        t->clock = e->clock;
+        t->hdisplay = e->w; t->hsync_start = e->hss; t->hsync_end = e->hse; t->htotal = e->ht;
+        t->vdisplay = e->h; t->vsync_start = e->vss; t->vsync_end = e->vse; t->vtotal = e->vt;
+        t->nhsync = e->nh ? NV_TRUE : NV_FALSE;
+        t->nvsync = e->nv ? NV_TRUE : NV_FALSE;
+        return 0;
+    }
+    return -1;
 }
 
 /* nv50_head_atomic_check_view (dispnv50/head.c), the CENTER/ASPECT
@@ -230,36 +269,89 @@ int nv50_disp_set_offset(struct nv50_core *c, u32 head, u64 vram_offset)
     return nv50_evo_update(c, NV_FALSE, 0);
 }
 
-int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv50_disp_timing *t,
+/* The OR of a DCB output: the first bit of its OR mask (nvkm_outp_acquire_or's
+ * first choice, ior->id == __ffs(outp->info.or)); the IOR, or NULL with a log */
+static struct nv50_ior *outp_ior(struct nv50_disp *d, u32 outp, u32 *id)
+{
+    const struct nv50_dcb_output *o = &d->outp[outp];
+    u32 n = o->type == NV50_DCB_OUTPUT_ANALOG ? NV50_DISP_DACS : NV50_DISP_SORS;
+    struct nv50_ior *tab = o->type == NV50_DCB_OUTPUT_ANALOG ? d->dac : d->sor;
+    for (*id = 0; *id < n; (*id)++) if (o->or_ & (1u << *id)) break;
+    if (*id >= n || !tab[*id].present) {
+        os_err("disp: dcb %u: OR mask %x names no %s this board has (DACs %x, SORs %x)", outp, o->or_,
+               o->type == NV50_DCB_OUTPUT_ANALOG ? "DAC" : "SOR", d->dac_mask, d->sor_mask);
+        return NULL;
+    }
+    return &tab[*id];
+}
+
+int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outps, const struct nv50_disp_timing *t,
                        const struct nv50_disp_fb *fb, u32 scale, const struct nv50_disp_cursor *cur)
 {
     struct nv50_disp *d = c->disp;
-    const struct nv50_dcb_output *o;
     struct nv50_head_mode m;
     struct nv50_disp_view view;
-    struct nv50_ior *sor;
-    u32 sor_id, proto, ctrl, i, n, run0;
+    u32 want_sor = 0, want_dac = 0;     /* OR masks this set attaches to the head */
+    u32 sor_ctrl[NV50_DISP_SORS], dac_pol;
+    u32 i, n, run0, nout = 0;
     int r;
 
     if (!d || !d->init_done) return NV50_ERR_HW;
-    if (head >= NV50_DISP_HEADS || outp >= NV50_DISP_OUTPS || !d->outp_valid[outp]) return NV50_ERR_INVAL;
-    o = &d->outp[outp];
-    if (o->type != NV50_DCB_OUTPUT_TMDS) {
-        os_err("disp: dcb %u type %x: only TMDS is set natively yet (M5 adds the DAC)", outp, o->type);
-        return NV50_ERR_UNSUPP;
+    if (head >= NV50_DISP_HEADS || !outps || (outps >> NV50_DISP_OUTPS)) return NV50_ERR_INVAL;
+    for (i = 0; i < NV50_DISP_SORS; i++) sor_ctrl[i] = 0;
+    for (i = 0; i < NV50_DISP_OUTPS; i++) {
+        const struct nv50_dcb_output *o = &d->outp[i];
+        struct nv50_ior *ior;
+        u32 id, proto;
+        if (!(outps & (1u << i))) continue;
+        if (!d->outp_valid[i]) {
+            os_err("disp: no DCB entry %u", i);
+            return NV50_ERR_INVAL;
+        }
+        if (o->type != NV50_DCB_OUTPUT_TMDS && o->type != NV50_DCB_OUTPUT_ANALOG) {
+            os_err("disp: dcb %u type %x: only TMDS and ANALOG outputs are set natively", i, o->type);
+            return NV50_ERR_UNSUPP;
+        }
+        if (!(o->heads & (1u << head))) {
+            os_err("disp: dcb %u cannot be driven by head %u (heads %x)", i, head, o->heads);
+            return NV50_ERR_INVAL;
+        }
+        if ((ior = outp_ior(d, i, &id)) == NULL) return NV50_ERR_INVAL;
+        if (o->type == NV50_DCB_OUTPUT_TMDS) {
+            if (want_sor & (1u << id)) {
+                os_err("disp: dcb %u: SOR%u is already taken by another output of this set", i, id);
+                return NV50_ERR_INVAL;
+            }
+            /* nv50_sor_atomic_enable: the protocol by link; dual link at >=
+             * 165 MHz when the DCB allows both links (not for an HDMI sink:
+             * unknown here, so warn) */
+            if (o->sorconf_link & 1) {
+                proto = 1;                                          /* SINGLE_TMDS_A */
+                if (t->clock >= 165000 && o->sorconf_link == 3) {
+                    proto = 5;                                      /* DUAL_TMDS */
+                    os_warn("disp: %u kHz: dual-link TMDS chosen; untested, and wrong for an HDMI sink", t->clock);
+                }
+            } else {
+                proto = 2;                                          /* SINGLE_TMDS_B */
+            }
+            /* NV837D PIXEL_DEPTH (19:16): nouveau's asyh->or.depth is 0 for
+             * TMDS (ref/dumps/2026-11-08-nouveau-tmds.txt: 0x610b70 = 0x101) */
+            sor_ctrl[id] = (1u << head) | (proto << 8) | ((t->nhsync ? 1u : 0u) << 12) | ((t->nvsync ? 1u : 0u) << 13);
+            want_sor |= 1u << id;
+            ior->asy.link = o->sorconf_link;
+        } else {
+            if (want_dac & (1u << id)) {
+                os_err("disp: dcb %u: DAC%u is already taken by another output of this set", i, id);
+                return NV50_ERR_INVAL;
+            }
+            want_dac |= 1u << id;
+            ior->asy.link = 0;
+        }
+        /* nvkm_outp_acquire_ior: asy.outp/link; the supervisor refreshes
+         * the rest from the mirror at stage 1 */
+        ior->asy.outp = (int)i;
+        nout++;
     }
-    if (!(o->heads & (1u << head))) {
-        os_err("disp: dcb %u cannot be driven by head %u (heads %x)", outp, head, o->heads);
-        return NV50_ERR_INVAL;
-    }
-    /* identity SOR assignment: the DCB's OR (nvkm_outp_acquire_or's first
-     * choice, ior->id == __ffs(outp->info.or)) */
-    for (sor_id = 0; sor_id < NV50_DISP_SORS; sor_id++) if (o->or_ & (1u << sor_id)) break;
-    if (sor_id >= NV50_DISP_SORS || !d->sor[sor_id].present) {
-        os_err("disp: dcb %u: OR mask %x names no SOR this board has (%x)", outp, o->or_, d->sor_mask);
-        return NV50_ERR_INVAL;
-    }
-    sor = &d->sor[sor_id];
     if (!core_format(fb->bpp)) {
         os_err("disp: fb depth %u: only 8, 16 and 32 bpp can be scanned", fb->bpp);
         return NV50_ERR_INVAL;
@@ -304,37 +396,18 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
 
     nv50_disp_mode_calc(t, &m);
     nv50_disp_view_calc(fb->width, fb->height, t->hdisplay, t->vdisplay, scale, &view);
+    /* dac507d_ctrl's DAC_SET_POLARITY: HSYNC bit 0, VSYNC bit 1, NEGATIVE_TRUE = 1 */
+    dac_pol = (t->nhsync ? 1u : 0u) | ((t->nvsync ? 1u : 0u) << 1);
 
-    /* nv50_sor_atomic_enable: the protocol by link; dual link at >= 165 MHz
-     * when the DCB allows both links (not for an HDMI sink: unknown here,
-     * so warn) */
-    if (o->sorconf_link & 1) {
-        proto = 1;                                              /* SINGLE_TMDS_A */
-        if (t->clock >= 165000 && o->sorconf_link == 3) {
-            proto = 5;                                          /* DUAL_TMDS */
-            os_warn("disp: %u kHz: dual-link TMDS chosen; untested, and wrong for an HDMI sink", t->clock);
-        }
-    } else {
-        proto = 2;                                              /* SINGLE_TMDS_B */
-    }
-    ctrl = (1u << head) | (proto << 8) | ((t->nhsync ? 1u : 0u) << 12) | ((t->nvsync ? 1u : 0u) << 13);
-    /* NV837D PIXEL_DEPTH (19:16): nouveau's asyh->or.depth is 0 for TMDS
-     * (ref/dumps/2026-11-08-nouveau-tmds.txt: 0x610b70 = 0x101) */
-
-    /* nvkm_outp_acquire_ior: asy.outp/link; the supervisor refreshes the
-     * rest from 0x610b70 at stage 1 */
-    sor->asy.outp = (int)outp;
-    sor->asy.link = o->sorconf_link;
-
-    os_info("disp: head %u -> dcb %u on %s: %ux%u@%u kHz (total %ux%u), SOR_SET_CONTROL %08x, fb VRAM %llx pitch %u %u bpp",
-            head, outp, sor_id ? "SOR1" : "SOR0", t->hdisplay, t->vdisplay, t->clock, t->htotal, t->vtotal, ctrl,
-            (unsigned long long)fb->vram_offset, fb->pitch, fb->bpp);
+    os_info("disp: head %u -> dcb mask %02x (SORs %x, DACs %x%s): %ux%u@%u kHz (total %ux%u, sync %c%c), fb VRAM %llx pitch %u %u bpp",
+            head, outps, want_sor, want_dac, nout > 1 ? ", clone" : "", t->hdisplay, t->vdisplay, t->clock, t->htotal,
+            t->vtotal, t->nhsync ? '-' : '+', t->nvsync ? '-' : '+', (unsigned long long)fb->vram_offset, fb->pitch, fb->bpp);
     os_info("disp: view: source %ux%u -> %ux%u on %ux%u (scale %u)", view.iw, view.ih, view.ow, view.oh,
             t->hdisplay, t->vdisplay, scale);
 
     /* room: view 7 + mode 2+1+8+2 + core 2+5+2 + lut 5 + base 2 + ovly 2 +
-     * dither 2 + procamp 2 + cursor 6 + dacs 2*3 + sor 2 = 56 */
-    if (nv50_evo_wait(c, 57)) return NV50_ERR_HW;
+     * dither 2 + procamp 2 + cursor 6 + dacs 3*(2+2) + sors 2*2 = 64 */
+    if (nv50_evo_wait(c, 65)) return NV50_ERR_HW;
     /* nv50_head_flush_set order */
     head_view(c, head, &view);
     head_mode(c, head, &m);
@@ -345,15 +418,36 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
     nv50_evo_mthd1(c, HEAD(0x08a0, head), 0x00000002);           /* head507d_dither: off, 8 bits */
     nv50_evo_mthd1(c, HEAD(0x08a8, head), 0x400u << 8);          /* head507d_procamp: RGB, sat cos 1024 */
     nv50_disp_head_cursor(c, head, cur);                          /* head827d_curs_set / _clr (M8) */
-    /* nv50_dac_atomic_disable for any DAC the hardware shows on this head */
+    /* the DACs: nv50_dac_atomic_enable for those in the set (OWNER head,
+     * PROTOCOL RGB_CRT 0, the polarity), nv50_dac_atomic_disable for any
+     * other the hardware shows on this head */
     for (i = 0; i < NV50_DISP_DACS; i++) {
-        if (d->dac[i].present && (d->dac[i].arm.head & (1u << head))) {
+        u32 v[2];
+        if (!d->dac[i].present) continue;
+        if (want_dac & (1u << i)) {
+            v[0] = 1u << head;                                      /* DAC_SET_CONTROL: OWNER HEADn, RGB_CRT */
+            v[1] = dac_pol;                                         /* DAC_SET_POLARITY */
+            nv50_evo_mthd(c, 0x0400 + i * 0x80, 2, v);
+            os_info("disp: DAC%u <- head %u (dcb %d), polarity %x", i, head, d->dac[i].asy.outp, dac_pol);
+        } else if (d->dac[i].arm.head & (1u << head)) {
             os_info("disp: detaching DAC%u from head %u", i, head);
             nv50_evo_mthd1(c, 0x0400 + i * 0x80, 0x00000000);     /* DAC_SET_CONTROL: OWNER NONE */
             d->dac[i].asy.outp = -1;
         }
     }
-    nv50_evo_mthd1(c, 0x0600 + sor_id * 0x40, ctrl);             /* SOR_SET_CONTROL */
+    /* the SORs: SOR_SET_CONTROL for those in the set, OWNER NONE for any
+     * other the hardware shows on this head (clone -> one output) */
+    for (i = 0; i < NV50_DISP_SORS; i++) {
+        if (!d->sor[i].present) continue;
+        if (want_sor & (1u << i)) {
+            nv50_evo_mthd1(c, 0x0600 + i * 0x40, sor_ctrl[i]);
+            os_info("disp: SOR%u <- head %u (dcb %d), SOR_SET_CONTROL %08x", i, head, d->sor[i].asy.outp, sor_ctrl[i]);
+        } else if (d->sor[i].arm.head & (1u << head)) {
+            os_info("disp: detaching SOR%u from head %u", i, head);
+            nv50_evo_mthd1(c, 0x0600 + i * 0x40, 0x00000000);
+            d->sor[i].asy.outp = -1;
+        }
+    }
 
     /* nv50_disp_atomic_commit_core: UPDATE with the notifier; the three
      * supervisor stages run inside the wait (IED scripts, VPLL, clocks) */
@@ -369,10 +463,19 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
     for (n = 0; n < NV50_DISP_DACS; n++) d->dac[n].arm.outp = d->dac[n].arm.head ? d->dac[n].asy.outp : -1;
     {
         const struct nv50_head_state *s = &d->head[head].arm;
-        os_info("disp: head %u armed: %ux%u total, blank %u-%u/%u-%u, sync end %u/%u, %u kHz; %s owner %x proto %u",
-                head, s->htotal, s->vtotal, s->hblanks, s->hblanke, s->vblanks, s->vblanke, s->hsynce, s->vsynce,
-                s->hz / 1000, sor_id ? "SOR1" : "SOR0", sor->arm.head, sor->arm.proto_evo);
-        if (s->htotal != m.h.active || s->vtotal != m.v.active || s->hz / 1000 != m.clock || !(sor->arm.head & (1u << head))) {
+        nv_bool ok = s->htotal == m.h.active && s->vtotal == m.v.active && s->hz / 1000 == m.clock;
+        os_info("disp: head %u armed: %ux%u total, blank %u-%u/%u-%u, sync end %u/%u, %u kHz", head, s->htotal, s->vtotal,
+                s->hblanks, s->hblanke, s->vblanks, s->vblanke, s->hsynce, s->vsynce, s->hz / 1000);
+        for (n = 0; n < NV50_DISP_SORS; n++) if (want_sor & (1u << n)) {
+            os_info("disp:   SOR%u owner %x proto %u", n, d->sor[n].arm.head, d->sor[n].arm.proto_evo);
+            if (!(d->sor[n].arm.head & (1u << head))) ok = NV_FALSE;
+        }
+        for (n = 0; n < NV50_DISP_DACS; n++) if (want_dac & (1u << n)) {
+            os_info("disp:   DAC%u owner %x proto %u, power 0x%06x %08x", n, d->dac[n].arm.head, d->dac[n].arm.proto_evo, 0x61a004 + n * 0x800,
+                    nv_rd32(c, 0x61a004 + n * 0x800));
+            if (!(d->dac[n].arm.head & (1u << head))) ok = NV_FALSE;
+        }
+        if (!ok) {
             os_err("disp: mode set: the armed state does not match the request");
             nv50_disp_log_state(c, "mode set mismatch");
             return NV50_ERR_HW;
