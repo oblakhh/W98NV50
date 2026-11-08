@@ -719,10 +719,17 @@ static u32 port_outps(const struct nv50_port *p, nv_bool blind)
     return m;
 }
 
-static u32 port_scale(const struct nv50_port *p, nv_bool blind, u32 scale)
+/* A port's scaling for a w x h desktop on timing t: analog screens and the
+ * blind port get the mode's own timing (1:1); centred is 1:1 in a border,
+ * and for a desktop larger than the screen (1920x1200 on the capture
+ * card's 1080p) the largest picture with the desktop's proportions
+ * instead of nouveau's CENTER squash (each side clamped on its own). */
+static u32 port_scale(const struct nv50_port *p, nv_bool blind, u32 scale, u32 w, u32 h, const struct nv50_disp_timing *t)
 {
     if (blind || p->screen != NV50_SCREEN_DIGITAL) return NV50_SCALE_CENTRE;   /* the mode's own timing: 1:1 */
-    return scale == NV50_SCALE_NONE ? NV50_SCALE_CENTRE : scale;
+    if (scale == NV50_SCALE_NONE) scale = NV50_SCALE_CENTRE;
+    if (scale == NV50_SCALE_CENTRE && (w > t->hdisplay || h > t->vdisplay)) scale = NV50_SCALE_ASPECT;
+    return scale;
 }
 
 static void why_log(char *buf, u32 len, u32 why)
@@ -792,7 +799,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         os_warn("native: mode set %u: %u Hz asked, port %u's screen takes %u Hz for %ux%u", in->id, in->refresh, p->id, hz, m.width,
                 m.height);
     outps = port_outps(p, n->blind);
-    scale = port_scale(p, n->blind, prim ? in->scale2 : in->scale1);
+    scale = port_scale(p, n->blind, prim ? in->scale2 : in->scale1, m.width, m.height, &t);
     /* the secondary on head 1 (two display controllers, each with its own
      * timing): a digital screen its preferred timing (the desktop scaled
      * in), an analog one the mode at the highest rate inside its limits */
@@ -812,7 +819,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
             sec_why = NV50_SEC_UP;
             cfg[1].state = NV50_HEADCFG_ON;
             cfg[1].outps = port_outps(sp, NV_FALSE);
-            cfg[1].scale = port_scale(sp, NV_FALSE, prim ? in->scale1 : in->scale2);
+            cfg[1].scale = port_scale(sp, NV_FALSE, prim ? in->scale1 : in->scale2, m.width, m.height, &cfg[1].t);
         }
     }
 
