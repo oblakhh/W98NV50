@@ -185,7 +185,9 @@ static u32 rd(const struct nv50_sim *cs, u32 r)
      * another of its registers before that sees the old value (measured,
      * shader-gpu assume texraw and nv50 random 2217, docs/hw/STATUS.md
      * 2026-11-03); emit.c puts a "mov b32 # $rfirst" in front of such a
-     * reader. */
+     * reader. (The card probably waits through the aligned group of four
+     * its first register is in, 2026-11-08; with blocks on a multiple of
+     * 4, which H_TEX insists on, this stricter rule is the safe side.) */
     if (r < 128 && s->tex_pending[r]) {
         u32 f = s->tex_pending[r], k;
         if (r == f - 1u) {
@@ -703,6 +705,17 @@ int nv50_sim_exec(struct nv50_sim *s, const u32 *code, u32 nwords)
             float crd[4], res[4];
             const struct sh_texture *t;
             if (s->ptype != NV50_SIM_FP) return fail(s, pc, "implicit-LOD texture outside a fragment program%s", NULL);
+            if (base & 3u) {
+                /* The backend places every texture block on a multiple of 4
+                 * (ra.c), as Mesa does: one aligned group of four registers
+                 * per fetch, never shared by two fetches in flight. A block
+                 * across two groups, or one group shared, is what gave
+                 * 3DMark2001's APS water wrong half-warps on the G92
+                 * (docs/hw/STATUS.md 2026-11-08). Not modelled: rejected. */
+                char what[8];
+                snprintf(what, sizeof what, "%u", (unsigned)base);
+                return fail(s, pc, "texture block at $r%s does not start on a multiple of 4", what);
+            }
             if (!cube && (BF(0x30, 4) || BF(0x34, 4) || BF(0x38, 4))) return fail(s, pc, "texel offsets not modelled%s", NULL);
             if (BF(0x11, 5) != unit) return fail(s, pc, "sampler index differs from texture index (HAL contract: TIC = TSC = stage)%s", NULL);
             if (unit >= 32) return fail(s, pc, "texture unit%s", NULL);

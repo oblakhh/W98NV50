@@ -289,6 +289,26 @@ asynchronously.
   - emits `mov b32 # $rfirst` before the first instruction that touches
     the results without reading the first register (emit.c `tex_wait`).
 - The simulator reports both hazards as errors.
+
+**Texture blocks start on a multiple of 4 (2026-11-08).** The rule above
+is better read as "a read waits for a fetch only through the aligned group
+of four registers its first register is in": the one stale read seen
+(random program 2217) had its block at $r7-$r10, across two groups, and
+waiting on $r8 did not help; the probe that read .z and .w right after
+its fetch into the aligned $r4-$r7 never saw a stale value (`assume
+texraw`). Mesa never builds anything else: its allocator aligns every
+vector of 3-4 registers to 4 and of 2 to 2 (nv50_ir_util.cpp
+`BitSet::findFreeRange`), so a texture result never crosses a group.
+Ours started blocks anywhere, and 3DMark2001's Advanced Pixel Shader water
+had four fetches in flight at $r11, $r7, $r15 and $r19, each running into
+the group the next one starts in; half-warps of exactly four quads came
+out wrong now and then (docs/hw/STATUS.md 2026-11-08). So:
+  - ra.c places every texture block (width 4) on a multiple of 4: one
+    aligned group per fetch, never shared by two fetches in flight;
+  - the simulator rejects a fetch whose block does not start on a
+    multiple of 4.
+The group reading is inferred, not measured; a comparison in the VM or a
+loaded probe on the card settles it (docs/hw/questions.md).
 ## 6. Validation
 
 - `make test` runs `test_nv50_fixtures` (all 160 non-error shader

@@ -8,6 +8,20 @@
  * FP result registers) are intervals of width > 1; the FP result block is
  * pre-placed at $r0 and live until the end.
  *
+ * Texture blocks (width 4) start on a multiple of 4, so each is exactly
+ * one aligned group of four registers and two fetches in flight never
+ * share a group. Mesa's allocator does the same for every vector it
+ * places (nv50_ir_util.cpp BitSet::findFreeRange aligns a range of 3-4
+ * registers to 4, of 2 to 2: a texture result never crosses an aligned
+ * group). Our blocks used to start anywhere ($r1, $r7, $r11, ...): in
+ * 3DMark2001's Advanced Pixel Shader water four fetches were in flight in
+ * $r11-$r14, $r7-$r10, $r15-$r18 and $r19-$r22, each crossing into the
+ * group the next one starts in, and half-warps (exactly 4 quads, never
+ * more) came out with a wrong colour now and then; on the G92 a read
+ * waits for a fetch only through the group of its first register
+ * (shader-gpu: an aligned block read at once was never stale, an
+ * unaligned one was; docs/hw/STATUS.md 2026-11-08).
+ *
  * Positions: instruction i reads its sources at 2i and writes its result
  * at 2i + 1, so a result may reuse a register whose value dies in the same
  * instruction (the hardware reads all sources before writing; the
@@ -95,9 +109,10 @@ int nv50_ra(struct nv50_lir *L, u32 *gpr_count, struct sh_diag *diag)
     qsort(it, nit, sizeof *it, cmp_item);
 
     for (i = 0; i < nit; i++) {
-        s32 base;
+        s32 base, step = 1;
         if (it[i].base >= 0) continue;              /* fixed */
-        for (base = 0; base + it[i].width <= NV50_MAX_GPR; base++) {
+        if (it[i].group >= 0) step = 4;             /* texture block: one aligned group */
+        for (base = 0; base + it[i].width <= NV50_MAX_GPR; base += step) {
             int ok = 1;
             for (j = 0; j < nit && ok; j++) {
                 if (j == i || it[j].base < 0) continue;
