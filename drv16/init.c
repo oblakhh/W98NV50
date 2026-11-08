@@ -45,6 +45,9 @@ WORD    wBpp        = 8;    /* Current BPP setting. */
 WORD    wPalettized = 0;    /* Non-zero if palettized. */
 WORD    wFreqMin    = 0;    /* Frame refresh rate (Hz) */
 WORD    wFreqMax    = 0;
+WORD    wNativeDisplay = 1; /* SYSTEM.INI [display] NativeDisplay: 0 forces the VBE path (M7) */
+WORD    wScalingMode   = NV50_SCALE_ASPECT;     /* ScalingMode: 0 none, 1 centre, 2 full, 3 aspect */
+WORD    wReleasePolicy = NV50_PARK_FULL;        /* DisplayRelease: 1 full, 2 leave, 3 fini */
 
 WORD    OurVMHandle   = 0;  /* The current VM's ID. */
 DWORD   VDDEntryPoint = 0;  /* The VDD entry point. */
@@ -107,7 +110,15 @@ void ReadDisplayConfig( void )
     	wFreqMin = wFreqMax-1;
     }
 
-    dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi\n", wX, wY, wBpp, wDpi );
+    /* the native display path's switches (nv50drv.h) */
+    wNativeDisplay = GetPrivateProfileInt( "display", "NativeDisplay", 1, "system.ini" );
+    wScalingMode = GetPrivateProfileInt( "display", "ScalingMode", NV50_SCALE_ASPECT, "system.ini" );
+    if( wScalingMode > NV50_SCALE_ASPECT ) wScalingMode = NV50_SCALE_ASPECT;
+    wReleasePolicy = GetPrivateProfileInt( "display", "DisplayRelease", NV50_PARK_FULL, "system.ini" );
+    if( wReleasePolicy < NV50_PARK_FULL || wReleasePolicy > NV50_PARK_FINI ) wReleasePolicy = NV50_PARK_FULL;
+
+    dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi; NativeDisplay=%u ScalingMode=%u DisplayRelease=%u\n", wX, wY, wBpp, wDpi,
+                wNativeDisplay, wScalingMode, wReleasePolicy );
 
     bIgnoreRegistry = GetPrivateProfileInt( "display", "IgnoreRegistry", 0, "system.ini" );
 
@@ -289,18 +300,33 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
     dbg_printf( "DriverInit: NV%lx, VRAM %lu MB, BAR1 %lu MB at %lx\n", nvinfo.chipset,
                 (DWORD)(nvinfo.vram_size >> 20), nvinfo.bar1_size >> 20, nvinfo.bar1_lin );
 
+    /* The VBE list first (read-only INT 10h): the fallback when the native
+     * path is off or fails. Then the native path (M7), which replaces the
+     * list offered to GDI with the fixed desktop table. */
     if( vbe_init( &vbe ) ) {
         dbg_printf( "DriverInit: no VBE modes\n" );
+        vbe.count = 0;
+    }
+    dbg_printf( "DriverInit: VBE %x, %u modes\n", vbe.version, vbe.count );
+    if( wNativeDisplay ) {
+        if( !native_init() )
+            dbg_printf( "DriverInit: native display path not available (VxD log has why): VBE path\n" );
+    } else {
+        dbg_printf( "DriverInit: NativeDisplay=0 in SYSTEM.INI: VBE path forced\n" );
+    }
+    if( !modelist->count ) {
+        dbg_printf( "DriverInit: no modes at all (no VBE list, no native path)\n" );
         return 0;
     }
-    for( i = 0; i < vbe.count; i++ ) {
-        DWORD need = (DWORD)vbe.modes[i].pitch * vbe.modes[i].height;
+    for( i = 0; i < modelist->count; i++ ) {
+        DWORD need = (DWORD)modelist->modes[i].pitch * modelist->modes[i].height;
         if( need > fb_bytes ) fb_bytes = need;
     }
     fb_bytes = (fb_bytes + 0xFFFFul) & ~0xFFFFul;
+    if( nvinfo.fb_gpu_size && fb_bytes > nvinfo.fb_gpu_size ) fb_bytes = nvinfo.fb_gpu_size;
     ScreenSelector = dpmi_selector( nvinfo.bar1_lin, fb_bytes );
-    dbg_printf( "DriverInit: VBE %x, %u modes, framebuffer selector %x (%lu KB)\n", vbe.version, vbe.count,
-                ScreenSelector, fb_bytes >> 10 );
+    dbg_printf( "DriverInit: %s list, %u modes, framebuffer selector %x (%lu KB)\n", native_active ? "native" : "VBE",
+                modelist->count, ScreenSelector, fb_bytes >> 10 );
     if( !ScreenSelector ) return 0;
     FallbackMode();     /* before Enable tells GDI the screen size */
     return( 1 );    /* Success. */

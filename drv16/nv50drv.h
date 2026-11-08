@@ -39,9 +39,22 @@ int  PhysicalEnable(void);
 void PhysicalDisable(void);
 void FAR RestoreDesktopMode(void);
 extern struct vbe_state vbe;            /* VBE modes, filled by DriverInit */
+extern const struct vbe_state *modelist; /* the modes offered: the native table (M7) or the VBE list */
 void FallbackMode(void);                /* modes.c: an offered mode if the requested one is not */
 extern const struct vbe_mode *cur_mode; /* the mode PhysicalEnable set */
 extern WORD wScreenPitchBytes;
+/* The native display path (docs/modeset-plan.md M7): nv50core.vxd sets
+ * the modes through the display engine when its probe finds the ROM and a
+ * TMDS output (MODE_LIST), else the VBE path stays. SYSTEM.INI [display]:
+ *   NativeDisplay=0    force the VBE path (the safe-mode escape)
+ *   ScalingMode=0..3   none, centre, full, aspect (default 3)
+ *   DisplayRelease=1..3  how the engine is parked for a DOS box / Disable:
+ *                      1 full (fini + hand EVO back), 2 leave, 3 fini
+ */
+BOOL native_init(void);                 /* DriverInit: MODE_LIST; TRUE = the native list is in use */
+void native_release(WORD reason);       /* before the VBIOS gets the display (DOS box, Disable); no-op on VBE */
+extern BOOL native_active;              /* the native path sets the modes now */
+extern WORD wNativeDisplay, wScalingMode, wReleasePolicy;   /* SYSTEM.INI keys (init.c) */
 
 /* palette.c */
 void FAR SetRAMDAC_far(UINT bStart, UINT bCount, RGBQUAD FAR *lpPal);

@@ -309,6 +309,10 @@ DWORD WINAPI GetScanLine32(LPDDHAL_GETSCANLINEDATA d)
     return r;
 }
 
+/* In a native mode the raster is the sink's (1125 lines at 1080p) and the
+ * desktop is scaled onto pic_lines of it from pic_first (API 4): the line
+ * reported is the desktop's, so a 1024x768 application never sees a line
+ * above 767. The VBE path reports pic = active = the mode's lines. */
 static DWORD GetScanLine32_body(LPDDHAL_GETSCANLINEDATA d)
 {
     struct nv50_scanout_status_out st;
@@ -316,7 +320,12 @@ static DWORD GetScanLine32_body(LPDDHAL_GETSCANLINEDATA d)
     if (in_vblank(&st)) {
         d->ddRVal = DDERR_VERTICALBLANKINPROGRESS;
     } else {
-        d->dwScanLine = st.line - st.active_first;
+        DWORD line = st.line - st.active_first;
+        if (st.pic_lines && st.src_lines) {
+            line = st.line < st.pic_first ? 0 : (st.line - st.pic_first) * st.src_lines / st.pic_lines;
+            if (line >= st.src_lines) line = st.src_lines - 1;
+        }
+        d->dwScanLine = line;
         d->ddRVal = DD_OK;
     }
     return DDHAL_DRIVER_HANDLED;

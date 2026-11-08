@@ -87,8 +87,8 @@ static void pixel_format(DWORD bpp, NV50DD_PIXELFORMAT FAR *pf)
 static void dd_refresh(void)
 {
     WORD i, n = 0;
-    for (i = 0; i < vbe.count && n < NV50DD_MAX_MODES; i++) {
-        const struct vbe_mode *m = &vbe.modes[i];
+    for (i = 0; i < modelist->count && n < NV50DD_MAX_MODES; i++) {
+        const struct vbe_mode *m = &modelist->modes[i];
         if (m->bpp != 8 && m->bpp != 16 && m->bpp != 32) continue;
         blk->modes[n].width = m->width;
         blk->modes[n].height = m->height;

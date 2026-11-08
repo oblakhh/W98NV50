@@ -162,6 +162,7 @@ void SwitchToBgnd( void )
     dbg_printf( "SwitchToBgnd\n" );
     accel_sync();                       /* GPU idle before the VDD takes the screen */
     accel_ssb_discard();
+    native_release( NV50_RELEASE_SWITCH );  /* M7: the display engine parked before the DOS box's INT 10h */
 #ifdef SVGA
     SVGA_HW_disable();
 #endif

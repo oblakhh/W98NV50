@@ -27,13 +27,24 @@ THE SOFTWARE.
 /* Display driver mode management. */
 
 /* Modified for nvlegacy (drv16/FORKED.md): modes come from the card's VBE
- * BIOS through drv16/vbe.c (DPMI); no FBHDA, no SVGA/QEMU/VBox paths. */
+ * BIOS through drv16/vbe.c (DPMI) or, since modesetting M7, from
+ * nv50core.vxd's native display path (MODE_LIST/MODE_SET; nv50drv.h);
+ * no FBHDA, no SVGA/QEMU/VBox paths. */
 
 #include "nv50drv.h"
 #include <string.h> /* _fmemset */
 
 const struct vbe_mode *cur_mode = NULL;  /* the mode SetDisplayMode set */
 static WORD cur_pitch;                  /* its pitch, possibly lengthened through 4F06 */
+
+/* The native display path (M7). native_modes mirrors the VxD's MODE_LIST
+ * in vbe_state form (number = the table index, lfb_phys 0) so the mode
+ * code is the same for both lists; modelist points at the one in use. */
+static struct vbe_state native_modes;
+const struct vbe_state *modelist = &vbe;
+BOOL native_active = FALSE;
+static BOOL native_failed;              /* a native set failed: the VBE path from then on (logged) */
+static WORD native_sets, native_releases;
 
 WORD wScreenX       = 0;
 WORD wScreenY       = 0;
@@ -135,11 +146,97 @@ static int IsModeOK( WORD wXRes, WORD wYRes, WORD wBpp )
     if( !FixModeInfo( &mode ) )
         return( 0 );
 
-    if( !vbe_find( &vbe, wXRes, wYRes, wBpp ) )
+    if( !vbe_find( modelist, wXRes, wYRes, wBpp ) )
         return( 0 );
 
     return( 1 );
 }
+
+
+/* DriverInit: MODE_LIST. The VxD probes (ROM, DCB, EDID) on this call and
+ * answers ERROR_NOT_SUPPORTED when the native path is not available. */
+static struct nv50_mode_list_out native_list;   /* 1.8 KB: static, not on the stack */
+BOOL native_init( void )
+{
+    DWORD e;
+    WORD i, n = 0;
+
+    e = nvvxd_call( NV50_IOCTL_MODE_LIST, NULL, &native_list );
+    if( e || !native_list.count || !(native_list.modes[0].flags & NV50_MODEF_NATIVE) ) {
+        dbg_printf( "native_init: MODE_LIST %lu, %lu modes, flags %lx: not native\n", e, native_list.count,
+                    native_list.count ? native_list.modes[0].flags : 0ul );
+        return FALSE;
+    }
+    for( i = 0; i < native_list.count && n < VBE_MAX_MODES; i++ ) {
+        const struct nv50_mode *m = &native_list.modes[i];
+        if( m->bpp != 8 && m->bpp != 16 && m->bpp != 32 ) continue;
+        native_modes.modes[n].number = (WORD)m->id;
+        native_modes.modes[n].width = (WORD)m->width;
+        native_modes.modes[n].height = (WORD)m->height;
+        native_modes.modes[n].bpp = (WORD)m->bpp;
+        native_modes.modes[n].pitch = (WORD)m->pitch;
+        native_modes.modes[n].lfb_phys = 0;
+        n++;
+    }
+    native_modes.count = n;
+    native_modes.version = 0;
+    native_modes.total_memory = nvinfo.fb_gpu_size;
+    modelist = &native_modes;
+    native_active = TRUE;
+    e = nvvxd_call( NV50_IOCTL_GET_INFO, NULL, &nvinfo );
+    dbg_printf( "native_init: %u native modes (first %ux%ux%u pitch %u, %lu Hz); GET_INFO %lu: flags %lx disp state %lu "
+                "dcb %lu sink timing %lux%lu\n", n, native_modes.modes[0].width, native_modes.modes[0].height,
+                native_modes.modes[0].bpp, native_modes.modes[0].pitch, native_list.modes[0].refresh, e, nvinfo.core_flags,
+                nvinfo.disp_state, nvinfo.disp_outp, nvinfo.disp_out_width, nvinfo.disp_out_height );
+    return TRUE;
+}
+
+
+/* The native mode set: MODE_SET with the configured scaling; the pitch
+ * comes back from the VxD (a 256-byte multiple, so the 2D engine is
+ * happy). FALSE when the VxD refused (its log says why). */
+static BOOL native_set( const struct vbe_mode *m )
+{
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    DWORD e;
+
+    in.id = m->number;
+    in.refresh = 0;
+    in.scale = wScalingMode;
+    in.flags = 0;
+    _fmemset( &out, 0, sizeof out );
+    dbg_printf( "native_set: MODE_SET id %u (%ux%ux%u) scale %u ...\n", m->number, m->width, m->height, m->bpp, wScalingMode );
+    e = nvvxd_call( NV50_IOCTL_MODE_SET, &in, &out );
+    dbg_printf( "native_set: MODE_SET -> %lu: %lux%lux%lu pitch %lu, picture %lux%lu on %lux%lu (set %u)\n", e, out.width,
+                out.height, out.bpp, out.fb_pitch, out.view_width, out.view_height, out.out_width, out.out_height,
+                native_sets + 1 );
+    if( e || out.fb_pitch == 0 || out.fb_offset != 0 ) return FALSE;
+    native_sets++;
+    cur_mode = m;
+    cur_pitch = (WORD)out.fb_pitch;
+    return TRUE;
+}
+
+
+/* The native display parked for the VBIOS (MODE_RELEASE, nv50drv.h):
+ * before a full-screen DOS box's INT 10h (scrsw.c SwitchToBgnd) and
+ * before Disable's text mode. In the _TEXT segment: SwitchToBgnd runs at
+ * INT 2Fh time. */
+#pragma code_seg( _TEXT )
+void native_release( WORD reason )
+{
+    struct nv50_mode_release_in in;
+    DWORD e;
+    if( !native_active ) return;
+    in.reason = reason;
+    in.policy = wReleasePolicy;
+    dbg_printf( "native_release: reason %u policy %u (release %u) ...\n", reason, wReleasePolicy, native_releases + 1 );
+    e = nvvxd_call( NV50_IOCTL_MODE_RELEASE, &in, NULL );
+    dbg_printf( "native_release: MODE_RELEASE -> %lu\n", e );
+    native_releases++;
+}
+#pragma code_seg( _INIT )
 
 
 /* Clear the visible screen by setting it to all black (zeros).
@@ -185,7 +282,29 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
     accel_sync();                       /* no GPU work in flight across the BIOS call */
     accel_ssb_discard();                /* off-screen VRAM is not ours across a mode set */
     accel_mode_changing();
-    log_bar_regs( "before VBE" );
+    log_bar_regs( native_active ? "before MODE_SET" : "before VBE" );
+
+    if( native_active ) {
+        const struct vbe_mode *m = vbe_find( modelist, wXRes, wYRes, wBpp );
+        if( m && native_set( m ) ) {
+            log_bar_regs( "after MODE_SET" );
+            goto mode_is_set;
+        }
+        /* The VxD refused or failed (and released the engine for us, with
+         * the state it found handed back): the VBE path from now on,
+         * loudly. Whether the VBIOS's 4F02 still works after our takeover
+         * is the open hardware question of M7; the debugcon log and the
+         * VxD's COM1 log show what happened. */
+        dbg_printf( "SetDisplayMode: NATIVE SET FAILED for %ux%ux%u (%s); falling back to the VBE path\n", wXRes, wYRes,
+                    wBpp, m ? "MODE_SET error" : "not in the native list" );
+        native_active = FALSE;
+        native_failed = TRUE;
+        modelist = &vbe;
+        if( !vbe_find( &vbe, wXRes, wYRes, wBpp ) ) {
+            dbg_printf( "SetDisplayMode: %ux%ux%u is not a VBE mode either\n", wXRes, wYRes, wBpp );
+            return( 0 );
+        }
+    }
 
     {
         const struct vbe_mode *m = vbe_find( &vbe, wXRes, wYRes, wBpp );
@@ -219,6 +338,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
     }
     log_bar_regs( "after VBE" );
 
+mode_is_set:
     if( bFullSet ) {
         wScreenX = cur_mode->width;
         wScreenY = cur_mode->height;
@@ -247,27 +367,28 @@ void FallbackMode( void )
 {
     WORD i, pass, best = 0xFFFF;
     DWORD area, best_area = 0;
-    if( !vbe.count || IsModeOK( wScrX, wScrY, wBpp ) ) return;
+    if( !modelist->count || IsModeOK( wScrX, wScrY, wBpp ) ) return;
     for( pass = 0; pass < 2 && best == 0xFFFF; pass++ ) {
-        for( i = 0; i < vbe.count; i++ ) {
-            const struct vbe_mode *m = &vbe.modes[i];
+        for( i = 0; i < modelist->count; i++ ) {
+            const struct vbe_mode *m = &modelist->modes[i];
             if( pass == 0 && m->bpp != wBpp ) continue;
             if( m->width > wScrX || m->height > wScrY || !IsModeOK( m->width, m->height, m->bpp ) ) continue;
             area = (DWORD)m->width * m->height;
             if( best == 0xFFFF || area > best_area ) { best = i; best_area = area; }
         }
     }
-    if( best == 0xFFFF && IsModeOK( vbe.modes[0].width, vbe.modes[0].height, vbe.modes[0].bpp ) )
+    if( best == 0xFFFF && IsModeOK( modelist->modes[0].width, modelist->modes[0].height, modelist->modes[0].bpp ) )
         best = 0;
     if( best == 0xFFFF ) {
         dbg_printf( "FallbackMode: %ux%ux%u not offered, and nothing to fall back to\n", wScrX, wScrY, wBpp );
         return;
     }
-    dbg_printf( "FallbackMode: %ux%ux%u is not among the VBIOS's %u modes now; using %ux%ux%u\n", wScrX, wScrY,
-                wBpp, vbe.count, vbe.modes[best].width, vbe.modes[best].height, vbe.modes[best].bpp );
-    wScrX = vbe.modes[best].width;
-    wScrY = vbe.modes[best].height;
-    wBpp  = vbe.modes[best].bpp;
+    dbg_printf( "FallbackMode: %ux%ux%u is not among the %s %u modes now; using %ux%ux%u\n", wScrX, wScrY,
+                wBpp, native_active ? "native table's" : "VBIOS's", modelist->count, modelist->modes[best].width,
+                modelist->modes[best].height, modelist->modes[best].bpp );
+    wScrX = modelist->modes[best].width;
+    wScrY = modelist->modes[best].height;
+    wBpp  = modelist->modes[best].bpp;
 }
 
 
@@ -320,7 +441,7 @@ UINT WINAPI __loadds ValidateMode( DISPVALMODE FAR *lpValMode )
 
     //dbg_printf( "ValidateMode: X=%u Y=%u bpp=%u\n", lpValMode->dvmXRes, lpValMode->dvmYRes, lpValMode->dvmBpp );
     do {
-            if( !vbe.count ) {
+            if( !modelist->count ) {
                 rc = VALMODE_NO_WRONGDRV;
                 break;
             }
@@ -335,7 +456,10 @@ UINT WINAPI __loadds ValidateMode( DISPVALMODE FAR *lpValMode )
 
 void PhysicalDisable(void)
 {
-    /* Nothing: the VDD/BIOS take the display back (text mode) themselves. */
+    /* VBE: nothing, the VDD/BIOS take the display back (text mode)
+     * themselves. Native: the engine is parked first (Disable's INT 10h
+     * mode 3 follows). */
+    native_release( NV50_RELEASE_DISABLE );
 }
 
 #pragma code_seg( _TEXT );
@@ -347,10 +471,12 @@ void PhysicalDisable(void)
 #pragma aux RestoreDesktopMode loadds;
 void __far RestoreDesktopMode( void )
 {
-    dbg_printf( "RestoreDesktopMode: %ux%u, wBpp=%u\n", wScreenX, wScreenY, wBpp );
+    dbg_printf( "RestoreDesktopMode: %ux%u, wBpp=%u, %s\n", wScreenX, wScreenY, wBpp, native_active ? "native" : "VBE" );
 
-    /* Set the current desktop mode again. */
-    SetDisplayMode( wScreenX, wScreenY, 0 );
+    /* Set the current desktop mode again (native: MODE_SET initialises
+     * the engine again after the release; on failure the VBE path). */
+    if( !SetDisplayMode( wScreenX, wScreenY, 0 ) )
+        dbg_printf( "RestoreDesktopMode: SET FAILED: the desktop may be dark\n" );
 
     /* Reprogram the DAC if relevant. */
     if( wBpp <= 8 ) {
