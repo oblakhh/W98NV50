@@ -46,9 +46,11 @@ WORD    wPalettized = 0;    /* Non-zero if palettized. */
 WORD    wFreqMin    = 0;    /* Frame refresh rate (Hz) */
 WORD    wFreqMax    = 0;
 WORD    wNativeDisplay = 1; /* SYSTEM.INI [display] NativeDisplay: 0 forces the VBE path (M7) */
-WORD    wScalingMode   = NV50_SCALE_ASPECT;     /* ScalingMode: 0 none, 1 centre, 2 full, 3 aspect */
+WORD    wScalingMode   = NV50_SCALE_ASPECT;     /* the native set's scaling: 0 none, 1 centre, 2 full, 3 aspect (settings_get) */
 WORD    wReleasePolicy = NV50_PARK_LEAVE;       /* DisplayRelease: 1 full, 2 leave (default: the VBIOS takes the running channel itself, STATUS.md 2026-11-08), 3 fini */
-WORD    wOutputs       = NV50_OUTPUT_AUTO;      /* Outputs (M5, API 7): 0 auto, 1 TMDS (digital), 2 DAC (analog monitor), 3 both (clone) */
+WORD    wOutputs       = NV50_OUTPUT_AUTO;      /* its outputs (M5, API 7): 0 auto, 1 TMDS (digital), 2 DAC (analog monitor), 3 both (clone) */
+WORD    wIniScale      = NV50_INI_ABSENT;       /* SYSTEM.INI ScalingMode / Outputs when present: override the settings */
+WORD    wIniOutputs    = NV50_INI_ABSENT;
 
 WORD    OurVMHandle   = 0;  /* The current VM's ID. */
 DWORD   VDDEntryPoint = 0;  /* The VDD entry point. */
@@ -113,20 +115,21 @@ void ReadDisplayConfig( void )
 
     /* the native display path's switches (nv50drv.h) */
     wNativeDisplay = GetPrivateProfileInt( "display", "NativeDisplay", 1, "system.ini" );
-    wScalingMode = GetPrivateProfileInt( "display", "ScalingMode", NV50_SCALE_ASPECT, "system.ini" );
-    if( wScalingMode > NV50_SCALE_ASPECT ) wScalingMode = NV50_SCALE_ASPECT;
     wReleasePolicy = GetPrivateProfileInt( "display", "DisplayRelease", NV50_PARK_LEAVE, "system.ini" );
     /* out of range: the default, never FULL (our deactivation before the
      * VBIOS's INT 10h left the output dark at shutdown, STATUS.md 2026-11-08) */
     if( wReleasePolicy < NV50_PARK_FULL || wReleasePolicy > NV50_PARK_FINI ) wReleasePolicy = NV50_PARK_LEAVE;
-    /* the outputs (M5): passed to MODE_SET as is; the VxD refuses one the
-     * DCB does not offer and nv50.drv falls back to the VBE path, so an
-     * out-of-range value is clamped to AUTO here. The driver tab writes it. */
-    wOutputs = GetPrivateProfileInt( "display", "Outputs", NV50_OUTPUT_AUTO, "system.ini" );
-    if( wOutputs > NV50_OUTPUT_CLONE ) wOutputs = NV50_OUTPUT_AUTO;
+    /* scaling and outputs are the driver's settings (the tab, nvset:
+     * settings_get); these two keys override them only when present, as
+     * before T2. Out of range: the default (aspect, auto). */
+    wIniScale = GetPrivateProfileInt( "display", "ScalingMode", NV50_INI_ABSENT, "system.ini" );
+    if( wIniScale != NV50_INI_ABSENT && wIniScale > NV50_SCALE_ASPECT ) wIniScale = NV50_SCALE_ASPECT;
+    wIniOutputs = GetPrivateProfileInt( "display", "Outputs", NV50_INI_ABSENT, "system.ini" );
+    if( wIniOutputs != NV50_INI_ABSENT && wIniOutputs > NV50_OUTPUT_CLONE ) wIniOutputs = NV50_OUTPUT_AUTO;
 
-    dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi; NativeDisplay=%u ScalingMode=%u DisplayRelease=%u Outputs=%u\n", wX, wY, wBpp, wDpi,
-                wNativeDisplay, wScalingMode, wReleasePolicy, wOutputs );
+    dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi; NativeDisplay=%u DisplayRelease=%u ScalingMode=%s Outputs=%s\n", wX, wY, wBpp,
+                wDpi, wNativeDisplay, wReleasePolicy, wIniScale == NV50_INI_ABSENT ? "-" : "set (overrides the setting)",
+                wIniOutputs == NV50_INI_ABSENT ? "-" : "set (overrides the setting)" );
 
     bIgnoreRegistry = GetPrivateProfileInt( "display", "IgnoreRegistry", 0, "system.ini" );
 
@@ -193,6 +196,40 @@ void ReadDisplayConfig( void )
 
 #define VDD_ID      10  /* Virtual Display Driver ID. */
 #define CONFIGMG_ID 51  /* Configuration Manager Driver ID. */
+
+/* The driver's settings (api.h struct nv50_settings, nv50core.vxd keeps
+ * them in HKLM\Software\nvlegacy\nv50): the scaling and the outputs for
+ * the native mode set, unless SYSTEM.INI names them (wIniScale,
+ * wIniOutputs). Called at DriverInit, before every mode set (SetDisplayMode)
+ * and by NV50_ESC_SETTINGS. An output the DCB does not offer would make the
+ * VxD refuse the set and the desktop fall back to the VBE path: AUTO
+ * instead. Logged when something changed. FALSE when the VxD did not
+ * answer; the values stay as they were. */
+struct nv50_settings nvsettings;        /* the last SETTINGS_GET (not on the stack: SS != DS) */
+BOOL settings_get( void )
+{
+    WORD scale, outputs;
+    DWORD e = nvvxd_call( NV50_IOCTL_SETTINGS_GET, NULL, &nvsettings );
+    static DWORD last_gen = 0xFFFFFFFFul;
+    if( e ) {
+        dbg_printf( "settings: SETTINGS_GET %lu: scale %u outputs %u stay\n", e, wScalingMode, wOutputs );
+        return FALSE;
+    }
+    scale = wIniScale != NV50_INI_ABSENT ? wIniScale : (WORD)(nvsettings.scale > NV50_SCALE_ASPECT ? NV50_SCALE_ASPECT : nvsettings.scale);
+    outputs = wIniOutputs != NV50_INI_ABSENT ? wIniOutputs : (WORD)(nvsettings.output > NV50_OUTPUT_CLONE ? NV50_OUTPUT_AUTO : nvsettings.output);
+    if( nvinfo.disp_outputs && (outputs & ~(WORD)nvinfo.disp_outputs) ) {
+        dbg_printf( "settings: outputs %u asked, the card offers %lx: auto\n", outputs, nvinfo.disp_outputs );
+        outputs = NV50_OUTPUT_AUTO;
+    }
+    if( nvsettings.gen != last_gen || scale != wScalingMode || outputs != wOutputs )
+        dbg_printf( "settings: gen %lu: scale %u%s, outputs %u%s (vsync %lu, fps 1/%lu)\n", nvsettings.gen, scale,
+                    wIniScale != NV50_INI_ABSENT ? " (SYSTEM.INI ScalingMode)" : "", outputs,
+                    wIniOutputs != NV50_INI_ABSENT ? " (SYSTEM.INI Outputs)" : "", nvsettings.vsync, nvsettings.fps_div );
+    last_gen = nvsettings.gen;
+    wScalingMode = scale;
+    wOutputs = outputs;
+    return TRUE;
+}
 
 /* Get Device API Entry Point. */
 void __far *int_2F_GetEP( unsigned ax, unsigned bx );
@@ -333,6 +370,7 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
     }
     dbg_printf( "DriverInit: NV%lx, VRAM %lu MB, BAR1 %lu MB at %lx\n", nvinfo.chipset,
                 (DWORD)(nvinfo.vram_size >> 20), nvinfo.bar1_size >> 20, nvinfo.bar1_lin );
+    settings_get();                     /* scaling and outputs; again at every mode set */
 
     /* The VBE list first (read-only INT 10h): the fallback when the native
      * path is off or fails. Then the native path (M7), which replaces the

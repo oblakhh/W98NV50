@@ -84,13 +84,14 @@ $(OUT)/tabprobe/%.reg: tabprobe/%.reg
 	cp $< $@
 
 # The driver's settings through nv50core.vxd (SETTINGS_GET/SET, api.h API 8;
-# docs/drivertab-plan.md T0): what the driver tab's Apply will do.
+# docs/drivertab-plan.md T0) and nv50.drv's NV50_ESC_SETTINGS (T2): what
+# the driver tab's Apply does.
 nvset: $(OUT)/nvset/nvset.exe
 $(OUT)/nvset/nvset.exe: nvset/nvset.c ../../core/settings.c ../../core/settings.h ../../core/include/nv50core/api.h \
                         ../../core/include/nv50core/types.h
 	@mkdir -p $(OUT)/nvset
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    -I../../core/include -I../../core nvset/nvset.c ../../core/settings.c $(LOADER_LDFLAGS) -o $@
+	    -I../../core/include -I../../core nvset/nvset.c ../../core/settings.c $(LOADER_LDFLAGS) -lgdi32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # Phase-2 milestone test: our fills and a blit on the desktop through

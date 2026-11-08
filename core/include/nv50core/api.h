@@ -525,13 +525,17 @@ struct nv50_cursor_move_in {
  * its range becomes the nearest end, an unknown choice the default, the
  * reserved fields 0); `gen` in the input is ignored, the VxD bumps it when
  * a value changed. The out buffer (the struct again) is optional and gets
- * what was stored. The VxD never writes the registry: the tab does (T2),
- * and until T2 the copy starts at the defaults at every boot.
+ * what was stored. The VxD keeps the copy in the registry (T2): read from
+ * HKLM\Software\nvlegacy\nv50 at load (one DWORD per field, named like
+ * it; the defaults for what is absent, then clamped) and written back by
+ * every SETTINGS_SET that changed a value (core/settings.h
+ * NV50_SETTINGS_KEY); it is the only writer.
  *
  * Who reads what: nv50hal.dll vsync and fps_div (at every flip chain and
  * Direct3D context it creates, and at most every 250 ms while flipping;
- * a changed gen is a changed policy), nv50.drv scale and output (T2/T6),
- * the fan fan_mode and fan_fixed (T4). Fields marked reserved are stored
+ * a changed gen is a changed policy), nv50.drv scale and output (at every
+ * native mode set, and at once on its NV50_ESC_SETTINGS escape, T2), the
+ * fan fan_mode and fan_fixed (T4). Fields marked reserved are stored
  * as 0; a later API gives them a meaning in which 0 is the default (the
  * application's choice), so the layout need not change for them. */
 struct nv50_settings {
@@ -545,8 +549,8 @@ struct nv50_settings {
     u32 fan_mode;           /* NV50_FAN_* (T4: stored, not applied yet); default AUTO */
     u32 fan_fixed;          /* percent for NV50_FAN_FIXED, 0..100; the fan never runs below the
                              * VBIOS's minimum duty nor below its curve (T4); default 50 */
-    u32 output;             /* NV50_OUTPUT_* for the native mode set (T6: stored, not applied
-                             * yet); default NV50_OUTPUT_AUTO */
+    u32 output;             /* NV50_OUTPUT_* for the native mode set (T2: nv50.drv passes it,
+                             * AUTO when the card does not offer it); default NV50_OUTPUT_AUTO */
     u32 gamma[3];           /* reserved (T7, per channel): 0 */
     u32 flags;              /* reserved: 0 */
     u32 reserved[5];        /* 0; for later settings (anisotropic filtering T9, FSAA T10) */
@@ -565,9 +569,10 @@ struct nv50_settings {
 #define NV50_FAN_FIXED      1u  /* fan_fixed percent as a floor under the curve */
 #define NV50_FAN_VBIOS      2u  /* the duty the VBIOS left, as a floor under the curve */
 
-/* mode_set_in.flags (API 8, reserved for docs/drivertab-plan.md T2): change
- * only the scaling of the mode up (id must be it), without a mode set.
- * Until T2 the core ignores the flag: a full mode set. */
+/* mode_set_in.flags (API 8, reserved): change only the scaling of the mode
+ * up (id must be it), without a mode set. Unused: T2 applies a scaling
+ * change with a full mode set (docs/drivertab-plan.md), and the core
+ * refuses a mode_set_in with any flag set (NV50_ERR_INVAL). */
 #define NV50_MODE_SETF_VIEW_ONLY  (1u << 0)
 
 /* THERM_GET / THERM_SET (API 8: codes and layouts reserved; the VxD

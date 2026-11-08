@@ -1,7 +1,8 @@
 /* test_settings.c - the settings model (core/settings.c): defaults, clamps,
- * the store SETTINGS_SET does, the flip rule per vsync / fps setting and
- * application flags, and the take-point counting nv50hal.dll's Flip uses;
- * plus the API 8 layouts. No hardware, no fake card. */
+ * the store SETTINGS_SET does, the registry form (names, fields, parsing
+ * the value data), the flip rule per vsync / fps setting and application
+ * flags, and the take-point counting nv50hal.dll's Flip uses; plus the
+ * API 8 layouts. No hardware, no fake card. */
 #include "testcore.h"
 #include "settings.h"
 
@@ -148,6 +149,111 @@ static void test_store(void)
     CHECK_EQ(cur.gen, 1);
 }
 
+/* The registry form: names, bits and fields line up, every stored field
+ * once, and a load as the VxD does it (defaults, the values found, clamp). */
+static void test_reg_map(void)
+{
+    static const char *const names[6] = { "scale", "vsync", "fps_div", "fan_mode", "fan_fixed", "output" };
+    struct nv50_settings s, d;
+    u32 i, bit, all = 0, bits[6];
+    u32 *f;
+    CHECK_EQ(NV50_SETTINGS_NREG, 6);
+    CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\nvlegacy\\nv50") == 0);
+    nv50_settings_defaults(&s);
+    for (i = 0; i < NV50_SETTINGS_NREG; i++) {
+        const char *n = nv50_settings_reg_name(i, &bit);
+        CHECK(n != NULL && strcmp(n, names[i]) == 0);
+        CHECK(bit && !(bit & (bit - 1)));           /* one bit each */
+        CHECK(!(all & bit));
+        all |= bit;
+        bits[i] = bit;
+        f = nv50_settings_reg_field(&s, i);
+        CHECK(f != NULL);
+        /* the field sits inside the struct, past gen, before gamma[] */
+        CHECK((u8 *)f >= (u8 *)&s.scale && (u8 *)f <= (u8 *)&s.output);
+        CHECK(nv50_settings_reg_name(i, NULL) == n);
+    }
+    CHECK_EQ(all, NV50_SETTING_SCALE | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
+                      NV50_SETTING_FAN_FIXED | NV50_SETTING_OUTPUT);
+    CHECK(nv50_settings_reg_name(NV50_SETTINGS_NREG, &bit) == NULL);
+    CHECK(nv50_settings_reg_field(&s, NV50_SETTINGS_NREG) == NULL);
+    /* each name names its field: a distinct value per field comes back by name */
+    CHECK(nv50_settings_reg_field(&s, 0) == &s.scale && bits[0] == NV50_SETTING_SCALE);
+    CHECK(nv50_settings_reg_field(&s, 1) == &s.vsync && bits[1] == NV50_SETTING_VSYNC);
+    CHECK(nv50_settings_reg_field(&s, 2) == &s.fps_div && bits[2] == NV50_SETTING_FPS_DIV);
+    CHECK(nv50_settings_reg_field(&s, 3) == &s.fan_mode && bits[3] == NV50_SETTING_FAN_MODE);
+    CHECK(nv50_settings_reg_field(&s, 4) == &s.fan_fixed && bits[4] == NV50_SETTING_FAN_FIXED);
+    CHECK(nv50_settings_reg_field(&s, 5) == &s.output && bits[5] == NV50_SETTING_OUTPUT);
+    /* a load: three values found (one out of range), three absent */
+    nv50_settings_defaults(&d);
+    nv50_settings_defaults(&s);
+    *nv50_settings_reg_field(&s, 0) = NV50_SCALE_FULL;
+    *nv50_settings_reg_field(&s, 2) = 9;
+    *nv50_settings_reg_field(&s, 5) = NV50_OUTPUT_DAC;
+    CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV);
+    CHECK_EQ(s.scale, NV50_SCALE_FULL);
+    CHECK_EQ(s.fps_div, NV50_FPS_DIV_MAX);
+    CHECK_EQ(s.output, NV50_OUTPUT_DAC);
+    CHECK_EQ(s.vsync, d.vsync);
+    CHECK_EQ(s.fan_mode, d.fan_mode);
+    CHECK_EQ(s.fan_fixed, d.fan_fixed);
+    CHECK_EQ(s.gen, 0);
+}
+
+static void parse_ok(u32 type, const char *data, u32 len, u32 want, int line)
+{
+    u32 v = 0xa5a5a5a5u;
+    if (!nv50_settings_reg_parse(type, (const u8 *)data, len, &v) || v != want) {
+        fails++;
+        fprintf(stderr, "FAIL %s:%d: parse type %u len %u: %08x, expected %08x\n", __FILE__, line, type, len, v, want);
+    }
+}
+
+static void parse_bad(u32 type, const char *data, u32 len, int line)
+{
+    u32 v = 0xa5a5a5a5u;
+    if (nv50_settings_reg_parse(type, (const u8 *)data, len, &v) || v != 0xa5a5a5a5u) {
+        fails++;
+        fprintf(stderr, "FAIL %s:%d: parse type %u len %u accepted (%08x)\n", __FILE__, line, type, len, v);
+    }
+}
+#define PARSE_OK(t, d, l, w) parse_ok(t, d, l, w, __LINE__)
+#define PARSE_BAD(t, d, l) parse_bad(t, d, l, __LINE__)
+
+static void test_reg_parse(void)
+{
+    CHECK_EQ(NV50_REG_SZ, 1);
+    CHECK_EQ(NV50_REG_BINARY, 3);
+    CHECK_EQ(NV50_REG_DWORD, 4);
+    /* DWORD and 4-byte BINARY, little-endian */
+    PARSE_OK(NV50_REG_DWORD, "\x03\x00\x00\x00", 4, 3);
+    PARSE_OK(NV50_REG_DWORD, "\x78\x56\x34\x12", 4, 0x12345678u);
+    PARSE_OK(NV50_REG_DWORD, "\xff\xff\xff\xff", 4, 0xffffffffu);
+    PARSE_OK(NV50_REG_BINARY, "\x02\x00\x00\x00", 4, 2);
+    PARSE_BAD(NV50_REG_DWORD, "\x03\x00", 2);
+    PARSE_BAD(NV50_REG_DWORD, "\x03\x00\x00\x00\x00", 5);
+    PARSE_BAD(NV50_REG_BINARY, "\x03", 1);
+    /* strings: what Win9x returns includes the NUL; blanks before, anything after the digits */
+    PARSE_OK(NV50_REG_SZ, "3", 2, 3);
+    PARSE_OK(NV50_REG_SZ, "3", 1, 3);
+    PARSE_OK(NV50_REG_SZ, "  40", 5, 40);
+    PARSE_OK(NV50_REG_SZ, "\t2 % of it", 11, 2);
+    PARSE_OK(NV50_REG_SZ, "0", 2, 0);
+    PARSE_OK(NV50_REG_SZ, "4294967295", 11, 0xffffffffu);
+    PARSE_OK(NV50_REG_SZ, "123", 2, 12);            /* len bounds the read */
+    PARSE_BAD(NV50_REG_SZ, "4294967296", 11);       /* more than 32 bits */
+    PARSE_BAD(NV50_REG_SZ, "99999999999", 12);
+    PARSE_BAD(NV50_REG_SZ, "", 1);
+    PARSE_BAD(NV50_REG_SZ, "", 0);
+    PARSE_BAD(NV50_REG_SZ, "  ", 3);
+    PARSE_BAD(NV50_REG_SZ, "aspect", 7);
+    PARSE_BAD(NV50_REG_SZ, "-1", 3);
+    /* other types */
+    PARSE_BAD(2, "3", 2);                           /* REG_EXPAND_SZ */
+    PARSE_BAD(7, "3\0", 3);                         /* REG_MULTI_SZ */
+    PARSE_BAD(0, "\x03\x00\x00\x00", 4);            /* REG_NONE */
+}
+
 static void rule(u32 vsync, u32 div, u32 novsync, u32 interval, u32 takes, u32 nowait, u32 latest, int line)
 {
     struct nv50_settings s;
@@ -270,6 +376,8 @@ int main(void)
     test_defaults();
     test_clamp();
     test_store();
+    test_reg_map();
+    test_reg_parse();
     test_rule();
     test_takes_line();
     test_takes_time();

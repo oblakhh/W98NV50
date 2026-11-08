@@ -45,16 +45,29 @@ extern const struct vbe_mode *cur_mode; /* the mode PhysicalEnable set */
 extern WORD wScreenPitchBytes;
 /* The native display path (docs/modeset-plan.md M7): nv50core.vxd sets
  * the modes through the display engine when its probe finds the ROM and a
- * TMDS output (MODE_LIST), else the VBE path stays. SYSTEM.INI [display]:
+ * TMDS output (MODE_LIST), else the VBE path stays. The scaling and the
+ * outputs of every native set are the driver's settings (SETTINGS_GET,
+ * docs/drivertab-plan.md T2: the tab, nvset; the VxD keeps them in the
+ * registry). SYSTEM.INI [display]:
  *   NativeDisplay=0    force the VBE path (the safe-mode escape)
- *   ScalingMode=0..3   none, centre, full, aspect (default 3)
  *   DisplayRelease=1..3  how the engine is parked for a DOS box / Disable:
  *                      1 full (fini + hand EVO back), 2 leave, 3 fini
+ *   ScalingMode=0..3   only when present: overrides the scaling setting
+ *                      (none, centre, full, aspect)
+ *   Outputs=0..3       only when present: overrides the output setting
+ *                      (auto, TMDS, DAC, both)
  */
 BOOL native_init(void);                 /* DriverInit: MODE_LIST; TRUE = the native list is in use */
 void native_release(WORD reason);       /* before the VBIOS gets the display (DOS box, Disable); no-op on VBE */
 extern BOOL native_active;              /* the native path sets the modes now */
-extern WORD wNativeDisplay, wScalingMode, wReleasePolicy, wOutputs;   /* SYSTEM.INI keys (init.c) */
+extern WORD wNativeDisplay, wReleasePolicy;     /* SYSTEM.INI keys (init.c) */
+extern WORD wScalingMode, wOutputs;     /* what the next native set uses (settings_get) */
+#define NV50_INI_ABSENT 0xFFFFu         /* wIniScale / wIniOutputs: the key is not in SYSTEM.INI */
+extern WORD wIniScale, wIniOutputs;     /* SYSTEM.INI ScalingMode / Outputs, NV50_INI_ABSENT when not there */
+BOOL settings_get(void);                /* init.c: SETTINGS_GET into wScalingMode / wOutputs; FALSE = no answer */
+extern struct nv50_settings nvsettings; /* init.c: what the last SETTINGS_GET answered (the VxD's raw values) */
+LONG native_settings(void);             /* modes.c: NV50_ESC_SETTINGS (below) */
+void RepaintScreen(void);               /* scrsw.c: USER repaints the screen (or later, when it asked so) */
 
 /* hwcur.c: the hardware cursor on the native path (modesetting M8). While
  * hwcur_active the display engine shows the pointer: the DIB engine has no
@@ -129,11 +142,25 @@ BOOL accel_trap_test(void);
  * start. In: WORD bl (0x00 set, 0x80 set in vertical retrace, 0x01 get),
  * x, y. Out (optional): WORD ax, x, y. Returns 1 + AX. */
 #define NV50_ESC_DISPSTART  0x4E39
-/* Private escape, reserved (docs/drivertab-plan.md T2; not answered yet):
- * the driver tab's display-side apply. In: struct nv50_settings (api.h);
- * nv50.drv clamps and keeps it, re-sets the scaling at once when it
- * changed. */
+/* Private escape (docs/drivertab-plan.md T2): the driver's settings
+ * changed (the tab after SETTINGS_SET). No input, no output. nv50.drv
+ * reads them again (settings_get) and, when the scaling or the outputs
+ * differ from what the native mode up has, sets the same mode again with
+ * them (the full mode set: no view-only path). Returns 1 + NV50_ESCS_*
+ * bits, or on failure (the debug log says why):
+ *   -1  SETTINGS_GET failed; or the set with the new values failed and the
+ *       mode is up again natively with the old ones
+ *   -2  the set failed in the display engine, which the core then refuses
+ *       for the rest of the session: the desktop is on the VBE path until
+ *       Windows restarts
+ * After a failed set nv50.drv also stores the old scaling and outputs in
+ * the VxD again (SETTINGS_SET), so the failing pair is not what the next
+ * boot or the next mode set takes. */
 #define NV50_ESC_SETTINGS   0x4E3A
+#define NV50_ESCS_RESET     0x01        /* the mode was set again with the new scaling / outputs */
+#define NV50_ESCS_INI_SCALE 0x02        /* SYSTEM.INI ScalingMode overrides the scaling setting */
+#define NV50_ESCS_INI_OUT   0x04        /* SYSTEM.INI Outputs overrides the output setting */
+#define NV50_ESCS_NOTNATIVE 0x08        /* the VBE path: scaling and outputs do not apply */
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */

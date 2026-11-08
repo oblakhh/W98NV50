@@ -1,11 +1,12 @@
 /*
  * settings.h - the driver's user settings (docs/drivertab-plan.md T0): the
- * defaults, the clamps, and what the vsync and frame-limit settings mean
- * for one flip.
+ * defaults, the clamps, their registry form (T2), and what the vsync and
+ * frame-limit settings mean for one flip.
  *
  * The structure itself is ABI (struct nv50_settings in api.h, SETTINGS_GET
  * and SETTINGS_SET). This file is the model every party shares: the VxD
- * stores through nv50_settings_store, nv50hal.dll decides each Flip with
+ * stores through nv50_settings_store and keeps the registry copy with
+ * nv50_settings_reg_* (vxd/registry.c), nv50hal.dll decides each Flip with
  * nv50_flip_rule and counts the display's take points with
  * nv50_flip_takes_line / nv50_flip_takes_time, tools/win98/nvset resets
  * with nv50_settings_defaults. Portable (CLAUDE.md rule 2), no OS calls,
@@ -43,6 +44,36 @@ u32 nv50_settings_clamp(struct nv50_settings *s);
  * bits of the values that changed; *clamped (may be NULL) gets the bits the
  * clamp had to correct in *in. */
 u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *in, u32 *clamped);
+
+/* The registry form (docs/drivertab-plan.md T2): HKLM\NV50_SETTINGS_KEY
+ * holds one DWORD value per stored field, named like the field ("scale",
+ * "vsync", "fps_div", "fan_mode", "fan_fixed", "output"). nv50core.vxd
+ * reads them at load (a value that is absent or not a number keeps its
+ * default; then the whole set is clamped) and writes all of them after
+ * every SETTINGS_SET that changed a value. gen, gamma[], flags and
+ * reserved[] are not stored. */
+#define NV50_SETTINGS_KEY   "Software\\nvlegacy\\nv50"
+#define NV50_SETTINGS_NREG  6u
+
+/* The i-th stored value (0 .. NV50_SETTINGS_NREG - 1): its name, and its
+ * NV50_SETTING_* bit in *bit (may be NULL); NULL past the end. */
+const char *nv50_settings_reg_name(u32 i, u32 *bit);
+
+/* The field the i-th value is stored from and read into; NULL past the end. */
+u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i);
+
+/* Registry value types (the Win32 REG_* numbers) nv50_settings_reg_parse takes. */
+#define NV50_REG_SZ         1u
+#define NV50_REG_BINARY     3u
+#define NV50_REG_DWORD      4u
+
+/* A registry value's data as a number: REG_DWORD, or REG_BINARY of 4 bytes
+ * (regedit's hex: form), little-endian; or REG_SZ with a decimal number
+ * (blanks before it, anything after its digits ignored; an INF that writes
+ * strings, plan §2.6). Returns 1 and the number in *v, else 0 (*v left
+ * alone): another type or size, an empty string or no digit, more than
+ * 32 bits of digits. */
+int nv50_settings_reg_parse(u32 type, const u8 *data, u32 len, u32 *v);
 
 /* What one Flip does under the settings (hal32/flip.c).
  *   app_novsync   the application asked not to wait (DDFLIP_NOVSYNC; DX8's

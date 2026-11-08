@@ -239,9 +239,10 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
     }
 
     /* The driver's settings (api.h API 8, docs/drivertab-plan.md): kept
-     * here for every reader, in memory only (the tab writes the registry,
-     * T2). SET logs what it stored; GET logs nothing (the HAL reads it while
-     * flipping). THERM_GET/SET are reserved for T4: not supported yet. */
+     * here for every reader, read from the registry at load and written
+     * back by every SET that changed a value (registry.c, T2). SET logs
+     * what it stored; GET logs nothing (the HAL reads it while flipping).
+     * THERM_GET/SET are reserved for T4: not supported yet. */
     case NV50_IOCTL_SETTINGS_GET:
         return reply(p, &v->settings, sizeof v->settings);
 
@@ -254,6 +255,7 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         os_info("settings: SET gen %u: scale %u, vsync %u, fps divider %u, fan mode %u at %u %%, output %x "
                 "(changed %x, clamped %x)", s->gen, s->scale, s->vsync, s->fps_div, s->fan_mode, s->fan_fixed,
                 s->output, changed, clamped);
+        if (changed) vxd_settings_save(v);
         if (!p->out_buf) return 0;      /* the stored copy back is optional */
         return reply(p, s, sizeof *s);
     }

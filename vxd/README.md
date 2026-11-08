@@ -32,10 +32,18 @@ V1 and V2 work on the GTS 250 (docs/hw/STATUS.md):
 Ioctls: GET_INFO, REG_PEEK (read-only), BO_ALLOC, BO_FREE, CHAN_CREATE,
 CHAN_DESTROY, SUBMIT, FENCE_WAIT (since then: the MODE_*, SCANOUT_*,
 PALETTE_SET and CURSOR_* calls of the display path; API 8, 2026-11-08:
-SETTINGS_GET/SET, the driver's settings kept in memory from the defaults
-of `core/settings.c` at load, every SET logged as `settings: SET gen N`;
-the registry is docs/drivertab-plan.md T2, THERM_GET/SET are reserved for
-T4 and answer ERROR_NOT_SUPPORTED). Gaps: no IRQ (`os_irq_hook`; fences
+SETTINGS_GET/SET, the driver's settings, every SET logged as `settings:
+SET gen N`; THERM_GET/SET are reserved for T4 and answer
+ERROR_NOT_SUPPORTED). Since docs/drivertab-plan.md T2 (`registry.c`) the
+settings live in `HKLM\Software\nvlegacy\nv50`, one DWORD per field
+named like it (`scale`, `vsync`, `fps_div`, `fan_mode`, `fan_fixed`,
+`output`; a decimal string is read too): read at load through VMM's
+`_RegOpenKey`/`_RegQueryValueEx` (the defaults of `core/settings.c` for
+what is absent, then clamped; one `settings: <name> <value> (registry |
+default | ...)` line each), written back with `_RegCreateKey`/
+`_RegSetValueEx`/`_RegFlushKey` by every SET that changed a value
+(`settings: gen N written to HKLM\...`). The VxD is the only writer; the
+tab and nvset go through SETTINGS_SET. Gaps: no IRQ (`os_irq_hook`; fences
 poll), no `os_int10`/MODE_*, no owner tracking (everything is owner 0;
 unload frees it all), non-contiguous pinned memory, not loadable at boot
 yet.

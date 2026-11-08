@@ -498,6 +498,43 @@ then the VM. *Parallel with M5:* the drv16 hunks are in `control.c`,
 `modes.c`'s `native_set`/`native_init` and `api.h`'s middle. Rebase
 T2 after M5 if both touch `native_set` (T2 should not).
 
+*Status 2026-11-08 (T2 written on Linux, not yet run in the VM), with
+the working session's simplifications:* no view-only path: a scale or
+output change sets the same mode again in full (`VIEW_ONLY` stays
+unused; the core refuses any `mode_set_in.flags`, as it did). **The VxD
+is the registry's one writer** (`vxd/registry.c`, a change from §2.6,
+which had the tab write it): it reads `HKLM\Software\nvlegacy\nv50` at
+load through VMM's `_RegOpenKey`/`_RegQueryValueEx` (DWORDs named like
+the struct fields, `scale` `vsync` `fps_div` `fan_mode` `fan_fixed`
+`output`; a decimal string is taken too; the defaults for what is
+absent, then `nv50_settings_clamp`; one COM1 line per value) and writes
+all six back with `_RegCreateKey`/`_RegSetValueEx`/`_RegFlushKey` after
+every SETTINGS_SET that changed one; the name/field map and the value
+parser are `core/settings.c` (`nv50_settings_reg_*`, tested). No INF
+defaults (absent = default). nv50.drv: `settings_get` (`init.c`) at
+DriverInit and before every native set takes scale and output from
+SETTINGS_GET (an output the card does not offer becomes auto); SYSTEM.INI
+`ScalingMode`/`Outputs` are overrides only when present.
+`NV50_ESC_SETTINGS` (0x4E3A, also in QUERYESCSUPPORT) carries no data:
+nv50.drv re-reads the settings and, when scale or output differ from the
+mode up, runs `SetDisplayMode` again for the same mode without the VBE
+fallback; on failure it stores the old pair in the VxD again
+(SETTINGS_SET, so the next boot does not take the failing one) and sets
+the mode with it: natively again (-1) when the core refused the new pair
+before touching the engine, else on the VBE path until a restart (-2;
+the core refuses native sets after an engine failure), repainted, with
+the self-test run; success answers 1 + `NV50_ESCS_*` bits (re-set,
+SYSTEM.INI overrides, VBE path). A VBE set that keeps GDI's globals (this
+fallback, and RestoreDesktopMode's) now asks 4F06 for the pitch GDI draws
+with, which after a native mode is the native table's. nvset sends the
+escape when scale or output changed. Nothing in `dd.c` (no settings in
+the NV50DD block, T0's deviation stands). THERM_GET/SET still answer ERROR_NOT_SUPPORTED (T4).
+To check in the VM: the six `settings:` lines at boot, `nvset scale 2`
+-> `written to HKLM` in serial.log and `settings: ... set again` /
+`live` in debugcon with the picture stretched, a reboot keeps it
+(`settings: scale 2 (registry)`), `ScalingMode=1` in SYSTEM.INI wins
+over it.
+
 **T3 — vsync and the fps limiter (VM; Linux optional).** `hal32/ddi/
 ddrawi9x.h`: `DDFLIP_NOVSYNC`, `DDFLIP_INTERVAL2/3/4`, `DDFLIP_INTERVAL_
 MASK`, `DDCAPS2_FLIPNOVSYNC`, `DDCAPS2_FLIPINTERVAL` (values from

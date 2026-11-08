@@ -163,10 +163,7 @@ static u32 vxd_init(u32 msg)
     int r;
     os_info("nv50core.vxd %u.%u: %s, api %u, sys VM %08x", NV50VXD_MAJOR, NV50VXD_MINOR,
             msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
-    nv50_settings_defaults(&vxd.settings);
-    os_info("settings: the defaults (scale %u, vsync %u, fps divider %u, fan mode %u at %u %%, output %x); "
-            "no registry yet", vxd.settings.scale, vxd.settings.vsync, vxd.settings.fps_div, vxd.settings.fan_mode,
-            vxd.settings.fan_fixed, vxd.settings.output);
+    vxd_settings_load(&vxd);            /* the registry, before any client can ask */
     r = nv50_core_open(&vxd.core);
     vxd.open = r == NV50_OK;
     if (!vxd.open) os_err("nv50_core_open failed (%d); staying loaded for GET_INFO", r);

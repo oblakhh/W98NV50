@@ -54,7 +54,8 @@ one to offer: DriverInit asks MODE_LIST after the VBE list (which stays
 the fallback) and, when the VxD's probe found the ROM and a TMDS output,
 offers its fixed table (640x480..1920x1200 at 8/16/32 bpp) to GDI as
 `modelist` (`modes.c`; the VBE list otherwise). SetDisplayMode then
-calls MODE_SET (`native_set`) with the SYSTEM.INI scaling mode and takes
+calls MODE_SET (`native_set`) with the scaling and outputs of the
+driver's settings and takes
 the pitch the VxD answers (a 256-byte multiple); if the VxD refuses or
 the set fails, it logs `NATIVE SET FAILED` and runs the VBE 4F02 path for
 the rest of the session. Before the VBIOS gets the display, `native_release`
@@ -62,10 +63,26 @@ parks the engine (MODE_RELEASE): in SwitchToBgnd for a full-screen DOS box
 and in PhysicalDisable before Disable's text mode; RestoreDesktopMode sets
 the mode again through MODE_SET, which initialises the engine anew.
 SYSTEM.INI `[display]`: `NativeDisplay=0` forces the VBE path (the
-safe-mode escape when the desktop stays dark), `ScalingMode=0..3` (none,
-centre, full, aspect; default 3), `DisplayRelease=1..3` (full, leave,
-fini; default 1, the policy the card has yet to settle). Every step logs
-to debugcon; the VxD's side to COM1.
+safe-mode escape when the desktop stays dark), `DisplayRelease=1..3`
+(full, leave, fini; default 2, leave). Every step logs to debugcon; the
+VxD's side to COM1.
+
+The settings (docs/drivertab-plan.md T2): scaling and outputs come from
+nv50core.vxd (`SETTINGS_GET`, `settings_get` in `init.c`, at DriverInit
+and before every native set; the VxD keeps them in
+`HKLM\Software\nvlegacy\nv50`, the tab and nvset change them). An
+output the card does not offer (GET_INFO `disp_outputs`) becomes auto
+rather than a refused set. SYSTEM.INI `ScalingMode=0..3` (none, centre,
+full, aspect) and `Outputs=0..3` (auto, TMDS, DAC, both) still work but
+only as overrides: when present they win over the settings, and the
+escape reports it. The private escape `NV50_ESC_SETTINGS` (0x4E3A, no
+data; `nv50drv.h`) makes nv50.drv read the settings again and, when the
+scaling or the outputs differ from the mode up, set the same mode again
+with them (`native_settings` in `modes.c`: the full set SetDisplayMode
+does after a DOS box, no view-only path); if that set fails the old
+values are stored in the VxD and set again, natively (-1) or, after an
+engine failure, on the VBE path until a restart (-2). debugcon:
+`settings: ...` lines.
 
 The hardware cursor (M8, `hwcur.c`): on the native path SetCursor hands
 USER's CURSORSHAPE to the VxD (CURSOR_SET), which shows it with the

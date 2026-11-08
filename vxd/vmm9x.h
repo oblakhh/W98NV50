@@ -35,6 +35,12 @@
 #define VMM__PageFree             0x0055
 #define VMM__MapPhysToLinear      0x006C
 #define VMM__SelectorMapFlat      0x006E
+#define VMM__RegOpenKey           0x0148
+#define VMM__RegCloseKey          0x0149
+#define VMM__RegCreateKey         0x014A
+#define VMM__RegQueryValueEx      0x0151
+#define VMM__RegSetValueEx        0x0152
+#define VMM__RegFlushKey          0x0155
 
 /* _HeapAllocate flags */
 #define HEAPZEROINIT       0x00000001u
@@ -180,6 +186,20 @@ u32 __cdecl vmm_page_free(u32 handle, u32 flags);
 u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags);
 /* linear base of a selector in that VM's GDT/LDT, 0xFFFFFFFF on failure */
 u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 flags);
+
+/* The registry for VxDs (VMM 0148h-0155h, RBIL table 01265): the Win32
+ * registry calls of the same names, with the same arguments and results
+ * (ERROR_SUCCESS 0 or a Win32 error code); keys are u32 handles, the
+ * predefined roots as in Win32. Task time only (an ioctl, a control
+ * message), never from a time-out or an interrupt. vxd/registry.c. */
+#define VMM_HKEY_LOCAL_MACHINE   0x80000002u
+#define VMM_REG_DWORD            4u
+u32 __cdecl vmm_reg_open_key(u32 key, const char *sub, u32 *out);
+u32 __cdecl vmm_reg_create_key(u32 key, const char *sub, u32 *out);
+u32 __cdecl vmm_reg_close_key(u32 key);
+u32 __cdecl vmm_reg_query_value_ex(u32 key, const char *name, u32 *reserved, u32 *type, void *data, u32 *size);
+u32 __cdecl vmm_reg_set_value_ex(u32 key, const char *name, u32 reserved, u32 type, const void *data, u32 size);
+u32 __cdecl vmm_reg_flush_key(u32 key);
 
 /* ------------------------------------------------------------ VPICD
  * Register-interface services of VxD 0003h (RBIL table 01266): 0001h

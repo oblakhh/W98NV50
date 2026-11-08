@@ -286,14 +286,20 @@ static void ClearVisibleScreen( void )
 }
 
 /* Set the currently configured mode (wXRes/wYRes) in hardware.
- * If bFullSet is non-zero, then also reinitialize globals.
- * When re-establishing a previously set mode (e.g. coming
- * back from fullscreen), bFullSet will be zero.
+ * With SDM_FULL also reinitialize globals; when re-establishing a
+ * previously set mode (e.g. coming back from fullscreen, or a settings
+ * change), it is not given.
  * NB: BPP won't change at runtime.
+ * nvlegacy: a native set takes the driver's settings first (settings_get:
+ * scaling, outputs) unless SDM_KEEP; SDM_NOFALLBACK returns 0 when the
+ * native set fails instead of going on with the VBE path.
  */
-static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
+#define SDM_FULL        1
+#define SDM_KEEP        2
+#define SDM_NOFALLBACK  4
+static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
 {
-    dbg_printf( "SetDisplayMode: wXRes=%u wYRes=%u\n", wXRes, wYRes );
+    dbg_printf( "SetDisplayMode: wXRes=%u wYRes=%u flags %x\n", wXRes, wYRes, flags );
 
     /* Inform the VDD that the mode is about to change. */
     CallVDD( VDD_PRE_MODE_CHANGE );
@@ -305,9 +311,15 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
 
     if( native_active ) {
         const struct vbe_mode *m = vbe_find( modelist, wXRes, wYRes, wBpp );
+        if( !(flags & SDM_KEEP) )
+            settings_get();             /* scaling and outputs (T2) */
         if( m && native_set( m ) ) {
             log_bar_regs( "after MODE_SET" );
             goto mode_is_set;
+        }
+        if( m && (flags & SDM_NOFALLBACK) ) {
+            dbg_printf( "SetDisplayMode: native set failed for %ux%ux%u; no fallback asked\n", wXRes, wYRes, wBpp );
+            return( 0 );
         }
         /* The VxD refused or failed (and released the engine for us, with
          * the state it found handed back): the VBE path from now on,
@@ -354,6 +366,19 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int bFullSet )
             if( got >= cur_pitch && got % 64 == 0 )
                 cur_pitch = got;
         }
+        /* A set that keeps GDI's globals (a DOS box's return, a settings
+         * change) must keep the pitch GDI draws with: after a native
+         * mode it is the native table's (a 256-byte multiple, 3328 for
+         * 800x600x32 where the VBIOS gives 3200), so ask VBE for it. */
+        if( !(flags & SDM_FULL) && wScreenPitchBytes && cur_pitch != wScreenPitchBytes ) {
+            WORD bytespp = (m->bpp + 7) / 8;
+            WORD got = vbe_set_scanline( wScreenPitchBytes / bytespp );
+            dbg_printf( "SetDisplayMode: GDI draws with pitch %u, VBE gave %u: 4F06 for %u pixels -> %u bytes%s\n",
+                        wScreenPitchBytes, cur_pitch, wScreenPitchBytes / bytespp, got,
+                        got == wScreenPitchBytes ? "" : " (MISMATCH: the desktop is skewed until the next mode change)" );
+            if( got == wScreenPitchBytes )
+                cur_pitch = got;
+        }
     }
     log_bar_regs( "after VBE" );
 
@@ -364,7 +389,7 @@ mode_is_set:
     fb_rebase( native_active ? native_fb_offset : 0 );
     dd_fb_changed();
     hwcur_mode_set();                   /* the cursor page (native) and the kept shape back on (M8) */
-    if( bFullSet ) {
+    if( flags & SDM_FULL ) {
         wScreenX = cur_mode->width;
         wScreenY = cur_mode->height;
         wScreenPitchBytes = cur_pitch;
@@ -431,7 +456,7 @@ int PhysicalEnable( void )
         return( 0 );
     }
 
-    if( !SetDisplayMode( wScrX, wScrY, 1 ) ) {
+    if( !SetDisplayMode( wScrX, wScrY, SDM_FULL ) ) {
         /* This is not good. */
         dbg_printf( "PhysicalEnable: SetDisplayMode failed! wScrX=%u wScrY=%u wBpp=%u\n", wScrX, wScrY, wBpp );
         return( 0 );
@@ -534,3 +559,69 @@ void __far RestoreDesktopMode( void )
     ClearVisibleScreen();
 }
 
+
+/* NV50_ESC_SETTINGS (nv50drv.h, control.c): the tab changed the settings.
+ * Read them again; when the scaling or the outputs the native mode up was
+ * set with differ, set the same mode again with the new ones (the full set
+ * SetDisplayMode does after a DOS box, the VDD told as at Enable). If that
+ * set fails, the old values go back, into the VxD too, and the mode is set
+ * with them: natively again when the core refused the new pair before
+ * touching the engine, else through the VBE path (the core refuses a
+ * native set after an engine failure until Windows restarts), repainted.
+ * Not while the display is not ours (a full-screen DOS box, Disable): the
+ * next set takes the new values anyway. In _TEXT like the rest of
+ * Control. */
+LONG native_settings( void )
+{
+    WORD old_scale = wScalingMode, old_outputs = wOutputs;
+    DWORD raw_scale = nvsettings.scale, raw_output = nvsettings.output, e;
+    LONG bits = 0;
+    if( !settings_get() ) return -1;
+    if( wIniScale != NV50_INI_ABSENT ) bits |= NV50_ESCS_INI_SCALE;
+    if( wIniOutputs != NV50_INI_ABSENT ) bits |= NV50_ESCS_INI_OUT;
+    if( !native_active ) {
+        dbg_printf( "settings: the VBE path: scale %u outputs %u do not apply\n", wScalingMode, wOutputs );
+        return 1 + (bits | NV50_ESCS_NOTNATIVE);
+    }
+    if( wScalingMode == old_scale && wOutputs == old_outputs ) {
+        dbg_printf( "settings: scale %u outputs %u as set: nothing to do for the display\n", wScalingMode, wOutputs );
+        return 1 + bits;
+    }
+    if( !wEnabled || !cur_mode ) {
+        dbg_printf( "settings: scale %u outputs %u for the next mode set (the display is not ours now)\n", wScalingMode,
+                    wOutputs );
+        return 1 + bits;
+    }
+    dbg_printf( "settings: scale %u -> %u, outputs %u -> %u: %ux%ux%u set again\n", old_scale, wScalingMode, old_outputs,
+                wOutputs, wScreenX, wScreenY, wBpp );
+    if( SetDisplayMode( wScreenX, wScreenY, SDM_KEEP | SDM_NOFALLBACK ) ) {
+        CallVDD( VDD_POST_MODE_CHANGE );
+        CallVDD( VDD_SAVE_DRIVER_STATE );
+        dbg_printf( "settings: live: scale %u outputs %u\n", wScalingMode, wOutputs );
+        return 1 + (bits | NV50_ESCS_RESET);
+    }
+    CallVDD( VDD_POST_MODE_CHANGE );    /* the failed attempt's PRE */
+    /* the old pair back, in the VxD too: the failing one must not be what
+     * the next mode set or the next boot takes */
+    nvsettings.scale = raw_scale;
+    nvsettings.output = raw_output;
+    e = nvvxd_call( NV50_IOCTL_SETTINGS_SET, &nvsettings, &nvsettings );
+    dbg_printf( "settings: the set with scale %u outputs %u FAILED: back to scale %u outputs %u (stored: SETTINGS_SET %lu, "
+                "gen %lu)\n", wScalingMode, wOutputs, old_scale, old_outputs, e, nvsettings.gen );
+    wScalingMode = old_scale;
+    wOutputs = old_outputs;
+    if( !SetDisplayMode( wScreenX, wScreenY, SDM_KEEP ) )
+        dbg_printf( "settings: SET FAILED again: the desktop may be dark\n" );
+    CallVDD( VDD_POST_MODE_CHANGE );
+    CallVDD( VDD_SAVE_DRIVER_STATE );
+    if( native_active ) return -1;
+    /* the VBE fallback: another scanout base (VRAM 0) whose contents are
+     * stale, its own DAC, the GPU's 2D on another surface; the pointer
+     * comes back with USER's next SetCursor (the DIB engine has none) */
+    dbg_printf( "settings: the desktop is on the VBE path until Windows restarts\n" );
+    if( wBpp == 8 && lpColorTable )
+        SetRAMDAC_far( 0, 256, lpColorTable );
+    accel_selftest();
+    RepaintScreen();
+    return -2;
+}

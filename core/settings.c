@@ -1,7 +1,8 @@
 /*
  * settings.c - the driver's user settings: defaults, clamps, the store
- * SETTINGS_SET does, and the flip rules nv50hal.dll applies
- * (docs/drivertab-plan.md T0 and T3; settings.h says who uses what).
+ * SETTINGS_SET does, their registry form (T2), and the flip rules
+ * nv50hal.dll applies (docs/drivertab-plan.md T0, T2 and T3; settings.h
+ * says who uses what).
  */
 #include "settings.h"
 
@@ -60,6 +61,55 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
         if (cur->gen == 0) cur->gen = 1;
     }
     return m;
+}
+
+/* in the order the VxD logs them */
+static const char *const reg_names[NV50_SETTINGS_NREG] = {
+    "scale", "vsync", "fps_div", "fan_mode", "fan_fixed", "output"
+};
+static const u32 reg_bits[NV50_SETTINGS_NREG] = {
+    NV50_SETTING_SCALE, NV50_SETTING_VSYNC, NV50_SETTING_FPS_DIV, NV50_SETTING_FAN_MODE, NV50_SETTING_FAN_FIXED,
+    NV50_SETTING_OUTPUT
+};
+
+const char *nv50_settings_reg_name(u32 i, u32 *bit)
+{
+    if (i >= NV50_SETTINGS_NREG) return NULL;
+    if (bit) *bit = reg_bits[i];
+    return reg_names[i];
+}
+
+u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i)
+{
+    switch (i) {
+    case 0: return &s->scale;
+    case 1: return &s->vsync;
+    case 2: return &s->fps_div;
+    case 3: return &s->fan_mode;
+    case 4: return &s->fan_fixed;
+    case 5: return &s->output;
+    default: return NULL;
+    }
+}
+
+int nv50_settings_reg_parse(u32 type, const u8 *data, u32 len, u32 *v)
+{
+    u32 n = 0, i = 0, digits = 0;
+    if (type == NV50_REG_DWORD || type == NV50_REG_BINARY) {
+        if (len != 4) return 0;
+        *v = (u32)data[0] | (u32)data[1] << 8 | (u32)data[2] << 16 | (u32)data[3] << 24;
+        return 1;
+    }
+    if (type != NV50_REG_SZ) return 0;
+    while (i < len && (data[i] == ' ' || data[i] == '\t')) i++;
+    for (; i < len && data[i] >= '0' && data[i] <= '9'; i++, digits++) {
+        u32 d = (u32)(data[i] - '0');
+        if (n > (0xffffffffu - d) / 10u) return 0;
+        n = n * 10u + d;
+    }
+    if (!digits) return 0;
+    *v = n;
+    return 1;
 }
 
 void nv50_flip_rule(const struct nv50_settings *s, u32 app_novsync, u32 app_interval, struct nv50_flip_rule *r)

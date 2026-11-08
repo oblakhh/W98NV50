@@ -15,20 +15,30 @@
  *   NVSET reset                every setting back to its default
  *
  * Several pairs go in one call (NVSET vsync off fps 2): one SETTINGS_SET.
- * The VxD clamps (core/settings.c) and answers what it stored, which is
- * what is printed. Today only vsync and fps are applied (nv50hal.dll, at
- * the next flip chain or within 250 ms while flipping); scale (T2), fan
- * (T4) and output (T6) are stored for the steps that apply them, and
- * nothing survives a reboot until T2 (the registry).
+ * The VxD clamps (core/settings.c), keeps what it stored in the registry
+ * (HKLM\Software\nvlegacy\nv50, T2) and answers it, which is what is
+ * printed. vsync and fps apply at the next flip chain or within 250 ms
+ * while flipping (nv50hal.dll); scale and output at once: when one of them
+ * changed, nvset sends nv50.drv the escape NV50_ESC_SETTINGS on the
+ * display, which sets the mode again with them (T2); the fan (T4) is
+ * stored for the step that applies it.
  *
  * Output: the console and port 0xE9 ("nvset: ..." in debugcon.log).
  * Exit code 0 when the settings were read (and stored), 1 when the VxD
- * refused, 2 for a usage error. CRT-free like iniset and nvinfo: kernel32
- * and user32 only (core/settings.c for the defaults).
+ * refused or nv50.drv could not apply them, 2 for a usage error. CRT-free
+ * like iniset and nvinfo: kernel32, user32 and gdi32 only (core/settings.c
+ * for the defaults).
  */
 #include <windows.h>
 #include "nv50core/api.h"
 #include "settings.h"
+
+/* drv16/nv50drv.h: nv50.drv's private escape for the settings */
+#define NV50_ESC_SETTINGS   0x4E3A
+#define NV50_ESCS_RESET     0x01
+#define NV50_ESCS_INI_SCALE 0x02
+#define NV50_ESCS_INI_OUT   0x04
+#define NV50_ESCS_NOTNATIVE 0x08
 
 /* no C runtime: GCC may emit these for struct copies and zeroing loops
  * (core/settings.c) */
@@ -224,8 +234,34 @@ void __stdcall start(void)
         say("the VxD clamped what was asked (fps 1/%lu, fan fixed %lu %%) to the range it takes", (DWORD)want.fps_div,
             (DWORD)want.fan_fixed);
     if (got.gen == cur.gen) say("nothing changed");
-    if (got.scale != cur.scale || got.fan_mode != cur.fan_mode || got.fan_fixed != cur.fan_fixed || got.output != cur.output)
-        say("stored; scale, fan and output are not applied yet (docs/drivertab-plan.md T2, T4, T6)");
+    if (got.fan_mode != cur.fan_mode || got.fan_fixed != cur.fan_fixed)
+        say("stored; the fan mode is not applied yet (docs/drivertab-plan.md T4)");
+    if (got.scale != cur.scale || got.output != cur.output) {
+        /* nv50.drv takes scale and output from the VxD; the escape makes it
+         * look now (a mode set again when they differ from the mode up) */
+        HDC dc = GetDC(NULL);
+        DWORD q = NV50_ESC_SETTINGS;        /* QUERYESCSUPPORT: a 32-bit int from Win32 (GDI passes it on) */
+        int r = dc ? ExtEscape(dc, QUERYESCSUPPORT, sizeof q, (LPCSTR)&q, 0, NULL) : 0;
+        if (r <= 0) {
+            say("nv50.drv does not take NV50_ESC_SETTINGS (QUERYESCSUPPORT %d): scale and output apply at the next "
+                "mode set", r);
+        } else {
+            r = ExtEscape(dc, NV50_ESC_SETTINGS, 0, NULL, 0, NULL);
+            if (r <= 0) {
+                say("nv50.drv: NV50_ESC_SETTINGS %d: the display could not take them; nv50.drv stored the previous "
+                    "scale and output again%s (debugcon.log has why)", r,
+                    r == -2 ? " and the desktop is on the VBE path until Windows restarts" : "");
+                rc = 1;
+            } else {
+                r -= 1;
+                say("nv50.drv: %s%s%s", (r & NV50_ESCS_RESET) ? "the mode was set again with them" :
+                    (r & NV50_ESCS_NOTNATIVE) ? "the VBE path: scale and output do not apply" : "nothing to set again",
+                    (r & NV50_ESCS_INI_SCALE) ? "; SYSTEM.INI [display] ScalingMode overrides the scale" : "",
+                    (r & NV50_ESCS_INI_OUT) ? "; SYSTEM.INI [display] Outputs overrides the output" : "");
+            }
+        }
+        if (dc) ReleaseDC(NULL, dc);
+    }
     CloseHandle(h);
-    ExitProcess(0);
+    ExitProcess(rc);
 }

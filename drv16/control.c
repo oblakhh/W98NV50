@@ -61,6 +61,7 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         case NV50_ESC_LOG:
         case NV50_ESC_TRAP:
         case NV50_ESC_DISPSTART:
+        case NV50_ESC_SETTINGS:
           rc = 1;
           break;
         default:
@@ -107,6 +108,9 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         }
         rc = 1 + (LONG)ax;
       }
+      break;
+    case NV50_ESC_SETTINGS: /* nvlegacy: the driver tab applied settings (nv50drv.h) */
+      rc = native_settings();
       break;
     case NV50_ESC_LOG:      /* nvlegacy: statistics to the debug log */
       accel_log();

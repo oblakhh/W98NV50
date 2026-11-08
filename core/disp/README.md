@@ -193,8 +193,10 @@ the ISR records outside a mode set (a flip's UPDATE, a lost interrupt's
 recovery) is run and the ISR's error records are reported; a release
 that finishes the engine stops it. nv50.drv's side: `drv16/modes.c`
 (`native_init`, `native_set`, `native_release`; SYSTEM.INI `[display]`
-`NativeDisplay`, `ScalingMode`, `DisplayRelease`, `Outputs` (M5: 0 auto,
-1 TMDS, 2 DAC, 3 clone, passed to MODE_SET as is)).
+`NativeDisplay`, `DisplayRelease`; scaling and outputs (M5: 0 auto, 1
+TMDS, 2 DAC, 3 clone) from the driver's settings since
+docs/drivertab-plan.md T2, with SYSTEM.INI `ScalingMode`/`Outputs` as
+overrides when present).
 
 Tests: `core/tests/test_cursor.c` (`make test`): the conversion (mono and
 colour shapes, the 64x64 layout, every verdict), the cursor channel's

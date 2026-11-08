@@ -47,6 +47,44 @@ __declspec(naked) u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 fl
     VMM_JMP(VMM__SelectorMapFlat)
 }
 
+__declspec(naked) u32 __cdecl vmm_reg_open_key(u32 key, const char *sub, u32 *out)
+{
+    (void)key; (void)sub; (void)out;
+    VMM_JMP(VMM__RegOpenKey)
+}
+
+__declspec(naked) u32 __cdecl vmm_reg_create_key(u32 key, const char *sub, u32 *out)
+{
+    (void)key; (void)sub; (void)out;
+    VMM_JMP(VMM__RegCreateKey)
+}
+
+__declspec(naked) u32 __cdecl vmm_reg_close_key(u32 key)
+{
+    (void)key;
+    VMM_JMP(VMM__RegCloseKey)
+}
+
+__declspec(naked) u32 __cdecl vmm_reg_query_value_ex(u32 key, const char *name, u32 *reserved, u32 *type, void *data,
+                                                     u32 *size)
+{
+    (void)key; (void)name; (void)reserved; (void)type; (void)data; (void)size;
+    VMM_JMP(VMM__RegQueryValueEx)
+}
+
+__declspec(naked) u32 __cdecl vmm_reg_set_value_ex(u32 key, const char *name, u32 reserved, u32 type, const void *data,
+                                                   u32 size)
+{
+    (void)key; (void)name; (void)reserved; (void)type; (void)data; (void)size;
+    VMM_JMP(VMM__RegSetValueEx)
+}
+
+__declspec(naked) u32 __cdecl vmm_reg_flush_key(u32 key)
+{
+    (void)key;
+    VMM_JMP(VMM__RegFlushKey)
+}
+
 /* MTRR.VXD (vmm9x.h): Get_Version in its register form, carry = absent. */
 __declspec(naked) u32 __cdecl mtrr_get_version(void)
 {
