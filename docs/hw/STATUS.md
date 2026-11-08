@@ -1332,6 +1332,19 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **SSE2 HAL, measured** (VM `-cpu pentium3,+sse2`, API 9):
+  xmmtest ok (XMM and MXCSR survive task switches). 3DMark2001 SE with
+  vsync at "application" scores 6589 (x87) because every game test runs
+  at the 60 Hz refresh: useless for driver comparisons. With `nvset vsync
+  off` (frame limit 1/1): **x87 17697, SSE2 17914 (+1.2 %)**; per test
+  0-1.5 %, most in the CPU-bound low-detail games (Dragothic low 262.7 ->
+  266.0, Lobby low 267.8 -> 271.0 fps); fill rate, polygon throughput and
+  the shader tests unchanged (GPU-bound). d3d8test 0, d3dtest 0, ddtest 0
+  with the SSE2 HAL; with `-cpu pentium3` the HAL refuses to load
+  ("this CPU has no SSE2"), Windows and the native desktop run, DirectDraw
+  unaccelerated (ddtest 73 failures, expected). Note for test runs: the
+  Run dialog completes a typed command from its history; send Delete
+  before Enter.
 - 2026-11-08, **display policy: the owner's check of port 2** (EIZO
   EV2436W, an LCD on VGA): `native-set --primary 2 --src 1024x768
   --refresh 60`: colour bars, the monitor reports 1024x768 at 60 Hz. (A

@@ -583,3 +583,20 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
 7. ~~Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x?~~
    Written up as `issues/vmdisp9x-ow2-segname-text-fixup.md` for the owner
    to file (CLAUDE.md conventions); nothing in our tree depends on it.
+
+## SSE2 (2026-11-09)
+
+The 32-bit HAL (nv50hal.dll) is built with `-march=pentium4 -msse2
+-mfpmath=sse -mtune=generic`: every CPU on a PCIe board (Pentium 4/D,
+Celeron D, Pentium M, Athlon 64, Sempron 754/939/AM2) has SSE2; SSE3 is
+not assumed (Northwood, early Athlon 64 lack it). Only ring-3 code may use
+XMM: Win98 SE saves the XMM registers and MXCSR per thread
+(`tools/win98/xmmtest`: 4 threads x 4000 switches, no change, VM with
+`-cpu pentium3,+sse2`). The VxD (ring 0, no save of the XMM state) and the
+16-bit nv50.drv stay x87/integer; core/ and shader/ stay portable C (rule
+2), so SIMD intrinsics belong only in HAL-specific files. `DllMain` and its
+CPUID check are built `target("no-sse,fpmath=387")`: on a CPU without
+SSE2 the DLL refuses to load with "this CPU has no SSE2" on port 0xE9 and
+DirectDraw runs unaccelerated (checked with `-cpu pentium3`). The HAL now
+inherits the application's MXCSR instead of its x87 control word; nothing
+in it depends on the rounding mode.

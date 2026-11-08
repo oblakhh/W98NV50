@@ -261,9 +261,28 @@ DWORD WINAPI DriverInit(DWORD context)
 
 static LONG attached;                   /* processes that have the DLL loaded (shared data) */
 
-BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
+/* The HAL is built for SSE2 (Pentium 4 / Athlon 64 and later, every CPU
+ * on a PCIe board; docs/toolchain.md "SSE2"). On an older CPU the DLL
+ * refuses to load (DirectDraw then runs without our HAL) instead of
+ * faulting on the first SSE2 instruction. These two functions are built
+ * without SSE so the check itself runs everywhere. */
+__attribute__((target("no-sse,fpmath=387"))) static BOOL cpu_has_sse2(void)
+{
+    DWORD a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1));
+    (void)a; (void)b; (void)c;
+    return (d & (1u << 26)) != 0;
+}
+
+__attribute__((target("no-sse,fpmath=387"))) BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
     (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH && !cpu_has_sse2()) {
+        static const char msg[] = "nv50hal: this CPU has no SSE2: nv50hal.dll needs a Pentium 4 / Athlon 64 or later; not loaded\r\n";
+        const char *m;
+        for (m = msg; *m; m++) __asm__ volatile("outb %b0, $0xe9" : : "a"(*m));
+        return FALSE;
+    }
     if (reason == DLL_PROCESS_ATTACH) {
         hal_instance = inst;
         DisableThreadLibraryCalls(inst);

@@ -11,7 +11,7 @@
 CC      = i686-w64-mingw32-gcc
 ROOT    = ..
 OUT    ?= $(ROOT)/build/win98/hal32
-CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables \
+CFLAGS  = -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -fno-asynchronous-unwind-tables \
           -Wall -Wextra -std=gnu99 -fno-strict-aliasing \
           -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I$(ROOT)/shader/include -I$(ROOT)/shader -Iddi -I. \
           -D__USE_MINGW_ANSI_STDIO=0
