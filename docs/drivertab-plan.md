@@ -569,6 +569,32 @@ change, a DOS-box round trip and a reboot. *Needs:* card (Linux), the
 VM. *Parallel with M5:* core/disp (`native.c` LUT paths) is shared
 ground with M5 only if M5 touches the LUT; coordinate.
 
+**T9 — Anisotropic filtering (owner's request, 2026-11-08).** The TSC
+already takes `D3DTSS_MAXANISOTROPY` (`hal32/d3d/texture.c` aniso); the
+caps say `dwMaxAnisotropy` 1 because nothing tests it (rule 1). Add a
+d3d8test/d3dtest check (a tilted textured plane, 1x vs 2/4/8/16x
+compared against a reference pattern), then advertise up to 16x with
+`D3DPRASTERCAPS_ANISOTROPY`; the tab's D3D group gets "application /
+force 2x..16x" (the HAL raises the sampler's level when forced).
+*Done when:* the check passes at every level and a game's distant
+textures sharpen with the forced setting.
+
+**T10 — FSAA / multisampling (owner's request, 2026-11-08).** DESIGN.md
+deferred it ("Multisampling"); the G92 does 2x/4x(/8x) with block-linear
+multisampled surfaces and a resolve (Mesa nv50: `nv50_miptree` ms
+layouts, `nv50_blit` resolve, `MULTISAMPLE_*` methods). Two halves:
+(a) DX8 multisample types: render targets and depth with
+`D3DMULTISAMPLE_2/4_SAMPLES` from CreateSurface, resolve on Present/Blt
+to the primary, caps `MultiSampleTypes` only after a conformance check
+(edge pixels of a rotated triangle against the expected coverage
+averages, and the resolve); (b) forced FSAA from the tab for DX6/7/8
+games that don't ask: the flip chain's back buffers (and Z) allocated
+multisampled, resolved on Flip (the flip path in `hal32/flip.c` gains a
+resolve blit before SCANOUT_BASE), with the VRAM cost shown in the tab.
+Needs the card on Linux first (a resolve test in shader/tests/gpu or
+nv50tool), then the VM. Larger than T0-T8 together; after T5 so the
+tab can switch it.
+
 **T8 — Docs and close-out.** `docs/DESIGN.md` note for the owner's
 living doc (the tab exists; settings key), `drv16/README.md`,
 `hal32/README.md` (vsync/limiter/latest-wins, the single pending flip),

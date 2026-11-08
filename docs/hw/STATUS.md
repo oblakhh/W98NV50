@@ -1267,6 +1267,11 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - Windows 98 with SYSTEM.INI [display] Outputs=3 (set with the new
     tools/win98/iniset): `ioctl: MODE_SET ... outputs 3`, the desktop
     1024x768 pillarboxed on both screens with the hardware cursor (owner).
+    Dink Smallwood 640x480x8 in clone: the palette colours right on the
+    monitor too (owner). Outputs=2: the monitor alone at its 1920x1200,
+    the desktop 1600x1200 centred (owner), the capture card dark. Key
+    removed again afterwards (default AUTO = TMDS while the capture card
+    gives an EDID).
 - 2026-11-08, **hardware cursor in the VM** (M8, API 6): boot logs
   `disp: cursor channel up: 0x610270 = 00010005 (was 00000004)`, every
   USER shape (arrow, I-beam, hourglass) `-> hardware (xor, 64 x 64)`, 0

@@ -74,7 +74,7 @@ stabilisation and compatibility, then OpenGL (section 6).
   (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene,
   reported as a known gap (STATUS.md D2, `hal32/README.md`).
 - **Vertex blending**: `wMaxVertexBlendMatrices` is 0.
-- **Not advertised**: anisotropic filtering (`dwMaxAnisotropy` 1), range
+- **Not advertised**: anisotropic filtering (`dwMaxAnisotropy` 1; plan: docs/drivertab-plan.md T9, FSAA T10), range
   fog, edge antialiasing (3DMark2000's caps list shows all three "No");
   D3DRENDERSTATE_ANTIALIAS is ignored (EnvCube asks for SORTINDEPENDENT on
   its cube faces).

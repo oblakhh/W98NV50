@@ -189,9 +189,9 @@ pattern is on the monitor alone, then on monitor and capture card
 together.
 
 *Status 2026-11-08: done on the card and in the VM; the owner saw the
-pictures* (nv50tool steps 2-5 and step 6 with `Outputs=3`, STATUS.md
-"M5 on the owner's monitor"; `Outputs=2` and the 8 bpp LUT on the DAC
-not yet watched) (branch
+pictures* (nv50tool steps 2-5, step 6 with `Outputs=3` and
+`Outputs=2`, Dink at 8 bpp in clone; STATUS.md "M5 on the owner's
+monitor") (branch
 commits `disp: M5:`; STATUS.md entry "modesetting M5"). What is in:
 
 - `nv50_disp_set_mode` takes a mask of DCB outputs: TMDS entries get
