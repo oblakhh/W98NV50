@@ -170,6 +170,7 @@ static void nv50_core_fini_locked(struct nv50_core *c)
     struct nv50_bo *b, *n;
 
     if (!c->vram_ready) return;
+    if (c->disp) nv50_disp_fini(c);     /* before its instance memory and BOs go */
     for (i = 1; i < NV50_MAX_CHANNELS; i++)
         if (c->chans[i].active) nv50_chan_destroy(c, i);
     for (b = c->bos; b; b = n) {

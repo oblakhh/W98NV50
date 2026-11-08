@@ -482,6 +482,7 @@ static void bus_intr(struct nv50_core *c)
 #define G84_MC_INTR_FIFO    0x00000100u
 #define G84_MC_INTR_PNVIO   0x00200000u   /* GPIO and I2C share it */
 #define G84_MC_INTR_BUS     0x10000000u
+#define G84_MC_INTR_DISP    0x04000000u   /* NV_PMC_INTR_HOST_PDISPLAY; handled once disp/disp.c owns the engine */
 
 /* the other g84_mc_intrs sources, for the log */
 static const struct nv50_bitfield g84_mc_unhandled[] = {
@@ -510,6 +511,7 @@ static void nv50_intr_locked(struct nv50_core *c)
     if (stat & G84_MC_INTR_FIFO)  { nv50_fifo_intr(c); handled |= G84_MC_INTR_FIFO; }
     if (stat & G84_MC_INTR_PNVIO) { pnvio_intr(c);     handled |= G84_MC_INTR_PNVIO; }
     if (stat & G84_MC_INTR_BUS)   { bus_intr(c);       handled |= G84_MC_INTR_BUS; }
+    if ((stat & G84_MC_INTR_DISP) && c->disp) { nv50_disp_intr(c); handled |= G84_MC_INTR_DISP; }
 
     if (stat & ~handled) {
         /* A unit we have no handler (and no nouveau-sourced mask) for: the

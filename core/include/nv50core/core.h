@@ -176,6 +176,8 @@ struct nv50_chan {
 
 /* ---------------------------------------------------------------- the core */
 
+struct nv50_disp;               /* disp/disp.h */
+
 /* therm.c: the VBIOS image, read a byte at a time (PROM on the card, a
  * buffer in the tests) */
 struct nv50_rom {
@@ -239,6 +241,9 @@ struct nv50_core {
     struct nv50_bo *bos;
     u32 next_handle;
     struct nv50_chan chans[NV50_MAX_CHANNELS];
+
+    /* disp/disp.c: the native display engine, NULL until nv50_disp_init */
+    struct nv50_disp *disp;
 
     nv_bool debug;
     nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
@@ -350,6 +355,10 @@ void nv50_dump_hang_state(struct nv50_core *c, u32 chan);
 
 /* owner.c */
 void nv50_owner_release_all(struct nv50_core *c, u32 owner);
+
+/* disp/disp.c (the rest of the display API is disp/disp.h) */
+void nv50_disp_intr(struct nv50_core *c);           /* PMC source 0x04000000, when c->disp exists */
+void nv50_disp_fini(struct nv50_core *c);
 
 /* mode_vbe.c */
 int  nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);

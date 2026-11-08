@@ -18,6 +18,13 @@
  *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
  *                               nouveau does at device init, only when CR00/CR1A say the card
  *                               was never POSTed (--force: run them anyway; docs/modeset-plan.md M0)
+ *   nv50tool disp-probe [--save f]  DCB outputs, connectors, EDID over our I2C (M2)
+ *   nv50tool disp-state         read-only: PDISPLAY status and the core method mirror
+ *   nv50tool disp-init [--dump f] [--hold s]  bring up the EVO core channel: notifier UPDATE,
+ *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
+ *   nv50tool disp-set [--out N] [--mode 1920x1080] [--hold s] [--dump f]  native mode on the
+ *                               first TMDS output (or DCB entry N) scanning out a test pattern
+ *                               from a VRAM BO; --hold keeps the process (and its polling) up (M4)
  *
  * The phase-1 commands are ports of nouveau's bring-up, from source and
  * unverified on hardware; run them per docs/hw/bringup.md, not blind.
@@ -34,6 +41,7 @@
 #include "hw/nv50_regs_extra.h"
 #include "bios/bios.h"
 #include "disp/i2c.h"
+#include "disp/disp.h"
 #include "bringup.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,7 +83,7 @@ static int cmd_poke(int argc, char **argv)
 
 struct range { const char *name; u32 start, len; };
 
-static int cmd_dump(int argc, char **argv)
+static int dump_to(const char *file)
 {
     static const struct range ranges[] = {
         { "PMC",     0x000000, 0x001000 },
@@ -88,9 +96,8 @@ static int cmd_dump(int argc, char **argv)
     };
     FILE *f;
     u32 r, i;
-    if (argc < 1) return 2;
-    f = fopen(argv[0], "w");
-    if (!f) { perror(argv[0]); return 1; }
+    f = fopen(file, "w");
+    if (!f) { perror(file); return 1; }
     fprintf(f, "# nv50tool dump, boot0 %08x\n", core.boot0);
     for (r = 0; r < NV_ARRAY_SIZE(ranges); r++) {
         fprintf(f, "# %s\n", ranges[r].name);
@@ -99,6 +106,12 @@ static int cmd_dump(int argc, char **argv)
     }
     fclose(f);
     return 0;
+}
+
+static int cmd_dump(int argc, char **argv)
+{
+    if (argc < 1) return 2;
+    return dump_to(argv[0]);
 }
 
 static int cmd_rom(int argc, char **argv)
@@ -349,19 +362,168 @@ static int cmd_disp_probe(struct nv50_core *c, const char *save)
     return 0;
 }
 
+/* ------------------------------------------------- disp-init / disp-set / disp-state (M3, M4) */
+
+static struct nv50_bios disp_bios;
+
+/* What the display engine needs from the core, and no more: the gate, the
+ * interrupt line, the VRAM heap and instance memory (through the PRAMIN
+ * window; no MMU, no BAR VMs, nothing of PFIFO/PGRAPH is touched). The
+ * ROM from PROM for the IED scripts and the VPLL limits. */
+static int disp_bringup(struct nv50_core *c)
+{
+    int r;
+    if ((r = nv50_core_check(c)) != NV50_OK) { fprintf(stderr, "disp: card check failed (%d)\n", r); return 1; }
+    if ((r = nv50_intr_init(c)) != NV50_OK) { fprintf(stderr, "disp: intr init failed (%d)\n", r); return 1; }
+    if ((r = nv50_vram_init(c)) != NV50_OK) { fprintf(stderr, "disp: vram init failed (%d)\n", r); return 1; }
+    if ((r = nv50_instmem_init(c)) != NV50_OK) { fprintf(stderr, "disp: instmem init failed (%d)\n", r); return 1; }
+    if (bios_load(c, NULL, &disp_bios)) { fprintf(stderr, "disp: no VBIOS image from PROM\n"); return 1; }
+    if ((r = nv50_disp_init(c, &disp_bios)) != NV50_OK) {
+        fprintf(stderr, "disp: init FAILED (%d)\n", r);
+        nv50_disp_log_state(c, "disp init failed");
+        return 1;
+    }
+    return 0;
+}
+
+/* Polls interrupts and supervisors for `ms`; returns the stages run. */
+static u32 disp_poll(struct nv50_core *c, u32 ms)
+{
+    u64 start = os_time_us();
+    u32 run = 0;
+    while (os_time_us() - start < (u64)ms * 1000ull) {
+        if (!c->have_irq) nv50_intr(c);
+        os_lock();
+        if (nv50_disp_super(c)) run++;
+        os_unlock();
+        os_sleep_us(1000);
+    }
+    return run;
+}
+
+static void disp_summary(struct nv50_core *c, const char *what)
+{
+    struct nv50_disp *d = c->disp;
+    printf("%s: supervisors seen %u run %u pending %02x, errors %u, vblanks %u/%u, INTR_1 %08x SUPERVISOR %08x, core 0x610200 %08x\n",
+           what, d->super_seen, d->super_run, d->super_pending, d->errors, d->vblank[0], d->vblank[1],
+           nv_rd32(c, 0x610024), nv_rd32(c, 0x610030), nv_rd32(c, 0x610200));
+}
+
+/* disp-init [--dump f] [--hold s]: M3's check. The core channel comes up,
+ * SET_NOTIFIER + UPDATE completes, GET_CAPABILITIES reads back, and the
+ * supervisor/vblank interrupts seen are counted. */
+static int cmd_disp_init(struct nv50_core *c, const char *dump_file, u32 hold)
+{
+    int r, bad = 0;
+    if (disp_bringup(c)) return 1;
+    disp_summary(c, "after init");
+    r = nv50_evo_update(c, NV_TRUE, 2000);
+    printf("update with notifier: %s\n", r ? "TIMEOUT" : "complete");
+    if (r) bad = 1;
+    r = nv50_evo_read_caps(c, 2000);
+    printf("GET_CAPABILITIES: %s (%08x %08x)\n", r ? "TIMEOUT" : "read back", c->disp->caps[0], c->disp->caps[1]);
+    if (r) bad = 1;
+    disp_poll(c, hold ? hold * 1000 : 300);
+    disp_summary(c, "after poll");
+    if (c->disp->errors) bad = 1;
+    nv50_disp_log_mthd(c);
+    if (dump_file) dump_to(dump_file);
+    printf("disp-init: %s\n", bad ? "FAILED" : "ok");
+    return bad;
+}
+
+/* Colour bars (SMPTE order) with a 1-pixel white border and a 1-pixel
+ * black line inside it, so cropping or scaling shows at the edges. */
+static void fill_pattern(volatile u32 *p, u32 w, u32 h, u32 pitch)
+{
+    static const u32 bars[8] = { 0xffffff, 0xffff00, 0x00ffff, 0x00ff00, 0xff00ff, 0xff0000, 0x0000ff, 0x000000 };
+    u32 x, y;
+    for (y = 0; y < h; y++) {
+        volatile u32 *row = p + (y * pitch) / 4;
+        for (x = 0; x < w; x++) {
+            u32 v;
+            if (y == 0 || y == h - 1 || x == 0 || x == w - 1) v = 0xffffff;
+            else if (y == 1 || y == h - 2 || x == 1 || x == w - 2) v = 0x000000;
+            else if (y >= h * 3 / 4) v = ((x * 255) / (w - 1)) * 0x010101;   /* grey ramp */
+            else v = bars[(x * 8) / w];
+            row[x] = 0xff000000u | v;
+        }
+    }
+}
+
+/* disp-set [--out N] [--mode 1920x1080] [--hold s] [--dump f]: M4. */
+static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, u32 hold, const char *dump_file)
+{
+    struct nv50_disp_timing t;
+    struct nv50_disp_fb fb;
+    struct nv50_bo_alloc_in in;
+    struct nv50_bo_alloc_out out;
+    struct nv50_bo *bo;
+    int r;
+
+    if (mode && strcmp(mode, "1920x1080")) {
+        fprintf(stderr, "disp-set: only 1920x1080 (the capture card's preferred CEA timing) until M6\n");
+        return 2;
+    }
+    nv50_disp_timing_1080p60(&t);
+    if (disp_bringup(c)) return 1;
+    disp_summary(c, "after init");
+
+    memset(&in, 0, sizeof in);
+    in.size = (u64)t.hdisplay * 4 * t.vdisplay;
+    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.flags = NV50_BO_FLAG_CPU_MAP;
+    if ((r = nv50_bo_alloc(c, &in, 0, &out)) != NV50_OK || !(bo = nv50_bo_lookup(c, out.handle)) || !bo->cpu) {
+        fprintf(stderr, "disp-set: framebuffer BO alloc failed (%d)\n", r);
+        return 1;
+    }
+    bo->kernel = NV_TRUE;
+    fb.vram_offset = bo->vram_offset;
+    fb.width = t.hdisplay;
+    fb.height = t.vdisplay;
+    fb.pitch = t.hdisplay * 4;
+    fill_pattern((volatile u32 *)bo->cpu, fb.width, fb.height, fb.pitch);
+    printf("framebuffer: %ux%u pitch %u at VRAM %llx (test pattern written through BAR1)\n", fb.width, fb.height,
+           fb.pitch, (unsigned long long)fb.vram_offset);
+
+    if (outp == ~0u) {      /* the first TMDS output */
+        u32 i;
+        for (i = 0; i < NV50_DISP_OUTPS; i++)
+            if (c->disp->outp_valid[i] && c->disp->outp[i].type == NV50_DCB_OUTPUT_TMDS) { outp = i; break; }
+        if (outp == ~0u) { fprintf(stderr, "disp-set: no TMDS output in the DCB\n"); return 1; }
+    }
+    r = nv50_disp_set_mode(c, 0, outp, &t, &fb);
+    disp_summary(c, "after mode set");
+    printf("disp-set: %s\n", r ? "FAILED" : "mode set complete");
+    if (!r) nv50_disp_log_mthd(c);
+    if (dump_file) dump_to(dump_file);
+    if (hold) {
+        printf("holding %u s (capshot now)\n", hold);
+        fflush(stdout);
+        disp_poll(c, hold * 1000);
+        disp_summary(c, "after hold");
+    }
+    return r ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     int r, i, j, force = 0;
-    const char *rom_file = NULL, *save_file = NULL;
+    u32 hold = 0, outp = ~0u;
+    const char *rom_file = NULL, *save_file = NULL, *dump_file = NULL, *mode = NULL;
     for (i = j = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_file = argv[++i];
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_file = argv[++i];
+        else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump_file = argv[++i];
+        else if (!strcmp(argv[i], "--mode") && i + 1 < argc) mode = argv[++i];
+        else if (!strcmp(argv[i], "--hold") && i + 1 < argc) hold = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--out") && i + 1 < argc) outp = (u32)strtoul(argv[++i], NULL, 0);
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--mode WxH] [--hold s] [--dump f] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -376,6 +538,9 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "bios-trace")) r = cmd_bios_trace(&core, NULL);
     else if (!strcmp(argv[1], "post"))      r = cmd_post(&core, force);
     else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
+    else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
+    else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
+    else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outp, mode, hold, dump_file);
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);
