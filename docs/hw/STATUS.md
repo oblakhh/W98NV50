@@ -1437,6 +1437,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     2004), 0x610c38 (11 vs 9), 0x616110 bit 7, 0x616310 bit 1, 0x616404,
     0x616470 — candidates for nouveau's HDMI/audio enable or its other
     channels; to settle when the DAC (M5) and HDMI are done.
+- 2026-11-08, **full-screen DOS box round trip on the native path works.**
+  Register trace through QEMU's monitor (`xp` every ~2.6 ms) during
+  Alt+Enter: 0.75 s after the key the VBIOS takes the core channel itself
+  (0x6194e8 0x15000000 -> 0x15000003, 0x610200 0x2d0b001b -> 0x0d07001b),
+  runs its mode set through EVO (0x610200 bit 31, supervisor 0x610030
+  0x2a0 -> 0x2b0 -> 0, 0x6194e8 bits 0x40/0x200/0x400 its stage
+  handshake), leaves 0x6194e8 = 0x803 and head 0 at 800x525 (25.18 MHz)
+  on SOR0: the DOS prompt is on the capture card. Our release comes ~3 s
+  later (SwitchToBgnd). It does not wait for us. Two fixes: the fini
+  leaves a channel the VBIOS has taken alone (0x6194e8 bit 1 or INTR_1
+  bit 8 seen; deactivating it timed out for 2 s), and the init runs
+  nouveau's handshake also on 0x6194e8 bit 1 (bit 8 had been acked by our
+  ISR long before; the hardware clears bit 1 3 us after bit 0 is cleared).
+  Back with Alt+Enter: "mode 1024x768x32 up (set 2)", desktop on the
+  capture card. Left: the init's own pre-deactivation of the channel the
+  VBIOS leaves (0x0d02001b after the handshake) still waits its 2 s
+  timeout before the core channel comes up (works; to shorten).
 - 2026-11-08, **modesetting M7 in the VM: native desktop works, the
   full-screen DOS box does not.** Boot: MODE_LIST probes the EDID, the
   first MODE_SET runs the VBIOS handover (3 us), core channel up, three

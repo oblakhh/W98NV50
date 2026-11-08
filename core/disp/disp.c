@@ -607,10 +607,10 @@ void nv50_disp_intr(struct nv50_core *c)
         NV_SRC("engine/disp/nv50.c:1499-1502 nv50_disp_intr supervisor ack");
         nv_wr32(c, NV_PDISPLAY_INTR_1, d->super_pending);
     }
-    /* Ours: anything else (bit 8, the VBIOS handover that nv50_disp_init
-     * handles; bit 9; bits 0x370 never enables) is acked so the PMC line
-     * drops, and counted for nv50_disp_log_isr. Not masked, as in nouveau,
-     * unless it storms. */
+    /* Ours: anything else (bit 8: the VBIOS took EVO for an INT 10h mode
+     * set, recorded in intr1_unknown for the fini and the next init; bit 9;
+     * bits 0x370 never enables) is acked so the PMC line drops, and counted
+     * for nv50_disp_log_isr. Not masked, as in nouveau, unless it storms. */
     unknown = intr1 & ~0x0000007cu;
     if (unknown) {
         nv_wr32(c, NV_PDISPLAY_INTR_1, unknown);
@@ -706,8 +706,15 @@ static int init_regs(struct nv50_core *c)
     d->vbios_610010 = nv_rd32(c, 0x610010);
     os_info("disp: takeover: INTR_1 %08x, 0x6194e8 %08x, 0x610010 %08x, core 0x610200 %08x, SOR %08x %08x%s", tmp,
             nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), d->vbios_610010, nv_rd32(c, 0x610200), nv_rd32(c, 0x610b70),
-            nv_rd32(c, 0x610b74), (tmp & 0x100) ? ": the VBIOS owns EVO, handshake" : "");
-    if (tmp & 0x00000100) {
+            nv_rd32(c, 0x610b74),
+            ((tmp & 0x100) || (nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 2)) ? ": the VBIOS owns EVO, handshake" : "");
+    /* nouveau looks at INTR_1 bit 8 only. After a full-screen DOS box the
+     * VBIOS holds EVO (0x6194e8 bit 1 set) while bit 8 has long been
+     * acknowledged by our interrupt handler; initialising over that
+     * channel left the notifier dead (VM trace 2026-11-08). The hardware
+     * clears bit 1 itself once bit 0 is cleared (3 us at the first boot),
+     * so the handshake also runs on bit 1. */
+    if ((tmp & 0x00000100) || (nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002)) {
         u64 t0 = os_time_us();
         d->vbios_handover = NV_TRUE;
         NV_SRC("engine/disp/nv50.c:1582-1588 nv50_disp_init steal from vbios");
@@ -836,7 +843,14 @@ void nv50_disp_fini(struct nv50_core *c)
      * lost, must not outlive the engine: rnndb, lockup). One the VBIOS
      * left idle is not touched. */
     ctrl = nv_rd32(c, 0x610200);
-    if (d->keep_channel && d->core.push_ctrl && (ctrl & 0x00000013))
+    if ((nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002) || (d->intr1_unknown & 0x00000100))
+        /* the VBIOS took the core channel for a mode set of its own (a
+         * full-screen DOS box: INTR_1 bit 8, 0x6194e8 bit 1, VM trace
+         * 2026-11-08): it is not ours to deactivate any more; trying timed
+         * out for 2 s on its state 0x0d070008 */
+        os_info("disp: fini: the VBIOS has taken the core channel (0x6194e8 = %08x, 0x610200 = %08x): left to it",
+                nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), ctrl);
+    else if (d->keep_channel && d->core.push_ctrl && (ctrl & 0x00000013))
         os_warn("disp: fini: the core channel is LEFT RUNNING (keep) over memory we release: the picture stays, the next init deactivates it first");
     else if (d->core.push_ctrl && (ctrl & 0x00000013)) nv50_evo_core_fini(c);
     else if (d->core.push_ctrl) os_info("disp: core channel already inactive (0x610200 = %08x)", ctrl);

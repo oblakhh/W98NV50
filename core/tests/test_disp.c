@@ -457,6 +457,8 @@ static void test_fini_and_unwind(void)
     fake_set_reg(0x610200, 0xcb0d001b);                 /* the channel running and busy (the card's value with a request stalled) */
     fake_set_reg(0x610030, 0x2a0);
     fake_set_reg(0x610024, 0);
+    fake_set_reg(0x6194e8, 0);                          /* ours, not the VBIOS's */
+    d->intr1_unknown = 0;
     nv50_disp_fini(&core);
     CHECK(core.disp == NULL);
     CHECK_EQ(fake_reg(0x610200) & 0x13, 0);              /* deactivated */
