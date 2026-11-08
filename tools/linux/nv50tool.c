@@ -33,6 +33,7 @@
 #include "hw/nv50_regs.h"
 #include "hw/nv50_regs_extra.h"
 #include "bios/bios.h"
+#include "disp/i2c.h"
 #include "bringup.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -234,18 +235,133 @@ static int cmd_post(struct nv50_core *c, int force)
     return r ? 1 : 0;
 }
 
+/* ------------------------------------------------- disp-probe (modeset M2) */
+
+static const char *dcb_type_name(u8 t)
+{
+    switch (t) {
+    case 0: return "ANALOG";
+    case 1: return "TV";
+    case 2: return "TMDS";
+    case 3: return "LVDS";
+    case 6: return "DP";
+    case 0xe: return "EOL";
+    case 0xf: return "UNUSED";
+    }
+    return "?";
+}
+
+/* one 128-byte EDID block at `offset`: header (block 0) and checksum
+ * checked; 0, or -1 (logged by the caller) */
+static int edid_block(struct nv50_i2c_bus *bus, u8 offset, u8 *out)
+{
+    static const u8 hdr[8] = { 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00 };
+    u8 sum = 0;
+    int i;
+    if (nv50_i2c_bus_write_read(bus, 0x50, &offset, 1, out, 128)) return -1;
+    for (i = 0; i < 128; i++) sum = (u8)(sum + out[i]);
+    if (sum) return -1;
+    if (!offset && memcmp(out, hdr, 8)) return -1;
+    return 0;
+}
+
+static void edid_describe(const u8 *e)
+{
+    char name[14] = "";
+    int i, k;
+    u16 mfg = (u16)(e[8] << 8 | e[9]);
+    for (i = 0; i < 4; i++) {           /* descriptors at 54, 72, 90, 108 */
+        const u8 *d = e + 54 + 18 * i;
+        if (d[0] || d[1] || d[3] != 0xfc) continue;
+        for (k = 0; k < 13 && d[5 + k] != 0x0a; k++) name[k] = (char)d[5 + k];
+        name[k] = 0;
+    }
+    printf("    vendor %c%c%c, product %04x, EDID %u.%u, name \"%s\", %u extension block(s)\n",
+           '@' + ((mfg >> 10) & 31), '@' + ((mfg >> 5) & 31), '@' + (mfg & 31), e[10] | e[11] << 8, e[18], e[19],
+           name, e[126]);
+    {
+        const u8 *d = e + 54;           /* the first detailed timing: the preferred mode */
+        u32 clk = (u32)(d[0] | d[1] << 8) * 10;
+        u32 ha = d[2] | (d[4] & 0xf0) << 4, hb = d[3] | (d[4] & 0x0f) << 8;
+        u32 va = d[5] | (d[7] & 0xf0) << 4, vb = d[6] | (d[7] & 0x0f) << 8;
+        if (clk && ha + hb && va + vb) {
+            u64 mhz = (u64)clk * 100000u / ((u64)(ha + hb) * (va + vb));   /* refresh in 1/100 Hz */
+            printf("    preferred %ux%u, %u kHz, total %ux%u, %u.%02u Hz\n", ha, va, clk, ha + hb, va + vb,
+                   (unsigned)(mhz / 100), (unsigned)(mhz % 100));
+        }
+    }
+}
+
+/* disp-probe [--save file]: the DCB outputs and connectors, then the EDID
+ * of every I2C port an output uses (address 0x50, retried). Reads the
+ * card only through the I2C port registers. */
+static int cmd_disp_probe(struct nv50_core *c, const char *save)
+{
+    struct nv50_bios b;
+    struct nv50_dcb_output o;
+    struct nv50_conn_entry ce;
+    u8 ver = 0xff, len, ports = 0, edid[256];
+    int i, found = 0;
+    if (bios_load(c, NULL, &b)) return 1;
+    printf("DCB outputs:\n");
+    for (i = 0; nv50_dcb_outp_parse(&b, (u8)i, &ver, &len, &o); i++) {
+        if (o.type == 0xe) break;
+        if (o.type == 0xf) continue;
+        printf("  %d: %-6s or %x link %x heads %x connector %u i2c %u bus %u\n", i, dcb_type_name(o.type), o.or_,
+               o.link, o.heads, o.connector, o.i2c_index, o.bus);
+        if (o.i2c_index < 8) ports |= (u8)(1u << o.i2c_index);
+    }
+    printf("connectors:\n");
+    for (i = 0; nv50_conn_parse(&b, (u8)i, &ver, &len, &ce); i++)
+        if (ce.type != 0xff)            /* DCB_CONNECTOR_NONE */
+            printf("  %d: type %02x location %u hpd %02x\n", i, ce.type, ce.location, ce.hpd);
+    for (i = 0; i < 8; i++) {
+        struct nv50_i2c_bus bus;
+        int tries, ok = 0, fails = 0;
+        if (!(ports & (1u << i))) continue;
+        if (nv50_i2c_bus_open(c, &b, (u8)i, &bus)) {
+            printf("i2c %d: not a bit-banged port this tool drives\n", i);
+            continue;
+        }
+        nv50_i2c_bus_init(&bus);
+        for (tries = 0; tries < 20 && !ok; tries++) {
+            if (!edid_block(&bus, 0, edid)) ok = 1;
+            else fails++;
+        }
+        if (!ok) {
+            printf("i2c %d (port %06x): no EDID (%d tries)\n", i, bus.addr, fails);
+            continue;
+        }
+        found++;
+        printf("i2c %d (port %06x): EDID after %d failed tries\n", i, bus.addr, fails);
+        edid_describe(edid);
+        if (edid[126] && edid_block(&bus, 128, edid + 128)) printf("    extension block: read failed\n");
+        if (save) {
+            FILE *f = fopen(save, "wb");
+            size_t n = edid[126] ? 256 : 128;
+            if (!f || fwrite(edid, 1, n, f) != n) perror(save);
+            else printf("    %u bytes saved to %s\n", (unsigned)n, save);
+            if (f) fclose(f);
+            save = NULL;                /* the first display found */
+        }
+    }
+    printf("disp-probe: %d display(s) with an EDID\n", found);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int r, i, j, force = 0;
-    const char *rom_file = NULL;
+    const char *rom_file = NULL, *save_file = NULL;
     for (i = j = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom_file = argv[++i];
+        else if (!strcmp(argv[i], "--save") && i + 1 < argc) save_file = argv[++i];
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -259,6 +375,7 @@ int main(int argc, char **argv)
     if      (!strcmp(argv[1], "info"))      r = cmd_info();
     else if (!strcmp(argv[1], "bios-trace")) r = cmd_bios_trace(&core, NULL);
     else if (!strcmp(argv[1], "post"))      r = cmd_post(&core, force);
+    else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
     else if (!strcmp(argv[1], "peek"))      r = cmd_peek(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);
