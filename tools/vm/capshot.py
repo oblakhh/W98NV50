@@ -114,8 +114,18 @@ def main(argv):
     # swapped planes have it wherever blue or red is low: black, green,
     # Windows' teal (2026-11-08).
     if not raw and not nosignal:
-        low = sum(1 for v in cb + cr if v < 20)
-        if low * 20 < len(cb) + len(cr):          # under 5 %: proper YCbCr
+        # near-black samples decide when there are enough: their chroma is
+        # about 128 in real YCbCr and about 0 when the planes are G, B, R
+        # (saturated colour bars have real chroma near 0, which fooled the
+        # first test, 2026-11-08)
+        dark = [(b, r) for yy, b, r in zip(y, cb, cr) if yy < 24]
+        if len(dark) >= 20:
+            neutral = sum(1 for b, r in dark if abs(b - 128) <= 24 and abs(r - 128) <= 24)
+            proper = neutral * 2 > len(dark)
+        else:
+            low = sum(1 for v in cb + cr if v < 20)
+            proper = low * 20 < len(cb) + len(cr)  # under 5 %: proper YCbCr
+        if proper:
             raw = True
             r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuvj444p",
                                 "-s", f"{W}x{H}", "-i", "-", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
