@@ -74,6 +74,12 @@ stabilisation and compatibility, then OpenGL (section 6).
   (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene,
   reported as a known gap (STATUS.md D2, `hal32/README.md`).
 - **Vertex blending**: `wMaxVertexBlendMatrices` is 0.
+- **DX8 presentation intervals**: Win98 SE's DX8.1 runtime reports
+  PresentationIntervals ONE only although D3DCAPS8 and DDCAPS2 offer
+  IMMEDIATE and TWO..FOUR (STATUS.md 2026-11-08 "T0/T3"); find what the
+  runtime keys on (a D3DCAPS8 field, the DX7 caps, a GUID_ query) before
+  a DX8 game's own interval choice works; the tab's forced vsync/limit
+  work regardless.
 - **Not advertised**: anisotropic filtering (`dwMaxAnisotropy` 1; plan: docs/drivertab-plan.md T9, FSAA T10), range
   fog, edge antialiasing (3DMark2000's caps list shows all three "No");
   D3DRENDERSTATE_ANTIALIAS is ignored (EnvCube asks for SORTINDEPENDENT on

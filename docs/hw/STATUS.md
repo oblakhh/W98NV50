@@ -1239,6 +1239,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **driver tab T0/T3 in the VM (API 8)**: the VxD logs
+  `settings: the defaults (...); no registry yet`; `nvset vsync off fps 2`
+  -> `SET gen 1 ... (changed 6, clamped 0)`, `nvset fps 9` -> divider 4
+  `(clamped 4)`, `nvset reset` -> gen 3 defaults. ddtest 0 failures (its
+  `vsync` part: DirectDraw flips under every vsync/limit/flag case at the
+  expected rates), d3dtest 0, d3d8test 0 after the next point. **Win98
+  SE's DX8.1 runtime reports PresentationIntervals 00000001 (ONE only)**
+  although the HAL reports IMMEDIATE|ONE..FOUR in D3DCAPS8 and
+  DDCAPS2_FLIPNOVSYNC|FLIPINTERVAL in the one DDHALINFO both DirectDraw
+  and D3D8 get; a DX8 game therefore always presents at ONE. The
+  driver-forced settings work under DX8: vsync off 4409 presents a
+  second, frame limit 1/2 29.9, vsync off + 1/4 14.9 at 60 Hz. d3d8test
+  now measures only the intervals the runtime offers (the rest logged as
+  skipped). The constant-buffer race scene (ps_race) passes with the old
+  and the new HAL, so it does not reproduce the APS blocks; 1:1 APS frames
+  with the fix for the owner: ~/nvlegacy-traces/2026-11-08-aps/
+  frames-1to1-after-fix/ (dump base corrected to BAR1 + 1 MiB).
 - 2026-11-08, **3DMark2001 SE Advanced Pixel Shader: the flashing blocks
   on the water are the next draw's c0 reaching the water draw; the HAL
   re-defined and re-bound the constant buffer before every upload.**
