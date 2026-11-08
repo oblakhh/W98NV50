@@ -1437,6 +1437,19 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     2004), 0x610c38 (11 vs 9), 0x616110 bit 7, 0x616310 bit 1, 0x616404,
     0x616470 — candidates for nouveau's HDMI/audio enable or its other
     channels; to settle when the DAC (M5) and HDMI are done.
+- 2026-11-08, **release policy LEAVE is the default: the VBIOS takes the
+  running channel itself.** With policy FULL (our fini first) the
+  shutdown's INT 10h could not light the output again (raster 8x5, SOR
+  detached; the VM never powered off). The DOS-box trace had shown the
+  VBIOS taking our running channel on its own, even using our instance
+  memory (0x610010 stayed ours). LEAVE keeps channel and memory and stops
+  the supervisor tick; the next MODE_SET sees the takeover (0x6194e8 bit 1
+  / INTR_1 bit 8), finishes the stale engine state without touching the
+  channel and re-inits with the handshake. On the card: DOS box full
+  screen and back ("mode 1024x768x32 up (set 2)"), a plain shutdown
+  powers the VM off. Open: Shut Down with a DOS window still open showed a
+  frozen desktop and never finished (the confirmation probably invisible
+  after the release); the re-init's own pre-deactivation still waits 2 s.
 - 2026-11-08, **full-screen DOS box round trip on the native path works.**
   Register trace through QEMU's monitor (`xp` every ~2.6 ms) during
   Alt+Enter: 0.75 s after the key the VBIOS takes the core channel itself

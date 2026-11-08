@@ -325,6 +325,17 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
             m.width, m.height, m.bpp, m.pitch, in->scale, n->outp, n->timing.hdisplay, n->timing.vdisplay, n->sink,
             c->disp ? "up" : "down", state_name(n->state));
 
+    /* Released with the channel left running (policy LEAVE): the VBIOS has
+     * since taken the core channel for its own INT 10h mode set (0x6194e8
+     * bit 1, or INTR_1 bit 8 recorded), so our engine state is stale:
+     * finish it (nv50_disp_fini leaves a VBIOS-held channel alone) and
+     * come up again with the handshake (STATUS.md 2026-11-08). */
+    if (c->disp && ((nv_rd32(c, NV50_DISP_VBIOS_HANDOVER) & 0x00000002) || (c->disp->intr1_unknown & 0x00000100))) {
+        os_info("native: the VBIOS took EVO since our last mode (0x6194e8 = %08x): engine re-init",
+                nv_rd32(c, NV50_DISP_VBIOS_HANDOVER));
+        lut_free(c, n);
+        nv50_disp_fini(c);
+    }
     if (!c->disp) {
         log_release_state(c, "before the engine init");
         r = nv50_disp_init(c, n->bios_ok ? &n->bios : NULL);
@@ -388,7 +399,7 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     nv_bool handover = NV_FALSE;
     u32 v610010 = 1;
 
-    if (policy == NV50_PARK_DEFAULT) policy = NV50_PARK_FULL;
+    if (policy == NV50_PARK_DEFAULT) policy = NV50_PARK_LEAVE;
     if (policy > NV50_PARK_FINI) return NV50_ERR_INVAL;
     os_info("native: release (reason %u, policy %s): state %s, engine %s, mode %s", reason,
             policy == NV50_PARK_FULL ? "full" : policy == NV50_PARK_LEAVE ? "leave" : "fini",

@@ -167,7 +167,9 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         if (!v->open) return ERROR_GEN_FAILURE;
         os_info("ioctl: MODE_RELEASE reason %u policy %u", in.reason, in.policy);
         r = nv50_mode_release(c, in.reason, in.policy);
-        if (!c->disp) vxd_disp_tick_stop();
+        /* released: the VBIOS may take the channel (policy LEAVE keeps the
+         * engine), so no polling until the next MODE_SET starts the tick */
+        vxd_disp_tick_stop();
         os_info("ioctl: MODE_RELEASE -> %d, engine %s", r, c->disp ? "still up (leave)" : "down");
         return win32_error(r);
     }

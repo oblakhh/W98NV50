@@ -47,7 +47,7 @@ WORD    wFreqMin    = 0;    /* Frame refresh rate (Hz) */
 WORD    wFreqMax    = 0;
 WORD    wNativeDisplay = 1; /* SYSTEM.INI [display] NativeDisplay: 0 forces the VBE path (M7) */
 WORD    wScalingMode   = NV50_SCALE_ASPECT;     /* ScalingMode: 0 none, 1 centre, 2 full, 3 aspect */
-WORD    wReleasePolicy = NV50_PARK_FULL;        /* DisplayRelease: 1 full, 2 leave, 3 fini */
+WORD    wReleasePolicy = NV50_PARK_LEAVE;       /* DisplayRelease: 1 full, 2 leave (default: the VBIOS takes the running channel itself, STATUS.md 2026-11-08), 3 fini */
 
 WORD    OurVMHandle   = 0;  /* The current VM's ID. */
 DWORD   VDDEntryPoint = 0;  /* The VDD entry point. */
@@ -114,7 +114,7 @@ void ReadDisplayConfig( void )
     wNativeDisplay = GetPrivateProfileInt( "display", "NativeDisplay", 1, "system.ini" );
     wScalingMode = GetPrivateProfileInt( "display", "ScalingMode", NV50_SCALE_ASPECT, "system.ini" );
     if( wScalingMode > NV50_SCALE_ASPECT ) wScalingMode = NV50_SCALE_ASPECT;
-    wReleasePolicy = GetPrivateProfileInt( "display", "DisplayRelease", NV50_PARK_FULL, "system.ini" );
+    wReleasePolicy = GetPrivateProfileInt( "display", "DisplayRelease", NV50_PARK_LEAVE, "system.ini" );
     if( wReleasePolicy < NV50_PARK_FULL || wReleasePolicy > NV50_PARK_FINI ) wReleasePolicy = NV50_PARK_FULL;
 
     dbg_printf( "SYSTEM.INI: %ux%u %ubpp %udpi; NativeDisplay=%u ScalingMode=%u DisplayRelease=%u\n", wX, wY, wBpp, wDpi,

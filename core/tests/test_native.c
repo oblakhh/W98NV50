@@ -124,7 +124,7 @@ static void test_no_native(void)
     memset(&in, 0, sizeof in);
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
     CHECK(core.disp == NULL);
-    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_DEFAULT), NV50_OK);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_FULL), NV50_OK);
     nv50_core_get_info(&core, &info);
     CHECK_EQ(info.core_flags & NV50_COREF_NATIVE_DISP, 0);
     CHECK_EQ(info.disp_state, NV50_DISPS_FAILED);
@@ -374,7 +374,7 @@ static void test_native_rom(void)
     /* ---- MODE_RELEASE full: the LUT freed, the engine finished (the
      * channel deactivated, interrupts off, c->disp gone), EVO handed
      * back (0x6194e8 bit 0, 0x610010 = 1) ---- */
-    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_DEFAULT), NV50_OK);
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_FULL), NV50_OK);
     CHECK(core.disp == NULL);
     CHECK(n->lut == NULL);
     CHECK_EQ(n->state, NV50_DISPS_RELEASED);
