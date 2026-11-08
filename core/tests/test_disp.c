@@ -584,15 +584,16 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     CHECK_EQ(bar1_32(push + (p + 27) * 4), nv50_evo_hdr(0x08c0, 1)); CHECK_EQ(bar1_32(push + (p + 28) * 4), 0);
     CHECK_EQ(bar1_32(push + (p + 29) * 4), nv50_evo_hdr(0x0840, 2)); CHECK_EQ(bar1_32(push + (p + 30) * 4), 0);  /* LUT off (32 bpp) */
     CHECK_EQ(bar1_32(push + (p + 31) * 4), 0);                                                                    /* LUT origin */
-    CHECK_EQ(bar1_32(push + (p + 32) * 4), nv50_evo_hdr(0x0900, 1)); CHECK_EQ(bar1_32(push + (p + 33) * 4), 0x00000301);
-    CHECK_EQ(bar1_32(push + (p + 34) * 4), nv50_evo_hdr(0x0904, 1)); CHECK_EQ(bar1_32(push + (p + 35) * 4), 0x00000100);
-    CHECK_EQ(bar1_32(push + (p + 36) * 4), nv50_evo_hdr(0x08a0, 1)); CHECK_EQ(bar1_32(push + (p + 37) * 4), 0x00000002);
-    CHECK_EQ(bar1_32(push + (p + 38) * 4), nv50_evo_hdr(0x08a8, 1)); CHECK_EQ(bar1_32(push + (p + 39) * 4), 0x00040000);
-    CHECK_EQ(bar1_32(push + (p + 40) * 4), nv50_evo_hdr(0x0600, 1)); CHECK_EQ(bar1_32(push + (p + 41) * 4), 0x00000101);
-    CHECK_EQ(bar1_32(push + (p + 42) * 4), nv50_evo_hdr(0x0084, 1)); CHECK_EQ(bar1_32(push + (p + 43) * 4), 0x80000000);
-    CHECK_EQ(bar1_32(push + (p + 44) * 4), nv50_evo_hdr(0x0080, 2));
-    CHECK_EQ(d->core.cur, p + 47);
-    CHECK_EQ(fake_reg(0x640000), (p + 47) << 2);
+    CHECK_EQ(bar1_32(push + (p + 32) * 4), nv50_evo_hdr(0x085c, 1)); CHECK_EQ(bar1_32(push + (p + 33) * 4), 0);  /* LUT ctxdma off (827d) */
+    CHECK_EQ(bar1_32(push + (p + 34) * 4), nv50_evo_hdr(0x0900, 1)); CHECK_EQ(bar1_32(push + (p + 35) * 4), 0x00000301);
+    CHECK_EQ(bar1_32(push + (p + 36) * 4), nv50_evo_hdr(0x0904, 1)); CHECK_EQ(bar1_32(push + (p + 37) * 4), 0x00000100);
+    CHECK_EQ(bar1_32(push + (p + 38) * 4), nv50_evo_hdr(0x08a0, 1)); CHECK_EQ(bar1_32(push + (p + 39) * 4), 0x00000002);
+    CHECK_EQ(bar1_32(push + (p + 40) * 4), nv50_evo_hdr(0x08a8, 1)); CHECK_EQ(bar1_32(push + (p + 41) * 4), 0x00040000);
+    CHECK_EQ(bar1_32(push + (p + 42) * 4), nv50_evo_hdr(0x0600, 1)); CHECK_EQ(bar1_32(push + (p + 43) * 4), 0x00000101);
+    CHECK_EQ(bar1_32(push + (p + 44) * 4), nv50_evo_hdr(0x0084, 1)); CHECK_EQ(bar1_32(push + (p + 45) * 4), 0x80000000);
+    CHECK_EQ(bar1_32(push + (p + 46) * 4), nv50_evo_hdr(0x0080, 2));
+    CHECK_EQ(d->core.cur, p + 49);
+    CHECK_EQ(fake_reg(0x640000), (p + 49) << 2);
     CHECK_EQ(d->sor[0].asy.outp, 1);
 
     /* the supervisor stages as the hardware would raise them, with the

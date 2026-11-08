@@ -174,23 +174,26 @@ static void head_core(struct nv50_core *c, u32 h, const struct nv50_disp_fb *fb)
     nv50_evo_mthd1(c, HEAD(0x08c0, h), 0x00000000);               /* VIEWPORT_POINT_IN(0): x 0, y 0 */
 }
 
-/* head507d_olut_set / head507d_olut_clr: BASE_LUT_LO ENABLE (31), MODE
- * LORES (30 = 0: 256 entries), ORIGIN 0; BASE_LUT_HI = offset >> 8. The
- * table is fetched through the ISO ctxdma (nouveau binds the core's VRAM
- * handle, nv50_head_atomic_check_lut), which covers all of VRAM here. */
+/* head827d_olut_set / head827d_olut_clr (the G84 class, this card's):
+ * BASE_LUT_LO ENABLE (31), MODE LORES (30 = 0: 256 entries), ORIGIN 0;
+ * BASE_LUT_HI = offset >> 8; and, unlike 507d, HEAD_SET_CONTEXT_DMA_LUT
+ * (0x85c) with the ctxdma the table is read through (nouveau: the core's
+ * VRAM handle), 0 when off. Without it the first 8 bpp mode set's UPDATE
+ * failed with ERROR 5 INVALID_STATE (VM, 2026-11-08). 5 dwords. */
 static void head_lut(struct nv50_core *c, u32 h, u64 lut_offset, nv_bool on)
 {
     u32 v[2];
     v[0] = on ? 0x80000000u : 0u;
     v[1] = (u32)(lut_offset >> 8);
     nv50_evo_mthd(c, HEAD(0x0840, h), 2, v);
+    nv50_evo_mthd1(c, HEAD(0x085c, h), on ? NV50_DISP_HANDLE_VRAM : 0u);
 }
 
 int nv50_disp_set_lut(struct nv50_core *c, u32 head, u64 lut_offset)
 {
     if (!c->disp || !c->disp->init_done || head >= NV50_DISP_HEADS) return NV50_ERR_HW;
     if (lut_offset & 0xff) return NV50_ERR_INVAL;
-    if (nv50_evo_wait(c, 3 + 3)) return NV50_ERR_HW;
+    if (nv50_evo_wait(c, 5 + 3)) return NV50_ERR_HW;
     head_lut(c, head, lut_offset, NV_TRUE);
     return nv50_evo_update(c, NV_FALSE, 0);
 }
@@ -321,9 +324,9 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
     os_info("disp: view: source %ux%u -> %ux%u on %ux%u (scale %u)", view.iw, view.ih, view.ow, view.oh,
             t->hdisplay, t->vdisplay, scale);
 
-    /* room: view 7 + mode 2+1+8+2 + core 2+5+2 + lut 3 + base 2 + ovly 2 +
-     * dither 2 + procamp 2 + dacs 2*3 + sor 2 = 48 */
-    if (nv50_evo_wait(c, 49)) return NV50_ERR_HW;
+    /* room: view 7 + mode 2+1+8+2 + core 2+5+2 + lut 5 + base 2 + ovly 2 +
+     * dither 2 + procamp 2 + dacs 2*3 + sor 2 = 50 */
+    if (nv50_evo_wait(c, 51)) return NV50_ERR_HW;
     /* nv50_head_flush_set order */
     head_view(c, head, &view);
     head_mode(c, head, &m);

@@ -270,8 +270,10 @@ static void test_native_rom(void)
     CHECK_EQ(bar1_32(push + (p + 5) * 4), 0x0000cf00);
     CHECK_EQ(bar1_32(push + (p + 9) * 4), nv50_evo_hdr(0x0840, 2));
     CHECK_EQ(bar1_32(push + (p + 10) * 4), 0);
-    CHECK_EQ(bar1_32(push + (p + 12) * 4), nv50_evo_hdr(0x0900, 1));
-    CHECK_EQ(bar1_32(push + (p + 13) * 4), 0x00000301);
+    CHECK_EQ(bar1_32(push + (p + 12) * 4), nv50_evo_hdr(0x085c, 1));   /* LUT ctxdma off (827d) */
+    CHECK_EQ(bar1_32(push + (p + 13) * 4), 0);
+    CHECK_EQ(bar1_32(push + (p + 14) * 4), nv50_evo_hdr(0x0900, 1));
+    CHECK_EQ(bar1_32(push + (p + 15) * 4), 0x00000301);
     /* the view: 1024x768 in, 1440x1080 out */
     for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x08c8, 1)) break;
     CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x03000400);
@@ -339,8 +341,10 @@ static void test_native_rom(void)
     CHECK_EQ(bar1_32(push + (p + 7) * 4), nv50_evo_hdr(0x0840, 2));
     CHECK_EQ(bar1_32(push + (p + 8) * 4), 0x80000000);   /* LUT enable, LORES */
     CHECK_EQ(bar1_32(push + (p + 9) * 4), (u32)(lut >> 8));
-    CHECK_EQ(bar1_32(push + (p + 10) * 4), nv50_evo_hdr(0x0900, 1));
-    CHECK_EQ(bar1_32(push + (p + 11) * 4), 0x00000001);  /* USABLE, BPP_8 */
+    CHECK_EQ(bar1_32(push + (p + 10) * 4), nv50_evo_hdr(0x085c, 1));
+    CHECK_EQ(bar1_32(push + (p + 11) * 4), 0xf0000001);  /* LUT ctxdma: the VRAM handle (827d) */
+    CHECK_EQ(bar1_32(push + (p + 12) * 4), nv50_evo_hdr(0x0900, 1));
+    CHECK_EQ(bar1_32(push + (p + 13) * 4), 0x00000001);  /* USABLE, BPP_8 */
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
     CHECK_EQ(st.pic_first, 41); CHECK_EQ(st.pic_lines, 1080); CHECK_EQ(st.src_lines, 768);
     CHECK_EQ(st.base, 0);                                 /* a mode set starts at 0 again */
@@ -359,8 +363,10 @@ static void test_native_rom(void)
     CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0840, 2));
     CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x80000000);
     CHECK_EQ(bar1_32(push + (p + 2) * 4), (u32)((lut + 0x1000) >> 8));
-    CHECK_EQ(bar1_32(push + (p + 3) * 4), nv50_evo_hdr(0x0080, 2));
-    CHECK_EQ(d->core.cur, p + 6);
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), nv50_evo_hdr(0x085c, 1));
+    CHECK_EQ(bar1_32(push + (p + 4) * 4), 0xf0000001);
+    CHECK_EQ(bar1_32(push + (p + 5) * 4), nv50_evo_hdr(0x0080, 2));
+    CHECK_EQ(d->core.cur, p + 8);
     CHECK_EQ(nv50_palette_set(&core, 250, 7, rgb), NV50_ERR_INVAL);
     CHECK_EQ(nv50_palette_set(&core, 0, 256, rgb), NV50_OK);
     CHECK_EQ(n->lut_half, 0);
