@@ -32,6 +32,11 @@ void hal_enter(const char *what, DWORD *save);
 void hal_leave(const DWORD *save);
 void  vxd_close(void);
 extern u64   fb_gpu;                    /* GPU address of VRAM 0 (the primary), from GET_INFO */
+/* The driver's settings (api.h API 8) as the VxD keeps them: read now when
+ * `now` (a flip chain, a Direct3D context), else at most every
+ * HAL_SETTINGS_MS; the defaults when the VxD does not answer. Never NULL. */
+#define HAL_SETTINGS_MS 250
+const struct nv50_settings *hal_settings(BOOL now);
 
 /* surface.c: video memory */
 typedef struct {
@@ -102,9 +107,9 @@ void  shadow_free(SURFREC *r);
 void  d3dhw_forget(SURFREC *r);
 void  d3dhw_fini(void);                 /* the last process detaches: free the 3D buffers */
 
-/* flip.c: flips and vertical blank */
-BOOL  flip_done(void);
-void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has */
+/* flip.c: flips and vertical blank; vsync and the frame limit (T3) */
+void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has (not with vsync off) */
+void  flip_poll(void);                  /* hal_enter: a start waiting for the take point (vsync off) */
 void  flip_reset(void);                 /* GDI's screen back on display */
 void  flip_new_chain(void);             /* log the next chain's first flips */
 DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d);

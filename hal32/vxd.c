@@ -26,6 +26,7 @@
  * DirectDraw's and Direct3D's locks. VirtualQuery goes to VMM directly.
  */
 #include "hal.h"
+#include "settings.h"
 
 #define MAX_PROCESSES 64
 static struct {
@@ -141,6 +142,40 @@ void vxd_close(void)
         }
 }
 
+/* The driver's settings (SETTINGS_GET, api.h API 8; hal.h). One copy for
+ * every process, as the VxD keeps one: read at each flip chain and
+ * Direct3D context, else at most every HAL_SETTINGS_MS (the flip path asks
+ * at every Flip; nvset or the tab may change them while a game runs). A
+ * new gen is logged. Clamped again here, so a policy never sees a value
+ * out of range. */
+static struct nv50_settings hs;
+static DWORD hs_tick, hs_state;         /* 0 never read, 1 read, 2 the last read failed */
+
+const struct nv50_settings *hal_settings(BOOL now)
+{
+    struct nv50_settings s;
+    DWORD t = GetTickCount(), e;
+    if (hs_state && !now && t - hs_tick < HAL_SETTINGS_MS) return &hs;
+    hs_tick = t;
+    ZeroMemory(&s, sizeof s);
+    if ((e = vxd_call(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) != 0) {
+        /* never read: the defaults; else the last good copy stays (a
+         * game under "off" must not fall back to "application") */
+        if (hs_state == 0) nv50_settings_defaults(&hs);
+        if (hs_state != 2)
+            hal_log("SETTINGS_GET: error %lu; %s", e, hs_state ? "the last settings read stay" : "the default settings");
+        hs_state = 2;
+        return &hs;
+    }
+    nv50_settings_clamp(&s);
+    if (hs_state != 1 || s.gen != hs.gen)
+        hal_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit 1/%lu", (DWORD)s.gen,
+                (DWORD)s.vsync, (DWORD)s.fps_div);
+    hs = s;
+    hs_state = 1;
+    return &hs;
+}
+
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
 {
     HANDLE h = vxd();
@@ -175,6 +210,7 @@ void hal_enter(const char *what, DWORD *save)
     in_pid = me;
     in_what = what;
     in_t0 = GetTickCount();
+    if (!save[0]) flip_poll();          /* vsync off: a start waiting for the display's take point */
 }
 
 void hal_leave(const DWORD *save)

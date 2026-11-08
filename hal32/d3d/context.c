@@ -118,6 +118,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     ctxs[i].z = ctxs[i].z_handle && ctxs[i].ddlcl && d3d_surface(ctxs[i].ddlcl, ctxs[i].z_handle)
                     ? d3d_surface(ctxs[i].ddlcl, ctxs[i].z_handle) : z;
     d3d_ctx_init(&ctxs[i]);
+    hal_settings(TRUE);                 /* the driver's settings as they are now (logged when new) */
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
             (DWORD)ctxs[i].ddlcl);
     log_surface("target", rt);

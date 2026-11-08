@@ -81,7 +81,7 @@ u32 nv50_flip_takes_line(u32 wline, u32 take, u32 wraps, u32 line);
 /* The same by time, `us` microseconds after a write `lines` raster lines
  * before the take point, for a caller that sampled the counter too seldom
  * to see its wraps; with a frame to spare at the first take, since the
- * guest's clocks are not the display's (hal32/flip.c flip_done): 0 until
+ * guest's clocks are not the display's (hal32/flip.c flip_takes): 0 until
  * lines' time plus one frame, then one more each frame. With frame_us or
  * total 0 (unknown) one take per 50 ms. */
 u32 nv50_flip_takes_time(u32 us, u32 lines, u32 total, u32 frame_us);
