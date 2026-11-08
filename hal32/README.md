@@ -415,6 +415,33 @@ Design decisions taken for H3 (2026-11-02):
   Lock and Blt on the buffer that is leaving the screen wait until the
   flip is done. (Until H5 the take point was assumed at the line wrap,
   which let Donuts drop frames.)
+- Vsync and the frame limit (docs/drivertab-plan.md T3, 2026-11-08): the
+  driver's settings (`vsync` application / on / off, `fps_div` 1..4; api.h
+  struct nv50_settings, read from the VxD with SETTINGS_GET at every chain
+  and Direct3D context and at most every 250 ms while flipping) and the
+  application's DDFLIP_NOVSYNC / DDFLIP_INTERVALn (DX8: IMMEDIATE /
+  TWO..FOUR) give each Flip a rule (core/settings.c nv50_flip_rule): a
+  Flip is held (WASSTILLDRAWING) until the last start has been taken
+  `takes` times, the larger of the application's interval and fps_div;
+  "on" ignores the flags, "off" ignores them and holds nothing but the
+  limit. Off without a limit is latest wins: a start the display has not
+  taken yet is replaced by the newer target, which is written by the next
+  Flip or by the first HAL call after the take (hal_enter -> flip_poll),
+  so one start per frame reaches the display (one UPDATE per frame on the
+  native path, one two-register CRTC write on VBE). An application that
+  stops calling the HAL right after its last flip leaves that frame
+  unwritten until its next call. With vsync off, Lock and Blt on the
+  buffer on screen do not wait (tearing in its content, as vsync off
+  always meant; the start itself never tears). Caps: DDCAPS2_FLIPNOVSYNC,
+  DDCAPS2_FLIPINTERVAL, DX8 PresentationIntervals IMMEDIATE | ONE..FOUR,
+  checked by `ddtest vsync` and `d3d8test present`. Per chain the log
+  shows the settings (`flip chain: vsync ..., frame limit 1/N`), the
+  first two Flip calls' flags and rule, and at the end `flips: chain done
+  after N flips in T ms (R a second), W starts written; ...`.
+- One start pending at a time, whatever the chain length: a third buffer
+  does not queue a second flip (no true triple buffering). Queuing two
+  starts would need the EVO UPDATE queue depth measured first (T3's
+  optional Linux check).
 - No FlipToGDISurface callback (docs/ddi/handoff.md).
 
 Design decisions taken for H4 (2026-11-02):

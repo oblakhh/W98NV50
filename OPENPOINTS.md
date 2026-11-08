@@ -86,7 +86,11 @@ stabilisation and compatibility, then OpenGL (section 6).
   the bank-swizzled Z16/Z24S8 kinds need the typed VRAM heap (section 5).
 - **Flips always wait for the vertical blank**: no DDFLIP_NOVSYNC /
   DDCAPS2_FLIPNOVSYNC, so 3DMark2000's numbers are all at 60 Hz (4306
-  3DMarks says it runs, not how fast). A performance pass has not been
+  3DMarks says it runs, not how fast). *2026-11-08: implemented in
+  docs/drivertab-plan.md T3 (vsync application/on/off, frame limit 1/1..1/4,
+  DDCAPS2_FLIPNOVSYNC/FLIPINTERVAL, DX8 IMMEDIATE and TWO..FOUR); open until
+  `ddtest vsync` and `d3d8test present` pass in the VM and the 3DMark2000
+  number with `nvset vsync off` is recorded.* A performance pass has not been
   done at all (render-target shadows are copied to the linear surface on
   every Flip, Lock and Blt; DXT rows under 64 bytes and system-to-video
   blits go through the CPU).

@@ -40,6 +40,7 @@
 #define COBJMACROS
 #include <windows.h>
 #include <d3d8.h>
+#include "nv50core/api.h"
 
 #define W 128
 #define H 128
@@ -2397,6 +2398,10 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
         c.MaxUserClipPlanes, c.MaxTextureBlendStages);
     check(c.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT, "the HAL does transform and lighting");
     check(c.MaxStreams == 16, "MaxStreams %lu: 16 (declarations over streams, D7)", c.MaxStreams);
+    /* T3: each interval's rate is measured by present_tests() */
+    check(c.PresentationIntervals == (D3DPRESENT_INTERVAL_IMMEDIATE | D3DPRESENT_INTERVAL_ONE | D3DPRESENT_INTERVAL_TWO |
+                                      D3DPRESENT_INTERVAL_THREE | D3DPRESENT_INTERVAL_FOUR),
+          "PresentationIntervals %08lx: IMMEDIATE, ONE..FOUR (T3)", c.PresentationIntervals);
     /* phase 6 (CLAUDE.md rule 1: these caps are backed by the shader
      * scenes below, shader_tests()) */
     check(c.VertexShaderVersion == D3DVS_VERSION(1, 1), "VertexShaderVersion %lx: 1.1", c.VertexShaderVersion);
@@ -2572,10 +2577,247 @@ out:
     DestroyWindow(hwnd);
 }
 
+/* ------------------------------------------------------------ present (T3)
+ * docs/drivertab-plan.md T3: Present's rate in a full-screen 640x480 device
+ * (one back buffer, SWAPEFFECT_FLIP) for each FullScreen_PresentationInterval
+ * under each vsync / frame-limit setting, which this test sets through
+ * nv50core.vxd (SETTINGS_SET) and puts back at the end. The runtime turns
+ * IMMEDIATE into DDFLIP_NOVSYNC and TWO..FOUR into DDFLIP_INTERVALn (the
+ * HAL logs the flags of each chain's first two Flip calls: "Flip call 1 of
+ * this chain: flags ..."). Each case: SETTINGS_SET, Reset with the
+ * interval (a new chain: the HAL reads the settings there), 400 ms of
+ * Clear + Present to settle, then the Presents in 2 s against the refresh
+ * measured on the display's line counter: a held case at refresh / n
+ * within 4 % and 2 frames, one that is not held at least at 1.5 x
+ * refresh. */
+
+static HANDLE g_vxd = INVALID_HANDLE_VALUE;
+static struct nv50_settings g_saved;
+static BOOL g_have_saved;
+
+static BOOL vxd_io(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
+{
+    DWORD got = 0;
+    if (g_vxd == INVALID_HANDLE_VALUE) {
+        struct nv50_info info;
+        g_vxd = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+        if (g_vxd == INVALID_HANDLE_VALUE) return FALSE;
+        ZeroMemory(&info, sizeof info);
+        if (!DeviceIoControl(g_vxd, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL) ||
+            info.api_version != NV50CORE_API_VERSION) {
+            check(FALSE, "present: nv50core.vxd API %lu, d3d8test was built for %lu", (DWORD)info.api_version,
+                  (DWORD)NV50CORE_API_VERSION);
+            CloseHandle(g_vxd);
+            g_vxd = INVALID_HANDLE_VALUE;
+            return FALSE;
+        }
+    }
+    return DeviceIoControl(g_vxd, code, in, in_size, out, out_size, &got, NULL) && got == out_size;
+}
+
+static BOOL set_policy(DWORD vsync, DWORD div)
+{
+    struct nv50_settings s, got;
+    if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) return FALSE;
+    s.vsync = vsync;
+    s.fps_div = div;
+    return vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) && got.vsync == vsync && got.fps_div == div;
+}
+
+static BOOL scan_status(struct nv50_scanout_status_out *st)
+{
+    ZeroMemory(st, sizeof *st);
+    return vxd_io(NV50_IOCTL_SCANOUT_STATUS, NULL, 0, st, sizeof *st) && st->total;
+}
+
+/* microseconds a frame, on the line counter: 30 wraps timed with QPC */
+static DWORD measure_frame_us(void)
+{
+    struct nv50_scanout_status_out st;
+    LARGE_INTEGER f, a, b;
+    DWORD prev, wraps = 0, t0 = GetTickCount();
+    QueryPerformanceFrequency(&f);
+    if (!scan_status(&st)) return 0;
+    prev = st.line;
+    for (;;) {
+        if (!scan_status(&st) || GetTickCount() - t0 > 200) return 0;
+        if (st.line < prev) break;
+        prev = st.line;
+    }
+    QueryPerformanceCounter(&a);
+    prev = st.line;
+    while (wraps < 30 && GetTickCount() - t0 < 1500) {
+        if (!scan_status(&st)) return 0;
+        if (st.line < prev) wraps++;
+        prev = st.line;
+    }
+    QueryPerformanceCounter(&b);
+    return wraps == 30 ? (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart / 30) : 0;
+}
+
+static void pump(void)
+{
+    MSG msg;
+    while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+}
+
+struct pcase {
+    DWORD vsync, div, interval;
+    DWORD n;                            /* refreshes a Present, 0 = not held */
+    const char *what;
+};
+
+static const struct pcase pcases[] = {
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_ONE, 1, "application, interval ONE" },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_DEFAULT, 1, "application, interval DEFAULT" },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 0, "application, interval IMMEDIATE: not held" },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_TWO, 2, "application, interval TWO" },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_THREE, 3, "application, interval THREE" },
+    { NV50_VSYNC_APP, 1, D3DPRESENT_INTERVAL_FOUR, 4, "application, interval FOUR" },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_IMMEDIATE, 1, "vsync on: IMMEDIATE waits" },
+    { NV50_VSYNC_ON, 1, D3DPRESENT_INTERVAL_TWO, 1, "vsync on: TWO ignored" },
+    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_ONE, 0, "vsync off: ONE not held" },
+    { NV50_VSYNC_OFF, 1, D3DPRESENT_INTERVAL_THREE, 0, "vsync off: THREE ignored" },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_ONE, 2, "frame limit 1/2" },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_IMMEDIATE, 2, "frame limit 1/2 with IMMEDIATE: still 1/2" },
+    { NV50_VSYNC_APP, 3, D3DPRESENT_INTERVAL_TWO, 3, "frame limit 1/3 over TWO: the larger, 3" },
+    { NV50_VSYNC_APP, 2, D3DPRESENT_INTERVAL_FOUR, 4, "frame limit 1/2 under FOUR: the larger, 4" },
+    { NV50_VSYNC_OFF, 4, D3DPRESENT_INTERVAL_ONE, 4, "vsync off, frame limit 1/4" },
+};
+
+static void present_tests(void)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    IDirect3D8 *d3d;
+    IDirect3DDevice8 *dev = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    D3DFORMAT fmt;
+    WNDCLASSA wc;
+    HWND hwnd;
+    HRESULT hr;
+    DWORD frame_us, i;
+
+    if (!create || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "present: Direct3DCreate8");
+        return;
+    }
+    if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &g_saved, sizeof g_saved)) {
+        check(FALSE, "present: SETTINGS_GET through nv50core.vxd (error %lu)", GetLastError());
+        IDirect3D8_Release(d3d);
+        return;
+    }
+    g_have_saved = TRUE;
+    say("present: settings found: vsync %lu, frame limit 1/%lu (gen %lu); put back at the end", (DWORD)g_saved.vsync,
+        (DWORD)g_saved.fps_div, (DWORD)g_saved.gen);
+    fmt = SUCCEEDED(IDirect3D8_CheckDeviceType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8,
+                                                D3DFMT_X8R8G8B8, FALSE)) ? D3DFMT_X8R8G8B8 : D3DFMT_R5G6B5;
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "d3d8present";
+    wc.hbrBackground = NULL;            /* no gdi32: the device paints the window */
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8present", "d3d8test present", WS_POPUP | WS_VISIBLE, 0, 0,
+                           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = 640;
+    pp.BackBufferHeight = 480;
+    pp.BackBufferFormat = fmt;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_FLIP;
+    pp.hDeviceWindow = hwnd;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+    set_policy(NV50_VSYNC_APP, 1);
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "present: full-screen device 640x480, format %lu, one back buffer, FLIP (%08lx)", (DWORD)fmt, hr);
+    if (FAILED(hr)) goto out;
+    for (i = 0; i < 20; i++) {
+        IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        pump();
+    }
+    frame_us = measure_frame_us();
+    check(frame_us >= 5000 && frame_us <= 50000, "present: the display's frame on the line counter: %lu us", frame_us);
+    if (frame_us < 5000 || frame_us > 50000) goto out;
+    for (i = 0; i < sizeof pcases / sizeof pcases[0]; i++) {
+        const struct pcase *c = &pcases[i];
+        LARGE_INTEGER f, a, b;
+        DWORD n = 0, us, rate10, want10, t0;
+        HRESULT first = D3D_OK;
+        BOOL ok;
+        if (!set_policy(c->vsync, c->div)) {
+            check(FALSE, "present %s: SETTINGS_SET", c->what);
+            continue;
+        }
+        pp.FullScreen_PresentationInterval = c->interval;
+        hr = IDirect3DDevice8_Reset(dev, &pp);
+        if (FAILED(hr)) {
+            check(FALSE, "present %s: Reset with interval %08lx (%08lx)", c->what, c->interval, hr);
+            continue;
+        }
+        t0 = GetTickCount();
+        while (GetTickCount() - t0 < 400) {     /* settle: the HAL re-reads the settings within 250 ms anyway */
+            IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0x00202020, 1.0f, 0);
+            hr = IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+            if (FAILED(hr) && SUCCEEDED(first)) first = hr;
+            pump();
+        }
+        QueryPerformanceFrequency(&f);
+        QueryPerformanceCounter(&a);
+        do {
+            IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, (n & 7) * 0x00101010, 1.0f, 0);
+            hr = IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+            if (FAILED(hr) && SUCCEEDED(first)) first = hr;
+            n++;
+            if (!(n & 15)) pump();
+            QueryPerformanceCounter(&b);
+        } while ((b.QuadPart - a.QuadPart) * 1000 / f.QuadPart < 2000);
+        us = (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart);
+        rate10 = (DWORD)((__int64)n * 10000000 / us);
+        if (c->n) {
+            DWORD want = (DWORD)((__int64)us / ((__int64)frame_us * c->n));
+            want10 = 10000000 / (frame_us * c->n);
+            ok = n + 2 + want / 25 >= want && n <= want + 2 + want / 25;
+            check(ok && SUCCEEDED(first), "present %s: %lu.%lu a second, want %lu.%lu (refresh / %lu) (%08lx)", c->what,
+                  rate10 / 10, rate10 % 10, want10 / 10, want10 % 10, c->n, first);
+        } else {
+            want10 = 15000000 / frame_us;
+            check(rate10 >= want10 && SUCCEEDED(first), "present %s: %lu.%lu a second, want at least %lu.%lu "
+                  "(1.5 x refresh) (%08lx)", c->what, rate10 / 10, rate10 % 10, want10 / 10, want10 % 10, first);
+        }
+    }
+out:
+    if (dev) IDirect3DDevice8_Release(dev);
+    IDirect3D8_Release(d3d);
+    DestroyWindow(hwnd);
+    if (g_have_saved) {
+        struct nv50_settings got;
+        if (vxd_io(NV50_IOCTL_SETTINGS_SET, &g_saved, sizeof g_saved, &got, sizeof got))
+            say("present: settings put back: vsync %lu, frame limit 1/%lu", (DWORD)got.vsync, (DWORD)got.fps_div);
+        else
+            check(FALSE, "present: putting the settings back (SETTINGS_SET)");
+        g_have_saved = FALSE;
+    }
+}
+
 void WINAPI start(void)
 {
-    say("start (D7: the DX8 path; phase 6: shaders)");
+    const char *cl = GetCommandLineA();
+    if (lstrlenA(cl) >= 7 && lstrcmpiA(cl + lstrlenA(cl) - 7, "present") == 0) {
+        say("start: present (T3: Present's rate per interval and vsync setting)");
+        present_tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
+    say("start (D7: the DX8 path; phase 6: shaders; T3: Present's rate)");
     tests();
+    present_tests();
     say("done: %d failure(s), %d known failure(s) (marked \"FAIL(known: ...)\", expected today)", fails, fails_known);
     ExitProcess(fails != 0);
 }

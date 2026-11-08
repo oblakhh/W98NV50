@@ -135,11 +135,13 @@ $(OUT)/d3dasm: ../gen/d3dasm.c ../gen/d3dasm.h ../../shader/frontend/d3dtok.h ..
 $(OUT)/d3d8test/shaders.h: d3d8test/shaders.asm $(OUT)/d3dasm
 	@mkdir -p $(OUT)/d3d8test
 	$(OUT)/d3dasm -h tools/win98/d3d8test/shaders.asm < d3d8test/shaders.asm > $@.tmp && mv $@.tmp $@
+# T3: "d3d8test present" (also at the end of the full run) talks to
+# nv50core.vxd for the settings and the line counter (api.h).
 d3d8test: $(OUT)/d3d8test/d3d8test.exe
-$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(OUT)/d3d8test/shaders.h
+$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(OUT)/d3d8test/shaders.h ../../core/include/nv50core/api.h
 	@mkdir -p $(OUT)/d3d8test
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    -I$(OUT)/d3d8test d3d8test/d3d8test.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -I$(OUT)/d3d8test -I../../core/include d3d8test/d3d8test.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 

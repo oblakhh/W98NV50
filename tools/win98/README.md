@@ -56,6 +56,16 @@
   ReplacePage's page id, the page's WM_INITDIALOG with the sheet's tabs,
   and once per process the display driver keys and the handlers already
   registered.
+  (switches the mode; `ddtest desktop` skips this part), under vsync
+  "application" and frame limit 1/1 whatever the settings were (put back
+  at the end), and the T3 flip-rate check (`ddtest vsync` alone): for 20
+  combinations of the vsync / frame-limit settings (set through the VxD)
+  and DDFLIP_WAIT / NOVSYNC / INTERVALn, the flips in 2 s at 640x480x16
+  against refresh / n, or at least 1.5 x refresh when nothing holds them.
+- `d3d8test/` — the DX8 path (hal32/README.md D7, phase 6 shaders), then
+  the T3 check (`d3d8test present` alone): Present's rate in a full-screen
+  640x480 device for each PresentationInterval under the vsync /
+  frame-limit settings, as ddtest's.
 
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).

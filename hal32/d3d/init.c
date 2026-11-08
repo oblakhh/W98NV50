@@ -166,8 +166,11 @@ static void caps8(D3DCAPS8 *c)
     ZeroMemory(c, sizeof *c);
     c->DeviceType = D3DDEVTYPE_HAL;
     c->Caps2 = D3DCAPS2_CANRENDERWINDOWED;
-    /* not IMMEDIATE: Flip32 waits for the take point whatever the flags */
-    c->PresentationIntervals = D3DPRESENT_INTERVAL_ONE;
+    /* T3 (flip.c): the runtime turns IMMEDIATE into DDFLIP_NOVSYNC and
+     * TWO..FOUR into DDFLIP_INTERVALn; `d3d8test present` measures the
+     * rate of each under every vsync setting */
+    c->PresentationIntervals = D3DPRESENT_INTERVAL_IMMEDIATE | D3DPRESENT_INTERVAL_ONE | D3DPRESENT_INTERVAL_TWO |
+                               D3DPRESENT_INTERVAL_THREE | D3DPRESENT_INTERVAL_FOUR;
     c->DevCaps = h->dwDevCaps & ~(DWORD)D3DDEVCAPS_FLOATTLVERTEX;     /* a DX7 bit, undefined in DX8 */
     /* COLORWRITEENABLE and BLENDOP: render states the DX7 interface has no
      * caps bit for; d3d8test checks both */

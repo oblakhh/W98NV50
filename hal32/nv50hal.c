@@ -222,6 +222,10 @@ DWORD WINAPI DriverInit(DWORD context)
      * 2026-11-02): DDRAW16 hands it to nv50.drv's SetPalette, which is
      * where the DAC is made fast (drv16/palette.c). */
     hi->ddCaps.dwCaps2 = DDCAPS2_WIDESURFACES;         /* the 2D engine takes up to 8192 wide */
+    /* DDFLIP_NOVSYNC and DDFLIP_INTERVAL2..4 (flip.c, docs/drivertab-plan.md
+     * T3): the flip rate under each flag and vsync setting is what
+     * `ddtest vsync` measures */
+    hi->ddCaps.dwCaps2 |= DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL;
     hi->ddCaps.dwVidMemTotal = vid_total();
     hi->ddCaps.dwVidMemFree = vid_total() - vid_used;
     if (chan_ready()) {                 /* Direct3D (phase 5, d3d/) */

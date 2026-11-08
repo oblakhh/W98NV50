@@ -26,7 +26,12 @@
  * Modes: exclusive full screen, SetDisplayMode 640x480 at 8/16/32 bpp (the
  *   hand-off's DDCREATEDRIVEROBJECT again), in each the primary and an
  *   offscreen surface written, blitted and compared through Lock, and the
- *   bltcheck.
+ *   bltcheck. The flip checks run under vsync "application" and frame
+ *   limit 1/1, whatever the settings were (put back at the end).
+ * T3 (vsync, also alone as "ddtest vsync"): the flip rate at 640x480x16
+ *   for each vsync / frame-limit setting (set through the VxD) and
+ *   DDFLIP_NOVSYNC / DDFLIP_INTERVALn, against the refresh on the line
+ *   counter (test_vsync below).
  *
  * Every check prints one "ddtest: ..." line to port 0xE9 (QEMU debugcon,
  * ~/win98/debugcon.log); failures contain "FAIL". The last line counts
@@ -1767,6 +1772,243 @@ out:
     IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
 }
 
+/* ---------------------------------------------------------------- vsync (T3)
+ * The driver's vsync and frame-limit settings (api.h struct nv50_settings,
+ * docs/drivertab-plan.md T3) against the application's DDFLIP flags: per
+ * case the settings are set through the VxD (SETTINGS_SET), a new chain
+ * is made (the HAL reads the settings there), and the flips accepted in
+ * 2 s are counted, each frame a colour fill of the back buffer, against
+ * the refresh measured on the display's line counter. A held case must
+ * run at refresh / n (within 4 % and 2 flips); a case that is not held at
+ * least at 1.5 x refresh, and without DDFLIP_WAIT it must never see
+ * DDERR_WASSTILLDRAWING. After each case's last flip and 60 ms of HAL
+ * calls (GetScanLine) the display must show the front buffer: with vsync
+ * off the last start waits for the take point and is written by the first
+ * HAL call after it. The settings the run found are put back at the end. */
+
+static struct nv50_settings saved_settings;
+static BOOL have_saved;
+
+static BOOL settings_io(DWORD code, struct nv50_settings *in, struct nv50_settings *out)
+{
+    DWORD got = 0;
+    return vxd_open() && DeviceIoControl(vxd_dev, code, in, in ? sizeof *in : 0, out, out ? sizeof *out : 0, &got, NULL) &&
+           (!out || got == sizeof *out);
+}
+
+/* vsync and the frame limit for what follows; the other settings stay */
+static BOOL set_policy(DWORD vsync, DWORD div)
+{
+    struct nv50_settings s, got;
+    if (!settings_io(NV50_IOCTL_SETTINGS_GET, NULL, &s)) return FALSE;
+    s.vsync = vsync;
+    s.fps_div = div;
+    return settings_io(NV50_IOCTL_SETTINGS_SET, &s, &got) && got.vsync == vsync && got.fps_div == div;
+}
+
+static void settings_save(void)
+{
+    if (have_saved) return;
+    have_saved = settings_io(NV50_IOCTL_SETTINGS_GET, NULL, &saved_settings);
+    if (have_saved)
+        say("settings: found vsync %lu, frame limit 1/%lu (gen %lu); the run sets its own and puts these back",
+            saved_settings.vsync, saved_settings.fps_div, saved_settings.gen);
+}
+
+static void settings_restore(void)
+{
+    struct nv50_settings got;
+    if (!have_saved) return;
+    have_saved = FALSE;
+    if (settings_io(NV50_IOCTL_SETTINGS_SET, &saved_settings, &got))
+        say("settings: put back: vsync %lu, frame limit 1/%lu", got.vsync, got.fps_div);
+    else
+        check(FALSE, "settings: putting the ones found back (SETTINGS_SET)", GetLastError());
+}
+
+/* microseconds a frame, on the line counter: 30 wraps timed with QPC */
+static DWORD measure_frame_us(void)
+{
+    struct nv50_scanout_status_out st;
+    LARGE_INTEGER f, a, b;
+    DWORD prev, wraps = 0, t0 = GetTickCount();
+    QueryPerformanceFrequency(&f);
+    if (!scan_status(&st)) return 0;
+    prev = st.line;
+    for (;;) {                          /* the first wrap starts the clock */
+        if (!scan_status(&st) || GetTickCount() - t0 > 200) return 0;
+        if (st.line < prev) break;
+        prev = st.line;
+    }
+    QueryPerformanceCounter(&a);
+    prev = st.line;
+    while (wraps < 30 && GetTickCount() - t0 < 1500) {
+        if (!scan_status(&st)) return 0;
+        if (st.line < prev) wraps++;
+        prev = st.line;
+    }
+    QueryPerformanceCounter(&b);
+    return wraps == 30 ? (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart / 30) : 0;
+}
+
+struct vcase {
+    DWORD vsync, div, flags;
+    DWORD n;                            /* refreshes a flip, 0 = not held */
+    const char *what;
+};
+
+static const struct vcase vcases[] = {
+    { NV50_VSYNC_APP, 1, DDFLIP_WAIT, 1, "application, DDFLIP_WAIT: one flip a refresh" },
+    { NV50_VSYNC_APP, 1, 0, 1, "application, no DDFLIP_WAIT (Donuts' loop): one a refresh" },
+    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_NOVSYNC, 0, "application, DDFLIP_NOVSYNC: not held" },
+    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_INTERVAL2, 2, "application, DDFLIP_INTERVAL2" },
+    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_INTERVAL3, 3, "application, DDFLIP_INTERVAL3" },
+    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_INTERVAL4, 4, "application, DDFLIP_INTERVAL4" },
+    { NV50_VSYNC_ON, 1, DDFLIP_WAIT | DDFLIP_NOVSYNC, 1, "vsync on: DDFLIP_NOVSYNC ignored" },
+    { NV50_VSYNC_ON, 1, DDFLIP_WAIT | DDFLIP_INTERVAL2, 1, "vsync on: DDFLIP_INTERVAL2 ignored" },
+    { NV50_VSYNC_OFF, 1, DDFLIP_WAIT, 0, "vsync off, DDFLIP_WAIT: not held" },
+    { NV50_VSYNC_OFF, 1, 0, 0, "vsync off, no DDFLIP_WAIT: never WASSTILLDRAWING" },
+    { NV50_VSYNC_OFF, 1, DDFLIP_WAIT | DDFLIP_INTERVAL3, 0, "vsync off: DDFLIP_INTERVAL3 ignored" },
+    { NV50_VSYNC_APP, 2, DDFLIP_WAIT, 2, "frame limit 1/2" },
+    { NV50_VSYNC_APP, 3, DDFLIP_WAIT, 3, "frame limit 1/3" },
+    { NV50_VSYNC_APP, 4, DDFLIP_WAIT, 4, "frame limit 1/4" },
+    { NV50_VSYNC_APP, 4, 0, 4, "frame limit 1/4, no DDFLIP_WAIT" },
+    { NV50_VSYNC_APP, 2, DDFLIP_WAIT | DDFLIP_INTERVAL3, 3, "frame limit 1/2 under DDFLIP_INTERVAL3: the larger, 3" },
+    { NV50_VSYNC_APP, 3, DDFLIP_WAIT | DDFLIP_INTERVAL2, 3, "frame limit 1/3 over DDFLIP_INTERVAL2: the larger, 3" },
+    { NV50_VSYNC_APP, 2, DDFLIP_WAIT | DDFLIP_NOVSYNC, 2, "frame limit 1/2 with DDFLIP_NOVSYNC: still 1/2" },
+    { NV50_VSYNC_OFF, 2, DDFLIP_WAIT, 2, "vsync off, frame limit 1/2" },
+    { NV50_VSYNC_ON, 3, DDFLIP_WAIT, 3, "vsync on, frame limit 1/3" },
+};
+
+static void vsync_case(LPDIRECTDRAW dd, HWND wnd, const struct vcase *c, DWORD frame_us)
+{
+    LPDIRECTDRAWSURFACE front = NULL, back = NULL;
+    struct nv50_scanout_status_out st;
+    DDSURFACEDESC sd;
+    DDSCAPS caps;
+    DDBLTFX fx;
+    LARGE_INTEGER f, a, b;
+    HRESULT hr = DD_OK, first_hr = DD_OK;
+    DWORD flips = 0, still = 0, us, rate10, want10, line, t0, i, off0, off1;
+    char what[240];
+    BOOL ok;
+
+    if (!set_policy(c->vsync, c->div)) {
+        check(FALSE, "vsync: SETTINGS_SET", GetLastError());
+        return;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX;
+    sd.dwBackBufferCount = 1;
+    if (FAILED(hr = IDirectDraw_CreateSurface(dd, &sd, &front, NULL))) {
+        check(FALSE, "vsync: flip chain", hr);
+        return;
+    }
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    if (FAILED(hr = IDirectDrawSurface_GetAttachedSurface(front, &caps, &back))) {
+        check(FALSE, "vsync: back buffer", hr);
+        goto out;
+    }
+    QueryPerformanceFrequency(&f);
+    for (i = 0; i < 10; i++) {          /* into the rhythm */
+        while ((hr = IDirectDrawSurface_Flip(front, NULL, c->flags)) == DDERR_WASSTILLDRAWING)
+            ;
+        if (!i) first_hr = hr;
+    }
+    off0 = surf_ptr(front) - fb_lin;    /* the front after an even number of flips from here */
+    off1 = surf_ptr(back) - fb_lin;
+    QueryPerformanceCounter(&a);
+    do {
+        fx_fill(&fx, (flips & 7) * 0x0841);
+        IDirectDrawSurface_Blt(back, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        /* the fill done first: what holds a Flip is then the HAL's rule,
+         * not the runtime finding its target busy (GetBltStatus) */
+        while (IDirectDrawSurface_GetBltStatus(back, DDGBS_ISBLTDONE) == DDERR_WASSTILLDRAWING)
+            ;
+        while ((hr = IDirectDrawSurface_Flip(front, NULL, c->flags)) == DDERR_WASSTILLDRAWING)
+            still++;
+        if (FAILED(hr) && SUCCEEDED(first_hr)) first_hr = hr;
+        flips++;
+        QueryPerformanceCounter(&b);
+    } while ((b.QuadPart - a.QuadPart) * 1000 / f.QuadPart < 2000);
+    us = (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart);
+    rate10 = (DWORD)((__int64)flips * 10000000 / us);
+    if (c->n) {
+        DWORD want = (DWORD)((__int64)us / ((__int64)frame_us * c->n));     /* flips in the time measured */
+        want10 = 10000000 / (frame_us * c->n);
+        ok = flips + 2 + want / 25 >= want && flips <= want + 2 + want / 25;
+        wsprintfA(what, "vsync %s: %lu.%lu flips a second, want %lu.%lu (refresh / %lu); %lu WASSTILLDRAWING", c->what,
+                  rate10 / 10, rate10 % 10, want10 / 10, want10 % 10, c->n, still);
+    } else {
+        want10 = 15 * 10000000 / (frame_us * 10);
+        ok = rate10 >= want10 && ((c->flags & DDFLIP_WAIT) || still == 0);
+        wsprintfA(what, "vsync %s: %lu.%lu flips a second, want at least %lu.%lu (1.5 x refresh); %lu WASSTILLDRAWING",
+                  c->what, rate10 / 10, rate10 % 10, want10 / 10, want10 % 10, still);
+    }
+    check(ok && SUCCEEDED(first_hr), what, first_hr);
+    if (!c->n) {
+        /* Known hole of latest wins, recorded, not a check: without a HAL
+         * call after the last flip, its start may still wait in the HAL
+         * (hal32/README.md). SCANOUT_STATUS goes to the VxD directly. */
+        DWORD want_off = flips & 1 ? off1 : off0;
+        Sleep(50);
+        scan_status(&st);
+        say("vsync %s: info: 50 ms after the last flip, no HAL call: start %lx, front %lx (%s)", c->what, st.base,
+            want_off, st.base == want_off ? "written" : "still waiting for a HAL call: known");
+    }
+    /* the last start written once a HAL call comes after the take point
+     * (native: the start pushed with its UPDATE, taken at the next blank) */
+    t0 = GetTickCount();
+    while (GetTickCount() - t0 < 60) IDirectDraw_GetScanLine(dd, &line);
+    Sleep(40);
+    wsprintfA(what, "vsync %s: after the last flip and 60 ms of HAL calls the display's start is the front buffer (%lx)",
+              c->what, surf_ptr(front) - fb_lin);
+    check(scan_status(&st) && st.base == surf_ptr(front) - fb_lin, what, st.base);
+out:
+    if (back) IDirectDrawSurface_Release(back);
+    IDirectDrawSurface_Release(front);
+    (void)wnd;
+}
+
+static void test_vsync(LPDIRECTDRAW dd, HWND wnd)
+{
+    DDCAPS hal, hel;
+    HRESULT hr;
+    DWORD frame_us, i;
+    char what[160];
+
+    ZeroMemory(&hal, sizeof hal);
+    ZeroMemory(&hel, sizeof hel);
+    hal.dwSize = hel.dwSize = sizeof hal;
+    hr = IDirectDraw_GetCaps(dd, &hal, &hel);
+    check(SUCCEEDED(hr) && (hal.dwCaps2 & (DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL)) ==
+                               (DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL),
+          "vsync: the driver offers DDCAPS2_FLIPNOVSYNC and DDCAPS2_FLIPINTERVAL", hal.dwCaps2);
+    if (!vxd_open()) {
+        check(FALSE, "vsync: nv50core.vxd", GetLastError());
+        return;
+    }
+    settings_save();
+    hr = IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    if (SUCCEEDED(hr)) hr = IDirectDraw_SetDisplayMode(dd, 640, 480, 16);
+    check(SUCCEEDED(hr), "vsync: exclusive 640x480x16", hr);
+    if (FAILED(hr)) goto out;
+    settle(wnd, TRUE);
+    frame_us = measure_frame_us();
+    wsprintfA(what, "vsync: the display's frame on the line counter: %lu us (%lu.%lu Hz)", frame_us,
+              frame_us ? 1000000 / frame_us : 0, frame_us ? 10000000 / frame_us % 10 : 0);
+    check(frame_us >= 5000 && frame_us <= 50000, what, 0);
+    if (frame_us >= 5000 && frame_us <= 50000)
+        for (i = 0; i < sizeof vcases / sizeof vcases[0]; i++) vsync_case(dd, wnd, &vcases[i], frame_us);
+    IDirectDraw_RestoreDisplayMode(dd);
+out:
+    IDirectDraw_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+    SetWindowPos(wnd, NULL, 0, 0, 1, 1, SWP_NOZORDER);
+    settings_restore();
+}
+
 static void test_modes(LPDIRECTDRAW dd, HWND wnd)
 {
     static const DWORD depths[3] = { 8, 16, 32 };
@@ -1855,6 +2097,7 @@ void __stdcall start(void)
     BOOL latch3 = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "latch3") == 0;
     BOOL band = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "band") == 0;
     BOOL rate = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "rate") == 0;
+    BOOL vsync = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "vsync") == 0;
     BOOL vlook = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "vlook8") == 0;
     DWORD look_bpp = vlook ? 8 : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "look8") == 0    ? 8
                      : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look16") == 0 ? 16
@@ -1911,6 +2154,10 @@ void __stdcall start(void)
         flip_rate(dd, wnd);
         goto out;
     }
+    if (vsync) {
+        test_vsync(dd, wnd);
+        goto out;
+    }
     if (look_bpp) {
         look(dd, wnd, look_bpp, vlook);
         goto out;
@@ -1939,8 +2186,15 @@ void __stdcall start(void)
     }
     test_primary(dd);
     test_surfaces(dd, dd2);
-    if (!desktop_only) test_modes(dd, wnd);
+    if (!desktop_only) {
+        /* the flip checks assume the default vsync and frame limit (T3) */
+        settings_save();
+        if (have_saved && !set_policy(NV50_VSYNC_APP, 1)) check(FALSE, "settings: vsync application, frame limit 1/1", 0);
+        test_modes(dd, wnd);
+        test_vsync(dd, wnd);
+    }
 out:
+    settings_restore();
     if (dd2) IDirectDraw2_Release(dd2);
     if (dd) IDirectDraw_Release(dd);
     say("done, %d failure(s)", fails);

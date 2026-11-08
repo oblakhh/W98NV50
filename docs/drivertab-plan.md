@@ -214,7 +214,7 @@ is only **whether the application is throttled to the take**.
 
 The flags (V, `W/include/ddraw.h:246-251,717-718`): `DDFLIP_NOVSYNC`
 0x00000008 and `DDFLIP_INTERVAL2/3/4` 0x02000000/0x03000000/0x04000000
-(bits 24-25 hold 2..4), advertised with `DDCAPS2_FLIPNOVSYNC` 0x00400000
+(bits 24-26 hold 2..4), advertised with `DDCAPS2_FLIPNOVSYNC` 0x00400000
 and `DDCAPS2_FLIPINTERVAL` 0x00200000; the DX8 runtime maps a swap
 chain's `D3DPRESENT_INTERVAL_IMMEDIATE` (0x80000000, `W/include/
 d3d8caps.h:123`) onto `DDFLIP_NOVSYNC` and INTERVAL_TWO..FOUR onto
@@ -525,6 +525,32 @@ d3d8test checks pass on both display paths (`NativeDisplay=0` once), the
 3DMark2000 number is recorded, and no flip-related regression in the
 DX7 samples (Donuts' rate 60 with 1/1). *Needs:* the VM. *Parallel with
 M5:* yes (hal32 only).
+
+*Status 2026-11-08 (T3 written, not yet run in the VM):* the rule per
+Flip is `core/settings.c` `nv50_flip_rule` (unit-tested): `takes` =
+max(DDFLIP_INTERVALn in application mode, fps_div), `nowait` for
+NOVSYNC/off, `latest` = nowait with takes 1. The take points are counted
+up to 4 after each write (`nv50_flip_takes_line`, the old one-take rule
+for takes 1, checked equal in the test; `nv50_flip_takes_time` for the
+time fallback with a frame to spare; 100 ms a take as the last limit).
+Latest wins keeps one queued target, written by the next Flip or the
+first HAL entry after the take (`hal_enter` -> `flip_poll`; Flip itself
+writes the newer target instead; a Flip to the start written last writes
+nothing, so two buffers flipped faster than the display do not restart
+the count every other frame). Known hole, recorded by `ddtest vsync` as
+an info line, not a check: an application that makes no HAL call after
+its last flip leaves that start waiting (a static "loading" frame drawn
+once). Writing at once on the VBE path, where repeated CRTC writes are
+harmless, would close it there; the native path needs the EVO UPDATE
+queue measured first. GetFlipStatus: ISFLIPDONE = taken once
+(or nowait), CANFLIP = a Flip would be taken. The DDFLIP_* and
+DDCAPS2_FLIP* names come from MinGW's <ddraw.h> (already frozen in
+hal32/ddi/tests/values.c), so ddrawi9x.h is unchanged; the interval mask
+is local to flip.c. Caps advertised with the checks in the same change:
+`ddtest vsync` (20 cases, also at the end of the full run) and `d3d8test
+present` (15 cases, also at the end of the full run). Still to do in the
+VM: those runs on both display paths, the flag mapping in the log, the
+3DMark2000 numbers, Donuts.
 
 **T4 — Fan modes (Linux with the card on nouveau once; VM).** First the
 rule-5 diff of §2.4 (nouveau driving the fan; dump to `ref/dumps/<date>-
