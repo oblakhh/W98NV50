@@ -35,6 +35,25 @@ int nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy)
     return nv50_native_release(c, reason, policy);
 }
 
+/* the hardware cursor (M8) exists only on the native path: the VBE path's
+ * display driver keeps the DIB engine's software cursor */
+int nv50_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in *in, const u8 *bits, struct nv50_cursor_set_out *out)
+{
+    if (!nv50_native_up(c)) {
+        os_memset(out, 0, sizeof *out);
+        out->mode = NV50_CURSOR_SOFT;
+        out->reason = NV50_CURSOR_WHY_NOCHAN;
+        return NV50_ERR_UNSUPP;
+    }
+    return nv50_native_cursor_set(c, in, bits, out);
+}
+
+int nv50_cursor_move(struct nv50_core *c, s32 x, s32 y)
+{
+    if (!nv50_native_up(c)) return NV50_ERR_UNSUPP;
+    return nv50_native_cursor_move(c, x, y);
+}
+
 /* The head that shows the picture: the first whose timing state is a real
  * mode (the VBIOS leaves placeholders such as 5 x 8 in the unused one). */
 static u32 vbe_head(struct nv50_core *c)

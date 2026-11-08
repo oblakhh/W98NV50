@@ -31,6 +31,12 @@
  *    head's raster (the sink's timing) and names the desktop's rows in
  *    it, PALETTE_SET writes the other half of a double-buffered LUT and
  *    points the head at it (nouveau's olut).
+ *  - CURSOR_SET (M8, curs.c) converts USER's shape into the other half of
+ *    a double-buffered cursor image BO and pushes the head's cursor
+ *    methods with an UPDATE; the shape is kept and pushed again by every
+ *    mode set (after a release too). CURSOR_MOVE writes the cursor PIO
+ *    channel. MODE_RELEASE turns the cursor off and deactivates its
+ *    channel before the engine is released.
  *
  * Portable (GCC and Open Watcom). Everything that touches the engine runs
  * outside os_lock (the waits poll with interrupts on).
@@ -280,6 +286,144 @@ static void lut_free(struct nv50_core *c, struct nv50_native *n)
     n->lut = NULL;
 }
 
+/* ---------------------------------------------------------------- the cursor (M8) */
+
+static int curs_ensure(struct nv50_core *c, struct nv50_native *n)
+{
+    if (n->curs_bo) return NV50_OK;
+    n->curs_bo = nv50_bo_new_kernel(c, 2 * NV50_CURS_IMAGE_BYTES, NV50_BO_FLAG_ZERO);
+    if (!n->curs_bo || !n->curs_bo->cpu || (n->curs_bo->vram_offset & 0xff)) {
+        os_err("native: cannot allocate the cursor images (CPU-mapped VRAM, 256-byte aligned)");
+        n->curs_bo = NULL;
+        return NV50_ERR_NOMEM;
+    }
+    n->curs_half = 0;
+    os_info("native: cursor images at VRAM %llx (two)", (unsigned long long)n->curs_bo->vram_offset);
+    return NV50_OK;
+}
+
+static const char *comp_name(u32 comp)
+{
+    return comp == NV50_CURSOR_COMP_XOR ? "xor" : comp == NV50_CURSOR_COMP_PREMULT ? "premult" : "alpha";
+}
+
+int nv50_native_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in *in, const u8 *bits,
+                           struct nv50_cursor_set_out *out)
+{
+    struct nv50_native *n = c->native;
+    struct nv50_cursor_conv cv;
+    struct nv50_disp_cursor cur;
+    u32 *img, half;
+    int r;
+
+    os_memset(out, 0, sizeof *out);
+    if (!nv50_native_up(c)) {
+        out->mode = NV50_CURSOR_SOFT;
+        out->reason = NV50_CURSOR_WHY_NOCHAN;
+        return NV50_ERR_HW;
+    }
+    n->curs_sets++;
+    if (!c->disp->curs.init) {
+        /* no cursor channel this session: the shape is the DIB engine's,
+         * and the head shows no cursor */
+        out->mode = NV50_CURSOR_SOFT;
+        out->reason = NV50_CURSOR_WHY_NOCHAN;
+        n->shape = *out;
+        return NV50_OK;
+    }
+    if (in->flags & NV50_CURSORF_HIDE) {
+        os_memset(&cur, 0, sizeof cur);
+        r = n->hwcur.enable ? nv50_disp_set_cursor(c, n->head, &cur) : NV50_OK;
+        if (r != NV50_OK) {
+            os_err("native: cursor hide: push failed (%d)", r);
+            return r;
+        }
+        n->hwcur = cur;
+        out->mode = NV50_CURSOR_OFF;
+        n->shape = *out;
+        return NV50_OK;
+    }
+    if (!bits) return NV50_ERR_INVAL;
+    if ((r = curs_ensure(c, n)) != NV50_OK) return r;
+    img = (u32 *)os_malloc(NV50_CURS_IMAGE_BYTES);
+    if (!img) return NV50_ERR_NOMEM;
+    nv50_cursor_convert(in, bits, n->palette, img, &cv);
+    out->mode = cv.mode;
+    out->comp = cv.comp;
+    out->size = cv.size;
+    out->reason = cv.reason;
+    os_memset(&cur, 0, sizeof cur);
+    if (cv.mode == NV50_CURSOR_HW) {
+        /* the other image: the engine may read the current one until the
+         * vertical blank takes the UPDATE */
+        half = n->curs_half ^ 1u;
+        os_memcpy((u8 *)n->curs_bo->cpu + half * NV50_CURS_IMAGE_BYTES, img, cv.size * cv.size * 4u);
+        os_wmb();
+        cur.enable = NV_TRUE;
+        cur.size = cv.size;
+        cur.comp = cv.comp;
+        cur.vram_offset = n->curs_bo->vram_offset + half * NV50_CURS_IMAGE_BYTES;
+    } else {
+        half = n->curs_half;
+    }
+    os_free(img);
+    /* HW: show it; SOFT/OFF: the head's cursor goes off (the caller draws
+     * the shape itself, or nothing) */
+    if (cur.enable || n->hwcur.enable) {
+        r = nv50_disp_set_cursor(c, n->head, &cur);
+        if (r != NV50_OK) {
+            os_err("native: cursor set: push failed (%d)", r);
+            return r;
+        }
+    }
+    n->curs_half = half;
+    n->hwcur = cur;
+    n->shape = *out;
+    n->curs_hot_x = in->hot_x;
+    n->curs_hot_y = in->hot_y;
+    os_info("native: cursor %ux%u hot %u,%u %s xor %u bpp: %u opaque, %u inverting, %u clear -> %s (%s, %u x %u, image %u)",
+            in->width, in->height, in->hot_x, in->hot_y, in->xor_bpp == 1 ? "mono" : "colour", in->xor_bpp, cv.n_opaque,
+            cv.n_invert, cv.n_clear, cv.mode == NV50_CURSOR_HW ? "hardware" : cv.mode == NV50_CURSOR_OFF ? "off (empty)" :
+            cv.reason == NV50_CURSOR_WHY_SIZE ? "SOFTWARE (too large)" : "SOFTWARE (format)",
+            comp_name(cv.comp), cv.size, cv.size, half);
+    /* the position again: the hot spot may have moved (CURSOR_MOVE clients;
+     * the user-page clients re-send theirs) */
+    if (cur.enable && n->curs_pos_known) nv50_curs_point(c, n->curs_x - (s32)n->curs_hot_x, n->curs_y - (s32)n->curs_hot_y);
+    return NV50_OK;
+}
+
+int nv50_native_cursor_move(struct nv50_core *c, s32 x, s32 y)
+{
+    struct nv50_native *n = c->native;
+    if (!nv50_native_up(c)) return NV50_ERR_HW;
+    n->curs_x = x;
+    n->curs_y = y;
+    n->curs_pos_known = NV_TRUE;
+    n->curs_moves++;
+    if (!c->disp->curs.init) return NV50_ERR_HW;
+    return nv50_curs_point(c, x - (s32)n->curs_hot_x, y - (s32)n->curs_hot_y);
+}
+
+u32 nv50_native_curs_lin(const struct nv50_core *c)
+{
+    if (!nv50_native_up(c) || !c->disp->curs.init || !c->bar0.cpu) return 0;
+    return (u32)(uptr)c->bar0.cpu + 0x00640000u + NV50_DISP_CURS_CHID * 0x1000u;
+}
+
+/* before the engine is released or finished: the head's cursor off (an
+ * UPDATE the release's drain waits for) and the cursor channel down; the
+ * shape stays in n->hwcur for the next mode set. */
+static void curs_park(struct nv50_core *c, struct nv50_native *n)
+{
+    struct nv50_disp_cursor off;
+    if (!c->disp || c->disp->released || !c->disp->init_done) return;
+    if (!c->disp->curs.init) return;
+    os_memset(&off, 0, sizeof off);
+    if (n->hwcur.enable && nv50_disp_set_cursor(c, n->head, &off) != NV50_OK)
+        os_warn("native: release: the cursor-off push failed; the VBIOS inherits the cursor state");
+    nv50_curs_chan_fini(c);
+}
+
 /* ---------------------------------------------------------------- mode set */
 
 static void log_release_state(struct nv50_core *c, const char *when)
@@ -363,12 +507,21 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         fb.lut_offset = n->lut->vram_offset + n->lut_half * NATIVE_LUT_HALF;
     }
 
-    r = nv50_disp_set_mode(c, n->head, n->outp, &n->timing, &fb, in->scale);
+    /* the cursor shape set before (across a mode change or a release) is
+     * shown again by this set: the head's cursor methods go with the mode */
+    if (n->hwcur.enable && (!n->curs_bo || !c->disp->curs.init)) {
+        os_info("native: the cursor shape is dropped (%s)", n->curs_bo ? "no cursor channel" : "no image memory");
+        os_memset(&n->hwcur, 0, sizeof n->hwcur);
+        n->shape.mode = NV50_CURSOR_SOFT;
+        n->shape.reason = NV50_CURSOR_WHY_NOCHAN;
+    }
+    r = nv50_disp_set_mode(c, n->head, n->outp, &n->timing, &fb, in->scale, n->hwcur.enable ? &n->hwcur : NULL);
     if (r != NV50_OK) {
         /* The engine is ours but shows nothing we can trust. Give it back
          * (nv50_native_release FULL) so the display driver's VBE fallback
          * runs against the state the VBIOS expects; and refuse from now on. */
         os_err("native: mode set %u FAILED (%d): releasing the engine for the VBE fallback", in->id, r);
+        os_memset(&n->hwcur, 0, sizeof n->hwcur);
         nv50_native_release(c, NV50_RELEASE_OTHER, NV50_PARK_FULL);
         n->state = NV50_DISPS_FAILED;
         return r;
@@ -385,6 +538,8 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     c->fb_bpp = fb.bpp;
     n->state = NV50_DISPS_UP;
     n->sets++;
+    if (n->hwcur.enable && n->curs_pos_known)
+        nv50_curs_point(c, n->curs_x - (s32)n->curs_hot_x, n->curs_y - (s32)n->curs_hot_y);
 
     out->fb_offset = (u32)fb.vram_offset;
     out->fb_pitch = fb.pitch;
@@ -424,6 +579,7 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     log_release_state(c, "before the release");
     handover = c->disp->vbios_handover;
     v610010 = c->disp->vbios_610010;
+    if (n) curs_park(c, n);             /* M8: the cursor off, its channel down (the shape stays for the re-take) */
     /* every policy: interrupts off, nothing pending, the engine marked
      * released (the ISR acks nothing, the supervisor runs nothing from
      * here on: the VBIOS's INT 10h takes the channel itself and polls
@@ -549,6 +705,7 @@ void nv50_native_fini(struct nv50_core *c)
     if (!n) return;
     if (c->disp) os_warn("native: fini with the engine still up (the core's fini comes first)");
     n->lut = NULL;                      /* a kernel BO: nv50_core_fini freed it */
+    n->curs_bo = NULL;                  /* the same */
     if (n->rom) os_free(n->rom);
     os_free(n);
     c->native = NULL;

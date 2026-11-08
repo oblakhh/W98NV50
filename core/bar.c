@@ -363,4 +363,5 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out)
     out->fb_gpu = c->fb_gpu;
     out->fb_gpu_size = c->fb_gpu ? (u32)c->bar1_ident : 0;
     nv50_native_get_info(c, out);       /* NV50_COREF_NATIVE_DISP and the disp_* words */
+    out->curs_lin = nv50_native_curs_lin(c);    /* M8: the cursor channel's user page while it is up */
 }

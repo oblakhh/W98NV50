@@ -202,7 +202,8 @@ static void test_init_regs(void)
     CHECK(inst + 0x10000 <= core.vram_size - (1u << 20));
     CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x00000370);
-    CHECK_EQ(fake_reg(0x610028), 0x00010000);          /* core channel error intr (nv50_disp_chan_intr) */
+    CHECK_EQ(fake_reg(0x610028), 0x00810000);          /* core and cursor channel error intr (nv50_disp_chan_intr; M8) */
+    CHECK_EQ(fake_reg(0x610270), 0x00010001);          /* the cursor PIO channel up (M8, test_cursor.c) */
     /* IOR power: DAC normal state all enabled, SOR pu, PIOR pu */
     CHECK_EQ(fake_reg(0x61a004) & 0x55, 0);
     CHECK_EQ(fake_reg(0x61c004) & 1, 1);
@@ -498,7 +499,7 @@ static void test_fini_and_unwind(void)
     CHECK_EQ(d->mem.push->vram_offset, push);
     CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x370);
-    CHECK_EQ(fake_reg(0x610028), 0x00010000);
+    CHECK_EQ(fake_reg(0x610028), 0x00810000);
     CHECK_EQ(fake_reg(0x610200), 0x01000013);
     CHECK(d->core.init);
     CHECK_EQ(d->core.cur, 2);                            /* SET_CONTEXT_DMA_NOTIFIER pushed again from 0 */
@@ -627,7 +628,7 @@ static void test_release_quiet(void)
     CHECK_EQ(d->mem.push->vram_offset, push);
     CHECK_EQ(fake_reg(0x610010), (u32)(inst >> 8) | 9);
     CHECK_EQ(fake_reg(0x61002c), 0x370);
-    CHECK_EQ(fake_reg(0x610028), 0x00010000);
+    CHECK_EQ(fake_reg(0x610028), 0x00810000);
     CHECK_EQ(fake_reg(0x610200), 0x01000013);
     CHECK_EQ(d->core.cur, 2);
     CHECK_EQ(bar1_32(push + 0), nv50_evo_hdr(0x0088, 1));
@@ -697,7 +698,7 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     fb.width = 1920; fb.height = 1080; fb.pitch = 7680; fb.bpp = 32;
     push = d->core.push->vram_offset;
     p = d->core.cur;
-    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL);   /* the fake completes no UPDATE */
+    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL, NULL);   /* the fake completes no UPDATE */
     CHECK_EQ(r, NV50_ERR_TIMEOUT);
     /* the methods, in nv50_head_flush_set order, with the dump's values */
     CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x08a4, 1)); CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
@@ -729,11 +730,15 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     CHECK_EQ(bar1_32(push + (p + 36) * 4), nv50_evo_hdr(0x0904, 1)); CHECK_EQ(bar1_32(push + (p + 37) * 4), 0x00000100);
     CHECK_EQ(bar1_32(push + (p + 38) * 4), nv50_evo_hdr(0x08a0, 1)); CHECK_EQ(bar1_32(push + (p + 39) * 4), 0x00000002);
     CHECK_EQ(bar1_32(push + (p + 40) * 4), nv50_evo_hdr(0x08a8, 1)); CHECK_EQ(bar1_32(push + (p + 41) * 4), 0x00040000);
-    CHECK_EQ(bar1_32(push + (p + 42) * 4), nv50_evo_hdr(0x0600, 1)); CHECK_EQ(bar1_32(push + (p + 43) * 4), 0x00000101);
-    CHECK_EQ(bar1_32(push + (p + 44) * 4), nv50_evo_hdr(0x0084, 1)); CHECK_EQ(bar1_32(push + (p + 45) * 4), 0x80000000);
-    CHECK_EQ(bar1_32(push + (p + 46) * 4), nv50_evo_hdr(0x0080, 2));
-    CHECK_EQ(d->core.cur, p + 49);
-    CHECK_EQ(fake_reg(0x640000), (p + 49) << 2);
+    /* the cursor off (M8, head827d_curs_clr): A8R8G8B8, W64_H64, no origin, no ctxdma */
+    CHECK_EQ(bar1_32(push + (p + 42) * 4), nv50_evo_hdr(0x0880, 1)); CHECK_EQ(bar1_32(push + (p + 43) * 4), 0x05000000);
+    CHECK_EQ(bar1_32(push + (p + 44) * 4), nv50_evo_hdr(0x0884, 1)); CHECK_EQ(bar1_32(push + (p + 45) * 4), 0);
+    CHECK_EQ(bar1_32(push + (p + 46) * 4), nv50_evo_hdr(0x089c, 1)); CHECK_EQ(bar1_32(push + (p + 47) * 4), 0);
+    CHECK_EQ(bar1_32(push + (p + 48) * 4), nv50_evo_hdr(0x0600, 1)); CHECK_EQ(bar1_32(push + (p + 49) * 4), 0x00000101);
+    CHECK_EQ(bar1_32(push + (p + 50) * 4), nv50_evo_hdr(0x0084, 1)); CHECK_EQ(bar1_32(push + (p + 51) * 4), 0x80000000);
+    CHECK_EQ(bar1_32(push + (p + 52) * 4), nv50_evo_hdr(0x0080, 2));
+    CHECK_EQ(d->core.cur, p + 55);
+    CHECK_EQ(fake_reg(0x640000), (p + 55) << 2);
     CHECK_EQ(d->sor[0].asy.outp, 1);
 
     /* the supervisor stages as the hardware would raise them, with the
@@ -776,7 +781,7 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     fb.width = 640; fb.height = 480; fb.pitch = 2560;
     d->core.errored = NV_FALSE;
     p = d->core.cur;
-    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_ASPECT);
+    r = nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_ASPECT, NULL);
     CHECK_EQ(r, NV50_ERR_TIMEOUT);
     CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x08a4, 1)); CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
     CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x08c8, 1)); CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x01e00280);
@@ -788,9 +793,9 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     CHECK_EQ(bar1_32(push + (p + 27) * 4), nv50_evo_hdr(0x08c0, 1)); CHECK_EQ(bar1_32(push + (p + 28) * 4), 0);
     /* an unknown scaling mode or a zero source is refused before anything is pushed */
     p = d->core.cur;
-    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, 7), NV50_ERR_INVAL);
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, 7, NULL), NV50_ERR_INVAL);
     fb.width = 0;
-    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL), NV50_ERR_INVAL);
+    CHECK_EQ(nv50_disp_set_mode(&core, 0, outp, &t, &fb, NV50_DISP_SCALE_FULL, NULL), NV50_ERR_INVAL);
     CHECK_EQ(d->core.cur, p);
 }
 

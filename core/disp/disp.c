@@ -533,11 +533,21 @@ static void intr_error(struct nv50_core *c, u32 chid)
 
     NV_SRC("engine/disp/nv50.c:1466-1467 nv50_disp_intr_error ack");
     nv_wr32(c, NV_PDISPLAY_INTR_0, 0x00010000u << chid);
-    nv_wr32(c, NV50_PDISP_ERR_ADDR(chid), 0x90000000);
+    /* The per-channel record and its ack exist for the DMA channels
+     * (nouveau indexes 0x610080 + chid * 8 for chids 0-4; rnndb names one
+     * TRAPPED_ADDR/DATA pair). For the PIO channels (bits 21-24: rnndb
+     * FIFO_ERR_OVPOS_0/1, FIFO_ERR_CURSOR_0/1; nouveau's loop stops at bit
+     * 20) the words at that index are read for the log but no ack is
+     * written to an address nothing documents (ours, M8). */
+    if (chid <= 4) nv_wr32(c, NV50_PDISP_ERR_ADDR(chid), 0x90000000);
     if (chid == 0) {
         d->core.err_addr = addr;
         d->core.err_data = data;
         d->core.errored = 1;
+    } else if (chid == NV50_DISP_CURS_CHID) {
+        d->curs.err_addr = addr;        /* the cursor channel (M8): recorded, not fatal (positions only) */
+        d->curs.err_data = data;
+        d->curs.errored++;
     }
     d->errors++;
 }
@@ -558,6 +568,9 @@ void nv50_disp_log_isr(struct nv50_core *c)
                et ? et->name : "", code, mthd, data, n - d->errors_logged, n - d->errors_logged == 1 ? "" : "s",
                d->core.errored ? "; the core channel is errored" : "");
         if (mthd == 0x0080) nv50_disp_log_mthd(c);
+        if (d->curs.errored)
+            os_err("disp: ...of which %u on the cursor channel (chid 7): last addr %08x data %08x", d->curs.errored,
+                   d->curs.err_addr, d->curs.err_data);
         d->errors_logged = n;
     }
     n = d->intr1_unknown_n + d->intr0_unknown_n;
@@ -592,8 +605,8 @@ void nv50_disp_intr(struct nv50_core *c)
     intr0 = nv_rd32(c, NV_PDISPLAY_INTR_0);
     intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
 
-    while (intr0 & 0x001f0000) {
-        u32 chid = (u32)ffs32(intr0 & 0x001f0000) - 1 - 16;
+    while (intr0 & 0x01ff0000) {        /* nouveau: 0x001f0000, the DMA channels; ours adds the PIO channels' bits 21-24 (intr_error) */
+        u32 chid = (u32)ffs32(intr0 & 0x01ff0000) - 1 - 16;
         intr_error(c, chid);
         intr0 &= ~(0x00010000u << chid);
     }
@@ -631,7 +644,7 @@ void nv50_disp_intr(struct nv50_core *c)
             d->intr1_masked |= unknown;
         }
     }
-    unknown = intr0 & ~0x001f001fu;
+    unknown = intr0 & ~0x01ff001fu;
     if (unknown) {
         nv_wr32(c, NV_PDISPLAY_INTR_0, unknown);
         d->intr0_unknown |= unknown;
@@ -815,6 +828,10 @@ static int init_body(struct nv50_core *c, const struct nv50_bios *bios)
 
     if ((r = nv50_evo_core_init(c)) != NV50_OK) return r;
     if (nv50_disp_hooks.fail_init == 3) { os_warn("disp: TEST HOOK: init fails after the core channel"); return NV50_ERR_HW; }
+    /* the cursor PIO channel (M8): not fatal, the engine runs without a
+     * hardware cursor (CURSOR_SET then answers SOFT) */
+    if (nv50_disp_hooks.no_curs) os_warn("disp: TEST HOOK: no cursor channel");
+    else if (nv50_curs_chan_init(c) != NV50_OK) os_err("disp: no hardware cursor this session (the cursor channel did not come up)");
     d->init_done = NV_TRUE;
     return NV50_OK;
 }
@@ -906,6 +923,10 @@ void nv50_disp_fini(struct nv50_core *c)
      * lost, must not outlive the engine: rnndb, lockup). One the VBIOS
      * left idle is not touched. */
     ctrl = nv_rd32(c, 0x610200);
+    /* the cursor channel first (M8, nvkm's chan fini order: the user
+     * channels before the core); a released engine's is the VBIOS's now,
+     * and nv50_native_release has deactivated ours before releasing */
+    if (d->curs.init && !d->released) nv50_curs_chan_fini(c);
     if ((nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002) || (d->intr1_unknown & 0x00000100) ||
         (d->released && (nv_rd32(c, NV_PDISPLAY_INTR_1) & 0x00000100)))
         /* the VBIOS took the core channel for a mode set of its own (a

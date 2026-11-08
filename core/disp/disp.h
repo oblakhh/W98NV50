@@ -28,6 +28,9 @@
  *   core/disp/disp.c  engine init/fini, interrupts, supervisor, IED
  *                     scripts, IOR power/clock/state
  *   core/disp/mode.c  head/OR methods and the mode set
+ *   core/disp/curs.c  the hardware cursor (M8): the cursor PIO channel,
+ *                     the head's cursor methods, USER's CURSORSHAPE to
+ *                     A8R8G8B8
  *
  * Everything is reached through `struct nv50_core *c` and lives in
  * `c->disp`, allocated by nv50_disp_init. Portable (GCC and Open Watcom,
@@ -130,6 +133,20 @@ struct nv50_evo_core {
     u32 err_addr, err_data;     /* the 0x610080/84 record of the last one, decoded by nv50_disp_log_isr */
 };
 
+/* The cursor PIO channel (M8): nvkm_disp_chan chid 7 (nv50_disp_curs:
+ * ctrl 7, user 7), nv50_disp_pioc_init/fini; its user page is BAR0
+ * 0x647000 (NV50_PDISP_USER(7)), written directly: FREE, UPDATE,
+ * SET_CURSOR_HOT_SPOT_POINT_OUT (cl507a.h). No push buffer, no RAMHT
+ * entry. */
+#define NV50_DISP_CURS_CHID     7
+struct nv50_evo_curs {
+    nv_bool init;               /* nv50_curs_chan_init done */
+    u32 errored, err_addr, err_data;    /* the ISR's record of an ERROR interrupt naming chid 7 */
+    u32 points;                 /* positions written by nv50_curs_point */
+    u32 free_waits;             /* ...of which waited for FREE >= 4 */
+    u32 free_timeouts;          /* ...and gave up (100 ms) */
+};
+
 /* RAMHT slot `co` holds `handle`, bound to the ctxdma object mem.ctxdma[i] */
 struct nv50_disp_ramht_ent { u32 co, handle; };
 
@@ -167,6 +184,7 @@ struct nv50_disp {
     u32 outp_count;
 
     struct nv50_evo_core core;
+    struct nv50_evo_curs curs;
 
     /* interrupts. The ISR (nv50_disp_intr) only records: every field it
      * writes is a single 32-bit value; nothing is logged in interrupt
@@ -238,6 +256,7 @@ struct nv50_disp_hooks {
     u32 fail_init;      /* nv50_disp_init fails after step N: 1 instance memory, 2 the registers, 3 the core channel */
     u32 skip_super;     /* nv50_disp_super drops the next N recorded requests without running or acking them (a lost interrupt) */
     u32 fake_update_done;   /* tests only: nv50_evo_update marks its notifier done itself (the fake card completes nothing) */
+    u32 no_curs;            /* nv50_disp_init skips the cursor channel (nv50tool --no-cursor; the M7 behaviour) */
 };
 extern struct nv50_disp_hooks nv50_disp_hooks;
 
@@ -410,12 +429,13 @@ void nv50_disp_view_calc(u32 src_w, u32 src_h, u32 out_w, u32 out_h, u32 scale, 
 
 /* The whole mode set on head `head` driving DCB output `outp` (a TMDS
  * entry: SINGLE_TMDS_A/B by link, SOR by the DCB or mask): head mode/view/
- * core/base/ovly/dither/procamp, LUT off, DACs owning the head detached,
- * SOR_SET_CONTROL, then UPDATE with the notifier, running the supervisor
+ * core/base/ovly/dither/procamp, LUT off, the cursor (`cur`, NULL = off),
+ * DACs owning the head detached, SOR_SET_CONTROL, then UPDATE with the notifier, running the supervisor
  * stages (IED scripts, VPLL, clocks) until it completes. `t` is the
  * output timing, `fb` the source surface, `scale` an nv50_disp_scale. */
+struct nv50_disp_cursor;
 int  nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv50_disp_timing *t,
-                        const struct nv50_disp_fb *fb, u32 scale);
+                        const struct nv50_disp_fb *fb, u32 scale, const struct nv50_disp_cursor *cur);
 
 /* The CEA 1920x1080p60 timing (the MS2130's preferred mode, and the
  * fixed output timing when a sink has no usable EDID) */
@@ -432,6 +452,55 @@ int  nv50_disp_set_lut(struct nv50_core *c, u32 head, u64 lut_offset);
  * entry 255 for the interpolating modes. `lut` is the CPU mapping. */
 void nv50_disp_lut_write(volatile u16 *lut, u32 first, u32 count, const u32 *rgb);
 #define NV50_DISP_LUT_BYTES     (257u * 8u)
+
+/* ---------------------------------------------------------------- curs.c (M8)
+ * The hardware cursor: nvkm/engine/disp/nv50.c nv50_disp_pioc_init/_fini
+ * (chid 7), dispnv50/curs507a.c (the point and update writes),
+ * dispnv50/head827d.c head827d_curs_set/_clr (CONTROL_CURSOR,
+ * OFFSET_CURSOR, CONTEXT_DMA_CURSOR), and the conversion of USER's
+ * CURSORSHAPE (api.h CURSOR_SET) into A8R8G8B8. */
+
+/* the cursor PIO channel up (0x610270 = 0x2000, wait; = 1, wait for state
+ * 1) with its error interrupt (0x610028 bit 23), as nvkm_disp_chan_init;
+ * after the core channel. NV50_ERR_TIMEOUT when the state never arrives
+ * (logged); the engine then runs without a hardware cursor. */
+int  nv50_curs_chan_init(struct nv50_core *c);
+/* the channel deactivated (0x610270 bit 0 off, state wait) and its
+ * interrupt off; before the core channel goes down */
+void nv50_curs_chan_fini(struct nv50_core *c);
+/* SET_CURSOR_HOT_SPOT_POINT_OUT + UPDATE through the user page: the image's
+ * top-left in desktop pixels, signed (the head's hot spot is programmed
+ * 0). Waits for FREE >= 4 first (100 ms, logged once). Under no lock. */
+int  nv50_curs_point(struct nv50_core *c, s32 x, s32 y);
+
+/* What the head shows (head827d_curs_set/_clr): nv50_disp_set_mode takes
+ * it with the mode, nv50_disp_set_cursor pushes it alone with an UPDATE. */
+struct nv50_disp_cursor {
+    nv_bool enable;
+    u32 size;           /* 32 or 64 (W32_H32 / W64_H64); the image rows are 256 bytes either way (curs.c) */
+    u32 comp;           /* NV50_CURSOR_COMP_* (api.h): ALPHA_BLEND, PREMULT, XOR */
+    u64 vram_offset;    /* the A8R8G8B8 image, 256-byte rows, 256-byte aligned, read through the VRAM ctxdma */
+};
+#define NV50_CURS_IMAGE_BYTES   (64u * 64u * 4u)
+/* the three head methods (3 dwords + 3 headers = 6), in the caller's
+ * reservation */
+void nv50_disp_head_cursor(struct nv50_core *c, u32 head, const struct nv50_disp_cursor *cur);
+#define NV50_DISP_HEAD_CURSOR_DWORDS    6
+/* the methods and an UPDATE without a notifier (taken at the vertical blank) */
+int  nv50_disp_set_cursor(struct nv50_core *c, u32 head, const struct nv50_disp_cursor *cur);
+
+/* The conversion (pure): the masks of a CURSORSHAPE as api.h CURSOR_SET
+ * describes them into `argb` (64 x 64 words, 256-byte rows, the shape at
+ * the top-left, the rest transparent; the engine reads 256-byte rows for
+ * the 32x32 size too, so every image is 64x64), and the verdict. `palette` colours an 8 bpp colour cursor (256 x 0x00RRGGBB,
+ * NULL: a grey ramp). Returns NV50_CURSOR_HW/SOFT/OFF (api.h) with `out`
+ * filled (comp, size, reason). */
+struct nv50_cursor_conv {
+    u32 mode, comp, size, reason;
+    u32 n_opaque, n_invert, n_clear;    /* pixel counts, for the log and the tests */
+};
+u32  nv50_cursor_convert(const struct nv50_cursor_set_in *in, const u8 *bits, const u32 *palette, u32 *argb,
+                         struct nv50_cursor_conv *out);
 
 /* ---------------------------------------------------------------- native.c (M7)
  * The api.h display calls when the native path is in use: the probe (ROM,
@@ -455,6 +524,15 @@ int  nv50_native_release(struct nv50_core *c, u32 reason, u32 policy);
 int  nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset);
 int  nv50_native_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);
+/* M8: CURSOR_SET (the shape converted into the other half of the cursor
+ * BO and shown, or hidden; the result as api.h says) and CURSOR_MOVE (the
+ * hot spot's position, through the cursor channel). `bits` is the mapped
+ * mask data (in->bits_lin resolved by the caller). */
+int  nv50_native_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in *in, const u8 *bits,
+                            struct nv50_cursor_set_out *out);
+int  nv50_native_cursor_move(struct nv50_core *c, s32 x, s32 y);
+/* the cursor channel's user page as the CPU sees it, 0 when it is not up (GET_INFO curs_lin) */
+u32  nv50_native_curs_lin(const struct nv50_core *c);
 nv_bool nv50_native_up(const struct nv50_core *c);       /* a native mode is up: the scanout calls go native */
 nv_bool nv50_native_avail(const struct nv50_core *c);    /* the probe succeeded: MODE_SET goes native */
 void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);   /* core_flags and the disp_* words */
@@ -495,6 +573,19 @@ struct nv50_native {
     u32 palette[256];               /* the palette as set (0x00RRGGBB) */
     u32 scan_base;                  /* the last SCANOUT_BASE */
     u32 sets, releases, inits;      /* statistics for the log */
+    /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
+     * shape change writes the other one and switches: the engine may still
+     * read the old one until the vertical blank); `hwcur` is what the head
+     * shows (re-pushed by every mode set, so the shape survives a mode
+     * change and a release); `shape` is the last CURSOR_SET's verdict. */
+    struct nv50_bo *curs_bo;        /* 2 x NV50_CURS_IMAGE_BYTES, 256-byte aligned */
+    u32 curs_half;                  /* the image the head shows now, 0 or 1 */
+    struct nv50_disp_cursor hwcur;
+    struct nv50_cursor_set_out shape;
+    u32 curs_hot_x, curs_hot_y;     /* the shape's hot spot (CURSOR_MOVE subtracts it) */
+    s32 curs_x, curs_y;             /* the last CURSOR_MOVE (hot spot position), re-sent after a mode set */
+    nv_bool curs_pos_known;
+    u32 curs_sets, curs_moves;      /* statistics */
 };
 #define NV50_NATIVE_ROM_SIZE    0x10000
 

@@ -15,7 +15,8 @@
  *    sink is driven as DVI. nouveau's TMDS dump has them on.
  *  - Values nouveau's DRM state machine derives from connector properties
  *    are fixed to its defaults: dither 8 bits off (0x2), procamp saturation
- *    1024 (0x40000), no LUT, no cursor, no overlay.
+ *    1024 (0x40000), no LUT, no overlay. The cursor (M8, curs.c) is part of
+ *    the mode set's state: head827d_curs_set/_clr with every set.
  */
 #include "disp/disp.h"
 
@@ -230,7 +231,7 @@ int nv50_disp_set_offset(struct nv50_core *c, u32 head, u64 vram_offset)
 }
 
 int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv50_disp_timing *t,
-                       const struct nv50_disp_fb *fb, u32 scale)
+                       const struct nv50_disp_fb *fb, u32 scale, const struct nv50_disp_cursor *cur)
 {
     struct nv50_disp *d = c->disp;
     const struct nv50_dcb_output *o;
@@ -293,6 +294,13 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
         os_err("disp: source %ux%u scale %u: bad size or scaling mode", fb->width, fb->height, scale);
         return NV50_ERR_INVAL;
     }
+    if (cur && cur->enable && (cur->vram_offset & 0xff || (cur->size != 32 && cur->size != 64) || cur->comp > NV50_CURSOR_COMP_XOR ||
+                               cur->vram_offset < c->vram_rsvd_head ||
+                               cur->vram_offset + cur->size * cur->size * 4u > c->vram_size - c->vram_rsvd_tail)) {
+        os_err("disp: cursor image at %llx size %u comp %u: bad, or not in our VRAM", (unsigned long long)cur->vram_offset,
+               cur->size, cur->comp);
+        return NV50_ERR_INVAL;
+    }
 
     nv50_disp_mode_calc(t, &m);
     nv50_disp_view_calc(fb->width, fb->height, t->hdisplay, t->vdisplay, scale, &view);
@@ -325,8 +333,8 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
             t->hdisplay, t->vdisplay, scale);
 
     /* room: view 7 + mode 2+1+8+2 + core 2+5+2 + lut 5 + base 2 + ovly 2 +
-     * dither 2 + procamp 2 + dacs 2*3 + sor 2 = 50 */
-    if (nv50_evo_wait(c, 51)) return NV50_ERR_HW;
+     * dither 2 + procamp 2 + cursor 6 + dacs 2*3 + sor 2 = 56 */
+    if (nv50_evo_wait(c, 57)) return NV50_ERR_HW;
     /* nv50_head_flush_set order */
     head_view(c, head, &view);
     head_mode(c, head, &m);
@@ -336,6 +344,7 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
     nv50_evo_mthd1(c, HEAD(0x0904, head), 1u << 8);              /* head507d_ovly: no overlay, BPP_16 */
     nv50_evo_mthd1(c, HEAD(0x08a0, head), 0x00000002);           /* head507d_dither: off, 8 bits */
     nv50_evo_mthd1(c, HEAD(0x08a8, head), 0x400u << 8);          /* head507d_procamp: RGB, sat cos 1024 */
+    nv50_disp_head_cursor(c, head, cur);                          /* head827d_curs_set / _clr (M8) */
     /* nv50_dac_atomic_disable for any DAC the hardware shows on this head */
     for (i = 0; i < NV50_DISP_DACS; i++) {
         if (d->dac[i].present && (d->dac[i].arm.head & (1u << head))) {

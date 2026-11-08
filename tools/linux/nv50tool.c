@@ -24,6 +24,8 @@
  *                               GET_CAPABILITIES, supervisor interrupts counted (M3)
  *   nv50tool disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080]
  *                     [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f]
+ *                     [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y]
+ *                     [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor]
  *                               native mode on the first TMDS output (or DCB entry N): the output
  *                               timing is the sink's EDID preferred mode (--mode 1920x1080 forces
  *                               the CEA fallback), the test pattern (or a flat --fill) is drawn at
@@ -529,16 +531,206 @@ static int output_timing(struct nv50_core *c, u32 outp, const char *mode, struct
     return 0;
 }
 
+/* ------------------------------------------------- the cursor (M8) */
+
+static const char *curs_name;           /* --cursor quad|arrow|ibeam|mixed|colour */
+static const char *curs_comp_name;      /* --curs-comp alpha|premult|xor (quad: default alpha; shapes: the converter's choice) */
+static u32 curs_size = 64;              /* --curs-size for quad */
+static s32 curs_x = 100, curs_y = 100;  /* --curs-at: the hot spot's position */
+static int curs_walk;                   /* --curs-walk: move it around during --hold */
+static u32 fb_bpp = 32;                 /* --bpp 8|32 */
+static const char *lut_name = "ramp";   /* --lut ramp|inv (8 bpp) */
+
+/* The quadrant test image: what each composition mode does with alpha
+ * and colour. TL alpha ff white, TR alpha ff black, BL alpha 00 white,
+ * BR alpha 80 red; a 2-pixel green (alpha ff) frame. */
+static void curs_quad(u32 *img, u32 size)
+{
+    u32 x, y;
+    for (y = 0; y < size; y++)
+        for (x = 0; x < size; x++) {
+            u32 v;
+            if (x < 2 || y < 2 || x >= size - 2 || y >= size - 2) v = 0xff00ff00u;
+            else if (x < size / 2 && y < size / 2) v = 0xffffffffu;
+            else if (y < size / 2) v = 0xff000000u;
+            else if (x < size / 2) v = 0x00ffffffu;
+            else v = 0x80ff0000u;
+            img[y * size + x] = v;
+        }
+}
+
+/* A 32x32 mono CURSORSHAPE (AND then XOR, 4 bytes a row) as USER hands
+ * them to SetCursor: "arrow" (black outline, white fill: opaque only),
+ * "ibeam" (inverting only), "mixed" (the arrow with an inverting shadow),
+ * "colour" (a 32 bpp colour cursor: AND then xRGB rows). */
+static void setbit(u8 *m, u32 x, u32 y, int v)
+{
+    if (v) m[y * 4 + x / 8] |= (u8)(0x80 >> (x & 7));
+    else   m[y * 4 + x / 8] &= (u8)~(0x80 >> (x & 7));
+}
+
+static u32 curs_shape(const char *name, u8 *bits, struct nv50_cursor_set_in *in)
+{
+    u8 *and_ = bits, *xor_ = bits + 128;
+    u32 x, y;
+    memset(in, 0, sizeof *in);
+    in->width = in->height = 32;
+    in->and_pitch = 4;
+    in->xor_bpp = 1;
+    in->hot_x = in->hot_y = 0;
+    memset(and_, 0xff, 128);            /* all transparent */
+    memset(xor_, 0x00, 128);
+    if (!strcmp(name, "ibeam")) {
+        in->hot_x = 7; in->hot_y = 15;
+        for (y = 0; y < 32; y++) { setbit(and_, 7, y, 1); setbit(xor_, 7, y, 1); setbit(and_, 8, y, 1); setbit(xor_, 8, y, 1); }
+        for (x = 3; x < 13; x++) { setbit(xor_, x, 0, 1); setbit(xor_, x, 1, 1); setbit(xor_, x, 30, 1); setbit(xor_, x, 31, 1); }
+        return 128 + 128;
+    }
+    /* the arrow: rows 0..19, the outline black (AND 0 XOR 0), inside white (AND 0 XOR 1) */
+    for (y = 0; y < 20; y++) {
+        u32 w = y < 12 ? y + 1 : (y < 16 ? 12 - (y - 12) * 2 : 4);
+        for (x = 0; x < w; x++) {
+            int edge = (x == 0 || x == w - 1 || y == 19 || (y >= 12 && x >= w - 1));
+            setbit(and_, x, y, 0);
+            setbit(xor_, x, y, edge ? 0 : 1);
+        }
+    }
+    if (!strcmp(name, "mixed"))         /* an inverting shadow to the right */
+        for (y = 2; y < 20; y++) { u32 w = y < 12 ? y + 1 : 4; setbit(and_, w + 1, y, 1); setbit(xor_, w + 1, y, 1); }
+    if (!strcmp(name, "colour")) {
+        u8 *px = bits + 128;
+        in->xor_bpp = 32;
+        memset(px, 0, 32 * 32 * 4);
+        for (y = 0; y < 20; y++) {
+            u32 w = y < 12 ? y + 1 : (y < 16 ? 12 - (y - 12) * 2 : 4);
+            for (x = 0; x < w; x++) {
+                int edge = (x == 0 || x == w - 1 || y == 19 || (y >= 12 && x >= w - 1));
+                u32 c = edge ? 0x000000 : (y < 10 ? 0xff8000 : 0x0080ff);
+                memcpy(px + (y * 32 + x) * 4, &c, 4);
+            }
+        }
+        return 128 + 32 * 32 * 4;
+    }
+    return 128 + 128;
+}
+
+static int parse_comp(const char *s, u32 *comp)
+{
+    if (!s) return -1;
+    if (!strcmp(s, "alpha")) *comp = NV50_CURSOR_COMP_ALPHA;
+    else if (!strcmp(s, "premult")) *comp = NV50_CURSOR_COMP_PREMULT;
+    else if (!strcmp(s, "xor")) *comp = NV50_CURSOR_COMP_XOR;
+    else return 1;
+    return 0;
+}
+
+/* --cursor: the image into a BO, `cur` for the mode set; 0 ok, 1 error, 2 bad option */
+static int curs_prepare(struct nv50_core *c, struct nv50_disp_cursor *cur, u32 *hot_x, u32 *hot_y)
+{
+    struct nv50_bo_alloc_in in;
+    struct nv50_bo_alloc_out out;
+    struct nv50_bo *bo;
+    u32 *img = calloc(64 * 64, 4), comp;
+    int r;
+
+    memset(cur, 0, sizeof *cur);
+    *hot_x = *hot_y = 0;
+    if (!curs_name || !strcmp(curs_name, "none")) { free(img); return 0; }
+    if (!strcmp(curs_name, "quad")) {
+        if (curs_size != 32 && curs_size != 64) { fprintf(stderr, "disp-set: --curs-size takes 32 or 64\n"); free(img); return 2; }
+        curs_quad(img, curs_size);      /* --curs-size 32: a packed 32x32 image, the layout the card does not read (STATUS.md M8) */
+        cur->size = curs_size;
+        cur->comp = NV50_CURSOR_COMP_ALPHA;
+    } else {
+        struct nv50_cursor_set_in si;
+        struct nv50_cursor_conv cv;
+        u8 *bits = calloc(1, 128 + 32 * 32 * 4);
+        si.bits_size = curs_shape(curs_name, bits, &si);
+        nv50_cursor_convert(&si, bits, NULL, img, &cv);
+        printf("cursor %s: %u opaque, %u inverting, %u clear -> %s (comp %u, %ux%u)%s\n", curs_name, cv.n_opaque, cv.n_invert,
+               cv.n_clear, cv.mode == NV50_CURSOR_HW ? "hardware" : cv.mode == NV50_CURSOR_OFF ? "off" : "SOFTWARE", cv.comp,
+               cv.size, cv.size, cv.mode == NV50_CURSOR_SOFT && !curs_comp_name ? " (shown anyway for the test; --curs-comp picks the mode)" : "");
+        free(bits);
+        cur->size = cv.size;
+        cur->comp = cv.comp;
+        *hot_x = si.hot_x;
+        *hot_y = si.hot_y;
+    }
+    if (curs_comp_name) {
+        if (parse_comp(curs_comp_name, &comp)) { fprintf(stderr, "disp-set: --curs-comp takes alpha, premult or xor\n"); free(img); return 2; }
+        cur->comp = comp;
+    }
+    memset(&in, 0, sizeof in);
+    in.size = NV50_CURS_IMAGE_BYTES;
+    in.align = 0x1000;
+    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.flags = NV50_BO_FLAG_CPU_MAP;
+    if ((r = nv50_bo_alloc(c, &in, 0, &out)) != NV50_OK || !(bo = nv50_bo_lookup(c, out.handle)) || !bo->cpu) {
+        fprintf(stderr, "disp-set: cursor BO alloc failed (%d)\n", r);
+        free(img);
+        return 1;
+    }
+    bo->kernel = NV_TRUE;
+    memcpy((void *)bo->cpu, img, NV50_CURS_IMAGE_BYTES);
+    os_wmb();
+    cur->enable = NV_TRUE;
+    cur->vram_offset = bo->vram_offset;
+    printf("cursor: %s %ux%u comp %u at VRAM %llx, hot spot %u,%u, position %d,%d\n", curs_name, cur->size, cur->size, cur->comp,
+           (unsigned long long)cur->vram_offset, *hot_x, *hot_y, curs_x, curs_y);
+    free(img);
+    return 0;
+}
+
+/* --curs-walk: a lap around the source rectangle, past the edges (negative
+ * coordinates at the top-left, off the bottom-right), one position every
+ * 20 ms, during the hold; then back to the --curs-at position */
+static void curs_walk_run(struct nv50_core *c, u32 src_w, u32 src_h, u32 hot_x, u32 hot_y, u32 ms)
+{
+    u64 start = os_time_us();
+    u32 step = 0;
+    while (os_time_us() - start < (u64)ms * 1000ull) {
+        s32 x, y, t = (s32)(step % 400);
+        if (t < 100)      { x = -40 + t * ((s32)src_w + 80) / 100; y = -40; }
+        else if (t < 200) { x = (s32)src_w + 40; y = -40 + (t - 100) * ((s32)src_h + 80) / 100; }
+        else if (t < 300) { x = (s32)src_w + 40 - (t - 200) * ((s32)src_w + 80) / 100; y = (s32)src_h + 40; }
+        else              { x = -40; y = (s32)src_h + 40 - (t - 300) * ((s32)src_h + 80) / 100; }
+        nv50_curs_point(c, x - (s32)hot_x, y - (s32)hot_y);
+        disp_poll(c, 20);
+        step++;
+    }
+    nv50_curs_point(c, curs_x - (s32)hot_x, curs_y - (s32)hot_y);
+    printf("cursor walk: %u positions written (%u waited for FREE, %u gave up)\n", step, c->disp->curs.free_waits,
+           c->disp->curs.free_timeouts);
+}
+
+/* an 8 bpp framebuffer: the 32 bpp pattern reduced to a grey index (its
+ * luma), and the LUT a grey ramp or its inverse (--lut inv) */
+static void fill_pattern8(volatile u8 *p, u32 w, u32 h, u32 pitch)
+{
+    u32 *tmp = malloc(w * 4), x, y;
+    for (y = 0; y < h; y++) {
+        fill_pattern((volatile u32 *)tmp, w, 1, w * 4);
+        for (x = 0; x < w; x++) {
+            u32 v = tmp[x];
+            u32 r = (v >> 16) & 0xff, g = (v >> 8) & 0xff, b = v & 0xff;
+            p[y * pitch + x] = (u8)((r * 77 + g * 151 + b * 28) >> 8);
+        }
+        if (y >= h * 3 / 4) for (x = 0; x < w; x++) p[y * pitch + x] = (u8)((x * 255) / (w - 1));
+    }
+    free(tmp);
+}
+
 /* disp-set [--out N] [--src WxH] [--scale m] [--mode 1920x1080] [--hold s] [--dump f]: M4, M6. */
 static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const char *src, const char *scale_name,
                         u32 hold, const char *dump_file)
 {
     struct nv50_disp_timing t;
     struct nv50_disp_fb fb;
+    struct nv50_disp_cursor cur;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
-    struct nv50_bo *bo;
-    u32 scale, src_w = 0, src_h = 0, cycle;
+    struct nv50_bo *bo, *lut = NULL;
+    u32 scale, src_w = 0, src_h = 0, cycle, hot_x = 0, hot_y = 0;
     int r, bad = 0;
 
     if (parse_scale(scale_name, &scale)) {
@@ -562,8 +754,9 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     if (output_timing(c, outp, mode, &t)) return 2;
     if (!src) { src_w = t.hdisplay; src_h = t.vdisplay; }
 
+    if (fb_bpp != 8 && fb_bpp != 32) { fprintf(stderr, "disp-set: --bpp takes 8 or 32\n"); return 2; }
     memset(&in, 0, sizeof in);
-    fb.pitch = (src_w * 4 + 255) & ~255u;              /* the core surface pitch is a 256-byte multiple */
+    fb.pitch = (src_w * fb_bpp / 8 + 255) & ~255u;     /* the core surface pitch is a 256-byte multiple */
     in.size = (u64)fb.pitch * src_h;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.flags = NV50_BO_FLAG_CPU_MAP;
@@ -575,11 +768,27 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     fb.vram_offset = bo->vram_offset;
     fb.width = src_w;
     fb.height = src_h;
-    fb.bpp = 32;
+    fb.bpp = fb_bpp;
     fb.lut_offset = 0;
-    fill_pattern((volatile u32 *)bo->cpu, fb.width, fb.height, fb.pitch);
-    printf("framebuffer: %ux%u pitch %u at VRAM %llx (test pattern written through BAR1), scale %s\n", fb.width,
-           fb.height, fb.pitch, (unsigned long long)fb.vram_offset, scale_name ? scale_name : "aspect");
+    if (fb_bpp == 8) {
+        u32 pal[256], i;
+        fill_pattern8((volatile u8 *)bo->cpu, fb.width, fb.height, fb.pitch);
+        lut = nv50_bo_new_kernel(c, 0x1000, NV50_BO_FLAG_ZERO);
+        if (!lut || !lut->cpu) { fprintf(stderr, "disp-set: LUT BO alloc failed\n"); return 1; }
+        for (i = 0; i < 256; i++) {
+            u32 v = !strcmp(lut_name, "inv") ? 255 - i : i;
+            pal[i] = v << 16 | v << 8 | v;
+        }
+        nv50_disp_lut_write((volatile u16 *)lut->cpu, 0, 256, pal);
+        os_wmb();
+        fb.lut_offset = lut->vram_offset;
+        printf("8 bpp: LUT %s at VRAM %llx\n", lut_name, (unsigned long long)fb.lut_offset);
+    } else {
+        fill_pattern((volatile u32 *)bo->cpu, fb.width, fb.height, fb.pitch);
+    }
+    printf("framebuffer: %ux%u pitch %u %u bpp at VRAM %llx (test pattern written through BAR1), scale %s\n", fb.width,
+           fb.height, fb.pitch, fb.bpp, (unsigned long long)fb.vram_offset, scale_name ? scale_name : "aspect");
+    if ((r = curs_prepare(c, &cur, &hot_x, &hot_y)) != 0) return r;
 
     for (cycle = 0; cycle < disp_cycles; cycle++) {
         if (cycle) {
@@ -587,9 +796,14 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
             printf("--- cycle %u ---\n", cycle + 1);
             if (disp_engine_up(c)) return 1;
         }
-        r = nv50_disp_set_mode(c, 0, outp, &t, &fb, scale);
+        r = nv50_disp_set_mode(c, 0, outp, &t, &fb, scale, cur.enable ? &cur : NULL);
         disp_summary(c, "after mode set");
         printf("disp-set: %s\n", r ? "FAILED" : "mode set complete");
+        if (!r && cur.enable) {
+            r = nv50_curs_point(c, curs_x - (s32)hot_x, curs_y - (s32)hot_y);
+            printf("cursor: point %d,%d written (%d); 0x610270 %08x FREE %u\n", curs_x - (s32)hot_x, curs_y - (s32)hot_y, r,
+                   nv_rd32(c, 0x610270), nv_rd32(c, 0x647008) & 0x3f);
+        }
         if (r) {
             /* the recovery after a failed set (the --skip-super demonstration:
              * the lost stage's request acked, the next stages run from the
@@ -605,7 +819,8 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     if (hold) {
         printf("holding %u s (capshot now)\n", hold);
         fflush(stdout);
-        disp_poll(c, hold * 1000);
+        if (cur.enable && curs_walk) curs_walk_run(c, src_w, src_h, hot_x, hot_y, hold * 1000);
+        else disp_poll(c, hold * 1000);
         disp_summary(c, "after hold");
     }
     disp_down(c, "disp-set");
@@ -631,13 +846,21 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) outp = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--cycles") && i + 1 < argc) disp_cycles = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--keep")) disp_keep = 1;
+        else if (!strcmp(argv[i], "--bpp") && i + 1 < argc) fb_bpp = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--lut") && i + 1 < argc) lut_name = argv[++i];
+        else if (!strcmp(argv[i], "--cursor") && i + 1 < argc) curs_name = argv[++i];
+        else if (!strcmp(argv[i], "--curs-comp") && i + 1 < argc) curs_comp_name = argv[++i];
+        else if (!strcmp(argv[i], "--curs-size") && i + 1 < argc) curs_size = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--curs-at") && i + 1 < argc) { curs_x = (s32)strtol(argv[++i], NULL, 0); curs_y = strchr(argv[i], ',') ? (s32)strtol(strchr(argv[i], ',') + 1, NULL, 0) : curs_y; }
+        else if (!strcmp(argv[i], "--curs-walk")) curs_walk = 1;
+        else if (!strcmp(argv[i], "--no-cursor")) nv50_disp_hooks.no_curs = 1;
         else if (!strcmp(argv[i], "--fail-init") && i + 1 < argc) nv50_disp_hooks.fail_init = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--skip-super") && i + 1 < argc) nv50_disp_hooks.skip_super = (u32)strtoul(argv[++i], NULL, 0);
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|disp-set [--out N] [--src WxH] [--scale none|centre|full|aspect] [--mode 1920x1080] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);

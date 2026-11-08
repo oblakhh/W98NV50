@@ -19,7 +19,7 @@ INC    := -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I.
 CORE   := bar bo fence fifo gr gr_ctxprog instmem intr mmu mode_vbe owner therm vram
 # core/bios (VBIOS tables and init-script interpreter, M0) and core/disp
 BIOS   := tables init devinit
-DISP   := i2c disp evo mode edid native
+DISP   := i2c disp evo mode edid native curs
 # main.obj first: the DDB is the first thing in the data object
 OBJS   := $(OUT)/main.obj $(OUT)/ioctl.obj $(OUT)/vmm9x.obj $(OUT)/win9x_vxd.obj \
           $(addprefix $(OUT)/core_,$(addsuffix .obj,$(CORE))) \

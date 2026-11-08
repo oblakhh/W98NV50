@@ -43,9 +43,15 @@ static u16 lut16(const struct nv50_native *n, u64 off)
  * compilers, this pins the numbers the VxD's size checks use. */
 static void test_abi(void)
 {
-    CHECK_EQ(NV50CORE_API_VERSION, 5);
+    CHECK_EQ(NV50CORE_API_VERSION, 6);
     CHECK_EQ(sizeof(struct nv50_info), 112);
     CHECK_EQ(offsetof(struct nv50_info, disp_state), 92);
+    CHECK_EQ(offsetof(struct nv50_info, curs_lin), 108);          /* API 6: was reserved[0] */
+    CHECK_EQ(sizeof(struct nv50_cursor_set_in), 36);
+    CHECK_EQ(sizeof(struct nv50_cursor_set_out), 16);
+    CHECK_EQ(sizeof(struct nv50_cursor_move_in), 8);
+    CHECK_EQ(NV50_IOCTL_CURSOR_SET, 0x46);
+    CHECK_EQ(NV50_IOCTL_CURSOR_MOVE, 0x47);
     CHECK_EQ(sizeof(struct nv50_mode), 28);
     CHECK_EQ(sizeof(struct nv50_mode_list_out), 4 + 64 * 28);
     CHECK_EQ(sizeof(struct nv50_mode_set_in), 16);
@@ -190,14 +196,23 @@ static void test_native_rom(void)
     struct nv50_info info;
     struct nv50_disp *d;
     struct nv50_native *n;
-    u64 push, lut, inst_addr;
+    struct nv50_cursor_set_in ci;
+    struct nv50_cursor_set_out co;
+    u64 push, lut, inst_addr, curs;
     u32 p, i, rgb[256], first_cur;
+    u8 cbits[256];
     int r;
 
     CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
     fake_vbios_display();
     CHECK_EQ(load_rom_into_prom(), 0);
     nv50_disp_hooks.fake_update_done = 1;
+
+    /* the cursor calls before a native mode: unsupported, the shape is the caller's */
+    memset(&ci, 0, sizeof ci);
+    CHECK_EQ(nv50_cursor_set(&core, &ci, cbits, &co), NV50_ERR_UNSUPP);
+    CHECK_EQ(co.mode, NV50_CURSOR_SOFT); CHECK_EQ(co.reason, NV50_CURSOR_WHY_NOCHAN);
+    CHECK_EQ(nv50_cursor_move(&core, 1, 1), NV50_ERR_UNSUPP);
 
     /* ---- the probe: ROM parsed, DCB 1 (TMDS, SOR0) chosen, no EDID on
      * the fake I2C port, so the CEA 1080p60 fallback ---- */
@@ -289,6 +304,78 @@ static void test_native_rom(void)
     CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x03000400);
     CHECK_EQ(bar1_32(push + (p + 2) * 4), nv50_evo_hdr(0x08d8, 2));
     CHECK_EQ(bar1_32(push + (p + 3) * 4), 0x043805a0);
+
+    /* ---- the mode set pushed the cursor off (no shape yet), the cursor
+     * channel is up and GET_INFO maps its user page ---- */
+    for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0880, 1)) break;
+    CHECK(p < NV50_EVO_PUSH_MAX);
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x05000000);
+    CHECK(d->curs.init);
+    CHECK_EQ(fake_reg(0x610270), 0x00010001);
+    CHECK_EQ(info.curs_lin, (u32)(uptr)core.bar0.cpu + 0x647000);
+
+    /* ---- CURSOR_SET: a 32x32 mono shape (a black 4x4 block at 2,2 with
+     * an inverting pixel at 10,10, hot spot 1,1) into the first image of
+     * the cursor BO (our VRAM, rule 6), shown by XOR composition; the
+     * position through the channel, the hot spot subtracted ---- */
+    memset(&ci, 0, sizeof ci);
+    ci.width = ci.height = 32; ci.and_pitch = 4; ci.xor_bpp = 1; ci.bits_size = 256;
+    ci.hot_x = 1; ci.hot_y = 1;
+    memset(cbits, 0xff, 128); memset(cbits + 128, 0, 128);
+    for (i = 2; i < 6; i++) cbits[i * 4 + 0] &= 0xc3;             /* AND 0 at columns 2..5 of rows 2..5 */
+    cbits[128 + 10 * 4 + 1] |= 0x20;                               /* XOR 1 at column 10 of row 10 (AND 1: inverting) */
+    CHECK_EQ(nv50_cursor_set(&core, &ci, cbits, &co), NV50_OK);
+    CHECK_EQ(co.mode, NV50_CURSOR_HW);
+    CHECK_EQ(co.comp, NV50_CURSOR_COMP_XOR);
+    CHECK_EQ(co.size, 64);
+    CHECK(n->curs_bo != NULL);
+    if (n->curs_bo) {
+        u32 w;
+        curs = n->curs_bo->vram_offset;
+        CHECK(curs >= core.vram_rsvd_head);
+        CHECK(curs + 2 * NV50_CURS_IMAGE_BYTES <= core.vram_size - core.vram_rsvd_tail);
+        CHECK_EQ(curs & 0xff, 0);
+        CHECK_EQ(n->curs_half, 1);                               /* the first shape went into the second image */
+        memcpy(&w, (const u8 *)n->curs_bo->cpu + NV50_CURS_IMAGE_BYTES + (2 * 64 + 2) * 4, 4);
+        CHECK_EQ(w, 0xff000000u);
+        memcpy(&w, (const u8 *)n->curs_bo->cpu + NV50_CURS_IMAGE_BYTES + (10 * 64 + 10) * 4, 4);
+        CHECK_EQ(w, 0x00ffffffu);
+        memcpy(&w, (const u8 *)n->curs_bo->cpu + NV50_CURS_IMAGE_BYTES + (0 * 64 + 0) * 4, 4);
+        CHECK_EQ(w, 0);
+        for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0880, 1) && bar1_32(push + (p + 1) * 4) == 0xa5000000u) break;
+        CHECK(p < NV50_EVO_PUSH_MAX);
+        CHECK_EQ(bar1_32(push + (p + 3) * 4), (u32)((curs + NV50_CURS_IMAGE_BYTES) >> 8));
+        CHECK_EQ(bar1_32(push + (p + 5) * 4), NV50_DISP_HANDLE_VRAM);
+        CHECK_EQ(bar1_32(push + (p + 6) * 4), nv50_evo_hdr(0x0080, 2));
+    }
+    CHECK(n->hwcur.enable);
+    CHECK_EQ(n->curs_sets, 1);
+    CHECK_EQ(nv50_cursor_move(&core, 100, 50), NV50_OK);
+    CHECK_EQ(fake_reg(0x647084), (49u << 16) | 99u);             /* hot spot 1,1 subtracted */
+    CHECK_EQ(nv50_cursor_move(&core, 0, 0), NV50_OK);
+    CHECK_EQ(fake_reg(0x647084), 0xffffffffu);                   /* -1, -1 */
+    CHECK_EQ(n->curs_moves, 2);
+    /* a second shape goes into the other image; the position is re-sent
+     * with its hot spot */
+    ci.hot_x = 3; ci.hot_y = 7;
+    CHECK_EQ(nv50_cursor_set(&core, &ci, cbits, &co), NV50_OK);
+    CHECK_EQ(co.mode, NV50_CURSOR_HW);
+    CHECK_EQ(n->curs_half, 0);
+    CHECK_EQ(fake_reg(0x647084), (((u32)-7 & 0xffffu) << 16) | ((u32)-3 & 0xffffu));
+    /* too large: the DIB engine's; the hardware cursor goes off */
+    ci.width = 65; ci.and_pitch = 9; ci.bits_size = 9 * 32 * 2;
+    CHECK_EQ(nv50_cursor_set(&core, &ci, cbits, &co), NV50_OK);
+    CHECK_EQ(co.mode, NV50_CURSOR_SOFT); CHECK_EQ(co.reason, NV50_CURSOR_WHY_SIZE);
+    CHECK(!n->hwcur.enable);
+    /* hide, and show again */
+    ci.flags = NV50_CURSORF_HIDE;
+    CHECK_EQ(nv50_cursor_set(&core, &ci, NULL, &co), NV50_OK);
+    CHECK_EQ(co.mode, NV50_CURSOR_OFF);
+    ci.flags = 0; ci.width = 32; ci.and_pitch = 4; ci.bits_size = 256;
+    CHECK_EQ(nv50_cursor_set(&core, &ci, cbits, &co), NV50_OK);
+    CHECK_EQ(co.mode, NV50_CURSOR_HW);
+    CHECK(n->hwcur.enable);
+    CHECK_EQ(n->curs_sets, 5);
 
     /* ---- SCANOUT_STATUS: the sink's raster, the desktop's rows ---- */
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
@@ -389,10 +476,22 @@ static void test_native_rom(void)
     /* ---- MODE_RELEASE full: the LUT freed, the engine finished (the
      * channel deactivated, interrupts off, c->disp gone, the memory kept),
      * EVO handed back (0x6194e8 bit 0, 0x610010 = 1), the base 0 again ---- */
+    p = d->core.cur;
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_FULL), NV50_OK);
     CHECK(core.disp == NULL);
     CHECK(core.disp_mem == d);                           /* the memory block outlives the engine */
     CHECK(n->lut == NULL);
+    /* the cursor parked first (M8): the head's cursor off with an UPDATE,
+     * the cursor channel deactivated; the shape and its images are kept */
+    CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0880, 1)); CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x05000000);
+    CHECK_EQ(bar1_32(push + (p + 6) * 4), nv50_evo_hdr(0x0080, 2));
+    CHECK_EQ(fake_reg(0x610270) & 0x00030001, 0);
+    CHECK(fake_reg_write_seq(0x610270) < fake_reg_write_seq(0x610200));
+    CHECK(n->hwcur.enable);
+    CHECK(n->curs_bo != NULL);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.curs_lin, 0);
+    CHECK_EQ(nv50_cursor_move(&core, 1, 1), NV50_ERR_UNSUPP);
     CHECK_EQ(n->state, NV50_DISPS_RELEASED);
     CHECK_EQ(n->releases, 1);
     CHECK_EQ(fake_reg(0x6194e8) & 1, 1);
@@ -429,6 +528,19 @@ static void test_native_rom(void)
     CHECK_EQ(n->inits, 2); CHECK_EQ(n->sets, 3);
     CHECK_EQ(n->state, NV50_DISPS_UP);
     CHECK_EQ(out.view_width, 1024); CHECK_EQ(out.view_height, 768);
+    /* the cursor is back with the mode (M8): the channel up again, the
+     * shape's image pushed with the mode's methods, the last position
+     * (0,0 with hot spot 3,7) re-sent */
+    CHECK(d->curs.init);
+    CHECK_EQ(fake_reg(0x610270), 0x00010001);
+    CHECK(n->hwcur.enable);
+    for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0880, 1)) break;
+    CHECK(p < NV50_EVO_PUSH_MAX);
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), 0xa5000000u);
+    CHECK_EQ(bar1_32(push + (p + 3) * 4), (u32)(n->hwcur.vram_offset >> 8));
+    CHECK_EQ(fake_reg(0x647084), (((u32)-7 & 0xffffu) << 16) | ((u32)-3 & 0xffffu));
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.curs_lin, (u32)(uptr)core.bar0.cpu + 0x647000);
     CHECK_EQ(out.fb_offset, NV50_NATIVE_FB_OFFSET); CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
     CHECK_EQ(st.pic_first, 41 + (1080 - 768) / 2); CHECK_EQ(st.pic_lines, 768); CHECK_EQ(st.src_lines, 768);

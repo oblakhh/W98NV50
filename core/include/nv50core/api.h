@@ -43,8 +43,12 @@
  * 5: the native framebuffer no longer starts at VRAM 0 (the VBIOS's VRAM,
  *    rule 6) but at the offset mode_set_out.fb_offset / nv50_info.fb_offset
  *    reports (1 MiB; 0 on the VBE path), and SCANOUT_BASE refuses a start
- *    below it. No layout change; clients that assumed 0 are wrong. */
-#define NV50CORE_API_VERSION   5u
+ *    below it. No layout change; clients that assumed 0 are wrong.
+ * 6: the hardware cursor (docs/modeset-plan.md M8): CURSOR_SET converts
+ *    USER's CURSORSHAPE into the display engine's cursor and CURSOR_MOVE
+ *    positions it; nv50_info.curs_lin (was reserved) maps the cursor
+ *    channel's user page for clients that move it at interrupt time. */
+#define NV50CORE_API_VERSION   6u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -74,6 +78,8 @@ enum nv50_ioctl {
     NV50_IOCTL_SCANOUT_STATUS = 0x0043,
     NV50_IOCTL_PALETTE_SET   = 0x0044,
     NV50_IOCTL_MODE_RELEASE  = 0x0045,   /* API 4: park the native display for the VBIOS */
+    NV50_IOCTL_CURSOR_SET    = 0x0046,   /* API 6: the hardware cursor's shape (native modes only) */
+    NV50_IOCTL_CURSOR_MOVE   = 0x0047,   /* API 6: its position, for clients without the user page */
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
@@ -126,7 +132,11 @@ struct nv50_info {
     u32 disp_outp;          /* DCB index of the output it drives, 0xffffffff when none */
     u32 disp_out_width;     /* the sink's timing the desktop is scaled onto (0 unknown) */
     u32 disp_out_height;
-    u32 reserved[1];        /* sizeof stays 112 */
+    u32 curs_lin;           /* API 6: linear address of the cursor channel's 4 KiB user
+                             * page (ring-3 writable, see NV50_CURS_*) while a native
+                             * mode is up with the hardware cursor available; 0
+                             * otherwise (the VBE path, after MODE_RELEASE, before
+                             * MODE_SET). Was reserved: sizeof stays 112. */
 };
 
 #define NV50_COREF_DEBUG        (1u << 0)   /* REG_PEEK/POKE and SUBMIT validation available */
@@ -383,6 +393,78 @@ struct nv50_scanout_status_out {
     u32 pic_lines;          /* raster lines the picture covers */
     u32 src_lines;          /* desktop lines (the mode's height) */
 };
+
+/* ---------------------------------------------------------------- cursor (API 6)
+ * The display engine's hardware cursor on the head that shows the desktop
+ * (native modes only; on the VBE path every call answers NV50_ERR_UNSUPP
+ * and the display driver keeps its software cursor). CURSOR_SET takes the
+ * shape as USER hands it to the display driver's SetCursor (the DDK
+ * CURSORSHAPE: xHotSpot, yHotSpot, cx, cy, cbWidth, Planes, BitsPixel, then
+ * the AND mask, 1 bpp with cbWidth bytes per row, then the XOR mask: 1 bpp
+ * with the same row size, or for a colour cursor (C1_COLORCURSOR) the
+ * screen's depth with packed rows of (cx * BitsPixel + 7) / 8 bytes) and
+ * converts it into the engine's 64x64 A8R8G8B8 image:
+ *   AND 1, XOR 0 (colour 0)   transparent
+ *   AND 0                     opaque: black, white, or the colour
+ *   AND 1, XOR 1 (colour != 0) inverts the screen (the I-beam, the cross)
+ * The engine's XOR composition is that model pixel for pixel (measured,
+ * core/disp/curs.c, STATUS.md 2026-11-08 M8): every shape up to 64x64 is
+ * shown by the hardware. A larger one is not: the call answers
+ * NV50_CURSOR_SOFT with the hardware cursor off, and the caller draws that
+ * shape itself (the DIB engine) until the next CURSOR_SET; so does a shape
+ * set while the cursor channel is not up. The engine composes the cursor
+ * before the scaler, in desktop pixels, and after the LUT: positions are
+ * desktop coordinates in every mode and depth, and the picture is scaled
+ * with the desktop. The image is taken at the next vertical blank; the
+ * shape is kept across mode sets and releases (shown again by the next
+ * MODE_SET). */
+struct nv50_cursor_set_in {
+    u32 flags;              /* NV50_CURSORF_* */
+    u32 hot_x, hot_y;       /* the hot spot inside the shape (CURSORSHAPE xHotSpot/yHotSpot) */
+    u32 width, height;      /* cx, cy: 1..64 */
+    u32 and_pitch;          /* cbWidth: bytes per row of the AND mask (and of a 1 bpp XOR mask) */
+    u32 xor_bpp;            /* BitsPixel: 1, or 8/16/32 for a colour cursor (the screen's depth) */
+    u32 bits_lin;           /* linear address of the masks (the bytes after the CURSORSHAPE header) */
+    u32 bits_size;          /* bytes there: at least and_pitch * height + the XOR mask */
+};
+
+#define NV50_CURSORF_HIDE   (1u << 0)   /* SetCursor(NULL): the hardware cursor goes off; the other fields are ignored */
+
+struct nv50_cursor_set_out {
+    u32 mode;               /* NV50_CURSOR_* */
+    u32 comp;               /* NV50_CURSOR_COMP_* used (HW) */
+    u32 size;               /* 64 (HW): the engine's image size; the shape sits at its top-left */
+    u32 reason;             /* NV50_CURSOR_WHY_* (SOFT) */
+};
+
+#define NV50_CURSOR_OFF     0u  /* hidden (HIDE, or an all-transparent shape) */
+#define NV50_CURSOR_HW      1u  /* shown by the display engine; the caller draws nothing */
+#define NV50_CURSOR_SOFT    2u  /* not representable: the hardware cursor is off, the caller draws the shape */
+
+#define NV50_CURSOR_COMP_ALPHA    0u    /* HEAD_SET_CONTROL_CURSOR COMPOSITION_ALPHA_BLEND */
+#define NV50_CURSOR_COMP_PREMULT  1u
+#define NV50_CURSOR_COMP_XOR      2u
+
+#define NV50_CURSOR_WHY_NONE      0u
+#define NV50_CURSOR_WHY_SIZE      1u    /* larger than 64x64 */
+#define NV50_CURSOR_WHY_FORMAT    2u    /* an XOR depth the converter does not take, or too few bytes */
+#define NV50_CURSOR_WHY_NOCHAN    3u    /* the cursor channel is not up (its init failed), or no native mode */
+
+/* CURSOR_MOVE: the hot spot's position in desktop pixels, signed (a cursor
+ * partly off the top or left edge has negative coordinates); the engine
+ * clips. Clients that move the cursor at interrupt time use the user page
+ * instead (nv50_info.curs_lin): wait until the FREE count is at least 4
+ * (a bounded spin; it is after every UPDATE has been taken), write
+ * NV50_CURS_POINT = (x - hot_x) & 0xffff | (y - hot_y) << 16 (the image's
+ * top-left, signed 16-bit: the engine's hot spot is programmed 0), then
+ * NV50_CURS_UPDATE = 0. Two stores, no lock, nothing allocated. */
+struct nv50_cursor_move_in {
+    u32 x, y;               /* signed 32-bit values */
+};
+
+#define NV50_CURS_FREE      0x08u   /* r: bits 5:0 = free slots */
+#define NV50_CURS_UPDATE    0x80u   /* w: 0 (bit 0 = interlock with the core channel, unused) */
+#define NV50_CURS_POINT     0x84u   /* w: x 15:0, y 31:16, signed */
 
 /* ---------------------------------------------------------------- debug */
 struct nv50_reg_in {

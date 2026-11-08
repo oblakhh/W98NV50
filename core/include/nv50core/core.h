@@ -375,6 +375,7 @@ void nv50_disp_mem_free(struct nv50_core *c);       /* the core's fini: after nv
 /* disp/native.c */
 void nv50_native_fini(struct nv50_core *c);         /* after nv50_core_fini: the ROM and the state */
 void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);
+u32  nv50_native_curs_lin(const struct nv50_core *c);     /* GET_INFO curs_lin (M8) */
 
 /* mode_vbe.c: the api.h display calls; each goes to disp/native.c when
  * the native path is in use (nv50_mode_list probes for it) */
@@ -384,6 +385,11 @@ int  nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy);
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
 int  nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);
+/* M8: the hardware cursor (native only; NV50_ERR_UNSUPP on the VBE path).
+ * `bits` is in->bits_lin resolved by the caller (the VxD: the client's
+ * linear address; Linux: a pointer). */
+int  nv50_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in *in, const u8 *bits, struct nv50_cursor_set_out *out);
+int  nv50_cursor_move(struct nv50_core *c, s32 x, s32 y);
 int  nv50_scanout_map(struct nv50_core *c);
 void nv50_scanout_unmap(struct nv50_core *c);
 

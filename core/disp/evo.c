@@ -577,6 +577,9 @@ void nv50_disp_log_state(struct nv50_core *c, const char *why)
            nv_rd32(c, NV50_PDISP_CHAN_PUSH(0)), nv_rd32(c, NV50_PDISP_CHAN_UNK08(0)), nv_rd32(c, NV50_PDISP_CHAN_UNK0C(0)),
            nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_PUT), nv_rd32(c, NV50_PDISP_USER(0) + NV50_EVO_GET),
            nv_rd32(c, 0x610080), nv_rd32(c, 0x610084));
+    os_err("cursor 0x610270 %08x FREE %08x  error %08x %08x", nv_rd32(c, NV50_PDISP_CHAN_CTRL(NV50_DISP_CURS_CHID)),
+           nv_rd32(c, NV50_PDISP_USER(NV50_DISP_CURS_CHID) + NV50_CURS_FREE), nv_rd32(c, 0x610080 + NV50_DISP_CURS_CHID * 8),
+           nv_rd32(c, 0x610084 + NV50_DISP_CURS_CHID * 8));
     if (d) {
         os_err("sw: cur %u put %u init %d errored %u (last %08x %08x); supervisors seen %u run %u pending %02x busy %u forced %u; errors %u; vblank %u %u",
                d->core.cur, d->core.put, d->core.init, d->core.errored, d->core.err_addr, d->core.err_data, d->super_seen,
