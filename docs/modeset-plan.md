@@ -438,8 +438,9 @@ software-cursor brackets (`drv16/accel.c`). The owner made the cursor a
 must (2026-11-08, STATUS.md "owner's checks").
 
 *Status 2026-11-08: the cursor is code complete, verified on the card
-through nv50tool, unit-tested, built into the VxD and nv50.drv, not yet
-run in the VM* (branch commits `disp: M8:`; `core/disp/curs.c`,
+through nv50tool, unit-tested, built into the VxD and nv50.drv; passed
+in the VM the same day (STATUS.md "hardware cursor in the VM"; DOS boxes
+deferred to bare metal like the rest of M7)* (branch commits `disp: M8:`; `core/disp/curs.c`,
 `drv16/hwcur.c`, API 6; STATUS.md entry "modesetting M8"). **Gamma is
 still open** (GammaControl / C1_GAMMA_RAMP through the head's LUT: the
 LUT exists for 8 bpp only; 16/32 bpp would need the LUT on every mode and

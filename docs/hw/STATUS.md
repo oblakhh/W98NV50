@@ -1239,6 +1239,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **hardware cursor in the VM** (M8, API 6): boot logs
+  `disp: cursor channel up: 0x610270 = 00010005 (was 00000004)`, every
+  USER shape (arrow, I-beam, hourglass) `-> hardware (xor, 64 x 64)`, 0
+  software fallbacks. Verified by capture against a memsave of the
+  framebuffer: the arrow is on the screen and not in VRAM; the I-beam
+  over Notepad text inverts the black letters while text is typed under
+  it, and the framebuffer has no hole afterwards; a window dragged by its
+  title bar and a desktop selection rectangle leave no traces; accel log
+  "0 waited for the cursor", hwcur "0 waited for FREE, 0 lost" after 935
+  moves. d3d8test 195/0, d3dtest 0, ddtest 0 (the cursor is back after
+  each of their mode sets), Dink Smallwood 640x480x8 (the game's own
+  pointer, the hardware one hidden) and back, shutdown: `cursor channel
+  deactivated ... 0 error(s)` before the quiet release, VM off. The first
+  run failed every HAL device: nv50hal.dll was still the API 5 build
+  (hal32/Makefile did not depend on core/include/nv50core/*.h; fixed).
 - 2026-11-08, **modesetting M8: the hardware cursor on the card** (branch
   commits `disp: M8:`; `core/disp/curs.c`, `nv50tool disp-set --cursor`;
   captures and run logs in `~/nvlegacy-traces/2026-11-08-m8-cursor/`, the

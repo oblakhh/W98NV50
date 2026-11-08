@@ -308,7 +308,8 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ## 6. Parallel and later tracks
 
-- **Native modesetting** (1920x1200, hardware cursor, gamma): the
+- **Native modesetting** (1920x1200 and the hardware cursor done in the
+  VM 2026-11-08; gamma open): the
   Linux-side track; PDISPLAY is not ported, the desktop runs on VBE modes
   (CLAUDE.md, DESIGN.md).
   - **Scaling on flat panels** (owner's request, 2026-11-06): with a
