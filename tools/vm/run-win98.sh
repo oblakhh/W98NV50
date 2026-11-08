@@ -81,7 +81,7 @@ else
   DISKS="$DISKS -drive if=ide,index=3,media=cdrom"
 fi
 
-COMMON="-machine pc,accel=kvm -cpu pentium3 -m $MEM -rtc base=localtime
+COMMON="-machine pc,accel=kvm -cpu ${VM_CPU:-pentium3} -m $MEM -rtc base=localtime
   -drive file=$DISK,if=ide,index=0
   -drive file=$TRANSFER,format=raw,if=ide,index=1 $DISKS
   -device pcnet,netdev=n0 -netdev user,id=n0$SMB
