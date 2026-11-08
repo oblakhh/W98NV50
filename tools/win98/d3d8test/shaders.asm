@@ -195,15 +195,15 @@ mul r0, v0, c0
 === ps_race
 ps_1_4
 texld r0, t0
-texcrd r1.xy, t0
-texcrd r2.xy, t0
+texcrd r1.xyz, t1
+texcrd r2.xyz, t2
 add r1.xy, r1, r0
 add r2.xy, r2, r0
 phase
 texld r1, r1
 texld r2, r2
-texld r3, t0
-texld r4, t0
+texld r3, t3
+texld r4, t4
 mul r3, r3, r4
 lrp r0, r3, r2, r1
 mul r0, r0, c0

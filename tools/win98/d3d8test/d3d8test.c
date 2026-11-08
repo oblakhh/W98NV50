@@ -1677,6 +1677,7 @@ static void tc_const(float tc[4][12], UINT at, UINT n, float a, float b, float c
 #define FVF_T3       (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1 | D3DFVF_TEXCOORDSIZE3(0))
 #define FVF_T4       (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1 | D3DFVF_TEXCOORDSIZE4(0))
 #define FVF_T2T2     (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX2)
+#define FVF_T2x5     (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX5)
 #define FVF_T2T3T3   (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX3 | D3DFVF_TEXCOORDSIZE3(1) | D3DFVF_TEXCOORDSIZE3(2))
 #define FVF_T2T3T3T3 (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX4 | D3DFVF_TEXCOORDSIZE3(1) | D3DFVF_TEXCOORDSIZE3(2) | \
                       D3DFVF_TEXCOORDSIZE3(3))
@@ -2027,14 +2028,16 @@ static void scene_ps_race(void)
     if (!g_psh || !g_solid) return;
     for (s = 0; s < 5; s++) ps_stage(s, (IDirect3DBaseTexture8 *)g_solid, D3DTADDRESS_CLAMP);
     IDirect3DDevice8_SetPixelShader(g_dev, g_psh);
-    tc_2d(tc, 0, TQ0, TQ0, TQ1, TQ1);
+    /* t0..t4, one set each: the D3D8 runtime rejects a ps_1_4 that reads
+     * a texture coordinate register twice (CreatePixelShader 8876086c) */
+    for (s = 0; s < 5; s++) tc_2d(tc, s * 2, TQ0, TQ0, TQ1, TQ1);
     for (pass = 0; pass < 8; pass++)
         for (j = 0; j < 4; j++)
             for (i = 0; i < 4; i++) {
                 if ((i + j) & 1) PSC(0, 1.0f, 1.0f, 1.0f, 1.0f);
                 else PSC(0, 0.25f, 0.5f, 0.125f, 1.0f);
-                ps_quad((float)(i * 32), (float)(j * 32), (float)(i * 32 + 32), (float)(j * 32 + 32), 0xFFFFFFFF, 2,
-                        tc, FVF_T2);
+                ps_quad((float)(i * 32), (float)(j * 32), (float)(i * 32 + 32), (float)(j * 32 + 32), 0xFFFFFFFF, 10,
+                        tc, FVF_T2x5);
             }
     ps_done(g_psh);
     IDirect3DDevice8_SetTexture(g_dev, 4, NULL);
