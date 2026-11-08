@@ -449,6 +449,7 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
     DWORD save[2], r;
     hal_enter("Blt", save);
     r = Blt32_body(d);
+    d3dtex_gpu_written();               /* the destination may be a texture */
     hal_leave(save);
     return r;
 }

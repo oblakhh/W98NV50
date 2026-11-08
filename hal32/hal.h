@@ -106,6 +106,8 @@ void  shadow_free(SURFREC *r);
 /* d3d/hw.c: a surface is going away; the 3D state must not name it */
 void  d3dhw_forget(SURFREC *r);
 void  d3dhw_fini(void);                 /* the last process detaches: free the 3D buffers */
+/* d3d/texture.c: the GPU wrote a surface; the next texture bind flushes the texture cache */
+void  d3dtex_gpu_written(void);
 
 /* flip.c: flips and vertical blank; vsync and the frame limit (T3) */
 void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has (not with vsync off) */

@@ -217,6 +217,18 @@ void d3dtex_forget(SURFREC *r)
 }
 
 /* the 3D context's tables are gone (d3dhw_fini) or new (d3dhw_ready) */
+/* The GPU wrote a surface that may be sampled later (a render target
+ * switched away from, a 2D blit, TEXBLT, a clear): the texture cache can
+ * hold its old texels, so the next bind flushes it (TIC/TSC flush,
+ * GRAPH_SERIALIZE, TEX_CACHE_CTL 0x20 in g3d_tex_flush). Mesa does the same
+ * for a bound texture with NOUVEAU_BUFFER_STATUS_GPU_WRITING (nv50_tex.c
+ * nv50_validate_tic). (Not the cause of 3DMark2001's APS water blocks:
+ * those stay with a flush before every draw, STATUS.md 2026-11-08.) */
+void d3dtex_gpu_written(void)
+{
+    flush_needed = TRUE;
+}
+
 void d3dtex_reset(void)
 {
     DWORD i;
@@ -509,6 +521,7 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
 {
     LPDDRAWI_DDRAWSURFACE_LCL dst, src;
     LONG x = b->pDest.x, y = b->pDest.y, l = b->rSrc.left, t = b->rSrc.top, rr = b->rSrc.right, bb = b->rSrc.bottom;
+    flush_needed = TRUE;                /* the copy writes texels the cache may hold */
     DWORD lv;
     if (!b->dwDDDestSurface) return;
     dst = d3d_surface(c->ddlcl, b->dwDDDestSurface);

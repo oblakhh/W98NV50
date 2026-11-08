@@ -848,6 +848,7 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         LPDDRAWI_DDRAWSURFACE_LCL rt, z;
         if (!c->wStateCount) break;
         d3d_draw_flush(ctx);            /* draws before the switch are the old target's (fences, shadow) */
+        d3dtex_gpu_written();           /* the old target may be sampled next (render to texture) */
         rt = d3d_surface(ctx->ddlcl, r->hRenderTarget);
         z = r->hZBuffer ? d3d_surface(ctx->ddlcl, r->hZBuffer) : NULL;
         if (rt) {
@@ -1369,6 +1370,7 @@ DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d)
 
 static DWORD SetRenderTarget32_body(LPD3DHAL_SETRENDERTARGETDATA d)
 {
+    d3dtex_gpu_written();
     hal_log("SetRenderTarget (DX5 path) ctx %lu", (DWORD)d->dwhContext);
     d->ddrval = DD_OK;
     return DDHAL_DRIVER_HANDLED;

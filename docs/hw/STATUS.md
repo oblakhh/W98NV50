@@ -1239,6 +1239,26 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
   - ClipMirror now clips its reflection to the mirror (photographed).
   - The shader tests (`make test`) check the clip distances of random
     fixed-function scenes in the interpreter and the NV50 simulator.
+- 2026-11-08, **APS water blocks after the constant-buffer change: still
+  there** (owner, 10 frames marked in frames-1to1-after-fix). Blocks are
+  dark brown to black, uniform, quad-pure (4x4, 6x4 staircases, 8x2,
+  2x4) with even-aligned edges; their colour is not one foreign c0 any
+  more (block/surroundings ratios vary per block: 0.62/0.25/0.07,
+  0.29/0.09/0.05, 0.57/0.30/0.15 ...): consistent with the reflection
+  fetch (r1) of a whole quad returning ~0, leaving the dark refraction
+  (lake bed), or both fetches ~0 (black). A detector for quad-pure dark
+  islands (scratch quaddet.py; finds 8 of the owner's 11 marks, few false
+  hits) counted blocks of >= 2 quads in 110 frames: before the CB change
+  22 (18 frames), after 20 (20), with the texture cache now invalidated
+  after every GPU write (render-target switch, Blt, TEXBLT; Mesa's
+  GPU_WRITING rule, kept) 18 (16), and with an experiment flushing the
+  texture cache and GRAPH_SERIALIZE before every draw 16 (13 of 105). So
+  no race between draws: the fault is deterministic inside the water draw
+  (data-dependent, per quad). Candidates for the next session: the
+  sampler state of stages 1/2 (address mode: D3D CLAMP mapped to NV50
+  CLAMP (GL_CLAMP, border blend) instead of CLAMP_TO_EDGE would give a
+  black border colour; anisotropic footprint), the signed Q8W8V8U8 bump
+  read feeding bem, the dependent texld's coordinates for helper pixels.
 - 2026-11-08, **driver tab T0/T3 in the VM (API 8)**: the VxD logs
   `settings: the defaults (...); no registry yet`; `nvset vsync off fps 2`
   -> `SET gen 1 ... (changed 6, clamped 0)`, `nvset fps 9` -> divider 4
