@@ -274,6 +274,12 @@ has the mechanics; api.h is v4). Decisions, with what they rest on:
 - **8 bpp.** Format I8 through a double-buffered 256-entry LUT, PALETTE_SET
   switches tables with an UPDATE (nouveau's olut). ddtest's palette runs
   exercise it.
+- **A PDISPLAY interrupt with no owner** (the engine released for the
+  VBIOS, which may enable interrupts for its own INT 10h) used to turn
+  every PMC interrupt off for the session (intr.c's unhandled-source
+  rule); it now clears the engine's enables, acks, counts
+  (`disp_orphan_intr`) and warns once, so the GDI and D3D fences keep
+  their interrupts across a DOS box (test_fifo.c).
 
 *VM test plan for the main session* (logs: the VxD on COM1
 `~/win98/serial.log`, nv50.drv on debugcon `~/win98/debugcon.log`; start

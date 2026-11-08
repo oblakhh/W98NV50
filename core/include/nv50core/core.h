@@ -254,6 +254,7 @@ struct nv50_core {
     nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
     nv_bool have_irq;
     u32 intr_unhandled;         /* intr.c: PMC sources already reported as unhandled */
+    u32 disp_orphan_intr;       /* intr.c: PDISPLAY interrupts with no c->disp (released for the VBIOS), silenced */
     nv_bool vram_ready, instmem_ready, mmu_ready, bar_ready, fifo_ready, gr_ready;
 };
 

@@ -511,7 +511,26 @@ static void nv50_intr_locked(struct nv50_core *c)
     if (stat & G84_MC_INTR_FIFO)  { nv50_fifo_intr(c); handled |= G84_MC_INTR_FIFO; }
     if (stat & G84_MC_INTR_PNVIO) { pnvio_intr(c);     handled |= G84_MC_INTR_PNVIO; }
     if (stat & G84_MC_INTR_BUS)   { bus_intr(c);       handled |= G84_MC_INTR_BUS; }
-    if ((stat & G84_MC_INTR_DISP) && c->disp) { nv50_disp_intr(c); handled |= G84_MC_INTR_DISP; }
+    if (stat & G84_MC_INTR_DISP) {
+        if (c->disp) {
+            nv50_disp_intr(c);
+        } else {
+            /* Ours (M7): nobody owns the engine, it was released for the
+             * VBIOS (a DOS box) or never taken, and something raised a
+             * PDISPLAY interrupt with the enables we left at 0. Silence the
+             * engine's enables and ack, once and loudly, rather than turn
+             * every PMC interrupt off for the rest of the session. */
+            u32 i0 = nv_rd32(c, NV_PDISPLAY_INTR_0), i1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
+            nv_wr32(c, 0x61002c, 0);
+            nv_wr32(c, NV_PDISPLAY_INTR_EN_0, 0);
+            nv_wr32(c, NV_PDISPLAY_INTR_1, i1);
+            nv_wr32(c, NV_PDISPLAY_INTR_0, i0);
+            if (!c->disp_orphan_intr++)
+                os_warn("intr: PDISPLAY interrupt (INTR_0 %08x INTR_1 %08x) with no owner of the engine: enables cleared and acked",
+                        i0, i1);
+        }
+        handled |= G84_MC_INTR_DISP;
+    }
 
     if (stat & ~handled) {
         /* A unit we have no handler (and no nouveau-sourced mask) for: the

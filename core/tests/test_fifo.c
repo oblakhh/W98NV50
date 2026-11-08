@@ -354,8 +354,23 @@ static void test_intr(void)
     CHECK(core.have_irq);
     CHECK_EQ(fake_reg_writes(NV_PBUS_INTR), 1);
 
-    /* DISP: no handler, PMC interrupts go off, fences poll */
+    /* DISP with no owner of the engine (c->disp NULL: released for the
+     * VBIOS, or never taken): the engine's enables are cleared and its
+     * status acked, counted once, PMC interrupts stay on (M7) */
     fake_set_reg(NV_PMC_INTR_HOST, 0x04000000);
+    fake_set_reg(0x61002c, 0x00000370);
+    fake_set_reg(0x610028, 0x00010000);
+    fake_set_reg(0x610024, 0x00000100);
+    nv50_intr(&core);
+    CHECK(core.have_irq);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), NV_PMC_INTR_EN_HOST_HARDWARE);
+    CHECK_EQ(fake_reg(0x61002c), 0);
+    CHECK_EQ(fake_reg(0x610028), 0);
+    CHECK_EQ(fake_reg(0x610024), 0);                     /* write-one-to-clear in the fake */
+    CHECK_EQ(core.disp_orphan_intr, 1);
+    CHECK_EQ(fake_lock_depth(), 0);
+    /* an unknown source still turns them off (fences poll) */
+    fake_set_reg(NV_PMC_INTR_HOST, 0x00020000);          /* VP */
     nv50_intr(&core);
     CHECK(!core.have_irq);
     CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
