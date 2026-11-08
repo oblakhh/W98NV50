@@ -177,6 +177,35 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return win32_error(r);
     }
 
+    /* The hardware cursor (M8, core/disp/curs.c). CURSOR_SET reads the
+     * shape's masks from the caller's linear address (a ring-3 buffer in
+     * the current context, as the in/out buffers are); the core converts
+     * and shows it. nv50.drv moves the cursor through the user page GET_INFO
+     * maps (curs_lin), CURSOR_MOVE is for the other clients. Neither logs
+     * per call (SetCursor is frequent; a MoveCursor client more so). */
+    case NV50_IOCTL_CURSOR_SET: {
+        struct nv50_cursor_set_in in;
+        struct nv50_cursor_set_out out;
+        const u8 *bits = NULL;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        if (!(in.flags & NV50_CURSORF_HIDE)) {
+            if (!in.bits_lin || in.bits_size > 64u * 8u + 64u * 64u * 4u) return ERROR_INVALID_PARAMETER;
+            bits = (const u8 *)in.bits_lin;
+        }
+        r = nv50_cursor_set(c, &in, bits, &out);
+        if (r != NV50_OK && r != NV50_ERR_UNSUPP) os_warn("ioctl: CURSOR_SET -> %d (mode %u reason %u)", r, out.mode, out.reason);
+        if (r != NV50_OK) return win32_error(r);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_CURSOR_MOVE: {
+        struct nv50_cursor_move_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        return win32_error(nv50_cursor_move(c, (s32)in.x, (s32)in.y));
+    }
+
     case NV50_IOCTL_SCANOUT_BASE: {
         struct nv50_scanout_base_in in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
@@ -243,6 +272,8 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_SCANOUT_BASE: i = sizeof(struct nv50_scanout_base_in); break;
     case NV50_IOCTL_SCANOUT_STATUS: o = sizeof(struct nv50_scanout_status_out); break;
     case NV50_IOCTL_PALETTE_SET:  i = sizeof(struct nv50_palette_set_in); break;
+    case NV50_IOCTL_CURSOR_SET:   i = sizeof(struct nv50_cursor_set_in); o = sizeof(struct nv50_cursor_set_out); break;
+    case NV50_IOCTL_CURSOR_MOVE:  i = sizeof(struct nv50_cursor_move_in); break;
     default: return NV_FALSE;
     }
     *in_size = i;
