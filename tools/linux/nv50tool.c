@@ -575,6 +575,8 @@ static int cmd_disp_set(struct nv50_core *c, u32 outp, const char *mode, const c
     fb.vram_offset = bo->vram_offset;
     fb.width = src_w;
     fb.height = src_h;
+    fb.bpp = 32;
+    fb.lut_offset = 0;
     fill_pattern((volatile u32 *)bo->cpu, fb.width, fb.height, fb.pitch);
     printf("framebuffer: %ux%u pitch %u at VRAM %llx (test pattern written through BAR1), scale %s\n", fb.width,
            fb.height, fb.pitch, (unsigned long long)fb.vram_offset, scale_name ? scale_name : "aspect");

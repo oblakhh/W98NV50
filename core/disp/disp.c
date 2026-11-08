@@ -39,7 +39,7 @@
 #define NV50_PDISP_SUPERVISOR   0x00610030u
 #define NV50_PDISP_ERR_ADDR(i)  (0x00610080u + (u32)(i) * 8u)
 #define NV50_PDISP_ERR_DATA(i)  (0x00610084u + (u32)(i) * 8u)
-#define NV50_PDISP_VBIOS_HANDOVER 0x006194e8u
+#define NV50_PDISP_VBIOS_HANDOVER NV50_DISP_VBIOS_HANDOVER
 
 struct nv50_disp_hooks nv50_disp_hooks;     /* zero: no hook */
 
@@ -696,12 +696,20 @@ static int init_regs(struct nv50_core *c)
         tmp = nv_rd32(c, 0x61e000 + i * 0x800); nv_wr32(c, 0x6101f0 + i * 0x04, tmp);
     }
 
-    /* steal display away from vbios, or something like that */
+    /* steal display away from vbios, or something like that. In the VM
+     * with the desktop up on a VBE mode (2026-11-08, QEMU xp): INTR_1 bit
+     * 8 set, 0x6194e8 = 0x803, 0x610010 = 1, 0x610200 = 0x48070008, both
+     * SORs armed (0x610b70/74 = 0x101), head 0 at CEA 1080p: this path
+     * runs on the first native init in the VxD. Recorded for the release
+     * (nv50_native_release hands the registers back). */
     tmp = nv_rd32(c, NV_PDISPLAY_INTR_1);
-    os_info("disp: takeover: INTR_1 %08x, 0x6194e8 %08x, 0x610010 %08x, core 0x610200 %08x%s", tmp,
-            nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), nv_rd32(c, 0x610010), nv_rd32(c, 0x610200),
-            (tmp & 0x100) ? ": the VBIOS owns EVO, handshake" : "");
+    d->vbios_610010 = nv_rd32(c, 0x610010);
+    os_info("disp: takeover: INTR_1 %08x, 0x6194e8 %08x, 0x610010 %08x, core 0x610200 %08x, SOR %08x %08x%s", tmp,
+            nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), d->vbios_610010, nv_rd32(c, 0x610200), nv_rd32(c, 0x610b70),
+            nv_rd32(c, 0x610b74), (tmp & 0x100) ? ": the VBIOS owns EVO, handshake" : "");
     if (tmp & 0x00000100) {
+        u64 t0 = os_time_us();
+        d->vbios_handover = NV_TRUE;
         NV_SRC("engine/disp/nv50.c:1582-1588 nv50_disp_init steal from vbios");
         nv_wr32(c, NV_PDISPLAY_INTR_1, 0x00000100);
         nv_mask(c, NV50_PDISP_VBIOS_HANDOVER, 0x00000001, 0x00000000);
@@ -710,6 +718,9 @@ static int init_regs(struct nv50_core *c)
             nv50_disp_log_state(c, "vbios handover");
             return NV50_ERR_BUSY;
         }
+        os_info("disp: VBIOS handover done in %llu us: 0x6194e8 %08x, INTR_1 %08x, 0x610200 %08x",
+                (unsigned long long)(os_time_us() - t0), nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER),
+                nv_rd32(c, NV_PDISPLAY_INTR_1), nv_rd32(c, 0x610200));
     }
 
     /* point at display engine memory area (hash table, objects) */

@@ -177,6 +177,7 @@ struct nv50_chan {
 /* ---------------------------------------------------------------- the core */
 
 struct nv50_disp;               /* disp/disp.h */
+struct nv50_native;             /* disp/disp.h (native.c) */
 
 /* therm.c: the VBIOS image, read a byte at a time (PROM on the card, a
  * buffer in the tests) */
@@ -244,6 +245,10 @@ struct nv50_core {
 
     /* disp/disp.c: the native display engine, NULL until nv50_disp_init */
     struct nv50_disp *disp;
+    /* disp/native.c: the native display path's state (ROM, output, the
+     * mode up); outlives c->disp across a MODE_RELEASE. NULL until the
+     * probe (nv50_mode_list). */
+    struct nv50_native *native;
 
     nv_bool debug;
     nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
@@ -359,10 +364,15 @@ void nv50_owner_release_all(struct nv50_core *c, u32 owner);
 /* disp/disp.c (the rest of the display API is disp/disp.h) */
 void nv50_disp_intr(struct nv50_core *c);           /* PMC source 0x04000000, when c->disp exists */
 void nv50_disp_fini(struct nv50_core *c);
+/* disp/native.c */
+void nv50_native_fini(struct nv50_core *c);         /* after nv50_core_fini: the ROM and the state */
+void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);
 
-/* mode_vbe.c */
+/* mode_vbe.c: the api.h display calls; each goes to disp/native.c when
+ * the native path is in use (nv50_mode_list probes for it) */
 int  nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);
 int  nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
+int  nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy);
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
 int  nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);

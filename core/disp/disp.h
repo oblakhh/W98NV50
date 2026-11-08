@@ -169,6 +169,11 @@ struct nv50_disp {
     u32 caps[2];                /* GET_CAPABILITIES result: notifier words 1, 2 */
     nv_bool caps_ok;
     nv_bool init_done;
+    /* M7: what the init found (the VBIOS's state before we took over), for
+     * the log and for nv50_native_release's hand-back: INTR_1 bit 8 was
+     * set and the 0x6194e8 handshake ran; 0x610010 as the VBIOS left it. */
+    nv_bool vbios_handover;
+    u32 vbios_610010;
     /* nv50tool --keep only, never the VxD: nv50_disp_fini releases our
      * memory but leaves the channel running, so the picture survives the
      * process (deactivating the core channel on this card resets the head
@@ -191,6 +196,12 @@ struct nv50_disp {
  * ISR (STATUS.md 2026-11-08 M7 prep). */
 #define NV50_DISP_SUPER_ACK     0x80000000u
 #define NV50_DISP_CHAN_BUSY     0x80000000u
+
+/* The VBIOS/driver handover register (nv50_disp_init: INTR_1 bit 8 set
+ * means the VBIOS owns EVO; the driver acks it, clears bit 0 here and
+ * waits for bit 1 to clear). Read 0x803 with the VBIOS driving the
+ * desktop in the VM (STATUS.md 2026-11-08). */
+#define NV50_DISP_VBIOS_HANDOVER 0x006194e8u
 
 /* Test hooks (core/tests, nv50tool --fail-init N / --skip-super N): a
  * global, there is one card. Zero in production. */
@@ -307,9 +318,11 @@ void nv50_evo_dmaobj_vram(struct nv50_core *c, struct nv50_gpuobj *o, u64 start,
 void nv50_disp_mode_calc(const struct nv50_disp_timing *t, struct nv50_head_mode *m);
 
 struct nv50_disp_fb {
-    u64 vram_offset;    /* 256-byte aligned */
+    u64 vram_offset;    /* 256-byte aligned; in the scanout window [0, bar1_ident) or above the VBIOS head */
     u32 width, height;  /* pixels: the source (desktop) size, scaled onto the timing */
-    u32 pitch;          /* bytes, 256-byte multiple */
+    u32 pitch;          /* bytes, 256-byte multiple, >= width * bpp / 8 */
+    u32 bpp;            /* 8 (I8 through the LUT), 16 (R5G6B5) or 32 (A8R8G8B8) */
+    u64 lut_offset;     /* 8 bpp: VRAM offset of the 256-entry LUT (head507d_olut layout), 256-byte aligned */
 };
 
 /* Scaling of the source onto the output timing (M6). The DRM scaling
@@ -357,5 +370,71 @@ int  nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv
 /* The CEA 1920x1080p60 timing (the MS2130's preferred mode, and the
  * fixed output timing when a sink has no usable EDID) */
 void nv50_disp_timing_1080p60(struct nv50_disp_timing *t);
+
+/* Pushes HEAD_SET_OFFSET for `head` and an UPDATE without a notifier (a
+ * flip: the display takes it at the next vertical blank). Nothing waits. */
+int  nv50_disp_set_offset(struct nv50_core *c, u32 head, u64 vram_offset);
+/* Pushes HEAD_SET_BASE_LUT_LO/HI for a new LUT location and an UPDATE
+ * (nouveau's double-buffered olut: the new table is written first). */
+int  nv50_disp_set_lut(struct nv50_core *c, u32 head, u64 lut_offset);
+/* head507d_olut_load's entry format: 257 entries of 4 u16 (R, G, B, pad),
+ * each the 8-bit value << 6 (11 significant bits << 3); entry 256 repeats
+ * entry 255 for the interpolating modes. `lut` is the CPU mapping. */
+void nv50_disp_lut_write(volatile u16 *lut, u32 first, u32 count, const u32 *rgb);
+#define NV50_DISP_LUT_BYTES     (257u * 8u)
+
+/* ---------------------------------------------------------------- native.c (M7)
+ * The api.h display calls when the native path is in use: the probe (ROM,
+ * DCB, EDID), the fixed mode table, MODE_SET with the engine init on first
+ * use, SCANOUT_BASE/STATUS and PALETTE_SET on the core channel, and
+ * MODE_RELEASE, which parks the engine for the VBIOS. State in c->native
+ * (struct nv50_native, allocated by the probe, freed by nv50_native_fini),
+ * which outlives the engine (c->disp) across a release. */
+
+/* the fixed desktop mode table, independent of the sink (pure) */
+void nv50_native_mode_table(struct nv50_mode_list_out *out);
+/* the probe, once (its result is kept, also a failure): the ROM from PROM,
+ * the DCB, the EDID of every TMDS output over its I2C port (the first with
+ * one is the output; none: the first TMDS output with the CEA 1080p60
+ * timing). NV50_OK (state AVAIL) or an error (state FAILED). Needs
+ * c->vram_ready/instmem_ready (the engine init will). */
+int  nv50_native_probe(struct nv50_core *c);
+int  nv50_native_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out);
+int  nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out);
+int  nv50_native_release(struct nv50_core *c, u32 reason, u32 policy);
+int  nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset);
+int  nv50_native_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
+int  nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);
+nv_bool nv50_native_up(const struct nv50_core *c);       /* a native mode is up: the scanout calls go native */
+nv_bool nv50_native_avail(const struct nv50_core *c);    /* the probe succeeded: MODE_SET goes native */
+void nv50_native_get_info(const struct nv50_core *c, struct nv50_info *out);   /* core_flags and the disp_* words */
+void nv50_native_fini(struct nv50_core *c);              /* core close: the ROM and the state freed (the engine first) */
+
+/* the fixed table's dimensions (also for tests) */
+#define NV50_NATIVE_SIZES   7
+#define NV50_NATIVE_DEPTHS  3
+#define NV50_NATIVE_MODES   (NV50_NATIVE_SIZES * NV50_NATIVE_DEPTHS)
+
+struct nv50_native {
+    u8 *rom;                        /* the PROM image (os_malloc), NV50_NATIVE_ROM_SIZE */
+    struct nv50_bios bios;
+    nv_bool bios_ok;
+    u32 state;                      /* NV50_DISPS_* (api.h) */
+    u32 outp;                       /* DCB index of the output, ~0 none */
+    u32 head;                       /* 0 */
+    struct nv50_disp_timing timing; /* the sink's: EDID preferred, or CEA 1080p60 */
+    nv_bool edid_ok;
+    char sink[32];                  /* "HJW 2130 HD TO USB" or "no EDID" */
+    u32 scale;                      /* the mode up's NV50_SCALE_* */
+    struct nv50_mode cur;           /* the mode up (id ~0: none) */
+    struct nv50_disp_fb fb;
+    struct nv50_disp_view view;
+    struct nv50_bo *lut;            /* 8 bpp: two LUT tables (NV50_DISP_LUT_BYTES each, 4 KiB apart) */
+    u32 lut_half;                   /* the table the head shows now, 0 or 1 */
+    u32 palette[256];               /* the palette as set (0x00RRGGBB) */
+    u32 scan_base;                  /* the last SCANOUT_BASE */
+    u32 sets, releases, inits;      /* statistics for the log */
+};
+#define NV50_NATIVE_ROM_SIZE    0x10000
 
 #endif /* NV50_DISP_H */

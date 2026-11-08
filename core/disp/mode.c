@@ -141,17 +141,89 @@ static void head_mode(struct nv50_core *c, u32 h, const struct nv50_head_mode *m
     nv50_evo_mthd1(c, HEAD(0x082c, h), 0x00000000);               /* DEFAULT_BASE_COLOR */
 }
 
-/* head507d_core_set + head507d_core_calc: A8R8G8B8, pitch layout */
+/* NV507D_HEAD_SET_PARAMS_FORMAT by depth (cl507d.h; base507c_format maps
+ * DRM C8 / RGB565 / XRGB8888 to the same codes): I8 0x1e, R5G6B5 0xe8,
+ * A8R8G8B8 0xcf. 0 for a depth the head cannot scan. */
+static u32 core_format(u32 bpp)
+{
+    switch (bpp) {
+    case 8:  return 0x1e;
+    case 16: return 0xe8;
+    case 32: return 0xcf;
+    default: return 0;
+    }
+}
+
+/* HEAD_SET_BASE_CHANNEL_USAGE_BOUNDS PIXEL_DEPTH by bytes per pixel
+ * (head507d_base): BPP_8 0, BPP_16 1, BPP_32 3 */
+static u32 base_depth(u32 bpp)
+{
+    return bpp == 8 ? 0u : bpp == 16 ? 1u : 3u;
+}
+
+/* head507d_core_set + head507d_core_calc: the format by depth, pitch layout */
 static void head_core(struct nv50_core *c, u32 h, const struct nv50_disp_fb *fb)
 {
     u32 v[4];
     nv50_evo_mthd1(c, HEAD(0x0860, h), (u32)(fb->vram_offset >> 8));   /* OFFSET(0): ORIGIN */
     v[0] = pack_wh(fb->width, fb->height);                         /* SIZE */
     v[1] = ((fb->pitch >> 8) << 8) | (1u << 20);                   /* STORAGE: BLOCK_HEIGHT ONE_GOB, PITCH, LAYOUT PITCH */
-    v[2] = (0xcfu << 8) | (0u << 16) | (0u << 24);                 /* PARAMS: FORMAT A8R8G8B8, KIND PITCH, PARTSTRIDE_256 */
+    v[2] = (core_format(fb->bpp) << 8) | (0u << 16) | (0u << 24);  /* PARAMS: FORMAT, KIND PITCH, PARTSTRIDE_256 */
     v[3] = NV50_DISP_HANDLE_VRAM;                                  /* CONTEXT_DMA_ISO */
     nv50_evo_mthd(c, HEAD(0x0868, h), 4, v);
     nv50_evo_mthd1(c, HEAD(0x08c0, h), 0x00000000);               /* VIEWPORT_POINT_IN(0): x 0, y 0 */
+}
+
+/* head507d_olut_set / head507d_olut_clr: BASE_LUT_LO ENABLE (31), MODE
+ * LORES (30 = 0: 256 entries), ORIGIN 0; BASE_LUT_HI = offset >> 8. The
+ * table is fetched through the ISO ctxdma (nouveau binds the core's VRAM
+ * handle, nv50_head_atomic_check_lut), which covers all of VRAM here. */
+static void head_lut(struct nv50_core *c, u32 h, u64 lut_offset, nv_bool on)
+{
+    u32 v[2];
+    v[0] = on ? 0x80000000u : 0u;
+    v[1] = (u32)(lut_offset >> 8);
+    nv50_evo_mthd(c, HEAD(0x0840, h), 2, v);
+}
+
+int nv50_disp_set_lut(struct nv50_core *c, u32 head, u64 lut_offset)
+{
+    if (!c->disp || !c->disp->init_done || head >= NV50_DISP_HEADS) return NV50_ERR_HW;
+    if (lut_offset & 0xff) return NV50_ERR_INVAL;
+    if (nv50_evo_wait(c, 3 + 3)) return NV50_ERR_HW;
+    head_lut(c, head, lut_offset, NV_TRUE);
+    return nv50_evo_update(c, NV_FALSE, 0);
+}
+
+void nv50_disp_lut_write(volatile u16 *lut, u32 first, u32 count, const u32 *rgb)
+{
+    u32 i;
+    if (first > 256 || count > 256 - first) return;
+    for (i = 0; i < count; i++) {
+        u32 v = rgb[i];
+        lut[(first + i) * 4 + 0] = (u16)(((v >> 16) & 0xff) << 6);
+        lut[(first + i) * 4 + 1] = (u16)(((v >> 8) & 0xff) << 6);
+        lut[(first + i) * 4 + 2] = (u16)((v & 0xff) << 6);
+        lut[(first + i) * 4 + 3] = 0;
+    }
+    if (first + count == 256) {         /* "replicate the last entry" (head507d_olut_load) */
+        lut[256 * 4 + 0] = lut[255 * 4 + 0];
+        lut[256 * 4 + 1] = lut[255 * 4 + 1];
+        lut[256 * 4 + 2] = lut[255 * 4 + 2];
+        lut[256 * 4 + 3] = 0;
+    }
+}
+
+/* a flip: HEAD_SET_OFFSET and an UPDATE without a notifier, as nouveau's
+ * page flip on the base channel does; the display takes it at the next
+ * vertical blank (nothing waits here, SCANOUT_STATUS tells) */
+int nv50_disp_set_offset(struct nv50_core *c, u32 head, u64 vram_offset)
+{
+    if (!c->disp || !c->disp->init_done || head >= NV50_DISP_HEADS) return NV50_ERR_HW;
+    if (vram_offset & 0xff) return NV50_ERR_INVAL;
+    if (nv50_evo_wait(c, 2 + 3)) return NV50_ERR_HW;
+    nv50_evo_mthd1(c, HEAD(0x0860, head), (u32)(vram_offset >> 8));
+    return nv50_evo_update(c, NV_FALSE, 0);
 }
 
 int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv50_disp_timing *t,
@@ -184,15 +256,35 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
         return NV50_ERR_INVAL;
     }
     sor = &d->sor[sor_id];
-    if (fb->vram_offset & 0xff || fb->pitch & 0xff || fb->pitch < fb->width * 4) {
-        os_err("disp: fb at %llx pitch %u width %u: offset and pitch must be 256-byte multiples, pitch >= width * 4",
-               (unsigned long long)fb->vram_offset, fb->pitch, fb->width);
+    if (!core_format(fb->bpp)) {
+        os_err("disp: fb depth %u: only 8, 16 and 32 bpp can be scanned", fb->bpp);
         return NV50_ERR_INVAL;
     }
-    if (fb->vram_offset < c->vram_rsvd_head || fb->vram_offset + (u64)fb->pitch * fb->height > c->vram_size - c->vram_rsvd_tail) {
-        os_err("disp: fb at %llx + %llu is in VRAM the VBIOS owns or beyond VRAM", (unsigned long long)fb->vram_offset,
-               (unsigned long long)fb->pitch * fb->height);
-        return NV50_ERR_INVAL;          /* rule 6: never the VBIOS's VRAM */
+    if (fb->vram_offset & 0xff || fb->pitch & 0xff || fb->pitch < fb->width * (fb->bpp / 8)) {
+        os_err("disp: fb at %llx pitch %u width %u depth %u: offset and pitch must be 256-byte multiples, pitch >= width * bytes",
+               (unsigned long long)fb->vram_offset, fb->pitch, fb->width, fb->bpp);
+        return NV50_ERR_INVAL;
+    }
+    if (fb->bpp == 8 && (fb->lut_offset & 0xff || fb->lut_offset < c->vram_rsvd_head ||
+                         fb->lut_offset + NV50_DISP_LUT_BYTES > c->vram_size - c->vram_rsvd_tail)) {
+        os_err("disp: 8 bpp needs a LUT in our VRAM, 256-byte aligned (%llx)", (unsigned long long)fb->lut_offset);
+        return NV50_ERR_INVAL;
+    }
+    /* Rule 6: never the VBIOS's VRAM. The scanout window [0, bar1_ident)
+     * is the exception the VBE path already lives in: the VBIOS's own VBE
+     * modes scan out from VRAM 0, its "VGA memory" head is the picture in
+     * a graphics mode, and every client (GDI, the HAL's flip chains) has
+     * that window at BAR1 offset 0 (DESIGN.md "Take over BAR1"). So a
+     * framebuffer either lies inside the window or above the head. */
+    {
+        u64 end = fb->vram_offset + (u64)fb->pitch * fb->height;
+        nv_bool in_window = c->bar1_ident && end <= c->bar1_ident;
+        if ((!in_window && fb->vram_offset < c->vram_rsvd_head) || end > c->vram_size - c->vram_rsvd_tail) {
+            os_err("disp: fb at %llx + %llu is in VRAM the VBIOS owns (window %llx) or beyond VRAM",
+                   (unsigned long long)fb->vram_offset, (unsigned long long)fb->pitch * fb->height,
+                   (unsigned long long)c->bar1_ident);
+            return NV50_ERR_INVAL;
+        }
     }
     if (!fb->width || !fb->height || fb->width > 0x7fff || fb->height > 0x7fff || scale > NV50_DISP_SCALE_ASPECT) {
         os_err("disp: source %ux%u scale %u: bad size or scaling mode", fb->width, fb->height, scale);
@@ -223,21 +315,21 @@ int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outp, const struct nv5
     sor->asy.outp = (int)outp;
     sor->asy.link = o->sorconf_link;
 
-    os_info("disp: head %u -> dcb %u on %s: %ux%u@%u kHz (total %ux%u), SOR_SET_CONTROL %08x, fb VRAM %llx pitch %u",
+    os_info("disp: head %u -> dcb %u on %s: %ux%u@%u kHz (total %ux%u), SOR_SET_CONTROL %08x, fb VRAM %llx pitch %u %u bpp",
             head, outp, sor_id ? "SOR1" : "SOR0", t->hdisplay, t->vdisplay, t->clock, t->htotal, t->vtotal, ctrl,
-            (unsigned long long)fb->vram_offset, fb->pitch);
+            (unsigned long long)fb->vram_offset, fb->pitch, fb->bpp);
     os_info("disp: view: source %ux%u -> %ux%u on %ux%u (scale %u)", view.iw, view.ih, view.ow, view.oh,
             t->hdisplay, t->vdisplay, scale);
 
-    /* room: view 7 + mode 2+1+8+2 + core 2+5+2 + lut 2 + base 2 + ovly 2 +
-     * dither 2 + procamp 2 + dacs 2*3 + sor 2 = 47 */
-    if (nv50_evo_wait(c, 48)) return NV50_ERR_HW;
+    /* room: view 7 + mode 2+1+8+2 + core 2+5+2 + lut 3 + base 2 + ovly 2 +
+     * dither 2 + procamp 2 + dacs 2*3 + sor 2 = 48 */
+    if (nv50_evo_wait(c, 49)) return NV50_ERR_HW;
     /* nv50_head_flush_set order */
     head_view(c, head, &view);
     head_mode(c, head, &m);
     head_core(c, head, fb);
-    nv50_evo_mthd1(c, HEAD(0x0840, head), 0x00000000);           /* head507d_olut_clr: BASE_LUT_LO disable */
-    nv50_evo_mthd1(c, HEAD(0x0900, head), 0x00000001 | (3u << 8)); /* head507d_base: USABLE, BPP_32 */
+    head_lut(c, head, fb->lut_offset, fb->bpp == 8);              /* head507d_olut_set / _clr */
+    nv50_evo_mthd1(c, HEAD(0x0900, head), 0x00000001 | (base_depth(fb->bpp) << 8));  /* head507d_base: USABLE, BPP */
     nv50_evo_mthd1(c, HEAD(0x0904, head), 1u << 8);              /* head507d_ovly: no overlay, BPP_16 */
     nv50_evo_mthd1(c, HEAD(0x08a0, head), 0x00000002);           /* head507d_dither: off, 8 bits */
     nv50_evo_mthd1(c, HEAD(0x08a8, head), 0x400u << 8);          /* head507d_procamp: RGB, sat cos 1024 */

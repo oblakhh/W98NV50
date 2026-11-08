@@ -33,8 +33,14 @@
 
 /* 2: explicit padding in nv50_info and nv50_chan_create_out; version 1 laid
  *    them out differently under 16-bit wcc (-zp2) than under the 32-bit
- *    compilers. */
-#define NV50CORE_API_VERSION   3u
+ *    compilers.
+ * 3: scanout_status_out.take_line.
+ * 4: native modesetting (docs/modeset-plan.md M7): nv50_info names the
+ *    display path's state and output, mode_set_in takes the scaling mode,
+ *    mode_set_out reports the output timing and the picture, MODE_RELEASE
+ *    parks the native display for the VBIOS, scanout_status_out gains the
+ *    picture rows for GetScanLine under scaling. */
+#define NV50CORE_API_VERSION   4u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
 /* 16-bit callers (nv50.drv) use the VxD's protected-mode API entry instead
@@ -63,6 +69,7 @@ enum nv50_ioctl {
     NV50_IOCTL_SCANOUT_BASE  = 0x0042,
     NV50_IOCTL_SCANOUT_STATUS = 0x0043,
     NV50_IOCTL_PALETTE_SET   = 0x0044,
+    NV50_IOCTL_MODE_RELEASE  = 0x0045,   /* API 4: park the native display for the VBIOS */
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
@@ -107,12 +114,24 @@ struct nv50_info {
                              * for the display driver's off-screen use, e.g.
                              * SaveScreenBitmap). 0 while fb_gpu is 0. Was
                              * reserved space: compatible. */
-    u32 reserved[5];        /* sizeof stays 112 */
+    u32 disp_state;         /* NV50_DISPS_*: the native display path (API 4; was reserved) */
+    u32 disp_outp;          /* DCB index of the output it drives, 0xffffffff when none */
+    u32 disp_out_width;     /* the sink's timing the desktop is scaled onto (0 unknown) */
+    u32 disp_out_height;
+    u32 reserved[1];        /* sizeof stays 112 */
 };
 
 #define NV50_COREF_DEBUG        (1u << 0)   /* REG_PEEK/POKE and SUBMIT validation available */
-#define NV50_COREF_NATIVE_DISP  (1u << 1)   /* native modesetting instead of VBE */
+#define NV50_COREF_NATIVE_DISP  (1u << 1)   /* MODE_LIST/MODE_SET set modes natively (the probe
+                                             * found the ROM and a TMDS output); else the VBE path */
 #define NV50_COREF_SYSMEM       (1u << 2)   /* NV50_BO_DOMAIN_SYSMEM allocations work */
+
+/* nv50_info.disp_state */
+#define NV50_DISPS_OFF          0u  /* not probed yet (MODE_LIST probes) */
+#define NV50_DISPS_AVAIL        1u  /* probed: ROM, DCB and an output found; no mode set yet */
+#define NV50_DISPS_UP           2u  /* the display engine is ours and a native mode is up */
+#define NV50_DISPS_RELEASED     3u  /* parked for the VBIOS (MODE_RELEASE); the next MODE_SET re-initialises */
+#define NV50_DISPS_FAILED       4u  /* the probe or the engine init failed: the VBE path stays (logged) */
 
 /* ---------------------------------------------------------------- buffers */
 enum nv50_bo_domain {
@@ -220,17 +239,23 @@ struct nv50_submit_out {
     u32 fence_seq;
 };
 
-/* ---------------------------------------------------------------- modes */
+/* ---------------------------------------------------------------- modes
+ * MODE_LIST: the desktop modes. Native (NV50_COREF_NATIVE_DISP): a fixed
+ * table (640x480 .. 1920x1200 at 8/16/32 bpp, core/disp/native.c)
+ * independent of the sink; the display engine scales each onto the sink's
+ * own timing (EDID preferred mode, or CEA 1080p60 when it has none). The
+ * first MODE_LIST probes: ROM, DCB, EDID; NV50_ERR_UNSUPP when the probe
+ * fails (then the caller's VBE path stays). */
 struct nv50_mode {
-    u32 id;                 /* VBE mode number, or driver index when native */
+    u32 id;                 /* VBE mode number, or the table index when native */
     u32 width, height, bpp;
-    u32 pitch;
-    u32 refresh;            /* Hz, 0 = BIOS default */
+    u32 pitch;              /* native: a 256-byte multiple (the core surface's pitch) */
+    u32 refresh;            /* Hz, 0 = BIOS default; native: the sink's rate */
     u32 flags;              /* NV50_MODEF_* */
 };
 
 #define NV50_MODEF_LFB       (1u << 0)
-#define NV50_MODEF_PALETTE   (1u << 1)   /* 8 bpp, DAC programmable */
+#define NV50_MODEF_PALETTE   (1u << 1)   /* 8 bpp, DAC (native: LUT) programmable */
 #define NV50_MODEF_NATIVE    (1u << 2)   /* set through the native display path */
 
 #define NV50_MODE_LIST_MAX   64
@@ -240,21 +265,70 @@ struct nv50_mode_list_out {
     struct nv50_mode modes[NV50_MODE_LIST_MAX];
 };
 
+/* Scaling of the desktop onto the sink's timing (native only; enum
+ * nv50_disp_scale in core/disp/disp.h has the same values). */
+#define NV50_SCALE_NONE      0u  /* 1:1, centred (a larger desktop is scaled down) */
+#define NV50_SCALE_CENTRE    1u  /* the same on this hardware */
+#define NV50_SCALE_FULL      2u  /* stretched to the whole output */
+#define NV50_SCALE_ASPECT    3u  /* proportions kept: pillar/letterbox (the default) */
+
+/* MODE_SET native: the framebuffer is at VRAM 0, the scanout window the
+ * drivers use today (fb_offset 0, GET_INFO fb_gpu), with the table's
+ * pitch; the first native set initialises the display engine (the VBIOS
+ * handover) and a set after MODE_RELEASE initialises it again. The call
+ * returns when the mode is up (it polls the supervisor with interrupts
+ * on; up to a few seconds on failure, logged). Errors: NV50_ERR_INVAL (id
+ * or scale), NV50_ERR_NOMEM (the mode does not fit the scanout window),
+ * NV50_ERR_HW / NV50_ERR_TIMEOUT (the engine; state logged). */
 struct nv50_mode_set_in {
     u32 id;
-    u32 refresh;            /* VBE 3.0 CRTC request if non-zero */
+    u32 refresh;            /* VBE 3.0 CRTC request if non-zero; the native path ignores it */
+    u32 scale;              /* NV50_SCALE_* (API 4) */
+    u32 flags;              /* 0 (API 4, reserved) */
 };
 
 struct nv50_mode_set_out {
     u32 fb_offset;
     u32 fb_pitch;
+    u32 width, height, bpp; /* the mode set (API 4) */
+    u32 flags;              /* NV50_MODEF_* of the mode set */
+    u32 out_width, out_height;      /* native: the sink's timing; else the mode */
+    u32 view_width, view_height;    /* native: the picture on that timing (scaling); else the mode */
 };
 
-/* SCANOUT_BASE moves the start of the picture the head shows. In the VBE
- * modes the start must lie in the VBE window [0, fb_gpu_size) and be
- * 4-byte aligned; wait_vblank must be 0 (the caller times the write with
- * SCANOUT_STATUS: the display takes the new start when the raster line
- * next reaches take_line). */
+/* MODE_RELEASE (API 4): the native display is parked so the VBIOS can
+ * drive the card again (a full-screen DOS box, INT 10h text mode at
+ * Disable, shutdown). What "parked" means is the policy, selectable
+ * until the card has settled it (docs/modeset-plan.md M7):
+ *   FULL   the core channel deactivated and the engine finished as a
+ *          driver unload does (nouveau's fini; the picture goes), then
+ *          EVO handed back to the VBIOS (0x6194e8 bit 0 set again,
+ *          0x610010 as found) so its INT 10h finds the state it left
+ *   FINI   the fini alone, the handover registers untouched
+ *   LEAVE  nothing touched: the VBIOS's INT 10h runs over our live state
+ * No-op (NV50_OK) when nothing is up. The next MODE_SET initialises the
+ * engine again. */
+struct nv50_mode_release_in {
+    u32 reason;             /* NV50_RELEASE_*, for the log */
+    u32 policy;             /* NV50_PARK_* */
+};
+
+#define NV50_RELEASE_SWITCH  1u  /* screen switch: a full-screen DOS box */
+#define NV50_RELEASE_DISABLE 2u  /* Disable: text mode, shutdown, driver change */
+#define NV50_RELEASE_OTHER   3u
+
+#define NV50_PARK_DEFAULT    0u  /* the core's default (FULL) */
+#define NV50_PARK_FULL       1u
+#define NV50_PARK_LEAVE      2u
+#define NV50_PARK_FINI       3u
+
+/* SCANOUT_BASE moves the start of the picture the head shows. The start
+ * must lie in the scanout window [0, fb_gpu_size) and be 4-byte aligned
+ * (256-byte aligned in a native mode: HEAD_SET_OFFSET); wait_vblank must
+ * be 0 (the caller times the write with SCANOUT_STATUS: the display takes
+ * the new start when the raster line next reaches take_line). Native: the
+ * offset is pushed with an UPDATE to the core channel and the display
+ * takes it at the next vertical blank. */
 struct nv50_scanout_base_in {
     u32 vram_offset;
     u32 wait_vblank;
@@ -262,14 +336,21 @@ struct nv50_scanout_base_in {
 
 /* PALETTE_SET: DAC entries first .. first + count - 1 (first + count <=
  * 256), each 0x00RRGGBB with 8 bits per colour; the DAC of the VBE modes
- * keeps the top 6. */
+ * keeps the top 6. Native 8 bpp modes: the head's 256-entry LUT, all 8
+ * bits, taken at the next vertical blank. */
 struct nv50_palette_set_in {
     u32 first;
     u32 count;
     u32 rgb[256];
 };
 
-/* SCANOUT_STATUS: where the head showing the desktop is in its frame. */
+/* SCANOUT_STATUS: where the head showing the desktop is in its frame. In
+ * a native mode the frame is the sink's timing (1125 lines for 1080p),
+ * not the desktop's: the desktop occupies pic_lines of the active lines
+ * from pic_first (centred by the scaler) and maps onto its own src_lines.
+ * GetScanLine reports (line - pic_first) * src_lines / pic_lines, clamped;
+ * the blank test uses active_first/active_end. The VBE path reports
+ * pic_first = active_first, pic_lines = src_lines = the active lines. */
 struct nv50_scanout_status_out {
     u32 head;
     u32 line;               /* raster line, 0 .. total - 1 */
@@ -277,9 +358,12 @@ struct nv50_scanout_status_out {
     u32 active_first;       /* first visible line (vertical blank has ended) */
     u32 active_end;         /* first line of vertical blank */
     u32 sync_end;           /* vertical sync is lines 0 .. sync_end - 1 */
-    u32 base;               /* scanout start, byte offset in VRAM */
+    u32 base;               /* scanout start, byte offset in VRAM (native: the last one set) */
     u32 frame_us;           /* one frame, from the pixel clock and the totals (0 = unknown) */
     u32 take_line;          /* the display takes a new start when line reaches this (API 3) */
+    u32 pic_first;          /* first raster line of the desktop's picture (API 4) */
+    u32 pic_lines;          /* raster lines the picture covers */
+    u32 src_lines;          /* desktop lines (the mode's height) */
 };
 
 /* ---------------------------------------------------------------- debug */

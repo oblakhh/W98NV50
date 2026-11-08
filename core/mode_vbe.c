@@ -1,18 +1,39 @@
 /*
- * mode_vbe.c - VBE-backed modes (phase 2). The INT 10h call itself is
- * os_int10(); this file parses the VBE info block (4F00) and mode info
- * blocks (4F01) and filters to linear-framebuffer modes at 8/16/32 bpp.
- * Native modesetting (core/disp/) replaces nv50_mode_set later and sets
- * NV50_MODEF_NATIVE.
+ * mode_vbe.c - the api.h display calls: the VBE-backed implementation
+ * (phase 2: the picture the VBIOS's 4F02 set, moved through the VGA CRTC
+ * mirror, its DAC through the palette mirror) and the dispatch to the
+ * native display path (core/disp/native.c, modesetting M7) when that is
+ * in use. The VxD cannot do INT 10h (os_int10 returns -1), so MODE_LIST
+ * and MODE_SET are native or NV50_ERR_UNSUPP: nv50.drv sets VBE modes by
+ * itself (drv16/vbe.c) when the native path is not available.
  */
 #include "nv50core/core.h"
+#include "disp/disp.h"
 #include "hw/nv50_regs_extra.h"
 
 int nv50_mode_list(struct nv50_core *c, struct nv50_mode_list_out *out)
-{ (void)c; os_memset(out, 0, sizeof *out); return NV50_ERR_UNSUPP; }
+{
+    int r = nv50_native_mode_list(c, out);
+    if (r != NV50_OK && r != NV50_ERR_NOMEM) {
+        os_info("mode: no native display path (%d): MODE_LIST unsupported, the VBE path stays", r);
+        return NV50_ERR_UNSUPP;
+    }
+    return r;
+}
 
 int nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct nv50_mode_set_out *out)
-{ (void)c; (void)in; (void)out; return NV50_ERR_UNSUPP; }
+{
+    if (!nv50_native_avail(c)) {
+        os_memset(out, 0, sizeof *out);
+        return NV50_ERR_UNSUPP;
+    }
+    return nv50_native_mode_set(c, in, out);
+}
+
+int nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy)
+{
+    return nv50_native_release(c, reason, policy);
+}
 
 /* The head that shows the picture: the first whose timing state is a real
  * mode (the VBIOS leaves placeholders such as 5 x 8 in the unused one). */
@@ -61,11 +82,12 @@ static void vga_start_lo_write(struct nv50_core *c, u32 u)
  * 4F07 sets it, in 4-byte units: CR0D bits 7:0, CR0C 15:8, CR35 23:16.
  * Verified after writing, and written again if it does not read back.
  * The display takes it at the next frame; waiting for that is the
- * caller's (SCANOUT_STATUS). */
+ * caller's (SCANOUT_STATUS). Native modes: HEAD_SET_OFFSET + UPDATE. */
 int nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank)
 {
     u32 u = vram_offset >> 2, got = 0, tries;
     if (wait_vblank || (vram_offset & 3) || !c->bar1_ident || vram_offset >= c->bar1_ident) return NV50_ERR_INVAL;
+    if (nv50_native_up(c)) return nv50_native_scanout_base(c, vram_offset);
     os_lock();
     for (tries = 0; tries < 3; tries++) {
         vga_cr_write(c, NV_VGA_CR_START_EXT, (u8)(u >> 16));
@@ -79,7 +101,9 @@ int nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank)
 
 int nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out)
 {
-    u32 h = vbe_head(c);
+    u32 h;
+    if (nv50_native_up(c)) return nv50_native_scanout_status(c, out);
+    h = vbe_head(c);
     os_memset(out, 0, sizeof *out);
     out->head = h;
     out->line = nv_rd32(c, NV_PDISPLAY_HEAD_RG_VLINE(h)) & 0xffff;
@@ -102,6 +126,11 @@ int nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out
         u32 px = (nv_rd32(c, NV_PDISPLAY_HEAD_TOTAL(h)) & 0xffff) * out->total;
         out->frame_us = khz ? px / khz * 1000 + px % khz * 1000 / khz : 0;
     }
+    /* the VBE picture fills the active lines (the VBIOS scales it itself
+     * when the sink's timing is not the mode's: GetScanLine then counts
+     * the sink's lines, as it did before API 4) */
+    out->pic_first = out->active_first;
+    out->pic_lines = out->src_lines = out->active_end > out->active_first ? out->active_end - out->active_first : 0;
     return NV50_OK;
 }
 
@@ -142,11 +171,13 @@ void nv50_scanout_unmap(struct nv50_core *c)
 /* The VGA DAC through the display engine's mirror (nv50_regs_extra.h):
  * one dword per entry, so nothing depends on the DAC's index register,
  * which nv50.drv uses through the ports. 6 bits per colour, as the VBE
- * modes run the DAC; bits 31:24 kept as read. */
+ * modes run the DAC; bits 31:24 kept as read. Native 8 bpp modes: the
+ * head's LUT (native.c). */
 int nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb)
 {
     u32 i;
     if (first > 256 || count > 256 - first) return NV50_ERR_INVAL;
+    if (nv50_native_up(c)) return nv50_native_palette_set(c, first, count, rgb);
     os_lock();
     for (i = 0; i < count; i++) {
         u32 v = rgb[i], off = NV_PDISPLAY_VGA_PAL(first + i);
