@@ -244,6 +244,10 @@ BOOL native_init( void )
  * screen cannot take the mode, nothing touched). */
 static DWORD native_fb_offset;          /* MODE_SET's fb_offset, applied by SetDisplayMode (fb_rebase) */
 static DWORD native_set_err;
+/* the stored policy names a primary that cannot take the desktop mode
+ * (NV50_ESCS_NEXTBOOT): the mode sets of this session keep the applied
+ * one (a DOS box's return would otherwise fail over to VBE) */
+static BOOL policy_deferred;
 #define NV50_WIN32_RANGE    13ul        /* ERROR_INVALID_DATA: NV50_ERR_RANGE */
 static BOOL native_set( const struct vbe_mode *m )
 {
@@ -364,7 +368,7 @@ static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
 
     if( native_active ) {
         const struct vbe_mode *m = vbe_find( modelist, wXRes, wYRes, wBpp );
-        if( !(flags & SDM_KEEP) )
+        if( !(flags & SDM_KEEP) && !policy_deferred )
             settings_get();             /* the display policy (T2, API 9) */
         if( m && native_set( m ) ) {
             log_bar_regs( "after MODE_SET" );
@@ -563,9 +567,10 @@ UINT WINAPI __loadds ValidateMode( DISPVALMODE FAR *lpValMode )
                 rc = VALMODE_NO_WRONGDRV;
                 break;
             }
-        /* native: the verdicts for the primary screen as they are now
-         * (the VxD also writes its refresh rates for Display Properties) */
-        if( native_active ) native_verdicts();
+        /* native: the verdicts for the primary screen (they change only
+         * with the primary port: the screens are probed once a boot); the
+         * VxD writes its refresh rates for Display Properties with them */
+        if( native_active && native_list_in.primary != wPrimary ) native_verdicts();
         if( !vbe_find( modelist, lpValMode->dvmXRes, lpValMode->dvmYRes, lpValMode->dvmBpp ) ) {
             rc = VALMODE_NO_NOMEM;
             break;
@@ -660,6 +665,7 @@ LONG native_settings( void )
         return 1 + (bits | NV50_ESCS_NOTNATIVE);
     }
     if( wPrimary == old_prim && wSecondary == old_sec && wScale1 == old_s1 && wScale2 == old_s2 ) {
+        policy_deferred = FALSE;        /* what is stored is what is applied again */
         dbg_printf( "settings: the display policy as set: nothing to do for the display\n" );
         return 1 + bits;
     }
@@ -673,6 +679,7 @@ LONG native_settings( void )
         CallVDD( VDD_POST_MODE_CHANGE );
         CallVDD( VDD_SAVE_DRIVER_STATE );
         native_verdicts();              /* Display Properties' lists follow the new primary */
+        policy_deferred = FALSE;
         dbg_printf( "settings: live: primary port %u, second screen %u\n", wPrimary, wSecondary );
         return 1 + (bits | NV50_ESCS_RESET);
     }
@@ -682,6 +689,7 @@ LONG native_settings( void )
          * the next start, the desktop keeps the old policy */
         dbg_printf( "settings: the new primary (port %u) cannot take %ux%ux%u: stored for the next start, the desktop stays on "
                     "port %u\n", wPrimary, wScreenX, wScreenY, wBpp, old_prim );
+        policy_deferred = TRUE;
         wPrimary = old_prim;
         wSecondary = old_sec;
         wScale1 = old_s1;
