@@ -30,6 +30,8 @@
 #define IDC_VSYNC_OFF       134
 #define IDC_FPS_LBL         135
 #define IDC_FPS             136     /* combo: fps_div 1..4 */
+#define IDC_ANISO_LBL       137
+#define IDC_ANISO           138     /* combo: aniso application, 2, 4, 8, 16 (T9) */
 
 /* Fan (T4) */
 #define IDC_GRP_FAN         140

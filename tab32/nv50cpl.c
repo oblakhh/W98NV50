@@ -18,9 +18,11 @@
  *               NV50_ESC_SETTINGS; after a native failure this session
  *               (disp_state FAILED) it stays usable, for the next start
  *   Direct3D and DirectDraw (full screen)
- *               vsync (application / always on / always off) and the frame
+ *               vsync (application / always on / always off), the frame
  *               limit (none, 1/2, 1/3, 1/4 of the refresh rate, in Hz when
- *               SCANOUT_STATUS knows the frame time)
+ *               SCANOUT_STATUS knows the frame time) and anisotropic
+ *               filtering (the application's choice, or forced 2x..16x on
+ *               linear minification, T9; windowed Direct3D too)
  *   Fan         (T4) automatic (by temperature: the VBIOS's curve), fixed
  *               N % (a floor under the curve, at least the VBIOS's minimum),
  *               do not control (the card's power-on duty, from THERM_GET's
@@ -215,6 +217,16 @@ struct page {
 static const char *const scale_names[4] = { "centred", "centred", "full", "aspect" };     /* NONE is CENTRE */
 static const char *const vsync_names[3] = { "application", "always on", "always off" };
 static const char *const scale_items[3] = { "Centred (1:1)", "Full screen", "Keep aspect" };   /* NV50_SCALE_CENTRE.. */
+static const char *const aniso_items[5] = { "Application's choice", "2x", "4x", "8x", "16x" };
+static const DWORD aniso_levels[5] = { NV50_ANISO_APP, 2, 4, 8, 16 };
+
+static int aniso_index(DWORD a)
+{
+    int i;
+    for (i = 0; i < 5; i++)
+        if (aniso_levels[i] == a) return i;
+    return 0;
+}
 
 static const char *name_of(const char *const *names, DWORD n, DWORD v)
 {
@@ -266,6 +278,7 @@ static void show(HWND h, struct page *p)
     SendDlgItemMessageA(h, IDC_SCALE2, CB_SETCURSEL, (WPARAM)(s->scale2 >= 1 && s->scale2 <= 3 ? s->scale2 - 1 : 0), 0);
     CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
     SendDlgItemMessageA(h, IDC_FPS, CB_SETCURSEL, (WPARAM)(s->fps_div >= 1 && s->fps_div <= 4 ? s->fps_div - 1 : 0), 0);
+    SendDlgItemMessageA(h, IDC_ANISO, CB_SETCURSEL, (WPARAM)aniso_index(s->aniso), 0);
 
     enable(h, IDC_GRP_DISP, disp);
     enable(h, IDC_PRIM_LBL, two);
@@ -329,6 +342,8 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
     if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
     sel = SendDlgItemMessageA(h, IDC_FPS, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 4 && (u32)sel + 1 != p->cur.fps_div) s->fps_div = (u32)sel + 1;
+    sel = SendDlgItemMessageA(h, IDC_ANISO, CB_GETCURSEL, 0, 0);
+    if (sel >= 0 && sel < 5 && aniso_levels[sel] != p->cur.aniso) s->aniso = aniso_levels[sel];
     if ((v = checked(h, IDC_FAN_AUTO, 3)) >= 0 && (u32)v != p->cur.fan_mode) s->fan_mode = (u32)v;
     if (IsWindowEnabled(GetDlgItem(h, IDC_FAN_PCT))) {
         BOOL ok = FALSE;
@@ -353,6 +368,7 @@ static void fill_lists(HWND h, const struct page *p)
         SendDlgItemMessageA(h, IDC_SCALE1, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
         SendDlgItemMessageA(h, IDC_SCALE2, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
     }
+    for (i = 0; i < 5; i++) SendDlgItemMessageA(h, IDC_ANISO, CB_ADDSTRING, 0, (LPARAM)aniso_items[i]);
 }
 
 /* The readout from p->fan (THERM_GET): two lines beside the radio buttons */
@@ -540,9 +556,9 @@ static BOOL apply(HWND h, struct page *p)
         return FALSE;
     }
     plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu, fan mode %lu "
-         "at %lu %%", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary,
+         "at %lu %%, anisotropy %lu", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary,
          name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2), name_of(vsync_names, 3, got.vsync),
-         (DWORD)got.fps_div, (DWORD)got.fan_mode, (DWORD)got.fan_fixed);
+         (DWORD)got.fps_div, (DWORD)got.fan_mode, (DWORD)got.fan_fixed, (DWORD)got.aniso);
     p->cur = got;
     p->dirty = 0;
     fan_refresh(h, p);
@@ -621,7 +637,7 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (code == BN_CLICKED && id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) fan_enable(h, p);
         if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
                                     (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS))) ||
-            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2)) ||
+            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO)) ||
             (code == EN_CHANGE && id == IDC_FAN_PCT)) {
             p->dirty = 1;
             SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);

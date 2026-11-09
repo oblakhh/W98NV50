@@ -6,7 +6,7 @@
 #include <windows.h>
 #include "nv50cpl.h"
 
-IDD_PAGE DIALOG 0, 0, 230, 240
+IDD_PAGE DIALOG 0, 0, 230, 254
 STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "GeForce"
 FONT 8, "MS Sans Serif"
@@ -25,24 +25,26 @@ BEGIN
     PUSHBUTTON      "&Identify ports", IDC_IDENTIFY, 150, 52, 68, 14, WS_TABSTOP | WS_GROUP
     LTEXT           "", IDC_DISP_NOTE, 12, 81, 206, 10, SS_NOPREFIX | WS_GROUP
 
-    GROUPBOX        "Direct3D and DirectDraw (full screen)", IDC_GRP_D3D, 6, 100, 218, 44
+    GROUPBOX        "Direct3D and DirectDraw (full screen)", IDC_GRP_D3D, 6, 100, 218, 58
     LTEXT           "V-sync:", IDC_VSYNC_LBL, 12, 113, 42, 8
     AUTORADIOBUTTON "Appl&ication", IDC_VSYNC_APP, 56, 112, 52, 10, WS_GROUP | WS_TABSTOP
     AUTORADIOBUTTON "Always &on", IDC_VSYNC_ON, 110, 112, 48, 10, NOT WS_TABSTOP
     AUTORADIOBUTTON "Al&ways off", IDC_VSYNC_OFF, 160, 112, 54, 10, NOT WS_TABSTOP
     LTEXT           "Frame limit:", IDC_FPS_LBL, 12, 128, 42, 8
     COMBOBOX        IDC_FPS, 56, 126, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "&Anisotropic filtering:", IDC_ANISO_LBL, 12, 142, 72, 8
+    COMBOBOX        IDC_ANISO, 86, 140, 128, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
 
     /* the edit after the three radio buttons in the template (tab order),
      * so they stay one group; placed beside "Fixed" */
-    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 148, 218, 48
-    AUTORADIOBUTTON "A&utomatic (by temperature)", IDC_FAN_AUTO, 12, 159, 112, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "Fi&xed:", IDC_FAN_FIXED, 12, 170, 36, 10, NOT WS_TABSTOP
-    AUTORADIOBUTTON "Do &not control (card default)", IDC_FAN_VBIOS, 12, 181, 140, 10, NOT WS_TABSTOP
-    EDITTEXT        IDC_FAN_PCT, 50, 169, 20, 12, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
-    LTEXT           "%", IDC_FAN_PCT_LBL, 73, 171, 10, 8, NOT WS_GROUP
-    LTEXT           "", IDC_FAN_NOTE, 130, 159, 90, 20, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 162, 218, 48
+    AUTORADIOBUTTON "A&utomatic (by temperature)", IDC_FAN_AUTO, 12, 173, 112, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Fi&xed:", IDC_FAN_FIXED, 12, 184, 36, 10, NOT WS_TABSTOP
+    AUTORADIOBUTTON "Do &not control (card default)", IDC_FAN_VBIOS, 12, 195, 140, 10, NOT WS_TABSTOP
+    EDITTEXT        IDC_FAN_PCT, 50, 183, 20, 12, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "%", IDC_FAN_PCT_LBL, 73, 185, 10, 8, NOT WS_GROUP
+    LTEXT           "", IDC_FAN_NOTE, 130, 173, 90, 20, SS_NOPREFIX | WS_GROUP
 
-    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 200, 218, 36
-    LTEXT           "", IDC_ABOUT, 12, 210, 206, 24, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 214, 218, 36
+    LTEXT           "", IDC_ABOUT, 12, 224, 206, 24, SS_NOPREFIX | WS_GROUP
 END
