@@ -1332,6 +1332,16 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **APS horizon lines: closed, not ours.** The owner ran the
+  same test on a Radeon X800 Pro (native ps 1.4 path): the same 1-px
+  lines at the horizon. They are 3DMark2001's own (the water mesh open at
+  its far edge, the alpha-tested vegetation behind it transparent there,
+  as the exact D3D model of the captures showed). The instrumentation of
+  the search (PsDebug 0x800..0x1000000 experiment bits, the 0x100000
+  capture in hal32/d3d/capture.c, tools/gapcheck) was removed again; the
+  HAL is back to its state before the search. Kept: d3d8test's 12
+  alpha-test scenes (mipmapped DXT1/DXT5) as regression tests. The
+  captures and analyses stay in ~/nvlegacy-traces/2026-11-09-aps-capture/.
 - 2026-11-09, **APS horizon lines: where they come from (captures v3/v4,
   ~/nvlegacy-traces/2026-11-09-aps-capture/)**: the 1-px dark-blue lines
   are pixels no fragment covers. In exact D3D arithmetic (gapcheck: the

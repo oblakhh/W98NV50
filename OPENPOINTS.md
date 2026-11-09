@@ -210,7 +210,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
-- **3DMark2001 Advanced Pixel Shader blocks: fixed and confirmed 2026-11-08** (texture register blocks aligned to 4; STATUS.md). Remaining: the 1-pixel dark-blue horizon lines (present in both flip buffers): deterministic in scene time, inside the water draw's coverage, no draw covers them; the static analysis found nothing in indices, the vertex program or clipping; the first capture showed the water mesh itself open in exact D3D arithmetic (also at 1/16 px snapping), so what covers its cracks elsewhere must be drawn behind or after it (STATUS.md 2026-11-09 "APS water: the 1-pixel gaps"). The third capture: the card's alpha test rejects the vegetation in front of the water's far edge at 113 of the 188 gap pixels (STATUS.md 2026-11-09 night); whether D3D would keep those fragments needs the textures. **To run in the VM**: d3d8test (the new alpha-tested mipmapped DXT scenes), then the capture again, PsDebug 0x120000 (now with the alpha-tested draws' textures, stage states and pixel shaders), the APS test run to its end, `build/gapcheck LOG --holes`; optionally 0x1120000 (those draws on level 0 only); and the owner's Radeon X800 Pro frames of the same samples.
+- **3DMark2001 Advanced Pixel Shader: closed 2026-11-09.** The flashing blocks were ours and are fixed (texture register blocks aligned to 4; STATUS.md 2026-11-08). The 1-pixel dark-blue horizon lines are 3DMark's own: its water mesh is open at the far edge and the alpha-tested vegetation behind it leaves those pixels to the clear colour in exact D3D arithmetic; the owner's Radeon X800 Pro (native ps 1.4) shows the same lines (STATUS.md 2026-11-09). The capture and analysis instrumentation used to find this was removed again.
 - **(was)** **3DMark2001 Advanced Pixel Shader: flashing blocks on the water**
   (owner, 2026-11-08; the lake with the boat and the fish, ps 1.4). After
   the constant-buffer and texture-cache fixes (both kept, neither changed
@@ -227,9 +227,7 @@ stabilisation and compatibility, then OpenGL (section 6).
   isolates intermediates. **To confirm in the VM**: APS with PsDebug 0
   (expect no blocks) and 0x10 (expect them back), then the plan in
   STATUS.md 2026-11-08 ("APS water: a half-warp at a time"). The 1-pixel
-  horizon lines (colour 0x323296, in both buffers) are a separate,
-  deterministic thing: PsDebug 1 and 4 show whether the reflection fetch
-  or its coordinates leave the reflection there.
+  horizon lines are 3DMark's own (closed 2026-11-09, see above).
 - **Phase 6 leftovers** (gate passed 2026-11-07; d3d8test 195/0, fog and
   clip epilogues in, confirmed by `make hw-test` 2026-11-08, STATUS.md):
   UT2003 demo on hardware vertex shaders (owner); point size from a
