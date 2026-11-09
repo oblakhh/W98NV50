@@ -2276,6 +2276,118 @@ static void scene_sb_record(void)
 }
 
 /* the shader scenes, after the fixed-function ones */
+/* ---------------------------- alpha-tested mipmapped DXT at a distance */
+
+/* 3DMark2001's Advanced Pixel Shader vegetation (2026-11-09): sprites
+ * with an alpha-tested DXT texture, minified. A 64x64 texture of 7 levels
+ * whose alpha alternates per level between passing and failing
+ * GREATEREQUAL 0x80 (DXT5: alpha0 = alpha1 = the level's alpha, indices
+ * 0; DXT1: four-colour blocks, opaque, on even levels, three-colour
+ * blocks with every index 3, transparent black, on odd ones), each level
+ * its own colour. Four quads with the texture once across them, 64, 32,
+ * 16 and 8 pixels wide (LOD 0, 1, 2, 3): with mip filter POINT each
+ * shows its level where that level's alpha passes and the background
+ * where it does not; LINEAR at these whole LODs the same; NONE level 0
+ * everywhere. Through the fixed-function stage (alpha SELECTARG1
+ * TEXTURE) and through ps_1_1 "tex t0, mov r0, t0" (3DMark's shader). */
+static const DWORD dxt_col[7] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00, 0xFFFF00FF, 0xFF00FFFF,
+                                  0xFFFFFFFF };
+static const BYTE dxt5_a[7] = { 0xFF, 0x40, 0xC0, 0x10, 0xE0, 0x00, 0xA0 };
+static const DWORD ps_tex_mov[] = { 0xFFFF0101, 0x00000042, 0xB00F0000, 0x00000001, 0x800F0000, 0xB0E40000,
+                                    0x0000FFFF };
+static D3DFORMAT g_dxtfmt;
+static IDirect3DTexture8 *g_dxt;
+static DWORD g_dxtmip, g_dxtps;
+
+static BOOL dxt_passes(DWORD l)        /* the level's alpha passes GREATEREQUAL 0x80 */
+{
+    return g_dxtfmt == D3DFMT_DXT1 ? !(l & 1) : dxt5_a[l] >= 0x80;
+}
+
+static IDirect3DTexture8 *make_dxt_alpha(D3DFORMAT fmt)
+{
+    IDirect3DTexture8 *t = NULL;
+    DWORD l, x, y;
+    if (FAILED(IDirect3DDevice8_CreateTexture(g_dev, 64, 64, 7, 0, fmt, D3DPOOL_MANAGED, &t))) return NULL;
+    for (l = 0; l < 7; l++) {
+        D3DLOCKED_RECT lr;
+        DWORD n = 64 >> l;
+        if (FAILED(IDirect3DTexture8_LockRect(t, l, &lr, NULL, 0))) {
+            IDirect3DTexture8_Release(t);
+            return NULL;
+        }
+        for (y = 0; y < (n + 3) / 4; y++)
+            for (x = 0; x < (n + 3) / 4; x++)
+                if (fmt == D3DFMT_DXT1) {
+                    WORD *b = (WORD *)((BYTE *)lr.pBits + y * lr.Pitch + x * 8);
+                    if (l & 1) {        /* colour0 <= colour1, every index 3: transparent black */
+                        b[0] = 0;
+                        b[1] = to565(dxt_col[l]);
+                        b[2] = b[3] = 0xFFFF;
+                    } else {            /* colour0 > colour1, index 0: opaque colour0 */
+                        b[0] = to565(dxt_col[l]);
+                        b[1] = 0;
+                        b[2] = b[3] = 0;
+                    }
+                } else {
+                    BYTE *b = (BYTE *)lr.pBits + y * lr.Pitch + x * 16;
+                    WORD *c = (WORD *)(b + 8);
+                    b[0] = b[1] = dxt5_a[l];
+                    b[2] = b[3] = b[4] = b[5] = b[6] = b[7] = 0;
+                    c[0] = c[1] = to565(dxt_col[l]);
+                    c[2] = c[3] = 0;
+                }
+        IDirect3DTexture8_UnlockRect(t, l);
+    }
+    return t;
+}
+
+static void s_dxt_alpha(void)
+{
+    static const int sz[4] = { 64, 32, 16, 8 }, x0[4] = { 0, 66, 100, 118 };
+    DWORD q, h = 0;
+    want_fill(0x00202020);
+    tex_stage(g_dxt, D3DTEXF_POINT, D3DTEXF_POINT, g_dxtmip);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ALPHATESTENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ALPHAREF, 0x80);
+    if (g_dxtps && !(h = make_ps(ps_tex_mov, "ps_1_1 tex t0, mov r0, t0"))) return;
+    if (h) IDirect3DDevice8_SetPixelShader(g_dev, h);
+    for (q = 0; q < 4; q++) {
+        DWORD lvl = g_dxtmip == D3DTEXF_NONE ? 0 : q;
+        tex_quad((float)x0[q], 0, (float)(x0[q] + sz[q]), (float)sz[q]);
+        if (dxt_passes(lvl)) want_rect(x0[q], 0, x0[q] + sz[q], sz[q], dxt_col[lvl] & 0x00FFFFFF);
+    }
+    if (h) drop_ps(h);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ALPHATESTENABLE, FALSE);
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+}
+
+static void dxt_alpha_tests(void)
+{
+    static const struct { D3DFORMAT f; const char *n; } df[] = { { D3DFMT_DXT1, "DXT1" }, { D3DFMT_DXT5, "DXT5" } };
+    static const struct { DWORD mip; const char *n; } mf[] = {
+        { D3DTEXF_POINT, "POINT" }, { D3DTEXF_LINEAR, "LINEAR" }, { D3DTEXF_NONE, "NONE" } };
+    char name[128];
+    UINT i, m;
+    for (i = 0; i < sizeof df / sizeof df[0]; i++) {
+        g_dxtfmt = df[i].f;
+        g_dxt = make_dxt_alpha(df[i].f);
+        check(g_dxt != NULL, "%s texture 64x64, 7 levels, alpha per level (CreateTexture, managed)", df[i].n);
+        if (!g_dxt) continue;
+        for (m = 0; m < sizeof mf / sizeof mf[0]; m++)
+            for (g_dxtps = 0; g_dxtps < 2; g_dxtps++) {
+                g_dxtmip = mf[m].mip;
+                wsprintfA(name, "alpha test GREATEREQUAL 0x80, mipmapped %s at LOD 0-3, mip filter %s%s", df[i].n,
+                          mf[m].n, g_dxtps ? ", ps_1_1 tex/mov" : "");
+                run(s_dxt_alpha, name, 8);
+            }
+        IDirect3DTexture8_Release(g_dxt);
+    }
+}
+
 static void run(void (*s)(void), const char *name, int tol);
 static void shader_tests(void)
 {
@@ -2531,6 +2643,7 @@ static void tests(void)
         IDirect3DTexture8_Release(g_tex);
     }
     cube_tests();
+    dxt_alpha_tests();
     run(scene_stateblock, "state blocks: record, apply, capture, CreateStateBlock(ALL)", 0);
     g_ptex = make_tex(4, 4, 1, tx_cols);
     for (i = 0; i < 3; i++) {

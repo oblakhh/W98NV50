@@ -1332,6 +1332,25 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **APS horizon lines: where they come from (captures v3/v4,
+  ~/nvlegacy-traces/2026-11-09-aps-capture/)**: the 1-px dark-blue lines
+  are pixels no fragment covers. In exact D3D arithmetic (gapcheck: the
+  water's vs 1.1 tokens and our compiled program agree to 3e-6; D3D
+  top-left rule; snapping 1/256..1/4 px) the water mesh has cracks at its
+  far edge (7 T-junctions, 134 open edges), and the objects drawn after
+  it cover most of them; the rest lie under alpha-tested sprites
+  (vegetation, DXT5 128x128/256x128 with full mip chains, GREATEREQUAL
+  0x80) whose texture alpha is below the reference there. Counter-checks:
+  later draws without alpha test (PsDebug 0x920000): card gaps 188 -> 76
+  px; with depth ALWAYS (0x520000): no change; level 0 only (0x1000000):
+  no change. The alpha evaluator with the captured texels and stage
+  states: D3D's alpha keeps 0 of 149 fragments at the gap pixels, our
+  set-up 0 (sampler state identical: LINEAR/LINEAR/POINT mip, WRAP, all
+  levels). d3d8test's 12 new alpha-test scenes (mipmapped DXT1/DXT5,
+  LOD 0-3, POINT/LINEAR/NONE mip, FF and ps_1_1) pass. So by the D3D rules
+  the lines should appear on any card; the owner's reference frames from
+  a Radeon X800 (native ps 1.4 path) decide whether real hardware departs
+  from that (and where to look next) or shows them as well.
 - 2026-11-09, **APS water: the 1-pixel gaps near the horizon, analysis
   and a capture** (on Linux, from the code, the frame dumps of the day's
   PsDebug runs and the draw trace `~/nvlegacy-traces/2026-11-09-aps-drawtrace.log`;
@@ -1429,6 +1448,44 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     sums) analysed identically to the original, also without its data
     and with `--data` on the original; capture-120000.log analysed
     identically by the old and the new gapcheck.
+  - 2026-11-09 night, **the third capture: the alpha test**
+    (`capture-v3.log` 0x120000, `capture-v3-920000.log` without the
+    later draws' alpha test, `capture-v3-520000.log` with their depth test
+    ALWAYS; the owner's runs, gapcheck on Linux). 28 records, gaps in 7
+    (records 11-18, 188 px in 40 runs, all also open in the water-only
+    model). The later draws cover 113 of those pixels in the model: later
+    draws 9, 10, 11 (130, 152, 76 triangles, vs serial 4 `m4x4 oPos, v0,
+    c0` / `mov oT0.xy, v1`, ps serial 5, 7 tokens: `tex t0`, `mov r0, t0`;
+    ALPHATESTENABLE, ALPHAFUNC GREATEREQUAL, ALPHAREF 0x80; draw 12, 0x6b,
+    draws nothing there), at depth 0.9971-0.9972, in front of the water
+    (0.9975). Without their alpha test the card's gaps fall to 76 px; with depth
+    ALWAYS they stay (189 px): our alpha test rejects them there. Their
+    texture coordinates there (gapcheck, the vertex shader in the
+    simulator): v 0.18-0.21 near the top of the texture, u 0.2-0.5,
+    0.021 x 0.011 of the texture per pixel: sprites of about 50 x 90 px
+    (rows 292-383), so a 128-texel texture is minified 2.7 times (LOD
+    1.4). Which texture they sample is not in that log: the HAL's texture
+    lines stop at its log budget (textures 20-26 of the session not
+    logged); the session's only video-memory textures are eight
+    single-level DXT5 (handles 28-35, copies of single-level system ones),
+    while its 128x128 DXT textures with full chains (handles 109, 119, 129,
+    each after a vertex and index buffer of the sizes of later draws 12,
+    11, 10) live in system memory only, where no record of ours is.
+    Statically: ALPHA_TEST_REF ref/255 and GEQUAL mapped as Mesa does, the
+    sampler and TIC set up as Mesa does, DX8 filter numbers checked by
+    d3d8test (mip filters NONE / POINT / LINEAR), TEXBLT marks the
+    destination for upload. So the capture now logs, for every
+    alpha-tested later draw, its pixel shader, constants, the texture of
+    each stage it samples (levels taken against DirectDraw's chain and
+    where that stopped, or a stage without a texture), the TIC/TSC words
+    and the stage states as sent, with each texture's whole chain; and
+    gapcheck evaluates the alpha at the gap pixels both as D3D defines it
+    and as our TIC/TSC set it up (self-test: a minified DXT5 chain whose
+    level 0 passes and whose smaller levels fail, stage states mip NONE,
+    TSC mip LINEAR: D3D keeps, ours rejects). New d3d8test scenes check
+    the alpha test on mipmapped DXT1 and DXT5 at LOD 0-3 (mip filters
+    POINT, LINEAR, NONE; fixed function and ps_1_1 `tex`/`mov`). New
+    experiment bit PsDebug 0x1000000: the later draws sample level 0 only.
 - 2026-11-09, **DDHELP crash in nv50hal.dll fixed** (a latent bug, not
   from the CPU-time changes): after 3DMark2000 exited, DDHELP faulted in
   `clear_entry` (d3d/context.c) at `mov esi,[ebx+1f0h]`, reading
