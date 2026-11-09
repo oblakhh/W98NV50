@@ -36,7 +36,9 @@
 #define IDC_FAN_AUTO        141     /* NV50_FAN_AUTO, FIXED, VBIOS, in order */
 #define IDC_FAN_FIXED       142
 #define IDC_FAN_VBIOS       143
-#define IDC_FAN_NOTE        144
+#define IDC_FAN_NOTE        144     /* the live readout: temperature, duty, target */
+#define IDC_FAN_PCT         145     /* edit: the fixed floor in percent */
+#define IDC_FAN_PCT_LBL     146
 
 /* About */
 #define IDC_GRP_ABOUT       150

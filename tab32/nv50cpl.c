@@ -21,7 +21,12 @@
  *               vsync (application / always on / always off) and the frame
  *               limit (none, 1/2, 1/3, 1/4 of the refresh rate, in Hz when
  *               SCANOUT_STATUS knows the frame time)
- *   Fan         greyed: THERM_GET answers ERROR_NOT_SUPPORTED until T4
+ *   Fan         (T4) automatic (by temperature: the VBIOS's curve), fixed
+ *               N % (a floor under the curve, at least the VBIOS's minimum),
+ *               do not control (the card's power-on duty, from THERM_GET's
+ *               vbios_duty); a live readout of the temperature, the duty
+ *               and the target, THERM_GET every second while the page is
+ *               shown. Greyed when the driver does not drive the fan
  *   About       nv50core.vxd's API, the GPU, the display path and mode
  *
  * Apply (and OK): SETTINGS_SET through \\.\NV50CORE with what the page
@@ -33,9 +38,10 @@
  * screen that cannot take the desktop mode applies at the next start
  * (NV50_ESCS_NEXTBOOT; the page says so). If the set fails otherwise,
  * nv50.drv sets and stores the old values again (on the VBE path when the
- * engine itself failed), and the page says so and stays open. Only the controls the user changed are applied, over the
- * VxD's copy at Apply (nvset meanwhile is not undone). Cancel: nothing
- * was applied, nothing to undo.
+ * engine itself failed), and the page says so and stays open. Only the
+ * controls the user changed are applied, over the VxD's copy at Apply
+ * (nvset meanwhile is not undone); the fan mode applies at once with
+ * SETTINGS_SET (the VxD). Cancel: nothing was applied, nothing to undo.
  *
  * Registration (T1's finding, docs/hw/STATUS.md "driver tab T1"): under
  * the display adapter's class key, HKR\shellex\PropertySheetHandlers\
@@ -198,10 +204,13 @@ struct page {
     int ident;                          /* DISP_IDENTIFY is on (the timer turns it off) */
     int loading;                        /* WM_INITDIALOG/show: no PSM_CHANGED */
     int dirty;
+    int fan_timer;                      /* the readout's timer runs (the page is shown) */
 };
 
 #define IDENT_TIMER     1
 #define IDENT_MS        3000
+#define FAN_TIMER       2
+#define FAN_MS          1000
 
 static const char *const scale_names[4] = { "centred", "centred", "full", "aspect" };     /* NONE is CENTRE */
 static const char *const vsync_names[3] = { "application", "always on", "always off" };
@@ -320,6 +329,12 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
     if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
     sel = SendDlgItemMessageA(h, IDC_FPS, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 4 && (u32)sel + 1 != p->cur.fps_div) s->fps_div = (u32)sel + 1;
+    if ((v = checked(h, IDC_FAN_AUTO, 3)) >= 0 && (u32)v != p->cur.fan_mode) s->fan_mode = (u32)v;
+    if (IsWindowEnabled(GetDlgItem(h, IDC_FAN_PCT))) {
+        BOOL ok = FALSE;
+        UINT n = GetDlgItemInt(h, IDC_FAN_PCT, &ok, FALSE);
+        if (ok && n != p->cur.fan_fixed) s->fan_fixed = n > 100 ? 100 : n;   /* the VxD raises it to the minimum */
+    }
 }
 
 static void fill_lists(HWND h, const struct page *p)
@@ -340,17 +355,65 @@ static void fill_lists(HWND h, const struct page *p)
     }
 }
 
-static void fill_fan(HWND h, const struct page *p)
+/* The readout from p->fan (THERM_GET): two lines beside the radio buttons */
+static void fan_readout(HWND h, const struct page *p)
 {
-    char t[160];
-    if (p->therm == 0 && p->fan.ok && p->fan.temp != NV50_THERM_NOTEMP)
-        wsprintfA(t, "Temperature %lu C, fan at %lu %%. Fan modes: not available yet.", (DWORD)p->fan.temp,
-                  (DWORD)p->fan.duty);
-    else if (p->therm == 0 && p->fan.ok)
-        wsprintfA(t, "Fan at %lu %%. Fan modes: not available yet.", (DWORD)p->fan.duty);
+    char t[160], temp[24];
+    if (p->therm == 0 && p->fan.temp != NV50_THERM_NOTEMP) wsprintfA(temp, "%lu C", (DWORD)p->fan.temp);
+    else lstrcpyA(temp, "no reading");
+    if (p->therm == 0 && p->fan.ok)
+        wsprintfA(t, "Temperature: %s\r\nFan: %lu %% (target %lu %%)", temp, (DWORD)p->fan.duty, (DWORD)p->fan.target);
+    else if (p->therm == 0)
+        wsprintfA(t, "Temperature: %s\r\nThe VBIOS drives the fan.", temp);
+    else if (p->therm == ERROR_NOT_SUPPORTED)
+        lstrcpyA(t, "Not available: an older nv50core.vxd.");
     else
-        lstrcpyA(t, "Not available yet: the driver runs the VBIOS's fan curve.");
+        wsprintfA(t, "No fan data (error %lu).", p->therm);
     SetDlgItemTextA(h, IDC_FAN_NOTE, t);
+}
+
+/* THERM_GET again, for the timer and after Apply */
+static void fan_refresh(HWND h, struct page *p)
+{
+    struct nv50_therm_info_out f;
+    DWORD e;
+    memset(&f, 0, sizeof f);
+    e = vxd_call(NV50_IOCTL_THERM_GET, NULL, 0, &f, sizeof f);
+    if (e != p->therm) plog("fan: THERM_GET %lu (was %lu)", e, p->therm);
+    p->therm = e;
+    if (!e) p->fan = f;
+    fan_readout(h, p);
+}
+
+static void fan_enable(HWND h, const struct page *p)
+{
+    BOOL on = p->therm == 0 && p->fan.ok;
+    enable(h, IDC_GRP_FAN, on);
+    enable(h, IDC_FAN_AUTO, on);
+    enable(h, IDC_FAN_FIXED, on);
+    enable(h, IDC_FAN_VBIOS, on);
+    enable(h, IDC_FAN_PCT, on && IsDlgButtonChecked(h, IDC_FAN_FIXED) == BST_CHECKED);
+    enable(h, IDC_FAN_PCT_LBL, on);
+}
+
+/* The radio buttons and the floor from p->cur, the card default from
+ * THERM_GET */
+static void fill_fan(HWND h, struct page *p)
+{
+    char t[80];
+    int was = p->loading;
+    p->loading = 1;
+    if (p->therm == 0 && p->fan.ok)
+        wsprintfA(t, "Do &not control (card default, %lu %%)", (DWORD)p->fan.vbios_duty);
+    else
+        lstrcpyA(t, "Do &not control (card default)");
+    SetDlgItemTextA(h, IDC_FAN_VBIOS, t);
+    CheckRadioButton(h, IDC_FAN_AUTO, IDC_FAN_VBIOS, IDC_FAN_AUTO + (int)(p->cur.fan_mode <= 2 ? p->cur.fan_mode : 0));
+    SendDlgItemMessageA(h, IDC_FAN_PCT, EM_LIMITTEXT, 3, 0);
+    SetDlgItemInt(h, IDC_FAN_PCT, p->cur.fan_fixed, FALSE);
+    fan_enable(h, p);
+    fan_readout(h, p);
+    p->loading = was;
 }
 
 static void fill_about(HWND h, const struct page *p)
@@ -476,11 +539,14 @@ static BOOL apply(HWND h, struct page *p)
         complain(h, t);
         return FALSE;
     }
-    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu", (DWORD)now.gen,
-         (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary, name_of(scale_names, 4, got.scale1),
-         name_of(scale_names, 4, got.scale2), name_of(vsync_names, 3, got.vsync), (DWORD)got.fps_div);
+    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu, fan mode %lu "
+         "at %lu %%", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary,
+         name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2), name_of(vsync_names, 3, got.vsync),
+         (DWORD)got.fps_div, (DWORD)got.fan_mode, (DWORD)got.fan_fixed);
     p->cur = got;
     p->dirty = 0;
+    fan_refresh(h, p);
+    fill_fan(h, p);                     /* what the VxD stored: a floor below the minimum shows raised */
     display = got.primary != now.primary || got.secondary != now.secondary || got.scale1 != now.scale1 ||
               got.scale2 != now.scale2;
     if (display) {
@@ -552,8 +618,11 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             identify(h, p, 1);
             break;
         }
-        if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF))) ||
-            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2))) {
+        if (code == BN_CLICKED && id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) fan_enable(h, p);
+        if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
+                                    (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS))) ||
+            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2)) ||
+            (code == EN_CHANGE && id == IDC_FAN_PCT)) {
             p->dirty = 1;
             SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
         }
@@ -561,6 +630,7 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_TIMER:
         if (p && wp == IDENT_TIMER) identify(h, p, 0);
+        if (p && wp == FAN_TIMER) fan_refresh(h, p);
         break;
     case WM_NOTIFY: {
         const NMHDR *nm = (const NMHDR *)lp;
@@ -569,7 +639,16 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (p) identify(h, p, 0);
             SetWindowLongA(h, DWL_MSGRESULT, p && !apply(h, p) ? PSNRET_INVALID_NOCHANGEPAGE : PSNRET_NOERROR);
             return TRUE;
+        case PSN_SETACTIVE:            /* shown: the readout every second */
+            if (p && !p->fan_timer && SetTimer(h, FAN_TIMER, FAN_MS, NULL)) p->fan_timer = 1;
+            if (p) fan_refresh(h, p);
+            SetWindowLongA(h, DWL_MSGRESULT, 0);
+            return TRUE;
         case PSN_KILLACTIVE:
+            if (p && p->fan_timer) {
+                KillTimer(h, FAN_TIMER);
+                p->fan_timer = 0;
+            }
             if (p) identify(h, p, 0);
             SetWindowLongA(h, DWL_MSGRESULT, FALSE);
             return TRUE;
@@ -577,6 +656,7 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         break;
     }
     case WM_DESTROY:
+        if (p && p->fan_timer) KillTimer(h, FAN_TIMER);
         if (p) identify(h, p, 0);
         if (p) HeapFree(GetProcessHeap(), 0, p);
         SetWindowLongA(h, DWL_USER, 0);

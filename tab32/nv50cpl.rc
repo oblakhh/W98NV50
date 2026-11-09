@@ -6,7 +6,7 @@
 #include <windows.h>
 #include "nv50cpl.h"
 
-IDD_PAGE DIALOG 0, 0, 230, 216
+IDD_PAGE DIALOG 0, 0, 230, 240
 STYLE DS_SETFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "GeForce"
 FONT 8, "MS Sans Serif"
@@ -33,9 +33,16 @@ BEGIN
     LTEXT           "Frame limit:", IDC_FPS_LBL, 12, 128, 42, 8
     COMBOBOX        IDC_FPS, 56, 126, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
 
-    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 148, 218, 24
-    LTEXT           "", IDC_FAN_NOTE, 12, 158, 206, 10, SS_NOPREFIX | WS_GROUP | WS_DISABLED
+    /* the edit after the three radio buttons in the template (tab order),
+     * so they stay one group; placed beside "Fixed" */
+    GROUPBOX        "Fan", IDC_GRP_FAN, 6, 148, 218, 48
+    AUTORADIOBUTTON "A&utomatic (by temperature)", IDC_FAN_AUTO, 12, 159, 112, 10, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "Fi&xed:", IDC_FAN_FIXED, 12, 170, 36, 10, NOT WS_TABSTOP
+    AUTORADIOBUTTON "Do &not control (card default)", IDC_FAN_VBIOS, 12, 181, 140, 10, NOT WS_TABSTOP
+    EDITTEXT        IDC_FAN_PCT, 50, 169, 20, 12, ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
+    LTEXT           "%", IDC_FAN_PCT_LBL, 73, 171, 10, 8, NOT WS_GROUP
+    LTEXT           "", IDC_FAN_NOTE, 130, 159, 90, 20, SS_NOPREFIX | WS_GROUP
 
-    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 176, 218, 36
-    LTEXT           "", IDC_ABOUT, 12, 186, 206, 24, SS_NOPREFIX | WS_GROUP
+    GROUPBOX        "About", IDC_GRP_ABOUT, 6, 200, 218, 36
+    LTEXT           "", IDC_ABOUT, 12, 210, 206, 24, SS_NOPREFIX | WS_GROUP
 END
