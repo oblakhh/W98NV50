@@ -62,6 +62,9 @@
 #define CAP_BLK_MAX    512u             /* data blocks of later draws (distinct indices and vertices) */
 #define CAP_VSH_MAX    64u              /* vertex shaders of later draws */
 #define CAP_CLR_MAX    8u               /* render targets whose clears are followed */
+#define CAP_PSH_MAX    64u              /* pixel shaders of later draws */
+#define CAP_KTEX_MAX   64u              /* textures of later draws whose texels are kept */
+#define CAP_TEX_MAX    (1ul << 20)      /* raw bytes of one texture's levels, at most */
 
 /* the render states the log follows (coverage, depth, culling, clipping) */
 static const WORD cap_rs_id[] = {
@@ -77,8 +80,12 @@ static const WORD cap_rs_id[] = {
  * processes call in too, so only that process may read or free it) */
 typedef struct capkeep {
     struct capkeep *next;
-    DWORD rec;                          /* the full record's number, 0: a later draw's block */
-    DWORD sib, svb;                     /* a block's name */
+    DWORD rec;                          /* the full record's number, 0: a later draw's block or a texture level */
+    DWORD sib, svb;                     /* a block's name; a texture level's handle and slot (tex) */
+    BOOL  tex;                          /* a texture level: level, w, h, fmt; its rows in vb[0], row bytes in
+                                         * stride[0], rows in istride */
+    DWORD level, w, h;
+    const char *fmt;
     BOOL  has_ib;
     DWORD nib, istride;
     DWORD nvb[D3D_MAX_STREAMS], stride[D3D_MAX_STREAMS];
@@ -116,6 +123,10 @@ static struct {
     DWORD nblk;                         /* data blocks kept or in the log, by their sums */
     struct { DWORD ib, vb; } blk[CAP_BLK_MAX];
     DWORD nvsh, vsh[CAP_VSH_MAX];       /* vertex shaders whose tokens are in the log, by serial */
+    DWORD npsh, psh[CAP_PSH_MAX];       /* pixel shaders likewise */
+    DWORD pc[8][4];                     /* pixel shader constants as the log has them */
+    DWORD nktex;                        /* textures whose texels are kept or logged: handle, slot */
+    struct { DWORD handle, slot; } ktex[CAP_KTEX_MAX];
     /* the copies not yet logged */
     CAPKEEP *keep, *keep_last;
     DWORD kept, nkept;                  /* their raw bytes, their number */
@@ -183,6 +194,20 @@ static void log_bytes(const char *tag, const BYTE *p, DWORD n)
     for (i = 0; i < n; i += CAP_HEX_BYTES) {
         k = n - i < CAP_HEX_BYTES ? n - i : CAP_HEX_BYTES;
         *hexbytes(line, p + i, k) = 0;
+        hal_log(CAPF_BYTES, tag, i, line);
+    }
+}
+
+/* rows of row bytes, pitch apart, as one packed run of bytes (log_bytes' lines) */
+static void log_rows(const char *tag, const BYTE *p, DWORD pitch, DWORD row, DWORD rows)
+{
+    BYTE buf[CAP_HEX_BYTES];
+    char line[2 * CAP_HEX_BYTES + 1];
+    DWORD i, k, n = row * rows;
+    for (i = 0; i < n; i += CAP_HEX_BYTES) {
+        DWORD m = n - i < CAP_HEX_BYTES ? n - i : CAP_HEX_BYTES;
+        for (k = 0; k < m; k++) buf[k] = p[(i + k) / row * pitch + (i + k) % row];
+        *hexbytes(line, buf, m) = 0;
         hal_log(CAPF_BYTES, tag, i, line);
     }
 }
@@ -266,6 +291,38 @@ static BOOL keep(DWORD rec, DWORD sib, DWORD svb, const BYTE *ib, DWORD nib, DWO
     return TRUE;
 }
 
+/* a copy of a texture level's rows (row bytes each) for the log */
+static BOOL keep_tex(DWORD handle, DWORD slot, DWORD level, DWORD w, DWORD h, const char *fmt, const BYTE *src,
+                     DWORD pitch, DWORD row, DWORD rows)
+{
+    DWORD total = row * rows, y, pid = GetCurrentProcessId();
+    CAPKEEP *k;
+    if (cap.keep && cap.keep_pid != pid) return FALSE;
+    if (total > CAP_KEEP_MAX - cap.kept) return FALSE;
+    k = (CAPKEEP *)HeapAlloc(GetProcessHeap(), 0, sizeof *k + total);
+    if (!k) return FALSE;
+    ZeroMemory(k, sizeof *k);
+    k->tex = TRUE;
+    k->sib = handle;
+    k->svb = slot;
+    k->level = level;
+    k->w = w;
+    k->h = h;
+    k->fmt = fmt;
+    k->vb[0] = (BYTE *)(k + 1);
+    k->nvb[0] = total;
+    k->stride[0] = row;
+    k->istride = rows;
+    for (y = 0; y < rows; y++) CopyMemory(k->vb[0] + y * row, src + y * pitch, row);
+    if (cap.keep) cap.keep_last->next = k;
+    else cap.keep = k;
+    cap.keep_last = k;
+    cap.keep_pid = pid;
+    cap.kept += total;
+    cap.nkept++;
+    return TRUE;
+}
+
 /* the copies into the log, and away. Only the process whose heap holds
  * them can read them; for any other they are lost (said so). */
 void d3dcap_flush(void)
@@ -281,7 +338,12 @@ void d3dcap_flush(void)
         hal_log(CAPF_FLUSH, cap.nkept, cap.kept);
         for (k = cap.keep; k; k = n) {
             n = k->next;
-            if (k->rec) {
+            if (k->tex) {
+                char tag[40];
+                hal_log(CAPF_TEXL, k->sib, k->svb, k->level, k->w, k->h, k->fmt, k->stride[0], k->istride);
+                wsprintfA(tag, "texx %lu.%lu %lu", k->sib, k->svb, k->level);
+                log_bytes(tag, k->vb[0], k->nvb[0]);
+            } else if (k->rec) {
                 hal_log(CAPF_DATA, k->rec);
                 log_wdata(k->has_ib ? k->ib : NULL, k->nib, (const BYTE *const *)k->vb, k->nvb);
                 hal_log(CAPF_DEND, k->rec);
@@ -454,6 +516,111 @@ static CAPCLR *clr_of(const SURFREC *rt)
     return NULL;
 }
 
+/* the stages a ps 1.x pixel shader samples (tex, texbem, texreg2*,
+ * texm3x*tex, texdp3tex: the destination register's number; ps 1.4's
+ * texld names its stage the same way) */
+static DWORD ps_stages(const DWORD *t, DWORD n)
+{
+    DWORD i = 1, mask = 0;
+    while (i < n && t[i] != 0x0000FFFFul) {
+        DWORD op = t[i] & 0xFFFF, len = 0;
+        if (op == 0xFFFE) {             /* a comment: its length in bits 16-30 */
+            i += 1 + ((t[i] >> 16) & 0x7FFF);
+            continue;
+        }
+        if (op == 81) len = 5;          /* def: the register and four raw floats */
+        else
+            while (i + 1 + len < n && (t[i + 1 + len] & 0x80000000ul)) len++;
+        if (len && (op == 66 || op == 67 || op == 68 || op == 69 || op == 70 || op == 72 || op == 74 || op == 76 ||
+                    op == 77 || op == 82 || op == 83))
+            mask |= 1u << (t[i + 1] & 0x7FF);
+        i += 1 + len;
+    }
+    return mask & 0xFF;
+}
+
+/* A later draw with the alpha test on: what decides its alpha. Its pixel
+ * shader once per serial, c0..c7 where they changed, and per stage it
+ * samples the texture, the levels taken, the TIC and TSC words, the
+ * stage's states as sent; the texture's levels kept for the log once. */
+static void later_alpha(D3DCTX *c, DWORD k)
+{
+    static const BYTE ts_ids[] = { 1, 2, 3, 4, 5, 6, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25 };
+    DWORD i, s, mask = 0, dbg = (d3d_ps_debug & 0x1000000) ? D3D_PSDBG_LOD0 : 0;
+    D3DTEXCAP ti;
+    if (c->ps_serial && c->ps_serial != ~0ul && d3dsh_live(c->ps_idx, c->ps_serial)) {
+        DWORD n;
+        const DWORD *t = d3dsh_code(c->ps_idx, &n);
+        mask = ps_stages(t, n);
+        for (i = 0; i < cap.npsh && cap.psh[i] != c->ps_serial; i++) {}
+        if (i == cap.npsh && cap.npsh < CAP_PSH_MAX) {
+            char tag[24];
+            cap.psh[cap.npsh++] = c->ps_serial;
+            hal_log(CAPF_PSH, c->ps_serial, n);
+            wsprintfA(tag, "pshc %lu", c->ps_serial);
+            log_tokens(tag, t, n);
+        }
+        for (i = 0; i < 8; i++) {
+            DWORD v[4], j;
+            for (j = 0; j < 4; j++) v[j] = fbits(c->ps_const[i][j]);
+            if (!memcmp(v, cap.pc[i], sizeof v)) continue;
+            CopyMemory(cap.pc[i], v, sizeof v);
+            hal_log(CAPF_PC, cap.water, k, i, v[0], v[1], v[2], v[3]);
+        }
+    } else                              /* fixed function: the stages up to the first disabled one */
+        for (s = 0; s < 4 && s < FF_MAX_STAGES && c->ts_raw[s][1] != 1; s++) mask |= 1u << s;
+    for (s = 0; s < 4 && s < FF_MAX_STAGES; s++) {
+        char line[16 * 9 + 1], *o = line;
+        DWORD bytes = 0;
+        if (!(mask & (1u << s))) continue;
+        if (!d3dtex_capinfo(c, s, dbg, &ti)) {  /* sampled, but no texture set: the sampler keeps its last binding */
+            hal_log(CAPF_LTEX, cap.water, k, s, 0ul, 0ul, "none", 0ul, 0ul, 0ul, 0ul, 0ul);
+            continue;
+        }
+        hal_log(CAPF_LTEX, cap.water, k, s, ti.handle, ti.slot, ti.fmt ? ti.fmt : "none", ti.w, ti.h, ti.nlvl, ti.chain,
+                ti.sys);
+        if (!ti.fmt) continue;
+        if (ti.chain > ti.nlvl)
+            hal_log(CAPF_LSTOP, cap.water, k, s, ti.stop_level, ti.stop_w, ti.stop_h, ti.stop_why);
+        for (i = 0; i < 8; i++) { o = hex32(o, ti.tic[i]); *o++ = ' '; }
+        for (i = 0; i < 8; i++) { o = hex32(o, ti.tsc[i]); *o++ = ' '; }
+        *o = 0;
+        hal_log(CAPF_LTIC, cap.water, k, s, line);
+        o = line;
+        for (i = 0; i < sizeof ts_ids; i++) o += wsprintfA(o, " %u=%lx", ts_ids[i], c->ts_raw[s][ts_ids[i]]);
+        *o = 0;
+        hal_log(CAPF_LTS, cap.water, k, s, line);
+        /* its levels, once per texture */
+        for (i = 0; i < cap.nktex && (cap.ktex[i].handle != ti.handle || cap.ktex[i].slot != ti.slot); i++) {}
+        if (i < cap.nktex || cap.nktex == CAP_KTEX_MAX) continue;
+        cap.ktex[cap.nktex].handle = ti.handle;
+        cap.ktex[cap.nktex].slot = ti.slot;
+        cap.nktex++;
+        for (i = 0; i < ti.chain && i < D3DTEXCAP_LEVELS; i++) bytes += ti.lv[i].row * ti.lv[i].rows;
+        if (bytes > CAP_TEX_MAX || ti.nface != 1) {
+            hal_log(CAPF_TEXNODATA, ti.handle, ti.slot, bytes);
+            continue;
+        }
+        for (i = 0; i < ti.chain && i < D3DTEXCAP_LEVELS; i++) {     /* the whole chain: D3D samples it all */
+            BOOL ok;
+            if (!ti.lv[i].cpu) break;
+            if (cap.direct) {
+                char tag[40];
+                hal_log(CAPF_TEXL, ti.handle, ti.slot, i, ti.lv[i].w, ti.lv[i].h, ti.fmt, ti.lv[i].row, ti.lv[i].rows);
+                wsprintfA(tag, "texx %lu.%lu %lu", ti.handle, ti.slot, i);
+                log_rows(tag, ti.lv[i].cpu, ti.lv[i].pitch, ti.lv[i].row, ti.lv[i].rows);
+                continue;
+            }
+            ok = keep_tex(ti.handle, ti.slot, i, ti.lv[i].w, ti.lv[i].h, ti.fmt, ti.lv[i].cpu, ti.lv[i].pitch,
+                          ti.lv[i].row, ti.lv[i].rows);
+            if (!ok) {
+                hal_log(CAPF_TEXNODATA, ti.handle, ti.slot, ti.lv[i].row * ti.lv[i].rows);
+                break;
+            }
+        }
+    }
+}
+
 /* A later draw: one drawn after the ps 1.4 draw of this picture on the same
  * render target (what may cover the cracks the water leaves). Its data,
  * once per distinct (indices, vertices), as a block named by their sums:
@@ -534,6 +701,7 @@ static void later_draw(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWOR
         *o = 0;
         hal_log(CAPF_FFM, cap.water, k, line);
     }
+    if (c->rs[D3DRS_ALPHATESTENABLE]) later_alpha(c, k);
     hal_log(CAPF_LEND, cap.water, k);
 }
 

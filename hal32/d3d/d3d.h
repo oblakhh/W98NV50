@@ -201,6 +201,8 @@ DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d);
  * samplers of a draw with a ps 1.4 program: */
 #define D3D_PSDBG_POINT    0x100u       /* point filtering, no anisotropy, LOD 0 only */
 #define D3D_PSDBG_CLAMP    0x200u       /* CLAMP_TO_EDGE on u, v and w */
+#define D3D_PSDBG_LOD0     0x400u       /* level 0 only, the filters as set (a sampler bit, not a PsDebug value:
+                                         * PsDebug 0x1000000 sets it for the draws after the APS water) */
 #define D3D_PSDBG_CAPTURE  0x100000u    /* capture.c: the ps 1.4 draws' inputs and gaps into the log */
 extern DWORD d3d_ps_debug;
 void d3d_read_ps_debug(void);           /* context.c */
@@ -215,6 +217,19 @@ void d3dcap_flush(void);                /* the data kept for the log into it (Co
 void d3dcap_draw8(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt, DWORD nprims, const BYTE *const *vb,
                   const DWORD *avail, DWORD nv, const BYTE *ib, DWORD istride, DWORD ni, DWORD lo, DWORD hi);
 void d3dcap_clear(SURFREC *rt, DWORD flags, DWORD color, float z, DWORD zfmt);
+
+/* texture.c, for the capture: what a stage samples */
+#define D3DTEXCAP_LEVELS 13
+typedef struct {
+    DWORD handle, slot, nlvl, nface, chain, sys, w, h, fourcc, bw, bpb;
+    const char *fmt;                    /* NULL: nothing sampled (the stage's texture did not resolve) */
+    DWORD stop_level, stop_w, stop_h;   /* DirectDraw's first level not taken (chain > nlvl), and why */
+    const char *stop_why;
+    DWORD tic[8], tsc[8];
+    struct { const BYTE *cpu; DWORD pitch, w, h, row, rows; } lv[D3DTEXCAP_LEVELS];  /* DirectDraw's chain (cpu NULL:
+                                                                                       * not readable) */
+} D3DTEXCAP;
+BOOL d3dtex_capinfo(D3DCTX *c, DWORD stage, DWORD dbg, D3DTEXCAP *o);
 
 /* Log budget: debugcon output traps to the host for every byte, so the
  * D3D paths log the first calls in full and then only what is new. */

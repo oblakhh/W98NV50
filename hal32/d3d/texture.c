@@ -437,17 +437,22 @@ static DWORD fui(float f)
     return x.u;
 }
 
-/* nv50_sampler_state_create from the stage's sampler states; the entry.
- * dbg: PsDebug's sampler bits for this draw (d3d.h D3D_PSDBG_*) */
-static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
+/* nv50_sampler_state_create from the stage's sampler states: the TSC
+ * words. dbg: PsDebug's sampler bits for this draw (d3d.h D3D_PSDBG_*) */
+static void sampler_words(const D3DCTX *c, DWORD stage, DWORD dbg, DWORD *k)
 {
     const DWORD *s = c->ts[stage];
-    DWORD k[8], i, mag = s[D3DTSS_MAGFILTER], min = s[D3DTSS_MINFILTER], mip = s[D3DTSS_MIPFILTER], aniso = 1, *w;
+    DWORD mag = s[D3DTSS_MAGFILTER], min = s[D3DTSS_MINFILTER], mip = s[D3DTSS_MIPFILTER], aniso = 1;
     DWORD au = s[D3DTSS_ADDRESSU], av = s[D3DTSS_ADDRESSV], aw = s[TS_ADDRESSW];
     float bias = dwf(s[D3DTSS_MIPMAPLODBIAS]), minlod = (float)s[D3DTSS_MAXMIPLEVEL];
     if (dbg & D3D_PSDBG_POINT) {        /* bisecting: one texel of level 0, whatever the derivatives say */
         mag = D3DTFG_POINT;
         min = D3DTFN_POINT;
+        mip = D3DTFP_NONE;
+        bias = 0.0f;
+        minlod = 0.0f;
+    }
+    if (dbg & D3D_PSDBG_LOD0) {         /* bisecting: level 0 only, the filters as set */
         mip = D3DTFP_NONE;
         bias = 0.0f;
         minlod = 0.0f;
@@ -472,12 +477,19 @@ static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
     if (bias > 15.0f) bias = 15.0f;
     k[1] |= ((DWORD)(int)(bias * 256.0f) & 0x1FFF) << 12;
     if (minlod > 15.0f) minlod = 15.0f;  /* MAXMIPLEVEL: the largest level used */
-    k[2] = (DWORD)((dbg & D3D_PSDBG_POINT) ? 0 : 15 * 256) << 12 | ((DWORD)(minlod * 256.0f) & 0xFFF);
+    k[2] = (DWORD)((dbg & (D3D_PSDBG_POINT | D3D_PSDBG_LOD0)) ? 0 : 15 * 256) << 12 | ((DWORD)(minlod * 256.0f) & 0xFFF);
     k[3] = 0;                           /* sRGB border bytes: no sRGB textures */
     k[4] = fui((float)((s[D3DTSS_BORDERCOLOR] >> 16) & 0xFF) / 255.0f);
     k[5] = fui((float)((s[D3DTSS_BORDERCOLOR] >> 8) & 0xFF) / 255.0f);
     k[6] = fui((float)(s[D3DTSS_BORDERCOLOR] & 0xFF) / 255.0f);
     k[7] = fui((float)(s[D3DTSS_BORDERCOLOR] >> 24) / 255.0f);
+}
+
+/* the stage's TSC entry, from the cache or new */
+static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
+{
+    DWORD k[8], i, *w;
+    sampler_words(c, stage, dbg, k);
     for (i = 0; i < n_tsc; i++)
         if (!memcmp(tsc_tab[i], k, sizeof k)) return i;
     if (n_tsc == MAX_TSC) {             /* full: start again once nothing queued uses an entry */
@@ -598,6 +610,59 @@ static void upload(TEX *t, DWORD k, DWORD l)
     PROF_COUNT(PK_TEXUP, 1);
     PROF_BYTES(PB_GPUCOPY, row * rows);
     blt_copy(t->gpu + off, 0, tm, src, pitch, 0, row / f->cpb, rows, f->copy);
+}
+
+/* PsDebug 0x100000 (capture.c): what the stage samples as this file sets
+ * it up: the texture (made now if it is new, as the draw would), the
+ * levels taken from DirectDraw's chain and where that stopped, the TIC
+ * entry, the TSC words the draw gets, and where each level's texels are
+ * for the CPU */
+BOOL d3dtex_capinfo(D3DCTX *c, DWORD stage, DWORD dbg, D3DTEXCAP *o)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL lcl, l;
+    TEX *t;
+    DWORD n;
+    ZeroMemory(o, sizeof *o);
+    o->stop_why = "";
+    if (stage >= FF_MAX_STAGES || !c->tex_handle[stage]) return FALSE;
+    o->handle = c->tex_handle[stage];
+    if (!(t = tex_of(c, stage, &lcl))) return TRUE;     /* fmt NULL: samples nothing */
+    o->slot = (DWORD)(t - tex);
+    o->fmt = fmts[t->fmt].name;
+    o->fourcc = fmts[t->fmt].fourcc;
+    o->bw = fmts[t->fmt].bw;
+    o->bpb = fmts[t->fmt].bpb;
+    o->w = t->lvl[0]->width;
+    o->h = t->lvl[0]->height;
+    o->nlvl = t->nlvl;
+    o->nface = t->nface;
+    o->sys = (lcl->ddsCaps.dwCaps & DDSCAPS_SYSTEMMEMORY) != 0;
+    for (n = 0, l = lcl; l && n < 32; n++, l = next_level(l)) {    /* DirectDraw's chain, as create() walks it */
+        SURFREC *r = surf_of(l->lpGbl);
+        DWORD ww = o->w >> n, wh = o->h >> n, pitch, bpb, bw;
+        BYTE *p;
+        if (n < D3DTEXCAP_LEVELS && texels(l, &p, &pitch, &bpb, &bw) && bw == fmts[t->fmt].bw &&
+            bpb == fmts[t->fmt].bpb) {  /* where the level's texels are, for the CPU (as TEXBLT reads them) */
+            o->lv[n].cpu = r && r->sh_handle ? NULL : p;      /* a render target's texels are elsewhere */
+            o->lv[n].pitch = pitch;
+            o->lv[n].w = l->lpGbl->wWidth;
+            o->lv[n].h = l->lpGbl->wHeight;
+            o->lv[n].row = (o->lv[n].w + bw - 1) / bw * bpb;
+            o->lv[n].rows = (o->lv[n].h + bw - 1) / bw;
+        }
+        if (n < t->nlvl || *o->stop_why) continue;
+        o->stop_level = n;
+        o->stop_w = l->lpGbl->wWidth;
+        o->stop_h = l->lpGbl->wHeight;
+        o->stop_why = n >= MAX_LEVELS ? "past MAX_LEVELS" : !r ? "no record" : r->zeta ? "depth" :
+                      r->bpp != t->lvl[0]->bpp || r->fourcc != t->lvl[0]->fourcc ? "format" :
+                      r->width != (ww ? ww : 1) || r->height != (wh ? wh : 1) ? "size" :
+                      r->tex_slot && r->tex_slot != o->slot + 1 ? "another texture's" : "unknown";
+    }
+    o->chain = n;
+    CopyMemory(o->tic, (const void *)(d3dhw_txc_cpu() + o->slot * 32), sizeof o->tic);
+    sampler_words(c, stage, dbg, o->tsc);
+    return TRUE;
 }
 
 /* Before a draw that samples the stage's texture as texture unit `stage`

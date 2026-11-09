@@ -355,6 +355,16 @@ registry DWORD next to PsDebug, default 0), a record:
   IB.VB`), vertex shader tokens once per serial (`cap vsh*`), WORLD /
   VIEW / PROJECTION for fixed function (`cap ffm`), its line and what
   changed;
+- for those of them with the alpha test on (3DMark2001 APS: the
+  vegetation in front of the water's far edge), what decides their
+  alpha: the pixel shader's tokens once per serial (`cap psh*`), its
+  constants where they changed (`cap pc`), and per stage it samples the
+  texture (`cap ltex`: handle, our TIC slot, format, size, the levels we
+  took against DirectDraw's chain, system memory or not; `cap
+  ltexstop`: the first level we did not take and why), the TIC and TSC
+  words the draw gets (`cap ltic`) and the stage states as the runtime
+  sent them (`cap lts`); each such texture's whole chain goes with the
+  data (`cap texl` / `cap texx`, at most 1 MB a texture);
 - at the Flip after it: the picture's runs of the render target's last
   colour clear, `cap hr REC Y:X+LEN ...` and `cap holes REC ... runs N px
   N, N px scaled` (the frame is waited for and read through BAR1, about
@@ -395,9 +405,10 @@ A companion run without the tool: PsDebug `dword:00220000` draws the ps
 1.4 draws without culling (an experiment bit, d3d/draw.c) with the
 magenta clear; if the magenta runs go away, the gaps are where only
 back-facing triangles lie (`gapcheck --cull none` models the same).
-Two more experiment bits act on the draws after a ps 1.4 draw on its
+Three more experiment bits act on the draws after a ps 1.4 draw on its
 render target (until a draw elsewhere): 0x400000 depth test ALWAYS,
-0x800000 no alpha test. With the capture on (e.g. `dword:00520000`) the
+0x800000 no alpha test, 0x1000000 their samplers on level 0 only (mip
+filter none, LOD bias 0, the filters as set). With the capture on (e.g. `dword:00520000`) the
 card's runs then say whether any later draw reaches the cracks on the
 card at all, and whether the alpha test is what keeps one out; gapcheck
 models the application's own state either way.
@@ -414,7 +425,17 @@ water and every later draw through its own transform, culling, depth
 range and depth test, at the card's gap pixels and at the water-only
 model's own cracks; a blended draw (or one with colour writes off)
 passes there but does not count as covering, since the clear colour
-shows through it.
+shows through it. At the card's gap pixels it evaluates the alpha each
+alpha-tested later draw tests there: the texture coordinates from the
+draw's vertex shader in the simulator, interpolated with perspective,
+their screen derivatives for the level of detail, the texels decoded as
+the D3D documentation has them (DXT1-5 with DXT1's transparent black,
+the 16- and 32-bit formats), bilinear or point on the levels the filters
+pick, the pixel shader (ps 1.0-1.3 and 1.4's texld) on the samples, then
+ALPHAFUNC against ALPHAREF; once with the stage states the application
+set and DirectDraw's whole chain (D3D), once with our TIC and TSC words
+(ours). Per pixel and in the summary: how many of the fragments that pass
+the depth test there D3D keeps and ours keeps.
 
 The registry is read through ADVAPI32 (RegOpenKeyExA / RegQueryValueExA /
 RegCloseKey), which on Win98 SE are VxDCalls into VMM's registry

@@ -1120,6 +1120,7 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     DWORD epoch, tries;
     SURFREC *rt = d3dhw_bind(c);
     DWORD i;
+    BOOL later = FALSE;                 /* a draw after a ps 1.4 draw on its target (the experiments below) */
     if (!rt) return FALSE;
     if (st.owner != c || d3dhw_fb_changed) {
         c->dirty |= D3DDIRTY_ALL;
@@ -1199,9 +1200,18 @@ again:
         st.vp = vp;
         st.fp = fp;
     }
+    if (d3d_ps_debug & 0x1C00000) {     /* EXPERIMENTS (PsDebug 0x400000 / 0x800000 / 0x1000000) on the draws
+                                         * after a ps 1.4 draw on its target, until a draw elsewhere: the
+                                         * objects in front of the APS water's far edge */
+        static const SURFREC *water_rt;
+        if (fp->ps14) water_rt = rt;
+        else if (rt != water_rt) water_rt = NULL;
+        else later = water_rt != NULL;
+    }
     for (i = 0; i < FF_MAX_STAGES; i++)
-        if (fp->info.sampler_mask & (1u << i))
-            d3dtex_bind(c, i, fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0);
+        if (fp->info.sampler_mask & (1u << i))   /* PsDebug 0x1000000: those draws sample level 0 only */
+            d3dtex_bind(c, i, (fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0) |
+                                  (later && (d3d_ps_debug & 0x1000000) ? D3D_PSDBG_LOD0 : 0));
     PROF_PUSH(PC_RS);
     if (c->dirty & D3DDIRTY_RS) { emit_rs(c); PROF_COUNT(PK_RS, 1); }
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; PROF_COUNT(PK_VP, 1); }
@@ -1232,14 +1242,9 @@ again:
         pb_space(chan_pb(), 4);
         m1(NV50_3D_CULL_FACE_ENABLE, !fp->ps14 && (cull == D3DCULL_CW || cull == D3DCULL_CCW));
     }
-    if (d3d_ps_debug & 0xC00000) {      /* EXPERIMENT (PsDebug 0x400000 / 0x800000): the draws after a ps 1.4 draw
-                                         * on its target (until a draw elsewhere) with depth test ALWAYS / without
-                                         * alpha test: does any of them reach the APS water's cracks on the card? */
-        static const SURFREC *water_rt;
-        BOOL later = FALSE;
-        if (fp->ps14) water_rt = rt;
-        else if (rt != water_rt) water_rt = NULL;
-        else later = water_rt != NULL;
+    if (d3d_ps_debug & 0xC00000) {      /* EXPERIMENT (PsDebug 0x400000 / 0x800000): those draws with depth test
+                                         * ALWAYS / without alpha test: does any of them reach the APS water's
+                                         * cracks on the card? */
         pb_space(chan_pb(), 6);
         if (d3d_ps_debug & 0x400000)
             m1(NV50_3D_DEPTH_TEST_FUNC, gl_cmp(later ? D3DCMP_ALWAYS : c->rs[D3DRS_ZFUNC]));

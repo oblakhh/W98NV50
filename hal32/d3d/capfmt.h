@@ -36,6 +36,20 @@
  *     (cap view, cap rs, cap c where they changed; cap ffm REC K with
  *     WORLD VIEW PROJECTION, 48 hex floats, for fixed function) cap lend REC K
  *
+ * A later draw with the alpha test on also says what decides its alpha
+ * (before its cap lend):
+ *
+ *   cap psh SERIAL code N, cap pshc SERIAL OFF T..       its pixel shader, once per serial
+ *   cap pc REC K I X Y Z W                               pixel shader c0..c7 where changed
+ *   cap ltex REC K S handle H slot T fmt F w W h H lv N chain M sys 0|1
+ *                                    each stage it samples: the texture, our levels, DirectDraw's
+ *   cap ltexstop REC K S level L w W h H why ..          the first level of the chain not taken
+ *   cap ltic REC K S TIC0..7 TSC0..7                      what the sampler gets, hex
+ *   cap lts REC K S ID=V ..                               the stage's states as the runtime sent them
+ *
+ * and each such texture's levels go with the data (cap texl H.T L w W h H
+ * fmt F row R rows N, cap texx H.T L OFF HEX..), or cap texnodata H.T.
+ *
  * The data, once each, when the context goes (or CapDataMs after the first
  * record; from then on as seen, inside the full record and before the
  * later draw that first uses a block):
@@ -82,5 +96,13 @@
 #define CAPF_DATA   "cap data %lu"              /* the full record REC's ib / vb lines follow */
 #define CAPF_DEND   "cap dend %lu"
 #define CAPF_FLEND  "cap flend %lu ms"
+#define CAPF_PSH    "cap psh %lu code %lu"
+#define CAPF_PC     "cap pc %lu %lu %lu %08lx %08lx %08lx %08lx"
+#define CAPF_LTEX   "cap ltex %lu %lu %lu handle %lu slot %lu fmt %s w %lu h %lu lv %lu chain %lu sys %lu"
+#define CAPF_LSTOP  "cap ltexstop %lu %lu %lu level %lu w %lu h %lu why %s"
+#define CAPF_LTIC   "cap ltic %lu %lu %lu %s"   /* the 8 TIC words, then the 8 TSC words */
+#define CAPF_LTS    "cap lts %lu %lu %lu%s"     /* " ID=V" pairs, ID decimal, V hex */
+#define CAPF_TEXL   "cap texl %lu.%lu %lu w %lu h %lu fmt %s row %lu rows %lu"
+#define CAPF_TEXNODATA "cap texnodata %lu.%lu bytes %lu"
 
 #endif
