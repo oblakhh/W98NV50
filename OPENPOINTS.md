@@ -95,6 +95,21 @@ stabilisation and compatibility, then OpenGL (section 6).
   Linux cleared it. Stabilisation: every display-engine wait in the VxD
   path needs a timeout that logs the PDISPLAY state, and the engine
   should recover (fini + re-init) instead of hanging.
+- **Stutter with vsync off in GPU-heavy D3D scenes** (owner, 2026-11-09:
+  3DMark2001's fill-rate tests stutter visibly, scores unchanged). The
+  HAL's flip log shows a bimodal rate of new display starts with vsync off:
+  either ~one per refresh (60/s) or only 4-8/s per 600-flip window, in
+  windows at ~90-110 flips/s (e.g. "600 in 5252 ms ... 18 starts
+  written"). Not the D3D run-ahead (PerfOff 0x40): with it disabled the
+  low windows stay; the pre-optimisation log of 2026-11-09 has one such
+  window too (99.8 flips/s, 11.3 starts/s). DirectDraw flips are fine
+  (ddtest vsync off: ~70 starts/s at 75 Hz). Suspect: latest-wins writes
+  a start only from a HAL entry after the take, and with GPU-bound frames
+  each new Flip supersedes the queued one before its GPU work is done
+  ("never shown"); a fix needs the start written when the frame's GPU
+  work completes (an interrupt/fence-driven write in the VxD, or a
+  GPU-side flip through the EVO channel). Until then: vsync on (the
+  default "application") does not stutter.
 - **Default refresh of an analog screen** (owner, 2026-11-08): the
   secondary (no refresh control in Windows) got the highest rate inside
   the EDID range (75 Hz on the EV2436W, an LCD). Written 2026-11-09
