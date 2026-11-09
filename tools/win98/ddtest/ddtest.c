@@ -42,6 +42,8 @@
 #include <ddraw.h>
 #include "nv50core/api.h"
 
+static DWORD measure_frame_us(void);   /* the display's frame from SCANOUT_STATUS (below) */
+
 static int fails;
 
 static void e9(const char *s)
@@ -1143,13 +1145,20 @@ static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
     ms = GetTickCount() - t0;
     say("flip %lu bpp, %lu back: 120 flips with DDFLIP_WAIT in %lu ms (%lu per second)", bpp, backs, ms,
         ms ? 120000 / ms : 0);
-    check(ms >= 1500 && ms <= 3000, "flip: flips wait for the display (about 60 per second)", 0);
+    {   /* the display's own frame (60, 75, 85 Hz...: the primary screen's refresh) */
+        DWORD fus = measure_frame_us(), want;
+        if (fus < 5000 || fus > 50000) fus = 16667;
+        want = 120 * fus / 1000;
+        wsprintfA(what, "flip: flips wait for the display (120 flips, want about %lu ms at %lu us a frame)", want, fus);
+        check(ms >= want * 3 / 4 && ms <= want * 3 / 2, what, 0);
 
-    t0 = GetTickCount();
-    for (i = 0; i < 60; i++) IDirectDraw_WaitForVerticalBlank(dd, DDWAITVB_BLOCKBEGIN, NULL);
-    ms = GetTickCount() - t0;
-    wsprintfA(what, "flip %lu bpp: 60 x WaitForVerticalBlank(BLOCKBEGIN) in %lu ms", bpp, ms);
-    check(ms >= 900 && ms <= 1200, what, 0);
+        t0 = GetTickCount();
+        for (i = 0; i < 60; i++) IDirectDraw_WaitForVerticalBlank(dd, DDWAITVB_BLOCKBEGIN, NULL);
+        ms = GetTickCount() - t0;
+        want = 60 * fus / 1000;
+        wsprintfA(what, "flip %lu bpp: 60 x WaitForVerticalBlank(BLOCKBEGIN) in %lu ms, want about %lu", bpp, ms, want);
+        check(ms >= want * 9 / 10 && ms <= want * 6 / 5, what, 0);
+    }
 
     /* over 100 ms (6 frames), not a fixed count: on the native 1080p
      * timing the blank is 45 of 1125 lines (0.67 ms) and 2000 fast calls

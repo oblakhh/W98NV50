@@ -1332,6 +1332,17 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **fan modes, refresh default, anisotropy in the VM**: boot
+  `therm: ... 73 % now`, `fan mode auto`, 27 % reached at 39 C; `nvset fan
+  fixed 40` -> `fan 40 % (target 40 %, fixed 40 %, reached)`; `nvset fan
+  vbios` -> `do not control: ... 73 % (period 4155, duty 3033), not driven
+  from now on`; `nvset fan auto` -> back to 27 %. The EIZO as primary with
+  Windows asking 85 Hz: `85 Hz asked, port 2's screen takes 75 Hz` (its
+  EDID range), set at 75. d3d8test 0 and d3dtest 0 with the anisotropy
+  scenes and caps (contrast in the farthest band 1x 0, 2x 0, 4x 0, 8x 10,
+  16x 66 of 127); ddtest 0 after its vsync checks were made to follow the
+  measured frame (they assumed 60 Hz; the EIZO runs 75: 60 waits in 800
+  ms, want 799).
 - 2026-11-09, **the fan registers under nouveau, diffed against
   core/therm.c (rule 5; drivertab-plan T4)**. VM off, card bound to
   nouveau with `nvlegacy-gpu-bind nouveau` (host kernel 7.0), read with
