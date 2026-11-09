@@ -81,6 +81,14 @@ stabilisation and compatibility, then OpenGL (section 6).
   (core/shader PLLs from the VBIOS perf table; GDDR3 memory is the hard
   part, never reverse engineered for G92) is out of scope unless the
   owner reopens it. `nv50tool clocks` / CLOCKS_GET report the clocks.
+- **Deus Ex hang (owner, 2026-11-09, again)**: the last lines before the
+  hang are nv50.drv's `SwitchToBgnd` and the release of the native display
+  to the VBIOS (`native_release: reason 1 policy 2`, the VxD's quiet
+  release "engine still up (leave)"), i.e. the full-screen DOS-box path
+  that is unreliable in the VM. Find what Deus Ex does there (a DOS
+  helper, a mode switch through the VDD, a task switch) and test it on
+  bare metal with the DOS-box work. Logs and screen:
+  ~/nvlegacy-traces/2026-11-09-deusex-hang/.
 - **Silent hang on the first native mode set after Linux nv50tool
   sessions** (2026-11-09): the guest stopped after nv50.drv's DriverInit
   with no VxD log line (rule 7 violated); one `nv50tool disp-init` on
