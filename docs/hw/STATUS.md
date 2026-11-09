@@ -1332,6 +1332,65 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **the 3DMark2001 "regression" 23284 -> 21389 is the host,
+  not the driver** (bisection in the VM, four full default-benchmark
+  runs, vsync off, 1024x768x32, EIZO primary at 60 Hz, second screen off
+  for the run; builds in separate worktrees, deployed over the transfer
+  disk). The game tests, the only ones that make the score, are
+  CPU-bound in the single-vCPU guest and part of the time GPU-paced
+  (profile: pushbuffer waits 0.1-0.7 ms of a 2.7-7 ms frame), so they
+  move with whatever else the host runs; fill rate, polygons and the
+  shader tests do not.
+  - Run 1, e280f15 (the owner's build) with capview's ffplay window and
+    gnome-remote-desktop running (ffplay ~45 % of a core, all four cores
+    at the 3.4 GHz all-core turbo): **21755**; Car Chase 317.5/141.9,
+    Dragothic 311.6/171.6, Lobby 319.3/165.7, Nature 134.3, fill
+    2985/13492, HighPoly 140.3/81.1, EBM 528.8, DOT3 274.9, VS 152.3, PS
+    231.6, APS 275.1, sprites 11.2. Same as HEAD's 21389 in the same
+    conditions (the main session's run, Dragothic 306.3/169.6, Lobby
+    308.7/161.1). VS and PS at half speed were a one-off (the VS chain
+    alternated 283 and 119 fps windows, both writing one start a
+    refresh); runs 2-3 have them normal.
+  - Run 2, e280f15, same configuration, capview `--no-window` (only
+    ffmpeg writing latest.jpg, no remote desktop; host 58 % idle), HAL
+    Profile on: **22969**; Car Chase 316.3/155.2, Dragothic 325.3/184.9,
+    Lobby 333.6/185.7, Nature 135.1, fill 2969/13523, HighPoly 143.2/80.6,
+    EBM 525.9, DOT3 273.0, VS 294.7, PS 649.0, APS 274.8, sprites 11.8:
+    the owner's 23284 within 1-2 % per test. The high-detail game tests
+    gain the most from the quiet host (Lobby high +12 %, Dragothic high
+    +7 %, Car Chase high +8 %), the low-detail ones 0-4 %, Nature 0.
+  - Run 3, HEAD 71b78a8 (fan modes, refresh rule, anisotropy caps, point
+    sprites), same quiet configuration, Profile on: **22961**; Car Chase
+    317.0/156.4, Dragothic 324.2/184.2, Lobby 333.3/185.3, Nature 135.0,
+    fill 2987/13432, HighPoly 143.2/80.7, EBM 528.2, DOT3 273.1, VS 296.4,
+    PS 650.1, APS 274.7, sprites 37.0. The HAL's profile per frame is the
+    same as e280f15's in every category (Car Chase low: 2110 vs 2080
+    us/fr in the HAL of 2959/2968, const 311/313, vtx 479/478, prog
+    79/79): the point caps (f17a49c) and the anisotropy cost nothing
+    measurable. Refresh 75 vs 60 Hz and the second head were not needed
+    to explain anything and were not run.
+  - Run 4, the review's stutter fix ca362fd (`flip_lead`: a Direct3D Flip
+    under latest wins waits for the fence of the Flip two before it, so
+    the CPU runs at most 2 frames ahead; PerfOff 0x80 lifts it) on
+    71b78a8, same quiet configuration, Profile on: **22979**; Car Chase
+    317.5/156.1, Dragothic 323.9/184.5, Lobby 333.6/185.8, Nature 135.0,
+    fill 2993/13507, HighPoly 143.1/80.6, EBM 528.5, DOT3 272.7, VS 295.9,
+    PS 653.0, APS 273.9, sprites 37.0: no cost anywhere. The flip log per
+    600 flips: fill rate multi-texturing 268 fps with **60 starts a
+    second** (HEAD: 16-20/s, the stutter of OPENPOINTS), 331 of 600 flips
+    held to 2 frames ahead; single-texturing 252 starts for 1168 flips
+    (HEAD 92 for 1190); the game tests 59-60 starts/s with 0 held (Lobby
+    low 474 held in one window, no loss). Still only 10-11 starts/s in
+    3DMark's title/loading windows (~100 fps, ~480 of 600 flips held;
+    HEAD 3-6/s): a residual case for the flip path.
+  - So: when a benchmark is to be compared, start capview with
+    `--no-window` (ffplay alone decodes 1080p30 MJPEG on a second core),
+    log out of the remote desktop, build nothing on the host, and record
+    `top` during the game tests. The host shows ~20 % system time with
+    qemu at 100 % of a core (half the vCPU's time in the host kernel);
+    `perf kvm stat` needs root (perf_event_paranoid 4), a one-off for the
+    owner to count the exits. The HAL's own levers stay the vertex copies
+    (`vtx` 0.4-2.6 ms/fr) and the pushbuffer waits.
 - 2026-11-09, **hardware point sprites in the VM**: d3d8test 0 failures
   with the new point scenes (POINTSIZE incl. 64, per-vertex PSIZE,
   MIN/MAX clamps, POINTSPRITEENABLE with the quadrant texture: top-left
