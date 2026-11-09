@@ -849,7 +849,9 @@ static void raster_tri(struct cover *cov, const struct state *st, const struct o
         }
 }
 
-/* the clip-space triangle against D3D's near plane z >= 0: up to 4 vertices */
+/* the clip-space triangle against D3D's near plane z >= 0: up to 4
+ * vertices. The new vertex is computed from the inside end of the edge,
+ * so the two triangles sharing an edge get the same point. */
 static u32 clip_near(const double (*in)[4], double (*out)[4])
 {
     u32 k, n = 0, c;
@@ -858,8 +860,9 @@ static u32 clip_near(const double (*in)[4], double (*out)[4])
         int ia = a[2] >= 0.0 && a[3] > 0.0, ib = b[2] >= 0.0 && b[3] > 0.0;
         if (ia) memcpy(out[n++], a, sizeof out[0]);
         if (ia != ib) {
-            double t = a[2] / (a[2] - b[2]);
-            for (c = 0; c < 4; c++) out[n][c] = a[c] + t * (b[c] - a[c]);
+            const double *p = ia ? a : b, *q = ia ? b : a;
+            double t = p[2] / (p[2] - q[2]);
+            for (c = 0; c < 4; c++) out[n][c] = p[c] + t * (q[c] - p[c]);
             if (out[n][3] <= 0.0) out[n][3] = 1e-30;
             n++;
         }
@@ -1226,8 +1229,11 @@ static int analyse(const struct session *S, const struct record *R, const struct
     for (k = 0; k < NSTREAM; k++)
         if (D->present[k] && D->vb_got[k] < D->vb_len[k])
             say("  warning: stream %u: %lu of %lu bytes in the log\n", k, D->vb_got[k], D->vb_len[k]);
+    /* the constants as the draw had them: the declaration's CONSTMEM went
+     * into them at SETVERTEXSHADER (dp2.c vs_bind) and may have been set
+     * over since, so it is not applied again here */
     memcpy(cm, st->c, sizeof cm);
-    if (parse_decl(D->decl, D->ndecl, el, cm)) { say("  declaration not understood\n"); return -1; }
+    if (parse_decl(D->decl, D->ndecl, el, NULL)) { say("  declaration not understood\n"); return -1; }
     /* (b): the program nv50hal compiles (draw.c user_prog's options) */
     sh_parse_opts_init(&po);
     po.level = SH_LEVEL_SM1;
@@ -1397,10 +1403,13 @@ static int analyse(const struct session *S, const struct record *R, const struct
             if (gb[i].h <= GAP_H) { res->gaps_b++; res->px_b += gb[i].len; }
             else res->tall_px_b += gb[i].len;
         }
-        say("  model (snapped to 1/%d px, %s rule%s): %u triangles culled, %u through the near plane, %u reach past "
+        char snap[32];
+        if (o->snap_bits) snprintf(snap, sizeof snap, "snapped to 1/%d px", 1 << o->snap_bits);
+        else snprintf(snap, sizeof snap, "not snapped");
+        say("  model (%s, %s rule%s): %u triangles culled, %u through the near plane, %u reach past "
                "2^20 px; gaps up to %u px tall: (a) %u run(s) %u px, (b) %u run(s) %u px; (b) also %u px in taller "
-               "uncovered spans inside the mesh, %u px covered twice or more\n",
-               o->snap_bits ? 1 << o->snap_bits : 0, o->rule_bl ? "bottom-left" : "top-left", o->nofar ? ", depth kept" : "",
+               "uncovered spans inside the mesh, %u px covered twice or more\n", snap,
+               o->rule_bl ? "bottom-left" : "top-left", o->nofar ? ", depth kept" : "",
                nculled, nclip, nbig, GAP_H, res->gaps_a, res->px_a, res->gaps_b, res->px_b, res->tall_px_b, over);
         for (i = 0; i < ngb && shown < o->max_report; i++) {
             if (gb[i].h > GAP_H) continue;
