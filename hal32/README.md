@@ -351,7 +351,7 @@ tells which change a regression comes from:
 | 3 | 0x08 | every constant upload sends the whole set | only the words that differ from what the buffer holds |
 | 4 | 0x10 | every render and stage state change rebuilds all constants | only the states the constants read |
 | 5 | 0x20 | every DX8 draw copies its vertices and binds its streams again | a call's copies reused, unchanged bindings kept |
-| 6 | 0x40 | Flip waits for the new picture's GPU work | the start is written once the GPU is done, up to two frames later |
+| 6 | 0x40 | Flip waits for the new picture's GPU work | a Direct3D frame's start is written once its GPU work is done, at the latest by the next Flip |
 
     REGEDIT4
 
@@ -359,6 +359,93 @@ tells which change a regression comes from:
     "PerfOff"=dword:0000007f
 
 (0x7f: everything as before.)
+
+What each one does, and what to look for when it is suspected:
+
+- **0x01 lookups** (d3d/context.c, d3d/hidx.h): `(DirectDraw local,
+  handle)` hashed to a chain of table entries; the match is still the
+  entry's own fields, so an entry in no chain is found by nothing (the
+  log says `handle N (entry M): not in the hash index` if one ever goes
+  missing). `lookup steps` in the profile drops from about 1400 per
+  lookup to about 1. A vertex or index buffer's local that is this
+  process's copy (SURFCOPY) is not probed with IsBadReadPtr any more.
+  Suspect it for: draws refused with "no vertices on a stream" / "no
+  index buffer", textures or render targets not found.
+- **0x02 log** (nv50hal.c): `REP OUTSB` per line. Suspect it for: a log
+  with characters missing or doubled.
+- **0x04 indices** (d3d/idx.h, dp2.c index_range and vertices_used,
+  draw.c draw_elements and draw_indexed): the same index range and the
+  same VB_ELEMENT words, 16 bytes at a time; DX7 indexed tokens in
+  packets of up to 2047 words instead of a header per pair. The scan is
+  kept: DRAWINDEXEDPRIMITIVE's MinIndex/NumVertices are not used, since a
+  range wider than the indices copies more vertices than the scan finds
+  (applications pass 0..all of the buffer) and a narrower one draws
+  spikes (vertices outside the copy read as (0, 0, 0, 0)). Suspect it
+  for: spikes, missing triangles, wrong geometry in indexed draws.
+- **0x08 constant differences** (pushbuf/g3d.c g3d_cb_update, draw.c
+  cb_data): only the words that differ from the HAL's copy of each
+  constant buffer go out; `constants` bytes per frame drop. Suspect it
+  for: wrong lighting, colours, transforms, fog, the APS water (the
+  constants a draw sees are the ones before it plus the changed words).
+- **0x10 constant rebuilds** (draw.c d3d_set_rs / d3d_set_tss,
+  tnl.c tnl_constants): a render state set to the value it has, or one
+  of the raster states no constant reads (Z, stencil, blending, alpha
+  test, cull, fill, shade, colour mask), and the stage states other than
+  the bump-env ones no longer rebuild the constants; WORLD1..3 are not
+  computed for programs that read no constant that far. `vs const` and
+  `ps const` counts drop. Suspect it for the same symptoms as 0x08,
+  especially after a state change: fog, ambient, texture factor, point
+  size, bump mapping.
+- **0x20 vertices** (d3d/vtx.h, draw.c copy_streams): a DX8 draw whose
+  every stream lies inside a copy made earlier in the same
+  DrawPrimitives2 call uses it (`vertex reuses`); a draw that would bind
+  exactly what is bound binds nothing (`binds kept`); no
+  VERTEX_ARRAY_FLUSH without a CPU write; copies with 16-byte stores.
+  Suspect it for: vertices from the wrong object or frame, spikes.
+- **0x40 Flip** (flip.c, "Running ahead"): a Direct3D frame whose rule
+  lets it be shown but whose GPU work is not done returns from Flip at
+  once; the first HAL entry that finds the work done writes its start,
+  and the next Flip waits for it before anything else. `flip_gpu` waits
+  move from the frame's own Flip to the next one and shrink; the flip
+  log's `written after Flip returned (run ahead)` counts them. Suspect
+  it for: tearing with vsync on, a frame shown late or not at all, a
+  program that stops drawing and shows the frame before its last.
+
+Not done, and why (2026-11-09):
+
+- **A VRAM copy per DX8 vertex/index buffer, re-copied only where the
+  application wrote.** The DX8 runtime keeps these buffers in its own
+  system memory (CreateSurfaceEx caps 0x00810800 with DDSCAPS2 0x24/0x28
+  vertex, 0x04000004/8 index, dynamic/static) and the HAL is never told
+  of a Lock or Unlock of them (no execute-buffer callbacks; the profile
+  shows 0.1 Lock calls per frame in 3DMark2001). Without that, a copy
+  kept across calls cannot know what changed, and comparing the bytes
+  costs as much as copying them. Getting there needs the D3DBuffer
+  (DDHAL_DDEXEBUFCALLBACKS) callbacks, with the HAL owning the buffers'
+  memory and seeing every lock with its DISCARD/NOOVERWRITE flags
+  (docs/ddi/open-questions.md 19 and 21, DESIGN.md "Vertex and index
+  buffers"): a DDI change to be traced in the VM first. Inside one call
+  the copies are reused (0x20).
+- **The REF_CNT at the end of every kick** (blt.c submit, pb_ref). The
+  puller waits for the engine to go idle before it sets the counter, so
+  every kick drains the GPU (a bubble per DrawPrimitives2 call; 258
+  kicks a frame in one 3DMark2001 test). Mesa and nouveau fence with a
+  release instead (nv50_screen_fence_emit: QUERY_GET at the end of the
+  3D pipeline, the kernel's nv84_fence: a PFIFO semaphore) and do not
+  stall the puller. Here every CPU access to GPU-written memory rests on
+  REF meaning "all of the channel's earlier work is done": Lock after a
+  resolve (a 2D-engine copy), the vertex ring's reuse, texture copies,
+  flip_write; nv50.drv and the hang report read REF too. Whether a 3D
+  QUERY_GET is written only after the 2D-engine copies before it have
+  landed is what docs/hw/bringup.md takes from Mesa, not something
+  measured on this card. Not clearly safe without the card: left as it
+  is. A test for it: nv50tool, a large 2D copy, then QUERY_GET, read the
+  destination's last line the moment the query lands.
+- **A bigger pushbuffer** (blt.c HAL_PB_SIZE, 256 KB): the `pb` waits
+  (up to 17 a frame in 3DMark2001's Lobby) are the CPU waiting for the
+  GPU to fetch; with the constants now sent as differences there is less
+  to fetch. The channel is made once per boot, so a new size needs a
+  reboot; not changed without a measurement.
 
 ## Profile: where the HAL's time goes
 
@@ -408,8 +495,12 @@ runtime's spin, outside the HAL). Line 4: counts (prof.h PK_*): kicks
 (each ends with a REF_CNT, which makes the FIFO wait for the engine to
 go idle), fence reads (uncached control page reads, about 1.3 us each
 under VFIO), texture cache flushes (each with GRAPH_SERIALIZE), the state
-the draws emitted again. Line 5: bytes: vertices the CPU copied into the
-ring (VRAM through BAR1), indices and constants pushed inline, the whole
+the draws emitted again (since 2026-11-09 `vs const`/`ps const` are the
+sets built, `vertex reuses` the DX8 draws that took an earlier copy of
+their call, `binds kept` the stream bindings not emitted again, `lookup
+steps` the hash chain entries compared). Line 5: bytes: vertices the
+CPU copied into the ring (VRAM through BAR1), indices and constants
+pushed inline (constants: only the words that changed), the whole
 pushbuffer, CPU copies, indices read on the CPU, 2D-engine copies; the
 VxD calls by code.
 

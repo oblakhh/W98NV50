@@ -57,6 +57,23 @@
  * than once a frame is covered by the time since the write, with a frame
  * to spare. Only one start is ever pending: a third buffer does not queue
  * a second flip (no true triple buffering).
+ *
+ * Running ahead (2026-11-09; PerfOff bit 6 puts it back). A start is
+ * written by the CPU, so it must wait for the new picture's GPU work, and
+ * until then Flip waited for it: the whole frame, CPU idle. Now a Direct3D
+ * frame (a target with a render target shadow, whose picture the resolve
+ * just queued) whose rule lets it be written but whose GPU work is not
+ * done waits in flip_queued with flip_ready set: written by the first HAL
+ * entry that finds the work done (flip_poll), and at the latest by the
+ * next Flip, which first waits for it (flip_settle) and only then looks
+ * at its own target, so the CPU is one frame ahead at most and no frame
+ * is dropped for the GPU's sake. Until it is written the flip counts as
+ * not done: GetFlipStatus says so, and a Lock or Blt of the memory still
+ * on screen (vsync on) writes it first, then waits for its take as
+ * before. The rules decide as before, one write later. DirectDraw-only
+ * flips (no shadow) are not held: a program that flips and then waits for
+ * input without calling the HAL would show its last frame only at the
+ * next call.
  */
 #include "hal.h"
 #include "settings.h"
@@ -76,6 +93,7 @@ static DWORD scan_base;         /* the start we set last (offset in the window) 
 static DWORD n_flips;
 static struct nv50_flip_rule flip_rule_now;    /* the last Flip's rule (the chain's default before one) */
 static SURFREC *flip_queued;    /* latest wins: the target to write once the pending start is taken */
+static BOOL flip_ready;         /* flip_queued's rule let it be written: only its GPU work holds it (run ahead) */
 static BOOL flip_entry;         /* inside Flip's hal_enter: Flip decides what to write itself
                                  * (shared like the rest; DirectDraw serialises the entries, and
                                  * at worst another process's entry skips one poll) */
@@ -85,6 +103,7 @@ static BOOL flip_entry;         /* inside Flip's hal_enter: Flip decides what to
  * second at 60 Hz) and what the vsync / frame-limit rule did (T3). */
 static struct {
     DWORD flips, writes, still, limited, queued, skipped, same, by_line, timed, limit, nostatus, reports, late_max, crossed;
+    DWORD ahead;                /* run ahead: written after Flip returned, once the GPU was done */
     LARGE_INTEGER t0;
 } fs;
 static struct {
@@ -249,15 +268,43 @@ static BOOL flip_write(SURFREC *targ)
     return TRUE;
 }
 
+/* a target whose picture is still being drawn may wait for it after
+ * Flip returned (run ahead, above) */
+static BOOL run_ahead(const SURFREC *t)
+{
+    return !PERF_OLD(PERF_OFF_FLIP) && t->sh_handle && !chan_passed(t->last_seq);
+}
+
+/* the target run ahead left: written now, its GPU work waited for first
+ * (flip_write) */
+static void flip_settle(void)
+{
+    SURFREC *q = flip_queued;
+    flip_queued = NULL;
+    flip_ready = FALSE;
+    if (!q || !q->window || q->win_off == scan_base) return;   /* the chain went, or it is the start written */
+    if (flip_write(q)) fs.ahead++;
+}
+
 /* Latest wins: the queued target, once the display has taken the start
  * before it. hal_enter calls this at every HAL entry (but Flip's, which
  * writes the newer target itself), so the last flip of a burst reaches
- * the screen at the first HAL call after the take point. */
+ * the screen at the first HAL call after the take point. Run ahead: a
+ * target only its GPU work holds, once that is done (no waiting here). */
 void flip_poll(void)
 {
     SURFREC *q = flip_queued;
     if (!q || flip_entry) return;
+    if (flip_ready) {
+        if (q->window && !chan_passed(q->last_seq)) return;
+        flip_settle();
+        return;
+    }
     if (flip_takes() < 1) return;
+    if (q->window && run_ahead(q)) {            /* taken: now only its picture holds it */
+        flip_ready = TRUE;
+        return;
+    }
     flip_queued = NULL;
     if (!q->window) return;                     /* the chain went meanwhile */
     if (q->win_off == scan_base) return;        /* it is the start written already */
@@ -269,6 +316,9 @@ void flip_wait_for(DWORD cpu)
 {
     DWORD t0 = GetTickCount();
     if (flip_rule_now.nowait) return;           /* vsync off: it tears, as it always did */
+    /* run ahead: the memory on screen is about to be replaced by a start
+     * not written yet; write it (after its GPU work), then wait for its take */
+    if (flip_queued && flip_ready && cpu == blk->fbFlat + scan_base) flip_settle();
     if (!flip_pending || flip_taken || cpu != flip_old_cpu) return;
     PROF_WAIT_BEGIN(PW_ONSCREEN);
     while (flip_takes() < 1 && GetTickCount() - t0 < 100)
@@ -296,6 +346,7 @@ void flip_reset(void)
     flip_summary();
     ZeroMemory(&ft, sizeof ft);
     flip_queued = NULL;
+    flip_ready = FALSE;
     if (scan_base) set_base(0);
     flip_pending = 0;
     flip_taken = 0;
@@ -311,6 +362,7 @@ void flip_new_chain(void)
     n_flips = 0;
     n_calls = 0;
     flip_queued = NULL;
+    flip_ready = FALSE;
     ZeroMemory(&fs, sizeof fs);
     ZeroMemory(&ft, sizeof ft);
     if (!qpf.QuadPart) QueryPerformanceFrequency(&qpf);
@@ -340,12 +392,14 @@ static void flip_stats(void)
     hal_log("flips: 600 in %lu ms (%lu.%lu a second), %lu starts written; vsync %s, %lu take(s) a flip%s; "
             "WASSTILLDRAWING %lu (%lu held by the frame limit), latest wins: %lu queued, %lu never shown, %lu to "
             "the start written already; seen taken on the counter %lu, by time %lu, by the 100 ms limit %lu, status "
-            "failed %lu; a write took up to %lu lines, %lu may have crossed the take point",
+            "failed %lu; a write took up to %lu lines, %lu may have crossed the take point; %lu written after Flip "
+            "returned (run ahead)",
             (DWORD)(us / 1000), (DWORD)(600000000 / us), (DWORD)(600000000 % us * 10 / us), fs.writes,
             vsync_name(hal_settings(FALSE)->vsync), flip_rule_now.takes, flip_rule_now.nowait ? ", no wait" : "",
             fs.still, fs.limited, fs.queued, fs.skipped, fs.same, fs.by_line, fs.timed, fs.limit, fs.nostatus,
-            fs.late_max, fs.crossed);
+            fs.late_max, fs.crossed, fs.ahead);
     fs.t0 = now;
+    fs.ahead = 0;
     fs.writes = fs.still = fs.limited = fs.queued = fs.skipped = fs.same = 0;
     fs.by_line = fs.timed = fs.limit = fs.nostatus = fs.late_max = fs.crossed = 0;
 }
@@ -379,6 +433,9 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
         return DDHAL_DRIVER_HANDLED;
     }
     flip_rule_now = r;
+    /* run ahead: the last Flip's target, held only by its GPU work, is
+     * written first (waiting for that work): one frame ahead at most */
+    if (flip_queued && flip_ready) flip_settle();
     takes = flip_takes();
     if (!r.latest && takes < r.takes) {
         fs.still++;
@@ -401,6 +458,7 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
             ft.skipped++;
         }
         flip_queued = NULL;
+        flip_ready = FALSE;
         fs.same++;
         flip_stats();
         d->ddRVal = DD_OK;
@@ -414,6 +472,7 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
             ft.skipped++;
         }
         flip_queued = targ;
+        flip_ready = FALSE;
         fs.queued++;
         flip_stats();
         d->ddRVal = DD_OK;
@@ -425,6 +484,16 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
             ft.skipped++;
         }
         flip_queued = NULL;
+        flip_ready = FALSE;
+    }
+    if (run_ahead(targ)) {
+        /* the rule lets it be written; its picture is not finished: it
+         * waits for that after Flip returns (above) */
+        flip_queued = targ;
+        flip_ready = TRUE;
+        flip_stats();
+        d->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
     }
     if (!flip_write(targ)) {
         d->ddRVal = DDERR_GENERIC;
@@ -451,9 +520,9 @@ DWORD WINAPI GetFlipStatus32(LPDDHAL_GETFLIPSTATUSDATA d)
 static DWORD GetFlipStatus32_body(LPDDHAL_GETFLIPSTATUSDATA d)
 {
     DWORD takes = flip_takes();
-    BOOL done;
-    if (d->dwFlags & DDGFS_ISFLIPDONE) done = flip_rule_now.nowait || takes >= 1;
-    else done = flip_rule_now.latest || takes >= flip_rule_now.takes;
+    BOOL done, held = flip_queued && flip_ready;    /* run ahead: the last flip's start is not written yet */
+    if (d->dwFlags & DDGFS_ISFLIPDONE) done = flip_rule_now.nowait || (!held && takes >= 1);
+    else done = flip_rule_now.latest || (!held && takes >= flip_rule_now.takes);
     d->ddRVal = done ? DD_OK : DDERR_WASSTILLDRAWING;
     return DDHAL_DRIVER_HANDLED;
 }

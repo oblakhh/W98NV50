@@ -119,6 +119,17 @@ stabilisation and compatibility, then OpenGL (section 6).
   every Flip, Lock and Blt; DXT rows under 64 bytes and system-to-video
   blits go through the CPU).
 
+- **CPU time per frame (2026-11-09)**: hash lookups, SSE2 index work,
+  constants as differences, vertex copies reused within a call, Flip
+  running one frame ahead; each switchable with PerfOff
+  (hal32/README.md "PerfOff"). *Open until the VM runs d3d8test, d3dtest,
+  ddtest (0 failures), 3DMark2001 with the profile (the APS water),
+  3DMark2000 and Dink with them, and with PerfOff 0x7f for comparison.*
+  Not done: VRAM copies of the DX8 vertex/index buffers (needs the
+  D3DBuffer callbacks, docs/ddi/open-questions.md 19/21), the REF_CNT
+  wait-for-idle at every kick (needs a measurement of the 3D QUERY_GET
+  fence against 2D copies on the card).
+
 ### Robustness
 
 - **Constant uploads against the draw before them (2026-11-08)**: the HAL
