@@ -273,22 +273,51 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
      * here for every reader, read from the registry at load and written
      * back by every SET that changed a value (registry.c, T2). SET logs
      * what it stored; GET logs nothing (the HAL reads it while flipping).
-     * THERM_GET/SET are reserved for T4: not supported yet. */
+     * A changed fan mode or floor applies at once (T4); the floor is
+     * clamped to the VBIOS's range first when the driver drives the fan. */
     case NV50_IOCTL_SETTINGS_GET:
         return reply(p, &v->settings, sizeof v->settings);
 
     case NV50_IOCTL_SETTINGS_SET: {
         struct nv50_settings in;
         const struct nv50_settings *s = &v->settings;
-        u32 changed, clamped;
+        u32 changed, clamped, fan = 0;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (v->open && c->therm.ok && in.fan_fixed <= 100 && nv50_therm_clamp_fixed(&c->therm, in.fan_fixed) != in.fan_fixed) {
+            in.fan_fixed = nv50_therm_clamp_fixed(&c->therm, in.fan_fixed);
+            fan = NV50_SETTING_FAN_FIXED;
+        }
         changed = nv50_settings_store(&v->settings, &in, &clamped);
+        clamped |= fan;
         os_info("settings: SET gen %u: primary port %u, secondary %s, scaling %u/%u, vsync %u, fps divider %u, fan mode %u "
                 "at %u %% (changed %x, clamped %x)", s->gen, s->primary, s->secondary ? "on" : "off", s->scale1, s->scale2,
                 s->vsync, s->fps_div, s->fan_mode, s->fan_fixed, changed, clamped);
         if (changed) vxd_settings_save(v);
+        if (v->open && (changed & (NV50_SETTING_FAN_MODE | NV50_SETTING_FAN_FIXED)))
+            nv50_therm_set_mode(c, s->fan_mode, s->fan_fixed);
         if (!p->out_buf) return 0;      /* the stored copy back is optional */
         return reply(p, s, sizeof *s);
+    }
+
+    /* The fan (T4). GET: the sensor read now, the duty, the mode and the
+     * VBIOS's curve; no log (the tab asks every second). SET: a mode now,
+     * not stored (SETTINGS_SET persists), logged by core/therm.c;
+     * ERROR_NOT_SUPPORTED when the driver does not drive this fan. */
+    case NV50_IOCTL_THERM_GET: {
+        struct nv50_therm_info_out out;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        nv50_therm_info(c, &out);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_THERM_SET: {
+        struct nv50_therm_set_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        if (in.mode > NV50_FAN_VBIOS || in.flags) return ERROR_INVALID_PARAMETER;
+        if (!c->therm.ok) return ERROR_NOT_SUPPORTED;
+        nv50_therm_set_mode(c, in.mode, in.fixed);
+        return 0;
     }
 
     /* Read only, no log: the HAL asks every couple of seconds while it
@@ -342,6 +371,8 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_SETTINGS_GET: o = sizeof(struct nv50_settings); break;
     case NV50_IOCTL_SETTINGS_SET: i = sizeof(struct nv50_settings); o = sizeof(struct nv50_settings); break;
     case NV50_IOCTL_CLOCKS_GET:   o = sizeof(struct nv50_clocks); break;
+    case NV50_IOCTL_THERM_GET:    o = sizeof(struct nv50_therm_info_out); break;
+    case NV50_IOCTL_THERM_SET:    i = sizeof(struct nv50_therm_set_in); break;
     default: return NV_FALSE;
     }
     *in_size = i;

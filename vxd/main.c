@@ -66,13 +66,26 @@ __declspec(naked) static void fan_timeout_entry(void)
     }
 }
 
+/* The settings' fan mode (docs/drivertab-plan.md T4) from the start; a
+ * fixed floor below the VBIOS's minimum is raised to it in the VxD's copy
+ * too, so SETTINGS_GET shows what runs. The tick runs in every mode (in
+ * VBIOS mode it does nothing), so a later THERM_SET / SETTINGS_SET can
+ * hand the fan back to the curve. */
 static void fan_start(void)
 {
+    struct nv50_therm *t = &vxd.core.therm;
     if (nv50_therm_init(&vxd.core) != NV50_OK) return;
+    nv50_therm_set_mode(&vxd.core, vxd.settings.fan_mode, vxd.settings.fan_fixed);
+    if (t->fixed != vxd.settings.fan_fixed) {
+        os_info("settings: fan_fixed %u -> %u (the VBIOS's range %u-%u %%)", vxd.settings.fan_fixed, t->fixed,
+                t->min_duty, t->max_duty);
+        vxd.settings.fan_fixed = t->fixed;
+    }
     fan_on = NV_TRUE;
     fan_timeout = vmm_set_global_time_out(FAN_TICK_MS, 0, fan_timeout_entry);
     if (!fan_timeout) {
         fan_on = NV_FALSE;
+        t->ok = NV_FALSE;               /* THERM_GET: not driven */
         os_err("therm: Set_Global_Time_Out refused; fan left as the VBIOS set it");
     }
 }

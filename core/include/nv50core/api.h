@@ -112,8 +112,8 @@ enum nv50_ioctl {
     NV50_IOCTL_DISP_IDENTIFY = 0x0049,   /* API 9: a large port number on each screen, or the desktop again */
     NV50_IOCTL_SETTINGS_GET  = 0x0050,   /* API 8: the driver's settings (struct nv50_settings) */
     NV50_IOCTL_SETTINGS_SET  = 0x0051,   /* API 8: replace them (clamped) */
-    NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8: reserved, the fan's state (T4; not served yet) */
-    NV50_IOCTL_THERM_SET     = 0x0053,   /* API 8: reserved, the fan's mode now (T4; not served yet) */
+    NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8 (served since T4): the fan's state */
+    NV50_IOCTL_THERM_SET     = 0x0053,   /* API 8 (served since T4): the fan's mode now, not stored */
     NV50_IOCTL_CLOCKS_GET    = 0x0054,   /* the GPU's clocks as the PLLs are set (struct nv50_clocks; read only) */
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
@@ -601,7 +601,8 @@ struct nv50_cursor_move_in {
  * a changed gen is a changed policy), nv50.drv primary, secondary, scale1
  * and scale2 (at every native mode set, and at once on its
  * NV50_ESC_SETTINGS escape, T2; API 9), the
- * fan fan_mode and fan_fixed (T4). Fields marked reserved are stored
+ * fan fan_mode and fan_fixed (the VxD, at load and at every SETTINGS_SET
+ * that changes them, T4). Fields marked reserved are stored
  * as 0; a later API gives them a meaning in which 0 is the default (the
  * application's choice), so the layout need not change for them. */
 struct nv50_settings {
@@ -612,9 +613,10 @@ struct nv50_settings {
     u32 vsync;              /* NV50_VSYNC_*: full-screen DirectDraw/Direct3D flips; default APP */
     u32 fps_div;            /* 1..NV50_FPS_DIV_MAX: at most refresh / fps_div flips a second
                              * (1 = no limit, the default) */
-    u32 fan_mode;           /* NV50_FAN_* (T4: stored, not applied yet); default AUTO */
+    u32 fan_mode;           /* NV50_FAN_* (T4); default AUTO */
     u32 fan_fixed;          /* percent for NV50_FAN_FIXED, 0..100; the fan never runs below the
-                             * VBIOS's minimum duty nor below its curve (T4); default 50 */
+                             * VBIOS's minimum duty nor below its curve: the VxD raises a floor
+                             * below the minimum to it when it stores (T4); default 50 */
     u32 primary;            /* API 9 (was output): the primary port with two screens, 1 or 2;
                              * default 1 */
     u32 gamma[3];           /* reserved (T7, per channel): 0 */
@@ -639,7 +641,9 @@ struct nv50_settings {
 
 #define NV50_FAN_AUTO       0u  /* the VBIOS's linear curve (what core/therm.c runs) */
 #define NV50_FAN_FIXED      1u  /* fan_fixed percent as a floor under the curve */
-#define NV50_FAN_VBIOS      2u  /* the duty the VBIOS left, as a floor under the curve */
+#define NV50_FAN_VBIOS      2u  /* "do not control": the PWM as the VBIOS left it at power-on (the
+                                 * duty the driver found at load) and not driven at all: no
+                                 * curve, no floor, no tick (owner, 2026-11-09) */
 
 /* mode_set_in.flags (API 8, reserved): change only the scaling of the mode
  * up (id must be it), without a mode set. Unused: T2 applies a scaling
@@ -647,19 +651,22 @@ struct nv50_settings {
  * refuses a mode_set_in with any flag set (NV50_ERR_INVAL). */
 #define NV50_MODE_SETF_VIEW_ONLY  (1u << 0)
 
-/* THERM_GET / THERM_SET (API 8: codes and layouts reserved; the VxD
- * answers ERROR_NOT_SUPPORTED until docs/drivertab-plan.md T4). GET: the
- * fan as core/therm.c drives it. SET: a mode for now, not stored in the
- * settings (the tab's preview while a slider moves; SETTINGS_SET is what
- * persists). */
+/* THERM_GET / THERM_SET (API 8: codes and layouts reserved then; served
+ * since docs/drivertab-plan.md T4 without a layout change, so no bump: an
+ * older VxD answers ERROR_NOT_SUPPORTED). GET: the sensor read now and the
+ * fan as core/therm.c drives it (ok 0: the driver does not drive this fan;
+ * temp and mode are still filled). SET: a mode now, not stored in the
+ * settings (SETTINGS_SET is what persists and applies too); refused with
+ * ERROR_NOT_SUPPORTED when the driver does not drive the fan, with
+ * ERROR_INVALID_PARAMETER for an unknown mode or flags. */
 struct nv50_therm_info_out {
     u32 ok;                 /* 1: the driver drives the fan; 0: it is as the VBIOS left it */
     u32 temp;               /* degrees C; NV50_THERM_NOTEMP when the sensor gives none */
     u32 duty;               /* percent now */
     u32 target;             /* percent the mode aims for at this temperature */
     u32 mode;               /* NV50_FAN_* in effect */
-    u32 fixed;              /* percent for NV50_FAN_FIXED */
-    u32 vbios_duty;         /* percent the VBIOS left (NV50_FAN_VBIOS) */
+    u32 fixed;              /* percent for NV50_FAN_FIXED, inside min_duty..max_duty */
+    u32 vbios_duty;         /* percent the VBIOS left at power-on (what NV50_FAN_VBIOS keeps) */
     u32 min_duty, max_duty; /* percent: the VBIOS's range */
     u32 t_lo, t_hi;         /* degrees C: its linear curve, min_duty at t_lo to max_duty at t_hi */
     u32 reserved[5];
