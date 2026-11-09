@@ -359,13 +359,19 @@ static const BYTE *buffer_of(D3DCTX *ctx, DWORD handle, DWORD *size)
 
 static const BYTE *buffer_of_(D3DCTX *ctx, DWORD handle, DWORD *size)
 {
-    LPDDRAWI_DDRAWSURFACE_LCL s = handle ? d3d_surface(ctx->ddlcl, handle) : NULL;
+    BOOL ours = FALSE;
+    LPDDRAWI_DDRAWSURFACE_LCL s = handle ? d3d_surface_ours(ctx->ddlcl, handle, &ours) : NULL;
     if (n_trace_buf < 8) {
         n_trace_buf++;
-        hal_log("buffer_of handle %lu: lcl %08lx (readable %d), gbl %08lx", handle, (DWORD)s,
-                s ? !IsBadReadPtr(s, sizeof *s) : 0, s && !IsBadReadPtr(s, sizeof *s) ? (DWORD)s->lpGbl : 0);
+        hal_log("buffer_of handle %lu: lcl %08lx (readable %d, our copy %d), gbl %08lx", handle, (DWORD)s,
+                s ? !IsBadReadPtr(s, sizeof *s) : 0, ours, s && !IsBadReadPtr(s, sizeof *s) ? (DWORD)s->lpGbl : 0);
     }
-    if (!s || IsBadReadPtr(s, sizeof *s) || IsBadReadPtr(s->lpGbl, sizeof *s->lpGbl) || !s->lpGbl->fpVidMem) return NULL;
+    /* a local of the runtime may be gone (context.c); our copy lives as
+     * long as its handle, so only the runtime's are probed (two
+     * IsBadReadPtr calls per stream per draw until 2026-11-09) */
+    if (PERF_OLD(PERF_OFF_LOOKUP)) ours = FALSE;
+    if (!s || (!ours && (IsBadReadPtr(s, sizeof *s) || IsBadReadPtr(s->lpGbl, sizeof *s->lpGbl))) || !s->lpGbl->fpVidMem)
+        return NULL;
     *size = s->lpGbl->dwLinearSize;
     return (const BYTE *)s->lpGbl->fpVidMem;
 }

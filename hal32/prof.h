@@ -89,7 +89,7 @@ enum {
     PK_PSCONST,     /* pixel constant uploads */
     PK_STREAMS,     /* vertex stream binds */
     PK_LOOKUP,      /* surface handle table lookups */
-    PK_LOOKSTEP,    /* entries those lookups scanned */
+    PK_LOOKSTEP,    /* entries those lookups compared (hash chain; PerfOff bit 0: the linear scan) */
     PK_VXD,         /* VxD calls */
     PK_RESOLVE,     /* shadow -> linear copies */
     PK_SHUP,        /* linear -> shadow copies */

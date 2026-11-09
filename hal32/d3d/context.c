@@ -11,6 +11,7 @@
  * (one per process and DirectDraw object), so the table is keyed by both.
  */
 #include "d3d/d3d.h"
+#include "d3d/hidx.h"
 #include "shader.h"
 
 #define MAX_CTX 32
@@ -19,7 +20,9 @@ static DWORD next_id = 1;
 
 /* 3DMark2000's texture tests hold more than 4096 surface handles at once
  * (mip levels count; 2026-11-06: the old 4096 filled up with the leaks
- * fixed). Lookups scan linearly, but texture.c caches them per stage
+ * fixed). Lookups go through a hash index (hidx.h; PerfOff bit 0: the
+ * linear scan of before, 473k entries scanned per frame in 3DMark2001's
+ * Car Chase, 2026-11-09 profile); texture.c also caches them per stage
  * until the table changes (d3d_handle_gen). */
 #define MAX_HANDLES 16384
 /* D7: the DX8 runtime describes its system-memory surfaces (vertex and
@@ -52,6 +55,12 @@ static struct {
     DWORD root;                         /* the top surface's handle that brought it in (forget) */
 } handles[MAX_HANDLES];
 static DWORD n_table_full;
+/* (ddlcl, handle) -> entry: an entry is linked while its handle is not 0
+ * (remember links it, clear_entry unlinks it); kept in step whatever
+ * PerfOff says, so the bit may change between contexts */
+static struct hidx hix;
+static DWORD n_hidx_bad;
+SASSERT(MAX_HANDLES == HIDX_SLOTS, hidx_slots);
 
 DWORD d3d_log_budget = 700;
 
@@ -249,6 +258,8 @@ static void clear_entry(DWORD i)
         }
         if (c->pid == GetCurrentProcessId()) HeapFree(GetProcessHeap(), 0, c);
     }
+    if (handles[i].handle && !hidx_remove(&hix, i, (DWORD)handles[i].ddlcl, handles[i].handle) && n_hidx_bad++ < 8)
+        hal_log("handle %lu (entry %lu): not in the hash index", handles[i].handle, i);
     ZeroMemory(&handles[i], sizeof handles[i]);
 }
 
@@ -258,11 +269,20 @@ static void clear_entry(DWORD i)
  * CreateSurfaceEx). */
 static DWORD entry(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 {
-    DWORD i;
-    for (i = 0; i < MAX_HANDLES; i++)
-        if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) break;
+    DWORD i, steps = 0;
+    if (PERF_OLD(PERF_OFF_LOOKUP)) {
+        for (i = 0; i < MAX_HANDLES; i++)
+            if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) break;
+        steps = i < MAX_HANDLES ? i + 1 : MAX_HANDLES;
+    } else {
+        for (i = hidx_first(&hix, (DWORD)ddlcl, handle); i != HIDX_END; i = hidx_next(&hix, i)) {
+            steps++;
+            if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) break;
+        }
+        if (i == HIDX_END) i = MAX_HANDLES;
+    }
     PROF_COUNT(PK_LOOKUP, 1);
-    PROF_COUNT(PK_LOOKSTEP, i < MAX_HANDLES ? i + 1 : MAX_HANDLES);
+    PROF_COUNT(PK_LOOKSTEP, steps);
     return i;
 }
 
@@ -273,24 +293,40 @@ static DWORD entry(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
  * through the attach lists. Only flip chain members are looked into, and
  * only from the registered member on: reading a local that is gone
  * faulted inside the runtime's locks and stopped d3dtest (2026-11-03). */
-static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);
+static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle, BOOL *ours);
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 {
     LPDDRAWI_DDRAWSURFACE_LCL s;
+    BOOL ours;
     PROF_PUSH(PC_LOOKUP);
-    s = d3d_surface_(ddlcl, handle);
+    s = d3d_surface_(ddlcl, handle, &ours);
     PROF_POP(PC_LOOKUP);
     return s;
 }
 
-static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
+/* the same; *ours: the local is this process's copy (SURFCOPY), which
+ * lives as long as its entry, so the caller need not probe it */
+LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_ours(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle, BOOL *ours)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL s;
+    PROF_PUSH(PC_LOOKUP);
+    s = d3d_surface_(ddlcl, handle, ours);
+    PROF_POP(PC_LOOKUP);
+    return s;
+}
+
+static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle, BOOL *ours)
 {
     LPDDRAWI_DDRAWSURFACE_LCL seen[16], s;
     LPATTACHLIST a;
     DWORD i, n = 0, next = 0;
+    *ours = FALSE;
     if ((i = entry(ddlcl, handle)) == MAX_HANDLES) return NULL;
     s = handles[i].lcl;
+    if (s && handles[i].copy && s == &handles[i].copy->lcl && handles[i].copy->pid == GetCurrentProcessId())
+        *ours = TRUE;
     if (!handles[i].flip || !s || !s->lpSurfMore || s->lpSurfMore->dwSurfaceHandle == handle) return s;
+    *ours = FALSE;
     seen[n++] = s;
     while (next < n) {
         for (a = seen[next++]->lpAttachList; a; a = a->lpLink) {
@@ -427,6 +463,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
     }
     handles[freei].ddlcl = ddlcl;
     handles[freei].handle = h;
+    hidx_insert(&hix, freei, (DWORD)ddlcl, h);  /* the entry was free or cleared (unlinked) above */
     handles[freei].orig = s;
     handles[freei].copy = c;
     handles[freei].lcl = c ? &c->lcl : s;

@@ -61,10 +61,12 @@ SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/g
 CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/tests/test_*.c))
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
+# the HAL's portable pieces (hal32/d3d/*.h without Windows types), on Linux
+HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
 .PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -124,12 +126,16 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
+$(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Ihal32 $< -o $@
+
 $(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $(SIMGPU_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Itools/simgpu $< $(SIMGPU_LIB) -o $@
 
 test: all gen-stale
-	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
+	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
 	@echo "== golden MMIO traces (core/tests/traces)"; $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces $(BUILD)/traces
 	@$(PYTHON) -I tools/gen/mmt2trace.py selftest
 	@$(PYTHON) -I tools/gen/nvapeek2dump.py selftest

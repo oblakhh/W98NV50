@@ -119,6 +119,9 @@ typedef struct {
 D3DCTX *ctx_of(ULONG_PTR id);
 extern DWORD d3d_handle_gen;            /* changes whenever a surface handle comes or goes (never 0) */
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);
+/* the same; *ours: it is this process's copy of the local, valid for as
+ * long as the handle (no IsBadReadPtr needed) */
+LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_ours(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle, BOOL *ours);
 void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s);   /* DestroySurface: its handles go */
 DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d);
 DWORD WINAPI ContextDestroy32(LPD3DHAL_CONTEXTDESTROYDATA d);
