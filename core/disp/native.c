@@ -246,12 +246,33 @@ u32 nv50_native_port_rates(const struct nv50_port *p, nv_bool blind, u32 w, u32 
     return mask;
 }
 
+/* The rate a screen gets when nobody chose one (the secondary, the
+ * primary's "Optimal"; docs/display-policy.md, owner 2026-11-09): its
+ * preferred timing's rate, which is also the rate at the preferred size,
+ * or the highest rate inside its limits below that (an LCD on VGA wants
+ * 60 at every size; a CRT whose preferred timing is 85 gets 85); the
+ * lowest it takes when its preferred rate is under all of them; the
+ * highest without a preferred timing (no EDID, or one without DTDs). */
+static u32 optimal_hz(const struct nv50_port *p, nv_bool blind, u32 mask)
+{
+    u32 pref = 0, i, best = 0, lowest = 0;
+    if (!blind && p->caps.valid && p->caps.preferred_valid) pref = nv50_timing_hz(&p->caps.dtd[0]);
+    for (i = 0; i < NV50_REFRESH_N; i++) {
+        u32 r = NV50_REFRESH_RATE(i);
+        if (!(mask & (1u << i))) continue;
+        if (!lowest) lowest = r;                /* the list is ascending */
+        if (!pref || r <= pref) best = r;
+    }
+    return best ? best : lowest;
+}
+
 u32 nv50_native_pick_hz(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, u32 req)
 {
     u32 def, mask = nv50_native_port_rates(p, blind, w, h, &def), i, below = 0, above = 0;
     if (!mask && !def) return 0;
     if (!blind && p->screen == NV50_SCREEN_DIGITAL && p->caps.valid) return def;
     if (req == 0) return def;
+    if (req == NV50_REFRESH_OPTIMAL) return optimal_hz(p, blind, mask);
     for (i = 0; i < NV50_REFRESH_N; i++) {
         u32 r = NV50_REFRESH_RATE(i);
         if (!(mask & (1u << i))) continue;
@@ -259,7 +280,6 @@ u32 nv50_native_pick_hz(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, 
         if (r < req) below = r;                 /* the list is ascending: the last one below */
         else if (!above) above = r;
     }
-    if (req == NV50_REFRESH_OPTIMAL) return below;
     return below ? below : above;
 }
 
@@ -814,7 +834,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     scale = port_scale(p, n->blind, prim ? in->scale2 : in->scale1, m.width, m.height, &t);
     /* the secondary on head 1 (two display controllers, each with its own
      * timing): a digital screen its preferred timing (the desktop scaled
-     * in), an analog one the mode at the highest rate inside its limits */
+     * in), an analog one the mode at the rate its EDID prefers (optimal_hz) */
     os_memset(cfg, 0, sizeof cfg);
     sp = &n->port[prim ^ 1u];
     if (!in->secondary) sec_why = NV50_SEC_OFF;

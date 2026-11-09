@@ -369,7 +369,9 @@ struct nv50_mode {
 #define NV50_REFRESH_N       9u
 #define NV50_REFRESH_RATE(i) ((i) == 0 ? 56u : (i) == 1 ? 60u : (i) == 2 ? 65u : (i) == 3 ? 70u : (i) == 4 ? 72u : \
                               (i) == 5 ? 75u : (i) == 6 ? 85u : (i) == 7 ? 100u : (i) == 8 ? 120u : 0u)
-#define NV50_REFRESH_OPTIMAL 0xffffffffu /* mode_set_in.refresh: the highest rate the primary takes */
+#define NV50_REFRESH_OPTIMAL 0xffffffffu /* mode_set_in.refresh: the rate the primary's EDID prefers (its
+                                          * preferred timing's, or the highest it takes below that; the
+                                          * highest it takes without one); the secondary always gets it */
 
 #define NV50_MODE_LIST_MAX   64
 
@@ -404,15 +406,15 @@ struct nv50_mode_list_out {
  * screen at its EDID preferred timing with the desktop scaled in by the
  * port's scaling, an analog one at the desktop mode's own timing at
  * `refresh` (or the nearest rate below it that fits; 0 = 60 Hz when it
- * fits, NV50_REFRESH_OPTIMAL = the highest). NV50_ERR_RANGE when the
+ * fits, NV50_REFRESH_OPTIMAL = the EDID's rate, as above). NV50_ERR_RANGE when the
  * primary cannot take the mode at all (nothing touched; MODE_LIST's
  * NV50_MODEF_FITS said so). With `secondary` on and a second screen, head
  * 1 shows the same framebuffer on it with its own timing (a digital
- * screen its preferred, scaled; an analog one the mode at the highest
- * rate that fits) unless nothing fits (sec_why says). */
+ * screen its preferred, scaled; an analog one the mode at the EDID's
+ * rate as for NV50_REFRESH_OPTIMAL) unless nothing fits (sec_why says). */
 struct nv50_mode_set_in {
     u32 id;
-    u32 refresh;            /* API 9: Hz the user chose, 0 the default, NV50_REFRESH_OPTIMAL the highest */
+    u32 refresh;            /* API 9: Hz the user chose, 0 the default, NV50_REFRESH_OPTIMAL the EDID's */
     u32 flags;              /* 0 (reserved) */
     u32 primary;            /* API 9: the primary port with two screens: 1 or 2 (0 = 1) */
     u32 secondary;          /* API 9: NV50_SECONDARY_ON shows the desktop on the second screen too */

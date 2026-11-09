@@ -32,6 +32,13 @@ the tab's "Automatic / Digital / Analog / Both" and the `output` setting.
   timing**; the desktop is placed into it by the GPU scaler (below).
 - **Analog screens** get the desktop mode's own timing at the refresh
   the user picked in Windows (within range).
+- **The refresh nobody picked** (the secondary screen; "Optimal" in
+  Windows for the primary; owner 2026-11-09): the refresh of the screen's
+  EDID preferred timing when that size is used, else the highest rate
+  inside its range at or below the preferred timing's rate, clamped to
+  the range. An analog LCD wants 60 (the EV2436W on VGA, preferred
+  1920x1200 at 60, got 75 at 1024x768 as the secondary before this); a
+  CRT whose preferred timing is 85 gets 85.
 - **Unidentifiable screen** (no EDID): the user may go up to 1024x768 at
   60 Hz, never more; the first and the fallback mode is 640x480 at 60 Hz.
 - **Fallback**: whenever the primary screen cannot take the stored
@@ -118,3 +125,15 @@ VM. Where the code had to decide something the text above leaves open:
 4. **The tab**: "Identify ports" points each head at its own picture of
    its port's number (white on dark grey) for 3 s; a flip or a mode set
    ends it early.
+5. **The refresh nobody picked** (2026-11-09; core/disp/native.c
+   `optimal_hz`, tested in core/tests/test_native.c `test_optimal` with
+   both screens' EDIDs from ref/dumps and a synthetic CRT): the highest
+   rate of the refresh list (56-120 Hz) the screen takes for the size
+   that is at or below its preferred timing's rate, which at the
+   preferred size is that rate itself (DMT timings at the list's rates;
+   a preferred rate off the list, e.g. 59.94, rounds first); the lowest
+   it takes when its preferred rate is under all of them; the highest
+   when it has no preferred timing (no EDID: the 60 Hz cap). Used for
+   the secondary always and for the primary's "Optimal"
+   (NV50_REFRESH_OPTIMAL); the default (refresh 0) stays 60 Hz when it
+   fits. Not yet run in the VM.

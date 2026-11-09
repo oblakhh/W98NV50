@@ -423,13 +423,15 @@ static void test_native_rom(void)
     nv50_core_get_info(&core, &info);
     CHECK_EQ(info.disp_primary, 2); CHECK_EQ(info.disp_refresh, 75); CHECK_EQ(info.disp_outp, 2);
     CHECK_EQ(info.disp_out_width, 1024); CHECK_EQ(info.disp_out_height, 768);
-    /* the highest rate it takes (Display Properties' "optimal") and the default */
-    fake_set_reg(0x610ad4, 78750 | (2u << 22));
-    in.refresh = NV50_REFRESH_OPTIMAL;
-    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
-    CHECK_EQ(out.refresh, 75);
+    /* Display Properties' "optimal": the rate the EDID prefers, 60 (its
+     * preferred timing is 1920x1200 at 60; 75 fits too but an LCD on VGA
+     * wants 60, owner 2026-11-09); and the default */
     fake_set_reg(0x610ad4, 65000 | (2u << 22));
     fake_set_reg(0x610afc, 806u << 16 | 1344);
+    in.refresh = NV50_REFRESH_OPTIMAL;
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.refresh, 60);
+    CHECK_EQ(n->head[0].t.clock, 65000);
     in.refresh = 0;
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
     CHECK_EQ(out.refresh, 60);
@@ -438,12 +440,14 @@ static void test_native_rom(void)
 
     /* ---- clone on two heads (the display policy's secondary): the
      * capture card on head 0 (1080p, aspect), the EIZO on head 1 at
-     * 1024x768's highest rate inside its limits (DMT 75 Hz), DAC2 owned by
-     * head 1; both heads' methods in one UPDATE, the same surface ---- */
+     * 1024x768 at the rate its EDID prefers (DMT 60 Hz: its preferred
+     * timing is 1920x1200 at 60; the owner's report of 2026-11-09 was 75),
+     * DAC2 owned by head 1; both heads' methods in one UPDATE, the same
+     * surface ---- */
     fake_armed_1080p();
     fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 */
-    fake_set_reg(0x611014, 78750 | (2u << 22));          /* head 1's armed clock and raster (+0x540) */
-    fake_set_reg(0x61103c, 800u << 16 | 1312);
+    fake_set_reg(0x611014, 65000 | (2u << 22));          /* head 1's armed clock and raster (+0x540) */
+    fake_set_reg(0x61103c, 806u << 16 | 1344);
     in.primary = 1;
     in.secondary = 1;
     in.refresh = 0;
@@ -451,18 +455,18 @@ static void test_native_rom(void)
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
     CHECK_EQ(out.primary, 1); CHECK_EQ(out.refresh, 60);
     CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
-    CHECK_EQ(out.sec_width, 1024); CHECK_EQ(out.sec_height, 768); CHECK_EQ(out.sec_refresh, 75);
+    CHECK_EQ(out.sec_width, 1024); CHECK_EQ(out.sec_height, 768); CHECK_EQ(out.sec_refresh, 60);
     CHECK(n->head[1].on); CHECK_EQ(n->head[1].port, 1); CHECK_EQ(n->head[1].outps, 1u << 2);
     CHECK_EQ(n->head[1].view.ow, 1024);                  /* analog: 1:1 */
     for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0500, 2)) break;
     CHECK(i < d->core.cur);
     CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000002);  /* DAC2: OWNER HEAD1, RGB_CRT */
-    CHECK_EQ(bar1_32(push + (i + 2) * 4), 0x00000000);  /* DMT 1024x768@75: ++ */
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 0x00000003);  /* DMT 1024x768@60: -- */
     for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0600, 1)) break;
     CHECK_EQ(bar1_32(push + (i + 1) * 4), 0x00000101);  /* SOR0: head 0 */
     for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0c10, 7)) break;
     CHECK(i < d->core.cur);
-    CHECK_EQ(bar1_32(push + (i + 2) * 4), 800u << 16 | 1312);     /* head 1's RASTER_SIZE */
+    CHECK_EQ(bar1_32(push + (i + 2) * 4), 806u << 16 | 1344);     /* head 1's RASTER_SIZE */
     for (i = p; i < d->core.cur; i++) if (bar1_32(push + i * 4) == nv50_evo_hdr(0x0c60, 1)) break;
     CHECK(i < d->core.cur);
     CHECK_EQ(bar1_32(push + (i + 1) * 4), NV50_NATIVE_FB_OFFSET >> 8);   /* the same framebuffer */
@@ -477,7 +481,7 @@ static void test_native_rom(void)
         CHECK_EQ(nv50_disp_ports(&core, &po), NV50_OK);
         CHECK_EQ(po.primary, 1); CHECK_EQ(po.secondary, 2); CHECK_EQ(po.sec_why, NV50_SEC_UP);
         CHECK_EQ(po.port[0].head, 0); CHECK_EQ(po.port[1].head, 1);
-        CHECK_EQ(po.port[1].width, 1024); CHECK_EQ(po.port[1].refresh, 75);
+        CHECK_EQ(po.port[1].width, 1024); CHECK_EQ(po.port[1].refresh, 60);
     }
     /* the flip goes to both heads in one UPDATE; the status follows head 0 */
     p = d->core.cur;
@@ -958,6 +962,135 @@ static void test_blind(void)
     free(list);
 }
 
+/* A CRT's EDID 1.3 (synthetic): analog input, no GTF, preferred timing
+ * DMT 1024x768 at 85 Hz (94.5 MHz, 1376 x 808), range limits 50-120 Hz,
+ * 30-96 kHz, 160 MHz, a name descriptor; the checksum made. */
+static void crt_edid(u8 *e, u32 pref_clock_10khz)
+{
+    static const u8 head[8] = { 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00 };
+    static const u8 range[18] = { 0, 0, 0, 0xfd, 0, 50, 120, 30, 96, 16, 0x00, 0x0a, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20 };
+    static const u8 name[18] = { 0, 0, 0, 0xfc, 0, 'C', 'R', 'T', ' ', 'T', 'E', 'S', 'T', 0x0a, 0x20, 0x20, 0x20, 0x20 };
+    u8 *d = e + 54, sum = 0;
+    u32 i;
+    memset(e, 0, 128);
+    memcpy(e, head, 8);
+    e[8] = 0x0e; e[9] = 0x14;                            /* a manufacturer id */
+    e[18] = 1; e[19] = 3;                                /* EDID 1.3 */
+    e[20] = 0x68;                                        /* analog, 0.7 V */
+    e[21] = 40; e[22] = 30;
+    e[24] = 0xea & ~1u;                                  /* no default GTF */
+    e[35] = 0x21; e[36] = 0x08;                          /* established: 640x480@60, 800x600@60, 1024x768@60 */
+    for (i = 38; i < 54; i++) e[i] = 1;                  /* no standard timings */
+    d[0] = (u8)pref_clock_10khz; d[1] = (u8)(pref_clock_10khz >> 8);
+    d[2] = 1024 & 0xff; d[3] = 352 & 0xff; d[4] = (u8)((1024 >> 8) << 4 | (352 >> 8));
+    d[5] = 768 & 0xff; d[6] = 40; d[7] = (u8)((768 >> 8) << 4);
+    d[8] = 48; d[9] = 96; d[10] = (u8)(1 << 4 | 3); d[11] = 0;
+    d[17] = 0x1e;                                        /* separate syncs, both positive (DMT 1024x768@85) */
+    memcpy(e + 72, range, 18);
+    memcpy(e + 90, name, 18);
+    e[108 + 3] = 0x10;                                   /* a dummy descriptor */
+    for (i = 0; i < 127; i++) sum = (u8)(sum + e[i]);
+    e[127] = (u8)(0x100 - sum);
+}
+
+/* The refresh a screen gets when nobody chose one (the secondary; the
+ * primary's "Optimal"): its preferred timing's rate, or the highest it
+ * takes below that, clamped to what it takes (owner, 2026-11-09). The
+ * EIZO EV2436W, an LCD on VGA preferring 1920x1200 at 60, got 75 at
+ * 1024x768 as the secondary; a CRT preferring 85 gets 85. */
+static void test_optimal(void)
+{
+    static struct nv50_port ports[2];
+    static u8 crt[128];
+    u32 def, mask, i, lowest;
+    FILE *f;
+
+    /* the fixtures are the committed dumps, byte for byte (when ref/dumps is there) */
+    {
+        static u8 buf[256];
+        static const struct { const char *path; const u8 *fix; u32 len; } bins[2] = {
+            { "ref/dumps/2026-11-08-ev2436w-edid.bin", edid_ev2436w, 128 },
+            { "ref/dumps/2026-11-08-ms2130-edid.bin", edid_ms2130, 256 },
+        };
+        for (i = 0; i < 2; i++) {
+            size_t n;
+            f = fopen(bins[i].path, "rb");
+            if (!f) continue;
+            n = fread(buf, 1, sizeof buf, f);
+            fclose(f);
+            CHECK(n >= bins[i].len && !memcmp(buf, bins[i].fix, bins[i].len));
+        }
+    }
+
+    memset(ports, 0, sizeof ports);
+    ports[0].id = 1; ports[1].id = 2;
+    /* the EV2436W: 60 at every size it takes (75 fits at 1024x768 and below) */
+    ports[1].screen = NV50_SCREEN_ANALOG;
+    CHECK_EQ(nv50_edid_caps_parse(edid_ev2436w, 128, &ports[1].caps), 0);
+    CHECK(ports[1].caps.preferred_valid);
+    CHECK_EQ(nv50_timing_hz(&ports[1].caps.dtd[0]), 60);
+    CHECK_EQ(ports[1].caps.dtd[0].hdisplay, 1920); CHECK_EQ(ports[1].caps.dtd[0].vdisplay, 1200);
+    mask = nv50_native_port_rates(&ports[1], NV_FALSE, 1024, 768, &def);
+    CHECK(mask & (1u << 5));                             /* 75 is inside its range... */
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, NV50_REFRESH_OPTIMAL), 60);   /* ...60 is chosen */
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 640, 480, NV50_REFRESH_OPTIMAL), 60);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 800, 600, NV50_REFRESH_OPTIMAL), 60);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1280, 1024, NV50_REFRESH_OPTIMAL), 60);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1920, 1200, NV50_REFRESH_OPTIMAL), 60);   /* the preferred size */
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, 75), 75);   /* a rate asked still counts */
+    /* the capture card (digital): its preferred timing whatever is asked */
+    ports[0].screen = NV50_SCREEN_DIGITAL;
+    CHECK_EQ(nv50_edid_caps_parse(edid_ms2130, 256, &ports[0].caps), 0);
+    CHECK_EQ(nv50_native_pick_hz(&ports[0], NV_FALSE, 1024, 768, NV50_REFRESH_OPTIMAL), 60);
+
+    /* a CRT preferring 1024x768 at 85 */
+    crt_edid(crt, 9450);
+    CHECK_EQ(nv50_edid_block_ok(crt, NV_TRUE), 0);
+    CHECK_EQ(nv50_edid_caps_parse(crt, 128, &ports[1].caps), 0);
+    CHECK(!ports[1].caps.digital); CHECK(ports[1].caps.range); CHECK(!ports[1].caps.gtf);
+    CHECK_EQ(ports[1].caps.vmin, 50); CHECK_EQ(ports[1].caps.vmax, 120);
+    CHECK_EQ(ports[1].caps.hmin, 30); CHECK_EQ(ports[1].caps.hmax, 96);
+    CHECK(ports[1].caps.preferred_valid);
+    CHECK_EQ(nv50_timing_hz(&ports[1].caps.dtd[0]), 85);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, NV50_REFRESH_OPTIMAL), 85);   /* the preferred size */
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 640, 480, NV50_REFRESH_OPTIMAL), 85);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 800, 600, NV50_REFRESH_OPTIMAL), 85);
+    mask = nv50_native_port_rates(&ports[1], NV_FALSE, 640, 480, &def);
+    CHECK_EQ(mask, (1u << 1) | (1u << 4) | (1u << 5) | (1u << 6));   /* DMT 640x480: 60, 72, 75, 85 */
+    /* 1280x1024: 85 is DMT 91.1 kHz, 157.5 MHz (inside); 1600x1200: 85 is
+     * 106.3 kHz, 75 is 202.5 MHz over the 160, 60 is 162 MHz too: nothing */
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1280, 1024, NV50_REFRESH_OPTIMAL), 85);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1600, 1200, NV50_REFRESH_OPTIMAL), 0);
+    /* the range clamps: an EDID whose range stops at 75 gets 75, the
+     * highest it takes below its preferred rate */
+    ports[1].caps.vmax = 75;
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 800, 600, NV50_REFRESH_OPTIMAL), 75);
+    ports[1].caps.vmax = 120;
+    /* a preferred rate under everything it takes: the lowest it takes */
+    crt_edid(crt, 4725);                                 /* 47.25 MHz over 1376 x 808: 42 Hz */
+    CHECK_EQ(nv50_edid_caps_parse(crt, 128, &ports[1].caps), 0);
+    CHECK_EQ(nv50_timing_hz(&ports[1].caps.dtd[0]), 42);
+    mask = nv50_native_port_rates(&ports[1], NV_FALSE, 800, 600, &def);
+    for (i = 0, lowest = 0; i < NV50_REFRESH_N && !lowest; i++) if (mask & (1u << i)) lowest = NV50_REFRESH_RATE(i);
+    CHECK_EQ(lowest, 56);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 800, 600, NV50_REFRESH_OPTIMAL), 56);
+    /* a CRT preferring 60 (66.71 MHz over 1376 x 808) gets 60 at every
+     * size, though 72, 75 and 85 fit; without a preferred timing the
+     * highest it takes */
+    crt_edid(crt, 6671);
+    CHECK_EQ(nv50_edid_caps_parse(crt, 128, &ports[1].caps), 0);
+    CHECK_EQ(nv50_timing_hz(&ports[1].caps.dtd[0]), 60);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 800, 600, NV50_REFRESH_OPTIMAL), 60);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, NV50_REFRESH_OPTIMAL), 60);
+    ports[1].caps.preferred_valid = NV_FALSE;
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 800, 600, NV50_REFRESH_OPTIMAL), 85);
+    /* no EDID: the cap (60) */
+    nv50_edid_caps_none(&ports[1].caps);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, NV50_REFRESH_OPTIMAL), 60);
+    /* blind: the cap whatever the EDID prefers */
+    CHECK_EQ(nv50_native_pick_hz(&ports[0], NV_TRUE, 800, 600, NV50_REFRESH_OPTIMAL), 60);
+}
+
 /* the policy's pure decisions for one port */
 static void test_policy(void)
 {
@@ -1001,7 +1134,7 @@ static void test_policy(void)
     CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, 75), 75);
     CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, 72), 70);   /* 72 is not DMT at 1024x768: below it */
     CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, 50), 60);   /* nothing below: the lowest above */
-    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, NV50_REFRESH_OPTIMAL), 75);
+    CHECK_EQ(nv50_native_pick_hz(&ports[1], NV_FALSE, 1024, 768, NV50_REFRESH_OPTIMAL), 60);
     CHECK_EQ(nv50_native_port_timing(&ports[1], NV_FALSE, 1024, 768, 85, &t, &why), -1);
     CHECK_EQ(why, NV50_EDID_WHY_VFREQ);
     CHECK_EQ(nv50_native_port_timing(&ports[1], NV_FALSE, 1920, 1080, 70, &t, &why), -1);
@@ -1030,6 +1163,7 @@ int main(void)
     test_abi();
     test_table();
     test_policy();
+    test_optimal();
     test_no_native();
     {
         const char *path = getenv("NV50_TEST_ROM");

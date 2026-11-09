@@ -680,10 +680,13 @@ int  nv50_native_port_timing(const struct nv50_port *p, nv_bool blind, u32 w, u3
  * when it fits, else the highest that does; a digital screen's mask is its
  * preferred timing's rate (when it is one of the list; *def that rate). */
 u32  nv50_native_port_rates(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, u32 *def);
-/* The rate MODE_SET uses for a request: 0 the default, NV50_REFRESH_OPTIMAL
- * the highest that fits, else the request when it fits, else the highest
- * fitting rate below it, else the lowest above it; 0 when nothing fits. A
- * digital screen: its preferred timing's rate. */
+/* The rate MODE_SET uses for a request: 0 the default; NV50_REFRESH_OPTIMAL
+ * (the primary's "Optimal", and always for the secondary) the highest
+ * fitting rate at or below the EDID preferred timing's rate (that rate at
+ * the preferred size), the lowest fitting one when all are above it, the
+ * highest without a preferred timing; else the request when it fits, else
+ * the highest fitting rate below it, else the lowest above it; 0 when
+ * nothing fits. A digital screen: its preferred timing's rate. */
 u32  nv50_native_pick_hz(const struct nv50_port *p, nv_bool blind, u32 w, u32 h, u32 req);
 /* The primary port's index (0, 1): the only screen, or with two the
  * preferred port (1, 2; anything else 1); with none port 1 (blind). */
