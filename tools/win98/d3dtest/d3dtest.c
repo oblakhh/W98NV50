@@ -24,7 +24,9 @@
  * linear mip filter, two stages, texture alpha with blending, and a
  * texture written between two draws of one scene. Each device gets its
  * own textures (video memory for the HAL, system memory for the RGB
- * device) with the same texels.
+ * device) with the same texels. Anisotropic filtering (T9) at 1x..16x on
+ * the HAL alone, measured as the contrast of stripes on a steep floor
+ * (`d3dtest aniso` runs only that).
  *
  * D4 (transform and lighting): scenes of untransformed vertices on the
  * T&L HAL device against the RGB device, whose transform and lighting is
@@ -1757,6 +1759,137 @@ static DWORD want_dxt_alpha(DWORD x, DWORD y)
     return a << 16 | a << 8 | a;
 }
 
+
+/* ------------------------------------------------------------- anisotropic filtering (T9)
+ * The DX7 path of d3d8test's aniso_tests (that file has the geometry and
+ * the reasoning): a 128x128 floor seen at a steep angle (rhw 1 at the
+ * bottom, 0.25 at the top; u 0..1 across, v 0..8 up: a footprint ratio of
+ * 2 at the bottom to 32 at the top), a texture of vertical stripes two
+ * texels wide whose level 2 and up are grey; the stripes' contrast in
+ * four bands of rows at 1x..16x on the HAL device (the software devices
+ * do not filter anisotropically, so nothing to compare with); MAXANISOTROPY
+ * 1 must be trilinear. D3DTFN_ANISOTROPIC and D3DTFG_ANISOTROPIC are the
+ * DX7 numbers the HAL reads directly. */
+#define AN_W 128
+#define AN_H 128
+static DWORD an_img[7][AN_H][AN_W];
+static DWORD an_mag, an_min, an_level;
+static const struct { int y0, y1, n; const char *what; } an_bands[4] = {
+    { 81, 125, 2, "ratio 2.1-3.8" }, { 46, 76, 4, "ratio 4.2-7.3" }, { 20, 41, 8, "ratio 8.4-14.6" },
+    { 1, 15, 16, "ratio 18-30" },
+};
+
+static DWORD tx_stripes(DWORD l, DWORD x, DWORD y)
+{
+    (void)y;
+    if (l == 0) return (x >> 1) & 1 ? 0xFF000000 : 0xFFFFFFFF;
+    if (l == 1) return x & 1 ? 0xFF000000 : 0xFFFFFFFF;
+    return 0xFF808080;
+}
+
+static void scene_aniso(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(128, 128, TF_A8R8G8B8, 8, tx_stripes);
+    TTLV v[4];
+    DWORD i;
+    if (!t) return;
+    tex_base(d, t);
+    tex_state(d, 0, an_mag, an_min, D3DTFP_LINEAR);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_MAXANISOTROPY, an_level);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+    for (i = 0; i < 4; i++) {
+        v[i].x = (i & 1) ? (float)AN_W : 0.0f;
+        v[i].y = (i & 2) ? (float)AN_H : 0.0f;
+        v[i].z = 0.5f;
+        v[i].rhw = (i & 2) ? 1.0f : 0.25f;
+        v[i].c = 0xFFFFFFFF;
+        v[i].s = 0;
+        v[i].u0 = v[i].u1 = (i & 1) ? 1.0f : 0.0f;
+        v[i].v0 = v[i].v1 = (i & 2) ? 0.0f : 8.0f;
+    }
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TTLV_FVF, v, 4, 0);
+}
+
+static BOOL aniso_draw(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD mag, DWORD min, DWORD level, int k)
+{
+    LPDIRECTDRAWSURFACE7 a;
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    an_mag = mag;
+    an_min = min;
+    an_level = level;
+    if (!render(dd, d3d, g_hal, DDSCAPS_VIDEOMEMORY, NULL, AN_W, AN_H, scene_aniso, &a)) return FALSE;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(a, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        IDirectDrawSurface7_Release(a);
+        return FALSE;
+    }
+    for (y = 0; y < AN_H; y++)
+        for (x = 0; x < AN_W; x++) an_img[k][y][x] = pixel(&sd, 32, x, y) & 0xFFFFFF;
+    IDirectDrawSurface7_Unlock(a, NULL);
+    IDirectDrawSurface7_Release(a);
+    return TRUE;
+}
+
+static int aniso_contrast(int k, int b)
+{
+    int x, y;
+    long sum = 0;
+    for (y = an_bands[b].y0; y < an_bands[b].y1; y++) {
+        long mean = 0, dev = 0;
+        for (x = 8; x < AN_W - 8; x++) mean += (long)((an_img[k][y][x] >> 8) & 0xFF);
+        mean /= AN_W - 16;
+        for (x = 8; x < AN_W - 8; x++) {
+            long d = (long)((an_img[k][y][x] >> 8) & 0xFF) - mean;
+            dev += d < 0 ? -d : d;
+        }
+        sum += dev / (AN_W - 16);
+    }
+    return (int)(sum / (an_bands[b].y1 - an_bands[b].y0));
+}
+
+static int aniso_differ(int a, int b)
+{
+    int x, y, n = 0;
+    for (y = 0; y < AN_H; y++)
+        for (x = 0; x < AN_W; x++)
+            if (an_img[a][y][x] != an_img[b][y][x]) n++;
+    return n;
+}
+
+static void d3_aniso(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const DWORD lv[5] = { 1, 2, 4, 8, 16 };
+    int c[5][4], k, b, n, mono;
+    BOOL ok = TRUE;
+    for (k = 0; k < 5 && ok; k++) ok = aniso_draw(dd, d3d, D3DTFG_LINEAR, D3DTFN_ANISOTROPIC, lv[k], k);
+    ok = ok && aniso_draw(dd, d3d, D3DTFG_LINEAR, D3DTFN_LINEAR, 1, 5);
+    ok = ok && aniso_draw(dd, d3d, D3DTFG_ANISOTROPIC, D3DTFN_ANISOTROPIC, 1, 6);
+    check(ok, "%s anisotropic filtering: the floor drawn at 1x, 2x, 4x, 8x, 16x", phase);
+    if (!ok) return;
+    n = aniso_differ(0, 5);
+    check(n == 0, "%s aniso: MINFILTER ANISOTROPIC at MAXANISOTROPY 1 is trilinear: %d pixels differ", phase, n);
+    n = aniso_differ(6, 5);
+    check(n == 0, "%s aniso: MIN and MAG ANISOTROPIC at MAXANISOTROPY 1 is trilinear: %d pixels differ", phase, n);
+    for (k = 0; k < 5; k++)
+        for (b = 0; b < 4; b++) c[k][b] = aniso_contrast(k, b);
+    for (b = 0; b < 4; b++) {
+        say("info: %s aniso: rows %d-%d (%s): contrast 1x %d, 2x %d, 4x %d, 8x %d, 16x %d (of 127)", phase,
+            an_bands[b].y0, an_bands[b].y1 - 1, an_bands[b].what, c[0][b], c[1][b], c[2][b], c[3][b], c[4][b]);
+        check(c[b + 1][b] >= c[0][b] + 24, "%s aniso: %dx keeps the stripes where the footprint is %s: contrast %d, 1x "
+              "%d (want at least 24 more)", phase, an_bands[b].n, an_bands[b].what, c[b + 1][b], c[0][b]);
+        for (k = 1, mono = 1; k < 5; k++)
+            if (c[k][b] + 6 < c[k - 1][b]) mono = 0;
+        check(mono, "%s aniso: %s: no level loses detail against the one below it (%d %d %d %d %d)", phase,
+              an_bands[b].what, c[0][b], c[1][b], c[2][b], c[3][b], c[4][b]);
+    }
+    check(c[4][3] >= 40, "%s aniso: 16x at %s keeps contrast %d (want at least 40)", phase, an_bands[3].what, c[4][3]);
+    check(c[0][3] <= 8, "%s aniso: 1x at %s has lost the stripes: contrast %d (at most 8)", phase, an_bands[3].what,
+          c[0][3]);
+}
+
 static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 {
     static char names[5][40];
@@ -1800,6 +1933,7 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     expect_scene(dd, d3d, scene_dxt_alpha, "DXT2 alpha", want_dxt_alpha, 1);
     scene_fourcc = MAKEFOURCC('D', 'X', 'T', '4');
     expect_scene(dd, d3d, scene_dxt_alpha, "DXT4 alpha", want_dxt_alpha, 2);
+    d3_aniso(dd, d3d);
     phase = "D2";
 }
 
@@ -2226,6 +2360,12 @@ void __stdcall start(void)
     }
     if (lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "fs16") == 0) {
         probe_fs16(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 5 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "aniso") == 0) {
+        phase = "D3";
+        d3_aniso(dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
     }

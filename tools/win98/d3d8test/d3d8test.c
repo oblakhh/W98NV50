@@ -23,6 +23,10 @@
  * SKIP, a second texture-coordinate set and normals on their own stream.
  * State blocks (recorded, applied, captured, D3DSBT_ALL).
  *
+ * T9 (aniso_tests): anisotropic filtering at 1x..16x on a floor seen at a
+ * steep angle, measured as the stripes' contrast in bands of rows, and
+ * the level the driver's settings force (`d3d8test aniso` runs only it).
+ *
  * Phase 6 (shader_tests): vertex shaders 1.1 (m4x4, a0.x, declaration
  * types and D3DVSD_CONST, oD0 saturation, oT0 into fixed-function
  * texturing, handle reuse, oFog), pixel shaders 1.1-1.4 (modulate, the
@@ -2542,6 +2546,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) { return Def
 
 typedef IDirect3D8 *(WINAPI *CREATE8)(UINT);
 
+static void aniso_tests(void);
+static BOOL g_only_aniso;               /* "d3d8test aniso": the device, then aniso_tests() only */
+
 static void tests(void)
 {
     WNDCLASSA wc;
@@ -2602,6 +2609,10 @@ static void tests(void)
     base_state();
     clear(0x00336699);
     compare("Clear", 0);
+    if (g_only_aniso) {
+        aniso_tests();
+        goto out;
+    }
     run(s_three_up, "DrawPrimitiveUP: list, strip, fan (SETSTREAMSOURCEUM)", 0);
     run(s_three_vb, "DrawPrimitive from a vertex buffer at StartVertex 3, 11, 20", 0);
     check(g_ok, "vertex buffer created");
@@ -2687,6 +2698,7 @@ static void tests(void)
         IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
         IDirect3DTexture8_Release(g_tex);
     }
+    aniso_tests();
     shader_tests();
 out:
     if (g_z) IDirect3DSurface8_Release(g_z);
@@ -2935,9 +2947,188 @@ out:
     }
 }
 
+
+/* ------------------------------------------------------------ anisotropic filtering (T9)
+ * docs/drivertab-plan.md T9 (CLAUDE.md rule 1: these scenes back
+ * MaxAnisotropy 16, D3DPRASTERCAPS_ANISOTROPY and the ANISOTROPIC filter
+ * caps). A floor seen at a steep angle: the whole 128x128 target, rhw 1
+ * at the bottom edge and 0.25 at the top, u 0..1 across every row (one
+ * level-0 texel a pixel, the same in every row), v 0..8 from the bottom
+ * to the top (perspective: 2 texels a row at the bottom, 32 at the top).
+ * The footprint is axis-aligned and its ratio dv/dy : du/dx = 32 / (4 -
+ * 3s)^2 grows from 2 at the bottom (s = 0) to 32 at the top (s = 1). The
+ * texture (128x128, the full chain, box-filtered by hand) has vertical
+ * stripes two texels wide: level 0 white-white-black-black, level 1
+ * white-black, level 2 and up grey. Trilinear at 1x picks the LOD of the
+ * long axis, log2(ratio), so the stripes fade out from ratio 4 on; N x
+ * anisotropic filtering samples along the long axis and picks log2(ratio
+ * / N), so in the band of rows where the ratio is N..2N the stripes keep
+ * their contrast at N x and lose it at 1x. Measured: the mean absolute
+ * deviation of green across each row (x 8..119), averaged over the band. */
+#define ANISO_IMGS 10
+static DWORD aimg[ANISO_IMGS][H][W];
+static const struct { int y0, y1, n; const char *what; } abands[4] = {
+    { 81, 125, 2, "ratio 2.1-3.8" }, { 46, 76, 4, "ratio 4.2-7.3" }, { 20, 41, 8, "ratio 8.4-14.6" },
+    { 1, 15, 16, "ratio 18-30" },
+};
+
+static DWORD tx_stripes(UINT l, UINT x, UINT y)
+{
+    (void)y;
+    if (l == 0) return (x >> 1) & 1 ? 0xFF000000 : 0xFFFFFFFF;
+    if (l == 1) return x & 1 ? 0xFF000000 : 0xFFFFFFFF;
+    return 0xFF808080;                  /* half white, half black */
+}
+
+/* the floor with min/mag/mip filters and MAXANISOTROPY into aimg[k] */
+static BOOL aniso_draw(IDirect3DTexture8 *t, DWORD mag, DWORD min, DWORD mip, DWORD level, int k)
+{
+    D3DLOCKED_RECT lr;
+    TTLV v[4];
+    int x, y;
+    IDirect3DDevice8_SetTexture(g_dev, 0, (IDirect3DBaseTexture8 *)t);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAGFILTER, mag);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MINFILTER, min);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MIPFILTER, mip);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAXANISOTROPY, level);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+    clear(0x00202020);
+    if (!begin()) return FALSE;
+    v[0] = ttv(0, 0, 0, 8); v[1] = ttv((float)W, 0, 1, 8);
+    v[2] = ttv(0, (float)H, 0, 0); v[3] = ttv((float)W, (float)H, 1, 0);
+    v[0].rhw = v[1].rhw = 0.25f;
+    IDirect3DDevice8_SetVertexShader(g_dev, TTLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TTLV));
+    end();
+    if (FAILED(IDirect3DSurface8_LockRect(g_rt, &lr, NULL, D3DLOCK_READONLY))) return FALSE;
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            const BYTE *p = (const BYTE *)lr.pBits + y * lr.Pitch + x * (g_bpp / 8);
+            aimg[k][y][x] = widen(g_bpp == 16 ? *(const WORD *)p : *(const DWORD *)p);
+        }
+    IDirect3DSurface8_UnlockRect(g_rt);
+    return TRUE;
+}
+
+static int aniso_contrast(int k, int b)
+{
+    int x, y;
+    long sum = 0;
+    for (y = abands[b].y0; y < abands[b].y1; y++) {
+        long mean = 0, dev = 0;
+        for (x = 8; x < W - 8; x++) mean += (long)((aimg[k][y][x] >> 8) & 0xFF);
+        mean /= W - 16;
+        for (x = 8; x < W - 8; x++) {
+            long d = (long)((aimg[k][y][x] >> 8) & 0xFF) - mean;
+            dev += d < 0 ? -d : d;
+        }
+        sum += dev / (W - 16);
+    }
+    return (int)(sum / (abands[b].y1 - abands[b].y0));
+}
+
+/* pixels of aimg[a] and aimg[b] more than tol apart */
+static int aniso_differ(int a, int b, int tol)
+{
+    int x, y, n = 0;
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            if (chan_diff(aimg[a][y][x], aimg[b][y][x]) > tol) n++;
+    return n;
+}
+
+static void aniso_tests(void)
+{
+    static const DWORD lv[5] = { 1, 2, 4, 8, 16 };
+    IDirect3DTexture8 *t;
+    struct nv50_settings saved, s, got;
+    int c[5][4], k, b, n, mono;
+    BOOL ok = TRUE;
+
+    base_state();
+    t = make_tex(128, 128, 8, tx_stripes);
+    check(t != NULL, "aniso: 128x128 texture with 8 levels");
+    if (!t) return;
+    for (k = 0; k < 5 && ok; k++)       /* N x: MIN ANISOTROPIC, MAG LINEAR, MIP LINEAR */
+        ok = aniso_draw(t, D3DTEXF_LINEAR, D3DTEXF_ANISOTROPIC, D3DTEXF_LINEAR, lv[k], k);
+    ok = ok && aniso_draw(t, D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_LINEAR, 1, 5);           /* trilinear */
+    ok = ok && aniso_draw(t, D3DTEXF_ANISOTROPIC, D3DTEXF_ANISOTROPIC, D3DTEXF_LINEAR, 1, 6); /* both, 1x */
+    check(ok, "aniso: the floor drawn and read back at 1x, 2x, 4x, 8x, 16x");
+    if (!ok) goto out;
+
+    /* MAXANISOTROPY 1 is plain trilinear, whatever the filter says */
+    n = aniso_differ(0, 5, 0);
+    check(n == 0, "aniso: MINFILTER ANISOTROPIC at MAXANISOTROPY 1 is trilinear: %d pixels differ", n);
+    n = aniso_differ(6, 5, 0);
+    check(n == 0, "aniso: MIN and MAG ANISOTROPIC at MAXANISOTROPY 1 is trilinear: %d pixels differ", n);
+
+    for (k = 0; k < 5; k++)
+        for (b = 0; b < 4; b++) c[k][b] = aniso_contrast(k, b);
+    for (b = 0; b < 4; b++)
+        say("info: aniso: rows %d-%d (%s): contrast 1x %d, 2x %d, 4x %d, 8x %d, 16x %d (of 127)", abands[b].y0,
+            abands[b].y1 - 1, abands[b].what, c[0][b], c[1][b], c[2][b], c[3][b], c[4][b]);
+    /* in each band its level keeps the stripes, and no level does worse than the one below */
+    for (b = 0; b < 4; b++) {
+        int nk = b + 1;                 /* abands[b].n = lv[nk] */
+        check(c[nk][b] >= c[0][b] + 24, "aniso: %dx keeps the stripes where the footprint is %s: contrast %d, 1x %d "
+              "(want at least 24 more)", abands[b].n, abands[b].what, c[nk][b], c[0][b]);
+        for (k = 1, mono = 1; k < 5; k++)
+            if (c[k][b] + 6 < c[k - 1][b]) mono = 0;
+        check(mono, "aniso: %s: no level loses detail against the one below it (%d %d %d %d %d)", abands[b].what,
+              c[0][b], c[1][b], c[2][b], c[3][b], c[4][b]);
+    }
+    check(c[4][3] >= 40, "aniso: 16x at %s keeps contrast %d (want at least 40)", abands[3].what, c[4][3]);
+    check(c[0][3] <= 8, "aniso: 1x at %s has lost the stripes: contrast %d (at most 8; the scene works as meant)",
+          abands[3].what, c[0][3]);
+
+    /* forced by the driver's settings (nvset aniso, the tab): linear
+     * minification becomes 16x, point minification stays; the HAL reads
+     * the settings at most every 250 ms */
+    if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) {
+        say("SKIP aniso: forced level: nv50core.vxd's settings not reachable");
+        goto out;
+    }
+    ok = aniso_draw(t, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_LINEAR, 1, 7);
+    s = saved;
+    s.aniso = 16;
+    if (!vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) || got.aniso != 16) {
+        check(FALSE, "aniso: SETTINGS_SET aniso 16");
+        goto out;
+    }
+    Sleep(400);
+    ok = ok && aniso_draw(t, D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTEXF_LINEAR, 1, 8);
+    ok = ok && aniso_draw(t, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_LINEAR, 1, 9);
+    if (!vxd_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got))
+        check(FALSE, "aniso: settings put back (SETTINGS_SET)");
+    else
+        say("aniso: settings put back: anisotropy %lu", (DWORD)got.aniso);
+    check(ok, "aniso: the forced scenes drawn");
+    if (!ok) goto out;
+    n = aniso_differ(8, 4, 0);
+    check(n == 0, "aniso: forced 16x on a trilinear texture is the application's 16x: %d pixels differ (contrast %d, "
+          "16x %d)", n, aniso_contrast(8, 3), c[4][3]);
+    n = aniso_differ(9, 7, 0);
+    check(n == 0, "aniso: forced 16x leaves point minification alone: %d pixels differ", n);
+out:
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAXANISOTROPY, 1);
+    IDirect3DTexture8_Release(t);
+    base_state();
+}
+
 void WINAPI start(void)
 {
     const char *cl = GetCommandLineA();
+    if (lstrlenA(cl) >= 5 && lstrcmpiA(cl + lstrlenA(cl) - 5, "aniso") == 0) {
+        say("start: aniso (T9: anisotropic filtering)");
+        g_only_aniso = TRUE;
+        tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
     if (lstrlenA(cl) >= 7 && lstrcmpiA(cl + lstrlenA(cl) - 7, "present") == 0) {
         say("start: present (T3: Present's rate per interval and vsync setting)");
         present_tests();
