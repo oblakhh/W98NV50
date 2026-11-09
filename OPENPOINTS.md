@@ -210,7 +210,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
-- **3DMark2001 Advanced Pixel Shader blocks: fixed and confirmed 2026-11-08** (texture register blocks aligned to 4; STATUS.md). Remaining: the 1-pixel dark-blue horizon lines (present in both flip buffers), to look at separately.
+- **3DMark2001 Advanced Pixel Shader blocks: fixed and confirmed 2026-11-08** (texture register blocks aligned to 4; STATUS.md). Remaining: the 1-pixel dark-blue horizon lines (present in both flip buffers): deterministic in scene time, inside the water draw's coverage, no draw covers them; the static analysis found nothing in indices, the vertex program or clipping (STATUS.md 2026-11-09 "APS water: the 1-pixel gaps"). **To run in the VM**: the capture, PsDebug 0x120000 and `build/gapcheck` (hal32/README.md "PsDebug 0x100000").
 - **(was)** **3DMark2001 Advanced Pixel Shader: flashing blocks on the water**
   (owner, 2026-11-08; the lake with the boat and the fish, ps 1.4). After
   the constant-buffer and texture-cache fixes (both kept, neither changed

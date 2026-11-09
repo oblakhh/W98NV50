@@ -63,10 +63,12 @@ SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard s
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
 # the HAL's portable pieces (hal32/d3d/*.h without Windows types), on Linux
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
+# the offline analysis of a PsDebug 0x100000 capture (hal32/d3d/capture.c)
+GAPCHECK     := $(BUILD)/gapcheck
 
 .PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GAPCHECK)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -122,6 +124,13 @@ $(BUILD)/shader/tests/%: shader/tests/%.c $(SHADER_LIB) $(SHADER_TEST_SUPPORT) t
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Itools/gen $< $(SHADER_TEST_SUPPORT) $(SHADER_LIB) -lm -o $@
 
+# gapcheck: the vs 1.1 reference evaluation, the compiler and its NV50
+# simulator, the HAL's index packing (hal32/d3d/idx.h, SSE2) and the
+# capture's line formats (hal32/d3d/capfmt.h)
+$(GAPCHECK): tools/gapcheck/gapcheck.c hal32/d3d/capfmt.h hal32/d3d/idx.h $(SHADER_LIB) $(SHADER_TEST_SUPPORT) tools/gen/d3dasm.h $(wildcard shader/backend/nv50/sim/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Itools/gen -Ihal32 $< $(SHADER_TEST_SUPPORT) $(SHADER_LIB) -lm -o $@
+
 $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
@@ -136,6 +145,7 @@ $(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $
 
 test: all gen-stale
 	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
+	@echo "== $(GAPCHECK) --selftest"; $(GAPCHECK) --selftest
 	@echo "== golden MMIO traces (core/tests/traces)"; $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces $(BUILD)/traces
 	@$(PYTHON) -I tools/gen/mmt2trace.py selftest
 	@$(PYTHON) -I tools/gen/nvapeek2dump.py selftest

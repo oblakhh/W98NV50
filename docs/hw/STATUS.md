@@ -1332,6 +1332,67 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **APS water: the 1-pixel gaps near the horizon, analysis
+  and a capture** (on Linux, from the code, the frame dumps of the day's
+  PsDebug runs and the draw trace `~/nvlegacy-traces/2026-11-09-aps-drawtrace.log`;
+  nothing new run on the card). Not decided yet; the capture below is
+  the next step.
+  - The gaps are a deterministic function of the scene time: in the runs
+    h0, h1000, h2000 the same runs at the same pixels in the same samples
+    (26-35 of 60; e.g. s029a 307:465+28 307:587+10 310:346+3 311:406+15
+    315:45+5 334:994+3 in all three), the runs h800 and h80000 the same
+    features a few pixels on (their samples fell a little later), both
+    buffers of a pair alike. Rows 306-311, 315-316 and 334, 8 to 36 rows
+    under the water's far edge (row 298), moving sideways with the camera.
+    So no race and no timing: geometry or rasterisation of this draw.
+  - The water's vs 1.1 (298 tokens, 210 NV50 instructions): 2D value
+    noise from a table in c32..c95 (`mov a0.x` of `frac(x * c8.x) *
+    c8.y`, the weights from `expp`'s y, smoothstep `(c9.w - c9.z t) t t`),
+    oPos = m4x4 c0 of v0 with y + noise * c10.w. Our compile floors a0
+    (`cvt rmi s32`, `shl $a1 4`, as Wine and native D3D do for vs 1.x),
+    expp.y is `x - floor(x)` exactly, dp4 is mul + 3 mad. tools/gapcheck
+    on a synthetic grid with this shader and made-up constants: on-screen
+    positions within 0.001 px of an evaluation of the tokens in IEEE
+    single (7 of 2441 vertices on another 1/256-px point), 0.003 px of one
+    in double: nothing in the compile moves a vertex by a pixel.
+  - Indices (dp2.c draw8, draw.c draw_elements): the range scan, the
+    copy of [lo, hi] and index - lo in VB_ELEMENT_U16 pairs (an odd first
+    one through U32, packets of 2047 words, pb_space never splits one) are
+    Mesa's nv50_draw_elements_inline_u16; one index stream between
+    VERTEX_BEGIN_GL and VERTEX_END_GL, no split of the draw, nothing at
+    65535, a draw over 4 MB of vertices refused (the water: 121 KB, VB 59
+    of 4339 vertices, IB 60 of 25662 indices if those are its buffers).
+  - Rasteriser state against Mesa's nv50: VIEW_VOLUME_CLIP_CTRL is
+    0x1080, the value of Mesa's branch without NV50_SCISSORS_CLIPPING,
+    which Mesa defines (it writes 0, and 0x1018-like values for no depth
+    clip); rnndb (gf100_3d.xml): 0x0000 culls whole triangles only,
+    0x1000 with 0x80 clips properly. The PsDebug 0x800 run (0x1018) kept
+    the gaps, so geometric clipping is not it. Pixel centres (translate
+    + 0.5, PIXEL_CENTER_INTEGER 0), SCREEN_Y_CONTROL, front face, polygon
+    mode, multisample, zcull off: as they should be; Wine's d3d8 does the
+    same half pixel (plus a measured fill-convention offset, which only
+    moves ties).
+  - Ranked: (1) the geometry as drawn is not watertight near the water's
+    far edge (T-junctions, seams, open edges of the lake mesh, or rows of
+    sub-pixel slivers) and our vertex positions differ from what the
+    owner's NVIDIA/ATI runs drew there; (2) the card loses pixels of
+    geometry without gaps, with some state of ours (then the model below
+    covers the card's gaps); (3) indices or vertices delivered wrong
+    (statically clean, rechecked by the tool on the real data); (4) the
+    vertex program (statically clean, rechecked). Pixel-stage causes are
+    out: no texkill, the c0 output (PsDebug 8) and depth ALWAYS keep the
+    gaps, and the magenta clear (0x20000) shows that no draw covers them.
+  - **The capture** (hal32/README.md "PsDebug 0x100000"): every input of
+    the water draw once, then per frame what changes, and at each Flip
+    the runs of the clear colour the picture kept; tools/gapcheck runs
+    the vertices through the tokens (single, double) and through our
+    program in the simulator, checks the pushed index words, the mesh's
+    open edges and T-junctions, and a coverage model (D3D viewport and
+    top-left rule at 1/256 px) against the card's runs. **To run in the
+    VM**: PsDebug `dword:00120000`, 3DMark2001 SE's Advanced Pixel Shader
+    test alone, keep the debugcon log; `build/gapcheck LOG`. The card's
+    runs that the model leaves uncovered too: geometry; those the model
+    covers: the hardware or its state.
 - 2026-11-09, **DDHELP crash in nv50hal.dll fixed** (a latent bug, not
   from the CPU-time changes): after 3DMark2000 exited, DDHELP faulted in
   `clear_entry` (d3d/context.c) at `mov esi,[ebx+1f0h]`, reading
