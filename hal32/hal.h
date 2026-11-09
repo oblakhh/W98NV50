@@ -127,9 +127,6 @@ void  d3dhw_forget(SURFREC *r);
 void  d3dhw_fini(void);                 /* the last process detaches: free the 3D buffers */
 /* d3d/texture.c: the GPU wrote a surface; the next texture bind flushes the texture cache */
 void  d3dtex_gpu_written(void);
-/* d3d/capture.c (PsDebug 0x100000): a picture resolved for Flip; the
- * pixels no draw covered into the log */
-void  d3dcap_flip(SURFREC *targ);
 
 /* flip.c: flips and vertical blank; vsync and the frame limit (T3) */
 void  flip_wait_for(DWORD cpu);         /* memory leaving the screen: wait until it has (not with vsync off) */

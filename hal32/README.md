@@ -302,7 +302,6 @@ Made for 3DMark2001 SE's Advanced Pixel Shader water (docs/hw/STATUS.md
 | 6 | 0x40 | every implicit-LOD fetch as `texlod` with LOD 0 (no derivatives, no LOD) |
 | 8 | 0x100 | the samplers of the draw: point filtering, no anisotropy, mip filter none, LOD clamped to 0 |
 | 9 | 0x200 | the samplers of the draw: CLAMP_TO_EDGE on u, v and w |
-| 20 | 0x100000 | the gap capture (below): the inputs of every draw with a ps 1.4 bound, and at each Flip the pixels no draw covered, into the log; changes nothing that is drawn |
 
 Output modes (alpha 1) keep the shader's own result in the program,
 multiplied by 0 and added (MUL_ZERO_WINS makes that exactly +0), so the
@@ -326,116 +325,6 @@ Setting it in the guest: a file `psdebug.reg` with
     "PsDebug"=dword:00000010
 
 and `regedit /s psdebug.reg` (dword:00000000 to switch it off).
-
-### PsDebug 0x100000: the gap capture
-
-For the 1-pixel gaps near the horizon of 3DMark2001's Advanced Pixel
-Shader water (docs/hw/STATUS.md 2026-11-09): whether the geometry as
-drawn has them, or the card loses pixels of geometry that has none, is
-decided offline from what the draw got (d3d/capture.c, line formats in
-d3d/capfmt.h). For every DX8 draw with an application ps 1.4 bound (the
-water: one per frame), from the first one after `CapSkip` of them on (a
-registry DWORD next to PsDebug, default 0), a record:
-
-- `cap clear REC ...`: the clears of its render target since the record
-  before (flags, colour, depth, Z format), one line;
-- the first time its indices and vertices are seen (FNV-1a sums, at most
-  8 distinct sets): a full record, `cap begin` .. `cap end`: the draw
-  token and its parameters (op, primitive, count, index range, the
-  record's words), render target and viewport, the render states that
-  shape coverage, the vertex declaration and layout, vertex and pixel
-  shader tokens, c0..c95, and the sums (`cap sum`);
-- otherwise a frame record, `cap frame REC ... sum IB VB` .. `cap fend`,
-  with the draw line and what differs from what the log has (constants,
-  viewport, render states);
-- the draws after it on its render target until the Flip (`cap later`
-  .. `cap lend`, since the first capture showed the water mesh itself
-  open: what covers its cracks on other cards must be drawn later), each
-  naming its data block by the sums of its indices and vertices (`blk
-  IB.VB`), vertex shader tokens once per serial (`cap vsh*`), WORLD /
-  VIEW / PROJECTION for fixed function (`cap ffm`), its line and what
-  changed;
-- for those of them with the alpha test on (3DMark2001 APS: the
-  vegetation in front of the water's far edge), what decides their
-  alpha: the pixel shader's tokens once per serial (`cap psh*`), its
-  constants where they changed (`cap pc`), and per stage it samples the
-  texture (`cap ltex`: handle, our TIC slot, format, size, the levels we
-  took against DirectDraw's chain, system memory or not; `cap
-  ltexstop`: the first level we did not take and why), the TIC and TSC
-  words the draw gets (`cap ltic`) and the stage states as the runtime
-  sent them (`cap lts`); each such texture's whole chain goes with the
-  data (`cap texl` / `cap texx`, at most 1 MB a texture);
-- at the Flip after it: the picture's runs of the render target's last
-  colour clear, `cap hr REC Y:X+LEN ...` and `cap holes REC ... runs N px
-  N, N px scaled` (the frame is waited for and read through BAR1, about
-  0.5 s a frame in the VM; 3DMark2001 runs on the clock, so it shows
-  fewer frames, not other ones). With the experiment's magenta clear
-  (PsDebug 0x20000) the colour is unambiguous, and magenta times a grey
-  counts too ("scaled"): the test fades in and out with a full-screen
-  quad blended DESTCOLOR, ZERO, which made the gaps of those frames
-  invisible to an exact match; without 0x20000 the application's own
-  clear colour is looked for, exactly.
-
-The indices and vertices themselves (every index and every vertex byte
-the draw reads, raw hex; the water about 350 KB, the later draws' blocks
-about 200 KB) are copied when first seen, at most 3 MB, and logged when
-the context goes (`cap flush`, `cap data REC` .. `cap dend`, `cap
-blk*`): logging them as seen held that frame for 7 to 11 s (the log takes
-about 55 KB/s), the test's clock ran on, and the second capture of
-2026-11-09 started after the frames with the gaps. Registry `CapDataMs`
-(DWORD) logs them that many milliseconds after the first record instead
-(1: at once, as seen). Only the process that drew can read its copies
-(this DLL's data is shared); if the context is never destroyed in it,
-the log says `cap data lost`, and the records can still be analysed with
-the data of another run (`--data`).
-
-The capture starts afresh with every Direct3D context (one 3DMark2001
-test is one context). To run it: PsDebug `dword:00120000` (capture +
-magenta clear), CapSkip and CapDataMs absent, start 3DMark2001 SE, run
-the Advanced Pixel Shader test (the Pixel Shader test before it adds
-nothing to the log), let the test end so the context goes, keep the
-debugcon log; then on Linux
-
-    build/gapcheck ~/win98/debugcon.log            # the full record and every picture with gaps
-    build/gapcheck LOG --all                       # every record, with what the later draws do
-    build/gapcheck LOG --rec N --ppm /tmp/rN.ppm   # one record, with a coverage picture
-    build/gapcheck LOG --data OTHER.log ...        # data missing in LOG taken from OTHER.log by its sums
-
-A companion run without the tool: PsDebug `dword:00220000` draws the ps
-1.4 draws without culling (an experiment bit, d3d/draw.c) with the
-magenta clear; if the magenta runs go away, the gaps are where only
-back-facing triangles lie (`gapcheck --cull none` models the same).
-Three more experiment bits act on the draws after a ps 1.4 draw on its
-render target (until a draw elsewhere): 0x400000 depth test ALWAYS,
-0x800000 no alpha test, 0x1000000 their samplers on level 0 only (mip
-filter none, LOD bias 0, the filters as set). With the capture on (e.g. `dword:00520000`) the
-card's runs then say whether any later draw reaches the cracks on the
-card at all, and whether the alpha test is what keeps one out; gapcheck
-models the application's own state either way.
-
-`tools/gapcheck/gapcheck.c` says what it reports: the vertex shader
-evaluated from the tokens (IEEE single and double) against the program
-nv50hal compiles run in the NV50 simulator, the pushed index words
-decoded again, the mesh's open edges and T-junctions, and a coverage
-model with D3D's viewport and top-left rules at 1/256 pixel: the card's
-gaps that the model covers point at the hardware or its state, gaps the
-model has too at the geometry (and (a) against (b) tells whether our
-compile makes them). Then the picture after the water: the clear, the
-water and every later draw through its own transform, culling, depth
-range and depth test, at the card's gap pixels and at the water-only
-model's own cracks; a blended draw (or one with colour writes off)
-passes there but does not count as covering, since the clear colour
-shows through it. At the card's gap pixels it evaluates the alpha each
-alpha-tested later draw tests there: the texture coordinates from the
-draw's vertex shader in the simulator, interpolated with perspective,
-their screen derivatives for the level of detail, the texels decoded as
-the D3D documentation has them (DXT1-5 with DXT1's transparent black,
-the 16- and 32-bit formats), bilinear or point on the levels the filters
-pick, the pixel shader (ps 1.0-1.3 and 1.4's texld) on the samples, then
-ALPHAFUNC against ALPHAREF; once with the stage states the application
-set and DirectDraw's whole chain (D3D), once with our TIC and TSC words
-(ours). Per pixel and in the summary: how many of the fragments that pass
-the depth test there D3D keeps and ours keeps.
 
 The registry is read through ADVAPI32 (RegOpenKeyExA / RegQueryValueExA /
 RegCloseKey), which on Win98 SE are VxDCalls into VMM's registry

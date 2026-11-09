@@ -81,19 +81,6 @@ void d3d_read_ps_debug(void)
                 (v & SH_DEBUG_TEX_WAIT) ? ", wait after every fetch" : "", (v & SH_DEBUG_TEX_LOD0) ? ", texlod 0" : "",
                 (v & D3D_PSDBG_POINT) ? ", point sampling" : "", (v & D3D_PSDBG_CLAMP) ? ", clamp" : "");
     d3d_ps_debug = v;
-    /* the gap capture (capture.c) starts afresh with every context: one
-     * 3DMark2001 test is one context, its log one capture session */
-    if (v & D3D_PSDBG_CAPTURE) {
-        d3d_cap_skip = hal_reg_dword("CapSkip");
-        /* the indices and vertices are kept and logged when the context
-         * goes, after the test (logging them as seen held the frame for
-         * seconds, 3DMark2001's clock ran on, and the frames with the gaps
-         * went by); CapDataMs: that long after the first record instead,
-         * 1: at once */
-        d3d_cap_data_ms = hal_reg_dword("CapDataMs");
-        d3dcap_reset();
-        hal_log("cap: capture on, CapSkip %lu, CapDataMs %lu", d3d_cap_skip, d3d_cap_data_ms);
-    }
 }
 
 D3DCTX *ctx_of(ULONG_PTR id)
@@ -209,7 +196,6 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
             if (c->tokens[i]) hal_log("  token %lu: %lu", i, c->tokens[i]);
     }
     prof_context(c->id, FALSE);         /* the profile's summary of the context */
-    d3dcap_flush();                     /* PsDebug 0x100000: the data kept for the log (capture.c) */
     d3d_decl_forget(c->id);
     ZeroMemory(c, sizeof *c);
     d->ddrval = DD_OK;
@@ -236,7 +222,6 @@ static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d)
             n++;
         }
     hal_log("ContextDestroyAll: pid %lx, %lu contexts", d->dwPID, n);
-    d3dcap_flush();                     /* only the process that kept the data can log it (capture.c) */
     d->ddrval = DD_OK;
     return DDHAL_DRIVER_HANDLED;
 }

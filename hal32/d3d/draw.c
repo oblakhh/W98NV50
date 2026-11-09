@@ -874,9 +874,6 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
         m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK7 | 0x1000);
         st.d2_init = TRUE;
     }
-    if (d3d_ps_debug & 0x800)           /* EXPERIMENT (PsDebug 0x800): Mesa's no-depth-clip state, depth clamped */
-        m1(NV50_3D_VIEW_VOLUME_CLIP_CTRL, NV50_3D_VIEW_VOLUME_CLIP_CTRL_DEPTH_CLAMP_NEAR |
-           NV50_3D_VIEW_VOLUME_CLIP_CTRL_DEPTH_CLAMP_FAR | NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK12_UNK1);
     /* window = ndc * scale + translate: D3D's screen coordinates plus half
      * a pixel (D3D's pixel centres are integers, the hardware's at .5) */
     pb_begin(p, S3D, NV50_3D_VIEWPORT_SCALE_X(0), 3);
@@ -885,7 +882,7 @@ static void emit_viewport(D3DCTX *c, const SURFREC *rt)
     pb_push(p, fui(zs));
     pb_begin(p, S3D, NV50_3D_VIEWPORT_TRANSLATE_X(0), 3);
     pb_push(p, fui((float)x + (float)w * 0.5f + 0.5f));
-    pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f + ((d3d_ps_debug & 0x40000) ? 0.25f : 0.0f)));  /* EXPERIMENT 0x40000 */
+    pb_push(p, fui((float)y + (float)h * 0.5f + 0.5f));
     pb_push(p, fui(zt));
     pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
     pb_push(p, fui(rhw ? 0.0f : c->zmin));
@@ -1077,7 +1074,7 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
     } else {
         /* user clip planes with a vertex shader: CLIPDIST k = dp4(oPos,
          * plane k), the planes in clip space as set (vs_constants) */
-        k.o.vs_clip_mask = (d3d_ps_debug & 0x2000) ? 0 : c->rs[D3DRS_CLIPPLANEENABLE] & 0xffu;  /* EXPERIMENT 0x2000 */
+        k.o.vs_clip_mask = c->rs[D3DRS_CLIPPLANEENABLE] & 0xffu;
     }
     p = get_prog(stage, 1, &k, sizeof k, tok, ntok);
     if (!p) *d3dsh_bad(*idx) = 1;       /* logged once by get_prog; its draws are skipped */
@@ -1120,7 +1117,6 @@ static BOOL prepare(D3DCTX *c, BOOL points)
     DWORD epoch, tries;
     SURFREC *rt = d3dhw_bind(c);
     DWORD i;
-    BOOL later = FALSE;                 /* a draw after a ps 1.4 draw on its target (the experiments below) */
     if (!rt) return FALSE;
     if (st.owner != c || d3dhw_fb_changed) {
         c->dirty |= D3DDIRTY_ALL;
@@ -1200,57 +1196,12 @@ again:
         st.vp = vp;
         st.fp = fp;
     }
-    if (d3d_ps_debug & 0x1C00000) {     /* EXPERIMENTS (PsDebug 0x400000 / 0x800000 / 0x1000000) on the draws
-                                         * after a ps 1.4 draw on its target, until a draw elsewhere: the
-                                         * objects in front of the APS water's far edge */
-        static const SURFREC *water_rt;
-        if (fp->ps14) water_rt = rt;
-        else if (rt != water_rt) water_rt = NULL;
-        else later = water_rt != NULL;
-    }
     for (i = 0; i < FF_MAX_STAGES; i++)
-        if (fp->info.sampler_mask & (1u << i))   /* PsDebug 0x1000000: those draws sample level 0 only */
-            d3dtex_bind(c, i, (fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0) |
-                                  (later && (d3d_ps_debug & 0x1000000) ? D3D_PSDBG_LOD0 : 0));
+        if (fp->info.sampler_mask & (1u << i))
+            d3dtex_bind(c, i, fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0);
     PROF_PUSH(PC_RS);
     if (c->dirty & D3DDIRTY_RS) { emit_rs(c); PROF_COUNT(PK_RS, 1); }
     if (c->dirty & D3DDIRTY_VIEWPORT) { emit_viewport(c, rt); c->dirty |= D3DDIRTY_VSCONST; PROF_COUNT(PK_VP, 1); }
-    if (d3d_ps_debug & 0x8000) {        /* EXPERIMENT (PsDebug 0x8000): a trace of 400 draws in the water scene */
-        static DWORD n_tr;
-        static BOOL seen14;
-        if (fp->ps14) seen14 = TRUE;    /* count from the first water draw on */
-        if (seen14) n_tr++;
-        if (n_tr >= 3000 && n_tr < 3400)
-            hal_log("trace %lu: ctx %lu rt %lu %lux%lu z %lu/%lu func %lu | vs %lu ps %lu%s | vp %lu,%lu %lux%lu z %d..%d/1000 | clip %lx alpha t%lu b%lu %lu/%lu fog %lu cull %lu",
-                    n_tr, c->id, c->rt_handle, rt->width, rt->height, c->rs[D3DRS_ZENABLE], c->rs[D3DRS_ZWRITEENABLE],
-                    c->rs[D3DRS_ZFUNC], c->vs_serial, c->ps_serial, fp->ps14 ? " (1.4)" : "", c->vx, c->vy, c->vw, c->vh,
-                    (int)(c->zmin * 1000.0f), (int)(c->zmax * 1000.0f), c->rs[D3DRS_CLIPPLANEENABLE],
-                    c->rs[D3DRS_ALPHATESTENABLE], c->rs[D3DRS_ALPHABLENDENABLE], c->rs[D3DRS_SRCBLEND],
-                    c->rs[D3DRS_DESTBLEND], c->rs[D3DRS_FOGENABLE], c->rs[D3DRS_CULLMODE]);
-    }
-    if (d3d_ps_debug & 0x80000) {       /* EXPERIMENT (PsDebug 0x80000): primitive restart explicitly off */
-        pb_space(chan_pb(), 4);
-        m1(NV50_3D_PRIM_RESTART_ENABLE, 0);
-    }
-    if (d3d_ps_debug & 0x1000) {        /* EXPERIMENT (PsDebug 0x1000): no depth test for ps 1.4 draws */
-        pb_space(chan_pb(), 4);
-        m1(NV50_3D_DEPTH_TEST_FUNC, gl_cmp(fp->ps14 ? D3DCMP_ALWAYS : c->rs[D3DRS_ZFUNC]));
-    }
-    if (d3d_ps_debug & 0x200000) {      /* EXPERIMENT (PsDebug 0x200000): no culling for ps 1.4 draws (the
-                                         * APS gaps: are they where back-facing triangles lie?) */
-        DWORD cull = c->rs[D3DRS_CULLMODE];
-        pb_space(chan_pb(), 4);
-        m1(NV50_3D_CULL_FACE_ENABLE, !fp->ps14 && (cull == D3DCULL_CW || cull == D3DCULL_CCW));
-    }
-    if (d3d_ps_debug & 0xC00000) {      /* EXPERIMENT (PsDebug 0x400000 / 0x800000): those draws with depth test
-                                         * ALWAYS / without alpha test: does any of them reach the APS water's
-                                         * cracks on the card? */
-        pb_space(chan_pb(), 6);
-        if (d3d_ps_debug & 0x400000)
-            m1(NV50_3D_DEPTH_TEST_FUNC, gl_cmp(later ? D3DCMP_ALWAYS : c->rs[D3DRS_ZFUNC]));
-        if (d3d_ps_debug & 0x800000)
-            m1(NV50_3D_ALPHA_TEST_ENABLE, !later && c->rs[D3DRS_ALPHATESTENABLE] != 0);
-    }
     PROF_POP(PC_RS);
     /* the pixel stage's table-fog depth select follows the projection
      * matrix and the depth range, which only mark the vertex constants */
