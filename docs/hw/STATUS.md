@@ -1332,6 +1332,17 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **hardware point sprites in the VM**: d3d8test 0 failures
+  with the new point scenes (POINTSIZE incl. 64, per-vertex PSIZE,
+  MIN/MAX clamps, POINTSPRITEENABLE with the quadrant texture: top-left
+  red as the texture, POINTSCALEENABLE A/B/C, vs 1.1 oPts incl. the
+  clamp) and the caps `MaxPointSize 64, FVFCAPS_PSIZE yes`. 3DMark2001 SE
+  Point Sprites, vsync off: **12.0 -> 35.8 MSprites/s** (owner's Radeon
+  X800: 74.9; the rest is most likely the per-frame copies of the DX8
+  vertex buffers from system memory and the boot clocks). The full run
+  scored 20029 with the EIZO as primary at 75 Hz and the capture card as
+  a second screen on head 1 (two heads scanning out at the boot memory
+  clock; the owner's 23284 was taken in his own configuration).
 - 2026-11-09, **fan modes, refresh default, anisotropy in the VM**: boot
   `therm: ... 73 % now`, `fan mode auto`, 27 % reached at 39 C; `nvset fan
   fixed 40` -> `fan 40 % (target 40 %, fixed 40 %, reached)`; `nvset fan

@@ -2900,6 +2900,9 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
           (D3DPTFILTERCAPS_MINFANISOTROPIC | D3DPTFILTERCAPS_MAGFANISOTROPIC),
           "anisotropic filtering caps: MaxAnisotropy %lu (16), RASTERCAPS_ANISOTROPY, MIN/MAGFANISOTROPIC",
           c.MaxAnisotropy);
+    /* points: backed by point_tests() */
+    check(c.MaxPointSize == 64.0f && (c.FVFCaps & D3DFVFCAPS_PSIZE), "point caps: MaxPointSize %ld (64), "
+          "FVFCAPS_PSIZE %s", (long)c.MaxPointSize, (c.FVFCaps & D3DFVFCAPS_PSIZE) ? "yes" : "no");
     for (i = 0; i < sizeof fm / sizeof fm[0]; i++) {
         hr = IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, dm->Format, fm[i].usage, fm[i].rt,
                                           fm[i].f);

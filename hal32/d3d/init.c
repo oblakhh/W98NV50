@@ -209,7 +209,9 @@ static void caps8(D3DCAPS8 *c)
     c->MaxAnisotropy = e.dwMaxAnisotropy;
     c->MaxVertexW = e.dvMaxVertexW;
     c->StencilCaps = e.dwStencilCaps;
-    c->FVFCaps = e.dwFVFCaps;
+    /* PSIZE per vertex: d3d8test `points: PSIZE per vertex` (rule 1);
+     * without it the runtime expands such points itself */
+    c->FVFCaps = e.dwFVFCaps | D3DFVFCAPS_PSIZE;
     c->TextureOpCaps = e.dwTextureOpCaps;
     c->MaxTextureBlendStages = e.wMaxTextureBlendStages;
     c->MaxSimultaneousTextures = e.wMaxSimultaneousTextures;
@@ -217,7 +219,11 @@ static void caps8(D3DCAPS8 *c)
                               D3DVTXPCAPS_POSITIONALLIGHTS | D3DVTXPCAPS_LOCALVIEWER;
     c->MaxActiveLights = e.dwMaxActiveLights;
     c->MaxUserClipPlanes = e.wMaxUserClipPlanes;
-    c->MaxPointSize = 1.0f;             /* point size and sprites: not tested yet, the runtime emulates */
+    /* the hardware draws sizes and sprites (draw.c point_state); backed
+     * by d3d8test's `points:` scenes (CLAUDE.md rule 1). 64: Mesa nv50's
+     * max_point_size. 1.0 had the runtime expand every point to a quad
+     * (3DMark2001 Point Sprites 12.0 MSprites/s) */
+    c->MaxPointSize = D3D_MAX_POINT_SIZE;
     /* a draw copies the vertices it uses into one 4 MB ring segment
      * (dp2.c DRAW8_MAX_BYTES): 65535 primitives of a list stay below it
      * for strides up to 21 bytes, bigger ones are refused with a log line */

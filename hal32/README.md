@@ -223,7 +223,8 @@ Design decisions taken for D7 (2026-11-07):
   caps in the DX8 layout plus BLENDOP and COLORWRITEENABLE (d3d8test),
   `MaxStreams` 16 (declarations over streams, below), no shader
   versions (phase 6), `MaxPointSize` 1 (the
-  runtime emulates sizes and sprites), 32-bit indices.
+  runtime emulated sizes and sprites; 64 and `D3DFVFCAPS_PSIZE` since
+  2026-11-09, points below), 32-bit indices.
 - One vertex layout type (`D3DVLAYOUT`, d3d.h) for FVF codes and DX8
   declarations: per fixed-function input its stream, offset, components
   and the hardware's attribute format. CREATEVERTEXSHADER without code
