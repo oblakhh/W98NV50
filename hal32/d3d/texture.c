@@ -438,11 +438,18 @@ static DWORD fui(float f)
 }
 
 /* nv50_sampler_state_create from the stage's sampler states; the entry.
- * dbg: PsDebug's sampler bits for this draw (d3d.h D3D_PSDBG_*) */
+ * dbg: PsDebug's sampler bits for this draw (d3d.h D3D_PSDBG_*).
+ * The driver's settings may force anisotropic filtering (api.h
+ * settings.aniso, the tab and `nvset aniso`; drivertab-plan T9): a linear
+ * minification becomes anisotropic at at least that level (an
+ * application's higher MAXANISOTROPY stays); point minification is left
+ * alone (pixel art, fonts, lookup tables). Read through hal_settings, so a
+ * change reaches a running game within HAL_SETTINGS_MS. */
 static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
 {
     const DWORD *s = c->ts[stage];
     DWORD k[8], i, mag = s[D3DTSS_MAGFILTER], min = s[D3DTSS_MINFILTER], mip = s[D3DTSS_MIPFILTER], aniso = 1, *w;
+    DWORD force = hal_settings(FALSE)->aniso;
     DWORD au = s[D3DTSS_ADDRESSU], av = s[D3DTSS_ADDRESSV], aw = s[TS_ADDRESSW];
     float bias = dwf(s[D3DTSS_MIPMAPLODBIAS]), minlod = (float)s[D3DTSS_MAXMIPLEVEL];
     if (dbg & D3D_PSDBG_POINT) {        /* bisecting: one texel of level 0, whatever the derivatives say */
@@ -460,6 +467,7 @@ static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
            (mip == D3DTFP_POINT ? NV_TSC_1_MIP_FILTER_NEAREST
             : mip == D3DTFP_LINEAR ? NV_TSC_1_MIP_FILTER_LINEAR : NV_TSC_1_MIP_FILTER_NONE);
     if (min == D3DTFN_ANISOTROPIC || mag == D3DTFG_ANISOTROPIC) aniso = s[D3DTSS_MAXANISOTROPY];
+    if (force >= 2 && (min == D3DTFN_LINEAR || min == D3DTFN_ANISOTROPIC) && aniso < force) aniso = force;
     if (aniso >= 16) k[0] |= 7u << 20;
     else if (aniso >= 12) k[0] |= 6u << 20;
     else {

@@ -20,7 +20,17 @@ void nv50_settings_defaults(struct nv50_settings *s)
     s->flags = 0;
     s->secondary = NV50_SECONDARY_OFF;
     s->scale2 = NV50_SCALE_CENTRE;
-    for (i = 0; i < 3; i++) s->reserved[i] = 0;
+    s->aniso = NV50_ANISO_APP;
+    for (i = 0; i < 2; i++) s->reserved[i] = 0;
+}
+
+/* 0, or the power of two at or below a inside 2..NV50_ANISO_MAX */
+static u32 aniso_level(u32 a)
+{
+    u32 l = 2;
+    if (a < 2) return NV50_ANISO_APP;
+    while (l < NV50_ANISO_MAX && l * 2 <= a) l *= 2;
+    return l;
 }
 
 u32 nv50_settings_clamp(struct nv50_settings *s)
@@ -35,10 +45,11 @@ u32 nv50_settings_clamp(struct nv50_settings *s)
     if (s->fan_fixed > 100) { s->fan_fixed = 100; m |= NV50_SETTING_FAN_FIXED; }
     if (s->primary != 1 && s->primary != 2) { s->primary = 1; m |= NV50_SETTING_PRIMARY; }
     if (s->secondary > NV50_SECONDARY_ON) { s->secondary = NV50_SECONDARY_OFF; m |= NV50_SETTING_SECONDARY; }
+    if (aniso_level(s->aniso) != s->aniso) { s->aniso = aniso_level(s->aniso); m |= NV50_SETTING_ANISO; }
     for (i = 0; i < 3; i++)
         if (s->gamma[i]) { s->gamma[i] = 0; m |= NV50_SETTING_RESERVED; }
     if (s->flags) { s->flags = 0; m |= NV50_SETTING_RESERVED; }
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < 2; i++)
         if (s->reserved[i]) { s->reserved[i] = 0; m |= NV50_SETTING_RESERVED; }
     return m;
 }
@@ -60,6 +71,7 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
     if (cur->primary != old.primary) m |= NV50_SETTING_PRIMARY;
     if (cur->secondary != old.secondary) m |= NV50_SETTING_SECONDARY;
     if (cur->scale2 != old.scale2) m |= NV50_SETTING_SCALE2;
+    if (cur->aniso != old.aniso) m |= NV50_SETTING_ANISO;
     /* the reserved fields are 0 on both sides after a clamp */
     cur->gen = old.gen;
     if (m) {
@@ -71,11 +83,11 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 
 /* in the order the VxD logs them */
 static const char *const reg_names[NV50_SETTINGS_NREG] = {
-    "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2"
+    "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2", "aniso"
 };
 static const u32 reg_bits[NV50_SETTINGS_NREG] = {
     NV50_SETTING_SCALE1, NV50_SETTING_VSYNC, NV50_SETTING_FPS_DIV, NV50_SETTING_FAN_MODE, NV50_SETTING_FAN_FIXED,
-    NV50_SETTING_PRIMARY, NV50_SETTING_SECONDARY, NV50_SETTING_SCALE2
+    NV50_SETTING_PRIMARY, NV50_SETTING_SECONDARY, NV50_SETTING_SCALE2, NV50_SETTING_ANISO
 };
 
 const char *nv50_settings_reg_name(u32 i, u32 *bit)
@@ -96,6 +108,7 @@ u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i)
     case 5: return &s->primary;
     case 6: return &s->secondary;
     case 7: return &s->scale2;
+    case 8: return &s->aniso;
     default: return NULL;
     }
 }

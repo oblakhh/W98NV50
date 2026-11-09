@@ -604,7 +604,9 @@ struct nv50_cursor_move_in {
  * and scale2 (at every native mode set, and at once on its
  * NV50_ESC_SETTINGS escape, T2; API 9), the
  * fan fan_mode and fan_fixed (the VxD, at load and at every SETTINGS_SET
- * that changes them, T4). Fields marked reserved are stored
+ * that changes them, T4), nv50hal.dll aniso (at every Direct3D context,
+ * and at most every 250 ms while drawing, T9). Fields marked reserved are
+ * stored
  * as 0; a later API gives them a meaning in which 0 is the default (the
  * application's choice), so the layout need not change for them. */
 struct nv50_settings {
@@ -625,8 +627,14 @@ struct nv50_settings {
     u32 flags;              /* reserved: 0 */
     u32 secondary;          /* API 9 (was reserved[0]): NV50_SECONDARY_*; default off */
     u32 scale2;             /* API 9 (was reserved[1]): NV50_SCALE_* of port 2; default CENTRE */
-    u32 reserved[3];        /* 0; for later settings (anisotropic filtering T9, FSAA T10) */
+    u32 aniso;              /* T9 (was reserved[0], same layout): anisotropic filtering forced on
+                             * Direct3D's linear minification, 2, 4, 8 or 16 (the samples); 0 = the
+                             * application's choice, the default */
+    u32 reserved[2];        /* 0; for later settings (FSAA T10) */
 };
+
+#define NV50_ANISO_APP      0u  /* settings.aniso: what the application sets (D3DTSS_MAXANISOTROPY) */
+#define NV50_ANISO_MAX      16u /* the largest level the sampler takes (TSC 7 << 20) */
 
 #define NV50_SECONDARY_OFF  0u  /* one screen: the primary (e.g. a multi-boot machine whose other OS
                                  * drives the second) */
