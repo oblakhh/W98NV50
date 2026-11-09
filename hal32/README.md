@@ -280,6 +280,35 @@ texture coordinates, short strides (d3d8test 121 checks, 0 failures);
 the DX8.1 SDK samples (tests/sdk/README.md). Open: D3DCAPS9
 (`GETD3DCAPS9`) if a DX9 application needs it.
 
+Design decisions taken for points (phase 6, 2026-11-09; Mesa nv50's
+rasterizer state, `nv50_sprite_coords_validate`, `fp_linkage_validate`):
+
+- The size is the vertex program's point size output where there is one
+  (`SEMANTIC_PTSZ` from the linkage): the fixed-function vertex program
+  writes it for every point list (D3DRS_POINTSIZE or the vertex's PSIZE,
+  POINTSCALE_A/B/C for untransformed vertices, clamped to POINTSIZE_MIN
+  and the smaller of POINTSIZE_MAX and 64; `ffvs.c gen_point`); an
+  application's vs 1.1 has its oPts clamped the same way by a front-end
+  epilogue (`sh_parse_opts.vs_psize_clamp`, the bounds in the aux
+  c-space at `IR_AUX_PSIZE`; Wine clamps gl_PointSize alike). A vertex
+  shader without oPts draws at `POINT_SIZE`, D3DRS_POINTSIZE clamped by
+  the HAL. 64 is Mesa's `max_point_size` for nv50 (`D3D_MAX_POINT_SIZE`).
+- A point that can be other than one pixel (a size other than 1, PSIZE,
+  scaling, oPts) and every sprite is drawn with `POINT_SPRITE_ENABLE`:
+  GL's sprite rasterization, the square [x - s/2, x + s/2) under the
+  fill rule, which is D3D's; GL's plain points round their size. Plain
+  one-pixel points, and every other primitive, keep g3d_init's state.
+- D3DRS_POINTSPRITEENABLE: `POINT_COORD_REPLACE_MAP` replaces every
+  component of each texture coordinate the pixel program reads by the
+  point coordinate (s, t, 0, 1) (`sh_nv50_linkage.point_coord_map`);
+  `POINT_SPRITE_CTRL` origin UPPER_LEFT puts (0, 0) at the point's first
+  window row, D3D's top (SCREEN_Y_CONTROL 0: window y is D3D's y).
+- PsDebug bit 10 (0x400) switches `POINT_RASTER_RULES` from OGL (Mesa's)
+  to D3D for every point draw, should the squares come out a pixel off
+  on the card (rnndb: "affects at least X coord mode").
+- d3d8test `points:` scenes back `MaxPointSize` 64 and
+  `D3DFVFCAPS_PSIZE` (CLAUDE.md rule 1).
+
 ## PsDebug: bisecting a ps 1.4 shader in the VM
 
 `HKLM\Software\nvlegacy\nv50`, DWORD value `PsDebug` (absent = 0), read
@@ -302,6 +331,7 @@ Made for 3DMark2001 SE's Advanced Pixel Shader water (docs/hw/STATUS.md
 | 6 | 0x40 | every implicit-LOD fetch as `texlod` with LOD 0 (no derivatives, no LOD) |
 | 8 | 0x100 | the samplers of the draw: point filtering, no anisotropy, mip filter none, LOD clamped to 0 |
 | 9 | 0x200 | the samplers of the draw: CLAMP_TO_EDGE on u, v and w |
+| 10 | 0x400 | every point draw (any program): `POINT_RASTER_RULES` D3D instead of OGL (points, above) |
 
 Output modes (alpha 1) keep the shader's own result in the program,
 multiplied by 0 and added (MUL_ZERO_WINS makes that exactly +0), so the

@@ -76,10 +76,11 @@ void d3d_read_ps_debug(void)
 {
     DWORD v = hal_reg_dword("PsDebug");
     if (v != d3d_ps_debug)
-        hal_log("PsDebug %lx (was %lx): ps 1.4 output %lu%s%s%s%s%s", v, d3d_ps_debug, v & SH_DEBUG_OUT_MASK,
+        hal_log("PsDebug %lx (was %lx): ps 1.4 output %lu%s%s%s%s%s%s", v, d3d_ps_debug, v & SH_DEBUG_OUT_MASK,
                 (v & SH_DEBUG_TEX_UNALIGNED) ? ", texture blocks unaligned" : "",
                 (v & SH_DEBUG_TEX_WAIT) ? ", wait after every fetch" : "", (v & SH_DEBUG_TEX_LOD0) ? ", texlod 0" : "",
-                (v & D3D_PSDBG_POINT) ? ", point sampling" : "", (v & D3D_PSDBG_CLAMP) ? ", clamp" : "");
+                (v & D3D_PSDBG_POINT) ? ", point sampling" : "", (v & D3D_PSDBG_CLAMP) ? ", clamp" : "",
+                (v & D3D_PSDBG_PTRULES) ? ", D3D point raster rules" : "");
     d3d_ps_debug = v;
 }
 

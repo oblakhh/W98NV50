@@ -265,10 +265,13 @@ P7 Gate: STATUS.md entry, owner sign-off; DESIGN/OPENPOINTS/README updates.
    bound; V: Wine stateblock.c / glsl_shader.c, 2026-11-07) and the VS
    epilogue (done, P0d). Still to test: a ClipMirror-like scene with a VS
    on the card.
-8. Point sprites / point size with a user VS (oPts): MaxPointSize 1 today,
-   the runtime emulates for software VP only (I). Settle: PointSprites.exe with
-   hardware VP after P1; if needed implement VP point size (vp_psize_slot
-   exists) and hardware sprite coordinate replacement.
+8. Point sprites / point size with a user VS (oPts): MaxPointSize 1 until
+   2026-11-09, the runtime emulates for software VP only (I). Implemented
+   2026-11-09 (hal32/README.md "Design decisions taken for points"): VP
+   point size with the oPts clamp epilogue, sprite rasterization and the
+   sprite coordinate replacement; d3d8test `points:` scenes. Settle in the
+   VM: those scenes, then PointSprites.exe with hardware VP and 3DMark2001's
+   Point Sprites test.
 9. Vertex attribute formats for UBYTE4 (USCALED) and D3DCOLOR in shader
    inputs: formats exist in the decl parser; never fetched on the card for
    vertex shaders. Settle: d3d8test skinning-index scene.

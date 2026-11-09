@@ -201,8 +201,14 @@ DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d);
  * samplers of a draw with a ps 1.4 program: */
 #define D3D_PSDBG_POINT    0x100u       /* point filtering, no anisotropy, LOD 0 only */
 #define D3D_PSDBG_CLAMP    0x200u       /* CLAMP_TO_EDGE on u, v and w */
+/* and to every point draw, whatever the programs (draw.c point_state): */
+#define D3D_PSDBG_PTRULES  0x400u       /* POINT_RASTER_RULES D3D instead of OGL (Mesa's) */
 extern DWORD d3d_ps_debug;
 void d3d_read_ps_debug(void);           /* context.c */
+
+/* The largest point the hardware draws: Mesa nv50_screen.c max_point_size
+ * 64. Caps MaxPointSize (init.c); every size is clamped to it (draw.c). */
+#define D3D_MAX_POINT_SIZE 64.0f
 
 /* Log budget: debugcon output traps to the host for every byte, so the
  * D3D paths log the first calls in full and then only what is new. */

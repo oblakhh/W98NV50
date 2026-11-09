@@ -237,8 +237,10 @@ stabilisation and compatibility, then OpenGL (section 6).
   horizon lines are 3DMark's own (closed 2026-11-09, see above).
 - **Phase 6 leftovers** (gate passed 2026-11-07; d3d8test 195/0, fog and
   clip epilogues in, confirmed by `make hw-test` 2026-11-08, STATUS.md):
-  UT2003 demo on hardware vertex shaders (owner); point size from a
-  vertex shader (MaxPointSize 1); the shader token arena (2 MB, 1024
+  UT2003 demo on hardware vertex shaders (owner); hardware point size
+  and sprites (2026-11-09, MaxPointSize 64: **to confirm in the VM**,
+  d3d8test `points:` lines and 3DMark2001's Point Sprites, 12.0
+  MSprites/s with the runtime's emulation); the shader token arena (2 MB, 1024
   entries) and program cache (160) under games that create hundreds of
   shaders; DX9 applications' shaders on the DX8-level device (phase6-plan
   P6); 3DMark2001 watched on a monitor once the capture card shows our

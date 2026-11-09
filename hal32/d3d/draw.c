@@ -72,7 +72,9 @@ void d3d_ctx_init(D3DCTX *c)
     c->rs[D3DRS_STENCILFUNC] = D3DCMP_ALWAYS;
     c->rs[D3DRS_STENCILMASK] = c->rs[D3DRS_STENCILWRITEMASK] = 0xFFFFFFFF;
     c->rs[D3DRS_POINTSIZE] = fui(1.0f);
+    c->rs[D3DRS_POINTSIZE_MIN] = fui(1.0f);     /* D3D's defaults (Wine stateblock.c init_default_state) */
     c->rs[D3DRS_POINTSIZE_MAX] = fui(64.0f);
+    c->rs[D3DRS_POINTSCALE_A] = fui(1.0f);
     c->rs[D3DRS_FOGEND] = fui(1.0f);
     c->rs[D3DRS_FOGDENSITY] = fui(1.0f);
     c->zmin = 0.0f;
@@ -191,6 +193,15 @@ typedef struct {
 static PROG progs[MAX_PROGS];
 static DWORD seg_next[2], n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog;
 
+/* The rasterizer's point state (Mesa nv50_state.c rasterizer create,
+ * nv50_shader_state.c nv50_sprite_coords_validate); point_state() */
+typedef struct {
+    DWORD sprite;                       /* POINT_SPRITE_ENABLE: a point is the square of its size (D3D's) */
+    DWORD map[8];                       /* POINT_COORD_REPLACE_MAP(0..7) */
+    DWORD size;                         /* POINT_SIZE (float bits): for programs without a point size output */
+    DWORD rules;                        /* POINT_RASTER_RULES */
+} POINTST;
+
 /* what the hardware state says (the DirectDraw channel's 3D object) */
 static struct {
     D3DCTX *owner;                      /* the context whose state was emitted last */
@@ -205,6 +216,9 @@ static struct {
     u64 b_gpu[D3D_MAX_STREAMS];
     BOOL d2_init;
     BOOL vp_rhw;                        /* the viewport as emitted is for XYZRHW vertices */
+    DWORD pcmap[8];                     /* the bound programs' POINT_COORD_REPLACE_MAP (sh_nv50_linkage) */
+    POINTST pt;                         /* the point state as emitted (point_state) */
+    BOOL pt_known;                      /* pt is what the channel has (not since g3d_init) */
 } st;
 
 static void cache_reset(void)
@@ -568,6 +582,7 @@ SASSERT(G3D_CB_VS_USER == 0 && G3D_CB_FS_USER == 1 && G3D_CB_FS_AUX == 2 && G3D_
 
 void d3ddraw_cb_reset(void)
 {
+    st.pt_known = FALSE;                /* g3d_init put the point state back to its defaults */
     cb_words[G3D_CB_VS_USER] = G3D_CB_VS_USER_SIZE / 4;   /* new memory: zero all of it once */
     cb_words[G3D_CB_FS_USER] = G3D_CB_FS_USER_SIZE / 4;
     cb_words[G3D_CB_FS_AUX] = cb_words[G3D_CB_VS_AUX] = G3D_CB_AUX_SIZE / 4;
@@ -658,6 +673,14 @@ static void fog_constants(const D3DCTX *c, float color[4], float param[4], float
     sel[2] = sel[3] = 0.0f;
 }
 
+/* the largest point size: D3DRS_POINTSIZE_MAX, at most the hardware's
+ * (caps MaxPointSize) */
+static float point_max(const D3DCTX *c)
+{
+    float m = rsf(c, D3DRS_POINTSIZE_MAX);
+    return m < D3D_MAX_POINT_SIZE ? m : D3D_MAX_POINT_SIZE;
+}
+
 static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
 {
     static float k[256][4];
@@ -670,6 +693,8 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
             DWORD i;
             ZeroMemory(aux, sizeof aux);
             for (i = 0; i < 8; i++) CopyMemory(aux[IR_AUX_CLIPPLANE + i], c->clipplane[i], 16);
+            aux[IR_AUX_PSIZE][0] = rsf(c, D3DRS_POINTSIZE_MIN);    /* the oPts clamp (user_prog) */
+            aux[IR_AUX_PSIZE][1] = point_max(c);
             upload_aux(G3D_CB_VS_AUX, vp, (const float (*)[4])aux);
         }
         return;
@@ -695,7 +720,7 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     k[FFVS_C_FOGSEL][0] = 1.0f;
     k[FFVS_C_POINT][0] = rsf(c, D3DRS_POINTSIZE);
     k[FFVS_C_POINT][1] = rsf(c, D3DRS_POINTSIZE_MIN);
-    k[FFVS_C_POINT][2] = rsf(c, D3DRS_POINTSIZE_MAX);
+    k[FFVS_C_POINT][2] = point_max(c);
     k[FFVS_C_POINTSCALE][0] = rsf(c, D3DRS_POINTSCALE_A);
     k[FFVS_C_POINTSCALE][1] = rsf(c, D3DRS_POINTSCALE_B);
     k[FFVS_C_POINTSCALE][2] = rsf(c, D3DRS_POINTSCALE_C);
@@ -1075,6 +1100,11 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
         /* user clip planes with a vertex shader: CLIPDIST k = dp4(oPos,
          * plane k), the planes in clip space as set (vs_constants) */
         k.o.vs_clip_mask = c->rs[D3DRS_CLIPPLANEENABLE] & 0xffu;
+        /* an oPts the shader writes is clamped to POINTSIZE_MIN/MAX and
+         * MaxPointSize like the fixed-function size (Wine glsl_shader.c
+         * clamps gl_PointSize to ffp_point.size_min/max); the bounds go to
+         * the aux c-space (vs_constants) */
+        k.o.vs_psize_clamp = 1;
     }
     p = get_prog(stage, 1, &k, sizeof k, tok, ntok);
     if (!p) *d3dsh_bad(*idx) = 1;       /* logged once by get_prog; its draws are skipped */
@@ -1106,6 +1136,58 @@ static PROG *get_prog_t(DWORD stage, const void *key, DWORD keylen)
     p = get_prog(stage, 0, key, keylen, NULL, 0);
     PROF_POP(PC_PROG);
     return p;
+}
+
+/*
+ * Points (Mesa nv50_state.c rasterizer, nv50_shader_state.c
+ * nv50_sprite_coords_validate and fp_linkage_validate). The size: the
+ * vertex program's point size output when it writes one (SEMANTIC_PTSZ,
+ * sh_nv50_link: the fixed-function program for every point draw, with
+ * D3DRS_POINTSIZE or the vertex's PSIZE, scaled, clamped (ffvs.c
+ * gen_point); a vertex shader's oPts through the clamp epilogue), else
+ * POINT_SIZE: D3DRS_POINTSIZE clamped to MIN/MAX here (a vertex shader
+ * without oPts). A point that can be other than one pixel, or a sprite,
+ * is drawn with POINT_SPRITE_ENABLE: GL's point sprite rasterization,
+ * the square [x - s/2, x + s/2) around the point under the fill rule,
+ * which is D3D's; GL's plain points round their size (an even size
+ * would land a pixel off). Plain one-pixel points stay as before.
+ * D3DRS_POINTSPRITEENABLE replaces every texture coordinate the pixel
+ * program reads by the point coordinate (st.pcmap, from the linkage);
+ * COORD_ORIGIN UPPER_LEFT puts (0, 0) at the point's smallest window
+ * row, D3D's top (window y is D3D's y, SCREEN_Y_CONTROL 0; Gallium's
+ * UPPER_LEFT, which Mesa's state tracker picks for GL's UPPER_LEFT on a
+ * y-down window buffer). Any other primitive gets the state of before
+ * (g3d_init's), so a fill-mode-point triangle is drawn as it was.
+ * vp_size: the vertex program's size may differ between vertices.
+ */
+static void point_state(const D3DCTX *c, BOOL points, BOOL vp_size)
+{
+    struct pb *p = chan_pb();
+    POINTST w;
+    float size = 1.0f;
+    DWORD i;
+    ZeroMemory(&w, sizeof w);
+    if (points) {
+        BOOL sprite = c->rs[D3DRS_POINTSPRITEENABLE] != 0;
+        float mn = rsf(c, D3DRS_POINTSIZE_MIN), mx = point_max(c);
+        size = rsf(c, D3DRS_POINTSIZE);
+        if (size < mn) size = mn;       /* then MAX: it wins over a larger MIN (Wine: min = max) */
+        if (size > mx) size = mx;
+        w.sprite = sprite || vp_size || size != 1.0f;
+        if (sprite) CopyMemory(w.map, st.pcmap, sizeof w.map);
+    }
+    w.size = fui(size);
+    w.rules = (d3d_ps_debug & D3D_PSDBG_PTRULES) ? NV50_3D_POINT_RASTER_RULES_D3D : NV50_3D_POINT_RASTER_RULES_OGL;
+    if (st.pt_known && !memcmp(&w, &st.pt, sizeof w)) return;
+    pb_space(p, 20);
+    m1(NV50_3D_POINT_SPRITE_ENABLE, w.sprite);
+    m1(NV50_3D_POINT_SPRITE_CTRL, NV50_3D_POINT_SPRITE_CTRL_COORD_ORIGIN_UPPER_LEFT);
+    pb_begin(p, S3D, NV50_3D_POINT_COORD_REPLACE_MAP(0), 8);
+    for (i = 0; i < 8; i++) pb_push(p, w.map[i]);
+    m1(NV50_3D_POINT_SIZE, w.size);
+    m1(NV50_3D_POINT_RASTER_RULES, w.rules);
+    st.pt = w;
+    st.pt_known = TRUE;
 }
 
 static BOOL prepare(D3DCTX *c, BOOL points)
@@ -1189,6 +1271,7 @@ again:
             return FALSE;
         }
         g3d_programs(chan_pb(), &vp->info, vp->off, &fp->info, fp->off, &lk);
+        CopyMemory(st.pcmap, lk.point_coord_map, sizeof st.pcmap);
         PROF_COUNT(PK_PROGBIND, 1);
         PROF_POP(PC_PROG);
         if (vp != st.vp) { c->dirty |= D3DDIRTY_VSCONST; st.vtx_gen = 0; }
@@ -1196,6 +1279,7 @@ again:
         st.vp = vp;
         st.fp = fp;
     }
+    point_state(c, points, uvp ? vp->info.vp_psize_slot != SH_NV50_SLOT_NONE : vk.point_per_vertex || vk.point_scale);
     for (i = 0; i < FF_MAX_STAGES; i++)
         if (fp->info.sampler_mask & (1u << i))
             d3dtex_bind(c, i, fp->ps14 ? d3d_ps_debug & (D3D_PSDBG_POINT | D3D_PSDBG_CLAMP) : 0);
