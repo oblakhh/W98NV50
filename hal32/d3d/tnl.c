@@ -268,7 +268,7 @@ static float cos_half(float x)
 
 /* the constants of the fixed-function vertex program that come from T&L
  * state; order[k] is ff_build_keys' light order (slot -> enabled light) */
-void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order)
+void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order, DWORD nvec)
 {
     DWORD n, s;
     const D3DMATRIX *p = &c->proj;
@@ -289,6 +289,9 @@ void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order)
     for (n = 0; n < 4; n++) {           /* WORLD(n) * VIEW and its normal matrix */
         D3DMATRIX wv, inv;
         DWORD j;
+        /* WORLD1..3 sit past what a program without vertex blending reads
+         * (FFVS_C_WV(1) = 127): not sent, so not computed */
+        if (n && FFVS_C_WV(n) >= nvec) break;
         mul(&wv, &c->world[n], &c->view);
         columns(&k[FFVS_C_WV(n)], &wv);
         if (!invert(&inv, &wv)) inv = wv;

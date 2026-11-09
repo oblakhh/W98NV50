@@ -313,6 +313,34 @@ void g3d_cb_data(struct pb *p, u32 buf, u32 first, const u32 *data, u32 words, u
     }
 }
 
+u32 g3d_cb_update(struct pb *p, u32 buf, u32 *shadow, const u32 *data, u32 words, u32 fill)
+{
+    u32 total = fill > words ? fill : words, i = 0, sent = 0;
+    while (i < total) {
+        u32 a, b, gap = 0, k;
+        while (i < total && (i < words ? data[i] : 0u) == shadow[i]) i++;
+        if (i == total) break;
+        a = i++;
+        b = i;
+        /* the run goes on over gaps of G3D_CB_GAP equal words or fewer:
+         * a new run would cost as much in methods (CB_ADDR, a header) */
+        while (i < total) {
+            if ((i < words ? data[i] : 0u) != shadow[i]) {
+                b = i + 1;
+                gap = 0;
+            } else if (++gap > G3D_CB_GAP) {
+                break;
+            }
+            i++;
+        }
+        g3d_cb_data(p, buf, a, a < words ? data + a : data, a < words ? (b < words ? b : words) - a : 0, b - a);
+        for (k = a; k < b; k++) shadow[k] = k < words ? data[k] : 0u;
+        sent += b - a;
+        i = b;
+    }
+    return sent;
+}
+
 void g3d_tex_flush(struct pb *p)
 {
     pb_space(p, 8);

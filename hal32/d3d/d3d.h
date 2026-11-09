@@ -168,7 +168,9 @@ void tnl_set_light(D3DCTX *c, DWORD index, DWORD what, const D3DLIGHT7 *l);
 void tnl_set_material(D3DCTX *c, const D3DMATERIAL7 *m);
 void tnl_set_clip_plane(D3DCTX *c, DWORD index, const float *plane);
 void tnl_lights(D3DCTX *c);                     /* enabled lights into c->ff */
-void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order);
+/* the T&L constants into k; nvec: the vec4 the program reads (matrices
+ * wholly past it are not computed) */
+void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order, DWORD nvec);
 
 /* texture.c: textures (D3) */
 DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / IR_TEX_CUBE of the stage's texture, 0 = none */

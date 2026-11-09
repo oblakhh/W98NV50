@@ -85,8 +85,8 @@ enum {
     PK_COMPILE,     /* programs compiled */
     PK_RS,          /* render state blocks emitted */
     PK_VP,          /* viewports emitted */
-    PK_VSCONST,     /* vertex constant uploads */
-    PK_PSCONST,     /* pixel constant uploads */
+    PK_VSCONST,     /* vertex constant sets built (and sent as a difference) */
+    PK_PSCONST,     /* pixel constant sets built */
     PK_STREAMS,     /* vertex stream binds */
     PK_LOOKUP,      /* surface handle table lookups */
     PK_LOOKSTEP,    /* entries those lookups compared (hash chain; PerfOff bit 0: the linear scan) */
@@ -102,7 +102,7 @@ enum {
 enum {
     PB_VTX,         /* vertices the CPU copied into the ring (VRAM through BAR1) */
     PB_IDX,         /* indices pushed inline */
-    PB_CONST,       /* constant data pushed (CB_DATA words) */
+    PB_CONST,       /* constant data pushed (CB_DATA words; only those that changed, PerfOff bit 3: whole sets) */
     PB_PUSH,        /* pushbuffer submitted, all of it */
     PB_CPUCOPY,     /* Blt from system memory and TEXBLT, by the CPU */
     PB_SCAN,        /* indices read on the CPU for their range (dp2.c index_range, vertices_used) */

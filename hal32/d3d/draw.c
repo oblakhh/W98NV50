@@ -92,11 +92,52 @@ void d3d_ctx_init(D3DCTX *c)
         for (i = 0; i < FF_MAX_STAGES; i++) c->ts_raw[i][D3DTSS_MIPFILTER] = D3DTEXF_NONE;
 }
 
+/* Render states no constant reads (vs_constants, ps_constants,
+ * fog_constants, tnl_constants: AMBIENT, FOG*, POINT*, TEXTUREFACTOR are
+ * the ones they do) and the fixed-function keys do not hold either
+ * (ff_state_set_rs): depth, stencil, blending, alpha test, culling, fill
+ * and shade mode, colour writes, emitted by emit_rs alone. A change of one
+ * of them leaves the constants as they are; every other state rebuilds
+ * them as before (2026-11-09: every state did, and every draw pushed whole
+ * constant sets). */
+static BOOL rs_raster_only(DWORD rs)
+{
+    switch (rs) {
+    case D3DRS_ZENABLE: case D3DRS_FILLMODE: case D3DRS_SHADEMODE: case D3DRS_ZWRITEENABLE:
+    case D3DRS_ALPHATESTENABLE: case D3DRS_LASTPIXEL: case D3DRS_SRCBLEND: case D3DRS_DESTBLEND:
+    case D3DRS_CULLMODE: case D3DRS_ZFUNC: case D3DRS_ALPHAREF: case D3DRS_ALPHAFUNC: case D3DRS_DITHERENABLE:
+    case D3DRS_ALPHABLENDENABLE: case D3DRS_STENCILENABLE: case D3DRS_STENCILFAIL: case D3DRS_STENCILZFAIL:
+    case D3DRS_STENCILPASS: case D3DRS_STENCILFUNC: case D3DRS_STENCILREF: case D3DRS_STENCILMASK:
+    case D3DRS_STENCILWRITEMASK: case D3DRS_COLORWRITEENABLE: case D3DRS_BLENDOP:
+        return TRUE;
+    }
+    return FALSE;
+}
+
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
 {
+    if (!PERF_OLD(PERF_OFF_CONSTDIRTY) && rs < 256) {
+        BOOL same = c->rs[rs] == v;     /* the hardware state and the constants are made from c->rs */
+        c->rs[rs] = v;
+        ff_state_set_rs(&c->ff, rs, v);
+        if (same) return;
+        c->dirty |= D3DDIRTY_RS;
+        if (!rs_raster_only(rs)) c->dirty |= D3DDIRTY_VSCONST | D3DDIRTY_PSCONST;
+        return;
+    }
     if (rs < 256) c->rs[rs] = v;
     ff_state_set_rs(&c->ff, rs, v);
     c->dirty |= D3DDIRTY_RS | D3DDIRTY_VSCONST | D3DDIRTY_PSCONST;
+}
+
+/* the stage states a constant reads: the bump-env matrices and the
+ * luminance scale and offset (ps_constants' aux c-space); the others are
+ * sampler state (texture.c reads c->ts at every bind) or key state, and
+ * a new key is a new program, which marks the constants (prepare) */
+static BOOL tss_in_constants(DWORD tss)
+{
+    return tss >= 32 || (tss >= D3DTSS_BUMPENVMAT00 && tss <= D3DTSS_BUMPENVMAT11) || tss == D3DTSS_BUMPENVLSCALE ||
+           tss == D3DTSS_BUMPENVLOFFSET;
 }
 
 void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
@@ -119,6 +160,14 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
                                               : v == D3DTEXF_ANISOTROPIC ? D3DTFN_ANISOTROPIC : D3DTFN_LINEAR;
         else if (tss == D3DTSS_MIPFILTER) v = v == D3DTEXF_NONE ? D3DTFP_NONE : v == D3DTEXF_POINT ? D3DTFP_POINT
                                               : D3DTFP_LINEAR;
+    }
+    if (!PERF_OLD(PERF_OFF_CONSTDIRTY)) {
+        BOOL same = tss < 32 && c->ts[stage][tss] == v;
+        if (tss < 32) c->ts[stage][tss] = v;
+        if (tss == D3DTSS_ADDRESS) c->ts[stage][D3DTSS_ADDRESSU] = c->ts[stage][D3DTSS_ADDRESSV] = v;
+        ff_state_set_tss(&c->ff, stage, tss, v);
+        if (!same && tss_in_constants(tss)) c->dirty |= D3DDIRTY_PSCONST;
+        return;
     }
     if (tss < 32) c->ts[stage][tss] = v;
     if (tss == D3DTSS_ADDRESS) c->ts[stage][D3DTSS_ADDRESSU] = c->ts[stage][D3DTSS_ADDRESSV] = v;
@@ -493,22 +542,44 @@ static void bind_streams(const PROG *vp, const FVFINFO *v, const DWORD *stride, 
  * is bound at its full 4 KB, so an upload zeroes what the previous
  * upload wrote past this program's constants (cb_words tracks it); the
  * other three are always written whole.
+ *
+ * Since 2026-11-09 an upload goes out as a difference against a copy of
+ * what the buffer holds (g3d_cb_update): only the words that changed,
+ * the same buffer contents after it as a whole upload gives (PerfOff bit
+ * 3: whole uploads). The copy is kept by both ways, and is trusted from
+ * the first upload after d3ddraw_cb_reset on, which writes the whole
+ * buffer (cb_words says so).
  */
+#define CB_SHADOW_WORDS (G3D_CB_VS_USER_SIZE / 4)    /* the largest bound size; uploads reach 256 vec4 at most */
 static DWORD cb_words[4];               /* words the last upload wrote to each buffer (data, not fill) */
+static u32 cb_shadow[4][CB_SHADOW_WORDS];   /* each buffer's first words as the stream leaves them */
+static BOOL cb_known[4];                /* cb_shadow[buf] is the whole bound buffer */
+static const DWORD cb_size[4] = { G3D_CB_VS_USER_SIZE / 4, G3D_CB_FS_USER_SIZE / 4, G3D_CB_AUX_SIZE / 4,
+                                  G3D_CB_AUX_SIZE / 4 };
+SASSERT(G3D_CB_VS_USER == 0 && G3D_CB_FS_USER == 1 && G3D_CB_FS_AUX == 2 && G3D_CB_VS_AUX == 3, cb_order);
 
 void d3ddraw_cb_reset(void)
 {
     cb_words[G3D_CB_VS_USER] = G3D_CB_VS_USER_SIZE / 4;   /* new memory: zero all of it once */
     cb_words[G3D_CB_FS_USER] = G3D_CB_FS_USER_SIZE / 4;
     cb_words[G3D_CB_FS_AUX] = cb_words[G3D_CB_VS_AUX] = G3D_CB_AUX_SIZE / 4;
+    ZeroMemory(cb_known, sizeof cb_known);
 }
 
 static void cb_data(DWORD buf, const u32 *data, DWORD words, DWORD size)
 {
-    DWORD fill = size / 4;
+    DWORD fill = size / 4, total, i;
     if (cb_words[buf] > fill) fill = cb_words[buf];
-    PROF_BYTES(PB_CONST, 4 * (fill > words ? fill : words));
-    g3d_cb_data(chan_pb(), buf, 0, data, words, fill);
+    total = fill > words ? fill : words;
+    if (!PERF_OLD(PERF_OFF_CONSTDIFF) && cb_known[buf] && total <= CB_SHADOW_WORDS) {
+        DWORD sent = g3d_cb_update(chan_pb(), buf, cb_shadow[buf], data, words, fill);
+        PROF_BYTES(PB_CONST, 4 * sent);
+    } else {
+        PROF_BYTES(PB_CONST, 4 * total);
+        g3d_cb_data(chan_pb(), buf, 0, data, words, fill);
+        for (i = 0; i < total && i < CB_SHADOW_WORDS; i++) cb_shadow[buf][i] = i < words ? data[i] : 0;
+        if (total >= cb_size[buf]) cb_known[buf] = TRUE;
+    }
     cb_words[buf] = words;
 }
 
@@ -582,6 +653,8 @@ static void fog_constants(const D3DCTX *c, float color[4], float param[4], float
 static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
 {
     static float k[256][4];
+    DWORD nvec = vp->info.user_cb_vec4 ? vp->info.user_cb_vec4 : 1;    /* what upload_cb sends of k */
+    if (nvec > 256) nvec = 256;
     if (vp->user) {                     /* an application's shader: its constants as set */
         upload_cb(G3D_CB_VS_USER, vp, (const float (*)[4])c->vs_const, 256);
         if (vp->info.aux_count) {       /* the clip-plane epilogue: planes as the application set them (clip space) */
@@ -595,7 +668,9 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     }
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
     float x = (float)c->vx, y = (float)c->vy, fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
-    ZeroMemory(k, sizeof k);
+    /* upload_cb reads k[0, nvec) only (sh_nv50_build_user_cb) */
+    if (PERF_OLD(PERF_OFF_CONSTDIRTY)) nvec = 256;
+    ZeroMemory(k, nvec * sizeof k[0]);
     /* XYZRHW: screen -> clip (ffconst.h); D3D's pixel centres (pixel i
      * at x = i, at window x = i + 0.5) are the viewport's half pixel */
     k[FFVS_C_SCREEN_SCALE][0] = 2.0f / w;
@@ -617,7 +692,7 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     k[FFVS_C_POINTSCALE][1] = rsf(c, D3DRS_POINTSCALE_B);
     k[FFVS_C_POINTSCALE][2] = rsf(c, D3DRS_POINTSCALE_C);
     k[FFVS_C_POINTSCALE][3] = h;
-    if (!(c->ff.decl & FF_DECL_XYZRHW)) tnl_constants(c, k, c->light_order);   /* D4 */
+    if (!(c->ff.decl & FF_DECL_XYZRHW)) tnl_constants(c, k, c->light_order, nvec);   /* D4 */
     upload_cb(G3D_CB_VS_USER, vp, (const float (*)[4])k, 256);
 }
 

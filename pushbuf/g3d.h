@@ -122,6 +122,16 @@ void g3d_cb_bind(struct pb *p, u32 buf, gpu_addr addr, u32 size, int fragment, u
  * words: none). The only method sequence that touches a bound buffer
  * between draws. */
 void g3d_cb_data(struct pb *p, u32 buf, u32 first, const u32 *data, u32 words, u32 fill);
+/* The same upload as g3d_cb_data(p, buf, 0, data, words, fill), sent as
+ * a difference: `shadow` holds the buffer's words as the methods already
+ * in the stream leave them (max(words, fill) of them), and only the runs
+ * of words that differ go out, each as CB_ADDR + CB_DATA, runs at most
+ * G3D_CB_GAP equal words apart merged; shadow is updated. In stream order
+ * with the draws like every CB_DATA (APS water, above), so a draw sees the
+ * buffer as shadow says. Returns the words sent (2026-11-09: whole sets
+ * per draw were 314 KB a frame in 3DMark2001's Car Chase). */
+#define G3D_CB_GAP 3u
+u32  g3d_cb_update(struct pb *p, u32 buf, u32 *shadow, const u32 *data, u32 words, u32 fill);
 
 /* After the client wrote TIC/TSC entries (and texels) with the CPU:
  * TIC_FLUSH, TSC_FLUSH, then nv50_texture_barrier (context.c:53-56)
