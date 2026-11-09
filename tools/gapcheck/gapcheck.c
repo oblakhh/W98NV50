@@ -1370,8 +1370,12 @@ static void probe(const struct state *st, const struct cover *cov, const struct 
         const struct tri *q = &tr[nb[k].t];
         u32 a = q->v[nb[k].k], b = q->v[(nb[k].k + 1) % 3];
         const struct edge *e = edge_get(T, T->pos_id[a], T->pos_id[b], 0);
-        say("      edge %u-%u of triangle %u: %.6f px away, %s; used by %u triangle(s)\n", a, b, nb[k].t, nb[k].d,
-               nb[k].side >= 0 ? "centre on its inner side" : "centre outside", e ? e->n : 0);
+        double za, zb, wa = clip[a][3], wb = clip[b][3], xa, ya, xb, yb;
+        project(st, clip[a], &xa, &ya, &za);
+        project(st, clip[b], &xb, &yb, &zb);
+        say("      edge %u-%u of triangle %u: %.6f px away, %s; used by %u triangle(s); depth %.7f .. %.7f, w %.4g .. %.4g\n",
+            a, b, nb[k].t, nb[k].d, nb[k].side >= 0 ? "centre on its inner side" : "centre outside", e ? e->n : 0, za, zb,
+            wa, wb);
     }
 }
 
