@@ -95,6 +95,17 @@ struct dump {                           /* a full dump's data */
 
 struct run { u32 y, x, len; };
 
+/* a later draw: one after the ps 1.4 draw, on its render target, before the
+ * Flip (capture.c later_draw) */
+struct later {
+    unsigned long k, vs, fvf, ps, blk;  /* blk: the session's data block, ~0ul none */
+    struct state st;                    /* its draw line, and view, states, constants as it ran */
+    float ffm[48];                      /* fixed function: WORLD, VIEW, PROJECTION (D3DMATRIX order) */
+    int has_ffm, done;
+};
+
+struct clearrec { unsigned long w, h, flags, colour, zfmt; float z; };
+
 struct record {
     unsigned long no, seen, tick;
     int full, dump, done;
@@ -105,13 +116,25 @@ struct record {
     unsigned long holes_px;
     int scanned;                        /* 1: the picture was scanned, -1: not scanned */
     char note[80];
+    struct later *lat;                  /* the later draws of its picture */
+    u32 nlat, caplat;
+    int has_clear;                      /* the last clear of its render target before it */
+    struct clearrec clear;
 };
+
+struct vsh { unsigned long serial; u32 *decl, ndecl, *code, ncode; };
 
 struct session {
     struct record *rec;
     u32 nrec, caprec;
     struct dump *dumps;
     u32 ndump, capdump;
+    struct dump *blks;                  /* the later draws' data blocks, by number */
+    u32 nblk;
+    struct vsh *vsh;                    /* the later draws' vertex shaders */
+    u32 nvsh;
+    struct clearrec clears[8];          /* the last clear of each render target size */
+    u32 nclears;
 };
 
 static struct session *sess;
@@ -208,6 +231,62 @@ static void add_run(struct record *r, u32 y, u32 x, u32 len)
 /* the state the lines describe so far, per session */
 static struct state cur;
 static struct record *open_rec;         /* between begin/frame and end/fend */
+static struct later *open_lat;          /* between later and lend */
+
+static struct dump *blk_get(struct session *S, unsigned long b)
+{
+    if (b > 65535) return NULL;
+    if (b >= S->nblk) {
+        S->blks = (struct dump *)xrealloc(S->blks, (b + 1) * sizeof *S->blks);
+        memset(S->blks + S->nblk, 0, (b + 1 - S->nblk) * sizeof *S->blks);
+        S->nblk = (u32)b + 1;
+    }
+    return &S->blks[b];
+}
+
+static struct vsh *vsh_get(struct session *S, unsigned long serial, int add)
+{
+    u32 k;
+    for (k = 0; k < S->nvsh; k++)
+        if (S->vsh[k].serial == serial) return &S->vsh[k];
+    if (!add) return NULL;
+    S->vsh = (struct vsh *)xrealloc(S->vsh, (S->nvsh + 1) * sizeof *S->vsh);
+    memset(&S->vsh[S->nvsh], 0, sizeof *S->vsh);
+    S->vsh[S->nvsh].serial = serial;
+    return &S->vsh[S->nvsh++];
+}
+
+/* the draw line of a later draw: "ldraw REC K op ..." */
+static void parse_draw(const char *q, struct state *st)
+{
+    const char *r = strstr(q, " rec ");
+    st->nrecw = 0;
+    sscanf(q, "op %lu pt %lu nprims %lu ni %lu istride %lu lo %lu hi %lu nv %lu", &st->op, &st->pt, &st->nprims, &st->ni,
+           &st->istride, &st->lo, &st->hi, &st->nv);
+    if (r) {
+        char *e;
+        r += 5;
+        while (st->nrecw < 8) {
+            unsigned long v = strtoul(r, &e, 16);
+            if (e == r) break;
+            st->recw[st->nrecw++] = v;
+            r = e;
+        }
+    }
+}
+
+static struct session *new_session(void)
+{
+    if (nsess == capsess) {
+        capsess = capsess ? 2 * capsess : 4;
+        sess = (struct session *)xrealloc(sess, capsess * sizeof *sess);
+    }
+    memset(&sess[nsess++], 0, sizeof *sess);
+    memset(&cur, 0, sizeof cur);
+    open_rec = NULL;
+    open_lat = NULL;
+    return cur_sess();
+}
 
 static void parse_line(const char *line)
 {
@@ -216,21 +295,17 @@ static void parse_line(const char *line)
     struct dump *D = S && S->ndump ? &S->dumps[S->ndump - 1] : NULL;
     unsigned long a, b, c2, d;
     char w[64];
+    if (strstr(line, "cap: capture on")) {  /* ContextCreate with the capture on: a session starts */
+        if (!S || S->nrec || S->nclears) new_session();
+        return;
+    }
     if (!p) return;
     p += 4;
     if (sscanf(p, "%63s", w) != 1) return;
     if (!strcmp(w, "begin")) {
         unsigned long no, seen, tick;
         if (sscanf(p, "begin %lu draw %lu tick %lu", &no, &seen, &tick) != 3) return;
-        if (no == 1 || !S) {            /* a new session (capture.c resets with every context) */
-            if (nsess == capsess) {
-                capsess = capsess ? 2 * capsess : 4;
-                sess = (struct session *)xrealloc(sess, capsess * sizeof *sess);
-            }
-            memset(&sess[nsess++], 0, sizeof *sess);
-            S = cur_sess();
-            memset(&cur, 0, sizeof cur);
-        }
+        if (!S || (no == 1 && S->nrec)) S = new_session();     /* capture.c resets with every context */
         if (S->ndump == S->capdump) {
             S->capdump = S->capdump ? 2 * S->capdump : 4;
             S->dumps = (struct dump *)xrealloc(S->dumps, S->capdump * sizeof *S->dumps);
@@ -261,10 +336,144 @@ static void parse_line(const char *line)
     }
     if (!strcmp(w, "end") || !strcmp(w, "fend")) {
         if (open_rec) {
+            u32 k;
             open_rec->st = cur;
             open_rec->done = 1;
+            for (k = 0; k < S->nclears; k++)        /* the last clear of a target this size */
+                if (S->clears[k].w == cur.rt_w && S->clears[k].h == cur.rt_h) {
+                    open_rec->has_clear = 1;
+                    open_rec->clear = S->clears[k];
+                }
         }
         open_rec = NULL;
+        return;
+    }
+    if (!strcmp(w, "clear")) {
+        struct clearrec c;
+        unsigned long zb;
+        u32 k;
+        if (sscanf(p, "clear %*u rt %lu %lu flags %lx colour %lx z %lx zfmt %lx", &c.w, &c.h, &c.flags, &c.colour, &zb,
+                   &c.zfmt) != 6)
+            return;
+        c.z = f_of((u32)zb);
+        for (k = 0; k < S->nclears && !(S->clears[k].w == c.w && S->clears[k].h == c.h); k++) {}
+        if (k == S->nclears) {
+            if (S->nclears == 8) k = 7;
+            else S->nclears++;
+        }
+        if (!(c.flags & 2) && k < S->nclears && S->clears[k].w == c.w) c.z = S->clears[k].z;  /* no depth cleared */
+        S->clears[k] = c;
+        return;
+    }
+    if (!strcmp(w, "later")) {
+        unsigned long rec, k, vs, fvf, ps, blk;
+        struct record *r;
+        open_lat = NULL;
+        if (sscanf(p, "later %lu %lu vs %lu fvf %lx ps %lu blk %lu", &rec, &k, &vs, &fvf, &ps, &blk) != 6) return;
+        if (!(r = find_record(S, rec))) return;
+        if (r->nlat == r->caplat) {
+            r->caplat = r->caplat ? 2 * r->caplat : 16;
+            r->lat = (struct later *)xrealloc(r->lat, r->caplat * sizeof *r->lat);
+        }
+        open_lat = &r->lat[r->nlat++];
+        memset(open_lat, 0, sizeof *open_lat);
+        open_lat->k = k;
+        open_lat->vs = vs;
+        open_lat->fvf = fvf;
+        open_lat->ps = ps;
+        open_lat->blk = blk;
+        return;
+    }
+    if (!strcmp(w, "ldraw")) {
+        const char *q = strstr(p, " op ");
+        if (open_lat && q) parse_draw(q + 1, &open_lat->st);
+        return;
+    }
+    if (!strcmp(w, "ffm")) {
+        char *e;
+        const char *q;
+        u32 k;
+        if (!open_lat) return;
+        strtoul(p + 3, &e, 10);
+        strtoul(e, &e, 10);
+        for (q = e, k = 0; k < 48; k++) {
+            unsigned long v = strtoul(q, &e, 16);
+            if (e == q) break;
+            open_lat->ffm[k] = f_of((u32)v);
+            q = e;
+        }
+        open_lat->has_ffm = k == 48;
+        return;
+    }
+    if (!strcmp(w, "lend")) {
+        if (open_lat) {
+            struct state keep = open_lat->st;
+            open_lat->st = cur;             /* view, states, constants as the draw ran */
+            open_lat->st.op = keep.op; open_lat->st.pt = keep.pt; open_lat->st.nprims = keep.nprims;
+            open_lat->st.ni = keep.ni; open_lat->st.istride = keep.istride; open_lat->st.lo = keep.lo;
+            open_lat->st.hi = keep.hi; open_lat->st.nv = keep.nv; open_lat->st.nrecw = keep.nrecw;
+            memcpy(open_lat->st.recw, keep.recw, sizeof keep.recw);
+            open_lat->done = 1;
+        }
+        open_lat = NULL;
+        return;
+    }
+    if (!strcmp(w, "blkib")) {
+        struct dump *B;
+        if (sscanf(p, "blkib %lu bytes %lu istride %lu", &a, &b, &c2) != 3 || !(B = blk_get(S, a))) return;
+        B->ib = (u8 *)xrealloc(B->ib, b ? b : 1);
+        memset(B->ib, 0, b ? b : 1);
+        B->ib_len = b;
+        return;
+    }
+    if (!strcmp(w, "blkibx")) {
+        char *e;
+        unsigned long bn = strtoul(p + 6, &e, 10), off = strtoul(e, &e, 10);
+        struct dump *B = bn < S->nblk ? &S->blks[bn] : NULL;
+        while (*e == ' ') e++;
+        if (B && B->ib) B->ib_got += put_hex(B->ib, B->ib_len, off, e);
+        return;
+    }
+    if (!strcmp(w, "blkvb")) {
+        struct dump *B;
+        if (sscanf(p, "blkvb %lu stream %lu stride %lu bytes %lu", &a, &b, &c2, &d) != 4 || b >= NSTREAM ||
+            !(B = blk_get(S, a)))
+            return;
+        B->present[b] = 1;
+        B->stride[b] = c2;
+        B->vb[b] = (u8 *)xrealloc(B->vb[b], d ? d : 1);
+        memset(B->vb[b], 0, d ? d : 1);
+        B->vb_len[b] = d;
+        return;
+    }
+    if (!strcmp(w, "blkvbx")) {
+        char *e;
+        unsigned long bn = strtoul(p + 6, &e, 10), st = strtoul(e, &e, 10), off = strtoul(e, &e, 10);
+        struct dump *B = bn < S->nblk ? &S->blks[bn] : NULL;
+        while (*e == ' ') e++;
+        if (B && st < NSTREAM && B->vb[st]) B->vb_got[st] += put_hex(B->vb[st], B->vb_len[st], off, e);
+        return;
+    }
+    if (!strcmp(w, "vsh")) {
+        struct vsh *V;
+        if (sscanf(p, "vsh %lu decl %lu code %lu", &a, &b, &c2) != 3 || b > 65536 || c2 > 65536) return;
+        V = vsh_get(S, a, 1);
+        V->decl = (u32 *)xrealloc(V->decl, (b ? b : 1) * sizeof(u32));
+        V->code = (u32 *)xrealloc(V->code, (c2 ? c2 : 1) * sizeof(u32));
+        memset(V->decl, 0, (b ? b : 1) * sizeof(u32));
+        memset(V->code, 0, (c2 ? c2 : 1) * sizeof(u32));
+        V->ndecl = (u32)b;
+        V->ncode = (u32)c2;
+        return;
+    }
+    if (!strcmp(w, "vshd") || !strcmp(w, "vshc")) {
+        char *e;
+        unsigned long serial = strtoul(p + 4, &e, 10), off = strtoul(e, &e, 10);
+        struct vsh *V = vsh_get(S, serial, 0);
+        if (V) {
+            if (w[3] == 'd') put_tokens(V->decl, V->ndecl, off, e);
+            else put_tokens(V->code, V->ncode, off, e);
+        }
         return;
     }
     if (!strcmp(w, "draw")) {
@@ -425,7 +634,7 @@ static int read_log(const char *path)
     while (fgets(line, sizeof line, f)) {
         size_t n = strlen(line);
         while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
-        if (strstr(line, "cap ")) parse_line(line);
+        if (strstr(line, "cap ") || strstr(line, "cap: capture on")) parse_line(line);
     }
     fclose(f);
     return 0;
@@ -747,6 +956,9 @@ struct result {
     u32 tall_px_b;                      /* uncovered pixels inside the mesh in taller spans, (b) */
     u32 index_mismatch, sim_fail, card_runs, card_seen_b;
     double max_px;                      /* largest screen distance between (a) and (b) */
+    /* the picture after the water, at the card's gap pixels */
+    u32 gap_px, lat_draws, lat_covered; /* gap pixels, later draws modelled, gap pixels a later draw passes at */
+    u32 ev[4];                          /* later draws' events there: EV_PASS, EV_DEPTH, EV_ZRANGE, EV_CULLED */
 };
 
 #define GAP_H   3u                      /* a gap: an uncovered span at most this tall */
@@ -1190,6 +1402,464 @@ static void write_ppm(const char *path, const struct cover *cov, const struct re
     free(img);
 }
 
+/* ------------------------------------------- the picture after the water */
+
+/* D3D render state numbers of the depth model */
+#define RS_ZENABLE          7
+#define RS_ZWRITEENABLE     14
+#define RS_ALPHATESTENABLE  15
+#define RS_ZFUNC            23
+#define RS_ALPHABLENDENABLE 27
+#define RS_COLORWRITEENABLE 168
+
+/* the clear, the water and the later draws of one picture into a depth
+ * buffer as ours holds it (Z32_FLOAT), D3D's rules: what each draw does at
+ * the pixels the card left uncovered */
+struct fmodel {
+    u32 w, h;
+    float *z;                           /* the depth buffer */
+    u16 *who;                           /* the last draw that passed: 0 the clear, 1 the water, 1 + k later draw k */
+    int *gap;                           /* index of the card's gap pixel, -1 */
+    struct evt { u32 gap; u16 draw; u8 kind; float z, zbuf; } *ev;
+    u32 nev, capev;
+};
+
+enum { EV_PASS, EV_DEPTH, EV_ZRANGE, EV_CULLED };
+static const char *const ev_name[] = { "passes the depth test", "fails the depth test", "outside the depth range",
+                                       "culled" };
+
+static void add_ev(struct fmodel *fm, u32 at, u16 draw, u8 kind, float z)
+{
+    if (fm->nev == fm->capev) {
+        fm->capev = fm->capev ? 2 * fm->capev : 256;
+        fm->ev = (struct evt *)xrealloc(fm->ev, fm->capev * sizeof *fm->ev);
+    }
+    fm->ev[fm->nev].gap = (u32)fm->gap[at];
+    fm->ev[fm->nev].draw = draw;
+    fm->ev[fm->nev].kind = kind;
+    fm->ev[fm->nev].z = z;
+    fm->ev[fm->nev].zbuf = fm->z[at];
+    fm->nev++;
+}
+
+static int zcmp(unsigned long func, float z, float buf)
+{
+    switch (func) {
+    case 1: return 0;
+    case 2: return z < buf;
+    case 3: return z == buf;
+    case 4: return z <= buf;
+    case 5: return z > buf;
+    case 6: return z != buf;
+    case 7: return z >= buf;
+    default: return 1;
+    }
+}
+
+/* one projected triangle into the depth model: raster_tri's coverage, then
+ * the depth range, the depth test and the writes; a culled triangle is
+ * still tested at the gap pixels (for the record) */
+static void raster_depth(struct fmodel *fm, const struct state *st, const struct opts *o, const double *px,
+                         const double *py, const double *pz, u16 id, int cull, u32 *written)
+{
+    double qx[3], qy[3], qz[3], sc = (double)(1 << (o->snap_bits ? o->snap_bits : 8)), den, za, zb;
+    i64 X[3], Y[3], area;
+    int tl[3], k, culled = 0;
+    long x0, x1, y0, y1, x, y;
+    unsigned long zen = rs_get(st, RS_ZENABLE, 1), zfunc = rs_get(st, RS_ZFUNC, 4), zwr = rs_get(st, RS_ZWRITEENABLE, 1);
+    for (k = 0; k < 3; k++) {
+        X[k] = (i64)llround(px[k] * sc);
+        Y[k] = (i64)llround(py[k] * sc);
+        qx[k] = (double)X[k] / sc;
+        qy[k] = (double)Y[k] / sc;
+        qz[k] = pz[k];
+    }
+    area = (X[1] - X[0]) * (Y[2] - Y[0]) - (Y[1] - Y[0]) * (X[2] - X[0]);
+    if (area == 0) return;
+    if ((cull == 3 && area < 0) || (cull == 2 && area > 0)) culled = 1;
+    if (area < 0) {
+        i64 t;
+        double d;
+        t = X[1]; X[1] = X[2]; X[2] = t;
+        t = Y[1]; Y[1] = Y[2]; Y[2] = t;
+        d = qx[1]; qx[1] = qx[2]; qx[2] = d;
+        d = qy[1]; qy[1] = qy[2]; qy[2] = d;
+        d = qz[1]; qz[1] = qz[2]; qz[2] = d;
+    }
+    for (k = 0; k < 3; k++) {
+        int n2 = (k + 1) % 3;
+        tl[k] = top_left(sgn_i(X[n2] - X[k]), sgn_i(Y[n2] - Y[k]), o->rule_bl);
+    }
+    x0 = (long)ceil(fmin(qx[0], fmin(qx[1], qx[2])));
+    x1 = (long)floor(fmax(qx[0], fmax(qx[1], qx[2])));
+    y0 = (long)ceil(fmin(qy[0], fmin(qy[1], qy[2])));
+    y1 = (long)floor(fmax(qy[0], fmax(qy[1], qy[2])));
+    if (x0 < (long)st->vx) x0 = (long)st->vx;
+    if (y0 < (long)st->vy) y0 = (long)st->vy;
+    if (x1 > (long)(st->vx + st->vw) - 1) x1 = (long)(st->vx + st->vw) - 1;
+    if (y1 > (long)(st->vy + st->vh) - 1) y1 = (long)(st->vy + st->vh) - 1;
+    if (x1 > (long)fm->w - 1) x1 = (long)fm->w - 1;
+    if (y1 > (long)fm->h - 1) y1 = (long)fm->h - 1;
+    den = (qx[1] - qx[0]) * (qy[2] - qy[0]) - (qy[1] - qy[0]) * (qx[2] - qx[0]);
+    za = den != 0 ? ((qz[1] - qz[0]) * (qy[2] - qy[0]) - (qy[1] - qy[0]) * (qz[2] - qz[0])) / den : 0;
+    zb = den != 0 ? ((qx[1] - qx[0]) * (qz[2] - qz[0]) - (qz[1] - qz[0]) * (qx[2] - qx[0])) / den : 0;
+    for (y = y0; y <= y1; y++)
+        for (x = x0; x <= x1; x++) {
+            u32 at = (u32)y * fm->w + (u32)x;
+            int in = 1;
+            float z;
+            if (culled && fm->gap[at] < 0) continue;
+            for (k = 0; k < 3 && in; k++) {
+                int n2 = (k + 1) % 3;
+                i64 PX = (i64)x << (o->snap_bits ? o->snap_bits : 8), PY = (i64)y << (o->snap_bits ? o->snap_bits : 8);
+                i64 e = (X[n2] - X[k]) * (PY - Y[k]) - (Y[n2] - Y[k]) * (PX - X[k]);
+                in = e > 0 || (e == 0 && tl[k]);
+            }
+            if (!in) continue;
+            z = (float)(qz[0] + za * ((double)x - qx[0]) + zb * ((double)y - qy[0]));
+            if (culled) { add_ev(fm, at, id, EV_CULLED, z); continue; }
+            if (!o->nofar && (z > st->zmax || z < st->zmin)) {
+                if (fm->gap[at] >= 0) add_ev(fm, at, id, EV_ZRANGE, z);
+                continue;
+            }
+            if (zen && !zcmp(zfunc, z, fm->z[at])) {
+                if (fm->gap[at] >= 0) add_ev(fm, at, id, EV_DEPTH, z);
+                continue;
+            }
+            if (fm->gap[at] >= 0) add_ev(fm, at, id, EV_PASS, z);
+            if (zen && zwr) fm->z[at] = z;
+            fm->who[at] = id;
+            (*written)++;
+        }
+}
+
+/* every triangle of a draw into the depth model (raster_all's clipping) */
+static void raster_draw(struct fmodel *fm, const struct state *st, const struct opts *o, const struct tri *tr, u32 nt,
+                        const double (*clip)[4], u16 id, int cull, u32 *written)
+{
+    u32 t, k;
+    *written = 0;
+    for (t = 0; t < nt; t++) {
+        double in[3][4], poly[4][4], px[4], py[4], pz[4];
+        u32 n;
+        if (tr[t].v[0] == tr[t].v[1] || tr[t].v[1] == tr[t].v[2] || tr[t].v[0] == tr[t].v[2]) continue;
+        for (k = 0; k < 3; k++) memcpy(in[k], clip[tr[t].v[k]], sizeof in[k]);
+        if (in[0][2] >= 0 && in[0][3] > 0 && in[1][2] >= 0 && in[1][3] > 0 && in[2][2] >= 0 && in[2][3] > 0) {
+            memcpy(poly, in, sizeof in);
+            n = 3;
+        } else if ((n = clip_near((const double (*)[4])in, poly)) < 3)
+            continue;
+        for (k = 0; k < n; k++) {
+            project(st, poly[k], &px[k], &py[k], &pz[k]);
+            px[k] = fmax(-BIG_PX, fmin(BIG_PX, px[k]));
+            py[k] = fmax(-BIG_PX, fmin(BIG_PX, py[k]));
+        }
+        for (k = 1; k + 1 < n; k++) {
+            double fx[3], fy[3], fz[3];
+            fx[0] = px[0]; fy[0] = py[0]; fz[0] = pz[0];
+            fx[1] = px[k]; fy[1] = py[k]; fz[1] = pz[k];
+            fx[2] = px[k + 1]; fy[2] = py[k + 1]; fz[2] = pz[k + 1];
+            raster_depth(fm, st, o, fx, fy, fz, id, cull, written);
+        }
+    }
+}
+
+/* a draw's triangles in D3D's order, as vertex numbers from its first
+ * vertex (lo); *bad: references past nv */
+static u32 build_tris(const struct state *st, const struct dump *D, u32 nv, struct tri **out, u32 *bad)
+{
+    u32 i, np = (u32)st->nprims, ni = (u32)st->ni, nt = 0, *idx = NULL;
+    struct tri *tr = (struct tri *)xrealloc(NULL, (np ? np : 1) * sizeof *tr);
+    *bad = 0;
+    if (st->istride == 2 || st->istride == 4) {
+        if (!D->ib || D->ib_len < ni * st->istride) { *out = tr; return 0; }
+        idx = (u32 *)xrealloc(NULL, (ni ? ni : 1) * sizeof(u32));
+        for (i = 0; i < ni; i++) {
+            u32 x;
+            if (st->istride == 2) { u16 h; memcpy(&h, D->ib + 2 * i, 2); x = h; }
+            else memcpy(&x, D->ib + 4 * i, 4);
+            idx[i] = x - (u32)st->lo;
+        }
+    }
+    for (i = 0; i < np; i++) {
+        u32 a, b, c, q;
+        if (st->pt == 4) { a = 3 * i; b = 3 * i + 1; c = 3 * i + 2; }
+        else if (st->pt == 5) { a = (i & 1) ? i + 1 : i; b = (i & 1) ? i : i + 1; c = i + 2; }
+        else if (st->pt == 6) { a = i + 1; b = i + 2; c = 0; }
+        else break;
+        if (idx && (a >= ni || b >= ni || c >= ni)) break;
+        tr[nt].v[0] = idx ? idx[a] : a;
+        tr[nt].v[1] = idx ? idx[b] : b;
+        tr[nt].v[2] = idx ? idx[c] : c;
+        if (st->pt == 6) { q = tr[nt].v[2]; tr[nt].v[2] = tr[nt].v[1]; tr[nt].v[1] = tr[nt].v[0]; tr[nt].v[0] = q; }
+        if (tr[nt].v[0] >= nv || tr[nt].v[1] >= nv || tr[nt].v[2] >= nv) { (*bad)++; continue; }
+        nt++;
+    }
+    free(idx);
+    *out = tr;
+    return nt;
+}
+
+/* the clip positions of a later draw's vertices: its vertex shader in the
+ * simulator (what the card runs), or fixed function: XYZRHW as given,
+ * XYZ through WORLD * VIEW * PROJECTION. *rhw: XYZRHW (depth as given). */
+static int later_positions(const struct session *S, const struct later *L, const struct dump *B, double (*clip)[4],
+                           u32 nv, int *rhw, char *why, size_t whylen)
+{
+    const struct state *st = &L->st;
+    u32 v, c, k;
+    *rhw = 0;
+    if (L->vs) {
+        const struct vsh *V = NULL;
+        struct elem el[16];
+        struct sh_parse_opts po;
+        struct sh_program prog;
+        struct sh_diag dg;
+        static float cons[256][4];
+        static struct nv50_sim_io sio;
+        u32 pos_slot = ~0u;
+        char err[256];
+        for (k = 0; k < S->nvsh; k++) if (S->vsh[k].serial == L->vs) V = &S->vsh[k];
+        if (!V) { snprintf(why, whylen, "vertex shader %lu not in the log", L->vs); return -1; }
+        if (parse_decl(V->decl, V->ndecl, el, NULL)) { snprintf(why, whylen, "declaration not understood"); return -1; }
+        sh_parse_opts_init(&po);
+        po.level = SH_LEVEL_SM1;
+        po.vs_clip_mask = (u32)(rs_get(st, RS_CLIPPLANEENABLE, 0) & 0xFF);
+        memset(&prog, 0, sizeof prog);
+        if (sh_compile_tokens_opts(V->code, V->ncode, &po, &prog, &dg) != SH_OK) {
+            snprintf(why, whylen, "vertex shader: %s", dg.msg);
+            return -1;
+        }
+        for (k = 0; k < prog.nv50.noutput; k++)
+            if (prog.nv50.out[k].sem == IR_SEM_POSITION) pos_slot = prog.nv50.out[k].ir_slot;
+        memset(cons, 0, sizeof cons);
+        memcpy(cons, st->c, sizeof st->c);
+        for (v = 0; v < nv; v++) {
+            float in[16][4];
+            u32 r;
+            for (r = 0; r < 16; r++) fetch(B, &el[r], v, in[r]);
+            memset(&sio, 0, sizeof sio);
+            for (k = 0; k < prog.nv50.ninput; k++) {
+                const struct sh_nv50_varying *iv = &prog.nv50.in[k];
+                if (iv->sem_index < 16) memcpy(sio.inputs[iv->ir_slot], in[iv->sem_index], sizeof sio.inputs[0]);
+            }
+            sio.consts = (const float (*)[4])cons;
+            sio.nconst = 256;
+            sio.zero_wins = 1;
+            if (pos_slot == ~0u || nv50_sim_run_program(&prog, &sio, err, sizeof err)) {
+                snprintf(why, whylen, "simulator: %s", pos_slot == ~0u ? "no position output" : err);
+                sh_program_free(&prog);
+                return -1;
+            }
+            for (c = 0; c < 4; c++) clip[v][c] = sio.outputs[pos_slot][c];
+        }
+        sh_program_free(&prog);
+        return 0;
+    }
+    /* fixed function: the position is stream 0's first element */
+    for (v = 0; v < nv; v++) {
+        float p[4] = { 0, 0, 0, 1 };
+        unsigned long at = (unsigned long)v * B->stride[0];
+        u32 n = (L->fvf & 0xE) == 0x4 ? 4 : 3;
+        for (c = 0; c < n; c++)
+            if (B->vb[0] && at + 4 * c + 4 <= B->vb_len[0]) {
+                u32 w;
+                memcpy(&w, B->vb[0] + at + 4 * c, 4);
+                p[c] = f_of(w);
+            }
+        if (n == 4) {                   /* XYZRHW: screen x, y, depth z, 1 / w */
+            double w = p[3] != 0.0f ? 1.0 / p[3] : 1.0;
+            double nx = ((double)p[0] - (double)st->vx) / ((double)st->vw * 0.5) - 1.0;
+            double ny = 1.0 - ((double)p[1] - (double)st->vy) / ((double)st->vh * 0.5);
+            clip[v][0] = nx * w;
+            clip[v][1] = ny * w;
+            clip[v][2] = (double)p[2] * w;
+            clip[v][3] = w;
+            *rhw = 1;
+        } else if (L->has_ffm) {        /* v * WORLD * VIEW * PROJECTION, row vectors */
+            double a[4], b[4];
+            u32 m, i, j;
+            for (i = 0; i < 4; i++) a[i] = p[i];
+            for (m = 0; m < 3; m++) {
+                for (j = 0; j < 4; j++) {
+                    b[j] = 0;
+                    for (i = 0; i < 4; i++) b[j] += a[i] * (double)L->ffm[16 * m + 4 * i + j];
+                }
+                memcpy(a, b, sizeof a);
+            }
+            for (c = 0; c < 4; c++) clip[v][c] = a[c];
+        } else {
+            snprintf(why, whylen, "fixed function without its matrices");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* The picture as D3D draws it: the clear, the water (its clip positions
+ * clip_w, triangles tw), then the later draws, each through its own
+ * transform, culling and depth state; what each does at the card's gap
+ * pixels. */
+/* the nearest triangle of a draw to pixel centre (x, y), in exact arithmetic
+ * (unsnapped, either winding; triangles with every w > 0): its number, the
+ * distance (0 inside) and its depth there */
+static double nearest_tri(const struct state *st, const struct tri *tr, u32 nt, const double (*clip)[4], double x, double y,
+                          u32 *best, double *zat, int *inside)
+{
+    double bestd = 1e30;
+    u32 t, k;
+    *best = ~0u;
+    *inside = 0;
+    for (t = 0; t < nt; t++) {
+        double sx[3], sy[3], sz[3], a2, sd[3], d = 1e30;
+        int ok = 1;
+        for (k = 0; k < 3 && ok; k++) {
+            if (clip[tr[t].v[k]][3] <= 0) ok = 0;
+            else project(st, clip[tr[t].v[k]], &sx[k], &sy[k], &sz[k]);
+        }
+        if (!ok) continue;
+        a2 = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sy[1] - sy[0]) * (sx[2] - sx[0]);
+        if (a2 == 0) continue;
+        for (k = 0; k < 3; k++) {
+            double e = seg_dist(x, y, sx[k], sy[k], sx[(k + 1) % 3], sy[(k + 1) % 3], &sd[k]);
+            if (a2 < 0) sd[k] = -sd[k];
+            if (e < d) d = e;
+        }
+        if (sd[0] >= 0 && sd[1] >= 0 && sd[2] >= 0) d = 0;
+        if (d < bestd) {
+            bestd = d;
+            *best = t;
+            *inside = d == 0;
+            *zat = sz[0] + ((sz[1] - sz[0]) * (sy[2] - sy[0]) - (sy[1] - sy[0]) * (sz[2] - sz[0])) / a2 * (x - sx[0]) +
+                   ((sx[1] - sx[0]) * (sz[2] - sz[0]) - (sz[1] - sz[0]) * (sx[2] - sx[0])) / a2 * (y - sy[0]);
+        }
+    }
+    return bestd;
+}
+
+struct ldraw { struct state st; double (*clip)[4]; struct tri *tr; u32 nt; int ok; };
+
+static void frame_model(const struct session *S, const struct record *R, const struct opts *o, const struct tri *tw,
+                        u32 ntw, const double (*clip_w)[4], struct result *res)
+{
+    struct fmodel fm;
+    u32 i, x, ngap = 0, written, covered = 0, k;
+    u32 *gx = NULL, *gy = NULL;
+    struct ldraw *ld = (struct ldraw *)xrealloc(NULL, (R->nlat ? R->nlat : 1) * sizeof *ld);
+    float zclear = R->has_clear && (R->clear.flags & 2) ? R->clear.z : 1.0f;
+    memset(&fm, 0, sizeof fm);
+    fm.w = (u32)R->st.rt_w;
+    fm.h = (u32)R->st.rt_h;
+    fm.z = (float *)xrealloc(NULL, (size_t)fm.w * fm.h * sizeof(float));
+    fm.who = (u16 *)xrealloc(NULL, (size_t)fm.w * fm.h * sizeof(u16));
+    fm.gap = (int *)xrealloc(NULL, (size_t)fm.w * fm.h * sizeof(int));
+    for (i = 0; i < fm.w * fm.h; i++) { fm.z[i] = zclear; fm.who[i] = 0; fm.gap[i] = -1; }
+    for (i = 0; i < R->nholes; i++)
+        for (x = R->holes[i].x; x < R->holes[i].x + R->holes[i].len && x < fm.w && R->holes[i].y < fm.h; x++) {
+            gx = (u32 *)xrealloc(gx, (ngap + 1) * sizeof(u32));
+            gy = (u32 *)xrealloc(gy, (ngap + 1) * sizeof(u32));
+            gx[ngap] = x;
+            gy[ngap] = R->holes[i].y;
+            fm.gap[R->holes[i].y * fm.w + x] = (int)ngap++;
+        }
+    say("  the picture after the water: clear %s (flags %lx, depth %.9g, zfmt %lx), %u later draw(s); the card's %u "
+        "gap pixel(s):\n", R->has_clear ? "logged" : "not logged, assumed", R->has_clear ? R->clear.flags : 0ul,
+        (double)zclear, R->has_clear ? R->clear.zfmt : 0ul, R->nlat, ngap);
+    raster_draw(&fm, &R->st, o, tw, ntw, clip_w, 1, (int)rs_get(&R->st, RS_CULLMODE, 3), &written);
+    for (k = 0; k < R->nlat; k++) {
+        const struct later *L = &R->lat[k];
+        const struct dump *B = L->blk < S->nblk ? &S->blks[L->blk] : NULL;
+        u32 nv = (u32)L->st.nv, nt, bad, n;
+        double (*clip)[4];
+        struct tri *tr = NULL;
+        struct state st = L->st;
+        char why[320];
+        int rhw;
+        u32 pass = 0, fail = 0, zr = 0, cul = 0;
+        float zlo = 1e30f, zhi = -1e30f;
+        memset(&ld[k], 0, sizeof ld[k]);
+        if (!L->done || !B || !nv) {
+            say("    later draw %lu: no data in the log\n", L->k);
+            continue;
+        }
+        clip = (double (*)[4])xrealloc(NULL, (size_t)nv * sizeof *clip);
+        if (later_positions(S, L, B, clip, nv, &rhw, why, sizeof why)) {
+            say("    later draw %lu: %s\n", L->k, why);
+            free(clip);
+            continue;
+        }
+        if (rhw) { st.zmin = 0.0f; st.zmax = 1.0f; }
+        nt = build_tris(&st, B, nv, &tr, &bad);
+        n = fm.nev;
+        raster_draw(&fm, &st, o, tr, nt, (const double (*)[4])clip, (u16)(1 + L->k), (int)rs_get(&st, RS_CULLMODE, 3),
+                    &written);
+        res->lat_draws++;
+        for (i = n; i < fm.nev; i++) {
+            res->ev[fm.ev[i].kind]++;
+            if (fm.ev[i].kind == EV_PASS) pass++;
+            else if (fm.ev[i].kind == EV_DEPTH) fail++;
+            else if (fm.ev[i].kind == EV_ZRANGE) zr++;
+            else cul++;
+            if (fm.ev[i].z < zlo) zlo = fm.ev[i].z;
+            if (fm.ev[i].z > zhi) zhi = fm.ev[i].z;
+        }
+        say("    later draw %lu: %s%lx%s, %u triangles (pt %lu), z %s %lu write %lu, cull %lu%s%s: %u pixels written; at the "
+            "gap pixels %u pass, %u fail the depth test, %u outside the depth range, %u culled", L->k,
+            L->vs ? "vs serial 0x" : "fixed function, FVF 0x", L->vs ? L->vs : L->fvf, rhw ? " (XYZRHW)" : "", nt, st.pt,
+            rs_get(&st, RS_ZENABLE, 1) ? "func" : "off, func", rs_get(&st, RS_ZFUNC, 4),
+            rs_get(&st, RS_ZWRITEENABLE, 1), rs_get(&st, RS_CULLMODE, 3),
+            rs_get(&st, RS_ALPHATESTENABLE, 0) ? ", alpha test" : "", rs_get(&st, RS_ALPHABLENDENABLE, 0) ? ", blended" : "",
+            written, pass, fail, zr, cul);
+        if (n < fm.nev) say(" (z there %.9g .. %.9g)", (double)zlo, (double)zhi);
+        say("%s\n", bad ? " (indices past the vertices)" : "");
+        ld[k].st = st;
+        ld[k].clip = clip;
+        ld[k].tr = tr;
+        ld[k].nt = nt;
+        ld[k].ok = 1;
+    }
+    for (i = 0; i < ngap; i++)
+        if (fm.who[gy[i] * fm.w + gx[i]] > 1) covered++;
+    res->gap_px = ngap;
+    res->lat_covered = covered;
+    say("  the model draws %u of the card's %u gap pixels with a later draw\n", covered, ngap);
+    for (i = 0; i < ngap && i < o->max_report; i++) {
+        u32 e;
+        say("    gap pixel %u,%u: depth buffer at the end %.9g, last written by %s", gx[i], gy[i],
+            (double)fm.z[gy[i] * fm.w + gx[i]], fm.who[gy[i] * fm.w + gx[i]] == 0 ? "the clear" :
+            fm.who[gy[i] * fm.w + gx[i]] == 1 ? "the water" : "a later draw");
+        if (fm.who[gy[i] * fm.w + gx[i]] > 1) say(" (%u)", fm.who[gy[i] * fm.w + gx[i]] - 1u);
+        say("\n");
+        for (e = 0; e < fm.nev; e++)
+            if (fm.ev[e].gap == i)
+                say("      %s %u: z %.9g (0x%08x) against %.9g: %s\n", fm.ev[e].draw == 1 ? "the water" : "later draw",
+                    fm.ev[e].draw == 1 ? 0u : fm.ev[e].draw - 1u, (double)fm.ev[e].z, (unsigned)b_of(fm.ev[e].z),
+                    (double)fm.ev[e].zbuf, ev_name[fm.ev[e].kind]);
+        for (k = 0; k < R->nlat; k++) {     /* what of each later draw lies nearest, exactly */
+            u32 t;
+            double zat = 0, d;
+            int inside;
+            if (!ld[k].ok) continue;
+            d = nearest_tri(&ld[k].st, ld[k].tr, ld[k].nt, (const double (*)[4])ld[k].clip, gx[i], gy[i], &t, &zat, &inside);
+            if (d > 8.0 || t == ~0u) continue;
+            say("      later draw %lu, exactly: %s triangle %u (%u %u %u), depth there %.9g\n", R->lat[k].k,
+                inside ? "inside" : "nearest", t, ld[k].tr[t].v[0], ld[k].tr[t].v[1], ld[k].tr[t].v[2], zat);
+            if (!inside) say("        %.4f px away\n", d);
+        }
+    }
+    for (k = 0; k < R->nlat; k++) {
+        free(ld[k].clip);
+        free(ld[k].tr);
+    }
+    free(ld);
+    free(fm.z);
+    free(fm.who);
+    free(fm.gap);
+    free(fm.ev);
+    free(gx);
+    free(gy);
+}
+
 static int analyse(const struct session *S, const struct record *R, const struct opts *o, struct topo *T, int *topo_dump,
                    struct result *res)
 {
@@ -1444,6 +2114,7 @@ static int analyse(const struct session *S, const struct record *R, const struct
         free(gb);
         free(cov_a);
     }
+    if (R->nlat) frame_model(S, R, o, tr, nt, (const double (*)[4])clip_b, res);
 out:
     free(cov.n);
     free(cov.first);
@@ -1470,10 +2141,42 @@ static float st_rand(void)              /* [-0.5, 0.5) */
  * capture.c writes them: a jittered grid of quads in the plane y = -1 under
  * m4x4 oPos, v0, c0 (clip = (x, y + 0.25, z / 2, z)), every triangle
  * clockwise on screen; `skip`: the index of a triangle left out, or -1 */
+/* a later draw of the self-test: a full-screen XYZRHW quad at depth z,
+ * data block b, depth test LESSEQUAL, no depth writes, no culling */
+static void st_later(FILE *f, unsigned long b, unsigned long k, float z)
+{
+    float q[4][5];
+    char line[512], *o;
+    u32 i;
+    for (i = 0; i < 4; i++) {
+        q[i][0] = (i & 1) ? 1024.0f : 0.0f;
+        q[i][1] = (i & 2) ? 768.0f : 0.0f;
+        q[i][2] = z;
+        q[i][3] = 1.0f;
+        q[i][4] = f_of(0xff808080u);
+    }
+    fprintf(f, "nv50hal: " CAPF_BLKIB "\n", b, 0ul, 0ul);
+    fprintf(f, "nv50hal: " CAPF_BLKVB "\n", b, 0ul, 20ul, 80ul);
+    for (o = line, i = 0; i < 80; i++) o += sprintf(o, "%02x", ((const u8 *)q)[i]);
+    {
+        char tag[32];
+        snprintf(tag, sizeof tag, "blkvbx %lu 0", b);
+        fprintf(f, "nv50hal: " CAPF_BYTES "\n", tag, 0ul, line);
+    }
+    fprintf(f, "nv50hal: " CAPF_LATER "\n", 1ul, k, 0ul, 0x44ul, 0ul, b);
+    fprintf(f, "nv50hal: " CAPF_LDRAW "\n", 1ul, k, 52ul, 5ul, 2ul, 0ul, 0ul, 0ul, 0ul, 4ul, "00000005 00000000 00000002 ");
+    fprintf(f, "nv50hal: " CAPF_RS "\n", 1ul, " 22=1 7=1 23=4 14=0 152=0");
+    fprintf(f, "nv50hal: " CAPF_LEND "\n", 1ul, k);
+}
+
+/* skip >= 0: also the picture after the water (a clear, and two later
+ * draws: a full-screen quad at depth 0.999 that must fill the missing
+ * triangle's pixels, one at 1 + 2^-23 that must not) and the card's gap at
+ * the missing triangle's centre */
 static void st_session(FILE *f, const u32 *vs, u32 nvs, long skip)
 {
     enum { GX = 48, GZ = 24 };
-    unsigned long nv = (GX + 1) * (GZ + 1), nprims = 0, i, j, k, n;
+    unsigned long nv = (GX + 1) * (GZ + 1), nprims = 0, i, j, k, n, gx = 0, gy = 0;
     static float vb[(GX + 1) * (GZ + 1)][5];
     static u16 ib[6 * GX * GZ];
     static const float c[4][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0.25f }, { 0, 0, 0.5f, 0 }, { 0, 0, 1, 0 } };
@@ -1492,12 +2195,25 @@ static void st_session(FILE *f, const u32 *vs, u32 nvs, long skip)
         for (i = 0; i < GX; i++) {
             u16 a = (u16)(j * (GX + 1) + i), b = (u16)(a + 1), cc = (u16)(a + GX + 1), d = (u16)(cc + 1);
             if ((long)nprims != skip) { ib[k++] = a; ib[k++] = cc; ib[k++] = b; }
+            else {                      /* the missing triangle's centre on screen (clip = (x, y + 0.25, z / 2, z)) */
+                double sx = 0, sy = 0;
+                const u16 t3[3] = { a, cc, b };
+                u32 q;
+                for (q = 0; q < 3; q++) {
+                    sx += 512.0 + 512.0 * vb[t3[q]][0] / vb[t3[q]][2];
+                    sy += 384.0 * (1.0 + 0.75 / vb[t3[q]][2]);
+                }
+                gx = (unsigned long)floor(sx / 3 + 0.5);
+                gy = (unsigned long)floor(sy / 3 + 0.5);
+            }
             nprims++;
             if ((long)nprims != skip) { ib[k++] = b; ib[k++] = cc; ib[k++] = d; }
             nprims++;
         }
     nprims = k / 3;
     fprintf(f, "nv50hal: cap: capture on, CapSkip 0\n");
+    if (skip >= 0)
+        fprintf(f, "nv50hal: " CAPF_CLEAR "\n", 0ul, 1024ul, 768ul, 7ul, 0x00ff00fful, (unsigned long)b_of(1.0f), 0x0aul);
     fprintf(f, "nv50hal: " CAPF_BEGIN "\n", 1ul, 1ul, 1000ul, 0x100000ul, 0ul, 1ul);
     fprintf(f, "nv50hal: " CAPF_DRAW "\n", 1ul, 3ul, 4ul, nprims, 3 * nprims, 2ul, 0ul, nv - 1, nv,
             "00000004 00000000 00000000 00000000 00000000 00000000 ");
@@ -1526,8 +2242,16 @@ static void st_session(FILE *f, const u32 *vs, u32 nvs, long skip)
         fprintf(f, "nv50hal: " CAPF_BYTES "\n", "vbx 0", i, line);
     }
     fprintf(f, "nv50hal: " CAPF_END "\n", 1ul);
-    fprintf(f, "nv50hal: " CAPF_HR "\n", 1ul, " 5:5+1 6:7+2");
-    fprintf(f, "nv50hal: " CAPF_HOLES "\n", 1ul, 0xff00fful, 2ul, 3ul, "");
+    if (skip >= 0) {
+        st_later(f, 0, 1, 0.999f);
+        st_later(f, 1, 2, f_of(0x3f800001u));
+        snprintf(line, sizeof line, " %lu:%lu+1", gy, gx);
+        fprintf(f, "nv50hal: " CAPF_HR "\n", 1ul, line);
+        fprintf(f, "nv50hal: " CAPF_HOLES "\n", 1ul, 0xff00fful, 1ul, 1ul, "");
+    } else {
+        fprintf(f, "nv50hal: " CAPF_HR "\n", 1ul, " 5:5+1 6:7+2");
+        fprintf(f, "nv50hal: " CAPF_HOLES "\n", 1ul, 0xff00fful, 2ul, 3ul, "");
+    }
 }
 
 /* The jittered grid whole must rasterise without a single uncovered pixel
@@ -1551,7 +2275,7 @@ static int selftest(void)
     st_session(f, vs, nvs, 600);
     fclose(f);
     if (read_log(path) || nsess != 2) { printf("selftest: the capture does not parse (%u sessions)\n", nsess); return 1; }
-    remove(path);
+    if (!getenv("GAPCHECK_KEEP")) remove(path);    /* GAPCHECK_KEEP=1: keep the synthetic capture */
     memset(&op, 0, sizeof op);
     op.snap_bits = 8;
     op.cull = -1;
@@ -1562,8 +2286,10 @@ static int selftest(void)
         struct result res;
         struct topo T;
         int topo_dump = -1, r;
-        if (S->nrec != 1 || !S->rec[0].done || S->rec[0].nholes != 2 || S->rec[0].scanned != 1) {
-            printf("selftest: session %u: records (%u, holes %u)\n", s + 1, S->nrec, S->nrec ? S->rec[0].nholes : 0);
+        if (S->nrec != 1 || !S->rec[0].done || S->rec[0].nholes != (s ? 1u : 2u) || S->rec[0].scanned != 1 ||
+            S->rec[0].nlat != (s ? 2u : 0u) || S->rec[0].has_clear != (int)s) {
+            printf("selftest: session %u: records (%u, holes %u, later %u, clear %d)\n", s + 1, S->nrec,
+                   S->nrec ? S->rec[0].nholes : 0, S->nrec ? S->rec[0].nlat : 0, S->nrec ? S->rec[0].has_clear : 0);
             fails++;
             continue;
         }
@@ -1576,6 +2302,13 @@ static int selftest(void)
             fails++;
         }
         if (s == 1 && !(res.gaps_b + res.tall_px_b)) { printf("selftest: the missing triangle is covered\n"); fails++; }
+        if (s == 1 && (res.gap_px != 1 || res.lat_draws != 2 || res.lat_covered != 1 || res.ev[EV_PASS] != 1 ||
+                       res.ev[EV_ZRANGE] != 1 || res.card_seen_b != 1)) {
+            printf("selftest: the picture after the water: %u gap px, %u later draws, %u covered, events %u %u %u %u, "
+                   "card gaps seen %u\n", res.gap_px, res.lat_draws, res.lat_covered, res.ev[0], res.ev[1], res.ev[2],
+                   res.ev[3], res.card_seen_b);
+            fails++;
+        }
         if (s == 1 && topo_dump >= 0 && T.boundary != 2 * (48 + 24) + 3) {
             printf("selftest: one-triangle edges %u, expected %u\n", T.boundary, 2 * (48 + 24) + 3);
             fails++;
@@ -1598,7 +2331,7 @@ int main(int argc, char **argv)
     struct topo T;
     struct session *S;
     struct result res;
-    u32 k, nrec = 0, nmod = 0, ncard = 0, nseen = 0;
+    u32 k, nrec = 0, nmod = 0, ncard = 0, nseen = 0, ngpx = 0, ncov = 0, nlatrec = 0, last = 0;
     memset(&op, 0, sizeof op);
     memset(&T, 0, sizeof T);
     op.snap_bits = 8;
@@ -1639,7 +2372,8 @@ int main(int argc, char **argv)
         printf("  session %u: %u record(s), %u full dump(s), %u picture(s) with uncovered pixels (%lu px)\n", k + 1,
                sess[k].nrec, sess[k].ndump, withholes, px);
     }
-    S = &sess[want_sess > 0 && (u32)want_sess <= nsess ? want_sess - 1 : nsess - 1];
+    for (k = 0; k < nsess; k++) if (sess[k].nrec) last = k;     /* by default the last session with records */
+    S = &sess[want_sess > 0 && (u32)want_sess <= nsess ? want_sess - 1 : last];
     for (k = 0; k < S->nrec; k++) {
         const struct record *R = &S->rec[k];
         int pick = want_rec >= 0 ? (long)R->no == want_rec : all ? 1 : holes_only ? R->nholes > 0 : (R->full || R->nholes > 0);
@@ -1649,9 +2383,17 @@ int main(int argc, char **argv)
         if (res.gaps_b) nmod++;
         ncard += res.card_runs;
         nseen += res.card_seen_b;
+        if (res.lat_draws) {
+            nlatrec++;
+            ngpx += res.gap_px;
+            ncov += res.lat_covered;
+        }
     }
     printf("\nsummary: %u record(s) analysed (%d failed), %u with gaps in the model (b); the card's gap runs: %u, of which "
            "%u uncovered in the model (b) too\n", nrec, nbad, nmod, ncard, nseen);
+    if (nlatrec)
+        printf("  with their later draws (%u record(s)): D3D's picture in the model draws %u of the card's %u gap pixels\n",
+               nlatrec, ncov, ngpx);
     if (topo_dump >= 0) topo_free(&T);
     return nbad ? 1 : 0;
 }

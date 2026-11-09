@@ -211,7 +211,7 @@ extern DWORD d3d_cap_skip;              /* registry CapSkip: ps 1.4 draws to pas
 void d3dcap_reset(void);
 void d3dcap_draw8(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt, DWORD nprims, const BYTE *const *vb,
                   const DWORD *avail, DWORD nv, const BYTE *ib, DWORD istride, DWORD ni, DWORD lo, DWORD hi);
-void d3dcap_clear(SURFREC *rt, DWORD color);
+void d3dcap_clear(SURFREC *rt, DWORD flags, DWORD color, float z, DWORD zfmt);
 
 /* Log budget: debugcon output traps to the host for every byte, so the
  * D3D paths log the first calls in full and then only what is new. */

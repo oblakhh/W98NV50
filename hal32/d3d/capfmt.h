@@ -20,6 +20,18 @@
  *   cap frame REC draw N tick MS same|changed..               frame record
  *     (cap draw, cap view, cap rs, cap c as above) cap fend REC
  *   cap hr REC Y:X+LEN ...; cap holes REC colour C runs N px N  at the Flip after REC
+ *
+ * Later draws, every DX8 draw after a ps 1.4 draw on its render target
+ * until the Flip (what may cover the cracks the water leaves), K = 1, 2 ..:
+ *
+ *   cap blkib B bytes N istride S, cap blkibx B OFF HEX..   a data block, once
+ *   cap blkvb B stream S stride X bytes N, cap blkvbx B S OFF HEX..
+ *   cap vsh SERIAL decl N code N, cap vshd SERIAL OFF T.., cap vshc ..   once per serial
+ *   cap later REC K vs SERIAL fvf X ps SERIAL blk B          B ~0: no data
+ *   cap ldraw REC K op .. (as cap draw)
+ *     (cap view, cap rs, cap c where they changed; cap ffm REC K with
+ *     WORLD VIEW PROJECTION, 48 hex floats, for fixed function) cap lend REC K
+ *   cap clear REC rt W H flags F colour C z Z zfmt X         every clear
  */
 #ifndef NV50HAL_CAPFMT_H
 #define NV50HAL_CAPFMT_H
@@ -38,5 +50,13 @@
 #define CAPF_FEND   "cap fend %lu"
 #define CAPF_HR     "cap hr %lu%s"              /* " Y:X+LEN" runs */
 #define CAPF_HOLES  "cap holes %lu colour %06lx runs %lu px %lu%s"
+#define CAPF_BLKIB  "cap blkib %lu bytes %lu istride %lu"
+#define CAPF_BLKVB  "cap blkvb %lu stream %lu stride %lu bytes %lu"
+#define CAPF_VSH    "cap vsh %lu decl %lu code %lu"
+#define CAPF_LATER  "cap later %lu %lu vs %lu fvf %lx ps %lu blk %lu"
+#define CAPF_LDRAW  "cap ldraw %lu %lu op %lu pt %lu nprims %lu ni %lu istride %lu lo %lu hi %lu nv %lu rec %s"
+#define CAPF_FFM    "cap ffm %lu %lu %s"
+#define CAPF_LEND   "cap lend %lu %lu"
+#define CAPF_CLEAR  "cap clear %lu rt %lu %lu flags %lx colour %08lx z %08lx zfmt %lx"
 
 #endif

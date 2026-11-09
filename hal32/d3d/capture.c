@@ -18,6 +18,14 @@
  *    every index the draw reads and every vertex byte it reads, raw;
  *  - for each later one a frame record: the draw parameters, and what
  *    differs from what the log says so far (constants, viewport, states);
+ *  - every later draw: the DX8 draws after it on its render target until
+ *    the Flip (the objects, the blended draw, the full-screen pass: what
+ *    may cover the cracks the water mesh leaves, 2026-11-09): their data
+ *    once per distinct (indices, vertices) as numbered blocks, a vertex
+ *    shader's declaration and tokens once per serial, WORLD / VIEW /
+ *    PROJECTION for fixed function, then per draw its parameters and what
+ *    changed of view, states and constants;
+ *  - every clear (flags, colour, depth, Z format);
  *  - at the Flip after it, the picture's runs of the render target's last
  *    colour clear (with PsDebug 0x20000: magenta), which no draw covered:
  *    the gaps as they came out, by frame record.
@@ -40,6 +48,8 @@
 #define CAP_DATA_MAX   (8ul << 20)      /* raw index and vertex bytes of one dump */
 #define CAP_RUNS_LINE  48u              /* uncovered runs per "cap hr" line */
 #define CAP_RUNS_MAX   2000u            /* uncovered runs logged per picture */
+#define CAP_BLK_MAX    512u             /* data blocks of later draws (distinct indices and vertices) */
+#define CAP_VSH_MAX    64u              /* vertex shaders of later draws */
 
 /* the render states the log follows (coverage, depth, culling, clipping) */
 static const WORD cap_rs_id[] = {
@@ -62,6 +72,12 @@ static struct {
     DWORD rs[CAP_NRS];
     SURFREC *clear_rt;                  /* the last colour clear: its target and colour (A8R8G8B8) */
     DWORD clear_color;
+    /* the later draws (after a ps 1.4 draw, on its render target, until the Flip) */
+    SURFREC *water_rt;
+    DWORD later;                        /* later draws of this picture so far */
+    DWORD nblk;                         /* data blocks in the log, and their sums */
+    struct { DWORD ib, vb; } blk[CAP_BLK_MAX];
+    DWORD nvsh, vsh[CAP_VSH_MAX];       /* vertex shaders whose tokens are in the log, by serial */
 } cap;
 
 DWORD d3d_cap_skip;                     /* registry CapSkip: ps 1.4 draws to pass before the first dump */
@@ -275,16 +291,115 @@ static void full_dump(const D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize,
     hal_log(CAPF_END, cap.rec);
 }
 
+static SURFREC *rt_of(const D3DCTX *c)
+{
+    return c->rt ? surf_of(c->rt->lpGbl) : NULL;
+}
+
+/* A later draw: one drawn after the ps 1.4 draw of this picture on the same
+ * render target (what may cover the cracks the water leaves). Its data go
+ * into the log once per distinct (indices, vertices), as a numbered block;
+ * a vertex shader's declaration and tokens once per serial; fixed-function
+ * draws carry WORLD, VIEW and PROJECTION. Then the draw line, and the view,
+ * render states and constants where they differ from what the log has. */
+static void later_draw(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt, DWORD nprims, const BYTE *const *vb,
+                       const DWORD *avail, DWORD nv, const BYTE *ib, DWORD istride, DWORD ni, DWORD lo, DWORD hi)
+{
+    DWORD k = ++cap.later, s, b, sib, svb = 2166136261ul, bytes[D3D_MAX_STREAMS], data = 0, i;
+    char words[8 * 9 + 1], *o = words;
+    sib = ib ? fnv(2166136261ul, ib, ni * istride) : 0;
+    if (ib) data += ni * istride;
+    for (s = 0; s < D3D_MAX_STREAMS; s++) {
+        bytes[s] = 0;
+        if (!vb[s]) continue;
+        bytes[s] = (nv - 1) * c->strm_stride[s] + c->lay8.vsize[s];
+        if (bytes[s] > avail[s]) bytes[s] = avail[s];
+        svb = fnv(svb ^ s, vb[s], bytes[s]);
+        data += bytes[s];
+    }
+    for (b = 0; b < cap.nblk && (cap.blk[b].ib != sib || cap.blk[b].vb != svb); b++) {}
+    if (b == cap.nblk) {
+        if (cap.nblk == CAP_BLK_MAX || data > CAP_DATA_MAX) {
+            hal_log("cap nodata %lu bytes (later draw %lu)", data, k);
+            b = 0xFFFFFFFFul;
+        } else {
+            char tag[24];
+            cap.blk[b].ib = sib;
+            cap.blk[b].vb = svb;
+            cap.nblk++;
+            hal_log(CAPF_BLKIB, b, ib ? ni * istride : 0, istride);
+            if (ib) {
+                wsprintfA(tag, "blkibx %lu", b);
+                log_bytes(tag, ib, ni * istride);
+            }
+            for (s = 0; s < D3D_MAX_STREAMS; s++)
+                if (vb[s]) {
+                    hal_log(CAPF_BLKVB, b, s, c->strm_stride[s], bytes[s]);
+                    wsprintfA(tag, "blkvbx %lu %lu", b, s);
+                    log_bytes(tag, vb[s], bytes[s]);
+                }
+        }
+    }
+    if (c->vs_serial && d3dsh_live(c->vs_idx, c->vs_serial)) {
+        for (i = 0; i < cap.nvsh && cap.vsh[i] != c->vs_serial; i++) {}
+        if (i == cap.nvsh && cap.nvsh < CAP_VSH_MAX) {
+            const DWORD *t;
+            DWORD n, nd;
+            char tag[24];
+            cap.vsh[cap.nvsh++] = c->vs_serial;
+            t = d3dsh_pre(c->vs_idx, &nd);
+            d3dsh_code(c->vs_idx, &n);
+            hal_log(CAPF_VSH, c->vs_serial, nd, n);
+            wsprintfA(tag, "vshd %lu", c->vs_serial);
+            log_tokens(tag, t, nd);
+            t = d3dsh_code(c->vs_idx, &n);
+            wsprintfA(tag, "vshc %lu", c->vs_serial);
+            log_tokens(tag, t, n);
+        }
+    }
+    for (i = 0; i < recsize / 4 && i < 8; i++) {
+        o = hex32(o, ((const DWORD *)rec)[i]);
+        *o++ = ' ';
+    }
+    *o = 0;
+    hal_log(CAPF_LATER, cap.water, k, c->vs_serial, c->fvf8, c->ps_serial, b);
+    hal_log(CAPF_LDRAW, cap.water, k, op, pt, nprims, ni, istride, lo, hi, nv, words);
+    log_view(c, FALSE);
+    log_consts(c, FALSE);
+    if (!c->vs_serial) {                /* fixed function: what transforms an XYZ position */
+        const DWORD *m[3];
+        char line[3 * 16 * 9 + 1];
+        o = line;
+        m[0] = (const DWORD *)&c->world[0];
+        m[1] = (const DWORD *)&c->view;
+        m[2] = (const DWORD *)&c->proj;
+        for (s = 0; s < 3; s++)
+            for (i = 0; i < 16; i++) {
+                o = hex32(o, m[s][i]);
+                *o++ = ' ';
+            }
+        *o = 0;
+        hal_log(CAPF_FFM, cap.water, k, line);
+    }
+    hal_log(CAPF_LEND, cap.water, k);
+}
+
 /* A DX8 draw about to be emitted (dp2.c draw8): its inputs into the log if
- * a ps 1.4 is bound. vb[s] / avail[s]: each stream's first vertex the draw
- * reads and the bytes readable there; ib: its first index (ni of istride
- * bytes), NULL for a draw without indices; lo, hi: the index range. */
+ * a ps 1.4 is bound, or if it is a later draw (above). vb[s] / avail[s]:
+ * each stream's first vertex the draw reads and the bytes readable there;
+ * ib: its first index (ni of istride bytes), NULL for a draw without
+ * indices; lo, hi: the index range. */
 void d3dcap_draw8(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt, DWORD nprims, const BYTE *const *vb,
                   const DWORD *avail, DWORD nv, const BYTE *ib, DWORD istride, DWORD ni, DWORD lo, DWORD hi)
 {
     DWORD bytes[D3D_MAX_STREAMS], sum_ib, sum_vb[D3D_MAX_STREAMS], s, data = 0;
     BOOL same;
-    if (cap.stopped || !ps14_bound(c)) return;
+    if (cap.stopped) return;
+    if (!ps14_bound(c)) {
+        if (cap.water && rt_of(c) == cap.water_rt)
+            later_draw(c, op, rec, recsize, pt, nprims, vb, avail, nv, ib, istride, ni, lo, hi);
+        return;
+    }
     if (++cap.seen <= d3d_cap_skip) return;
     if (cap.rec >= CAP_FRAMES_MAX) {
         cap.stopped = TRUE;
@@ -304,6 +419,8 @@ void d3dcap_draw8(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt,
     }
     cap.rec++;
     cap.water = cap.rec;
+    cap.water_rt = rt_of(c);
+    cap.later = 0;
     if (!same && cap.full < CAP_FULL_MAX) {
         cap.full++;
         cap.sum_ib = sum_ib;
@@ -319,11 +436,16 @@ void d3dcap_draw8(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt,
     hal_log(CAPF_FEND, cap.rec);
 }
 
-/* d3dhw_clear: a colour clear of rt with colour (A8R8G8B8, as cleared) */
-void d3dcap_clear(SURFREC *rt, DWORD color)
+/* d3dhw_clear: a clear of rt (flags D3DCLEAR_*) with colour (A8R8G8B8, as
+ * cleared) and depth z; zfmt: the Z buffer's format, 0 without one */
+void d3dcap_clear(SURFREC *rt, DWORD flags, DWORD color, float z, DWORD zfmt)
 {
-    cap.clear_rt = rt;
-    cap.clear_color = color;
+    if (flags & 1) {                    /* D3DCLEAR_TARGET */
+        cap.clear_rt = rt;
+        cap.clear_color = color;
+    }
+    if (!cap.stopped && rt)
+        hal_log(CAPF_CLEAR, cap.rec, rt->width, rt->height, flags, color, fbits(z), zfmt);
 }
 
 /* Flip, after the target's shadow went to its linear surface: if a ps 1.4
