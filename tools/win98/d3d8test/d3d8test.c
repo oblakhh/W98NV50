@@ -37,6 +37,11 @@
  * time from shaders.asm (tools/gen/d3dasm -h). Scenes known to fail
  * today print "FAIL(known: why)" and are counted apart.
  *
+ * Points (point_tests): D3DRS_POINTSIZE, PSIZE per vertex, the MIN/MAX
+ * clamps, POINTSPRITEENABLE (the sprite coordinate's orientation),
+ * POINTSCALEENABLE at three distances, and a vs 1.1 writing oPts; each
+ * square measured ("info: points: ...").
+ *
  * Every check prints one "d3d8test: ..." line to port 0xE9 (QEMU
  * debugcon, ~/win98/debugcon.log); failures contain "FAIL". The last line
  * counts them. Nothing on disk.
@@ -2449,12 +2454,365 @@ static void shader_tests(void)
     if (g_pcube) IDirect3DCubeTexture8_Release(g_pcube);
 }
 
+/* ------------------------------------------------------------ points
+ * Point size and point sprites (phase 6; CLAUDE.md rule 1: these scenes
+ * back MaxPointSize and D3DFVFCAPS_PSIZE). D3D draws a point of size s at
+ * (x, y) as the screen-aligned square [x - s/2, x + s/2) x [y - s/2, y +
+ * s/2) under the fill rule: pixel p (centre at the integer p) is covered
+ * when x - s/2 <= p < x + s/2. The size is D3DRS_POINTSIZE, or the
+ * vertex's PSIZE, or a vertex shader's oPts; with POINTSCALEENABLE (fixed
+ * function, untransformed vertices) it is Vh * size * sqrt(1 / (A + B De
+ * + C De^2)), De the distance from the eye; then clamped to
+ * [POINTSIZE_MIN, POINTSIZE_MAX] and MaxPointSize (D3D8 SDK "Point
+ * Sprites"). With POINTSPRITEENABLE every texture coordinate is the
+ * sprite coordinate, (0, 0) at the top-left corner to (1, 1) at the
+ * bottom-right; without it the point takes the vertex's coordinates.
+ * Each scene also prints the square every colour covers ("info: points:
+ * ..."): the size as measured. */
+
+typedef struct { float x, y, z, rhw, size; DWORD c; } PTLV;
+#define PTLV_FVF (D3DFVF_XYZRHW | D3DFVF_PSIZE | D3DFVF_DIFFUSE)
+
+static struct { DWORD c; int x0, y0, x1, y1; } g_box[8];
+static int g_nbox;
+static void (*g_after)(void);           /* run(): called after the comparison, then cleared */
+
+static void rsf(DWORD rs, float f)
+{
+    FW w;
+    w.f = f;
+    IDirect3DDevice8_SetRenderState(g_dev, rs, w.d);
+}
+
+/* the first integer at or above v (v >= 0) */
+static int ceil_pos(float v)
+{
+    int i = (int)v;
+    return (float)i < v ? i + 1 : i;
+}
+
+/* the square of a point of size s at (x, y) in want[], and in the box list */
+static void want_pt(float x, float y, float s, DWORD c)
+{
+    int x0 = ceil_pos(x - s / 2), x1 = ceil_pos(x + s / 2), y0 = ceil_pos(y - s / 2), y1 = ceil_pos(y + s / 2);
+    want_rect(x0, y0, x1, y1, c);
+    if (g_nbox < 8) {
+        g_box[g_nbox].c = c;
+        g_box[g_nbox].x0 = x0; g_box[g_nbox].y0 = y0; g_box[g_nbox].x1 = x1; g_box[g_nbox].y1 = y1;
+        g_nbox++;
+    }
+}
+
+/* what each colour of the box list covers on the target */
+static void box_report(const char *what)
+{
+    D3DLOCKED_RECT lr;
+    int i, x, y;
+    if (FAILED(IDirect3DSurface8_LockRect(g_rt, &lr, NULL, D3DLOCK_READONLY))) return;
+    for (i = 0; i < g_nbox; i++) {
+        int bx0 = W, by0 = H, bx1 = -1, by1 = -1;
+        DWORD w = narrow(g_box[i].c);
+        for (y = 0; y < H; y++)
+            for (x = 0; x < W; x++) {
+                const BYTE *p = (const BYTE *)lr.pBits + y * lr.Pitch + x * (g_bpp / 8);
+                if (chan_diff(widen(g_bpp == 16 ? *(const WORD *)p : *(const DWORD *)p), w) > 1) continue;
+                if (x < bx0) bx0 = x;
+                if (x > bx1) bx1 = x;
+                if (y < by0) by0 = y;
+                if (y > by1) by1 = y;
+            }
+        if (bx1 < 0)
+            say("info: points: %s: %06lx nowhere, want x %d-%d, y %d-%d (%dx%d)", what, g_box[i].c & 0xFFFFFF,
+                g_box[i].x0, g_box[i].x1 - 1, g_box[i].y0, g_box[i].y1 - 1, g_box[i].x1 - g_box[i].x0,
+                g_box[i].y1 - g_box[i].y0);
+        else
+            say("info: points: %s: %06lx covers x %d-%d, y %d-%d (%dx%d), want x %d-%d, y %d-%d (%dx%d)", what,
+                g_box[i].c & 0xFFFFFF, bx0, bx1, by0, by1, bx1 - bx0 + 1, by1 - by0 + 1, g_box[i].x0, g_box[i].x1 - 1,
+                g_box[i].y0, g_box[i].y1 - 1, g_box[i].x1 - g_box[i].x0, g_box[i].y1 - g_box[i].y0);
+    }
+    IDirect3DSurface8_UnlockRect(g_rt);
+}
+
+/* the point render states at D3D's defaults (D3D8 SDK D3DRENDERSTATETYPE) */
+static void pt_defaults(void)
+{
+    rsf(D3DRS_POINTSIZE, 1.0f);
+    rsf(D3DRS_POINTSIZE_MIN, 1.0f);
+    rsf(D3DRS_POINTSIZE_MAX, 64.0f);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_POINTSPRITEENABLE, FALSE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_POINTSCALEENABLE, FALSE);
+    rsf(D3DRS_POINTSCALE_A, 1.0f);
+    rsf(D3DRS_POINTSCALE_B, 0.0f);
+    rsf(D3DRS_POINTSCALE_C, 0.0f);
+}
+
+static void pt1(float x, float y, DWORD c)
+{
+    TLV v = tv(x, y, c);
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &v, sizeof(TLV));
+}
+
+static PTLV ptv(float x, float y, float s, DWORD c)
+{
+    PTLV v;
+    v.x = x; v.y = y; v.z = 0.5f; v.rhw = 1.0f; v.size = s; v.c = c;
+    return v;
+}
+
+/* D3DRS_POINTSIZE on pre-transformed vertices: 8 and 5 on pixel centres
+ * (8: every edge on one), 6 off the grid, 1, and 64 (MaxPointSize) */
+static void scene_pt_size(void)
+{
+    pt_defaults();
+    rsf(D3DRS_POINTSIZE, 8.0f);
+    pt1(20.0f, 20.0f, 0x00FF0000);
+    rsf(D3DRS_POINTSIZE, 5.0f);
+    pt1(60.0f, 20.0f, 0x0000FF00);
+    rsf(D3DRS_POINTSIZE, 6.0f);
+    pt1(90.3f, 20.7f, 0x000000FF);
+    rsf(D3DRS_POINTSIZE, 1.0f);
+    pt1(110.1f, 10.17f, 0x00FFFFFF);
+    rsf(D3DRS_POINTSIZE, 64.0f);
+    pt1(64.25f, 90.25f, 0x00FFFF00);
+    pt_defaults();
+    want_pt(20.0f, 20.0f, 8.0f, 0x00FF0000);
+    want_pt(60.0f, 20.0f, 5.0f, 0x0000FF00);
+    want_pt(90.3f, 20.7f, 6.0f, 0x000000FF);
+    want_pt(110.1f, 10.17f, 1.0f, 0x00FFFFFF);
+    want_pt(64.25f, 90.25f, 64.0f, 0x00FFFF00);
+}
+
+/* PSIZE per vertex (D3DFVF_PSIZE): 3, 7, 12, 2.5 in one draw;
+ * D3DRS_POINTSIZE 20 is not used */
+static void scene_pt_psize(void)
+{
+    PTLV v[4];
+    pt_defaults();
+    rsf(D3DRS_POINTSIZE, 20.0f);
+    v[0] = ptv(15.0f, 15.0f, 3.0f, 0x00FF0000);
+    v[1] = ptv(40.0f, 15.0f, 7.0f, 0x0000FF00);
+    v[2] = ptv(80.25f, 20.25f, 12.0f, 0x000000FF);
+    v[3] = ptv(20.0f, 60.0f, 2.5f, 0x00FFFFFF);
+    IDirect3DDevice8_SetVertexShader(g_dev, PTLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 4, v, sizeof(PTLV));
+    pt_defaults();
+    want_pt(15.0f, 15.0f, 3.0f, 0x00FF0000);
+    want_pt(40.0f, 15.0f, 7.0f, 0x0000FF00);
+    want_pt(80.25f, 20.25f, 12.0f, 0x000000FF);
+    want_pt(20.0f, 60.0f, 2.5f, 0x00FFFFFF);
+}
+
+/* POINTSIZE_MIN and _MAX on the render state's size and the vertex's */
+static void scene_pt_clamp(void)
+{
+    PTLV v[2];
+    pt_defaults();
+    rsf(D3DRS_POINTSIZE_MIN, 6.0f);
+    rsf(D3DRS_POINTSIZE, 2.0f);
+    pt1(20.0f, 20.0f, 0x00FF0000);                  /* 2 -> 6 */
+    rsf(D3DRS_POINTSIZE_MIN, 1.0f);
+    rsf(D3DRS_POINTSIZE_MAX, 10.0f);
+    rsf(D3DRS_POINTSIZE, 40.0f);
+    pt1(60.0f, 60.0f, 0x0000FF00);                  /* 40 -> 10 */
+    rsf(D3DRS_POINTSIZE_MIN, 6.0f);
+    v[0] = ptv(100.5f, 100.5f, 30.0f, 0x000000FF);  /* 30 -> 10 */
+    v[1] = ptv(20.25f, 100.25f, 1.0f, 0x00FFFFFF);  /* 1 -> 6 */
+    IDirect3DDevice8_SetVertexShader(g_dev, PTLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 2, v, sizeof(PTLV));
+    pt_defaults();
+    want_pt(20.0f, 20.0f, 6.0f, 0x00FF0000);
+    want_pt(60.0f, 60.0f, 10.0f, 0x0000FF00);
+    want_pt(100.5f, 100.5f, 10.0f, 0x000000FF);
+    want_pt(20.25f, 100.25f, 6.0f, 0x00FFFFFF);
+}
+
+/* a 4x4 texture in quadrants: top-left red, top-right green, bottom-left
+ * blue, bottom-right yellow */
+static const DWORD quad_col[4] = { 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFF00 };
+static DWORD tx_quadrants(UINT l, UINT x, UINT y) { (void)l; return quad_col[(x >= 2) + 2 * (y >= 2)]; }
+static IDirect3DTexture8 *g_qtex;
+
+/* a sprite of size 16 at (n + 0.25, m + 0.25) covers n - 7 .. n + 8; the
+ * coordinate at pixel p is (p - n + 7.75) / 16, never on a texel edge:
+ * the top-left quadrant is n - 7 .. n, the bottom-right n + 1 .. n + 8 */
+static void want_sprite(float x, float y)
+{
+    int n = (int)x, m = (int)y;
+    want_rect(n - 7, m - 7, n + 1, m + 1, quad_col[0]);
+    want_rect(n + 1, m - 7, n + 9, m + 1, quad_col[1]);
+    want_rect(n - 7, m + 1, n + 1, m + 9, quad_col[2]);
+    want_rect(n + 1, m + 1, n + 9, m + 9, quad_col[3]);
+}
+
+/* POINTSPRITEENABLE: a sprite without texture coordinates in its vertex,
+ * one whose vertex has (0.9, 0.1) (replaced: the four quadrants again),
+ * and with sprites off a point that takes its vertex's (0.9, 0.9): all
+ * yellow. The texture point sampled, clamped. */
+static void scene_pt_sprite(void)
+{
+    TTLV t;
+    pt_defaults();
+    tex_stage(g_qtex, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+    rsf(D3DRS_POINTSIZE, 16.0f);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_POINTSPRITEENABLE, TRUE);
+    pt1(32.25f, 32.25f, 0x00FFFFFF);
+    t = ttv(96.25f, 32.25f, 0.9f, 0.1f);
+    IDirect3DDevice8_SetVertexShader(g_dev, TTLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &t, sizeof(TTLV));
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_POINTSPRITEENABLE, FALSE);
+    t = ttv(64.25f, 96.25f, 0.9f, 0.9f);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &t, sizeof(TTLV));
+    pt_defaults();
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    want_sprite(32.25f, 32.25f);
+    want_sprite(96.25f, 32.25f);
+    want_rect(57, 89, 73, 105, quad_col[3]);
+}
+
+/* the first sprite's orientation, read inside each quadrant */
+static void sprite_report(void)
+{
+    static const char *qn[4] = { "top-left", "top-right", "bottom-left", "bottom-right" };
+    D3DLOCKED_RECT lr;
+    int q;
+    if (FAILED(IDirect3DSurface8_LockRect(g_rt, &lr, NULL, D3DLOCK_READONLY))) return;
+    for (q = 0; q < 4; q++) {
+        int x = (q & 1) ? 36 : 28, y = (q & 2) ? 36 : 28;
+        const BYTE *p = (const BYTE *)lr.pBits + y * lr.Pitch + x * (g_bpp / 8);
+        DWORD got = widen(g_bpp == 16 ? *(const WORD *)p : *(const DWORD *)p);
+        say("info: points: sprite quadrant %s at %d,%d is %06lx, the texture's %06lx", qn[q], x, y, got,
+            quad_col[q] & 0xFFFFFF);
+    }
+    IDirect3DSurface8_UnlockRect(g_rt);
+}
+
+/* square root by Newton's method (no C runtime), v > 0 */
+static float sqrt_n(float v)
+{
+    float r = v > 1.0f ? v : 1.0f;
+    int i;
+    for (i = 0; i < 40; i++) r = 0.5f * (r + v / r);
+    return r;
+}
+
+/* the view-space vertex at screen (sx, sy) and distance de from the eye,
+ * under scene_pt_scale's projection (x, y in [-1, 1] over the target, z / 10) */
+static LV lv_at(float sx, float sy, float de, DWORD c)
+{
+    LV v;
+    v.x = (sx - 64.0f) / 64.0f;
+    v.y = (64.0f - sy) / 64.0f;
+    v.z = sqrt_n(de * de - v.x * v.x - v.y * v.y);
+    v.c = c;
+    return v;
+}
+
+/* POINTSCALEENABLE, untransformed vertices, POINTSIZE 0.25, viewport
+ * height 128: A 0, B 0, C 1 at distances 2 and 4 give 128 * 0.25 / De =
+ * 16 and 8; A 1, B 2, C 1 at distance 3 gives 32 / sqrt(16) = 8 */
+static void scene_pt_scale(void)
+{
+    D3DMATRIX i, p;
+    LV v;
+    ident(&i);
+    ident(&p);
+    p._33 = 0.1f;
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_VIEW, &i);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_PROJECTION, &p);
+    pt_defaults();
+    rsf(D3DRS_POINTSIZE, 0.25f);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_POINTSCALEENABLE, TRUE);
+    rsf(D3DRS_POINTSCALE_A, 0.0f);
+    rsf(D3DRS_POINTSCALE_B, 0.0f);
+    rsf(D3DRS_POINTSCALE_C, 1.0f);
+    IDirect3DDevice8_SetVertexShader(g_dev, LV_FVF);
+    v = lv_at(32.25f, 32.25f, 2.0f, 0x00FF0000);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &v, sizeof(LV));
+    v = lv_at(96.25f, 32.25f, 4.0f, 0x0000FF00);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &v, sizeof(LV));
+    rsf(D3DRS_POINTSCALE_A, 1.0f);
+    rsf(D3DRS_POINTSCALE_B, 2.0f);
+    v = lv_at(32.25f, 96.25f, 3.0f, 0x000000FF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &v, sizeof(LV));
+    pt_defaults();
+    want_pt(32.25f, 32.25f, 16.0f, 0x00FF0000);
+    want_pt(96.25f, 32.25f, 8.0f, 0x0000FF00);
+    want_pt(32.25f, 96.25f, 8.0f, 0x000000FF);
+}
+
+/* vs 1.1: oPts from the vertex (6, and 20 against POINTSIZE_MAX 12); a
+ * shader without oPts takes D3DRS_POINTSIZE (5). POINTSCALEENABLE (with
+ * A 100) does not apply to a vertex shader's points. */
+typedef struct { float x, y, z, size; } P3S;
+static void scene_pt_vs(void)
+{
+    static const DWORD decl[] = { D3DVSD_STREAM(0), D3DVSD_REG(0, D3DVSDT_FLOAT3), D3DVSD_REG(1, D3DVSDT_FLOAT1),
+                                  D3DVSD_END() };
+    DWORD h = make_vs(decl, vs_psize, "m4x4 oPos, oPts from v1.x"), h2;
+    P3S v[2];
+    P3 q;
+    want_pt(20.0f, 20.0f, 6.0f, 0x00FF0000);
+    want_pt(60.25f, 20.25f, 12.0f, 0x0000FF00);
+    want_pt(20.0f, 60.0f, 5.0f, 0x000000FF);
+    if (!h) return;
+    pt_defaults();
+    vs_consts();
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_POINTSCALEENABLE, TRUE);
+    rsf(D3DRS_POINTSCALE_A, 100.0f);
+    rsf(D3DRS_POINTSIZE_MAX, 12.0f);
+    rsf(D3DRS_POINTSIZE, 5.0f);
+    IDirect3DDevice8_SetVertexShader(g_dev, h);
+    VSC(4, 1, 0, 0, 1);
+    v[0].x = 20.0f; v[0].y = 20.0f; v[0].z = 0.5f; v[0].size = 6.0f;
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &v[0], sizeof(P3S));
+    VSC(4, 0, 1, 0, 1);
+    v[1].x = 60.25f; v[1].y = 20.25f; v[1].z = 0.5f; v[1].size = 20.0f;
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &v[1], sizeof(P3S));
+    drop_vs(h);
+    h2 = make_vs(decl_v0, vs_m4x4_const, "m4x4 oPos, no oPts");
+    if (h2) {
+        IDirect3DDevice8_SetVertexShader(g_dev, h2);
+        VSC(4, 0, 0, 1, 1);
+        q.x = 20.0f; q.y = 60.0f; q.z = 0.5f;
+        IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_POINTLIST, 1, &q, sizeof(P3));
+        drop_vs(h2);
+    }
+    pt_defaults();
+}
+
+static void point_tests(void)
+{
+    D3DCAPS8 c;
+    ZeroMemory(&c, sizeof c);
+    if (SUCCEEDED(IDirect3DDevice8_GetDeviceCaps(g_dev, &c)))
+        say("points: MaxPointSize %ld.%02ld, FVFCaps %08lx (PSIZE %s)", (long)c.MaxPointSize,
+            (long)(c.MaxPointSize * 100.0f) % 100, c.FVFCaps, (c.FVFCaps & D3DFVFCAPS_PSIZE) ? "yes" : "no");
+    run(scene_pt_size, "points: POINTSIZE 8 and 5 on pixel centres, 6 off them, 1, 64", 0);
+    run(scene_pt_psize, "points: PSIZE per vertex 3, 7, 12, 2.5 (POINTSIZE 20 unused)", 0);
+    run(scene_pt_clamp, "points: POINTSIZE_MIN 6 and _MAX 10 on the render state's and the vertex's size", 0);
+    g_qtex = make_tex(4, 4, 1, tx_quadrants);
+    check(g_qtex != NULL, "points: 4x4 texture in quadrants");
+    if (g_qtex) {
+        g_after = sprite_report;
+        run(scene_pt_sprite, "points: POINTSPRITEENABLE, quadrants top-left to bottom-right; off: the vertex's "
+            "coordinates", 0);
+        IDirect3DTexture8_Release(g_qtex);
+    }
+    run(scene_pt_scale, "points: POINTSCALEENABLE, 16 at distance 2 and 8 at 4 (C 1), 8 at 3 (A 1, B 2, C 1)", 0);
+    run(scene_pt_vs, "points: vs 1.1 oPts 6, and 20 clamped to 12; a shader without oPts: POINTSIZE 5", 0);
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
 
 static void run(SCENE s, const char *name, int tol)
 {
+    void (*after)(void) = g_after;
+    g_after = NULL;
+    g_nbox = 0;
     base_state();
     clear(0x00202020);
     if (!begin()) {
@@ -2464,6 +2822,8 @@ static void run(SCENE s, const char *name, int tol)
     s();
     end();
     compare(name, tol);
+    if (g_nbox) box_report(name);
+    if (after) after();
 }
 
 static void s_blendop(void) { scene_blendop(g_arg); }
@@ -2706,6 +3066,7 @@ static void tests(void)
     }
     aniso_tests();
     shader_tests();
+    point_tests();
 out:
     if (g_z) IDirect3DSurface8_Release(g_z);
     if (g_rt) IDirect3DSurface8_Release(g_rt);

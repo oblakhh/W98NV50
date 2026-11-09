@@ -45,6 +45,13 @@ m4x4 oPos, v0, c0
 mov oD0, c4
 mov oFog, c5.x
 
+# points (point_tests): the size from v1.x (a FLOAT1 per vertex)
+=== vs_psize
+vs_1_1
+m4x4 oPos, v0, c0
+mov oD0, c4
+mov oPts, v1.x
+
 # ---------------------------------------------------------- pixel shaders
 
 === ps_mod
