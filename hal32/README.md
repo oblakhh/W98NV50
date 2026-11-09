@@ -351,7 +351,7 @@ tells which change a regression comes from:
 | 3 | 0x08 | every constant upload sends the whole set | only the words that differ from what the buffer holds |
 | 4 | 0x10 | every render and stage state change rebuilds all constants | only the states the constants read |
 | 5 | 0x20 | every DX8 draw copies its vertices and binds its streams again | a call's copies reused, unchanged bindings kept |
-| 6 | 0x40 | Flip waits for the new picture's GPU work | a Direct3D frame's start is written once its GPU work is done, at the latest by the next Flip |
+| 6 | 0x40 | Flip waits for the new picture's GPU work | vsync off: a Direct3D frame's start is written once its GPU work is done, at the latest by the next Flip |
 
     REGEDIT4
 
@@ -402,9 +402,10 @@ What each one does, and what to look for when it is suspected:
   exactly what is bound binds nothing (`binds kept`); no
   VERTEX_ARRAY_FLUSH without a CPU write; copies with 16-byte stores.
   Suspect it for: vertices from the wrong object or frame, spikes.
-- **0x40 Flip** (flip.c, "Running ahead"): a Direct3D frame whose rule
-  lets it be shown but whose GPU work is not done returns from Flip at
-  once; the first HAL entry that finds the work done writes its start,
+- **0x40 Flip** (flip.c, "Running ahead"): under the latest-wins rule
+  (vsync off, no frame limit; vsync on and frame limits wait as before),
+  a Direct3D frame whose rule lets it be shown but whose GPU work is not
+  done returns from Flip at once; the first HAL entry that finds the work done writes its start,
   and the next Flip waits for it before anything else. `flip_gpu` waits
   move from the frame's own Flip to the next one and shrink; the flip
   log's `written after Flip returned (run ahead)` counts them. Suspect

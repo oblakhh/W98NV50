@@ -60,20 +60,27 @@
  *
  * Running ahead (2026-11-09; PerfOff bit 6 puts it back). A start is
  * written by the CPU, so it must wait for the new picture's GPU work, and
- * until then Flip waited for it: the whole frame, CPU idle. Now a Direct3D
- * frame (a target with a render target shadow, whose picture the resolve
- * just queued) whose rule lets it be written but whose GPU work is not
- * done waits in flip_queued with flip_ready set: written by the first HAL
- * entry that finds the work done (flip_poll), and at the latest by the
- * next Flip, which first waits for it (flip_settle) and only then looks
- * at its own target, so the CPU is one frame ahead at most and no frame
- * is dropped for the GPU's sake. Until it is written the flip counts as
- * not done: GetFlipStatus says so, and a Lock or Blt of the memory still
- * on screen (vsync on) writes it first, then waits for its take as
- * before. The rules decide as before, one write later. DirectDraw-only
- * flips (no shadow) are not held: a program that flips and then waits for
- * input without calling the HAL would show its last frame only at the
- * next call.
+ * until then Flip waited for it: the whole frame, CPU idle. Now, under
+ * the latest-wins rule only, a Direct3D frame (a target with a render
+ * target shadow, whose picture the resolve just queued) whose rule lets
+ * it be written but whose GPU work is not done waits in flip_queued with
+ * flip_ready set. The first HAL entry
+ * that finds the work done writes it (flip_poll; the runtimes batch a
+ * frame's draws, so that is often the next frame's first
+ * DrawPrimitives2), at the latest the next Flip, which first waits for
+ * it (flip_settle) and only then looks at its own target: the CPU is one
+ * frame ahead at most, and no frame is dropped for the GPU's sake. Until
+ * it is written the flip counts as not done (GetFlipStatus, and a Lock or
+ * Blt of the memory still on screen writes it first; with run-ahead
+ * limited to vsync off neither changes an answer today, they keep the
+ * state machine whole if the limit goes). Not under vsync or a frame
+ * limit: the frame is held for the display there anyway, those rules
+ * never left a start to a later call, and a resolve from the back buffer
+ * (Blt or TEXBLT source, no flip_wait_for) would land on screen for as
+ * long as the held start waits. Not for DirectDraw-only flips (no shadow;
+ * ddtest flips and sleeps for the camera). A program that flips and then
+ * stops calling the HAL shows its last frame only at its next call, as
+ * the latest-wins queue already did.
  */
 #include "hal.h"
 #include "settings.h"
@@ -269,10 +276,13 @@ static BOOL flip_write(SURFREC *targ)
 }
 
 /* a target whose picture is still being drawn may wait for it after
- * Flip returned (run ahead, above) */
+ * Flip returned (run ahead, above): a Direct3D frame under the
+ * latest-wins rule (vsync off, no frame limit), the rule whose queue
+ * already leaves a start to a later HAL call; under vsync or a frame
+ * limit Flip waits as before */
 static BOOL run_ahead(const SURFREC *t)
 {
-    return !PERF_OLD(PERF_OFF_FLIP) && t->sh_handle && !chan_passed(t->last_seq);
+    return !PERF_OLD(PERF_OFF_FLIP) && flip_rule_now.latest && t->sh_handle && !chan_passed(t->last_seq);
 }
 
 /* the target run ahead left: written now, its GPU work waited for first
