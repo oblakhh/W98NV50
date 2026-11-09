@@ -53,6 +53,7 @@ static struct {
     SURFCOPY *copy;
     BOOL flip;                          /* a flip chain member: its handle moves (d3d_surface) */
     DWORD root;                         /* the top surface's handle that brought it in (forget) */
+    DWORD pid;                          /* the process whose heap holds `copy` (0: no copy) */
 } handles[MAX_HANDLES];
 static DWORD n_table_full;
 /* (ddlcl, handle) -> entry: an entry is linked while its handle is not 0
@@ -229,19 +230,32 @@ static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d)
 
 DWORD d3d_handle_gen = 1;
 
+/* The copy lives in the heap of the process that made it, at an address
+ * that means nothing in any other process: this table is in the DLL's
+ * shared section, but DDHELP (cleaning up after an application that
+ * exited) and other processes call in too. Only the owning process may
+ * read or free a copy; everyone else compares the pointer at most.
+ * (2026-11-09: DDHELP faulted in clear_entry reading c->pid of
+ * 3DMark2000's copy after the benchmark.) */
+static BOOL copy_here(DWORD i)
+{
+    return handles[i].copy && handles[i].pid == GetCurrentProcessId();
+}
+
 /* an entry goes: no context may keep its copy, and the copy goes too if
  * this process's heap holds it (another process's heap is not ours to
  * free; Windows frees it with the process) */
 static void clear_entry(DWORD i)
 {
     SURFCOPY *c = handles[i].copy;
+    BOOL own = copy_here(i);
     DWORD j, k;
-    if (c && handles[i].root) {
+    if (c && own && handles[i].root) {
         /* a level, face or attached surface: its parent's copy must not
          * link to it any more (texture.c walks those lists; 2026-11-07
          * review). The parent is one of the same family. */
         for (j = 0; j < MAX_HANDLES; j++) {
-            SURFCOPY *p = handles[j].copy;
+            SURFCOPY *p = copy_here(j) ? handles[j].copy : NULL;
             if (!p || j == i || handles[j].ddlcl != handles[i].ddlcl ||
                 (handles[j].handle != handles[i].root && handles[j].root != handles[i].root))
                 continue;
@@ -256,7 +270,7 @@ static void clear_entry(DWORD i)
             for (k = 0; k < FF_MAX_STAGES; k++)
                 if (ctxs[j].tex_lcl[k] == &c->lcl) ctxs[j].tex_lcl[k] = NULL;
         }
-        if (c->pid == GetCurrentProcessId()) HeapFree(GetProcessHeap(), 0, c);
+        if (own) HeapFree(GetProcessHeap(), 0, c);
     }
     if (handles[i].handle && !hidx_remove(&hix, i, (DWORD)handles[i].ddlcl, handles[i].handle) && n_hidx_bad++ < 8)
         hal_log("handle %lu (entry %lu): not in the hash index", handles[i].handle, i);
@@ -323,7 +337,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWO
     *ours = FALSE;
     if ((i = entry(ddlcl, handle)) == MAX_HANDLES) return NULL;
     s = handles[i].lcl;
-    if (s && handles[i].copy && s == &handles[i].copy->lcl && handles[i].copy->pid == GetCurrentProcessId())
+    if (s && copy_here(i) && s == &handles[i].copy->lcl)
         *ours = TRUE;
     if (!handles[i].flip || !s || !s->lpSurfMore || s->lpSurfMore->dwSurfaceHandle == handle) return s;
     *ours = FALSE;
@@ -370,7 +384,7 @@ void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
          * by our record of the memory */
         if (!handles[i].handle) continue;
         if (handles[i].orig != s &&
-            !(rec && handles[i].copy && handles[i].copy->gbl.dwReserved1 == rec &&
+            !(rec && copy_here(i) && handles[i].copy->gbl.dwReserved1 == rec &&
               handles[i].copy->gbl.fpVidMem == s->lpGbl->fpVidMem))
             continue;
         {
@@ -466,6 +480,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
     hidx_insert(&hix, freei, (DWORD)ddlcl, h);  /* the entry was free or cleared (unlinked) above */
     handles[freei].orig = s;
     handles[freei].copy = c;
+    handles[freei].pid = c ? GetCurrentProcessId() : 0;
     handles[freei].lcl = c ? &c->lcl : s;
     handles[freei].flip = (s->ddsCaps.dwCaps & DDSCAPS_FLIP) != 0;
     handles[freei].root = depth ? root : 0;

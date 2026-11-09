@@ -1332,6 +1332,17 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **DDHELP crash in nv50hal.dll fixed** (a latent bug, not
+  from the CPU-time changes): after 3DMark2000 exited, DDHELP faulted in
+  `clear_entry` (d3d/context.c) at `mov esi,[ebx+1f0h]`, reading
+  `c->pid` of a surface copy at 006a5e70, an address in 3DMark2000's
+  private heap. The handle table is in the DLL's shared section and other
+  processes (DDHELP cleaning up) call in, so every read of a copy now
+  checks the owner first (`handles[i].pid`, `copy_here`); the parent's
+  attach list, the lookup's "ours" test and d3d_surface_destroyed's record
+  compare were exposed the same way. Mapped with an unstripped build of
+  the same sources (objdump: _clear_entry+0x85). 3DMark2000 default
+  benchmark again (20318) and exit: no fault.
 - 2026-11-09, **HAL CPU-time changes (PerfOff bits 0x01-0x40) in the VM**:
   d3d8test 0, d3dtest 0, ddtest 0 with all on. 3DMark2001 SE, vsync off,
   Profile on, against the same conditions before the changes: **17496 ->
