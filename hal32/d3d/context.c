@@ -81,6 +81,13 @@ void d3d_read_ps_debug(void)
                 (v & SH_DEBUG_TEX_WAIT) ? ", wait after every fetch" : "", (v & SH_DEBUG_TEX_LOD0) ? ", texlod 0" : "",
                 (v & D3D_PSDBG_POINT) ? ", point sampling" : "", (v & D3D_PSDBG_CLAMP) ? ", clamp" : "");
     d3d_ps_debug = v;
+    /* the gap capture (capture.c) starts afresh with every context: one
+     * 3DMark2001 test is one context, its log one capture session */
+    if (v & D3D_PSDBG_CAPTURE) {
+        d3d_cap_skip = hal_reg_dword("CapSkip");
+        d3dcap_reset();
+        hal_log("cap: capture on, CapSkip %lu", d3d_cap_skip);
+    }
 }
 
 D3DCTX *ctx_of(ULONG_PTR id)

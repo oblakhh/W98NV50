@@ -302,6 +302,7 @@ Made for 3DMark2001 SE's Advanced Pixel Shader water (docs/hw/STATUS.md
 | 6 | 0x40 | every implicit-LOD fetch as `texlod` with LOD 0 (no derivatives, no LOD) |
 | 8 | 0x100 | the samplers of the draw: point filtering, no anisotropy, mip filter none, LOD clamped to 0 |
 | 9 | 0x200 | the samplers of the draw: CLAMP_TO_EDGE on u, v and w |
+| 20 | 0x100000 | the gap capture (below): the inputs of every draw with a ps 1.4 bound, and at each Flip the pixels no draw covered, into the log; changes nothing that is drawn |
 
 Output modes (alpha 1) keep the shader's own result in the program,
 multiplied by 0 and added (MUL_ZERO_WINS makes that exactly +0), so the
@@ -325,6 +326,51 @@ Setting it in the guest: a file `psdebug.reg` with
     "PsDebug"=dword:00000010
 
 and `regedit /s psdebug.reg` (dword:00000000 to switch it off).
+
+### PsDebug 0x100000: the gap capture
+
+For the 1-pixel gaps near the horizon of 3DMark2001's Advanced Pixel
+Shader water (docs/hw/STATUS.md 2026-11-09): whether the geometry as
+drawn has them, or the card loses pixels of geometry that has none, is
+decided offline from what the draw got (d3d/capture.c, line formats in
+d3d/capfmt.h). For every DX8 draw with an application ps 1.4 bound (the
+water: one per frame):
+
+- the first one (after `CapSkip` of them, a registry DWORD next to
+  PsDebug, default 0), and again whenever the indices or the vertices it
+  reads change (FNV-1a sums, at most 8 times): a full dump, `cap begin`
+  .. `cap end`: the draw token and its parameters (op, primitive, count,
+  index range, the record's words), render target and viewport, the
+  render states that shape coverage, the vertex declaration and layout,
+  vertex and pixel shader tokens, c0..c95, every index the draw reads and
+  every vertex byte it reads, raw hex (the water: about 350 KB);
+- every later one: a frame record, `cap frame` .. `cap fend`, with the
+  draw line and what differs from what the log has (constants, viewport,
+  render states);
+- at the Flip after it: the picture's runs of the render target's last
+  colour clear, `cap hr REC Y:X+LEN ...` and `cap holes REC ... runs N px
+  N` (the frame is waited for and read through BAR1, so the application
+  slows down; 3DMark2001 is timed, so it shows fewer frames, not other
+  ones). With the experiment's magenta clear (PsDebug 0x20000) the colour
+  is unambiguous; without it the application's own clear colour is
+  looked for.
+
+The capture starts afresh with every Direct3D context (one 3DMark2001
+test is one context). To run it: PsDebug `dword:00120000` (capture +
+magenta clear), start 3DMark2001 SE, run the Advanced Pixel Shader test
+alone, keep the debugcon log; then on Linux
+
+    build/gapcheck ~/win98/debugcon.log            # the full dump and every picture with gaps
+    build/gapcheck LOG --rec N --ppm /tmp/rN.ppm   # one record, with a coverage picture
+
+`tools/gapcheck/gapcheck.c` says what it reports: the vertex shader
+evaluated from the tokens (IEEE single and double) against the program
+nv50hal compiles run in the NV50 simulator, the pushed index words
+decoded again, the mesh's open edges and T-junctions, and a coverage
+model with D3D's viewport and top-left rules at 1/256 pixel: the card's
+gaps that the model covers point at the hardware or its state, gaps the
+model has too at the geometry (and (a) against (b) tells whether our
+compile makes them).
 
 The registry is read through ADVAPI32 (RegOpenKeyExA / RegQueryValueExA /
 RegCloseKey), which on Win98 SE are VxDCalls into VMM's registry

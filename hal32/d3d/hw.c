@@ -222,6 +222,7 @@ void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, co
         return;
     }
     if (!hw.z) buffers &= G3D_CLEAR_COLOR;
+    if ((d3d_ps_debug & D3D_PSDBG_CAPTURE) && (buffers & G3D_CLEAR_COLOR)) d3dcap_clear(rt, color);
     rgba[0] = (float)((color >> 16) & 0xFF) / 255.0f;
     rgba[1] = (float)((color >> 8) & 0xFF) / 255.0f;
     rgba[2] = (float)(color & 0xFF) / 255.0f;

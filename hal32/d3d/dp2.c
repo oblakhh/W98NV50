@@ -563,6 +563,7 @@ static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWO
 }
 
 static DWORD n_trace8;                  /* the first DX8 draws, step by step */
+static DWORD rec_size8(DWORD op);
 
 /* One DX8 draw token record. The layout's streams start at one vertex
  * index, vfirst; DRAWPRIMITIVE2, CLIPPEDTRIANGLEFAN and
@@ -679,6 +680,8 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
                 ctx->strm_um & 1 ? " (user memory)" : "", stride0, nv, (DWORD)vb[0], ctx->vs_handle,
                 ((const DWORD *)rec)[0], ((const DWORD *)rec)[1], ((const DWORD *)rec)[2]);
     n_trace8++;
+    if (d3d_ps_debug & D3D_PSDBG_CAPTURE)   /* the gap hunt: this draw's inputs into the log (capture.c) */
+        d3dcap_draw8(ctx, op, rec, rec_size8(op), pt, nprims, vb, avail, nv, ib, istride, ni, lo, hi);
     d3d_draw8(ctx, pt, nprims, vb, ctx->strm_stride, avail, nv, ib, istride, lo);
 }
 

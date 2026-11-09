@@ -457,6 +457,7 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
         return DDHAL_DRIVER_HANDLED;
     }
     shadow_resolve(targ);                       /* Direct3D: what was drawn into the shadow */
+    d3dcap_flip(targ);                          /* PsDebug 0x100000: its uncovered pixels into the log */
     if (r.latest && targ->win_off == scan_base) {
         /* vsync off, to the start written last (two buffers flipped faster
          * than the display: A, B, A, ... queued in turn): nothing to write.

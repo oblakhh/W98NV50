@@ -201,8 +201,17 @@ DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d);
  * samplers of a draw with a ps 1.4 program: */
 #define D3D_PSDBG_POINT    0x100u       /* point filtering, no anisotropy, LOD 0 only */
 #define D3D_PSDBG_CLAMP    0x200u       /* CLAMP_TO_EDGE on u, v and w */
+#define D3D_PSDBG_CAPTURE  0x100000u    /* capture.c: the ps 1.4 draws' inputs and gaps into the log */
 extern DWORD d3d_ps_debug;
 void d3d_read_ps_debug(void);           /* context.c */
+
+/* capture.c (PsDebug 0x100000, tools/gapcheck): every input of the draws
+ * with a ps 1.4 bound, and at Flip the pixels no draw covered */
+extern DWORD d3d_cap_skip;              /* registry CapSkip: ps 1.4 draws to pass first */
+void d3dcap_reset(void);
+void d3dcap_draw8(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt, DWORD nprims, const BYTE *const *vb,
+                  const DWORD *avail, DWORD nv, const BYTE *ib, DWORD istride, DWORD ni, DWORD lo, DWORD hi);
+void d3dcap_clear(SURFREC *rt, DWORD color);
 
 /* Log budget: debugcon output traps to the host for every byte, so the
  * D3D paths log the first calls in full and then only what is new. */
