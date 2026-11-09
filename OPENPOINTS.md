@@ -97,17 +97,24 @@ stabilisation and compatibility, then OpenGL (section 6).
   should recover (fini + re-init) instead of hanging.
 - **Default refresh of an analog screen** (owner, 2026-11-08): the
   secondary (no refresh control in Windows) got the highest rate inside
-  the EDID range (75 Hz on the EV2436W, an LCD); use the EDID preferred
-  timing's rate instead (60 on LCDs, often 85 on CRTs), clamped to the
-  range; "Optimal" in Display Properties likewise.
+  the EDID range (75 Hz on the EV2436W, an LCD). Written 2026-11-09
+  (docs/display-policy.md status 5, `disp: policy:` commit): the
+  preferred timing's rate, or the highest rate at or below it, for the
+  secondary and "Optimal"; unit-tested, not yet run in the VM (expect
+  `sec_refresh 60` / the EIZO at 60 Hz as the secondary).
 - **DX8 presentation intervals**: Win98 SE's DX8.1 runtime reports
   PresentationIntervals ONE only although D3DCAPS8 and DDCAPS2 offer
   IMMEDIATE and TWO..FOUR (STATUS.md 2026-11-08 "T0/T3"); find what the
   runtime keys on (a D3DCAPS8 field, the DX7 caps, a GUID_ query) before
   a DX8 game's own interval choice works; the tab's forced vsync/limit
   work regardless.
-- **Not advertised**: anisotropic filtering (`dwMaxAnisotropy` 1; plan: docs/drivertab-plan.md T9, FSAA T10), range
-  fog, edge antialiasing (3DMark2000's caps list shows all three "No");
+- **Anisotropic filtering** (T9, written 2026-11-09, not yet run in the
+  VM): MaxAnisotropy 16, D3DPRASTERCAPS_ANISOTROPY and MIN/MAGFANISOTROPIC
+  are advertised in the last `p6: aniso:` commit, backed by `d3d8test
+  aniso` and `d3dtest aniso`; if those fail in the VM, revert that commit
+  (rule 1). Cube textures do not advertise anisotropic filters.
+- **Not advertised**: range fog, edge antialiasing, FSAA (T10)
+  (3DMark2000's caps list showed them "No" with anisotropy);
   D3DRENDERSTATE_ANTIALIAS is ignored (EnvCube asks for SORTINDEPENDENT on
   its cube faces).
 - **L6V5U5 bump maps**: not offered because the G92 reads the 5-bit du/dv
@@ -355,12 +362,15 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma
   (`docs/hw/questions.md`, DESIGN.md).
-- **Fan control: done 2026-11-06** (core/therm.c, STATUS.md). Open: a
-  nouveau MMIO dump with nouveau driving the fan (0xe100, 0xe114/0xe118,
-  0x88050) to diff against (rule 5; VM off, card on nouveau); the
-  temperature and duty are only in the VxD's serial log (no ioctl yet;
-  the settings tab could show them); trip-point VBIOS tables are not
-  driven (left as the VBIOS set them).
+- **Fan control: done 2026-11-06** (core/therm.c, STATUS.md); the modes
+  (auto / fixed floor / do not control), THERM_GET/SET, `nvset fan` and
+  the tab's Fan group written 2026-11-09 (drivertab-plan T4), not yet run
+  in the VM. The rule-5 diff against nouveau is done (STATUS.md
+  2026-11-09, ref/dumps/2026-11-10-nouveau-fan.txt: same GPIO mode and
+  duty rounding; nouveau computes period 4166 where we keep the VBIOS's
+  4155). Open: trip-point VBIOS tables are not driven (left as the VBIOS
+  set them); nouveau's hardware thermal alarms (0x20480/0x204c0/0x204c4/
+  0x20414) are not programmed (no PBUS therm interrupt handler).
 - **Display connector / EDID**: the monitor (analog, through a
   DVI-I-to-VGA adapter) gets no EDID through nouveau ("DDC responded, but
   no EDID") while Windows reads it through the VBIOS (VBE/DDC): the

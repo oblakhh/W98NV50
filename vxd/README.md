@@ -33,11 +33,14 @@ Ioctls: GET_INFO, REG_PEEK (read-only), BO_ALLOC, BO_FREE, CHAN_CREATE,
 CHAN_DESTROY, SUBMIT, FENCE_WAIT (since then: the MODE_*, SCANOUT_*,
 PALETTE_SET and CURSOR_* calls of the display path; API 8, 2026-11-08:
 SETTINGS_GET/SET, the driver's settings, every SET logged as `settings:
-SET gen N`; THERM_GET/SET are reserved for T4 and answer
-ERROR_NOT_SUPPORTED). Since docs/drivertab-plan.md T2 (`registry.c`) the
-settings live in `HKLM\Software\nvlegacy\nv50`, one DWORD per field
-named like it (`scale`, `vsync`, `fps_div`, `fan_mode`, `fan_fixed`,
-`output`; a decimal string is read too): read at load through VMM's
+SET gen N`; since T4 THERM_GET reports the fan and the sensor and
+THERM_SET sets a mode without storing it, and a SETTINGS_SET that
+changes `fan_mode`/`fan_fixed` applies them at once; the stored mode is
+applied at load after `therm:` init, with a line `therm: fan mode
+...`). Since docs/drivertab-plan.md T2 (`registry.c`) the settings live in `HKLM\Software\nvlegacy\nv50`, one DWORD per field
+named like it (`scale1`, `vsync`, `fps_div`, `fan_mode`, `fan_fixed`,
+`primary`, `secondary`, `scale2` since API 9, `aniso` since T9; a decimal
+string is read too): read at load through VMM's
 `_RegOpenKey`/`_RegQueryValueEx` (the defaults of `core/settings.c` for
 what is absent, then clamped; one `settings: <name> <value> (registry |
 default | ...)` line each), written back with `_RegCreateKey`/

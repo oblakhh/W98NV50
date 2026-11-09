@@ -608,6 +608,25 @@ is audible; the mode survives a reboot. *Needs:* the card on nouveau
 (root helper exists), then the VM. *Parallel with M5:* yes (therm.c,
 vxd/ioctl.c cases, api.h appended).
 
+*Status 2026-11-09 (T4 written; rule-5 diff done on the card, not yet run
+in the VM).* The owner changed the third mode: **do not control**
+(NV50_FAN_VBIOS) puts the PWM back exactly as init found it (the
+VBIOS's power-on 73 %, period 4155, duty 3033) and the tick no longer
+touches the fan in that mode (no curve, no floor, no 90 C rule), and
+unload leaves it there. Auto is the curve; fixed N is a floor under the
+curve, raised to the VBIOS's minimum (27 %) by the VxD when it stores
+(SETTINGS_SET reports it as clamped). The duty read at init is rounded
+(73 %, nouveau truncates to 72). THERM_GET: the sensor read on the call,
+duty, target, mode, the effective floor, vbios_duty, the curve; THERM_SET
+a mode without storing (not used by the tab: SETTINGS_SET applies a
+changed fan mode at once). The stored mode is applied at load. nvset
+`fan auto|fixed N|vbios`, `nvset fan` prints THERM_GET. The tab's Fan
+group: three radio buttons ("Do not control (card default, 73 %)" from
+vbios_duty), the floor in an edit, a THERM_GET readout every second while
+the page is shown. `nv50tool therm auto|fixed N|vbios [s]` runs it over
+VFIO. Rule 5: STATUS.md 2026-11-09 (nouveau writes period 4166, we keep
+4155; the duty formula and 0xe100 agree).
+
 **T5 — The tab (VM).** `tab32/nv50cpl.dll` (new top-level directory,
 like `hal32/`; MinGW; `tab32/Makefile` with the `check_imports` audit
 against kernel32/user32/gdi32/advapi32/comctl32; `tab32/nv50cpl.rc`
@@ -718,6 +737,25 @@ compared against a reference pattern), then advertise up to 16x with
 force 2x..16x" (the HAL raises the sampler's level when forced).
 *Done when:* the check passes at every level and a game's distant
 textures sharpen with the forced setting.
+
+*Status 2026-11-09 (T9 written, not yet run in the VM).* Setting `aniso`
+in reserved[0]'s slot (0 = the application's choice, 2/4/8/16; registry
+value "aniso"; no layout change). The HAL raises LINEAR/ANISOTROPIC
+minification to the forced level, POINT untouched (hal32/README.md). The
+check: `d3d8test aniso` and `d3dtest aniso` draw a 128x128 floor (rhw 1
+to 0.25; u one texel a pixel in every row; footprint ratio 2 at the
+bottom to 32 at the top) textured with vertical stripes whose level 2
+and up are grey, and measure the stripes' contrast (mean absolute
+deviation of green per row) in four bands where the ratio is 2-4, 4-8,
+8-15, 18-30: N x must beat 1x by 24 in its band, no level may lose
+detail against the one below, 16x keeps 40 at the top where 1x keeps at
+most 8, and MAXANISOTROPY 1 with ANISOTROPIC filters equals trilinear
+exactly; d3d8test also forces 16x through SETTINGS_SET (equal to the
+application's 16x; point minification unchanged). The caps (MaxAnisotropy
+16, RASTERCAPS_ANISOTROPY, MIN/MAGFANISOTROPIC, not on cubes) are in a
+commit of their own after the tests: reverted if the VM run fails. The
+tab's D3D group has "Anisotropic filtering: Application's choice / 2x /
+4x / 8x / 16x"; nvset `aniso app|2|4|8|16`.
 
 **T10 — FSAA / multisampling (owner's request, 2026-11-08).** DESIGN.md
 deferred it ("Multisampling"); the G92 does 2x/4x(/8x) with block-linear

@@ -29,8 +29,11 @@ static void primcaps(D3DPRIMCAPS *c)
     ZeroMemory(c, sizeof *c);
     c->dwSize = sizeof *c;
     c->dwMiscCaps = D3DPMISCCAPS_MASKZ | D3DPMISCCAPS_CULLNONE | D3DPMISCCAPS_CULLCW | D3DPMISCCAPS_CULLCCW;
+    /* ANISOTROPY and the MINF/MAGFANISOTROPIC filters, MaxAnisotropy 16
+     * (extcaps): T9, backed by the aniso scenes of d3d8test and d3dtest
+     * (1x..16x on a steep floor, MAXANISOTROPY 1 = trilinear) */
     c->dwRasterCaps = D3DPRASTERCAPS_DITHER | D3DPRASTERCAPS_ZTEST | D3DPRASTERCAPS_FOGVERTEX | D3DPRASTERCAPS_FOGTABLE |
-                      D3DPRASTERCAPS_MIPMAPLODBIAS | D3DPRASTERCAPS_ZFOG | D3DPRASTERCAPS_WFOG;
+                      D3DPRASTERCAPS_MIPMAPLODBIAS | D3DPRASTERCAPS_ZFOG | D3DPRASTERCAPS_WFOG | D3DPRASTERCAPS_ANISOTROPY;
     c->dwZCmpCaps = D3DPCMPCAPS_NEVER | D3DPCMPCAPS_LESS | D3DPCMPCAPS_EQUAL | D3DPCMPCAPS_LESSEQUAL |
                     D3DPCMPCAPS_GREATER | D3DPCMPCAPS_NOTEQUAL | D3DPCMPCAPS_GREATEREQUAL | D3DPCMPCAPS_ALWAYS;
     c->dwAlphaCmpCaps = c->dwZCmpCaps;
@@ -54,7 +57,8 @@ static void primcaps(D3DPRIMCAPS *c)
                              D3DPTFILTERCAPS_MIPLINEAR | D3DPTFILTERCAPS_LINEARMIPNEAREST |
                              D3DPTFILTERCAPS_LINEARMIPLINEAR | D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR |
                              D3DPTFILTERCAPS_MIPFPOINT | D3DPTFILTERCAPS_MIPFLINEAR | D3DPTFILTERCAPS_MAGFPOINT |
-                             D3DPTFILTERCAPS_MAGFLINEAR;
+                             D3DPTFILTERCAPS_MAGFLINEAR | D3DPTFILTERCAPS_MINFANISOTROPIC |
+                             D3DPTFILTERCAPS_MAGFANISOTROPIC;
     c->dwTextureBlendCaps = D3DPTBLENDCAPS_DECAL | D3DPTBLENDCAPS_MODULATE | D3DPTBLENDCAPS_DECALALPHA |
                             D3DPTBLENDCAPS_MODULATEALPHA | D3DPTBLENDCAPS_COPY | D3DPTBLENDCAPS_ADD;
     c->dwTextureAddressCaps = D3DPTADDRESSCAPS_WRAP | D3DPTADDRESSCAPS_MIRROR | D3DPTADDRESSCAPS_CLAMP |
@@ -131,7 +135,7 @@ static void extcaps(D3DHAL_D3DEXTENDEDCAPS *e)
     e->dwMinStippleWidth = e->dwMaxStippleWidth = e->dwMinStippleHeight = e->dwMaxStippleHeight = 0;
     e->dwMaxTextureRepeat = 8192;
     e->dwMaxTextureAspectRatio = 4096;
-    e->dwMaxAnisotropy = 1;
+    e->dwMaxAnisotropy = 16;            /* T9: TSC 7 << 20; d3d8test/d3dtest aniso */
     /* no guard band yet: the runtime clips */
     e->dwStencilCaps = D3DSTENCILCAPS_KEEP | D3DSTENCILCAPS_ZERO | D3DSTENCILCAPS_REPLACE | D3DSTENCILCAPS_INCRSAT |
                        D3DSTENCILCAPS_DECRSAT | D3DSTENCILCAPS_INVERT | D3DSTENCILCAPS_INCR | D3DSTENCILCAPS_DECR;
@@ -187,11 +191,15 @@ static void caps8(D3DCAPS8 *c)
      * names for what the DX7 device does (mipmaps, power-of-two cubes) */
     c->TextureCaps = h->dpcTriCaps.dwTextureCaps | D3DPTEXTURECAPS_MIPMAP | D3DPTEXTURECAPS_CUBEMAP_POW2 |
                      D3DPTEXTURECAPS_MIPCUBEMAP;     /* d3d8test: cubes with two levels */
-    /* only the DX6+ filter bits (MINF/MIPF/MAGF), the DX5 ones are gone */
+    /* only the DX6+ filter bits (MINF/MIPF/MAGF), the DX5 ones are gone;
+     * anisotropic on 2D textures (d3d8test aniso), not on cubes (no
+     * scene samples a cube anisotropically) */
     c->TextureFilterCaps = h->dpcTriCaps.dwTextureFilterCaps &
                            (D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR | D3DPTFILTERCAPS_MIPFPOINT |
-                            D3DPTFILTERCAPS_MIPFLINEAR | D3DPTFILTERCAPS_MAGFPOINT | D3DPTFILTERCAPS_MAGFLINEAR);
-    c->CubeTextureFilterCaps = c->TextureFilterCaps;
+                            D3DPTFILTERCAPS_MIPFLINEAR | D3DPTFILTERCAPS_MAGFPOINT | D3DPTFILTERCAPS_MAGFLINEAR |
+                            D3DPTFILTERCAPS_MINFANISOTROPIC | D3DPTFILTERCAPS_MAGFANISOTROPIC);
+    c->CubeTextureFilterCaps = c->TextureFilterCaps & ~(DWORD)(D3DPTFILTERCAPS_MINFANISOTROPIC |
+                                                               D3DPTFILTERCAPS_MAGFANISOTROPIC);
     c->TextureAddressCaps = h->dpcTriCaps.dwTextureAddressCaps;
     c->LineCaps = D3DLINECAPS_TEXTURE | D3DLINECAPS_ZTEST | D3DLINECAPS_BLEND | D3DLINECAPS_ALPHACMP | D3DLINECAPS_FOG;
     c->MaxTextureWidth = e.dwMaxTextureWidth;

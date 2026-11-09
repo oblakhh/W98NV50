@@ -2534,6 +2534,12 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
           ((const FW *)&c.MaxPixelShaderValue)->d);
     check((c.PrimitiveMiscCaps & (D3DPMISCCAPS_BLENDOP | D3DPMISCCAPS_COLORWRITEENABLE)) ==
           (D3DPMISCCAPS_BLENDOP | D3DPMISCCAPS_COLORWRITEENABLE), "BLENDOP and COLORWRITEENABLE caps");
+    /* T9: backed by aniso_tests() */
+    check(c.MaxAnisotropy == 16 && (c.RasterCaps & D3DPRASTERCAPS_ANISOTROPY) &&
+          (c.TextureFilterCaps & (D3DPTFILTERCAPS_MINFANISOTROPIC | D3DPTFILTERCAPS_MAGFANISOTROPIC)) ==
+          (D3DPTFILTERCAPS_MINFANISOTROPIC | D3DPTFILTERCAPS_MAGFANISOTROPIC),
+          "anisotropic filtering caps: MaxAnisotropy %lu (16), RASTERCAPS_ANISOTROPY, MIN/MAGFANISOTROPIC",
+          c.MaxAnisotropy);
     for (i = 0; i < sizeof fm / sizeof fm[0]; i++) {
         hr = IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, dm->Format, fm[i].usage, fm[i].rt,
                                           fm[i].f);

@@ -664,6 +664,16 @@ Design decisions taken for H3 (2026-11-02):
   shows the settings (`flip chain: vsync ..., frame limit 1/N`), the
   first two Flip calls' flags and rule, and at the end `flips: chain done
   after N flips in T ms (R a second), W starts written; ...`.
+- Anisotropic filtering (docs/drivertab-plan.md T9, 2026-11-09): the TSC
+  takes D3DTSS_MAXANISOTROPY when the min or mag filter is ANISOTROPIC
+  (Mesa's nv50 encoding: 2/4/8 -> level >> 1 with the trilinear
+  optimisation bits, 12 -> 6, 16 -> 7). The driver's setting `aniso`
+  (2..16; the tab, `nvset aniso`) raises a LINEAR or ANISOTROPIC
+  minification to at least that level, point minification stays; read
+  through hal_settings in every sampler build, so it reaches a running
+  game within 250 ms. Caps: MaxAnisotropy 16, RASTERCAPS_ANISOTROPY,
+  MIN/MAGFANISOTROPIC (not for cubes), backed by `d3d8test aniso` and
+  `d3dtest aniso`.
 - One start pending at a time, whatever the chain length: a third buffer
   does not queue a second flip (no true triple buffering). Queuing two
   starts would need the EVO UPDATE queue depth measured first (T3's
