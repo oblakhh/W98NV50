@@ -160,6 +160,46 @@ static int cmd_rom(int argc, char **argv)
     return 0;
 }
 
+/* therm [auto|fixed N|vbios] [seconds]: core/therm.c on the card, as the
+ * VxD runs it (docs/drivertab-plan.md T4): init from the VBIOS, the mode,
+ * a tick every 500 ms for the seconds given (default 0: one tick), the
+ * fan registers before and after (0xe100 GPIO mode, 0xe114/0xe118 PWM 0,
+ * 0x20400 the sensor), for the diff against nouveau's (rule 5;
+ * ref/dumps/2026-11-10-nouveau-fan.txt). At the end the PWM goes back to
+ * what init found (the VBIOS mode), since nothing drives the fan after the
+ * tool exits. */
+static void therm_regs(const char *when)
+{
+    printf("%-6s e100 %08x  e114 %08x  e118 %08x  20400 %08x\n", when, nv_rd32(&core, 0xe100), nv_rd32(&core, 0xe114),
+           nv_rd32(&core, 0xe118), nv_rd32(&core, 0x20400));
+}
+
+static int cmd_therm(int argc, char **argv)
+{
+    u32 mode = NV50_FAN_AUTO, fixed = 50, secs = 0, i;
+    struct nv50_therm_info_out inf;
+    int a = 0;
+    if (a < argc && !strcmp(argv[a], "auto")) a++;
+    else if (a < argc && !strcmp(argv[a], "vbios")) { mode = NV50_FAN_VBIOS; a++; }
+    else if (a + 1 < argc && !strcmp(argv[a], "fixed")) { mode = NV50_FAN_FIXED; fixed = (u32)strtoul(argv[a + 1], NULL, 0); a += 2; }
+    if (a < argc) secs = (u32)strtoul(argv[a], NULL, 0);
+    therm_regs("before");
+    if (nv50_therm_init(&core) != NV50_OK) return 1;
+    nv50_therm_set_mode(&core, mode, fixed);
+    for (i = 0; i <= secs * 2u; i++) {
+        if (i) os_sleep_us(500000);
+        nv50_therm_tick(&core, 500);
+    }
+    nv50_therm_info(&core, &inf);
+    printf("therm: %u C, fan %u %% (target %u %%), mode %u, fixed %u %%, VBIOS %u %%, %u-%u %% over %u-%u C\n",
+           inf.temp, inf.duty, inf.target, inf.mode, inf.fixed, inf.vbios_duty, inf.min_duty, inf.max_duty, inf.t_lo,
+           inf.t_hi);
+    therm_regs("after");
+    nv50_therm_set_mode(&core, NV50_FAN_VBIOS, 0);
+    therm_regs("left");
+    return 0;
+}
+
 static int cmd_vram_test(void)
 {
     struct nv50_bo_alloc_in in;
@@ -1303,7 +1343,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -1328,6 +1368,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "poke"))      r = cmd_poke(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "dump"))      r = cmd_dump(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "rom"))       r = cmd_rom(argc - 2, argv + 2);
+    else if (!strcmp(argv[1], "therm"))     r = cmd_therm(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "vram-test")) r = cmd_vram_test();
     else if (!strcmp(argv[1], "init"))      r = bringup_init(&core);
     else if (!strcmp(argv[1], "chan-test")) r = bringup_init(&core) || bringup_chan_test(&core);

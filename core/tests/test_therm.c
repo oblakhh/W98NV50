@@ -62,6 +62,164 @@ static void check_gts250(const struct nv50_therm *t)
 
 static u32 duty_reg(u32 divs, u32 pct) { return ((divs * pct + 99) / 100) | 0x80000000u; }
 
+static void ticks(struct nv50_core *c, u32 n)
+{
+    while (n--) nv50_therm_tick(c, 500);
+}
+
+/* The fan modes (docs/drivertab-plan.md T4) on the fake card, which init
+ * found at the VBIOS's 73 % (period 4155, duty 3033). */
+static void test_modes(struct nv50_core *c)
+{
+    struct nv50_therm t = c->therm;
+    struct nv50_therm_info_out inf;
+    u32 w;
+
+    /* the target per mode and temperature (pure) */
+    t.mode = NV50_FAN_AUTO;
+    CHECK_EQ(nv50_therm_target(&t, 40), 27);
+    CHECK_EQ(nv50_therm_target(&t, 60), 27);
+    CHECK_EQ(nv50_therm_target(&t, 75), 63);
+    CHECK_EQ(nv50_therm_target(&t, 89), 97);
+    CHECK_EQ(nv50_therm_target(&t, 90), 100);
+    CHECK_EQ(nv50_therm_target(&t, 120), 100);
+    CHECK_EQ(nv50_therm_target(&t, -1), 100);           /* no reading: max */
+    t.mode = NV50_FAN_FIXED;
+    t.fixed = 40;
+    CHECK_EQ(nv50_therm_target(&t, 40), 40);            /* the floor */
+    CHECK_EQ(nv50_therm_target(&t, 70), 51);            /* 27 + 10 * 73 / 30 = 51: the curve above the floor */
+    CHECK_EQ(nv50_therm_target(&t, 66), 41);
+    CHECK_EQ(nv50_therm_target(&t, 65), 40);            /* the curve says 39 */
+    CHECK_EQ(nv50_therm_target(&t, 90), 100);
+    CHECK_EQ(nv50_therm_target(&t, -1), 100);
+    t.fixed = 85;
+    CHECK_EQ(nv50_therm_target(&t, 20), 85);
+    CHECK_EQ(nv50_therm_target(&t, 89), 97);
+    t.fixed = 10;                                        /* never below the VBIOS's minimum */
+    CHECK_EQ(nv50_therm_target(&t, 20), 27);
+    t.fixed = 140;
+    CHECK_EQ(nv50_therm_target(&t, 20), 100);
+    t.mode = NV50_FAN_VBIOS;
+    CHECK_EQ(nv50_therm_target(&t, 20), 73);
+    CHECK_EQ(nv50_therm_target(&t, 95), 73);
+    CHECK_EQ(nv50_therm_target(&t, -1), 73);
+    CHECK_EQ(nv50_therm_clamp_fixed(&t, 0), 27);
+    CHECK_EQ(nv50_therm_clamp_fixed(&t, 26), 27);
+    CHECK_EQ(nv50_therm_clamp_fixed(&t, 27), 27);
+    CHECK_EQ(nv50_therm_clamp_fixed(&t, 50), 50);
+    CHECK_EQ(nv50_therm_clamp_fixed(&t, 100), 100);
+    CHECK_EQ(nv50_therm_clamp_fixed(&t, 150), 100);
+
+    /* AUTO at 45 C: 27 % */
+    fake_set_reg(0x20400, 45);
+    ticks(c, 200);
+    CHECK_EQ(c->therm.percent, 27);
+
+    /* FIXED 40: up 3 % a bump period (the first step at once), then held */
+    nv50_therm_set_mode(c, NV50_FAN_FIXED, 40);
+    CHECK_EQ(c->therm.mode, NV50_FAN_FIXED);
+    CHECK_EQ(c->therm.fixed, 40);
+    ticks(c, 1);
+    CHECK_EQ(c->therm.percent, 30);
+    ticks(c, 3);
+    CHECK_EQ(c->therm.percent, 39);
+    ticks(c, 1);
+    CHECK_EQ(c->therm.percent, 40);
+    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 40));
+    ticks(c, 100);
+    CHECK_EQ(c->therm.percent, 40);
+    nv50_therm_info(c, &inf);
+    CHECK_EQ(inf.ok, 1); CHECK_EQ(inf.temp, 45); CHECK_EQ(inf.duty, 40); CHECK_EQ(inf.target, 40);
+    CHECK_EQ(inf.mode, NV50_FAN_FIXED); CHECK_EQ(inf.fixed, 40); CHECK_EQ(inf.vbios_duty, 73);
+    CHECK_EQ(inf.min_duty, 27); CHECK_EQ(inf.max_duty, 100); CHECK_EQ(inf.t_lo, 60); CHECK_EQ(inf.t_hi, 90);
+    /* hot: the curve lifts it above the floor; at the top max at once */
+    fake_set_reg(0x20400, 80);                           /* 27 + 20 * 73 / 30 = 75 */
+    ticks(c, 20);
+    CHECK_EQ(c->therm.percent, 75);
+    fake_set_reg(0x20400, 90);
+    ticks(c, 1);
+    CHECK_EQ(c->therm.percent, 100);
+    /* cool again: down at the slow-down rate, to the floor and not below */
+    fake_set_reg(0x20400, 45);
+    ticks(c, 4);
+    CHECK_EQ(c->therm.percent, 100);
+    ticks(c, 1);
+    CHECK_EQ(c->therm.percent, 97);
+    ticks(c, 1000);
+    CHECK_EQ(c->therm.percent, 40);
+    /* an unreadable sensor: max at once */
+    fake_set_reg(0x20400, 0x3fff);
+    ticks(c, 1);
+    CHECK_EQ(c->therm.percent, 100);
+    nv50_therm_info(c, &inf);
+    CHECK_EQ(inf.temp, NV50_THERM_NOTEMP); CHECK_EQ(inf.target, 100);
+    fake_set_reg(0x20400, 45);
+    ticks(c, 1000);
+    CHECK_EQ(c->therm.percent, 40);
+    /* below the VBIOS's minimum: clamped to it */
+    nv50_therm_set_mode(c, NV50_FAN_FIXED, 20);
+    CHECK_EQ(c->therm.fixed, 27);
+    ticks(c, 1000);
+    CHECK_EQ(c->therm.percent, 27);
+    nv50_therm_set_mode(c, NV50_FAN_FIXED, 250);
+    CHECK_EQ(c->therm.fixed, 100);
+    ticks(c, 1);
+    CHECK_EQ(c->therm.percent, 30);                      /* steps up, no jump */
+    ticks(c, 100);
+    CHECK_EQ(c->therm.percent, 100);
+    /* back to AUTO: steps down, never jumps */
+    nv50_therm_set_mode(c, NV50_FAN_AUTO, 50);
+    ticks(c, 1);
+    CHECK(c->therm.percent >= 97);
+    ticks(c, 1000);
+    CHECK_EQ(c->therm.percent, 27);
+    /* an unknown mode is AUTO */
+    nv50_therm_set_mode(c, 7, 50);
+    CHECK_EQ(c->therm.mode, NV50_FAN_AUTO);
+
+    /* VBIOS ("do not control"): the PWM back as init found it, at once,
+     * and from then on not one register access from the tick */
+    nv50_therm_set_mode(c, NV50_FAN_VBIOS, 50);
+    CHECK_EQ(c->therm.mode, NV50_FAN_VBIOS);
+    CHECK_EQ(fake_reg(0xe114), 4155);
+    CHECK_EQ(fake_reg(0xe118), 3033u | 0x80000000u);     /* the raw duty, not 73 % recomputed (3034) */
+    CHECK_EQ(fake_reg(0xe100) & 0x00010010, 0x10);
+    CHECK_EQ(c->therm.percent, 73);
+    w = fake_reg_writes(0xe118);
+    fake_set_reg(0x20400, 95);                           /* even hot: the firmware's setting stands */
+    ticks(c, 100);
+    fake_set_reg(0x20400, 0x3fff);
+    ticks(c, 100);
+    CHECK_EQ(fake_reg_writes(0xe118), w);
+    CHECK_EQ(fake_reg(0xe118), 3033u | 0x80000000u);
+    CHECK_EQ(c->therm.percent, 73);
+    fake_set_reg(0x20400, 52);
+    nv50_therm_info(c, &inf);                            /* the sensor read by THERM_GET itself */
+    CHECK_EQ(inf.ok, 1); CHECK_EQ(inf.temp, 52); CHECK_EQ(inf.duty, 73); CHECK_EQ(inf.target, 73);
+    CHECK_EQ(inf.mode, NV50_FAN_VBIOS); CHECK_EQ(inf.vbios_duty, 73);
+    /* again VBIOS: nothing written */
+    nv50_therm_set_mode(c, NV50_FAN_VBIOS, 50);
+    CHECK_EQ(fake_reg_writes(0xe118), w);
+    /* out of VBIOS: driven again, the first step at once (52 C: down toward 27) */
+    fake_set_reg(0x20400, 45);
+    nv50_therm_set_mode(c, NV50_FAN_AUTO, 50);
+    ticks(c, 1);
+    CHECK_EQ(c->therm.percent, 70);
+    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 70));
+    /* unloading in VBIOS mode leaves the fan as the firmware set it */
+    nv50_therm_set_mode(c, NV50_FAN_VBIOS, 50);
+    w = fake_reg_writes(0xe118);
+    nv50_therm_safe(c);
+    CHECK_EQ(fake_reg_writes(0xe118), w);
+    CHECK(!c->therm.ok);
+    nv50_therm_info(c, &inf);
+    CHECK_EQ(inf.ok, 0); CHECK_EQ(inf.temp, 45);
+    /* stored while not driven: applies nothing */
+    nv50_therm_set_mode(c, NV50_FAN_FIXED, 60);
+    CHECK_EQ(fake_reg_writes(0xe118), w);
+    CHECK(fake_lock_depth() == 0);
+}
+
 int main(void)
 {
     struct nv50_core c;
@@ -110,7 +268,9 @@ int main(void)
     fake_set_reg(0xe118, 3033);
     CHECK(nv50_therm_init(&c) == NV50_OK);
     CHECK(c.therm.ok);
-    CHECK_EQ(c.therm.percent, 72);
+    CHECK_EQ(c.therm.percent, 73);      /* 3033 / 4155 = 72.99 %, rounded */
+    CHECK_EQ(c.therm.vbios_percent, 73);
+    CHECK_EQ(c.therm.mode, NV50_FAN_AUTO);
     CHECK_EQ(c.therm.divs, 4155);
     CHECK_EQ(fake_reg(0x88050), 1);     /* ROM shadow back on */
     CHECK(fake_reg_writes(0x88050) == 2);
@@ -118,15 +278,15 @@ int main(void)
 
     /* the first tick writes the current duty back (no step yet) */
     nv50_therm_tick(&c, 500);
-    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 72));
+    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 73));
     CHECK_EQ(fake_reg(0xe114), 4155);
     CHECK_EQ(fake_reg(0xe100) & 0x00010010, 0x10);
     /* 41 C: down toward 27 %, 3 % per 2500 ms */
     for (i = 0; i < 4; i++) nv50_therm_tick(&c, 500);
-    CHECK_EQ(c.therm.percent, 72);
+    CHECK_EQ(c.therm.percent, 73);
     nv50_therm_tick(&c, 500);
-    CHECK_EQ(c.therm.percent, 69);
-    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 69));
+    CHECK_EQ(c.therm.percent, 70);
+    CHECK_EQ(fake_reg(0xe118), duty_reg(4155, 70));
     for (i = 0; i < 200; i++) nv50_therm_tick(&c, 500);
     CHECK_EQ(c.therm.percent, 27);
     /* 75 C: target 27 + 15 * 73 / 30 = 63 %, up 3 % per 500 ms */
@@ -149,6 +309,8 @@ int main(void)
     CHECK_EQ(c.therm.percent, 100);
     CHECK(fake_lock_depth() == 0);
 
+    test_modes(&c);
+
     /* an inverted line: duty = divs - duty */
     rom[0x110a + 3] |= 0x08;            /* log0 bit 0 (info bit 27) */
     for (i = 0; i < sizeof rom; i += 4)
@@ -157,9 +319,9 @@ int main(void)
     fake_set_reg(0xe118, 4155 - 3033);
     CHECK(nv50_therm_init(&c) == NV50_OK);
     CHECK(c.therm.invert);
-    CHECK_EQ(c.therm.percent, 72);
+    CHECK_EQ(c.therm.percent, 73);
     nv50_therm_tick(&c, 500);
-    CHECK_EQ(fake_reg(0xe118), (4155 - (4155 * 72 + 99) / 100) | 0x80000000u);
+    CHECK_EQ(fake_reg(0xe118), (4155 - (4155 * 73 + 99) / 100) | 0x80000000u);
 
     /* we stop driving it (timer gone, VxD unloaded): max, and no more ticks */
     nv50_therm_safe(&c);

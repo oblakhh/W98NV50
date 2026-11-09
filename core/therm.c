@@ -25,7 +25,15 @@
  *     table, an unknown PWM line, a missing sensor or a reading above
  *     NV50_THERM_SANE_MAX leave the fan alone (or at max_duty);
  *   - at or above the linear range's top the duty goes to max at once.
- * From source; verified on the GTS 250 as noted in docs/hw/STATUS.md.
+ * The modes (docs/drivertab-plan.md T4, api.h NV50_FAN_*): AUTO is the
+ * linear curve (nouveau's NVKM_THERM_CTRL_AUTO); FIXED is a user duty as
+ * a floor under the curve, never below the VBIOS's minimum (nouveau's
+ * MANUAL holds a duty whatever the temperature; ours does not); VBIOS
+ * hands the fan back to the firmware's power-on setting: the PWM as init
+ * found it, and no tick touches it (nouveau's NONE).
+ * From source; verified on the GTS 250 as noted in docs/hw/STATUS.md
+ * (2026-11-06, and 2026-11-09 against nouveau's own register values,
+ * ref/dumps/2026-11-10-nouveau-fan.txt).
  */
 #include "nv50core/core.h"
 #include "hw/nv50_regs_extra.h"
@@ -208,7 +216,9 @@ static int duty_get(struct nv50_core *c, const struct nv50_therm *t, u32 *divs_o
     if (!divs) return -1;
     if (duty > divs) divs = duty;
     if (t->invert) duty = divs - duty;
-    return (int)(duty * 100u / divs);
+    /* rounded (nouveau truncates): 3033 of 4155 is the 73 % the VBIOS
+     * means, and duty_set(73) gives 3034 back, not 2992 */
+    return (int)((duty * 100u + divs / 2u) / divs);
 }
 
 /* fanpwm.c nvkm_fanpwm_set over nv50_fan_pwm_set + nv50_fan_pwm_ctrl */
@@ -243,6 +253,34 @@ static u32 linear_target(const struct nv50_therm *t, int temp)
     return t->min_duty + ((u32)temp - t->t_lo) * (t->max_duty - t->min_duty) / (t->t_hi - t->t_lo);
 }
 
+u32 nv50_therm_clamp_fixed(const struct nv50_therm *t, u32 percent)
+{
+    if (percent < t->min_duty) return t->min_duty;
+    if (percent > t->max_duty) return t->max_duty;
+    return percent;
+}
+
+u32 nv50_therm_target(const struct nv50_therm *t, int temp)
+{
+    u32 lin = linear_target(t, temp), f;
+    if (lin < t->min_duty) lin = t->min_duty;
+    if (lin > t->max_duty) lin = t->max_duty;
+    switch (t->mode) {
+    case NV50_FAN_VBIOS:
+        return t->vbios_percent;
+    case NV50_FAN_FIXED:
+        f = nv50_therm_clamp_fixed(t, t->fixed);
+        return f > lin ? f : lin;
+    default:
+        return lin;
+    }
+}
+
+static const char *mode_name(u32 mode)
+{
+    return mode == NV50_FAN_FIXED ? "fixed" : mode == NV50_FAN_VBIOS ? "do not control" : "auto";
+}
+
 int nv50_therm_init(struct nv50_core *c)
 {
     struct nv50_therm *t = &c->therm;
@@ -269,6 +307,11 @@ int nv50_therm_init(struct nv50_core *c)
         return r;
     }
     now = duty_get(c, t, &divs);
+    if (now >= 0) {
+        t->vbios_pwm = NV_TRUE;
+        t->vbios_divs = divs;
+        t->vbios_duty = nv_rd32(c, PWM_DUTY(t->pwm)) & 0x7fffffffu;
+    }
     t->divs = divs ? divs : divs_from_freq(c, t);
     if (!t->divs) {
         os_warn("therm: fan PWM period unknown; fan left as the VBIOS set it");
@@ -280,6 +323,11 @@ int nv50_therm_init(struct nv50_core *c)
         return NV50_ERR_UNSUPP;
     }
     t->percent = now >= 0 ? (u32)now : t->max_duty;
+    /* VBIOS mode without a PWM to give back: max, the safe side */
+    t->vbios_percent = now >= 0 ? (u32)now : t->max_duty;
+    t->mode = NV50_FAN_AUTO;
+    t->fixed = nv50_therm_clamp_fixed(t, 50);
+    t->target = t->percent;
     t->ok = NV_TRUE;
     os_info("therm: %d C; fan on GPIO %u (PWM %u%s, period %u), %u %% now; linear %u-%u %% over %u-%u C, "
             "steps every %u ms up, %u ms down", t->temp, t->line, t->pwm, t->invert ? ", inverted" : "", t->divs,
@@ -287,15 +335,78 @@ int nv50_therm_init(struct nv50_core *c)
     return NV50_OK;
 }
 
+/* In VBIOS mode the fan already runs as the firmware set it and nobody
+ * ticks: left alone. */
 void nv50_therm_safe(struct nv50_core *c)
 {
     struct nv50_therm *t = &c->therm;
     if (!t->ok) return;
-    os_lock();
-    duty_set(c, t, t->max_duty);
-    os_unlock();
-    t->percent = t->max_duty;
+    if (t->mode != NV50_FAN_VBIOS) {
+        os_lock();
+        duty_set(c, t, t->max_duty);
+        os_unlock();
+        t->percent = t->max_duty;
+    }
     t->ok = NV_FALSE;
+}
+
+void nv50_therm_set_mode(struct nv50_core *c, u32 mode, u32 fixed)
+{
+    struct nv50_therm *t = &c->therm;
+    u32 was = t->mode, f;
+    if (mode > NV50_FAN_VBIOS) mode = NV50_FAN_AUTO;
+    f = nv50_therm_clamp_fixed(t, fixed);
+    t->mode = mode;
+    t->fixed = f;
+    if (!t->ok) return;
+    t->settle = NV_TRUE;
+    if (mode == NV50_FAN_VBIOS) {
+        if (was != NV50_FAN_VBIOS) {
+            os_lock();
+            if (t->vbios_pwm) {
+                NV_SRC("subdev/therm/nv50.c:90 nv50_fan_pwm_set (the values init found)");
+                nv_wr32(c, PWM_DIVS(t->pwm), t->vbios_divs);
+                nv_wr32(c, PWM_DUTY(t->pwm), t->vbios_duty | 0x80000000u);
+                nv_mask(c, t->ctrl, 0x00010001u << t->bit, 1u << t->bit);
+            } else {
+                duty_set(c, t, t->vbios_percent);
+            }
+            os_unlock();
+        }
+        t->percent = t->target = t->vbios_percent;
+        t->settle = NV_FALSE;
+        os_info("therm: fan mode do not control: the PWM as the VBIOS left it, %u %% (period %u, duty %u), not driven "
+                "from now on", t->vbios_percent, t->vbios_divs, t->vbios_duty);
+        return;
+    }
+    if (was == NV50_FAN_VBIOS) t->since_ms = t->bump_ms > t->slow_ms ? t->bump_ms : t->slow_ms;  /* the first step at once */
+    if (mode == NV50_FAN_FIXED)
+        os_info("therm: fan mode fixed %u %%%s: a floor under the curve (%u-%u %% over %u-%u C)", f,
+                f != fixed ? " (clamped to the VBIOS's range)" : "", t->min_duty, t->max_duty, t->t_lo, t->t_hi);
+    else
+        os_info("therm: fan mode auto: the VBIOS's curve, %u-%u %% over %u-%u C", t->min_duty, t->max_duty, t->t_lo, t->t_hi);
+}
+
+void nv50_therm_info(struct nv50_core *c, struct nv50_therm_info_out *o)
+{
+    struct nv50_therm *t = &c->therm;
+    int temp;
+    os_memset(o, 0, sizeof *o);
+    os_lock();
+    temp = temp_get(c);
+    os_unlock();
+    o->temp = temp < 0 ? NV50_THERM_NOTEMP : (u32)temp;
+    o->mode = t->mode;
+    if (!t->ok) return;
+    o->ok = 1;
+    o->duty = t->percent;
+    o->target = nv50_therm_target(t, temp);
+    o->fixed = t->fixed;
+    o->vbios_duty = t->vbios_percent;
+    o->min_duty = t->min_duty;
+    o->max_duty = t->max_duty;
+    o->t_lo = t->t_lo;
+    o->t_hi = t->t_hi;
 }
 
 /* therm/fan.c nvkm_fan_update, called every `ms`: 3 % toward the target
@@ -305,13 +416,12 @@ void nv50_therm_tick(struct nv50_core *c, u32 ms)
 {
     struct nv50_therm *t = &c->therm;
     u32 target, step;
-    if (!t->ok) return;
+    if (!t->ok || t->mode == NV50_FAN_VBIOS) return;
     os_lock();                          /* the fuse read is a read-modify-write of 0x1084 */
     t->temp = temp_get(c);
     os_unlock();
-    target = linear_target(t, t->temp);
-    if (target < t->min_duty) target = t->min_duty;
-    if (target > t->max_duty) target = t->max_duty;
+    target = nv50_therm_target(t, t->temp);
+    t->target = target;
     t->since_ms += ms;
     t->log_ms += ms;
     step = t->percent;
@@ -326,8 +436,14 @@ void nv50_therm_tick(struct nv50_core *c, u32 ms)
         t->since_ms = 0;
         t->written = NV_TRUE;
     }
-    if (t->log_ms >= 60000u) {
+    if (t->log_ms >= 60000u || (t->settle && t->percent == target)) {
         t->log_ms = 0;
-        os_info("therm: %d C, fan %u %% (target %u %%)", t->temp, t->percent, target);
+        if (t->mode == NV50_FAN_FIXED)
+            os_info("therm: %d C, fan %u %% (target %u %%, fixed %u %%%s)", t->temp, t->percent, target, t->fixed,
+                    t->settle ? ", reached" : "");
+        else
+            os_info("therm: %d C, fan %u %% (target %u %%, %s%s)", t->temp, t->percent, target, mode_name(t->mode),
+                    t->settle ? ", reached" : "");
+        t->settle = NV_FALSE;
     }
 }

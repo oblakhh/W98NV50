@@ -196,6 +196,14 @@ struct nv50_therm {
     u32 bump_ms, slow_ms;
     u32 percent, since_ms, log_ms;
     int temp;
+    /* the fan modes (docs/drivertab-plan.md T4; api.h NV50_FAN_*) */
+    u32 mode;                   /* NV50_FAN_*: AUTO after init */
+    u32 fixed;                  /* FIXED's floor, percent, inside min_duty..max_duty */
+    u32 target;                 /* what the last tick aimed for */
+    u32 vbios_percent;          /* the duty found at init (the VBIOS's power-on value), rounded */
+    u32 vbios_divs, vbios_duty; /* 0xe114 and 0xe118 (without the trigger bit) as found at init */
+    nv_bool vbios_pwm;          /* the PWM was on at init: VBIOS mode writes those two back */
+    nv_bool settle;             /* a mode changed: log the tick that reaches its target */
 };
 
 struct nv50_core {
@@ -280,7 +288,22 @@ void nv50_core_get_info(const struct nv50_core *c, struct nv50_info *out);
 int  nv50_therm_parse(const struct nv50_rom *r, struct nv50_therm *t);
 int  nv50_therm_init(struct nv50_core *c);          /* VBIOS fan tables through PROM; NV50_OK = we drive the fan */
 void nv50_therm_safe(struct nv50_core *c);          /* we stop driving it: max duty, so it cannot stay low */
-void nv50_therm_tick(struct nv50_core *c, u32 ms);  /* every `ms` (the VxD: 500) */
+void nv50_therm_tick(struct nv50_core *c, u32 ms);  /* every `ms` (the VxD: 500); nothing in NV50_FAN_VBIOS */
+/* The duty the mode wants at `temp` (C, < 0 = no reading): AUTO the
+ * VBIOS's linear curve, FIXED the larger of the floor and the curve,
+ * VBIOS the power-on duty; the curve gives max_duty without a reading and
+ * from t_hi up. Pure: for the tests and THERM_GET. */
+u32  nv50_therm_target(const struct nv50_therm *t, int temp);
+/* The fixed floor a percent becomes: inside min_duty..max_duty. */
+u32  nv50_therm_clamp_fixed(const struct nv50_therm *t, u32 percent);
+/* A mode now (THERM_SET, SETTINGS_SET, the settings at load): unknown
+ * modes are AUTO, `fixed` is clamped. AUTO and FIXED step toward their
+ * target at the curve's rate from the next tick; VBIOS writes the PWM
+ * back as init found it and stops driving it. Stored even when the driver
+ * does not drive the fan (t->ok 0), to apply nothing. */
+void nv50_therm_set_mode(struct nv50_core *c, u32 mode, u32 fixed);
+/* THERM_GET: the sensor read now, the rest as the fan is driven. */
+void nv50_therm_info(struct nv50_core *c, struct nv50_therm_info_out *o);
 
 /* clk.c: the clocks as the PLLs are set (read only, nvkm/subdev/clk/nv50.c) */
 u32  nv50_clk_crystal(u32 strap);                   /* kHz, from the 0x101000 strap */

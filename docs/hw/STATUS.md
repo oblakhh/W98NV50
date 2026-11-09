@@ -1332,6 +1332,44 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **the fan registers under nouveau, diffed against
+  core/therm.c (rule 5; drivertab-plan T4)**. VM off, card bound to
+  nouveau with `nvlegacy-gpu-bind nouveau` (host kernel 7.0), read with
+  `nvapeek` and hwmon, then back on vfio-pci; the dump with nouveau
+  driving the fan is ref/dumps/2026-11-10-nouveau-fan.txt (the usual
+  `nouveau-dump.sh` ranges plus PNVIO 0xe000-0xefff and PTHERM
+  0x20000-0x20fff).
+  - First bind: the card came from our driver at 27 % (period 4155, duty
+    1122 = 0x462, 0xe100 = 0x5910). nouveau read 27 %, its AUTO target at
+    48 C, and wrote nothing (fan.c nvkm_fan_update returns when the duty
+    already matches): hwmon pwm1 27, pwm1_enable 2 (AUTO), pwm1_min 27,
+    max 100, temp1 48 C; 0x20400 = 0x30 (48 C, the same reading);
+    auto_point1 90 C, max 95, crit 105, emergency 110 C.
+  - Second bind, after `nv50tool poke e118 80000bd9` (the VBIOS's 73 %):
+    nouveau stepped 73 -> 48 -> 33 -> 27 % within 10 s (3 % a second
+    going down: its 1 s therm poll calls nvkm_fan_update each time, so the
+    VBIOS's 2500 ms slow-down period does not hold; ours keeps 3 % per
+    2.5 s) and wrote **period 4166 (0x1046)**, its pwm_clock / pwm_freq
+    (0x410c = 2, 0xc040 = 0x2c801c33 bit 23: 100 MHz >> 2 x 10 / 24 /
+    2500 Hz), with duty = (divs x percent + 99) / 100: 48 % = 2000
+    (0x7d0), 33 % = 1375 (0x55f), 27 % = 1125 (0x465), written with bit 31
+    (it reads back clear). 0xe100 = 0x5910 throughout (GPIO 4 in PWM
+    mode, bit 4; bit 20 clear), as the VBIOS leaves it.
+  - **Ours writes the same**: `nv50tool therm auto|fixed N|vbios [s]`
+    (new; core/therm.c over VFIO, the PWM put back as found at the end):
+    at 44 C auto on the first bind's state wrote period 4155, duty
+    0x80000462 (27 %), 0xe100 0x5910 unchanged; on nouveau's state (period
+    4166) it keeps 4166 and writes 0x465 for 27 %, nouveau's own value;
+    `fixed 40` stepped 27 -> 40 % in 2.5 s (0x67e of 4155). The one
+    difference is the period: we keep what we find (the VBIOS's 4155 after
+    POST), nouveau computes 4166 when it writes; 0.3 % of the frequency,
+    no difference in duty (the same rounding).
+  - nouveau programs the thermal alarms (0x20480 = 0x6e 110 C shutdown,
+    0x204c0 = 0x69 105 C critical, 0x204c4 = 0x5a 90 C fan boost, 0x20414
+    = 0x5f 95 C downclock); we do not (no PBUS therm interrupt handler;
+    the polled curve goes to 100 % from 90 C).
+  - The card was left at the VBIOS's power-on values (period 4155, duty
+    3033 = 73 %) with `nv50tool poke` after the checks.
 - 2026-11-09, **APS horizon lines: closed, not ours.** The owner ran the
   same test on a Radeon X800 Pro (native ps 1.4 path): the same 1-px
   lines at the horizon. They are 3DMark2001's own (the water mesh open at
