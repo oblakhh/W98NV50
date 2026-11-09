@@ -256,7 +256,7 @@ static const char *const cat_names[PC_WAIT] = {
     "cpucopy", "clear", "flip", "lock", "blt", "other", "vxd", "log"
 };
 static const char *const wait_names[PW_N] = {
-    "flip_gpu", "flip_line", "onscreen", "lock", "blt", "sysblt", "gdi", "ring", "pb", "texblt", "texfree",
+    "flip_gpu", "flip_line", "flip_lead", "onscreen", "lock", "blt", "sysblt", "gdi", "ring", "pb", "texblt", "texfree",
     "progreset", "free", "init", "vblank"
 };
 static const char *const ent_names[PE_N] = { "dp2", "clear", "flip", "lock", "blt", "other" };

@@ -49,6 +49,7 @@ enum {
 enum {
     PW_FLIP_GPU,    /* flip_write: the new picture's GPU work done before its start is written */
     PW_FLIP_LINE,   /* flip_write: not in the 8 lines before the take point */
+    PW_FLIP_LEAD,   /* Flip (latest wins): the GPU work of the Flip FLIP_LEAD flips back (flip_lead) */
     PW_ONSCREEN,    /* flip_wait_for: memory still on screen (vsync on) */
     PW_LOCK,        /* Lock: the surface's last fence */
     PW_BLT,         /* Blt: a blit that touches the primary finishes before Blt returns */

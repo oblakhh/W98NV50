@@ -103,13 +103,40 @@ stabilisation and compatibility, then OpenGL (section 6).
   written"). Not the D3D run-ahead (PerfOff 0x40): with it disabled the
   low windows stay; the pre-optimisation log of 2026-11-09 has one such
   window too (99.8 flips/s, 11.3 starts/s). DirectDraw flips are fine
-  (ddtest vsync off: ~70 starts/s at 75 Hz). Suspect: latest-wins writes
-  a start only from a HAL entry after the take, and with GPU-bound frames
-  each new Flip supersedes the queued one before its GPU work is done
-  ("never shown"); a fix needs the start written when the frame's GPU
-  work completes (an interrupt/fence-driven write in the VxD, or a
-  GPU-side flip through the EVO channel). Until then: vsync on (the
-  default "application") does not stutter.
+  (ddtest vsync off: ~70 starts/s at 75 Hz). Mechanism (static analysis
+  of hal32/flip.c, 2026-11-09 evening, not yet measured): under latest
+  wins a Flip whose target is queued (the last start not taken yet) or is
+  the start on screen ("same") returns without any GPU wait, and with two
+  buffers that is every Flip between two take points; in a GPU-bound
+  scene the CPU therefore submits as many frames inside one refresh as
+  the pushbuffer holds (256 KB; the fill-rate tests push a few KB a
+  frame: tens to hundreds of frames, each queued target superseded before
+  its GPU work is done), and the first Flip after the take waits in
+  flip_write's chan_wait for the GPU to get through the burst (hundreds
+  of ms). Every frame of a burst carries nearly the same application
+  clock, so the animation freezes and jumps at the rate of the bursts:
+  the 4-8 starts a second. PerfOff 0x40 only moves the wait into the
+  same Flip, hence "the low windows stay". Fix on branch
+  `worktree-agent-a99d55069ed83b071` (flip.c `flip_lead`, FLIP_LEAD 2,
+  PerfOff 0x80 lifts it; core/settings.c `nv50_flip_lead`, unit-tested):
+  every Direct3D Flip under latest wins first waits for the GPU work of
+  the Flip two before it, so the CPU is at most two frames ahead, the
+  GPU always has a frame queued, and the queued start's work is done by
+  the time the display takes the one before it. To measure: 3DMark2001
+  fill-rate tests with vsync off, the flip log's starts per 600 flips
+  (expect ~one per refresh) and the score (expect unchanged; a
+  `flip_lead` wait per Flip with small pushbuffer bytes per frame would
+  mean the GPU starves between frames, then FLIP_LEAD 3). Beyond it, the
+  display-side fixes stay open: a GPU-side flip (nouveau's
+  nv50_display_flip_next: an EVO base/sync channel per head acquiring a
+  semaphore the render channel releases after the resolve, so the start
+  changes the moment the frame is done with no CPU in the loop; needs the
+  base channels, their DMA objects and the semaphore memory in the VxD,
+  hardware work on the card), or the VxD writing the queued start from
+  the vblank interrupt once its fence has passed (one start a refresh
+  without a HAL call, but a frame of latency and an interrupt path the VxD
+  does not have yet). Until measured: vsync on (the default
+  "application") does not stutter.
 - **Default refresh of an analog screen** (owner, 2026-11-08): the
   secondary (no refresh control in Windows) got the highest rate inside
   the EDID range (75 Hz on the EV2436W, an LCD). Written 2026-11-09

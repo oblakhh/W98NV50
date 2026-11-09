@@ -40,6 +40,8 @@ DWORD hal_reg_dword(const char *name);
 #define PERF_OFF_CONSTDIRTY 0x10u       /* constants: every render or stage state change rebuilds them all */
 #define PERF_OFF_VERTEX    0x20u        /* vertices: every DX8 draw copies its own, streams bound again */
 #define PERF_OFF_FLIP      0x40u        /* Flip waits for the new picture's GPU work before it returns */
+#define PERF_OFF_LEAD      0x80u        /* latest wins: a Flip the rule lets through returns without any GPU wait
+                                         * (the CPU runs as far ahead as the pushbuffer lets it; flip.c flip_lead) */
 extern DWORD hal_perf_off;
 #define PERF_OLD(bit)      ((hal_perf_off & (bit)) != 0)
 void hal_read_perf_off(void);           /* the registry value, logged when it changes */

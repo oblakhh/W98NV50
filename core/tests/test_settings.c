@@ -415,6 +415,50 @@ static void test_takes_time(void)
     CHECK_EQ(nv50_flip_takes_time(2000000, 625, 625, 20000), 99);
 }
 
+/* the bounded run-ahead: Flip k waits for the fence of Flip k - n */
+static void test_lead(void)
+{
+    u32 h[4], p = 0, i;
+    for (i = 0; i < 4; i++) h[i] = 0;
+    /* n = 2 (hal32/flip.c FLIP_LEAD): the first two Flips wait for nothing
+     * (fence 0 = none), the third for the first's fence, and so on */
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 101), 0);
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 102), 0);
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 103), 101);
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 104), 102);
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 105), 103);
+    CHECK_EQ(h[0], 105);                /* the ring: the oldest (104) is at p */
+    CHECK_EQ(h[1], 104);
+    CHECK_EQ(p, 1);
+    /* n = 1: the previous Flip's fence (one frame ahead, the run-ahead
+     * settle of 2026-11-09) */
+    h[0] = 0;
+    p = 0;
+    CHECK_EQ(nv50_flip_lead(h, 1, &p, 7), 0);
+    CHECK_EQ(nv50_flip_lead(h, 1, &p, 8), 7);
+    CHECK_EQ(nv50_flip_lead(h, 1, &p, 9), 8);
+    CHECK_EQ(p, 0);
+    /* n = 4: the whole history is kept in order */
+    for (i = 0; i < 4; i++) h[i] = 0;
+    for (i = 1; i <= 4; i++) CHECK_EQ(nv50_flip_lead(h, 4, &p, 200 + i), 0);
+    for (i = 5; i <= 12; i++) CHECK_EQ(nv50_flip_lead(h, 4, &p, 200 + i), 200 + i - 4);
+    /* n = 0 (no bound): the fence itself, so a wait on it is a wait for
+     * this Flip's own work, the behaviour PerfOff 0x40 restores */
+    CHECK_EQ(nv50_flip_lead(h, 0, &p, 55), 55);
+    /* a position past the end (a smaller n than before) starts over */
+    p = 7;
+    for (i = 0; i < 4; i++) h[i] = 0;
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 400), 0);
+    CHECK_EQ(p, 1);
+    /* a chain reset (hal32/flip.c flip_new_chain zeroes both): the first
+     * Flips of the next chain wait for nothing again */
+    for (i = 0; i < 4; i++) h[i] = 0;
+    p = 0;
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 300), 0);
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 301), 0);
+    CHECK_EQ(nv50_flip_lead(h, 2, &p, 302), 300);
+}
+
 int main(void)
 {
     test_abi();
@@ -426,6 +470,7 @@ int main(void)
     test_rule();
     test_takes_line();
     test_takes_time();
+    test_lead();
     if (fails) {
         fprintf(stderr, "test_settings: %d failure(s)\n", fails);
         return 1;

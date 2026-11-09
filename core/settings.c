@@ -168,3 +168,15 @@ u32 nv50_flip_takes_time(u32 us, u32 lines, u32 total, u32 frame_us)
     first = lines * (frame_us / total) + lines * (frame_us % total) / total + frame_us;
     return us < first ? 0 : 1 + (us - first) / frame_us;
 }
+
+u32 nv50_flip_lead(u32 *hist, u32 n, u32 *pos, u32 seq)
+{
+    u32 oldest;
+    if (!n) return seq;
+    if (*pos >= n) *pos = 0;
+    oldest = hist[*pos];                /* a ring, not a shift: a shift loop becomes a memmove call,
+                                         * which the CRT-less tools (nvset) do not link */
+    hist[*pos] = seq;
+    *pos = *pos + 1 == n ? 0 : *pos + 1;
+    return oldest;
+}

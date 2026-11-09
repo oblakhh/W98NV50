@@ -126,4 +126,12 @@ u32 nv50_flip_takes_line(u32 wline, u32 take, u32 wraps, u32 line);
  * total 0 (unknown) one take per 50 ms. */
 u32 nv50_flip_takes_time(u32 us, u32 lines, u32 total, u32 frame_us);
 
+/* Running ahead, bounded (hal32/flip.c flip_lead): hist[0..n-1] holds the
+ * fences of the last n Flips as a ring whose oldest entry is at *pos (0 =
+ * none yet; the caller zeroes both for a new chain). The new Flip's fence
+ * `seq` replaces the oldest, which is returned: the caller waits for it
+ * before Flip returns, so the CPU is at most n frames ahead of the GPU
+ * whatever the vsync rule let Flip skip. n 0 returns seq itself. */
+u32 nv50_flip_lead(u32 *hist, u32 n, u32 *pos, u32 seq);
+
 #endif

@@ -383,13 +383,14 @@ tells which change a regression comes from:
 | 4 | 0x10 | every render and stage state change rebuilds all constants | only the states the constants read |
 | 5 | 0x20 | every DX8 draw copies its vertices and binds its streams again | a call's copies reused, unchanged bindings kept |
 | 6 | 0x40 | Flip waits for the new picture's GPU work | vsync off: a Direct3D frame's start is written once its GPU work is done, at the latest by the next Flip |
+| 7 | 0x80 | a Flip the latest-wins rule lets through returns without any GPU wait (the CPU runs as far ahead as the pushbuffer lets it) | vsync off: every Direct3D Flip waits for the GPU work of the Flip two before it (flip.c `FLIP_LEAD`), 2026-11-09 evening |
 
     REGEDIT4
 
     [HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50]
-    "PerfOff"=dword:0000007f
+    "PerfOff"=dword:000000ff
 
-(0x7f: everything as before.)
+(0xff: everything as before; 0x7f everything as before but the lead bound.)
 
 What each one does, and what to look for when it is suspected:
 
@@ -442,6 +443,21 @@ What each one does, and what to look for when it is suspected:
   log's `written after Flip returned (run ahead)` counts them. Suspect
   it for: tearing with vsync on, a frame shown late or not at all, a
   program that stops drawing and shows the frame before its last.
+- **0x80 lead bound** (flip.c flip_lead, `FLIP_LEAD` 2, core/settings.c
+  `nv50_flip_lead`): under latest wins a Flip whose target is queued (the
+  last start not taken yet) or is the start on screen returned without any
+  GPU wait, so between two take points the CPU submitted as many frames as
+  the pushbuffer holds (3DMark2001's fill-rate tests: tens to hundreds),
+  and the first write after the take waited for the GPU to get through
+  them all: the animation froze and jumped, 4-8 starts a second
+  (OPENPOINTS, the vsync-off stutter). Now every Direct3D Flip under
+  latest wins first waits for the GPU work of the Flip two before it: at
+  most two frames ahead, the GPU always fed, every wait at most two
+  frames. `flip_lead` in the profile's waits, `held to 2 frames ahead of
+  the GPU` in the flip log. Suspect it for: a lower score in a GPU-bound
+  test (the GPU starving between frames would show as a `flip_lead` wait
+  per Flip with the pushbuffer bytes per frame small), a hang at Flip
+  (`fence not reached` names PW_FLIP_LEAD's wait).
 
 Not done, and why (2026-11-09):
 

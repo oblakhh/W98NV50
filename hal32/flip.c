@@ -81,7 +81,31 @@
  * ddtest flips and sleeps for the camera). A program that flips and then
  * stops calling the HAL shows its last frame only at its next call, as
  * the latest-wins queue already did.
+ *
+ * Running ahead, bounded (2026-11-09 evening; PerfOff bit 7 lifts the
+ * bound). Under latest wins a Flip returns without touching the GPU
+ * whenever the display has not taken the last start yet (the target
+ * waits in flip_queued) or the target is the start on screen (its picture
+ * lands there in place, "same"): with two buffers that is every Flip
+ * between two take points, and nothing holds the CPU to the GPU. In a
+ * GPU-bound scene (3DMark2001's fill-rate tests: a few draws a frame, the
+ * GPU 10 ms behind each) the CPU submits as many frames inside one
+ * refresh as the pushbuffer takes (256 KB, tens to hundreds of frames;
+ * the vertex ring's 4 MB segments hold thousands), each queued target
+ * superseded before its work is done. The first Flip after the take then
+ * waits for the GPU to get through the whole burst (flip_write's
+ * chan_wait, hundreds of ms), and on screen the animation freezes (every
+ * frame of the burst carries nearly the same clock) and jumps: the 4-8
+ * starts a second of OPENPOINTS, with PerfOff 0x40 alike (the wait moves
+ * into the same Flip). So every Direct3D Flip under latest wins waits for
+ * the GPU work of the Flip FLIP_LEAD flips before it (flip_lead,
+ * nv50_flip_lead): the CPU is at most FLIP_LEAD frames ahead, the GPU
+ * always has a frame queued, every wait is at most that long, and the
+ * queued target's work is done by the time the display has taken the
+ * start before it, so one start a take point reaches the display. The
+ * profile shows the waits as `flip_lead`; the flip log counts them.
  */
+#define FLIP_LEAD 2
 #include "hal.h"
 #include "settings.h"
 
@@ -104,6 +128,7 @@ static BOOL flip_ready;         /* flip_queued's rule let it be written: only it
 static BOOL flip_entry;         /* inside Flip's hal_enter: Flip decides what to write itself
                                  * (shared like the rest; DirectDraw serialises the entries, and
                                  * at worst another process's entry skips one poll) */
+static u32 flip_lead_hist[FLIP_LEAD], flip_lead_pos;    /* the fences of the last FLIP_LEAD Direct3D flips (flip_lead) */
 
 /* Statistics per chain, logged every 600 flips for the first reports and
  * once when the chain goes: how flips end (H5: Donuts showed 64 frames a
@@ -111,6 +136,7 @@ static BOOL flip_entry;         /* inside Flip's hal_enter: Flip decides what to
 static struct {
     DWORD flips, writes, still, limited, queued, skipped, same, by_line, timed, limit, nostatus, reports, late_max, crossed;
     DWORD ahead;                /* run ahead: written after Flip returned, once the GPU was done */
+    DWORD lead;                 /* Flips that waited for the GPU work of FLIP_LEAD flips back (flip_lead) */
     LARGE_INTEGER t0;
 } fs;
 static struct {
@@ -285,6 +311,25 @@ static BOOL run_ahead(const SURFREC *t)
     return !PERF_OLD(PERF_OFF_FLIP) && flip_rule_now.latest && t->sh_handle && !chan_passed(t->last_seq);
 }
 
+/* The bound on running ahead (above): a Direct3D Flip under latest wins
+ * waits for the GPU work of the Flip FLIP_LEAD flips before it, whatever
+ * the rule then does with its own target. `seq` is this target's fence
+ * (its resolve just queued). Nothing under PerfOff 0x40 (Flip waits for
+ * its own work when it writes) or 0x80 (no bound: the CPU runs as far
+ * ahead as the pushbuffer lets it, the behaviour until 2026-11-09). */
+static void flip_lead(const SURFREC *t)
+{
+    DWORD seq;
+    if (!flip_rule_now.latest || !t->sh_handle || PERF_OLD(PERF_OFF_FLIP | PERF_OFF_LEAD)) return;
+    seq = nv50_flip_lead(flip_lead_hist, FLIP_LEAD, &flip_lead_pos, t->last_seq);
+    if (!seq || chan_passed(seq)) {
+        PROF_WAIT_CHECK(PW_FLIP_LEAD);
+        return;
+    }
+    fs.lead++;
+    chan_wait(seq, PW_FLIP_LEAD);
+}
+
 /* the target run ahead left: written now, its GPU work waited for first
  * (flip_write) */
 static void flip_settle(void)
@@ -375,6 +420,8 @@ void flip_new_chain(void)
     flip_ready = FALSE;
     ZeroMemory(&fs, sizeof fs);
     ZeroMemory(&ft, sizeof ft);
+    ZeroMemory(flip_lead_hist, sizeof flip_lead_hist);
+    flip_lead_pos = 0;
     if (!qpf.QuadPart) QueryPerformanceFrequency(&qpf);
     nv50_flip_rule(s, 0, 0, &flip_rule_now);
     hal_log("flip chain: vsync %s, frame limit 1/%lu (settings gen %lu)", vsync_name(s->vsync), (DWORD)s->fps_div,
@@ -403,13 +450,13 @@ static void flip_stats(void)
             "WASSTILLDRAWING %lu (%lu held by the frame limit), latest wins: %lu queued, %lu never shown, %lu to "
             "the start written already; seen taken on the counter %lu, by time %lu, by the 100 ms limit %lu, status "
             "failed %lu; a write took up to %lu lines, %lu may have crossed the take point; %lu written after Flip "
-            "returned (run ahead)",
+            "returned (run ahead), %lu held to %lu frames ahead of the GPU",
             (DWORD)(us / 1000), (DWORD)(600000000 / us), (DWORD)(600000000 % us * 10 / us), fs.writes,
             vsync_name(hal_settings(FALSE)->vsync), flip_rule_now.takes, flip_rule_now.nowait ? ", no wait" : "",
             fs.still, fs.limited, fs.queued, fs.skipped, fs.same, fs.by_line, fs.timed, fs.limit, fs.nostatus,
-            fs.late_max, fs.crossed, fs.ahead);
+            fs.late_max, fs.crossed, fs.ahead, fs.lead, (DWORD)FLIP_LEAD);
     fs.t0 = now;
-    fs.ahead = 0;
+    fs.ahead = fs.lead = 0;
     fs.writes = fs.still = fs.limited = fs.queued = fs.skipped = fs.same = 0;
     fs.by_line = fs.timed = fs.limit = fs.nostatus = fs.late_max = fs.crossed = 0;
 }
@@ -457,6 +504,7 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
         return DDHAL_DRIVER_HANDLED;
     }
     shadow_resolve(targ);                       /* Direct3D: what was drawn into the shadow */
+    flip_lead(targ);                            /* at most FLIP_LEAD frames ahead of the GPU (above) */
     if (r.latest && targ->win_off == scan_base) {
         /* vsync off, to the start written last (two buffers flipped faster
          * than the display: A, B, A, ... queued in turn): nothing to write.
