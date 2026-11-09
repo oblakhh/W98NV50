@@ -13,7 +13,12 @@
  *   NVSET scale2 centre|full|aspect   port 2's
  *   NVSET primary 1|2          the primary screen's port when two are connected
  *   NVSET secondary on|off     the same picture on the second screen (head 1)
- *   NVSET fan auto|vbios|fixed [percent]
+ *   NVSET fan auto|fixed N|vbios   the fan (T4): the VBIOS's curve by
+ *                              temperature; N percent as a floor under the
+ *                              curve (at least the VBIOS's minimum, 27 %);
+ *                              do not control (the card's power-on duty,
+ *                              73 % on the GTS 250, never changed)
+ *   NVSET fan                  the temperature and the fan now (THERM_GET)
  *   NVSET reset                every setting back to its default
  *
  * Several pairs go in one call (NVSET vsync off fps 2): one SETTINGS_SET.
@@ -24,8 +29,9 @@
  * scaling; docs/display-policy.md) at once: when one of them changed,
  * nvset sends nv50.drv the escape NV50_ESC_SETTINGS on the display, which
  * sets the mode again with them (T2); a primary that cannot take the
- * desktop mode applies at the next start. The fan (T4) is stored for the
- * step that applies it.
+ * desktop mode applies at the next start. The fan mode applies at once
+ * (the VxD, T4; the duty steps 3 % every 0.5 s up, 2.5 s down); nvset
+ * then prints THERM_GET.
  *
  * Output: the console and port 0xE9 ("nvset: ..." in debugcon.log).
  * Exit code 0 when the settings were read (and stored), 1 when the VxD
@@ -138,6 +144,29 @@ static int number(const char *w)
     return v;
 }
 
+/* THERM_GET: one line */
+static void show_fan(HANDLE h)
+{
+    struct nv50_therm_info_out t;
+    DWORD n = 0;
+    char temp[24];
+    ZeroMemory(&t, sizeof t);
+    if (!DeviceIoControl(h, NV50_IOCTL_THERM_GET, NULL, 0, &t, sizeof t, &n, NULL) || n != sizeof t) {
+        say("fan: THERM_GET failed (error %lu)", GetLastError());
+        return;
+    }
+    if (t.temp == NV50_THERM_NOTEMP) lstrcpyA(temp, "no reading");
+    else wsprintfA(temp, "%lu C", (DWORD)t.temp);
+    if (!t.ok) {
+        say("fan: %s; the driver does not drive this fan (the VBIOS's setting; serial.log has why)", temp);
+        return;
+    }
+    say("fan: %s, %lu %% now, target %lu %%; mode %s (fixed floor %lu %%, card default %lu %%); curve %lu-%lu %% over "
+        "%lu-%lu C", temp, (DWORD)t.duty, (DWORD)t.target,
+        t.mode == NV50_FAN_FIXED ? "fixed" : t.mode == NV50_FAN_VBIOS ? "do not control" : "auto (by temperature)",
+        (DWORD)t.fixed, (DWORD)t.vbios_duty, (DWORD)t.min_duty, (DWORD)t.max_duty, (DWORD)t.t_lo, (DWORD)t.t_hi);
+}
+
 static void show(const char *what, const struct nv50_settings *s)
 {
     say("%s gen %lu: primary port %lu, secondary %s, scaling port 1 %s port 2 %s, vsync %s, fps 1/%lu, fan %s (fixed %lu %%)",
@@ -149,7 +178,7 @@ static void show(const char *what, const struct nv50_settings *s)
 static void usage(void)
 {
     say("usage: NVSET [show | reset | vsync app|on|off | fps 1..4 | scale1 centre|full|aspect | scale2 ... |");
-    say("              primary 1|2 | secondary on|off | fan auto|vbios|fixed [percent]] ...");
+    say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios]] ...");
 }
 
 /* "centre", "center", "none", "full", "aspect" (or 1..3) -> NV50_SCALE_*, -1 */
@@ -197,6 +226,10 @@ void __stdcall start(void)
     for (i = 1; i < argc && !rc; i++) {
         const char *k = argv[i], *val = i + 1 < argc ? argv[i + 1] : "";
         if (lstrcmpiA(k, "show") == 0) continue;
+        if (lstrcmpiA(k, "fan") == 0 && (!*val || lstrcmpiA(val, "show") == 0)) {
+            if (*val) i++;
+            continue;                       /* shown below */
+        }
         if (lstrcmpiA(k, "reset") == 0) {
             nv50_settings_defaults(&want);
             set = TRUE;
@@ -237,6 +270,7 @@ void __stdcall start(void)
 
     if (!set) {
         show("settings", &cur);
+        show_fan(h);
         ExitProcess(0);
     }
     show("was", &cur);
@@ -251,8 +285,11 @@ void __stdcall start(void)
         say("the VxD clamped what was asked (fps 1/%lu, fan fixed %lu %%) to the range it takes", (DWORD)want.fps_div,
             (DWORD)want.fan_fixed);
     if (got.gen == cur.gen) say("nothing changed");
-    if (got.fan_mode != cur.fan_mode || got.fan_fixed != cur.fan_fixed)
-        say("stored; the fan mode is not applied yet (docs/drivertab-plan.md T4)");
+    if (got.fan_mode != cur.fan_mode || got.fan_fixed != cur.fan_fixed || want.fan_fixed != got.fan_fixed) {
+        if (want.fan_fixed != got.fan_fixed)
+            say("fan: a fixed %lu %% is outside what the card takes: %lu %%", (DWORD)want.fan_fixed, (DWORD)got.fan_fixed);
+        show_fan(h);
+    }
     if (got.scale1 != cur.scale1 || got.scale2 != cur.scale2 || got.primary != cur.primary || got.secondary != cur.secondary) {
         /* nv50.drv takes the display policy from the VxD; the escape makes
          * it look now (a mode set again when it differs from the mode up) */
