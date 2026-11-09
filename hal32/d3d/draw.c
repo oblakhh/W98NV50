@@ -1232,6 +1232,20 @@ again:
         pb_space(chan_pb(), 4);
         m1(NV50_3D_CULL_FACE_ENABLE, !fp->ps14 && (cull == D3DCULL_CW || cull == D3DCULL_CCW));
     }
+    if (d3d_ps_debug & 0xC00000) {      /* EXPERIMENT (PsDebug 0x400000 / 0x800000): the draws after a ps 1.4 draw
+                                         * on its target (until a draw elsewhere) with depth test ALWAYS / without
+                                         * alpha test: does any of them reach the APS water's cracks on the card? */
+        static const SURFREC *water_rt;
+        BOOL later = FALSE;
+        if (fp->ps14) water_rt = rt;
+        else if (rt != water_rt) water_rt = NULL;
+        else later = water_rt != NULL;
+        pb_space(chan_pb(), 6);
+        if (d3d_ps_debug & 0x400000)
+            m1(NV50_3D_DEPTH_TEST_FUNC, gl_cmp(later ? D3DCMP_ALWAYS : c->rs[D3DRS_ZFUNC]));
+        if (d3d_ps_debug & 0x800000)
+            m1(NV50_3D_ALPHA_TEST_ENABLE, !later && c->rs[D3DRS_ALPHATESTENABLE] != 0);
+    }
     PROF_POP(PC_RS);
     /* the pixel stage's table-fog depth select follows the projection
      * matrix and the depth range, which only mark the vertex constants */

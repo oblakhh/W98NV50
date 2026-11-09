@@ -347,6 +347,13 @@ water: one per frame):
 - every later one: a frame record, `cap frame` .. `cap fend`, with the
   draw line and what differs from what the log has (constants, viewport,
   render states);
+- the draws after it on its render target until the Flip (`cap later`
+  .. `cap lend`, since the first capture showed the water mesh itself
+  open: what covers its cracks on other cards must be drawn later): their
+  indices and vertices once per distinct block (`cap blk*`), vertex shader
+  tokens once per serial (`cap vsh*`), WORLD / VIEW / PROJECTION for fixed
+  function (`cap ffm`), and per draw its line and what changed; every
+  clear with its flags, depth and Z format (`cap clear`);
 - at the Flip after it: the picture's runs of the render target's last
   colour clear, `cap hr REC Y:X+LEN ...` and `cap holes REC ... runs N px
   N` (the frame is waited for and read through BAR1, so the application
@@ -367,6 +374,12 @@ A companion run without the tool: PsDebug `dword:00220000` draws the ps
 1.4 draws without culling (an experiment bit, d3d/draw.c) with the
 magenta clear; if the magenta runs go away, the gaps are where only
 back-facing triangles lie (`gapcheck --cull none` models the same).
+Two more experiment bits act on the draws after a ps 1.4 draw on its
+render target (until a draw elsewhere): 0x400000 depth test ALWAYS,
+0x800000 no alpha test. With the capture on (e.g. `dword:00520000`) the
+card's runs then say whether any later draw reaches the cracks on the
+card at all, and whether the alpha test is what keeps one out; gapcheck
+models the application's own state either way.
 
 `tools/gapcheck/gapcheck.c` says what it reports: the vertex shader
 evaluated from the tokens (IEEE single and double) against the program
