@@ -334,6 +334,14 @@ int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
         if (f->in[i].sem == IR_SEM_POSITION) continue;  /* the fragment position: interpolated from HPOS, not mapped */
         for (n = 0; n < v->noutput; n++)
             if (v->out[n].sem == f->in[i].sem && v->out[n].sem_index == f->in[i].sem_index) { src = &v->out[n]; break; }
+        if (f->in[i].sem == IR_SEM_TEXCOORD) {      /* the sprite coordinate, should sprites be on */
+            u32 e = m;
+            for (c = 0; c < 4; c++) {
+                if (!(f->in[i].mask & (1u << c)) || e >= 64) continue;
+                out->point_coord_map[e / 8] |= (c + 1) << ((e % 8) * 4);
+                e++;
+            }
+        }
         m = vec4_map(map, m, lin, &f->in[i], src);
     }
     if (v->vp_psize_slot != SH_NV50_SLOT_NONE && m < 64) {

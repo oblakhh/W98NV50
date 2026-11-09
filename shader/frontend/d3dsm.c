@@ -169,6 +169,7 @@ struct fe {
     u8  vdcl_usage[16], vdcl_index[16], vdcl_set[16];
     int opos_written;
     s32 pos_tmp;       /* vs with the clip-plane epilogue: oPos writes land here, -1 otherwise */
+    s32 psz_tmp;       /* vs with the point size clamp: oPts writes land here once there is one, -1 before */
     int code_seen;     /* an arithmetic or texture instruction was translated */
     /* texm3x2 / texm3x3 sequences */
     u32 mat_rows;      /* pads seen so far in the current sequence */
@@ -636,6 +637,10 @@ static int dst_param(struct fe *f, u32 tok, int allow_mods, struct ir_dst *out, 
                 else d.index = slot_out(f, IR_SEM_POSITION, 0, IR_D3D_OPOS, 0);
             }
             else if (num == SM_SRO_FOG) d.index = slot_out(f, IR_SEM_FOG, 0, IR_D3D_OFOG, 0);
+            else if (f->o->vs_psize_clamp) {    /* clamped into oPts by epilogue_psize */
+                if (f->psz_tmp < 0) f->psz_tmp = tmp(f);
+                d.file = IR_FILE_TEMP; d.index = f->psz_tmp;
+            }
             else d.index = slot_out(f, IR_SEM_PSIZE, 0, IR_D3D_OPTS, 0);
             break;
         case SM_SPR_ATTROUT:
@@ -1380,6 +1385,23 @@ static int epilogue_clip(struct fe *f)
     return f->oom ? oom_err(f) : SH_OK;
 }
 
+/* The point size clamp behind a vs 1.x shader (sh_parse_opts.
+ * vs_psize_clamp): oPts was written into psz_tmp; oPts = min(max(.x,
+ * aux.x), aux.y) with aux[IR_AUX_PSIZE] = (POINTSIZE_MIN, the smaller of
+ * POINTSIZE_MAX and MaxPointSize). D3D clamps the size a vertex shader
+ * writes like the fixed-function one (D3D9 SDK "Point Sprites"; refrast
+ * clamps in point setup, whatever the vertex processing). */
+static int epilogue_psize(struct fe *f)
+{
+    s32 o = slot_out(f, IR_SEM_PSIZE, 0, IR_D3D_OPTS, 0);
+    if (f->oom) return oom_err(f);
+    op2(f, IR_OP_MAX, D(IR_FILE_TEMP, f->psz_tmp, IR_MASK_X), Srep(S(IR_FILE_TEMP, f->psz_tmp), IR_SWZ_X),
+        Srep(S(IR_FILE_BUMPENV, IR_AUX_PSIZE), IR_SWZ_X));
+    op2(f, IR_OP_MIN, D(IR_FILE_OUTPUT, o, IR_MASK_X), Srep(S(IR_FILE_TEMP, f->psz_tmp), IR_SWZ_X),
+        Srep(S(IR_FILE_BUMPENV, IR_AUX_PSIZE), IR_SWZ_Y));
+    return f->oom ? oom_err(f) : SH_OK;
+}
+
 /* sh_parse_opts.debug output selector (ps 1.x): the mode, 0 = off */
 static u32 dbg_mode(const struct fe *f)
 {
@@ -1526,9 +1548,15 @@ static int translate(struct fe *f)
         else op1(f, IR_OP_MOV, D(IR_FILE_OUTPUT, o, IR_MASK_XYZW), S(IR_FILE_TEMP, 0));
     } else if (!f->opos_written) {
         return ERR(SH_ERR_RULE, "vertex shader does not write oPos");
-    } else if (f->pos_tmp >= 0) {
-        r = epilogue_clip(f);
-        if (r) return r;
+    } else {
+        if (f->pos_tmp >= 0) {
+            r = epilogue_clip(f);
+            if (r) return r;
+        }
+        if (f->psz_tmp >= 0) {
+            r = epilogue_psize(f);
+            if (r) return r;
+        }
     }
     if (f->oom) return oom_err(f);
     return zero_init(f);
@@ -1556,6 +1584,7 @@ int sh_parse_tokens(const u32 *tokens, u32 count, const struct sh_parse_opts *op
     f->m = m;
     f->at = 0;
     f->pos_tmp = -1;
+    f->psz_tmp = -1;
 
     v = tokens[0];
     if ((v & 0xFFFF0000u) == 0xFFFE0000u) f->stage = SH_STAGE_VERTEX;

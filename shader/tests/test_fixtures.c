@@ -406,6 +406,7 @@ static int run_file(const char *path, const char *filter)
             else if (!strcmp(key, "level")) t->opts.level = (u32)atoi(val);
             else if (!strcmp(key, "vsconst")) t->opts.vs_max_const = (u32)atoi(val);
             else if (!strcmp(key, "clip")) t->opts.vs_clip_mask = (u32)strtoul(val, NULL, 0);
+            else if (!strcmp(key, "psize")) t->opts.vs_psize_clamp = (u32)strtoul(val, NULL, 0);
             else if (!strcmp(key, "fog")) {
                 static const char *const modes[] = { "none", "factor", "specalpha", "linear", "exp", "exp2" };
                 u32 i, found = 0;

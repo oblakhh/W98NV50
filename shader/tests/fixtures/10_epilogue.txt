@@ -18,6 +18,11 @@
 # planes in clip space as the application set them (D3D8 SetClipPlane with
 # programmable vertex processing; Wine glsl_shader.c dot(gl_Position,
 # clip_planes[k]), stateblock.c leaves them untransformed with a vs).
+#
+# The point size clamp behind a vs 1.x shader (opt psize): oPts = min(max(
+# oPts, aux 8.x), aux 8.y), aux 8 = (POINTSIZE_MIN, the smaller of
+# POINTSIZE_MAX and MaxPointSize): D3D clamps the size a vertex shader
+# writes like the fixed-function one (D3D9 SDK "Point Sprites").
 
 === fog epilogue: vertex fog factor behind ps_1_1
 asm:
@@ -260,3 +265,69 @@ asm:
 opt clip 0
 v0 = 1 2 3 1
 expect oPos = 1 2 3 1                   ; plain copy
+
+=== psize epilogue: oPts inside the range passes
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oPts, c0.y
+.
+opt psize 1
+v0 = 1 2 3 1
+c0 = 1 7.5 0 0
+aux 8 = 2 64 0 0
+expect oPos = 1 2 3 1                   ; untouched
+expect oPts.x = 7.5                     ; 2 <= 7.5 <= 64
+
+=== psize epilogue: below POINTSIZE_MIN and above POINTSIZE_MAX
+asm:
+    vs_1_1
+    mov oPos, v0
+    mul r0, v0, c0
+    mov oPts.x, r0.w
+.
+opt psize 1
+v0 = 1 2 3 0.5
+c0 = 0 0 0 2
+aux 8 = 4 16 0 0
+expect oPts.x = 4                       ; 0.5 * 2 = 1 is below the minimum 4
+
+=== psize epilogue: the maximum
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oPts, c0.w
+.
+opt psize 1
+v0 = 1 2 3 1
+c0 = 0 0 0 100
+aux 8 = 1 64 0 0
+expect oPts.x = 64                      ; 100 clamped to 64
+
+=== psize epilogue: no oPts written, nothing added
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oD0, v1
+.
+opt psize 1
+v0 = 1 2 3 1
+v1 = 0.5 0.5 0.5 1
+aux 8 = 4 16 0 0
+expect oPos = 1 2 3 1                   ; plain copy
+expect oD0 = 0.5 0.5 0.5 1              ; no point size output: the HAL's POINT_SIZE applies
+
+=== psize epilogue with the clip epilogue
+asm:
+    vs_1_1
+    mov oPos, v0
+    mov oPts, c0.x
+.
+opt clip 1
+opt psize 1
+v0 = 1 2 3 1
+c0 = 9 0 0 0
+aux 0 = 1 0 0 0
+aux 8 = 1 8 0 0
+expect oClip0.x = 1                     ; dp4((1, 2, 3, 1), (1, 0, 0, 0))
+expect oPts.x = 8                       ; 9 clamped to 8 (aux 8 does not overlap the planes 0..7)

@@ -720,6 +720,28 @@ static void test_linkage(void)
     CHECK(lk.semantic_ptsz == ((lk.result_map_size - 1) << 4 | 1), "point size mapped last (SEMANTIC_PTSZ 0x%x)", (unsigned)lk.semantic_ptsz);
     CHECK((lk.fp_interp >> 8 & 0xff) == 4, "FP_INTERPOLANT_CTRL OFFSET = 4 (after HPOS)");
     CHECK((lk.fp_interp & 0x08000000u) != 0, "UMASK_W set");
+    {
+        /* POINT_COORD_REPLACE_MAP: every component of each texture
+         * coordinate input (t0, t1) gets c + 1, its colour (v0) 0; the
+         * entries follow the fragment inputs from the OFFSET on */
+        u32 m = (lk.fp_interp >> 8) & 0xff, i, ntc = 0, nset = 0, bad = 0;
+        for (i = 0; i < fp.nv50.ninput; i++) {
+            const struct sh_nv50_varying *in = &fp.nv50.in[i];
+            if (in->sem == IR_SEM_POSITION) continue;
+            for (c = 0; c < 4; c++) {
+                u32 nib;
+                if (!(in->mask & (1u << c))) continue;
+                nib = (lk.point_coord_map[m / 8] >> ((m % 8) * 4)) & 15u;
+                if (nib != (in->sem == IR_SEM_TEXCOORD ? c + 1 : 0u)) bad++;
+                if (in->sem == IR_SEM_TEXCOORD) ntc++;
+                m++;
+            }
+        }
+        for (i = 0; i < 64; i++) if ((lk.point_coord_map[i / 8] >> ((i % 8) * 4)) & 15u) nset++;
+        CHECK(!bad && nset == ntc && ntc >= 4, "point coordinate map: %u texcoord components, %u entries set, %u wrong "
+              "(%08x %08x)", (unsigned)ntc, (unsigned)nset, (unsigned)bad, (unsigned)lk.point_coord_map[0],
+              (unsigned)lk.point_coord_map[1]);
+    }
 
     /* end to end: interpreter vs -> interpreter ps by semantic, against
      * simulator vp -> o[] -> VP_RESULT_MAP -> v[] -> simulator fp */

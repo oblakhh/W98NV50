@@ -82,9 +82,18 @@ struct sh_parse_opts {
      * set them (D3D8/9 SetClipPlane with programmable vertex processing;
      * Wine stateblock.c keeps them untransformed with a vs, glsl_shader.c
      * dots them with gl_Position).
+     *
+     * vs_psize_clamp: nonzero: an oPts the vertex shader writes is
+     * clamped to [aux[IR_AUX_PSIZE].x, aux[IR_AUX_PSIZE].y] (D3DRS_
+     * POINTSIZE_MIN, D3DRS_POINTSIZE_MAX and the device's MaxPointSize):
+     * D3D clamps the point size of both pipelines, a vertex shader's
+     * included (D3D9 SDK "Point Sprites"). A shader that writes no oPts
+     * is not changed (its points take D3DRS_POINTSIZE, the HAL's
+     * POINT_SIZE).
      */
     u32   ps_fog;
     u32   vs_clip_mask;
+    u32   vs_psize_clamp;
     /*
      * debug: bisecting aids (SH_DEBUG_*), 0 in normal use; part of the
      * cache key like the rest. The HAL sets it from the PsDebug registry
@@ -265,6 +274,14 @@ struct sh_nv50_linkage {
     u32 semantic_clip;         /* SEMANTIC_CLIP: (clip distances << 8) | their first map entry (4) */
     u32 semantic_ptsz;         /* SEMANTIC_PTSZ */
     u32 clip_enable;           /* CLIP_DISTANCE_ENABLE: the planes the program writes */
+    /* POINT_COORD_REPLACE_MAP(0..7) for D3D point sprites
+     * (D3DRS_POINTSPRITEENABLE: every texture coordinate of the point is
+     * the sprite coordinate): a nibble per result map entry, entry m in
+     * word m / 8 at bits 4 * (m % 8); every component of each TEXCOORD
+     * fragment input gets c + 1 (point coordinate s, t, 0, 1), as Mesa
+     * nv50_sprite_coords_validate does for the enabled generic inputs.
+     * Takes effect only with POINT_SPRITE_ENABLE; all 0 = none replaced. */
+    u32 point_coord_map[8];
 };
 int sh_nv50_link(const struct sh_program *vp, const struct sh_program *fp,
                  struct sh_nv50_linkage *out, struct sh_diag *diag);

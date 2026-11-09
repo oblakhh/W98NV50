@@ -48,7 +48,8 @@ enum ir_file {
                             *   index 2*s+1 = (BUMPENVLSCALE, BUMPENVLOFFSET, 0, 0)
                             * for texture stage s (D3DTSS_* of that stage), then the fog of the
                             * epilogue behind an application pixel shader (IR_AUX_FOG*).
-                            * Vertex programs: IR_AUX_CLIPPLANE + k = user clip plane k (clip space). */
+                            * Vertex programs: IR_AUX_CLIPPLANE + k = user clip plane k (clip space),
+                            * IR_AUX_PSIZE = the point size clamp. */
     IR_FILE_COUNT
 };
 
@@ -59,6 +60,7 @@ enum ir_file {
                                 * fragment position input (A = zsel / (zmax - zmin), B = wsel - zsel *
                                 * zmin / (zmax - zmin); zsel = 1 for an affine projection, else wsel = 1) */
 #define IR_AUX_CLIPPLANE  0    /* vertex: planes 0..7 as the application set them (clip space) */
+#define IR_AUX_PSIZE      8    /* vertex: (min, max, 0, 0) an oPts is clamped to (sh_parse_opts.vs_psize_clamp) */
 #define IR_MAX_AUX        24
 
 /* swizzle selectors */
