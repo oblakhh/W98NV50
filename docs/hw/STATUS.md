@@ -1332,6 +1332,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-09, **HAL CPU-time changes (PerfOff bits 0x01-0x40) in the VM**:
+  d3d8test 0, d3dtest 0, ddtest 0 with all on. 3DMark2001 SE, vsync off,
+  Profile on, against the same conditions before the changes: **17496 ->
+  19784 (+13 %)**; High Polygon Count 1 light 73.2 -> 134.2 MTriangles/s,
+  Vertex Shader 206.7 -> 292.4 fps, game tests +8 to +15 % (Car Chase low
+  220 -> 252 fps, HAL CPU 2.54 -> 1.88 ms/frame; Lobby low 241 -> 266,
+  2.03 -> 1.52 ms; Nature 117 -> 129). Per frame in Car Chase low: lookup
+  319 -> 53 us, constants 439 -> 319, indices 233 -> 125, log 123 -> 87;
+  vertex copies stay 0.4-2.5 ms (DX8 vertex buffers live in the runtime's
+  system memory and the HAL sees no Lock: the D3DBuffer callbacks are the
+  next lever). APS water with the changes: no flashing blocks (the
+  detector's 4 hits are static scene detail, identical in both buffers).
+  Logs: ~/nvlegacy-traces/2026-11-09-3dmark-profile{,-perf}.log.
+  3DMark2000 default benchmark with the changes (vsync off): 20063, every
+  scene rendered (DX7 path incl. the indexed-token packets, PerfOff 0x04).
 - 2026-11-09, **the clocks: the card runs at the VBIOS's boot clocks,
   not its 3D level** (`nv50tool clocks`, card on vfio-pci after VM
   sessions, VM off; read only: core/clk.c is nouveau's nv50_clk_read for

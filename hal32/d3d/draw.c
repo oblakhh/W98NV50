@@ -1220,6 +1220,14 @@ again:
             return FALSE;
         }
         if (wrote || PERF_OLD(PERF_OFF_VERTEX)) vtx_flush();   /* nothing new in the ring: nothing to flush */
+    } else {
+        /* the call's vertices copied by an earlier token (DX7, or bound
+         * again after a DX8 draw): this draw reads them too, so their
+         * segments go into the batch the next ring fence covers (a fence
+         * between the tokens cleared the bits; 2026-11-09 review) */
+        DWORD s;
+        for (s = 0; s < D3D_MAX_STREAMS; s++)
+            if (call.bytes[s]) d3dhw_ring_touch(call.gpu[s]);
     }
     if (st.vtx_gen != call.gen) {
         if (binding_kept(vp)) {
