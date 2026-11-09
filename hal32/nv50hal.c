@@ -74,6 +74,41 @@ void hal_log(const char *fmt, ...)
     PROF_POP(PC_LOG);
 }
 
+/* ------------------------------------------------------------ registry */
+
+/* ADVAPI32's registry calls are VxDCalls into VMM's registry on Win98
+ * (RegOpenKeyExA pushes VMM service 0x10011 and calls KERNEL32 ordinal
+ * 2): no 16-bit thunk, no Win16 lock. ADVAPI32 sits in the shared arena
+ * (image base 0xBFE80000, the VM's copy) like KERNEL32 and USER32, so the
+ * DLL's one import table holds for every process (Makefile --only-dlls). */
+DWORD hal_reg_dword(const char *name)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
+        if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD ||
+            n != sizeof v)
+            v = 0;
+        RegCloseKey(k);
+    }
+    return v;
+}
+
+DWORD hal_perf_off;
+
+void hal_read_perf_off(void)
+{
+    DWORD v = hal_reg_dword("PerfOff");
+    if (v != hal_perf_off)
+        hal_log("PerfOff %lx (was %lx), as before 2026-11-09:%s%s%s%s%s%s%s", v, hal_perf_off,
+                (v & PERF_OFF_LOOKUP) ? " handle lookups" : "", (v & PERF_OFF_LOG) ? ", log output" : "",
+                (v & PERF_OFF_INDEX) ? ", index scans" : "", (v & PERF_OFF_CONSTDIFF) ? ", whole constant sets" : "",
+                (v & PERF_OFF_CONSTDIRTY) ? ", constants rebuilt on every state" : "",
+                (v & PERF_OFF_VERTEX) ? ", vertex copies per draw" : "",
+                (v & PERF_OFF_FLIP) ? ", Flip waits for the GPU" : "");
+    hal_perf_off = v;
+}
+
 /* 16:16 address of something inside the block, for DDRAW16. */
 static DWORD far16(const void *p)
 {

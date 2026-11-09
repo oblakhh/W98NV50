@@ -334,6 +334,32 @@ image base 0xBFE80000, as KERNEL32 0xBFF70000 and USER32 0xBFC00000), so
 the DLL's one import table holds in every process; check_imports allows
 kernel32, user32 and advapi32.
 
+## PerfOff: bisecting the CPU-time changes of 2026-11-09
+
+`HKLM\Software\nvlegacy\nv50`, DWORD value `PerfOff` (absent = 0 = every
+change on), read at every ContextCreate and every new flip chain (so
+DirectDraw-only programs see it too); the log says `PerfOff <value> (was
+...)` when it changes. Each bit set puts one change back to the behaviour
+before it (hal.h `PERF_OFF_*`), so one VM run with a value per suspect
+tells which change a regression comes from:
+
+| Bit | Value | Old behaviour when set | Change it undoes |
+| --- | --- | --- | --- |
+| 0 | 0x01 | surface handles found by a linear search of 16384 entries; `IsBadReadPtr` twice on every buffer lookup | hash index over (DirectDraw local, handle) |
+| 1 | 0x02 | the log leaves through one `OUT` to port 0xE9 per character | one `REP OUTSB` per line |
+| 2 | 0x04 | index ranges scanned and indices pushed with the plain C loops | SSE2 scans and copies, DX7 indices in packets |
+| 3 | 0x08 | every constant upload sends the whole set | only the words that differ from what the buffer holds |
+| 4 | 0x10 | every render and stage state change rebuilds all constants | only the states the constants read |
+| 5 | 0x20 | every DX8 draw copies its vertices and binds its streams again | a call's copies reused, unchanged bindings kept |
+| 6 | 0x40 | Flip waits for the new picture's GPU work | the start is written once the GPU is done, up to two frames later |
+
+    REGEDIT4
+
+    [HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50]
+    "PerfOff"=dword:0000007f
+
+(0x7f: everything as before.)
+
 ## Profile: where the HAL's time goes
 
 `HKLM\Software\nvlegacy\nv50`, DWORD value `Profile` (absent = 0 = off),

@@ -307,6 +307,7 @@ static DWORD n_calls;            /* callbacks logged for the current chain */
 void flip_new_chain(void)
 {
     const struct nv50_settings *s = hal_settings(TRUE);
+    hal_read_perf_off();                /* DirectDraw-only applications have no ContextCreate */
     n_flips = 0;
     n_calls = 0;
     flip_queued = NULL;
