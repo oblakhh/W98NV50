@@ -2173,10 +2173,40 @@ static void st_later(FILE *f, unsigned long b, unsigned long k, float z)
     fprintf(f, "nv50hal: " CAPF_LEND "\n", 1ul, k);
 }
 
-/* skip >= 0: also the picture after the water (a clear, and two later
+/* a later draw of the self-test through a vertex shader (serial 7, the
+ * session's m4x4 one): a quad in the plane z = 7 behind the grid, data
+ * block b, depth writes on, no culling */
+static void st_later_vs(FILE *f, unsigned long b, unsigned long k, const u32 *vs, u32 nvs)
+{
+    float q[4][5];
+    char line[1024], *o, tag[32];
+    u32 i;
+    for (i = 0; i < 4; i++) {
+        q[i][0] = (i & 1) ? 50.0f : -50.0f;
+        q[i][1] = (i & 2) ? -50.0f : 50.0f;
+        q[i][2] = 7.0f;
+        q[i][3] = q[i][4] = 0.0f;
+    }
+    fprintf(f, "nv50hal: " CAPF_VSH "\n", 7ul, 4ul, (unsigned long)nvs);
+    fprintf(f, "nv50hal: " CAPF_TOKENS "\n", "vshd 7", 0ul, "20000000 40020000 40010001 ffffffff ");
+    for (o = line, i = 0; i < nvs; i++) o += sprintf(o, "%08x ", (unsigned)vs[i]);
+    fprintf(f, "nv50hal: " CAPF_TOKENS "\n", "vshc 7", 0ul, line);
+    fprintf(f, "nv50hal: " CAPF_BLKIB "\n", b, 0ul, 0ul);
+    fprintf(f, "nv50hal: " CAPF_BLKVB "\n", b, 0ul, 20ul, 80ul);
+    for (o = line, i = 0; i < 80; i++) o += sprintf(o, "%02x", ((const u8 *)q)[i]);
+    snprintf(tag, sizeof tag, "blkvbx %lu 0", b);
+    fprintf(f, "nv50hal: " CAPF_BYTES "\n", tag, 0ul, line);
+    fprintf(f, "nv50hal: " CAPF_LATER "\n", 1ul, k, 7ul, 0ul, 0ul, b);
+    fprintf(f, "nv50hal: " CAPF_LDRAW "\n", 1ul, k, 52ul, 5ul, 2ul, 0ul, 0ul, 0ul, 0ul, 4ul, "00000005 00000000 00000002 ");
+    fprintf(f, "nv50hal: " CAPF_RS "\n", 1ul, " 22=1 7=1 23=4 14=1 152=0");
+    fprintf(f, "nv50hal: " CAPF_LEND "\n", 1ul, k);
+}
+
+/* skip >= 0: also the picture after the water (a clear, and three later
  * draws: a full-screen quad at depth 0.999 that must fill the missing
- * triangle's pixels, one at 1 + 2^-23 that must not) and the card's gap at
- * the missing triangle's centre */
+ * triangle's pixels, one at 1 + 2^-23 that must not, and a quad behind the
+ * grid through the vertex shader that must) and the card's gap at the
+ * missing triangle's centre */
 static void st_session(FILE *f, const u32 *vs, u32 nvs, long skip)
 {
     enum { GX = 48, GZ = 24 };
@@ -2249,6 +2279,7 @@ static void st_session(FILE *f, const u32 *vs, u32 nvs, long skip)
     if (skip >= 0) {
         st_later(f, 0, 1, 0.999f);
         st_later(f, 1, 2, f_of(0x3f800001u));
+        st_later_vs(f, 2, 3, vs, nvs);
         snprintf(line, sizeof line, " %lu:%lu+1", gy, gx);
         fprintf(f, "nv50hal: " CAPF_HR "\n", 1ul, line);
         fprintf(f, "nv50hal: " CAPF_HOLES "\n", 1ul, 0xff00fful, 1ul, 1ul, "");
@@ -2291,7 +2322,7 @@ static int selftest(void)
         struct topo T;
         int topo_dump = -1, r;
         if (S->nrec != 1 || !S->rec[0].done || S->rec[0].nholes != (s ? 1u : 2u) || S->rec[0].scanned != 1 ||
-            S->rec[0].nlat != (s ? 2u : 0u) || S->rec[0].has_clear != (int)s) {
+            S->rec[0].nlat != (s ? 3u : 0u) || S->rec[0].has_clear != (int)s) {
             printf("selftest: session %u: records (%u, holes %u, later %u, clear %d)\n", s + 1, S->nrec,
                    S->nrec ? S->rec[0].nholes : 0, S->nrec ? S->rec[0].nlat : 0, S->nrec ? S->rec[0].has_clear : 0);
             fails++;
@@ -2306,7 +2337,7 @@ static int selftest(void)
             fails++;
         }
         if (s == 1 && !(res.gaps_b + res.tall_px_b)) { printf("selftest: the missing triangle is covered\n"); fails++; }
-        if (s == 1 && (res.gap_px != 1 || res.lat_draws != 2 || res.lat_covered != 1 || res.ev[EV_PASS] != 1 ||
+        if (s == 1 && (res.gap_px != 1 || res.lat_draws != 3 || res.lat_covered != 1 || res.ev[EV_PASS] != 2 ||
                        res.ev[EV_ZRANGE] != 1 || res.card_seen_b != 1)) {
             printf("selftest: the picture after the water: %u gap px, %u later draws, %u covered, events %u %u %u %u, "
                    "card gaps seen %u\n", res.gap_px, res.lat_draws, res.lat_covered, res.ev[0], res.ev[1], res.ev[2],
