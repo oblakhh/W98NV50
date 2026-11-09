@@ -5,7 +5,8 @@
  * the pixels of each picture that no draw covered on the card.
  *
  *   build/gapcheck LOG [--session N] [--rec N | --all | --holes]
- *                      [--snap BITS] [--rule tl|bl] [--nofar] [--ppm FILE] [--max N]
+ *                      [--snap BITS] [--rule tl|bl] [--nofar] [--cull none|cw|ccw]
+ *                      [--ppm FILE] [--max N]
  *   build/gapcheck --selftest
  *
  * LOG is the debugcon log (the "nv50hal: cap ..." lines; anything else is
@@ -32,14 +33,16 @@
  *     centres), snapped to 1/2^BITS pixel (default 8, 0: not snapped) and
  *     rasterised with D3D's top-left rule (--rule bl: horizontal edges at
  *     the bottom instead) on the render target's grid, culled as CULLMODE
- *     says, the near plane clipped, depth outside the range dropped per
- *     pixel (--nofar: kept): the uncovered pixels inside the mesh (covered
- *     ones within 64 rows above and below), as runs; a gap is a run at most
- *     3 px tall (the card's are 1 px), for (a) and for (b);
+ *     says (--cull: as given), the near plane clipped, depth outside the
+ *     range dropped per pixel (--nofar: kept): the uncovered pixels inside
+ *     the mesh (covered ones within 64 rows above and below), as runs; a
+ *     gap is a run at most 3 px tall (the card's are 1 px), for (a) and
+ *     for (b);
  *  5. for the model's gaps and every run the card left uncovered (cap hr):
  *     how often the model covers the pixel, which triangles contain its
- *     centre in exact arithmetic (unsnapped), the nearest edges and how
- *     many triangles use each.
+ *     centre in exact arithmetic (unsnapped; cw / ccw: their winding on
+ *     screen, D3D's CULL_CCW drops ccw), the nearest edges and how many
+ *     triangles use each.
  *
  * --ppm writes the coverage of (b) for the last record analysed with gaps:
  * grey covered once, white twice or more, blue the model's gaps, red the
@@ -724,6 +727,7 @@ struct opts {
     int snap_bits;                      /* 0: no snapping (doubles) */
     int rule_bl;
     int nofar;
+    int cull;                           /* -1: CULLMODE as captured, else D3DCULL_* (1 none, 2 cw, 3 ccw) */
     u32 max_report;
     const char *ppm;
 };
@@ -878,7 +882,7 @@ static void raster_all(struct cover *cov, const struct state *st, const struct o
                        const double (*clip)[4], u32 *nclip, u32 *nbig, u32 *nculled)
 {
     u32 t, k;
-    int cull = (int)rs_get(st, RS_CULLMODE, 3);
+    int cull = o->cull >= 0 ? o->cull : (int)rs_get(st, RS_CULLMODE, 3);
     memset(cov->n, 0, (size_t)cov->w * cov->h);
     memset(cov->first, 0, (size_t)cov->w * cov->h * sizeof *cov->first);
     *nclip = *nbig = *nculled = 0;
@@ -1550,6 +1554,7 @@ static int selftest(void)
     remove(path);
     memset(&op, 0, sizeof op);
     op.snap_bits = 8;
+    op.cull = -1;
     op.max_report = 2;
     quiet = 1;
     for (s = 0; s < 2; s++) {
@@ -1597,6 +1602,7 @@ int main(int argc, char **argv)
     memset(&op, 0, sizeof op);
     memset(&T, 0, sizeof T);
     op.snap_bits = 8;
+    op.cull = -1;
     op.max_report = 12;
     for (a = 1; a < argc; a++) {
         if (!strcmp(argv[a], "--selftest")) return selftest();
@@ -1607,12 +1613,16 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--snap") && a + 1 < argc) op.snap_bits = atoi(argv[++a]);
         else if (!strcmp(argv[a], "--rule") && a + 1 < argc) op.rule_bl = !strcmp(argv[++a], "bl");
         else if (!strcmp(argv[a], "--nofar")) op.nofar = 1;
+        else if (!strcmp(argv[a], "--cull") && a + 1 < argc) {
+            a++;
+            op.cull = !strcmp(argv[a], "none") ? 1 : !strcmp(argv[a], "cw") ? 2 : !strcmp(argv[a], "ccw") ? 3 : -1;
+        }
         else if (!strcmp(argv[a], "--ppm") && a + 1 < argc) op.ppm = argv[++a];
         else if (!strcmp(argv[a], "--max") && a + 1 < argc) op.max_report = (u32)atol(argv[++a]);
         else if (argv[a][0] != '-' && !log) log = argv[a];
         else {
             fprintf(stderr, "usage: gapcheck LOG [--session N] [--rec N | --all | --holes] [--snap BITS] [--rule tl|bl] "
-                            "[--nofar] [--ppm FILE] [--max N]\n       gapcheck --selftest\n");
+                            "[--nofar] [--cull none|cw|ccw] [--ppm FILE] [--max N]\n       gapcheck --selftest\n");
             return 2;
         }
     }

@@ -363,6 +363,11 @@ alone, keep the debugcon log; then on Linux
     build/gapcheck ~/win98/debugcon.log            # the full dump and every picture with gaps
     build/gapcheck LOG --rec N --ppm /tmp/rN.ppm   # one record, with a coverage picture
 
+A companion run without the tool: PsDebug `dword:00220000` draws the ps
+1.4 draws without culling (an experiment bit, d3d/draw.c) with the
+magenta clear; if the magenta runs go away, the gaps are where only
+back-facing triangles lie (`gapcheck --cull none` models the same).
+
 `tools/gapcheck/gapcheck.c` says what it reports: the vertex shader
 evaluated from the tokens (IEEE single and double) against the program
 nv50hal compiles run in the NV50 simulator, the pushed index words

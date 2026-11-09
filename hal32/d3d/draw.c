@@ -1226,6 +1226,12 @@ again:
         pb_space(chan_pb(), 4);
         m1(NV50_3D_DEPTH_TEST_FUNC, gl_cmp(fp->ps14 ? D3DCMP_ALWAYS : c->rs[D3DRS_ZFUNC]));
     }
+    if (d3d_ps_debug & 0x200000) {      /* EXPERIMENT (PsDebug 0x200000): no culling for ps 1.4 draws (the
+                                         * APS gaps: are they where back-facing triangles lie?) */
+        DWORD cull = c->rs[D3DRS_CULLMODE];
+        pb_space(chan_pb(), 4);
+        m1(NV50_3D_CULL_FACE_ENABLE, !fp->ps14 && (cull == D3DCULL_CW || cull == D3DCULL_CCW));
+    }
     PROF_POP(PC_RS);
     /* the pixel stage's table-fog depth select follows the projection
      * matrix and the depth range, which only mark the vertex constants */
