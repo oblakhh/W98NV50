@@ -908,7 +908,14 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     case D3DDP2OP_CLEAR: {
         const D3DHAL_DP2CLEAR *k = (const D3DHAL_DP2CLEAR *)p;
         d3d_draw_flush(ctx);            /* draws before the clear go first */
-        d3dhw_clear(ctx, k->dwFlags, k->dwFillColor, k->dvFillDepth, k->dwFillStencil, k->Rects, c->wStateCount);
+        {   /* EXPERIMENT (PsDebug 0x20000): clear colour magenta, to see uncovered pixels; the first clear's colour logged */
+            static DWORD n_cl;
+            if ((d3d_ps_debug & 0x20000) && n_cl++ < 40)
+                hal_log("clear ctx %lu rt %lu: flags %lx colour %08lx z %d/1000", ctx->id, ctx->rt_handle, k->dwFlags,
+                        k->dwFillColor, (int)(k->dvFillDepth * 1000.0f));
+            d3dhw_clear(ctx, k->dwFlags, (d3d_ps_debug & 0x20000) ? 0x00ff00ffu : k->dwFillColor, k->dvFillDepth,
+                        k->dwFillStencil, k->Rects, c->wStateCount);
+        }
         break;
     }
     case D3DDP2OP_RENDERSTATE: {
