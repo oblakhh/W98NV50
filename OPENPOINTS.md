@@ -74,6 +74,19 @@ stabilisation and compatibility, then OpenGL (section 6).
   (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene,
   reported as a known gap (STATUS.md D2, `hal32/README.md`).
 - **Vertex blending**: `wMaxVertexBlendMatrices` is 0.
+- **GPU clocks: the card stays at its boot clocks** (owner, 2026-11-09):
+  core 400 / shader 810 / memory 400 MHz as the VBIOS sets them, not the
+  3D level (760/1836/1150) NVIDIA's driver switches to; compatibility and
+  stability first, the card is fast enough for Win98 games. Reclocking
+  (core/shader PLLs from the VBIOS perf table; GDDR3 memory is the hard
+  part, never reverse engineered for G92) is out of scope unless the
+  owner reopens it. `nv50tool clocks` / CLOCKS_GET report the clocks.
+- **Silent hang on the first native mode set after Linux nv50tool
+  sessions** (2026-11-09): the guest stopped after nv50.drv's DriverInit
+  with no VxD log line (rule 7 violated); one `nv50tool disp-init` on
+  Linux cleared it. Stabilisation: every display-engine wait in the VxD
+  path needs a timeout that logs the PDISPLAY state, and the engine
+  should recover (fini + re-init) instead of hanging.
 - **Default refresh of an analog screen** (owner, 2026-11-08): the
   secondary (no refresh control in Windows) got the highest rate inside
   the EDID range (75 Hz on the EV2436W, an LCD); use the EDID preferred
