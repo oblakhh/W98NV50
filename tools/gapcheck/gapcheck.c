@@ -80,6 +80,7 @@ struct state {                          /* what a record's draw ran with */
     float zmin, zmax;
     unsigned long rs_id[MAXRS], rs_v[MAXRS], nrs;
     float c[MAXC][4];
+    float pc[8][4];                     /* pixel shader c0..c7 ("cap pc", later draws with the alpha test) */
 };
 
 struct dump {                           /* a full dump's data */
@@ -106,8 +107,30 @@ struct run { u32 y, x, len; };
 
 /* a later draw: one after the ps 1.4 draw, on its render target, before the
  * Flip (capture.c later_draw) */
+/* what a later draw's stage samples, as the capture saw it ("cap ltex",
+ * "cap ltexstop", "cap ltic", "cap lts") */
+struct ltex {
+    int present, none, has_tic;         /* none: sampled, but its texture did not resolve (or none was set) */
+    unsigned long handle, slot, w, h, lv, chain, sys, stop_level, stop_w, stop_h;
+    char fmt[16], stop_why[24];
+    u32 tic[8], tsc[8], ts[32];
+};
+
+/* a texture's levels as the capture logged them ("cap texl", "cap texx") */
+struct tlevel { unsigned long w, h, row, rows, len, got; u8 *data; };
+struct texdata {
+    unsigned long handle, slot;
+    char fmt[16];
+    struct tlevel lv[13];
+    u32 nlv;                            /* levels 0..nlv-1 complete */
+    int nodata;
+};
+
+struct psh { unsigned long serial; u32 *code, ncode; };
+
 struct later {
     unsigned long k, vs, fvf, ps;
+    struct ltex tx[4];                  /* the stages it samples, if it has the alpha test on */
     long blknum;                        /* the block by number (old logs), -1: by its sums kib.kvb */
     u32 kib, kvb;
     const struct dump *bp;              /* the block, found after the logs are read */
@@ -148,6 +171,10 @@ struct session {
     u32 nblk;
     struct vsh *vsh;                    /* the later draws' vertex shaders */
     u32 nvsh;
+    struct psh *psh;                    /* their pixel shaders (those with the alpha test on) */
+    u32 npsh;
+    struct texdata *tex;                /* their textures' levels */
+    u32 ntex;
     struct clearrec clears[8];          /* the last clear of each render target size */
     u32 nclears;
 };
@@ -297,6 +324,30 @@ static struct vsh *vsh_get(struct session *S, unsigned long serial, int add)
     memset(&S->vsh[S->nvsh], 0, sizeof *S->vsh);
     S->vsh[S->nvsh].serial = serial;
     return &S->vsh[S->nvsh++];
+}
+
+static struct psh *psh_get(struct session *S, unsigned long serial, int add)
+{
+    u32 k;
+    for (k = 0; k < S->npsh; k++)
+        if (S->psh[k].serial == serial) return &S->psh[k];
+    if (!add) return NULL;
+    S->psh = (struct psh *)xrealloc(S->psh, (S->npsh + 1) * sizeof *S->psh);
+    memset(&S->psh[S->npsh], 0, sizeof *S->psh);
+    S->psh[S->npsh].serial = serial;
+    return &S->psh[S->npsh++];
+}
+
+static struct texdata *tex_get(struct session *S, unsigned long handle, unsigned long slot)
+{
+    u32 k;
+    for (k = 0; k < S->ntex; k++)
+        if (S->tex[k].handle == handle && S->tex[k].slot == slot) return &S->tex[k];
+    S->tex = (struct texdata *)xrealloc(S->tex, (S->ntex + 1) * sizeof *S->tex);
+    memset(&S->tex[S->ntex], 0, sizeof *S->tex);
+    S->tex[S->ntex].handle = handle;
+    S->tex[S->ntex].slot = slot;
+    return &S->tex[S->ntex++];
 }
 
 /* the draw line of a later draw: "ldraw REC K op ..." */
@@ -666,6 +717,111 @@ static void parse_line(const char *line)
         }
         return;
     }
+    if (!strcmp(w, "psh")) {
+        struct psh *P;
+        if (sscanf(p, "psh %lu code %lu", &a, &b) != 2 || b > 65536) return;
+        P = psh_get(S, a, 1);
+        P->code = (u32 *)xrealloc(P->code, (b ? b : 1) * sizeof(u32));
+        memset(P->code, 0, (b ? b : 1) * sizeof(u32));
+        P->ncode = (u32)b;
+        return;
+    }
+    if (!strcmp(w, "pshc")) {
+        char *e;
+        unsigned long serial = strtoul(p + 4, &e, 10), off = strtoul(e, &e, 10);
+        struct psh *P = psh_get(S, serial, 0);
+        if (P) put_tokens(P->code, P->ncode, off, e);
+        return;
+    }
+    if (!strcmp(w, "pc")) {
+        unsigned long rec, k, i, x, y, z, ww;
+        if (sscanf(p, "pc %lu %lu %lu %lx %lx %lx %lx", &rec, &k, &i, &x, &y, &z, &ww) == 7 && i < 8) {
+            cur.pc[i][0] = f_of((u32)x);
+            cur.pc[i][1] = f_of((u32)y);
+            cur.pc[i][2] = f_of((u32)z);
+            cur.pc[i][3] = f_of((u32)ww);
+        }
+        return;
+    }
+    if (!strcmp(w, "ltex") || !strcmp(w, "ltexstop") || !strcmp(w, "ltic") || !strcmp(w, "lts")) {
+        unsigned long rec, k, s;
+        struct ltex *X;
+        char *e;
+        const char *q = p + strlen(w);
+        rec = strtoul(q, &e, 10);
+        k = strtoul(e, &e, 10);
+        s = strtoul(e, &e, 10);
+        if (!open_lat || open_lat->k != k || s >= 4) return;
+        (void)rec;
+        X = &open_lat->tx[s];
+        if (!strcmp(w, "ltex")) {
+            int ok = sscanf(e, " handle %lu slot %lu fmt %15s w %lu h %lu lv %lu chain %lu sys %lu", &X->handle,
+                            &X->slot, X->fmt, &X->w, &X->h, &X->lv, &X->chain, &X->sys) == 8;
+            X->present = ok && strcmp(X->fmt, "none") != 0;
+            X->none = ok && !X->present;
+        } else if (!strcmp(w, "ltexstop")) {
+            sscanf(e, " level %lu w %lu h %lu why %23[^\n]", &X->stop_level, &X->stop_w, &X->stop_h, X->stop_why);
+        } else if (!strcmp(w, "ltic")) {
+            u32 i;
+            for (i = 0; i < 16; i++) {
+                const char *r = e;
+                unsigned long v = strtoul(r, &e, 16);
+                if (e == r) break;
+                if (i < 8) X->tic[i] = (u32)v;
+                else X->tsc[i - 8] = (u32)v;
+            }
+            X->has_tic = i == 16;
+        } else {                                /* lts: ID=V */
+            while (*e) {
+                const char *r = e;
+                unsigned long id = strtoul(r, &e, 10), v;
+                if (e == r || *e != '=') break;
+                r = e + 1;
+                v = strtoul(r, &e, 16);
+                if (e == r) break;
+                if (id < 32) X->ts[id] = (u32)v;
+            }
+        }
+        return;
+    }
+    if (!strcmp(w, "texl")) {
+        unsigned long h, sl, l, tw, th, row, rows;
+        char fmt[16];
+        struct texdata *T;
+        if (sscanf(p, "texl %lu.%lu %lu w %lu h %lu fmt %15s row %lu rows %lu", &h, &sl, &l, &tw, &th, fmt, &row,
+                   &rows) != 8 || l >= 13 || row * rows > (64ul << 20))
+            return;
+        T = tex_get(S, h, sl);
+        snprintf(T->fmt, sizeof T->fmt, "%s", fmt);
+        T->lv[l].w = tw;
+        T->lv[l].h = th;
+        T->lv[l].row = row;
+        T->lv[l].rows = rows;
+        T->lv[l].len = row * rows;
+        T->lv[l].got = 0;
+        T->lv[l].data = (u8 *)xrealloc(T->lv[l].data, T->lv[l].len ? T->lv[l].len : 1);
+        memset(T->lv[l].data, 0, T->lv[l].len ? T->lv[l].len : 1);
+        return;
+    }
+    if (!strcmp(w, "texx")) {
+        char *e;
+        unsigned long h = strtoul(p + 4, &e, 10), sl, l, off;
+        struct texdata *T;
+        if (*e != '.') return;
+        sl = strtoul(e + 1, &e, 10);
+        l = strtoul(e, &e, 10);
+        off = strtoul(e, &e, 10);
+        while (*e == ' ') e++;
+        if (l >= 13) return;
+        T = tex_get(S, h, sl);
+        if (T->lv[l].data) T->lv[l].got += put_hex(T->lv[l].data, T->lv[l].len, off, e);
+        return;
+    }
+    if (!strcmp(w, "texnodata")) {
+        unsigned long h, sl;
+        if (sscanf(p, "texnodata %lu.%lu", &h, &sl) == 2) tex_get(S, h, sl)->nodata = 1;
+        return;
+    }
     /* the rest belongs to a full dump */
     if (!D) return;
     if (!strcmp(w, "strm")) {
@@ -857,6 +1013,12 @@ static void resolve_all(void)
 {
     u32 k, r, l;
     name_data();
+    for (k = 0; k < nsess; k++)         /* a texture's levels: as many as arrived whole, from level 0 on */
+        for (r = 0; r < sess[k].ntex; r++) {
+            struct texdata *T = &sess[k].tex[r];
+            for (l = 0; l < 13 && T->lv[l].data && T->lv[l].len && T->lv[l].got >= T->lv[l].len; l++) {}
+            T->nlv = l;
+        }
     for (k = 0; k < nsess; k++)
         for (r = 0; r < sess[k].nrec; r++) {
             struct record *R = &sess[k].rec[r];
@@ -1187,6 +1349,10 @@ struct result {
     /* the picture after the water, at the card's gap pixels */
     u32 gap_px, lat_draws, lat_covered; /* gap pixels, later draws modelled, gap pixels a later draw passes at */
     u32 ev[4];                          /* later draws' events there: EV_PASS, EV_DEPTH, EV_ZRANGE, EV_CULLED */
+    /* the alpha-tested later draws' fragments that pass the depth test at
+     * the card's gap pixels: modelled, kept by D3D's alpha (as floats, in 8
+     * bits), kept by ours; the pixels with at least one kept */
+    u32 af_frags, af_nm, af_d3d, af_d3d8, af_ours, ap_px, ap_d3d, ap_ours;
 };
 
 #define GAP_H   3u                      /* a gap: an uncovered span at most this tall */
@@ -1850,8 +2016,9 @@ static u32 build_tris(const struct state *st, const struct dump *D, u32 nv, stru
  * simulator (what the card runs), or fixed function: XYZRHW as given,
  * XYZ through WORLD * VIEW * PROJECTION. *rhw: XYZRHW (depth as given). */
 static int later_positions(const struct session *S, const struct later *L, const struct dump *B, double (*clip)[4],
-                           u32 nv, int *rhw, char *why, size_t whylen)
+                           float (*tc)[4][4], u32 nv, int *rhw, char *why, size_t whylen)
 {
+    if (tc) memset(tc, 0, (size_t)nv * sizeof *tc);
     const struct state *st = &L->st;
     u32 v, c, k;
     *rhw = 0;
@@ -1898,6 +2065,9 @@ static int later_positions(const struct session *S, const struct later *L, const
                 return -1;
             }
             for (c = 0; c < 4; c++) clip[v][c] = sio.outputs[pos_slot][c];
+            for (k = 0; tc && k < prog.nv50.noutput; k++)   /* oT0..oT3 */
+                if (prog.nv50.out[k].sem == IR_SEM_TEXCOORD && prog.nv50.out[k].sem_index < 4)
+                    for (c = 0; c < 4; c++) tc[v][prog.nv50.out[k].sem_index][c] = sio.outputs[prog.nv50.out[k].ir_slot][c];
         }
         sh_program_free(&prog);
         return 0;
@@ -1938,6 +2108,538 @@ static int later_positions(const struct session *S, const struct later *L, const
             snprintf(why, whylen, "fixed function without its matrices");
             return -1;
         }
+    }
+    return 0;
+}
+
+/* ------------------------------------- the alpha a later draw tests */
+
+/* A later draw with the alpha test on (3DMark2001 APS: the vegetation in
+ * front of the water's far edge) can cover a crack only where its
+ * fragment passes. What its alpha is there, two ways: as Direct3D defines
+ * it (the stage states the application set, DirectDraw's whole mip chain,
+ * the texel formats as the D3D documentation decodes them) and as our
+ * card is set up (the TIC and TSC words the HAL wrote: its levels, its
+ * filters, LOD bias and clamps), from the texels the capture logged. */
+
+static const struct texdata *tex_find(const struct session *S, unsigned long handle, unsigned long slot)
+{
+    u32 k, i;
+    for (i = 0; i < S->ntex; i++)
+        if (S->tex[i].handle == handle && S->tex[i].slot == slot) return &S->tex[i];
+    for (k = 0; k < nsess; k++)
+        for (i = 0; i < sess[k].ntex; i++)
+            if (sess[k].tex[i].handle == handle && sess[k].tex[i].slot == slot) return &sess[k].tex[i];
+    return NULL;
+}
+
+static u32 rd16(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8; }
+static u32 rd32(const u8 *p) { return rd16(p) | rd16(p + 2) << 16; }
+
+/* a 5:6:5 colour, expanded as D3D's documentation does (bit replication) */
+static void c565(u32 c, float *o)
+{
+    u32 r = c >> 11 & 31, g = c >> 5 & 63, b = c & 31;
+    o[0] = (float)(r << 3 | r >> 2) / 255.0f;
+    o[1] = (float)(g << 2 | g >> 4) / 255.0f;
+    o[2] = (float)(b << 3 | b >> 2) / 255.0f;
+}
+
+/* texel (x, y) of a level, RGBA in 0..1; FALSE for a format not modelled */
+static int texel(const struct texdata *T, u32 l, u32 x, u32 y, float *o)
+{
+    const struct tlevel *L = &T->lv[l];
+    const char *f = T->fmt;
+    o[0] = o[1] = o[2] = 0.0f;
+    o[3] = 1.0f;
+    if (!strncmp(f, "DXT", 3)) {
+        u32 bpb = f[3] == '1' ? 8 : 16, i = (y & 3) * 4 + (x & 3), c0, c1, sel;
+        const u8 *b = L->data + (unsigned long)(y >> 2) * L->row + (unsigned long)(x >> 2) * bpb;
+        float e0[3], e1[3];
+        if ((unsigned long)(y >> 2) * L->row + (unsigned long)(x >> 2) * bpb + bpb > L->len) return 0;
+        if (f[3] == '2' || f[3] == '3') {               /* explicit 4-bit alpha */
+            u32 a = b[i >> 1] >> ((i & 1) * 4) & 15;
+            o[3] = (float)(a * 17) / 255.0f;
+        } else if (f[3] == '4' || f[3] == '5') {        /* interpolated alpha */
+            u32 a0 = b[0], a1 = b[1], bit = 3 * i, k, v;
+            unsigned long long bits = 0;
+            for (k = 0; k < 6; k++) bits |= (unsigned long long)b[2 + k] << (8 * k);
+            k = (u32)(bits >> bit) & 7;
+            if (k == 0) v = a0 * 7;
+            else if (k == 1) v = a1 * 7;
+            else if (a0 > a1) v = (8 - k) * a0 + (k - 1) * a1;
+            else if (k < 6) v = ((6 - k) * a0 + (k - 1) * a1) * 7 / 5;
+            else v = k == 6 ? 0 : 255 * 7;
+            o[3] = (float)v / (7.0f * 255.0f);
+        }
+        if (bpb == 16) b += 8;
+        c0 = rd16(b);
+        c1 = rd16(b + 2);
+        sel = rd32(b + 4) >> (2 * i) & 3;
+        c565(c0, e0);
+        c565(c1, e1);
+        if (sel == 0) memcpy(o, e0, sizeof e0);
+        else if (sel == 1) memcpy(o, e1, sizeof e1);
+        else if (c0 > c1 || bpb == 16) {                /* four colours (always for DXT2-5) */
+            u32 k;
+            for (k = 0; k < 3; k++) o[k] = sel == 2 ? (2 * e0[k] + e1[k]) / 3 : (e0[k] + 2 * e1[k]) / 3;
+        } else if (sel == 2) {                          /* three colours and transparent black */
+            u32 k;
+            for (k = 0; k < 3; k++) o[k] = (e0[k] + e1[k]) / 2;
+        } else {
+            o[0] = o[1] = o[2] = 0.0f;
+            o[3] = 0.0f;
+        }
+        return 1;
+    }
+    {
+        unsigned long at;
+        u32 bpp = !strcmp(f, "A8R8G8B8") || !strcmp(f, "X8R8G8B8") ? 4 : 2, v;
+        if (bpp == 2 && strcmp(f, "A1R5G5B5") && strcmp(f, "X1R5G5B5") && strcmp(f, "A4R4G4B4") &&
+            strcmp(f, "X4R4G4B4") && strcmp(f, "R5G6B5"))
+            return 0;
+        at = (unsigned long)y * L->row + (unsigned long)x * bpp;
+        if (at + bpp > L->len) return 0;
+        v = bpp == 4 ? rd32(L->data + at) : rd16(L->data + at);
+        if (bpp == 4) {
+            o[0] = (float)(v >> 16 & 255) / 255.0f;
+            o[1] = (float)(v >> 8 & 255) / 255.0f;
+            o[2] = (float)(v & 255) / 255.0f;
+            o[3] = f[0] == 'A' ? (float)(v >> 24) / 255.0f : 1.0f;
+        } else if (f[1] == '1') {
+            o[0] = (float)(v >> 10 & 31) / 31.0f;
+            o[1] = (float)(v >> 5 & 31) / 31.0f;
+            o[2] = (float)(v & 31) / 31.0f;
+            o[3] = f[0] == 'A' ? (float)(v >> 15) : 1.0f;
+        } else if (f[1] == '4') {
+            o[0] = (float)(v >> 8 & 15) / 15.0f;
+            o[1] = (float)(v >> 4 & 15) / 15.0f;
+            o[2] = (float)(v & 15) / 15.0f;
+            o[3] = f[0] == 'A' ? (float)(v >> 12) / 15.0f : 1.0f;
+        } else
+            c565(v, o);
+        return 1;
+    }
+}
+
+/* a sampler set-up, from D3D's stage states or from our TSC/TIC words */
+enum { AD_WRAP, AD_MIRROR, AD_CLAMP, AD_BORDER, AD_MIRRORONCE };
+enum { FI_POINT, FI_LINEAR };
+enum { MI_NONE, MI_POINT, MI_LINEAR };
+struct sampcfg {
+    u32 mag, min, mip, au, av;
+    u32 none_level, last;               /* the level without mipmapping, the last level it may use */
+    double bias, minlod, maxlod;        /* maxlod < 0: none (D3D) */
+    float border[4];
+};
+
+static u32 d3d_addr(u32 v)              /* D3DTADDRESS_* */
+{
+    return v == 2 ? AD_MIRROR : v == 3 ? AD_CLAMP : v == 4 ? AD_BORDER : v == 5 ? AD_MIRRORONCE : AD_WRAP;
+}
+
+static u32 nv_addr(u32 v)               /* G80_TSC_WRAP */
+{
+    return v == 1 ? AD_MIRROR : v == 2 || v == 4 ? AD_CLAMP : v == 3 ? AD_BORDER : v >= 5 ? AD_MIRRORONCE : AD_WRAP;
+}
+
+/* D3D: the application's states (DX8 numbering: D3DTEXF_*, D3DTADDRESS_*) */
+static void cfg_d3d(const struct ltex *X, u32 nlv, struct sampcfg *c)
+{
+    u32 b = X->ts[15];
+    memset(c, 0, sizeof *c);
+    c->mag = X->ts[16] >= 2 ? FI_LINEAR : FI_POINT;
+    c->min = X->ts[17] >= 2 ? FI_LINEAR : FI_POINT;
+    c->mip = X->ts[18] == 0 ? MI_NONE : X->ts[18] == 1 ? MI_POINT : MI_LINEAR;
+    c->au = d3d_addr(X->ts[13]);
+    c->av = d3d_addr(X->ts[14]);
+    c->last = nlv ? nlv - 1 : 0;
+    c->none_level = X->ts[20] < c->last ? X->ts[20] : c->last;  /* MAXMIPLEVEL: the largest level used */
+    c->bias = (double)f_of(X->ts[19]);
+    c->minlod = (double)c->none_level;
+    c->maxlod = -1;
+    c->border[0] = (float)(b >> 16 & 255) / 255.0f;
+    c->border[1] = (float)(b >> 8 & 255) / 255.0f;
+    c->border[2] = (float)(b & 255) / 255.0f;
+    c->border[3] = (float)(b >> 24) / 255.0f;
+}
+
+/* ours: the TSC words and the TIC's level range */
+static void cfg_ours(const struct ltex *X, u32 nlv, struct sampcfg *c)
+{
+    u32 k0 = X->tsc[0], k1 = X->tsc[1], k2 = X->tsc[2];
+    int bias = (int)(k1 >> 12 & 0x1FFF);
+    memset(c, 0, sizeof *c);
+    if (bias & 0x1000) bias -= 0x2000;
+    c->mag = (k1 & 3) == 2 ? FI_LINEAR : FI_POINT;
+    c->min = (k1 >> 4 & 3) == 2 ? FI_LINEAR : FI_POINT;
+    c->mip = (k1 >> 6 & 3) == 3 ? MI_LINEAR : (k1 >> 6 & 3) == 2 ? MI_POINT : MI_NONE;
+    c->au = nv_addr(k0 & 7);
+    c->av = nv_addr(k0 >> 3 & 7);
+    c->none_level = X->tic[7] & 15;     /* the view's first level */
+    c->last = X->tic[7] >> 4 & 15;
+    if (nlv && c->last > nlv - 1) c->last = nlv - 1;
+    if (c->none_level > c->last) c->none_level = c->last;
+    c->bias = bias / 256.0;
+    c->minlod = (k2 & 0xFFF) / 256.0;
+    c->maxlod = (k2 >> 12 & 0xFFF) / 256.0;
+    c->border[0] = f_of(X->tsc[4]);
+    c->border[1] = f_of(X->tsc[5]);
+    c->border[2] = f_of(X->tsc[6]);
+    c->border[3] = f_of(X->tsc[7]);
+}
+
+/* texel index i of n along one axis under an address mode; -1: the border */
+static long ad_index(long i, long n, u32 mode)
+{
+    if (mode == AD_WRAP) return ((i % n) + n) % n;
+    if (mode == AD_MIRROR) {
+        long p = ((i % (2 * n)) + 2 * n) % (2 * n);
+        return p < n ? p : 2 * n - 1 - p;
+    }
+    if (mode == AD_MIRRORONCE) {
+        if (i < 0) i = -1 - i;
+        return i >= n ? n - 1 : i;
+    }
+    if (mode == AD_BORDER) return i < 0 || i >= n ? -1 : i;
+    return i < 0 ? 0 : i >= n ? n - 1 : i;
+}
+
+static int fetch_texel(const struct texdata *T, const struct sampcfg *c, u32 l, long x, long y, float *o)
+{
+    long w = (long)T->lv[l].w, h = (long)T->lv[l].h, xi = ad_index(x, w, c->au), yi = ad_index(y, h, c->av);
+    if (xi < 0 || yi < 0) {
+        memcpy(o, c->border, 4 * sizeof *o);
+        return 1;
+    }
+    return texel(T, l, (u32)xi, (u32)yi, o);
+}
+
+/* one level, point or bilinear, texel centres at (i + 0.5) / n */
+static int sample_level(const struct texdata *T, const struct sampcfg *c, u32 l, u32 filt, double u, double v, float *o)
+{
+    double x = u * (double)T->lv[l].w, y = v * (double)T->lv[l].h;
+    if (filt == FI_POINT) return fetch_texel(T, c, l, (long)floor(x), (long)floor(y), o);
+    {
+        double fx = x - 0.5, fy = y - 0.5, ax, ay;
+        long x0 = (long)floor(fx), y0 = (long)floor(fy);
+        float t[4][4];
+        u32 k;
+        ax = fx - (double)x0;
+        ay = fy - (double)y0;
+        if (!fetch_texel(T, c, l, x0, y0, t[0]) || !fetch_texel(T, c, l, x0 + 1, y0, t[1]) ||
+            !fetch_texel(T, c, l, x0, y0 + 1, t[2]) || !fetch_texel(T, c, l, x0 + 1, y0 + 1, t[3]))
+            return 0;
+        for (k = 0; k < 4; k++)
+            o[k] = (float)((t[0][k] * (1 - ax) + t[1][k] * ax) * (1 - ay) + (t[2][k] * (1 - ax) + t[3][k] * ax) * ay);
+        return 1;
+    }
+}
+
+/* a sample with the level of detail from the texture coordinates'
+ * screen derivatives (in level 0's texels): lod and the level(s) used out */
+static int sample_tex(const struct texdata *T, const struct sampcfg *c, double u, double v, const double *d, int ours,
+                      float *o, double *lod, u32 *l0, u32 *l1)
+{
+    double w = (double)T->lv[0].w, h = (double)T->lv[0].h, rx, ry, rho, lam;
+    u32 filt, a, b;
+    rx = sqrt(d[0] * w * d[0] * w + d[1] * h * d[1] * h);
+    ry = sqrt(d[2] * w * d[2] * w + d[3] * h * d[3] * h);
+    rho = rx > ry ? rx : ry;
+    lam = rho > 0 ? log2(rho) + c->bias : -32.0;
+    filt = lam <= 0 ? c->mag : c->min;  /* magnified or minified: before the clamps */
+    if (lam < c->minlod) lam = c->minlod;   /* GL's clamps on the biased LOD; D3D's MAXMIPLEVEL */
+    if (c->maxlod >= 0 && lam > c->maxlod) lam = c->maxlod;
+    *lod = lam;
+    if (c->mip == MI_NONE || lam <= 0) {
+        a = c->mip == MI_NONE ? c->none_level : (u32)c->minlod;
+        if (a > c->last) a = c->last;
+        *l0 = *l1 = a;
+        return sample_level(T, c, a, filt, u, v, o);
+    }
+    if (c->mip == MI_POINT) {           /* the nearest level: D3D rounds, GL's ceil(lod + 0.5) - 1 differs at .5 */
+        a = (u32)floor(lam + 0.5);
+        if (lam + 0.5 == floor(lam + 0.5) && ours) a--;
+        if (a > c->last) a = c->last;
+        *l0 = *l1 = a;
+        return sample_level(T, c, a, filt, u, v, o);
+    }
+    a = (u32)floor(lam);
+    b = a + 1;
+    if (a > c->last) a = c->last;
+    if (b > c->last) b = c->last;
+    *l0 = a;
+    *l1 = b;
+    {
+        float s0[4], s1[4];
+        double f = lam - floor(lam);
+        u32 k;
+        if (!sample_level(T, c, a, filt, u, v, s0) || !sample_level(T, c, b, filt, u, v, s1)) return 0;
+        for (k = 0; k < 4; k++) o[k] = (float)(s0[k] * (1 - f) + s1[k] * f);
+        return 1;
+    }
+}
+
+/* ps 1.0-1.3 (and texld of 1.4) on one fragment, enough for the alpha:
+ * tex, texcoord, texkill and the arithmetic with its modifiers; registers
+ * clamped to [-1, 1] as the ps 1.x range, r0 to [0, 1] at the end.
+ * samp[s]: stage s sampled at texture coordinates s; tc: the coordinates;
+ * diff/spec: v0, v1. 0: done (out = r0), 1: killed, -1: not modelled
+ * (why). */
+static int ps_run(const u32 *t, u32 n, float (*samp)[4], float (*tc)[4], const float *diff, const float *spec,
+                  float (*pc)[4], float *out, const char **why)
+{
+    float r[8][4], tt[8][4];
+    u32 i = 1, k;
+    int ver14 = n && (t[0] & 0xFFFF) >= 0x0104;
+    memset(r, 0, sizeof r);
+    memset(tt, 0, sizeof tt);
+    while (i < n && t[i] != 0x0000FFFFu) {
+        u32 tok = t[i], op = tok & 0xFFFF, len = 0, dst, nsrc, j;
+        float s[3][4], res[4];
+        if (op == 0xFFFE) { i += 1 + (tok >> 16 & 0x7FFF); continue; }
+        if (op == 81) len = 5;
+        else
+            while (i + 1 + len < n && (t[i + 1 + len] & 0x80000000u)) len++;
+        if (op == 0) { i += 1 + len; continue; }        /* nop */
+        if (op == 81) {                                 /* def: a constant */
+            u32 reg = t[i + 1] & 0x7FF;
+            if (reg < 8)
+                for (k = 0; k < 4; k++) pc[reg][k] = f_of(t[i + 2 + k]);
+            i += 6;
+            continue;
+        }
+        if (!len) { *why = "an instruction without operands"; return -1; }
+        dst = t[i + 1];
+        if (op == 66 || op == 64 || op == 65) {         /* tex, texcoord, texkill: t# (texld r#, t# in 1.4) */
+            u32 reg = dst & 0x7FF, src = reg;
+            if (ver14 && len >= 2) src = t[i + 2] & 0x7FF;
+            if (reg >= 8 || src >= 8) { *why = "texture register number"; return -1; }
+            if (op == 65) {
+                for (k = 0; k < 3; k++)
+                    if (tc[src][k] < 0) return 1;
+            } else if (op == 64) {
+                for (k = 0; k < 3; k++) tt[reg][k] = tc[src][k] < 0 ? 0 : tc[src][k] > 1 ? 1 : tc[src][k];
+                tt[reg][3] = 1;
+            } else if (ver14)
+                memcpy(r[reg], samp[reg], sizeof r[reg]);
+            else
+                memcpy(tt[reg], samp[reg], sizeof tt[reg]);
+            i += 1 + len;
+            continue;
+        }
+        if (op >= 64) { *why = "a texture instruction other than tex, texcoord, texkill"; return -1; }
+        nsrc = len - 1;
+        if (nsrc > 3) { *why = "operands"; return -1; }
+        for (j = 0; j < nsrc; j++) {                    /* sources: register, swizzle, modifier */
+            u32 st = t[i + 2 + j], type = (st >> 28 & 7) | (st >> 8 & 0x18), reg = st & 0x7FF, sw = st >> 16 & 255,
+                mod = st >> 24 & 15;
+            const float *rv;
+            float v[4];
+            if (type == 0 && reg < 8) rv = r[reg];
+            else if (type == 1 && reg < 2) rv = reg ? spec : diff;
+            else if (type == 2 && reg < 8) rv = pc[reg];
+            else if (type == 3 && reg < 8) rv = tt[reg];
+            else { *why = "a source register"; return -1; }
+            for (k = 0; k < 4; k++) v[k] = rv[sw >> (2 * k) & 3];
+            for (k = 0; k < 4; k++) {
+                float x = v[k];
+                switch (mod) {
+                case 0: break;
+                case 1: x = -x; break;
+                case 2: x = x - 0.5f; break;
+                case 3: x = 0.5f - x; break;
+                case 4: x = 2 * x - 1; break;
+                case 5: x = 1 - 2 * x; break;
+                case 6: x = 1 - x; break;
+                case 7: x = 2 * x; break;
+                case 8: x = -2 * x; break;
+                default: *why = "a source modifier"; return -1;
+                }
+                s[j][k] = x;
+            }
+        }
+        switch (op) {
+        case 1: memcpy(res, s[0], sizeof res); break;                                       /* mov */
+        case 2: for (k = 0; k < 4; k++) res[k] = s[0][k] + s[1][k]; break;                  /* add */
+        case 3: for (k = 0; k < 4; k++) res[k] = s[0][k] - s[1][k]; break;                  /* sub */
+        case 4: for (k = 0; k < 4; k++) res[k] = s[0][k] * s[1][k] + s[2][k]; break;        /* mad */
+        case 5: for (k = 0; k < 4; k++) res[k] = s[0][k] * s[1][k]; break;                  /* mul */
+        case 8: res[0] = res[1] = res[2] = res[3] = s[0][0] * s[1][0] + s[0][1] * s[1][1] + s[0][2] * s[1][2];
+            break;                                                                          /* dp3 */
+        case 9: res[0] = res[1] = res[2] = res[3] =
+                    s[0][0] * s[1][0] + s[0][1] * s[1][1] + s[0][2] * s[1][2] + s[0][3] * s[1][3];
+            break;                                                                          /* dp4 */
+        case 18: for (k = 0; k < 4; k++) res[k] = s[0][k] * s[1][k] + (1 - s[0][k]) * s[2][k]; break;  /* lrp */
+        case 80: for (k = 0; k < 4; k++) res[k] = (ver14 ? s[0][k] > 0.5f : s[0][3] > 0.5f) ? s[1][k] : s[2][k];
+            break;                                                                          /* cnd */
+        case 88: for (k = 0; k < 4; k++) res[k] = s[0][k] >= 0 ? s[1][k] : s[2][k]; break;  /* cmp */
+        default: *why = "an arithmetic instruction not modelled"; return -1;
+        }
+        {
+            u32 type = (dst >> 28 & 7) | (dst >> 8 & 0x18), reg = dst & 0x7FF, mask = dst >> 16 & 15, shift = dst >> 24 & 15;
+            int sat = (dst >> 20 & 1) != 0;
+            float *d = type == 0 && reg < 8 ? r[reg] : type == 3 && reg < 8 ? tt[reg] : NULL;
+            float m = shift == 1 ? 2.0f : shift == 2 ? 4.0f : shift == 3 ? 8.0f : shift == 15 ? 0.5f : shift == 14 ? 0.25f
+                    : shift == 13 ? 0.125f : 1.0f;
+            if (!d) { *why = "a destination register"; return -1; }
+            if (!mask) mask = 15;
+            for (k = 0; k < 4; k++) {
+                float x = res[k] * m;
+                if (sat) x = x < 0 ? 0 : x > 1 ? 1 : x;
+                if (!ver14) x = x < -1 ? -1 : x > 1 ? 1 : x;
+                if (mask & (1u << k)) d[k] = x;
+            }
+        }
+        i += 1 + len;
+    }
+    for (k = 0; k < 4; k++) out[k] = r[0][k] < 0 ? 0 : r[0][k] > 1 ? 1 : r[0][k];
+    return 0;
+}
+
+static int alpha_cmp(unsigned long func, double a, double ref)
+{
+    switch (func) {
+    case 1: return 0;
+    case 2: return a < ref;
+    case 3: return a == ref;
+    case 4: return a <= ref;
+    case 5: return a > ref;
+    case 6: return a != ref;
+    case 7: return a >= ref;
+    default: return 1;
+    }
+}
+
+static const char *const fi_name[] = { "POINT", "LINEAR" }, *const mi_name[] = { "NONE", "POINT", "LINEAR" },
+                         *const ad_name[] = { "WRAP", "MIRROR", "CLAMP", "BORDER", "MIRRORONCE" };
+
+/* what an alpha-tested later draw samples, per stage: the texture, the
+ * levels taken, D3D's sampler states against ours */
+static void alpha_textures(const struct session *S, const struct later *L)
+{
+    u32 s;
+    for (s = 0; s < 4; s++) {
+        const struct ltex *X = &L->tx[s];
+        const struct texdata *T;
+        struct sampcfg cd, co;
+        if (X->none) say("      stage %u: sampled, but texture handle %lu did not resolve (none set?): the card samples "
+                         "whatever its sampler had bound before\n", s, X->handle);
+        if (!X->present) continue;
+        T = tex_find(S, X->handle, X->slot);
+        cfg_d3d(X, T && T->nlv ? T->nlv : (u32)X->chain, &cd);
+        cfg_ours(X, T && T->nlv ? T->nlv : (u32)X->chain, &co);
+        say("      stage %u: texture handle %lu (TIC %lu) %s %lux%lu%s, %lu of DirectDraw's %lu level(s) taken", s,
+            X->handle, X->slot, X->fmt, X->w, X->h, X->sys ? " in system memory" : "", X->lv, X->chain);
+        if (X->chain > X->lv) say(" (level %lu, %lux%lu, not: %s)", X->stop_level, X->stop_w, X->stop_h, X->stop_why);
+        say("; texels %s\n", !T ? "not in the log" : T->nodata ? "not logged (too large)" : T->nlv ? "in the log" :
+                                                                                               "incomplete");
+        say("        D3D: mag %s min %s mip %s, address %s %s, LOD bias %.3f, MAXMIPLEVEL %u, levels 0..%u\n",
+            fi_name[cd.mag], fi_name[cd.min], mi_name[cd.mip], ad_name[cd.au], ad_name[cd.av], cd.bias, cd.none_level,
+            cd.last);
+        if (X->has_tic)
+            say("        ours: mag %s min %s mip %s, address %s %s, LOD bias %.3f, LOD %.2f..%.2f, levels %u..%u\n",
+                fi_name[co.mag], fi_name[co.min], mi_name[co.mip], ad_name[co.au], ad_name[co.av], co.bias, co.minlod,
+                co.maxlod, co.none_level, co.last);
+    }
+}
+
+/* The alpha later draw L tests at pixel (x, y), inside its triangle tr
+ * (clip positions clip, texture coordinates tc): D3D's and ours. 0: done,
+ * -1: not modelled (why). */
+struct alpha_out {
+    float a_d3d, a_ours;
+    int keep_d3d, keep_ours, keep_d3d8;  /* the alpha test as floats; D3D's also with the alpha in 8 bits */
+    double u, v, lod_d3d, lod_ours;
+    double tc0[4], d0[4];               /* texture coordinates 0 there and their screen derivatives (du/dx dv/dx du/dy
+                                         * dv/dy), also when the alpha is not modelled */
+    u32 l_d3d[2], l_ours[2], stage;
+};
+
+static int later_alpha_at(const struct session *S, const struct later *L, const struct state *st, const struct tri *tr,
+                          const double (*clip)[4], const float (*tc)[4][4], double x, double y, struct alpha_out *ao,
+                          const char **why)
+{
+    double sx[3], sy[3], sz[3], a2, b[3][3], den[3], uvw[3][4][4];
+    float samp_d[8][4], samp_o[8][4], tco[8][4], pcs[8][4], one[4] = { 1, 1, 1, 1 }, out[4];
+    u32 k, s, j;
+    int r;
+    const u32 *code = NULL;
+    u32 ncode = 0;
+    memset(ao, 0, sizeof *ao);
+    for (k = 0; k < 3; k++) project(st, clip[tr->v[k]], &sx[k], &sy[k], &sz[k]);
+    a2 = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sy[1] - sy[0]) * (sx[2] - sx[0]);
+    if (a2 == 0) { *why = "a degenerate triangle"; return -1; }
+    /* screen barycentrics at (x, y), (x + 1, y), (x, y + 1), then
+     * perspective: weights b / w */
+    for (j = 0; j < 3; j++) {
+        double px = x + (j == 1), py = y + (j == 2), w0, w1, w2;
+        w0 = ((sx[1] - px) * (sy[2] - py) - (sy[1] - py) * (sx[2] - px)) / a2;
+        w1 = ((sx[2] - px) * (sy[0] - py) - (sy[2] - py) * (sx[0] - px)) / a2;
+        w2 = 1 - w0 - w1;
+        b[j][0] = w0 / clip[tr->v[0]][3];
+        b[j][1] = w1 / clip[tr->v[1]][3];
+        b[j][2] = w2 / clip[tr->v[2]][3];
+        den[j] = b[j][0] + b[j][1] + b[j][2];
+        for (s = 0; s < 4; s++)
+            for (k = 0; k < 4; k++)
+                uvw[j][s][k] = (b[j][0] * tc[tr->v[0]][s][k] + b[j][1] * tc[tr->v[1]][s][k] +
+                                b[j][2] * tc[tr->v[2]][s][k]) / den[j];
+    }
+    for (s = 0; s < 8; s++)
+        for (k = 0; k < 4; k++) {
+            tco[s][k] = s < 4 ? (float)uvw[0][s][k] : 0.0f;
+            samp_d[s][k] = samp_o[s][k] = k == 3 ? 1.0f : 0.0f;
+        }
+    for (k = 0; k < 4; k++) ao->tc0[k] = uvw[0][0][k];
+    ao->d0[0] = uvw[1][0][0] - uvw[0][0][0];
+    ao->d0[1] = uvw[1][0][1] - uvw[0][0][1];
+    ao->d0[2] = uvw[2][0][0] - uvw[0][0][0];
+    ao->d0[3] = uvw[2][0][1] - uvw[0][0][1];
+    for (k = 0; k < S->npsh; k++)
+        if (S->psh[k].serial == L->ps) { code = S->psh[k].code; ncode = S->psh[k].ncode; }
+    if (L->ps && !code) { *why = "its pixel shader is not in the log"; return -1; }
+    if (!L->ps) { *why = "fixed function (not modelled)"; return -1; }
+    for (s = 0; s < 4; s++) {
+        const struct ltex *X = &L->tx[s];
+        const struct texdata *T;
+        struct sampcfg cd, co;
+        double d[4];
+        u32 tcs = s;                    /* ps 1.x: stage s at texture coordinates s */
+        if (X->none) { *why = "it samples a stage without a texture"; return -1; }
+        if (!X->present) continue;
+        T = tex_find(S, X->handle, X->slot);
+        if (!T || !T->nlv) { *why = "its texture's texels are not in the log"; return -1; }
+        d[0] = uvw[1][tcs][0] - uvw[0][tcs][0];
+        d[1] = uvw[1][tcs][1] - uvw[0][tcs][1];
+        d[2] = uvw[2][tcs][0] - uvw[0][tcs][0];
+        d[3] = uvw[2][tcs][1] - uvw[0][tcs][1];
+        cfg_d3d(X, T->nlv, &cd);
+        cfg_ours(X, T->nlv, &co);
+        if (!sample_tex(T, &cd, uvw[0][tcs][0], uvw[0][tcs][1], d, 0, samp_d[s], &ao->lod_d3d, &ao->l_d3d[0],
+                        &ao->l_d3d[1]) ||
+            !sample_tex(T, &co, uvw[0][tcs][0], uvw[0][tcs][1], d, 1, samp_o[s], &ao->lod_ours, &ao->l_ours[0],
+                        &ao->l_ours[1])) {
+            *why = "its texture format is not modelled";
+            return -1;
+        }
+        ao->stage = s;
+        ao->u = uvw[0][tcs][0];
+        ao->v = uvw[0][tcs][1];
+    }
+    memcpy(pcs, st->pc, sizeof pcs);
+    r = ps_run(code, ncode, samp_d, tco, one, one, pcs, out, why);
+    if (r < 0) return -1;
+    ao->a_d3d = r ? -1.0f : out[3];
+    memcpy(pcs, st->pc, sizeof pcs);
+    r = ps_run(code, ncode, samp_o, tco, one, one, pcs, out, why);
+    if (r < 0) return -1;
+    ao->a_ours = r ? -1.0f : out[3];
+    {
+        unsigned long func = rs_get(st, 25, 8), ref = rs_get(st, 24, 0) & 255;
+        ao->keep_d3d = ao->a_d3d >= 0 && alpha_cmp(func, ao->a_d3d, (double)ref / 255.0);
+        ao->keep_d3d8 = ao->a_d3d >= 0 && alpha_cmp(func, floor(ao->a_d3d * 255.0 + 0.5), (double)ref);
+        ao->keep_ours = ao->a_ours >= 0 && alpha_cmp(func, ao->a_ours, (double)ref / 255.0);
     }
     return 0;
 }
@@ -1983,7 +2685,7 @@ static double nearest_tri(const struct state *st, const struct tri *tr, u32 nt, 
     return bestd;
 }
 
-struct ldraw { struct state st; double (*clip)[4]; struct tri *tr; u32 nt; int ok; };
+struct ldraw { struct state st; double (*clip)[4]; float (*tc)[4][4]; struct tri *tr; u32 nt; int ok; };
 
 static void frame_model(const struct session *S, const struct record *R, const struct opts *o, const struct tri *tw,
                         u32 ntw, const double (*clip_w)[4], const struct run4 *mg, u32 nmg, struct result *res)
@@ -2044,9 +2746,12 @@ static void frame_model(const struct session *S, const struct record *R, const s
             continue;
         }
         clip = (double (*)[4])xrealloc(NULL, (size_t)nv * sizeof *clip);
-        if (later_positions(S, L, B, clip, nv, &rhw, why, sizeof why)) {
+        ld[k].tc = (float (*)[4][4])xrealloc(NULL, (size_t)nv * sizeof *ld[k].tc);
+        if (later_positions(S, L, B, clip, ld[k].tc, nv, &rhw, why, sizeof why)) {
             say("    later draw %lu: %s\n", L->k, why);
             free(clip);
+            free(ld[k].tc);
+            ld[k].tc = NULL;
             continue;
         }
         if (rhw) { st.zmin = 0.0f; st.zmax = 1.0f; }
@@ -2075,6 +2780,7 @@ static void frame_model(const struct session *S, const struct record *R, const s
             written, pass, fail, zr, cul);
         if (n < fm.nev) say(" (z there %.9g .. %.9g)", (double)zlo, (double)zhi);
         say("%s\n", bad ? " (indices past the vertices)" : "");
+        if (rs_get(&st, RS_ALPHATESTENABLE, 0)) alpha_textures(S, L);
         ld[k].st = st;
         ld[k].clip = clip;
         ld[k].tr = tr;
@@ -2086,6 +2792,42 @@ static void frame_model(const struct session *S, const struct record *R, const s
             if (i < ncard) covered++;
             else covered_m++;
         }
+    for (i = 0; i < ncard; i++) {       /* the alpha-tested draws' fragments there that pass the depth test */
+        int kept_d = 0, kept_o = 0, any = 0;
+        for (k = 0; k < R->nlat; k++) {
+            struct alpha_out ao;
+            const char *why = "";
+            u32 t, e;
+            double zat;
+            int inside, passes = 0;
+            if (!ld[k].ok || !ld[k].tc || !rs_get(&ld[k].st, RS_ALPHATESTENABLE, 0) || !draw_hides(&ld[k].st)) continue;
+            for (e = 0; e < fm.nev; e++)
+                if (fm.ev[e].gap == i && fm.ev[e].draw == 1 + R->lat[k].k && fm.ev[e].kind == EV_PASS) passes = 1;
+            if (!passes) continue;
+            nearest_tri(&ld[k].st, ld[k].tr, ld[k].nt, (const double (*)[4])ld[k].clip, gx[i], gy[i], &t, &zat, &inside);
+            if (!inside || t == ~0u) continue;
+            any = 1;
+            res->af_frags++;
+            if (later_alpha_at(S, &R->lat[k], &ld[k].st, &ld[k].tr[t], (const double (*)[4])ld[k].clip,
+                               (const float (*)[4][4])ld[k].tc, gx[i], gy[i], &ao, &why)) {
+                res->af_nm++;
+                continue;
+            }
+            res->af_d3d += ao.keep_d3d;
+            res->af_d3d8 += ao.keep_d3d8;
+            res->af_ours += ao.keep_ours;
+            kept_d |= ao.keep_d3d;
+            kept_o |= ao.keep_ours;
+        }
+        res->ap_px += any;
+        res->ap_d3d += kept_d;
+        res->ap_ours += kept_o;
+    }
+    if (res->af_frags)
+        say("  the alpha test at the card's gap pixels: %u fragments of alpha-tested later draws pass the depth test "
+            "there (%u not modelled); D3D's alpha keeps %u (%u in 8 bits), ours %u; pixels with a fragment kept: D3D "
+            "%u, ours %u of %u\n", res->af_frags, res->af_nm, res->af_d3d, res->af_d3d8, res->af_ours, res->ap_d3d,
+            res->ap_ours, res->ap_px);
     res->gap_px = ncard;
     res->lat_covered = covered;
     res->mgap_px = ngap - ncard;
@@ -2116,10 +2858,25 @@ static void frame_model(const struct session *S, const struct record *R, const s
             say("      later draw %lu, exactly: %s triangle %u (%u %u %u), depth there %.9g\n", R->lat[k].k,
                 inside ? "inside" : "nearest", t, ld[k].tr[t].v[0], ld[k].tr[t].v[1], ld[k].tr[t].v[2], zat);
             if (!inside) say("        %.4f px away\n", d);
+            else if (ld[k].tc && rs_get(&ld[k].st, RS_ALPHATESTENABLE, 0) && draw_hides(&ld[k].st)) {
+                struct alpha_out ao;
+                const char *why = "";
+                if (later_alpha_at(S, &R->lat[k], &ld[k].st, &ld[k].tr[t], (const double (*)[4])ld[k].clip,
+                                   (const float (*)[4][4])ld[k].tc, gx[i], gy[i], &ao, &why))
+                    say("        alpha: %s; t0 there (%.5f, %.5f), per pixel x (%.6f, %.6f) y (%.6f, %.6f)\n", why,
+                        ao.tc0[0], ao.tc0[1], ao.d0[0], ao.d0[1], ao.d0[2], ao.d0[3]);
+                else
+                    say("        alpha at t%u (%.5f, %.5f): D3D %.4f (%d/255, LOD %.2f, level %u..%u) %s, ours %.4f (LOD %.2f, "
+                        "level %u..%u) %s; ALPHAFUNC %lu ALPHAREF 0x%02lx\n", ao.stage, ao.u, ao.v, (double)ao.a_d3d,
+                        (int)floor(ao.a_d3d * 255.0 + 0.5), ao.lod_d3d, ao.l_d3d[0], ao.l_d3d[1],
+                        ao.keep_d3d ? "keeps" : "rejects", (double)ao.a_ours, ao.lod_ours, ao.l_ours[0], ao.l_ours[1],
+                        ao.keep_ours ? "keeps" : "rejects", rs_get(&ld[k].st, 25, 8), rs_get(&ld[k].st, 24, 0) & 255);
+            }
         }
     }
     for (k = 0; k < R->nlat; k++) {
         free(ld[k].clip);
+        free(ld[k].tc);
         free(ld[k].tr);
     }
     free(ld);
@@ -2441,9 +3198,16 @@ static float st_rand(void)              /* [-0.5, 0.5) */
  *             3DMark2001's fade): they pass but must not cover the gap;
  *   ST_ELSE   a frame record and its later draws with no data in the
  *             session at all: found in ST_LATE's by the sums (as with
- *             --data).
+ *             --data);
+ *   ST_ALPHA  one later draw, the quad behind the grid with the alpha
+ *             test on (GREATEREQUAL 0x80) and ps_1_1 tex t0, mov r0, t0,
+ *             sampling a 64x64 DXT5 chain whose level 0 is opaque and
+ *             whose smaller levels are transparent, 640 texture repeats
+ *             across the quad: minified at the gap pixel. The stage states
+ *             say mip filter NONE (D3D: level 0, keeps the fragment), the
+ *             TSC words logged say LINEAR (ours: a small level, rejects).
  * The card's gap is put at the missing triangle's centre. */
-enum { ST_WHOLE, ST_OLD, ST_LATE, ST_ELSE };
+enum { ST_WHOLE, ST_OLD, ST_LATE, ST_ELSE, ST_ALPHA };
 
 static void st_quad(float (*q)[5], float z, int vsquad)
 {
@@ -2501,6 +3265,52 @@ static void st_block(FILE *f, int kind, unsigned long k)
     fprintf(f, "nv50hal: cap blkvb %s stream 0 stride 20 bytes %u\n", name, (unsigned)sizeof q);
     snprintf(tag, sizeof tag, "blkvbx %s 0", name);
     st_bytes(f, tag, (const u8 *)q, sizeof q);
+}
+
+/* ST_ALPHA's later draw: the quad behind the grid through vertex shader
+ * 7, texture coordinates 0..640, pixel shader 9, the alpha test, the
+ * texture as described above */
+static void st_alpha_later(FILE *f, unsigned long rec, const u32 *vs, u32 nvs)
+{
+    static const char psh[] = "ffff0101 00000042 b00f0000 00000001 800f0000 b0e40000 0000ffff ";
+    float q[4][5];
+    char line[1024], *o, name[40], tag[64];
+    u32 i, l;
+    st_quad(q, 0.0f, 1);
+    for (i = 0; i < 4; i++) {
+        q[i][3] = (i & 1) ? 640.0f : 0.0f;
+        q[i][4] = (i & 2) ? 640.0f : 0.0f;
+    }
+    snprintf(name, sizeof name, "%08x.%08x", 0u, (unsigned)fnv32(2166136261u ^ 0u, (const u8 *)q, sizeof q));
+    fprintf(f, "nv50hal: " CAPF_VSH "\n", 7ul, 4ul, (unsigned long)nvs);
+    fprintf(f, "nv50hal: " CAPF_TOKENS "\n", "vshd 7", 0ul, "20000000 40020000 40010001 ffffffff ");
+    for (o = line, i = 0; i < nvs; i++) o += sprintf(o, "%08x ", (unsigned)vs[i]);
+    fprintf(f, "nv50hal: " CAPF_TOKENS "\n", "vshc 7", 0ul, line);
+    fprintf(f, "nv50hal: cap blkib %s bytes 0 istride 0\n", name);
+    fprintf(f, "nv50hal: cap blkvb %s stream 0 stride 20 bytes %u\n", name, (unsigned)sizeof q);
+    snprintf(tag, sizeof tag, "blkvbx %s 0", name);
+    st_bytes(f, tag, (const u8 *)q, sizeof q);
+    fprintf(f, "nv50hal: cap later %lu 1 vs 7 fvf 0 ps 9 blk %s\n", rec, name);
+    fprintf(f, "nv50hal: " CAPF_LDRAW "\n", rec, 1ul, 52ul, 5ul, 2ul, 0ul, 0ul, 0ul, 0ul, 4ul, "00000005 00000000 00000002 ");
+    fprintf(f, "nv50hal: " CAPF_RS "\n", rec, " 22=1 7=1 23=4 14=1 152=0 15=1 25=7 24=80");
+    fprintf(f, "nv50hal: " CAPF_PSH "\n", 9ul, 7ul);
+    fprintf(f, "nv50hal: " CAPF_TOKENS "\n", "pshc 9", 0ul, psh);
+    fprintf(f, "nv50hal: " CAPF_LTEX "\n", rec, 1ul, 0ul, 5ul, 3ul, "DXT5", 64ul, 64ul, 7ul, 7ul, 1ul);
+    fprintf(f, "nv50hal: " CAPF_LTIC "\n", rec, 1ul, 0ul,
+            "00000000 00000000 00000000 00000000 00000040 00000040 00000000 00000060 "
+            "00026000 000000e2 00f00000 00000000 00000000 00000000 00000000 00000000 ");
+    fprintf(f, "nv50hal: " CAPF_LTS "\n", rec, 1ul, 0ul, " 1=4 2=2 3=1 11=0 13=1 14=1 15=0 16=2 17=2 18=0 19=0 20=0 21=1 24=0 25=1");
+    for (l = 0; l < 7; l++) {           /* DXT5: level 0 alpha 255 everywhere, the others 0 */
+        u32 w = 64u >> l, bx = (w + 3) / 4, nb = bx * bx, b;
+        static u8 blocks[256 * 16];
+        memset(blocks, 0, sizeof blocks);
+        for (b = 0; b < nb; b++) blocks[16 * b] = blocks[16 * b + 1] = l ? 0 : 255;
+        fprintf(f, "nv50hal: " CAPF_TEXL "\n", 5ul, 3ul, (unsigned long)l, (unsigned long)w, (unsigned long)w, "DXT5",
+                (unsigned long)(bx * 16), (unsigned long)bx);
+        snprintf(tag, sizeof tag, "texx 5.3 %u", (unsigned)l);
+        st_bytes(f, tag, blocks, nb * 16);
+    }
+    fprintf(f, "nv50hal: " CAPF_LEND "\n", rec, 1ul);
 }
 
 /* later draw k of record rec: through vertex shader serial 7 (k 3; its
@@ -2570,7 +3380,7 @@ static void st_session(FILE *f, const u32 *vs, u32 nvs, int kind)
     nprims = k / 3;
     sib = fnv32(2166136261u, (const u8 *)ib, 6 * nprims);
     svb = fnv32(2166136261u, (const u8 *)vb, nv * 20);
-    if (kind >= ST_LATE) fprintf(f, "nv50hal: cap: capture on, CapSkip 0, CapDataMs 0\n");
+    if (kind >= ST_LATE) fprintf(f, "nv50hal: cap: capture on, CapSkip 0, CapDataMs %d\n", kind == ST_ALPHA);
     else fprintf(f, "nv50hal: cap: capture on, CapSkip 0\n");
     if (kind == ST_OLD)                 /* the older logs: every clear, numbered by the record before it */
         fprintf(f, "nv50hal: " CAPF_CLEAR "\n", 0ul, 1024ul, 768ul, 7ul, 0x00ff00fful, (unsigned long)b_of(1.0f), 0x0aul);
@@ -2601,7 +3411,7 @@ static void st_session(FILE *f, const u32 *vs, u32 nvs, int kind)
             fprintf(f, "nv50hal: cap vs %u\n", (unsigned)nvs);
             for (o = line, k = 0; k < nvs; k++) o += sprintf(o, "%08x ", (unsigned)vs[k]);
             fprintf(f, "nv50hal: " CAPF_TOKENS "\n", "vst", 0ul, line);
-            if (kind == ST_LATE)        /* kept for the log, logged at the end */
+            if (kind == ST_LATE)        /* kept for the log, logged at the end (ST_ALPHA: CapDataMs 1, at once) */
                 fprintf(f, "nv50hal: " CAPF_KEPT "\n", 6 * nprims + nv * 20);
             else {
                 fprintf(f, "nv50hal: cap ib %lu bytes\n", 6 * nprims);
@@ -2613,7 +3423,9 @@ static void st_session(FILE *f, const u32 *vs, u32 nvs, int kind)
             fprintf(f, "nv50hal: " CAPF_END "\n", r);
         } else
             fprintf(f, "nv50hal: " CAPF_FEND "\n", r);
-        if (kind != ST_WHOLE)
+        if (kind == ST_ALPHA)
+            st_alpha_later(f, r, vs, nvs);
+        else if (kind != ST_WHOLE)
             for (k = 1; k <= 3; k++) st_later(f, kind, r, k, vs, nvs);
         if (kind == ST_WHOLE) {
             fprintf(f, "nv50hal: " CAPF_HR "\n", r, " 5:5+1 6:7+2");
@@ -2658,9 +3470,9 @@ static int selftest(void)
     if (d3dasm(vsasm, vs, 64, &nvs, err, sizeof err)) { printf("selftest: assembler: %s\n", err); return 1; }
     f = fopen(path, "w");
     if (!f) { perror(path); return 1; }
-    for (s = ST_WHOLE; s <= ST_ELSE; s++) st_session(f, vs, nvs, (int)s);
+    for (s = ST_WHOLE; s <= ST_ALPHA; s++) st_session(f, vs, nvs, (int)s);
     fclose(f);
-    if (read_log(path) || nsess != 4) { printf("selftest: the capture does not parse (%u sessions)\n", nsess); return 1; }
+    if (read_log(path) || nsess != 5) { printf("selftest: the capture does not parse (%u sessions)\n", nsess); return 1; }
     resolve_all();
     if (!getenv("GAPCHECK_KEEP")) remove(path);    /* GAPCHECK_KEEP=1: keep the synthetic capture */
     memset(&op, 0, sizeof op);
@@ -2668,7 +3480,7 @@ static int selftest(void)
     op.cull = -1;
     op.max_report = 2;
     quiet = 1;
-    for (s = ST_WHOLE; s <= ST_ELSE; s++) {
+    for (s = ST_WHOLE; s <= ST_ALPHA; s++) {
         struct session *S = &sess[s];
         const struct record *R = S->nrec ? &S->rec[0] : NULL;
         /* ST_ELSE: any session's dump of the same data (ST_OLD's and ST_LATE's are) */
@@ -2681,7 +3493,8 @@ static int selftest(void)
         int r;
         if (R) for (l = 0; l < R->nlat; l++) nb += R->lat[l].bp != NULL;
         if (!R || S->nrec != (s == ST_LATE ? 2u : 1u) || !R->done || R->nholes != (s ? 1u : 2u) || R->scanned != 1 ||
-            R->nlat != (s ? 3u : 0u) || nb != R->nlat || R->has_clear != (s != ST_WHOLE) || !want || R->dp != want ||
+            R->nlat != (s == ST_ALPHA ? 1u : s ? 3u : 0u) || nb != R->nlat || R->has_clear != (s != ST_WHOLE) || !want ||
+            R->dp != want ||
             (s == ST_LATE && S->rec[1].dp != want)) {
             printf("selftest: session %u: records (%u, holes %u, later %u with data %u, clear %d, data %s)\n", s + 1,
                    S->nrec, R ? R->nholes : 0, R ? R->nlat : 0, nb, R ? R->has_clear : 0,
@@ -2703,8 +3516,15 @@ static int selftest(void)
             printf("selftest: session %u: the missing triangle is covered\n", s + 1);
             fails++;
         }
-        if (s != ST_WHOLE && (res.gap_px != 1 || res.lat_draws != 3 || res.lat_covered != want_cov || res.ev[EV_PASS] != 2 ||
-                              res.ev[EV_ZRANGE] != 1 || res.card_seen_b != 1)) {
+        if (s == ST_ALPHA && (res.gap_px != 1 || res.lat_draws != 1 || res.af_frags != 1 || res.af_nm || res.af_d3d != 1 ||
+                              res.af_d3d8 != 1 || res.af_ours || res.ap_d3d != 1 || res.ap_ours)) {
+            printf("selftest: session %u: the alpha at the gap pixel: %u fragments (%u not modelled), D3D keeps %u (%u in "
+                   "8 bits), ours %u\n", s + 1, res.af_frags, res.af_nm, res.af_d3d, res.af_d3d8, res.af_ours);
+            fails++;
+        }
+        if (s != ST_WHOLE && s != ST_ALPHA &&
+            (res.gap_px != 1 || res.lat_draws != 3 || res.lat_covered != want_cov || res.ev[EV_PASS] != 2 ||
+             res.ev[EV_ZRANGE] != 1 || res.card_seen_b != 1)) {
             printf("selftest: session %u: the picture after the water: %u gap px, %u later draws, %u covered (want %u), "
                    "events %u %u %u %u, card gaps seen %u\n", s + 1, res.gap_px, res.lat_draws, res.lat_covered, want_cov,
                    res.ev[0], res.ev[1], res.ev[2], res.ev[3], res.card_seen_b);
@@ -2734,6 +3554,7 @@ int main(int argc, char **argv)
     struct session *S;
     struct result res;
     u32 k, nrec = 0, nmod = 0, ncard = 0, nseen = 0, ngpx = 0, ncov = 0, nlatrec = 0, first, last, nmain, nmg = 0, nmgcov = 0;
+    u32 af[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
     memset(&op, 0, sizeof op);
     memset(&T, 0, sizeof T);
     op.snap_bits = 8;
@@ -2805,6 +3626,8 @@ int main(int argc, char **argv)
             ncov += res.lat_covered;
             nmg += res.mgap_px;
             nmgcov += res.mgap_covered;
+            af[0] += res.af_frags; af[1] += res.af_nm; af[2] += res.af_d3d; af[3] += res.af_d3d8;
+            af[4] += res.af_ours; af[5] += res.ap_px; af[6] += res.ap_d3d; af[7] += res.ap_ours;
         }
     }
     printf("\nsummary: %u record(s) analysed (%d failed), %u with gaps in the model (b); the card's gap runs: %u, of which "
@@ -2813,6 +3636,11 @@ int main(int argc, char **argv)
         printf("  with their later draws (%u record(s)): D3D's picture in the model draws %u of the card's %u gap pixels, "
                "and %u of the %u other pixels of the water's own cracks (%u left to the clear colour)\n", nlatrec, ncov,
                ngpx, nmgcov, nmg, nmg - nmgcov);
+    if (af[0])
+        printf("  the alpha test there: %u fragments of alpha-tested later draws pass the depth test at the card's gap "
+               "pixels (%u not modelled); D3D's alpha keeps %u (%u with the alpha in 8 bits), our set-up %u; the gap "
+               "pixels with a fragment kept: D3D %u, ours %u, of %u\n", af[0], af[1], af[2], af[3], af[4], af[6], af[7],
+               af[5]);
     if (topo_for) topo_free(&T);
     return nbad ? 1 : 0;
 }
