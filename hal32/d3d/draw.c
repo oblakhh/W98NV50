@@ -14,6 +14,7 @@
  * and its defs are copied.
  */
 #include "d3d/d3d.h"
+#include "d3d/idx.h"
 #include "g3d.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
@@ -1116,6 +1117,42 @@ static void draw_indexed(DWORD prim, const WORD *idx, DWORD n, DWORD per, DWORD 
     struct pb *p = chan_pb();
     DWORD i, k, list[2], nl = 0;
     if (!n) return;
+    if (!PERF_OLD(PERF_OFF_INDEX)) {
+        /* The same indices in the same order, but as Mesa and the DX8 path
+         * (draw_elements) send them: an odd first one through U32, then
+         * the pairs in non-incrementing VB_ELEMENT_U16 packets of up to
+         * 2047 words, instead of a method header per pair (8 bytes for
+         * two indices, 2026-11-09) */
+#define IDX(j) ((DWORD)idx[((j) / per) * step + (j) % per])
+        PROF_PUSH(PC_IDX);
+        PROF_BYTES(PB_IDX, 2 * n + (n & 1) * 6 + (n / 4094 + 1) * 4);
+        pb_space(p, 6);
+        m1(NV50_3D_VB_ELEMENT_BASE, base);
+        m1(NV50_3D_VERTEX_BEGIN_GL, prim);
+        i = 0;
+        if (n & 1) {
+            pb_method1(p, S3D, NV50_3D_VB_ELEMENT_U32, IDX(0));
+            i = 1;
+        }
+        while (i < n) {
+            DWORD w = (n - i) / 2 < 2047 ? (n - i) / 2 : 2047, j;
+            if (!pb_space(p, w + 1)) break;
+            pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U16, w);
+            if (step == per) {          /* contiguous (all but INDEXEDTRIANGLELIST): SSE2 (idx.h) */
+                idx_pack16((u32 *)&p->base[p->cur], idx + i, w, 0);
+                __asm__ volatile("" ::: "memory");
+                p->cur += w;
+                i += 2 * w;
+            } else
+                for (j = 0; j < w; j++, i += 2) pb_push(p, IDX(i) | IDX(i + 1) << 16);
+        }
+#undef IDX
+        pb_space(p, 4);
+        m1(NV50_3D_VERTEX_END_GL, 0);
+        m1(NV50_3D_VB_ELEMENT_BASE, 0);
+        PROF_POP(PC_IDX);
+        return;
+    }
     PROF_PUSH(PC_IDX);
     PROF_BYTES(PB_IDX, (n + 1) / 2 * 8);    /* a method header and a word per pair */
     pb_space(p, 8);
@@ -1271,9 +1308,15 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
         const DWORD *x = (const DWORD *)ib;
         while (i < n) {
             k = n - i < 2047 ? n - i : 2047;
-            pb_space(p, k + 1);
+            if (!pb_space(p, k + 1)) break;
             pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U32, k);
-            for (j = 0; j < k; j++) pb_push(p, x[i++] - sub);
+            if (!PERF_OLD(PERF_OFF_INDEX)) {    /* SSE2 (idx.h), the same words */
+                idx_pack32((u32 *)&p->base[p->cur], (const u32 *)x + i, k, sub);
+                __asm__ volatile("" ::: "memory");
+                p->cur += k;
+                i += k;
+            } else
+                for (j = 0; j < k; j++) pb_push(p, x[i++] - sub);
         }
     } else {
         const WORD *x = (const WORD *)ib;
@@ -1283,9 +1326,15 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
         }
         while (i < n) {
             k = (n - i) / 2 < 2047 ? (n - i) / 2 : 2047;
-            pb_space(p, k + 1);
+            if (!pb_space(p, k + 1)) break;
             pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U16, k);
-            for (j = 0; j < k; j++, i += 2) pb_push(p, (((DWORD)x[i] - sub) & 0xFFFF) | ((DWORD)x[i + 1] - sub) << 16);
+            if (!PERF_OLD(PERF_OFF_INDEX)) {
+                idx_pack16((u32 *)&p->base[p->cur], x + i, k, sub);
+                __asm__ volatile("" ::: "memory");
+                p->cur += k;
+                i += 2 * k;
+            } else
+                for (j = 0; j < k; j++, i += 2) pb_push(p, (((DWORD)x[i] - sub) & 0xFFFF) | ((DWORD)x[i + 1] - sub) << 16);
         }
     }
     pb_space(p, 2);

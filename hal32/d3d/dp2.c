@@ -11,6 +11,7 @@
  * back where to resume.
  */
 #include "d3d/d3d.h"
+#include "d3d/idx.h"
 
 static const char *opname(DWORD op)
 {
@@ -246,10 +247,14 @@ static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride)
             break;
         }
         if (idx) PROF_BYTES(PB_SCAN, cnt * 2);
-        for (i = 0; idx && i < cnt; i++) {
-            DWORD v = base + idx[(i / per) * step + i % per] + 1;
+        if (idx && cnt && step == per && !PERF_OLD(PERF_OFF_INDEX)) {     /* contiguous: SSE2 (idx.h) */
+            DWORD v = base + idx_max16(idx, cnt) + 1;
             if (v > top) top = v;
-        }
+        } else
+            for (i = 0; idx && i < cnt; i++) {
+                DWORD v = base + idx[(i / per) * step + i % per] + 1;
+                if (v > top) top = v;
+            }
         if (top > need) need = top;
     }
     PROF_POP(PC_SCAN);
@@ -473,11 +478,18 @@ static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD
     DWORD i, a = 0xFFFFFFFFul, b = 0;
     PROF_PUSH(PC_IDX);
     PROF_BYTES(PB_SCAN, n * istride);
-    for (i = 0; i < n; i++) {
-        DWORD v = istride == 4 ? ((const DWORD *)ib)[i] : ((const WORD *)ib)[i];
-        if (v < a) a = v;
-        if (v > b) b = v;
-    }
+    if (n && !PERF_OLD(PERF_OFF_INDEX)) {   /* SSE2 (idx.h), the same result */
+        u32 a2, b2;
+        if (istride == 4) idx_range32((const u32 *)ib, n, &a2, &b2);
+        else idx_range16((const u16 *)ib, n, &a2, &b2);
+        a = a2;
+        b = b2;
+    } else
+        for (i = 0; i < n; i++) {
+            DWORD v = istride == 4 ? ((const DWORD *)ib)[i] : ((const WORD *)ib)[i];
+            if (v < a) a = v;
+            if (v > b) b = v;
+        }
     *lo = n ? a : 0;
     *hi = n ? b : 0;
     PROF_POP(PC_IDX);
