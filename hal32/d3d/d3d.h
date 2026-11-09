@@ -138,6 +138,9 @@ DWORD    d3dhw_txc_cpu(void);           /* CPU address of the TIC table (TSC tab
 u64      d3dhw_cb_gpu(void);            /* constant buffers, G3D_CB_MAX each */
 BYTE    *d3dhw_ring(DWORD n, u64 *gpu); /* vertex ring space */
 void     d3dhw_ring_fence(DWORD seq);
+DWORD    d3dhw_ring_gen(void);          /* changes whenever a ring segment is taken for writing again */
+void     d3dhw_ring_touch(u64 gpu);     /* an earlier copy at gpu is read again: fence its segment with this batch */
+void     d3d_vtx_forget(void);          /* draw.c: the HAL wrote into a buffer (BUFFERBLT): no copy of this call is reused */
 SURFREC *d3dhw_bound_z(void);           /* the Z buffer of the framebuffer, or NULL */
 SURFREC *d3dhw_bind(D3DCTX *c);         /* the context's targets as the framebuffer; its RT or NULL */
 void     d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, const RECT *rects, DWORD n);

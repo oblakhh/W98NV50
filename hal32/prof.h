@@ -95,6 +95,8 @@ enum {
     PK_SHUP,        /* linear -> shadow copies */
     PK_FLIPSTILL,   /* Flip answered WASSTILLDRAWING */
     PK_BLTSTILL,    /* GetBltStatus answered WASSTILLDRAWING */
+    PK_VTXREUSE,    /* DX8 draws whose vertices an earlier copy of the call held (vtx.h) */
+    PK_BINDKEPT,    /* stream bindings kept: the draw's were the ones bound */
     PK_N
 };
 

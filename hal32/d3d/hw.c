@@ -24,6 +24,7 @@ static struct {
     DWORD cpu[NBUF];
     DWORD ring_pos, ring_seq[RING_SEGS];
     DWORD ring_used;                    /* segments written since the last ring fence (bit per segment) */
+    DWORD ring_gen;                     /* counts segments taken for writing (draw.c's copies of a call) */
     /* the framebuffer last emitted */
     SURFREC *rt, *z;
     DWORD rt_w, rt_h;
@@ -114,6 +115,7 @@ u64   d3dhw_cb_gpu(void) { return hw.gpu[4]; }
  * overwrites vertices the GPU has not fetched (2026-11-07 review). */
 static void seg_take(DWORD seg)
 {
+    if (!++hw.ring_gen) hw.ring_gen = 1;    /* what the segment held goes: draw.c reuses no copy across this */
     if (hw.ring_used & (1u << seg)) {
         DWORD seq = chan_submit();
         if (seq) d3dhw_ring_fence(seq);
@@ -140,6 +142,19 @@ BYTE *d3dhw_ring(DWORD n, u64 *gpu)
     hw.ring_used |= 1u << seg;
     *gpu = hw.gpu[5] + pos;
     return (BYTE *)hw.cpu[5] + pos;
+}
+
+DWORD d3dhw_ring_gen(void) { return hw.ring_gen; }
+
+/* A draw reads an earlier copy at gpu again (draw.c): its segment is in
+ * the batch the next ring fence covers, so it is not taken before the
+ * GPU has read it. */
+void d3dhw_ring_touch(u64 gpu)
+{
+    DWORD seg;
+    if (gpu < hw.gpu[5] || gpu >= hw.gpu[5] + RING_SIZE) return;
+    seg = (DWORD)(gpu - hw.gpu[5]) / (RING_SIZE / RING_SEGS);
+    hw.ring_used |= 1u << seg;
 }
 
 /* the fence that ends the ring's current use: for every segment written

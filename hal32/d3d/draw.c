@@ -15,6 +15,7 @@
  */
 #include "d3d/d3d.h"
 #include "d3d/idx.h"
+#include "d3d/vtx.h"
 #include "g3d.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
@@ -195,6 +196,13 @@ static struct {
     D3DCTX *owner;                      /* the context whose state was emitted last */
     PROG *vp, *fp;
     DWORD vtx_gen;                      /* the call.gen whose streams are bound, 0 = none */
+    /* what bind_streams emitted last (kept: a draw with the same ones
+     * binds nothing); valid with vtx_gen != 0 */
+    const PROG *b_vp;
+    WORD b_streams;
+    D3DVLAYOUT b_lay;
+    DWORD b_stride[D3D_MAX_STREAMS], b_bytes[D3D_MAX_STREAMS];
+    u64 b_gpu[D3D_MAX_STREAMS];
     BOOL d2_init;
     BOOL vp_rhw;                        /* the viewport as emitted is for XYZRHW vertices */
 } st;
@@ -906,6 +914,12 @@ typedef struct {
 static CALLVTX call;
 static BOOL call_drew;
 static DWORD vtx_gen;
+static struct vtx_cache vcache;         /* this call's copies (vtx.h) */
+
+void d3d_vtx_forget(void)
+{
+    vtx_cache_reset(&vcache);
+}
 
 static DWORD next_gen(void)
 {
@@ -924,38 +938,95 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
     call.copied = FALSE;
     call.gen = next_gen();
     call_drew = FALSE;
+    vtx_cache_reset(&vcache);           /* a new call: the application may have written anything */
 }
 
 /* the streams of `call` into the vertex ring, one allocation, each
- * stream's copy 16-byte aligned; FALSE: they do not fit */
-static BOOL copy_streams(void)
+ * stream's copy 16-byte aligned; FALSE: they do not fit. *wrote: the CPU
+ * wrote into the ring (the vertex fetch must be flushed). Since
+ * 2026-11-09 (PerfOff bit 5: every draw copies) a draw whose every stream
+ * lies in a copy made earlier in this call takes those (vtx.h); copies
+ * are remembered when they hold only the source's bytes (no zeros past
+ * the buffer's end). */
+static BOOL copy_streams(BOOL *wrote)
 {
-    DWORD s, total = 0, off[D3D_MAX_STREAMS];
-    u64 gpu;
+    DWORD s, total = 0, off[D3D_MAX_STREAMS], gen;
+    u64 gpu, hit[D3D_MAX_STREAMS];
     BYTE *dst;
+    BOOL reuse = !PERF_OLD(PERF_OFF_VERTEX);
+    *wrote = FALSE;
+    gen = d3dhw_ring_gen();
     for (s = 0; s < D3D_MAX_STREAMS; s++) {
         call.bytes[s] = 0;
         if (!(call.lay.streams & (1u << s)) || !call.base[s]) continue;
         call.bytes[s] = (call.count - 1) * call.stride[s] + call.lay.vsize[s];
         off[s] = total;
         total += (call.bytes[s] + 15) & ~15ul;
+        /* all streams from earlier copies, or all copied (a fresh
+         * allocation may take the segment an earlier copy is in) */
+        if (reuse && !(call.avail[s] >= call.bytes[s] &&
+                       vtx_cache_find(&vcache, call.base[s], call.bytes[s], gen, &hit[s])))
+            reuse = FALSE;
     }
     if (!total) return FALSE;
+    if (reuse) {
+        for (s = 0; s < D3D_MAX_STREAMS; s++)
+            if (call.bytes[s]) {
+                call.gpu[s] = hit[s];
+                d3dhw_ring_touch(hit[s]);   /* the batch's ring fence covers this read too */
+            }
+        PROF_COUNT(PK_VTXREUSE, 1);
+        call.copied = TRUE;
+        call.gen = next_gen();
+        return TRUE;
+    }
     PROF_BYTES(PB_VTX, total);
     if (!(dst = d3dhw_ring(total, &gpu))) {
         hal_log("3D: %lu bytes of vertices do not fit the ring", total);
         return FALSE;
     }
+    gen = d3dhw_ring_gen();             /* after the allocation, which may have taken a segment */
     for (s = 0; s < D3D_MAX_STREAMS; s++)
         if (call.bytes[s]) {
             DWORD n = call.avail[s] < call.bytes[s] ? call.avail[s] : call.bytes[s];
-            CopyMemory(dst + off[s], call.base[s], n);
+            if (PERF_OLD(PERF_OFF_VERTEX)) CopyMemory(dst + off[s], call.base[s], n);
+            else vtx_copy(dst + off[s], call.base[s], n);
             if (n < call.bytes[s]) ZeroMemory(dst + off[s] + n, call.bytes[s] - n);
             call.gpu[s] = gpu + off[s];
+            if (n == call.bytes[s]) vtx_cache_add(&vcache, call.base[s], n, call.gpu[s], gen);
         }
+    *wrote = TRUE;
     call.copied = TRUE;
     call.gen = next_gen();
     return TRUE;
+}
+
+/* are the streams bind_streams would emit for vp and call the ones
+ * emitted last */
+static BOOL binding_kept(const PROG *vp)
+{
+    DWORD s;
+    if (PERF_OLD(PERF_OFF_VERTEX) || !st.vtx_gen || st.b_vp != vp || st.b_streams != call.lay.streams ||
+        memcmp(&call.lay, &st.b_lay, sizeof call.lay))
+        return FALSE;
+    for (s = 0; s < D3D_MAX_STREAMS; s++)
+        if ((call.lay.streams & (1u << s)) &&
+            (st.b_gpu[s] != call.gpu[s] || st.b_stride[s] != call.stride[s] || st.b_bytes[s] != call.bytes[s]))
+            return FALSE;
+    return TRUE;
+}
+
+static void binding_remember(const PROG *vp)
+{
+    DWORD s;
+    st.b_vp = vp;
+    st.b_streams = call.lay.streams;
+    st.b_lay = call.lay;
+    for (s = 0; s < D3D_MAX_STREAMS; s++) {
+        st.b_gpu[s] = call.gpu[s];
+        st.b_stride[s] = call.stride[s];
+        st.b_bytes[s] = call.bytes[s];
+    }
 }
 
 static void vtx_flush(void);
@@ -1143,15 +1214,21 @@ again:
     /* the call's vertices into the ring, once */
     PROF_PUSH(PC_VTX);
     if (!call.copied) {
-        if (!copy_streams()) {
+        BOOL wrote;
+        if (!copy_streams(&wrote)) {
             PROF_POP(PC_VTX);
             return FALSE;
         }
-        vtx_flush();
+        if (wrote || PERF_OLD(PERF_OFF_VERTEX)) vtx_flush();   /* nothing new in the ring: nothing to flush */
     }
     if (st.vtx_gen != call.gen) {
-        bind_streams(vp, &call.lay, call.stride, call.gpu, call.bytes);
-        PROF_COUNT(PK_STREAMS, 1);
+        if (binding_kept(vp)) {
+            PROF_COUNT(PK_BINDKEPT, 1);
+        } else {
+            bind_streams(vp, &call.lay, call.stride, call.gpu, call.bytes);
+            PROF_COUNT(PK_STREAMS, 1);
+            binding_remember(vp);
+        }
         st.vtx_gen = call.gen;
     }
     PROF_POP(PC_VTX);
@@ -1268,7 +1345,8 @@ static void draw_inline(D3DCTX *c, DWORD prim, const BYTE *v, DWORD count)
         return;
     }
     PROF_BYTES(PB_VTX, bytes);
-    CopyMemory(dst, v, bytes);
+    if (PERF_OLD(PERF_OFF_VERTEX)) CopyMemory(dst, v, bytes);
+    else vtx_copy(dst, v, bytes);
     vtx_flush();
     sz[0] = bytes;
     bind_streams(st.vp, &call.lay, call.stride, gpu, sz);   /* DX7: the FVF reads stream 0 only */

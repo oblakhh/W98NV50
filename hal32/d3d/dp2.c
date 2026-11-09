@@ -788,6 +788,7 @@ static void execute8(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
         break;
     case D3DDP2OP_BUFFERBLT:
         d3d_draw_flush(ctx);            /* draws before it read the old contents */
+        d3d_vtx_forget();               /* and later ones the new: no copy made before it serves them */
         for (i = 0; i < n; i++) {
             const D3DHAL_DP2BUFFERBLT *b = (const D3DHAL_DP2BUFFERBLT *)p + i;
             DWORD ds = 0, ss = 0;

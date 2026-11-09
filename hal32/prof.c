@@ -263,7 +263,8 @@ static const char *const ent_names[PE_N] = { "dp2", "clear", "flip", "lock", "bl
 static const char *const k_names[PK_N] = {
     "frames", "dp2", "draws", "skipped", "kicks", "fence reads", "tex flushes", "tex uploads", "tex binds",
     "tex binds emitted", "program binds", "compiles", "rs", "viewports", "vs const", "ps const", "stream binds",
-    "lookups", "lookup steps", "vxd", "resolves", "shadow uploads", "flip still", "blt still"
+    "lookups", "lookup steps", "vxd", "resolves", "shadow uploads", "flip still", "blt still", "vertex reuses",
+    "binds kept"
 };
 static const char *const b_names[PB_N] = { "vertices", "indices", "constants", "pushbuffer", "cpu copies",
                                            "index scan", "gpu copies" };
