@@ -447,14 +447,14 @@ static void decl_create(D3DCTX *ctx, const D3DHAL_DP2CREATEVERTEXSHADER *v)
     decl8[i].ctx = ctx->id;
     decl8[i].handle = v->dwHandle;
     decl8[i].ok = !why;
-    if (n_decl_log < 24 || why) {
+    if ((n_decl_log < 24 || why) && n_decl_log < 48) {     /* formatted only when it goes out */
         DWORD k, n = v->dwDeclSize / 4 < 12 ? v->dwDeclSize / 4 : 12;
         char hex[12 * 9 + 1], *o = hex;
+        n_decl_log++;
         for (k = 0; k < n; k++) o += wsprintfA(o, "%08lx ", tok[k]);
         *o = 0;
-        if (n_decl_log++ < 48)
-            hal_log("DP2 ctx %lu: declaration %lx (%lu bytes, code %lu): %s; streams %x; %s", ctx->id, v->dwHandle,
-                    v->dwDeclSize, v->dwCodeSize, why ? why : "ok", decl8[i].lay.streams, hex);
+        hal_log("DP2 ctx %lu: declaration %lx (%lu bytes, code %lu): %s; streams %x; %s", ctx->id, v->dwHandle,
+                v->dwDeclSize, v->dwCodeSize, why ? why : "ok", decl8[i].lay.streams, hex);
     }
 }
 
@@ -489,13 +489,17 @@ static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD
  * skinned meshes drew black) */
 static struct { BYTE op; DWORD fvf, stride, ctx; } seen8[96];
 static DWORD n_seen8, next_seen8;     /* full: the oldest entry goes (new contexts are logged too) */
+static DWORD last_seen8;              /* the entry the last draw matched: tried first (every DX8 draw comes here) */
 static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWORD vsize)
 {
     char hex[3 * 32 + 1];
     DWORD i, n;
     static const char dig[] = "0123456789abcdef";
+#define SEEN8(i) (seen8[i].op == op && seen8[i].fvf == ctx->fvf8 && seen8[i].stride == stride && seen8[i].ctx == ctx->id)
+    if (last_seen8 < n_seen8 && SEEN8(last_seen8)) return;
     for (i = 0; i < n_seen8; i++)
-        if (seen8[i].op == op && seen8[i].fvf == ctx->fvf8 && seen8[i].stride == stride && seen8[i].ctx == ctx->id) return;
+        if (SEEN8(i)) { last_seen8 = i; return; }
+#undef SEEN8
     i = next_seen8;
     next_seen8 = (next_seen8 + 1) % (sizeof seen8 / sizeof seen8[0]);
     if (n_seen8 < sizeof seen8 / sizeof seen8[0]) n_seen8++;

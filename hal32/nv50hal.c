@@ -49,28 +49,42 @@ NV50DD_BLOCK *blk;
 
 /* ------------------------------------------------------------------ log */
 
-static void e9(const char *s)
+/* Every OUT to port 0xE9 is a VM exit to QEMU's debugcon; a string OUT
+ * (REP OUTSB) is one exit for the whole line, which KVM collects in its
+ * PIO page and QEMU hands to debugcon byte by byte (2026-11-09: the log
+ * cost 4.5 ms a frame while 3DMark2001 loaded a test, and 8-10 us a frame
+ * steady, one exit per character). On real hardware port 0xE9 takes the
+ * bytes the same way. PerfOff bit 1: one OUT per character, as before. */
+static void e9(const char *s, DWORD n)
 {
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
+    if (PERF_OLD(PERF_OFF_LOG)) {
+        for (; n; n--, s++) __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
+        return;
     }
+    if (n) __asm__ volatile("rep outsb" : "+S"(s), "+c"(n) : "d"(0xE9) : "memory");
 }
 
 void hal_log(const char *fmt, ...)
 {
     /* wvsprintf writes up to 1024 characters and takes no size: a 256-byte
      * buffer let a long log line overwrite the stack (2026-11-07: a vertex
-     * dump of 280 characters hung Windows in 3DMark2001's fill-rate test) */
-    char buf[1025];
+     * dump of 280 characters hung Windows in 3DMark2001's fill-rate test).
+     * The prefix, the text and the line end leave as one string. */
+    static const char prefix[] = "nv50hal: ";
+    char buf[sizeof prefix - 1 + 1025 + 2];
     va_list ap;
+    int n;
     PROF_PUSH(PC_LOG);
+    CopyMemory(buf, prefix, sizeof prefix - 1);
     va_start(ap, fmt);
-    wvsprintfA(buf, fmt, ap);
+    n = wvsprintfA(buf + sizeof prefix - 1, fmt, ap);
     va_end(ap);
-    e9("nv50hal: ");
-    e9(buf);
-    e9("\r\n");
+    if (n < 0) n = 0;
+    if (n > 1024) n = 1024;
+    n += sizeof prefix - 1;
+    buf[n++] = '\r';
+    buf[n++] = '\n';
+    e9(buf, (DWORD)n);
     PROF_POP(PC_LOG);
 }
 
