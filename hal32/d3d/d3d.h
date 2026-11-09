@@ -208,7 +208,10 @@ void d3d_read_ps_debug(void);           /* context.c */
 /* capture.c (PsDebug 0x100000, tools/gapcheck): every input of the draws
  * with a ps 1.4 bound, and at Flip the pixels no draw covered */
 extern DWORD d3d_cap_skip;              /* registry CapSkip: ps 1.4 draws to pass first */
+extern DWORD d3d_cap_data_ms;           /* registry CapDataMs: 0 the data at ContextDestroy, else this long after the
+                                         * first record (1: at once) */
 void d3dcap_reset(void);
+void d3dcap_flush(void);                /* the data kept for the log into it (ContextDestroy) */
 void d3dcap_draw8(D3DCTX *c, DWORD op, const BYTE *rec, DWORD recsize, DWORD pt, DWORD nprims, const BYTE *const *vb,
                   const DWORD *avail, DWORD nv, const BYTE *ib, DWORD istride, DWORD ni, DWORD lo, DWORD hi);
 void d3dcap_clear(SURFREC *rt, DWORD flags, DWORD color, float z, DWORD zfmt);

@@ -1393,6 +1393,42 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     test alone, keep the debugcon log; `build/gapcheck LOG`. The card's
     runs that the model leaves uncovered too: geometry; those the model
     covers: the hardware or its state.
+  - 2026-11-09 evening, **the capture with the later draws**
+    (`~/nvlegacy-traces/2026-11-09-aps-capture/capture-later-120000.log`,
+    PsDebug 0x120000; on Linux with gapcheck): no gap pixel recorded, for
+    two reasons. (a) The first record logged the water's data, the 19
+    blocks of the later draws and 556 clear lines, about 1 MB at the
+    log's ~55 KB/s: the next record came 10.8 s after the first water
+    frame, while the first capture's gaps were at 7.4-10 s (its records
+    3-8, after a 7 s stall of its own); 3DMark2001 runs on the clock, and
+    a cut through black at about 10.8 s starts another shot. The flips
+    were scanned (12 `cap holes`, 0 runs). (b) Records 1-5 lie in a fade:
+    later draw 14 is a full-screen XYZRHW quad blended DESTCOLOR, ZERO with
+    diffuse ff000000, ff000000, ff333333, ff787878, ffeeeeee (00ffffff,
+    alpha-tested away, from record 6 on; ffd3d3d3 in record 12), so a gap
+    is magenta times a grey, (g, 0, g), which the exact-colour scan does
+    not see. The model with that quad not counted as covering: in records
+    1, 2 and 6-12 an opaque later draw covers every pixel of the water's
+    own cracks (e.g. later draw 4 at depth 0.9956 over the water's 0.9970);
+    in record 3 four crack pixels, 707-710 on row 310, keep the clear
+    colour (later draw 1, a background object at depth 0.9991, misses them
+    by 0.21 px). Coarser snapping does not close the cracks: of the first
+    capture's 19 gap runs the model leaves 19 uncovered at 1/256 px, 17 at
+    1/64 and 14 at 1/16 (`gapcheck --snap 6 / 4`).
+  - **The capture changed accordingly** (hal32/README.md): the indices and
+    vertices are copied when first seen and logged at ContextDestroy
+    (registry CapDataMs: that many ms after the first record instead),
+    nothing large is logged while the test runs; a later draw's block is
+    named by its sums; one clear line per record and target; the scan
+    also counts magenta times a grey. gapcheck finds a record's data by
+    its sums, in the log or in `--data` logs, and does not count a
+    blended draw as covering. Checked on Linux: the self-test (the older
+    format, today's with the data flushed at the end, and a session whose
+    data is in another one); the real capture converted to today's format
+    (data at the end, blocks by name, one clear line, frame records by
+    sums) analysed identically to the original, also without its data
+    and with `--data` on the original; capture-120000.log analysed
+    identically by the old and the new gapcheck.
 - 2026-11-09, **DDHELP crash in nv50hal.dll fixed** (a latent bug, not
   from the CPU-time changes): after 3DMark2000 exited, DDHELP faulted in
   `clear_entry` (d3d/context.c) at `mov esi,[ebx+1f0h]`, reading
