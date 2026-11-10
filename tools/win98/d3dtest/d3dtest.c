@@ -33,6 +33,14 @@
  * with V8U8, L6V5U5 and X8L8V8U8 maps, and L6V5U5's values read through
  * a ramp, its texels by Lock, a managed copy, Load and a second Lock.
  *
+ * CK (colour keying, `d3dtest ckey` runs only these, the DX6/DX5 ones
+ * too): COLORKEYENABLE with source-keyed textures over a background, on
+ * the HAL against the computed result and against the RGB device: keys
+ * from CreateSurface and from SetColorKey (changed between two draws),
+ * X8R8G8B8, R5G6B5 and A8R8G8B8 (alpha part of the key), the state off,
+ * bilinear filtering, no depth written at key texels, a managed texture;
+ * through IDirect3DDevice3 and IDirect3DDevice2 (TEXTUREMAPBLEND COPY).
+ *
  * T10 (`d3dtest fsaa`, docs/fsaa-plan.md F3): forced full-screen
  * antialiasing on a DX7 flip chain, set through nv50core.vxd's settings
  * before each chain: the conformance triangle's edge pixels against the
@@ -478,6 +486,8 @@ static LPDIRECTDRAW7 g_dd;
 static DWORD g_mem;
 static LPDIRECTDRAWSURFACE7 g_tex[16];
 static BOOL g_managed;                  /* textures DDSCAPS2_TEXTUREMANAGE (the runtime places them) */
+static BOOL g_ckey_on;                  /* texture_in: with a source colour key (DDSD_CKSRCBLT) ... */
+static DWORD g_ckey;                    /* ... of this pixel value (low = high) */
 static DWORD g_ntex;
 
 static void release_textures(void)
@@ -918,6 +928,10 @@ static LPDIRECTDRAWSURFACE7 texture_in(DWORD w, DWORD h, DWORD f, DWORD levels, 
     sd.ddpfPixelFormat.dwGBitMask = tfmt[f].g;
     sd.ddpfPixelFormat.dwBBitMask = tfmt[f].b;
     sd.ddpfPixelFormat.dwRGBAlphaBitMask = tfmt[f].a;
+    if (g_ckey_on) {
+        sd.dwFlags |= DDSD_CKSRCBLT;
+        sd.ddckCKSrcBlt.dwColorSpaceLowValue = sd.ddckCKSrcBlt.dwColorSpaceHighValue = g_ckey;
+    }
     if (FAILED(hr = IDirectDraw7_CreateSurface(g_dd, &sd, &s, NULL))) {
         say("texture %lux%lu %s, %lu levels, %s memory: CreateSurface %08lx", w, h, tfmt[f].name, levels,
             mem == DDSCAPS_VIDEOMEMORY ? "video" : "system", hr);
@@ -1605,6 +1619,170 @@ static DWORD want_bump_l6(DWORD x, DWORD y)
     return rgb_of(r * l, g * l, 255.0f * l);
 }
 
+/* ------------------------------------------------- colour keying */
+
+/* D3DRENDERSTATE_COLORKEYENABLE with a source-keyed texture (DDSD_CKSRCBLT
+ * or a later SetColorKey): texels matching the key are not drawn, so the
+ * untextured background quad shows there, the texture everywhere else
+ * (hal32/README.md "Colour keying"). The 8 x 8 texture is the grid with
+ * the key's magenta on every third diagonal (the grid's own texel (3, 6)
+ * is magenta too); in A8R8G8B8 the key texels in odd columns have alpha
+ * 0x80, which is not the key (alpha is part of it: Windows, Wine ddraw4.c
+ * test_ck_rgba). ck_mode: 0 the key from CreateSurface, 1 none at
+ * CreateSurface, SetColorKey(magenta) before the left half's draw and
+ * SetColorKey(green, texel (4, 1)) before the right half's, 2 bilinear
+ * filtering of 2 x 2 key blocks (a pixel whose four texels are all key is
+ * discarded, one with none is the blend, the ones between are not judged:
+ * FF.md section 6 item 13), 3 the keyed quad in front with Z on, then a
+ * yellow quad behind it (a discarded pixel writes no depth: yellow at the
+ * key texels), 4 a managed texture (the runtime's video-memory copy) */
+#define CK_BG   0xFF2080F0
+#define CK_KEY  0xFFFF00FF
+#define CK_KEY2 0xFF00FF00
+static DWORD ck_fmt = TF_X8R8G8B8, ck_mode;
+static BOOL ck_enable;
+
+static DWORD tx_keyed(DWORD l, DWORD x, DWORD y)
+{
+    if (ck_mode == 2) return ((x / 2 + y / 2) & 1) ? CK_KEY : tx_grid(l, x, y);
+    if ((x + y) % 3 == 0) return (ck_fmt == TF_A8R8G8B8 && (x & 1)) ? 0x80FF00FF : CK_KEY;
+    return tx_grid(l, x, y);
+}
+
+/* an ARGB colour as format f holds it (the top bits, as fill_level writes it) */
+static DWORD ck_raw(DWORD argb, DWORD f)
+{
+    return field(argb >> 16 & 0xFF, tfmt[f].r) | field(argb >> 8 & 0xFF, tfmt[f].g) | field(argb & 0xFF, tfmt[f].b) |
+           field(argb >> 24, tfmt[f].a);
+}
+
+static void ck_quad(LPDIRECT3DDEVICE7 d, float x0, float x1, float u0, float u1, float z, DWORD color)
+{
+    TTLV v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].x = (i & 1) ? x1 : x0;
+        v[i].y = (i & 2) ? 39.5f : -0.5f;
+        v[i].z = z;
+        v[i].rhw = 1.0f;
+        v[i].c = color;
+        v[i].s = 0;
+        v[i].u0 = v[i].u1 = (i & 1) ? u1 : u0;
+        v[i].v0 = v[i].v1 = (i & 2) ? 1.0f : 0.0f;
+    }
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TTLV_FVF, v, 4, 0);
+}
+
+static void ck_set(LPDIRECTDRAWSURFACE7 t, DWORD argb)
+{
+    DDCOLORKEY ck;
+    HRESULT hr;
+    ck.dwColorSpaceLowValue = ck.dwColorSpaceHighValue = ck_raw(argb, ck_fmt);
+    if (FAILED(hr = IDirectDrawSurface7_SetColorKey(t, DDCKEY_SRCBLT, &ck))) say("SetColorKey %08lx: %08lx", argb, hr);
+}
+
+static void scene_ckey(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t;
+    base_state(d);
+    if (ck_mode != 3) ck_quad(d, -0.5f, 63.5f, 0.0f, 1.0f, 0.5f, CK_BG);
+    g_ckey_on = ck_mode != 1;
+    g_ckey = ck_raw(CK_KEY, ck_fmt);
+    g_managed = ck_mode == 4;
+    t = texture(8, 8, ck_fmt, 1, tx_keyed);
+    g_ckey_on = g_managed = FALSE;
+    if (!t) return;
+    tex_base(d, t);
+    if (ck_mode == 2) tex_state(d, 0, D3DTFG_LINEAR, D3DTFN_LINEAR, D3DTFP_NONE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_COLORKEYENABLE, ck_enable);
+    if (ck_mode == 1) {
+        ck_set(t, CK_KEY);
+        ck_quad(d, -0.5f, 31.5f, 0.0f, 0.5f, 0.5f, 0xFFFFFFFF);
+        ck_set(t, CK_KEY2);
+        ck_quad(d, 31.5f, 63.5f, 0.5f, 1.0f, 0.5f, 0xFFFFFFFF);
+    } else if (ck_mode == 3) {
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESS);
+        ck_quad(d, -0.5f, 63.5f, 0.0f, 1.0f, 0.25f, 0xFFFFFFFF);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_COLORKEYENABLE, FALSE);
+        IDirect3DDevice7_SetTexture(d, 0, NULL);
+        base_state(d);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+        ck_quad(d, -0.5f, 63.5f, 0.0f, 1.0f, 0.75f, 0xFFFFFF00);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    } else {
+        ck_quad(d, -0.5f, 63.5f, 0.0f, 1.0f, 0.5f, 0xFFFFFFFF);
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_COLORKEYENABLE, FALSE);
+}
+
+static BOOL ck_is_key(DWORD argb, DWORD key)
+{
+    return ck_raw(argb, ck_fmt) == ck_raw(key, ck_fmt);
+}
+
+/* bilinear (mode 2): all four texels key -> background, none -> their
+ * blend, else not judged */
+static DWORD want_ckey_linear(DWORD x, DWORD y)
+{
+    float u = ((float)x + 0.5f) / 64.0f * 8.0f - 0.5f, v = ((float)y + 0.5f) / 40.0f * 8.0f - 0.5f, fx, fy;
+    float acc[3] = { 0, 0, 0 };
+    int x0 = u < 0 ? -1 : (int)u, y0 = v < 0 ? -1 : (int)v, i, k, nkey = 0;
+    fx = u - (float)x0;
+    fy = v - (float)y0;
+    for (i = 0; i < 4; i++) {
+        DWORD t = tx_keyed(0, (DWORD)(x0 + (i & 1)) & 7, (DWORD)(y0 + (i >> 1)) & 7);
+        float w = ((i & 1) ? fx : 1.0f - fx) * ((i >> 1) ? fy : 1.0f - fy);
+        if (ck_is_key(t, CK_KEY)) nkey++;
+        for (k = 0; k < 3; k++) acc[k] += w * (float)((t >> (16 - 8 * k)) & 0xFF);
+    }
+    if (nkey == 4) return CK_BG & 0xFFFFFF;
+    if (nkey) return NOCHECK;
+    return rgb_of(acc[0], acc[1], acc[2]);
+}
+
+static DWORD want_ckey(DWORD x, DWORD y)
+{
+    DWORD t;
+    if (x >= 64 || y >= 40) return 0x101010;
+    if (ck_mode == 2) return ck_enable ? want_ckey_linear(x, y) : NOCHECK;
+    t = tx_keyed(0, x / 8, y / 5);
+    if (ck_enable && ck_is_key(t, ck_mode == 1 && x >= 32 ? CK_KEY2 : CK_KEY))
+        return ck_mode == 3 ? 0xFFFF00 : CK_BG & 0xFFFFFF;
+    return t & 0xFFFFFF;
+}
+
+/* `d3dtest ckey` runs these and the legacy interfaces' (l_ckey_scenes) */
+static void d3_ckey(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const struct { DWORD fmt, mode; BOOL on, rgb; DWORD tol; const char *name; } s[] = {
+        { TF_X8R8G8B8, 0, TRUE, TRUE, 0, "colour key, X8R8G8B8, point" },
+        { TF_R5G6B5, 0, TRUE, TRUE, 8, "colour key, R5G6B5, point" },
+        { TF_A8R8G8B8, 0, TRUE, FALSE, 0, "colour key, A8R8G8B8 (alpha is part of the key)" },
+        { TF_X8R8G8B8, 0, FALSE, TRUE, 0, "COLORKEYENABLE off, keyed texture" },
+        { TF_R5G6B5, 0, FALSE, TRUE, 8, "COLORKEYENABLE off, keyed R5G6B5 texture" },
+        { TF_X8R8G8B8, 1, TRUE, TRUE, 0, "SetColorKey after creation, another key for the second draw" },
+        { TF_R5G6B5, 1, TRUE, TRUE, 8, "SetColorKey after creation, R5G6B5" },
+        { TF_X8R8G8B8, 2, TRUE, FALSE, 1, "colour key, bilinear filtering" },
+        { TF_X8R8G8B8, 3, TRUE, TRUE, 0, "keyed texels write no depth" },
+        { TF_X8R8G8B8, 4, TRUE, FALSE, 0, "colour key, managed texture" },
+    };
+    DWORD i;
+    const char *ph = phase;
+    phase = "CK";
+    for (i = 0; i < sizeof s / sizeof s[0]; i++) {
+        ck_fmt = s[i].fmt;
+        ck_mode = s[i].mode;
+        ck_enable = s[i].on;
+        expect_scene(dd, d3d, scene_ckey, s[i].name, want_ckey, s[i].tol);
+        if (s[i].rgb) compare_scene(dd, d3d, scene_ckey, s[i].name, s[i].tol);
+    }
+    ck_fmt = TF_X8R8G8B8;
+    ck_mode = 0;
+    phase = ph;
+}
+
 /* ------------------------------------------------- cube maps */
 
 /* a 4 x 4 cube map, texel (x, y) of face f = (40 f, 60 x + 30, 60 y + 30) */
@@ -2207,6 +2385,7 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     scene_fourcc = MAKEFOURCC('D', 'X', 'T', '4');
     expect_scene(dd, d3d, scene_dxt_alpha, "DXT4 alpha", want_dxt_alpha, 2);
     d3_aniso(dd, d3d);
+    d3_ckey(dd, d3d);
     phase = "D2";
 }
 
@@ -2565,6 +2744,8 @@ static LPDIRECT3D3 l_d3d3;
 static LPDIRECTDRAWSURFACE4 l_tex[16];
 static LPDIRECT3DTEXTURE2 l_tex2[16];
 static DWORD l_ntex;
+static BOOL l_ckey_on;                  /* l_texture: with a source colour key of pixel value l_ckey */
+static DWORD l_ckey;
 
 /* a render state; one the runtime refuses is said once per interface
  * (a scene that sets nothing would compare equal on both devices) */
@@ -2639,6 +2820,10 @@ static BOOL l_texture(LDEV *d, DWORD w, DWORD h, DWORD f, DWORD levels, TEXELS t
     sd.ddpfPixelFormat.dwGBitMask = tfmt[f].g;
     sd.ddpfPixelFormat.dwBBitMask = tfmt[f].b;
     sd.ddpfPixelFormat.dwRGBAlphaBitMask = tfmt[f].a;
+    if (l_ckey_on) {
+        sd.dwFlags |= DDSD_CKSRCBLT;
+        sd.ddckCKSrcBlt.dwColorSpaceLowValue = sd.ddckCKSrcBlt.dwColorSpaceHighValue = l_ckey;
+    }
     if (FAILED(hr = IDirectDraw4_CreateSurface(l_dd4, &sd, &s, NULL))) {
         say("legacy texture %lux%lu %s: CreateSurface %08lx", w, h, tfmt[f].name, hr);
         return FALSE;
@@ -3035,6 +3220,43 @@ static void lscene_address_uv(LDEV *d)
     l_quad(d, 33.5f, -0.5f, 65.5f, 19.5f, -1.0f, -1.0f, 2.0f, 2.0f, 0xFFFFFFFF);
 }
 
+/* colour keying through the DX6 / DX5 interfaces (want_ckey, mode 0):
+ * the background untextured, then the keyed texture with
+ * TEXTUREMAPBLEND COPY and COLORKEYENABLE as ck_enable says */
+static void lscene_ckey(LDEV *d)
+{
+    BOOL ok;
+    l_base(d);
+    l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, CK_BG);
+    l_ckey_on = TRUE;
+    l_ckey = ck_raw(CK_KEY, ck_fmt);
+    ok = l_texture(d, 8, 8, ck_fmt, 1, tx_keyed);
+    l_ckey_on = FALSE;
+    if (!ok) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_COPY);
+    l_rs(d, D3DRENDERSTATE_COLORKEYENABLE, ck_enable);
+    l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+    l_rs(d, D3DRENDERSTATE_COLORKEYENABLE, FALSE);
+}
+
+static void l_ckey_scenes(void)
+{
+    static const struct { DWORD fmt; BOOL on; DWORD tol; const char *name; } s[] = {
+        { TF_X8R8G8B8, TRUE, 0, "COLORKEYENABLE, keyed X8R8G8B8 texture" },
+        { TF_R5G6B5, TRUE, 8, "COLORKEYENABLE, keyed R5G6B5 texture" },
+        { TF_X8R8G8B8, FALSE, 0, "COLORKEYENABLE off, keyed X8R8G8B8 texture" },
+    };
+    DWORD i;
+    ck_mode = 0;
+    for (i = 0; i < sizeof s / sizeof s[0]; i++) {
+        ck_fmt = s[i].fmt;
+        ck_enable = s[i].on;
+        l_expect(lscene_ckey, s[i].name, want_ckey, s[i].tol);
+        l_compare(lscene_ckey, s[i].name, s[i].tol);
+    }
+    ck_fmt = TF_X8R8G8B8;
+}
+
 static void l_scenes(void)
 {
     static const struct { DWORD v; const char *name; BOOL adv; } blends[] = {
@@ -3079,10 +3301,12 @@ static void l_scenes(void)
     l_expect(lscene_lodbias, "MIPMAPLODBIAS", want_lodbias, 0);
     l_compare(lscene_address, "TEXTUREADDRESS, BORDERCOLOR", 0);
     l_compare(lscene_address_uv, "TEXTUREADDRESSU/V apart", 0);
+    l_ckey_scenes();
 }
 
 typedef HRESULT (WINAPI *DDCREATE)(GUID *, LPDIRECTDRAW *, IUnknown *);
 
+static BOOL l_ckey_only;              /* `d3dtest ckey`: the colour key scenes alone */
 static void legacy_tests(HMODULE ddraw)
 {
     DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
@@ -3104,11 +3328,11 @@ static void legacy_tests(HMODULE ddraw)
     say("legacy: IDirect3D2 from the DirectDraw object: %08lx%s", hr, SUCCEEDED(hr) ? "" : " (the DX5 scenes are skipped)");
     if (l_d3d3) {
         l_ver = 3;
-        l_scenes();
+        if (l_ckey_only) l_ckey_scenes(); else l_scenes();
     }
     if (l_d3d2 && l_dd4) {
         l_ver = 2;
-        l_scenes();
+        if (l_ckey_only) l_ckey_scenes(); else l_scenes();
     } else {
         say("SKIP L2: no IDirect3D2");
     }
@@ -3675,6 +3899,13 @@ void __stdcall start(void)
     if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "bump") == 0) {
         phase = "D3";
         d3_bump(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "ckey") == 0) {
+        d3_ckey(dd, d3d);
+        l_ckey_only = TRUE;
+        legacy_tests(ddraw);
         IDirect3D7_Release(d3d);
         goto done;
     }
