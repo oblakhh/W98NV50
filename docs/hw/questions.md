@@ -5,6 +5,7 @@ answered on the real card.
 
 - [x] Which VBE modes does the GTS 250 BIOS list (320x240, 512x384, 8 bpp)? → answered 2026-11-01 (STATUS.md): 320x240 yes at 8/16/32 bpp (0x134-0x136), 512x384 no, 8 bpp yes (paletted 320x200 up to 1600x1200); no 15 bpp or 24 bpp modes
 - [ ] Do VGA DAC writes (0x3C8/0x3C9) change the LUT in VBE direct-colour modes?
+- [ ] **The head's LUT in HIRES mode at 16 and 32 bpp** (2026-11-10, the gamma ramp, core/disp/native.c; from nouveau, not yet on the card): head507d_olut picks HIRES (BASE_LUT_LO bit 30) for every cpp but 1 and loads 256 entries + a repeated 257th, each `drm_color_lut_extract(v, 11) << 3`. How does the head index it: the 8-bit component as entry with interpolation towards the next (why the 257th), and R5G6B5 widened to 8 (or 10) bits first? Check with `gammatest` on the capture card: the "half" ramp must give 128,128,128 for white at both depths, the grey bands evenly halved; and a 16 bpp band must not band differently from 32 bpp. Also whether the armed method mirror (0x610a24/0x610a2c/0x610c5c + head * 0x540, + 4 the armed copy; g84_disp_core_mthd_head) reads back as GAMMA_LUT assumes.
 - [x] Fan duty left by the VBIOS; temperature under 3D load → answered 2026-11-06 (STATUS.md): 73 % on GPIO 4's PWM, 41-48 C under 3DMark2000 at 73 % and at 27 %; the driver now runs the VBIOS's linear fan mode (core/therm.c)
 - [ ] Boot clocks left by the VBIOS (`nvbios` perf table, `nva` PDAEMON registers)
 - [ ] NV50_2D colour key: do `COLOR_KEY_ENABLE/FORMAT/COLOR_KEY` match DirectDraw source keying? Destination keying?

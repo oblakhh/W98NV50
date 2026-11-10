@@ -166,7 +166,14 @@ status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   table of a double-buffered LUT (two tables 4 KiB apart in one 8 KiB
   BO, head507d_olut_load's layout: 257 x (R, G, B, pad) u16, value << 6,
   entry 256 = entry 255) and points the head at it with an UPDATE, as
-  nouveau does; the palette is kept across modes. MODE_RELEASE parks the
+  nouveau does; the palette is kept across modes. GAMMA_SET (api.h,
+  2026-11-10) uses the same tables: at 16/32 bpp a ramp other than the
+  identity is loaded with HIRES (bit 30; head507d_olut's mode for cpp !=
+  1), each entry `drm_color_lut_extract(v, 11) << 3` (head507d_olut_load),
+  the identity turns the LUT off again (head827d_olut_clr); at 8 bpp the
+  palette goes through the ramp. Every mode set and release puts the
+  identity back; GAMMA_LUT reads the armed LUT methods back from the
+  core channel's method mirror (evo.c's table). MODE_RELEASE parks the
   engine for the VBIOS: with every policy `nv50_disp_release` first (an
   UPDATE in flight drained for 100 ms, then 0x61002c = 0x610028 = 0,
   `super_pending` cleared, the engine marked `released`: the ISR acks

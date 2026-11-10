@@ -163,3 +163,25 @@ without execute-buffer callbacks (question 19).
     independent? What is `dwPrivateFormatBitCount` used for on 9x?
 23. **Z formats.** Is `GUID_ZPixelFormats` still queried when the DX8
     format list contains `D3DFORMAT_OP_ZSTENCIL` entries?
+
+## Gamma (2026-11-10, hal32/README.md "Gamma")
+
+24. **Where DirectDraw's and Direct3D 8's gamma ramp go on 9x.** Expected:
+    IDirectDrawGammaControl::SetGammaRamp and IDirect3DDevice8::
+    SetGammaRamp end in GDI's device gamma, i.e. nv50.drv's DDIGammaRamp
+    (ordinal 32, C1_GAMMA_RAMP); no HAL callback. To settle: `gammatest
+    ddraw` / `gammatest d3d8` with nv50.drv's `DDIGammaRamp: ...` lines in
+    debugcon and the VxD's `native: gamma set ...` lines: a set that
+    shows up in both came that way.
+25. **Which cap the 9x runtime wants.** Does DirectDraw offer
+    IDirectDrawGammaControl / honour SetGammaRamp without
+    `DDCAPS2_PRIMARYGAMMA` in the HAL's DDHALINFO (does it derive the cap
+    from GDI's C1_GAMMA_RAMP)? Does d3d8 forward SetGammaRamp without
+    `D3DCAPS2_FULLSCREENGAMMA` in the driver's D3DCAPS8? `gammatest`
+    logs both caps and the outcome ("skip ..." lines without them); run
+    it before and after the caps commit.
+26. **The ramp at release.** Does DirectDraw put the original ramp back
+    when the application releases its primary (DDRAWI_DDRAWSURFACE_MORE
+    lpOriginalGammaRamp suggests so), and d3d8 at device Release; does
+    DDHELP do it for a killed process? `gammatest` logs "after release
+    ..." for each and runs the killed child (`gammatest crash`).

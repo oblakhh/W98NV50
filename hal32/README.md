@@ -788,3 +788,63 @@ Design decisions taken for H4 (2026-11-02):
   nv50.drv: its SetRAMDAC loads the DAC with one nv50core.vxd call
   (PALETTE_SET, the display engine's mirror of the DAC) instead of 768
   trapped port writes, the ports staying the fallback.
+
+## Gamma
+
+Written 2026-11-10 (OPENPOINTS.md section 4), not yet run in the VM.
+The HAL has no gamma callback: the Win9x DDI has none for the primary's
+ramp (DdControlColor is the overlay/primary colour controls, brightness
+and contrast, not the ramp). Where each API ends, as far as the
+references show and with what is not confirmed marked:
+
+- **GDI** `SetDeviceGammaRamp` / `GetDeviceGammaRamp` (gdi32, on the
+  display DC): GDI calls the display driver's gamma DDI, export ordinal
+  32, when GDIINFO dpCaps1 has `C1_GAMMA_RAMP` (vmdisp9x: `DDIGammaRamp
+  (lpDev, fGetSet, lpRamp)`, fGetSet nonzero = set, the ramp
+  WORD[3][256]; `ddk/gdidefs.h` C1_GAMMA_RAMP 0x0020). nv50.drv exports
+  it (`drv16/palette.c`) and sets the flag on the native path only.
+  Certain: vmdisp9x's gamma works this way on Win98. Whether Win98's GDI
+  refuses ramps itself (Windows 2000 and later reject ramps far from the
+  identity) is not known; `gammatest gdi` sets two strong ones.
+- **DirectDraw** `IDirectDrawGammaControl` (QueryInterface on the
+  primary): on Win9x the runtime implements it over GDI's device gamma
+  (expected to arrive at DDIGammaRamp as above), keeping the
+  application's ramp and the original in the surface's
+  DDRAWI_DDRAWSURFACE_MORE (`lpGammaRamp`, `lpOriginalGammaRamp`,
+  DDRAWISURF_SETGAMMA in wine's ddrawi.h): it puts the original back when
+  the primary is released. `DDCAPS2_PRIMARYGAMMA` in the HAL's caps
+  says the primary has gamma (vmdisp9x sets it in DDHALINFO); whether
+  the 9x runtime needs it from the HAL or derives it from GDI's
+  C1_GAMMA_RAMP is not known. Not confirmed on the VM: `gammatest ddraw`
+  logs the cap, whether QueryInterface/SetGammaRamp work without it,
+  and what is left after a release without the identity.
+- **Direct3D 8** `IDirect3DDevice8::SetGammaRamp` (full screen only):
+  d3d8.dll on Win9x sits on DirectDraw's internals, so the ramp is
+  expected to take DirectDraw's path. `D3DCAPS2_FULLSCREENGAMMA` is the
+  same bit as DDCAPS2_PRIMARYGAMMA (0x20000); D3DCAPS8.Caps2 comes from
+  the HAL's D3DCAPS8 (`d3d/init.c` caps8). Not confirmed: `gammatest
+  d3d8` logs the cap and whether the ramp reaches the VxD without it.
+- **Direct3D 7** has no gamma API of its own (DirectDraw's control on
+  the primary).
+
+The caps come in a separate commit after `gammatest` passes in the VM
+(CLAUDE.md rule 1 in spirit: a cap follows a passing test):
+DDCAPS2_PRIMARYGAMMA in `nv50hal.c` and D3DCAPS2_FULLSCREENGAMMA in
+`d3d/init.c`, both only while nv50core.vxd answers GAMMA_GET with
+NV50_GAMMAF_NATIVE (the VBE path has no gamma).
+
+The ramp in the hardware (`core/disp/native.c`, api.h GAMMA_*): the
+head's output LUT, the table double-buffered like the 8 bpp palette;
+HIRES (BASE_LUT_LO bit 30) at 16/32 bpp, nouveau's mode for every cpp
+but 1; each entry `drm_color_lut_extract(v, 11) << 3` like
+head507d_olut_load; entry 256 repeats 255. The identity (every entry's
+high byte its index) leaves the LUT off at 16/32 bpp, bit for bit what
+was there before. 8 bpp: the palette through the ramp. Resets to the
+identity: every mode set (a game's own SetDisplayMode included, so a
+D3D8 Reset or a resolution change drops a ramp until the game sets it
+again), every release (DOS box), and the death of a process that still
+owned buffers (vxd/process.c: a crashed game; a calibration loader that
+owned nothing keeps its ramp). Left non-identity after a crash that
+none of those catch (a process that set a ramp through GDI alone and
+died): the next mode change or `gammatest` (which ends with the
+identity) puts it back.

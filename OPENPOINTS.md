@@ -522,8 +522,22 @@ stabilisation and compatibility, then OpenGL (section 6).
   DIB_BeginAccess/EndAccess (`drv16/accel.c`). On the native path the
   display engine's cursor shows every shape (`core/disp/curs.c`,
   `drv16/hwcur.c`; verified on the card through nv50tool, the VM run is
-  pending: docs/modeset-plan.md M8). Gamma (GammaControl through the
-  head's LUT at 16/32 bpp) is still open.
+  pending: docs/modeset-plan.md M8).
+- **Gamma ramps: written 2026-11-10, not yet run in the VM.** GDI's
+  SetDeviceGammaRamp reaches nv50.drv's DDIGammaRamp (ordinal 32,
+  C1_GAMMA_RAMP on the native path), which hands the ramp to the VxD
+  (GAMMA_SET, api.h); the head's LUT carries it (HIRES at 16/32 bpp,
+  composed with the palette at 8 bpp), the identity turns the LUT off
+  again; every mode set and release, and the death of a process that
+  still owned buffers, put the identity back. DirectDraw's
+  IDirectDrawGammaControl and Direct3D 8's SetGammaRamp are expected to
+  take the same path on Win9x (hal32/README.md "Gamma": not confirmed;
+  `gammatest` tells). DDCAPS2_PRIMARYGAMMA / D3DCAPS2_FULLSCREENGAMMA
+  come in a separate commit, to keep only if `gammatest` passes. Open:
+  HIRES at 16 bpp (how the head widens R5G6B5 into the 257 entries; the
+  capture card shows it), a D3D8 Reset or a DirectDraw mode change in a
+  running game drops the ramp until the game sets it again (the mode
+  set's reset), the VBE path has no gamma.
 - **Unexplained: CPU drawing right after GPU drawing is slower for a
   while** (95-103 ms against 77 ms in gdibench; the MMU/TLB hypothesis is
   unverified; STATUS.md 2026-11-02).
@@ -593,7 +607,9 @@ stabilisation and compatibility, then OpenGL (section 6).
   nv50.drv uses BAR1 (`docs/hw/questions.md`, STATUS.md 2026-11-01).
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma
-  (`docs/hw/questions.md`, DESIGN.md).
+  (`docs/hw/questions.md`, DESIGN.md). Moot for the native path, where
+  gamma goes through the head's LUT (section 4 "Gamma ramps"); the VBE
+  path offers none.
 - **Fan control: done 2026-11-06** (core/therm.c, STATUS.md); the modes
   (auto / fixed floor / do not control), THERM_GET/SET, `nvset fan` and
   the tab's Fan group written 2026-11-09 (drivertab-plan T4), not yet run
@@ -612,7 +628,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 ## 6. Parallel and later tracks
 
 - **Native modesetting** (1920x1200 and the hardware cursor done in the
-  VM 2026-11-08; gamma open): the
+  VM 2026-11-08; gamma written 2026-11-10, section 4): the
   Linux-side track; PDISPLAY is not ported, the desktop runs on VBE modes
   (CLAUDE.md, DESIGN.md).
   - **Scaling on flat panels** (owner's request, 2026-11-06): with a

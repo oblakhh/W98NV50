@@ -8,7 +8,7 @@ debugcon: the VM, `~/win98/debugcon.log`, as always), into the VxD's log
 ring (a PC: read it with `nvlog`), or both, as the VxD answers (LogTo).
 Without the VxD, or with an older one that does not know LOG_WRITE: port
 0xE9. Lines keep their prefix (`ddtest: ...`), so host scripts that grep
-debugcon.log work unchanged. Users: ddtest, d3dtest, d3d8test, gdibench,
+debugcon.log work unchanged. Users: ddtest, d3dtest, d3d8test, gammatest, gdibench,
 nvset, dispprobe, xmmtest, tabprobe, pm16test, vbetest. e9test probes the
 port itself and stays on it; nvinfo, nvblit and the hello loader write
 the console / files only.
@@ -89,6 +89,15 @@ the console / files only.
   the T3 check (`d3d8test present` alone): Present's rate in a full-screen
   640x480 device for each PresentationInterval under the vsync /
   frame-limit settings, as ddtest's.
+- `gammatest/` — the gamma ramp (hal32/README.md "Gamma"): GDI's
+  SetDeviceGammaRamp on the desktop, IDirectDrawGammaControl exclusive at
+  640x480x8/16/32, IDirect3DDevice8::SetGammaRamp full screen at 32 and
+  16 bpp, then a child killed with a ramp set (`gammatest gdi|ddraw|d3d8|
+  crash` alone; `gammatest hold` keeps GDI's "half" ramp 20 s). Each ramp
+  is read back through the API and checked against nv50core.vxd
+  (GAMMA_GET, and GAMMA_LUT: head 0's armed LUT methods and every entry
+  of the table it reads), held 3 s after a `HOLD` line for the capture
+  card, and the identity is put back.
 
 - `nvagent/` — remote control agent for the bare-metal bench PC (TCP 9898,
   token in `C:\NVAGENT.KEY`): run/kill programs, files both ways, keyboard

@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gdibench pm16test iniset tabprobe nvset nvlog xmmtest nvagent
+all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gammatest gdibench pm16test iniset tabprobe nvset nvlog xmmtest nvagent
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -196,6 +196,16 @@ $(OUT)/ddtest/ddtest.exe: ddtest/ddtest.c ../../core/include/nv50core/api.h $(TL
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lddraw -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# The gamma ramp through GDI, DirectDraw and Direct3D 8, checked against
+# nv50core.vxd's GAMMA_GET/GAMMA_LUT (hal32/README.md "Gamma"); results where the driver logs (TLOG).
+gammatest: $(OUT)/gammatest/gammatest.exe
+$(OUT)/gammatest/gammatest.exe: gammatest/gammatest.c ../../core/include/nv50core/api.h $(TLOG)
+	@mkdir -p $(OUT)/gammatest
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include gammatest/gammatest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lddraw -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 # D3 measurement (drv16/README.md): GDI operations timed with nv50.drv's GPU
 # drawing on and off (escape NV50_ESC_ACCEL); results where the driver logs (TLOG).
 gdibench: $(OUT)/gdibench/gdibench.exe
@@ -235,6 +245,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent
 
-.PHONY: all hellodll hello-test iniset tabprobe nvset nvlog xmmtest nvagent nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test dispprobe clean
+.PHONY: all hellodll hello-test iniset tabprobe nvset nvlog xmmtest nvagent nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test gammatest dispprobe clean
