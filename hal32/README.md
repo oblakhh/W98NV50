@@ -345,6 +345,29 @@ rasterizer state, `nv50_sprite_coords_validate`, `fp_linkage_validate`):
 - d3d8test `points:` scenes back `MaxPointSize` 64 and
   `D3DFVFCAPS_PSIZE` (CLAUDE.md rule 1).
 
+Design decisions taken for legacy Direct3D (2026-11-10; the owner wants
+DX5/DX6 games supported without costing performance, OPENPOINTS.md
+section 3 "Pre-DX7 behaviour"):
+
+- **D3DRS_DITHERENABLE** (every interface): the 3D class has no dither
+  switch (rnndb, Mesa nv50), so the pixel program dithers, last, after
+  the fog stage: a 4x4 ordered (Bayer) dither from the fragment
+  position, `shader/frontend/dither.c`. `prepare()` puts the render
+  target's class into `ff.rt_dither` by the format the 3D engine renders
+  (`sh_fmt`: B5G6R5 -> 565, BGR5_A1/X1 -> 555); the fixed-function key's
+  `dither` and, behind an application's ps 1.x, the epilogue option
+  `sh_parse_opts.ps_dither` follow `ff_dither_mode` (DITHERENABLE on and
+  a 16-bpp target). 32-bpp targets ignore the state, as NVIDIA's drivers
+  of the time did (their dither worked below 8 bits a channel only; not
+  verified here), and their programs are byte for byte the ones of
+  before (3000 random keys compared, commit `p6: legacy: 16-bpp ordered
+  dither in the pixel programs`). Cost when on: 41 NV50 instructions
+  more for the default stage-0 program (16 -> 57), only in those
+  programs. The dither runs before blending (hardware dithers after
+  it); DITHERENABLE stays a raster-only state (a new key is a new
+  program, which marks the constants itself). Logged once:
+  `3D: DITHERENABLE into a 16-bpp target: the pixel programs dither`.
+
 ## PsDebug: bisecting a ps 1.4 shader in the VM
 
 `HKLM\Software\nvlegacy\nv50`, DWORD value `PsDebug` (absent = 0), read

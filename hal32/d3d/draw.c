@@ -104,7 +104,9 @@ void d3d_ctx_init(D3DCTX *c)
  * and shade mode, colour writes, emitted by emit_rs alone. A change of one
  * of them leaves the constants as they are; every other state rebuilds
  * them as before (2026-11-09: every state did, and every draw pushed whole
- * constant sets). */
+ * constant sets). DITHERENABLE is key state since 2026-11-10 (the pixel
+ * key's dither) but reads no constant: a new key is a new program, which
+ * marks the constants itself (prepare). */
 static BOOL rs_raster_only(DWORD rs)
 {
     switch (rs) {
@@ -201,7 +203,7 @@ typedef struct {
     struct sh_nv50_def defs[MAX_DEFS];
 } PROG;
 static PROG progs[MAX_PROGS];
-static DWORD seg_next[2], n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog;
+static DWORD seg_next[2], n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog, n_dither_log;
 
 /* The rasterizer's point state (Mesa nv50_state.c rasterizer create,
  * nv50_shader_state.c nv50_sprite_coords_validate); point_state() */
@@ -1108,6 +1110,8 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
          * ff.vs_is_ff / vs_writes_* before compiling the pixel shader);
          * its constants go to the aux c-space (ps_constants) */
         k.o.ps_fog = ff_fog_mode(&c->ff);
+        /* and the 16-bpp dither after it (prepare() sets ff.rt_dither) */
+        k.o.ps_dither = ff_dither_mode(&c->ff);
     } else {
         /* user clip planes with a vertex shader: CLIPDIST k = dp4(oPos,
          * plane k), the planes in clip space as set (vs_constants) */
@@ -1122,9 +1126,9 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
     if (!p) *d3dsh_bad(*idx) = 1;       /* logged once by get_prog; its draws are skipped */
     else if (stage && n_compiled != n_ps_seen && n_pslog++ < 48) {  /* compiled just now: the state it was for */
         n_ps_seen = n_compiled;
-        hal_log("3D: pixel shader serial %lu for targets %u %u %u %u, projected %lx, fog %lu; ttff %lx %lx %lx %lx, tci %lx %lx %lx %lx",
-                serial, k.o.ps1_tex_target[0], k.o.ps1_tex_target[1], k.o.ps1_tex_target[2], k.o.ps1_tex_target[3],
-                k.o.ps1_projected, k.o.ps_fog, c->ts[0][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[1][D3DTSS_TEXTURETRANSFORMFLAGS],
+        hal_log("3D: pixel shader serial %lu for targets %u %u %u %u, projected %lx, fog %lu, dither %lu; ttff %lx %lx %lx %lx, "
+                "tci %lx %lx %lx %lx", serial, k.o.ps1_tex_target[0], k.o.ps1_tex_target[1], k.o.ps1_tex_target[2],
+                k.o.ps1_tex_target[3], k.o.ps1_projected, k.o.ps_fog, k.o.ps_dither, c->ts[0][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[1][D3DTSS_TEXTURETRANSFORMFLAGS],
                 c->ts[2][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[3][D3DTSS_TEXTURETRANSFORMFLAGS], c->ts[0][D3DTSS_TEXCOORDINDEX],
                 c->ts[1][D3DTSS_TEXCOORDINDEX], c->ts[2][D3DTSS_TEXCOORDINDEX], c->ts[3][D3DTSS_TEXCOORDINDEX]);
     }
@@ -1202,6 +1206,21 @@ static void point_state(const D3DCTX *c, BOOL points, BOOL vp_size)
     st.pt_known = TRUE;
 }
 
+/* D3DRS_DITHERENABLE (shader/frontend/dither.c): the pixel programs
+ * dither into a 16-bpp target, by the format the 3D engine renders (the
+ * shadow's, d3d/shadow.c); 32-bpp targets ignore the state, as NVIDIA's
+ * drivers of the time did (their dither applied below 8 bits a channel
+ * only), so their programs stay exactly what they were */
+static u32 rt_dither(const SURFREC *rt)
+{
+    switch (rt->sh_fmt) {
+    case NV_G80_SURFACE_FORMAT_B5G6R5_UNORM: return FFPS_DITHER_565;
+    case NV_G80_SURFACE_FORMAT_BGR5_A1_UNORM:
+    case NV_G80_SURFACE_FORMAT_BGR5_X1_UNORM: return FFPS_DITHER_555;
+    default: return FFPS_DITHER_NONE;
+    }
+}
+
 static BOOL prepare(D3DCTX *c, BOOL points)
 {
     struct ffvs_key vk;
@@ -1220,6 +1239,10 @@ static BOOL prepare(D3DCTX *c, BOOL points)
         d3dhw_fb_changed = FALSE;
     }
     if ((!call.lay.pos.present && !call.lay.vreg_mask) || !call.count) return FALSE;
+    c->ff.rt_dither = rt_dither(rt);    /* the key's dither: with DITHERENABLE (ff_dither_mode) */
+    if (c->ff.rt_dither && c->ff.dither_enable && !n_dither_log++)
+        hal_log("3D: DITHERENABLE into a %lu-bpp target: the pixel programs dither (4x4 ordered, mode %lu)", rt->bpp,
+                (DWORD)c->ff.rt_dither);
     /* phase 6: the application's shaders. A vertex shader only with its
      * own declaration's layout (a DX7 token's FVF vertices in the same
      * call use the fixed-function one) */
