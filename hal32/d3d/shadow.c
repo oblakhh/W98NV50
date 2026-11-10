@@ -23,9 +23,11 @@
  * copy from it a point-sampled replication of every pixel into its
  * block; everything above (who copies when) stays as it is. The level is
  * fixed for the shadow's life: a changed setting applies to the next
- * chain. A level that does not fit DirectDraw's budget (vid_total, the
- * MS shadows and Z companions counted in vid_used, 1x shadows not, as
- * before) falls back one level, logged.
+ * chain. A level that does not fit DirectDraw's budget (vid_total, with
+ * every shadow, intermediate and Z companion counted in vid_used, 1x
+ * shadows too since 2026-11-10) falls back one level, logged. A 1x
+ * shadow is made whatever the budget says: CreateSurface reserved it
+ * (surface.c surf_alloc), and the target cannot be drawn without it.
  */
 #include "d3d/d3d.h"
 #include "msaa.h"
@@ -144,7 +146,7 @@ BOOL shadow_attach(SURFREC *r)
     r->ms_x = nv50_ms_shift_x(samples);
     r->ms_y = nv50_ms_shift_y(samples);
     r->ms_forced = forced && samples > 1;
-    r->sh_bytes = samples > 1 ? bytes + tmp_bytes : 0;
+    r->sh_bytes = bytes + tmp_bytes;
     vid_used += r->sh_bytes;
     r->sh_fmt = shadow_format(r);
     r->sh_gpu_newer = FALSE;

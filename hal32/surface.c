@@ -16,7 +16,14 @@
 
 #define MAX_SURFACES 4096
 static SURFREC surfs[MAX_SURFACES];
-DWORD vid_used;                         /* bytes in surfs[] */
+/* The VRAM the HAL holds, against vid_total() (2026-11-10; before, only
+ * the surfaces' BOs): the surfaces (both BOs of a compressed Z buffer),
+ * the textures' block-linear copies (d3d/texture.c), the render targets'
+ * shadows at every level with their 8x intermediates and the Z
+ * companions (d3d/shadow.c), and the 3D context's buffers (d3d/hw.c).
+ * GetAvailDriverMemory reports vid_total() less this, and CreateSurface
+ * refuses what does not fit together with the copy it will need. */
+DWORD vid_used;
 
 /* What DirectDraw may count as video memory: the Windows-facing VRAM total
  * (capped, DESIGN.md) less the window the primary lives in. */
@@ -141,7 +148,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out, zout;
-    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0;
+    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0, reserve;
     BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE;
     for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
         ;
@@ -171,7 +178,16 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
                                   stencil ? 64 : 32, ms);
     }
     in.size = (u64)pitch * rows;
-    if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
+    /* what the surface will cost besides itself, made later (vid_used
+     * counts it then): a texture's block-linear copy, about its own size
+     * (one per level, each level a surface of its own), and a render
+     * target's single-sampled shadow; a multisampled shadow is checked by
+     * shadow_attach, which falls back a level when it does not fit */
+    reserve = 0;
+    if (!zeta && (s->ddsCaps.dwCaps & DDSCAPS_TEXTURE)) reserve += (DWORD)in.size;
+    if (!zeta && (s->ddsCaps.dwCaps & DDSCAPS_3DDEVICE) && (bpp == 16 || bpp == 32))
+        reserve += nv50_ms_surface_bytes(g->wWidth, g->wHeight, bpp, 1);
+    if (!in.size || vid_used + in.size + reserve > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
     zc = 0;
     if (zeta && ms >= 4) {
         /* docs/fsaa-compression-plan.md C4: a 4x/8x Z buffer is compressed

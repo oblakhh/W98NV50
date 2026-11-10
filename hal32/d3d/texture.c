@@ -104,7 +104,7 @@ static const TXFMT fmts[] = {
 typedef struct {
     SURFREC *lvl[6 * MAX_LEVELS];       /* face f level l at f * MAX_LEVELS + l; lvl[0] == NULL: free slot */
     DWORD nlvl, nface, fmt;
-    DWORD bo;
+    DWORD bo, bytes;                    /* the copy's BO and its size (counted in vid_used) */
     u64   gpu;
 } TEX;
 #define LVL(t, f, l) ((t)->lvl[(f) * MAX_LEVELS + (l)])
@@ -206,6 +206,7 @@ static void free_slot(DWORD i)
         ZeroMemory(&in, sizeof in);
         in.handle = t->bo;
         vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);
+        vid_used -= t->bytes;
     }
     ZeroMemory(t, sizeof *t);
 }
@@ -332,6 +333,8 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     }
     t->bo = out.handle;
     t->gpu = out.gpu;
+    t->bytes = (DWORD)out.size;         /* CreateSurface reserved about this much per level (surface.c) */
+    vid_used += t->bytes;
     for (k = 0; k < t->nface; k++)
         for (e = 0; e < t->nlvl; e++) {
             LVL(t, k, e)->tex_slot = i + 1;

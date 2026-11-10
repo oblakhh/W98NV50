@@ -46,7 +46,8 @@
  *
  * Limits (limit_tests, `d3d8test limits` alone): a 4096x4096 texture
  * sampled across its whole range and at its far corner, WRAP at texel
- * indices +-8192 (MaxTextureRepeat).
+ * indices +-8192 (MaxTextureRepeat), and GetAvailableTextureMem against
+ * the video memory a texture and a render target take (memory_tests).
  *
  * Points (point_tests): D3DRS_POINTSIZE, PSIZE per vertex, the MIN/MAX
  * clamps, POINTSPRITEENABLE (the sprite coordinate's orientation),
@@ -2874,6 +2875,84 @@ static void scene_limits(void)
     IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
 }
 
+/* GetAvailableTextureMem against what a texture and a render target take
+ * (OPENPOINTS.md "vid_used counts only surface BOs"; hal32/surface.c
+ * vid_used): a 1024x1024 32-bit texture (4 MB) in D3DPOOL_DEFAULT takes
+ * its surface at CreateTexture and its block-linear copy at the first draw
+ * that samples it, 8 MB in all; a 1024x1024 render target takes its
+ * surface and, once drawn into, its shadow. Released, everything comes
+ * back. The runtime rounds to a MB: 1.5 MB of slack each way. A draw
+ * first, so the 3D context's buffers are not counted in the middle. */
+#define MEM_SLACK (1536u << 10)
+static UINT mem_avail(void) { return IDirect3DDevice8_GetAvailableTextureMem(g_dev); }
+
+static void mem_check(const char *what, UINT before, UINT now, UINT want)
+{
+    UINT drop = before > now ? before - now : 0;
+    check(before >= now && drop + MEM_SLACK >= want && drop <= want + MEM_SLACK,
+          "memory: %s: available %u KB -> %u KB, %u KB less (want about %u KB)", what, before >> 10, now >> 10, drop >> 10,
+          want >> 10);
+}
+
+static void mem_draw(IDirect3DTexture8 *t)
+{
+    TLV v[4];
+    base_state();
+    IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_TARGET, 0x00202020, 1.0f, 0);
+    if (!begin()) return;
+    if (t) {
+        tex_stage(t, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+        tex_quad(0, 0, 32, 32);
+        IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+    } else {
+        rect_strip(v, 0, 0, 32, 32, 0x00FF0000);
+        IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+        IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TLV));
+    }
+    end();
+}
+
+static void memory_tests(void)
+{
+    const UINT size = 1024u * 1024u * 4u;
+    IDirect3DTexture8 *t = NULL;
+    IDirect3DSurface8 *rt = NULL;
+    UINT m0, m1, m2, m3;
+    HRESULT hr;
+    mem_draw(NULL);
+    m0 = mem_avail();
+    hr = IDirect3DDevice8_CreateTexture(g_dev, 1024, 1024, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &t);
+    check(SUCCEEDED(hr), "memory: 1024x1024 A8R8G8B8 texture in D3DPOOL_DEFAULT (%08lx)", hr);
+    if (SUCCEEDED(hr)) {
+        m1 = mem_avail();
+        mem_check("CreateTexture 1024x1024x32 (its surface)", m0, m1, size);
+        mem_draw(t);
+        m2 = mem_avail();
+        mem_check("the texture drawn with (surface and block-linear copy)", m0, m2, 2 * size);
+        IDirect3DTexture8_Release(t);
+        m3 = mem_avail();
+        mem_check("the texture released", m0, m3, 0);
+    }
+    m0 = mem_avail();
+    hr = IDirect3DDevice8_CreateRenderTarget(g_dev, 1024, 1024, g_fmt, D3DMULTISAMPLE_NONE, FALSE, &rt);
+    check(SUCCEEDED(hr), "memory: 1024x1024 render target (%08lx)", hr);
+    if (SUCCEEDED(hr)) {
+        m1 = mem_avail();
+        mem_check("CreateRenderTarget 1024x1024 (its surface)", m0, m1, 1024u * 1024u * (g_bpp / 8));
+        hr = IDirect3DDevice8_SetRenderTarget(g_dev, rt, NULL);
+        check(SUCCEEDED(hr), "memory: SetRenderTarget to it without a depth buffer (%08lx)", hr);
+        if (SUCCEEDED(hr)) {
+            mem_draw(NULL);
+            m2 = mem_avail();
+            mem_check("the render target drawn into (surface and shadow)", m0, m2, 2u * 1024u * 1024u * (g_bpp / 8));
+        }
+        IDirect3DDevice8_SetRenderTarget(g_dev, g_rt, g_z);
+        IDirect3DSurface8_Release(rt);
+        m3 = mem_avail();
+        mem_check("the render target released", m0, m3, 0);
+    }
+}
+
 static void limit_tests(void)
 {
     D3DCAPS8 c;
@@ -2909,6 +2988,7 @@ static void limit_tests(void)
             IDirect3DTexture8_Release(g_ltex);
         }
     }
+    memory_tests();
 }
 
 /* ------------------------------------------------------------ runner */
@@ -4018,7 +4098,7 @@ void WINAPI start(void)
         ExitProcess(fails != 0);
     }
     if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, "limits") == 0) {
-        say("start: limits (4096x4096 textures, MaxTextureRepeat)");
+        say("start: limits (4096x4096 textures, MaxTextureRepeat, GetAvailableTextureMem)");
         g_only_limits = TRUE;
         tests();
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);

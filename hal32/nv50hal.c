@@ -259,7 +259,7 @@ DWORD WINAPI DriverInit(DWORD context)
      * `ddtest vsync` measures */
     hi->ddCaps.dwCaps2 |= DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL;
     hi->ddCaps.dwVidMemTotal = vid_total();
-    hi->ddCaps.dwVidMemFree = vid_total() - vid_used;
+    hi->ddCaps.dwVidMemFree = vid_total() > vid_used ? vid_total() - vid_used : 0;
     if (chan_ready()) {                 /* Direct3D (phase 5, d3d/) */
         d3d_fill_halinfo(hi);
         a->fourcc[0] = MAKEFOURCC('D', 'X', 'T', '1');

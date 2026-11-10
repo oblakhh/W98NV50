@@ -70,7 +70,7 @@ typedef struct {
     DWORD ms_app;           /* the application's D3DMULTISAMPLE type (DDSCAPS3_MULTISAMPLE_MASK of
                              * dwCaps3 at CreateSurface), 0 = none */
     BOOL  ms_forced;        /* ms came from the fsaa setting (a flip chain member) */
-    DWORD sh_bytes;         /* a multisampled shadow's bytes counted in vid_used (1x: 0, uncounted as before) */
+    DWORD sh_bytes;         /* the shadow's bytes (and the 8x intermediate's) counted in vid_used */
     DWORD sh_tmp_handle;    /* 8x: the 2w x h intermediate of the two-pass resolve, 0 = none */
     u64   sh_tmp_gpu;
     /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access */

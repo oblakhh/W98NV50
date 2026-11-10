@@ -21,6 +21,7 @@
 static struct {
     BOOL  ready, failed;
     DWORD h[NBUF];
+    DWORD bytes[NBUF];                  /* counted in vid_used (surface.c) */
     u64   gpu[NBUF];
     DWORD cpu[NBUF];
     DWORD ring_pos, ring_seq[RING_SEGS];
@@ -48,6 +49,8 @@ static BOOL alloc(DWORD i, DWORD size, BOOL map)
         return FALSE;
     }
     hw.h[i] = out.handle;
+    hw.bytes[i] = (DWORD)out.size;
+    vid_used += hw.bytes[i];
     hw.gpu[i] = out.gpu;
     hw.cpu[i] = out.cpu_lin;
     return TRUE;
@@ -101,6 +104,8 @@ void d3dhw_fini(void)
             in.handle = hw.h[i];
             vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);
             hw.h[i] = 0;
+            vid_used -= hw.bytes[i];
+            hw.bytes[i] = 0;
         }
     hw.ready = FALSE;
 }
