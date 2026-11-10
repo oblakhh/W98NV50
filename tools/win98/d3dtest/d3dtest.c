@@ -1748,7 +1748,10 @@ static DWORD want_ckey(DWORD x, DWORD y)
     if (x >= 64 || y >= 40) return 0x101010;
     if (ck_mode == 2) return ck_enable ? want_ckey_linear(x, y) : NOCHECK;
     t = tx_keyed(0, x / 8, y / 5);
-    if (ck_enable && ck_is_key(t, ck_mode == 1 && x >= 32 ? CK_KEY2 : CK_KEY))
+    /* mode 1: both quads are in one DrawPrimitives2 batch, which the runtime
+     * flushes after the second SetColorKey, so both draw with CK_KEY2 (the
+     * RGB device does the same; VM 2026-11-10: HAL and RGB identical) */
+    if (ck_enable && ck_is_key(t, ck_mode == 1 ? CK_KEY2 : CK_KEY))
         return ck_mode == 3 ? 0xFFFF00 : CK_BG & 0xFFFFFF;
     return t & 0xFFFFFF;
 }
