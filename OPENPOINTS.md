@@ -229,13 +229,38 @@ stabilisation and compatibility, then OpenGL (section 6).
   - nv50hal.dll's six 3D buffers (incl. the 16 MB vertex ring) leak when
     the DLL unloads with processes still counted as attached (a process
     killed without DLL_PROCESS_DETACH); `hal32/nv50hal.c` `attached`.
-  - `vid_used` counts only surface BOs, not texture copies, render-target
-    shadows or the 3D buffers: GetAvailDriverMemory over-reports free
-    VRAM (allocation still fails cleanly).
+  - ~~`vid_used` counts only surface BOs, not texture copies, render-target
+    shadows or the 3D buffers~~: done 2026-11-10 with two budgets (commit
+    `hal: a GPU-side VRAM budget for the HAL's own copies`, replacing the
+    single counter of `hal: count texture copies, ...`). What Windows sees
+    is unchanged: `vid_used` against vid_total() counts what the
+    application asked for (its surfaces; a compressed Z as before), and
+    GetAvailDriverMemory/DDCAPS report that. The GPU-only copies (texture
+    copies, shadows at every level, 8x intermediates, Z companions, the
+    six 3D buffers) are counted in `vid_gpu_used` against the core's VRAM
+    heap beyond the BAR1 window, the instance memory, a 32 MB margin and
+    the Windows-facing total (hal32/surface.c vid_budget_init, logged as
+    `VRAM budgets: ...`; about 700 MB on the 1 GB card), as DESIGN.md has
+    it. The FSAA fit check and the Z companions use the GPU budget (one
+    level down when it does not fit, as before); a texture copy, 1x
+    shadow or 3D buffer that does not fit is refused, one line each.
+    **To run in the VM**: `d3d8test limits`, the `memory:` lines (a 4 MB
+    texture and a render target each take their own size, nothing more
+    once drawn, all back after Release), and the `VRAM budgets:` line in
+    the HAL log.
   - A mip level or cube face set as a texture on its own draws untextured
     without a log line (`hal32/d3d/texture.c` tex_slot).
-  - The VxD's PM API maps a caller's selector base without checking its
-    limit against the request size (`vxd/main.c` far_to_linear).
+  - ~~The VxD's PM API maps a caller's selector base without checking its
+    limit against the request size~~ (`vxd/main.c` far_to_linear). Done
+    2026-11-10 (commit `vxd: check the PM API's selector limits`): the
+    request's struct must lie inside the selector (`_GetDescriptor`;
+    present code/data, writable for outputs, expand-down handled), else
+    ERROR_INVALID_PARAMETER and a `pm api: request ... refused` line.
+    Every caller passes the api.h struct itself (drv16's 15 calls and
+    pm16test's two: statics in DGROUP or locals on the stack), so none is
+    refused. **To confirm in the VM**: boot, no `pm api:` line on COM1
+    (a `_GetDescriptor ... unchecked` line means the service is read
+    wrong; then fix vmm9x.h).
   - `nv50_core_init`, run lists and channel drains hold interrupts off for
     long stretches (up to 10-20 s on a failing channel); the fan timer
     cannot tick meanwhile.
@@ -308,12 +333,29 @@ stabilisation and compatibility, then OpenGL (section 6).
   output (native modesetting).
 - **Caps without a test of their own** (rule 1 covers shader versions,
   texture formats and multisample types; these are the rest, from the
-  2026-11-06 review): the legacy texture-blend caps (DECAL, MODULATE,
-  ... in dwTextureBlendCaps; no code handles TEXTUREMAPBLEND, which the
-  DX7 interface does not use), 4096x4096 textures and MaxTextureRepeat
-  8192, D3DPRASTERCAPS_DITHER (only ever turned off), READSCANLINE on a
-  digital output (counts the panel's lines, STATUS.md). Test them or drop
-  the caps before games depend on them.
+  2026-11-06 review). Decided 2026-11-10 (commit `p6: caps: drop
+  DITHER and the legacy blend caps, test the texture limits`):
+  - dwTextureBlendCaps (DECAL, MODULATE, ...) **dropped**: they describe
+    DX5/DX6's TEXTUREMAPBLEND, which a DP2 driver apparently receives as
+    is (vmhal9x maps it itself), and the HAL handles neither it nor
+    TEXTUREHANDLE nor finds those contexts' textures (section 3,
+    "Pre-DX7 behaviour"). A DX5/6 game that looks for MODULATE may
+    now take the runtime's software device instead of drawing untextured
+    on ours.
+  - D3DPRASTERCAPS_DITHER **dropped**: no dither control in the 3D class
+    (rnndb, Mesa nv50), DITHERENABLE was ignored.
+  - 4096x4096 textures and MaxTextureRepeat 8192 **kept, tested**:
+    `d3d8test limits` (also in the full run): a 4096x4096 A8R8G8B8
+    texture sampled every 64th texel and 1:1 at its far corner, WRAP on a
+    16x16 texture at texel indices 8128..8191 and -8192..-8129. **To run
+    in the VM**; if a `limits:` line fails, lower the cap to what passes.
+  - READSCANLINE **kept**: ddtest's flip check ("GetScanLine 0..h-1
+    seen ...") is its test and passed on the digital output on the native
+    path (STATUS.md 2026-11-08, M7: GetScanLine reports the desktop's
+    line, hal32/flip.c). Still wrong on the VBE fallback with a digital
+    output (the VBIOS scales; the counter counts the panel's lines while
+    the head's timing registers show a stale VGA timing, STATUS.md
+    2026-11-06), which nothing can convert.
 - **ddtest's H0/H1 on a 16-bit desktop** (see section 4).
 - **MFCTex's preset texture-stage effects** (the combo box was not driven;
   the sample validates and draws).
@@ -359,12 +401,22 @@ stabilisation and compatibility, then OpenGL (section 6).
   not handled; the runtime does T&L for those interfaces today (FF.md §8).
   Seen 2026-11-10 with Motorhead (interface 1): the runtime fills the DX7
   ContextCreate structure (DirectDraw local, surface locals) and uses
-  CreateSurfaceEx handles for every interface; textures arrive as
-  `D3DRENDERSTATE_TEXTUREHANDLE` with the surface handle (now bound to
-  stage 0, `d3d_set_rs`); `TEXTUREMAPBLEND` 2 (MODULATE) came once at
-  start together with stage 0 `COLOROP MODULATE / TEXTURE / DIFFUSE`,
-  i.e. the runtime translated it, so nothing was lost there. Whether the
-  runtime translates every TEXTUREMAPBLEND value is the open part.
+  CreateSurfaceEx handles for every interface (so the "no DirectDraw
+  local before DX7" reading of the code, same day, was wrong); textures
+  arrive as `D3DRENDERSTATE_TEXTUREHANDLE` with the surface handle (now
+  bound to stage 0, `d3d_set_rs`); `TEXTUREMAPBLEND` 2 (MODULATE) came
+  once at start together with stage 0 `COLOROP MODULATE / TEXTURE /
+  DIFFUSE`, i.e. the runtime translated it. Open (owner 2026-11-10:
+  legacy support wanted, without costing performance): whether the
+  runtime translates every TEXTUREMAPBLEND value and the other legacy
+  states (TEXTUREMAG/MIN, TEXTUREADDRESS(U/V), stored and ignored today;
+  vmhal9x maps them in the driver, mesa3d.c MesaApplyDX5TexBlend; Wine's
+  ddraw device.c has the table, MODULATE's alpha by the texture's
+  format); a d3dtest scene through IDirect3DDevice2/3 against the RGB
+  device; then dwTextureBlendCaps again (dropped 2026-11-10, rule 1), and
+  D3DPRASTERCAPS_DITHER with 16-bpp dithering (no hardware switch: an
+  ordered dither in the fragment epilogue, only for 16-bpp targets with
+  DITHERENABLE).
 
 ## 4. Phases 2-3: GDI driver and DirectDraw (`drv16/`, `vxd/`, `hal32/`)
 
@@ -391,21 +443,49 @@ stabilisation and compatibility, then OpenGL (section 6).
   slow during Donuts; flip completion keeps a frame of margin for it;
   STATUS.md 2026-11-02). A VM property, but it affects any timing
   measured inside the guest.
-- **`vxd/README.md`'s gap list is out of date**: the VxD now loads at boot
-  as the display's minivdd and takes the card's interrupt through VPICD
-  (STATUS.md 2026-11-01/02);
-  still true are owner tracking (owner 0), `os_int10`/MODE_* and
-  non-contiguous pinned memory. Refresh the README.
+- ~~**`vxd/README.md`'s gap list is out of date**~~ Closed 2026-11-10
+  (commit `docs: vxd: README against the code`): the README describes the
+  boot load as the display's minivdd, VPICD, the PM API, the timers and
+  the settings; its gaps, checked in the code: owner 0 with no
+  termination hook, no `os_int10` (MODE_* are native-only), contiguous
+  pinned memory only, no mini-VDD callbacks, spinning fence waits.
 
 - **ddtest H0/H1 fail on a 16-bit desktop** (2026-11-06): GDI reads
-  each 5-bit channel one step higher than DirectDraw wrote it. Find out
-  whether the DIB engine's 16-bpp GetPixel rounds that way (then fix the
-  test) or our 16-bpp format/readback is off. 3DMark2000 runs at 16 bpp,
-  so this matters beyond the test.
-- **A failed display start sends Windows to vga.drv for good**
+  each 5-bit channel one step higher than DirectDraw wrote it. Read from
+  the code 2026-11-10 (commit `tests: ddtest: measure GDI's 16-bpp
+  readback`): not ours as far as the code can tell. GetPixel is
+  DIBENG.DLL's Pixel + ColorInfo (drv16/dibthunk.asm forwards both); our
+  only inputs are the bits (DirectDraw's Lock of the primary is plain
+  memory) and the format flag, FIVE6FIVE at 16 bpp (drv16/modes.c), the
+  same 5:6:5 DirectDraw reports (drv16/dd.c). A 5:5:5 misreading cannot
+  give the values seen (r 3 b 6 would read r 0x30 b 0x30, not r 0x20 b
+  0x38), so it is the DIB engine's 5-to-8-bit widening, which no document
+  states. ddtest now measures it: H0 at 16 bpp writes every channel value
+  alone (rows at y 240..246), prints GetPixel's readings with the rule
+  they match (shift, replicate, scale, step), what GDI's own SetPixel
+  writes, and checks that the memory is unchanged, that pure colours
+  agree both ways and that every reading is within one step above v<<3;
+  H0/H1 then expect the measured readings (`gdi16:` lines; `ddtest
+  gdi16` runs only that). **To run in the VM** on a 16-bit desktop; if
+  the three `H0 16 bpp:` checks pass and H0/H1 pass, close this with the
+  rule named in the `gdi16: ... -> <rule>` lines (STATUS.md); if the
+  memory or pure-colour check fails, the format is ours after all.
+  3DMark2000 runs at 16 bpp (Direct3D does not go through GetPixel).
+- ~~**A failed display start sends Windows to vga.drv for good**
   (2026-11-06): it came back only through Display Properties. Worth a
   note in the install docs, or a check at boot that the INF's 4-bit
-  entry is not the one in use.
+  entry is not the one in use.~~ Documented 2026-11-10 as a known issue
+  in `install/README.md` and `install/BAREMETAL.md` section 8 (High
+  Color in Display Properties, or `install/nv50mode.reg`); no check at
+  boot.
+- **The log ring and the bare-metal kit have not run yet** (2026-11-10:
+  `vxd/log.c`, LOG_WRITE/LOG_READ, `tools/win98/nvlog`, `make baremetal`,
+  `install/BAREMETAL.md`; built, `test_logring` under GCC and Watcom).
+  To do in the VM with `LogTo` 3 (ring and port 0xE9 at once), then on the
+  owner's PC. Unverified there: port 0xE9 reading back 0xE9 under
+  run-win98.sh's `-debugcon` (QEMU's debugcon `readback` default, from
+  its source), whether the VxD loads and logs while Windows runs vga.drv,
+  the real-mode REGEDIT import of `vgamode.reg`.
 
 ## 5. Phases 0-1: core and hardware questions (`core/`, `docs/hw/`)
 

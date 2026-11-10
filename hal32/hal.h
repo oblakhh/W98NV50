@@ -30,6 +30,8 @@ DWORD hal_reg_dword(const char *name);
 
 /* vxd.c: nv50core.vxd through this process's handle */
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size);   /* 0 or a Win32 error */
+/* LOG_WRITE of n bytes at s (n 0: only the answer, into out if not NULL) */
+DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
 /* HAL entry tracing: another process's call while one is inside is logged */
 void hal_enter(const char *what, DWORD *save);
 void hal_leave(const DWORD *save);
@@ -70,7 +72,7 @@ typedef struct {
     DWORD ms_app;           /* the application's D3DMULTISAMPLE type (DDSCAPS3_MULTISAMPLE_MASK of
                              * dwCaps3 at CreateSurface), 0 = none */
     BOOL  ms_forced;        /* ms came from the fsaa setting (a flip chain member) */
-    DWORD sh_bytes;         /* a multisampled shadow's bytes counted in vid_used (1x: 0, uncounted as before) */
+    DWORD sh_bytes;         /* the shadow's bytes (and the 8x intermediate's) counted in vid_gpu_used */
     DWORD sh_tmp_handle;    /* 8x: the 2w x h intermediate of the two-pass resolve, 0 = none */
     u64   sh_tmp_gpu;
     /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access */
@@ -98,13 +100,19 @@ SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g);
 BOOL is_dxt(DWORD fourcc);              /* a DXT1-5 FOURCC (block-compressed); DX8's Q8W8V8U8 / V16U16 are not */
 DWORD surf_index_at(DWORD cpu);         /* D7: a record by its CPU address, 1-based, 0: none */
 DWORD    vid_total(void);
+/* the GPU-only copies' budget (surface.c): vid_gpu_used against it */
+struct nv50_info;
+void     vid_budget_init(const struct nv50_info *info);
+DWORD    vid_gpu_total(void);
+BOOL     vid_gpu_room(DWORD bytes);         /* vid_gpu_used + bytes fits; logs nothing */
 DWORD    format_bpp(const DDPIXELFORMAT *pf);
 DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d);
 DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d);
 DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d);
 DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d);
 DWORD WINAPI GetAvailDriverMemory32(LPDDHAL_GETAVAILDRIVERMEMORYDATA d);
-extern DWORD vid_used;
+extern DWORD vid_used;                   /* the application's surfaces, against vid_total() */
+extern DWORD vid_gpu_used;               /* the HAL's GPU-only copies, against vid_gpu_total() */
 
 /* blt.c: the DirectDraw channel and the 2D engine */
 void  chan_init(void);                  /* DriverInit: create or take over the channel */

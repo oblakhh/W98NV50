@@ -44,8 +44,14 @@ THE SOFTWARE.
 
 /* nvlegacy: port 0xE9 only (QEMU debugcon, ~/win98/debugcon.log); it needs
  * no UART setup or status polling, and nothing in Win9x traps it
- * (docs/toolchain.md "16-bit driver logging"). */
+ * (docs/toolchain.md "16-bit driver logging"). On a PC, where nothing
+ * listens there, the lines go into nv50core.vxd's log ring instead (below). */
 #define INFO_PORT   0xE9
+
+#ifndef VXD32
+#include <i86.h>
+#include "nvvxd.h"
+#endif
 
 #pragma code_seg( _INIT );
 
@@ -74,6 +80,100 @@ static int is_transmit_empty()
 }
 #endif
 
+#ifndef VXD32
+/* nvlegacy: where the lines go (api.h "log"). nv50core.vxd decides from
+ * LogTo and its port 0xE9 test at load and answers it in LOG_WRITE, which
+ * is asked when the first line ends; until then the characters go to the
+ * port as always (and into the buffer). Under QEMU's debugcon the answer
+ * is the port: as before. On a PC it is the ring: each line, with
+ * "nv50drv: " in front, is one LOG_WRITE through the PM API entry from
+ * this buffer in DGROUP (fixed: its linear address, GetSelectorBase plus
+ * the offset, is taken once). A line that ends while nv50.drv is inside
+ * a VxD call (nested: the INT 2Fh hook) stays in the buffer for the next
+ * one; a line nested inside another's collection is dropped with a note
+ * (ring_ch); a full buffer is sent as it is. The VxD's ring has its own
+ * time stamps. Not on the stack: SS != DS. */
+static BYTE  log_known;
+static BYTE  log_targets = NV50_LOGT_PORT;
+static BYTE  ring_busy, ring_bol = 1;
+static char  ring_buf[512];
+static WORD  ring_len;
+static DWORD ring_lin;
+static struct nv50_log_write_in ring_in;
+static struct nv50_log_write_out ring_out;
+static const char ring_prefix[] = "nv50drv: ";
+
+static const char ring_note[] = "nv50drv: (a line logged meanwhile, from the INT 2Fh hook or interrupt time, is not here)\n";
+static BYTE  ring_nested;
+
+static void ring_send( DWORD lin, WORD n )
+{
+    ring_in.text_lin = lin;
+    ring_in.len = n;
+    ring_in.flags = ring_in.reserved = 0;
+    nvvxd_call( NV50_IOCTL_LOG_WRITE, &ring_in, &ring_out );
+}
+
+/* Called from ring_ch only (ring_busy set). */
+static void ring_flush( void )
+{
+    if( nvvxd_busy )                    /* inside a VxD call: the next line takes it along */
+        return;
+    if( !log_known ) {
+        log_known = 1;
+        log_targets = NV50_LOGT_PORT;
+        ring_lin = GetSelectorBase( FP_SEG( (char __far *)ring_buf ) ) + FP_OFF( (char __far *)ring_buf );
+        if( nvvxd_connect() ) {
+            ring_in.text_lin = 0;
+            ring_in.len = 0;
+            ring_in.flags = ring_in.reserved = 0;
+            /* an older VxD refuses the code: the port, as before */
+            if( !nvvxd_call( NV50_IOCTL_LOG_WRITE, &ring_in, &ring_out ) )
+                log_targets = (BYTE)(ring_out.targets & (NV50_LOGT_PORT | NV50_LOGT_RING));
+        }
+    }
+    if( (log_targets & NV50_LOGT_RING) && ring_len ) {
+        ring_send( ring_lin, ring_len );
+        if( ring_nested ) {
+            ring_nested = 0;
+            /* the note is in DGROUP too */
+            ring_send( ring_lin - FP_OFF( (char __far *)ring_buf ) + FP_OFF( (const char __far *)ring_note ),
+                       sizeof ring_note - 1 );
+        }
+    }
+    ring_len = 0;
+}
+
+/* A line that starts while another is being collected (dbg_printf from
+ * the INT 2Fh hook, SwitchToBgnd/Fgnd, nested in the system VM) would
+ * race on the buffer: its characters are dropped, and a note says so. */
+static void ring_ch( char c )
+{
+    if( ring_busy ) {
+        ring_nested = 1;
+        return;
+    }
+    ring_busy = 1;
+    if( ring_bol ) {
+        const char *p;
+        ring_bol = 0;
+        if( ring_len + sizeof ring_prefix > sizeof ring_buf )
+            ring_flush();
+        for( p = ring_prefix; *p && ring_len < sizeof ring_buf; p++ )
+            ring_buf[ring_len++] = *p;
+    }
+    if( ring_len == sizeof ring_buf )
+        ring_flush();
+    if( ring_len < sizeof ring_buf )
+        ring_buf[ring_len++] = c;
+    if( c == '\n' ) {
+        ring_bol = 1;
+        ring_flush();
+    }
+    ring_busy = 0;
+}
+#endif
+
 static void prt_ch( char c )
 {
 #ifdef FULL_SERIAL
@@ -82,11 +182,16 @@ static void prt_ch( char c )
 		init_serial();
 		serial_inited = 1;
 	}
-	
+
 	while (is_transmit_empty() == 0);
 #endif
-#ifdef INFO_PORT
+#ifdef VXD32
 	outp(INFO_PORT, c);
+#else
+	if( !log_known || (log_targets & NV50_LOGT_PORT) )
+		outp(INFO_PORT, c);
+	if( !log_known || (log_targets & NV50_LOGT_RING) )
+		ring_ch(c);
 #endif
 }
 

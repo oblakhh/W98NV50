@@ -39,6 +39,10 @@
 # (test tools without a reboot, SETUP.md).
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
+# VM_AGENT_PORT=<host port> forwards 127.0.0.1:<port> on the host to the
+# guest's nvagent (TCP 9898, tools/remote/README.md):
+#   tools/remote/nvremote.py --host 127.0.0.1 --port <port> ping
+# The guest sees the connection come from 10.0.2.2 (QEMU's user network).
 . "$(dirname "$0")/vm.conf"
 # One VM at a time: a second QEMU fails on the passed-through card, but
 # only after it has replaced the monitor socket $MON, which cuts the
@@ -51,6 +55,11 @@ mkdir -p "$DEPLOY"
 SMB=""
 if command -v smbd > /dev/null || [ -x /usr/sbin/smbd ]; then SMB=",smb=$DEPLOY"
 else echo "run-win98.sh: no smbd, starting without the SMB share (transfer disk only)" >&2; fi
+AGENTFWD=""
+if [ -n "${VM_AGENT_PORT:-}" ]; then
+  case "$VM_AGENT_PORT" in *[!0-9]*) echo "run-win98.sh: VM_AGENT_PORT must be a port number" >&2; exit 1 ;; esac
+  AGENTFWD=",hostfwd=tcp:127.0.0.1:$VM_AGENT_PORT-:9898"
+fi
 
 case "${VM_INPUT:-tablet}" in
   tablet) INPUT="-usb -device usb-tablet" ;;
@@ -84,7 +93,7 @@ fi
 COMMON="-machine pc,accel=kvm -cpu ${VM_CPU:-pentium3} -m $MEM -rtc base=localtime
   -drive file=$DISK,if=ide,index=0
   -drive file=$TRANSFER,format=raw,if=ide,index=1 $DISKS
-  -device pcnet,netdev=n0 -netdev user,id=n0$SMB
+  -device pcnet,netdev=n0 -netdev user,id=n0$SMB$AGENTFWD
   -serial file:$SERIAL -debugcon file:$DEBUGCON -monitor unix:$MON,server,nowait
   -display ${VM_DISPLAY:-none}
   -gdb tcp::1234

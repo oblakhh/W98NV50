@@ -6,6 +6,15 @@
   stream a game sends, for the Linux replay tool (phase 5).
 - `nvinfo.c` — opens `\\.\NV50CORE`, calls GET_INFO and prints it; the first
   thing to run after the VxD loads (phase 2).
+- `nvlog/` — nv50core.vxd's log ring (api.h "log", LOG_READ) into a file,
+  for a PC where nothing listens on port 0xE9 or COM1
+  (install/BAREMETAL.md): `nvlog [file]` everything the ring holds into
+  `C:\NVLOG.TXT` (the three before it become `C:\NVLOG.1` to `.3`) and a message
+  box, `/q` without it; `nvlog /follow [file]` the same, then every new
+  line as it comes, on the console too and flushed to disk each time, until
+  Ctrl+C; `nvlog /clear` empties the ring. In the VM it shows the VxD's
+  own lines (COM1's, with time stamps); nv50.drv's and nv50hal.dll's join
+  them with `LogTo` 3 (api.h).
 - `nvset/` — the driver's settings through nv50core.vxd (SETTINGS_GET/SET,
   api.h API 9; docs/drivertab-plan.md T0), what the driver tab's Apply
   will do: `nvset` prints them, `nvset vsync app|on|off`, `nvset fps 1..4`
@@ -67,6 +76,16 @@
   the T3 check (`d3d8test present` alone): Present's rate in a full-screen
   640x480 device for each PresentationInterval under the vsync /
   frame-limit settings, as ddtest's.
+
+- `nvagent/` — remote control agent for the bare-metal bench PC (TCP 9898,
+  token in `C:\NVAGENT.KEY`): run/kill programs, files both ways, keyboard
+  and mouse injection, GDI screenshots, reboot. Host side, protocol,
+  install and security: `tools/remote/README.md`. `nvagent /install` sets
+  it up to start with Windows (RunServices); `nvagent.reg` /
+  `nvagent-remove.reg` do the same by hand. WSOCK32.DLL is bound at run
+  time (no Win98 SE export list for it in `exports/` yet: copy
+  `C:\WINDOWS\SYSTEM\WSOCK32.DLL` out of the guest and add
+  `exports/win98se/wsock32.txt` to audit it like the rest).
 
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).

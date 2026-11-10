@@ -6,6 +6,7 @@
 #include <i86.h>
 
 static DWORD entry;
+WORD nvvxd_busy;                    /* inside nvvxd_call (dbgprint.c's ring path waits) */
 static WORD e_sel, e_off;
 static DWORD a_code, a_in, a_out, a_ret;
 
@@ -35,6 +36,7 @@ BOOL nvvxd_connect(void)
 DWORD nvvxd_call(DWORD code, void FAR *in, void FAR *out)
 {
     if (!entry) return 0xFFFFFFFFul;
+    nvvxd_busy++;
     a_code = code;
     a_in = in ? ((DWORD)FP_SEG(in) << 16) | FP_OFF(in) : 0;
     a_out = out ? ((DWORD)FP_SEG(out) << 16) | FP_OFF(out) : 0;
@@ -51,5 +53,6 @@ DWORD nvvxd_call(DWORD code, void FAR *in, void FAR *out)
         pop     ecx
         pop     eax
     }
+    nvvxd_busy--;
     return a_ret;
 }

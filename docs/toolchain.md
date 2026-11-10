@@ -423,6 +423,21 @@ port reach QEMU. vmdisp9x's default (DRV on COM2) never got the chance to
 show it here, because the DRV never ran in those boots. On a real machine
 without QEMU, port 0xE9 goes nowhere; release builds do not log from the DRV.
 
+**On a PC the log goes into the VxD's memory** (2026-11-10, api.h "log",
+not run yet): nv50core.vxd keeps a 1 MiB ring of locked pages
+(`core/logring.c`, `vxd/log.c`) with its own lines and those nv50.drv and
+nv50hal.dll send with LOG_WRITE; `tools/win98/nvlog` reads it into
+`C:\NVLOG.TXT`. Which way each part logs follows the registry's `LogTo`,
+else whether port 0xE9 reads back 0xE9: QEMU's debugcon device answers
+reads with its `readback` property, 0xE9 by default (hw/char/debugcon.c,
+from memory of QEMU's source, to confirm in the VM), while on a PC nothing
+decodes the port and it reads 0xFF. Under QEMU everything stays as above;
+on a PC nv50.drv and the HAL send each line to the ring (one PM API call
+or DeviceIoControl per line) and the VxD leaves COM1 alone unless `LogTo`
+asks for it (an enabled UART makes each character wait ~87 us with
+interrupts off). The ring does not survive a reboot; `nvlog /follow`
+keeps a file current for hangs.
+
 ## MinGW DLL recipe and import findings (DESIGN direction 17)
 
 Probe DLL `tools/win98/hellodll/` (not the HAL): GET_INFO over

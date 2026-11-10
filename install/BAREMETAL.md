@@ -1,0 +1,263 @@
+# Installing nvlegacy on a real PC
+
+For the GeForce GTS 250 in a real Windows 98 SE machine (written for the
+Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB, Windows 98 SE on its own
+SSD). So far the driver has only run in a virtual machine (QEMU on Linux,
+the same kind of card passed through, 512 MB). This is its first time on
+real hardware, so expect surprises, and please send the log (section 6)
+with every report, good or bad.
+
+Marked **(not sure)**: things nobody has checked yet on this board or on
+a real PC.
+
+## 1. Before you start
+
+- Make a copy of the Windows 98 SSD first (for example a `dd` image from
+  Linux). That is the real undo button. Windows 98's own registry backup
+  (`scanreg /restore` at the DOS prompt) also works for the registry.
+- Windows 98 SE with DirectX 8.1 or 9.0c (the VM runs 9.0c), patched for
+  this CPU and this much memory as you already have it running.
+- A keyboard that works before Windows starts (the PS/2 port, or USB
+  with the BIOS's legacy USB keyboard support on): you need the F8 boot
+  menu to get out of trouble (section 8).
+- Today's driver on Windows: probably "Standard PCI Graphics Adapter
+  (VGA)" or VBEMP. Either is fine to start from.
+
+## 2. BIOS settings (GA-H55M-UD2H)
+
+Award BIOS, Delete at power-on. The names below are what Gigabyte's H55
+boards usually call them **(not sure** of the exact names and menus on
+your BIOS version**)**:
+
+- **Advanced BIOS Features > Init Display First: PEG.** The GTS 250 in
+  the long PCIEX16 slot must be the primary display; this is also what
+  the Linux host of the VM uses.
+- **The i3 540's own graphics: off, or at least not first.** If there is
+  an option for the onboard/internal graphics (Integrated Peripherals or
+  Advanced BIOS Features, "Internal Graphics", "On-Chip VGA" or similar),
+  set it to Disabled. Without such an option, PEG first usually turns
+  the onboard graphics off when a card is in the slot **(not sure)**.
+  Check in Windows: Device Manager > Display adapters should list one
+  adapter only. Windows 98 with two display adapters is not what the
+  driver was tested with.
+- **SATA mode: leave it as Windows 98 was installed** (IDE / native IDE).
+  Changing it now stops Windows from booting; it has nothing to do with
+  the display driver.
+- **Onboard Serial Port 1:** either way. Without a null-modem cable the
+  driver does not touch COM1 on a PC. For the cable later (section 7):
+  Enabled, 3F8/IRQ4.
+- **USB keyboard / legacy USB support: Enabled** if your keyboard is
+  USB (for the F8 menu and the DOS prompt).
+- **Power management:** do not use Windows' Standby or the BIOS's
+  suspend to RAM (S3) with this driver. It has no resume path; after a
+  suspend the screen would most likely stay dark. Monitor power-off
+  (the screen blanking after some minutes) is fine.
+- **IRQ, ACPI, HPET:** nothing to change for a start. Windows 98 runs the
+  interrupt controller in the old PIC mode; the card's interrupt will
+  probably share a line with USB or SATA, which the driver handles (it
+  shares the line properly). Note the card's IRQ for a report: Device
+  Manager > the GeForce > Resources. If there are hangs or stutters that
+  look interrupt-related, turning off onboard devices you do not use
+  (the second SATA controller "GSATA", FireWire, the parallel port)
+  frees interrupt lines **(not sure** it helps; it costs nothing to
+  try**)**.
+
+## 3. What to copy
+
+On the Linux machine: `make baremetal`. It builds everything and makes
+
+- `install/out/baremetal/NVLEGACY/`, a folder with short (8.3) names, and
+- `install/out/nvlegacy-baremetal.zip`, the same folder in one file.
+
+Copy the folder to `C:\NVLEGACY` on the Windows 98 SSD by whatever works
+for you (CD-R, USB stick with a USB storage driver, a network share, or
+the SSD mounted on Linux while Windows is off). What is in it:
+
+| File | What |
+| --- | --- |
+| `NV50.INF` | the driver's INF, for Display Properties |
+| `NV50.DRV`, `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL` | the driver: display driver, the GPU owner (loads at boot), DirectDraw/Direct3D, the GeForce tab |
+| `NVLOG.EXE` | gets the driver's log into `C:\NVLOG.TXT` (section 6) |
+| `NVSET.EXE` | the driver's settings from the command line (`nvset` shows them) |
+| `INSTALL.BAT` | copies newer driver files over an installed driver (section 9) |
+| `VGAMODE.REG`, `VGAMODE.BAT` | make Windows start on its plain 16-colour VGA driver next time (section 8) |
+| `NV50MODE.REG`, `NV50MODE.BAT` | make Windows start on this driver again next time (section 8) |
+| `LOGCOM1.REG`, `LOGAUTO.REG` | the log on COM1 too, for a null-modem cable / back to normal (section 7) |
+| `README.TXT` | this guide |
+| `VERSION.TXT` | which build this is: please mention it in reports |
+
+## 4. Install
+
+The first installation goes through Windows' driver wizard with
+`NV50.INF`. (`INSTALL.BAT` only copies files; it does not install the
+driver.)
+
+1. Right-click the desktop > Properties > Settings > **Advanced...** >
+   **Adapter** > **Change...**. (Device Manager > Display adapters > the
+   card > Driver > Update Driver opens the same wizard.)
+2. Next > **"Display a list of all the drivers in a specific location, so
+   you can select the driver you want"** > Next > **Have Disk...** >
+   Browse to `C:\NVLEGACY` > OK.
+3. Pick **"NVIDIA GeForce GTS 250 (nvlegacy)"** > Next. If Windows warns
+   that the driver was not written for this hardware or asks whether to
+   keep a newer file, answer so that our files are used. If it asks for
+   the "nvlegacy display driver disk", point it at `C:\NVLEGACY`.
+4. Finish, and let Windows restart.
+
+If the model is not offered: the INF knows only the PCI id
+`VEN_10DE&DEV_0615` (the GTS 250 of the VM). A card with another id
+needs that id added to `[Models]` in `NV50.INF`; tell me the id
+(regedit: `HKEY_LOCAL_MACHINE\Enum\PCI\`, the key starting with
+`VEN_10DE&DEV_`).
+
+## 5. The first start
+
+- The boot screens come from the card's own BIOS as before. Windows'
+  start logo, then the desktop **at 640x480, True Color** (what the INF
+  starts with). If you have two screens connected, the one on the card's
+  port 1 is the primary; with one screen, that one.
+- Pick your resolution and refresh rate in Display Properties > Settings
+  (and Advanced > Adapter for the refresh). The lists only offer what
+  your screen says it can take (its EDID); a screen without EDID gets at
+  most 1024x768 at 60 Hz. A digital (DVI) screen always runs at its own
+  native timing and the desktop is placed into it (centred by default).
+- **The GeForce tab:** Display Properties > Settings > Advanced... >
+  **GeForce**. Display: which port is the primary screen, the same
+  picture on a second screen, scaling for digital screens (centred,
+  full, aspect), "Identify ports" (shows a big 1 or 2 on each screen for
+  3 seconds). Direct3D and DirectDraw: v-sync, frame limit, anisotropic
+  filtering, antialiasing. Fan: automatic by temperature, a fixed floor,
+  or left as the card's BIOS set it. About: the versions. Settings are
+  kept in `HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50`.
+- Then try what you like: the desktop, DOS boxes (full screen and back),
+  DirectDraw and Direct3D games up to DirectX 8.1. Run `C:\NVLEGACY\NVLOG`
+  afterwards (next section).
+
+## 6. Getting the log
+
+The driver logs what it does (every mode set, every screen it finds,
+every error, timeouts with the GPU's state) into a 1 MB buffer in
+memory, oldest lines dropped first. Each line starts with the seconds
+since the driver loaded. The buffer is lost at every restart, so get it
+before you restart:
+
+- **Start > Run > `C:\NVLEGACY\NVLOG`**. It writes everything into
+  **`C:\NVLOG.TXT`** and says how much. The three files before it are
+  kept as `C:\NVLOG.1` (the last one) to `C:\NVLOG.3`. `NVLOG /q` does the
+  same without the message box, `NVLOG D:\X.TXT` writes elsewhere,
+  `NVLOG /clear` empties the buffer (for example right before trying one
+  thing).
+- **For hangs and crashes:** a hang takes the buffer with it, so let
+  nvlog write along while it happens: put a shortcut to
+  `C:\NVLEGACY\NVLOG.EXE /follow` into the StartUp folder (Start Menu >
+  Programs > StartUp; in the shortcut's properties, Run: Minimized). It
+  writes `C:\NVLOG.TXT` from the start of each boot and adds every new
+  line within a fraction of a second, saved to disk each time, until you
+  close its window (if Windows asks at shut down whether to close it,
+  say yes). After a hang and a restart, the hung boot's log is
+  **`C:\NVLOG.1`** (the new boot's nvlog has moved it there). What
+  happens before the desktop (StartUp runs late) only the null-modem
+  cable catches (section 7).
+- **What to send:** `C:\NVLOG.TXT` (and `C:\NVLOG.1` after a hang),
+  `VERSION.TXT`'s line, what you did and what you saw (a phone photo of
+  an error message or a broken picture helps), and for boot trouble
+  `C:\BOOTLOG.TXT` (F8 > "Logged" makes it).
+
+Lines in `[E]`, `[W]`, `[I]` come from the VxD (the GPU owner), lines
+starting `nv50drv:` from the display driver, `nv50hal:` from DirectDraw/
+Direct3D. If nvlog says "nv50core.vxd is not loaded", the driver did not
+start at all in this boot (see section 8).
+
+## 7. The log on a serial cable (later)
+
+With a null-modem cable from COM1 to another machine (115200 baud, 8N1,
+no flow control; on Linux e.g. `picocom -b 115200 /dev/ttyUSB0 | tee
+nv50.log`):
+
+1. BIOS: Onboard Serial Port 1 enabled (3F8/IRQ4).
+2. Windows: Device Manager > Ports > COM1 > Properties > "Disable in this
+   hardware profile" (Windows' own serial driver must leave the port to
+   the driver).
+3. Double-click `C:\NVLEGACY\LOGCOM1.REG`, restart. From then on every
+   line also goes out on COM1, from the driver's first line at boot, so
+   even a hang before the desktop is on the other machine. It makes
+   logging slower (each character takes about 0.1 ms on the wire); turn
+   it off with `LOGAUTO.REG` when the cable is not needed.
+
+(The value behind it, `LogTo` in `HKEY_LOCAL_MACHINE\Software\nvlegacy\
+nv50`: 0 or absent = automatic, which on a PC means the memory buffer
+only; 7 = everything also on COM1. The full list is in the source,
+`core/include/nv50core/api.h`, section "log".)
+
+## 8. When the display does not come up, and going back to VGA
+
+**Windows comes up in 640x480 with 16 colours.** This is the known
+issue: when the driver fails to start once, Windows switches to its own
+16-colour VGA driver (`vga.drv`, which the INF names for 16-colour mode)
+and **stays there at every later start**, even when the cause is gone.
+The driver is still installed. In that state:
+
+1. First run `C:\NVLEGACY\NVLOG`: if the failure happened in this boot,
+   the log has it. (If nvlog says the VxD is not loaded, that boot's log
+   is gone.)
+2. Bring the driver back: Display Properties > Settings > Colors: **High
+   Color (16 bit)** (True Color is not offered while VGA runs) > OK, and let Windows
+   restart. Then pick True Color and the resolution you want.
+   `C:\NVLEGACY\NV50MODE.REG` (double-click, then restart) does the same:
+   True Color at 640x480 from the next start.
+
+**The screen stays black, or Windows hangs while starting.**
+
+1. Restart, hold **F8** (or Ctrl) at "Starting Windows 98", pick **Safe
+   mode**. Safe mode always uses the plain VGA driver.
+2. In Safe mode, double-click `C:\NVLEGACY\VGAMODE.REG` and restart
+   normally: Windows starts in 16-colour VGA, with nvlegacy still
+   installed, so you can look around, run nvlog (the VxD should still
+   load and log at boot in this mode **(not sure)**) and come back with
+   Display Properties as above.
+   - Without Safe mode: F8 > **"Command prompt only"**, then
+     `cd \NVLEGACY` and `VGAMODE` (it imports `VGAMODE.REG` with the DOS
+     registry editor; `NV50MODE` is the way back). **(not sure:** the DOS
+     REGEDIT import was not tried on this setup.**)**
+3. A second thing to try before giving up: add `NativeDisplay=0` under
+   `[display]` in `C:\WINDOWS\SYSTEM.INI` (Notepad, in Safe mode or
+   VGA mode) and restart. The driver then leaves the screen to the card's
+   BIOS (VESA modes) instead of programming the display itself; most of
+   the acceleration stays. Remove the line to undo it. Tell me which of
+   the two worked.
+
+**Back to the standard VGA driver for good:** Display Properties >
+Settings > Advanced... > Adapter > Change... > Next > "Display a list of
+all the drivers in a specific location..." > Next > **Show all hardware**
+> Manufacturers: **(Standard display types)** > Models: **Standard PCI
+Graphics Adapter (VGA)** > Next, restart. This works in Safe mode too. (Or
+your VBEMP disk the same way, with Have Disk.) Windows keeps a copy of our
+INF in `C:\WINDOWS\INF\OTHER` (a name with "nvlegacy" in it **(not sure**
+of the exact name**)**); delete it if Windows should stop offering the
+driver.
+
+## 9. Updating to a newer build
+
+Copy the new kit over `C:\NVLEGACY`, then copy the files into place from
+the DOS prompt, where Windows does not hold them: F8 > "Command prompt
+only" (or Start > Shut Down > "Restart in MS-DOS mode"), then
+`cd \NVLEGACY`, `INSTALL`, and restart (`win`, or Ctrl+Alt+Del). The INF
+is only needed again when a new build says so.
+
+## 10. What has not been tried on a real PC yet
+
+So you know where trouble is most likely:
+
+- The card POSTed by the board's BIOS instead of the VM's SeaBIOS; the
+  VBIOS's choice of output at boot with your screens.
+- Write-combining for the framebuffer through the CPU's MTRRs or PAT on
+  an Intel CPU (the VM host is AMD); the log line `bar1: write-combining
+  ...` says which way it went. Without it the desktop is slow, not broken.
+- 4 GB of memory (the VM has 512 MB). If the log shows
+  `_MapPhysToLinear ... failed` or `_PageAllocate ... failed`, try
+  `MaxPhysPage=20000` under `[386Enh]` in `SYSTEM.INI` (limits Windows to
+  512 MB, as in the VM).
+- The interrupt shared with real devices (section 2).
+- The memory log and nvlog themselves: new with this kit. If nvlog writes
+  only a few lines, the VxD's first lines still say how it decided where
+  to log (`log: LogTo ...`).

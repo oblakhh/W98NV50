@@ -5,9 +5,11 @@ OS layer `core/os/win9x_vxd.c` and the files here.
 
 | File | What |
 | --- | --- |
-| `main.c` | DDB (exported as ordinal 1) and the control procedure: a naked register-interface wrapper around `nv50vxd_control` |
-| `ioctl.c` | DeviceIoControl requests over `core/include/nv50core/api.h` |
-| `vmm9x.h`, `vmm9x.c` | the VMM interface we use, written fresh (provenance: `SOURCES.md`) |
+| `main.c` | DDB (exported as ordinal 1), the control procedure (a naked register-interface wrapper around `nv50vxd_control`), the 16-bit PM API entry, the fan timer and the display supervisor tick |
+| `ioctl.c` | the requests of `core/include/nv50core/api.h`, for DeviceIoControl and the PM API alike |
+| `log.c`, `vxdlog.h` | the log ring (1 MiB locked, `core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv and nv50hal.dll, LOG_READ for `tools/win98/nvlog`; where each part logs (LogTo, the port 0xE9 test; api.h "log") |
+| `registry.c` | the driver's settings in `HKLM\Software\nvlegacy\nv50` (and LogTo), and the refresh rates into the display class key's `MODES` (API 9) |
+| `vmm9x.h`, `vmm9x.c` | the VMM/VPICD interface we use, written fresh (provenance: `SOURCES.md`) |
 | `vxd.h` | declarations shared by these files |
 | `Makefile` | GNU make driving wcc386/wlink, then `tools/gen/w9xfix.py vxd` |
 
@@ -15,63 +17,94 @@ Build: `make -C vxd` (or `make win98`) → `build/win98/vxd/nv50core.vxd`.
 `make watcom-check` step 7 links it and checks the LE fix, the DDB export
 and that only clib3s's 64-bit helpers are linked.
 
-## State (2026-11-01)
+## State (2026-11-10, checked against the code)
 
-V1 and V2 work on the GTS 250 (docs/hw/STATUS.md):
+The ring-0 owner of the GPU. History: V1/V2 (dynamic load from nvinfo,
+our blits on the VBEMP desktop) passed 2026-11-01 (docs/hw/STATUS.md);
+what follows is what the code does now.
 
-- V1: loads dynamically, finds the card, maps BAR0/1/3, `nv50_core_open`,
-  GET_INFO and REG_PEEK from ring 3, unloads cleanly; reloads reuse the same
-  linear mappings.
-- V2, the phase-2 milestone "our blits on the monitor": the first
-  BO_ALLOC/CHAN_CREATE initialises the engines (`nv50_core_init`) and maps
-  the VBE scanout window into the GPU VM (`nv50_scanout_map`, GET_INFO
-  `fb_gpu`); `tools/win98/nvblit` fills and blits on the live VBEMP desktop
-  from a ring-3 pushbuffer. VBEMP keeps working through the BAR1 identity
-  window and after unload.
+- **Loading.** Installed by `drv16/nv50.inf` (`HKR,DEFAULT,minivdd,,
+  nv50core.vxd`) and loaded at boot as the display's mini-VDD (DEVICE_INIT,
+  STATUS.md 2026-11-01); a dynamic load (`SYS_DYNAMIC_DEVICE_INIT`, nvinfo's
+  `CreateFile("\\.\D:\NV\NV50CORE.VXD")`) still works when it is not
+  installed. "Mini-VDD" here means only that VDD loads it: it registers
+  none of VDD's mini-VDD callbacks (the windowed DOS box's stale text,
+  OPENPOINTS.md §4). At load: the registry settings (`settings:` lines),
+  `nv50_core_open` (finds the card, maps BAR0/1/3), the fan (`therm:`
+  lines, the stored fan mode). The engines are initialised on the first
+  request that needs them (`init: engines, first client request`), not at
+  load.
+- **Clients.** Win32 (nv50hal.dll, nv50cpl.dll, the tools) through
+  `CreateFile("\\.\NV50CORE")` + DeviceIoControl; nv50.drv (16-bit)
+  through the PM API (`INT 2Fh AX=1684h BX=4E35h`, `drv16/nvvxd.c`: code
+  in EAX, the 16:16 in/out pointers in ECX/EDX, sizes from
+  `vxd_ioctl_sizes`).
+- **Requests** (api.h): GET_INFO, REG_PEEK (read-only), BO_ALLOC/BO_FREE,
+  CHAN_CREATE/CHAN_DESTROY, SUBMIT, FENCE_WAIT; the native display path
+  (`core/disp/`, modeset M7/M8): MODE_LIST, MODE_SET, MODE_RELEASE,
+  DISP_PORTS, DISP_IDENTIFY, SCANOUT_BASE, SCANOUT_STATUS, PALETTE_SET,
+  CURSOR_SET, CURSOR_MOVE; SETTINGS_GET/SET (API 8, every SET logged as
+  `settings: SET gen N`), THERM_GET/SET, CLOCKS_GET.
+- **Interrupts.** The card's INTx through VPICD, shared
+  (`core/os/win9x_vxd.c` os_irq_hook, STATUS.md 2026-11-02): PGRAPH/PFIFO
+  traps and the display engine's interrupts are decoded by `core/intr.c`
+  as they arrive. If VPICD refuses the line the core polls from its waits.
+  Fence waits still spin (`core/fence.c`, 100 µs steps, at most 10 s per
+  FENCE_WAIT); they do not sleep on the interrupt.
+- **Timers.** A global time-out every 500 ms drives the fan curve
+  (`core/therm.c`); a 20 ms display supervisor tick runs, while the native
+  display is ours, the supervisor stages the ISR recorded outside a mode
+  set (`disp tick:` lines).
+- **Settings** (docs/drivertab-plan.md T2): one DWORD per field of
+  `struct nv50_settings`, named like it (`scale1`, `vsync`, `fps_div`,
+  `fan_mode`, `fan_fixed`, `primary`, `secondary`, `scale2`, `aniso`,
+  `fsaa`, `fps_max`; a decimal string is read too): read at load through
+  VMM's `_RegOpenKey`/`_RegQueryValueEx` (the defaults of
+  `core/settings.c` for what is absent, then clamped; one `settings: <name>
+  <value> (registry | default | ...)` line each), written back with
+  `_RegCreateKey`/`_RegSetValueEx`/`_RegFlushKey` by every SET that changed
+  a value. The VxD is the only writer; the tab and nvset go through
+  SETTINGS_SET. A changed fan mode or floor applies at once. After a
+  successful MODE_LIST the primary's refresh rates go into the display
+  class key's `MODES` values (`vxd_modes_refresh`).
 
-Ioctls: GET_INFO, REG_PEEK (read-only), BO_ALLOC, BO_FREE, CHAN_CREATE,
-CHAN_DESTROY, SUBMIT, FENCE_WAIT (since then: the MODE_*, SCANOUT_*,
-PALETTE_SET and CURSOR_* calls of the display path; API 8, 2026-11-08:
-SETTINGS_GET/SET, the driver's settings, every SET logged as `settings:
-SET gen N`; since T4 THERM_GET reports the fan and the sensor and
-THERM_SET sets a mode without storing it, and a SETTINGS_SET that
-changes `fan_mode`/`fan_fixed` applies them at once; the stored mode is
-applied at load after `therm:` init, with a line `therm: fan mode
-...`). Since docs/drivertab-plan.md T2 (`registry.c`) the settings live in `HKLM\Software\nvlegacy\nv50`, one DWORD per field
-named like it (`scale1`, `vsync`, `fps_div`, `fan_mode`, `fan_fixed`,
-`primary`, `secondary`, `scale2` since API 9, `aniso` since T9, `fsaa`
-since T10, `fps_max` since 2026-11-10, `fps_div` stored 1 since; a decimal
-string is read too): read at load through VMM's
-`_RegOpenKey`/`_RegQueryValueEx` (the defaults of `core/settings.c` for
-what is absent, then clamped; one `settings: <name> <value> (registry |
-default | ...)` line each), written back with `_RegCreateKey`/
-`_RegSetValueEx`/`_RegFlushKey` by every SET that changed a value
-(`settings: gen N written to HKLM\...`). The VxD is the only writer; the
-tab and nvset go through SETTINGS_SET. Gaps: no IRQ (`os_irq_hook`; fences
-poll), no `os_int10`/MODE_*, no owner tracking (everything is owner 0;
-unload frees it all), non-contiguous pinned memory, not loadable at boot
-yet.
+### Gaps (verified against the code 2026-11-10)
+
+- **No owner tracking**: BO_ALLOC and CHAN_CREATE record owner 0
+  (`ioctl.c`), and no process- or thread-termination hook is registered,
+  so `core/owner.c` `nv50_owner_release_all` (which skips owner 0) never
+  runs. What a process that dies without its cleanup allocated stays
+  until unload (`nv50_core_close` frees everything), i.e. until reboot now
+  that the VxD loads at boot.
+- **No INT 10h**: `os_int10` returns -1. MODE_LIST/MODE_SET are the
+  native display path only (`core/mode_vbe.c` answers NV50_ERR_UNSUPP
+  without it); VBE modes are set by nv50.drv itself (`drv16/vbe.c`).
+- **Contiguous pinned memory only**: `os_pinned_alloc` always asks
+  `_PageAllocate` for PAGECONTIG (the core maps only contiguous sysmem,
+  `core/bo.c`), so large system-memory BOs fail on a fragmented heap.
+- **The PM API's selector limits** (`main.c` far_to_linear, 2026-11-10)
+  are checked against `_GetDescriptor`, which is not yet confirmed in the
+  VM: if its base disagrees with `_SelectorMapFlat`'s, a `pm api:
+  _GetDescriptor ...` line says so and the limits go unchecked.
+- **No mini-VDD callbacks** (above), and fences spin rather than sleep.
 
 ## Trying a build in the VM
 
-    make -C vxd && make -C tools/win98 nvinfo nvblit
-    # VM off: transfer disk D:\NV
-    mcopy -o -i ~/win98/transfer.img@@1M build/win98/vxd/nv50core.vxd ::/NV/NV50CORE.VXD
-    mcopy -o -i ~/win98/transfer.img@@1M build/win98/nvinfo/nvinfo.exe ::/NV/NVINFO.EXE
-    tools/vm/run-win98.sh          # snapshot p2-base: VBEMP, COM1 disabled
-    # in the guest: Run "d:\nv\nvinfo.exe"; output in D:\NV\NVINFO.TXT,
-    # the VxD's log in ~/win98/serial.log. Tools that draw on the screen
-    # (nvblit): Run "start /m d:\nv\nvblit.exe", or the console window's
-    # repaint on exit erases part of the drawing.
+    make win98 && make deploy      # out/ to the share and, VM off, the transfer disk
+    # in the guest: D:\DEVCOPY.BAT, reboot (docs/SETUP.md); the VxD's
+    # log is COM1, ~/win98/serial.log on the host
 
-nvinfo loads the VxD from its own directory with
-`CreateFile("\\.\D:\NV\NV50CORE.VXD", ..., FILE_FLAG_DELETE_ON_CLOSE)`, so
-it is unloaded when nvinfo exits; to replace the file the guest need not
-reboot, but the transfer disk is only safe to write with the VM off (or in
-place, docs/SETUP.md).
+For a VxD that is not installed (a guest with another display driver),
+nvinfo loads it from its own directory with
+`CreateFile("\\.\D:\NV\NV50CORE.VXD", ..., FILE_FLAG_DELETE_ON_CLOSE)`,
+so it is unloaded when nvinfo exits (`make -C tools/win98 nvinfo nvblit`;
+output in `D:\NV\NVINFO.TXT`). Tools that draw on the screen (nvblit):
+Run "start /m d:\nv\nvblit.exe", or the console window's repaint on exit
+erases part of the drawing.
 
 ## Next
 
-IRQ through VPICD (fences sleep instead of spin), loading at boot (the
-display driver's `minivdd=` or SYSTEM.INI), owner tracking via the
-process-termination hook, then nv50.drv on top (drv16/README.md).
+Owner tracking (a termination hook that passes the process to
+`nv50_owner_release_all`, and the owner recorded at BO_ALLOC/CHAN_CREATE),
+fences that sleep on the interrupt, the mini-VDD callbacks for the
+windowed DOS box.

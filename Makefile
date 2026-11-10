@@ -7,6 +7,7 @@
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
 #   make win98      drv16 + vxd (Open Watcom), hal32 and tab32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
+#   make baremetal  win98, then the kit for a real PC in install/out/baremetal/ and a zip (install/BAREMETAL.md)
 #   make clean
 
 CC      ?= gcc
@@ -64,7 +65,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 # the HAL's portable pieces (hal32/d3d/*.h without Windows types), on Linux
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
+.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
@@ -145,6 +146,7 @@ test: all gen-stale
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
+	@$(PYTHON) -I tools/remote/test_nvremote.py
 	@$(MAKE) --no-print-directory watcom-check
 	@$(MAKE) --no-print-directory mingw-check
 	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh --layout-only
@@ -233,6 +235,9 @@ win98:
 
 deploy: win98
 	tools/vm/deploy.sh
+
+baremetal: win98
+	install/baremetal.sh
 
 clean:
 	rm -rf $(BUILD) install/out
