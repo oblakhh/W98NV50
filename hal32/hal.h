@@ -79,6 +79,9 @@ typedef struct {
     /* a Z buffer's companion at another sample count (d3d/hw.c): bound in
      * place of the buffer when the render target's level differs from
      * the buffer's own; the two never share contents */
+    DWORD zc_handle;        /* a 4x/8x Z buffer the application asked for: its compressed GPU-only BO
+                             * (`gpu` is its address; `handle` the 4 KiB CPU_MAP stand-in that
+                             * gives the surface its fpVidMem); 0 = none */
     DWORD zms_handle;       /* 0 = none */
     u64   zms_gpu;
     DWORD zms_ms, zms_w, zms_h, zms_bytes;

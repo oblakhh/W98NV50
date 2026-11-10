@@ -105,6 +105,11 @@ static void surf_free(SURFREC *r)
     in.handle = r->handle;
     if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
         hal_log("BO_FREE %lu: error %lu", r->handle, e);
+    if (r->zc_handle) {
+        in.handle = r->zc_handle;
+        if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
+            hal_log("BO_FREE %lu (compressed Z): error %lu", r->zc_handle, e);
+    }
     vid_used -= r->size;
     ZeroMemory(r, sizeof *r);
 }
@@ -135,8 +140,8 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
     struct nv50_bo_alloc_in in;
-    struct nv50_bo_alloc_out out;
-    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1;
+    struct nv50_bo_alloc_out out, zout;
+    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0;
     BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE;
     for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
         ;
@@ -167,6 +172,29 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     }
     in.size = (u64)pitch * rows;
     if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
+    zc = 0;
+    if (zeta && ms >= 4) {
+        /* docs/fsaa-compression-plan.md C4: a 4x/8x Z buffer is compressed
+         * (kinds 42/43/62/63 SINGLE, 1.9-3.7x the depth rate on the card).
+         * A compressed BO cannot be CPU-mapped, and no Z buffer is ever
+         * locked (Lock32_body refuses them; D3D8 has no lockable
+         * multisampled Z): the depth lives in a GPU-only BO, and the CPU_MAP
+         * allocation below becomes a 4 KiB stand-in that gives the surface
+         * its fpVidMem. Refused: the full-size CPU_MAP BO as before. */
+        struct nv50_bo_alloc_in zin = in;
+        zin_kind = in.memtype;
+        ZeroMemory(&zout, sizeof zout);
+        zin.flags = NV50_BO_FLAG_COMPRESS;
+        if (vxd_call(NV50_IOCTL_BO_ALLOC, &zin, sizeof zin, &zout, sizeof zout) == 0 && zout.handle) {
+            zc = zout.handle;
+            in.size = 4096;
+            in.layout = NV50_BO_LAYOUT_PITCH;
+            in.memtype = 0;
+        } else {
+            hal_log("CreateSurface %lux%lu: %lux Z buffer: compressed allocation refused, uncompressed", (DWORD)g->wWidth,
+                    (DWORD)g->wHeight, ms);
+        }
+    }
     ZeroMemory(&out, sizeof out);
     if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.cpu_lin) {
         hal_log("BO_ALLOC %lux%lu, %lu bpp: error %lu", (DWORD)g->wWidth, (DWORD)g->wHeight, bpp, e);
@@ -176,6 +204,12 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
             f.handle = out.handle;
             vxd_call(NV50_IOCTL_BO_FREE, &f, sizeof f, NULL, 0);
         }
+        if (zc) {
+            struct nv50_bo_free_in f;
+            ZeroMemory(&f, sizeof f);
+            f.handle = zc;
+            vxd_call(NV50_IOCTL_BO_FREE, &f, sizeof f, NULL, 0);
+        }
         return DDERR_OUTOFVIDEOMEMORY;
     }
     ZeroMemory(&surfs[i], sizeof surfs[i]);
@@ -183,6 +217,13 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].cpu = out.cpu_lin;
     surfs[i].gpu = out.gpu;
     surfs[i].size = (DWORD)out.size;
+    if (zc) {
+        surfs[i].zc_handle = zc;
+        surfs[i].gpu = zout.gpu;
+        surfs[i].size += (DWORD)zout.size;
+        hal_log("CreateSurface %lux%lu: %lux Z buffer compressed (kind %02lx, %lu KB, GPU only)", (DWORD)g->wWidth,
+                (DWORD)g->wHeight, ms, (DWORD)zin_kind, (DWORD)(zout.size >> 10));
+    }
     surfs[i].pitch = pitch;
     surfs[i].width = g->wWidth;
     surfs[i].height = g->wHeight;
