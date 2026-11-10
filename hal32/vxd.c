@@ -169,8 +169,8 @@ const struct nv50_settings *hal_settings(BOOL now)
     }
     nv50_settings_clamp(&s);
     if (hs_state != 1 || s.gen != hs.gen)
-        hal_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit 1/%lu, anisotropy %lu "
-                "(0 application)", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_div, (DWORD)s.aniso);
+        hal_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %s, anisotropy %lu "
+                "(0 application)", (DWORD)s.gen, (DWORD)s.vsync, nv50_fps_limit_name(s.fps_div, s.fps_mul), (DWORD)s.aniso);
     hs = s;
     hs_state = 1;
     return &hs;

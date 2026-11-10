@@ -3,8 +3,8 @@
  * the value data), the flip rule per vsync / fps setting and application
  * flags, and the take-point counting nv50hal.dll's Flip uses; plus the
  * API 8/9 layouts (API 9: the display policy's primary, secondary and
- * per-port scaling in output's and two reserved slots). No hardware, no
- * fake card. */
+ * per-port scaling in output's and two reserved slots; aniso, fsaa and
+ * fps_mul in the reserved slots since). No hardware, no fake card. */
 #include "testcore.h"
 #include "settings.h"
 
@@ -29,8 +29,8 @@ static void test_abi(void)
     CHECK_EQ(offsetof(struct nv50_settings, scale2), 48);
     CHECK_EQ(offsetof(struct nv50_settings, aniso), 52);         /* T9: API 9's reserved[0] */
     CHECK_EQ(offsetof(struct nv50_settings, fsaa), 56);          /* T10: the next reserved slot */
-    CHECK_EQ(offsetof(struct nv50_settings, reserved), 60);
-    CHECK_EQ(sizeof(((struct nv50_settings *)0)->reserved), 4);
+    CHECK_EQ(offsetof(struct nv50_settings, fps_mul), 60);       /* T3 2026-11-10: the last reserved slot */
+    CHECK_EQ(NV50_FPS_MUL_MAX, 3);
     CHECK_EQ(sizeof(struct nv50_therm_info_out), 64);
     CHECK_EQ(offsetof(struct nv50_therm_info_out, t_hi), 40);
     CHECK_EQ(sizeof(struct nv50_therm_set_in), 16);
@@ -54,9 +54,9 @@ static void test_defaults(void)
     CHECK_EQ(s.scale2, NV50_SCALE_CENTRE);
     CHECK_EQ(s.aniso, NV50_ANISO_APP);
     CHECK_EQ(s.fsaa, NV50_FSAA_APP);
+    CHECK_EQ(s.fps_mul, 0);
     for (i = 0; i < 3; i++) CHECK_EQ(s.gamma[i], 0);
     CHECK_EQ(s.flags, 0);
-    for (i = 0; i < 1; i++) CHECK_EQ(s.reserved[i], 0);
     CHECK_EQ(nv50_settings_clamp(&s), 0);       /* the defaults are in range */
 }
 
@@ -111,11 +111,47 @@ static void test_clamp(void)
     CHECK_EQ(s.vsync, NV50_VSYNC_APP);
     /* the reserved fields go to 0 */
     s = d;
-    s.gamma[1] = 140; s.flags = 1; s.reserved[0] = 9;
+    s.gamma[1] = 140; s.flags = 1;
     CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_RESERVED);
     CHECK_EQ(s.gamma[1], 0);
     CHECK_EQ(s.flags, 0);
-    CHECK_EQ(s.reserved[0], 0);
+    /* the multiplier (T3, 2026-11-10): 0..3 with fps_div 1; above 3 to 3;
+     * with a divider above 1 to 0 (one limit at a time), the divider stays */
+    {
+        static const u32 in[] = { 0, 1, 2, 3, 4, 9, 0xffffffffu };
+        static const u32 out[] = { 0, 1, 2, 3, 3, 3, 3 };
+        u32 i, div;
+        for (i = 0; i < sizeof in / sizeof in[0]; i++) {
+            s = d;
+            s.fps_mul = in[i];
+            CHECK_EQ(nv50_settings_clamp(&s), in[i] == out[i] ? 0 : NV50_SETTING_FPS_MUL);
+            CHECK_EQ(s.fps_mul, out[i]);
+            CHECK_EQ(s.fps_div, 1);
+        }
+        for (div = 2; div <= NV50_FPS_DIV_MAX; div++)
+            for (i = 0; i < sizeof in / sizeof in[0]; i++) {
+                s = d;
+                s.fps_div = div;
+                s.fps_mul = in[i];
+                CHECK_EQ(nv50_settings_clamp(&s), in[i] ? NV50_SETTING_FPS_MUL : 0);
+                CHECK_EQ(s.fps_mul, 0);
+                CHECK_EQ(s.fps_div, div);
+            }
+        /* a divider clamped into range still wins: 9 -> 4, the multiplier 0 */
+        s = d;
+        s.fps_div = 9;
+        s.fps_mul = 2;
+        CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV | NV50_SETTING_FPS_MUL);
+        CHECK_EQ(s.fps_div, 4);
+        CHECK_EQ(s.fps_mul, 0);
+        /* a divider 0 is 1: the multiplier stays */
+        s = d;
+        s.fps_div = 0;
+        s.fps_mul = 3;
+        CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_FPS_DIV);
+        CHECK_EQ(s.fps_div, 1);
+        CHECK_EQ(s.fps_mul, 3);
+    }
     /* anisotropy: 0 (the application's), 2, 4, 8, 16; anything else to the
      * level at or below it */
     {
@@ -201,6 +237,22 @@ static void test_store(void)
     CHECK_EQ(c, NV50_SETTING_FSAA);
     CHECK_EQ(cur.fsaa, 4);
     CHECK_EQ(cur.gen, 3);
+    /* the multiplier with the divider 2 still asked: stored 0, reported
+     * clamped, nothing changed; with the divider back to 1 it is stored */
+    in.fsaa = 4;
+    in.fps_mul = 2;
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, 0);
+    CHECK_EQ(c, NV50_SETTING_FPS_MUL);
+    CHECK_EQ(cur.fps_mul, 0);
+    CHECK_EQ(cur.gen, 3);
+    in.fps_div = 1;
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, NV50_SETTING_FPS_DIV | NV50_SETTING_FPS_MUL);
+    CHECK_EQ(c, 0);
+    CHECK_EQ(cur.fps_div, 1);
+    CHECK_EQ(cur.fps_mul, 2);
+    CHECK_EQ(cur.gen, 4);
     /* gen wraps past 0 */
     cur.gen = 0xffffffffu;
     in.fan_fixed = 41;
@@ -212,12 +264,12 @@ static void test_store(void)
  * once, and a load as the VxD does it (defaults, the values found, clamp). */
 static void test_reg_map(void)
 {
-    static const char *const names[10] = { "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
-                                           "scale2", "aniso", "fsaa" };
+    static const char *const names[11] = { "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
+                                           "scale2", "aniso", "fsaa", "fps_mul" };
     struct nv50_settings s, d;
-    u32 i, bit, all = 0, bits[10];
+    u32 i, bit, all = 0, bits[11];
     u32 *f;
-    CHECK_EQ(NV50_SETTINGS_NREG, 10);
+    CHECK_EQ(NV50_SETTINGS_NREG, 11);
     CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\nvlegacy\\nv50") == 0);
     nv50_settings_defaults(&s);
     for (i = 0; i < NV50_SETTINGS_NREG; i++) {
@@ -230,14 +282,14 @@ static void test_reg_map(void)
         bits[i] = bit;
         f = nv50_settings_reg_field(&s, i);
         CHECK(f != NULL);
-        /* the field sits inside the struct, past gen, not in gamma[] or reserved[] */
-        CHECK((u8 *)f >= (u8 *)&s.scale1 && (u8 *)f <= (u8 *)&s.fsaa);
+        /* the field sits inside the struct, past gen, not in gamma[] or flags */
+        CHECK((u8 *)f >= (u8 *)&s.scale1 && (u8 *)f <= (u8 *)&s.fps_mul);
         CHECK(!((u8 *)f >= (u8 *)&s.gamma[0] && (u8 *)f <= (u8 *)&s.flags));
         CHECK(nv50_settings_reg_name(i, NULL) == n);
     }
     CHECK_EQ(all, NV50_SETTING_SCALE1 | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
                       NV50_SETTING_FAN_FIXED | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2 |
-                      NV50_SETTING_ANISO | NV50_SETTING_FSAA);
+                      NV50_SETTING_ANISO | NV50_SETTING_FSAA | NV50_SETTING_FPS_MUL);
     CHECK(nv50_settings_reg_name(NV50_SETTINGS_NREG, &bit) == NULL);
     CHECK(nv50_settings_reg_field(&s, NV50_SETTINGS_NREG) == NULL);
     /* each name names its field: a distinct value per field comes back by name */
@@ -251,6 +303,7 @@ static void test_reg_map(void)
     CHECK(nv50_settings_reg_field(&s, 7) == &s.scale2 && bits[7] == NV50_SETTING_SCALE2);
     CHECK(nv50_settings_reg_field(&s, 8) == &s.aniso && bits[8] == NV50_SETTING_ANISO);
     CHECK(nv50_settings_reg_field(&s, 9) == &s.fsaa && bits[9] == NV50_SETTING_FSAA);
+    CHECK(nv50_settings_reg_field(&s, 10) == &s.fps_mul && bits[10] == NV50_SETTING_FPS_MUL);
     /* a load: four values found (one out of range), four absent */
     nv50_settings_defaults(&d);
     nv50_settings_defaults(&s);
@@ -333,8 +386,8 @@ static void rule(u32 vsync, u32 div, u32 novsync, u32 interval, u32 takes, u32 n
     s.vsync = vsync;
     s.fps_div = div;
     memset(&r, 0xa5, sizeof r);
-    nv50_flip_rule(&s, novsync, interval, &r);
-    if (r.takes != takes || r.nowait != nowait || r.latest != latest) {
+    nv50_flip_rule(&s, novsync, interval, 16683, &r);
+    if (r.takes != takes || r.nowait != nowait || r.latest != latest || r.mul != 0 || r.min_us != 0) {
         fails++;
         fprintf(stderr, "FAIL %s:%d: vsync %u div %u novsync %u interval %u: takes %u nowait %u latest %u, "
                         "expected %u %u %u\n", __FILE__, line, vsync, div, novsync, interval, r.takes, r.nowait,
@@ -374,6 +427,73 @@ static void test_rule(void)
     RULE(NV50_VSYNC_APP, 0, 0, 0, 1, 0, 0);
     RULE(NV50_VSYNC_APP, 9, 0, 0, 4, 0, 0);
     RULE(5, 1, 1, 0, 1, 1, 1);                  /* unknown vsync = APP */
+}
+
+/* The multiplier (T3, 2026-11-10): the rule for vsync, divider, flags and
+ * multiplier at a frame time; takes/nowait/latest as without it */
+static void mrule(u32 vsync, u32 div, u32 mul, u32 novsync, u32 interval, u32 frame, u32 takes, u32 latest, u32 rmul,
+                  u32 min_us, int line)
+{
+    struct nv50_settings s;
+    struct nv50_flip_rule r;
+    nv50_settings_defaults(&s);
+    s.vsync = vsync;
+    s.fps_div = div;
+    s.fps_mul = mul;
+    memset(&r, 0xa5, sizeof r);
+    nv50_flip_rule(&s, novsync, interval, frame, &r);
+    if (r.takes != takes || r.latest != latest || r.mul != rmul || r.min_us != min_us) {
+        fails++;
+        fprintf(stderr, "FAIL %s:%d: vsync %u div %u mul %u novsync %u interval %u frame %u: takes %u latest %u mul %u "
+                        "min_us %u, expected %u %u %u %u\n", __FILE__, line, vsync, div, mul, novsync, interval, frame,
+                r.takes, r.latest, r.mul, r.min_us, takes, latest, rmul, min_us);
+    }
+}
+#define MRULE(v, d, m, nv, i, f, t, l, rm, us) mrule(v, d, m, nv, i, f, t, l, rm, us, __LINE__)
+
+static void test_rule_mul(void)
+{
+    /* vsync off at 59.94 Hz (16683 us): 1x 16683, 2x 8341, 3x 5561 us
+     * between two accepted Flips; latest wins stays (a start not taken
+     * yet is replaced) */
+    MRULE(NV50_VSYNC_OFF, 1, 1, 0, 0, 16683, 1, 1, 1, 16683);
+    MRULE(NV50_VSYNC_OFF, 1, 2, 0, 0, 16683, 1, 1, 2, 8341);
+    MRULE(NV50_VSYNC_OFF, 1, 3, 0, 0, 16683, 1, 1, 3, 5561);
+    MRULE(NV50_VSYNC_OFF, 1, 2, 0, 0, 16667, 1, 1, 2, 8333);       /* 60.00 Hz */
+    MRULE(NV50_VSYNC_OFF, 1, 3, 0, 0, 13333, 1, 1, 3, 4444);       /* 75 Hz */
+    MRULE(NV50_VSYNC_OFF, 1, 0, 0, 0, 16683, 1, 1, 0, 0);          /* none */
+    MRULE(NV50_VSYNC_OFF, 1, 2, 1, 4, 16683, 1, 1, 2, 8341);       /* the flags do not count under off */
+    /* the application's NOVSYNC (IMMEDIATE) under APP: the same */
+    MRULE(NV50_VSYNC_APP, 1, 2, 1, 0, 16683, 1, 1, 2, 8341);
+    MRULE(NV50_VSYNC_APP, 1, 3, 1, 3, 16683, 1, 1, 3, 5561);
+    /* a wait for the display: the multiplier changes nothing (flips cannot
+     * outrun the refresh) */
+    MRULE(NV50_VSYNC_ON, 1, 1, 0, 0, 16683, 1, 0, 0, 0);
+    MRULE(NV50_VSYNC_ON, 1, 3, 1, 0, 16683, 1, 0, 0, 0);
+    MRULE(NV50_VSYNC_APP, 1, 2, 0, 0, 16683, 1, 0, 0, 0);          /* the application waits */
+    MRULE(NV50_VSYNC_APP, 1, 3, 0, 2, 16683, 2, 0, 0, 0);          /* INTERVAL2 */
+    /* a divider (a clamp would have made the multiplier 0): the divider */
+    MRULE(NV50_VSYNC_OFF, 2, 2, 0, 0, 16683, 2, 0, 0, 0);
+    MRULE(NV50_VSYNC_OFF, 9, 1, 0, 0, 16683, 4, 0, 0, 0);
+    /* unknown frame time: no limit (hal32/flip.c logs it once) */
+    MRULE(NV50_VSYNC_OFF, 1, 2, 0, 0, 0, 1, 1, 2, 0);
+    /* out of range: as the clamp makes it, 3 */
+    MRULE(NV50_VSYNC_OFF, 1, 7, 0, 0, 16683, 1, 1, 3, 5561);
+}
+
+static void test_limit_name(void)
+{
+    CHECK(strcmp(nv50_fps_limit_name(1, 0), "none") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(0, 0), "none") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(1, 1), "1x") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(1, 2), "2x") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(1, 3), "3x") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(1, 8), "3x") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(2, 0), "1/2") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(3, 0), "1/3") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(4, 0), "1/4") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(9, 0), "1/4") == 0);
+    CHECK(strcmp(nv50_fps_limit_name(2, 3), "1/2") == 0);           /* the divider wins */
 }
 
 static void test_takes_line(void)
@@ -494,6 +614,8 @@ int main(void)
     test_reg_map();
     test_reg_parse();
     test_rule();
+    test_rule_mul();
+    test_limit_name();
     test_takes_line();
     test_takes_time();
     test_lead();

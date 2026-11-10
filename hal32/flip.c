@@ -423,7 +423,7 @@ void flip_new_chain(void)
     ZeroMemory(flip_lead_hist, sizeof flip_lead_hist);
     flip_lead_pos = 0;
     if (!qpf.QuadPart) QueryPerformanceFrequency(&qpf);
-    nv50_flip_rule(s, 0, 0, &flip_rule_now);
+    nv50_flip_rule(s, 0, 0, flip_frame_us, &flip_rule_now);
     hal_log("flip chain: vsync %s, frame limit 1/%lu (settings gen %lu)", vsync_name(s->vsync), (DWORD)s->fps_div,
             (DWORD)s->gen);
 }
@@ -479,7 +479,8 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
     SURFREC *targ = surf_of(d->lpSurfTarg->lpGbl), *curr = surf_of(d->lpSurfCurr->lpGbl);
     struct nv50_flip_rule r;
     DWORD takes;
-    nv50_flip_rule(hal_settings(FALSE), (d->dwFlags & DDFLIP_NOVSYNC) != 0, (d->dwFlags & FLIP_INTERVAL_MASK) >> 24, &r);
+    nv50_flip_rule(hal_settings(FALSE), (d->dwFlags & DDFLIP_NOVSYNC) != 0, (d->dwFlags & FLIP_INTERVAL_MASK) >> 24,
+                   flip_frame_us, &r);
     if (++n_calls <= 2)
         hal_log("Flip call %lu of this chain: flags %08lx, to %lx, from %lx, a flip pending: %lu; rule: %lu take(s)%s%s",
                 n_calls, d->dwFlags, targ ? targ->win_off : 0xFFFFFFFF, curr ? curr->win_off : 0xFFFFFFFF,
