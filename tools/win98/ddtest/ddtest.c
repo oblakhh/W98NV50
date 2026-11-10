@@ -1805,14 +1805,15 @@ static BOOL settings_io(DWORD code, struct nv50_settings *in, struct nv50_settin
            (!out || got == sizeof *out);
 }
 
-/* vsync and the frame limit for what follows; the other settings stay */
-static BOOL set_policy(DWORD vsync, DWORD div)
+/* vsync and the frame limit (fps_max, 0 none) for what follows; the other
+ * settings stay */
+static BOOL set_policy(DWORD vsync, DWORD fps)
 {
     struct nv50_settings s, got;
     if (!settings_io(NV50_IOCTL_SETTINGS_GET, NULL, &s)) return FALSE;
     s.vsync = vsync;
-    s.fps_div = div;
-    return settings_io(NV50_IOCTL_SETTINGS_SET, &s, &got) && got.vsync == vsync && got.fps_div == div;
+    s.fps_max = fps;
+    return settings_io(NV50_IOCTL_SETTINGS_SET, &s, &got) && got.vsync == vsync && got.fps_max == fps;
 }
 
 static void settings_save(void)
@@ -1820,8 +1821,8 @@ static void settings_save(void)
     if (have_saved) return;
     have_saved = settings_io(NV50_IOCTL_SETTINGS_GET, NULL, &saved_settings);
     if (have_saved)
-        say("settings: found vsync %lu, frame limit 1/%lu (gen %lu); the run sets its own and puts these back",
-            saved_settings.vsync, saved_settings.fps_div, saved_settings.gen);
+        say("settings: found vsync %lu, frame limit %lu fps (0 none; gen %lu); the run sets its own and puts these back",
+            saved_settings.vsync, saved_settings.fps_max, saved_settings.gen);
 }
 
 static void settings_restore(void)
@@ -1830,7 +1831,7 @@ static void settings_restore(void)
     if (!have_saved) return;
     have_saved = FALSE;
     if (settings_io(NV50_IOCTL_SETTINGS_SET, &saved_settings, &got))
-        say("settings: put back: vsync %lu, frame limit 1/%lu", got.vsync, got.fps_div);
+        say("settings: put back: vsync %lu, frame limit %lu fps (0 none)", got.vsync, got.fps_max);
     else
         check(FALSE, "settings: putting the ones found back (SETTINGS_SET)", GetLastError());
 }
@@ -1860,33 +1861,40 @@ static DWORD measure_frame_us(void)
     return wraps == 30 ? (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / f.QuadPart / 30) : 0;
 }
 
+/* The frame limit is fps_max since 2026-11-10: `div` asks for the limit
+ * refresh / div, rounded to the 5 fps steps (30 / 20 / 15 at 60 Hz: the
+ * cases assume a 60 Hz mode), `fps` for an absolute one. */
 struct vcase {
-    DWORD vsync, div, flags;
-    DWORD n;                            /* refreshes a flip, 0 = not held */
+    DWORD vsync, div, fps, flags;
+    DWORD n;                            /* refreshes a flip, 0 = not held for the display */
     const char *what;
 };
 
 static const struct vcase vcases[] = {
-    { NV50_VSYNC_APP, 1, DDFLIP_WAIT, 1, "application, DDFLIP_WAIT: one flip a refresh" },
-    { NV50_VSYNC_APP, 1, 0, 1, "application, no DDFLIP_WAIT (Donuts' loop): one a refresh" },
-    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_NOVSYNC, 0, "application, DDFLIP_NOVSYNC: not held" },
-    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_INTERVAL2, 2, "application, DDFLIP_INTERVAL2" },
-    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_INTERVAL3, 3, "application, DDFLIP_INTERVAL3" },
-    { NV50_VSYNC_APP, 1, DDFLIP_WAIT | DDFLIP_INTERVAL4, 4, "application, DDFLIP_INTERVAL4" },
-    { NV50_VSYNC_ON, 1, DDFLIP_WAIT | DDFLIP_NOVSYNC, 1, "vsync on: DDFLIP_NOVSYNC ignored" },
-    { NV50_VSYNC_ON, 1, DDFLIP_WAIT | DDFLIP_INTERVAL2, 1, "vsync on: DDFLIP_INTERVAL2 ignored" },
-    { NV50_VSYNC_OFF, 1, DDFLIP_WAIT, 0, "vsync off, DDFLIP_WAIT: not held" },
-    { NV50_VSYNC_OFF, 1, 0, 0, "vsync off, no DDFLIP_WAIT: never WASSTILLDRAWING" },
-    { NV50_VSYNC_OFF, 1, DDFLIP_WAIT | DDFLIP_INTERVAL3, 0, "vsync off: DDFLIP_INTERVAL3 ignored" },
-    { NV50_VSYNC_APP, 2, DDFLIP_WAIT, 2, "frame limit 1/2" },
-    { NV50_VSYNC_APP, 3, DDFLIP_WAIT, 3, "frame limit 1/3" },
-    { NV50_VSYNC_APP, 4, DDFLIP_WAIT, 4, "frame limit 1/4" },
-    { NV50_VSYNC_APP, 4, 0, 4, "frame limit 1/4, no DDFLIP_WAIT" },
-    { NV50_VSYNC_APP, 2, DDFLIP_WAIT | DDFLIP_INTERVAL3, 3, "frame limit 1/2 under DDFLIP_INTERVAL3: the larger, 3" },
-    { NV50_VSYNC_APP, 3, DDFLIP_WAIT | DDFLIP_INTERVAL2, 3, "frame limit 1/3 over DDFLIP_INTERVAL2: the larger, 3" },
-    { NV50_VSYNC_APP, 2, DDFLIP_WAIT | DDFLIP_NOVSYNC, 2, "frame limit 1/2 with DDFLIP_NOVSYNC: still 1/2" },
-    { NV50_VSYNC_OFF, 2, DDFLIP_WAIT, 2, "vsync off, frame limit 1/2" },
-    { NV50_VSYNC_ON, 3, DDFLIP_WAIT, 3, "vsync on, frame limit 1/3" },
+    { NV50_VSYNC_APP, 1, 0, DDFLIP_WAIT, 1, "application, DDFLIP_WAIT: one flip a refresh" },
+    { NV50_VSYNC_APP, 1, 0, 0, 1, "application, no DDFLIP_WAIT (Donuts' loop): one a refresh" },
+    { NV50_VSYNC_APP, 1, 0, DDFLIP_WAIT | DDFLIP_NOVSYNC, 0, "application, DDFLIP_NOVSYNC: not held" },
+    { NV50_VSYNC_APP, 1, 0, DDFLIP_WAIT | DDFLIP_INTERVAL2, 2, "application, DDFLIP_INTERVAL2" },
+    { NV50_VSYNC_APP, 1, 0, DDFLIP_WAIT | DDFLIP_INTERVAL3, 3, "application, DDFLIP_INTERVAL3" },
+    { NV50_VSYNC_APP, 1, 0, DDFLIP_WAIT | DDFLIP_INTERVAL4, 4, "application, DDFLIP_INTERVAL4" },
+    { NV50_VSYNC_ON, 1, 0, DDFLIP_WAIT | DDFLIP_NOVSYNC, 1, "vsync on: DDFLIP_NOVSYNC ignored" },
+    { NV50_VSYNC_ON, 1, 0, DDFLIP_WAIT | DDFLIP_INTERVAL2, 1, "vsync on: DDFLIP_INTERVAL2 ignored" },
+    { NV50_VSYNC_OFF, 1, 0, DDFLIP_WAIT, 0, "vsync off, DDFLIP_WAIT: not held" },
+    { NV50_VSYNC_OFF, 1, 0, 0, 0, "vsync off, no DDFLIP_WAIT: never WASSTILLDRAWING" },
+    { NV50_VSYNC_OFF, 1, 0, DDFLIP_WAIT | DDFLIP_INTERVAL3, 0, "vsync off: DDFLIP_INTERVAL3 ignored" },
+    { NV50_VSYNC_APP, 2, 0, DDFLIP_WAIT, 2, "frame limit 1/2" },
+    { NV50_VSYNC_APP, 3, 0, DDFLIP_WAIT, 3, "frame limit 1/3" },
+    { NV50_VSYNC_APP, 4, 0, DDFLIP_WAIT, 4, "frame limit 1/4" },
+    { NV50_VSYNC_APP, 4, 0, 0, 4, "frame limit 1/4, no DDFLIP_WAIT" },
+    { NV50_VSYNC_APP, 2, 0, DDFLIP_WAIT | DDFLIP_INTERVAL3, 3, "frame limit 1/2 under DDFLIP_INTERVAL3: the larger, 3" },
+    { NV50_VSYNC_APP, 3, 0, DDFLIP_WAIT | DDFLIP_INTERVAL2, 3, "frame limit 1/3 over DDFLIP_INTERVAL2: the larger, 3" },
+    { NV50_VSYNC_APP, 2, 0, DDFLIP_WAIT | DDFLIP_NOVSYNC, 2, "frame limit 1/2 with DDFLIP_NOVSYNC: still 1/2" },
+    { NV50_VSYNC_OFF, 2, 0, DDFLIP_WAIT, 2, "vsync off, frame limit 1/2" },
+    { NV50_VSYNC_ON, 3, 0, DDFLIP_WAIT, 3, "vsync on, frame limit 1/3" },
+    { NV50_VSYNC_OFF, 1, 120, DDFLIP_WAIT, 0, "vsync off, frame limit 120 fps (by time)" },
+    { NV50_VSYNC_APP, 1, 90, DDFLIP_WAIT | DDFLIP_NOVSYNC, 0, "application, DDFLIP_NOVSYNC, frame limit 90 fps" },
+    { NV50_VSYNC_ON, 1, 120, DDFLIP_WAIT, 1, "vsync on, frame limit 120 fps: the refresh" },
+    { NV50_VSYNC_APP, 1, 45, DDFLIP_WAIT, 0, "application, frame limit 45 fps (by time over the refreshes)" },
 };
 
 static void vsync_case(LPDIRECTDRAW dd, HWND wnd, const struct vcase *c, DWORD frame_us)
@@ -1898,11 +1906,12 @@ static void vsync_case(LPDIRECTDRAW dd, HWND wnd, const struct vcase *c, DWORD f
     DDBLTFX fx;
     LARGE_INTEGER f, a, b;
     HRESULT hr = DD_OK, first_hr = DD_OK;
-    DWORD flips = 0, still = 0, us, rate10, want10, line, t0, i, off0, off1;
+    DWORD flips = 0, still = 0, us, rate10, want10, line, t0, i, off0, off1, fps = c->fps;
     char what[240];
     BOOL ok;
 
-    if (!set_policy(c->vsync, c->div)) {
+    if (c->div > 1) fps = (1000000 / (frame_us * c->div) + 2) / 5 * 5;     /* 30 / 20 / 15 at 60 Hz */
+    if (!set_policy(c->vsync, fps)) {
         check(FALSE, "vsync: SETTINGS_SET", GetLastError());
         return;
     }
@@ -1950,6 +1959,12 @@ static void vsync_case(LPDIRECTDRAW dd, HWND wnd, const struct vcase *c, DWORD f
         ok = flips + 2 + want / 25 >= want && flips <= want + 2 + want / 25;
         wsprintfA(what, "vsync %s: %lu.%lu flips a second, want %lu.%lu (refresh / %lu); %lu WASSTILLDRAWING", c->what,
                   rate10 / 10, rate10 % 10, want10 / 10, want10 % 10, c->n, still);
+    } else if (fps) {
+        DWORD want = (DWORD)((__int64)us * fps / 1000000);                  /* held by time */
+        want10 = fps * 10;
+        ok = flips + 2 + want / 25 >= want && flips <= want + 2 + want / 25;
+        wsprintfA(what, "vsync %s: %lu.%lu flips a second, want %lu.0 (the frame limit by time); %lu WASSTILLDRAWING",
+                  c->what, rate10 / 10, rate10 % 10, fps, still);
     } else {
         want10 = 15 * 10000000 / (frame_us * 10);
         ok = rate10 >= want10 && ((c->flags & DDFLIP_WAIT) || still == 0);
@@ -1957,7 +1972,7 @@ static void vsync_case(LPDIRECTDRAW dd, HWND wnd, const struct vcase *c, DWORD f
                   c->what, rate10 / 10, rate10 % 10, want10 / 10, want10 % 10, still);
     }
     check(ok && SUCCEEDED(first_hr), what, first_hr);
-    if (!c->n) {
+    if (!c->n && !fps) {
         /* Known hole of latest wins, recorded, not a check: without a HAL
          * call after the last flip, its start may still wait in the HAL
          * (hal32/README.md). SCANOUT_STATUS goes to the VxD directly. */
@@ -2198,7 +2213,7 @@ void __stdcall start(void)
     if (!desktop_only) {
         /* the flip checks assume the default vsync and frame limit (T3) */
         settings_save();
-        if (have_saved && !set_policy(NV50_VSYNC_APP, 1)) check(FALSE, "settings: vsync application, frame limit 1/1", 0);
+        if (have_saved && !set_policy(NV50_VSYNC_APP, 0)) check(FALSE, "settings: vsync application, no frame limit", 0);
         test_modes(dd, wnd);
         test_vsync(dd, wnd);
     }

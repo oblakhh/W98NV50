@@ -598,7 +598,7 @@ struct nv50_cursor_move_in {
  * every SETTINGS_SET that changed a value (core/settings.h
  * NV50_SETTINGS_KEY); it is the only writer.
  *
- * Who reads what: nv50hal.dll vsync, fps_div and fps_mul (at every flip chain and
+ * Who reads what: nv50hal.dll vsync and fps_max (at every flip chain and
  * Direct3D context it creates, and at most every 250 ms while flipping;
  * a changed gen is a changed policy), nv50.drv primary, secondary, scale1
  * and scale2 (at every native mode set, and at once on its
@@ -610,7 +610,7 @@ struct nv50_cursor_move_in {
  * stored
  * as 0; a later API gives them a meaning in which 0 is the default (the
  * application's choice), so the layout need not change for them (the
- * last reserved slot went to fps_mul, 2026-11-10: gamma[] and flags are
+ * last reserved slot went to fps_max, 2026-11-10: gamma[] and flags are
  * what is left). */
 struct nv50_settings {
     u32 gen;                /* the VxD's generation of the copy: +1 at every SETTINGS_SET that
@@ -618,9 +618,10 @@ struct nv50_settings {
     u32 scale1;             /* API 9 (was scale): NV50_SCALE_* of port 1 (a digital screen's
                              * picture on its timing); default NV50_SCALE_CENTRE */
     u32 vsync;              /* NV50_VSYNC_*: full-screen DirectDraw/Direct3D flips; default APP */
-    u32 fps_div;            /* 1..NV50_FPS_DIV_MAX: at most refresh / fps_div flips a second
-                             * (1 = no limit, the default; fps_mul may set one above the
-                             * refresh) */
+    u32 fps_div;            /* retired 2026-11-10 (was 1..4: at most refresh / fps_div flips a
+                             * second): kept for the layout, always stored 1 (the clamp makes
+                             * any other value 1), nv50hal.dll ignores it; fps_max is the one
+                             * frame limit */
     u32 fan_mode;           /* NV50_FAN_* (T4); default AUTO */
     u32 fan_fixed;          /* percent for NV50_FAN_FIXED, 0..100; the fan never runs below the
                              * VBIOS's minimum duty nor below its curve: the VxD raises a floor
@@ -638,13 +639,15 @@ struct nv50_settings {
                              * the flip chains Direct3D draws into, 2, 4 or 8 (samples a pixel, the
                              * back buffers and Z rendered multisampled and resolved on Flip); 0 =
                              * the application's choice (DX8 multisample types as asked), the default */
-    u32 fps_mul;            /* T3 (was reserved[0], same layout): with fps_div 1, at most refresh x
-                             * fps_mul flips a second, 1..NV50_FPS_MUL_MAX, by time (a minimum
-                             * interval between two accepted Flips), only where flips do not wait
-                             * for the display (vsync off, or the application's NOVSYNC /
-                             * IMMEDIATE): a cap on how many frames a game renders, not a wait
-                             * for the display. 0 = none, the default. Stored 0 with an fps_div
-                             * above 1 (the clamp: one limit at a time) */
+    u32 fps_max;            /* T3 (2026-11-10, was reserved[0], same layout): the frame limit, at
+                             * most fps_max full-screen flips a second, NV50_FPS_MAX_LO..HI in
+                             * steps of NV50_FPS_MAX_STEP (the clamp: below LO to LO, above HI to
+                             * HI, else down to the step); 0 = none, the default. Kept by time
+                             * (a least interval between two Flips let through), or, where flips
+                             * wait for the display and the refresh is a whole multiple of it, by
+                             * counting refreshes (30 at 60 Hz: every 2nd); core/settings.h
+                             * nv50_flip_rule. Above the refresh it caps how many frames a game
+                             * renders with vsync off; with a wait it changes nothing there */
 };
 
 #define NV50_FSAA_APP       0u  /* settings.fsaa: nothing forced */
@@ -661,11 +664,13 @@ struct nv50_settings {
                                  * PresentationInterval */
 #define NV50_VSYNC_ON       1u  /* every flip is held until the display has taken the one before;
                                  * the application's flags are ignored */
-#define NV50_VSYNC_OFF      2u  /* no flip waits for the display (only fps_div or fps_mul still hold them): a
+#define NV50_VSYNC_OFF      2u  /* no flip waits for the display (only fps_max still holds them): a
                                  * start not taken yet is replaced (latest wins, one start per
                                  * frame reaches the display) */
-#define NV50_FPS_DIV_MAX    4u  /* fps_div: 1/1 .. 1/4 of the refresh rate */
-#define NV50_FPS_MUL_MAX    3u  /* fps_mul: 1x .. 3x the refresh rate */
+#define NV50_FPS_DIV_MAX    4u  /* the largest DDFLIP_INTERVALn (fps_div's range until it retired) */
+#define NV50_FPS_MAX_LO     15u /* fps_max: 15, 20, 25 .. 200 flips a second, or 0 = no limit */
+#define NV50_FPS_MAX_HI     200u
+#define NV50_FPS_MAX_STEP   5u
 
 #define NV50_FAN_AUTO       0u  /* the VBIOS's linear curve (what core/therm.c runs) */
 #define NV50_FAN_FIXED      1u  /* fan_fixed percent as a floor under the curve */

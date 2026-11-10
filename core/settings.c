@@ -22,7 +22,7 @@ void nv50_settings_defaults(struct nv50_settings *s)
     s->scale2 = NV50_SCALE_CENTRE;
     s->aniso = NV50_ANISO_APP;
     s->fsaa = NV50_FSAA_APP;
-    s->fps_mul = 0;
+    s->fps_max = 0;
 }
 
 /* 0, or the power of two at or below a inside 2..max */
@@ -37,16 +37,23 @@ static u32 pow2_level(u32 a, u32 max)
 static u32 aniso_level(u32 a) { return pow2_level(a, NV50_ANISO_MAX); }
 static u32 fsaa_level(u32 a) { return pow2_level(a, NV50_FSAA_MAX); }
 
+/* 0, or a inside LO..HI, down to the step */
+static u32 fps_level(u32 a)
+{
+    if (!a) return 0;
+    if (a < NV50_FPS_MAX_LO) return NV50_FPS_MAX_LO;
+    if (a > NV50_FPS_MAX_HI) return NV50_FPS_MAX_HI;
+    return a / NV50_FPS_MAX_STEP * NV50_FPS_MAX_STEP;
+}
+
 u32 nv50_settings_clamp(struct nv50_settings *s)
 {
     u32 m = 0, i;
     if (s->scale1 > NV50_SCALE_ASPECT || s->scale1 == NV50_SCALE_NONE) { s->scale1 = NV50_SCALE_CENTRE; m |= NV50_SETTING_SCALE1; }
     if (s->scale2 > NV50_SCALE_ASPECT || s->scale2 == NV50_SCALE_NONE) { s->scale2 = NV50_SCALE_CENTRE; m |= NV50_SETTING_SCALE2; }
     if (s->vsync > NV50_VSYNC_OFF) { s->vsync = NV50_VSYNC_APP; m |= NV50_SETTING_VSYNC; }
-    if (s->fps_div == 0) { s->fps_div = 1; m |= NV50_SETTING_FPS_DIV; }
-    if (s->fps_div > NV50_FPS_DIV_MAX) { s->fps_div = NV50_FPS_DIV_MAX; m |= NV50_SETTING_FPS_DIV; }
-    if (s->fps_mul > NV50_FPS_MUL_MAX) { s->fps_mul = NV50_FPS_MUL_MAX; m |= NV50_SETTING_FPS_MUL; }
-    if (s->fps_mul && s->fps_div > 1) { s->fps_mul = 0; m |= NV50_SETTING_FPS_MUL; }    /* one limit at a time */
+    if (s->fps_div != 1) { s->fps_div = 1; m |= NV50_SETTING_FPS_DIV; }     /* retired: fps_max is the limit */
+    if (fps_level(s->fps_max) != s->fps_max) { s->fps_max = fps_level(s->fps_max); m |= NV50_SETTING_FPS_MAX; }
     if (s->fan_mode > NV50_FAN_VBIOS) { s->fan_mode = NV50_FAN_AUTO; m |= NV50_SETTING_FAN_MODE; }
     if (s->fan_fixed > 100) { s->fan_fixed = 100; m |= NV50_SETTING_FAN_FIXED; }
     if (s->primary != 1 && s->primary != 2) { s->primary = 1; m |= NV50_SETTING_PRIMARY; }
@@ -78,7 +85,7 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
     if (cur->scale2 != old.scale2) m |= NV50_SETTING_SCALE2;
     if (cur->aniso != old.aniso) m |= NV50_SETTING_ANISO;
     if (cur->fsaa != old.fsaa) m |= NV50_SETTING_FSAA;
-    if (cur->fps_mul != old.fps_mul) m |= NV50_SETTING_FPS_MUL;
+    if (cur->fps_max != old.fps_max) m |= NV50_SETTING_FPS_MAX;
     /* the reserved fields are 0 on both sides after a clamp */
     cur->gen = old.gen;
     if (m) {
@@ -90,12 +97,12 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 
 /* in the order the VxD logs them */
 static const char *const reg_names[NV50_SETTINGS_NREG] = {
-    "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2", "aniso", "fsaa", "fps_mul"
+    "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary", "scale2", "aniso", "fsaa", "fps_max"
 };
 static const u32 reg_bits[NV50_SETTINGS_NREG] = {
     NV50_SETTING_SCALE1, NV50_SETTING_VSYNC, NV50_SETTING_FPS_DIV, NV50_SETTING_FAN_MODE, NV50_SETTING_FAN_FIXED,
     NV50_SETTING_PRIMARY, NV50_SETTING_SECONDARY, NV50_SETTING_SCALE2, NV50_SETTING_ANISO, NV50_SETTING_FSAA,
-    NV50_SETTING_FPS_MUL
+    NV50_SETTING_FPS_MAX
 };
 
 const char *nv50_settings_reg_name(u32 i, u32 *bit)
@@ -118,7 +125,7 @@ u32 *nv50_settings_reg_field(struct nv50_settings *s, u32 i)
     case 7: return &s->scale2;
     case 8: return &s->aniso;
     case 9: return &s->fsaa;
-    case 10: return &s->fps_mul;
+    case 10: return &s->fps_max;
     default: return NULL;
     }
 }
@@ -146,7 +153,7 @@ int nv50_settings_reg_parse(u32 type, const u8 *data, u32 len, u32 *v)
 void nv50_flip_rule(const struct nv50_settings *s, u32 app_novsync, u32 app_interval, u32 frame_us,
                     struct nv50_flip_rule *r)
 {
-    u32 n = 1, div = s->fps_div, mul = s->fps_mul;
+    u32 n = 1, lim = fps_level(s->fps_max);
     switch (s->vsync) {
     case NV50_VSYNC_ON:
         r->nowait = 0;
@@ -159,23 +166,24 @@ void nv50_flip_rule(const struct nv50_settings *s, u32 app_novsync, u32 app_inte
         if (!app_novsync && app_interval > 1) n = app_interval < NV50_FPS_DIV_MAX ? app_interval : NV50_FPS_DIV_MAX;
         break;
     }
-    if (div == 0) div = 1;
-    if (div > NV50_FPS_DIV_MAX) div = NV50_FPS_DIV_MAX;
-    r->takes = n > div ? n : div;
+    r->takes = n;
+    r->min_us = 0;
+    if (lim) {
+        u32 iv = 1000000u / lim, k = 0, d;
+        if (!r->nowait && frame_us) {
+            /* flips wait for the display: a whole number of refreshes,
+             * within 1 %, is counted on the display (no jitter) */
+            k = (iv + frame_us / 2) / frame_us;
+            d = k * frame_us > iv ? k * frame_us - iv : iv - k * frame_us;
+            if (k < 2 || k > NV50_FLIP_TAKES_MAX || d * 100u > iv) k = 0;
+        }
+        if (k) {
+            if (k > r->takes) r->takes = k;
+        } else {
+            r->min_us = iv;
+        }
+    }
     r->latest = r->nowait && r->takes == 1 ? 1u : 0u;
-    /* the multiplier: only where nothing waits for the display (a divider
-     * or a wait already holds the rate at or below the refresh) */
-    if (mul > NV50_FPS_MUL_MAX) mul = NV50_FPS_MUL_MAX;
-    r->mul = r->latest ? mul : 0;
-    r->min_us = r->mul ? frame_us / r->mul : 0;
-}
-
-const char *nv50_fps_limit_name(u32 fps_div, u32 fps_mul)
-{
-    static const char *const divs[NV50_FPS_DIV_MAX + 1] = { "none", "none", "1/2", "1/3", "1/4" };
-    static const char *const muls[NV50_FPS_MUL_MAX + 1] = { "none", "1x", "2x", "3x" };
-    if (fps_div > 1) return divs[fps_div < NV50_FPS_DIV_MAX ? fps_div : NV50_FPS_DIV_MAX];
-    return muls[fps_mul < NV50_FPS_MUL_MAX ? fps_mul : NV50_FPS_MUL_MAX];
 }
 
 u32 nv50_flip_takes_line(u32 wline, u32 take, u32 wraps, u32 line)

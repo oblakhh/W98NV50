@@ -7,14 +7,14 @@
  *   NVSET                      the settings (the same as NVSET SHOW)
  *   NVSET vsync app|on|off     full-screen flips: the application's flags,
  *                              always wait for the display, never wait
- *   NVSET fps 1/2|1/3|1/4      at most refresh / N flips a second (also
- *                              2|3|4); waits for the display's refreshes
- *   NVSET fps 1x|2x|3x         at most refresh x N flips a second, by time,
- *                              where flips do not wait for the display
- *                              (vsync off, or the application's NOVSYNC):
- *                              a cap on rendering, e.g. 120 fps at 60 Hz
- *                              for 2x; nothing with vsync on (2026-11-10)
- *   NVSET fps off|none|1       no frame limit
+ *   NVSET fps N                the frame limit: at most N full-screen flips
+ *                              a second, 15..200 in steps of 5 (the VxD
+ *                              rounds down to the step); with vsync off a
+ *                              cap on the frames a game renders (120 at
+ *                              60 Hz), with vsync a whole number of
+ *                              refreshes is paced on the display (30 at
+ *                              60 Hz: every 2nd; 2026-11-10)
+ *   NVSET fps none|off|0       no frame limit
  *   NVSET scale1 centre|full|aspect   port 1's scaling (a digital screen)
  *   NVSET scale2 centre|full|aspect   port 2's
  *   NVSET primary 1|2          the primary screen's port when two are connected
@@ -35,10 +35,10 @@
  *                              application's choice
  *   NVSET reset                every setting back to its default
  *
- * Several pairs go in one call (NVSET vsync off fps 2): one SETTINGS_SET.
+ * Several pairs go in one call (NVSET vsync off fps 120): one SETTINGS_SET.
  * The VxD clamps (core/settings.c), keeps what it stored in the registry
  * (HKLM\Software\nvlegacy\nv50, T2) and answers it, which is what is
- * printed (the frame limit as "fps none|3x|2x|1x|1/2|1/3|1/4"). vsync and
+ * printed (the frame limit as "fps none|N"). vsync and
  * fps apply at the next flip chain or within 250 ms
  * while flipping (nv50hal.dll); the display policy (primary, secondary,
  * scaling; docs/display-policy.md) at once: when one of them changed,
@@ -185,7 +185,9 @@ static void show_fan(HANDLE h)
 
 static void show(const char *what, const struct nv50_settings *s)
 {
-    char an[16], fs[16];
+    char an[16], fs[16], fp[16];
+    if (s->fps_max) wsprintfA(fp, "%lu", (DWORD)s->fps_max);
+    else lstrcpyA(fp, "none");
     if (s->aniso) wsprintfA(an, "%lux", (DWORD)s->aniso);
     else lstrcpyA(an, "app");
     if (s->fsaa) wsprintfA(fs, "%lux", (DWORD)s->fsaa);
@@ -193,12 +195,12 @@ static void show(const char *what, const struct nv50_settings *s)
     say("%s gen %lu: primary port %lu, secondary %s, scaling port 1 %s port 2 %s, vsync %s, fps %s, fan %s (fixed %lu %%), "
         "aniso %s, fsaa %s", what, (DWORD)s->gen, (DWORD)s->primary, name_of(onoff_names, 2, s->secondary),
         name_of(scale_names, 4, s->scale1), name_of(scale_names, 4, s->scale2), name_of(vsync_names, 3, s->vsync),
-        nv50_fps_limit_name(s->fps_div, s->fps_mul), name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, an, fs);
+        fp, name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, an, fs);
 }
 
 static void usage(void)
 {
-    say("usage: NVSET [show | reset | vsync app|on|off | fps none|3x|2x|1x|1/2|1/3|1/4 |");
+    say("usage: NVSET [show | reset | vsync app|on|off | fps none|15..200 |");
     say("              scale1 centre|full|aspect | scale2 ... |");
     say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16 |");
     say("              fsaa app|2|4|8] ...");
@@ -261,18 +263,9 @@ void __stdcall start(void)
         if (lstrcmpiA(k, "vsync") == 0 && (v = choice(val, vsync_names, 3)) >= 0) {
             want.vsync = (u32)v;
         } else if (lstrcmpiA(k, "fps") == 0 && (lstrcmpiA(val, "off") == 0 || lstrcmpiA(val, "none") == 0)) {
-            want.fps_div = 1;
-            want.fps_mul = 0;
-        } else if (lstrcmpiA(k, "fps") == 0 && val[0] >= '1' && val[0] <= '0' + (int)NV50_FPS_MUL_MAX &&
-                   (val[1] == 'x' || val[1] == 'X') && !val[2]) {
-            want.fps_div = 1;               /* one limit at a time */
-            want.fps_mul = (u32)(val[0] - '0');
-        } else if (lstrcmpiA(k, "fps") == 0 && val[0] == '1' && val[1] == '/' && (v = number(val + 2)) >= 1) {
-            want.fps_div = (u32)v;
-            want.fps_mul = 0;
-        } else if (lstrcmpiA(k, "fps") == 0 && (v = number(val)) >= 1) {
-            want.fps_div = (u32)v;          /* the VxD clamps to 1..4 */
-            want.fps_mul = 0;
+            want.fps_max = 0;
+        } else if (lstrcmpiA(k, "fps") == 0 && (v = number(val)) >= 0) {
+            want.fps_max = (u32)v;          /* the VxD clamps to 15..200 in steps of 5, 0 none */
         } else if ((lstrcmpiA(k, "scale1") == 0 || lstrcmpiA(k, "scale") == 0) && (v = scale_choice(val)) >= 0) {
             want.scale1 = (u32)(v ? v : (int)NV50_SCALE_CENTRE);
         } else if (lstrcmpiA(k, "scale2") == 0 && (v = scale_choice(val)) >= 0) {
@@ -319,10 +312,10 @@ void __stdcall start(void)
         ExitProcess(1);
     }
     show("now", &got);
-    if (got.fps_div != want.fps_div || got.fps_mul != want.fps_mul || got.fan_fixed != want.fan_fixed ||
+    if (got.fps_max != want.fps_max || got.fan_fixed != want.fan_fixed ||
         got.scale1 != want.scale1 || got.vsync != want.vsync || got.fan_mode != want.fan_mode || got.primary != want.primary)
-        say("the VxD clamped what was asked (fps 1/%lu x%lu, fan fixed %lu %%) to the range it takes", (DWORD)want.fps_div,
-            (DWORD)want.fps_mul, (DWORD)want.fan_fixed);
+        say("the VxD clamped what was asked (fps %lu, fan fixed %lu %%) to the range it takes", (DWORD)want.fps_max,
+            (DWORD)want.fan_fixed);
     if (got.gen == cur.gen) say("nothing changed");
     if (got.fan_mode != cur.fan_mode || got.fan_fixed != cur.fan_fixed || want.fan_fixed != got.fan_fixed) {
         if (want.fan_fixed != got.fan_fixed)

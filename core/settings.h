@@ -9,8 +9,7 @@
  * nv50_settings_reg_* (vxd/registry.c), nv50hal.dll decides each Flip with
  * nv50_flip_rule and counts the display's take points with
  * nv50_flip_takes_line / nv50_flip_takes_time, tools/win98/nvset resets
- * with nv50_settings_defaults; the VxD, nv50hal.dll, nvset and the tab
- * (tab32) name the frame limit with nv50_fps_limit_name. Portable (CLAUDE.md rule 2), no OS calls,
+ * with nv50_settings_defaults. Portable (CLAUDE.md rule 2), no OS calls,
  * no C library; core/tests/test_settings.c tests every rule.
  */
 #ifndef NV50CORE_SETTINGS_H
@@ -23,7 +22,7 @@
 /* nv50_settings_clamp / nv50_settings_store: which fields a call changed */
 #define NV50_SETTING_SCALE1     (1u << 0)
 #define NV50_SETTING_VSYNC      (1u << 1)
-#define NV50_SETTING_FPS_DIV    (1u << 2)
+#define NV50_SETTING_FPS_DIV    (1u << 2)   /* retired 2026-11-10: any value but 1 is clamped */
 #define NV50_SETTING_FAN_MODE   (1u << 3)
 #define NV50_SETTING_FAN_FIXED  (1u << 4)
 #define NV50_SETTING_PRIMARY    (1u << 5)   /* API 9: was OUTPUT */
@@ -32,21 +31,21 @@
 #define NV50_SETTING_SCALE2     (1u << 8)   /* API 9 */
 #define NV50_SETTING_ANISO      (1u << 9)   /* T9 */
 #define NV50_SETTING_FSAA       (1u << 10)  /* T10 */
-#define NV50_SETTING_FPS_MUL    (1u << 11)  /* T3, 2026-11-10 */
+#define NV50_SETTING_FPS_MAX    (1u << 11)  /* T3, 2026-11-10 */
 #define NV50_SETTING_DISPLAY    (NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2)
 
 /* Every field at its default, gen 0. */
 void nv50_settings_defaults(struct nv50_settings *s);
 
 /* Brings every field into its range in place: a number outside it to the
- * nearest end (fps_div 0 -> 1, 9 -> 4; fan_fixed 150 -> 100), an unknown
+ * nearest end (fan_fixed 150 -> 100), an unknown
  * choice to the default (vsync 7 -> APP, a scale 9 -> CENTRE, primary 3 ->
  * 1, secondary 2 -> off), NONE to CENTRE (the same picture; API 9 keeps
  * one name for it), aniso to the power of two at or below it inside 2..16
  * (1 is the application's choice, 0; 6 -> 4, 99 -> 16), fsaa likewise
- * inside 2..8 (1 -> 0, 3 -> 2, 99 -> 8), fps_mul to 0..3 (9 -> 3) and
- * to 0 with an fps_div above 1 (one limit at a time; NV50_SETTING_FPS_MUL),
- * the reserved fields to 0. gen is left alone. Returns
+ * inside 2..8 (1 -> 0, 3 -> 2, 99 -> 8), fps_max 0 (none) or inside
+ * 15..200 down to a step of 5 (1 -> 15, 33 -> 30, 999 -> 200), the retired
+ * fps_div to 1, the reserved fields to 0. gen is left alone. Returns
  * the NV50_SETTING_* bits of the fields it changed. */
 u32 nv50_settings_clamp(struct nv50_settings *s);
 
@@ -60,7 +59,7 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 /* The registry form (docs/drivertab-plan.md T2): HKLM\NV50_SETTINGS_KEY
  * holds one DWORD value per stored field, named like the field ("scale1",
  * "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
- * "scale2", "aniso", "fsaa", "fps_mul"; API 9: the "scale" and "output" values of API 8 are no longer
+ * "scale2", "aniso", "fsaa", "fps_max"; API 9: the "scale" and "output" values of API 8 are no longer
  * read, so the display starts from the policy's defaults). nv50core.vxd
  * reads them at load (a value that is absent or not a number keeps its
  * default; then the whole set is clamped) and writes all of them after
@@ -95,43 +94,41 @@ int nv50_settings_reg_parse(u32 type, const u8 *data, u32 len, u32 *v);
  *   app_interval  the application's interval: DDFLIP_INTERVALn's n (2..4),
  *                 0 or 1 for every refresh; above 4 counts as 4
  *   frame_us      the display's frame time (SCANOUT_STATUS frame_us), 0
- *                 unknown: what the multiplier's interval is made from
+ *                 unknown (then the frame limit is always kept by time)
+ * The settings' fps_div is not read (retired); fps_max as the clamp makes it.
  * The rule:
  *   takes   take points (display refreshes) between two starts written,
- *           1..NV50_FPS_DIV_MAX: the application's interval (APP only) or
- *           the settings' fps_div, the larger one (the limiter is a
- *           ceiling on the rate, whatever the application asked)
+ *           1..NV50_FLIP_TAKES_MAX: the application's interval (APP only)
+ *           or, where flips wait for the display, the frame limit's whole
+ *           number of refreshes, the larger one (the limit is a ceiling
+ *           on the rate, whatever the application asked): when 1e6 /
+ *           fps_max is k frame times within 1 %, 2 <= k <= 8 (30 fps at
+ *           59.94 or 60 Hz: 2; 20: 3; 15: 4; 25 at 75 Hz: 3)
  *   nowait  1: vsync is off for this flip (APP with app_novsync, or OFF):
  *           drawing on the buffer still on screen does not wait
  *           (flip_wait_for), GetFlipStatus(ISFLIPDONE) answers done
  *   latest  1: nowait with takes 1: Flip is never held; a start the display
  *           has not taken yet is replaced by the newer one (latest wins)
- *   mul     latest only (nothing else holds the rate): the settings'
- *           fps_mul (0 none, 1..NV50_FPS_MUL_MAX), the frame limit above
- *           the refresh rate; 0 under any wait or divider, where flips
- *           cannot outrun the refresh anyway
- *   min_us  with mul: frame_us / mul, the least time between two accepted
- *           Flips (refresh x mul a second, 16683 us at 59.94 Hz: 1x 16683,
- *           2x 8341, 3x 5561); 0 = none, also when frame_us is unknown
+ *   min_us  the frame limit kept by time: 1e6 / fps_max, the least time
+ *           between two Flips let through (120 fps: 8333 us); 0 = none or
+ *           kept in takes. Every other case: vsync off (latest wins stays,
+ *           a cap above the refresh limits the frames rendered), a wait
+ *           with a limit that is not a whole number of refreshes (45 at
+ *           60 Hz), or one at or above the refresh (nothing to hold there)
  *   When latest is 0 a Flip is held (DDERR_WASSTILLDRAWING) until the last
  *   start written has been taken `takes` times; when min_us is set, a Flip
- *   is held until min_us have passed since the last one accepted. */
+ *   is held until min_us have passed since the last one let through. */
+#define NV50_FLIP_TAKES_MAX     8u      /* the frame limit's takes: 15 fps at 120 Hz */
+
 struct nv50_flip_rule {
     u32 takes;
     u32 nowait;
     u32 latest;
-    u32 mul;
     u32 min_us;
 };
 
 void nv50_flip_rule(const struct nv50_settings *s, u32 app_novsync, u32 app_interval, u32 frame_us,
                     struct nv50_flip_rule *r);
-
-/* The frame limit as the tab, nvset and the logs name it: "none", "3x",
- * "2x", "1x" (fps_mul, with fps_div 1), "1/2", "1/3", "1/4" (fps_div; a
- * divider wins, as the clamp makes it); values out of range as the clamp
- * would make them. */
-const char *nv50_fps_limit_name(u32 fps_div, u32 fps_mul);
 
 /* Take points the raster has passed since a start was written, counted on
  * the display's line counter (SCANOUT_STATUS: take_line, line). The start

@@ -40,7 +40,7 @@ applied at load after `therm:` init, with a line `therm: fan mode
 ...`). Since docs/drivertab-plan.md T2 (`registry.c`) the settings live in `HKLM\Software\nvlegacy\nv50`, one DWORD per field
 named like it (`scale1`, `vsync`, `fps_div`, `fan_mode`, `fan_fixed`,
 `primary`, `secondary`, `scale2` since API 9, `aniso` since T9, `fsaa`
-since T10, `fps_mul` since 2026-11-10; a decimal
+since T10, `fps_max` since 2026-11-10, `fps_div` stored 1 since; a decimal
 string is read too): read at load through VMM's
 `_RegOpenKey`/`_RegQueryValueEx` (the defaults of `core/settings.c` for
 what is absent, then clamped; one `settings: <name> <value> (registry |
