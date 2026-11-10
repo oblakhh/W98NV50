@@ -244,10 +244,9 @@ stabilisation and compatibility, then OpenGL (section 6).
     it. The FSAA fit check and the Z companions use the GPU budget (one
     level down when it does not fit, as before); a texture copy, 1x
     shadow or 3D buffer that does not fit is refused, one line each.
-    **To run in the VM**: `d3d8test limits`, the `memory:` lines (a 4 MB
-    texture and a render target each take their own size, nothing more
-    once drawn, all back after Release), and the `VRAM budgets:` line in
-    the HAL log.
+    Verified in the VM 2026-11-10 (STATUS.md): 241 MB / 701 MB, a 4 MB
+    texture and render target take their own size, nothing more once
+    drawn, all back after Release. Closed.
   - A mip level or cube face set as a texture on its own draws untextured
     without a log line (`hal32/d3d/texture.c` tex_slot).
   - ~~The VxD's PM API maps a caller's selector base without checking its
@@ -450,27 +449,11 @@ stabilisation and compatibility, then OpenGL (section 6).
   termination hook, no `os_int10` (MODE_* are native-only), contiguous
   pinned memory only, no mini-VDD callbacks, spinning fence waits.
 
-- **ddtest H0/H1 fail on a 16-bit desktop** (2026-11-06): GDI reads
-  each 5-bit channel one step higher than DirectDraw wrote it. Read from
-  the code 2026-11-10 (commit `tests: ddtest: measure GDI's 16-bpp
-  readback`): not ours as far as the code can tell. GetPixel is
-  DIBENG.DLL's Pixel + ColorInfo (drv16/dibthunk.asm forwards both); our
-  only inputs are the bits (DirectDraw's Lock of the primary is plain
-  memory) and the format flag, FIVE6FIVE at 16 bpp (drv16/modes.c), the
-  same 5:6:5 DirectDraw reports (drv16/dd.c). A 5:5:5 misreading cannot
-  give the values seen (r 3 b 6 would read r 0x30 b 0x30, not r 0x20 b
-  0x38), so it is the DIB engine's 5-to-8-bit widening, which no document
-  states. ddtest now measures it: H0 at 16 bpp writes every channel value
-  alone (rows at y 240..246), prints GetPixel's readings with the rule
-  they match (shift, replicate, scale, step), what GDI's own SetPixel
-  writes, and checks that the memory is unchanged, that pure colours
-  agree both ways and that every reading is within one step above v<<3;
-  H0/H1 then expect the measured readings (`gdi16:` lines; `ddtest
-  gdi16` runs only that). **To run in the VM** on a 16-bit desktop; if
-  the three `H0 16 bpp:` checks pass and H0/H1 pass, close this with the
-  rule named in the `gdi16: ... -> <rule>` lines (STATUS.md); if the
-  memory or pure-colour check fails, the format is ours after all.
-  3DMark2000 runs at 16 bpp (Direct3D does not go through GetPixel).
+- ~~**ddtest H0/H1 fail on a 16-bit desktop**~~ Closed 2026-11-10: not
+  ours. GDI's DIB engine widens a 16-bpp channel by the "step" rule ((v <<
+  3) + 8 from v = 1 on), measured by `ddtest gdi16`; our 5:6:5 words are
+  unchanged by GDI's reads and pure colours agree both ways; H0/H1 expect
+  the measured readings and pass at 16 bpp (STATUS.md 2026-11-10).
 - ~~**A failed display start sends Windows to vga.drv for good**
   (2026-11-06): it came back only through Display Properties. Worth a
   note in the install docs, or a check at boot that the INF's 4-bit

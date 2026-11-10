@@ -1332,6 +1332,40 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **open points 1-5, the log ring and nvagent in the VM** (HEAD
+  a5f6c68 + the PM-API fix, deployed; VM started with VM_AGENT_PORT=9898).
+  - PM API selector check (item 4): the first boot logged `_GetDescriptor(00c7)
+    gave 0000f301:cbd01fff, base 0001cbd0, not _SelectorMapFlat's c281cbd0`:
+    nv50.drv's DGROUP lies below 1 MB and the VMM reaches it through the
+    system VM's high-linear alias (CB_High_Linear c2800000); the
+    cross-check now accepts base + CB_High_Linear for such selectors. Next
+    boot: no `pm api` line, the check active, nothing refused.
+  - ddtest H0/H1 on a 16-bit desktop (item 2): closed, not ours. GDI's DIB
+    engine reads a 5- or 6-bit value v as (v << 3) + 8 (v << 2 + 4 for green)
+    from v = 1 on, 0 as 0, the top as ff ("step" rule), and SetPixel writes
+    symmetrically one step lower; the words DirectDraw wrote are unchanged
+    after GDI read them and pure colours agree both ways, so our 5:6:5 is
+    right. `ddtest gdi16`, `ddtest desktop` at 16 bpp: 0 failures (H0/H1
+    121 of 121 pixels), at 32 bpp the full ddtest as before.
+  - Caps (item 3): `d3d8test limits`: a 4096x4096 A8R8G8B8 texture created,
+    filled, sampled every 64th texel and 1:1 at the far corner; WRAP on a
+    16x16 texture at texel indices 0..63, 8128..8191, -8192..-8129: all ok.
+  - VRAM budgets (item 5): "241 MB for Windows' surfaces, 701 MB for the
+    GPU's own copies"; a 1024x1024x32 texture and render target each take
+    4096 KB of GetAvailableTextureMem at creation, the same after drawing,
+    0 after Release. ddtest, d3dtest, d3d8test (326 lines), d3d8test fsaa:
+    0 failures.
+  - Log ring: `log: ring of 1024 KB`, `LogTo 0 (automatic, QEMU's
+    debugcon), port 0xE9 reads e9` (the readback detection holds in QEMU).
+    nvlog over nvagent wrote C:\NVLOG.TXT (1362 lines with time stamps).
+    With LogTo 2 (the bare-metal path): only 4 lines reached debugcon after
+    the reboot; the ring held the VxD's lines, 13 `nv50drv:` and, after
+    `d3dtest fsaa`, 374 `nv50hal:` lines. The test tools still wrote port
+    0xE9 directly (being changed).
+  - nvagent: ping, screensize, ls, put, get (141 KB), run (--wait, exit
+    code), type into Notepad, click (Display Properties' tabs and combo
+    boxes land on the pixel), GDI screenshot, `/install` (RunServices) and
+    reboot: the agent answered again 20 s after the reboot.
 - 2026-11-10, **Motorhead's "VM crash" was the HAL's ContextCreate
   reading a DX5 application's surfaces as interface objects; fixed, the
   game runs. Deus Ex's save-game hang not reproduced** (VM, driver of
