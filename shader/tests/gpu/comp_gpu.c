@@ -35,6 +35,17 @@
  *            VRAM, its VRAM filled with a pattern through an uncompressed
  *            alias: what a read before the first write returns (note), and
  *            that a full write makes it right
+ *   zeta     (C4, not in the default set; per level, per Z format z32 /
+ *            z32s8, per mode single / double, each best its own process)
+ *            the depth scene (zscene) with the colour target uncompressed
+ *            and the Z buffer uncompressed, then compressed (the core's
+ *            experiment switch comptag_zeta_try lets the Z kinds 0x4x/0x6x
+ *            take COMPRESS): the colour (2D copy, resolve) and the Z bytes
+ *            (M2MF, the decoded view) identical to the uncompressed run;
+ *            the uncompressed alias says whether blocks are stored
+ *            compressed; ZETA_COMP_ENABLE 0, then 1 again; last, colour
+ *            and Z both compressed (what the HAL would do). The first VM
+ *            fault or PGRAPH interrupt ends the mode.
  * VM faults and PGRAPH interrupts are counted around every batch (the
  * core decodes them into the log, naming the BO's kind, compression and
  * cells): one during a judged batch is a FAIL. A batch without its fence
@@ -59,7 +70,7 @@
 #define TW 256u
 #define TH 256u
 #define FMT NV_G80_SURFACE_FORMAT_BGRA8_UNORM
-#define LIN_BYTES (2u << 20)            /* the largest read: the 8x target */
+#define LIN_BYTES (4u << 20)            /* the largest read: the 8x Z32_S8_X24 zeta (2 MiB the 8x colour) */
 #define PATTERN 0x5aa5c33cu
 
 struct cg {
@@ -77,6 +88,9 @@ struct cg {
     u8 *ref_el, *ref_raw, *ref_res;     /* the uncompressed run */
     u8 *el, *raw, *res, *alias;         /* the run under test */
     u32 el_bytes, raw_bytes, res_bytes;
+    u8 *ref_z, *z;                      /* zeta: the zeta BO's bytes by M2MF, uncompressed run / run under test */
+    u32 z_bytes;
+    u32 zs8;                            /* the zeta scene's Z buffer has stencil: zscene uses it too */
 };
 
 static void say(struct cg *m, const char *tag, const char *fmt, va_list ap)
@@ -669,30 +683,279 @@ out:
     return r;
 }
 
+/* --------------------------------------------------------- zeta (C4) */
+
+static void depth_state(struct cg *m, u32 func, u32 write)
+{
+    struct pb *p = &m->g->bc.pb;
+    pb_space(p, 8);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_DEPTH_TEST_ENABLE, 1);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_DEPTH_TEST_FUNC, func);
+    pb_method1(p, NV50_SUBCH_3D, NV50_3D_DEPTH_WRITE_ENABLE, write);
+}
+
+/* STENCIL_ENABLE .. FRONT_FUNC_MASK as the HAL's emit_rs sends them
+ * (two-sided off: the front state for both faces); on 0 = off */
+static void stencil_state(struct cg *m, u32 on, u32 fail, u32 zfail, u32 zpass, u32 func, u32 ref)
+{
+    struct pb *p = &m->g->bc.pb;
+    pb_space(p, 12);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_STENCIL_ENABLE, 8);
+    pb_push(p, on);
+    pb_push(p, fail);
+    pb_push(p, zfail);
+    pb_push(p, zpass);
+    pb_push(p, func);
+    pb_push(p, ref);
+    pb_push(p, 0xff);
+    pb_push(p, 0xff);
+}
+
+static void draw_tri_z(struct cg *m, const s32 v[3][2], const float z[3], const float (*rgba)[4])
+{
+    struct gpu3d_vertex vx[3];
+    u32 i;
+    memset(vx, 0, sizeof vx);
+    for (i = 0; i < 3; i++) {
+        vx[i].a[m->apos][0] = (float)v[i][0] / 16.0f;
+        vx[i].a[m->apos][1] = (float)v[i][1] / 16.0f;
+        vx[i].a[m->apos][2] = z[i];
+        vx[i].a[m->apos][3] = 1.0f;
+        memcpy(vx[i].a[m->acol], rgba[i], 16);
+    }
+    gpu3d_draw(m->g, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES, vx, 3, m->nattr);
+}
+
+/* The depth scene: colour, Z (1.0) and stencil (0) cleared; LESS with
+ * writes: a near Gouraud triangle with a sloped Z (0.2-0.4), a far flat
+ * red one (0.6, partly behind it), a third sloped through both (0.05-0.95:
+ * intersection lines inside blocks); then a full-screen green quad at 0.5
+ * with the test and no writes (it reads every block, cleared or drawn,
+ * and shows where Z > 0.5). With stencil (Z32_S8_X24): the third
+ * triangle writes 0x5a where it passes Z and 1 where it fails (INCR), the
+ * green quad draws only where the stencil is 0, then a magenta quad over
+ * the left half with Z ALWAYS where it is 1. Depth state back to
+ * g3d_zeta's (ALWAYS, write), stencil off. */
+static int zscene(struct cg *m, const char *what, int *faulted)
+{
+    static const s32 near_t[3][2] = { { 40 * 16, 20 * 16 + 7 }, { 230 * 16 + 9, 60 * 16 }, { 70 * 16, 200 * 16 + 2 } };
+    static const s32 far_t[3][2] = { { 20 * 16, 120 * 16 }, { 250 * 16, 100 * 16 + 5 }, { 140 * 16 + 3, 250 * 16 } };
+    static const s32 cut_t[3][2] = { { 5 * 16, 240 * 16 }, { 128 * 16 + 5, 4 * 16 }, { 252 * 16, 180 * 16 + 11 } };
+    static const s32 full_a[3][2] = { { 0, 0 }, { TW * 16, 0 }, { TW * 16, TH * 16 } };
+    static const s32 full_b[3][2] = { { 0, 0 }, { TW * 16, TH * 16 }, { 0, TH * 16 } };
+    static const float z_near[3] = { 0.2f, 0.3f, 0.4f }, z_far[3] = { 0.6f, 0.6f, 0.6f };
+    static const float z_cut[3] = { 0.05f, 0.95f, 0.5f }, z_half[3] = { 0.5f, 0.5f, 0.5f };
+    static const float red3[3][4] = { { 1, 0, 0, 1 }, { 1, 0, 0, 1 }, { 1, 0, 0, 1 } };
+    static const float rgb3[3][4] = { { 1, 0, 0, 1 }, { 0, 1, 0, 1 }, { 0, 0, 1, 1 } };
+    static const float yel3[3][4] = { { 1, 1, 0, 1 }, { 0.5f, 1, 0, 1 }, { 1, 0.5f, 0, 1 } };
+    static const float grn3[3][4] = { { 0, 0.75f, 0, 1 }, { 0, 0.75f, 0, 1 }, { 0, 0.75f, 0, 1 } };
+    static const float grey[4] = { 0.125f, 0.25f, 0.375f, 1 };
+    gpu3d_multisample(m->g, 1);
+    g3d_clear(&m->g->bc.pb, G3D_CLEAR_COLOR | G3D_CLEAR_DEPTH | G3D_CLEAR_STENCIL, grey, 1.0f, 0, 0, 0, TW, TH, TW, TH);
+    if (gpu3d_programs(m->g, &m->vp, &m->fp, &m->lk)) return 1;
+    depth_state(m, NV50_3D_DEPTH_TEST_FUNC_LESS, 1);
+    draw_tri_z(m, near_t, z_near, rgb3);
+    draw_tri_z(m, far_t, z_far, red3);
+    if (m->zs8)
+        stencil_state(m, 1, NV50_3D_STENCIL_FRONT_OP_FAIL_KEEP, NV50_3D_STENCIL_FRONT_OP_ZFAIL_INCR,
+                      NV50_3D_STENCIL_FRONT_OP_ZPASS_REPLACE, NV50_3D_STENCIL_FRONT_FUNC_FUNC_ALWAYS, 0x5a);
+    draw_tri_z(m, cut_t, z_cut, yel3);
+    depth_state(m, NV50_3D_DEPTH_TEST_FUNC_LESS, 0);
+    if (m->zs8)
+        stencil_state(m, 1, NV50_3D_STENCIL_FRONT_OP_FAIL_KEEP, NV50_3D_STENCIL_FRONT_OP_ZFAIL_KEEP,
+                      NV50_3D_STENCIL_FRONT_OP_ZPASS_KEEP, NV50_3D_STENCIL_FRONT_FUNC_FUNC_EQUAL, 0);
+    draw_tri_z(m, full_a, z_half, grn3);
+    draw_tri_z(m, full_b, z_half, grn3);
+    if (m->zs8) {
+        static const s32 left_a[3][2] = { { 0, 0 }, { TW * 8, 0 }, { TW * 8, TH * 16 } };
+        static const s32 left_b[3][2] = { { 0, 0 }, { TW * 8, TH * 16 }, { 0, TH * 16 } };
+        static const float mag3[3][4] = { { 1, 0, 1, 1 }, { 1, 0, 1, 1 }, { 1, 0, 1, 1 } };
+        depth_state(m, NV50_3D_DEPTH_TEST_FUNC_ALWAYS, 0);
+        stencil_state(m, 1, NV50_3D_STENCIL_FRONT_OP_FAIL_KEEP, NV50_3D_STENCIL_FRONT_OP_ZFAIL_KEEP,
+                      NV50_3D_STENCIL_FRONT_OP_ZPASS_KEEP, NV50_3D_STENCIL_FRONT_FUNC_FUNC_EQUAL, 1);
+        draw_tri_z(m, left_a, z_half, mag3);
+        draw_tri_z(m, left_b, z_half, mag3);
+        stencil_state(m, 0, NV50_3D_STENCIL_FRONT_OP_FAIL_KEEP, NV50_3D_STENCIL_FRONT_OP_ZFAIL_KEEP,
+                      NV50_3D_STENCIL_FRONT_OP_ZPASS_KEEP, NV50_3D_STENCIL_FRONT_FUNC_FUNC_ALWAYS, 0);
+    }
+    depth_state(m, NV50_3D_DEPTH_TEST_FUNC_ALWAYS, 1);
+    return finish(m, what, faulted);
+}
+
+/* colour (2D copy, resolve) and the Z bytes (M2MF) of the current targets */
+static int zread(struct cg *m, u8 *el, u8 *res, u8 *z, int *faulted)
+{
+    int f1 = 0, f2 = 0, f3 = 0, r;
+    r = read_el(m, m->g->rt[0]->gpu, el, &f1) || read_res(m, m->g->rt[0]->gpu, res, &f2) ||
+        read_raw(m, m->g->zeta->gpu, m->z_bytes, z, &f3);
+    if (faulted) *faulted = f1 || f2 || f3;
+    else if (f1 || f2 || f3) check(m, 0, "%ux zeta: a fault while reading back (above)", m->N);
+    return r;
+}
+
+/* the current targets with the colour and Z compressed or not */
+static int ztargets(struct cg *m, u32 s8, u32 rt_comp, u32 z_comp)
+{
+    struct gpu3d *g = m->g;
+    int r;
+    g->rt_flags = rt_comp ? NV50_BO_FLAG_COMPRESS : 0;
+    g->z_format = s8 ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT : 0;
+    g->z_flags = z_comp ? NV50_BO_FLAG_COMPRESS : 0;
+    r = gpu3d_targets_ms(g, 1, TW, TH, FMT, 4, m->N, GPU3D_ZETA);
+    g->rt_flags = 0;
+    g->z_flags = 0;
+    g->z_format = 0;
+    if (r) { check(m, 0, "%ux zeta: targets (colour %s, Z %s) not allocated (above)", m->N, rt_comp ? "compressed" :
+                   "uncompressed", z_comp ? "compressed" : "uncompressed"); return 1; }
+    if (g->zeta->size != m->z_bytes) {
+        check(m, 0, "%ux zeta: Z buffer of %llu bytes, expected %u", m->N, (unsigned long long)g->zeta->size, m->z_bytes);
+        return 1;
+    }
+    return 0;
+}
+
+static int zsame(struct cg *m, const char *what)
+{
+    u32 fe, fs, fz, ge, gs, gz;
+    u32 de = diff(m->el, m->ref_el, m->el_bytes, &ge, &fe), ds = diff(m->res, m->ref_res, m->res_bytes, &gs, &fs);
+    u32 dz = diff(m->z, m->ref_z, m->z_bytes, &gz, &fz);
+    int ok = de == 0 && ds == 0 && dz == 0;
+    check(m, ok, "%ux %s: against the uncompressed run, colour 2D copy %u of %u bytes differ, resolve %u of %u, Z (M2MF) "
+          "%u of %u (%u GOBs)", m->N, what, de, m->el_bytes, ds, m->res_bytes, dz, m->z_bytes, gz);
+    if (de) printf("comp:      first colour difference at element (%u,%u): %08x, uncompressed %08x\n", (fe / 4) % m->ew,
+                   (fe / 4) / m->ew, word_at(m->el, fe), word_at(m->ref_el, fe));
+    if (dz) printf("comp:      first Z difference at byte %x (page %u): %08x, uncompressed %08x\n", fz, fz >> 16,
+                   word_at(m->z, fz), word_at(m->ref_z, fz));
+    return ok;
+}
+
+static int zeta_check(struct cg *m, u32 s8, u32 mode)
+{
+    struct nv50_bo *zb;
+    u32 x, y, pass, zbpp = s8 ? 8 : 4, zpitch = m->ew * zbpp, ones = 0, nearer = 0, green = 0, magenta = 0;
+    u32 fails0 = (u32)m->fails;
+    float z00;
+    const char *fmt = s8 ? "Z32_S8_X24" : "Z32";
+    char what[96];
+    m->z_bytes = zpitch * ((m->eh + 3) & ~3u);
+    m->zs8 = s8;
+    if (m->z_bytes > LIN_BYTES) return 1;
+    m->c->comptag_zeta_try = NV_G80_COMPRESSION_NONE;
+    /* the uncompressed run */
+    if (ztargets(m, s8, 0, 0)) return 1;
+    snprintf(what, sizeof what, "the depth scene, %s uncompressed", fmt);
+    if (zscene(m, what, NULL) || zread(m, m->ref_el, m->ref_res, m->ref_z, NULL)) return 1;
+    memcpy(&z00, m->ref_z, 4);
+    for (y = 0; y < m->eh; y++)
+        for (x = 0; x < m->ew; x++) {
+            float z;
+            u32 e = word_at(m->ref_el, (y * m->ew + x) * 4);
+            memcpy(&z, m->ref_z + gpu3d_tiled_off(zpitch, zbpp, x, y), 4);
+            if (z == 1.0f) ones++;
+            else if (z < 0.5f) nearer++;
+            if (e == 0xff00bf00u) green++;
+            else if (e == 0xffff00ffu) magenta++;
+        }
+    check(m, (s8 || z00 == 1.0f) && green > 0 && nearer > 0 && (!s8 || magenta > 0), "%ux %s uncompressed (kind %02x): "
+          "%u elements green (Z > 0.5 under the quad), %u magenta (stencil 1), first Z word %08x; read as a float at "
+          "the element's offset: %u at the clear's 1.0, %u below 0.5%s", m->N, fmt, m->g->zeta->memtype, green, magenta,
+          word_at(m->ref_z, 0), ones, nearer,
+          s8 ? " (the Z32_S8_X24 element layout is not known: counts only)" : "");
+    if ((u32)m->fails != fails0) return 0;
+    /* compressed Z, colour uncompressed */
+    m->c->comptag_zeta_try = mode;
+    if (ztargets(m, s8, 0, 1)) { m->c->comptag_zeta_try = 0; return 1; }
+    zb = m->g->zeta;
+    describe(m, "compressed Z", zb);
+    if (!zb->comp) {
+        check(m, 0, "%ux %s %s: the Z buffer got no tag cells (pool %u, %u free)", m->N, fmt, mode_name(mode), m->c->ntags,
+              nv50_comptag_free_cells(m->c));
+        m->c->comptag_zeta_try = 0;
+        return 0;
+    }
+    for (pass = 0; pass < 3; pass++) {
+        u32 en = pass != 1, d, gobs, first;
+        int fs = 0, fr = 0;
+        g3d_comp_enable(&m->g->bc.pb, en);
+        snprintf(what, sizeof what, "%s %s, ZETA_COMP_ENABLE %u%s", fmt, mode_name(mode), en, pass == 2 ? " again" : "");
+        if (zscene(m, what, &fs)) goto abort;
+        if (fs) { check(m, 0, "%ux %s: a fault during the scene: the mode ends here", m->N, what); goto stop; }
+        if (zread(m, m->el, m->res, m->z, &fr)) goto abort;
+        if (fr) { check(m, 0, "%ux %s: a fault while reading back: the mode ends here", m->N, what); goto stop; }
+        if (en) zsame(m, what);
+        else {
+            u32 de = diff(m->el, m->ref_el, m->el_bytes, NULL, &first), dz = diff(m->z, m->ref_z, m->z_bytes, NULL, &first);
+            note(m, "%ux %s: colour %s (%u bytes differ), Z %u bytes differ", m->N, what,
+                 de ? "DIFFERS from the uncompressed run" : "identical to the uncompressed run", de, dz);
+        }
+        if (alias_raw(m, zb, m->alias, &fr)) goto abort;
+        if (fr) { check(m, 0, "%ux %s: a fault reading the uncompressed alias: the mode ends here", m->N, what); goto stop; }
+        d = diff(m->alias, m->z, m->z_bytes, &gobs, &first);
+        note(m, "%ux %s: uncompressed alias, %u of %u bytes (%u of %u GOBs) differ from the decoded Z: %s", m->N, what, d,
+             m->z_bytes, gobs, m->z_bytes / 256, d ? "blocks are stored compressed" : "nothing stored compressed");
+        if (d) printf("comp:      first stored difference at byte %x: stored %08x, decoded %08x\n", first,
+                      word_at(m->alias, first), word_at(m->z, first));
+        if ((u32)m->fails != fails0) goto stop;
+    }
+    g3d_comp_enable(&m->g->bc.pb, 1);
+    /* both compressed: the HAL's case */
+    if (ztargets(m, s8, 1, 1)) goto abort;
+    describe(m, "compressed colour with it", m->g->rt[0]);
+    describe(m, "compressed Z with it", m->g->zeta);
+    snprintf(what, sizeof what, "%s %s with compressed colour", fmt, mode_name(mode));
+    {
+        int fs = 0, fr = 0;
+        if (zscene(m, what, &fs)) goto abort;
+        if (fs) { check(m, 0, "%ux %s: a fault during the scene: the mode ends here", m->N, what); goto stop; }
+        if (zread(m, m->el, m->res, m->z, &fr)) goto abort;
+        if (fr) { check(m, 0, "%ux %s: a fault while reading back: the mode ends here", m->N, what); goto stop; }
+        zsame(m, what);
+    }
+stop:
+    g3d_comp_enable(&m->g->bc.pb, 1);
+    m->c->comptag_zeta_try = 0;
+    check(m, (u32)m->fails == fails0, "%ux %s %s: verdict %s", m->N, fmt, mode_name(mode),
+          (u32)m->fails == fails0 ? "PASSED" : "FAILED (above)");
+    return 0;
+abort:
+    m->c->comptag_zeta_try = 0;
+    return 1;
+}
+
 /* --------------------------------------------------------- driver */
 
 int gpu_comp(struct gpu3d *g, int argc, char **argv)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
     static const char ps[] = "ps_1_1\n mov r0, v0\n";
-    static const char *const names[4] = { "render", "write2d", "exhaust", "stale" };
+    static const char *const names[5] = { "render", "write2d", "exhaust", "stale", "zeta" };
     struct cg m;
     struct sh_diag d;
-    u32 want_levels = 0, want_checks = 0, k, ci;
+    u32 want_levels = 0, want_checks = 0, want_modes = 0, want_fmts = 0, k, ci;
     int r = 0, a;
 
     setvbuf(stdout, NULL, _IOLBF, 0);       /* a hang leaves every line before it on disk */
     for (a = 1; a < argc; a++) {
         if (!strcmp(argv[a], "4")) want_levels |= 1;
         else if (!strcmp(argv[a], "8")) want_levels |= 2;
+        else if (!strcmp(argv[a], "single")) want_modes |= 1;
+        else if (!strcmp(argv[a], "double")) want_modes |= 2;
+        else if (!strcmp(argv[a], "z32")) want_fmts |= 1;
+        else if (!strcmp(argv[a], "z32s8")) want_fmts |= 2;
         else {
-            for (ci = 0; ci < 4 && strcmp(argv[a], names[ci]); ci++) {}
-            if (ci == 4) { printf("comp: unknown argument %s (4, 8, render, write2d, exhaust, stale)\n", argv[a]); return 2; }
+            for (ci = 0; ci < 5 && strcmp(argv[a], names[ci]); ci++) {}
+            if (ci == 5) {
+                printf("comp: unknown argument %s (4, 8, render, write2d, exhaust, stale, zeta [single|double] "
+                       "[z32|z32s8])\n", argv[a]);
+                return 2;
+            }
             want_checks |= 1u << ci;
         }
     }
     if (!want_levels) want_levels = 3;
-    if (!want_checks) want_checks = 15;
+    if (!want_checks) want_checks = 15;             /* zeta (C4) only when asked for */
+    if (!want_modes) want_modes = 3;
+    if (!want_fmts) want_fmts = 3;
 
     memset(&m, 0, sizeof m);
     m.g = g;
@@ -728,8 +991,10 @@ int gpu_comp(struct gpu3d *g, int argc, char **argv)
     m.raw = (u8 *)malloc(LIN_BYTES);
     m.res = (u8 *)malloc(LIN_BYTES);
     m.alias = (u8 *)malloc(LIN_BYTES);
+    m.ref_z = (u8 *)malloc(LIN_BYTES);
+    m.z = (u8 *)malloc(LIN_BYTES);
     if (!m.lin || !m.lin->cpu || !m.tmp || !m.ref_el || !m.ref_raw || !m.ref_res || !m.el || !m.raw || !m.res ||
-        !m.alias) {
+        !m.alias || !m.ref_z || !m.z) {
         printf("comp: buffers: allocation FAILED\n");
         r = 1;
     }
@@ -737,13 +1002,24 @@ int gpu_comp(struct gpu3d *g, int argc, char **argv)
         u32 N = k ? 8 : 4;
         if (!(want_levels & (1u << k))) continue;
         if (level(&m, N)) { r = 1; break; }
-        for (ci = 0; ci < 4 && !r; ci++) {
+        for (ci = 0; ci < 5 && !r; ci++) {
+            u32 f, mo;
             if (!(want_checks & (1u << ci))) continue;
-            if (ci > 0 && N != 4) continue;             /* write2d, exhaust, stale at 4x */
+            if (ci > 0 && ci < 4 && N != 4) continue;   /* write2d, exhaust, stale at 4x */
+            if (ci == 4) {
+                for (f = 0; f < 2 && !r; f++)
+                    for (mo = 1; mo <= 2 && !r; mo++) {
+                        if (!(want_fmts & (1u << f)) || !(want_modes & mo)) continue;
+                        printf("comp: == %ux zeta %s %s\n", N, f ? "Z32_S8_X24" : "Z32", mode_name(mo));
+                        r = zeta_check(&m, f, mo);
+                    }
+                continue;
+            }
             printf("comp: == %ux %s\n", N, names[ci]);
             r = ci == 0 ? render_check(&m) : ci == 1 ? write2d_check(&m) : ci == 2 ? exhaust_check(&m) : stale_check(&m);
         }
     }
+    m.c->comptag_zeta_try = 0;
     g3d_comp_enable(&g->bc.pb, 1);
     gpu3d_multisample(g, 0);
     g->rt_flags = 0;
@@ -757,6 +1033,8 @@ int gpu_comp(struct gpu3d *g, int argc, char **argv)
     free(m.raw);
     free(m.res);
     free(m.alias);
+    free(m.ref_z);
+    free(m.z);
     sh_program_free(&m.vp);
     sh_program_free(&m.fp);
     return r || m.fails ? 1 : 0;

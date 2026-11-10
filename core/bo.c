@@ -94,7 +94,7 @@ static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_
         return NV50_ERR_UNSUPP;
     }
     if (in->flags & NV50_BO_FLAG_COMPRESS) {
-        comp = nv50_comptag_mode(in->memtype);
+        comp = nv50_comptag_mode_for(c, in->memtype);
         if (in->domain != NV50_BO_DOMAIN_VRAM) {
             os_err("bo: COMPRESS refused: system memory cannot be compressed");
             return NV50_ERR_INVAL;

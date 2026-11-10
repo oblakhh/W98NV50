@@ -14,7 +14,9 @@
 #include "gpu3d.h"
 
 /* argv: any of 4, 8 (levels, default both) and render, write2d, exhaust,
- * stale (checks, default all, in that order). 0 when every check passed. */
+ * stale (checks, default all, in that order), zeta (C4: compressed Z, only
+ * when named; with single / double and z32 / z32s8, default all). 0 when
+ * every check passed. */
 int gpu_comp(struct gpu3d *g, int argc, char **argv);
 
 #endif

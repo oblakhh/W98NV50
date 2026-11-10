@@ -80,6 +80,28 @@ u32 nv50_comptag_mode(u32 kind)
     }
 }
 
+nv_bool nv50_comptag_zeta_kind(u32 kind)
+{
+    return (kind >= NV_G80_STORAGE_TYPE_Z32_MS1 && kind <= NV_G80_STORAGE_TYPE_Z32_MS8) ||
+           (kind >= NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 && kind <= NV_G80_STORAGE_TYPE_Z32_S8_X24_MS8);
+}
+
+/* The C4 experiment (docs/fsaa-compression-plan.md): no reference
+ * compresses Z32_FLOAT or Z32_S8_X24 (Mesa allocates them without the
+ * compression bits, envytools' zeta table is a TODO), so the table refuses
+ * them; `shader-gpu comp zeta` sets c->comptag_zeta_try to SINGLE or
+ * DOUBLE to try one on the card. Nothing else sets it (the VxD's core
+ * stays at NONE). */
+u32 nv50_comptag_mode_for(const struct nv50_core *c, u32 kind)
+{
+    if (c->comptag_zeta_try != NV_G80_COMPRESSION_NONE && nv50_comptag_zeta_kind(kind)) {
+        os_warn("comptag: EXPERIMENT: kind %02x compressed %s (comptag_zeta_try)", kind,
+                c->comptag_zeta_try == NV_G80_COMPRESSION_DOUBLE ? "DOUBLE" : "SINGLE");
+        return c->comptag_zeta_try == NV_G80_COMPRESSION_DOUBLE ? NV_G80_COMPRESSION_DOUBLE : NV_G80_COMPRESSION_SINGLE;
+    }
+    return nv50_comptag_mode(kind);
+}
+
 int nv50_comptag_alloc(struct nv50_core *c, u32 n, u32 *first)
 {
     u64 at;

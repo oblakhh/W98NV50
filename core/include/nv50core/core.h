@@ -242,6 +242,9 @@ struct nv50_core {
     struct vram_heap comptags;  /* granularity 1, offsets = cell numbers */
     u32 ntags;                  /* 0 = no tag RAM: COMPRESS maps uncompressed */
     nv_bool comptag_ready;
+    u32 comptag_zeta_try;       /* EXPERIMENT ONLY (plan C4, shader-gpu comp zeta): NONE (0, every client) =
+                                 * the Z kinds take the table's mode; SINGLE/DOUBLE = the Z32 / Z32_S8_X24
+                                 * kinds 0x40-0x43 / 0x60-0x63 get that mode with COMPRESS */
 
     /* fifo.c */
     struct nv50_gpuobj runl_mem;
@@ -367,6 +370,9 @@ void nv50_mmu_fini(struct nv50_core *c);
 int  nv50_comptag_init(struct nv50_core *c);        /* reads NV_PFB_COMP_MAX_TAG; nv50_vram_init calls it */
 void nv50_comptag_fini(struct nv50_core *c);
 u32  nv50_comptag_mode(u32 kind);                   /* the compression a kind gets with COMPRESS, NONE = refused */
+nv_bool nv50_comptag_zeta_kind(u32 kind);           /* Z32 / Z32_S8_X24 at MS1..MS8 (0x40-0x43, 0x60-0x63) */
+/* nv50_comptag_mode with the C4 experiment switch (c->comptag_zeta_try) applied: what nv50_bo_alloc uses */
+u32  nv50_comptag_mode_for(const struct nv50_core *c, u32 kind);
 int  nv50_comptag_alloc(struct nv50_core *c, u32 n, u32 *first);   /* n cells in one run; NV50_ERR_NOMEM if none */
 void nv50_comptag_free(struct nv50_core *c, u32 first, u32 n);
 nv_bool nv50_comptag_owned(const struct nv50_core *c, u32 first, u32 n);   /* exactly one allocated run */

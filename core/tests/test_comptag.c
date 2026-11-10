@@ -100,6 +100,18 @@ static void test_pool(void)
     CHECK_EQ(nv50_comptag_mode(0x00), NV_G80_COMPRESSION_NONE);
     CHECK_EQ(nv50_comptag_mode(0x40), NV_G80_COMPRESSION_NONE);
     CHECK_EQ(nv50_comptag_mode(0x61), NV_G80_COMPRESSION_NONE);
+    /* the C4 experiment switch: Z kinds only, and only while it is set */
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x42), NV_G80_COMPRESSION_NONE);
+    core.comptag_zeta_try = NV_G80_COMPRESSION_DOUBLE;
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x42), NV_G80_COMPRESSION_DOUBLE);
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x63), NV_G80_COMPRESSION_DOUBLE);
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x44), NV_G80_COMPRESSION_NONE);
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x2a), NV_G80_COMPRESSION_NONE);
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x78), NV_G80_COMPRESSION_SINGLE);
+    core.comptag_zeta_try = NV_G80_COMPRESSION_SINGLE;
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x60), NV_G80_COMPRESSION_SINGLE);
+    core.comptag_zeta_try = NV_G80_COMPRESSION_NONE;
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x60), NV_G80_COMPRESSION_NONE);
 
     /* the allocator itself: first fit, runs, frees */
     set_pool(0x3f);

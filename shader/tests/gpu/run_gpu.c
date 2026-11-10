@@ -12,6 +12,8 @@
  *   build/shader-gpu comp [4|8] [render|write2d|exhaust|stale]
  *                                      C2: compressed multisampled targets against uncompressed
  *                                      ones, read back through the GPU (comp_gpu.c)
+ *   build/shader-gpu comp zeta [4|8] [single|double] [z32|z32s8]
+ *                                      C4: compressed Z (experiment, one mode a process)
  *
  * Needs the card bound to vfio-pci and the Win98 VM off (make hw-test).
  */
@@ -810,7 +812,7 @@ int main(int argc, char **argv)
 {
     int r;
     if (argc < 2) {
-        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] | bw | comp [4|8] [render|write2d|exhaust|stale]\n");
+        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] | bw | comp [4|8] [render|write2d|exhaust|stale|zeta [single|double] [z32|z32s8]]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);

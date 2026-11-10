@@ -196,9 +196,15 @@ int gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, 
                             : bo(g->core, (u64)g->pitch * rows, "render target");
         if (!g->rt[i]) return 1;
     }
-    zpitch = (ew * 4 + 63) & ~63u;
-    if ((flags & GPU3D_ZETA) &&
-        !(g->zeta = bo_kind(g->core, (u64)zpitch * ((eh + 3) & ~3u), nv50_ms_kind(0x40, 32, samples), 0, "zeta"))) return 1;
+    {
+        u32 s8 = g->z_format == NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT;
+        g->z_bpp = s8 ? 8 : 4;
+        zpitch = (ew * g->z_bpp + 63) & ~63u;
+        if ((flags & GPU3D_ZETA) &&
+            !(g->zeta = bo_kind(g->core, (u64)zpitch * ((eh + 3) & ~3u),
+                                nv50_ms_kind(s8 ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1,
+                                             s8 ? 64 : 32, samples), g->z_flags, "zeta"))) return 1;
+    }
     nv50_bar_flush(g->core);
 
     {
@@ -210,7 +216,8 @@ int gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, 
             rt[i].pitch = g->pitch;
         }
         g3d_targets(p, n, rt, w, h, g->ms_x, g->ms_y);
-        g3d_zeta(p, g->zeta ? g->zeta->gpu : 0, NV_G80_ZETA_FORMAT_Z32_FLOAT, w, h, g->ms_x, g->ms_y);
+        g3d_zeta(p, g->zeta ? g->zeta->gpu : 0, g->z_bpp == 8 ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT
+                                                             : NV_G80_ZETA_FORMAT_Z32_FLOAT, w, h, g->ms_x, g->ms_y);
         g3d_ms_mode(p, nv50_ms_mode(samples));
     }
     return 0;
@@ -469,7 +476,7 @@ const void *gpu3d_pixel(const struct gpu3d *g, u32 rt, u32 x, u32 y)
 float gpu3d_depth(const struct gpu3d *g, u32 x, u32 y)
 {
     float z;
-    if (!g->zeta) return 0.0f;
-    memcpy(&z, (const u8 *)g->zeta->cpu + surf_off(1, ((g->w << g->ms_x) * 4 + 63) & ~63u, 4, x, y), 4);
+    if (!g->zeta || !g->zeta->cpu) return 0.0f;
+    memcpy(&z, (const u8 *)g->zeta->cpu + surf_off(1, ((g->w << g->ms_x) * g->z_bpp + 63) & ~63u, g->z_bpp, x, y), 4);
     return z;
 }
