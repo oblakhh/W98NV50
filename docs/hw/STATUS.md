@@ -1332,6 +1332,24 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **DX8 multisample types advertised (F6); the tab full width
+  with the frame limit as a slider in fps** (VM, builds of
+  bbf9a24 and 0f5040d + the d3d8test fix, deployed).
+  - Caps: D3DMULTISAMPLE_2/4/8_SAMPLES on X8R8G8B8, R5G6B5, D16, D24X8,
+    D24S8 (not A8R8G8B8: no scene). `d3d8test fsaa` explicit scenes, 0
+    failures: full screen X8R8G8B8 with D24S8 and D24X8, R5G6B5 with D16,
+    windowed X8R8G8B8 with D16 and D24S8, each at 2x/4x/8x: every judged
+    edge pixel blended, MULTISAMPLEANTIALIAS FALSE binary. With the caps
+    on: ddtest, d3dtest, d3d8test full runs as before (0 failures).
+  - Frame limit `fps_max` (0 none, 15..200 in 5s; fps_div retired):
+    `ddtest vsync` 0 failures in a 640x480 75 Hz mode: vsync off 120 fps
+    -> 119.9 a second, NOVSYNC 90 -> 89.9, application vsync 45 -> 45.2
+    (by time), 25 fps -> 25.1 (every 3rd refresh, counted), vsync on with
+    120 -> 75.4 (the refresh); `d3d8test present` 0 failures.
+  - Tab: the page 256 DLU fills the sheet's width (same as the General
+    page); the trackbar draws, arrow keys move it in 5 fps steps, the text
+    reads "at most 120 fps (2x of 60 Hz)", Apply logged "SETTINGS_SET gen
+    23 -> 24: ... fps 120 (0 none)". The display note fits one line now.
 - 2026-11-10, **FSAA in the VM: forced 2x/4x/8x right, 3DMark2001 at 4x
   scores 9259 (bandwidth: no compression yet)** (VM, HEAD 0f6d138 built
   and deployed, host quiet, capview --no-window).
