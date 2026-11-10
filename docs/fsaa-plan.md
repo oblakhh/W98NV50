@@ -525,6 +525,23 @@ mode table of 1.1/1.2 confirmed on the card; STATUS.md entry. *Where:*
 card (about an hour of card time once the code is ready; the owner
 frees the card for it). **The only step with hardware unknowns; F2-F4
 can be written before it runs but not trusted before.**
+*Status 2026-11-10: code written and building, not run* (`p6: fsaa: F1`):
+`build/shader-gpu msaa [2|4|8]` (`shader/tests/gpu/msaa_gpu.c`; in
+`tools/linux/hw-test.sh` after `nv50`). Per level: the clear reaches
+every element (colour and Z); twelve edge cuts (slopes 1, 3, 5/2, 7/3,
+axis-aligned, sub-pixel offsets) narrow each element's sample position
+on the 1/16 grid and the best candidates are printed against the
+table (a FAIL line names the element and the candidates if the table
+is wrong); the conformance triangle's counts, per-sample in/out and Z
+elements; MULTISAMPLE_ENABLE 0; the resolve of a Gouraud triangle for
+ten variants (corner origin at phases 0, +-1/16, +-1/4, +-1/2; centre
+origin at 0, +-1/2) against the exact box mean, the best named and
+compared with `NV50_MS_RESOLVE_PHASE16`; B5G6R5 at 4x; 8x in two
+passes through a 2w x h intermediate; the replication upload under
+both rules of `nv50_ms_upload_blit`. gpu3d gained `gpu3d_targets_ms`
+and `gpu3d_multisample`; pushbuf `pb_nv50_2d_blit_ctl` (the control
+word, signed source origin), `g3d_targets` / `g3d_zeta` take the block
+shifts, `g3d_ms_mode` / `g3d_ms_enable`.
 
 **F2 — MS shadows and Z companions in the HAL (Linux to write, VM to
 check).** `SURFREC` fields; `shadow_attach` at the forced level for

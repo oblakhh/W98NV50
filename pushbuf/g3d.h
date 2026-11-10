@@ -81,13 +81,26 @@ struct g3d_rt {
     u32 pitch;              /* pitch layout only */
 };
 
-/* nv50_validate_fb (state_validate.c:20-147): n targets of w x h, the
- * screen scissor, RT i -> fragment output i, and the viewport rectangle
- * clears use (CLEAR_RECT_VIEWPORT) and the scissor of draws set to the
- * whole target. */
-void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h);
-/* the depth buffer (block-linear tile mode 0), or none (addr 0) */
-void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h);
+/* nv50_validate_fb (state_validate.c:20-147): n targets of w x h pixels,
+ * the screen scissor, RT i -> fragment output i, and the viewport
+ * rectangle clears use (CLEAR_RECT_VIEWPORT) and the scissor of draws set
+ * to the whole target. Multisampled targets (docs/fsaa-plan.md 1.3,
+ * core/msaa.h): RT_HORIZ / RT_VERT take the element size w << ms_x,
+ * h << ms_y (Mesa nv50_surface_from_miptree shifts the surface's size);
+ * the scissors and the viewport stay in pixels. ms_x = ms_y = 0 for
+ * single-sampled targets. */
+void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h, u32 ms_x, u32 ms_y);
+/* the depth buffer (block-linear tile mode 0), or none (addr 0); the
+ * element size as above */
+void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h, u32 ms_x, u32 ms_y);
+/* MULTISAMPLE_MODE (the targets' sample layout, NV50_3D_MULTISAMPLE_MODE_*
+ * = core/msaa.h nv50_ms_mode), emitted after the targets as
+ * nv50_validate_fb does; and MULTISAMPLE_ENABLE (multisample
+ * rasterization: coverage per sample; off, a multisampled target gets one
+ * value a pixel replicated; the rasterizer CSO's `multisample`,
+ * state.c:254). g3d_init leaves both at 1X1 / 0. */
+void g3d_ms_mode(struct pb *p, u32 mode);
+void g3d_ms_enable(struct pb *p, u32 enable);
 
 /* nv50_clear (surface.c:457-562): all four components of targets 0..n-1 */
 void g3d_clear_color(struct pb *p, u32 n, const float rgba[4]);

@@ -158,7 +158,7 @@ void g3d_init(struct pb *p, const struct g3d_bufs *b)
     }
 }
 
-void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h)
+void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h, u32 ms_x, u32 ms_y)
 {
     u32 i;
     pb_space(p, 20 + 10 * n);
@@ -172,8 +172,8 @@ void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h)
         pb_push(p, 0);                               /* RT_BLOCK_DIMENSIONS: tile mode 0 (or pitch) */
         pb_push(p, 0);                               /* RT_LAYER_STRIDE */
         pb_begin(p, S3D, NV50_3D_RT_HORIZ(i), 2);
-        pb_push(p, rt[i].tiled ? w : NV50_3D_RT_HORIZ_LAYOUT_PITCH | rt[i].pitch);
-        pb_push(p, h);
+        pb_push(p, rt[i].tiled ? w << ms_x : NV50_3D_RT_HORIZ_LAYOUT_PITCH | rt[i].pitch);
+        pb_push(p, h << ms_y);
     }
     m1(p, NV50_3D_RT_ARRAY_MODE, 0);
     pb_begin(p, S3D, NV50_3D_VIEWPORT_HORIZ(0), 2);  /* the clear rectangle (CLEAR_RECT_VIEWPORT) */
@@ -184,7 +184,7 @@ void g3d_targets(struct pb *p, u32 n, const struct g3d_rt *rt, u32 w, u32 h)
     pb_push(p, h << 16);
 }
 
-void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h)
+void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h, u32 ms_x, u32 ms_y)
 {
     pb_space(p, 24);
     if (!addr) {
@@ -199,12 +199,24 @@ void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h)
     pb_push(p, 0);                                   /* ZETA_LAYER_STRIDE */
     m1(p, NV50_3D_ZETA_ENABLE, 1);
     pb_begin(p, S3D, NV50_3D_ZETA_HORIZ, 3);
-    pb_push(p, w);
-    pb_push(p, h);
+    pb_push(p, w << ms_x);
+    pb_push(p, h << ms_y);
     pb_push(p, 1u << 16 | 1);                        /* ZETA_ARRAY_MODE: one layer (state_validate.c:111) */
     m1(p, NV50_3D_DEPTH_TEST_ENABLE, 1);
     m1(p, NV50_3D_DEPTH_TEST_FUNC, NV50_3D_DEPTH_TEST_FUNC_ALWAYS);
     m1(p, NV50_3D_DEPTH_WRITE_ENABLE, 1);
+}
+
+void g3d_ms_mode(struct pb *p, u32 mode)
+{
+    pb_space(p, 2);
+    m1(p, NV50_3D_MULTISAMPLE_MODE, mode);
+}
+
+void g3d_ms_enable(struct pb *p, u32 enable)
+{
+    pb_space(p, 2);
+    m1(p, NV50_3D_MULTISAMPLE_ENABLE, enable ? 1 : 0);
 }
 
 void g3d_clear_color(struct pb *p, u32 n, const float rgba[4])

@@ -199,8 +199,8 @@ SURFREC *d3dhw_bind(D3DCTX *c)
     t.format = rt->sh_fmt;
     t.tiled = 1;
     t.pitch = 0;
-    g3d_targets(chan_pb(), 1, &t, rt->width, rt->height);
-    g3d_zeta(chan_pb(), z ? z->gpu : 0, z ? z->zfmt : 0, rt->width, rt->height);
+    g3d_targets(chan_pb(), 1, &t, rt->width, rt->height, 0, 0);
+    g3d_zeta(chan_pb(), z ? z->gpu : 0, z ? z->zfmt : 0, rt->width, rt->height, 0, 0);
     d3dhw_fb_changed = TRUE;            /* viewport, scissor and depth state were reset */
     hw.rt = rt;
     hw.z = z;

@@ -47,6 +47,17 @@ void pb_nv50_2d_blit(struct pb *p, u32 dx, u32 dy, u32 w, u32 h, u32 sx, u32 sy)
 void pb_nv50_2d_blit_scaled(struct pb *p, u32 dx, u32 dy, u32 dw, u32 dh, u32 du_int, u32 du_frac, u32 dv_int,
                             u32 dv_frac, u32 sx_int, u32 sx_frac, u32 sy_int, u32 sy_frac);
 
+/* The same with the BLIT_CONTROL word given: NV50_2D_BLIT_CONTROL_FILTER_*
+ * (point sampled, or bilinear: the multisample resolve of
+ * core/msaa.h) | NV50_2D_BLIT_CONTROL_ORIGIN_* (where the engine takes
+ * SRC + i * DU to be: ORIGIN_CENTER is the measured point-sampling rule,
+ * CORNER what Mesa's resolve uses). The integer parts of SRC_X / SRC_Y are
+ * signed (rnndb: "int"); a replication upload starts before the first
+ * element. 17 words. */
+#define PB_NV50_2D_BLIT_CTL_WORDS 17
+void pb_nv50_2d_blit_ctl(struct pb *p, u32 control, u32 dx, u32 dy, u32 dw, u32 dh, u32 du_int, u32 du_frac,
+                         u32 dv_int, u32 dv_frac, s32 sx_int, u32 sx_frac, s32 sy_int, u32 sy_frac);
+
 /* Colour key for the blits that follow: COLOR_KEY_FORMAT, COLOR_KEY,
  * COLOR_KEY_ENABLE (format NV50_2D_COLOR_KEY_FORMAT_*). 4 words. */
 #define PB_NV50_2D_COLOR_KEY_WORDS 4

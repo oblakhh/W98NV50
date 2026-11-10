@@ -5,6 +5,7 @@
  */
 #include "gpu3d.h"
 #include "g3d.h"
+#include "msaa.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include <stdio.h>
@@ -151,9 +152,16 @@ void gpu3d_close(struct gpu3d *g)
  * miptree.c nv50_mt_choose_storage_type). */
 int gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 flags)
 {
+    return gpu3d_targets_ms(g, n, w, h, format, bpp, 1, flags);
+}
+
+int gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 samples, u32 flags)
+{
     struct pb *p = &g->bc.pb;
-    u32 i, rows = 8, zpitch;
+    u32 i, rows = 8, zpitch, ew, eh;
     if (n == 0 || n > GPU3D_MAX_RT) return 1;
+    samples = nv50_ms_level(samples);
+    if (samples > 1) flags |= GPU3D_TILED;      /* a multisampled pitch target raises RT_PITCH_WITH_MSAA */
     for (i = 0; i < GPU3D_MAX_RT; i++)
         if (g->rt[i]) {
             nv50_bo_free(g->core, g->rt[i]->handle, 0, 0);
@@ -165,20 +173,27 @@ int gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32
     }
     if (flags & GPU3D_ZETA) flags |= GPU3D_TILED;
     g->tiled = (flags & GPU3D_TILED) != 0;
-    while (rows < h) rows <<= 1;
+    g->ms = samples;
+    g->ms_x = nv50_ms_shift_x(samples);
+    g->ms_y = nv50_ms_shift_y(samples);
+    ew = w << g->ms_x;                          /* the surfaces in elements (core/msaa.h) */
+    eh = h << g->ms_y;
+    while (rows < eh) rows <<= 1;
     g->nrt = n;
     g->w = w;
     g->h = h;
     g->format = format;
     g->bpp = bpp;
-    g->pitch = (w * bpp + 63) & ~63u;
+    g->pitch = (ew * bpp + 63) & ~63u;
     for (i = 0; i < n; i++) {
-        g->rt[i] = g->tiled ? bo_kind(g->core, (u64)g->pitch * ((h + 3) & ~3u), bpp == 16 ? 0x74 : 0x70, "render target")
+        g->rt[i] = g->tiled ? bo_kind(g->core, (u64)g->pitch * ((eh + 3) & ~3u),
+                                      bpp == 16 ? 0x74 : nv50_ms_kind(0x70, samples), "render target")
                             : bo(g->core, (u64)g->pitch * rows, "render target");
         if (!g->rt[i]) return 1;
     }
-    zpitch = (w * 4 + 63) & ~63u;
-    if ((flags & GPU3D_ZETA) && !(g->zeta = bo_kind(g->core, (u64)zpitch * ((h + 3) & ~3u), 0x40, "zeta"))) return 1;
+    zpitch = (ew * 4 + 63) & ~63u;
+    if ((flags & GPU3D_ZETA) &&
+        !(g->zeta = bo_kind(g->core, (u64)zpitch * ((eh + 3) & ~3u), nv50_ms_kind(0x40, samples), "zeta"))) return 1;
     nv50_bar_flush(g->core);
 
     {
@@ -189,10 +204,16 @@ int gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32
             rt[i].tiled = g->tiled;
             rt[i].pitch = g->pitch;
         }
-        g3d_targets(p, n, rt, w, h);
-        g3d_zeta(p, g->zeta ? g->zeta->gpu : 0, NV_G80_ZETA_FORMAT_Z32_FLOAT, w, h);
+        g3d_targets(p, n, rt, w, h, g->ms_x, g->ms_y);
+        g3d_zeta(p, g->zeta ? g->zeta->gpu : 0, NV_G80_ZETA_FORMAT_Z32_FLOAT, w, h, g->ms_x, g->ms_y);
+        g3d_ms_mode(p, nv50_ms_mode(samples));
     }
     return 0;
+}
+
+void gpu3d_multisample(struct gpu3d *g, u32 enable)
+{
+    g3d_ms_enable(&g->bc.pb, enable);
 }
 
 /* nv50_clear (surface.c:457-562): all layers, all four components */
@@ -430,6 +451,11 @@ static size_t surf_off(u32 tiled, u32 pitch, u32 bpp, u32 x, u32 y)
     return ((size_t)(y / 4) * (pitch / 64) + (x * bpp) / 64) * 256 + (y % 4) * 64 + (x * bpp) % 64;
 }
 
+size_t gpu3d_tiled_off(u32 pitch, u32 bpp, u32 x, u32 y)
+{
+    return surf_off(1, pitch, bpp, x, y);
+}
+
 const void *gpu3d_pixel(const struct gpu3d *g, u32 rt, u32 x, u32 y)
 {
     return (const u8 *)g->rt[rt]->cpu + surf_off(g->tiled, g->pitch, g->bpp, x, y);
@@ -439,6 +465,6 @@ float gpu3d_depth(const struct gpu3d *g, u32 x, u32 y)
 {
     float z;
     if (!g->zeta) return 0.0f;
-    memcpy(&z, (const u8 *)g->zeta->cpu + surf_off(1, (g->w * 4 + 63) & ~63u, 4, x, y), 4);
+    memcpy(&z, (const u8 *)g->zeta->cpu + surf_off(1, ((g->w << g->ms_x) * 4 + 63) & ~63u, 4, x, y), 4);
     return z;
 }

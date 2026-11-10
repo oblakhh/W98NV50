@@ -5,6 +5,8 @@
  *   build/shader-gpu fixtures [name]   S1..: the shader fixtures on the card
  *   build/shader-gpu ff                S4: the fixed-function suite on the card
  *   build/shader-gpu filter            S4: the texture unit's linear filter weights
+ *   build/shader-gpu msaa [2|4|8]      T10 F1: multisampled targets, the sample pattern,
+ *                                      the 2D engine's resolve and upload (msaa_gpu.c)
  *
  * Needs the card bound to vfio-pci and the Win98 VM off (make hw-test).
  */
@@ -12,6 +14,7 @@
 #include "fixtures_gpu.h"
 #include "ff_gpu.h"
 #include "assume_gpu.h"
+#include "msaa_gpu.h"
 #include "g3d.h"
 #include "pb_nv50.h"
 #include "nv50_gpu.h"
@@ -800,7 +803,7 @@ int main(int argc, char **argv)
 {
     int r;
     if (argc < 2) {
-        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff\n");
+        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -844,6 +847,13 @@ int main(int argc, char **argv)
         struct gpu3d g;
         if ((r = gpu3d_open(&g, &core)) == 0) {
             r = gpu_fixtures(&g, argc - 1, argv + 1);
+            gpu3d_close(&g);
+        }
+    }
+    else if (!strcmp(argv[1], "msaa")) {
+        struct gpu3d g;
+        if ((r = gpu3d_open(&g, &core)) == 0) {
+            r = gpu_msaa(&g, argc - 1, argv + 1);
             gpu3d_close(&g);
         }
     }

@@ -51,6 +51,22 @@ int main(void)
     last = find(ring, start, p.cur, NV50_2D_BLIT_SRC_Y_INT, &v);
     CHECK(last == (int)p.cur - 1 && v == 7);    /* SRC_Y_INT starts the blit: the last word */
 
+    CHECK(find(ring, start, p.cur, NV50_2D_BLIT_CONTROL, &v) >= 0 &&
+          v == (NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE | NV50_2D_BLIT_CONTROL_ORIGIN_CENTER));
+
+    /* the multisample resolve (core/msaa.h): bilinear, corner origin, a
+     * negative source origin pushed as two's complement */
+    start = p.cur;
+    pb_nv50_2d_blit_ctl(&p, NV50_2D_BLIT_CONTROL_FILTER_BILINEAR | NV50_2D_BLIT_CONTROL_ORIGIN_CORNER, 0, 0, 64, 64,
+                        2, 0, 2, 0, -1, 0xc0000000u, 1, 0);
+    CHECK(p.cur - start == PB_NV50_2D_BLIT_CTL_WORDS);
+    CHECK(find(ring, start, p.cur, NV50_2D_BLIT_CONTROL, &v) >= 0 && v == 0x11);
+    CHECK(find(ring, start, p.cur, NV50_2D_BLIT_DU_DX_INT, &v) >= 0 && v == 2);
+    CHECK(find(ring, start, p.cur, NV50_2D_BLIT_SRC_X_INT, &v) >= 0 && v == 0xffffffffu);
+    CHECK(find(ring, start, p.cur, NV50_2D_BLIT_SRC_X_FRACT, &v) >= 0 && v == 0xc0000000u);
+    last = find(ring, start, p.cur, NV50_2D_BLIT_SRC_Y_INT, &v);
+    CHECK(last == (int)p.cur - 1 && v == 1);
+
     start = p.cur;
     pb_nv50_2d_blit(&p, 1, 2, 3, 4, 5, 6);
     CHECK(p.cur - start == PB_NV50_2D_BLIT_WORDS);

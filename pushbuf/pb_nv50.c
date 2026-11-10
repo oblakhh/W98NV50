@@ -107,7 +107,14 @@ void pb_nv50_2d_blit(struct pb *p, u32 dx, u32 dy, u32 w, u32 h, u32 sx, u32 sy)
 void pb_nv50_2d_blit_scaled(struct pb *p, u32 dx, u32 dy, u32 dw, u32 dh, u32 du_int, u32 du_frac, u32 dv_int,
                             u32 dv_frac, u32 sx_int, u32 sx_frac, u32 sy_int, u32 sy_frac)
 {
-    pb_method1(p, NV50_SUBCH_2D, NV50_2D_BLIT_CONTROL, NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE);
+    pb_nv50_2d_blit_ctl(p, NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE | NV50_2D_BLIT_CONTROL_ORIGIN_CENTER, dx, dy, dw, dh,
+                        du_int, du_frac, dv_int, dv_frac, (s32)sx_int, sx_frac, (s32)sy_int, sy_frac);
+}
+
+void pb_nv50_2d_blit_ctl(struct pb *p, u32 control, u32 dx, u32 dy, u32 dw, u32 dh, u32 du_int, u32 du_frac,
+                         u32 dv_int, u32 dv_frac, s32 sx_int, u32 sx_frac, s32 sy_int, u32 sy_frac)
+{
+    pb_method1(p, NV50_SUBCH_2D, NV50_2D_BLIT_CONTROL, control);
     pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_DST_X, 4);
     pb_push(p, dx);
     pb_push(p, dy);
@@ -120,9 +127,9 @@ void pb_nv50_2d_blit_scaled(struct pb *p, u32 dx, u32 dy, u32 dw, u32 dh, u32 du
     pb_push(p, dv_int);
     pb_begin(p, NV50_SUBCH_2D, NV50_2D_BLIT_SRC_X_FRACT, 4);   /* SRC_Y_INT last: starts the blit */
     pb_push(p, sx_frac);
-    pb_push(p, sx_int);
+    pb_push(p, (u32)sx_int);
     pb_push(p, sy_frac);
-    pb_push(p, sy_int);
+    pb_push(p, (u32)sy_int);
 }
 
 void pb_nv50_2d_color_key(struct pb *p, u32 enable, u32 format, u32 key)

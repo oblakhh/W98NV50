@@ -35,7 +35,10 @@ struct gpu3d {
     u32 tiled;                          /* render targets block-linear (tile mode 0) */
     u32 vp_next, fp_next;               /* next free code offset in each segment (a ring) */
     struct nv50_bo *tex[GPU3D_MAX_TEX];
-    u32 nrt, w, h, pitch, format, bpp;  /* render targets: pitch-linear, all alike */
+    u32 nrt, w, h, pitch, format, bpp;  /* render targets: pitch-linear, all alike; w x h in pixels */
+    u32 ms, ms_x, ms_y;                 /* samples a pixel (1, 2, 4, 8) and the block shifts (core/msaa.h):
+                                         * the surfaces hold (w << ms_x) x (h << ms_y) elements, pitch is
+                                         * the element row */
     u32 draws;
 };
 
@@ -50,6 +53,14 @@ void gpu3d_close(struct gpu3d *g);
 #define GPU3D_TILED  1u
 #define GPU3D_ZETA   2u
 int  gpu3d_targets(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 flags);
+/* the same at `samples` a pixel (docs/fsaa-plan.md, core/msaa.h): the
+ * targets and the Z buffer (w << ms_x) x (h << ms_y) elements of the
+ * multisampled kinds (0x70 / 0x78 / 0x79, 0x40 + ms), block-linear
+ * always; MULTISAMPLE_MODE set with them. gpu3d_pixel / gpu3d_depth then
+ * take element coordinates. */
+int  gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, u32 samples, u32 flags);
+/* MULTISAMPLE_ENABLE: coverage per sample (1) or one value a pixel in every sample (0) */
+void gpu3d_multisample(struct gpu3d *g, u32 enable);
 void gpu3d_clear(struct gpu3d *g, const float rgba[4]);
 void gpu3d_clear_depth(struct gpu3d *g, float z);
 
@@ -81,7 +92,10 @@ void gpu3d_point_size(struct gpu3d *g, float size);
 
 /* Fence after rendering and wait; 0 = the render targets can be read. */
 int  gpu3d_finish(struct gpu3d *g, u32 timeout_ms);
+/* element (x, y) of the target / the Z buffer (pixel (x, y) at 1x) */
 const void *gpu3d_pixel(const struct gpu3d *g, u32 rt, u32 x, u32 y);
 float gpu3d_depth(const struct gpu3d *g, u32 x, u32 y);
+/* the byte offset of element (x, y) in a tile-mode-0 surface of the given element pitch */
+size_t gpu3d_tiled_off(u32 pitch, u32 bpp, u32 x, u32 y);
 
 #endif
