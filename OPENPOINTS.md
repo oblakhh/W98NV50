@@ -269,19 +269,48 @@ stabilisation and compatibility, then OpenGL (section 6).
     refused and its state tokens execute instead; and another process's
     EXECUTE can walk the arena while a recording compacts it. Part of the
     HAL not being serialised across processes (Two processes, below).
-  - MULTIPLYTRANSFORM inside a recording is replayed as a multiply on
-    every apply (D3D8 records the product). Shader constants and the
-    pixel shader handle are refreshed by CAPTURE since phase 6 (d3d8test
-    scene pending).
+  - ~~MULTIPLYTRANSFORM inside a recording is replayed as a multiply on
+    every apply (D3D8 records the product)~~. Done 2026-11-10 (commit
+    `p6: hal: state blocks record MultiplyTransform's product; ...`):
+    the recorded token becomes a SETTRANSFORM of m times the transform as
+    the block so far, else the context, has it (dp2.c
+    sb_record_product). Shader constants and the pixel shader handle are
+    refreshed by CAPTURE since phase 6 (d3d8test scenes `state block
+    D3DSBT_ALL ...` and `state block recorded: SetPixelShader ...`).
+    **To verify in the VM**: `d3d8test` prints `d3d8test: ok   state
+    block recorded with MultiplyTransform: applied twice as once` (a FAIL
+    with the blue rectangle 8, 6 further off is the old replay); in the log,
+    once, `state block: MULTIPLYTRANSFORM recorded as its product` (only
+    if the 24 state-block lines of the session are not used up).
   - Blocks and declarations of a process that dies without
     ContextDestroy/ContextDestroyAll stay until the table or arena is
     full (its contexts stay in the context table too; same as the buffer
     objects below).
-  - User-memory streams have no known size (`call_um_size` 0xFFFFFFFF):
+  - ~~User-memory streams have no known size (`call_um_size` 0xFFFFFFFF):
     with a stride shorter than the layout, the copy reads up to
-    vsize - stride bytes past the application's last vertex. Use the DP2
-    header's vertex count once it is verified what it holds for
-    SETSTREAMSOURCEUM calls.
+    vsize - stride bytes past the application's last vertex~~. Done
+    2026-11-10 (same commit): the call's dwVertexLength is no size for
+    DX8 calls (10 vertices of 32 bytes in every logged DX8 call since
+    2026-11-07, draws or none), and the DP2 header's wPrimitiveCount
+    counts the draw records (each with its own start and
+    PrimitiveCount; DDK `D3DHAL_DP2DRAWPRIMITIVE`), so each draw now
+    reads exactly its own vertices from user memory, nv x stride bytes
+    from its start, the last vertex's layout past its stride as 0
+    (dp2.c draw8). **To verify in the VM**: `d3d8test` (no arguments)
+    prints these three lines (`ok` and three spaces):
+
+        d3d8test: ok   UP guard page: PAGE_NOACCESS after the array
+        d3d8test: ok   UP guard page: DrawPrimitiveUP of 204 vertices at stride 20, FVF of 28 bytes (00000000)
+        d3d8test: ok   DrawPrimitiveUP: 204 vertices ending at a PAGE_NOACCESS page, stride 20 under a 28-byte FVF
+
+    (stride 28 after an `info: UP guard page: ... refused` line if the
+    runtime refuses the short stride), and the log's `DP2 ctx N:
+    DRAWPRIMITIVE: stream 0 from user memory: 204 vertices from byte 0,
+    stride 20, layout 28: 4080 bytes read (dwVertexLength ...)` (or
+    DRAWPRIMITIVE2) shows the runtime passed the array itself (if the line is
+    missing, the runtime copied it into its own buffer and the scene
+    did not reach this path: raise GUARD_BANDS). With the old HAL the
+    scene faults inside DrawPrimitives2 and Windows hangs.
 - **Two processes inside the HAL at once** ("DestroySurface entered while
   DrawPrimitives2 is inside", 3DMark2001, 2026-11-07): nothing serialises
   the HAL's entry points across processes; the draw state (`call`), the

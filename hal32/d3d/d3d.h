@@ -165,6 +165,7 @@ void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
 void tnl_init(D3DCTX *c);
 void tnl_set_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);
 void tnl_multiply_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m);  /* D7: m * current */
+void tnl_mat_mul(D3DMATRIX *r, const D3DMATRIX *a, const D3DMATRIX *b);    /* r = a * b */
 const D3DMATRIX *tnl_transform(const D3DCTX *c, DWORD type);            /* the current matrix, NULL: no such type */
 BOOL tnl_light_get(const D3DCTX *c, DWORD index, BYTE *on, D3DLIGHT7 *l);
 void tnl_create_light(D3DCTX *c, DWORD index);

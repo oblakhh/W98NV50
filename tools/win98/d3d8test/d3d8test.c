@@ -21,7 +21,9 @@
  * numbers (D3DTEXF_*) for magnification and the mip filter. Vertex
  * declarations (fixed-function vertex shaders) over several streams, with
  * SKIP, a second texture-coordinate set and normals on their own stream.
- * State blocks (recorded, applied, captured, D3DSBT_ALL).
+ * State blocks (recorded, applied, captured, D3DSBT_ALL, MultiplyTransform
+ * recorded as its product). A DrawPrimitiveUP array that ends at a
+ * PAGE_NOACCESS page, with a stride shorter than the FVF.
  *
  * T9 (aniso_tests): anisotropic filtering at 1x..16x on a floor seen at a
  * steep angle, measured as the stripes' contrast in bands of rows, and
@@ -1324,6 +1326,117 @@ static void scene_stateblock(void)
     want_rect(72, 8, 120, 56, 0x00FF0000);
     want_rect(8, 72, 56, 120, 0x0000FF00);
     want_rect(72, 72, 120, 120, 0x00FFFF00);
+}
+
+/* untransformed rectangle [x0, x1) x [y0, y1) in colour c (6 list vertices) */
+static void lv_draw_rect(int x0, int y0, int x1, int y1, DWORD c)
+{
+    LV v[6];
+    lv_rect(v, x0, y0, x1, y1, c);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(LV));
+}
+
+/* A state block recorded as MultiplyTransform(WORLD, translate (8, 6))
+ * over an identity world (OPENPOINTS.md §2). D3D8 records the product:
+ * the block sets that translation however often it is applied (the HAL
+ * replayed the multiply until 2026-11-10: applied twice, 16, 12). Red
+ * right after recording (recording does not change the world: in place),
+ * green after one apply, blue after the world is reset to identity and
+ * the block applied twice: green and blue both 8, 6 off. */
+static void scene_sb_multiply(void)
+{
+    D3DMATRIX i, p, t;
+    DWORD h = 0;
+    HRESULT hr;
+    ident(&i);
+    ident(&t);
+    t._41 = 8.0f;
+    t._42 = 6.0f;
+    ortho(&p);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_VIEW, &i);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_PROJECTION, &p);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
+    IDirect3DDevice8_SetVertexShader(g_dev, LV_FVF);
+    IDirect3DDevice8_BeginStateBlock(g_dev);
+    IDirect3DDevice8_MultiplyTransform(g_dev, D3DTS_WORLD, &t);
+    hr = IDirect3DDevice8_EndStateBlock(g_dev, &h);
+    check(SUCCEEDED(hr), "BeginStateBlock, MultiplyTransform(WORLD), EndStateBlock (%08lx), handle %lx", hr, h);
+    lv_draw_rect(4, 4, 30, 20, 0x00FF0000);                /* in place */
+    if (h) IDirect3DDevice8_ApplyStateBlock(g_dev, h);
+    lv_draw_rect(4, 40, 30, 60, 0x0000FF00);               /* 12, 46 - 38, 66 */
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
+    if (h) {
+        IDirect3DDevice8_ApplyStateBlock(g_dev, h);
+        IDirect3DDevice8_ApplyStateBlock(g_dev, h);
+    }
+    lv_draw_rect(60, 40, 100, 70, 0x000000FF);             /* 68, 46 - 108, 76 */
+    if (h) IDirect3DDevice8_DeleteStateBlock(g_dev, h);
+    IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
+    want_fill(0x00202020);
+    want_rect(4, 4, 30, 20, 0x00FF0000);
+    want_rect(12, 46, 38, 66, 0x0000FF00);
+    want_rect(68, 46, 108, 76, 0x000000FF);
+}
+
+/* DrawPrimitiveUP from an array that ends where a PAGE_NOACCESS page
+ * begins (OPENPOINTS.md §2): the HAL must read the draw's vertices and
+ * nothing past them. 204 vertices (34 bands of two triangles: well above
+ * the few vertices the runtime copies into its own buffer instead of
+ * passing user memory) of the 20-byte TLV, drawn with the 28-byte FVF
+ * XYZRHW | DIFFUSE | TEX1 at stride 20: each vertex's texture coordinates
+ * read 8 bytes of the next vertex (unused: no texture), and the last
+ * vertex's lie in the guard page. The HAL read them until 2026-11-10 (a
+ * fault inside DrawPrimitives2 hangs Windows; with that HAL this scene
+ * hangs). If the runtime refuses a stride shorter than the FVF, the same
+ * array of TTLV at stride 28: then too no byte past it may be read. */
+#define GUARD_BANDS 34
+static BYTE *g_guard_mem;               /* freed after the comparison (run's g_after) */
+static void guard_free(void)
+{
+    if (g_guard_mem) VirtualFree(g_guard_mem, 0, MEM_RELEASE);
+    g_guard_mem = NULL;
+}
+
+static void scene_up_guard(void)
+{
+    BYTE *mem = g_guard_mem, *base;
+    DWORD old, k, stride = sizeof(TLV), pass;
+    HRESULT hr = E_FAIL;
+    BOOL guarded;
+    want_fill(0x00202020);
+    if (!mem) {
+        check(FALSE, "UP guard page: VirtualAlloc failed");
+        return;
+    }
+    guarded = VirtualProtect(mem + 2 * 4096, 4096, PAGE_NOACCESS, &old);
+    check(guarded, "UP guard page: PAGE_NOACCESS after the array");
+    for (pass = 0; guarded && pass < 2; pass++) {
+        stride = pass ? sizeof(TTLV) : sizeof(TLV);
+        base = mem + 2 * 4096 - GUARD_BANDS * 6 * stride;
+        for (k = 0; k < GUARD_BANDS; k++) {
+            TTLV q[6];
+            DWORD c = (k & 1) ? 0x0000FF00 : 0x00FF0000, j;
+            int x0 = 16, x1 = 112, y0 = 8 + 3 * (int)k, y1 = y0 + 3;
+            TLV t[6];
+            t[0] = tv((float)x0, (float)y0, c); t[1] = tv((float)x1, (float)y0, c); t[2] = tv((float)x0, (float)y1, c);
+            t[3] = tv((float)x1, (float)y0, c); t[4] = tv((float)x1, (float)y1, c); t[5] = tv((float)x0, (float)y1, c);
+            for (j = 0; j < 6; j++) {
+                CopyMemory(&q[j], &t[j], sizeof(TLV));
+                q[j].u = q[j].v = 0.0f;
+                CopyMemory(base + (k * 6 + j) * stride, &q[j], stride);
+            }
+        }
+        IDirect3DDevice8_SetVertexShader(g_dev, TTLV_FVF);
+        hr = IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, GUARD_BANDS * 2, base, stride);
+        if (SUCCEEDED(hr)) break;
+        say("info: UP guard page: DrawPrimitiveUP at stride %lu with the %u-byte FVF refused (%08lx)", stride,
+            (unsigned)sizeof(TTLV), hr);
+    }
+    check(SUCCEEDED(hr), "UP guard page: DrawPrimitiveUP of %u vertices at stride %lu, FVF of %u bytes (%08lx)",
+          GUARD_BANDS * 6, stride, (unsigned)sizeof(TTLV), hr);
+    if (SUCCEEDED(hr))
+        for (k = 0; k < GUARD_BANDS; k++)
+            want_rect(16, 8 + 3 * (int)k, 112, 11 + 3 * (int)k, (k & 1) ? 0x0000FF00 : 0x00FF0000);
 }
 
 /* ------------------------------ vertex and pixel shaders (phase 6) */
@@ -3177,6 +3290,10 @@ static void tests(void)
     run(s_three_ib, "DrawIndexedPrimitive, 32-bit indices", 0);
     check(g_ok, "32-bit index buffer created");
     run(s_three_iup, "DrawIndexedPrimitiveUP, MinIndex 2", 0);
+    g_guard_mem = (BYTE *)VirtualAlloc(NULL, 3 * 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    g_after = guard_free;
+    run(scene_up_guard, "DrawPrimitiveUP: 204 vertices ending at a PAGE_NOACCESS page, stride 20 under a 28-byte FVF",
+        0);
     run(scene_points_lines, "points, lines, a line strip", 0);
     run(scene_depth, "depth test LESS on D16", 0);
     g_arg = 1;
@@ -3210,6 +3327,7 @@ static void tests(void)
     cube_tests();
     dxt_alpha_tests();
     run(scene_stateblock, "state blocks: record, apply, capture, CreateStateBlock(ALL)", 0);
+    run(scene_sb_multiply, "state block recorded with MultiplyTransform: applied twice as once", 1);
     g_ptex = make_tex(4, 4, 1, tx_cols);
     for (i = 0; i < 3; i++) {
         static const char *pn[3] = { "camera-space texgen, COUNT3 | PROJECTED", "the same behind BUMPENVMAP, bump 0",

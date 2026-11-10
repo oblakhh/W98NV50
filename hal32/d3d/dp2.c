@@ -333,7 +333,8 @@ static DWORD n_unknown_rt;           /* SETRENDERTARGET handles we do not know, 
 /* this call's user-memory vertices (SETSTREAMSOURCEUM), for every context
  * of the process: DrawPrimitives2 sets them before it walks the tokens */
 static const BYTE *call_um;
-static DWORD call_um_size;              /* bytes, 0xFFFFFFFF: not known */
+static DWORD call_um_len;               /* the call's dwVertexLength: logged, not trusted (draw8) */
+#define UM_SIZE_UNKNOWN 0xFFFFFFFFul    /* stream_mem's size of user memory: draw8 bounds it by the draw */
 static DWORD n_bad8;                    /* DX8 draws refused, logged */
 
 static DWORD verts_for(DWORD pt, DWORD n)
@@ -383,7 +384,7 @@ static const BYTE *buffer_of_(D3DCTX *ctx, DWORD handle, DWORD *size)
 /* stream s's memory and size: a vertex buffer, or the call's user memory */
 static const BYTE *stream_mem(D3DCTX *ctx, DWORD s, DWORD *size)
 {
-    if (ctx->strm_um & (1u << s)) { *size = call_um_size; return call_um; }
+    if (ctx->strm_um & (1u << s)) { *size = UM_SIZE_UNKNOWN; return call_um; }
     return buffer_of(ctx, ctx->strm_handle[s], size);
 }
 
@@ -554,6 +555,7 @@ static void first_format(D3DCTX *ctx, DWORD op, const BYTE *v, DWORD stride, DWO
 }
 
 static DWORD n_trace8;                  /* the first DX8 draws, step by step */
+static DWORD n_um8;                     /* DX8 draws from user memory, logged */
 
 /* One DX8 draw token record. The layout's streams start at one vertex
  * index, vfirst; DRAWPRIMITIVE2, CLIPPEDTRIANGLEFAN and
@@ -647,9 +649,29 @@ static void draw8(D3DCTX *ctx, DWORD op, const BYTE *rec)
          * generated, so the bytes read are unused (2026-11-07). Every
          * vertex must start inside the buffer; what lies past it reads
          * as 0 (draw.c copy_streams). */
-        avail[s] = size[s] == 0xFFFFFFFFul ? 0xFFFFFFFFul
+        avail[s] = size[s] == UM_SIZE_UNKNOWN ? UM_SIZE_UNKNOWN
                  : start < (__int64)size[s] ? (DWORD)((__int64)size[s] - start) : 0;
-        if (start < 0 || (size[s] != 0xFFFFFFFFul &&
+        if (ctx->strm_um & (1u << s)) {
+            /* User memory (DrawPrimitiveUP / DrawIndexedPrimitiveUP) has
+             * no size the HAL is told: the call's dwVertexLength is not
+             * it for DX8 calls (the logged calls of every DX8 context
+             * since 2026-11-07 give 10 vertices of size 32, whatever they
+             * draw, also with no draw at all), and the DP2 header's
+             * wPrimitiveCount counts the draw records, each with its own
+             * PrimitiveCount and start (DDK D3DHAL_DP2DRAWPRIMITIVE;
+             * draw8 runs once per record). The application's array holds
+             * the draw's vertices at stride bytes each, so that is what is
+             * read: nv vertices from start, the last only up to its stride
+             * when the layout is longer (the rest reads as 0, as past a
+             * vertex buffer). */
+            DWORD st = ctx->strm_stride[s], last = st && st < L->vsize[s] ? st : L->vsize[s];
+            avail[s] = (DWORD)((__int64)(nv - 1) * st + last);
+            if (n_um8++ < 8)
+                hal_log("DP2 ctx %lu: %s: stream %lu from user memory: %lu vertices from byte %ld, stride %lu, "
+                        "layout %u: %lu bytes read (dwVertexLength %lu)", ctx->id, opname(op), s, nv, (long)start, st,
+                        L->vsize[s], avail[s], call_um_len);
+        }
+        if (start < 0 || (size[s] != UM_SIZE_UNKNOWN &&
                           start + (__int64)(nv - 1) * ctx->strm_stride[s] >= (__int64)size[s])) {
             if (n_bad8 < 16)
                 hal_log("DP2 ctx %lu: %s: stream %lu from byte %ld, %lu vertices of stride %lu (%lu bytes, layout %u) "
@@ -1064,6 +1086,55 @@ static BOOL sb_records(DWORD op)
     return FALSE;
 }
 
+/* the matrix block b sets for transform `type` in its records before
+ * `limit` (its last SETTRANSFORM of that type); FALSE: it sets none */
+static BOOL sb_block_transform(int b, DWORD type, const BYTE *limit, D3DMATRIX *m)
+{
+    const BYTE *p = sb_arena + sb[b].off, *end = p + sb[b].len;
+    BOOL found = FALSE;
+    while (p + sizeof(D3DHAL_DP2COMMAND) <= end && p < limit) {
+        const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)p;
+        const BYTE *next = token_end(c, end, 0);
+        if (!next || next > end) break;
+        if (c->bCommand == D3DDP2OP_SETTRANSFORM) {
+            const D3DHAL_DP2SETTRANSFORM *t = (const D3DHAL_DP2SETTRANSFORM *)(c + 1);
+            DWORD i;
+            for (i = 0; i < c->wStateCount && (const BYTE *)(t + i) < limit; i++)
+                if ((DWORD)t[i].xfrmType == type) { *m = t[i].matrix; found = TRUE; }
+        }
+        p = next;
+    }
+    return found;
+}
+
+/* MULTIPLYTRANSFORM recorded at the top of block b (token t, already in
+ * the arena): D3D8 records the product, so the block sets the resulting
+ * matrix on every apply (applied twice it gives what it gives once; the
+ * multiply replayed until 2026-11-10 compounded). Each record's matrix
+ * becomes m * the transform as the block leaves it so far (its last
+ * SETTRANSFORM of that type, earlier records of this token included),
+ * else as the context has it now (recording does not change it), and the
+ * token a SETTRANSFORM: the two records have the same layout (type,
+ * matrix). CAPTURE then refreshes it like any recorded SETTRANSFORM. A
+ * transform type the HAL does not keep leaves the token a multiply
+ * (which does nothing then). */
+static void sb_record_product(D3DCTX *ctx, int b, D3DHAL_DP2COMMAND *t)
+{
+    D3DHAL_DP2SETTRANSFORM *r = (D3DHAL_DP2SETTRANSFORM *)(t + 1);
+    DWORD i;
+    if (sizeof(D3DHAL_DP2SETTRANSFORM) != sizeof(D3DHAL_DP2MULTIPLYTRANSFORM)) return;
+    for (i = 0; i < t->wStateCount; i++)
+        if (!tnl_transform(ctx, (DWORD)r[i].xfrmType)) return;
+    t->bCommand = D3DDP2OP_SETTRANSFORM;
+    for (i = 0; i < t->wStateCount; i++) {
+        D3DMATRIX base;
+        if (!sb_block_transform(b, (DWORD)r[i].xfrmType, (const BYTE *)&r[i], &base))
+            base = *tnl_transform(ctx, (DWORD)r[i].xfrmType);
+        tnl_mat_mul(&r[i].matrix, &r[i].matrix, &base);
+    }
+    sb_log(ctx, "MULTIPLYTRANSFORM recorded as its product (handle, records)", sb[b].handle, t->wStateCount);
+}
+
 /* a token [c, end) while ctx records: into the block; TRUE if taken */
 static BOOL sb_record(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c, const BYTE *end)
 {
@@ -1081,6 +1152,8 @@ static BOOL sb_record(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c, const BYTE *end)
     CopyMemory(sb_arena + sb_top, c, n);
     sb_top += n;
     sb[i].len += n;
+    if (c->bCommand == D3DDP2OP_MULTIPLYTRANSFORM)
+        sb_record_product(ctx, i, (D3DHAL_DP2COMMAND *)(sb_arena + sb_top - n));
     return TRUE;
 }
 
@@ -1187,7 +1260,7 @@ static void sb_capture(D3DCTX *ctx, int b)
             }
             break;
         }
-        default:                        /* WINFO, MULTIPLYTRANSFORM: as recorded */
+        default:                        /* WINFO, MULTIPLYTRANSFORM of a type not kept: as recorded */
             break;
         }
         p = next;
@@ -1313,7 +1386,7 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
         /* D7: SETSTREAMSOURCEUM's vertices are this call's user memory */
         call_um = (d->dwFlags & D3DHALDP2_USERMEMVERTICES) && d->lpVertices ? (const BYTE *)d->lpVertices + d->dwVertexOffset
                                                                           : NULL;
-        call_um_size = 0xFFFFFFFFul;
+        call_um_len = d->dwVertexLength;
     }
     if (ctx->dp2_calls <= 8 || (ctx->dp2_calls & 1023) == 0)
         D3D_LOG("DP2 ctx %lu call %lu: flags %lx, FVF %lx, vertex size %lu, commands %lu bytes, vertices %lu..+%lu (%s)",

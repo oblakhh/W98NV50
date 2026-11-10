@@ -282,14 +282,21 @@ Design decisions taken for D7 (2026-11-07):
   the block and not executed (as vmhal9x); EXECUTE replays them through
   the normal token path; CAPTURE rewrites each recorded value from the
   context's current state (stage states from a copy kept as the runtime
-  sent them, before the DX8 filter mapping). Blocks live in a 1 MB arena
+  sent them, before the DX8 filter mapping). A MULTIPLYTRANSFORM is
+  recorded as its product, a SETTRANSFORM of m times the transform as
+  the block or else the context has it (D3D8 records the result; a
+  replayed multiply compounded on every apply). Blocks live in a 1 MB arena
   in the shared data, compacted when full, one recording at a time.
   CREATE (pure devices only) is logged, not done.
 - `D3DPTEXTURECAPS_PROJECTED` is advertised: without it the runtime
   strips D3DTTFF_PROJECTED and the count before the driver sees them.
 - A stream stride shorter than the layout is accepted (DX8 does not
   check it): the elements read into the next vertex, past the buffer's
-  end as 0.
+  end as 0. A user-memory stream (SETSTREAMSOURCEUM) has no size the
+  runtime tells (DX8 calls carry dwVertexLength 10 whatever they draw):
+  each draw reads exactly its vertices, stride bytes each, so nothing
+  past the application's last vertex (`DP2 ctx N: ...: stream S from
+  user memory: ...` logs the first eight).
 
 Progress: **D7 started 2026-11-07**: d3d8test 52 checks, 0 failures;
 3DMark2001 SE completes (5345 3DMarks, the shader tests skipped as "not

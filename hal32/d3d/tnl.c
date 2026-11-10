@@ -61,21 +61,28 @@ const D3DMATRIX *tnl_transform(const D3DCTX *c, DWORD type)
          : type >= 256 && type < 260 ? &c->world[type - 256] : NULL;
 }
 
-void tnl_multiply_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m)
+/* r = a * b (r may be a or b) */
+void tnl_mat_mul(D3DMATRIX *r, const D3DMATRIX *a, const D3DMATRIX *b)
 {
-    const D3DMATRIX *cur = tnl_transform(c, type);
-    const float *a = &m->_11, *b;
-    D3DMATRIX r;
-    float *o = &r._11;
+    const float *x = &a->_11, *y = &b->_11;
+    D3DMATRIX t;
+    float *o = &t._11;
     int i, j, k;
-    if (!cur) return;
-    b = &cur->_11;
     for (i = 0; i < 4; i++)
         for (j = 0; j < 4; j++) {
             float sum = 0.0f;
-            for (k = 0; k < 4; k++) sum += a[i * 4 + k] * b[k * 4 + j];
+            for (k = 0; k < 4; k++) sum += x[i * 4 + k] * y[k * 4 + j];
             o[i * 4 + j] = sum;
         }
+    *r = t;
+}
+
+void tnl_multiply_transform(D3DCTX *c, DWORD type, const D3DMATRIX *m)
+{
+    const D3DMATRIX *cur = tnl_transform(c, type);
+    D3DMATRIX r;
+    if (!cur) return;
+    tnl_mat_mul(&r, m, cur);
     tnl_set_transform(c, type, &r);
 }
 
