@@ -24,7 +24,7 @@ failed, no constant changed); in the VM forced 2x/4x/8x pass `d3d8test
 fsaa` and `d3dtest fsaa`, `fsaa app` leaves ddtest/d3dtest/d3d8test as
 before, F5 settled (bit n - 1), 3DMark2001 runs at 4x but scores 9259
 (about 23000 at 1x): no colour/Z compression yet, the next step
-(docs/fsaa-compression-plan.md); F4 (the tab) not yet clicked through
+(docs/fsaa-compression-plan.md); F4 (the tab) done
 (docs/hw/STATUS.md 2026-11-10). Before F1 ran: the
 card block (the VM off, the card on vfio-pci, SETUP.md): `make &&
 build/shader-gpu msaa` (also in `make hw-test`); read the `msaa:` lines:
@@ -648,7 +648,11 @@ done; README/plan status. *Files:* `tab32/nv50cpl.{c,h,rc}`,
 `OPENPOINTS.md`. *Done when:* Apply in the tab followed by a game start
 shows the change on the capture card; the cost line matches
 `nv50_fsaa_cost`. *Where:* Linux, VM.
-*Status 2026-11-10: written and building, not run* (`p6: fsaa: F4`):
+*Status 2026-11-10: done in the VM*: 4x chosen in the tab showed "At
+1024x768x32: 48 MB of video memory per game (of 240 MB)" (3DMark's
+real allocation: two 12 MB shadows and a 24 MB Z32_S8 companion), Apply
+wrote SETTINGS_SET fsaa 4 and the next `d3d8test fsaa` found it. As
+written (`p6: fsaa: F4`):
 "Antialiasing (FSAA): Application's choice / 2x / 4x / 8x" (`IDC_FSAA`
 139, label 125, note 126; the D3D group grew by 28 dialog units, the
 fan and about groups moved down, the page is 292 high; the note takes two lines) and the note
