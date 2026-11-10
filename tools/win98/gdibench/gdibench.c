@@ -25,24 +25,24 @@
  * the GPU did (escape NV50_ESC_COUNT), so a case the driver hands to the
  * DIB engine is visible as "GPU 0".
  *
- * Output: port 0xE9 (QEMU debugcon, ~/win98/debugcon.log), which ring-3
- * code in the System VM may write (docs/toolchain.md "16-bit driver
- * logging"). Nothing is written to disk. No CRT startup; msvcrt only for
+ * Output: where the driver logs (common/tlog.h: port 0xE9 in the VM,
+ * ~/win98/debugcon.log, which ring-3 code in the System VM may write,
+ * docs/toolchain.md "16-bit driver logging"; the VxD's ring on a PC,
+ * NVLOG.EXE). Nothing is written to disk. No CRT startup; msvcrt only for
  * what GCC emits, audited by check_imports.
  */
 #include <windows.h>
+#include "../common/tlog.h"
 
 #define NV50_ESC_ACCEL 0x4E35   /* drv16/nv50drv.h */
 #define NV50_ESC_COUNT 0x4E36
 #define NV50_ESC_LOG   0x4E37
 #define NV50_ESC_TRAP  0x4E38
 
-static void e9(const char *s)
+/* whole lines with their "\r\n" (common/tlog.h: port 0xE9 or the VxD's ring) */
+static void say(const char *s)
 {
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
-    }
+    tlog_line(s, -1);
 }
 
 enum kind { FILL, SCROLL, PATINV, TEXT_T, TEXT_O, M2S, S2M, TEXT_T_SWOFF, FILL_SPACED };
@@ -303,7 +303,7 @@ static void run_check(void)
     make_background();
     make_readback();
     wsprintfA(buf, "gdicheck: %dx%dx%d, test area %dx%d at %d,%d, %d cases\r\n", W, H, BPP, AW, AH, AX, AY, NCASES);
-    e9(buf);
+    say(buf);
     for (i = 0; i < NCASES; i++) {
         const struct ccase *c = &cases[i];
         int before, after, bad = 0, first = -1;
@@ -325,12 +325,12 @@ static void run_check(void)
                       c->name, after - before, bad, first % AW, first / AW, result[0][first], result[1][first]);
         else
             wsprintfA(buf, "gdicheck: %-26s GPU %d  ok\r\n", c->name, after - before);
-        e9(buf);
+        say(buf);
         pump(20);
     }
     set_accel(1);
     wsprintfA(buf, "gdicheck: %d cases, %d drawn by the GPU, %d mismatched\r\n", NCASES, gpu_cases, bad_cases);
-    e9(buf);
+    say(buf);
     check_bad_cases = bad_cases;
     check_gpu_cases = gpu_cases;
     DeleteDC(bgdc);
@@ -386,7 +386,7 @@ static void soak(HWND wnd, int minutes)
     start.dmSize = sizeof start;
     EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &start);
     wsprintfA(buf, "gdisoak: %d minutes at %dx%dx%d\r\n", minutes, W, H, BPP);
-    e9(buf);
+    say(buf);
     while (GetTickCount() - t0 < (DWORD)minutes * 60000ul) {
         int i;
         for (i = 0; i < 500; i++) soak_one();
@@ -400,7 +400,7 @@ static void soak(HWND wnd, int minutes)
             if (check_bad_cases) bad++;
             wsprintfA(buf, "gdisoak: minute %lu, %lu operations, check %d: %d on the GPU, %d mismatched (%d checks, %d bad, %d mode switches)\r\n",
                       m, ops, checks, check_gpu_cases, check_bad_cases, checks, bad, switches);
-            e9(buf);
+            say(buf);
             ExtEscape(dc, NV50_ESC_LOG, 0, NULL, 0, NULL);
             if (m % 10 == 0) {          /* a live mode switch and back */
                 DWORD n, k = 0, want = (DWORD)(switches * 4 + 1) % 15;   /* the want-th mode of 8 bpp and up */
@@ -428,13 +428,13 @@ static void soak(HWND wnd, int minutes)
                 switches++;
                 wsprintfA(buf, "gdisoak: switched to %lux%lux%lu and back\r\n", dm.dmPelsWidth, dm.dmPelsHeight,
                           dm.dmBitsPerPel);
-                e9(buf);
+                say(buf);
             }
         }
     }
     wsprintfA(buf, "gdisoak: done, %d minutes, %lu operations, %d checks, %d bad, %d mode switches\r\n", minutes, ops,
               checks, bad, switches);
-    e9(buf);
+    say(buf);
 }
 
 /* Every mode of 8 bpp and up: switch, cover the screen, check, next. */
@@ -465,7 +465,7 @@ static void run_matrix(HWND wnd)
         if (r != DISP_CHANGE_SUCCESSFUL || W != (int)dm.dmPelsWidth || BPP != (int)dm.dmBitsPerPel) {
             wsprintfA(buf, "gdimatrix: %lux%lux%lu: ChangeDisplaySettings %ld, now %dx%dx%d\r\n", dm.dmPelsWidth,
                       dm.dmPelsHeight, dm.dmBitsPerPel, r, W, H, BPP);
-            e9(buf);
+            say(buf);
             failed++;
             continue;
         }
@@ -474,7 +474,7 @@ static void run_matrix(HWND wnd)
         if (check_bad_cases) bad++;
         wsprintfA(buf, "gdimatrix: %dx%dx%d: %d cases on the GPU, %d mismatched\r\n", W, H, BPP,
                   check_gpu_cases, check_bad_cases);
-        e9(buf);
+        say(buf);
     }
     ReleaseDC(wnd, dc);
     start.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
@@ -482,7 +482,7 @@ static void run_matrix(HWND wnd)
     pump(1500);
     dc = GetDC(wnd);
     wsprintfA(buf, "gdimatrix: %d modes checked, %d with mismatches, %d could not be set\r\n", n, bad, failed);
-    e9(buf);
+    say(buf);
 }
 
 void __stdcall start(void)
@@ -536,8 +536,8 @@ void __stdcall start(void)
             while (cl[q] >= '0' && cl[q] <= '9') minutes = minutes * 10 + (cl[q++] - '0');
             if (minutes <= 0) minutes = 60;
             if (was == 1 || was == 2) soak(wnd, minutes);
-            else e9("gdisoak: needs nv50.drv\r\n");
-            e9("gdibench: done\r\n");
+            else say("gdisoak: needs nv50.drv\r\n");
+            say("gdibench: done\r\n");
             ReleaseDC(wnd, dc);
             DestroyWindow(wnd);
             ExitProcess(0);
@@ -553,8 +553,8 @@ void __stdcall start(void)
             QueryPerformanceCounter(&b);
             wsprintfA(buf, "gdibench: trap test: escape %d (2 = acceleration survived), %lu us\r\n", r,
                       (DWORD)((b.QuadPart - a.QuadPart) * 1000000 / freq.QuadPart));
-            e9(buf);
-            e9("gdibench: done\r\n");
+            say(buf);
+            say("gdibench: done\r\n");
             ShowCursor(TRUE);
             ReleaseDC(wnd, dc);
             DestroyWindow(wnd);
@@ -565,7 +565,7 @@ void __stdcall start(void)
                 break;
         if (cl[j]) {
             ExtEscape(dc, NV50_ESC_LOG, 0, NULL, 0, NULL);
-            e9("gdibench: done\r\n");
+            say("gdibench: done\r\n");
             ShowCursor(TRUE);
             ReleaseDC(wnd, dc);
             DestroyWindow(wnd);
@@ -579,10 +579,10 @@ void __stdcall start(void)
             int m;
             for (m = 0; cl[m]; m++)
                 if (cl[m] == 'm' && cl[m + 1] == 'a' && cl[m + 2] == 't' && cl[m + 3] == 'r') break;
-            if (!(was == 1 || was == 2)) e9("gdicheck: needs nv50.drv (escape 0x4E35)\r\n");
+            if (!(was == 1 || was == 2)) say("gdicheck: needs nv50.drv (escape 0x4E35)\r\n");
             else if (cl[m]) run_matrix(wnd);
             else run_check();
-            e9("gdibench: done\r\n");
+            say("gdibench: done\r\n");
             ShowCursor(TRUE);
             ReleaseDC(wnd, dc);
             DestroyWindow(wnd);
@@ -592,7 +592,7 @@ void __stdcall start(void)
     passes = (was == 1 || was == 2) ? 3 : 1;    /* GPU, CPU, GPU again (order effects) */
     wsprintfA(buf, "gdibench: %dx%dx%d, QPC %lu Hz, nv50.drv escape %d (%s)\r\n", W, H, BPP,
               (DWORD)freq.QuadPart, was, passes == 3 ? "GPU, CPU, GPU again; GPU = the better run" : "one pass");
-    e9(buf);
+    say(buf);
 
     for (pass = 0; pass < passes; pass++) {
         if (passes == 3) set_accel(pass == 1 ? 0 : 1);
@@ -621,15 +621,15 @@ void __stdcall start(void)
         else
             wsprintfA(buf, "gdibench: %-27s x%-4lu  %8lu us (%5lu us/op, %4lu Mpix/s)\r\n",
                       t->name, n, on, on / n, (DWORD)((ULONGLONG)px * n / on));
-        e9(buf);
+        say(buf);
     }
     if (passes == 3)
         for (i = 0; i < NTESTS; i++) {
             wsprintfA(buf, "gdibench: raw %-27s GPU %lu us, CPU %lu us, GPU again %lu us\r\n",
                       tests[i].name, us[0][i], us[1][i], us[2][i]);
-            e9(buf);
+            say(buf);
         }
-    e9("gdibench: done\r\n");
+    say("gdibench: done\r\n");
 
     ShowCursor(TRUE);
     ReleaseDC(wnd, dc);

@@ -35,26 +35,20 @@
  *   DDFLIP_NOVSYNC / DDFLIP_INTERVALn, against the refresh on the line
  *   counter (test_vsync below).
  *
- * Every check prints one "ddtest: ..." line to port 0xE9 (QEMU debugcon,
- * ~/win98/debugcon.log); failures contain "FAIL". The last line counts
+ * Every check prints one "ddtest: ..." line where the driver logs
+ * (common/tlog.h: port 0xE9 in the VM, ~/win98/debugcon.log; the VxD's
+ * ring on a PC, NVLOG.EXE); failures contain "FAIL". The last line counts
  * them. Nothing on disk.
  */
 #include <windows.h>
 #include <initguid.h>
 #include <ddraw.h>
 #include "nv50core/api.h"
+#include "../common/tlog.h"
 
 static DWORD measure_frame_us(void);   /* the display's frame from SCANOUT_STATUS (below) */
 
 static int fails;
-
-static void e9(const char *s)
-{
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
-    }
-}
 
 static void say(const char *fmt, ...)
 {
@@ -63,9 +57,7 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     wvsprintfA(buf, fmt, ap);
     va_end(ap);
-    e9("ddtest: ");
-    e9(buf);
-    e9("\r\n");
+    tlog_say("ddtest: ", buf);
 }
 
 static void check(BOOL ok, const char *what, HRESULT hr)

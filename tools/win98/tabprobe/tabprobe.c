@@ -26,8 +26,8 @@
  * first object, a registry context: the display driver keys and the
  * handlers already registered under the three bases.
  *
- * Output: port 0xE9 (QEMU debugcon, ~/win98/debugcon.log, as nv50hal.dll's
- * hal_log) and C:\TABPROBE.LOG (appended, opened and closed per line so a
+ * Output: where nv50hal.dll's hal_log goes (common/tlog.h: port 0xE9 in
+ * the VM, ~/win98/debugcon.log; the VxD's ring on a PC) and C:\TABPROBE.LOG (appended, opened and closed per line so a
  * crash keeps everything before it). Lines start "tabprobe".
  *
  * ANSI, no C runtime (-nodefaultlibs; memset/memcpy below for what GCC
@@ -46,6 +46,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include "tabprobe.h"
+#include "../common/tlog.h"
 
 /* GCC would turn these loops back into calls to themselves */
 #pragma GCC optimize("no-tree-loop-distribute-patterns")
@@ -96,14 +97,6 @@ static char g_summary[N_REGS][600];     /* what Initialize got, shown on the pag
 
 /* ------------------------------------------------------------------ log */
 
-static void e9(const char *s)
-{
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
-    }
-}
-
 static void to_file(const char *s)
 {
     DWORD n;
@@ -129,7 +122,7 @@ static void plog(const char *fmt, ...)
               t.wMilliseconds, GetCurrentProcessId(), GetCurrentThreadId());
     lstrcpynA(line + lstrlenA(line), msg, (int)(sizeof line - 3 - lstrlenA(line)));
     lstrcatA(line, "\r\n");
-    e9(line);
+    tlog_line(line, -1);
     to_file(line);
 }
 

@@ -54,14 +54,16 @@
  * POINTSCALEENABLE at three distances, and a vs 1.1 writing oPts; each
  * square measured ("info: points: ...").
  *
- * Every check prints one "d3d8test: ..." line to port 0xE9 (QEMU
- * debugcon, ~/win98/debugcon.log); failures contain "FAIL". The last line
+ * Every check prints one "d3d8test: ..." line where the driver logs
+ * (common/tlog.h: port 0xE9 in the VM, ~/win98/debugcon.log; the VxD's
+ * ring on a PC, NVLOG.EXE); failures contain "FAIL". The last line
  * counts them. Nothing on disk.
  */
 #define COBJMACROS
 #include <windows.h>
 #include <d3d8.h>
 #include "nv50core/api.h"
+#include "../common/tlog.h"
 #include "msaa.h"
 
 #define W 128
@@ -75,14 +77,6 @@ static IDirect3DSurface8 *g_rt, *g_z;
 static D3DFORMAT g_fmt;
 static DWORD g_bpp;
 
-static void e9(const char *s)
-{
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
-    }
-}
-
 static void say(const char *fmt, ...)
 {
     char buf[512];
@@ -90,9 +84,7 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     wvsprintfA(buf, fmt, ap);
     va_end(ap);
-    e9("d3d8test: ");
-    e9(buf);
-    e9("\r\n");
+    tlog_say("d3d8test: ", buf);
 }
 
 static void check(BOOL ok, const char *fmt, ...)

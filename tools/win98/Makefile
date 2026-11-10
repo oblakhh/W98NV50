@@ -11,6 +11,11 @@ DLL_LDFLAGS = -shared -nostartfiles -static-libgcc -Wl,-e,_DllMain@12 \
 OUT ?= ../../build/win98
 WATCOM ?= /opt/watcom
 
+# The test tools' result lines go where the driver's go (common/tlog.h:
+# port 0xE9 in the VM, nv50core.vxd's log ring on a PC; api.h "log").
+TLOG = common/tlog.h ../../core/include/nv50core/api.h
+TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
+
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
@@ -55,9 +60,9 @@ $(OUT)/nvinfo/nvinfo.exe: nvinfo/nvinfo.c ../../core/include/nv50core/api.h ../.
 # SSE state across task switches on Win98 (docs/toolchain.md "SSE2"). Built
 # without -msse: XMM only inside the asm blocks.
 xmmtest: $(OUT)/xmmtest/xmmtest.exe
-$(OUT)/xmmtest/xmmtest.exe: xmmtest/xmmtest.c
+$(OUT)/xmmtest/xmmtest.exe: xmmtest/xmmtest.c $(TLOG)
 	@mkdir -p $(OUT)/xmmtest
-	$(CC) -O2 -march=i686 -mno-sse -fno-asynchronous-unwind-tables -Wall -Wextra \
+	$(CC) -O2 -march=i686 -mno-sse -fno-asynchronous-unwind-tables -Wall -Wextra -I../../core/include \
 	    xmmtest/xmmtest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,console \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
@@ -87,7 +92,7 @@ $(OUT)/iniset/iniset.exe: iniset/iniset.c
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # Driver tab T1 (docs/drivertab-plan.md): a shell extension DLL registered
-# by tabprobe.reg under the three candidate keys at once; it logs (port 0xE9
+# by tabprobe.reg under the three candidate keys at once; it logs (where the driver does, TLOG,
 # and C:\TABPROBE.LOG) which one Display Properties > Settings > Advanced
 # loads and what Initialize gets. COM server without a CRT (-nodefaultlibs,
 # its own memset/memcpy), comctl32 bound at run time; the page is a windres
@@ -99,7 +104,7 @@ tabprobe: $(OUT)/tabprobe/tabprobe.dll $(OUT)/tabprobe/tabprobe.reg $(OUT)/tabpr
 $(OUT)/tabprobe/tabprobe.res.o: tabprobe/tabprobe.rc tabprobe/tabprobe.h
 	@mkdir -p $(OUT)/tabprobe
 	$(WINDRES) -O coff tabprobe/tabprobe.rc -o $@
-$(OUT)/tabprobe/tabprobe.dll: tabprobe/tabprobe.c tabprobe/tabprobe.h tabprobe/tabprobe.def $(OUT)/tabprobe/tabprobe.res.o
+$(OUT)/tabprobe/tabprobe.dll: tabprobe/tabprobe.c tabprobe/tabprobe.h tabprobe/tabprobe.def $(OUT)/tabprobe/tabprobe.res.o $(TLOG)
 	@mkdir -p $(OUT)/tabprobe
 	$(CC) $(DLL_CFLAGS) tabprobe/tabprobe.c tabprobe/tabprobe.def $(OUT)/tabprobe/tabprobe.res.o $(TAB_LDFLAGS) \
 	    -lkernel32 -luser32 -ladvapi32 -lgcc -o $@
@@ -112,7 +117,7 @@ $(OUT)/tabprobe/%.reg: tabprobe/%.reg
 # docs/drivertab-plan.md T0) and nv50.drv's NV50_ESC_SETTINGS (T2): what
 # the driver tab's Apply does.
 nvset: $(OUT)/nvset/nvset.exe
-$(OUT)/nvset/nvset.exe: nvset/nvset.c ../../core/settings.c ../../core/settings.h ../../core/include/nv50core/api.h \
+$(OUT)/nvset/nvset.exe: nvset/nvset.c $(TLOG) ../../core/settings.c ../../core/settings.h ../../core/include/nv50core/api.h \
                         ../../core/include/nv50core/types.h
 	@mkdir -p $(OUT)/nvset
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
@@ -140,18 +145,18 @@ $(OUT)/nvblit/nvblit.exe: nvblit/nvblit.c $(PB_DIR)/pb.c $(PB_DIR)/pb_nv50.c $(P
 	    $(LOADER_LDFLAGS) -lgdi32 -lmsvcrt -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Phase 3 H3 research: the display start register and vertical blank (port 0xE9).
+# Phase 3 H3 research: the display start register and vertical blank; output where the driver logs (TLOG).
 dispprobe: $(OUT)/dispprobe/dispprobe.exe
-$(OUT)/dispprobe/dispprobe.exe: dispprobe/dispprobe.c ../../core/include/nv50core/api.h
+$(OUT)/dispprobe/dispprobe.exe: dispprobe/dispprobe.c ../../core/include/nv50core/api.h $(TLOG)
 	@mkdir -p $(OUT)/dispprobe
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra -I../../core/include \
 	    dispprobe/dispprobe.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Phase 3 (hal32/README.md): DirectDraw through nv50hal.dll; results on port 0xE9.
+# Phase 3 (hal32/README.md): DirectDraw through nv50hal.dll; results where the driver logs (TLOG).
 d3dtest: $(OUT)/d3dtest/d3dtest.exe
-$(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c ../../core/include/nv50core/api.h ../../core/msaa.c ../../core/msaa.h
+$(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c $(TLOG) ../../core/include/nv50core/api.h ../../core/msaa.c ../../core/msaa.h
 	@mkdir -p $(OUT)/d3dtest
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include -I../../core d3dtest/d3dtest.c ../../core/msaa.c \
@@ -159,7 +164,7 @@ $(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c ../../core/include/nv50core/api.h 
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Phase 5 D7: the DX8 path (DX8 HAL device), results on port 0xE9.
+# Phase 5 D7: the DX8 path (DX8 HAL device), results where the driver logs (TLOG).
 # Phase 6: its vertex and pixel shader scenes take their tokens from
 # shaders.h, assembled at build time from d3d8test/shaders.asm by the test
 # assembler tools/gen/d3dasm.c built for the host (no d3dx8 on Win98).
@@ -174,7 +179,7 @@ $(OUT)/d3d8test/shaders.h: d3d8test/shaders.asm $(OUT)/d3dasm
 # T3: "d3d8test present" (also at the end of the full run) talks to
 # nv50core.vxd for the settings and the line counter (api.h).
 d3d8test: $(OUT)/d3d8test/d3d8test.exe
-$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(OUT)/d3d8test/shaders.h ../../core/include/nv50core/api.h \
+$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(TLOG) $(OUT)/d3d8test/shaders.h ../../core/include/nv50core/api.h \
                               ../../core/msaa.c ../../core/msaa.h
 	@mkdir -p $(OUT)/d3d8test
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
@@ -184,7 +189,7 @@ $(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(OUT)/d3d8test/shaders.h ../.
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 ddtest: $(OUT)/ddtest/ddtest.exe
-$(OUT)/ddtest/ddtest.exe: ddtest/ddtest.c ../../core/include/nv50core/api.h
+$(OUT)/ddtest/ddtest.exe: ddtest/ddtest.c ../../core/include/nv50core/api.h $(TLOG)
 	@mkdir -p $(OUT)/ddtest
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include ddtest/ddtest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
@@ -192,11 +197,11 @@ $(OUT)/ddtest/ddtest.exe: ddtest/ddtest.c ../../core/include/nv50core/api.h
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # D3 measurement (drv16/README.md): GDI operations timed with nv50.drv's GPU
-# drawing on and off (escape NV50_ESC_ACCEL); results on port 0xE9.
+# drawing on and off (escape NV50_ESC_ACCEL); results where the driver logs (TLOG).
 gdibench: $(OUT)/gdibench/gdibench.exe
-$(OUT)/gdibench/gdibench.exe: gdibench/gdibench.c
+$(OUT)/gdibench/gdibench.exe: gdibench/gdibench.c $(TLOG)
 	@mkdir -p $(OUT)/gdibench
-	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra -I../../core/include \
 	    gdibench/gdibench.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lmsvcrt -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
@@ -204,7 +209,7 @@ $(OUT)/gdibench/gdibench.exe: gdibench/gdibench.c
 # D0 test (drv16/README.md): a Win16 caller reaches nv50core.vxd through its
 # PM API entry (api.h "16-bit callers"). Run "nvinfo /hold" first.
 pm16test: $(OUT)/pm16test/pm16test.exe
-$(OUT)/pm16test/pm16test.exe: pm16test/pm16test.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
+$(OUT)/pm16test/pm16test.exe: pm16test/pm16test.c $(TLOG16) ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
 	@mkdir -p $(OUT)/pm16test
 	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
 	    wcl -q -bt=windows -l=windows -3 -I../../core/include -fo=$(OUT)/pm16test/pm16test.obj -fe=$@ pm16test/pm16test.c
@@ -212,10 +217,10 @@ $(OUT)/pm16test/pm16test.exe: pm16test/pm16test.c ../../core/include/nv50core/ap
 
 # drv16/vbe.c from a Win16 app: VBE mode list through DPMI, sets no mode.
 vbetest: $(OUT)/vbetest/vbetest.exe
-$(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c ../../drv16/vbe.c ../../drv16/vbe.h
+$(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../drv16/vbe.h
 	@mkdir -p $(OUT)/vbetest
 	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
-	    wcl -q -bt=windows -l=windows -3 -I../../drv16 -fo=$(OUT)/vbetest/ -fe=$@ vbetest/vbetest.c ../../drv16/vbe.c
+	    wcl -q -bt=windows -l=windows -3 -I../../drv16 -I../../core/include -fo=$(OUT)/vbetest/ -fe=$@ vbetest/vbetest.c ../../drv16/vbe.c
 	python3 -I ../gen/check_ne.py check $@
 
 # Win16 probe: port 0xE9 as nv50.drv's log channel (docs/toolchain.md

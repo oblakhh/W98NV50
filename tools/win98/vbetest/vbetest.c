@@ -1,16 +1,18 @@
 /*
  * vbetest.c - drv16/vbe.c's mode enumeration from a Win16 app, i.e. the
  * same 16-bit protected-mode context nv50.drv runs in: INT 10h 4F00/4F01
- * through DPMI 0300h with a GlobalDosAlloc buffer. Lists the modes to port
- * 0xE9 (~/win98/debugcon.log); sets none.
+ * through DPMI 0300h with a GlobalDosAlloc buffer. Lists the modes where
+ * nv50.drv logs (common/tlog16.h: port 0xE9 in the VM,
+ * ~/win98/debugcon.log; the VxD's ring on a PC); sets none.
  */
 #include <windows.h>
 #include <conio.h>
 #include "vbe.h"
+#include "../common/tlog16.h"
 
 static void say(const char *s)
 {
-    while (*s) outp(0xE9, *s++);
+    tlog16_line(s);                     /* port 0xE9 or the VxD's ring (common/tlog16.h) */
 }
 
 int PASCAL WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)

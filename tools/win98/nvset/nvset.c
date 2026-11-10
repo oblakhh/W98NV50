@@ -49,7 +49,8 @@
  * then prints THERM_GET. aniso reaches nv50hal.dll within 250 ms; fsaa at
  * the next full-screen flip chain Direct3D draws into.
  *
- * Output: the console and port 0xE9 ("nvset: ..." in debugcon.log).
+ * Output: the console and where the driver logs (common/tlog.h: port
+ * 0xE9 in the VM, "nvset: ..." in debugcon.log; the VxD's ring on a PC).
  * Exit code 0 when the settings were read (and stored), 1 when the VxD
  * refused or nv50.drv could not apply them, 2 for a usage error. CRT-free
  * like iniset and nvinfo: kernel32, user32 and gdi32 only (core/settings.c
@@ -57,6 +58,7 @@
  */
 #include <windows.h>
 #include "nv50core/api.h"
+#include "../common/tlog.h"
 #include "settings.h"
 
 /* drv16/nv50drv.h: nv50.drv's private escape for the settings */
@@ -85,14 +87,6 @@ void *memcpy(void *d, const void *s, unsigned int n)
     return d;
 }
 
-static void e9(const char *s)
-{
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
-    }
-}
-
 static void say(const char *fmt, ...)
 {
     char buf[600];
@@ -102,10 +96,9 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     wvsprintfA(buf, fmt, ap);
     va_end(ap);
+    tlog_say("nvset: ", buf);
     lstrcatA(buf, "\r\n");
     if (h != INVALID_HANDLE_VALUE && h != NULL) WriteFile(h, buf, (DWORD)lstrlenA(buf), &n, NULL);
-    e9("nvset: ");
-    e9(buf);
 }
 
 /* Split the command line in place; quotes group words. Returns argc. */
