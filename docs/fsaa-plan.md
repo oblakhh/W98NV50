@@ -496,7 +496,19 @@ no bump), `core/settings.{h,c}` clamp / store / registry name;
 `core/Makefile` or the top Makefile's test list, `tools/win98/nvset/nvset.c`,
 `vxd/ioctl.c`. *Done when:* `make test` and `make watcom-check` pass,
 `abi_layout.py` unchanged in count and identical, `nvset show` builds.
-*Where:* Linux.
+*Where:* Linux. *Status 2026-11-10: done* (`p6: fsaa: F0`): `core/msaa.{h,c}`
+with `nv50_ms_level/shift_x/shift_y/mode/kind/pitch/rows/surface_bytes/
+temp_bytes`, `nv50_ms_sample_pos/sample_at/tri_cover` (the 1.1 table and
+the coverage the scenes expect), `nv50_ms_resolve_blit` (Mesa's eng2d
+formulas; the 8x two-pass decomposition; `phase16` for F1's sweep,
+`NV50_MS_RESOLVE_PHASE16` 0 = Mesa's origin until measured),
+`nv50_ms_upload_blit` (two candidate rules, `NV50_MS_UPLOAD_RULE` = the
+measured CENTER rule with SRC = -(1/2 - 1/(2N))), `nv50_fsaa_cost/fit`
+(the 1.5 table, one 8x intermediate per buffer); `fsaa` in api.h
+(reserved[0], no bump; 32 structs still identical under the six
+compilers), bit 10, registry value 9 "fsaa"; `test_settings.c`,
+`test_msaa.c`; `nvset fsaa app|2|4|8`; the VxD's SET line. Deviation: the
+cost counts bytes in u32 (the CRT-less tab and tests link msaa.c).
 
 **F1 — MS rendering and the 2D resolve on the card (card).** The
 `shader-gpu msaa` block of section 5: MS targets and Z at 2x/4x/8x,

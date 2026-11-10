@@ -1,0 +1,222 @@
+/*
+ * msaa.c - see msaa.h. Mesa references are to
+ * ref/mesa/src/gallium/drivers/nouveau/nv50/nv50_<file>.c; method and
+ * kind names to core/hw/nv50_3d.h, nv50_2d.h and nv50_defs.h.
+ */
+#include "msaa.h"
+#include "hw/nv50_2d.h"
+#include "hw/nv50_3d.h"
+#include "hw/nv50_defs.h"
+
+u32 nv50_ms_level(u32 n)
+{
+    u32 l = 2;
+    if (n < 2) return 1;
+    while (l < NV50_MS_MAX && l * 2 <= n) l *= 2;
+    return l;
+}
+
+/* log2 of a level: 1 -> 0, 2 -> 1, 4 -> 2, 8 -> 3 (anything else as its level) */
+static u32 ms_log2(u32 samples)
+{
+    u32 l = nv50_ms_level(samples), k = 0;
+    while (l > 1) { l >>= 1; k++; }
+    return k;
+}
+
+/* miptree.c nv50_miptree_init_ms_mode: 2x = 2x1, 4x = 2x2, 8x = 4x2 */
+u32 nv50_ms_shift_x(u32 samples)
+{
+    u32 k = ms_log2(samples);
+    return (k + 1) / 2;         /* 0, 1, 1, 2 */
+}
+
+u32 nv50_ms_shift_y(u32 samples)
+{
+    u32 k = ms_log2(samples);
+    return k / 2;               /* 0, 0, 1, 1 */
+}
+
+u32 nv50_ms_mode(u32 samples)
+{
+    switch (nv50_ms_level(samples)) {
+    case 2: return NV50_3D_MULTISAMPLE_MODE_2X1;
+    case 4: return NV50_3D_MULTISAMPLE_MODE_2X2;
+    case 8: return NV50_3D_MULTISAMPLE_MODE_4X2;
+    default: return NV50_3D_MULTISAMPLE_MODE_1X1;
+    }
+}
+
+/* miptree.c nv50_mt_choose_storage_type: Z kinds base + ms; 32-bit (and
+ * less) colour 0x70 at 1x and 2x, 0xf8 / 0xf9 at 4x / 8x whose bit 7 is
+ * the compression Mesa masks off without it (& ~0x180): 0x78 / 0x79 */
+u32 nv50_ms_kind(u32 base_kind, u32 samples)
+{
+    u32 ms = ms_log2(samples);
+    switch (base_kind) {
+    case NV_G80_STORAGE_TYPE_Z32_MS1:        return NV_G80_STORAGE_TYPE_Z32_MS1 + ms;
+    case NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1: return NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 + ms;
+    case NV_G80_STORAGE_TYPE_BLOCKLINEAR:
+        if (ms == 2) return NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS4;
+        if (ms == 3) return NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS8;
+        return NV_G80_STORAGE_TYPE_BLOCKLINEAR;
+    default:
+        return base_kind;
+    }
+}
+
+u32 nv50_ms_pitch(u32 w, u32 bpp, u32 samples)
+{
+    return ((w << nv50_ms_shift_x(samples)) * (bpp / 8) + 63) & ~63u;
+}
+
+u32 nv50_ms_rows(u32 h, u32 samples)
+{
+    return ((h << nv50_ms_shift_y(samples)) + 3) & ~3u;
+}
+
+u32 nv50_ms_surface_bytes(u32 w, u32 h, u32 bpp, u32 samples)
+{
+    return nv50_ms_pitch(w, bpp, samples) * nv50_ms_rows(h, samples);
+}
+
+u32 nv50_ms_temp_bytes(u32 w, u32 h, u32 bpp, u32 samples)
+{
+    if (nv50_ms_level(samples) < 8) return 0;
+    return nv50_ms_surface_bytes(w, h, bpp, 2);     /* 2w x h: the 2x layout */
+}
+
+/* nv50_context.c nv50_context_get_sample_position (x16, y16) and
+ * nv50_tex.c msaa_sample_xy_offsets (the element of each sample) */
+static const u8 ms_pos[1 + 2 + 4 + 8][4] = {
+    { 0x8, 0x8, 0, 0 },                                                                     /* MS1 */
+    { 0x4, 0x4, 0, 0 }, { 0xc, 0xc, 1, 0 },                                                 /* MS2 */
+    { 0x6, 0x2, 0, 0 }, { 0xe, 0x6, 1, 0 }, { 0x2, 0xa, 0, 1 }, { 0xa, 0xe, 1, 1 },         /* MS4 */
+    { 0x1, 0x7, 0, 0 }, { 0x5, 0x3, 1, 0 }, { 0x3, 0xd, 0, 1 }, { 0x7, 0xb, 1, 1 },         /* MS8 */
+    { 0x9, 0x5, 2, 0 }, { 0xf, 0x1, 3, 0 }, { 0xb, 0xf, 2, 1 }, { 0xd, 0x9, 3, 1 }
+};
+
+int nv50_ms_sample_pos(u32 samples, u32 i, u32 *x16, u32 *y16, u32 *ex, u32 *ey)
+{
+    u32 l = nv50_ms_level(samples), base = l - 1;     /* 1 -> 0, 2 -> 1, 4 -> 3, 8 -> 7 */
+    const u8 *p;
+    if (i >= l) return 0;
+    p = ms_pos[base + i];
+    if (x16) *x16 = p[0];
+    if (y16) *y16 = p[1];
+    if (ex) *ex = p[2];
+    if (ey) *ey = p[3];
+    return 1;
+}
+
+int nv50_ms_sample_at(u32 samples, u32 ex, u32 ey)
+{
+    u32 l = nv50_ms_level(samples), i;
+    for (i = 0; i < l; i++)
+        if (ms_pos[l - 1 + i][2] == ex && ms_pos[l - 1 + i][3] == ey) return (int)i;
+    return -1;
+}
+
+u32 nv50_ms_tri_cover(u32 samples, const s32 v[3][2], u32 px, u32 py, int *on_edge)
+{
+    u32 l = nv50_ms_level(samples), i, n = 0;
+    if (on_edge) *on_edge = 0;
+    for (i = 0; i < l; i++) {
+        const u8 *p = ms_pos[l - 1 + i];
+        s64 sx = (s64)px * 16 + p[0], sy = (s64)py * 16 + p[1];
+        s64 e0 = (v[1][0] - v[0][0]) * (sy - v[0][1]) - (v[1][1] - v[0][1]) * (sx - v[0][0]);
+        s64 e1 = (v[2][0] - v[1][0]) * (sy - v[1][1]) - (v[2][1] - v[1][1]) * (sx - v[1][0]);
+        s64 e2 = (v[0][0] - v[2][0]) * (sy - v[2][1]) - (v[0][1] - v[2][1]) * (sx - v[2][0]);
+        int pos = e0 > 0 || e1 > 0 || e2 > 0, neg = e0 < 0 || e1 < 0 || e2 < 0;
+        if (pos && neg) continue;                   /* outside */
+        if (e0 == 0 || e1 == 0 || e2 == 0) {
+            if (on_edge) *on_edge = 1;
+            continue;
+        }
+        n++;
+    }
+    return n;
+}
+
+u32 nv50_ms_resolve_passes(u32 samples)
+{
+    return nv50_ms_level(samples) >= 8 ? 2 : 1;
+}
+
+/* the 32.32 origin srcx = (1 << ms) / 2 elements, phase16 / 16 added */
+static void origin(u32 ms, s32 phase16, s32 *i, u32 *f)
+{
+    s64 v = ((s64)1 << (ms + 31)) + ((s64)phase16 << 28);
+    *i = (s32)(v >> 32);
+    *f = (u32)v;
+}
+
+void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, struct nv50_ms_blit *b)
+{
+    u32 l = nv50_ms_level(samples);
+    u32 smx, smy, dmx = 0, dmy = 0;             /* the source's and the destination's block shifts */
+    if (l == 8 && pass == 0) {                  /* 4 x 2 -> 2 x 1: the intermediate */
+        smx = 2; smy = 1; dmx = 1;
+    } else if (l == 8) {                        /* the intermediate (2 x 1) -> the picture */
+        smx = 1; smy = 0;
+    } else {
+        smx = nv50_ms_shift_x(l);
+        smy = nv50_ms_shift_y(l);
+    }
+    b->control = NV50_2D_BLIT_CONTROL_FILTER_BILINEAR | NV50_2D_BLIT_CONTROL_ORIGIN_CORNER;
+    b->dw = w << dmx;
+    b->dh = h << dmy;
+    b->sw = w << smx;
+    b->sh = h << smy;
+    b->du_int = 1u << (smx - dmx);              /* Mesa: du_dx = (w << 32) / w, << (src ms_x - dst ms_x) */
+    b->du_frac = 0;
+    b->dv_int = 1u << (smy - dmy);
+    b->dv_frac = 0;
+    /* the origin is half a step into the source (the centre of the
+     * elements one destination element averages: Mesa's (1 << ms_x) / 2
+     * when the destination is single-sampled) */
+    origin(smx - dmx, phase16, &b->sx_int, &b->sx_frac);
+    origin(smy - dmy, phase16, &b->sy_int, &b->sy_frac);
+}
+
+void nv50_ms_upload_blit(u32 w, u32 h, u32 samples, u32 rule, struct nv50_ms_blit *b)
+{
+    u32 l = nv50_ms_level(samples), mx = nv50_ms_shift_x(l), my = nv50_ms_shift_y(l);
+    b->control = NV50_2D_BLIT_CONTROL_FILTER_POINT_SAMPLE |
+                 (rule == NV50_MS_UPLOAD_CORNER ? NV50_2D_BLIT_CONTROL_ORIGIN_CORNER : NV50_2D_BLIT_CONTROL_ORIGIN_CENTER);
+    b->dw = w << mx;
+    b->dh = h << my;
+    b->sw = w;
+    b->sh = h;
+    b->du_int = mx ? 0 : 1;                     /* 1 / N */
+    b->du_frac = mx ? 1u << (32 - mx) : 0;
+    b->dv_int = my ? 0 : 1;
+    b->dv_frac = my ? 1u << (32 - my) : 0;
+    b->sx_int = b->sy_int = 0;
+    b->sx_frac = b->sy_frac = 0;
+    if (rule == NV50_MS_UPLOAD_CORNER) return;
+    /* -(1/2 - 1/(2N)) = -1 + (1/2 + 1/(2N)): int -1, fraction 2^31 + 2^(31 - ms) */
+    if (mx) { b->sx_int = -1; b->sx_frac = 0x80000000u + (1u << (31 - mx)); }
+    if (my) { b->sy_int = -1; b->sy_frac = 0x80000000u + (1u << (31 - my)); }
+}
+
+static u32 add_sat(u32 a, u32 b)
+{
+    return a > 0xffffffffu - b ? 0xffffffffu : a + b;
+}
+
+u32 nv50_fsaa_cost(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers)
+{
+    u32 l = nv50_ms_level(samples), i, sum = 0;
+    u32 shadow = nv50_ms_surface_bytes(w, h, bpp, l), temp = nv50_ms_temp_bytes(w, h, bpp, l);
+    u32 z = nv50_ms_surface_bytes(w, h, stencil ? 64 : 32, l);
+    for (i = 0; i < buffers; i++) sum = add_sat(add_sat(sum, shadow), temp);
+    return add_sat(sum, z);
+}
+
+u32 nv50_fsaa_fit(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers, u32 budget)
+{
+    u32 l = nv50_ms_level(samples);
+    while (l > 1 && nv50_fsaa_cost(w, h, bpp, l, stencil, buffers) > budget) l >>= 1;
+    return l;
+}

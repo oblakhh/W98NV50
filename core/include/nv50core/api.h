@@ -605,7 +605,8 @@ struct nv50_cursor_move_in {
  * NV50_ESC_SETTINGS escape, T2; API 9), the
  * fan fan_mode and fan_fixed (the VxD, at load and at every SETTINGS_SET
  * that changes them, T4), nv50hal.dll aniso (at every Direct3D context,
- * and at most every 250 ms while drawing, T9). Fields marked reserved are
+ * and at most every 250 ms while drawing, T9) and fsaa (at every full-screen
+ * flip chain whose back buffers Direct3D draws into, T10). Fields marked reserved are
  * stored
  * as 0; a later API gives them a meaning in which 0 is the default (the
  * application's choice), so the layout need not change for them. */
@@ -630,8 +631,15 @@ struct nv50_settings {
     u32 aniso;              /* T9 (was reserved[0], same layout): anisotropic filtering forced on
                              * Direct3D's linear minification, 2, 4, 8 or 16 (the samples); 0 = the
                              * application's choice, the default */
-    u32 reserved[2];        /* 0; for later settings (FSAA T10) */
+    u32 fsaa;               /* T10 (was reserved[0], same layout): full-screen antialiasing forced on
+                             * the flip chains Direct3D draws into, 2, 4 or 8 (samples a pixel, the
+                             * back buffers and Z rendered multisampled and resolved on Flip); 0 =
+                             * the application's choice (DX8 multisample types as asked), the default */
+    u32 reserved[1];        /* 0; for later settings */
 };
+
+#define NV50_FSAA_APP       0u  /* settings.fsaa: nothing forced */
+#define NV50_FSAA_MAX       8u  /* the largest level (docs/fsaa-plan.md: MULTISAMPLE_MODE 4X2) */
 
 #define NV50_ANISO_APP      0u  /* settings.aniso: what the application sets (D3DTSS_MAXANISOTROPY) */
 #define NV50_ANISO_MAX      16u /* the largest level the sampler takes (TSC 7 << 20) */

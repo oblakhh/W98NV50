@@ -28,7 +28,9 @@ static void test_abi(void)
     CHECK_EQ(offsetof(struct nv50_settings, secondary), 44);     /* API 8's reserved[0] */
     CHECK_EQ(offsetof(struct nv50_settings, scale2), 48);
     CHECK_EQ(offsetof(struct nv50_settings, aniso), 52);         /* T9: API 9's reserved[0] */
-    CHECK_EQ(offsetof(struct nv50_settings, reserved), 56);
+    CHECK_EQ(offsetof(struct nv50_settings, fsaa), 56);          /* T10: the next reserved slot */
+    CHECK_EQ(offsetof(struct nv50_settings, reserved), 60);
+    CHECK_EQ(sizeof(((struct nv50_settings *)0)->reserved), 4);
     CHECK_EQ(sizeof(struct nv50_therm_info_out), 64);
     CHECK_EQ(offsetof(struct nv50_therm_info_out, t_hi), 40);
     CHECK_EQ(sizeof(struct nv50_therm_set_in), 16);
@@ -51,9 +53,10 @@ static void test_defaults(void)
     CHECK_EQ(s.secondary, NV50_SECONDARY_OFF);
     CHECK_EQ(s.scale2, NV50_SCALE_CENTRE);
     CHECK_EQ(s.aniso, NV50_ANISO_APP);
+    CHECK_EQ(s.fsaa, NV50_FSAA_APP);
     for (i = 0; i < 3; i++) CHECK_EQ(s.gamma[i], 0);
     CHECK_EQ(s.flags, 0);
-    for (i = 0; i < 2; i++) CHECK_EQ(s.reserved[i], 0);
+    for (i = 0; i < 1; i++) CHECK_EQ(s.reserved[i], 0);
     CHECK_EQ(nv50_settings_clamp(&s), 0);       /* the defaults are in range */
 }
 
@@ -108,11 +111,11 @@ static void test_clamp(void)
     CHECK_EQ(s.vsync, NV50_VSYNC_APP);
     /* the reserved fields go to 0 */
     s = d;
-    s.gamma[1] = 140; s.flags = 1; s.reserved[1] = 9;
+    s.gamma[1] = 140; s.flags = 1; s.reserved[0] = 9;
     CHECK_EQ(nv50_settings_clamp(&s), NV50_SETTING_RESERVED);
     CHECK_EQ(s.gamma[1], 0);
     CHECK_EQ(s.flags, 0);
-    CHECK_EQ(s.reserved[1], 0);
+    CHECK_EQ(s.reserved[0], 0);
     /* anisotropy: 0 (the application's), 2, 4, 8, 16; anything else to the
      * level at or below it */
     {
@@ -124,6 +127,19 @@ static void test_clamp(void)
             s.aniso = in[i];
             CHECK_EQ(nv50_settings_clamp(&s), in[i] == out[i] ? 0 : NV50_SETTING_ANISO);
             CHECK_EQ(s.aniso, out[i]);
+        }
+    }
+    /* FSAA (T10): 0 (the application's), 2, 4, 8; anything else to the
+     * level at or below it, 8 at most */
+    {
+        static const u32 in[] = { 0, 1, 2, 3, 4, 5, 7, 8, 9, 16, 99, 0xffffffffu };
+        static const u32 out[] = { 0, 0, 2, 2, 4, 4, 4, 8, 8, 8, 8, 8 };
+        u32 i;
+        for (i = 0; i < sizeof in / sizeof in[0]; i++) {
+            s = d;
+            s.fsaa = in[i];
+            CHECK_EQ(nv50_settings_clamp(&s), in[i] == out[i] ? 0 : NV50_SETTING_FSAA);
+            CHECK_EQ(s.fsaa, out[i]);
         }
     }
 }
@@ -168,14 +184,23 @@ static void test_store(void)
     /* every field */
     in.scale1 = NV50_SCALE_FULL; in.vsync = NV50_VSYNC_ON; in.fps_div = 2; in.fan_mode = NV50_FAN_FIXED;
     in.fan_fixed = 40; in.primary = 2; in.secondary = NV50_SECONDARY_ON; in.scale2 = NV50_SCALE_ASPECT; in.aniso = 8;
+    in.fsaa = 4;
     m = nv50_settings_store(&cur, &in, NULL);
     CHECK_EQ(m, NV50_SETTING_SCALE1 | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
                     NV50_SETTING_FAN_FIXED | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2 |
-                    NV50_SETTING_ANISO);
+                    NV50_SETTING_ANISO | NV50_SETTING_FSAA);
     CHECK_EQ(cur.aniso, 8);
+    CHECK_EQ(cur.fsaa, 4);
     CHECK_EQ(m & NV50_SETTING_DISPLAY, NV50_SETTING_DISPLAY);
     CHECK_EQ(cur.gen, 3);
     CHECK_EQ(cur.fan_fixed, 40);
+    /* fsaa clamped on the way in (6 -> 4): stored as 4, which it is */
+    in.fsaa = 6;
+    m = nv50_settings_store(&cur, &in, &c);
+    CHECK_EQ(m, 0);
+    CHECK_EQ(c, NV50_SETTING_FSAA);
+    CHECK_EQ(cur.fsaa, 4);
+    CHECK_EQ(cur.gen, 3);
     /* gen wraps past 0 */
     cur.gen = 0xffffffffu;
     in.fan_fixed = 41;
@@ -187,12 +212,12 @@ static void test_store(void)
  * once, and a load as the VxD does it (defaults, the values found, clamp). */
 static void test_reg_map(void)
 {
-    static const char *const names[9] = { "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
-                                          "scale2", "aniso" };
+    static const char *const names[10] = { "scale1", "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
+                                           "scale2", "aniso", "fsaa" };
     struct nv50_settings s, d;
-    u32 i, bit, all = 0, bits[9];
+    u32 i, bit, all = 0, bits[10];
     u32 *f;
-    CHECK_EQ(NV50_SETTINGS_NREG, 9);
+    CHECK_EQ(NV50_SETTINGS_NREG, 10);
     CHECK(strcmp(NV50_SETTINGS_KEY, "Software\\nvlegacy\\nv50") == 0);
     nv50_settings_defaults(&s);
     for (i = 0; i < NV50_SETTINGS_NREG; i++) {
@@ -206,13 +231,13 @@ static void test_reg_map(void)
         f = nv50_settings_reg_field(&s, i);
         CHECK(f != NULL);
         /* the field sits inside the struct, past gen, not in gamma[] or reserved[] */
-        CHECK((u8 *)f >= (u8 *)&s.scale1 && (u8 *)f <= (u8 *)&s.aniso);
+        CHECK((u8 *)f >= (u8 *)&s.scale1 && (u8 *)f <= (u8 *)&s.fsaa);
         CHECK(!((u8 *)f >= (u8 *)&s.gamma[0] && (u8 *)f <= (u8 *)&s.flags));
         CHECK(nv50_settings_reg_name(i, NULL) == n);
     }
     CHECK_EQ(all, NV50_SETTING_SCALE1 | NV50_SETTING_VSYNC | NV50_SETTING_FPS_DIV | NV50_SETTING_FAN_MODE |
                       NV50_SETTING_FAN_FIXED | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2 |
-                      NV50_SETTING_ANISO);
+                      NV50_SETTING_ANISO | NV50_SETTING_FSAA);
     CHECK(nv50_settings_reg_name(NV50_SETTINGS_NREG, &bit) == NULL);
     CHECK(nv50_settings_reg_field(&s, NV50_SETTINGS_NREG) == NULL);
     /* each name names its field: a distinct value per field comes back by name */
@@ -225,6 +250,7 @@ static void test_reg_map(void)
     CHECK(nv50_settings_reg_field(&s, 6) == &s.secondary && bits[6] == NV50_SETTING_SECONDARY);
     CHECK(nv50_settings_reg_field(&s, 7) == &s.scale2 && bits[7] == NV50_SETTING_SCALE2);
     CHECK(nv50_settings_reg_field(&s, 8) == &s.aniso && bits[8] == NV50_SETTING_ANISO);
+    CHECK(nv50_settings_reg_field(&s, 9) == &s.fsaa && bits[9] == NV50_SETTING_FSAA);
     /* a load: four values found (one out of range), four absent */
     nv50_settings_defaults(&d);
     nv50_settings_defaults(&s);

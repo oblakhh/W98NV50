@@ -30,6 +30,7 @@
 #define NV50_SETTING_SECONDARY  (1u << 7)   /* API 9 */
 #define NV50_SETTING_SCALE2     (1u << 8)   /* API 9 */
 #define NV50_SETTING_ANISO      (1u << 9)   /* T9 */
+#define NV50_SETTING_FSAA       (1u << 10)  /* T10 */
 #define NV50_SETTING_DISPLAY    (NV50_SETTING_SCALE1 | NV50_SETTING_PRIMARY | NV50_SETTING_SECONDARY | NV50_SETTING_SCALE2)
 
 /* Every field at its default, gen 0. */
@@ -40,7 +41,8 @@ void nv50_settings_defaults(struct nv50_settings *s);
  * choice to the default (vsync 7 -> APP, a scale 9 -> CENTRE, primary 3 ->
  * 1, secondary 2 -> off), NONE to CENTRE (the same picture; API 9 keeps
  * one name for it), aniso to the power of two at or below it inside 2..16
- * (1 is the application's choice, 0; 6 -> 4, 99 -> 16), the reserved
+ * (1 is the application's choice, 0; 6 -> 4, 99 -> 16), fsaa likewise
+ * inside 2..8 (1 -> 0, 3 -> 2, 99 -> 8), the reserved
  * fields to 0. gen is left alone. Returns
  * the NV50_SETTING_* bits of the fields it changed. */
 u32 nv50_settings_clamp(struct nv50_settings *s);
@@ -55,14 +57,14 @@ u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *i
 /* The registry form (docs/drivertab-plan.md T2): HKLM\NV50_SETTINGS_KEY
  * holds one DWORD value per stored field, named like the field ("scale1",
  * "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
- * "scale2", "aniso"; API 9: the "scale" and "output" values of API 8 are no longer
+ * "scale2", "aniso", "fsaa"; API 9: the "scale" and "output" values of API 8 are no longer
  * read, so the display starts from the policy's defaults). nv50core.vxd
  * reads them at load (a value that is absent or not a number keeps its
  * default; then the whole set is clamped) and writes all of them after
  * every SETTINGS_SET that changed a value. gen, gamma[], flags and
  * reserved[] are not stored. */
 #define NV50_SETTINGS_KEY   "Software\\nvlegacy\\nv50"
-#define NV50_SETTINGS_NREG  9u
+#define NV50_SETTINGS_NREG  10u
 
 /* The i-th stored value (0 .. NV50_SETTINGS_NREG - 1): its name, and its
  * NV50_SETTING_* bit in *bit (may be NULL); NULL past the end. */

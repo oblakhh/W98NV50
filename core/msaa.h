@@ -1,0 +1,135 @@
+/*
+ * msaa.h - the multisampling model (docs/fsaa-plan.md, T10): how a
+ * multisampled surface is laid out on the G92, the PTE kinds and the 3D
+ * engine's mode per sample count, the 2D engine's blit parameters for the
+ * resolve (multisampled -> one value a pixel) and for the upload the other
+ * way, the sample positions, and the video memory a forced level costs.
+ *
+ * One model for every client: nv50hal.dll allocates and resolves with it
+ * (hal32/d3d/shadow.c), the driver tab shows the cost line (tab32), the
+ * conformance scenes compute their expected edge coverage from the sample
+ * positions (tools/win98/d3d8test), and the card test of step F1
+ * (shader/tests/gpu/msaa_gpu.c) checks every formula against the
+ * hardware. Portable (CLAUDE.md rule 2), no C library, 32-bit arithmetic
+ * (the CRT-less Win98 tools link it); core/tests/test_msaa.c tests every
+ * rule against Mesa's nv50 driver.
+ *
+ * The layout (envytools g80-surface; Mesa nv50_miptree.c): a surface of
+ * `samples` samples a pixel is an ordinary block-linear surface of
+ * (w << ms_x) x (h << ms_y) elements, one element per sample, with
+ * MULTISAMPLE_MODE saying how the elements of a block map to a pixel's
+ * samples; the render target and zeta formats carry no sample count.
+ */
+#ifndef NV50CORE_MSAA_H
+#define NV50CORE_MSAA_H
+
+#include "nv50core/types.h"
+
+#define NV50_MS_MAX 8u
+
+/* 1 (none) or the power of two at or below n inside 2..NV50_MS_MAX; the
+ * DX8 multisample type number (D3DMULTISAMPLE_n_SAMPLES = n) goes through
+ * it too (3 -> 2) */
+u32 nv50_ms_level(u32 n);
+
+/* ms_x, ms_y: the block a pixel occupies is (1 << ms_x) x (1 << ms_y)
+ * elements (Mesa nv50_miptree_init_ms_mode: 2x = 2x1, 4x = 2x2, 8x = 4x2) */
+u32 nv50_ms_shift_x(u32 samples);
+u32 nv50_ms_shift_y(u32 samples);
+
+/* NV50_3D_MULTISAMPLE_MODE_* for the sample count (1X1, 2X1, 2X2, 4X2) */
+u32 nv50_ms_mode(u32 samples);
+
+/* The PTE kind (storage type) of a multisampled surface from the
+ * single-sample kind the driver uses today (Mesa nv50_mt_choose_storage_type
+ * with ms = log2(samples), the compression bits cleared): colour 0x70 ->
+ * 0x70 (2x), 0x78 (4x), 0x79 (8x); Z32_FLOAT 0x40 -> 0x40 + ms; Z32_S8
+ * 0x60 -> 0x60 + ms. All of them are "no bank swizzle" kinds the core's
+ * untyped heap takes (core/mmu.c, core/bo.c). Other bases: unchanged. */
+u32 nv50_ms_kind(u32 base_kind, u32 samples);
+
+/* The element row in bytes (64-aligned, the 2D engine's and tile mode
+ * 0's pitch) and the rows (rounded up to the 4-row GOB) of the surface a
+ * w x h picture at bpp bits a pixel takes at `samples`; their product. */
+u32 nv50_ms_pitch(u32 w, u32 bpp, u32 samples);
+u32 nv50_ms_rows(u32 h, u32 samples);
+u32 nv50_ms_surface_bytes(u32 w, u32 h, u32 bpp, u32 samples);
+/* the 8x resolve's intermediate (2w x h, single-sample kind); 0 below 8x */
+u32 nv50_ms_temp_bytes(u32 w, u32 h, u32 bpp, u32 samples);
+
+/* Sample i of `samples` (docs/fsaa-plan.md 1.1, Mesa
+ * nv50_context_get_sample_position and nv50_tex.c msaa_sample_xy_offsets):
+ * its position in the pixel as 1/16 pixel from the top-left corner
+ * (x16, y16) and its element inside the pixel's block (ex, ey). 1 and
+ * the values, 0 if there is no such sample. What the card really does is
+ * measured by F1 (and reported by the conformance scenes). */
+int nv50_ms_sample_pos(u32 samples, u32 i, u32 *x16, u32 *y16, u32 *ex, u32 *ey);
+/* the sample at element (ex, ey) of a block, or -1 */
+int nv50_ms_sample_at(u32 samples, u32 ex, u32 ey);
+
+/* Of the `samples` sample positions of pixel (px, py), how many lie
+ * inside the triangle v (three points in 1/16 pixel units, any winding).
+ * *on_edge (may be NULL) gets 1 when a sample lies exactly on an edge,
+ * where the fill rule decides and this count does not. For the
+ * conformance scenes (d3d8test fsaa, shader-gpu msaa). */
+u32 nv50_ms_tri_cover(u32 samples, const s32 v[3][2], u32 px, u32 py, int *on_edge);
+
+/* One 2D-engine BLIT (pushbuf/pb_nv50.h pb_nv50_2d_blit_ctl): the control
+ * word, the destination rectangle (at 0, 0) and the source surface's
+ * element size the 2D source surface is described with, the steps and
+ * the source origin in 32.32 (the integer parts signed: a replication
+ * upload starts half a block before the first element). */
+struct nv50_ms_blit {
+    u32 control;            /* NV50_2D_BLIT_CONTROL: FILTER_* | ORIGIN_* */
+    u32 dw, dh;             /* destination elements written, from (0, 0) */
+    u32 sw, sh;             /* the source surface's size in elements */
+    u32 du_int, du_frac;    /* BLIT_DU_DX */
+    u32 dv_int, dv_frac;    /* BLIT_DV_DY */
+    s32 sx_int;             /* BLIT_SRC_X (signed int part, rnndb g80_2d.xml "int") */
+    u32 sx_frac;
+    s32 sy_int;
+    u32 sy_frac;
+};
+
+/* The resolve (docs/fsaa-plan.md 1.4): the 2D engine's bilinear filter
+ * over the big surface, the source origin at the centre of each pixel's
+ * block so the tap averages it (Mesa nv50_blit_eng2d: du_dx = 1 << ms_x,
+ * srcx = (x << ms_x) + (1 << ms_x) / 2, ORIGIN_CORNER). 2x and 4x take
+ * one pass from the multisampled surface into the w x h picture; 8x (a
+ * 4 x 2 block, more than one tap averages) takes two: pass 0 from the 8x
+ * surface into a 2w x h intermediate (each element the mean of a 2 x 2
+ * quarter of the block), pass 1 from the intermediate into the picture
+ * (pairs averaged), each pass an exact box mean. `phase16` is added to
+ * the source origin in 1/16 element on both axes: 0 is Mesa's origin,
+ * NV50_MS_RESOLVE_PHASE16 what the card was measured to want (F1 sweeps
+ * it; until it ran, Mesa's). `pass` counts from 0. */
+u32  nv50_ms_resolve_passes(u32 samples);
+void nv50_ms_resolve_blit(u32 w, u32 h, u32 samples, u32 pass, s32 phase16, struct nv50_ms_blit *b);
+#define NV50_MS_RESOLVE_PHASE16 0   /* F1 (docs/fsaa-plan.md): the bilinear filter's phase, 0 = Mesa's origin */
+
+/* The upload the other way (a Blt or Lock wrote the linear picture; the
+ * next draw needs it in every sample): a point-sampled blit replicating
+ * pixel (x, y) into its whole block. Rule NV50_MS_UPLOAD_CENTER uses the
+ * measured point-sampling rule of docs/hw/STATUS.md 2026-11-02 (the engine
+ * takes source floor(SRC + i * DU + 1/2); ORIGIN_CENTER): DU = 1 / N and
+ * SRC = -(1/2 - 1/(2N)), so element i reads pixel floor(i / N) with the
+ * position never on a half. Rule NV50_MS_UPLOAD_CORNER is the untested
+ * alternative (ORIGIN_CORNER, SRC 0: floor(i / N) if the corner origin
+ * drops the + 1/2). F1 tries both; the HAL uses NV50_MS_UPLOAD_RULE. */
+#define NV50_MS_UPLOAD_CENTER 0
+#define NV50_MS_UPLOAD_CORNER 1
+#define NV50_MS_UPLOAD_RULE   NV50_MS_UPLOAD_CENTER
+void nv50_ms_upload_blit(u32 w, u32 h, u32 samples, u32 rule, struct nv50_ms_blit *b);
+
+/* Video memory (bytes) the 3D surfaces of a full-screen chain take at a
+ * level (docs/fsaa-plan.md 1.5): `buffers` back buffers drawn into (their
+ * shadows at `samples`), one Z buffer at `samples` (Z32_FLOAT, with S8
+ * when `stencil`), and the 8x intermediates; at samples 1 what today's
+ * shadows and Z take. 0xffffffff when it does not fit the number. The
+ * tab's line and the HAL's fallback use it. */
+u32 nv50_fsaa_cost(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers);
+/* the largest level at or below `samples` whose cost fits `budget`
+ * (down to 1, which always fits) */
+u32 nv50_fsaa_fit(u32 w, u32 h, u32 bpp, u32 samples, u32 stencil, u32 buffers, u32 budget);
+
+#endif

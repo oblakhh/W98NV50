@@ -22,6 +22,11 @@
  *   NVSET aniso app|2|4|8|16   Direct3D's linear minification forced to
  *                              anisotropic filtering at that level (T9),
  *                              or the application's choice
+ *   NVSET fsaa app|2|4|8       full-screen antialiasing forced on the flip
+ *                              chains Direct3D draws into (T10): that many
+ *                              samples a pixel, from the next full-screen
+ *                              game (or device reset) on; or the
+ *                              application's choice
  *   NVSET reset                every setting back to its default
  *
  * Several pairs go in one call (NVSET vsync off fps 2): one SETTINGS_SET.
@@ -34,7 +39,8 @@
  * sets the mode again with them (T2); a primary that cannot take the
  * desktop mode applies at the next start. The fan mode applies at once
  * (the VxD, T4; the duty steps 3 % every 0.5 s up, 2.5 s down); nvset
- * then prints THERM_GET. aniso reaches nv50hal.dll within 250 ms.
+ * then prints THERM_GET. aniso reaches nv50hal.dll within 250 ms; fsaa at
+ * the next full-screen flip chain Direct3D draws into.
  *
  * Output: the console and port 0xE9 ("nvset: ..." in debugcon.log).
  * Exit code 0 when the settings were read (and stored), 1 when the VxD
@@ -172,19 +178,22 @@ static void show_fan(HANDLE h)
 
 static void show(const char *what, const struct nv50_settings *s)
 {
-    char an[16];
+    char an[16], fs[16];
     if (s->aniso) wsprintfA(an, "%lux", (DWORD)s->aniso);
     else lstrcpyA(an, "app");
+    if (s->fsaa) wsprintfA(fs, "%lux", (DWORD)s->fsaa);
+    else lstrcpyA(fs, "app");
     say("%s gen %lu: primary port %lu, secondary %s, scaling port 1 %s port 2 %s, vsync %s, fps 1/%lu, fan %s (fixed %lu %%), "
-        "aniso %s", what, (DWORD)s->gen, (DWORD)s->primary, name_of(onoff_names, 2, s->secondary),
+        "aniso %s, fsaa %s", what, (DWORD)s->gen, (DWORD)s->primary, name_of(onoff_names, 2, s->secondary),
         name_of(scale_names, 4, s->scale1), name_of(scale_names, 4, s->scale2), name_of(vsync_names, 3, s->vsync),
-        (DWORD)s->fps_div, name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, an);
+        (DWORD)s->fps_div, name_of(fan_names, 3, s->fan_mode), (DWORD)s->fan_fixed, an, fs);
 }
 
 static void usage(void)
 {
     say("usage: NVSET [show | reset | vsync app|on|off | fps 1..4 | scale1 centre|full|aspect | scale2 ... |");
-    say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16] ...");
+    say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16 |");
+    say("              fsaa app|2|4|8] ...");
 }
 
 /* "centre", "center", "none", "full", "aspect" (or 1..3) -> NV50_SCALE_*, -1 */
@@ -261,6 +270,11 @@ void __stdcall start(void)
             want.aniso = NV50_ANISO_APP;
         } else if (lstrcmpiA(k, "aniso") == 0 && ((v = number(val)) == 2 || v == 4 || v == 8 || v == 16)) {
             want.aniso = (u32)v;
+        } else if (lstrcmpiA(k, "fsaa") == 0 && (lstrcmpiA(val, "app") == 0 || lstrcmpiA(val, "application") == 0 ||
+                                                 lstrcmpiA(val, "off") == 0)) {
+            want.fsaa = NV50_FSAA_APP;
+        } else if (lstrcmpiA(k, "fsaa") == 0 && ((v = number(val)) == 2 || v == 4 || v == 8)) {
+            want.fsaa = (u32)v;
         } else if (lstrcmpiA(k, "fan") == 0 && (v = choice(val, fan_names, 3)) >= 0) {
             want.fan_mode = (u32)v;
             if (v == (int)NV50_FAN_FIXED && i + 2 < argc && number(argv[i + 2]) >= 0) {
