@@ -87,8 +87,9 @@ Design decisions taken for D1 (2026-11-03):
   unchanged, so Lock and Blt of a forced back buffer work as before. A
   Z buffer bound with a target of another sample count gets a companion
   at that count (shadow_zeta; the two never share contents, logged once
-  per buffer). MS shadows and companions are counted in vid_used; a
-  level that does not fit vid_total falls back one level, logged.
+  per buffer). Shadows (every level), intermediates and companions are
+  counted in vid_gpu_used, the GPU-only budget (surface.c); a level that
+  does not fit falls back one level, logged.
   MULTISAMPLE_ENABLE follows D3DRS_MULTISAMPLEANTIALIAS (default TRUE);
   MULTISAMPLEMASK is logged and ignored.
 - Z buffers are block-linear Z32_FLOAT (kind 0x40), or Z32_FLOAT with an
@@ -616,7 +617,12 @@ Design decisions taken for H1 (2026-11-02):
 - GetAvailableVidMem: no heaps, so the runtime asks GetDriverInfo
   (`GUID_MiscellaneousCallbacks`, GetAvailDriverMemory). Total = the
   Windows-facing VRAM total (256 MB cap) less the 16 MB window the
-  primary lives in; free = total less our surfaces.
+  primary lives in; free = total less our surfaces (`vid_used`). The
+  GPU-only copies (textures' copies, render-target shadows, Z companions,
+  the 3D context's buffers) have their own budget since 2026-11-10
+  (`vid_gpu_used` against the core's VRAM heap beyond the window and the
+  Windows-facing total, surface.c vid_budget_init; about 700 MB on the
+  1 GB card): what Windows sees is unchanged, a refusal is logged.
 - The HAL's data is shared by all processes (sections shared), but a
   DeviceIoControl handle belongs to one process: the HAL keeps one handle
   on nv50core.vxd per process, in a table keyed by process id, opened on

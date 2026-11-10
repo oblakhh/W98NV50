@@ -180,7 +180,10 @@ void chan_init(void)
 
     st_valid = FALSE;
     ZeroMemory(&info, sizeof info);
-    if (vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info) == 0) fb_gpu = info.fb_gpu;
+    if (vxd_call(NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info) == 0) {
+        fb_gpu = info.fb_gpu;
+        vid_budget_init(&info);
+    }
     if (blk->halBroken) return;
     if (blk->halChan) {                 /* made by an earlier load of the DLL: its callbacks are ours now */
         PB()->wait = ring_wait;

@@ -23,9 +23,11 @@
  * copy from it a point-sampled replication of every pixel into its
  * block; everything above (who copies when) stays as it is. The level is
  * fixed for the shadow's life: a changed setting applies to the next
- * chain. A level that does not fit DirectDraw's budget (vid_total, the
- * MS shadows and Z companions counted in vid_used, 1x shadows not, as
- * before) falls back one level, logged.
+ * chain. Shadows (every level), intermediates and Z companions are the
+ * GPU's own copies: counted in vid_gpu_used against vid_gpu_total()
+ * (surface.c; since 2026-11-10, before MS ones against DirectDraw's
+ * budget and 1x ones not at all). A level that does not fit falls back
+ * one level, logged; a 1x shadow that does not fit is refused, logged.
  */
 #include "d3d/d3d.h"
 #include "msaa.h"
@@ -104,12 +106,17 @@ BOOL shadow_attach(SURFREC *r)
             /* the budget: this shadow, its intermediate and the Z companion
              * the target will want (8 bytes a sample, the larger case) */
             DWORD need = bytes + tmp_bytes + nv50_ms_surface_bytes(r->width, r->height, 64, samples);
-            if (vid_used + need > vid_total()) {
-                hal_log("fsaa %lux for %lux%lux%lu does not fit (%lu MB with %lu of %lu MB in use): %lux", samples,
-                        r->width, r->height, r->bpp, need >> 20, vid_used >> 20, vid_total() >> 20, samples >> 1);
+            if (!vid_gpu_room(need)) {
+                hal_log("fsaa %lux for %lux%lux%lu does not fit the GPU budget (%lu MB with %lu of %lu MB in use): %lux",
+                        samples, r->width, r->height, r->bpp, need >> 20, vid_gpu_used >> 20, vid_gpu_total() >> 20,
+                        samples >> 1);
                 samples >>= 1;
                 continue;
             }
+        } else if (!vid_gpu_room(bytes)) {
+            hal_log("shadow for %lux%lux%lu (%lu KB) does not fit the GPU budget (%lu of %lu MB in use)", r->width,
+                    r->height, r->bpp, bytes >> 10, vid_gpu_used >> 20, vid_gpu_total() >> 20);
+            return FALSE;
         }
         /* compression (docs/fsaa-compression-plan.md C3/C5): the 4x/8x
          * colour kinds 78/79 carry tags, 3.5x / 5x the fill rate on the card
@@ -144,8 +151,8 @@ BOOL shadow_attach(SURFREC *r)
     r->ms_x = nv50_ms_shift_x(samples);
     r->ms_y = nv50_ms_shift_y(samples);
     r->ms_forced = forced && samples > 1;
-    r->sh_bytes = samples > 1 ? bytes + tmp_bytes : 0;
-    vid_used += r->sh_bytes;
+    r->sh_bytes = bytes + tmp_bytes;
+    vid_gpu_used += r->sh_bytes;
     r->sh_fmt = shadow_format(r);
     r->sh_gpu_newer = FALSE;
     r->sh_lin_newer = TRUE;             /* whatever the surface holds comes first */
@@ -212,16 +219,16 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     if (z->zms_handle) {                /* another level: the old companion goes */
         chan_wait(z->last_seq, PW_FREE);
         bo_free(z->zms_handle);
-        vid_used -= z->zms_bytes;
+        vid_gpu_used -= z->zms_bytes;
         z->zms_handle = 0;
         z->zms_bytes = 0;
     }
     base = z->zfmt == NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1;
     kind = nv50_ms_kind(base, base == NV_G80_STORAGE_TYPE_Z32_MS1 ? 32 : 64, samples);
     bytes = nv50_ms_surface_bytes(z->width, z->height, base == NV_G80_STORAGE_TYPE_Z32_MS1 ? 32 : 64, samples);
-    if (vid_used + bytes > vid_total()) {
-        hal_log("Z companion %lux%lu at %lux: %lu KB does not fit (%lu of %lu MB in use): drawing without depth", z->width,
-                z->height, samples, bytes >> 10, vid_used >> 20, vid_total() >> 20);
+    if (!vid_gpu_room(bytes)) {
+        hal_log("Z companion %lux%lu at %lux: %lu KB does not fit the GPU budget (%lu of %lu MB in use): drawing without "
+                "depth", z->width, z->height, samples, bytes >> 10, vid_gpu_used >> 20, vid_gpu_total() >> 20);
         return 0;
     }
     /* compression (docs/fsaa-compression-plan.md C4): Z32 / Z32_S8_X24 at
@@ -243,7 +250,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     z->zms_w = z->width;
     z->zms_h = z->height;
     z->zms_bytes = bytes;
-    vid_used += bytes;
+    vid_gpu_used += bytes;
     hal_log("Z companion for %lux%lu (%s) at %lux: kind %02lx%s, %lu KB, GPU %08lx%08lx", z->width, z->height,
             base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : "Z32_S8", samples, kind, comp ? " compressed" : "", bytes >> 10,
             (DWORD)(z->zms_gpu >> 32), (DWORD)z->zms_gpu);
@@ -275,7 +282,7 @@ void shadow_free(SURFREC *r)
         r->zms_handle = 0;
         r->zms_gpu = 0;
     }
-    vid_used -= r->sh_bytes + r->zms_bytes;
+    vid_gpu_used -= r->sh_bytes + r->zms_bytes;
     r->sh_bytes = 0;
     r->zms_bytes = 0;
     r->ms = r->zeta ? r->ms : 0;

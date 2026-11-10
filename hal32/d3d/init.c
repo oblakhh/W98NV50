@@ -32,7 +32,10 @@ static void primcaps(D3DPRIMCAPS *c)
     /* ANISOTROPY and the MINF/MAGFANISOTROPIC filters, MaxAnisotropy 16
      * (extcaps): T9, backed by the aniso scenes of d3d8test and d3dtest
      * (1x..16x on a steep floor, MAXANISOTROPY 1 = trilinear) */
-    c->dwRasterCaps = D3DPRASTERCAPS_DITHER | D3DPRASTERCAPS_ZTEST | D3DPRASTERCAPS_FOGVERTEX | D3DPRASTERCAPS_FOGTABLE |
+    /* no D3DPRASTERCAPS_DITHER: the 3D class has no dither control (none
+     * in rnndb or Mesa's nv50), DITHERENABLE is ignored, and without the
+     * cap an application may not expect dithering (2026-11-10) */
+    c->dwRasterCaps = D3DPRASTERCAPS_ZTEST | D3DPRASTERCAPS_FOGVERTEX | D3DPRASTERCAPS_FOGTABLE |
                       D3DPRASTERCAPS_MIPMAPLODBIAS | D3DPRASTERCAPS_ZFOG | D3DPRASTERCAPS_WFOG | D3DPRASTERCAPS_ANISOTROPY;
     c->dwZCmpCaps = D3DPCMPCAPS_NEVER | D3DPCMPCAPS_LESS | D3DPCMPCAPS_EQUAL | D3DPCMPCAPS_LESSEQUAL |
                     D3DPCMPCAPS_GREATER | D3DPCMPCAPS_NOTEQUAL | D3DPCMPCAPS_GREATEREQUAL | D3DPCMPCAPS_ALWAYS;
@@ -59,8 +62,16 @@ static void primcaps(D3DPRIMCAPS *c)
                              D3DPTFILTERCAPS_MIPFPOINT | D3DPTFILTERCAPS_MIPFLINEAR | D3DPTFILTERCAPS_MAGFPOINT |
                              D3DPTFILTERCAPS_MAGFLINEAR | D3DPTFILTERCAPS_MINFANISOTROPIC |
                              D3DPTFILTERCAPS_MAGFANISOTROPIC;
-    c->dwTextureBlendCaps = D3DPTBLENDCAPS_DECAL | D3DPTBLENDCAPS_MODULATE | D3DPTBLENDCAPS_DECALALPHA |
-                            D3DPTBLENDCAPS_MODULATEALPHA | D3DPTBLENDCAPS_COPY | D3DPTBLENDCAPS_ADD;
+    /* dwTextureBlendCaps 0: they describe the legacy render state
+     * TEXTUREMAPBLEND of the DX5/DX6 interfaces (IDirect3DDevice2/3), which
+     * the runtime seems to pass a DP2 driver as is (vmhal9x, tested with
+     * such games, maps it to stage 0 itself), and the HAL handles neither
+     * it nor the legacy TEXTUREHANDLE;
+     * nor does it find those contexts' textures (they have no DirectDraw
+     * local, context.c). Offered again with that path and a test of it
+     * (OPENPOINTS.md section 3, "Pre-DX7 behaviour"). The DX7 and DX8
+     * interfaces use dwTextureOpCaps. */
+    c->dwTextureBlendCaps = 0;
     c->dwTextureAddressCaps = D3DPTADDRESSCAPS_WRAP | D3DPTADDRESSCAPS_MIRROR | D3DPTADDRESSCAPS_CLAMP |
                               D3DPTADDRESSCAPS_BORDER | D3DPTADDRESSCAPS_INDEPENDENTUV;
 }

@@ -104,7 +104,7 @@ static const TXFMT fmts[] = {
 typedef struct {
     SURFREC *lvl[6 * MAX_LEVELS];       /* face f level l at f * MAX_LEVELS + l; lvl[0] == NULL: free slot */
     DWORD nlvl, nface, fmt;
-    DWORD bo;
+    DWORD bo, bytes;                    /* the copy's BO and its size (counted in vid_gpu_used) */
     u64   gpu;
 } TEX;
 #define LVL(t, f, l) ((t)->lvl[(f) * MAX_LEVELS + (l)])
@@ -206,6 +206,7 @@ static void free_slot(DWORD i)
         ZeroMemory(&in, sizeof in);
         in.handle = t->bo;
         vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);
+        vid_gpu_used -= t->bytes;
     }
     ZeroMemory(t, sizeof *t);
 }
@@ -324,6 +325,12 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_BLOCK;
     in.memtype = 0x70;                  /* nv50_mt_choose_storage_type: colour, 32 bits and less */
+    if (!vid_gpu_room((DWORD)in.size)) {
+        hal_log("texture %lux%lu, %lu levels: its copy (%lu KB) does not fit the GPU budget (%lu of %lu MB in use)",
+                top->width, top->height, t->nlvl, (DWORD)(in.size >> 10), vid_gpu_used >> 20, vid_gpu_total() >> 20);
+        ZeroMemory(t, sizeof *t);
+        return NULL;
+    }
     ZeroMemory(&out, sizeof out);
     if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.handle) {
         hal_log("texture %lux%lu, %lu levels: BO_ALLOC error %lu", top->width, top->height, t->nlvl, e);
@@ -332,6 +339,8 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     }
     t->bo = out.handle;
     t->gpu = out.gpu;
+    t->bytes = (DWORD)out.size;
+    vid_gpu_used += t->bytes;
     for (k = 0; k < t->nface; k++)
         for (e = 0; e < t->nlvl; e++) {
             LVL(t, k, e)->tex_slot = i + 1;

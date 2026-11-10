@@ -3,6 +3,8 @@
  *
  *   ddtest          everything below
  *   ddtest desktop  H0 + H1 in the current desktop mode only
+ *   ddtest gdi16    on a 16-bit desktop: only GDI's readback calibration
+ *                   (gdi16_calibrate below; H0 runs it too)
  *
  * H0 (primary): DirectDrawCreate, the driver's and the emulation's (HEL)
  *   caps, a pattern written into the primary through Lock and read back
@@ -766,6 +768,231 @@ static void surface_rw(LPDIRECTDRAW dd, DWORD w, DWORD h, DWORD bpp)
     IDirectDrawSurface_Release(s);
 }
 
+/* ------------------------------------------------------- 16-bpp GDI readback
+ * On a 16-bit desktop GDI's GetPixel reported each 5-bit channel one step
+ * higher than DirectDraw wrote it (0x18 as 0x20, 0x30 as 0x38, 2026-11-06;
+ * OPENPOINTS.md section 4). The pixel's bits are ours; what GetPixel
+ * reports for them is not: Pixel and ColorInfo are DIBENG.DLL's
+ * (drv16/dibthunk.asm forwards both), and the DIB engine widens each
+ * channel to 8 bits by a rule of its own. Our part is the format it is
+ * told: FIVE6FIVE at 16 bpp (drv16/modes.c), the 5:6:5 DirectDraw gets
+ * (drv16/dd.c) and the scanout shows. A 5:5:5 reading of the written word
+ * cannot give what was seen (word 0x1806, r 3 b 6, read as 5:5:5 is r 0x30
+ * b 0x30, not r 0x20 b 0x38), and DirectDraw's Lock writes plain memory,
+ * so the reading is the DIB engine's widening, which nothing documents.
+ *
+ * So the expectation at 16 bpp is measured, not assumed: gdi16_calibrate
+ * writes every value of each channel alone through DirectDraw (rows
+ * GDI16_Y..+2), reads them back with GetPixel, and H0/H1 then expect a
+ * pattern pixel to read as its three channels' measured values. That
+ * still catches what would be ours: a wrong pitch, base or byte order
+ * moves or mixes the channels of the combined pattern pixels; 5:5:5
+ * against 5:6:5 fails the pure colours and the one-step bound. The rule
+ * GDI uses is printed by name:
+ *   shift      v << 3 (5 bits), v << 2 (6 bits): low bits zero
+ *   replicate  v << 3 | v >> 2, v << 2 | v >> 4: the top bits repeated
+ *   scale      (v * 255 + 15) / 31, (v * 255 + 31) / 63: rounded to 0..255
+ *   step       (v + 1) << 3, (v + 1) << 2 for v > 0, at most 255: one
+ *              step up, what 2026-11-06 looked like
+ * The calibration is used only if every reading lies at or up to one step
+ * above the shift rule, the pure colours agree both ways and the memory
+ * still holds the written words afterwards; otherwise H0/H1 expect the
+ * shift rule as before. "ddtest gdi16" runs only this. */
+#define GDI16_X 100
+#define GDI16_Y 240
+static BYTE gdi16_r[32], gdi16_g[64], gdi16_b[32];     /* GetPixel's channel for each value DirectDraw wrote */
+static BOOL gdi16_ok;
+
+static BYTE rule5(int rule, DWORD v)
+{
+    switch (rule) {
+    case 0: return (BYTE)(v << 3);
+    case 1: return (BYTE)(v << 3 | v >> 2);
+    case 2: return (BYTE)((v * 255 + 15) / 31);
+    default: return (BYTE)(v ? ((v + 1) << 3 > 255 ? 255 : (v + 1) << 3) : 0);
+    }
+}
+
+static BYTE rule6(int rule, DWORD v)
+{
+    switch (rule) {
+    case 0: return (BYTE)(v << 2);
+    case 1: return (BYTE)(v << 2 | v >> 4);
+    case 2: return (BYTE)((v * 255 + 31) / 63);
+    default: return (BYTE)(v ? ((v + 1) << 2 > 255 ? 255 : (v + 1) << 2) : 0);
+    }
+}
+
+static const char *const rule_name[4] = { "shift", "replicate", "scale", "step" };
+
+static COLORREF rule565(int rule, DWORD w)
+{
+    return RGB(rule5(rule, (w >> 11) & 31), rule6(rule, (w >> 5) & 63), rule5(rule, w & 31));
+}
+
+/* GetPixel's reading of a 5:6:5 word as the calibration predicts it */
+static COLORREF gdi16_expect(DWORD w)
+{
+    if (!gdi16_ok) return rule565(0, w);
+    return RGB(gdi16_r[(w >> 11) & 31], gdi16_g[(w >> 5) & 63], gdi16_b[w & 31]);
+}
+
+/* the first wrong pixel of H0/H1 at 16 bpp, with every rule's prediction */
+static void gdi16_say_bad(int x, int y, DWORD w, COLORREF got, COLORREF want)
+{
+    say("pixel %d,%d: word %04lx, GDI reads %06lx, expected %06lx (shift %06lx, replicate %06lx, scale %06lx, "
+        "step %06lx)", x, y, w, got, want, rule565(0, w), rule565(1, w), rule565(2, w), rule565(3, w));
+}
+
+/* One channel's readings in lines of 16, and which rule predicts all n;
+ * returns the rule or -1. */
+static int gdi16_report(const char *name, const BYTE *got, DWORD n)
+{
+    char line[160];
+    int rule, best = -1, matches[4];
+    DWORD v, i;
+    for (v = 0; v < n; v += 16) {
+        int len = wsprintfA(line, "gdi16: %s %2lu..%2lu read as", name, v, v + 15);
+        for (i = v; i < v + 16; i++) len += wsprintfA(line + len, " %02x", got[i]);
+        say("%s", line);
+    }
+    for (rule = 0; rule < 4; rule++) {
+        matches[rule] = 0;
+        for (v = 0; v < n; v++)
+            if (got[v] == (n == 32 ? rule5(rule, v) : rule6(rule, v))) matches[rule]++;
+        if (best < 0 && matches[rule] == (int)n) best = rule;
+    }
+    say("gdi16: %s (%d bits): shift %d, replicate %d, scale %d, step %d of %lu -> %s", name, n == 32 ? 5 : 6,
+        matches[0], matches[1], matches[2], matches[3], n, best >= 0 ? rule_name[best] : "none of these");
+    return best;
+}
+
+/* What GDI's SetPixel wrote for v = 0..n-1, as the channel's raw value */
+static void gdi16_report_set(const char *what, const WORD *w, DWORD n, int shift, DWORD mask)
+{
+    char line[200];
+    DWORD v, k;
+    for (v = 0; v < n; v += 16) {
+        int len = wsprintfA(line, "gdi16: SetPixel %s v %2lu..%2lu wrote", what, v, v + 15);
+        for (k = v; k < v + 16; k++) len += wsprintfA(line + len, " %lu", (DWORD)(w[k] >> shift) & mask);
+        say("%s", line);
+    }
+}
+
+/* 1 if the 8-bit channel c is what a full (on) or empty (off) channel reads as */
+static BOOL pure_channel(BYTE c, BOOL on, BYTE full)
+{
+    return on ? c >= full : c == 0;
+}
+
+/* prim: the desktop's primary at 16 bpp. Fills gdi16_r/g/b, sets gdi16_ok. */
+static void gdi16_calibrate(LPDIRECTDRAWSURFACE prim)
+{
+    static const WORD pure[4] = { 0xF800, 0x07E0, 0x001F, 0xFFFF };
+    static const COLORREF pure_rgb[4] = { RGB(255, 0, 0), RGB(0, 255, 0), RGB(0, 0, 255), RGB(255, 255, 255) };
+    static WORD gdi_r[32], gdi_g[64], gdi_b[32], gdi_pure[4];
+    DDSURFACEDESC sd;
+    HDC dc;
+    DWORD v, mem_bad = 0, out_of_bound = 0, pure_bad = 0;
+    COLORREF dd_pure[4];
+    int best_r, best_g, best_b, i;
+    char what[200];
+
+    gdi16_ok = FALSE;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface_Lock(prim, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+        check(FALSE, "H0 16 bpp: lock the primary for the GDI calibration", 0);
+        return;
+    }
+#define PIX16(x, y) (*(WORD *)((BYTE *)sd.lpSurface + (DWORD)(y) * sd.lPitch + (DWORD)(x) * 2))
+    for (v = 0; v < 64; v++) {
+        if (v < 32) PIX16(GDI16_X + v, GDI16_Y) = (WORD)(v << 11);
+        PIX16(GDI16_X + v, GDI16_Y + 1) = (WORD)(v << 5);
+        if (v < 32) PIX16(GDI16_X + v, GDI16_Y + 2) = (WORD)v;
+    }
+    for (i = 0; i < 4; i++) PIX16(GDI16_X + i, GDI16_Y + 6) = pure[i];
+    IDirectDrawSurface_Unlock(prim, NULL);
+
+    dc = GetDC(NULL);
+    for (v = 0; v < 64; v++) {
+        if (v < 32) gdi16_r[v] = GetRValue(GetPixel(dc, GDI16_X + v, GDI16_Y));
+        gdi16_g[v] = GetGValue(GetPixel(dc, GDI16_X + v, GDI16_Y + 1));
+        if (v < 32) gdi16_b[v] = GetBValue(GetPixel(dc, GDI16_X + v, GDI16_Y + 2));
+    }
+    for (i = 0; i < 4; i++) dd_pure[i] = GetPixel(dc, GDI16_X + i, GDI16_Y + 6) & 0xFFFFFF;
+    /* the other direction: the words GDI's own drawing makes of the shift
+     * rule's colours (rows +3..+5) and of the pure colours */
+    for (v = 0; v < 64; v++) {
+        if (v < 32) SetPixelV(dc, GDI16_X + v, GDI16_Y + 3, RGB(v << 3, 0, 0));
+        SetPixelV(dc, GDI16_X + v, GDI16_Y + 4, RGB(0, v << 2, 0));
+        if (v < 32) SetPixelV(dc, GDI16_X + v, GDI16_Y + 5, RGB(0, 0, v << 3));
+    }
+    for (i = 0; i < 4; i++) SetPixelV(dc, GDI16_X + 4 + i, GDI16_Y + 6, pure_rgb[i]);
+    GdiFlush();
+    ReleaseDC(NULL, dc);
+
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface_Lock(prim, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        check(FALSE, "H0 16 bpp: lock the primary to read the GDI calibration back", 0);
+        return;
+    }
+    for (v = 0; v < 64; v++) {
+        if (v < 32 && PIX16(GDI16_X + v, GDI16_Y) != (WORD)(v << 11)) mem_bad++;
+        if (PIX16(GDI16_X + v, GDI16_Y + 1) != (WORD)(v << 5)) mem_bad++;
+        if (v < 32 && PIX16(GDI16_X + v, GDI16_Y + 2) != (WORD)v) mem_bad++;
+        if (v < 32) gdi_r[v] = PIX16(GDI16_X + v, GDI16_Y + 3);
+        gdi_g[v] = PIX16(GDI16_X + v, GDI16_Y + 4);
+        if (v < 32) gdi_b[v] = PIX16(GDI16_X + v, GDI16_Y + 5);
+    }
+    for (i = 0; i < 4; i++) {
+        if (PIX16(GDI16_X + i, GDI16_Y + 6) != pure[i]) mem_bad++;
+        gdi_pure[i] = PIX16(GDI16_X + 4 + i, GDI16_Y + 6);
+    }
+    IDirectDrawSurface_Unlock(prim, NULL);
+#undef PIX16
+
+    say("gdi16: DirectDraw wrote one channel per pixel at %d,%d (rows red, green, blue); GDI reads:", GDI16_X,
+        GDI16_Y);
+    best_r = gdi16_report("red  ", gdi16_r, 32);
+    best_g = gdi16_report("green", gdi16_g, 64);
+    best_b = gdi16_report("blue ", gdi16_b, 32);
+    gdi16_report_set("RGB(v<<3,0,0), red", gdi_r, 32, 11, 31);
+    gdi16_report_set("RGB(0,v<<2,0), green", gdi_g, 64, 5, 63);
+    gdi16_report_set("RGB(0,0,v<<3), blue", gdi_b, 32, 0, 31);
+    say("gdi16: pure colours: DirectDraw's f800 07e0 001f ffff read as %06lx %06lx %06lx %06lx; GDI's red, "
+        "green, blue, white wrote %04x %04x %04x %04x", dd_pure[0], dd_pure[1], dd_pure[2], dd_pure[3],
+        gdi_pure[0], gdi_pure[1], gdi_pure[2], gdi_pure[3]);
+
+    for (v = 0; v < 64; v++) {
+        DWORD lo = rule6(0, v);
+        if (gdi16_g[v] < lo || gdi16_g[v] > lo + 4) out_of_bound++;
+        if (v < 32) {
+            lo = rule5(0, v);
+            if (gdi16_r[v] < lo || gdi16_r[v] > lo + 8) out_of_bound++;
+            if (gdi16_b[v] < lo || gdi16_b[v] > lo + 8) out_of_bound++;
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        if (gdi_pure[i] != pure[i]) pure_bad++;
+        if (!pure_channel(GetRValue(dd_pure[i]), (pure[i] & 0xF800) != 0, 0xF8) ||
+            !pure_channel(GetGValue(dd_pure[i]), (pure[i] & 0x07E0) != 0, 0xFC) ||
+            !pure_channel(GetBValue(dd_pure[i]), (pure[i] & 0x001F) != 0, 0xF8))
+            pure_bad++;
+    }
+    wsprintfA(what, "H0 16 bpp: the words DirectDraw wrote are unchanged after GDI read them: %lu wrong", mem_bad);
+    check(mem_bad == 0, what, 0);
+    wsprintfA(what, "H0 16 bpp: GDI and DirectDraw agree on 5:6:5 (pure colours both ways): %lu wrong", pure_bad);
+    check(pure_bad == 0, what, 0);
+    wsprintfA(what, "H0 16 bpp: GetPixel at most one step above v<<3 for every channel value: %lu outside; "
+              "GDI's rule: red %s, green %s, blue %s", out_of_bound, best_r >= 0 ? rule_name[best_r] : "other",
+              best_g >= 0 ? rule_name[best_g] : "other", best_b >= 0 ? rule_name[best_b] : "other");
+    check(out_of_bound == 0, what, 0);
+    gdi16_ok = mem_bad == 0 && pure_bad == 0 && out_of_bound == 0;
+    say("gdi16: H0/H1 expect %s", gdi16_ok ? "the measured readings" : "the shift rule (calibration not used)");
+}
+
 static void test_primary(LPDIRECTDRAW dd)
 {
     LPDIRECTDRAWSURFACE prim = NULL;
@@ -802,16 +1029,20 @@ static void test_primary(LPDIRECTDRAW dd)
             }
     }
     IDirectDrawSurface_Unlock(prim, NULL);
+    if (sd.ddpfPixelFormat.dwRGBBitCount == 16) gdi16_calibrate(prim);
     if (sd.ddpfPixelFormat.dwRGBBitCount >= 16) {
+        DWORD bpp = sd.ddpfPixelFormat.dwRGBBitCount;
         dc = GetDC(NULL);
         for (y = 0; y < N; y += 3)
             for (x = 0; x < N; x += 3) {
                 COLORREF want, got;
-                pattern(x, y, sd.ddpfPixelFormat.dwRGBBitCount, &want);
+                DWORD w = pattern(x, y, bpp, &want);
+                if (bpp == 16) want = gdi16_expect(w);
                 got = GetPixel(dc, X0 + x, Y0 + y) & 0xFFFFFF;
                 checked++;
                 if (got != want) {
-                    if (!bad) say("pixel %d,%d: GDI reads %06lx, written %06lx", X0 + x, Y0 + y, got, want);
+                    if (!bad && bpp == 16) gdi16_say_bad(X0 + x, Y0 + y, w, got, want);
+                    else if (!bad) say("pixel %d,%d: GDI reads %06lx, written %06lx", X0 + x, Y0 + y, got, want);
                     bad++;
                 }
             }
@@ -872,10 +1103,14 @@ static void test_blt_to_screen(LPDIRECTDRAW dd)
     for (y = 0; y < N; y += 3)
         for (x = 0; x < N; x += 3) {
             COLORREF want, got;
-            pattern(x + 5, y + 9, bpp, &want);
+            DWORD w = pattern(x + 5, y + 9, bpp, &want);
+            if (bpp == 16) want = gdi16_expect(w);
             got = GetPixel(dc, X0 + x, Y0 + y) & 0xFFFFFF;
             checked++;
-            if (got != want) bad++;
+            if (got != want) {
+                if (!bad && bpp == 16) gdi16_say_bad(X0 + x, Y0 + y, w, got, want);
+                bad++;
+            }
         }
     ReleaseDC(NULL, dc);
     wsprintfA(what, "H1 video-memory surface blitted to the primary, read back by GDI: %d of %d pixels right",
@@ -2122,6 +2357,7 @@ void __stdcall start(void)
     BOOL band = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "band") == 0;
     BOOL rate = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "rate") == 0;
     BOOL vsync = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "vsync") == 0;
+    BOOL gdi16 = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "gdi16") == 0;
     BOOL vlook = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "vlook8") == 0;
     DWORD look_bpp = vlook ? 8 : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "look8") == 0    ? 8
                      : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look16") == 0 ? 16
@@ -2180,6 +2416,25 @@ void __stdcall start(void)
     }
     if (vsync) {
         test_vsync(dd, wnd);
+        goto out;
+    }
+    if (gdi16) {
+        LPDIRECTDRAWSURFACE prim = NULL;
+        DDSURFACEDESC psd;
+        ZeroMemory(&psd, sizeof psd);
+        psd.dwSize = sizeof psd;
+        psd.dwFlags = DDSD_CAPS;
+        psd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE;
+        hr = IDirectDraw_CreateSurface(dd, &psd, &prim, NULL);
+        check(SUCCEEDED(hr), "gdi16: create the primary", hr);
+        if (SUCCEEDED(hr)) {
+            ZeroMemory(&psd, sizeof psd);
+            psd.dwSize = sizeof psd;
+            IDirectDrawSurface_GetSurfaceDesc(prim, &psd);
+            if (psd.ddpfPixelFormat.dwRGBBitCount == 16) gdi16_calibrate(prim);
+            else check(FALSE, "gdi16: the desktop is not at 16 bpp", 0);
+            IDirectDrawSurface_Release(prim);
+        }
         goto out;
     }
     if (look_bpp) {
