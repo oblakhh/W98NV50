@@ -196,6 +196,23 @@ DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
     return r;
 }
 
+/* LOG_WRITE (api.h "log") for hal_log: not through vxd_call, so the
+ * profile does not count the log as VxD calls (hal_log is PC_LOG) and a
+ * slow call does not log about itself. `out` may be NULL. */
+DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
+{
+    struct nv50_log_write_in in;
+    HANDLE h = vxd();
+    DWORD got;
+    if (!h) return ERROR_DEV_NOT_EXIST;
+    in.text_lin = (DWORD)s;
+    in.len = n;
+    in.flags = in.reserved = 0;
+    if (!DeviceIoControl(h, NV50_IOCTL_LOG_WRITE, &in, sizeof in, out, out ? sizeof *out : 0, &got, NULL))
+        return GetLastError();
+    return 0;
+}
+
 /* Which process is inside a HAL entry point (every callback goes through
  * hal_enter/hal_leave): a call from another process meanwhile is logged,
  * as the HAL's state is shared and nothing serialises it but the callers.

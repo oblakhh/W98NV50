@@ -18,7 +18,8 @@
  * section shared (w9xfix.py shared): DirectDraw keeps our callback
  * addresses in one driver object for all processes.
  *
- * Logging goes to port 0xE9 (QEMU debugcon), like nv50.drv's.
+ * Logging goes to port 0xE9 (QEMU debugcon), like nv50.drv's, or where
+ * nv50core.vxd says (its log ring on a PC; api.h "log", log_route below).
  */
 #include <initguid.h>               /* GetDriverInfo GUIDs: defined in this file */
 #include "hal.h"
@@ -60,6 +61,65 @@ static void e9(const char *s, DWORD n)
     if (n) __asm__ volatile("rep outsb" : "+S"(s), "+c"(n) : "d"(0xE9) : "memory");
 }
 
+/* Where the lines go (api.h "log"), decided before the first line as the
+ * VxD decides at load: LogTo (HKLM\Software\nvlegacy\nv50) when it is
+ * there, else port 0xE9 when it reads back 0xE9 (QEMU's debugcon: the VM,
+ * which then logs exactly as before, without a call into the VxD), else
+ * (a PC, where the port reads 0xFF) the VxD's ring. In the ring each line
+ * costs one DeviceIoControl, LOG_WRITE; nothing on the way takes a lock,
+ * so a DP2 path may log as before. A VxD without LOG_WRITE: port 0xE9 for
+ * good. The ring path opens the VxD handle, which may itself log: such a
+ * line from the same thread is not sent (counted, and said with the next
+ * one that is). Shared data: decided once for every process. */
+static volatile DWORD log_targets;      /* NV50_LOGT_PORT | NV50_LOGT_RING */
+static volatile BOOL log_known;
+static DWORD log_lost;
+static volatile DWORD log_tid;          /* the thread inside the ring path */
+
+static DWORD log_route(void)
+{
+    DWORD logto, t;
+    BYTE port;
+    if (log_known) return log_targets;
+    logto = hal_reg_dword("LogTo");
+    __asm__ volatile("inb %w1, %b0" : "=a"(port) : "Nd"((WORD)0xE9));
+    if (logto) t = logto & (NV50_LOGTO_PORT | NV50_LOGTO_RING);    /* the same bits as NV50_LOGT_* */
+    else t = port == 0xE9 ? NV50_LOGT_PORT : NV50_LOGT_RING;
+    log_targets = t;
+    log_known = TRUE;
+    return t;
+}
+
+static void log_out(const char *s, DWORD n)
+{
+    DWORD me = GetCurrentThreadId(), prev, t, e;
+    if (log_tid == me) {                /* from inside the ring path: the port only */
+        e9(s, n);
+        log_lost++;
+        return;
+    }
+    prev = log_tid;
+    log_tid = me;
+    t = log_route();
+    if (t & NV50_LOGT_PORT) e9(s, n);
+    if (t & NV50_LOGT_RING) {
+        if (log_lost) {
+            char note[80];
+            int k = wsprintfA(note, "nv50hal: (%lu earlier line(s) did not reach the ring)\r\n", log_lost);
+            log_lost = 0;
+            vxd_log_write(note, (DWORD)k, NULL);
+        }
+        e = vxd_log_write(s, n, NULL);
+        if (e == ERROR_NOT_SUPPORTED || e == ERROR_INVALID_FUNCTION) {
+            log_targets = NV50_LOGT_PORT;           /* an older VxD: as before */
+            e9(s, n);
+        } else if (e) {
+            log_lost++;
+        }
+    }
+    log_tid = prev;
+}
+
 void hal_log(const char *fmt, ...)
 {
     /* wvsprintf writes up to 1024 characters and takes no size: a 256-byte
@@ -80,7 +140,7 @@ void hal_log(const char *fmt, ...)
     n += sizeof prefix - 1;
     buf[n++] = '\r';
     buf[n++] = '\n';
-    e9(buf, (DWORD)n);
+    log_out(buf, (DWORD)n);
     PROF_POP(PC_LOG);
 }
 
