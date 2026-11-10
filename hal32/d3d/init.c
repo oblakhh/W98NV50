@@ -263,7 +263,10 @@ static void caps8(D3DCAPS8 *c)
 /* the types `d3d8test fsaa` passes (explicit, full screen and windowed:
  * X8R8G8B8 with D16/D24X8/D24S8, R5G6B5 with D16; 2026-11-10, F6).
  * A8R8G8B8 render targets have no scene yet: none advertised */
-#define MS_CAPS (MS_BIT(2) | MS_BIT(4)), (MS_BIT(2) | MS_BIT(4))
+#define MS_CAPS (MS_BIT(2) | MS_BIT(4) | MS_BIT(8)), (MS_BIT(2) | MS_BIT(4) | MS_BIT(8))
+/* the types `d3d8test fsaa` passes (explicit, full screen and windowed:
+ * X8R8G8B8 with D16/D24X8/D24S8, R5G6B5 with D16; 2026-11-10, F6).
+ * A8R8G8B8 render targets have no scene yet: none advertised */
 /* the types `d3d8test fsaa` passes (explicit, full screen and windowed:
  * X8R8G8B8 with D16/D24X8/D24S8, R5G6B5 with D16; 2026-11-10, F6).
  * A8R8G8B8 render targets have no scene yet: none advertised */
