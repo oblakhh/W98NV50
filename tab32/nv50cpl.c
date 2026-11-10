@@ -270,11 +270,11 @@ static void fsaa_note(HWND h, const struct page *p, DWORD level)
     cost = nv50_fsaa_cost(w, hh, bpp, level, 1, 2);
     fit = nv50_fsaa_fit(w, hh, bpp, level, 1, 2, budget);
     if (fit == level)
-        wsprintfA(t, "At %lux%lux%lu: %lu MB of video memory per game (of %lu MB). Applies to the next full-screen game.",
+        wsprintfA(t, "At %lux%lux%lu: %lu MB of video memory per game (of %lu MB).\r\nApplies to the next full-screen game.",
                   w, hh, bpp, (cost + (1u << 19)) >> 20, budget >> 20);
     else
-        wsprintfA(t, "At %lux%lux%lu: %lu MB does not fit the %lu MB; %s will be used. Applies to the next game.", w, hh,
-                  bpp, (cost + (1u << 19)) >> 20, budget >> 20, fit > 1 ? (fit == 4 ? "4x" : "2x") : "no antialiasing");
+        wsprintfA(t, "At %lux%lux%lu: %lu MB does not fit the %lu MB; %s will be used.\r\nApplies to the next full-screen game.",
+                  w, hh, bpp, (cost + (1u << 19)) >> 20, budget >> 20, fit > 1 ? (fit == 4 ? "4x" : "2x") : "no antialiasing");
     SetDlgItemTextA(h, IDC_FSAA_NOTE, t);
 }
 

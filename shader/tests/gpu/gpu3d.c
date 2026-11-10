@@ -187,13 +187,13 @@ int gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, 
     g->pitch = (ew * bpp + 63) & ~63u;
     for (i = 0; i < n; i++) {
         g->rt[i] = g->tiled ? bo_kind(g->core, (u64)g->pitch * ((eh + 3) & ~3u),
-                                      bpp == 16 ? 0x74 : nv50_ms_kind(0x70, samples), "render target")
+                                      bpp == 16 ? 0x74 : nv50_ms_kind(0x70, bpp * 8, samples), "render target")
                             : bo(g->core, (u64)g->pitch * rows, "render target");
         if (!g->rt[i]) return 1;
     }
     zpitch = (ew * 4 + 63) & ~63u;
     if ((flags & GPU3D_ZETA) &&
-        !(g->zeta = bo_kind(g->core, (u64)zpitch * ((eh + 3) & ~3u), nv50_ms_kind(0x40, samples), "zeta"))) return 1;
+        !(g->zeta = bo_kind(g->core, (u64)zpitch * ((eh + 3) & ~3u), nv50_ms_kind(0x40, 32, samples), "zeta"))) return 1;
     nv50_bar_flush(g->core);
 
     {

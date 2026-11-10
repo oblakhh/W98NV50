@@ -44,9 +44,11 @@ u32 nv50_ms_mode(u32 samples);
  * single-sample kind the driver uses today (Mesa nv50_mt_choose_storage_type
  * with ms = log2(samples), the compression bits cleared): colour 0x70 ->
  * 0x70 (2x), 0x78 (4x), 0x79 (8x); Z32_FLOAT 0x40 -> 0x40 + ms; Z32_S8
- * 0x60 -> 0x60 + ms. All of them are "no bank swizzle" kinds the core's
- * untyped heap takes (core/mmu.c, core/bo.c). Other bases: unchanged. */
-u32 nv50_ms_kind(u32 base_kind, u32 samples);
+ * 0x60 -> 0x60 + ms; colour of 16 bits (and less) an element stays 0x70
+ * at every count (Mesa's `case 16: case 8:`). `bpp` is the element's
+ * bits. All of them are "no bank swizzle" kinds the core's untyped heap
+ * takes (core/mmu.c, core/bo.c). Other bases: unchanged. */
+u32 nv50_ms_kind(u32 base_kind, u32 bpp, u32 samples);
 
 /* The element row in bytes (64-aligned, the 2D engine's and tile mode
  * 0's pitch) and the rows (rounded up to the 4-row GOB) of the surface a

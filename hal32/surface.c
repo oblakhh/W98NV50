@@ -162,7 +162,8 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         pitch = nv50_ms_pitch(g->wWidth, stencil ? 64 : 32, ms);
         rows = nv50_ms_rows(g->wHeight, ms);    /* tile mode 0: GOBs of 64 bytes x 4 rows */
         in.layout = NV50_BO_LAYOUT_BLOCK;
-        in.memtype = nv50_ms_kind(stencil ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1, ms);
+        in.memtype = nv50_ms_kind(stencil ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1,
+                                  stencil ? 64 : 32, ms);
     }
     in.size = (u64)pitch * rows;
     if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;

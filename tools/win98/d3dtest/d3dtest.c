@@ -2442,7 +2442,9 @@ static void fs_scene(LPDIRECT3DDEVICE7 d)
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
     t[0] = fs_v(8, 8, FS_FG); t[1] = fs_v(56, 8, FS_FG); t[2] = fs_v(8, 56, FS_FG);
     IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLELIST, TLV_FVF, t, 3, 0);
-    r[0] = fs_v(70, 70, FS_RC); r[1] = fs_v(100, 70, FS_RC); r[2] = fs_v(70, 110, FS_RC); r[3] = fs_v(100, 110, FS_RC);
+    /* edges on pixel boundaries (integer D3D coordinates are pixel centres): v - 1/2 */
+    r[0] = fs_v(69.5f, 69.5f, FS_RC); r[1] = fs_v(99.5f, 69.5f, FS_RC);
+    r[2] = fs_v(69.5f, 109.5f, FS_RC); r[3] = fs_v(99.5f, 109.5f, FS_RC);
     IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TLV_FVF, r, 4, 0);
     IDirect3DDevice7_EndScene(d);
 }

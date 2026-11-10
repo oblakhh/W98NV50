@@ -47,16 +47,18 @@ u32 nv50_ms_mode(u32 samples)
     }
 }
 
-/* miptree.c nv50_mt_choose_storage_type: Z kinds base + ms; 32-bit (and
- * less) colour 0x70 at 1x and 2x, 0xf8 / 0xf9 at 4x / 8x whose bit 7 is
- * the compression Mesa masks off without it (& ~0x180): 0x78 / 0x79 */
-u32 nv50_ms_kind(u32 base_kind, u32 samples)
+/* miptree.c nv50_mt_choose_storage_type: Z kinds base + ms; 32-bit colour
+ * 0x70 at 1x and 2x, 0xf8 / 0xf9 at 4x / 8x whose bit 7 is the
+ * compression Mesa masks off without it (& ~0x180): 0x78 / 0x79; 16-bit
+ * and 8-bit colour 0x70 whatever the count */
+u32 nv50_ms_kind(u32 base_kind, u32 bpp, u32 samples)
 {
     u32 ms = ms_log2(samples);
     switch (base_kind) {
     case NV_G80_STORAGE_TYPE_Z32_MS1:        return NV_G80_STORAGE_TYPE_Z32_MS1 + ms;
     case NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1: return NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 + ms;
     case NV_G80_STORAGE_TYPE_BLOCKLINEAR:
+        if (bpp != 32) return NV_G80_STORAGE_TYPE_BLOCKLINEAR;
         if (ms == 2) return NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS4;
         if (ms == 3) return NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS8;
         return NV_G80_STORAGE_TYPE_BLOCKLINEAR;

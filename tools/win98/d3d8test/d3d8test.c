@@ -3503,8 +3503,8 @@ out:
  * multisample types of the format list, F6). The conformance scene: a
  * flat right triangle (8,8) (56,8) (8,56) in the foreground colour on
  * the background, whose hypotenuse crosses the pixels of the diagonal
- * at a known slope, plus an axis-aligned rectangle on pixel edges that
- * must stay exact. D3D's pixel centres are at integer coordinates, so
+ * at a known slope, plus an axis-aligned rectangle on pixel edges
+ * (vertices at v - 1/2) that must stay exact. D3D's pixel centres are at integer coordinates, so
  * in the hardware's pixel grid (pixel (x, y) spanning [x, x + 1)) the
  * vertices sit at (v + 1/2): nv50_ms_tri_cover (core/msaa.c, the sample
  * positions of Mesa's table) gives the covered samples k of each pixel,
@@ -3560,6 +3560,8 @@ static DWORD fsaa_expect(int x, int y, int ox, int oy, DWORD N)
 static void fsaa_scene(IDirect3DDevice8 *dev, int ox, int oy, DWORD fg)
 {
     TLV t[3], r[6];
+    float x0 = (float)(ox + 70) - 0.5f, y0 = (float)(oy + 70) - 0.5f, x1 = (float)(ox + 100) - 0.5f,
+          y1 = (float)(oy + 110) - 0.5f;
     IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, FS_BG, 1.0f, 0);
     if (FAILED(IDirect3DDevice8_BeginScene(dev))) return;
     IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
@@ -3575,7 +3577,11 @@ static void fsaa_scene(IDirect3DDevice8 *dev, int ox, int oy, DWORD fg)
     t[1] = tv((float)(ox + 56), (float)(oy + 8), fg);
     t[2] = tv((float)(ox + 8), (float)(oy + 56), fg);
     IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 1, t, sizeof(TLV));
-    rect_list(r, ox + 70, oy + 70, ox + 100, oy + 110, FS_RC);
+    /* the rectangle's edges on pixel boundaries (D3D's pixel centres are at
+     * integers, so v - 1/2): every sample of [70,100) x [70,110) in, none
+     * outside, at every level; review 2026-11-10 */
+    r[0] = tv(x0, y0, FS_RC); r[1] = tv(x1, y0, FS_RC); r[2] = tv(x0, y1, FS_RC);
+    r[3] = tv(x1, y0, FS_RC); r[4] = tv(x1, y1, FS_RC); r[5] = tv(x0, y1, FS_RC);
     IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(TLV));
     IDirect3DDevice8_EndScene(dev);
 }

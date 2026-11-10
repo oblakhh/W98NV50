@@ -233,6 +233,14 @@ void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, co
         return;
     }
     if (!hw.z) buffers &= G3D_CLEAR_COLOR;
+    if (rt->ms > 1) {
+        /* every sample: the clear runs with multisample rasterization on
+         * whatever the last draw's state was (D3D's first Clear precedes
+         * every draw; review 2026-11-10); emit_rs puts the render state's
+         * value back before the next draw */
+        g3d_ms_enable(chan_pb(), 1);
+        c->dirty |= D3DDIRTY_RS;
+    }
     rgba[0] = (float)((color >> 16) & 0xFF) / 255.0f;
     rgba[1] = (float)((color >> 8) & 0xFF) / 255.0f;
     rgba[2] = (float)(color & 0xFF) / 255.0f;

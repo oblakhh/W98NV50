@@ -97,7 +97,7 @@ BOOL shadow_attach(SURFREC *r)
     for (;;) {
         bytes = nv50_ms_surface_bytes(r->width, r->height, r->bpp, samples);
         tmp_bytes = nv50_ms_temp_bytes(r->width, r->height, r->bpp, samples);
-        kind = nv50_ms_kind(NV_G80_STORAGE_TYPE_BLOCKLINEAR, samples);
+        kind = nv50_ms_kind(NV_G80_STORAGE_TYPE_BLOCKLINEAR, r->bpp, samples);
         if (samples > 1) {
             /* the budget: this shadow, its intermediate and the Z companion
              * the target will want (8 bytes a sample, the larger case) */
@@ -202,7 +202,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
         z->zms_bytes = 0;
     }
     base = z->zfmt == NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1;
-    kind = nv50_ms_kind(base, samples);
+    kind = nv50_ms_kind(base, base == NV_G80_STORAGE_TYPE_Z32_MS1 ? 32 : 64, samples);
     bytes = nv50_ms_surface_bytes(z->width, z->height, base == NV_G80_STORAGE_TYPE_Z32_MS1 ? 32 : 64, samples);
     if (vid_used + bytes > vid_total()) {
         hal_log("Z companion %lux%lu at %lux: %lu KB does not fit (%lu of %lu MB in use): drawing without depth", z->width,

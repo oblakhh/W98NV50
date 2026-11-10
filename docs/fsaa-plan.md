@@ -90,7 +90,8 @@ Mesa `nv50_miptree.c:67-159` (`nv50_mt_choose_storage_type`), with
 
 | surface | 1x (today) | 2x | 4x | 8x |
 | --- | --- | --- | --- | --- |
-| colour 32 and 16 bpp | 0x70 | 0x70 | 0x78 (`BLOCKLINEAR_32_MS4`; Mesa's 0xf8 is the compressed form, bit 7 cleared without compression) | 0x79 (`_MS8`) |
+| colour 32 bpp | 0x70 | 0x70 | 0x78 (`BLOCKLINEAR_32_MS4`; Mesa's 0xf8 is the compressed form, bit 7 cleared without compression) | 0x79 (`_MS8`) |
+| colour 16 bpp | 0x70 | 0x70 | 0x70 (Mesa `case 16: case 8:`: 0x70 at every count; review 2026-11-10) | 0x70 |
 | Z32_FLOAT | 0x40 | 0x41 | 0x42 | 0x43 |
 | Z32_S8_X24_FLOAT | 0x60 | 0x61 | 0x62 | 0x63 |
 
@@ -524,6 +525,14 @@ measured CENTER rule with SRC = -(1/2 - 1/(2N))), `nv50_fsaa_cost/fit`
 compilers), bit 10, registry value 9 "fsaa"; `test_settings.c`,
 `test_msaa.c`; `nvset fsaa app|2|4|8`; the VxD's SET line. Deviation: the
 cost counts bytes in u32 (the CRT-less tab and tests link msaa.c).
+Review 2026-11-10 (four findings, fixed in `p6: fsaa: review fixes`):
+16-bpp colour keeps kind 0x70 at every count (`nv50_ms_kind` takes the
+element's bits; the table of 1.2 corrected); the HAL's Clear of a
+multisampled target emits MULTISAMPLE_ENABLE 1 first (D3D clears before
+any draw) and F1 checks the clear under both values; the conformance
+scenes' exact rectangle has its vertices at v - 1/2 (D3D's integer
+pixel centres) so every sample is in or out; the tab's cost line is two
+lines.
 
 **F1 — MS rendering and the 2D resolve on the card (card).** The
 `shader-gpu msaa` block of section 5: MS targets and Z at 2x/4x/8x,
@@ -632,7 +641,7 @@ shows the change on the capture card; the cost line matches
 *Status 2026-11-10: written and building, not run* (`p6: fsaa: F4`):
 "Antialiasing (FSAA): Application's choice / 2x / 4x / 8x" (`IDC_FSAA`
 139, label 125, note 126; the D3D group grew by 28 dialog units, the
-fan and about groups moved down, the page is 282 high) and the note
+fan and about groups moved down, the page is 292 high; the note takes two lines) and the note
 from `nv50_fsaa_cost(fb_width, fb_height, fb_bpp, level, stencil,
 2)` against min(vram, 256 MB) - fb_gpu_size ("At 1024x768x32: 36 MB
 of video memory per game (of 240 MB). Applies to the next full-screen

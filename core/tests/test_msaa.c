@@ -38,22 +38,28 @@ static void test_levels(void)
 /* nv50_mt_choose_storage_type with the compression bits masked off */
 static void test_kinds(void)
 {
-    CHECK_EQ(nv50_ms_kind(0x70, 1), 0x70);
-    CHECK_EQ(nv50_ms_kind(0x70, 2), 0x70);
-    CHECK_EQ(nv50_ms_kind(0x70, 4), 0x78);         /* Mesa 0xf8 & ~0x180 */
-    CHECK_EQ(nv50_ms_kind(0x70, 8), 0x79);         /* 0xf9 & ~0x180 */
-    CHECK_EQ(nv50_ms_kind(0x40, 1), 0x40);
-    CHECK_EQ(nv50_ms_kind(0x40, 2), 0x41);
-    CHECK_EQ(nv50_ms_kind(0x40, 4), 0x42);
-    CHECK_EQ(nv50_ms_kind(0x40, 8), 0x43);
-    CHECK_EQ(nv50_ms_kind(0x60, 2), 0x61);
-    CHECK_EQ(nv50_ms_kind(0x60, 4), 0x62);
-    CHECK_EQ(nv50_ms_kind(0x60, 8), 0x63);
-    CHECK_EQ(nv50_ms_kind(0x78, 4), NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS4);
-    CHECK_EQ(nv50_ms_kind(0x40, 4), NV_G80_STORAGE_TYPE_Z32_MS4);
-    CHECK_EQ(nv50_ms_kind(0x60, 8), NV_G80_STORAGE_TYPE_Z32_S8_X24_MS8);
-    CHECK_EQ(nv50_ms_kind(0, 4), 0);               /* pitch stays pitch */
-    CHECK_EQ(nv50_ms_kind(0x74, 4), 0x74);         /* 128-bit colour: not ours */
+    CHECK_EQ(nv50_ms_kind(0x70, 32, 1), 0x70);
+    CHECK_EQ(nv50_ms_kind(0x70, 32, 2), 0x70);
+    CHECK_EQ(nv50_ms_kind(0x70, 32, 4), 0x78);     /* Mesa 0xf8 & ~0x180 */
+    CHECK_EQ(nv50_ms_kind(0x70, 32, 8), 0x79);     /* 0xf9 & ~0x180 */
+    /* 16-bit colour (B5G6R5): 0x70 at every count (miptree.c case 16) */
+    CHECK_EQ(nv50_ms_kind(0x70, 16, 1), 0x70);
+    CHECK_EQ(nv50_ms_kind(0x70, 16, 2), 0x70);
+    CHECK_EQ(nv50_ms_kind(0x70, 16, 4), 0x70);
+    CHECK_EQ(nv50_ms_kind(0x70, 16, 8), 0x70);
+    CHECK_EQ(nv50_ms_kind(0x70, 8, 8), 0x70);
+    CHECK_EQ(nv50_ms_kind(0x40, 32, 1), 0x40);
+    CHECK_EQ(nv50_ms_kind(0x40, 32, 2), 0x41);
+    CHECK_EQ(nv50_ms_kind(0x40, 32, 4), 0x42);
+    CHECK_EQ(nv50_ms_kind(0x40, 32, 8), 0x43);
+    CHECK_EQ(nv50_ms_kind(0x60, 64, 2), 0x61);
+    CHECK_EQ(nv50_ms_kind(0x60, 64, 4), 0x62);
+    CHECK_EQ(nv50_ms_kind(0x60, 64, 8), 0x63);
+    CHECK_EQ(nv50_ms_kind(0x78, 32, 4), NV_G80_STORAGE_TYPE_BLOCKLINEAR_32_MS4);
+    CHECK_EQ(nv50_ms_kind(0x40, 32, 4), NV_G80_STORAGE_TYPE_Z32_MS4);
+    CHECK_EQ(nv50_ms_kind(0x60, 64, 8), NV_G80_STORAGE_TYPE_Z32_S8_X24_MS8);
+    CHECK_EQ(nv50_ms_kind(0, 32, 4), 0);           /* pitch stays pitch */
+    CHECK_EQ(nv50_ms_kind(0x74, 128, 4), 0x74);    /* 128-bit colour: not ours */
     /* every kind the HAL can ask for is a "no bank swizzle" one the
      * untyped heap takes: mmu/nv50.c nv50_mmu_kind() type 0x01
      * (core/mmu.c nv50_kind[]): 0x40-0x43, 0x60-0x63, 0x70, 0x78, 0x79 */

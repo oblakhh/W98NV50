@@ -157,18 +157,24 @@ static int render_checks(struct ms *m, u32 N)
 
     if (gpu3d_targets_ms(g, 1, TW, TH, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, N, GPU3D_ZETA)) return 1;
     printf("msaa: %ux: target %ux%u elements, kind %02x, zeta kind %02x, mode %u\n", N, TW << mx, TH << my,
-           nv50_ms_kind(0x70, N), nv50_ms_kind(0x40, N), nv50_ms_mode(N));
+           nv50_ms_kind(0x70, 32, N), nv50_ms_kind(0x40, 32, N), nv50_ms_mode(N));
 
-    /* 1. the clear */
-    gpu3d_multisample(g, 1);
-    gpu3d_clear(g, blue4);
-    gpu3d_clear_depth(g, 1.0f);
-    if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after the clear\n"); return 1; }
-    for (ey = 0, bad = 0; ey < TH << my; ey++)
-        for (ex = 0; ex < TW << mx; ex++)
-            if (elem(g, ex, ey) != BLUE || gpu3d_depth(g, ex, ey) != 1.0f) bad++;
-    check(m, bad == 0, "%ux: the clear reaches every element: %u of %u wrong (colour or Z)", N, bad,
-          (TW << mx) * (TH << my));
+    /* 1. the clear, with MULTISAMPLE_ENABLE 0 (what the HAL's first Clear of
+     * a fresh device runs under) and 1 */
+    for (i = 0; i < 2; i++) {
+        static const float red4[4] = { 1, 0, 0, 1 };
+        gpu3d_multisample(g, i);
+        gpu3d_clear(g, red4);           /* something else first, so a missed element shows */
+        gpu3d_clear_depth(g, 0.5f);
+        gpu3d_clear(g, blue4);
+        gpu3d_clear_depth(g, 1.0f);
+        if (gpu3d_finish(g, 2000)) { printf("msaa: no fence after the clear\n"); return 1; }
+        for (ey = 0, bad = 0; ey < TH << my; ey++)
+            for (ex = 0; ex < TW << mx; ex++)
+                if (elem(g, ex, ey) != BLUE || gpu3d_depth(g, ex, ey) != 1.0f) bad++;
+        check(m, bad == 0, "%ux: the clear with MULTISAMPLE_ENABLE %u reaches every element: %u of %u wrong (colour or Z)",
+              N, i, bad, (TW << mx) * (TH << my));
+    }
 
     /* 2. the cuts: candidates per element slot */
     memset(mism, 0, sizeof mism);
