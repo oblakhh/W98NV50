@@ -8,6 +8,11 @@ Status 2026-11-10: plan; per step:
   without a bump, faults name the BO's kind/compression/cells,
   `g3d_comp_enable` with g3d_init at 1; core/tests/test_comptag.c and
   test_mmu pass).
+- C2 2026-11-10: written, not run (`build/shader-gpu comp [4|8]
+  [render|write2d|exhaust|stale]`, shader/tests/gpu/comp_gpu.c; plan items
+  1, 2 and 4 are `render`, 3 is `stale`, 5 is `exhaust`; `write2d` added:
+  the 2D engine writing a compressed target, which C5's allocation fill
+  and the HAL's replication upload rely on). Not in `make hw-test` yet.
 
 Follows docs/fsaa-plan.md
 (T10 done: forced 2x/4x/8x correct, 3DMark2001 SE 9259 at 4x against

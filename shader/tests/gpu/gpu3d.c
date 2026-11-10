@@ -84,23 +84,27 @@ static struct nv50_bo *bo(struct nv50_core *c, u64 size, const char *what)
 }
 
 /* A CPU-mapped VRAM buffer with PTE kind `memtype` (the BAR1 mapping
- * carries it too, so the CPU sees the bytes where the GPU does). */
-static struct nv50_bo *bo_kind(struct nv50_core *c, u64 size, u32 memtype, const char *what)
+ * carries it too, so the CPU sees the bytes where the GPU does). With
+ * NV50_BO_FLAG_COMPRESS in `extra`: compressed PTEs and no CPU mapping
+ * (docs/fsaa-compression-plan.md C1), contents undefined. */
+static struct nv50_bo *bo_kind(struct nv50_core *c, u64 size, u32 memtype, u32 extra, const char *what)
 {
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
     struct nv50_bo *b;
+    nv_bool cpu = (extra & NV50_BO_FLAG_COMPRESS) == 0;
     memset(&in, 0, sizeof in);
     in.size = size;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.memtype = memtype;
     in.layout = memtype ? NV50_BO_LAYOUT_BLOCK : 0;
-    in.flags = NV50_BO_FLAG_CPU_MAP;
-    if (nv50_bo_alloc(c, &in, 0, &out) != NV50_OK || !(b = nv50_bo_lookup(c, out.handle)) || !b->cpu) {
-        printf("gpu3d: %s (%llu bytes, kind %02x): allocation FAILED\n", what, (unsigned long long)size, memtype);
+    in.flags = (cpu ? NV50_BO_FLAG_CPU_MAP : 0) | extra;
+    if (nv50_bo_alloc(c, &in, 0, &out) != NV50_OK || !(b = nv50_bo_lookup(c, out.handle)) || (cpu && !b->cpu)) {
+        printf("gpu3d: %s (%llu bytes, kind %02x, flags %x): allocation FAILED\n", what, (unsigned long long)size,
+               memtype, in.flags);
         return NULL;
     }
-    memset(b->cpu, 0, (size_t)size);
+    if (cpu) memset(b->cpu, 0, (size_t)size);
     return b;
 }
 
@@ -187,13 +191,14 @@ int gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, 
     g->pitch = (ew * bpp + 63) & ~63u;
     for (i = 0; i < n; i++) {
         g->rt[i] = g->tiled ? bo_kind(g->core, (u64)g->pitch * ((eh + 3) & ~3u),
-                                      bpp == 16 ? 0x74 : nv50_ms_kind(0x70, bpp * 8, samples), "render target")
+                                      bpp == 16 ? 0x74 : nv50_ms_kind(0x70, bpp * 8, samples), g->rt_flags,
+                                      "render target")
                             : bo(g->core, (u64)g->pitch * rows, "render target");
         if (!g->rt[i]) return 1;
     }
     zpitch = (ew * 4 + 63) & ~63u;
     if ((flags & GPU3D_ZETA) &&
-        !(g->zeta = bo_kind(g->core, (u64)zpitch * ((eh + 3) & ~3u), nv50_ms_kind(0x40, 32, samples), "zeta"))) return 1;
+        !(g->zeta = bo_kind(g->core, (u64)zpitch * ((eh + 3) & ~3u), nv50_ms_kind(0x40, 32, samples), 0, "zeta"))) return 1;
     nv50_bar_flush(g->core);
 
     {
@@ -327,7 +332,7 @@ int gpu3d_texture(struct gpu3d *g, u32 unit, const struct sh_texture *t, char *w
     /* block-linear needs a tiled kind: on memtype 0 the texture unit traps
      * TRAP_TEXTURE LINEAR_MISMATCH (seen 2026-11-03); Mesa's kind for
      * 128-bit colour is 0x74 (miptree.c nv50_mt_choose_storage_type) */
-    if (!(g->tex[unit] = bo_kind(g->core, size < 4096 ? 4096 : size, t->target != IR_TEX_2D ? 0x74 : 0, "texture"))) {
+    if (!(g->tex[unit] = bo_kind(g->core, size < 4096 ? 4096 : size, t->target != IR_TEX_2D ? 0x74 : 0, 0, "texture"))) {
         snprintf(why, whylen, "texture allocation");
         return 1;
     }

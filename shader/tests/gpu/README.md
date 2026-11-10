@@ -79,7 +79,14 @@ the probes filter, cube, tri, `assume
 runs test_nv50.c's programs. `msaa_gpu.c` is T10's multisampling check
 (`msaa [2|4|8]`, docs/fsaa-plan.md F1); `bw_gpu.c` the bus baseline of
 docs/fsaa-compression-plan.md C0 (`bw`: the clocks, 2D fill and copy
-GB/s, full-screen quads at 1x/2x/4x/8x uncompressed; numbers only).
+GB/s, full-screen quads at 1x/2x/4x/8x uncompressed; numbers only);
+`comp_gpu.c` its C2 (`comp [4|8] [render|write2d|exhaust|stale]`):
+compressed 0x78/0x79 targets against uncompressed ones, read back only
+through the GPU (2D copy, M2MF, the resolve), COMP_ENABLE 0/1, the
+uncompressed alias that shows whether blocks are stored compressed, the
+2D engine writing compressed targets, tag exhaustion, stale tags; the
+header comment of comp_gpu.c says what each line means. Neither is in
+`make hw-test` until its first card run was clean (tools/linux/hw-test.sh).
 
 Debugging switches (environment):
 - `GPU3D_TRACE=1` prints each program's code offsets.

@@ -9,6 +9,9 @@
  *                                      the 2D engine's resolve and upload (msaa_gpu.c)
  *   build/shader-gpu bw                fsaa-compression-plan C0: the bus baseline, 2D and 3D
  *                                      bytes a second at the clocks the card runs (bw_gpu.c)
+ *   build/shader-gpu comp [4|8] [render|write2d|exhaust|stale]
+ *                                      C2: compressed multisampled targets against uncompressed
+ *                                      ones, read back through the GPU (comp_gpu.c)
  *
  * Needs the card bound to vfio-pci and the Win98 VM off (make hw-test).
  */
@@ -18,6 +21,7 @@
 #include "assume_gpu.h"
 #include "msaa_gpu.h"
 #include "bw_gpu.h"
+#include "comp_gpu.h"
 #include "g3d.h"
 #include "pb_nv50.h"
 #include "nv50_gpu.h"
@@ -806,7 +810,7 @@ int main(int argc, char **argv)
 {
     int r;
     if (argc < 2) {
-        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] | bw\n");
+        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] | bw | comp [4|8] [render|write2d|exhaust|stale]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -864,6 +868,13 @@ int main(int argc, char **argv)
         struct gpu3d g;
         if ((r = gpu3d_open(&g, &core)) == 0) {
             r = gpu_bw(&g, argc - 1, argv + 1);
+            gpu3d_close(&g);
+        }
+    }
+    else if (!strcmp(argv[1], "comp")) {
+        struct gpu3d g;
+        if ((r = gpu3d_open(&g, &core)) == 0) {
+            r = gpu_comp(&g, argc - 1, argv + 1);
             gpu3d_close(&g);
         }
     }

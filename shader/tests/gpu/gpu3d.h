@@ -40,6 +40,9 @@ struct gpu3d {
                                          * the surfaces hold (w << ms_x) x (h << ms_y) elements, pitch is
                                          * the element row */
     u32 draws;
+    u32 rt_flags;                       /* extra NV50_BO_FLAG_* for the colour targets gpu3d_targets* makes next;
+                                         * with NV50_BO_FLAG_COMPRESS they get no CPU mapping (the core refuses
+                                         * one): gpu3d_pixel is then unavailable, read them with a copy */
 };
 
 int  gpu3d_open(struct gpu3d *g, struct nv50_core *c);
