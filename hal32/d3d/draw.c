@@ -143,6 +143,10 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
         if (same) return;
         if (rs == D3DRS_MULTISAMPLEMASK)    /* T10: no sample mask here (MSAA_MASK's semantics unmeasured) */
             D3D_LOG("MULTISAMPLEMASK %08lx: not honoured (every sample is written; docs/fsaa-plan.md question 10)", v);
+        if (rs == FF_D3DRS_COLORKEYENABLE) {
+            static DWORD n_cke;
+            if (n_cke++ < 8) hal_log("ctx %lu (interface %lu): COLORKEYENABLE = %lu", c->id, c->dxif, v);
+        }
         if (rs == RS_COLORKEYBLENDENABLE && v) {
             /* DX7: key texels blended as transparent black instead of
              * discarded; no D3DPTEXTURECAPS_COLORKEYBLEND, so they are

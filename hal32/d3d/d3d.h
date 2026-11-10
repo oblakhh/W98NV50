@@ -125,6 +125,7 @@ typedef struct {
 D3DCTX *ctx_of(ULONG_PTR id);
 extern DWORD d3d_handle_gen;            /* changes whenever a surface handle comes or goes (never 0) */
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);
+LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_orig(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);  /* the runtime's local */
 /* the same; *ours: it is this process's copy of the local, valid for as
  * long as the handle (no IsBadReadPtr needed) */
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_ours(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle, BOOL *ours);

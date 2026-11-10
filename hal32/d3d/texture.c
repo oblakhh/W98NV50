@@ -470,11 +470,26 @@ DWORD d3dtex_target(D3DCTX *c, DWORD stage)
  * another format (bump, DXT) is logged once and not applied. */
 BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
 {
-    LPDDRAWI_DDRAWSURFACE_LCL lcl;
+    LPDDRAWI_DDRAWSURFACE_LCL lcl, live;
     DWORD tic;
     u32 mask[4];
     TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl, &tic) : NULL;
-    if (!t || !(lcl->dwFlags & DDRAWISURF_HASCKEYSRCBLT)) return FALSE;
+    if (!t) return FALSE;
+    /* The handle table keeps a copy of the local taken at CreateSurfaceEx
+     * (context.c); the key lives in the runtime's local, which pre-DX8
+     * runtimes keep for the surface's life and DirectDraw updates on
+     * SetColorKey. (2026-11-10, first VM run: read from the copy, no
+     * keyed scene keyed.) */
+    live = c->dxif < 4 ? d3d_surface_orig(c->ddlcl, c->tex_handle[stage]) : NULL;
+    if (live) lcl = live;
+    if (!(lcl->dwFlags & DDRAWISURF_HASCKEYSRCBLT)) {
+        static DWORD n_nokey;
+        if (n_nokey++ < 4)
+            hal_log("ctx %lu: COLORKEYENABLE on, stage %lu texture handle %lu has no source colour key (local %s, flags "
+                    "%08lx, key %08lx..%08lx)", c->id, stage, c->tex_handle[stage], live ? "the runtime's" : "our copy",
+                    lcl->dwFlags, lcl->ddckCKSrcBlt.dwColorSpaceLowValue, lcl->ddckCKSrcBlt.dwColorSpaceHighValue);
+        return FALSE;
+    }
     if (lcl->dwFlags & DDRAWISURF_HASPIXELFORMAT) {
         const DDPIXELFORMAT *pf = &lcl->lpGbl->ddpfSurface;
         if (!(pf->dwFlags & DDPF_RGB) || (pf->dwFlags & (DDPF_FOURCC | DDPF_PALETTEINDEXED8 | DDPF_BUMPDUDV))) {

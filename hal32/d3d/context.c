@@ -332,6 +332,16 @@ LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_ours(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD 
     return s;
 }
 
+/* the runtime's own local of a handle as CreateSurfaceEx gave it (not
+ * our copy): only for pre-DX8 contexts, whose locals live as long as the
+ * surface (above); DirectDraw keeps what changes later in it, such as a
+ * colour key set by SetColorKey (texture.c d3dtex_ckey). NULL: no entry. */
+LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_orig(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
+{
+    DWORD i = entry(ddlcl, handle);
+    return i == MAX_HANDLES ? NULL : handles[i].orig;
+}
+
 static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle, BOOL *ours)
 {
     LPDDRAWI_DDRAWSURFACE_LCL seen[16], s;
@@ -462,6 +472,7 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
          * CR2 0x90cb5000 during 3DMark2001's fill-rate test) */
         c->lcl.ddsCaps = s->ddsCaps;
         c->lcl.dwFlags = s->dwFlags;
+        c->lcl.ddckCKSrcBlt = s->ddckCKSrcBlt;     /* as it was then; pre-DX8 keys are read live (d3d_surface_orig) */
         c->gbl.fpVidMem = s->lpGbl->fpVidMem;
         c->gbl.lPitch = s->lpGbl->lPitch;         /* dwLinearSize for buffers: the same DWORD */
         c->gbl.wWidth = s->lpGbl->wWidth;
