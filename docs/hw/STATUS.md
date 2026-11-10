@@ -1332,6 +1332,25 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **legacy Direct3D (DX5/DX6 states) and 16-bpp dithering in
+  the VM** (HEAD cb61252 deployed: branch `legacy`/`legacy2`, the caps
+  commit kept after the scenes passed).
+  - `d3dtest legacy`: 0 failures. Every TEXTUREMAPBLEND value (DECAL,
+    MODULATE, DECALALPHA, MODULATEALPHA, COPY, ADD) with A8R8G8B8, R5G6B5
+    and A4R4G4B4 textures against the RGB device, through IDirect3DDevice3
+    (L3) and IDirect3DDevice2 (L2, TEXTUREHANDLE); MODULATE across
+    textures with and without alpha; TEXTUREMAG/MIN, the four mip filters,
+    MIPMAPLODBIAS, TEXTUREADDRESS/BORDERCOLOR, ADDRESSU/V apart.
+  - Dither: off 0 of 7680 channel values off the ROP's rule, on: the 4x4
+    Bayer pattern at 2560 of 2560 pixels, every block within 0.031 step on
+    average, X8R8G8B8 unchanged with DITHERENABLE. First runs: the ROP
+    writes B5G6R5 as round(255 c) >> (8 - bits) (960 of 7680 values not the
+    nearest 5/6-bit step), and its float-to-8-bit rounding goes low within
+    ~0.017 above a half-way point (30 of 2560 Bayer pixels); the shader
+    now writes the middle of the step's 8-bit bucket. A MODULATE scene's
+    first version put texel edges on pixel centres (the test, not the HAL).
+  - Caps: dwTextureBlendCaps (the six values) and D3DPRASTERCAPS_DITHER.
+  - ddtest, d3dtest (224 lines), d3d8test, d3d8test fsaa: 0 failures.
 - 2026-11-10, **the ROP's float-to-8-bit step is not exact near the
   half-way points: up to at least 0.017 above k + 0.5 it still gives k**
   (VM, `legacy2` merged as 947db5d, `d3dtest dither`, the coordinator's
