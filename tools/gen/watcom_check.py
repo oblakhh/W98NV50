@@ -31,6 +31,9 @@ Run from the repository root (make watcom-check does). Steps:
   7. link     build nv50core.vxd (vxd/Makefile) and check the result: LE
               objects executable at base 0 (w9xfix.py check-vxd), the DDB
               exported, and nothing from clib3s but the 64-bit helpers.
+  8. run      the self-contained core unit tests in RUN_TESTS, built with
+              wcc386 for Linux (-bt=linux, Watcom's own C library) and run:
+              the logic the VxD runs, tested as its compiler builds it.
 
 Watcom is found through $WATCOM, else /opt/watcom. When neither holds a
 Linux wcc386, the check prints SKIP and exits 0, so `make test` works on a
@@ -420,6 +423,43 @@ def check_vxd_link(env):
               f"clib3s only {sorted(clib)}")
 
 
+# ------------------------------------------------------------------ 8. run
+
+# Core unit tests that need no fake card (only the C library's stdio and
+# string functions) and the core files they test.
+RUN_TESTS = {"core/tests/test_logring.c": ["core/logring.c"]}
+RUN_FLAGS = ["-q", "-wx", "-we", "-wcd=303", "-fr", "-zastd=c99", "-bt=linux"]
+
+
+def check_run(env):
+    lenv = dict(env, INCLUDE=str(Path(env["WATCOM"]) / "lh"))
+    for test, srcs in RUN_TESTS.items():
+        before = len(failures)
+        name = Path(test).stem
+        objs = []
+        for src in [test] + srcs:
+            obj = OUT / "run" / name / (Path(src).stem + ".obj")
+            rc, log = compile_w(lenv, "wcc386", RUN_FLAGS, src, obj)
+            if rc != 0:
+                fail(f"wcc386 -bt=linux {src}:\n{log.strip()}")
+            objs.append(obj)
+        if len(failures) != before:
+            continue
+        exe = OUT / "run" / name / name
+        cmd = ["wlink", "op", "quiet", "system", "linux", "name", str(exe)]
+        for o in objs:
+            cmd += ["file", str(o)]
+        rc, log = run(cmd, lenv)
+        if rc != 0:
+            fail(f"wlink {name}:\n{log.strip()}")
+            continue
+        rc, log = run([str(exe)], lenv)
+        if rc != 0:
+            fail(f"{name} built with Open Watcom failed:\n{log.strip()}")
+        else:
+            print(f"watcom-check: run: {name} passes built with wcc386 for Linux")
+
+
 def main():
     wat = find_watcom()
     if not wat:
@@ -436,6 +476,7 @@ def main():
     check_abi(env)
     check_ne_probes(env)
     check_vxd_link(env)
+    check_run(env)
     if failures:
         print(f"watcom-check: {len(failures)} failure(s)")
         return 1

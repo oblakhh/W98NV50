@@ -20,15 +20,20 @@
  *   os_time_us          RDTSC, calibrated against Get_System_Time (ms) at
  *                       open; os_sleep_us spins.
  *   os_int10            not yet: returns -1
- *   os_log              COM1 at 115200 8N1, direct port I/O, set up on the
- *                       first message (DESIGN.md direction 18: COM1 is
- *                       disabled in the guest so VCOMM leaves it alone)
+ *   os_log              the VxD's log ring (vxd/log.c, with a time stamp)
+ *                       and COM1 at 115200 8N1, direct port I/O, set up on
+ *                       the first message (DESIGN.md direction 18: COM1 is
+ *                       disabled in the guest so VCOMM leaves it alone);
+ *                       COM1 only when vxd/log.c says so (LogTo, api.h:
+ *                       by default only under QEMU) and the UART is there
+ *                       (its line status does not read 0xFF)
  *   os_panic            log, then cli; hlt forever, so the log is complete
  *
  * Build: vxd/Makefile (wcc386 with the VxD flags of tools/gen/watcom_check.py).
  */
 #include "os/os.h"
 #include "vmm9x.h"
+#include "vxdlog.h"
 #include <stdarg.h>
 
 #if !defined(__WATCOMC__) || !defined(__386__)
@@ -39,11 +44,19 @@
 
 #define COM1 0x3F8u
 
-static nv_bool com1_ready;
+static nv_bool com1_ready, com1_absent;
 static enum os_log_level log_level = OS_LOG_INFO;
 
 static void com1_init(void)
 {
+    com1_ready = NV_TRUE;
+    /* no UART at 0x3F8 (off in the BIOS, none on the board): nothing
+     * decodes the port and the line status reads 0xFF; writing would only
+     * cost time */
+    if (io_in8(COM1 + 5) == 0xFFu) {
+        com1_absent = NV_TRUE;
+        return;
+    }
     io_out8(COM1 + 1, 0x00);      /* no interrupts */
     io_out8(COM1 + 3, 0x80);      /* DLAB */
     io_out8(COM1 + 0, 0x01);      /* divisor 1: 115200 */
@@ -51,7 +64,6 @@ static void com1_init(void)
     io_out8(COM1 + 3, 0x03);      /* 8N1 */
     io_out8(COM1 + 2, 0xC7);      /* FIFO on, cleared */
     io_out8(COM1 + 4, 0x03);      /* DTR, RTS */
-    com1_ready = NV_TRUE;
 }
 
 static void com1_putc(char ch)
@@ -62,13 +74,30 @@ static void com1_putc(char ch)
     io_out8(COM1, (u8)ch);
 }
 
-static void com1_puts(const char *s)
+void vxd_com1_write(const char *s, u32 n)
 {
     if (!com1_ready) com1_init();
-    for (; *s; s++) {
+    if (com1_absent) return;
+    for (; n; s++, n--) {
         if (*s == '\n') com1_putc('\r');
         com1_putc(*s);
     }
+}
+
+/* ------------------------------------------------------------------ time stamps (vxd/log.c) */
+
+static u32 tsc_per_us;
+static unsigned long long log_tsc0;
+
+void vxd_log_epoch(void)
+{
+    log_tsc0 = cpu_rdtsc();
+}
+
+u32 vxd_log_ms(void)
+{
+    if (!tsc_per_us) return 0;      /* not os_time_us: its calibration logs */
+    return (u32)((cpu_rdtsc() - log_tsc0) / ((unsigned long long)tsc_per_us * 1000u));
 }
 
 struct fmt_buf { char *p, *end; };
@@ -164,7 +193,8 @@ void os_log(enum os_log_level lvl, const char *f, ...)
     *b.p++ = '\n';
     *b.p = 0;
     flags = cpu_save_flags_cli();     /* whole lines, also from an IRQ later */
-    com1_puts(line);
+    vxd_log_put(line, (u32)(b.p - line));
+    if (vxd_log_com1()) vxd_com1_write(line, (u32)(b.p - line));
     cpu_restore_flags(flags);
 }
 
@@ -200,8 +230,6 @@ static void cpu_serialize_stores(void);
 void os_wmb(void) { cpu_serialize_stores(); }
 
 /* ------------------------------------------------------------------ time */
-
-static u32 tsc_per_us;
 
 static void time_calibrate(void)
 {

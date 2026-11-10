@@ -15,6 +15,7 @@
  * W32_DEVICEIOCONTROL EAX is the result (0 or a Win32 error code).
  */
 #include "vxd.h"
+#include "vxdlog.h"
 #include "disp/disp.h"
 
 static void vxd_control(void);
@@ -174,6 +175,8 @@ void vxd_disp_tick_stop(void)
 static u32 vxd_init(u32 msg)
 {
     int r;
+    vxd_log_init();                     /* the ring and LogTo, before the first line */
+    (void)os_time_us();                 /* calibrates the TSC now: the stamps count from here */
     os_info("nv50core.vxd %u.%u: %s, api %u, sys VM %08x", NV50VXD_MAJOR, NV50VXD_MINOR,
             msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
     vxd_settings_load(&vxd);            /* the registry, before any client can ask */
@@ -191,6 +194,7 @@ static void vxd_exit(void)
     if (vxd.open) nv50_core_close(&vxd.core);   /* fini: channels, BOs, BAR1 back to linear */
     vxd.open = vxd.ready = vxd.init_tried = NV_FALSE;
     os_info("nv50core.vxd: unloaded");
+    vxd_log_fini();
 }
 
 u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)

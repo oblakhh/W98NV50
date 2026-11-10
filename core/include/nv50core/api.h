@@ -80,7 +80,11 @@
  *    change, like 5): NV50_BO_FLAG_COMPRESS (docs/fsaa-compression-plan.md
  *    C1). A VxD from before ignores the bit and maps the BO uncompressed,
  *    which is correct for every client: they learn nothing back
- *    (bo_alloc_out is unchanged; the VxD's log names the outcome). */
+ *    (bo_alloc_out is unchanged; the VxD's log names the outcome).
+ *    Later in 9, no bump (new calls, nothing changes layout, like
+ *    CLOCKS_GET): LOG_WRITE and LOG_READ, the VxD's log ring (the log
+ *    below). A VxD from before answers ERROR_NOT_SUPPORTED; nv50.drv and
+ *    nv50hal.dll then keep writing port 0xE9 as before. */
 #define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
@@ -120,6 +124,8 @@ enum nv50_ioctl {
     NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8 (served since T4): the fan's state */
     NV50_IOCTL_THERM_SET     = 0x0053,   /* API 8 (served since T4): the fan's mode now, not stored */
     NV50_IOCTL_CLOCKS_GET    = 0x0054,   /* the GPU's clocks as the PLLs are set (struct nv50_clocks; read only) */
+    NV50_IOCTL_LOG_WRITE     = 0x0060,   /* API 9 (no bump): lines into the VxD's log ring; where to log */
+    NV50_IOCTL_LOG_READ      = 0x0061,   /* API 9 (no bump): the ring's text from a position (DeviceIoControl only) */
     NV50_IOCTL_REG_PEEK      = 0x00F0,   /* debug builds only */
     NV50_IOCTL_REG_POKE      = 0x00F1    /* debug builds only */
 };
@@ -788,6 +794,85 @@ struct nv50_disp_identify_in {
     u32 on;
     u32 reserved;           /* 0 */
 };
+
+/* ---------------------------------------------------------------- log (API 9, no bump)
+ * The VxD keeps its log in a ring in locked memory (core/logring.h, 1 MiB,
+ * the oldest lines overwritten), its own os_log lines and the lines
+ * nv50.drv and nv50hal.dll send with LOG_WRITE, each with the time since
+ * the VxD loaded in front; tools/win98/nvlog reads it with LOG_READ.
+ * Positions are byte counts since the VxD loaded (modulo 2^32).
+ *
+ * Where each part logs follows the DWORD LogTo under
+ * HKLM\Software\nvlegacy\nv50, which the VxD reads at load and answers in every
+ * LOG_WRITE (targets): nv50.drv and nv50hal.dll ask with a LOG_WRITE of no
+ * text before their first line and follow the answer.
+ *   0 or absent: automatic. Under QEMU's debugcon (port 0xE9 reads back
+ *      0xE9; the VxD tests it at load) nv50.drv and nv50hal.dll write
+ *      port 0xE9 and the VxD COM1, as always in the VM; elsewhere
+ *      (bare metal: the port reads 0xFF) the two send their lines to the
+ *      ring and the VxD leaves COM1 alone.
+ *   Otherwise the sum of NV50_LOGTO_*. The VxD's own lines are in the
+ *   ring whatever LogTo says. */
+#define NV50_LOGTO_PORT     1u      /* nv50.drv, nv50hal.dll: port 0xE9; the VxD's own lines: COM1 */
+#define NV50_LOGTO_RING     2u      /* nv50.drv, nv50hal.dll: the ring (LOG_WRITE) */
+#define NV50_LOGTO_COM1     4u      /* the VxD copies what nv50.drv and nv50hal.dll send to COM1 too (115200 baud: slow) */
+
+/* LOG_WRITE: `len` bytes at the caller's linear address `text_lin` (as
+ * CURSOR_SET's bits_lin; 16-bit callers: GetSelectorBase + offset), one or
+ * more lines ('\n' ends one, '\r' is dropped, a missing last '\n' is
+ * added). len 0 writes nothing: the call only answers where to log.
+ * ERROR_INVALID_PARAMETER for len above NV50_LOG_WRITE_MAX or no address.
+ * Also on the 16-bit PM API (in 16, out 16 bytes). */
+#define NV50_LOG_WRITE_MAX  4096u
+struct nv50_log_write_in {
+    u32 text_lin;
+    u32 len;
+    u32 flags;              /* 0 */
+    u32 reserved;           /* 0 */
+};
+
+struct nv50_log_write_out {
+    u32 targets;            /* NV50_LOGT_*: where the caller's lines go */
+    u32 logto;              /* LogTo as read at load (0: automatic) */
+    u32 head;               /* the ring's write position after this call */
+    u32 size;               /* the ring's bytes, 0: no ring (then targets has no RING) */
+};
+
+#define NV50_LOGT_PORT      (1u << 0)   /* write port 0xE9 yourself */
+#define NV50_LOGT_RING      (1u << 1)   /* send your lines with LOG_WRITE */
+#define NV50_LOGT_COM1      (1u << 2)   /* the VxD copies them to COM1 (information) */
+#define NV50_LOGT_DEBUGCON  (1u << 8)   /* information: port 0xE9 read back 0xE9 at load (QEMU's debugcon) */
+#define NV50_LOGT_VXD_COM1  (1u << 9)   /* information: the VxD's own lines go to COM1 */
+
+/* LOG_READ (DeviceIoControl only): the out buffer receives this struct,
+ * then up to out_size - sizeof(struct nv50_log_read_out) bytes of the ring
+ * from `from` on (whole lines while nothing is written meanwhile; the next
+ * call continues at `next`). ERROR_INSUFFICIENT_BUFFER when out_size is
+ * below the struct. */
+struct nv50_log_read_in {
+    u32 from;               /* the last read's next; ignored with NV50_LOGR_OLDEST */
+    u32 flags;              /* NV50_LOGR_* */
+};
+
+#define NV50_LOGR_OLDEST    1u      /* start at the oldest line held */
+#define NV50_LOGR_CLEAR     2u      /* afterwards drop everything held (oldest = head) */
+
+struct nv50_log_read_out {
+    u32 first;              /* the position of the first byte returned */
+    u32 count;              /* bytes of text after this struct */
+    u32 next;               /* first + count: pass it as from next time */
+    u32 lost;               /* bytes between from and first that are no longer held (overwritten,
+                             * or cleared); NV50_LOG_LOST_RESET: from is no position of this ring
+                             * (the VxD reloaded), the read started at the oldest line */
+    u32 head;               /* the write position at the read */
+    u32 oldest;             /* the oldest position held after the read */
+    u32 size;               /* the ring's bytes, 0: no ring */
+    u32 lines;              /* lines written since the VxD loaded */
+    u32 targets;            /* as nv50_log_write_out */
+    u32 logto;
+};
+
+#define NV50_LOG_LOST_RESET 0xFFFFFFFFu
 
 /* ---------------------------------------------------------------- debug */
 struct nv50_reg_in {

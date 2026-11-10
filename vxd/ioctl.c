@@ -16,6 +16,7 @@
  * ignores it); the process-termination hook comes with the display driver.
  */
 #include "vxd.h"
+#include "vxdlog.h"
 
 static u32 reply(struct dioc_params *p, const void *data, u32 size)
 {
@@ -330,6 +331,14 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
+    /* The log ring (api.h "log", vxd/log.c): with or without the card,
+     * and never logged per call (the HAL may send a line per frame). */
+    case NV50_IOCTL_LOG_WRITE:
+        return vxd_log_write(p);
+
+    case NV50_IOCTL_LOG_READ:
+        return vxd_log_read(p);
+
     case NV50_IOCTL_FENCE_WAIT: {
         struct nv50_fence_wait_in in;
         struct nv50_fence_wait_out out;
@@ -374,6 +383,8 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_CLOCKS_GET:   o = sizeof(struct nv50_clocks); break;
     case NV50_IOCTL_THERM_GET:    o = sizeof(struct nv50_therm_info_out); break;
     case NV50_IOCTL_THERM_SET:    i = sizeof(struct nv50_therm_set_in); break;
+    /* LOG_READ's out buffer has no fixed size: DeviceIoControl only */
+    case NV50_IOCTL_LOG_WRITE:    i = sizeof(struct nv50_log_write_in); o = sizeof(struct nv50_log_write_out); break;
     default: return NV_FALSE;
     }
     *in_size = i;
