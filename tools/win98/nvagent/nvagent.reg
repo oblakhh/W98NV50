@@ -1,0 +1,8 @@
+REGEDIT4
+
+; nvagent starts with Windows, before the logon dialog (tools/remote/README.md).
+; The same entry "nvagent /install" writes; expects C:\NVAGENT\NVAGENT.EXE and
+; C:\NVAGENT.KEY. Options go after the path, e.g.
+; "C:\\NVAGENT\\NVAGENT.EXE /allow 192.168.1.10"
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunServices]
+"nvagent"="C:\\NVAGENT\\NVAGENT.EXE"

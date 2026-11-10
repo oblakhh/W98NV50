@@ -68,5 +68,15 @@
   640x480 device for each PresentationInterval under the vsync /
   frame-limit settings, as ddtest's.
 
+- `nvagent/` — remote control agent for the bare-metal bench PC (TCP 9898,
+  token in `C:\NVAGENT.KEY`): run/kill programs, files both ways, keyboard
+  and mouse injection, GDI screenshots, reboot. Host side, protocol,
+  install and security: `tools/remote/README.md`. `nvagent /install` sets
+  it up to start with Windows (RunServices); `nvagent.reg` /
+  `nvagent-remove.reg` do the same by hand. WSOCK32.DLL is bound at run
+  time (no Win98 SE export list for it in `exports/` yet: copy
+  `C:\WINDOWS\SYSTEM\WSOCK32.DLL` out of the guest and add
+  `exports/win98se/wsock32.txt` to audit it like the rest).
+
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).
