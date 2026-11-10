@@ -1332,6 +1332,29 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **FSAA step F1: multisampling and the 2D resolve on the
+  card match the model, nothing to change** (`build/shader-gpu msaa`,
+  card on vfio-pci right after a VM session, HEAD 067c0d0; then `make
+  hw-test`, every suite as before, "hw tests passed").
+  - 2x/4x/8x targets 128x64 / 128x128 / 256x128 elements, colour kinds
+    70/78/79, Z32F kinds 41/42/43, MULTISAMPLE_MODE 1/2/3: the clear
+    reaches every element with MULTISAMPLE_ENABLE 0 and 1.
+  - Sample positions (1/16 pixel, element order of the block) are Mesa's
+    nv50 table, each pinned by ~46 000 edge tests with 0 mismatches and a
+    single candidate: 2x (4,4) (c,c); 4x (6,2) (e,6) (2,a) (a,e); 8x
+    elements (0..3,0) = samples 0,1,4,5 at (1,7) (5,3) (9,5) (f,1),
+    elements (0..3,1) = samples 2,3,6,7 at (3,d) (7,b) (b,f) (d,9).
+  - Conformance triangle: coverage counts, per-sample in/out and Z
+    elements as the table says; MULTISAMPLE_ENABLE 0 draws whole pixels
+    by the centre rule (0 of 48 centre-on-edge pixels drawn).
+  - Resolve with the 2D engine's bilinear BLIT (corner origin, phase 0,
+    Mesa's nv50_blit_eng2d): max error 1 against the box mean at
+    2x/4x BGRA8, 4x B5G6R5 and 8x (two passes through a 2w x h
+    intermediate); every other origin/phase of the sweep is worse (12 to
+    215). The upload (point-sampled replication) is exact under both
+    candidate rules; the HAL's centre rule stays.
+  - Log: scratchpad msaa1.log / hwtest.log of the session (all lines
+    "ok").
 - 2026-11-10, **the "10-11 starts a second" in 3DMark2001's title and
   loading windows are a loading pause, not a stutter** (VM, HEAD eed2e59
   plus a temporary per-flip trace in hal32/flip.c, registry FlipTrace,

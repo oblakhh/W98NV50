@@ -15,7 +15,8 @@ shader level needed, phase it becomes testable, status.
 | Max Payne (v1.05) | DX8 | fixed function | 5 (D7) | starts on the DX8 path (2026-11-07): launcher offers "D3D Hardware T&L", 640x480x32 flip chain, main menu over its animated 3D background, New Game and the in-engine intro cutscene look right (fbdump frames, ~/win98/evidence/2026-11-07-3dm2001/); owner: "looked good" |
 | Unreal Tournament 2003 demo (v2206) | DX8.1 | fixed function (software vertex processing) | 5 (D7) | runs (2026-11-07, played by the owner after the cube-map fix b63f6ae): "looks great", frame rate good most of the time with some drops (not measured); to recheck since the phase 6 caps (vs 1.1 offered: it may switch to hardware vertex shaders) |
 | Max Payne 2 (v1.01, German) | DX9 runtime, DX8-level device | vs1.1, ps1.1 when offered | 6 | runs with shaders (2026-11-07, phase 6): the game creates and uses its vertex and pixel shaders (logged, all compile); menus, comic intro, in-engine cutscene with its blur, hospital gameplay right in fbdump frames. Before (D7, ab6d00b): fixed function, same scenes right |
-| (on the games disk, not tried: Return to Castle Wolfenstein (OpenGL, phase 8), Motorhead, Sega Bass Fishing, DOS games) | | | | |
+| Motorhead (Gremlin, 1998) | DX5/6 (to check) | fixed function | 5 | crashes the VM on load (2026-11-10, the owner's try; data track only, the CD's 10 music tracks cannot reach QEMU's IDE CD drive: ~/win98/motorhead.iso from Motorhead.bin, patch MHP30.EXE beside it not applied). Known to be finicky with graphics cards; to revisit in stabilisation, not diagnosed |
+| (on the games disk, not tried: Return to Castle Wolfenstein (OpenGL, phase 8), Sega Bass Fishing, DOS games) | | | | |
 | (DX8 titles, to choose) | | | 6 | |
 
 Not possible without KernelEx (excluded): 3DMark05, 3DMark06.

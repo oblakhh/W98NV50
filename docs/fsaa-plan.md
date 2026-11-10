@@ -19,7 +19,9 @@ the VRAM cost shown in the tab. Rule 1 of CLAUDE.md governs the caps:
 `wFlipMSTypes` / `wBltMSTypes` in the DX8 format list are set only after
 the conformance scene of step F6 passes in the VM.
 
-**Status 2026-11-10 (commits `p6: fsaa:` F0-F5, nothing run yet).** The
+**Status 2026-11-10: F1 passed on the card** (`build/shader-gpu msaa`, 0 checks
+failed, no constant changed; docs/hw/STATUS.md 2026-11-10); F2-F5 written,
+not yet run in the VM. Before F1 ran: the
 card block (the VM off, the card on vfio-pci, SETUP.md): `make &&
 build/shader-gpu msaa` (also in `make hw-test`); read the `msaa:` lines:
 every `FAIL` names what the model got wrong (an element's sample
@@ -549,7 +551,9 @@ mode table of 1.1/1.2 confirmed on the card; STATUS.md entry. *Where:*
 card (about an hour of card time once the code is ready; the owner
 frees the card for it). **The only step with hardware unknowns; F2-F4
 can be written before it runs but not trusted before.**
-*Status 2026-11-10: code written and building, not run* (`p6: fsaa: F1`):
+*Status 2026-11-10: passed on the card* (0 checks failed; the sample
+table, Mesa's resolve origin at phase 0 and the centre upload rule are
+the card's; STATUS.md 2026-11-10). Written as (`p6: fsaa: F1`):
 `build/shader-gpu msaa [2|4|8]` (`shader/tests/gpu/msaa_gpu.c`; in
 `tools/linux/hw-test.sh` after `nv50`). Per level: the clear reaches
 every element (colour and Z); twelve edge cuts (slopes 1, 3, 5/2, 7/3,
