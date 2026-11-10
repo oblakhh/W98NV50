@@ -213,7 +213,103 @@ static int measure_3d(struct q3d *q, const char *what, u32 samples, u32 blending
     return 0;
 }
 
-static int run_3d(struct gpu3d *g)
+/* --------------------------------------------------------- 3D with Z (C4) */
+
+static void depth(struct gpu3d *g, u32 test, u32 func, u32 write)
+{
+    struct pb *p = &g->bc.pb;
+    pb_space(p, 8);
+    pb_method1(p, S3D, NV50_3D_DEPTH_TEST_ENABLE, test);
+    pb_method1(p, S3D, NV50_3D_DEPTH_TEST_FUNC, func);
+    pb_method1(p, S3D, NV50_3D_DEPTH_WRITE_ENABLE, write);
+}
+
+/* the quads' z: quad i at z0 - i * dz */
+static void quads_z(struct q3d *q, float z0, float dz)
+{
+    u32 i;
+    for (i = 0; i < 4 * QUADS; i++) q->v[i].a[q->apos][2] = z0 - (float)(i / 4) * dz;
+}
+
+/* Z cases (docs/fsaa-compression-plan.md C4), each after a colour and
+ * depth clear that is waited for outside the timing:
+ *   write   LESS with writes, every quad nearer than the last (all pass):
+ *           Z read + Z write + colour write a sample
+ *   pass    LESS, no writes, quads in front of the clear: Z read + colour
+ *   reject  LESS, no writes, quads behind the clear (all fail): Z read only,
+ *           the occlusion case */
+static const char *const zcase[3] = { "Z write", "Z test pass", "Z test reject" };
+
+static int measure_z(struct q3d *q, const char *what, u32 samples, u32 zbytes, u32 which)
+{
+    struct gpu3d *g = q->g;
+    static const float grey[4] = { 0.25f, 0.25f, 0.25f, 1 };
+    u64 us[RUNS];
+    double best, worst, px = (double)QUADS * W3D * H3D, bpp;
+    float clear_z = which == 2 ? 0.25f : 1.0f;
+    u32 r;
+    bpp = which == 0 ? (4.0 + 2.0 * zbytes) * samples : which == 1 ? (4.0 + zbytes) * samples : (double)zbytes * samples;
+    if (which == 0) quads_z(q, 0.9f, 0.01f);
+    else quads_z(q, 0.5f, 0.0f);
+    gpu3d_multisample(g, samples > 1);
+    if (gpu3d_programs(g, &q->vp, &q->fp, &q->lk)) return 1;
+    for (r = 0; r <= RUNS; r++) {       /* run 0: the warm-up */
+        g3d_clear(&g->bc.pb, G3D_CLEAR_COLOR | G3D_CLEAR_DEPTH | (zbytes == 8 ? G3D_CLEAR_STENCIL : 0), grey, clear_z, 0,
+                  0, 0, W3D, H3D, W3D, H3D);
+        depth(g, 1, NV50_3D_DEPTH_TEST_FUNC_LESS, which == 0);
+        if (bringup_kick_wait(g->core, &g->bc, 5000)) { printf("bw: 3D %s: clear: no fence\n", what); return 1; }
+        batch_3d(q, r ? QUADS : 4);
+        if (r == 0) {
+            if (bringup_kick_wait(g->core, &g->bc, 5000)) { printf("bw: 3D %s: warm-up batch: no fence\n", what); return 1; }
+        } else if (timed_kick(g, &us[r - 1])) {
+            printf("bw: 3D %s: no fence\n", what);
+            return 1;
+        }
+    }
+    depth(g, 1, NV50_3D_DEPTH_TEST_FUNC_ALWAYS, 1);
+    best = secs_best(us, RUNS, &worst);
+    printf("bw: 3D %ux %-40s %-13s %8.1f Mpixel/s %6.2f GB/s  (%.0f B/pixel uncompressed; %.2f ms, slowest %.2f ms)\n",
+           samples, what, zcase[which], px / best / 1e6, px * bpp / best / 1e9, bpp, best * 1e3, worst * 1e3);
+    return 0;
+}
+
+static int run_z(struct q3d *q)
+{
+    static const u32 levels[3] = { 1, 4, 8 };
+    static const u32 modes[3] = { NV_G80_COMPRESSION_NONE, NV_G80_COMPRESSION_SINGLE, NV_G80_COMPRESSION_DOUBLE };
+    struct gpu3d *g = q->g;
+    struct nv50_core *c = g->core;
+    u32 k, f, mo, w;
+    int r = 0;
+    for (k = 0; k < 3 && !r; k++)
+        for (f = 0; f < 2 && !r; f++)
+            for (mo = 0; mo < 3 && !r; mo++) {
+                char what[64];
+                const char *cname;
+                if (f && modes[mo] == NV_G80_COMPRESSION_DOUBLE) continue;  /* Z32_S8_X24 DOUBLE traps (comp zeta) */
+                c->comptag_zeta_try = modes[mo];
+                g->rt_flags = levels[k] >= 4 ? NV50_BO_FLAG_COMPRESS : 0;   /* colour as the HAL has it (C5) */
+                g->z_format = f ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT : 0;
+                g->z_flags = modes[mo] ? NV50_BO_FLAG_COMPRESS : 0;
+                r = gpu3d_targets_ms(g, 1, W3D, H3D, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, levels[k],
+                                     GPU3D_TILED | GPU3D_ZETA);
+                g->rt_flags = 0;
+                g->z_format = 0;
+                g->z_flags = 0;
+                c->comptag_zeta_try = NV_G80_COMPRESSION_NONE;
+                if (r) { printf("bw: 3D %ux Z targets: allocation FAILED\n", levels[k]); break; }
+                cname = !modes[mo] ? "uncompressed" : !g->zeta->comp ? "COMPRESS refused/no cells" :
+                        g->zeta->comp == NV_G80_COMPRESSION_DOUBLE ? "DOUBLE" : "SINGLE";
+                snprintf(what, sizeof what, "kind %02x%s, Z kind %02x %s", g->rt[0]->memtype, g->rt[0]->comp ? " comp" : "",
+                         g->zeta->memtype, cname);
+                for (w = 0; w < 3 && !r; w++) r = measure_z(q, what, levels[k], f ? 8 : 4, w);
+            }
+    gpu3d_multisample(g, 0);
+    gpu3d_targets_ms(g, 1, 16, 16, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, 1, GPU3D_TILED);   /* Z off again */
+    return r;
+}
+
+static int run_3d(struct gpu3d *g, int only_z)
 {
     static const char vs[] = "vs_1_1\n dcl_position v0\n dcl_color v1\n mov oPos, v0\n mov oD0, v1\n";
     static const char ps[] = "ps_1_1\n mov r0, v0\n";
@@ -243,6 +339,7 @@ static int run_3d(struct gpu3d *g)
         q->v[i].a[q->acol][3] = 0.5f;
     }
     r = 0;
+    if (only_z) goto z;
     /* 1x pitch-linear (the HAL's primary and back buffers), then the
      * block-linear kinds of every level as the HAL's shadows have them */
     if (gpu3d_targets_ms(g, 1, W3D, H3D, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, 1, 0)) { r = 1; goto out; }
@@ -269,6 +366,8 @@ static int run_3d(struct gpu3d *g)
         for (b = 0; b < 2 && !r; b++) r = measure_3d(q, what, levels[k], b);
     }
     gpu3d_multisample(g, 0);
+z:
+    if (!r) r = run_z(q);
 out:
     sh_program_free(&q->vp);
     sh_program_free(&q->fp);
@@ -279,9 +378,7 @@ out:
 int gpu_bw(struct gpu3d *g, int argc, char **argv)
 {
     struct nv50_clocks k;
-    int r;
-    (void)argc;
-    (void)argv;
+    int r, only_z = argc > 1 && !strcmp(argv[1], "z");
     setvbuf(stdout, NULL, _IOLBF, 0);       /* a hang leaves every line before it on disk */
     nv50_clk_read(g->core, &k);
     printf("bw: clocks: core %u.%u MHz, shader %u.%u MHz, memory %u.%u MHz%s\n", k.core / 1000, (k.core % 1000) / 100,
@@ -290,8 +387,8 @@ int gpu_bw(struct gpu3d *g, int argc, char **argv)
                    (NV50_CLKF_CORE | NV50_CLKF_SHADER | NV50_CLKF_MEMORY) ? "" : " (not all decoded: see nv50tool clocks)");
     printf("bw: memory peak at this clock: %.2f GB/s (x 2 transfers x 32 bytes, 256-bit GDDR3 assumed)\n",
            (double)k.memory * 1e3 * 2.0 * 32.0 / 1e9);
-    r = run_2d(g);
-    if (!r) r = run_3d(g);
+    r = only_z ? 0 : run_2d(g);
+    if (!r) r = run_3d(g, only_z);
     printf("bw: %s\n", r ? "FAILED (a batch did not finish: see the log above)" : "done (numbers only, nothing judged)");
     return r;
 }
