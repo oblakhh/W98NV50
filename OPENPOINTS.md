@@ -69,7 +69,19 @@ stabilisation and compatibility, then OpenGL (section 6).
   runtime accept a DX8-level `D3DCAPS8` driver, or must `D3DCAPS9` be
   there from the start (`docs/hw/questions.md`).
 - **Colour keying in Direct3D** (D3DRENDERSTATE_COLORKEYENABLE, keyed
-  textures): not handled by the HAL.
+  textures; 2026-11-10, branch `op910`): the pixel programs discard
+  stage 0's texels within the texture's source key (key `ckey`, the
+  range from the surface local at every keyed draw, so SetColorKey after
+  creation counts; hal32/README.md "Colour keying", FF.md section 6 item
+  13 for stage 0 only and the filtered compare). The cap
+  (D3DPTEXTURECAPS_TRANSPARENCY in the DX5-7 caps; DX8 has no such bit)
+  is the branch's last commit. Open until the VM runs `d3dtest ckey` (the
+  CK lines and the L3/L2 colour key lines) with 0 failures; if they fail,
+  the caps commit is dropped. Also open: whether
+  the runtime's video-memory copy of a managed texture carries the key
+  (the `CK colour key, managed texture` line); COLORKEYBLENDENABLE (DX7,
+  key texels blended as transparent black) is logged and not done, no
+  COLORKEYBLEND cap; keys on bump or DXT textures are ignored (logged).
 - **Lines**: drawn with the hardware's (GL) rules; D3D's last pixel
   (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene,
   reported as a known gap (STATUS.md D2, `hal32/README.md`).
@@ -517,7 +529,8 @@ stabilisation and compatibility, then OpenGL (section 6).
   TEXTUREADDRESS(U/V), BORDERCOLOR, MIPMAPLODBIAS and ANISOTROPY become
   stage-0 states (`hal32/d3d/legacy.c`, Wine's ddraw table); the DX5/6
   states nothing draws (ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
-  STIPPLE*, EDGEANTIALIAS, COLORKEYENABLE, ZBIAS) are logged once; and
+  STIPPLE*, EDGEANTIALIAS, ZBIAS) are logged once (COLORKEYENABLE too until
+  2026-11-10, now drawn: colour keying in section 2); and
   D3DRS_DITHERENABLE dithers into 16-bpp targets in the pixel programs
   (no hardware switch: a 4x4 ordered dither after fog,
   `shader/frontend/dither.c`; 32-bpp targets ignore it, programs
