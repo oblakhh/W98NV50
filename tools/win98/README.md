@@ -9,7 +9,7 @@
 - `nvlog/` — nv50core.vxd's log ring (api.h "log", LOG_READ) into a file,
   for a PC where nothing listens on port 0xE9 or COM1
   (install/BAREMETAL.md): `nvlog [file]` everything the ring holds into
-  `C:\NVLOG.TXT` (the previous file becomes `C:\NVLOG.OLD`) and a message
+  `C:\NVLOG.TXT` (the three before it become `C:\NVLOG.1` to `.3`) and a message
   box, `/q` without it; `nvlog /follow [file]` the same, then every new
   line as it comes, on the console too and flushed to disk each time, until
   Ctrl+C; `nvlog /clear` empties the ring. In the VM it shows the VxD's

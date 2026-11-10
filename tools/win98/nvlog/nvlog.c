@@ -13,9 +13,10 @@
  *                          file has everything up to the moment it stopped
  *   NVLOG /clear           empties the ring
  *
- * The file is replaced; a previous one is kept as the same name with the
- * extension .OLD (C:\NVLOG.OLD), so a /follow started from the StartUp
- * folder does not overwrite the log of a boot that hung. Lines end in
+ * The file is replaced; the three before it are kept as the same name
+ * with the extensions .1 (the last one) to .3 (C:\NVLOG.1), so a /follow
+ * started from the StartUp folder does not overwrite the log of a boot
+ * that hung: after the restart that is NVLOG.1. Lines end in
  * CR LF. The first lines say when the file was written and how the driver
  * logs (LogTo, api.h); each line of the log starts with the seconds since
  * the VxD loaded. Lines in [E] [W] [I] [D] are the VxD's own, "nv50drv:"
@@ -30,6 +31,7 @@
 
 #define READ_MAX    65536u
 #define FOLLOW_MS   200u
+#define KEEP        3                   /* earlier files kept: NVLOG.1 (the last) to NVLOG.3 */
 
 /* no C runtime: GCC may emit these for zeroing and struct copies */
 void *memset(void *d, int c, unsigned int n);
@@ -165,17 +167,37 @@ static BOOL write_read(HANDLE f, const struct nv50_log_read_out *o, BOOL echo)
     return put(f, obuf, n);
 }
 
-/* the file name with the extension .OLD */
-static void old_name(const char *path, char *old)
+/* the file name with the extension .N */
+static void gen_name(const char *path, int n, char *out)
 {
     int i, dot = -1;
-    lstrcpynA(old, path, MAX_PATH - 5);
-    for (i = 0; old[i]; i++) {
-        if (old[i] == '.') dot = i;
-        if (old[i] == '\\' || old[i] == '/' || old[i] == ':') dot = -1;
+    char ext[4];
+    lstrcpynA(out, path, MAX_PATH - 5);
+    for (i = 0; out[i]; i++) {
+        if (out[i] == '.') dot = i;
+        if (out[i] == '\\' || out[i] == '/' || out[i] == ':') dot = -1;
     }
-    if (dot >= 0) old[dot] = 0;
-    lstrcatA(old, ".OLD");
+    if (dot >= 0) out[dot] = 0;
+    ext[0] = '.';
+    ext[1] = (char)('0' + n);
+    ext[2] = 0;
+    lstrcatA(out, ext);
+}
+
+/* file -> file.1 -> .2 -> .3 (the oldest goes); quiet where there is none */
+static void rotate(const char *path, char *first)
+{
+    char a[MAX_PATH], b[MAX_PATH];
+    int n;
+    gen_name(path, KEEP, a);
+    DeleteFileA(a);
+    for (n = KEEP; n > 1; n--) {
+        gen_name(path, n - 1, b);
+        MoveFileA(b, a);
+        lstrcpyA(a, b);
+    }
+    MoveFileA(path, a);
+    lstrcpyA(first, a);
 }
 
 void __stdcall start(void)
@@ -239,9 +261,7 @@ void __stdcall start(void)
         ExitProcess(1);
     }
 
-    old_name(path, old);
-    DeleteFileA(old);
-    MoveFileA(path, old);                   /* fails quietly when there is none */
+    rotate(path, old);
     f = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) {
         say("nvlog: cannot create %s (error %lu)", path, GetLastError());
@@ -275,7 +295,7 @@ void __stdcall start(void)
 
     if (!follow) {
         CloseHandle(f);
-        say("nvlog: %lu KB of log written to %s (the previous file, if any, is %s)", (bytes + 1023) >> 10, path, old);
+        say("nvlog: %lu KB of log written to %s (the one before, if any, is now %s)", (bytes + 1023) >> 10, path, old);
         if (!quiet) {
             wsprintfA(line, "%lu KB of the driver log written to %s.\n\nPlease send this file.", (bytes + 1023) >> 10,
                       path);
