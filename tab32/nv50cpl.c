@@ -22,7 +22,12 @@
  *               limit (none, 1/2, 1/3, 1/4 of the refresh rate, in Hz when
  *               SCANOUT_STATUS knows the frame time) and anisotropic
  *               filtering (the application's choice, or forced 2x..16x on
- *               linear minification, T9; windowed Direct3D too)
+ *               linear minification, T9; windowed Direct3D too), and
+ *               antialiasing (FSAA, T10: the application's choice, or
+ *               2x / 4x / 8x forced on the full-screen flip chains
+ *               Direct3D draws into, from the next game on), with the
+ *               video memory the level costs at the desktop mode and the
+ *               level the driver falls back to when it does not fit
  *   Fan         (T4) automatic (by temperature: the VBIOS's curve), fixed
  *               N % (a floor under the curve, at least the VBIOS's minimum),
  *               do not control (the card's power-on duty, from THERM_GET's
@@ -69,6 +74,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include "nv50core/api.h"
+#include "msaa.h"
 #include "nv50cpl.h"
 
 /* GCC would turn these loops back into calls to themselves */
@@ -219,6 +225,16 @@ static const char *const vsync_names[3] = { "application", "always on", "always 
 static const char *const scale_items[3] = { "Centred (1:1)", "Full screen", "Keep aspect" };   /* NV50_SCALE_CENTRE.. */
 static const char *const aniso_items[5] = { "Application's choice", "2x", "4x", "8x", "16x" };
 static const DWORD aniso_levels[5] = { NV50_ANISO_APP, 2, 4, 8, 16 };
+static const char *const fsaa_items[4] = { "Application's choice", "2x", "4x", "8x" };
+static const DWORD fsaa_levels[4] = { NV50_FSAA_APP, 2, 4, 8 };
+
+static int fsaa_index(DWORD a)
+{
+    int i;
+    for (i = 0; i < 4; i++)
+        if (fsaa_levels[i] == a) return i;
+    return 0;
+}
 
 static int aniso_index(DWORD a)
 {
@@ -231,6 +247,35 @@ static int aniso_index(DWORD a)
 static const char *name_of(const char *const *names, DWORD n, DWORD v)
 {
     return v < n ? names[v] : "?";
+}
+
+/* The note under the FSAA combo: what the level costs at the desktop mode
+ * (core/msaa.h nv50_fsaa_cost: two back buffers and a stencil Z buffer,
+ * the figure the HAL's fallback counts) against what DirectDraw may use
+ * (hal32/surface.c vid_total: the VRAM Windows sees, 256 MB at most, less
+ * the framebuffer window), and when it applies. */
+static void fsaa_note(HWND h, const struct page *p, DWORD level)
+{
+    char t[240];
+    DWORD w = p->info.fb_width, hh = p->info.fb_height, bpp = p->info.fb_bpp, vram, window, budget, cost, fit;
+    if (!level) {
+        lstrcpyA(t, "Games get what they ask for (DX8 multisample types). Applies to the next full-screen game.");
+        SetDlgItemTextA(h, IDC_FSAA_NOTE, t);
+        return;
+    }
+    if (!w || !hh || !bpp) { w = 1024; hh = 768; bpp = 32; }
+    vram = p->info.vram_size > (256u << 20) ? 256u << 20 : (DWORD)p->info.vram_size;
+    window = p->info.fb_gpu_size ? (DWORD)p->info.fb_gpu_size : 16u << 20;
+    budget = vram > window ? vram - window : 0;
+    cost = nv50_fsaa_cost(w, hh, bpp, level, 1, 2);
+    fit = nv50_fsaa_fit(w, hh, bpp, level, 1, 2, budget);
+    if (fit == level)
+        wsprintfA(t, "At %lux%lux%lu: %lu MB of video memory per game (of %lu MB). Applies to the next full-screen game.",
+                  w, hh, bpp, (cost + (1u << 19)) >> 20, budget >> 20);
+    else
+        wsprintfA(t, "At %lux%lux%lu: %lu MB does not fit the %lu MB; %s will be used. Applies to the next game.", w, hh,
+                  bpp, (cost + (1u << 19)) >> 20, budget >> 20, fit > 1 ? (fit == 4 ? "4x" : "2x") : "no antialiasing");
+    SetDlgItemTextA(h, IDC_FSAA_NOTE, t);
 }
 
 static void enable(HWND h, int id, BOOL on)
@@ -279,6 +324,8 @@ static void show(HWND h, struct page *p)
     CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
     SendDlgItemMessageA(h, IDC_FPS, CB_SETCURSEL, (WPARAM)(s->fps_div >= 1 && s->fps_div <= 4 ? s->fps_div - 1 : 0), 0);
     SendDlgItemMessageA(h, IDC_ANISO, CB_SETCURSEL, (WPARAM)aniso_index(s->aniso), 0);
+    SendDlgItemMessageA(h, IDC_FSAA, CB_SETCURSEL, (WPARAM)fsaa_index(s->fsaa), 0);
+    fsaa_note(h, p, s->fsaa);
 
     enable(h, IDC_GRP_DISP, disp);
     enable(h, IDC_PRIM_LBL, two);
@@ -344,6 +391,8 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
     if (sel >= 0 && sel < 4 && (u32)sel + 1 != p->cur.fps_div) s->fps_div = (u32)sel + 1;
     sel = SendDlgItemMessageA(h, IDC_ANISO, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 5 && aniso_levels[sel] != p->cur.aniso) s->aniso = aniso_levels[sel];
+    sel = SendDlgItemMessageA(h, IDC_FSAA, CB_GETCURSEL, 0, 0);
+    if (sel >= 0 && sel < 4 && fsaa_levels[sel] != p->cur.fsaa) s->fsaa = fsaa_levels[sel];
     if ((v = checked(h, IDC_FAN_AUTO, 3)) >= 0 && (u32)v != p->cur.fan_mode) s->fan_mode = (u32)v;
     if (IsWindowEnabled(GetDlgItem(h, IDC_FAN_PCT))) {
         BOOL ok = FALSE;
@@ -369,6 +418,7 @@ static void fill_lists(HWND h, const struct page *p)
         SendDlgItemMessageA(h, IDC_SCALE2, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
     }
     for (i = 0; i < 5; i++) SendDlgItemMessageA(h, IDC_ANISO, CB_ADDSTRING, 0, (LPARAM)aniso_items[i]);
+    for (i = 0; i < 4; i++) SendDlgItemMessageA(h, IDC_FSAA, CB_ADDSTRING, 0, (LPARAM)fsaa_items[i]);
 }
 
 /* The readout from p->fan (THERM_GET): two lines beside the radio buttons */
@@ -556,9 +606,9 @@ static BOOL apply(HWND h, struct page *p)
         return FALSE;
     }
     plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu, fan mode %lu "
-         "at %lu %%, anisotropy %lu", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary,
+         "at %lu %%, anisotropy %lu, fsaa %lu", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary,
          name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2), name_of(vsync_names, 3, got.vsync),
-         (DWORD)got.fps_div, (DWORD)got.fan_mode, (DWORD)got.fan_fixed, (DWORD)got.aniso);
+         (DWORD)got.fps_div, (DWORD)got.fan_mode, (DWORD)got.fan_fixed, (DWORD)got.aniso, (DWORD)got.fsaa);
     p->cur = got;
     p->dirty = 0;
     fan_refresh(h, p);
@@ -635,9 +685,14 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             break;
         }
         if (code == BN_CLICKED && id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS) fan_enable(h, p);
+        if (code == CBN_SELCHANGE && id == IDC_FSAA) {
+            LRESULT sel = SendDlgItemMessageA(h, IDC_FSAA, CB_GETCURSEL, 0, 0);
+            fsaa_note(h, p, sel >= 0 && sel < 4 ? fsaa_levels[sel] : 0);
+        }
         if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
                                     (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS))) ||
-            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO)) ||
+            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO ||
+                                       id == IDC_FSAA)) ||
             (code == EN_CHANGE && id == IDC_FAN_PCT)) {
             p->dirty = 1;
             SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);

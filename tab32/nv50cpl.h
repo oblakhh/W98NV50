@@ -32,6 +32,9 @@
 #define IDC_FPS             136     /* combo: fps_div 1..4 */
 #define IDC_ANISO_LBL       137
 #define IDC_ANISO           138     /* combo: aniso application, 2, 4, 8, 16 (T9) */
+#define IDC_FSAA            139     /* combo: fsaa application, 2, 4, 8 (T10) */
+#define IDC_FSAA_LBL        125     /* (ids 123-129 were free) */
+#define IDC_FSAA_NOTE       126     /* the video memory the level costs at the desktop mode */
 
 /* Fan (T4) */
 #define IDC_GRP_FAN         140
