@@ -139,6 +139,21 @@ static int ring_wait(struct pb *p, u32 polls, void *ctx)
     return 0;
 }
 
+BOOL chan_unkicked(void)
+{
+    return chan_ready() && (PB()->cur != PB()->seg_start || PB()->ib_put != PB()->ib_kicked);
+}
+
+void chan_drop_dead(DWORD pid)
+{
+    u32 n;
+    if (!chan_ready()) return;
+    n = pb_drop_unkicked(PB());
+    st_valid = FALSE;                   /* the 2D state those methods set is not on the GPU */
+    d3dhw_state_lost();
+    hal_log("pid %lx died inside the HAL: %lu words it wrote and did not kick dropped", pid, (DWORD)n);
+}
+
 struct pb *chan_pb(void)
 {
     return PB();

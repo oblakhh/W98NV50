@@ -240,6 +240,21 @@ u32 pb_ref(struct pb *p)
     return seq;
 }
 
+u32 pb_drop_unkicked(struct pb *p)
+{
+    u32 start = p->seg_start, dropped;
+    if (p->ib_put != p->ib_kicked) {    /* closed segments not handed over: the first one's start */
+        u64 addr = (u64)PB_RD32(&p->ib[p->ib_kicked * 2 + 0]) | (u64)PB_RD32(&p->ib[p->ib_kicked * 2 + 1]) << 32;
+        u64 at = (addr & NV_IB_ENTRY_ADDRESS__MASK) - p->gpu;
+        if (at / 4 < p->size_words) start = (u32)(at / 4);
+        p->ib_put = p->ib_kicked;
+    }
+    dropped = p->cur >= start ? p->cur - start : 0;
+    if (start <= p->cur) p->cur = start;
+    p->seg_start = p->cur;
+    return dropped;
+}
+
 int pb_kick(struct pb *p)
 {
     if (pb_close_segment(p)) return 1;

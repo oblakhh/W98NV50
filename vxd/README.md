@@ -70,12 +70,20 @@ what follows is what the code does now.
 
 ### Gaps (verified against the code 2026-11-10)
 
-- **No owner tracking**: BO_ALLOC and CHAN_CREATE record owner 0
-  (`ioctl.c`), and no process- or thread-termination hook is registered,
-  so `core/owner.c` `nv50_owner_release_all` (which skips owner 0) never
-  runs. What a process that dies without its cleanup allocated stays
-  until unload (`nv50_core_close` frees everything), i.e. until reboot now
-  that the VxD loads at boot.
+- **Owner tracking (2026-11-10, to confirm in the VM)**: BO_ALLOC and
+  CHAN_CREATE still record owner 0 (nobody's, never reclaimed); a client
+  hands a BO to its process with BO_OWN (api.h; nv50hal.dll does for a
+  surface's memory, shadows, Z companions and texture copies). The
+  control procedure keeps the processes Windows announced
+  (`Create_Process`, EDX = the process id) and has not destroyed
+  (`process.c`); BO_OWN takes only such a pid. At `Destroy_Process` the
+  process's BOs become orphans (`core/owner.c`), freed once the GPU is
+  idle (every channel fetched and drained, PGRAPH not busy) and the
+  display does not show them: at once (up to 200 ms of polling), else at
+  a later BO_ALLOC or BO_STATS. Channels are never owned. A process
+  announced twice without a Destroy_Process makes the old one's BOs
+  nobody's. BO_STATS reports counts (ddtest's reclaim check). nv50.drv's
+  and the HAL's shared BOs stay until unload, as before.
 - **No INT 10h**: `os_int10` returns -1. MODE_LIST/MODE_SET are the
   native display path only (`core/mode_vbe.c` answers NV50_ERR_UNSUPP
   without it); VBE modes are set by nv50.drv itself (`drv16/vbe.c`).
@@ -104,7 +112,5 @@ erases part of the drawing.
 
 ## Next
 
-Owner tracking (a termination hook that passes the process to
-`nv50_owner_release_all`, and the owner recorded at BO_ALLOC/CHAN_CREATE),
-fences that sleep on the interrupt, the mini-VDD callbacks for the
+Fences that sleep on the interrupt, the mini-VDD callbacks for the
 windowed DOS box.

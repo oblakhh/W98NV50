@@ -264,6 +264,10 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         }
         return DDERR_OUTOFVIDEOMEMORY;
     }
+    /* this process's: the VxD frees them if it dies without DirectDraw's
+     * cleanup (OPENPOINTS.md section 2) */
+    vxd_bo_own(out.handle);
+    vxd_bo_own(zc);
     ZeroMemory(&surfs[i], sizeof surfs[i]);
     surfs[i].handle = out.handle;
     surfs[i].cpu = out.cpu_lin;

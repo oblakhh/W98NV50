@@ -645,8 +645,25 @@ Design decisions taken for H1 (2026-11-02):
   first use and closed in DLL_PROCESS_DETACH. Buffer objects are global in
   the VxD, so a surface may be freed from another process than the one
   that made it (the runtime does this when a mode change loses surfaces).
-- Not yet: reclaiming the buffer objects of a process that dies without
-  DirectDraw's cleanup (the VxD records owner 0; `vxd/ioctl.c`).
+- The buffer objects only one process uses (a surface's memory, its
+  shadows and Z companions, a texture's copy) are handed to it with
+  BO_OWN (`vxd_bo_own`, 2026-11-10): the VxD frees them if Windows
+  destroys the process without DirectDraw's cleanup (vxd/README.md). The
+  shared ones (the DirectDraw channel, the 3D buffers) stay nobody's.
+  The HAL's own records of such a process (its SURFRECs, `vid_used`)
+  still go only with DirectDraw's cleanup (DestroySurface); a late
+  BO_FREE of a reclaimed BO logs `BO_FREE N: error 87` and frees nothing.
+  A process killed inside a HAL entry point can leave methods written and
+  not kicked in the shared pushbuffer, naming its own buffers: the next
+  entry of another process (and the last detach) drops them when the
+  process that entered last is gone (`chan_drop_dead`, pb_drop_unkicked;
+  logged `pid N died inside the HAL: M words ... dropped`) and emits the
+  2D and 3D state again. Two processes inside at once (nothing serialises
+  the HAL yet) can lose the live one's unkicked words with them.
+- The 3D buffers go when the last process that has the DLL loaded
+  detaches: the processes are kept as pids (nv50hal.c `attached`), and a
+  detach drops the ones that are gone (a killed process gets no
+  DLL_PROCESS_DETACH), logged as `pid N left without a detach`.
 
 Design decisions taken for H2 (2026-11-02):
 

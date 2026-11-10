@@ -36,6 +36,13 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
 void hal_enter(const char *what, DWORD *save);
 void hal_leave(const DWORD *save);
 void  vxd_close(void);
+/* BO_OWN (api.h): the BO is this process's, so the VxD frees it if
+ * Windows destroys the process without DirectDraw's cleanup. Only for a
+ * BO nothing but this process uses: a surface's memory, its shadows and
+ * Z companions, a texture's copy; never the shared ones (channel, 3D
+ * buffers). A refusal leaves it unowned (logged a few times). */
+void  vxd_bo_own(DWORD handle);
+BOOL  hal_process_alive(DWORD pid);     /* OpenProcess works and the process has no exit code */
 extern u64   fb_gpu;                    /* GPU address of VRAM 0 (the primary), from GET_INFO */
 /* The driver's settings (api.h API 8) as the VxD keeps them: read now when
  * `now` (a flip chain, a Direct3D context), else at most every
@@ -117,6 +124,14 @@ extern DWORD vid_gpu_used;               /* the HAL's GPU-only copies, against v
 /* blt.c: the DirectDraw channel and the 2D engine */
 void  chan_init(void);                  /* DriverInit: create or take over the channel */
 BOOL  chan_ready(void);
+BOOL  chan_unkicked(void);              /* methods written and not handed to the GPU */
+/* Forget them (pb_drop_unkicked): their writer, pid, died inside the HAL
+ * (End Task), and they may name its memory, which the VxD frees at its
+ * Destroy_Process. The cached 2D and 3D state is emitted again. */
+void  chan_drop_dead(DWORD pid);
+/* vxd.c: at every entry and before the 3D buffers go: if the process that
+ * entered last left methods unkicked and is gone, chan_drop_dead */
+void  hal_drop_dead_batch(void);
 struct pb *chan_pb(void);               /* its pushbuffer (also for the 3D engine, d3d/) */
 DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = channel given up */
 /* 2D-engine copy of w x h pixels between two surfaces, each pitch-linear
@@ -148,6 +163,7 @@ u64   shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h);
 /* d3d/hw.c: a surface is going away; the 3D state must not name it */
 void  d3dhw_forget(SURFREC *r);
 void  d3dhw_fini(void);                 /* the last process detaches: free the 3D buffers */
+void  d3dhw_state_lost(void);           /* methods were dropped (chan_drop_dead): emit everything again */
 /* d3d/texture.c: the GPU wrote a surface; the next texture bind flushes the texture cache */
 void  d3dtex_gpu_written(void);
 

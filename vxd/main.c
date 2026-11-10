@@ -213,6 +213,12 @@ u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
         return 0;
     case W32_DEVICEIOCONTROL:
         return vxd_ioctl(&vxd, (struct dioc_params *)esi);
+    case CREATE_PROCESS:                /* EDX: the process id (process.c) */
+        vxd_process_created(&vxd, edx);
+        return 0;
+    case DESTROY_PROCESS:
+        vxd_process_destroyed(&vxd, edx);
+        return 0;
     default:
         return 0;
     }

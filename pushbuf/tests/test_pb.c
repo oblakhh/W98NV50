@@ -2,6 +2,7 @@
 #include "pb.h"
 #include "nv50_classes.h"
 #include "hw/nv50_regs.h"
+#include "hw/nv50_defs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -205,6 +206,32 @@ int main(void)
     memset(&w, 0, sizeof w); w.give_up_at = 1;
     k = p.fence_seq;
     CHECK(pb_fence(&p) == 0 && p.fence_seq == k);
+
+    /* words of a writer that died before its kick: dropped, the closed
+     * segments not handed over too; what was kicked stays */
+    {
+        u32 put0, ib0;
+        p.wait = NULL; p.submit = NULL;
+        p.cur = p.seg_start = 100; p.hw_get = 100; set_mget(p.gpu + 100 * 4, 1);
+        ctrl[0x88 / 4] = p.ib_put;      /* the GPU has taken every IB entry */
+        pb_push(&p, 1); pb_push(&p, 2);
+        CHECK(pb_kick(&p) == 0);
+        put0 = p.ib_put; ib0 = ctrl[NV50_CHAN_IB_PUT / 4];
+        CHECK(p.cur == 102 && pb_drop_unkicked(&p) == 0 && p.cur == 102 && p.ib_put == put0);
+        pb_push(&p, 3); pb_push(&p, 4); pb_push(&p, 5);
+        CHECK(pb_drop_unkicked(&p) == 3 && p.cur == 102 && p.seg_start == 102 && p.ib_put == put0);
+        pb_push(&p, 6); pb_push(&p, 7);
+        p.ib[p.ib_put * 2] = 0; p.ib[p.ib_put * 2 + 1] = 0;
+        /* a segment closed (an IB entry written) but not handed over, then more words */
+        p.cur = 104; {
+            u64 e = ((p.gpu + 102 * 4) & NV_IB_ENTRY_ADDRESS__MASK) | ((u64)2 << NV_IB_ENTRY_SIZE__SHIFT);
+            p.ib[p.ib_put * 2] = (u32)e; p.ib[p.ib_put * 2 + 1] = (u32)(e >> 32);
+            p.ib_put = (p.ib_put + 1) % p.ib_entries; p.seg_start = 104;
+        }
+        pb_push(&p, 8);
+        CHECK(pb_drop_unkicked(&p) == 3 && p.cur == 102 && p.ib_put == put0 && p.ib_kicked == put0);
+        CHECK(ctrl[NV50_CHAN_IB_PUT / 4] == ib0);   /* nothing handed over */
+    }
 
     /* fence passed test is wrap safe */
     fence[0] = 0xfffffffeu; p.fence_seq = 0xfffffffdu;

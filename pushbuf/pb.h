@@ -209,6 +209,13 @@ static __inline nv_bool pb_ref_passed(const struct pb *p, u32 seq)
  * or non-zero if an IB slot never became free or the submit failed. */
 int  pb_kick(struct pb *p);
 
+/* Forgets every word and IB entry not yet handed to the GPU: cur goes
+ * back to where the first of them starts (a wrap hands everything over
+ * first, so they are one run). For a writer that died between writing
+ * methods and pb_kick (hal32: a process killed inside the HAL), whose
+ * words may name memory that is gone. Returns the words dropped. */
+u32  pb_drop_unkicked(struct pb *p);
+
 /* Is sequence `seq` complete? Wrap-safe. */
 static __inline nv_bool pb_fence_passed(const struct pb *p, u32 seq)
 {

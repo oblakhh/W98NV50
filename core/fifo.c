@@ -465,6 +465,39 @@ static nv_bool chan_idle(struct nv50_core *c, struct nv50_chan *ch)
     return NV_TRUE;
 }
 
+/* Ours (owner.c's reclaim): every channel has had all its IB entries and
+ * pushbuffer words fetched and CACHE1 drained, and PGRAPH is not busy
+ * (STATUS bit 0, "any unit busy", as gr.c reads it on a hang): no work
+ * queued before this point can still touch memory. A channel that never
+ * drains (killed, stuck) keeps the answer no. CACHE1 is read only for the
+ * channel PFIFO has loaded; one switched out with methods still in its
+ * saved cache looks idle while PGRAPH waits for the switch back (review
+ * 2026-11-10; the core does not know the fences clients emitted, which
+ * would close this), so the answer must hold twice, 2 ms apart: PFIFO
+ * switches back to a channel with work long before that. */
+static nv_bool gpu_idle_once(struct nv50_core *c)
+{
+    u32 i;
+    for (i = 1; i < NV50_MAX_CHANNELS; i++)
+        if (c->chans[i].active && !chan_idle(c, &c->chans[i])) return NV_FALSE;
+    return !(nv_rd32(c, NV_PGRAPH_STATUS) & NV_PGRAPH_STATUS_ALL);
+}
+
+nv_bool nv50_gpu_idle(struct nv50_core *c)
+{
+    if (!gpu_idle_once(c)) return NV_FALSE;
+    os_sleep_us(2000);
+    return gpu_idle_once(c);
+}
+
+nv_bool nv50_chan_any_errored(struct nv50_core *c)
+{
+    u32 i;
+    for (i = 1; i < NV50_MAX_CHANNELS; i++)
+        if (c->chans[i].active && c->chans[i].errored) return NV_TRUE;
+    return NV_FALSE;
+}
+
 /* nouveau_abi16.c:182 nouveau_abi16_chan_fini -> nouveau_chan.c
  * nouveau_channel_idle: before the channel is torn down, wait for the
  * work already submitted on it, unless it was killed. nouveau emits a fence and waits for it; the core

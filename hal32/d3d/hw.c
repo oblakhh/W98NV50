@@ -117,6 +117,14 @@ void d3dhw_fini(void)
 
 BOOL d3dhw_fb_changed;
 
+void d3dhw_state_lost(void)
+{
+    hw.rt = hw.z = NULL;                /* targets, viewport, scissor, depth: emitted again */
+    d3dhw_fb_changed = TRUE;            /* and every context's state (draw.c prepare) */
+    d3dtex_unbind();
+    d3dtex_gpu_written();               /* a dropped TIC/TSC flush */
+}
+
 DWORD d3dhw_code_cpu(void) { return hw.cpu[0]; }
 DWORD d3dhw_txc_cpu(void) { return hw.cpu[3]; }
 u64   d3dhw_cb_gpu(void) { return hw.gpu[4]; }

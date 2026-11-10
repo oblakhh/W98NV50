@@ -64,6 +64,7 @@ static DWORD bo_alloc(DWORD size, DWORD memtype, DWORD flags, u64 *gpu, const ch
         return 0;
     }
     *gpu = out.gpu;
+    vxd_bo_own(out.handle);             /* the surface's process's (hal.h) */
     return out.handle;
 }
 

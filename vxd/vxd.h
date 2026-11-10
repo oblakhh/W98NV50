@@ -46,6 +46,18 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p);
  * pointers (the 16-bit PM API). NV_FALSE for codes the VxD does not serve. */
 nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size);
 
+/* process.c: the Win32 processes Windows announced (Create_Process) and
+ * has not destroyed (Destroy_Process), EDX of those messages; a destroyed
+ * process's owned buffers go to core/owner.c, which waits up to
+ * NV50VXD_RECLAIM_WAIT_MS for the GPU to go idle (then the reaper at the
+ * next BO_ALLOC / BO_STATS). */
+#define NV50VXD_RECLAIM_WAIT_MS 200u
+void vxd_process_created(struct vxd_state *v, u32 pid);
+void vxd_process_destroyed(struct vxd_state *v, u32 pid);
+nv_bool vxd_process_alive(u32 pid);
+u32  vxd_processes(void);
+void vxd_process_refused(u32 handle, u32 pid, u32 tag);
+
 /* main.c: the display supervisor tick (a global time-out every
  * NV50VXD_DISP_TICK_MS while the display engine is ours): runs
  * nv50_disp_super_poll, which reports what the ISR recorded and runs a

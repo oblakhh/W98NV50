@@ -12,8 +12,10 @@
  * (BO_ALLOC, CHAN_CREATE), not at load: GET_INFO and REG_PEEK stay free of
  * side effects, and a failed init can be read back through the log.
  *
- * Owner of what a client allocates: 0 for now (nv50_owner_release_all
- * ignores it); the process-termination hook comes with the display driver.
+ * Owner of what a client allocates: 0 (nobody's, never reclaimed) unless
+ * the client hands a BO to its process with BO_OWN (api.h); process.c and
+ * core/owner.c free those when Windows destroys the process. Channels are
+ * never owned.
  */
 #include "vxd.h"
 #include "vxdlog.h"
@@ -113,6 +115,25 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->ready) return ERROR_GEN_FAILURE;
         return win32_error(nv50_bo_free_client(c, in.handle, in.chan, in.fence_seq));
+    }
+
+    case NV50_IOCTL_BO_OWN: {
+        struct nv50_bo_own_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->ready) return ERROR_GEN_FAILURE;
+        if (!vxd_process_alive(in.pid)) {
+            vxd_process_refused(in.handle, in.pid, p->process_tag);
+            return ERROR_INVALID_PARAMETER;
+        }
+        return win32_error(nv50_bo_own(c, in.handle, in.pid));
+    }
+
+    case NV50_IOCTL_BO_STATS: {
+        struct nv50_bo_stats_out out;
+        if (v->ready) nv50_bo_stats(c, &out);
+        else os_memset(&out, 0, sizeof out);
+        out.processes = vxd_processes();
+        return reply(p, &out, sizeof out);
     }
 
     case NV50_IOCTL_CHAN_CREATE: {
@@ -364,6 +385,8 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_REG_PEEK:     i = sizeof(struct nv50_reg_in); o = sizeof(struct nv50_reg_out); break;
     case NV50_IOCTL_BO_ALLOC:     i = sizeof(struct nv50_bo_alloc_in); o = sizeof(struct nv50_bo_alloc_out); break;
     case NV50_IOCTL_BO_FREE:      i = sizeof(struct nv50_bo_free_in); break;
+    case NV50_IOCTL_BO_OWN:       i = sizeof(struct nv50_bo_own_in); break;
+    case NV50_IOCTL_BO_STATS:     o = sizeof(struct nv50_bo_stats_out); break;
     case NV50_IOCTL_CHAN_CREATE:  i = sizeof(struct nv50_chan_create_in); o = sizeof(struct nv50_chan_create_out); break;
     case NV50_IOCTL_CHAN_DESTROY: i = sizeof(struct nv50_chan_destroy_in); break;
     case NV50_IOCTL_SUBMIT:       i = sizeof(struct nv50_submit_in); o = sizeof(struct nv50_submit_out); break;

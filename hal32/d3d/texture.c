@@ -366,6 +366,7 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
         return NULL;
     }
     t->bo = out.handle;
+    vxd_bo_own(t->bo);                  /* the drawing process's, whose texture it is (hal.h) */
     t->gpu = out.gpu;
     t->bytes = (DWORD)out.size;
     vid_gpu_used += t->bytes;

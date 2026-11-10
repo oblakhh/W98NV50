@@ -60,6 +60,7 @@ struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle)
 
 static void bo_release(struct nv50_core *c, struct nv50_bo *b)
 {
+    if (b->orphan && c->n_orphans) c->n_orphans--;  /* owner.c: also when a late BO_FREE takes it first */
     if (b->gpu) nv50_mmu_unmap(c, b->gpu, b->size, b->page_shift);
     /* after the unmap and its TLB flush: nothing translates to the cells
      * any more (nvkm_memory_tags_put on the memory's destructor) */
@@ -114,6 +115,7 @@ static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_
     }
     if (!c->vram_ready) return NV50_ERR_HW;
     nv50_bo_reap(c);
+    if (c->n_orphans) nv50_owner_reap(c);   /* a destroyed process's buffers, if nothing can use them now */
 
     b = (struct nv50_bo *)os_malloc(sizeof *b);
     if (!b) return NV50_ERR_NOMEM;

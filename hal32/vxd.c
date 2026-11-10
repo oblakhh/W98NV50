@@ -59,21 +59,23 @@ static void forget(int i)
     procs[i].cookie = 0;
 }
 
+BOOL hal_process_alive(DWORD pid)
+{
+    HANDLE p;
+    DWORD code = 0;
+    if (!pid || !(p = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid))) return FALSE;
+    if (!GetExitCodeProcess(p, &code)) code = 0;
+    CloseHandle(p);
+    return code == STILL_ACTIVE;
+}
+
 /* Slots of processes that have exited (OpenProcess fails or the process
  * has an exit code). Their handles went with them: nothing to close. */
 static int reclaim(void)
 {
     int i, slot = -1, n = 0;
     for (i = 0; i < MAX_PROCESSES; i++) {
-        HANDLE p;
-        DWORD code = 0;
-        if (!procs[i].pid) continue;
-        p = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, procs[i].pid);
-        if (p) {
-            if (!GetExitCodeProcess(p, &code)) code = 0;
-            CloseHandle(p);
-            if (code == STILL_ACTIVE) continue;
-        }
+        if (!procs[i].pid || hal_process_alive(procs[i].pid)) continue;
         forget(i);
         n++;
         if (slot < 0) slot = i;
@@ -140,6 +142,23 @@ void vxd_close(void)
             VirtualFree((LPVOID)procs[i].mark, 0, MEM_RELEASE);
             forget(i);
         }
+}
+
+void vxd_bo_own(DWORD handle)
+{
+    static BOOL unsupported;            /* a VxD from before BO_OWN: not asked again */
+    static DWORD n_log;
+    struct nv50_bo_own_in in;
+    DWORD e;
+    if (!handle || unsupported) return;
+    in.handle = handle;
+    in.pid = GetCurrentProcessId();
+    if ((e = vxd_call(NV50_IOCTL_BO_OWN, &in, sizeof in, NULL, 0)) == 0) return;
+    if (e == ERROR_NOT_SUPPORTED) unsupported = TRUE;
+    if (n_log++ < 8)
+        hal_log("BO_OWN %lu for pid %lx: error %lu (%s)", handle, in.pid, e,
+                e == ERROR_NOT_SUPPORTED ? "a VxD from before BO_OWN: not asked again"
+                                         : "the VxD did not see this process created: the buffer stays unowned");
 }
 
 /* The driver's settings (SETTINGS_GET, api.h API 8; hal.h). One copy for
@@ -221,9 +240,26 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
 static volatile DWORD in_pid, in_t0, last_pid, switches;
 static const char *volatile in_what;
 
+/* The process that entered the HAL last. If it is gone while methods
+ * are still unkicked, it died inside (End Task kills a thread anywhere):
+ * its words may name buffers the VxD frees at its Destroy_Process, and
+ * the next kick from any process would hand them to the GPU (review
+ * 2026-11-10). Asked only when words are pending and another process
+ * enters: a live process inside at the same time is never taken for gone. */
+static volatile DWORD last_enter;
+
+void hal_drop_dead_batch(void)
+{
+    DWORD me = GetCurrentProcessId(), w = last_enter;
+    if (w && w != me && chan_unkicked() && !hal_process_alive(w)) chan_drop_dead(w);
+    last_enter = me;
+}
+
 void hal_enter(const char *what, DWORD *save)
 {
-    DWORD me = GetCurrentProcessId();
+    DWORD me;
+    hal_drop_dead_batch();
+    me = GetCurrentProcessId();
     save[0] = in_pid;
     save[1] = (DWORD)in_what;
     if (in_pid && in_pid != me)

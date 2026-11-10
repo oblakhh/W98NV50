@@ -384,7 +384,59 @@ DWORD WINAPI DriverInit(DWORD context)
     return 1;                           /* nonzero: success (vmhal9x returns 1 too) */
 }
 
-static LONG attached;                   /* processes that have the DLL loaded (shared data) */
+/* The processes that have the DLL loaded (shared data). A process that
+ * is killed gets no DLL_PROCESS_DETACH, so a count stayed above zero for
+ * good and the 3D buffers (the 16 MB vertex ring among them) leaked when
+ * the DLL went (OPENPOINTS.md section 2). Each detach drops its own pid
+ * and those of processes that are gone (hal_process_alive, as vxd.c gives
+ * back VxD handles); the 3D buffers go when none is left. A live process
+ * is never taken for gone (OpenProcess opens any live pid on Win9x); a
+ * dead one whose pid a new process took keeps the buffers (a leak, as
+ * before). A process the table cannot hold counts in `untracked`, which
+ * keeps them too. */
+#define MAX_ATTACHED 64
+static DWORD attached[MAX_ATTACHED];
+static LONG untracked;
+static volatile LONG finishing;         /* one d3dhw_fini at a time (two last detaches at once) */
+
+static void attach_note(DWORD pid)
+{
+    int i, free_ = -1;
+    for (i = 0; i < MAX_ATTACHED; i++) {
+        if (attached[i] == pid) return;
+        if (!attached[i] && free_ < 0) free_ = i;
+    }
+    if (free_ < 0)                      /* full: give back the slots of processes that are gone */
+        for (i = 0; i < MAX_ATTACHED; i++)
+            if (!hal_process_alive(attached[i])) {
+                attached[i] = 0;
+                if (free_ < 0) free_ = i;
+            }
+    if (free_ >= 0) attached[free_] = pid;
+    else untracked++;
+}
+
+/* the last process leaves: no other live one has the DLL */
+static BOOL detach_last(DWORD pid)
+{
+    int i, left = 0;
+    BOOL found = FALSE;
+    for (i = 0; i < MAX_ATTACHED; i++)
+        if (attached[i] == pid) {
+            attached[i] = 0;
+            found = TRUE;
+        }
+    if (!found && untracked > 0) untracked--;
+    for (i = 0; i < MAX_ATTACHED; i++) {
+        if (!attached[i]) continue;
+        if (!hal_process_alive(attached[i])) {
+            hal_log("DLL detach (pid %lx): pid %lx left without a detach", pid, attached[i]);
+            attached[i] = 0;
+        } else
+            left++;
+    }
+    return !left && untracked <= 0;
+}
 
 /* The HAL is built for SSE2 (Pentium 4 / Athlon 64 and later, every CPU
  * on a PCIe board; docs/toolchain.md "SSE2"). On an older CPU the DLL
@@ -411,9 +463,13 @@ __attribute__((target("no-sse,fpmath=387"))) BOOL WINAPI DllMain(HINSTANCE inst,
     if (reason == DLL_PROCESS_ATTACH) {
         hal_instance = inst;
         DisableThreadLibraryCalls(inst);
-        attached++;
+        attach_note(GetCurrentProcessId());
     } else if (reason == DLL_PROCESS_DETACH) {
-        if (--attached == 0 && blk) d3dhw_fini();   /* the DLL goes: the 3D buffers with it */
+        if (detach_last(GetCurrentProcessId()) && blk && !__sync_lock_test_and_set(&finishing, 1)) {
+            hal_drop_dead_batch();      /* d3dhw_fini kicks: not a dead process's words */
+            d3dhw_fini();               /* the DLL goes: the 3D buffers with it */
+            __sync_lock_release(&finishing);
+        }
         vxd_close();
     }
     return TRUE;

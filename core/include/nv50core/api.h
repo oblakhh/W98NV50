@@ -84,7 +84,12 @@
  *    Later in 9, no bump (new calls, nothing changes layout, like
  *    CLOCKS_GET): LOG_WRITE and LOG_READ, the VxD's log ring (the log
  *    below). A VxD from before answers ERROR_NOT_SUPPORTED; nv50.drv and
- *    nv50hal.dll then keep writing port 0xE9 as before. */
+ *    nv50hal.dll then keep writing port 0xE9 as before.
+ *    Later in 9, no bump (new calls, nothing changes layout): BO_OWN and
+ *    BO_STATS, the buffers of a process that dies without its cleanup
+ *    (OPENPOINTS.md section 2). A VxD from before answers
+ *    ERROR_NOT_SUPPORTED; nv50hal.dll then leaves its BOs unowned, as
+ *    before. */
 #define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
@@ -105,6 +110,8 @@ enum nv50_ioctl {
     NV50_IOCTL_GET_INFO      = 0x0001,
     NV50_IOCTL_BO_ALLOC      = 0x0010,
     NV50_IOCTL_BO_FREE       = 0x0011,
+    NV50_IOCTL_BO_OWN        = 0x0012,   /* API 9 (no bump): the BO is a Win32 process's, freed when it dies */
+    NV50_IOCTL_BO_STATS      = 0x0013,   /* API 9 (no bump): BOs and KiB, owned, waiting, reclaimed */
     NV50_IOCTL_CHAN_CREATE   = 0x0020,
     NV50_IOCTL_CHAN_DESTROY  = 0x0021,
     NV50_IOCTL_FENCE_WAIT    = 0x0030,
@@ -282,6 +289,38 @@ struct nv50_bo_free_in {
     u32 handle;
     u32 chan;               /* channel whose fence gates the free, 0 = none */
     u32 fence_seq;          /* free once this sequence has passed */
+};
+
+/* BO_OWN (API 9, no bump): a client BO without an owner now belongs to
+ * the Win32 process `pid`, the caller's own GetCurrentProcessId(). When
+ * Windows destroys that process (the VxD's Destroy_Process message) with
+ * the BO still allocated, the VxD frees it, once the GPU has nothing
+ * queued that could use it (every channel fetched and drained, PGRAPH not
+ * busy) and the display does not scan out of it. Only for a BO nothing
+ * but that process uses (nv50hal.dll: a surface's memory, its shadows,
+ * texture copies; never the HAL's shared buffers, nv50.drv's or a
+ * channel's). Refused with ERROR_INVALID_PARAMETER, the BO staying
+ * unowned (freed by BO_FREE only, as before): a pid the VxD did not see
+ * created (Create_Process; a dynamically loaded VxD misses the processes
+ * before it) or saw destroyed, a handle that is not a client BO, a BO
+ * with an owner. A late BO_FREE of a reclaimed BO answers
+ * ERROR_INVALID_PARAMETER (handles are never reused). A VxD from before
+ * answers ERROR_NOT_SUPPORTED. */
+struct nv50_bo_own_in {
+    u32 handle;
+    u32 pid;
+};
+
+/* BO_STATS (API 9, no bump): the VxD's buffer objects now. Sizes in KiB,
+ * each BO rounded up. Asking also frees what waits, if the GPU is idle
+ * (ddtest's reclaim check polls it). */
+struct nv50_bo_stats_out {
+    u32 count, kb;          /* every BO, the core's own included */
+    u32 owned, owned_kb;    /* with a live owner (BO_OWN) */
+    u32 waiting, waiting_kb; /* of destroyed processes, not freed yet (the GPU or the display could use them) */
+    u32 reclaimed, reclaimed_kb; /* freed after their process was destroyed, since the VxD loaded */
+    u32 processes;          /* Win32 processes the VxD saw created and not yet destroyed */
+    u32 reserved;
 };
 
 /* ---------------------------------------------------------------- channels */

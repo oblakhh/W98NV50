@@ -226,9 +226,17 @@ stabilisation and compatibility, then OpenGL (section 6).
   the callback bodies.
 - **Left from the 2026-11-06 reviews** (all checked against the code,
   none seen on the card yet):
-  - nv50hal.dll's six 3D buffers (incl. the 16 MB vertex ring) leak when
+  - ~~nv50hal.dll's six 3D buffers (incl. the 16 MB vertex ring) leak when
     the DLL unloads with processes still counted as attached (a process
-    killed without DLL_PROCESS_DETACH); `hal32/nv50hal.c` `attached`.
+    killed without DLL_PROCESS_DETACH); `hal32/nv50hal.c` `attached`~~.
+    Done 2026-11-10 (commit `vxd: hal: reclaim the BOs of a process that
+    died without cleanup`): `attached` holds pids, and each detach drops
+    those whose process is gone (OpenProcess / exit code); the buffers go
+    when none is left. **To verify in the VM**: after a D3D program was
+    killed (Ctrl+Alt+Del, End Task) and DirectDraw unloads, COM1 / the
+    log has `nv50hal: DLL detach (pid ...): pid ... left without a
+    detach` and the next D3D program logs `3D: context buffers at ...:
+    ready` again without `BO_ALLOC error`.
   - ~~`vid_used` counts only surface BOs, not texture copies, render-target
     shadows or the 3D buffers~~: done 2026-11-10 with two budgets (commit
     `hal: a GPU-side VRAM budget for the HAL's own copies`, replacing the
@@ -335,9 +343,42 @@ stabilisation and compatibility, then OpenGL (section 6).
   the HAL's entry points across processes; the draw state (`call`), the
   state block arena and the handle table are shared. Harmless so far; a
   lock around the entry points is the fix (stabilisation phase).
-- **Buffer objects of a process that dies without DirectDraw's cleanup
+- ~~**Buffer objects of a process that dies without DirectDraw's cleanup
   are not reclaimed** (the VxD records owner 0; `hal32/README.md`,
-  `vxd/ioctl.c`).
+  `vxd/ioctl.c`)~~. Done 2026-11-10 (same commit): BO_OWN / BO_STATS
+  (api.h, no bump); the HAL owns a surface's memory, shadows, Z
+  companions and texture copies to its process; the VxD keeps the
+  processes Create_Process announced (EDX, read off the log as the
+  process id, vxd/SOURCES.md) and at Destroy_Process frees the owner's
+  BOs once the GPU is idle and the display does not show them
+  (core/owner.c, core/tests/test_owner.c). Guarded: a pid not announced
+  is refused (nothing owned, nothing freed), owner 0 is never freed,
+  channels are never owned. **To verify in the VM**: `ddtest reclaim`
+  (also in the full run) prints
+
+      ddtest: reclaim child (ExitProcess): 6 surfaces, 2 textures, 2216 KB of video memory; leaving without a Release
+      ddtest: ok   reclaim (ExitProcess): the child took 2216 KB of video memory (00000000)
+      ddtest: ok   reclaim (ExitProcess): GetAvailableVidMem N KB free before, N KB after (... ms) (00000000)
+      ddtest: ok   reclaim (ExitProcess): VxD BOs ... before, ... after, 0 waiting; ...
+      (the same three lines with TerminateProcess)
+
+  (the KB figures as the card's pitches give them; 2216 at 32 bpp
+  pitch 1024). No `BO_OWN ... not announced` / `BO_OWN ... error` line
+  on COM1 or in the log (that would mean EDX is not the process id:
+  nothing is reclaimed then). After TerminateProcess the VxD line says
+  `by this child` > 0 and COM1 has `owner: process ... destroyed with
+  14 buffer(s)` (6 surfaces, 8 texture levels) and `owner: ... freed`
+  if DirectDraw's helper had not cleaned up first (0 if it had). If it
+  had not, the HAL's records stay: `info: ... the HAL's count follows
+  DirectDraw's cleanup only` instead of the GetAvailableVidMem check,
+  and later `BO_FREE N: error 87` lines if it cleans up after all.
+  Reviewed 2026-11-10 (independent review): methods a killed process
+  wrote and never kicked are dropped by the HAL (`pid N died inside the
+  HAL` in the log); the idle test must hold twice 2 ms apart, since a
+  channel switched out with methods in its saved cache looks idle; exact
+  would be the clients' emitted fences in the core (not passed today).
+  Still open: the HAL's own records (SURFRECs, `vid_used`, contexts,
+  state blocks, declarations) of a process nobody cleans up after.
 - **CPU copies onto GDI's screen** (system-to-video SRCCOPY with a clip
   list) do not exclude the software cursor; untested with the cursor over
   the destination.

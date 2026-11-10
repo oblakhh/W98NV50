@@ -30,6 +30,10 @@
  *   offscreen surface written, blitted and compared through Lock, and the
  *   bltcheck. The flip checks run under vsync "application" and frame
  *   limit 1/1, whatever the settings were (put back at the end).
+ * Reclaim (also alone as "ddtest reclaim"): a child ddtest that leaves
+ *   without releasing its surfaces and textures, by ExitProcess and by
+ *   TerminateProcess; video memory and the VxD's buffers come back
+ *   (test_reclaim below).
  * T3 (vsync, also alone as "ddtest vsync"): the flip rate at 640x480x16
  *   for each vsync / frame-limit setting (set through the VxD) and
  *   DDFLIP_NOVSYNC / DDFLIP_INTERVALn, against the refresh on the line
@@ -1171,6 +1175,118 @@ static BOOL vxd_open(void)
     }
     fb_lin = info.bar1_lin;
     return TRUE;
+}
+
+/* ---------------------------------------------------------------- reclaim
+ * OPENPOINTS.md section 2: a process that leaves without releasing its
+ * DirectDraw objects. ddtest starts itself as a child ("ddtest
+ * reclaim-exit" / "reclaim-kill"), which makes 6 offscreen surfaces of
+ * 256x256x32 and 2 textures of 256x256x32 with 4 mip levels (2.6 MB),
+ * then leaves without a Release: ExitProcess (DirectDraw's own cleanup
+ * runs in its DLL_PROCESS_DETACH) or TerminateProcess (no DLL detach:
+ * only DirectDraw's helper process or the VxD's Destroy_Process reclaim,
+ * vxd/process.c, can free them). Its exit code is the KB it took. The
+ * parent then waits up to 10 s for GetAvailableVidMem to come back to
+ * where it was and for the VxD's BO_STATS to hold no more BOs than before
+ * and none waiting. After TerminateProcess the HAL's own count follows
+ * DirectDraw's cleanup only: an info line, the VxD's count is the check. */
+static BOOL vxd_stats(struct nv50_bo_stats_out *s)
+{
+    DWORD got = 0;
+    ZeroMemory(s, sizeof *s);
+    return vxd_open() && DeviceIoControl(vxd_dev, NV50_IOCTL_BO_STATS, NULL, 0, s, sizeof *s, &got, NULL) &&
+           got == sizeof *s;
+}
+
+static HRESULT make_texture(LPDIRECTDRAW dd, LPDIRECTDRAWSURFACE *out)
+{
+    DDSURFACEDESC sd;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | DDSD_MIPMAPCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP | DDSCAPS_COMPLEX | DDSCAPS_VIDEOMEMORY;
+    sd.dwWidth = sd.dwHeight = 256;
+    sd.dwMipMapCount = 4;
+    pixfmt(&sd.ddpfPixelFormat, 32);
+    *out = NULL;
+    return IDirectDraw_CreateSurface(dd, &sd, out, NULL);
+}
+
+static void reclaim_child(BOOL kill)
+{
+    LPDIRECTDRAW dd = NULL;
+    LPDIRECTDRAW2 dd2 = NULL;
+    LPDIRECTDRAWSURFACE s;
+    DWORD total, f0 = 0, f1 = 0, n = 0, nt = 0, i, code;
+    if (FAILED(DirectDrawCreate(NULL, &dd, NULL))) ExitProcess(0);
+    IDirectDraw_QueryInterface(dd, &IID_IDirectDraw2, (void **)&dd2);
+    IDirectDraw_SetCooperativeLevel(dd, NULL, DDSCL_NORMAL);
+    vidmem(dd2, &total, &f0);
+    for (i = 0; i < 6; i++)
+        if (SUCCEEDED(make_surface(dd, 256, 256, 32, &s))) n++;
+    for (i = 0; i < 2; i++)
+        if (SUCCEEDED(make_texture(dd, &s))) nt++;
+    vidmem(dd2, &total, &f1);
+    code = f0 > f1 ? (f0 - f1) >> 10 : 0;
+    say("reclaim child (%s): %lu surfaces, %lu textures, %lu KB of video memory; leaving without a Release",
+        kill ? "TerminateProcess" : "ExitProcess", n, nt, code);
+    if (kill) TerminateProcess(GetCurrentProcess(), code);
+    ExitProcess(code);
+}
+
+static void test_reclaim(LPDIRECTDRAW2 dd2)
+{
+    static const char *const how[2] = { "ExitProcess", "TerminateProcess" };
+    struct nv50_bo_stats_out s0, s;
+    char self[MAX_PATH], cmd[MAX_PATH + 32], what[300];
+    DWORD k, total, free0, free1, code, t0;
+    BOOL vstats;
+    GetModuleFileNameA(NULL, self, sizeof self);
+    for (k = 0; k < 2; k++) {
+        STARTUPINFOA si;
+        PROCESS_INFORMATION pi;
+        vidmem(dd2, &total, &free0);
+        vstats = vxd_stats(&s0);
+        if (!vstats) say("info: reclaim: BO_STATS not answered (a VxD from before it): GetAvailableVidMem only");
+        wsprintfA(cmd, "\"%s\" reclaim-%s", self, k ? "kill" : "exit");
+        ZeroMemory(&si, sizeof si);
+        si.cb = sizeof si;
+        if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            check(FALSE, "reclaim: CreateProcess of ddtest itself", (HRESULT)GetLastError());
+            return;
+        }
+        code = 0;
+        if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0 || !GetExitCodeProcess(pi.hProcess, &code))
+            code = 0;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        wsprintfA(what, "reclaim (%s): the child took %lu KB of video memory", how[k], code);
+        check(code >= 1500, what, 0);
+        t0 = GetTickCount();
+        for (;;) {                      /* DirectDraw's helper and the VxD may take a moment */
+            vidmem(dd2, &total, &free1);
+            if (vstats) vxd_stats(&s);
+            /* after TerminateProcess the HAL's count may never come back
+             * (DirectDraw's helper did not clean up): the VxD's is enough
+             * once 3 s have passed */
+            if ((free1 == free0 || (k && GetTickCount() - t0 > 3000)) &&
+                (!vstats || (s.count <= s0.count && s.kb <= s0.kb && !s.waiting)))
+                break;
+            if (GetTickCount() - t0 > 10000) break;
+            Sleep(250);
+        }
+        wsprintfA(what, "reclaim (%s): GetAvailableVidMem %lu KB free before, %lu KB after (%lu ms)", how[k],
+                  free0 >> 10, free1 >> 10, GetTickCount() - t0);
+        if (k && free1 != free0) say("info: %s: the HAL's count follows DirectDraw's cleanup only", what);
+        else check(free1 == free0, what, 0);
+        if (vstats) {
+            wsprintfA(what, "reclaim (%s): VxD BOs %lu (%lu KB) before, %lu (%lu KB) after, %lu waiting; reclaimed "
+                      "since load %lu (%lu KB, %lu by this child), owned %lu, processes %lu",
+                      how[k], s0.count, s0.kb, s.count, s.kb, s.waiting, s.reclaimed, s.reclaimed_kb,
+                      s.reclaimed - s0.reclaimed, s.owned, s.processes);
+            check(s.count <= s0.count && s.kb <= s0.kb && !s.waiting, what, 0);
+        }
+    }
 }
 
 /* where the desktop framebuffer starts in VRAM (API 5: 1 MiB on the native
@@ -2329,6 +2445,14 @@ static void test_modes(LPDIRECTDRAW dd, HWND wnd)
     SetWindowPos(wnd, NULL, 0, 0, 1, 1, SWP_NOZORDER);
 }
 
+/* the command line ends with s (case-insensitive; never reads before it) */
+static BOOL ends_with(const char *s)
+{
+    const char *c = GetCommandLineA();
+    int n = lstrlenA(c), k = lstrlenA(s);
+    return n >= k && lstrcmpiA(c + n - k, s) == 0;
+}
+
 void __stdcall start(void)
 {
     LPDIRECTDRAW dd = NULL;
@@ -2350,12 +2474,14 @@ void __stdcall start(void)
     BOOL rate = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "rate") == 0;
     BOOL vsync = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "vsync") == 0;
     BOOL gdi16 = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "gdi16") == 0;
+    BOOL reclaim = ends_with("reclaim"), rcl_exit = ends_with("reclaim-exit"), rcl_kill = ends_with("reclaim-kill");
     BOOL vlook = lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "vlook8") == 0;
     DWORD look_bpp = vlook ? 8 : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 5, "look8") == 0    ? 8
                      : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look16") == 0 ? 16
                      : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look32") == 0 ? 32
                                                                                                      : 0;
 
+    if (rcl_exit || rcl_kill) reclaim_child(rcl_kill);    /* does not return */
     ZeroMemory(&wc, sizeof wc);
     wc.lpfnWndProc = wndproc;
     wc.hInstance = GetModuleHandleA(NULL);
@@ -2410,6 +2536,10 @@ void __stdcall start(void)
         test_vsync(dd, wnd);
         goto out;
     }
+    if (reclaim) {
+        test_reclaim(dd2);
+        goto out;
+    }
     if (gdi16) {
         LPDIRECTDRAWSURFACE prim = NULL;
         DDSURFACEDESC psd;
@@ -2457,6 +2587,7 @@ void __stdcall start(void)
     }
     test_primary(dd);
     test_surfaces(dd, dd2);
+    if (!desktop_only) test_reclaim(dd2);
     if (!desktop_only) {
         /* the flip checks assume the default vsync and frame limit (T3) */
         settings_save();
