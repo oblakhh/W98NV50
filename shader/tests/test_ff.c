@@ -661,10 +661,11 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
     }
     if (s->dither_enable && s->rt_dither >= FFPS_DITHER_565 && s->rt_dither <= FFPS_DITHER_444) {
         /* DITHERENABLE into a 16-bpp target: the ideal ordered dither
-         * t = v n + (M + 0.5) / 16 (M: the 4x4 Bayer matrix by window
-         * pixel, n = 2^bits - 1), written as the value the G92's ROP
-         * (round to 8 bits, keep the top bits; STATUS.md 2026-11-10) turns
-         * into floor(t): 255 c = s t - 0.5, s = 2^(8 - bits) */
+         * q = floor(v n + (M + 0.5) / 16) (M: the 4x4 Bayer matrix by
+         * window pixel, n = 2^bits - 1), written as the middle of q's
+         * 8-bit bucket, which the G92's ROP (an 8-bit value, then its top
+         * bits; STATUS.md 2026-11-10) maps back to q: 255 c = s q +
+         * (s - 1) / 2, s = 2^(8 - bits) */
         static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
         int x = (int)floorf(in->pos[0]) & 3, y = (int)floorf(in->pos[1]) & 3;
         float m = ((float)bayer[y][x] + 0.5f) / 16.0f;
@@ -672,7 +673,7 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
         n[0] = n[2] = s->rt_dither == FFPS_DITHER_444 ? 15.0f : 31.0f;
         n[1] = s->rt_dither == FFPS_DITHER_565 ? 63.0f : n[0];
         for (k = 0; k < 3; k++) sh[k] = 256.0f / (n[k] + 1.0f);
-        for (k = 0; k < 3; k++) out[k] = sat((sh[k] * (out[k] * n[k] + m) - 0.5f) / 255.0f);
+        for (k = 0; k < 3; k++) out[k] = sat((sh[k] * floorf(out[k] * n[k] + m) + (sh[k] - 1.0f) * 0.5f) / 255.0f);
     }
 }
 
@@ -1532,7 +1533,9 @@ static void test_fog_modes(void)
 /* D3DRS_DITHERENABLE into a 16-bpp target (frontend/dither.c): every
  * pixel of an 8x8 block against ref_ps's table, with and without fog,
  * pixel centres at x + 0.5 and at x; then what the G92's ROP makes of it
- * (round to 8 bits, keep the top bits; STATUS.md 2026-11-10): every
+ * (an 8-bit value, its top bits; STATUS.md 2026-11-10), both as exact
+ * rounding to 8 bits and as the measured near-half-way behaviour
+ * (truncation to 12 bits first): every
  * 8-bit value of every channel at every 4x4 position is the ideal
  * floor(v n + (M + 0.5) / 16), so a value the target holds exactly
  * stays, any other one averages to itself within 1/32 step over each
@@ -1603,10 +1606,12 @@ static void test_dither(void)
                             for (k = 0; k < 3; k++) {
                                 static const int bm[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
                                 float r8 = floorf(sat(c[k]) * 255.0f + 0.5f);
-                                u32 q = (u32)r8 >> (n[k] == 15.0f ? 4 : n[k] == 31.0f ? 3 : 2);
+                                float r12 = floorf(floorf(sat(c[k]) * 4096.0f) / 4096.0f * 255.0f + 0.5f);
+                                u32 sh8 = n[k] == 15.0f ? 4 : n[k] == 31.0f ? 3 : 2;
+                                u32 q = (u32)r8 >> sh8;
                                 u32 ideal = (u32)floorf(v * n[k] + ((float)bm[y][x] + 0.5f) / 16.0f);
                                 checks++;
-                                if (q != ideal) {
+                                if (q != ideal || ((u32)r12 >> sh8) != ideal) {
                                     fails++;
                                     printf("FAIL %s: value %u/255 channel %u at (%u, %u): the ROP writes %u (255 c = %.4f), "
                                            "ideal %u\n", what, (unsigned)g, (unsigned)k, (unsigned)x, (unsigned)y,

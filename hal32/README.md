@@ -361,10 +361,12 @@ section 3 "Pre-DX7 behaviour"):
   of the time did (their dither worked below 8 bits a channel only; not
   verified here), and their programs are byte for byte the ones of
   before (3000 random keys compared, commit `p6: legacy: 16-bpp ordered
-  dither in the pixel programs`). The written value is the one the
-  G92's ROP (round to 8 bits, keep the top bits; measured 2026-11-10,
-  docs/hw/STATUS.md) turns into the ideal ordered dither. Cost when on:
-  46 NV50 instructions more for the default stage-0 program (16 -> 62),
+  dither in the pixel programs`). The program computes the ideal
+  ordered-dither step q itself and writes the middle of q's 8-bit
+  bucket, which the G92's ROP (an 8-bit value, then its top bits, not
+  exact at the half-way points; measured 2026-11-10, docs/hw/STATUS.md)
+  maps back to q with 1.5 or more eighths of margin. Cost when on: 51
+  NV50 instructions more for the default stage-0 program (16 -> 67),
   only in those programs. The dither runs before blending (hardware dithers after
   it); DITHERENABLE stays a raster-only state (a new key is a new
   program, which marks the constants itself). Logged once:

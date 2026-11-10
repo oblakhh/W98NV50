@@ -25,20 +25,23 @@
  * 1/32 step.
  *
  * What the G92's ROP does with a float into a 16-bpp target (measured
- * 2026-11-10, docs/hw/STATUS.md): it rounds to 8 bits, then keeps the top
- * bits, q = round(255 c) >> (8 - bits) (d3dtest's undithered bands: 960
- * of 7680 channel values off round(c n), exactly the ones this rule
- * predicts; the first dither, which assumed round(c n), matched it to
- * the pixel). So the program writes the value that rule maps to the
- * ideal q: with s = 2^(8 - bits), 255 c' = s (v n + (M + 0.5) / 16) - 0.5,
- * that is
+ * 2026-11-10, docs/hw/STATUS.md): it makes an 8-bit value and keeps its
+ * top bits, q = r8 >> (8 - bits); r8 is round(255 c) for an 8-bit input
+ * (960 of 7680 undithered channel values off round(c n), exactly the
+ * ones that rule predicts), but not exactly at the half-way points: a
+ * value up to 0.017 above k + 0.5 still gives k (30 of 2560 dithered
+ * pixels of the second VM run; truncating c to 12 bits before rounding
+ * reproduces exactly those). So the program computes q itself and
+ * writes the middle of q's 8-bit bucket, which any such rounding maps
+ * back to q (a margin of (s - 1) / 2 >= 1.5 eighths-of-a-step either
+ * side), with s = 2^(8 - bits):
  *
- *     c' = v (s n / 255) + (M / 16) (s / 255) + ((s - 1) / 2 - 15 s / 32) / 255,
+ *     q = floor(v n + (M + 0.5) / 16),   c' = sat((s q + (s - 1) / 2) / 255)
  *
- * saturated, per channel (s n / 255 = 248/255 for 5 bits, 252/255 for 6);
- * round(255 c') then lies in [s q, s q + s - 1] (never on a tie for an
- * 8-bit input: shader/tests/test_ff.c test_dither checks every one). The
- * alpha is untouched.
+ * per channel (saturating c' also clamps a v outside [0, 1] behind a
+ * pixel shader). The floor in fp32 is exact for 8-bit inputs: v n + (M +
+ * 0.5) / 16 is a multiple of 1/8160 and never closer than that to a
+ * whole number unless it is one. The alpha is untouched.
  *
  * The position input is gl_FragCoord-like (ir.h IR_SEM_POSITION): pixel
  * centres at x + 0.5 on NV50. The floors are taken of x + 1/4, x/2 + 1/8,
@@ -46,9 +49,9 @@
  * the centres are at x + 0.5 or at x, so either convention gives the
  * pixel's own X and Y.
  *
- * Cost: 11 IR instructions; 46 NV50 instructions more for the default
- * stage-0 program (16 -> 62, test_ffkeys prints it), of which 2 are the
- * position's x and y interpolants and 14 immediate loads.
+ * Cost: 13 IR instructions; test_ffkeys prints the NV50 instructions
+ * added for the default stage-0 program (2 of them the position's x and
+ * y interpolants, many of the rest immediate loads).
  * Only in programs whose key or option asks for it; NONE emits nothing.
  *
  * Portable C99 subset (CLAUDE.md rule 2).
@@ -62,15 +65,15 @@ void ffg_dither(struct ffg *g, u32 mode, s32 rgb)
 {
     s32 ps, f, b;
     u32 bits[3], c;
-    float k[3], sc[3], off[3];
+    float nn[3], sc[3], mid[3];
     if (mode == SH_PS_DITHER_NONE || mode > SH_PS_DITHER_444) return;
     bits[0] = bits[2] = mode == SH_PS_DITHER_444 ? 4u : 5u;
     bits[1] = mode == SH_PS_DITHER_565 ? 6u : bits[0];
     for (c = 0; c < 3; c++) {
         float s = (float)(1u << (8u - bits[c]));
-        k[c] = s * steps(bits[c]) / 255.0f;
+        nn[c] = steps(bits[c]);
         sc[c] = s / 255.0f;
-        off[c] = ((s - 1.0f) * 0.5f - 15.0f * s / 32.0f) / 255.0f;
+        mid[c] = (s - 1.0f) * 0.5f / 255.0f;
     }
     ps = ffg_in(g, IR_SEM_POSITION, 0);
     f = ffg_temp(g);
@@ -91,8 +94,10 @@ void ffg_dither(struct ffg *g, u32 mode, s32 rgb)
     ffg_op2(g, IR_OP_DP4, ffg_dt(f, IR_MASK_Z), ffg_t(b), ffg_l(0.5f, 0.75f, 0.125f, 0.1875f));
     ffg_op2(g, IR_OP_ADD, ffg_dt(f, IR_MASK_Z), ffg_t(f), ffg_neg(ffg_rep(ffg_t(f), FFG_X)));
     ffg_op(g, IR_OP_MAD, ffg_dt(f, IR_MASK_Z), ffg_rep(ffg_t(f), FFG_Y), ffg_l1(-0.25f), ffg_t(f));
-    /* b.xyz = (M / 16) s / 255 + offset; rgb = sat(rgb s n / 255 + b) */
-    ffg_op(g, IR_OP_MAD, ffg_dt(b, IR_MASK_XYZ), ffg_rep(ffg_t(f), FFG_Z), ffg_l(sc[0], sc[1], sc[2], 0.0f),
-           ffg_l(off[0], off[1], off[2], 0.0f));
-    ffg_op(g, IR_OP_MAD, ffg_dt(rgb, IR_MASK_XYZ), ffg_t(rgb), ffg_l(k[0], k[1], k[2], 1.0f), ffg_t(b))->dst.sat = 1;
+    /* b.xyz = q = floor(rgb n + (M + 0.5) / 16); rgb = sat((s q + (s - 1) / 2) / 255) */
+    ffg_op2(g, IR_OP_ADD, ffg_dt(f, IR_MASK_Z), ffg_t(f), ffg_l1(1.0f / 32.0f));
+    ffg_op(g, IR_OP_MAD, ffg_dt(b, IR_MASK_XYZ), ffg_t(rgb), ffg_l(nn[0], nn[1], nn[2], 1.0f), ffg_rep(ffg_t(f), FFG_Z));
+    ffg_op1(g, IR_OP_FLR, ffg_dt(b, IR_MASK_XYZ), ffg_t(b));
+    ffg_op(g, IR_OP_MAD, ffg_dt(rgb, IR_MASK_XYZ), ffg_t(b), ffg_l(sc[0], sc[1], sc[2], 0.0f),
+           ffg_l(mid[0], mid[1], mid[2], 0.0f))->dst.sat = 1;
 }

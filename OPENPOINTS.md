@@ -515,7 +515,11 @@ stabilisation and compatibility, then OpenGL (section 6).
     "MODULATE across textures" failed on a texel edge of the test's own
     geometry (fixed in the test), the dither on the ROP's rounding, which
     is round to 8 bits then the top bits, not round(c n) (STATUS.md
-    2026-11-10; the dither now writes for that rule). **To run again**
+    2026-11-10; the dither now writes for that rule). Second run (merge
+    947db5d): all passed but 30 of 2560 dithered pixels, one step low
+    where the value lay within 0.017 above an 8-bit half-way point (the
+    ROP's rounding is not exact there, STATUS.md); the dither now writes
+    the middle of the step's 8-bit bucket. **To run again**
     (branch `legacy2`), then dwTextureBlendCaps and
     D3DPRASTERCAPS_DITHER again (the caps commit was reverted, rule 1);
   - DX6-and-older lighting (attenuation) for these interfaces: the

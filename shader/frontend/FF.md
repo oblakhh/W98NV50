@@ -250,10 +250,11 @@ dither writes q = floor(v n + (M + 0.5)/16), n = 2^bits - 1 (31 / 63 for
 the green of 565 / 15), M the 4x4 Bayer matrix at (x mod 4, y mod 4) of
 the window pixel (rows 0 8 2 10 | 12 4 14 6 | 3 11 1 9 | 15 7 13 5): a
 value the target holds is unchanged and any other one averages to itself
-within 1/32 step over 4x4 pixels. The G92's ROP rounds a float to 8 bits
-and keeps the top bits (docs/hw/STATUS.md 2026-11-10), so the program
-writes `c = sat((s (v n + (M + 0.5)/16) - 0.5) / 255)`, s = 2^(8 - bits),
-which that rule maps to q; alpha untouched. The NV50 has no dither switch
+within 1/32 step over 4x4 pixels. The G92's ROP makes an 8-bit value and
+keeps its top bits, not exactly at the half-way points (docs/hw/STATUS.md
+2026-11-10), so the program writes the middle of q's 8-bit bucket,
+`c = sat((s q + (s - 1)/2) / 255)`, s = 2^(8 - bits), which any such
+rounding maps back to q; alpha untouched. The NV50 has no dither switch
 (rnndb, Mesa), so this is the pixel program's job; it runs before
 blending, not after it as a hardware dither would (a blended draw
 dithers its source colour).

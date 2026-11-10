@@ -1332,6 +1332,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **the ROP's float-to-8-bit step is not exact near the
+  half-way points: up to at least 0.017 above k + 0.5 it still gives k**
+  (VM, `legacy2` merged as 947db5d, `d3dtest dither`, the coordinator's
+  run). The dither of 215dd26 wrote 255 c = s t - 0.5 (just above the
+  half-way point when t is just above a whole step); 30 of 2560 pixels
+  came out one step low, all at the three places of each 4-row block
+  where 255 c lay 0.0015, 0.0162 and 0.0167 above a q-changing half-way
+  point ((6,1) green 0x35 M 14, (20,3) green 0x49 M 15, (33,3) blue 0x88
+  M 7, every 4 rows); the next one, 0.0309 above ((36,0) green 0x5d M 0),
+  came out right, as did every value below a half-way point. Two models
+  reproduce exactly these 30 misses and nothing else: rounding at
+  k + 0.5 + d with 0.017 <= d <= 0.030, and truncating c to 12 bits
+  before rounding 255 c (scratchpad rop5.py of that session; truncation
+  to 11 or 13 bits, plain round-half-down or half-even at 8 bits do not).
+  The dither now writes the middle of the step's 8-bit bucket,
+  255 c = s q + (s - 1) / 2, which either model maps to q (the program
+  computes q = floor(v n + (M + 0.5) / 16) itself).
 - 2026-11-10, **the G92's ROP writes a float into a 16-bpp (B5G6R5)
   target as round-to-8-bits, then the top bits: q = round(255 c) >> (8 -
   bits)**, not round(c n) (VM, branch `legacy` merged as eb717b1,
