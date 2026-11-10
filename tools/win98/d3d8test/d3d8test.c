@@ -44,6 +44,10 @@
  * table of core/msaa.c, MULTISAMPLEANTIALIAS FALSE, a Lock between
  * draws, what CheckDeviceMultiSampleType answers.
  *
+ * Limits (limit_tests, `d3d8test limits` alone): a 4096x4096 texture
+ * sampled across its whole range and at its far corner, WRAP at texel
+ * indices +-8192 (MaxTextureRepeat).
+ *
  * Points (point_tests): D3DRS_POINTSIZE, PSIZE per vertex, the MIN/MAX
  * clamps, POINTSPRITEENABLE (the sprite coordinate's orientation),
  * POINTSCALEENABLE at three distances, and a vs 1.1 writing oPts; each
@@ -2812,6 +2816,101 @@ static void point_tests(void)
     run(scene_pt_vs, "points: vs 1.1 oPts 6, and 20 clamped to 12; a shader without oPts: POINTSIZE 5", 0);
 }
 
+/* ------------------------------------------------------------ texture limits
+ * The caps MaxTextureWidth/Height 4096 and MaxTextureRepeat 8192
+ * (hal32/d3d/init.c extcaps; OPENPOINTS.md "Caps without a test of their
+ * own"). `d3d8test limits` runs only these.
+ *
+ * 4096x4096: one A8R8G8B8 level (64 MB, managed: the runtime's copy and
+ * the HAL's surface and block-linear texture in video memory), every
+ * texel its own colour (tx_big), point sampled. Drawn at 64x64 the quad
+ * samples every 64th texel across the whole range (texel 64x + 32: a
+ * texel centre under D3D's integer pixel centres), then 1:1 the 64x64
+ * texels of the far corner (4032..4095), so a wrong width, height, pitch
+ * or tiling in the TIC or the upload shows as wrong texels.
+ *
+ * MaxTextureRepeat 8192 without D3DPTEXTURECAPS_TEXREPEATNOTSCALEDBYSIZE:
+ * the texel index u * size may reach +-8192. A 16x16 texture with WRAP
+ * drawn 1:1 with indices 8128..8191 and -8192..-8129 must give the same
+ * texels as at 0..63. */
+static DWORD tx_big(UINT l, UINT x, UINT y)
+{
+    (void)l;
+    return 0xFF000000 | (DWORD)(x & 0xFF) << 16 | (DWORD)(y & 0xFF) << 8 | (DWORD)(((x >> 8) & 15) | ((y >> 8) & 15) << 4);
+}
+
+static DWORD tx_rep(UINT l, UINT x, UINT y)
+{
+    (void)l;
+    return 0xFF000000 | (DWORD)(x * 16 + 8) << 16 | (DWORD)(y * 16 + 8) << 8 | (DWORD)((x ^ y) * 16);
+}
+
+static IDirect3DTexture8 *g_ltex;
+static float g_lim_t0, g_lim_step;      /* the texel index at pixel 0 and per pixel, both axes */
+static UINT g_lim_size;                 /* the texture's size */
+
+/* a 64x64 quad whose pixel x (y) samples texel index t0 + x * step: the
+ * vertices sit on pixel centres' integer coordinates (D3D) */
+static void scene_limits(void)
+{
+    TTLV v[4];
+    float s = (float)g_lim_size, u0 = g_lim_t0 / s, u1 = (g_lim_t0 + 64.0f * g_lim_step) / s;
+    int x, y;
+    tex_stage(g_ltex, D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_NONE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+    v[0] = ttv(0, 0, u0, u0); v[1] = ttv(64, 0, u1, u0); v[2] = ttv(0, 64, u0, u1); v[3] = ttv(64, 64, u1, u1);
+    IDirect3DDevice8_SetVertexShader(g_dev, TTLV_FVF);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof(TTLV));
+    want_fill(0x00202020);
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 64; x++) {
+            int tx = (int)(g_lim_t0 + (float)x * g_lim_step), ty = (int)(g_lim_t0 + (float)y * g_lim_step);
+            if (g_lim_t0 < 0) { tx -= 1; ty -= 1; }         /* floor of the negative index (t0 is x.5) */
+            tx &= (int)g_lim_size - 1;
+            ty &= (int)g_lim_size - 1;
+            want[y][x] = (g_lim_size == 16 ? tx_rep(0, (UINT)tx, (UINT)ty) : tx_big(0, (UINT)tx, (UINT)ty)) & 0x00FFFFFF;
+        }
+    IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
+}
+
+static void limit_tests(void)
+{
+    D3DCAPS8 c;
+    IDirect3DDevice8_GetDeviceCaps(g_dev, &c);
+    say("info: limits: MaxTextureWidth %lu, MaxTextureHeight %lu, MaxTextureRepeat %lu, TextureCaps %08lx",
+        c.MaxTextureWidth, c.MaxTextureHeight, c.MaxTextureRepeat, c.TextureCaps);
+    if (c.MaxTextureWidth >= 4096 && c.MaxTextureHeight >= 4096) {
+        g_ltex = make_tex(4096, 4096, 1, tx_big);
+        check(g_ltex != NULL, "limits: 4096x4096 A8R8G8B8 texture (managed) created and filled");
+        if (g_ltex) {
+            g_lim_size = 4096;
+            g_lim_t0 = 32.5f;
+            g_lim_step = 64.0f;
+            run(scene_limits, "limits: 4096x4096 point sampled at every 64th texel (32..4064)", 0);
+            g_lim_t0 = 4032.5f;
+            g_lim_step = 1.0f;
+            run(scene_limits, "limits: 4096x4096 texels 4032..4095 1:1 (the far corner)", 0);
+            IDirect3DTexture8_Release(g_ltex);
+        }
+    }
+    if (c.MaxTextureRepeat >= 8192 && !(c.TextureCaps & D3DPTEXTURECAPS_TEXREPEATNOTSCALEDBYSIZE)) {
+        g_ltex = make_tex(16, 16, 1, tx_rep);
+        check(g_ltex != NULL, "limits: 16x16 texture for MaxTextureRepeat");
+        if (g_ltex) {
+            g_lim_size = 16;
+            g_lim_step = 1.0f;
+            g_lim_t0 = 0.5f;
+            run(scene_limits, "limits: WRAP 16x16 at texel indices 0..63 (the reference)", 0);
+            g_lim_t0 = 8128.5f;
+            run(scene_limits, "limits: WRAP 16x16 at texel indices 8128..8191 (MaxTextureRepeat 8192)", 0);
+            g_lim_t0 = -8191.5f;
+            run(scene_limits, "limits: WRAP 16x16 at texel indices -8192..-8129", 0);
+            IDirect3DTexture8_Release(g_ltex);
+        }
+    }
+}
+
 /* ------------------------------------------------------------ runner */
 
 typedef void (*SCENE)(void);
@@ -2925,6 +3024,7 @@ typedef IDirect3D8 *(WINAPI *CREATE8)(UINT);
 
 static void aniso_tests(void);
 static BOOL g_only_aniso;               /* "d3d8test aniso": the device, then aniso_tests() only */
+static BOOL g_only_limits;              /* "d3d8test limits": the device, then limit_tests() only */
 
 static void tests(void)
 {
@@ -2988,6 +3088,10 @@ static void tests(void)
     compare("Clear", 0);
     if (g_only_aniso) {
         aniso_tests();
+        goto out;
+    }
+    if (g_only_limits) {
+        limit_tests();
         goto out;
     }
     run(s_three_up, "DrawPrimitiveUP: list, strip, fan (SETSTREAMSOURCEUM)", 0);
@@ -3075,6 +3179,7 @@ static void tests(void)
         IDirect3DDevice8_SetTexture(g_dev, 0, NULL);
         IDirect3DTexture8_Release(g_tex);
     }
+    limit_tests();
     aniso_tests();
     shader_tests();
     point_tests();
@@ -3908,6 +4013,13 @@ void WINAPI start(void)
     if (lstrlenA(cl) >= 5 && lstrcmpiA(cl + lstrlenA(cl) - 5, "aniso") == 0) {
         say("start: aniso (T9: anisotropic filtering)");
         g_only_aniso = TRUE;
+        tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
+    if (lstrlenA(cl) >= 6 && lstrcmpiA(cl + lstrlenA(cl) - 6, "limits") == 0) {
+        say("start: limits (4096x4096 textures, MaxTextureRepeat)");
+        g_only_limits = TRUE;
         tests();
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);

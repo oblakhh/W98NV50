@@ -303,12 +303,29 @@ stabilisation and compatibility, then OpenGL (section 6).
   output (native modesetting).
 - **Caps without a test of their own** (rule 1 covers shader versions,
   texture formats and multisample types; these are the rest, from the
-  2026-11-06 review): the legacy texture-blend caps (DECAL, MODULATE,
-  ... in dwTextureBlendCaps; no code handles TEXTUREMAPBLEND, which the
-  DX7 interface does not use), 4096x4096 textures and MaxTextureRepeat
-  8192, D3DPRASTERCAPS_DITHER (only ever turned off), READSCANLINE on a
-  digital output (counts the panel's lines, STATUS.md). Test them or drop
-  the caps before games depend on them.
+  2026-11-06 review). Decided 2026-11-10 (commit `p6: caps: drop
+  DITHER and the legacy blend caps, test the texture limits`):
+  - dwTextureBlendCaps (DECAL, MODULATE, ...) **dropped**: they describe
+    DX5/DX6's TEXTUREMAPBLEND, which a DP2 driver apparently receives as
+    is (vmhal9x maps it itself), and the HAL handles neither it nor
+    TEXTUREHANDLE nor finds those contexts' textures (section 3,
+    "Pre-DX7 behaviour"). A DX5/6 game that looks for MODULATE may
+    now take the runtime's software device instead of drawing untextured
+    on ours.
+  - D3DPRASTERCAPS_DITHER **dropped**: no dither control in the 3D class
+    (rnndb, Mesa nv50), DITHERENABLE was ignored.
+  - 4096x4096 textures and MaxTextureRepeat 8192 **kept, tested**:
+    `d3d8test limits` (also in the full run): a 4096x4096 A8R8G8B8
+    texture sampled every 64th texel and 1:1 at its far corner, WRAP on a
+    16x16 texture at texel indices 8128..8191 and -8192..-8129. **To run
+    in the VM**; if a `limits:` line fails, lower the cap to what passes.
+  - READSCANLINE **kept**: ddtest's flip check ("GetScanLine 0..h-1
+    seen ...") is its test and passed on the digital output on the native
+    path (STATUS.md 2026-11-08, M7: GetScanLine reports the desktop's
+    line, hal32/flip.c). Still wrong on the VBE fallback with a digital
+    output (the VBIOS scales; the counter counts the panel's lines while
+    the head's timing registers show a stale VGA timing, STATUS.md
+    2026-11-06), which nothing can convert.
 - **ddtest's H0/H1 on a 16-bit desktop** (see section 4).
 - **MFCTex's preset texture-stage effects** (the combo box was not driven;
   the sample validates and draws).
@@ -352,6 +369,19 @@ stabilisation and compatibility, then OpenGL (section 6).
   (FF.md §8).
 - **Pre-DX7 behaviour** (DX6 light attenuation, DX5 TEXTUREMAPBLEND) is
   not handled; the runtime does T&L for those interfaces today (FF.md §8).
+  Read from the code 2026-11-10: a context of interface 1 or 2 (DX5's
+  IDirect3DDevice2, DX6's IDirect3DDevice3) gets no DirectDraw local
+  (ContextCreate's first field is lpDDGbl before DX7), so its texture
+  handles are looked up under a NULL local and not found (context.c,
+  texture.c tex_of: "no such handle"); the legacy render states
+  TEXTUREHANDLE, TEXTUREMAPBLEND, TEXTUREMAG/MIN, TEXTUREADDRESS(U/V)
+  are stored and ignored. vmhal9x handles all of them in the driver
+  (mesa3d.c MesaApplyDX5TexBlend; textures by its own surface ids), so
+  the runtime passes them on. ContextCreate now logs a line for such a
+  context. Needed: the handle lookup for those contexts, the legacy
+  states mapped to stage 0 (Wine's ddraw device.c has the table,
+  MODULATE's alpha by the texture's format), a d3dtest scene through
+  IDirect3DDevice3 against the RGB device, then dwTextureBlendCaps again.
 
 ## 4. Phases 2-3: GDI driver and DirectDraw (`drv16/`, `vxd/`, `hal32/`)
 
