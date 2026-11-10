@@ -151,7 +151,18 @@
  * ir.h IR_AUX_FOGSEL for the fog epilogue behind a pixel shader.
  */
 #define FFPS_C_FOGSEL          11
-#define FFPS_CONST_COUNT       12
+/*
+ * Colour keying (key ckey): stage 0's sample t is discarded when lo < t
+ * < hi in all four channels: lo / hi are the key's low / high value in
+ * the texture's own format decoded as the sampler decodes it (channel /
+ * (2^bits - 1)), minus / plus half a step of that channel; a channel the
+ * format does not have (alpha of X8R8G8B8, R5G6B5) gets (-1, 2), which
+ * every sample is in (Wine utils.c wined3d_format_get_float_color_key
+ * does the same, infinite slop for a missing channel).
+ */
+#define FFPS_C_CKEY_LO         12
+#define FFPS_C_CKEY_HI         13
+#define FFPS_CONST_COUNT       14
 
 /*
  * Bump mapping does not use c[]: the pixel program reads IR_FILE_BUMPENV

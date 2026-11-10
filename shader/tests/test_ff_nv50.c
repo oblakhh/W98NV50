@@ -85,6 +85,7 @@ struct stage_ctx {
     const struct sh_interp_io *io;
     float hal[IR_MAX_IO][4];         /* outputs in the HAL configuration */
     int err;
+    int discarded;                   /* both discarded the pixel (no outputs) */
 };
 
 static int stage_try(void *vc, int mode)
@@ -107,6 +108,19 @@ static int stage_try(void *vc, int mode)
         return -1;
     }
     if (mode == 0) memcpy(c->hal, sio.outputs, sizeof c->hal);
+    /* a discarded pixel (the colour key's KIL) writes nothing: both must
+     * discard, and there are no outputs to compare */
+    if (sio.discarded || c->io->discarded) {
+        if (mode == 0) checks++;
+        if (sio.discarded != c->io->discarded) {
+            if (mode == 0 && getenv("FF_VERBOSE"))
+                printf("    pixel program: simulator %s, interpreter %s\n", sio.discarded ? "discards" : "keeps",
+                       c->io->discarded ? "discards" : "keeps");
+            return -1;
+        }
+        if (mode == 0) c->discarded = 1;
+        return 0;
+    }
     for (k = 0; k < m->noutput; k++) {
         u32 want = m->outputs[k].mask;
         if (m->outputs[k].flags & IR_IOF_SCALAR) want &= 1u;
@@ -151,7 +165,7 @@ static int sim_stage(const struct sh_ir_module *m, struct sh_interp_io *io)
     if (r < 0) return -1;
     /* downstream checks (reference, Windows results) judge the backend's
      * output; a documented difference keeps the interpreter's */
-    if (r == 0) for (k = 0; k < m->noutput; k++) memcpy(io->outputs[k], c.hal[k], 16);
+    if (r == 0 && !c.discarded) for (k = 0; k < m->noutput; k++) memcpy(io->outputs[k], c.hal[k], 16);
     return 0;
 }
 

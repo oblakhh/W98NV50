@@ -108,6 +108,7 @@ the same layout the ps 1.x bump instructions use.
 | 2 | table fog (end, 1/(end-start), density) |
 | 3-10 | `D3DTSS_CONSTANT` per stage |
 | 11 | table-fog depth select behind an application VS (A, B): d = \|(pos.z * A + B) / pos.w\| |
+| 12, 13 | colour key range of stage 0's texture, low and high (key `ckey`; per channel the key's value minus / plus half a step of the format, (-1, 2) for a channel it lacks) |
 | `be[2s]`, `be[2s+1]` | `IR_FILE_BUMPENV`: BUMPENVMAT00/01/10/11, (LSCALE, LOFFSET) of stage s |
 
 ## 4. Keys
@@ -151,6 +152,7 @@ Constant-only state never enters a key.
 | `specular_add` | `D3DRS_SPECULARENABLE` | |
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 | `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (565, 555, 444); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
+| `ckey` | `D3DRS_COLORKEYENABLE` (DX5-7) and a source colour key on stage 0's texture (`tex_ckey`, draw time) | 1 only with both, stage 0 enabled and textured; then `st[0].tex` is set even if no argument reads the texture |
 
 ## 5. Formulas
 
@@ -259,6 +261,21 @@ rounding maps back to q; alpha untouched. The NV50 has no dither switch
 blending, not after it as a hardware dither would (a blended draw
 dithers its source colour).
 
+**Colour keying** (`ckey`, before the cascade): stage 0's sample t
+discards the pixel when `lo < t < hi` in all four channels (c[12], c[13]:
+the key's low and high values decoded in the texture's format, minus /
+plus half a step, so no texel value is on a bound; a channel the format
+lacks always matches): `m = min over the channels of min(t - lo, hi - t)`,
+`kil(-m)` (6 IR instructions; the default stage-0 program goes from 16
+to 42 NV50 instructions with the key, and is unchanged without). D3D: "texels that match the key
+are not drawn", independent of the alpha test and blending; the pixel is
+discarded, so it writes no depth either (Windows, Wine ddraw4.c
+`test_ck_rgba`: a keyed quad in front leaves the one behind visible),
+and the alpha channel is part of the key for formats that have one
+(the same test). Stage 0 only, read even when no argument names the
+texture, as Wine (`wined3d_ffp_get_fs_settings`, `glsl_shader.c`); see
+section 6 for the choice and for filtering.
+
 ## 6. Decisions where the references disagree
 
 1. **Vertex fog interpolation**: SDK and Windows (Wine `test_fog_interpolation`)
@@ -309,6 +326,21 @@ dithers its source colour).
     WORLD*VIEW, not the inverse transpose of the 3x3: they differ for
     non-affine matrices, and Windows follows the former (ddraw7.c
     `test_lighting`, "Lit quad with non-affine matrix" is black).
+13. **Colour keying**: the DX7 docs say texels matching the texture's
+    key are not drawn, without saying which stages or what filtering
+    does. Here as in Wine: stage 0's texture only (a key set by habit on a
+    lightmap of a later stage would otherwise punch holes), compared on
+    the *filtered* sample. With point sampling that is the texel itself,
+    exactly; with bilinear filtering a pixel is discarded only where the
+    texels it blends all match (blends of key and non-key texels are
+    drawn, so the key colour bleeds into a one-texel fringe, as in Wine).
+    The alternative, converting keyed texels to alpha 0 at upload and
+    discarding below alpha 0.5 (closer to what hardware of the time did
+    with bilinear filtering: a black fringe and an edge at half way),
+    needs a format conversion, two TIC entries and a new copy whenever
+    the key changes, and loses the texture's own alpha; not done.
+    `D3DRENDERSTATE_COLORKEYBLENDENABLE` (DX7: blend key texels as
+    transparent black instead) is not generated; the HAL logs it.
 
 ## 7. Interpretations not covered by a reference result
 
@@ -376,7 +408,10 @@ material source x specular/local viewer, blending/indexed (UBYTE4 and
 D3DCOLOR)/tweening, every fog mode x RHW x projection, every texgen x
 transform count x projection, points, 700 op x argument x modifier cases,
 stage rules, the 16-bpp dither (every pixel of 8x8 at both centre
-conventions, and a 256-value gradient as the ROP rounds it), Quake 3 lightmap, DX7 BumpEarth, cube-map reflection, an
+conventions, and a 256-value gradient as the ROP rounds it), the colour
+key (every 5/6-bit value of R5G6B5 and every 8-bit value of a channel of
+A8R8G8B8 against the key and its neighbours, with and without alpha in
+the format, a key range, a key on a texture no argument reads), Quake 3 lightmap, DX7 BumpEarth, cube-map reflection, an
 XYZRHW sprite, and 10000 random states. Recorded Windows results ported
 as data from Wine's d3d9 `visual.c`: `test_specular_lighting` (15 cases,
 exact to 0/255), `test_color_vertex` (13 FVF cases), `texop_test` (22

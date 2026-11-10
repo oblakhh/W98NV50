@@ -33,7 +33,8 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 3           /* bump on any change of key layout or meaning (3: ffps_key.dither) */
+#define FF_KEY_VERSION 4           /* bump on any change of key layout or meaning (3: ffps_key.dither,
+                                    * 4: ffps_key.ckey) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -47,6 +48,7 @@
 #define FF_D3DRS_FOGSTART                 36
 #define FF_D3DRS_FOGEND                   37
 #define FF_D3DRS_FOGDENSITY               38
+#define FF_D3DRS_COLORKEYENABLE           41   /* d3dtypes.h D3DRENDERSTATE_COLORKEYENABLE (DX5-7; gone in DX8) */
 #define FF_D3DRS_RANGEFOGENABLE           48
 #define FF_D3DRS_TEXTUREFACTOR            60
 #define FF_D3DRS_LIGHTING                137
@@ -276,7 +278,10 @@ struct ffps_key {
                                     * window z, 1/w) through c[FFPS_C_FOGSEL], not from FOG0: the vertex
                                     * shader is the application's (FF.md section 5) */
     u8 dither;                     /* enum ffps_dither: D3DRS_DITHERENABLE and the target's format */
-    u8 pad0[2];
+    u8 ckey;                       /* colour keying: stage 0's sample within [c[FFPS_C_CKEY_LO],
+                                    * c[FFPS_C_CKEY_HI]) in all four channels discards the pixel
+                                    * (D3DRS_COLORKEYENABLE with a source-keyed stage-0 texture) */
+    u8 pad0[1];
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -316,6 +321,7 @@ struct ff_d3d_state {
     u32 fog_enable, fog_table_mode, fog_vertex_mode, range_fog;
     u32 point_scale_enable;
     u32 dither_enable;                     /* D3DRS_DITHERENABLE */
+    u32 colorkey_enable;                   /* D3DRS_COLORKEYENABLE (DX5-7) */
     u32 clip_plane_enable;
     /* texture stage states */
     struct ff_tss tss[FF_MAX_STAGES];
@@ -334,6 +340,8 @@ struct ff_d3d_state {
     u32 vs_writes_specular;                /* programmable VS writes oD1 (fog source without oFog) */
     u32 rt_dither;                         /* draw-time: enum ffps_dither of the render target's format
                                             * (FFPS_DITHER_NONE for 32 bpp: dithering is ignored there) */
+    u32 tex_ckey;                          /* draw-time: the texture on stage 0 has a source colour key
+                                            * (DDCKEY_SRCBLT; its range in c[FFPS_C_CKEY_LO/HI]) */
 };
 
 void ff_state_init(struct ff_d3d_state *s);

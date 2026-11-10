@@ -1,8 +1,8 @@
 /*
  * ffps.c - fixed-function pixel program generator: struct ffps_key -> IR
  * module. The D3D texture-stage cascade (up to 8 stages, every D3DTOP_*),
- * specular add, fog and the 16-bpp dither (dither.c). Alpha test, blending
- * and depth stay in hardware.
+ * specular add, fog, the 16-bpp dither (dither.c) and the colour key's
+ * discard. Alpha test, blending and depth stay in hardware.
  *
  * Formulas: D3D9 SDK "D3DTEXTUREOP" and "Texture Blending" pages (as
  * documented, not in the repo), cross-read with Wine's FFP fragment
@@ -199,7 +199,8 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     if (!k || !m) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: NULL key or module");
     if (ir_module_init(m, SH_STAGE_PIXEL)) return sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffps: out of memory");
     if (k->version != FF_KEY_VERSION || k->nstages > FF_MAX_STAGES || k->fog > FFPS_FOG_EXP2 || k->fog_pos > 1 ||
-        (k->fog_pos && k->fog < FFPS_FOG_LINEAR) || k->dither > FFPS_DITHER_444) {
+        (k->fog_pos && k->fog < FFPS_FOG_LINEAR) || k->dither > FFPS_DITHER_444 || k->ckey > 1 ||
+        (k->ckey && (!k->nstages || !k->st[0].tex))) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: bad key (version %u, %u stages, fog %u)",
                            k->version, k->nstages, k->fog);
@@ -233,6 +234,21 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
 
     for (i = 0; i < k->nstages; i++)
         if (k->st[i].tex) sample(&p, i);
+
+    /* colour keying (FF.md "Colour keying"): stage 0's sample in the key's
+     * range in every channel (ffconst.h FFPS_C_CKEY_LO / HI) discards the
+     * pixel: m = the smallest of t - lo and hi - t over the four channels
+     * is > 0 only when all four are inside, and kil(-m) fires then (the
+     * bounds are half a step off any texel value, so no sample is on one) */
+    if (k->ckey && p.tex[0] >= 0) {
+        s32 a = ffg_temp(g), b = ffg_temp(g);
+        ffg_op2(g, IR_OP_ADD, ffg_dt(a, IR_MASK_XYZW), ffg_t(p.tex[0]), ffg_neg(ffg_c(FFPS_C_CKEY_LO)));
+        ffg_op2(g, IR_OP_ADD, ffg_dt(b, IR_MASK_XYZW), ffg_c(FFPS_C_CKEY_HI), ffg_neg(ffg_t(p.tex[0])));
+        ffg_op2(g, IR_OP_MIN, ffg_dt(a, IR_MASK_XYZW), ffg_t(a), ffg_t(b));
+        ffg_op2(g, IR_OP_MIN, ffg_dt(a, IR_MASK_X | IR_MASK_Y), ffg_t(a), ffg_swz(ffg_t(a), FFG_Z, FFG_W, FFG_Z, FFG_W));
+        ffg_op2(g, IR_OP_MIN, ffg_dt(a, IR_MASK_X), ffg_t(a), ffg_rep(ffg_t(a), FFG_Y));
+        ffg_op1(g, IR_OP_KIL, ffg_dt(a, IR_MASK_XYZW), ffg_neg(ffg_rep(ffg_t(a), FFG_X)));
+    }
 
     res = ffg_temp(g);
     for (i = 0; i < k->nstages; i++) {

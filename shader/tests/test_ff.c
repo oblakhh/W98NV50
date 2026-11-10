@@ -158,6 +158,7 @@ struct scene {
     float vp_x, vp_y, vp_w, vp_h;
     float tween;
     float tfactor[4], tss_const[8][4];
+    float ckey[2][4];           /* colour key range of stage 0's texture (lo, hi), with s.tex_ckey */
     float bumpmat[8][4], lscale[8], loffset[8];
     float clipplane[8][4];      /* user clip planes in view space (the HAL transforms them) */
     float zmin, zmax;           /* the viewport's depth range (table fog behind an application VS) */
@@ -266,6 +267,8 @@ static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
     if (proj_affine(&sc->proj)) set4(PSC[FFPS_C_FOGSEL], 1.0f / (sc->zmax - sc->zmin), -sc->zmin / (sc->zmax - sc->zmin), 0, 0);
     else set4(PSC[FFPS_C_FOGSEL], 0, 1, 0, 0);
     for (i = 0; i < 8; i++) memcpy(PSC[FFPS_C_TSSCONST((s32)i)], sc->tss_const[i], 16);
+    memcpy(PSC[FFPS_C_CKEY_LO], sc->ckey[0], 16);
+    memcpy(PSC[FFPS_C_CKEY_HI], sc->ckey[1], 16);
     for (i = 0; i < 8; i++) {
         memcpy(BUMPENV[2 * i], sc->bumpmat[i], 16);
         set4(BUMPENV[2 * i + 1], sc->lscale[i], sc->loffset[i], 0, 0);
@@ -585,6 +588,8 @@ static float ref_top(struct pstate *p, int i, u32 op, int c, const float *a0, co
     return sat(r);
 }
 
+static int ref_discarded;               /* ref_ps: the colour key discarded the pixel */
+
 static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
 {
     const struct ff_d3d_state *s = &sc->s;
@@ -593,6 +598,7 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
     memset(&p, 0, sizeof p);
     p.sc = sc; p.in = in;
     memcpy(p.cur, in->diffuse, 16);
+    ref_discarded = 0;
     /* the cascade ends at the first disabled colour op */
     for (n = 0; n < 8; n++) if (s->tss[n].colorop < 2 || s->tss[n].colorop > 26) break;
     /* which stages sample: an op (colour, or alpha unless DOTPRODUCT3/bump own the stage) reads the texture */
@@ -610,6 +616,15 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
             u32 pop = i > 0 && s->tex_target[i - 1] ? s->tss[i - 1].colorop : 0;
             ref_sample(&p, i, pop == FF_D3DTOP_BUMPENVMAP ? 1 : pop == FF_D3DTOP_BUMPENVMAPLUMINANCE ? 2 : 0);
         }
+    }
+    /* D3DRENDERSTATE_COLORKEYENABLE (DX7 docs: texels that match the
+     * texture's source colour key are not drawn): stage 0's texel, read
+     * for it if nothing else reads it, in the key's range in every channel */
+    if (s->colorkey_enable && s->tex_ckey && n > 0 && s->tex_target[0]) {
+        if (!p.sampled[0]) ref_sample(&p, 0, 0);
+        ref_discarded = 1;
+        for (k = 0; k < 4; k++)
+            if (!(p.tex[0][k] >= sc->ckey[0][k] && p.tex[0][k] < sc->ckey[1][k])) ref_discarded = 0;
     }
     for (i = 0; i < n; i++) {
         const struct ff_tss *t = &s->tss[i];
@@ -784,6 +799,8 @@ static int run_vs(const struct scene *sc, const struct progs *p, const struct vi
     return 0;
 }
 
+static int ps_discarded;                /* run_ps: the program discarded the pixel (KIL) */
+
 static int run_ps(const struct scene *sc, const struct progs *p, const struct pin *in, float out[4])
 {
     struct sh_interp_io io;
@@ -810,6 +827,7 @@ static int run_ps(const struct scene *sc, const struct progs *p, const struct pi
     r = sh_interp_run(m, &io, &d);
     if (r) { printf("  interp ps: %s\n", d.msg); return r; }
     if (ff_ps_hook && ff_ps_hook(m, &io)) return -1;
+    ps_discarded = io.discarded;        /* the hook keeps it only where the simulator agrees */
     oc = ir_find_output(m, IR_SEM_COLOR, 0);
     if (oc < 0) return -1;
     memcpy(out, io.outputs[oc], 16);
@@ -1636,6 +1654,128 @@ static void test_dither(void)
                 }
             unbuild(&p);
         }
+}
+
+/* D3DRENDERSTATE_COLORKEYENABLE with a keyed stage-0 texture (FF.md
+ * "Colour keying"): a 1x1 texture whose texel runs through every value of
+ * one channel (the others at the key), in formats with 4..8 bits a
+ * channel, with and without alpha; the pixel is discarded exactly when
+ * the texel is the key (or in its range), against ref_ps; the key's range
+ * is the HAL's (ffconst.h: value / (2^bits - 1) -+ half a step, a missing
+ * channel (-1, 2)). Also: a key range, the texture read for the key
+ * alone (SELECTARG1 DIFFUSE), and the colour of a kept pixel. */
+static void ck_range(struct scene *sc, const u32 bits[4], const u32 lo[4], const u32 hi[4])
+{
+    u32 c;
+    for (c = 0; c < 4; c++) {
+        float m = (float)((1u << bits[c]) - 1u);
+        if (!bits[c]) { sc->ckey[0][c] = -1.0f; sc->ckey[1][c] = 2.0f; continue; }
+        sc->ckey[0][c] = ((float)lo[c] - 0.5f) / m;
+        sc->ckey[1][c] = ((float)hi[c] + 0.5f) / m;
+    }
+}
+
+static void test_colorkey(void)
+{
+    static const struct { const char *name; u32 bits[4]; } f[] = {
+        { "R5G6B5", { 5, 6, 5, 0 } }, { "X8R8G8B8", { 8, 8, 8, 0 } }, { "A8R8G8B8", { 8, 8, 8, 8 } },
+        { "A1R5G5B5", { 5, 5, 5, 1 } }, { "A4R4G4B4", { 4, 4, 4, 4 } }
+    };
+    u32 fi, c, v, mode, nkill = 0, nkeep = 0;
+    for (fi = 0; fi < NV_ARRAY_SIZE(f); fi++)
+        for (mode = 0; mode < 3; mode++) {      /* 0 the key, 1 a range (key .. key + 2), 2 texture read for the key only */
+            struct scene sc;
+            struct progs p;
+            struct sh_diag d;
+            u8 order[8];
+            char what[96];
+            u32 key[4], khi[4];
+            basic_scene(&sc);
+            sc.s.lighting = 0;
+            sc.s.colorkey_enable = 1;
+            sc.s.tex_ckey = 1;
+            if (mode == 2) { sc.s.tss[0].colorop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].colorarg1 = FF_D3DTA_DIFFUSE;
+                             sc.s.tss[0].alphaop = FF_D3DTOP_SELECTARG1; sc.s.tss[0].alphaarg1 = FF_D3DTA_DIFFUSE; }
+            for (c = 0; c < 4; c++) {
+                u32 m = f[fi].bits[c] ? (1u << f[fi].bits[c]) - 1u : 0;
+                key[c] = m ? (m * (c + 1)) / 5 : 0;
+                khi[c] = mode == 1 && m > 2 ? key[c] + 2 : key[c];
+            }
+            ck_range(&sc, f[fi].bits, key, khi);
+            const_tex(&sc, 0, 0);
+            snprintf(what, sizeof what, "colour key %s, %s", f[fi].name, mode == 0 ? "key" : mode == 1 ? "range" : "texture not read");
+            memset(&p, 0, sizeof p);
+            ff_build_keys(&sc.s, NULL, &p.pk, order);
+            fill_consts(&sc, order, 0);
+            CHECK(p.pk.ckey == 1 && p.pk.st[0].tex == IR_TEX_2D, "%s: key ckey %u, stage 0 texture %u", what, p.pk.ckey,
+                  p.pk.st[0].tex);
+            if (sh_build_ffps(&p.pk, &p.ps, &d)) { CHECK(0, "%s: ffps: %s", what, d.msg); continue; }
+            p.have_ps = 1;
+            for (c = 0; c < 4; c++) {
+                u32 m = f[fi].bits[c] ? (1u << f[fi].bits[c]) - 1u : 0;
+                if (!m && c < 3) continue;
+                for (v = 0; v <= (m ? m : 0); v++) {
+                    struct pin in;
+                    float col[4], ref[4];
+                    u32 k;
+                    int want;
+                    for (k = 0; k < 4; k++) {
+                        u32 mk = f[fi].bits[k] ? (1u << f[fi].bits[k]) - 1u : 0;
+                        TEXELS[0][k] = mk ? (float)(k == c ? v : key[k]) / (float)mk : 1.0f;   /* missing alpha reads 1 */
+                    }
+                    /* const_tex's texel is ARGB-ordered rgba in TEXELS (r g b a) */
+                    want = 1;
+                    for (k = 0; k < 4; k++) {
+                        u32 mk = f[fi].bits[k] ? (1u << f[fi].bits[k]) - 1u : 0;
+                        u32 val = k == c ? v : key[k];
+                        if (mk && (val < key[k] || val > khi[k])) want = 0;
+                    }
+                    memset(&in, 0, sizeof in);
+                    set4(in.diffuse, 0.25f, 0.5f, 0.75f, 1.0f);
+                    set4(in.tc[0], 0.5f, 0.5f, 0, 1);
+                    set4(in.pos, 3.5f, 2.5f, 0.5f, 1.0f);
+                    if (run_ps(&sc, &p, &in, col)) { CHECK(0, "%s: ps run", what); continue; }
+                    ref_ps(&sc, &in, ref);
+                    checks++;
+                    if (ps_discarded != want || ref_discarded != want) {
+                        fails++;
+                        printf("FAIL %s: channel %u value %u (key %u..%u): program %s, reference %s, want %s\n", what,
+                               (unsigned)c, (unsigned)v, (unsigned)key[c], (unsigned)khi[c], ps_discarded ? "discards" : "keeps",
+                               ref_discarded ? "discards" : "keeps", want ? "discard" : "keep");
+                    } else if (!want) {
+                        checks++;
+                        if (!close4(col, ref, 1e-5f)) {
+                            fails++;
+                            printf("FAIL %s: channel %u value %u kept: ref " V4 " got " V4 "\n", what, (unsigned)c,
+                                   (unsigned)v, A4(ref), A4(col));
+                        }
+                    }
+                    if (want) nkill++; else nkeep++;
+                }
+            }
+            unbuild(&p);
+        }
+    /* off: COLORKEYENABLE without a keyed texture, a keyed texture without
+     * COLORKEYENABLE, or stage 0 disabled: no key in the program */
+    {
+        struct scene sc;
+        struct ffps_key pk;
+        u8 order[8];
+        basic_scene(&sc);
+        const_tex(&sc, 0, 0xFF00FF00);
+        sc.s.colorkey_enable = 1;
+        ff_build_keys(&sc.s, NULL, &pk, order);
+        CHECK(!pk.ckey, "COLORKEYENABLE with an unkeyed texture: key ckey %u", pk.ckey);
+        sc.s.colorkey_enable = 0;
+        sc.s.tex_ckey = 1;
+        ff_build_keys(&sc.s, NULL, &pk, order);
+        CHECK(!pk.ckey, "a keyed texture without COLORKEYENABLE: key ckey %u", pk.ckey);
+        sc.s.colorkey_enable = 1;
+        sc.s.tss[0].colorop = FF_D3DTOP_DISABLE;
+        ff_build_keys(&sc.s, NULL, &pk, order);
+        CHECK(!pk.ckey && !pk.nstages, "stage 0 disabled: key ckey %u", pk.ckey);
+    }
+    printf("  colour key: %u texels discarded, %u kept, as the reference\n", (unsigned)nkill, (unsigned)nkeep);
 }
 
 static void test_fog_behind_vs(void)
@@ -2541,6 +2681,7 @@ static int ff_run_all(const char *name)
     test_fog_modes();
     test_fog_behind_vs();
     test_dither();
+    test_colorkey();
     test_texgen_xform();
     test_points();
     test_texops();
