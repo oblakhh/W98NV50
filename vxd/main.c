@@ -1,10 +1,10 @@
 /*
  * main.c - nv50core.vxd: Device Descriptor Block and control procedure.
  *
- * A dynamically loadable VxD. For now it is loaded by a client's
- * CreateFile("\\\\.\\NV50CORE.VXD") (tools/win98/nvinfo) and unloaded when
- * the last FILE_FLAG_DELETE_ON_CLOSE handle closes; the display driver will
- * later load it at boot. On load it finds and maps the card
+ * Loaded at boot as the display's mini-VDD (drv16/nv50.inf "minivdd=",
+ * DEVICE_INIT), or dynamically by a client's CreateFile of the .vxd file
+ * (tools/win98/nvinfo; unloaded when the last FILE_FLAG_DELETE_ON_CLOSE
+ * handle closes) where it is not installed. On load it finds and maps the card
  * (nv50_core_open); the engines are initialised on the first request that
  * needs them (ioctl.c), with the VBE scanout kept where it is (BAR1
  * identity window), so VBEMP keeps drawing the desktop meanwhile.

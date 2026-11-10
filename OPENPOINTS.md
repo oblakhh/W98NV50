@@ -378,11 +378,12 @@ stabilisation and compatibility, then OpenGL (section 6).
   slow during Donuts; flip completion keeps a frame of margin for it;
   STATUS.md 2026-11-02). A VM property, but it affects any timing
   measured inside the guest.
-- **`vxd/README.md`'s gap list is out of date**: the VxD now loads at boot
-  as the display's minivdd and takes the card's interrupt through VPICD
-  (STATUS.md 2026-11-01/02);
-  still true are owner tracking (owner 0), `os_int10`/MODE_* and
-  non-contiguous pinned memory. Refresh the README.
+- ~~**`vxd/README.md`'s gap list is out of date**~~ Closed 2026-11-10
+  (commit `docs: vxd: README against the code`): the README describes the
+  boot load as the display's minivdd, VPICD, the PM API, the timers and
+  the settings; its gaps, checked in the code: owner 0 with no
+  termination hook, no `os_int10` (MODE_* are native-only), contiguous
+  pinned memory only, no mini-VDD callbacks, spinning fence waits.
 
 - **ddtest H0/H1 fail on a 16-bit desktop** (2026-11-06): GDI reads
   each 5-bit channel one step higher than DirectDraw wrote it. Find out
