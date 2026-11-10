@@ -12,11 +12,13 @@
  * registers (0x610ae8.. + head * 0x540, nv50_head_state), VGA input status
  * (port 0x3DA) and times 4F07 with BL=0x80 (set during vertical retrace).
  *
- * The screen jumps down by 64 and 128 lines for a moment. Output: port
- * 0xE9 (~/win98/debugcon.log).
+ * The screen jumps down by 64 and 128 lines for a moment. Output: where
+ * the driver logs (common/tlog.h: port 0xE9 in the VM,
+ * ~/win98/debugcon.log; the VxD's ring on a PC).
  */
 #include <windows.h>
 #include "nv50core/api.h"
+#include "../common/tlog.h"
 
 #define NV50_ESC_DISPSTART 0x4E39
 /* ranges searched: the display engine, and the legacy CRTC block */
@@ -36,14 +38,6 @@ static DWORD reg_of(DWORD i)
     return 0;
 }
 
-static void e9(const char *s)
-{
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
-    }
-}
-
 static void say(const char *fmt, ...)
 {
     char buf[512];
@@ -51,9 +45,7 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     wvsprintfA(buf, fmt, ap);
     va_end(ap);
-    e9("dispprobe: ");
-    e9(buf);
-    e9("\r\n");
+    tlog_say("dispprobe: ", buf);
 }
 
 static DWORD peek(DWORD off)

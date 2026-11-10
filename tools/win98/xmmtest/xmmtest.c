@@ -10,20 +10,17 @@
  *     registers intact afterwards (FXSAVE/FXRSTOR per thread);
  *   - an SSE2 integer instruction (paddd) runs.
  * Built without -msse, so the compiler never touches XMM itself: all XMM
- * use is in the asm blocks. Results: port 0xE9 (debugcon) and the console;
+ * use is in the asm blocks. Results: the console and where the driver
+ * logs (common/tlog.h: port 0xE9 in the VM, the VxD's ring on a PC);
  * exit code 0 = all good. CRT-free like nvinfo. */
 #include <windows.h>
-
-static void e9(const char *s)
-{
-    while (*s) { __asm__ volatile("outb %b0, $0xe9" : : "a"(*s)); s++; }
-}
+#include "../common/tlog.h"
 
 static void out(const char *s)
 {
     DWORD n;
     HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
-    e9("xmmtest: "); e9(s); e9("\r\n");
+    tlog_say("xmmtest: ", s);
     if (h != INVALID_HANDLE_VALUE && h != NULL) { WriteFile(h, s, lstrlenA(s), &n, NULL); WriteFile(h, "\r\n", 2, &n, NULL); }
 }
 

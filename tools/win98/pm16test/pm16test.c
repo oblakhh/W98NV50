@@ -6,17 +6,19 @@
  *
  * The VxD must be loaded first: run "start /m nvinfo /hold" (keeps it
  * loaded for 60 s), then this. Win16 app (Open Watcom); results
- * to port 0xE9 (~/win98/debugcon.log) and a message box.
+ * where nv50.drv logs (common/tlog16.h: port 0xE9 in the VM,
+ * ~/win98/debugcon.log; the VxD's ring on a PC) and a message box.
  */
 #include <windows.h>
 #include <conio.h>
 #include <i86.h>
 #include <string.h>
 #include "nv50core/api.h"
+#include "../common/tlog16.h"
 
 static void say(const char *s)
 {
-    while (*s) outp(0xE9, *s++);
+    tlog16_line(s);                     /* port 0xE9 or the VxD's ring (common/tlog16.h) */
 }
 
 static u32 entry;               /* 16:16 API entry, 0 if the VxD is not loaded */

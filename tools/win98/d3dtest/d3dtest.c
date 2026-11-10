@@ -43,8 +43,9 @@
  * without a local viewer, material sources, vertex fog, texture
  * coordinate generation, and the viewport's depth range.
  *
- * Every check prints one "d3dtest: ..." line to port 0xE9 (QEMU debugcon,
- * ~/win98/debugcon.log); failures contain "FAIL", skips "SKIP". The last
+ * Every check prints one "d3dtest: ..." line where the driver logs
+ * (common/tlog.h: port 0xE9 in the VM, ~/win98/debugcon.log; the VxD's
+ * ring on a PC, NVLOG.EXE); failures contain "FAIL", skips "SKIP". The last
  * line counts them. Nothing on disk.
  */
 #include <windows.h>
@@ -52,19 +53,12 @@
 #include <ddraw.h>
 #include <d3d.h>
 #include "nv50core/api.h"
+#include "../common/tlog.h"
 #include "msaa.h"
 
 static int fails;
 static BOOL g_stencil;                  /* render(): a Z buffer with 8 stencil bits (D24S8) */
 static BOOL g_z24;                      /* render(): Z24X8 (32 bits, no stencil) instead of Z16 */
-
-static void e9(const char *s)
-{
-    while (*s) {
-        __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        s++;
-    }
-}
 
 static void say(const char *fmt, ...)
 {
@@ -73,9 +67,7 @@ static void say(const char *fmt, ...)
     va_start(ap, fmt);
     wvsprintfA(buf, fmt, ap);
     va_end(ap);
-    e9("d3dtest: ");
-    e9(buf);
-    e9("\r\n");
+    tlog_say("d3dtest: ", buf);
 }
 
 static void check(BOOL ok, const char *fmt, ...)

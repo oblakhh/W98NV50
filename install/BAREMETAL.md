@@ -165,8 +165,12 @@ before you restart:
 
 Lines in `[E]`, `[W]`, `[I]` come from the VxD (the GPU owner), lines
 starting `nv50drv:` from the display driver, `nv50hal:` from DirectDraw/
-Direct3D. If nvlog says "nv50core.vxd is not loaded", the driver did not
-start at all in this boot (see section 8).
+Direct3D. `NVSET` and the test programs you may be asked to run
+(`ddtest`, `d3dtest`, `d3d8test`, `gdibench`, ...) put their result lines
+into the same buffer, starting with their name (`nvset:`, `ddtest:`, ...),
+so the same `NVLOG` afterwards collects them too. If nvlog says
+"nv50core.vxd is not loaded", the driver did not start at all in this
+boot (see section 8).
 
 ## 7. The log on a serial cable (later)
 

@@ -1,5 +1,18 @@
 # tools/win98 — guest-side utilities (MinGW i686)
 
+Where the test tools' result lines go: `common/tlog.h` (32-bit tools) and
+`common/tlog16.h` (Win16 tools, through the VxD's PM API entry) follow the
+driver's log target (api.h "log"). On first use they ask nv50core.vxd
+with an empty LOG_WRITE; then each line goes to port 0xE9 (QEMU's
+debugcon: the VM, `~/win98/debugcon.log`, as always), into the VxD's log
+ring (a PC: read it with `nvlog`), or both, as the VxD answers (LogTo).
+Without the VxD, or with an older one that does not know LOG_WRITE: port
+0xE9. Lines keep their prefix (`ddtest: ...`), so host scripts that grep
+debugcon.log work unchanged. Users: ddtest, d3dtest, d3d8test, gdibench,
+nvset, dispprobe, xmmtest, tabprobe, pm16test, vbetest. e9test probes the
+port itself and stays on it; nvinfo, nvblit and the hello loader write
+the console / files only.
+
 - `fbdump.c` — dumps the primary surface to `D:\fbdump.raw` through the DirectDraw
   primary lock, for screen checks without a capture dongle (phase 3).
 - `dp2rec/` — a shim `d3d8.dll`/`ddraw.dll` proxy that records the DP2 token
@@ -22,11 +35,11 @@
   scale1|scale2 centre|full|aspect` (docs/display-policy.md), `nvset fan
   auto|vbios|fixed N`, `nvset reset`;
   several pairs in one call. Prints what the VxD stored (it clamps) to the
-  console and port 0xE9. Only vsync and fps are applied today (the HAL,
+  console and the log (see the top). Only vsync and fps are applied today (the HAL,
   T3); the others are stored for T2/T4/T6, and nothing survives a reboot
   until T2 (the registry).
 - `gdibench/` — measures and checks nv50.drv's 2D path through plain GDI
-  calls; all output goes to port 0xE9 (`~/win98/debugcon.log`), nothing to
+  calls; all output goes to the log (see the top; `~/win98/debugcon.log` in the VM), nothing to
   disk. Uses nv50.drv's private escapes 0x4E35..0x4E38 (`drv16/nv50drv.h`).
   - `gdibench`: times fills, scrolls, PATINVERT, text, memory<->screen with
     GPU drawing on, off, on again.
@@ -40,7 +53,7 @@
   Copy `build/win98/gdibench/gdibench.exe` to the transfer disk (`D:\BENCH`)
   and restart the guest (SETUP.md "Dev loop") before running it.
 - `ddtest/` — checks of nv50hal.dll, the DirectDraw HAL (hal32/README.md);
-  one line per check to port 0xE9, failures say FAIL, the last line counts
+  one line per check to the log (see the top), failures say FAIL, the last line counts
   them. H0: DirectDrawCreate, caps, the primary written through Lock and
   read back with GDI. H1: video-memory surfaces at 8/16/32 bpp written and
   read back, a 64-surface leak check, a 16 MB surface, a blit to the
@@ -59,7 +72,7 @@
   all three at once (DLL at `C:\WINDOWS\SYSTEM\TABPROBE.DLL`; check first
   that `0002` is the key whose `DEFAULT\drv` is nv50.drv),
   `tabprobe-remove.reg` takes them out. Every page it adds is titled
-  "nvprobe A/B/C". Everything the shell calls is logged to port 0xE9 and
+  "nvprobe A/B/C". Everything the shell calls is logged (see the top) and
   `C:\TABPROBE.LOG` (lines `tabprobe ...`): the CLSID asked, every
   QueryInterface, Initialize's pidlFolder, data object formats and data,
   hkeyProgID's values and which known key it matches, AddPages,
