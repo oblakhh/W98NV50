@@ -1332,6 +1332,82 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **Motorhead's "VM crash" was the HAL's ContextCreate
+  reading a DX5 application's surfaces as interface objects; fixed, the
+  game runs. Deus Ex's save-game hang not reproduced** (VM, driver of
+  HEAD plus the fixes below, headless through vmctl.py, QEMU's SB16 on).
+  - Motorhead (patch p3.1 on E:, data track ~/win98/motorhead.iso in the
+    CD drive): intro videos and the 640x480 menus ran, the quick race's
+    mode set to 1024x768x32 and the HAL logged `ContextCreate: enter:
+    interface 1, dd 933cf970, target 933d05d8, z 933d393c` and then
+    `locals 933d06b0 933d3a14, more 00000003 00000003` from a temporary
+    trace: the "interface object" branch for `dwhContext < 3` took the
+    surface *local* the runtime passes for an interface object, its
+    `lpGbl` for `lpLcl` and the global's reference count (3) for
+    `lpSurfMore`; the dereference killed the game's process inside the
+    callback (DDHELP's cleanup, `ContextDestroyAll (pid fffd4151) ...
+    ContextCreate (pid fffd09fd) is inside for 0 ms`, followed within 8 ms
+    of the entry). With DirectDraw's lock held at that moment the desktop
+    never repainted again: the clock stopped, Ctrl+Alt+Del did nothing in
+    30 s, the guest CPU idled in HLT (`info registers`), the VxD kept
+    logging the cursor and the fan; QEMU was fine. That is the owner's
+    "crashed the VM on load". Twice reproduced (the first time without
+    the trace), evidence in ~/nvlegacy-traces/2026-11-10-motorhead-freeze/
+    (debugcon.log, serial.log, screen.png of the frozen desktop with the
+    game's last frame in the top third). The `dd` value equals the local
+    `DestroyDDLocal` later names, so the runtime fills the DX7 form of the
+    structure for a DrawPrimitives2 driver whatever the application's
+    interface (docs/ddi/d3d-handshake.md). Fixed in `hal32/d3d/context.c`
+    (locals for every interface, the DirectDraw local kept, so the
+    handle table works for DX5/6 contexts too). With that the race
+    rendered, but untextured: the game names stage 0's texture with
+    `D3DRENDERSTATE_TEXTUREHANDLE` and the runtime puts the
+    CreateSurfaceEx surface handle there (`TEXTUREHANDLE 210 -> stage 0`,
+    210, 158, 74, 176 all handles its textures were created with; no
+    `TextureCreate` callback involved, docs/ddi/open-questions.md 18);
+    `d3d_set_rs` binds stage 0 from it for interfaces below 3
+    (`hal32/d3d/draw.c`). Then the race is right: textured track, walls,
+    sky, signs, HUD with speed and lap times, the car driven (99 km/h,
+    gear 3), the pause menu, back to the main menu and the exit to
+    Windows clean (`DestroyDDLocal`, desktop repainted). About 128 fps in
+    the race, 2300-2500 flips a second in the menus (vsync off). The game
+    locks its Z buffer every frame (the 2D-era clear): refused with
+    DDERR_CANTLOCKSURFACE as before, now logged 8 times instead of 15000
+    (`hal32/surface.c`); the picture does not suffer. Captures in the
+    evidence directory: race-fixed-start.png, race-fixed-driving.png,
+    race-untextured-before-texturehandle.png.
+  - Deus Ex (E:\DeusEx, v1.112fm, D3DDrv at 640x480x16, UseDirectSound,
+    digital music): started from the Run dialog, the "Recovery Mode"
+    dialog from the owner's 2026-11-09 hang dismissed with "Run Deus Ex",
+    the intro skipped, Load Game: "NYC - Liberty Island" loaded in under
+    15 s and played (HUD, inventory, mouse look, Liberty Island at night);
+    from the game's own menu "UNATCO Training Course" loaded too; after
+    Exit and a fresh start Liberty Island loaded again. 4 of 4 loads
+    (captures in ~/nvlegacy-traces/2026-11-10-deusex-loads/), no
+    HAL anomaly logged (the HAL's log budget hides the level's texture
+    creation; the flips lines are capped at 6 a chain). What the owner's
+    two hangs have that this has not: the host keyboard and mouse
+    attached through evdev and a human at the monitor; the 2026-11-07
+    session ran at 1024x768x32. The 2026-11-09 trace was re-read: its
+    `SwitchToBgnd` / `native_release` are Ctrl+Alt+Del's "System is busy"
+    text screen (its screen.png), pressed after the hang; the last HAL
+    lines before that are the menu's flips at 400-950 a second and the
+    load dialog's A1R5G5B5 UI textures (1477-1479, the same sequence this
+    session logged as textures 102-104), nothing of the level, so the
+    game blocked before it created a level texture. The game's
+    DeusEx.log is cut at 4096 bytes (never flushed) and ends in the D3D
+    caps. The HAL has no wait that sleeps (every wait spins and times out
+    in 2 s with a log), so an idle guest with the game "Not responding"
+    waits elsewhere: USER/Win16 lock, DirectSound (QEMU's SB16 through
+    PipeWire on the host, active in this session too), the game.
+    Not ours by this evidence, not closed either (OPENPOINTS.md §1).
+    Steering the game headless: in its 640x480 menus the pointer moves
+    1.5 pixels per PS/2 mickey from the top-left corner (vmctl.py's
+    `click` overshoots), the save list takes the arrow keys, the buttons
+    take the mouse; scratchpad gclick.sh of this session.
+  - After the HAL changes, on the card in the VM: `d3dtest` 0 failures,
+    `d3d8test` 0 failures (0 known), `ddtest` 0 failures; `make test` on
+    Linux passes (the DDI layout checks among them).
 - 2026-11-10, **the last two FSAA gaps closed: A8R8G8B8 multisampled, the
   application's 4x/8x Z buffers compressed** (VM, HEAD 7971d62 deployed).
   `d3d8test fsaa` 0 failures with the new A8R8G8B8 back-buffer scenes (full

@@ -131,6 +131,16 @@ without execute-buffer callbacks (question 19).
     surface that DP2 tokens name (textures, render targets, vertex/index
     buffers, system-memory surfaces), and for DX5/DX6 applications that use
     texture handles: are `TextureCreate`/`TextureDestroy` still called?
+    *Answered for DX5 (2026-11-10, Motorhead, ContextCreate interface 1):*
+    `CreateSurfaceEx` is called for its render target, Z buffer, textures
+    (video and system memory) and command buffers like for a DX7
+    application; `TextureCreate`/`TextureDestroy` are not registered and
+    nothing missed them; the texture reaches the driver as
+    `D3DRENDERSTATE_TEXTUREHANDLE` carrying the surface handle (210, 158,
+    74, 176 were handles its textures were created with). The
+    ContextCreate data is the DX7 form too (`lpDDLcl`, `lpDDSLcl`,
+    `lpDDSZLcl`): `dwhContext` is the application's interface, not the
+    structure's version.
 19. **Vertex and index buffers.** Which callbacks create them on 9x
     (`CreateExecuteBuffer` from `DDHAL_DDEXEBUFCALLBACKS` with
     `DDSCAPS_EXECUTEBUFFER` + `DDSCAPS2_VERTEXBUFFER`/`INDEXBUFFER`, or

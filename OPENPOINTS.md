@@ -81,14 +81,19 @@ stabilisation and compatibility, then OpenGL (section 6).
   (core/shader PLLs from the VBIOS perf table; GDDR3 memory is the hard
   part, never reverse engineered for G92) is out of scope unless the
   owner reopens it. `nv50tool clocks` / CLOCKS_GET report the clocks.
-- **Deus Ex hang (owner, 2026-11-09, again)**: the last lines before the
-  hang are nv50.drv's `SwitchToBgnd` and the release of the native display
-  to the VBIOS (`native_release: reason 1 policy 2`, the VxD's quiet
-  release "engine still up (leave)"), i.e. the full-screen DOS-box path
-  that is unreliable in the VM. Find what Deus Ex does there (a DOS
-  helper, a mode switch through the VDD, a task switch) and test it on
-  bare metal with the DOS-box work. Logs and screen:
-  ~/nvlegacy-traces/2026-11-09-deusex-hang/.
+- **Deus Ex hang (owner, 2026-11-09, again)**: the `SwitchToBgnd` and the
+  release to the VBIOS at the end of the trace are the owner's
+  Ctrl+Alt+Del *after* the hang (the screen capture in
+  ~/nvlegacy-traces/2026-11-09-deusex-hang/ is Windows' "System is busy
+  waiting for the Close Program dialog" text screen), not something the
+  game did; the trace's last HAL lines are the menu's flips, the loading
+  itself never reached the HAL (no level texture was created). Not
+  reproduced 2026-11-10 (4 loads of both saves, headless input, SB16 on,
+  docs/hw/STATUS.md). Still open: what blocks the game's thread with the
+  Win16 lock held in the owner's sessions (host keyboard and mouse through
+  evdev, the owner at the analog monitor); next try with the owner
+  present, the same save, with `UseSound=False` in DeusEx.ini and then
+  with the host input detached (tools/vm/vm-input.sh).
 - **Silent hang on the first native mode set after Linux nv50tool
   sessions** (2026-11-09): the guest stopped after nv50.drv's DriverInit
   with no VxD log line (rule 7 violated); one `nv50tool disp-init` on
@@ -317,13 +322,13 @@ stabilisation and compatibility, then OpenGL (section 6).
   (and d3dtest against the RGB device / software T&L). The DX7 reference
   rasterizer is not installed (the SDK ships only its symbols).
 
-- **Deus Ex hangs loading a saved game** (STATUS.md 2026-11-07): blocked
-  at "LOADING", Windows stays up, no fence timeout. Not yet known whether
-  it is our HAL (a flip was pending at the last logged call), the game, or
-  the VM (QEMU's SB16, timing). First steps: its log
-  (`System\DeusEx.log` on E:), the HAL log with every call, the same save
-  with sound off and with the software renderer. The owner: revisit games
-  that half work later, the VM setup may be part of it.
+- **Deus Ex hangs loading a saved game** (STATUS.md 2026-11-07, 2026-11-09,
+  owner's sessions): blocked at "LOADING", Windows stays up, no fence
+  timeout. Not reproduced on 2026-11-10 (STATUS.md: 4 loads, headless);
+  the game's own log stops at 4 KB (unflushed) and says nothing. The HAL
+  waits spin with a 2 s timeout and log, so an idle guest with the game
+  "Not responding" is a wait inside Windows, the game or its audio path,
+  not a HAL wait. Remaining steps are in section 1 (the 2026-11-09 entry).
 - **3DMark2000's CPU test "cannot run"** (2026-11-07): the exact message
   is not read yet. The guest CPU has SSE and 98 SE enables it, so the
   cause is open (the test's display-mode or T&L conditions, or the CPU
@@ -352,6 +357,14 @@ stabilisation and compatibility, then OpenGL (section 6).
   (FF.md §8).
 - **Pre-DX7 behaviour** (DX6 light attenuation, DX5 TEXTUREMAPBLEND) is
   not handled; the runtime does T&L for those interfaces today (FF.md §8).
+  Seen 2026-11-10 with Motorhead (interface 1): the runtime fills the DX7
+  ContextCreate structure (DirectDraw local, surface locals) and uses
+  CreateSurfaceEx handles for every interface; textures arrive as
+  `D3DRENDERSTATE_TEXTUREHANDLE` with the surface handle (now bound to
+  stage 0, `d3d_set_rs`); `TEXTUREMAPBLEND` 2 (MODULATE) came once at
+  start together with stage 0 `COLOROP MODULATE / TEXTURE / DIFFUSE`,
+  i.e. the runtime translated it, so nothing was lost there. Whether the
+  runtime translates every TEXTUREMAPBLEND value is the open part.
 
 ## 4. Phases 2-3: GDI driver and DirectDraw (`drv16/`, `vxd/`, `hal32/`)
 

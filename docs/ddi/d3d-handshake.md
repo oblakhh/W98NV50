@@ -44,7 +44,14 @@ DDERR_NODIRECTDRAWHW.
 
 - `ContextCreate` gets **3** in `dwhContext` for these DX7 applications
   (the interface version: 3 = DX7). Target and Z are surface locals
-  (`lpDDSLcl`, `lpDDSZLcl`); `dwPID` / `lpDDLcl` are set. Even when a Z
+  (`lpDDSLcl`, `lpDDSZLcl`); `dwPID` / `lpDDLcl` are set. A DX5
+  application (Motorhead, 2026-11-10) gets **1** there with the *same*
+  structure: the local and the surface locals, never the legacy
+  `lpDDGbl`/`lpDDS` interface pointers (the structure's form follows the
+  driver's level, DrawPrimitives2, not the application's). Reading
+  `lpDDS` as an interface object took the local's `lpGbl` for `lpLcl` and
+  the global's reference count for `lpSurfMore`, and the game died in the
+  dereference under DirectDraw's lock: the desktop froze with the CPU idle. Even when a Z
   buffer exists, the runtime may create the context without one
   (`z: none`) and attach it with the first DrawPrimitives2's
   `SETRENDERTARGET` (target handle, Z handle).
