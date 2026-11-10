@@ -389,10 +389,21 @@ stabilisation and compatibility, then OpenGL (section 6).
   whether the DIB engine's 16-bpp GetPixel rounds that way (then fix the
   test) or our 16-bpp format/readback is off. 3DMark2000 runs at 16 bpp,
   so this matters beyond the test.
-- **A failed display start sends Windows to vga.drv for good**
+- ~~**A failed display start sends Windows to vga.drv for good**
   (2026-11-06): it came back only through Display Properties. Worth a
   note in the install docs, or a check at boot that the INF's 4-bit
-  entry is not the one in use.
+  entry is not the one in use.~~ Documented 2026-11-10 as a known issue
+  in `install/README.md` and `install/BAREMETAL.md` section 8 (High
+  Color in Display Properties, or `install/nv50mode.reg`); no check at
+  boot.
+- **The log ring and the bare-metal kit have not run yet** (2026-11-10:
+  `vxd/log.c`, LOG_WRITE/LOG_READ, `tools/win98/nvlog`, `make baremetal`,
+  `install/BAREMETAL.md`; built, `test_logring` under GCC and Watcom).
+  To do in the VM with `LogTo` 3 (ring and port 0xE9 at once), then on the
+  owner's PC. Unverified there: port 0xE9 reading back 0xE9 under
+  run-win98.sh's `-debugcon` (QEMU's debugcon `readback` default, from
+  its source), whether the VxD loads and logs while Windows runs vga.drv,
+  the real-mode REGEDIT import of `vgamode.reg`.
 
 ## 5. Phases 0-1: core and hardware questions (`core/`, `docs/hw/`)
 

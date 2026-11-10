@@ -1,0 +1,54 @@
+#!/bin/sh
+# baremetal.sh - the kit for installing nvlegacy on a real PC
+# (install/BAREMETAL.md), from what `make win98` built: `make baremetal`.
+#   install/out/baremetal/NVLEGACY/      the folder to copy to the PC (8.3 names)
+#   install/out/nvlegacy-baremetal.zip   the same folder as one file
+# Text files get CR LF line ends (Notepad, the DOS prompt); BAREMETAL.md
+# goes in as README.TXT. Not in the kit: nvinfo (it loads a second copy of
+# the VxD from its own folder), the VM test tools (they log to port 0xE9,
+# which nothing reads on a PC) and nv50cpl.reg (its Class\Display\0002 is
+# the VM's key; the INF registers the tab on any machine).
+set -e
+cd "$(dirname "$0")/.."
+B=build/win98
+OUT=install/out/baremetal
+K=$OUT/NVLEGACY
+ZIP=install/out/nvlegacy-baremetal.zip
+rm -rf "$OUT" "$ZIP"
+mkdir -p "$K"
+
+bin() {     # source, name in the kit
+  if [ -f "$1" ]; then cp "$1" "$K/$2"; else echo "baremetal.sh: missing $1 (run make win98)"; exit 1; fi
+}
+txt() {     # source, name in the kit: CR LF line ends
+  sed 's/\r*$/\r/' "$1" > "$K/$2"
+}
+
+bin $B/drv16/nv50.drv       NV50.DRV
+bin $B/vxd/nv50core.vxd     NV50CORE.VXD
+bin $B/hal32/nv50hal.dll    NV50HAL.DLL
+bin $B/tab32/nv50cpl.dll    NV50CPL.DLL
+bin $B/nvlog/nvlog.exe      NVLOG.EXE
+bin $B/nvset/nvset.exe      NVSET.EXE
+txt drv16/nv50.inf          NV50.INF
+txt install/install.bat     INSTALL.BAT
+txt install/vgamode.reg     VGAMODE.REG
+txt install/nv50mode.reg    NV50MODE.REG
+txt install/vgamode.bat     VGAMODE.BAT
+txt install/nv50mode.bat    NV50MODE.BAT
+txt install/logcom1.reg     LOGCOM1.REG
+txt install/logauto.reg     LOGAUTO.REG
+txt install/BAREMETAL.md    README.TXT
+{
+  printf 'nvlegacy bare-metal kit, built %s\n' "$(date '+%Y-%m-%d %H:%M')"
+  printf 'commit %s%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
+    "$(git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
+} | sed 's/$/\r/' > "$K/VERSION.TXT"
+
+if command -v zip >/dev/null 2>&1; then
+  (cd "$OUT" && zip -q -r -X ../nvlegacy-baremetal.zip NVLEGACY)
+else
+  python3 -I -m zipfile -c "$ZIP" "$K"
+fi
+echo "bare-metal kit: $K ($(ls "$K" | tr '\n' ' '))"
+echo "                $ZIP"
