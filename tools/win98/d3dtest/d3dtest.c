@@ -2951,14 +2951,19 @@ static void legacy_tests(HMODULE ddraw)
 /*
  * D3DRENDERSTATE_DITHERENABLE on the DX7 HAL device: 16 bands of 4 x 40
  * pixels, each one flat colour, into an R5G6B5 target with and without
- * dithering. The pixel programs dither with the 4x4 Bayer matrix by
- * window pixel (shader/frontend/dither.c): channel value q = floor(c n /
- * 255 + (M + 0.5) / 16) for n = 31 / 63 / 31 (round to nearest of the
- * offset value; no ties: c n / 255 is never a multiple of 1/32 off half
- * a step). Judged: the undithered image rounds to nearest; the dithered
- * one is that pattern (or, noted, the same pattern shifted or flipped);
- * every 4x4 block averages to the exact value within 0.1 step; dithering
- * changed something. Into an X8R8G8B8 target the two images are equal.
+ * dithering. Undithered, the G92's ROP rounds to 8 bits and keeps the
+ * top bits: q = c >> (8 - bits) for an 8-bit colour c (docs/hw/STATUS.md
+ * 2026-11-10: this test's first run, 960 of 7680 channel values off
+ * round(c n / 255), exactly the ones that rule predicts). Dithered, the
+ * pixel programs write what that rule turns into the ideal ordered
+ * dither (shader/frontend/dither.c): q = floor(c n / 255 + (M + 0.5) /
+ * 16), n = 31 / 63 / 31, M the 4x4 Bayer matrix by window pixel (no
+ * ties: c n / 255 is never a multiple of 1/32 off half a step). Judged:
+ * the undithered image follows the ROP's rule; the dithered one is the
+ * ideal pattern (or, noted, the same pattern shifted or flipped); every
+ * 4x4 block averages to the exact value within 0.1 step; dithering
+ * changed something. Misses are printed with the candidate rules'
+ * values. Into an X8R8G8B8 target the two images are equal.
  */
 #define DI_W 64
 #define DI_H 40
@@ -2978,10 +2983,17 @@ static void scene_dither(LPDIRECT3DDEVICE7 d)
 
 static const int bayer4[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 
-static DWORD di_expect(DWORD c8, DWORD n, int m)    /* m < 0: undithered */
+static DWORD di_expect(DWORD c8, DWORD n, int m)    /* m < 0: undithered (the ROP's top bits) */
 {
-    float v = (float)c8 * (float)n / 255.0f + (m < 0 ? 0.5f : ((float)m + 0.5f) / 16.0f);
+    float v;
+    if (m < 0) return c8 >> (n == 63 ? 2 : 3);
+    v = (float)c8 * (float)n / 255.0f + ((float)m + 0.5f) / 16.0f;
     return (DWORD)v;
+}
+
+static DWORD di_nearest(DWORD c8, DWORD n)
+{
+    return (DWORD)((float)c8 * (float)n / 255.0f + 0.5f);
 }
 
 static BOOL di_read(LPDIRECTDRAWSURFACE7 s, DWORD bpp, DWORD *img)
@@ -3005,6 +3017,7 @@ static void dither_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     DDPIXELFORMAT p565, p32;
     LPDIRECTDRAWSURFACE7 s;
     DWORD i, x, y, c, k, round_bad = 0, changed = 0, best = 0, best_flip = 0, best_dx = 0, best_dy = 0, flip, dx, dy;
+    DWORD nshow = 0, said = 0;
     float worst_avg = 0.0f;
     say("dither (D3DRENDERSTATE_DITHERENABLE, DX7 HAL device)");
     ZeroMemory(&p565, sizeof p565);
@@ -3034,10 +3047,16 @@ static void dither_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
             for (c = 0; c < 3; c++) {
                 DWORD got = (di_img[0][y * DI_W + x] >> shift[c]) & nmax[c];
                 DWORD c8 = (di_color(x / 4) >> cshift[c]) & 0xFF;
-                if (got != di_expect(c8, nmax[c], -1)) round_bad++;
+                if (got != di_expect(c8, nmax[c], -1)) {
+                    round_bad++;
+                    if (y == 0 && (x & 3) == 0 && nshow++ < 8)  /* once a band: the value and the candidate rules */
+                        say("  dither off: band %lu channel %lu, colour %02lx: wrote %lu; top bits %lu, nearest %lu",
+                            x / 4, c, c8, got, di_expect(c8, nmax[c], -1), di_nearest(c8, nmax[c]));
+                }
                 if (di_img[0][y * DI_W + x] != di_img[1][y * DI_W + x]) changed++;
             }
-    check(!round_bad, "dither: off, R5G6B5: every channel the nearest step (%lu of %lu not)", round_bad, DI_W * DI_H * 3);
+    check(!round_bad, "dither: off, R5G6B5: every channel the ROP's rule, the 8-bit value's top bits (%lu of %lu not)",
+          round_bad, DI_W * DI_H * 3);
     check(changed > 0, "dither: on, R5G6B5: the image differs from the undithered one (%lu channel values)", changed / 3);
     /* the Bayer pattern, also shifted or flipped (noted) */
     for (flip = 0; flip < 2; flip++)
@@ -3055,6 +3074,17 @@ static void dither_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
                         match += ok;
                     }
                 if (match > best) { best = match; best_flip = flip; best_dx = dx; best_dy = dy; }
+            }
+    for (y = 0; y < DI_H && said < 6; y++)
+        for (x = 0; x < DI_W && said < 6; x++)
+            for (c = 0; c < 3 && said < 6; c++) {
+                DWORD got = (di_img[1][y * DI_W + x] >> shift[c]) & nmax[c];
+                DWORD c8 = (di_color(x / 4) >> cshift[c]) & 0xFF, want = di_expect(c8, nmax[c], bayer4[y & 3][x & 3]);
+                if (got != want) {
+                    say("  dither on: (%lu,%lu) channel %lu, colour %02lx, M %d: wrote %lu, ideal %lu", x, y, c, c8,
+                        bayer4[y & 3][x & 3], got, want);
+                    said++;
+                }
             }
     check(best * 100 >= DI_W * DI_H * 99, "dither: on, R5G6B5: the 4x4 Bayer pattern at %lu of %lu pixels (best alignment: "
           "x + %lu, y + %lu%s)", best, DI_W * DI_H, best_dx, best_dy, best_flip ? ", rows flipped" : "");

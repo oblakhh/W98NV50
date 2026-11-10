@@ -21,11 +21,14 @@
 #
 # The 16-bpp dither behind a ps 1.x shader (opt dither, D3DRS_DITHERENABLE
 # into an R5G6B5 / X1R5G5B5 / A4R4G4B4 target; frontend/dither.c): after
-# the fog stage, rgb = sat(rgb + ((M + 0.5) / 16 - 0.5) / n) with n = 31,
-# 63 (green of 565) or 15, and M the 4x4 Bayer matrix by the window pixel
-# (x mod 4, y mod 4), rows y = 0..3:  0 8 2 10 | 12 4 14 6 | 3 11 1 9 |
-# 15 7 13 5 (the standard recursive Bayer matrix). Alpha is untouched.
-# Pixel centres at x + 0.5 (NV50) and at x give the same pixel.
+# the fog stage, each channel becomes c = sat((s (v n + (M + 0.5) / 16) -
+# 0.5) / 255) with n = 2^bits - 1 (31, 63 for the green of 565, 15) and
+# s = 2^(8 - bits) (8, 4, 16): the value the G92's ROP (round to 8 bits,
+# keep the top bits; docs/hw/STATUS.md 2026-11-10) turns into the ideal
+# ordered dither floor(v n + (M + 0.5) / 16). M is the 4x4 Bayer matrix by
+# the window pixel (x mod 4, y mod 4), rows y = 0..3:  0 8 2 10 | 12 4 14 6
+# | 3 11 1 9 | 15 7 13 5 (the standard recursive Bayer matrix). Alpha is
+# untouched. Pixel centres at x + 0.5 (NV50) and at x give the same pixel.
 #
 # The point size clamp behind a vs 1.x shader (opt psize): oPts = min(max(
 # oPts, aux 8.x), aux 8.y), aux 8 = (POINTSIZE_MIN, the smaller of
@@ -348,7 +351,7 @@ asm:
 opt dither 565
 v0 = 0.5 0.5 0.5 0.3
 pos = 0.5 0.5 0.5 1
-expect oC0 = 481/992 993/2016 481/992 0.3   ; offset 0.5/16 - 0.5 = -15/32: 0.5 - 15/32/31, 0.5 - 15/32/63; alpha stays
+expect oC0 = 33/68 67/136 33/68 0.3      ; M = 0: (8 (15.5 + 1/32) - 0.5) / 255 = 123.75/255, (4 (31.5 + 1/32) - 0.5) / 255 = 125.625/255; alpha stays
 
 === dither epilogue: R5G6B5, pixel (1, 0), M = 8
 asm:
@@ -358,7 +361,7 @@ asm:
 opt dither 565
 v0 = 0.5 0.5 0.5 1
 pos = 1.5 0.5 0.5 1
-expect oC0 = 497/992 1009/2016 497/992 1   ; 8.5/16 - 0.5 = 1/32: 0.5 + 1/32/31, 0.5 + 1/32/63
+expect oC0 = 511/1020 1021/2040 511/1020 1 ; M = 8, 8.5/16: (8 (15.5 + 0.53125) - 0.5) / 255 = 127.75/255, (4 (31.5 + 0.53125) - 0.5) / 255 = 127.625/255
 
 === dither epilogue: R5G6B5, pixel (1, 0) with the centre at the integer
 asm:
@@ -368,7 +371,7 @@ asm:
 opt dither 565
 v0 = 0.5 0.5 0.5 1
 pos = 1 0 0.5 1
-expect oC0 = 497/992 1009/2016 497/992 1   ; the same pixel as (1.5, 0.5): M = 8
+expect oC0 = 511/1020 1021/2040 511/1020 1 ; the same pixel as (1.5, 0.5): M = 8
 
 === dither epilogue: R5G6B5, pixel (7, 7), M = 5
 asm:
@@ -378,7 +381,7 @@ asm:
 opt dither 565
 v0 = 0.5 0.5 0.5 1
 pos = 7.5 7.5 0.5 1
-expect oC0 = 491/992 1003/2016 491/992 1   ; (7, 7) mod 4 = (3, 3): M = 5, 5.5/16 - 0.5 = -5/32
+expect oC0 = 101/204 203/408 101/204 1   ; (7, 7) mod 4 = (3, 3): M = 5, 5.5/16: (8 15.84375 - 0.5) / 255 = 126.25/255, (4 31.84375 - 0.5) / 255 = 126.875/255
 
 === dither epilogue: A4R4G4B4, pixel (0, 2), M = 3
 asm:
@@ -388,7 +391,7 @@ asm:
 opt dither 444
 v0 = 0.5 0.25 0.75 0.6
 pos = 0.5 2.5 0.5 1
-expect oC0 = 231/480 111/480 351/480 0.6   ; 3.5/16 - 0.5 = -9/32, /15 = -9/480: 0.5, 0.25, 0.75 each minus 9/480
+expect oC0 = 41/85 21/85 61/85 0.6       ; M = 3, 3.5/16, s = 16, n = 15: (16 (7.5 + 0.21875) - 0.5) / 255 = 123/255, (16 (3.75 + 0.21875) - 0.5) / 255 = 63/255, (16 (11.25 + 0.21875) - 0.5) / 255 = 183/255
 
 === dither epilogue: X1R5G5B5, pixel (6, 5), M = 14
 asm:
@@ -398,7 +401,7 @@ asm:
 opt dither 555
 v0 = 0.5 0.5 0.5 1
 pos = 6.5 5.5 0.5 1
-expect oC0 = 509/992 509/992 509/992 1   ; (6, 5) mod 4 = (2, 1): M = 14, 14.5/16 - 0.5 = 13/32, /31 on every channel
+expect oC0 = 523/1020 523/1020 523/1020 1 ; (6, 5) mod 4 = (2, 1): M = 14, 14.5/16: (8 (15.5 + 0.90625) - 0.5) / 255 = 130.75/255 on every channel
 
 === dither epilogue: saturated at white, pixel (0, 3), M = 15
 asm:
@@ -408,7 +411,7 @@ asm:
 opt dither 565
 v0 = 1 1 1 1
 pos = 0.5 3.5 0.5 1
-expect oC0 = 1 1 1 1                    ; 15.5/16 - 0.5 = 15/32 > 0: 1 + 15/32/31 saturates to 1
+expect oC0 = 1 1 1 1                    ; M = 15: (8 (31 + 15.5/16) - 0.5) / 255 > 1 saturates to 1
 
 === dither epilogue: after the fog stage
 asm:
@@ -421,4 +424,4 @@ v0 = 0.8 0.4 0.2 0.6
 fog = 0.25
 aux 16 = 0 1 0 1
 pos = 2.5 0.5 0.5 1
-expect oC0 = 0.1889113 0.8445437 0.0389113 0.6 ; fog first (0.2 0.85 0.05, see the first fog case), then (2, 0): M = 2, 2.5/16 - 0.5 = -11/32: minus 11/992, 11/2016, 11/992
+expect oC0 = 0.1974510 0.8404902 0.0515686 0.6 ; fog first (0.2 0.85 0.05, see the first fog case), then (2, 0): M = 2, 2.5/16: (8 (6.2 + 0.15625) - 0.5) / 255, (4 (53.55 + 0.15625) - 0.5) / 255, (8 (1.55 + 0.15625) - 0.5) / 255

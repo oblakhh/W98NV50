@@ -245,15 +245,18 @@ projected), luminance multiplies that sample by
 including the clamp). Projected 2D/volume lookups divide by w; cube
 lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
 
-**Dither** (`dither`, last, after fog; `dither.c`): `rgb = sat(rgb +
-((M + 0.5)/16 - 0.5) / n)`, n = 31 / 63 (green of 565) / 15 per
-channel, M the 4x4 Bayer matrix at (x mod 4, y mod 4) of the window
-pixel (rows 0 8 2 10 | 12 4 14 6 | 3 11 1 9 | 15 7 13 5); alpha
-untouched. With the ROP's round-to-nearest conversion a value the target
-holds is unchanged and any other one averages to itself within 1/32 step
-over 4x4 pixels. The NV50 has no dither switch (rnndb, Mesa), so this is
-the pixel program's job; it runs before blending, not after it as a
-hardware dither would (a blended draw dithers its source colour).
+**Dither** (`dither`, last, after fog; `dither.c`): the ideal ordered
+dither writes q = floor(v n + (M + 0.5)/16), n = 2^bits - 1 (31 / 63 for
+the green of 565 / 15), M the 4x4 Bayer matrix at (x mod 4, y mod 4) of
+the window pixel (rows 0 8 2 10 | 12 4 14 6 | 3 11 1 9 | 15 7 13 5): a
+value the target holds is unchanged and any other one averages to itself
+within 1/32 step over 4x4 pixels. The G92's ROP rounds a float to 8 bits
+and keeps the top bits (docs/hw/STATUS.md 2026-11-10), so the program
+writes `c = sat((s (v n + (M + 0.5)/16) - 0.5) / 255)`, s = 2^(8 - bits),
+which that rule maps to q; alpha untouched. The NV50 has no dither switch
+(rnndb, Mesa), so this is the pixel program's job; it runs before
+blending, not after it as a hardware dither would (a blended draw
+dithers its source colour).
 
 ## 6. Decisions where the references disagree
 

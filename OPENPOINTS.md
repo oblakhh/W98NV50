@@ -509,9 +509,15 @@ stabilisation and compatibility, then OpenGL (section 6).
   - whether the runtime translates every TEXTUREMAPBLEND value and the
     filter and address states itself (both paths work; the HAL logs
     `legacy:` lines that tell);
-  - d3dtest's legacy and dither scenes in the VM (**to run**), then
-    dwTextureBlendCaps and D3DPRASTERCAPS_DITHER again (dropped
-    2026-11-10, rule 1);
+  - d3dtest's legacy and dither scenes, first VM run 2026-11-10 (merge
+    eb717b1): every TEXTUREMAPBLEND value, the filter, mip, LOD-bias and
+    address scenes passed through IDirect3DDevice3 and IDirect3DDevice2;
+    "MODULATE across textures" failed on a texel edge of the test's own
+    geometry (fixed in the test), the dither on the ROP's rounding, which
+    is round to 8 bits then the top bits, not round(c n) (STATUS.md
+    2026-11-10; the dither now writes for that rule). **To run again**
+    (branch `legacy2`), then dwTextureBlendCaps and
+    D3DPRASTERCAPS_DITHER again (the caps commit was reverted, rule 1);
   - DX6-and-older lighting (attenuation) for these interfaces: the
     runtime does their T&L today (FF.md section 8);
   - WRAPU/V are WRAP0's DX5 form, not emulated either (above);

@@ -1332,6 +1332,31 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **the G92's ROP writes a float into a 16-bpp (B5G6R5)
+  target as round-to-8-bits, then the top bits: q = round(255 c) >> (8 -
+  bits)**, not round(c n) (VM, branch `legacy` merged as eb717b1,
+  `d3dtest legacy`, the coordinator's run). The dither scene's undithered
+  image (16 flat bands, colours 0x20 + 9k / 0x30 + 5k / 0xC0 - 7k, DX7 HAL
+  device, R5G6B5 target) had 960 of 7680 channel values off round(c n /
+  255): 6 band-channels of 48 (bands 0, 1, 15 blue, 3 green, 7 red and
+  green), exactly the six where c >> 3 (c >> 2 for green) differs from
+  round(c n / 255). The first dither, which assumed round(c n), measured
+  1710 of 2560 pixels on the ideal pattern and a worst 4x4 average 0.328
+  step off; simulating the rule above on that program gives 960, 1710 and
+  0.328 as well, while plain truncation of c n gives 23 band-channels
+  off, floor(c (n + 1)) 1640 pixels / 0.390, truncation to 8 bits first
+  1430 / 0.390 (scratchpad rop.py of that session). So the undithered
+  16-bpp output of every program is the 8-bit value's top bits, which is
+  up to one step above c n (0x20 -> 4, where 32 * 31 / 255 = 3.89); the
+  dither now writes 255 c' = s (v n + (M + 0.5) / 16) - 0.5 (s = 2^(8 -
+  bits)), which this rule turns into the ideal ordered dither
+  (shader/frontend/dither.c). Verified on B5G6R5 only; BGR5 and BGRA4
+  targets are assumed to behave alike (the HAL renders 16-bpp targets as
+  B5G6R5). In the same run the legacy scene "MODULATE across textures"
+  differed from the RGB device on rows where point sampling hit a texel
+  edge exactly (20 rows over 8 texels): the HAL took the next texel row, the
+  RGB device the previous one; a test geometry fault, red and blue showed
+  MODULATE's alpha right.
 - 2026-11-10, **gamma ramps through the head's LUT: GDI, DirectDraw and
   Direct3D 8** (VM, merge of `gamma` bdc87e1 incl. the caps commit;
   `gammatest`: 0 failures, 0 skips).

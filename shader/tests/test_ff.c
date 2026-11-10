@@ -660,15 +660,19 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
         for (k = 0; k < 3; k++) out[k] = f * out[k] + (1 - f) * sc->fog_color[k];
     }
     if (s->dither_enable && s->rt_dither >= FFPS_DITHER_565 && s->rt_dither <= FFPS_DITHER_444) {
-        /* DITHERENABLE into a 16-bpp target: the 4x4 Bayer matrix by
-         * window pixel, (M + 0.5) / 16 - 0.5 of a UNORM step per channel */
+        /* DITHERENABLE into a 16-bpp target: the ideal ordered dither
+         * t = v n + (M + 0.5) / 16 (M: the 4x4 Bayer matrix by window
+         * pixel, n = 2^bits - 1), written as the value the G92's ROP
+         * (round to 8 bits, keep the top bits; STATUS.md 2026-11-10) turns
+         * into floor(t): 255 c = s t - 0.5, s = 2^(8 - bits) */
         static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
         int x = (int)floorf(in->pos[0]) & 3, y = (int)floorf(in->pos[1]) & 3;
-        float d = ((float)bayer[y][x] + 0.5f) / 16.0f - 0.5f;
-        float n[3];
+        float m = ((float)bayer[y][x] + 0.5f) / 16.0f;
+        float n[3], sh[3];
         n[0] = n[2] = s->rt_dither == FFPS_DITHER_444 ? 15.0f : 31.0f;
         n[1] = s->rt_dither == FFPS_DITHER_565 ? 63.0f : n[0];
-        for (k = 0; k < 3; k++) out[k] = sat(out[k] + d / n[k]);
+        for (k = 0; k < 3; k++) sh[k] = 256.0f / (n[k] + 1.0f);
+        for (k = 0; k < 3; k++) out[k] = sat((sh[k] * (out[k] * n[k] + m) - 0.5f) / 255.0f);
     }
 }
 
@@ -1527,10 +1531,12 @@ static void test_fog_modes(void)
  * No FF vertex program: the pixel inputs are given directly. */
 /* D3DRS_DITHERENABLE into a 16-bpp target (frontend/dither.c): every
  * pixel of an 8x8 block against ref_ps's table, with and without fog,
- * pixel centres at x + 0.5 and at x; then what the ROP makes of it
- * (round to nearest into the target's steps): a value the target holds
- * exactly stays, any other one averages to itself within 1/32 step over
- * each 4x4 block, and only the two nearest steps appear. */
+ * pixel centres at x + 0.5 and at x; then what the G92's ROP makes of it
+ * (round to 8 bits, keep the top bits; STATUS.md 2026-11-10): every
+ * 8-bit value of every channel at every 4x4 position is the ideal
+ * floor(v n + (M + 0.5) / 16), so a value the target holds exactly
+ * stays, any other one averages to itself within 1/32 step over each
+ * 4x4 block, and only the two nearest steps appear. */
 static void test_dither(void)
 {
     static const float cols[][4] = {
@@ -1595,7 +1601,17 @@ static void test_dither(void)
                             set4(in.pos, (float)x + 0.5f, (float)y + 0.5f, 0.5f, 1.0f);
                             if (run_ps(&sc, &p, &in, c)) { CHECK(0, "%s: ps run", what); continue; }
                             for (k = 0; k < 3; k++) {
-                                u32 q = (u32)floorf(c[k] * n[k] + 0.5f);
+                                static const int bm[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+                                float r8 = floorf(sat(c[k]) * 255.0f + 0.5f);
+                                u32 q = (u32)r8 >> (n[k] == 15.0f ? 4 : n[k] == 31.0f ? 3 : 2);
+                                u32 ideal = (u32)floorf(v * n[k] + ((float)bm[y][x] + 0.5f) / 16.0f);
+                                checks++;
+                                if (q != ideal) {
+                                    fails++;
+                                    printf("FAIL %s: value %u/255 channel %u at (%u, %u): the ROP writes %u (255 c = %.4f), "
+                                           "ideal %u\n", what, (unsigned)g, (unsigned)k, (unsigned)x, (unsigned)y,
+                                           (unsigned)q, (double)(c[k] * 255.0f), (unsigned)ideal);
+                                }
                                 sum[k] += (float)q;
                                 if (q < lo[k]) lo[k] = q;
                                 if (q > hi[k]) hi[k] = q;
