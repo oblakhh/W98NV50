@@ -281,6 +281,30 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return win32_error(nv50_palette_set(c, in.first, in.count, in.rgb));
     }
 
+    /* the gamma ramp (api.h GAMMA_*): from nv50.drv's DDIGammaRamp (GDI's
+     * SetDeviceGammaRamp, where DirectDraw's and Direct3D's gamma controls
+     * end) and from tests; 1.5-2 KB structs, not on the VxD stack */
+    case NV50_IOCTL_GAMMA_SET: {
+        static struct nv50_gamma in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        return win32_error(nv50_gamma_set(c, &in));
+    }
+
+    case NV50_IOCTL_GAMMA_GET: {
+        static struct nv50_gamma out;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        nv50_gamma_get(c, &out);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_GAMMA_LUT: {
+        static struct nv50_gamma_lut_out out;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        nv50_gamma_lut(c, &out);
+        return reply(p, &out, sizeof out);
+    }
+
     case NV50_IOCTL_SUBMIT: {
         struct nv50_submit_in in;
         struct nv50_submit_out out;
@@ -399,6 +423,9 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_SCANOUT_BASE: i = sizeof(struct nv50_scanout_base_in); break;
     case NV50_IOCTL_SCANOUT_STATUS: o = sizeof(struct nv50_scanout_status_out); break;
     case NV50_IOCTL_PALETTE_SET:  i = sizeof(struct nv50_palette_set_in); break;
+    case NV50_IOCTL_GAMMA_SET:    i = sizeof(struct nv50_gamma); break;
+    case NV50_IOCTL_GAMMA_GET:    o = sizeof(struct nv50_gamma); break;
+    case NV50_IOCTL_GAMMA_LUT:    o = sizeof(struct nv50_gamma_lut_out); break;
     case NV50_IOCTL_CURSOR_SET:   i = sizeof(struct nv50_cursor_set_in); o = sizeof(struct nv50_cursor_set_out); break;
     case NV50_IOCTL_CURSOR_MOVE:  i = sizeof(struct nv50_cursor_move_in); break;
     case NV50_IOCTL_SETTINGS_GET: o = sizeof(struct nv50_settings); break;

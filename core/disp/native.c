@@ -119,6 +119,7 @@ static struct nv50_native *native_get(struct nv50_core *c)
         nv50_edid_caps_none(&n->port[i].caps);
         os_memcpy(n->port[i].name, "nothing", 8);
     }
+    for (i = 0; i < 768; i++) n->gamma[i] = (u16)((i & 255u) * 257u);
     n->cur.id = ~0u;
     n->state = NV50_DISPS_OFF;
     n->sec_why = NV50_SEC_NOTSET;
@@ -552,6 +553,85 @@ static void lut_free(struct nv50_core *c, struct nv50_native *n)
     n->lut = NULL;
 }
 
+/* ---------------------------------------------------------------- the gamma ramp (api.h GAMMA_*) */
+
+static u32 heads_up(const struct nv50_native *n);
+
+nv_bool nv50_gamma_is_identity(const u16 *ramp)
+{
+    u32 i;
+    for (i = 0; i < 768; i++) if ((u32)(ramp[i] >> 8) != (i & 255u)) return NV_FALSE;
+    return NV_TRUE;
+}
+
+/* what the heads' LUT does in the mode up: the palette (8 bpp), the gamma
+ * ramp (16/32 bpp, not the identity) or nothing */
+static u32 lut_mode_now(const struct nv50_native *n)
+{
+    if (n->cur.bpp == 8) return NV50_DISP_LUT_LORES;
+    return n->gamma_on ? NV50_DISP_LUT_HIRES : NV50_DISP_LUT_OFF;
+}
+
+/* table `half` for the mode up: 8 bpp the palette (through the ramp when
+ * one is set: entry p = ramp[palette[p]], per colour), 16/32 the ramp */
+static void lut_fill(struct nv50_native *n, u32 half)
+{
+    volatile u16 *t = lut_table(n, half);
+    const u16 *g = n->gamma;
+    u32 i;
+    if (n->cur.bpp == 8 && !n->gamma_on) {
+        nv50_disp_lut_write(t, 0, 256, n->palette);    /* the M7 format, bit for bit */
+        return;
+    }
+    for (i = 0; i < 256; i++) {
+        u32 v = n->palette[i];
+        if (n->cur.bpp == 8) nv50_disp_lut_entry16(t, i, g[(v >> 16) & 255u], g[256 + ((v >> 8) & 255u)], g[512 + (v & 255u)]);
+        else                 nv50_disp_lut_entry16(t, i, g[i], g[256 + i], g[512 + i]);
+    }
+    nv50_disp_lut_repeat_last(t);
+}
+
+/* the ramp back to the identity in the state only (a mode set's own
+ * methods, or a release, follow) */
+static void gamma_forget(struct nv50_native *n, const char *why)
+{
+    u32 i;
+    if (n->gamma_on) {
+        n->gamma_resets++;
+        os_info("native: gamma: the ramp goes back to the identity (%s; %u reset(s))", why, n->gamma_resets);
+    }
+    for (i = 0; i < 768; i++) n->gamma[i] = (u16)((i & 255u) * 257u);
+    n->gamma_on = NV_FALSE;
+}
+
+/* the table for the mode up into the half not on show, the heads pointed
+ * at it with one UPDATE (taken at the next vertical blank) */
+static int lut_show(struct nv50_core *c, struct nv50_native *n, const char *what)
+{
+    u32 half, mode = lut_mode_now(n), heads = heads_up(n);
+    int r;
+    if (mode == NV50_DISP_LUT_OFF) {
+        if (n->fb.lut_mode == NV50_DISP_LUT_OFF) return NV50_OK;    /* off already */
+        r = nv50_disp_set_lut(c, heads, 0, NV50_DISP_LUT_OFF);
+        if (r == NV50_OK) n->fb.lut_mode = NV50_DISP_LUT_OFF;
+        else os_err("native: %s: LUT-off push failed (%d)", what, r);
+        return r;
+    }
+    if ((r = lut_ensure(c, n)) != NV50_OK) return r;
+    half = n->lut_half ^ 1u;
+    lut_fill(n, half);
+    os_wmb();
+    r = nv50_disp_set_lut(c, heads, n->lut->vram_offset + half * NATIVE_LUT_HALF, mode);
+    if (r != NV50_OK) {
+        os_err("native: %s: LUT switch push failed (%d)", what, r);
+        return r;
+    }
+    n->lut_half = half;
+    n->fb.lut_offset = n->lut->vram_offset + half * NATIVE_LUT_HALF;
+    n->fb.lut_mode = mode == NV50_DISP_LUT_HIRES ? NV50_DISP_LUT_HIRES : NV50_DISP_LUT_OFF;
+    return NV50_OK;
+}
+
 /* ---------------------------------------------------------------- the cursor (M8) */
 
 static int curs_ensure(struct nv50_core *c, struct nv50_native *n)
@@ -905,8 +985,15 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
                 c->disp->vbios_handover ? "done" : "not needed", c->disp->vbios_610010, c->disp->caps[0], c->disp->caps[1]);
     }
     n->ident_on = NV_FALSE;             /* the mode set shows the desktop again (its pictures are freed after it) */
+    /* the identity: its methods (the LUT off at 16/32 bpp, the palette
+     * alone at 8) go with the mode */
+    gamma_forget(n, "mode set");
     if (m.bpp == 8) {
+        nv_bool had = n->lut != NULL;
         if ((r = lut_ensure(c, n)) != NV50_OK) return r;
+        /* a table from before may hold a ramp (a 16/32 bpp mode's, or the
+         * palette through one): the palette alone, in the M7 format */
+        if (had) nv50_disp_lut_write(lut_table(n, n->lut_half), 0, 256, n->palette);
         fb.lut_offset = n->lut->vram_offset + n->lut_half * NATIVE_LUT_HALF;
     }
 
@@ -1063,6 +1150,8 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     }
     log_release_state(c, "after the release");
     if (n) {
+        gamma_forget(n, "release");     /* the VBIOS's modes know no LUT; the next mode set starts from the identity */
+        n->fb.lut_mode = NV50_DISP_LUT_OFF;
         n->state = NV50_DISPS_RELEASED;
         n->cur.id = ~0u;
         os_memset(n->head, 0, sizeof n->head);
@@ -1126,23 +1215,90 @@ int nv50_native_scanout_status(struct nv50_core *c, struct nv50_scanout_status_o
 int nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb)
 {
     struct nv50_native *n = c->native;
-    u32 i, half;
-    int r;
+    u32 i;
     if (!nv50_native_up(c)) return NV50_ERR_HW;
     if (first > 256 || count > 256 - first) return NV50_ERR_INVAL;
     for (i = 0; i < count; i++) n->palette[first + i] = rgb[i] & 0xffffff;
     if (n->cur.bpp != 8 || !n->lut) return NV50_OK;        /* kept for the next 8 bpp mode */
-    half = n->lut_half ^ 1u;
-    nv50_disp_lut_write(lut_table(n, half), 0, 256, n->palette);
-    os_wmb();
-    r = nv50_disp_set_lut(c, heads_up(n), n->lut->vram_offset + half * NATIVE_LUT_HALF);
-    if (r != NV50_OK) {
-        os_err("native: palette: LUT switch push failed (%d)", r);
-        return r;
+    return lut_show(c, n, "palette");
+}
+
+/* GAMMA_SET (api.h): the ramp kept; shown when it changes what the heads
+ * show (any ramp at 8 bpp: the palette goes through it; at 16/32 bpp a
+ * ramp other than the identity, or the identity after one) */
+int nv50_native_gamma_set(struct nv50_core *c, const u16 *ramp)
+{
+    struct nv50_native *n = c->native;
+    nv_bool on, was;
+    u32 i;
+    int r;
+    if (!nv50_native_up(c)) return NV50_ERR_HW;
+    on = !nv50_gamma_is_identity(ramp);
+    was = n->gamma_on;
+    for (i = 0; i < 768; i++) n->gamma[i] = ramp[i];
+    n->gamma_on = on;
+    n->gamma_sets++;
+    if (n->gamma_sets <= 8 || on != was)
+        os_info("native: gamma set %u: %s (R %04x %04x %04x, G %04x %04x %04x, B %04x %04x %04x at 0/128/255), %u bpp, heads %x",
+                n->gamma_sets, on ? "a ramp" : "the identity", ramp[0], ramp[128], ramp[255], ramp[256], ramp[384], ramp[511],
+                ramp[512], ramp[640], ramp[767], n->cur.bpp, heads_up(n));
+    if (n->cur.bpp != 8 && !on && !was) return NV50_OK;   /* the identity again: the LUT stays off */
+    if (n->cur.bpp == 8 && !n->lut) return NV50_OK;      /* no palette table yet (the mode set makes one) */
+    r = lut_show(c, n, "gamma");
+    if (r != NV50_OK) gamma_forget(n, "its LUT push failed");   /* GET says what the heads can show */
+    return r;
+}
+
+void nv50_native_gamma_get(struct nv50_core *c, struct nv50_gamma *out)
+{
+    struct nv50_native *n = c->native;
+    u32 i;
+    os_memset(out, 0, sizeof *out);
+    for (i = 0; i < 384; i++)
+        out->ramp[i] = n ? (u32)n->gamma[2 * i] | (u32)n->gamma[2 * i + 1] << 16
+                         : ((2 * i) & 255u) * 257u | (((2 * i + 1) & 255u) * 257u) << 16;
+    if (!n || !nv50_native_up(c)) return;
+    out->flags = NV50_GAMMAF_NATIVE | (n->gamma_on ? NV50_GAMMAF_ON : 0u);
+    out->heads = n->gamma_on ? heads_up(n) : 0u;
+}
+
+/* GAMMA_LUT (api.h): the core channel's armed copy of each head's LUT
+ * methods (evo.c's method mirror: g84_disp_core_mthd_head, 0x0840 at
+ * 0x610a24, 0x0844 at 0x610a2c, 0x085c at 0x610c5c, head stride 0x540,
+ * the armed copy at +4), and the table head 0 reads when it is ours */
+void nv50_native_gamma_lut(struct nv50_core *c, struct nv50_gamma_lut_out *out)
+{
+    struct nv50_native *n = c->native;
+    u32 h, i;
+    u64 off;
+    os_memset(out, 0, sizeof *out);
+    if (!c->disp || c->disp->released) return;
+    for (h = 0; h < NV50_DISP_HEADS; h++) {
+        out->lut_lo[h] = nv_rd32(c, 0x610a24 + h * 0x540 + 4);
+        out->lut_hi[h] = nv_rd32(c, 0x610a2c + h * 0x540 + 4);
+        out->lut_ctxdma[h] = nv_rd32(c, 0x610c5c + h * 0x540 + 4);
     }
-    n->lut_half = half;
-    n->fb.lut_offset = n->lut->vram_offset + half * NATIVE_LUT_HALF;
-    return NV50_OK;
+    if (!n) return;
+    out->heads = heads_up(n);
+    out->bpp = n->cur.id != ~0u ? n->cur.bpp : 0u;
+    off = (u64)out->lut_hi[0] << 8;
+    out->table_offset = (u32)off;
+    if (!(out->lut_lo[0] & 0x80000000u) || !n->lut || !n->lut->cpu) return;
+    for (h = 0; h < 2; h++) {
+        u64 t = n->lut->vram_offset + h * NATIVE_LUT_HALF;
+        if (off != t) continue;
+        for (i = 0; i < 514; i++) out->table[i] = (u32)lut_table(n, h)[2 * i] | (u32)lut_table(n, h)[2 * i + 1] << 16;
+        out->table_ok = 1;
+    }
+}
+
+void nv50_native_gamma_reset(struct nv50_core *c, const char *why)
+{
+    struct nv50_native *n = c->native;
+    if (!n || !n->gamma_on) return;
+    gamma_forget(n, why);
+    if (!nv50_native_up(c) || (n->cur.bpp == 8 && !n->lut)) return;
+    lut_show(c, n, "gamma reset");          /* 16/32 bpp: the LUT off; 8 bpp: the palette alone */
 }
 
 /* ---------------------------------------------------------------- identify (API 9) */

@@ -224,3 +224,41 @@ int nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb)
     os_unlock();
     return NV50_OK;
 }
+
+/* api.h GAMMA_SET/GET/LUT: the native path's (disp/native.c); the VBE
+ * path takes the identity and nothing else (its DAC is bypassed at 16/32
+ * bpp, and the VBIOS's display state is not ours to change) */
+static void gamma_unpack(const struct nv50_gamma *in, u16 *ramp)
+{
+    u32 i;
+    for (i = 0; i < 384; i++) {
+        ramp[2 * i] = (u16)(in->ramp[i] & 0xffffu);
+        ramp[2 * i + 1] = (u16)(in->ramp[i] >> 16);
+    }
+}
+
+int nv50_gamma_set(struct nv50_core *c, const struct nv50_gamma *in)
+{
+    static u16 ramp[768];               /* 1.5 KiB: not on the VxD stack (one caller at a time: task time) */
+    if (in->flags || in->heads) return NV50_ERR_INVAL;
+    gamma_unpack(in, ramp);
+    if (nv50_native_up(c)) return nv50_native_gamma_set(c, ramp);
+    return nv50_gamma_is_identity(ramp) ? NV50_OK : NV50_ERR_UNSUPP;
+}
+
+int nv50_gamma_get(struct nv50_core *c, struct nv50_gamma *out)
+{
+    nv50_native_gamma_get(c, out);
+    return NV50_OK;
+}
+
+int nv50_gamma_lut(struct nv50_core *c, struct nv50_gamma_lut_out *out)
+{
+    nv50_native_gamma_lut(c, out);
+    return NV50_OK;
+}
+
+void nv50_gamma_reset(struct nv50_core *c, const char *why)
+{
+    nv50_native_gamma_reset(c, why);
+}

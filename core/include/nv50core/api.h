@@ -89,7 +89,11 @@
  *    BO_STATS, the buffers of a process that dies without its cleanup
  *    (OPENPOINTS.md section 2). A VxD from before answers
  *    ERROR_NOT_SUPPORTED; nv50hal.dll then leaves its BOs unowned, as
- *    before. */
+ *    before.
+ *    Later in 9, no bump (new calls, nothing changes layout): GAMMA_SET,
+ *    GAMMA_GET and GAMMA_LUT, the display's gamma ramp through the head's
+ *    LUT (below). A VxD from before answers ERROR_NOT_SUPPORTED;
+ *    nv50.drv then reports no gamma ramp support (no C1_GAMMA_RAMP). */
 #define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
@@ -126,6 +130,9 @@ enum nv50_ioctl {
     NV50_IOCTL_CURSOR_MOVE   = 0x0047,   /* API 6: its position, for clients without the user page */
     NV50_IOCTL_DISP_PORTS    = 0x0048,   /* API 9: the screens on the ports, what each head drives */
     NV50_IOCTL_DISP_IDENTIFY = 0x0049,   /* API 9: a large port number on each screen, or the desktop again */
+    NV50_IOCTL_GAMMA_SET     = 0x004A,   /* API 9 (no bump): the gamma ramp (struct nv50_gamma) */
+    NV50_IOCTL_GAMMA_GET     = 0x004B,   /* API 9 (no bump): the ramp as set, and where it applies */
+    NV50_IOCTL_GAMMA_LUT     = 0x004C,   /* API 9 (no bump): the heads' armed LUT methods and the table they read */
     NV50_IOCTL_SETTINGS_GET  = 0x0050,   /* API 8: the driver's settings (struct nv50_settings) */
     NV50_IOCTL_SETTINGS_SET  = 0x0051,   /* API 8: replace them (clamped) */
     NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8 (served since T4): the fan's state */
@@ -641,6 +648,56 @@ struct nv50_cursor_move_in {
 #define NV50_CURS_FREE      0x08u   /* r: bits 5:0 = free slots */
 #define NV50_CURS_UPDATE    0x80u   /* w: 0 (bit 0 = interlock with the core channel, unused) */
 #define NV50_CURS_POINT     0x84u   /* w: x 15:0, y 31:16, signed */
+
+/* ---------------------------------------------------------------- gamma (API 9, no bump)
+ * The display's gamma ramp: GDI's SetDeviceGammaRamp (nv50.drv's
+ * DDIGammaRamp, which DirectDraw's IDirectDrawGammaControl and Direct3D
+ * 8's SetGammaRamp end in on Win9x). `ramp` holds the 768 16-bit words of
+ * the ramp, red[256] then green[256] then blue[256], two per dword with
+ * the lower-numbered word in the low half: on a little-endian CPU exactly
+ * the bytes of GDI's WORD[3][256], DDGAMMARAMP and D3DGAMMARAMP, so a
+ * client copies the 1536 bytes as they are. Entry i maps colour level i
+ * (the 8-bit component, or a 5/6-bit one widened) to the output level
+ * ramp[i] / 65535.
+ *
+ * Native modes: a ramp is the identity when every entry's high byte is its
+ * index (i * 257, i << 8, ...); then the heads show 16/32 bpp without the
+ * LUT, as before. Any other ramp goes into the head's LUT (HIRES at 16/32
+ * bpp, each entry rounded to 11 bits as nouveau loads its gamma_lut; at 8
+ * bpp composed with the palette, entry p = ramp[palette[p]]), on every
+ * head up, taken at the next vertical blank (a double-buffered table, as
+ * PALETTE_SET). Every MODE_SET and MODE_RELEASE puts the identity back, so
+ * does the VxD when a process that owned buffers dies without its cleanup
+ * (a crashed game; DirectDraw restores its own ramp when an application
+ * releases its primary surface). The VBE path takes only the identity
+ * (anything else: NV50_ERR_UNSUPP).
+ *
+ * GAMMA_SET: in, flags and heads 0. GAMMA_GET: out, the ramp as set (the
+ * identity, i * 257, after a reset), flags and the heads it is shown on.
+ * GAMMA_LUT: out, read back from the hardware for tests: each head's
+ * armed (active) BASE_LUT_LO/HI and CONTEXT_DMA_LUT (the core channel's
+ * method mirror, nvkm nv50_disp_chan_mthd's "prev" copy), and when head 0
+ * reads the driver's own LUT memory, that table's 257 entries of
+ * (R, G, B, pad) 16-bit words (11 bits << 3; the palette's 8-bit values
+ * << 6), two words per dword like `ramp`. */
+struct nv50_gamma {
+    u32 flags;              /* GET: NV50_GAMMAF_*; SET: 0 */
+    u32 heads;              /* GET: bit h while head h shows the ramp; SET: 0 */
+    u32 ramp[384];          /* 768 u16: red[256], green[256], blue[256] */
+};
+#define NV50_GAMMAF_ON      (1u << 0)   /* not the identity: the heads' LUT carries it */
+#define NV50_GAMMAF_NATIVE  (1u << 1)   /* a native mode is up (the VBE path takes the identity only) */
+
+struct nv50_gamma_lut_out {
+    u32 lut_lo[2];          /* per head: armed HEAD_SET_BASE_LUT_LO (bit 31 ENABLE, bit 30 HIRES) */
+    u32 lut_hi[2];          /* armed HEAD_SET_BASE_LUT_HI (the table's VRAM offset >> 8) */
+    u32 lut_ctxdma[2];      /* armed HEAD_SET_CONTEXT_DMA_LUT */
+    u32 heads;              /* heads up (bit h) */
+    u32 bpp;                /* the mode up (0 none) */
+    u32 table_ok;           /* 1: `table` is what head 0's armed LUT_HI points at */
+    u32 table_offset;       /* its VRAM offset */
+    u32 table[514];         /* 257 x (R, G, B, pad) u16 */
+};
 
 /* ---------------------------------------------------------------- settings (API 8)
  * The driver's user settings (docs/drivertab-plan.md): what the tab in

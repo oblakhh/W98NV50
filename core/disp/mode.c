@@ -308,31 +308,68 @@ static void head_core(struct nv50_core *c, u32 h, const struct nv50_disp_fb *fb)
 }
 
 /* head827d_olut_set / head827d_olut_clr (the G84 class, this card's):
- * BASE_LUT_LO ENABLE (31), MODE LORES (30 = 0: 256 entries), ORIGIN 0;
- * BASE_LUT_HI = offset >> 8; and, unlike 507d, HEAD_SET_CONTEXT_DMA_LUT
- * (0x85c) with the ctxdma the table is read through (nouveau: the core's
- * VRAM handle), 0 when off. Without it the first 8 bpp mode set's UPDATE
- * failed with ERROR 5 INVALID_STATE (VM, 2026-11-08). 5 dwords. */
-static void head_lut(struct nv50_core *c, u32 h, u64 lut_offset, nv_bool on)
+ * BASE_LUT_LO ENABLE (31), MODE (30: 0 LORES, 1 HIRES; head507d_olut picks
+ * LORES for cpp 1, HIRES otherwise), ORIGIN 0; BASE_LUT_HI = offset >> 8;
+ * and, unlike 507d, HEAD_SET_CONTEXT_DMA_LUT (0x85c) with the ctxdma the
+ * table is read through (nouveau: the core's VRAM handle), 0 when off.
+ * Without it the first 8 bpp mode set's UPDATE failed with ERROR 5
+ * INVALID_STATE (VM, 2026-11-08). nouveau's olut_clr leaves BASE_LUT_HI as
+ * it was; 0 here (no table). 5 dwords. */
+static void head_lut(struct nv50_core *c, u32 h, u64 lut_offset, u32 mode)
 {
     u32 v[2];
-    v[0] = on ? 0x80000000u : 0u;
-    v[1] = (u32)(lut_offset >> 8);
+    v[0] = mode == NV50_DISP_LUT_OFF ? 0u : 0x80000000u | (mode == NV50_DISP_LUT_HIRES ? 0x40000000u : 0u);
+    v[1] = mode == NV50_DISP_LUT_OFF ? 0u : (u32)(lut_offset >> 8);
     nv50_evo_mthd(c, HEAD(0x0840, h), 2, v);
-    nv50_evo_mthd1(c, HEAD(0x085c, h), on ? NV50_DISP_HANDLE_VRAM : 0u);
+    nv50_evo_mthd1(c, HEAD(0x085c, h), mode == NV50_DISP_LUT_OFF ? 0u : NV50_DISP_HANDLE_VRAM);
 }
 
-/* head827d_olut_set on every head in `heads` (bit h), one UPDATE: both
- * heads read the same table (the desktop's palette) */
-int nv50_disp_set_lut(struct nv50_core *c, u32 heads, u64 lut_offset)
+/* the LUT a head shows the framebuffer through: LORES at 8 bpp, the
+ * caller's HIRES (a gamma ramp) or off at 16/32 */
+static u32 fb_lut_mode(const struct nv50_disp_fb *fb)
+{
+    if (fb->bpp == 8) return NV50_DISP_LUT_LORES;
+    return fb->lut_mode == NV50_DISP_LUT_HIRES ? NV50_DISP_LUT_HIRES : NV50_DISP_LUT_OFF;
+}
+
+/* head827d_olut_set (or _clr for OFF) on every head in `heads` (bit h),
+ * one UPDATE: both heads read the same table (the desktop's palette, or
+ * the gamma ramp) */
+int nv50_disp_set_lut(struct nv50_core *c, u32 heads, u64 lut_offset, u32 mode)
 {
     u32 h, n = 0;
     if (!c->disp || !c->disp->init_done || !heads || (heads >> NV50_DISP_HEADS)) return NV50_ERR_HW;
-    if (lut_offset & 0xff) return NV50_ERR_INVAL;
+    if (mode > NV50_DISP_LUT_HIRES || (mode != NV50_DISP_LUT_OFF && (lut_offset & 0xff))) return NV50_ERR_INVAL;
     for (h = 0; h < NV50_DISP_HEADS; h++) if (heads & (1u << h)) n++;
     if (nv50_evo_wait(c, 5 * n + 3)) return NV50_ERR_HW;
-    for (h = 0; h < NV50_DISP_HEADS; h++) if (heads & (1u << h)) head_lut(c, h, lut_offset, NV_TRUE);
+    for (h = 0; h < NV50_DISP_HEADS; h++) if (heads & (1u << h)) head_lut(c, h, lut_offset, mode);
     return nv50_evo_update(c, NV_FALSE, 0);
+}
+
+/* drm_color_lut_extract(v, 11): rounded to 11 bits, clamped */
+u16 nv50_disp_lut_extract11(u32 v)
+{
+    if (v > 0xffffu) v = 0xffffu;
+    v = (v + (1u << 4)) >> 5;
+    if (v > 0x7ffu) v = 0x7ffu;
+    return (u16)(v << 3);
+}
+
+void nv50_disp_lut_entry16(volatile u16 *lut, u32 i, u32 r, u32 g, u32 b)
+{
+    if (i > 256) return;
+    lut[i * 4 + 0] = nv50_disp_lut_extract11(r);
+    lut[i * 4 + 1] = nv50_disp_lut_extract11(g);
+    lut[i * 4 + 2] = nv50_disp_lut_extract11(b);
+    lut[i * 4 + 3] = 0;
+}
+
+void nv50_disp_lut_repeat_last(volatile u16 *lut)
+{
+    lut[256 * 4 + 0] = lut[255 * 4 + 0];
+    lut[256 * 4 + 1] = lut[255 * 4 + 1];
+    lut[256 * 4 + 2] = lut[255 * 4 + 2];
+    lut[256 * 4 + 3] = 0;
 }
 
 void nv50_disp_lut_write(volatile u16 *lut, u32 first, u32 count, const u32 *rgb)
@@ -346,12 +383,7 @@ void nv50_disp_lut_write(volatile u16 *lut, u32 first, u32 count, const u32 *rgb
         lut[(first + i) * 4 + 2] = (u16)((v & 0xff) << 6);
         lut[(first + i) * 4 + 3] = 0;
     }
-    if (first + count == 256) {         /* "replicate the last entry" (head507d_olut_load) */
-        lut[256 * 4 + 0] = lut[255 * 4 + 0];
-        lut[256 * 4 + 1] = lut[255 * 4 + 1];
-        lut[256 * 4 + 2] = lut[255 * 4 + 2];
-        lut[256 * 4 + 3] = 0;
-    }
+    if (first + count == 256) nv50_disp_lut_repeat_last(lut);   /* "replicate the last entry" (head507d_olut_load) */
 }
 
 /* a flip: HEAD_SET_OFFSET on every head in `heads` and one UPDATE without
@@ -394,7 +426,7 @@ static void head_clear(struct nv50_core *c, u32 h)
 {
     nv50_evo_mthd1(c, HEAD(0x0874, h), 0x00000000);               /* HEAD_SET_CONTEXT_DMA_ISO: none */
     nv50_disp_head_cursor(c, h, NULL);                             /* cursor off */
-    head_lut(c, h, 0, NV_FALSE);                                   /* LUT off, its ctxdma 0 */
+    head_lut(c, h, 0, NV50_DISP_LUT_OFF);                          /* LUT off, its ctxdma 0 */
 }
 
 int nv50_disp_set_mode(struct nv50_core *c, u32 head, u32 outps, const struct nv50_disp_timing *t,
@@ -520,9 +552,9 @@ int nv50_disp_set_heads(struct nv50_core *c, const struct nv50_disp_head_cfg *cf
                (unsigned long long)fb->vram_offset, fb->pitch, fb->width, fb->bpp);
         return NV50_ERR_INVAL;
     }
-    if (fb->bpp == 8 && (fb->lut_offset & 0xff || fb->lut_offset < c->vram_rsvd_head ||
-                         fb->lut_offset + NV50_DISP_LUT_BYTES > c->vram_size - c->vram_rsvd_tail)) {
-        os_err("disp: 8 bpp needs a LUT in our VRAM, 256-byte aligned (%llx)", (unsigned long long)fb->lut_offset);
+    if (fb_lut_mode(fb) != NV50_DISP_LUT_OFF && (fb->lut_offset & 0xff || fb->lut_offset < c->vram_rsvd_head ||
+                                                 fb->lut_offset + NV50_DISP_LUT_BYTES > c->vram_size - c->vram_rsvd_tail)) {
+        os_err("disp: 8 bpp (or a gamma ramp) needs a LUT in our VRAM, 256-byte aligned (%llx)", (unsigned long long)fb->lut_offset);
         return NV50_ERR_INVAL;
     }
     /* Rule 6: never the VBIOS's VRAM, the first 256 KB included. The
@@ -578,7 +610,7 @@ int nv50_disp_set_heads(struct nv50_core *c, const struct nv50_disp_head_cfg *cf
         head_view(c, h, &view[h]);
         head_mode(c, h, &m[h]);
         head_core(c, h, fb);
-        head_lut(c, h, fb->lut_offset, fb->bpp == 8);                 /* head507d_olut_set / _clr */
+        head_lut(c, h, fb->lut_offset, fb_lut_mode(fb));             /* head507d_olut_set / _clr */
         nv50_evo_mthd1(c, HEAD(0x0900, h), 0x00000001 | (base_depth(fb->bpp) << 8));  /* head507d_base: USABLE, BPP */
         nv50_evo_mthd1(c, HEAD(0x0904, h), 1u << 8);                 /* head507d_ovly: no overlay, BPP_16 */
         nv50_evo_mthd1(c, HEAD(0x08a0, h), 0x00000002);              /* head507d_dither: off, 8 bits */

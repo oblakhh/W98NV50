@@ -1028,6 +1028,7 @@ static int cmd_disp_set(struct nv50_core *c, u32 outps, const char *mode, const 
     fb.height = src_h;
     fb.bpp = fb_bpp;
     fb.lut_offset = 0;
+    fb.lut_mode = NV50_DISP_LUT_OFF;    /* 8 bpp: LORES regardless */
     if (fb_bpp == 8) {
         u32 pal[256], i;
         fill_pattern8((volatile u8 *)bo->cpu, fb.width, fb.height, fb.pitch);

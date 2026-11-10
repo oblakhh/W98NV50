@@ -466,6 +466,13 @@ int  nv50_disp_identify(struct nv50_core *c, u32 on);                           
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
 int  nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);
+/* api.h GAMMA_SET/GET/LUT (native modes; the VBE path takes the identity
+ * only). nv50_gamma_reset puts the identity back (the VxD: a process that
+ * owned buffers died without its cleanup). */
+int  nv50_gamma_set(struct nv50_core *c, const struct nv50_gamma *in);
+int  nv50_gamma_get(struct nv50_core *c, struct nv50_gamma *out);
+int  nv50_gamma_lut(struct nv50_core *c, struct nv50_gamma_lut_out *out);
+void nv50_gamma_reset(struct nv50_core *c, const char *why);
 /* M8: the hardware cursor (native only; NV50_ERR_UNSUPP on the VBE path).
  * `bits` is in->bits_lin resolved by the caller (the VxD: the client's
  * linear address; Linux: a pointer). */

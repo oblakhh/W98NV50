@@ -42,6 +42,30 @@ static u16 lut16(const struct nv50_native *n, u64 off)
     return x;
 }
 
+/* a GDI-layout ramp (768 words) into api.h's struct nv50_gamma */
+static void gamma_pack(struct nv50_gamma *g, const u16 *ramp)
+{
+    u32 i;
+    memset(g, 0, sizeof *g);
+    for (i = 0; i < 384; i++) g->ramp[i] = (u32)ramp[2 * i] | (u32)ramp[2 * i + 1] << 16;
+}
+
+static u16 gamma_word(const struct nv50_gamma *g, u32 k)
+{
+    return (u16)(g->ramp[k / 2] >> (16 * (k & 1)));
+}
+
+/* the test ramp: red inverted, green identity (i << 8), blue halved */
+static void gamma_test_ramp(u16 *r)
+{
+    u32 i;
+    for (i = 0; i < 256; i++) {
+        r[i] = (u16)(65535u - i * 257u);
+        r[256 + i] = (u16)(i << 8);
+        r[512 + i] = (u16)(i * 128u);
+    }
+}
+
 /* api.h v4: the layout rule (u32/u64 only, explicit padding) and the sizes
  * every client was built with; tools/gen/abi_layout.py checks the four
  * compilers, this pins the numbers the VxD's size checks use. */
@@ -83,6 +107,14 @@ static void test_abi(void)
     CHECK_EQ(NV50_SCALE_CENTRE, NV50_DISP_SCALE_CENTRE);
     CHECK_EQ(NV50_SCALE_FULL, NV50_DISP_SCALE_FULL);
     CHECK_EQ(NV50_SCALE_ASPECT, NV50_DISP_SCALE_ASPECT);
+    /* gamma (API 9, no bump) */
+    CHECK_EQ(NV50_IOCTL_GAMMA_SET, 0x4a);
+    CHECK_EQ(NV50_IOCTL_GAMMA_GET, 0x4b);
+    CHECK_EQ(NV50_IOCTL_GAMMA_LUT, 0x4c);
+    CHECK_EQ(sizeof(struct nv50_gamma), 8 + 1536);                /* the ramp: GDI's WORD[3][256] as it is */
+    CHECK_EQ(offsetof(struct nv50_gamma, ramp), 8);
+    CHECK_EQ(sizeof(struct nv50_gamma_lut_out), 40 + 257 * 8);
+    CHECK_EQ(offsetof(struct nv50_gamma_lut_out, table), 40);
 }
 
 /* the fixed table: 7 sizes x 3 depths, ids in order, 256-byte pitches */
@@ -748,6 +780,76 @@ static void test_native_rom(void)
     CHECK_EQ(nv50_palette_set(&core, 0, 256, rgb), NV50_OK);
     CHECK_EQ(n->lut_half, 0);
 
+    /* ---- GAMMA_SET in 8 bpp: the palette through the ramp (entry p =
+     * ramp[palette[p]] per colour, 11 bits << 3) into the other table,
+     * LORES as before; GET and the LUT readback; the identity again gives
+     * the palette's own format back ---- */
+    {
+        static u16 ramp[768];
+        static struct nv50_gamma g, gg;
+        static struct nv50_gamma_lut_out lo;
+        u32 heads = (n->head[0].on ? 1u : 0u) | (n->head[1].on ? 2u : 0u);
+        CHECK_EQ(nv50_disp_lut_extract11(0xffff), 0x3ff8);         /* drm_color_lut_extract(v, 11) << 3 */
+        CHECK_EQ(nv50_disp_lut_extract11(0), 0);
+        CHECK_EQ(nv50_disp_lut_extract11(0x8000), 0x400u << 3);
+        CHECK_EQ(nv50_disp_lut_extract11(0x800f), 0x400u << 3);     /* rounded */
+        CHECK_EQ(nv50_disp_lut_extract11(0x8010), 0x401u << 3);
+        gamma_test_ramp(ramp);
+        gamma_pack(&g, ramp);
+        g.flags = 1;
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_ERR_INVAL);       /* flags and heads are 0 on SET */
+        g.flags = 0;
+        p = d->core.cur;
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK(n->gamma_on);
+        CHECK_EQ(n->lut_half, 1);
+        /* palette[20] = 0x14eb40: R 0x14 inverted, G 0xeb (identity: 0xeb00), B 0x40 halved */
+        CHECK_EQ(lut16(n, 0x1000 + 20 * 8 + 0), nv50_disp_lut_extract11(65535u - 0x14u * 257u));
+        CHECK_EQ(lut16(n, 0x1000 + 20 * 8 + 2), nv50_disp_lut_extract11(0xeb00));
+        CHECK_EQ(lut16(n, 0x1000 + 20 * 8 + 4), nv50_disp_lut_extract11(0x40u * 128u));
+        CHECK_EQ(lut16(n, 0x1000 + 1 * 8 + 0), nv50_disp_lut_extract11(65535u - 0x12u * 257u));  /* palette[1] = 0x123456 */
+        CHECK_EQ(lut16(n, 0x1000 + 256 * 8 + 2), lut16(n, 0x1000 + 255 * 8 + 2));
+        CHECK_EQ(lut16(n, 20 * 8 + 0), 20u << 6);                  /* the table on show untouched */
+        CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0840, 2));
+        CHECK_EQ(bar1_32(push + (p + 1) * 4), 0x80000000);         /* LORES: the I8 pixel indexes */
+        CHECK_EQ(bar1_32(push + (p + 2) * 4), (u32)((lut + 0x1000) >> 8));
+        CHECK_EQ(bar1_32(push + (p + 4) * 4), 0xf0000001);
+        CHECK_EQ(bar1_32(push + (p + 5) * 4), nv50_evo_hdr(0x0080, 2));
+        CHECK_EQ(nv50_gamma_get(&core, &gg), NV50_OK);
+        CHECK_EQ(gg.flags, NV50_GAMMAF_ON | NV50_GAMMAF_NATIVE);
+        CHECK_EQ(gg.heads, heads);
+        CHECK(memcmp(gg.ramp, g.ramp, sizeof g.ramp) == 0);
+        /* the readback follows the armed copy of the head's methods */
+        fake_set_reg(0x610a28, 0x80000000);
+        fake_set_reg(0x610a30, (u32)((lut + 0x1000) >> 8));
+        fake_set_reg(0x610c60, 0xf0000001);
+        CHECK_EQ(nv50_gamma_lut(&core, &lo), NV50_OK);
+        CHECK_EQ(lo.lut_lo[0], 0x80000000); CHECK_EQ(lo.lut_ctxdma[0], 0xf0000001);
+        CHECK_EQ(lo.bpp, 8); CHECK_EQ(lo.heads, heads);
+        CHECK_EQ(lo.table_ok, 1); CHECK_EQ(lo.table_offset, (u32)(lut + 0x1000));
+        CHECK_EQ(lo.table[20 * 2] & 0xffff, nv50_disp_lut_extract11(65535u - 0x14u * 257u));
+        CHECK_EQ(lo.table[20 * 2] >> 16, nv50_disp_lut_extract11(0xeb00));
+        fake_set_reg(0x610a30, (u32)((lut + 0x2000) >> 8));       /* not one of ours: no table */
+        CHECK_EQ(nv50_gamma_lut(&core, &lo), NV50_OK);
+        CHECK_EQ(lo.table_ok, 0);
+        fake_set_reg(0x610a28, 0); fake_set_reg(0x610a30, 0); fake_set_reg(0x610c60, 0);
+        /* the identity: the palette in its own format again */
+        for (i = 0; i < 768; i++) ramp[i] = (u16)((i & 255u) * 257u);
+        gamma_pack(&g, ramp);
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK(!n->gamma_on);
+        CHECK_EQ(n->lut_half, 0);
+        CHECK_EQ(lut16(n, 20 * 8 + 0), 20u << 6);
+        CHECK_EQ(lut16(n, 1 * 8 + 0), 0x12u << 6);
+        CHECK_EQ(nv50_gamma_get(&core, &gg), NV50_OK);
+        CHECK_EQ(gg.flags, NV50_GAMMAF_NATIVE); CHECK_EQ(gg.heads, 0);
+        /* a ramp left on goes with the release below */
+        gamma_test_ramp(ramp);
+        gamma_pack(&g, ramp);
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK(n->gamma_on);
+    }
+
     /* ---- MODE_RELEASE full: the LUT freed, the engine finished (the
      * channel deactivated, interrupts off, c->disp gone, the memory kept),
      * EVO handed back (0x6194e8 bit 0, 0x610010 = 1), the base 0 again ---- */
@@ -788,6 +890,22 @@ static void test_native_rom(void)
     CHECK_EQ(st.pic_lines, st.src_lines);
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, NV50_PARK_FULL), NV50_OK);   /* twice: harmless */
     CHECK_EQ(n->releases, 1);
+    /* the ramp went with the release; released, the VBE path's answer:
+     * the identity only */
+    CHECK(!n->gamma_on);
+    {
+        static u16 ramp[768];
+        static struct nv50_gamma g;
+        gamma_test_ramp(ramp);
+        gamma_pack(&g, ramp);
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_ERR_UNSUPP);
+        for (i = 0; i < 768; i++) ramp[i] = (u16)((i & 255u) << 8);
+        gamma_pack(&g, ramp);
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK_EQ(nv50_gamma_get(&core, &g), NV50_OK);
+        CHECK_EQ(g.flags, 0);
+        CHECK_EQ(gamma_word(&g, 255), 0xffff); CHECK_EQ(gamma_word(&g, 256 + 128), 128u * 257u);
+    }
 
     /* ---- the next set initialises again (RestoreDesktopMode after a DOS
      * box): the handover path once more when the VBIOS raised bit 8 ---- */
@@ -819,6 +937,97 @@ static void test_native_rom(void)
     CHECK_EQ(out.fb_offset, NV50_NATIVE_FB_OFFSET); CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
     CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
     CHECK_EQ(st.pic_first, 41 + (1080 - 768) / 2); CHECK_EQ(st.pic_lines, 768); CHECK_EQ(st.src_lines, 768);
+
+    /* ---- GAMMA_SET at 32 bpp: the ramp into a LUT table (allocated now),
+     * HIRES on every head up with one UPDATE; the identity turns the LUT
+     * off again (nothing pushed when it is off already); the VxD's reset
+     * and a mode set put the identity back ---- */
+    {
+        static u16 ramp[768];
+        static struct nv50_gamma g, gg;
+        u64 t;
+        CHECK(n->lut == NULL);                               /* freed by the full release, 32 bpp needs none */
+        gamma_test_ramp(ramp);
+        gamma_pack(&g, ramp);
+        p = d->core.cur;
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK(n->lut != NULL);
+        if (!n->lut) { free(list); return; }
+        CHECK(n->gamma_on);
+        t = n->lut->vram_offset + n->lut_half * 0x1000;
+        CHECK_EQ(n->lut_half, 1);
+        CHECK_EQ(lut16(n, 0x1000 + 0 * 8 + 0), 0x3ff8);         /* red inverted: entry 0 full scale */
+        CHECK_EQ(lut16(n, 0x1000 + 255 * 8 + 0), 0);
+        CHECK_EQ(lut16(n, 0x1000 + 128 * 8 + 2), nv50_disp_lut_extract11(128u << 8));
+        CHECK_EQ(lut16(n, 0x1000 + 255 * 8 + 4), nv50_disp_lut_extract11(255u * 128u));
+        CHECK_EQ(lut16(n, 0x1000 + 256 * 8 + 4), lut16(n, 0x1000 + 255 * 8 + 4));   /* entry 256 repeats 255 */
+        CHECK_EQ(lut16(n, 0x1000 + 7 * 8 + 6), 0);
+        CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0840, 2));
+        CHECK_EQ(bar1_32(push + (p + 1) * 4), 0xc0000000);       /* ENABLE, HIRES */
+        CHECK_EQ(bar1_32(push + (p + 2) * 4), (u32)(t >> 8));
+        CHECK_EQ(bar1_32(push + (p + 3) * 4), nv50_evo_hdr(0x085c, 1));
+        CHECK_EQ(bar1_32(push + (p + 4) * 4), 0xf0000001);
+        CHECK_EQ(bar1_32(push + (p + 5) * 4), nv50_evo_hdr(0x0080, 2));
+        CHECK_EQ(d->core.cur, p + 8);
+        CHECK_EQ(n->fb.lut_mode, NV50_DISP_LUT_HIRES);
+        CHECK_EQ(n->fb.lut_offset, t);
+        /* the identity (i << 8 counts): the LUT off, its ctxdma 0 */
+        for (i = 0; i < 768; i++) ramp[i] = (u16)((i & 255u) << 8);
+        gamma_pack(&g, ramp);
+        p = d->core.cur;
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK(!n->gamma_on);
+        CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0840, 2));
+        CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
+        CHECK_EQ(bar1_32(push + (p + 2) * 4), 0);
+        CHECK_EQ(bar1_32(push + (p + 4) * 4), 0);
+        CHECK_EQ(n->fb.lut_mode, NV50_DISP_LUT_OFF);
+        CHECK_EQ(nv50_gamma_get(&core, &gg), NV50_OK);
+        CHECK_EQ(gg.flags, NV50_GAMMAF_NATIVE);
+        CHECK(memcmp(gg.ramp, g.ramp, sizeof g.ramp) == 0);     /* the ramp as set */
+        p = d->core.cur;
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);            /* the identity again: nothing to push */
+        CHECK_EQ(d->core.cur, p);
+        /* the VxD's reset (a process died with buffers): LUT off, i * 257 */
+        gamma_test_ramp(ramp);
+        gamma_pack(&g, ramp);
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK_EQ(n->lut_half, 0);
+        p = d->core.cur;
+        nv50_gamma_reset(&core, "test");
+        CHECK(!n->gamma_on);
+        CHECK_EQ(bar1_32(push + (p + 0) * 4), nv50_evo_hdr(0x0840, 2));
+        CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
+        CHECK_EQ(nv50_gamma_get(&core, &gg), NV50_OK);
+        CHECK_EQ(gamma_word(&gg, 0), 0); CHECK_EQ(gamma_word(&gg, 255), 0xffff); CHECK_EQ(gamma_word(&gg, 512 + 1), 257);
+        p = d->core.cur;
+        nv50_gamma_reset(&core, "test");                         /* nothing set: nothing pushed */
+        CHECK_EQ(d->core.cur, p);
+        /* a mode set: the identity, the LUT off in the mode's own methods */
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        CHECK(n->gamma_on);
+        p = d->core.cur;
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK(!n->gamma_on);
+        CHECK_EQ(n->fb.lut_mode, NV50_DISP_LUT_OFF);
+        for (; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0840, 2)) break;
+        CHECK(p < NV50_EVO_PUSH_MAX);
+        CHECK_EQ(bar1_32(push + (p + 1) * 4), 0);
+        CHECK_EQ(bar1_32(push + (p + 4) * 4), 0);
+        CHECK_EQ(nv50_gamma_get(&core, &gg), NV50_OK);
+        CHECK_EQ(gg.flags, NV50_GAMMAF_NATIVE); CHECK_EQ(gamma_word(&gg, 3), 3u * 257u);
+        /* a ramp at 32 bpp, then 8 bpp: the table the 8 bpp mode shows
+         * holds the palette alone (not the ramp a 32 bpp set left in it) */
+        CHECK_EQ(nv50_gamma_set(&core, &g), NV50_OK);
+        in.id = 6;
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK(!n->gamma_on);
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 20 * 8 + 0), 20u << 6);   /* palette[20] = 0x14eb40 */
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 20 * 8 + 2), 0xebu << 6);
+        CHECK_EQ(lut16(n, n->lut_half * 0x1000 + 0 * 8 + 0), 0x12u << 6);  /* not the inverted ramp's 0x3ff8 */
+        in.id = 8;
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    }
 
     /* ---- the leave policy (the default) keeps the channel running but
      * releases the engine quietly: interrupts off, nothing pending, the

@@ -81,7 +81,14 @@ void vxd_process_destroyed(struct vxd_state *v, u32 pid)
     }
     os_unlock();
     if (i < 0 || !v->ready) return;     /* never announced: nothing of it can be owned */
-    nv50_owner_release_all(&v->core, pid, NV50VXD_RECLAIM_WAIT_MS);
+    /* A process that still owned buffers died without its cleanup (a
+     * crashed game): a gamma ramp it set would outlive it (DirectDraw puts
+     * an application's ramp back when it releases its primary, which a
+     * killed one never does), so the identity goes back. A process that
+     * owned nothing (a calibration loader setting the desktop's ramp and
+     * leaving) keeps its ramp, as GDI's semantics have it. */
+    if (nv50_owner_release_all(&v->core, pid, NV50VXD_RECLAIM_WAIT_MS))
+        nv50_gamma_reset(&v->core, "a process with buffers died without its cleanup");
 }
 
 nv_bool vxd_process_alive(u32 pid)

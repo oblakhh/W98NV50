@@ -401,7 +401,9 @@ struct nv50_disp_fb {
     u32 width, height;  /* pixels: the source (desktop) size, scaled onto the timing */
     u32 pitch;          /* bytes, 256-byte multiple, >= width * bpp / 8 */
     u32 bpp;            /* 8 (I8 through the LUT), 16 (R5G6B5) or 32 (A8R8G8B8) */
-    u64 lut_offset;     /* 8 bpp: VRAM offset of the 256-entry LUT (head507d_olut layout), 256-byte aligned */
+    u64 lut_offset;     /* 8 bpp, or lut_mode HIRES: VRAM offset of the LUT (head507d_olut layout), 256-byte aligned */
+    u32 lut_mode;       /* 16/32 bpp: NV50_DISP_LUT_HIRES shows the picture through the LUT (a gamma
+                         * ramp), anything else leaves it off; 8 bpp is always LORES (the palette) */
 };
 
 /* Scaling of the source onto the output timing (M6). The DRM scaling
@@ -498,14 +500,31 @@ int  nv50_disp_timing_gtf(u32 w, u32 h, u32 hz, struct nv50_disp_timing *t);
  * without a notifier (a flip: the display takes it at the next vertical
  * blank). Nothing waits. */
 int  nv50_disp_set_offset(struct nv50_core *c, u32 heads, u64 vram_offset);
-/* Pushes HEAD_SET_BASE_LUT_LO/HI for a new LUT location on every head in
- * `heads` and one UPDATE (nouveau's double-buffered olut: the new table is
- * written first). */
-int  nv50_disp_set_lut(struct nv50_core *c, u32 heads, u64 lut_offset);
+/* The head's output LUT (head507d_olut / head827d_olut_set): off, LORES
+ * (256 entries indexed by the I8 pixel: the 8 bpp palette) or HIRES (each
+ * colour component of a direct-colour pixel looked up and interpolated
+ * between 257 entries: nouveau's mode for every cpp but 1, used for a
+ * gamma ramp at 16/32 bpp; with the LUT off those depths go out as they
+ * are). BASE_LUT_LO bit 31 ENABLE, bit 30 MODE (cl827d.h). */
+#define NV50_DISP_LUT_OFF       0u
+#define NV50_DISP_LUT_LORES     1u
+#define NV50_DISP_LUT_HIRES     2u
+/* Pushes HEAD_SET_BASE_LUT_LO/HI and CONTEXT_DMA_LUT for a new LUT location
+ * and mode on every head in `heads` and one UPDATE (nouveau's
+ * double-buffered olut: the new table is written first); OFF ignores the
+ * offset. */
+int  nv50_disp_set_lut(struct nv50_core *c, u32 heads, u64 lut_offset, u32 mode);
 /* head507d_olut_load's entry format: 257 entries of 4 u16 (R, G, B, pad),
- * each the 8-bit value << 6 (11 significant bits << 3); entry 256 repeats
- * entry 255 for the interpolating modes. `lut` is the CPU mapping. */
+ * 11 significant bits << 3 (0x3ff8 full scale); entry 256 repeats entry 255
+ * for the interpolating modes. `lut` is the CPU mapping.
+ * nv50_disp_lut_write: 8-bit 0x00RRGGBB values, each << 6 (the palette's
+ * format since M7). nv50_disp_lut_entry16: one entry from 16-bit values
+ * (a GDI/DirectDraw gamma ramp's), drm_color_lut_extract(v, 11) << 3 as
+ * nouveau loads its gamma_lut; nv50_disp_lut_repeat_last fills entry 256. */
 void nv50_disp_lut_write(volatile u16 *lut, u32 first, u32 count, const u32 *rgb);
+void nv50_disp_lut_entry16(volatile u16 *lut, u32 i, u32 r, u32 g, u32 b);
+void nv50_disp_lut_repeat_last(volatile u16 *lut);
+u16  nv50_disp_lut_extract11(u32 v);    /* drm_color_lut_extract(v, 11) << 3 */
 #define NV50_DISP_LUT_BYTES     (257u * 8u)
 
 /* ---------------------------------------------------------------- curs.c (M8)
@@ -593,6 +612,15 @@ int  nv50_native_release(struct nv50_core *c, u32 reason, u32 policy);
 int  nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset);
 int  nv50_native_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_native_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);
+/* api.h GAMMA_SET/GET/LUT on the native path (`ramp`: 768 words, red,
+ * green, blue). Set: NV50_ERR_HW without a native mode up. Reset: the
+ * identity again on the heads up (a no-op when it is already), `why` for
+ * the log. */
+int  nv50_native_gamma_set(struct nv50_core *c, const u16 *ramp);
+void nv50_native_gamma_get(struct nv50_core *c, struct nv50_gamma *out);
+void nv50_native_gamma_lut(struct nv50_core *c, struct nv50_gamma_lut_out *out);
+void nv50_native_gamma_reset(struct nv50_core *c, const char *why);
+nv_bool nv50_gamma_is_identity(const u16 *ramp);    /* every entry's high byte its index */
 /* API 9: DISP_PORTS (probes first) and DISP_IDENTIFY: on, every head up
  * shows a picture of its port's number (a buffer per head, the desktop's
  * size and format, white on dark grey; one UPDATE); off, the desktop
@@ -720,6 +748,12 @@ struct nv50_native {
     struct nv50_bo *lut;            /* 8 bpp: two LUT tables (NV50_DISP_LUT_BYTES each, 4 KiB apart), both heads */
     u32 lut_half;                   /* the table the heads show now, 0 or 1 */
     u32 palette[256];               /* the palette as set (0x00RRGGBB) */
+    /* the gamma ramp (api.h GAMMA_SET): red, green, blue, 256 each; the
+     * identity (i * 257) until a client sets another, and again after
+     * every mode set and release (gamma_reset) */
+    u16 gamma[768];
+    nv_bool gamma_on;               /* not the identity: the LUT carries it (HIRES at 16/32 bpp) */
+    u32 gamma_sets, gamma_resets;   /* statistics for the log */
     u32 scan_base;                  /* the last SCANOUT_BASE */
     u32 sets, releases, inits;      /* statistics for the log */
     /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
