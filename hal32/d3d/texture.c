@@ -110,6 +110,20 @@ typedef struct {
 #define LVL(t, f, l) ((t)->lvl[(f) * MAX_LEVELS + (l)])
 
 static TEX tex[MAX_TEX];
+
+/* A lower mip level or a cube face of a texture set as a texture on its
+ * own (DX7's SetTexture takes any surface of a chain; D3D8's takes only
+ * whole textures): sampled through a TIC entry of its own, a view of the
+ * texture's copy from that face and level on. Mesa's layout from a level
+ * on is the layout of a texture whose top is that level (a level's pitch,
+ * rows and tile mode depend on its own size only, and its offset is a
+ * multiple of its tile), so the view is a 2D texture at that offset with
+ * that level's size, tile mode and the levels below it. The views take
+ * the TIC entries above the textures' (MAX_TEX + v; the table has 2048)
+ * and go with their texture (free_slot). */
+#define MAX_VIEW MAX_TEX
+static struct { DWORD tex; BYTE face, level; } view[MAX_VIEW];  /* tex: the texture's slot + 1, 0: free */
+
 static DWORD tsc_tab[MAX_TSC][8], n_tsc;
 static DWORD bound_tic[FF_MAX_STAGES], bound_tsc[FF_MAX_STAGES];
 static BOOL flush_needed;
@@ -202,6 +216,8 @@ static void free_slot(DWORD i)
     chan_wait(blk->halLastSeq, PW_TEXFREE);    /* no queued draw samples it any more */
     for (l = 0; l < 6 * MAX_LEVELS; l++)
         if (t->lvl[l]) t->lvl[l]->tex_slot = 0;
+    for (l = 0; l < MAX_VIEW; l++)      /* its views (their entries are not read any more either) */
+        if (view[l].tex == i + 1) view[l].tex = 0;
     if (t->bo) {
         ZeroMemory(&in, sizeof in);
         in.handle = t->bo;
@@ -264,12 +280,33 @@ static BOOL is_cube(LPDDRAWI_DDRAWSURFACE_LCL s)
     return s->lpSurfMore && (s->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_CUBEMAP);
 }
 
+/* TIC entry `entry` (nv50_create_texture_view, block-linear, class >
+ * NV50_3D): format fmts[f] at addr, level 0 w x h with tile mode tm,
+ * nlvl levels, 2D or a cube. Written only while no queued work reads the
+ * entry (a free one); the next bind flushes the TIC cache. */
+static void tic_write(DWORD entry, DWORD f, u64 addr, DWORD tm, BOOL cube, DWORD w, DWORD h, DWORD nlvl)
+{
+    DWORD *e = (DWORD *)(d3dhw_txc_cpu() + entry * 32);
+    e[0] = fmts[f].tic0;
+    e[1] = (DWORD)addr;
+    e[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS |
+           (cube ? NV_TIC_2_TEXTURE_TYPE_CUBEMAP : NV_TIC_2_TEXTURE_TYPE_TWO_D) | NV_TIC_2_LAYOUT_BLOCKLINEAR |
+           ((DWORD)(addr >> 32) & 0xFF) | (tm & 0xF0) << 18;
+    e[3] = 0x00300000;
+    e[4] = 0x80000000u | w;
+    e[5] = h | 1u << 16 | (nlvl - 1) << NV_TIC_5_MAP_MIP_LEVEL__SHIFT;      /* depth: cubes = 6 / 6 */
+    e[6] = 0x03000000;
+    e[7] = (nlvl - 1) << 4;             /* levels 0..nlvl-1 */
+    (void)*(volatile DWORD *)&e[7];
+    flush_needed = TRUE;
+}
+
 static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
 {
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
     LPDDRAWI_DDRAWSURFACE_LCL l = s;
-    DWORD i, f = format_of(s, top), e, tm0, *w, k, n;
+    DWORD i, f = format_of(s, top), e, tm0, k, n;
     TEX *t;
     if (f == NFMT) {
         D3D_LOG("texture %lux%lu, %lu bpp: format not supported", top->width, top->height, top->bpp);
@@ -293,8 +330,14 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
         if (!want_h) want_h = 1;
         if (!r || r->zeta || r->bpp != top->bpp || r->fourcc != top->fourcc || r->width != want_w ||
             r->height != want_h ||
-            (r->tex_slot && r->tex_slot != i + 1))
+            (r->tex_slot && r->tex_slot != i + 1)) {
+            static DWORD n_cut;
+            if (r && t->nlvl && r->tex_slot && r->tex_slot != i + 1 && n_cut++ < 16)
+                hal_log("texture %lux%lu: level %lu (%lux%lu) is already the top of a texture of its own (set as a "
+                        "texture before this one was sampled): this one keeps %lu levels", top->width, top->height,
+                        t->nlvl, r->width, r->height, t->nlvl);
             break;
+        }
         t->lvl[t->nlvl++] = r;
         l = next_level(l);
     }
@@ -346,21 +389,8 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
             LVL(t, k, e)->tex_slot = i + 1;
             LVL(t, k, e)->cpu_written = TRUE;   /* everything goes up once */
         }
-    /* nv50_create_texture_view, block-linear 2D, class > NV50_3D */
     level_offset(t, 0, &tm0);
-    w = (DWORD *)(d3dhw_txc_cpu() + i * 32);
-    w[0] = fmts[f].tic0;
-    w[1] = (DWORD)t->gpu;
-    w[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS |
-           (t->nface == 6 ? NV_TIC_2_TEXTURE_TYPE_CUBEMAP : NV_TIC_2_TEXTURE_TYPE_TWO_D) | NV_TIC_2_LAYOUT_BLOCKLINEAR |
-           ((DWORD)(t->gpu >> 32) & 0xFF) | (tm0 & 0xF0) << 18;
-    w[3] = 0x00300000;
-    w[4] = 0x80000000u | top->width;
-    w[5] = top->height | 1u << 16 | (t->nlvl - 1) << NV_TIC_5_MAP_MIP_LEVEL__SHIFT;   /* depth: cubes = 6 / 6 */
-    w[6] = 0x03000000;
-    w[7] = (t->nlvl - 1) << 4;          /* levels 0..nlvl-1 */
-    (void)*(volatile DWORD *)&w[7];
-    flush_needed = TRUE;
+    tic_write(i, f, t->gpu, tm0, t->nface == 6, top->width, top->height, t->nlvl);
     n_created++;
     if (fmts[f].fourcc == BUMP || fmts[f].tic0 == (NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | SNORM4 | SWZ(R, G, B, A)) ||
         (fmts[f].tic0 & 0x7f) == NV_TIC_0_COMPONENTS_SIZES_R16_G16 || t->nface == 6) {
@@ -388,9 +418,51 @@ static void miss(D3DCTX *c, DWORD stage, const char *why)
     hal_log("ctx %lu stage %lu texture handle %lu: %s", c->id, stage, c->tex_handle[stage], why);
 }
 
-static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
+/* r, a lower level or a cube face of texture t, as a texture on its own:
+ * the TIC entry of its view (made here, logged once); FALSE: none */
+static BOOL view_of(D3DCTX *c, DWORD stage, TEX *t, SURFREC *r, DWORD *tic)
+{
+    static DWORD n_view_log;
+    DWORD i = (DWORD)(t - tex), f, l = 0, v, free_ = MAX_VIEW, tm, off;
+    for (f = 0; f < t->nface; f++) {
+        for (l = 0; l < t->nlvl && LVL(t, f, l) != r; l++) {}
+        if (l < t->nlvl) break;
+    }
+    if (f == t->nface) {
+        miss(c, stage, "a surface the texture it belongs to does not hold");
+        return FALSE;
+    }
+    for (v = 0; v < MAX_VIEW; v++) {
+        if (view[v].tex == i + 1 && view[v].face == f && view[v].level == l) {
+            *tic = MAX_TEX + v;
+            return TRUE;
+        }
+        if (!view[v].tex && free_ == MAX_VIEW) free_ = v;
+    }
+    if (free_ == MAX_VIEW) {
+        miss(c, stage, "a lower level or cube face of another texture: no TIC entry left for its view");
+        return FALSE;
+    }
+    off = (f ? f * face_stride(t) : 0) + level_offset(t, l, &tm);
+    tic_write(MAX_TEX + free_, t->fmt, t->gpu + off, tm, FALSE, r->width, r->height, t->nlvl - l);
+    view[free_].tex = i + 1;
+    view[free_].face = (BYTE)f;
+    view[free_].level = (BYTE)l;
+    *tic = MAX_TEX + free_;
+    if (n_view_log++ < 32)
+        hal_log("ctx %lu stage %lu texture handle %lu (%lux%lu): face %lu level %lu of texture TIC %lu (%lux%lu, %lu "
+                "levels%s), sampled on its own through TIC %lu (2D, %lu levels)", c->id, stage, c->tex_handle[stage],
+                r->width, r->height, f, l, i, LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, t->nlvl,
+                t->nface == 6 ? ", cube" : "", MAX_TEX + free_, t->nlvl - l);
+    return TRUE;
+}
+
+/* the stage's texture and the TIC entry it is sampled through (its own,
+ * or a view: *sub TRUE) */
+static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl, DWORD *tic, BOOL *sub)
 {
     SURFREC *r;
+    *sub = FALSE;
     if (c->tex_gen[stage] != d3d_handle_gen) {  /* the handle table changed: look it up again */
         c->tex_lcl[stage] = c->tex_handle[stage] ? d3d_surface(c->ddlcl, c->tex_handle[stage]) : NULL;
         c->tex_gen[stage] = d3d_handle_gen;
@@ -400,14 +472,25 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
         miss(c, stage, *lcl ? "not a surface of ours" : "no such handle");
         return NULL;
     }
-    if (r->tex_slot && r->tex_slot <= MAX_TEX && tex[r->tex_slot - 1].lvl[0] == r) return &tex[r->tex_slot - 1];
-    if (r->tex_slot) {                  /* a lower level of another texture: not on its own (yet) */
-        miss(c, stage, "a lower level of another texture");
-        return NULL;
+    if (r->tex_slot && r->tex_slot <= MAX_TEX && tex[r->tex_slot - 1].lvl[0] == r) {
+        *tic = r->tex_slot - 1;
+        return &tex[r->tex_slot - 1];
+    }
+    if (r->tex_slot) {                  /* a lower level or cube face of another texture: through a view */
+        TEX *t = r->tex_slot <= MAX_TEX ? &tex[r->tex_slot - 1] : NULL;
+        if (!t || !t->lvl[0] || !view_of(c, stage, t, r, tic)) {
+            if (!t || !t->lvl[0]) miss(c, stage, "a lower level or cube face of a texture that is gone");
+            return NULL;
+        }
+        *sub = TRUE;
+        return t;
     }
     {
         TEX *t = create(*lcl, r);
-        if (!t) miss(c, stage, "create failed (levels or format)");
+        if (!t) miss(c, stage, is_cube(*lcl) ? "create failed (a cube face or level set before its cube was sampled, "
+                                               "an incomplete cube, or its format)"
+                                             : "create failed (levels or format)");
+        else *tic = (DWORD)(t - tex);
         return t;
     }
 }
@@ -417,8 +500,10 @@ static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl)
 DWORD d3dtex_target(D3DCTX *c, DWORD stage)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
-    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl) : NULL;
-    return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
+    DWORD tic;
+    BOOL sub;
+    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl, &tic, &sub) : NULL;
+    return !t ? 0 : t->nface == 6 && !sub ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
 static DWORD wrap(DWORD a)
@@ -625,13 +710,13 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     TEX *t;
     DWORD l, k, slot, tsc, n = 0, seq;
+    BOOL sub;
     PROF_PUSH(PC_TEX);
     PROF_COUNT(PK_TEXBIND, 1);
-    if (!(t = tex_of(c, stage, &lcl))) {
+    if (!(t = tex_of(c, stage, &lcl, &slot, &sub))) {
         PROF_POP(PC_TEX);
         return;
     }
-    slot = (DWORD)(t - tex);
     for (k = 0; k < t->nface; k++)
         for (l = 0; l < t->nlvl; l++) {
             SURFREC *r = LVL(t, k, l);

@@ -247,8 +247,31 @@ stabilisation and compatibility, then OpenGL (section 6).
     Verified in the VM 2026-11-10 (STATUS.md): 241 MB / 701 MB, a 4 MB
     texture and render target take their own size, nothing more once
     drawn, all back after Release. Closed.
-  - A mip level or cube face set as a texture on its own draws untextured
-    without a log line (`hal32/d3d/texture.c` tex_slot).
+  - ~~A mip level or cube face set as a texture on its own draws untextured
+    without a log line (`hal32/d3d/texture.c` tex_slot)~~. Done
+    2026-11-10 (commit `p6: hal: a mip level or cube face as a texture:
+    logged (or sampled)`): only DX7 can do it (SetTexture takes any
+    surface; D3D8's takes whole textures). The level or face is sampled
+    through a view, a TIC entry of its own (1024..2047) at its offset in
+    the texture's copy with its size, tile mode and the levels below it
+    (texture.c view_of), logged once per view; what still cannot be
+    drawn is logged once per context and handle (a cube face before its
+    cube was sampled; no view entry left), and a texture whose lower
+    level was made a texture of its own first logs that it keeps only
+    the levels above. The view relies on the GPU deriving the lower
+    levels' tile modes from the view's base level as it does from level
+    0 (Mesa's rule). **To verify in the VM**: `d3dtest` prints
+    `d3dtest: ok   D3 a mip level and a cube face as textures on their
+    own (exact): 0 pixels differ by more than 0 (worst 0)` (an `info:
+    sub-textures: ... refused` line means the runtime refused that
+    SetTexture and its part went unchecked), and the log has two lines
+    `nv50hal: ctx N stage 0 texture handle H (8x8): face 0 level 2 of
+    texture TIC T (32x32, 6 levels), sampled on its own through TIC
+    1024+ (2D, 4 levels)` and `... (4x4): face 2 level 0 of texture TIC
+    T (4x4, 1 levels, cube), sampled on its own through TIC ... (2D, 1
+    levels)`. Wrong colours only at 44..47 x 0..3 (yellow expected)
+    mean the lower levels' tile modes are derived differently: then
+    make views single-level (TIC levels 1).
   - ~~The VxD's PM API maps a caller's selector base without checking its
     limit against the request size~~ (`vxd/main.c` far_to_linear). Done
     2026-11-10 (commit `vxd: check the PM API's selector limits`): the

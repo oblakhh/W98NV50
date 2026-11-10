@@ -22,7 +22,8 @@
  * same way: point sampling in each texture format, bilinear filtering,
  * the address modes, mip levels by size, LOD bias and MAXMIPLEVEL, a
  * linear mip filter, two stages, texture alpha with blending, and a
- * texture written between two draws of one scene. Each device gets its
+ * texture written between two draws of one scene; a mip level and a cube
+ * face set as textures on their own (HAL alone). Each device gets its
  * own textures (video memory for the HAL, system memory for the RGB
  * device) with the same texels. Anisotropic filtering (T9) at 1x..16x on
  * the HAL alone, measured as the contrast of stripes on a steep floor
@@ -1550,6 +1551,90 @@ static DWORD want_cube(DWORD x, DWORD y)
     return 0x101010;
 }
 
+/* A mip level and a cube face set as textures on their own (DX7's
+ * SetTexture takes any surface of a chain; the HAL samples them through
+ * a view of the texture's copy, hal32/d3d/texture.c view_of): the
+ * 32 x 32 tx_levels chain at level 0 (red, pixels 0..31); its level 2
+ * (8 x 8) on its own at LOD 0 (blue, 34..41 x 0..7) and LOD 1 (its next
+ * level, level 3: yellow, 44..47 x 0..3); the 4 x 4 cube map sampled as
+ * a cube once (face 0 texel 1, 1 at 53..56 x 10..13), then its face 2
+ * (+Y) as a 2D texture, 4 x 4 pixels a texel at 34..49 x 10..25. A
+ * SetTexture the runtime refuses is an info line and its part unchecked. */
+static BOOL sub_level_ok, sub_face_ok;
+static void scene_sub_texture(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(32, 32, TF_A8R8G8B8, 6, tx_levels), c = cube_texture(), l1 = NULL, l2 = NULL,
+                         face = NULL;
+    DDSCAPS2 caps;
+    HRESULT hr;
+    DWORD i;
+    sub_level_ok = sub_face_ok = FALSE;
+    if (!t || !c) return;
+    tex_base(d, t);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_POINT);
+    quad(d, -0.5f, -0.5f, 31.5f, 31.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+    if (SUCCEEDED(IDirectDrawSurface7_GetAttachedSurface(t, &caps, &l1)))
+        IDirectDrawSurface7_GetAttachedSurface(l1, &caps, &l2);
+    if (l2) {
+        hr = IDirect3DDevice7_SetTexture(d, 0, l2);
+        if (SUCCEEDED(hr)) {
+            sub_level_ok = TRUE;
+            quad(d, 33.5f, -0.5f, 41.5f, 7.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+            quad(d, 43.5f, -0.5f, 47.5f, 3.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+        } else
+            say("info: sub-textures: SetTexture of mip level 2 refused (%08lx)", hr);
+    } else
+        say("info: sub-textures: mip level 2 not found");
+    IDirect3DDevice7_SetTexture(d, 0, c);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
+    {
+        CTLV v[4];
+        float dir[3];
+        cube_dir(0, -0.5f, -0.5f, dir);
+        for (i = 0; i < 4; i++) {
+            v[i].x = 52.5f + ((i & 1) ? 4.0f : 0.0f);
+            v[i].y = 9.5f + ((i & 2) ? 4.0f : 0.0f);
+            v[i].z = 0.5f;
+            v[i].rhw = 1.0f;
+            v[i].c = 0xFFFFFFFF;
+            v[i].s = 0;
+            v[i].u = dir[0];
+            v[i].v = dir[1];
+            v[i].w = dir[2];
+        }
+        IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, CTLV_FVF, v, 4, 0);
+    }
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_TEXTURE;
+    caps.dwCaps2 = DDSCAPS2_CUBEMAP_POSITIVEY;
+    if (SUCCEEDED(IDirectDrawSurface7_GetAttachedSurface(c, &caps, &face))) {
+        hr = IDirect3DDevice7_SetTexture(d, 0, face);
+        if (SUCCEEDED(hr)) {
+            sub_face_ok = TRUE;
+            quad(d, 33.5f, 9.5f, 49.5f, 25.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+        } else
+            say("info: sub-textures: SetTexture of cube face +Y refused (%08lx)", hr);
+    } else
+        say("info: sub-textures: cube face +Y not found");
+    IDirect3DDevice7_SetTexture(d, 0, NULL);
+    if (face) IDirectDrawSurface7_Release(face);
+    if (l2) IDirectDrawSurface7_Release(l2);
+    if (l1) IDirectDrawSurface7_Release(l1);
+}
+
+static DWORD want_sub_texture(DWORD x, DWORD y)
+{
+    if (x < 32 && y < 32) return tx_levels(0, 0, 0) & 0xFFFFFF;
+    if (x >= 34 && x < 42 && y < 8) return sub_level_ok ? tx_levels(2, 0, 0) & 0xFFFFFF : NOCHECK;
+    if (x >= 44 && x < 48 && y < 4) return sub_level_ok ? tx_levels(3, 0, 0) & 0xFFFFFF : NOCHECK;
+    if (x >= 53 && x < 57 && y >= 10 && y < 14) return cube_texel(0, 1, 1) & 0xFFFFFF;
+    if (x >= 34 && x < 50 && y >= 10 && y < 26) return sub_face_ok ? cube_texel(2, (x - 34) / 4, (y - 10) / 4) & 0xFFFFFF
+                                                                   : NOCHECK;
+    return 0x101010;
+}
+
 /* ------------------------------------------------- DXT (compressed) */
 
 /* block (bx, by) of level l, 8 or 16 bytes */
@@ -1924,6 +2009,8 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     expect_scene(dd, d3d, scene_tex_point, "point sampling, managed R5G6B5 texture", want_point565, 8);
     g_managed = FALSE;
     expect_scene(dd, d3d, scene_cube, "cube map faces and orientation", want_cube, 0);
+    expect_scene(dd, d3d, scene_sub_texture, "a mip level and a cube face as textures on their own", want_sub_texture,
+                 0);
     expect_scene(dd, d3d, scene_dxt1, "DXT1 colours", want_dxt1, 0);
     expect_scene(dd, d3d, scene_dxt1_mip, "DXT1 mip levels (32 to 2)", want_mip, 0);
     scene_fourcc = MAKEFOURCC('D', 'X', 'T', '3');
