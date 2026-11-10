@@ -297,6 +297,12 @@ static u32 far_to_linear(u32 vm, u32 code, u32 farp, u32 size, nv_bool out)
         dbase = (lo >> 16) | (hi & 0xFFu) << 16 | (hi & 0xFF000000u);
         limit = (lo & 0xFFFFu) | (hi & 0x000F0000u);
         if (hi & DESC_G) limit = limit << 12 | 0xFFFu;
+        /* a selector of the VM's own memory below 1 MB + 64 KB (nv50.drv's
+         * DGROUP, seen 2026-11-10: descriptor base 0001cbd0) is reached by the
+         * VMM through the VM's high-linear alias: _SelectorMapFlat gives base +
+         * CB_High_Linear (the control block's second dword, VMM.INC cb_s;
+         * c2800000 in the system VM then), so both are right */
+        if (dbase < 0x110000u && base - dbase == ((const u32 *)vm)[1]) dbase = base;
         if (!pm_desc_untrusted && (!d || dbase != base)) {
             pm_desc_untrusted = NV_TRUE;
             os_err("pm api: _GetDescriptor(%04x) gave %08x:%08x, base %08x, not _SelectorMapFlat's %08x: "
