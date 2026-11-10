@@ -2758,10 +2758,13 @@ static void lscene_modulate_switch(LDEV *d)
     l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_MODULATE);
     if (!l_texture(d, 8, 8, TF_A8R8G8B8, 1, tx_alpha)) return;
     l_quad(d, -0.5f, -0.5f, 31.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
+    /* 16 rows for 8 texels: no pixel centre on a texel edge (20 rows put
+     * one every 2.5 rows, where the HAL and the RGB device pick different
+     * texels: the first VM run, 2026-11-10) */
     if (!l_texture(d, 8, 8, TF_R5G6B5, 1, tx_grid)) return;
-    l_quad(d, 31.5f, -0.5f, 63.5f, 19.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
+    l_quad(d, 31.5f, -0.5f, 63.5f, 15.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
     if (!l_texture(d, 8, 8, TF_A4R4G4B4, 1, tx_alpha)) return;
-    l_quad(d, 31.5f, 19.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
+    l_quad(d, 31.5f, 19.5f, 63.5f, 35.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
 }
 
 /* TEXTUREMAG/MIN LINEAR: bilinear, as the DX7 scene "bilinear" */
