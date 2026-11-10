@@ -1332,6 +1332,24 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **open points 6-8 in the VM** (commits 32cb209/25998af,
+  18bcf8a/5abfb0b, 2fc37b5 as cherry-picked, each deployed and tested
+  before the next).
+  - 6: a DrawPrimitiveUP of 204 vertices ending at a PAGE_NOACCESS page
+    with stride 20 under a 28-byte FVF draws (`stream 0 from user memory:
+    204 vertices ... 4080 bytes read`); MultiplyTransform while recording
+    a state block acts at once and is not in the block (the first scene's
+    expectation, "D3D8 records the product", was wrong: 1336 pixels =
+    exactly the at-once picture; Wine's test_multiply_transform agrees).
+  - 7: DX7's SetTexture of a mip level or a cube face binds texture
+    handle 0 (no texture) in the runtime; the HAL logs that once per
+    context; the scene expects untextured quads and passes.
+  - 8: `ddtest reclaim`: a child with 6 surfaces and 2 textures (2216 KB)
+    leaving by ExitProcess and by TerminateProcess: free video memory
+    back to 246784 KB both times, VxD BOs 9 before and after, 0 waiting;
+    DirectDraw's own cleanup ran first both times (reclaimed by the VxD:
+    0), no BO_OWN error on COM1.
+  - ddtest (273 lines), d3dtest, d3d8test, d3d8test fsaa: 0 failures.
 - 2026-11-10, **open points 1-5, the log ring and nvagent in the VM** (HEAD
   a5f6c68 + the PM-API fix, deployed; VM started with VM_AGENT_PORT=9898).
   - PM API selector check (item 4): the first boot logged `_GetDescriptor(00c7)
