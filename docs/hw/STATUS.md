@@ -1350,6 +1350,8 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     page); the trackbar draws, arrow keys move it in 5 fps steps, the text
     reads "at most 120 fps (2x of 60 Hz)", Apply logged "SETTINGS_SET gen
     23 -> 24: ... fps 120 (0 none)". The display note fits one line now.
+  - The owner, same day: the slider with 3DMark2001, and Max Payne with
+    4x antialiasing and the advertised multisample types: "All good".
 - 2026-11-10, **FSAA in the VM: forced 2x/4x/8x right, 3DMark2001 at 4x
   scores 9259 (bandwidth: no compression yet)** (VM, HEAD 0f6d138 built
   and deployed, host quiet, capview --no-window).
