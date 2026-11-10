@@ -303,7 +303,19 @@ proprietary header is to be added), so they are the first thing to verify.
 That, and the ring-0 crash a wrong register means, is why this is a design
 and not code yet.
 
-Design (one new call through nv50core.vxd, API 10):
+**Owner's decision 2026-11-10: not in the graphics driver.** The
+injection lives in a separate, small dynamic VxD (`nvinput.vxd`, built
+with the same toolchain as nv50core.vxd, shipped only with the test
+tools in `BENCH\`, not installed with the driver). nvagent loads it on
+demand with `CreateFile("\\\\.\\NVINPUT.VXD")` and it unloads when the last
+handle closes; nv50core.vxd and api.h stay untouched. The design below
+was written for nv50core.vxd; read "nv50core.vxd" as "nvinput.vxd" and
+the ioctl as nvinput's own (its own small header in tools/, no API
+bump), with step 3's "does not depend on the GPU" now true by
+construction.
+
+Original design (one new call through nv50core.vxd, API 10; superseded
+by the paragraph above):
 
 1. `vxd/vmm9x.h`: `VXD_ID_VKD 0x000Du`, `VKD_Force_Keys 0x0007`,
    `VXD_ID_VMD 0x000Cu`, `VMD_Post_Pointer_Message 0x0003`,
