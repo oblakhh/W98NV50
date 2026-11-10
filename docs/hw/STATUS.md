@@ -1332,6 +1332,35 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **FSAA in the VM: forced 2x/4x/8x right, 3DMark2001 at 4x
+  scores 9259 (bandwidth: no compression yet)** (VM, HEAD 0f6d138 built
+  and deployed, host quiet, capview --no-window).
+  - `d3d8test fsaa` and `d3dtest fsaa`: 0 failures. Forced 2x/4x/8x on a
+    640x480x32 flip chain: 0 pixels off the sample-table model, every
+    judged edge pixel blended (142/143/95; at 8x two sample positions lie
+    on the scene's diagonal edge, so the test leaves the diagonal out),
+    MULTISAMPLEANTIALIAS FALSE gives binary edges, Lock of the back
+    buffer between draws keeps the antialiased edges and the pixels
+    written through Lock. Kinds 70/78/79, Z companions Z32 kind 41
+    (Z32_S8 kind 62 at 1024x768 in 3DMark).
+  - `fsaa app`: ddtest, d3dtest, d3d8test full runs as before (257 / 145
+    / 309 lines, 0 failures).
+  - F5: with R5G6B5 advertising bits 2|3 the runtime's
+    CheckDeviceMultiSampleType said 2:no 3:yes 4:yes (full screen and
+    windowed): bit n - 1 = D3DMULTISAMPLE_n_SAMPLES
+    (docs/ddi/d3d-handshake.md). No GETMULTISAMPLEQUALITYLEVELS seen.
+  - 3DMark2001 SE default benchmark with `fsaa 4`: **9259** (1x on a
+    quiet host ~23000, entries below). Lobby 104.6/71.6 (1x 333.6/185.7),
+    Dragothic high 89.1, Nature 49.1 (135.1), fill rate 742.5/4409.1
+    (2969/13523), high polygon 84.1/56.4 (143.2/80.6), EBM 163.5, DOT3
+    87.4, VS 114.1, PS 206.0, APS 122.2, sprites 14.7. Single texturing
+    is exactly a quarter: 742 M x 4 samples x 8 bytes = 2969 M x 8 bytes,
+    the fill test is bound by memory bandwidth and every sample is
+    written in full. The MS kinds are allocated without compression tags
+    (Mesa uses the compressed kinds, e.g. 0xf8 for 4x colour): the next
+    FSAA step. Lobby's frames on the capture card look right (shot of
+    the scene at 105 fps, edges smooth; the capture is scaled and JPEG,
+    the pixel tests are the evidence).
 - 2026-11-10, **FSAA step F1: multisampling and the 2D resolve on the
   card match the model, nothing to change** (`build/shader-gpu msaa`,
   card on vfio-pci right after a VM session, HEAD 067c0d0; then `make

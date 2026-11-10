@@ -254,15 +254,12 @@ static void caps8(D3DCAPS8 *c)
 /* ms_flip / ms_blt: MultiSampleCaps.wFlipMSTypes / wBltMSTypes, the DX8
  * multisample types a target of the format takes (docs/fsaa-plan.md,
  * CLAUDE.md rule 1: a bit goes in only after `d3d8test fsaa` passes the
- * type in the VM, F6). The bit encoding (bit n or bit n - 1 for
- * D3DMULTISAMPLE_n_SAMPLES) is not settled by the headers: with the
- * registry DWORD FsaaProbe (HKLM\Software\nvlegacy\nv50, read at
- * every format count request) R5G6B5 gets bits 2 and 3, and `d3d8test
- * fsaa` prints what CheckDeviceMultiSampleType then answers for 2..8:
- * "2 and 3" means bit n, "3 and 4" bit n - 1 (F5). All 0 otherwise. */
+ * type in the VM, F6). Bit n - 1 stands for D3DMULTISAMPLE_n_SAMPLES
+ * (MS_BIT): measured 2026-11-10 (F5) with bits 2 and 3 on R5G6B5, the
+ * runtime's CheckDeviceMultiSampleType answered yes for 3 and 4, no for
+ * 2 (docs/hw/STATUS.md). */
 #define MS_NONE 0, 0
-#define FSAA_PROBE_BITS 0x000C
-static DWORD fsaa_probe;
+#define MS_BIT(n) ((WORD)(1u << ((n) - 1)))
 static const struct { DWORD fmt, ops; WORD ms_flip, ms_blt; } fmt8[] = {
     /* cube maps with mip levels: the formats d3d8test's cube scenes check
      * (UT2003 refuses to start without mipmapped cubes, 2026-11-07) */
@@ -319,9 +316,6 @@ static void driver_info2(LPDDHAL_GETDRIVERINFODATA d)
     case D3DGDI2_TYPE_GETFORMATCOUNT:
         ((DD_GETFORMATCOUNTDATA *)q)->dwFormatCount = N_FMT8;
         n = sizeof(DD_GETFORMATCOUNTDATA);
-        fsaa_probe = hal_reg_dword("FsaaProbe");    /* F5: the encoding probe, see fmt8[] */
-        if (fsaa_probe) D3D_LOG("FsaaProbe %lu: R5G6B5 advertises multisample bits %04x (docs/fsaa-plan.md F5)", fsaa_probe,
-                                FSAA_PROBE_BITS);
         break;
     case D3DGDI2_TYPE_GETFORMAT: {
         DD_GETFORMATDATA *f = (DD_GETFORMATDATA *)q;
@@ -336,8 +330,6 @@ static void driver_info2(LPDDHAL_GETDRIVERINFODATA d)
         f->format.dwOperations = fmt8[f->dwFormatIndex].ops;
         f->format.MultiSampleCaps.wFlipMSTypes = fmt8[f->dwFormatIndex].ms_flip;
         f->format.MultiSampleCaps.wBltMSTypes = fmt8[f->dwFormatIndex].ms_blt;
-        if (fsaa_probe && fmt8[f->dwFormatIndex].fmt == D3DFMT_R5G6B5)
-            f->format.MultiSampleCaps.wFlipMSTypes = f->format.MultiSampleCaps.wBltMSTypes = FSAA_PROBE_BITS;
         n = sizeof(DD_GETFORMATDATA);
         break;
     }

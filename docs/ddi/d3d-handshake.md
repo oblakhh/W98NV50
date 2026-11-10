@@ -86,3 +86,14 @@ DDERR_NODIRECTDRAWHW.
 - Full screen (Billboard, flip-paced: 2,198 calls), every frame carries a
   `SETRENDERTARGET`: after each Flip the runtime names the new back
   buffer again (Flip swaps the chain's memory between its surfaces).
+
+## DX8 format list: multisample types (2026-11-10)
+
+`DDPIXELFORMAT.MultiSampleCaps.wFlipMSTypes` / `wBltMSTypes` in a
+GETFORMAT reply: bit n - 1 stands for D3DMULTISAMPLE_n_SAMPLES. Measured
+in the VM (docs/fsaa-plan.md F5): R5G6B5 with bits 2 and 3 set made the
+DX9.0c runtime's CheckDeviceMultiSampleType answer yes for 3 and 4 and
+no for 2, full screen and windowed alike; all other formats (bits 0)
+answered no. `hal32/d3d/init.c` MS_BIT. The runtime did not send
+D3DGDI2_TYPE_GETMULTISAMPLEQUALITYLEVELS during that run (it is
+answered "1 level" and logged if it arrives).

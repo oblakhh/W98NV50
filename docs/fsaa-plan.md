@@ -20,8 +20,12 @@ the VRAM cost shown in the tab. Rule 1 of CLAUDE.md governs the caps:
 the conformance scene of step F6 passes in the VM.
 
 **Status 2026-11-10: F1 passed on the card** (`build/shader-gpu msaa`, 0 checks
-failed, no constant changed; docs/hw/STATUS.md 2026-11-10); F2-F5 written,
-not yet run in the VM. Before F1 ran: the
+failed, no constant changed); in the VM forced 2x/4x/8x pass `d3d8test
+fsaa` and `d3dtest fsaa`, `fsaa app` leaves ddtest/d3dtest/d3d8test as
+before, F5 settled (bit n - 1), 3DMark2001 runs at 4x but scores 9259
+(about 23000 at 1x): no colour/Z compression yet, the next step
+(docs/fsaa-compression-plan.md); F4 (the tab) not yet clicked through
+(docs/hw/STATUS.md 2026-11-10). Before F1 ran: the
 card block (the VM off, the card on vfio-pci, SETUP.md): `make &&
 build/shader-gpu msaa` (also in `make hw-test`); read the `msaa:` lines:
 every `FAIL` names what the model got wrong (an element's sample
@@ -590,8 +594,9 @@ capture card shows smoothed edges in Bend / 3DMark2001; with `fsaa app`
 every count unchanged; ddtest unchanged. *Where:* written on Linux
 (after or alongside F1; the method values come from F1), checked in
 the VM.
-*Status 2026-11-10: code written, `make win98` clean, not run* (`p6:
-fsaa: F2`). `SURFREC` has `ms/ms_x/ms_y/ms_app/ms_forced`, `sh_bytes`,
+*Status 2026-11-10: passed in the VM* (F3 scenes, forced 2x/4x/8x;
+3DMark2001 at 4x). As written (`p6:
+fsaa: F2`): `SURFREC` has `ms/ms_x/ms_y/ms_app/ms_forced`, `sh_bytes`,
 the 8x intermediate `sh_tmp_*` and the Z companion `zms_*`;
 `shadow_attach` picks the level (ms_app, else the setting for
 `r->window` members, else 1), checks the budget (shadow + intermediate
@@ -620,7 +625,8 @@ printed. *Files:* `tools/win98/d3d8test/d3d8test.c`,
 in the VM (part (b) done; STATUS.md); the explicit variants report
 "not supported" from `CheckDeviceMultiSampleType` (no caps yet) and
 skip. *Where:* Linux, then VM.
-*Status 2026-11-10: written and building, not run* (`p6: fsaa: F3`).
+*Status 2026-11-10: run, 0 failures in both programs* (forced levels;
+the explicit scenes SKIP until F6). As written (`p6: fsaa: F3`):
 `d3d8test fsaa`: CheckDeviceMultiSampleType printed per format and
 type (F5's readout); forced on a full-screen 640x480 device with a
 lockable back buffer and D16 at app/2x/4x/8x (the device created after
@@ -662,8 +668,10 @@ the explicit scenes still skipped. *Files:* `hal32/d3d/init.c`,
 `d3d8test.c`. *Done when:* the encoding is known and in
 `docs/ddi/d3d-handshake.md` (whether the 9x DX8 runtime also sends
 `GETMULTISAMPLEQUALITYLEVELS`). *Where:* Linux, VM (ten minutes).
-*Status 2026-11-10: written and building, not run* (`p6: fsaa: F5`).
-Deviation: the probe bits are behind the registry DWORD `FsaaProbe`
+*Status 2026-11-10: done*: bit n - 1 (R5G6B5 with bits 2|3 answered
+"2:no 3:yes 4:yes", full screen and windowed; `MS_BIT` in init.c; the
+probe switch removed after the measurement; d3d-handshake.md). As
+written (`p6: fsaa: F5`), deviation: the probe bits are behind the registry DWORD `FsaaProbe`
 (HKLM\Software\nvlegacy\nv50, read at every GETFORMATCOUNT like
 PsDebug), not behind the fsaa setting: forcing a level must not change
 what the format list advertises. With it set, R5G6B5 gets
