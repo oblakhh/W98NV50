@@ -1,6 +1,10 @@
 # FSAA step C: colour/Z compression for the multisampled surfaces
 
-Status 2026-11-10: plan, nothing implemented. Follows docs/fsaa-plan.md
+Status 2026-11-10: plan; per step:
+- C0 2026-11-10: written, not run (`build/shader-gpu bw`,
+  shader/tests/gpu/bw_gpu.c).
+
+Follows docs/fsaa-plan.md
 (T10 done: forced 2x/4x/8x correct, 3DMark2001 SE 9259 at 4x against
 ~23000 at 1x). Read-only research on ref/ and the code; every claim
 below carries its evidence, anything without is marked **unverified**.

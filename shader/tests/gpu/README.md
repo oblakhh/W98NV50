@@ -76,7 +76,10 @@ fixed-function suite, `run_gpu.c` the commands (smoke, fixtures, ff,
 the probes filter, cube, tri, `assume
 [exit|cbound|cube|zerowins|texmask|texinf|texwrap|texraw]`, and `nv50
 [-v] [first count]`). `assume_gpu.c` holds the micro-tests, `nv50_gpu.c`
-runs test_nv50.c's programs.
+runs test_nv50.c's programs. `msaa_gpu.c` is T10's multisampling check
+(`msaa [2|4|8]`, docs/fsaa-plan.md F1); `bw_gpu.c` the bus baseline of
+docs/fsaa-compression-plan.md C0 (`bw`: the clocks, 2D fill and copy
+GB/s, full-screen quads at 1x/2x/4x/8x uncompressed; numbers only).
 
 Debugging switches (environment):
 - `GPU3D_TRACE=1` prints each program's code offsets.
