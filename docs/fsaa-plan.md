@@ -614,6 +614,16 @@ done; README/plan status. *Files:* `tab32/nv50cpl.{c,h,rc}`,
 `OPENPOINTS.md`. *Done when:* Apply in the tab followed by a game start
 shows the change on the capture card; the cost line matches
 `nv50_fsaa_cost`. *Where:* Linux, VM.
+*Status 2026-11-10: written and building, not run* (`p6: fsaa: F4`):
+"Antialiasing (FSAA): Application's choice / 2x / 4x / 8x" (`IDC_FSAA`
+139, label 125, note 126; the D3D group grew by 28 dialog units, the
+fan and about groups moved down, the page is 282 high) and the note
+from `nv50_fsaa_cost(fb_width, fb_height, fb_bpp, level, stencil,
+2)` against min(vram, 256 MB) - fb_gpu_size ("At 1024x768x32: 36 MB
+of video memory per game (of 240 MB). Applies to the next full-screen
+game." / "... does not fit the 240 MB; 4x will be used."), updated on
+every selection; `nv50cpl.dll` links core/msaa.c. README / plan text
+in F8.
 
 **F5 — The DX8 format-list encoding probe (Linux to write, VM to
 run).** `fmt8[]` gets a `ms_flip` / `ms_blt` pair; a build with the two
@@ -624,6 +634,16 @@ the explicit scenes still skipped. *Files:* `hal32/d3d/init.c`,
 `d3d8test.c`. *Done when:* the encoding is known and in
 `docs/ddi/d3d-handshake.md` (whether the 9x DX8 runtime also sends
 `GETMULTISAMPLEQUALITYLEVELS`). *Where:* Linux, VM (ten minutes).
+*Status 2026-11-10: written and building, not run* (`p6: fsaa: F5`).
+Deviation: the probe bits are behind the registry DWORD `FsaaProbe`
+(HKLM\Software\nvlegacy\nv50, read at every GETFORMATCOUNT like
+PsDebug), not behind the fsaa setting: forcing a level must not change
+what the format list advertises. With it set, R5G6B5 gets
+`wFlipMSTypes = wBltMSTypes = 0x000C` (bits 2 and 3); `d3d8test fsaa`
+prints "CheckDeviceMultiSampleType R5G6B5 ...: 2:yes 3:yes 4:no" (bit
+n) or "2:no 3:yes 4:yes" (bit n - 1). `fmt8[]` carries `ms_flip` /
+`ms_blt` (all 0). GETMULTISAMPLEQUALITYLEVELS is answered "1 level"
+and logged if it ever arrives. With `FsaaProbe` absent nothing changes.
 
 **F6 — Part (a): the caps (VM).** The real bits for X8R8G8B8 / A8R8G8B8
 / R5G6B5 and the Z formats at 2x and 4x (8x once F1's two-pass resolve
