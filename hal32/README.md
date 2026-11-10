@@ -199,8 +199,17 @@ Design decisions taken for D3 (2026-11-03):
 - Bump maps: V8U8 and X8L8V8U8 (du, dv signed, luminance unsigned in .z
   through the TIC's per-component types and swizzle); the bump-env
   matrices and luminance scale/offset go to the pixel program's aux
-  c-space (constant buffer 2). L6V5U5 is not offered: the G92 reads its
-  5-bit du/dv unsigned.
+  c-space (constant buffer 2). L6V5U5: the G92 reads its 5-bit du/dv
+  unsigned (B6G5R5, STATUS.md 2026-11-03), so its block-linear copy is
+  X8L8V8U8, converted by the CPU at every upload (`d3d/texconv.h`: D3D's
+  normalisation as Windows drivers do it per Wine's test_signed_formats,
+  15 -> 1.0, -16 -> -1.0, negative v -> v * 8, positive v -> v * 8 +
+  v / 2, luminance round(L * 255 / 63)); the surface keeps its 16-bit
+  texels, so Lock, Blt, TEXBLT and managed textures need nothing else.
+  The rows are read from the surface's mapping (uncached video memory)
+  into a buffer, converted into the vertex ring in bands of up to 1 MB,
+  and copied by the 2D engine into their rows of the copy
+  (`blt_copy_rows`). Not offered yet (rule 1: d3dtest's L6V5U5 scenes).
 - Cube maps: Mesa's layout (faces in D3D's order, each a mip chain, face
   stride = the chain aligned to level 0's tile); DirectDraw creates them
   in video memory only after GetDriverInfo(GUID_DDMoreSurfaceCaps)

@@ -119,6 +119,7 @@ DWORD format_bpp(const DDPIXELFORMAT *pf)
         case MAKEFOURCC('D', 'X', 'T', '5'): return 8;
         case D3DFMT_Q8W8V8U8:           /* DX8 formats with no DDPIXELFORMAT: the D3DFORMAT as the FOURCC */
         case D3DFMT_V16U16: return 32;
+        case D3DFMT_L6V5U5: return 16;  /* if the runtime ever sends it so (it has a DDPIXELFORMAT, DDPF_BUMPDUDV) */
         }
         return 0;
     }

@@ -30,6 +30,7 @@
 #include "g3d.h"
 #include "hw/nv50_defs.h"
 #include "ir/ir.h"
+#include "d3d/texconv.h"
 
 #define MAX_TEX    1024                 /* TIC entries 0..1023 (the table has 2048) */
 #define MAX_LEVELS 13                   /* 4096 x 4096 */
@@ -54,50 +55,58 @@ typedef struct {
     DWORD tic0;
     DWORD copy, cpb;                    /* 2D-engine format of a raw copy, its bytes per pixel */
     const char *name;
+    DWORD conv;                         /* CONV_*: the copy is not the surface's texels (bpb is the copy's) */
 } TXFMT;
+#define CONV_NONE   0
+#define CONV_L6V5U5 1                   /* an L6V5U5 surface, an X8L8V8U8 copy (texconv.h) */
 #define BGRA8 NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4
 #define RAW16 NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2
 static const TXFMT fmts[] = {
     { 32, 0x00FF0000, 0xFF000000, 0, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, A), BGRA8,
-      "A8R8G8B8" },
+      "A8R8G8B8", CONV_NONE },
     { 32, 0x00FF0000, 0, 0, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), BGRA8,
-      "X8R8G8B8" },
-    { 16, 0xF800, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_B5G6R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16, "R5G6B5" },
+      "X8R8G8B8", CONV_NONE },
+    { 16, 0xF800, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_B5G6R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
+      "R5G6B5", CONV_NONE },
     { 16, 0x7C00, 0x8000, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, A), RAW16,
-      "A1R5G5B5" },
+      "A1R5G5B5", CONV_NONE },
     { 16, 0x7C00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
-      "X1R5G5B5" },
+      "X1R5G5B5", CONV_NONE },
     { 16, 0x0F00, 0xF000, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, A), RAW16,
-      "A4R4G4B4" },
+      "A4R4G4B4", CONV_NONE },
     { 16, 0x0F00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
-      "X4R4G4B4" },
+      "X4R4G4B4", CONV_NONE },
     /* bump maps: du and dv signed, luminance unsigned in .z (FF.md: the
      * fixed-function programs read du, dv from .xy and L from .z) */
     { 16, 0x00FF, 0, BUMP, 1, 2, NV_TIC_0_COMPONENTS_SIZES_G8R8 | BUMP4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), RAW16,
-      "V8U8" },
-    /* not L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the
-     * TIC type says (STATUS.md 2026-11-03) */
+      "V8U8", CONV_NONE },
+    /* L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the
+     * TIC type says (STATUS.md 2026-11-03), so the copy is X8L8V8U8,
+     * converted by the CPU on upload (upload_conv, texconv.h); the
+     * surface keeps its 16-bit texels for Lock, Blt and TEXBLT */
+    { 16, 0x001F, 0xFC00, BUMP, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | BUMP4 | SWZ(R, G, B, ONE_FLOAT), BGRA8,
+      "L6V5U5", CONV_L6V5U5 },
     { 32, 0x00FF, 0x00FF0000, BUMP, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | BUMP4 | SWZ(R, G, B, ONE_FLOAT), BGRA8,
-      "X8L8V8U8" },
+      "X8L8V8U8", CONV_NONE },
     /* DX8's four-component and 16-bit bump formats (normal maps for
      * pixel shaders, 3DMark2001's Nature and pixel shader tests): the
      * runtime passes the D3DFORMAT as the FOURCC; all components signed */
     { 32, 0, 0, D3DFMT_Q8W8V8U8, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | SNORM4 | SWZ(R, G, B, A), BGRA8,
-      "Q8W8V8U8" },
+      "Q8W8V8U8", CONV_NONE },
     { 32, 0, 0, D3DFMT_V16U16, 1, 4, NV_TIC_0_COMPONENTS_SIZES_R16_G16 | SNORM4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), BGRA8,
-      "V16U16" },
+      "V16U16", CONV_NONE },
     /* DXT: Mesa's DXT1_RGBA, DXT3_RGBA, DXT5_RGBA; DXT2 and DXT4 are the
      * same blocks with premultiplied colour, which sampling ignores */
     { 4, 0, 0, MAKEFOURCC('D', 'X', 'T', '1'), 4, 8, NV_TIC_0_COMPONENTS_SIZES_DXT1 | UNORM4 | SWZ(R, G, B, A), BGRA8,
-      "DXT1" },
+      "DXT1", CONV_NONE },
     { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '2'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT23 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT2" },
+      BGRA8, "DXT2", CONV_NONE },
     { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '3'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT23 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT3" },
+      BGRA8, "DXT3", CONV_NONE },
     { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '4'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT45 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT4" },
+      BGRA8, "DXT4", CONV_NONE },
     { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '5'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT45 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT5" },
+      BGRA8, "DXT5", CONV_NONE },
 };
 #define NFMT (sizeof fmts / sizeof fmts[0])
 
@@ -157,7 +166,7 @@ static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
     DWORD i, rmask, amask;
     if (r->fourcc) {
         for (i = 0; i < NFMT; i++)
-            if (fmts[i].fourcc == r->fourcc) return i;
+            if (fmts[i].fourcc == r->fourcc || (r->fourcc == D3DFMT_L6V5U5 && fmts[i].conv == CONV_L6V5U5)) return i;
         return NFMT;
     }
     if ((s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (s->lpGbl->ddpfSurface.dwFlags & DDPF_BUMPDUDV)) {
@@ -624,6 +633,39 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
     }
 }
 
+/* A level whose copy is not its texels (CONV_L6V5U5): the CPU converts
+ * the surface's rows into the vertex ring, in bands of at most
+ * CONV_BAND bytes, and the 2D engine copies each band into its rows of
+ * the block-linear copy. The surface is read through its CPU mapping
+ * (uncached video memory: one row at a time into a buffer with wide
+ * reads, then converted), after the GPU is done writing it (a Blt). */
+#define CONV_BAND (1u << 20)
+static void upload_conv(TEX *t, SURFREC *r, DWORD l, DWORD off, DWORD tm)
+{
+    static BYTE row[4096 * 2];
+    const TXFMT *f = &fmts[t->fmt];
+    DWORD w = blocks_x(t, l), h = blocks_y(t, l), aligned = (w * f->bpb + 63) & ~63ul, sbytes = w * (f->bpp / 8);
+    DWORD band = CONV_BAND / aligned, y0, y, n;
+    if (sbytes > sizeof row) return;
+    if (!band) band = 1;
+    chan_wait(r->last_seq, PW_TEXCONV);
+    for (y0 = 0; y0 < h; y0 += n) {
+        u64 src;
+        BYTE *dst;
+        n = h - y0 < band ? h - y0 : band;
+        if (!(dst = d3dhw_ring(aligned * n + 256, &src))) return;
+        dst += (DWORD)((256 - (src & 255)) & 255);
+        src = (src + 255) & ~(u64)255;
+        PROF_BYTES(PB_CPUCOPY, sbytes * n);
+        for (y = 0; y < n; y++) {
+            CopyMemory(row, (const BYTE *)r->cpu + (y0 + y) * r->pitch, sbytes);
+            texconv_l6v5u5(row, dst + y * aligned, w);
+        }
+        PROF_BYTES(PB_GPUCOPY, w * f->bpb * n);
+        blt_copy_rows(t->gpu + off, tm, w, h, y0, src, aligned, n, f->copy);
+    }
+}
+
 /* face k level l from its DirectDraw surface into the block-linear copy */
 static void upload(TEX *t, DWORD k, DWORD l)
 {
@@ -633,6 +675,11 @@ static void upload(TEX *t, DWORD k, DWORD l)
           rows = blocks_y(t, l);
     u64 src = r->gpu;
     DWORD pitch = r->pitch;
+    if (f->conv) {
+        PROF_COUNT(PK_TEXUP, 1);
+        upload_conv(t, r, l, off, tm);
+        return;
+    }
     if (pitch % 64) {                   /* rows the 2D engine does not take: realigned by the CPU */
         DWORD y, aligned = (row + 63) & ~63ul;
         BYTE *dst = d3dhw_ring(aligned * rows + 256, &src);

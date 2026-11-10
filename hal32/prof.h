@@ -63,6 +63,7 @@ enum {
     PW_FREE,        /* a surface, flip chain or shadow freed */
     PW_INIT,        /* channel and 3D buffers set up, torn down */
     PW_VBLANK,      /* WaitForVerticalBlank */
+    PW_TEXCONV,     /* a converted texture upload (L6V5U5): the level's last writer done */
     PW_N
 };
 #define PC_N (PC_WAIT + PW_N)

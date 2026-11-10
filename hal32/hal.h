@@ -142,6 +142,9 @@ DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = 
  * same format both sides */
 void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
                DWORD fmt);
+/* rows y .. y + h - 1 of a block-linear w x dst_h surface from a
+ * pitch-linear w x h source (a texture level in bands) */
+void  blt_copy_rows(u64 dst, DWORD dst_tm, DWORD w, DWORD dst_h, DWORD y, u64 src, DWORD src_pitch, DWORD h, DWORD fmt);
 /* A scaled 2D-engine blit with its control word (core/msaa.h
  * nv50_ms_blit: the multisample resolve and the replication upload),
  * from (0, 0) of the source to (0, 0) of the destination, each

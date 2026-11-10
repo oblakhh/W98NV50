@@ -308,6 +308,24 @@ void blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, 
     st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
 
+/* rows y .. y + h - 1 of a block-linear w x dst_h surface (tile mode
+ * dst_tm) from a pitch-linear w x h source: a texture level copied in
+ * bands (d3d/texture.c upload_conv) */
+void blt_copy_rows(u64 dst, DWORD dst_tm, DWORD w, DWORD dst_h, DWORD y, u64 src, DWORD src_pitch, DWORD h, DWORD fmt)
+{
+    if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_COLOR_KEY_WORDS +
+                          PB_NV50_2D_BLIT_WORDS)) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    pb_nv50_2d_color_key(PB(), 0, 0, 0);
+    pb_nv50_2d_surface_tiled(PB(), 0, dst, dst_tm, w, dst_h, fmt);
+    pb_nv50_2d_surface(PB(), 1, src, src_pitch, w, h, fmt);
+    pb_nv50_2d_blit(PB(), 0, y, w, h, 0, 0);
+    st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
+}
+
 void blt_ms(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD fmt, const struct nv50_ms_blit *b)
 {
     if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_COLOR_KEY_WORDS +
