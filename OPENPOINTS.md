@@ -225,23 +225,24 @@ stabilisation and compatibility, then OpenGL (section 6).
     the DLL unloads with processes still counted as attached (a process
     killed without DLL_PROCESS_DETACH); `hal32/nv50hal.c` `attached`.
   - ~~`vid_used` counts only surface BOs, not texture copies, render-target
-    shadows or the 3D buffers~~: done 2026-11-10 (commit `hal: count
-    texture copies, shadows and the 3D buffers in vid_used`). vid_used
-    now holds every VRAM BO of the HAL: surfaces (both BOs of a
-    compressed Z, as before), texture copies, shadows at every level
-    (1x too) with the 8x intermediates, Z companions (as before), the six
-    3D buffers; GetAvailDriverMemory and DDCAPS' free report vid_total()
-    less it, and CreateSurface refuses a texture or render target that
-    does not fit with the copy it will need (its size again; a 1x
-    shadow). The FSAA fit check uses the same counter. Consequence: a
-    texture now costs twice its size in the 240 MB budget (vid_total),
-    as it does in VRAM, so games see half the texture room they saw
-    before (DESIGN.md: the GPU's own copies may use VRAM beyond the
-    Windows-facing cap; if a game runs short, raise the budget for the
-    GPU-only copies instead of counting them against the cap). **To run
-    in the VM**: `d3d8test limits`, the `memory:` lines (a 4 MB texture
-    takes 4 MB at creation and 8 MB once drawn, a render target the
-    same, all back after Release).
+    shadows or the 3D buffers~~: done 2026-11-10 with two budgets (commit
+    `hal: a GPU-side VRAM budget for the HAL's own copies`, replacing the
+    single counter of `hal: count texture copies, ...`). What Windows sees
+    is unchanged: `vid_used` against vid_total() counts what the
+    application asked for (its surfaces; a compressed Z as before), and
+    GetAvailDriverMemory/DDCAPS report that. The GPU-only copies (texture
+    copies, shadows at every level, 8x intermediates, Z companions, the
+    six 3D buffers) are counted in `vid_gpu_used` against the core's VRAM
+    heap beyond the BAR1 window, the instance memory, a 32 MB margin and
+    the Windows-facing total (hal32/surface.c vid_budget_init, logged as
+    `VRAM budgets: ...`; about 700 MB on the 1 GB card), as DESIGN.md has
+    it. The FSAA fit check and the Z companions use the GPU budget (one
+    level down when it does not fit, as before); a texture copy, 1x
+    shadow or 3D buffer that does not fit is refused, one line each.
+    **To run in the VM**: `d3d8test limits`, the `memory:` lines (a 4 MB
+    texture and a render target each take their own size, nothing more
+    once drawn, all back after Release), and the `VRAM budgets:` line in
+    the HAL log.
   - A mip level or cube face set as a texture on its own draws untextured
     without a log line (`hal32/d3d/texture.c` tex_slot).
   - ~~The VxD's PM API maps a caller's selector base without checking its

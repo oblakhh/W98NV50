@@ -16,20 +16,65 @@
 
 #define MAX_SURFACES 4096
 static SURFREC surfs[MAX_SURFACES];
-/* The VRAM the HAL holds, against vid_total() (2026-11-10; before, only
- * the surfaces' BOs): the surfaces (both BOs of a compressed Z buffer),
- * the textures' block-linear copies (d3d/texture.c), the render targets'
- * shadows at every level with their 8x intermediates and the Z
- * companions (d3d/shadow.c), and the 3D context's buffers (d3d/hw.c).
- * GetAvailDriverMemory reports vid_total() less this, and CreateSurface
- * refuses what does not fit together with the copy it will need. */
+/* Two budgets (2026-11-10, OPENPOINTS.md "vid_used counts only surface
+ * BOs"; DESIGN.md: Windows sees at most the capped total, the GPU's own
+ * copies use the VRAM beyond it):
+ *
+ *   vid_used / vid_total()          what the application asked for: its
+ *       surfaces (a compressed Z buffer's GPU-only BO and its 4 KiB
+ *       stand-in, the surface's own size, as before). GetAvailDriverMemory
+ *       and DDCAPS report vid_total() less vid_used; CreateSurface refuses
+ *       what does not fit, in the line CreateSurface32 logs.
+ *   vid_gpu_used / vid_gpu_total()  the HAL's GPU-only copies: textures'
+ *       block-linear copies (d3d/texture.c), render-target shadows at
+ *       every level with the 8x intermediates and the Z companions
+ *       (d3d/shadow.c), the 3D context's buffers (d3d/hw.c); checked with
+ *       vid_gpu_room() against the core's VRAM heap beyond the window and
+ *       the Windows-facing budget (vid_budget_init). Each refusal is one
+ *       log line where it happens. */
 DWORD vid_used;
+DWORD vid_gpu_used;
+static DWORD gpu_budget;
 
 /* What DirectDraw may count as video memory: the Windows-facing VRAM total
  * (capped, DESIGN.md) less the window the primary lives in. */
 DWORD vid_total(void)
 {
     return blk->vramSize > blk->fbWindow ? blk->vramSize - blk->fbWindow : 0;
+}
+
+/* The core's VRAM heap (core/bo.c nv50_vram_init): the usable VRAM (less
+ * the VBIOS's head and tail) from the end of the BAR1 identity window,
+ * less the instance-memory carve-out (core/instmem.c: VRAM / 16 within
+ * 8..32 MB) and a margin for the core's and nv50.drv's own buffers
+ * (channels, pushbuffers, the GDI channel's surfaces); of that, what
+ * the Windows-facing budget does not hold is the GPU copies' budget. On
+ * the 1 GB GTS 250 about 700 MB. From GET_INFO at chan_init. */
+#define GPU_MARGIN (32ul << 20)
+void vid_budget_init(const struct nv50_info *info)
+{
+    u64 heap = info->vram_usable, ident = info->fb_gpu_size ? info->fb_gpu_size : (16ul << 20);
+    u64 im = info->vram_size / 16, take;
+    if (im < (8ul << 20)) im = 8ul << 20;
+    if (im > (32ul << 20)) im = 32ul << 20;
+    take = ident + im + GPU_MARGIN + vid_total();
+    heap = heap > take ? heap - take : 0;
+    if (heap > 0xFFFFFFFFull) heap = 0xFFFFFFFFull;
+    if ((DWORD)heap != gpu_budget)
+        hal_log("VRAM budgets: %lu MB for Windows' surfaces, %lu MB for the GPU's own copies (heap of %lu MB usable, "
+                "window %lu MB, instance memory %lu MB, margin %lu MB)", vid_total() >> 20, (DWORD)(heap >> 20),
+                (DWORD)(info->vram_usable >> 20), (DWORD)(ident >> 20), (DWORD)(im >> 20), GPU_MARGIN >> 20);
+    gpu_budget = (DWORD)heap;
+}
+
+DWORD vid_gpu_total(void)
+{
+    return gpu_budget;
+}
+
+BOOL vid_gpu_room(DWORD bytes)
+{
+    return (u64)vid_gpu_used + bytes <= gpu_budget;
 }
 
 SURFREC *surf_of(LPDDRAWI_DDRAWSURFACE_GBL g)
@@ -148,7 +193,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out, zout;
-    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0, reserve;
+    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1, zc, zin_kind = 0;
     BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE;
     for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
         ;
@@ -178,16 +223,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
                                   stencil ? 64 : 32, ms);
     }
     in.size = (u64)pitch * rows;
-    /* what the surface will cost besides itself, made later (vid_used
-     * counts it then): a texture's block-linear copy, about its own size
-     * (one per level, each level a surface of its own), and a render
-     * target's single-sampled shadow; a multisampled shadow is checked by
-     * shadow_attach, which falls back a level when it does not fit */
-    reserve = 0;
-    if (!zeta && (s->ddsCaps.dwCaps & DDSCAPS_TEXTURE)) reserve += (DWORD)in.size;
-    if (!zeta && (s->ddsCaps.dwCaps & DDSCAPS_3DDEVICE) && (bpp == 16 || bpp == 32))
-        reserve += nv50_ms_surface_bytes(g->wWidth, g->wHeight, bpp, 1);
-    if (!in.size || vid_used + in.size + reserve > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
+    if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
     zc = 0;
     if (zeta && ms >= 4) {
         /* docs/fsaa-compression-plan.md C4: a 4x/8x Z buffer is compressed
@@ -389,9 +425,9 @@ static DWORD CreateSurface32_body(LPDDHAL_CREATESURFACEDATA d)
         DWORD bpp = surface_bpp(s);
         hr = bpp ? surf_alloc(s, bpp) : DDERR_INVALIDPIXELFORMAT;
         if (hr != DD_OK)
-            hal_log("CreateSurface %lux%lu, %lu bpp, caps %08lx: error %08lx, %lu KB in use",
+            hal_log("CreateSurface %lux%lu, %lu bpp, caps %08lx: error %08lx, %lu of %lu KB in use",
                     (DWORD)s->lpGbl->wWidth, (DWORD)s->lpGbl->wHeight, bpp, s->ddsCaps.dwCaps, (DWORD)hr,
-                    vid_used >> 10);
+                    vid_used >> 10, vid_total() >> 10);
     }
     if (hr != DD_OK)
         while (i-- > 1) {                /* undo the ones before the failure */

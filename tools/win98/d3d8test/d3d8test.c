@@ -2876,13 +2876,14 @@ static void scene_limits(void)
 }
 
 /* GetAvailableTextureMem against what a texture and a render target take
- * (OPENPOINTS.md "vid_used counts only surface BOs"; hal32/surface.c
- * vid_used): a 1024x1024 32-bit texture (4 MB) in D3DPOOL_DEFAULT takes
- * its surface at CreateTexture and its block-linear copy at the first draw
- * that samples it, 8 MB in all; a 1024x1024 render target takes its
- * surface and, once drawn into, its shadow. Released, everything comes
- * back. The runtime rounds to a MB: 1.5 MB of slack each way. A draw
- * first, so the 3D context's buffers are not counted in the middle. */
+ * (OPENPOINTS.md "vid_used counts only surface BOs"; hal32/surface.c, the
+ * two budgets): the Windows-facing count holds what the application asked
+ * for, so a 1024x1024 32-bit texture (4 MB) in D3DPOOL_DEFAULT takes its
+ * 4 MB at CreateTexture and nothing more at the first draw that samples
+ * it (its block-linear copy is in the GPU's own budget); a 1024x1024
+ * render target takes its size, its shadow nothing more. Released,
+ * everything comes back. The runtime rounds to a MB: 1.5 MB of slack
+ * each way. */
 #define MEM_SLACK (1536u << 10)
 static UINT mem_avail(void) { return IDirect3DDevice8_GetAvailableTextureMem(g_dev); }
 
@@ -2919,7 +2920,6 @@ static void memory_tests(void)
     IDirect3DSurface8 *rt = NULL;
     UINT m0, m1, m2, m3;
     HRESULT hr;
-    mem_draw(NULL);
     m0 = mem_avail();
     hr = IDirect3DDevice8_CreateTexture(g_dev, 1024, 1024, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &t);
     check(SUCCEEDED(hr), "memory: 1024x1024 A8R8G8B8 texture in D3DPOOL_DEFAULT (%08lx)", hr);
@@ -2928,7 +2928,7 @@ static void memory_tests(void)
         mem_check("CreateTexture 1024x1024x32 (its surface)", m0, m1, size);
         mem_draw(t);
         m2 = mem_avail();
-        mem_check("the texture drawn with (surface and block-linear copy)", m0, m2, 2 * size);
+        mem_check("the texture drawn with (its copy is the GPU's, not counted)", m0, m2, size);
         IDirect3DTexture8_Release(t);
         m3 = mem_avail();
         mem_check("the texture released", m0, m3, 0);
@@ -2944,7 +2944,8 @@ static void memory_tests(void)
         if (SUCCEEDED(hr)) {
             mem_draw(NULL);
             m2 = mem_avail();
-            mem_check("the render target drawn into (surface and shadow)", m0, m2, 2u * 1024u * 1024u * (g_bpp / 8));
+            mem_check("the render target drawn into (its shadow is the GPU's, not counted)", m0, m2,
+                      1024u * 1024u * (g_bpp / 8));
         }
         IDirect3DDevice8_SetRenderTarget(g_dev, g_rt, g_z);
         IDirect3DSurface8_Release(rt);
