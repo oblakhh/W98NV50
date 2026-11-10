@@ -1,7 +1,8 @@
 /*
  * ffps.c - fixed-function pixel program generator: struct ffps_key -> IR
  * module. The D3D texture-stage cascade (up to 8 stages, every D3DTOP_*),
- * specular add and fog. Alpha test, blending and depth stay in hardware.
+ * specular add, fog and the 16-bpp dither (dither.c). Alpha test, blending
+ * and depth stay in hardware.
  *
  * Formulas: D3D9 SDK "D3DTEXTUREOP" and "Texture Blending" pages (as
  * documented, not in the repo), cross-read with Wine's FFP fragment
@@ -198,7 +199,7 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     if (!k || !m) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: NULL key or module");
     if (ir_module_init(m, SH_STAGE_PIXEL)) return sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffps: out of memory");
     if (k->version != FF_KEY_VERSION || k->nstages > FF_MAX_STAGES || k->fog > FFPS_FOG_EXP2 || k->fog_pos > 1 ||
-        (k->fog_pos && k->fog < FFPS_FOG_LINEAR)) {
+        (k->fog_pos && k->fog < FFPS_FOG_LINEAR) || k->dither > FFPS_DITHER_444) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: bad key (version %u, %u stages, fog %u)",
                            k->version, k->nstages, k->fog);
@@ -261,6 +262,8 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
         if (k->fog == FFPS_FOG_SPECALPHA) in_specular(&p);    /* the slot the key builder expects */
         ffg_fog(g, k->fog, &fc, p.cur);
     }
+    /* last, as the ROP's conversion would be: the 16-bpp dither */
+    if (k->dither != FFPS_DITHER_NONE) ffg_dither(g, k->dither, p.cur);
     ffg_mov(g, ffg_do(oc, IR_MASK_XYZW), ffg_t(p.cur));
 
     if (g->err) {

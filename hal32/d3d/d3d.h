@@ -105,6 +105,11 @@ typedef struct {
     int   vs_idx, ps_idx;               /* their entries when the serials were taken */
     float vs_const[256][4];             /* SETVERTEXSHADERCONST, declaration CONSTMEM */
     float ps_const[8][4];               /* SETPIXELSHADERCONST */
+    /* pre-DX7 contexts (interface < 3, legacy.c): the DX5/DX6 texture
+     * render states as stage-0 states */
+    DWORD legacy_blend;                 /* TEXTUREMAPBLEND as last set, 0: never */
+    BYTE  legacy_alpha_fix;             /* it is MODULATE: stage 0's alpha follows the texture's format */
+    BYTE  legacy_setting;               /* inside legacy.c's own d3d_set_tss calls */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
     DWORD dirty;                        /* D3DDIRTY_* */
@@ -160,6 +165,11 @@ void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
 void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, const DWORD *avail,
                DWORD n_v, const BYTE *ib, DWORD istride, DWORD sub);
 void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
+
+/* legacy.c: pre-DX7 contexts (interface < 3) */
+BOOL  d3d_legacy_rs(D3DCTX *c, DWORD rs, DWORD v);     /* TRUE: a DX5/DX6 texture state, now stage-0 state */
+DWORD d3d_legacy_tss(D3DCTX *c, DWORD tss, DWORD v);   /* a stage-0 colour/alpha write under MODULATE: the value to keep */
+void  d3d_legacy_texture(D3DCTX *c);                   /* stage 0's texture changed under MODULATE */
 
 /* tnl.c: transform and lighting state (D4) */
 void tnl_init(D3DCTX *c);

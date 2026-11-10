@@ -90,10 +90,17 @@ struct sh_parse_opts {
      * included (D3D9 SDK "Point Sprites"). A shader that writes no oPts
      * is not changed (its points take D3DRS_POINTSIZE, the HAL's
      * POINT_SIZE).
+     *
+     * ps_dither (enum sh_ps_dither): D3DRS_DITHERENABLE into a 16-bpp
+     * target: after the fog stage, r0.rgb gets a 4x4 ordered (Bayer)
+     * dither of +-(M + 0.5) / 16 - 0.5 steps of the target's channel
+     * (frontend/dither.c), from the fragment position input; NONE adds
+     * nothing (32-bpp targets, DITHERENABLE off).
      */
     u32   ps_fog;
     u32   vs_clip_mask;
     u32   vs_psize_clamp;
+    u32   ps_dither;
     /*
      * debug: bisecting aids (SH_DEBUG_*), 0 in normal use; part of the
      * cache key like the rest. The HAL sets it from the PsDebug registry
@@ -137,6 +144,13 @@ enum sh_ps_fog {              /* same numbering as keys.h enum ffps_fog */
     SH_PS_FOG_LINEAR,
     SH_PS_FOG_EXP,
     SH_PS_FOG_EXP2
+};
+
+enum sh_ps_dither {           /* same numbering as keys.h enum ffps_dither: the target's channel bits */
+    SH_PS_DITHER_NONE = 0,
+    SH_PS_DITHER_565,          /* R5G6B5 */
+    SH_PS_DITHER_555,          /* X1R5G5B5 / A1R5G5B5 */
+    SH_PS_DITHER_444           /* A4R4G4B4 */
 };
 
 void sh_parse_opts_init(struct sh_parse_opts *o);

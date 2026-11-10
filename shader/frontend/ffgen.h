@@ -104,4 +104,9 @@ struct ffg_fog {
 };
 void ffg_fog(struct ffg *g, u32 mode, const struct ffg_fog *c, s32 rgb);
 
+/* dither.c: D3DRS_DITHERENABLE into a 16-bpp target on temp rgb.xyz
+ * (saturated); mode is enum sh_ps_dither (= enum ffps_dither), NONE
+ * emits nothing */
+void ffg_dither(struct ffg *g, u32 mode, s32 rgb);
+
 #endif /* NV50_SH_FFGEN_H */

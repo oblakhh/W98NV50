@@ -161,9 +161,8 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
             (DWORD)ctxs[i].ddlcl);
     if (dxif < 3)                       /* OPENPOINTS.md section 3, "Pre-DX7 behaviour" */
-        hal_log("ContextCreate: interface %lu is pre-DX7: TEXTUREHANDLE binds stage 0; TEXTUREMAPBLEND and the DX5 "
-                "filter and address states are stored, not mapped (the runtime translated MODULATE for Motorhead)",
-                dxif);
+        hal_log("ContextCreate: interface %lu is pre-DX7: TEXTUREHANDLE, TEXTUREMAPBLEND and the DX5 filter, address, "
+                "border, LOD bias and anisotropy states go to stage 0 (legacy.c)", dxif);
     log_surface("target", rt);
     log_surface("z", z);
     d->dwhContext = ctxs[i].id;

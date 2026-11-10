@@ -33,12 +33,13 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 2           /* bump on any change of key layout or meaning */
+#define FF_KEY_VERSION 3           /* bump on any change of key layout or meaning (3: ffps_key.dither) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
 /* D3DRENDERSTATETYPE (d3d9types.h) */
 #define FF_D3DRS_SHADEMODE                 9
+#define FF_D3DRS_DITHERENABLE             26
 #define FF_D3DRS_FOGENABLE                28
 #define FF_D3DRS_SPECULARENABLE           29
 #define FF_D3DRS_FOGCOLOR                 34
@@ -243,6 +244,15 @@ enum ffps_fog {
     FFPS_FOG_EXP2
 };
 
+/* ffps_key.dither: D3DRS_DITHERENABLE into a 16-bpp target, by the
+ * target's channel bits (frontend/dither.c; = enum sh_ps_dither) */
+enum ffps_dither {
+    FFPS_DITHER_NONE = 0,      /* off, or a 32-bpp target: no instruction added */
+    FFPS_DITHER_565,           /* R5G6B5 */
+    FFPS_DITHER_555,           /* X1R5G5B5, A1R5G5B5 */
+    FFPS_DITHER_444            /* A4R4G4B4 */
+};
+
 /* ffps_stage.bump: how this stage's coordinates are perturbed */
 #define FFPS_BUMP_NONE 0
 #define FFPS_BUMP_ENV  1           /* previous stage is D3DTOP_BUMPENVMAP */
@@ -265,7 +275,8 @@ struct ffps_key {
     u8 fog_pos;                    /* table fog: depth from the fragment position input (IR_SEM_POSITION:
                                     * window z, 1/w) through c[FFPS_C_FOGSEL], not from FOG0: the vertex
                                     * shader is the application's (FF.md section 5) */
-    u8 pad0[3];
+    u8 dither;                     /* enum ffps_dither: D3DRS_DITHERENABLE and the target's format */
+    u8 pad0[2];
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -304,6 +315,7 @@ struct ff_d3d_state {
     u32 vertex_blend, indexed_blend;
     u32 fog_enable, fog_table_mode, fog_vertex_mode, range_fog;
     u32 point_scale_enable;
+    u32 dither_enable;                     /* D3DRS_DITHERENABLE */
     u32 clip_plane_enable;
     /* texture stage states */
     struct ff_tss tss[FF_MAX_STAGES];
@@ -320,6 +332,8 @@ struct ff_d3d_state {
     u32 ps_is_ff;                          /* no pixel shader bound */
     u32 vs_writes_fog;                     /* programmable VS writes oFog (FF PS fog source) */
     u32 vs_writes_specular;                /* programmable VS writes oD1 (fog source without oFog) */
+    u32 rt_dither;                         /* draw-time: enum ffps_dither of the render target's format
+                                            * (FFPS_DITHER_NONE for 32 bpp: dithering is ignored there) */
 };
 
 void ff_state_init(struct ff_d3d_state *s);
@@ -356,6 +370,11 @@ u32 ff_state_unsupported(const struct ff_d3d_state *s);
  * sh_ps_fog): what the FF pixel key gets, and what the HAL passes as
  * sh_parse_opts.ps_fog behind an application pixel shader. */
 u32 ff_fog_mode(const struct ff_d3d_state *s);
+
+/* The dither of the pixel stage (enum ffps_dither = enum sh_ps_dither):
+ * rt_dither when DITHERENABLE is on, else NONE; the FF pixel key's
+ * `dither` and sh_parse_opts.ps_dither behind an application shader. */
+u32 ff_dither_mode(const struct ff_d3d_state *s);
 
 /* FNV-1a over the key bytes, for the program cache. */
 u32 ff_key_hash(const void *key, u32 size);

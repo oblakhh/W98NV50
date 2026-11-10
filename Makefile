@@ -127,9 +127,9 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
-$(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h)
+$(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h) $(SHADER_LIB)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) -Ihal32 $< -o $@
+	$(CC) $(CFLAGS) $(INC) -Ihal32 $< $(SHADER_LIB) -lm -o $@
 
 $(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $(SIMGPU_LIB)
 	@mkdir -p $(dir $@)

@@ -345,6 +345,66 @@ rasterizer state, `nv50_sprite_coords_validate`, `fp_linkage_validate`):
 - d3d8test `points:` scenes back `MaxPointSize` 64 and
   `D3DFVFCAPS_PSIZE` (CLAUDE.md rule 1).
 
+Design decisions taken for legacy Direct3D (2026-11-10; the owner wants
+DX5/DX6 games supported without costing performance, OPENPOINTS.md
+section 3 "Pre-DX7 behaviour"):
+
+- **D3DRS_DITHERENABLE** (every interface): the 3D class has no dither
+  switch (rnndb, Mesa nv50), so the pixel program dithers, last, after
+  the fog stage: a 4x4 ordered (Bayer) dither from the fragment
+  position, `shader/frontend/dither.c`. `prepare()` puts the render
+  target's class into `ff.rt_dither` by the format the 3D engine renders
+  (`sh_fmt`: B5G6R5 -> 565, BGR5_A1/X1 -> 555); the fixed-function key's
+  `dither` and, behind an application's ps 1.x, the epilogue option
+  `sh_parse_opts.ps_dither` follow `ff_dither_mode` (DITHERENABLE on and
+  a 16-bpp target). 32-bpp targets ignore the state, as NVIDIA's drivers
+  of the time did (their dither worked below 8 bits a channel only; not
+  verified here), and their programs are byte for byte the ones of
+  before (3000 random keys compared, commit `p6: legacy: 16-bpp ordered
+  dither in the pixel programs`). Cost when on: 41 NV50 instructions
+  more for the default stage-0 program (16 -> 57), only in those
+  programs. The dither runs before blending (hardware dithers after
+  it); DITHERENABLE stays a raster-only state (a new key is a new
+  program, which marks the constants itself). Logged once:
+  `3D: DITHERENABLE into a 16-bpp target: the pixel programs dither`.
+- **Pre-DX7 contexts** (ContextCreate interface 1/2, IDirect3DDevice2/3;
+  `d3d/legacy.c`, tables in `d3d/legacy.h`, tested by
+  `hal32/tests/test_legacy.c`): the runtime passes such an application's
+  DX5/DX6 render states through, so `d3d_set_rs` maps the texture ones
+  to stage 0 the way Wine's ddraw (`d3d_device3_SetRenderState`) does,
+  checked against ref/wine on 2026-11-10 (vmhal9x's `MesaApplyDX5TexBlend`
+  departs from it where it looks wrong, legacy.h):
+  TEXTUREHANDLE binds stage 0; TEXTUREMAPBLEND DECAL/COPY = SELECTARG1
+  texture for colour and alpha, MODULATE = texture x current with the
+  texture's alpha if it has an alpha channel else the vertex's,
+  MODULATEALPHA = both multiplied, DECALALPHA = BLENDTEXTUREALPHA with
+  the vertex alpha, ADD = texture + current with the vertex alpha;
+  DECALMASK/MODULATEMASK ("not supported", DX6 SDK) as DECAL/MODULATE
+  and not advertised; TEXTUREMAG/MIN to MAG/MIN/MIPFILTER (MIPNEAREST
+  point + nearest level, MIPLINEAR bilinear + nearest level,
+  LINEARMIPNEAREST point + between levels, LINEARMIPLINEAR trilinear);
+  TEXTUREADDRESS(U/V), BORDERCOLOR, MIPMAPLODBIAS and ANISOTROPY to the
+  stage-0 states of the same name. The last write wins (a runtime that
+  translates as well, as it did MODULATE for Motorhead, is followed).
+  MODULATE's alpha is chosen again at every stage-0 texture change, and
+  an ALPHAOP the runtime writes is replaced by that choice, while stage
+  0 still looks like MODULATE (`legacy_fits_modulate`); an application
+  setting stage 0 otherwise is left alone. TEXTUREPERSPECTIVE,
+  MONOENABLE, ZVISIBLE, SUBPIXEL(X), FLUSHBATCH,
+  TRANSLUCENTSORTINDEPENDENT and the stipple pattern words are ignored
+  (the hardware does what they ask, or they need a state that is
+  logged); ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
+  STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS, COLORKEYENABLE and ZBIAS
+  are not drawn (no caps bit claims them) and logged once when set to
+  other than their default. Nothing of this runs per draw; DX7+
+  contexts are untouched. Open: DX6 lighting (attenuation) for these
+  interfaces (the runtime does their T&L today, FF.md section 8).
+- **Caps** (the branch's last commit, so it can be dropped alone):
+  dwTextureBlendCaps DECAL, MODULATE, DECALALPHA, MODULATEALPHA, COPY,
+  ADD (not the two MASK values) on `d3dtest legacy`'s `L3`/`L2
+  TEXTUREMAPBLEND` lines; D3DPRASTERCAPS_DITHER (DX7 and DX8) on
+  `d3dtest dither`'s `dither:` lines (CLAUDE.md rule 1).
+
 ## PsDebug: bisecting a ps 1.4 shader in the VM
 
 `HKLM\Software\nvlegacy\nv50`, DWORD value `PsDebug` (absent = 0), read

@@ -1362,6 +1362,23 @@ static int epilogue_fog(struct fe *f)
     return SH_OK;
 }
 
+/* D3DRS_DITHERENABLE into a 16-bpp target behind a ps 1.x shader
+ * (sh_parse_opts.ps_dither): the fixed-function program's last step
+ * (dither.c) on r0.rgb, after the fog stage, from the fragment position */
+static int epilogue_dither(struct fe *f)
+{
+    struct ffg g;
+    u32 first = f->m->ninst;
+    if (f->o->ps_dither > SH_PS_DITHER_444)
+        return ERR(SH_ERR_ARG, "ps_dither option %lu out of range", (unsigned long)f->o->ps_dither);
+    memset(&g, 0, sizeof g);
+    g.m = f->m;
+    ffg_dither(&g, f->o->ps_dither, 0);
+    if (g.err) { f->oom = g.err == 1 ? 1 : 2; return oom_err(f); }
+    mark_generated(f, first);
+    return SH_OK;
+}
+
 /* User clip planes behind a vs 1.x shader (sh_parse_opts.vs_clip_mask):
  * oPos was accumulated in pos_tmp; store it and write CLIPDIST k =
  * dp4(oPos, plane k) for every enabled plane. The planes are in clip
@@ -1541,6 +1558,10 @@ static int translate(struct fe *f)
         s32 o;
         if (f->o->ps_fog != SH_PS_FOG_NONE) {
             r = epilogue_fog(f);
+            if (r) return r;
+        }
+        if (f->o->ps_dither != SH_PS_DITHER_NONE) {
+            r = epilogue_dither(f);
             if (r) return r;
         }
         o = slot_out(f, IR_SEM_COLOR, 0, IR_D3D_OC, 0);

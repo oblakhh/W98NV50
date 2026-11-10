@@ -659,6 +659,17 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
         f = sat(f);
         for (k = 0; k < 3; k++) out[k] = f * out[k] + (1 - f) * sc->fog_color[k];
     }
+    if (s->dither_enable && s->rt_dither >= FFPS_DITHER_565 && s->rt_dither <= FFPS_DITHER_444) {
+        /* DITHERENABLE into a 16-bpp target: the 4x4 Bayer matrix by
+         * window pixel, (M + 0.5) / 16 - 0.5 of a UNORM step per channel */
+        static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+        int x = (int)floorf(in->pos[0]) & 3, y = (int)floorf(in->pos[1]) & 3;
+        float d = ((float)bayer[y][x] + 0.5f) / 16.0f - 0.5f;
+        float n[3];
+        n[0] = n[2] = s->rt_dither == FFPS_DITHER_444 ? 15.0f : 31.0f;
+        n[1] = s->rt_dither == FFPS_DITHER_565 ? 63.0f : n[0];
+        for (k = 0; k < 3; k++) out[k] = sat(out[k] + d / n[k]);
+    }
 }
 
 /* ============================================ path under test: IR + interp */
@@ -1514,6 +1525,98 @@ static void test_fog_modes(void)
  * table fog takes the depth from the fragment position (key fog_pos,
  * FFPS_C_FOGSEL), vertex fog the factor from oFog, else oD1.w, else 0.
  * No FF vertex program: the pixel inputs are given directly. */
+/* D3DRS_DITHERENABLE into a 16-bpp target (frontend/dither.c): every
+ * pixel of an 8x8 block against ref_ps's table, with and without fog,
+ * pixel centres at x + 0.5 and at x; then what the ROP makes of it
+ * (round to nearest into the target's steps): a value the target holds
+ * exactly stays, any other one averages to itself within 1/32 step over
+ * each 4x4 block, and only the two nearest steps appear. */
+static void test_dither(void)
+{
+    static const float cols[][4] = {
+        { 0.5f, 0.5f, 0.5f, 0.3f }, { 0.1f, 0.2f, 0.3f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 0.0f },
+        { 10.0f / 31.0f, 21.0f / 63.0f, 7.0f / 15.0f, 0.5f }
+    };
+    u32 mode, fog, ci, x, y, centre, k, g;
+    for (mode = FFPS_DITHER_565; mode <= FFPS_DITHER_444; mode++)
+        for (fog = 0; fog < 2; fog++) {
+            struct scene sc;
+            struct progs p;
+            struct sh_diag d;
+            u8 order[8];
+            char what[96];
+            float n[3];
+            basic_scene(&sc);
+            sc.s.lighting = 0;
+            sc.s.dither_enable = 1;
+            sc.s.rt_dither = mode;
+            if (fog) { sc.s.fog_enable = 1; set4(sc.fog_color, 0.3f, 0.6f, 0.9f, 1); }
+            n[0] = n[2] = mode == FFPS_DITHER_444 ? 15.0f : 31.0f;
+            n[1] = mode == FFPS_DITHER_565 ? 63.0f : n[0];
+            snprintf(what, sizeof what, "dither %u, fog %u", (unsigned)mode, (unsigned)fog);
+            memset(&p, 0, sizeof p);
+            ff_build_keys(&sc.s, NULL, &p.pk, order);
+            fill_consts(&sc, order, 0);
+            CHECK(p.pk.dither == mode, "%s: key dither %u", what, p.pk.dither);
+            if (sh_build_ffps(&p.pk, &p.ps, &d)) { CHECK(0, "%s: ffps: %s", what, d.msg); continue; }
+            p.have_ps = 1;
+            CHECK(ir_find_input(&p.ps, IR_SEM_POSITION, 0) >= 0, "%s: no position input", what);
+            for (ci = 0; ci < NV_ARRAY_SIZE(cols); ci++)
+                for (centre = 0; centre < 2; centre++)
+                    for (y = 0; y < 8; y++)
+                        for (x = 0; x < 8; x++) {
+                            struct pin in;
+                            float c[4], r[4];
+                            memset(&in, 0, sizeof in);
+                            memcpy(in.diffuse, cols[ci], 16);
+                            in.fog = 0.75f;
+                            set4(in.pos, (float)x + (centre ? 0.5f : 0.0f), (float)y + (centre ? 0.5f : 0.0f), 0.5f, 1.0f);
+                            if (run_ps(&sc, &p, &in, c)) { CHECK(0, "%s: ps run", what); continue; }
+                            ref_ps(&sc, &in, r);
+                            checks++;
+                            if (!close4(c, r, 1e-5f)) {
+                                fails++;
+                                printf("FAIL %s, colour %u, pixel (%u, %u)%s: ref " V4 " got " V4 "\n", what, (unsigned)ci,
+                                       (unsigned)x, (unsigned)y, centre ? "" : " at the integer", A4(r), A4(c));
+                            }
+                        }
+            /* the ROP's view: a gradient of 256 values per channel over 4x4 blocks */
+            if (!fog)
+                for (g = 0; g < 256; g++) {
+                    float v = (float)g / 255.0f, sum[3] = { 0, 0, 0 };
+                    u32 lo[3], hi[3];
+                    for (k = 0; k < 3; k++) { lo[k] = 1000; hi[k] = 0; }
+                    for (y = 0; y < 4; y++)
+                        for (x = 0; x < 4; x++) {
+                            struct pin in;
+                            float c[4];
+                            memset(&in, 0, sizeof in);
+                            set4(in.diffuse, v, v, v, 1);
+                            set4(in.pos, (float)x + 0.5f, (float)y + 0.5f, 0.5f, 1.0f);
+                            if (run_ps(&sc, &p, &in, c)) { CHECK(0, "%s: ps run", what); continue; }
+                            for (k = 0; k < 3; k++) {
+                                u32 q = (u32)floorf(c[k] * n[k] + 0.5f);
+                                sum[k] += (float)q;
+                                if (q < lo[k]) lo[k] = q;
+                                if (q > hi[k]) hi[k] = q;
+                            }
+                        }
+                    for (k = 0; k < 3; k++) {
+                        float want = v * n[k], avg = sum[k] / 16.0f, fl = floorf(want + 1e-4f);
+                        int exact = fabsf(want - floorf(want + 0.5f)) < 1e-4f;
+                        checks++;
+                        if (exact ? (lo[k] != hi[k] || (float)lo[k] != floorf(want + 0.5f))
+                                  : (fabsf(avg - want) > 1.0f / 32.0f + 1e-3f || (float)lo[k] < fl || (float)hi[k] > fl + 1.0f)) {
+                            fails++;
+                            printf("FAIL %s: value %u/255 channel %u: steps %u..%u, average %.4f for %.4f\n", what, (unsigned)g,
+                                   (unsigned)k, (unsigned)lo[k], (unsigned)hi[k], (double)avg, (double)want);
+                        }
+                    }
+                }
+            unbuild(&p);
+        }
+}
+
 static void test_fog_behind_vs(void)
 {
     static const struct { float z, w; } px[] = { { 0.25f, 1.0f }, { 0.6f, 0.5f }, { 0.9f, 8.0f }, { 0.05f, 0.125f } };
@@ -2416,6 +2519,7 @@ static int ff_run_all(const char *name)
     test_blend();
     test_fog_modes();
     test_fog_behind_vs();
+    test_dither();
     test_texgen_xform();
     test_points();
     test_texops();

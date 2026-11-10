@@ -70,6 +70,7 @@ void ff_state_set_rs(struct ff_d3d_state *s, u32 rs, u32 v)
     case FF_D3DRS_RANGEFOGENABLE:          s->range_fog = v; break;
     case FF_D3DRS_POINTSCALEENABLE:        s->point_scale_enable = v; break;
     case FF_D3DRS_CLIPPLANEENABLE:         s->clip_plane_enable = v; break;
+    case FF_D3DRS_DITHERENABLE:            s->dither_enable = v; break;
     default: break;                        /* constant-only or hardware state */
     }
 }
@@ -213,6 +214,13 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     k->specular_add = s->specular_enable ? 1 : 0;
     k->fog = (u8)ff_fog_mode(s);
     k->fog_pos = (u8)(k->fog >= FFPS_FOG_LINEAR && !s->vs_is_ff);
+    k->dither = (u8)ff_dither_mode(s);
+}
+
+u32 ff_dither_mode(const struct ff_d3d_state *s)
+{
+    if (!s->dither_enable || s->rt_dither > FFPS_DITHER_444) return FFPS_DITHER_NONE;
+    return s->rt_dither;
 }
 
 /* The fog stage of the pixel program (fixed-function or an application's

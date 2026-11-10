@@ -413,6 +413,12 @@ static int run_file(const char *path, const char *filter)
                 for (i = 0; i < 6; i++) if (!strcmp(val, modes[i])) { t->opts.ps_fog = i; found = 1; }
                 if (!found) { printf("FAIL %s:%d: unknown fog mode %s\n", path, line, val); n_fail++; }
             }
+            else if (!strcmp(key, "dither")) {
+                static const char *const modes[] = { "none", "565", "555", "444" };
+                u32 i, found = 0;
+                for (i = 0; i < 4; i++) if (!strcmp(val, modes[i])) { t->opts.ps_dither = i; found = 1; }
+                if (!found) { printf("FAIL %s:%d: unknown dither mode %s\n", path, line, val); n_fail++; }
+            }
             else if (!strcmp(key, "textype")) {
                 char kind[16];
                 if (sscanf(s + 4, "%*s %u %15s", &a, kind) == 2 && a < 8)
