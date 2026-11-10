@@ -30,6 +30,8 @@ DWORD hal_reg_dword(const char *name);
 
 /* vxd.c: nv50core.vxd through this process's handle */
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size);   /* 0 or a Win32 error */
+/* LOG_WRITE of n bytes at s (n 0: only the answer, into out if not NULL) */
+DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
 /* HAL entry tracing: another process's call while one is inside is logged */
 void hal_enter(const char *what, DWORD *save);
 void hal_leave(const DWORD *save);

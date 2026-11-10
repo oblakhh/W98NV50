@@ -16,4 +16,9 @@ BOOL  nvvxd_connect(void);
  * NULL). Returns 0 or the Win32 error code the VxD reported. */
 DWORD nvvxd_call(DWORD code, void FAR *in, void FAR *out);
 
+/* Nonzero while a call is in progress: the statics above hold its
+ * arguments, so a call from interrupt time meanwhile would clobber them
+ * (dbgprint.c's ring path checks it). */
+extern WORD nvvxd_busy;
+
 #endif

@@ -6,6 +6,15 @@
   stream a game sends, for the Linux replay tool (phase 5).
 - `nvinfo.c` — opens `\\.\NV50CORE`, calls GET_INFO and prints it; the first
   thing to run after the VxD loads (phase 2).
+- `nvlog/` — nv50core.vxd's log ring (api.h "log", LOG_READ) into a file,
+  for a PC where nothing listens on port 0xE9 or COM1
+  (install/BAREMETAL.md): `nvlog [file]` everything the ring holds into
+  `C:\NVLOG.TXT` (the three before it become `C:\NVLOG.1` to `.3`) and a message
+  box, `/q` without it; `nvlog /follow [file]` the same, then every new
+  line as it comes, on the console too and flushed to disk each time, until
+  Ctrl+C; `nvlog /clear` empties the ring. In the VM it shows the VxD's
+  own lines (COM1's, with time stamps); nv50.drv's and nv50hal.dll's join
+  them with `LogTo` 3 (api.h).
 - `nvset/` — the driver's settings through nv50core.vxd (SETTINGS_GET/SET,
   api.h API 9; docs/drivertab-plan.md T0), what the driver tab's Apply
   will do: `nvset` prints them, `nvset vsync app|on|off`, `nvset fps 1..4`

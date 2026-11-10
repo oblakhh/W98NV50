@@ -7,6 +7,8 @@ OS layer `core/os/win9x_vxd.c` and the files here.
 | --- | --- |
 | `main.c` | DDB (exported as ordinal 1) and the control procedure: a naked register-interface wrapper around `nv50vxd_control` |
 | `ioctl.c` | DeviceIoControl requests over `core/include/nv50core/api.h` |
+| `log.c`, `vxdlog.h` | the log ring (1 MiB locked, `core/logring.c`): every `os_log` line with a time stamp, LOG_WRITE from nv50.drv and nv50hal.dll, LOG_READ for `tools/win98/nvlog`; where each part logs (LogTo, the port 0xE9 test; api.h "log") |
+| `registry.c` | the settings in `HKLM\Software\nvlegacy\nv50` (and LogTo) |
 | `vmm9x.h`, `vmm9x.c` | the VMM interface we use, written fresh (provenance: `SOURCES.md`) |
 | `vxd.h` | declarations shared by these files |
 | `Makefile` | GNU make driving wcc386/wlink, then `tools/gen/w9xfix.py vxd` |

@@ -16,6 +16,7 @@
  * W32_DEVICEIOCONTROL / PM API request that carries the SETTINGS_SET.
  */
 #include "vxd.h"
+#include "vxdlog.h"
 
 #define ERROR_FILE_NOT_FOUND 2u     /* the key or the value is not there */
 
@@ -71,6 +72,25 @@ void vxd_settings_load(struct vxd_state *v)
             os_info("settings: %s %u (default)", name, now);
         }
     }
+}
+
+/* One number under HKLM\NV50_SETTINGS_KEY that is not a setting (LogTo,
+ * vxd/log.c): a DWORD or a decimal string. 0 when found; else the
+ * registry's error (ERROR_FILE_NOT_FOUND: no key or no value) or
+ * ERROR_INVALID_DATA for another type. Logs nothing: log.c asks before
+ * its first line. */
+u32 vxd_reg_number(const char *name, u32 *out)
+{
+    u32 key = 0, e, type = 0, size = sizeof val.b - 1, n = 0;
+    e = vmm_reg_open_key(VMM_HKEY_LOCAL_MACHINE, NV50_SETTINGS_KEY, &key);
+    if (e) return e;
+    os_memset(&val, 0, sizeof val);
+    e = vmm_reg_query_value_ex(key, name, NULL, &type, val.b, &size);
+    vmm_reg_close_key(key);
+    if (e) return e;
+    if (size > sizeof val.b - 1 || !nv50_settings_reg_parse(type, val.b, size, &n)) return ERROR_INVALID_DATA;
+    *out = n;
+    return 0;
 }
 
 void vxd_settings_save(struct vxd_state *v)
