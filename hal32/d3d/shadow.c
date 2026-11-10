@@ -43,7 +43,7 @@ static DWORD copy_format(const SURFREC *r)
     return r->bpp == 16 ? NV_G80_SURFACE_FORMAT_B5G6R5_UNORM : NV_G80_SURFACE_FORMAT_BGRA8_UNORM;
 }
 
-static DWORD bo_alloc(DWORD size, DWORD memtype, u64 *gpu, const char *what, DWORD w, DWORD h)
+static DWORD bo_alloc(DWORD size, DWORD memtype, DWORD flags, u64 *gpu, const char *what, DWORD w, DWORD h)
 {
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
@@ -54,9 +54,11 @@ static DWORD bo_alloc(DWORD size, DWORD memtype, u64 *gpu, const char *what, DWO
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_BLOCK;
     in.memtype = memtype;
+    in.flags = flags;
     ZeroMemory(&out, sizeof out);
     if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.handle) {
-        hal_log("%s %lux%lu (kind %02lx, %lu KB): BO_ALLOC error %lu", what, w, h, memtype, size >> 10, e);
+        hal_log("%s %lux%lu (kind %02lx%s, %lu KB): BO_ALLOC error %lu", what, w, h, memtype,
+                flags & NV50_BO_FLAG_COMPRESS ? " compressed" : "", size >> 10, e);
         return 0;
     }
     *gpu = out.gpu;
@@ -89,7 +91,7 @@ static DWORD wanted_level(const SURFREC *r, BOOL *forced)
 
 BOOL shadow_attach(SURFREC *r)
 {
-    DWORD samples, bytes, tmp_bytes, kind;
+    DWORD samples, bytes, tmp_bytes, kind, comp = 0;
     BOOL forced;
     if (r->sh_handle) return TRUE;
     if (r->bpp != 16 && r->bpp != 32) return FALSE;
@@ -109,14 +111,27 @@ BOOL shadow_attach(SURFREC *r)
                 continue;
             }
         }
-        if (!(r->sh_handle = bo_alloc(bytes, kind, &r->sh_gpu, "shadow", r->width, r->height))) {
+        /* compression (docs/fsaa-compression-plan.md C3/C5): the 4x/8x
+         * colour kinds 78/79 carry tags, 3.5x / 5x the fill rate on the card
+         * at the boot memory clock; 1x/2x gain nothing (kind 70 has no
+         * compressed form, 78 at MS1/MS2 measured no faster), 16 bpp keeps
+         * kind 70. A shadow is never CPU-mapped (the core's condition); the
+         * first use uploads the whole surface (shadow_upload) before any
+         * draw. Out of tag cells the VxD maps it uncompressed and logs it. */
+        comp = samples >= 4 && r->bpp == 32 ? NV50_BO_FLAG_COMPRESS : 0;
+        r->sh_handle = bo_alloc(bytes, kind, comp, &r->sh_gpu, "shadow", r->width, r->height);
+        if (!r->sh_handle && comp) {
+            comp = 0;
+            r->sh_handle = bo_alloc(bytes, kind, 0, &r->sh_gpu, "shadow", r->width, r->height);
+        }
+        if (!r->sh_handle) {
             if (samples == 1) return FALSE;
             samples >>= 1;              /* the VxD's heap said no: one level down */
             continue;
         }
         r->sh_tmp_handle = 0;
         if (tmp_bytes &&
-            !(r->sh_tmp_handle = bo_alloc(tmp_bytes, NV_G80_STORAGE_TYPE_BLOCKLINEAR, &r->sh_tmp_gpu, "8x intermediate",
+            !(r->sh_tmp_handle = bo_alloc(tmp_bytes, NV_G80_STORAGE_TYPE_BLOCKLINEAR, 0, &r->sh_tmp_gpu, "8x intermediate",
                                           r->width * 2, r->height))) {
             bo_free(r->sh_handle);
             r->sh_handle = 0;
@@ -135,9 +150,9 @@ BOOL shadow_attach(SURFREC *r)
     r->sh_gpu_newer = FALSE;
     r->sh_lin_newer = TRUE;             /* whatever the surface holds comes first */
     if (samples > 1)
-        hal_log("shadow for %lux%lux%lu at %08lx: %lux (%s; kind %02lx, %lu KB%s), GPU %08lx%08lx", r->width, r->height,
-                r->bpp, r->cpu, samples, r->ms_app ? "the application's type" : "forced by the fsaa setting", kind,
-                bytes >> 10, tmp_bytes ? ", with the 8x intermediate" : "", (DWORD)(r->sh_gpu >> 32), (DWORD)r->sh_gpu);
+        hal_log("shadow for %lux%lux%lu at %08lx: %lux (%s; kind %02lx%s, %lu KB%s), GPU %08lx%08lx", r->width,
+                r->height, r->bpp, r->cpu, samples, r->ms_app ? "the application's type" : "forced by the fsaa setting",
+                kind, comp ? " compressed" : "", bytes >> 10, tmp_bytes ? ", with the 8x intermediate" : "", (DWORD)(r->sh_gpu >> 32), (DWORD)r->sh_gpu);
     else
         hal_log("shadow for %lux%lux%lu at %08lx: GPU %08lx%08lx", r->width, r->height, r->bpp, r->cpu,
                 (DWORD)(r->sh_gpu >> 32), (DWORD)r->sh_gpu);
@@ -209,7 +224,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
                 z->height, samples, bytes >> 10, vid_used >> 20, vid_total() >> 20);
         return 0;
     }
-    if (!(z->zms_handle = bo_alloc(bytes, kind, &z->zms_gpu, "Z companion", z->width, z->height))) return 0;
+    if (!(z->zms_handle = bo_alloc(bytes, kind, 0, &z->zms_gpu, "Z companion", z->width, z->height))) return 0;
     z->zms_ms = samples;
     z->zms_w = z->width;
     z->zms_h = z->height;
