@@ -1332,6 +1332,15 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **the last two FSAA gaps closed: A8R8G8B8 multisampled, the
+  application's 4x/8x Z buffers compressed** (VM, HEAD 7971d62 deployed).
+  `d3d8test fsaa` 0 failures with the new A8R8G8B8 back-buffer scenes (full
+  screen with D24S8, windowed with D16, 2x/4x/8x: every judged edge pixel
+  blended, MULTISAMPLEANTIALIAS FALSE binary); the caps now include
+  A8R8G8B8. The HAL logs "CreateSurface 640x480: 4x Z buffer compressed
+  (kind 62, 9600 KB, GPU only)" for every explicit 4x/8x Z buffer (a 4 KiB
+  CPU_MAP stand-in keeps fpVidMem; Z buffers are never locked). ddtest,
+  d3dtest, d3d8test full runs: 0 failures, line counts as before.
 - 2026-11-10, **4x with colour and Z compression in the VM: 3DMark2001 SE
   12249** (HEAD f851205 deployed; the HAL logs "Z companion ... kind 42
   compressed" / "43 compressed"; `d3d8test fsaa`, `d3dtest fsaa` 0
