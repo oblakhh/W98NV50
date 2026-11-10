@@ -89,8 +89,9 @@ static int is_transmit_empty()
  * "nv50drv: " in front, is one LOG_WRITE through the PM API entry from
  * this buffer in DGROUP (fixed: its linear address, GetSelectorBase plus
  * the offset, is taken once). A line that ends while nv50.drv is inside
- * a VxD call (interrupt time) or in this path stays in the buffer for the
- * next one; a full buffer is sent as it is. The VxD's ring has its own
+ * a VxD call (nested: the INT 2Fh hook) stays in the buffer for the next
+ * one; a line nested inside another's collection is dropped with a note
+ * (ring_ch); a full buffer is sent as it is. The VxD's ring has its own
  * time stamps. Not on the stack: SS != DS. */
 static BYTE  log_known;
 static BYTE  log_targets = NV50_LOGT_PORT;
@@ -102,13 +103,22 @@ static struct nv50_log_write_in ring_in;
 static struct nv50_log_write_out ring_out;
 static const char ring_prefix[] = "nv50drv: ";
 
+static const char ring_note[] = "nv50drv: (a line logged meanwhile, from the INT 2Fh hook or interrupt time, is not here)\n";
+static BYTE  ring_nested;
+
+static void ring_send( DWORD lin, WORD n )
+{
+    ring_in.text_lin = lin;
+    ring_in.len = n;
+    ring_in.flags = ring_in.reserved = 0;
+    nvvxd_call( NV50_IOCTL_LOG_WRITE, &ring_in, &ring_out );
+}
+
+/* Called from ring_ch only (ring_busy set). */
 static void ring_flush( void )
 {
-    WORD n, i;
-
-    if( ring_busy || nvvxd_busy )
+    if( nvvxd_busy )                    /* inside a VxD call: the next line takes it along */
         return;
-    ring_busy = 1;
     if( !log_known ) {
         log_known = 1;
         log_targets = NV50_LOGT_PORT;
@@ -122,21 +132,28 @@ static void ring_flush( void )
                 log_targets = (BYTE)(ring_out.targets & (NV50_LOGT_PORT | NV50_LOGT_RING));
         }
     }
-    n = ring_len;
-    if( (log_targets & NV50_LOGT_RING) && n ) {
-        ring_in.text_lin = ring_lin;
-        ring_in.len = n;
-        nvvxd_call( NV50_IOCTL_LOG_WRITE, &ring_in, &ring_out );
+    if( (log_targets & NV50_LOGT_RING) && ring_len ) {
+        ring_send( ring_lin, ring_len );
+        if( ring_nested ) {
+            ring_nested = 0;
+            /* the note is in DGROUP too */
+            ring_send( ring_lin - FP_OFF( (char __far *)ring_buf ) + FP_OFF( (const char __far *)ring_note ),
+                       sizeof ring_note - 1 );
+        }
     }
-    /* what an interrupt-time line added meanwhile stays */
-    for( i = n; i < ring_len; i++ )
-        ring_buf[i - n] = ring_buf[i];
-    ring_len -= n;
-    ring_busy = 0;
+    ring_len = 0;
 }
 
+/* A line that starts while another is being collected (dbg_printf from
+ * the INT 2Fh hook, SwitchToBgnd/Fgnd, nested in the system VM) would
+ * race on the buffer: its characters are dropped, and a note says so. */
 static void ring_ch( char c )
 {
+    if( ring_busy ) {
+        ring_nested = 1;
+        return;
+    }
+    ring_busy = 1;
     if( ring_bol ) {
         const char *p;
         ring_bol = 0;
@@ -153,6 +170,7 @@ static void ring_ch( char c )
         ring_bol = 1;
         ring_flush();
     }
+    ring_busy = 0;
 }
 #endif
 
