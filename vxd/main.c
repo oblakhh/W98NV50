@@ -239,13 +239,72 @@ __declspec(naked) static void vxd_control(void)
 
 /* ------------------------------------------------------------ 16-bit PM API
  * api.h "16-bit callers": the same requests as DeviceIoControl, with the
- * caller's 16:16 pointers in ECX/EDX translated through its LDT. */
-static u32 far_to_linear(u32 vm, u32 farp)
+ * caller's 16:16 pointers in ECX/EDX translated through its LDT.
+ *
+ * The request's struct must lie inside the selector's limit (OPENPOINTS.md
+ * section 2, review 2026-11-06): a caller with a short segment would
+ * otherwise have the VxD read or write past it. The descriptor comes from
+ * _GetDescriptor and is trusted only when its base is the one
+ * _SelectorMapFlat maps: a wrong reading of the service must not take
+ * every call of the display driver down, so then the limits go unchecked,
+ * said once on COM1. Refused: a selector that is not a present code or
+ * data segment, an output buffer that is not writable data, an input
+ * buffer in execute-only code, a struct that ends past the limit (for an
+ * expand-down segment: starts at or below it). The first 16 refusals are
+ * logged. */
+#define DESC_P      0x00008000u     /* in the high dword: present */
+#define DESC_S      0x00001000u     /* code or data, not a system descriptor */
+#define DESC_CODE   0x00000800u
+#define DESC_EXPDN  0x00000400u     /* data: expand-down */
+#define DESC_W_R    0x00000200u     /* data: writable; code: readable */
+#define DESC_B      0x00400000u     /* data: 32-bit (an expand-down segment ends at 4 GB, not 64 KB) */
+#define DESC_G      0x00800000u     /* limit in 4 KB units */
+static u32 pm_refused;
+static nv_bool pm_desc_untrusted;
+
+static const char *desc_refusal(u32 hi, u32 limit, u32 off, u32 size, nv_bool out)
 {
-    u32 base;
+    u32 upper = (hi & DESC_B) ? 0xFFFFFFFFu : 0xFFFFu;
+    if (!(hi & DESC_P) || !(hi & DESC_S)) return "not a present code or data segment";
+    if (out && ((hi & DESC_CODE) || !(hi & DESC_W_R))) return "not writable data";
+    if (!out && (hi & DESC_CODE) && !(hi & DESC_W_R)) return "execute-only code";
+    if (!(hi & DESC_CODE) && (hi & DESC_EXPDN)) {   /* valid offsets: limit + 1 .. upper */
+        if (off <= limit || size - 1u > upper - off) return "the struct lies outside the expand-down segment";
+        return NULL;
+    }
+    if (off > limit || size - 1u > limit - off) return "the struct ends past the selector's limit";
+    return NULL;
+}
+
+static u32 far_to_linear(u32 vm, u32 code, u32 farp, u32 size, nv_bool out)
+{
+    u32 sel = farp >> 16, off = farp & 0xFFFFu, base, lo, hi, limit = 0, dbase;
+    unsigned long long d;
+    const char *why = NULL;
     if (!farp) return 0;
-    base = vmm_selector_map_flat(vm, farp >> 16, 0);
-    return base == 0xFFFFFFFFu ? 0xFFFFFFFFu : base + (farp & 0xFFFFu);
+    base = vmm_selector_map_flat(vm, sel, 0);
+    if (base == 0xFFFFFFFFu) {
+        why = "no such selector";
+        lo = hi = 0;
+    } else {
+        d = vmm_get_descriptor(sel, vm, 0);
+        lo = (u32)d;
+        hi = (u32)(d >> 32);
+        dbase = (lo >> 16) | (hi & 0xFFu) << 16 | (hi & 0xFF000000u);
+        limit = (lo & 0xFFFFu) | (hi & 0x000F0000u);
+        if (hi & DESC_G) limit = limit << 12 | 0xFFFu;
+        if (!pm_desc_untrusted && (!d || dbase != base)) {
+            pm_desc_untrusted = NV_TRUE;
+            os_err("pm api: _GetDescriptor(%04x) gave %08x:%08x, base %08x, not _SelectorMapFlat's %08x: "
+                   "selector limits go unchecked from now on", sel, hi, lo, dbase, base);
+        }
+        if (!pm_desc_untrusted) why = desc_refusal(hi, limit, off, size, out);
+    }
+    if (!why) return base + off;
+    if (pm_refused++ < 16)
+        os_err("pm api: request %x refused: %s buffer %04x:%04x, %u bytes: %s (limit %x, descriptor %08x:%08x)", code,
+               out ? "out" : "in", sel, off, size, why, limit, hi, lo);
+    return 0xFFFFFFFFu;
 }
 
 void __cdecl nv50vxd_pm_api(u32 vm, struct client_regs *r)
@@ -258,9 +317,9 @@ void __cdecl nv50vxd_pm_api(u32 vm, struct client_regs *r)
     if (!vxd_ioctl_sizes(r->eax, &in_size, &out_size)) {
         e = ERROR_NOT_SUPPORTED;
     } else {
-        p.in_buf = in_size ? far_to_linear(vm, r->ecx) : 0;
+        p.in_buf = in_size ? far_to_linear(vm, r->eax, r->ecx, in_size, NV_FALSE) : 0;
         p.in_size = in_size;
-        p.out_buf = out_size ? far_to_linear(vm, r->edx) : 0;
+        p.out_buf = out_size ? far_to_linear(vm, r->eax, r->edx, out_size, NV_TRUE) : 0;
         p.out_size = out_size;
         if (p.in_buf == 0xFFFFFFFFu || p.out_buf == 0xFFFFFFFFu) e = ERROR_INVALID_PARAMETER;
         else e = vxd_ioctl(&vxd, &p);

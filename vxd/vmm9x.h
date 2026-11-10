@@ -35,6 +35,7 @@
 #define VMM__PageFree             0x0055
 #define VMM__MapPhysToLinear      0x006C
 #define VMM__SelectorMapFlat      0x006E
+#define VMM__GetDescriptor        0x007B
 #define VMM__RegOpenKey           0x0148
 #define VMM__RegCloseKey          0x0149
 #define VMM__RegCreateKey         0x014A
@@ -187,6 +188,9 @@ u32 __cdecl vmm_page_free(u32 handle, u32 flags);
 u32 __cdecl vmm_map_phys_to_linear(u32 phys, u32 bytes, u32 flags);
 /* linear base of a selector in that VM's GDT/LDT, 0xFFFFFFFF on failure */
 u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 flags);
+/* the selector's descriptor in that VM's GDT/LDT as EDX:EAX (the high
+ * and low dwords of its 8 bytes), 0 for an invalid selector */
+unsigned long long __cdecl vmm_get_descriptor(u32 selector, u32 vm, u32 flags);
 
 /* The registry for VxDs (VMM 0148h-0155h, RBIL table 01265): the Win32
  * registry calls of the same names, with the same arguments and results

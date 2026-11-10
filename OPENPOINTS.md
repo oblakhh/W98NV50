@@ -229,8 +229,17 @@ stabilisation and compatibility, then OpenGL (section 6).
     VRAM (allocation still fails cleanly).
   - A mip level or cube face set as a texture on its own draws untextured
     without a log line (`hal32/d3d/texture.c` tex_slot).
-  - The VxD's PM API maps a caller's selector base without checking its
-    limit against the request size (`vxd/main.c` far_to_linear).
+  - ~~The VxD's PM API maps a caller's selector base without checking its
+    limit against the request size~~ (`vxd/main.c` far_to_linear). Done
+    2026-11-10 (commit `vxd: check the PM API's selector limits`): the
+    request's struct must lie inside the selector (`_GetDescriptor`;
+    present code/data, writable for outputs, expand-down handled), else
+    ERROR_INVALID_PARAMETER and a `pm api: request ... refused` line.
+    Every caller passes the api.h struct itself (drv16's 15 calls and
+    pm16test's two: statics in DGROUP or locals on the stack), so none is
+    refused. **To confirm in the VM**: boot, no `pm api:` line on COM1
+    (a `_GetDescriptor ... unchecked` line means the service is read
+    wrong; then fix vmm9x.h).
   - `nv50_core_init`, run lists and channel drains hold interrupts off for
     long stretches (up to 10-20 s on a failing channel); the fan timer
     cannot tick meanwhile.

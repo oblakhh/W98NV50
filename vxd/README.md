@@ -81,9 +81,10 @@ what follows is what the code does now.
 - **Contiguous pinned memory only**: `os_pinned_alloc` always asks
   `_PageAllocate` for PAGECONTIG (the core maps only contiguous sysmem,
   `core/bo.c`), so large system-memory BOs fail on a fragmented heap.
-- **The PM API's 16:16 pointers** are translated through the selector's
-  base (`main.c` far_to_linear); see OPENPOINTS.md §2 for the limit
-  check.
+- **The PM API's selector limits** (`main.c` far_to_linear, 2026-11-10)
+  are checked against `_GetDescriptor`, which is not yet confirmed in the
+  VM: if its base disagrees with `_SelectorMapFlat`'s, a `pm api:
+  _GetDescriptor ...` line says so and the limits go unchecked.
 - **No mini-VDD callbacks** (above), and fences spin rather than sleep.
 
 ## Trying a build in the VM

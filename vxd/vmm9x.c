@@ -47,6 +47,12 @@ __declspec(naked) u32 __cdecl vmm_selector_map_flat(u32 vm, u32 selector, u32 fl
     VMM_JMP(VMM__SelectorMapFlat)
 }
 
+__declspec(naked) unsigned long long __cdecl vmm_get_descriptor(u32 selector, u32 vm, u32 flags)
+{
+    (void)selector; (void)vm; (void)flags;
+    VMM_JMP(VMM__GetDescriptor)
+}
+
 __declspec(naked) u32 __cdecl vmm_reg_open_key(u32 key, const char *sub, u32 *out)
 {
     (void)key; (void)sub; (void)out;

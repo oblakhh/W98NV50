@@ -24,6 +24,7 @@ be searched; numbers and layouts are interface facts, checked against:
 | `DIOCParams` layout, `DIOC_OPEN` 0, `DIOC_CLOSEHANDLE` -1 | — | yes | GET_INFO/REG_PEEK buffers arrive at +0x10..+0x20 |
 | `PG_SYS`, `PAGE*` flags, `HEAPZEROINIT` | — | yes | not exercised yet |
 | `_SelectorMapFlat` 0x006E | yes | yes | pm16test's 16:16 pointers resolve |
+| `_GetDescriptor` 0x007B (C convention: selector, VM handle, flags; the descriptor in EDX:EAX, 0 when invalid) | yes ("get descriptor") | yes (`VMM___GetDescriptor` 123) | not yet; main.c trusts it only when its base matches `_SelectorMapFlat`'s |
 | client register structure (EAX at 0x1C, EFlags at 0x2C, 0x48 bytes) | — | yes | PM API results reach the 16-bit caller |
 | VPICD (0003h) services 0001h Virtualize_IRQ, 0004h Phys_EOI, 0009h Physically_Unmask, 0011h Force_Default_Behavior; VPICD_IRQ_Descriptor layout, VPICD_OPT_CAN_SHARE 0x0002 | yes (service numbers) | yes (`vpicd.h`) | IRQ 11 virtualized, a provoked PGRAPH trap serviced |
 | MTRR.VXD id 004Ah, service 0 Get_Version, service 1 MTRRSetPhysicalCacheTypeRange (4 stdcall arguments, cache type 2 = framebuffer/WC) | yes (id, services 0 and 1, no names for 1) | yes (`mtrr.h`, `vxd_mtrr.c`) | Get_Version present; service 1 returns c00000bb (not supported) on the AMD host |
