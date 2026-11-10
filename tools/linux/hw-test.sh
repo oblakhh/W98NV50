@@ -12,6 +12,8 @@ if [ -n "${2:-}" ]; then
   echo "== shader-gpu nv50 (phase 4 S4)"; $2 nv50
   echo "== shader-gpu msaa (T10 F1: multisampling, docs/fsaa-plan.md)"; $2 msaa
   echo "== shader-gpu comp (C2: compression tags, docs/fsaa-compression-plan.md)"; $2 comp render write2d exhaust stale
+  # C4: compressed Z in the mode the HAL uses (DOUBLE traps on Z32_S8_X24: not run)
+  echo "== shader-gpu comp zeta single (C4: compressed Z32 / Z32_S8_X24 at 4x/8x)"; $2 comp zeta single
   # `$2 bw` (C0/C3) stays out: numbers that move with host load, nothing judged
 fi
 echo "hw tests passed"

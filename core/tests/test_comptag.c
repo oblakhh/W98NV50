@@ -100,8 +100,16 @@ static void test_pool(void)
     CHECK_EQ(nv50_comptag_mode(0x00), NV_G80_COMPRESSION_NONE);
     CHECK_EQ(nv50_comptag_mode(0x40), NV_G80_COMPRESSION_NONE);
     CHECK_EQ(nv50_comptag_mode(0x61), NV_G80_COMPRESSION_NONE);
+    /* C4: the Z kinds at 4x/8x, SINGLE (passed on the card) */
+    CHECK_EQ(nv50_comptag_mode(0x42), NV_G80_COMPRESSION_SINGLE);
+    CHECK_EQ(nv50_comptag_mode(0x43), NV_G80_COMPRESSION_SINGLE);
+    CHECK_EQ(nv50_comptag_mode(0x62), NV_G80_COMPRESSION_SINGLE);
+    CHECK_EQ(nv50_comptag_mode(0x63), NV_G80_COMPRESSION_SINGLE);
+    CHECK_EQ(nv50_comptag_mode(0x41), NV_G80_COMPRESSION_NONE);
+    CHECK_EQ(nv50_comptag_mode(0x2a), NV_G80_COMPRESSION_NONE);
     /* the C4 experiment switch: Z kinds only, and only while it is set */
-    CHECK_EQ(nv50_comptag_mode_for(&core, 0x42), NV_G80_COMPRESSION_NONE);
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x42), NV_G80_COMPRESSION_SINGLE);
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x40), NV_G80_COMPRESSION_NONE);
     core.comptag_zeta_try = NV_G80_COMPRESSION_DOUBLE;
     CHECK_EQ(nv50_comptag_mode_for(&core, 0x42), NV_G80_COMPRESSION_DOUBLE);
     CHECK_EQ(nv50_comptag_mode_for(&core, 0x63), NV_G80_COMPRESSION_DOUBLE);
@@ -112,6 +120,7 @@ static void test_pool(void)
     CHECK_EQ(nv50_comptag_mode_for(&core, 0x60), NV_G80_COMPRESSION_SINGLE);
     core.comptag_zeta_try = NV_G80_COMPRESSION_NONE;
     CHECK_EQ(nv50_comptag_mode_for(&core, 0x60), NV_G80_COMPRESSION_NONE);
+    CHECK_EQ(nv50_comptag_mode_for(&core, 0x63), NV_G80_COMPRESSION_SINGLE);
 
     /* the allocator itself: first fit, runs, frees */
     set_pool(0x3f);
@@ -164,8 +173,14 @@ static void test_bo(void)
     CHECK_EQ(alloc(0x100000, 0, NV50_BO_FLAG_COMPRESS, NV50_BO_DOMAIN_SYSMEM, &a), NV50_ERR_INVAL);
     CHECK_EQ(alloc(0x100000, 0x70, NV50_BO_FLAG_COMPRESS, v, &a), NV50_ERR_INVAL);
     CHECK_EQ(alloc(0x100000, 0x00, NV50_BO_FLAG_COMPRESS, v, &a), NV50_ERR_INVAL);
-    CHECK_EQ(alloc(0x100000, 0x41, NV50_BO_FLAG_COMPRESS, v, &a), NV50_ERR_INVAL);   /* Z: C4 */
+    CHECK_EQ(alloc(0x100000, 0x41, NV50_BO_FLAG_COMPRESS, v, &a), NV50_ERR_INVAL);   /* Z at 2x: not tested (C4) */
     CHECK_EQ(alloc(0x8000, 0x78, NV50_BO_FLAG_COMPRESS, v, &a), NV50_ERR_INVAL);     /* 4 KiB pages */
+    CHECK_EQ(nv50_comptag_free_cells(&core), 64);
+    /* C4: a 4x Z32_S8_X24 companion compresses SINGLE */
+    CHECK_EQ(alloc(0x200000, 0x62, NV50_BO_FLAG_COMPRESS, v, &a), NV50_OK);
+    CHECK(a && a->comp == NV_G80_COMPRESSION_SINGLE && a->ntags == 32);
+    if (a) check_bo_ptes(a);
+    bo_free(a);
     CHECK_EQ(nv50_comptag_free_cells(&core), 64);
 
     /* cells = (size >> 16) * comp, first fit, in allocation order */

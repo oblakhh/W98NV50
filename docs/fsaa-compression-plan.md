@@ -10,12 +10,19 @@ Status 2026-11-10, per step (card results: docs/hw/STATUS.md 2026-11-10):
   failed each (compressed 4x/8x byte-identical to uncompressed through
   2D, M2MF and the resolve; blocks stored compressed; COMP_ENABLE gates
   it; exhaustion falls back and recovers; stale cells harmless after a
-  full write). Not yet in `make hw-test`.
+  full write). In `make hw-test`.
 - C3 passed (`shader-gpu bw`, compressed rows): 4x kind 78 5052 Mpixel/s
   (3.5x the uncompressed 1430; blended 2180 vs 639), 8x kind 79 3503 (5x
   702; blended 1704 vs 325); 1x/2x on kind 78: no change (5901 / 2896).
   Far above the 1.5x go threshold.
-- C4 (Z) not started.
+- C4 passed on the card (`shader-gpu comp zeta`, `bw z`): Z32 0x42/0x43
+  SINGLE and DOUBLE, Z32_S8_X24 0x62/0x63 SINGLE byte-identical (colour,
+  resolve, Z, stencil), stored compressed, ZETA_COMP_ENABLE gates it;
+  Z32_S8_X24 DOUBLE traps ZETA_STORAGE_TYPE_MISMATCH. Depth quads at 4x
+  1.9-3.2x (Z32 write 556 -> 1222, reject 1250 -> 4047 Mpixel/s), 8x
+  2.25-3.7x; DOUBLE no faster than SINGLE. The table gives the 4x/8x Z
+  kinds SINGLE; the HAL's 4x/8x Z companions request COMPRESS (written,
+  not yet in the VM). In `make hw-test` (`comp zeta single`).
 - C5 written and in the VM: the 4x/8x 32-bpp colour shadows are
   allocated compressed (`kind 78 compressed` in the HAL log), retried
   uncompressed before a level drop; the first use uploads the whole

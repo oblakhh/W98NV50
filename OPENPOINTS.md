@@ -174,8 +174,10 @@ stabilisation and compatibility, then OpenGL (section 6).
   unsigned (STATUS.md D3). Could be offered by converting to X8L8V8U8 on
   upload. Without it BumpEarth has no second format to fall back to (see
   "program bugs" below).
-- **Z buffers are always Z32_FLOAT** (with an 8-bit stencil when asked):
-  the bank-swizzled Z16/Z24S8 kinds need the typed VRAM heap (section 5).
+- **Z buffers are always Z32_FLOAT** (with an 8-bit stencil when asked),
+  also for D16/D24: kept by the owner's decision 2026-11-10 (more depth
+  precision than asked, less flicker in old games; the typed VRAM heap for
+  the Z16/Z24S8 kinds is dropped, section 5). Not an open point.
 - **Flips always wait for the vertical blank**: no DDFLIP_NOVSYNC /
   DDCAPS2_FLIPNOVSYNC, so 3DMark2000's numbers are all at 60 Hz (4306
   3DMarks says it runs, not how fast). *2026-11-08: implemented in
@@ -394,10 +396,19 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ## 5. Phases 0-1: core and hardware questions (`core/`, `docs/hw/`)
 
-- **Typed VRAM heap** (bank-swizzled kinds): `vram.c` is untyped, so
-  `nv50_bo_alloc` refuses the zeta kinds 0x18-0x1b and every other
-  type-0x02 kind (`docs/hw/bringup.md` "Known gaps"). Blocks Z16/Z24S8
-  surfaces and compression.
+- ~~**Typed VRAM heap** (bank-swizzled kinds)~~ Dropped by the owner
+  2026-11-10: `vram.c` stays untyped and `nv50_bo_alloc` keeps refusing the
+  type-0x02 kinds (zeta 0x18-0x1b, `docs/hw/bringup.md` "Known gaps"). Z
+  stays Z32_FLOAT(_S8), whose 4x/8x compression (C4) made the heap
+  unnecessary for FSAA; the precision above what D16/D24 ask is wanted.
+- **Z compression beyond the 4x/8x companions** (docs/fsaa-compression-plan.md
+  C4, STATUS.md 2026-11-10: Z32/Z32_S8_X24 SINGLE at 4x/8x passed and is
+  in the HAL). Open: 1x and 2x Z (kinds 0x40/0x41/0x60/0x61) measured
+  1.4-2.1x faster at 1x with tags but not run for correctness, and the
+  HAL's 1x Z buffer is the application's CPU-mapped surface (Lock), so it
+  would need a GPU-only Z with copies on Lock. (Mesa's Z24S8 kinds with
+  DOUBLE would need the typed heap: dropped, above.) Z32_S8_X24 DOUBLE traps
+  (ZETA_STORAGE_TYPE_MISMATCH).
 - **Teardown drain stops at PFIFO**: methods still in CACHE1 and work
   PGRAPH is executing are left to the context-save kick; a client fence
   before destroy is the reliable wait (`bringup.md` "Known gaps").

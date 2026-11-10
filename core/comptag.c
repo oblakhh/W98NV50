@@ -68,12 +68,18 @@ void nv50_comptag_fini(struct nv50_core *c)
  * 64-bit multisampled colour kinds (BLOCKLINEAR_32_MS4/MS8 0x78/0x79,
  * _64_MS4/MS8 0x7c/0x7d), Mesa allocates exactly these as 0xf8/0xf9/
  * 0xfc/0xfd = kind | SINGLE (nv50_miptree.c nv50_mt_choose_storage_type).
- * 1x/2x colour on 0x78 and the Z kinds are unverified (plan C3/C4) and
- * refused until a card test passes (CLAUDE.md rule 1 in spirit). */
+ * Z32 / Z32_S8_X24 at MS4/MS8 (0x42/0x43, 0x62/0x63) SINGLE: no reference
+ * has them, the card does (plan C4, STATUS.md 2026-11-10: `shader-gpu comp
+ * zeta` byte-identical colour, Z and stencil, stored compressed, no trap;
+ * DOUBLE traps ZETA_STORAGE_TYPE_MISMATCH on 0x6x and gains nothing on
+ * 0x4x). 1x/2x colour on 0x78 (no gain, C3) and the Z kinds at MS1/MS2
+ * (not tested) stay refused (CLAUDE.md rule 1 in spirit). */
 u32 nv50_comptag_mode(u32 kind)
 {
     switch (kind) {
     case 0x78: case 0x79: case 0x7c: case 0x7d:
+    case NV_G80_STORAGE_TYPE_Z32_MS4: case NV_G80_STORAGE_TYPE_Z32_MS8:
+    case NV_G80_STORAGE_TYPE_Z32_S8_X24_MS4: case NV_G80_STORAGE_TYPE_Z32_S8_X24_MS8:
         return NV_G80_COMPRESSION_SINGLE;
     default:
         return NV_G80_COMPRESSION_NONE;
@@ -88,10 +94,10 @@ nv_bool nv50_comptag_zeta_kind(u32 kind)
 
 /* The C4 experiment (docs/fsaa-compression-plan.md): no reference
  * compresses Z32_FLOAT or Z32_S8_X24 (Mesa allocates them without the
- * compression bits, envytools' zeta table is a TODO), so the table refuses
- * them; `shader-gpu comp zeta` sets c->comptag_zeta_try to SINGLE or
- * DOUBLE to try one on the card. Nothing else sets it (the VxD's core
- * stays at NONE). */
+ * compression bits, envytools' zeta table is a TODO); `shader-gpu comp
+ * zeta` and `bw` set c->comptag_zeta_try to SINGLE or DOUBLE to try one
+ * on the card for every Z kind, over the table. Nothing else sets it (the
+ * VxD's core stays at NONE: the table's 4x/8x SINGLE). */
 u32 nv50_comptag_mode_for(const struct nv50_core *c, u32 kind)
 {
     if (c->comptag_zeta_try != NV_G80_COMPRESSION_NONE && nv50_comptag_zeta_kind(kind)) {

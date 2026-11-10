@@ -205,7 +205,7 @@ void shadow_resolve(SURFREC *r)
 
 u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
 {
-    DWORD bytes, kind, base;
+    DWORD bytes, kind, base, comp;
     if (!z->zeta) return 0;
     if (z->ms == samples) return z->gpu;
     if (z->zms_handle && z->zms_ms == samples && z->zms_w >= w && z->zms_h >= h) return z->zms_gpu;
@@ -224,15 +224,29 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
                 z->height, samples, bytes >> 10, vid_used >> 20, vid_total() >> 20);
         return 0;
     }
-    if (!(z->zms_handle = bo_alloc(bytes, kind, 0, &z->zms_gpu, "Z companion", z->width, z->height))) return 0;
+    /* compression (docs/fsaa-compression-plan.md C4): Z32 / Z32_S8_X24 at
+     * 4x/8x (kinds 42/43, 62/63) SINGLE, on the card 1.9-3.7x the depth
+     * fill rate with the colour compressed too; the core's table gives the
+     * mode. Never CPU-mapped (a companion only the 3D engine sees); stale
+     * cells before the application's first Clear decode as undefined depth
+     * without a fault (C4), as an uncompressed companion's VRAM would. Out
+     * of tag cells the VxD maps it uncompressed and logs it; a refusal
+     * retries uncompressed. */
+    comp = samples >= 4 ? NV50_BO_FLAG_COMPRESS : 0;
+    z->zms_handle = bo_alloc(bytes, kind, comp, &z->zms_gpu, "Z companion", z->width, z->height);
+    if (!z->zms_handle && comp) {
+        comp = 0;
+        z->zms_handle = bo_alloc(bytes, kind, 0, &z->zms_gpu, "Z companion", z->width, z->height);
+    }
+    if (!z->zms_handle) return 0;
     z->zms_ms = samples;
     z->zms_w = z->width;
     z->zms_h = z->height;
     z->zms_bytes = bytes;
     vid_used += bytes;
-    hal_log("Z companion for %lux%lu (%s) at %lux: kind %02lx, %lu KB, GPU %08lx%08lx", z->width, z->height,
-            base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : "Z32_S8", samples, kind, bytes >> 10, (DWORD)(z->zms_gpu >> 32),
-            (DWORD)z->zms_gpu);
+    hal_log("Z companion for %lux%lu (%s) at %lux: kind %02lx%s, %lu KB, GPU %08lx%08lx", z->width, z->height,
+            base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : "Z32_S8", samples, kind, comp ? " compressed" : "", bytes >> 10,
+            (DWORD)(z->zms_gpu >> 32), (DWORD)z->zms_gpu);
     if (!z->zms_warned) {
         z->zms_warned = TRUE;
         hal_log("Z companion: depth does not carry between the buffer's %lux and its %lux companion (a render target at "

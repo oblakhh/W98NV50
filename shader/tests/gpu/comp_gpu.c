@@ -43,9 +43,11 @@
  *            take COMPRESS): the colour (2D copy, resolve) and the Z bytes
  *            (M2MF, the decoded view) identical to the uncompressed run;
  *            the uncompressed alias says whether blocks are stored
- *            compressed; ZETA_COMP_ENABLE 0, then 1 again; last, colour
- *            and Z both compressed (what the HAL would do). The first VM
- *            fault or PGRAPH interrupt ends the mode.
+ *            compressed; ZETA_COMP_ENABLE 0, then 1 again; colour and Z
+ *            both compressed (what the HAL does); last, Z on cells the
+ *            colour target had, drawn once without a Z clear (note), then
+ *            the full scene. The first VM fault or PGRAPH interrupt ends
+ *            the mode.
  * VM faults and PGRAPH interrupts are counted around every batch (the
  * core decodes them into the log, naming the BO's kind, compression and
  * cells): one during a judged batch is a FAIL. A batch without its fence
@@ -91,6 +93,7 @@ struct cg {
     u8 *ref_z, *z;                      /* zeta: the zeta BO's bytes by M2MF, uncompressed run / run under test */
     u32 z_bytes;
     u32 zs8;                            /* the zeta scene's Z buffer has stencil: zscene uses it too */
+    u32 z_noclear;                      /* zscene clears the colour only (the stale-cells case) */
 };
 
 static void say(struct cg *m, const char *tag, const char *fmt, va_list ap)
@@ -751,7 +754,8 @@ static int zscene(struct cg *m, const char *what, int *faulted)
     static const float grn3[3][4] = { { 0, 0.75f, 0, 1 }, { 0, 0.75f, 0, 1 }, { 0, 0.75f, 0, 1 } };
     static const float grey[4] = { 0.125f, 0.25f, 0.375f, 1 };
     gpu3d_multisample(m->g, 1);
-    g3d_clear(&m->g->bc.pb, G3D_CLEAR_COLOR | G3D_CLEAR_DEPTH | G3D_CLEAR_STENCIL, grey, 1.0f, 0, 0, 0, TW, TH, TW, TH);
+    g3d_clear(&m->g->bc.pb, m->z_noclear ? G3D_CLEAR_COLOR : G3D_CLEAR_COLOR | G3D_CLEAR_DEPTH | G3D_CLEAR_STENCIL, grey,
+              1.0f, 0, 0, 0, TW, TH, TW, TH);
     if (gpu3d_programs(m->g, &m->vp, &m->fp, &m->lk)) return 1;
     depth_state(m, NV50_3D_DEPTH_TEST_FUNC_LESS, 1);
     draw_tri_z(m, near_t, z_near, rgb3);
@@ -834,6 +838,7 @@ static int zeta_check(struct cg *m, u32 s8, u32 mode)
     struct nv50_bo *zb;
     u32 x, y, pass, zbpp = s8 ? 8 : 4, zpitch = m->ew * zbpp, ones = 0, nearer = 0, green = 0, magenta = 0;
     u32 fails0 = (u32)m->fails;
+    int r;
     float z00;
     const char *fmt = s8 ? "Z32_S8_X24" : "Z32";
     char what[96];
@@ -909,6 +914,34 @@ static int zeta_check(struct cg *m, u32 s8, u32 mode)
         if (fs) { check(m, 0, "%ux %s: a fault during the scene: the mode ends here", m->N, what); goto stop; }
         if (zread(m, m->el, m->res, m->z, &fr)) goto abort;
         if (fr) { check(m, 0, "%ux %s: a fault while reading back: the mode ends here", m->N, what); goto stop; }
+        zsame(m, what);
+    }
+    /* stale cells: colour uncompressed now, so the Z buffer takes the
+     * cells the compressed colour target just had (first fit) over VRAM
+     * that holds the previous Z; drawn once without a Z clear (note: what
+     * a draw before the application's first Clear meets; a fault ends the
+     * mode), then the full scene: identical */
+    if (ztargets(m, s8, 0, 1)) goto abort;
+    describe(m, "Z on reused cells", m->g->zeta);
+    {
+        int fs = 0, fr = 0;
+        u32 de, first;
+        snprintf(what, sizeof what, "%s %s, stale cells, no Z clear", fmt, mode_name(mode));
+        m->z_noclear = 1;
+        r = zscene(m, what, &fs);
+        m->z_noclear = 0;
+        if (r) goto abort;
+        if (fs) { check(m, 0, "%ux %s: a fault drawing against stale cells: the mode ends here", m->N, what); goto stop; }
+        if (zread(m, m->el, m->res, m->z, &fr)) goto abort;
+        if (fr) { check(m, 0, "%ux %s: a fault reading back: the mode ends here", m->N, what); goto stop; }
+        de = diff(m->el, m->ref_el, m->el_bytes, NULL, &first);
+        note(m, "%ux %s: no fault; colour %u of %u bytes differ from the cleared run (the Z it met was not cleared)",
+             m->N, what, de, m->el_bytes);
+        snprintf(what, sizeof what, "%s %s, stale cells, then the full scene", fmt, mode_name(mode));
+        if (zscene(m, what, &fs)) goto abort;
+        if (fs) { check(m, 0, "%ux %s: a fault: the mode ends here", m->N, what); goto stop; }
+        if (zread(m, m->el, m->res, m->z, &fr)) goto abort;
+        if (fr) { check(m, 0, "%ux %s: a fault reading back: the mode ends here", m->N, what); goto stop; }
         zsame(m, what);
     }
 stop:

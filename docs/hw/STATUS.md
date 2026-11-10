@@ -1332,6 +1332,71 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **4x with colour and Z compression in the VM: 3DMark2001 SE
+  12249** (HEAD f851205 deployed; the HAL logs "Z companion ... kind 42
+  compressed" / "43 compressed"; `d3d8test fsaa`, `d3dtest fsaa` 0
+  failures). 4x: 9259 uncompressed -> 10338 colour compressed -> 12249
+  colour and Z. Dragothic high 111.8 (96.3 / 89.1), Lobby 145.2/98.8
+  (120.7/78.9; 104.6/71.6), Nature 62.3 (55.9 / 49.1), fill rate
+  2305.2/11888.3, high polygon 96.1/62.5, EBM 203.5, DOT3 114.9, VS 128.7,
+  PS 332.6, APS 171.3, sprites 15.1 (1x on a quiet host: ~23000). The
+  owner decided the same day: no typed VRAM heap, Z stays Z32_FLOAT
+  (OPENPOINTS.md section 5).
+- 2026-11-10, **Z compression for 4x/8x: Z32 and Z32_S8_X24 SINGLE pass,
+  1.9-3.7x the depth fill rate** (docs/fsaa-compression-plan.md C4, card
+  on vfio-pci, VM off, `build/shader-gpu comp zeta ...` one mode a
+  process, `bw z` twice back to back on a quiet host, within 1 %).
+  - No reference compresses Z32_FLOAT / Z32_S8_X24 (Mesa allocates 0x40 +
+    ms / 0x60 + ms without the bits, envytools' zeta table is a TODO); the
+    core's experiment switch `comptag_zeta_try` let kinds 0x4x/0x6x take
+    COMPRESS. The scene: colour, Z 1.0 and stencil 0 cleared, LESS with
+    writes over three overlapping triangles (sloped Z, intersections), a
+    Z-tested quad without writes; for Z32_S8_X24 also stencil REPLACE/INCR
+    and two stencil-tested quads. Read back: colour by the 2D copy and the
+    resolve, the Z buffer's bytes by M2MF.
+  - **Z32 (0x42 4x, 0x43 8x) SINGLE and DOUBLE, Z32_S8_X24 (0x62, 0x63)
+    SINGLE: pass**, 0 checks failed each: colour, resolve and Z bytes
+    identical to the uncompressed run with ZETA_COMP_ENABLE 1, again after
+    0, and with the colour target compressed too (kind 78/79, the HAL's
+    case); stencil results identical (magenta = stencil 1 drawn in the
+    same 24539 elements at 4x). Blocks are stored compressed: through an
+    uncompressed alias 4013 of 4096 GOBs (4x Z32 SINGLE), 4096 of 4096
+    (DOUBLE), 8177 of 8192 (4x Z32_S8 SINGLE) read other than the decoded
+    Z. **ZETA_COMP_ENABLE 0 makes the ROP write plain Z blocks** (alias
+    identical, 0 GOBs), as RT_COMP_ENABLE does for colour.
+  - **Z32_S8_X24 DOUBLE traps**: at the first draw `TRAP_PROP - TP 0..7 -
+    00000200 [ZETA_STORAGE_TYPE_MISMATCH]`, address 0, two PGRAPH
+    interrupts, at 4x and 8x; the channel and the card stayed usable (the
+    next processes ran normally). So PGRAPH validates the compression mode
+    against the Z kind, and SINGLE is a mode it accepts on 0x6x.
+  - Stale cells: a compressed Z buffer on cells the compressed colour
+    target had, over VRAM holding the previous Z, drawn once without a Z
+    clear: no fault (colour differs, undefined depth as expected); the
+    full scene after it identical.
+  - `bw z` (1024x768, 64 quads, colour kind 78/79 compressed at 4x/8x,
+    Mpixel/s; write = LESS with writes, every quad nearer; pass = LESS, no
+    writes, in front; reject = behind the clear, Z reads only):
+
+    | level, Z | uncompressed write / pass / reject | SINGLE | gain |
+    | --- | --- | --- | --- |
+    | 1x Z32 (0x40) | 1754 / 2673 / 5292 | 3491 / 4001 / 10284 | 2.0 / 1.5 / 1.9x |
+    | 1x Z32_S8 (0x60) | 1681 / 2538 / 4627 | 2851 / 3455 / 9846 | 1.7 / 1.4 / 2.1x |
+    | 4x Z32 (0x42) | 556 / 896 / 1250 | 1222 / 2053 / 4047 | 2.2 / 2.3 / 3.2x |
+    | 4x Z32_S8 (0x62) | 503 / 852 / 1101 | 962 / 1575 / 2538 | 1.9 / 1.85 / 2.3x |
+    | 8x Z32 (0x43) | 281 / 473 / 616 | 745 / 1336 / 2275 | 2.65 / 2.8 / 3.7x |
+    | 8x Z32_S8 (0x63) | 268 / 463 / 565 | 630 / 1043 / 1717 | 2.35 / 2.25 / 3.0x |
+
+    DOUBLE on Z32 measures the same as SINGLE (1221 / 2050 / 4037 at 4x),
+    so SINGLE everywhere (half the cells). 1x on 0x40/0x60 with tags is
+    measured only (correctness not run at 1x; the HAL's 1x Z is the
+    application's CPU-mappable buffer). The uncompressed Z32_S8 rows sit
+    above the bus peak on an 8-bytes-a-sample model (37 GB/s at 1x
+    reject) and barely below Z32: the ROP evidently does not move the X24
+    half of an element when stencil is off (inferred from the numbers).
+  - Done from it: the core's table gives 0x42/0x43/0x62/0x63 SINGLE
+    (0x40/0x41/0x60/0x61 stay refused), the HAL's 4x/8x Z companions
+    request COMPRESS with the uncompressed retry (hal32/d3d/shadow.c,
+    not yet run in the VM); `make hw-test` runs `comp zeta single`.
 - 2026-11-10, **colour compression for 4x/8x: 3.5x / 5x the fill rate on
   the card, 3DMark2001 at 4x 9259 -> 10338** (docs/fsaa-compression-plan.md
   C0-C3 on the card on vfio-pci after a VM session, C5 in the VM; HEAD
