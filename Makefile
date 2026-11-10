@@ -145,6 +145,7 @@ test: all gen-stale
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
+	@$(PYTHON) -I tools/remote/test_nvremote.py
 	@$(MAKE) --no-print-directory watcom-check
 	@$(MAKE) --no-print-directory mingw-check
 	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh --layout-only
