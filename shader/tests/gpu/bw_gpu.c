@@ -253,6 +253,21 @@ static int run_3d(struct gpu3d *g)
         snprintf(what, sizeof what, "kind %02x, uncompressed", nv50_ms_kind(0x70, 32, levels[k]));
         for (b = 0; b < 2 && !r; b++) r = measure_3d(q, what, levels[k], b);
     }
+    /* C3 (docs/fsaa-compression-plan.md): the same with compression tags,
+     * 4x/8x on their own kinds, 1x/2x on kind 78 (envytools: valid at MS1
+     * and MS2, the only colour kind with compression below 4x) */
+    for (k = 0; k < 4 && !r; k++) {
+        char what[48];
+        g->rt_flags = NV50_BO_FLAG_COMPRESS;
+        g->rt_kind = levels[k] < 4 ? 0x78 : 0;
+        r = gpu3d_targets_ms(g, 1, W3D, H3D, NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4, levels[k], GPU3D_TILED);
+        g->rt_flags = 0;
+        g->rt_kind = 0;
+        if (r) break;
+        snprintf(what, sizeof what, "kind %02x, %s", levels[k] < 4 ? 0x78 : nv50_ms_kind(0x70, 32, levels[k]),
+                 g->rt[0]->comp ? "compressed" : "COMPRESS refused");
+        for (b = 0; b < 2 && !r; b++) r = measure_3d(q, what, levels[k], b);
+    }
     gpu3d_multisample(g, 0);
 out:
     sh_program_free(&q->vp);

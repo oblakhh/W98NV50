@@ -40,6 +40,8 @@ struct gpu3d {
                                          * the surfaces hold (w << ms_x) x (h << ms_y) elements, pitch is
                                          * the element row */
     u32 draws;
+    u32 rt_kind;                        /* 0: the kind nv50_ms_kind gives; else this kind for the tiled
+                                         * 32-bit colour targets gpu3d_targets* makes next (C3: 0x78 at 1x/2x) */
     u32 rt_flags;                       /* extra NV50_BO_FLAG_* for the colour targets gpu3d_targets* makes next;
                                          * with NV50_BO_FLAG_COMPRESS they get no CPU mapping (the core refuses
                                          * one): gpu3d_pixel is then unavailable, read them with a copy */

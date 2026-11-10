@@ -191,7 +191,7 @@ int gpu3d_targets_ms(struct gpu3d *g, u32 n, u32 w, u32 h, u32 format, u32 bpp, 
     g->pitch = (ew * bpp + 63) & ~63u;
     for (i = 0; i < n; i++) {
         g->rt[i] = g->tiled ? bo_kind(g->core, (u64)g->pitch * ((eh + 3) & ~3u),
-                                      bpp == 16 ? 0x74 : nv50_ms_kind(0x70, bpp * 8, samples), g->rt_flags,
+                                      bpp == 16 ? 0x74 : g->rt_kind ? g->rt_kind : nv50_ms_kind(0x70, bpp * 8, samples), g->rt_flags,
                                       "render target")
                             : bo(g->core, (u64)g->pitch * rows, "render target");
         if (!g->rt[i]) return 1;
