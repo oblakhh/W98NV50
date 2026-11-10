@@ -20,7 +20,7 @@
 
 static D3DHAL_GLOBALDRIVERDATA gdd;
 static D3DHAL_CALLBACKS        cb1;
-static DDSURFACEDESC           texfmt[12];
+static DDSURFACEDESC           texfmt[13];
 
 /* ------------------------------------------------------------- caps */
 
@@ -135,7 +135,10 @@ static void fill_gdd(void)
     /* bump maps: du, dv (and luminance) masks in the RGB mask fields */
     texformat(&texfmt[10], DDPF_BUMPDUDV, 16, 0, 0x00FF, 0xFF00, 0);
     texformat(&texfmt[11], DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 32, 0, 0x00FF, 0xFF00, 0x00FF0000);
-    /* not L6V5U5: read unsigned by the G92 (STATUS.md 2026-11-03) */
+    /* L6V5U5: sampled through an X8L8V8U8 copy (the G92 reads its 5-bit
+     * du/dv unsigned, STATUS.md 2026-11-03; texture.c upload_conv);
+     * backed by d3dtest's `bump` scenes (CLAUDE.md rule 1) */
+    texformat(&texfmt[12], DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 16, 0, 0x001F, 0x03E0, 0xFC00);
     gdd.dwNumTextureFormats = sizeof texfmt / sizeof texfmt[0];
     gdd.lpTextureFormats = texfmt;
 }
@@ -303,6 +306,7 @@ static const struct { DWORD fmt, ops; WORD ms_flip, ms_blt; } fmt8[] = {
     { D3DFMT_DXT4, OP_TEX | OP_CUBE, MS_NONE },
     { D3DFMT_DXT5, OP_TEX | OP_CUBE, MS_NONE },
     { D3DFMT_V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },
+    { D3DFMT_L6V5U5, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },   /* an X8L8V8U8 copy (texture.c); d3d8test texbem */
     { D3DFMT_X8L8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },
     { D3DFMT_Q8W8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },  /* phase 6: signed normal maps (texture.c) */
     { D3DFMT_V16U16, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },

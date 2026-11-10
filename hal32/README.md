@@ -209,7 +209,9 @@ Design decisions taken for D3 (2026-11-03):
   The rows are read from the surface's mapping (uncached video memory)
   into a buffer, converted into the vertex ring in bands of up to 1 MB,
   and copied by the 2D engine into their rows of the copy
-  (`blt_copy_rows`). Not offered yet (rule 1: d3dtest's L6V5U5 scenes).
+  (`blt_copy_rows`). Offered in the DX7 texture formats and the DX8
+  format list, backed by `d3dtest bump` (its L6V5U5 scenes) and
+  d3d8test's texbem with an L6V5U5 map.
 - Cube maps: Mesa's layout (faces in D3D's order, each a mip chain, face
   stride = the chain aligned to level 0's tile); DirectDraw creates them
   in video memory only after GetDriverInfo(GUID_DDMoreSurfaceCaps)

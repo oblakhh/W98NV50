@@ -175,10 +175,17 @@ stabilisation and compatibility, then OpenGL (section 6).
   semantics would have to be measured on the card before honouring it.
   The 8x resolve keeps one 2w x h intermediate per shadow (two per
   double-buffered chain), not one shared; 12 MB at 1024x768x32.
-- **L6V5U5 bump maps**: not offered because the G92 reads the 5-bit du/dv
-  unsigned (STATUS.md D3). Could be offered by converting to X8L8V8U8 on
-  upload. Without it BumpEarth has no second format to fall back to (see
-  "program bugs" below).
+- **L6V5U5 bump maps** (2026-11-10, branch `op910`): the G92 reads the
+  5-bit du/dv unsigned (STATUS.md D3), so the HAL samples an X8L8V8U8
+  copy converted by the CPU at every upload (`hal32/d3d/texconv.h`,
+  D3D's normalisation as Windows drivers give it per Wine's
+  test_signed_formats; `hal32/tests/test_texconv`) and offers the format
+  in both lists. Open until the VM runs `d3dtest bump` (the L6V5U5
+  scenes: one value, 16 values through a ramp by Lock, managed, Load and
+  a second Lock) and d3d8test's L6V5U5 texbem and format line with 0
+  failures; if they fail, the offer commit is dropped. Cost: the upload
+  reads the surface back through its uncached mapping (a 256x256 map is
+  128 KB). BumpEarth then has its second format (see "program bugs").
 - **Z buffers are always Z32_FLOAT** (with an 8-bit stencil when asked),
   also for D16/D24: kept by the owner's decision 2026-11-10 (more depth
   precision than asked, less flicker in old games; the typed VRAM heap for
@@ -475,7 +482,9 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 - **BumpEarth** fails on any device rebuild (Alt-Enter, maximising):
   `GetMenuState(IDM_U8V8) == MF_ENABLED` is false once the item is
-  checked. Works windowed (STATUS.md D5).
+  checked. Works windowed (STATUS.md D5). With L6V5U5 offered (2026-11-10)
+  its other accepted format is there; whether the rebuild then picks it
+  and runs is to be seen in the VM.
 - **Enumerate tutorial** with the T&L HAL device: puts the Z buffer in
   system memory (it tests for `IID_IDirect3DHALDevice` only), so the
   device cannot be created. Works on the HAL device.
