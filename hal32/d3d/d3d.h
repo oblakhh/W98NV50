@@ -142,6 +142,7 @@ DWORD    d3dhw_ring_gen(void);          /* changes whenever a ring segment is ta
 void     d3dhw_ring_touch(u64 gpu);     /* an earlier copy at gpu is read again: fence its segment with this batch */
 void     d3d_vtx_forget(void);          /* draw.c: the HAL wrote into a buffer (BUFFERBLT): no copy of this call is reused */
 SURFREC *d3dhw_bound_z(void);           /* the Z buffer of the framebuffer, or NULL */
+DWORD    d3dhw_bound_ms(void);          /* the framebuffer's samples a pixel (1 without one), T10 */
 SURFREC *d3dhw_bind(D3DCTX *c);         /* the context's targets as the framebuffer; its RT or NULL */
 void     d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, const RECT *rects, DWORD n);
 

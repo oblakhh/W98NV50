@@ -18,6 +18,7 @@
  * decisions.)
  */
 #include "hal.h"
+#include "msaa.h"
 #include "pb_nv50.h"
 #include "nv50_classes.h"
 #include "hw/nv50_defs.h"
@@ -286,6 +287,24 @@ void blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, 
     if (src_pitch) pb_nv50_2d_surface(PB(), 1, src, src_pitch, w, h, fmt);
     else pb_nv50_2d_surface_tiled(PB(), 1, src, src_tm, w, h, fmt);
     pb_nv50_2d_blit(PB(), 0, 0, w, h, 0, 0);
+    st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
+}
+
+void blt_ms(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD fmt, const struct nv50_ms_blit *b)
+{
+    if (!pb_space(PB(), PB_NV50_2D_OPERATION_WORDS + 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_COLOR_KEY_WORDS +
+                          PB_NV50_2D_BLIT_CTL_WORDS)) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_2d_operation(PB(), NV50_2D_OPERATION_SRCCOPY, 0);
+    pb_nv50_2d_color_key(PB(), 0, 0, 0);
+    if (dst_pitch) pb_nv50_2d_surface(PB(), 0, dst, dst_pitch, b->dw, b->dh, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 0, dst, 0, b->dw, b->dh, fmt);
+    if (src_pitch) pb_nv50_2d_surface(PB(), 1, src, src_pitch, b->sw, b->sh, fmt);
+    else pb_nv50_2d_surface_tiled(PB(), 1, src, 0, b->sw, b->sh, fmt);
+    pb_nv50_2d_blit_ctl(PB(), b->control, 0, 0, b->dw, b->dh, b->du_int, b->du_frac, b->dv_int, b->dv_frac, b->sx_int,
+                        b->sx_frac, b->sy_int, b->sy_frac);
     st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
 

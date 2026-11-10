@@ -11,6 +11,7 @@
  */
 #include "d3d/d3d.h"
 #include "g3d.h"
+#include "msaa.h"
 #include "hw/nv50_defs.h"
 
 #define NBUF 6                          /* code, tls, stack, txc, cb, vertex ring */
@@ -28,6 +29,7 @@ static struct {
     /* the framebuffer last emitted */
     SURFREC *rt, *z;
     DWORD rt_w, rt_h;
+    u64   zaddr;                        /* the Z surface bound: the buffer or its companion (T10) */
 } hw;
 
 static BOOL alloc(DWORD i, DWORD size, BOOL map)
@@ -74,6 +76,7 @@ BOOL d3dhw_ready(void)
     chan_wait(seq, PW_INIT);
     hw.ready = chan_ready();
     hw.rt = hw.z = NULL;
+    hw.zaddr = 0;
     hw.ring_pos = 0;
     ZeroMemory(hw.ring_seq, sizeof hw.ring_seq);
     hw.ring_used = 0;
@@ -173,10 +176,11 @@ void d3dhw_forget(SURFREC *r)
 {
     d3dtex_forget(r);
     if (hw.rt == r) hw.rt = NULL;
-    if (hw.z == r) hw.z = NULL;
+    if (hw.z == r) { hw.z = NULL; hw.zaddr = 0; }
 }
 
 SURFREC *d3dhw_bound_z(void) { return hw.z; }
+DWORD    d3dhw_bound_ms(void) { return hw.rt && hw.rt->ms ? hw.rt->ms : 1; }
 
 static SURFREC *rec_of(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
@@ -184,28 +188,35 @@ static SURFREC *rec_of(LPDDRAWI_DDRAWSURFACE_LCL s)
 }
 
 /* The context's targets as the 3D engine's framebuffer: the render
- * target's shadow (made and brought up to date here) and the Z buffer.
+ * target's shadow (made and brought up to date here) and the Z buffer
+ * (or, for a multisampled shadow, the Z buffer's companion at that level,
+ * docs/fsaa-plan.md 2.2: RT and ZETA sizes in elements, scissors and
+ * viewport in pixels, MULTISAMPLE_MODE with them).
  * Returns the render target, or NULL if there is nothing to draw into. */
 SURFREC *d3dhw_bind(D3DCTX *c)
 {
     SURFREC *rt = rec_of(c->rt), *z = rec_of(c->z);
     struct g3d_rt t;
+    u64 zaddr = 0;
     if (!d3dhw_ready() || !rt || rt->zeta) return NULL;
     if (!shadow_attach(rt)) return NULL;
     if (z && (!z->zeta || z->width < rt->width || z->height < rt->height)) z = NULL;
+    if (z && !(zaddr = shadow_zeta(z, rt->ms, rt->width, rt->height))) z = NULL;
     shadow_upload(rt);
-    if (hw.rt == rt && hw.z == z && hw.rt_w == rt->width && hw.rt_h == rt->height) return rt;
+    if (hw.rt == rt && hw.z == z && hw.rt_w == rt->width && hw.rt_h == rt->height && hw.zaddr == zaddr) return rt;
     t.addr = rt->sh_gpu;
     t.format = rt->sh_fmt;
     t.tiled = 1;
     t.pitch = 0;
-    g3d_targets(chan_pb(), 1, &t, rt->width, rt->height, 0, 0);
-    g3d_zeta(chan_pb(), z ? z->gpu : 0, z ? z->zfmt : 0, rt->width, rt->height, 0, 0);
+    g3d_targets(chan_pb(), 1, &t, rt->width, rt->height, rt->ms_x, rt->ms_y);
+    g3d_zeta(chan_pb(), zaddr, z ? z->zfmt : 0, rt->width, rt->height, rt->ms_x, rt->ms_y);
+    g3d_ms_mode(chan_pb(), nv50_ms_mode(rt->ms));
     d3dhw_fb_changed = TRUE;            /* viewport, scissor and depth state were reset */
     hw.rt = rt;
     hw.z = z;
     hw.rt_w = rt->width;
     hw.rt_h = rt->height;
+    hw.zaddr = zaddr;
     return rt;
 }
 

@@ -11,6 +11,7 @@
  */
 #include "hal.h"
 #include "d3d/d3d.h"
+#include "msaa.h"
 #include "hw/nv50_defs.h"
 
 #define MAX_SURFACES 4096
@@ -122,12 +123,20 @@ BOOL is_dxt(DWORD fourcc)
            (fourcc & 0x00FFFFFF) == (MAKEFOURCC('D', 'X', 'T', '1') & 0x00FFFFFF);
 }
 
+/* the application's multisample type on a surface (DX8: the runtime puts
+ * D3DMULTISAMPLE_n_SAMPLES into dwCaps3; never set unless the format list
+ * advertised the type, docs/fsaa-plan.md) */
+static DWORD ms_app_of(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    return s->lpSurfMore ? s->lpSurfMore->ddsCapsEx.dwCaps3 & DDSCAPS3_MULTISAMPLE_MASK : 0;
+}
+
 static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g = s->lpGbl;
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
-    DWORD i, pitch, e, rows = g->wHeight;
+    DWORD i, pitch, e, rows = g->wHeight, ms_app = ms_app_of(s), ms = 1;
     BOOL zeta = (s->ddsCaps.dwCaps & DDSCAPS_ZBUFFER) != 0, stencil = FALSE;
     for (i = 0; i < MAX_SURFACES && surfs[i].handle; i++)
         ;
@@ -145,11 +154,15 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     in.layout = NV50_BO_LAYOUT_PITCH;
     in.flags = NV50_BO_FLAG_CPU_MAP;
     if (zeta) {
+        /* T10: a Z buffer the application asked multisampled (part (a)) is
+         * one of the multisampled kinds at its element size; the forced
+         * level reaches Z buffers through their companions (d3d/shadow.c) */
         stencil = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_STENCILBUFFER);
-        pitch = ((DWORD)g->wWidth * (stencil ? 8u : 4u) + 63) & ~63ul;
-        rows = (rows + 3) & ~3ul;       /* tile mode 0: GOBs of 64 bytes x 4 rows */
+        ms = ms_app ? nv50_ms_level(ms_app) : 1;
+        pitch = nv50_ms_pitch(g->wWidth, stencil ? 64 : 32, ms);
+        rows = nv50_ms_rows(g->wHeight, ms);    /* tile mode 0: GOBs of 64 bytes x 4 rows */
         in.layout = NV50_BO_LAYOUT_BLOCK;
-        in.memtype = stencil ? 0x60 : 0x40;
+        in.memtype = nv50_ms_kind(stencil ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1, ms);
     }
     in.size = (u64)pitch * rows;
     if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
@@ -176,6 +189,12 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     surfs[i].alpha = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_ALPHAPIXELS);
     surfs[i].zeta = zeta;
     surfs[i].zfmt = stencil ? NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT : NV_G80_ZETA_FORMAT_Z32_FLOAT;
+    surfs[i].ms_app = ms_app;
+    surfs[i].ms = zeta ? ms : 0;        /* a colour surface's level is its shadow's (shadow_attach) */
+    surfs[i].ms_x = nv50_ms_shift_x(surfs[i].ms ? surfs[i].ms : 1);
+    surfs[i].ms_y = nv50_ms_shift_y(surfs[i].ms ? surfs[i].ms : 1);
+    if (ms_app) hal_log("CreateSurface %lux%lu: multisample type %lu asked%s", (DWORD)g->wWidth, (DWORD)g->wHeight, ms_app,
+                        zeta ? " (Z buffer allocated at that level)" : "");
     surfs[i].fourcc = (s->dwFlags & DDRAWISURF_HASPIXELFORMAT) && (g->ddpfSurface.dwFlags & DDPF_FOURCC)
                           ? g->ddpfSurface.dwFourCC : 0;
     vid_used += surfs[i].size;
@@ -240,6 +259,7 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
         surfs[k].width = g->wWidth;
         surfs[k].height = g->wHeight;
         surfs[k].bpp = blk->cur.bpp;
+        surfs[k].ms_app = ms_app_of(s);
         g->fpVidMem = surfs[k].cpu;
         g->lPitch = (LONG)pitch;
         g->dwReserved1 = k + 1;

@@ -562,6 +562,26 @@ capture card shows smoothed edges in Bend / 3DMark2001; with `fsaa app`
 every count unchanged; ddtest unchanged. *Where:* written on Linux
 (after or alongside F1; the method values come from F1), checked in
 the VM.
+*Status 2026-11-10: code written, `make win98` clean, not run* (`p6:
+fsaa: F2`). `SURFREC` has `ms/ms_x/ms_y/ms_app/ms_forced`, `sh_bytes`,
+the 8x intermediate `sh_tmp_*` and the Z companion `zms_*`;
+`shadow_attach` picks the level (ms_app, else the setting for
+`r->window` members, else 1), checks the budget (shadow + intermediate
++ a Z32_S8 companion against `vid_total`), falls back one level per
+refusal, logged, counts MS shadows in `vid_used`; `shadow_resolve` /
+`shadow_upload` use `blt_ms` (blt.c: `pb_nv50_2d_blit_ctl` with the
+nv50_ms_blit of core/msaa.h) above 1x; `shadow_zeta` allocates a Z
+buffer's companion at the target's level (the Z buffer's own size),
+logs the undefined-depth note once per buffer, draws without depth
+when it does not fit (logged); `d3dhw_bind` binds the companion, emits
+element sizes and `MULTISAMPLE_MODE`; `emit_rs` emits
+`MULTISAMPLE_ENABLE` = (ms > 1 and D3DRS_MULTISAMPLEANTIALIAS, default
+TRUE); MULTISAMPLEMASK is logged once per change and ignored; `surf_alloc`
+reads dwCaps3 into `ms_app` and allocates a Z buffer asked multisampled
+at that level (part (a)); `shadow_free` frees intermediate and
+companion. With `fsaa app` and no dwCaps3 type every path is the old
+one (1x shadows uncounted, `blt_copy`, MULTISAMPLE_ENABLE 0 as
+g3d_init left it).
 
 **F3 — The conformance scenes (Linux to write, VM to run).** `d3d8test
 fsaa` (explicit types and the forced full-screen variant through

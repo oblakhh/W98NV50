@@ -77,6 +77,8 @@ void d3d_ctx_init(D3DCTX *c)
     c->rs[D3DRS_POINTSCALE_A] = fui(1.0f);
     c->rs[D3DRS_FOGEND] = fui(1.0f);
     c->rs[D3DRS_FOGDENSITY] = fui(1.0f);
+    c->rs[D3DRS_MULTISAMPLEANTIALIAS] = TRUE;   /* DX8: multisample rasterization on by default (T10) */
+    c->rs[D3DRS_MULTISAMPLEMASK] = 0xFFFFFFFF;
     c->zmin = 0.0f;
     c->zmax = 1.0f;
     c->dirty = D3DDIRTY_ALL;
@@ -112,6 +114,7 @@ static BOOL rs_raster_only(DWORD rs)
     case D3DRS_ALPHABLENDENABLE: case D3DRS_STENCILENABLE: case D3DRS_STENCILFAIL: case D3DRS_STENCILZFAIL:
     case D3DRS_STENCILPASS: case D3DRS_STENCILFUNC: case D3DRS_STENCILREF: case D3DRS_STENCILMASK:
     case D3DRS_STENCILWRITEMASK: case D3DRS_COLORWRITEENABLE: case D3DRS_BLENDOP:
+    case D3DRS_MULTISAMPLEANTIALIAS: case D3DRS_MULTISAMPLEMASK:
         return TRUE;
     }
     return FALSE;
@@ -124,6 +127,8 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
         c->rs[rs] = v;
         ff_state_set_rs(&c->ff, rs, v);
         if (same) return;
+        if (rs == D3DRS_MULTISAMPLEMASK)    /* T10: no sample mask here (MSAA_MASK's semantics unmeasured) */
+            D3D_LOG("MULTISAMPLEMASK %08lx: not honoured (every sample is written; docs/fsaa-plan.md question 10)", v);
         c->dirty |= D3DDIRTY_RS;
         if (!rs_raster_only(rs)) c->dirty |= D3DDIRTY_VSCONST | D3DDIRTY_PSCONST;
         return;
@@ -866,6 +871,10 @@ static void emit_rs(D3DCTX *c)
     pb_push(p, gl_blend(src, TRUE));
     m1(NV50_3D_BLEND_FUNC_DST_ALPHA, gl_blend(dst, TRUE));
     m1(NV50_3D_ALPHA_TEST_ENABLE, c->rs[D3DRS_ALPHATESTENABLE] != 0);
+    /* T10: coverage per sample on a multisampled target unless the
+     * application turned it off (DX8 D3DRS_MULTISAMPLEANTIALIAS, default
+     * TRUE); on a single-sampled one the method stays 0 as g3d_init left it */
+    m1(NV50_3D_MULTISAMPLE_ENABLE, d3dhw_bound_ms() > 1 && c->rs[D3DRS_MULTISAMPLEANTIALIAS] != 0);
     m1(NV50_3D_ALPHA_TEST_REF, fui((float)(c->rs[D3DRS_ALPHAREF] & 0xFF) / 255.0f));
     m1(NV50_3D_ALPHA_TEST_FUNC, gl_cmp(c->rs[D3DRS_ALPHAFUNC]));
     {

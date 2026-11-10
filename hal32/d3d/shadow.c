@@ -1,5 +1,6 @@
 /*
- * shadow.c - render target shadows (hal32/README.md D1).
+ * shadow.c - render target shadows (hal32/README.md D1; multisampled
+ * shadows docs/fsaa-plan.md T10).
  *
  * The 3D engine draws into a block-linear copy of each render target (the
  * G92 refuses a linear colour target together with a Z buffer, STATUS.md
@@ -12,8 +13,22 @@
  *   - Blt from or onto the surface, Flip to it, Lock of it: shadow -> linear
  *     if the GPU side is newer; Blt onto it and a writable Lock then make
  *     the linear side the newer one
+ *
+ * T10: the shadow may hold 2, 4 or 8 samples a pixel (core/msaa.h: a
+ * bigger block-linear surface of a multisampled kind), when the
+ * application asked for a multisample type on the surface (ms_app, DX8)
+ * or, for a flip chain's members, when the fsaa setting forces one. The
+ * copy to the linear surface is then the 2D engine's bilinear resolve
+ * (one pass for 2x/4x, two through a 2w x h intermediate for 8x) and the
+ * copy from it a point-sampled replication of every pixel into its
+ * block; everything above (who copies when) stays as it is. The level is
+ * fixed for the shadow's life: a changed setting applies to the next
+ * chain. A level that does not fit DirectDraw's budget (vid_total, the
+ * MS shadows and Z companions counted in vid_used, 1x shadows not, as
+ * before) falls back one level, logged.
  */
 #include "d3d/d3d.h"
+#include "msaa.h"
 #include "hw/nv50_defs.h"
 
 static DWORD shadow_format(const SURFREC *r)
@@ -28,32 +43,104 @@ static DWORD copy_format(const SURFREC *r)
     return r->bpp == 16 ? NV_G80_SURFACE_FORMAT_B5G6R5_UNORM : NV_G80_SURFACE_FORMAT_BGRA8_UNORM;
 }
 
-BOOL shadow_attach(SURFREC *r)
+static DWORD bo_alloc(DWORD size, DWORD memtype, u64 *gpu, const char *what, DWORD w, DWORD h)
 {
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
-    DWORD e, pitch;
-    if (r->sh_handle) return TRUE;
-    if (r->bpp != 16 && r->bpp != 32) return FALSE;
-    pitch = (r->width * (r->bpp / 8) + 63) & ~63ul;
+    DWORD e;
     ZeroMemory(&in, sizeof in);
-    in.size = (u64)pitch * ((r->height + 3) & ~3ul);   /* tile mode 0: GOBs of 64 bytes x 4 rows */
+    in.size = size;
     in.align = 4096;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_BLOCK;
-    in.memtype = 0x70;                  /* Mesa's kind for colour of 32 bits and less */
+    in.memtype = memtype;
     ZeroMemory(&out, sizeof out);
     if ((e = vxd_call(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &out, sizeof out)) != 0 || !out.handle) {
-        hal_log("shadow %lux%lu: BO_ALLOC error %lu", r->width, r->height, e);
-        return FALSE;
+        hal_log("%s %lux%lu (kind %02lx, %lu KB): BO_ALLOC error %lu", what, w, h, memtype, size >> 10, e);
+        return 0;
     }
-    r->sh_handle = out.handle;
-    r->sh_gpu = out.gpu;
+    *gpu = out.gpu;
+    return out.handle;
+}
+
+static void bo_free(DWORD handle)
+{
+    struct nv50_bo_free_in in;
+    ZeroMemory(&in, sizeof in);
+    in.handle = handle;
+    vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);
+}
+
+/* The level a surface's shadow gets: the application's type if the
+ * surface carries one, else the setting's for a flip chain member (the
+ * only surfaces forcing applies to, docs/fsaa-plan.md open question 2),
+ * else 1. */
+static DWORD wanted_level(const SURFREC *r, BOOL *forced)
+{
+    *forced = FALSE;
+    if (r->ms_app) return nv50_ms_level(r->ms_app);
+    if (r->window) {
+        DWORD l = nv50_ms_level(hal_settings(FALSE)->fsaa);
+        *forced = l > 1;
+        return l;
+    }
+    return 1;
+}
+
+BOOL shadow_attach(SURFREC *r)
+{
+    DWORD samples, bytes, tmp_bytes, kind;
+    BOOL forced;
+    if (r->sh_handle) return TRUE;
+    if (r->bpp != 16 && r->bpp != 32) return FALSE;
+    samples = wanted_level(r, &forced);
+    for (;;) {
+        bytes = nv50_ms_surface_bytes(r->width, r->height, r->bpp, samples);
+        tmp_bytes = nv50_ms_temp_bytes(r->width, r->height, r->bpp, samples);
+        kind = nv50_ms_kind(NV_G80_STORAGE_TYPE_BLOCKLINEAR, samples);
+        if (samples > 1) {
+            /* the budget: this shadow, its intermediate and the Z companion
+             * the target will want (8 bytes a sample, the larger case) */
+            DWORD need = bytes + tmp_bytes + nv50_ms_surface_bytes(r->width, r->height, 64, samples);
+            if (vid_used + need > vid_total()) {
+                hal_log("fsaa %lux for %lux%lux%lu does not fit (%lu MB with %lu of %lu MB in use): %lux", samples,
+                        r->width, r->height, r->bpp, need >> 20, vid_used >> 20, vid_total() >> 20, samples >> 1);
+                samples >>= 1;
+                continue;
+            }
+        }
+        if (!(r->sh_handle = bo_alloc(bytes, kind, &r->sh_gpu, "shadow", r->width, r->height))) {
+            if (samples == 1) return FALSE;
+            samples >>= 1;              /* the VxD's heap said no: one level down */
+            continue;
+        }
+        r->sh_tmp_handle = 0;
+        if (tmp_bytes &&
+            !(r->sh_tmp_handle = bo_alloc(tmp_bytes, NV_G80_STORAGE_TYPE_BLOCKLINEAR, &r->sh_tmp_gpu, "8x intermediate",
+                                          r->width * 2, r->height))) {
+            bo_free(r->sh_handle);
+            r->sh_handle = 0;
+            samples >>= 1;
+            continue;
+        }
+        break;
+    }
+    r->ms = samples;
+    r->ms_x = nv50_ms_shift_x(samples);
+    r->ms_y = nv50_ms_shift_y(samples);
+    r->ms_forced = forced && samples > 1;
+    r->sh_bytes = samples > 1 ? bytes + tmp_bytes : 0;
+    vid_used += r->sh_bytes;
     r->sh_fmt = shadow_format(r);
     r->sh_gpu_newer = FALSE;
     r->sh_lin_newer = TRUE;             /* whatever the surface holds comes first */
-    hal_log("shadow for %lux%lux%lu at %08lx: GPU %08lx%08lx", r->width, r->height, r->bpp, r->cpu,
-            (DWORD)(r->sh_gpu >> 32), (DWORD)r->sh_gpu);
+    if (samples > 1)
+        hal_log("shadow for %lux%lux%lu at %08lx: %lux (%s; kind %02lx, %lu KB%s), GPU %08lx%08lx", r->width, r->height,
+                r->bpp, r->cpu, samples, r->ms_app ? "the application's type" : "forced by the fsaa setting", kind,
+                bytes >> 10, tmp_bytes ? ", with the 8x intermediate" : "", (DWORD)(r->sh_gpu >> 32), (DWORD)r->sh_gpu);
+    else
+        hal_log("shadow for %lux%lux%lu at %08lx: GPU %08lx%08lx", r->width, r->height, r->bpp, r->cpu,
+                (DWORD)(r->sh_gpu >> 32), (DWORD)r->sh_gpu);
     return TRUE;
 }
 
@@ -62,9 +149,15 @@ void shadow_upload(SURFREC *r)
     if (!r->sh_handle || !r->sh_lin_newer) return;
     PROF_PUSH(PC_SHADOW);
     PROF_COUNT(PK_SHUP, 1);
-    PROF_BYTES(PB_GPUCOPY, r->width * r->height * (r->bpp / 8));
+    PROF_BYTES(PB_GPUCOPY, (r->width << r->ms_x) * (r->height << r->ms_y) * (r->bpp / 8));
     if (r->window && r->win_off < blk->cur.pitch * blk->cur.height) wait_gdi();   /* GDI's screen */
-    blt_copy(r->sh_gpu, 0, 0, r->gpu, r->pitch, 0, r->width, r->height, copy_format(r));
+    if (r->ms > 1) {
+        struct nv50_ms_blit b;
+        nv50_ms_upload_blit(r->width, r->height, r->ms, NV50_MS_UPLOAD_RULE, &b);
+        blt_ms(r->sh_gpu, 0, r->gpu, r->pitch, copy_format(r), &b);
+    } else {
+        blt_copy(r->sh_gpu, 0, 0, r->gpu, r->pitch, 0, r->width, r->height, copy_format(r));
+    }
     r->sh_lin_newer = FALSE;
     PROF_POP(PC_SHADOW);
 }
@@ -75,21 +168,86 @@ void shadow_resolve(SURFREC *r)
     if (!r->sh_handle || !r->sh_gpu_newer) return;
     PROF_PUSH(PC_SHADOW);
     PROF_COUNT(PK_RESOLVE, 1);
-    PROF_BYTES(PB_GPUCOPY, r->width * r->height * (r->bpp / 8));
-    blt_copy(r->gpu, r->pitch, 0, r->sh_gpu, 0, 0, r->width, r->height, copy_format(r));
+    PROF_BYTES(PB_GPUCOPY, (r->width << r->ms_x) * (r->height << r->ms_y) * (r->bpp / 8));
+    if (r->ms > 1) {
+        struct nv50_ms_blit b;
+        if (nv50_ms_resolve_passes(r->ms) == 2) {       /* 8x: through the 2w x h intermediate */
+            nv50_ms_resolve_blit(r->width, r->height, r->ms, 0, NV50_MS_RESOLVE_PHASE16, &b);
+            blt_ms(r->sh_tmp_gpu, 0, r->sh_gpu, 0, copy_format(r), &b);
+            nv50_ms_resolve_blit(r->width, r->height, r->ms, 1, NV50_MS_RESOLVE_PHASE16, &b);
+            blt_ms(r->gpu, r->pitch, r->sh_tmp_gpu, 0, copy_format(r), &b);
+        } else {
+            nv50_ms_resolve_blit(r->width, r->height, r->ms, 0, NV50_MS_RESOLVE_PHASE16, &b);
+            blt_ms(r->gpu, r->pitch, r->sh_gpu, 0, copy_format(r), &b);
+        }
+    } else {
+        blt_copy(r->gpu, r->pitch, 0, r->sh_gpu, 0, 0, r->width, r->height, copy_format(r));
+    }
     r->sh_gpu_newer = FALSE;
     if ((seq = chan_submit()) != 0) r->last_seq = seq;
     PROF_POP(PC_SHADOW);
 }
 
+u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
+{
+    DWORD bytes, kind, base;
+    if (!z->zeta) return 0;
+    if (z->ms == samples) return z->gpu;
+    if (z->zms_handle && z->zms_ms == samples && z->zms_w >= w && z->zms_h >= h) return z->zms_gpu;
+    if (z->zms_handle) {                /* another level: the old companion goes */
+        chan_wait(z->last_seq, PW_FREE);
+        bo_free(z->zms_handle);
+        vid_used -= z->zms_bytes;
+        z->zms_handle = 0;
+        z->zms_bytes = 0;
+    }
+    base = z->zfmt == NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT ? NV_G80_STORAGE_TYPE_Z32_S8_X24_MS1 : NV_G80_STORAGE_TYPE_Z32_MS1;
+    kind = nv50_ms_kind(base, samples);
+    bytes = nv50_ms_surface_bytes(z->width, z->height, base == NV_G80_STORAGE_TYPE_Z32_MS1 ? 32 : 64, samples);
+    if (vid_used + bytes > vid_total()) {
+        hal_log("Z companion %lux%lu at %lux: %lu KB does not fit (%lu of %lu MB in use): drawing without depth", z->width,
+                z->height, samples, bytes >> 10, vid_used >> 20, vid_total() >> 20);
+        return 0;
+    }
+    if (!(z->zms_handle = bo_alloc(bytes, kind, &z->zms_gpu, "Z companion", z->width, z->height))) return 0;
+    z->zms_ms = samples;
+    z->zms_w = z->width;
+    z->zms_h = z->height;
+    z->zms_bytes = bytes;
+    vid_used += bytes;
+    hal_log("Z companion for %lux%lu (%s) at %lux: kind %02lx, %lu KB, GPU %08lx%08lx", z->width, z->height,
+            base == NV_G80_STORAGE_TYPE_Z32_MS1 ? "Z32" : "Z32_S8", samples, kind, bytes >> 10, (DWORD)(z->zms_gpu >> 32),
+            (DWORD)z->zms_gpu);
+    if (!z->zms_warned) {
+        z->zms_warned = TRUE;
+        hal_log("Z companion: depth does not carry between the buffer's %lux and its %lux companion (a render target at "
+                "another level with this Z buffer and no clear sees undefined depth; docs/fsaa-plan.md question 3)",
+                z->ms, samples);
+    }
+    return z->zms_gpu;
+}
+
 void shadow_free(SURFREC *r)
 {
-    struct nv50_bo_free_in in;
-    if (!r->sh_handle) return;
+    if (!r->sh_handle && !r->zms_handle) return;
     chan_wait(r->last_seq, PW_FREE);
-    ZeroMemory(&in, sizeof in);
-    in.handle = r->sh_handle;
-    vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0);
-    r->sh_handle = 0;
-    r->sh_gpu = 0;
+    if (r->sh_handle) {
+        bo_free(r->sh_handle);
+        r->sh_handle = 0;
+        r->sh_gpu = 0;
+    }
+    if (r->sh_tmp_handle) {
+        bo_free(r->sh_tmp_handle);
+        r->sh_tmp_handle = 0;
+        r->sh_tmp_gpu = 0;
+    }
+    if (r->zms_handle) {
+        bo_free(r->zms_handle);
+        r->zms_handle = 0;
+        r->zms_gpu = 0;
+    }
+    vid_used -= r->sh_bytes + r->zms_bytes;
+    r->sh_bytes = 0;
+    r->zms_bytes = 0;
+    r->ms = r->zeta ? r->ms : 0;
 }

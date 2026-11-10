@@ -62,9 +62,27 @@ typedef struct {
     DWORD sh_fmt;           /* NV_G80_SURFACE_FORMAT_* the 3D engine renders */
     BOOL  sh_gpu_newer;     /* drawn into since the last copy to the linear surface */
     BOOL  sh_lin_newer;     /* the linear surface written since the last copy to the shadow */
+    /* T10 (docs/fsaa-plan.md, core/msaa.h): the samples a pixel the 3D
+     * engine renders into the shadow (a Z buffer: into the buffer itself):
+     * 1, 2, 4 or 8, 0 for a colour surface without a shadow yet; the
+     * block shifts; where the level came from */
+    DWORD ms, ms_x, ms_y;
+    DWORD ms_app;           /* the application's D3DMULTISAMPLE type (DDSCAPS3_MULTISAMPLE_MASK of
+                             * dwCaps3 at CreateSurface), 0 = none */
+    BOOL  ms_forced;        /* ms came from the fsaa setting (a flip chain member) */
+    DWORD sh_bytes;         /* a multisampled shadow's bytes counted in vid_used (1x: 0, uncounted as before) */
+    DWORD sh_tmp_handle;    /* 8x: the 2w x h intermediate of the two-pass resolve, 0 = none */
+    u64   sh_tmp_gpu;
     /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access */
     BOOL  zeta;
     DWORD zfmt;             /* NV_G80_ZETA_FORMAT_* */
+    /* a Z buffer's companion at another sample count (d3d/hw.c): bound in
+     * place of the buffer when the render target's level differs from
+     * the buffer's own; the two never share contents */
+    DWORD zms_handle;       /* 0 = none */
+    u64   zms_gpu;
+    DWORD zms_ms, zms_w, zms_h, zms_bytes;
+    BOOL  zms_warned;       /* the undefined-contents note was logged for this buffer */
     /* written by the CPU (a writable Lock) or a Blt since a texture
      * upload last read it (d3d/texture.c clears it) */
     BOOL  cpu_written;
@@ -95,6 +113,13 @@ DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = 
  * same format both sides */
 void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
                DWORD fmt);
+/* A scaled 2D-engine blit with its control word (core/msaa.h
+ * nv50_ms_blit: the multisample resolve and the replication upload),
+ * from (0, 0) of the source to (0, 0) of the destination, each
+ * pitch-linear (pitch) or block-linear tile mode 0 (pitch 0); same format
+ * both sides (the raw bytes) */
+struct nv50_ms_blit;
+void  blt_ms(u64 dst, DWORD dst_pitch, u64 src, DWORD src_pitch, DWORD fmt, const struct nv50_ms_blit *b);
 BOOL  chan_passed(DWORD seq);           /* has the channel passed fence seq (0 = always) */
 void  chan_wait(DWORD seq, int site);   /* wait for it (rule 7: logs and gives up after ~2 s); site: PW_* (prof.h) */
 void  wait_gdi(void);                   /* the GDI channel's last fence (nv50.drv's drawing) */
@@ -102,10 +127,13 @@ DWORD WINAPI Blt32(LPDDHAL_BLTDATA d);
 DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);
 
 /* d3d/shadow.c: render target shadows (no-ops for surfaces without one) */
-BOOL  shadow_attach(SURFREC *r);        /* give a render target its shadow */
+BOOL  shadow_attach(SURFREC *r);        /* give a render target its shadow (at the forced or asked level, T10) */
 void  shadow_upload(SURFREC *r);        /* linear -> shadow if the linear side is newer (emits, no kick) */
 void  shadow_resolve(SURFREC *r);       /* shadow -> linear if the GPU side is newer (emits, kicks) */
-void  shadow_free(SURFREC *r);
+void  shadow_free(SURFREC *r);          /* the shadow, the 8x intermediate and a Z buffer's companion */
+/* a Z buffer's surface at `samples` for a target of w x h: itself or its
+ * companion (allocated here); 0 when none can be had (logged) */
+u64   shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h);
 /* d3d/hw.c: a surface is going away; the 3D state must not name it */
 void  d3dhw_forget(SURFREC *r);
 void  d3dhw_fini(void);                 /* the last process detaches: free the 3D buffers */
