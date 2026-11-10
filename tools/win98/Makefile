@@ -14,7 +14,7 @@ WATCOM ?= /opt/watcom
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gdibench pm16test iniset tabprobe nvset xmmtest
+all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gdibench pm16test iniset tabprobe nvset nvlog xmmtest
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -102,6 +102,15 @@ $(OUT)/nvset/nvset.exe: nvset/nvset.c ../../core/settings.c ../../core/settings.
 	@mkdir -p $(OUT)/nvset
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include -I../../core nvset/nvset.c ../../core/settings.c $(LOADER_LDFLAGS) -lgdi32 -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
+# The VxD's log ring into a file (api.h "log", LOG_READ): the driver's log
+# on a PC without QEMU's debugcon (install/BAREMETAL.md).
+nvlog: $(OUT)/nvlog/nvlog.exe
+$(OUT)/nvlog/nvlog.exe: nvlog/nvlog.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
+	@mkdir -p $(OUT)/nvlog
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include nvlog/nvlog.c $(LOADER_LDFLAGS) -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # Phase-2 milestone test: our fills and a blit on the desktop through
@@ -206,6 +215,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe $(OUT)/nvset $(OUT)/xmmtest
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest
 
-.PHONY: all hellodll hello-test iniset tabprobe nvset xmmtest nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test dispprobe clean
+.PHONY: all hellodll hello-test iniset tabprobe nvset nvlog xmmtest nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test dispprobe clean
