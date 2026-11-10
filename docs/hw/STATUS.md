@@ -1332,6 +1332,21 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **the "10-11 starts a second" in 3DMark2001's title and
+  loading windows are a loading pause, not a stutter** (VM, HEAD eed2e59
+  plus a temporary per-flip trace in hal32/flip.c, registry FlipTrace,
+  first 1536 flip events of each of the first two chains, vsync off,
+  EIZO at 60 Hz; the patch is kept outside the repo, not committed). The
+  flip log's window "600 in 7171 ms, 66 starts written" holds a pause of
+  4.0 s in which 3DMark makes no Flip at all (both chains: 4005 and
+  4006 ms), plus 0.4-0.6 s before the first flips. While it flips it
+  flips every ~1.3 ms (each Flip waits ~1.1 ms in `flip_lead`, 3 HAL
+  entries a frame), the take is seen within ~1 ms of the take line on
+  the counter, and a start is written every 14-17 ms (the next queued
+  frame after each take; GPU wait at the write ~2.5 ms): one per
+  refresh. The 600-flip statistics average over the pause; the driver
+  side needs nothing.
+
 - 2026-11-10, **the 3DMark2001 "regression" 23284 -> 21389 is the host,
   not the driver** (bisection in the VM, four full default-benchmark
   runs, vsync off, 1024x768x32, EIZO primary at 60 Hz, second screen off

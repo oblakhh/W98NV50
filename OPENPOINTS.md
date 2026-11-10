@@ -124,10 +124,11 @@ stabilisation and compatibility, then OpenGL (section 6).
   queued start's work is done by the time the display takes the one
   before it. Measured 2026-11-10 (STATUS.md, the 3DMark2001 bisection,
   run 4): fill rate multi-texturing 60 starts a second (16-20 before),
-  the score unchanged; still 10-11 starts a second in 3DMark's title and
-  loading windows (~100 fps), a residual case (a `flip_lead` wait per
-  Flip with small pushbuffer bytes per frame would mean the GPU starves
-  between frames, then FLIP_LEAD 3). Beyond it, the display-side fixes
+  the score unchanged. The 10-11 starts a second still logged for
+  3DMark's title and loading windows are not a stutter (flip trace,
+  STATUS.md 2026-11-10): those 600-flip windows contain a 4 s loading
+  pause without any Flip; while the program flips (~770 a second there)
+  a start is written every 14-17 ms, one per refresh. Beyond it, the display-side fixes
   stay open: a GPU-side flip (nouveau's
   nv50_display_flip_next: an EVO base/sync channel per head acquiring a
   semaphore the render channel releases after the resolve, so the start
