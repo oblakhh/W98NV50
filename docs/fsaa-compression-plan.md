@@ -3,6 +3,11 @@
 Status 2026-11-10: plan; per step:
 - C0 2026-11-10: written, not run (`build/shader-gpu bw`,
   shader/tests/gpu/bw_gpu.c).
+- C1 2026-11-10: written, not run on the card (core/comptag.c, the PTE
+  bits in core/mmu.c, `NV50_BO_FLAG_COMPRESS` in core/bo.c and api.h
+  without a bump, faults name the BO's kind/compression/cells,
+  `g3d_comp_enable` with g3d_init at 1; core/tests/test_comptag.c and
+  test_mmu pass).
 
 Follows docs/fsaa-plan.md
 (T10 done: forced 2x/4x/8x correct, 3DMark2001 SE 9259 at 4x against

@@ -105,6 +105,29 @@ static void test_pte(void)
     CHECK(pte & NV_G80_PTE_SUPERVISOR_ONLY);
     CHECK_EQ((pte & NV_G80_PTE_CONTIG_BLOCK_LOG2__MASK) >> NV_G80_PTE_CONTIG_BLOCK_LOG2__SHIFT, 7);
     CHECK_EQ(pte & NV_G80_PTE_COMPRESSION__MASK, 0);
+    CHECK_EQ(pte & NV_G80_PTE_TAG__MASK, 0);
+
+    /* compression: comp << 47 and the tag cell << 49 (vmmnv50.c:307-313),
+     * the rnndb fields COMPRESSION (47-48) and TAG (49-60); nothing else moves */
+    m.ro = m.priv = NV_FALSE;
+    m.comp = NV_G80_COMPRESSION_SINGLE;
+    m.tag = 0xabc;
+    pte = nv50_vm_pte(0x450000, &m, 3);
+    CHECK_EQ((pte & NV_G80_PTE_COMPRESSION__MASK) >> NV_G80_PTE_COMPRESSION__SHIFT, NV_G80_COMPRESSION_SINGLE);
+    CHECK_EQ((pte & NV_G80_PTE_TAG__MASK) >> NV_G80_PTE_TAG__SHIFT, 0xabc);
+    CHECK_EQ(pte & ~(NV_G80_PTE_COMPRESSION__MASK | NV_G80_PTE_TAG__MASK), (0x450000ull | 1 | 0x70ull << 40 | 3u << 7));
+    CHECK_EQ(pte, 0x450000ull | 1 | 0x70ull << 40 | 1ull << 47 | 0xabcull << 49 | 3u << 7);   /* nouveau's sum */
+    m.comp = NV_G80_COMPRESSION_DOUBLE;
+    m.tag = 0xfff;
+    pte = nv50_vm_pte(0, &m, 0);
+    CHECK_EQ((pte & NV_G80_PTE_COMPRESSION__MASK) >> NV_G80_PTE_COMPRESSION__SHIFT, NV_G80_COMPRESSION_DOUBLE);
+    CHECK_EQ((pte & NV_G80_PTE_TAG__MASK) >> NV_G80_PTE_TAG__SHIFT, 0xfff);
+    CHECK_EQ(pte & NV_G80_PTE_PART_CYCLE__MASK, 0);
+    /* no compression: a stray tag is not written */
+    m.comp = 0;
+    m.tag = 0x123;
+    CHECK_EQ(nv50_vm_pte(0, &m, 0) & (NV_G80_PTE_COMPRESSION__MASK | NV_G80_PTE_TAG__MASK), 0);
+    m.tag = 0;
 
     /* kinds: nouveau mmu/nv50.c nv50_mmu_kind table */
     CHECK(nv50_mmu_kind_valid(0x00));
@@ -247,8 +270,90 @@ static void test_map(void)
         /* host pages: one PTE each, aperture 2, no contig blocks */
         pgt = &core.vm.pgt[b >> 29];
         i = (u32)((b & 0x1fffffff) >> 12);
-        CHECK_EQ(vram64(pgt->pt.addr + (u64)i * 8), nv50_vm_pte(0x100000000ull, &(struct nv50_vm_map){ 12, 2, 0, 0, 0 }, 0));
+        memset(&m, 0, sizeof m);
+        m.shift = 12;
+        m.aper = 2;
+        CHECK_EQ(vram64(pgt->pt.addr + (u64)i * 8), nv50_vm_pte(0x100000000ull, &m, 0));
     }
+    nv50_core_close(&core);
+}
+
+/* A compressed run of 64 KiB pages written by pgt_pte: blocks as for any
+ * map, and inside a block every PTE is the block's first page's, tag
+ * included; across blocks and page tables the cell advances by comp a
+ * page (vmmnv50.c nv50_vmm_pgt_pte: next += pten * (1 << shift | comp
+ * << 49); map->type += ptes * ctag between page tables). Decoded per page
+ * as the rule says page i of a block is the first page + i. */
+static void check_comp(gpu_addr va, u32 pages, u64 phys0, u32 kind, u32 comp, u32 tag0)
+{
+    u32 i;
+    for (i = 0; i < pages; i++) {
+        gpu_addr a = va + ((u64)i << 16);
+        const struct nv50_vm_pgt *pgt = &core.vm.pgt[(u32)(a >> 29) - core.vm.pde_first];
+        u32 ptei = (u32)((a & 0x1fffffffull) >> 16);
+        u64 pte = vram64(pgt->pt.addr + (u64)ptei * 8);
+        u32 o = (u32)((pte & NV_G80_PTE_CONTIG_BLOCK_LOG2__MASK) >> NV_G80_PTE_CONTIG_BLOCK_LOG2__SHIFT);
+        u32 first = ptei & ~((1u << o) - 1), k = ptei - first;
+        CHECK_EQ(pgt->shift, 16);
+        CHECK(pte & NV_G80_PTE_PRESENT);
+        CHECK(i >= k && i - k + (1u << o) <= pages);                          /* block inside the run */
+        CHECK_EQ(pte, vram64(pgt->pt.addr + (u64)first * 8));                 /* identical PTEs */
+        CHECK_EQ((pte & NV_G80_PTE_STORAGE_TYPE__MASK) >> NV_G80_PTE_STORAGE_TYPE__SHIFT, kind);
+        CHECK_EQ((pte & NV_G80_PTE_COMPRESSION__MASK) >> NV_G80_PTE_COMPRESSION__SHIFT, comp);
+        CHECK_EQ((pte & NV_G80_PTE_ADDRESS__MASK) + ((u64)k << 16), phys0 + ((u64)i << 16));
+        CHECK_EQ(((pte & NV_G80_PTE_TAG__MASK) >> NV_G80_PTE_TAG__SHIFT) + k * comp, tag0 + i * comp);
+    }
+}
+
+static void test_comp_map(void)
+{
+    struct nv50_vm_map m;
+    gpu_addr va;
+    u32 i, orders[8] = { 0 };
+
+    CHECK(test_bringup(&core, NULL, 2) == NV50_OK);
+    memset(&m, 0, sizeof m);
+    m.shift = 16;
+    m.kind = 0x78;
+    m.comp = NV_G80_COMPRESSION_SINGLE;
+    m.tag = 100;
+    /* 3 pages from PTE 5: a 1-page block at 5, a 2-page block at 6-7;
+     * cells 100, 101 (the block's first), 101 + 1 for page 2 */
+    va = NV50_VM_LARGE_BASE + 5 * 0x10000;
+    CHECK(nv50_vm_get(&core, &core.vm, va, 3 * 0x10000, 16) == NV50_OK);
+    CHECK(nv50_vm_map_vram(&core, &core.vm, va, 3 * 0x10000, 0x1230000, &m) == NV50_OK);
+    check_comp(va, 3, 0x1230000, 0x78, 1, 100);
+    {
+        const struct nv50_vm_pgt *pgt = &core.vm.pgt[(u32)(va >> 29) - core.vm.pde_first];
+        u64 p5 = vram64(pgt->pt.addr + 5 * 8), p6 = vram64(pgt->pt.addr + 6 * 8), p7 = vram64(pgt->pt.addr + 7 * 8);
+        CHECK_EQ(p5, 0x1230000ull | 1 | 0x78ull << 40 | 1ull << 47 | 100ull << 49 | 0u << 7);
+        CHECK_EQ(p6, 0x1240000ull | 1 | 0x78ull << 40 | 1ull << 47 | 101ull << 49 | 1u << 7);
+        CHECK_EQ(p7, p6);
+        CHECK_EQ(vram64(pgt->pt.addr + 8 * 8), 0);
+    }
+    nv50_vm_unmap(&core, &core.vm, va, 3 * 0x10000, 16);
+
+    /* DOUBLE across two page tables: 300 pages ending 37 pages into the
+     * next 512 MiB; the cells continue where the first table left off */
+    m.comp = NV_G80_COMPRESSION_DOUBLE;
+    m.tag = 7;
+    va = NV50_VM_LARGE_BASE + 0x20000000ull - 263 * 0x10000;
+    CHECK(nv50_vm_get(&core, &core.vm, va, 300 * 0x10000, 16) == NV50_OK);
+    CHECK(nv50_vm_map_vram(&core, &core.vm, va, 300 * 0x10000, 0x2000000, &m) == NV50_OK);
+    check_comp(va, 300, 0x2000000, 0x78, 2, 7);
+    for (i = 0; i < 300; i++) {
+        gpu_addr a = va + ((u64)i << 16);
+        const struct nv50_vm_pgt *pgt = &core.vm.pgt[(u32)(a >> 29) - core.vm.pde_first];
+        orders[(vram32(pgt->pt.addr + ((a & 0x1fffffffull) >> 16) * 8) >> 7) & 7]++;
+    }
+    CHECK(orders[7] >= 128);            /* the blocks are there, with the cells right inside them */
+    nv50_vm_unmap(&core, &core.vm, va, 300 * 0x10000, 16);
+
+    /* refused below the mmu_map checks too: compressed 4 KiB pages, host pages */
+    m.shift = 12;
+    CHECK_EQ(nv50_vm_map_vram(&core, &core.vm, NV50_VM_SMALL_BASE, 0x1000, 0x1230000, &m), NV50_ERR_INVAL);
+    m.aper = 2;
+    CHECK_EQ(nv50_vm_map_dma(&core, &core.vm, NV50_VM_SMALL_BASE, 0x1000, 0x100000000ull, &m), NV50_ERR_INVAL);
     nv50_core_close(&core);
 }
 
@@ -257,6 +362,7 @@ int main(void)
     test_pde();
     test_pte();
     test_map();
+    test_comp_map();
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("ok\n");
     return 0;

@@ -115,6 +115,8 @@ struct nv50_vm_map {            /* the nvkm_vmm_map fields nv50 uses (mmu/vmmnv5
     u32 aper;                   /* 0 VRAM, 2 HOST (snooped), 3 NCOH */
     u32 kind;                   /* storage type (memtype) */
     nv_bool ro, priv;
+    u32 comp;                   /* PTE COMPRESSION (bits 47-48): NV_G80_COMPRESSION_NONE/SINGLE/DOUBLE; 64 KiB VRAM pages only */
+    u32 tag;                    /* PTE TAG (bits 49-60) of the first page; each page further takes `comp` cells more */
 };
 
 /* ---------------------------------------------------------------- buffers */
@@ -132,6 +134,8 @@ struct nv50_bo {
     void *cpu;                  /* CPU mapping if requested */
     u32 owner;                  /* process id on Win9x, 0 on Linux */
     nv_bool kernel;             /* the core's own (a channel's pb/ib/fence): clients cannot free it */
+    u32 comp;                   /* NV_G80_COMPRESSION_* its PTEs carry (NONE also when COMPRESS fell back) */
+    u32 tag, ntags;             /* its tag cells [tag, tag + ntags) when comp != NONE (comptag.c) */
     u32 pending_free_chan, pending_free_seq;
     struct nv50_bo *next;
 };
@@ -234,6 +238,11 @@ struct nv50_core {
     struct nv50_vm vm;          /* shared by every channel */
     struct vram_heap va_small, va_large;
 
+    /* comptag.c: the compression tag cells (NV_PFB_COMP_MAX_TAG + 1) */
+    struct vram_heap comptags;  /* granularity 1, offsets = cell numbers */
+    u32 ntags;                  /* 0 = no tag RAM: COMPRESS maps uncompressed */
+    nv_bool comptag_ready;
+
     /* fifo.c */
     struct nv50_gpuobj runl_mem;
     u32 runl_offset;
@@ -268,6 +277,8 @@ struct nv50_core {
     nv_bool force_init;     /* nv50_core_check logs a card mismatch instead of refusing (nv50tool --force) */
     nv_bool have_irq;
     u32 intr_unhandled;         /* intr.c: PMC sources already reported as unhandled */
+    u32 vm_faults;              /* intr.c: VM faults decoded so far (tests compare before/after) */
+    u32 gr_intrs;               /* gr.c: PGRAPH interrupts (errors and traps) handled so far */
     u32 disp_orphan_intr;       /* intr.c: PDISPLAY interrupts with no c->disp (released for the VBIOS), silenced */
     nv_bool vram_ready, instmem_ready, mmu_ready, bar_ready, fifo_ready, gr_ready;
 };
@@ -341,9 +352,26 @@ u32  nv50_mmu_kind_type(u32 kind);                  /* 0x01 no bank swizzle, 0x0
 nv_bool nv50_mmu_kind_valid(u32 kind);
 int  nv50_mmu_init(struct nv50_core *c);
 int  nv50_mmu_map(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtype, u32 shift, gpu_addr *va);
+/* The same with PTE compression: comp NV_G80_COMPRESSION_SINGLE/DOUBLE
+ * needs 64 KiB pages (shift 16) and VRAM, and the cells
+ * [tag, tag + (size >> 16) * comp) allocated as one run (comptag.c);
+ * anything else is NV50_ERR_INVAL, logged. comp NONE = nv50_mmu_map. */
+int  nv50_mmu_map_comp(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtype, u32 shift,
+                       u32 comp, u32 tag, gpu_addr *va);
 void nv50_mmu_unmap(struct nv50_core *c, gpu_addr va, u64 size, u32 shift);
 void nv50_mmu_flush(struct nv50_core *c);
 void nv50_mmu_fini(struct nv50_core *c);
+
+/* comptag.c: the tag pool (docs/fsaa-compression-plan.md C1) */
+#define NV50_COMPTAG_MAX   4096u                    /* the PTE's TAG field is 12 bits */
+int  nv50_comptag_init(struct nv50_core *c);        /* reads NV_PFB_COMP_MAX_TAG; nv50_vram_init calls it */
+void nv50_comptag_fini(struct nv50_core *c);
+u32  nv50_comptag_mode(u32 kind);                   /* the compression a kind gets with COMPRESS, NONE = refused */
+int  nv50_comptag_alloc(struct nv50_core *c, u32 n, u32 *first);   /* n cells in one run; NV50_ERR_NOMEM if none */
+void nv50_comptag_free(struct nv50_core *c, u32 first, u32 n);
+nv_bool nv50_comptag_owned(const struct nv50_core *c, u32 first, u32 n);   /* exactly one allocated run */
+u32  nv50_comptag_free_cells(const struct nv50_core *c);
+u32  nv50_comptag_largest_free(const struct nv50_core *c);
 
 /* bo.c */
 int  nv50_vram_init(struct nv50_core *c);
@@ -353,6 +381,10 @@ int  nv50_bo_free_client(struct nv50_core *c, u32 handle, u32 chan, u32 seq);  /
 struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle);
 struct nv50_bo *nv50_bo_new_kernel(struct nv50_core *c, u64 size, u32 flags);   /* core-owned VRAM BO, CPU-mapped */
 void nv50_bo_reap(struct nv50_core *c);             /* free BOs whose gating fence passed */
+struct nv50_bo *nv50_bo_by_gpu(struct nv50_core *c, u64 va);   /* the BO whose GPU VA range holds va */
+/* A fault/trap address in words: which BO, its kind, compression and
+ * tag cells (os_err, `who` first); callable from the interrupt handler. */
+void nv50_bo_describe_va(struct nv50_core *c, u64 va, const char *who);
 
 /* fifo.c */
 int  nv50_fifo_init(struct nv50_core *c);

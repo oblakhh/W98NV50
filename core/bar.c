@@ -189,6 +189,7 @@ static void nv50_core_fini_locked(struct nv50_core *c)
     c->instmem_ready = NV_FALSE;
     if (c->vram_ready) vram_heap_fini(&c->vram);
     c->vram_ready = NV_FALSE;
+    nv50_comptag_fini(c);
 }
 
 void nv50_core_fini(struct nv50_core *c)

@@ -100,7 +100,9 @@ int nv50_vm_pde(const struct nv50_vm_pgt *pgt, u64 *pdata)
 
 /* The "type" part of a PTE, mmu/vmmnv50.c nv50_vmm_valid():
  *   BIT(0) valid | ro << 3 | aper << 4 | priv << 6 | kind << 40
- * plus the contiguous-block order nv50_vmm_pgt_pte() ORs in at bit 7. */
+ * and, for a compressed map, comp << 47 | first tag cell << 49
+ * (vmmnv50.c:307-313; rnndb G80_PTE COMPRESSION and TAG), plus the
+ * contiguous-block order nv50_vmm_pgt_pte() ORs in at bit 7. */
 u64 nv50_vm_pte(u64 addr, const struct nv50_vm_map *map, u32 log2blk)
 {
     u64 type = 1;
@@ -108,6 +110,10 @@ u64 nv50_vm_pte(u64 addr, const struct nv50_vm_map *map, u32 log2blk)
     type |= (u64)map->aper << 4;
     type |= (u64)(map->priv ? 1 : 0) << 6;
     type |= (u64)map->kind << 40;
+    if (map->comp) {
+        type |= (u64)(map->comp & 3) << 47;
+        type |= (u64)(map->tag & (NV50_COMPTAG_MAX - 1)) << 49;
+    }
     return (addr + type) | ((u64)log2blk << 7);
 }
 
@@ -275,11 +281,16 @@ static struct nv50_vm_pgt *pgt_of(struct nv50_vm *vm, u64 va)
     return &vm->pgt[(u32)(va >> NV50_PDE_SHIFT) - vm->pde_first];
 }
 
-/* mmu/vmmnv50.c nv50_vmm_pgt_pte: contiguous memory, contig-block orders. */
+/* mmu/vmmnv50.c nv50_vmm_pgt_pte: contiguous memory, contig-block orders.
+ * Every PTE of a block is the block's first page's, the tag included
+ * (`data = next | log2blk << 7` written pten times); the next block
+ * starts pten pages on: map->next = 1 << shift, plus comp << 49 for a
+ * compressed map (vmmnv50.c:39, 55-56, 310-313), i.e. `comp` cells a page. */
 static void pgt_pte(struct nv50_core *c, struct nv50_gpuobj *pt, u32 ptei, u32 ptes,
                     const struct nv50_vm_map *map, u64 addr)
 {
     u64 next = nv50_vm_pte(addr, map, 0), data;
+    u64 step = ((u64)1 << map->shift) + ((u64)(map->comp & 3) << 49);
     u32 pten;
     int log2blk;
 
@@ -291,7 +302,7 @@ static void pgt_pte(struct nv50_core *c, struct nv50_gpuobj *pt, u32 ptei, u32 p
         }
         pten = (u32)1 << log2blk;
         data = next | ((u64)log2blk << 7);
-        next += (u64)pten << map->shift;   /* map->next = 1 << page->shift */
+        next += (u64)pten * step;          /* map->next = 1 << page->shift | ctag */
         ptes -= pten;
         while (pten--)
             nv50_wo64(c, pt, ptei++ * 8, data);
@@ -304,18 +315,21 @@ int nv50_vm_map_vram(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size,
                      u64 vram, const struct nv50_vm_map *map)
 {
     u64 end = va + size;
+    struct nv50_vm_map m = *map;        /* m.tag: the first cell of the next page table's run */
+    if (m.comp && m.shift != 16) return NV50_ERR_INVAL;   /* xVxC: 64 KiB pages only */
     while (va < end) {
         struct nv50_vm_pgt *pgt = pgt_of(vm, va);
-        u32 ptei = (u32)((va & (((u64)1 << NV50_PDE_SHIFT) - 1)) >> map->shift);
-        u32 pten = (u32)1 << pt_bits(map->shift);
-        u64 left = (end - va) >> map->shift;
+        u32 ptei = (u32)((va & (((u64)1 << NV50_PDE_SHIFT) - 1)) >> m.shift);
+        u32 pten = (u32)1 << pt_bits(m.shift);
+        u64 left = (end - va) >> m.shift;
         u32 ptes = left < (u64)(pten - ptei) ? (u32)left : pten - ptei;
-        if (pgt->shift != map->shift) return NV50_ERR_INVAL;   /* nv50_vm_get first */
+        if (pgt->shift != m.shift) return NV50_ERR_INVAL;   /* nv50_vm_get first */
         NV_SRC("subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte");
-        pgt_pte(c, &pgt->pt, ptei, ptes, map, vram);
+        pgt_pte(c, &pgt->pt, ptei, ptes, &m, vram);
         nv50_instmem_done(c);
-        va += (u64)ptes << map->shift;
-        vram += (u64)ptes << map->shift;
+        va += (u64)ptes << m.shift;
+        vram += (u64)ptes << m.shift;
+        m.tag += ptes * m.comp;          /* vmmnv50.c:39 map->type += ptes * map->ctag */
     }
     nv50_vm_flush(c, vm);
     return NV50_OK;
@@ -328,7 +342,7 @@ int nv50_vm_map_dma(struct nv50_core *c, struct nv50_vm *vm, u64 va, u64 size,
                     u64 bus, const struct nv50_vm_map *map)
 {
     u64 end = va + size;
-    if (map->shift != 12) return NV50_ERR_INVAL;
+    if (map->shift != 12 || map->comp) return NV50_ERR_INVAL;   /* host pages never compress (vmmnv50.c:294) */
     while (va < end) {
         struct nv50_vm_pgt *pgt = pgt_of(vm, va);
         u32 ptei = (u32)((va & (((u64)1 << NV50_PDE_SHIFT) - 1)) >> 12);
@@ -401,6 +415,12 @@ void nv50_mmu_fini(struct nv50_core *c)
  * memtype; sysmem to aperture 2 (NVKM_MEM_TARGET_HOST, snooped). */
 int nv50_mmu_map(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtype, u32 shift, gpu_addr *va)
 {
+    return nv50_mmu_map_comp(c, domain, phys, size, memtype, shift, NV_G80_COMPRESSION_NONE, 0, va);
+}
+
+int nv50_mmu_map_comp(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtype, u32 shift,
+                      u32 comp, u32 tag, gpu_addr *va)
+{
     struct nv50_vm_map map;
     struct vram_heap *h = shift == 16 ? &c->va_large : &c->va_small;
     u64 at;
@@ -410,6 +430,24 @@ int nv50_mmu_map(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtyp
     if (!nv50_mmu_kind_valid(memtype)) return NV50_ERR_INVAL;
     if (domain != NV50_BO_DOMAIN_VRAM && (shift != 12 || memtype != 0)) return NV50_ERR_INVAL;
     size = NV_ALIGN(size, (u64)1 << shift);
+    if (comp) {
+        /* mmu/vmmnv50.c nv50_vmm_valid: aper != 0 or a page type without
+         * NVKM_VMM_PAGE_COMP (only the 64 KiB page has it, vmmnv50.c:374)
+         * -> -EINVAL. Ours on top: the cells must be one allocated run
+         * of exactly the size's count, so two mappings can never share a
+         * cell by mistake (plan section 5). */
+        u32 n = (u32)(size >> 16) * comp;
+        if (comp > NV_G80_COMPRESSION_DOUBLE || domain != NV50_BO_DOMAIN_VRAM || shift != 16) {
+            os_err("mmu: compression %u refused for %s with %u-bit pages (VRAM, 64 KiB pages only)", comp,
+                   domain == NV50_BO_DOMAIN_VRAM ? "VRAM" : "system memory", shift);
+            return NV50_ERR_INVAL;
+        }
+        if (!nv50_comptag_owned(c, tag, n)) {
+            os_err("mmu: tag cells %u..%u (of %u) are not one allocated run: compressed map refused", tag, tag + n - 1,
+                   c->ntags);
+            return NV50_ERR_INVAL;
+        }
+    }
     if ((r = vram_alloc(h, size, (u64)1 << shift, &at)) != NV50_OK) return r;
     if ((r = nv50_vm_get(c, &c->vm, at, size, shift)) != NV50_OK) {
         vram_free(h, at);
@@ -418,6 +456,8 @@ int nv50_mmu_map(struct nv50_core *c, u32 domain, u64 phys, u64 size, u32 memtyp
     os_memset(&map, 0, sizeof map);
     map.shift = shift;
     map.kind = memtype;
+    map.comp = comp;
+    map.tag = comp ? tag : 0;
     if (domain == NV50_BO_DOMAIN_VRAM) {
         map.aper = 0;
         r = nv50_vm_map_vram(c, &c->vm, at, size, phys, &map);

@@ -75,7 +75,12 @@
  *    DISP_IDENTIFY (a large port number on each screen). The settings
  *    replace output with primary, secondary and scale1/scale2 (scale's
  *    slot is scale1; NONE is CENTRE). Layout change: nv50_info 136 bytes,
- *    nv50_mode 32, mode_set_in 28, mode_set_out 68. */
+ *    nv50_mode 32, mode_set_in 28, mode_set_out 68.
+ *    Later in 9, no bump (a flag bit in an existing word, no layout
+ *    change, like 5): NV50_BO_FLAG_COMPRESS (docs/fsaa-compression-plan.md
+ *    C1). A VxD from before ignores the bit and maps the BO uncompressed,
+ *    which is correct for every client: they learn nothing back
+ *    (bo_alloc_out is unchanged; the VxD's log names the outcome). */
 #define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
@@ -240,6 +245,14 @@ enum nv50_bo_layout {
 #define NV50_BO_FLAG_CPU_MAP    (1u << 0)  /* return a linear address in cpu_lin */
 #define NV50_BO_FLAG_ZERO       (1u << 1)  /* clear on allocation (slow, debug) */
 #define NV50_BO_FLAG_CONTIG     (1u << 2)  /* physically contiguous sysmem (scanout) */
+/* API 9: compressed PTEs (tag RAM cells, core/comptag.c) for a kind that
+ * has a compressed form: today the multisampled colour kinds 0x78, 0x79,
+ * 0x7c, 0x7d (SINGLE). VRAM, 64 KiB and more, without CPU_MAP and ZERO
+ * (a CPU view would be the raw sectors): anything else is
+ * NV50_ERR_INVAL. No free tag cells: the BO is mapped uncompressed and
+ * the VxD logs it. Tags are not cleared: the GPU must write the whole BO
+ * before reading it (a clear or a full-surface fill). */
+#define NV50_BO_FLAG_COMPRESS   (1u << 3)
 
 struct nv50_bo_alloc_in {
     u64 size;

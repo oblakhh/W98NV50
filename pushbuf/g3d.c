@@ -26,15 +26,30 @@ static void addr2(struct pb *p, u32 mthd, gpu_addr a, u32 n_more)
     pb_push64(p, a);
 }
 
+/* screen.c:464-469: 1 whenever the kernel can compress (drm >= 1.1.1),
+ * for every target, compressed or not; what the methods do is not
+ * documented (docs/fsaa-compression-plan.md section 1, C2 measures it) */
+static void comp_enable(struct pb *p, u32 on)
+{
+    u32 i;
+    m1(p, NV50_3D_ZETA_COMP_ENABLE, on ? 1 : 0);
+    pb_begin(p, S3D, NV50_3D_RT_COMP_ENABLE(0), 8);
+    for (i = 0; i < 8; i++) pb_push(p, on ? 1 : 0);
+}
+
+void g3d_comp_enable(struct pb *p, u32 on)
+{
+    pb_space(p, G3D_COMP_ENABLE_WORDS);
+    comp_enable(p, on);
+}
+
 void g3d_init(struct pb *p, const struct g3d_bufs *b)
 {
     u32 i;
     pb_space(p, 160);
     m1(p, NV50_3D_UNK1400_LANES, 0xf);
     m1(p, NV50_3D_WATCHDOG_TIMER, 0x18);             /* a stuck program is killed (rule 7) */
-    m1(p, NV50_3D_ZETA_COMP_ENABLE, 0);              /* no compressed kinds */
-    pb_begin(p, S3D, NV50_3D_RT_COMP_ENABLE(0), 8);
-    for (i = 0; i < 8; i++) pb_push(p, 0);
+    comp_enable(p, 1);
     m1(p, NV50_3D_RT_CONTROL, 1);
     m1(p, NV50_3D_CSAA_ENABLE, 0);
     m1(p, NV50_3D_MULTISAMPLE_ENABLE, 0);

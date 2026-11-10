@@ -10,8 +10,20 @@
  * mmu/vmmnv50.c offers 64 KiB pages for VRAM only, NVKM_VMM_PAGE_xVxC, and
  * 4 KiB pages for VRAM and host, xVHx): VRAM BOs of 64 KiB or more use
  * 64 KiB pages and are 64 KiB aligned in VRAM; everything else 4 KiB.
+ *
+ * NV50_BO_FLAG_COMPRESS (docs/fsaa-compression-plan.md C1): the BO's
+ * PTEs carry COMPRESSION and TAG with (size >> 16) * comp cells of the
+ * tag pool (comptag.c), mode by kind (nv50_comptag_mode). Refused (INVAL,
+ * logged): a kind without a compressed form, system memory and BOs below
+ * 64 KiB (4 KiB pages cannot carry compression, mmu/vmmnv50.c
+ * nv50_vmm_valid), and CPU_MAP or ZERO: a CPU mapping goes through BAR1's
+ * 4 KiB pages without the tag and sees the raw sectors (nouveau maps
+ * BAR1 with 4 KiB pages, mmu/memnv50.c:60, so it never CPU-maps a
+ * compressed BO either). No free run of cells: the BO maps uncompressed,
+ * logged once (nouveau's rule, core/memory.c nvkm_memory_tags_get).
  */
 #include "nv50core/core.h"
+#include "hw/nv50_defs.h"
 
 /* VRAM layout: [0, 256 KiB) VBIOS, [0, bar1_ident) the VBE scanout window
  * (kept out of the heap: the display engine reads it), then the heap, then
@@ -34,7 +46,8 @@ int nv50_vram_init(struct nv50_core *c)
     if (top <= base) return NV50_ERR_NOMEM;
     if ((r = vram_heap_init(&c->vram, base, top - base)) != NV50_OK) return r;
     c->vram_ready = NV_TRUE;
-    return NV50_OK;
+    /* nouveau sizes the tag pool in nvkm_fb_oneinit, with the RAM */
+    return nv50_comptag_init(c);
 }
 
 struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle)
@@ -48,6 +61,9 @@ struct nv50_bo *nv50_bo_lookup(struct nv50_core *c, u32 handle)
 static void bo_release(struct nv50_core *c, struct nv50_bo *b)
 {
     if (b->gpu) nv50_mmu_unmap(c, b->gpu, b->size, b->page_shift);
+    /* after the unmap and its TLB flush: nothing translates to the cells
+     * any more (nvkm_memory_tags_put on the memory's destructor) */
+    if (b->ntags) nv50_comptag_free(c, b->tag, b->ntags);
     if (b->bar1_off != ~0ull) nv50_bar1_unmap(c, b->bar1_off, b->size);
     if (b->domain == NV50_BO_DOMAIN_VRAM) vram_free(&c->vram, b->vram_offset);
     else os_pinned_free(&b->sys);
@@ -58,6 +74,7 @@ static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_
 {
     struct nv50_bo *b;
     u64 align;
+    u32 comp = NV_G80_COMPRESSION_NONE;
     int r;
 
     if (in->size == 0) return NV50_ERR_INVAL;
@@ -75,6 +92,25 @@ static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_
          * (docs/hw/bringup.md "Known gaps"). */
         os_err("bo: memtype %02x refused: bank-swizzled kinds need a typed VRAM heap", in->memtype);
         return NV50_ERR_UNSUPP;
+    }
+    if (in->flags & NV50_BO_FLAG_COMPRESS) {
+        comp = nv50_comptag_mode(in->memtype);
+        if (in->domain != NV50_BO_DOMAIN_VRAM) {
+            os_err("bo: COMPRESS refused: system memory cannot be compressed");
+            return NV50_ERR_INVAL;
+        }
+        if (in->flags & (NV50_BO_FLAG_CPU_MAP | NV50_BO_FLAG_ZERO)) {
+            os_err("bo: COMPRESS refused with CPU_MAP or ZERO: a CPU mapping would see the raw sectors");
+            return NV50_ERR_INVAL;
+        }
+        if (comp == NV_G80_COMPRESSION_NONE) {
+            os_err("bo: COMPRESS refused: kind %02x has no compressed form here (comptag.c)", in->memtype);
+            return NV50_ERR_INVAL;
+        }
+        if (in->size < 0x10000) {
+            os_err("bo: COMPRESS refused: %u bytes take 4 KiB pages, which cannot carry compression", (u32)in->size);
+            return NV50_ERR_INVAL;
+        }
     }
     if (!c->vram_ready) return NV50_ERR_HW;
     nv50_bo_reap(c);
@@ -112,9 +148,19 @@ static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_
         b->cpu = b->sys.cpu;
     }
 
+    if (comp != NV_G80_COMPRESSION_NONE) {
+        u32 want = (u32)(b->size >> 16) * comp;
+        if (nv50_comptag_alloc(c, want, &b->tag) == NV50_OK) {
+            b->comp = comp;
+            b->ntags = want;
+        } else {
+            os_warn("bo %u: %u tag cells wanted, %u free (largest run %u, pool %u): uncompressed", b->handle, want,
+                    nv50_comptag_free_cells(c), nv50_comptag_largest_free(c), c->ntags);
+        }
+    }
     if (c->mmu_ready) {
-        r = nv50_mmu_map(c, b->domain, b->domain == NV50_BO_DOMAIN_VRAM ? b->vram_offset : b->sys.bus,
-                         b->size, b->memtype, b->page_shift, &b->gpu);
+        r = nv50_mmu_map_comp(c, b->domain, b->domain == NV50_BO_DOMAIN_VRAM ? b->vram_offset : b->sys.bus,
+                              b->size, b->memtype, b->page_shift, b->comp, b->tag, &b->gpu);
         if (r) { bo_release(c, b); return r; }
     }
     if (in->domain == NV50_BO_DOMAIN_VRAM && (in->flags & NV50_BO_FLAG_CPU_MAP)) {
@@ -233,4 +279,37 @@ void nv50_bo_reap(struct nv50_core *c)
     os_lock();
     nv50_bo_reap_locked(c);
     os_unlock();
+}
+
+/* No lock: the VxD calls it from the interrupt handler (interrupts off,
+ * the list cannot change under it); Linux from the polling thread. */
+struct nv50_bo *nv50_bo_by_gpu(struct nv50_core *c, u64 va)
+{
+    struct nv50_bo *b;
+    for (b = c->bos; b; b = b->next)
+        if (b->gpu && va >= b->gpu && va - b->gpu < b->size) return b;
+    return NULL;
+}
+
+void nv50_bo_describe_va(struct nv50_core *c, u64 va, const char *who)
+{
+    static const char *const mode[4] = { "none", "SINGLE", "DOUBLE", "?" };
+    struct nv50_bo *b = nv50_bo_by_gpu(c, va);
+    if (!b) {
+        os_err("%s: VA %llx lies in no BO", who, (unsigned long long)va);
+        return;
+    }
+    if (b->comp)
+        os_err("%s: VA %llx is BO %u + %llx (%s %llx, %llx bytes, %u-bit pages, kind %02x, compression %s, "
+               "tag cells %u..%u, cell of this page %u)", who, (unsigned long long)va, b->handle,
+               (unsigned long long)(va - b->gpu), b->domain == NV50_BO_DOMAIN_VRAM ? "VRAM" : "sysmem",
+               (unsigned long long)(b->domain == NV50_BO_DOMAIN_VRAM ? b->vram_offset : b->sys.bus),
+               (unsigned long long)b->size, b->page_shift, b->memtype, mode[b->comp & 3], b->tag,
+               b->tag + b->ntags - 1, b->tag + (u32)((va - b->gpu) >> 16) * b->comp);
+    else
+        os_err("%s: VA %llx is BO %u + %llx (%s %llx, %llx bytes, %u-bit pages, kind %02x, uncompressed)", who,
+               (unsigned long long)va, b->handle, (unsigned long long)(va - b->gpu),
+               b->domain == NV50_BO_DOMAIN_VRAM ? "VRAM" : "sysmem",
+               (unsigned long long)(b->domain == NV50_BO_DOMAIN_VRAM ? b->vram_offset : b->sys.bus),
+               (unsigned long long)b->size, b->page_shift, b->memtype);
 }

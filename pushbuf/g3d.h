@@ -70,6 +70,11 @@ struct g3d_bufs {
  * [0, 1], MUL_ZERO_WINS, the viewport transform off (positions in window
  * pixels), immediate-mode attributes. Clients override what they need. */
 void g3d_init(struct pb *p, const struct g3d_bufs *b);
+/* ZETA_COMP_ENABLE and RT_COMP_ENABLE(0..7): g3d_init sets them to 1 as
+ * Mesa does (nv50_screen.c:464-469); 0 only for the card test that asks
+ * whether they matter (shader-gpu comp). */
+#define G3D_COMP_ENABLE_WORDS 11
+void g3d_comp_enable(struct pb *p, u32 on);
 
 /* A colour render target: block-linear tile mode 0 (w in pixels) or pitch
  * (pitch in bytes). A depth buffer needs block-linear colour targets: the

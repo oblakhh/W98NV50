@@ -14,5 +14,6 @@ W0 00000200 00201100 # subdev/mc/nv04.c:44 nv04_mc_device_enable
 R0 00000200 00201100 # subdev/mc/nv04.c:45 nv04_mc_device_enable
 W0 00000140 00000001 # subdev/mc/nv04.c:78 nv04_mc_intr_rearm
 W0 00000200 ffffffff # subdev/mc/nv50.c:44 nv50_mc_init
+R0 00100320 00000000 # subdev/fb/nv20.c:83 nv20_fb_tags
 W0 00100c08 01000000 # subdev/fb/nv50.c:220 nv50_fb_sysmem_flush_page_init
 W0 00100c90 001d07ff # subdev/fb/nv50.c:202 nv50_fb_init

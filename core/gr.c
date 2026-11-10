@@ -501,6 +501,7 @@ static void prop_trap(struct nv50_core *c, u32 ustatus_addr, u32 ustatus, u32 tp
     if (ustatus) {
         nv50_snprintbf(msg, sizeof msg, nv50_gr_trap_prop, ustatus);
         os_err("gr: TRAP_PROP - TP %u - %08x [%s] - Address %x%08x", tp, ustatus, msg, e14, e10);
+        nv50_bo_describe_va(c, (u64)e14 << 32 | e10, "gr: TRAP_PROP");   /* ours: kind, compression, tags */
     }
     os_err("gr: TRAP_PROP - TP %u - e0c: %08x, e18: %08x, e1c: %08x, e20: %08x, e24: %08x",
            tp, e0c, e18, e1c, e20, e24);
@@ -803,6 +804,7 @@ void nv50_gr_intr(struct nv50_core *c)
     int chid = ch ? (int)ch->id : -1;
     char msg[160];
 
+    c->gr_intrs++;
     if (show & 0x00100000) {
         u32 ecode = nv_rd32(c, NV_PGRAPH_DATA_ERROR);
         en = nv50_enum_find(nv50_data_error_names, ecode);
