@@ -3124,13 +3124,16 @@ static BOOL vxd_io(DWORD code, void *in, DWORD in_size, void *out, DWORD out_siz
     return DeviceIoControl(g_vxd, code, in, in_size, out, out_size, &got, NULL) && got == out_size;
 }
 
-static BOOL set_policy(DWORD vsync, DWORD div)
+/* vsync and the frame limit (fps_max, 0 none; since 2026-11-10 the limit
+ * is in fps, the cases' `div` becomes refresh / div rounded to the 5 fps
+ * steps: 30 / 20 / 15 at 60 Hz) */
+static BOOL set_policy(DWORD vsync, DWORD fps)
 {
     struct nv50_settings s, got;
     if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) return FALSE;
     s.vsync = vsync;
-    s.fps_div = div;
-    return vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) && got.vsync == vsync && got.fps_div == div;
+    s.fps_max = fps;
+    return vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) && got.vsync == vsync && got.fps_max == fps;
 }
 
 static BOOL scan_status(struct nv50_scanout_status_out *st)
@@ -3220,8 +3223,8 @@ static void present_tests(void)
         return;
     }
     g_have_saved = TRUE;
-    say("present: settings found: vsync %lu, frame limit 1/%lu (gen %lu); put back at the end", (DWORD)g_saved.vsync,
-        (DWORD)g_saved.fps_div, (DWORD)g_saved.gen);
+    say("present: settings found: vsync %lu, frame limit %lu fps (0 none) (gen %lu); put back at the end",
+        (DWORD)g_saved.vsync, (DWORD)g_saved.fps_max, (DWORD)g_saved.gen);
     fmt = SUCCEEDED(IDirect3D8_CheckDeviceType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8,
                                                 D3DFMT_X8R8G8B8, FALSE)) ? D3DFMT_X8R8G8B8 : D3DFMT_R5G6B5;
     ZeroMemory(&wc, sizeof wc);
@@ -3241,7 +3244,7 @@ static void present_tests(void)
     pp.SwapEffect = D3DSWAPEFFECT_FLIP;
     pp.hDeviceWindow = hwnd;
     pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
-    set_policy(NV50_VSYNC_APP, 1);
+    set_policy(NV50_VSYNC_APP, 0);
     hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
                                  &dev);
     check(SUCCEEDED(hr), "present: full-screen device 640x480, format %lu, one back buffer, FLIP (%08lx)", (DWORD)fmt, hr);
@@ -3270,7 +3273,7 @@ static void present_tests(void)
                 c->interval, offered);
             continue;
         }
-        if (!set_policy(c->vsync, c->div)) {
+        if (!set_policy(c->vsync, c->div > 1 ? (1000000 / (frame_us * c->div) + 2) / 5 * 5 : 0)) {
             check(FALSE, "present %s: SETTINGS_SET", c->what);
             continue;
         }
@@ -3318,7 +3321,7 @@ out:
     if (g_have_saved) {
         struct nv50_settings got;
         if (vxd_io(NV50_IOCTL_SETTINGS_SET, &g_saved, sizeof g_saved, &got, sizeof got))
-            say("present: settings put back: vsync %lu, frame limit 1/%lu", (DWORD)got.vsync, (DWORD)got.fps_div);
+            say("present: settings put back: vsync %lu, frame limit %lu fps (0 none)", (DWORD)got.vsync, (DWORD)got.fps_max);
         else
             check(FALSE, "present: putting the settings back (SETTINGS_SET)");
         g_have_saved = FALSE;
