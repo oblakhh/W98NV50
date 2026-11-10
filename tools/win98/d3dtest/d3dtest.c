@@ -45,6 +45,14 @@
  * without a local viewer, material sources, vertex fog, texture
  * coordinate generation, and the viewport's depth range.
  *
+ * L (legacy interfaces, `d3dtest legacy` runs only these and the dither
+ * scene): the DX5/DX6 texture render states through IDirect3DDevice3 and
+ * IDirect3DDevice2 (TEXTUREHANDLE, every TEXTUREMAPBLEND value with
+ * textures with and without alpha, TEXTUREMAG/MIN, TEXTUREADDRESS(U/V),
+ * BORDERCOLOR, MIPMAPLODBIAS) against the RGB device or the expected
+ * texels. Dither (`d3dtest dither`): DITHERENABLE into R5G6B5 against the
+ * 4x4 Bayer pattern and the exact average, and into X8R8G8B8 unchanged.
+ *
  * Every check prints one "d3dtest: ..." line where the driver logs
  * (common/tlog.h: port 0xE9 in the VM, ~/win98/debugcon.log; the VxD's
  * ring on a PC, NVLOG.EXE); failures contain "FAIL", skips "SKIP". The last
@@ -2355,6 +2363,706 @@ static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     phase = "D2";
 }
 
+/* ------------------------------------------- L: the DX5/DX6 interfaces */
+
+/*
+ * Legacy Direct3D (OPENPOINTS.md section 3 "Pre-DX7 behaviour"): the same
+ * kind of scenes through IDirect3D3/IDirect3DDevice3 (DX6: SetTexture and
+ * the DX5 render states) and, where the runtime offers IDirect3D2 to this
+ * program, IDirect3DDevice2 (DX5: TEXTUREHANDLE from
+ * IDirect3DTexture2::GetHandle). Pre-transformed D3DTLVERTEX quads; the
+ * DX5 texture states TEXTUREMAPBLEND (every value), TEXTUREMAG/MIN,
+ * TEXTUREADDRESS(U/V), BORDERCOLOR and MIPMAPLODBIAS; HAL against the RGB
+ * device where it is exact, else against the expected texels. The HAL
+ * logs `legacy:` lines that say who translated what.
+ */
+typedef struct {
+    int ver;                            /* 2: IDirect3DDevice2, 3: IDirect3DDevice3 */
+    LPDIRECT3DDEVICE2 d2;
+    LPDIRECT3DDEVICE3 d3;
+    DWORD mem;
+} LDEV;
+typedef void (*LSCENE)(LDEV *);
+
+static LPDIRECTDRAW4 l_dd4;
+static LPDIRECT3D2 l_d3d2;
+static LPDIRECT3D3 l_d3d3;
+static LPDIRECTDRAWSURFACE4 l_tex[16];
+static LPDIRECT3DTEXTURE2 l_tex2[16];
+static DWORD l_ntex;
+
+/* a render state; one the runtime refuses is said once per interface
+ * (a scene that sets nothing would compare equal on both devices) */
+static void l_rs(LDEV *d, D3DRENDERSTATETYPE rs, DWORD v)
+{
+    static DWORD refused[2][8];
+    HRESULT hr = d->ver == 2 ? IDirect3DDevice2_SetRenderState(d->d2, rs, v) : IDirect3DDevice3_SetRenderState(d->d3, rs, v);
+    DWORD *r = &refused[d->ver == 2][((DWORD)rs >> 5) & 7];
+    if (FAILED(hr) && (DWORD)rs < 256 && !(*r & (1u << (rs & 31)))) {
+        *r |= 1u << (rs & 31);
+        check(FALSE, "L%d: the runtime refuses render state %lu = %lx on the %s device (%08lx)", d->ver, (DWORD)rs, v,
+              d->mem == DDSCAPS_VIDEOMEMORY ? "HAL" : "RGB", hr);
+    }
+}
+
+static LPDIRECTDRAWSURFACE4 l_surface(DWORD w, DWORD h, DWORD caps, const DDPIXELFORMAT *pf)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE4 s = NULL;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | (pf ? DDSD_PIXELFORMAT : 0);
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    sd.ddsCaps.dwCaps = caps;
+    if (pf) sd.ddpfPixelFormat = *pf;
+    return SUCCEEDED(IDirectDraw4_CreateSurface(l_dd4, &sd, &s, NULL)) ? s : NULL;
+}
+
+static void l_fill_level(LPDIRECTDRAWSURFACE4 s, DWORD f, DWORD l, TEXELS tx)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface4_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) return;
+    for (y = 0; y < sd.dwHeight; y++)
+        for (x = 0; x < sd.dwWidth; x++) {
+            DWORD c = tx(l, x, y), v = field(c >> 16 & 0xFF, tfmt[f].r) | field(c >> 8 & 0xFF, tfmt[f].g) |
+                                         field(c & 0xFF, tfmt[f].b) | field(c >> 24, tfmt[f].a);
+            BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (tfmt[f].bpp / 8);
+            if (tfmt[f].bpp == 16) *(WORD *)p = (WORD)v;
+            else *(DWORD *)p = v;
+        }
+    IDirectDrawSurface4_Unlock(s, NULL);
+}
+
+/* a texture for the device (video memory for the HAL, system memory for
+ * the RGB device), bound to stage 0 the interface's way: SetTexture for
+ * IDirect3DDevice3, D3DRENDERSTATE_TEXTUREHANDLE for IDirect3DDevice2 */
+static BOOL l_texture(LDEV *d, DWORD w, DWORD h, DWORD f, DWORD levels, TEXELS tx)
+{
+    DDSURFACEDESC2 sd;
+    LPDIRECTDRAWSURFACE4 s = NULL, l;
+    LPDIRECT3DTEXTURE2 t2 = NULL;
+    DDSCAPS2 caps;
+    D3DTEXTUREHANDLE th = 0;
+    DWORD i;
+    HRESULT hr;
+    if (l_ntex == 16) return FALSE;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | (levels > 1 ? DDSD_MIPMAPCOUNT : 0);
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    sd.dwMipMapCount = levels;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | d->mem | (levels > 1 ? DDSCAPS_MIPMAP | DDSCAPS_COMPLEX : 0);
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | (tfmt[f].a ? DDPF_ALPHAPIXELS : 0);
+    sd.ddpfPixelFormat.dwRGBBitCount = tfmt[f].bpp;
+    sd.ddpfPixelFormat.dwRBitMask = tfmt[f].r;
+    sd.ddpfPixelFormat.dwGBitMask = tfmt[f].g;
+    sd.ddpfPixelFormat.dwBBitMask = tfmt[f].b;
+    sd.ddpfPixelFormat.dwRGBAlphaBitMask = tfmt[f].a;
+    if (FAILED(hr = IDirectDraw4_CreateSurface(l_dd4, &sd, &s, NULL))) {
+        say("legacy texture %lux%lu %s: CreateSurface %08lx", w, h, tfmt[f].name, hr);
+        return FALSE;
+    }
+    l = s;
+    IDirectDrawSurface4_AddRef(l);
+    for (i = 0; i < levels && l; i++) {
+        LPDIRECTDRAWSURFACE4 next = NULL;
+        l_fill_level(l, f, i, tx);
+        ZeroMemory(&caps, sizeof caps);
+        caps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP;
+        if (i + 1 < levels) IDirectDrawSurface4_GetAttachedSurface(l, &caps, &next);
+        IDirectDrawSurface4_Release(l);
+        l = next;
+    }
+    if (l) IDirectDrawSurface4_Release(l);
+    if (FAILED(hr = IDirectDrawSurface4_QueryInterface(s, &IID_IDirect3DTexture2, (LPVOID *)&t2))) {
+        say("legacy texture: IDirect3DTexture2 %08lx", hr);
+        IDirectDrawSurface4_Release(s);
+        return FALSE;
+    }
+    l_tex[l_ntex] = s;
+    l_tex2[l_ntex++] = t2;
+    if (d->ver == 3) return SUCCEEDED(IDirect3DDevice3_SetTexture(d->d3, 0, t2));
+    if (FAILED(hr = IDirect3DTexture2_GetHandle(t2, d->d2, &th)) || !th) {
+        say("legacy texture: GetHandle %08lx (handle %lu)", hr, th);
+        return FALSE;
+    }
+    IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_TEXTUREHANDLE, th);
+    return TRUE;
+}
+
+static void l_untextured(LDEV *d)
+{
+    if (d->ver == 3) IDirect3DDevice3_SetTexture(d->d3, 0, NULL);
+    else IDirect3DDevice2_SetRenderState(d->d2, D3DRENDERSTATE_TEXTUREHANDLE, 0);
+}
+
+static void l_release_textures(void)
+{
+    while (l_ntex) {
+        l_ntex--;
+        IDirect3DTexture2_Release(l_tex2[l_ntex]);
+        IDirectDrawSurface4_Release(l_tex[l_ntex]);
+    }
+}
+
+/* a D3DTLVERTEX quad (x0, y0)-(x1, y1), texture coordinates (u0, v0)-(u1, v1) */
+static void l_quad(LDEV *d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, DWORD color)
+{
+    D3DTLVERTEX v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? x1 : x0;
+        v[i].sy = (i & 2) ? y1 : y0;
+        v[i].sz = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].color = color;
+        v[i].specular = 0;
+        v[i].tu = (i & 1) ? u1 : u0;
+        v[i].tv = (i & 2) ? v1 : v0;
+    }
+    if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+    else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+}
+
+/* the scene on a version-2 or -3 device of the given type into a w x h
+ * target (pf NULL: the desktop's format), cleared to 0x101010 by a
+ * DirectDraw colour fill first (a viewport's Clear would need a
+ * background material) */
+static BOOL l_render(int ver, REFCLSID type, DWORD mem, const DDPIXELFORMAT *pf, DWORD w, DWORD h, LSCENE scene,
+                     LPDIRECTDRAWSURFACE4 *out)
+{
+    LPDIRECTDRAWSURFACE4 rt;
+    LPDIRECTDRAWSURFACE rt1 = NULL;
+    LDEV d;
+    D3DVIEWPORT2 vp;
+    LPDIRECT3DVIEWPORT2 vp2 = NULL;
+    LPDIRECT3DVIEWPORT3 vp3 = NULL;
+    DDBLTFX fx;
+    HRESULT hr = E_FAIL;
+    BOOL ok = FALSE;
+    *out = NULL;
+    ZeroMemory(&d, sizeof d);
+    d.ver = ver;
+    d.mem = mem;
+    if (!(rt = l_surface(w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | mem, pf))) return FALSE;
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = 0x00101010;
+    IDirectDrawSurface4_Blt(rt, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+    ZeroMemory(&vp, sizeof vp);
+    vp.dwSize = sizeof vp;
+    vp.dwWidth = w;
+    vp.dwHeight = h;
+    vp.dvClipX = -1.0f;
+    vp.dvClipY = 1.0f;
+    vp.dvClipWidth = 2.0f;
+    vp.dvClipHeight = 2.0f;
+    vp.dvMaxZ = 1.0f;
+    if (ver == 3) {
+        if (FAILED(hr = IDirect3D3_CreateDevice(l_d3d3, type, rt, &d.d3, NULL))) goto done;
+        if (FAILED(IDirect3D3_CreateViewport(l_d3d3, &vp3, NULL))) goto done;
+        IDirect3DDevice3_AddViewport(d.d3, vp3);
+        IDirect3DViewport3_SetViewport2(vp3, &vp);
+        IDirect3DDevice3_SetCurrentViewport(d.d3, vp3);
+        if (FAILED(IDirect3DDevice3_BeginScene(d.d3))) goto done;
+        scene(&d);
+        IDirect3DDevice3_EndScene(d.d3);
+    } else {
+        if (FAILED(IDirectDrawSurface4_QueryInterface(rt, &IID_IDirectDrawSurface, (LPVOID *)&rt1))) goto done;
+        if (FAILED(hr = IDirect3D2_CreateDevice(l_d3d2, type, rt1, &d.d2))) goto done;
+        if (FAILED(IDirect3D2_CreateViewport(l_d3d2, &vp2, NULL))) goto done;
+        IDirect3DDevice2_AddViewport(d.d2, vp2);
+        IDirect3DViewport2_SetViewport2(vp2, &vp);
+        IDirect3DDevice2_SetCurrentViewport(d.d2, vp2);
+        if (FAILED(IDirect3DDevice2_BeginScene(d.d2))) goto done;
+        scene(&d);
+        IDirect3DDevice2_EndScene(d.d2);
+    }
+    ok = TRUE;
+done:
+    if (!ok) say("L%d: %s device on a %s target: %08lx", ver, mem == DDSCAPS_VIDEOMEMORY ? "HAL" : "RGB",
+                 pf ? "32-bit" : "desktop-format", hr);
+    if (vp3) { IDirect3DDevice3_DeleteViewport(d.d3, vp3); IDirect3DViewport3_Release(vp3); }
+    if (vp2) { IDirect3DDevice2_DeleteViewport(d.d2, vp2); IDirect3DViewport2_Release(vp2); }
+    if (d.d3) IDirect3DDevice3_Release(d.d3);
+    if (d.d2) IDirect3DDevice2_Release(d.d2);
+    l_release_textures();
+    if (rt1) IDirectDrawSurface_Release(rt1);
+    if (ok) *out = rt;
+    else IDirectDrawSurface4_Release(rt);
+    return ok;
+}
+
+static DWORD l_pixel(const DDSURFACEDESC2 *sd, DWORD x, DWORD y)
+{
+    return *(const DWORD *)((const BYTE *)sd->lpSurface + y * sd->lPitch + x * 4) & 0xFFFFFF;
+}
+
+static int l_ver;                       /* the interface the scenes run on */
+static DWORD l_hash;                    /* l_compare: FNV-1a of the HAL's image */
+
+/* the scene on the HAL and on the RGB device, compared like compare_scene */
+static void l_compare(LSCENE scene, const char *name, DWORD tol)
+{
+    const DWORD w = 70, h = 45;
+    LPDIRECTDRAWSURFACE4 a, b;
+    DDSURFACEDESC2 sa, sb;
+    DDPIXELFORMAT pf;
+    DWORD x, y, cover = 0, color = 0, worst = 0, nshow = 0, drawn = 0;
+    char where[200];
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB;
+    pf.dwRGBBitCount = 32;
+    pf.dwRBitMask = 0x00FF0000;
+    pf.dwGBitMask = 0x0000FF00;
+    pf.dwBBitMask = 0x000000FF;
+    if (!l_render(l_ver, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
+        check(FALSE, "L%d %s: HAL device", l_ver, name);
+        return;
+    }
+    if (!l_render(l_ver, &IID_IDirect3DRGBDevice, DDSCAPS_SYSTEMMEMORY, &pf, w, h, scene, &b)) {
+        say("SKIP L%d %s: no RGB device to compare with", l_ver, name);
+        IDirectDrawSurface4_Release(a);
+        return;
+    }
+    where[0] = 0;
+    l_hash = 2166136261u;
+    ZeroMemory(&sa, sizeof sa);
+    sa.dwSize = sizeof sa;
+    ZeroMemory(&sb, sizeof sb);
+    sb.dwSize = sizeof sb;
+    if (SUCCEEDED(IDirectDrawSurface4_Lock(a, NULL, &sa, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        if (SUCCEEDED(IDirectDrawSurface4_Lock(b, NULL, &sb, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+            for (y = 0; y < h; y++)
+                for (x = 0; x < w; x++) {
+                    DWORD pa = l_pixel(&sa, x, y), pb = l_pixel(&sb, x, y), k, d = 0;
+                    BOOL ca = pa != 0x101010, cb = pb != 0x101010;
+                    l_hash = (l_hash ^ pa) * 16777619u;
+                    for (k = 0; k < 24; k += 8) {
+                        DWORD u = (pa >> k) & 0xFF, v = (pb >> k) & 0xFF, dd_ = u > v ? u - v : v - u;
+                        if (dd_ > d) d = dd_;
+                    }
+                    drawn += ca;
+                    if (ca != cb) cover++;
+                    else if (d > tol) color++;
+                    if (d > worst) worst = d;
+                    if ((ca != cb || d > tol) && nshow < 3) {
+                        wsprintfA(where + lstrlenA(where), " (%lu,%lu) %06lx/%06lx", x, y, pa, pb);
+                        nshow++;
+                    }
+                }
+            IDirectDrawSurface4_Unlock(b, NULL);
+        }
+        IDirectDrawSurface4_Unlock(a, NULL);
+    }
+    if (soft_check && (cover || color))
+        say("NOTE L%d %s vs RGB (not advertised): %lu pixels covered on one device only, %lu differ by more than %lu%s%s",
+            l_ver, name, cover, color, tol, nshow ? "; HAL/ref at" : "", where);
+    else if (soft_check)
+        say("NOTE L%d %s vs RGB (not advertised): the same (worst %lu)", l_ver, name, worst);
+    else
+        check(!cover && !color && drawn, "L%d %s vs RGB: %lu pixels covered on one device only, %lu differ by more than %lu "
+              "(worst %lu, %lu drawn)%s%s", l_ver, name, cover, color, tol, worst, drawn, nshow ? "; HAL/ref at" : "", where);
+    IDirectDrawSurface4_Release(a);
+    IDirectDrawSurface4_Release(b);
+}
+
+/* the scene on the HAL against the expected texels (what the RGB device
+ * does not do exactly: bilinear weights, LOD, LOD bias) */
+static void l_expect(LSCENE scene, const char *name, EXPECT want, DWORD tol)
+{
+    const DWORD w = 70, h = 45;
+    LPDIRECTDRAWSURFACE4 a;
+    DDSURFACEDESC2 sa;
+    DWORD x, y, bad = 0, worst = 0, nshow = 0;
+    char where[200];
+    where[0] = 0;
+    if (!l_render(l_ver, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, NULL, w, h, scene, &a)) {
+        check(FALSE, "L%d %s: HAL device", l_ver, name);
+        return;
+    }
+    ZeroMemory(&sa, sizeof sa);
+    sa.dwSize = sizeof sa;
+    if (SUCCEEDED(IDirectDrawSurface4_Lock(a, NULL, &sa, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                DWORD e = want(x, y), g = l_pixel(&sa, x, y), k, d = 0;
+                if (e == NOCHECK) continue;
+                for (k = 0; k < 24; k += 8) {
+                    DWORD u = (g >> k) & 0xFF, v = (e >> k) & 0xFF, dd_ = u > v ? u - v : v - u;
+                    if (dd_ > d) d = dd_;
+                }
+                if (d > worst) worst = d;
+                if (d > tol) {
+                    bad++;
+                    if (nshow++ < 3) wsprintfA(where + lstrlenA(where), " (%lu,%lu) %06lx/%06lx", x, y, g, e & 0xFFFFFF);
+                }
+            }
+        IDirectDrawSurface4_Unlock(a, NULL);
+    } else {
+        bad = w * h;
+    }
+    check(!bad, "L%d %s (exact): %lu pixels differ by more than %lu (worst %lu)%s%s", l_ver, name, bad, tol, worst,
+          nshow ? "; HAL/expected at" : "", where);
+    IDirectDrawSurface4_Release(a);
+}
+
+/* the DX5 defaults the scenes rely on, said explicitly */
+static void l_base(LDEV *d)
+{
+    l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_CULLMODE, D3DCULL_NONE);
+    l_rs(d, D3DRENDERSTATE_DITHERENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_SPECULARENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_MODULATE);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAG, D3DFILTER_NEAREST);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, D3DFILTER_NEAREST);
+    l_rs(d, D3DRENDERSTATE_TEXTUREADDRESS, D3DTADDRESS_WRAP);
+    l_untextured(d);
+}
+
+/* TEXTUREMAPBLEND: an untextured quad (handle 0: Gouraud only), then the
+ * texture over everything with the value under test, alpha blended, so
+ * the alpha each value gives shows in the colour; the diffuse has alpha
+ * 0x80, the texture alpha falls along x (tx_alpha) or there is none */
+static DWORD l_blend, l_fmt;
+static void lscene_blend(LDEV *d)
+{
+    l_base(d);
+    l_quad(d, 20.5f, 10.5f, 50.5f, 30.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF2080F0);
+    if (!l_texture(d, 8, 8, l_fmt, 1, tfmt[l_fmt].a ? tx_alpha : tx_grid)) return;
+    l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA);
+    l_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, l_blend);
+    l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
+}
+
+/* MODULATE, then a texture with alpha replaced by one without (and back):
+ * MODULATE's alpha must follow the bound texture's format */
+static void lscene_modulate_switch(LDEV *d)
+{
+    l_base(d);
+    l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF2080F0);
+    l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_SRCALPHA);
+    l_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_MODULATE);
+    if (!l_texture(d, 8, 8, TF_A8R8G8B8, 1, tx_alpha)) return;
+    l_quad(d, -0.5f, -0.5f, 31.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
+    if (!l_texture(d, 8, 8, TF_R5G6B5, 1, tx_grid)) return;
+    l_quad(d, 31.5f, -0.5f, 63.5f, 19.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
+    if (!l_texture(d, 8, 8, TF_A4R4G4B4, 1, tx_alpha)) return;
+    l_quad(d, 31.5f, 19.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
+}
+
+/* TEXTUREMAG/MIN LINEAR: bilinear, as the DX7 scene "bilinear" */
+static void lscene_bilinear(LDEV *d)
+{
+    l_base(d);
+    if (!l_texture(d, 8, 8, TF_A8R8G8B8, 1, tx_grid)) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAG, D3DFILTER_LINEAR);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, D3DFILTER_LINEAR);
+    l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* TEXTUREMIN MIPNEAREST: the level by size, as the DX7 scene "mip levels by size" */
+static void lscene_mip(LDEV *d)
+{
+    float x = -0.5f, s = 32.0f;
+    DWORD i;
+    l_base(d);
+    if (!l_texture(d, 32, 32, TF_A8R8G8B8, 6, tx_levels)) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, D3DFILTER_MIPNEAREST);
+    for (i = 0; i < 5; i++, x += s + 1.0f, s *= 0.5f) l_quad(d, x, -0.5f, x + s, -0.5f + s, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* MIPMAPLODBIAS +1 on a 32-pixel quad (LOD 0): level 1 */
+static void lscene_lodbias(LDEV *d)
+{
+    union { float f; DWORD u; } b;
+    l_base(d);
+    if (!l_texture(d, 32, 32, TF_A8R8G8B8, 6, tx_levels)) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, D3DFILTER_MIPNEAREST);
+    b.f = 1.0f;
+    l_rs(d, D3DRENDERSTATE_MIPMAPLODBIAS, b.u);
+    l_quad(d, -0.5f, -0.5f, 31.5f, 31.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+static DWORD want_lodbias(DWORD x, DWORD y)
+{
+    if (x < 32 && y < 32) return tx_levels(1, 0, 0) & 0xFFFFFF;
+    return 0x101010;
+}
+
+/* TEXTUREADDRESS WRAP, MIRROR, CLAMP and TEXTUREADDRESSU/V BORDER with
+ * BORDERCOLOR, as the DX7 scene "address modes"; then U and V apart */
+static void lscene_address(LDEV *d)
+{
+    static const DWORD mode[3] = { D3DTADDRESS_WRAP, D3DTADDRESS_MIRROR, D3DTADDRESS_CLAMP };
+    DWORD i;
+    l_base(d);
+    if (!l_texture(d, 4, 4, TF_A8R8G8B8, 1, tx_grid)) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
+    l_rs(d, D3DRENDERSTATE_BORDERCOLOR, 0xFF80FF40);
+    for (i = 0; i < 4; i++) {
+        float x = -0.5f + (float)(i & 1) * 34.0f, y = -0.5f + (float)(i >> 1) * 22.0f;
+        if (i < 3) {
+            l_rs(d, D3DRENDERSTATE_TEXTUREADDRESS, mode[i]);
+        } else {
+            l_rs(d, D3DRENDERSTATE_TEXTUREADDRESSU, D3DTADDRESS_BORDER);
+            l_rs(d, D3DRENDERSTATE_TEXTUREADDRESSV, D3DTADDRESS_BORDER);
+        }
+        l_quad(d, x, y, x + 32.0f, y + 20.0f, -1.0f, -1.0f, 2.0f, 2.0f, 0xFFFFFFFF);
+    }
+}
+
+static void lscene_address_uv(LDEV *d)
+{
+    l_base(d);
+    if (!l_texture(d, 4, 4, TF_A8R8G8B8, 1, tx_grid)) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
+    l_rs(d, D3DRENDERSTATE_TEXTUREADDRESSU, D3DTADDRESS_MIRROR);
+    l_rs(d, D3DRENDERSTATE_TEXTUREADDRESSV, D3DTADDRESS_CLAMP);
+    l_quad(d, -0.5f, -0.5f, 31.5f, 19.5f, -1.0f, -1.0f, 2.0f, 2.0f, 0xFFFFFFFF);
+    l_rs(d, D3DRENDERSTATE_TEXTUREADDRESSU, D3DTADDRESS_CLAMP);
+    l_rs(d, D3DRENDERSTATE_TEXTUREADDRESSV, D3DTADDRESS_WRAP);
+    l_quad(d, 33.5f, -0.5f, 65.5f, 19.5f, -1.0f, -1.0f, 2.0f, 2.0f, 0xFFFFFFFF);
+}
+
+static void l_scenes(void)
+{
+    static const struct { DWORD v; const char *name; BOOL adv; } blends[] = {
+        { D3DTBLEND_DECAL, "DECAL", TRUE }, { D3DTBLEND_MODULATE, "MODULATE", TRUE },
+        { D3DTBLEND_DECALALPHA, "DECALALPHA", TRUE }, { D3DTBLEND_MODULATEALPHA, "MODULATEALPHA", TRUE },
+        { D3DTBLEND_COPY, "COPY", TRUE }, { D3DTBLEND_ADD, "ADD", TRUE },
+        { D3DTBLEND_DECALMASK, "DECALMASK", FALSE }, { D3DTBLEND_MODULATEMASK, "MODULATEMASK", FALSE }
+    };
+    static const DWORD fmts[3] = { TF_A8R8G8B8, TF_R5G6B5, TF_A4R4G4B4 };
+    static char names[8 * 3][64];
+    DWORD i, j, f, h[8], same = 0;
+    for (i = 0; i < 8; i++)
+        for (f = 0; f < 3; f++) {
+            char *n = names[i * 3 + f];
+            l_blend = blends[i].v;
+            l_fmt = fmts[f];
+            wsprintfA(n, "TEXTUREMAPBLEND %s, %s texture", blends[i].name, tfmt[l_fmt].name);
+            soft_check = !blends[i].adv;
+            l_hash = 0;
+            l_compare(lscene_blend, n, l_fmt == TF_A8R8G8B8 ? 4 : 12);
+            if (!f) h[i] = l_hash;
+        }
+    soft_check = FALSE;
+    /* the values took effect: DECAL and COPY draw alike, every other pair
+     * of the advertised ones differently (else both devices ignored the
+     * state and agreed on nothing) */
+    for (i = 0; i < 6; i++)
+        for (j = i + 1; j < 6; j++)
+            if ((h[i] == h[j]) != (blends[i].v == D3DTBLEND_DECAL && blends[j].v == D3DTBLEND_COPY)) same++;
+    check(!same, "L%d TEXTUREMAPBLEND: DECAL and COPY alike, the other values each their own picture on the HAL "
+          "(%lu pairs not)", l_ver, same);
+    l_compare(lscene_modulate_switch, "MODULATE across textures with and without alpha", 12);
+    l_expect(lscene_bilinear, "TEXTUREMAG/TEXTUREMIN LINEAR", want_bilinear, 1);
+    l_expect(lscene_mip, "TEXTUREMIN MIPNEAREST, levels by size", want_mip, 0);
+    l_expect(lscene_lodbias, "MIPMAPLODBIAS", want_lodbias, 0);
+    l_compare(lscene_address, "TEXTUREADDRESS, BORDERCOLOR", 0);
+    l_compare(lscene_address_uv, "TEXTUREADDRESSU/V apart", 0);
+}
+
+typedef HRESULT (WINAPI *DDCREATE)(GUID *, LPDIRECTDRAW *, IUnknown *);
+
+static void legacy_tests(HMODULE ddraw)
+{
+    DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
+    LPDIRECTDRAW dd1 = NULL;
+    HRESULT hr;
+    say("legacy (DX5/DX6 interfaces: IDirect3D3/IDirect3DDevice3, IDirect3D2/IDirect3DDevice2)");
+    if (!create || FAILED(hr = create(NULL, &dd1, NULL))) {
+        check(FALSE, "legacy: DirectDrawCreate");
+        return;
+    }
+    IDirectDraw_SetCooperativeLevel(dd1, NULL, DDSCL_NORMAL);
+    hr = IDirectDraw_QueryInterface(dd1, &IID_IDirectDraw4, (LPVOID *)&l_dd4);
+    check(SUCCEEDED(hr), "legacy: IDirectDraw4 (%08lx)", hr);
+    if (l_dd4) {
+        hr = IDirectDraw4_QueryInterface(l_dd4, &IID_IDirect3D3, (LPVOID *)&l_d3d3);
+        check(SUCCEEDED(hr), "legacy: IDirect3D3 (%08lx)", hr);
+    }
+    hr = IDirectDraw_QueryInterface(dd1, &IID_IDirect3D2, (LPVOID *)&l_d3d2);
+    say("legacy: IDirect3D2 from the DirectDraw object: %08lx%s", hr, SUCCEEDED(hr) ? "" : " (the DX5 scenes are skipped)");
+    if (l_d3d3) {
+        l_ver = 3;
+        l_scenes();
+    }
+    if (l_d3d2 && l_dd4) {
+        l_ver = 2;
+        l_scenes();
+    } else {
+        say("SKIP L2: no IDirect3D2");
+    }
+    if (l_d3d2) IDirect3D2_Release(l_d3d2);
+    if (l_d3d3) IDirect3D3_Release(l_d3d3);
+    if (l_dd4) IDirectDraw4_Release(l_dd4);
+    l_d3d2 = NULL;
+    l_d3d3 = NULL;
+    l_dd4 = NULL;
+    IDirectDraw_Release(dd1);
+}
+
+/* ------------------------------------------------- dither (all versions) */
+
+/*
+ * D3DRENDERSTATE_DITHERENABLE on the DX7 HAL device: 16 bands of 4 x 40
+ * pixels, each one flat colour, into an R5G6B5 target with and without
+ * dithering. The pixel programs dither with the 4x4 Bayer matrix by
+ * window pixel (shader/frontend/dither.c): channel value q = floor(c n /
+ * 255 + (M + 0.5) / 16) for n = 31 / 63 / 31 (round to nearest of the
+ * offset value; no ties: c n / 255 is never a multiple of 1/32 off half
+ * a step). Judged: the undithered image rounds to nearest; the dithered
+ * one is that pattern (or, noted, the same pattern shifted or flipped);
+ * every 4x4 block averages to the exact value within 0.1 step; dithering
+ * changed something. Into an X8R8G8B8 target the two images are equal.
+ */
+#define DI_W 64
+#define DI_H 40
+static BOOL di_on;
+static DWORD di_color(DWORD k)          /* band k's colour */
+{
+    return 0xFF000000 | (0x20 + 9 * k) << 16 | (0x30 + 5 * k) << 8 | (0xC0 - 7 * k);
+}
+
+static void scene_dither(LPDIRECT3DDEVICE7 d)
+{
+    DWORD k;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DITHERENABLE, di_on);
+    for (k = 0; k < 16; k++) rect(d, -0.5f + 4.0f * (float)k, -0.5f, 3.5f + 4.0f * (float)k, 39.5f, 0.5f, di_color(k));
+}
+
+static const int bayer4[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+
+static DWORD di_expect(DWORD c8, DWORD n, int m)    /* m < 0: undithered */
+{
+    float v = (float)c8 * (float)n / 255.0f + (m < 0 ? 0.5f : ((float)m + 0.5f) / 16.0f);
+    return (DWORD)v;
+}
+
+static BOOL di_read(LPDIRECTDRAWSURFACE7 s, DWORD bpp, DWORD *img)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) return FALSE;
+    for (y = 0; y < DI_H; y++)
+        for (x = 0; x < DI_W; x++) img[y * DI_W + x] = pixel(&sd, bpp, x, y) & (bpp == 16 ? 0xFFFF : 0xFFFFFF);
+    IDirectDrawSurface7_Unlock(s, NULL);
+    return TRUE;
+}
+
+static DWORD di_img[2][DI_W * DI_H];
+
+static void dither_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const DWORD shift[3] = { 11, 5, 0 }, nmax[3] = { 31, 63, 31 }, cshift[3] = { 16, 8, 0 };
+    DDPIXELFORMAT p565, p32;
+    LPDIRECTDRAWSURFACE7 s;
+    DWORD i, x, y, c, k, round_bad = 0, changed = 0, best = 0, best_flip = 0, best_dx = 0, best_dy = 0, flip, dx, dy;
+    float worst_avg = 0.0f;
+    say("dither (D3DRENDERSTATE_DITHERENABLE, DX7 HAL device)");
+    ZeroMemory(&p565, sizeof p565);
+    p565.dwSize = sizeof p565;
+    p565.dwFlags = DDPF_RGB;
+    p565.dwRGBBitCount = 16;
+    p565.dwRBitMask = 0xF800;
+    p565.dwGBitMask = 0x07E0;
+    p565.dwBBitMask = 0x001F;
+    p32 = p565;
+    p32.dwRGBBitCount = 32;
+    p32.dwRBitMask = 0x00FF0000;
+    p32.dwGBitMask = 0x0000FF00;
+    p32.dwBBitMask = 0x000000FF;
+    for (i = 0; i < 2; i++) {
+        di_on = i;
+        if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, &p565, DI_W, DI_H, scene_dither, &s)) {
+            check(FALSE, "dither: R5G6B5 target on the HAL device");
+            return;
+        }
+        if (!di_read(s, 16, di_img[i])) check(FALSE, "dither: Lock of the R5G6B5 target");
+        IDirectDrawSurface7_Release(s);
+    }
+    /* undithered: round to nearest of each band's value */
+    for (y = 0; y < DI_H; y++)
+        for (x = 0; x < DI_W; x++)
+            for (c = 0; c < 3; c++) {
+                DWORD got = (di_img[0][y * DI_W + x] >> shift[c]) & nmax[c];
+                DWORD c8 = (di_color(x / 4) >> cshift[c]) & 0xFF;
+                if (got != di_expect(c8, nmax[c], -1)) round_bad++;
+                if (di_img[0][y * DI_W + x] != di_img[1][y * DI_W + x]) changed++;
+            }
+    check(!round_bad, "dither: off, R5G6B5: every channel the nearest step (%lu of %lu not)", round_bad, DI_W * DI_H * 3);
+    check(changed > 0, "dither: on, R5G6B5: the image differs from the undithered one (%lu channel values)", changed / 3);
+    /* the Bayer pattern, also shifted or flipped (noted) */
+    for (flip = 0; flip < 2; flip++)
+        for (dy = 0; dy < 4; dy++)
+            for (dx = 0; dx < 4; dx++) {
+                DWORD match = 0;
+                for (y = 0; y < DI_H; y++)
+                    for (x = 0; x < DI_W; x++) {
+                        DWORD by = (y + dy) & 3, bx = (x + dx) & 3, ok = 1;
+                        int m = bayer4[flip ? 3 - by : by][bx];
+                        for (c = 0; c < 3; c++) {
+                            DWORD got = (di_img[1][y * DI_W + x] >> shift[c]) & nmax[c];
+                            if (got != di_expect((di_color(x / 4) >> cshift[c]) & 0xFF, nmax[c], m)) ok = 0;
+                        }
+                        match += ok;
+                    }
+                if (match > best) { best = match; best_flip = flip; best_dx = dx; best_dy = dy; }
+            }
+    check(best * 100 >= DI_W * DI_H * 99, "dither: on, R5G6B5: the 4x4 Bayer pattern at %lu of %lu pixels (best alignment: "
+          "x + %lu, y + %lu%s)", best, DI_W * DI_H, best_dx, best_dy, best_flip ? ", rows flipped" : "");
+    if (best_dx || best_dy || best_flip)
+        say("NOTE dither: the pattern is D3D's window pixel shifted or flipped (the fragment position's x, y; "
+            "shader/backend/nv50/README.md: unverified on the card until now)");
+    /* every 4x4 block averages to the band's exact value */
+    for (y = 0; y + 4 <= DI_H; y += 4)
+        for (x = 0; x + 4 <= DI_W; x += 4)
+            for (c = 0; c < 3; c++) {
+                DWORD sum = 0, j;
+                float exact = (float)((di_color(x / 4) >> cshift[c]) & 0xFF) * (float)nmax[c] / 255.0f, e;
+                for (j = 0; j < 16; j++) sum += (di_img[1][(y + j / 4) * DI_W + x + (j & 3)] >> shift[c]) & nmax[c];
+                e = (float)sum / 16.0f - exact;
+                if (e < 0.0f) e = -e;
+                if (e > worst_avg) worst_avg = e;
+            }
+    k = (DWORD)(worst_avg * 1000.0f + 0.5f);
+    check(worst_avg <= 0.1f, "dither: on, R5G6B5: every 4x4 block within 0.1 step of the exact value on average "
+          "(worst %lu.%03lu)", k / 1000, k % 1000);
+    /* 32 bpp: the state changes nothing */
+    for (i = 0; i < 2; i++) {
+        di_on = i;
+        if (!render(dd, d3d, &IID_IDirect3DHALDevice, DDSCAPS_VIDEOMEMORY, &p32, DI_W, DI_H, scene_dither, &s)) {
+            check(FALSE, "dither: X8R8G8B8 target on the HAL device");
+            return;
+        }
+        if (!di_read(s, 32, di_img[i])) check(FALSE, "dither: Lock of the X8R8G8B8 target");
+        IDirectDrawSurface7_Release(s);
+    }
+    for (changed = 0, i = 0; i < DI_W * DI_H; i++) changed += di_img[0][i] != di_img[1][i];
+    check(!changed, "dither: X8R8G8B8: the same image with and without DITHERENABLE (%lu pixels differ)", changed);
+}
+
 /* d3dtest fs16: in 640x480x16 full screen, what the T&L HAL device lists
  * as texture formats, and whether a managed V8U8 texture can be made
  * (BumpEarth fails there and not on the 32-bit desktop) */
@@ -2722,6 +3430,17 @@ void __stdcall start(void)
         IDirect3D7_Release(d3d);
         goto done;
     }
+    if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "legacy") == 0) {
+        legacy_tests(ddraw);
+        dither_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "dither") == 0) {
+        dither_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
     targets_and_clears(dd, d3d, NULL, "desktop format");
     ZeroMemory(&p565, sizeof p565);
     p565.dwSize = sizeof p565;
@@ -2734,6 +3453,8 @@ void __stdcall start(void)
     d2_scenes(dd, d3d);
     d3_scenes(dd, d3d);
     d4_scenes(dd, d3d);
+    legacy_tests(ddraw);
+    dither_tests(dd, d3d);
     IDirect3D7_Release(d3d);
 done:
     if (dd) IDirectDraw7_Release(dd);
