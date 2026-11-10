@@ -1332,6 +1332,22 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **open points 9 and 10 in the VM: L6V5U5 bump maps and
+  colour keying in Direct3D** (branch op910 cherry-picked; caps kept).
+  - 9: L6V5U5 sampled through an X8L8V8U8 copy made on upload: `d3dtest
+    bump` 0 failures (du/dv -16..15, L 0..63 through Lock, managed, Load,
+    Lock after a draw; worst 1), d3d8test `CheckDeviceFormat L6V5U5: yes`
+    and texbem with L6V5U5 (15, -16) = (1, -1) ok. Offered.
+  - 10: COLORKEYENABLE discards stage 0's source-keyed texels in the pixel
+    program (range compare, kil). First run: no key ever seen: the HAL's
+    handle table holds a copy of each surface local without ddckCKSrcBlt;
+    pre-DX8 contexts now read the runtime's own local. Then `d3dtest ckey`
+    35 lines, 0 failures: DX7, IDirect3DDevice3 and 2, X8R8G8B8 / R5G6B5 /
+    A8R8G8B8 (alpha in the key), point and bilinear, managed, keyed texels
+    write no depth, SetColorKey after creation (two SetColorKeys between
+    draws of one DrawPrimitives2 batch: both draws see the later key, on
+    the HAL and the RGB device alike). Cap D3DPTEXTURECAPS_TRANSPARENCY.
+  - ddtest, d3dtest (258 lines), d3d8test, d3d8test fsaa: 0 failures.
 - 2026-11-10, **legacy Direct3D (DX5/DX6 states) and 16-bpp dithering in
   the VM** (HEAD cb61252 deployed: branch `legacy`/`legacy2`, the caps
   commit kept after the scenes passed).
