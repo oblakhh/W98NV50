@@ -37,6 +37,13 @@
  * time from shaders.asm (tools/gen/d3dasm -h). Scenes known to fail
  * today print "FAIL(known: why)" and are counted apart.
  *
+ * T10 (fsaa_tests, `d3d8test fsaa` only): multisampling, forced through
+ * the driver's settings on a full-screen chain and explicit through
+ * MultiSampleType where the format list offers it (docs/fsaa-plan.md
+ * F3/F5): the conformance triangle's edge pixels against the sample
+ * table of core/msaa.c, MULTISAMPLEANTIALIAS FALSE, a Lock between
+ * draws, what CheckDeviceMultiSampleType answers.
+ *
  * Points (point_tests): D3DRS_POINTSIZE, PSIZE per vertex, the MIN/MAX
  * clamps, POINTSPRITEENABLE (the sprite coordinate's orientation),
  * POINTSCALEENABLE at three distances, and a vs 1.1 writing oPts; each
@@ -50,6 +57,7 @@
 #include <windows.h>
 #include <d3d8.h>
 #include "nv50core/api.h"
+#include "msaa.h"
 
 #define W 128
 #define H 128
@@ -3489,9 +3497,384 @@ out:
     base_state();
 }
 
+
+/* ------------------------------------------------------------ FSAA / multisampling (T10)
+ * docs/fsaa-plan.md F3 (CLAUDE.md rule 1: these scenes gate the DX8
+ * multisample types of the format list, F6). The conformance scene: a
+ * flat right triangle (8,8) (56,8) (8,56) in the foreground colour on
+ * the background, whose hypotenuse crosses the pixels of the diagonal
+ * at a known slope, plus an axis-aligned rectangle on pixel edges that
+ * must stay exact. D3D's pixel centres are at integer coordinates, so
+ * in the hardware's pixel grid (pixel (x, y) spanning [x, x + 1)) the
+ * vertices sit at (v + 1/2): nv50_ms_tri_cover (core/msaa.c, the sample
+ * positions of Mesa's table) gives the covered samples k of each pixel,
+ * and the resolved pixel must be mix(bg, fg, k / N) within 2/255 (one
+ * more for 8x's two roundings; 8 more on a 16-bit desktop). A pixel
+ * with a sample exactly on the edge is not judged (the fill rule).
+ *
+ * Part (b), forced: a full-screen 640x480 device created after
+ * SETTINGS_SET fsaa N (the chain's shadows take the level), the picture
+ * read back with GetFrontBuffer after Present: N = app (binary edges:
+ * the scene works), 2, 4, 8; D3DRS_MULTISAMPLEANTIALIAS FALSE on the
+ * forced chain gives binary edges again; a Lock of the back buffer
+ * after the draw (a DX7 game's HUD: the HAL resolves, the CPU writes,
+ * the next draw re-uploads every sample) keeps both the written pixels
+ * and the antialiased edges. Part (a), explicit: a windowed device with
+ * MultiSampleType N where CheckDeviceMultiSampleType offers it, else
+ * "SKIP" (no type is advertised before F6). F5: what
+ * CheckDeviceMultiSampleType answers per format and type is printed
+ * either way (with the FsaaProbe registry value the HAL sets two
+ * candidate bits on R5G6B5, hal32/d3d/init.c). */
+#define FS_W 640
+#define FS_H 480
+#define FS_BG 0x00204060
+#define FS_FG 0x00E0A020
+#define FS_RC 0x0040C040
+#define FS_ANY 0xFFFFFFFF
+
+static struct nv50_settings fs_saved;
+static BOOL fs_have_saved;
+
+/* the expected pixel at (x, y) of the scene drawn at offset (ox, oy) on
+ * an N-sample target; FS_ANY where the fill rule decides */
+static DWORD fsaa_expect(int x, int y, int ox, int oy, DWORD N)
+{
+    s32 v[3][2];
+    u32 k, c, out = 0;
+    int edge;
+    if (x >= ox + 70 && x < ox + 100 && y >= oy + 70 && y < oy + 110) return FS_RC;
+    v[0][0] = (ox + 8) * 16 + 8;  v[0][1] = (oy + 8) * 16 + 8;
+    v[1][0] = (ox + 56) * 16 + 8; v[1][1] = (oy + 8) * 16 + 8;
+    v[2][0] = (ox + 8) * 16 + 8;  v[2][1] = (oy + 56) * 16 + 8;
+    if (x < 0 || y < 0) return FS_BG;
+    k = nv50_ms_tri_cover(N, v, (u32)x, (u32)y, &edge);
+    if (edge) return FS_ANY;
+    for (c = 0; c < 24; c += 8) {
+        u32 b = (FS_BG >> c) & 0xFF, f = (FS_FG >> c) & 0xFF;
+        out |= ((b * (N - k) + f * k + N / 2) / N) << c;
+    }
+    return out;
+}
+
+/* the scene on the current device: clear, the triangle, the rectangle */
+static void fsaa_scene(IDirect3DDevice8 *dev, int ox, int oy, DWORD fg)
+{
+    TLV t[3], r[6];
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, FS_BG, 1.0f, 0);
+    if (FAILED(IDirect3DDevice8_BeginScene(dev))) return;
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_SHADEMODE, D3DSHADE_FLAT);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    IDirect3DDevice8_SetTexture(dev, 0, NULL);
+    IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+    t[0] = tv((float)(ox + 8), (float)(oy + 8), fg);
+    t[1] = tv((float)(ox + 56), (float)(oy + 8), fg);
+    t[2] = tv((float)(ox + 8), (float)(oy + 56), fg);
+    IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 1, t, sizeof(TLV));
+    rect_list(r, ox + 70, oy + 70, ox + 100, oy + 110, FS_RC);
+    IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(TLV));
+    IDirect3DDevice8_EndScene(dev);
+}
+
+/* The front buffer (GetFrontBuffer: a screen-sized A8R8G8B8 image
+ * surface) against fsaa_expect over the w x h region at (ox, oy); the
+ * counts of the diagonal's pixels with k strictly between 0 and N
+ * (antialiased) and at the ends are printed. `binary`: every pixel
+ * must be FS_BG or FS_FG instead (1x, or MULTISAMPLEANTIALIAS FALSE). */
+static BOOL fsaa_compare(IDirect3DDevice8 *dev, int ox, int oy, int w, int h, DWORD N, int tol, BOOL binary,
+                         const char *what)
+{
+    IDirect3DSurface8 *img = NULL;
+    D3DLOCKED_RECT lr;
+    HRESULT hr;
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), x, y, bad = 0, bx = 0, by = 0;
+    int aa = 0, judged = 0;
+    DWORD got0 = 0, want0 = 0;
+    hr = IDirect3DDevice8_CreateImageSurface(dev, sw, sh, D3DFMT_A8R8G8B8, &img);
+    if (FAILED(hr) || !img) { check(FALSE, "%s: CreateImageSurface %dx%d (%08lx)", what, sw, sh, hr); return FALSE; }
+    hr = IDirect3DDevice8_GetFrontBuffer(dev, img);
+    if (FAILED(hr)) {
+        check(FALSE, "%s: GetFrontBuffer (%08lx)", what, hr);
+        IDirect3DSurface8_Release(img);
+        return FALSE;
+    }
+    if (FAILED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY))) {
+        check(FALSE, "%s: LockRect of the front buffer copy", what);
+        IDirect3DSurface8_Release(img);
+        return FALSE;
+    }
+    for (y = oy; y < oy + h && y < sh; y++)
+        for (x = ox; x < ox + w && x < sw; x++) {
+            DWORD got = *(const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch + x * 4) & 0x00FFFFFF, want;
+            int ok;
+            if (binary) {
+                want = fsaa_expect(x, y, ox, oy, 1);
+                ok = chan_diff(got, FS_BG) <= tol || chan_diff(got, FS_FG) <= tol || chan_diff(got, FS_RC) <= tol;
+                if (ok && want != FS_ANY && chan_diff(got, want) > tol) ok = 0;
+            } else {
+                want = fsaa_expect(x, y, ox, oy, N);
+                if (want == FS_ANY) continue;
+                ok = chan_diff(got, want) <= tol;
+                if (want != FS_BG && want != FS_FG && want != FS_RC) {
+                    judged++;
+                    if (chan_diff(got, FS_BG) > tol && chan_diff(got, FS_FG) > tol) aa++;
+                }
+            }
+            if (!ok) {
+                if (!bad) { bx = x; by = y; got0 = got; want0 = want; }
+                if (bad < 6) say("     %s: %d,%d is %06lx, want %06lx", what, x, y, got, want);
+                bad++;
+            }
+        }
+    IDirect3DSurface8_UnlockRect(img);
+    IDirect3DSurface8_Release(img);
+    if (binary)
+        check(bad == 0, "%s: binary edges: %d pixels neither colour (first %d,%d: %06lx)", what, bad, bx, by, got0);
+    else
+        check(bad == 0, "%s: %d pixels off (first %d,%d: %06lx, want %06lx); %d of %d edge pixels blended", what, bad,
+              bx, by, got0, want0, aa, judged);
+    return bad == 0;
+}
+
+static BOOL fsaa_set(DWORD level)
+{
+    struct nv50_settings s, got;
+    if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) return FALSE;
+    s.fsaa = level;
+    return vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) && got.fsaa == level;
+}
+
+static void fsaa_caps(IDirect3D8 *d3d, D3DFORMAT display)
+{
+    static const struct { D3DFORMAT f; const char *n; } fm[6] = {
+        { D3DFMT_X8R8G8B8, "X8R8G8B8" }, { D3DFMT_A8R8G8B8, "A8R8G8B8" }, { D3DFMT_R5G6B5, "R5G6B5" },
+        { D3DFMT_D16, "D16" }, { D3DFMT_D24X8, "D24X8" }, { D3DFMT_D24S8, "D24S8" } };
+    int i, win;
+    DWORD t;
+    for (i = 0; i < 6; i++)
+        for (win = 0; win < 2; win++) {
+            char line[200], one[24];
+            wsprintfA(line, "info: fsaa: CheckDeviceMultiSampleType %s %s:", fm[i].n, win ? "windowed" : "full screen");
+            for (t = 2; t <= 8; t++) {
+                HRESULT hr = IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, fm[i].f, win,
+                                                                   (D3DMULTISAMPLE_TYPE)t);
+                wsprintfA(one, " %lu:%s", t, SUCCEEDED(hr) ? "yes" : hr == D3DERR_NOTAVAILABLE ? "no" : "err");
+                lstrcatA(line, one);
+            }
+            say("%s", line);
+        }
+    (void)display;
+}
+
+/* part (b): one forced level on a full-screen chain */
+static void fsaa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
+{
+    IDirect3DDevice8 *dev = NULL;
+    IDirect3DSurface8 *back = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    HRESULT hr;
+    char what[64];
+    int tol = (fmt == D3DFMT_R5G6B5 ? 8 : 2) + (level == 8 ? 1 : 0);
+    DWORD N = level ? level : 1;
+    if (!fsaa_set(level)) {
+        check(FALSE, "fsaa forced %lu: SETTINGS_SET fsaa", level);
+        return;
+    }
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = FS_W;
+    pp.BackBufferHeight = FS_H;
+    pp.BackBufferFormat = fmt;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_FLIP;
+    pp.hDeviceWindow = hwnd;
+    pp.EnableAutoDepthStencil = TRUE;
+    pp.AutoDepthStencilFormat = D3DFMT_D16;
+    pp.Flags = D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    wsprintfA(what, "fsaa forced %s", level ? (level == 2 ? "2x" : level == 4 ? "4x" : "8x") : "app (1x)");
+    check(SUCCEEDED(hr), "%s: full-screen device %dx%d, D16, lockable back buffer (%08lx)", what, FS_W, FS_H, hr);
+    if (FAILED(hr)) return;
+    fsaa_scene(dev, 0, 0, FS_FG);
+    IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    pump();
+    fsaa_compare(dev, 0, 0, 128, 128, N, tol, level == 0, what);
+    if (level) {
+        char w2[80];
+        /* the application turns multisample rasterization off: whole pixels */
+        wsprintfA(w2, "%s, MULTISAMPLEANTIALIAS FALSE", what);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, FALSE);
+        fsaa_scene(dev, 0, 0, FS_FG);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        pump();
+        fsaa_compare(dev, 0, 0, 128, 128, N, tol, TRUE, w2);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, TRUE);
+        /* a Lock of the back buffer between two draws (the HUD case) */
+        wsprintfA(w2, "%s, Lock of the back buffer between draws", what);
+        fsaa_scene(dev, 0, 0, FS_FG);
+        hr = IDirect3DDevice8_GetBackBuffer(dev, 0, D3DBACKBUFFER_TYPE_MONO, &back);
+        if (SUCCEEDED(hr) && back) {
+            D3DLOCKED_RECT lr;
+            RECT rc = { 110, 20, 120, 30 };
+            hr = IDirect3DSurface8_LockRect(back, &lr, &rc, 0);
+            if (SUCCEEDED(hr)) {
+                int x, y;
+                for (y = 0; y < 10; y++)
+                    for (x = 0; x < 10; x++) {
+                        BYTE *p = (BYTE *)lr.pBits + y * lr.Pitch + x * (fmt == D3DFMT_R5G6B5 ? 2 : 4);
+                        if (fmt == D3DFMT_R5G6B5) *(WORD *)p = 0xFFFF; else *(DWORD *)p = 0x00FFFFFF;
+                    }
+                IDirect3DSurface8_UnlockRect(back);
+            }
+            check(SUCCEEDED(hr), "%s: LockRect of the back buffer (%08lx)", what, hr);
+            IDirect3DSurface8_Release(back);
+            if (SUCCEEDED(hr)) {
+                TLV t[3];
+                /* a second triangle far from the first, then Present: the
+                 * white block and the first triangle's edges must both survive */
+                if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+                    t[0] = tv(300, 300, FS_FG); t[1] = tv(380, 300, FS_FG); t[2] = tv(300, 380, FS_FG);
+                    IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+                    IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 1, t, sizeof(TLV));
+                    IDirect3DDevice8_EndScene(dev);
+                }
+                IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+                pump();
+                if (fsaa_compare(dev, 0, 0, 108, 128, N, tol, FALSE, w2)) {
+                    IDirect3DSurface8 *img = NULL;
+                    D3DLOCKED_RECT lr;
+                    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN), x, y, bad = 0;
+                    if (SUCCEEDED(IDirect3DDevice8_CreateImageSurface(dev, sw, sh, D3DFMT_A8R8G8B8, &img)) && img) {
+                        if (SUCCEEDED(IDirect3DDevice8_GetFrontBuffer(dev, img)) &&
+                            SUCCEEDED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY))) {
+                            for (y = 20; y < 30; y++)
+                                for (x = 110; x < 120; x++)
+                                    if (chan_diff(*(const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch + x * 4) & 0xFFFFFF,
+                                                  0xFFFFFF) > tol) bad++;
+                            IDirect3DSurface8_UnlockRect(img);
+                        }
+                        IDirect3DSurface8_Release(img);
+                    }
+                    check(bad == 0, "%s: the pixels written through Lock survive the next draw: %d of 100 lost", what,
+                          bad);
+                }
+            }
+        } else {
+            check(FALSE, "%s: GetBackBuffer (%08lx)", what, hr);
+        }
+    }
+    IDirect3DDevice8_Release(dev);
+}
+
+/* part (a): an explicit type on a windowed device, where offered */
+static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD type)
+{
+    IDirect3DDevice8 *dev = NULL;
+    D3DPRESENT_PARAMETERS pp;
+    HRESULT hr;
+    char what[64];
+    int tol = (fmt == D3DFMT_R5G6B5 ? 8 : 2) + (type == 8 ? 1 : 0);
+    wsprintfA(what, "fsaa explicit %lux", type);
+    hr = IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, fmt, TRUE, (D3DMULTISAMPLE_TYPE)type);
+    if (FAILED(hr)) {
+        say("SKIP %s: CheckDeviceMultiSampleType says %08lx (no type advertised before F6)", what, hr);
+        return;
+    }
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = TRUE;
+    pp.SwapEffect = D3DSWAPEFFECT_DISCARD;  /* multisampling needs DISCARD */
+    pp.BackBufferFormat = fmt;
+    pp.BackBufferWidth = 128;
+    pp.BackBufferHeight = 128;
+    pp.hDeviceWindow = hwnd;
+    pp.MultiSampleType = (D3DMULTISAMPLE_TYPE)type;
+    pp.EnableAutoDepthStencil = TRUE;
+    pp.AutoDepthStencilFormat = D3DFMT_D16;
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "%s: windowed device with MultiSampleType %lu, D16 (%08lx)", what, type, hr);
+    if (FAILED(hr)) return;
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 128, 128, SWP_SHOWWINDOW);
+    pump();
+    fsaa_scene(dev, 0, 0, FS_FG);
+    IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    pump();
+    fsaa_compare(dev, 0, 0, 128, 128, type, tol, FALSE, what);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, FALSE);
+    fsaa_scene(dev, 0, 0, FS_FG);
+    IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    pump();
+    lstrcatA(what, ", MULTISAMPLEANTIALIAS FALSE");
+    fsaa_compare(dev, 0, 0, 128, 128, type, tol, TRUE, what);
+    IDirect3DDevice8_Release(dev);
+}
+
+static void fsaa_tests(void)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    IDirect3D8 *d3d;
+    D3DDISPLAYMODE dm;
+    D3DFORMAT fmt;
+    WNDCLASSA wc;
+    HWND hwnd;
+    DWORD lv[4] = { 0, 2, 4, 8 };
+    int i;
+    if (!create || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "fsaa: Direct3DCreate8");
+        return;
+    }
+    if (FAILED(IDirect3D8_GetAdapterDisplayMode(d3d, D3DADAPTER_DEFAULT, &dm))) dm.Format = D3DFMT_X8R8G8B8;
+    fsaa_caps(d3d, dm.Format);
+    if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &fs_saved, sizeof fs_saved)) {
+        check(FALSE, "fsaa: SETTINGS_GET through nv50core.vxd (error %lu)", GetLastError());
+        IDirect3D8_Release(d3d);
+        return;
+    }
+    fs_have_saved = TRUE;
+    say("fsaa: settings found: fsaa %lu (gen %lu); put back at the end", (DWORD)fs_saved.fsaa, (DWORD)fs_saved.gen);
+    fmt = SUCCEEDED(IDirect3D8_CheckDeviceType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8,
+                                                D3DFMT_X8R8G8B8, FALSE)) ? D3DFMT_X8R8G8B8 : D3DFMT_R5G6B5;
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "d3d8fsaa";
+    wc.hbrBackground = NULL;
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8fsaa", "d3d8test fsaa", WS_POPUP | WS_VISIBLE, 0, 0,
+                           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    for (i = 0; i < 4; i++) fsaa_forced(d3d, hwnd, fmt, lv[i]);
+    fsaa_set(fs_saved.fsaa);
+    /* part (a) on the desktop's format, windowed */
+    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 128, 128, SWP_SHOWWINDOW);
+    for (i = 1; i < 4; i++) fsaa_explicit(d3d, hwnd, dm.Format, lv[i]);
+    DestroyWindow(hwnd);
+    IDirect3D8_Release(d3d);
+    if (fs_have_saved) {
+        struct nv50_settings got;
+        if (vxd_io(NV50_IOCTL_SETTINGS_SET, &fs_saved, sizeof fs_saved, &got, sizeof got))
+            say("fsaa: settings put back: fsaa %lu", (DWORD)got.fsaa);
+        else
+            check(FALSE, "fsaa: putting the settings back (SETTINGS_SET)");
+        fs_have_saved = FALSE;
+    }
+}
+
 void WINAPI start(void)
 {
     const char *cl = GetCommandLineA();
+    if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "fsaa") == 0) {
+        say("start: fsaa (T10: multisampling, forced and explicit)");
+        fsaa_tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
     if (lstrlenA(cl) >= 5 && lstrcmpiA(cl + lstrlenA(cl) - 5, "aniso") == 0) {
         say("start: aniso (T9: anisotropic filtering)");
         g_only_aniso = TRUE;

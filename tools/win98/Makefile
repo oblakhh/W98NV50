@@ -127,10 +127,11 @@ $(OUT)/dispprobe/dispprobe.exe: dispprobe/dispprobe.c ../../core/include/nv50cor
 
 # Phase 3 (hal32/README.md): DirectDraw through nv50hal.dll; results on port 0xE9.
 d3dtest: $(OUT)/d3dtest/d3dtest.exe
-$(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c
+$(OUT)/d3dtest/d3dtest.exe: d3dtest/d3dtest.c ../../core/include/nv50core/api.h ../../core/msaa.c ../../core/msaa.h
 	@mkdir -p $(OUT)/d3dtest
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    d3dtest/d3dtest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -I../../core/include -I../../core d3dtest/d3dtest.c ../../core/msaa.c \
+	    -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
@@ -149,10 +150,12 @@ $(OUT)/d3d8test/shaders.h: d3d8test/shaders.asm $(OUT)/d3dasm
 # T3: "d3d8test present" (also at the end of the full run) talks to
 # nv50core.vxd for the settings and the line counter (api.h).
 d3d8test: $(OUT)/d3d8test/d3d8test.exe
-$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(OUT)/d3d8test/shaders.h ../../core/include/nv50core/api.h
+$(OUT)/d3d8test/d3d8test.exe: d3d8test/d3d8test.c $(OUT)/d3d8test/shaders.h ../../core/include/nv50core/api.h \
+                              ../../core/msaa.c ../../core/msaa.h
 	@mkdir -p $(OUT)/d3d8test
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    -I$(OUT)/d3d8test -I../../core/include d3d8test/d3d8test.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -I$(OUT)/d3d8test -I../../core/include -I../../core d3d8test/d3d8test.c ../../core/msaa.c \
+	    -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 

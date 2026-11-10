@@ -28,6 +28,13 @@
  * the HAL alone, measured as the contrast of stripes on a steep floor
  * (`d3dtest aniso` runs only that).
  *
+ * T10 (`d3dtest fsaa`, docs/fsaa-plan.md F3): forced full-screen
+ * antialiasing on a DX7 flip chain, set through nv50core.vxd's settings
+ * before each chain: the conformance triangle's edge pixels against the
+ * sample table of core/msaa.c at 2x, 4x, 8x (binary at the
+ * application's choice), and a Lock of the back buffer between two draws
+ * (a game's HUD) keeping both the written pixels and the edges.
+ *
  * D4 (transform and lighting): scenes of untransformed vertices on the
  * T&L HAL device against the RGB device, whose transform and lighting is
  * the runtime's software pipeline: transforms with a perspective
@@ -44,6 +51,8 @@
 #include <initguid.h>
 #include <ddraw.h>
 #include <d3d.h>
+#include "nv50core/api.h"
+#include "msaa.h"
 
 static int fails;
 static BOOL g_stencil;                  /* render(): a Z buffer with 8 stencil bits (D24S8) */
@@ -2340,6 +2349,261 @@ static void probe_fs16(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     DestroyWindow(wnd);
 }
 
+
+/* ------------------------------------------------------------- FSAA (T10) */
+
+#define FS_BG 0x00204060
+#define FS_FG 0x00E0A020
+#define FS_RC 0x0040C040
+#define FS_ANY 0xFFFFFFFF
+
+static HANDLE fs_vxd = INVALID_HANDLE_VALUE;
+
+static BOOL fs_io(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
+{
+    DWORD got = 0;
+    if (fs_vxd == INVALID_HANDLE_VALUE) {
+        struct nv50_info info;
+        fs_vxd = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+        if (fs_vxd == INVALID_HANDLE_VALUE) return FALSE;
+        ZeroMemory(&info, sizeof info);
+        if (!DeviceIoControl(fs_vxd, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL) ||
+            info.api_version != NV50CORE_API_VERSION) {
+            check(FALSE, "fsaa: nv50core.vxd API %lu, d3dtest was built for %lu", (DWORD)info.api_version,
+                  (DWORD)NV50CORE_API_VERSION);
+            CloseHandle(fs_vxd);
+            fs_vxd = INVALID_HANDLE_VALUE;
+            return FALSE;
+        }
+    }
+    return DeviceIoControl(fs_vxd, code, in, in_size, out, out_size, &got, NULL) && got == out_size;
+}
+
+static BOOL fs_set(DWORD level)
+{
+    struct nv50_settings s, got;
+    if (!fs_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) return FALSE;
+    s.fsaa = level;
+    return fs_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got) && got.fsaa == level;
+}
+
+/* D3D's pixel centres are at integer coordinates: vertex (v) is at
+ * (v + 1/2) in the hardware's pixel grid, which nv50_ms_tri_cover uses */
+static DWORD fs_expect(int x, int y, DWORD N)
+{
+    s32 v[3][2];
+    u32 k, c, out = 0;
+    int edge;
+    if (x >= 70 && x < 100 && y >= 70 && y < 110) return FS_RC;
+    v[0][0] = 8 * 16 + 8;  v[0][1] = 8 * 16 + 8;
+    v[1][0] = 56 * 16 + 8; v[1][1] = 8 * 16 + 8;
+    v[2][0] = 8 * 16 + 8;  v[2][1] = 56 * 16 + 8;
+    k = nv50_ms_tri_cover(N, v, (u32)x, (u32)y, &edge);
+    if (edge) return FS_ANY;
+    for (c = 0; c < 24; c += 8) {
+        u32 b = (FS_BG >> c) & 0xFF, f = (FS_FG >> c) & 0xFF;
+        out |= ((b * (N - k) + f * k + N / 2) / N) << c;
+    }
+    return out;
+}
+
+static DWORD fs_widen(DWORD p, DWORD bpp)
+{
+    DWORD r, g, b;
+    if (bpp == 32) return p & 0x00FFFFFF;
+    r = (p >> 11) & 31; g = (p >> 5) & 63; b = p & 31;
+    return (r << 19 | (r >> 2) << 16) | (g << 10 | (g >> 4) << 8) | (b << 3 | b >> 2);
+}
+
+static int fs_diff(DWORD a, DWORD b)
+{
+    int d = 0, s;
+    for (s = 0; s < 24; s += 8) {
+        int x = (int)((a >> s) & 0xFF) - (int)((b >> s) & 0xFF);
+        if (x < 0) x = -x;
+        if (x > d) d = x;
+    }
+    return d;
+}
+
+static TLV fs_v(float x, float y, DWORD c)
+{
+    TLV v;
+    v.x = x; v.y = y; v.z = 0.5f; v.rhw = 1.0f; v.c = c; v.s = 0;
+    return v;
+}
+
+static void fs_scene(LPDIRECT3DDEVICE7 d)
+{
+    TLV t[3], r[4];
+    IDirect3DDevice7_Clear(d, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, FS_BG, 1.0f, 0);
+    if (FAILED(IDirect3DDevice7_BeginScene(d))) return;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    t[0] = fs_v(8, 8, FS_FG); t[1] = fs_v(56, 8, FS_FG); t[2] = fs_v(8, 56, FS_FG);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLELIST, TLV_FVF, t, 3, 0);
+    r[0] = fs_v(70, 70, FS_RC); r[1] = fs_v(100, 70, FS_RC); r[2] = fs_v(70, 110, FS_RC); r[3] = fs_v(100, 110, FS_RC);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TLV_FVF, r, 4, 0);
+    IDirect3DDevice7_EndScene(d);
+}
+
+/* the front buffer's w x h corner against fs_expect (N) or the two
+ * colours (binary); the white 10x10 block at (110, 20) when `block` */
+static BOOL fs_compare(LPDIRECTDRAWSURFACE7 prim, DWORD bpp, int w, int h, DWORD N, BOOL binary, BOOL block,
+                       const char *what)
+{
+    DDSURFACEDESC2 sd;
+    int x, y, bad = 0, bx = 0, by = 0, aa = 0, judged = 0, lost = 0, tol = (bpp == 16 ? 8 : 2) + (N == 8 ? 1 : 0);
+    DWORD got0 = 0, want0 = 0;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(prim, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        check(FALSE, "%s: Lock of the primary", what);
+        return FALSE;
+    }
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            DWORD got = fs_widen(pixel(&sd, bpp, (DWORD)x, (DWORD)y), bpp), want;
+            int ok;
+            if (block && x >= 110 && x < 120 && y >= 20 && y < 30) {
+                if (fs_diff(got, 0xFFFFFF) > tol) lost++;
+                continue;
+            }
+            if (binary) {
+                want = fs_expect(x, y, 1);
+                ok = fs_diff(got, FS_BG) <= tol || fs_diff(got, FS_FG) <= tol || fs_diff(got, FS_RC) <= tol;
+                if (ok && want != FS_ANY && fs_diff(got, want) > tol) ok = 0;
+            } else {
+                want = fs_expect(x, y, N);
+                if (want == FS_ANY) continue;
+                ok = fs_diff(got, want) <= tol;
+                if (want != FS_BG && want != FS_FG && want != FS_RC) {
+                    judged++;
+                    if (fs_diff(got, FS_BG) > tol && fs_diff(got, FS_FG) > tol) aa++;
+                }
+            }
+            if (!ok) {
+                if (!bad) { bx = x; by = y; got0 = got; want0 = want; }
+                if (bad < 6) say("     %s: %d,%d is %06lx, want %06lx", what, x, y, got, want);
+                bad++;
+            }
+        }
+    IDirectDrawSurface7_Unlock(prim, NULL);
+    if (binary)
+        check(bad == 0, "%s: binary edges: %d pixels neither colour (first %d,%d: %06lx)", what, bad, bx, by, got0);
+    else
+        check(bad == 0, "%s: %d pixels off (first %d,%d: %06lx, want %06lx); %d of %d edge pixels blended", what, bad,
+              bx, by, got0, want0, aa, judged);
+    if (block) check(lost == 0, "%s: the pixels written through Lock survive the next draw: %d of 100 lost", what, lost);
+    return bad == 0;
+}
+
+static void fs_level(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, DWORD bpp, DWORD level)
+{
+    DDSURFACEDESC2 sd;
+    DDPIXELFORMAT zpf;
+    DDSCAPS2 caps;
+    LPDIRECTDRAWSURFACE7 prim = NULL, back = NULL, z;
+    LPDIRECT3DDEVICE7 dev = NULL;
+    HRESULT hr;
+    char what[80], w2[96];
+    DWORD N = level ? level : 1;
+    wsprintfA(what, "fsaa forced %s", level ? (level == 2 ? "2x" : level == 4 ? "4x" : "8x") : "app (1x)");
+    if (!fs_set(level)) {
+        check(FALSE, "%s: SETTINGS_SET fsaa", what);
+        return;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_BACKBUFFERCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_PRIMARYSURFACE | DDSCAPS_FLIP | DDSCAPS_COMPLEX | DDSCAPS_3DDEVICE;
+    sd.dwBackBufferCount = 1;
+    hr = IDirectDraw7_CreateSurface(dd, &sd, &prim, NULL);
+    check(SUCCEEDED(hr), "%s: flip chain with one back buffer (%08lx)", what, hr);
+    if (!prim) return;
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_BACKBUFFER;
+    IDirectDrawSurface7_GetAttachedSurface(prim, &caps, &back);
+    ZeroMemory(&zpf, sizeof zpf);
+    zpf.dwSize = sizeof zpf;
+    zpf.dwFlags = DDPF_ZBUFFER;
+    zpf.dwZBufferBitDepth = 16;
+    zpf.dwZBitMask = 0xFFFF;
+    z = back ? surface(dd, 640, 480, DDSCAPS_ZBUFFER | DDSCAPS_VIDEOMEMORY, &zpf, &hr) : NULL;
+    if (z && back) IDirectDrawSurface7_AddAttachedSurface(back, z);
+    if (back) hr = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DTnLHalDevice, back, &dev);
+    check(dev != NULL, "%s: T&L HAL device on the back buffer, Z16 attached (%08lx)", what, hr);
+    if (dev) {
+        fs_scene(dev);
+        IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+        fs_compare(prim, bpp, 128, 128, N, level == 0, FALSE, what);
+        if (level) {
+            /* a Lock of the back buffer between two draws (a game's HUD) */
+            wsprintfA(w2, "%s, Lock of the back buffer between draws", what);
+            fs_scene(dev);
+            ZeroMemory(&sd, sizeof sd);
+            sd.dwSize = sizeof sd;
+            hr = IDirectDrawSurface7_Lock(back, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL);
+            check(SUCCEEDED(hr), "%s: Lock of the back buffer (%08lx)", what, hr);
+            if (SUCCEEDED(hr)) {
+                int x, y;
+                for (y = 20; y < 30; y++)
+                    for (x = 110; x < 120; x++) {
+                        BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (bpp / 8);
+                        if (bpp == 16) *(WORD *)p = 0xFFFF; else *(DWORD *)p = 0x00FFFFFF;
+                    }
+                IDirectDrawSurface7_Unlock(back, NULL);
+                if (SUCCEEDED(IDirect3DDevice7_BeginScene(dev))) {
+                    TLV t[3];
+                    t[0] = fs_v(300, 300, FS_FG); t[1] = fs_v(380, 300, FS_FG); t[2] = fs_v(300, 380, FS_FG);
+                    IDirect3DDevice7_DrawPrimitive(dev, D3DPT_TRIANGLELIST, TLV_FVF, t, 3, 0);
+                    IDirect3DDevice7_EndScene(dev);
+                }
+                IDirectDrawSurface7_Flip(prim, NULL, DDFLIP_WAIT);
+                fs_compare(prim, bpp, 128, 128, N, FALSE, TRUE, w2);
+            }
+        }
+        IDirect3DDevice7_Release(dev);
+    }
+    if (z) IDirectDrawSurface7_Release(z);
+    if (back) IDirectDrawSurface7_Release(back);
+    IDirectDrawSurface7_Release(prim);
+}
+
+static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    HWND wnd = CreateWindowExA(WS_EX_TOPMOST, "STATIC", "d3dtest", WS_POPUP | WS_VISIBLE, 0, 0, 640, 480, NULL, NULL,
+                               NULL, NULL);
+    struct nv50_settings saved, got;
+    static const DWORD lv[4] = { 0, 2, 4, 8 };
+    DWORD bpp = 32;
+    HRESULT hr;
+    int i;
+    if (!fs_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) {
+        check(FALSE, "fsaa: SETTINGS_GET through nv50core.vxd (error %lu)", GetLastError());
+        DestroyWindow(wnd);
+        return;
+    }
+    say("fsaa: settings found: fsaa %lu (gen %lu); put back at the end", (DWORD)saved.fsaa, (DWORD)saved.gen);
+    hr = IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_EXCLUSIVE | DDSCL_FULLSCREEN);
+    check(SUCCEEDED(hr), "fsaa: SetCooperativeLevel exclusive (%08lx)", hr);
+    hr = IDirectDraw7_SetDisplayMode(dd, 640, 480, 32, 0, 0);
+    if (FAILED(hr)) {
+        bpp = 16;
+        hr = IDirectDraw7_SetDisplayMode(dd, 640, 480, 16, 0, 0);
+    }
+    check(SUCCEEDED(hr), "fsaa: SetDisplayMode 640x480x%lu (%08lx)", bpp, hr);
+    if (SUCCEEDED(hr))
+        for (i = 0; i < 4; i++) fs_level(dd, d3d, bpp, lv[i]);
+    if (fs_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got))
+        say("fsaa: settings put back: fsaa %lu", (DWORD)got.fsaa);
+    else
+        check(FALSE, "fsaa: putting the settings back (SETTINGS_SET)");
+    IDirectDraw7_RestoreDisplayMode(dd);
+    IDirectDraw7_SetCooperativeLevel(dd, wnd, DDSCL_NORMAL);
+    DestroyWindow(wnd);
+}
+
 void __stdcall start(void)
 {
     HMODULE ddraw = LoadLibraryA("ddraw.dll");
@@ -2360,6 +2624,12 @@ void __stdcall start(void)
     }
     if (lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "fs16") == 0) {
         probe_fs16(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "fsaa") == 0) {
+        say("fsaa (T10: forced full-screen antialiasing on a DX7 flip chain)");
+        fsaa_tests(dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
     }

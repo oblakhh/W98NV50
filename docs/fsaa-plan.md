@@ -592,6 +592,20 @@ printed. *Files:* `tools/win98/d3d8test/d3d8test.c`,
 in the VM (part (b) done; STATUS.md); the explicit variants report
 "not supported" from `CheckDeviceMultiSampleType` (no caps yet) and
 skip. *Where:* Linux, then VM.
+*Status 2026-11-10: written and building, not run* (`p6: fsaa: F3`).
+`d3d8test fsaa`: CheckDeviceMultiSampleType printed per format and
+type (F5's readout); forced on a full-screen 640x480 device with a
+lockable back buffer and D16 at app/2x/4x/8x (the device created after
+SETTINGS_SET fsaa, the picture read back with GetFrontBuffer): the
+conformance scene's edge pixels against `nv50_ms_tri_cover` (the
+vertices at v + 1/2 in the hardware grid, D3D's integer pixel
+centres), MULTISAMPLEANTIALIAS FALSE binary, a LockRect of the back
+buffer between two draws (the HUD case); explicit windowed devices
+with MultiSampleType 2/4/8 where offered, else SKIP. `d3dtest fsaa`:
+the same forced sequence on a DX7 flip chain (T&L HAL on the back
+buffer, Z16), Lock-after-draw included. Both link core/msaa.c
+(tools/win98/Makefile). Tolerance 2/255 (+1 at 8x, +8 on a 16-bit
+desktop); on-edge pixels (the fill rule) not judged.
 
 **F4 — Tab and docs for (b) (Linux to write, VM to check).** The combo,
 the cost line and the "next game" note in `tab32/`; `nvset` already
