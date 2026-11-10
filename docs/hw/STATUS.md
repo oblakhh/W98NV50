@@ -1332,6 +1332,26 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **gamma ramps through the head's LUT: GDI, DirectDraw and
+  Direct3D 8** (VM, merge of `gamma` bdc87e1 incl. the caps commit;
+  `gammatest`: 0 failures, 0 skips).
+  - Every API ends in nv50.drv's DDIGammaRamp (export 32, C1_GAMMA_RAMP on
+    the native path): GDI SetDeviceGammaRamp, IDirectDrawGammaControl at 8,
+    16 and 32 bpp, D3D8 SetGammaRamp at 32 and 16 bpp all logged
+    `DDIGammaRamp: set` and `native: gamma set N` (docs/ddi/open-questions
+    24 answered: the runtimes go through GDI's device gamma).
+  - 16/32 bpp: the LUT armed HIRES (LUT_LO c0000000), the 257 entries the
+    ramp as 11 bits << 3 (read back through GAMMA_LUT, 0 wrong); 8 bpp:
+    LORES with the palette through the ramp; the identity turns the LUT off
+    again (16/32 bpp).
+  - Capture card at each HOLD: "half" puts the brightest of 16 grey bands
+    at 135,135,135 (8,8,8 the darkest), "channels" at 255,126,0 (R full, G
+    half, B none: the channel order is right), the same at 8, 16 and 32 bpp
+    and through GDI, DirectDraw and D3D8. The hardware cursor is outside
+    the LUT (stays white).
+  - Releasing the primary with "half" set: DirectDraw restored the
+    identity itself (open question 26); a child killed with the ramp set:
+    the identity back 203 ms later (the VxD's reset at process death).
 - 2026-11-10, **open points 6-8 in the VM** (commits 32cb209/25998af,
   18bcf8a/5abfb0b, 2fc37b5 as cherry-picked, each deployed and tested
   before the next).
