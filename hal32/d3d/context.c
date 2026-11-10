@@ -118,6 +118,10 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     DWORD i, dxif = (DWORD)d->dwhContext;
     LPDDRAWI_DDRAWSURFACE_LCL rt, z;
     if (d3d_log_budget < 300) d3d_log_budget = 300;    /* each context gets its first calls logged */
+    /* logged before anything is dereferenced: a DX5/6 application's
+     * pointers (interface 1/2) are interface objects, DX7+ locals */
+    hal_log("ContextCreate: enter: interface %lu, dd %08lx, target %08lx, z %08lx, pid %lx", dxif, (DWORD)d->lpDDLcl,
+            (DWORD)d->lpDDS, (DWORD)d->lpDDSZ, GetCurrentProcessId());
     for (i = 0; i < MAX_CTX && ctxs[i].id; i++)
         ;
     if (i == MAX_CTX) {
@@ -125,19 +129,22 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
         d->ddrval = D3DHAL_OUTOFCONTEXTS;
         return DDHAL_DRIVER_HANDLED;
     }
-    if (dxif >= 3) {                    /* DX7+: surface locals */
-        rt = d->lpDDSLcl;
-        z = d->lpDDSZLcl;
-    } else {                            /* interface pointers */
-        rt = d->lpDDS ? ((LPDDRAWI_DDRAWSURFACE_INT)d->lpDDS)->lpLcl : NULL;
-        z = d->lpDDSZ ? ((LPDDRAWI_DDRAWSURFACE_INT)d->lpDDSZ)->lpLcl : NULL;
-    }
+    /* The runtime fills the DX7 form of the structure (the DirectDraw local,
+     * surface locals) for a DrawPrimitives2 driver whatever the
+     * application's interface: dwhContext is the application's version,
+     * not the structure's. Motorhead (interface 1, DX5) got its target read
+     * as an interface object here until 2026-11-10: the local's lpGbl taken
+     * for lpLcl, the global's reference count (3) for lpSurfMore, and the
+     * game died in the dereference with DirectDraw's lock held, which froze
+     * the desktop (docs/hw/STATUS.md 2026-11-10). */
+    rt = d->lpDDSLcl;
+    z = d->lpDDSZLcl;
     ZeroMemory(&ctxs[i], sizeof ctxs[i]);
     ctxs[i].id = next_id++;
     if (!next_id) next_id = 1;
     ctxs[i].pid = GetCurrentProcessId();
     ctxs[i].dxif = dxif;
-    ctxs[i].ddlcl = dxif >= 3 ? d->lpDDLcl : NULL;
+    ctxs[i].ddlcl = d->lpDDLcl;
     ctxs[i].rt_handle = rt && rt->lpSurfMore ? rt->lpSurfMore->dwSurfaceHandle : 0;
     ctxs[i].z_handle = z && z->lpSurfMore ? z->lpSurfMore->dwSurfaceHandle : 0;
     /* the DX8 runtime's locals may not outlive the call: the handle
