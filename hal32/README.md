@@ -435,6 +435,10 @@ section 3 "Pre-DX7 behaviour"):
   black, blended) is not done: logged once, keyed texels are discarded
   as without it; no D3DPTEXTURECAPS_COLORKEYBLEND. Logged once when
   keying first happens (`3D: COLORKEYENABLE with a keyed texture`).
+  Caps (the branch's last commit, so it can be dropped alone):
+  D3DPTEXTURECAPS_TRANSPARENCY in the DX5-7 primitive caps on `d3dtest
+  ckey`'s CK and L3/L2 colour key lines; masked out of D3DCAPS8 (bit 0x8
+  is not defined in DX8, which has no colour keying).
 - **Caps** (the branch's last commit, so it can be dropped alone):
   dwTextureBlendCaps DECAL, MODULATE, DECALALPHA, MODULATEALPHA, COPY,
   ADD (not the two MASK values) on `d3dtest legacy`'s `L3`/`L2

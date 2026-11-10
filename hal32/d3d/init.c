@@ -51,14 +51,18 @@ static void primcaps(D3DPRIMCAPS *c)
     c->dwShadeCaps = D3DPSHADECAPS_COLORFLATRGB | D3DPSHADECAPS_COLORGOURAUDRGB | D3DPSHADECAPS_SPECULARFLATRGB |
                      D3DPSHADECAPS_SPECULARGOURAUDRGB | D3DPSHADECAPS_ALPHAFLATBLEND |
                      D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGFLAT | D3DPSHADECAPS_FOGGOURAUD;
-    /* no D3DPTEXTURECAPS_TRANSPARENCY: colour-keyed textures are not done yet */
+    /* TRANSPARENCY: COLORKEYENABLE discards stage 0's source-keyed texels
+     * in the pixel programs (hal32/README.md "Colour keying"); backed by
+     * d3dtest's `CK` lines and the DX6/DX5 colour key lines (CLAUDE.md
+     * rule 1); drop it if one fails in the VM. Not COLORKEYBLEND (not
+     * done). DX8 has no such bit (caps8 masks it). */
     /* PROJECTED: without it the DX8 runtime drops D3DTTFF_PROJECTED (and
      * the count: COUNT3|PROJECTED arrived as COUNT2) before the driver
      * sees it, and BumpWaves' water drew undivided (stripes, 2026-11-07).
      * The fixed-function programs divide by the last counted component
      * (shader/tests test_ff projected cases; d3d8test projected texgen) */
     c->dwTextureCaps = D3DPTEXTURECAPS_PERSPECTIVE | D3DPTEXTURECAPS_ALPHA | D3DPTEXTURECAPS_POW2 |
-                       D3DPTEXTURECAPS_CUBEMAP | D3DPTEXTURECAPS_PROJECTED;
+                       D3DPTEXTURECAPS_CUBEMAP | D3DPTEXTURECAPS_PROJECTED | D3DPTEXTURECAPS_TRANSPARENCY;
     c->dwTextureFilterCaps = D3DPTFILTERCAPS_NEAREST | D3DPTFILTERCAPS_LINEAR | D3DPTFILTERCAPS_MIPNEAREST |
                              D3DPTFILTERCAPS_MIPLINEAR | D3DPTFILTERCAPS_LINEARMIPNEAREST |
                              D3DPTFILTERCAPS_LINEARMIPLINEAR | D3DPTFILTERCAPS_MINFPOINT | D3DPTFILTERCAPS_MINFLINEAR |
@@ -206,9 +210,10 @@ static void caps8(D3DCAPS8 *c)
     c->ShadeCaps = h->dpcTriCaps.dwShadeCaps & (D3DPSHADECAPS_COLORGOURAUDRGB | D3DPSHADECAPS_SPECULARGOURAUDRGB |
                                                 D3DPSHADECAPS_ALPHAGOURAUDBLEND | D3DPSHADECAPS_FOGGOURAUD);
     /* the DX7 bits keep their values; MIPMAP and CUBEMAP_POW2 are DX8's
-     * names for what the DX7 device does (mipmaps, power-of-two cubes) */
-    c->TextureCaps = h->dpcTriCaps.dwTextureCaps | D3DPTEXTURECAPS_MIPMAP | D3DPTEXTURECAPS_CUBEMAP_POW2 |
-                     D3DPTEXTURECAPS_MIPCUBEMAP;     /* d3d8test: cubes with two levels */
+     * names for what the DX7 device does (mipmaps, power-of-two cubes);
+     * TRANSPARENCY (0x8) is not a DX8 bit: DX8 has no colour keying */
+    c->TextureCaps = (h->dpcTriCaps.dwTextureCaps & ~(DWORD)D3DPTEXTURECAPS_TRANSPARENCY) | D3DPTEXTURECAPS_MIPMAP |
+                     D3DPTEXTURECAPS_CUBEMAP_POW2 | D3DPTEXTURECAPS_MIPCUBEMAP;     /* d3d8test: cubes with two levels */
     /* only the DX6+ filter bits (MINF/MIPF/MAGF), the DX5 ones are gone;
      * anisotropic on 2D textures (d3d8test aniso), not on cubes (no
      * scene samples a cube anisotropically) */
