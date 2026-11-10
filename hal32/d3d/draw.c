@@ -122,6 +122,18 @@ static BOOL rs_raster_only(DWORD rs)
 
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
 {
+    /* DX3/5/6 applications (interface 0-2) name stage 0's texture with
+     * D3DRENDERSTATE_TEXTUREHANDLE; the runtime hands a DrawPrimitives2
+     * driver the CreateSurfaceEx handle of the texture's surface there
+     * (Motorhead, interface 1, 2026-11-10: its handles are the ones its
+     * texture surfaces were created with). vmhal9x's mesa3d.c binds stage
+     * 0 from it the same way. DX7+ applications set D3DTSS_TEXTUREMAP. */
+    if (rs == D3DRENDERSTATE_TEXTUREHANDLE && c->dxif < 3) {
+        static DWORD logged;
+        if (v && logged++ < 4) D3D_LOG("TEXTUREHANDLE %lu -> stage 0 (interface %lu)", v, c->dxif);
+        d3d_set_tss(c, 0, D3DTSS_TEXTUREMAP, v);
+        return;
+    }
     if (rs < 256) {
         BOOL same = c->rs[rs] == v;     /* the hardware state and the constants are made from c->rs */
         c->rs[rs] = v;

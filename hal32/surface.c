@@ -450,7 +450,9 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
 {
     SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
     if (r && r->zeta) {                 /* block-linear float depth: nothing the CPU could use */
-        hal_log("Lock of a Z buffer (%lux%lu): refused", r->width, r->height);
+        static DWORD refused;           /* Motorhead asks every frame (2026-11-10): the first few are logged */
+        if (++refused <= 8) hal_log("Lock of a Z buffer (%lux%lu): refused%s", r->width, r->height,
+                                    refused == 8 ? " (further refusals are not logged)" : "");
         d->ddRVal = DDERR_CANTLOCKSURFACE;
         return DDHAL_DRIVER_HANDLED;
     }
