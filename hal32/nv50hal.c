@@ -61,63 +61,96 @@ static void e9(const char *s, DWORD n)
     if (n) __asm__ volatile("rep outsb" : "+S"(s), "+c"(n) : "d"(0xE9) : "memory");
 }
 
-/* Where the lines go (api.h "log"), decided before the first line as the
- * VxD decides at load: LogTo (HKLM\Software\nvlegacy\nv50) when it is
- * there, else port 0xE9 when it reads back 0xE9 (QEMU's debugcon: the VM,
- * which then logs exactly as before, without a call into the VxD), else
- * (a PC, where the port reads 0xFF) the VxD's ring. In the ring each line
- * costs one DeviceIoControl, LOG_WRITE; nothing on the way takes a lock,
- * so a DP2 path may log as before. A VxD without LOG_WRITE: port 0xE9 for
- * good. The ring path opens the VxD handle, which may itself log: such a
- * line from the same thread is not sent (counted, and said with the next
- * one that is). Shared data: decided once for every process. */
+/* Where the lines go (api.h "log"): what nv50core.vxd answers to an empty
+ * LOG_WRITE (it decided at load from LogTo and its port 0xE9 test), asked
+ * before the first line, once for every process (shared data). Until the
+ * VxD can be reached (retried at most once a second) the HAL decides the
+ * same way itself: LogTo (a DWORD), else port 0xE9 when it reads back 0xE9
+ * (QEMU's debugcon: the VM logs exactly as before), else (a PC, where the
+ * port reads 0xFF) the ring. A VxD without LOG_WRITE: port 0xE9 for good.
+ * In the ring each line costs one DeviceIoControl; nothing on the way
+ * takes a lock, so a DP2 path may log as before. The ring path opens the
+ * VxD handle, which may itself log: such a line from the same thread goes
+ * to the port only (counted, and said with the next one that reaches the
+ * ring). The threads inside the ring path hold a slot of log_in each
+ * (claimed with a locked compare-exchange): any number of threads and
+ * processes may log at once, and each one's recursion is seen. */
+#define LOG_SLOTS 32
 static volatile DWORD log_targets;      /* NV50_LOGT_PORT | NV50_LOGT_RING */
 static volatile BOOL log_known;
-static DWORD log_lost;
-static volatile DWORD log_tid;          /* the thread inside the ring path */
+static volatile DWORD log_asked;
+static volatile LONG log_lost;
+static volatile LONG log_in[LOG_SLOTS]; /* thread ids inside the ring path, 0 free */
+
+static DWORD log_local(void)
+{
+    DWORD logto = hal_reg_dword("LogTo");
+    BYTE port;
+    __asm__ volatile("inb %w1, %b0" : "=a"(port) : "Nd"((WORD)0xE9));
+    if (logto) return logto & (NV50_LOGTO_PORT | NV50_LOGTO_RING);  /* the same bits as NV50_LOGT_* */
+    return port == 0xE9 ? NV50_LOGT_PORT : NV50_LOGT_RING;
+}
 
 static DWORD log_route(void)
 {
-    DWORD logto, t;
-    BYTE port;
+    struct nv50_log_write_out o;
+    DWORD e, t = GetTickCount();
     if (log_known) return log_targets;
-    logto = hal_reg_dword("LogTo");
-    __asm__ volatile("inb %w1, %b0" : "=a"(port) : "Nd"((WORD)0xE9));
-    if (logto) t = logto & (NV50_LOGTO_PORT | NV50_LOGTO_RING);    /* the same bits as NV50_LOGT_* */
-    else t = port == 0xE9 ? NV50_LOGT_PORT : NV50_LOGT_RING;
-    log_targets = t;
-    log_known = TRUE;
-    return t;
+    if (!log_asked || t - log_asked >= 1000) {
+        log_asked = t | 1;
+        ZeroMemory(&o, sizeof o);
+        e = vxd_log_write(NULL, 0, &o);
+        if (e == 0) {
+            log_targets = o.targets & (NV50_LOGT_PORT | NV50_LOGT_RING);
+            log_known = TRUE;
+            return log_targets;
+        }
+        if (e == ERROR_NOT_SUPPORTED || e == ERROR_INVALID_FUNCTION) {  /* an older VxD */
+            log_targets = NV50_LOGT_PORT;
+            log_known = TRUE;
+            return log_targets;
+        }
+    }
+    return log_local();                 /* the VxD not reachable (yet) */
 }
 
 static void log_out(const char *s, DWORD n)
 {
-    DWORD me = GetCurrentThreadId(), prev, t, e;
-    if (log_tid == me) {                /* from inside the ring path: the port only */
+    LONG me = (LONG)GetCurrentThreadId();
+    DWORD t, e;
+    int i, slot = -1;
+    for (i = 0; i < LOG_SLOTS; i++)
+        if (log_in[i] == me) {          /* from inside the ring path: the port only */
+            e9(s, n);
+            __sync_fetch_and_add(&log_lost, 1);
+            return;
+        }
+    for (i = 0; i < LOG_SLOTS && slot < 0; i++)
+        if (__sync_bool_compare_and_swap(&log_in[i], 0, me)) slot = i;
+    if (slot < 0) {                     /* more threads logging at once than slots */
         e9(s, n);
-        log_lost++;
+        __sync_fetch_and_add(&log_lost, 1);
         return;
     }
-    prev = log_tid;
-    log_tid = me;
     t = log_route();
     if (t & NV50_LOGT_PORT) e9(s, n);
     if (t & NV50_LOGT_RING) {
-        if (log_lost) {
+        LONG lost = __sync_lock_test_and_set(&log_lost, 0);
+        if (lost) {
             char note[80];
-            int k = wsprintfA(note, "nv50hal: (%lu earlier line(s) did not reach the ring)\r\n", log_lost);
-            log_lost = 0;
+            int k = wsprintfA(note, "nv50hal: (%ld earlier line(s) did not reach the ring)\r\n", lost);
             vxd_log_write(note, (DWORD)k, NULL);
         }
         e = vxd_log_write(s, n, NULL);
         if (e == ERROR_NOT_SUPPORTED || e == ERROR_INVALID_FUNCTION) {
             log_targets = NV50_LOGT_PORT;           /* an older VxD: as before */
+            log_known = TRUE;
             e9(s, n);
         } else if (e) {
-            log_lost++;
+            __sync_fetch_and_add(&log_lost, 1);
         }
     }
-    log_tid = prev;
+    log_in[slot] = 0;
 }
 
 void hal_log(const char *fmt, ...)
