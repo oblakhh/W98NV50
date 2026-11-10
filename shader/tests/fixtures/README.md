@@ -20,11 +20,12 @@ opt level 2                   ; accepted shader model level
 opt vsconst 96                ; vs float constants available
 opt fog linear                ; ps 1.x fog epilogue: none, factor, specalpha, linear, exp, exp2 (sh_parse_opts.ps_fog)
 opt clip 0x5                  ; vs 1.x clip-plane epilogue: D3DRS_CLIPPLANEENABLE bits (sh_parse_opts.vs_clip_mask)
+opt dither 565                ; ps 1.x 16-bpp dither epilogue: none, 565, 555, 444 (sh_parse_opts.ps_dither)
 c0 = 0.5 0.5 0.5 1            ; float constant (fewer values repeat the last)
 v0 = 1 0 0 1                  ; vs: v# input; ps: colour input
 t1 = 0.25 0.75 0 1            ; ps: texture coordinate set 1
 fog = 0.5                     ; ps: the FOG0 input of a fog epilogue (vertex fog factor); unset reads 0
-pos = 0 0 0.3 0.5             ; ps: the fragment position input (window x y z, 1 / w) of table fog
+pos = 0 0 0.3 0.5             ; ps: the fragment position input (window x y z, 1 / w) of table fog and dither
 aux 16 = 0 1 0 1              ; an aux c-space vec4 (ir.h IR_AUX_*: 16 fog colour, 17 fog params, 18 depth select; vs 0-7 clip planes)
 tex 0 2d 2x2 point wrap = r g b a | r g b a | ...     texels, x fastest
 tex 3 cube 1x1 point clamp = +X | -X | +Y | -Y | +Z | -Z

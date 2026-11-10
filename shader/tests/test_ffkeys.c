@@ -54,7 +54,7 @@ static void test_layout(void)
     };
     static const struct field ps[] = {
         FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),
-        FIELD(ffps_key, fog_pos), FIELD(ffps_key, pad0), FIELD(ffps_key, st)
+        FIELD(ffps_key, fog_pos), FIELD(ffps_key, dither), FIELD(ffps_key, pad0), FIELD(ffps_key, st)
     };
     check_layout("ffvs_key", vs, NV_ARRAY_SIZE(vs), sizeof(struct ffvs_key));
     check_layout("ffps_stage", st, NV_ARRAY_SIZE(st), sizeof(struct ffps_stage));
@@ -294,6 +294,7 @@ static void test_setters(void)
     ff_state_set_rs(&a, FF_D3DRS_FOGTABLEMODE, 3);        b.fog_table_mode = 3;
     ff_state_set_rs(&a, FF_D3DRS_VERTEXBLEND, 255);       b.vertex_blend = 255;
     ff_state_set_rs(&a, FF_D3DRS_EMISSIVEMATERIALSOURCE, 2); b.emissive_src = 2;
+    ff_state_set_rs(&a, FF_D3DRS_DITHERENABLE, 1);        b.dither_enable = 1;
     ff_state_set_rs(&a, FF_D3DRS_FOGSTART, 0x3f800000u);  /* constant-only: ignored */
     ff_state_set_tss(&a, 3, FF_D3DTSS_COLOROP, FF_D3DTOP_LERP); b.tss[3].colorop = FF_D3DTOP_LERP;
     ff_state_set_tss(&a, 3, FF_D3DTSS_ALPHAARG0, 5);      b.tss[3].alphaarg0 = 5;
@@ -385,6 +386,52 @@ static void test_bad_keys(void)
     pk.st[0].cop = FF_D3DTOP_ADD; pk.st[0].tex = 9;
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad texture target accepted");
     CHECK(sh_build_ffps(NULL, &m, &d) == SH_ERR_ARG, "NULL key accepted");
+    pk.st[0].tex = 0; pk.dither = FFPS_DITHER_444 + 1;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad dither accepted");
+}
+
+/* D3DRS_DITHERENABLE: in the key only with a 16-bpp target; a key
+ * without it compiles to exactly the program of before (the same code
+ * words as a key that never knew the field), with it a few instructions
+ * more and the fragment position read */
+static void test_dither(void)
+{
+    struct ff_d3d_state s;
+    struct ffps_key pk, p0;
+    struct sh_program a, b;
+    struct sh_diag d;
+    u32 mode, i, pos;
+    base(&s);
+    ff_build_keys(&s, NULL, &p0, NULL);
+    CHECK(p0.dither == FFPS_DITHER_NONE, "dither without DITHERENABLE");
+    s.rt_dither = FFPS_DITHER_565;
+    ff_build_keys(&s, NULL, &pk, NULL);
+    CHECK(pk.dither == FFPS_DITHER_NONE && !memcmp(&pk, &p0, sizeof pk), "16-bpp target without DITHERENABLE: key changed");
+    s.rt_dither = FFPS_DITHER_NONE;
+    ff_state_set_rs(&s, FF_D3DRS_DITHERENABLE, 1);
+    ff_build_keys(&s, NULL, &pk, NULL);
+    CHECK(!memcmp(&pk, &p0, sizeof pk), "DITHERENABLE on a 32-bpp target: key changed");
+    CHECK(sh_compile_ffps(&p0, &a, &d) == SH_OK, "undithered program: %s", d.msg);
+    for (mode = FFPS_DITHER_565; mode <= FFPS_DITHER_444; mode++) {
+        s.rt_dither = mode;
+        ff_build_keys(&s, NULL, &pk, NULL);
+        CHECK(pk.dither == mode, "dither %u: key has %u", (unsigned)mode, (unsigned)pk.dither);
+        if (sh_compile_ffps(&pk, &b, &d) != SH_OK) { CHECK(0, "dithered program %u: %s", (unsigned)mode, d.msg); continue; }
+        for (pos = 0, i = 0; i < b.nv50.ninput; i++) if (b.nv50.in[i].sem == IR_SEM_POSITION) pos = b.nv50.in[i].mask;
+        CHECK((pos & 3u) == 3u, "dithered program %u reads position x y (mask %x)", (unsigned)mode, (unsigned)pos);
+        if (mode == FFPS_DITHER_565 && a.code)
+            printf("  dither: %u -> %u instructions (%u -> %u gprs) for the default stage 0 program\n",
+                   (unsigned)a.nv50.instructions, (unsigned)b.nv50.instructions, (unsigned)a.gpr_count, (unsigned)b.gpr_count);
+        CHECK(b.nv50.instructions > a.nv50.instructions, "dither added nothing");
+        sh_program_free(&b);
+    }
+    /* undithered: identical code to the key with dither 0 built by hand */
+    p0.dither = 0;
+    if (a.code && sh_compile_ffps(&p0, &b, &d) == SH_OK) {
+        CHECK(a.code_words == b.code_words && !memcmp(a.code, b.code, a.code_words * 4), "dither 0 changed the code");
+        sh_program_free(&b);
+    }
+    if (a.code) sh_program_free(&a);
 }
 
 /* -------------------------------------------- D3D numbers vs MinGW headers */
@@ -449,6 +496,7 @@ static void test_header_values(void)
         { "D3DRS_POINTSCALE_C", FF_D3DRS_POINTSCALE_C }, { "D3DRS_POINTSIZE_MAX", FF_D3DRS_POINTSIZE_MAX },
         { "D3DRS_INDEXEDVERTEXBLENDENABLE", FF_D3DRS_INDEXEDVERTEXBLENDENABLE },
         { "D3DRS_TWEENFACTOR", FF_D3DRS_TWEENFACTOR }, { "D3DRS_SHADEMODE", FF_D3DRS_SHADEMODE },
+        { "D3DRS_DITHERENABLE", FF_D3DRS_DITHERENABLE },
         { "D3DTSS_COLOROP", FF_D3DTSS_COLOROP }, { "D3DTSS_COLORARG1", FF_D3DTSS_COLORARG1 },
         { "D3DTSS_COLORARG2", FF_D3DTSS_COLORARG2 }, { "D3DTSS_ALPHAOP", FF_D3DTSS_ALPHAOP },
         { "D3DTSS_ALPHAARG1", FF_D3DTSS_ALPHAARG1 }, { "D3DTSS_ALPHAARG2", FF_D3DTSS_ALPHAARG2 },
@@ -558,6 +606,7 @@ int main(void)
     test_canonical();
     test_setters();
     test_bad_keys();
+    test_dither();
     test_compile_api();
     test_many();
     test_header_values();

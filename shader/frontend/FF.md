@@ -150,6 +150,7 @@ Constant-only state never enters a key.
 | `st[i].bump` | previous stage BUMPENVMAP(LUMINANCE) | only if this stage samples |
 | `specular_add` | `D3DRS_SPECULARENABLE` | |
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
+| `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (565, 555, 444); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
 
 ## 5. Formulas
 
@@ -244,6 +245,16 @@ projected), luminance multiplies that sample by
 including the clamp). Projected 2D/volume lookups divide by w; cube
 lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
 
+**Dither** (`dither`, last, after fog; `dither.c`): `rgb = sat(rgb +
+((M + 0.5)/16 - 0.5) / n)`, n = 31 / 63 (green of 565) / 15 per
+channel, M the 4x4 Bayer matrix at (x mod 4, y mod 4) of the window
+pixel (rows 0 8 2 10 | 12 4 14 6 | 3 11 1 9 | 15 7 13 5); alpha
+untouched. With the ROP's round-to-nearest conversion a value the target
+holds is unchanged and any other one averages to itself within 1/32 step
+over 4x4 pixels. The NV50 has no dither switch (rnndb, Mesa), so this is
+the pixel program's job; it runs before blending, not after it as a
+hardware dither would (a blended draw dithers its source colour).
+
 ## 6. Decisions where the references disagree
 
 1. **Vertex fog interpolation**: SDK and Windows (Wine `test_fog_interpolation`)
@@ -331,6 +342,10 @@ lookups never project. Specular add: `rgb = sat(rgb + specular.rgb)`.
   left to the hardware's point-coordinate replacement on the TEXCOORD
   interpolants (DESIGN.md "Point sprites"); the pixel key does not see it.
 * **D3DRS_WRAP0-7** (cylindrical texture wrapping) is not emulated.
+* **Dither before blending**: `D3DRS_DITHERENABLE` into a 16-bpp target is
+  the key's `dither` (section 5), applied to the program's colour, so a
+  blended draw's result is the blend of a dithered source with the
+  undithered destination (hardware dithers the blend's result).
 * **Pre-DX7 behaviour**: DX6-and-older lighting (different attenuation)
   and DX5 `TEXTUREMAPBLEND` are not handled; the runtime does T&L for
   those interfaces and sends TL vertices, and the HAL must map legacy
@@ -354,7 +369,8 @@ the interpreter with constants filled per `ffconst.h`; every light type x
 material source x specular/local viewer, blending/indexed (UBYTE4 and
 D3DCOLOR)/tweening, every fog mode x RHW x projection, every texgen x
 transform count x projection, points, 700 op x argument x modifier cases,
-stage rules, Quake 3 lightmap, DX7 BumpEarth, cube-map reflection, an
+stage rules, the 16-bpp dither (every pixel of 8x8 at both centre
+conventions, and a 256-value gradient as the ROP rounds it), Quake 3 lightmap, DX7 BumpEarth, cube-map reflection, an
 XYZRHW sprite, and 10000 random states. Recorded Windows results ported
 as data from Wine's d3d9 `visual.c`: `test_specular_lighting` (15 cases,
 exact to 0/255), `test_color_vertex` (13 FVF cases), `texop_test` (22
