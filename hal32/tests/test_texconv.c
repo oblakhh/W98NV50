@@ -89,6 +89,41 @@ int main(void)
               dst[12] == 0xf8 && dst[13] == 0xf8 && dst[14] == 0xff && dst[16] == 0xAA,
               "row of 4: %02x %02x %02x .. %02x %02x %02x", dst[0], dst[1], dst[2], dst[12], dst[13], dst[16]);
     }
+    /* colour key ranges: every texel of a channel, decoded as the sampler
+     * does (v / (2^bits - 1)), is inside exactly when it is the key */
+    {
+        static const struct { const char *name; u32 mask[4]; u32 low, high; } k[] = {
+            { "R5G6B5", { 0xF800, 0x07E0, 0x001F, 0 }, 0xF81F, 0xF81F },
+            { "X8R8G8B8", { 0x00FF0000, 0x0000FF00, 0x000000FF, 0 }, 0xFF00FF00, 0xFF00FF00 },
+            { "A8R8G8B8", { 0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000 }, 0x7F00FF00, 0x7F00FF00 },
+            { "A1R5G5B5", { 0x7C00, 0x03E0, 0x001F, 0x8000 }, 0x0000, 0x0000 },
+            { "A4R4G4B4", { 0x0F00, 0x00F0, 0x000F, 0xF000 }, 0xF123, 0xF345 },     /* a range */
+            { "R5G6B5, high 0", { 0xF800, 0x07E0, 0x001F, 0 }, 0x1234, 0 },
+        };
+        u32 f, c;
+        for (f = 0; f < sizeof k / sizeof k[0]; f++) {
+            float lo[4], hi[4];
+            texconv_ckey(k[f].low, k[f].high, k[f].mask, lo, hi);
+            for (c = 0; c < 4; c++) {
+                u32 m = k[f].mask[c], shift = 0, n, v, vl, vh;
+                if (!m) {
+                    CHECK(lo[c] < 0.0f && hi[c] > 1.0f, "%s: missing channel %u not always in range", k[f].name, c);
+                    continue;
+                }
+                while (!((m >> shift) & 1u)) shift++;
+                n = m >> shift;
+                vl = (k[f].low & m) >> shift;
+                vh = (k[f].high & m) >> shift;
+                if (vh < vl) vh = vl;
+                for (v = 0; v <= n; v++) {
+                    float t = (float)v / (float)n;
+                    int in = t > lo[c] && t < hi[c];
+                    CHECK(in == (v >= vl && v <= vh), "%s channel %u: value %u %s the key's range %u..%u (%g..%g)",
+                          k[f].name, c, v, in ? "inside" : "outside", vl, vh, (double)lo[c], (double)hi[c]);
+                }
+            }
+        }
+    }
     printf("test_texconv: %d checks, %d failures (L6V5U5: du/dv within %.4f of D3D's value, L exact to the 8-bit step)\n",
            checks, fails, (double)worst_uv);
     return fails ? 1 : 0;

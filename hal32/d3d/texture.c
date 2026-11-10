@@ -461,6 +461,41 @@ DWORD d3dtex_target(D3DCTX *c, DWORD stage)
     return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
+/* Colour keying (D3DRENDERSTATE_COLORKEYENABLE, FF.md "Colour keying"):
+ * does the stage's texture have a source colour key, and its range for
+ * the pixel program (texconv_ckey). DirectDraw keeps the key in the
+ * surface's local (DDSD_CKSRCBLT at CreateSurface, SetColorKey later),
+ * so this is read at every draw that keys. Keys on the top level, in
+ * RGB formats (masks from the pixel format, or the display's); a key on
+ * another format (bump, DXT) is logged once and not applied. */
+BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
+{
+    LPDDRAWI_DDRAWSURFACE_LCL lcl;
+    DWORD tic;
+    u32 mask[4];
+    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl, &tic) : NULL;
+    if (!t || !(lcl->dwFlags & DDRAWISURF_HASCKEYSRCBLT)) return FALSE;
+    if (lcl->dwFlags & DDRAWISURF_HASPIXELFORMAT) {
+        const DDPIXELFORMAT *pf = &lcl->lpGbl->ddpfSurface;
+        if (!(pf->dwFlags & DDPF_RGB) || (pf->dwFlags & (DDPF_FOURCC | DDPF_PALETTEINDEXED8 | DDPF_BUMPDUDV))) {
+            static DWORD n_log;
+            if (n_log++ < 4) hal_log("colour key %08lx on a %s texture: not applied (RGB formats only)",
+                                     lcl->ddckCKSrcBlt.dwColorSpaceLowValue, fmts[t->fmt].name);
+            return FALSE;
+        }
+        mask[0] = pf->dwRBitMask;
+        mask[1] = pf->dwGBitMask;
+        mask[2] = pf->dwBBitMask;
+        mask[3] = (pf->dwFlags & DDPF_ALPHAPIXELS) ? pf->dwRGBAlphaBitMask : 0;
+    } else if (LVL(t, 0, 0)->bpp == 16) {      /* the display's format */
+        mask[0] = 0xF800; mask[1] = 0x07E0; mask[2] = 0x001F; mask[3] = 0;
+    } else {
+        mask[0] = 0x00FF0000; mask[1] = 0x0000FF00; mask[2] = 0x000000FF; mask[3] = 0;
+    }
+    texconv_ckey(lcl->ddckCKSrcBlt.dwColorSpaceLowValue, lcl->ddckCKSrcBlt.dwColorSpaceHighValue, mask, lo, hi);
+    return TRUE;
+}
+
 static DWORD wrap(DWORD a)
 {
     switch (a) {

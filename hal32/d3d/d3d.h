@@ -112,6 +112,7 @@ typedef struct {
     BYTE  legacy_setting;               /* inside legacy.c's own d3d_set_tss calls */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
+    float ckey[2][4];                   /* stage 0's colour key range in the pixel constants (draw.c prepare) */
     DWORD dirty;                        /* D3DDIRTY_* */
 } D3DCTX;
 
@@ -189,6 +190,9 @@ void tnl_constants(D3DCTX *c, float (*k)[4], const BYTE *order, DWORD nvec);
 
 /* texture.c: textures (D3) */
 DWORD d3dtex_target(D3DCTX *c, DWORD stage);  /* IR_TEX_2D / IR_TEX_CUBE of the stage's texture, 0 = none */
+/* the stage's texture has a source colour key: its range for the pixel
+ * program (ffconst.h FFPS_C_CKEY_LO / HI) */
+BOOL  d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4]);
 /* up to date, with its sampler, as fragment unit `stage`; dbg: the
  * PsDebug sampler bits (D3D_PSDBG_*) for this draw, 0 normally */
 void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg);

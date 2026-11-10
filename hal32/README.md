@@ -409,11 +409,32 @@ section 3 "Pre-DX7 behaviour"):
   TRANSLUCENTSORTINDEPENDENT and the stipple pattern words are ignored
   (the hardware does what they ask, or they need a state that is
   logged); ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
-  STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS, COLORKEYENABLE and ZBIAS
+  STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS and ZBIAS
   are not drawn (no caps bit claims them) and logged once when set to
-  other than their default. Nothing of this runs per draw; DX7+
-  contexts are untouched. Open: DX6 lighting (attenuation) for these
+  other than their default. COLORKEYENABLE is a DX7 state as well and
+  goes the DX7 way (colour keying below). Nothing of this runs per draw;
+  DX7+ contexts are untouched. Open: DX6 lighting (attenuation) for these
   interfaces (the runtime does their T&L today, FF.md section 8).
+- **Colour keying** (D3DRENDERSTATE_COLORKEYENABLE, DX5-7; 2026-11-10,
+  branch `op910`): with the state on and a source colour key on stage
+  0's texture (the surface local's DDRAWISURF_HASCKEYSRCBLT and
+  ddckCKSrcBlt, from DDSD_CKSRCBLT or a later SetColorKey: read at every
+  keyed draw, nothing cached), the pixel key's `ckey` makes the program
+  discard texels within the key's range in all four channels
+  (shader/frontend/FF.md "Colour keying"): `d3dtex_ckey` decodes the key
+  by the surface's masks into c[12..13] (`texconv_ckey`: value / (2^bits
+  - 1) minus / plus half a step, a missing alpha always matching), and
+  prepare() marks the pixel constants when that range changes. Off, or
+  an unkeyed texture, gives the programs of before. Decisions (FF.md
+  section 6 item 13): stage 0 only, as Wine (a key on a later stage's
+  lightmap would punch holes); the filtered sample is compared, exact
+  for point sampling, and with bilinear filtering only pixels whose
+  texels are all key are discarded (a one-texel fringe of the key's
+  colour, as in Wine); keys on non-RGB textures (bump, DXT) are logged
+  and ignored. DX7's COLORKEYBLENDENABLE (key texels as transparent
+  black, blended) is not done: logged once, keyed texels are discarded
+  as without it; no D3DPTEXTURECAPS_COLORKEYBLEND. Logged once when
+  keying first happens (`3D: COLORKEYENABLE with a keyed texture`).
 - **Caps** (the branch's last commit, so it can be dropped alone):
   dwTextureBlendCaps DECAL, MODULATE, DECALALPHA, MODULATEALPHA, COPY,
   ADD (not the two MASK values) on `d3dtest legacy`'s `L3`/`L2

@@ -1,7 +1,8 @@
 /*
  * texconv.h - texel conversions the HAL makes when it uploads a texture
- * (texture.c), for formats the G92 cannot sample as stored. Header only,
- * free of Windows types: hal32/tests/test_texconv.c checks them.
+ * (texture.c), for formats the G92 cannot sample as stored, and a colour
+ * key's range for the pixel programs. Header only, free of Windows
+ * types: hal32/tests/test_texconv.c checks them.
  *
  * L6V5U5 (D3DFMT_L6V5U5, DDPF_BUMPDUDV | DDPF_BUMPLUMINANCE, 16 bits: du
  * in bits 0-4, dv in 5-9, both 5-bit two's complement, luminance in
@@ -55,6 +56,38 @@ static __inline void texconv_l6v5u5(const u8 *src, u8 *dst, u32 n)
         dst[4 * i + 1] = texconv_s5(t >> 5);
         dst[4 * i + 2] = texconv_u6(t >> 10);
         dst[4 * i + 3] = 0;
+    }
+}
+
+/*
+ * A texture's source colour key (DDCOLORKEY low / high value, in the
+ * texture's own pixel format) as the range the pixel programs discard
+ * (shader/frontend/ffconst.h FFPS_C_CKEY_LO / HI, FF.md "Colour keying"):
+ * per channel (masks r, g, b, a; 0 = the format has none) the key's
+ * value decoded as the sampler decodes it, v / (2^bits - 1), minus half a
+ * step for lo, the high value's plus half a step for hi; a channel the
+ * format lacks gets (-1, 2), which every sample is in. A high value below
+ * the low one in a channel (a single key whose high value was left 0)
+ * counts as the low value.
+ */
+static __inline void texconv_ckey(u32 low, u32 high, const u32 mask[4], float lo[4], float hi[4])
+{
+    u32 c;
+    for (c = 0; c < 4; c++) {
+        u32 m = mask[c], shift = 0, vl, vh;
+        float n;
+        if (!m) {
+            lo[c] = -1.0f;
+            hi[c] = 2.0f;
+            continue;
+        }
+        while (!((m >> shift) & 1u)) shift++;
+        n = (float)(m >> shift);
+        vl = (low & m) >> shift;
+        vh = (high & m) >> shift;
+        if (vh < vl) vh = vl;
+        lo[c] = ((float)vl - 0.5f) / n;
+        hi[c] = ((float)vh + 0.5f) / n;
     }
 }
 

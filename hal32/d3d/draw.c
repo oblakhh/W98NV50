@@ -106,7 +106,10 @@ void d3d_ctx_init(D3DCTX *c)
  * them as before (2026-11-09: every state did, and every draw pushed whole
  * constant sets). DITHERENABLE is key state since 2026-11-10 (the pixel
  * key's dither) but reads no constant: a new key is a new program, which
- * marks the constants itself (prepare). */
+ * marks the constants itself (prepare). COLORKEYENABLE likewise (the
+ * key's ckey; prepare marks the constants when the key's range changes). */
+#define RS_COLORKEYBLENDENABLE 144      /* d3dtypes.h D3DRENDERSTATE_COLORKEYBLENDENABLE (DX7 only) */
+
 static BOOL rs_raster_only(DWORD rs)
 {
     switch (rs) {
@@ -116,7 +119,7 @@ static BOOL rs_raster_only(DWORD rs)
     case D3DRS_ALPHABLENDENABLE: case D3DRS_STENCILENABLE: case D3DRS_STENCILFAIL: case D3DRS_STENCILZFAIL:
     case D3DRS_STENCILPASS: case D3DRS_STENCILFUNC: case D3DRS_STENCILREF: case D3DRS_STENCILMASK:
     case D3DRS_STENCILWRITEMASK: case D3DRS_COLORWRITEENABLE: case D3DRS_BLENDOP:
-    case D3DRS_MULTISAMPLEANTIALIAS: case D3DRS_MULTISAMPLEMASK:
+    case D3DRS_MULTISAMPLEANTIALIAS: case D3DRS_MULTISAMPLEMASK: case FF_D3DRS_COLORKEYENABLE:
         return TRUE;
     }
     return FALSE;
@@ -140,6 +143,14 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
         if (same) return;
         if (rs == D3DRS_MULTISAMPLEMASK)    /* T10: no sample mask here (MSAA_MASK's semantics unmeasured) */
             D3D_LOG("MULTISAMPLEMASK %08lx: not honoured (every sample is written; docs/fsaa-plan.md question 10)", v);
+        if (rs == RS_COLORKEYBLENDENABLE && v) {
+            /* DX7: key texels blended as transparent black instead of
+             * discarded; no D3DPTEXTURECAPS_COLORKEYBLEND, so they are
+             * discarded as with COLORKEYENABLE alone (FF.md section 6) */
+            static DWORD n_ckb;
+            if (!n_ckb++) hal_log("ctx %lu: COLORKEYBLENDENABLE is not done (no COLORKEYBLEND cap): keyed texels are "
+                                  "discarded as with COLORKEYENABLE alone (logged once)", c->id);
+        }
         c->dirty |= D3DDIRTY_RS;
         if (!rs_raster_only(rs)) c->dirty |= D3DDIRTY_VSCONST | D3DDIRTY_PSCONST;
         return;
@@ -203,7 +214,7 @@ typedef struct {
     struct sh_nv50_def defs[MAX_DEFS];
 } PROG;
 static PROG progs[MAX_PROGS];
-static DWORD seg_next[2], n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog, n_dither_log;
+static DWORD seg_next[2], n_compiled, n_ulog, cache_epoch, n_unbound, n_ps_seen, n_pslog, n_dither_log, n_ckey_log;
 
 /* The rasterizer's point state (Mesa nv50_state.c rasterizer create,
  * nv50_shader_state.c nv50_sprite_coords_validate); point_state() */
@@ -740,6 +751,7 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     upload_cb(G3D_CB_VS_USER, vp, (const float (*)[4])k, 256);
 }
 
+SASSERT(FFPS_CONST_COUNT <= 16, ff_ps_constants_fit);
 static void ps_constants(D3DCTX *c, const PROG *fp)
 {
     static float k[16][4];
@@ -753,6 +765,8 @@ static void ps_constants(D3DCTX *c, const PROG *fp)
         CopyMemory(k[FFPS_C_FOGCOLOR], color, 16);
         CopyMemory(k[FFPS_C_FOG], param, 16);
         CopyMemory(k[FFPS_C_FOGSEL], sel, 16);
+        CopyMemory(k[FFPS_C_CKEY_LO], c->ckey[0], 16);     /* read only by a keyed program (prepare) */
+        CopyMemory(k[FFPS_C_CKEY_HI], c->ckey[1], 16);
         upload_cb(G3D_CB_FS_USER, fp, (const float (*)[4])k, 16);
     }
     if (fp->info.aux_count) {           /* aux c-space, buffer 2: bump-env matrices and luminance scale/offset
@@ -1277,6 +1291,24 @@ again:
     PROF_PUSH(PC_TEX);
     for (i = 0; i < FF_MAX_STAGES && c->ff.tss[i].colorop != D3DTOP_DISABLE; i++)
         c->ff.tex_target[i] = (u8)d3dtex_target(c, i);
+    /* colour keying (COLORKEYENABLE, DX5-7): stage 0's texture's source
+     * key, read at every keyed draw (SetColorKey may change it); the
+     * pixel key's ckey and its range in c[FFPS_C_CKEY_LO/HI]. Off, or an
+     * unkeyed texture: the programs are what they were. */
+    c->ff.tex_ckey = 0;
+    if (c->ff.colorkey_enable && c->ff.tex_target[0]) {
+        float k[2][4];
+        if (d3dtex_ckey(c, 0, k[0], k[1])) {
+            c->ff.tex_ckey = 1;
+            if (memcmp(k, c->ckey, sizeof k)) {
+                CopyMemory(c->ckey, k, sizeof k);
+                c->dirty |= D3DDIRTY_PSCONST;
+            }
+            if (!n_ckey_log++)
+                hal_log("3D: COLORKEYENABLE with a keyed texture: the pixel programs discard key texels (stage 0, "
+                        "range %d..%d/1000 red)", (int)(k[0][0] * 1000.0f), (int)(k[1][0] * 1000.0f));
+        }
+    }
     PROF_POP(PC_TEX);
     if (c->ff.decl & FF_DECL_XYZRHW) c->ff.nlights = 0;
     else tnl_lights(c);                 /* D4 */

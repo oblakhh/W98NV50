@@ -246,8 +246,7 @@ static __inline u32 legacy_kind(u32 rs, u32 *def)
     case LG_RS_LINEPATTERN:             /* no LINEPATTERNREP cap */
     case LG_RS_STIPPLEDALPHA: case LG_RS_STIPPLEENABLE:  /* no stipple caps */
     case LG_RS_EDGEANTIALIAS:           /* no ANTIALIASEDGES cap */
-    case LG_RS_COLORKEYENABLE:          /* no TRANSPARENCY cap: colour-keyed textures not done */
-    case LG_RS_ZBIAS:                   /* no ZBIAS cap (any interface) */
+    case LG_RS_ZBIAS:                  /* no ZBIAS cap (any interface) */
         return LG_UNSUPPORTED;
     default:
         if (rs >= LG_RS_STIPPLEPATTERN00 && rs <= LG_RS_STIPPLEPATTERN31) return LG_IGNORE;  /* only with STIPPLEENABLE */
