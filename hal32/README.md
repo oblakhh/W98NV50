@@ -438,7 +438,8 @@ it is suspected:
   VERTEX_ARRAY_FLUSH without a CPU write; copies with 16-byte stores.
   Suspect it for: vertices from the wrong object or frame, spikes.
 - **Flip runs ahead** (flip.c, "Running ahead"): under the latest-wins rule
-  (vsync off, no frame limit; vsync on and frame limits wait as before),
+  (vsync off, with or without a frame limit by time; vsync on and limits
+  counted in refreshes wait as before),
   a Direct3D frame whose rule lets it be shown but whose GPU work is not
   done returns from Flip at once; the first HAL entry that finds the work done writes its start,
   and the next Flip waits for it before anything else. `flip_gpu` waits
@@ -691,7 +692,8 @@ Design decisions taken for H3 (2026-11-02):
   Lock and Blt on the buffer that is leaving the screen wait until the
   flip is done. (Until H5 the take point was assumed at the line wrap,
   which let Donuts drop frames.)
-- Vsync and the frame limit (docs/drivertab-plan.md T3, 2026-11-08): the
+- Vsync and the frame limit (docs/drivertab-plan.md T3, 2026-11-08; the
+  limit in fps since 2026-11-10, below): the
   driver's settings (`vsync` application / on / off, `fps_div` 1..4; api.h
   struct nv50_settings, read from the VxD with SETTINGS_GET at every chain
   and Direct3D context and at most every 250 ms while flipping) and the
@@ -711,9 +713,17 @@ Design decisions taken for H3 (2026-11-02):
   always meant; the start itself never tears). Caps: DDCAPS2_FLIPNOVSYNC,
   DDCAPS2_FLIPINTERVAL, DX8 PresentationIntervals IMMEDIATE | ONE..FOUR,
   checked by `ddtest vsync` and `d3d8test present`. Per chain the log
-  shows the settings (`flip chain: vsync ..., frame limit 1/N`), the
+  shows the settings (`flip chain: vsync ..., frame limit N fps`), the
   first two Flip calls' flags and rule, and at the end `flips: chain done
-  after N flips in T ms (R a second), W starts written; ...`.
+  after N flips in T ms (R a second), W starts written; WASSTILLDRAWING S
+  (L held by the frame limit) ...`. Since 2026-11-10 the limit is
+  `fps_max` (none, 15..200 fps in steps of 5; `fps_div` is retired and
+  ignored): where flips wait for the display and the limit is a whole
+  number of refreshes (30 at 60 Hz) it is counted in takes (up to 8);
+  otherwise by time (QueryPerformanceCounter, 1e6 / fps_max between two
+  Flips let through; vsync off keeps latest wins for the take, so 120 at
+  60 Hz caps what a game renders while the display shows the latest
+  frame each refresh). The rule line shows `at least N us apart`.
 - Anisotropic filtering (docs/drivertab-plan.md T9, 2026-11-09): the TSC
   takes D3DTSS_MAXANISOTROPY when the min or mag filter is ANISOTROPIC
   (Mesa's nv50 encoding: 2/4/8 -> level >> 1 with the trilinear
