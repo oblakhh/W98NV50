@@ -403,6 +403,11 @@ section 3 "Pre-DX7 behaviour"):
   other than their default. Nothing of this runs per draw; DX7+
   contexts are untouched. Open: DX6 lighting (attenuation) for these
   interfaces (the runtime does their T&L today, FF.md section 8).
+- **Caps** (the branch's last commit, so it can be dropped alone):
+  dwTextureBlendCaps DECAL, MODULATE, DECALALPHA, MODULATEALPHA, COPY,
+  ADD (not the two MASK values) on `d3dtest legacy`'s `L3`/`L2
+  TEXTUREMAPBLEND` lines; D3DPRASTERCAPS_DITHER (DX7 and DX8) on
+  `d3dtest dither`'s `dither:` lines (CLAUDE.md rule 1).
 
 ## PsDebug: bisecting a ps 1.4 shader in the VM
 

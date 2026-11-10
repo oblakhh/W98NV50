@@ -423,15 +423,22 @@ stabilisation and compatibility, then OpenGL (section 6).
   texture formats and multisample types; these are the rest, from the
   2026-11-06 review). Decided 2026-11-10 (commit `p6: caps: drop
   DITHER and the legacy blend caps, test the texture limits`):
-  - dwTextureBlendCaps (DECAL, MODULATE, ...) **dropped**: they describe
-    DX5/DX6's TEXTUREMAPBLEND, which a DP2 driver apparently receives as
-    is (vmhal9x maps it itself), and the HAL handles neither it nor
-    TEXTUREHANDLE nor finds those contexts' textures (section 3,
-    "Pre-DX7 behaviour"). A DX5/6 game that looks for MODULATE may
-    now take the runtime's software device instead of drawing untextured
-    on ours.
-  - D3DPRASTERCAPS_DITHER **dropped**: no dither control in the 3D class
-    (rnndb, Mesa nv50), DITHERENABLE was ignored.
+  - dwTextureBlendCaps (DECAL, MODULATE, ...) dropped that day and
+    **offered again** on branch `legacy2` (last commit, `p6: legacy:
+    caps: TEXTUREMAPBLEND values and DITHER`; the first offer, 82123fd,
+    was reverted in b4b0cc7 after the first VM run): DECAL, MODULATE,
+    DECALALPHA, MODULATEALPHA, COPY, ADD, now that the HAL maps
+    TEXTUREMAPBLEND to stage 0 (section 3, "Pre-DX7 behaviour"). Every
+    `L3`/`L2 TEXTUREMAPBLEND <value>, ... vs RGB` line and `DECAL and
+    COPY alike` passed in that run; conditional on `d3dtest legacy`
+    staying so, with `MODULATE across textures` now passing too (its
+    geometry fixed). Drop a value whose lines fail.
+  - D3DPRASTERCAPS_DITHER dropped that day and **offered again** in the
+    same commit (also in the DX8 caps through RasterCaps), now that the
+    dither writes for the ROP's measured rounding. Conditional on every
+    `d3dtest: ... dither:` check line of `d3dtest dither` (off: the
+    ROP's rule; on: the image differs, the Bayer pattern, the 4x4
+    averages; X8R8G8B8 unchanged). **To run in the VM.**
   - 4096x4096 textures and MaxTextureRepeat 8192 **kept, tested**:
     `d3d8test limits` (also in the full run): a 4096x4096 A8R8G8B8
     texture sampled every 64th texel and 1:1 at its far corner, WRAP on a
@@ -520,8 +527,9 @@ stabilisation and compatibility, then OpenGL (section 6).
     where the value lay within 0.017 above an 8-bit half-way point (the
     ROP's rounding is not exact there, STATUS.md); the dither now writes
     the middle of the step's 8-bit bucket. **To run again**
-    (branch `legacy2`), then dwTextureBlendCaps and
-    D3DPRASTERCAPS_DITHER again (the caps commit was reverted, rule 1);
+    (branch `legacy2`); dwTextureBlendCaps and D3DPRASTERCAPS_DITHER
+    are offered again in its last commit, conditional on it (section 3
+    "Caps without a test of their own");
   - DX6-and-older lighting (attenuation) for these interfaces: the
     runtime does their T&L today (FF.md section 8);
   - WRAPU/V are WRAP0's DX5 form, not emulated either (above);
