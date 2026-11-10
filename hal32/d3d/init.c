@@ -260,16 +260,20 @@ static void caps8(D3DCAPS8 *c)
  * 2 (docs/hw/STATUS.md). */
 #define MS_NONE 0, 0
 #define MS_BIT(n) ((WORD)(1u << ((n) - 1)))
+/* the types `d3d8test fsaa` passes (explicit, full screen and windowed:
+ * X8R8G8B8 with D16/D24X8/D24S8, R5G6B5 with D16; 2026-11-10, F6).
+ * A8R8G8B8 render targets have no scene yet: none advertised */
+#define MS_CAPS (MS_BIT(2)), (MS_BIT(2))
 static const struct { DWORD fmt, ops; WORD ms_flip, ms_blt; } fmt8[] = {
     /* cube maps with mip levels: the formats d3d8test's cube scenes check
      * (UT2003 refuses to start without mipmapped cubes, 2026-11-07) */
-    { D3DFMT_X8R8G8B8, OP_TEX | OP_CUBE | OP_TARGET, MS_NONE },
+    { D3DFMT_X8R8G8B8, OP_TEX | OP_CUBE | OP_TARGET, MS_CAPS },
     /* A8R8G8B8 render targets (textures too): the shadow draws BGRA8
      * (shadow.c); a display of X8R8G8B8 renders into it "up to alpha".
      * VolumeFog (DX8.1 SDK) renders depth into A8R8G8B8 textures */
     { D3DFMT_A8R8G8B8, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN | D3DFORMAT_OP_OFFSCREEN_RENDERTARGET |
                            D3DFORMAT_OP_SAME_FORMAT_UP_TO_ALPHA_RENDERTARGET, MS_NONE },
-    { D3DFMT_R5G6B5, OP_TEX | OP_CUBE | OP_TARGET, MS_NONE },
+    { D3DFMT_R5G6B5, OP_TEX | OP_CUBE | OP_TARGET, MS_CAPS },
     { D3DFMT_A1R5G5B5, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN, MS_NONE },
     { D3DFMT_A4R4G4B4, OP_TEX | OP_CUBE | D3DFORMAT_OP_OFFSCREENPLAIN, MS_NONE },
     { D3DFMT_DXT1, OP_TEX | OP_CUBE, MS_NONE },
@@ -281,9 +285,9 @@ static const struct { DWORD fmt, ops; WORD ms_flip, ms_blt; } fmt8[] = {
     { D3DFMT_X8L8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },
     { D3DFMT_Q8W8V8U8, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },  /* phase 6: signed normal maps (texture.c) */
     { D3DFMT_V16U16, OP_TEX | D3DFORMAT_OP_BUMPMAP, MS_NONE },
-    { D3DFMT_D16, OP_Z, MS_NONE },
-    { D3DFMT_D24X8, OP_Z, MS_NONE },
-    { D3DFMT_D24S8, OP_Z, MS_NONE },
+    { D3DFMT_D16, OP_Z, MS_CAPS },
+    { D3DFMT_D24X8, OP_Z, MS_CAPS },
+    { D3DFMT_D24S8, OP_Z, MS_CAPS },
 };
 #define N_FMT8 (sizeof fmt8 / sizeof fmt8[0])
 
