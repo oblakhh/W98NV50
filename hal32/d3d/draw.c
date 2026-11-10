@@ -124,18 +124,15 @@ static BOOL rs_raster_only(DWORD rs)
 
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
 {
-    /* DX3/5/6 applications (interface 0-2) name stage 0's texture with
-     * D3DRENDERSTATE_TEXTUREHANDLE; the runtime hands a DrawPrimitives2
-     * driver the CreateSurfaceEx handle of the texture's surface there
-     * (Motorhead, interface 1, 2026-11-10: its handles are the ones its
-     * texture surfaces were created with). vmhal9x's mesa3d.c binds stage
-     * 0 from it the same way. DX7+ applications set D3DTSS_TEXTUREMAP. */
-    if (rs == D3DRENDERSTATE_TEXTUREHANDLE && c->dxif < 3) {
-        static DWORD logged;
-        if (v && logged++ < 4) D3D_LOG("TEXTUREHANDLE %lu -> stage 0 (interface %lu)", v, c->dxif);
-        d3d_set_tss(c, 0, D3DTSS_TEXTUREMAP, v);
-        return;
-    }
+    /* DX3/5/6 applications (interface 0-2): their texture render states
+     * (TEXTUREHANDLE, TEXTUREMAPBLEND, TEXTUREMAG/MIN, TEXTUREADDRESS(U/V),
+     * BORDERCOLOR, MIPMAPLODBIAS, ANISOTROPY) become stage-0 states
+     * (legacy.c); the states nothing draws are logged once there. The
+     * runtime hands a DrawPrimitives2 driver the CreateSurfaceEx handle
+     * of the texture's surface as TEXTUREHANDLE (Motorhead, interface 1,
+     * 2026-11-10); vmhal9x's mesa3d.c binds stage 0 from it the same way.
+     * DX7+ applications set D3DTSS_TEXTUREMAP. */
+    if (c->dxif < 3 && rs < 128 && d3d_legacy_rs(c, rs, v)) return;
     if (rs < 256) {
         BOOL same = c->rs[rs] == v;     /* the hardware state and the constants are made from c->rs */
         c->rs[rs] = v;
@@ -169,8 +166,11 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
     if (tss == D3DTSS_TEXTUREMAP) {     /* DX7: a CreateSurfaceEx handle */
         c->tex_handle[stage] = v;
         c->tex_gen[stage] = 0;
+        if (!stage && c->legacy_alpha_fix) d3d_legacy_texture(c);    /* DX5 MODULATE: alpha by the format */
         return;
     }
+    if (!stage && c->legacy_alpha_fix && !c->legacy_setting && tss >= D3DTSS_COLOROP && tss <= D3DTSS_ALPHAARG2)
+        v = d3d_legacy_tss(c, tss, v);
     /* DX8+ contexts (interface 4 and up) send D3DTEXF_* filters; the
      * sampler code reads the DX7 D3DTFG/TFN/TFP numbers (open question
      * 12: the runtime does not translate for a DX8-level driver, as

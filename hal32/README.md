@@ -367,6 +367,37 @@ section 3 "Pre-DX7 behaviour"):
   it); DITHERENABLE stays a raster-only state (a new key is a new
   program, which marks the constants itself). Logged once:
   `3D: DITHERENABLE into a 16-bpp target: the pixel programs dither`.
+- **Pre-DX7 contexts** (ContextCreate interface 1/2, IDirect3DDevice2/3;
+  `d3d/legacy.c`, tables in `d3d/legacy.h`, tested by
+  `hal32/tests/test_legacy.c`): the runtime passes such an application's
+  DX5/DX6 render states through, so `d3d_set_rs` maps the texture ones
+  to stage 0 the way Wine's ddraw (`d3d_device3_SetRenderState`) and
+  vmhal9x (`MesaApplyDX5TexBlend`) do, recalled, not re-read:
+  TEXTUREHANDLE binds stage 0; TEXTUREMAPBLEND DECAL/COPY = SELECTARG1
+  texture for colour and alpha, MODULATE = texture x current with the
+  texture's alpha if it has an alpha channel else the vertex's,
+  MODULATEALPHA = both multiplied, DECALALPHA = BLENDTEXTUREALPHA with
+  the vertex alpha, ADD = texture + current with the vertex alpha;
+  DECALMASK/MODULATEMASK ("not supported", DX6 SDK) as DECAL/MODULATE
+  and not advertised; TEXTUREMAG/MIN to MAG/MIN/MIPFILTER (MIPNEAREST
+  point + nearest level, MIPLINEAR bilinear + nearest level,
+  LINEARMIPNEAREST point + between levels, LINEARMIPLINEAR trilinear);
+  TEXTUREADDRESS(U/V), BORDERCOLOR, MIPMAPLODBIAS and ANISOTROPY to the
+  stage-0 states of the same name. The last write wins (a runtime that
+  translates as well, as it did MODULATE for Motorhead, is followed).
+  MODULATE's alpha is chosen again at every stage-0 texture change, and
+  an ALPHAOP the runtime writes is replaced by that choice, while stage
+  0 still looks like MODULATE (`legacy_fits_modulate`); an application
+  setting stage 0 otherwise is left alone. TEXTUREPERSPECTIVE,
+  MONOENABLE, ZVISIBLE, SUBPIXEL(X), FLUSHBATCH,
+  TRANSLUCENTSORTINDEPENDENT and the stipple pattern words are ignored
+  (the hardware does what they ask, or they need a state that is
+  logged); ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
+  STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS, COLORKEYENABLE and ZBIAS
+  are not drawn (no caps bit claims them) and logged once when set to
+  other than their default. Nothing of this runs per draw; DX7+
+  contexts are untouched. Open: DX6 lighting (attenuation) for these
+  interfaces (the runtime does their T&L today, FF.md section 8).
 
 ## PsDebug: bisecting a ps 1.4 shader in the VM
 

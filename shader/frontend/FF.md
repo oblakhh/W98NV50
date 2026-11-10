@@ -347,9 +347,11 @@ hardware dither would (a blended draw dithers its source colour).
   blended draw's result is the blend of a dithered source with the
   undithered destination (hardware dithers the blend's result).
 * **Pre-DX7 behaviour**: DX6-and-older lighting (different attenuation)
-  and DX5 `TEXTUREMAPBLEND` are not handled; the runtime does T&L for
-  those interfaces and sends TL vertices, and the HAL must map legacy
-  blend states to stage states if it ever receives them.
+  is not handled; the runtime does T&L for those interfaces and sends
+  TL vertices. DX5 `TEXTUREMAPBLEND` and the other DX5/DX6 texture
+  render states reach the HAL and become stage-0 states there
+  (`hal32/d3d/legacy.c`, 2026-11-10), so these generators only ever see
+  stage states.
 * Texture format fix-ups (L6V5U5 luminance in `.z`, V8U8, palettes,
   missing channels) are assumed to be done by the texture descriptors
   (TIC swizzle), not by these programs.
