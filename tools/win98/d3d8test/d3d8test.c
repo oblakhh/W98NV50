@@ -75,6 +75,7 @@ static int fails, fails_known;
 static const char *g_known;             /* set while a scene known to fail today runs: why */
 static IDirect3D8 *g_d3d;
 static IDirect3DDevice8 *g_dev;
+static D3DFORMAT g_adapter_fmt;          /* the desktop's format (CheckDeviceFormat) */
 static IDirect3DSurface8 *g_rt, *g_z;
 static D3DFORMAT g_fmt;
 static DWORD g_bpp;
@@ -2014,12 +2015,13 @@ static void scene_ps_lrp(void)
 }
 
 /* a 4x4 V8U8 texture, every texel (du, dv) = (127, -127) = (1, -1) */
+static D3DFORMAT g_bump2_fmt = D3DFMT_V8U8;    /* make_bump2's format (V8U8, or L6V5U5 with the same values) */
 static IDirect3DTexture8 *make_bump2(WORD dudv)
 {
     IDirect3DTexture8 *t = NULL;
     D3DLOCKED_RECT lr;
     UINT x, y;
-    if (FAILED(IDirect3DDevice8_CreateTexture(g_dev, 4, 4, 1, 0, D3DFMT_V8U8, D3DPOOL_MANAGED, &t))) return NULL;
+    if (FAILED(IDirect3DDevice8_CreateTexture(g_dev, 4, 4, 1, 0, g_bump2_fmt, D3DPOOL_MANAGED, &t))) return NULL;
     if (FAILED(IDirect3DTexture8_LockRect(t, 0, &lr, NULL, 0))) { IDirect3DTexture8_Release(t); return NULL; }
     for (y = 0; y < 4; y++)
         for (x = 0; x < 4; x++) ((WORD *)((BYTE *)lr.pBits + y * lr.Pitch))[x] = dudv;
@@ -2031,14 +2033,16 @@ static IDirect3DTexture8 *make_bump2(WORD dudv)
  * bump map (du, dv) = (1, -1), texbem t1, t0 samples stage 1 at t1 +
  * (du M00 + dv M10, du M01 + dv M11) with stage 1's BUMPENVMAT = (0.25,
  * 0.5, 0, 0): one texel right, two down (wrapping) in the map. A
- * transposed matrix would give (-0.25, 0) instead. */
+ * transposed matrix would give (-0.25, 0) instead. With g_bump2_fmt
+ * L6V5U5 the same (1, -1) as (15, -16) (hal32/d3d/texconv.h), through
+ * the HAL's X8L8V8U8 copy. */
 static DWORD f_texbem(int bx, int by) { return map_col((bx + 1) & 3, (by + 2) & 3); }
 static void scene_ps_texbem(void)
 {
     float tc[4][12];
-    IDirect3DTexture8 *bump = make_bump2(0x817F);
+    IDirect3DTexture8 *bump = make_bump2(g_bump2_fmt == D3DFMT_L6V5U5 ? 0x020F : 0x817F);
     g_psh = make_ps(ps_texbem, "texbem");
-    check(bump != NULL, "4x4 V8U8 bump map for texbem");
+    check(bump != NULL, "4x4 %s bump map for texbem", g_bump2_fmt == D3DFMT_L6V5U5 ? "L6V5U5" : "V8U8");
     want_blocks(f_texbem);
     if (!g_psh || !bump || !g_map) { if (bump) IDirect3DTexture8_Release(bump); return; }
     ps_stage(0, (IDirect3DBaseTexture8 *)bump, D3DTADDRESS_WRAP);
@@ -2545,6 +2549,15 @@ static void shader_tests(void)
     run(scene_ps_cnd, "ps_1_1 / ps_1_4: cnd (Wine cnd_test)", 1);
     run(scene_ps_lrp, "ps_1_1: lrp r0, c0 = 0.6, red, blue", 1);
     run(scene_ps_texbem, "ps_1_1: texbem, V8U8 (1, -1), BUMPENVMAT (0.25, 0.5, 0, 0) on stage 1", 1);
+    /* L6V5U5 (converted to X8L8V8U8 by the HAL) once the format list offers it */
+    if (SUCCEEDED(IDirect3D8_CheckDeviceFormat(g_d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_adapter_fmt, 0,
+                                               D3DRTYPE_TEXTURE, D3DFMT_L6V5U5))) {
+        g_bump2_fmt = D3DFMT_L6V5U5;
+        run(scene_ps_texbem, "ps_1_1: texbem, L6V5U5 (15, -16) = (1, -1), BUMPENVMAT (0.25, 0.5, 0, 0) on stage 1", 1);
+        g_bump2_fmt = D3DFMT_V8U8;
+    } else {
+        say("SKIP ps_1_1: texbem with L6V5U5: not in the format list");
+    }
     run(scene_ps_texreg2ar, "ps_1_1: texreg2ar", 1);
     run(scene_ps_texm3x2, "ps_1_1: texm3x2pad + texm3x2tex (transposed map)", 1);
     run(scene_ps_texkill, "ps_1_1: texkill t0 (x, y cross 0 at 32; z < 0 kills all; w ignored)", 1);
@@ -3236,6 +3249,7 @@ static void tests(void)
     hr = IDirect3D8_GetAdapterDisplayMode(g_d3d, D3DADAPTER_DEFAULT, &dm);
     check(SUCCEEDED(hr), "desktop %lux%lu, format %lu", dm.Width, dm.Height, (DWORD)dm.Format);
     if (FAILED(hr)) return;
+    g_adapter_fmt = dm.Format;
     caps_and_formats(&dm);
 
     ZeroMemory(&wc, sizeof wc);

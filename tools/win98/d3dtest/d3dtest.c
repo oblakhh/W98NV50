@@ -28,7 +28,10 @@
  * own textures (video memory for the HAL, system memory for the RGB
  * device) with the same texels. Anisotropic filtering (T9) at 1x..16x on
  * the HAL alone, measured as the contrast of stripes on a steep floor
- * (`d3dtest aniso` runs only that).
+ * (`d3dtest aniso` runs only that). Bump mapping (`d3dtest bump` runs
+ * only that) on the HAL against the computed result: BUMPENVMAP(LUMINANCE)
+ * with V8U8, L6V5U5 and X8L8V8U8 maps, and L6V5U5's values read through
+ * a ramp, its texels by Lock, a managed copy, Load and a second Lock.
  *
  * T10 (`d3dtest fsaa`, docs/fsaa-plan.md F3): forced full-screen
  * antialiasing on a DX7 flip chain, set through nv50core.vxd's settings
@@ -1307,42 +1310,71 @@ static void scene_load_mip(LPDIRECT3DDEVICE7 d)
  * BUMPENVMAP(LUMINANCE) moves stage 1's coordinates into the 8 x 8 grid
  * by +1 texel in u and -1 in v (the matrix undoes the format's scale) */
 static DWORD scene_bump_fmt;            /* 0 V8U8, 1 L6V5U5, 2 X8L8V8U8 */
-static LPDIRECTDRAWSURFACE7 bump_texture(void)
+
+/* L6V5U5 texels: du, dv 5-bit two's complement, luminance 6 bits */
+#define L6(du, dv, l) ((WORD)((l) << 10 | ((dv) & 31) << 5 | ((du) & 31)))
+static const WORD l6_tab[4][4] = {      /* the ends, +-1, odd and even values, every sign pair */
+    { L6(0, 0, 0), L6(15, 15, 63), L6(-16, -16, 32), L6(-15, 15, 48) },
+    { L6(-1, 1, 1), L6(1, -1, 16), L6(7, -7, 20), L6(-7, 7, 36) },
+    { L6(3, -3, 63), L6(-3, 3, 0), L6(8, -8, 32), L6(-8, 8, 62) },
+    { L6(12, -12, 5), L6(-12, 12, 40), L6(15, -16, 63), L6(-16, 15, 10) }
+};
+static BOOL g_bump_tab;                 /* bump_texture: L6V5U5 l6_tab instead of one value */
+
+/* bump_texture's texels into a locked map (zero: all 0) */
+static void bump_fill(LPDIRECTDRAWSURFACE7 t, BOOL zero)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(t, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+        say("bump texture format %lu: Lock failed", scene_bump_fmt);
+        return;
+    }
+    for (y = 0; y < 4; y++)
+        for (x = 0; x < 4; x++) {
+            BYTE *q = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (scene_bump_fmt == 2 ? 4 : 2);
+            if (zero) {
+                if (scene_bump_fmt == 2) *(DWORD *)q = 0;
+                else *(WORD *)q = 0;
+            } else if (scene_bump_fmt == 0) *(WORD *)q = 0xC040;              /* du 64, dv -64 */
+            else if (scene_bump_fmt == 1) *(WORD *)q = g_bump_tab ? l6_tab[y][x] : L6(8, -8, 32);
+            else *(DWORD *)q = 0x0080C040;                                    /* du 64, dv -64, L 128 */
+        }
+    IDirectDrawSurface7_Unlock(t, NULL);
+}
+
+static LPDIRECTDRAWSURFACE7 bump_texture_in(DWORD mem, BOOL managed, BOOL zero)
 {
     DDSURFACEDESC2 sd;
     LPDIRECTDRAWSURFACE7 t = NULL;
-    DWORD x, y;
+    HRESULT hr;
     if (g_ntex == 16) return NULL;
     ZeroMemory(&sd, sizeof sd);
     sd.dwSize = sizeof sd;
     sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
     sd.dwWidth = sd.dwHeight = 4;
-    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | (g_managed ? 0 : g_mem);
-    if (g_managed) sd.ddsCaps.dwCaps2 = DDSCAPS2_TEXTUREMANAGE;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | (managed ? 0 : mem);
+    if (managed) sd.ddsCaps.dwCaps2 = DDSCAPS2_TEXTUREMANAGE;
     sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
     sd.ddpfPixelFormat.dwFlags = DDPF_BUMPDUDV | (scene_bump_fmt ? DDPF_BUMPLUMINANCE : 0);
     sd.ddpfPixelFormat.dwBumpBitCount = scene_bump_fmt == 2 ? 32 : 16;
     sd.ddpfPixelFormat.dwBumpDuBitMask = scene_bump_fmt == 1 ? 0x001F : 0x00FF;
     sd.ddpfPixelFormat.dwBumpDvBitMask = scene_bump_fmt == 1 ? 0x03E0 : 0xFF00;
     sd.ddpfPixelFormat.dwBumpLuminanceBitMask = scene_bump_fmt == 1 ? 0xFC00 : scene_bump_fmt == 2 ? 0x00FF0000 : 0;
-    if (FAILED(IDirectDraw7_CreateSurface(g_dd, &sd, &t, NULL))) {
-        say("bump texture format %lu: CreateSurface failed", scene_bump_fmt);
+    if (FAILED(hr = IDirectDraw7_CreateSurface(g_dd, &sd, &t, NULL))) {
+        say("bump texture format %lu: CreateSurface failed (%08lx)", scene_bump_fmt, hr);
         return NULL;
     }
     g_tex[g_ntex++] = t;
-    ZeroMemory(&sd, sizeof sd);
-    sd.dwSize = sizeof sd;
-    if (SUCCEEDED(IDirectDrawSurface7_Lock(t, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
-        for (y = 0; y < 4; y++)
-            for (x = 0; x < 4; x++) {
-                BYTE *q = (BYTE *)sd.lpSurface + y * sd.lPitch + x * (scene_bump_fmt == 2 ? 4 : 2);
-                if (scene_bump_fmt == 0) *(WORD *)q = 0xC040;                     /* du 64, dv -64 */
-                else if (scene_bump_fmt == 1) *(WORD *)q = 32 << 10 | 24 << 5 | 8; /* du 8, dv -8, L 32 */
-                else *(DWORD *)q = 0x0080C040;                                    /* du 64, dv -64, L 128 */
-            }
-        IDirectDrawSurface7_Unlock(t, NULL);
-    }
+    bump_fill(t, zero);
     return t;
+}
+
+static LPDIRECTDRAWSURFACE7 bump_texture(void)
+{
+    return bump_texture_in(g_mem, g_managed, FALSE);
 }
 
 static void scene_bump(LPDIRECT3DDEVICE7 d)
@@ -1351,7 +1383,9 @@ static void scene_bump(LPDIRECT3DDEVICE7 d)
     union { float f; DWORD u; } m, z, one;
     if (!b || !t) return;
     tex_base(d, b);
-    /* one texel of the grid (1/8) per unit of the format's du/dv: 64/127 or 8/15 */
+    /* one texel of the grid (1/8) per unit of the format's du/dv: 64/127
+     * or 8/15 (L6V5U5's du 8 is 68/127 on the card: 1.004 texels in u,
+     * dv -8 is -1/2: 0.94 in v; pixel centres stay inside their texel) */
     m.f = scene_bump_fmt == 1 ? 15.0f / 64.0f : 127.0f / 512.0f;
     z.f = 0.0f;
     one.f = 1.0f;
@@ -1447,6 +1481,128 @@ static DWORD want_bump(DWORD x, DWORD y)
     if (x >= 64 || y >= 40) return 0x101010;
     t = tx_grid(0, (x / 8 + 1) & 7, (y / 5 + 7) & 7);
     return rgb_of((float)((t >> 16) & 0xFF) * l, (float)((t >> 8) & 0xFF) * l, (float)(t & 0xFF) * l);
+}
+
+/* L6V5U5's values (l6_tab, negative and positive du/dv, luminance 0..63):
+ * stage 1 samples a 256 x 256 ramp (red = the u texel, green = the v
+ * texel, blue 255; clamped, point sampled) at texel (128, 128) from a
+ * constant second coordinate set, moved by half of each (du, dv)
+ * (BUMPENVMAT 0.5 on the diagonal): the u texel is floor(128.5 + 128 du),
+ * so the colour reads the format's value of du and dv to an eighth of a
+ * 5-bit step. Left 32 x 32: BUMPENVMAP; right: BUMPENVMAPLUMINANCE
+ * (LSCALE 1, LOFFSET 0: times L / 63). The map's texels arrive by
+ * g_bump_mode: 0 Lock, 1 a managed texture (the runtime's Blt from its
+ * system-memory copy), 2 Load (TEXBLT) from a system-memory map into a
+ * map of zeros, 3 a map of zeros drawn once, then written by Lock and
+ * drawn again (the converted copy made a second time). */
+static DWORD g_bump_mode;
+static DWORD tx_ramp(DWORD l, DWORD x, DWORD y)
+{
+    (void)l;
+    return 0xFF0000FF | (x & 255) << 16 | (y & 255) << 8;
+}
+
+static void bump_l6_quad(LPDIRECT3DDEVICE7 d, float x0, DWORD op)
+{
+    TTLV v[4];
+    DWORD i;
+    HRESULT hr;
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, op);
+    for (i = 0; i < 4; i++) {
+        v[i].x = x0 + ((i & 1) ? 32.0f : 0.0f) - 0.5f;
+        v[i].y = ((i & 2) ? 32.0f : 0.0f) - 0.5f;
+        v[i].z = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].c = 0xFFFFFFFF;
+        v[i].s = 0;
+        v[i].u0 = (i & 1) ? 1.0f : 0.0f;
+        v[i].v0 = (i & 2) ? 1.0f : 0.0f;
+        v[i].u1 = v[i].v1 = 128.5f / 256.0f;
+    }
+    if (FAILED(hr = IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TTLV_FVF, v, 4, 0)))
+        say("L6V5U5 scene: DrawPrimitive %08lx", hr);
+}
+
+static void scene_bump_l6(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 b, t;
+    union { float f; DWORD u; } m, z, one;
+    scene_bump_fmt = 1;
+    g_bump_tab = TRUE;
+    if (g_bump_mode == 2) {
+        LPDIRECTDRAWSURFACE7 src = bump_texture_in(DDSCAPS_SYSTEMMEMORY, FALSE, FALSE);
+        POINT pt;
+        RECT r;
+        HRESULT hr;
+        b = bump_texture_in(g_mem, FALSE, TRUE);
+        if (b && src) {
+            pt.x = pt.y = 0;
+            SetRect(&r, 0, 0, 4, 4);
+            if (FAILED(hr = IDirect3DDevice7_Load(d, b, &pt, src, &r, 0))) say("L6V5U5 scene: Load %08lx", hr);
+        }
+    } else {
+        b = bump_texture_in(g_mem, g_bump_mode == 1, g_bump_mode == 3);
+    }
+    t = texture(256, 256, TF_A8R8G8B8, 1, tx_ramp);
+    if (!b || !t) {
+        g_bump_tab = FALSE;
+        return;
+    }
+    tex_base(d, b);
+    m.f = 0.5f;
+    z.f = 0.0f;
+    one.f = 1.0f;
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT00, m.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT01, z.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT10, z.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVMAT11, m.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVLSCALE, one.u);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_BUMPENVLOFFSET, z.u);
+    IDirect3DDevice7_SetTexture(d, 1, t);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_TEXCOORDINDEX, 1);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ADDRESS, D3DTADDRESS_CLAMP);
+    tex_state(d, 1, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
+    if (g_bump_mode == 3) {             /* the zeros' copy first */
+        bump_l6_quad(d, 0.0f, D3DTOP_BUMPENVMAP);
+        bump_fill(b, FALSE);
+    }
+    bump_l6_quad(d, 0.0f, D3DTOP_BUMPENVMAP);
+    bump_l6_quad(d, 32.0f, D3DTOP_BUMPENVMAPLUMINANCE);
+    IDirect3DDevice7_SetTextureStageState(d, 1, D3DTSS_ADDRESS, D3DTADDRESS_WRAP);
+    IDirect3DDevice7_SetTexture(d, 1, NULL);
+    g_bump_tab = FALSE;
+}
+
+/* D3D's value of a 5-bit du/dv as Windows drivers read it (hal32/d3d/
+ * texconv.h: 15 -> 1, -16 -> -1, negative v / 16, positive v / 15) */
+static float d3d_s5(DWORD v)
+{
+    int s = (v & 16) ? (int)(v & 31) - 32 : (int)(v & 31);
+    return s < 0 ? (float)s / 16.0f : (float)s / 15.0f;
+}
+
+static float ramp_texel(float d)        /* the ramp's texel at 128.5 / 256 + d / 2, clamped */
+{
+    float t = (float)(int)(128.5f + 128.0f * d + 1024.0f) - 1024.0f;    /* floor */
+    return t < 0.0f ? 0.0f : t > 255.0f ? 255.0f : t;
+}
+
+static DWORD want_bump_l6(DWORD x, DWORD y)
+{
+    DWORD t;
+    float r, g, l;
+    if (x >= 64 || y >= 32) return 0x101010;
+    t = l6_tab[y / 8][(x & 31) / 8];
+    r = ramp_texel(d3d_s5(t));
+    g = ramp_texel(d3d_s5(t >> 5));
+    l = x < 32 ? 1.0f : (float)(t >> 10) / 63.0f;
+    return rgb_of(r * l, g * l, 255.0f * l);
 }
 
 /* ------------------------------------------------- cube maps */
@@ -1986,6 +2142,29 @@ static void d3_aniso(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
           c[0][3]);
 }
 
+/* bump mapping (`d3dtest bump` runs only these): one value per format,
+ * BumpWaves' setup, managed textures; L6V5U5 (converted to X8L8V8U8 on
+ * upload, hal32/d3d/texconv.h) with every kind of value through each
+ * way its texels arrive */
+static void d3_bump(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const char *const fn[3] = { "bump env map, V8U8", "bump env map with luminance, L6V5U5 (du 8, dv -8, L 32)",
+                                       "bump env map with luminance, X8L8V8U8" };
+    static const char *const ln[4] = { "L6V5U5 values (du/dv -16..15, L 0..63), BUMPENVMAP | LUMINANCE, Lock",
+                                       "L6V5U5 values, managed texture (the runtime's Blt)",
+                                       "L6V5U5 values, Load (TEXBLT) from system memory",
+                                       "L6V5U5 values written by Lock after a draw" };
+    for (scene_bump_fmt = 0; scene_bump_fmt < 3; scene_bump_fmt++)
+        expect_scene(dd, d3d, scene_bump, fn[scene_bump_fmt], want_bump, 1);
+    for (g_bump_mode = 0; g_bump_mode < 4; g_bump_mode++)
+        expect_scene(dd, d3d, scene_bump_l6, ln[g_bump_mode], want_bump_l6, 2);
+    g_bump_mode = 0;
+    expect_scene(dd, d3d, scene_bump_set1, "bump luminance, V8U8, second coordinate set, mirror", want_bump_set1, 1);
+    g_managed = TRUE;                   /* the same with textures the runtime manages (BumpWaves, BumpEarth) */
+    expect_scene(dd, d3d, scene_bump_set1, "bump luminance, managed textures", want_bump_set1, 1);
+    g_managed = FALSE;
+}
+
 static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 {
     static char names[5][40];
@@ -2009,12 +2188,8 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     compare_scene(dd, d3d, scene_tex_update, "texture written between draws", 0);
     compare_scene(dd, d3d, scene_load, "Load of a rectangle (TEXBLT)", 0);
     expect_scene(dd, d3d, scene_load_mip, "Load of a mip chain (TEXBLT)", want_mip, 0);
-    for (scene_bump_fmt = 0; scene_bump_fmt < 3; scene_bump_fmt += 2)  /* not L6V5U5: not offered */
-        expect_scene(dd, d3d, scene_bump, scene_bump_fmt == 0 ? "bump env map, V8U8"
-                     : "bump env map with luminance, X8L8V8U8", want_bump, 1);
-    expect_scene(dd, d3d, scene_bump_set1, "bump luminance, V8U8, second coordinate set, mirror", want_bump_set1, 1);
-    g_managed = TRUE;                   /* the same with textures the runtime manages (BumpWaves, BumpEarth) */
-    expect_scene(dd, d3d, scene_bump_set1, "bump luminance, managed textures", want_bump_set1, 1);
+    d3_bump(dd, d3d);
+    g_managed = TRUE;
     scene_fmt = TF_R5G6B5;
     expect_scene(dd, d3d, scene_tex_point, "point sampling, managed R5G6B5 texture", want_point565, 8);
     g_managed = FALSE;
@@ -3494,6 +3669,12 @@ void __stdcall start(void)
     }
     if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "dither") == 0) {
         dither_tests(dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "bump") == 0) {
+        phase = "D3";
+        d3_bump(dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
     }
