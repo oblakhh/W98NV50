@@ -815,7 +815,7 @@ struct nv50_disp_identify_in {
  *   ring whatever LogTo says. */
 #define NV50_LOGTO_PORT     1u      /* nv50.drv, nv50hal.dll: port 0xE9; the VxD's own lines: COM1 */
 #define NV50_LOGTO_RING     2u      /* nv50.drv, nv50hal.dll: the ring (LOG_WRITE) */
-#define NV50_LOGTO_COM1     4u      /* the VxD copies what nv50.drv and nv50hal.dll send to COM1 too (115200 baud: slow) */
+#define NV50_LOGTO_COM1     4u      /* nv50.drv, nv50hal.dll: the ring, and the VxD copies their lines to COM1 (115200 baud: slow) */
 
 /* LOG_WRITE: `len` bytes at the caller's linear address `text_lin` (as
  * CURSOR_SET's bits_lin; 16-bit callers: GetSelectorBase + offset), one or
@@ -835,7 +835,7 @@ struct nv50_log_write_out {
     u32 targets;            /* NV50_LOGT_*: where the caller's lines go */
     u32 logto;              /* LogTo as read at load (0: automatic) */
     u32 head;               /* the ring's write position after this call */
-    u32 size;               /* the ring's bytes, 0: no ring (then targets has no RING) */
+    u32 size;               /* the ring's bytes: 1 MiB, or 2 KiB when the big ring could not be allocated (then targets has no RING) */
 };
 
 #define NV50_LOGT_PORT      (1u << 0)   /* write port 0xE9 yourself */

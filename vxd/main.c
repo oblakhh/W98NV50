@@ -176,7 +176,7 @@ static u32 vxd_init(u32 msg)
 {
     int r;
     vxd_log_init();                     /* the ring and LogTo, before the first line */
-    (void)os_time_us();                 /* calibrates the TSC now: the stamps count from here */
+    (void)os_time_us();                 /* calibrates the TSC now; stamps count from the first line, 0 before this */
     os_info("nv50core.vxd %u.%u: %s, api %u, sys VM %08x", NV50VXD_MAJOR, NV50VXD_MINOR,
             msg == DEVICE_INIT ? "static" : "dynamic", NV50CORE_API_VERSION, vmm_get_sys_vm_handle());
     vxd_settings_load(&vxd);            /* the registry, before any client can ask */

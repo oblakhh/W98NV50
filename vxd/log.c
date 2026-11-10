@@ -93,6 +93,7 @@ void vxd_log_init(void)
         com1_own = (logto & NV50_LOGTO_PORT) != 0;
         targets = logto & (NV50_LOGT_PORT | NV50_LOGT_RING);
         com1_clients = (logto & NV50_LOGTO_COM1) != 0;
+        if (com1_clients) targets |= NV50_LOGT_RING;    /* the copy to COM1 happens in LOG_WRITE */
         how = "registry";
     }
     /* without the big ring the clients' lines would only crowd the early
@@ -132,12 +133,30 @@ void vxd_log_put(const char *line, u32 n)
     nv50_logring_end(&ring, &bol);
 }
 
+/* One piece of a LOG_WRITE into the ring (and COM1), interrupts off. */
+static void commit(u32 ms, const char *s, u32 n, u32 *bol, nv_bool last)
+{
+    u32 f = cpu_save_flags_cli();
+    nv50_logring_text(&ring, ms, s, n, bol);
+    if (last) nv50_logring_end(&ring, bol);
+    if (com1_clients) {
+        if (n) vxd_com1_write(s, n);
+        if (last && (!n || s[n - 1] != '\n')) vxd_com1_write("\n", 1);
+    }
+    cpu_restore_flags(f);
+}
+
+/* The caller's text comes over in CHUNK pieces with interrupts on (it may
+ * page in, and another thread's LOG_WRITE or an interrupt's os_log may
+ * come in between); each commit ends at a line end, the rest of the piece
+ * waits in front of the next one, so nothing lands inside a line. Only a
+ * line longer than CHUNK goes in two commits. */
 u32 vxd_log_write(struct dioc_params *p)
 {
     struct nv50_log_write_in in;
     struct nv50_log_write_out out;
-    char chunk[CHUNK];
-    u32 done = 0, bol = 1, ms, f, n;
+    char buf[2 * CHUNK];
+    u32 done = 0, have = 0, bol = 1, ms, n, i, cut;
 
     if (!p->in_buf || p->in_size < sizeof in) return ERROR_INVALID_PARAMETER;
     os_memcpy(&in, (const void *)p->in_buf, sizeof in);
@@ -146,17 +165,19 @@ u32 vxd_log_write(struct dioc_params *p)
     ms = vxd_log_ms();
     while (done < in.len) {
         n = in.len - done < CHUNK ? in.len - done : CHUNK;
-        os_memcpy(chunk, (const void *)(in.text_lin + done), n);    /* interrupts on: may page in */
+        os_memcpy(buf + have, (const void *)(in.text_lin + done), n);   /* interrupts on: may page in */
         done += n;
-        f = cpu_save_flags_cli();
-        nv50_logring_text(&ring, ms, chunk, n, &bol);
-        if (done == in.len) nv50_logring_end(&ring, &bol);
-        if (com1_clients) {
-            vxd_com1_write(chunk, n);
-            if (done == in.len && chunk[n - 1] != '\n') vxd_com1_write("\n", 1);
-        }
-        cpu_restore_flags(f);
+        have += n;
+        if (done == in.len) break;
+        for (cut = have; cut && buf[cut - 1] != '\n'; cut--)
+            ;
+        if (have - cut >= CHUNK) cut = have;        /* the open line is a piece long: it goes too */
+        if (!cut) continue;                         /* have < CHUNK: room for the next piece */
+        commit(ms, buf, cut, &bol, NV_FALSE);
+        for (i = cut; i < have; i++) buf[i - cut] = buf[i];
+        have -= cut;
     }
+    if (in.len) commit(ms, buf, have, &bol, NV_TRUE);
     if (!p->out_buf) return 0;          /* the answer is optional */
     if (p->out_size < sizeof out) return ERROR_INSUFFICIENT_BUFFER;
     out.targets = targets;
