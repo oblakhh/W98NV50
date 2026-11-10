@@ -195,6 +195,27 @@ const struct nv50_settings *hal_settings(BOOL now)
     return &hs;
 }
 
+/* The gamma caps (DDCAPS2_PRIMARYGAMMA, D3DCAPS2_FULLSCREENGAMMA): while
+ * the VxD's display path has the gamma ramp (GAMMA_GET answers with
+ * NV50_GAMMAF_NATIVE: a native mode is up); asked whenever caps are
+ * built (each mode set's DDCREATEDRIVEROBJECT, each GETD3DCAPS8). An
+ * older VxD (no GAMMA_GET) or the VBE path: no gamma. hal32/README.md
+ * "Gamma". */
+BOOL hal_gamma(void)
+{
+    static struct nv50_gamma g;
+    static DWORD logged = ~0u;
+    BOOL on;
+    ZeroMemory(&g, sizeof g);
+    on = vxd_call(NV50_IOCTL_GAMMA_GET, NULL, 0, &g, sizeof g) == 0 && (g.flags & NV50_GAMMAF_NATIVE);
+    if (logged != (DWORD)on) {
+        hal_log("gamma: %s (GAMMA_GET flags %lx)", on ? "the primary has a gamma ramp (native mode)" : "no gamma ramp",
+                (DWORD)g.flags);
+        logged = (DWORD)on;
+    }
+    return on;
+}
+
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
 {
     HANDLE h = vxd();

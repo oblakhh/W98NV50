@@ -181,6 +181,7 @@ static void caps8(D3DCAPS8 *c)
     ZeroMemory(c, sizeof *c);
     c->DeviceType = D3DDEVTYPE_HAL;
     c->Caps2 = D3DCAPS2_CANRENDERWINDOWED;
+    if (hal_gamma()) c->Caps2 |= D3DCAPS2_FULLSCREENGAMMA;     /* hal32/README.md "Gamma"; `gammatest d3d8` */
     /* T3 (flip.c): the runtime turns IMMEDIATE into DDFLIP_NOVSYNC and
      * TWO..FOUR into DDFLIP_INTERVALn; `d3d8test present` measures the
      * rate of each under every vsync setting */

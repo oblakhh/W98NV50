@@ -49,6 +49,9 @@ extern u64   fb_gpu;                    /* GPU address of VRAM 0 (the primary), 
  * HAL_SETTINGS_MS; the defaults when the VxD does not answer. Never NULL. */
 #define HAL_SETTINGS_MS 250
 const struct nv50_settings *hal_settings(BOOL now);
+/* TRUE while the display has a gamma ramp (a native mode: GAMMA_GET's
+ * NV50_GAMMAF_NATIVE); the gamma caps follow it */
+BOOL hal_gamma(void);
 
 /* surface.c: video memory */
 typedef struct {

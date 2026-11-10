@@ -351,6 +351,10 @@ DWORD WINAPI DriverInit(DWORD context)
      * T3): the flip rate under each flag and vsync setting is what
      * `ddtest vsync` measures */
     hi->ddCaps.dwCaps2 |= DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL;
+    /* the primary's gamma ramp (hal32/README.md "Gamma"): the runtime takes
+     * it to GDI, nv50.drv's DDIGammaRamp, the VxD's GAMMA_SET; what
+     * `gammatest ddraw` checks */
+    if (hal_gamma()) hi->ddCaps.dwCaps2 |= DDCAPS2_PRIMARYGAMMA;
     hi->ddCaps.dwVidMemTotal = vid_total();
     hi->ddCaps.dwVidMemFree = vid_total() > vid_used ? vid_total() - vid_used : 0;
     if (chan_ready()) {                 /* Direct3D (phase 5, d3d/) */
