@@ -90,6 +90,13 @@ void nv50_logring_end(struct nv50_logring *r, u32 *bol)
     *bol = 1;
 }
 
+void nv50_logring_raw(struct nv50_logring *r, const char *s, u32 n)
+{
+    u32 i;
+    if (!r->buf) return;
+    for (i = 0; i < n; i++) put(r, (u8)s[i]);
+}
+
 u32 nv50_logring_copy(const struct nv50_logring *r, u32 *pos, u8 *dst, u32 max, u32 *lost)
 {
     u32 p = *pos, n = 0, mask;

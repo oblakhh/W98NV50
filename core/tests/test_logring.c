@@ -180,6 +180,34 @@ static void test_wrap(void)
     CHECK_EQ(n, 26);
 }
 
+/* The VxD's early ring (static, before _PageAllocate) moved into the big
+ * one: what it held arrives unchanged, lines and stamps counted once. */
+static void test_move(void)
+{
+    static u8 small[128];
+    struct nv50_logring e, r;
+    u32 pos, lost, n, got;
+    char tmp[64];
+    nv50_logring_init(&e, small, sizeof small);
+    line(&e, 0, "control: first message 00");
+    line(&e, 0, "control: first message 1b");
+    line(&e, 0, "control: first message 22");
+    line(&e, 0, "control: first message 02");           /* 4 x 37 > 128: the first is gone */
+    CHECK_EQ(e.lines, 4);
+    nv50_logring_init(&r, mem, sizeof mem);
+    pos = e.oldest;
+    while ((got = nv50_logring_copy(&e, &pos, (u8 *)tmp, sizeof tmp, &lost)) != 0)
+        nv50_logring_raw(&r, tmp, got);
+    CHECK_EQ(r.lines, 3);
+    line(&r, 1234, "log: ring of 4 KB");
+    pos = 0;
+    n = drain(&r, &pos, &lost);
+    CHECK_EQ(lost, 0);
+    CHECK(strcmp(out, "    0.000 control: first message 1b\n    0.000 control: first message 22\n"
+                      "    0.000 control: first message 02\n    1.234 log: ring of 4 KB\n") == 0);
+    CHECK_EQ(n, r.head);
+}
+
 int main(void)
 {
     test_abi();
@@ -188,6 +216,7 @@ int main(void)
     test_overwrite();
     test_readers();
     test_wrap();
+    test_move();
     if (fails) {
         fprintf(stderr, "test_logring: %d failure(s)\n", fails);
         return 1;

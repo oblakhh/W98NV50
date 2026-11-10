@@ -79,6 +79,7 @@ void vxd_com1_write(const char *s, u32 n)
     if (!com1_ready) com1_init();
     if (com1_absent) return;
     for (; n; s++, n--) {
+        if (*s == '\r') continue;           /* the HAL's lines end in CR LF already */
         if (*s == '\n') com1_putc('\r');
         com1_putc(*s);
     }

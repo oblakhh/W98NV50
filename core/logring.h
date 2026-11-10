@@ -47,6 +47,11 @@ u32 nv50_logring_text(struct nv50_logring *r, u32 ms, const char *text, u32 n, u
 /* Ends a line left open by nv50_logring_text (`*bol` 0): writes '\n'. */
 void nv50_logring_end(struct nv50_logring *r, u32 *bol);
 
+/* Appends `n` bytes as they are, no stamps: text that went through
+ * nv50_logring_text already (the VxD's early ring moving into the big
+ * one). */
+void nv50_logring_raw(struct nv50_logring *r, const char *s, u32 n);
+
 /* Copies up to `max` bytes from position `*pos` into dst and moves `*pos`
  * past them. A `*pos` the writer has overtaken (before `oldest`) first
  * moves to `oldest` and *lost gets the bytes skipped; a `*pos` that is no

@@ -22,6 +22,11 @@
  * character wait ~87 us with interrupts off (115200 baud) when one is
  * enabled, and which Windows' serial driver owns on a PC.
  *
+ * Lines before vxd_log_init (the control messages before Device_Init,
+ * when _PageAllocate cannot be called yet) go into a small static early
+ * ring, which vxd_log_init moves into the big one; the port 0xE9 test runs
+ * at the first line, so those lines too go to COM1 only under QEMU.
+ *
  * Copies between the ring and a caller's buffer go through a 256-byte
  * chunk on the stack with interrupts on: the caller's pages may be paged
  * out, and a page fault must not happen with interrupts off.
@@ -31,31 +36,52 @@
 
 #define LOG_PAGES   256u                /* 1 MiB */
 #define CHUNK       256u
+#define EARLY       2048u
 
 static struct nv50_logring ring;
 static u32 ring_handle;
-static u32 logto, targets;
-static nv_bool com1_own = NV_TRUE;      /* until vxd_log_init: as always */
-static nv_bool com1_clients;
+static u32 logto, targets, e9;
+static nv_bool early_done, debugcon, com1_own, com1_clients;
+static u8 early_buf[EARLY];
+
+/* At the first line (interrupts off: os_log's): time 0, the early ring,
+ * the port 0xE9 test. */
+static void early_init(void)
+{
+    if (early_done) return;
+    early_done = NV_TRUE;
+    vxd_log_epoch();
+    nv50_logring_init(&ring, early_buf, EARLY);
+    e9 = io_in8(0xE9);
+    debugcon = e9 == 0xE9u;
+    com1_own = debugcon;
+}
 
 void vxd_log_init(void)
 {
+    struct nv50_logring big;
     unsigned long long r;
-    u32 e, e9, f;
-    nv_bool debugcon;
+    u8 tmp[CHUNK];
+    u32 e, f, pos, n, lost, early_lines;
     const char *how;
 
-    vxd_log_epoch();
+    f = cpu_save_flags_cli();
+    early_init();
+    cpu_restore_flags(f);
     r = vmm_page_allocate(LOG_PAGES, PG_SYS, 0, 0, 0, 0, NULL, PAGEFIXED | PAGEZEROINIT);
     f = cpu_save_flags_cli();
+    early_lines = ring.lines;
     if ((u32)r) {
         ring_handle = (u32)r;
-        nv50_logring_init(&ring, (void *)(u32)(r >> 32), LOG_PAGES << 12);
+        nv50_logring_init(&big, (void *)(u32)(r >> 32), LOG_PAGES << 12);
+        pos = ring.oldest;
+        while ((n = nv50_logring_copy(&ring, &pos, tmp, sizeof tmp, &lost)) != 0)
+            nv50_logring_raw(&big, (const char *)tmp, n);
+        big.lines = ring.lines;         /* lines the early ring dropped count too */
+        ring = big;
     }
     cpu_restore_flags(f);
 
-    e9 = io_in8(0xE9);
-    debugcon = e9 == 0xE9u;
     e = vxd_reg_number("LogTo", &logto);
     if (e) logto = 0;
     if (!logto) {
@@ -69,13 +95,15 @@ void vxd_log_init(void)
         com1_clients = (logto & NV50_LOGTO_COM1) != 0;
         how = "registry";
     }
-    if (!ring.buf && (targets & NV50_LOGT_RING)) targets = (targets & ~NV50_LOGT_RING) | NV50_LOGT_PORT;
+    /* without the big ring the clients' lines would only crowd the early
+     * one: the port, as before */
+    if (!ring_handle && (targets & NV50_LOGT_RING)) targets = (targets & ~NV50_LOGT_RING) | NV50_LOGT_PORT;
     if (com1_clients) targets |= NV50_LOGT_COM1;
     if (debugcon) targets |= NV50_LOGT_DEBUGCON;
     if (com1_own) targets |= NV50_LOGT_VXD_COM1;
 
-    if (ring.buf) os_info("log: ring of %u KB at %08x", ring.size >> 10, (u32)ring.buf);
-    else os_err("log: _PageAllocate(%u pages) for the ring failed: no log ring, LOG_READ answers nothing", LOG_PAGES);
+    if (ring_handle) os_info("log: ring of %u KB at %08x (%u line(s) before it)", ring.size >> 10, (u32)ring.buf, early_lines);
+    else os_err("log: _PageAllocate(%u pages) for the ring failed: only the early ring of %u bytes", LOG_PAGES, ring.size);
     os_info("log: LogTo %u (%s; registry error %u), port 0xE9 reads %02x: nv50.drv and nv50hal.dll to%s%s%s, "
             "the VxD to the ring%s", logto, how, e, e9, (targets & NV50_LOGT_PORT) ? " port 0xE9" : "",
             (targets & NV50_LOGT_RING) ? " the ring" : "", com1_clients ? " and COM1" : "", com1_own ? " and COM1" : "");
@@ -84,7 +112,7 @@ void vxd_log_init(void)
 void vxd_log_fini(void)
 {
     u32 f = cpu_save_flags_cli(), h = ring_handle;
-    nv50_logring_init(&ring, NULL, 0);
+    nv50_logring_init(&ring, NULL, 0);  /* early_done stays set: no ring from here on */
     ring_handle = 0;
     cpu_restore_flags(f);
     if (h) vmm_page_free(h, 0);
@@ -92,12 +120,14 @@ void vxd_log_fini(void)
 
 nv_bool vxd_log_com1(void)
 {
+    early_init();
     return com1_own;
 }
 
 void vxd_log_put(const char *line, u32 n)
 {
     u32 bol = 1;
+    early_init();
     nv50_logring_text(&ring, vxd_log_ms(), line, n, &bol);
     nv50_logring_end(&ring, &bol);
 }
