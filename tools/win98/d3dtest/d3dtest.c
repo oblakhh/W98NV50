@@ -23,7 +23,8 @@
  * the address modes, mip levels by size, LOD bias and MAXMIPLEVEL, a
  * linear mip filter, two stages, texture alpha with blending, and a
  * texture written between two draws of one scene; a mip level and a cube
- * face set as textures on their own (HAL alone). Each device gets its
+ * face set as textures on their own (the runtime binds none; HAL alone).
+ * Each device gets its
  * own textures (video memory for the HAL, system memory for the RGB
  * device) with the same texels. Anisotropic filtering (T9) at 1x..16x on
  * the HAL alone, measured as the contrast of stripes on a steep floor
@@ -1551,15 +1552,17 @@ static DWORD want_cube(DWORD x, DWORD y)
     return 0x101010;
 }
 
-/* A mip level and a cube face set as textures on their own (DX7's
- * SetTexture takes any surface of a chain; the HAL samples them through
- * a view of the texture's copy, hal32/d3d/texture.c view_of): the
- * 32 x 32 tx_levels chain at level 0 (red, pixels 0..31); its level 2
- * (8 x 8) on its own at LOD 0 (blue, 34..41 x 0..7) and LOD 1 (its next
- * level, level 3: yellow, 44..47 x 0..3); the 4 x 4 cube map sampled as
- * a cube once (face 0 texel 1, 1 at 53..56 x 10..13), then its face 2
- * (+Y) as a 2D texture, 4 x 4 pixels a texel at 34..49 x 10..25. A
- * SetTexture the runtime refuses is an info line and its part unchecked. */
+/* A mip level and a cube face set as textures on their own. DX7's
+ * SetTexture accepts any surface of a chain, but for a mip level or a
+ * cube face the runtime binds no texture: the HAL gets texture handle 0
+ * (the card, 2026-11-10: "texture handle 0", logged once per context),
+ * and the stage reads as untextured, here the white diffuse colour. The
+ * scene checks that, around what must still be right: the 32 x 32
+ * tx_levels chain at level 0 (red, pixels 0..31); its level 2 on its own
+ * at 34..41 x 0..7 and 44..47 x 0..3 (white); the 4 x 4 cube map sampled
+ * as a cube once (face 0 texel 1, 1 at 53..56 x 10..13), then its face 2
+ * (+Y) on its own at 34..49 x 10..25 (white). A SetTexture the runtime
+ * refuses is an info line and its part unchecked. */
 static BOOL sub_level_ok, sub_face_ok;
 static void scene_sub_texture(LPDIRECT3DDEVICE7 d)
 {
@@ -1627,11 +1630,10 @@ static void scene_sub_texture(LPDIRECT3DDEVICE7 d)
 static DWORD want_sub_texture(DWORD x, DWORD y)
 {
     if (x < 32 && y < 32) return tx_levels(0, 0, 0) & 0xFFFFFF;
-    if (x >= 34 && x < 42 && y < 8) return sub_level_ok ? tx_levels(2, 0, 0) & 0xFFFFFF : NOCHECK;
-    if (x >= 44 && x < 48 && y < 4) return sub_level_ok ? tx_levels(3, 0, 0) & 0xFFFFFF : NOCHECK;
+    if (x >= 34 && x < 42 && y < 8) return sub_level_ok ? 0xFFFFFF : NOCHECK;
+    if (x >= 44 && x < 48 && y < 4) return sub_level_ok ? 0xFFFFFF : NOCHECK;
     if (x >= 53 && x < 57 && y >= 10 && y < 14) return cube_texel(0, 1, 1) & 0xFFFFFF;
-    if (x >= 34 && x < 50 && y >= 10 && y < 26) return sub_face_ok ? cube_texel(2, (x - 34) / 4, (y - 10) / 4) & 0xFFFFFF
-                                                                   : NOCHECK;
+    if (x >= 34 && x < 50 && y >= 10 && y < 26) return sub_face_ok ? 0xFFFFFF : NOCHECK;
     return 0x101010;
 }
 
@@ -2009,8 +2011,8 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     expect_scene(dd, d3d, scene_tex_point, "point sampling, managed R5G6B5 texture", want_point565, 8);
     g_managed = FALSE;
     expect_scene(dd, d3d, scene_cube, "cube map faces and orientation", want_cube, 0);
-    expect_scene(dd, d3d, scene_sub_texture, "a mip level and a cube face as textures on their own", want_sub_texture,
-                 0);
+    expect_scene(dd, d3d, scene_sub_texture, "a mip level and a cube face set on their own: no texture bound",
+                 want_sub_texture, 0);
     expect_scene(dd, d3d, scene_dxt1, "DXT1 colours", want_dxt1, 0);
     expect_scene(dd, d3d, scene_dxt1_mip, "DXT1 mip levels (32 to 2)", want_mip, 0);
     scene_fourcc = MAKEFOURCC('D', 'X', 'T', '3');

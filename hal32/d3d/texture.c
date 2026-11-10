@@ -111,19 +111,6 @@ typedef struct {
 
 static TEX tex[MAX_TEX];
 
-/* A lower mip level or a cube face of a texture set as a texture on its
- * own (DX7's SetTexture takes any surface of a chain; D3D8's takes only
- * whole textures): sampled through a TIC entry of its own, a view of the
- * texture's copy from that face and level on. Mesa's layout from a level
- * on is the layout of a texture whose top is that level (a level's pitch,
- * rows and tile mode depend on its own size only, and its offset is a
- * multiple of its tile), so the view is a 2D texture at that offset with
- * that level's size, tile mode and the levels below it. The views take
- * the TIC entries above the textures' (MAX_TEX + v; the table has 2048)
- * and go with their texture (free_slot). */
-#define MAX_VIEW MAX_TEX
-static struct { DWORD tex; BYTE face, level; } view[MAX_VIEW];  /* tex: the texture's slot + 1, 0: free */
-
 static DWORD tsc_tab[MAX_TSC][8], n_tsc;
 static DWORD bound_tic[FF_MAX_STAGES], bound_tsc[FF_MAX_STAGES];
 static BOOL flush_needed;
@@ -216,8 +203,6 @@ static void free_slot(DWORD i)
     chan_wait(blk->halLastSeq, PW_TEXFREE);    /* no queued draw samples it any more */
     for (l = 0; l < 6 * MAX_LEVELS; l++)
         if (t->lvl[l]) t->lvl[l]->tex_slot = 0;
-    for (l = 0; l < MAX_VIEW; l++)      /* its views (their entries are not read any more either) */
-        if (view[l].tex == i + 1) view[l].tex = 0;
     if (t->bo) {
         ZeroMemory(&in, sizeof in);
         in.handle = t->bo;
@@ -418,72 +403,33 @@ static void miss(D3DCTX *c, DWORD stage, const char *why)
     hal_log("ctx %lu stage %lu texture handle %lu: %s", c->id, stage, c->tex_handle[stage], why);
 }
 
-/* r, a lower level or a cube face of texture t, as a texture on its own:
- * the TIC entry of its view (made here, logged once); FALSE: none */
-static BOOL view_of(D3DCTX *c, DWORD stage, TEX *t, SURFREC *r, DWORD *tic)
-{
-    static DWORD n_view_log;
-    DWORD i = (DWORD)(t - tex), f, l = 0, v, free_ = MAX_VIEW, tm, off;
-    for (f = 0; f < t->nface; f++) {
-        for (l = 0; l < t->nlvl && LVL(t, f, l) != r; l++) {}
-        if (l < t->nlvl) break;
-    }
-    if (f == t->nface) {
-        miss(c, stage, "a surface the texture it belongs to does not hold");
-        return FALSE;
-    }
-    for (v = 0; v < MAX_VIEW; v++) {
-        if (view[v].tex == i + 1 && view[v].face == f && view[v].level == l) {
-            *tic = MAX_TEX + v;
-            return TRUE;
-        }
-        if (!view[v].tex && free_ == MAX_VIEW) free_ = v;
-    }
-    if (free_ == MAX_VIEW) {
-        miss(c, stage, "a lower level or cube face of another texture: no TIC entry left for its view");
-        return FALSE;
-    }
-    off = (f ? f * face_stride(t) : 0) + level_offset(t, l, &tm);
-    tic_write(MAX_TEX + free_, t->fmt, t->gpu + off, tm, FALSE, r->width, r->height, t->nlvl - l);
-    view[free_].tex = i + 1;
-    view[free_].face = (BYTE)f;
-    view[free_].level = (BYTE)l;
-    *tic = MAX_TEX + free_;
-    if (n_view_log++ < 32)
-        hal_log("ctx %lu stage %lu texture handle %lu (%lux%lu): face %lu level %lu of texture TIC %lu (%lux%lu, %lu "
-                "levels%s), sampled on its own through TIC %lu (2D, %lu levels)", c->id, stage, c->tex_handle[stage],
-                r->width, r->height, f, l, i, LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, t->nlvl,
-                t->nface == 6 ? ", cube" : "", MAX_TEX + free_, t->nlvl - l);
-    return TRUE;
-}
-
-/* the stage's texture and the TIC entry it is sampled through (its own,
- * or a view: *sub TRUE) */
-static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl, DWORD *tic, BOOL *sub)
+/* the stage's texture and its TIC entry */
+static TEX *tex_of(D3DCTX *c, DWORD stage, LPDDRAWI_DDRAWSURFACE_LCL *lcl, DWORD *tic)
 {
     SURFREC *r;
-    *sub = FALSE;
     if (c->tex_gen[stage] != d3d_handle_gen) {  /* the handle table changed: look it up again */
         c->tex_lcl[stage] = c->tex_handle[stage] ? d3d_surface(c->ddlcl, c->tex_handle[stage]) : NULL;
         c->tex_gen[stage] = d3d_handle_gen;
     }
     *lcl = c->tex_lcl[stage];
     if (!*lcl || !(r = surf_of((*lcl)->lpGbl))) {
-        miss(c, stage, *lcl ? "not a surface of ours" : "no such handle");
+        miss(c, stage, *lcl ? "not a surface of ours"
+                       : c->tex_handle[stage] ? "no such handle"
+                       : "no texture (handle 0: also what DX7 binds for a mip level or cube face set on its own)");
         return NULL;
     }
     if (r->tex_slot && r->tex_slot <= MAX_TEX && tex[r->tex_slot - 1].lvl[0] == r) {
         *tic = r->tex_slot - 1;
         return &tex[r->tex_slot - 1];
     }
-    if (r->tex_slot) {                  /* a lower level or cube face of another texture: through a view */
-        TEX *t = r->tex_slot <= MAX_TEX ? &tex[r->tex_slot - 1] : NULL;
-        if (!t || !t->lvl[0] || !view_of(c, stage, t, r, tic)) {
-            if (!t || !t->lvl[0]) miss(c, stage, "a lower level or cube face of a texture that is gone");
-            return NULL;
-        }
-        *sub = TRUE;
-        return t;
+    if (r->tex_slot) {
+        /* A lower level or cube face of another texture on its own. No
+         * runtime hands one over: DX7's SetTexture of a mip level or a
+         * cube face succeeds and binds texture handle 0 (the "no texture"
+         * line above; d3dtest, the card 2026-11-10), D3D8's takes only whole
+         * textures. Only a handle of an older interface could; not drawn. */
+        miss(c, stage, "a lower level or cube face of another texture: not a texture on its own, not drawn");
+        return NULL;
     }
     {
         TEX *t = create(*lcl, r);
@@ -501,9 +447,8 @@ DWORD d3dtex_target(D3DCTX *c, DWORD stage)
 {
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     DWORD tic;
-    BOOL sub;
-    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl, &tic, &sub) : NULL;
-    return !t ? 0 : t->nface == 6 && !sub ? IR_TEX_CUBE : IR_TEX_2D;
+    TEX *t = stage < FF_MAX_STAGES ? tex_of(c, stage, &lcl, &tic) : NULL;
+    return !t ? 0 : t->nface == 6 ? IR_TEX_CUBE : IR_TEX_2D;
 }
 
 static DWORD wrap(DWORD a)
@@ -710,10 +655,9 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
     LPDDRAWI_DDRAWSURFACE_LCL lcl;
     TEX *t;
     DWORD l, k, slot, tsc, n = 0, seq;
-    BOOL sub;
     PROF_PUSH(PC_TEX);
     PROF_COUNT(PK_TEXBIND, 1);
-    if (!(t = tex_of(c, stage, &lcl, &slot, &sub))) {
+    if (!(t = tex_of(c, stage, &lcl, &slot))) {
         PROF_POP(PC_TEX);
         return;
     }

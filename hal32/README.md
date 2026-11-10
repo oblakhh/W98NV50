@@ -169,17 +169,15 @@ Design decisions taken for D3 (2026-11-03):
   The CPU writes an entry only while no queued work can read it, and
   TIC_FLUSH, TSC_FLUSH and the texture cache invalidation precede the
   draw that first uses a new entry or new texels.
-- A lower mip level or a cube face set as a texture on its own (DX7's
-  SetTexture takes any surface of a chain; D3D8 cannot) is sampled
-  through a view: a TIC entry of its own above the textures'
-  (1024..2047) at that face and level's offset in the texture's copy,
-  with that level's size and tile mode and the levels below it (2D),
-  made the first time and logged (`... sampled on its own through TIC
-  N`); it goes with its texture. If the texture was never sampled, the
-  level becomes the top of a texture of its own; the texture sampled
-  later then keeps only the levels above it (logged: `level N ... is
-  already the top of a texture of its own`). A cube face before its
-  cube was sampled is not drawn (logged once per context and handle).
+- A lower mip level or a cube face set as a texture on its own: no
+  runtime hands one to the HAL (DX7's SetTexture succeeds and binds
+  texture handle 0, seen on the card 2026-11-10; D3D8 takes only whole
+  textures), so the stage samples nothing; logged once per context and
+  handle (`texture handle 0: no texture ...`, or `a lower level or cube
+  face of another texture` should a handle of one ever come). A texture
+  whose lower level became the top of a texture of its own first keeps
+  only the levels above (logged: `level N ... is already the top of a
+  texture of its own`).
 - Freeing a texture waits for the DirectDraw channel (no per-texture
   fence yet): textures are freed rarely.
 - Texture formats as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
