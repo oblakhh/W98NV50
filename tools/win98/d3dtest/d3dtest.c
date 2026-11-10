@@ -2775,7 +2775,10 @@ static void lscene_bilinear(LDEV *d)
     l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
 }
 
-/* TEXTUREMIN MIPNEAREST: the level by size, as the DX7 scene "mip levels by size" */
+/* TEXTUREMIN with a nearest-level filter (MIPNEAREST, MIPLINEAR): the
+ * level by size, as the DX7 scene "mip levels by size"; one colour per
+ * level, so the filter within a level does not show */
+static DWORD l_min;
 static void lscene_mip(LDEV *d)
 {
     float x = -0.5f, s = 32.0f;
@@ -2783,8 +2786,21 @@ static void lscene_mip(LDEV *d)
     l_base(d);
     if (!l_texture(d, 32, 32, TF_A8R8G8B8, 6, tx_levels)) return;
     l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
-    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, D3DFILTER_MIPNEAREST);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, l_min);
     for (i = 0; i < 5; i++, x += s + 1.0f, s *= 0.5f) l_quad(d, x, -0.5f, x + s, -0.5f + s, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
+}
+
+/* TEXTUREMIN with a filter between levels (LINEARMIPNEAREST,
+ * LINEARMIPLINEAR: the DX5 SDK's "interpolates between the two nearest
+ * mipmaps"; Wine's table, vmhal9x reads LINEARMIPNEAREST the GL way):
+ * halfway between levels 0 and 1, as the DX7 scene "linear mip filter" */
+static void lscene_miplinear(LDEV *d)
+{
+    l_base(d);
+    if (!l_texture(d, 32, 32, TF_A8R8G8B8, 6, tx_levels)) return;
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_DECAL);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, l_min);
+    l_quad(d, -0.5f, -0.5f, 22.127f, 22.127f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
 }
 
 /* MIPMAPLODBIAS +1 on a 32-pixel quad (LOD 0): level 1 */
@@ -2874,7 +2890,14 @@ static void l_scenes(void)
           "(%lu pairs not)", l_ver, same);
     l_compare(lscene_modulate_switch, "MODULATE across textures with and without alpha", 12);
     l_expect(lscene_bilinear, "TEXTUREMAG/TEXTUREMIN LINEAR", want_bilinear, 1);
+    l_min = D3DFILTER_MIPNEAREST;
     l_expect(lscene_mip, "TEXTUREMIN MIPNEAREST, levels by size", want_mip, 0);
+    l_min = D3DFILTER_MIPLINEAR;
+    l_expect(lscene_mip, "TEXTUREMIN MIPLINEAR, levels by size", want_mip, 0);
+    l_min = D3DFILTER_LINEARMIPNEAREST;
+    l_expect(lscene_miplinear, "TEXTUREMIN LINEARMIPNEAREST, between levels", want_miplinear, 2);
+    l_min = D3DFILTER_LINEARMIPLINEAR;
+    l_expect(lscene_miplinear, "TEXTUREMIN LINEARMIPLINEAR, between levels", want_miplinear, 2);
     l_expect(lscene_lodbias, "MIPMAPLODBIAS", want_lodbias, 0);
     l_compare(lscene_address, "TEXTUREADDRESS, BORDERCOLOR", 0);
     l_compare(lscene_address_uv, "TEXTUREADDRESSU/V apart", 0);

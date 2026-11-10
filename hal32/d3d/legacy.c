@@ -24,8 +24,11 @@
 static DWORD n_map_log, n_end_log;
 
 /* stage 0's texture has an alpha channel (Wine fixup_texture_alpha_op:
- * no texture counts as alpha, which the key reads as no texture anyway);
- * DXT formats carry alpha (DX6 introduced them, so no DX5 game asks) */
+ * no texture counts as alpha, which the key reads as no texture anyway;
+ * a format without dwRGBAlphaBitMask does not). DXT2-5 count as alpha
+ * (Wine's test takes every FOURCC as without), DXT1 as without (its
+ * DDPIXELFORMAT has no alpha; its 1-bit alpha is punch-through); DX6
+ * introduced them, so no DX5 game asks */
 static BOOL tex_alpha(D3DCTX *c)
 {
     LPDDRAWI_DDRAWSURFACE_LCL s;
@@ -33,7 +36,9 @@ static BOOL tex_alpha(D3DCTX *c)
     if (!c->tex_handle[0] || !c->ddlcl || !(s = d3d_surface(c->ddlcl, c->tex_handle[0]))) return TRUE;
     if (!(s->dwFlags & DDRAWISURF_HASPIXELFORMAT)) return FALSE;     /* the display's format: no alpha */
     pf = &s->lpGbl->ddpfSurface;
-    if (pf->dwFlags & DDPF_FOURCC) return TRUE;
+    if (pf->dwFlags & DDPF_FOURCC)
+        return pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '2') || pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '3') ||
+               pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '4') || pf->dwFourCC == MAKEFOURCC('D', 'X', 'T', '5');
     return (pf->dwFlags & DDPF_ALPHAPIXELS) && pf->dwRGBAlphaBitMask;
 }
 

@@ -4,7 +4,7 @@
  * stage states (legacy.c applies them). Header only, free of Windows
  * types: hal32/tests/test_legacy.c checks the tables.
  *
- * Sources (read, not copied; recalled, the repository has neither):
+ * Sources (read, not copied):
  *   - Wine dlls/ddraw/device.c d3d_device3_SetRenderState: the
  *     TEXTUREMAPBLEND table below, MODULATE's alpha by whether the
  *     texture has an alpha channel (fixup_texture_alpha_op, re-run on
@@ -12,7 +12,13 @@
  *     TEXTUREADDRESS(U/V) to the address modes. DECALMASK and
  *     MODULATEMASK are a FIXME there.
  *   - vmhal9x mesa3d.c MesaApplyDX5TexBlend: the same mapping inside a
- *     DrawPrimitives2 driver, on stage 0 (its details not re-checked).
+ *     DrawPrimitives2 driver, on stage 0, with MODULATE's alpha as an op
+ *     of its own. Where it differs from Wine it looks wrong and is not
+ *     followed (ref/vmhal9x, read 2026-11-10): DECALALPHA has colour and
+ *     alpha ops swapped (colour SELECTARG2: the texture's colour lost),
+ *     TEXTUREMIN reads LINEARMIPNEAREST / MIPLINEAR the GL way round,
+ *     MIPNEAREST falls through to NEAREST (no mip levels), and the
+ *     TEXTUREMIN case also sets the alpha-test function.
  *   - DX5/DX6 SDK "D3DTEXTUREBLEND": MODULATE multiplies the colours and
  *     takes the texture's alpha if it has one, else the vertex alpha;
  *     MODULATEALPHA multiplies both; DECAL and COPY replace colour and
@@ -21,6 +27,9 @@
  *     and keeps the vertex alpha; DECALMASK and MODULATEMASK are "not
  *     supported" (DX6 SDK, as remembered: treated as DECAL / MODULATE
  *     and not advertised).
+ * Both checked against ref/ on 2026-11-10 (Wine's table matches this
+ * file; BORDERCOLOR is a FIXME in Wine, mapped here as the DX6 SDK's
+ * stage-state successor).
  * Not verified against Windows here; d3dtest's legacy scenes compare
  * each value with the runtime's RGB device (OPENPOINTS.md section 3).
  *

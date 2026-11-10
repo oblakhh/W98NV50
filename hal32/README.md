@@ -371,8 +371,9 @@ section 3 "Pre-DX7 behaviour"):
   `d3d/legacy.c`, tables in `d3d/legacy.h`, tested by
   `hal32/tests/test_legacy.c`): the runtime passes such an application's
   DX5/DX6 render states through, so `d3d_set_rs` maps the texture ones
-  to stage 0 the way Wine's ddraw (`d3d_device3_SetRenderState`) and
-  vmhal9x (`MesaApplyDX5TexBlend`) do, recalled, not re-read:
+  to stage 0 the way Wine's ddraw (`d3d_device3_SetRenderState`) does,
+  checked against ref/wine on 2026-11-10 (vmhal9x's `MesaApplyDX5TexBlend`
+  departs from it where it looks wrong, legacy.h):
   TEXTUREHANDLE binds stage 0; TEXTUREMAPBLEND DECAL/COPY = SELECTARG1
   texture for colour and alpha, MODULATE = texture x current with the
   texture's alpha if it has an alpha channel else the vertex's,
