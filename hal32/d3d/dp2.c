@@ -247,7 +247,7 @@ static DWORD vertices_used(const BYTE *start, const BYTE *end, DWORD stride)
             break;
         }
         if (idx) PROF_BYTES(PB_SCAN, cnt * 2);
-        if (idx && cnt && step == per && !PERF_OLD(PERF_OFF_INDEX)) {     /* contiguous: SSE2 (idx.h) */
+        if (idx && cnt && step == per) {      /* contiguous: SSE2 (idx.h) */
             DWORD v = base + idx_max16(idx, cnt) + 1;
             if (v > top) top = v;
         } else
@@ -374,7 +374,6 @@ static const BYTE *buffer_of_(D3DCTX *ctx, DWORD handle, DWORD *size)
     /* a local of the runtime may be gone (context.c); our copy lives as
      * long as its handle, so only the runtime's are probed (two
      * IsBadReadPtr calls per stream per draw until 2026-11-09) */
-    if (PERF_OLD(PERF_OFF_LOOKUP)) ours = FALSE;
     if (!s || (!ours && (IsBadReadPtr(s, sizeof *s) || IsBadReadPtr(s->lpGbl, sizeof *s->lpGbl))) || !s->lpGbl->fpVidMem)
         return NULL;
     *size = s->lpGbl->dwLinearSize;
@@ -475,23 +474,15 @@ static void bad8(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
 /* the smallest and largest of n indices of istride bytes */
 static void index_range(const BYTE *ib, DWORD istride, DWORD n, DWORD *lo, DWORD *hi)
 {
-    DWORD i, a = 0xFFFFFFFFul, b = 0;
+    u32 a = 0, b = 0;
     PROF_PUSH(PC_IDX);
     PROF_BYTES(PB_SCAN, n * istride);
-    if (n && !PERF_OLD(PERF_OFF_INDEX)) {   /* SSE2 (idx.h), the same result */
-        u32 a2, b2;
-        if (istride == 4) idx_range32((const u32 *)ib, n, &a2, &b2);
-        else idx_range16((const u16 *)ib, n, &a2, &b2);
-        a = a2;
-        b = b2;
-    } else
-        for (i = 0; i < n; i++) {
-            DWORD v = istride == 4 ? ((const DWORD *)ib)[i] : ((const WORD *)ib)[i];
-            if (v < a) a = v;
-            if (v > b) b = v;
-        }
-    *lo = n ? a : 0;
-    *hi = n ? b : 0;
+    if (n) {                            /* SSE2 (idx.h) */
+        if (istride == 4) idx_range32((const u32 *)ib, n, &a, &b);
+        else idx_range16((const u16 *)ib, n, &a, &b);
+    }
+    *lo = a;
+    *hi = b;
     PROF_POP(PC_IDX);
 }
 

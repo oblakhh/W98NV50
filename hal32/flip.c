@@ -58,52 +58,54 @@
  * to spare. Only one start is ever pending: a third buffer does not queue
  * a second flip (no true triple buffering).
  *
- * Running ahead (2026-11-09; PerfOff bit 6 puts it back). A start is
- * written by the CPU, so it must wait for the new picture's GPU work, and
- * until then Flip waited for it: the whole frame, CPU idle. Now, under
- * the latest-wins rule only, a Direct3D frame (a target with a render
- * target shadow, whose picture the resolve just queued) whose rule lets
- * it be written but whose GPU work is not done waits in flip_queued with
- * flip_ready set. The first HAL entry
- * that finds the work done writes it (flip_poll; the runtimes batch a
- * frame's draws, so that is often the next frame's first
- * DrawPrimitives2), at the latest the next Flip, which first waits for
- * it (flip_settle) and only then looks at its own target: the CPU is one
- * frame ahead at most, and no frame is dropped for the GPU's sake. Until
- * it is written the flip counts as not done (GetFlipStatus, and a Lock or
- * Blt of the memory still on screen writes it first; with run-ahead
- * limited to vsync off neither changes an answer today, they keep the
- * state machine whole if the limit goes). Not under vsync or a frame
- * limit: the frame is held for the display there anyway, those rules
- * never left a start to a later call, and a resolve from the back buffer
- * (Blt or TEXBLT source, no flip_wait_for) would land on screen for as
- * long as the held start waits. Not for DirectDraw-only flips (no shadow;
- * ddtest flips and sleeps for the camera). A program that flips and then
- * stops calling the HAL shows its last frame only at its next call, as
- * the latest-wins queue already did.
+ * Running ahead (since 2026-11-09). A start is written by the CPU, so
+ * it must wait for the new picture's GPU work, and until then Flip
+ * waited for it: the whole frame, CPU idle. Now, under the latest-wins
+ * rule only, a Direct3D frame (a target with a render target shadow,
+ * whose picture the resolve just queued) whose rule lets it be written
+ * but whose GPU work is not done waits in flip_queued with flip_ready
+ * set. The first HAL entry that finds the work done writes it
+ * (flip_poll; the runtimes batch a frame's draws, so that is often the
+ * next frame's first DrawPrimitives2), at the latest the next Flip,
+ * which first waits for it (flip_settle) and only then looks at its own
+ * target: the CPU is one frame ahead at most, and no frame is dropped
+ * for the GPU's sake. Until it is written the flip counts as not done
+ * (GetFlipStatus, and a Lock or Blt of the memory still on screen
+ * writes it first; with run-ahead limited to vsync off neither changes
+ * an answer today, they keep the state machine whole if the limit
+ * goes). Not under vsync or a frame limit: the frame is held for the
+ * display there anyway, those rules never left a start to a later call,
+ * and a resolve from the back buffer (Blt or TEXBLT source, no
+ * flip_wait_for) would land on screen for as long as the held start
+ * waits. Not for DirectDraw-only flips (no shadow; ddtest flips and
+ * sleeps for the camera). A program that flips and then stops calling
+ * the HAL shows its last frame only at its next call, as the
+ * latest-wins queue already did.
  *
- * Running ahead, bounded (2026-11-09 evening; PerfOff bit 7 lifts the
- * bound). Under latest wins a Flip returns without touching the GPU
- * whenever the display has not taken the last start yet (the target
- * waits in flip_queued) or the target is the start on screen (its picture
- * lands there in place, "same"): with two buffers that is every Flip
- * between two take points, and nothing holds the CPU to the GPU. In a
- * GPU-bound scene (3DMark2001's fill-rate tests: a few draws a frame, the
- * GPU 10 ms behind each) the CPU submits as many frames inside one
- * refresh as the pushbuffer takes (256 KB, tens to hundreds of frames;
- * the vertex ring's 4 MB segments hold thousands), each queued target
- * superseded before its work is done. The first Flip after the take then
- * waits for the GPU to get through the whole burst (flip_write's
- * chan_wait, hundreds of ms), and on screen the animation freezes (every
- * frame of the burst carries nearly the same clock) and jumps: the 4-8
- * starts a second of OPENPOINTS, with PerfOff 0x40 alike (the wait moves
- * into the same Flip). So every Direct3D Flip under latest wins waits for
- * the GPU work of the Flip FLIP_LEAD flips before it (flip_lead,
- * nv50_flip_lead): the CPU is at most FLIP_LEAD frames ahead, the GPU
- * always has a frame queued, every wait is at most that long, and the
- * queued target's work is done by the time the display has taken the
- * start before it, so one start a take point reaches the display. The
- * profile shows the waits as `flip_lead`; the flip log counts them.
+ * Running ahead, bounded (since 2026-11-09 evening; 2026-11-10: the
+ * stutter gone, 3DMark2001 unchanged). Without the bound, under latest
+ * wins a Flip returns without touching the GPU whenever the display has
+ * not taken the last start yet (the target waits in flip_queued) or the
+ * target is the start on screen (its picture lands there in place,
+ * "same"): with two buffers that is every Flip between two take points,
+ * and nothing holds the CPU to the GPU. In a GPU-bound scene
+ * (3DMark2001's fill-rate tests: a few draws a frame, the GPU 10 ms
+ * behind each) the CPU submits as many frames inside one refresh as the
+ * pushbuffer takes (256 KB, tens to hundreds of frames; the vertex
+ * ring's 4 MB segments hold thousands), each queued target superseded
+ * before its work is done. The first Flip after the take then waits for
+ * the GPU to get through the whole burst (flip_write's chan_wait,
+ * hundreds of ms), and on screen the animation freezes (every frame of
+ * the burst carries nearly the same clock) and jumps: the 4-8 starts a
+ * second of OPENPOINTS, and alike with Flip waiting for its own work as
+ * before the run-ahead (the wait moves into the same Flip). So every
+ * Direct3D Flip under latest wins waits for the GPU work of the Flip
+ * FLIP_LEAD flips before it (flip_lead, nv50_flip_lead): the CPU is at
+ * most FLIP_LEAD frames ahead, the GPU always has a frame queued, every
+ * wait is at most that long, and the queued target's work is done by
+ * the time the display has taken the start before it, so one start a
+ * take point reaches the display. The profile shows the waits as
+ * `flip_lead`; the flip log counts them.
  */
 #define FLIP_LEAD 2
 #include "hal.h"
@@ -308,19 +310,18 @@ static BOOL flip_write(SURFREC *targ)
  * limit Flip waits as before */
 static BOOL run_ahead(const SURFREC *t)
 {
-    return !PERF_OLD(PERF_OFF_FLIP) && flip_rule_now.latest && t->sh_handle && !chan_passed(t->last_seq);
+    return flip_rule_now.latest && t->sh_handle && !chan_passed(t->last_seq);
 }
 
 /* The bound on running ahead (above): a Direct3D Flip under latest wins
  * waits for the GPU work of the Flip FLIP_LEAD flips before it, whatever
  * the rule then does with its own target. `seq` is this target's fence
- * (its resolve just queued). Nothing under PerfOff 0x40 (Flip waits for
- * its own work when it writes) or 0x80 (no bound: the CPU runs as far
- * ahead as the pushbuffer lets it, the behaviour until 2026-11-09). */
+ * (its resolve just queued). Without it the CPU ran as far ahead as the
+ * pushbuffer let it (until 2026-11-09 evening). */
 static void flip_lead(const SURFREC *t)
 {
     DWORD seq;
-    if (!flip_rule_now.latest || !t->sh_handle || PERF_OLD(PERF_OFF_FLIP | PERF_OFF_LEAD)) return;
+    if (!flip_rule_now.latest || !t->sh_handle) return;
     seq = nv50_flip_lead(flip_lead_hist, FLIP_LEAD, &flip_lead_pos, t->last_seq);
     if (!seq || chan_passed(seq)) {
         PROF_WAIT_CHECK(PW_FLIP_LEAD);
@@ -413,7 +414,6 @@ static DWORD n_calls;            /* callbacks logged for the current chain */
 void flip_new_chain(void)
 {
     const struct nv50_settings *s = hal_settings(TRUE);
-    hal_read_perf_off();                /* DirectDraw-only applications have no ContextCreate */
     n_flips = 0;
     n_calls = 0;
     flip_queued = NULL;

@@ -20,9 +20,9 @@ static DWORD next_id = 1;
 
 /* 3DMark2000's texture tests hold more than 4096 surface handles at once
  * (mip levels count; 2026-11-06: the old 4096 filled up with the leaks
- * fixed). Lookups go through a hash index (hidx.h; PerfOff bit 0: the
- * linear scan of before, 473k entries scanned per frame in 3DMark2001's
- * Car Chase, 2026-11-09 profile); texture.c also caches them per stage
+ * fixed). Lookups go through a hash index (hidx.h, since 2026-11-09:
+ * the linear scan of before compared 473k entries per frame in
+ * 3DMark2001's Car Chase); texture.c also caches them per stage
  * until the table changes (d3d_handle_gen). */
 #define MAX_HANDLES 16384
 /* D7: the DX8 runtime describes its system-memory surfaces (vertex and
@@ -57,8 +57,7 @@ static struct {
 } handles[MAX_HANDLES];
 static DWORD n_table_full;
 /* (ddlcl, handle) -> entry: an entry is linked while its handle is not 0
- * (remember links it, clear_entry unlinks it); kept in step whatever
- * PerfOff says, so the bit may change between contexts */
+ * (remember links it, clear_entry unlinks it) */
 static struct hidx hix;
 static DWORD n_hidx_bad;
 SASSERT(MAX_HANDLES == HIDX_SLOTS, hidx_slots);
@@ -150,7 +149,6 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     d3d_ctx_init(&ctxs[i]);
     hal_settings(TRUE);                 /* the driver's settings as they are now (logged when new) */
     d3d_read_ps_debug();
-    hal_read_perf_off();                /* PerfOff (hal.h), read like PsDebug */
     prof_enable(hal_reg_dword("Profile"));  /* the HAL's profile (prof.h), read like PsDebug */
     prof_context(ctxs[i].id, TRUE);
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
@@ -285,17 +283,11 @@ static void clear_entry(DWORD i)
 static DWORD entry(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 {
     DWORD i, steps = 0;
-    if (PERF_OLD(PERF_OFF_LOOKUP)) {
-        for (i = 0; i < MAX_HANDLES; i++)
-            if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) break;
-        steps = i < MAX_HANDLES ? i + 1 : MAX_HANDLES;
-    } else {
-        for (i = hidx_first(&hix, (DWORD)ddlcl, handle); i != HIDX_END; i = hidx_next(&hix, i)) {
-            steps++;
-            if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) break;
-        }
-        if (i == HIDX_END) i = MAX_HANDLES;
+    for (i = hidx_first(&hix, (DWORD)ddlcl, handle); i != HIDX_END; i = hidx_next(&hix, i)) {
+        steps++;
+        if (handles[i].handle == handle && handles[i].ddlcl == ddlcl) break;
     }
+    if (i == HIDX_END) i = MAX_HANDLES;
     PROF_COUNT(PK_LOOKUP, 1);
     PROF_COUNT(PK_LOOKSTEP, steps);
     return i;

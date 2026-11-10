@@ -54,13 +54,9 @@ NV50DD_BLOCK *blk;
  * PIO page and QEMU hands to debugcon byte by byte (2026-11-09: the log
  * cost 4.5 ms a frame while 3DMark2001 loaded a test, and 8-10 us a frame
  * steady, one exit per character). On real hardware port 0xE9 takes the
- * bytes the same way. PerfOff bit 1: one OUT per character, as before. */
+ * bytes the same way. */
 static void e9(const char *s, DWORD n)
 {
-    if (PERF_OLD(PERF_OFF_LOG)) {
-        for (; n; n--, s++) __asm__ volatile("outb %b0, $0xe9" : : "a"(*s));
-        return;
-    }
     if (n) __asm__ volatile("rep outsb" : "+S"(s), "+c"(n) : "d"(0xE9) : "memory");
 }
 
@@ -106,22 +102,6 @@ DWORD hal_reg_dword(const char *name)
         RegCloseKey(k);
     }
     return v;
-}
-
-DWORD hal_perf_off;
-
-void hal_read_perf_off(void)
-{
-    DWORD v = hal_reg_dword("PerfOff");
-    if (v != hal_perf_off)
-        hal_log("PerfOff %lx (was %lx), as before 2026-11-09:%s%s%s%s%s%s%s%s", v, hal_perf_off,
-                (v & PERF_OFF_LOOKUP) ? " handle lookups" : "", (v & PERF_OFF_LOG) ? ", log output" : "",
-                (v & PERF_OFF_INDEX) ? ", index scans" : "", (v & PERF_OFF_CONSTDIFF) ? ", whole constant sets" : "",
-                (v & PERF_OFF_CONSTDIRTY) ? ", constants rebuilt on every state" : "",
-                (v & PERF_OFF_VERTEX) ? ", vertex copies per draw" : "",
-                (v & PERF_OFF_FLIP) ? ", Flip waits for the GPU" : "",
-                (v & PERF_OFF_LEAD) ? ", Flip never holds the CPU to the GPU (no lead bound)" : "");
-    hal_perf_off = v;
 }
 
 /* 16:16 address of something inside the block, for DDRAW16. */

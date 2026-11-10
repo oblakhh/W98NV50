@@ -28,24 +28,6 @@ void hal_log(const char *fmt, ...);
 /* a DWORD of HKLM\Software\nvlegacy\nv50, 0 when absent or not a DWORD */
 DWORD hal_reg_dword(const char *name);
 
-/* PerfOff (hal32/README.md "PerfOff"): HKLM\Software\nvlegacy\nv50
- * PerfOff (DWORD, absent = 0), read at every ContextCreate and flip chain
- * like Profile. Each bit set puts one of the CPU-time changes of
- * 2026-11-09 back to the behaviour before it, so a regression can be
- * bisected in one VM run. */
-#define PERF_OFF_LOOKUP    0x01u        /* surface handles: linear search, IsBadReadPtr on every buffer lookup */
-#define PERF_OFF_LOG       0x02u        /* port 0xE9 one OUT per character */
-#define PERF_OFF_INDEX     0x04u        /* index range scans and inline indices: the plain C loops */
-#define PERF_OFF_CONSTDIFF 0x08u        /* constants: whole sets pushed, not only the words that changed */
-#define PERF_OFF_CONSTDIRTY 0x10u       /* constants: every render or stage state change rebuilds them all */
-#define PERF_OFF_VERTEX    0x20u        /* vertices: every DX8 draw copies its own, streams bound again */
-#define PERF_OFF_FLIP      0x40u        /* Flip waits for the new picture's GPU work before it returns */
-#define PERF_OFF_LEAD      0x80u        /* latest wins: a Flip the rule lets through returns without any GPU wait
-                                         * (the CPU runs as far ahead as the pushbuffer lets it; flip.c flip_lead) */
-extern DWORD hal_perf_off;
-#define PERF_OLD(bit)      ((hal_perf_off & (bit)) != 0)
-void hal_read_perf_off(void);           /* the registry value, logged when it changes */
-
 /* vxd.c: nv50core.vxd through this process's handle */
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size);   /* 0 or a Win32 error */
 /* HAL entry tracing: another process's call while one is inside is logged */

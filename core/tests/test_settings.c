@@ -443,7 +443,7 @@ static void test_lead(void)
     for (i = 1; i <= 4; i++) CHECK_EQ(nv50_flip_lead(h, 4, &p, 200 + i), 0);
     for (i = 5; i <= 12; i++) CHECK_EQ(nv50_flip_lead(h, 4, &p, 200 + i), 200 + i - 4);
     /* n = 0 (no bound): the fence itself, so a wait on it is a wait for
-     * this Flip's own work, the behaviour PerfOff 0x40 restores */
+     * this Flip's own work (how Flip waited before the run-ahead) */
     CHECK_EQ(nv50_flip_lead(h, 0, &p, 55), 55);
     /* a position past the end (a smaller n than before) starts over */
     p = 7;

@@ -100,8 +100,8 @@ stabilisation and compatibility, then OpenGL (section 6).
   HAL's flip log shows a bimodal rate of new display starts with vsync off:
   either ~one per refresh (60/s) or only 4-8/s per 600-flip window, in
   windows at ~90-110 flips/s (e.g. "600 in 5252 ms ... 18 starts
-  written"). Not the D3D run-ahead (PerfOff 0x40): with it disabled the
-  low windows stay; the pre-optimisation log of 2026-11-09 has one such
+  written"). Not the D3D run-ahead: with it switched off the low windows
+  stay; the pre-optimisation log of 2026-11-09 has one such
   window too (99.8 flips/s, 11.3 starts/s). DirectDraw flips are fine
   (ddtest vsync off: ~70 starts/s at 75 Hz). Mechanism (static analysis
   of hal32/flip.c, 2026-11-09 evening, not yet measured): under latest
@@ -115,19 +115,20 @@ stabilisation and compatibility, then OpenGL (section 6).
   flip_write's chan_wait for the GPU to get through the burst (hundreds
   of ms). Every frame of a burst carries nearly the same application
   clock, so the animation freezes and jumps at the rate of the bursts:
-  the 4-8 starts a second. PerfOff 0x40 only moves the wait into the
-  same Flip, hence "the low windows stay". Fix on branch
-  `worktree-agent-a99d55069ed83b071` (flip.c `flip_lead`, FLIP_LEAD 2,
-  PerfOff 0x80 lifts it; core/settings.c `nv50_flip_lead`, unit-tested):
-  every Direct3D Flip under latest wins first waits for the GPU work of
-  the Flip two before it, so the CPU is at most two frames ahead, the
-  GPU always has a frame queued, and the queued start's work is done by
-  the time the display takes the one before it. To measure: 3DMark2001
-  fill-rate tests with vsync off, the flip log's starts per 600 flips
-  (expect ~one per refresh) and the score (expect unchanged; a
-  `flip_lead` wait per Flip with small pushbuffer bytes per frame would
-  mean the GPU starves between frames, then FLIP_LEAD 3). Beyond it, the
-  display-side fixes stay open: a GPU-side flip (nouveau's
+  the 4-8 starts a second. Without the run-ahead the wait only moves
+  into the same Flip, hence "the low windows stay". *Fixed 2026-11-09
+  evening* (4efb91b, flip.c `flip_lead`, FLIP_LEAD 2; core/settings.c
+  `nv50_flip_lead`, unit-tested): every Direct3D Flip under latest wins
+  first waits for the GPU work of the Flip two before it, so the CPU is
+  at most two frames ahead, the GPU always has a frame queued, and the
+  queued start's work is done by the time the display takes the one
+  before it. Measured 2026-11-10 (STATUS.md, the 3DMark2001 bisection,
+  run 4): fill rate multi-texturing 60 starts a second (16-20 before),
+  the score unchanged; still 10-11 starts a second in 3DMark's title and
+  loading windows (~100 fps), a residual case (a `flip_lead` wait per
+  Flip with small pushbuffer bytes per frame would mean the GPU starves
+  between frames, then FLIP_LEAD 3). Beyond it, the display-side fixes
+  stay open: a GPU-side flip (nouveau's
   nv50_display_flip_next: an EVO base/sync channel per head acquiring a
   semaphore the render channel releases after the resolve, so the start
   changes the moment the frame is done with no CPU in the loop; needs the
@@ -178,11 +179,12 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 - **CPU time per frame (2026-11-09)**: hash lookups, SSE2 index work,
   constants as differences, vertex copies reused within a call, Flip
-  running one frame ahead; each switchable with PerfOff
-  (hal32/README.md "PerfOff"). *Open until the VM runs d3d8test, d3dtest,
-  ddtest (0 failures), 3DMark2001 with the profile (the APS water),
-  3DMark2000 and Dink with them, and with PerfOff 0x7f for comparison.*
-  Not done: VRAM copies of the DX8 vertex/index buffers (needs the
+  running one frame ahead (hal32/README.md "The CPU-time changes of
+  2026-11-09"). *Done (STATUS.md 2026-11-09 and 2026-11-10): d3d8test,
+  d3dtest, ddtest 0 failures, 3DMark2001 (APS water clean, +13 % against
+  the code before) and 3DMark2000 with them; they are the code now, the
+  PerfOff switches that could undo them gone on 2026-11-10 (the old code
+  is in git).* Not done: VRAM copies of the DX8 vertex/index buffers (needs the
   D3DBuffer callbacks, docs/ddi/open-questions.md 19/21), the REF_CNT
   wait-for-idle at every kick (needs a measurement of the 3D QUERY_GET
   fence against 2D copies on the card).

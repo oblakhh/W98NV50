@@ -365,36 +365,20 @@ image base 0xBFE80000, as KERNEL32 0xBFF70000 and USER32 0xBFC00000), so
 the DLL's one import table holds in every process; check_imports allows
 kernel32, user32 and advapi32.
 
-## PerfOff: bisecting the CPU-time changes of 2026-11-09
+## The CPU-time changes of 2026-11-09
 
-`HKLM\Software\nvlegacy\nv50`, DWORD value `PerfOff` (absent = 0 = every
-change on), read at every ContextCreate and every new flip chain (so
-DirectDraw-only programs see it too); the log says `PerfOff <value> (was
-...)` when it changes. Each bit set puts one change back to the behaviour
-before it (hal.h `PERF_OFF_*`), so one VM run with a value per suspect
-tells which change a regression comes from:
+Until 2026-11-10 each of these changes, and the Flip lead bound of the
+evening, could be switched back to the behaviour before it with bits of
+the registry value `PerfOff`, to bisect a regression in one VM run.
+They were removed once measured: the changes together gave 3DMark2001
++13 %, and the lead bound fixed the vsync-off stutter at no score cost
+(docs/hw/STATUS.md: 2026-11-09 "HAL CPU-time changes", 2026-11-10
+run 4). The old behaviour is in git, in the
+commit before the one that removed the switches (`p6: hal: drop the
+PerfOff switches`). What each change does, and what to look for when
+it is suspected:
 
-| Bit | Value | Old behaviour when set | Change it undoes |
-| --- | --- | --- | --- |
-| 0 | 0x01 | surface handles found by a linear search of 16384 entries; `IsBadReadPtr` twice on every buffer lookup | hash index over (DirectDraw local, handle) |
-| 1 | 0x02 | the log leaves through one `OUT` to port 0xE9 per character | one `REP OUTSB` per line |
-| 2 | 0x04 | index ranges scanned and indices pushed with the plain C loops | SSE2 scans and copies, DX7 indices in packets |
-| 3 | 0x08 | every constant upload sends the whole set | only the words that differ from what the buffer holds |
-| 4 | 0x10 | every render and stage state change rebuilds all constants | only the states the constants read |
-| 5 | 0x20 | every DX8 draw copies its vertices and binds its streams again | a call's copies reused, unchanged bindings kept |
-| 6 | 0x40 | Flip waits for the new picture's GPU work | vsync off: a Direct3D frame's start is written once its GPU work is done, at the latest by the next Flip |
-| 7 | 0x80 | a Flip the latest-wins rule lets through returns without any GPU wait (the CPU runs as far ahead as the pushbuffer lets it) | vsync off: every Direct3D Flip waits for the GPU work of the Flip two before it (flip.c `FLIP_LEAD`), 2026-11-09 evening |
-
-    REGEDIT4
-
-    [HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50]
-    "PerfOff"=dword:000000ff
-
-(0xff: everything as before; 0x7f everything as before but the lead bound.)
-
-What each one does, and what to look for when it is suspected:
-
-- **0x01 lookups** (d3d/context.c, d3d/hidx.h): `(DirectDraw local,
+- **Handle lookups** (d3d/context.c, d3d/hidx.h): `(DirectDraw local,
   handle)` hashed to a chain of table entries; the match is still the
   entry's own fields, so an entry in no chain is found by nothing (the
   log says `handle N (entry M): not in the hash index` if one ever goes
@@ -403,9 +387,9 @@ What each one does, and what to look for when it is suspected:
   process's copy (SURFCOPY) is not probed with IsBadReadPtr any more.
   Suspect it for: draws refused with "no vertices on a stream" / "no
   index buffer", textures or render targets not found.
-- **0x02 log** (nv50hal.c): `REP OUTSB` per line. Suspect it for: a log
+- **Log output** (nv50hal.c): `REP OUTSB` per line. Suspect it for: a log
   with characters missing or doubled.
-- **0x04 indices** (d3d/idx.h, dp2.c index_range and vertices_used,
+- **Indices** (d3d/idx.h, dp2.c index_range and vertices_used,
   draw.c draw_elements and draw_indexed): the same index range and the
   same VB_ELEMENT words, 16 bytes at a time; DX7 indexed tokens in
   packets of up to 2047 words instead of a header per pair. The scan is
@@ -414,27 +398,28 @@ What each one does, and what to look for when it is suspected:
   (applications pass 0..all of the buffer) and a narrower one draws
   spikes (vertices outside the copy read as (0, 0, 0, 0)). Suspect it
   for: spikes, missing triangles, wrong geometry in indexed draws.
-- **0x08 constant differences** (pushbuf/g3d.c g3d_cb_update, draw.c
+- **Constant differences** (pushbuf/g3d.c g3d_cb_update, draw.c
   cb_data): only the words that differ from the HAL's copy of each
   constant buffer go out; `constants` bytes per frame drop. Suspect it
   for: wrong lighting, colours, transforms, fog, the APS water (the
   constants a draw sees are the ones before it plus the changed words).
-- **0x10 constant rebuilds** (draw.c d3d_set_rs / d3d_set_tss,
+- **Constant rebuilds** (draw.c d3d_set_rs / d3d_set_tss,
   tnl.c tnl_constants): a render state set to the value it has, or one
   of the raster states no constant reads (Z, stencil, blending, alpha
   test, cull, fill, shade, colour mask), and the stage states other than
   the bump-env ones no longer rebuild the constants; WORLD1..3 are not
   computed for programs that read no constant that far. `vs const` and
-  `ps const` counts drop. Suspect it for the same symptoms as 0x08,
+  `ps const` counts drop. Suspect it for the same symptoms as the
+  constant differences,
   especially after a state change: fog, ambient, texture factor, point
   size, bump mapping.
-- **0x20 vertices** (d3d/vtx.h, draw.c copy_streams): a DX8 draw whose
+- **Vertices** (d3d/vtx.h, draw.c copy_streams): a DX8 draw whose
   every stream lies inside a copy made earlier in the same
   DrawPrimitives2 call uses it (`vertex reuses`); a draw that would bind
   exactly what is bound binds nothing (`binds kept`); no
   VERTEX_ARRAY_FLUSH without a CPU write; copies with 16-byte stores.
   Suspect it for: vertices from the wrong object or frame, spikes.
-- **0x40 Flip** (flip.c, "Running ahead"): under the latest-wins rule
+- **Flip runs ahead** (flip.c, "Running ahead"): under the latest-wins rule
   (vsync off, no frame limit; vsync on and frame limits wait as before),
   a Direct3D frame whose rule lets it be shown but whose GPU work is not
   done returns from Flip at once; the first HAL entry that finds the work done writes its start,
@@ -443,7 +428,7 @@ What each one does, and what to look for when it is suspected:
   log's `written after Flip returned (run ahead)` counts them. Suspect
   it for: tearing with vsync on, a frame shown late or not at all, a
   program that stops drawing and shows the frame before its last.
-- **0x80 lead bound** (flip.c flip_lead, `FLIP_LEAD` 2, core/settings.c
+- **Lead bound** (flip.c flip_lead, `FLIP_LEAD` 2, core/settings.c
   `nv50_flip_lead`): under latest wins a Flip whose target is queued (the
   last start not taken yet) or is the start on screen returned without any
   GPU wait, so between two take points the CPU submitted as many frames as
@@ -473,7 +458,7 @@ Not done, and why (2026-11-09):
   memory and seeing every lock with its DISCARD/NOOVERWRITE flags
   (docs/ddi/open-questions.md 19 and 21, DESIGN.md "Vertex and index
   buffers"): a DDI change to be traced in the VM first. Inside one call
-  the copies are reused (0x20).
+  the copies are reused (Vertices, above).
 - **The REF_CNT at the end of every kick** (blt.c submit, pb_ref). The
   puller waits for the engine to go idle before it sets the counter, so
   every kick drains the GPU (a bubble per DrawPrimitives2 call; 258

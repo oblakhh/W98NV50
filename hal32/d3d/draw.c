@@ -119,7 +119,7 @@ static BOOL rs_raster_only(DWORD rs)
 
 void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
 {
-    if (!PERF_OLD(PERF_OFF_CONSTDIRTY) && rs < 256) {
+    if (rs < 256) {
         BOOL same = c->rs[rs] == v;     /* the hardware state and the constants are made from c->rs */
         c->rs[rs] = v;
         ff_state_set_rs(&c->ff, rs, v);
@@ -128,7 +128,6 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
         if (!rs_raster_only(rs)) c->dirty |= D3DDIRTY_VSCONST | D3DDIRTY_PSCONST;
         return;
     }
-    if (rs < 256) c->rs[rs] = v;
     ff_state_set_rs(&c->ff, rs, v);
     c->dirty |= D3DDIRTY_RS | D3DDIRTY_VSCONST | D3DDIRTY_PSCONST;
 }
@@ -145,6 +144,7 @@ static BOOL tss_in_constants(DWORD tss)
 
 void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
 {
+    BOOL same;
     if (stage >= FF_MAX_STAGES) return;
     if (tss < 32) c->ts_raw[stage][tss] = v;
     if (tss == D3DTSS_TEXTUREMAP) {     /* DX7: a CreateSurfaceEx handle */
@@ -164,18 +164,11 @@ void d3d_set_tss(D3DCTX *c, DWORD stage, DWORD tss, DWORD v)
         else if (tss == D3DTSS_MIPFILTER) v = v == D3DTEXF_NONE ? D3DTFP_NONE : v == D3DTEXF_POINT ? D3DTFP_POINT
                                               : D3DTFP_LINEAR;
     }
-    if (!PERF_OLD(PERF_OFF_CONSTDIRTY)) {
-        BOOL same = tss < 32 && c->ts[stage][tss] == v;
-        if (tss < 32) c->ts[stage][tss] = v;
-        if (tss == D3DTSS_ADDRESS) c->ts[stage][D3DTSS_ADDRESSU] = c->ts[stage][D3DTSS_ADDRESSV] = v;
-        ff_state_set_tss(&c->ff, stage, tss, v);
-        if (!same && tss_in_constants(tss)) c->dirty |= D3DDIRTY_PSCONST;
-        return;
-    }
+    same = tss < 32 && c->ts[stage][tss] == v;
     if (tss < 32) c->ts[stage][tss] = v;
     if (tss == D3DTSS_ADDRESS) c->ts[stage][D3DTSS_ADDRESSU] = c->ts[stage][D3DTSS_ADDRESSV] = v;
     ff_state_set_tss(&c->ff, stage, tss, v);
-    c->dirty |= D3DDIRTY_PSCONST;
+    if (!same && tss_in_constants(tss)) c->dirty |= D3DDIRTY_PSCONST;
 }
 
 /* ------------------------------------------------------ program cache */
@@ -567,10 +560,10 @@ static void bind_streams(const PROG *vp, const FVFINFO *v, const DWORD *stride, 
  *
  * Since 2026-11-09 an upload goes out as a difference against a copy of
  * what the buffer holds (g3d_cb_update): only the words that changed,
- * the same buffer contents after it as a whole upload gives (PerfOff bit
- * 3: whole uploads). The copy is kept by both ways, and is trusted from
- * the first upload after d3ddraw_cb_reset on, which writes the whole
- * buffer (cb_words says so).
+ * the same buffer contents after it as a whole upload gives (before, every
+ * upload was whole). Whole uploads, which remain for a copy not yet
+ * trusted, keep the copy too; it is trusted from the first upload after
+ * d3ddraw_cb_reset on, which writes the whole buffer (cb_words says so).
  */
 #define CB_SHADOW_WORDS (G3D_CB_VS_USER_SIZE / 4)    /* the largest bound size; uploads reach 256 vec4 at most */
 static DWORD cb_words[4];               /* words the last upload wrote to each buffer (data, not fill) */
@@ -594,7 +587,7 @@ static void cb_data(DWORD buf, const u32 *data, DWORD words, DWORD size)
     DWORD fill = size / 4, total, i;
     if (cb_words[buf] > fill) fill = cb_words[buf];
     total = fill > words ? fill : words;
-    if (!PERF_OLD(PERF_OFF_CONSTDIFF) && cb_known[buf] && total <= CB_SHADOW_WORDS) {
+    if (cb_known[buf] && total <= CB_SHADOW_WORDS) {
         DWORD sent = g3d_cb_update(chan_pb(), buf, cb_shadow[buf], data, words, fill);
         PROF_BYTES(PB_CONST, 4 * sent);
     } else {
@@ -702,7 +695,6 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
     float x = (float)c->vx, y = (float)c->vy, fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
     /* upload_cb reads k[0, nvec) only (sh_nv50_build_user_cb) */
-    if (PERF_OLD(PERF_OFF_CONSTDIRTY)) nvec = 256;
     ZeroMemory(k, nvec * sizeof k[0]);
     /* XYZRHW: screen -> clip (ffconst.h); D3D's pixel centres (pixel i
      * at x = i, at window x = i + 0.5) are the viewport's half pixel */
@@ -969,7 +961,7 @@ void d3d_vertices(D3DCTX *c, const BYTE *base, DWORD stride, DWORD fvf, DWORD co
 /* the streams of `call` into the vertex ring, one allocation, each
  * stream's copy 16-byte aligned; FALSE: they do not fit. *wrote: the CPU
  * wrote into the ring (the vertex fetch must be flushed). Since
- * 2026-11-09 (PerfOff bit 5: every draw copies) a draw whose every stream
+ * 2026-11-09 (before, every draw copied its own) a draw whose every stream
  * lies in a copy made earlier in this call takes those (vtx.h); copies
  * are remembered when they hold only the source's bytes (no zeros past
  * the buffer's end). */
@@ -978,7 +970,7 @@ static BOOL copy_streams(BOOL *wrote)
     DWORD s, total = 0, off[D3D_MAX_STREAMS], gen;
     u64 gpu, hit[D3D_MAX_STREAMS];
     BYTE *dst;
-    BOOL reuse = !PERF_OLD(PERF_OFF_VERTEX);
+    BOOL reuse = TRUE;                  /* every stream so far lies in an earlier copy */
     *wrote = FALSE;
     gen = d3dhw_ring_gen();
     for (s = 0; s < D3D_MAX_STREAMS; s++) {
@@ -1014,8 +1006,7 @@ static BOOL copy_streams(BOOL *wrote)
     for (s = 0; s < D3D_MAX_STREAMS; s++)
         if (call.bytes[s]) {
             DWORD n = call.avail[s] < call.bytes[s] ? call.avail[s] : call.bytes[s];
-            if (PERF_OLD(PERF_OFF_VERTEX)) CopyMemory(dst + off[s], call.base[s], n);
-            else vtx_copy(dst + off[s], call.base[s], n);
+            vtx_copy(dst + off[s], call.base[s], n);
             if (n < call.bytes[s]) ZeroMemory(dst + off[s] + n, call.bytes[s] - n);
             call.gpu[s] = gpu + off[s];
             if (n == call.bytes[s]) vtx_cache_add(&vcache, call.base[s], n, call.gpu[s], gen);
@@ -1031,7 +1022,7 @@ static BOOL copy_streams(BOOL *wrote)
 static BOOL binding_kept(const PROG *vp)
 {
     DWORD s;
-    if (PERF_OLD(PERF_OFF_VERTEX) || !st.vtx_gen || st.b_vp != vp || st.b_streams != call.lay.streams ||
+    if (!st.vtx_gen || st.b_vp != vp || st.b_streams != call.lay.streams ||
         memcmp(&call.lay, &st.b_lay, sizeof call.lay))
         return FALSE;
     for (s = 0; s < D3D_MAX_STREAMS; s++)
@@ -1303,7 +1294,7 @@ again:
             PROF_POP(PC_VTX);
             return FALSE;
         }
-        if (wrote || PERF_OLD(PERF_OFF_VERTEX)) vtx_flush();   /* nothing new in the ring: nothing to flush */
+        if (wrote) vtx_flush();         /* nothing new in the ring: nothing to flush */
     } else {
         /* the call's vertices copied by an earlier token (DX7, or bound
          * again after a DX8 draw): this draw reads them too, so their
@@ -1359,63 +1350,36 @@ static void draw_arrays(DWORD prim, DWORD first, DWORD count)
 static void draw_indexed(DWORD prim, const WORD *idx, DWORD n, DWORD per, DWORD step, DWORD base)
 {
     struct pb *p = chan_pb();
-    DWORD i, k, list[2], nl = 0;
+    DWORD i;
     if (!n) return;
-    if (!PERF_OLD(PERF_OFF_INDEX)) {
-        /* The same indices in the same order, but as Mesa and the DX8 path
-         * (draw_elements) send them: an odd first one through U32, then
-         * the pairs in non-incrementing VB_ELEMENT_U16 packets of up to
-         * 2047 words, instead of a method header per pair (8 bytes for
-         * two indices, 2026-11-09) */
+    /* As Mesa and the DX8 path (draw_elements) send them: an odd first
+     * one through U32, then the pairs in non-incrementing VB_ELEMENT_U16
+     * packets of up to 2047 words (until 2026-11-09 a method header per
+     * pair, 8 bytes for two indices) */
 #define IDX(j) ((DWORD)idx[((j) / per) * step + (j) % per])
-        PROF_PUSH(PC_IDX);
-        PROF_BYTES(PB_IDX, 2 * n + (n & 1) * 6 + (n / 4094 + 1) * 4);
-        pb_space(p, 6);
-        m1(NV50_3D_VB_ELEMENT_BASE, base);
-        m1(NV50_3D_VERTEX_BEGIN_GL, prim);
-        i = 0;
-        if (n & 1) {
-            pb_method1(p, S3D, NV50_3D_VB_ELEMENT_U32, IDX(0));
-            i = 1;
-        }
-        while (i < n) {
-            DWORD w = (n - i) / 2 < 2047 ? (n - i) / 2 : 2047, j;
-            if (!pb_space(p, w + 1)) break;
-            pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U16, w);
-            if (step == per) {          /* contiguous (all but INDEXEDTRIANGLELIST): SSE2 (idx.h) */
-                idx_pack16((u32 *)&p->base[p->cur], idx + i, w, 0);
-                __asm__ volatile("" ::: "memory");
-                p->cur += w;
-                i += 2 * w;
-            } else
-                for (j = 0; j < w; j++, i += 2) pb_push(p, IDX(i) | IDX(i + 1) << 16);
-        }
-#undef IDX
-        pb_space(p, 4);
-        m1(NV50_3D_VERTEX_END_GL, 0);
-        m1(NV50_3D_VB_ELEMENT_BASE, 0);
-        PROF_POP(PC_IDX);
-        return;
-    }
     PROF_PUSH(PC_IDX);
-    PROF_BYTES(PB_IDX, (n + 1) / 2 * 8);    /* a method header and a word per pair */
-    pb_space(p, 8);
+    PROF_BYTES(PB_IDX, 2 * n + (n & 1) * 6 + (n / 4094 + 1) * 4);
+    pb_space(p, 6);
     m1(NV50_3D_VB_ELEMENT_BASE, base);
     m1(NV50_3D_VERTEX_BEGIN_GL, prim);
-    /* pairs into VB_ELEMENT_U16, an odd last one alone */
-    for (i = 0; i < n; i++) {
-        DWORD v = idx[(i / per) * step + i % per];
-        list[nl++] = v;
-        if (nl == 2) {
-            pb_space(p, 4);
-            pb_method1(p, S3D, NV50_3D_VB_ELEMENT_U16, list[0] | list[1] << 16);
-            nl = 0;
-        }
+    i = 0;
+    if (n & 1) {
+        pb_method1(p, S3D, NV50_3D_VB_ELEMENT_U32, IDX(0));
+        i = 1;
     }
-    for (k = 0; k < nl; k++) {
-        pb_space(p, 4);
-        pb_method1(p, S3D, NV50_3D_VB_ELEMENT_U32, list[k]);
+    while (i < n) {
+        DWORD w = (n - i) / 2 < 2047 ? (n - i) / 2 : 2047, j;
+        if (!pb_space(p, w + 1)) break;
+        pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U16, w);
+        if (step == per) {          /* contiguous (all but INDEXEDTRIANGLELIST): SSE2 (idx.h) */
+            idx_pack16((u32 *)&p->base[p->cur], idx + i, w, 0);
+            __asm__ volatile("" ::: "memory");
+            p->cur += w;
+            i += 2 * w;
+        } else
+            for (j = 0; j < w; j++, i += 2) pb_push(p, IDX(i) | IDX(i + 1) << 16);
     }
+#undef IDX
     pb_space(p, 4);
     m1(NV50_3D_VERTEX_END_GL, 0);
     m1(NV50_3D_VB_ELEMENT_BASE, 0);
@@ -1437,8 +1401,7 @@ static void draw_inline(D3DCTX *c, DWORD prim, const BYTE *v, DWORD count)
         return;
     }
     PROF_BYTES(PB_VTX, bytes);
-    if (PERF_OLD(PERF_OFF_VERTEX)) CopyMemory(dst, v, bytes);
-    else vtx_copy(dst, v, bytes);
+    vtx_copy(dst, v, bytes);
     vtx_flush();
     sz[0] = bytes;
     bind_streams(st.vp, &call.lay, call.stride, gpu, sz);   /* DX7: the FVF reads stream 0 only */
@@ -1544,7 +1507,7 @@ static BOOL prim8(DWORD pt, DWORD n, DWORD *prim, DWORD *nverts)
 static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DWORD sub)
 {
     struct pb *p = chan_pb();
-    DWORD i = 0, j, k;
+    DWORD i = 0, k;
     PROF_PUSH(PC_IDX);
     PROF_BYTES(PB_IDX, istride == 4 ? 4 * n : 2 * n + (n & 1) * 6);
     pb_space(p, 2);
@@ -1555,13 +1518,10 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
             k = n - i < 2047 ? n - i : 2047;
             if (!pb_space(p, k + 1)) break;
             pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U32, k);
-            if (!PERF_OLD(PERF_OFF_INDEX)) {    /* SSE2 (idx.h), the same words */
-                idx_pack32((u32 *)&p->base[p->cur], (const u32 *)x + i, k, sub);
-                __asm__ volatile("" ::: "memory");
-                p->cur += k;
-                i += k;
-            } else
-                for (j = 0; j < k; j++) pb_push(p, x[i++] - sub);
+            idx_pack32((u32 *)&p->base[p->cur], (const u32 *)x + i, k, sub);   /* SSE2 (idx.h) */
+            __asm__ volatile("" ::: "memory");
+            p->cur += k;
+            i += k;
         }
     } else {
         const WORD *x = (const WORD *)ib;
@@ -1573,13 +1533,10 @@ static void draw_elements(DWORD prim, const BYTE *ib, DWORD istride, DWORD n, DW
             k = (n - i) / 2 < 2047 ? (n - i) / 2 : 2047;
             if (!pb_space(p, k + 1)) break;
             pb_begin_ni(p, S3D, NV50_3D_VB_ELEMENT_U16, k);
-            if (!PERF_OLD(PERF_OFF_INDEX)) {
-                idx_pack16((u32 *)&p->base[p->cur], x + i, k, sub);
-                __asm__ volatile("" ::: "memory");
-                p->cur += k;
-                i += 2 * k;
-            } else
-                for (j = 0; j < k; j++, i += 2) pb_push(p, (((DWORD)x[i] - sub) & 0xFFFF) | ((DWORD)x[i + 1] - sub) << 16);
+            idx_pack16((u32 *)&p->base[p->cur], x + i, k, sub);
+            __asm__ volatile("" ::: "memory");
+            p->cur += k;
+            i += 2 * k;
         }
     }
     pb_space(p, 2);
