@@ -19,8 +19,10 @@
  *               (disp_state FAILED) it stays usable, for the next start
  *   Direct3D and DirectDraw (full screen)
  *               vsync (application / always on / always off), the frame
- *               limit (none, 1/2, 1/3, 1/4 of the refresh rate, in Hz when
- *               SCANOUT_STATUS knows the frame time) and anisotropic
+ *               limit (a trackbar: none, then at most 15, 20 .. 200 fps;
+ *               beside it the value and, with the refresh SCANOUT_STATUS
+ *               knows, "2x of 60 Hz" / "every 2nd refresh"; 2026-11-10,
+ *               until then a list of 1/2..1/4 of the refresh) and anisotropic
  *               filtering (the application's choice, or forced 2x..16x on
  *               linear minification, T9; windowed Direct3D too), and
  *               antialiasing (FSAA, T10: the application's choice, or
@@ -71,6 +73,7 @@
 #include <ole2.h>
 #include <shlobj.h>
 #include <prsht.h>
+#include <commctrl.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include "nv50core/api.h"
@@ -228,6 +231,54 @@ static const DWORD aniso_levels[5] = { NV50_ANISO_APP, 2, 4, 8, 16 };
 static const char *const fsaa_items[4] = { "Application's choice", "2x", "4x", "8x" };
 static const DWORD fsaa_levels[4] = { NV50_FSAA_APP, 2, 4, 8 };
 
+/* The frame limit's trackbar: position 0 none, k = 1..FPS_POS_MAX is
+ * 10 + 5k fps (15..200) */
+#define FPS_POS_MAX     ((NV50_FPS_MAX_HI - 10) / NV50_FPS_MAX_STEP)
+
+static DWORD fps_of_pos(LRESULT pos)
+{
+    if (pos <= 0) return 0;
+    if (pos > (LRESULT)FPS_POS_MAX) pos = FPS_POS_MAX;
+    return 10 + NV50_FPS_MAX_STEP * (DWORD)pos;
+}
+
+static DWORD pos_of_fps(DWORD fps)
+{
+    if (!fps) return 0;
+    if (fps < NV50_FPS_MAX_LO) fps = NV50_FPS_MAX_LO;
+    if (fps > NV50_FPS_MAX_HI) fps = NV50_FPS_MAX_HI;
+    return (fps - 10) / NV50_FPS_MAX_STEP;
+}
+
+/* Beside the trackbar: "None" or "at most 120 fps", and with a known
+ * refresh how it relates to it (two lines) */
+static void fps_value(HWND h, const struct page *p, DWORD fps)
+{
+    char t[80], r[40];
+    DWORD n;
+    r[0] = 0;
+    if (!fps) {
+        lstrcpyA(t, "None");
+        if (p->hz) wsprintfA(r, "the display: %lu Hz", p->hz);
+    } else {
+        wsprintfA(t, "at most %lu fps", fps);
+        if (p->hz && fps == p->hz) {
+            lstrcpyA(r, "the refresh rate");
+        } else if (p->hz && fps > p->hz && fps % p->hz == 0) {
+            wsprintfA(r, "%lux of %lu Hz", fps / p->hz, p->hz);
+        } else if (p->hz && fps < p->hz && p->hz % fps == 0) {
+            n = p->hz / fps;
+            wsprintfA(r, "every %lu%s refresh", n, n == 2 ? "nd" : n == 3 ? "rd" : "th");
+        }
+    }
+    if (r[0]) {
+        lstrcatA(t, "\r\n(");
+        lstrcatA(t, r);
+        lstrcatA(t, ")");
+    }
+    SetDlgItemTextA(h, IDC_FPS_VAL, t);
+}
+
 static int fsaa_index(DWORD a)
 {
     int i;
@@ -322,7 +373,8 @@ static void show(HWND h, struct page *p)
     SendDlgItemMessageA(h, IDC_SCALE1, CB_SETCURSEL, (WPARAM)(s->scale1 >= 1 && s->scale1 <= 3 ? s->scale1 - 1 : 0), 0);
     SendDlgItemMessageA(h, IDC_SCALE2, CB_SETCURSEL, (WPARAM)(s->scale2 >= 1 && s->scale2 <= 3 ? s->scale2 - 1 : 0), 0);
     CheckRadioButton(h, IDC_VSYNC_APP, IDC_VSYNC_OFF, IDC_VSYNC_APP + (int)(s->vsync <= 2 ? s->vsync : 0));
-    SendDlgItemMessageA(h, IDC_FPS, CB_SETCURSEL, (WPARAM)(s->fps_div >= 1 && s->fps_div <= 4 ? s->fps_div - 1 : 0), 0);
+    SendDlgItemMessageA(h, IDC_FPS, TBM_SETPOS, TRUE, (LPARAM)pos_of_fps(s->fps_max));
+    fps_value(h, p, s->fps_max);
     SendDlgItemMessageA(h, IDC_ANISO, CB_SETCURSEL, (WPARAM)aniso_index(s->aniso), 0);
     SendDlgItemMessageA(h, IDC_FSAA, CB_SETCURSEL, (WPARAM)fsaa_index(s->fsaa), 0);
     fsaa_note(h, p, s->fsaa);
@@ -387,8 +439,9 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
     sel = SendDlgItemMessageA(h, IDC_SCALE2, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 3 && (u32)sel + 1 != p->cur.scale2) s->scale2 = (u32)sel + 1;
     if ((v = checked(h, IDC_VSYNC_APP, 3)) >= 0 && (u32)v != p->cur.vsync) s->vsync = (u32)v;
-    sel = SendDlgItemMessageA(h, IDC_FPS, CB_GETCURSEL, 0, 0);
-    if (sel >= 0 && sel < 4 && (u32)sel + 1 != p->cur.fps_div) s->fps_div = (u32)sel + 1;
+    sel = SendDlgItemMessageA(h, IDC_FPS, TBM_GETPOS, 0, 0);
+    if (fps_of_pos(sel) != p->cur.fps_max) s->fps_max = fps_of_pos(sel);
+    s->fps_div = 1;                     /* retired (api.h): the VxD stores 1 */
     sel = SendDlgItemMessageA(h, IDC_ANISO, CB_GETCURSEL, 0, 0);
     if (sel >= 0 && sel < 5 && aniso_levels[sel] != p->cur.aniso) s->aniso = aniso_levels[sel];
     sel = SendDlgItemMessageA(h, IDC_FSAA, CB_GETCURSEL, 0, 0);
@@ -403,16 +456,15 @@ static void read_controls(HWND h, const struct page *p, struct nv50_settings *s)
 
 static void fill_lists(HWND h, const struct page *p)
 {
-    char t[80];
-    DWORD d;
+    DWORD f;
     int i;
-    for (d = 1; d <= NV50_FPS_DIV_MAX; d++) {
-        if (d == 1 && p->hz) wsprintfA(t, "None (the display runs at %lu Hz)", p->hz);
-        else if (d == 1) lstrcpyA(t, "None");
-        else if (p->hz) wsprintfA(t, "1/%lu: at most %lu fps at %lu Hz", d, (p->hz + d / 2) / d, p->hz);
-        else wsprintfA(t, "1/%lu of the refresh rate", d);
-        SendDlgItemMessageA(h, IDC_FPS, CB_ADDSTRING, 0, (LPARAM)t);
-    }
+    (void)p;
+    /* the frame limit: arrows one step (5 fps), page up/down 20 fps; ticks
+     * at 30, 60 .. 180 fps (and the ends) */
+    SendDlgItemMessageA(h, IDC_FPS, TBM_SETRANGE, TRUE, MAKELONG(0, FPS_POS_MAX));
+    SendDlgItemMessageA(h, IDC_FPS, TBM_SETLINESIZE, 0, 1);
+    SendDlgItemMessageA(h, IDC_FPS, TBM_SETPAGESIZE, 0, 4);
+    for (f = 30; f < NV50_FPS_MAX_HI; f += 30) SendDlgItemMessageA(h, IDC_FPS, TBM_SETTIC, 0, (LPARAM)pos_of_fps(f));
     for (i = 0; i < 3; i++) {
         SendDlgItemMessageA(h, IDC_SCALE1, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
         SendDlgItemMessageA(h, IDC_SCALE2, CB_ADDSTRING, 0, (LPARAM)scale_items[i]);
@@ -534,10 +586,10 @@ static void page_init(HWND h, struct page *p)
     dc = display_dc(&created);
     p->esc = dc != NULL;
     if (dc) display_dc_done(dc, created);
-    plog("page: SETTINGS_GET %lu (gen %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu), THERM_GET %lu; "
+    plog("page: SETTINGS_GET %lu (gen %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps %lu (0 none)), THERM_GET %lu; "
          "native %d (failed this session %d), escape %s%s", e2, (DWORD)p->cur.gen, (DWORD)p->cur.primary,
          (DWORD)p->cur.secondary, name_of(scale_names, 4, p->cur.scale1), name_of(scale_names, 4, p->cur.scale2),
-         name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_div, p->therm, p->native, p->later,
+         name_of(vsync_names, 3, p->cur.vsync), (DWORD)p->cur.fps_max, p->therm, p->native, p->later,
          p->esc ? "yes" : "no", created ? " (on the data object's device)" : "");
     if (e2) {
         /* nothing to show: the defaults, and Apply will try again */
@@ -605,10 +657,10 @@ static BOOL apply(HWND h, struct page *p)
         complain(h, t);
         return FALSE;
     }
-    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps 1/%lu, fan mode %lu "
+    plog("apply: SETTINGS_SET gen %lu -> %lu: primary %lu, secondary %lu, scaling %s/%s, vsync %s, fps %lu (0 none), fan mode %lu "
          "at %lu %%, anisotropy %lu, fsaa %lu", (DWORD)now.gen, (DWORD)got.gen, (DWORD)got.primary, (DWORD)got.secondary,
          name_of(scale_names, 4, got.scale1), name_of(scale_names, 4, got.scale2), name_of(vsync_names, 3, got.vsync),
-         (DWORD)got.fps_div, (DWORD)got.fan_mode, (DWORD)got.fan_fixed, (DWORD)got.aniso, (DWORD)got.fsaa);
+         (DWORD)got.fps_max, (DWORD)got.fan_mode, (DWORD)got.fan_fixed, (DWORD)got.aniso, (DWORD)got.fsaa);
     p->cur = got;
     p->dirty = 0;
     fan_refresh(h, p);
@@ -691,14 +743,23 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         if ((code == BN_CLICKED && ((id >= IDC_PRIM_1 && id <= IDC_SEC_OFF) || (id >= IDC_VSYNC_APP && id <= IDC_VSYNC_OFF) ||
                                     (id >= IDC_FAN_AUTO && id <= IDC_FAN_VBIOS))) ||
-            (code == CBN_SELCHANGE && (id == IDC_FPS || id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO ||
-                                       id == IDC_FSAA)) ||
+            (code == CBN_SELCHANGE && (id == IDC_SCALE1 || id == IDC_SCALE2 || id == IDC_ANISO || id == IDC_FSAA)) ||
             (code == EN_CHANGE && id == IDC_FAN_PCT)) {
             p->dirty = 1;
             SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
         }
         break;
     }
+    case WM_HSCROLL:                    /* the frame limit's trackbar moved */
+        if (p && !p->loading && lp && GetDlgCtrlID((HWND)lp) == IDC_FPS) {
+            DWORD fps = fps_of_pos(SendDlgItemMessageA(h, IDC_FPS, TBM_GETPOS, 0, 0));
+            fps_value(h, p, fps);
+            if (fps != p->cur.fps_max && !p->dirty) {
+                p->dirty = 1;
+                SendMessageA(GetParent(h), PSM_CHANGED, (WPARAM)h, 0);
+            }
+        }
+        break;
     case WM_TIMER:
         if (p && wp == IDENT_TIMER) identify(h, p, 0);
         if (p && wp == FAN_TIMER) fan_refresh(h, p);
@@ -746,6 +807,7 @@ static UINT CALLBACK page_cb(HWND h, UINT msg, LPPROPSHEETPAGEA psp)
 
 typedef HPROPSHEETPAGE (WINAPI *create_page_fn)(LPCPROPSHEETPAGEA);
 typedef BOOL (WINAPI *destroy_page_fn)(HPROPSHEETPAGE);
+typedef void (WINAPI *init_cc_fn)(void);
 
 static HMODULE comctl32(void)
 {
@@ -877,6 +939,10 @@ static HRESULT STDMETHODCALLTYPE sheet_addpages(IShellPropSheetExt *t, LPFNSVADD
     BOOL ok;
     if (!o->ours) return E_FAIL;
     cc = comctl32();
+    if (cc) {                           /* the trackbar's class (registered already where desk.cpl runs) */
+        init_cc_fn icc = (init_cc_fn)(void *)GetProcAddress(cc, "InitCommonControls");
+        if (icc) icc();
+    }
     create = cc ? (create_page_fn)(void *)GetProcAddress(cc, "CreatePropertySheetPageA") : NULL;
     destroy = cc ? (destroy_page_fn)(void *)GetProcAddress(cc, "DestroyPropertySheetPage") : NULL;
     if (!create) {

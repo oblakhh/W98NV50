@@ -589,6 +589,36 @@ present` (15 cases, also at the end of the full run). Still to do in the
 VM: those runs on both display paths, the flag mapping in the log, the
 3DMark2000 numbers, Donuts.
 
+*Status 2026-11-10 (the frame limit in fps, written on Linux, not yet run
+in the VM):* the owner replaced the refresh fractions (fps_div 1/1..1/4)
+with an absolute limit, also above the refresh, for low input lag while
+simple games stop rendering thousands of frames: `fps_max` (struct
+nv50_settings' last reserved slot, same layout, no API bump; registry
+value "fps_max") 0 = none or 15..200 fps in steps of 5 (the clamp: below
+15 to 15, above 200 to 200, else down to the step). `fps_div` is retired:
+kept for the layout, the clamp stores 1, the HAL ignores it; one
+mechanism. `nv50_flip_rule` takes the frame time: where flips wait for
+the display (on, or application without NOVSYNC) and 1e6 / fps_max is a
+whole number k of frame times within 1 % (2..8: 30/20/15 at 60 Hz, 25 at
+75 Hz), the limit is `takes` = max(k, the application's interval), paced
+on the display without jitter; otherwise `min_us` = 1e6 / fps_max, kept
+by QueryPerformanceCounter in flip.c: a Flip sooner than that after the
+last one let through is held (WASSTILLDRAWING, counted in `limited` and
+in the chain-done line), GetFlipStatus(CANFLIP) likewise. Counted from
+the Flips let through, not from the starts written: under latest wins at
+most one start a refresh is written anyway, so a cap above the refresh
+can only be kept on the Flips (vsync off keeps latest wins for the take).
+The take counting follows up to 8 refreshes (`NV50_FLIP_TAKES_MAX`, was
+4). The tab's frame limit is a trackbar (none, 15..200 fps, the value
+beside it with "2x of 60 Hz" / "every 2nd refresh" when the refresh
+divides); `nvset fps none|N`; `ddtest vsync` sets the 1/N cases as
+30/20/15 fps (60 Hz modes) and adds four (120 fps vsync off, 90 with
+NOVSYNC, 120 under vsync on = the refresh, 45 by time over the waits).
+`d3d8test present` still sets fps_div (another session's file): its
+frame-limit cases fail until it sets fps_max. Still to do in the VM:
+ddtest vsync, 3DMark2001 at vsync off with 120 (the chain-done line
+~120 flips a second), the tab.
+
 **T4 — Fan modes (Linux with the card on nouveau once; VM).** First the
 rule-5 diff of §2.4 (nouveau driving the fan; dump to `ref/dumps/<date>-
 nouveau-fan.txt`; a line in STATUS.md). Then `core/therm.c`: `mode`,

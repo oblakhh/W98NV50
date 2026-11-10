@@ -1,7 +1,9 @@
 /* nv50cpl.rc - the "GeForce" page of Display Properties > Settings >
  * Advanced (docs/drivertab-plan.md T5): four groups, the radio button
  * rows in the order of their api.h values (nv50cpl.h); the Display group
- * is the display policy's (docs/display-policy.md). nv50cpl.c greys what
+ * is the display policy's (docs/display-policy.md); the frame limit a
+ * trackbar (comctl32's msctls_trackbar32) with its value beside it.
+ * nv50cpl.c greys what
  * the screens or the display path do not offer. 256 DLU wide: the page
  * area of Display Properties > Advanced at MS Sans Serif 8 (measured on a
  * screenshot, 2026-11-10), the groups 6 DLU from either edge. */
@@ -33,7 +35,8 @@ BEGIN
     AUTORADIOBUTTON "Always &on", IDC_VSYNC_ON, 120, 120, 56, 10, NOT WS_TABSTOP
     AUTORADIOBUTTON "Al&ways off", IDC_VSYNC_OFF, 180, 120, 60, 10, NOT WS_TABSTOP
     LTEXT           "Frame limit:", IDC_FPS_LBL, 12, 136, 42, 8
-    COMBOBOX        IDC_FPS, 56, 134, 188, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
+    CONTROL         "", IDC_FPS, "msctls_trackbar32", WS_TABSTOP | WS_GROUP, 54, 132, 98, 15
+    LTEXT           "", IDC_FPS_VAL, 154, 132, 90, 16, SS_NOPREFIX | WS_GROUP
     LTEXT           "&Anisotropic filtering:", IDC_ANISO_LBL, 12, 150, 72, 8
     COMBOBOX        IDC_ANISO, 86, 148, 158, 64, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP
     LTEXT           "Antialiasin&g (FSAA):", IDC_FSAA_LBL, 12, 164, 72, 8
