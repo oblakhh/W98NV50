@@ -21,8 +21,8 @@
  * numbers (D3DTEXF_*) for magnification and the mip filter. Vertex
  * declarations (fixed-function vertex shaders) over several streams, with
  * SKIP, a second texture-coordinate set and normals on their own stream.
- * State blocks (recorded, applied, captured, D3DSBT_ALL, MultiplyTransform
- * recorded as its product). A DrawPrimitiveUP array that ends at a
+ * State blocks (recorded, applied, captured, D3DSBT_ALL; MultiplyTransform
+ * while recording is not recorded). A DrawPrimitiveUP array that ends at a
  * PAGE_NOACCESS page, with a stride shorter than the FVF.
  *
  * T9 (aniso_tests): anisotropic filtering at 1x..16x on a floor seen at a
@@ -1336,13 +1336,14 @@ static void lv_draw_rect(int x0, int y0, int x1, int y1, DWORD c)
     IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(LV));
 }
 
-/* A state block recorded as MultiplyTransform(WORLD, translate (8, 6))
- * over an identity world (OPENPOINTS.md §2). D3D8 records the product:
- * the block sets that translation however often it is applied (the HAL
- * replayed the multiply until 2026-11-10: applied twice, 16, 12). Red
- * right after recording (recording does not change the world: in place),
- * green after one apply, blue after the world is reset to identity and
- * the block applied twice: green and blue both 8, 6 off. */
+/* MultiplyTransform(WORLD, translate (8, 6)) between BeginStateBlock and
+ * EndStateBlock over an identity world (OPENPOINTS.md section 2). D3D8
+ * does not record MultiplyTransform: it changes the device's world at
+ * once and the block holds nothing (Wine d3d8 tests/device.c
+ * test_multiply_transform, written against Windows; the card 2026-11-10).
+ * Red right after recording: already 8, 6 off; green after one apply:
+ * the same; blue after the world is reset to identity and the block
+ * applied twice: in place (a recorded multiply or product would move it). */
 static void scene_sb_multiply(void)
 {
     D3DMATRIX i, p, t;
@@ -1361,7 +1362,7 @@ static void scene_sb_multiply(void)
     IDirect3DDevice8_MultiplyTransform(g_dev, D3DTS_WORLD, &t);
     hr = IDirect3DDevice8_EndStateBlock(g_dev, &h);
     check(SUCCEEDED(hr), "BeginStateBlock, MultiplyTransform(WORLD), EndStateBlock (%08lx), handle %lx", hr, h);
-    lv_draw_rect(4, 4, 30, 20, 0x00FF0000);                /* in place */
+    lv_draw_rect(4, 4, 30, 20, 0x00FF0000);                /* 12, 10 - 38, 26 */
     if (h) IDirect3DDevice8_ApplyStateBlock(g_dev, h);
     lv_draw_rect(4, 40, 30, 60, 0x0000FF00);               /* 12, 46 - 38, 66 */
     IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
@@ -1369,13 +1370,13 @@ static void scene_sb_multiply(void)
         IDirect3DDevice8_ApplyStateBlock(g_dev, h);
         IDirect3DDevice8_ApplyStateBlock(g_dev, h);
     }
-    lv_draw_rect(60, 40, 100, 70, 0x000000FF);             /* 68, 46 - 108, 76 */
+    lv_draw_rect(60, 40, 100, 70, 0x000000FF);             /* in place */
     if (h) IDirect3DDevice8_DeleteStateBlock(g_dev, h);
     IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &i);
     want_fill(0x00202020);
-    want_rect(4, 4, 30, 20, 0x00FF0000);
+    want_rect(12, 10, 38, 26, 0x00FF0000);
     want_rect(12, 46, 38, 66, 0x0000FF00);
-    want_rect(68, 46, 108, 76, 0x000000FF);
+    want_rect(60, 40, 100, 70, 0x000000FF);
 }
 
 /* DrawPrimitiveUP from an array that ends where a PAGE_NOACCESS page
@@ -3327,7 +3328,7 @@ static void tests(void)
     cube_tests();
     dxt_alpha_tests();
     run(scene_stateblock, "state blocks: record, apply, capture, CreateStateBlock(ALL)", 0);
-    run(scene_sb_multiply, "state block recorded with MultiplyTransform: applied twice as once", 1);
+    run(scene_sb_multiply, "MultiplyTransform while recording a state block: at once, not in the block", 1);
     g_ptex = make_tex(4, 4, 1, tx_cols);
     for (i = 0; i < 3; i++) {
         static const char *pn[3] = { "camera-space texgen, COUNT3 | PROJECTED", "the same behind BUMPENVMAP, bump 0",

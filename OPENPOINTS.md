@@ -293,18 +293,21 @@ stabilisation and compatibility, then OpenGL (section 6).
     EXECUTE can walk the arena while a recording compacts it. Part of the
     HAL not being serialised across processes (Two processes, below).
   - ~~MULTIPLYTRANSFORM inside a recording is replayed as a multiply on
-    every apply (D3D8 records the product)~~. Done 2026-11-10 (commit
-    `p6: hal: state blocks record MultiplyTransform's product; ...`):
-    the recorded token becomes a SETTRANSFORM of m times the transform as
-    the block so far, else the context, has it (dp2.c
-    sb_record_product). Shader constants and the pixel shader handle are
-    refreshed by CAPTURE since phase 6 (d3d8test scenes `state block
-    D3DSBT_ALL ...` and `state block recorded: SetPixelShader ...`).
-    **To verify in the VM**: `d3d8test` prints `d3d8test: ok   state
-    block recorded with MultiplyTransform: applied twice as once` (a FAIL
-    with the blue rectangle 8, 6 further off is the old replay); in the log,
-    once, `state block: MULTIPLYTRANSFORM recorded as its product` (only
-    if the 24 state-block lines of the session are not used up).
+    every apply (D3D8 records the product)~~. The premise was wrong: D3D8
+    does not record MultiplyTransform at all, it changes the device's
+    transform at once even while recording (Wine d3d8 tests/device.c
+    test_multiply_transform, written against Windows; the card
+    2026-11-10: the block of commit `p6: hal: state blocks record
+    MultiplyTransform's product; ...` moved the next draw at once and
+    applying it changed nothing, i.e. the DX8.1 runtime sends the token
+    outside the recording). Since the follow-up commit `p6: hal: state
+    blocks: MultiplyTransform executes, never recorded` the HAL executes
+    a MULTIPLYTRANSFORM wherever it comes (dp2.c sb_records). Shader
+    constants and the pixel shader handle are refreshed by CAPTURE since
+    phase 6 (d3d8test scenes `state block D3DSBT_ALL ...` and `state
+    block recorded: SetPixelShader ...`). **To verify in the VM**:
+    `d3d8test` prints `d3d8test: ok   MultiplyTransform while recording
+    a state block: at once, not in the block`.
   - Blocks and declarations of a process that dies without
     ContextDestroy/ContextDestroyAll stay until the table or arena is
     full (its contexts stay in the context table too; same as the buffer

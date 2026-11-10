@@ -294,9 +294,9 @@ Design decisions taken for D7 (2026-11-07):
   the normal token path; CAPTURE rewrites each recorded value from the
   context's current state (stage states from a copy kept as the runtime
   sent them, before the DX8 filter mapping). A MULTIPLYTRANSFORM is
-  recorded as its product, a SETTRANSFORM of m times the transform as
-  the block or else the context has it (D3D8 records the result; a
-  replayed multiply compounded on every apply). Blocks live in a 1 MB arena
+  never recorded, it executes: D3D8 applies MultiplyTransform at once
+  even while recording (Wine's test_multiply_transform, the card
+  2026-11-10). Blocks live in a 1 MB arena
   in the shared data, compacted when full, one recording at a time.
   CREATE (pure devices only) is logged, not done.
 - `D3DPTEXTURECAPS_PROJECTED` is advertised: without it the runtime

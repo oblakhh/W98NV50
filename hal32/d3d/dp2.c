@@ -1073,66 +1073,27 @@ static void sb_delete(D3DCTX *ctx, DWORD handle)
     sb[i].live = 0;
 }
 
+/* The tokens a recording takes. Not MULTIPLYTRANSFORM: D3D8 does not
+ * record IDirect3DDevice8::MultiplyTransform, it changes the device's
+ * transform at once even between BeginStateBlock and EndStateBlock (Wine
+ * d3d8 tests/device.c test_multiply_transform, written against Windows:
+ * after Capture, SetTransform and Apply the transform is the one set; the
+ * card 2026-11-10: a block of MultiplyTransform(WORLD) moved the next
+ * draw at once and applying it changed nothing). The DX8.1 runtime sends
+ * it outside the recording anyway; should one arrive inside, it executes.
+ * (Recorded as a multiply until 2026-11-10, then for a day as its
+ * product: both wrong.) */
 static BOOL sb_records(DWORD op)
 {
     switch (op) {
     case D3DDP2OP_RENDERSTATE: case D3DDP2OP_TEXTURESTAGESTATE: case D3DDP2OP_VIEWPORTINFO: case D3DDP2OP_WINFO:
     case D3DDP2OP_ZRANGE: case D3DDP2OP_SETMATERIAL: case D3DDP2OP_SETLIGHT: case D3DDP2OP_CREATELIGHT:
-    case D3DDP2OP_SETTRANSFORM: case D3DDP2OP_MULTIPLYTRANSFORM: case D3DDP2OP_SETCLIPPLANE:
+    case D3DDP2OP_SETTRANSFORM: case D3DDP2OP_SETCLIPPLANE:
     case D3DDP2OP_SETVERTEXSHADER: case D3DDP2OP_SETPIXELSHADER: case D3DDP2OP_SETVERTEXSHADERCONST:
     case D3DDP2OP_SETPIXELSHADERCONST: case D3DDP2OP_SETSTREAMSOURCE: case D3DDP2OP_SETINDICES:
         return TRUE;
     }
     return FALSE;
-}
-
-/* the matrix block b sets for transform `type` in its records before
- * `limit` (its last SETTRANSFORM of that type); FALSE: it sets none */
-static BOOL sb_block_transform(int b, DWORD type, const BYTE *limit, D3DMATRIX *m)
-{
-    const BYTE *p = sb_arena + sb[b].off, *end = p + sb[b].len;
-    BOOL found = FALSE;
-    while (p + sizeof(D3DHAL_DP2COMMAND) <= end && p < limit) {
-        const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)p;
-        const BYTE *next = token_end(c, end, 0);
-        if (!next || next > end) break;
-        if (c->bCommand == D3DDP2OP_SETTRANSFORM) {
-            const D3DHAL_DP2SETTRANSFORM *t = (const D3DHAL_DP2SETTRANSFORM *)(c + 1);
-            DWORD i;
-            for (i = 0; i < c->wStateCount && (const BYTE *)(t + i) < limit; i++)
-                if ((DWORD)t[i].xfrmType == type) { *m = t[i].matrix; found = TRUE; }
-        }
-        p = next;
-    }
-    return found;
-}
-
-/* MULTIPLYTRANSFORM recorded at the top of block b (token t, already in
- * the arena): D3D8 records the product, so the block sets the resulting
- * matrix on every apply (applied twice it gives what it gives once; the
- * multiply replayed until 2026-11-10 compounded). Each record's matrix
- * becomes m * the transform as the block leaves it so far (its last
- * SETTRANSFORM of that type, earlier records of this token included),
- * else as the context has it now (recording does not change it), and the
- * token a SETTRANSFORM: the two records have the same layout (type,
- * matrix). CAPTURE then refreshes it like any recorded SETTRANSFORM. A
- * transform type the HAL does not keep leaves the token a multiply
- * (which does nothing then). */
-static void sb_record_product(D3DCTX *ctx, int b, D3DHAL_DP2COMMAND *t)
-{
-    D3DHAL_DP2SETTRANSFORM *r = (D3DHAL_DP2SETTRANSFORM *)(t + 1);
-    DWORD i;
-    if (sizeof(D3DHAL_DP2SETTRANSFORM) != sizeof(D3DHAL_DP2MULTIPLYTRANSFORM)) return;
-    for (i = 0; i < t->wStateCount; i++)
-        if (!tnl_transform(ctx, (DWORD)r[i].xfrmType)) return;
-    t->bCommand = D3DDP2OP_SETTRANSFORM;
-    for (i = 0; i < t->wStateCount; i++) {
-        D3DMATRIX base;
-        if (!sb_block_transform(b, (DWORD)r[i].xfrmType, (const BYTE *)&r[i], &base))
-            base = *tnl_transform(ctx, (DWORD)r[i].xfrmType);
-        tnl_mat_mul(&r[i].matrix, &r[i].matrix, &base);
-    }
-    sb_log(ctx, "MULTIPLYTRANSFORM recorded as its product (handle, records)", sb[b].handle, t->wStateCount);
 }
 
 /* a token [c, end) while ctx records: into the block; TRUE if taken */
@@ -1152,8 +1113,6 @@ static BOOL sb_record(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c, const BYTE *end)
     CopyMemory(sb_arena + sb_top, c, n);
     sb_top += n;
     sb[i].len += n;
-    if (c->bCommand == D3DDP2OP_MULTIPLYTRANSFORM)
-        sb_record_product(ctx, i, (D3DHAL_DP2COMMAND *)(sb_arena + sb_top - n));
     return TRUE;
 }
 
@@ -1260,7 +1219,7 @@ static void sb_capture(D3DCTX *ctx, int b)
             }
             break;
         }
-        default:                        /* WINFO, MULTIPLYTRANSFORM of a type not kept: as recorded */
+        default:                        /* WINFO: as recorded */
             break;
         }
         p = next;
