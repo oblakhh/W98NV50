@@ -1332,6 +1332,40 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-10, **colour compression for 4x/8x: 3.5x / 5x the fill rate on
+  the card, 3DMark2001 at 4x 9259 -> 10338** (docs/fsaa-compression-plan.md
+  C0-C3 on the card on vfio-pci after a VM session, C5 in the VM; HEAD
+  2898fc6).
+  - C0 `shader-gpu bw`: boot clocks core 399.6 / shader 810.0 / memory
+    399.6 MHz, peak 25.57 GB/s at 256 bit; 2D fill block-linear 23.3
+    GB/s, pitch-linear 17.4; 3D full-screen quads uncompressed 1x 5835 /
+    2x 2890 / 4x 1430 / 8x 702 Mpixel/s, all 22.5-23.3 GB/s: bus-bound.
+    3D into a pitch-linear target only 516 Mpixel/s (2 GB/s).
+  - Tag RAM: NV_PFB_COMP_MAX_TAG 0x100320 = 0xfbf, 4032 cells (one per
+    64 KiB page in SINGLE mode: 252 MiB compressible), set by the
+    hardware/VBIOS, nothing to initialise.
+  - C2 `shader-gpu comp render|write2d|exhaust|stale`: 0 checks failed.
+    Kind 78 (4x) / 79 (8x) with PTE COMPRESSION SINGLE and TAG: the
+    picture read through the 2D engine, M2MF and the 2D resolve is
+    byte-identical to the uncompressed run; through an uncompressed alias
+    (and BAR1) 1349 of 4096 GOBs (4x) read raw compressed sectors, so the
+    blocks are really stored compressed and a CPU mapping must be refused;
+    RT_COMP_ENABLE 0 makes the ROP write plain blocks; the 2D engine
+    writes plain blocks into a compressed surface and the 3D engine draws
+    over them correctly; exhausted cells fall back to uncompressed and
+    come back after frees; cells reused from a freed BO read the stored
+    pattern before the first write and nothing wrong after it.
+  - C3 compressed: 4x 5052 Mpixel/s (3.5x; blended 2180 vs 639), 8x 3503
+    (5x; blended 1704 vs 325); kind 78 at 1x/2x with tags: no change (5901
+    / 2896), so 1x/2x stay uncompressed.
+  - VM, the HAL's 4x/8x 32-bpp shadows compressed ("kind 78 compressed"):
+    `d3d8test fsaa`, `d3dtest fsaa` 0 failures. 3DMark2001 SE at 4x:
+    **10338** (9259 uncompressed): fill rate 2266.4/11088.0 (742.5/4409.1),
+    Lobby 120.7/78.9 (104.6/71.6), Dragothic high 96.3 (89.1), Nature 55.9
+    (49.1), high polygon 88.8/58.5 (84.1/56.4), EBM 181.6, DOT3 100.6, VS
+    120.2, PS 251.5, APS 140.2, sprites 15.0. The game scenes gain 10-16 %:
+    the uncompressed Z32_S8 companion (8 bytes a sample) is now the larger
+    stream (C4).
 - 2026-11-10, **DX8 multisample types advertised (F6); the tab full width
   with the frame limit as a slider in fps** (VM, builds of
   bbf9a24 and 0f5040d + the d3d8test fix, deployed).

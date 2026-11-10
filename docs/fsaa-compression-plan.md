@@ -1,18 +1,26 @@
 # FSAA step C: colour/Z compression for the multisampled surfaces
 
-Status 2026-11-10: plan; per step:
-- C0 2026-11-10: written, not run (`build/shader-gpu bw`,
-  shader/tests/gpu/bw_gpu.c).
-- C1 2026-11-10: written, not run on the card (core/comptag.c, the PTE
-  bits in core/mmu.c, `NV50_BO_FLAG_COMPRESS` in core/bo.c and api.h
-  without a bump, faults name the BO's kind/compression/cells,
-  `g3d_comp_enable` with g3d_init at 1; core/tests/test_comptag.c and
-  test_mmu pass).
-- C2 2026-11-10: written, not run (`build/shader-gpu comp [4|8]
-  [render|write2d|exhaust|stale]`, shader/tests/gpu/comp_gpu.c; plan items
-  1, 2 and 4 are `render`, 3 is `stale`, 5 is `exhaust`; `write2d` added:
-  the 2D engine writing a compressed target, which C5's allocation fill
-  and the HAL's replication upload rely on). Not in `make hw-test` yet.
+Status 2026-11-10, per step (card results: docs/hw/STATUS.md 2026-11-10):
+- C0 done on the card: boot clocks 399.6/810.0/399.6 MHz, bus peak 25.57
+  GB/s; 2D fill block-linear 23.3 GB/s; 3D quads uncompressed 1x 5835,
+  2x 2890, 4x 1430, 8x 702 Mpixel/s (22.5-23.3 GB/s each: bus-bound).
+- C1 done (core/comptag.c, PTE bits, `NV50_BO_FLAG_COMPRESS`, no API
+  bump); the pool is 4032 cells = 252 MiB of compressible VRAM.
+- C2 passed on the card: `comp render|write2d|exhaust|stale`, 0 checks
+  failed each (compressed 4x/8x byte-identical to uncompressed through
+  2D, M2MF and the resolve; blocks stored compressed; COMP_ENABLE gates
+  it; exhaustion falls back and recovers; stale cells harmless after a
+  full write). Not yet in `make hw-test`.
+- C3 passed (`shader-gpu bw`, compressed rows): 4x kind 78 5052 Mpixel/s
+  (3.5x the uncompressed 1430; blended 2180 vs 639), 8x kind 79 3503 (5x
+  702; blended 1704 vs 325); 1x/2x on kind 78: no change (5901 / 2896).
+  Far above the 1.5x go threshold.
+- C4 (Z) not started.
+- C5 written and in the VM: the 4x/8x 32-bpp colour shadows are
+  allocated compressed (`kind 78 compressed` in the HAL log), retried
+  uncompressed before a level drop; the first use uploads the whole
+  surface, no separate fill. `d3d8test fsaa` and `d3dtest fsaa` 0
+  failures.
 
 Follows docs/fsaa-plan.md
 (T10 done: forced 2x/4x/8x correct, 3DMark2001 SE 9259 at 4x against
