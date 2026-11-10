@@ -423,20 +423,15 @@ stabilisation and compatibility, then OpenGL (section 6).
   texture formats and multisample types; these are the rest, from the
   2026-11-06 review). Decided 2026-11-10 (commit `p6: caps: drop
   DITHER and the legacy blend caps, test the texture limits`):
-  - dwTextureBlendCaps (DECAL, MODULATE, ...) dropped that day and
-    **offered again** on branch `legacy` (2026-11-10, commit `p6: legacy:
-    caps: TEXTUREMAPBLEND values and DITHER`): DECAL, MODULATE,
-    DECALALPHA, MODULATEALPHA, COPY, ADD, now that the HAL maps
-    TEXTUREMAPBLEND to stage 0 (section 3, "Pre-DX7 behaviour").
-    Conditional on `d3dtest legacy`: the `L3 TEXTUREMAPBLEND <value>, ...
-    vs RGB` lines of each value (and `L2` where IDirect3D2 is offered),
-    plus `L3 TEXTUREMAPBLEND: DECAL and COPY alike`. **To run in the
-    VM**; drop a value whose lines fail (or the whole commit).
-  - D3DPRASTERCAPS_DITHER dropped that day and **offered again** in the
-    same commit: the pixel programs dither into 16-bpp targets. Also in
-    the DX8 caps (RasterCaps is the DX7 value). Conditional on the four
-    `d3dtest: ... dither: on/off ...` check lines and the X8R8G8B8 one
-    (`d3dtest dither`); **to run in the VM**.
+  - dwTextureBlendCaps (DECAL, MODULATE, ...) **dropped**: they describe
+    DX5/DX6's TEXTUREMAPBLEND, which a DP2 driver apparently receives as
+    is (vmhal9x maps it itself), and the HAL handles neither it nor
+    TEXTUREHANDLE nor finds those contexts' textures (section 3,
+    "Pre-DX7 behaviour"). A DX5/6 game that looks for MODULATE may
+    now take the runtime's software device instead of drawing untextured
+    on ours.
+  - D3DPRASTERCAPS_DITHER **dropped**: no dither control in the 3D class
+    (rnndb, Mesa nv50), DITHERENABLE was ignored.
   - 4096x4096 textures and MaxTextureRepeat 8192 **kept, tested**:
     `d3d8test limits` (also in the full run): a 4096x4096 A8R8G8B8
     texture sampled every 64th texel and 1:1 at its far corner, WRAP on a
@@ -514,13 +509,9 @@ stabilisation and compatibility, then OpenGL (section 6).
   - whether the runtime translates every TEXTUREMAPBLEND value and the
     filter and address states itself (both paths work; the HAL logs
     `legacy:` lines that tell);
-  - d3dtest's legacy and dither scenes in the VM (**to run**:
-    `d3dtest legacy` runs both, `d3dtest dither` the dither alone, the
-    full run includes them); dwTextureBlendCaps and D3DPRASTERCAPS_DITHER
-    are offered again in the branch's last commit, conditional on them
-    (section 3 "Caps without a test of their own");
-  - Motorhead again with the mapping (its `legacy:` lines say whether
-    the runtime's MODULATE translation came after the HAL's);
+  - d3dtest's legacy and dither scenes in the VM (**to run**), then
+    dwTextureBlendCaps and D3DPRASTERCAPS_DITHER again (dropped
+    2026-11-10, rule 1);
   - DX6-and-older lighting (attenuation) for these interfaces: the
     runtime does their T&L today (FF.md section 8);
   - WRAPU/V are WRAP0's DX5 form, not emulated either (above);
