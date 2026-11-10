@@ -773,6 +773,14 @@ Needs the card on Linux first (a resolve test in shader/tests/gpu or
 nv50tool), then the VM. Larger than T0-T8 together; after T5 so the
 tab can switch it.
 
+*Status 2026-11-10:* planned in docs/fsaa-plan.md (F0-F8); F0 done, the
+code of F1-F5 written and building (`p6: fsaa:` commits), none of it
+run: the card block is `build/shader-gpu msaa` (F1), the VM block
+`nvset fsaa 4` + `d3d8test fsaa` + `d3dtest fsaa` + the usual runs
+(F2/F3). The setting is `fsaa` (api.h, reserved[0] of API 9, no bump;
+registry "fsaa"; nvset `fsaa app|2|4|8`; the tab's "Antialiasing
+(FSAA)" combo with the cost line).
+
 **T8 — Docs and close-out.** `docs/DESIGN.md` note for the owner's
 living doc (the tab exists; settings key), `drv16/README.md`,
 `hal32/README.md` (vsync/limiter/latest-wins, the single pending flip),

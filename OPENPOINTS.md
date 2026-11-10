@@ -160,7 +160,16 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **Not advertised**: range fog, edge antialiasing, FSAA (T10)
   (3DMark2000's caps list showed them "No" with anisotropy);
   D3DRENDERSTATE_ANTIALIAS is ignored (EnvCube asks for SORTINDEPENDENT on
-  its cube faces).
+  its cube faces). *2026-11-10:* FSAA's code is written (docs/fsaa-plan.md
+  F0-F5, commits `p6: fsaa:`), not run: the forced level (`nvset fsaa`,
+  the tab) and the DX8 types' machinery are in the HAL behind the setting;
+  the format list still advertises no type (rule 1: F6 after `d3d8test
+  fsaa` passes in the VM). Open from the code: `D3DRS_MULTISAMPLEMASK` is
+  logged and ignored although the 3D class has `MSAA_MASK(0..3)` (g3d_init
+  writes 0xffff to all four; the plan said no method exists): its bit
+  semantics would have to be measured on the card before honouring it.
+  The 8x resolve keeps one 2w x h intermediate per shadow (two per
+  double-buffered chain), not one shared; 12 MB at 1024x768x32.
 - **L6V5U5 bump maps**: not offered because the G92 reads the 5-bit du/dv
   unsigned (STATUS.md D3). Could be offered by converting to X8L8V8U8 on
   upload. Without it BumpEarth has no second format to fall back to (see

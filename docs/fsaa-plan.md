@@ -19,6 +19,21 @@ the VRAM cost shown in the tab. Rule 1 of CLAUDE.md governs the caps:
 `wFlipMSTypes` / `wBltMSTypes` in the DX8 format list are set only after
 the conformance scene of step F6 passes in the VM.
 
+**Status 2026-11-10 (commits `p6: fsaa:` F0-F5, nothing run yet).** The
+card block (the VM off, the card on vfio-pci, SETUP.md): `make &&
+build/shader-gpu msaa` (also in `make hw-test`); read the `msaa:` lines:
+every `FAIL` names what the model got wrong (an element's sample
+position and the best candidates, the resolve phase/origin with the
+smallest error, the upload rule), and the fix is one constant or table
+in `core/msaa.{h,c}` (`NV50_MS_RESOLVE_PHASE16`, `NV50_MS_UPLOAD_RULE`,
+`ms_pos[]`), then `make test`. The VM block, in order: `make deploy`,
+`nvset fsaa 4`, `d3d8test fsaa`, `d3dtest fsaa` (both put the setting
+back), then with `nvset fsaa 4` still set a DX7 SDK sample (Bend,
+Boids) and 3DMark2001's Lobby on the capture card (`tools/vm/capshot.py`)
+against the same at `nvset fsaa app`; then at `fsaa app` the usual
+`ddtest`, `d3dtest`, `d3d8test` counts (must be unchanged). Section 6
+has the per-step status lines.
+
 **Recommended order: (b) first, (a) second.** Section 3 says why. One
 machinery serves both: the per-surface sample count comes from the tab
 for (b) and from the surface's caps for (a), everything below that

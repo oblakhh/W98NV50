@@ -73,6 +73,24 @@ Design decisions taken for D1 (2026-11-03):
   writable Lock makes the linear side newer. Shadows follow the memory
   (SURFREC), so flip chains, whose memory moves between surfaces on
   Flip, keep theirs.
+  *T10 (2026-11-10, docs/fsaa-plan.md; written, not yet run):* a shadow
+  may hold 2, 4 or 8 samples a pixel (core/msaa.h: a block-linear
+  surface of (w << ms_x) x (h << ms_y) elements of a multisampled kind,
+  MULTISAMPLE_MODE with the targets, RT/ZETA sizes in elements, the
+  scissors and viewport in pixels) when the application asked for a
+  DX8 multisample type on the surface (dwCaps3) or, for a flip chain's
+  members, when the `fsaa` setting forces one. The copy to the linear
+  surface is then the 2D engine's bilinear resolve (Mesa's
+  nv50_blit_eng2d parameters; 8x in two box passes through a 2w x h
+  intermediate), the copy from it a point-sampled replication of each
+  pixel into its block; everything above (who copies when) is
+  unchanged, so Lock and Blt of a forced back buffer work as before. A
+  Z buffer bound with a target of another sample count gets a companion
+  at that count (shadow_zeta; the two never share contents, logged once
+  per buffer). MS shadows and companions are counted in vid_used; a
+  level that does not fit vid_total falls back one level, logged.
+  MULTISAMPLE_ENABLE follows D3DRS_MULTISAMPLEANTIALIAS (default TRUE);
+  MULTISAMPLEMASK is logged and ignored.
 - Z buffers are block-linear Z32_FLOAT (kind 0x40), or Z32_FLOAT with an
   8-bit stencil (kind 0x60), whatever depth the application asked for.
   Mesa's kinds for Z16 and Z24S8 are bank-swizzled, which the core does
