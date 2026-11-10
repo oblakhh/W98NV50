@@ -27,7 +27,8 @@ THE SOFTWARE.
  * Modified for nvlegacy (drv16/FORKED.md): the PDevice's bits are the
  * framebuffer selector over the VxD's BAR1 mapping (init.c), pitch from
  * the VBE mode (modes.c); access callbacks pass through to the DIB engine
- * (D2 adds the wait for the GPU there); no gamma ramp yet.
+ * (D2 adds the wait for the GPU there); the gamma ramp on the native path
+ * (C1_GAMMA_RAMP, palette.c DDIGammaRamp).
  */
 
 #include "nv50drv.h"
@@ -354,8 +355,12 @@ UINT WINAPI __loadds Enable( LPVOID lpDevice, UINT style, LPSTR lpDeviceType,
          * Realistically, software rendering in a VM on a modern system is going to be a lot
          * faster than most mid-1990s graphics cards.
          */
-        /* nvlegacy: no C1_GAMMA_RAMP until DDIGammaRamp is exported (nv50.def). */
+        /* nvlegacy: C1_GAMMA_RAMP on the native path, where nv50core.vxd
+         * loads the ramp into the heads' LUT (palette.c DDIGammaRamp,
+         * exported at ordinal 32); the VBE path has no LUT to load. */
         lpInfo->dpCaps1 |= C1_COLORCURSOR | C1_REINIT_ABLE | C1_BYTE_PACKED | C1_GLYPH_INDEX; /* | C1_SLOW_CARD */
+        if( native_active )
+            lpInfo->dpCaps1 |= C1_GAMMA_RAMP;
         lpInfo->dpText |= TC_CP_STROKE | TC_RA_ABLE;
 
 

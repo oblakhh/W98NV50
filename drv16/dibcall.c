@@ -25,7 +25,7 @@ THE SOFTWARE.
 
 /* Modified for nvlegacy (drv16/FORKED.md): the display engine's hardware
  * cursor on the native path (hwcur.c, M8), the DIB engine's software cursor
- * otherwise; no gamma ramp yet. */
+ * otherwise; the gamma ramp DDI is in palette.c. */
 
 /* This file defines the DDI ExtTextOut, which <windows.h> also declares as
  * the GDI API: rename the API's prototype while the header is read. */

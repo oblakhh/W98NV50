@@ -98,6 +98,19 @@ the VBE path keeps the software cursor throughout. A mode set or release
 turns the page writes off and the set turns them on again with the shape
 the VxD kept. debugcon: `hwcur: ...` lines.
 
+The gamma ramp (`palette.c` `DDIGammaRamp`, export ordinal 32, as
+vmdisp9x has it): on the native path Enable sets `C1_GAMMA_RAMP` in
+GDIINFO, and GDI's SetDeviceGammaRamp / GetDeviceGammaRamp call
+`DDIGammaRamp(lpDev, fGetSet, lpRamp)` with the ramp as WORD[3][256]
+(red, green, blue). Set copies it into GAMMA_SET, get answers from
+GAMMA_GET (api.h): the VxD keeps the ramp and loads it into the heads'
+LUT (HIRES at 16/32 bpp, the palette through it at 8 bpp), and puts the
+identity back at every mode set and release. On Win9x DirectDraw's
+IDirectDrawGammaControl and Direct3D 8's SetGammaRamp are expected to end
+here too (hal32/README.md "Gamma"). The VBE path sets no `C1_GAMMA_RAMP`.
+debugcon: the first `DDIGammaRamp: ...` lines; the VxD logs `native:
+gamma ...`.
+
 ## Trying a build in the VM
 
     make -C vxd && make -C drv16
