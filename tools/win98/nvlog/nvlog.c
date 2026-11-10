@@ -62,7 +62,7 @@ static void out_console(const char *s, DWORD n)
 
 static void say(const char *fmt, ...)
 {
-    char buf[600];
+    char buf[1024 + 3];     /* wvsprintf writes up to 1024 */
     int n;
     va_list ap;
     va_start(ap, fmt);
@@ -93,7 +93,7 @@ static BOOL put(HANDLE f, const char *s, DWORD n)
 
 static void put_line(HANDLE f, const char *fmt, ...)
 {
-    char buf[600];
+    char buf[1024 + 3];
     int n;
     va_list ap;
     va_start(ap, fmt);
@@ -203,6 +203,7 @@ static void rotate(const char *path, char *first)
 void __stdcall start(void)
 {
     static char line[1024];
+    static char msg[1024 + MAX_PATH];
     char *argv[8], old[MAX_PATH], tbuf[64];
     const char *path = "C:\\NVLOG.TXT";
     struct nv50_info info;
@@ -297,9 +298,9 @@ void __stdcall start(void)
         CloseHandle(f);
         say("nvlog: %lu KB of log written to %s (the one before, if any, is now %s)", (bytes + 1023) >> 10, path, old);
         if (!quiet) {
-            wsprintfA(line, "%lu KB of the driver log written to %s.\n\nPlease send this file.", (bytes + 1023) >> 10,
+            wsprintfA(msg, "%lu KB of the driver log written to %s.\n\nPlease send this file.", (bytes + 1023) >> 10,
                       path);
-            MessageBoxA(NULL, line, "nvlog", MB_OK | MB_ICONINFORMATION);
+            MessageBoxA(NULL, msg, "nvlog", MB_OK | MB_ICONINFORMATION);
         }
         ExitProcess(0);
     }
