@@ -3793,7 +3793,7 @@ static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, BOOL windowed, D3DFORMAT f
     char what[96];
     int tol = (fmt == D3DFMT_R5G6B5 ? 8 : 2) + (type == 8 ? 1 : 0);
     wsprintfA(what, "fsaa explicit %lux %s %s %s", type, windowed ? "windowed" : "full screen",
-              fmt == D3DFMT_R5G6B5 ? "R5G6B5" : "X8R8G8B8", zfmt == D3DFMT_D16 ? "D16" : zfmt == D3DFMT_D24S8 ? "D24S8" : "D24X8");
+              fmt == D3DFMT_R5G6B5 ? "R5G6B5" : fmt == D3DFMT_A8R8G8B8 ? "A8R8G8B8" : "X8R8G8B8", zfmt == D3DFMT_D16 ? "D16" : zfmt == D3DFMT_D24S8 ? "D24S8" : "D24X8");
     hr = IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, fmt, windowed,
                                                (D3DMULTISAMPLE_TYPE)type);
     hz = IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, zfmt, windowed,
@@ -3877,10 +3877,12 @@ static void fsaa_tests(void)
         fsaa_explicit(d3d, hwnd, FALSE, fmt, D3DFMT_D24S8, lv[i]);
         fsaa_explicit(d3d, hwnd, FALSE, D3DFMT_R5G6B5, D3DFMT_D16, lv[i]);
         fsaa_explicit(d3d, hwnd, FALSE, fmt, D3DFMT_D24X8, lv[i]);
+        fsaa_explicit(d3d, hwnd, FALSE, D3DFMT_A8R8G8B8, D3DFMT_D24S8, lv[i]);
     }
     for (i = 1; i < 4; i++) {
         fsaa_explicit(d3d, hwnd, TRUE, dm.Format, D3DFMT_D16, lv[i]);
         fsaa_explicit(d3d, hwnd, TRUE, dm.Format, D3DFMT_D24S8, lv[i]);
+        fsaa_explicit(d3d, hwnd, TRUE, D3DFMT_A8R8G8B8, D3DFMT_D16, lv[i]);
     }
     DestroyWindow(hwnd);
     IDirect3D8_Release(d3d);
