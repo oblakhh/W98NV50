@@ -3778,35 +3778,44 @@ static void fsaa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
     IDirect3DDevice8_Release(dev);
 }
 
-/* part (a): an explicit type on a windowed device, where offered */
-static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD type)
+/* part (a): an explicit type the application asks for, where offered:
+ * windowed on the desktop's format, or full screen on fmt, with the Z
+ * format zfmt of the same type (D3D8 wants DISCARD and no lockable back
+ * buffer with multisampling) */
+static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, BOOL windowed, D3DFORMAT fmt, D3DFORMAT zfmt, DWORD type)
 {
     IDirect3DDevice8 *dev = NULL;
     D3DPRESENT_PARAMETERS pp;
-    HRESULT hr;
-    char what[64];
+    HRESULT hr, hz;
+    char what[96];
     int tol = (fmt == D3DFMT_R5G6B5 ? 8 : 2) + (type == 8 ? 1 : 0);
-    wsprintfA(what, "fsaa explicit %lux", type);
-    hr = IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, fmt, TRUE, (D3DMULTISAMPLE_TYPE)type);
-    if (FAILED(hr)) {
-        say("SKIP %s: CheckDeviceMultiSampleType says %08lx (no type advertised before F6)", what, hr);
+    wsprintfA(what, "fsaa explicit %lux %s %s %s", type, windowed ? "windowed" : "full screen",
+              fmt == D3DFMT_R5G6B5 ? "R5G6B5" : "X8R8G8B8", zfmt == D3DFMT_D16 ? "D16" : zfmt == D3DFMT_D24S8 ? "D24S8" : "D24X8");
+    hr = IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, fmt, windowed,
+                                               (D3DMULTISAMPLE_TYPE)type);
+    hz = IDirect3D8_CheckDeviceMultiSampleType(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, zfmt, windowed,
+                                               (D3DMULTISAMPLE_TYPE)type);
+    if (FAILED(hr) || FAILED(hz)) {
+        say("SKIP %s: CheckDeviceMultiSampleType says %08lx / Z %08lx (not advertised)", what, hr, hz);
         return;
     }
     ZeroMemory(&pp, sizeof pp);
-    pp.Windowed = TRUE;
+    pp.Windowed = windowed;
     pp.SwapEffect = D3DSWAPEFFECT_DISCARD;  /* multisampling needs DISCARD */
     pp.BackBufferFormat = fmt;
-    pp.BackBufferWidth = 128;
-    pp.BackBufferHeight = 128;
+    pp.BackBufferWidth = windowed ? 128 : FS_W;
+    pp.BackBufferHeight = windowed ? 128 : FS_H;
+    pp.BackBufferCount = 1;
     pp.hDeviceWindow = hwnd;
     pp.MultiSampleType = (D3DMULTISAMPLE_TYPE)type;
     pp.EnableAutoDepthStencil = TRUE;
-    pp.AutoDepthStencilFormat = D3DFMT_D16;
+    pp.AutoDepthStencilFormat = zfmt;
+    if (!windowed) pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+    if (windowed) SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 128, 128, SWP_SHOWWINDOW);
     hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
                                  &dev);
-    check(SUCCEEDED(hr), "%s: windowed device with MultiSampleType %lu, D16 (%08lx)", what, type, hr);
+    check(SUCCEEDED(hr), "%s: device with MultiSampleType %lu (%08lx)", what, type, hr);
     if (FAILED(hr)) return;
-    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 128, 128, SWP_SHOWWINDOW);
     pump();
     fsaa_scene(dev, 0, 0, FS_FG);
     IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
@@ -3819,6 +3828,7 @@ static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD type)
     lstrcatA(what, ", MULTISAMPLEANTIALIAS FALSE");
     fsaa_compare(dev, 0, 0, 128, 128, type, tol, TRUE, what);
     IDirect3DDevice8_Release(dev);
+    pump();
 }
 
 static void fsaa_tests(void)
@@ -3856,10 +3866,19 @@ static void fsaa_tests(void)
     hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8fsaa", "d3d8test fsaa", WS_POPUP | WS_VISIBLE, 0, 0,
                            GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
     for (i = 0; i < 4; i++) fsaa_forced(d3d, hwnd, fmt, lv[i]);
-    fsaa_set(fs_saved.fsaa);
-    /* part (a) on the desktop's format, windowed */
-    SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 128, 128, SWP_SHOWWINDOW);
-    for (i = 1; i < 4; i++) fsaa_explicit(d3d, hwnd, dm.Format, lv[i]);
+    /* part (a), with nothing forced: full screen on X8R8G8B8 / D24S8,
+     * R5G6B5 / D16 and X8R8G8B8 / D24X8, then windowed on the desktop's format with D16 and
+     * D24S8 */
+    fsaa_set(0);
+    for (i = 1; i < 4; i++) {
+        fsaa_explicit(d3d, hwnd, FALSE, fmt, D3DFMT_D24S8, lv[i]);
+        fsaa_explicit(d3d, hwnd, FALSE, D3DFMT_R5G6B5, D3DFMT_D16, lv[i]);
+        fsaa_explicit(d3d, hwnd, FALSE, fmt, D3DFMT_D24X8, lv[i]);
+    }
+    for (i = 1; i < 4; i++) {
+        fsaa_explicit(d3d, hwnd, TRUE, dm.Format, D3DFMT_D16, lv[i]);
+        fsaa_explicit(d3d, hwnd, TRUE, dm.Format, D3DFMT_D24S8, lv[i]);
+    }
     DestroyWindow(hwnd);
     IDirect3D8_Release(d3d);
     if (fs_have_saved) {
