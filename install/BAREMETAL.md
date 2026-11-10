@@ -193,6 +193,24 @@ nv50`: 0 or absent = automatic, which on a PC means the memory buffer
 only; 7 = everything also on COM1. The full list is in the source,
 `core/include/nv50core/api.h`, section "log".)
 
+## 7a. Letting the main session drive the PC over the network (optional)
+
+`NVAGENT.EXE` lets the development session start programs, copy files,
+type, click and take desktop screenshots over the LAN (details:
+`tools/remote/README.md` in the repository). Only once the network works:
+
+1. The session gives you a key: one line of hex digits. Save it as
+   `C:\NVAGENT.KEY` (Notepad is fine).
+2. Start > Run: `C:\NVLEGACY\NVAGENT.EXE /install /allow <IP of the Linux
+   host>`. It copies itself to `C:\NVAGENT\` and starts with Windows from
+   then on. `NVAGENT /uninstall` removes it.
+3. Tell the session the PC's IP address (`winipcfg` shows it).
+
+It is LAN-only and sends everything in clear text: anyone on the network
+who has the key can control the PC. Stop it (`NVAGENT /stop`) when no
+test session runs. The test programs are in `BENCH\` (`DDTEST`,
+`D3DTEST`, `D3D8TEST`, ...); their results go into the log (`NVLOG`).
+
 ## 8. When the display does not come up, and going back to VGA
 
 **Windows comes up in 640x480 with 16 colours.** This is the known

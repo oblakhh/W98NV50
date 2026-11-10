@@ -30,6 +30,14 @@ bin $B/hal32/nv50hal.dll    NV50HAL.DLL
 bin $B/tab32/nv50cpl.dll    NV50CPL.DLL
 bin $B/nvlog/nvlog.exe      NVLOG.EXE
 bin $B/nvset/nvset.exe      NVSET.EXE
+# the network agent (tools/remote/README.md: needs C:\NVAGENT.KEY and /allow)
+bin $B/nvagent/nvagent.exe  NVAGENT.EXE
+# the test programs (their lines go into the log ring on a PC; NVLOG collects them)
+mkdir -p "$K/BENCH"
+for t in ddtest d3dtest d3d8test gdibench dispprobe xmmtest; do
+  T=$(echo $t | tr a-z A-Z)
+  bin $B/$t/$t.exe BENCH/$T.EXE
+done
 txt drv16/nv50.inf          NV50.INF
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG
