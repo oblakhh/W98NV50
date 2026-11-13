@@ -118,8 +118,16 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
   `FP_CTRL_UNK196C` (0x11 with depth, as Mesa). Unwritten result
   components hold garbage.
 - Colours are interpolated with perspective. D3D flat shading
-  (`D3DSHADE_FLAT`) is left to `SHADE_MODEL` (unverified that it affects
-  `interp`; otherwise colour inputs need `IR_IOF_FLAT` and a recompile).
+  (`D3DSHADE_FLAT`) is `SHADE_MODEL` FLAT, which flattens the interpolants
+  `SEMANTIC_COLOR` names: `COLR_NR` of them from `FFC0_ID`, the first
+  after HPOS and the clip distances. So `assign_fp` places the COLOR0 and
+  COLOR1 inputs first, whatever order the program declared them in (Mesa
+  gets that from its varying order: "put front/back colors right after
+  HPOS"). Verified on the card 2026-11-13: before this, a program that
+  read a texture coordinate before its colour had the coordinate at
+  `FFC0_ID`, and FLAT flattened the coordinates, not the colours (Sega
+  Bass Fishing's menu and sky; d3dtest "flat shading with a texture",
+  STATUS.md).
 
 **Both:** `gpr_count` (`*_REG_ALLOC_TEMP`) = highest register + 1, at least
 4, and at least `fp_result_count` for fragment programs. Programs end with

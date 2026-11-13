@@ -157,14 +157,26 @@ static int assign_fp(const struct sh_ir_module *m, struct sh_nv50_info *info,
         nintp = 1;
     }
 
-    /* non-flat inputs first, flat ones last ("nv50 wants flat FP inputs last") */
-    for (pass = 0; pass < 2; pass++) {
+    /* The colour inputs (COLOR0, then COLOR1) first, right after the
+     * position: SEMANTIC_COLOR names them by their interpolant (FFC0_ID,
+     * the first after HPOS and the clip distances, COLR_NR components), and
+     * SHADE_MODEL FLAT flattens those interpolants, whatever the program
+     * calls them. Mesa has them there by its varying order (COL0, COL1
+     * before TEX0; "put front/back colors right after HPOS"); a program
+     * that read a texture coordinate before its colour had the
+     * coordinate at FFC0_ID, and D3DSHADE_FLAT flattened the texture
+     * coordinates instead of the colours (Sega Bass Fishing's menu and
+     * sky, STATUS.md 2026-11-13). Then the other non-flat inputs, then
+     * the flat ones last ("nv50 wants flat FP inputs last"). */
+    for (pass = 0; pass < 4; pass++) {
         for (k = 0; k < m->ninput; k++) {
             struct sh_nv50_varying *v;
             u32 flat = (m->inputs[k].flags & IR_IOF_FLAT) ? 1u : 0u;
             u32 mask = m->inputs[k].mask & 15u;
+            u32 colour = !flat && m->inputs[k].usage == IR_SEM_COLOR && m->inputs[k].usage_index < 2;
+            u32 want = colour ? m->inputs[k].usage_index : 2u + flat;
             if ((s32)k == pos) continue;
-            if (flat != pass) continue;
+            if (want != pass) continue;
             v = &info->in[order++];
             varying_init(v, &m->inputs[k], k);
             v->mask = (u8)mask;
