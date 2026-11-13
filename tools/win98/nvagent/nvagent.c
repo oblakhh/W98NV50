@@ -8,7 +8,7 @@
  * tools/remote/README.md (keep the three in step: the command numbers below
  * are cross-checked by tools/remote/test_nvremote.py).
  *
- *   nvagent [/port N] [/bind IP] [/allow IP]... [/key FILE] [/log FILE]
+ *   nvagent [/port N] [/bind IP] [/allow IP]... [/key FILE] [/log FILE] [/vxdinput]
  *   nvagent /install [options] [/quiet]   copy to C:\NVAGENT\NVAGENT.EXE,
  *                                         add the RunServices entry, start it
  *   nvagent /uninstall [/quiet]           remove the entries, stop the agent
@@ -17,6 +17,14 @@
  * Refuses to start without the shared token in C:\NVAGENT.KEY (8..64
  * bytes, surrounding white space ignored); every request carries it. One
  * client at a time; its own actions are logged to C:\NVAGENT.LOG.
+ *
+ * Input goes through keybd_event/mouse_event, or, when a request asks for
+ * it (or /vxdinput makes it the default), through nvinput.vxd
+ * (tools/win98/nvinput): VKD and VMOUSE services, below USER, where
+ * DirectInput and the Ctrl+Alt+Del handler look. The agent loads the VxD
+ * from its own directory or C:\NVAGENT\ on first use and unloads it after
+ * NVI_IDLE_MS unused (not after mouse packets), on INPUT unload and when
+ * it exits; without it the USER path runs and the reply says so.
  *
  * Win32 GUI program without a window (no console), no C runtime
  * (-nodefaultlibs; memset/memcpy below for what GCC emits itself), imports
@@ -32,6 +40,7 @@
 #include <tlhelp32.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include "nvinput.h"
 
 /* GCC would turn these loops back into calls to themselves */
 #pragma GCC optimize("no-tree-loop-distribute-patterns")
@@ -62,8 +71,8 @@ void *memcpy(void *d, const void *s, size_t n)
  *   u32 magic "NVR1"  u32 status (NVA_OK or an error class)  u32 len
  *   payload[len]      (on an error: a message, ASCII)
  * Strings in payloads end at a NUL or at the end of the payload. */
-#define NVA_VERSION     "1.0"
-#define NVA_PROTO       1
+#define NVA_VERSION     "1.1"
+#define NVA_PROTO       2      /* 2: input path flags, INPUT, KILL's flags and reply, RUN_NOFOCUS */
 #define NVA_MAGIC_REQ   0x3141564Eu     /* "NVA1" */
 #define NVA_MAGIC_RSP   0x3152564Eu     /* "NVR1" */
 #define NVA_PORT        9898
@@ -73,7 +82,7 @@ void *memcpy(void *d, const void *s, size_t n)
 
 #define NVA_CMD_PING    0x01   /* -> text: version, Windows version, host name, uptime */
 #define NVA_CMD_RUN     0x02   /* u32 flags, u32 timeout_ms, cmdline, cwd -> u32 pid, state, exit code */
-#define NVA_CMD_KILL    0x03   /* u32 pid, u32 exit code */
+#define NVA_CMD_KILL    0x03   /* u32 pid, u32 exit code [, u32 flags, u32 grace ms] -> text */
 #define NVA_CMD_WAIT    0x04   /* u32 pid, u32 timeout_ms -> u32 state, exit code */
 #define NVA_CMD_PS      0x05   /* -> text: pid, parent, threads, exe per line */
 #define NVA_CMD_PUT     0x10   /* u32 offset, u32 flags, u16 pathlen, path, data -> u32 file size */
@@ -83,8 +92,9 @@ void *memcpy(void *d, const void *s, size_t n)
 #define NVA_CMD_MKDIR   0x14   /* path (parents created too) */
 #define NVA_CMD_MOVE    0x15   /* u32 flags, src, dst */
 #define NVA_CMD_KEY     0x20   /* n x 8-byte events (see cmd_key) */
-#define NVA_CMD_TYPE    0x21   /* u16 delay_ms, u16 flags, text -> u32 typed, u32 skipped */
-#define NVA_CMD_MOUSE   0x30   /* u32 op, i32 x, i32 y, u32 arg -> i32 cursor x, y */
+#define NVA_CMD_TYPE    0x21   /* u16 delay_ms, u16 flags, text -> u32 typed, u32 skipped [, u32 path] */
+#define NVA_CMD_INPUT   0x22   /* u32 op (INPUT_*) -> text: nvinput.vxd's state */
+#define NVA_CMD_MOUSE   0x30   /* u32 op, i32 x, i32 y, u32 arg -> i32 cursor x, y [, u32 path] */
 #define NVA_CMD_SCREEN  0x31   /* -> 11 x i32 (see cmd_screen) */
 #define NVA_CMD_SHOT    0x32   /* -> BMP file, 24 bpp */
 #define NVA_CMD_WINLIST 0x33   /* -> text: visible top-level windows */
@@ -104,6 +114,26 @@ void *memcpy(void *d, const void *s, size_t n)
 #define RUN_WAIT        0x1u
 #define RUN_HIDDEN      0x2u
 #define RUN_SHELL       0x4u   /* through %COMSPEC% /C */
+#define RUN_NOFOCUS     0x8u   /* SW_SHOWNOACTIVATE; the foreground window keeps (or gets back) the focus */
+#define KILL_HARD       0x1u   /* TerminateProcess at once, no WM_CLOSE first */
+#define KILL_KEEPMODE   0x2u   /* leave the display mode as the killed program left it */
+#define KILL_GRACE_MS   5000u  /* how long WM_CLOSE gets when the request names no time */
+/* input paths: a request's flags ask for one, the reply says which ran */
+#define PATH_USER       0x1u   /* keybd_event / mouse_event */
+#define PATH_VXD        0x2u   /* nvinput.vxd */
+#define KEYF_EXT        0x1u   /* KEY event flags: extended key (E0) */
+#define KEYF_VXD        0x2u   /*   through nvinput.vxd */
+#define KEYF_USER       0x4u   /*   through keybd_event (wins over /vxdinput) */
+#define TYPEF_VXD       0x1u   /* TYPE flags: through nvinput.vxd */
+#define TYPEF_USER      0x2u   /*   through keybd_event */
+#define TYPEF_REPORT    0x4u   /*   reply with the path too (12 bytes) */
+#define MOUSE_VXD       0x100u /* MOUSE op bits: through nvinput.vxd */
+#define MOUSE_USER      0x200u /*   through mouse_event */
+#define MOUSE_REPORT    0x400u /*   reply with the path too (12 bytes) */
+#define INPUT_STATUS    0
+#define INPUT_LOAD      1
+#define INPUT_UNLOAD    2
+#define NVI_IDLE_MS     600000u     /* nvinput.vxd is unloaded after this long unused */
 #define PUT_CREATE      0x1u   /* create or truncate (the first chunk) */
 #define RM_RECURSIVE    0x1u
 #define RM_FORCE        0x2u   /* clear the read-only attribute first */
@@ -162,6 +192,7 @@ static struct {
     int quiet;
     char keyfile[MAX_PATH];
     char logfile[MAX_PATH];
+    int vxdinput;               /* /vxdinput: requests without a path flag go through nvinput.vxd */
 } cfg;
 
 static char g_self[MAX_PATH];       /* this executable */
@@ -554,31 +585,274 @@ static int path_ok(const char *p)
     }
 }
 
-/* ------------------------------------------------------------ held keys and buttons */
-static struct { BYTE vk, scan, ext; } g_held[32];
-static int g_nheld;
-static DWORD g_buttons;              /* MOUSEEVENTF_*DOWN of buttons held */
+/* ------------------------------------------------------------ nvinput.vxd
+ * Loaded on the first request that wants it (CreateFile on the file, with
+ * FILE_FLAG_DELETE_ON_CLOSE: closing our handle unloads it), from the
+ * agent's own directory or C:\NVAGENT\; kept across connections (VMOUSE may
+ * keep the MOUSE_INSTANCE pointer it was given, which lives in the VxD)
+ * and closed after NVI_IDLE_MS unused (never once a mouse packet went
+ * through, until VM test 8 shows that is safe), on INPUT unload and at
+ * exit. Every
+ * request is followed by a LOG request: the VxD's own line for each
+ * service call (registers in, carry out) lands in C:\NVAGENT.LOG. */
+static HANDLE g_nvi = INVALID_HANDLE_VALUE;
+static struct nvinput_info g_nvi_info;
+static char g_nvi_path[MAX_PATH];
+static DWORD g_nvi_err;              /* why the last load failed (0: it did not) */
+static int g_nvi_failed;             /* a load failed: not again until INPUT load or the next client */
+static DWORD g_nvi_used;             /* GetTickCount of the last use */
+static int g_nvi_mouse;              /* a mouse packet went through since the load: no idle unload */
+static void release_vxd_held(void);
 
-static void key_event(BYTE vk, BYTE scan, int ext, int up)
+/* NVINPUT.VXD next to the agent, else in C:\NVAGENT\; 0 when neither has one */
+static int nvi_find(char *out)
+{
+    char d[MAX_PATH];
+    int n;
+    copy_str(d, g_self, MAX_PATH);
+    for (n = lstrlenA(d); n && d[n - 1] != '\\'; n--) {}
+    d[n] = 0;
+    if (n + lstrlenA(NVINPUT_FILE) < MAX_PATH) {
+        lstrcatA(d, NVINPUT_FILE);
+        if (GetFileAttributesA(d) != 0xFFFFFFFFu) {
+            copy_str(out, d, MAX_PATH);
+            return 1;
+        }
+    }
+    GetWindowsDirectoryA(d, MAX_PATH);
+    d[3] = 0;
+    lstrcatA(d, "NVAGENT\\" NVINPUT_FILE);
+    if (GetFileAttributesA(d) != 0xFFFFFFFFu) {
+        copy_str(out, d, MAX_PATH);
+        return 1;
+    }
+    return 0;
+}
+
+/* the VxD's log lines (one per service call, its load report) into ours */
+static void nvi_pull_log(void)
+{
+    static char b[2048];
+    DWORD got, i, s;
+    if (g_nvi == INVALID_HANDLE_VALUE) return;
+    for (;;) {
+        got = 0;
+        if (!DeviceIoControl(g_nvi, NVINPUT_IOCTL_LOG, NULL, 0, b, sizeof b - 1, &got, NULL) || !got) return;
+        if (got > sizeof b - 1) got = sizeof b - 1;
+        b[got] = 0;
+        for (i = s = 0; i < got; i++) {
+            if (b[i] == '\n') {
+                b[i] = 0;
+                if (i > s) alog("  %.300s", b + s);
+                s = i + 1;
+            }
+        }
+        if (s < got) alog("  %.300s", b + s);
+        if (got < sizeof b - 1) return;
+    }
+}
+
+/* Keys and buttons held through the VxD are released through it first:
+ * VKD would keep them down. After mouse packets the unload is the risk VM
+ * test 8 looks at (VMOUSE may keep the MOUSE_INSTANCE pointer). */
+static void nvi_close(const char *why)
+{
+    if (g_nvi == INVALID_HANDLE_VALUE) return;
+    release_vxd_held();
+    nvi_pull_log();
+    if (g_nvi_mouse) alog("nvinput: unloading after mouse packets (README VM test 8: a crash now means VMOUSE kept our MOUSE_INSTANCE)");
+    CloseHandle(g_nvi);
+    g_nvi = INVALID_HANDLE_VALUE;
+    g_nvi_mouse = 0;
+    alog("nvinput: handle closed (%s); the VxD unloads", why);
+}
+
+/* 1 when nvinput.vxd is loaded (now or before) and speaks our interface */
+static int nvi_open(void)
+{
+    char dev[MAX_PATH + 8];
+    DWORD got = 0;
+    if (g_nvi != INVALID_HANDLE_VALUE) return 1;
+    if (g_nvi_failed) return 0;
+    g_nvi_failed = 1;
+    if (!nvi_find(g_nvi_path)) {
+        g_nvi_err = ERROR_FILE_NOT_FOUND;
+        g_nvi_path[0] = 0;
+        alog("nvinput: no %s next to the agent or in C:\\NVAGENT", NVINPUT_FILE);
+        return 0;
+    }
+    wsprintfA(dev, "\\\\.\\%s", g_nvi_path);
+    alog("nvinput: loading %s", dev);
+    g_nvi = CreateFileA(dev, 0, 0, NULL, OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    if (g_nvi == INVALID_HANDLE_VALUE) {
+        g_nvi_err = GetLastError();
+        alog("nvinput: loading failed: %s", errtext(g_nvi_err));
+        return 0;
+    }
+    memset(&g_nvi_info, 0, sizeof g_nvi_info);
+    if (!DeviceIoControl(g_nvi, NVINPUT_IOCTL_INFO, NULL, 0, &g_nvi_info, sizeof g_nvi_info, &got, NULL) ||
+        got != sizeof g_nvi_info || g_nvi_info.version != NVINPUT_VERSION || g_nvi_info.size != sizeof g_nvi_info) {
+        g_nvi_err = GetLastError() ? GetLastError() : ERROR_REVISION_MISMATCH;
+        alog("nvinput: INFO failed or another interface (got %lu bytes, version %lu, size %lu; want %u, %u)",
+             got, g_nvi_info.version, g_nvi_info.size, NVINPUT_VERSION, (unsigned)sizeof g_nvi_info);
+        nvi_close("wrong interface");
+        return 0;
+    }
+    nvi_pull_log();
+    alog("nvinput: loaded: keys %s, mouse relative %s, absolute %s; VKD %08lX (%lu services), VMD %08lX (%lu services)%s",
+         (g_nvi_info.flags & NVINPUT_HAVE_KEYS) ? "yes" : "no", (g_nvi_info.flags & NVINPUT_HAVE_MOUSE) ? "yes" : "no",
+         (g_nvi_info.flags & NVINPUT_HAVE_ABS) ? "yes" : "no", g_nvi_info.vkd_version, g_nvi_info.vkd_services,
+         g_nvi_info.vmd_version, g_nvi_info.vmd_services,
+         (g_nvi_info.flags & NVINPUT_HAVE_DEBUGCON) ? ", its lines also on port 0xE9" : "");
+    g_nvi_failed = 0;
+    g_nvi_err = 0;
+    g_nvi_used = GetTickCount();
+    return 1;
+}
+
+/* the path a request takes: PATH_VXD when asked for (or /vxdinput and not
+ * PATH_USER asked for) and the loaded VxD has what it needs (NVINPUT_HAVE_*) */
+static DWORD input_path(int ask_vxd, int ask_user, DWORD need)
+{
+    if (ask_user || (!ask_vxd && !cfg.vxdinput)) return PATH_USER;
+    if (nvi_open() && (g_nvi_info.flags & need) == need) {
+        g_nvi_used = GetTickCount();
+        return PATH_VXD;
+    }
+    alog("  nvinput.vxd %s: through %s instead", g_nvi == INVALID_HANDLE_VALUE ? "not loaded" : "lacks that service",
+         need == NVINPUT_HAVE_KEYS ? "keybd_event" : "mouse_event");
+    return PATH_USER;
+}
+
+/* scan codes through VKD_Force_Keys; 0 or a Win32 error. A full VKD
+ * buffer (carry) is retried for the codes it did not take, 20 ms apart,
+ * for up to 2 s. */
+static DWORD nvi_keys(const BYTE *sc, DWORD n)
+{
+    struct nvinput_keys in;
+    struct nvinput_result out;
+    DWORD got, k, tries = 0, e;
+    while (n) {
+        k = n > NVINPUT_MAX_SCAN ? NVINPUT_MAX_SCAN : n;
+        memset(&in, 0, sizeof in);
+        in.count = k;
+        memcpy(in.scan, sc, k);
+        memset(&out, 0, sizeof out);
+        if (!DeviceIoControl(g_nvi, NVINPUT_IOCTL_KEYS, &in, sizeof in, &out, sizeof out, &got, NULL)) {
+            e = GetLastError();
+            nvi_pull_log();
+            return e ? e : ERROR_GEN_FAILURE;
+        }
+        nvi_pull_log();
+        if (out.carry) {
+            if (out.left > k) out.left = k;
+            k -= out.left;
+            /* a prefix taken without its code: send it again with the code
+             * (E0 E0 xx is the lesser evil than a bare xx, another key) */
+            if (k && (sc[k - 1] == 0xE0 || sc[k - 1] == 0xE1)) k--;
+            if (!k && ++tries > 100) return ERROR_BUSY;
+            Sleep(20);
+        } else {
+            tries = 0;
+        }
+        sc += k;
+        n -= k;
+    }
+    g_nvi_used = GetTickCount();
+    return 0;
+}
+
+static DWORD nvi_mouse(DWORD kind, LONG x, LONG y, DWORD buttons, DWORD flags)
+{
+    struct nvinput_mouse in;
+    struct nvinput_result out;
+    DWORD got, e;
+    in.kind = kind;
+    in.x = x;
+    in.y = y;
+    in.buttons = buttons;
+    in.flags = flags;
+    if (!DeviceIoControl(g_nvi, NVINPUT_IOCTL_MOUSE, &in, sizeof in, &out, sizeof out, &got, NULL)) {
+        e = GetLastError();
+        nvi_pull_log();
+        return e ? e : ERROR_GEN_FAILURE;
+    }
+    nvi_pull_log();
+    g_nvi_used = GetTickCount();
+    g_nvi_mouse = 1;
+    return 0;
+}
+
+/* ------------------------------------------------------------ held keys and buttons */
+static struct { BYTE vk, scan, ext, vxd; } g_held[32];
+static int g_nheld;
+static DWORD g_buttons;              /* MOUSEEVENTF_*DOWN of buttons held (mouse_event) */
+static DWORD g_vbuttons;             /* NVINPUT_BTN_* held (nvinput.vxd) */
+
+/* one key transition; through nvinput.vxd as set-1 scan codes (E0 first
+ * for an extended key, break = make | 80h). 0 or a Win32 error. */
+static DWORD key_event(BYTE vk, BYTE scan, int ext, int up, int vxd)
 {
     int i;
     if (!scan && vk) scan = (BYTE)MapVirtualKeyA(vk, 0);
     if (!vk && scan) vk = (BYTE)MapVirtualKeyA(scan, 1);
-    keybd_event(vk, scan, (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0), 0);
+    if (up) {                           /* released the way it was pressed */
+        for (i = 0; i < g_nheld; i++)
+            if (g_held[i].vk == vk && g_held[i].scan == scan && g_held[i].ext == ext) {
+                vxd = g_held[i].vxd && g_nvi != INVALID_HANDLE_VALUE;
+                break;
+            }
+    }
+    if (vxd) {
+        BYTE b[2];
+        DWORD n = 0, e;
+        if (!scan || (scan & 0x80)) return ERROR_INVALID_PARAMETER;
+        if (ext) b[n++] = 0xE0;
+        b[n++] = (BYTE)(scan | (up ? 0x80 : 0));
+        if ((e = nvi_keys(b, n)) != 0) return e;
+    } else {
+        keybd_event(vk, scan, (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0), 0);
+    }
     for (i = 0; i < g_nheld; i++)
-        if (g_held[i].vk == vk && g_held[i].scan == scan && g_held[i].ext == ext) break;
+        if (g_held[i].vk == vk && g_held[i].scan == scan && g_held[i].ext == ext && (up || g_held[i].vxd == vxd)) break;
     if (up && i < g_nheld) g_held[i] = g_held[--g_nheld];
     else if (!up && i == g_nheld && g_nheld < 32) {
         g_held[g_nheld].vk = vk;
         g_held[g_nheld].scan = scan;
         g_held[g_nheld].ext = (BYTE)ext;
+        g_held[g_nheld].vxd = (BYTE)vxd;
         g_nheld++;
+    }
+    return 0;
+}
+
+/* the keys and buttons held through nvinput, released through it */
+static void release_vxd_held(void)
+{
+    int i, n = 0;
+    for (i = g_nheld; i-- > 0;) {
+        if (g_held[i].vxd) {
+            BYTE b[2];
+            DWORD k = 0;
+            if (g_held[i].ext) b[k++] = 0xE0;
+            b[k++] = (BYTE)(g_held[i].scan | 0x80);
+            if (g_nvi != INVALID_HANDLE_VALUE) nvi_keys(b, k);
+            g_held[i] = g_held[--g_nheld];      /* the last entry was visited already */
+            n++;
+        }
+    }
+    if (n) alog("released %d key(s) left down through nvinput", n);
+    if (g_vbuttons) {
+        alog("releasing mouse button(s) %lx left down through nvinput", g_vbuttons);
+        if (g_nvi != INVALID_HANDLE_VALUE) nvi_mouse(NVINPUT_MOUSE_REL, 0, 0, 0, 0);
+        g_vbuttons = 0;
     }
 }
 
 /* a client that went away must not leave Ctrl or a mouse button down */
 static void release_held(void)
 {
+    release_vxd_held();
     if (g_nheld) alog("releasing %d key(s) the client left down", g_nheld);
     while (g_nheld) {
         g_nheld--;
@@ -639,9 +913,29 @@ static int proc_wait(SOCKET s, HANDLE h, DWORD ms)
     }
 }
 
+static int focus_window(HWND w);
+
+/* RUN_NOFOCUS: the program was shown with SW_SHOWNOACTIVATE, which a
+ * program may ignore (regedit took a full-screen game's focus,
+ * 2026-11-13): once it is idle, give the foreground back to the window
+ * that had it */
+static void keep_focus(HANDLE proc, HWND prev)
+{
+    HWND fg;
+    WaitForInputIdle(proc, 3000);
+    Sleep(200);
+    fg = GetForegroundWindow();
+    if (fg != prev && IsWindow(prev)) {
+        int ok = focus_window(prev);
+        alog("  --nofocus: %08lX took the foreground; back to %08lX: %s", (DWORD)(UINT_PTR)fg,
+             (DWORD)(UINT_PTR)prev, ok ? "done" : "refused");
+    }
+}
+
 static int cmd_run(SOCKET s, struct rd *r)
 {
     static char line[NVA_MAX_REQ + MAX_PATH + 8];
+    HWND prev_fg = NULL;
     DWORD flags = rd_u32(r), timeout = rd_u32(r), code = 0, state = 0;
     const char *cmd, *cwd;
     STARTUPINFOA si;
@@ -666,8 +960,10 @@ static int cmd_run(SOCKET s, struct rd *r)
     memset(&si, 0, sizeof si);
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = (flags & RUN_HIDDEN) ? SW_HIDE : SW_SHOWNORMAL;
-    alog("run [%.400s]%s%s%s", line, *cwd ? " in " : "", cwd, (flags & RUN_WAIT) ? " (wait)" : "");
+    si.wShowWindow = (flags & RUN_HIDDEN) ? SW_HIDE : (flags & RUN_NOFOCUS) ? SW_SHOWNOACTIVATE : SW_SHOWNORMAL;
+    if (flags & RUN_NOFOCUS) prev_fg = GetForegroundWindow();
+    alog("run [%.400s]%s%s%s%s", line, *cwd ? " in " : "", cwd, (flags & RUN_WAIT) ? " (wait)" : "",
+         (flags & RUN_NOFOCUS) ? " (no focus)" : "");
     /* the child inherits the error mode: give it the default one, so a
      * missing DLL or an empty drive shows its box on the screen */
     em = SetErrorMode(0);
@@ -677,6 +973,7 @@ static int cmd_run(SOCKET s, struct rd *r)
     if (!ok) return fail(s, NVA_EFAIL, "run: %s", errtext(e));
     CloseHandle(pi.hThread);
     alog("  pid %08lX", pi.dwProcessId);
+    if (prev_fg) keep_focus(pi.hProcess, prev_fg);
     if (flags & RUN_WAIT) {
         w = proc_wait(s, pi.hProcess, timeout ? timeout : INFINITE);
         if (w < 0) {
@@ -719,16 +1016,115 @@ static int cmd_wait(SOCKET s, struct rd *r)
     return reply(s, state ? NVA_OK : NVA_ETIMEOUT, out, 8);
 }
 
+struct closer {
+    DWORD pid;
+    int visible_only;
+    int n;
+};
+
+static BOOL CALLBACK close_cb(HWND w, LPARAM lp)
+{
+    struct closer *c = (struct closer *)lp;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    if (pid == c->pid && (!c->visible_only || IsWindowVisible(w))) {
+        PostMessageA(w, WM_CLOSE, 0, 0);
+        c->n++;
+    }
+    return TRUE;
+}
+
+/* After TerminateProcess: a program that held an exclusive DirectDraw mode
+ * leaves the desktop in its mode (Win9x runs no DLL_PROCESS_DETACH for a
+ * terminated process, so DirectDraw never restores it), and the next start
+ * of such a program hung (2026-11-13). Back to the registry's mode when the
+ * current one differs. */
+static void restore_mode(void)
+{
+    DEVMODEA reg;
+    HDC dc = GetDC(NULL);
+    int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN), bpp = 0;
+    LONG rc;
+    if (dc) {
+        bpp = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
+        ReleaseDC(NULL, dc);
+    }
+    memset(&reg, 0, sizeof reg);
+    reg.dmSize = sizeof reg;
+    if (!EnumDisplaySettingsA(NULL, ENUM_REGISTRY_SETTINGS, &reg)) {
+        alog("  display %dx%d %d bpp; the registry's mode is unknown: ChangeDisplaySettings(NULL, 0)", w, h, bpp);
+        rc = ChangeDisplaySettingsA(NULL, 0);
+        tb_add("display: %dx%d %d bpp, registry mode unknown; ChangeDisplaySettings(NULL, 0) = %ld\n", w, h, bpp, rc);
+        return;
+    }
+    if ((DWORD)w == reg.dmPelsWidth && (DWORD)h == reg.dmPelsHeight && (!reg.dmBitsPerPel || (DWORD)bpp == reg.dmBitsPerPel)) {
+        tb_add("display: %dx%d %d bpp, the desktop's mode\n", w, h, bpp);
+        return;
+    }
+    rc = ChangeDisplaySettingsA(NULL, 0);
+    alog("  display was %dx%d %d bpp: desktop mode %lux%lu %lu bpp restored, ChangeDisplaySettings = %ld", w, h, bpp,
+         reg.dmPelsWidth, reg.dmPelsHeight, reg.dmBitsPerPel, rc);
+    tb_add("display: was %dx%d %d bpp; the desktop's %lux%lu %lu bpp restored (ChangeDisplaySettings(NULL, 0) = %ld%s)\n",
+           w, h, bpp, reg.dmPelsWidth, reg.dmPelsHeight, reg.dmBitsPerPel, rc, rc == DISP_CHANGE_SUCCESSFUL ? ", ok" : ", FAILED");
+}
+
+/* KILL: WM_CLOSE to the process's top-level windows (its visible ones, or
+ * all when none is visible) and up to `grace` ms for it to exit, then
+ * TerminateProcess and the display mode back (restore_mode). Reply: text,
+ * what happened (a client of protocol 1 sends 8 bytes and ignores it). */
 static int cmd_kill(SOCKET s, struct rd *r)
 {
-    DWORD pid = rd_u32(r), code = rd_u32(r);
+    DWORD pid = rd_u32(r), code = rd_u32(r), flags = 0, grace = KILL_GRACE_MS, ec = 0;
+    struct closer c;
     HANDLE h;
-    int own, ok;
+    int own, ok, w;
     if (r->bad) return fail(s, NVA_EPROTO, "kill: short request");
+    if (r->n >= 8) {
+        flags = rd_u32(r);
+        grace = rd_u32(r);
+    }
     if (pid == GetCurrentProcessId()) return fail(s, NVA_EARG, "kill: that is the agent (use quit)");
-    alog("kill %08lX", pid);
+    if (grace > 600000u) grace = 600000u;
+    alog("kill %08lX%s", pid, (flags & KILL_HARD) ? " (hard)" : "");
     h = proc_handle(pid, &own);
     if (!h) return fail(s, NVA_EFAIL, "kill: no process %08lX: %s", pid, errtext(GetLastError()));
+    tb_reset();
+    if (!(flags & KILL_HARD)) {
+        c.pid = pid;
+        c.visible_only = 1;
+        c.n = 0;
+        EnumWindows(close_cb, (LPARAM)&c);
+        if (!c.n) {
+            c.visible_only = 0;
+            EnumWindows(close_cb, (LPARAM)&c);
+        }
+        if (c.n) {
+            alog("  WM_CLOSE to %d window(s), up to %lu ms", c.n, grace);
+            w = proc_wait(s, h, grace);
+            if (w < 0) {                /* the client hung up: finish the kill, no reply */
+                alog("  the client went away during the wait; terminating anyway");
+                if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0 && TerminateProcess(h, code)) {
+                    WaitForSingleObject(h, 5000);
+                    if (!(flags & KILL_KEEPMODE)) {
+                        Sleep(300);
+                        restore_mode();
+                    }
+                }
+                if (own) CloseHandle(h);
+                return -1;
+            }
+            if (w > 0) {
+                GetExitCodeProcess(h, &ec);
+                alog("  closed, exit code %lu", ec);
+                tb_add("closed: WM_CLOSE to %d window(s), exited with %lu\n", c.n, ec);
+                if (own) CloseHandle(h);
+                return tb_reply(s);
+            }
+            tb_add("WM_CLOSE to %d window(s): still running after %lu ms\n", c.n, grace);
+        } else {
+            tb_add("no top-level window to send WM_CLOSE\n");
+        }
+    }
     ok = TerminateProcess(h, code);
     if (!ok) {
         DWORD e = GetLastError();
@@ -737,7 +1133,12 @@ static int cmd_kill(SOCKET s, struct rd *r)
     }
     WaitForSingleObject(h, 5000);
     if (own) CloseHandle(h);
-    return reply(s, NVA_OK, NULL, 0);
+    tb_add("terminated (exit code %lu)\n", code);
+    if (!(flags & KILL_KEEPMODE)) {
+        Sleep(300);
+        restore_mode();
+    }
+    return tb_reply(s);
 }
 
 static int cmd_ps(SOCKET s)
@@ -1131,39 +1532,74 @@ static int cmd_move(SOCKET s, struct rd *r)
 
 /* ------------------------------------------------------------ keyboard and mouse */
 /* events of 8 bytes: u8 action (1 down, 2 up, 3 tap), u8 vk, u8 scan,
- * u8 flags (bit 0 extended key), u16 delay_ms after the event, u16 0.
- * A zero scan code is looked up from the VK (MapVirtualKey), a zero VK
- * from the scan code. */
+ * u8 flags (KEYF_*: extended key, path), u16 delay_ms after the event,
+ * u16 0. A zero scan code is looked up from the VK (MapVirtualKey), a zero
+ * VK from the scan code. Reply: u32 the paths used (PATH_*; a client of
+ * protocol 1 ignores it). */
 static int cmd_key(SOCKET s, struct rd *r)
 {
-    DWORD n = r->n / 8, i;
+    DWORD n = r->n / 8, i, used = 0, path, err;
     const BYTE *e = r->p;
+    BYTE out[4];
     if (r->n % 8 || !n) return fail(s, NVA_EPROTO, "key: payload of %lu bytes", r->n);
     alog("key: %lu event(s)", n);
     for (i = 0; i < n; i++, e += 8) {
         BYTE act = e[0], vk = e[1], sc = e[2];
-        int ext = e[3] & 1;
+        int ext = e[3] & KEYF_EXT;
         DWORD delay = rd16(e + 4);
-        if (act < 1 || act > 3 || (!vk && !sc))
-            return fail(s, NVA_EARG, "key: bad event %lu (action %u vk %u scan %u)", i, act, vk, sc);
-        if (act != 2) key_event(vk, sc, ext, 0);
-        if (act == 3) Sleep(30);
-        if (act != 1) key_event(vk, sc, ext, 1);
+        if (act < 1 || act > 3 || (!vk && !sc) || (e[3] & ~(KEYF_EXT | KEYF_VXD | KEYF_USER)))
+            return fail(s, NVA_EARG, "key: bad event %lu (action %u vk %u scan %u flags %u)", i, act, vk, sc, e[3]);
+        path = input_path(e[3] & KEYF_VXD, e[3] & KEYF_USER, NVINPUT_HAVE_KEYS);
+        if (path == PATH_VXD && ((sc & 0x80) || (!sc && !MapVirtualKeyA(vk, 0))))
+            return fail(s, NVA_EARG, "key: event %lu (vk %u scan %u) has no set-1 scan code for nvinput", i, vk, sc);
+        used |= path;
+        err = 0;
+        if (act != 2) err = key_event(vk, sc, ext, 0, path == PATH_VXD);
+        if (act == 3 && !err) Sleep(30);
+        if (act != 1 && !err) err = key_event(vk, sc, ext, 1, path == PATH_VXD);
+        if (err) return fail(s, NVA_EFAIL, "key: event %lu through nvinput: %s", i, errtext(err));
         if (delay) Sleep(delay > 10000 ? 10000 : delay);
     }
-    return reply(s, NVA_OK, NULL, 0);
+    if (used & PATH_VXD) alog("  through nvinput.vxd%s", (used & PATH_USER) ? " and keybd_event" : "");
+    wr32(out, used);
+    return reply(s, NVA_OK, out, 4);
+}
+
+/* one character's keys through nvinput: modifiers and the key down, 10 ms,
+ * up again in reverse; 0 or a Win32 error */
+static DWORD type_vxd(BYTE vk, BYTE mods)
+{
+    BYTE b[4];
+    DWORD n = 0, e;
+    BYTE sc = (BYTE)MapVirtualKeyA(vk, 0);
+    if (!sc || (sc & 0x80)) return ERROR_INVALID_PARAMETER;
+    if (mods & 2) b[n++] = 0x1D;
+    if (mods & 4) b[n++] = 0x38;
+    if (mods & 1) b[n++] = 0x2A;
+    b[n++] = sc;
+    e = nvi_keys(b, n);
+    Sleep(10);
+    n = 0;
+    b[n++] = (BYTE)(sc | 0x80);
+    if (mods & 1) b[n++] = 0xAA;
+    if (mods & 4) b[n++] = 0xB8;
+    if (mods & 2) b[n++] = 0x9D;
+    if (!e) e = nvi_keys(b, n);
+    else nvi_keys(b, n);                /* release what went down, whatever failed */
+    return e;
 }
 
 /* text in the guest's ANSI code page through its own keyboard layout
  * (VkKeyScan), so the right keys are pressed whatever the layout */
 static int cmd_type(SOCKET s, struct rd *r)
 {
-    DWORD delay = rd_u16(r), typed = 0, skipped = 0, i;
-    BYTE out[8];
-    rd_u16(r);
+    DWORD delay = rd_u16(r), flags = rd_u16(r), typed = 0, skipped = 0, i, path, e;
+    BYTE out[12];
     if (r->bad) return fail(s, NVA_EPROTO, "type: short request");
+    if (flags & ~(TYPEF_VXD | TYPEF_USER | TYPEF_REPORT)) return fail(s, NVA_EARG, "type: flags %lx", flags);
     if (delay > 1000) delay = 1000;
-    alog("type: %lu character(s)", r->n);
+    path = input_path(flags & TYPEF_VXD, flags & TYPEF_USER, NVINPUT_HAVE_KEYS);
+    alog("type: %lu character(s)%s", r->n, path == PATH_VXD ? " through nvinput.vxd" : "");
     for (i = 0; i < r->n; i++) {
         char ch = (char)r->p[i];
         SHORT k;
@@ -1178,21 +1614,31 @@ static int cmd_type(SOCKET s, struct rd *r)
         }
         vk = (BYTE)k;
         mods = (BYTE)(k >> 8);
-        if (mods & 2) key_event(VK_CONTROL, 0x1D, 0, 0);
-        if (mods & 4) key_event(VK_MENU, 0x38, 0, 0);
-        if (mods & 1) key_event(VK_SHIFT, 0x2A, 0, 0);
-        key_event(vk, 0, 0, 0);
-        key_event(vk, 0, 0, 1);
-        if (mods & 1) key_event(VK_SHIFT, 0x2A, 0, 1);
-        if (mods & 4) key_event(VK_MENU, 0x38, 0, 1);
-        if (mods & 2) key_event(VK_CONTROL, 0x1D, 0, 1);
+        if (path == PATH_VXD) {
+            e = type_vxd(vk, mods);
+            if (e == ERROR_INVALID_PARAMETER) {         /* no scan code for that VK */
+                skipped++;
+                continue;
+            }
+            if (e) return fail(s, NVA_EFAIL, "type: character %lu through nvinput: %s", i, errtext(e));
+        } else {
+            if (mods & 2) key_event(VK_CONTROL, 0x1D, 0, 0, 0);
+            if (mods & 4) key_event(VK_MENU, 0x38, 0, 0, 0);
+            if (mods & 1) key_event(VK_SHIFT, 0x2A, 0, 0, 0);
+            key_event(vk, 0, 0, 0, 0);
+            key_event(vk, 0, 0, 1, 0);
+            if (mods & 1) key_event(VK_SHIFT, 0x2A, 0, 1, 0);
+            if (mods & 4) key_event(VK_MENU, 0x38, 0, 1, 0);
+            if (mods & 2) key_event(VK_CONTROL, 0x1D, 0, 1, 0);
+        }
         typed++;
         Sleep(delay);
     }
     if (skipped) alog("  %lu character(s) have no key in this layout", skipped);
     wr32(out, typed);
     wr32(out + 4, skipped);
-    return reply(s, NVA_OK, out, 8);
+    wr32(out + 8, path);
+    return reply(s, NVA_OK, out, (flags & TYPEF_REPORT) ? 12 : 8);
 }
 
 #ifndef MOUSEEVENTF_WHEEL
@@ -1204,6 +1650,8 @@ static int cmd_type(SOCKET s, struct rd *r)
 #define MOUSE_UP      4
 #define MOUSE_CLICK   5
 #define MOUSE_WHEEL   6        /* arg: signed delta, 120 per notch, positive away from the user */
+#define MOUSE_VXDRAW  7        /* nvinput only: x, y as given; arg bits 0-7 = AL as is, bit 8 absolute */
+#define MOUSE_OPMASK  0xFFu
 
 static DWORD norm(LONG v, int size)
 {
@@ -1215,17 +1663,75 @@ static DWORD norm(LONG v, int size)
     return n > 65535 ? 65535 : n;
 }
 
+/* MOUSE through nvinput.vxd: VMOUSE packets with the button state the VxD
+ * path holds (g_vbuttons). 0 or a Win32 error. */
+static DWORD mouse_vxd(DWORD op, LONG x, LONG y, DWORD arg)
+{
+    static const DWORD bit[4] = { 0, NVINPUT_BTN_LEFT, NVINPUT_BTN_RIGHT, NVINPUT_BTN_MIDDLE };
+    DWORD e;
+    switch (op) {
+    case MOUSE_ABS: {
+        int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+        return nvi_mouse(NVINPUT_MOUSE_ABS, (LONG)norm(x, w), (LONG)norm(y, h), g_vbuttons, 0);
+    }
+    case MOUSE_REL:
+        return nvi_mouse(NVINPUT_MOUSE_REL, x, y, g_vbuttons, 0);
+    case MOUSE_DOWN:
+        g_vbuttons |= bit[arg];
+        return nvi_mouse(NVINPUT_MOUSE_REL, 0, 0, g_vbuttons, 0);
+    case MOUSE_UP:
+        g_vbuttons &= ~bit[arg];
+        return nvi_mouse(NVINPUT_MOUSE_REL, 0, 0, g_vbuttons, 0);
+    case MOUSE_CLICK:
+        e = nvi_mouse(NVINPUT_MOUSE_REL, 0, 0, g_vbuttons | bit[arg], 0);
+        Sleep(40);
+        if (!e) e = nvi_mouse(NVINPUT_MOUSE_REL, 0, 0, g_vbuttons, 0);
+        return e;
+    case MOUSE_VXDRAW:
+        return nvi_mouse((arg & 0x100) ? NVINPUT_MOUSE_ABS : NVINPUT_MOUSE_REL, x, y, arg & 0xFF, NVINPUT_MF_RAW);
+    }
+    return ERROR_INVALID_PARAMETER;
+}
+
 static int cmd_mouse(SOCKET s, struct rd *r)
 {
-    DWORD op = rd_u32(r), arg;
+    DWORD rawop = rd_u32(r), arg, op, path, e;
     LONG x = (LONG)rd_u32(r), y = (LONG)rd_u32(r);
     static const DWORD down[4] = { 0, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_MIDDLEDOWN };
     POINT pt;
-    BYTE out[8];
+    BYTE out[12];
     arg = rd_u32(r);
     if (r->bad) return fail(s, NVA_EPROTO, "mouse: short request");
+    op = rawop & MOUSE_OPMASK;
+    if (rawop & ~(MOUSE_OPMASK | MOUSE_VXD | MOUSE_USER | MOUSE_REPORT)) return fail(s, NVA_EARG, "mouse: op %lx", rawop);
     if ((op == MOUSE_DOWN || op == MOUSE_UP || op == MOUSE_CLICK) && (arg < 1 || arg > 3))
         return fail(s, NVA_EARG, "mouse: button %lu", arg);
+    if (op == MOUSE_VXDRAW) {
+        if (arg & ~0x1FFu) return fail(s, NVA_EARG, "mouse: raw arg %lx", arg);
+        if (!nvi_open()) return fail(s, NVA_EFAIL, "mouse: nvinput.vxd not loaded: %s", errtext(g_nvi_err));
+        path = PATH_VXD;
+    } else if (op == MOUSE_WHEEL) {
+        path = PATH_USER;              /* VMOUSE's packets have no wheel */
+    } else {
+        path = input_path(rawop & MOUSE_VXD, rawop & MOUSE_USER, op == MOUSE_ABS ? NVINPUT_HAVE_ABS : NVINPUT_HAVE_MOUSE);
+    }
+    if (path == PATH_VXD && op == MOUSE_REL && (x < -4096 || x > 4096 || y < -4096 || y > 4096))
+        return fail(s, NVA_EARG, "mouse: relative move %ld,%ld beyond +-4096 for nvinput", x, y);
+    if (path == PATH_VXD) {
+        alog("mouse: op %lu %ld,%ld arg %lx through nvinput.vxd", op, x, y, arg);
+        e = mouse_vxd(op, x, y, arg);
+        if (e) return fail(s, NVA_EFAIL, "mouse: nvinput: %s", errtext(e));
+        if (op == MOUSE_ABS) {
+            int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+            Sleep(20);
+            if (GetCursorPos(&pt) && (pt.x != x || pt.y != y)) {
+                alog("mouse: nvinput absolute move to %ld,%ld landed at %ld,%ld%s", x, y, pt.x, pt.y,
+                     ((arg & 1) && x >= 0 && y >= 0 && x < w && y < h) ? "; SetCursorPos" : "");
+                if ((arg & 1) && x >= 0 && y >= 0 && x < w && y < h) SetCursorPos(x, y);
+            }
+        }
+        goto done;
+    }
     switch (op) {
     case MOUSE_ABS: {
         int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
@@ -1259,11 +1765,50 @@ static int cmd_mouse(SOCKET s, struct rd *r)
     default:
         return fail(s, NVA_EARG, "mouse: op %lu", op);
     }
+done:
     Sleep(10);
     if (!GetCursorPos(&pt)) pt.x = pt.y = -1;
     wr32(out, (DWORD)pt.x);
     wr32(out + 4, (DWORD)pt.y);
-    return reply(s, NVA_OK, out, 8);
+    wr32(out + 8, path);
+    return reply(s, NVA_OK, out, (rawop & MOUSE_REPORT) ? 12 : 8);
+}
+
+/* INPUT: nvinput.vxd's state, and loading / unloading it by hand */
+static int cmd_input(SOCKET s, struct rd *r)
+{
+    DWORD op = rd_u32(r);
+    if (r->bad) return fail(s, NVA_EPROTO, "input: short request");
+    if (op > INPUT_UNLOAD) return fail(s, NVA_EARG, "input: op %lu", op);
+    alog("input: %s", op == INPUT_LOAD ? "load" : op == INPUT_UNLOAD ? "unload" : "status");
+    if (op == INPUT_LOAD) {
+        g_nvi_failed = 0;
+        if (!nvi_open()) return fail(s, NVA_EFAIL, "input: nvinput.vxd %s: %s", g_nvi_path[0] ? g_nvi_path : "not found",
+                                     errtext(g_nvi_err));
+    } else if (op == INPUT_UNLOAD) {
+        nvi_close("INPUT unload");
+    }
+    if (g_nvi != INVALID_HANDLE_VALUE) nvi_pull_log();
+    tb_reset();
+    tb_add("default path: %s\n", cfg.vxdinput ? "nvinput.vxd (/vxdinput)" : "keybd_event/mouse_event");
+    if (g_nvi != INVALID_HANDLE_VALUE) {
+        DWORD got = 0;
+        DeviceIoControl(g_nvi, NVINPUT_IOCTL_INFO, NULL, 0, &g_nvi_info, sizeof g_nvi_info, &got, NULL);
+        tb_add("nvinput.vxd: loaded from %s\n", g_nvi_path);
+        tb_add("services: keys %s, mouse relative %s, absolute %s\n", (g_nvi_info.flags & NVINPUT_HAVE_KEYS) ? "yes" : "no",
+               (g_nvi_info.flags & NVINPUT_HAVE_MOUSE) ? "yes" : "no", (g_nvi_info.flags & NVINPUT_HAVE_ABS) ? "yes" : "no");
+        tb_add("VKD version %08lX, %lu services; VMD version %08lX, %lu services\n", g_nvi_info.vkd_version,
+               g_nvi_info.vkd_services, g_nvi_info.vmd_version, g_nvi_info.vmd_services);
+        tb_add("calls %lu, log bytes lost %lu, sys VM %08lX%s\n", g_nvi_info.calls, g_nvi_info.log_lost, g_nvi_info.sys_vm,
+               (g_nvi_info.flags & NVINPUT_HAVE_DEBUGCON) ? ", lines also on port 0xE9" : "");
+        tb_add("unused for %lu s (unloaded after %lu s%s)\n", (GetTickCount() - g_nvi_used) / 1000, NVI_IDLE_MS / 1000,
+               g_nvi_mouse ? "; not now: mouse packets went through" : "");
+    } else {
+        char p[MAX_PATH];
+        tb_add("nvinput.vxd: not loaded; file %s\n", nvi_find(p) ? p : "not found (agent's directory, C:\\NVAGENT)");
+        if (g_nvi_err) tb_add("last load: %s\n", errtext(g_nvi_err));
+    }
+    return tb_reply(s);
 }
 
 #ifndef SM_XVIRTUALSCREEN
@@ -1410,10 +1955,7 @@ static int cmd_winlist(SOCKET s)
 static int cmd_focus(SOCKET s, struct rd *r)
 {
     struct winfind f;
-    HWND fg;
-    DWORD fgt, me = GetCurrentThreadId();
     BYTE out[8];
-    int attached = 0;
     f.found = (HWND)(UINT_PTR)rd_u32(r);
     if (r->bad) return fail(s, NVA_EPROTO, "focus: short request");
     f.title = rd_str(r);
@@ -1425,17 +1967,26 @@ static int cmd_focus(SOCKET s, struct rd *r)
         return fail(s, NVA_EFAIL, "focus: no window %08lX", (DWORD)(UINT_PTR)f.found);
     }
     alog("focus %08lX", (DWORD)(UINT_PTR)f.found);
-    if (IsIconic(f.found)) ShowWindow(f.found, SW_RESTORE);
+    wr32(out, (DWORD)(UINT_PTR)f.found);
+    wr32(out + 4, (DWORD)focus_window(f.found));
+    return reply(s, NVA_OK, out, 8);
+}
+
+/* 1 when w is the foreground window afterwards */
+static int focus_window(HWND w)
+{
+    HWND fg;
+    DWORD fgt, me = GetCurrentThreadId();
+    int attached = 0;
+    if (IsIconic(w)) ShowWindow(w, SW_RESTORE);
     fg = GetForegroundWindow();
     fgt = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
     if (fgt && fgt != me) attached = AttachThreadInput(me, fgt, TRUE);
-    SetForegroundWindow(f.found);
-    BringWindowToTop(f.found);
+    SetForegroundWindow(w);
+    BringWindowToTop(w);
     if (attached) AttachThreadInput(me, fgt, FALSE);
     Sleep(50);
-    wr32(out, (DWORD)(UINT_PTR)f.found);
-    wr32(out + 4, GetForegroundWindow() == f.found);
-    return reply(s, NVA_OK, out, 8);
+    return GetForegroundWindow() == w;
 }
 
 /* ------------------------------------------------------------ after the reply */
@@ -1478,9 +2029,10 @@ static int cmd_ping(SOCKET s)
     v.dwOSVersionInfoSize = sizeof v;
     GetVersionExA(&v);
     if (!GetComputerNameA(host, &hn)) lstrcpyA(host, "?");
-    wsprintfA(m, "nvagent %s proto %d; Windows %lu.%lu.%lu %s; host %s; up %lu s; exe %s",
+    wsprintfA(m, "nvagent %s proto %d; Windows %lu.%lu.%lu %s; host %s; up %lu s; exe %s; input %s, nvinput %s",
               NVA_VERSION, NVA_PROTO, v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber & 0xFFFF,
-              v.szCSDVersion, host, GetTickCount() / 1000, g_self);
+              v.szCSDVersion, host, GetTickCount() / 1000, g_self, cfg.vxdinput ? "vxd" : "user",
+              g_nvi != INVALID_HANDLE_VALUE ? "loaded" : nvi_find(g_nvi_path) ? "not loaded" : "missing");
     return reply(s, NVA_OK, m, (DWORD)lstrlenA(m));
 }
 
@@ -1503,6 +2055,7 @@ static int dispatch(SOCKET s, DWORD cmd, DWORD len)
     case NVA_CMD_MOVE:    return cmd_move(s, &r);
     case NVA_CMD_KEY:     return cmd_key(s, &r);
     case NVA_CMD_TYPE:    return cmd_type(s, &r);
+    case NVA_CMD_INPUT:   return cmd_input(s, &r);
     case NVA_CMD_MOUSE:   return cmd_mouse(s, &r);
     case NVA_CMD_SCREEN:  return cmd_screen(s);
     case NVA_CMD_SHOT:    return cmd_shot(s);
@@ -1672,8 +2225,10 @@ static void serve(void)
             struct sockaddr_in pa;
             int plen = sizeof pa, one = 1, r;
             char peer[24];
-            r = wait_sock(ls, 0, 3600000u);
+            r = wait_sock(ls, 0, 60000u);
             if (r == -2) break;
+            if (g_nvi != INVALID_HANDLE_VALUE && !g_nvi_mouse && GetTickCount() - g_nvi_used > NVI_IDLE_MS)
+                nvi_close("unused for 10 minutes");
             if (r == 0) continue;
             if (r < 0 || (c = ws.accept(ls, (struct sockaddr *)&pa, &plen)) == INVALID_SOCKET) {
                 alog("accept failed (winsock error %d)", ws.WSAGetLastError());
@@ -1690,6 +2245,7 @@ static void serve(void)
                 continue;
             }
             alog("%s: connected", peer);
+            g_nvi_failed = 0;                   /* a failed nvinput load is tried again */
             ws.setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
             serve_client(c, peer);
             ws.shutdown(c, 1);
@@ -1797,6 +2353,10 @@ static int parse_args(void)
         else if (is_opt(a, "uninstall")) mode = MODE_UNINSTALL;
         else if (is_opt(a, "stop")) mode = MODE_STOP;
         else if (is_opt(a, "quiet")) cfg.quiet = 1;
+        else if (is_opt(a, "vxdinput")) {
+            cfg.vxdinput = 1;
+            if (!opt_add("%s", "/vxdinput ")) goto bad;
+        }
         else if (is_opt(a, "port") && val) {
             for (v = 0; *val >= '0' && *val <= '9' && v < 70000; val++) v = v * 10 + (DWORD)(*val - '0');
             if (*val || v < 1 || v > 65535) goto bad;
@@ -1826,7 +2386,7 @@ static int parse_args(void)
         }
         continue;
     bad:
-        wsprintfA(msg, "nvagent: bad option (or options too long) %.100s\n\nnvagent [/port N] [/bind IP] [/allow IP]... [/key FILE] [/log FILE]\n"
+        wsprintfA(msg, "nvagent: bad option (or options too long) %.100s\n\nnvagent [/port N] [/bind IP] [/allow IP]... [/key FILE] [/log FILE] [/vxdinput]\n"
                   "nvagent /install [options] [/quiet]\nnvagent /uninstall [/quiet]\nnvagent /stop", a);
         say(msg, MB_ICONSTOP);
         return -1;
@@ -1870,9 +2430,11 @@ static void reg_remove(void)
 
 static int install(void)
 {
-    char dir[MAX_PATH], dest[MAX_PATH], cmd[MAX_PATH + 1100], msg[MAX_PATH * 2 + 1400];
+    char dir[MAX_PATH], dest[MAX_PATH], cmd[MAX_PATH + 1100], msg[MAX_PATH * 2 + 1400], vsrc[MAX_PATH], vdst[MAX_PATH];
+    const char *vxd = "not found next to nvagent.exe or in its BENCH folder: input through keybd_event/mouse_event only";
     HKEY k;
     LONG e;
+    int n, i;
     if (!read_key()) {
         wsprintfA(msg, "nvagent: %s is missing or not 8..64 characters long.\n\nCreate it first "
                   "(one line, the token the host's nvremote.py uses), then run nvagent /install again.",
@@ -1896,6 +2458,28 @@ static int install(void)
             return 1;
         }
     }
+    /* nvinput.vxd (the VxD input path) goes along: from next to us, or from
+     * BENCH\\ below us (the bare-metal kit: NVLEGACY\\NVAGENT.EXE and
+     * NVLEGACY\\BENCH\\NVINPUT.VXD) */
+    wsprintfA(vdst, "%s\\%s", dir, NVINPUT_FILE);
+    for (i = 0; i < 2; i++) {
+        copy_str(vsrc, g_self, MAX_PATH);
+        for (n = lstrlenA(vsrc); n && vsrc[n - 1] != '\\'; n--) {}
+        vsrc[n] = 0;
+        if (n + lstrlenA(NVINPUT_FILE) + 6 >= MAX_PATH) break;
+        if (i) lstrcatA(vsrc, "BENCH\\");
+        lstrcatA(vsrc, NVINPUT_FILE);
+        if (!lstrcmpiA(vsrc, vdst)) {
+            if (GetFileAttributesA(vdst) != 0xFFFFFFFFu) {
+                vxd = "in place";
+                break;
+            }
+        } else if (GetFileAttributesA(vsrc) != 0xFFFFFFFFu) {
+            vxd = CopyFileA(vsrc, vdst, FALSE) ? "copied" : "COPY FAILED (in use? nvagent /stop first)";
+            break;
+        }
+    }
+    alog("install: %s: %s", vdst, vxd);
     wsprintfA(cmd, "\"%s\" %s", dest, g_opts);
     e = RegCreateKeyA(HKEY_LOCAL_MACHINE, RUNSVC_KEY, &k);
     if (e == ERROR_SUCCESS) {
@@ -1910,7 +2494,8 @@ static int install(void)
     alog("install: HKLM\\%s\\nvagent = %s", RUNSVC_KEY, cmd);
     spawn(dest, g_opts);
     wsprintfA(msg, "nvagent installed as %s and started; it starts with Windows from\n"
-              "HKLM\\%s.\n\nPort %u, key %s, log %s.", dest, RUNSVC_KEY, cfg.port, cfg.keyfile, cfg.logfile);
+              "HKLM\\%s.\n\nPort %u, key %s, log %s.\n%s: %s.", dest, RUNSVC_KEY, cfg.port, cfg.keyfile,
+              cfg.logfile, vdst, vxd);
     say(msg, MB_ICONINFORMATION);
     return 0;
 }
@@ -1986,6 +2571,8 @@ void __stdcall start(void)
         ExitProcess(1);
     }
     serve();
+    release_held();
+    nvi_close("the agent stops");
     alog("nvagent stopped");
     if (g_mutex) {
         ReleaseMutex(g_mutex);

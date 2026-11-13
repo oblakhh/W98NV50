@@ -1,24 +1,37 @@
 #!/usr/bin/env python3
 """nvremote.py - drive a Win98 PC running nvagent.exe over the LAN (tools/remote/README.md).
 
-    nvremote.py [--host H] [--port N] [--key FILE] [--timeout S] VERB ARGS...
+    nvremote.py [--host H] [--port N] [--key FILE] [--timeout S] [--input vxd|user] VERB ARGS...
 
 Connection: --host (or $NVAGENT_HOST), --port (or $NVAGENT_PORT, default 9898),
 --key: a file holding the token, the same as the guest's C:\\NVAGENT.KEY
 (or $NVAGENT_KEY_FILE, default ~/.config/nvlegacy/nvagent.key; $NVAGENT_KEY
 holds the token itself).
 
+Input path (keys, keydown, keyup, type, click, move, rmove, down, up):
+--vxd after the verb sends it through nvinput.vxd (VKD/VMOUSE, below USER:
+DirectInput, Ctrl+Alt+Del), --user through keybd_event/mouse_event; without
+either, --input (or $NVAGENT_INPUT) decides, and without that the agent's
+default (keybd_event, or nvinput.vxd when it runs with /vxdinput). When the
+VxD path was asked for and the agent used keybd_event/mouse_event instead
+(VxD missing or refused), a line on stderr says so.
+
 Verbs (the keys / type / click ones take tools/vm/vmctl.py's syntax):
   ping                          agent version, Windows version, host name
-  run [--wait] [--timeout S] [--hidden] [--shell] [--capture] [--cwd DIR] CMD...
+  run [--wait] [--timeout S] [--hidden] [--shell] [--capture] [--nofocus] [--cwd DIR] CMD...
                                 start CMD; --wait: wait for it, exit with its code
                                 (124 when the timeout hits; it keeps running);
                                 --shell: through %COMSPEC% /C; --capture: --shell
                                 with stdout redirected to a file, printed after
                                 (with --shell/--capture the exit code is COMMAND.COM's,
-                                which on Win9x is 0 whatever the program returned)
+                                which on Win9x is 0 whatever the program returned);
+                                --nofocus: shown without activation, and the window
+                                in the foreground (a full-screen game) gets it back
   wait PID [--timeout S]        wait for a process started earlier
-  kill PID [CODE]               TerminateProcess
+  kill [--hard] [--grace S] [--keep-mode] PID [CODE]
+                                WM_CLOSE to its windows, up to S (5) s, then
+                                TerminateProcess and the desktop's display mode
+                                back (--keep-mode: not); --hard: TerminateProcess at once
   ps                            processes: pid, parent, threads, exe
   windows                       visible top-level windows (* = foreground)
   focus TITLE|0xHWND            bring a window to the foreground
@@ -38,12 +51,16 @@ Verbs (the keys / type / click ones take tools/vm/vmctl.py's syntax):
   move X Y / rmove DX DY        absolute (desktop pixels) / relative (mickeys) move
   down [BUTTON] / up [BUTTON]   hold / release a mouse button (default left)
   wheel N                       N notches (positive: away from the user)
+  input [status|load|unload]    nvinput.vxd: state, load it, unload it
+  vxdraw rel|abs X Y AL         one VMOUSE packet as given (AL raw button byte;
+                                abs: X, Y 0..65535), to find the button bits
   shot FILE.bmp|FILE.png        GDI screenshot of the desktop
   screensize                    desktop size, depth, refresh, cursor
   logoff|reboot|shutdown|poweroff [--force]
   log [N]                       the last N (default 40) lines of C:\\NVAGENT.LOG
   quit                          stop the agent
-  update NEWAGENT.EXE           replace the running agent and restart it
+  update NEWAGENT.EXE [NVINPUT.VXD]
+                                replace the running agent (and its nvinput.vxd) and restart it
 
 Exit code: 0 on success, 1 on a failure the agent reported, 2 on a usage
 error, 3 when the agent cannot be reached, 4 on a wrong token; run --wait
@@ -66,7 +83,7 @@ CHUNK = 1 << 20
 CMD = {
     "PING": 0x01, "RUN": 0x02, "KILL": 0x03, "WAIT": 0x04, "PS": 0x05,
     "PUT": 0x10, "GET": 0x11, "LS": 0x12, "RM": 0x13, "MKDIR": 0x14, "MOVE": 0x15,
-    "KEY": 0x20, "TYPE": 0x21,
+    "KEY": 0x20, "TYPE": 0x21, "INPUT": 0x22,
     "MOUSE": 0x30, "SCREEN": 0x31, "SHOT": 0x32, "WINLIST": 0x33, "FOCUS": 0x34,
     "POWER": 0x40, "QUIT": 0x41, "UPDATE": 0x42,
 }
@@ -74,11 +91,18 @@ OK, EAUTH, EPROTO, ECMD, EFAIL, ETIMEOUT, EARG = range(7)
 STATUS = {EAUTH: "wrong key", EPROTO: "protocol error", ECMD: "unknown command",
           EFAIL: "failed", ETIMEOUT: "timed out", EARG: "bad argument"}
 
-RUN_WAIT, RUN_HIDDEN, RUN_SHELL = 1, 2, 4
+RUN_WAIT, RUN_HIDDEN, RUN_SHELL, RUN_NOFOCUS = 1, 2, 4, 8
+KILL_HARD, KILL_KEEPMODE = 1, 2
+PATH_USER, PATH_VXD = 1, 2
+KEYF_EXT, KEYF_VXD, KEYF_USER = 1, 2, 4
+TYPEF_VXD, TYPEF_USER, TYPEF_REPORT = 1, 2, 4
+MOUSE_VXD, MOUSE_USER, MOUSE_REPORT = 0x100, 0x200, 0x400
+INPUT_STATUS, INPUT_LOAD, INPUT_UNLOAD = 0, 1, 2
+PATH_NAMES = {PATH_USER: "keybd_event/mouse_event", PATH_VXD: "nvinput.vxd", PATH_USER | PATH_VXD: "both"}
 PUT_CREATE = 1
 RM_RECURSIVE, RM_FORCE = 1, 2
 MOVE_REPLACE = 1
-MOUSE_ABS, MOUSE_REL, MOUSE_DOWN, MOUSE_UP, MOUSE_CLICK, MOUSE_WHEEL = range(1, 7)
+MOUSE_ABS, MOUSE_REL, MOUSE_DOWN, MOUSE_UP, MOUSE_CLICK, MOUSE_WHEEL, MOUSE_VXDRAW = range(1, 8)
 BUTTONS = {"left": 1, "right": 2, "middle": 3}
 KEY_DOWN, KEY_UP, KEY_TAP = 1, 2, 3
 POWER = {"logoff": 0, "shutdown": 1, "reboot": 2, "poweroff": 3}
@@ -162,12 +186,17 @@ def key_spec(name):
     raise ValueError(f"unknown key {name!r}")
 
 
-def key_event(action, spec, delay_ms=0):
+def key_flags(path):
+    """'vxd' / 'user' / None -> the KEY event's path bits"""
+    return KEYF_VXD if path == "vxd" else KEYF_USER if path == "user" else 0
+
+
+def key_event(action, spec, delay_ms=0, path=None):
     vk, sc, ext = spec
-    return struct.pack("<BBBBHH", action, vk, sc, ext & 1, delay_ms, 0)
+    return struct.pack("<BBBBHH", action, vk, sc, (ext & 1) | key_flags(path), delay_ms, 0)
 
 
-def combo_events(combo, hold_ms=60, gap_ms=10, after_ms=100):
+def combo_events(combo, hold_ms=60, gap_ms=10, after_ms=100, path=None):
     """'ctrl-alt-delete' -> events: press in order, release in reverse (QEMU sendkey)"""
     parts = combo.split("-")
     # "minus" is spelled out in QEMU's names, but allow a trailing bare '-' too
@@ -178,9 +207,9 @@ def combo_events(combo, hold_ms=60, gap_ms=10, after_ms=100):
         raise ValueError(f"empty key {combo!r}")
     ev = b""
     for i, s in enumerate(specs):
-        ev += key_event(KEY_DOWN, s, hold_ms if i == len(specs) - 1 else gap_ms)
+        ev += key_event(KEY_DOWN, s, hold_ms if i == len(specs) - 1 else gap_ms, path)
     for i, s in enumerate(reversed(specs)):
-        ev += key_event(KEY_UP, s, after_ms if i == len(specs) - 1 else gap_ms)
+        ev += key_event(KEY_UP, s, after_ms if i == len(specs) - 1 else gap_ms, path)
     return ev
 
 
@@ -213,11 +242,15 @@ def enc_str(s):
 
 
 class Agent:
-    def __init__(self, host, port=PORT, key=b"", timeout=30.0):
+    def __init__(self, host, port=PORT, key=b"", timeout=30.0, input=None):
         if not 1 <= len(key) <= 64:
             raise ValueError("the key must be 1..64 bytes (the agent wants 8..64)")
+        if input not in (None, "vxd", "user"):
+            raise ValueError(f"input path {input!r}: vxd or user")
         self.key = key
         self.timeout = timeout
+        self.input_path = input       # default input path: None (the agent's), "vxd", "user"
+        self.last_path = None         # PATH_* bits the agent reported for the last input request
         try:
             self.s = socket.create_connection((host, port), timeout=timeout)
         except OSError as e:
@@ -267,8 +300,9 @@ class Agent:
     def ping(self):
         return self.call("PING").decode("cp1252", "replace")
 
-    def run(self, cmdline, wait=False, timeout_s=0, hidden=False, shell=False, cwd=""):
-        flags = (RUN_WAIT if wait else 0) | (RUN_HIDDEN if hidden else 0) | (RUN_SHELL if shell else 0)
+    def run(self, cmdline, wait=False, timeout_s=0, hidden=False, shell=False, cwd="", nofocus=False):
+        flags = ((RUN_WAIT if wait else 0) | (RUN_HIDDEN if hidden else 0) | (RUN_SHELL if shell else 0)
+                 | (RUN_NOFOCUS if nofocus else 0))
         ms = max(1, int(timeout_s * 1000)) if timeout_s else 0      # 0 = no limit
         p = struct.pack("<II", flags, ms) + enc_str(cmdline) + enc_str(cwd)
         rt = (timeout_s + self.timeout) if wait and timeout_s else (None if not wait else 10 ** 6)
@@ -292,8 +326,12 @@ class Agent:
             raise
         return code
 
-    def kill(self, pid, code=1):
-        self.call("KILL", struct.pack("<II", pid, code & 0xFFFFFFFF))
+    def kill(self, pid, code=1, hard=False, grace_s=None, keep_mode=False):
+        """WM_CLOSE first (unless hard), then TerminateProcess; returns the agent's account (text)"""
+        flags = (KILL_HARD if hard else 0) | (KILL_KEEPMODE if keep_mode else 0)
+        ms = int((5 if grace_s is None else grace_s) * 1000)
+        return self.call("KILL", struct.pack("<IIII", pid, code & 0xFFFFFFFF, flags, ms),
+                         ms / 1000 + 15 + self.timeout).decode("cp1252", "replace")
 
     def ps(self):
         return self.call("PS").decode("cp1252", "replace")
@@ -353,35 +391,59 @@ class Agent:
     def move(self, src, dst, replace=False):
         self.call("MOVE", struct.pack("<I", MOVE_REPLACE if replace else 0) + enc_str(src) + enc_str(dst))
 
+    def _path(self, path):
+        return self.input_path if path is None else path
+
     def key_events(self, events):
-        if events:
-            self.call("KEY", events, 120)
+        """events with their path bits set; returns the PATH_* bits used (None from a protocol-1 agent)"""
+        if not events:
+            return None
+        r = self.call("KEY", events, 120)
+        self.last_path = struct.unpack_from("<I", r)[0] if len(r) >= 4 else None
+        return self.last_path
 
-    def keys(self, combos):
-        self.key_events(b"".join(combo_events(c) for c in combos))
+    def keys(self, combos, path=None):
+        return self.key_events(b"".join(combo_events(c, path=self._path(path)) for c in combos))
 
-    def type(self, text, delay_ms=20):
+    def type(self, text, delay_ms=20, path=None):
         try:
             raw = text.encode("cp1252")
         except UnicodeEncodeError as e:
             raise ValueError(f"cannot type {text[e.start:e.end]!r}: not in the guest's code page") from None
-        typed, skipped = struct.unpack("<II", self.call("TYPE", struct.pack("<HH", delay_ms, 0) + raw, 600))
+        p = self._path(path)
+        # the path bits (and the report bit with them) only when a path is
+        # asked for: a protocol-1 agent refuses bits it does not know
+        flags = (TYPEF_REPORT | TYPEF_VXD) if p == "vxd" else (TYPEF_REPORT | TYPEF_USER) if p == "user" else 0
+        r = self.call("TYPE", struct.pack("<HH", delay_ms, flags) + raw, 600)
+        typed, skipped = struct.unpack_from("<II", r)
+        self.last_path = struct.unpack_from("<I", r, 8)[0] if len(r) >= 12 else None
         return typed, skipped
 
-    def mouse(self, op, x=0, y=0, arg=0):
-        return struct.unpack("<ii", self.call("MOUSE", struct.pack("<IiiI", op, x, y, arg & 0xFFFFFFFF)))
+    def mouse(self, op, x=0, y=0, arg=0, path=None):
+        p = self._path(path)
+        op |= (MOUSE_REPORT | MOUSE_VXD) if p == "vxd" else (MOUSE_REPORT | MOUSE_USER) if p == "user" else 0
+        r = self.call("MOUSE", struct.pack("<IiiI", op, x, y, arg & 0xFFFFFFFF))
+        self.last_path = struct.unpack_from("<I", r, 8)[0] if len(r) >= 12 else None
+        return struct.unpack_from("<ii", r)
 
-    def move_to(self, x, y):
-        return self.mouse(MOUSE_ABS, x, y, 1)
+    def move_to(self, x, y, path=None):
+        return self.mouse(MOUSE_ABS, x, y, 1, path)
 
-    def click(self, x, y, button="left", double=False):
-        self.move_to(x, y)
+    def click(self, x, y, button="left", double=False, path=None):
+        self.move_to(x, y, path)
         time.sleep(0.05)
-        pos = self.mouse(MOUSE_CLICK, 0, 0, BUTTONS[button])
+        pos = self.mouse(MOUSE_CLICK, 0, 0, BUTTONS[button], path)
         if double:
             time.sleep(0.08)
-            pos = self.mouse(MOUSE_CLICK, 0, 0, BUTTONS[button])
+            pos = self.mouse(MOUSE_CLICK, 0, 0, BUTTONS[button], path)
         return pos
+
+    def vxdraw(self, absolute, x, y, al):
+        """one VMOUSE packet through nvinput.vxd with AL as given"""
+        return self.mouse(MOUSE_VXDRAW, x, y, (al & 0xFF) | (0x100 if absolute else 0), "vxd")
+
+    def input(self, op=INPUT_STATUS):
+        return self.call("INPUT", struct.pack("<I", op)).decode("cp1252", "replace")
 
     def screen(self):
         v = struct.unpack("<11i", self.call("SCREEN"))
@@ -444,20 +506,44 @@ def remote_target(local, remote):
     return remote
 
 
+def take_path(args):
+    """--vxd / --user before or after a verb's arguments -> (path or None, the rest)"""
+    path, rest = None, []
+    for a in args:
+        if a in ("--vxd", "--user"):
+            path = a[2:]
+        else:
+            rest.append(a)
+    return path, rest
+
+
+def note_path(ag, path):
+    """stderr line when the VxD path was asked for and the agent used USER"""
+    want = path or ag.input_path
+    got = ag.last_path
+    if want == "vxd" and got is not None and got & PATH_USER:
+        print(f"nvremote: input went through {PATH_NAMES.get(got, got)}, not nvinput.vxd only "
+              f"(nvremote input status; the agent's log says why)", file=sys.stderr)
+    elif want == "vxd" and got is None:
+        print("nvremote: the agent did not say which input path it used (protocol 1 agent: keybd_event)",
+              file=sys.stderr)
+
+
 def run_verb(ag, op, args):
     """runs one verb; returns the exit code"""
     if op == "ping":
         print(ag.ping())
         return 0
     if op == "run":
-        o, rest = take_opts(args, {"--wait", "--hidden", "--shell", "--capture"}, {"--timeout", "--cwd"})
+        o, rest = take_opts(args, {"--wait", "--hidden", "--shell", "--capture", "--nofocus"}, {"--timeout", "--cwd"})
         if not rest:
             raise ValueError("run: no command line")
         cmd = " ".join(rest)
         timeout = float(o.get("--timeout", 60 if (o.get("--wait") or o.get("--capture")) else 0))
         if o.get("--capture"):
             out = "C:\\NVAGENT.OUT"
-            pid, code = ag.run(f"{cmd} > {out}", True, timeout, o.get("--hidden", False), True, o.get("--cwd", ""))
+            pid, code = ag.run(f"{cmd} > {out}", True, timeout, o.get("--hidden", False), True, o.get("--cwd", ""),
+                               o.get("--nofocus", False))
             try:
                 sys.stdout.write(ag.get(out).decode("cp437", "replace").replace("\r\n", "\n"))
                 ag.rm(out)
@@ -465,7 +551,7 @@ def run_verb(ag, op, args):
                 print(f"nvremote: no output: {e}", file=sys.stderr)
         else:
             pid, code = ag.run(cmd, bool(o.get("--wait")), timeout, o.get("--hidden", False),
-                               o.get("--shell", False), o.get("--cwd", ""))
+                               o.get("--shell", False), o.get("--cwd", ""), o.get("--nofocus", False))
             if not o.get("--wait"):
                 print(f"pid 0x{pid:08X}")
                 return 0
@@ -483,7 +569,10 @@ def run_verb(ag, op, args):
         print(f"exit {code}", file=sys.stderr)
         return code & 0xFF
     if op == "kill":
-        ag.kill(parse_pid(args[0]), int(args[1], 0) if len(args) > 1 else 1)
+        o, rest = take_opts(args, {"--hard", "--keep-mode"}, {"--grace"})
+        text = ag.kill(parse_pid(rest[0]), int(rest[1], 0) if len(rest) > 1 else 1, bool(o.get("--hard")),
+                       float(o["--grace"]) if "--grace" in o else None, bool(o.get("--keep-mode")))
+        sys.stdout.write(text)
         return 0
     if op in ("ps", "windows", "ls"):
         text = ag.ps() if op == "ps" else ag.windows() if op == "windows" else ag.ls(args[0] if args else "")
@@ -528,48 +617,77 @@ def run_verb(ag, op, args):
         ag.move(rest[0], rest[1], "-f" in o)
         return 0
     if op == "keys":
-        ag.keys(args)
+        path, rest = take_path(args)
+        ag.keys(rest, path)
+        note_path(ag, path)
         return 0
     if op in ("keydown", "keyup"):
-        ag.key_events(b"".join(key_event(KEY_DOWN if op == "keydown" else KEY_UP, key_spec(k)) for k in args))
+        path, rest = take_path(args)
+        p = path or ag.input_path
+        ag.key_events(b"".join(key_event(KEY_DOWN if op == "keydown" else KEY_UP, key_spec(k), 0, p) for k in rest))
+        note_path(ag, path)
         return 0
     if op == "type":
+        path, rest = take_path(args)
         # vmctl.py's escapes (\n, \t); non-ASCII characters pass through unchanged
-        text = " ".join(args).encode("latin-1", "backslashreplace").decode("unicode_escape")
-        typed, skipped = ag.type(text)
+        text = " ".join(rest).encode("latin-1", "backslashreplace").decode("unicode_escape")
+        typed, skipped = ag.type(text, path=path)
+        note_path(ag, path)
         if skipped:
             print(f"nvremote: {skipped} character(s) have no key in the guest's layout", file=sys.stderr)
             return 1
         return 0
     if op == "click":
+        path, args = take_path(args)
         x, y = int(args[0]), int(args[1])
         how = args[2] if len(args) > 2 else "left"
         if how == "move":
-            pos = ag.move_to(x, y)
+            pos = ag.move_to(x, y, path)
         elif how == "double":
-            pos = ag.click(x, y, "left", True)
+            pos = ag.click(x, y, "left", True, path)
         elif how in BUTTONS:
-            pos = ag.click(x, y, how)
+            pos = ag.click(x, y, how, path=path)
         else:
             raise ValueError(f"click: {how!r} is not left, right, middle, double or move")
+        note_path(ag, path)
         if pos != (x, y):
             print(f"nvremote: cursor at {pos[0]},{pos[1]}", file=sys.stderr)
         return 0
     if op == "move":
-        pos = ag.move_to(int(args[0]), int(args[1]))
+        path, args = take_path(args)
+        pos = ag.move_to(int(args[0]), int(args[1]), path)
+        note_path(ag, path)
         print(f"{pos[0]} {pos[1]}")
         return 0
     if op == "rmove":
-        pos = ag.mouse(MOUSE_REL, int(args[0]), int(args[1]))
+        path, args = take_path(args)
+        pos = ag.mouse(MOUSE_REL, int(args[0]), int(args[1]), 0, path)
+        note_path(ag, path)
         print(f"{pos[0]} {pos[1]}")
         return 0
     if op in ("down", "up"):
+        path, args = take_path(args)
         b = args[0] if args else "left"
         if b not in BUTTONS:
             raise ValueError(f"{op}: button {b!r}")
-        ag.mouse(MOUSE_DOWN if op == "down" else MOUSE_UP, 0, 0, BUTTONS[b])
+        ag.mouse(MOUSE_DOWN if op == "down" else MOUSE_UP, 0, 0, BUTTONS[b], path)
+        note_path(ag, path)
+        return 0
+    if op == "input":
+        what = args[0] if args else "status"
+        ops = {"status": INPUT_STATUS, "load": INPUT_LOAD, "unload": INPUT_UNLOAD}
+        if what not in ops:
+            raise ValueError(f"input: {what!r} is not status, load or unload")
+        sys.stdout.write(ag.input(ops[what]))
+        return 0
+    if op == "vxdraw":
+        if len(args) != 4 or args[0] not in ("rel", "abs"):
+            raise ValueError("vxdraw rel|abs X Y AL")
+        pos = ag.vxdraw(args[0] == "abs", int(args[1], 0), int(args[2], 0), int(args[3], 0))
+        print(f"{pos[0]} {pos[1]}")
         return 0
     if op == "wheel":
+        _, args = take_path(args)               # accepted and ignored: the wheel is mouse_event's only
         ag.mouse(MOUSE_WHEEL, 0, 0, int(args[0]) * 120)
         return 0
     if op == "shot":
@@ -602,6 +720,17 @@ def run_verb(ag, op, args):
             data = f.read()
         if data[:2] != b"MZ":
             raise ValueError(f"{args[0]} is not an .exe")
+        if len(args) > 1:               # nvinput.vxd: unloaded first, the file may not be replaced while loaded
+            with open(args[1], "rb") as f:
+                vxd = f.read()
+            if vxd[:2] != b"MZ":
+                raise ValueError(f"{args[1]} is not a VxD")
+            try:
+                ag.input(INPUT_UNLOAD)
+            except AgentError as e:
+                if e.status != ECMD:
+                    raise
+            ag.put(vxd, "C:\\NVAGENT\\NVINPUT.VXD")
         remote = "C:\\NVAGENT\\NVAGENT-NEW.EXE"
         ag.put(data, remote)
         ag.update(remote)
@@ -616,6 +745,7 @@ def main(argv):
     port = int(os.environ.get("NVAGENT_PORT", PORT))
     keyfile = None
     timeout = 30.0
+    inpath = os.environ.get("NVAGENT_INPUT") or None
     args = argv[1:]
     while args and args[0].startswith("--"):
         a = args.pop(0)
@@ -634,6 +764,8 @@ def main(argv):
             keyfile = v
         elif a == "--timeout":
             timeout = float(v)
+        elif a == "--input":
+            inpath = v
         else:
             sys.stderr.write(f"nvremote: unknown option {a}\n")
             return 2
@@ -645,8 +777,11 @@ def main(argv):
         return 2
     op, rest = args[0], args[1:]
     key = read_key(keyfile)
+    if inpath not in (None, "vxd", "user"):
+        sys.stderr.write(f"nvremote: --input / $NVAGENT_INPUT {inpath!r}: vxd or user\n")
+        return 2
     try:
-        ag = Agent(host, port, key, timeout)
+        ag = Agent(host, port, key, timeout, inpath)
     except (ConnectionError, ValueError) as e:
         sys.stderr.write(f"nvremote: {e}\n")
         return 3

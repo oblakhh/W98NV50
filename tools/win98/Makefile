@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gammatest gdibench pm16test iniset tabprobe nvset nvlog xmmtest nvagent
+all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gammatest gdibench pm16test iniset tabprobe nvset nvlog xmmtest nvagent nvinput inputtest
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -72,15 +72,33 @@ $(OUT)/xmmtest/xmmtest.exe: xmmtest/xmmtest.c $(TLOG)
 # time (no Win98 SE export list for it in exports/ yet), the rest audited.
 # The .reg files (Run/RunServices entries) go next to the exe.
 nvagent: $(OUT)/nvagent/nvagent.exe $(OUT)/nvagent/nvagent.reg $(OUT)/nvagent/nvagent-remove.reg
-$(OUT)/nvagent/nvagent.exe: nvagent/nvagent.c
+$(OUT)/nvagent/nvagent.exe: nvagent/nvagent.c nvinput/nvinput.h ../../core/include/nv50core/types.h
 	@mkdir -p $(OUT)/nvagent
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include -Invinput \
 	    nvagent/nvagent.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -ladvapi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 $(OUT)/nvagent/%.reg: nvagent/%.reg
 	@mkdir -p $(OUT)/nvagent
 	cp $< $@
+
+# nvagent's input injection VxD (tools/remote/README.md "Input through
+# nvinput.vxd"): Open Watcom, vxd/Makefile's recipe, its own Makefile.
+nvinput:
+	$(MAKE) -C nvinput OUT=$(abspath $(OUT))/nvinput WATCOM=$(WATCOM)
+
+# What DirectInput sees (tools/remote/README.md): a DirectInput keyboard
+# and mouse in exclusive foreground mode, and the window messages, logged
+# for N seconds (TLOG and a file). DINPUT.DLL is bound at run time (no
+# Win98 SE export list for it); libdinput.a gives only the data formats.
+inputtest: $(OUT)/inputtest/inputtest.exe
+$(OUT)/inputtest/inputtest.exe: inputtest/inputtest.c $(TLOG)
+	@mkdir -p $(OUT)/inputtest
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra -I../../core/include \
+	    inputtest/inputtest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -ldinput -ldxguid -lkernel32 -luser32 -lgdi32 -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # INI key writer for test boots (SYSTEM.INI [display] Outputs, ScalingMode...).
 iniset: $(OUT)/iniset/iniset.exe
@@ -245,6 +263,6 @@ $(OUT)/e9test/e9test.exe: e9test/e9test.c
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent
+	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest
 
-.PHONY: all hellodll hello-test iniset tabprobe nvset nvlog xmmtest nvagent nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test gammatest dispprobe clean
+.PHONY: all hellodll hello-test iniset tabprobe nvset nvlog xmmtest nvagent nvinput inputtest nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test gammatest dispprobe clean

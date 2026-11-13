@@ -4,7 +4,8 @@
 #               nv50cpl.dll and its nv50cpl.reg / nv50cpl-remove.reg
 #               (tab32/, the driver tab), install.bat
 #   out/bench/  the guest test tools (tools/win98, build/win98/<tool>/),
-#               with tabprobe's DLL and .reg files and nvagent's .reg files
+#               with tabprobe's DLL and .reg files, nvagent's .reg files and
+#               nvagent's input VxD nvinput.vxd (not the driver's: BENCH only)
 #   out/devcopy.bat  the dev-loop copy script (docs/SETUP.md "Dev loop")
 set -e
 cd "$(dirname "$0")/../.."
@@ -14,7 +15,7 @@ cp drv16/nv50.inf install/install.bat install/devcopy.bat tab32/nv50cpl.reg tab3
 for f in $B/vxd/nv50core.vxd $B/drv16/nv50.drv $B/hal32/nv50hal.dll $B/tab32/nv50cpl.dll; do
   if [ -f "$f" ]; then cp "$f" "$OUT/"; else echo "missing: $f (not built yet)"; exit 1; fi
 done
-for f in $B/*/*.exe $B/tabprobe/*.dll $B/tabprobe/*.reg $B/nvagent/*.reg; do
+for f in $B/*/*.exe $B/tabprobe/*.dll $B/tabprobe/*.reg $B/nvagent/*.reg $B/nvinput/*.vxd; do
   [ -f "$f" ] && cp "$f" "$OUT/bench/"
 done
 echo "packaged into $OUT: $(ls "$OUT" | tr '\n' ' ')"

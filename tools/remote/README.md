@@ -10,6 +10,7 @@ keyboard and mouse input, take screenshots, reboot.
     tools/remote/nvremote.py --host 192.168.1.50 put build/win98/ddtest/ddtest.exe 'C:\BENCH\'
     tools/remote/nvremote.py --host 192.168.1.50 run --wait --timeout 120 'C:\BENCH\ddtest.exe desktop'
     tools/remote/nvremote.py --host 192.168.1.50 keys ctrl-esc   # same names as vmctl.py
+    tools/remote/nvremote.py --host 192.168.1.50 keys --vxd esc  # below USER: DirectInput games see it
     tools/remote/nvremote.py --host 192.168.1.50 click 512 384
     tools/remote/nvremote.py --host 192.168.1.50 shot /tmp/desk.png
 
@@ -70,8 +71,11 @@ with `nvagent /uninstall` (entries and the running agent; the files stay).
 
 Options: `/port N` (default 9898), `/bind IP` (listen on one interface
 only), `/allow IP` (up to 8; others are disconnected before they can send
-anything), `/key FILE`, `/log FILE`, `/quiet` (no message boxes for
-`/install` and `/uninstall`). Without `C:\NVAGENT.KEY` the agent refuses
+anything), `/key FILE`, `/log FILE`, `/vxdinput` (keys and mouse go through
+nvinput.vxd unless a request says otherwise; below), `/quiet` (no message
+boxes for `/install` and `/uninstall`). `/install` also copies
+`NVINPUT.VXD` from next to the exe (or its `BENCH\` folder, the bare-metal
+kit's layout) to `C:\NVAGENT\`. Without `C:\NVAGENT.KEY` the agent refuses
 to start and says so in a message box and in the log.
 
 Updating from the host: `nvremote.py update build/win98/nvagent/nvagent.exe`
@@ -104,7 +108,18 @@ it by hand (`D:\BENCH\NVAGENT.EXE /allow 10.0.2.2`, which logs to
 `shot` should show the same desktop; with the GTS 250 passed through only
 the agent's screenshot (or the capture card) sees it.
 
-## Protocol (version 1)
+## Protocol (version 2)
+
+Version 2 (nvagent 1.1, 2026-11-13) only adds: bits in fields a version-1
+client sends as 0 (KEY event flags, TYPE flags, MOUSE op, RUN flags), an
+optional tail of KILL's request, the INPUT command, and reply payloads a
+version-1 client ignores (KEY's, KILL's) or gets only when it asks for
+them (TYPE's and MOUSE's path, with the REPORT bit). A version-1 nvremote
+works unchanged against a version-2 agent; `ping` shows the agent's
+`proto`. A version-1 agent answers the new bits with status 6 (bad
+argument) and INPUT with 3 (unknown command); a version-2 nvremote
+therefore sets path and report bits only when a path is asked for
+(`--vxd`, `--user`, `--input`), and works against an old agent otherwise.
 
 TCP, one client at a time (others wait in the listen backlog until the
 first disconnects; a connected client is dropped after 120 s of silence,
@@ -135,8 +150,8 @@ except PUT's (streamed to disk) and the replies of GET and SHOT.
 | cmd | name | request payload | reply payload |
 | --- | --- | --- | --- |
 | 0x01 | PING | — | text: agent version, Windows version, host, uptime, exe |
-| 0x02 | RUN | u32 flags (1 wait, 2 hidden window, 4 through `%COMSPEC% /C`), u32 timeout ms (0 = no limit), cmdline, cwd ("" = the agent's) | u32 pid, u32 state (1 exited, 0 running), u32 exit code |
-| 0x03 | KILL | u32 pid, u32 exit code | — |
+| 0x02 | RUN | u32 flags (1 wait, 2 hidden window, 4 through `%COMSPEC% /C`, 8 no focus: `SW_SHOWNOACTIVATE`, and once the program is idle the window that had the foreground gets it back), u32 timeout ms (0 = no limit), cmdline, cwd ("" = the agent's) | u32 pid, u32 state (1 exited, 0 running), u32 exit code |
+| 0x03 | KILL | u32 pid, u32 exit code[, u32 flags (1 hard: no WM_CLOSE first, 2 keep the display mode), u32 grace ms (default 5000)] | text: what happened (closed by WM_CLOSE / terminated, the display mode) |
 | 0x04 | WAIT | u32 pid, u32 timeout ms (0xFFFFFFFF = no limit) | u32 state, u32 exit code |
 | 0x05 | PS | — | text lines `pid<TAB>parent<TAB>threads<TAB>exe` |
 | 0x10 | PUT | u32 offset, u32 flags (1 create/truncate), u16 pathlen, path, data… | u32 file size after the write |
@@ -145,9 +160,10 @@ except PUT's (streamed to disk) and the replies of GET and SHOT.
 | 0x13 | RM | u32 flags (1 recursive, 2 clear read-only), path | text: what was removed |
 | 0x14 | MKDIR | path (parents too) | — |
 | 0x15 | MOVE | u32 flags (1 replace an existing file), src, dst | — |
-| 0x20 | KEY | n × 8-byte events: u8 action (1 down, 2 up, 3 tap), u8 VK, u8 scan code (set 1), u8 flags (1 extended/E0), u16 delay ms after it, u16 0 | — |
-| 0x21 | TYPE | u16 delay ms per character, u16 0, text | u32 typed, u32 skipped (no key for them in the guest's layout) |
-| 0x30 | MOUSE | u32 op, i32 x, i32 y, u32 arg | i32 cursor x, y after it |
+| 0x20 | KEY | n × 8-byte events: u8 action (1 down, 2 up, 3 tap), u8 VK, u8 scan code (set 1), u8 flags (1 extended/E0, 2 through nvinput.vxd, 4 through keybd_event), u16 delay ms after it, u16 0 | u32 paths used (1 keybd_event, 2 nvinput.vxd) |
+| 0x21 | TYPE | u16 delay ms per character, u16 flags (1 through nvinput.vxd, 2 through keybd_event, 4 report the path), text | u32 typed, u32 skipped (no key for them in the guest's layout)[, u32 path with flag 4] |
+| 0x22 | INPUT | u32 op (0 status, 1 load nvinput.vxd, 2 unload it) | text: nvinput.vxd's state |
+| 0x30 | MOUSE | u32 op (low byte; bits 0x100 through nvinput.vxd, 0x200 through mouse_event, 0x400 report the path), i32 x, i32 y, u32 arg | i32 cursor x, y after it[, u32 path with bit 0x400] |
 | 0x31 | SCREEN | — | 11 × i32: width, height, bpp, refresh (0 if the driver does not say), virtual desktop x, y, width, height, monitors, cursor x, y |
 | 0x32 | SHOT | — | a BMP file (24 bpp, bottom-up) of the primary desktop |
 | 0x33 | WINLIST | — | text lines `*\|-<TAB>hwnd<TAB>pid<TAB>x,y,w,h<TAB>class<TAB>title` of the visible top-level windows (`*` = foreground) |
@@ -163,7 +179,27 @@ put it there with `SetCursorPos` (nvremote always sets it). 2 relative
 move by (x, y) mickeys, subject to Windows' pointer speed and
 acceleration (as a real mouse). 3 button down, 4 button up, 5 click (arg
 1 left, 2 right, 3 middle). 6 wheel, arg = signed delta (120 per notch,
-positive away from the user; Win98 has `MOUSEEVENTF_WHEEL`).
+positive away from the user; Win98 has `MOUSEEVENTF_WHEEL`; always
+through mouse_event: VMOUSE's packets have no wheel). 7 (nvinput.vxd only)
+one raw VMOUSE packet: x, y as given (relative mickeys, or 0..65535 with
+arg bit 8), arg bits 0-7 = the AL byte exactly as given (`nvremote vxdraw`,
+for finding VMOUSE's button bits).
+
+Input paths. Without a path bit a KEY, TYPE or MOUSE request goes through
+`keybd_event`/`mouse_event`, or through nvinput.vxd when the agent runs
+with `/vxdinput`; the "through keybd_event" bits win over `/vxdinput`.
+When the VxD path is asked for but nvinput.vxd is missing, does not load,
+or lacks the service (its load report says which), the agent uses the
+USER path, logs why and says so in the reply's path; `nvremote` prints a
+line on stderr then. Through the VxD, KEY sends the event's scan code
+(an `E0` byte first for an extended key, `| 80h` for the break; a scan
+code from the VK when only that was given; refused when there is none),
+TYPE sends per character the modifiers' and the key's make codes, waits
+10 ms and sends the breaks in reverse, MOUSE sends VMOUSE packets with the
+button state the VxD path holds (move, button down/up, click = down, 40
+ms, up; absolute positions normalised as for mouse_event, and corrected
+with `SetCursorPos` when arg bit 0 asks and the cursor did not land on the
+pixel).
 
 KEY: a zero scan code is filled in from the VK (`MapVirtualKey`), a zero
 VK from the scan code. nvremote sends both from its own table, so a
@@ -246,21 +282,40 @@ machine, meant for a home LAN with a test PC that holds nothing of value.
   virtual devices, VKD and VMOUSE, where the hardware interrupts are
   turned into scan codes and mouse packets). Keys injected with
   keybd_event never pass through VKD, so a game that reads the keyboard
-  through DirectInput in exclusive or even non-exclusive mode may not see
-  them at all, or see them only in menus that use window messages. (On NT
-  the injected events go into the raw input stream DirectInput reads,
-  which is why the same tricks work on XP.) Mouse look in DirectInput games
-  will likewise ignore `move` and `rmove`. Games that use window messages
-  or `GetAsyncKeyState` (most menus, most pre-1998 games) work. See
-  "Later" below for the VxD-level fix.
+  through DirectInput does not see them. Seen 2026-11-12: Motorhead
+  ignores nvagent's keybd_event keys while QEMU's `sendkey` (a key at the
+  emulated keyboard controller) reaches it. (On NT the injected events go
+  into the raw input stream DirectInput reads, which is why the same
+  tricks work on XP.) Mouse look in DirectInput games likewise ignores
+  `move` and `rmove`. Games that use window messages or
+  `GetAsyncKeyState` (most menus, most pre-1998 games) work. The fix is
+  the VxD path, `--vxd` (below); `tools/win98/inputtest` shows what
+  DirectInput receives.
 - **Ctrl+Alt+Del** is handled by VKD itself on Win9x, below USER, so
   `keys ctrl-alt-delete` through keybd_event is not expected to open the
-  Close Program dialog (unverified).
+  Close Program dialog; through the VxD (`keys --vxd ctrl-alt-delete`) it
+  should (VM test 3 below).
+- **Killing a full-screen DirectDraw program.** Win9x runs no
+  `DLL_PROCESS_DETACH` for a terminated process, so DirectDraw cannot
+  restore the desktop's display mode or let go of its exclusive mode; after
+  a plain `TerminateProcess` of a game the desktop stayed in the game's
+  mode and the next start of it hung (2026-11-13). `kill` therefore first
+  posts `WM_CLOSE` to the program's windows and waits (5 s, `--grace S`),
+  and only then terminates it and puts the desktop's display mode back
+  (`ChangeDisplaySettings(NULL, 0)` when the mode differs from the
+  registry's), saying what it did. A hung or exclusive program may still
+  leave DirectDraw's state behind; a reboot clears it.
 - **Focus.** A program started by the agent (a background process) may
   open behind the active window: Win98 refuses `SetForegroundWindow` to a
   process that is not in the foreground and flashes the taskbar button.
   `focus TITLE` attaches to the foreground thread's input to get around
-  that; a click on the window always works.
+  that; a click on the window always works. The other way round, a
+  program started while a full-screen game runs can take the game's focus
+  (regedit did, 2026-11-13): `run --nofocus` starts it with
+  `SW_SHOWNOACTIVATE` and, once it is idle (`WaitForInputIdle`, up to 3
+  s), gives the foreground back to the window that had it if it moved
+  anyway. A program that takes the foreground later than that still
+  wins; `focus` repairs it.
 - `run --capture` runs the command through `COMMAND.COM /C ... >
   C:\NVAGENT.OUT` and prints the file: stdout only (Win9x COMMAND.COM has
   no `2>`), and COMMAND.COM's own exit code is usually 0 whatever the
@@ -272,96 +327,175 @@ machine, meant for a home LAN with a test PC that holds nothing of value.
 - `screensize` and `shot` cover the primary display; with our driver's
   clone mode both screens show the same picture anyway.
 
-## Later: injection at the VxD level
+## Input through nvinput.vxd
 
 To reach DirectInput (and DOS boxes, and the Ctrl+Alt+Del handler) input
-has to enter where the hardware's does, in the virtual devices. Windows
-9x has the services for it:
+has to enter where the hardware's does, in the virtual devices.
+`nvinput.vxd` (`tools/win98/nvinput/`) does that: VKD's `Force_Keys` for
+scan codes, VMOUSE's `Post_Pointer_Message` and
+`Post_Absolute_Pointer_Message` for mouse packets.
 
-- **VKD** (device id 000Dh), service 0007h **VKD_Force_Keys** (RBIL
-  `ref/rbil/INTERRUP.F` table 01276: "force keys"): puts scan codes into a
-  VM's keyboard input as if typed. Registers as recalled from the DDK
-  documentation (unverified): EBX = VM handle, ESI = pointer to the scan
-  codes, ECX = their count; carry set if the buffer is full. Set-1 scan codes, break = make | 80h, E0 prefixes as
-  separate bytes.
-- **VMD/VMOUSE** (device id 000Ch), service 0003h
-  **VMOUSE_Post_Pointer_Message** (relative motion and buttons) and
-  000Bh **VMD_Post_Absolute_Pointer_Message** (RBIL table 01275; "last
-  service for Windows95 SP1", so present on Win98), the path pointing
-  devices that are not a PS/2 or serial mouse take. Registers as recalled
-  from the DDK documentation, less certain than VKD's: ESI = x (delta, or
-  0..65535 absolute), EDI = y, AL = button state (bit 0 left, bit 1
-  right, bit 2 middle).
+**Owner's decision 2026-11-10: not in the graphics driver.** It is a
+separate, small dynamic VxD, built with the same toolchain as
+nv50core.vxd (`vxd/vmm9x.h` for the DDB and DIOCParams, Open Watcom, the
+win_vxd link and `tools/gen/w9xfix.py`), shipped only with the test tools
+(`install/out/bench/`, the bare-metal kit's `BENCH\`), never installed
+with the driver. nv50core.vxd and `core/include/nv50core/api.h` know
+nothing of it; its interface is `tools/win98/nvinput/nvinput.h`
+(DeviceIoControl codes `0x4E49000x`: INFO, KEYS, MOUSE, LOG).
 
-What the repository has for it today: nothing yet. `vxd/vmm9x.h` declares
-the VMM, VPICD and MTRR services nv50core.vxd uses, each checked against
-RBIL and vmdisp9x's `vmm.h` (`vxd/SOURCES.md`); `ref/vmdisp9x/vmm.h` has
-`VKD_DEVICE_ID 0x0000D` and nothing for VKD's or VMD's services. RBIL
-gives the service numbers and names but **not the register conventions**;
-those above are from the DDK documentation (not in the repository, and no
-proprietary header is to be added), so they are the first thing to verify.
-That, and the ring-0 crash a wrong register means, is why this is a design
-and not code yet.
+**Loading.** nvagent loads it on the first request that wants the VxD
+path: `CreateFile("\\\\.\\<dir>\\NVINPUT.VXD", 0, 0, NULL, OPEN_EXISTING,
+FILE_FLAG_DELETE_ON_CLOSE, NULL)` with `<dir>` the agent's own directory,
+else `C:\NVAGENT\` (where `/install` copies it). Its DDB has
+`Undefined_Device_ID`: a device id serves other VxDs that call its
+services and the INT 2Fh AX=1684h API entry, neither of which exists
+here, and a made-up id could collide with a third-party VxD's and make
+VMM refuse one of the two. The handle stays open across connections and
+is closed (VXDLDR unloads the VxD) after 10 minutes without use (but not
+once a mouse packet went through), on `nvremote input unload`, and when
+the agent exits. Not after every request, and not by itself after mouse
+packets: VMOUSE may keep the `MOUSE_INSTANCE` pointer it was handed (it
+points into the VxD), and an unload under it would be a page fault in
+ring 0 later (VM test 8 checks; until then an unattended unload would
+crash at a random later moment). Keys and buttons still held through the
+VxD are released through it before it is closed; a key is released the
+way it was pressed, whatever path the release asks for.
 
-**Owner's decision 2026-11-10: not in the graphics driver.** The
-injection lives in a separate, small dynamic VxD (`nvinput.vxd`, built
-with the same toolchain as nv50core.vxd, shipped only with the test
-tools in `BENCH\`, not installed with the driver). nvagent loads it on
-demand with `CreateFile("\\\\.\\NVINPUT.VXD")` and it unloads when the last
-handle closes; nv50core.vxd and api.h stay untouched. The design below
-was written for nv50core.vxd; read "nv50core.vxd" as "nvinput.vxd" and
-the ioctl as nvinput's own (its own small header in tools/, no API
-bump), with step 3's "does not depend on the GPU" now true by
-construction.
+**Logging.** Every service call is logged twice by the VxD: before the
+call to port 0xE9 only (when QEMU's debugcon answers there, the test
+nv50core.vxd's log.c makes: on a PC the port reads 0xFF and nothing is
+written), so that if the call crashes the VM the last line on the host
+(`~/win98/debugcon.log`) names it with its registers; after the call, with
+what came back, to port 0xE9 and into a 4 KB ring that nvagent empties
+with LOG after every request into `C:\NVAGENT.LOG` (lines `nvinput:
+[ms] ...`). Nothing goes to COM1, which is nv50core.vxd's (and on a PC
+Windows' serial driver's); `Out_Debug_String` does nothing in the retail
+VMM. The load writes its probe results the same way.
 
-Original design (one new call through nv50core.vxd, API 10; superseded
-by the paragraph above):
+### The conventions assumed, and how each is guarded
 
-1. `vxd/vmm9x.h`: `VXD_ID_VKD 0x000Du`, `VKD_Force_Keys 0x0007`,
-   `VXD_ID_VMD 0x000Cu`, `VMD_Post_Pointer_Message 0x0003`,
-   `VMD_Post_Absolute_Pointer_Message 0x000B`, with `vxd/SOURCES.md`
-   rows (RBIL tables 01275/01276; "VM" column filled in once seen
-   working). Register-convention wrappers in `vmm9x.c` like the VPICD
-   ones: `#pragma aux` with the registers above, returning the carry.
-2. `core/include/nv50core/api.h`: `NV50_IOCTL_INPUT_INJECT = 0x0060`,
-   `NV50CORE_API_VERSION` 10 (new call only, like 8), and
+Sources: `tools/win98/nvinput/SOURCES.md` (RBIL for numbers, the Windows
+3.1 and 95 DDK references for registers). None was seen working before
+the VM tests below. Common to all calls: the wrapper saves every register
+(`pushad`/`popad`), so a service that changes more than documented
+cannot corrupt the VxD's; it loads every register either convention
+names and zeroes the rest; it reads back only the carry flag (and ECX for
+Force_Keys); requests are validated before anything is called; the
+buffers handed to the services are the VxD's static ones, not the
+caller's.
 
-        struct nv50_input_in {          /* 40 bytes, fixed-width, no padding */
-            u32 kind;                   /* 1 scan codes, 2 mouse relative, 3 mouse absolute */
-            u32 count;                  /* kind 1: bytes used in scan[] (1..16) */
-            u8  scan[16];               /* set-1 scan codes, E0 prefixes included */
-            i32 x, y;                   /* kind 2: deltas; kind 3: 0..65535 */
-            u32 buttons;                /* kinds 2, 3: bit 0 left, 1 right, 2 middle */
-        };
-        struct nv50_input_out { u32 status; u32 reserved; };   /* NV50_OK, or BUSY when VKD's buffer is full */
+| Service | Assumed | Guard | VM test |
+| --- | --- | --- | --- |
+| service 0 (Get_Version) of VKD (000Dh) and VMD (000Ch) | carry when the device is not loaded, else EAX = version | only called at load; carry disables that device's requests (ERROR_NOT_SUPPORTED) | 1 |
+| VMM 013Fh `VMM_GetDDBList` | EAX = first DDB, list linked through DDB_Next, 0 at the end | the head must be VMM's own DDB (id 1, name "VMM", at C0000000 or above), else no walk and every request refused; every link at C0000000 or above, at most 1024 steps, interrupts off during the walk; a device not found disables its requests | 1 |
+| a device's service count (DDB +34h) | the number of services in its table | a service is only called when its number is below the count: no "invalid VxD service" crash on a Windows without it (Post_Absolute_Pointer_Message is "the last service for Windows 95 SP1") | 1 |
+| VKD 0007h `VKD_Force_Keys` | ESI = set-1 scan codes, ECX = count; carry = buffer full, ECX = codes not taken; keys go to the focus VM. EBX = system VM handle is passed too (the earlier recollection had it) | 1..16 bytes, no 00/FF, no prefix as the last byte; on carry the agent resends the rest 20 ms later (up to 2 s); an ECX above the count is treated as "none taken" | 2, 3, 4 |
+| VMD 0003h `VMD_Post_Pointer_Message` | ESI = dx, EDI = dy (mickeys), AL = buttons, EDX = MOUSE_INSTANCE (Win95 DDK) | dx, dy within ±4096; EDX points at a zeroed 64-byte block of the VxD (the documented structure is 40 bytes), so whatever VMOUSE reads is in bounds and says "no flags, no callbacks" | 5, 6, 8 |
+| AL button bits | bit 5 left (button 1), bit 3 right (button 2), bit 4 middle (button 3) (Win95 DDK, two pages agree) | `nvremote vxdraw rel 0 0 AL` sends any byte as it is, to find the right bits without a rebuild | 6 |
+| VMD 000Bh `VMD_Post_Absolute_Pointer_Message` | ESI = x, EDI = y on 0..65535 like Mouse_Event's SF_ABSOLUTE, AL = buttons, only from the system VM (an ioctl runs there). KB Q139292: Win95's did not call USER's Mouse_Event correctly | x, y within 0..65535; EDX = the same zeroed block; the agent checks where the cursor landed and logs (and with `click`/`move` corrects with SetCursorPos) | 5 |
 
-   added to `vxd_ioctl_sizes` and the ABI layout table (`make
-   watcom-check`).
-3. `vxd/ioctl.c`: the handler calls the service with the system VM handle
-   (`Get_Sys_VM_Handle`) from the DeviceIoControl context (ring 0, the
-   caller's thread, interrupts enabled), validates `kind` and `count`, and
-   does not depend on the GPU: it must work while `ready` is false, so the
-   bench can drive a machine whose display init failed. No timing in the
-   VxD: one call per key transition or mouse packet, the agent sleeps in
-   ring 3 between them (no global time-out to unwind on unload).
-4. `nvagent.c`: at start, `CreateFile("\\\\.\\NV50CORE")` and GET_INFO;
-   if API ≥ 10, KEY events with a new flag bit 1 ("vxd") and MOUSE ops
-   with arg bit 1 go through INPUT_INJECT (scan codes built from the
-   event's scan/extended fields, break codes for "up"); otherwise
-   keybd_event as now, and the reply says which path was taken.
-   nvremote gets `--vxd` on keys/type/click/move.
-5. Verification, in order: in the VM first (QEMU, `std` display, the VxD
-   loaded): Notepad receives Force_Keys text; `keys ctrl-alt-delete`
-   through the VxD opens Close Program (proves the path is below USER);
-   then a DirectInput keyboard test (a small dinput test app in
-   tools/win98 that logs what its keyboard device reports, run once with
-   keybd_event and once with the VxD path) sees the keys keybd_event's
-   did not; it also settles the DirectInput claim in "Limits", which is
-   from the Win9x architecture and not yet observed here. Mouse: relative
-   packets move the cursor with acceleration, absolute ones land on the
-   pixel; a DirectInput mouse-look game turns. Only then on the bench PC.
+The calls are made from the W32_DEVICEIOCONTROL context (the agent's
+thread, ring 0, system VM, interrupts enabled), not from an interrupt
+handler as the hardware's are. If a service turns out to need interrupt
+time, the VM shows it (tests 2 and 5); the next step would then be a flag
+that calls it with interrupts off.
 
-Security note for that step: on Win9x any ring-3 program can already call
-keybd_event, so the ioctl does not give a local program anything it could
-not do; it does make the agent's input reach DOS boxes and full-screen
-games.
+### Verbs
+
+`keys`, `keydown`, `keyup`, `type`, `click`, `move`, `rmove`, `down`, `up`
+take `--vxd` (through nvinput.vxd) or `--user` (through
+keybd_event/mouse_event) anywhere among their arguments; `--input vxd` (or
+`$NVAGENT_INPUT=vxd`) before the verb makes the VxD the default for one
+command line, and the agent's `/vxdinput` for every client.
+`input [status|load|unload]` shows, loads or unloads the VxD; `vxdraw
+rel|abs X Y AL` sends one raw VMOUSE packet. `wheel` always uses
+mouse_event.
+
+### VM test plan (in this order)
+
+Setup: `make win98 && make deploy`; VM with `VM_AGENT_PORT=9898
+tools/vm/run-win98.sh std`; in the guest `D:\BENCH\NVAGENT.EXE /allow
+10.0.2.2` (NVINPUT.VXD and INPUTTEST.EXE are in `D:\BENCH` next to it).
+`R="tools/remote/nvremote.py --host 127.0.0.1"`; the agent's log is `$R
+log 60`, the VxD's pre-call lines are in `~/win98/debugcon.log` (`grep
+nvinput:`). If the VM dies: the last `nvinput:` line in debugcon.log is
+the call that killed it.
+
+1. **Load and unload.** `$R input status`: `nvinput.vxd: not loaded; file
+   D:\BENCH\NVINPUT.VXD`. `$R input load`: `services: keys yes, mouse
+   relative yes, absolute yes`, VKD and VMD versions and service counts
+   (expected: VKD at least 8 services, VMD at least 12). Agent log:
+   `nvinput: loading \\.\D:\BENCH\NVINPUT.VXD`, then the VxD's lines
+   `nvinput.vxd 1.0: dynamic load, interface 1, sys VM ...`, `VKD
+   Get_Version: EAX ...`, `VMD Get_Version: EAX ...`, `VMM_GetDDBList:
+   first DDB c...`, `DDB list: N device(s)`, `VKD: DDB at c..., name
+   "VKD", ...`, `VMD: DDB at ..., name "..."`, `ready: keys yes, mouse
+   relative yes, mouse absolute yes`, and `nvinput: loaded: ...`. `$R input
+   unload`: `not loaded`; debugcon.log: `unloading after 0 service
+   call(s)`. Load again: the same lines (a dynamic reload works). A `NO`
+   in `ready:` with `no DDB with that id` or `carry (not loaded)` means
+   that convention is wrong; the VxD is still safe to use for the rest.
+2. **Notepad through the VxD.** `$R run notepad.exe; $R focus Notepad;
+   $R type --vxd 'Hello, World! 123\n'`: the text appears exactly
+   (capitals through Shift's 2A/AA). Agent log per character two lines
+   like `#5 VKD_Force_Keys 2a 23 -> CF 0, ECX 0` and `#6 VKD_Force_Keys a3
+   aa -> CF 0, ECX 0`; debugcon.log has the matching `#5 VKD_Force_Keys
+   ESI=c... ECX=2: 2a 23` before each. `CF 1` lines are the buffer
+   filling (the agent resends; the text must still be complete).
+3. **Ctrl+Alt+Del below USER.** `$R keys --user ctrl-alt-delete`: no
+   dialog (expected). `$R keys --vxd ctrl-alt-delete`: the Close Program
+   dialog appears (`$R shot /tmp/cad.png`, or `tools/vm/vmctl.py shot`);
+   `$R keys --vxd esc` closes it. This proves the scan codes enter at VKD.
+4. **What DirectInput sees.** `$R run 'D:\BENCH\INPUTTEST.EXE 90'; $R
+   focus inputtest`, then `$R keys --user a`, `$R keys --vxd b`, `$R keys
+   --vxd up`, `$R rmove --user 40 0`, `$R rmove --vxd 40 0`, `$R click
+   --vxd 100 100`; then `$R get 'C:\INPUTTEST.LOG' /tmp/inputtest.log`
+   (the lines are also in debugcon.log). Expected: `dinput keyboard:
+   acquired`, `dinput mouse: acquired`; for `a` (keybd_event) no `dinput
+   key` line (a `WM_KEYDOWN vk 41 scan 1e` may appear); for `b` `dinput
+   key 30 down` and `dinput key 30 up`; for `up` `dinput key c8 down (scan
+   e0 48 ...)`; for the user rmove no `dinput mouse` line; for the VxD
+   rmove `dinput mouse dx N dy 0` (N about 40, Windows' speed setting
+   does not apply to DirectInput); for the click `dinput mouse button 0
+   down` / `up`. The summary line counts them.
+5. **Mouse landing.** `$R run 'D:\BENCH\INPUTTEST.EXE 60 /mouse nonex'`
+   (the cursor stays visible) or the bare desktop: `$R move --vxd 100
+   100` prints `100 100`, and the agent log has no `landed at` line;
+   repeat for the four corners of the screen (`screensize` gives the size:
+   0 0, W-1 0, 0 H-1, W-1 H-1). A `landed at X,Y; SetCursorPos` line means
+   VMOUSE scales absolute positions differently (note the pairs) or Q139292
+   still applies; `$R rmove --vxd 20 0` moves right by 20 or more
+   (acceleration), and `$R rmove --vxd 0 20` must move *down* like
+   `rmove --user 0 20` (the Y sign of VMOUSE's mickeys is not documented
+   in what we have; inverted means nvinput.c negates EDI).
+6. **Buttons.** `$R click --vxd X Y` on the Start button opens the Start
+   menu; `click --vxd X Y right` on the desktop opens its context menu.
+   If not: `$R vxdraw rel 0 0 0x20` then `$R vxdraw rel 0 0 0` (and the
+   same with 0x01, 0x02, 0x04, 0x08, 0x10, 0x40) with inputtest running
+   shows which bit is which button (`dinput mouse button N down`); the
+   table above and `VMD_B1..3` in nvinput.c are then corrected.
+7. **A DirectInput game.** Start Motorhead (`$R run --nofocus ...` from
+   its directory), wait for the menu, check with the capture card
+   (`tools/vm/capshot.py`): `$R keys --user down` does not move the menu
+   selection, `$R keys --vxd down` does, `$R keys --vxd ret` selects.
+   Then `$R run --nofocus regedit.exe`: the game keeps the foreground
+   (`$R windows` shows `*` on the game's window; the agent log may say
+   `--nofocus: ... took the foreground; back to ...`). `$R kill PID`
+   (`$R ps` for the pid): `closed: WM_CLOSE to 1 window(s), exited with
+   0`, or `terminated ...` with `display: was 640x480 16 bpp; the
+   desktop's 1024x768 32 bpp restored (... ok)`; then the game starts
+   again without hanging.
+8. **Unload after mouse use.** After tests 5 to 7: `$R input unload`, then
+   move the VM's own mouse (the host's, through QEMU) over the desktop and
+   type on the VM keyboard for half a minute: no crash, no stuck keys or
+   buttons. (A crash here means VMOUSE kept the MOUSE_INSTANCE pointer:
+   keep the VxD loaded, never unload it while Windows runs.)
+
+Only then on the bench PC. Fill the VM column of `SOURCES.md` from the
+log lines, with the date.
+
+Security: on Win9x any ring-3 program can already call keybd_event, and
+any one can load a VxD; nvinput.vxd gives a local program nothing it
+could not do, and the agent's token guards the network side as before.
+It does make the agent's input reach DOS boxes and full-screen games.
