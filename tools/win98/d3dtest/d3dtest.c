@@ -978,15 +978,15 @@ static DWORD tx_levels(DWORD l, DWORD x, DWORD y)
 
 /* a quad (two triangles) from (x0, y0) to (x1, y1) with texture
  * coordinates (u0, v0) to (u1, v1) for both sets */
-static void quad(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
-                 DWORD color)
+static void quad_z(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+                   DWORD color, float z)
 {
     TTLV v[4];
     DWORD i;
     for (i = 0; i < 4; i++) {
         v[i].x = (i & 1) ? x1 : x0;
         v[i].y = (i & 2) ? y1 : y0;
-        v[i].z = 0.5f;
+        v[i].z = z;
         v[i].rhw = 1.0f;
         v[i].c = color;
         v[i].s = 0;
@@ -994,6 +994,12 @@ static void quad(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, fl
         v[i].v0 = v[i].v1 = (i & 2) ? v1 : v0;
     }
     IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TTLV_FVF, v, 4, 0);
+}
+
+static void quad(LPDIRECT3DDEVICE7 d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1,
+                 DWORD color)
+{
+    quad_z(d, x0, y0, x1, y1, u0, v0, u1, v1, color, 0.5f);
 }
 
 static void tex_state(LPDIRECT3DDEVICE7 d, DWORD stage, DWORD mag, DWORD min, DWORD mip)
@@ -1128,6 +1134,84 @@ static void scene_tex_alpha(LPDIRECT3DDEVICE7 d)
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_INVSRCALPHA);
     quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+}
+
+/* the 16-bit depth at (x, y) of a Z buffer through Lock, 0xFFFFFFFF when
+ * the lock fails; with a value, the depth written there instead */
+static DWORD z16_access(LPDIRECTDRAWSURFACE7 z, DWORD x, DWORD y, DWORD write, DWORD w, DWORD h)
+{
+    DDSURFACEDESC2 sd;
+    DWORD v = 0xFFFFFFFF, i, j;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(z, NULL, &sd, DDLOCK_WAIT | (write ? 0 : DDLOCK_READONLY), NULL))) return v;
+    if (write) {
+        for (j = 0; j < h; j++)
+            for (i = 0; i < w; i++) *(WORD *)((BYTE *)sd.lpSurface + (y + j) * sd.lPitch + (x + i) * 2) = (WORD)write;
+    } else {
+        v = *(const WORD *)((const BYTE *)sd.lpSurface + y * sd.lPitch + x * 2);
+    }
+    IDirectDrawSurface7_Unlock(z, NULL);
+    return v;
+}
+
+/* Motorhead's light pass (docs/hw/STATUS.md 2026-11-12), the DX7 way:
+ * the sky at z 0.999 with ZFUNC ALWAYS (the game never clears Z), a
+ * wall at 0.25 on the left, then the Z buffer locked and read (the
+ * game's lens-flare visibility test: it reads the depth at each light)
+ * with the two depths drawn as marker quads (red = z >> 8; green: the
+ * lock failed), the flare: SRCBLEND ONE / DESTBLEND ONE, Z test on, Z
+ * write off, alpha test GREATER 0x80 on an A4R4G4B4 texture, point
+ * sampling, at 0.5: hidden by the wall, added over the sky; then a
+ * writable lock puts 0.125 in a rectangle and a quad at 0.5 shows where
+ * that holds. The HAL's Z buffer is a block-linear float the 2D engine
+ * converts to and from the linear 16-bit twin the lock returns. */
+static void scene_lights(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 t = texture(8, 8, TF_A4R4G4B4, 1, tx_alpha), rt = NULL, z = NULL;
+    DDSCAPS2 caps;
+    DWORD za, zb, i;
+    if (!t) return;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, D3DZB_TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    quad_z(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF203040, 0.999f);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+    quad_z(d, -0.5f, -0.5f, 31.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF804020, 0.25f);
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_ZBUFFER;
+    if (SUCCEEDED(IDirect3DDevice7_GetRenderTarget(d, &rt)) && rt) IDirectDrawSurface7_GetAttachedSurface(rt, &caps, &z);
+    za = z ? z16_access(z, 16, 20, 0, 0, 0) : 0xFFFFFFFF;
+    zb = z ? z16_access(z, 48, 20, 0, 0, 0) : 0xFFFFFFFF;
+    say("%s lights: z at (16,20) %08lx, at (48,20) %08lx", phase, za, zb);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    for (i = 0; i < 2; i++) {
+        DWORD v = i ? zb : za;
+        float x = i ? 50.5f : 2.5f;
+        quad_z(d, x, 32.5f, x + 10.0f, 38.5f, 0.0f, 0.0f, 1.0f, 1.0f,
+               v == 0xFFFFFFFF ? 0xFF00FF00 : 0xFF000000 | ((v >> 8) & 0xFF) << 16, 0.999f);
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ONE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHATESTENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHAREF, 0x80);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHAFUNC, D3DCMP_GREATER);
+    tex_base(d, t);
+    tex_state(d, 0, D3DTFG_POINT, D3DTFN_POINT, D3DTFP_NONE);
+    quad_z(d, 16.5f, 6.5f, 48.5f, 22.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0.5f);   /* 32 x 16 pixels for 8 x 8 texels: no
+                                                                                        * pixel centre on a texel edge */
+    IDirect3DDevice7_SetTexture(d, 0, NULL);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHATESTENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    if (z) z16_access(z, 40, 28, 0x2000, 12, 4);
+    quad_z(d, 35.5f, 26.5f, 59.5f, 32.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF20C020, 0.5f);
+    if (z) IDirectDrawSurface7_Release(z);
+    if (rt) IDirectDrawSurface7_Release(rt);
 }
 
 /* the texture is written between two draws: the second must see it */
@@ -2366,6 +2450,8 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     compare_scene(dd, d3d, scene_tex_alpha, "texture alpha, A8R8G8B8", 4);
     scene_fmt = TF_A4R4G4B4;
     compare_scene(dd, d3d, scene_tex_alpha, "texture alpha, A4R4G4B4", 12);
+    compare_scene(dd, d3d, scene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, "
+                  "Z written back (Motorhead's lights)", 12);
     compare_scene(dd, d3d, scene_tex_update, "texture written between draws", 0);
     compare_scene(dd, d3d, scene_load, "Load of a rectangle (TEXBLT)", 0);
     expect_scene(dd, d3d, scene_load_mip, "Load of a mip chain (TEXBLT)", want_mip, 0);
@@ -2747,6 +2833,8 @@ static LPDIRECT3D3 l_d3d3;
 static LPDIRECTDRAWSURFACE4 l_tex[16];
 static LPDIRECT3DTEXTURE2 l_tex2[16];
 static DWORD l_ntex;
+static BOOL l_zbuf;                     /* l_render: a 16-bit Z buffer attached to the target, in l_z */
+static LPDIRECTDRAWSURFACE4 l_z;
 static BOOL l_ckey_on;                  /* l_texture: with a source colour key of pixel value l_ckey */
 static DWORD l_ckey;
 
@@ -2875,14 +2963,15 @@ static void l_release_textures(void)
 }
 
 /* a D3DTLVERTEX quad (x0, y0)-(x1, y1), texture coordinates (u0, v0)-(u1, v1) */
-static void l_quad(LDEV *d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, DWORD color)
+static void l_quad_z(LDEV *d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, DWORD color,
+                     float z)
 {
     D3DTLVERTEX v[4];
     DWORD i;
     for (i = 0; i < 4; i++) {
         v[i].sx = (i & 1) ? x1 : x0;
         v[i].sy = (i & 2) ? y1 : y0;
-        v[i].sz = 0.5f;
+        v[i].sz = z;
         v[i].rhw = 1.0f;
         v[i].color = color;
         v[i].specular = 0;
@@ -2891,6 +2980,11 @@ static void l_quad(LDEV *d, float x0, float y0, float x1, float y1, float u0, fl
     }
     if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
     else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+}
+
+static void l_quad(LDEV *d, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, DWORD color)
+{
+    l_quad_z(d, x0, y0, x1, y1, u0, v0, u1, v1, color, 0.5f);
 }
 
 /* the scene on a version-2 or -3 device of the given type into a w x h
@@ -2914,6 +3008,22 @@ static BOOL l_render(int ver, REFCLSID type, DWORD mem, const DDPIXELFORMAT *pf,
     d.ver = ver;
     d.mem = mem;
     if (!(rt = l_surface(w, h, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | mem, pf))) return FALSE;
+    l_z = NULL;
+    if (l_zbuf) {
+        DDPIXELFORMAT zpf;
+        ZeroMemory(&zpf, sizeof zpf);
+        zpf.dwSize = sizeof zpf;
+        zpf.dwFlags = DDPF_ZBUFFER;
+        zpf.dwZBufferBitDepth = 16;
+        zpf.dwZBitMask = 0xFFFF;
+        if (!(l_z = l_surface(w, h, DDSCAPS_ZBUFFER | mem, &zpf)) || FAILED(IDirectDrawSurface4_AddAttachedSurface(rt, l_z))) {
+            say("L%d: %s device: no 16-bit Z buffer on the target", ver, mem == DDSCAPS_VIDEOMEMORY ? "HAL" : "RGB");
+            if (l_z) IDirectDrawSurface4_Release(l_z);
+            l_z = NULL;
+            IDirectDrawSurface4_Release(rt);
+            return FALSE;
+        }
+    }
     ZeroMemory(&fx, sizeof fx);
     fx.dwSize = sizeof fx;
     fx.dwFillColor = 0x00101010;
@@ -2955,6 +3065,11 @@ done:
     if (vp2) { IDirect3DDevice2_DeleteViewport(d.d2, vp2); IDirect3DViewport2_Release(vp2); }
     if (d.d3) IDirect3DDevice3_Release(d.d3);
     if (d.d2) IDirect3DDevice2_Release(d.d2);
+    if (l_z) {
+        IDirectDrawSurface4_DeleteAttachedSurface(rt, 0, l_z);
+        IDirectDrawSurface4_Release(l_z);
+        l_z = NULL;
+    }
     l_release_textures();
     if (rt1) IDirectDrawSurface_Release(rt1);
     if (ok) *out = rt;
@@ -3242,6 +3357,77 @@ static void lscene_ckey(LDEV *d)
     l_rs(d, D3DRENDERSTATE_COLORKEYENABLE, FALSE);
 }
 
+/* the 16-bit depth at (x, y) of l_z through Lock (0xFFFFFFFF: the lock
+ * failed), or with a value, that depth written into w x h there */
+static DWORD l_z16(DWORD x, DWORD y, DWORD write, DWORD w, DWORD h)
+{
+    DDSURFACEDESC2 sd;
+    DWORD v = 0xFFFFFFFF, i, j;
+    if (!l_z) return v;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface4_Lock(l_z, NULL, &sd, DDLOCK_WAIT | (write ? 0 : DDLOCK_READONLY), NULL))) return v;
+    if (write) {
+        for (j = 0; j < h; j++)
+            for (i = 0; i < w; i++) *(WORD *)((BYTE *)sd.lpSurface + (y + j) * sd.lPitch + (x + i) * 2) = (WORD)write;
+    } else {
+        v = *(const WORD *)((const BYTE *)sd.lpSurface + y * sd.lPitch + x * 2);
+    }
+    IDirectDrawSurface4_Unlock(l_z, NULL);
+    return v;
+}
+
+/* Motorhead's light pass through the DX5/DX6 interfaces (the game is
+ * DX5; docs/hw/STATUS.md 2026-11-12), as scene_lights: the sky at 0.999
+ * with ZFUNC ALWAYS, a wall at 0.25 on the left, the Z buffer locked and
+ * read at two points (the game's lens-flare visibility test) and the
+ * depths drawn as markers (red = z >> 8; green: the lock failed), the
+ * flare with the game's states (ONE/ONE, Z test on, Z write off, alpha
+ * test GREATER, point sampling, TEXTUREMAPBLEND MODULATE on an A4R4G4B4
+ * texture), then a writable lock writing 0.125 into a rectangle that a
+ * quad at 0.5 then fails the Z test in */
+static void lscene_lights(LDEV *d)
+{
+    DWORD za, zb, i;
+    l_base(d);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, D3DZB_TRUE);
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    l_quad_z(d, -0.5f, -0.5f, 69.5f, 44.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF203040, 0.999f);
+    l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+    l_quad_z(d, -0.5f, -0.5f, 34.5f, 44.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF804020, 0.25f);
+    za = l_z16(16, 20, 0, 0, 0);
+    zb = l_z16(52, 20, 0, 0, 0);
+    say("L%d lights: %s device: z at (16,20) %08lx, at (52,20) %08lx", d->ver, d->mem == DDSCAPS_VIDEOMEMORY ? "HAL" : "RGB",
+        za, zb);
+    l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    for (i = 0; i < 2; i++) {
+        DWORD v = i ? zb : za;
+        float x = i ? 56.5f : 2.5f;
+        l_quad_z(d, x, 36.5f, x + 10.0f, 42.5f, 0.0f, 0.0f, 1.0f, 1.0f,
+                 v == 0xFFFFFFFF ? 0xFF00FF00 : 0xFF000000 | ((v >> 8) & 0xFF) << 16, 0.999f);
+    }
+    l_rs(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+    if (!l_texture(d, 8, 8, TF_A4R4G4B4, 1, tx_alpha)) return;
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_SRCBLEND, D3DBLEND_ONE);
+    l_rs(d, D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE);
+    l_rs(d, D3DRENDERSTATE_ALPHATESTENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_ALPHAREF, 0x80);
+    l_rs(d, D3DRENDERSTATE_ALPHAFUNC, D3DCMP_GREATER);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAG, D3DFILTER_NEAREST);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMIN, D3DFILTER_NEAREST);
+    l_rs(d, D3DRENDERSTATE_TEXTUREMAPBLEND, D3DTBLEND_MODULATE);
+    l_quad_z(d, 18.5f, 6.5f, 50.5f, 22.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0.5f);  /* 32 x 16 pixels for 8 x 8 texels */
+    l_untextured(d);
+    l_rs(d, D3DRENDERSTATE_ALPHATESTENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_ALPHABLENDENABLE, FALSE);
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    l_z16(44, 30, 0x2000, 14, 4);
+    l_quad_z(d, 38.5f, 28.5f, 65.5f, 34.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFF20C020, 0.5f);
+}
+
 static void l_ckey_scenes(void)
 {
     static const struct { DWORD fmt; BOOL on; DWORD tol; const char *name; } s[] = {
@@ -3304,6 +3490,10 @@ static void l_scenes(void)
     l_expect(lscene_lodbias, "MIPMAPLODBIAS", want_lodbias, 0);
     l_compare(lscene_address, "TEXTUREADDRESS, BORDERCOLOR", 0);
     l_compare(lscene_address_uv, "TEXTUREADDRESSU/V apart", 0);
+    l_zbuf = TRUE;
+    l_compare(lscene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, Z written back "
+              "(Motorhead's lights)", 12);
+    l_zbuf = FALSE;
     l_ckey_scenes();
 }
 
