@@ -54,6 +54,14 @@ for name, val in (("NVA_OK", nvr.OK), ("NVA_EAUTH", nvr.EAUTH), ("NVA_EPROTO", n
                   ("MOVE_REPLACE", nvr.MOVE_REPLACE), ("MOUSE_ABS", nvr.MOUSE_ABS),
                   ("MOUSE_REL", nvr.MOUSE_REL), ("MOUSE_DOWN", nvr.MOUSE_DOWN), ("MOUSE_UP", nvr.MOUSE_UP),
                   ("MOUSE_CLICK", nvr.MOUSE_CLICK), ("MOUSE_WHEEL", nvr.MOUSE_WHEEL),
+                  ("MOUSE_VXDRAW", nvr.MOUSE_VXDRAW), ("RUN_NOFOCUS", nvr.RUN_NOFOCUS),
+                  ("KILL_HARD", nvr.KILL_HARD), ("KILL_KEEPMODE", nvr.KILL_KEEPMODE),
+                  ("PATH_USER", nvr.PATH_USER), ("PATH_VXD", nvr.PATH_VXD), ("KEYF_EXT", nvr.KEYF_EXT),
+                  ("KEYF_VXD", nvr.KEYF_VXD), ("KEYF_USER", nvr.KEYF_USER), ("TYPEF_VXD", nvr.TYPEF_VXD),
+                  ("TYPEF_USER", nvr.TYPEF_USER), ("TYPEF_REPORT", nvr.TYPEF_REPORT),
+                  ("MOUSE_VXD", nvr.MOUSE_VXD), ("MOUSE_USER", nvr.MOUSE_USER), ("MOUSE_REPORT", nvr.MOUSE_REPORT),
+                  ("INPUT_STATUS", nvr.INPUT_STATUS), ("INPUT_LOAD", nvr.INPUT_LOAD),
+                  ("INPUT_UNLOAD", nvr.INPUT_UNLOAD),
                   ("NVA_PORT", nvr.PORT), ("NVA_MAX_REQ", nvr.MAX_REQ)):
     expect(defs.get(name) == val, f"{name}: nvagent.c {defs.get(name)} vs nvremote.py {val}")
 expect(struct.pack("<I", defs["NVA_MAGIC_REQ"]) == nvr.MAGIC_REQ, "request magic")
@@ -148,16 +156,38 @@ class Fake:
         else:
             self.reply(c, nvr.OK, struct.pack("<III", 0xFFF2A3B5, 1 if flags & nvr.RUN_WAIT else 0, 3))
 
+    # the input path the fake reports: what was asked for, PATH_USER when the
+    # "VxD" is missing (self.no_vxd), PATH_USER without a flag
+    no_vxd = False
+
+    def path(self, vxd):
+        return nvr.PATH_VXD if vxd and not self.no_vxd else nvr.PATH_USER
+
     def do_key(self, c, p):
-        self.reply(c, nvr.OK)
+        flags = [p[i + 3] for i in range(0, len(p), 8)]
+        self.reply(c, nvr.OK, struct.pack("<I", self.path(any(f & nvr.KEYF_VXD for f in flags))))
 
     def do_type(self, c, p):
+        _, flags = struct.unpack_from("<HH", p)
         text = p[4:]
-        self.reply(c, nvr.OK, struct.pack("<II", len(text), text.count(b"\x80")))
+        r = struct.pack("<II", len(text), text.count(b"\x80"))
+        if flags & nvr.TYPEF_REPORT:
+            r += struct.pack("<I", self.path(flags & nvr.TYPEF_VXD))
+        self.reply(c, nvr.OK, r)
 
     def do_mouse(self, c, p):
         op, x, y, arg = struct.unpack("<IiiI", p)
-        self.reply(c, nvr.OK, struct.pack("<ii", x, y) if op == nvr.MOUSE_ABS else struct.pack("<ii", 5, 6))
+        r = struct.pack("<ii", x, y) if op & 0xFF == nvr.MOUSE_ABS else struct.pack("<ii", 5, 6)
+        if op & nvr.MOUSE_REPORT:
+            r += struct.pack("<I", self.path(op & nvr.MOUSE_VXD))
+        self.reply(c, nvr.OK, r)
+
+    def do_kill(self, c, p):
+        self.reply(c, nvr.OK, b"closed: WM_CLOSE to 1 window(s), exited with 0\n" if len(p) == 16 else b"")
+
+    def do_input(self, c, p):
+        op, = struct.unpack("<I", p)
+        self.reply(c, nvr.OK, b"nvinput.vxd: op %d\n" % op)
 
     def do_shot(self, c, p):
         # 3x2, 24 bpp, bottom-up: row 0 (top) red green blue, row 1 white black grey
@@ -244,17 +274,72 @@ expect(rc == 1 and last("TYPE")[4:] == b"\x80", f"type skipped: {rc} {err!r}")
 rc, _, _ = cli("type", "\u4e2d")
 expect(rc == 2, f"type outside cp1252: exit {rc}")
 
-# click: absolute move (with the SetCursorPos correction bit), then a click
+# click: absolute move (with the SetCursorPos correction bit), then a click;
+# every MOUSE asks for the path in the reply (MOUSE_REPORT)
+R = nvr.MOUSE_REPORT
 fake.log.clear()
 rc, _, _ = cli("click", "100", "200", "right")
 ms = [struct.unpack("<IiiI", p) for n, p in fake.log if n == "MOUSE"]
-expect(rc == 0 and ms == [(nvr.MOUSE_ABS, 100, 200, 1), (nvr.MOUSE_CLICK, 0, 0, 2)], f"click: {ms}")
+expect(rc == 0 and ms == [(nvr.MOUSE_ABS | R, 100, 200, 1), (nvr.MOUSE_CLICK | R, 0, 0, 2)], f"click: {ms}")
 fake.log.clear()
 rc, _, _ = cli("click", "7", "8", "move")
 ms = [struct.unpack("<IiiI", p) for n, p in fake.log if n == "MOUSE"]
-expect(ms == [(nvr.MOUSE_ABS, 7, 8, 1)], f"click move: {ms}")
+expect(ms == [(nvr.MOUSE_ABS | R, 7, 8, 1)], f"click move: {ms}")
 rc, _, _ = cli("wheel", "-2")
-expect(struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_WHEEL, 0, 0, (-240) & 0xFFFFFFFF), "wheel -2")
+expect(struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_WHEEL | R, 0, 0, (-240) & 0xFFFFFFFF), "wheel -2")
+
+# the input path: --vxd / --user per verb, --input and $NVAGENT_INPUT as the default
+V, U = nvr.MOUSE_VXD, nvr.MOUSE_USER
+fake.log.clear()
+rc, _, err = cli("click", "--vxd", "10", "20")
+ms = [struct.unpack("<IiiI", p) for n, p in fake.log if n == "MOUSE"]
+expect(rc == 0 and ms == [(nvr.MOUSE_ABS | R | V, 10, 20, 1), (nvr.MOUSE_CLICK | R | V, 0, 0, 1)] and "nvinput" not in err,
+       f"click --vxd: {ms} {err!r}")
+rc, out, _ = cli("rmove", "-5", "7", "--user")
+expect(rc == 0 and struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_REL | R | U, -5, 7, 0), "rmove --user")
+rc, _, _ = cli("--input", "vxd", "move", "1", "2")
+expect(struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_ABS | R | V, 1, 2, 1), "--input vxd move")
+rc, _, _ = cli("--input", "vxd", "down", "--user", "right")
+expect(struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_DOWN | R | U, 0, 0, 2), "--user wins over --input vxd")
+rc, _, _ = cli("--input", "bogus", "move", "1", "2")
+expect(rc == 2, f"--input bogus: exit {rc}")
+os.environ["NVAGENT_INPUT"] = "vxd"
+rc, _, _ = cli("keys", "a")
+del os.environ["NVAGENT_INPUT"]
+expect(all(last("KEY")[i + 3] == nvr.KEYF_VXD for i in (0, 8)), f"$NVAGENT_INPUT vxd keys: {last('KEY')!r}")
+rc, _, err = cli("keys", "--vxd", "ctrl-alt-delete")
+ev = last("KEY")
+expect(rc == 0 and [ev[i + 3] for i in range(0, 48, 8)] == [2, 2, 3, 3, 2, 2] and not err, f"keys --vxd: {ev!r} {err!r}")
+rc, _, _ = cli("keydown", "--user", "kp_enter")
+expect(last("KEY")[:4] == bytes([1, 0x0D, 0x1C, nvr.KEYF_EXT | nvr.KEYF_USER]), f"keydown --user: {last('KEY')!r}")
+rc, _, _ = cli("type", "--vxd", "hi")
+expect(last("TYPE") == struct.pack("<HH", 20, nvr.TYPEF_VXD | nvr.TYPEF_REPORT) + b"hi", f"type --vxd: {last('TYPE')!r}")
+rc, _, _ = cli("type", "hi")
+expect(last("TYPE")[2:4] == struct.pack("<H", nvr.TYPEF_REPORT), "type without a path: the agent's default")
+fake.no_vxd = True
+rc, _, err = cli("keys", "--vxd", "a")
+expect(rc == 0 and "not nvinput.vxd" in err, f"--vxd fell back: {rc} {err!r}")
+rc, _, err = cli("type", "--vxd", "a")
+expect(rc == 0 and "not nvinput.vxd" in err, f"type --vxd fell back: {rc} {err!r}")
+rc, _, err = cli("move", "--vxd", "3", "4")
+expect(rc == 0 and "not nvinput.vxd" in err, f"move --vxd fell back: {rc} {err!r}")
+fake.no_vxd = False
+rc, out, _ = cli("vxdraw", "abs", "32768", "100", "0x20")
+expect(rc == 0 and struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_VXDRAW | R | V, 32768, 100, 0x120), "vxdraw abs")
+rc, _, _ = cli("vxdraw", "sideways", "1", "2", "3")
+expect(rc == 2, "vxdraw with a bad kind")
+rc, out, _ = cli("input", "load")
+expect(rc == 0 and last("INPUT") == struct.pack("<I", nvr.INPUT_LOAD) and "op 1" in out, f"input load: {out!r}")
+rc, _, _ = cli("input")
+expect(last("INPUT") == struct.pack("<I", nvr.INPUT_STATUS), "input status")
+rc, _, _ = cli("input", "explode")
+expect(rc == 2, "input with a bad op")
+
+# kill: pid, code, flags, grace in ms; the agent's account printed
+rc, out, _ = cli("kill", "0xFFF2A3B5")
+expect(rc == 0 and last("KILL") == struct.pack("<IIII", 0xFFF2A3B5, 1, 0, 5000) and "closed" in out, f"kill: {out!r}")
+rc, _, _ = cli("kill", "--hard", "--keep-mode", "--grace", "1.5", "0xFFF2A3B5", "7")
+expect(last("KILL") == struct.pack("<IIII", 0xFFF2A3B5, 7, nvr.KILL_HARD | nvr.KILL_KEEPMODE, 1500), "kill --hard")
 
 # files: chunked put, get back, offsets and the create flag
 nvr.CHUNK = 1000
@@ -306,6 +391,8 @@ expect(rc == 0 and p == struct.pack("<II", 0, 0) + b"notepad.exe C:\\X.TXT\0\0" 
        f"run: {rc} {p!r} {out!r}")
 rc, _, _ = cli("run", "--wait", "--timeout", "5", "--hidden", "--cwd", "C:\\BENCH", "ddtest.exe")
 expect(rc == 3 and last("RUN") == struct.pack("<II", 3, 5000) + b"ddtest.exe\0C:\\BENCH\0", f"run --wait: {rc}")
+rc, _, _ = cli("run", "--nofocus", "regedit.exe")
+expect(rc == 0 and last("RUN")[:8] == struct.pack("<II", nvr.RUN_NOFOCUS, 0), f"run --nofocus: {last('RUN')!r}")
 rc, _, err = cli("run", "--wait", "forever.exe")
 expect(rc == 124 and "still running" in err, f"run timeout: {rc} {err!r}")
 
