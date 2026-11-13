@@ -104,9 +104,21 @@ Design decisions taken for D1 (2026-11-03):
   the last lock, M2MF copies the depth raw into the staging buffer and
   the CPU converts it (round(z * 65535)) into the twin; after a writable
   Lock or a Blt (DDBLT_DEPTHFILL goes to DirectDraw's emulation, which
-  writes the twin) the CPU converts the twin back and M2MF writes the
-  depth before the next draw (d3d/shadow.c zeta_resolve / zeta_upload;
-  1024x768: 1.1 ms copy, 1.5 ms conversion). Measured 2026-11-12: the
+  writes the twin; onto part of the buffer the twin is brought up to
+  date first) the CPU converts the twin back and M2MF writes the depth
+  before the next draw (d3d/shadow.c zeta_resolve / zeta_upload).
+  2026-11-13: both directions go in bands of 512 KB of staging rows,
+  each M2MF copy with its own fence, so the CPU converts one band (SSE2,
+  d3d/zconv.h) while the next is copied; the resolve leaves the 16-bit
+  values it gave the twin in the first half of each staging row, and the
+  upload copies back only the bands the CPU changed (compared row by
+  row). Motorhead locks writable every frame, reads a few depths (it
+  holds the lock 10-90 us) and writes none: at 1600x1200 the lock went
+  from 10.4 to 4.8 ms (the frame's draws 2.2 ms, then the copy, which
+  M2MF's 2.7 GB/s into system memory bounds) and the write-back from
+  1.8 ms of conversion plus a 7.5 MB copy to a 0.7 ms comparison; the
+  race 68 -> 125 fps (1024x768: 162 -> 254). Detiling with the 2D engine
+  into VRAM first (7 GB/s) did not speed M2MF up. Measured 2026-11-12: the
   2D engine refuses a converting blit from R32_FLOAT (DATA_ERROR), it
   writes system memory at 60 MB/s (M2MF is Mesa's transfer engine), and
   CPU writes into a VRAM twin through BAR1 are uncached (the race below

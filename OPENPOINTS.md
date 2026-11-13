@@ -638,11 +638,21 @@ stabilisation and compatibility, then OpenGL (section 6).
   1.4-2.1x faster at 1x with tags but not run for correctness, and the
   HAL's 1x Z buffer is the application's CPU-mapped surface (Lock), so it
   would need a GPU-only Z with copies on Lock (since 2026-11-12 a 16-bit
-  Z buffer's Lock goes to a linear R16 twin the 2D engine fills and
-  writes back, hal32/README.md D1: for those the depth BO no longer needs
-  the CPU mapping). (Mesa's Z24S8 kinds with
+  Z buffer's Lock goes to a linear R16 twin that M2MF and the CPU fill
+  and write back, hal32/README.md D1: for those the depth BO no longer
+  needs the CPU mapping). (Mesa's Z24S8 kinds with
   DOUBLE would need the typed heap: dropped, above.) Z32_S8_X24 DOUBLE traps
   (ZETA_STORAGE_TYPE_MISMATCH).
+- **The Z buffer lock's copy** (STATUS.md 2026-11-13): Motorhead's lock
+  each frame costs 4.8 ms at 1600x1200 (125 fps; 280 with the lock
+  refused): the wait for the frame's draws (2.2 ms) and M2MF's copy of
+  the raw Z32_FLOAT depth into system memory (2.7 GB/s, 7.5 MB), the CPU
+  conversion hidden behind it. A 3D pass converting the depth to R16 in
+  VRAM first (the depth as an R32_FLOAT texture, an R16_UNORM
+  pitch-linear target) would halve the copy, about 1 ms a frame there;
+  a VRAM twin read through BAR1 would suit Motorhead's few reads (it
+  holds the lock 10-90 us) but cost seconds to an application reading
+  the whole buffer. Not done.
 - **Teardown drain stops at PFIFO**: methods still in CACHE1 and work
   PGRAPH is executing are left to the context-save kick; a client fence
   before destroy is the reliable wait (`bringup.md` "Known gaps").

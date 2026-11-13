@@ -317,6 +317,16 @@ void blt_m2mf(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, 
     pb_nv50_m2mf_rect(PB(), dst, dst_pitch, dst_tm, src, src_pitch, src_tm, w, h, cpp);
 }
 
+void blt_m2mf_rows(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
+                   DWORD y0, DWORD n, DWORD cpp)
+{
+    if (!pb_space(PB(), PB_NV50_M2MF_RECT_WORDS * (n / 2047 + 1))) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_m2mf_rows(PB(), dst, dst_pitch, dst_tm, src, src_pitch, src_tm, w, h, y0, n, cpp);
+}
+
 /* rows y .. y + h - 1 of a block-linear w x dst_h surface (tile mode
  * dst_tm) from a pitch-linear w x h source: a texture level copied in
  * bands (d3d/texture.c upload_conv) */
@@ -561,12 +571,17 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
     {
         /* a Z buffer (DDBLT_DEPTHFILL, or any Blt onto one): DirectDraw's
          * emulation writes its linear twin, which is then the newer side
-         * (zeta_upload before the next draw); the engine must be done
-         * with the twin first (a resolve or upload in flight) */
+         * (zeta_upload before the next draw copies back the bands that
+         * changed); the engine must be done with the twin first (a
+         * resolve or upload in flight). Onto part of it: the twin is
+         * brought up to date first, or the bands the Blt touches would
+         * take its stale rest back into the depth. */
         SURFREC *zr = d->lpDDDestSurface ? surf_of(d->lpDDDestSurface->lpGbl) : NULL;
         if (zr && zr->zeta) {
             static DWORD n_zblt;
             if (!zr->zl_handle) return soft(d, "Z buffer without a linear twin");
+            if (d->rDest.left > 0 || d->rDest.top > 0 || d->rDest.right < (LONG)zr->width || d->rDest.bottom < (LONG)zr->height)
+                zeta_resolve(zr);
             chan_wait(zr->last_seq, PW_LOCK);
             zr->zl_newer = TRUE;
             if (n_zblt++ < 4) hal_log("Blt flags %08lx onto a %lux%lu Z buffer: DirectDraw writes its linear twin", d->dwFlags,

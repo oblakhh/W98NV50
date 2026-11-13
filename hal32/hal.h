@@ -104,6 +104,9 @@ typedef struct {
     DWORD zs_cpu;
     u64   zs_gpu;
     DWORD zs_pitch;
+    DWORD zs_seq;           /* the staging buffer's last use by the engine */
+    BOOL  zl_snap;          /* each staging row's first half holds the 16-bit values the last resolve gave the twin
+                             * (the upload copies back only the bands that differ, while last_seq is zl_res_seq) */
     /* a Z buffer's companion at another sample count (d3d/hw.c): bound in
      * place of the buffer when the render target's level differs from
      * the buffer's own; the two never share contents */
@@ -162,6 +165,9 @@ void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch,
  * for system memory; each side pitch-linear (pitch) or block-linear
  * (pitch 0, tile mode tm) */
 void  blt_m2mf(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h, DWORD cpp);
+/* rows y0 .. y0 + n - 1 of the same (pb_nv50_m2mf_rows) */
+void  blt_m2mf_rows(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
+                    DWORD y0, DWORD n, DWORD cpp);
 /* rows y .. y + h - 1 of a block-linear w x dst_h surface from a
  * pitch-linear w x h source (a texture level in bands) */
 void  blt_copy_rows(u64 dst, DWORD dst_tm, DWORD w, DWORD dst_h, DWORD y, u64 src, DWORD src_pitch, DWORD h, DWORD fmt);

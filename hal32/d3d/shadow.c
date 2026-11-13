@@ -32,6 +32,7 @@
 #include "d3d/d3d.h"
 #include "msaa.h"
 #include "hw/nv50_defs.h"
+#include "d3d/zconv.h"
 
 static DWORD shadow_format(const SURFREC *r)
 {
@@ -222,57 +223,116 @@ void shadow_resolve(SURFREC *r)
  * is newer after a writable Lock or a Blt onto the buffer (zl_newer); the
  * depth is newer when the buffer was drawn into since the last resolve
  * (last_seq moved past zl_res_seq). Only the buffer's own 1x depth: a
- * multisampled companion (shadow_zeta) is not resolved or uploaded. */
+ * multisampled companion (shadow_zeta) is not resolved or uploaded.
+ *
+ * Both directions go in bands of rows (zband_rows), each copy kicked with
+ * its own fence, so the CPU converts one band while M2MF copies the next
+ * (2026-11-13: at 1600x1200 the copy of 7.5 MB took 3.8 ms and the
+ * conversion 3.6 ms one after the other). The resolve also leaves the
+ * 16-bit values it gave the twin in the first half of each staging row
+ * (zl_snap, zconv.h in place): the upload compares the twin with them
+ * and copies back only the bands the CPU changed. Motorhead locks its Z
+ * buffer writable every frame to read it and never writes it; the
+ * write-back of every frame (CPU conversion 1.8 ms, M2MF 7.5 MB) went. */
+#define ZBAND_BYTES (512u << 10)        /* of the R32 staging buffer per band */
+#define ZBANDS_MAX  64
+
+static DWORD zband_rows(const SURFREC *z)
+{
+    DWORD rows = ZBAND_BYTES / z->zs_pitch;
+    if (rows < 16) rows = 16;
+    if ((z->height + rows - 1) / rows > ZBANDS_MAX) rows = (z->height + ZBANDS_MAX - 1) / ZBANDS_MAX;
+    return rows;
+}
+
+static DWORD us_since(const LARGE_INTEGER *t0)
+{
+    LARGE_INTEGER t, hz;
+    QueryPerformanceCounter(&t);
+    QueryPerformanceFrequency(&hz);
+    return (DWORD)((t.QuadPart - t0->QuadPart) * 1000000 / hz.QuadPart);
+}
+
 void zeta_resolve(SURFREC *z)
 {
     static DWORD n_timed;
-    LARGE_INTEGER t0, t1, t2, hz;
-    DWORD seq, x, y;
+    LARGE_INTEGER t0;
+    DWORD rows, y, n, b, nb, seq, seqs[ZBANDS_MAX], first_us = 0;
+    BOOL timed;
     if (!z->zl_handle || !z->zs_handle || z->zl_newer || z->last_seq == z->zl_res_seq) return;
     PROF_PUSH(PC_SHADOW);
     PROF_COUNT(PK_RESOLVE, 1);
     PROF_BYTES(PB_GPUCOPY, z->width * z->height * 4);
-    QueryPerformanceCounter(&t0);
-    blt_m2mf(z->zs_gpu, z->zs_pitch, 0, z->gpu, 0, 0, z->width, z->height, 4);
-    if ((seq = chan_submit()) != 0) z->last_seq = seq;
-    chan_wait(z->last_seq, PW_LOCK);
-    QueryPerformanceCounter(&t1);
-    for (y = 0; y < z->height; y++) {
-        const float *s = (const float *)(z->zs_cpu + y * z->zs_pitch);
-        WORD *d = (WORD *)(z->zl_cpu + y * z->zl_pitch);
-        for (x = 0; x < z->width; x++) {
-            float f = s[x] * 65535.0f + 0.5f;
-            d[x] = f <= 0.0f ? 0 : f >= 65535.0f ? 0xFFFF : (WORD)f;
+    if ((timed = n_timed < 4) != 0) QueryPerformanceCounter(&t0);
+    rows = zband_rows(z);
+    nb = (z->height + rows - 1) / rows;
+    for (b = 0, y = 0; b < nb; b++, y += rows) {
+        n = z->height - y < rows ? z->height - y : rows;
+        blt_m2mf_rows(z->zs_gpu, z->zs_pitch, 0, z->gpu, 0, 0, z->width, z->height, y, n, 4);
+        if ((seq = chan_submit()) != 0) z->last_seq = seq;
+        seqs[b] = z->last_seq;
+    }
+    z->zs_seq = z->last_seq;
+    for (b = 0, y = 0; b < nb; b++, y += rows) {
+        DWORD k;
+        n = z->height - y < rows ? z->height - y : rows;
+        chan_wait(seqs[b], PW_LOCK);
+        if (timed && !b) first_us = us_since(&t0);
+        for (k = y; k < y + n; k++) {
+            float *s = (float *)(z->zs_cpu + k * z->zs_pitch);
+            zconv_to16(s, (u16 *)(z->zl_cpu + k * z->zl_pitch), (u16 *)s, z->width);
         }
     }
     z->zl_res_seq = z->last_seq;
-    if (n_timed++ < 4) {    /* the cost, the first times (1024x768: ~1.1 ms copy, ~1.5 ms conversion, 2026-11-12) */
-        QueryPerformanceCounter(&t2);
-        QueryPerformanceFrequency(&hz);
-        hal_log("Z resolve %lux%lu: copy and wait %lu us, conversion %lu us", z->width, z->height,
-                (DWORD)((t1.QuadPart - t0.QuadPart) * 1000000 / hz.QuadPart),
-                (DWORD)((t2.QuadPart - t1.QuadPart) * 1000000 / hz.QuadPart));
+    z->zl_snap = TRUE;
+    if (timed) {    /* 1600x1200 (2026-11-13): the first band 2.2 ms after the call (the frame's draws), all 4.8 ms */
+        n_timed++;
+        hal_log("Z resolve %lux%lu in %lu bands of %lu rows: %lu us, the first band after %lu us", z->width, z->height, nb,
+                rows, us_since(&t0), first_us);
     }
     PROF_POP(PC_SHADOW);
 }
 
 void zeta_upload(SURFREC *z)
 {
-    DWORD seq, x, y;
+    static DWORD n_logged;
+    LARGE_INTEGER t0;
+    DWORD rows, y, n, k, seq, bands = 0, nb = 0;
+    BOOL snap;
     if (!z->zl_handle || !z->zs_handle || !z->zl_newer) return;
     PROF_PUSH(PC_SHADOW);
-    PROF_COUNT(PK_SHUP, 1);
-    PROF_BYTES(PB_GPUCOPY, z->width * z->height * 4);
-    chan_wait(z->last_seq, PW_LOCK);    /* the engine may still read the staging buffer (an upload before) */
-    for (y = 0; y < z->height; y++) {
-        const WORD *s = (const WORD *)(z->zl_cpu + y * z->zl_pitch);
-        float *d = (float *)(z->zs_cpu + y * z->zs_pitch);
-        for (x = 0; x < z->width; x++) d[x] = (float)s[x] * (1.0f / 65535.0f);
+    if (n_logged < 4) QueryPerformanceCounter(&t0);
+    chan_wait(z->zs_seq, PW_LOCK);      /* the engine may still use the staging buffer (an upload before) */
+    rows = zband_rows(z);
+    /* the snapshot holds while the depth was not drawn into since the
+     * resolve (a Blt onto the whole buffer does not resolve first) */
+    snap = z->zl_snap && z->last_seq == z->zl_res_seq;
+    for (y = 0; y < z->height; y += rows, nb++) {
+        BOOL same = snap;               /* the band as the last resolve left it: nothing to copy back */
+        n = z->height - y < rows ? z->height - y : rows;
+        for (k = y; k < y + n && same; k++)
+            same = zconv_same((const u16 *)(z->zl_cpu + k * z->zl_pitch), (const u16 *)(z->zs_cpu + k * z->zs_pitch),
+                              z->width);
+        if (same) continue;
+        for (k = y; k < y + n; k++)
+            zconv_to32((const u16 *)(z->zl_cpu + k * z->zl_pitch), (float *)(z->zs_cpu + k * z->zs_pitch), z->width);
+        blt_m2mf_rows(z->gpu, 0, 0, z->zs_gpu, z->zs_pitch, 0, z->width, z->height, y, n, 4);
+        if ((seq = chan_submit()) != 0) z->last_seq = seq;
+        bands++;
+        PROF_BYTES(PB_GPUCOPY, n * z->width * 4);
     }
-    blt_m2mf(z->gpu, 0, 0, z->zs_gpu, z->zs_pitch, 0, z->width, z->height, 4);
     z->zl_newer = FALSE;
-    if ((seq = chan_submit()) != 0) z->last_seq = seq;
-    z->zl_res_seq = z->last_seq;
+    if (bands) {
+        PROF_COUNT(PK_SHUP, 1);
+        z->zs_seq = z->last_seq;
+        z->zl_res_seq = z->last_seq;
+        z->zl_snap = FALSE;             /* those staging rows hold floats now */
+    }
+    if (n_logged < 4) {     /* 1600x1200 (2026-11-13): Motorhead changes none, the comparison 0.7 ms */
+        n_logged++;
+        hal_log("Z upload %lux%lu: %lu of %lu bands changed by the CPU, copied back (%lu us)", z->width, z->height, bands,
+                nb, us_since(&t0));
+    }
     PROF_POP(PC_SHADOW);
 }
 

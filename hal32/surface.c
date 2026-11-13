@@ -603,8 +603,9 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
         zeta_resolve(r);
         chan_wait(r->last_seq, PW_LOCK);
         if (!(d->dwFlags & DDLOCK_READONLY)) r->zl_newer = TRUE;
-        if (locked++ < 4) hal_log("Lock of a %lux%lu Z buffer (flags %08lx): its linear twin%s", r->width, r->height,
-                                  d->dwFlags, (d->dwFlags & DDLOCK_READONLY) ? "" : ", written back before the next draw");
+        if (locked++ < 4)
+            hal_log("Lock of a %lux%lu Z buffer (flags %08lx): its linear twin%s", r->width, r->height, d->dwFlags,
+                    (d->dwFlags & DDLOCK_READONLY) ? "" : ", its changes copied back at the next draw");
         return DDHAL_DRIVER_NOTHANDLED;
     }
     flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
