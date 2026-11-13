@@ -123,7 +123,30 @@ Design decisions taken for D1 (2026-11-03):
   writes system memory at 60 MB/s (M2MF is Mesa's transfer engine), and
   CPU writes into a VRAM twin through BAR1 are uncached (the race below
   10 fps). Motorhead reads the depth at its lights every frame for its
-  lens flares and drew none while the lock was refused. 24/32-bit and
+  lens flares and drew none while the lock was refused.
+  2026-11-13 (afternoon): the conversion runs on the card (d3d/zpass.c):
+  inside that Lock (never elsewhere: no pass, no allocation, no method
+  for an application that does not lock its Z buffer) the depth is bound
+  as texture 0 (TIC/TSC entry 2047, Mesa's ZF32 sampler view,
+  unnormalised coordinates, point sampling) and one quad over the buffer
+  runs the internal program SH_INT_ZCONV16_FP (shader/frontend/
+  internal.c, placed at D3D_CODE_INTERNAL of the code segments, below
+  which the program cache stays), which writes round(z * 65535) by
+  zconv.h's rule into an R16_UNORM target, block-linear in VRAM, made at
+  the first such Lock and freed with the Z buffer (GPU budget); no Z is
+  bound for the pass, and the 3D state is emitted again at the next draw
+  (d3dhw_state_lost). M2MF copies it into the twin in the same bands,
+  half the bytes; the CPU copies each band into the staging rows as the
+  write-back's snapshot while the next is copied. Bit for bit the CPU's
+  values on 1.92 million depths on the card (every step, every rounding
+  edge and its neighbouring floats, NaN, infinities, denormals; `shader-gpu
+  zconv`). Motorhead at 1600x1200: the lock 4.83 -> 4.07 ms, 127 -> 142
+  fps (1024x768 251 -> 275), measured back to back. PGRAPH runs the pass
+  (0.64 ms) and the copies (1.34 ms at 2.9 GB/s) one after the other;
+  the 3D engine writes system memory at 0.2 GB/s, so the pass cannot
+  replace the copy. The CPU conversion stays as the fallback (no 3D
+  context, the target does not fit the budget), logged. The write-back
+  direction is the CPU's as before. 24/32-bit and
   stencil Z buffers and multisampled ones are still refused
   (DDERR_CANTLOCKSURFACE, logged); a multisampled companion is neither
   resolved nor uploaded.

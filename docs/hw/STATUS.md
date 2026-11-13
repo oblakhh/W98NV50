@@ -1332,6 +1332,103 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-13 (afternoon), **a 16-bit Z buffer's lock converted on the
+  card: the depth sampled as a texture by an internal program writes D3D's
+  16-bit value into an R16 target in VRAM, bit for bit what the CPU rule
+  gives, and M2MF copies half the bytes (3.84 MB instead of 7.68 MB at
+  1600x1200): Motorhead at
+  1600x1200 127 -> 142 fps, at 1024x768 251 -> 275 fps** (the same race
+  in the same boot, the old path switched in by a temporary registry
+  value; card tests on vfio-pci with the VM off, `build/shader-gpu
+  zconv`; then the VM, branch p0-hw-bringup, commits c9fbec1 and
+  6afed94; evidence in
+  ~/nvlegacy-traces/2026-11-13-motorhead-zconv-gpu/: debugcon logs of
+  the tests and the A/B runs, race-*-card.png / race-*-cpu.png from the
+  capture card).
+  - **Depth as a texture**: a Z32_FLOAT surface (kind 0x40, tile mode 0)
+    through a TIC with COMPONENTS ZF32, R FLOAT, G/B/A UINT, swizzle R R
+    R ONE_FLOAT (Mesa's Z32_FLOAT sampler view), TWO_D_NO_MIPMAP,
+    NORMALIZED_COORDS clear, and a TSC nearest/clamped returns the
+    stored float bit for bit at texel coordinates; the fragment position
+    (x + 0.5, y + 0.5) fetches the pixel's own depth. An R32_FLOAT TIC on
+    the same memory gives the same bits at the same speed. A depth the
+    ROP cleared earlier in the same batch reads right after
+    g3d_tex_flush (GRAPH_SERIALIZE, TEX_CACHE_CTL 0x20).
+  - **R16_UNORM target**: the ROP writes c = v * fl(1/65535) as v for
+    all 65536 v (within 0.008 steps of v: the middle of its bucket). An
+    RG8_UNORM target with the bytes as k / 255 was exact too (the
+    alternative, not kept).
+  - **Bit-exact** (`shader-gpu zconv`, 1600x1200, 1,920,000 depths: every
+    v / 65535, the float nearest every rounding edge (v + 0.5) / 65535 and
+    two floats on each side of it, 0, -0, 1 and its neighbours, 2, 65535,
+    the infinities, quiet, signalling and negative NaNs, denormals of
+    both signs, the largest floats, about 1.5 million random bit
+    patterns): 0 pixels differ from hal32/d3d/zconv.h into an R16
+    block-linear target, through the R32 TIC, into a pitch-linear target
+    in VRAM, into one in system memory, and for the ROP-cleared depth.
+    The program (shader/frontend/internal.c, 13 instructions): mul and
+    add as two instructions (the G92's mad truncates the product), max
+    then min (the non-NaN operand: a NaN gives 0 as maxps does), floor
+    (the truncation for f >= 0), times fl(1/65535); denormals: the
+    flush to zero gives 0, as z * 65535 + 0.5 does on the CPU.
+  - **Timings** (1600x1200, best of three batches, kick to fence): the
+    pass into R16 block-linear VRAM 0.64 ms (3000 Mpixel/s, about 18 GB/s
+    of 4-byte reads and 2-byte writes), into pitch-linear VRAM 1.45 ms,
+    **into pitch-linear system memory 19.3-20.2 ms (100 Mpixel/s, 0.2
+    GB/s): the 3D engine writing system memory is no way around M2MF**,
+    like the 2D engine's 60 MB/s; M2MF of the R16 block-linear into
+    system memory 1.34 ms (2.87 GB/s), the raw Z32_FLOAT (the old copy)
+    2.64 ms (2.9 GB/s), R16 pitch-linear 1.33 ms (detiling costs
+    nothing); the pass and an M2MF copy of unrelated memory with no
+    GRAPH_SERIALIZE between them 1.955 ms, their sum: **PGRAPH runs the
+    3D pass and M2MF one after the other**, so the pass (0.64 ms) is paid
+    in full against the halved copy (1.3 ms saved).
+  - The HAL (d3d/zpass.c, d3d/shadow.c zeta_resolve, hal32/README.md
+    D1): the pass runs only inside a Lock, or a partial depth fill, of a
+    16-bit Z buffer drawn into since its last lock; its R16 target
+    (block-linear kind 0x70, 3750 KB at 1600x1200, GPU budget) is made
+    at the first such Lock and freed with the Z buffer; TIC and TSC entry
+    2047; the two programs compiled at the first such Lock and placed at
+    0x7d000 of the VP and FP code segments (the program cache stays
+    below); d3dhw_state_lost afterwards (the next draw emits its state
+    again). M2MF copies the R16 into the twin in the bands of before;
+    the CPU copies each band into the staging rows (the snapshot the
+    write-back compares with) while the next is copied. The write-back is
+    unchanged (CPU comparison, CPU 16 -> 32 conversion, M2MF up). The CPU
+    path stays as the fallback (no 3D context, the target does not fit),
+    logged.
+  - **Measured** (VM, Motorhead's Time Attack on NeoCity, the car standing
+    on the start line, lens flares on, vsync off, Profile 1; card, CPU,
+    card again in one race, the CPU path being HEAD's code): 1600x1200
+    card 142.0-142.5 fps (7.03 ms a frame, 6.07 ms in the HAL), the lock
+    4.06-4.08 ms (3.2 ms of it waiting: the frame's draws about 2 ms,
+    then the pass and the copy), PC_SHADOW 1.41 ms of CPU (the snapshot
+    copies, behind the copy, and the write-back's comparison 0.7 ms);
+    CPU path 126.5-127.0 fps, the lock 4.83 ms, PC_SHADOW 1.99 ms; card
+    again 142-143 fps. 1024x768: card 273.5-277 fps, the lock 1.18-1.30
+    ms; CPU path 250.8-251.0 fps, the lock 1.65 ms. The final build in a
+    later boot: 137.5-138.5 fps at 1600x1200, the lock 3.93-3.96 ms (host
+    load moves these, so the A/B pairs are the comparison). The lights as
+    with the CPU path: the lamp's flare, the hexagons over the TSL banner,
+    the tail-light glows (49 isolated pixels of the frame differ by more
+    than 24 between race-1600-card.png and race-1600-cpu.png, capture
+    noise at edges).
+  - **A quad of constant z does not store exactly z**: d3dtest's first
+    version of the new scene drew each of 480 rows as an XYZRHW quad at
+    its depth (ZFUNC ALWAYS) and compared the lock with the rule applied
+    to the vertex z: 69440 of 307200 pixels one step off (z = 0.5 read
+    0x7fff: stored just below 0.5), identical on the CPU path and on the
+    card, so the rasterised depth, not the conversion. A depth Clear
+    stores the float as given; the scene uses those now.
+  - Tests: d3dtest "Z buffer 640x480 locked: 480 cleared depths (0, 1,
+    rounding edges and their neighbouring floats) against the CPU's rule"
+    (exact, then all 65536 values written through a writable lock, a draw
+    with ZFUNC NEVER, read back exactly); the Z-lock scenes of before;
+    ddtest, d3dtest, d3d8test 0 failures on the final build, the pass
+    absent from the ddtest and d3d8test runs (no Z buffer locks there)
+    and present only in d3dtest's Z-lock scenes. Host: test_internal (the
+    program in the ISA simulator and the interpreter against zconv.h,
+    no mad in its code); `make hw-test` with `shader-gpu zconv check`.
 - 2026-11-13, **Motorhead at 1600x1200: the Z buffer lock no longer
   copies back what the game never changed, and the copy and the
   conversion run side by side: the race 68 -> 127 fps (1024x768: 162 ->

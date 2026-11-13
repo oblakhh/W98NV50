@@ -643,16 +643,21 @@ stabilisation and compatibility, then OpenGL (section 6).
   needs the CPU mapping). (Mesa's Z24S8 kinds with
   DOUBLE would need the typed heap: dropped, above.) Z32_S8_X24 DOUBLE traps
   (ZETA_STORAGE_TYPE_MISMATCH).
-- **The Z buffer lock's copy** (STATUS.md 2026-11-13): Motorhead's lock
-  each frame costs 5 ms at 1600x1200 (127 fps; 280 with the lock
-  refused): the wait for the frame's draws (2.2 ms) and M2MF's copy of
-  the raw Z32_FLOAT depth into system memory (2.7 GB/s, 7.5 MB), the CPU
-  conversion hidden behind it. A 3D pass converting the depth to R16 in
-  VRAM first (the depth as an R32_FLOAT texture, an R16_UNORM
-  pitch-linear target) would halve the copy, about 1 ms a frame there;
-  a VRAM twin read through BAR1 would suit Motorhead's few reads (it
-  holds the lock 10-90 us) but cost seconds to an application reading
-  the whole buffer. Not done.
+- **The Z buffer lock's copy** (STATUS.md 2026-11-13): since the
+  afternoon of 2026-11-13 the card converts the depth to R16 inside the
+  lock (hal32/d3d/zpass.c) and M2MF copies half the bytes: Motorhead's
+  lock at 1600x1200 4.83 -> 4.07 ms, 127 -> 142 fps (280 with the lock
+  refused). What is left of it: the wait for the frame's draws (about 2
+  ms), the pass (0.64 ms) and the copy (1.34 ms, M2MF's 2.9 GB/s into
+  system memory), which PGRAPH runs one after the other; the 3D engine
+  writes system memory at 0.2 GB/s, so it cannot replace M2MF. Below
+  that only a VRAM twin read through BAR1 would go: it would suit
+  Motorhead's few reads (it holds the lock 10-90 us) but cost seconds to
+  an application reading the whole buffer. The write-back's comparison
+  (0.7 ms of CPU a frame, Motorhead locks writable and writes nothing)
+  could move to the card too (a pass comparing the twin with the R16
+  target and writing depth only where they differ), which would read the
+  twin from system memory; not tried.
 - **Teardown drain stops at PFIFO**: methods still in CACHE1 and work
   PGRAPH is executing are left to the context-save kick; a client fence
   before destroy is the reliable wait (`bringup.md` "Known gaps").
