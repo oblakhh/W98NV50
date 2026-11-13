@@ -57,6 +57,7 @@
 #define VMD_B3   0x10u
 
 static void nvi_control(void);
+u32 __cdecl nvinput_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi);
 
 /* Exported as ordinal 1 (Makefile: export NVINPUT_DDB.1). Device id
  * Undefined_Device_ID: a dynamic VxD reached only through DeviceIoControl
@@ -326,6 +327,18 @@ static void find_ddbs(void)
     lbegin();
     ls("VMM_GetDDBList: first DDB ");
     lx(p, 8);
+    /* The list's head is VMM's own DDB (id 1, "VMM"). If EAX was not the
+     * result after all, it is whatever VMM left there: refuse to walk
+     * rather than follow it (one read of a pointer in the system arena is
+     * the whole risk). Without the walk no service is ever called. */
+    if (p < 0xC0000000u || ((const struct vxd_ddb *)p)->device_id != VXD_ID_VMM ||
+        ((const struct vxd_ddb *)p)->name[0] != 'V' || ((const struct vxd_ddb *)p)->name[1] != 'M' ||
+        ((const struct vxd_ddb *)p)->name[2] != 'M') {
+        ls(": not VMM's DDB, no walk: keys and mouse refused");
+        lend(NV_TRUE);
+        return;
+    }
+    ls(", VMM's");
     lend(NV_TRUE);
     f = cpu_save_flags_cli();           /* no dynamic load changes the list meanwhile */
     while (p && n < 1024u) {
