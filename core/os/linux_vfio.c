@@ -1,7 +1,7 @@
 /*
  * linux_vfio.c - OS layer over VFIO for Linux user-space bring-up.
  *
- * Preconditions (see docs/SETUP.md):
+ * Preconditions (see docs/environment.md):
  *   - intel_iommu=on, the card bound to vfio-pci (driverctl set-override)
  *   - the user can open /dev/vfio/vfio and /dev/vfio/<group>
  *   - RLIMIT_MEMLOCK large enough for the pinned allocations

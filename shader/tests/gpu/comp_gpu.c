@@ -1,5 +1,5 @@
 /*
- * comp_gpu.c - see comp_gpu.h (docs/fsaa-compression-plan.md C2).
+ * comp_gpu.c - see comp_gpu.h (docs/plans/fsaa-compression-plan.md C2).
  *
  * The scene, on a 256 x 256 BGRA8 picture (4x: 512 x 512 elements, 1 MiB,
  * 16 pages = 16 tag cells = one 16-page contig block, so nouveau's rule

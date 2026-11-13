@@ -35,7 +35,7 @@
  *    them out differently under 16-bit wcc (-zp2) than under the 32-bit
  *    compilers.
  * 3: scanout_status_out.take_line.
- * 4: native modesetting (docs/modeset-plan.md M7): nv50_info names the
+ * 4: native modesetting (docs/plans/modeset-plan.md M7): nv50_info names the
  *    display path's state and output, mode_set_in takes the scaling mode,
  *    mode_set_out reports the output timing and the picture, MODE_RELEASE
  *    parks the native display for the VBIOS, scanout_status_out gains the
@@ -44,17 +44,17 @@
  *    rule 6) but at the offset mode_set_out.fb_offset / nv50_info.fb_offset
  *    reports (1 MiB; 0 on the VBE path), and SCANOUT_BASE refuses a start
  *    below it. No layout change; clients that assumed 0 are wrong.
- * 6: the hardware cursor (docs/modeset-plan.md M8): CURSOR_SET converts
+ * 6: the hardware cursor (docs/plans/modeset-plan.md M8): CURSOR_SET converts
  *    USER's CURSORSHAPE into the display engine's cursor and CURSOR_MOVE
  *    positions it; nv50_info.curs_lin (was reserved) maps the cursor
  *    channel's user page for clients that move it at interrupt time.
- * 7: the outputs (docs/modeset-plan.md M5): mode_set_in.outputs chooses
+ * 7: the outputs (docs/plans/modeset-plan.md M5): mode_set_in.outputs chooses
  *    the TMDS output, the DAC (the analog monitor) or both (clone, one
  *    timing on head 0); mode_set_out.outputs says which came up;
  *    nv50_info gains the outputs the DCB offers, the ones up, the DAC's
  *    DCB index and its load-detect result. Layout change: mode_set_in 20
  *    bytes, mode_set_out 44, nv50_info 128.
- * 8: the driver's settings (docs/drivertab-plan.md T0): SETTINGS_GET and
+ * 8: the driver's settings (docs/plans/drivertab-plan.md T0): SETTINGS_GET and
  *    SETTINGS_SET with struct nv50_settings (64 bytes); THERM_GET/THERM_SET
  *    reserved with their structs (T4: not served yet); NV50_MODE_SETF_
  *    VIEW_ONLY reserved for mode_set_in.flags (T2). Nothing above changes
@@ -77,7 +77,7 @@
  *    slot is scale1; NONE is CENTRE). Layout change: nv50_info 136 bytes,
  *    nv50_mode 32, mode_set_in 28, mode_set_out 68.
  *    Later in 9, no bump (a flag bit in an existing word, no layout
- *    change, like 5): NV50_BO_FLAG_COMPRESS (docs/fsaa-compression-plan.md
+ *    change, like 5): NV50_BO_FLAG_COMPRESS (docs/plans/fsaa-compression-plan.md
  *    C1). A VxD from before ignores the bit and maps the BO uncompressed,
  *    which is correct for every client: they learn nothing back
  *    (bo_alloc_out is unchanged; the VxD's log names the outcome).
@@ -87,7 +87,7 @@
  *    nv50hal.dll then keep writing port 0xE9 as before.
  *    Later in 9, no bump (new calls, nothing changes layout): BO_OWN and
  *    BO_STATS, the buffers of a process that dies without its cleanup
- *    (OPENPOINTS.md section 2). A VxD from before answers
+ *    (docs/history/open-points-2026-11-13.md section 2). A VxD from before answers
  *    ERROR_NOT_SUPPORTED; nv50hal.dll then leaves its BOs unowned, as
  *    before.
  *    Later in 9, no bump (new calls, nothing changes layout): GAMMA_SET,
@@ -505,7 +505,7 @@ struct nv50_mode_set_out {
  * Disable, shutdown). With every policy the engine's interrupts go off
  * and nothing of it is touched again until the next MODE_SET (the VBIOS
  * takes the channel itself and polls INTR_1 bit 8 for its own handover;
- * STATUS.md 2026-11-08); the policy decides the rest (docs/modeset-plan.md
+ * STATUS.md 2026-11-08); the policy decides the rest (docs/plans/modeset-plan.md
  * M7):
  *   LEAVE  the channel keeps running (the default: the VBIOS deactivates
  *          and re-initialises it itself; our deactivation made its INT
@@ -700,7 +700,7 @@ struct nv50_gamma_lut_out {
 };
 
 /* ---------------------------------------------------------------- settings (API 8)
- * The driver's user settings (docs/drivertab-plan.md): what the tab in
+ * The driver's user settings (docs/plans/drivertab-plan.md): what the tab in
  * Display Properties and tools/win98/nvset set, kept by the VxD for every
  * reader. SETTINGS_GET returns the VxD's copy. SETTINGS_SET replaces it
  * with `in`, every field clamped first (core/settings.c: a number outside
@@ -766,7 +766,7 @@ struct nv50_settings {
 };
 
 #define NV50_FSAA_APP       0u  /* settings.fsaa: nothing forced */
-#define NV50_FSAA_MAX       8u  /* the largest level (docs/fsaa-plan.md: MULTISAMPLE_MODE 4X2) */
+#define NV50_FSAA_MAX       8u  /* the largest level (docs/plans/fsaa-plan.md: MULTISAMPLE_MODE 4X2) */
 
 #define NV50_ANISO_APP      0u  /* settings.aniso: what the application sets (D3DTSS_MAXANISOTROPY) */
 #define NV50_ANISO_MAX      16u /* the largest level the sampler takes (TSC 7 << 20) */
@@ -795,12 +795,12 @@ struct nv50_settings {
 
 /* mode_set_in.flags (API 8, reserved): change only the scaling of the mode
  * up (id must be it), without a mode set. Unused: T2 applies a scaling
- * change with a full mode set (docs/drivertab-plan.md), and the core
+ * change with a full mode set (docs/plans/drivertab-plan.md), and the core
  * refuses a mode_set_in with any flag set (NV50_ERR_INVAL). */
 #define NV50_MODE_SETF_VIEW_ONLY  (1u << 0)
 
 /* THERM_GET / THERM_SET (API 8: codes and layouts reserved then; served
- * since docs/drivertab-plan.md T4 without a layout change, so no bump: an
+ * since docs/plans/drivertab-plan.md T4 without a layout change, so no bump: an
  * older VxD answers ERROR_NOT_SUPPORTED). GET: the sensor read now and the
  * fan as core/therm.c drives it (ok 0: the driver does not drive this fan;
  * temp and mode are still filled). SET: a mode now, not stored in the

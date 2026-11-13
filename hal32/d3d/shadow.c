@@ -1,6 +1,6 @@
 /*
  * shadow.c - render target shadows (hal32/README.md D1; multisampled
- * shadows docs/fsaa-plan.md T10).
+ * shadows docs/plans/fsaa-plan.md T10).
  *
  * The 3D engine draws into a block-linear copy of each render target (the
  * G92 refuses a linear colour target together with a Z buffer, STATUS.md
@@ -79,7 +79,7 @@ static void bo_free(DWORD handle)
 
 /* The level a surface's shadow gets: the application's type if the
  * surface carries one, else the setting's for a flip chain member (the
- * only surfaces forcing applies to, docs/fsaa-plan.md open question 2),
+ * only surfaces forcing applies to, docs/plans/fsaa-plan.md open question 2),
  * else 1. */
 static DWORD wanted_level(const SURFREC *r, BOOL *forced)
 {
@@ -120,7 +120,7 @@ BOOL shadow_attach(SURFREC *r)
                     r->height, r->bpp, bytes >> 10, vid_gpu_used >> 20, vid_gpu_total() >> 20);
             return FALSE;
         }
-        /* compression (docs/fsaa-compression-plan.md C3/C5): the 4x/8x
+        /* compression (docs/plans/fsaa-compression-plan.md C3/C5): the 4x/8x
          * colour kinds 78/79 carry tags, 3.5x / 5x the fill rate on the card
          * at the boot memory clock; 1x/2x gain nothing (kind 70 has no
          * compressed form, 78 at MS1/MS2 measured no faster), 16 bpp keeps
@@ -426,7 +426,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
                 "depth", z->width, z->height, samples, bytes >> 10, vid_gpu_used >> 20, vid_gpu_total() >> 20);
         return 0;
     }
-    /* compression (docs/fsaa-compression-plan.md C4): Z32 / Z32_S8_X24 at
+    /* compression (docs/plans/fsaa-compression-plan.md C4): Z32 / Z32_S8_X24 at
      * 4x/8x (kinds 42/43, 62/63) SINGLE, on the card 1.9-3.7x the depth
      * fill rate with the colour compressed too; the core's table gives the
      * mode. Never CPU-mapped (a companion only the 3D engine sees); stale
@@ -452,7 +452,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
     if (!z->zms_warned) {
         z->zms_warned = TRUE;
         hal_log("Z companion: depth does not carry between the buffer's %lux and its %lux companion (a render target at "
-                "another level with this Z buffer and no clear sees undefined depth; docs/fsaa-plan.md question 3)",
+                "another level with this Z buffer and no clear sees undefined depth; docs/plans/fsaa-plan.md question 3)",
                 z->ms, samples);
     }
     return z->zms_gpu;

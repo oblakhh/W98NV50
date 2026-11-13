@@ -17,7 +17,7 @@
  *                               the ROM from PROM, or from a file (then no card is needed)
  *   nv50tool post [--force]     run the VBIOS init tables and the DCB display scripts as
  *                               nouveau does at device init, only when CR00/CR1A say the card
- *                               was never POSTed (--force: run them anyway; docs/modeset-plan.md M0)
+ *                               was never POSTed (--force: run them anyway; docs/plans/modeset-plan.md M0)
  *   nv50tool clocks [--rom f]   read only: the core, shader, memory, vdec, host clocks as the PLLs
  *                               are set (core/clk.c, nouveau's nv50_clk_read) and the VBIOS
  *                               performance levels (BIT 'P', bios/perf.c); --rom: the table from a file
@@ -156,12 +156,12 @@ static int cmd_rom(int argc, char **argv)
     /* nouveau (bios/shadowrom.c nvbios_prom_init) clears bit 0 of PCI
      * config 0x50 (nvkm_pci_rom_shadow) before reading PROM; if the file
      * starts with 00 00 instead of 55 aa, fall
-     * back to /sys/bus/pci/devices/.../rom as docs/SETUP.md describes. */
+     * back to /sys/bus/pci/devices/.../rom as docs/environment.md describes. */
     return 0;
 }
 
 /* therm [auto|fixed N|vbios] [seconds]: core/therm.c on the card, as the
- * VxD runs it (docs/drivertab-plan.md T4): init from the VBIOS, the mode,
+ * VxD runs it (docs/plans/drivertab-plan.md T4): init from the VBIOS, the mode,
  * a tick every 500 ms for the seconds given (default 0: one tick), the
  * fan registers before and after (0xe100 GPIO mode, 0xe114/0xe118 PWM 0,
  * 0x20400 the sensor), for the diff against nouveau's (rule 5;

@@ -32,7 +32,7 @@ Subcommands:
 Making the export lists from the Win98 SE VM (once, then commit them under
 tools/win98/exports/win98se/): copy C:\\WINDOWS\\SYSTEM\\KERNEL32.DLL, USER32.DLL,
 GDI32.DLL, ADVAPI32.DLL, MSVCRT.DLL and DDRAW.DLL out of the guest (the
-transfer disk or the SMB share, docs/SETUP.md), then
+transfer disk or the SMB share, docs/environment.md), then
 
   for d in kernel32 user32 gdi32 advapi32 msvcrt ddraw; do
       python3 -I tools/gen/check_imports.py exports $d.dll > tools/win98/exports/win98se/$d.txt

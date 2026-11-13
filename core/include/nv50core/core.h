@@ -201,7 +201,7 @@ struct nv50_therm {
     u32 bump_ms, slow_ms;
     u32 percent, since_ms, log_ms;
     int temp;
-    /* the fan modes (docs/drivertab-plan.md T4; api.h NV50_FAN_*) */
+    /* the fan modes (docs/plans/drivertab-plan.md T4; api.h NV50_FAN_*) */
     u32 mode;                   /* NV50_FAN_*: AUTO after init */
     u32 fixed;                  /* FIXED's floor, percent, inside min_duty..max_duty */
     u32 target;                 /* what the last tick aimed for */
@@ -368,7 +368,7 @@ void nv50_mmu_unmap(struct nv50_core *c, gpu_addr va, u64 size, u32 shift);
 void nv50_mmu_flush(struct nv50_core *c);
 void nv50_mmu_fini(struct nv50_core *c);
 
-/* comptag.c: the tag pool (docs/fsaa-compression-plan.md C1) */
+/* comptag.c: the tag pool (docs/plans/fsaa-compression-plan.md C1) */
 #define NV50_COMPTAG_MAX   4096u                    /* the PTE's TAG field is 12 bits */
 int  nv50_comptag_init(struct nv50_core *c);        /* reads NV_PFB_COMP_MAX_TAG; nv50_vram_init calls it */
 void nv50_comptag_fini(struct nv50_core *c);

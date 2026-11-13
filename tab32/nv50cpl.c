@@ -1,6 +1,6 @@
 /*
  * nv50cpl.c - nvlegacy's page in Display Properties > Settings > Advanced
- * (docs/drivertab-plan.md T5): the driver's settings for the GeForce
+ * (docs/plans/drivertab-plan.md T5): the driver's settings for the GeForce
  * GTS 250, one page "GeForce" with four groups:
  *
  *   Display     the display policy (docs/display-policy.md, API 9): the

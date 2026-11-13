@@ -1,5 +1,5 @@
 /*
- * tabprobe.c - driver tab step T1 (docs/drivertab-plan.md §2.1, §3 T1):
+ * tabprobe.c - driver tab step T1 (docs/plans/drivertab-plan.md §2.1, §3 T1):
  * which registration makes Windows 98 SE's Display Properties (desk.cpl,
  * Settings > Advanced) load a display driver's extra property page.
  *

@@ -67,7 +67,7 @@ __declspec(naked) static void fan_timeout_entry(void)
     }
 }
 
-/* The settings' fan mode (docs/drivertab-plan.md T4) from the start; a
+/* The settings' fan mode (docs/plans/drivertab-plan.md T4) from the start; a
  * fixed floor below the VBIOS's minimum is raised to it in the VxD's copy
  * too, so SETTINGS_GET shows what runs. The tick runs in every mode (in
  * VBIOS mode it does nothing), so a later THERM_SET / SETTINGS_SET can
@@ -251,7 +251,7 @@ __declspec(naked) static void vxd_control(void)
  * api.h "16-bit callers": the same requests as DeviceIoControl, with the
  * caller's 16:16 pointers in ECX/EDX translated through its LDT.
  *
- * The request's struct must lie inside the selector's limit (OPENPOINTS.md
+ * The request's struct must lie inside the selector's limit (docs/history/open-points-2026-11-13.md
  * section 2, review 2026-11-06): a caller with a short segment would
  * otherwise have the VxD read or write past it. The descriptor comes from
  * _GetDescriptor and is trusted only when its base is the one

@@ -9,7 +9,7 @@
  * nvkm/engine/dma/usernv50.c nv50_dmaobj_new/bind; dispnv50/disp.c
  * nv50_dmac_create/_wait/_wind/_kick/_free; dispnv50/core507d.c.
  *
- * Divergences (recorded in docs/modeset-plan.md M3):
+ * Divergences (recorded in docs/plans/modeset-plan.md M3):
  *  - The push buffer is a 4 KiB VRAM BO (nouveau's default is coherent
  *    host memory, kms_vram_pushbuf selects VRAM): 0x610204 target bits 01
  *    instead of 11, and nv50_dmac_kick's 0x070000 flush before PUT.
@@ -174,7 +174,7 @@ void nv50_evo_mthd1(struct nv50_core *c, u32 mthd, u32 data)
  * the handle, SET_CONTEXT_DMA_NOTIFIER -> ERROR 4 INVALID_ARG code 84 on
  * the card (STATUS.md 2026-11-08); with READ_WRITE it works. Why a display
  * ctxdma with no VM behind it needs the access mode spelled out is open
- * (docs/hw/questions.md). */
+ * (docs/open-points.md). */
 void nv50_evo_dmaobj_vram(struct nv50_core *c, struct nv50_gpuobj *o, u64 start, u64 limit)
 {
     NV_SRC("engine/dma/usernv50.c:51-57 nv50_dmaobj_bind (disp ctxdma, VRAM, RW, priv US, part 256)");

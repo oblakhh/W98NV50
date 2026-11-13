@@ -3,7 +3,7 @@
 ; nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD),
 ; nv50hal.dll (DirectDraw/Direct3D) and nv50cpl.dll (the "GeForce" page in
 ; Display Properties > Settings > Advanced, registered under this adapter's
-; key, HKR, so it leaves with the driver; docs/drivertab-plan.md T5).
+; key, HKR, so it leaves with the driver; docs/plans/drivertab-plan.md T5).
 ;
 ; MODES lists a superset; nv50.drv's ValidateMode keeps what the card's VBE
 ; BIOS offers (DESIGN.md implementation direction 7).

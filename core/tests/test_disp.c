@@ -5,7 +5,7 @@
  * scaling view math and the EDID parser on the capture card's EDID (M6), the
  * init register sequence, the display RAMHT and ctxdma words, the UPDATE
  * and GET_CAPABILITIES pushes, the interrupt and supervisor decode; the
- * M7 preparation (docs/modeset-plan.md 4a): the ISR records and the poll
+ * M7 preparation (docs/plans/modeset-plan.md 4a): the ISR records and the poll
  * reports, a lost supervisor request is acked on a wait timeout, the fini
  * order (channel deactivated before the interrupts go off, outside
  * os_lock), a failed init unwinds and the next init works, the quiet

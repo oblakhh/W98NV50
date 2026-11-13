@@ -25,5 +25,5 @@ nv50core.vxd glue, `ddi16/`) is ours.
 | nv50.def | — | written fresh: the export ordinals of vesamini's link (ValidateMode.700 and DDIGammaRamp.32 included) |
 
 Not forked: vmdisp9x's `ddk/*.h`, `minidrv.h` and `vmm.h` (headers are
-written fresh, HANDOVER.md §9.2; `ddi16/`), its VxDs, `pm16_calls*.c`
+written fresh, docs/history/handover.md §9.2; `ddi16/`), its VxDs, `pm16_calls*.c`
 (FBHDA protocol) and `dddrv.c` (DirectDraw, phase 3).

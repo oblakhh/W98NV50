@@ -5,9 +5,12 @@ G92) machine code plus the 3D class state the HAL needs
 (`struct sh_nv50_info` in `shader/include/shader.h`). Entry point:
 `sh_nv50_compile`; `sh_compile_tokens[_opts]` = D3D front end + this.
 
-Everything here comes from reading envytools, Mesa and nouveau. **Nothing
-has run on a GTS 250 yet**; every statement about the hardware is "from
-source, unverified on hardware" until the phase 4 hardware tests exist.
+Everything here comes from reading envytools, Mesa and nouveau, and has
+run on the GTS 250 since phase 4 (`make hw-test`, `shader/tests/gpu`):
+every emitted program matches the CPU interpreter on the card. The
+hardware rules the backend obeys and how each was measured are in
+`docs/hw/3d.md`; a statement below marked "inferred" is one the card has
+not been probed for in isolation.
 
 | File | Role |
 | --- | --- |
@@ -318,7 +321,7 @@ out wrong now and then (docs/hw/STATUS.md 2026-11-08). So:
   - `SH_DEBUG_TEX_UNALIGNED` (shader.h) restores the old placement, for
     the comparison in the VM (hal32/README.md "PsDebug").
 The group reading is inferred, not measured; the VM comparison or a
-loaded probe on the card settles it (docs/hw/questions.md).
+loaded probe on the card settles it (docs/open-points.md).
 
 **Bisecting aids (`sh_parse_opts.debug`, shader.h `SH_DEBUG_*`).** The
 front end can replace a ps 1.x colour output by an intermediate while

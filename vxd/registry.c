@@ -1,5 +1,5 @@
 /*
- * registry.c - the driver's settings in the registry (docs/drivertab-plan.md
+ * registry.c - the driver's settings in the registry (docs/plans/drivertab-plan.md
  * T2): HKLM\Software\nvlegacy\nv50, one DWORD value per stored field of
  * struct nv50_settings, named like the field (core/settings.h
  * NV50_SETTINGS_KEY, nv50_settings_reg_*).

@@ -1,6 +1,6 @@
 /*
  * disp.h - the native display engine (PDISPLAY, EVO) for modesetting
- * M3/M4 (docs/modeset-plan.md): the EVO core channel, the supervisor
+ * M3/M4 (docs/plans/modeset-plan.md): the EVO core channel, the supervisor
  * interrupts with the VBIOS IED scripts, head/SOR programming.
  *
  * Ports (ref/linux/drivers/gpu/drm/nouveau):

@@ -9,7 +9,7 @@ text and stretches) on the GDI channel of nv50core.vxd.
 
 DESIGN.md: forked from vmdisp9x's display driver (JHRobotics, itself based
 on Michal Necasek's boxv9x; MIT, notices kept in forked files). The
-headers are written fresh (owner decision 2026-11-01, HANDOVER.md §9.2):
+headers are written fresh (owner decision 2026-11-01, docs/history/handover.md §9.2):
 vmdisp9x's `ddk/*.h` and `minidrv.h` are references only, checked like
 hal32/ddi (layouts compiled with wcc and compared). vmdisp9x's resources
 (`res/*.c`: config, colour table, font descriptions) are Necasek's own C
@@ -25,11 +25,11 @@ sources and can be forked.
   function pointer. The build runs `tools/gen/check_ne.py check
   --min-expver 4.0` on nv50.drv after `w9xfix.py expver`; `make
   watcom-check` keeps the toolchain fact under test.
-- Debug output goes to port 0xE9 (QEMU debugcon, `~/win98/debugcon.log`),
+- Debug output goes to port 0xE9 (QEMU debugcon, `$VM_DIR/debugcon.log`),
   which works from ring-3 16-bit code in the System VM; the VxD logs to
   COM1. If the DRV logs nothing at all, read BOOTLOG.TXT first: in 16
   colours Windows loads vga.drv instead of ours, and a refused module never
-  runs a single line (docs/SETUP.md "Boot log every boot").
+  runs a single line (docs/environment.md "Boot log every boot").
 - `pb.h` in the 16-bit small model has near pointers (toolchain.md "The
   16-bit headers"): the GDI pushbuffer is written through a flat 32-bit
   selector, or the acceleration moves into 32-bit code.
@@ -47,7 +47,7 @@ sources and can be forked.
 Shutdown must be tested from D1 on: with vmdisp9x's vesamini the guest
 never finished shutting down on this card (docs/hw/STATUS.md).
 
-## Native modes (modesetting M7, docs/modeset-plan.md)
+## Native modes (modesetting M7, docs/plans/modeset-plan.md)
 
 Since M7 the modes come from nv50core.vxd's display engine when it has
 one to offer: DriverInit asks MODE_LIST after the VBE list (which stays
@@ -67,7 +67,7 @@ safe-mode escape when the desktop stays dark), `DisplayRelease=1..3`
 (full, leave, fini; default 2, leave). Every step logs to debugcon; the
 VxD's side to COM1.
 
-The settings (docs/drivertab-plan.md T2; the display policy since API 9,
+The settings (docs/plans/drivertab-plan.md T2; the display policy since API 9,
 docs/display-policy.md): the primary port, the second screen and each
 port's scaling come from nv50core.vxd (`SETTINGS_GET`, `settings_get` in
 `init.c`, at DriverInit and before every native set; the VxD keeps them
@@ -115,14 +115,14 @@ gamma ...`.
 
     make -C vxd && make -C drv16
     # VM off: D:\NV50 holds the INF, the DRV and the VxD
-    mcopy -o -i ~/win98/transfer.img@@1M drv16/nv50.inf ::/NV50/NV50.INF
-    mcopy -o -i ~/win98/transfer.img@@1M build/win98/drv16/nv50.drv ::/NV50/NV50.DRV
-    mcopy -o -i ~/win98/transfer.img@@1M build/win98/vxd/nv50core.vxd ::/NV50/NV50CORE.VXD
-    qemu-img snapshot -a p2-base ~/win98/win98.qcow2   # VBEMP desktop
+    mcopy -o -i $VM_DIR/transfer.img@@1M drv16/nv50.inf ::/NV50/NV50.INF
+    mcopy -o -i $VM_DIR/transfer.img@@1M build/win98/drv16/nv50.drv ::/NV50/NV50.DRV
+    mcopy -o -i $VM_DIR/transfer.img@@1M build/win98/vxd/nv50core.vxd ::/NV50/NV50CORE.VXD
+    qemu-img snapshot -a p2-base $VM_DIR/win98.qcow2   # VBEMP desktop
     tools/vm/run-win98.sh &                            # wait for the desktop
     tools/vm/install-display.sh 'd:\nv50'              # Have Disk, restart
 
-The DRV logs to `~/win98/debugcon.log` (port 0xE9), the VxD to
-`~/win98/serial.log`. A DRV that faults at boot leaves Windows unusable:
+The DRV logs to `$VM_DIR/debugcon.log` (port 0xE9), the VxD to
+`$VM_DIR/serial.log`. A DRV that faults at boot leaves Windows unusable:
 revert to `p2-base` and reinstall rather than repairing in place.
 

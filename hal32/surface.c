@@ -16,7 +16,7 @@
 
 #define MAX_SURFACES 4096
 static SURFREC surfs[MAX_SURFACES];
-/* Two budgets (2026-11-10, OPENPOINTS.md "vid_used counts only surface
+/* Two budgets (2026-11-10, docs/history/open-points-2026-11-13.md "vid_used counts only surface
  * BOs"; DESIGN.md: Windows sees at most the capped total, the GPU's own
  * copies use the VRAM beyond it):
  *
@@ -194,7 +194,7 @@ BOOL is_dxt(DWORD fourcc)
 
 /* the application's multisample type on a surface (DX8: the runtime puts
  * D3DMULTISAMPLE_n_SAMPLES into dwCaps3; never set unless the format list
- * advertised the type, docs/fsaa-plan.md) */
+ * advertised the type, docs/plans/fsaa-plan.md) */
 static DWORD ms_app_of(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
     return s->lpSurfMore ? s->lpSurfMore->ddsCapsEx.dwCaps3 & DDSCAPS3_MULTISAMPLE_MASK : 0;
@@ -238,7 +238,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     if (!in.size || vid_used + in.size > vid_total()) return DDERR_OUTOFVIDEOMEMORY;
     zc = 0;
     if (zeta && ms >= 4) {
-        /* docs/fsaa-compression-plan.md C4: a 4x/8x Z buffer is compressed
+        /* docs/plans/fsaa-compression-plan.md C4: a 4x/8x Z buffer is compressed
          * (kinds 42/43/62/63 SINGLE, 1.9-3.7x the depth rate on the card).
          * A compressed BO cannot be CPU-mapped, and no Z buffer is ever
          * locked (Lock32_body refuses them; D3D8 has no lockable
@@ -277,7 +277,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
         return DDERR_OUTOFVIDEOMEMORY;
     }
     /* this process's: the VxD frees them if it dies without DirectDraw's
-     * cleanup (OPENPOINTS.md section 2) */
+     * cleanup (docs/history/open-points-2026-11-13.md section 2) */
     vxd_bo_own(out.handle);
     vxd_bo_own(zc);
     ZeroMemory(&surfs[i], sizeof surfs[i]);

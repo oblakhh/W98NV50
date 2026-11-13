@@ -102,7 +102,7 @@ The forward listens on 127.0.0.1 only. Inside the guest connections come
 from 10.0.2.2, so `/allow 10.0.2.2` there. The guest needs TCP/IP bound
 to its network card (it has it when the SMB share `\\10.0.2.4\qemu`
 works). Copy `nvagent.exe` and the key in through the share or the
-transfer disk (SETUP.md "Dev loop") and run `nvagent /install`, or start
+transfer disk (docs/environment.md "Dev loop") and run `nvagent /install`, or start
 it by hand (`D:\BENCH\NVAGENT.EXE /allow 10.0.2.2`, which logs to
 `C:\NVAGENT.LOG` all the same). On the VM `vmctl.py shot` and the agent's
 `shot` should show the same desktop; with the GTS 250 passed through only
@@ -366,7 +366,7 @@ way it was pressed, whatever path the release asks for.
 call to port 0xE9 only (when QEMU's debugcon answers there, the test
 nv50core.vxd's log.c makes: on a PC the port reads 0xFF and nothing is
 written), so that if the call crashes the VM the last line on the host
-(`~/win98/debugcon.log`) names it with its registers; after the call, with
+(`$VM_DIR/debugcon.log`) names it with its registers; after the call, with
 what came back, to port 0xE9 and into a 4 KB ring that nvagent empties
 with LOG after every request into `C:\NVAGENT.LOG` (lines `nvinput:
 [ms] ...`). Nothing goes to COM1, which is nv50core.vxd's (and on a PC
@@ -418,7 +418,7 @@ Setup: `make win98 && make deploy`; VM with `VM_AGENT_PORT=9898
 tools/vm/run-win98.sh std`; in the guest `D:\BENCH\NVAGENT.EXE /allow
 10.0.2.2` (NVINPUT.VXD and INPUTTEST.EXE are in `D:\BENCH` next to it).
 `R="tools/remote/nvremote.py --host 127.0.0.1"`; the agent's log is `$R
-log 60`, the VxD's pre-call lines are in `~/win98/debugcon.log` (`grep
+log 60`, the VxD's pre-call lines are in `$VM_DIR/debugcon.log` (`grep
 nvinput:`). If the VM dies: the last `nvinput:` line in debugcon.log is
 the call that killed it.
 

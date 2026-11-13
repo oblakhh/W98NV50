@@ -9,7 +9,7 @@
  * fields the HAL pointed out and hands DDHALINFO to SetInfo.
  *
  * Written for nvlegacy; vmdisp9x's dddrv.c/control.c showed the sequence
- * (nothing copied, HANDOVER.md §9.2).
+ * (nothing copied, docs/history/handover.md §9.2).
  */
 #include "nv50drv.h"
 #include "ddhandoff9x.h"

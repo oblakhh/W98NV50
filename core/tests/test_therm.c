@@ -67,7 +67,7 @@ static void ticks(struct nv50_core *c, u32 n)
     while (n--) nv50_therm_tick(c, 500);
 }
 
-/* The fan modes (docs/drivertab-plan.md T4) on the fake card, which init
+/* The fan modes (docs/plans/drivertab-plan.md T4) on the fake card, which init
  * found at the VBIOS's 73 % (period 4155, duty 3033). */
 static void test_modes(struct nv50_core *c)
 {

@@ -77,8 +77,8 @@ the probes filter, cube, tri, `assume
 [exit|cbound|cube|zerowins|texmask|texinf|texwrap|texraw]`, and `nv50
 [-v] [first count]`). `assume_gpu.c` holds the micro-tests, `nv50_gpu.c`
 runs test_nv50.c's programs. `msaa_gpu.c` is T10's multisampling check
-(`msaa [2|4|8]`, docs/fsaa-plan.md F1); `bw_gpu.c` the bus baseline of
-docs/fsaa-compression-plan.md C0 (`bw`: the clocks, 2D fill and copy
+(`msaa [2|4|8]`, docs/plans/fsaa-plan.md F1); `bw_gpu.c` the bus baseline of
+docs/plans/fsaa-compression-plan.md C0 (`bw`: the clocks, 2D fill and copy
 GB/s, full-screen quads at 1x/2x/4x/8x uncompressed; numbers only);
 `comp_gpu.c` its C2 (`comp [4|8] [render|write2d|exhaust|stale]`):
 compressed 0x78/0x79 targets against uncompressed ones, read back only

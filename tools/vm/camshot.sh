@@ -1,6 +1,6 @@
 #!/bin/sh
 # camshot.sh OUT.jpg [skip] - one frame from the webcam aimed at the GTS 250's
-# monitor (stand-in for the HDMI capture dongle, docs/SETUP.md §1). Skips the
+# monitor (stand-in for the HDMI capture dongle, docs/environment.md §1). Skips the
 # first `skip` frames (default 60, about 2 s) so autofocus settles: a
 # sharpness measure (Laplacian energy over DOS-box text, 2026-11-02) gave
 # 121 after 3 frames, 178 after 15, ~210 after 30, 302-307 after 60 or 90,

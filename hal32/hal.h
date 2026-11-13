@@ -74,7 +74,7 @@ typedef struct {
     DWORD sh_fmt;           /* NV_G80_SURFACE_FORMAT_* the 3D engine renders */
     BOOL  sh_gpu_newer;     /* drawn into since the last copy to the linear surface */
     BOOL  sh_lin_newer;     /* the linear surface written since the last copy to the shadow */
-    /* T10 (docs/fsaa-plan.md, core/msaa.h): the samples a pixel the 3D
+    /* T10 (docs/plans/fsaa-plan.md, core/msaa.h): the samples a pixel the 3D
      * engine renders into the shadow (a Z buffer: into the buffer itself):
      * 1, 2, 4 or 8, 0 for a colour surface without a shadow yet; the
      * block shifts; where the level came from */

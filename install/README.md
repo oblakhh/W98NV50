@@ -7,7 +7,7 @@
   tab's registration comes from the INF; without it, `regedit /s
   nv50cpl.reg` (`tab32/`, next to the files in `out/`; `nv50cpl-remove.reg`
   undoes it; its `Class\Display\0002` is the VM's key).
-- `devcopy.bat`: the dev loop's `D:\DEVCOPY.BAT` (docs/SETUP.md).
+- `devcopy.bat`: the dev loop's `D:\DEVCOPY.BAT` (docs/environment.md).
 - `BAREMETAL.md`: installing on a real PC, for the owner (the kit, BIOS,
   the log, the way back to VGA). `baremetal.sh` (`make baremetal`) makes
   the kit it describes: `out/baremetal/NVLEGACY/` and

@@ -43,7 +43,7 @@ def main():
     envyas = os.path.join(tooldir, 'envyas')
     for t in (envydis, envyas):
         if not os.access(t, os.X_OK):
-            print('nv50_hw_check: %s not found; build envytools in ref/ (docs/SETUP.md)' % t)
+            print('nv50_hw_check: %s not found; build envytools in ref/ (docs/environment.md)' % t)
             return 2
     entries = []
     with open(os.path.join(dump, 'index.txt')) as f:

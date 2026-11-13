@@ -11,7 +11,7 @@
  * 4 KiB pages for VRAM and host, xVHx): VRAM BOs of 64 KiB or more use
  * 64 KiB pages and are 64 KiB aligned in VRAM; everything else 4 KiB.
  *
- * NV50_BO_FLAG_COMPRESS (docs/fsaa-compression-plan.md C1): the BO's
+ * NV50_BO_FLAG_COMPRESS (docs/plans/fsaa-compression-plan.md C1): the BO's
  * PTEs carry COMPRESSION and TAG with (size >> 16) * comp cells of the
  * tag pool (comptag.c), mode by kind (nv50_comptag_mode). Refused (INVAL,
  * logged): a kind without a compressed form, system memory and BOs below

@@ -36,7 +36,7 @@ uses `NV_PFB_MMU_VM_FAULT + 4`).
 
 | File | What |
 | --- | --- |
-| `simgpu.h` | the API (`/home/claude/wt/SIMGPU_API.md`, plus the additions below) |
+| `simgpu.h` | the API (`the API note the model was written against, not in the repository`, plus the additions below) |
 | `sg_internal.h` | state shared by the model's files |
 | `simgpu.c` | create/destroy, BAR0 dispatch, PMC, PBUS, PTIMER, PFB, PROM, PMEM window, virtual time, events |
 | `vm.c` | physical VRAM/sysram, DMA objects, page tables, TLBs, VM faults, BAR windows |
@@ -128,7 +128,7 @@ Semantics worth knowing:
   - PFIFO: `DMA_PUSHER` MEM_FAULT, or `SEMAPHORE` MEM_FAULT;
   - PGRAPH: `TRAP` for the unit (DISPATCH, M2MF or PROP), if enabled in `TRAP_EN`.
 
-  A fault raises no PMC line of its own. docs/hw/questions.md notes that
+  A fault raises no PMC line of its own. docs/open-points.md notes that
   nouveau also routes PFB faults through the engine bits.
 - **PFIFO errors halt the channel** until the host clears the PFIFO `INTR`
   bit (`DMA_PUSHER`, `CACHE_ERROR` or `SEMAPHORE`). When it does, the model

@@ -535,6 +535,7 @@ and every later driver through the dev loop; a new snapshot is open
 | --- | --- | --- |
 | `VM_DISPLAY` | `none` (default), `gtk`, ... | QEMU's `-display`; without a window the VM is driven through the monitor socket |
 | `VM_INPUT` | `tablet` (default), `window`, `evdev` | how keyboard and mouse reach the guest (5.13) |
+| `VM_NETHID` | `1` (default), `0` | the nethid board (USB 1209:0001) as a USB keyboard and mouse on the guest's bus (5.13) |
 | `VM_CD` | an ISO path | the CD drive holds that image at boot (through the link `$VM_DIR/cd.iso`: QEMU's `-drive` takes no spaces or commas in a file name); without it the drive is empty |
 | `VM_SOUND` | `sb16` (vm.conf default), `none` | Sound Blaster 16 and AdLib (5.12) |
 | `VM_GRAB_TOGGLE` | `shift-shift` (default), `ctrl-ctrl`, `alt-alt`, `meta-meta`, `scrolllock`, `ctrl-scrolllock` | the evdev switch keys |
@@ -967,8 +968,8 @@ the host cannot reach the guest except through a `hostfwd`.
 - **MTRRs**: Windows 98's MTRR.VXD answers STATUS_NOT_SUPPORTED
   (c00000bb) in this VM, so the VxD sets write-combining for BAR1 through
   the PAT (2026-11-02, docs/hw/). The log entry of that day explains it
-  with "this AMD host" and nested paging; the host is the Intel i5-3470
-  (section 1), so that explanation is open (see open-points.md).
+  with "this AMD host", which was wrong (the host is the Intel i5-3470,
+  section 1); why it refuses is open (see open-points.md).
 - **The card runs at the VBIOS's boot clocks** (core 399.6, shader 810,
   memory 399.6 MHz) under every driver of this project; nothing reclocks
   (2026-11-09, docs/hw/). Benchmark numbers are relative to that.

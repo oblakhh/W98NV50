@@ -8,7 +8,7 @@
  * Who translates: Motorhead (interface 1, 2026-11-10) got TEXTUREMAPBLEND
  * MODULATE together with stage-0 COLOROP MODULATE / TEXTURE / DIFFUSE,
  * so the runtime translated that one; whether it does so for every value
- * and for TEXTUREMAG/MIN/ADDRESS is not known (OPENPOINTS.md section 3).
+ * and for TEXTUREMAG/MIN/ADDRESS is not known (docs/history/open-points-2026-11-13.md section 3).
  * Both work: the last write wins, as in Wine. MODULATE's alpha (the
  * texture's if it has alpha, else the vertex's) follows stage 0's texture
  * at every texture change, and an ALPHAOP the runtime writes as its own

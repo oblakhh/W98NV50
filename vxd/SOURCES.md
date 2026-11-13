@@ -2,7 +2,7 @@
 
 `vxd/vmm9x.h` and `vxd/vmm9x.c` were written for nvlegacy (MIT). No
 Microsoft DDK text and no vmdisp9x code was copied (owner decision
-2026-11-01, HANDOVER.md §9.2). Names follow the DDK so its documentation can
+2026-11-01, docs/history/handover.md §9.2). Names follow the DDK so its documentation can
 be searched; numbers and layouts are interface facts, checked against:
 
 | Tag | What | How it is used |
@@ -24,10 +24,10 @@ be searched; numbers and layouts are interface facts, checked against:
 | `DIOCParams` layout, `DIOC_OPEN` 0, `DIOC_CLOSEHANDLE` -1 | — | yes | GET_INFO/REG_PEEK buffers arrive at +0x10..+0x20 |
 | `PG_SYS`, `PAGE*` flags, `HEAPZEROINIT` | — | yes | not exercised yet |
 | `_SelectorMapFlat` 0x006E | yes | yes | pm16test's 16:16 pointers resolve |
-| `_GetDescriptor` 0x007B (C convention: selector, VM handle, flags; the descriptor in EDX:EAX, 0 when invalid) | yes ("get descriptor") | yes (`VMM___GetDescriptor` 123) | not yet; main.c trusts it only when its base matches `_SelectorMapFlat`'s |
+| `_GetDescriptor` 0x007B (C convention: selector, VM handle, flags; the descriptor in EDX:EAX, 0 when invalid) | yes ("get descriptor") | yes (`VMM___GetDescriptor` 123) | yes, 2026-11-10: the PM API's selector checks run on every call; main.c trusts the descriptor when its base matches `_SelectorMapFlat`'s or the system VM's high-linear alias (nv50.drv's DGROUP below 1 MB reads back through CB_High_Linear) |
 | client register structure (EAX at 0x1C, EFlags at 0x2C, 0x48 bytes) | — | yes | PM API results reach the 16-bit caller |
 | VPICD (0003h) services 0001h Virtualize_IRQ, 0004h Phys_EOI, 0009h Physically_Unmask, 0011h Force_Default_Behavior; VPICD_IRQ_Descriptor layout, VPICD_OPT_CAN_SHARE 0x0002 | yes (service numbers) | yes (`vpicd.h`) | IRQ 11 virtualized, a provoked PGRAPH trap serviced |
-| MTRR.VXD id 004Ah, service 0 Get_Version, service 1 MTRRSetPhysicalCacheTypeRange (4 stdcall arguments, cache type 2 = framebuffer/WC) | yes (id, services 0 and 1, no names for 1) | yes (`mtrr.h`, `vxd_mtrr.c`) | Get_Version present; service 1 returns c00000bb (not supported) on the AMD host |
+| MTRR.VXD id 004Ah, service 0 Get_Version, service 1 MTRRSetPhysicalCacheTypeRange (4 stdcall arguments, cache type 2 = framebuffer/WC) | yes (id, services 0 and 1, no names for 1) | yes (`mtrr.h`, `vxd_mtrr.c`) | Get_Version present; service 1 returns c00000bb (not supported) in the VM (QEMU pentium3 CPU model, Intel i5-3470 host; an earlier note said "AMD host", which was wrong) |
 | control messages 0x0F, 0x1D, 0x1E, 0x20, 0x21, 0x33 | — | yes (Set_Device_Focus, Create_Thread, Thread_Init, Thread_Not_Executeable, Destroy_Thread, Create_Process) | received |
 | `Create_Process` 0x33 / `Destroy_Process` 0x34 with the process in EDX, the value `GetCurrentProcessId` returns in ring 3 (handled since 2026-11-10, `process.c`) | — | yes (`CREATE_PROCESS`, `DESTROY_PROCESS`; `vxd_main.c` passes EDX of 0x34 as the "PID" to its cleanup, citing the codeproject article "The Ultimate Process/Thread spy for Windows 9x", and its clients store `GetCurrentProcessId()`) | both received with EDX ffcf72e3 / fffe71eb, the family of the HAL's logged pids (fffd2065, ...), not ring-0 addresses (serial.log, 2026-11-10). Not yet confirmed per process: `BO_OWN` takes a pid only if a Create_Process announced it, so a wrong reading owns nothing (`BO_OWN ... not announced` on COM1) and frees nothing |
-| `_RegOpenKey` 0x0148, `_RegCloseKey` 0x0149, `_RegCreateKey` 0x014A, `_RegQueryValueEx` 0x0151, `_RegSetValueEx` 0x0152, `_RegFlushKey` 0x0155 (C convention, the Win32 registry calls' arguments and results), `HKEY_LOCAL_MACHINE` 0x80000002, `REG_DWORD` 4 | yes (`INTERRUP.F` 0148h-0155h) | yes (`VMM___Reg*` 328-341 decimal, `HKEY_LOCAL_MACHINE`; `vxd_lib.c` RegReadConf calls them from Device_Init) | not yet (docs/drivertab-plan.md T2) |
+| `_RegOpenKey` 0x0148, `_RegCloseKey` 0x0149, `_RegCreateKey` 0x014A, `_RegQueryValueEx` 0x0151, `_RegSetValueEx` 0x0152, `_RegFlushKey` 0x0155 (C convention, the Win32 registry calls' arguments and results), `HKEY_LOCAL_MACHINE` 0x80000002, `REG_DWORD` 4 | yes (`INTERRUP.F` 0148h-0155h) | yes (`VMM___Reg*` 328-341 decimal, `HKEY_LOCAL_MACHINE`; `vxd_lib.c` RegReadConf calls them from Device_Init) | yes, 2026-11-08: the settings are read and written under `HKLM\Software\nvlegacy\nv50` (driver tab T2, `docs/ddi/runtime.md`) |

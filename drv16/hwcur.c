@@ -1,5 +1,5 @@
 /*
- * hwcur.c - the hardware cursor (modesetting M8, docs/modeset-plan.md).
+ * hwcur.c - the hardware cursor (modesetting M8, docs/plans/modeset-plan.md).
  *
  * On the native display path nv50core.vxd shows the pointer with the
  * display engine's cursor (api.h CURSOR_SET): SetCursor hands USER's

@@ -118,7 +118,7 @@ disasm() {
 	echo "extract-ctxprog: wrote docs/hw/ctxprog-nv92.txt ($n words, all opcodes decoded)"
 }
 
-DISASM_HOWTO="build envytools (see docs/SETUP.md; ref/envytools/build/envydis/envydis) or point ENVYDIS at an envydis binary, then run: ENVYDIS=/path/to/envydis tools/gen/extract-ctxprog.sh --disasm"
+DISASM_HOWTO="build envytools (see docs/environment.md; ref/envytools/build/envydis/envydis) or point ENVYDIS at an envydis binary, then run: ENVYDIS=/path/to/envydis tools/gen/extract-ctxprog.sh --disasm"
 
 case $mode in
 gen)

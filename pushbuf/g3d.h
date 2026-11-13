@@ -89,7 +89,7 @@ struct g3d_rt {
 /* nv50_validate_fb (state_validate.c:20-147): n targets of w x h pixels,
  * the screen scissor, RT i -> fragment output i, and the viewport
  * rectangle clears use (CLEAR_RECT_VIEWPORT) and the scissor of draws set
- * to the whole target. Multisampled targets (docs/fsaa-plan.md 1.3,
+ * to the whole target. Multisampled targets (docs/plans/fsaa-plan.md 1.3,
  * core/msaa.h): RT_HORIZ / RT_VERT take the element size w << ms_x,
  * h << ms_y (Mesa nv50_surface_from_miptree shifts the surface's size);
  * the scissors and the viewport stay in pixels. ms_x = ms_y = 0 for

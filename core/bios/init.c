@@ -845,7 +845,7 @@ static void init_xlat(struct nv50_bios_init *init)
 struct opcode { u8 op; const char *name; void (*exec)(struct nv50_bios_init *); };
 
 /* Every opcode nouveau's init.c knows, by its trace name. `exec` is set for
- * the ones this ROM uses (docs/modeset-plan.md section 1); NULL = refused. */
+ * the ones this ROM uses (docs/plans/modeset-plan.md section 1); NULL = refused. */
 static const struct opcode opcodes[] = {
     { 0x32, "IO_RESTRICT_PROG",          NULL },
     { 0x33, "REPEAT",                    init_repeat },

@@ -29,7 +29,7 @@
  * gets back to GDI's surface with an ordinary Flip, and destroying the
  * chain puts offset 0 back on screen (flip_reset).
  *
- * Vsync and the frame limit (docs/drivertab-plan.md T3). The display takes
+ * Vsync and the frame limit (docs/plans/drivertab-plan.md T3). The display takes
  * a start only at its take point, so a flip cannot tear; what the settings
  * (api.h struct nv50_settings, read from the VxD: hal_settings) and the
  * application's flags change is how often a start is written and whether

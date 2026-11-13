@@ -1,6 +1,6 @@
 #!/bin/sh
 # nouveau-dump.sh OUT - MMIO dump of the GTS 250 while nouveau drives it
-# (HANDOVER.md §4.2), in `nv50tool dump` format so the two can be diffed.
+# (docs/history/handover.md §4.2), in `nv50tool dump` format so the two can be diffed.
 #
 # nvapeek needs root (it maps BAR0 through sysfs; kernel lockdown must be
 # off). Run this as yourself: only nvapeek goes through sudo, so a sudoers
@@ -17,7 +17,7 @@ if [ -z "${NVAPEEK:-}" ]; then
 fi
 SUDO=; [ "$(id -u)" = 0 ] || SUDO=sudo
 OUT=$1
-[ -x "$NVAPEEK" ] || { echo "$NVAPEEK missing: build envytools (HANDOVER.md §2.2)" >&2; exit 1; }
+[ -x "$NVAPEEK" ] || { echo "$NVAPEEK missing: build envytools (docs/history/handover.md §2.2)" >&2; exit 1; }
 
 {
     echo "# PMC 000000 1000"

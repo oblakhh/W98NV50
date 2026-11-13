@@ -260,7 +260,7 @@ static void caps8(D3DCAPS8 *c)
     /* phase 6: the compiler's sm1 front end and NV50 backend match the
      * CPU interpreter on the card for every fixture (make hw-test, phase 4
      * gate 2026-11-03), ps 1.4 included; the HAL's d3d8test shader scenes
-     * are still to come (docs/phase6-plan.md P1/P2). 256 constants: the
+     * are still to come (docs/plans/phase6-plan.md P1/P2). 256 constants: the
      * constant buffer holds them and the fixtures address c255. A 1.4
      * device runs every 1.x shader with registers in [-8, 8]. */
     c->VertexShaderVersion = D3DVS_VERSION(1, 1);
@@ -278,7 +278,7 @@ static void caps8(D3DCAPS8 *c)
                      D3DFORMAT_OP_DISPLAYMODE | D3DFORMAT_OP_3DACCELERATION | D3DFORMAT_OP_OFFSCREENPLAIN)
 #define OP_Z        (D3DFORMAT_OP_ZSTENCIL | D3DFORMAT_OP_ZSTENCIL_WITH_ARBITRARY_COLOR_DEPTH)
 /* ms_flip / ms_blt: MultiSampleCaps.wFlipMSTypes / wBltMSTypes, the DX8
- * multisample types a target of the format takes (docs/fsaa-plan.md,
+ * multisample types a target of the format takes (docs/plans/fsaa-plan.md,
  * CLAUDE.md rule 1: a bit goes in only after `d3d8test fsaa` passes the
  * type in the VM, F6). Bit n - 1 stands for D3DMULTISAMPLE_n_SAMPLES
  * (MS_BIT): measured 2026-11-10 (F5) with bits 2 and 3 on R5G6B5, the

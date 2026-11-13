@@ -29,7 +29,7 @@ what follows is what the code does now.
   `CreateFile("\\.\D:\NV\NV50CORE.VXD")`) still works when it is not
   installed. "Mini-VDD" here means only that VDD loads it: it registers
   none of VDD's mini-VDD callbacks (the windowed DOS box's stale text,
-  OPENPOINTS.md §4). At load: the registry settings (`settings:` lines),
+  docs/history/open-points-2026-11-13.md §4). At load: the registry settings (`settings:` lines),
   `nv50_core_open` (finds the card, maps BAR0/1/3), the fan (`therm:`
   lines, the stored fan mode). The engines are initialised on the first
   request that needs them (`init: engines, first client request`), not at
@@ -55,7 +55,7 @@ what follows is what the code does now.
   (`core/therm.c`); a 20 ms display supervisor tick runs, while the native
   display is ours, the supervisor stages the ISR recorded outside a mode
   set (`disp tick:` lines).
-- **Settings** (docs/drivertab-plan.md T2): one DWORD per field of
+- **Settings** (docs/plans/drivertab-plan.md T2): one DWORD per field of
   `struct nv50_settings`, named like it (`scale1`, `vsync`, `fps_div`,
   `fan_mode`, `fan_fixed`, `primary`, `secondary`, `scale2`, `aniso`,
   `fsaa`, `fps_max`; a decimal string is read too): read at load through
@@ -99,8 +99,8 @@ what follows is what the code does now.
 ## Trying a build in the VM
 
     make win98 && make deploy      # out/ to the share and, VM off, the transfer disk
-    # in the guest: D:\DEVCOPY.BAT, reboot (docs/SETUP.md); the VxD's
-    # log is COM1, ~/win98/serial.log on the host
+    # in the guest: D:\DEVCOPY.BAT, reboot (docs/environment.md); the VxD's
+    # log is COM1, $VM_DIR/serial.log on the host
 
 For a VxD that is not installed (a guest with another display driver),
 nvinfo loads it from its own directory with

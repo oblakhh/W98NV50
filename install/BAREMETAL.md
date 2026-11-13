@@ -284,7 +284,8 @@ So you know where trouble is most likely:
 - The card POSTed by the board's BIOS instead of the VM's SeaBIOS; the
   VBIOS's choice of output at boot with your screens.
 - Write-combining for the framebuffer through the CPU's MTRRs or PAT on
-  an Intel CPU (the VM host is AMD); the log line `bar1: write-combining
+  real hardware (in the VM MTRR.VXD refuses, so the PAT path is the one
+  tested); the log line `bar1: write-combining
   ...` says which way it went. Without it the desktop is slow, not broken.
 - 4 GB of memory (the VM has 512 MB). If the log shows
   `_MapPhysToLinear ... failed` or `_PageAllocate ... failed`, try

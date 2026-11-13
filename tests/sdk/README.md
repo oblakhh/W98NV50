@@ -83,7 +83,7 @@ from archive.org's `dx81sdk_full.exe`, MD5 28533018267fa278bb1c603a67d86d2f;
 media through the `DX81SDK Samples Path` registry value), GTS 250 in the
 Win98 SE VM with the DX9.0c runtime, nv50hal.dll at ab6d00b, the samples'
 default windowed 400x300x32 device. Judged by screen dumps through BAR1
-(`tools/vm/fbdump.py`, ~/win98/evidence/2026-11-07-dx81sdk/, "before" =
+(`tools/vm/fbdump.py`, captures of 2026-11-07, not in the repository;, "before" =
 first run, "after" = with the fixes). "sw vp" / "mixed vp": the sample
 chose software or mixed vertex processing itself (no vertex shaders or
 vertex blending advertised).

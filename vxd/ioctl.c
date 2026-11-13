@@ -315,7 +315,7 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
-    /* The driver's settings (api.h API 8, docs/drivertab-plan.md): kept
+    /* The driver's settings (api.h API 8, docs/plans/drivertab-plan.md): kept
      * here for every reader, read from the registry at load and written
      * back by every SET that changed a value (registry.c, T2). SET logs
      * what it stored; GET logs nothing (the HAL reads it while flipping).

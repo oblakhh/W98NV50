@@ -28,7 +28,7 @@ static void addr2(struct pb *p, u32 mthd, gpu_addr a, u32 n_more)
 
 /* screen.c:464-469: 1 whenever the kernel can compress (drm >= 1.1.1),
  * for every target, compressed or not; what the methods do is not
- * documented (docs/fsaa-compression-plan.md section 1, C2 measures it) */
+ * documented (docs/plans/fsaa-compression-plan.md section 1, C2 measures it) */
 static void comp_enable(struct pb *p, u32 on)
 {
     u32 i;

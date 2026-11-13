@@ -84,7 +84,7 @@ void os_bar_unmap(struct os_bar_map *m) { m->cpu = NULL; }
 
 u32 os_pci_read32(u32 offset)
 {
-    if (offset == 0) return 0x061510deu;   /* GTS 250 vendor/device, as docs/SETUP.md lists it */
+    if (offset == 0) return 0x061510deu;   /* GTS 250 vendor/device, as docs/environment.md lists it */
     return 0;
 }
 

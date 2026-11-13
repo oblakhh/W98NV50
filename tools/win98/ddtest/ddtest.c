@@ -767,7 +767,7 @@ static void surface_rw(LPDIRECTDRAW dd, DWORD w, DWORD h, DWORD bpp)
 /* ------------------------------------------------------- 16-bpp GDI readback
  * On a 16-bit desktop GDI's GetPixel reported each 5-bit channel one step
  * higher than DirectDraw wrote it (0x18 as 0x20, 0x30 as 0x38, 2026-11-06;
- * OPENPOINTS.md section 4). The pixel's bits are ours; what GetPixel
+ * docs/history/open-points-2026-11-13.md section 4). The pixel's bits are ours; what GetPixel
  * reports for them is not: Pixel and ColorInfo are DIBENG.DLL's
  * (drv16/dibthunk.asm forwards both), and the DIB engine widens each
  * channel to 8 bits by a rule of its own. Our part is the format it is
@@ -1178,7 +1178,7 @@ static BOOL vxd_open(void)
 }
 
 /* ---------------------------------------------------------------- reclaim
- * OPENPOINTS.md section 2: a process that leaves without releasing its
+ * docs/history/open-points-2026-11-13.md section 2: a process that leaves without releasing its
  * DirectDraw objects. ddtest starts itself as a child ("ddtest
  * reclaim-exit" / "reclaim-kill"), which makes 6 offscreen surfaces of
  * 256x256x32 and 2 textures of 256x256x32 with 4 mip levels (2.6 MB),
@@ -2126,7 +2126,7 @@ out:
 
 /* ---------------------------------------------------------------- vsync (T3)
  * The driver's vsync and frame-limit settings (api.h struct nv50_settings,
- * docs/drivertab-plan.md T3) against the application's DDFLIP flags: per
+ * docs/plans/drivertab-plan.md T3) against the application's DDFLIP flags: per
  * case the settings are set through the VxD (SETTINGS_SET), a new chain
  * is made (the HAL reads the settings there), and the flips accepted in
  * 2 s are counted, each frame a colour fill of the back buffer, against

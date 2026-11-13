@@ -1,5 +1,5 @@
 /*
- * settings.h - the driver's user settings (docs/drivertab-plan.md T0): the
+ * settings.h - the driver's user settings (docs/plans/drivertab-plan.md T0): the
  * defaults, the clamps, their registry form (T2), and what the vsync and
  * frame-limit settings mean for one flip.
  *
@@ -56,7 +56,7 @@ u32 nv50_settings_clamp(struct nv50_settings *s);
  * clamp had to correct in *in. */
 u32 nv50_settings_store(struct nv50_settings *cur, const struct nv50_settings *in, u32 *clamped);
 
-/* The registry form (docs/drivertab-plan.md T2): HKLM\NV50_SETTINGS_KEY
+/* The registry form (docs/plans/drivertab-plan.md T2): HKLM\NV50_SETTINGS_KEY
  * holds one DWORD value per stored field, named like the field ("scale1",
  * "vsync", "fps_div", "fan_mode", "fan_fixed", "primary", "secondary",
  * "scale2", "aniso", "fsaa", "fps_max"; API 9: the "scale" and "output" values of API 8 are no longer

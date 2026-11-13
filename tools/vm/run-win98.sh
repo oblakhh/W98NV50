@@ -36,7 +36,7 @@
 # The games disk ($GAMES, make-games.sh) is attached as E: when it exists.
 # VM_CD=<iso> puts a CD image in the CD drive (secondary slave, ide1-cd1);
 # without it the drive is empty, for `vmctl.py hmp "change ide1-cd1 x.iso"`
-# (test tools without a reboot, SETUP.md).
+# (test tools without a reboot, docs/environment.md).
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
 # VM_NETHID (default 1): the owner's nethid board (a microcontroller board that

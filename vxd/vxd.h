@@ -21,7 +21,7 @@ struct vxd_state {
     /* the driver's settings (SETTINGS_GET/SET, api.h API 8): read from
      * the registry at load, the defaults (core/settings.c) for what is not
      * there; written back by every SETTINGS_SET that changes a value
-     * (registry.c, docs/drivertab-plan.md T2) */
+     * (registry.c, docs/plans/drivertab-plan.md T2) */
     struct nv50_settings settings;
     /* API 9: the refresh rates last written into the MODES keys
      * (registry.c vxd_modes_refresh), by a hash of MODE_LIST's verdicts */

@@ -2,7 +2,7 @@
 # make-transfer.sh - create the VM disks (once).
 #
 # The transfer disk gets an MBR with one FAT32 (LBA, type 0x0c) partition at
-# 1 MiB: Windows 98 expects partitioned fixed disks (HANDOVER.md §6.1). The
+# 1 MiB: Windows 98 expects partitioned fixed disks (docs/history/handover.md §6.1). The
 # host reaches the filesystem with mtools at that offset: mcopy -i "$TRANSFER_MT".
 set -e
 . "$(dirname "$0")/vm.conf"

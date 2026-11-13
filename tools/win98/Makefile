@@ -109,7 +109,7 @@ $(OUT)/iniset/iniset.exe: iniset/iniset.c
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Driver tab T1 (docs/drivertab-plan.md): a shell extension DLL registered
+# Driver tab T1 (docs/plans/drivertab-plan.md): a shell extension DLL registered
 # by tabprobe.reg under the three candidate keys at once; it logs (where the driver does, TLOG,
 # and C:\TABPROBE.LOG) which one Display Properties > Settings > Advanced
 # loads and what Initialize gets. COM server without a CRT (-nodefaultlibs,
@@ -132,7 +132,7 @@ $(OUT)/tabprobe/%.reg: tabprobe/%.reg
 	cp $< $@
 
 # The driver's settings through nv50core.vxd (SETTINGS_GET/SET, api.h API 8;
-# docs/drivertab-plan.md T0) and nv50.drv's NV50_ESC_SETTINGS (T2): what
+# docs/plans/drivertab-plan.md T0) and nv50.drv's NV50_ESC_SETTINGS (T2): what
 # the driver tab's Apply does.
 nvset: $(OUT)/nvset/nvset.exe
 $(OUT)/nvset/nvset.exe: nvset/nvset.c $(TLOG) ../../core/settings.c ../../core/settings.h ../../core/include/nv50core/api.h \

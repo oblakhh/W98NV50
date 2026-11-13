@@ -41,7 +41,7 @@
  *
  * T10 (fsaa_tests, `d3d8test fsaa` only): multisampling, forced through
  * the driver's settings on a full-screen chain and explicit through
- * MultiSampleType where the format list offers it (docs/fsaa-plan.md
+ * MultiSampleType where the format list offers it (docs/plans/fsaa-plan.md
  * F3/F5): the conformance triangle's edge pixels against the sample
  * table of core/msaa.c, MULTISAMPLEANTIALIAS FALSE, a Lock between
  * draws, what CheckDeviceMultiSampleType answers, D3DRS_MULTISAMPLEMASK
@@ -1344,7 +1344,7 @@ static void lv_draw_rect(int x0, int y0, int x1, int y1, DWORD c)
 }
 
 /* MultiplyTransform(WORLD, translate (8, 6)) between BeginStateBlock and
- * EndStateBlock over an identity world (OPENPOINTS.md section 2). D3D8
+ * EndStateBlock over an identity world (docs/history/open-points-2026-11-13.md section 2). D3D8
  * does not record MultiplyTransform: it changes the device's world at
  * once and the block holds nothing (Wine d3d8 tests/device.c
  * test_multiply_transform, written against Windows; the card 2026-11-10).
@@ -1387,7 +1387,7 @@ static void scene_sb_multiply(void)
 }
 
 /* DrawPrimitiveUP from an array that ends where a PAGE_NOACCESS page
- * begins (OPENPOINTS.md §2): the HAL must read the draw's vertices and
+ * begins (docs/history/open-points-2026-11-13.md §2): the HAL must read the draw's vertices and
  * nothing past them. 204 vertices (34 bands of two triangles: well above
  * the few vertices the runtime copies into its own buffer instead of
  * passing user memory) of the 20-byte TLV, drawn with the 28-byte FVF
@@ -2944,7 +2944,7 @@ static void point_tests(void)
 
 /* ------------------------------------------------------------ texture limits
  * The caps MaxTextureWidth/Height 4096 and MaxTextureRepeat 8192
- * (hal32/d3d/init.c extcaps; OPENPOINTS.md "Caps without a test of their
+ * (hal32/d3d/init.c extcaps; docs/history/open-points-2026-11-13.md "Caps without a test of their
  * own"). `d3d8test limits` runs only these.
  *
  * 4096x4096: one A8R8G8B8 level (64 MB, managed: the runtime's copy and
@@ -3001,7 +3001,7 @@ static void scene_limits(void)
 }
 
 /* GetAvailableTextureMem against what a texture and a render target take
- * (OPENPOINTS.md "vid_used counts only surface BOs"; hal32/surface.c, the
+ * (docs/history/open-points-2026-11-13.md "vid_used counts only surface BOs"; hal32/surface.c, the
  * two budgets): the Windows-facing count holds what the application asked
  * for, so a 1024x1024 32-bit texture (4 MB) in D3DPOOL_DEFAULT takes its
  * 4 MB at CreateTexture and nothing more at the first draw that samples
@@ -3317,7 +3317,7 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
     check(c.MaxStreams == 16, "MaxStreams %lu: 16 (declarations over streams, D7)", c.MaxStreams);
     /* T3: the HAL reports IMMEDIATE and ONE..FOUR in D3DCAPS8 and
      * DDCAPS2_FLIPNOVSYNC | FLIPINTERVAL, but Win98 SE's DX8.1 runtime
-     * answers ONE only (2026-11-08, OPENPOINTS.md): an information line;
+     * answers ONE only (2026-11-08, docs/history/open-points-2026-11-13.md): an information line;
      * present_tests() measures the intervals the runtime does offer */
     check(c.PresentationIntervals & D3DPRESENT_INTERVAL_ONE, "PresentationIntervals %08lx: at least ONE",
           c.PresentationIntervals);
@@ -3542,7 +3542,7 @@ out:
 }
 
 /* ------------------------------------------------------------ present (T3)
- * docs/drivertab-plan.md T3: Present's rate in a full-screen 640x480 device
+ * docs/plans/drivertab-plan.md T3: Present's rate in a full-screen 640x480 device
  * (one back buffer, SWAPEFFECT_FLIP) for each FullScreen_PresentationInterval
  * under each vsync / frame-limit setting, which this test sets through
  * nv50core.vxd (SETTINGS_SET) and puts back at the end. The runtime turns
@@ -3785,7 +3785,7 @@ out:
 
 
 /* ------------------------------------------------------------ anisotropic filtering (T9)
- * docs/drivertab-plan.md T9 (CLAUDE.md rule 1: these scenes back
+ * docs/plans/drivertab-plan.md T9 (CLAUDE.md rule 1: these scenes back
  * MaxAnisotropy 16, D3DPRASTERCAPS_ANISOTROPY and the ANISOTROPIC filter
  * caps). A floor seen at a steep angle: the whole 128x128 target, rhw 1
  * at the bottom edge and 0.25 at the top, u 0..1 across every row (one
@@ -3957,7 +3957,7 @@ out:
 
 
 /* ------------------------------------------------------------ FSAA / multisampling (T10)
- * docs/fsaa-plan.md F3 (CLAUDE.md rule 1: these scenes gate the DX8
+ * docs/plans/fsaa-plan.md F3 (CLAUDE.md rule 1: these scenes gate the DX8
  * multisample types of the format list, F6). The conformance scene: a
  * flat right triangle (8,8) (56,8) (8,56) in the foreground colour on
  * the background, whose hypotenuse crosses the pixels of the diagonal

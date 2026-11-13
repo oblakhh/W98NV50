@@ -1,5 +1,5 @@
 /* test_msaa.c - the multisampling model (core/msaa.c) against Mesa's nv50
- * driver (docs/fsaa-plan.md 1.1-1.5): levels, block shifts and modes,
+ * driver (docs/plans/fsaa-plan.md 1.1-1.5): levels, block shifts and modes,
  * the PTE kinds, surface sizes, the sample positions, the triangle
  * coverage the conformance scenes expect, the 2D blit parameters of the
  * resolve (nv50_blit_eng2d's formulas, the two-pass 8x decomposition) and
@@ -303,7 +303,7 @@ static void test_upload(void)
     }
 }
 
-/* docs/fsaa-plan.md 1.5: MB, 32 bpp, double-buffered, Z32 (Z32_S8 in
+/* docs/plans/fsaa-plan.md 1.5: MB, 32 bpp, double-buffered, Z32 (Z32_S8 in
  * brackets): 1024x768 9 (12) / 18 (24) / 36 (48) / 72 + 6 (96 + 6); the
  * intermediate here is one per buffer, so 8x reads 72 + 12 */
 static void test_cost(void)

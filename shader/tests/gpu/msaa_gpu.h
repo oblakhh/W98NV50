@@ -1,5 +1,5 @@
 /*
- * msaa_gpu.h - docs/fsaa-plan.md step F1: multisampled rendering and the
+ * msaa_gpu.h - docs/plans/fsaa-plan.md step F1: multisampled rendering and the
  * 2D engine's resolve on the card (`build/shader-gpu msaa [2|4|8]`).
  * Every formula of core/msaa.h against the hardware: the sample pattern
  * (inferred from edge cuts and compared with the table), the clear, the

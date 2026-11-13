@@ -1,6 +1,6 @@
 /*
  * native.c - the native display path behind the api.h display calls
- * (modesetting M7, docs/modeset-plan.md) under the display policy
+ * (modesetting M7, docs/plans/modeset-plan.md) under the display policy
  * (docs/display-policy.md, API 9): what nv50tool native-set does on
  * Linux, as nv50core.vxd does it for nv50.drv.
  *

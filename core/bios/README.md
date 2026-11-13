@@ -35,7 +35,7 @@ executes (IO_CONDITION 4 false after CR8F = 0).
 exercising every ported opcode on the fake BAR0 with each write checked;
 the refusal path; the PLL calculator against the VPLL coefficients nouveau
 programmed on the card (ref/dumps 0x614104/0x614108 at 65000 kHz). With the
-card's ROM (`~/win98/gts250.rom`, not committed; `NV50_TEST_ROM` to point
+card's ROM (`$VM_DIR/gts250.rom`, not committed; `NV50_TEST_ROM` to point
 elsewhere; skipped with a message when absent): every script, subroutine
 and display script dry-run against `core/tests/bios/gts250-scripts.txt`,
 the nvbios listing converted by `tools/gen/nvbios_fixture.py` (CLAUDE.md

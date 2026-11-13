@@ -31,7 +31,7 @@
  * file; BORDERCOLOR is a FIXME in Wine, mapped here as the DX6 SDK's
  * stage-state successor).
  * Not verified against Windows here; d3dtest's legacy scenes compare
- * each value with the runtime's RGB device (OPENPOINTS.md section 3).
+ * each value with the runtime's RGB device (docs/history/open-points-2026-11-13.md section 3).
  *
  * Numbers: D3DRENDERSTATE_* and D3DTSS_* of d3dtypes.h (DX7), D3DTOP_* /
  * D3DTA_* as keys.h FF_*, D3DTBLEND_* / D3DFILTER_* of d3dtypes.h;

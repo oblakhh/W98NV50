@@ -1,6 +1,6 @@
 /*
  * bios.h - the VBIOS image, its tables, and nouveau's init-script
- * interpreter, for the native modesetting track (docs/modeset-plan.md M0).
+ * interpreter, for the native modesetting track (docs/plans/modeset-plan.md M0).
  *
  * Ported from nvkm/subdev/bios (base.c, image.c, pcir.c, npde.c, bit.c,
  * dcb.c, conn.c, i2c.c, gpio.c, disp.c, pll.c, ramcfg.c, init.c) and the

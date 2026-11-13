@@ -6,7 +6,7 @@
 #   out/bench/  the guest test tools (tools/win98, build/win98/<tool>/),
 #               with tabprobe's DLL and .reg files, nvagent's .reg files and
 #               nvagent's input VxD nvinput.vxd (not the driver's: BENCH only)
-#   out/devcopy.bat  the dev-loop copy script (docs/SETUP.md "Dev loop")
+#   out/devcopy.bat  the dev-loop copy script (docs/environment.md "Dev loop")
 set -e
 cd "$(dirname "$0")/../.."
 B=build/win98

@@ -5,7 +5,7 @@
 
 prints every key whose path contains SUBSTRING (case-insensitive; all keys
 when omitted) with its values, regedit-style. Get the file out of the VM
-with tools/vm/vmget.sh WINDOWS/SYSTEM.DAT (docs/SETUP.md "Looking inside
+with tools/vm/vmget.sh WINDOWS/SYSTEM.DAT (docs/environment.md "Looking inside
 the guest"). Keys a display driver install touches:
 
     System\\CurrentControlSet\\Services\\Class\\Display\\NNNN   (drv, minivdd, MODES)

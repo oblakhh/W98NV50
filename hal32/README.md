@@ -73,7 +73,7 @@ Design decisions taken for D1 (2026-11-03):
   writable Lock makes the linear side newer. Shadows follow the memory
   (SURFREC), so flip chains, whose memory moves between surfaces on
   Flip, keep theirs.
-  *T10 (2026-11-10, docs/fsaa-plan.md; written, not yet run):* a shadow
+  *T10 (2026-11-10, docs/plans/fsaa-plan.md; written, not yet run):* a shadow
   may hold 2, 4 or 8 samples a pixel (core/msaa.h: a block-linear
   surface of (w << ms_x) x (h << ms_y) elements of a multisampled kind,
   MULTISAMPLE_MODE with the targets, RT/ZETA sizes in elements, the
@@ -121,7 +121,7 @@ Design decisions taken for D1 (2026-11-03):
   values it gave the twin in the first half of each staging row, and the
   upload copies back only the bands the CPU changed (compared row by
   row). Motorhead locks writable every frame, reads a few depths (it
-  holds the lock 10-90 us) and writes none: at 1600x1200 the lock went
+  holds the lock 9-90 us) and writes none: at 1600x1200 the lock went
   from 10.4 to 4.8 ms (the frame's draws 2.2 ms, then the copy, which
   M2MF's 2.7 GB/s into system memory bounds) and the write-back from
   1.8 ms of conversion plus a 7.5 MB copy to a 0.7 ms comparison; the
@@ -241,8 +241,8 @@ Design decisions taken for D3 (2026-11-03):
   fence yet): textures are freed rarely.
 - Texture formats as listed to the runtime: A8R8G8B8, X8R8G8B8, R5G6B5,
   A1R5G5B5, A4R4G4B4, with Mesa's TIC words for the matching gallium
-  formats. Colour-keyed textures (D3DPTEXTURECAPS_TRANSPARENCY) are not
-  done and the cap is not set.
+  formats. Colour-keyed textures (D3DPTEXTURECAPS_TRANSPARENCY) are done
+  in the pixel program since 2026-11-10 ("Colour keying" below).
 - Stencil follows the render states when the Z buffer has stencil
   (Z32F_S8); one-sided only (DX7 has no two-sided stencil).
 - DXT1-5: listed as FourCC codes in DDHALINFO and as texture formats.
@@ -303,7 +303,9 @@ Design decisions taken for D4 (2026-11-03):
   computed from it as ffconst.h prescribes: matrices as columns,
   WORLD(n) * VIEW with the normal matrix from the 4x4 inverse, lights in
   view space in the order ff_build_keys gives, the table-fog depth
-  select from the projection. Lights beyond index 31 are ignored.
+  select from the projection. Lights live in 128 slots keyed by the
+  application's index (`D3D_MAX_LIGHTS`, d3d.h); higher indices are
+  ignored.
 - D3D's half-pixel offset is in the viewport translation for all vertices
   (XYZRHW's screen-to-clip constants no longer carry it). Depth: clip z
   [0, 1] maps to the viewport's MinZ..MaxZ (ZRANGE) for untransformed
@@ -416,7 +418,7 @@ rasterizer state, `nv50_sprite_coords_validate`, `fp_linkage_validate`):
   `D3DFVFCAPS_PSIZE` (CLAUDE.md rule 1).
 
 Design decisions taken for legacy Direct3D (2026-11-10; the owner wants
-DX5/DX6 games supported without costing performance, OPENPOINTS.md
+DX5/DX6 games supported without costing performance, docs/history/open-points-2026-11-13.md
 section 3 "Pre-DX7 behaviour"):
 
 - **D3DRS_DITHERENABLE** (every interface): the 3D class has no dither
@@ -892,7 +894,7 @@ Design decisions taken for H3 (2026-11-02):
   Lock and Blt on the buffer that is leaving the screen wait until the
   flip is done. (Until H5 the take point was assumed at the line wrap,
   which let Donuts drop frames.)
-- Vsync and the frame limit (docs/drivertab-plan.md T3, 2026-11-08; the
+- Vsync and the frame limit (docs/plans/drivertab-plan.md T3, 2026-11-08; the
   limit in fps since 2026-11-10, below): the
   driver's settings (`vsync` application / on / off, `fps_div` 1..4; api.h
   struct nv50_settings, read from the VxD with SETTINGS_GET at every chain
@@ -924,7 +926,7 @@ Design decisions taken for H3 (2026-11-02):
   Flips let through; vsync off keeps latest wins for the take, so 120 at
   60 Hz caps what a game renders while the display shows the latest
   frame each refresh). The rule line shows `at least N us apart`.
-- Anisotropic filtering (docs/drivertab-plan.md T9, 2026-11-09): the TSC
+- Anisotropic filtering (docs/plans/drivertab-plan.md T9, 2026-11-09): the TSC
   takes D3DTSS_MAXANISOTROPY when the min or mag filter is ANISOTROPIC
   (Mesa's nv50 encoding: 2/4/8 -> level >> 1 with the trilinear
   optimisation bits, 12 -> 6, 16 -> 7). The driver's setting `aniso`
@@ -952,7 +954,8 @@ Design decisions taken for H4 (2026-11-02):
 
 ## Gamma
 
-Written 2026-11-10 (OPENPOINTS.md section 4), not yet run in the VM.
+Written 2026-11-10; `gammatest` passed in the VM the same day (0
+failures, 0 skips; `docs/hw/display.md`, `docs/ddi/runtime.md`).
 The HAL has no gamma callback: the Win9x DDI has none for the primary's
 ramp (DdControlColor is the overlay/primary colour controls, brightness
 and contrast, not the ramp). Where each API ends, as far as the

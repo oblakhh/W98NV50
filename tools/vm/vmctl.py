@@ -14,7 +14,7 @@
 click: QEMU's mouse_move is relative, so the pointer is first pushed into
 the top-left corner and then moved in steps of 5 mickeys, below Windows'
 acceleration threshold (1:1). Needs the PS/2 mouse active: `hmp "mouse_set 2"`
-once per VM start (SETUP.md). Exact at 1024x768 (3DMark2001's dialogs,
+once per VM start (docs/environment.md). Exact at 1024x768 (3DMark2001's dialogs,
 2026-11-07); in a game the pointer follows the game's own scaling.
 
 The socket is the one run-win98.sh and the install command create

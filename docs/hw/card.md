@@ -285,9 +285,10 @@ values (period 4155, duty 3033) with `nv50tool poke`.
 
 - Windows 98's MTRR.VXD (VxD 004Ah, `MTRRSetPhysicalCacheTypeRange`
   FRAMEBUFFERCACHED, as display drivers use it) answers
-  STATUS_NOT_SUPPORTED (`c00000bb`) on this AMD host: it was written for
-  Intel P6 CPUs, and guest MTRRs would not reach the hardware under AMD
-  nested paging anyway (2026-11-02).
+  STATUS_NOT_SUPPORTED (`c00000bb`) in the VM (2026-11-02; QEMU's
+  `pentium3` CPU model on the Intel i5-3470 host). The day's log blamed
+  "this AMD host", which was wrong: the host is Intel. Why MTRR.VXD
+  refuses is open (open-points.md); on bare metal it may work.
 - nv50core.vxd therefore sets PAT entry 4 to WC and bit 7 (PAT) in BAR1's
   4 KB PTEs, after checking that each PTE maps BAR1's physical page (page
   directory through CR3 and `_MapPhysToLinear`). The PAT MSR read

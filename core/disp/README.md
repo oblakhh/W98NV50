@@ -6,7 +6,7 @@ class this chip uses, and of the dispnv50 side that drives it (core507d,
 head507d, sor507d). Developed and tested on Linux through VFIO with
 `nv50tool disp-*` commands, folded into the VxD when it can set the modes
 VBE sets today (M7). Sets `NV50_COREF_NATIVE_DISP` when active. Plan and
-status: `docs/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
+status: `docs/plans/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
 (2026-11-08 "M3 and M4").
 
 - `i2c.c` (M0): the bit-banged PNVIO I2C ports (`subdev/i2c/busnv50.c`,
@@ -239,7 +239,7 @@ mirror, the view math (640x480, 1024x768 and 1280x1024 aspect on 1080p
 parser on the capture card's EDID (`ref/dumps/2026-11-08-ms2130-edid.bin`,
 embedded) and a DMT descriptor, the init register sequence, RAMHT and
 ctxdma words, the pushes, interrupt and supervisor decode on the fake
-BAR0; with the card's ROM (`~/win98/gts250.rom` or `NV50_TEST_ROM`) the
+BAR0; with the card's ROM (`$VM_DIR/gts250.rom` or `NV50_TEST_ROM`) the
 whole mode set's methods (also scaled) and the three supervisor stages
 with the IED scripts and the VPLL.
 

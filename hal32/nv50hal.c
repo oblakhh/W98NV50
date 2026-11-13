@@ -347,7 +347,7 @@ DWORD WINAPI DriverInit(DWORD context)
      * 2026-11-02): DDRAW16 hands it to nv50.drv's SetPalette, which is
      * where the DAC is made fast (drv16/palette.c). */
     hi->ddCaps.dwCaps2 = DDCAPS2_WIDESURFACES;         /* the 2D engine takes up to 8192 wide */
-    /* DDFLIP_NOVSYNC and DDFLIP_INTERVAL2..4 (flip.c, docs/drivertab-plan.md
+    /* DDFLIP_NOVSYNC and DDFLIP_INTERVAL2..4 (flip.c, docs/plans/drivertab-plan.md
      * T3): the flip rate under each flag and vsync setting is what
      * `ddtest vsync` measures */
     hi->ddCaps.dwCaps2 |= DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL;
@@ -391,7 +391,7 @@ DWORD WINAPI DriverInit(DWORD context)
 /* The processes that have the DLL loaded (shared data). A process that
  * is killed gets no DLL_PROCESS_DETACH, so a count stayed above zero for
  * good and the 3D buffers (the 16 MB vertex ring among them) leaked when
- * the DLL went (OPENPOINTS.md section 2). Each detach drops its own pid
+ * the DLL went (docs/history/open-points-2026-11-13.md section 2). Each detach drops its own pid
  * and those of processes that are gone (hal_process_alive, as vxd.c gives
  * back VxD handles); the 3D buffers go when none is left. A live process
  * is never taken for gone (OpenProcess opens any live pid on Win9x); a
