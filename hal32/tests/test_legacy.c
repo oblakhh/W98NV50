@@ -146,7 +146,7 @@ static void test_kinds(void)
         if (k == LG_MAP) nmap++;
         /* the DX7 states the fixed-function keys and emit_rs read are never legacy */
         if (rs == 7 || rs == 9 || rs == 14 || rs == 15 || (rs >= 19 && rs <= 20) || (rs >= 22 && rs <= 29) ||
-            (rs >= 34 && rs <= 38) || rs == LG_RS_COLORKEYENABLE || rs == 48 || (rs >= 52 && rs <= 60) || rs >= 128)
+            (rs >= 34 && rs <= 38) || rs == LG_RS_COLORKEYENABLE || rs == LG_RS_ZBIAS || rs == 48 || (rs >= 52 && rs <= 60) || rs >= 128)
             CHECK(k == LG_NOT_LEGACY, "render state %u classified %u", (unsigned)rs, (unsigned)k);
     }
     CHECK(nmap == 10, "%u mapped states, expected 10", (unsigned)nmap);

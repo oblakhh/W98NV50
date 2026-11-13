@@ -164,6 +164,7 @@ BOOL zpass_convert(SURFREC *z, u64 dst)
     g3d_targets(p, 1, &t, z->width, z->height, 0, 0);  /* scissor and viewport rectangle: the whole buffer */
     g3d_zeta(p, 0, 0, z->width, z->height, 0, 0);      /* no Z: depth test and writes off */
     g3d_ms_mode(p, NV50_3D_MULTISAMPLE_MODE_1X1);
+    g3d_sample_mask(p, 0xFFFF);                         /* the application's mask may leave out sample 0 */
     pb_space(p, 48);
     m1(NV50_3D_MULTISAMPLE_ENABLE, 0);
     m1(NV50_3D_BLEND_ENABLE(0), 0);

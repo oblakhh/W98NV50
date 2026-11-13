@@ -181,10 +181,8 @@ stabilisation and compatibility, then OpenGL (section 6).
   F0-F5, commits `p6: fsaa:`), not run: the forced level (`nvset fsaa`,
   the tab) and the DX8 types' machinery are in the HAL behind the setting;
   the format list still advertises no type (rule 1: F6 after `d3d8test
-  fsaa` passes in the VM). Open from the code: `D3DRS_MULTISAMPLEMASK` is
-  logged and ignored although the 3D class has `MSAA_MASK(0..3)` (g3d_init
-  writes 0xffff to all four; the plan said no method exists): its bit
-  semantics would have to be measured on the card before honouring it.
+  fsaa` passes in the VM). `D3DRS_MULTISAMPLEMASK` is honoured since
+  2026-11-13 (`MSAA_MASK`, bit n = sample n, measured; STATUS.md).
   The 8x resolve keeps one 2w x h intermediate per shadow (two per
   double-buffered chain), not one shared; 12 MB at 1024x768x32.
 - **L6V5U5 bump maps** (2026-11-10, branch `op910`): the G92 reads the
@@ -523,7 +521,10 @@ stabilisation and compatibility, then OpenGL (section 6).
   (fixtures `10_epilogue.txt`, test_ff `test_fog_behind_vs`), and the
   card runner only checks it at w = 1 (`shader/tests/gpu/gpu_stage.c`).
 - **D3DRS_WRAP0-7** (cylindrical texture wrapping) is not emulated
-  (FF.md §8).
+  (FF.md §8). The G92 has no such interpolation (D3D10 dropped it); it
+  would need per-triangle texture coordinate fixes on the CPU or in a
+  geometry program. Wine does not do it either. Left until a game
+  needs it (owner, 2026-11-13).
 - **Pre-DX7 behaviour** (owner 2026-11-10: legacy support down to DX5
   wanted, without costing performance). Seen 2026-11-10 with Motorhead
   (interface 1): the runtime fills the DX7 ContextCreate structure
@@ -540,8 +541,9 @@ stabilisation and compatibility, then OpenGL (section 6).
   TEXTUREADDRESS(U/V), BORDERCOLOR, MIPMAPLODBIAS and ANISOTROPY become
   stage-0 states (`hal32/d3d/legacy.c`, Wine's ddraw table); the DX5/6
   states nothing draws (ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
-  STIPPLE*, EDGEANTIALIAS, ZBIAS) are logged once (COLORKEYENABLE too until
-  2026-11-10, now drawn: colour keying in section 2); and
+  STIPPLE*, EDGEANTIALIAS) are logged once (COLORKEYENABLE too until
+  2026-11-10, now drawn: colour keying in section 2; ZBIAS until
+  2026-11-13, now a polygon offset on every interface, STATUS.md); and
   D3DRS_DITHERENABLE dithers into 16-bpp targets in the pixel programs
   (no hardware switch: a 4x4 ordered dither after fog,
   `shader/frontend/dither.c`; 32-bpp targets ignore it, programs
@@ -563,8 +565,9 @@ stabilisation and compatibility, then OpenGL (section 6).
     (branch `legacy2`); dwTextureBlendCaps and D3DPRASTERCAPS_DITHER
     are offered again in its last commit, conditional on it (section 3
     "Caps without a test of their own");
-  - DX6-and-older lighting (attenuation) for these interfaces: the
-    runtime does their T&L today (FF.md section 8);
+  - DX6-and-older lighting (attenuation): *closed 2026-11-13, nothing
+    to do.* These interfaces have no hardware T&L; the runtime lights
+    with its own DX6 rules and sends TL vertices (FF.md section 8);
   - WRAPU/V are WRAP0's DX5 form, not emulated either (above);
   - the dither runs in the pixel program, before blending (hardware
     dithers the blend's result): a blended draw dithers its source only.

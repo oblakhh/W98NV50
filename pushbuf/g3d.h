@@ -106,6 +106,10 @@ void g3d_zeta(struct pb *p, gpu_addr addr, u32 format, u32 w, u32 h, u32 ms_x, u
  * state.c:254). g3d_init leaves both at 1X1 / 0. */
 void g3d_ms_mode(struct pb *p, u32 mode);
 void g3d_ms_enable(struct pb *p, u32 enable);
+/* the sample mask (bit n: sample n is written), as
+ * nv50_validate_sample_mask: the 16-bit mask into all four MSAA_MASK
+ * words; g3d_init leaves 0xffff (every sample) */
+void g3d_sample_mask(struct pb *p, u32 mask);
 
 /* nv50_clear (surface.c:457-562): all four components of targets 0..n-1 */
 void g3d_clear_color(struct pb *p, u32 n, const float rgba[4]);

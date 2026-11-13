@@ -1332,6 +1332,30 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-13 (night), **ZBIAS as a polygon offset, D3DRS_MULTISAMPLEMASK
+  through MSAA_MASK** (hal32/d3d/draw.c emit_rs; caps: RASTERCAPS_ZBIAS).
+  Measured in the VM (logs in ~/nvlegacy-traces/2026-11-13-zbias-mask/):
+  - `POLYGON_OFFSET_UNITS` on a Z32_FLOAT buffer is in GL's units
+    (2^-24 for depths in [0.5, 1)): Mesa's nv50 `offset_units * 2.0f`
+    gave twice the offset (d3d8test's sweeps: ZBIAS 1 on D16 moved by 2
+    D16 steps at 0.5 and 0.9, ZBIAS 16 on D24S8 by 32 2^-24 steps). With
+    the units as GL's, ZBIAS n is n steps of the application's Z format
+    (2^-16 for a 16-bit buffer, the units scaled by 256; 2^-24 for 32
+    bits): the boundary at exactly 8 of 8 eighths in all four sweeps
+    (LESS fails at equality). FACTOR -n (Wine's legacy depth bias): a
+    decal with its own vertices on a plane tilted from 0.3 to 0.9 shows
+    whole with ZBIAS 1. d3d8test, d3dtest (DX7 on 16- and 32-bit Z) and
+    `d3dtest legacy` (IDirect3DDevice3 and 2): 0 failures.
+  - `MSAA_MASK(0..3)`, the same 16-bit mask in all four words (Mesa's
+    nv50_validate_sample_mask): bit n writes sample n; masks 0, 1, 3,
+    7, ... add one sample each and every single bit is one sample, at
+    2x, 4x and 8x (8x's two-pass resolve included), full screen and
+    windowed, X8R8G8B8/A8R8G8B8/R5G6B5 (d3d8test fsaa: 0 failures). The
+    mask also applies with MULTISAMPLE_ENABLE 0 (MULTISAMPLEANTIALIAS
+    FALSE, mask 01: one sample's share). Only on the application's own
+    multisampled targets; a forced level's chain gets 0xffff (D3D: no
+    effect on a single-sample buffer; masks 0 and 1 draw whole). Clears
+    and the Z conversion pass set 0xffff first.
 - 2026-11-13, **nvinput.vxd: input injection below USER verified in the VM**
   (branch `nvinput` merged, 5cbb2d2; nvagent 1.1 updated over the network).
   Loads dynamically (VMM_GetDDBList: VMM's DDB first, 86 devices; VKD 2.10

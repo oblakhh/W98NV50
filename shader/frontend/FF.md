@@ -383,8 +383,9 @@ section 6 for the choice and for filtering.
   blended draw's result is the blend of a dithered source with the
   undithered destination (hardware dithers the blend's result).
 * **Pre-DX7 behaviour**: DX6-and-older lighting (different attenuation)
-  is not handled; the runtime does T&L for those interfaces and sends
-  TL vertices. DX5 `TEXTUREMAPBLEND` and the other DX5/DX6 texture
+  is not these programs' job: those interfaces have no hardware T&L, so
+  the runtime transforms and lights with its own (DX6) rules and sends
+  TL vertices; nothing is missing. DX5 `TEXTUREMAPBLEND` and the other DX5/DX6 texture
   render states reach the HAL and become stage-0 states there
   (`hal32/d3d/legacy.c`, 2026-11-10), so these generators only ever see
   stage states.

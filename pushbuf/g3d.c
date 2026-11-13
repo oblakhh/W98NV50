@@ -234,6 +234,14 @@ void g3d_ms_enable(struct pb *p, u32 enable)
     m1(p, NV50_3D_MULTISAMPLE_ENABLE, enable ? 1 : 0);
 }
 
+void g3d_sample_mask(struct pb *p, u32 mask)
+{
+    u32 i;
+    pb_space(p, 5);
+    pb_begin(p, NV50_SUBCH_3D, NV50_3D_MSAA_MASK(0), 4);
+    for (i = 0; i < 4; i++) pb_push(p, mask & 0xffff);
+}
+
 void g3d_clear_color(struct pb *p, u32 n, const float rgba[4])
 {
     u32 i;

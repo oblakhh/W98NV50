@@ -246,8 +246,9 @@ static __inline u32 legacy_kind(u32 rs, u32 *def)
     case LG_RS_LINEPATTERN:             /* no LINEPATTERNREP cap */
     case LG_RS_STIPPLEDALPHA: case LG_RS_STIPPLEENABLE:  /* no stipple caps */
     case LG_RS_EDGEANTIALIAS:           /* no ANTIALIASEDGES cap */
-    case LG_RS_ZBIAS:                  /* no ZBIAS cap (any interface) */
         return LG_UNSUPPORTED;
+    case LG_RS_ZBIAS:                   /* the DX7 state as it is (emit_rs: polygon offset; ZBIAS cap) */
+        return LG_NOT_LEGACY;
     default:
         if (rs >= LG_RS_STIPPLEPATTERN00 && rs <= LG_RS_STIPPLEPATTERN31) return LG_IGNORE;  /* only with STIPPLEENABLE */
         return LG_NOT_LEGACY;

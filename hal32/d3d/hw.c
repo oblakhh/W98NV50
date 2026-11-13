@@ -202,6 +202,7 @@ void d3dhw_forget(SURFREC *r)
 
 SURFREC *d3dhw_bound_z(void) { return hw.z; }
 DWORD    d3dhw_bound_ms(void) { return hw.rt && hw.rt->ms ? hw.rt->ms : 1; }
+BOOL     d3dhw_bound_ms_app(void) { return hw.rt && hw.rt->ms > 1 && !hw.rt->ms_forced; }
 
 static SURFREC *rec_of(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
@@ -261,6 +262,9 @@ void d3dhw_clear(D3DCTX *c, DWORD flags, DWORD color, float z, DWORD stencil, co
          * every draw; review 2026-11-10); emit_rs puts the render state's
          * value back before the next draw */
         g3d_ms_enable(chan_pb(), 1);
+        /* and every sample whatever D3DRS_MULTISAMPLEMASK says (the
+         * mask is the draws'; d3d8test's mask scenes clear between masks) */
+        g3d_sample_mask(chan_pb(), 0xFFFF);
         c->dirty |= D3DDIRTY_RS;
     }
     rgba[0] = (float)((color >> 16) & 0xFF) / 255.0f;

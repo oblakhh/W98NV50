@@ -91,7 +91,15 @@ Design decisions taken for D1 (2026-11-03):
   counted in vid_gpu_used, the GPU-only budget (surface.c); a level that
   does not fit falls back one level, logged.
   MULTISAMPLE_ENABLE follows D3DRS_MULTISAMPLEANTIALIAS (default TRUE);
-  MULTISAMPLEMASK is logged and ignored.
+  MULTISAMPLEMASK goes into MSAA_MASK (bit n: sample n) on the
+  application's own multisampled targets, 0xffff on a forced level's
+  (D3D: no effect on a single-sample buffer) and for clears
+  (STATUS.md 2026-11-13).
+- ZBIAS (DX5-DX8, D3DPRASTERCAPS_ZBIAS) is a polygon offset toward the
+  viewer: factor -n, units -n steps of the Z format the application
+  asked for (2^-16 on a 16-bit buffer, 2^-24 on a 32-bit one; the
+  buffers are all Z32_FLOAT, whose unit is 2^-24 over [0.5, 1)), Wine's
+  legacy depth bias (draw.c emit_rs; measured, STATUS.md 2026-11-13).
 - Z buffers are block-linear Z32_FLOAT (kind 0x40), or Z32_FLOAT with an
   8-bit stencil (kind 0x60), whatever depth the application asked for.
   Mesa's kinds for Z16 and Z24S8 are bank-swizzled, which the core does
@@ -460,12 +468,14 @@ section 3 "Pre-DX7 behaviour"):
   TRANSLUCENTSORTINDEPENDENT and the stipple pattern words are ignored
   (the hardware does what they ask, or they need a state that is
   logged); ANTIALIAS, WRAPU/V, LINEPATTERN, ROP2, PLANEMASK,
-  STIPPLEDALPHA, STIPPLEENABLE, EDGEANTIALIAS and ZBIAS
+  STIPPLEDALPHA, STIPPLEENABLE and EDGEANTIALIAS
   are not drawn (no caps bit claims them) and logged once when set to
   other than their default. COLORKEYENABLE is a DX7 state as well and
-  goes the DX7 way (colour keying below). Nothing of this runs per draw;
-  DX7+ contexts are untouched. Open: DX6 lighting (attenuation) for these
-  interfaces (the runtime does their T&L today, FF.md section 8).
+  goes the DX7 way (colour keying below), and so does ZBIAS (a polygon
+  offset, above). Nothing of this runs per draw; DX7+ contexts are
+  untouched. DX6-and-older lighting (attenuation) is the runtime's: these
+  interfaces have no hardware T&L, so the runtime lights and sends TL
+  vertices (FF.md section 8).
 - **Colour keying** (D3DRENDERSTATE_COLORKEYENABLE, DX5-7; 2026-11-10,
   branch `op910`): with the state on and a source colour key on stage
   0's texture (the surface local's DDRAWISURF_HASCKEYSRCBLT and

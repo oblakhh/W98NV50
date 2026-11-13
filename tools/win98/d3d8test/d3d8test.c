@@ -44,7 +44,13 @@
  * MultiSampleType where the format list offers it (docs/fsaa-plan.md
  * F3/F5): the conformance triangle's edge pixels against the sample
  * table of core/msaa.c, MULTISAMPLEANTIALIAS FALSE, a Lock between
- * draws, what CheckDeviceMultiSampleType answers.
+ * draws, what CheckDeviceMultiSampleType answers, D3DRS_MULTISAMPLEMASK
+ * (each bit one sample on the application's targets, no effect on a
+ * forced level).
+ *
+ * ZBIAS (scene_zbias): coplanar rectangles at three depths, the offset
+ * swept in eighths of a Z step on D16 and D24S8 ("info: ZBIAS ..."), a
+ * decal on a tilted plane.
  *
  * Limits (limit_tests, `d3d8test limits` alone): a 4096x4096 texture
  * sampled across its whole range and at its far corner, WRAP at texel
@@ -3115,6 +3121,133 @@ static void limit_tests(void)
 
 typedef void (*SCENE)(void);
 
+/* D3DRS_ZBIAS (D3DPRASTERCAPS_ZBIAS): with ZFUNC LESS, a rectangle drawn
+ * over a red one at the same depth shows only with a bias; one drawn
+ * behind by j steps shows while the bias is larger. One ZBIAS step is
+ * meant to be one step of the application's Z format (hal32 draw.c
+ * emit_rs: 2^-16 on D16, 2^-24 on a 32-bit format, for depths in
+ * [0.5, 1)), so the sweeps' boundaries lie at j = 8 of steps an eighth of
+ * the bias; j 7..9 are not judged, the boundary found is printed
+ * ("info: ZBIAS ..."). Rows of 12 pixels:
+ *   0  coplanar at 0.5:  ZBIAS 0 (red stays), 1, 4, 16 (green)
+ *   1  coplanar at 0.9;  2  coplanar at 0.25 (the unit is half there)
+ *   3  ZBIAS 1 at 0.5, green behind by j * 2^-19, j = 1..16
+ *   4  ZBIAS 1 at 0.9, the same;  5  ZBIAS 16 at 0.5, by j * 2^-15
+ *   6  a decal on a plane tilted from 0.3 to 0.9 across, its own
+ *      vertices on the plane, ZBIAS 1: green throughout
+ * then on a D24S8 buffer (g_z24): 7  coplanar ZBIAS 1 at 0.5;
+ *   8  ZBIAS 16 at 0.5, behind by j * 2^-23 */
+#define ZB_RED 0x00FF0000
+#define ZB_GREEN 0x0000FF00
+static IDirect3DSurface8 *g_z24;
+
+static void zb_rect(int x0, int y0, int x1, int y1, float z, DWORD bias, DWORD c)
+{
+    TLV v[6];
+    int k;
+    rect_list(v, x0, y0, x1, y1, c);
+    for (k = 0; k < 6; k++) v[k].z = z;
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZBIAS, bias);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+}
+
+static int zb_y(int row) { return 2 + row * 14; }
+
+static void zb_coplanar(int row, float z)
+{
+    static const DWORD bias[4] = { 0, 1, 4, 16 };
+    int y = zb_y(row), i;
+    zb_rect(8, y, 120, y + 12, z, 0, ZB_RED);
+    for (i = 0; i < 4; i++) {
+        zb_rect(8 + 28 * i, y, 36 + 28 * i, y + 12, z, bias[i], ZB_GREEN);
+        want_rect(8 + 28 * i, y, 36 + 28 * i, y + 12, bias[i] ? ZB_GREEN : ZB_RED);
+    }
+}
+
+static void zb_sweep(int row, float z, DWORD bias, float step)
+{
+    int y = zb_y(row), j, x;
+    zb_rect(8, y, 120, y + 12, z, 0, ZB_RED);
+    for (j = 1; j <= 16; j++) {
+        x = 8 + 7 * (j - 1);
+        zb_rect(x, y, x + 7, y + 12, z + step * (float)j, bias, ZB_GREEN);
+        want_rect(x, y, x + 7, y + 12, j <= 6 ? ZB_GREEN : ZB_RED);
+        if (j >= 7 && j <= 9) {
+            int yy, xx;
+            for (yy = y; yy < y + 12; yy++)
+                for (xx = x; xx < x + 7; xx++) anyok[yy][xx] = 1;
+        }
+    }
+}
+
+static void scene_zbias(void)
+{
+    TLV v[6];
+    int y = zb_y(6), k;
+    float x0 = 8.0f, x1 = 120.0f, d0 = 20.0f, d1 = 108.0f;
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZWRITEENABLE, TRUE);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZFUNC, D3DCMP_LESS);
+    IDirect3DDevice8_SetVertexShader(g_dev, TLV_FVF);
+    want_fill(0x00202020);
+    zb_coplanar(0, 0.5f);
+    zb_coplanar(1, 0.9f);
+    zb_coplanar(2, 0.25f);
+    zb_sweep(3, 0.5f, 1, 1.0f / 524288.0f);
+    zb_sweep(4, 0.9f, 1, 1.0f / 524288.0f);
+    zb_sweep(5, 0.5f, 16, 1.0f / 32768.0f);
+    /* the tilted plane z = 0.3 + 0.6 (x - 8) / 112 */
+    rect_list(v, 8, y, 120, y + 12, ZB_RED);
+    for (k = 0; k < 6; k++) v[k].z = 0.3f + 0.6f * (v[k].x - x0) / (x1 - x0);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZBIAS, 0);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+    rect_list(v, (int)d0, y, (int)d1, y + 12, ZB_GREEN);
+    for (k = 0; k < 6; k++) v[k].z = 0.3f + 0.6f * (v[k].x - x0) / (x1 - x0);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZBIAS, 1);
+    IDirect3DDevice8_DrawPrimitiveUP(g_dev, D3DPT_TRIANGLELIST, 2, v, sizeof(TLV));
+    want_rect(8, y, 120, y + 12, ZB_RED);
+    want_rect(20, y, 108, y + 12, ZB_GREEN);
+    /* a 32-bit Z format: one step is 2^-24 */
+    if (g_z24 && SUCCEEDED(IDirect3DDevice8_SetRenderTarget(g_dev, g_rt, g_z24))) {
+        IDirect3DDevice8_Clear(g_dev, 0, NULL, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+        y = zb_y(7);
+        zb_rect(8, y, 120, y + 12, 0.5f, 0, ZB_RED);
+        zb_rect(8, y, 64, y + 12, 0.5f, 0, ZB_GREEN);
+        zb_rect(64, y, 120, y + 12, 0.5f, 1, ZB_GREEN);
+        want_rect(8, y, 64, y + 12, ZB_RED);
+        want_rect(64, y, 120, y + 12, ZB_GREEN);
+        zb_sweep(8, 0.5f, 16, 1.0f / 8388608.0f);
+        IDirect3DDevice8_SetRenderTarget(g_dev, g_rt, g_z);
+    }
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZBIAS, 0);
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_ZENABLE, FALSE);
+}
+
+/* the sweeps' boundaries: the last green column of each, as the bias's
+ * offset in eighths of the bias the format's step makes (8 = exact) */
+static void zbias_report(void)
+{
+    static const struct { int row; const char *what; } r[4] = {
+        { 3, "ZBIAS 1 at 0.5 on D16" }, { 4, "ZBIAS 1 at 0.9 on D16" }, { 5, "ZBIAS 16 at 0.5 on D16" },
+        { 8, "ZBIAS 16 at 0.5 on D24S8" } };
+    D3DLOCKED_RECT lr;
+    int i, j;
+    if (FAILED(IDirect3DSurface8_LockRect(g_rt, &lr, NULL, D3DLOCK_READONLY))) return;
+    for (i = 0; i < 4; i++) {
+        int y = zb_y(r[i].row) + 6, last = 0;
+        if (r[i].row == 8 && !g_z24) continue;
+        for (j = 1; j <= 16; j++) {
+            int x = 8 + 7 * (j - 1) + 3;
+            const BYTE *p = (const BYTE *)lr.pBits + y * lr.Pitch + x * (g_bpp / 8);
+            DWORD got = widen(g_bpp == 16 ? *(const WORD *)p : *(const DWORD *)p);
+            if (chan_diff(got, ZB_GREEN) < 64) last = j;
+        }
+        say("info: %s: green up to %d of 16 eighths behind (the offset is %d to %d eighths of one Z step a "
+            "ZBIAS unit; 8 = one step)", r[i].what, last, last, last + 1);
+    }
+    IDirect3DSurface8_UnlockRect(g_rt);
+}
+
 static void run(SCENE s, const char *name, int tol)
 {
     void (*after)(void) = g_after;
@@ -3312,6 +3445,16 @@ static void tests(void)
         0);
     run(scene_points_lines, "points, lines, a line strip", 0);
     run(scene_depth, "depth test LESS on D16", 0);
+    {
+        D3DCAPS8 zc;
+        HRESULT hz = IDirect3DDevice8_CreateDepthStencilSurface(g_dev, W, H, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, &g_z24);
+        if (FAILED(hz)) { g_z24 = NULL; say("info: no D24S8 depth buffer (%08lx): ZBIAS rows 7-8 not drawn", hz); }
+        if (SUCCEEDED(IDirect3DDevice8_GetDeviceCaps(g_dev, &zc)))
+            say("info: D3DPRASTERCAPS_ZBIAS %s", (zc.RasterCaps & D3DPRASTERCAPS_ZBIAS) ? "advertised" : "not advertised");
+        g_after = zbias_report;
+        run(scene_zbias, "ZBIAS: coplanar at 0.5, 0.9, 0.25; offsets on D16 and D24S8; a decal on a tilted plane", 0);
+        if (g_z24) { IDirect3DSurface8_Release(g_z24); g_z24 = NULL; }
+    }
     g_arg = 1;
     run(scene_light, "a directional light with index 1000", 2);
     g_arg = 0;
@@ -3961,6 +4104,95 @@ static BOOL fsaa_compare(IDirect3DDevice8 *dev, int ox, int oy, int w, int h, DW
     return bad == 0;
 }
 
+/* D3DRS_MULTISAMPLEMASK: a rectangle in FS_FG over FS_BG drawn with the
+ * mask, read at its centre from the front buffer after Present: on an
+ * N-sample target of the application's (MultiSampleType) the pixel
+ * resolves to mix(bg, fg, k / N) for k the mask's bits below N, so each
+ * mask (1 << i) - 1 adds a sample and each single bit is one; on a
+ * forced level the application has a single-sample buffer, where the
+ * mask has "no effect": FS_FG. MULTISAMPLEANTIALIAS FALSE with the mask
+ * of one sample is printed only ("info:"; D3D's docs say nothing). */
+static DWORD fs_pixel(IDirect3DDevice8 *dev, int x, int y)
+{
+    IDirect3DSurface8 *img = NULL;
+    D3DLOCKED_RECT lr;
+    DWORD v = 0xFFFFFFFF;
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    if (FAILED(IDirect3DDevice8_CreateImageSurface(dev, sw, sh, D3DFMT_A8R8G8B8, &img)) || !img) return v;
+    if (SUCCEEDED(IDirect3DDevice8_GetFrontBuffer(dev, img)) &&
+        SUCCEEDED(IDirect3DSurface8_LockRect(img, &lr, NULL, D3DLOCK_READONLY))) {
+        v = *(const DWORD *)((const BYTE *)lr.pBits + y * lr.Pitch + x * 4) & 0x00FFFFFF;
+        IDirect3DSurface8_UnlockRect(img);
+    }
+    IDirect3DSurface8_Release(img);
+    return v;
+}
+
+static DWORD fs_mix(DWORD k, DWORD N)
+{
+    DWORD c, out = 0;
+    for (c = 0; c < 24; c += 8) {
+        DWORD b = (FS_BG >> c) & 0xFF, f = (FS_FG >> c) & 0xFF;
+        out |= ((b * (N - k) + f * k + N / 2) / N) << c;
+    }
+    return out;
+}
+
+static DWORD fs_masked(IDirect3DDevice8 *dev, DWORD mask)
+{
+    TLV r[6];
+    float x0 = 19.5f, y0 = 69.5f, x1 = 59.5f, y1 = 109.5f;
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, FS_BG, 1.0f, 0);
+    if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEMASK, mask);
+        r[0] = tv(x0, y0, FS_FG); r[1] = tv(x1, y0, FS_FG); r[2] = tv(x0, y1, FS_FG);
+        r[3] = tv(x1, y0, FS_FG); r[4] = tv(x1, y1, FS_FG); r[5] = tv(x0, y1, FS_FG);
+        IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLELIST, 2, r, sizeof(TLV));
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEMASK, 0xFFFFFFFF);
+        IDirect3DDevice8_EndScene(dev);
+    }
+    IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+    pump();
+    return fs_pixel(dev, 40, 90);
+}
+
+static DWORD popcount(DWORD v)
+{
+    DWORD n = 0;
+    while (v) { n += v & 1; v >>= 1; }
+    return n;
+}
+
+static void fsaa_mask(IDirect3DDevice8 *dev, const char *what, DWORD N, BOOL app, int tol)
+{
+    DWORD masks[20], n = 0, i, bad = 0;
+    char line[256];
+    if (app) {
+        for (i = 0; i <= N; i++) masks[n++] = (1u << i) - 1;      /* 0, 1, 3, 7, ... */
+        for (i = 1; i < N; i++) masks[n++] = 1u << i;             /* each other single sample */
+    } else {
+        masks[n++] = 1;
+        masks[n++] = 0;
+    }
+    lstrcpyA(line, "");
+    for (i = 0; i < n; i++) {
+        DWORD got = fs_masked(dev, masks[i]), want = app ? fs_mix(popcount(masks[i] & ((1u << N) - 1)), N) : FS_FG;
+        if (chan_diff(got, want) > tol) {
+            bad++;
+            say("     %s: MULTISAMPLEMASK %02lx gives %06lx, want %06lx", what, masks[i], got, want);
+        }
+        if (lstrlenA(line) < 200) wsprintfA(line + lstrlenA(line), " %02lx:%06lx", masks[i], got);
+    }
+    check(bad == 0, "%s, MULTISAMPLEMASK (%s): %lu of %lu masks wrong;%s", what,
+          app ? "bit n writes sample n" : "no effect on a forced level", bad, n, line);
+    if (app) {
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, FALSE);
+        say("info: %s, MULTISAMPLEANTIALIAS FALSE, MULTISAMPLEMASK 01: %06lx (all %06lx, none %06lx, one sample %06lx)",
+            what, fs_masked(dev, 1), FS_FG, FS_BG, fs_mix(1, N));
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, TRUE);
+    }
+}
+
 static BOOL fsaa_set(DWORD level)
 {
     struct nv50_settings s, got;
@@ -4089,6 +4321,7 @@ static void fsaa_forced(IDirect3D8 *d3d, HWND hwnd, D3DFORMAT fmt, DWORD level)
         } else {
             check(FALSE, "%s: GetBackBuffer (%08lx)", what, hr);
         }
+        fsaa_mask(dev, what, N, FALSE, tol);
     }
     IDirect3DDevice8_Release(dev);
 }
@@ -4102,7 +4335,7 @@ static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, BOOL windowed, D3DFORMAT f
     IDirect3DDevice8 *dev = NULL;
     D3DPRESENT_PARAMETERS pp;
     HRESULT hr, hz;
-    char what[96];
+    char what[96], what2[128];
     int tol = (fmt == D3DFMT_R5G6B5 ? 8 : 2) + (type == 8 ? 1 : 0);
     wsprintfA(what, "fsaa explicit %lux %s %s %s", type, windowed ? "windowed" : "full screen",
               fmt == D3DFMT_R5G6B5 ? "R5G6B5" : fmt == D3DFMT_A8R8G8B8 ? "A8R8G8B8" : "X8R8G8B8", zfmt == D3DFMT_D16 ? "D16" : zfmt == D3DFMT_D24S8 ? "D24S8" : "D24X8");
@@ -4140,8 +4373,10 @@ static void fsaa_explicit(IDirect3D8 *d3d, HWND hwnd, BOOL windowed, D3DFORMAT f
     fsaa_scene(dev, 0, 0, FS_FG);
     IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
     pump();
-    lstrcatA(what, ", MULTISAMPLEANTIALIAS FALSE");
-    fsaa_compare(dev, 0, 0, 128, 128, type, tol, TRUE, what);
+    wsprintfA(what2, "%s, MULTISAMPLEANTIALIAS FALSE", what);
+    fsaa_compare(dev, 0, 0, 128, 128, type, tol, TRUE, what2);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_MULTISAMPLEANTIALIAS, TRUE);
+    fsaa_mask(dev, what, type, TRUE, tol);
     IDirect3DDevice8_Release(dev);
     pump();
 }

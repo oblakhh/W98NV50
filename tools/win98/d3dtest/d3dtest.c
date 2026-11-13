@@ -48,6 +48,11 @@
  * application's choice), and a Lock of the back buffer between two draws
  * (a game's HUD) keeping both the written pixels and the edges.
  *
+ * ZBIAS (zbias_tests, and L3/L2 in the legacy scenes): coplanar
+ * rectangles with ZBIAS 0/1/16 and the offset of one bias against
+ * rectangles behind by eighths of a Z step, on 16- and 32-bit buffers,
+ * against the computed picture.
+ *
  * D4 (transform and lighting): scenes of untransformed vertices on the
  * T&L HAL device against the RGB device, whose transform and lighting is
  * the runtime's software pipeline: transforms with a perspective
@@ -2769,11 +2774,96 @@ static void d3_bump(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     g_managed = FALSE;
 }
 
+/* D3DRENDERSTATE_ZBIAS (D3DPRASTERCAPS_ZBIAS) through IDirect3DDevice7
+ * and the legacy interfaces, on the HAL against the computed picture
+ * (d3d8test's ZBIAS lines measure the offset). Rows: a red rectangle at
+ * 0.5 (ZFUNC ALWAYS), over it with ZFUNC LESS green ones at the same
+ * depth with ZBIAS 0 (red stays), 1, 16; the same at 0.9; between them a
+ * sweep: green behind the red by j steps of an eighth of what ZBIAS
+ * zb_bias makes on the Z format (a 16-bit buffer: one ZBIAS unit is
+ * 2^-16; 32 bits: 2^-24), j = 1..16 in 4-pixel columns, green up to
+ * j = 6, red from j = 10. Pixel edges at .5: no fill-rule cases. */
+typedef void (*ZBQUAD)(void *dev, int x0, int y0, int x1, int y1, float z, DWORD bias, DWORD func, DWORD c);
+static DWORD zb_bias = 1;
+static float zb_step = 1.0f / 524288.0f;
+
+static void zb_layout(ZBQUAD q, void *d)
+{
+    static const DWORD bias[3] = { 0, 1, 16 };
+    static const int ys[2] = { 2, 30 };
+    static const float zs[2] = { 0.5f, 0.9f };
+    int r, i, j;
+    for (r = 0; r < 2; r++) {
+        q(d, 2, ys[r], 68, ys[r] + 12, zs[r], 0, D3DCMP_ALWAYS, 0xFFFF0000);
+        for (i = 0; i < 3; i++) q(d, 2 + 22 * i, ys[r], 24 + 22 * i, ys[r] + 12, zs[r], bias[i], D3DCMP_LESS, 0xFF00FF00);
+    }
+    q(d, 2, 16, 66, 28, 0.5f, 0, D3DCMP_ALWAYS, 0xFFFF0000);
+    for (j = 1; j <= 16; j++)
+        q(d, 2 + 4 * (j - 1), 16, 6 + 4 * (j - 1), 28, 0.5f + zb_step * (float)j, zb_bias, D3DCMP_LESS, 0xFF00FF00);
+}
+
+static DWORD want_zbias(DWORD x, DWORD y)
+{
+    DWORD j;
+    if ((y >= 2 && y < 14) || (y >= 30 && y < 42)) {
+        if (x >= 2 && x < 24) return 0xFF0000;
+        if (x >= 24 && x < 68) return 0x00FF00;
+    }
+    if (y >= 16 && y < 28 && x >= 2 && x < 66) {
+        j = (x - 2) / 4 + 1;
+        return j <= 6 ? 0x00FF00 : j <= 9 ? NOCHECK : 0xFF0000;
+    }
+    return 0x101010;
+}
+
+static void zb_quad7(void *dev, int x0, int y0, int x1, int y1, float z, DWORD bias, DWORD func, DWORD c)
+{
+    LPDIRECT3DDEVICE7 d = (LPDIRECT3DDEVICE7)dev;
+    TLV v[4];
+    DWORD i;
+    for (i = 0; i < 4; i++) {
+        v[i].x = (float)((i & 1) ? x1 : x0) - 0.5f;
+        v[i].y = (float)((i & 2) ? y1 : y0) - 0.5f;
+        v[i].z = z;
+        v[i].rhw = 1.0f;
+        v[i].c = c;
+        v[i].s = 0;
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, func);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZBIAS, bias);
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TLV_FVF, v, 4, 0);
+}
+
+static void scene_zbias(LPDIRECT3DDEVICE7 d)
+{
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    zb_layout(zb_quad7, d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZBIAS, 0);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
+static void zbias_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    zb_bias = 1;
+    zb_step = 1.0f / 524288.0f;         /* 2^-19: an eighth of 2^-16 */
+    expect_scene(dd, d3d, scene_zbias, "ZBIAS on a 16-bit Z buffer: coplanar at 0.5 and 0.9, ZBIAS 1's offset", want_zbias, 0);
+    g_z24 = TRUE;
+    zb_bias = 16;
+    zb_step = 1.0f / 8388608.0f;        /* 2^-23: an eighth of 16 x 2^-24 */
+    expect_scene(dd, d3d, scene_zbias, "ZBIAS on a 32-bit Z buffer: coplanar at 0.5 and 0.9, ZBIAS 16's offset", want_zbias, 0);
+    g_z24 = FALSE;
+    zb_bias = 1;
+    zb_step = 1.0f / 524288.0f;
+}
+
 static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
 {
     static char names[5][40];
     DWORD f;
     phase = "D3";
+    zbias_tests(dd, d3d);
     for (f = 0; f < 5; f++) {
         scene_fmt = f;
         wsprintfA(names[f], "point sampling, %s", tfmt[f].name);
@@ -3813,6 +3903,26 @@ static void l_ckey_scenes(void)
     ck_fmt = TF_X8R8G8B8;
 }
 
+/* ZBIAS through IDirect3DDevice3 / IDirect3DDevice2 (scene_zbias's rows
+ * on the 16-bit Z buffer) */
+static void zb_quadl(void *dev, int x0, int y0, int x1, int y1, float z, DWORD bias, DWORD func, DWORD c)
+{
+    LDEV *d = (LDEV *)dev;
+    l_rs(d, D3DRENDERSTATE_ZFUNC, func);
+    l_rs(d, D3DRENDERSTATE_ZBIAS, bias);
+    l_quad_z(d, (float)x0 - 0.5f, (float)y0 - 0.5f, (float)x1 - 0.5f, (float)y1 - 0.5f, 0.0f, 0.0f, 1.0f, 1.0f, c, z);
+}
+
+static void lscene_zbias(LDEV *d)
+{
+    l_base(d);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    zb_layout(zb_quadl, d);
+    l_rs(d, D3DRENDERSTATE_ZBIAS, 0);
+    l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
+}
+
 static void l_scenes(void)
 {
     static const struct { DWORD v; const char *name; BOOL adv; } blends[] = {
@@ -3859,6 +3969,7 @@ static void l_scenes(void)
     l_compare(lscene_address_uv, "TEXTUREADDRESSU/V apart", 0);
     l_compare(lscene_flat, "SHADEMODE FLAT with a MODULATE texture: colours flat, coordinates interpolated", 4);
     l_zbuf = TRUE;
+    l_expect(lscene_zbias, "ZBIAS on a 16-bit Z buffer: coplanar at 0.5 and 0.9, ZBIAS 1's offset", want_zbias, 0);
     l_compare(lscene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, Z written back "
               "(Motorhead's lights)", 12);
     l_zbuf = FALSE;

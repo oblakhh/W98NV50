@@ -134,9 +134,10 @@ if that ever changes.
   `D3DRS_MULTISAMPLEANTIALIAS` (161, default TRUE) maps onto it.
 - `MULTISAMPLE_CTRL` (0x153c): `ALPHA_TO_COVERAGE` bit 0, `ALPHA_TO_ONE`
   bit 4. DX8 has no API for either; stays 0 (open question 6).
-- Sample mask: no method in the rnndb; nouveau's context image holds
-  `MSAA_MASK` 4 x 0xffff (ctxnv50.c:1771). `D3DRS_MULTISAMPLEMASK`
-  (162) is logged and ignored.
+- Sample mask: `MSAA_MASK(0..3)` (0x0fbc, in the rnndb after all;
+  Mesa's nv50_validate_sample_mask writes the 16-bit mask to all four).
+  `D3DRS_MULTISAMPLEMASK` (162) is honoured since 2026-11-13: bit n
+  writes sample n, measured at 2x/4x/8x (docs/hw/STATUS.md).
 - Clears: Mesa sets `MULTISAMPLE_MODE` to the surface's mode around
   `CLEAR_BUFFERS` (`nv50_surface.c:335, 431`); our `g3d_clear` runs with
   the bound framebuffer, whose mode is already set (I; F1 checks the
@@ -776,9 +777,9 @@ one implementer: F0 -> F1 code -> (card block: F1 run) -> F2 -> F3 ->
    chain, not live (a live change would need freeing and re-attaching
    every shadow with the picture carried over). *Recommendation:* as
    planned; the tab says so.
-10. **`D3DRS_MULTISAMPLEMASK`** cannot be honoured (no method; context
-    image only). DX8 games rarely use it. *Recommendation:* log and
-    ignore; `D3DPRASTERCAPS_*` has no cap for it to withhold.
+10. **`D3DRS_MULTISAMPLEMASK`**: *closed 2026-11-13.* The method exists
+    (`MSAA_MASK`); honoured on the application's multisampled targets,
+    0xffff on a forced level and for clears (STATUS.md).
 
 ## 8. Reviewers' checklist for the owner's session
 

@@ -119,7 +119,7 @@ static BOOL rs_raster_only(DWORD rs)
     case D3DRS_ALPHABLENDENABLE: case D3DRS_STENCILENABLE: case D3DRS_STENCILFAIL: case D3DRS_STENCILZFAIL:
     case D3DRS_STENCILPASS: case D3DRS_STENCILFUNC: case D3DRS_STENCILREF: case D3DRS_STENCILMASK:
     case D3DRS_STENCILWRITEMASK: case D3DRS_COLORWRITEENABLE: case D3DRS_BLENDOP:
-    case D3DRS_MULTISAMPLEANTIALIAS: case D3DRS_MULTISAMPLEMASK: case FF_D3DRS_COLORKEYENABLE:
+    case D3DRS_MULTISAMPLEANTIALIAS: case D3DRS_MULTISAMPLEMASK: case FF_D3DRS_COLORKEYENABLE: case D3DRS_ZBIAS:
         return TRUE;
     }
     return FALSE;
@@ -141,8 +141,6 @@ void d3d_set_rs(D3DCTX *c, DWORD rs, DWORD v)
         c->rs[rs] = v;
         ff_state_set_rs(&c->ff, rs, v);
         if (same) return;
-        if (rs == D3DRS_MULTISAMPLEMASK)    /* T10: no sample mask here (MSAA_MASK's semantics unmeasured) */
-            D3D_LOG("MULTISAMPLEMASK %08lx: not honoured (every sample is written; docs/fsaa-plan.md question 10)", v);
         if (rs == FF_D3DRS_COLORKEYENABLE) {
             static DWORD n_cke;
             if (n_cke++ < 8) hal_log("ctx %lu (interface %lu): COLORKEYENABLE = %lu", c->id, c->dxif, v);
@@ -862,7 +860,7 @@ static void emit_rs(D3DCTX *c)
     /* DX6 BOTHSRCALPHA / BOTHINVSRCALPHA: source and destination together */
     if (src == D3DBLEND_BOTHSRCALPHA) { src = D3DBLEND_SRCALPHA; dst = D3DBLEND_INVSRCALPHA; }
     else if (src == D3DBLEND_BOTHINVSRCALPHA) { src = D3DBLEND_INVSRCALPHA; dst = D3DBLEND_SRCALPHA; }
-    pb_space(p, 80);
+    pb_space(p, 100);
     m1(NV50_3D_DEPTH_TEST_ENABLE, z && c->rs[D3DRS_ZENABLE] != 0);
     m1(NV50_3D_DEPTH_WRITE_ENABLE, z && c->rs[D3DRS_ZENABLE] != 0 && c->rs[D3DRS_ZWRITEENABLE] != 0);
     m1(NV50_3D_DEPTH_TEST_FUNC, gl_cmp(c->rs[D3DRS_ZFUNC]));
@@ -907,6 +905,45 @@ static void emit_rs(D3DCTX *c)
      * application turned it off (DX8 D3DRS_MULTISAMPLEANTIALIAS, default
      * TRUE); on a single-sampled one the method stays 0 as g3d_init left it */
     m1(NV50_3D_MULTISAMPLE_ENABLE, d3dhw_bound_ms() > 1 && c->rs[D3DRS_MULTISAMPLEANTIALIAS] != 0);
+    /* D3DRS_MULTISAMPLEMASK: bit n writes sample n, on a target the
+     * application made multisampled (MultiSampleType); "no effect when
+     * rendering to a single sample buffer", which is what a forced level's
+     * chain is to the application, so every sample there. Mesa's
+     * nv50_validate_sample_mask writes the 16-bit mask to all four
+     * MSAA_MASK words; Clear writes every sample (hw.c d3dhw_clear).
+     * Measured with d3d8test's `fsaa ... MULTISAMPLEMASK` lines. */
+    {
+        g3d_sample_mask(p, d3dhw_bound_ms_app() ? c->rs[D3DRS_MULTISAMPLEMASK] & 0xFFFF : 0xFFFF);
+    }
+    /* D3DRS_ZBIAS (DX7/DX8, 0..16; larger is nearer) as a polygon
+     * offset toward the viewer, Wine's legacy depth bias: GL factor and
+     * units both -zbias (ffp_gl.c, WINED3D_LEGACY_DEPTH_BIAS). Our Z
+     * buffers are all Z32_FLOAT, whose GL unit is 2^(e - 23) for the
+     * primitive's largest depth in [2^e, 2^(e+1)): 2^-24 over [0.5, 1),
+     * where a perspective scene's depths mostly lie, i.e. a 24-bit
+     * buffer's unit. A 16-bit buffer's unit is 256 of those, so the
+     * units scale by 2^(24 - the bits the application asked for): one
+     * ZBIAS step is one step of the application's Z format, as on the
+     * hardware it was written for. The method takes GL's units on a
+     * Z32_FLOAT buffer: Mesa's nv50_state.c sends `offset_units * 2.0f`,
+     * which measured twice the offset (d3d8test's `ZBIAS` sweeps,
+     * 2026-11-13: 2 steps a unit at 0.5 and 0.9, D16 and D24S8;
+     * docs/hw/STATUS.md). */
+    {
+        SURFREC *zb = d3dhw_bound_z();
+        DWORD bias = c->rs[D3DRS_ZBIAS] > 16 ? 16 : c->rs[D3DRS_ZBIAS];
+        BOOL on = zb && bias;
+        pb_begin(p, S3D, NV50_3D_POLYGON_OFFSET_POINT_ENABLE, 3);
+        pb_push(p, on);
+        pb_push(p, on);
+        pb_push(p, on);
+        if (on) {
+            float units = -(float)bias * (zb->bpp == 16 ? 256.0f : 1.0f);
+            m1(NV50_3D_POLYGON_OFFSET_FACTOR, fui(-(float)bias));
+            m1(NV50_3D_POLYGON_OFFSET_UNITS, fui(units));
+            m1(NV50_3D_POLYGON_OFFSET_CLAMP, fui(0.0f));
+        }
+    }
     m1(NV50_3D_ALPHA_TEST_REF, fui((float)(c->rs[D3DRS_ALPHAREF] & 0xFF) / 255.0f));
     m1(NV50_3D_ALPHA_TEST_FUNC, gl_cmp(c->rs[D3DRS_ALPHAFUNC]));
     {

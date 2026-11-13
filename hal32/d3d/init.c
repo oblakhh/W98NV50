@@ -36,10 +36,13 @@ static void primcaps(D3DPRIMCAPS *c)
      * nv50), so the pixel programs dither into 16-bpp targets (4x4
      * ordered, shader/frontend/dither.c; 32-bpp targets ignore the state,
      * as NVIDIA's drivers of the time). Backed by d3dtest's `dither:`
-     * lines (CLAUDE.md rule 1); drop it if one fails in the VM. */
+     * lines (CLAUDE.md rule 1); drop it if one fails in the VM.
+     * ZBIAS: a polygon offset (draw.c emit_rs), backed by d3d8test's
+     * `ZBIAS` lines and d3dtest's (DX7 and IDirect3DDevice3); drop it
+     * if one fails in the VM. */
     c->dwRasterCaps = D3DPRASTERCAPS_ZTEST | D3DPRASTERCAPS_FOGVERTEX | D3DPRASTERCAPS_FOGTABLE |
                       D3DPRASTERCAPS_MIPMAPLODBIAS | D3DPRASTERCAPS_ZFOG | D3DPRASTERCAPS_WFOG | D3DPRASTERCAPS_ANISOTROPY |
-                      D3DPRASTERCAPS_DITHER;
+                      D3DPRASTERCAPS_DITHER | D3DPRASTERCAPS_ZBIAS;
     c->dwZCmpCaps = D3DPCMPCAPS_NEVER | D3DPCMPCAPS_LESS | D3DPCMPCAPS_EQUAL | D3DPCMPCAPS_LESSEQUAL |
                     D3DPCMPCAPS_GREATER | D3DPCMPCAPS_NOTEQUAL | D3DPCMPCAPS_GREATEREQUAL | D3DPCMPCAPS_ALWAYS;
     c->dwAlphaCmpCaps = c->dwZCmpCaps;
