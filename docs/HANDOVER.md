@@ -525,15 +525,20 @@ those tests (rule 1).
    local aggregate initialisers (CLAUDE.md rule 2, docs/toolchain.md).
    The Environment setup tab still says Fedora; the repo's SETUP.md §2–3
    now describe Ubuntu 26.04 LTS. Update the living doc and re-export.
-2. **vmdisp9x's DDK headers before forking it for phase 2.** Decided
+   *2026-11-13:* suggestions laid in the live doc (OPENPOINTS §1); the
+   export follows once they are decided.
+2. ~~**vmdisp9x's DDK headers before forking it for phase 2.**~~ Done
+   (checked 2026-11-13: drv16/ddi16 and vxd/vmm9x.h are ours). Decided
    2026-11-01: write our own, as for hal32/ddi. vmdisp9x is
    MIT, but some of its `ddk/` headers (e.g. `ddk/ddrawi.h`) carry Microsoft
    DDK text, which the MIT grant cannot cover (hal32/ddi/SOURCES.md
    "Licence finding"). `hal32/ddi` was therefore written fresh. For
    `drv16/` and `vxd/`: carry vmdisp9x's headers as they are, or write
    our own the same way.
-3. **The VBIOS image in git** (§4.6), if the repository is or becomes
-   public.
+3. ~~**The VBIOS image in git**~~ (§4.6): never committed (history
+   checked 2026-11-13); only the init-script listing
+   `core/tests/bios/gts250-scripts.txt` derives from it, to swap for the
+   synthetic ROM before the repository goes public (OPENPOINTS §1).
 4. ~~**Phase-1 gate wording** ("on screen", §5.4).~~ Decided 2026-11-01:
    read-back verification counts for phase 1; seeing our blits on the
    monitor is the first phase-2 milestone (docs/hw/STATUS.md).

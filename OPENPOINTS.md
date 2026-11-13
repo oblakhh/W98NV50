@@ -16,17 +16,29 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ## 1. Decisions and actions for the owner
 
-- **DESIGN.md is a living doc that has drifted** (HANDOVER.md §9.1): its
-  conventions still say "no designated initialisers" (Open Watcom 2
-  accepts them; the real limits are in CLAUDE.md rule 2), and its
-  environment tab still says Fedora (SETUP.md describes Ubuntu 26.04).
-  Update and re-export.
-- **DDK-derived headers in `drv16/` and `vxd/`** (HANDOVER.md §9.2):
-  `hal32/ddi` was written fresh because vmdisp9x's `ddk/` headers carry
-  Microsoft DDK text; decide whether drv16/vxd keep vmdisp9x's headers or
-  get our own.
-- **The VBIOS image in git** (HANDOVER.md §9.3, §4.6), if the repository
-  is or becomes public.
+- **DESIGN.md is a living doc that has drifted** (HANDOVER.md §9.1).
+  *2026-11-13:* 18 suggestions laid in the live doc for the owner to
+  accept or reject: the 2026-11-07 scope (DX8.1, phase 7 dropped,
+  OpenGL wanted), the 256 MB VRAM rule and the repository name that
+  only the export had, multisampling done, the C subset's real limits,
+  and a "superseded, see SETUP.md" note on the Fedora environment tab.
+  The phased-plan diagram (a widget) still shows phase 7; it cannot be
+  suggested and needs a direct edit. Re-export docs/DESIGN.md once
+  they are decided.
+- ~~**DDK-derived headers in `drv16/` and `vxd/`**~~ (HANDOVER.md §9.2):
+  done. Decided 2026-11-01 (our own), and so built: `drv16/ddi16/` and
+  `vxd/vmm9x.h` were written fresh with SOURCES.md provenance; drv16
+  keeps only vmdisp9x's MIT `.c` files with their notices
+  (drv16/FORKED.md); nothing includes its `ddk/` headers (checked
+  2026-11-13).
+- ~~**The VBIOS image in git**~~ (HANDOVER.md §9.3, §4.6): nothing to
+  remove. No ROM image is in the history (every blob checked
+  2026-11-13; ref/README.md still says ref/dumps would hold one, but
+  none was ever added), and the repository is private. The one
+  ROM-derived file is `core/tests/bios/gts250-scripts.txt`, a 20 KB
+  listing of the init scripts (envytools' nvbios); before the
+  repository goes public, swap it for the synthetic ROM test_bios
+  already has.
 - **Merged branches on origin** (`all-integ`, `p0-ddi-headers`,
   `p1-core-port`, `p1-simgpu`, `p4-shader-*`) can be deleted (HANDOVER.md
   §9.5). Nothing of this branch is pushed.
