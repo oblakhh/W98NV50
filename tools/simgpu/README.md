@@ -36,7 +36,7 @@ uses `NV_PFB_MMU_VM_FAULT + 4`).
 
 | File | What |
 | --- | --- |
-| `simgpu.h` | the API (`the API note the model was written against, not in the repository`, plus the additions below) |
+| `simgpu.h` | the API: the functions and structures of the API note the model was written against (not in the repository), plus the additions below |
 | `sg_internal.h` | state shared by the model's files |
 | `simgpu.c` | create/destroy, BAR0 dispatch, PMC, PBUS, PTIMER, PFB, PROM, PMEM window, virtual time, events |
 | `vm.c` | physical VRAM/sysram, DMA objects, page tables, TLBs, VM faults, BAR windows |
@@ -47,8 +47,8 @@ uses `NV_PFB_MMU_VM_FAULT + 4`).
 
 ## API as implemented
 
-The functions and structures of SIMGPU_API.md are implemented with the
-given signatures, unchanged. The additions:
+`simgpu.h` is the API's reference: the functions and structures of the
+original API note keep their signatures. The additions:
 
 - `SIMGPU_EV_WARN` (appended to `enum simgpu_ev`): a valid use of something
   the model does not implement, or input that falls where the sources

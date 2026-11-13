@@ -60,7 +60,7 @@
  * added only when nv50core.vxd answers GET_INFO with our API version.
  *
  * The DLL: an in-process COM server, one class (IShellExtInit +
- * IShellPropSheetExt), vtables in C as tools/win98/tabprobe (T1) proved
+ * IShellPropSheetExt), vtables in C as the T1 probe (tabprobe, since removed) proved
  * them in the VM; ANSI, no C runtime (-nodefaultlibs; memset/memcpy below
  * for what GCC emits itself), imports from kernel32, user32 and gdi32
  * only (check_imports.py); comctl32 (CreatePropertySheetPageA) is bound at
@@ -874,7 +874,7 @@ static ULONG STDMETHODCALLTYPE init_release(IShellExtInit *t) { return cpl_relea
 /* The data object's "Display Device" (UTF-16 on Win98 SE, T1; ANSI taken
  * too) into g_devname. The medium is not freed: ReleaseStgMedium is
  * ole32's, and GlobalFree of an HGLOBAL the data object might hand out
- * again is the riskier side; a few bytes per sheet (tabprobe did the same). */
+ * again is the riskier side; a few bytes per sheet (the T1 probe did the same). */
 static void read_display_device(IDataObject *d)
 {
     FORMATETC fe;

@@ -23,11 +23,15 @@
 #    since driverctl unset-override does nothing on kernel 7.0).
 # 5. The nethid board (USB 1209:0001, pid.codes' test id) belongs to group
 #    nvlegacy, so QEMU (run-win98.sh VM_NETHID) can pass it to the guest.
+# 6. GNOME's mutter ignores the card's DRM device (udev tag
+#    mutter-device-ignore), so a switch back from nouveau to vfio-pci does
+#    not wait for the session to let go (docs/environment.md 4.2).
 set -eu
 [ "$(id -u)" = 0 ] || { echo "$0: run as root" >&2; exit 1; }
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/tools/vm/vm.conf"
-U=${SUDO_USER:-user}
+[ -n "${SUDO_USER:-}" ] || { echo "$0: run through sudo from the user's account (it is added to group nvlegacy)" >&2; exit 1; }
+U=$SUDO_USER
 GROUP_NR=$(basename "$(readlink /sys/bus/pci/devices/$GPU_BDF/iommu_group)")
 
 echo "== 1. nouveau: no autoload, not in the initramfs"
@@ -53,7 +57,7 @@ systemctl daemon-reload
 if [ -f /etc/driverctl.d/pci-$GPU_BDF ]; then
     echo "saved override for $GPU_BDF: $(cat /etc/driverctl.d/pci-$GPU_BDF)"
 else
-    echo "WARNING: no saved override; run tools/vm/switch-gpu.sh vfio once" >&2
+    echo "WARNING: no saved override; run once: driverctl set-override $GPU_BDF vfio-pci" >&2
 fi
 
 echo "== 3. /dev/vfio/$GROUP_NR to group nvlegacy"
@@ -88,5 +92,11 @@ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", GROUP="
     > /etc/udev/rules.d/63-nvlegacy-nethid.rules
 udevadm control --reload
 udevadm trigger --subsystem-match=usb --attr-match=idVendor=1209
+
+echo "== 6. mutter leaves the card's DRM device alone"
+echo "SUBSYSTEM==\"drm\", KERNELS==\"$GPU_BDF\", TAG+=\"mutter-device-ignore\"" \
+    > /etc/udev/rules.d/61-nvlegacy-gpu.rules
+udevadm control --reload
+udevadm trigger --subsystem-match=drm
 
 echo "== done. Log in again (or reboot) for the nvlegacy group; the card comes up on vfio-pci at boot."

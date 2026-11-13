@@ -933,11 +933,10 @@ the host cannot reach the guest except through a `hostfwd`.
   the guest side (network client, mapping the share) has never been set
   up or tried; the transfer disk and CD images are the paths in use.
   Windows 98 needs SMB1 with LANMAN/NTLM authentication, which current
-  Samba disables. `tools/vm/smb.conf` notes the settings (`server min
-  protocol = NT1`, `lanman auth = yes`, `ntlm auth = yes`, `client min
-  protocol = NT1`) and suggests putting them into the host's
-  `/etc/samba/smb.conf` `[global]`, which QEMU's generated configuration
-  includes; the later analysis (open-points.md §7) found that QEMU's
+  Samba disables. The settings it needs are `server min protocol = NT1`,
+  `lanman auth = yes`, `ntlm auth = yes`, `client min protocol = NT1`; an
+  early idea put them into the host's `/etc/samba/smb.conf` `[global]`,
+  which QEMU's generated configuration includes, but the later analysis (open-points.md §7) found that QEMU's
   built-in `smb=` cannot enable SMB1 and proposes an smbd of our own with
   its own smb.conf through `-netdev user,guestfwd=tcp:10.0.2.4:139-cmd:smbd
   ...`. Neither is tried; the gain is modest (driver changes need a guest

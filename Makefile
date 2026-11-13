@@ -179,7 +179,6 @@ mingw-check:
 	    echo "mingw-check: SKIP: $(MINGW_CC) not found"; exit 0; fi; \
 	$(MAKE) --no-print-directory -C tools/win98 hellodll OUT=$(CURDIR)/$(BUILD)/win98 >/dev/null && \
 	$(PYTHON) -I tools/gen/check_imports.py check $(BUILD)/win98/hellodll.dll \
-	    --deny tools/win98/exports/denylist-provisional.txt \
 	    $$(ls $(WIN98_EXPORTS)/*.txt >/dev/null 2>&1 && echo --exports $(WIN98_EXPORTS))
 
 hw-test: $(NV50TOOL) $(SHADER_GPU)

@@ -9,9 +9,8 @@ ring (a PC: read it with `nvlog`), or both, as the VxD answers (LogTo).
 Without the VxD, or with an older one that does not know LOG_WRITE: port
 0xE9. Lines keep their prefix (`ddtest: ...`), so host scripts that grep
 debugcon.log work unchanged. Users: ddtest, d3dtest, d3d8test, gammatest, gdibench,
-nvset, dispprobe, xmmtest, tabprobe, pm16test, vbetest, inputtest. e9test probes the
-port itself and stays on it; nvinfo, nvblit and the hello loader write
-the console / files only.
+nvset, dispprobe, xmmtest, vbetest, inputtest. nvinfo and the hello
+loader write the console / files only.
 
 The full inventory of the programs here, what each checks and how to run
 it, is `docs/tools.md` and `docs/testing.md`; this file keeps the notes
@@ -62,23 +61,6 @@ that belong next to the code.
   overlaps, clip lists, source colour keys, stretches (the source carries
   its own coordinates, so each pixel's origin is checked against the
   HAL's sampling rule). Then exclusive full screen at 640x480x8/16/32
-  (switches the mode; `ddtest desktop` skips this part).
-- `tabprobe/` — driver tab step T1 (docs/plans/drivertab-plan.md): a shell
-  extension DLL (COM in-process server, IShellExtInit + IShellPropSheetExt,
-  no CRT) with one CLSID per candidate registration: A = our driver key
-  `Class\Display\0002\shellex\PropertySheetHandlers`, B = `Controls
-  Folder\Display\...`, C = `Controls Folder\Device\...`
-  ({9357C772-D8A5-47F1-8BC9-19843DE8BA01/02/03}). `tabprobe.reg` registers
-  all three at once (DLL at `C:\WINDOWS\SYSTEM\TABPROBE.DLL`; check first
-  that `0002` is the key whose `DEFAULT\drv` is nv50.drv),
-  `tabprobe-remove.reg` takes them out. Every page it adds is titled
-  "nvprobe A/B/C". Everything the shell calls is logged (see the top) and
-  `C:\TABPROBE.LOG` (lines `tabprobe ...`): the CLSID asked, every
-  QueryInterface, Initialize's pidlFolder, data object formats and data,
-  hkeyProgID's values and which known key it matches, AddPages,
-  ReplacePage's page id, the page's WM_INITDIALOG with the sheet's tabs,
-  and once per process the display driver keys and the handlers already
-  registered.
   (switches the mode; `ddtest desktop` skips this part), under vsync
   "application" and frame limit 1/1 whatever the settings were (put back
   at the end), and the T3 flip-rate check (`ddtest vsync` alone): for 20

@@ -2,7 +2,7 @@
 # Settings > Advanced (docs/plans/drivertab-plan.md T5), MinGW i686; `make win98`
 # at the top calls it.
 #
-# The recipe tools/win98/tabprobe proved in the VM (T1): a COM server with
+# The recipe the T1 probe (tabprobe, removed 2026-11-14) proved in the VM: a COM server with
 # no CRT startup (-nostartfiles) and no C library (-nodefaultlibs, its own
 # memset/memcpy), our DllMain as the entry, libgcc statically; the page is
 # a windres dialog. An ordinary per-process DLL (not the HAL's shared

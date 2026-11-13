@@ -12,6 +12,13 @@
  *   nv50tool chan-test          init, create a channel, bind M2MF/2D/3D, three fence round trips
  *   nv50tool fill-test          init, NV50_2D solid rectangle into a VRAM BO, read back via BAR1
  *   nv50tool copy-test          init, M2MF linear copy between VRAM BOs, compare via BAR1
+ *   nv50tool sysmem-test        init, M2MF through host memory and a pushbuffer in host memory
+ *   nv50tool stress [s] [seed] [faults]  init, then worker channels with fills, blits, copies
+ *                               and fence bursts checked against a CPU reference, BO and channel
+ *                               churn and (faults=1, default) injected faults, for s seconds
+ *                               (default 60) or until the first failure (stress.c)
+ *   nv50tool therm [auto|fixed N|vbios] [s]  fan mode (core's therm: auto curve, N percent, or
+ *                               the VBIOS's control), then temperature and fan every 0.5 s for s seconds
  *   nv50tool bios-trace [--rom f] dry run of the VBIOS POST scripts (core/bios): nouveau-style
  *                               trace of every opcode on stderr, nothing written to the card;
  *                               the ROM from PROM, or from a file (then no card is needed)
@@ -35,7 +42,7 @@
  *                     [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f]
  *                     [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y]
  *                     [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor]
- *                     [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]]
+ *                     [--out2 N[,M] [--mode2 WxH[@Hz]] [--scale2 m]] [--flip-test N]
  *                               native mode on the first TMDS output (or DCB entry N): the output
  *                               timing is the sink's EDID preferred mode (--mode 1920x1080 forces
  *                               the CEA fallback), the test pattern (or a flat --fill) is drawn at
@@ -51,10 +58,11 @@
  *                               (and its polling) up (M4, M6); --out2 drives DCB entries on head 1 as well (the display
  *                               policy's second screen) with their own timing (their EDID's
  *                               preferred, or --mode2: DMT, @Hz DMT/GTF) and scaling, the same
- *                               framebuffer, one UPDATE for both heads
+ *                               framebuffer, one UPDATE for both heads; --flip-test N times N base
+ *                               flips on every head up (one UPDATE: one blank for both heads, or each its own?)
  *
- * The phase-1 commands are ports of nouveau's bring-up, from source and
- * unverified on hardware; run them per docs/hw/bringup.md, not blind.
+ * The phase-1 commands are ports of nouveau's bring-up, verified on the card
+ * since phase 1 (docs/hw/bringup.md).
  *
  * --force (anywhere on the command line): init and the tests normally
  * refuse, before writing anything, unless the card is chipset 0x92 with a

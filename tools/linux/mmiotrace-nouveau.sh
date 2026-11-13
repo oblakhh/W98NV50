@@ -4,7 +4,7 @@
 # arrives" step 1).
 #
 #   precondition: card on vfio-pci (tools/vm/switch-gpu.sh vfio)
-#   run as root:  sudo tools/linux/mmiotrace-nouveau.sh ~/nvlegacy-traces/<date>-<state>.mmiotrace
+#   run as root:  sudo tools/linux/mmiotrace-nouveau.sh <dir>/<date>-<state>.mmiotrace
 #
 # mmiotrace only traces ioremaps made after it is enabled, hence the bind
 # from vfio-pci. It takes all but one CPU offline while it runs; the desktop
@@ -30,7 +30,8 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$1
 T=/sys/kernel/tracing
 DEV=/sys/bus/pci/devices/$GPU_BDF
-USER_NAME=${SUDO_USER:-user}
+[ -n "${SUDO_USER:-}" ] || { echo "$0: run through sudo (kmscube and the trace's owner are \$SUDO_USER)" >&2; exit 1; }
+USER_NAME=$SUDO_USER
 BUF_KB=262144                 # per possible CPU; ~1.4M events need ~90 MB on CPU 0
 
 drv() { basename "$(readlink "$DEV/driver" 2>/dev/null)" 2>/dev/null || echo none; }
@@ -66,7 +67,9 @@ echo 1 > $T/tracing_on
 sleep 1
 
 mark bind
-driverctl unset-override "$GPU_BDF"
+# the sysfs switch (driverctl unset-override does nothing on kernel 7.0,
+# 2026-11-07); host-setup.sh installs the helper
+/usr/local/sbin/nvlegacy-gpu-bind nouveau
 i=0
 while [ "$(drv)" != nouveau ] && [ $i -lt 120 ]; do sleep 1; i=$((i + 1)); done
 echo "bound to $(drv) after ${i}s"

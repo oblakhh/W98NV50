@@ -105,10 +105,10 @@ what follows is what the code does now.
 For a VxD that is not installed (a guest with another display driver),
 nvinfo loads it from its own directory with
 `CreateFile("\\.\D:\NV\NV50CORE.VXD", ..., FILE_FLAG_DELETE_ON_CLOSE)`,
-so it is unloaded when nvinfo exits (`make -C tools/win98 nvinfo nvblit`;
-output in `D:\NV\NVINFO.TXT`). Tools that draw on the screen (nvblit):
-Run "start /m d:\nv\nvblit.exe", or the console window's repaint on exit
-erases part of the drawing.
+so it is unloaded when nvinfo exits (`make -C tools/win98 nvinfo`;
+output in `D:\NV\NVINFO.TXT`). A console tool that draws on the screen
+needs "start /m", or the console window's repaint on exit erases part of
+the drawing.
 
 ## Next
 

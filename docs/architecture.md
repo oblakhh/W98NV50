@@ -1475,12 +1475,12 @@ nvlegacy/
     │                                   abi_layout.py, check_imports.py, check_ne.py, check_portable.py,
     │                                   check_headers.py, watcom_check.py and watcom_probes/, w9xfix.py,
     │                                   rs2c.py, d3dasm.c, mmt2trace.py, nvbios_fixture.py, rnnwalk.c
-    ├── win98/                          guest tools: nvinfo, nvset, nvlog, nvblit, ddtest, d3dtest, d3d8test,
-    │                                   gdibench, gammatest, dispprobe, vbetest, pm16test, e9test, xmmtest,
-    │                                   tabprobe, inputtest, nvagent, nvinput (test-only VxD), exports/
+    ├── win98/                          guest tools: nvinfo, nvset, nvlog, ddtest, d3dtest, d3d8test,
+    │                                   gdibench, gammatest, dispprobe, vbetest, xmmtest,
+    │                                   inputtest, nvagent, nvinput (test-only VxD), exports/
     ├── vm/                             the passthrough VM: run-win98.sh, vmctl.py, deploy/package scripts,
     │                                   capshot.py, fbdump.py, host-setup.sh, switch-gpu.sh, vbe-iso/
-    ├── capture/                        grab.sh, compare.py (capture card frames, image diff)
+    ├── capture/                        compare.py (image diff for the planned golden images)
     └── remote/                         nvremote.py, the host side of nvagent for a bare-metal test PC
 ```
 

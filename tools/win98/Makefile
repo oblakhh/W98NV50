@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo nvblit dispprobe ddtest d3dtest d3d8test gammatest gdibench pm16test iniset tabprobe nvset nvlog xmmtest nvagent nvinput inputtest
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench iniset nvset nvlog xmmtest nvagent nvinput inputtest
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -109,28 +109,6 @@ $(OUT)/iniset/iniset.exe: iniset/iniset.c
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Driver tab T1 (docs/plans/drivertab-plan.md): a shell extension DLL registered
-# by tabprobe.reg under the three candidate keys at once; it logs (where the driver does, TLOG,
-# and C:\TABPROBE.LOG) which one Display Properties > Settings > Advanced
-# loads and what Initialize gets. COM server without a CRT (-nodefaultlibs,
-# its own memset/memcpy), comctl32 bound at run time; the page is a windres
-# dialog. The .reg files go next to the DLL, so package.sh takes all three.
-WINDRES ?= i686-w64-mingw32-windres
-TAB_LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
-              -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s
-tabprobe: $(OUT)/tabprobe/tabprobe.dll $(OUT)/tabprobe/tabprobe.reg $(OUT)/tabprobe/tabprobe-remove.reg
-$(OUT)/tabprobe/tabprobe.res.o: tabprobe/tabprobe.rc tabprobe/tabprobe.h
-	@mkdir -p $(OUT)/tabprobe
-	$(WINDRES) -O coff tabprobe/tabprobe.rc -o $@
-$(OUT)/tabprobe/tabprobe.dll: tabprobe/tabprobe.c tabprobe/tabprobe.h tabprobe/tabprobe.def $(OUT)/tabprobe/tabprobe.res.o $(TLOG)
-	@mkdir -p $(OUT)/tabprobe
-	$(CC) $(DLL_CFLAGS) tabprobe/tabprobe.c tabprobe/tabprobe.def $(OUT)/tabprobe/tabprobe.res.o $(TAB_LDFLAGS) \
-	    -lkernel32 -luser32 -ladvapi32 -lgcc -o $@
-	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
-$(OUT)/tabprobe/%.reg: tabprobe/%.reg
-	@mkdir -p $(OUT)/tabprobe
-	cp $< $@
-
 # The driver's settings through nv50core.vxd (SETTINGS_GET/SET, api.h API 8;
 # docs/plans/drivertab-plan.md T0) and nv50.drv's NV50_ESC_SETTINGS (T2): what
 # the driver tab's Apply does.
@@ -149,18 +127,6 @@ $(OUT)/nvlog/nvlog.exe: nvlog/nvlog.c ../../core/include/nv50core/api.h ../../co
 	@mkdir -p $(OUT)/nvlog
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include nvlog/nvlog.c $(LOADER_LDFLAGS) -o $@
-	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
-
-# Phase-2 milestone test: our fills and a blit on the desktop through
-# nv50core.vxd, pushbuffer written in ring 3 (pushbuf/pb.c, pb_nv50.c).
-PB_DIR = ../../pushbuf
-nvblit: $(OUT)/nvblit/nvblit.exe
-$(OUT)/nvblit/nvblit.exe: nvblit/nvblit.c $(PB_DIR)/pb.c $(PB_DIR)/pb_nv50.c $(PB_DIR)/pb.h $(PB_DIR)/pb_nv50.h \
-                          ../../core/include/nv50core/api.h
-	@mkdir -p $(OUT)/nvblit
-	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    -I../../core/include -I../../core -I$(PB_DIR) nvblit/nvblit.c $(PB_DIR)/pb.c $(PB_DIR)/pb_nv50.c \
-	    $(LOADER_LDFLAGS) -lgdi32 -lmsvcrt -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 # Phase 3 H3 research: the display start register and vertical blank; output where the driver logs (TLOG).
@@ -234,15 +200,6 @@ $(OUT)/gdibench/gdibench.exe: gdibench/gdibench.c $(TLOG)
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lmsvcrt -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# D0 test (drv16/README.md): a Win16 caller reaches nv50core.vxd through its
-# PM API entry (api.h "16-bit callers"). Run "nvinfo /hold" first.
-pm16test: $(OUT)/pm16test/pm16test.exe
-$(OUT)/pm16test/pm16test.exe: pm16test/pm16test.c $(TLOG16) ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
-	@mkdir -p $(OUT)/pm16test
-	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
-	    wcl -q -bt=windows -l=windows -3 -I../../core/include -fo=$(OUT)/pm16test/pm16test.obj -fe=$@ pm16test/pm16test.c
-	python3 -I ../gen/check_ne.py check $@
-
 # drv16/vbe.c from a Win16 app: VBE mode list through DPMI, sets no mode.
 vbetest: $(OUT)/vbetest/vbetest.exe
 $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../drv16/vbe.h
@@ -251,18 +208,8 @@ $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../
 	    wcl -q -bt=windows -l=windows -3 -I../../drv16 -I../../core/include -fo=$(OUT)/vbetest/ -fe=$@ vbetest/vbetest.c ../../drv16/vbe.c
 	python3 -I ../gen/check_ne.py check $@
 
-# Win16 probe: port 0xE9 as nv50.drv's log channel (docs/toolchain.md
-# "16-bit driver logging"). Open Watcom; copy E9TEST.EXE to the transfer
-# disk and run it in the VM, the line lands in ~/win98/debugcon.log.
-e9test: $(OUT)/e9test/e9test.exe
-$(OUT)/e9test/e9test.exe: e9test/e9test.c
-	@mkdir -p $(OUT)/e9test
-	WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h:$(WATCOM)/h/win \
-	    wcl -q -bt=windows -l=windows -fo=$(OUT)/e9test/e9test.obj -fe=$@ e9test/e9test.c
-	python3 -I ../gen/check_ne.py check $@
-
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/e9test $(OUT)/nvinfo $(OUT)/nvblit $(OUT)/pm16test $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/tabprobe $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest
+	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest
 
-.PHONY: all hellodll hello-test iniset tabprobe nvset nvlog xmmtest nvagent nvinput inputtest nvinfo nvblit pm16test vbetest e9test gdibench ddtest d3dtest d3d8test gammatest dispprobe clean
+.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest dispprobe clean

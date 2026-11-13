@@ -1,4 +1,0 @@
-LIBRARY TABPROBE.DLL
-EXPORTS
-    DllGetClassObject = DllGetClassObject@12
-    DllCanUnloadNow = DllCanUnloadNow@0

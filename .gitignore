@@ -24,11 +24,6 @@ core/tests/test_*
 install/out/
 
 # VM state
-tools/vm/*.qcow2
-tools/vm/*.img
-tools/vm/*.rom
-tools/vm/serial.log
-tools/vm/mon.sock
 tools/vm/deploy/
 
 # upstream bug reports collected for the owner to file (one .md per issue)

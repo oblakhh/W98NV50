@@ -1,7 +1,7 @@
 /*
  * nvvxd.h - nv50.drv's calls into nv50core.vxd through its protected-mode
  * API entry (core/include/nv50core/api.h "16-bit callers"; proven by
- * tools/win98/pm16test).
+ * pm16test, a probe since removed).
  */
 #ifndef NV50_DRV16_NVVXD_H
 #define NV50_DRV16_NVVXD_H

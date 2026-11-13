@@ -568,8 +568,8 @@ as it holds `.txt` files. `i686-w64-mingw32-objdump -p KERNEL32.DLL`
 shows the same table under "[Ordinal/Name Pointer] Table" if a
 cross-check is wanted.
 
-Before the real lists existed, `tools/win98/exports/denylist-provisional.txt`
-(clearly labelled provisional) flagged 39 imports with evidence: Vista-only APIs
+Before the real lists existed, a provisional deny list (removed
+2026-11-14) flagged 39 imports with evidence: Vista-only APIs
 (declared only under `_WIN32_WINNT >= 0x0600` in the MinGW-w64 headers),
 NT5-only APIs (declared only under `_WIN32_WINNT >= 0x05xx` with no
 `_WIN32_WINDOWS` alternative in ReactOS's PSDK winbase.h), and
@@ -578,10 +578,9 @@ msvcrt.dll lacks it). A header guard is evidence, not proof. Suspects left
 out for lack of evidence: EncodePointer/DecodePointer,
 InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
 (`_aligned_malloc`, `_get_errno`, `*_s`); the real lists settled them
-(above). `make mingw-check` still passes the denylist with `--deny`, and
-one of its entries is contradicted by the real list: KERNEL32
-`GetErrorMode` (a `[vista]` guess) is in Win98 SE's KERNEL32 export list
-(docs/tools.md).
+(above). One of its entries was even wrong: KERNEL32 `GetErrorMode` (a
+`[vista]` guess) is in Win98 SE's KERNEL32 export list. `check_imports.py`
+keeps its `--deny FILE` option for such lists.
 
 ## Open questions
 
@@ -624,7 +623,7 @@ one of its entries is contradicted by the real list: KERNEL32
    CRT calls into compile errors rather than import-audit failures. Not
    tried; to decide with the real msvcrt export list in hand. Since then
    the HAL links no msvcrt at all (question 2), so the question concerns
-   only guest tools that import msvcrt (gdibench, nvblit); on the host's
+   only guest tools that import msvcrt (gdibench); on the host's
    mingw-w64 13.0.0 the default already reads 0x600 (2026-11-01, table at
    the top).
 7. ~~Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x?~~

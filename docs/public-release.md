@@ -54,9 +54,8 @@ deletions that documentation work must not make on its own.
 3. **`LICENSE`** names "the nv50-9x contributors", the project's former
    name; the top-level `Makefile`'s first line says `nv50-9x` too. Decide
    on the name in the licence text (a legal statement, left as it is).
-4. **Default user name in scripts**: `tools/vm/host-setup.sh` and
-   `tools/linux/mmiotrace-nouveau.sh` default to `${SUDO_USER:-user}`.
-   Change the fallback to fail or to `$USER` (code change).
+4. ~~**Default user name in scripts**~~: done 2026-11-14, both scripts
+   refuse to run without `SUDO_USER`.
 5. **Default private paths in code and code comments**:
    `tools/vm/vmctl.py` (`~/win98/mon.sock`), the `NV50_TEST_ROM` default
    `~/win98/gts250.rom` in `core/tests/test_{bios,clk,disp,native}.c`, the

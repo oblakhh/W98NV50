@@ -29,7 +29,7 @@ VM setup is in [environment.md](environment.md), the test procedures in
 | `python3-pil` | `tools/capture/compare.py` only | distribution |
 | Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, `tools/win98/nvinput`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of open-watcom-v2's "Current-build" GitHub release, unpacked into `/opt/watcom` (environment.md) |
 | `i686-w64-mingw32-gcc` (win32 thread model) | `hal32/`, `tab32/`, `tools/win98`, `make mingw-check`, `make ddi-check` | Ubuntu package `gcc-mingw-w64-i686-win32` |
-| `i686-w64-mingw32-windres` | `tools/win98/tabprobe` | same package family (binutils-mingw-w64) |
+| `i686-w64-mingw32-windres` | `tab32/` (the page's dialog resource) | same package family (binutils-mingw-w64) |
 | `mtools` | `make deploy` (transfer disk), `tools/vm/*` | distribution |
 | `zip` (optional) | `make baremetal` (falls back to Python's `zipfile`) | distribution |
 | `ref/` clones, envytools build | the cross-checks only | `tools/gen/fetch-refs.sh`, then CMake (below) |
@@ -124,13 +124,13 @@ so header changes rebuild what uses them. Python scripts always run with
 | `drv16/` | `build/win98/drv16/nv50.drv` | `wcc` 16-bit, small model (`-q -wx -we -wcd=303 -fr -s -zu -zls -6 -fp6 -zW -bt=windows -ms`), `wasm` for two assembler files, `wrc` resources, `wlink system windows dll` | `wrc` binds the resources, `w9xfix.py expver 4.0` (what `fixlink -40` did), `check_ne.py check --min-expver 4.0` (the dangling-fixup trap, toolchain.md "16-bit NE fixups") |
 | `hal32/` | `build/win98/hal32/nv50hal.dll` | `i686-w64-mingw32-gcc -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -std=gnu99`, `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0xB0100000` (the shared arena) | `w9xfix.py shared` and `check-shared` (every section shared), `check_imports.py check` against the Win98 SE export lists with `--only-dlls` (kernel32, user32, advapi32: DLLs at one address in every process) |
 | `tab32/` | `build/win98/tab32/nv50cpl.dll` (the "GeForce" page) | MinGW, `-march=i686 -mno-sse -mfpmath=387 -std=c99`, the same DLL recipe | `check_imports.py check` against the export lists |
-| `tools/win98/` | `build/win98/<tool>/<tool>.exe`, `tabprobe.dll`, `nvinput.vxd`, `.reg` files | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones, `tools/win98/nvinput/Makefile` with the VxD recipe | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one, `w9xfix.py vxd`/`check-vxd` for `nvinput.vxd` |
+| `tools/win98/` | `build/win98/<tool>/<tool>.exe`, `nvinput.vxd`, `.reg` files | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones, `tools/win98/nvinput/Makefile` with the VxD recipe | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one, `w9xfix.py vxd`/`check-vxd` for `nvinput.vxd` |
 
-`tools/win98`'s `all` builds nvinfo, nvblit, dispprobe, ddtest, d3dtest,
-d3d8test, gammatest, gdibench, pm16test, iniset, tabprobe, nvset, nvlog,
+`tools/win98`'s `all` builds nvinfo, dispprobe, ddtest, d3dtest,
+d3d8test, gammatest, gdibench, iniset, nvset, nvlog,
 xmmtest, nvagent, nvinput and inputtest. Built only on request:
 `hellodll` (the toolchain probe `make mingw-check` builds), `hello-test`
-(the loader and the three probe DLL variants), `vbetest` and `e9test`
+(the loader and the three probe DLL variants) and `vbetest`
 (`make -C tools/win98 <name>`). `d3d8test`'s shader tokens are assembled
 at build time from `d3d8test/shaders.asm` by `tools/gen/d3dasm.c` built
 for the host (`HOSTCC ?= cc`), because Windows 98 has no d3dx8 assembler.
@@ -167,7 +167,7 @@ on every run):
 | Path | Contents |
 | --- | --- |
 | `install/out/` | `nv50.inf` (from `drv16/`), `nv50.drv`, `nv50core.vxd`, `nv50hal.dll`, `nv50cpl.dll`, `nv50cpl.reg`, `nv50cpl-remove.reg` (from `tab32/`), `install.bat`, `devcopy.bat` |
-| `install/out/bench/` | every `build/win98/*/*.exe`, `tabprobe.dll` and its `.reg` files, nvagent's `.reg` files, `nvinput.vxd` (nvagent's input VxD, shipped only with the test tools, never with the driver) |
+| `install/out/bench/` | every `build/win98/*/*.exe`, nvagent's `.reg` files, `nvinput.vxd` (nvagent's input VxD, shipped only with the test tools, never with the driver) |
 
 `package.sh` stops with "missing: ... (not built yet)" when one of the
 four driver binaries is absent.
@@ -246,7 +246,7 @@ be swapped for the synthetic ROM `test_bios` already has
 | --- | --- | --- | --- |
 | `make test` | GCC, Python; uses Watcom and MinGW when installed | everything without hardware (testing.md) | "all tests passed" |
 | `make watcom-check` (part of `make test`) | Open Watcom in `$WATCOM` or `/opt/watcom`; prints SKIP and exits 0 without it | the Watcom facts of toolchain.md (27 probes), the portable sources under wcc386 with warnings as errors, the core's imports (only `os_*` and the 64-bit helpers), the 16-bit headers and drv16's DDI headers under wcc, the api.h layout under host GCC, MinGW, wcc386 and wcc (each Watcom also at `-zp1`), the NE fixup trap, the linked `nv50core.vxd`, and `test_logring` built with wcc386 and run | 27 probes; 49 of 49 portable files; api.h 40 structs, 550 values identical across host GCC, MinGW i686, wcc386, wcc386 `-zp1`, wcc and wcc `-zp1`; `nv50core.vxd` 207540 bytes, clib3s modules i8d, i8m, i8s only (2026-11-14; at api.h version 2 it was 18 structs, 168 values) |
-| `make mingw-check` (part of `make test`) | `i686-w64-mingw32-gcc`; SKIP without it | the HAL's DLL recipe: `hellodll.dll` built and its imports audited against the Win98 SE export lists and the provisional denylist (no TLS directory, subsystem at most 4.0) | "hellodll.dll: 9 imports from 2 DLLs ok" (2026-11-14) |
+| `make mingw-check` (part of `make test`) | `i686-w64-mingw32-gcc`; SKIP without it | the HAL's DLL recipe: `hellodll.dll` built and its imports audited against the Win98 SE export lists (no TLS directory, subsystem at most 4.0) | "hellodll.dll: 9 imports from 2 DLLs ok" (2026-11-14) |
 | `make gen-check` | `ref/` (Mesa, nouveau, envytools at the rnndb snapshot commit) and the envytools build (`ref/envytools/build`: `librnn`, `rnn/lookup`) | the generated headers against Mesa's rnndb headers, hand-picked nouveau constants, envytools' own librnn walking the snapshot (`tools/gen/rnnwalk.c`, full-set equality), envytools' lookup decoding every register and method, the extra constants, and compiles under Watcom and MinGW | passed in the container and on the host (2026-10-30, 2026-11-01) |
 | `make shader-hw-check` | envydis/envyas (`ENVYTOOLS ?= ref/envytools/build/envydis`) | every program the back end emits in the shader tests disassembles with envydis and round-trips through envyas; the key listings match (`UPDATE=1` rewrites them) | 240 programs, 7181 instructions, 11 listings, 0 failures (2026-10-30, 2026-11-01) |
 | `make ddi-check` | `ref/` (Wine, ReactOS, vmhal9x, vmdisp9x, windows-rs) and MinGW | `hal32/ddi` against the reference DDI headers: every sizeof, offsetof, constant and GUID (windows-rs bindings turned into C by `tools/gen/rs2c.py`); output in `build/ddi-check/` | 3292 items, 3 without reference, 0 unexplained |
@@ -279,7 +279,7 @@ were last run against. Existing clones are never touched.
 | `linux` (github.com/torvalds/linux) | 5b0764a53235d3c77e1ed674e836e1b3fe1a4b1f | nouveau source; `make test`'s srccheck cites it by file and line; the ctxprog copy |
 | `mesa` (GitLab, `MESA_URL`) | b3dc6dcab56274df868bb1e00ae29cbdda5ca8d2 | `make gen-check`; the nv50 driver as reference |
 | `wine` (GitLab, `WINE_URL`) | 840a939ee526137639665ff5f587224d6a36403f | `make ddi-check`; its ddraw/d3d8 tests as references |
-| `reactos` | b44f5ceb7e4c4e50f2557a1afe1a2e9d1ccf3a2d | `make ddi-check`; the provisional denylist's evidence |
+| `reactos` | b44f5ceb7e4c4e50f2557a1afe1a2e9d1ccf3a2d | `make ddi-check` |
 | `envytools` | f102b82381f3f11cee113d16374c87091db039d9 | the rnndb snapshot commit; `make gen-check`, `make shader-hw-check`; `nva`, `nvbios`, `demmio`, `envydis` |
 | `vmdisp9x` (JHRobotics) | 767761d0a49e4c9d4c66e906f38e6118b8b44f89 | `make drv16-check`, `make ddi-check`; the forked 16-bit sources |
 | `vmhal9x` (JHRobotics) | 8bc480e4d7a93bbf208526aa3b9c64079092487b | `make ddi-check`; the HAL template |

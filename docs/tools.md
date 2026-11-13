@@ -24,13 +24,13 @@ How to build them: [build.md](build.md). How to run the tests:
 | `run-win98.sh` | starts the VM: card passed through, `std` VGA, or the installer (QuickInstall's `-kernel` path included); `VM_*` variables | current | keep | the VM's definition |
 | `switch-gpu.sh` | moves the card between nouveau and vfio-pci through the bind helper | current | keep | the daily switch |
 | `nvlegacy-gpu-bind` | root-owned helper: `driver_override`, unbind, `drivers_probe` for the fixed 0000:01:00.0; refuses while QEMU runs | current | keep | `driverctl unset-override` does nothing on kernel 7.0 (2026-11-07) |
-| `host-setup.sh` | root-side setup: nouveau blacklisted and out of the initramfs, driverctl's hook copied to `/etc`, `/dev/vfio` group, sudoers, the bind helper | outdated in details | keep; fix the details | it falls back to a hard-coded user name when `SUDO_USER` is unset (replace by a refusal before the repository goes public); its warning "run tools/vm/switch-gpu.sh vfio once" points at a script that no longer saves the boot override (that is `driverctl set-override`, environment.md 4.1); the mutter udev rule is a manual step it could install |
+| `host-setup.sh` | root-side setup: nouveau blacklisted and out of the initramfs, driverctl's hook copied to `/etc`, `/dev/vfio` group, sudoers, the bind helper, the nethid board's udev rule, mutter's ignore rule | current | keep | refuses to run without `SUDO_USER` (no built-in user name) |
 | `igpu-vga.sh` | the iGPU's PCI I/O decode off/on/status around VM runs | current | keep | without it the card's option ROM never finishes (2026-11-01) |
 | `make-transfer.sh` | creates `$DISK` (8 GB qcow2) and `$TRANSFER` (2 GiB, MBR + FAT32 at 1 MiB) | current | keep | run once per setup |
 | `make-games.sh` | builds the games disk from `$GAMES_SRC`, CD images left out | current | keep | E: in the guest |
 | `package.sh` | gathers the driver and the guest tools into `install/out/` | current | keep | the last step of `make win98` |
 | `deploy.sh` | copies `install/out/` to the share directory and, with the VM off, onto the transfer disk (`D:\NV50`, `D:\BENCH`, `D:\DEVCOPY.BAT`) | current | keep | `make deploy`; the share copy has no reader until the guest's SMB side exists |
-| `install-display.sh` | installs a display driver from an INF on the guest by driving Display Properties blind (Have Disk, restart) | outdated | keep | the only scripted first install from a snapshot; its key sequence was proven on the VBEMP snapshot `p2-base` with `nv50.inf` before the driver tab and the native path existed, and its last line still says "take a webcam shot" (the capture card does that); recheck before relying on it |
+| `install-display.sh` | installs a display driver from an INF on the guest by driving Display Properties blind (Have Disk, restart) | outdated | keep; recheck before use | the only scripted first install from a snapshot; its key sequence was proven on the VBEMP snapshot `p2-base` before the driver tab existed (the script's header says so) |
 | `vmctl.py` | the VM's HMP monitor: `shot`, `keys`, `type`, `hmp`, `wait-quit`, `click` | current | keep | how the agents drive the guest |
 | `vm-input.sh` | attaches or detaches the host's keyboard and mouse to a running VM (evdev) and sets `mouse_set 2` | current | keep | the owner's input without a VM restart |
 | `vmget.sh` | copies files off C: from a raw copy of the qcow2 | current | keep | BOOTLOG.TXT, SYSTEM.DAT, NVLOG.TXT |
@@ -40,24 +40,22 @@ How to build them: [build.md](build.md). How to run the tests:
 | `capshot.py` | one frame from the capture card (or capview's file), colour planes put back, no-signal frames skipped | current | keep | screen checks |
 | `camshot.sh` | one frame from the webcam aimed at the monitor | superseded for the digital output (capture card, 2026-11-06) | keep | still the only view of the analog monitor, and the webcam records timing videos |
 | `vbe-modes.sh` and `vbe-iso/boot/grub/grub.cfg` | the card's VBE mode list through GRUB's `videoinfo` in a throwaway passthrough VM; `VBE_STD=1` self-test on QEMU's VGA | unused since phase 0 (it produced `ref/dumps/2026-11-01-vbe-modes.txt`) | keep | repeatable for another card or VBIOS, and the only way to get the list without a guest |
-| `smb.conf` | a note on the Samba settings Windows 98's SMB1 needs | unused (the guest side of the share was never set up) | merge into environment.md 5.17 (done there) and remove | it holds no configuration anything reads, and its approach (settings in the host's `[global]`) is contradicted by the later finding that QEMU's `smb=` cannot enable SMB1 (open-points.md §7) |
 
 ### tools/capture/
 
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
-| `grab.sh` | one frame from the capture card with ffmpeg's defaults | superseded by `tools/vm/capshot.py` | remove | no plane swap, no skip of the card's no-signal frames, no sharing with capview; DESIGN.md's repository tree still names it, update that line with it |
 | `compare.py` | image diff of a golden image against a capture (mean difference, fraction of pixels over 8/255, threshold) | unused: no golden images exist | keep until the golden-image plan is decided, remove with the plan otherwise | `tests/sdk/README.md` names it as the judge of the planned XP comparisons (testing.md 5) |
 
 ### tools/linux/ (the card from Linux)
 
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
-| `nv50tool.c` | the bring-up and card-test tool over VFIO (testing.md 2.3) | current; header comment outdated | keep; complete the header comment | the header lacks `therm`, `sysmem-test`, `stress` and `disp-set --flip-test`/`native-set --then-primary`, which the code and its usage line have |
+| `nv50tool.c` | the bring-up and card-test tool over VFIO (testing.md 2.3) | current | keep | header comment lists every command (completed 2026-11-14) |
 | `bringup.c`, `bringup.h` | the bring-up checks (init, channels, fill, copy, sysmem), shared by `nv50tool` and the simgpu integration tests | current | keep | one implementation for the card and the model |
 | `stress.c` | `nv50tool stress`, the phase-1 stress test | current | keep | also run round-limited in `make test` |
 | `hw-test.sh` | the `make hw-test` sequence | current | keep | |
-| `mmiotrace-nouveau.sh` | mmiotrace of nouveau binding the card and running kmscube, read from the non-consuming `trace` file (trace_pipe loses data on this kernel, 2026-11-01); procedure in environment.md 4.6 | unused since phase 1 (the reference trace is in `ref/dumps/`), and outdated | keep; fix the bind step | needed again for any new nouveau reference sequence; it binds nouveau with `driverctl unset-override`, which does nothing on the host since 2026-11-07 (use `nvlegacy-gpu-bind nouveau`, which needs no override change); it falls back to a hard-coded user name when `SUDO_USER` is unset; its usage line names a private trace directory |
+| `mmiotrace-nouveau.sh` | mmiotrace of nouveau binding the card and running kmscube, read from the non-consuming `trace` file (trace_pipe loses data on this kernel, 2026-11-01); procedure in environment.md 4.6 | unused since phase 1 (the reference trace is in `ref/dumps/`) | keep | needed again for any new nouveau reference sequence; binds through `nvlegacy-gpu-bind nouveau` (fixed 2026-11-14), refuses to run without `SUDO_USER` |
 | `nouveau-dump.sh` | MMIO dump under nouveau through `nvapeek`, converted to `nv50tool dump` format | current (2026-11-08, 2026-11-10) | keep | rule 5's reference dumps; the extra PNVIO and PTHERM ranges of the fan dump (2026-11-10) were added by hand, a ranges option would make that repeatable |
 
 ### tools/gen/ (generators and checks)
@@ -98,14 +96,14 @@ How to build them: [build.md](build.md). How to run the tests:
 | --- | --- | --- | --- | --- |
 | `simgpu.c`, `vm.c`, `fifo.c`, `gr.c`, `sg_internal.h`, `simgpu.h` | a G92 device model written from envytools' documentation, never from the core's code | current | keep | the core's integration tests run against it (`core/tests/sim/`) |
 | `tests/` (`sgt.h`, `test_simgpu_*.c`) | the model's own tests | current | keep | `make test` |
-| `README.md` | the model's rules, sources and limits | outdated in one line | keep; fix the line | its file table cites the API specification at an absolute path outside the repository; `simgpu.h` is the API |
+| `README.md` | the model's rules, sources and limits | current | keep | |
 
 ### tools/win98/ (guest side)
 
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
 | `Makefile` | builds every guest tool (MinGW, Watcom for Win16 and nvinput) | current | keep | |
-| `README.md` | index of the guest tools | outdated | merge into this file (or rewrite) | it lists `fbdump.c` and `dp2rec/`, which do not exist; a ddtest paragraph sits misplaced after tabprobe; d3dtest, dispprobe, vbetest, pm16test, e9test, iniset, nvblit, xmmtest and the hello loader are missing; its last line names `objdump -p` and "CLAUDE.md direction 17" where `check_imports.py` and DESIGN.md direction 17 apply; it gives nvset as API 9 where the Makefile comment says 8 (api.h's version is 9) |
+| `README.md` | notes that belong next to the guest tools' code (the log target, per-tool details); the inventory is this file | current | keep | rewritten 2026-11-14: stale entries gone, pointer here |
 | `common/tlog.h`, `common/tlog16.h` | where the 32-bit and Win16 tools write their lines (port 0xE9 or the VxD's ring, as the VxD answers) | current | keep | |
 | `ddtest/` | DirectDraw HAL checks | current | keep | phase 3 gate tool, regression suite |
 | `d3dtest/` | DX7 Direct3D checks | current | keep | phase 5 gate tool, regression suite |
@@ -120,16 +118,11 @@ How to build them: [build.md](build.md). How to run the tests:
 | `nvset/` | the driver's settings from the command line | current | keep | |
 | `iniset/` | one key of an INI file (SYSTEM.INI `[display]` for a test boot) | current | keep | |
 | `dispprobe/` | where the VBE display start lives, vertical blank (phase 3 H3) | outdated (its question is answered, 2026-11-02; VBE path only) | keep | it is in the bare-metal kit, where the same probe answers it for a real PC's VBIOS |
-| `nvinfo/` | loads the VxD from its own directory, GET_INFO, REG_PEEK | outdated | keep | written for the dynamic-load phase; with the driver installed it loads a second copy of the VxD (left out of the bare-metal kit for that reason); still the first probe on a guest without the driver, and `/hold` serves pm16test |
-| `nvblit/` | the phase-2 milestone: fills and a blit through the VxD from ring 3 | superseded (nv50.drv's acceleration and gdibench) | remove | it assumes the desktop is scanned out at VRAM 0, which the native path's desktop at VRAM 1 MiB (2026-11-08) is not |
-| `pm16test/` | a Win16 caller reaching the VxD's PM API entry (D0) | superseded | remove | nv50.drv goes through that entry at every boot |
+| `nvinfo/` | loads the VxD from its own directory, GET_INFO, REG_PEEK | outdated | keep | written for the dynamic-load phase; with the driver installed it loads a second copy of the VxD (left out of the bare-metal kit for that reason); still the first probe on a guest without the driver |
 | `vbetest/` | `drv16/vbe.c`'s VBE list from a Win16 app | unused (one run, 2026-11-01; not in `all`) | keep | a small diagnostic for the VBE fallback path (`NativeDisplay=0`) that nv50.drv still has |
-| `e9test/` | port 0xE9 from ring-3 Win16 code | unused (answered 2026-11-01; not in `all`) | remove | the finding is in toolchain.md, and nv50.drv and every test tool use the port daily |
-| `tabprobe/` (`.c`, `.h`, `.def`, `.rc`, `.reg`) | driver tab step T1: which registration loads a display tab | superseded by `tab32/` (answered 2026-11-08) | remove | the answer (the adapter's class key) is built into `nv50.inf`; it is still built by `all` and shipped in BENCH |
 | `hellodll/` | the toolchain probe DLL with the HAL's link recipe | current | keep | `make mingw-check` builds and audits it |
 | `hello/loader.c` | runs the probe DLL variants on Windows 98 (`make -C tools/win98 hello-test`) | unused (answered 2026-11-01, toolchain.md open questions 1 and 5) | keep | the one way to confirm on the guest that a changed MinGW still makes DLLs Windows 98 loads |
 | `exports/win98se/*.txt` | the Win98 SE export lists (KERNEL32, USER32, GDI32, ADVAPI32, MSVCRT, DDRAW; 5825 names) | current | keep | the import audit's authority |
-| `exports/denylist-provisional.txt` | 39 imports believed absent from Win98 SE, from header guards, written before the real lists existed | superseded by the real lists | remove, with `--deny` in `mingw-check` | the real lists catch every import Win98 lacks; and one entry is wrong: it denies KERNEL32 `GetErrorMode`, which the real KERNEL32 list exports |
 
 ### install/
 
@@ -151,16 +144,13 @@ How to build them: [build.md](build.md). How to run the tests:
 | `test` | everything without hardware (testing.md 1) | current | keep | |
 | `hw-test` | the card tests (testing.md 2.2) | current | keep | |
 | `watcom-check` | toolchain.md's Watcom facts | current | keep | part of `test` |
-| `mingw-check` | the DLL recipe and import audit | current | keep; drop the provisional denylist | part of `test` |
+| `mingw-check` | the DLL recipe and import audit | current | keep | part of `test`; the provisional deny list went 2026-11-14 |
 | `gen`, `gen-ctxprog` | regenerate the register headers and the context program | current | keep | |
 | `gen-stale` | the committed headers equal a fresh generation | current | keep | part of `test` |
 | `gen-traces` | rewrite the golden MMIO traces | current | keep | |
 | `gen-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` | current | keep | build.md |
 | `win98`, `deploy`, `baremetal`, `clean` | builds and packaging | current | keep | |
 
-`.gitignore` still lists VM files under `tools/vm/` (`*.qcow2`, `*.img`,
-`*.rom`, `serial.log`, `mon.sock`) from the time the VM lived there; they
-live in `$VM_DIR` and the patterns can go.
 
 ### Generators and checks outside tools/
 
@@ -172,25 +162,18 @@ live in `$VM_DIR` and the patterns can go.
 | `shader/tests/gpu/` (`build/shader-gpu`) | the compiler's programs on the card | current |
 | `core/tests/sim/` | the core over simgpu | current |
 
-## Proposals in one list
+## Proposals
 
-Remove: `tools/capture/grab.sh`, `tools/vm/smb.conf` (its content is in
-environment.md 5.17), `tools/win98/nvblit`, `tools/win98/pm16test`,
-`tools/win98/e9test`, `tools/win98/tabprobe`,
-`tools/win98/exports/denylist-provisional.txt` (with `--deny` in
-`mingw-check`), the `tools/vm/` VM patterns in `.gitignore`.
+Done 2026-11-14: removed `tools/capture/grab.sh`, `tools/vm/smb.conf`
+(its settings are in environment.md), `tools/win98/nvblit`, `pm16test`,
+`e9test`, `tabprobe` and `exports/denylist-provisional.txt` (with
+`--deny` in `mingw-check`; `check_imports.py` keeps the option), the stale
+`tools/vm/` VM patterns in `.gitignore`; rewrote `tools/win98/README.md`;
+fixed `host-setup.sh`, `mmiotrace-nouveau.sh`, `install-display.sh`'s
+header, `nv50tool.c`'s header and `tools/simgpu/README.md`.
 
-Merge: `tools/win98/README.md` into this file (or rewrite it).
-
-Fix in place: `host-setup.sh` (hard-coded fallback user, the stale
-`switch-gpu.sh` hint, optionally the mutter rule), `install-display.sh`
-(recheck the key sequence, the webcam line), `nv50tool.c`'s header
-comment, `mmiotrace-nouveau.sh` (the bind step through the helper, the
-fallback user, the usage example), `tools/simgpu/README.md`'s
-API path, BAREMETAL.md's "the VM host is AMD", DESIGN.md's repository tree
-(`grab.sh`).
-
-Decide: `tools/capture/compare.py` with the golden-image plan.
+Open: `tools/capture/compare.py` (decide with the golden-image plan);
+`install-display.sh`'s key sequence (recheck on a snapshot before use).
 
 ## How each family is used
 
@@ -252,8 +235,7 @@ ring on a PC, each line prefixed with the tool's name. A check is `ok` or
 `FAIL`, the last line counts the failures, 0 is the pass. The gate tools
 (gdibench, ddtest, d3dtest, d3d8test, gammatest) grow with every feature:
 a feature is advertised once its scene passes (rule 1). The probes
-(dispprobe, tabprobe, pm16test, vbetest, e9test, the hello loader, xmmtest,
-inputtest) each answered one question about Windows 98 or the hardware;
+(dispprobe, vbetest, the hello loader, xmmtest, inputtest) each answered one question about Windows 98 or the hardware;
 their answers live in the topic documents. testing.md section 3 has the
 arguments, the latest results and how to run them headless.
 

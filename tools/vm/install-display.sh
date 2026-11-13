@@ -5,7 +5,10 @@
 # the keyboard of a guest sitting idle on its desktop (snapshot p2-base:
 # VBEMP); proven with drv16/nv50.inf, which matches the card's PCI id, so
 # Windows asks no "closer match" question (vmdisp9x's generic INF needed a
-# 'y' after the model list). Take a webcam shot afterwards to check.
+# 'y' after the model list). Check afterwards with tools/vm/capshot.py.
+# The key sequence was proven before the driver tab existed (tab32 adds a
+# GeForce page under Advanced, which may move the Adapter tab): recheck it
+# on a snapshot before relying on it.
 set -eu
 DIR=${1:?usage: install-display.sh 'd:\\dir'}
 V="$(dirname "$0")/vmctl.py"
