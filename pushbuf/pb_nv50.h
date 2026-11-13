@@ -38,6 +38,11 @@ void pb_nv50_2d_surface_tiled(struct pb *p, int src, gpu_addr addr, u32 tile_mod
 #define PB_NV50_M2MF_RECT_WORDS 40
 void pb_nv50_m2mf_rect(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gpu_addr src, u32 src_pitch, u32 src_tm,
                        u32 w, u32 h, u32 cpp);
+/* rows y0 .. y0 + rows - 1 of the same w x h surfaces, to the same rows
+ * (a band of a copy, so the CPU can work on one band while the next is
+ * copied: d3d/shadow.c zeta_resolve); the same words for rows <= 2047 */
+void pb_nv50_m2mf_rows(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gpu_addr src, u32 src_pitch, u32 src_tm,
+                       u32 w, u32 h, u32 y0, u32 rows, u32 cpp);
 
 /* Solid rectangle [x0, x1) x [y0, y1) in the destination surface. 9 words. */
 #define PB_NV50_2D_FILL_WORDS 9

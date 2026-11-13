@@ -1,9 +1,11 @@
 /* test_pb_nv50.c - the 2D emitters of pb_nv50.c: word counts against their
- * *_WORDS constants and the method order the 2D class needs. */
+ * *_WORDS constants and the method order the 2D class needs; the M2MF
+ * band copy's offsets and positions. */
 #include "pb.h"
 #include "pb_nv50.h"
 #include "nv50_classes.h"
 #include "hw/nv50_2d.h"
+#include "hw/nv50_m2mf.h"
 #include <stdio.h>
 
 static int fails;
@@ -11,14 +13,14 @@ static int fails;
 
 static u32 ctrl[1024];
 
-/* The value written to method m of subchannel 2D in words [from, to). */
-static int find(const u32 *w, u32 from, u32 to, u32 mthd, u32 *val)
+/* The value written to method m of subchannel sub in words [from, to). */
+static int find_sub(const u32 *w, u32 from, u32 to, u32 sub, u32 mthd, u32 *val)
 {
     u32 i = from;
     while (i < to) {
         u32 h = w[i], n = (h >> 18) & 0x7ff, m = h & 0x1ffc, k;
         int ni = (h >> 29) == 2;
-        if (((h >> 13) & 7) != NV50_SUBCH_2D) { i += 1 + n; continue; }
+        if (((h >> 13) & 7) != sub) { i += 1 + n; continue; }
         for (k = 0; k < n; k++)
             if ((ni ? m : m + 4 * k) == mthd) {
                 *val = w[i + 1 + k];
@@ -27,6 +29,11 @@ static int find(const u32 *w, u32 from, u32 to, u32 mthd, u32 *val)
         i += 1 + n;
     }
     return -1;
+}
+
+static int find(const u32 *w, u32 from, u32 to, u32 mthd, u32 *val)
+{
+    return find_sub(w, from, to, NV50_SUBCH_2D, mthd, val);
 }
 
 int main(void)
@@ -78,6 +85,31 @@ int main(void)
     CHECK(find(ring, start, p.cur, NV50_2D_COLOR_KEY, &v) >= 0 && v == 0x00ff00ffu);
     pos = find(ring, start, p.cur, NV50_2D_COLOR_KEY_ENABLE, &v);
     CHECK(pos >= 0 && v == 1);
+
+    /* M2MF: rows 150..299 of a 1600x1200 Z32 surface, block-linear (tile
+     * mode 0) to pitch-linear: the band starts at row 150 on both sides */
+    start = p.cur;
+    pb_nv50_m2mf_rows(&p, 0x2000000000ull, 6400, 0, 0x40000000ull, 0, 0, 1600, 1200, 150, 150, 4);
+    CHECK(p.cur - start <= PB_NV50_M2MF_RECT_WORDS);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, &v) >= 0 && v == 0x40000000u);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT, &v) >= 0 && v == 150u * 6400u);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT_HIGH, &v) >= 0 && v == 0x20);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, &v) >= 0 && v == 150u << 16);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_OUT, &v) < 0);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_COUNT, &v) >= 0 && v == 150);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, &v) >= 0 && v == 6400);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_HEIGHT_IN, &v) >= 0 && v == 1200);
+    /* and back: pitch-linear rows 300..449 into the block-linear surface */
+    start = p.cur;
+    pb_nv50_m2mf_rows(&p, 0x40000000ull, 0, 0, 0x2000000000ull, 6400, 0, 1600, 1200, 300, 150, 4);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, &v) >= 0 && v == 300u * 6400u);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT, &v) >= 0 && v == 0x40000000u);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_OUT, &v) >= 0 && v == 300u << 16);
+    /* the whole surface is one band from row 0: what pb_nv50_m2mf_rect emits */
+    start = p.cur;
+    pb_nv50_m2mf_rect(&p, 0x2000000000ull, 6400, 0, 0x40000000ull, 0, 0, 1600, 1200, 4);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT, &v) >= 0 && v == 0);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_COUNT, &v) >= 0 && v == 1200);
 
     if (fails) return 1;
     printf("test_pb_nv50: ok\n");

@@ -74,7 +74,13 @@ void pb_nv50_2d_surface_tiled(struct pb *p, int src, gpu_addr addr, u32 tile_mod
 void pb_nv50_m2mf_rect(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gpu_addr src, u32 src_pitch, u32 src_tm,
                        u32 w, u32 h, u32 cpp)
 {
-    u32 y = 0;
+    pb_nv50_m2mf_rows(p, dst, dst_pitch, dst_tm, src, src_pitch, src_tm, w, h, 0, h, cpp);
+}
+
+void pb_nv50_m2mf_rows(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gpu_addr src, u32 src_pitch, u32 src_tm,
+                       u32 w, u32 h, u32 y0, u32 rows, u32 cpp)
+{
+    u32 y = y0, end = y0 + rows;
     if (src_pitch) {
         pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, 1);
         pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_IN, src_pitch);
@@ -99,8 +105,8 @@ void pb_nv50_m2mf_rect(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gp
         pb_push(p, 1);
         pb_push(p, 0);
     }
-    while (y < h) {
-        u32 n = h - y > 2047 ? 2047 : h - y;
+    while (y < end) {
+        u32 n = end - y > 2047 ? 2047 : end - y;
         gpu_addr s = src + (src_pitch ? (gpu_addr)y * src_pitch : 0), d = dst + (dst_pitch ? (gpu_addr)y * dst_pitch : 0);
         pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
         pb_push(p, (u32)(s >> 32));
