@@ -5,12 +5,12 @@ card (the owner was using the VM). "V" = verified by reading the code or
 the reference named, "I" = inferred, "M" = to be measured on the card.
 Mesa paths: ref/mesa/src/gallium/drivers/nouveau/nv50/; envytools:
 ref/envytools/docs/hw/memory/g80-surface.rst ("g80-surface"). Steps
-follow docs/modeset-plan.md: small, each done when its check passes, the
+follow docs/plans/modeset-plan.md: small, each done when its check passes, the
 result in docs/hw/STATUS.md. -->
 
 # FSAA / multisampling plan (T10, 2026-11-10)
 
-Goal (docs/drivertab-plan.md T10, owner 2026-11-08): (a) DX8 multisample
+Goal (docs/plans/drivertab-plan.md T10, owner 2026-11-08): (a) DX8 multisample
 types (`D3DMULTISAMPLE_2/4_SAMPLES`, 8 if it is cheap) on render targets
 and depth buffers, resolved on Present (Flip or Blt); (b) forced FSAA
 from the GeForce tab for the DX6/7/8 games that never ask for it: the
@@ -24,9 +24,9 @@ failed, no constant changed); in the VM forced 2x/4x/8x pass `d3d8test
 fsaa` and `d3dtest fsaa`, `fsaa app` leaves ddtest/d3dtest/d3d8test as
 before, F5 settled (bit n - 1), 3DMark2001 runs at 4x but scores 9259
 (about 23000 at 1x): no colour/Z compression yet, the next step
-(docs/fsaa-compression-plan.md); F4 (the tab) done
+(docs/plans/fsaa-compression-plan.md); F4 (the tab) done
 (docs/hw/STATUS.md 2026-11-10). Before F1 ran: the
-card block (the VM off, the card on vfio-pci, SETUP.md): `make &&
+card block (the VM off, the card on vfio-pci, docs/environment.md): `make &&
 build/shader-gpu msaa` (also in `make hw-test`); read the `msaa:` lines:
 every `FAIL` names what the model got wrong (an element's sample
 position and the best candidates, the resolve phase/origin with the
@@ -645,8 +645,8 @@ desktop); on-edge pixels (the fill rule) not judged.
 **F4 — Tab and docs for (b) (Linux to write, VM to check).** The combo,
 the cost line and the "next game" note in `tab32/`; `nvset` already
 done; README/plan status. *Files:* `tab32/nv50cpl.{c,h,rc}`,
-`hal32/README.md`, `docs/drivertab-plan.md` (T10 status),
-`OPENPOINTS.md`. *Done when:* Apply in the tab followed by a game start
+`hal32/README.md`, `docs/plans/drivertab-plan.md` (T10 status),
+`docs/history/open-points-2026-11-13.md`. *Done when:* Apply in the tab followed by a game start
 shows the change on the capture card; the cost line matches
 `nv50_fsaa_cost`. *Where:* Linux, VM.
 *Status 2026-11-10: done in the VM*: 4x chosen in the tab showed "At
@@ -693,7 +693,7 @@ fsaa` passes it with explicit types (the resolve, edges, the
 `MULTISAMPLEANTIALIAS` switch, `GetFrontBuffer`, windowed Present =
 Blt resolve, full-screen Present = Flip resolve, a render-target
 texture with MS sampled after). *Files:* `hal32/d3d/init.c`,
-`docs/hw/STATUS.md`, `OPENPOINTS.md` ("Not advertised: FSAA" closes).
+`docs/hw/STATUS.md`, `docs/history/open-points-2026-11-13.md` ("Not advertised: FSAA" closes).
 *Done when:* rule 1 satisfied per type; a DX8 SDK sample that offers
 multisampling (the DX8.1 SDK's samples take it from the device
 enumeration dialog) runs at 4x. *Where:* VM.
@@ -703,7 +703,7 @@ enumeration dialog) runs at 4x. *Where:* VM.
 Dink / Deus Ex / 3DMark2000 at 4x through a full run; `flip_lead` waits
 unchanged in nature; decide whether 8x stays offered in the tab (cost
 line) or is hidden. *Files:* `docs/hw/STATUS.md`, `tests/games.md`,
-`docs/drivertab-plan.md`. *Done when:* the numbers are in STATUS.md and
+`docs/plans/drivertab-plan.md`. *Done when:* the numbers are in STATUS.md and
 no game of the list regresses at `fsaa app`. *Where:* VM.
 
 **F8 — Close-out (Linux).** `hal32/README.md` design decisions for T10

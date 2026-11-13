@@ -1,47 +1,49 @@
 # nvlegacy — native Windows 98 driver for the GeForce GTS 250 (G92b)
 
-Starting on the hardware: read `docs/HANDOVER.md` first (state of the code,
-host setup, ordered first steps on the card, decisions still open).
-Read `docs/DESIGN.md` before changing anything substantial; it is the spec.
-`docs/SETUP.md` is the environment runbook. Both are exports of a living doc;
-if they disagree with code, the code is wrong until a human says otherwise.
+Read `docs/README.md` for the map of the documentation, then
+`docs/architecture.md` (how the driver is built) and `docs/roadmap.md`
+(where it stands). `docs/DESIGN.md` is the spec; if it disagrees with
+code, the code is wrong until a human says otherwise. The repository is
+the source of truth for every document; the live design doc on claude.ai
+is a snapshot of `docs/DESIGN.md`.
 
 ## Current phase
 
-**Native modesetting** (with flat-panel scaling and clone mode), in the
-order the owner set 2026-11-07 (DESIGN.md "Scope decision"): then the
-driver tab in Display Properties, stabilisation, OpenGL (OPENPOINTS.md
-§6). Plan: `docs/modeset-plan.md` (steps M0-M8); the track's code
-lives in `core/disp/`, developed on Linux through VFIO (`nv50tool`,
-output on the capture card, `tools/vm/capshot.py`) and folded into the
-VxD. Phase 6 (vs 1.1, ps 1.1-1.4: the full DX8.1 level, where Direct3D
-ends) passed 2026-11-07 (owner's go-ahead, `docs/hw/STATUS.md`);
-`docs/phase6-plan.md` keeps its leftovers. Phase 5 passed 2026-11-07,
-phase 4 on 2026-11-03 (`make hw-test`, card on vfio-pci, VM off; run it
-only on a card nothing has used since the host booted, SETUP.md).
+**Stabilisation and compatibility**, in the order agreed with the owner
+(`docs/open-points.md` §2): a lock around the HAL entry points across
+processes (item 11), then SEH/crash protection (item 12), then a windowed
+DOS box (mini-VDD). Direct3D ended at the full DX8.1 level (phase 6,
+passed 2026-11-07); native modesetting and the driver tab are done and in
+use. OpenGL (phase 8) follows stabilisation. Bare-metal testing waits for a
+second GPU.
 
-Phase gates and exit criteria are in the "Phased plan" section of DESIGN.md.
-Do not start a phase's work before the previous gate is recorded as passed in
-`docs/hw/STATUS.md`.
+Phase gates and exit criteria are in `docs/roadmap.md`; the gate log with
+evidence is `docs/hw/STATUS.md`. Do not start a phase's work before the
+previous gate is recorded as passed there.
 
 ## Build and test
 
     make            # Linux side: core library, shader compiler, nv50tool, tests
     make test       # runs core/tests, shader/tests, tools tests (no hardware needed)
-    make hw-test    # tests that need the card bound to vfio-pci (see SETUP.md)
-    make win98      # Open Watcom + MinGW: drv16, vxd, hal32 → install/
-    make deploy     # copies install/ to the VM's SMB share (tools/vm/)
+    make hw-test    # tests that need the card bound to vfio-pci (docs/testing.md)
+    make win98      # Open Watcom + MinGW: drv16, vxd, hal32, tab32 → install/out/
+    make deploy     # copies install/out/ to the VM share (tools/vm/)
+    make baremetal  # the kit for a real PC (install/BAREMETAL.md)
     make clean
 
     make gen-check / shader-hw-check / ddi-check / drv16-check   # cross-checks that need ref/ (tools/gen/fetch-refs.sh)
 
 Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 (Open Watcom 2 in /opt/watcom) and `i686-w64-mingw32-gcc` on PATH.
+Details: `docs/build.md`, `docs/environment.md`, `docs/testing.md`.
+`make hw-test` runs only on a card nothing has used since the host
+booted, or after the recovery `docs/environment.md` describes; never
+while the VM runs.
 
 ## Rules that are not negotiable
 
 1. **Caps follow passing tests.** Never advertise a shader version, texture
-   format, or multisample type in `hal32/d3d/caps9.c` without a passing
+   format, or multisample type in `hal32/d3d/init.c` without a passing
    conformance test in `shader/tests` or `tests/sdk`.
 2. **core/ and shader/ compile with both GCC and Open Watcom.** C99 subset:
    no VLAs, no compound literals, no `_Static_assert`, no non-constant
@@ -62,27 +64,35 @@ Linux builds need gcc, make, python3. Win98 builds need `WATCOM` set
 
 | Question | Place |
 | --- | --- |
+| How the driver is built, how a frame flows | `docs/architecture.md` |
 | What does ioctl X take | `core/include/nv50core/api.h` |
-| What to do next on the card | `docs/HANDOVER.md` |
-| How does nouveau do it | `ref/linux/drivers/gpu/drm/nouveau/nvkm/` (`tools/gen/fetch-refs.sh`, pinned) |
+| What is next, what is open | `docs/roadmap.md`, `docs/open-points.md` |
+| What is known about this card | `docs/hw/` (index in `docs/hw/README.md`) |
+| What the Win9x runtime and DDI really do | `docs/ddi/`, then the DDK docs (not in repo) |
+| What a game or benchmark does | `docs/compat.md`, `tests/games.md` |
+| How nouveau does it | `ref/linux/drivers/gpu/drm/nouveau/nvkm/` (`tools/gen/fetch-refs.sh`, pinned) |
 | Register and method names | `core/hw/*.h`, generated from envytools rnndb |
 | Pushbuffer encoding | `pushbuf/pb.h` |
-| What is known about this card | `docs/hw/` |
-| What the Win9x DDI really does | `docs/ddi/`, then the DDK docs (not in repo) |
-| Test status per phase | `docs/hw/STATUS.md`, `tests/games.md` |
-| What is still open, all phases | `OPENPOINTS.md` |
+| Tools, scripts and test programs | `docs/tools.md` |
+| Host, VM and card handling | `docs/environment.md` |
+| Toolchain facts (Watcom, MinGW) | `docs/toolchain.md` |
 
 ## Conventions
 
 - Portable C lives in `core/` and `shader/`; OS-specific code only under
-  `core/os/`, `vxd/`, `drv16/`, `hal32/`.
-- Log through `os_log()`; it goes to stderr on Linux and COM1 in the VxD.
-- Every hardware finding, however small, gets a line in `docs/hw/` with the
-  date and how it was verified.
-- Commits are small and name the phase: `p1: fifo: create IB-mode channel`.
+  `core/os/`, `vxd/`, `drv16/`, `hal32/`, `tab32/`.
+- Log through `os_log()`; it goes to stderr on Linux, to COM1 and the log
+  ring in the VxD.
+- Every hardware finding, however small, goes into the topic document in
+  `docs/hw/` with the date and how it was verified; runtime and DDI
+  findings into `docs/ddi/`; application findings into `docs/compat.md`.
+  Open questions go into `docs/open-points.md`. Write facts in the present
+  tense; the date is evidence, not narrative.
+- Commits are small and name the phase or track: `p1: fifo: create IB-mode
+  channel`, `docs: ...`.
 - Bugs found in other projects (vmdisp9x, QuickInstall, distro packages...)
   go into `issues/` (gitignored), one Markdown file per issue: title, link to
   the affected repository or tracker, status (ready / draft), description,
   reproduction, evidence. The owner files them; do not ask, just write the
-  file and keep working. The finding itself still goes into our docs
-  (docs/hw/, docs/toolchain.md, SETUP.md) like any other.
+  file and keep working. The finding itself still goes into our docs like
+  any other.

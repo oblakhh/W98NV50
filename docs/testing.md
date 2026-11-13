@@ -1,0 +1,490 @@
+# Testing
+
+Four kinds of tests, from cheapest to most expensive:
+
+| Level | Runs where | Entry point | Needs |
+| --- | --- | --- | --- |
+| Unit and integration tests, toolchain checks | Linux | `make test` | GCC, Python; Open Watcom and MinGW for their checks |
+| Card tests | Linux, the card on vfio-pci | `make hw-test`, `build/nv50tool`, `build/shader-gpu` | the card, the VM off |
+| Guest test programs | the Windows 98 VM with the card passed through | `ddtest`, `d3dtest`, `d3d8test`, `gdibench`, ... | `make win98`, the VM |
+| Applications | the VM (later the bare-metal PC) | SDK samples, games, 3DMark | the guest, the owner's eyes for sign-offs |
+
+The convention at every level: a check prints one line, a failure says
+FAIL, and a run passes with **0 failures**. Check counts grow as checks are
+added, so a run is judged by its failure count and compared with the
+previous run's line count, not with a fixed number. Caps follow passing
+tests (rule 1): a feature is advertised only once a test of it passes.
+
+Building is in [build.md](build.md), the host and VM in
+[environment.md](environment.md), each program's status in
+[tools.md](tools.md). Dates in parentheses are evidence; "STATUS.md
+<date>" names the entry of that date in the dated hardware log.
+
+## 1. `make test`
+
+No hardware, no `ref/` needed. It builds everything (`make all`) and runs,
+in this order:
+
+1. `gen-stale`: the register-header generator's unit tests
+   (`core/hw/gen/test_gen_regs.py`), then a fresh generation into
+   `build/gen/` diffed against the committed `core/hw/*.h` ("core/hw/X is
+   stale: run make gen" on a difference).
+2. Every test binary, each with `NV50_TRACE_DIR=build/traces`; each prints
+   its checks and `ok`, or fails with a non-zero exit, which stops the run:
+   - **core** (`core/tests/`, the MMIO-function core over the fake OS layer
+     `fake_os.c`): `test_bios` (the VBIOS tables and init-script
+     interpreter against a synthetic ROM and the committed listing of the
+     card's scripts), `test_clk` (clock read paths, the VBIOS performance
+     table), `test_comptag` (compression tags), `test_ctxprog` (the
+     generated context program), `test_cursor` (hardware cursor image
+     conversion), `test_disp` (the display engine's push buffer and head
+     timing maths), `test_edid`, `test_fifo` (instance memory, RAMHT,
+     RAMFC, DMA objects, channel table, run list, decoded with rnndb),
+     `test_logring` (the VxD's log ring), `test_mmu` (page tables against
+     rnndb's fields), `test_msaa` (the multisampling model against Mesa),
+     `test_native` (the native display path behind the api.h calls),
+     `test_owner` (buffers of a destroyed process), `test_scanout` (the
+     CRTC start writes of the VBE modes), `test_settings`, `test_therm`
+     (fan control), `test_trace` (records the core's register sequences for
+     the golden traces), `test_vram` (the first-fit heap);
+   - **integration** (`core/tests/sim/`, the real core over the simgpu
+     device model, which was written from envytools' documentation without
+     reading the core): `test_sim_bringup` (nv50tool's bring-up checks),
+     `test_sim_faults` (deliberate errors through the interrupt paths),
+     `test_sim_stress` (`nv50tool stress`, round-limited; prints its
+     pushbuffer wraps);
+   - **shader** (`shader/tests/`): `test_aps` (3DMark2001's Advanced Pixel
+     Shader water through the back end), `test_asm` (the test assembler
+     against Microsoft's token streams), `test_d3dtok` (token constants
+     against MinGW's `d3d9types.h`), `test_ff` (fixed-function generators
+     against an independent reference and Windows-recorded results),
+     `test_ffkeys`, `test_ff_nv50` (fixed function through the NV50 back end
+     and the ISA simulator), `test_fixtures` (the hand-derived fixtures in
+     `shader/tests/fixtures/`, README there), `test_internal` (the HAL's
+     internal programs), `test_interp`, `test_ir`, `test_nv50` (key
+     listings, direct-IR ops, 3000 random programs in the simulator),
+     `test_nv50_fixtures`, `test_robust` (malformed streams and a fuzzer);
+   - **pushbuf**: `test_pb`, `test_pb_nv50`, `test_g3d_cb`,
+     `test_g3d_cb_update`;
+   - **HAL pieces on Linux** (`hal32/tests/`): `test_hidx`, `test_idx`,
+     `test_legacy`, `test_texconv`, `test_vtx`, `test_zconv`;
+   - **simgpu's own tests**: `test_simgpu_fifo`, `test_simgpu_gr`,
+     `test_simgpu_mmio`, `test_simgpu_vm`.
+3. The golden MMIO traces: `mmt2trace.py check core/tests/traces
+   build/traces` ("mmt2trace: 6 golden traces match"), then the
+   self-tests of `mmt2trace.py` and `nvapeek2dump.py`.
+4. srccheck: every source tag in the golden traces names nouveau lines
+   that do that access; runs only with `ref/linux`, else `srccheck: SKIP
+   (no ref/linux; tools/gen/fetch-refs.sh)`.
+5. `check_portable.py core shader pushbuf` (the Open Watcom subset by
+   regex).
+6. `extract-ctxprog.sh --check` (the context program regenerated byte for
+   byte).
+7. `tools/gen/tests/test_gen_tools.py` (the checkers' own tests) and
+   `tools/remote/test_nvremote.py` (nvremote's protocol against a fake
+   agent, numbers cross-checked with `nvagent.c`).
+8. `make watcom-check` and `make mingw-check` (build.md; each prints SKIP
+   when its compiler is missing).
+9. `ddi_layout_check.sh --layout-only` (the DDI headers' compile-time
+   layout checks under MinGW; "skipped" without MinGW).
+
+It ends with **`all tests passed`**. With Watcom and MinGW installed there
+is no SKIP line except srccheck's when `ref/linux` is absent. Run on
+2026-11-14 (51 test binaries; watcom-check: 27 probes, 49 of 49 portable
+files, api.h 40 structs / 550 values identical across six compiler
+columns, `nv50core.vxd` 207540 bytes; mingw-check: "hellodll.dll: 9
+imports from 2 DLLs ok"): passed.
+
+`make test` before every commit; the cross-checks (`gen-check`,
+`shader-hw-check`, `ddi-check`, `drv16-check`) when the generator, the
+back end or the DDI headers change (build.md). A change to the core's
+register sequences: `make gen-traces`, review the trace diff line by line,
+commit the traces with the change.
+
+## 2. Card tests on Linux
+
+### 2.1 Preconditions
+
+- The card bound to vfio-pci (`tools/vm/switch-gpu.sh vfio`), **the VM
+  off**.
+- A card nothing has used since the host booted, or one coming from a VM
+  session (`nv50_core_open` resets the BAR registers the VxD leaves in VM
+  mode, since 2026-11-08) or from nouveau. After Linux-side display
+  experiments or a crash, recover first (environment.md 4.5).
+- Access to `/dev/vfio/vfio` and `/dev/vfio/<group>`: root, or the
+  `nvlegacy` group that `host-setup.sh` sets up.
+- `RLIMIT_MEMLOCK` (`ulimit -l`) large enough for the pinned pages: a
+  failing `VFIO_IOMMU_MAP_DMA` logs "pinned: MAP_DMA: ... (RLIMIT_MEMLOCK?)";
+  raise the limit.
+- `NV50_PCI=0000:01:00.0` selects the device; by default the first
+  NVIDIA VGA device bound to vfio-pci.
+- `journalctl -kf` in a second terminal (AER and DMAR lines, environment.md
+  4.3).
+
+### 2.2 `make hw-test`
+
+Builds `build/nv50tool` and `build/shader-gpu` and runs
+`tools/linux/hw-test.sh build/nv50tool build/shader-gpu`, stopping at the
+first failure:
+
+| Step | Command | What |
+| --- | --- | --- |
+| phase 0 gate | `nv50tool info` | BOOT0, chipset, VRAM, BAR1 over VFIO |
+| | `nv50tool vram-test` | 1 MiB written and read back through BAR1, no engines |
+| S0 | `shader-gpu smoke` | a triangle from our vs_1_1/ps_1_1 at BGRA8 and RGBA32F |
+| S1-S3 | `shader-gpu fixtures` | every shader fixture on the 3D engine against the interpreter and the simulator |
+| S4 | `shader-gpu ff` | the fixed-function suite and its linked VP -> FP chains |
+| S4 | `shader-gpu nv50` | test_nv50's direct-IR and 3000 random programs, the linked vs_1_1 -> ps_1_4 pair |
+| T10 F1 | `shader-gpu msaa` | multisampling and the 2D resolve against the sample-table model |
+| C2 | `shader-gpu comp render write2d exhaust stale` | colour compression tags |
+| C4 | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
+| Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
+
+It ends with **`hw tests passed`**. `shader-gpu bw` and `zconv time` stay
+out: they print numbers that move with host load and judge nothing. A
+new card test joins `hw-test.sh` only after its first card run was clean.
+
+Results on record: the phase 4 gate run (info, vram-test, smoke,
+fixtures, ff, nv50) took **22 s** (2026-11-03): fixtures 160 of 160
+bit for bit, ff 8110 checks / 3394 program runs / 1103 linked chains,
+nv50 3027 runs plus 24 linked draws, 0 failures. The duration with the
+later additions is not recorded. Latest complete runs: 2026-11-08 (right
+after a VM session: every suite passes; fixtures 175 of 179 match, 4
+skipped for fragment 1/w != 1) and 2026-11-10 (after a VM session, every
+suite as before, "hw tests passed").
+
+### 2.3 nv50tool
+
+`build/nv50tool [--force] COMMAND ...`; `NV50_DEBUG=1` turns on debug
+logging (everything the core logs goes to stderr). The command list is the
+header comment of `tools/linux/nv50tool.c` and its usage line.
+
+| Command | What | Writes to the card |
+| --- | --- | --- |
+| `info` | open the card, print BOOT0, chipset, VRAM, BAR1 | no |
+| `peek <off> [n]` | read n BAR0 registers | no |
+| `poke <off> <val>` | write a register | yes; only for a step a nouveau line or an envytools document backs, written down |
+| `dump <file>` | the PMC, PBUS, PFIFO, PTIMER, PFB, PGRAPH, PDISPLAY ranges in the format of the nouveau dumps in `ref/dumps/` | no |
+| `rom <file>` | the 64 KB VBIOS shadow at PROM (environment.md 5.8) | no |
+| `clocks [--rom f]` | the PLLs as set and the VBIOS performance levels | no |
+| `therm [auto\|fixed N\|vbios] [s]` | the fan control of `core/therm.c` over VFIO for s seconds, the PWM put back as found at the end | yes |
+| `vram-test` | heap allocation, 1 MiB written and read back through BAR1 | VRAM only |
+| `init` | full bring-up through PGRAPH (`nv50_core_init`), a summary | yes |
+| `chan-test` | init, a channel, M2MF/2D/3D bound, three fence round trips | yes |
+| `fill-test` | init, a 2D solid rectangle into a 256x64 A8R8G8B8 buffer, every pixel read back | yes |
+| `copy-test` | init, 200704 bytes through M2MF in two chunks, compared | yes |
+| `sysmem-test` | init, M2MF through pinned host memory and a pushbuffer segment fetched from host memory | yes |
+| `stress [seconds] [seed] [faults]` | the phase-1 stress test (2.4) | yes |
+| `bios-trace [--rom f]` | dry run of the VBIOS POST scripts, a nouveau-style trace on stderr; with `--rom` no card is needed | no |
+| `post [--force]` | the VBIOS init tables and DCB display scripts as nouveau runs them at device init, only when CR00/CR1A say the card was never POSTed; `--force` runs them anyway | yes |
+| `disp-probe [--save prefix]` | DCB outputs, connectors, EDID over our I2C (`--save` writes each port's EDID) | DAC load detection |
+| `disp-state` | PDISPLAY status and the core method mirror | no |
+| `disp-init [--dump f] [--hold s]` | brings up the EVO core channel (also the recovery of environment.md 4.5) | yes |
+| `disp-ports` | init, then what is on each port (API 9) | yes |
+| `disp-set ...` | a native mode with a test pattern, scaling, LUT, cursor, a second head (options in the usage line) | yes |
+| `native-set ...` | the VxD's own display sequence through the api.h calls (primary, secondary, scaling, refresh, `--identify`, `--release leave\|fini\|full`) | yes |
+
+`--force` (anywhere on the line): `init` and the tests normally refuse,
+before writing anything, unless the card is chipset 0x92 with a 0x1540
+unit mask the committed context program accepts (`nv50_core_check`).
+`--force` logs the mismatch and brings up MC, FB, MMU, BARs and PFIFO
+anyway; PGRAPH init still refuses. Use it only for a stated reason and
+record the reason. For `post`, `--force` runs the POST over a POSTed card.
+
+**Bring-up one command at a time.** Nothing that writes to the card runs
+unattended or in a loop until the stress test is the thing being run.
+Read each output, then decide; stop at the first failure; after each step
+that passes, `nv50tool dump` and diff against the nouveau dump of the
+same state where one exists (rule 5; the reference dumps and trace come
+before our code, docs/hw/):
+
+    NV50_DEBUG=1 build/nv50tool info        # chipset NV92, VRAM 1024 MB (usable 1022), BAR1 256 MB, exit 0
+    NV50_DEBUG=1 build/nv50tool vram-test   # 1 MiB at VRAM 0x1000000 through linear BAR1, 0 mismatches
+    NV50_DEBUG=1 build/nv50tool init        # instmem 32 MiB at the top (the last 1 MiB left to the VBIOS), ctxprog 259 words, context 66700 bytes
+    NV50_DEBUG=1 build/nv50tool chan-test   # M2MF 5039 / 2D 502d / 3D 8297 on subchannels 0/1/2, fences 1-3
+    NV50_DEBUG=1 build/nv50tool fill-test   # rect (16,8)-(200,40) in 256x64, 0 wrong pixels
+    NV50_DEBUG=1 build/nv50tool copy-test   # 0 wrong words, no DMAOBJ_LIMIT fault
+
+The expected lines are those of the first run on the card (2026-11-01,
+kernel log clean). Every fence wait has a timeout that logs PFIFO and
+PGRAPH state first (rule 7, `nv50_dump_hang_state`); keep that output with
+any finding. Rule 6 holds for anything done by hand too: the first 256
+KiB and the last 1 MiB of VRAM belong to the VBIOS.
+
+### 2.4 The stress test and the 1 h criterion
+
+`nv50tool stress [seconds=60] [seed=1] [faults=1]` (DESIGN.md test levels,
+"Core": fills, blits, memory copies, fence stress, map/unmap,
+deliberately broken pushbuffers; 1 hour without a hang, traps reset only
+the channel). Three worker channels run at once, each with its own
+3D/2D/M2MF state and so its own PGRAPH context; every operation (2D fills,
+2D blits, M2MF copies at byte offsets, bursts of fence-only submissions)
+is also applied to a CPU reference copy and compared through BAR1 after
+each round's fences. The last worker keeps a small ring (4 KiB
+pushbuffer, 16 IB entries) for the whole run, so pushbuffer and IB wraps
+happen all the time. Churn: buffers freed and reallocated (VA reuse, TLB
+flushes), the other workers' channels destroyed and recreated. With
+`faults` 1, between rounds on short-lived channels of their own: a method
+to an empty subchannel (CACHE_ERROR, the channel continues), an invalid
+command word (DMA_PUSHER, the channel is killed), an M2MF write to an
+unmapped VA (VM fault and PGRAPH trap, the channel continues). It stops at
+the first wrong pixel or byte, missed fence or failed submission.
+
+The phase 1 criterion was met with `nv50tool stress 3600 3 1`
+(2026-11-01, 14:38-15:38): 36404 rounds, 123733 fills, 123002 blits,
+122773 M2MF copies, 122803 fence bursts (2028957 fences), 30719 full
+verifications (1221 Mpx drawn, 3849 MB copied), 6266 wraps of the 4 KiB
+ring with 15154 waits for the GPU, 1138 channel re-creates, 2275 buffer
+re-allocations, 1517 injected faults (506 CACHE_ERROR, 506 DMA_PUSHER, 505
+M2MF VM faults) each handled as intended, exit 0, no DMAR or AER line.
+The only error lines are the faults' own logs.
+
+### 2.5 shader-gpu
+
+`build/shader-gpu COMMAND` runs the compiler's programs on the 3D engine
+(`shader/tests/gpu/README.md`, which lists the plan steps S0-S5 and their
+results):
+
+| Command | What |
+| --- | --- |
+| `smoke` | S0 triangle |
+| `fixtures` | every fixture program |
+| `ff` | fixed-function suite and chains |
+| `nv50 [-v] [first count]` | test_nv50's programs; `nv50 link` the linked pair |
+| `filter`, `cube`, `tri` | probes of filtering weights, cube faces, volume textures |
+| `assume [exit\|cbound\|cube\|zerowins\|texmask\|texinf\|texwrap\|texraw]` | the ISA simulator's model assumptions, measured |
+| `rtcopy` | the 2D engine's block-linear <-> pitch copies |
+| `msaa [2\|4\|8]` | multisampling |
+| `bw` | bandwidth baseline: clocks, 2D fill and copy GB/s, full-screen quads at 1x-8x (numbers only) |
+| `comp [4\|8] [render\|write2d\|exhaust\|stale]`, `comp zeta single\|double` | compression |
+| `zconv [check\|time]` | the 16-bit Z conversion |
+
+Debugging switches (environment): `GPU3D_TRACE=1`, `GPU3D_CODE_RING=bytes`,
+`GPU3D_CODE_START=vp,fp`, `NV50_GPU_POISON=v` with
+`NV50_GPU_POISON_REG=n`, `NV50_GPU_TEXDUMP=1`, `NV50_GPU_KILLDUMP=1`,
+`NV50_GPU_INSERT=w0:w1,...`, `FF_GPU_DUMP=n` (failing runs' code words in
+`build/ff-gpu-fail-N.words` for envydis), `FF_VERBOSE`, `TRI_DUMP`,
+`TRI_VERBOSE`, `NV50_DEBUG`. Pitfall seen on the card: registers keep
+what earlier programs, even earlier processes, left in them, so a test
+that expects a leftover-free register file can pass by accident
+(2026-11-03).
+
+## 3. Guest test programs
+
+Built by `make win98` into `build/win98/<tool>/`, packaged into
+`install/out/bench/`. Sources and header comments in `tools/win98/`.
+
+### 3.1 Output conventions
+
+- Every line goes where the driver logs (`tools/win98/common/tlog.h`,
+  `tlog16.h`): on first use the tool asks nv50core.vxd with an empty
+  LOG_WRITE which targets to use; in the VM that is port 0xE9, i.e.
+  `$DEBUGCON` on the host; on a PC the VxD's log ring, read with `nvlog`.
+  Without the VxD (or an older one): port 0xE9. Lines keep their prefix,
+  so `grep '^ddtest:' "$DEBUGCON"` works.
+- A check line is `<tool>: ok   <what>` or `<tool>: FAIL <what>`; d3dtest
+  also prints `SKIP <what>: <why>` (counted apart); d3d8test prints
+  `FAIL(known: <why>)` for scenes known to fail, counted apart from the
+  failures.
+- The last line counts: `d3dtest: done: 0 failure(s)`, `ddtest: done, 0
+  failure(s)`, `d3d8test: done: 0 failure(s), 0 known failure(s)`,
+  `gammatest: done: 0 failure(s), 0 skip(s)`. **0 failures is the pass.**
+- Subcommands are matched against the end of the command line (`ddtest
+  vsync`, `d3dtest fog`, ...); nothing else on the line matters.
+- The Direct3D and DirectDraw tests write nothing to disk.
+
+### 3.2 The programs
+
+| Program | What it checks | Arguments | Latest result on record |
+| --- | --- | --- | --- |
+| `ddtest` | nv50hal.dll's DirectDraw HAL: H0 primary (caps, Lock, GDI readback), H1 video-memory surfaces (8/16/32 bpp, a 64-surface leak check, a 16 MB surface), H2 every Blt case on the HAL against DirectDraw's emulation byte for byte (fills, overlapping copies, clip lists, source colour keys, stretches, system-to-video copies), H3 flip chains (the display start read from the VxD after every flip, flip rate with DDFLIP_WAIT, vertical-blank waits, GetScanLine), exclusive modes 640x480x8/16/32, reclaim of a killed child's surfaces, T3 flip rates under every vsync / frame-limit setting | none: everything; `desktop`: H0 + H1 in the current mode; `gdi16`: GDI's 16-bit readback calibration; `vsync`; `reclaim`; diagnostics: `rate`, `latch`/`latch2`/`latch3`, `band`, `look8`/`look16`/`look32`/`vlook8`, `pal`, `ddex1`, `flip3`, `fliptrace` | 273 lines, 0 failures (2026-11-10); 171 checks at the phase 3 gate |
+| `d3dtest` | the DX7 Direct3D HAL: D1 targets and clears, D2 pre-transformed scenes against DX7's RGB software device (coverage exact, colours within tolerance; the fill rule exact), D3 textures (every format, filtering, address modes, mip selection, DXT1-5 with NVIDIA's DXT1 decode, TEXBLT), bump mapping, colour keying, table fog, ZBIAS, D4 transform and lighting against the runtime's software T&L, legacy DX5/DX6 interfaces, dither, anisotropy, forced FSAA | none: everything; `aniso`, `bump`, `ckey`, `fog`, `fsaa`, `legacy` (with dither), `dither`; `fs16` (a probe) | 273 lines, 0 failures (2026-11-13); 125 checks at the phase 5 gate |
+| `d3d8test` | the DX8 path: caps and formats as an application sees them, user-memory / vertex-buffer / indexed draws, vertex declarations over streams, state blocks, blend ops, the colour write mask, DX8 filters, vs 1.1 and ps 1.1-1.4 scenes (shaders assembled at build time), fog after a shader, anisotropy, FSAA (forced and explicit, MULTISAMPLEMASK), ZBIAS, limits (4096x4096 textures, MaxTextureRepeat), point sprites, Present rates | none: everything; `fsaa`, `aniso`, `limits`, `present` | 326 lines, 0 failures (2026-11-10); 195 checks, 0 failures at the phase 6 gate |
+| `gammatest` | the gamma ramp through GDI, IDirectDrawGammaControl and IDirect3DDevice8, each read back through the API and through the VxD (GAMMA_GET, GAMMA_LUT), held 3 s with a `HOLD` line for the capture card | none: all; `gdi`, `ddraw`, `d3d8`, `crash` (a child killed with a ramp set), `hold` (GDI's half ramp for 20 s) | 0 failures, 0 skips (2026-11-10) |
+| `gdibench` | nv50.drv's 2D path through GDI | none: timings with GPU drawing on, off, on; `check`: 27 cases drawn by the GPU and by the DIB engine, compared pixel for pixel (lines `gdicheck:`); `matrix`: the check in every mode of 8 bpp and up, switched live; `soak N`: N minutes of random drawing with the cursor visible, a check every minute, a mode switch every ten; `stats`; `trap`: a PGRAPH trap and its recovery time | phase 2 gate: `matrix` 15 modes, 0 pixels different; `soak 60` 2.9 million operations, 59 checks, 5 mode switches (2026-11-02) |
+| `xmmtest` | SSE state across task switches: CPUID, CR4.OSFXSR, 4 threads each with its own XMM and MXCSR pattern over thousands of switches, an SSE2 integer instruction | none; exit code 0 = all good | ok with `-cpu pentium3,+sse2` (2026-11-09) |
+| `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | nvinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
+| `dispprobe` | where the display start lives in the VBE modes and how vertical blank looks (registers diffed around VBE 4F07, the line counter, port 3DA) | none; `write`, `enc`, `enc8`, `enc16`, `show`. The screen jumps by 64 and 128 lines for a moment | research tool of phase 3 H3 (2026-11-02) |
+| `nvinfo` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; output on the console and `NVINFO.TXT` | `/hold` keeps it loaded 60 s (for `pm16test`) | for a guest without the installed driver: with the driver installed it loads a second copy |
+| `pm16test` | a Win16 caller reaches the VxD through its PM API entry (INT 2Fh AX=1684h), GET_INFO and REG_PEEK with 16:16 pointers | run `start /m nvinfo /hold` first | D0 test (2026-11-01) |
+| `vbetest` | `drv16/vbe.c`'s mode list from a Win16 app through DPMI; sets no mode | none; built only with `make -C tools/win98 vbetest` | 27 LFB modes, VBE 3.00 (2026-11-01) |
+| `e9test` | port 0xE9 from ring-3 Win16 code | none; built only on request | the line arrives (2026-11-01) |
+| `nvblit` | the phase-2 milestone: 2D fills and a blit through the VxD with a ring-3 pushbuffer, read back through BAR1; output on the console and `NVBLIT.TXT` | none; a 32-bpp desktop scanned out at VRAM 0 (the VBE path); run with `start /m` so the console window does not repaint over it | 4 x 16384 pixels right (2026-11-01) |
+| `tabprobe` | driver tab step T1: which registration makes Display Properties load a display tab | `regedit /s tabprobe.reg` (DLL at `C:\WINDOWS\SYSTEM\TABPROBE.DLL`), `tabprobe-remove.reg`; log also in `C:\TABPROBE.LOG` | answered (2026-11-08): the adapter's class key |
+| `HELLO.EXE` (`make -C tools/win98 hello-test`) | the MinGW DLL recipe on Windows 98: the probe DLL, one with a TLS directory without callbacks, one with subsystem 5.0; writes `D:\HELLO.TXT` | none | answered (2026-11-01, toolchain.md open questions 1 and 5) |
+
+Tools that are not tests: `nvlog` (the log ring into a file), `nvset` (the
+driver's settings), `iniset` (one SYSTEM.INI key for a test boot), `nvagent`
+(the remote agent), `nvinput.vxd` (its input VxD); tools.md.
+
+**Test conditions.** The gate runs used a 1024x768x32 desktop. On a 16-bit
+desktop GDI reads 5- and 6-bit channels back one step high; H0 calibrates
+for that, and `ddtest desktop` and `ddtest gdi16` pass there (2026-11-10).
+Flip and Present checks judge against the measured refresh, not 60 Hz (the
+EIZO as primary runs 75 Hz, 2026-11-09). ddtest's and d3d8test's vsync
+checks run under vsync "application" and frame limit off whatever the
+settings were and put them back only at the end: a run cut short leaves
+a setting stored (environment.md 5.16).
+
+### 3.3 Running them in the VM
+
+1. `make win98`. Get the programs to the guest: `make deploy` with the VM
+   off puts them into `D:\BENCH` for the next boot; for a running guest put
+   them on a CD image (`xorriso -as mkisofs -J -o t.iso build/win98/ddtest
+   ...`, `vmctl.py hmp "change ide1-cd1 $PWD/t.iso"`: F:, environment.md
+   5.11). A new driver goes through the dev loop and a guest restart.
+2. Start the program: Start > Run (`vmctl.py keys ctrl-esc r`, `vmctl.py
+   type 'F:\DDTEST.EXE\n'`; send `delete` before Enter when the Run box
+   may complete from its history), or through the agent:
+   `tools/remote/nvremote.py --host 127.0.0.1 --port 9898 run --wait
+   --timeout 600 'D:\BENCH\D3DTEST.EXE'` with the VM started with
+   `VM_AGENT_PORT=9898` (environment.md 5.17).
+3. Read the result: `grep '^d3dtest:' "$DEBUGCON" | tail -1` for the count,
+   `grep FAIL` for the failures. The HAL's and the driver's own lines
+   (`nv50hal:`, `nv50drv:`) are interleaved there; the VxD's are in
+   `$SERIAL`.
+4. For pictures: `tools/vm/capshot.py` while a scene holds (gammatest's
+   `HOLD` lines say when), or `tools/vm/fbdump.py` on the surface's
+   logged address.
+
+Keys for full-screen DirectInput programs go through QEMU's `sendkey`
+(`vmctl.py keys`), the nethid board (a real USB keyboard and mouse on the
+guest's USB bus, `VM_NETHID`, environment.md 5.13; verified with
+DirectInput 2026-11-14), or nvagent with `--vxd` (nvinput.vxd); the
+agent's default `keybd_event` path does not reach DirectInput. Killing a
+full-screen DirectDraw program leaves the display on its last frame
+(`nvremote kill` posts WM_CLOSE first and restores the desktop mode; a
+plain terminate does not, and the next start of the game may hang);
+quitting through the program's own menu is the clean way, `nvremote
+poweroff` the way to cycle the VM then (2026-11-12).
+
+The remote agent's own VM test plan (eight steps, nvinput.vxd's
+conventions) is in `tools/remote/README.md`; it passed in the VM on
+2026-11-13 (`tools/win98/nvinput/SOURCES.md`).
+
+## 4. Applications
+
+### 4.1 SDK samples
+
+`tests/sdk/README.md` is the matrix of DirectX SDK samples per phase and
+the results: the DX7.0a SDK DirectDraw samples (phase 3: DDEx1-5,
+Donuts, Stretch, Wormhole, FSWindow; DDOverlay reports no overlays), all
+27 DX7 SDK Direct3D samples and the five tutorials (phase 5; BumpEarth's
+device rebuild and the Enumerate tutorial's T&L choice fail by the
+programs' own bugs), and the 36 DX8.1 SDK Direct3D samples (30 on the HAL
+at D7; with phase 6 all but VolumeTexture and RTPatch, which use volume
+textures and patches, not advertised, and fall back to the reference
+rasterizer). Binaries: the DX7.0a SDK from archive.org item `dx7adxf`
+(`dx7adxf.exe`, MD5 e55086ddcef274fbfe47fc3199ae4386), the DX8.1 SDK from
+`dx81sdk_full.exe` (MD5 28533018267fa278bb1c603a67d86d2f, media through
+the `DX81SDK Samples Path` registry value); they reach the guest on CD
+images (the DX7 SDK samples and the game installer of phase 3 are kept
+as `$VM_DIR/downloads/dx7sdk/dx7samples.iso`). Full screen is a sample's
+Alt-Enter (640x480x16), windowed the desktop.
+
+### 4.2 Games
+
+`tests/games.md` lists every title with its interface, what it needs, the
+phase it became testable in and its status; what each game does and needs
+is in `compat.md`. Games live on the games disk (E:), CD images go in
+through `VM_CD` or `hmp change` (data tracks only). Per-game handling
+learnt in the VM (options files, how to quit cleanly, which keys reach a
+menu) is in games.md. Not possible without KernelEx (excluded): 3DMark05,
+3DMark06.
+
+### 4.3 Benchmarks
+
+**3DMark2000** v1.1 (the free edition from QuickInstall's extras): the
+default benchmark, 1024x768x16, 16-bit textures and Z, triple buffering,
+D3D hardware T&L, 20 tests. With vsync honoured (flags 0 make the HAL wait
+for the vertical blank) every test runs at the 60 Hz refresh, so that
+score says the benchmark runs, not how fast the card is: 4306 at the gate
+(2026-11-03), 4318, 4319, 4320 with the fixes of 2026-11-06. With vsync
+off: 20063 and 20318 (2026-11-09). Not run: the two Image Quality tests,
+other depths and resolutions; its CPU test reports that it cannot run
+(open).
+
+**3DMark2001 SE**: the default benchmark, 1024x768x32, D3D hardware T&L,
+17 tests, with `nvset vsync off` (with vsync "application" every game test
+runs at the refresh: 6589 with the x87 HAL, useless for comparisons,
+2026-11-09). The configuration of the comparisons of 2026-11-10: the EIZO
+as primary at 60 Hz, the second screen off, the HAL's `Profile` registry
+value on for its per-frame profile (hal32/README.md). Scores on record:
+
+| Date | Build or setting | Score |
+| --- | --- | --- |
+| 2026-11-07 | D7 (DX8 path), vsync | 5345 (5277 while frames were read out) |
+| 2026-11-07 | phase 6 gate, vsync, all 17 tests on the card | 6585 |
+| 2026-11-09 | x87 HAL / SSE2 HAL, vsync off | 17697 / 17914 |
+| 2026-11-09 | HAL CPU-time changes, vsync off | 17496 -> 19784 |
+| 2026-11-09 | EIZO at 75 Hz as primary plus the capture card on head 1 | 20029 |
+| 2026-11-10 | the owner's run, own configuration | 23284 |
+| 2026-11-10 | noisy host (capview window, remote desktop) / quiet host | 21755 / 22969, 22961, 22979 |
+| 2026-11-10 | forced 4x FSAA: uncompressed / colour compressed / colour and Z compressed | 9259 / 10338 / 12249 |
+
+Point Sprites went from 12.0 to 35.8 MSprites/s with hardware point
+sprites (2026-11-09; the owner's Radeon X800: 74.9).
+
+**How to compare builds**: on a quiet host (capview `--no-window`, no
+remote desktop, nothing building; host load moves the game tests by 5-12
+%, environment.md 5.19), back to back in one session, `nvset` checked
+first; or, inside one boot, A/B with a temporary registry switch between
+the two code paths (Motorhead's Z lock: 127 vs 142 fps in the same race,
+2026-11-13). Record `top` during the game tests.
+
+## 5. Golden images and references
+
+There are no golden images yet: `tests/sdk/README.md` plans comparisons
+against Windows XP with NVIDIA's driver on the same card
+(`tests/golden/<sample>/<res>.png`, judged by `tools/capture/compare.py`
+with a threshold), and neither the directory nor any capture from XP
+exists. Phases 3 to 6 were judged by photos of the monitor, capture-card
+frames and `fbdump.py` frames, by the owner's eyes at the gates, and,
+pixel by pixel, by the test programs: d3dtest compares against DX7's RGB
+software device and the runtime's software T&L, or against values
+computed on the CPU where the RGB device is not exact. The DX7 reference
+rasterizer is not installed (the SDK ships only its symbols, so
+`enablerefrast.reg` finds nothing), and the DX7 runtime has no switch
+that hands an application the RGB device in place of the HAL: a game
+without a software renderer has no reference in the VM. The owner's
+Radeon X800 Pro machine has served as a reference for 3DMark2001
+(2026-11-09).
+
+## 6. Reading the evidence
+
+| Source | What is in it |
+| --- | --- |
+| `$SERIAL` (COM1) | nv50core.vxd's log: `[E]`, `[W]`, `[I]`, `[D]` lines; fence timeouts with the PFIFO/PGRAPH dump (rule 7); interrupts; mode sets; the fan (`therm:`) |
+| `$DEBUGCON` (port 0xE9) | `nv50drv:` (nv50.drv's debug build), `nv50hal:` (the HAL), the test tools' lines, nvinput.vxd's pre-call lines; QEMU truncates it at each start |
+| `C:\NVLOG.TXT` (`nvlog`) | the VxD's ring: its own lines with seconds since load, plus the others' when `LogTo` sends them there; the log on a PC |
+| `C:\BOOTLOG.TXT` | every VxD and 16-bit driver load of a boot; `LoadFail` lines for a refused driver (environment.md 5.9) |
+| `C:\NVAGENT.LOG` | the agent's requests and nvinput.vxd's post-call lines |
+| capshot / camshot / fbdump PNGs | the picture: scaled and compressed (capture card), photographed (webcam), or exact from VRAM (fbdump) |
+| the QEMU monitor | registers, guest memory, BAR0 of a running guest (environment.md 5.15) |
+
+Things that hide evidence: the HAL logs within a budget (in a long
+session its texture lines stop, and the flip statistics are capped at six
+lines a chain); a game's own log may be cut short
+unflushed (Deus Ex's at 4096 bytes); `vmget.sh` reads stale data for files
+written in the current boot; the capture card's first second is its
+no-signal picture. A hang with the guest CPU idle in HLT and no
+fence-timeout line is not a HAL wait: every HAL wait spins with a 2 s
+timeout and logs, client fence waits are capped at 10 s, so such a hang
+waits elsewhere (USER/Win16 lock, audio, the application).
+
+Findings go into the topic documents (`docs/hw/`, `docs/ddi/`,
+`compat.md`) with the date and how they were verified; the raw evidence
+stays outside the repository (environment.md 5.20).
+
+## 7. Bare metal
+
+Nothing has run on real hardware yet; bare-metal testing waits for a
+second graphics card. The kit (`make baremetal`, `install/BAREMETAL.md`)
+ships `DDTEST`, `D3DTEST`, `D3D8TEST`, `GDIBENCH`, `DISPPROBE`, `XMMTEST`
+and `INPTEST` in `BENCH\`; on a PC their lines go into the VxD's ring
+and `NVLOG` collects them with the driver's. Driving the PC from the host
+goes through `nvagent`/`nvremote` over the LAN (shots see only what GDI
+sees, so full-screen tests need the capture card or a camera); the
+null-modem log cable is untried. What is most likely to differ on real
+hardware is listed in BAREMETAL.md section 10 and environment.md
+section 6.

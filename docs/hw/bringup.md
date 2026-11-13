@@ -1,15 +1,17 @@
-# GPU core bring-up: what is ported, how it is checked, what to do on the card
-
-Status: **from source, unverified on hardware** (2026-10-24; review fixes 2026-10-30). Nothing in this
-note has been seen on a GTS 250. Nothing here goes into the `STATUS.md` gate
-table.
+# GPU core bring-up
 
 The core (`core/`) brings the card up the way nouveau does, ported from
 `ref/linux/drivers/gpu/drm/nouveau/nvkm/` (torvalds/linux @ 5b0764a53235)
 and cited per register sequence in the sources (`NV_SRC("file:line ...")`
-tags, checked against the nouveau tree, see "Golden traces"). Direction 2 of
-DESIGN.md applies: nouveau's order, no tidying. Where we diverge, the code
-says so at the spot and the table below lists it.
+tags, checked against the nouveau tree, see "Golden traces"). Direction 2
+of DESIGN.md applies: nouveau's order, no tidying. Where we diverge, the
+code says so at the spot and "Divergences from nouveau" lists it.
+
+Status: runs on the GTS 250 since 2026-11-01 (`nv50tool init`,
+`chan-test`, `fill-test`, `copy-test`, `sysmem-test` over VFIO; a clean
+1 h stress run; the Win98 VxD on top of it since the same day). Every
+fact below marked with a date was seen on the card; "(log DATE)" points
+at the dated entry in `docs/history/hw-log.md`.
 
 ## Bring-up order (`nv50_core_init`, core/bar.c)
 
@@ -31,59 +33,290 @@ nouveau's `engine/device/base.c nvkm_device_init`, for what we use:
 
 nouveau initialises FIFO and GR lazily (first channel, first graphics
 object); we do both eagerly at the end of init. The order of the register
-writes inside each step is nouveau's.
+writes inside each step is nouveau's. In the VxD the bring-up runs on the
+first client request (CHAN_CREATE or MODE_LIST), not at load.
+
+### What init leaves on the card
+
+`nv50tool init` (NV50_DEBUG=1, card POSTed by its option ROM, kernel log
+clean: no DMAR, no AER), 2026-11-01; the VxD's init in the VM logs the
+same values:
+
+| Item | Value |
+| --- | --- |
+| instance memory | 32 MiB at VRAM `0x3df00000` (the top 1 MiB left to the VBIOS), mapped linearly through BAR3's VM |
+| BAR1 | a VM with a 16 MiB identity window over VRAM 0 (the VBE scanout), at GPU address `0x4000000000` for clients |
+| context program | 259 words uploaded |
+| PGRAPH context | `0x66700` bytes (419584; nouveau's `ctxvals_pos * 4`), zeroed in a `0x67000` block. The init log prints the size in hex |
+| PMC_ENABLE | ends at `dff3d113`, nouveau's value too |
+| interrupts | no PNVIO/GPIO storm during `init`, `chan-test`, `fill-test`, `copy-test` |
+| first channel | channel 1, instance at `0x3fbbf000`; M2MF 0x5039 / 2D 0x502d / 3D 0x8297 bound on subchannels 0/1/2; fences 1-3 written by the 3D class's QUERY_GET |
+
+The first write to the card by our code was `nv50tool vram-test`: 1 MiB
+at VRAM 0x1000000 through linear BAR1, 0 mismatches, no DMAR/AER lines
+(2026-11-01). The init over VFIO and the VxD's init in the VM give the
+same results; the VxD also maps VRAM [0, 16 MiB) at the GPU address above
+for the scanout window.
 
 ## What is ported
 
 | Area | Ported from | Notes |
 | --- | --- | --- |
 | instance memory (`instmem.c`) | `instmem/nv50.c` (`nv50_instobj_rd32/wr32` slow and fast path, `nv50_instmem_set_bar0_window_addr`, `nv50_instobj_new`), `instmem/base.c nvkm_instobj_new` (zeroing the requested size), `core/gpuobj.c nvkm_gpuobj_ctor/del` (children head/tail allocation, `nvkm_done` → BAR flush) | PRAMIN window moves in 1 MiB steps and only when the base changes, as nouveau |
-| VM (`mmu.c`) | `mmu/vmmnv50.c` (`nv50_vmm_pde`, `nv50_vmm_pgt_pte` with contig blocks, `nv50_vmm_pgt_dma`, `nv50_vmm_pgt_unmap`, `nv50_vmm_join`, `nv50_vmm_pgd_pde`, `nv50_vmm_flush`, `nv50_vmm_valid` PTE type bits), `mmu/vmm.c` (`nvkm_vmm_ref_hwpt`: full-size zeroed PTs, PDE write and flush points; `nvkm_vmm_boot`), `mmu/g84.c` (PD at 0x200), `mmu/nv50.c nv50_mmu_kind` | 4 KiB and 64 KiB pages, VRAM (aperture 0) and host (aperture 2) |
+| VM (`mmu.c`) | `mmu/vmmnv50.c` (`nv50_vmm_pde`, `nv50_vmm_pgt_pte` with contig blocks, `nv50_vmm_pgt_dma`, `nv50_vmm_pgt_unmap`, `nv50_vmm_join`, `nv50_vmm_pgd_pde`, `nv50_vmm_flush`, `nv50_vmm_valid` PTE type bits), `mmu/vmm.c` (`nvkm_vmm_ref_hwpt`: full-size zeroed PTs, PDE write and flush points; `nvkm_vmm_boot`), `mmu/g84.c` (PD at 0x200), `mmu/nv50.c nv50_mmu_kind` | 4 KiB and 64 KiB pages, VRAM (aperture 0) and host (aperture 2); compression tags on 64 KiB VRAM pages (`comptag.c`) |
 | BAR (`bar.c`) | `bar/nv50.c`, `bar/g84.c` | BAR channel 0x20000, pad 0x200, PD object 0x4000, DMA objects 0x7fc00000; 0x1704 twice (WHICH_BAR), 0x170c, 0x1708, 0x1900..0x191c |
 | PFIFO (`fifo.c`) | `fifo/nv50.c` (`nv50_fifo_init`, `nv50_runl_update/alloc/commit/wait/pending`, `nv50_chan_start/stop/unbind`, `nv50_eobj_ramht_add`), `fifo/g84.c` (`g84_chan_bind`, `g84_chan_ramfc_write`), `fifo/chan.c` (`nvkm_chan_new_` order, `nvkm_chan_del`, `nvkm_chan_error`), `fifo/uchan.c` (`nvkm_uchan_init/fini`, object init/fini), `core/ramht.c`, `dma/usernv50.c nv50_dmaobj_bind`, `nouveau_chan.c` (push/vram/gart ctxdmas, devm = BIT(0)), `nouveau_abi16.c` (notifier ctxdma) | channel ids 1..31 (`NV50_MAX_CHANNELS`) |
 | PGRAPH (`gr.c`) | `gr/nv50.c` (`nv50_gr_init`, `nv50_gr_chan_bind`, `nv50_gr_object_bind`, `nv50_gr_intr`, `nv50_gr_trap_handler`, `_tp_trap`, `_mp_trap`, `_prop_trap`, all name tables), `gr/g84.c` (`g84_gr_tlb_flush`, status and vstatus tables), `fifo/g84.c g84_ectx_bind`, `fifo/chan.c nvkm_chan_cctx_bind` | refuses init unless the chipset is 0x92 and `nv92_ctxprog_units_ok(0x1540)`, before touching PGRAPH |
-| interrupts (`intr.c`) | `core/intr.c nvkm_intr` (unarm, pending, BOOT0 check, handlers in list order, rearm), `fifo/nv04.c nv04_fifo_intr` + `_cache_error` + `_dma_pusher` + `nv04_fifo_swmthd` (no SW engine) + `nv_dma_state_err`, `fb/nv50.c nv50_fb_intr` and its tables, `timer/nv04.c nv04_timer_intr`, `gpio/nv50.c nv50_gpio_intr_stat` (+ masking the lines that fired, `nv50_gpio_intr_mask`), `bus/nv50.c nv50_bus_intr` | handler order GR, FB (0x0002d101), TIMER, FIFO, PNVIO (0x00200000), BUS (0x10000000) |
+| interrupts (`intr.c`) | `core/intr.c nvkm_intr` (unarm, pending, BOOT0 check, handlers in list order, rearm), `fifo/nv04.c nv04_fifo_intr` + `_cache_error` + `_dma_pusher` + `nv04_fifo_swmthd` (no SW engine) + `nv_dma_state_err`, `fb/nv50.c nv50_fb_intr` and its tables, `timer/nv04.c nv04_timer_intr`, `gpio/nv50.c nv50_gpio_intr_stat` (+ masking the lines that fired, `nv50_gpio_intr_mask`), `bus/nv50.c nv50_bus_intr` | handler order GR, FB (0x0002d101), TIMER, FIFO, PNVIO (0x00200000), BUS (0x10000000); DISP (0x04000000) once `c->disp` exists (`core/disp/`) |
 | hang dump (`nv50_dump_hang_state`) | the decoders above, run read-only (`nv50_gr_trap_handler(.., ack = false)`) | rule 7: everything logged before anything is written; only the VM fault record is acknowledged, after it is logged |
-| fences (`fence.c`, `pushbuf/pb.c`) | Mesa `nv50_screen.c nv50_screen_fence_emit` | see "Fences" |
+| fences (`fence.c`, `pushbuf/pb.c`) | Mesa `nv50_screen.c nv50_screen_fence_emit`; nouveau's nv10/nv50 fence for REF_CNT | see "Fences" |
 
-### Fences
-
-The project uses one fence: Mesa's 3D-class query release (`pb_fence`:
-QUERY_ADDRESS_HIGH/LOW, QUERY_SEQUENCE, QUERY_GET with SHORT), written to
-word 0 of the channel's fence page. `pb_fence_m2mf` is gone. Reasons:
-
-- Every channel the core creates has the 3D class in its RAMHT and a VM
-  ctxdma for DMA_QUERY, so the 3D fence works on every channel, GDI's too.
-- It is what Mesa relies on for everything, including M2MF and 2D work:
-  PGRAPH executes a channel's methods in order across subchannels, and
-  QUERY_GET with UNIT_CROP is issued at the end of the pipeline.
-- An M2MF-copy fence needs a CPU-written source word per sequence, which
-  breaks "kick without an ioctl". A PFIFO semaphore release (nouveau's
-  kernel `nv84_fence.c`) needs no PGRAPH state, but it orders against
-  PFIFO, not against PGRAPH completion, and nothing in the references says
-  it waits for the engine to go idle.
-
-### Channels and objects
+## Channels and objects
 
 `nv50_chan_create` follows `nvkm_chan_new_` and `nvkm_uchan_init`: three
-core-allocated VRAM BOs (pushbuffer, IB ring, fence page; DESIGN.md: VRAM
-during bring-up), a 64 KiB instance block, VM join (2048 PDEs at +0x200),
-the push ctxdma at the tail (class 0x0002, VM target), the RAMFC (eng,
-pgd, cache, ramfc, RAMHT allocated in g84's order, which lands the RAMFC at
-+0x4200 and the RAMHT at +0x5400 by first fit, as nouveau's `nvkm_mm`
-would), channel table bind, start, run list update and wait. Then the
-objects: VRAM and GART ctxdmas and the notifier ctxdma (engine 0 in RAMHT),
-the PGRAPH context (0x66700 bytes zeroed in a 0x67000 block, ctxvals
-written), M2MF 0x5039, 2D 0x502d, 3D 0x8297 (engine 1), and the engine block
-entry at +0x20 with stop/start around it. RAMHT handles and the notifier's
-place are in `pushbuf/nv50_classes.h`. `nv50_chan_destroy` reverses it as
+core-allocated VRAM BOs (pushbuffer, IB ring, fence page), a 64 KiB
+instance block, VM join (2048 PDEs at +0x200), the push ctxdma at the tail
+(class 0x0002, VM target), the RAMFC (eng, pgd, cache, ramfc, RAMHT
+allocated in g84's order, which lands the RAMFC at +0x4200 and the RAMHT
+at +0x5400 by first fit, as nouveau's `nvkm_mm` would), channel table
+bind, start, run list update and wait. Then the objects: VRAM and GART
+ctxdmas and the notifier ctxdma (engine 0 in RAMHT), the PGRAPH context
+(0x66700 bytes zeroed in a 0x67000 block, ctxvals written), M2MF 0x5039,
+2D 0x502d, 3D 0x8297 (engine 1), and the engine block entry at +0x20 with
+stop/start around it. RAMHT handles and the notifier's place are in
+`pushbuf/nv50_classes.h`. `nv50_chan_destroy` reverses it as
 `nvkm_uchan_object_fini_1` (context save kick via 0x32fc, entry zeroed),
 `nvkm_uchan_fini` (stop, run list removal and wait, unbind) and the
 destructors, after first waiting for PFIFO to consume what was submitted
-(`chan_drain`, see divergences); an errored channel is neither drained nor
-re-enabled by the context unbind. `nv50_chan_kill` is `nvkm_chan_error` (stop, mark errored);
-the PFIFO DMA_PUSHER handler calls it (our policy, DESIGN.md: traps reset
-the channel, not the machine).
+(`chan_drain`, see divergences); an errored channel is neither drained
+nor re-enabled by the context unbind. `nv50_chan_kill` is
+`nvkm_chan_error` (stop, mark errored); the PFIFO DMA_PUSHER handler calls
+it (our policy, DESIGN.md: traps reset the channel, not the machine).
+
+Every channel has the 3D class in its RAMHT and a VM ctxdma for
+DMA_QUERY, so the 3D fence works on every channel, GDI's and DirectDraw's
+included.
+
+### The channel control area (USER_DMA)
+
+- **It takes 32-bit accesses only.** The first runs of nv50.drv's GDI
+  channel stopped after 6 to 33 kicks with `fifo: DMA_PUSHER ... (err:
+  IB_EMPTY)`, DMA GET == PUT at the end of the last good segment (word
+  counts exact): the pusher had fetched an IB entry of length 0 (envytools
+  `dma-pusher.rst`: "An attempt to submit IB entry with length zero will
+  raise DMA_PUSHER error of type IB_EMPTY"; the slots past the last entry
+  are zero because CHAN_CREATE zeroes the ring). The cause: Open Watcom
+  had compiled the 32-bit IB_PUT store as two 16-bit stores (envytools:
+  "Everything in the area should be accessed as 32-bit integers"). With
+  one 32-bit `mov` (`pb.h PB_WR32`) the hang is gone. Not the cause, ruled
+  out first: a BAR1 read-back before the kick (nouveau's WRITE_PUT), a
+  `g84_bar_flush` (0x070000) before the kick (2026-11-02;
+  docs/toolchain.md "16-bit code that talks to the GPU").
+- Ring 3 can read and write it: the VxD maps the control page (BAR0
+  0xc00000 + id·0x2000) for its clients (`IsBadReadPtr/IsBadWritePtr`
+  pass), so clients kick by writing IB_PUT directly, without an ioctl
+  (2026-11-01).
+- Offsets used: DMA_MGET 0x58/0x5c and IB_GET 0x88 (the pushbuffer wrap
+  waits, as nouveau's `nvif_chan_dma_wait` / `nvif_chan_gpfifo_wait`),
+  IB_PUT 0x8c, REF 0x48 (the REF_CNT fence).
+
+## PFIFO
+
+- **Run list (0x32ec).** In nouveau's trace reads of 0x32ec return the
+  run-list length (0, 1, 2), consistent with rnndb's LEN 11:0; neither
+  bit 8 (which nouveau's `nv50_runl_pending` polls) nor bit 12 was ever
+  seen set: every commit was done by the first poll (2026-11-01). Which
+  bit means "pending" stays open; the core polls bit 8 as nouveau does.
+- **The PFIFO cache array is at 0x90000 on G92** (nouveau's NV40 path,
+  `NV40_PFIFO_CACHE1_METHOD/DATA` at 0x90000 + ptr·8): an injected bad
+  method decodes as `CACHE_ERROR ... subc 5 mthd 0100`, the method we
+  sent (`nv50tool stress`, 2026-11-01).
+- **CACHE_ERROR** is acknowledged and the channel continues; **DMA_PUSHER
+  INVALID_CMD** kills the channel (the fence wait returns with a hang
+  dump). Both as in the simgpu model, both on the card (`stress`,
+  2026-11-01).
+- nouveau's own kernel channel logs CACHE_ERRORs as nouveau unbinds
+  (`docs/hw/card.md`).
+
+## PGRAPH and context switching
+
+- **nouveau uploads exactly `nv92_ctxprog[]`** (ctxprog.md "To verify"
+  step 3): in a complete mmiotrace nouveau writes 0x400324 = 0, then 259
+  words to 0x400328, identical in order and value to
+  `build/ctxprog/harness --writes`. It does so when kmscube first uses
+  PGRAPH, not at bind (the upload follows the "kmscube start" marker),
+  2026-11-01.
+- **Engine-context word 3 is accepted** (simgpu finding 1 below): 4
+  channels with PGRAPH contexts switching for 2 minutes, no trap other
+  than the injected ones; 1138 channel re-creates in the 1 h stress run
+  (2026-11-01).
+- **A PGRAPH trap stalls PGRAPH until it is acknowledged.** Before the
+  VxD had an interrupt handler, a 2D DATA_ERROR (0x38, `docs/hw/2d.md`)
+  stalled everything until nv50.drv's 2 s wait ran out; the core's
+  FENCE_WAIT then acknowledged it in its hang dump and the REF fence
+  arrived at once (2026-11-02). With the handler the same kind of trap
+  costs 9.8 ms in all, mostly the serial log ("Interrupts").
+- Trap decodes seen on the card: `gr: DATA_ERROR 00000005 [INVALID_ENUM]
+  ... class 502d mthd 02ac data 00000007` (2D OPERATION 7), DATA_ERROR
+  0x12 RT_LINEAR_WITH_ZETA, DATA_ERROR 0x34 and 0x38 (2D formats),
+  TRAP_TEXTURE TP0 00000009 LINEAR_MISMATCH, TRAP_PROP 00000200
+  ZETA_STORAGE_TYPE_MISMATCH, TRAP_M2MF with a VM fault: what triggers
+  each is in `docs/hw/2d.md` and `docs/hw/3d.md`. The channel and the
+  card stay usable after each.
+
+## VM, TLBs and VA reuse
+
+- **GR and PFIFO TLB flushes are enough for VA reuse**: a freed VA reused
+  for a new pushbuffer, IB ring or fence page reads the new memory. 76
+  BO re-allocations in the 2-minute stress run, 2275 in the 1 h run, all
+  verified (2026-11-01). The core flushes VM engine 5 (PFIFO) on every
+  channel-VM change, which nouveau never does; whether the card would
+  need it is open (harmless if not).
+- System memory through the VM works: aperture 2 PTEs, pinned host pages
+  (`sysmem-test`, below).
+- **The untyped VRAM heap.** nouveau types VRAM nodes by bank swizzle
+  (`mmu/nv50.c nv50_mmu_kind`: 0x01 no swizzle, 0x02 swizzled; "required
+  to avoid mixing the two types within a certain range") and refuses a
+  kind of the other type (`vmmnv50.c nv50_vmm_valid`). Our heap is all
+  type 0x01: `nv50_bo_alloc` accepts the type-0x01 kinds (0x70 and 0x74,
+  Mesa's tiled colour kinds; 0x40-0x43 Z32_FLOAT; 0x60-0x63 Z32_S8_X24;
+  0x78/0x79 multisampled colour) and refuses the bank-swizzled ones
+  (0x18-0x1b zeta, 0x28-0x2b Z24S8) with `NV50_ERR_UNSUPP`. Owner's
+  decision 2026-11-10: the heap stays untyped; Z stays Z32_FLOAT(_S8)
+  (`docs/hw/3d.md`).
+- The texture unit checks a texture's layout against its page's kind:
+  block-linear on kind 0 traps (`docs/hw/3d.md`).
+- **Compression tags** (`comptag.c`, 2026-11-10): a `vram_heap` of
+  granularity 1 over the `rd32(0x100320) + 1` = 4032 cells (first fit as
+  `nvkm_mm_head`), one cell per 64 KiB page (SINGLE); the kind decides
+  the mode (`nv50_comptag_mode`: 0x78/0x79/0x7c/0x7d and 0x42/0x43/0x62/
+  0x63 SINGLE, the rest refused); one mapping per BO; a CPU mapping of a
+  compressed BO is refused (the CPU would see raw sectors). What the card
+  showed: `docs/hw/3d.md` "Compression".
+
+## Fences
+
+Two fences, from the same per-channel sequence counter:
+
+- **`pb_fence`**: Mesa's 3D-class query release (QUERY_ADDRESS_HIGH/LOW,
+  QUERY_SEQUENCE, QUERY_GET `0x1000f010` with SHORT and UNIT_CROP), 5
+  words, written to word 0 of the channel's fence page. PGRAPH executes a
+  channel's methods in order across subchannels and the query is issued
+  at the end of the pipeline, so it covers M2MF, 2D and 3D work; the ROP
+  fence (QUERY_GET CROP) makes a render target readable through BAR1
+  (3D smoke test, 2026-11-02). In `nvblit` each fence wait took 0 ms
+  (2026-11-01).
+- **`pb_ref`**: the FIFO method REF_CNT (0x50, any subchannel), 2 words.
+  The puller waits for the engine to be idle and then sets the counter,
+  which the control area shows at 0x48 (envytools `fifo/puller.rst`
+  "Syncing with host: reference counter"; rnndb USER_DMA.REF; nouveau's
+  nv10/nv50 fence). No memory write. nv50.drv uses it per GDI operation:
+  replacing the 3D QUERY fence by it took a 64x64 fill from 20 to 18 us
+  per call (2026-11-02, `docs/hw/2d.md`).
+
+Why not the others: an M2MF-copy fence needs a CPU-written source word
+per sequence, which breaks "kick without an ioctl"; a PFIFO semaphore
+release (nouveau's kernel `nv84_fence.c`) orders against PFIFO, not
+against PGRAPH completion, and nothing in the references says it waits
+for the engine to go idle.
+
+Client fence waits are capped at 10 s (review fix 2026-11-06); nv50.drv's
+and the HAL's own waits spin and give up after 2 s with a log line, then
+fall back to the core's FENCE_WAIT, which dumps PGRAPH and PFIFO first
+(rule 7). That fallback is what found the IB_EMPTY hang above.
+
+## Interrupts
+
+- nv50core.vxd virtualizes the card's INTx (PCI 0x3C; IRQ 11 in the VM)
+  with `VPICD_Virtualize_IRQ`, shareable. VPICD accepts it (vmdisp9x had
+  given up on this, believing VDD owns every PCI display IRQ). The
+  hardware interrupt procedure claims an interrupt only when PMC_INTR
+  shows a source, lets `nv50_intr` decode and acknowledge it, then EOIs
+  (2026-11-02).
+- Test (`gdibench trap`, escape 0x4E38): an invalid 2D OPERATION value (7)
+  makes PGRAPH trap; COM1 shows `gr: DATA_ERROR 00000005 [INVALID_ENUM]
+  ... class 502d mthd 02ac data 00000007`, the REF fence after it passes,
+  acceleration stays on, 9.8 ms in all (mostly the serial log); `gdibench
+  check` right after: 0 pixels off (2026-11-02).
+- PMC_INTR_EN (0x140) holds only the HARDWARE/SOFTWARE master enables; the
+  handler reads NV_PMC_INTR_HOST. An unhandled level-triggered source
+  would wedge INTx under VFIO and the PMC has no per-source mask, so the
+  core drops the master enable for a source it cannot handle and falls
+  back to polling; a PDISPLAY interrupt while the display engine is
+  released to the VBIOS is cleared at the engine and counted instead
+  (`disp_orphan_intr`), so a DOS box does not cost the GDI and D3D fences
+  their interrupts.
+- No PNVIO/GPIO interrupt storm was seen in any run.
+
+## Hang dumps (rule 7)
+
+`nv50_dump_hang_state` logs PFIFO and PGRAPH status, the trap decodes
+(run read-only), the channel's IB and DMA pointers and the VM fault
+record before anything is written; only the VM fault record is
+acknowledged, after it is logged. On the card it decoded the injected
+faults exactly as nouveau words them, e.g. `fb: trapped write at 1000 on
+channel 1 [..] engine 0 [PGRAPH] client 3 [DISPATCH] subclient 5
+[M2M_OUT] reason 00000000 [PT_NOT_PRESENT]` with `TRAP_M2MF`, after which
+the channel continues (2026-11-01).
+
+## System memory, M2MF and notifiers
+
+- **`sysmem-test`** (2026-11-01): M2MF copies 200704 bytes from pinned
+  host memory (IOVA 0x100001000, GPU VA 0x20002000, aperture 2) to VRAM
+  and back, 0 wrong words; the GPU fetches a 23-word pushbuffer segment
+  from host memory (IOVA 0x100063000) and executes it (64x32 fill and a
+  fence), 0 wrong pixels; no DMAR faults.
+- **`copy-test`**: 200704 bytes through M2MF in two 128 KiB chunks, 0
+  wrong words (2026-11-01).
+- **Notifier limit**: the M2MF notifier write (16 bytes at DMA_NOTIFY +
+  0x10) ends on the last byte of the 32-byte notifier ctxdma, whose limit
+  is start + size - 1 as nouveau writes it. The card raises no
+  DMAOBJ_LIMIT fault, so it reads the limit as inclusive, as the model
+  and nouveau do and unlike `g80-vm.rst`'s "larger or equal" (`copy-test`,
+  2026-11-01; simgpu finding 8).
+- M2MF notifiers cannot be turned off (envytools `graph/intro.rst`);
+  every channel has the 32-byte notifier ctxdma at fence page + 0x100,
+  bound to DMA_NOTIFY like Mesa.
+- Transfer rates measured with M2MF, the 2D and the 3D engine
+  (VRAM <-> system memory) are in `docs/hw/3d.md` "Bandwidth": M2MF
+  writes system memory at 2.7-2.9 GB/s, the 2D engine at 60 MB/s, the 3D
+  engine at 0.2 GB/s.
+
+## Instance memory and the VRAM heap
+
+- The instance-memory carve-out is VRAM/16 clamped to 8..32 MiB and to
+  BAR3's size, at the top of usable VRAM below the VBIOS's last 1 MiB:
+  32 MiB at `0x3df00000` on this card (BAR3 is 32 MiB). Objects are
+  placed tail first inside it as nouveau places them in its heap.
+- Addresses seen: channel 1's instance block at `0x3fbbf000`; our run
+  list at `0x3fcdf000` (nouveau's at `0x3fbdf000`); the display engine's
+  instance block at `0x3fef0000` (0x610010).
+- The VRAM heap runs from max(256 KiB, the BAR1 identity window) to the
+  carve-out. The identity window is the VBE framebuffer's geometry when
+  known, else 16 MiB (`NV50_BAR1_IDENT_DEFAULT`); its rows beyond the
+  visible screen are where nv50.drv keeps SaveScreenBitmap copies and the
+  HAL its flip chains (`docs/hw/2d.md`, `docs/hw/display.md`). The native
+  framebuffer lives inside the window from VRAM 1 MiB.
+- The HAL splits the rest into what Windows sees (241 MB:
+  GetAvailableVidMem and DDCAPS, capped at 256 MB less the window) and a
+  GPU-only budget for its own copies (701 MB on this card), logged as
+  `VRAM budgets: ...` (VM, 2026-11-10).
+
+## Stress results
+
+`nv50tool stress` (tools/linux/stress.c, reviewed independently before the
+run): fills, blits, M2MF copies and fence bursts on 3 worker channels,
+each result verified against a CPU reference, plus channel re-creates, BO
+re-allocations and injected faults.
+
+| Run | Result |
+| --- | --- |
+| `stress 60 1 0` (no faults), 2026-11-01 | 608 rounds, ~8000 fills/blits/M2MF copies/fence bursts plus 33390 fences, 516 full verifications, 103 wraps of the 4 KiB ring, 19 channel re-creates, 38 BO re-allocations; all correct, no DMAR/AER |
+| `stress 60 2 1` (faults on), 2026-11-01 | the same plus 25 injected faults, each as expected: 9 CACHE_ERROR (`subc 5 mthd 0100`), 8 DMA_PUSHER INVALID_CMD (channel killed), 8 M2MF writes to VA 0x1000 (`PT_NOT_PRESENT`, TRAP_M2MF, channel continued); workers unaffected |
+| **`stress 3600 3 1`, 1 h**, 2026-11-01 14:38-15:38 | 36404 rounds, 123733 fills, 123002 blits, 122773 M2MF copies, 122803 fence bursts (2028957 fences), 30719 full verifications (1221 Mpx drawn, 3849 MB copied), 6266 wraps of the 4 KiB ring with 15154 waits for the GPU, 1138 channel re-creates, 2275 BO re-allocations, 1517 injected faults (506 CACHE_ERROR, 506 DMA_PUSHER, 505 M2MF VM faults) each handled as intended; the only error lines are those faults' own (10622 `[E]` lines); exit 0, no DMAR/AER (log kept outside the repository). The phase 1 gate |
+
+Above the core, the GDI soak (`gdibench soak 60`, 2.87 million operations,
+`docs/hw/2d.md`) and the phase 4-6 card suites run on the same channels.
 
 ## Divergences from nouveau
 
@@ -91,29 +324,31 @@ the channel, not the machine).
 | --- | --- | --- | --- |
 | instance memory | objects anywhere in the VRAM heap (tail first), mapped into the BAR2 VM one by one with LRU eviction | one carve-out at the top of usable VRAM (VRAM/16, 8..32 MiB, ≤ BAR3), same tail placement inside, mapped linearly into BAR3 once at BAR init | simpler CPU access, no eviction; same objects and alignments |
 | BAR1 | enabled with an empty VM; buffers mapped later | the VBE window (fb geometry if known, else 16 MiB) identity-mapped **before** 0x1708 switches BAR1 to the VM | DESIGN.md "Take over BAR1": the CPU view of scanout must not change |
+| BAR teardown | `nvkm_bar_fini` turns BAR1/BAR3 back to linear | `nv50_core_open` also resets 0x1708/0x170c to 0 when it finds them set, so a Linux tool after a VM session does not read VRAM through the VxD's mappings | 2026-11-08, `docs/hw/card.md` |
 | VRAM heap | from 256 KiB | from max(256 KiB, the identity window) | the VBE framebuffer is in use |
 | VM | one VMM per client, page size chosen per allocation with page_block separation | one VM shared by every channel; fixed windows for 4 KiB (512 MiB..256 GiB) and 64 KiB pages (256 GiB..1 TiB) | DESIGN.md: no per-process isolation on Win98; windows give page_block's guarantee |
 | page tables | freed with their last PTE | kept | 1 MiB per 512 MiB of small-page VA; no PDE churn |
-| compression tags (`comptag.c`, 2026-11-10) | `nvkm_mm` over `rd32(0x100320) + 1` cells, tags per memory object, refcounted across mappings, typed by the caller's `comp` | a `vram_heap` of granularity 1 over the same cells (first fit like `nvkm_mm_head`); the kind decides the mode (`nv50_comptag_mode`: 0x78/0x79/0x7c/0x7d SINGLE, the rest refused); one mapping per BO, the cell run checked at map time; reading 0x100320 is the only new register access (trace 01) | docs/fsaa-compression-plan.md C1; nothing on the card yet (C2) |
-| TLB flush | `nv50_vmm_flush`: engines with an engine context only (GR via `g84_gr_tlb_flush`), BAR for the BAR VMs | GR as nouveau (only while a GR context exists); also VM engine 5 (PFIFO) on every channel-VM change; and one GR flush when a GR context is created on a VM that changed while GR had none (`gr_tlb_stale`, gr.c `grctx_new`) | a freed VA reused for a new pushbuffer/IB ring/fence page was read through PFIFO's and GR's stale TLB entries in simgpu (`core/tests/sim` "VA reuse"); open question below |
+| VRAM types | `nvkm_mm` with type separation | untyped (type 0x01 only) | owner's decision 2026-11-10 |
+| compression tags | `nvkm_mm` over `rd32(0x100320) + 1` cells, tags per memory object, refcounted across mappings, typed by the caller's `comp` | a `vram_heap` of granularity 1 over the same cells; the kind decides the mode; one mapping per BO, the cell run checked at map time; reading 0x100320 is the only new register access (trace 01) | docs/plans/fsaa-compression-plan.md C1 |
+| TLB flush | `nv50_vmm_flush`: engines with an engine context only (GR via `g84_gr_tlb_flush`), BAR for the BAR VMs | GR as nouveau (only while a GR context exists); also VM engine 5 (PFIFO) on every channel-VM change; and one GR flush when a GR context is created on a VM that changed while GR had none (`gr_tlb_stale`, gr.c `grctx_new`) | a freed VA reused for a new pushbuffer/IB ring/fence page was read through PFIFO's and GR's stale TLB entries in simgpu (`core/tests/sim` "VA reuse"); on the card the flushes suffice |
 | FIFO/GR init | on first use | eagerly in `nv50_core_init` | one bring-up call |
 | PMC resets | every subdev with a reset mask (VP, BSP, CIPHER, MPEG too) | GR and FIFO only | we never use the others |
 | PBUS, PTIMER init | `nv50_bus_init`, `nv41_timer_init` | not ported | VBIOS state kept; no PBUS/PTIMER users |
 | PNVIO sources | GPIO lines acked; unsubscribed lines stay masked; no I2C handler on nv50 | GPIO as nouveau, the lines that fired masked; I2C/UNK sources that fire masked in their INTR_EN (rnndb `io/pnvio.xml`) | one stray PNVIO source must not cost the PMC master enable |
-| unhandled PMC sources (DISP, VP, BSP, CIPHER, MPEG) | logged, handler "blocked" in software | logged as an error naming the unit, PMC master enable dropped, fences and traps poll | under VFIO a level-triggered source with no handler wedges INTx, and the PMC has no per-source mask |
+| unhandled PMC sources (VP, BSP, CIPHER, MPEG) | logged, handler "blocked" in software | logged as an error naming the unit, PMC master enable dropped, fences and traps poll | under VFIO a level-triggered source with no handler wedges INTx, and the PMC has no per-source mask |
 | gr init | reads 0x1540 inside | `nv50_core_init` reads it first and refuses (chipset ≠ 0x92 or unit mask ≠ the generated one) before any write at all; `nv50_gr_init` repeats the check before any PGRAPH write | docs/hw/ctxprog.md |
 | channel teardown | DRM `nouveau_abi16_chan_fini` → `nouveau_channel_idle` emits a fence and waits, unless the channel was killed | `nv50_chan_destroy` waits (10 s, hang dump on timeout) until USER IB_GET = IB_PUT, DMA_GET = DMA_PUT and, while CACHE1 holds the channel, CACHE1 DMA_GET = DMA_PUT; skipped for errored channels; interrupts serviced from the wait | the core does not own the client's pushbuffer, so it cannot emit a fence |
 | locking | per-object mutexes and spinlocks | one recursive core lock (`os_lock`), taken by `nv50_intr` and the core entry points | the handler and the main path share register RMWs (0x2500, 0x2600 + id·4, 0x100c90) and `chans[]` |
 | debug submit | n/a | `nv50_chan_submit` checks every IB entry lies in the channel's pushbuffer, then writes IB_PUT | api.h SUBMIT |
 
-## How it is checked (no hardware)
+## How it is checked without the card
 
 | Check | Where | Against |
 | --- | --- | --- |
 | PDE/PTE fields, PT size codes, apertures, kind table | `core/tests/test_mmu.c` | rnndb `G80_PDE`/`G80_PTE` (generated `nv50_defs.h`), nouveau's kind table |
 | contig blocks of a 300-page map at an odd index, 64 KiB pages, unmap, page-size mixing refused, flush engines | `test_mmu.c` | an independent decoder of envytools `memory/g80-vm.rst` |
 | instance placement (tail, children head/tail), PRAMIN window moves, wo64 order | `core/tests/test_fifo.c` | nouveau `nvkm_mm`, `nv50_instobj_*_slow`, `nvkm_wo64` |
-| RAMHT hash | `test_fifo.c` | nouveau's formula and hand-computed values. **envytools documents no G80 hash** (`docs/hw/fifo/g80-pfifo.rst` is a stub, `puller.rst` describes only the lookup); finding, not a disagreement |
+| RAMHT hash | `test_fifo.c` | nouveau's formula and hand-computed values. **envytools documents no G80 hash** (`docs/hw/fifo/g80-pfifo.rst` is a stub, `puller.rst` describes only the lookup) |
 | RAMFC, RAMHT config word, channel table, run list, DMA objects, engine block, PD in the instance block, notifier ctxdma, debug submit validation, two channels and teardown | `test_fifo.c` | rnndb `G80_RAMFC`, `PFIFO.RAMHT`, `CACHE1_IB_CONFIG`, `CACHE1_DMA_FETCH`, `CHAN_TABLE`, `G80_DMAOBJ` fields |
 | ctxprog refusal on a 7-TP unit mask, before any PGRAPH write; `nv50_core_init` writes nothing on a unit or chipset mismatch; `force_init` stops at PGRAPH | `test_fifo.c` | docs/hw/ctxprog.md |
 | unexpected small-PT size or page shift fails `nv50_vm_pde`; BAR1 PTEs carry the BO kind; non-zero memtype refused | `test_mmu.c` | `vmmnv50.c nv50_vmm_pde`, `nouveau_ttm_io_mem_reserve` |
@@ -121,81 +356,51 @@ the channel, not the machine).
 | destroy with unconsumed IB waits the full timeout, then completes | `test_fifo.c` | rule 7 |
 | VRAM heap tail/granularity | `core/tests/test_vram.c` | nouveau `core/mm.c` |
 | golden MMIO traces | `core/tests/traces/*.trace`, `make test` | see below |
-| integration: init, chan-test, fill-test, copy-test, three channels, VA reuse | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model); `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_ctxprog[]`, pixels and bytes read back through BAR1 |
+| integration: init, chan-test, fill-test, copy-test, sysmem-test, three channels, VA reuse | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model); `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_ctxprog[]`, pixels and bytes read back through BAR1 |
 | integration: CACHE_ERROR, DMA_PUSHER, M2MF VM fault decoded and acknowledged; a fence queued with the model stopped lands during destroy; a killed channel is destroyed without waiting and never re-enabled | `core/tests/sim/test_sim_faults.c` | simgpu |
 
-### Integration result (2026-10-30, tools/simgpu @ p1-simgpu 07d2e85)
+The simgpu integration run (tools/simgpu @ p1-simgpu 07d2e85, 2026-10-30)
+passes with 0 model errors: the fill (184x32 in a 256x64 A8R8G8B8
+surface) and the copy (200704 bytes in two 128 KiB chunks) exact, fences
+on 3 concurrent channels, VA reuse; the model's review-round checks
+(CACHE1 writes taking effect, storage type/compression, class direction,
+RAMFC CACHE_INST, RAMHT slot, VM_FAULT enable bits, 2D vertex pairs and
+reversed rectangles, RUNAWAY, GR_NOTIFY, CHAN_SETUP) find nothing. It
+leaves warnings of two kinds, both settled on the card (findings 1 and 8).
 
-All checks pass: 0 model errors; fill (184×32 rectangle in a 256×64
-A8R8G8B8 surface) and copy (200704 bytes in two 128 KiB M2MF chunks) exact;
-fences on 3 concurrent channels; VA reuse. (Since 2026-11-01 the run also
-includes `sysmem-test`: 24 warnings, the same two kinds.) 18 model warnings of two kinds,
-both explained below (16 engine-context word 3, finding 1; 2 notifier
-limit byte, finding 8). The model's review-round checks (CACHE1 writes
-taking effect, storage type/compression, class direction, RAMFC
-CACHE_INST, RAMHT slot, VM_FAULT enable bits, 2D vertex pairs and reversed
-rectangles, RUNAWAY, GR_NOTIFY, CHAN_SETUP) find nothing else.
-The previous run (2026-10-24, 071bac5) had the 16 word-3 warnings only. The fault tests: CACHE_ERROR is acknowledged and the channel
-goes on; DMA_PUSHER INVALID_CMD is decoded and kills the channel (fence
-wait returns with a hang dump); an M2MF write to VA 0x1000 gives the
-nouveau-style line `fb: trapped write at 1000 on channel 1 [..] engine 0
-[PGRAPH] client 3 [DISPATCH] subclient 5 [M2M_OUT] reason 00000000
-[PT_NOT_PRESENT]` and `TRAP_M2MF`, is acknowledged, and the channel
-continues.
-
-### simgpu warnings and the model author's findings
+### simgpu findings and how the card answered
 
 1. **Engine-context word 3** (`SIMGPU_ERR_DOC_AMBIGUOUS`, twice per context
-   bind, the only warnings left): `fifo/g84.c g84_ectx_bind` writes
+   bind): `fifo/g84.c g84_ectx_bind` writes
    `upper_32_bits(limit) << 24 | lower_32_bits(start)`, so bits 8..23 hold
    start bits and the documented LIMIT_HIGH (31:24) becomes start bits
    24..31: the decoded limit lands far past VRAM. Kept as nouveau writes
-   it: nouveau runs every G84+ board with this value, so the hardware does
-   not reject it; `upper_32_bits(start)` would be the documented encoding.
-   To check on the card: dump nouveau's engine block (instance + 0x20) and
-   whether PGRAPH ever faults on context save with our value.
-   `test_sim_bringup` allows exactly these two warning texts (and the
-   one of finding 8).
-2. **M2MF notifier at DMA_NOTIFY + 0x10**: fixed. The model warned about
-   M2MF transfers without DMA_NOTIFY; envytools `graph/intro.rst` says M2MF
-   notifiers cannot be turned off. Every channel now gets a 32-byte
-   notifier ctxdma (fence page + 0x100, `nouveau_abi16.c
-   nouveau_abi16_ioctl_notifierobj_alloc`), bound to DMA_NOTIFY like Mesa.
-   No whole-VA object is ever bound to DMA_NOTIFY.
+   it. **The card accepts it** (4 channels switching PGRAPH contexts for
+   2 minutes, 1138 re-creates in an hour, no unexpected trap; 2026-11-01).
+   `upper_32_bits(start)` would be the documented encoding.
+2. **M2MF notifier at DMA_NOTIFY + 0x10**: every channel gets a 32-byte
+   notifier ctxdma bound to DMA_NOTIFY like Mesa; no whole-VA object is
+   ever bound to DMA_NOTIFY.
 3. **M2MF LAYOUT/FORMAT, 2D DST_LINEAR**: the bring-up checks set
-   LAYOUT_IN/OUT = PITCH, FORMAT 0x101 and DST_LINEAR = 1, as Mesa does; no
-   warning.
+   LAYOUT_IN/OUT = PITCH, FORMAT 0x101 and DST_LINEAR = 1, as Mesa does.
 4. **PFIFO/PGRAPH enables**: `nv50_fifo_init` sets 0x2500, 0x3200, 0x3250;
    `nv50_gr_init` sets 0x400500 bit 0 and 0x40008c bit 2 and uploads the
    ctxprog; `g84_gr_tlb_flush` clears 0x400500 bit 0 only around a flush.
-5. **IB entry bit 63**: `pushbuf/pb.c` never sets it (no warning).
-6. **Run list pending (0x32ec bit 8)**: the core polls bit 8 as nouveau
-   does (`nv50_runl_pending`); the model applies updates instantly, so only
-   the fake-OS unit test and the golden trace show that the poll exists.
-   rnndb puts LEN in 11:0; open question (docs/hw/registers.md).
-7. **HWUNITS 0x130f00ff**: accepted; `nv92_ctxprog_units_ok` masks
-   0x03ff03ff, bit 28 is outside it.
-8. **Access ending on a DMA object's limit byte**
-   (`SIMGPU_ERR_DOC_AMBIGUOUS`, twice per bring-up run, new with 07d2e85):
-   the M2MF notifier write (16 bytes at DMA_NOTIFY + 0x10) ends on the last
-   byte of the 32-byte notifier ctxdma. Its limit is start + size - 1, as
-   `nouveau_abi16.c nouveau_abi16_ioctl_notifierobj_alloc` writes it
-   (`args.limit = offset + length - 1`) and as every ctxdma nouveau makes;
-   g80-vm.rst's "larger or equal" reads the limit as exclusive, the model
-   and nouveau as inclusive. Kept. The allow-list matches the text and a
-   limit ending in 0x11f (fence page + 0x100 + 32 - 1) only. To check on
-   the card: an M2MF copy with the notifier still completes without a
-   DMAOBJ_LIMIT fault (`copy-test`).
+5. **IB entry bit 63**: `pushbuf/pb.c` never sets it.
+6. **Run list pending (0x32ec bit 8)**: polled as nouveau does; never
+   seen set on the card ("PFIFO" above).
+7. **HWUNITS**: `nv92_ctxprog_units_ok` masks 0x03ff03ff; the card's
+   `f30f00ff` passes.
+8. **Access ending on a DMA object's limit byte**: the limit is inclusive
+   on the card ("Notifier limit" above).
 9. **GR_NOTIFY rule** (NOTIFY followed by a subchannel switch or
    DMA_NOTIFY): the bring-up streams bind DMA_NOTIFY once per class at
-   channel setup and never issue NOTIFY, so nothing to change.
+   channel setup and never issue NOTIFY.
 
-Two further model limitations the fault tests met: the PFIFO cache array
-nouveau reads on CACHE_ERROR (0x90000 + ptr·8, `NV40_PFIFO_CACHE1_METHOD`
-for card_type ≥ NV_40) is in neither the rnndb snapshot nor the model, so
-the decoded method/data read 0; and the model sets no unit status bits in
-0x406800 (M2MF trap decodes as `[0x40000000]`, the enable bit nouveau's
-`& 0x7fffffff` leaves).
+Model limitations: the PFIFO cache array (0x90000) is not in the model, so
+its decoded method/data read 0 there (on the card they decode right); the
+model sets no unit status bits in 0x406800 (an M2MF trap decodes as
+`[0x40000000]` in the model).
 
 ## Golden traces
 
@@ -219,75 +424,34 @@ Format (docstring of `mmt2trace.py`): `W0/R0` BAR0, `WM/RM` VRAM through
 PRAMIN (address = VRAM address), `W1`, `W3` BAR windows; `xN` runs of
 equal writes, `pN` runs of (low, high) pairs (PTEs, PDEs); `# file:line`
 the nouveau line. When `ref/linux` exists, `make test` also runs
-`mmt2trace.py srccheck`. What it checks, exactly: every tagged access cites
-nouveau lines that exist and contain a register/instance access macro
-(`nvkm_rd32/wr32/mask/rd08/wr08/ro32/wo32/wo64` and friends). Only for a
+`mmt2trace.py srccheck`: every tagged access cites nouveau lines that exist
+and contain a register/instance access macro
+(`nvkm_rd32/wr32/mask/rd08/wr08/ro32/wo32/wo64` and friends); only for a
 BAR0 access cited on a **single** line holding a literal register is the
-offset compared (472 of 1974 tagged lines today; the tool prints the
-count). It never compares values, order, or instance-memory offsets; those
-rest on the line-by-line review of `make gen-traces` diffs and, later, the
-comparison with nouveau's own mmiotrace. Tags starting with `ours:` name
-core code with no nouveau counterpart (the teardown drain, the PNVIO I2C/UNK
-masks) and are only counted. After an intended change: `make gen-traces`
-and review the diff line by line.
+offset compared (472 of 1974 tagged lines when this was written; the tool
+prints the count). It never compares values, order, or instance-memory
+offsets; those rest on the line-by-line review of `make gen-traces` diffs
+and on the comparison with nouveau's own mmiotrace below. Tags starting
+with `ours:` name core code with no nouveau counterpart (the teardown
+drain, the PNVIO I2C/UNK masks) and are only counted. After an intended
+change: `make gen-traces` and review the diff line by line.
 
 Our instance-memory addresses (carve-out, 64 MiB fake card) differ from
-nouveau's, so compare `M`/`3` lines by structure, not by address.
-
-## On the day the card arrives
-
-Order matters: dumps and traces of nouveau first (rule 5), our code second.
-
-1. **nouveau reference** (card bound to nouveau, `docs/SETUP.md`):
-   - register dumps into `ref/dumps/` as the phase-0 gate asks;
-   - an mmiotrace of nouveau loading, as root:
-
-         echo mmiotrace > /sys/kernel/tracing/current_tracer
-         cat /sys/kernel/tracing/trace_pipe > nouveau.mmiotrace &
-         modprobe nouveau
-         # wait for the console, then run one GL program (glxgears) for a channel and 3D
-         echo nop > /sys/kernel/tracing/current_tracer
-
-     Decode with envytools' `demmio` (built in `ref/envytools/build/rnn/`):
-     `RNN_PATH=ref/envytools/rnndb:ref/envytools/build/rnndb-generated
-     ref/envytools/build/rnn/demmio -f nouveau.mmiotrace > nouveau.demmio`
-     (it takes the chipset from the PMC_ID read; `-a G92` forces it). (demmt is for
-     user-space valgrind-mmt traces; kernel mmiotrace goes through demmio.)
-   - `python3 -I tools/gen/mmt2trace.py convert nouveau.demmio > nouveau.trace`
-     (the raw mmiotrace works too: BAR bases come from its PCIDEV line).
-   - Compare per step with `mmt2trace.py compare core/tests/traces/04-gr-init.trace nouveau.trace --writes-only --no-mem`
-     after cutting `nouveau.trace` to the matching section (search for
-     `W0 0040008c`, `W0 00001704`, `W0 0000250c`). Expect identical BAR0
-     write sequences except the divergences above; record every difference
-     in `docs/hw/` with the date.
-   - Read 0x1540 and record it (docs/hw/ctxprog.md step 2).
-2. **Our core over VFIO** (`docs/SETUP.md`, card on vfio-pci), one command
-   at a time, `NV50_DEBUG=1`, watching the host's dmesg for AER errors:
-   `nv50tool info`, `vram-test`, `init`, `chan-test`, `fill-test`,
-   `copy-test`. `init` refuses, having written nothing, if the chipset is
-   not 0x92 or 0x1540 is not the unit mask the context program was
-   generated for; `--force` brings up everything but PGRAPH anyway (for
-   MMU/BAR/PFIFO work on another G9x; record why it was needed). Stop at
-   the first failure; `nv50_dump_hang_state` logs PFIFO
-   and PGRAPH before anything is touched.
-3. **Compare our own trace on the card**: run `nv50tool init` under
-   mmiotrace as well (VFIO user space is not traced by mmiotrace; instead
-   build nv50tool with `-DNV50_OS_MMIO_FUNCS` over a logging variant of
-   linux_vfio, or compare register dumps after each step with `nv50tool
-   dump`).
+nouveau's, so `M`/`3` lines compare by structure, not by address.
 
 ## Comparison with nouveau's trace on the card (2026-11-01)
 
-HANDOVER.md §5.1, done before any of our init ran on the card. nouveau's
-side: `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz` (nouveau binding the
-card from vfio-pci, then kmscube; complete, phase marks). Our side: the six
-golden-trace steps regenerated for this card with
-`NV50_TRACE_VRAM_MB=1024 NV50_TRACE_BOOT0=092a80a2 NV50_TRACE_UNITS=f30f00ff
-build/core/tests/test_trace` (core/tests/test_trace.c; the committed golden
-traces keep the 64 MiB defaults), so VRAM-size-dependent addresses line up.
-BAR0 writes only, runs expanded, each step aligned to its best-matching
-window of nouveau's trace (channel steps against kmscube's channel 2, our
-channel relabelled 0x2604 -> 0x2608).
+Done before any of our init ran on the card (docs/history/handover.md §5.1). nouveau's
+side: `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz` (nouveau binding
+the card from vfio-pci, then kmscube; complete, phase marks; a warm card,
+so no VBIOS init-script execution in it). Our side: the six golden-trace
+steps regenerated for this card with `NV50_TRACE_VRAM_MB=1024
+NV50_TRACE_BOOT0=092a80a2 NV50_TRACE_UNITS=f30f00ff
+build/core/tests/test_trace` (the committed golden traces keep the 64 MiB
+defaults), so VRAM-size-dependent addresses line up. BAR0 writes only,
+runs expanded, each step aligned to its best-matching window of nouveau's
+trace (channel steps against kmscube's channel 2, our channel relabelled
+0x2604 -> 0x2608).
 
 | Step | Our writes | Equal to nouveau | Every remaining difference |
 | --- | --- | --- | --- |
@@ -301,54 +465,37 @@ channel relabelled 0x2604 -> 0x2608).
 No difference outside the divergence table and the fake device. Not
 compared: reads/polls, instance-memory (M/3) contents beyond structure.
 
+How the reference trace was taken: on this host kernel (7.0.0-42-generic)
+**mmiotrace through `cat trace_pipe` loses data silently**: a 1.42M-line
+trace had 3701 records cut mid-line with the rest missing and no "Lost N
+events" mark (first seen as a context-program upload of 142 of 259 words;
+the 142 equal `nv92_ctxprog[]` at their positions, the gaps contiguous at
+cut lines). `tools/linux/mmiotrace-nouveau.sh` reads the non-consuming
+`trace` file once after the run instead; the kept trace has 0 overrun and
+0 dropped events (2026-11-01). Decode with envytools' `demmio` (kernel
+mmiotrace; `demmt` is for valgrind-mmt), convert with
+`python3 -I tools/gen/mmt2trace.py convert`, compare per step with
+`mmt2trace.py compare ... --writes-only --no-mem` after cutting the
+section (search for `W0 0040008c`, `W0 00001704`, `W0 0000250c`).
+
 ## Known gaps
 
-- **VRAM heap has no bank-swizzle type separation.** nouveau gives every
-  VRAM node a type from `mmu/nv50.c nv50_mmu_kind` (0x01 no bank swizzle,
-  0x02 swizzled; comment at lines 32-38: the two "are required to avoid
-  mixing the two types within a certain range"), allocates them through
-  `nvkm_mm` with the rblock granularity from `fb/ramnv50.c nv50_ram_ctor`
-  (lines 578-581, `nv50_fb_vram_rblock`), and `mmu/vmmnv50.c
-  nv50_vmm_valid` refuses a kind whose type differs from the memory's
-  (line 286). Our `vram.c` heap is untyped, i.e. all of type 0x01 (what
-  memtype 0 is), so `nv50_bo_alloc` accepts kinds of type 0x01 (0x70 and
-  0x74, Mesa's tiled colour kinds, among them; 2026-11-03, for block-linear
-  textures, which the texture unit refuses on memtype 0 with
-  TRAP_TEXTURE LINEAR_MISMATCH) and refuses bank-swizzled kinds (type 0x02,
-  e.g. the zeta kinds 0x18..0x1b) with `NV50_ERR_UNSUPP` until it is typed.
-- ~~Pushbuffer wrap is not fenced.~~ Closed 2026-11-01: `pb_space` and
-  `pb_kick` wait for the GPU as nouveau's `nvif_chan_dma_wait` /
-  `nvif_chan_gpfifo_wait` do, from DMA_MGET (0x58/0x5c) and IB_GET (0x88) in
-  the control page, with client wait/submit callbacks (pushbuf/pb.h); tested
-  in `test_pb` and, with wraps and IB-full waits, in `test_sim_stress`;
-  independently reviewed before the card run.
 - **Teardown drain stops at PFIFO.** `chan_drain` waits for the IB and
-  pushbuffer to be fetched and CACHE1's DMA pointers to meet; methods still
-  queued in CACHE1 (0x3210/0x3270, not compared: simgpu keeps them as plain
-  storage) and work PGRAPH is still executing are left to the
-  context-save kick that follows. A fence emitted by the client before
-  destroy is the reliable wait.
-
-## Open questions for the card
-
-- 0x32ec bit 8 vs rnndb's LEN 11:0 / bit 12 (docs/hw/registers.md).
-- Does the card invalidate PFIFO's TLB on a channel switch (nouveau never
-  flushes VM engine 5)? Our extra flush is harmless if it does.
-- ~~The engine-context word 3 (finding 1).~~ Accepted by the card:
-  `nv50tool stress`, 4 channels with PGRAPH contexts, no unexpected trap
-  (STATUS.md 2026-11-01).
-- ~~The 2D rectangle protocol~~: answered on the card 2026-11-01
-  (`fill-test`, every pixel of the surface checked): a DRAW_POINT32 pair
-  spans the rectangle and (x1, y1) is exclusive (STATUS.md).
-- ~~Is the PFIFO cache array really at 0x90000 on G80?~~ Yes: on the card
-  the CACHE_ERROR decode shows the injected method (`subc 5 mthd 0100`),
-  2026-11-01 (STATUS.md).
-- ~~The GTS 250's BAR3 size~~: 32 MiB (lspci, STATUS.md); the carve-out
-  is 32 MiB on this card.
-- ~~`rsvd_head`/`rsvd_tail`~~: nouveau hardcodes 256 KiB / 1 MiB
-  (ramnv50.c:546-547), as we do (STATUS.md).
-- Which VBE framebuffer size to keep identity-mapped when the geometry is
-  unknown (16 MiB default).
+  pushbuffer to be fetched and CACHE1's DMA pointers to meet; methods
+  still queued in CACHE1 (0x3210/0x3270) and work PGRAPH is still
+  executing are left to the context-save kick that follows. A fence
+  emitted by the client before destroy is the reliable wait. The VxD's
+  reclaim of a dead process's buffers therefore waits for the GPU to look
+  idle twice, 2 ms apart, since a channel switched out with methods in its
+  saved cache looks idle.
+- **Long stretches with interrupts off**: `nv50_core_init`, run-list
+  updates and channel drains hold the core lock (interrupts off in the
+  VxD) for up to 10-20 s on a failing channel; the fan timer cannot tick
+  meanwhile.
+- The VRAM heap is untyped (above): bank-swizzled kinds stay refused.
+- ~~Pushbuffer wrap is not fenced~~: `pb_space` and `pb_kick` wait for
+  the GPU from DMA_MGET and IB_GET as nouveau does; the 1 h stress run
+  had 6266 ring wraps and 15154 waits, all correct.
 
 ## Registers the generated headers lack
 
@@ -359,6 +506,22 @@ Used with nouveau's literal and a citation; for the rnndb snapshot owner:
 | 0x001900 + 4·i, i < 8 | `nv50_bar_init` | nouveau `bar/nv50.c` (no PBUS range there in the snapshot) |
 | 0x00e050..0x00e064 (PNVIO GPIO_INTR_EN_0, GPIO_INTR_0, I2C_INTR_EN, I2C_INTR, UNK_INTR_EN, UNK_INTR) | `pnvio_intr` | rnndb `io/pnvio.xml` (PNVIO not in the generated selection); nouveau `gpio/nv50.c` for 0xe050/0xe054 |
 | 0x402ca8, 0x402cc0 | zcull setup | nouveau `gr/nv50.c nv50_gr_init` |
-| 0x090000 + 8·i, 0x090004 + 8·i | PFIFO cache method/data on CACHE_ERROR | nouveau `fifo/regsnv04.h` NV40_PFIFO_CACHE1_METHOD/DATA |
+| 0x090000 + 8·i, 0x090004 + 8·i | PFIFO cache method/data on CACHE_ERROR (confirmed on the card) | nouveau `fifo/regsnv04.h` NV40_PFIFO_CACHE1_METHOD/DATA |
 | 0x406804..0x406810, 0x405004..0x40501c (some) | trap detail words printed by `nv50_gr_trap_handler` | nouveau `gr/nv50.c` |
 | channel + 0x200 (PD), + 0x20 (engine context) | structure offsets | envytools `g80-vm.rst`, nouveau `mmu/g84.c`, `fifo/g84.c` |
+
+## Open
+
+- 0x32ec: which bit means "run list update pending" (nouveau's bit 8 or
+  rnndb's layout with LEN 11:0 and an unknown bit 12); never seen set
+  (docs/hw/registers.md).
+- Does the card invalidate PFIFO's TLB on a channel switch (nouveau never
+  flushes VM engine 5)? Our extra flush is harmless if it does.
+- Which VBE framebuffer size to keep identity-mapped in BAR1 when the
+  geometry is unknown (16 MiB default); the native path's chains want
+  more than the 15 MiB the window leaves above the 1 MiB base.
+- The cost of REF_CNT's wait for idle at every kick against the 3D
+  QUERY_GET fence for 2D copies has not been measured on the card.
+- Whether the fast GDI path's per-operation cost (about 18-20 us of CPU
+  time per back-to-back small fill) comes from the kick, the BAR1 writes
+  or the GPU: not explained (`docs/hw/2d.md`).

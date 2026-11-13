@@ -29,7 +29,7 @@ Status 2026-11-10, per step (card results: docs/hw/STATUS.md 2026-11-10):
   surface, no separate fill. `d3d8test fsaa` and `d3dtest fsaa` 0
   failures.
 
-Follows docs/fsaa-plan.md
+Follows docs/plans/fsaa-plan.md
 (T10 done: forced 2x/4x/8x correct, 3DMark2001 SE 9259 at 4x against
 ~23000 at 1x). Read-only research on ref/ and the code; every claim
 below carries its evidence, anything without is marked **unverified**.
@@ -126,7 +126,7 @@ COMPRESSION = SINGLE, one cell per 64 KiB.** 1x/2x colour: envytools lists
 never does it; **unverified**, C3 measures it. Z32F / Z32F_S8: no reference
 compresses them; **unverified**, C4 tries SINGLE and DOUBLE and stops at
 the first fault. The compressed Z the references do use (Z24S8 DOUBLE at
-every sample count) needs the typed VRAM heap (OPENPOINTS.md section 5,
+every sample count) needs the typed VRAM heap (docs/history/open-points-2026-11-13.md section 5,
 docs/hw/bringup.md:305-317); that is the fallback if C4 fails and Z turns
 out to matter.
 
@@ -196,13 +196,13 @@ docs/hw/ctxprog.md:138). The methods `ZCULL_VALIDATE/INVALIDATE/UNK0DBC/
 UNK0DD8` are named but unexplained (core/hw/nv50_3d.h:532-551,
 1704-1708). It would be pure experimentation on an undocumented block
 with hang potential. If Z bandwidth turns out to be the remaining cost
-after C3/C4, open it as its own optional step (OPENPOINTS.md section 6)
+after C3/C4, open it as its own optional step (docs/history/open-points-2026-11-13.md section 6)
 with the same harness; not part of this plan.
 
 ## 4. Steps
 
 Each step is done when its test passes on the card (Linux, card on
-vfio-pci, VM off, SETUP.md) and the result is in docs/hw/STATUS.md.
+vfio-pci, VM off, docs/environment.md) and the result is in docs/hw/STATUS.md.
 Commits `p6: comp: ...`.
 
 **C0: the bus baseline (no driver change).** `build/shader-gpu bw`, a new

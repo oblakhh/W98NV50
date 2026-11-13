@@ -1,0 +1,111 @@
+# Roadmap and status
+
+Where the project stands, what is next, and the rules that gate the
+order. The gate log with the evidence of each passed phase is
+`docs/hw/STATUS.md`; what is still open is `docs/open-points.md`.
+
+## Scope
+
+Direct3D ends at the full DirectX 8.1 feature level: fixed function,
+hardware T&L, vertex shaders 1.1, pixel shaders 1.1 to 1.4 (owner's
+decision, 2026-11-07). Shader models 2.0 and 3.0 with the rest of the
+DirectX 9 driver interface (the former phase 7) are out of scope: real
+DirectX 9 gaming is a Windows XP affair, and no game needs DX9 that does
+not also run on XP. The driver still serves the DirectX 9.0c runtime,
+which runs DX9 applications on the DX8-level device.
+
+After Direct3D, in this order: native modesetting with flat-panel scaling
+and clone mode, the driver tab in Display Properties, stabilisation and
+compatibility, then OpenGL (an ICD through Mesa's nv50 driver on the same
+core; wanted since 2026-11-07).
+
+## Phases and gates
+
+Each phase is gated by a test it must pass; the gate is passed only when
+the exit criterion is met and the evidence is recorded in
+`docs/hw/STATUS.md`, signed off by the owner. Work on a phase does not
+start before the previous gate is recorded as passed.
+
+| Phase | Work | Exit criterion | Passed |
+| --- | --- | --- | --- |
+| 0 | Setup and reconnaissance: passthrough rig, serial log, nouveau dumps | VBE mode list and MMIO dumps under nouveau in `ref/dumps/`; `nv50tool info` reads BOOT0 over VFIO | 2026-11-01 |
+| 1 | GPU core in Linux user space via VFIO: page tables, channels, PGRAPH init, fences | 2D blits verified pixel-exact by read-back (the owner's reading of "on screen"); 1 h stress clean | 2026-11-01 |
+| 2 | Win98 desktop on the core: VxD + nv50.drv with GPU fills and blits | Stable accelerated desktop, all modes (15 VBE modes pixel-identical to the DIB engine, 60 min soak) | 2026-11-02 |
+| 3 | DirectDraw HAL: blits, colour keys, flips, 8-bit palettes | SDK samples and a DirectDraw game run (DX7 DirectDraw samples, Dink Smallwood; ddtest 171 checks) | 2026-11-02 |
+| 4 | Shader compiler, sm1 level, on Linux (parallel with 2 and 3) | All tests match the CPU interpreter, on the card (`make hw-test`: 160 fixtures, 8110 fixed-function checks, 3027 random programs) | 2026-11-03 |
+| 5 | Direct3D: the DP2 DDI, fixed function | DX7 SDK samples (27 + 5 tutorials) and 3DMark2000 complete (4306 at the gate, 4318-4320 after the fixes) | 2026-11-07 |
+| 6 | Shader model 1: the DX8.1 era | 3DMark2001 SE (17 tests, 6585) and most of the game list; d3d8test 195 checks | 2026-11-07 |
+| 7 | Full DirectX 9: sm 2.0 and 3.0, MRT, queries, instancing | dropped 2026-11-07 | - |
+| 8 | OpenGL ICD via Mesa nv50 on the same core | after stabilisation | - |
+
+Native modesetting was a third track on Linux that started after phase 1
+and landed in the VM on 2026-11-08.
+
+## Tracks after phase 6
+
+### Native modesetting (done, in use)
+
+Plan: `docs/plans/modeset-plan.md` (steps M0-M8). All steps passed on the
+card and in the VM by 2026-11-08: the VBIOS init-script interpreter
+(M0), the golden TMDS dump (M1), the DCB/EDID probe (M2), the EVO core
+channel and supervisor (M3), the first native mode on TMDS (M4), the DAC
+and clone mode (M5), scaling (M6), the VxD and nv50.drv path (M7), the
+hardware cursor (M8). Gamma ramps through the head's LUT followed on
+2026-11-10. The display policy (ports, screens, clone, per-port scaling)
+is `docs/display-policy.md`, approved 2026-11-08. The VBE path stays as
+the fallback (`NativeDisplay` in SYSTEM.INI).
+
+### Driver tab (done, in use)
+
+Plan: `docs/plans/drivertab-plan.md` (T0-T10). The "GeForce" page in
+Display Properties > Settings > Advanced (`tab32/nv50cpl.dll`) controls
+scaling and outputs, vsync (application / on / off), the frame limit at
+fractions of the refresh rate, the fan mode, and FSAA; settings live in
+`HKLM\Software\nvlegacy\nv50`. T0-T5 ran in the VM on 2026-11-08, the fan
+modes (T4) and anisotropic filtering (T9) on 2026-11-09, FSAA (T10,
+`docs/plans/fsaa-plan.md` F0-F6 and `docs/plans/fsaa-compression-plan.md`
+C0-C5) on 2026-11-10 with colour and Z compression. T6 (output/clone
+control) is covered by the display policy; T7 (gamma) is done.
+
+### Stabilisation and compatibility (current)
+
+The agreed order (`docs/open-points.md` §2): a lock around the HAL entry
+points across processes (item 11), then SEH/crash protection (item 12),
+then a windowed DOS box (mini-VDD). Done on the way so far: process
+ownership and reclaim of buffer objects (2026-11-10), the PM API's
+selector checks, VRAM budgets, legacy DX5/DX6 states, colour keying, 16-bpp
+dither, ZBIAS as a polygon offset and MULTISAMPLEMASK (2026-11-13), table
+fog with w-fog, the Z-buffer lock path on the GPU (Motorhead), the
+nvinput.vxd input-injection VxD for the test tools.
+
+Bare-metal testing on the i3 540 PC (its own Win98 SSD) waits for a second
+GPU; the kit is `make baremetal` (`install/BAREMETAL.md`).
+
+### OpenGL (phase 8, not started)
+
+An OpenGL ICD through Mesa's nv50 driver on the same core API. Nothing is
+written; the core's API was kept client-agnostic for it.
+
+## Decisions that shape the order
+
+- Caps follow passing tests (rule 1): no shader version, texture format or
+  multisample type is advertised without a passing conformance test.
+- The card stays at the VBIOS's boot clocks (owner, 2026-11-09): core 400 /
+  shader 810 / memory 400 MHz, not the 760/1836/1150 MHz 3D level
+  NVIDIA's driver uses. Compatibility and stability first; reclocking
+  (GDDR3 memory in particular, never reverse engineered for the G92) is out
+  of scope unless the owner reopens it.
+- Z buffers are always Z32_FLOAT (with an 8-bit stencil when asked), also
+  for D16 and D24 (owner, 2026-11-10): more depth precision than asked,
+  less flicker in old games; the typed VRAM heap that Z16/Z24S8 kinds
+  would need is dropped.
+- There is no typed VRAM heap: `core/vram.c` is untyped and
+  `nv50_bo_alloc` refuses the type-0x02 kinds.
+- Windows sees at most 256 MB of video memory (owner, 2026-11-01); the GPU
+  uses all of its VRAM through its own page tables.
+- The graphics driver contains no networking or remote-control code; input
+  injection for the test tools is a separate VxD (`tools/win98/nvinput`).
+- Legacy support down to DirectX 5 is wanted, without costing performance
+  (owner, 2026-11-10).
+- Cylindrical texture wrapping (D3DRS_WRAP0-7) waits for a game that needs
+  it (owner, 2026-11-13).

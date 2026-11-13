@@ -1,8 +1,10 @@
 # Register and method definitions
 
-Everything in this note is **from source, unverified on hardware** (2026-10-24).
-It records where the core's register knowledge comes from, not what the card
-has been seen to do; findings from the card go in `STATUS.md`.
+This note records where the core's register knowledge comes from (the
+envytools rnndb snapshot and the generator), not what the card has been
+seen to do; what the card does is in `card.md`, `bringup.md`, `2d.md`,
+`3d.md` and `display.md`. The registers named here were first used on the
+GTS 250 on 2026-11-01; corrections found on the card are in those files.
 
 ## Where the definitions come from
 

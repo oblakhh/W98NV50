@@ -4,7 +4,10 @@ Observed 2026-11-03 on Windows 98 SE with the DirectX 9.0c runtime, with
 nv50hal.dll's D0 build (hal32/README.md: a DX7-level HAL device without
 hardware T&L and without GetDriverInfo2, logging to debugcon). Programs:
 the DX7.0a SDK samples Boids (windowed, then closed) and Billboard
-(windowed, then Alt+Enter to full screen, then closed).
+(windowed, then Alt+Enter to full screen, then closed). Later additions
+are dated. The DX8 path (GetDriverInfo2, state blocks, user-memory
+streams), the legacy DX5/DX6 interfaces and everything else the runtime
+does are summarised by topic in [runtime.md](runtime.md).
 
 ## GetDriverInfo
 
@@ -29,7 +32,7 @@ object's release):
 | GUID_DDMoreSurfaceCaps | 16 | declined (D0); since D3: `DDSCAPS2_CUBEMAP` |
 
 GUID_MiscellaneousCallbacks is asked as well (answered by the DirectDraw
-part since H1). Declining the others did no harm.
+part since H1). Declining the others does no harm.
 
 GUID_DDMoreSurfaceCaps (2026-11-03): without it, DirectDraw 7 refuses to
 create cube maps in video memory (CreateSurface fails before the HAL is
@@ -45,7 +48,8 @@ DDERR_NODIRECTDRAWHW.
 - `ContextCreate` gets **3** in `dwhContext` for these DX7 applications
   (the interface version: 3 = DX7). Target and Z are surface locals
   (`lpDDSLcl`, `lpDDSZLcl`); `dwPID` / `lpDDLcl` are set. A DX5
-  application (Motorhead, 2026-11-10) gets **1** there with the *same*
+  application (Motorhead, 2026-11-10) gets **1** there (DX8 applications
+  get 4; which interface gets 2 is open-questions.md 27) with the *same*
   structure: the local and the surface locals, never the legacy
   `lpDDGbl`/`lpDDS` interface pointers (the structure's form follows the
   driver's level, DrawPrimitives2, not the application's). Reading
@@ -78,25 +82,26 @@ DDERR_NODIRECTDRAWHW.
   0x1c4 (XYZRHW, diffuse, specular, one texture coordinate set, 32 bytes)
   or 0x144 (XYZRHW, diffuse, one set, 28 bytes).
 - `dwFlags` in: 0x8 (SWAPCOMMANDBUFFER), 0xc, 0x1c (with SWAPVERTEXBUFFER,
-  REQVERTEXBUFSIZE). D0 swaps nothing and leaves the flags as they came;
-  the runtime carries on.
+  REQVERTEXBUFSIZE). The HAL (D0 and every build since) swaps nothing and
+  leaves the flags as they came; the runtime carries on.
 - Tokens seen (counts from about 20 s of each sample): WINFO,
   RENDERSTATE, TEXTURESTAGESTATE, VIEWPORTINFO, SETRENDERTARGET, CLEAR,
   POINTS, LINELIST, LINELIST_IMM, TRIANGLESTRIP, TRIANGLEFAN_IMM,
-  INDEXEDTRIANGLELIST2. All were sized by the DDK layouts; the runtime's
-  parser was never needed.
+  INDEXEDTRIANGLELIST2. All are sized by the DDK layouts; the runtime's
+  parser has never been needed.
 - WINFO (2026-11-13, d3dtest TF): the DX7 runtime sends a context of
   the plain HAL device no SETTRANSFORM, even for untransformed
   vertices it transforms itself; the projection reaches the driver only
-  as WINFO's w range, sent again after each SetTransform(PROJECTION):
+  as WINFO's w range, sent again after each SetTransform(PROJECTION),
+  measured as
   1 .. 1 for identity and orthographic matrices, 1 .. 19.999 for a
   perspective one with near 1 and far 20. A T&L HAL context gets both.
   The table-fog depth select (hal32/d3d/draw.c vs_constants) reads it.
 - The first call sets 45 render states and 192 stage states (8 stages x
   24) to their defaults.
-- Without drawing, the samples' loop ran unthrottled: Boids made 188,735
+- Without drawing, the samples' loop runs unthrottled: Boids made 188,735
   DrawPrimitives2 calls in about 20 s. Clear arrives as a DP2 CLEAR
-  token (Clear2 was not called).
+  token (Clear2 is not called).
 - Full screen (Billboard, flip-paced: 2,198 calls), every frame carries a
   `SETRENDERTARGET`: after each Flip the runtime names the new back
   buffer again (Flip swaps the chain's memory between its surfaces).
@@ -105,9 +110,9 @@ DDERR_NODIRECTDRAWHW.
 
 `DDPIXELFORMAT.MultiSampleCaps.wFlipMSTypes` / `wBltMSTypes` in a
 GETFORMAT reply: bit n - 1 stands for D3DMULTISAMPLE_n_SAMPLES. Measured
-in the VM (docs/fsaa-plan.md F5): R5G6B5 with bits 2 and 3 set made the
+in the VM (docs/plans/fsaa-plan.md F5): R5G6B5 with bits 2 and 3 set made the
 DX9.0c runtime's CheckDeviceMultiSampleType answer yes for 3 and 4 and
 no for 2, full screen and windowed alike; all other formats (bits 0)
-answered no. `hal32/d3d/init.c` MS_BIT. The runtime did not send
-D3DGDI2_TYPE_GETMULTISAMPLEQUALITYLEVELS during that run (it is
-answered "1 level" and logged if it arrives).
+answered no. `hal32/d3d/init.c` MS_BIT. The runtime sent no
+D3DGDI2_TYPE_GETMULTISAMPLEQUALITYLEVELS during that run (the HAL
+answers it "1 level" and logs it should it arrive).

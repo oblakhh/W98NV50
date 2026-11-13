@@ -9,7 +9,7 @@ done when its check passes, the result in docs/hw/STATUS.md. -->
 
 # Driver tab plan (2026-11-08)
 
-Goal (DESIGN.md "Scope decision", owner 2026-11-07; OPENPOINTS.md §6):
+Goal (DESIGN.md "Scope decision", owner 2026-11-07; docs/history/open-points-2026-11-13.md §6):
 a tab of our own in Display Properties > Settings > Advanced with, in the
 owner's words, vsync (application / on / off), the fan mode, an fps
 limiter at fractions of the refresh rate (1/1, 1/2, 1/3, ...) and the
@@ -107,7 +107,7 @@ register diff (rule 5) and one measurement of EVO's UPDATE queue.
   RefreshRate/DDC`, the MODES list, `DelReg` of `Ver`, `DevLoader`,
   `DEFAULT`, `MODES`, `CURRENT`. HKR is
   `HKLM\System\CurrentControlSet\Services\Class\Display\000x`
-  (SETUP.md 150: `Enum\PCI\...\Driver` names it; `tools/vm/w9xreg.py
+  (docs/environment.md 150: `Enum\PCI\...\Driver` names it; `tools/vm/w9xreg.py
   SYSTEM.DAT 'class\display'` prints it).
 
 ## 2. The mechanism, question by question
@@ -803,7 +803,7 @@ Needs the card on Linux first (a resolve test in shader/tests/gpu or
 nv50tool), then the VM. Larger than T0-T8 together; after T5 so the
 tab can switch it.
 
-*Status 2026-11-10:* planned in docs/fsaa-plan.md (F0-F8); F0 done, the
+*Status 2026-11-10:* planned in docs/plans/fsaa-plan.md (F0-F8); F0 done, the
 code of F1-F5 written and building (`p6: fsaa:` commits), none of it
 run: the card block is `build/shader-gpu msaa` (F1), the VM block
 `nvset fsaa 4` + `d3d8test fsaa` + `d3dtest fsaa` + the usual runs
@@ -814,8 +814,8 @@ registry "fsaa"; nvset `fsaa app|2|4|8`; the tab's "Antialiasing
 **T8 — Docs and close-out.** `docs/DESIGN.md` note for the owner's
 living doc (the tab exists; settings key), `drv16/README.md`,
 `hal32/README.md` (vsync/limiter/latest-wins, the single pending flip),
-`vxd/README.md` (registry, settings, therm ioctls), `docs/SETUP.md`
-(the key; `w9xreg.py` on `Software\nvlegacy`), OPENPOINTS.md (close
+`vxd/README.md` (registry, settings, therm ioctls), `docs/environment.md`
+(the key; `w9xreg.py` on `Software\nvlegacy`), docs/history/open-points-2026-11-13.md (close
 "Flips always wait", "Fan control ... no ioctl", the tab item; add what
 stays open), STATUS.md entries per step. *Done when:* the docs name
 every setting, its default, where it lives and who reads it.

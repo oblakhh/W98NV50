@@ -1,8 +1,12 @@
 # DDI headers for nv50hal.dll
 
-Oct 24, 2026, updated Oct 30 after review · phase 0 item 3 · status: every
-declaration matched by at least one reference (all but three by a
-Microsoft-derived one), **not yet exercised on a Windows 98 runtime**.
+Written 2026-10-24, updated 2026-10-30 after review (phase 0 item 3).
+Every declaration is matched by at least one reference (all but three by a
+Microsoft-derived one). In use on Windows 98 SE with the DirectX 9.0c
+runtime since 2026-11-02: the hand-off, DirectDraw, the DX7 and DX8
+Direct3D paths and the legacy interfaces run through these declarations
+(handoff.md, d3d-handshake.md, runtime.md); the DX9-only parts (DX9 DP2
+tokens, GetDriverInfo2 DX9 replies, responses) are not exercised.
 
 `hal32/ddi/` declares the Windows 9x DirectDraw and Direct3D driver interface
 the 32-bit HAL DLL needs to serve the DirectX 9.0c runtime (and through it
@@ -29,9 +33,9 @@ MinGW's `<d3dtypes.h>` (DX7) and `<d3d8types.h>` both clash with
 `<d3d9types.h>` (duplicate enumerators), and `<d3d8types.h>` clashes with
 `<d3d9types.h>` too. A HAL needs DX7 types (`D3DPRIMCAPS` in
 `D3DHAL_GLOBALDRIVERDATA`), DX8 (`D3DCAPS8`) and DX9 (`D3DCAPS9`,
-`D3DVERTEXELEMENT9`, `D3DQUERYTYPE`) in the same file. The real DDK had
-the same problem. We include the DX9 headers plus `<d3d8caps.h>` (which
-coexist cleanly) and supply the missing DX3..DX8 names ourselves in
+`D3DVERTEXELEMENT9`, `D3DQUERYTYPE`) in the same file. The real DDK has
+the same problem. The headers include the DX9 headers plus `<d3d8caps.h>`
+(which coexist cleanly) and supply the missing DX3..DX8 names themselves in
 `d3dlegacy9x.h`, each value checked against MinGW's DX7/DX8 headers in a
 separate translation unit. The headers `#error` if a conflicting header was
 included first, and make later `#include <ddrawi.h>`/`<d3dhal.h>`/
@@ -121,7 +125,8 @@ their GUIDs, so the HAL can refuse them), `DDHAL_CALLBACKS` (runtime-private),
 
 Still open (behaviour, not declarations): the element format of
 `SET*SHADERCONSTI/B`, whether `dwNumVertexElements` counts `D3DDECL_END`,
-and the rest of [open-questions.md](open-questions.md).
+and the rest of [open-questions.md](open-questions.md). Behaviour that is
+settled is in [runtime.md](runtime.md).
 
 ## Pitfalls found
 
@@ -153,7 +158,7 @@ and the rest of [open-questions.md](open-questions.md).
   runtime layout (two pointers removed, wrong `cDriverName` size). drv16
   must not take those structures from vmdisp9x.
 
-## What the headers cannot tell us
+## What the headers cannot tell
 
-Runtime behaviour that has to be observed on the Win98 VM is collected in
-[open-questions.md](open-questions.md).
+Runtime behaviour observed on the Win98 VM is in [runtime.md](runtime.md);
+what is still to observe is in [open-questions.md](open-questions.md).

@@ -1,0 +1,877 @@
+# What the Windows 9x runtime really does
+
+Reference statements about how the Windows 98 SE DirectX runtime, GDI and
+the DIB engine, Display Properties, VMM and the input stack behave toward
+nvlegacy's driver, each with its evidence. Where the DDK documentation says
+otherwise, the observation wins. What is still unknown is in
+[open-questions.md](open-questions.md); what individual applications do is
+in [../compat.md](../compat.md); the hardware facts are in `docs/hw/`.
+
+Conventions. "STATUS d" is the entry of date d in `docs/hw/STATUS.md`.
+Evidence in parentheses names the tool or log and the date it was seen.
+Logs and captures kept outside the repository are marked "(not in the
+repository)". "The HAL" is `hal32/` (nv50hal.dll), "the DRV" `drv16/`
+(nv50.drv), "the VxD" `vxd/` (nv50core.vxd).
+
+## 1. The system the facts were taken on
+
+- Windows 98 SE 4.10.2222 A, installed from QuickInstall v1.1.0, variant
+  "Windows 98SE (Patched, Stock Installation, DirectX 6.1a)", then DirectX
+  9.0c (4.09.0000.0904) from the same ISO's extras (docs/environment.md §4,
+  2026-11-01).
+- DLL versions, from the export lists in `tools/win98/exports/win98se/`:
+  KERNEL32 4.10.0.2222, USER32 4.10.0.2231, GDI32 4.10.0.2225, ADVAPI32
+  4.80.0.1675, MSVCRT 6.0.8397.0, DDRAW 4.9.0.904. USER32, GDI32 and
+  ADVAPI32 carry updates over the original SE build, so an export found
+  there may be missing on an unpatched SE.
+- Every DirectX interface an application uses (DX3 to DX8.1) goes through
+  this one 9.0c runtime. Nothing here was seen on DirectX 6, 7 or 8
+  runtimes themselves.
+- The VM: QEMU/KVM, one vCPU (`-cpu pentium3`, from 2026-11-09 also
+  `pentium3,+sse2`), 512 MB, the GTS 250 passed through. Timing facts
+  (§15) are the VM's.
+
+## 2. DirectDraw: hand-off, HAL placement, mode changes
+
+The full hand-off sequence with its values is [handoff.md](handoff.md).
+In short (2026-11-02, `ddtest`, debugcon log):
+
+| Step | What the runtime does |
+| --- | --- |
+| 1 | `Control(QUERYESCSUPPORT, DCICOMMAND)`; the DRV answers `DD_HAL_VERSION` 0x100 |
+| 2 | `DDVERSIONINFO` twice, `dwParam1` 0x930 then 0x902; the DRV answers 0x902 both times |
+| 3 | `DDGET32BITDRIVERNAME` before `DDNEWCALLBACKFNS` |
+| 4 | DDRAW loads the HAL and calls `DriverInit(context)` (stdcall, one DWORD) at once; it returns 1 |
+| 5 | `DDNEWCALLBACKFNS`: a **16:16** pointer to DDHALDDRAWFNS (`dwSize` 16), whose `lpSetInfo` is 16:16 too (in DDRAW16) |
+| 6 | `DDCREATEDRIVEROBJECT`: the DRV fills DDHALINFO and calls `SetInfo(sel:off, FALSE)`, which returns TRUE |
+| 7 | Two classic DCI requests (`dwVersion` 0x100, command 1 = DCICREATEPRIMARYSURFACE); declining them is fine: DirectDraw works without DCI |
+
+- **DriverInit runs again for every new DirectDraw object**, and
+  DestroyDDLocal follows the release of the enumeration's object
+  (d3d-handshake.md, 2026-11-03).
+- **The HAL is not loaded into the application.** After DirectDrawCreate
+  and many HAL calls, `GetModuleHandle("NV50HAL.DLL")` in ddtest returns
+  NULL; the callbacks are reached at their shared-arena addresses
+  (2026-11-02). Which process holds the load (DDHELP presumably) is not
+  checked. Consequences, all seen:
+  - `DLL_PROCESS_DETACH` does not come when an application exits, and
+    Win98 reuses process ids: a table of per-process VxD handles keyed by
+    pid went stale, and the next DDEx sample got the previous one's closed
+    handle (`ERROR_INVALID_HANDLE` from SCANOUT_BASE, 2026-11-02). The HAL
+    marks each process that opened a handle with a committed marker page
+    in the process's private arena, checked with `VirtualQuery`
+    (`hal32/vxd.c`); the first version used a local atom (§10, Win16
+    lock).
+  - The HAL must open its VxD handle lazily in whichever process calls.
+- **Base and sections.** nv50hal.dll linked at 0xB0100000 with every
+  section shared (`tools/gen/w9xfix.py shared`) loads there, and
+  DriverInit's writes to the shared block are visible to the DRV
+  (2026-11-02). Sufficient; whether a private-arena base would fail is
+  untried.
+- **DirectDraw aliases the card's physical ranges for every process**
+  (`HEAPALIASINFO` in `DDRAWI_DIRECTDRAW_GBL.phaiHeapAliases`: A0000,
+  B0000, BAR0 16 MB, BAR1 256 MB, BAR3 32 MB at user-writable
+  shared-arena addresses; read while chasing the 2026-11-03 hang).
+- **Mode changes bring no new DDCREATEDRIVEROBJECT.** After the DRV set
+  640x480x8 the runtime kept describing 1024x768x32, pitch 4096. The DRV
+  calls `SetInfo(DDHALINFO, reset = TRUE)` at the end of every successful
+  Enable (`drv16/dd.c` `dd_mode_changed`, called from `drv16/enable.c`, as
+  vmdisp9x's enable.c does); then the primary, the pitch and new surfaces
+  are right at 640x480x8/16/32 and back. After each such SetInfo the
+  runtime re-queries D3DExtendedCaps, KernelCaps and DDMoreSurfaceCaps and
+  sends classic DCI command 1 again (`ddtest modes`, 2026-11-02). The
+  runtime may free surfaces a mode change loses from another process than
+  the one that made them (hal32/README.md, design decisions for H1).
+- **Caps the runtime adds itself.** With a DDHALINFO of only a Lock
+  callback, `DDCAPS_GDI` and no heaps, the runtime reports `dwCaps2`
+  `DDCAPS2_CANRENDERWINDOWED` (0x00080000) and `ddsCaps` `STANDARDVGAMODE |
+  MODEX` (0x40200000), video memory 0 (2026-11-02).
+- **Driver-allocated surfaces work without heaps** (`dwNumHeaps` 0): a
+  CreateSurface callback that sets `lpGbl->fpVidMem` and `lPitch` itself
+  and returns HANDLED/DD_OK is accepted; Lock hands out `fpVidMem`;
+  DestroySurface comes on Release; `GetAvailableVidMem` asks
+  `GetAvailDriverMemory` (GUID_MiscellaneousCallbacks) (ddtest H1,
+  2026-11-02; 240 MB reported then, 246784 KB free at the reclaim test of
+  2026-11-10).
+- **Surfaces wider than the primary** are refused by the runtime
+  (`DDERR_INVALIDPARAMS`, driver not called) unless `DDCAPS2_WIDESURFACES`
+  is set; with it a 2048x2048x32 surface works at 1024x768 (2026-11-02).
+- **DirectDraw's emulation locks through the driver.** Its Blt onto the
+  primary calls the driver's Lock callback once per blit and per
+  read-back, so a HAL that waits there for the GDI channel orders CPU
+  writes after GDI's queued GPU drawing (2026-11-02).
+- **`DDCAPS_CANBLTSYSMEM` changes the fallback.** With the cap set, a
+  system-to-video Blt the HAL declines (`DDHAL_DRIVER_NOTHANDLED`) is not
+  emulated: the application gets `DDERR_UNSUPPORTED` (3DMark2000's
+  "DirectDrawSurface4 ... DDERR_UNSUPPORTED", 2026-11-03). The HAL
+  therefore takes every plain same-format SRCCOPY onto video memory itself
+  (`hal32/blt.c`).
+- **The emulation cannot blit bump formats**: a managed V8U8 texture's
+  video copy is filled by a DirectDraw Blt, which fails, and DrawPrimitive
+  returns `E_NOTIMPL` (2026-11-03, BumpEarth). The cap above plus the HAL's
+  own copy fixes it.
+- **Palettes** of the 8-bit primary go through DDRAW16 and the display
+  driver's SetPalette DDI, for CreatePalette, SetPalette and SetEntries
+  alike; none of the HAL's palette callbacks is ever called, with or
+  without `DDCAPS_PALETTE`/`DDSCAPS_PALETTE` (ddtest H4, 2026-11-02).
+- **A killed full-screen DirectDraw application leaves things behind.**
+  Win9x runs no `DLL_PROCESS_DETACH` for a terminated process, so
+  DirectDraw neither restores the desktop's mode nor gives up exclusive
+  mode: after `TerminateProcess` the desktop stayed in the game's mode and
+  the next start of the game hung without a window (2026-11-13,
+  Motorhead). The scanout stays on the flip chain's back buffer: GDI is
+  alive underneath (screenshots through GDI show the desktop, the Start
+  menu works blind) but the monitor keeps the game's last frame until the
+  next mode set, and the first key after the kill is swallowed
+  (2026-11-12). `tools/remote` `kill` therefore posts `WM_CLOSE` first and
+  restores the mode with `ChangeDisplaySettings(NULL, 0)`.
+- **Windows' idle monitor power-off** reaches the DRV as `SwitchToBgnd`
+  (black screen, backlight on); a key press brings `SwitchToFgnd`, a mode
+  set and a repaint (2026-11-02, during Dink Smallwood).
+
+### Flip chains
+
+See handoff.md "Flip chains". In short (ddtest H3 2026-11-02, EnvCube
+2026-11-03):
+
+- `Flip` reaches the HAL with `dwFlags` 0 even when the application passed
+  `DDFLIP_WAIT`; the runtime keeps the flag and calls Flip again for as
+  long as the HAL answers `DDERR_WASSTILLDRAWING` (11 calls in one case).
+  3DMark2000's flips arrive with flags 0.
+- After the HAL's Flip the runtime moves the memory along the chain
+  (`fpVidMem` of each surface changes under its GBL), **and the surface
+  handles move with the memory**: in a two-buffer chain the target local
+  kept its address while `fpVidMem` and `dwSurfaceHandle` alternated
+  together (800d8000 with handle 2, 80038000 with handle 1). A handle
+  names memory, not a surface local; DP2 `SETRENDERTARGET(h)` means the
+  local that holds h now (`hal32/d3d/context.c` `d3d_surface`).
+- `CreateSurfaceEx` comes for the chain's front only; back buffers (and
+  mip levels, cube faces) are on the attach list, each with its own
+  handle; for a flip chain the list is cyclic.
+- **A registered FlipToGDISurface callback changes how the runtime
+  flips**: the first flip of every chain after the first one in a
+  DirectDraw object came as `FlipToGDISurface(dwToGDI 0)` instead of a
+  Flip, and the display stayed on GDI's screen. Without the callback (as
+  vmhal9x, and `hal32/nv50hal.c` since 2026-11-02) the runtime uses
+  ordinary Flips.
+- On release the runtime calls DestroySurface for a chain member whose
+  caps no longer have `DDSCAPS_FLIP`, not for every member.
+- Full-screen Direct3D re-sends `SETRENDERTARGET` every frame after Flip
+  (Billboard: 2,198 DrawPrimitives2 calls, flip-paced); a triple-buffered
+  chain's render-target handles cycle 1, 2, 3 (3DMark2000, 2026-11-03).
+
+### DirectDraw's emulation, measured
+
+What the software emulation does, as ddtest measured it against the HAL
+(2026-11-02; the HAL follows these rules, `hal32/README.md` H2):
+
+- **Stretching**: destination pixel i takes source pixel
+  floor((i * sw + e0) / dw), with e0 = sw - floor(dw / 2) when shrinking
+  (exact for 256->200, 256->150, 256->100, 255->3) and e0 = floor(sw / 2)
+  when enlarging (exact for 100->256 and 5->41; for 7->255 and 3->37 one
+  position lands one pixel lower: where (i * sw + e0) / dw is exactly an
+  integer the emulation, like the 2D engine, lands one source pixel
+  lower).
+- Clipped stretches deviate by +-1 from the unclipped mapping (sub-blits
+  with rounded source rectangles, presumably); the 16-bpp shrink 200x150
+  <- 256x256 picks source pixels up to 2 away from its own 8/32-bpp
+  result (a 16-bit fast path, presumably); its keyed shrink stays within
+  one pixel.
+- **32-bpp source colour keys are compared as 24 bits**: a pixel equal to
+  the key except for the top byte is transparent.
+- `DDBLT_DEPTHFILL` onto a Z buffer goes to the emulation, which writes
+  the surface Lock returns (2026-11-12).
+
+## 3. GetDriverInfo and GetDriverInfo2
+
+- **Order of the GetDriverInfo queries**, once per DirectDraw object,
+  right after the first SetInfo (2026-11-02, then with Direct3D on
+  2026-11-03; GUID: expected size): `d7b70ee0-4340-11cf-...` (the value of
+  CLSID_DirectDraw, not a DDI GUID: presumably a probe for drivers that
+  answer everything; 40), Miscellaneous2Callbacks (24),
+  VideoPortCallbacks (72), MotionCompCallbacks (48),
+  ColorControlCallbacks (12), D3DCallbacks2 (28), D3DCallbacks3 (24),
+  D3DParseUnknownCommandCallback (0), KernelCallbacks (16), ZPixelFormats
+  (996: the count and 41 formats), D3DExtendedCaps (116: the whole DX7
+  structure), KernelCaps (12), DDMoreSurfaceCaps (16).
+  MiscellaneousCallbacks is asked as well (its position is not recorded).
+  Declining everything but MiscellaneousCallbacks leaves a working
+  DirectDraw object without 3D.
+- **GUID_DDMoreSurfaceCaps**: without `DDSCAPS2_CUBEMAP` there, DirectDraw
+  7 refuses video-memory cube maps before calling the HAL. The reply is
+  `dwSize` and `ddsCapsMore` followed by one heap-restriction pair per
+  heap of `vmiData`: 16 bytes with no heaps. A 40-byte reply (the C
+  structure with its one array entry) made DirectDraw drop the hardware
+  driver altogether: every CreateSurface of the process failed with
+  `DDERR_NODIRECTDRAWHW` (2026-11-03).
+- **D3DParseUnknownCommandCallback**: the pointer lives in each process's
+  runtime DLL, so a shared-arena HAL keeps one per process
+  (`hal32/d3d/init.c` `d3d_parse_unknown`). It has never been needed: every
+  token seen is sized by the DDK layouts.
+- **GetDriverInfo2** (a DX8-level driver, `DDHALINFO_GETDRIVERINFO2`,
+  2026-11-07): DX8 applications send `DXVERSION` with 0x802, then
+  `GETD3DCAPS8` (212 bytes expected; the request's own `dwExpectedSize`
+  equals the outer one on the 9x runtime, `hal32/d3d/init.c`
+  `driver_info2`), `GETFORMATCOUNT` and `GETFORMAT` (52 bytes each).
+  Nothing else has been asked: no `GETD3DCAPS9`, no `GETDDIVERSION`, and
+  no `GETMULTISAMPLEQUALITYLEVELS` during the FSAA runs (2026-11-10). The
+  HAL answers unknown types `DDERR_CURRENTLYNOTAVAIL` (as vmhal9x) and the
+  runtime carries on.
+- **Multisample types in the DX8 format list**:
+  `DDPIXELFORMAT.MultiSampleCaps.wFlipMSTypes` / `wBltMSTypes`, bit n - 1
+  = `D3DMULTISAMPLE_n_SAMPLES`. With bits 2 and 3 on R5G6B5 the runtime's
+  `CheckDeviceMultiSampleType` answered yes for 3 and 4 and no for 2, full
+  screen and windowed (docs/plans/fsaa-plan.md F5, 2026-11-10).
+
+## 4. Which caps each runtime reads
+
+- **DX5-DX7 applications**: `D3DHAL_GLOBALDRIVERDATA` and its
+  `D3DPRIMCAPS`, the DX7 extended caps (116 bytes), the texture format
+  list in `lpTextureFormats`, ZPixelFormats, and DDHALINFO's DirectDraw
+  caps. A HAL with `D3DDEVCAPS_HWTRANSFORMANDLIGHT` and lights, texgen,
+  material sources, vertex fog and local viewer gets the T&L HAL device
+  offered (2026-11-03).
+- **DX8 applications on a DX8-level driver**: `D3DCAPS8` through
+  GetDriverInfo2 plus the DX8 format list (`DDPF_D3DFORMAT` entries);
+  DDHALINFO is the one block DirectDraw and Direct3D 8 both get. The
+  9.0c runtime accepts such a driver for DX8 applications (3DMark2001 SE,
+  Max Payne, the UT2003 demo, the DX8.1 SDK; 2026-11-07).
+- **PresentationIntervals: only ONE.** d3d8 on this runtime reports
+  `PresentationIntervals` 00000001 to applications although the HAL's
+  D3DCAPS8 has IMMEDIATE | ONE..FOUR and DDHALINFO has
+  `DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL` (d3d8test, 2026-11-08). A
+  DX8 game therefore always presents at ONE; the driver-forced settings
+  still work under DX8: vsync off 4409 presents a second, frame limit 1/2
+  29.9, vsync off with 1/4 14.9 at 60 Hz. What the runtime keys on is
+  open.
+- **`D3DPTEXTURECAPS_PROJECTED`**: without it the runtime rewrites
+  `D3DTTFF_COUNT3 | D3DTTFF_PROJECTED` to `COUNT2` before the driver sees
+  it, on hardware vertex processing too (BumpWaves' undivided water stripes,
+  HAL log `ttff 2`, 2026-11-07).
+- **Bump formats in DX8**: the runtime passes Q8W8V8U8 and V16U16 as
+  `DDPF_FOURCC` with the D3DFORMAT number as the FourCC (63, 64); without
+  them offered, 3DMark2001's Nature says "device does not support bump
+  normal maps" (2026-11-07).
+- **Caps bits that differ by version**: `D3DPTEXTURECAPS_TRANSPARENCY`
+  (0x8) exists in the DX5-7 caps only; DX8 has no colour keying and no
+  such bit (`hal32/d3d/init.c` masks it out of D3DCAPS8).
+  `D3DCAPS2_FULLSCREENGAMMA` is the same bit as `DDCAPS2_PRIMARYGAMMA`
+  (0x20000).
+- **The vertex shader handle** the runtime gives a declaration has bit 0
+  set (3 for d3d8test's), and is the one SETVERTEXSHADER and
+  DELETEVERTEXSHADER pass (2026-11-07).
+
+## 5. Contexts
+
+- **`dwhContext` in ContextCreate carries the application's interface
+  version**: 3 for DX7 applications (the DX7 SDK samples, Deus Ex), 4 for
+  DX8 applications, 1 for Motorhead (DX5). `hal32/d3d/context.c` documents
+  the table as 5 DX9, 4 DX8, 3 DX7, 2 DX6, 1 DX5, 0 DX3 (after vmhal9x);
+  Sega Bass Fishing, recorded as an IDirect3DDevice3 (DX6) application,
+  arrived with 3 (STATUS 2026-11-13). Which reading is right, and which
+  interface gives 2, is open (open-questions.md 27).
+- **The structure is the DX7 form for every interface**: the DirectDraw
+  local and the surface locals (`lpDDLcl`, `lpDDSLcl`, `lpDDSZLcl`), never
+  the legacy `lpDDGbl`/`lpDDS` interface pointers. The form follows the
+  driver's level (a DrawPrimitives2 driver), not the application's. A HAL
+  that read `lpDDS` as an interface object for `dwhContext < 3` took the
+  local's `lpGbl` for `lpLcl` and the global's reference count (3) for
+  `lpSurfMore`; Motorhead died in the dereference with DirectDraw's lock
+  held and the desktop froze (2026-11-10; §10).
+- **The Z buffer may come later**: even when one exists, the runtime may
+  create the context without it and attach it with the first
+  DrawPrimitives2's `SETRENDERTARGET` (target handle, Z handle)
+  (2026-11-03).
+- **The first DrawPrimitives2 of a context** sets 45 render states and 192
+  stage states (8 stages x 24) to their defaults (DX7, 2026-11-03).
+- **DX8 contexts** send the stage filters as `D3DTEXF_*` numbers, the
+  defaults arriving as MIPFILTER 0 (which DX7 lacks); DX7 contexts send
+  the DX7 `D3DTFG_`/`D3DTFN_`/`D3DTFP_` numbers. With the DX8-level
+  driver the numbering follows the application's interface
+  (`hal32/d3d/draw.c` maps for interface 4 and up; d3dtest's DX7 filter
+  scenes and d3d8test's DX8 ones pass). DX8 applications on a DX7-level
+  driver were never run.
+- **DX8 applications number lights freely**: 3DMark2001 uses numbers
+  above 31, more of them in high detail; a HAL that dropped lights from 32
+  up left Dragothic's rider, the High Polygon Count creatures and the EMBM
+  creature black (2026-11-07). The HAL keeps 128 slots keyed by the
+  application's index (`hal32/d3d/tnl.c` `light_slot`; d3d8test checks a
+  light numbered 1000).
+- **Two processes can be inside the HAL at once**: "DestroySurface entered
+  while DrawPrimitives2 is inside" (3DMark2001, 2026-11-07). Nothing in
+  the runtime serialises the driver's entry points across processes.
+
+## 6. DrawPrimitives2: what arrives
+
+### DX7 and older interfaces
+
+- **Vertices** come from the runtime's system-memory vertex buffer surface
+  (`lpDDVertex`), pre-transformed, FVF 0x1c4 (XYZRHW, diffuse, specular,
+  one texture coordinate set, 32 bytes) or 0x144 (28 bytes), for the
+  plain HAL device (Boids, Billboard, 2026-11-03). Sega Bass Fishing's
+  untransformed draws came with flags 0x8, 0x9 and 0x1c (2026-11-13);
+  0x1 is `D3DHALDP2_USERMEMVERTICES`, although the trace notes describe
+  all its draws as coming from vertex-buffer surfaces (not resolved).
+- **`dwFlags` in**: 0x8 (SWAPCOMMANDBUFFER), 0xc, 0x1c (with
+  SWAPVERTEXBUFFER, REQVERTEXBUFSIZE). A driver that swaps nothing and
+  returns the flags as they came is accepted; the runtime carries on
+  (2026-11-03, still the HAL's behaviour).
+- **Tokens seen from DX7 samples** (about 20 s of each): WINFO,
+  RENDERSTATE, TEXTURESTAGESTATE, VIEWPORTINFO, SETRENDERTARGET, CLEAR,
+  POINTS, LINELIST, LINELIST_IMM, TRIANGLESTRIP, TRIANGLEFAN_IMM,
+  INDEXEDTRIANGLELIST2; all sized by the DDK layouts.
+- **Clear** arrives as a DP2 `CLEAR` token; `Clear2` is not called, nor
+  D3DCallbacks2's `Clear` (2026-11-03).
+- **No throttling**: without drawing, Boids made 188,735 DrawPrimitives2
+  calls (10.8 million draw tokens) in about 20 s windowed.
+- **The plain HAL device gets no SETTRANSFORM**, even for untransformed
+  vertices the runtime transforms itself; the projection reaches the
+  driver only as `WINFO`'s w range, sent again after each
+  `SetTransform(PROJECTION)`: 1 .. 1 for identity and orthographic
+  matrices, 1 .. 19.999 for a perspective one with near 1 and far 20. A
+  T&L HAL context gets both (d3dtest TF, 2026-11-13).
+- **The T&L HAL device gets untransformed vertices** with SETTRANSFORM
+  (DX6 numbering: type 1 WORLD, 3 PROJECTION), WINFO, SETLIGHT and
+  SETMATERIAL. Sega Bass Fishing, ContextCreate interface 3: FVF 0x112
+  (XYZ | NORMAL | TEX1), flags 0x8/0x9/0x1c, 17 SETLIGHT tokens a frame
+  (lights 1-15 disabled, light 0 one directional), WINFO 1 .. 20021, a
+  projection with near 1 and far at infinity (2026-11-13). Whether this
+  is a DX6 interface getting T&L or a DX7 one depends on §5's open
+  interface numbering; `shader/frontend/FF.md` §8 and docs/history/open-points-2026-11-13.md §3
+  state that DX6-and-older interfaces have no hardware T&L and that the
+  runtime lights them with its DX6 rules and sends TL vertices.
+- **SETTRANSFORM numbering**: DX7 numbers 1-6 and 16-23 and DX8's 256 + n
+  (`D3DTS_WORLDMATRIX(n)`) are all handled (`hal32/d3d/tnl.c`); which
+  form each DX version sends for world matrices is not recorded (open
+  question 13).
+- **Indices**: the runtime batches; 3DMark2000's Adventure never sent an
+  index beyond the call's `dwVertexLength` (the HAL's scan, 16 log lines
+  budgeted, never fired, 2026-11-03). DRAWINDEXEDPRIMITIVE's
+  MinIndex/NumVertices are not reliable bounds: applications pass 0..all
+  of the buffer (hal32/README.md "Indices").
+
+### DX8 applications
+
+- **`dwVertexLength` is no size for DX8 calls**: 10 vertices of 32 bytes
+  in every logged DX8 call since 2026-11-07, with draws or without.
+- **`wPrimitiveCount` of a DRAWPRIMITIVE/DRAWPRIMITIVE2 header counts draw
+  records**, each with its own start and PrimitiveCount
+  (`D3DHAL_DP2DRAWPRIMITIVE`); each draw reads exactly its own vertices
+  (`hal32/d3d/dp2.c` `draw8`, 2026-11-10).
+- **DrawPrimitiveUP hands the application's array to the driver** as
+  user memory (`SETSTREAMSOURCEUM`): 204 vertices ending at a
+  `PAGE_NOACCESS` page, stride 20 under a 28-byte FVF, drew with "stream 0
+  from user memory: 204 vertices ... 4080 bytes read" (d3d8test,
+  2026-11-10). Reading past the last vertex faults (in the old HAL: a
+  fault inside DrawPrimitives2, Windows hung).
+- **Short strides are legal**: DX8 does not check a stream stride against
+  the declaration (CubeMap's teapot, FVF 0x112 of 32 bytes over a 24-byte
+  vertex buffer, 2026-11-07).
+- **Vertex and index buffers stay in the runtime's system memory**,
+  announced by CreateSurfaceEx (caps 0x00810800 with DDSCAPS2 0x24/0x28
+  for vertex buffers, 0x04000004/8 for index buffers, dynamic/static), and
+  the driver is told of no Lock or Unlock without the D3DBuffer
+  (`DDHAL_DDEXEBUFCALLBACKS`) callbacks (the profile shows 0.1 Lock calls a
+  frame in 3DMark2001, 2026-11-09). What changes with those callbacks
+  registered is open (question 19).
+- **Vertex declarations** (CREATEVERTEXSHADER without code) carry the
+  `D3DVSD_*` tokens with `D3DVSD_END()` inside `dwDeclSize` (16 bytes for
+  STREAM, two REGs, END). For fixed-function processing the runtime
+  refuses SKIP, FLOAT4/UBYTE4 colours, SHORT2/UBYTE4/D3DCOLOR texture
+  coordinates and SHORT4 normals with `D3DERR_INVALIDCALL` before the
+  driver sees them; FLOAT1 point size and D3DCOLOR specular are taken
+  (d3d8test probe, 2026-11-07). No game seen sends a declaration: they use
+  FVF codes, or software vertex processing where they want vertex shaders
+  (UT2003, 3DMark2001's shader tests before phase 6).
+- **State blocks are the driver's job.** The DX8 runtime sends
+  `D3DDP2OP_STATESET` (BEGIN, END, EXECUTE, CAPTURE, DELETE) to a
+  DX8-level driver for a non-pure HAL device and emulates nothing; the
+  tokens between BEGIN and END come in the same DP2 buffer as everything
+  else. Ignored, CD3DFont's capture and its two applies per text draw left
+  its alpha test and blending set in every DX8.1 SDK sample (meshes with
+  material alpha 0 vanished). OptimizedMesh sends 116446 in one context; a
+  `D3DSBT_ALL` block from CreateStateBlock arrives as BEGIN, about 21 KB of
+  state tokens, END (2026-11-07). CREATE (pure devices only) is not seen.
+  - **MultiplyTransform is never recorded**: while a block is being
+    recorded it changes the device's transform at once and is not in the
+    block (d3d8test, 1336 pixels = exactly the at-once picture,
+    2026-11-10; Wine's `test_multiply_transform` agrees). The DX8.1
+    runtime sends the token outside the recording.
+  - **CAPTURE refreshes shader constants and the pixel shader handle** as
+    well as the recorded states (d3d8test `state block D3DSBT_ALL ...` and
+    `state block recorded: SetPixelShader ...`, phase 6).
+  - 3DMark2001 sends no state blocks.
+- **TEXBLT and system-memory Blts carry signed formats too**: 3DMark2001
+  Nature's Q8W8V8U8 normal map reaches video memory that way, as a FourCC
+  surface that is not compressed (2026-11-07).
+- **Around pixel shaders, Windows gives** (from Wine's tests, which record
+  Windows' results; docs/plans/phase6-plan.md risk 4 and 5): no specular add
+  after a pixel shader (vs + ps + SPECULARENABLE gives 0x7f00, while the
+  fixed-function pixel stage behind a vs adds it, 0x7f3f;
+  `test_specular_shaders`); fog after a ps below 3.0 is the
+  fixed-function fog stage, oFog the factor as it is, table fog winning
+  with the fragment depth, no oFog meaning fully fogged
+  (`fog_with_shader_test`); ps 1.1 programs get the [-8, 8] range when ps
+  1.4 is advertised (`cnd_test`). d3d8test has scenes for the fog
+  (`fog_with_shader_test`), cnd and constant-clamp cases, which pass on
+  the card since phase 6; the specular case has no scene of its own.
+- **Signed formats as Windows drivers sample them** (Wine's
+  `test_signed_formats`): L6V5U5 du/dv 15 -> 1.0 and -16 -> -1.0 (negative
+  v as v * 8, positive v as v * 8 + v / 2 in 8-bit terms), luminance
+  round(L * 255 / 63) (`hal32/d3d/texconv.h`).
+
+### Responses (DX9 queries)
+
+From documentation only ([dp2-responses.md](dp2-responses.md)); not
+observed: a DX8-level driver announces no query types and none arrived.
+
+## 7. Legacy Direct3D (DX5 and DX6 applications)
+
+- **CreateSurfaceEx handles exist for every interface.** For Motorhead
+  (interface 1, DX5) the runtime calls CreateSurfaceEx for the render
+  target, the Z buffer, textures (video and system memory) and command
+  buffers like for a DX7 application (2026-11-10).
+- **`D3DRENDERSTATE_TEXTUREHANDLE` carries the CreateSurfaceEx handle** of
+  the texture's surface (`TEXTUREHANDLE 210 -> stage 0`; 210, 158, 74, 176
+  were all handles Motorhead's textures were created with). `TextureCreate`
+  / `TextureDestroy` are not registered and nothing misses them.
+- **The runtime translates at least part of TEXTUREMAPBLEND**:
+  `TEXTUREMAPBLEND` 2 (MODULATE) came once at the start together with
+  stage 0 `COLOROP MODULATE / TEXTURE / DIFFUSE` (Motorhead, 2026-11-10).
+  Whether it translates every value and the DX5 filter and address states
+  is open; the HAL maps them to stage 0 itself (`hal32/d3d/legacy.c`, Wine's
+  ddraw table), and both paths work in `d3dtest legacy` through
+  IDirect3DDevice3 and IDirect3DDevice2.
+- **DX7's SetTexture of a mip level or a cube face binds texture handle 0**
+  (no texture): the call succeeds and the driver sees handle 0 (d3dtest,
+  `ctx N stage 0 texture handle 0`, 2026-11-10). D3D8's SetTexture takes
+  whole textures only.
+- **Colour keys are read from the runtime's own surface local at draw
+  time**: two SetColorKeys between the draws of one DrawPrimitives2 batch
+  make both draws see the later key, on the HAL and on the RGB device
+  alike (`d3dtest ckey`, 2026-11-10). A copy of the local taken at
+  CreateSurfaceEx has no `ddckCKSrcBlt`.
+- **`IDirect3DDevice7::Load` (TEXBLT) refuses a NULL source rectangle**
+  (`E_INVALIDARG`, 2026-11-03).
+- **Fog semantics Windows gives** (from Wine's tests, which record
+  Windows' results; the HAL matches them, d3dtest TF 2026-11-13):
+  XYZRHW vertices under a perspective projection get w fog (w = 1/rhw),
+  not z fog (`test_table_fog_zw`); LINEAR table fog with FOGSTART ==
+  FOGEND is a step at FOGEND (`test_fog_special`), while vertex fog fogs
+  everything. W fog came with DX6. Not known: whether NVIDIA's Windows
+  driver interpolates the fog z linearly on the screen or
+  perspective-correctly under varying rhw.
+- **ZBIAS** (DX5-DX8): what applications expect is a polygon offset of n
+  steps of the Z format they asked for (Wine's legacy depth bias; the
+  HAL's measured implementation, STATUS 2026-11-13).
+- **The DX7 runtime gives no way to swap the HAL for software.** The DX7
+  reference rasterizer is not installed (the SDK ships only its symbols,
+  so `enablerefrast.reg` finds nothing), and the SDK's EnableRefRast only
+  adds the reference device to the enumeration; nothing hands an
+  application the RGB device in place of the HAL (2026-11-03,
+  2026-11-13).
+- **The RGB software device is a loose reference** (d3dtest, 2026-11-03):
+  it draws pixels on right edges and leaves out pixels on left edges
+  through pixel centres (the top-left rule broken); it expands 5/6-bit
+  channels by shifting (16-bit textures within 7 levels of a bit
+  replication); its bilinear weights are coarse (5 levels off); it
+  ignores the LOD bias; it does one texture stage; it interpolates colours
+  linearly on the screen (up to 9 levels off perspective-correct across
+  large triangles); it does not texture untransformed vertices (vertex
+  colour, or nothing with texgen).
+
+## 8. DX9 applications on a DX8-level driver
+
+- The 9.0c runtime is expected to run DX9 applications on a DX8-level
+  driver through its own conversion (DESIGN.md; `hal32/README.md` D7). Not
+  verified: the planned check (a d3d9 build of a d3d8test scene,
+  docs/plans/phase6-plan.md P6) has not been run.
+- No `GETD3DCAPS9`, `GETDDIVERSION` or DX9 token has been seen.
+- Max Payne 2 v1.01 runs with its vertex and pixel shaders on the
+  DX8-level device (tests/games.md lists it as "DX9 runtime, DX8-level
+  device"); whether it calls d3d8.dll or d3d9.dll is not recorded, so it
+  does not settle the question.
+- The DX9 SDK samples have not been run. Open: question 28.
+
+## 9. Surfaces and handles
+
+- **CreateSurfaceEx covers** the render target, the Z buffer, the
+  textures, and the runtime's system-memory vertex and command buffers
+  (caps `DDSCAPS_EXECUTEBUFFER | DDSCAPS_SYSTEMMEMORY`, ddsCaps2 0x40 or
+  0x20 on two of them), each with its `dwSurfaceHandle` (DX7,
+  2026-11-03); for DX8 the vertex and index buffers too (2026-11-07).
+- **Releases**: a handle is released with `fpVidMem == 0` and reused by the
+  runtime later. The release names the top surface only (not its mip
+  levels or attached surfaces), and video-memory surfaces get no release
+  at all, only DestroySurface. A handle table that counted on releases
+  overflowed in 3DMark2000 ("handle table full" 698 times, 2026-11-06).
+  3DMark2000's texture tests hold more than 4096 handles at once.
+- **The DX8 runtime's CreateSurfaceEx locals are temporary**: a vertex
+  buffer's local read during a later draw had `fpVidMem` 4; video-memory
+  textures' locals likewise (the global is not the one CreateSurface
+  tagged). Anything needed later must be copied during the call
+  (2026-11-07).
+- **Managed textures** (`DDSCAPS2_TEXTUREMANAGE`, 0x10 in ddsCaps2): the
+  runtime first creates the system-memory copy, then the video-memory copy
+  (ddsCaps2 0x00100000), and fills it with a DirectDraw Blt, not a TEXBLT
+  token (2026-11-03). While it cannot load one, it announces the handle
+  again with CreateSurfaceEx every frame (BumpWaves' bump map, 278 times in
+  one run).
+- **A video-memory texture created without its own pixel format** has the
+  display's format.
+- **DXT surfaces**: the rows of 4x4 blocks are packed one after the other
+  (as applications copy them), the driver's `lPitch` is the whole size,
+  and DirectDraw reports it to the application as `dwLinearSize`
+  (Windows' behaviour per Wine's tests; hal32/README.md D3).
+- **Handles belong to a DirectDraw local** (one per process and DirectDraw
+  object); the table is keyed by both (`hal32/d3d/context.c`).
+- **Texture memory as applications see it**: a 1024x1024x32 texture and a
+  render target each take 4096 KB of `GetAvailableTextureMem` at creation,
+  the same after drawing, 0 after Release (2026-11-10).
+
+## 10. Process lifetime and the shared-arena HAL
+
+- **DDHELP calls into the HAL** to clean up after processes: a context
+  destroyed by DDHELP's `ContextDestroyAll (pid fffd4151)` followed within
+  8 ms the death of a process inside ContextCreate (pid fffd09fd)
+  (Motorhead, 2026-11-10); after 3DMark2000 exited, DDHELP faulted in the
+  HAL's `clear_entry` reading a surface copy at 006a5e70, an address in
+  3DMark2000's private heap (2026-11-09). Every read of per-process data
+  in a shared-arena DLL must check the owner first.
+- **DirectDraw's own cleanup runs for ExitProcess and TerminateProcess**:
+  a child with 6 surfaces and 2 textures (2216 KB) leaving either way got
+  its memory back (246784 KB free again, VxD BOs 9 before and after)
+  before the VxD's own reclaim had anything to do (`ddtest reclaim`,
+  2026-11-10).
+- **Windows announces processes to VxDs** with `Create_Process` (0x33) and
+  `Destroy_Process` (0x34), the process in EDX: the value
+  `GetCurrentProcessId` returns in ring 3 (EDX ffcf72e3 / fffe71eb, the
+  family of the HAL's logged pids such as fffd2065; serial log
+  2026-11-10; `vxd/SOURCES.md`).
+- **The DLL's one import table is patched by the first process.** A
+  shared-arena DLL may import only from DLLs that are in the shared arena
+  in every process: KERNEL32 (image base 0xBFF70000), USER32 (0xBFC00000),
+  GDI32 (0xBFF20000), ADVAPI32 (0xBFE80000). MSVCRT (0x78000000) is per
+  process. A HAL that imported memset/memcmp from msvcrt.dll (supplied by
+  the gcc driver's default `-lmsvcrt`) hung Windows in the second
+  Direct3D process's first ContextCreate: its import slot (0xB0297108)
+  held 0x78001000, where nothing is mapped in the second process (QEMU
+  monitor, 2026-11-03; docs/toolchain.md).
+- **ADVAPI32's registry functions are VxDCalls into VMM**
+  (`RegOpenKeyExA` pushes service 0x10011 and calls KERNEL32 ordinal 2):
+  no 16-bit thunk, no Win16 lock (disassembly, 2026-11-08).
+- **Nothing in a DirectDraw/Direct3D callback may take the Win16 lock.**
+  Callbacks run under DirectDraw's and Direct3D's locks, and a thread
+  holding the Win16 lock may be waiting for those. KERNEL32 functions that
+  thunk to 16-bit KERNEL take it: `FindAtomA` does (`push 21h` / `jmp` to
+  the `mov cl, n` thunk dispatcher, KERNEL32 disassembly, 2026-11-03). A
+  `mov cl, n` / `jmp` into the dispatcher gives a thunk away.
+  `VirtualQuery` goes to VMM directly.
+- **A fault inside a HAL callback hangs Windows**: the runtime catches it
+  while holding its locks. Seen: the msvcrt import and a stale surface
+  local ("invalid page fault in module <unknown> at 0000:b0106fc4",
+  2026-11-03), a DX8 temporary local (the screen frozen behind the fault
+  dialog, 2026-11-07), Motorhead's ContextCreate (desktop frozen: clock
+  stopped, Ctrl+Alt+Del did nothing in 30 s, the guest CPU idle in HLT,
+  the VxD still logging, 2026-11-10). MinGW C has no `__try`.
+- **A thread killed inside a HAL entry point** can leave methods written
+  and not kicked in a shared pushbuffer (the HAL drops them,
+  `chan_drop_dead`).
+- **`wvsprintf` writes up to 1024 characters without a bound**: a
+  280-character log line overflowed a 256-byte stack buffer and the guest
+  CPU looped on a page fault in ring 0 with a constant CR2 (3DMark2001
+  fill rate, 2026-11-07).
+- **DLL loading** (docs/toolchain.md, 2026-11-01): a DLL with a TLS
+  directory and 0 callbacks loads; static TLS in a `LoadLibrary`'d DLL does
+  not work before Vista (Microsoft's documentation); a DLL with subsystem
+  or OS version 5.0 fails `LoadLibrary` with `GetLastError` 31. Absent from
+  Win98 SE's DLLs: `EncodePointer`/`DecodePointer`, `_aligned_malloc`,
+  `_get_errno`, the `*_s` functions, C99 `vsnprintf` (only `_vsnprintf`),
+  `strtoull`, `GetFileSizeEx`, `SetFilePointerEx`; present:
+  `InitializeCriticalSectionAndSpinCount`.
+- **SSE state is per thread**: Win98 SE saves XMM and MXCSR per thread
+  (`tools/win98/xmmtest`: 4 threads x 4000 switches, no change, VM with
+  `-cpu pentium3,+sse2`, 2026-11-09). Ring-0 code gets no such save.
+
+## 11. GDI, USER and the DIB engine
+
+- **The DIB engine widens a 16-bpp channel by a step rule**: a 5-bit value
+  v reads as (v << 3) + 8 (green, 6 bits: (v << 2) + 4) from v = 1 on, 0 as
+  0, the top as ff; `SetPixel` writes symmetrically one step lower. GDI's
+  reads leave DirectDraw's words unchanged, and pure colours agree both
+  ways (`ddtest gdi16`, `ddtest desktop` at 16 bpp, 2026-11-10). So
+  `GetPixel` returns 0x18 as 0x20 and 0x30 as 0x38 (2026-11-06).
+- **Brushes as the DIB engine realises them** (gdibench check, 0 pixels
+  off at 8/16/32 bpp, 2026-11-02): the brush origin is already applied and
+  rows run top-down; `dp*BrushMono` rows are 4 bytes, most significant bit
+  leftmost; for a brush from a 1-bpp bitmap, 0 bits take the DC's text
+  colour and 1 bits the background colour; `dp*BrushBits` colour cells are
+  in the screen's format. `dp*BrushBpp` is a format code: 32 and 8 in
+  those modes, **20 in the 5-6-5 16-bpp mode** (flags then 0x81:
+  COLORSOLID plus a bit 0x80 the DDK does not name).
+- **What an ordinary session draws** (boot, Explorer, menus, Notepad,
+  Alt+Tab, the mouse moving; `gdibench stats`, 2026-11-02): to the GPU
+  2357 fills and 4 copies; left to the DIB engine 3542 small fills, 1021
+  BitBlts between memory bitmaps, 358 memory->screen (271 at screen depth,
+  87 from 1 bpp), 1653 ExtTextOut calls; menus 12 saves and 12 restores;
+  **screen->memory 0**. Earlier, while only solid fills and screen copies
+  went to the GPU (boot, Start menu, Explorer, Notepad, counted over the
+  GPU's first 512 operations, 2026-11-02), the BitBlts left to the DIB
+  engine were: destination not the screen 813, memory->screen SRCCOPY 162,
+  other ROPs 151 (0x5A PATINVERT 110, 0x88 16, 0xBB 13, 0x66 8, 0xB8 4),
+  patterned brushes 8; and 150 ExtTextOut calls on the screen.
+- **The software cursor**: the DIB engine draws the cursor back into the
+  framebuffer at EndAccess, so every GPU operation that overlaps it has to
+  be bracketed with `DIB_BeginAccess`/`EndAccess` (`drv16/accel.c`).
+  A NULL shape to the DIB engine makes it draw no cursor (the DRV's
+  hardware cursor path, `drv16/hwcur.c`).
+- **USER calls `MoveCursor`, `SetCursor` and `CheckCursor` at interrupt
+  time** (mouse and timer interrupts), on top of whatever 16-bit or 386
+  code was running; nothing saves the upper halves of EAX..EDI. A helper
+  that used EAX/EDX hung Windows at random after a full-screen DOS box
+  (2026-11-02). Interrupt-time code must change no 32-bit register state
+  and must not call the VxD.
+- **SaveScreenBitmap** (DDI ordinal 92; GDIINFO `RC_SAVEBITMAP`): USER calls
+  it for menus, the Run dialog and other `CS_SAVEBITS` windows: save (0)
+  when the window appears, restore (1) with the same rectangle when it
+  goes, discard (2) when the area underneath changed. A second save while
+  the first is held may be refused; USER then saves the area its own way,
+  correctly (the Start menu's Programs submenu, 2026-11-02).
+- **Gamma ramps all end in the display driver's DDIGammaRamp** (export
+  ordinal 32, `DDIGammaRamp(lpDev, fGetSet, lpRamp)`, fGetSet nonzero =
+  set, the ramp WORD[3][256] red, green, blue), offered when GDIINFO
+  `dpCaps1` has `C1_GAMMA_RAMP` (0x0020): GDI `SetDeviceGammaRamp`,
+  `IDirectDrawGammaControl` at 8, 16 and 32 bpp, and
+  `IDirect3DDevice8::SetGammaRamp` at 32 and 16 bpp (gammatest, 0 failures,
+  0 skips, with the caps set; 2026-11-10). The Win9x DDI has no HAL
+  callback for the primary's ramp (DdControlColor is brightness and
+  contrast). DirectDraw keeps the application's ramp and the original in
+  the primary's `DDRAWI_DDRAWSURFACE_MORE` (`lpGammaRamp`,
+  `lpOriginalGammaRamp`, `DDRAWISURF_SETGAMMA` in Wine's ddrawi.h) and
+  puts the identity back itself when the primary is released (observed
+  2026-11-10). Win98's GDI passes ramps far from the identity through
+  (Windows 2000 and later refuse such ramps): gammatest's "half" (the
+  brightest of 16 grey bands at 135,135,135, the darkest 8,8,8) and
+  "channels" (R full, G half, B none: 255,126,0) arrived alike through
+  GDI, DirectDraw and D3D8, at 8, 16 and 32 bpp (capture card,
+  2026-11-10). Not known: whether the runtimes need
+  `DDCAPS2_PRIMARYGAMMA` / `D3DCAPS2_FULLSCREENGAMMA` from the driver
+  (question 25).
+- **The framebuffer selector must come from DPMI**: a selector made by
+  KERNEL's `AllocSelector(0)` + `SetSelectorLimit` with a limit above 1 MB
+  made the DIB engine raise exception 0D at its first drawing; DPMI
+  0000h/0007h/0008h selectors work (2026-11-01).
+- **DPMI 0501h memory lands in the shared arena**, so one allocation gives
+  a 16:16 address for DDRAW16 and the DRV and a flat one for the HAL
+  (`hal32/nv50dd.h`, the shared block, 2026-11-02).
+- **A console tool's window repaints over screen drawing when it closes**;
+  run screen tests with `start /m` (2026-11-01).
+
+## 12. Display Properties, the registry and the display class
+
+- **Where Display Properties loads a tab from** (`tools/win98/tabprobe`,
+  three CLSIDs registered at once, Display Properties opened with
+  `control desk.cpl`, hosted by RUNDLL32.EXE, 2026-11-08):
+
+  | Registration | Loads | Initialize gets |
+  | --- | --- | --- |
+  | A: `HKLM\System\CurrentControlSet\Services\Class\Display\NNNN\shellex\PropertySheetHandlers` (the adapter's class key) | on Settings > Advanced, in "NVIDIA GeForce GTS 250 (nvlegacy) Properties", last | `hkeyProgID` = HKLM (not the class key) and a data object with "Display Device" (`\\.\Display1`, UTF-16), "Display Name" (the DriverDesc), "Monitor Device" |
+  | B: `HKLM\Software\Microsoft\Windows\CurrentVersion\Controls Folder\Display\shellex\PropertySheetHandlers` | when Display Properties opens, on the **main** sheet next to Web/Settings (Microsoft's "PlusPack CPL Extension" and "DeskHtmlExt" live there) | `hkeyProgID` = HKLM, `pdtobj` NULL |
+  | C: `...\Controls Folder\Device\shellex\PropertySheetHandlers` ("ICM Monitor Management" lives there) | on Settings > Advanced, before A | as A |
+
+  The Advanced sheet's order: General, Adapter, Monitor, Performance, Color
+  Management, then C, then A. A page 256 DLU wide fills the sheet's width
+  like the General page (2026-11-10). The DLL unloads cleanly (objects 0,
+  pages 0 at PROCESS_DETACH).
+- **Win98 SE's regedit removes keys** with `regedit /s` of a REGEDIT4 file
+  with `[-key]` lines (2026-11-08).
+- **The display class key**: `Enum\PCI\VEN_10DE&DEV_0615...\Driver` names
+  `Class\Display\NNNN` (0002 in the VM); its `DEFAULT\drv` and
+  `DEFAULT\minivdd` are the 16-bit driver and the mini-VDD the VDD loads
+  (`HKR,DEFAULT,minivdd,,nv50core.vxd` in the INF). `Config\0001\Display\
+  Settings` holds the current `BitsPerPixel` and `Resolution`
+  (docs/environment.md §4).
+- **Display Properties offers the resolutions in the class key's `MODES`**:
+  1920x1080 and 1920x1200 desktops became choosable after their `MODES`
+  keys were added with regedit (the installed INF predated them,
+  2026-11-08). The VxD writes the primary's refresh rates into `MODES`
+  after a successful MODE_LIST (`vxd/registry.c`). The DRV takes the
+  refresh Windows asks for from DISPLAYINFO (85 Hz asked on a screen whose
+  EDID stops at 75: set at 75, 2026-11-09).
+- **16 colours means vga.drv**: the INF's `MODES\4\640,480` entry names
+  `drv=vga.drv`, and in 16 colours Windows runs vga.drv, not the installed
+  driver. SYSTEM.INI's `display.drv=pnpdrvr.drv` is the normal PnP stub.
+  While vga.drv runs, Display Properties offers only 16, 256 and High
+  Color; under nv50.drv True Color too (2026-11-06).
+- **A failed display start sends Windows to vga.drv for good**: after one
+  failed start Windows set 16 colours and ran vga.drv at every later boot
+  (debugcon empty), even with the cause gone. Choosing High Color and
+  restarting brings the driver back; so does setting
+  `Config\0001\Display\Settings` (`install/nv50mode.reg`). `FallbackMode`
+  did not trigger (640x480x16 was offered) (2026-11-06;
+  install/BAREMETAL.md §8). Safe mode always uses the plain VGA driver.
+- **Mode change confirmation**: a live mode change shows "keep this
+  setting?", confirmed with "y" within 15 s. Answered with Y through QEMU's
+  `sendkey` it reverted twice; "restart with the new settings" kept it
+  (2026-11-06).
+- **First boot on the card**: Windows boots on the card's VGA BIOS with
+  the 16-colour VGA driver, finds the GTS 250 as "Standard PCI Graphics
+  Adapter (VGA)" (MSDISP.INF, 640x480x4); VBEMP, though QuickInstall ships
+  it, is not in the driver database and installs through Have Disk. With
+  VBEMP Windows offers 2, 16, 256, 16-bit and 32-bit colour (no 24-bit,
+  matching the VBE list) (2026-11-01).
+- **Installing from the INF**: matched by PCI id, no "closer match"
+  question (2026-11-01). Windows keeps a copy of the INF in
+  `C:\WINDOWS\INF\OTHER` (exact name not checked).
+- **The monitor's name** comes from the EDID read through the VBIOS
+  (VBE/DDC): "EV2436W on NVIDIA GeForce GTS 250 (nvlegacy)" (2026-11-01).
+- **Live mode switches** go through the DRV's ReEnable without a restart
+  (`ChangeDisplaySettings`, gdibench matrix through 15 modes, 2026-11-02).
+
+## 13. VMM, VxDs and the DOS box
+
+- **Control messages seen**: a dynamic load gets `Sys_Dynamic_Device_Init`
+  0x1B, then `W32_DeviceIoControl` 0x23 per request, and
+  `Sys_Dynamic_Device_Exit` 0x1C on unload; a boot load as the display's
+  mini-VDD 0x1B, 0x22, 0x02, 0x03, ...; also 0x0F, 0x1D, 0x1E, 0x20, 0x21,
+  0x33 (Set_Device_Focus, Create_Thread, Thread_Init,
+  Thread_Not_Executeable, Destroy_Thread, Create_Process); at shutdown,
+  after the DRV's Disable, `System_Exit` 0x05 and `System_Exit2` 0x25
+  (2026-11-01).
+- **Dynamic loading**: `CreateFile("\\.\D:\NV\NV50CORE.VXD", 0, 0, NULL,
+  OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, NULL)` loads a VxD from that
+  path and closing the handle unloads it; `_MapPhysToLinear` hands back
+  the same linear addresses on every load (BAR0 e55c0000, BAR1 8312a000,
+  BAR3 e6600000 in the VM). The DDB need not be the first thing in the
+  file (docs/toolchain.md, 2026-11-01).
+- **The PM API**: a Win16 program gets a VxD's entry from INT 2Fh AX=1684h
+  BX=device id (003b:03e2 for 0x4E35) and passes 16:16 pointers, which
+  `_SelectorMapFlat` translates (pm16test, 2026-11-01).
+  **`_GetDescriptor` and `_SelectorMapFlat` disagree for DGROUP below
+  1 MB**: `_GetDescriptor(00c7)` gave 0000f301:cbd01fff, base 0001cbd0,
+  where `_SelectorMapFlat` gave c281cbd0: the VMM reaches such memory
+  through the system VM's high-linear alias (`CB_High_Linear` c2800000);
+  base + CB_High_Linear is the same memory (2026-11-10).
+- **VPICD accepts a display IRQ**: `VPICD_Virtualize_IRQ`, shareable, on
+  the card's INTx (IRQ 11 in the VM) succeeds (vmdisp9x had given up on it,
+  believing VDD owns every PCI display IRQ); a provoked PGRAPH trap is
+  serviced in 9.8 ms, most of it the serial log (2026-11-02).
+- **MTRR.VXD** (VxD 004Ah) answers `MTRRSetPhysicalCacheTypeRange`
+  (FRAMEBUFFERCACHED) with `STATUS_NOT_SUPPORTED` c00000bb on the AMD host
+  (written for Intel P6 CPUs; guest MTRRs would not reach the hardware
+  under AMD nested paging anyway). Win98 never sets bit 7 (PAT) in its
+  PTEs; the PAT MSR read 0007010600070106 (entry 1 already WC)
+  (2026-11-02).
+- **VMM's registry services work from a VxD at DEVICE_INIT**
+  (`_RegOpenKey`, `_RegQueryValueEx`, `_RegCreateKey`, `_RegSetValueEx`,
+  `_RegFlushKey`): the settings the VxD wrote were read back at each of 12
+  boots, after the Start menu's shutdown and after a remote poweroff alike
+  (2026-11-13).
+- **`VMM_GetDDBList`** returns VMM's DDB first; the chain had 86 devices,
+  VKD 2.10 with 25 services and VMOUSE 9.0 with 12 (nvinput, 2026-11-13).
+  `Out_Debug_String` does nothing in the retail VMM.
+- **The mini-VDD**: "mini-VDD" only means VDD loads the VxD; one that
+  registers none of VDD's callbacks leaves the windowed DOS box showing
+  its text from before a full-screen round trip (the `ver` typed there
+  missing) plus a stray text cursor; probably the windowed box's copy of
+  the text screen, which needs mini-VDD support (2026-11-02, open).
+- **Full-screen DOS box** (VBE path): the DRV gets `SwitchToBgnd`, the
+  screen goes to text mode, and back comes `RestoreDesktopMode` and a
+  repaint (2026-11-01). On the native display path the VBIOS takes the
+  display about 0.75 s after Alt+Enter and the DRV's `SwitchToBgnd` comes
+  about 3 s later; it does not wait for the driver (2026-11-08, details in
+  docs/hw/STATUS.md and docs/plans/modeset-plan.md).
+- **Ctrl+Alt+Del's text screen** ("System is busy waiting for the Close
+  Program dialog") reaches the DRV as `SwitchToBgnd` (2026-11-09).
+- **Shutdown with another driver**: with vmdisp9x's vesamini active the
+  guest never finishes shutting down (the DRV's `Disable` runs, the
+  screen stays black, the VxD's System_Exit never logs, no power-off after
+  4 minutes); with vga.drv, VBEMP or nv50.drv it powers off (2026-11-01).
+- **BOOTLOG.TXT** names every VxD and 16-bit driver load and the failure
+  code of a refused one: `LoadFail = vesamini.drv Failure code is 0000`
+  for an NE module with a fixup into a missing segment, which KERNEL
+  refuses before DriverInit (2026-11-01). MSDOS.SYS `BootMenu=1`,
+  `BootMenuDefault=2`, `BootMenuDelay=2` logs every boot. `win /b` does not
+  work from "Restart in MS-DOS mode" (Windows takes `/b` for a program).
+- **AUTOEXEC.BAT runs before Windows loads its drivers**, so a line there
+  can copy new driver files into `C:\WINDOWS\SYSTEM` while nothing holds
+  them (`D:\DEVCOPY.BAT`, 2026-11-02); `install/install.bat` does the same
+  from the DOS prompt.
+- **Port 0xE9** works from ring-3 16-bit code in the System VM and from DOS
+  boxes (`tools/win98/e9test`, DEBUG.EXE `o e9 41`, 2026-11-01). Under QEMU
+  the debugcon device reads back 0xE9 ("port 0xE9 reads e9", 2026-11-10);
+  on a PC nothing decodes the port and it reads 0xFF (expected, not yet
+  seen on a PC).
+- **COM1**: a VxD writing COM1's ports directly works with Windows' COM1
+  enabled or disabled in Device Manager; disabling it keeps Windows'
+  serial driver off the port (2026-11-01). An enabled UART makes each
+  character wait about 87 us with interrupts off.
+- **Windows caches the directory of a fixed disk**: files added to the
+  transfer disk from the host are not seen until the next boot, while a CD
+  image changed through the QEMU monitor is seen at once (2026-11-02,
+  2026-11-07).
+
+## 14. Input: USER, DirectInput and the virtual devices
+
+- **`keybd_event`/`mouse_event` reach only window messages.** On Win9x
+  DirectInput's keyboard and mouse read from the VxD layer (VKD and
+  VMOUSE), not from USER: inputtest's DirectInput 5 keyboard and mouse saw
+  nothing of `keybd_event`/`mouse_event` and everything of nvinput.vxd's
+  keys (b, Up as E0 48) and mouse (dx 40, left button) (2026-11-13).
+  Motorhead's menu ignores `keybd_event`'s Down and follows the VxD's
+  (2026-11-13); QEMU's `sendkey` (at the emulated keyboard controller)
+  reaches DirectInput too (2026-11-12).
+- **VKD_Force_Keys** (VKD 000Dh, service 0007h; ESI = set-1 scan codes,
+  ECX = count) types exactly (Notepad), and ECX comes back unchanged with
+  carry clear (2026-11-13).
+- **Ctrl+Alt+Del is VKD's**: forced through VKD it opens Close Program;
+  through `keybd_event` it does not. While that dialog is up, Win98
+  freezes ring 3 (the agent included), so it can only be closed from
+  outside (2026-11-13).
+- **VMOUSE packets** (`VMD_Post_Pointer_Message`, service 0003h; ESI = dx,
+  EDI = dy in mickeys, AL = buttons, EDX = a MOUSE_INSTANCE; a zeroed
+  64-byte block works): positive dy goes down. **Button bits as measured**:
+  0x20 left, 0x10 right, 0x08 middle, 0x04 button 4; the Win95 DDK pages
+  have right and middle swapped (inputtest, 2026-11-13).
+  `VMD_Post_Absolute_Pointer_Message` (service 000Bh, 0..65535 on both
+  axes) lands exactly on the pixel: 100,100, the four corners and 512,384
+  at 1024x768 (KB Q139292's Win95 problem is not there).
+- **A VxD that has posted mouse packets stays loaded until reboot**:
+  VMOUSE may keep the MOUSE_INSTANCE pointer it was handed (by design of
+  nvinput; an updated nvinput.vxd needs a reboot).
+- **Screenshots through GDI** (BitBlt from the screen DC) do not see an
+  exclusive full-screen DirectDraw/Direct3D application's flips, the
+  hardware cursor or overlays (tools/remote/README.md).
+- **Focus**: Win98 refuses `SetForegroundWindow` to a process not in the
+  foreground and flashes its taskbar button; a program started while a
+  full-screen game runs can take the game's focus (regedit did,
+  2026-11-13).
+- **COMMAND.COM** has no `2>`, and its exit code is usually 0 whatever the
+  program returned.
+- **The Run dialog completes a typed command from its history**: send
+  Delete before Enter when typing into it remotely (2026-11-09).
+
+## 15. Time inside the guest
+
+- **Idle, the guest's clocks agree**: QueryPerformanceCounter 3001 ms,
+  timeGetTime and GetTickCount 3002 ms over the same interval, and the
+  display's line counter wraps 60 times per QPC second (`ddtest rate`,
+  2026-11-02).
+- **Under load they run slow** (a VM property, not Windows'): the HAL's
+  600-flip statistics lines arrived 10.04 s apart by the host's clock but
+  measured 9.66 s inside the guest, **3.8 % slow**, during Donuts, whose
+  own frame counter therefore showed 62 at 60 Hz. With flip completion
+  timed to exactly the take point 2 % of Donuts' flips counted done early
+  (61.2 a second by the host's clock at 59.96 Hz); flip completion keeps a
+  frame of margin since (2026-11-02).
+- **GetTickCount's steps are too coarse for frame timing**: flips judged
+  by it counted "done" inside the frame (78 a second at 60 Hz); QPC is the
+  clock to use (2026-11-02).
+- **The TSC** was calibrated at 3202 MHz against `Get_System_Time` over 50
+  ms (2026-11-01).
+
+## 16. Open
+
+Everything still unknown about the runtime is in
+[open-questions.md](open-questions.md); the items with a number there are
+referenced from the code and other docs by that number.

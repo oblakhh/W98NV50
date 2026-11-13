@@ -1,187 +1,201 @@
-# Open questions about the Win9x DDI (to settle on the VM)
+# Open questions about the Win9x DDI
 
-What `hal32/ddi/` headers alone cannot tell us. Each question names how to
-answer it on the Windows 98 SE + DirectX 9.0c VM (a logging nv50hal.dll
-build: every GetDriverInfo GUID/type, every DP2 token with its raw bytes,
-every DDHAL callback with its data block, to COM1). When answered, move
-the entry to the matching topic file in this directory with the date, the
-runtime version and the evidence, and fix the header if needed.
+What the `hal32/ddi/` headers cannot tell and the VM has not yet shown:
+runtime behaviour on Windows 98 SE with the DirectX 9.0c runtime. Each
+question names how to settle it (usually a logging nv50hal.dll build:
+every GetDriverInfo GUID/type, every DP2 token, every DDHAL callback with
+its data block, to the log). When one is settled, the answer goes into
+[runtime.md](runtime.md) (or a topic file of this directory) with the date
+and the evidence, and the header is fixed if needed.
 
-Status: open unless marked otherwise (2026-10-24; updated 2026-10-30 after
-the review found Microsoft-derived references: windows-rs bindings and the
-Windows SDK `d3dhal.h`/`ddrawi.h` text, see `hal32/ddi/SOURCES.md`).
+Numbers are stable: code and other documents cite them ("open-questions.md
+19"). A settled question keeps its number with a one-line pointer to the
+answer.
 
-Partly answered 2026-11-03 for the DX7 path by `d3d-handshake.md`
-(questions 4, 16, 17, 18): the GetDriverInfo order with D3D, the
-buffer flags DrawPrimitives2 receives, Clear as a DP2 token, and
-CreateSurfaceEx covering targets, Z, textures and the runtime's
-system-memory vertex buffers. The DX8/DX9 questions wait for D7.
-
-Partly answered 2026-11-07 by D7 (docs/hw/STATUS.md, a DX8-level driver):
-DX8 applications on the 9.0c runtime send DXVERSION 0x802 (question 1)
-and ask GETD3DCAPS8, GETFORMATCOUNT and GETFORMAT only (question 3: no
-GETD3DCAPS9 for a DX8-level driver so far); their contexts get interface
-4 and D3DTEXF filter numbers (question 12: no translation for a DX8-level
-driver); CreateSurfaceEx names vertex and index buffers too, but its
-locals are temporary for DX8 applications (question 18: copy what is
-needed during the call); vertex and index buffers stay in system memory
-without execute-buffer callbacks (question 19).
+Sources besides the VM: the Microsoft-derived references (windows-rs
+bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
+`hal32/ddi/SOURCES.md`), reviewed 2026-10-30.
 
 ## Hand-off and versions
 
-1. **Runtime version numbers.** (Partly answered 2026-11-02,
-   `handoff.md`: `DDVERSIONINFO` arrives twice, `dwParam1` 0x930 then
-   0x902; the GDI2 `dwDXVersion` values are still open.) What `DDVERSIONDATA.dwHALVersion` does
-   ddraw ask/tell in `DDVERSIONINFO`, and what `dwDXVersion` arrives in
-   `D3DGDI2_TYPE_DXVERSION` for DX7, DX8 and DX9 applications on the 9.0c
-   runtime? (`DD_RUNTIME_VERSION` is 0x0902 in ReactOS, 0x0700 in the
-   DX7-era headers.) Log both.
-2. **`D3DGDI2_TYPE_GETDDIVERSION` on 9x.** Does the 9x runtime query it, and
-   does it require `DX9_DDI_VERSION` = 4 (single reference: ReactOS) before
-   it uses DX9 tokens and `GETD3DCAPS9`? What happens when it is refused?
-3. **Caps queries per runtime.** Does a DX9-level driver still get
-   `GETD3DCAPS8` (for d3d8.dll applications under the 9.0c runtime) or only
-   `GETD3DCAPS9`? Are `GETEXTENDEDMODECOUNT`, `GETADAPTERGROUP`,
-   `GETMULTISAMPLEQUALITYLEVELS` and `DEFER_AGP_FREES` ever sent on 9x?
-4. **GetDriverInfo order and refusals.** (Order of the declined GUIDs
-   recorded 2026-11-02 in `handoff.md`; declining all but the
-   miscellaneous callbacks leaves a working DirectDraw object.) Order of GUID queries on 9x and
-   the runtime's reaction to `DDHAL_DRIVER_NOTHANDLED` versus `HANDLED` +
-   `DDERR_CURRENTLYNOTAVAIL` (vmhal9x answers unknown GDI2 types with the
-   latter).
-5. **32-bit init entry.** What exactly is done with the return value of the
-   `DD32BITDRIVERDATA.szEntryPoint` function: is it the `dwContext` of
-   `DDHAL_GETDRIVERINFODATA` and `dwInstance` of
-   `DDHAL_GETHEAPALIGNMENTDATA`? vmhal9x returns 1 on success.
-6. **DLL placement.** (Answered as sufficient 2026-11-02, `handoff.md`:
-   base 0xB0100000 with all sections shared works.) vmhal9x's README says the HAL DLL must be loaded in
-   the shared arena (image base above 2 GB) with its sections marked
-   `IMAGE_SCN_MEM_SHARED`, because the 16-bit driver calls into it and it
-   stays loaded for all processes. Confirm, and decide the base for
-   nv50hal.dll (hal32 link step).
-7. **`DDHAL_SetInfo(reset)` on mode changes.** When does the 16-bit driver
-   have to call it again, and does the runtime then re-query
-   GetDriverInfo?
+1. **Runtime version numbers.** Known: `DDVERSIONINFO` arrives twice,
+   `dwParam1` 0x930 then 0x902 (handoff.md); DX8 applications send
+   `D3DGDI2_TYPE_DXVERSION` 0x802 (runtime.md §3). Open: the
+   `dwDXVersion` DX7 and DX9 applications send on the 9.0c runtime, if
+   they send one (`DD_RUNTIME_VERSION` is 0x0902 in ReactOS, 0x0700 in the
+   DX7-era headers). The HAL logs every DXVERSION.
+2. **`D3DGDI2_TYPE_GETDDIVERSION` on 9x.** DX8 applications do not send it
+   to a DX8-level driver (2026-11-07). Open: do DX9 applications, and does
+   the runtime require `DX9_DDI_VERSION` = 4 (single reference: ReactOS)
+   before it uses DX9 tokens and `GETD3DCAPS9`? What happens when it is
+   refused?
+3. **Caps queries per runtime.** A DX8-level driver gets `GETD3DCAPS8`
+   only, and `GETMULTISAMPLEQUALITYLEVELS` was not sent during the FSAA
+   runs (runtime.md §3). Open: does a DX9-level driver still get
+   `GETD3DCAPS8` (for d3d8.dll applications) or only `GETD3DCAPS9`? Are
+   `GETEXTENDEDMODECOUNT`, `GETADAPTERGROUP` and `DEFER_AGP_FREES` ever sent
+   on 9x?
+4. **Refusals.** The GetDriverInfo order is recorded (runtime.md §3), and
+   the runtime carries on when GetDriverInfo2 types are answered HANDLED +
+   `DDERR_CURRENTLYNOTAVAIL` (the HAL's answer, as vmhal9x's). Open: its
+   reaction to `DDHAL_DRIVER_NOTHANDLED` for a GetDriverInfo2 type.
+5. **32-bit init entry.** What exactly is done with the return value of
+   the `DD32BITDRIVERDATA.szEntryPoint` function (`DriverInit` returns 1,
+   as vmhal9x does): is it the `dwContext` of `DDHAL_GETDRIVERINFODATA` and
+   the `dwInstance` of `DDHAL_GETHEAPALIGNMENTDATA`?
+6. **DLL placement.** Settled as sufficient (runtime.md §2: base
+   0xB0100000, every section shared). Left: whether a private-arena base
+   fails; not worth a test.
+7. *Settled:* `SetInfo(reset = TRUE)` at the end of every mode change; the
+   runtime then re-queries three GUIDs and DCI command 1 (runtime.md §2).
 
 ## DrawPrimitives2
 
-8. *Layouts answered (2026-10-30):* the DX9 DP2 structures match
-   windows-rs and the SDK text. Still worth recording one raw stream per DX9
-   token on the VM, with known arguments, before the HAL depends on it.
-   Open part: the element format of `SET*SHADERCONSTI` (4 ints per
-   register?) and `SET*SHADERCONSTB` (one `BOOL` DWORD per register?).
-9. **Vertex declarations.** Does `dwNumVertexElements` count the
-   `D3DDECL_END()` terminator, and is the terminator present in the stream?
-   (Confirmed: `D3DHAL_DP2VERTEXSHADER` is reused for
-   SET/DELETE VERTEXSHADERDECL/FUNC; in SETVERTEXSHADERDECL bit 0 set marks
-   a declaration handle, clear an FVF code.) DX8 part answered on the card
-   (2026-11-07, d3d8test): CREATEVERTEXSHADER carries the D3DVSD_* tokens
-   with D3DVSD_END() inside dwDeclSize (16 bytes for STREAM, two REGs,
-   END); the runtime's handle has bit 0 set (3 for d3d8test's) and is
-   the one SETVERTEXSHADER and DELETEVERTEXSHADER pass. For fixed-function
-   processing it refuses SKIP and every type the FVF has no form for
-   (FLOAT4/UBYTE4 colours, SHORT/UBYTE4/D3DCOLOR texture coordinates,
-   SHORT4 normals) before the driver sees them. The DX9 element-count
-   question stays open.
-10. *Answered from documentation (2026-10-30):* see
-    [dp2-responses.md](dp2-responses.md). Still open there:
-    `RESPONSECONTINUE` semantics and how the 9x runtime polls.
-11. *Answered from the SDK text (2026-10-30):* the runtime maps every
-    `D3DSAMP_*` to a `D3DTSS_*` number for the driver; the DX9-only ones are
-    `D3DTSS_SRGBTEXTURE` 29, `D3DTSS_ELEMENTINDEX` 30, `D3DTSS_DMAPOFFSET` 31
-    (`d3dlegacy9x.h`). Open: how `wStage` encodes the displacement-map
-    sampler and the vertex samplers (`D3DHAL_SAMPLER_MAXVERTEXSAMP` = 4).
-12. **DX7 filter values.** For DX7 (and DX6) applications, do
-    `D3DTSS_MAGFILTER`/`MINFILTER`/`MIPFILTER` arrive as `D3DTFG_`/`D3DTFN_`/
-    `D3DTFP_` (DX7 numbering) or translated to `D3DTEXF_*`, and does that
-    depend on the DX version the driver announces?
+8. **DX9 token details.** The DX9 DP2 layouts match windows-rs and the SDK
+   text (2026-10-30). Open: the element format of `SET*SHADERCONSTI` (4
+   ints per register?) and `SET*SHADERCONSTB` (one `BOOL` DWORD per
+   register?), and one raw stream per DX9 token with known arguments.
+9. **Vertex declarations, DX9.** The DX8 form is settled (runtime.md §6:
+   `D3DVSD_END()` inside `dwDeclSize`, handle bit 0 set,
+   `D3DHAL_DP2VERTEXSHADER` reused, the types refused for fixed function).
+   Open: does `dwNumVertexElements` count the `D3DDECL_END()` terminator,
+   and is the terminator in the stream?
+10. **Responses.** Answered from documentation in
+    [dp2-responses.md](dp2-responses.md). Open there: what
+    `RESPONSECONTINUE` asks of the runtime, and how the 9x runtime polls.
+11. **Sampler encoding.** The runtime maps every `D3DSAMP_*` to a
+    `D3DTSS_*` number (SDK text; the DX9-only ones are
+    `D3DTSS_SRGBTEXTURE` 29, `D3DTSS_ELEMENTINDEX` 30,
+    `D3DTSS_DMAPOFFSET` 31). Open: how `wStage` encodes the
+    displacement-map sampler and the vertex samplers
+    (`D3DHAL_SAMPLER_MAXVERTEXSAMP` = 4).
+12. *Settled:* DX7 contexts send DX7 filter numbers, DX8 contexts
+    `D3DTEXF_*` (runtime.md §5). Untested: DX8 applications on a DX7-level
+    driver.
 13. **World matrices.** Does `D3DDP2OP_SETTRANSFORM` carry world matrices
     as `D3DTRANSFORMSTATE_WORLD` (1, 4, 5, 6) or `D3DTS_WORLDMATRIX(n)`
-    (256+n), per application DX version?
+    (256 + n), per application DX version? Sega Bass Fishing sends the
+    DX6 numbers (type 1 WORLD, 3 PROJECTION); the HAL accepts both forms.
 14. **DDI-only render states** (numbers confirmed by windows-rs and the SDK
-    text; `D3DINFINITEINSTRUCTIONS` = 0xffffffff is the default of 196/197):
-    `D3DRENDERSTATE_SCENECAPTURE` (62) versus the `SceneCapture` callback,
-    `EVICTMANAGEDTEXTURES` (61), `D3DRS_DELETERTPATCH` (169),
+    text; `D3DINFINITEINSTRUCTIONS` = 0xffffffff is the default of
+    196/197): `D3DRENDERSTATE_SCENECAPTURE` (62) versus the `SceneCapture`
+    callback, `EVICTMANAGEDTEXTURES` (61), `D3DRS_DELETERTPATCH` (169),
     `D3DRS_MAXVERTEXSHADERINST`/`MAXPIXELSHADERINST` (196/197): when are
     they sent, and with what values?
 15. **`lpdwRStates`.** Must the driver mirror render state changes into the
-    runtime's array (DX7 behaviour), also for DX8/DX9 contexts?
-16. **Buffer swapping.** Does the 9x runtime offer
-    `D3DHALDP2_SWAPVERTEXBUFFER`/`SWAPCOMMANDBUFFER`, and in which cases
-    are vertices in user memory (`D3DHALDP2_USERMEMVERTICES`) versus a
-    vertex buffer surface?
-17. **Clear paths.** Does the DX9 runtime ever call `Clear2` once
-    `D3DDP2OP_CLEAR` is supported, or only DP2?
-
-- *Answered on the card (2026-11-07):* **state blocks.** The DX8 runtime
-  sends `D3DDP2OP_STATESET` (BEGIN, END, EXECUTE, CAPTURE, DELETE) to a
-  DX8-level driver for a non-pure HAL device and expects the driver to
-  record and replay them; nothing is emulated (ignoring them left
-  CD3DFont's states set in every DX8.1 SDK sample). The tokens between
-  BEGIN and END come in the same DP2 buffer as everything else. A
-  D3DSBT_ALL block from CreateStateBlock arrives as BEGIN, about 21 KB of
-  state tokens, END (d3d8test). Also: without
-  `D3DPTEXTURECAPS_PROJECTED` the runtime rewrites
-  `COUNT3 | PROJECTED` to `COUNT2` on hardware vertex processing (no
-  divide anywhere).
+    runtime's array (DX7 behaviour), also for DX8/DX9 contexts? The HAL
+    does not mirror them, and nothing in the DX7 or DX8 samples or the
+    games has visibly missed it.
+16. **Buffer swapping.** The DX7 path offers `SWAPCOMMANDBUFFER`,
+    `SWAPVERTEXBUFFER` and `REQVERTEXBUFSIZE` (flags 0x8, 0xc, 0x1c); a
+    driver that swaps nothing is accepted (runtime.md §6). Vertices come
+    from a vertex buffer surface for the DX7 samples and from user memory
+    (`D3DHALDP2_USERMEMVERTICES`) for DX8's DrawPrimitiveUP. Open: when a
+    DX6/7 application gets user-memory vertices (Sega Bass Fishing's flags
+    0x9 say so, its trace notes say vertex-buffer surfaces), what the
+    runtime gains when the driver swaps (fewer copies?), and what it
+    expects in `dwVertexLength` / `dwReqVertexBufSize` then.
+17. **Clear paths.** DX7: the DP2 `CLEAR` token only; neither `Clear2` nor
+    D3DCallbacks2's `Clear` is called (runtime.md §6). Open: DX8 and DX9
+    applications (Clear2 is registered and logs when called; no call is
+    recorded).
 
 ## Surfaces and handles
 
-18. **CreateSurfaceEx coverage.** Is `CreateSurfaceEx` called for every
-    surface that DP2 tokens name (textures, render targets, vertex/index
-    buffers, system-memory surfaces), and for DX5/DX6 applications that use
-    texture handles: are `TextureCreate`/`TextureDestroy` still called?
-    *Answered for DX5 (2026-11-10, Motorhead, ContextCreate interface 1):*
-    `CreateSurfaceEx` is called for its render target, Z buffer, textures
-    (video and system memory) and command buffers like for a DX7
-    application; `TextureCreate`/`TextureDestroy` are not registered and
-    nothing missed them; the texture reaches the driver as
-    `D3DRENDERSTATE_TEXTUREHANDLE` carrying the surface handle (210, 158,
-    74, 176 were handles its textures were created with). The
-    ContextCreate data is the DX7 form too (`lpDDLcl`, `lpDDSLcl`,
-    `lpDDSZLcl`): `dwhContext` is the application's interface, not the
-    structure's version.
-19. **Vertex and index buffers.** Which callbacks create them on 9x
-    (`CreateExecuteBuffer` from `DDHAL_DDEXEBUFCALLBACKS` with
-    `DDSCAPS_EXECUTEBUFFER` + `DDSCAPS2_VERTEXBUFFER`/`INDEXBUFFER`, or
-    `CreateSurface`)? What does `lpGbl->dwLinearSize` hold?
-20. *Answered (2026-10-30):* as of the Windows 10 SDK `ddrawi.h`, nothing
-    follows `prDestRects` (`DDHAL_BLTDATA`), `dwFlags` (`DDHAL_LOCKDATA`),
-    `lpVB` (`DDRAWI_DDRAWSURFACE_MORE`) or `ddsCapsMore`
-    (`DDRAWI_DIRECTDRAW_GBL`) in the 9x branch. The SDK header defines
-    `WIN95` itself when neither `WIN95` nor `WINNT` is set, and leaves
-    `dmiDDrawReserved7` out under `WIN95`, so our layout is the 9x one.
-21. **Lock of block-linear surfaces.** Is `DDLOCK_DISCARDCONTENTS` /
+18. *Settled:* CreateSurfaceEx covers render targets, Z buffers, textures,
+    command and vertex buffers for every interface, DX5 included;
+    `TextureCreate`/`TextureDestroy` are not needed and the texture handle
+    is the surface handle (runtime.md §7, §9).
+19. **Vertex and index buffers with the D3DBuffer callbacks.** Without
+    them (the HAL's state) DX8 buffers stay in the runtime's system memory
+    and the driver sees no Lock (runtime.md §6). Open: with
+    `DDHAL_DDEXEBUFCALLBACKS` registered, which callbacks create them
+    (`CreateExecuteBuffer` with `DDSCAPS_EXECUTEBUFFER` +
+    `DDSCAPS2_VERTEXBUFFER`/`INDEXBUFFER`, or `CreateSurface`), what
+    `lpGbl->dwLinearSize` holds, and whether the DX8 runtime's Locks then
+    reach the driver.
+20. *Settled from the SDK text (2026-10-30):* nothing follows `prDestRects`
+    (`DDHAL_BLTDATA`), `dwFlags` (`DDHAL_LOCKDATA`), `lpVB`
+    (`DDRAWI_DDRAWSURFACE_MORE`) or `ddsCapsMore` (`DDRAWI_DIRECTDRAW_GBL`)
+    in the 9x branch; the layout is the `WIN95` one (headers.md).
+21. **Lock of buffers.** Are `DDLOCK_DISCARDCONTENTS` /
     `DDLOCK_NOOVERWRITE` passed through on 9x for DX8/9 buffer locks (the
-    renaming scheme in DESIGN.md depends on it)?
+    renaming scheme in DESIGN.md depends on it)? Needs 19 first.
 
 ## Formats and caps
 
-22. **DX8 format list.** Does the 9x runtime require the
-    `DDPF_D3DFORMAT` entries (GETFORMATCOUNT/GETFORMAT) to also appear in
+22. **DX8 format list.** Must the `DDPF_D3DFORMAT` entries
+    (GETFORMATCOUNT/GETFORMAT) also appear in
     `D3DHAL_GLOBALDRIVERDATA.lpTextureFormats`, or are the two lists
-    independent? What is `dwPrivateFormatBitCount` used for on 9x?
-23. **Z formats.** Is `GUID_ZPixelFormats` still queried when the DX8
-    format list contains `D3DFORMAT_OP_ZSTENCIL` entries?
+    independent? What is `dwPrivateFormatBitCount` used for on 9x? (The HAL
+    keeps both lists in step, so nothing has shown it.)
+23. **Z formats.** Is `GUID_ZPixelFormats` still queried when the DX8 format
+    list contains `D3DFORMAT_OP_ZSTENCIL` entries? Not recorded since the
+    driver became DX8-level.
 
-## Gamma (2026-11-10, hal32/README.md "Gamma")
+## Gamma
 
-24. **Where DirectDraw's and Direct3D 8's gamma ramp go on 9x.** Expected:
-    IDirectDrawGammaControl::SetGammaRamp and IDirect3DDevice8::
-    SetGammaRamp end in GDI's device gamma, i.e. nv50.drv's DDIGammaRamp
-    (ordinal 32, C1_GAMMA_RAMP); no HAL callback. To settle: `gammatest
-    ddraw` / `gammatest d3d8` with nv50.drv's `DDIGammaRamp: ...` lines in
-    debugcon and the VxD's `native: gamma set ...` lines: a set that
-    shows up in both came that way.
-25. **Which cap the 9x runtime wants.** Does DirectDraw offer
-    IDirectDrawGammaControl / honour SetGammaRamp without
-    `DDCAPS2_PRIMARYGAMMA` in the HAL's DDHALINFO (does it derive the cap
-    from GDI's C1_GAMMA_RAMP)? Does d3d8 forward SetGammaRamp without
-    `D3DCAPS2_FULLSCREENGAMMA` in the driver's D3DCAPS8? `gammatest`
-    logs both caps and the outcome ("skip ..." lines without them); run
-    it before and after the caps commit.
-26. **The ramp at release.** Does DirectDraw put the original ramp back
-    when the application releases its primary (DDRAWI_DDRAWSURFACE_MORE
-    lpOriginalGammaRamp suggests so), and d3d8 at device Release; does
-    DDHELP do it for a killed process? `gammatest` logs "after release
-    ..." for each and runs the killed child (`gammatest crash`).
+24. *Settled (2026-11-10):* DirectDraw's and Direct3D 8's ramps end in
+    GDI's device gamma, nv50.drv's `DDIGammaRamp` (runtime.md §11).
+25. **Which caps the runtimes want.** gammatest passed (0 failures, 0
+    skips) with `DDCAPS2_PRIMARYGAMMA` and `D3DCAPS2_FULLSCREENGAMMA` set
+    (the native path sets them, `hal32/vxd.c` `hal_gamma`). Open: does
+    DirectDraw offer `IDirectDrawGammaControl` and honour `SetGammaRamp`
+    without the cap (deriving it from GDI's `C1_GAMMA_RAMP`), and does d3d8
+    forward `SetGammaRamp` without it? gammatest logs "skip ..." lines
+    without the caps; a run on the VBE path, where the caps are off, tells.
+    (Settled on the way: Win98's GDI passes ramps far from the identity
+    through, runtime.md §11.)
+26. **The ramp at release.** Settled for DirectDraw: it puts the identity
+    back itself when the application releases its primary (2026-11-10).
+    Open: whether d3d8 does at device Release, and whether DDHELP does for
+    a killed process (the VxD's own reset at process death put the
+    identity back 203 ms after the kill, which hides DDHELP's part).
+
+## State blocks
+
+*Settled (2026-11-07, 2026-11-10):* the DX8 runtime sends STATESET to the
+driver and emulates nothing; MultiplyTransform is never recorded; CAPTURE
+refreshes shader constants (runtime.md §6).
+
+## Raised since
+
+27. **ContextCreate's interface numbers.** `hal32/d3d/context.c` documents
+    `dwhContext` as 5 DX9, 4 DX8, 3 DX7, 2 DX6, 1 DX5, 0 DX3 (after
+    vmhal9x). Observed: 1 for Motorhead (DX5), 3 for DX7 applications, 4
+    for DX8 ones, and 3 for Sega Bass Fishing, recorded as an
+    IDirect3DDevice3 (DX6) application that receives untransformed
+    vertices, SETTRANSFORM and SETLIGHT on the T&L HAL (STATUS 2026-11-13).
+    `shader/frontend/FF.md` §8 and docs/history/open-points-2026-11-13.md §3 say DX6-and-older
+    interfaces get no hardware T&L. Either Bass Fishing is a DX7
+    application, or a DX6 interface gets 3 and T&L. Settle with the HAL
+    log's `ContextCreate` line for `d3dtest legacy`'s L3 scenes (certainly
+    IDirect3DDevice3) and L2 scenes (IDirect3DDevice2).
+28. **DX9 applications on a DX8-level driver.** Which tokens reach the
+    driver for a d3d9 application's vs_1_1/ps_1_1 (CREATEVERTEXSHADER with
+    the declaration and code, nothing, or a failure)? Are `dcl` tokens
+    stripped? Is `GETD3DCAPS9` needed? Settle with docs/plans/phase6-plan.md P6:
+    a d3d9 build of a d3d8test scene. Whether Max Payne 2 calls d3d8.dll or
+    d3d9.dll is not recorded.
+29. **PresentationIntervals.** What d3d8 keys on when it reports ONE only
+    although D3DCAPS8 and DDHALINFO offer IMMEDIATE and TWO..FOUR (a
+    D3DCAPS8 field, the DX7 caps, a GUID query)? Until found, a DX8 game's
+    own interval choice does not reach the driver.
+30. **Legacy state translation.** Which of TEXTUREMAPBLEND's values and the
+    DX5 filter and address states the runtime translates into stage states
+    itself (it did MODULATE for Motorhead). Both paths work; the HAL logs
+    `legacy:` lines that tell.
+31. **Colour keys on managed textures.** Does the runtime's video-memory
+    copy of a managed texture carry the source colour key (d3dtest's `CK
+    colour key, managed texture` line)?
+32. **Which process holds the HAL's load** (DDHELP presumably).
+33. **The windowed DOS box.** Which of VDD's mini-VDD callbacks keep the
+    windowed DOS box's text right after a full-screen round trip (the
+    stale text is probably its copy of the text screen).
+34. **Windows on a real PC** (install/BAREMETAL.md §8, §10): whether the VxD
+    loads and logs while vga.drv runs; whether the real-mode REGEDIT import
+    of `vgamode.reg` works; port 0xE9 reading 0xFF where nothing decodes
+    it.
+35. **NVIDIA's own driver as the reference for fog**: whether it
+    interpolates the fog z linearly on the screen or perspective-correctly
+    under varying rhw (nvlegacy does the latter; shader/frontend/FF.md §7).

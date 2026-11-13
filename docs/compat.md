@@ -1,0 +1,931 @@
+# Applications: what each one does and needs
+
+One section per application nvlegacy has run or analysed: what state it
+is in, what was measured, what the application does that mattered to the
+driver, the bugs that are its own, and what is open. The short status
+table is [tests/games.md](../tests/games.md); the SDK sample tables are
+[tests/sdk/README.md](../tests/sdk/README.md); how the runtime itself
+behaves is [ddi/runtime.md](ddi/runtime.md).
+
+Conventions as in runtime.md: "STATUS d" is the `docs/hw/STATUS.md` entry
+of date d; captures, frame dumps and logs kept outside the repository are
+marked "(not in the repository)". All runs are on Windows 98 SE with the
+DirectX 9.0c runtime in the QEMU/KVM VM with the GTS 250 passed through,
+unless a section says otherwise.
+
+## How applications are run and judged
+
+- **Judged by**: webcam photos of the card's monitor (until 2026-11-06),
+  frames read out of VRAM through BAR1 with `tools/vm/fbdump.py`, frames of
+  the MS2130 capture card (`tools/vm/capshot.py`, from 2026-11-06), the
+  owner watching on the analog monitor, and the project's test tools
+  (ddtest, d3dtest, d3d8test, gammatest) that compare against DirectDraw's
+  emulation, the RGB device or computed pictures.
+- **Input**: DirectInput games do not see `keybd_event`/`mouse_event`
+  (runtime.md §14). They are driven with QEMU's `sendkey` (held keys:
+  `sendkey KEY 200`) or nvagent's `--vxd` path through
+  `tools/win98/nvinput`. QEMU's PS/2 mouse needs `mouse_set 2` once per VM
+  start, or clicks land at the USB tablet's position (top left): seen in
+  Dink Smallwood's menu (2026-11-02), UT2003's menus and 3DMark2000's
+  resolution list (2026-11-07), not the driver.
+- **Benchmarks move with the host's load.** The game tests are CPU-bound
+  in the single-vCPU guest: with a capture window (ffplay, about 45 % of a
+  core) and a remote desktop running, 3DMark2001's high-detail game tests
+  lost 7 to 12 % (Lobby high 12 %, Car Chase high 8 %, Dragothic high
+  7 %), the low-detail ones 0-4 %, Nature nothing; fill rate, polygons and
+  the shader tests do not move (STATUS 2026-11-10; the usual rule of thumb
+  is "5-12 %"). To compare builds: run them back to back, `capview
+  --no-window`, no remote desktop session, nothing building on the host,
+  `top` recorded during the game tests. The host shows about 20 % system
+  time with QEMU at 100 % of a core.
+- **The guest's clocks run 3.8 % slow under load** (runtime.md §15), so
+  frame counters inside the guest read high (Donuts showed 62 at 60 Hz).
+- **Vsync**: with the driver's vsync at "application" (the default) every
+  game test of 3DMark2001 runs at the refresh rate and the score says
+  nothing about the card (6589 that way against 17697 with `nvset vsync
+  off`, 2026-11-09). DX8 games always present at interval ONE (runtime.md
+  §4). Before 2026-11-08 every flip waited for the vertical blank.
+- **Clocks**: the card runs at the VBIOS's boot clocks (core 399.6,
+  shader 810.0, memory 399.6 MHz, about 25.6 GB/s), not NVIDIA's 3D level
+  (760/1836/1150 MHz): every fill-rate number below is bounded by that
+  (STATUS 2026-11-09; out of scope by the owner's decision).
+
+## Overview
+
+| Application | API (ContextCreate interface) | State | Section |
+| --- | --- | --- | --- |
+| 3DMark99 | not recorded | not run | [3DMark99](#3dmark99) |
+| 3DMark2000 v1.1 | DX7 | runs, all 20 tests | [3DMark2000](#3dmark2000-v11) |
+| 3DMark2001 SE | DX8.1 (4) | runs, all 17 tests | [3DMark2001 SE](#3dmark2001-se) |
+| 3DMark03, Far Cry, Half-Life 2, 3DMark05/06 | DX9 | out of scope | [DX9 titles](#dx9-titles) |
+| Unreal Tournament GOTY | DX6/7 | runs | [Unreal Tournament](#unreal-tournament-goty) |
+| Deus Ex v1.112fm | DX7 (3) | runs; owner's load hang open | [Deus Ex](#deus-ex-v1112fm) |
+| Motorhead (patch p3.1) | DX5 (1) | runs | [Motorhead](#motorhead) |
+| Sega Bass Fishing | DX6 per the trace (3) | runs; two scenes unjudged | [Sega Bass Fishing](#sega-bass-fishing) |
+| Dink Smallwood 1.08 | DirectDraw | runs | [Dink Smallwood](#dink-smallwood-108) |
+| Max Payne v1.05 | DX8 (4) | runs | [Max Payne](#max-payne-v105) |
+| Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
+| UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
+| Duke Nukem 3D setup | DOS | runs in a DOS box | [Others](#other-programs) |
+| DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
+| DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
+| DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
+| DX9 SDK samples | DX9 | not run | [DX9 SDK](#directx-9-sdk-samples) |
+| Wine's ddraw/d3d8 test suites | DX7/DX8 | not run as suites; cases ported | [Wine tests](#wines-test-suites) |
+
+## 3DMark99
+
+In QuickInstall's extras (it lands on C: with 3DMark2000 and 3DMark2001,
+docs/environment.md §4). Never run.
+
+## 3DMark2000 v1.1
+
+**State: runs.** Installed from QuickInstall's `extras/Tools/3DMARK00.exe`
+(the free edition: "Purchase Later" at the registration step). The
+guest's IDE disk runs in PIO mode: the install wrote about 1 MB a minute.
+
+| Date | Build, conditions | Result |
+| --- | --- | --- |
+| 2026-11-03 | first runs, default benchmark (1024x768x16, 16-bit textures and Z, triple buffering, hardware T&L) | Helicopter and Adventure on the card, photographed right, 44-60 flips a second; then "3DMark could not initialize your 3D Accelerator ... DirectDrawSurface4 ... DDERR_UNSUPPORTED" |
+| 2026-11-03 | D6, the blit fix | completes, all 20 tests, **4306 3DMarks, CPU 478** |
+| 2026-11-06 | handle-table fix | **4318** (screen read with fbdump.py); 4305 in another run of the day; reruns **4319**, **4320** (fan control on) |
+| 2026-11-07 | phase 5 sign-off | watched by the owner on the analog monitor: "flawless" |
+| 2026-11-09 | CPU-time changes, vsync off | **20063**, every scene rendered (the DX7 path with the indexed-token packets) |
+| 2026-11-09 | DDHELP fix | **20318**, and exit without a fault |
+
+The 2026-11-03 details list (read off photos, small digits approximate):
+game tests 59-60 fps, fill rate about 189 MTexels/s single and multi
+texturing, high polygon count about 9300 kTriangles/s, texture rendering
+speed 8-64 MB 60.2 down to about 57.6 fps, bump mapping 60.1 fps. All of
+it sits at the 60 Hz refresh (flips came with flags 0 and waited for the
+vertical blank), so the 43xx scores say the benchmark runs, not how fast
+the card is. The 20063/20318 runs have vsync off.
+
+What it does that mattered:
+
+- **A full-screen Blt from system memory onto the back buffer.** With
+  `DDCAPS_CANBLTSYSMEM` advertised the runtime does not fall back to its
+  emulation for a Blt the HAL declines; 3DMark2000 got
+  `DDERR_UNSUPPORTED` and stopped (2026-11-03). Since then the HAL does every
+  plain same-format SRCCOPY from system memory onto video memory.
+- **More than 4096 surface handles at once** in its texture tests (mip
+  levels count). The HAL's table overflowed from halfway through the
+  benchmark ("CreateSurfaceEx: handle table full" 698 times; the gate runs
+  before had the same table, so textures may have been missing unnoticed)
+  because a release names only the top surface and video-memory surfaces
+  get no release at all. Fixed 2026-11-06 (entries freed with their top
+  surface and on DestroySurface, each test ending with 7 entries; table of
+  16384).
+- **The monks' vertex spikes in Adventure** (owner, 2026-11-03): in some
+  frames some of the monks' triangles stretched to the edge of the screen.
+  Not the indices (a scan for draws referencing more vertices than
+  `dwVertexLength` never fired); the HAL rewrote its vertex ring in place
+  without `VERTEX_ARRAY_FLUSH`, and the G92's vertex fetch keeps data
+  across draws. Fixed with a flush after every copy into the ring;
+  confirmed by the owner on the monitor.
+- **The triple-buffered chain's render-target handles cycle 1, 2, 3** in
+  SETRENDERTARGET (runtime.md §2).
+- **DDHELP after exit**: after 3DMark2000 exited, DDHELP faulted in the
+  HAL's `clear_entry` reading a surface copy at 006a5e70 in 3DMark2000's
+  private heap (2026-11-09, `_clear_entry+0x85`); fixed by checking the
+  owner before reading a copy.
+- **Its caps list** shows range fog, edge antialiasing and FSAA "No".
+- **Thermal load**: the GPU read 41-42 C under 3DMark2000 at 73 % fan and
+  peaked at 48 C at 27 % (STATUS 2026-11-06).
+- **On the VBE path** (before native modesetting) a run (4305) was followed
+  by the VBIOS refusing 4F02 for 1024x768 (AX 014F) while 800x600 still
+  set, and Windows stayed in 3DMark's mode (STATUS 2026-11-06).
+
+Open:
+- **Its CPU test reports that it cannot run**; the message has not been
+  read. The VM's CPU (`-cpu pentium3`) has SSE and 98 SE enables it, so
+  the cause is unknown (the test's display-mode or T&L conditions, or the
+  CPU model QEMU reports).
+- **The Image Quality tests** (0 of 2 in the default run) and runs at 32
+  bpp or another resolution; the per-test numbers above were read off
+  photos.
+
+## 3DMark2001 SE
+
+**State: runs every test.** Installed from QuickInstall's extras.
+Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
+
+### Scores
+
+| Date | Build, conditions | 3DMarks | Notes |
+| --- | --- | --- | --- |
+| 2026-11-07 | D7, the first DX8 path | **5345** (5277 on a second run while frames were read out) | Game 1-3 low and high 57.7-60.1 fps (vertical blank); Nature, Pixel Shader, Advanced Pixel Shader "not supported by hardware"; fill rate 2892/3023 MTexels/s; high polygon count 62.9/62.8 MTriangles/s; EMBM 59.9, DOT3 60.0 fps; Vertex Shader (the runtime's software shader) 58.2 fps; point sprites 11.8 MSprites/s |
+| 2026-11-07 | MaxStreams 16 | **5350** | no declarations, no refused draws |
+| 2026-11-07 | state blocks | **5364** | it sends no state blocks |
+| 2026-11-07 | phase 6, shaders on the card | **6585** (5364 without the shader tests) | every game test 59.6-59.9 fps (vertical blank), Nature 59.9, fill rate 2882/3020 MTexels/s, high polygon count 60.6/59.8 MTriangles/s, EMBM 59.9, DOT3 60.1, Vertex Shader 60.0 (58.2 through the runtime's software shader), Pixel Shader 59.9, Advanced Pixel Shader (ps 1.4) 59.8 fps, point sprites 10.7 MSprites/s |
+| 2026-11-09 | SSE2 HAL, vsync "application" | **6589** (x87) | every game test at the 60 Hz refresh: useless for comparisons |
+| 2026-11-09 | vsync off, frame limit 1/1 | x87 **17697**, SSE2 **17914** (+1.2 %) | per test 0-1.5 %, most in the CPU-bound low-detail games (Dragothic low 262.7 -> 266.0, Lobby low 267.8 -> 271.0 fps); fill rate, polygons, shaders unchanged |
+| 2026-11-09 | HAL CPU-time changes, vsync off, Profile on | **17496 -> 19784** (+13 %) | High Polygon Count 1 light 73.2 -> 134.2 MTriangles/s; Vertex Shader 206.7 -> 292.4 fps; game tests +8 to +15 % (Car Chase low 220 -> 252 fps, HAL CPU 2.54 -> 1.88 ms a frame; Lobby low 241 -> 266, 2.03 -> 1.52 ms; Nature 117 -> 129). Car Chase low per frame: lookups 319 -> 53 us, constants 439 -> 319, indices 233 -> 125, log 123 -> 87; vertex copies stay 0.4-2.5 ms |
+| 2026-11-09 | hardware point sprites | **20029** | EIZO primary at 75 Hz plus the capture card as a second screen on head 1 (two heads scanning out at the boot memory clock). Point Sprites 12.0 -> **35.8 MSprites/s** (the owner's Radeon X800: 74.9) |
+| (owner) | build e280f15, the owner's configuration | **23284** | |
+| 2026-11-10 | bisection run 1: e280f15, capture window and remote desktop running | **21755** | the same as HEAD's **21389** in the same conditions; see below |
+| 2026-11-10 | run 2: e280f15, quiet host, Profile on | **22969** | the owner's 23284 within 1-2 % per test |
+| 2026-11-10 | run 3: HEAD 71b78a8 (fan modes, refresh rule, anisotropy caps, point sprites), quiet | **22961** | |
+| 2026-11-10 | run 4: the stutter fix ca362fd on 71b78a8, quiet | **22979** | no cost anywhere |
+| 2026-11-10 | forced 4x FSAA, uncompressed | **9259** | see "FSAA" |
+| 2026-11-10 | 4x, colour compression | **10338** | |
+| 2026-11-10 | 4x, colour and Z compression | **12249** | |
+
+The bisection runs (vsync off, 1024x768x32, EIZO primary at 60 Hz, second
+screen off, builds from separate worktrees), per test (Car Chase,
+Dragothic and Lobby low/high fps; Nature fps; fill rate single/multi
+MTexels/s; High Polygon 1/8 lights MTriangles/s; EMBM, DOT3, Vertex Shader,
+Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
+
+| Run | Car Chase | Dragothic | Lobby | Nature | Fill | HighPoly | EBM | DOT3 | VS | PS | APS | Sprites |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 (21755) | 317.5/141.9 | 311.6/171.6 | 319.3/165.7 | 134.3 | 2985/13492 | 140.3/81.1 | 528.8 | 274.9 | 152.3 | 231.6 | 275.1 | 11.2 |
+| HEAD (21389) | | 306.3/169.6 | 308.7/161.1 | | | | | | | | | |
+| 2 (22969) | 316.3/155.2 | 325.3/184.9 | 333.6/185.7 | 135.1 | 2969/13523 | 143.2/80.6 | 525.9 | 273.0 | 294.7 | 649.0 | 274.8 | 11.8 |
+| 3 (22961) | 317.0/156.4 | 324.2/184.2 | 333.3/185.3 | 135.0 | 2987/13432 | 143.2/80.7 | 528.2 | 273.1 | 296.4 | 650.1 | 274.7 | 37.0 |
+| 4 (22979) | 317.5/156.1 | 323.9/184.5 | 333.6/185.8 | 135.0 | 2993/13507 | 143.1/80.6 | 528.5 | 272.7 | 295.9 | 653.0 | 273.9 | 37.0 |
+
+- **The "regression" 23284 -> 21389 is the host, not the driver.** Run 1
+  had capview's ffplay window (about 45 % of a core) and
+  gnome-remote-desktop running, all four host cores at the 3.4 GHz
+  all-core turbo; run 2 the same build with `capview --no-window` (host
+  58 % idle). Vertex Shader and Pixel Shader at half speed in run 1 were a
+  one-off (the VS chain alternated 283 and 119 fps windows, both writing
+  one start a refresh). The HAL's profile per frame in run 3 equals run
+  2's in every category (Car Chase low: 2110 vs 2080 us a frame in the
+  HAL of 2959/2968, const 311/313, vtx 479/478, prog 79/79): the point
+  caps and anisotropy cost nothing measurable. Refresh 75 vs 60 Hz and the
+  second head were not needed to explain anything.
+- `perf kvm stat` would need root (`perf_event_paranoid` 4).
+
+### What it does that mattered
+
+- **It numbers lights freely, above 31**, more of them in high detail. A
+  HAL that dropped light numbers from 32 up left Dragothic's rider, the
+  High Polygon Count creatures and the EMBM creature black and Car Chase
+  high detail too dark (owner's first look, 2026-11-07); since then lights are
+  128 slots keyed by the application's index.
+- **Nature needs Q8W8V8U8** (512x512, 3 levels) for its lake: a ps 1.0
+  `texm3x3vspec` water shader behind the fixed-function vertex shader,
+  FVF 0xA80442 (three 4D texture coordinate sets carrying the tangent
+  frame and the eye vector). Without the format: "device does not support
+  bump normal maps". A system-memory Blt and TEXBLT then copied the map as
+  DXT blocks (any FourCC was taken as compressed; only the first texel row
+  arrived): horizontal block garbage on the lake (fixed 2026-11-07, as was
+  fog behind a pixel shader, missing the distance haze before). After the
+  fixes the lake is rippled water reflecting the shore and the trees, 60
+  fps (frames of 2026-11-07, not in the repository); the owner on
+  2026-11-08: "Nature perfect".
+- **No state blocks, no vertex declarations**; before phase 6 its shader
+  tests ran on software vertex processing (the runtime's shader, 58.2 fps).
+- **One context per test**, so the HAL's per-context profile is one
+  test's total.
+- **Two processes inside the HAL at once**: "DestroySurface entered while
+  DrawPrimitives2 is inside" (2026-11-07). Harmless so far; nothing
+  serialises the HAL's entry points (docs/history/open-points-2026-11-13.md §2).
+- **Load figures from the profile**: 258 kicks a frame in one test; up to
+  17 pushbuffer waits a frame in Lobby; 0.1 Lock calls a frame (its DX8
+  vertex buffers live in the runtime's system memory); the old linear
+  handle lookup compared 473k entries a frame in Car Chase.
+- **A log line of 280 characters** hung the fill-rate test once (guest
+  CPU in a ring-0 page-fault loop with a constant CR2): `wvsprintf` wrote
+  past a 256-byte buffer (fixed 2026-11-07, runtime.md §10).
+- **The vertex-shader crowd, Car Chase, Dragothic, Lobby, fill rate,
+  polygons and DOT3** were judged from fbdump frames every 12 s
+  (2026-11-07), then watched by the owner (2026-11-07, 2026-11-08); the
+  owner tried the driver tab's frame-limit slider with it: "All good"
+  (2026-11-10).
+
+### Advanced Pixel Shader: flashing blocks on the water (ours, fixed)
+
+- **Symptom** (owner, 1:1 dumps of both flip buffers, 2026-11-08): small
+  white or black boxes (about 8x2 or 10x3 pixels) flashing on the water in
+  single frames, in about 20 % of frames: groups of 2x2 quads of at most 32
+  pixels (staircases along the water triangles' edges) of a nearly uniform
+  wrong colour, on the water only; Nature's ps 1.1 water is clean.
+- **The water**: ps 1.4, 87 NV50 instructions, five texture fetches (two
+  dependent), ending in `mul r0, r0, c0` with `ld c0[]` the last thing the
+  program does; textures DXT5, a 1024x512 render target (handle 165, bound
+  to stages 1 and 2 by the first water draw, its vertex shader writing oT2
+  = c17: probably the other half of one target), a Q8W8V8U8 bump map; every
+  texture single-level.
+- **First cause, fixed 2026-11-08**: the HAL re-defined and re-bound its
+  constant buffer before every upload, which let the next draw's c0 reach
+  the water draw still running. Block colours were the neighbouring
+  frame's colour times one per-channel factor: (0.62, 0.34, 0.19) s028a,
+  (0.53, 0.32, 0.22) s016b, (0.50, 0.26, 0.18) s022a, (0.46, 0.25, 0.13)
+  s008b, (0.60, 0.30, 0.19) s015a, 0 s022b, 0.35 s010b, 1.14 s026a, 2.4
+  s016a, (6.3, 4.8, 3.3) s015b.
+- **The blocks that stayed** (block/surroundings ratios 0.62/0.25/0.07,
+  0.29/0.09/0.05, 0.57/0.30/0.15 ...): counted in 110 frames, blocks of 2
+  or more quads: 22 (18 frames) before the constant-buffer change, 20 (20)
+  after, 18 (16) with the texture cache invalidated after every GPU write,
+  16 (13 of 105) with a flush before every draw: no race between draws.
+  Over 351 frames of three runs: 43 clusters of exactly 4 quads, 2 of 3, 7
+  of 2, 60 single quads (mostly scene specks in both buffers), none of 5 to
+  8: **a half-warp at a time**, laid out as the rasteriser filled it.
+- **Second cause, fixed and confirmed 2026-11-08**: the backend placed
+  texture register blocks across aligned groups of four ($r1 $r11 $r7 $r15
+  $r19), and the G92 waits for a fetch only through the group of its first
+  register. With blocks on multiples of 4 ($r4 $r12 $r8 $r16 $r20): 0
+  blocks in 110 1:1 frames; with the old placement (PsDebug 0x10): 18
+  blocks in 15 of 110 frames. With the CPU-time changes (2026-11-09): no
+  flashing blocks (the detector's 4 hits are static scene detail in both
+  buffers).
+
+### Advanced Pixel Shader: 1-pixel lines at the horizon (not ours)
+
+**Closed 2026-11-09: 3DMark2001's own.** The owner ran the same test on a
+Radeon X800 Pro (native ps 1.4 path): the same lines.
+
+- **What they are**: 1-pixel dark-blue lines (0x323296 whatever is around
+  them) in both flip buffers, on rows 306-311, 315-316 and 334, 8 to 36 rows
+  under the water's far edge (row 298), moving sideways with the camera, a
+  deterministic function of the scene time (runs h0, h1000, h2000 the same
+  runs at the same pixels in the same samples, 26-35 of 60).
+- **Why** (captures v3/v4 and tools/gapcheck, exact D3D arithmetic, top-left
+  rule, snapping 1/256 to 1/4 pixel): the water mesh is open at its far edge
+  (7 T-junctions, 134 open edges); the objects drawn after it cover most
+  cracks; the rest lie under alpha-tested vegetation sprites (DXT5
+  128x128/256x128 with full mip chains, ALPHAFUNC GREATEREQUAL 0x80) whose
+  texture alpha is below the reference there. Evaluated with the captured
+  texels and states, D3D's alpha keeps 0 of 149 fragments at the gap
+  pixels, as ours does.
+- **Numbers on the way**: the water's vs 1.1 (298 tokens, 210 NV50
+  instructions: 2D value noise from a table in c32..c95) puts vertices
+  within 0.001 px of an IEEE single evaluation of the tokens (7 of 2441
+  vertices on another 1/256-px point); its draw is 121 KB (VB 59 of 4339
+  vertices, IB 60 of 25662 indices if those are its buffers). Capture v3:
+  28 records, gaps in 7 (records 11-18, 188 px in 40 runs); later draws 9,
+  10 and 11 (130, 152, 76 triangles) at depth 0.9971-0.9972 in front of
+  the water (0.9975) cover 113 of those pixels in the model; without their
+  alpha test the card's gaps fall from 188 to 76 px, with depth ALWAYS they
+  stay (189); those sprites are about 50 x 90 px (rows 292-383), a 128-texel
+  texture minified 2.7 times (LOD 1.4). Coarser snapping does not close the
+  cracks: of the first capture's 19 gap runs the model leaves 19 uncovered
+  at 1/256 px, 17 at 1/64, 14 at 1/16. In one record four crack pixels
+  (707-710 on row 310) keep the clear colour because a background object
+  misses them by 0.21 px.
+- Kept from the search: d3d8test's 12 alpha-test scenes (mipmapped DXT1 and
+  DXT5) as regression tests; the instrumentation (PsDebug 0x800..0x1000000
+  experiment bits, the capture, gapcheck) was removed again. Captures not
+  in the repository.
+
+### Loading windows: "10-11 starts a second" (not a stutter)
+
+A per-flip trace (2026-11-10, first 1536 flip events of the first two
+chains, vsync off, EIZO at 60 Hz): the flip log's window "600 in 7171 ms,
+66 starts written" holds a pause of 4.0 s (4005 and 4006 ms) without any
+Flip, plus 0.4-0.6 s before the first flips. While it flips (about 770 a
+second there) it flips every ~1.3 ms (each Flip waiting ~1.1 ms in
+`flip_lead`, 3 HAL entries a frame), the take is seen within ~1 ms of the
+take line, and a start is written every 14-17 ms (GPU wait at the write
+~2.5 ms): one per refresh. Title and loading windows show about 100 fps
+with ~480 of 600 flips held to two frames ahead (3-6 starts a second
+before the lead bound).
+
+### Vsync off: the stutter in the fill-rate tests (ours, fixed)
+
+The owner saw the fill-rate tests stutter with vsync off, scores unchanged
+(2026-11-09). The flip log showed a bimodal rate of new display starts:
+about one per refresh (60/s) or only 4-8/s per 600-flip window, in windows
+at about 90-110 flips/s ("600 in 5252 ms ... 18 starts written"; one
+window at 99.8 flips/s and 11.3 starts/s before the CPU-time changes).
+DirectDraw flips were fine (ddtest vsync off: about 70 starts/s at 75 Hz).
+Cause: under "latest wins" the CPU submitted as many frames per refresh as
+the 256 KB pushbuffer holds. Fix (`hal32/flip.c` `flip_lead`, at most two
+frames ahead): fill rate multi-texturing at 268 fps with 60 starts a
+second (16-20 before), 331 of 600 flips held; single-texturing 252 starts
+for 1168 flips (92 for 1190 before); the game tests 59-60 starts/s with 0
+held (Lobby low 474 held in one window, no loss); score unchanged (run 4
+above).
+
+### FSAA
+
+Forced 4x through the driver's `fsaa` setting (2026-11-10), per test
+(1x figures from the quiet-host run in parentheses where recorded):
+
+| Test | 4x uncompressed (9259) | 4x colour compressed (10338) | 4x colour and Z (12249) |
+| --- | --- | --- | --- |
+| Lobby low/high | 104.6/71.6 (333.6/185.7) | 120.7/78.9 | 145.2/98.8 |
+| Dragothic high | 89.1 | 96.3 | 111.8 |
+| Nature | 49.1 (135.1) | 55.9 | 62.3 |
+| Fill rate single/multi | 742.5/4409.1 (2969/13523) | 2266.4/11088.0 | 2305.2/11888.3 |
+| High polygon count | 84.1/56.4 (143.2/80.6) | 88.8/58.5 | 96.1/62.5 |
+| EBM | 163.5 | 181.6 | 203.5 |
+| DOT3 | 87.4 | 100.6 | 114.9 |
+| Vertex Shader | 114.1 | 120.2 | 128.7 |
+| Pixel Shader | 206.0 | 251.5 | 332.6 |
+| Advanced Pixel Shader | 122.2 | 140.2 | 171.3 |
+| Point sprites | 14.7 | 15.0 | 15.1 |
+
+- Uncompressed, single texturing is exactly a quarter of 1x: 742 M x 4
+  samples x 8 bytes = 2969 M x 8 bytes; the fill test is bound by memory
+  bandwidth and every sample is written in full. Colour compression gains
+  the game scenes 10-16 %; then the uncompressed Z32_S8 companion (8 bytes
+  a sample) is the larger stream, which Z compression addresses. 1x on a
+  quiet host is about 23000 for comparison.
+- Lobby's frames on the capture card look right (a shot at 105 fps, edges
+  smooth; capture scaled and JPEG, the pixel tests are the evidence).
+- The owner decided the same day: no typed VRAM heap, Z stays Z32_FLOAT.
+
+### Open
+
+- docs/history/open-points-2026-11-13.md §2 still lists "3DMark2001 watched on a monitor" for the
+  phase 6 build; the owner's checks of 2026-11-08 covered Nature and the
+  Advanced Pixel Shader test on the native path.
+
+## DX9 titles
+
+Out of scope: Direct3D ends at DX8.1 (vs 1.1, ps 1.1-1.4; owner's scope
+decision 2026-11-07, CLAUDE.md). Recorded so the knowledge is not lost:
+
+- **3DMark03**: officially lists Windows 98/SE/ME and runs natively on 98
+  SE (Vogons users have scores from 98 SE with GeForce 7800 GTX and Radeon
+  X800 cards; DESIGN.md). Needs sm2 (and sm1 for some tests).
+- **Far Cry 1.3x** (sm2/sm3 paths) and **early Half-Life 2 builds**: both
+  listed 98 SE at release; whether they run without KernelEx is unchecked.
+- **3DMark05, 3DMark06**: require Windows 2000/XP; KernelEx is not an
+  option here.
+
+## Unreal Tournament (GOTY)
+
+**State: runs.** From the games disk, Direct3D renderer (DX6/7 interface).
+The owner played it at the phase 5 sign-off (2026-11-07) with sound
+through QEMU's Sound Blaster 16: "ran like a champ". Nothing in it has
+needed a driver change; no measurements.
+
+## Deus Ex (v1.112fm)
+
+**State: loads and plays; the owner's two hangs at "LOADING" are not
+reproduced and not explained.** Unreal engine, D3DDrv renderer, a DX7
+application (ContextCreate interface 3).
+
+- **2026-11-07 (owner, at 1024x768x32)**: hung at "LOADING" when loading a
+  saved game. The system stayed up: the guest CPU idled in the APM BIOS
+  (HLT), the fan timer kept logging, no fence-wait timeout in the logs,
+  and Ctrl+Alt+Del's Close Program listed "Deus Ex [Not responding]": the
+  game was blocked, not spinning. Last HAL activity: texture creation and
+  two flips of a 1024x768x32 triple-buffer chain (the second with a flip
+  still pending).
+- **2026-11-09 (owner, again)**: the trace's `SwitchToBgnd` and the release
+  to the VBIOS at its end are the owner's Ctrl+Alt+Del after the hang (the
+  screen capture is Windows' "System is busy waiting for the Close Program
+  dialog" text screen), not something the game did. The last HAL lines
+  before it are the menu's flips at 400-950 a second and the load dialog's
+  A1R5G5B5 UI textures (1477-1479, the sequence the next session logged as
+  textures 102-104), nothing of the level: the game blocked before it
+  created a level texture.
+- **2026-11-10, not reproduced** (driver of that day, headless through
+  vmctl, QEMU's SB16 on): D3DDrv at 640x480x16, UseDirectSound, digital
+  music; started from the Run dialog, the "Recovery Mode" dialog left by
+  the owner's hang dismissed with "Run Deus Ex", the intro skipped. Load
+  Game "NYC - Liberty Island" loaded in under 15 s and played (HUD,
+  inventory, mouse look, Liberty Island at night); "UNATCO Training
+  Course" from the game's own menu too; after Exit and a fresh start
+  Liberty Island again: **4 of 4 loads**, no HAL anomaly logged (captures
+  not in the repository).
+- **What the owner's sessions have that this has not**: the host keyboard
+  and mouse attached through evdev and a human at the monitor; the
+  2026-11-07 session at 1024x768x32.
+- **Why it is probably not a HAL wait**: the HAL has no wait that sleeps
+  (every wait spins and times out in 2 s with a log), so an idle guest
+  with the game "Not responding" waits elsewhere: USER and the Win16 lock,
+  DirectSound (QEMU's SB16 through PipeWire on the host, active in the
+  non-reproducing session too), or the game. The game's `DeusEx.log` is
+  cut at 4096 bytes (never flushed) and ends in the D3D caps.
+- **Gamma**: scenes came out dark while the driver offered no gamma ramp
+  (Liberty Island is a night map). Since 2026-11-10 the game sets its
+  brightness ramp at start (mid-grey 128 -> 161, the intro visibly
+  brighter); killed with the ramp set, the identity is back at once.
+- **Steering it headless**: in its 640x480 menus the pointer moves 1.5
+  pixels per PS/2 mickey from the top-left corner (vmctl's `click`
+  overshoots); the save list takes the arrow keys, the buttons the mouse.
+
+Next try (docs/history/open-points-2026-11-13.md §2): with the owner present, the same save,
+`UseSound=False` in DeusEx.ini, then with the host input detached
+(`tools/vm/vm-input.sh`).
+
+## Motorhead
+
+**State: runs, every light effect, 142 fps at 1600x1200 with vsync off.**
+Gremlin, 1998, patch p3.1 on E:. A DX5 application: ContextCreate
+interface 1. Data track only: an ISO made from Motorhead.bin; the CD's 10
+audio tracks cannot reach QEMU's IDE CD drive. Inserting the ISO opens the
+autorun installer window; leave it.
+
+**Options** live in `E:\Motorhead\Game\MotorHead.CFG` (ScreenDimension,
+LensFlares, ZRead On, ...), read at start and written when the game quits
+through its menus. The owner had LensFlares Off; it was set On for every
+measurement below; ScreenDimension is left at the owner's 1600 1200. Once
+the option screen held 1920x1200, which the driver had no mode for:
+"Display mode not available" until set back. The cars' look is the game's
+own CarShading option (Reflection in the owner's file).
+
+**Quit through its menus** (Esc, Quit to menu, Esc, Yes). A killed game
+leaves GDI at its mode and the next start hangs without a window
+(runtime.md §2). Its menus read DirectInput: `keybd_event` keys do nothing
+there, QEMU's `sendkey` and nvinput.vxd's keys work (the VxD's Down moves
+the selection, 2026-11-13); the menus swallow a key during their
+transition animations.
+
+### "Crashed the VM on load" (ours, fixed 2026-11-10)
+
+Intro videos and the 640x480 menus ran; the quick race's mode set to
+1024x768x32 was followed by `ContextCreate: enter: interface 1, dd
+933cf970, target 933d05d8, z 933d393c` and (temporary trace) `locals
+933d06b0 933d3a14, more 00000003 00000003`: the HAL's branch for
+`dwhContext < 3` took the surface local the runtime passes for an
+interface object, its `lpGbl` for `lpLcl` and the global's reference count
+(3) for `lpSurfMore`; the dereference killed the game's process inside
+the callback (DDHELP's `ContextDestroyAll (pid fffd4151)` followed within
+8 ms of `ContextCreate (pid fffd09fd) is inside for 0 ms`). With
+DirectDraw's lock held the desktop never repainted: the clock stopped,
+Ctrl+Alt+Del did nothing in 30 s, the guest CPU idled in HLT, the VxD
+kept logging the cursor and the fan, QEMU was fine. Twice reproduced
+(captures not in the repository). The `dd` value equals the local
+`DestroyDDLocal` later names: the runtime fills the DX7 structure for any
+interface (runtime.md §5).
+
+Then the race rendered untextured: the game names stage 0's texture with
+`D3DRENDERSTATE_TEXTUREHANDLE` carrying CreateSurfaceEx handles (210, 158,
+74, 176). With that bound: textured track, walls, sky, signs, HUD with
+speed and lap times, the car driven (99 km/h, gear 3), the pause menu,
+back to the main menu and a clean exit to Windows (`DestroyDDLocal`,
+desktop repainted). About 128 fps in the race and 2300-2500 flips a second
+in the menus (vsync off). The game's per-frame Z lock was refused then
+(`DDERR_CANTLOCKSURFACE`, logged 8 times instead of 15000).
+
+### The lights: it reads its Z buffer back every frame (ours, fixed 2026-11-12)
+
+The owner's finding (2026-11-11): no lens flare at the gantry light, no
+hexagons along the flare axis, no tail-light glows. Reproduced in a quick
+race on RedRock at 1024x768x32. A per-draw trace of one frame:
+
+1. the sky with ZFUNC ALWAYS at z 0.999 (**the game never clears Z**);
+2. 108 untextured INVSRCALPHA/SRCALPHA triangles at the horizon, vertex
+   alpha 0xd0-0xff (a faint tint, not the lights);
+3. the track and cars (TEXTUREMAPBLEND MODULATE, X8R8G8B8 textures, fog);
+4. **a Lock of the Z buffer**: the lens-flare visibility test, reading the
+   depth at each light's screen position (the "2D-era clear" guessed on
+   2026-11-10 was this);
+5. in the next call a group of render states set and undone without a
+   draw (TEXTUREHANDLE 0, ALPHABLENDENABLE, SRCBLEND ONE, DESTBLEND ONE,
+   ZBIAS 16, TEXTUREMAG/MIN NEAREST, ALPHATESTENABLE with ALPHAFUNC
+   GREATER): it still draws nothing with the lock working, presumably a
+   light type not on this track;
+6. the shadow (ZERO/SRCALPHA, black, alpha 0x64, flat);
+7. with the lock working, 20 quads: texture 202 (X8R8G8B8 256x256,
+   additive by colour, black transparent), ONE/ONE, SHADEMODE FLAT,
+   FOGENABLE off, ZENABLE on at z 0.0 with ZWRITEENABLE off, MODULATE with
+   vertex colour ffff1200: the flare star, its hexagons and the tail-light
+   glows. With the lock refused this pass had no draw tokens at all;
+8. the HUD (A1R5G5B5 textures, SRCALPHA/INVSRCALPHA, rhw 100).
+
+The fix: a 16-bit Z buffer gets a linear R16 twin that Lock returns
+(hal32/README.md D1). Measured on the way: a VRAM twin written by the CPU
+through BAR1 held the race below 10 fps; the 2D engine writing system
+memory ran at 60 MB/s (the race at 17 fps); M2MF did the copy in 1.1 ms
+and the CPU conversion of 1024x768 took 1.5 ms (the race at the 60 Hz
+vsync rate).
+
+### 1600x1200: the lock's cost (ours, reduced 2026-11-13)
+
+Conditions: Time Attack on NeoCity, the car standing on the start line,
+lens flares on, vsync off, HAL Profile 1.
+
+- **The owner's report**: smooth at 1024x768, stutters at 1600x1200.
+- **What the game does with the lock**: one Lock of the Z buffer a frame,
+  flags 0x441 (DDLOCK_WAIT, writable). It holds the lock 9-90 us without a
+  rectangle (it reads a few depths) and changed the buffer in none of
+  about 2000 writable locks (a checksum). The first four locks of a race
+  are DDLOCK_WRITEONLY and write the whole buffer (15 of 15 bands copied
+  back, once).
+- **Before** (2068b36): 68.5 fps (flips 68.1 a second), 14.5 ms a frame,
+  13.6 ms of it in the HAL; the lock 10.4 ms (the wait for the frame's
+  draws and the M2MF copy of the 7.5 MB depth 6.8 ms, the CPU conversion
+  3.6 ms), then before the next draw 1.8 ms of conversion and a 7.5 MB copy
+  back. Separately timed: draws 2.9 ms, copy 3.8 ms (2.0 GB/s into system
+  memory), conversion 3.6 ms. 1024x768: 162 fps, the lock 3.15 ms. With the
+  lock refused: 280 fps at 1600x1200, 3.55 ms a frame, 2.75 ms in the HAL
+  (and no lights).
+- **After banding and copying back only what changed**: 127 fps (flips
+  126-127 a second), 7.9 ms a frame, 6.9 ms in the HAL; the lock 4.96 ms
+  (the first band 1.8-2.2 ms after the call, the rest of the copy at 2.7
+  GB/s); the comparison 0.7-0.8 ms, "0 of 15 bands changed". 1024x768: 256
+  fps (flips 252), the lock 1.6 ms, the comparison 0.2 ms.
+- **After the card converts the depth to 16 bits inside the lock**
+  (same race, the card path then the CPU path then the card again):
+  1600x1200 card 142.0-142.5 fps (7.03 ms a frame, 6.07 ms in the HAL),
+  the lock 4.06-4.08 ms (3.2 ms of it waiting: the frame's draws about 2
+  ms, then the pass and the copy), shadow CPU 1.41 ms; CPU path 126.5-127.0
+  fps, the lock 4.83 ms, shadow CPU 1.99 ms; card again 142-143 fps.
+  1024x768: card 273.5-277 fps, the lock 1.18-1.30 ms; CPU path 250.8-251.0
+  fps, the lock 1.65 ms. The final build in a later boot: 137.5-138.5 fps
+  at 1600x1200, the lock 3.93-3.96 ms (host load moves these; the A/B pairs
+  are the comparison). The lights are as with the CPU path (49 isolated
+  pixels differ by more than 24 between the two captures: capture noise at
+  edges).
+- **What the owner saw**: with vsync off, 68 fps on the 60 Hz screen means
+  one frame in eight never shown (75 of 600, "latest wins"), a hitch about
+  every eighth refresh; probably that, or places where the frame took
+  longer (not measured). With vsync on, 1600x1200 holds 60.0 fps with
+  every flip shown; the old build also held 60 at the start line and in 12
+  s of driving (2 s windows of 59.4-60.5).
+- Also measured: the 2D engine detiles the depth into pitch-linear VRAM in
+  1.1 ms (7 GB/s), but M2MF from there into system memory is no faster
+  (2.6 ms for the rest; 110 fps).
+
+Left (docs/history/open-points-2026-11-13.md §5): the wait for the frame's draws, the pass and the
+copy, which PGRAPH runs one after the other; the write-back's comparison
+(0.7 ms of CPU a frame for a game that writes nothing) could move to the
+card.
+
+## Sega Bass Fishing
+
+**State: runs; two scenes have no reference to judge them by.**
+Activision Value, 1999; installed at `E:\Sega Bass Fishing`, no CD needed.
+`Config.exe` offers only the controller and the music source, no renderer
+or resolution.
+
+- **What it does** (a temporary per-call DP2 trace, 2026-11-13): an
+  IDirect3DDevice3 application according to the trace notes, arriving
+  with ContextCreate interface 3 (the interface numbering is open,
+  runtime.md §5); 640x480x16, a two-buffer flip chain, a 16-bit Z buffer
+  (never locked). Two kinds of DrawPrimitives2 calls, both from
+  vertex-buffer surfaces:
+  - FVF 0x1c4 (D3DTLVERTEX, rhw 0.01..0.5, z 0.975..0.995, flags 0xc) for
+    the 2D layers: the menu is five 128x128 and one 512x512 textured quads
+    and the text quads;
+  - **FVF 0x112 (XYZ | NORMAL | TEX1, untransformed, flags 0x8/0x9/0x1c)**
+    for the 3D scenes, with SETTRANSFORM (type 1 WORLD and 3 PROJECTION in
+    the DX6 numbering; the projection [f 0 0 0][0 g 0 0][0 0 1 1][0 0 -1 0]:
+    near 1, far at infinity), WINFO (1 .. 20021), 17 SETLIGHT tokens a frame
+    (lights 1-15 disabled, light 0 enabled: one directional) and
+    SETMATERIAL: the runtime gives the T&L HAL untransformed vertices, so
+    the hardware transforms and clips.
+  - TRIANGLESTRIP almost everywhere (16-primitive strips, lists of 1-5
+    triangles), nothing indexed. States: ZENABLE, ZFUNC LESSEQUAL,
+    CULLMODE CCW/CW and NONE, CLIPPING on, FOGENABLE on with FOGTABLEMODE
+    NONE, TEXTUREPERSPECTIVE on, stage 0 MODULATE(texture, diffuse) with
+    point or bilinear filtering, and **SHADEMODE FLAT on most of the
+    textured draws** (the menu's quads, the sky and water strips, the
+    boat), Gouraud on the lit models.
+  - Many vertices are behind the eye (w down to -9282 with w up to 8115 in
+    the same strip, strips with every vertex at w < 0); the hardware clips
+    them all (no draw with rhw <= 0 or z outside [0, 1] on that path).
+- **"Polygons all over the place" (ours, fixed 2026-11-13)**: the owner's
+  findings 4 and 5: the main menu unusable, stray polygons, elements
+  overdrawn; reproduced as a white menu with coloured wedges where its lake
+  picture belongs and huge pink/lavender wedges for the lodge scene's sky.
+  Every FLAT-shaded textured triangle came out in one texel's colour: the
+  backend put the pixel program's colour inputs where the program first
+  read them (the texture coordinate first with MODULATE(texture,
+  diffuse)), and SHADE_MODEL FLAT flattened the interpolants at
+  SEMANTIC_COLOR, the coordinate. The several lures of finding 4 are the
+  lure-selection screen, correct (owner).
+- **After the fix**: the Activision and Sega logos, the lodge with clouds
+  and its reflection, the boat, the underwater scene, the cape, the main
+  menu over its lake picture with the 3D boat, Arcade mode's area select,
+  the lure selection and the fishing at the lodge with the HUD (captures
+  not in the repository).
+- **Steering**: keys through QEMU's `sendkey` (DirectInput). Enter during
+  the first attract loop's 3D scenes (they say PRESS START BUTTON, about
+  60-90 s after the start) opens the menu; in the menu Enter picks the item
+  and EXIT is the last one; in the "how to use the lures" loop and at the
+  title's transitions Enter only skips ahead (the menu was not reached
+  that way in three tries); in a game Esc asks "Exit to main menu?" in a
+  Windows dialog.
+- **Open** (docs/history/open-points-2026-11-13.md §2): a white wedge under the boat on the left of
+  the boat attract scene (the water close to the camera?), and in the
+  underwater scene a seam on the water surface where one triangle's texture
+  is at another scale. Possibly the game's own: it has no software
+  renderer and the DX7 runtime cannot give it the RGB device (runtime.md
+  §7). To judge against a GeForce-era capture or the Dreamcast original.
+
+## Dink Smallwood 1.08
+
+**State: runs.** RTsoft, freeware; `dinksmallwood108.exe` from
+dinknetwork.com (sha256
+d6be28b01602813df02439d4d2974bd38820dc9ce0ea71da5110fc825a360d8e),
+installed with its NSIS installer, started through its DFArc2 front end
+with True Color and Windowed off. A DirectDraw game: 640x480x8 flip chain
+with a palette.
+
+- **2026-11-02 (phase 3 gate)**: the title screen (palette, animated
+  signpost), the start of the game (Dink's house, fire animation, status
+  bar, dialogue text), Dink walking with his mother moving around, the
+  in-game menu over the dimmed scene, quitting back to the 1024x768x32
+  desktop (mode restored). 600 flips in 10.04 s by the guest's clock
+  (59.7 a second), every one seen taken on the line counter, nothing on
+  COM1. The owner played it too. Windows' idle monitor power-off came
+  as `SwitchToBgnd` during the session.
+- Its menu ignored clicks until QEMU's PS/2 mouse was made active
+  (`mouse_set 2`), not the driver.
+- **2026-11-08**: with the hardware cursor the game's own pointer shows
+  and the hardware one is hidden; the palette colours are right on the
+  native LUT, in clone mode on both screens, and with the framebuffer at
+  VRAM 1 MiB.
+
+## Max Payne (v1.05)
+
+**State: runs.** DX8, from the games disk. The launcher offers "D3D
+Hardware T&L"; at 640x480x32 the main menu over its animated 3D
+background, New Game and the in-engine intro cutscene look right in
+fbdump frames, with no refused DX8 draws in the HAL log (2026-11-07). The
+owner: "looked good" (2026-11-07), and with forced 4x antialiasing and the
+advertised multisample types: "All good" (2026-11-10).
+
+## Max Payne 2 (v1.01)
+
+**State: runs with its shaders.** German version. tests/games.md lists it
+as "DX9 runtime, DX8-level device"; whether it calls d3d8.dll or d3d9.dll
+is not recorded (runtime.md §8).
+
+- 2026-11-07 (D7, fixed function, ab6d00b): menus, the graphic-novel
+  intro, the in-engine cutscene and the first level right on D3D hardware
+  T&L.
+- 2026-11-07 (phase 6): the game creates and uses its vertex and pixel
+  shaders (logged, all compile); menus, the comic intro, the in-engine
+  cutscene with its blur and the hospital gameplay right in fbdump frames.
+
+## Unreal Tournament 2003 demo (v2206)
+
+**State: runs; the frame drops are not measured.** DX8.1, installed from
+the games disk.
+
+- "CreateCubeTexture failed" at start: it needs mipmapped cube maps in
+  its formats; fixed 2026-11-07 (b63f6ae).
+- It uses software vertex processing (the runtime transforms and the HAL
+  gets XYZRHW draws).
+- The owner played it (2026-11-07): "looks great", the frame rate good
+  most of the time with some drops (not measured).
+- Open: whether it switches to hardware vertex shaders when vs 1.1 is
+  advertised, and how it then runs; how the shader arena (2 MB, 1024
+  entries) and the program cache (160) fare with a game that creates
+  hundreds of shaders.
+
+## Other programs
+
+- **Duke Nukem 3D**: its DOS setup runs in a DOS box from E: (2026-11-07).
+- **Return to Castle Wolfenstein** (OpenGL) and the DOS games on the games
+  disk: not tried.
+- **The rest of the DX6/DX7 and DX8 game list** is still to choose with the
+  owner (docs/history/open-points-2026-11-13.md §1).
+
+## DirectX 7.0a SDK: DirectDraw samples
+
+**State: all run (phase 3 gate, 2026-11-02).** Binaries from Microsoft's
+DirectX 7.0a SDK (archive.org item dx7adxf, `dx7adxf.exe` md5
+e55086ddcef274fbfe47fc3199ae4386, `DXF/samples/multimedia/ddraw/bin`),
+on a CD image. Table: tests/sdk/README.md.
+
+- **DDEx1-DDEx5**: 8-bit flips, GDI text into the back buffer through
+  GetDC, DDEx2's bitmap, BltFast from offscreen surfaces, colour-keyed
+  sprites, palette animation: right. DDEx1 showed noise after its first
+  flip at 640x480x8 until the CRTC start writes stopped clobbering a
+  neighbouring register (ours).
+- **Donuts** (DX7's SpaceDonuts), 640x480x32: splash and play right, 59.8
+  flips a second by the host's clock; its own frame counter shows 62 at
+  60 Hz because the guest's clock runs slow under its load. It exposed the
+  flip take point: with completion timed to exactly the take, 2 % of its
+  flips counted done early (61.2 a second at 59.96 Hz); with a frame of margin 600 flips in
+  10.04 s, all seen taken.
+- **Stretch** (windowed, 1x1, 3x3, 3x1 through a clipper), **Wormhole**
+  (8-bit palette animation), **FSWindow** (16-bit flip chain with a GDI
+  dialog over it): right.
+- **ModeTest** lists 640x480 to 1600x1200 at 8/16/32 (VBE path).
+- **DDOverlay** says the adapter has no overlays (none advertised);
+  **Mosquito**, the other overlay sample, was not run. Open with overlays
+  (docs/history/open-points-2026-11-13.md §4).
+- The samples exposed stale VxD handles: the next DDEx process with a
+  reused process id got the previous one's closed handle (runtime.md §2).
+
+## DirectX 7.0a SDK: Direct3D samples and tutorials
+
+**State: all 27 samples and the 5 tutorials run (phase 5, 2026-11-03).**
+`DXF/samples/multimedia/d3dim/bin`; the tutorials built from
+`src/tutorials` with MinGW. On the T&L HAL device unless noted; full screen
+is the samples' Alt-Enter at 640x480x16, windowed the 1024x768x32 desktop.
+Results per sample: tests/sdk/README.md. (The DX7 SDK has five tutorials,
+not six.)
+
+- **Boids**: windowed and unthrottled it made 188,735 DrawPrimitives2 calls
+  and 10.8 million draw tokens in about 20 s; full screen flip-paced at
+  59.76 fps with the runtime's software T&L (D2), textured globe from D3.
+  Two Boids side by side draw since the msvcrt fix (contexts 1 and 2, the
+  second at 1129 fps windowed); a second Boids hung Windows before
+  (runtime.md §10). Boids next to Notepad was always fine.
+- **Billboard**: windowed, then full screen at 640x480x16 through
+  Alt+Enter: 2,198 flip-paced DrawPrimitives2 calls in about 20 s, a
+  SETRENDERTARGET every frame; alpha-tested trees, clouds, shadows at
+  59.76 fps.
+- **MTexture**: single-pass multitexture at 59.76 fps.
+- **BumpEarth**: right windowed. A managed V8U8 bump map first made
+  DrawPrimitive fail with `E_NOTIMPL` (DirectDraw's emulation cannot blit
+  bump formats; fixed with DDCAPS_CANBLTSYSMEM). **Program bug, not ours**:
+  any device rebuild (Alt-Enter, or maximising the window at 32 bpp) runs
+  InitDeviceObjects again, which takes `GetMenuState(IDM_U8V8) ==
+  MF_ENABLED` to mean V8U8 is there; by then the item is checked
+  (`MF_CHECKED`), and the other two formats it accepts are L6V5U5 and a
+  24-bit U8V8L8 nobody has: "Generic application error". L6V5U5 is
+  offered since 2026-11-10; whether the rebuild then picks it and runs is
+  still to see.
+- **BumpWaves**: white water until the managed bump map worked; while the
+  runtime could not load the map it announced the handle again with
+  CreateSurfaceEx every frame (278 times in one run).
+- **EnvCube**: right windowed; full screen it was almost white on the
+  monitor: one flip buffer got every frame and the other stayed white,
+  because the back buffer (handle 2) was not registered and flips move
+  handles with memory. Right since the handle fixes (59.76 fps). It asks
+  `D3DRENDERSTATE_ANTIALIAS` SORTINDEPENDENT on its cube faces, which is
+  ignored (not advertised).
+- **ClipMirror**: the reflection was not clipped until user clip planes
+  (2026-11-03); right since.
+- **MFCTex**: "Device validated OK", draws; its preset texture-stage
+  effects were not driven (the combo box). Started while MFCFog was open it
+  hung Windows before the msvcrt fix (as did EnvCube next to the Enumerate
+  tutorial).
+- **Compress** (DXT1), **Bend**, **Dolphin**, **Filter**, **Fireworks**,
+  **Flare**, **Lightmap**, **Lights**, **MFCFog**, **Mipmap**,
+  **ShadowVol**, **ShadowVol2**, **SphereMap**, **StencilDepth**,
+  **StencilMirror**, **VBuffer**, **VideoTex**, **WBuffer**, **XFile**
+  (tiger.x): right.
+- **Tutorial Enumerate**: lists RGB Emulation, Direct3D HAL and Direct3D
+  T&L HAL; on the HAL device right (lit cones). **Program bug, not ours**:
+  the T&L HAL choice exits at once, because the tutorial puts the Z buffer
+  in video memory only for `IID_IDirect3DHALDevice` (winmain.cpp:424) and
+  a hardware device does not take a system-memory Z buffer.
+- **Tutorials Triangle, DrawPrims, ZBuffer, Texture**: right windowed.
+- **Judging**: photos, and for EnvCube both flip buffers read out of the
+  guest. Golden images against Windows XP with NVIDIA's driver
+  (tests/sdk/README.md) were never taken; the DX7 reference rasterizer is
+  not installed (runtime.md §7).
+
+## DirectX 8.1 SDK: Direct3D samples
+
+**State: all run; every one on the HAL but VolumeTexture and RTPatch,
+which offer the reference rasterizer** (features not advertised). STATUS
+counts 36 samples (2026-11-07: "30 on the HAL, the other 6 need features
+not advertised"; the phase 6 gate: "35 of 36 on the HAL" while naming two
+exceptions); the table in tests/sdk/README.md names 34. The exact count
+is unsettled. Binaries from
+archive.org's `dx81sdk_full.exe` (md5 28533018267fa278bb1c603a67d86d2f,
+`DXSDK/samples/Multimedia/Direct3D/bin`), media through the `DX81SDK
+Samples Path` registry value; the samples' default windowed 400x300x32
+device. Judged by screen dumps through BAR1 (2026-11-07, not in the
+repository). Table: tests/sdk/README.md.
+
+- **CD3DFont** (in every sample) records a state block, captures it and
+  applies two per text draw. With state blocks ignored its alpha test and
+  blending stayed set: BumpUnderWater, OptimizedMesh, ShadowVolume and
+  Water went black or lost their mesh (meshes lit with material alpha 0
+  vanished). OptimizedMesh sends 116446 STATESETs in one context.
+- **BumpWaves**: undivided water stripes until
+  `D3DPTEXTURECAPS_PROJECTED` was advertised (the runtime rewrote
+  COUNT3 | PROJECTED to COUNT2; found by running the sample's state through
+  the shader compiler and its simulator on Linux, then confirmed in the HAL
+  log).
+- **CubeMap**: its teapot uses FVF 0x112 (32 bytes) over a 24-byte vertex
+  buffer, refused until short strides were accepted (legal in DX8).
+- **EnhancedMesh**: draws the mesh; N-patches are not advertised, so no
+  tessellation. **Cull**: draws; its second (debug) view not judged.
+- **PointSprites, SphereMap, VertexBlend, SkinnedMesh**: right through the
+  runtime's vertex processing (SkinnedMesh chooses mixed).
+- **BumpSelfShadow, MFCPixelShader**: on the HAL since phase 6
+  (BumpSelfShadow's Earth bump-mapped; MFCPixelShader's shader 0, the other
+  five not switched to). **VertexShader, DolphinVS**: hardware vertex
+  processing since phase 6, right.
+- **VolumeFog**: fell back to the reference rasterizer ("Device does not
+  support this Usage/ResType") until A8R8G8B8 became a render-target
+  format; since then a fog volume among green pillars on the HAL, not yet judged
+  against a reference.
+- **VolumeTexture**: volume textures not advertised. **RTPatch**: patches
+  not advertised. Both offer the reference rasterizer.
+- Right from the first run: BillBoard, BumpEarth, BumpLens, ClipMirror,
+  DotProduct3, Emboss, FishEye, Lighting, MFCFog, MFCTex, Pick,
+  ProgressiveMesh, StencilDepth (D24S8), StencilMirror, Text3D.
+
+## DirectX 9 SDK samples
+
+Not run. tests/sdk/README.md lists the planned set (Oct 2004 or earlier,
+98-compatible); with Direct3D ending at DX8.1 they matter only as DX9
+applications on the DX8-level device (runtime.md §8).
+
+## Wine's test suites
+
+Not run on Windows 98 as suites. The plan (docs/environment.md §4, DESIGN.md
+"Conformance tests"): cross-compile Wine's ddraw and d3d8 tests with MinGW,
+`-DUNICODE` off, stub the APIs Win98 lacks, and if that is not enough run
+them under KernelEx in a second, clearly labelled VM image, never in the
+driver-test image (KernelEx patches system DLLs).
+
+Their value so far is Windows' recorded behaviour. Cases ported into
+d3dtest/d3d8test or used as the semantics' source (runtime.md §6-7):
+ddraw7 `test_table_fog_zw` and `test_fog_special`; d3d8 `device.c`
+`test_multiply_transform`; d3d8 `visual.c` `fog_with_shader_test` and
+`cnd_test`; d3d9 `visual.c` `constant_clamp_ps_test`, `texbem_test`,
+`texkill_test`, `texdepth_test`; `test_signed_formats` (L6V5U5); d3d8
+`test_specular_shaders`; `test_specular_lighting` and `test_fog`
+(shader/frontend/FF.md).
+
+## The test tools' own quirks
+
+What the project's tools do that is not the driver, so nobody chases it:
+
+- **d3dtest's line scene differs in 11 pixels** from D3D's rules: the HAL
+  draws lines with the hardware's (GL) rules, and D3D draws the last pixel
+  (LASTPIXEL) and picks rows differently in places. Reported as a known
+  gap, not a failure (2026-11-03).
+- **d3dtest against the RGB device**: the RGB device is not exact on edges
+  through pixel centres, so the comparison scenes keep their vertices off
+  the pixel grid; scenes whose texel edges fall exactly on pixel centres
+  pick different texels on the two devices (a first DX7 Z-lock scene had
+  one on pixel row 9, 16 rows for 8 texels; "MODULATE across textures" on
+  rows where 20 rows covered 8 texels): those were test geometry faults,
+  fixed in the test.
+- **A quad of constant z does not store exactly z**: d3dtest's first
+  Z-lock scene drew each of 480 rows as an XYZRHW quad at its depth (ZFUNC
+  ALWAYS); 69440 of 307200 pixels came back one step off (z = 0.5 read
+  0x7fff), on the CPU path and the card alike: the rasterised depth, not
+  the conversion. A depth Clear stores the float as given; the scene uses
+  clears since.
+- **ddtest H0/H1 on a 16-bit desktop** failed (1 of 121 and 0 of 121 right)
+  until their expectations followed GDI's 16-bpp read rule (runtime.md §11);
+  closed 2026-11-10, not ours.
+- **ddtest's first blit test next to a 1x1 window** failed at 640x480x32:
+  the desktop repainted the region after the blit (a mode change makes
+  Explorer repaint asynchronously); with the window covering the screen
+  and its messages pumped, as a full-screen program does, every mode
+  passed (2026-11-02).
+- **ddtest's vsync checks assumed 60 Hz**; on the EIZO at 75 Hz they read
+  60 waits in 800 ms against an expected 799 until they followed the
+  measured frame (2026-11-09). Its GetScanLine check samples by time.
+- **ddtest and d3d8test store settings while they run** (SETTINGS_SET
+  stores in the registry) and put the found values back only at their end,
+  so a run cut short leaves a case's value: the likely source of a vsync
+  "on" found stored on 2026-11-12. d3d8test's `present` measures only the
+  intervals the runtime offers (ONE), the rest logged as skipped.
+- **d3d8test fsaa at 8x** leaves the scene's diagonal edge out: two sample
+  positions lie on it.
+- **ddtest without SSE2** (`-cpu pentium3`): the HAL refuses to load ("this
+  CPU has no SSE2"), DirectDraw runs unaccelerated, 73 failures: expected.
+- **Console tools** (nvblit and the like) need `start /m`, or their
+  window's repaint on exit erases the drawing.
+- **Typing into the Run dialog** remotely needs a Delete before Enter: it
+  completes from its history.
+- Check counts over time, for orientation: ddtest 26 (H1), 143 (H2), 167
+  (H3), 171 (H4, H5) checks, later 257 and 273 lines; d3dtest 16 (D1), 29
+  (D2), 44 (D3), 82, 125 checks, later 145, 224, 258, 267, 269 and 273
+  lines; d3d8test 52, 89, 112, 121, 195 checks, later 309 and 326 lines.
+
+## Program bugs that are not ours
+
+- **BumpEarth** (DX7 SDK): fails on any device rebuild (`MF_ENABLED` test
+  on a checked menu item).
+- **Tutorial Enumerate** (DX7 SDK): system-memory Z buffer for the T&L HAL
+  device.
+- **3DMark2001 SE Advanced Pixel Shader**: the 1-pixel horizon lines (its
+  water mesh is open at the far edge; the X800 Pro shows them too).
+- **Deus Ex**: its log is never flushed (cut at 4096 bytes), so it says
+  nothing about a hang.

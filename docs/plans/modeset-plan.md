@@ -33,7 +33,7 @@ while our driver runs.
   `g80_pdisplay.xml` is in the generator's input (`gen_regs.py:63`),
   `nv_evo.xml` (EVO methods) is not.
 - **Hardware facts (V, STATUS.md).** DCB (nvbios on
-  `~/win98/gts250.rom`): 0 ANALOG OR1 I2C0 conn0; 1 TMDS SOR0 I2C0 conn0
+  `$VM_DIR/gts250.rom`): 0 ANALOG OR1 I2C0 conn0; 1 TMDS SOR0 I2C0 conn0
   (HDMI-capable); 2 ANALOG I2C1 conn1; 3 TMDS SOR1 I2C1 conn1. I2C ports
   0/1 = PNVIO loc 0/1 (bit-bang at 0xe138 + loc*0x18,
   `N/nvkm/subdev/i2c/busnv50.c:94`). Display script table v0x21: TMDS
@@ -73,7 +73,7 @@ the dump shows both SORs powered and dark.
 **Found 2026-11-08 (V): no purchase needed.** The MS2130 answers DDC only
 while its stream is open; with tools/vm/capview.sh started before the VM
 the VBIOS lights TMDS and the desktop is on the capture card under the
-VBE driver (SETUP.md, STATUS.md 2026-11-08). M1 is done the same way.
+VBE driver (docs/environment.md, STATUS.md 2026-11-08). M1 is done the same way.
 The options considered before that finding: (a) an HDMI EDID emulator between the DVI-HDMI cable and
 the MS2130 gives the VBIOS a stable EDID, so it should pick TMDS at every
 POST (I; a purchase, the owner's call; also a stable reference later);
@@ -92,12 +92,12 @@ rest trace and refuse loudly), `bit.c`, `dcb.c`, `conn.c`, `i2c.c`,
 ramcfg (`init.c:1611`, 456). POST = `nvbios_post` (`init.c:2321-2345`)
 then script[0] of every DCB entry (`devinit/nv50.c:120-135`). Guard with
 nouveau's "already POSTed" heuristic (`devinit/nv50.c:96-103`) and a
-`--force`. ROM from the card (PROM), not `~/win98/gts250.rom`. Tests:
+`--force`. ROM from the card (PROM), not `$VM_DIR/gts250.rom`. Tests:
 `core/tests/test_bios.c` runs every script against the fake BAR0 and
 compares the trace with nvbios's (a committed fixture). *Done when:*
 after a VM session, `nv50tool post && make hw-test` passes without a
 host reboot, and the dry-run trace of scripts 0-4 matches nvbios opcode
-by opcode. Step 0 because it ends the card-state trap (SETUP.md
+by opcode. Step 0 because it ends the card-state trap (docs/environment.md
 2026-11-07) for every later Linux step and gives M4 its output scripts.
 
 *Status 2026-11-08:* the Linux side is in (`core/bios/`, `core/disp/i2c.c`,
@@ -260,7 +260,7 @@ capture card on connector 0, the VM off, the card on vfio-pci):*
 Open after M5: the DAC alone when the EDID preferred timing is beyond
 what the DAC-to-VGA path carries (choose DMT by a pixel-clock cap?);
 clone with two heads (only if the monitor rejects the shared timing); the
-driver tab's output choice (OPENPOINTS.md).
+driver tab's output choice (docs/history/open-points-2026-11-13.md).
 
 *Superseded 2026-11-08 by the display policy (docs/display-policy.md,
 API 9; STATUS.md "the display policy on the card"):* the outputs
@@ -403,7 +403,7 @@ has the mechanics; api.h is v4). Decisions, with what they rest on:
   their interrupts across a DOS box (test_fifo.c).
 
 *VM test plan for the main session* (logs: the VxD on COM1
-`~/win98/serial.log`, nv50.drv on debugcon `~/win98/debugcon.log`; start
+`$VM_DIR/serial.log`, nv50.drv on debugcon `$VM_DIR/debugcon.log`; start
 capview.sh before the VM so the dongle has an EDID):
 
 1. Deploy nv50core.vxd, nv50.drv, nv50hal.dll (dev loop), boot. In
@@ -529,7 +529,7 @@ deferred to bare metal like the rest of M7)* (branch commits `disp: M8:`; `core/
 `drv16/hwcur.c`, API 6; STATUS.md entry "modesetting M8"). **Gamma is
 still open** (GammaControl / C1_GAMMA_RAMP through the head's LUT: the
 LUT exists for 8 bpp only; 16/32 bpp would need the LUT on every mode and
-a 256-entry ramp, OPENPOINTS.md). Decisions, with what they rest on:
+a 256-entry ramp, docs/history/open-points-2026-11-13.md). Decisions, with what they rest on:
 
 - **Composition: XOR for every shape.** Windows hands SetCursor an AND/XOR
   CURSORSHAPE whose inverting pixels (AND 1, XOR 1: the I-beam, the
@@ -726,14 +726,14 @@ clean. To fix (in core/disp, after M6 merges), ranked for the VxD:
    (dispnv50 asks ACCESS_RDWR, usernv50.c:149-150 adds 0x00080000), so
    0x0019003d is nouveau's word too; evo.c derives it line by line and
    builds it from `NV_G80_DMAOBJ_*`; the open question (why USEVM fails
-   for a display ctxdma) is in docs/hw/questions.md.
+   for a display ctxdma) is in docs/open-points.md.
 9. nv50_evo_wait fails silently for too many dwords.
    *Done 2026-11-08:* logged, and tested.
 
 **Incident 2026-11-08 (M7 prep), card wedged:** the `--skip-super`
 exercise left the engine busy for good after stage 2 ran with stale state
 (no stage 3; deactivation, re-init and nouveau's probe time out; acks
-latch): STATUS.md entry of that night, docs/hw/questions.md. The VBIOS
+latch): STATUS.md entry of that night, docs/open-points.md. The VBIOS
 POST (the VM start or `nv50tool post --force`) is the expected cure. For
 M7 this adds: the VxD's supervisor must never skip a stage, and a mode
 set whose wait fails must not be retried before the channel is idle

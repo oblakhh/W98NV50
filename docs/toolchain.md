@@ -130,8 +130,9 @@ How JHRobotics links a Win9x-safe DLL:
   --subsystem,windows,--image-base,0xB00B0000,--strip-all` and a `.def`.
 - **Image base above 2 GB plus `fixlink -shared`** on vmhal9x.dll, which
   marks every section shared. fixlink's README: "Required for DirectDraw
-  driver development"; it emulates MS link's `/shared`. Our `nv50hal.dll`
-  will need the same; this is not yet tested on Win98 by us.
+  driver development"; it emulates MS link's `/shared`. `nv50hal.dll` does
+  the same (image base 0xB0100000, `w9xfix.py shared`) and loads and works
+  under DirectDraw (2026-11-02, open question 4 below).
 - `check_imports.py` on the results: only kernel32, user32, gdi32 and
   advapi32, no TLS directory, subsystem 4.0, nothing on the provisional
   denylist. These DLLs run on real Win98 (SoftGPU), so their import sets
@@ -173,15 +174,16 @@ the check.
 | `alloca` | references CRT `__GRO`, `stackavail` | same | alloca_crt |
 | predefined OS macros | `__LINUX__`/`__UNIX__` on a Linux host unless `-bt=` is given; `-bt=nt` defines `_WIN32`, `-bt=windows` `__WINDOWS__`/`__WINDOWS_386__` (Win386 extender); `-bt=vxd` only `__VXD__` | `-bt=windows`: `__WINDOWS__` | host_macro |
 
-Consequences, now enforced:
+Consequences, enforced:
 
-- **The rule text in CLAUDE.md was partly wrong.** `//` in headers and
+- **CLAUDE.md's first rule text was partly wrong.** `//` in headers and
   designated initialisers are fine with this Open Watcom 2 (they were
   true limits of Open Watcom 1.9, which vmdisp9x's README still names).
   The real limits are VLAs, compound literals, `_Static_assert` and
-  non-constant local aggregate initialisers. CLAUDE.md rule 2 is updated;
-  DESIGN.md's Conventions paragraph still says "no designated
-  initialisers" and should be updated by a human in the living doc.
+  non-constant local aggregate initialisers, which CLAUDE.md rule 2
+  states. DESIGN.md's Conventions paragraph still says "no designated
+  initialisers"; the correction is for a human to accept in the living
+  doc (suggestion laid 2026-11-13, open-points.md §1).
 - **Watcom builds of `core/` need `-zastd=c99`** (GCC code freely mixes
   declarations and statements). The headers nv50.drv includes must also
   compile in C89 mode, because the 16-bit flags copied from vmdisp9x do not
@@ -204,6 +206,9 @@ Consequences, now enforced:
   `wlib -q $(%WATCOM)/lib386/nt/clib3s.lib :i8s :i8m :i8d` (`:` is the
   extract command of the Unix-hosted wlib; `*` on DOS/Windows hosts), then
   `wlib -q -n i64.lib +i8s.o +i8m.o +i8d.o`, and `library i64.lib`.
+  (`vxd/Makefile` as built links `clib3s.lib` itself instead, and
+  watcom-check step 7 checks that only i8d, i8m and i8s come in; section
+  "nv50core.vxd: build recipe that loads" below.)
   watcom-check enforces the other half: the core's objects may import only
   `os_*` functions declared in `core/os/os.h` and those eight helpers.
 - The VxD check flags are vmdisp9x's plus `-zl -zastd=c99 -bt=vxd -we
@@ -261,7 +266,7 @@ elsewhere (sizeof 56 vs 64). The header's claim "packed to 4 bytes" held
 for no compiler: wcc386 and MinGW align u64 to 8, wcc to 2.
 
 Fixed in api.h version 2: explicit padding (`reserved[9]` in nv50_info,
-`pad0`/`pad1` in nv50_chan_create_out). The rule api.h now states, and
+`pad0`/`pad1` in nv50_chan_create_out). The rule api.h states, and
 `abi_layout.py` enforces on the host GCC column (so it holds even when a
 compiler is missing): every u64 member at an offset multiple of 8, and
 every struct that contains a u64 with sizeof a multiple of 8. Structs of
@@ -271,9 +276,10 @@ or nested struct definitions and anything between `}` and `;`
 (attributes, typedef names), so nothing escapes the check silently. The
 32-bit and 64-bit layouts did not move;
 only the 16-bit one did, but the version is bumped because the layout as
-seen by one client changed. watcom-check now shows 18 structs, 168 values
+seen by one client changed. watcom-check showed 18 structs, 168 values
 identical across host GCC (x86-64), MinGW i686, wcc386, wcc386 `-zp1`,
-wcc (16-bit) and wcc `-zp1`, so the layout no longer depends on packing.
+wcc (16-bit) and wcc `-zp1` at version 2, so the layout no longer depends
+on packing; at api.h version 9 it is 40 structs, 550 values (2026-11-14).
 
 ## The 16-bit headers
 
@@ -414,24 +420,28 @@ as errors; the first two are runtime traps that compiler can't catch.
 
 **Port 0xE9 works from ring-3 16-bit code in the System VM** (2026-11-01,
 Win98 SE on the GTS 250 VM): `tools/win98/e9test` (a Win16 app doing `outp(0xE9,
-c)`) lands its line in `~/win98/debugcon.log`, which run-win98.sh connects
-with `-debugcon file:$DEBUGCON`; DEBUG.EXE's `o e9 41` in a DOS box does too.
+c)`) lands its line in `$DEBUGCON` (vm.conf: `debugcon.log` in the VM
+directory), which run-win98.sh connects with `-debugcon file:$DEBUGCON`;
+DEBUG.EXE's `o e9 41` in a DOS box does too.
 nv50.drv's debug build logs there (vmdisp9x's `dbgprint.c` with port 0xE9
 and no UART setup or LSR polling). The VxD logs at ring 0 to COM1
-(`~/win98/serial.log`). Not established: whether ring-3 writes to a COM
+(`$SERIAL`, `serial.log`). Not established: whether ring-3 writes to a COM
 port reach QEMU. vmdisp9x's default (DRV on COM2) never got the chance to
 show it here, because the DRV never ran in those boots. On a real machine
 without QEMU, port 0xE9 goes nowhere; release builds do not log from the DRV.
 
-**On a PC the log goes into the VxD's memory** (2026-11-10, api.h "log",
-not run yet): nv50core.vxd keeps a 1 MiB ring of locked pages
+**On a PC the log goes into the VxD's memory** (2026-11-10, api.h "log";
+exercised in the VM the same day, not yet run on a PC): nv50core.vxd
+keeps a 1 MiB ring of locked pages
 (`core/logring.c`, `vxd/log.c`) with its own lines and those nv50.drv and
 nv50hal.dll send with LOG_WRITE; `tools/win98/nvlog` reads it into
 `C:\NVLOG.TXT`. Which way each part logs follows the registry's `LogTo`,
 else whether port 0xE9 reads back 0xE9: QEMU's debugcon device answers
 reads with its `readback` property, 0xE9 by default (hw/char/debugcon.c,
-from memory of QEMU's source, to confirm in the VM), while on a PC nothing
-decodes the port and it reads 0xFF. Under QEMU everything stays as above;
+from memory of QEMU's source; confirmed in the VM 2026-11-10, where the
+VxD logged `LogTo 0 (automatic, QEMU's debugcon), port 0xE9 reads e9`,
+and `LogTo` 2, a PC's path, sent nv50.drv's and the HAL's lines to the
+ring), while on a PC nothing decodes the port and it reads 0xFF. Under QEMU everything stays as above;
 on a PC nv50.drv and the HAL send each line to the ring (one PM API call
 or DeviceIoControl per line) and the VxD leaves COM1 alone unless `LogTo`
 asks for it (an enabled UART makes each character wait ~87 us with
@@ -490,7 +500,7 @@ compare) binds to msvcrt.dll even when the source never names it.
 nv50hal.dll imported memset and memcmp that way. For a DLL in the shared
 arena that is a crash: the one import table is patched by the first
 process, and msvcrt.dll is per process (absent altogether from a process
-with a static C runtime). hal32 now links with `-nodefaultlibs`, supplies
+with a static C runtime). hal32 therefore links with `-nodefaultlibs`, supplies
 memset/memcpy/memmove/memcmp in crt.c (compiled with
 `no-tree-loop-distribute-patterns`, so GCC does not turn the loops back
 into calls to themselves) and runs `check_imports.py --only-dlls
@@ -507,8 +517,13 @@ plus a small CRT if msvcrt turns out to be a problem; use the win32 thread
 model compiler (`i686-w64-mingw32-gcc` here is `13-win32`; the `-posix`
 variant links winpthreads, whose imports were not audited); add
 `--image-base` above 0x80000000 and `fixlink -shared` as vmhal9x does.
-`shader/ir/ir.c` uses `calloc`/`realloc`/`free`, which is fine in the HAL
-(msvcrt) but means `shader/` is not ring-0 code.
+What `hal32/Makefile` does since the 2026-11-03 correction: `-nostartfiles
+-nodefaultlibs`, its own `DllMain`, `.def` exports, image base 0xB0100000,
+`w9xfix.py shared`, imports from kernel32, user32 and advapi32 only, and
+no msvcrt at all (the SSE2 flags are in the last section).
+`shader/ir/ir.c` uses `calloc`/`realloc`/`free`, which the HAL's `crt.c`
+supplies over `HeapAlloc` on the process heap, but it means `shader/` is
+not ring-0 code.
 
 ### Import audit tool
 
@@ -531,7 +546,7 @@ read Ubuntu's root-only /boot/vmlinuz): KERNEL32 4.10.0.2222, USER32
 4.10.0.2231, GDI32 4.10.0.2225, ADVAPI32 4.80.0.1675, MSVCRT 6.0.8397.0,
 DDRAW 4.9.0.904 (DirectX 9.0c), 5825 names. USER32/GDI32/ADVAPI32 carry
 updates over the original SE build; an export in them may be missing on an
-unpatched SE. `make mingw-check` uses the lists now. The suspects below are
+unpatched SE. `make mingw-check` uses the lists. The suspects below are
 settled by them: EncodePointer/DecodePointer absent, InitializeCriticalSection
 AndSpinCount present, `_aligned_malloc`, `_get_errno`, `*_s` absent; also
 absent and easy to hit: C99 `vsnprintf` (only `_vsnprintf`), `strtoull`,
@@ -540,7 +555,8 @@ absent and easy to hit: C99 `vsnprintf` (only `_vsnprintf`), `strtoull`,
 **Making the real Win98 SE lists (as done above):** copy
 `C:\WINDOWS\SYSTEM\KERNEL32.DLL`, `USER32.DLL`, `GDI32.DLL`,
 `ADVAPI32.DLL`, `MSVCRT.DLL` and `DDRAW.DLL` out of the guest (transfer
-disk or SMB share, docs/SETUP.md), then
+disk, docs/environment.md; `tools/vm/vmget.sh` does it while the guest is
+shut down), then
 
     for d in kernel32 user32 gdi32 advapi32 msvcrt ddraw; do
         python3 -I tools/gen/check_imports.py exports $d.dll > tools/win98/exports/win98se/$d.txt
@@ -552,8 +568,8 @@ as it holds `.txt` files. `i686-w64-mingw32-objdump -p KERNEL32.DLL`
 shows the same table under "[Ordinal/Name Pointer] Table" if a
 cross-check is wanted.
 
-Until then `tools/win98/exports/denylist-provisional.txt` (clearly
-labelled provisional) flags 39 imports with evidence: Vista-only APIs
+Before the real lists existed, `tools/win98/exports/denylist-provisional.txt`
+(clearly labelled provisional) flagged 39 imports with evidence: Vista-only APIs
 (declared only under `_WIN32_WINNT >= 0x0600` in the MinGW-w64 headers),
 NT5-only APIs (declared only under `_WIN32_WINNT >= 0x05xx` with no
 `_WIN32_WINDOWS` alternative in ReactOS's PSDK winbase.h), and
@@ -561,7 +577,11 @@ NT5-only APIs (declared only under `_WIN32_WINNT >= 0x05xx` with no
 msvcrt.dll lacks it). A header guard is evidence, not proof. Suspects left
 out for lack of evidence: EncodePointer/DecodePointer,
 InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
-(`_aligned_malloc`, `_get_errno`, `*_s`); the real lists will settle them.
+(`_aligned_malloc`, `_get_errno`, `*_s`); the real lists settled them
+(above). `make mingw-check` still passes the denylist with `--deny`, and
+one of its entries is contradicted by the real list: KERNEL32
+`GetErrorMode` (a `[vista]` guess) is in Win98 SE's KERNEL32 export list
+(docs/tools.md).
 
 ## Open questions
 
@@ -573,11 +593,18 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
    not a load failure: static TLS in a LoadLibrary'd DLL still does not work
    before Vista); a DLL with subsystem/OS version 5.0 fails LoadLibrary with
    GetLastError 31. The audit's subsystem <= 4.0 rule is necessary.
-2. Is `msvcrt.dll` acceptable for nv50hal.dll, or should it follow
+2. ~~Is `msvcrt.dll` acceptable for nv50hal.dll, or should it follow
    vmhal9x to `-nostdlib` + nocrt? DDRAW loads the HAL into every
    DirectDraw process; msvcrt is a system DLL on 98 SE, so the choice is
-   about robustness, not availability.
-3. pb.h in the 16-bit driver (near pointers, above).
+   about robustness, not availability.~~ Answered 2026-11-03: no. An
+   msvcrt import in the shared-arena HAL hung Windows when a second
+   Direct3D process started (the correction above); the HAL links
+   `-nodefaultlibs` with its own `crt.c`.
+3. ~~pb.h in the 16-bit driver (near pointers, above).~~ Answered
+   2026-11-01: nv50.drv links `pushbuf/pb.c` itself, 16-bit with far
+   pointers and a DPMI selector for each of the pushbuffer, IB ring,
+   control page and fence page (STATUS.md 2026-11-01, D2); the traps of
+   that path are in "16-bit code that talks to the GPU" above.
 4. ~~`fixlink -vxd32` and `-shared` are needed but are not in our tree.~~
    `-vxd32` and `-40`: `tools/gen/w9xfix.py` (byte-identical results,
    "nv50core.vxd: build recipe" above). `-shared`: `w9xfix.py shared` / `check-shared` (2026-11-02), used by
@@ -587,14 +614,19 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
    with the recipe above it loads on Win98 SE, its exports resolve, the
    libgcc 64-bit division, x87 float, msvcrt heap and memcpy work, and
    FreeLibrary succeeds (`tools/win98/hello/loader.c`). MinGW picked image
-   bases 0x6e840000/0x64280000 (private arena); the HAL still wants
-   `--image-base` above 0x80000000 (shared arena) as vmhal9x does.
+   bases 0x6e840000/0x64280000 (private arena); the HAL takes
+   `--image-base` above 0x80000000 (shared arena) as vmhal9x does:
+   0xB0100000 (question 4).
 6. Should the HAL recipe pin `-D__MSVCRT_VERSION__=0x600` so the
    MinGW-w64 headers declare only what Win98 SE's msvcrt.dll (6.x, VC6
    era) provides, instead of the default 0x700 (`_mingw.h` in mingw-w64
    11.0.1 when neither `__CRTDLL__` nor `_UCRT` is set)? It would turn some post-VC6
    CRT calls into compile errors rather than import-audit failures. Not
-   tried; to decide with the real msvcrt export list in hand.
+   tried; to decide with the real msvcrt export list in hand. Since then
+   the HAL links no msvcrt at all (question 2), so the question concerns
+   only guest tools that import msvcrt (gdibench, nvblit); on the host's
+   mingw-w64 13.0.0 the default already reads 0x600 (2026-11-01, table at
+   the top).
 7. ~~Report the `__segname("_TEXT")` load failure to JHRobotics/vmdisp9x?~~
    Written up as `issues/vmdisp9x-ow2-segname-text-fixup.md` for the owner
    to file (CLAUDE.md conventions); nothing in our tree depends on it.
@@ -612,6 +644,6 @@ XMM: Win98 SE saves the XMM registers and MXCSR per thread
 2), so SIMD intrinsics belong only in HAL-specific files. `DllMain` and its
 CPUID check are built `target("no-sse,fpmath=387")`: on a CPU without
 SSE2 the DLL refuses to load with "this CPU has no SSE2" on port 0xE9 and
-DirectDraw runs unaccelerated (checked with `-cpu pentium3`). The HAL now
+DirectDraw runs unaccelerated (checked with `-cpu pentium3`). The HAL
 inherits the application's MXCSR instead of its x87 control word; nothing
 in it depends on the rounding mode.

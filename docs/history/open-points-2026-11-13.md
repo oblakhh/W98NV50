@@ -1,4 +1,11 @@
-# Open points
+# Open points as of 2026-11-13 (archive)
+
+Frozen copy of the open-points list as it stood when the documentation
+was restructured, kept because code comments cite its sections
+("OPENPOINTS.md section 2"). It is not maintained: the live list is
+`docs/open-points.md`; findings recorded here as closed are in the
+knowledge base (`docs/hw/`, `docs/ddi/`, `docs/compat.md`). The merged
+branches on origin named in §1 were deleted on 2026-11-13.
 
 Everything known to be open after phases 0 to 5, in one place (state of
 2026-11-07, branch `p0-hw-bringup`). Each item names where its evidence
@@ -16,22 +23,22 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ## 1. Decisions and actions for the owner
 
-- **DESIGN.md is a living doc that has drifted** (HANDOVER.md §9.1).
+- **DESIGN.md is a living doc that has drifted** (docs/history/handover.md §9.1).
   *2026-11-13:* 18 suggestions laid in the live doc for the owner to
   accept or reject: the 2026-11-07 scope (DX8.1, phase 7 dropped,
   OpenGL wanted), the 256 MB VRAM rule and the repository name that
   only the export had, multisampling done, the C subset's real limits,
-  and a "superseded, see SETUP.md" note on the Fedora environment tab.
+  and a "superseded, see docs/environment.md" note on the Fedora environment tab.
   The phased-plan diagram (a widget) still shows phase 7; it cannot be
   suggested and needs a direct edit. Re-export docs/DESIGN.md once
   they are decided.
-- ~~**DDK-derived headers in `drv16/` and `vxd/`**~~ (HANDOVER.md §9.2):
+- ~~**DDK-derived headers in `drv16/` and `vxd/`**~~ (docs/history/handover.md §9.2):
   done. Decided 2026-11-01 (our own), and so built: `drv16/ddi16/` and
   `vxd/vmm9x.h` were written fresh with SOURCES.md provenance; drv16
   keeps only vmdisp9x's MIT `.c` files with their notices
   (drv16/FORKED.md); nothing includes its `ddk/` headers (checked
   2026-11-13).
-- ~~**The VBIOS image in git**~~ (HANDOVER.md §9.3, §4.6): nothing to
+- ~~**The VBIOS image in git**~~ (docs/history/handover.md §9.3, §4.6): nothing to
   remove. No ROM image is in the history (every blob checked
   2026-11-13; ref/README.md still says ref/dumps would hold one, but
   none was ever added), and the repository is private. The one
@@ -40,7 +47,7 @@ stabilisation and compatibility, then OpenGL (section 6).
   repository goes public, swap it for the synthetic ROM test_bios
   already has.
 - **Merged branches on origin** (`all-integ`, `p0-ddi-headers`,
-  `p1-core-port`, `p1-simgpu`, `p4-shader-*`) can be deleted (HANDOVER.md
+  `p1-core-port`, `p1-simgpu`, `p4-shader-*`) can be deleted (docs/history/handover.md
   §9.5). Nothing of this branch is pushed.
 - **Upstream bug reports to file** (`issues/`, gitignored):
   envytools rnndb CR0C/CR0D/CR35 and the G80 head raster position (ready);
@@ -50,11 +57,11 @@ stabilisation and compatibility, then OpenGL (section 6).
   with an upstream Open Watcom 1.9 build first); QuickInstall's El Torito
   loader dividing by zero under SeaBIOS (ready).
 - **The game list** (DESIGN.md open questions, `tests/games.md`): the
-  owner's games are on the VM's games disk (E:, SETUP.md §4); Unreal
+  owner's games are on the VM's games disk (E:, docs/environment.md §4); Unreal
   Tournament runs, Deus Ex hangs (section 2); the rest of the DX6/7 and
   the DX8 titles are still "to choose"; for phase 7, whether Far Cry 1.3x
   and early Half-Life 2 builds run on 98 SE without KernelEx
-  (`docs/hw/questions.md`; 3DMark03 is confirmed, 3DMark05/06 are out).
+  (`docs/open-points.md`; 3DMark03 is confirmed, 3DMark05/06 are out).
 
 ## 2. Phase 5: Direct3D, fixed function (`hal32/d3d/`)
 
@@ -79,7 +86,7 @@ stabilisation and compatibility, then OpenGL (section 6).
   vertex/index buffers, lock flags), 22-23 (DX8 format list, Z formats),
   and `dp2-responses.md`'s RESPONSECONTINUE. Also open: does the 9.0c
   runtime accept a DX8-level `D3DCAPS8` driver, or must `D3DCAPS9` be
-  there from the start (`docs/hw/questions.md`).
+  there from the start (`docs/open-points.md`).
 - **Colour keying in Direct3D** (D3DRENDERSTATE_COLORKEYENABLE, keyed
   textures; 2026-11-10, branch `op910`): the pixel programs discard
   stage 0's texels within the texture's source key (key `ckey`, the
@@ -108,7 +115,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **Deus Ex hang (owner, 2026-11-09, again)**: the `SwitchToBgnd` and the
   release to the VBIOS at the end of the trace are the owner's
   Ctrl+Alt+Del *after* the hang (the screen capture in
-  ~/nvlegacy-traces/2026-11-09-deusex-hang/ is Windows' "System is busy
+  the capture of 2026-11-09 (not in the repository) is Windows' "System is busy
   waiting for the Close Program dialog" text screen), not something the
   game did; the trace's last HAL lines are the menu's flips, the loading
   itself never reached the HAL (no level texture was created). Not
@@ -189,7 +196,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **Not advertised**: range fog, edge antialiasing, FSAA (T10)
   (3DMark2000's caps list showed them "No" with anisotropy);
   D3DRENDERSTATE_ANTIALIAS is ignored (EnvCube asks for SORTINDEPENDENT on
-  its cube faces). *2026-11-10:* FSAA's code is written (docs/fsaa-plan.md
+  its cube faces). *2026-11-10:* FSAA's code is written (docs/plans/fsaa-plan.md
   F0-F5, commits `p6: fsaa:`), not run: the forced level (`nvset fsaa`,
   the tab) and the DX8 types' machinery are in the HAL behind the setting;
   the format list still advertises no type (rule 1: F6 after `d3d8test
@@ -215,7 +222,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 - **Flips always wait for the vertical blank**: no DDFLIP_NOVSYNC /
   DDCAPS2_FLIPNOVSYNC, so 3DMark2000's numbers are all at 60 Hz (4306
   3DMarks says it runs, not how fast). *2026-11-08: implemented in
-  docs/drivertab-plan.md T3 (vsync application/on/off, frame limit 1/1..1/4,
+  docs/plans/drivertab-plan.md T3 (vsync application/on/off, frame limit 1/1..1/4,
   DDCAPS2_FLIPNOVSYNC/FLIPINTERVAL, DX8 IMMEDIATE and TWO..FOUR); open until
   `ddtest vsync` and `d3d8test present` pass in the VM and the 3DMark2000
   number with `nvset vsync off` is recorded.* A performance pass has not been
@@ -418,7 +425,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 ### Tests not run or only partly
 
 - **Sega Bass Fishing, two scenes without a reference** (2026-11-13,
-  after the flat-shading fix; ~/nvlegacy-traces/2026-11-13-bassfishing/
+  after the flat-shading fix; the captures of 2026-11-13 (not in the repository):
   attract-boat-after.png, attract-underwater-after.png): a white wedge
   under the boat on the left of the boat attract scene (the water close
   to the camera?), and in the underwater scene the water surface shows a
@@ -588,10 +595,10 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 - **Windowed DOS box shows stale text** after a full-screen round trip:
   needs mini-VDD support the VxD does not have (STATUS.md 2026-11-02,
-  HANDOVER.md §0).
+  docs/history/handover.md §0).
 - **Overlays** are not offered (DDOverlay says "no overlays"; Mosquito not
   run). Open hardware question: can the NV50 overlay layer scale YUV
-  (`docs/hw/questions.md`).
+  (`docs/open-points.md`).
 - **Blit operations left to DirectDraw's emulation**: ROPs other than
   SRCCOPY, destination colour keys, key ranges, mirroring, keyed blits
   from surfaces with alpha (`hal32/README.md` H2). Correct, but on the CPU.
@@ -600,7 +607,7 @@ stabilisation and compatibility, then OpenGL (section 6).
   DIB_BeginAccess/EndAccess (`drv16/accel.c`). On the native path the
   display engine's cursor shows every shape (`core/disp/curs.c`,
   `drv16/hwcur.c`; verified on the card through nv50tool, the VM run is
-  pending: docs/modeset-plan.md M8).
+  pending: docs/plans/modeset-plan.md M8).
 - **Gamma ramps: written 2026-11-10, not yet run in the VM.** GDI's
   SetDeviceGammaRamp reaches nv50.drv's DDIGammaRamp (ordinal 32,
   C1_GAMMA_RAMP on the native path), which hands the ramp to the VxD
@@ -658,7 +665,7 @@ stabilisation and compatibility, then OpenGL (section 6).
   type-0x02 kinds (zeta 0x18-0x1b, `docs/hw/bringup.md` "Known gaps"). Z
   stays Z32_FLOAT(_S8), whose 4x/8x compression (C4) made the heap
   unnecessary for FSAA; the precision above what D16/D24 ask is wanted.
-- **Z compression beyond the 4x/8x companions** (docs/fsaa-compression-plan.md
+- **Z compression beyond the 4x/8x companions** (docs/plans/fsaa-compression-plan.md
   C4, STATUS.md 2026-11-10: Z32/Z32_S8_X24 SINGLE at 4x/8x passed and is
   in the HAL). Open: 1x and 2x Z (kinds 0x40/0x41/0x60/0x61) measured
   1.4-2.1x faster at 1x with tags but not run for correctness, and the
@@ -695,15 +702,15 @@ stabilisation and compatibility, then OpenGL (section 6).
   geometry is unknown (16 MiB default; `bringup.md`).
 - **The full set of addresses that raise a PBUS MMIO read fault**
   (0x1100 bit 3) in nv50tool's dump ranges, and what `nv50tool dump` does
-  about them (`docs/hw/questions.md`, STATUS.md 2026-11-01).
+  about them (`docs/open-points.md`, STATUS.md 2026-11-01).
 - **Where the VBE framebuffer lives**: every mode's PhysBasePtr is
   0xFB000000 = BAR3 + 16 MB, which aliased VRAM 0 in the VBIOS's state;
   after `nv50_core_init` turns BAR3 into a VM over instmem it should not,
   yet VBEMP's repaints looked right. To check with REG_PEEK/BAR reads;
-  nv50.drv uses BAR1 (`docs/hw/questions.md`, STATUS.md 2026-11-01).
+  nv50.drv uses BAR1 (`docs/open-points.md`, STATUS.md 2026-11-01).
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma
-  (`docs/hw/questions.md`, DESIGN.md). Moot for the native path, where
+  (`docs/open-points.md`, DESIGN.md). Moot for the native path, where
   gamma goes through the head's LUT (section 4 "Gamma ramps"); the VBE
   path offers none.
 - **Fan control: done 2026-11-06** (core/therm.c, STATUS.md); the modes
@@ -752,7 +759,7 @@ stabilisation and compatibility, then OpenGL (section 6).
     ports); on the card from Linux, not yet in the VM. Open: the MODES
     refresh-list format for Display Properties and flip pacing with the
     second screen on (both to check in the VM).
-    *2026-11-08:* T2 and T5 of docs/drivertab-plan.md written, not yet
+    *2026-11-08:* T2 and T5 of docs/plans/drivertab-plan.md written, not yet
     run in the VM: the settings in `HKLM\Software\nvlegacy\nv50` (the
     VxD reads and writes them), nv50.drv's `NV50_ESC_SETTINGS`, and
     `tab32/nv50cpl.dll` ("GeForce" page: scaling, outputs, vsync, frame
@@ -768,7 +775,7 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ## 7. Environment
 
-- **SETUP.md's verification checklist** still has every box unticked,
+- **docs/environment.md's verification checklist** still has every box unticked,
   though most of it has been in daily use since 2026-11-01 (VFIO
   passthrough without DMAR faults, driverctl both ways through
   `switch-gpu.sh`, nva reads, offline snapshots, nouveau's MMIO dumps in

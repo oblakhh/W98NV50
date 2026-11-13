@@ -1,9 +1,18 @@
-# Handover: from the build container to the hardware
+# Handover: from the build container to the hardware (archive)
+
+Frozen copy of the handover document, kept because provenance files and
+code comments cite its sections ("HANDOVER.md §9.2"). It is not
+maintained: the environment is `docs/environment.md`, the state of the
+project `docs/roadmap.md`, the open items `docs/open-points.md`. The
+decisions it asked for (§9) were all taken: headers written fresh
+(§9.2), no VBIOS image in git (§9.3), read-back counts for phase 1
+(§9.4), the merged branches deleted on 2026-11-13 (§9.5), and the design
+document's home decided on 2026-11-13 (§9.1, `docs/DESIGN.md`).
 
 Written 2026-10-30 at the end of the pre-hardware work. Audience: Claude
 Code (and you) on the Ubuntu 26.04 LTS (GNOME) host of the Z77 rig with the GTS 250 in
 it. Read `CLAUDE.md` first, then this file, then `docs/hw/bringup.md`.
-DESIGN.md and SETUP.md stay the spec and the runbook; this file says what
+DESIGN.md and docs/environment.md stay the spec and the runbook; this file says what
 exists, what has never touched the card, and what to do in which order.
 
 **Nothing in this repository has run on a GTS 250.** Every hardware
@@ -18,12 +27,12 @@ Tournament; phase 6 the same night on his go-ahead after 3DMark2001's
 Nature frames: all 17 tests on the card, 6585 3DMarks, d3d8test 195/0).
 Next, in the order the owner set on 2026-11-07 (DESIGN.md "Scope
 decision"): native modesetting with scaling and clone mode (plan:
-docs/modeset-plan.md), the driver tab, stabilisation, OpenGL. The
+docs/plans/modeset-plan.md), the driver tab, stabilisation, OpenGL. The
 capture card is now the card's only display (owner, 2026-11-07):
 capshot.py sees BIOS, menus and safe mode; under nv50.drv the VBIOS
 lights only the DAC, so no picture there until native modesetting. The VM now has
 a games disk (E:), QEMU's Sound Blaster 16 and the host's keyboard and
-mouse (both Shift keys switch; SETUP.md §4). All of it is on the `p0-hw-bringup` branch (not
+mouse (both Shift keys switch; docs/environment.md §4). All of it is on the `p0-hw-bringup` branch (not
 merged, not pushed).
 
 - **Phase 5** (`hal32/README.md` D0-D7, `hal32/d3d/`): the DX7 DP2 DDI in
@@ -51,7 +60,7 @@ merged, not pushed).
     freed with their top surface and on DestroySurface) are fixed, so the
     gate run's 4306 is superseded by 4318-4320 (three runs). Three review agents
     read the HAL, the VxD and the rules; their fixes are in, the rest is
-    in OPENPOINTS.md. Fan control (core/therm.c, the VBIOS's linear fan
+    in docs/history/open-points-2026-11-13.md. Fan control (core/therm.c, the VBIOS's linear fan
     mode) runs in the VxD: 27 % and 48 C under 3DMark2000.
   - Environment: the host BIOS is set to "Init Display First: PEG"; a USB
     capture card on DVI gives a picture (`tools/vm/capshot.py`, colours
@@ -100,22 +109,22 @@ merged, not pushed).
   - What the 9x runtime really does: `docs/ddi/handoff.md`; hardware
     findings: STATUS.md entries of 2026-11-02.
 - **Next** (order set by the owner 2026-11-07, replacing the one of
-  2026-11-06): phase 6 (docs/phase6-plan.md), then native modesetting
+  2026-11-06): phase 6 (docs/plans/phase6-plan.md), then native modesetting
   with flat-panel scaling (keep proportions by default) and clone mode,
   a driver tab in Display Properties, stabilisation, OpenGL. The phase 5
-  gate and D7 are done. Everything open: `OPENPOINTS.md`.
+  gate and D7 are done. Everything open: `docs/history/open-points-2026-11-13.md`.
   Still open from earlier phases: the windowed DOS box shows stale text
   after full screen (no mini-VDD functions registered with VDD); native
   modesetting (1920x1200, hardware cursor) is the parallel track;
   overlays are not offered (DDOverlay says so).
 - **Dev loop:** drivers go through the transfer disk and a guest restart
-  (SETUP.md "Dev loop"). Test tools and downloads go without a restart on
+  (docs/environment.md "Dev loop"). Test tools and downloads go without a restart on
   an ISO in the guest's CD drive (`xorriso -as mkisofs -J -o x.iso dir`,
   then `vmctl.py hmp change ide1-cd0 x.iso`; the guest sees it as E:).
   The DX7 SDK samples and the game installer are in
-  `~/win98/downloads/dx7sdk/dx7samples.iso` on the host. Samba is
+  a downloads folder on the host (`VM_DIR`, not in the repository). Samba is
   installed now (the guest side of the share is untried). For mouse
-  clicks, run `vmctl.py hmp "mouse_set 2"` first (SETUP.md). The webcam
+  clicks, run `vmctl.py hmp "mouse_set 2"` first (docs/environment.md). The webcam
   may record video for timing questions (watch disk space).
 - **Upstream bugs** we find go to `issues/` (gitignored) for the owner.
 
@@ -156,21 +165,21 @@ Not written yet:
 
 ## 2. Set up the host (once)
 
-SETUP.md sections 1–4 are the runbook. What follows are the steps in order,
-plus what changed or was learned since SETUP.md was written.
+docs/environment.md sections 1–4 are the runbook. What follows are the steps in order,
+plus what changed or was learned since docs/environment.md was written.
 
 ### 2.1 You
 
-1. Hardware and BIOS as SETUP.md §1. **Secure Boot off**: Ubuntu locks the
+1. Hardware and BIOS as docs/environment.md §1. **Secure Boot off**: Ubuntu locks the
    kernel down under Secure Boot, and lockdown refuses both mmiotrace and
    the register reads of envytools' `nva` tools (they mmap
    `/sys/bus/pci/.../resource0`), which the phase-0 dumps need.
    `cat /sys/kernel/security/lockdown` should show `[none]`.
 2. Ubuntu 26.04 LTS with GNOME, kernel arguments and driverctl as
-   SETUP.md §2 (`intel_iommu=on iommu=pt vfio-pci.disable_idle_d3=1`;
+   docs/environment.md §2 (`intel_iommu=on iommu=pt vfio-pci.disable_idle_d3=1`;
    `disable_idle_d3` keeps vfio-pci from putting the idle card into D3hot,
    a precaution against losing POST state (§4.4), not a verified need).
-3. The udev rule from SETUP.md §2 that tags the card `mutter-device-ignore`.
+3. The udev rule from docs/environment.md §2 that tags the card `mutter-device-ignore`.
    Without it GNOME's compositor opens the GTS 250 while nouveau has it,
    and `driverctl set-override ... vfio-pci` blocks until the session lets
    go. Fallback if the rule does not take: do the nouveau steps (§4.2,
@@ -183,7 +192,7 @@ plus what changed or was learned since SETUP.md was written.
 
 ### 2.2 Agent: packages and toolchains
 
-    # SETUP.md §3 apt lines (build tools, QEMU, gcc-mingw-w64-i686-win32, mtools, GRUB ISO tools), then:
+    # docs/environment.md §3 apt lines (build tools, QEMU, gcc-mingw-w64-i686-win32, mtools, GRUB ISO tools), then:
 
     # Open Watcom 2 snapshot (the build that docs/toolchain.md measured was dated Oct 24 2026)
     sudo mkdir -p /opt/watcom
@@ -291,7 +300,7 @@ PBUS 0x1000+0x1000, PFIFO 0x2000+0x2000, PTIMER 0x9000+0x1000, PFB
 0x100000+0x1000, PGRAPH 0x400000+0x10000, PDISPLAY 0x610000+0x10000) and
 convert to nv50tool's format (`# name` lines, then `%06x %08x` per
 register) so the two can be diffed; that converter is small and not
-written yet. Two states, as SETUP.md §7 asks: after modeset (console up),
+written yet. Two states, as docs/environment.md §7 asks: after modeset (console up),
 and after a 3D program (§4.3).
 
 Also record: `nvapeek 0` (BOOT0), `nvapeek 1540` (unit mask, ctxprog.md
@@ -354,7 +363,7 @@ through BAR1 above the VBIOS/VBE area. Run it once `info` looks right.
 
 ### 4.5 VBE mode list
 
-`docs/hw/questions.md` used to name an `nv50tool vbe-modes` command; there
+`docs/open-points.md` used to name an `nv50tool vbe-modes` command; there
 is none, and VBE needs real-mode BIOS calls, so it comes from the VM where
 SeaBIOS runs the card's option ROM (`x-vga=on`). A way that needs no
 screen reading (untested): a GRUB rescue ISO whose `grub.cfg` runs
@@ -373,10 +382,10 @@ question in questions.md.
 
 ### 4.6 VBIOS image
 
-`echo 1 > /sys/bus/pci/devices/0000:01:00.0/rom; cat .../rom > ~/win98/gts250.rom; echo 0 > .../rom`
+`echo 1 > /sys/bus/pci/devices/0000:01:00.0/rom; cat .../rom > $VM_DIR/gts250.rom; echo 0 > .../rom`
 (as root, card on vfio-pci or nouveau), or `nv50tool rom` over VFIO (if
 the file does not start with `55 aa`, use sysfs; see the comment in
-`cmd_rom`). `run-win98.sh` passes `~/win98/gts250.rom` to QEMU when it
+`cmd_rom`). `run-win98.sh` passes `$VM_DIR/gts250.rom` (vm.conf `ROM`) to QEMU when it
 exists. Decode with `ref/envytools/build/nvbios/nvbios`. The image is
 NVIDIA's firmware: ref/README.md says `ref/dumps/` holds it, but keep it
 out of git while the repository is public (your call, §9).
@@ -444,7 +453,7 @@ DESIGN.md's gate is "2D blits on screen, 1 h stress clean". Neither exists:
   (DESIGN.md test levels, "Core"; the multi-channel context-switch risk in
   the risk table).
 - **System-memory paths**: a pushbuffer and a copy source in pinned host
-  memory (aperture 2) over VFIO, as SETUP.md §6 intends; so far only VRAM
+  memory (aperture 2) over VFIO, as docs/environment.md §6 intends; so far only VRAM
   BOs are used.
 - **"On screen"**: under VFIO nothing scans out (nouveau's mode goes away
   with nouveau, PDISPLAY is not ported). Read-back plus the capture dongle
@@ -455,17 +464,17 @@ DESIGN.md's gate is "2D blits on screen, 1 h stress clean". Neither exists:
 
 ## 6. Windows 98 side (VM)
 
-Install per SETUP.md §4 (you): Win98 SE, patcher9x (needed on the i5),
+Install per docs/environment.md §4 (you): Win98 SE, patcher9x (needed on the i5),
 DirectX 9.0c, VBEMP, offline snapshot `clean-install`. Then:
 
-1. **Transfer disk.** SETUP.md formats `transfer.img` as a whole-disk
+1. **Transfer disk.** docs/environment.md formats `transfer.img` as a whole-disk
    FAT32 without a partition table. Windows 98 may not mount an
    unpartitioned fixed disk (unverified). If drive D: does not appear,
    give the image an MBR with one FAT32 partition and address it as
    `mcopy -i transfer.img@@1M` (mtools offset syntax); `tools/vm/deploy.sh`
    then needs the same offset.
 2. **Passthrough boot** with VBEMP on the GTS 250 (`switch-gpu.sh vfio`,
-   `run-win98.sh`); escalation steps in SETUP.md §4. COM1 disabled in
+   `run-win98.sh`); escalation steps in docs/environment.md §4. COM1 disabled in
    Device Manager; check that `serial.log` is written.
 3. **Win98 SE export lists** (docs/toolchain.md "Making the real Win98 SE
    lists"): copy KERNEL32, USER32, GDI32, ADVAPI32, MSVCRT and DDRAW out of
@@ -523,7 +532,7 @@ those tests (rule 1).
    initialisers". Open Watcom 2 accepts them, `//` and inline; the real
    limits are VLAs, compound literals, `_Static_assert` and non-constant
    local aggregate initialisers (CLAUDE.md rule 2, docs/toolchain.md).
-   The Environment setup tab still says Fedora; the repo's SETUP.md §2–3
+   The Environment setup tab still says Fedora; the repo's docs/environment.md §2–3
    now describe Ubuntu 26.04 LTS. Update the living doc and re-export.
    *2026-11-13:* suggestions laid in the live doc (OPENPOINTS §1); the
    export follows once they are decided.

@@ -1,0 +1,754 @@
+# The display: outputs, the VBE path and native modesetting
+
+How the GTS 250's display side behaves, as measured: the connectors and
+the screens used on them, the VBIOS's VBE modes (the fallback path), and
+the EVO display engine our native modesetting drives (`core/disp/`,
+`docs/plans/modeset-plan.md`, `docs/display-policy.md`). "(log DATE)" points at
+the dated entry in `docs/history/hw-log.md`.
+
+Tools: on Linux (card on vfio-pci, VM off) `nv50tool disp-probe`,
+`disp-state`, `disp-init`, `disp-set`, `native-set`, `disp-ports`, and
+`tools/vm/capshot.py` on the capture card; in the VM `tools/win98/
+dispprobe`, `ddtest`, `gammatest`, the VxD's COM1 log, and QEMU's monitor
+(`xp` on BAR0) for register traces while Windows runs.
+
+## Outputs and connectors
+
+| Port (display policy) | DCB connector | DCB entries | I2C (DDC) | nouveau's name |
+| --- | --- | --- | --- | --- |
+| port 1 | 0 | 0 ANALOG on DAC1 (`or` 2), 1 TMDS on SOR0 (`or` 1) | port 0, PNVIO 0xe138 | DVI-I-1 (`disp-probe`, 2026-11-08) |
+| port 2 | 1 | 2 ANALOG on DAC2 (`or` 4), 3 TMDS on SOR1 (`or` 2) | port 1, PNVIO 0xe150 | DVI-I-2, presumably (not checked) |
+
+Every entry may use either head. A connector's two entries share its DDC
+lines, so one EDID read serves both (`disp-probe`, 2026-11-08).
+
+- **EDID over our bit-banged I2C works on both ports**: the capture card's
+  EDID on port 0 (0xe138) identical to nouveau's, on the first try every
+  run (~40 runs); the analog monitor's on port 1 (0xe150), address 0x50
+  acknowledged, on the first try (2026-11-08). The I2C layer names the
+  failing step (address NACK, data NACK, clock stuck).
+- **DAC load detection** (nouveau's `nv50_dac_sense` with the VBIOS's BIT A
+  test value, 497 on this ROM; nouveau's default is 340) takes about
+  10 ms on an idle DAC, with or without the engine initialised. DAC2 with
+  the analog monitor read 0x61b00c = `b81001f1`: bit 31 done, bits 29:27 =
+  7, a load on R, G and B. DAC1 (the capture card's DVI-I) and DAC2 with
+  nothing plugged in read `801001f1`: done, no load. Afterwards the DAC's
+  "not attached" power state is all off (0x61b004 = `10550000`, what
+  nouveau leaves too); a DAC driving a head reads 0x61b004 = `00550000`
+  (2026-11-08).
+- **Analog DDC on the DVI-I connectors**: under nouveau on 2026-11-01 the
+  same analog monitor, then on connector 0 (DVI-I-1), "answered DDC but
+  sent no EDID", nouveau's load detection did not see it, and the output
+  had to be forced on (`echo on > .../card1-DVI-I-1/status`; nouveau picks
+  the analog encoder for a forced DVI-I, `nouveau_connector.c:838`), after
+  which nouveau set 1024x768 and the monitor synced. Through the VBIOS
+  (VBE/DDC) Windows read its EDID the same day ("EV2436W"). On connector 1
+  with our code both the EDID and the load are seen (2026-11-08). Whether
+  connector 0 with an analog monitor reads under our code is not tested.
+
+## The screens used
+
+### EIZO EV2436W (the owner's monitor, analog through a DVI-I-to-VGA adapter)
+
+EDID `ref/dumps/2026-11-08-ev2436w-edid.bin` (read with `disp-probe
+--save`): EDID 1.3, 128 bytes, no extension, "ENC" 2386 "EV2436W"; input
+analog (byte 20 = 0x68); feature byte 0xea (no default GTF); range limits
+55-76 Hz / 31-81 kHz with a maximum pixel clock byte of 0xc8 (2000 MHz:
+meaningless; the card's 400 MHz DAC limit applies); established
+640x480@60/72/75, 800x600@56/60/72/75, 1024x768@60/70/75, 1280x1024@75;
+standard 1600x1200, 1280x1024, 1280x960, 1680x1050, 1280x720 at 60;
+preferred DTD = DMT 1920x1200@60 exactly (193.25 MHz, total 2592x1245,
+sync -+, 59.88 Hz). It is an LCD on VGA: it wants 60 Hz.
+
+### MacroSilicon MS2130 USB capture card ("C1-1 USB3 Video", 345f:2130)
+
+On a DVI-I port through a DVI-to-HDMI cable; the card's only display
+since 2026-11-07. It is a convenience, not a reference sink:
+
+- **It presents an EDID only while its video stream is open.** With the
+  dongle idle nouveau saw both DVI-I connectors disconnected and no EDID;
+  with an ffmpeg reading /dev/video0, DVI-I-1 connected with a 256-byte
+  EDID (`ref/dumps/2026-11-08-ms2130-edid.bin`: "HD TO USB", HJW 2130,
+  preferred CEA 1920x1080@60, two 2560x1440 DTDs (241.7, 256.25 MHz) in its
+  CEA block, standard timings "01 00" (unused, not "01 01")), modes from
+  1920x1080 (2026-11-08). `tools/vm/capview.sh` keeps the stream open
+  before the VM starts so the VBIOS sees the EDID at POST.
+- **It needs up to ~1 s after opening before it shows the input**; until
+  then it sends its own "no signal" picture, flat grey (7, 7, 7); single
+  frames taken 20-25 frames after opening read "no signal" on a running
+  desktop, 35 frames later the desktop, sometimes at once (2026-11-06).
+  `capshot.py` skips 60 frames and exits 3 on the no-signal picture,
+  which reads 128,7,128 after its conversion.
+- **Colour decoding.** On 2026-11-06 the card's black arrived as RGB
+  (0, 133, 0), which is YCbCr (0, 0, 0) converted: the dongle decoded the
+  card's DVI RGB as YCbCr (DVI carries no AVI InfoFrame, and the dongle
+  has no colour-space control: v4l2 offers brightness, contrast,
+  saturation and hue only). The JPEG planes are then the original
+  channels, Y = G, Cb = B, Cr = R (R and B at half horizontal resolution,
+  4:2:2; black comes out (1, 0, 1)); channel order confirmed on the Win98
+  boot logo and desktop. `capshot.py` swaps the planes. On 2026-11-08,
+  with the stream open at POST, the VBIOS treated the sink as HDMI and the
+  colours were right without the swap; on the native path (driven as DVI,
+  no infoframes) `capshot.py --raw` gives right colours (black 0,0,0, white
+  255,255,255) while the default swap heuristic misfires on flat saturated
+  areas (white as 128,255,128). Which setup makes the dongle decode YCbCr
+  is not settled.
+- Its chroma processing smears single-pixel columns (a 2-px I-beam stem
+  read grey 6c instead of 61), so thin features cannot be checked pixel
+  exact through it.
+- **It drops the picture for a pure black border of certain widths** on
+  the native path (see "Scaling").
+- A white-on-dark-blue (0x000060) full frame made it deliver the whole
+  frame in false colours (border 0x010101 as 80/00/80, white as 80/ff/80,
+  the blue as 78/00/c2) for as long as it was shown; white on 0x303030 is
+  right (2c2c2c/ffffff), a flat grey frame too (2026-11-08).
+- On the VBE path it changes the VBIOS's mode list and outputs (below).
+
+## The VBE path (the VBIOS drives the display)
+
+### Mode list
+
+- **VBE 3.0, OEM software revision 98.146.** With the analog EIZO attached
+  (GRUB `videoinfo` in the passthrough VM, 2026-11-01,
+  `ref/dumps/2026-11-01-vbe-modes.txt`): TotalMemory 14336 KiB, 30 modes:
+  8 bpp paletted 320x200 (0x130), 320x240 (0x134), 320x400 (0x131),
+  640x400, 640x480, 800x600, 1024x768, 1280x1024, 1600x1200; 4 bpp planar
+  800x600, 1024x768, 1280x1024; 16 bpp 5:6:5 and 32 bpp 8:8:8:8 at 320x200,
+  320x240, 320x400, 640x400, 640x480, 800x600, 1024x768, 1280x1024,
+  1600x1200. No 512x384, no 15 bpp (5:5:5), no 24 bpp packed, nothing above
+  1600x1200. 320x240 exists at 8/16/32 bpp (0x134-0x136).
+- 27 of them have a linear framebuffer (8/16/32 bpp, 320x200 to
+  1600x1200), as vesamini's VxD and our DPMI path (`drv16/vbe.c`,
+  `tools/win98/vbetest`) both found; LinBytesPerScanLine = width x bytes
+  per pixel everywhere (640x480x32: 2560 ... 1600x1200x32: 6400), 2026-11-01.
+- Mode numbers seen: 0x101 640x480x8, 0x105 1024x768x8, 0x112 640x480x32,
+  0x114 800x600x16, 0x117 1024x768x16, 0x118 1024x768x32, 0x14A
+  1600x1200x32.
+- **The list depends on the attached display, read over DDC at POST and at
+  each 4F02**:
+
+  | Display at the time | Modes | TotalMemory | Evidence |
+  | --- | --- | --- | --- |
+  | the analog EIZO | 27 LFB (30 in all) | 14336 KiB | 2026-11-01 |
+  | the capture card attached at boot (a garbled setup, below) | 18; 1024x768, 1280x1024 and 1600x1200 gone, 800x600 the largest | 1920 KB | 2026-11-04 (list not logged) |
+  | the capture card streaming at POST (TMDS lit) | 28 | 5120 KB | 2026-11-06, 2026-11-08 |
+  | the capture card not streaming (DAC only) | 27 | 7552 KB | 2026-11-06, 2026-11-07 |
+
+  After a 3DMark2000 run the VBIOS refused 4F02 for 1024x768 (0117, 0118:
+  AX 014F) while 800x600 (0114) still set; a fresh POST set 1024x768 again
+  (2026-11-06). nv50.drv falls back to the largest offered mode inside the
+  requested one (`FallbackMode`).
+- With the capture card not streaming, both SORs are powered off (bit 0 of
+  0x61c004/0x61c804 clear, the bit nouveau's `g94.c` sets to power one
+  up) and head 0 drives the DAC at 1024x768@60 (1344x806, 65 MHz): no
+  picture on the capture card (2026-11-06). With it streaming the VBIOS
+  lights TMDS and the desktop is on the capture card, 1024x768x32 scaled to
+  1080 lines (2026-11-08).
+
+### Mode sets
+
+- 4F02 with bit 15 (keep memory): nv50.drv sets it because otherwise the
+  VBIOS clears the framebuffer with `rep stosw` through the banked 64 KB
+  VGA window (C000:4535), and under passthrough QEMU traps every one of
+  those writes: a 1600x1200x32 set took about a minute (2026-11-01).
+- 4F06 (logical scanline): at 800x600x8 the VBIOS gives 832 bytes when
+  asked for an aligned pitch (2026-11-02; the 2D engine needs 64-byte
+  pitches).
+- A VBE mode set leaves the BAR VM registers alone (`docs/hw/card.md`).
+- The VBIOS's own modes work as a fallback modesetter for a vmdisp9x-style
+  driver: vesamini ran 640x480x32 (VBE 0x112, pitch 2560) and 1024x768x32
+  (0x118, pitch 4096) without a restart (2026-11-01).
+
+### Framebuffer address
+
+Every mode's PhysBasePtr is **0xFB000000**, which in the VM is BAR3 + 16 MB
+(BAR3 at 0xFA000000, 32 MB; QEMU `info mtree`: "BAR 3 mmaps[0]"), not
+BAR1. vesamini drew through 0xFB000000 and nvblit through the GPU at VRAM
+0 / BAR1 offset 0, and both showed on the monitor, so in the VBIOS's state
+BAR3 + 16 MB aliases VRAM 0 (2026-11-01). Our drivers use BAR1 (GET_INFO
+`bar1_lin`). Open: after `nv50_core_init` BAR3 is a VM over instance
+memory, so 0xFB000000 should hit instmem + 16 MB, yet VBEMP's repaints
+after our init looked right.
+
+### Display start (VGA CRTC)
+
+`tools/win98/dispprobe` (nv50.drv's escape 0x4E39 calls VBE 4F07, the
+probe diffs registers read through the VxD and reads the VGA CRTC through
+ports 3D4/3D5), 2026-11-02:
+
+- 4F07 moves the picture (photographed: start 384 lines down). It keeps
+  the start in the VGA CRTC registers **in 4-byte units: CR0D bits 7:0,
+  CR0C bits 15:8, CR35 bits 23:16**, at 8 bpp too (y = 410 / 512 / 819 /
+  1600 at pitch 640: CR35 1 / 1 / 1 / 3). envytools' nv_vga.xml calls
+  CR0C/CR0D CURSOR_ADDR; CR35 read 0 through the ports even after writing
+  0x57 to CR1F.
+- **The display engine mirrors the CRTC registers byte by byte at
+  0x619400 + index** (rnndb PDISPLAY.VGA.CR): starts of 0 / 1 / 3 / 64 / 65
+  / 767 lines and 7 pixels at 1024x768x32 read 0x61940c = 00 / 04 / 0c / 00
+  / 04 / fc and 0x0700, 0x619434 (CR35 in bits 15:8) = 0 / 0 / 0 / 0x100 /
+  0x100 / 0xb00. Nothing else in 0x600000-0x61ffff or 0x640000-0x64ffff
+  followed the start (blocks reading 0xffffff04, 0x00000004 or 0x0000003f
+  change between reads: unclaimed addresses).
+- **A byte write to the mirror clobbers the dword's other three
+  registers.** Writing CR35 as a byte (0x619435) left CR34 at 0x38, then
+  0x07, where 4F07 to the same start kept CR34 at 0; at 8 bpp that junk
+  showed as noise after DDEx1's first flip (at 32 bpp nothing visible).
+  Earlier, three byte writes CR35, CR0C, CR0D in a row read back with CR0C
+  at an older value in 2 of 20 starts (0x138000 read 0x100000, 0x133000
+  read 0x139000), which a read after each write cured. The VxD writes
+  every CRTC register as its dword, read-modify-write; the fake BAR0 in
+  `core/tests` puts junk into the other bytes of a byte write there
+  (2026-11-02).
+- **The display takes a new start when the line counter reaches the
+  picture's height**, 33 lines before the blank: the display fetches a
+  frame from counter 0 on and shows it 33 lines later, taking the next
+  start once the fetch is done, so a flip cannot tear. `ddtest latch`
+  (a white buffer at line L1, black again at L2, then 8 black frames,
+  6 s per case, webcam at 30 fps with 33 ms exposure; a white frame shows
+  as mean luma 222 against 45-67):
+  - 640x480 (counter 0 = sync, total 525, picture 33..512 by the timing
+    registers): white at 100 then black at 300 of the same frame was never
+    seen (the start is latched, not taken at once); white at 100, 350, 420,
+    450, 465 or 475 with black at line 5 of the next frame was seen; white
+    at 480, 485, 495, 505 or 520 with black at 5 or 40 of the next frame
+    was not.
+  - 1024x768 (total 806, picture 33..800): white at 700..766 seen, at 770,
+    776, 790 or 803 not.
+  - `ddtest band` (palette entry 0 white from line x1 to x2) shows on
+    screen rows ≈ x - 33..36, as the timing registers say.
+  SCANOUT_STATUS reports this point as `take_line` (API 3).
+- 4F07 with BL = 0x80 (set during vertical retrace) takes 32 ms a call;
+  the VxD's register path takes microseconds (a REG_PEEK is 1.35 us).
+
+### Line counter and timing
+
+- **The head's line counter 0x616340** runs 0..805 at 1024x768@60
+  (vertical blank lines 801..32, sync 0..4); nouveau's timing registers
+  0x610ae8.. agree. VGA input status bit 3 (3DA) is set 0.7 % of the time
+  (the 5 sync lines). Idle, the counter wraps 60 times per QPC second
+  (2026-11-02).
+- **On a digital output the VBIOS scales and the head registers lie**:
+  ddtest's flip cases at 640x480 saw GetScanLine 0..1079 with the capture
+  card on DVI, because the VBIOS runs a native 1080-line timing and
+  stretches the picture to 16:9 (a Mac's 4:3 output keeps its aspect on
+  the same capture card); the head's timing registers meanwhile read
+  800x525 at 25.18 MHz, VBLANK 34..514 (a 640x480 VGA timing) while the
+  screen was at 1024x768 (`xp` on 0x610ad0..0x610b00, head 1 placeholders),
+  so scaling the counter by them does nothing. Flips still paced at 60 a
+  second (2026-11-06). Nothing can convert this on the VBE path; the native
+  path reports the desktop's rows.
+
+### Palette
+
+- In VBE's 8 bpp modes the palette works through the VGA DAC ports
+  (640x480x8, VBE 0x101: colours right), 2026-11-01. Open: whether DAC
+  port writes change the LUT in the direct-colour VBE modes.
+- **The display engine mirrors the DAC at 0x619800**, and writing it is
+  the DAC the display uses: a 256-entry SetEntries through the ports took
+  8.4 ms (768 trapped OUTs in the system VM), through the VxD's
+  PALETTE_SET into the mirror 0.45 ms, about 19x faster; all 256 entries
+  and a 64-entry update read back right through the ports (`ddtest` at
+  640x480x8, 2026-11-02).
+
+### The VBIOS's EVO state under a VBE desktop
+
+Read with QEMU `xp` on BAR0 while Windows ran VBE mode 0x118
+(1024x768x32) with the capture card driven by the VBIOS (2026-11-08):
+
+| Register | Value | Meaning |
+| --- | --- | --- |
+| 0x610024 | `0x00000100` | INTR_1 bit 8: the VBIOS's handover request; nouveau's "steal from VBIOS" branch of `nv50_disp_init` runs on a native init |
+| 0x6194e8 | `0x00000803` | |
+| 0x610200 | `0x48070008` | core channel off; the picture is not an EVO channel's |
+| 0x610010 | `0x00000001` | the VBIOS's EVO instance block at VRAM 0 |
+| 0x610030 / 28 / 2c | 0 / 0 / 0 | |
+| 0x610b70, 0x610b74 | `0x101`, `0x101` | both SORs attached (assembly and armed) |
+| 0x610ad0 (head 0) | `0x02824414` | 148500 kHz |
+| 0x610af8 (head 0) | `0x04650898` | total 2200x1125: the VBIOS runs CEA 1080p60 and scales the 1024x768 desktop itself |
+| 0x61c004 / 0x61c804 | `0x00000001` / `0x10000000` | |
+
+For comparison: nouveau driving the analog monitor (2026-11-01 dump)
+leaves 0x610200 = `2d0b001b`, 0x610204 = `01085633`, 0x610010 =
+`003fbb09`, 0x61c004/0x61c804 = `10000001` (SORs powered) with 0x610b70/74
+= 0 (no SOR attached) and head 0 at 65000 kHz (0x0080fde8); driving TMDS
+(2026-11-08) 0x610b70/74 = 0x101, head 0 2200x1125, 0x61c004 = 1, 0x61c804
+= `10000001`. A VM-POSTed card handed to Linux shows EVO idle: 0x610010 =
+1, 0x610200 = `48000008`, head 0 at a placeholder 8x5 timing, 0x6194e8 = 0,
+0x610024 bit 8 clear (2026-11-08).
+
+## Native modesetting (EVO)
+
+### Engine init and the VBIOS handover
+
+- `disp-init` (2026-11-08): the caps copies, 0x610010 = inst >> 8 | 9,
+  0x61002c = 0x370; the core channel comes up (0x610200 = `c909001b`,
+  then `490e001b` idle); SET_CONTEXT_DMA_NOTIFIER + SET_NOTIFIER_CONTROL +
+  UPDATE completes (notifier `0bef0001` with a timestamp);
+  GET_CAPABILITIES reads back `0x00345575` in notifier word 1. **An UPDATE
+  without a head change raises no supervisor interrupt.**
+- **The handover runs on the first native init in the VM** (INTR_1 bit 8
+  set under VBE, above); the handshake is nouveau's, unchanged, and took
+  3 us (VM, 2026-11-08). The hardware clears 0x6194e8 bit 1 3 us after
+  bit 0 is cleared. The init also runs the handshake on 0x6194e8 bit 1
+  alone (INTR_1 bit 8 may have been acked long before).
+- The VxD never POSTs; it relies on the VBIOS having initialised the
+  display. A native set after only the init-script POST completes dark
+  (below, "Recovering a wedged engine").
+
+### The core channel
+
+- **The EVO ctxdmas need nouveau's access bits**: flags0 `0x0019003d`
+  (ACCESS_RW 0x80000 | PRIV_US | VRAM | 0x3d; dispnv50 asks
+  `NV_DMA_V0_ACCESS_RDWR`, usernv50.c adds 0x00080000). With `0x0011003d`
+  (ACCESSRW USEVM) the engine answers ERROR 4 INVALID_ARG code 84 on
+  SET_CONTEXT_DMA_NOTIFIER (2026-11-08). The LUT and cursor buffers use
+  the same words.
+- The push buffer is a 4 KiB VRAM buffer object (0x610204 target 01;
+  nouveau uses host memory, target 03).
+- **A core channel left running must be deactivated (0x610200 bits 4 and
+  1:0 off, as `nv50_disp_core_fini`) before its push address is
+  rewritten**, else the first method after the re-init gives ERROR 1
+  PUSHBUFFER_ERR code 02 (2026-11-08).
+- **Deactivating the core channel blanks the display**: after nouveau's
+  core-fini sequence on our running mode the method mirror reads the
+  placeholder state in both copies (HEAD 0 0814 = `00050008` armed and
+  assembly, SOR 0600 = 0, 0860 = 0) and the capture card shows "no
+  signal". The "channel off, scanout on" state the VBIOS leaves after a
+  VBE set is not reachable by deactivating a channel that owns the heads:
+  the VBIOS drives its picture outside EVO. The VxD never deactivates the
+  engine while the desktop is on it; `nv50tool --keep` leaves the channel
+  running at exit (2026-11-08).
+- The deactivation's state wait (0x001e0000 clear) passes in 32 ms on an
+  idle channel (`0x49000008`, both at the takeover of a channel left
+  running by a previous run and at a normal fini) and **times out whenever
+  a supervisor request is outstanding** (`0xcb0d0008` with a stage-2
+  request stalled, `0x8f0d0008` later; earlier `0x490e0008`). The channel
+  the VBIOS leaves after a DOS box reads `0x0d02001b`, and `0x0d020008`
+  after the deactivation: nouveau's "unstick" state `(ctrl & 0x009f0000)
+  == 0x00020000`, which the wait treats as finished (a foreign channel is
+  capped at 100 ms).
+- A mode set stays up after nv50tool exits (vfio's release does not reset
+  PDISPLAY), and a second `disp-set` over the live mode works (channel
+  deactivated and re-initialised, OffInt1/OffInt2 of the armed SOR run,
+  three stages again).
+
+### The supervisor
+
+- A head change raises three supervisor interrupts (0x610024 bits 4, 5,
+  6) with 0x610030 = `2a0` / `2b0` / `2b0`. **Stage 1 arrives within the
+  same millisecond as the UPDATE, stages 2 and 3 a few ms apart**
+  (2026-11-08). The stages run nouveau's sequence: 1.0 OffInt1 of the
+  armed OR; 2.0; 2.1 the VPLL; 2.2 the OnInt2 script of each OR plus the
+  RG clock divider and the OR clock; 3.0 the clock-compare script (none for
+  this ROM's TMDS output).
+- **0x610030 has no "request pending" indicator** (rnndb names bit 31
+  PENDING): it reads `0x2a0` idle and with a stage-1 request stalled alike,
+  `0x2b0` at stages 2 and 3. **An outstanding request shows as 0x610200
+  bit 31** (channel busy): `0xcb0d001b` while a request waited,
+  `0x2d0b001b` with the mode complete; a channel is also busy briefly on
+  every UPDATE. A by-hand ack (0x610030 = 0x80000000) with the stage-1
+  request stalled moved the engine on (INTR_1 raw 0x20, stage 2; 0x610030
+  = 0x2b0).
+- **An ack written while no request is outstanding latches 0x610030
+  bit 31** (`0x800002b0`) and does not clear by itself (writing 0 clears
+  it; the next ack latches again). That bit is rnndb's PENDING: the ack,
+  not the request. The code never acks twice and never acks a request the
+  ISR has not recorded.
+- **A stage 2 run with stale state leaves the engine busy for good**:
+  with stage 1 dropped by a test hook, stage 2.2 looked up the "on"
+  script with link 3 ("missing IEDT RS for 01:01") and the SOR was not
+  configured; stage 3 never came (3 s of polling), 0x610200 stayed
+  `0x8f0d001b`, the deactivation left `0x8f0d0008` busy, a re-init timed
+  out on the busy bit (ours and nouveau's: "disp: core fini: 8f0d0008",
+  "core827d allocation failed: -16", probe failed), and acks only latched
+  (2026-11-08). The supervisor therefore never skips a stage, and a
+  failed set is not retried before 0x610200 bit 31 is clear.
+- Our supervisor runs the scripts and clocks of **every** OR attached to a
+  head (`super_ior_next`); nouveau's `nv50_disp_super_ior_asy` takes the
+  first only (DRM never gives a CRTC two encoders). That is what makes a
+  one-head clone (DAC and SOR) work.
+
+### Heads, ORs and clocks
+
+**TMDS at 1080p60** (`disp-set`, head 0 -> DCB 1, SOR0, link 3, from a
+VRAM BO at 0x1010000, A8R8G8B8, pitch 7680; 2026-11-08):
+
+- stage 2.1 VPLL0 = `10000611` / `00020014` / `200a0016` = 148500 kHz (the
+  values nouveau left); stage 2.2 OnInt2 script 0xb661 (31 opcodes, 19
+  writes, incl. 0x61c00c/10/14/18 and the 0x61c0e8/ec INIT_XLAT pairs from
+  0x21048), RG clock 0x614200 div 0, SOR clock 0x614300 & 0x707 = 0;
+  stage 3.0 no script (the TMDS ocfg's clkcmp[1] = 0, "missing IEDT RSS 1",
+  nouveau's OUTP_DBG case).
+- Armed: head 0 total 2200x1125, blank 2111-191 / 1120-40, sync end 43/4,
+  148500 kHz, 0x610b70 = 0x101, 0x610200 = `2d0b001b` (nouveau's value
+  exactly), 0x61c004 = 1, 0x61c030 = `38800`.
+- The test pattern (8 bars, 1-pixel white border, 1-pixel black line,
+  grey ramp) is on the capture card pixel for pixel: border at rows 0/1079
+  and columns 0/1919, bars 240 px wide, no cropping or scaling.
+- **Dump diff against nouveau's TMDS state** (rule 5; PDISPLAY
+  0x610000-0x61ffff after `disp-set` against
+  `ref/dumps/2026-11-08-nouveau-tmds.txt`): every head 0 method mirror
+  word we push matches (0x610ad0 824414, 0x610ae8 2800bf, 0x610af0
+  460083f, 0x610af8 4650898, 0x610b00 4002b, 0x610b08 1, 0x610b10 27d,
+  0x610b18/40/48/50 4380780, 0x610b20 101e00, 0x610ac8 cf00, 0x610a38
+  f0000001, 0x610a18 301, 0x610ab8 100, 0x610a70 2, 0x610ae0 40000,
+  0x610b70 101, 0x610b9c f0000000, 0x610bb8 0), as do VPLL0,
+  0x614200/0x614300, 0x61c004/008/00c/010/018/01c/030 and 0x610200.
+  Explained differences: 0x610010 (our instance block at 0x3fef0000),
+  0x610204 (push buffer in VRAM), 0x610028 (nouveau enables the error
+  interrupt of all 9 channels), 0x610210-0x610280 and the base/overlay
+  mirrors 0x610858-0x610918 / 0x617858-0x617918 (nouveau's base, overlay
+  and cursor channels; we have the core only, so HEAD_SET_OFFSET 0x610a84
+  carries the surface, 0x10100, where nouveau's is 0), 0x6165xx and
+  0x61733c (nouveau drives the sink as HDMI with infoframes; we send DVI),
+  0x614a80 (DAC1 clock: nouveau's `nv50_dac_clock` ran once), 0x618xxx /
+  0x619xxx (legacy VGA CRTC and palette state), 0x616340/44 (raster
+  position), 0x61c090-9c (scrambler values), 0x610018 and 0x610080 (a
+  counter; the last error record). **Unexplained, harmless so far**:
+  0x61c0e4 bit 13 (`80002300` vs `80000100`), 0x610090/98/a0 (0x82c/80c vs
+  0x80), 0x610c00-08 (5 vs 2004), 0x610c38 (11 vs 9), 0x616110 bit 7,
+  0x616310 bit 1, 0x616404, 0x616470: candidates for nouveau's HDMI/audio
+  enable or its other channels.
+
+**DAC** (`disp-set --out 2`, the EIZO on port 2; 2026-11-08):
+
+- DAC alone arms every timing asked: the EDID's 1920x1200 at 193250 kHz
+  (head 2592x1245, DAC polarity 1: hsync negative) and DMT 1024x768@60
+  (65000 kHz, 1344x806, polarity 3, VPLL N1 34 M1 2 N2 17 M2 15 P 3);
+  colour bars on the monitor, four times in a row, also after a release
+  and `disp-probe` (the owner watched).
+- Against nouveau driving DAC2 from head 1 at 1920x1200
+  (`ref/dumps/2026-11-08-nouveau-dac-clone.txt`): the DAC block
+  0x61b000-6c identical except 0x61b064 (apparently a counter); the clock
+  registers 0x614104/108 equal nouveau's head-1 0x614904/908; 0x615280
+  differs only in bits 14/15, which follow the owning head.
+- **Head register 0x61630c** (undocumented in rnndb) reads `50000000` with
+  a SOR only (ours and nouveau's) and `41020000` whenever a DAC is on the
+  head, clone included: a status that follows the attached OR, not a
+  fault.
+- The very first DAC-alone run (1024x768, right after the monitor was
+  plugged in) showed no signal and could not be reproduced; most likely
+  the monitor's input scan or deep standby after plugging. Unexplained.
+
+**One head, two ORs (clone)** (`disp-set --out 1,2`; 2026-11-08):
+DAC_SET_CONTROL(2) = 1 (OWNER HEAD0, RGB_CRT) + DAC_SET_POLARITY(2) = 0,
+SOR_SET_CONTROL(0) = 0x101, one UPDATE; the three stages run, stage 2.2
+runs the OnInt2 script of each OR (dcb 2's 0x11bb, dcb 1's 0xb661) and
+sets both OR clocks (0x615280, 0x614300); armed DAC2 owner 1 proto 0, SOR0
+owner 1 proto 1, 0 errors, DAC2 power `00550000`. The monitor accepts CEA
+1080p60 (148.5 MHz) over VGA; the capture card shows the pattern pixel for
+pixel, as without the DAC.
+
+**Two heads** (display policy, `disp-set --out 1 --out2 2 --src
+1024x768`; 2026-11-08, night): head 0 SOR0 at 1080p60, head 1 DAC2 at the
+EIZO's 1920x1200 (2592x1245, 193.25 MHz, sync -+, picture 1600x1200
+aspect), one UPDATE, three stages (SUPERVISOR 0x7e0/0x7f0: both heads),
+dcb 2's OnInt2 script for head 1, 0 errors; head 0 unchanged on the
+capture card. Against nouveau's DAC clone dump: VPLL1 0x614900-908,
+0x614a00, 0x615280, the DAC2 block 0x61b000-0c, 0x610b68/6c and head 1's
+raster/clock mirror (0x611010-0x611040) identical; different: head 1's
+surface, viewport and cursor words (another source size; our cursor on),
+0x611000/04 (`00401004` ours, 0 nouveau's), 0x611154/60/6c (0 ours, 1
+nouveau's), 0x6111c8/cc, 0x61b010 (`30000601` ours, `00000601` nouveau's;
+bits 28-29 unexplained) and 0x61b064 (a counter).
+
+- **One UPDATE carrying both heads' HEAD_SET_OFFSET completes after the
+  later of the two heads' vertical blanks** (`--flip-test`, notifier
+  UPDATEs): head 1 at 75 Hz (1312x800) against head 0 at 60 (1125 lines):
+  pushed at lines 944/241, done 9.3 ms later at head 1's blank start (798)
+  with head 0 long past its own (1121); pushed at 803/715, done at head 0's
+  1119 with head 1 past its blank. **Head 0 alone completes at its line
+  1119-1121**, the active end, which is the `take_line` the native
+  SCANOUT_STATUS reports. The OFFSET method mirrors (0x610a84/88 +
+  h * 0x540) change 30 us after the push, before any blank, so whether
+  head 0 latches at its own blank while the UPDATE waits for head 1 is not
+  visible in any register found.
+- One UPDATE also swaps the primary: DAC2 from head 1 to head 0 and SOR0
+  from head 0 to head 1 (nouveau commits the detach first, then the
+  attach), three stages, 0 errors (`native-set --primary 1 --secondary on
+  --then-primary 2`).
+- Both cursor channels come up as nouveau's chid 7 + head: 0x610270 and
+  0x610280 read `00010005`, the user pages at BAR0 0x647000 and 0x648000,
+  FREE 4.
+- A release turns head 1 off first (OffInt1/OffInt2 scripts of dcb 1 on
+  head 1, SOR0 detached), then the cursors and the engine, 0 errors.
+
+### Scaling
+
+`disp-set --src WxH --scale m` (VIEWPORT_SIZE_IN = source,
+VIEWPORT_SIZE_OUT = nouveau's `nv50_head_atomic_check_view` result,
+scaler TAPS_1) on the capture card's 1080p60; measured with capshot and
+PIL (columns/rows above luminance 60; the pattern's 1-pixel white border
+makes the edges exact), 2026-11-08:
+
+| Source, mode | Picture on 1920x1080 |
+| --- | --- |
+| 640x480 aspect | 1440x1080 at columns 240-1679 (240 black a side) |
+| 640x480 full | 1920x1080 |
+| 640x480 none | 640x480 at columns 640-1279, rows 300-779 |
+| 800x600 centre | 800x600 at 560-1359, rows 240-839 |
+| 1024x768 aspect | 1440x1080 at 240-1679 |
+| 1280x1024 aspect | 1350x1080 at 285-1634 |
+| 1920x1200 aspect | 1728x1080 at 96-1823 |
+
+- **The hardware centres the out viewport**: there is no POINT_OUT method
+  on 507d and no offset of ours. Odd sizes scan out too (1351 wide: 285
+  left, 284 right; 1920x1079: rows 1-1079).
+- nouveau's centre mode clamps each side on its own when the desktop is
+  larger than the screen (1920x1200 on 1080p came out 1920x1080, squashed);
+  ours keeps the proportions in that case (1728x1080, columns 96-1823).
+- **The core surface's pitch must be a multiple of 256 bytes** (the
+  STORAGE pitch field): disp-set pads it (1350 wide -> 5632); a bad pitch
+  fails loudly.
+- **A pure black border of certain widths makes the MS2130 drop the
+  picture.** With OVERSCAN_COLOR 0 (nouveau's value) these out-viewport
+  widths on the 1920 raster left the capture card on its no-signal
+  picture, every time (1350: 8 of 8 runs, with bars, flat grey or flat
+  white pictures): 1328, 1336, 1341, 1343, 1346, 1349, 1350, 1353, 1354,
+  1356, 1620, 1904. Fine: 640, 1337-1340, 1342, 1344, 1345, 1347, 1348,
+  1351, 1352, 1355, 1360, 1376, 1440, 1616, 1728, 1913, 1920. No alignment
+  rule fits (1328 and 1904 are multiples of 16, 1351 is odd and fine);
+  PDISPLAY dumps of 1350 and 1348 differ only in the viewport words, the
+  derived raster window 0x616348/4c (= hblanke + 1 + x, + width) and
+  counters, no error bit. A red border (ff0000) fails the same way; any
+  border with no zero channel works: 808080, 101010, 010101, 000010 tested
+  at 1350, 1349, 1328, 1620, 1904. Black *picture* content of the same run
+  lengths is fine, so it is the border region the sink sees differently
+  from picture black. `nv50_disp_overscan_color` defaults to `0x010101`
+  (visually black); with it the whole set above passed in one run.
+
+### Framebuffer placement
+
+- The native framebuffer starts at **VRAM 1 MiB** (`NV50_NATIVE_FB_OFFSET`,
+  API 5): the desktop at VRAM 0 overwrote the VBIOS's VGA planes, font and
+  EVO instance block in the first 256 KiB (rule 6; the "comb" seen on the
+  return from a DOS box). It lies inside the BAR1 scanout window, pitch =
+  width x bytes rounded up to 256 (also a 64-multiple for the 2D engine).
+  With it: d3d8test 195/0, d3dtest and ddtest 0 failures, Dink Smallwood
+  640x480x8 and back, shutdown with the quiet release powers the VM off
+  (VM, 2026-11-08).
+- The native mode table: 640x480, 800x600, 1024x768, 1280x1024, 1600x1200,
+  1920x1080, 1920x1200 at 8/16/32 bpp (21 modes). 1920x1080 and 1920x1200
+  desktops look and work as they should (the owner, 2026-11-08).
+
+### Flips on the native path
+
+- SCANOUT_BASE pushes HEAD_SET_OFFSET + UPDATE with no notifier (256-byte
+  aligned offsets); the head takes it at the vertical blank (above).
+- SCANOUT_STATUS reads the head's raster (the sink's timing: 1125 lines at
+  1080p) with `take_line` = active end, and names the desktop's rows
+  (`pic_first/pic_lines/src_lines`), so the HAL's GetScanLine reports the
+  desktop's line under scaling; ddtest's GetScanLine check passes on the
+  digital output (VM, 2026-11-08).
+- One start is pending at a time; the depth of the EVO UPDATE queue is not
+  measured.
+
+### The LUT: palette and gamma
+
+- 8 bpp: format I8 through the head's LUT, LORES; the table is
+  double-buffered (two tables 4 KiB apart in one 8 KiB BO, 257 x (R, G, B,
+  pad) u16, value << 6, entry 256 = entry 255, head507d_olut_load's
+  layout), switched with an UPDATE. Dink Smallwood's 640x480x8 palette is
+  right on the native LUT, on the capture card and in clone on the monitor
+  (2026-11-08).
+- **Gamma at 16/32 bpp**: the LUT armed HIRES (BASE_LUT_LO bit 30,
+  LUT_LO `c0000000`), 257 entries of the ramp as 11 bits << 3 (each entry
+  `drm_color_lut_extract(v, 11) << 3`), read back through the method
+  mirror (GAMMA_LUT): 0 wrong; at 8 bpp LORES with the palette through the
+  ramp; the identity turns the LUT off again at 16/32 bpp (`gammatest`,
+  VM, 2026-11-10).
+- On the capture card at each hold: the "half" ramp puts the brightest of
+  16 grey bands at 135,135,135 (8,8,8 the darkest); "channels" at 255,126,0
+  (R full, G half, B none: the channel order is right); the same at 8, 16
+  and 32 bpp and through GDI, DirectDraw and Direct3D 8. GDI's
+  SetDeviceGammaRamp, IDirectDrawGammaControl and D3D8's SetGammaRamp all
+  end in the display driver's gamma DDI.
+- **The hardware cursor is outside the LUT** (it stays white under any
+  ramp, and an inverted 8 bpp palette leaves its white pixels ffffff).
+- Resets: releasing the DirectDraw primary with the "half" ramp set,
+  DirectDraw put the identity back itself; a child process killed with a
+  ramp set had the identity back 203 ms later (the VxD's reset at process
+  death); every mode set and release also loads the identity (VM,
+  2026-11-10).
+
+### Hardware cursor
+
+`core/disp/curs.c`, `nv50tool disp-set --cursor`, captures of the
+1024x768 desktop aspect-scaled onto 1080p (columns 240-1679, scale
+1.40625), pixel values sampled; 2026-11-08:
+
+- **The cursor PIO channel (chid 7) comes up as nouveau's `pioc_init`
+  says**: 0x610270 reads `0x00000004` before, `0x00010005` after (state 1,
+  enabled); FREE (0x647008) reads 4 at every write (685 positions in one
+  walk, none waited); deactivated, 0x610270 reads `0x00000004` again. The
+  head's cursor methods (0x880/0x884/0x89c, mirror 0x610a58/0x610a9c/
+  0x610c68) go with an UPDATE; no error interrupt in any run.
+- **COMPOSITION_XOR is GDI's AND/XOR cursor model, pixel for pixel** (a
+  64x64 test image over a yellow 0xffff00 bar): alpha 0xff white and black
+  show opaque (ffffff, 000000); alpha 0x00 white shows the screen XOR the
+  colour (0000e8 = blue); alpha 0x80 red XORs too (15ff00 = green). So
+  0x00000000 is transparent, 0x00ffffff inverts, 0x00rrggbb is screen ^
+  colour and 0xffrrggbb opaque: every Windows cursor, inverting pixels
+  included (the I-beam over the grey ramp: 9e -> 6c; the arrow with an
+  inverting shadow), is a hardware cursor. ALPHA_BLEND is a straight blend
+  (alpha 0 transparent, 0x80 red over yellow = ff7e00); PREMULT_ALPHA_BLEND
+  XORs an alpha-0 pixel as well and blends the rest. rnndb names these
+  three modes and nothing else; nouveau uses ALPHA_BLEND only.
+- **A W32_H32 cursor reads 256-byte rows**: a packed 32x32 image (128-byte
+  rows) came out squashed to half its height (every other row) over the
+  previous run's 64x64 image still in that VRAM. nouveau never shows a
+  32x32 cursor (DRM's cursor is 64x64). Every image is laid out 64x64, the
+  shape at the top-left, the rest transparent.
+- **Composed before the scaler**: the 64x64 cursor at desktop (100,100)
+  appears at capture (379,140) as a 91x91 square (100 x 1.40625 + 240,
+  64 x 1.40625). Positions are desktop pixels in every scaling mode, and
+  the cursor scales with the picture. **Composed after the LUT** (above).
+- **Signed positions and clipping**: the point register takes the image's
+  top-left as signed 16 bits (hot spot 0 in CONTROL_CURSOR): the arrow at
+  (-6,-6) shows its lower-right part in the corner (10x12 px), the colour
+  arrow at (1010,750) is clipped at the picture's bottom edge; a cursor
+  entirely off-screen shows nothing and raises nothing.
+- In the VM (2026-11-08): every USER shape (arrow, I-beam, hourglass) went
+  to the hardware (xor, 64 x 64), 0 software fallbacks; the arrow is on
+  the screen and not in VRAM (capture against a memsave of the
+  framebuffer); the I-beam over Notepad inverts the letters while text is
+  typed under it, and the framebuffer has no hole afterwards; dragged
+  windows and selection rectangles leave no traces; "0 waited for the
+  cursor" in the accel log, "0 waited for FREE, 0 lost" after 935 moves;
+  the cursor is back after every test program's mode sets.
+
+### Release and DOS boxes
+
+- **The VBIOS takes a running core channel by itself.** Register trace
+  through QEMU's monitor (`xp` every ~2.6 ms) during Alt+Enter on the
+  native desktop: 0.75 s after the key the VBIOS takes the core channel
+  (0x6194e8 `0x15000000` -> `0x15000003`, 0x610200 `0x2d0b001b` ->
+  `0x0d07001b`), runs its mode set through EVO (0x610200 bit 31, supervisor
+  0x610030 `0x2a0` -> `0x2b0` -> 0, 0x6194e8 bits 0x40/0x200/0x400 its stage
+  handshake), and leaves 0x6194e8 = `0x803` and head 0 at 800x525 (25.18
+  MHz) on SOR0: the DOS prompt is on the capture card. Our release (from
+  SwitchToBgnd) comes ~3 s later; the VBIOS does not wait for it. It even
+  uses our instance memory (0x610010 stays ours), 2026-11-08.
+- The first VM attempt (release policy FULL) found the VBIOS's handover
+  request (INTR_1 bit 8, 0x6194e8 = 0x803) raised before our release, head
+  0 at the 800x525 VGA timing, no picture; the core fini timed out
+  (`0x0d070008`), the return's native set failed, the VBE fallback's 4F02
+  failed (014f), and the DOS box crashed.
+- **Release policy LEAVE is the default**: the release only quiets the
+  engine (an UPDATE in flight drained for 100 ms, 0x61002c = 0x610028 = 0,
+  nothing pending, no stage run and no ack afterwards) and keeps channel
+  and memory; the next MODE_SET sees the takeover (0x6194e8 bit 1 / INTR_1
+  bit 8), finishes the stale engine state without touching the channel and
+  re-inits with the handshake. With FULL (our fini first) the shutdown's
+  INT 10h could not light the output again (raster 8x5, SOR detached; the
+  VM never powered off). With LEAVE: full-screen DOS box and back ("mode
+  1024x768x32 up (set 2)"), and a plain shutdown powers the VM off
+  (2026-11-08).
+- The release parks the cursor first (off with an UPDATE, the cursor
+  channel deactivated) and turns a secondary head 1 off.
+
+### Recovering a wedged engine
+
+- **From the state a FULL release leaves on Linux**: a later `native-set`
+  found 0x6194e8 = 0x803, INTR_1 bit 8, the core channel active
+  (`0x0d07001b`) and head 0 at 800x525; the handover ran, our core channel
+  came up busy (`0x8d0f001b`) and the mode set's UPDATE never raised a
+  supervisor (timeout, released FULL, which set 0x6194e8 bit 0 again and
+  the hardware raised INTR_1 bit 8 again: the same state). One `nv50tool
+  disp-init` (handover with the channel already inactive, `0x49070008`)
+  left the engine idle (0x610200 `49000008`, 0x6194e8 0) and every set
+  after it worked. A Linux-side hazard only (in the VM the VBIOS answers
+  the handover); recover with `disp-init`, not `post --force`
+  (2026-11-08). A silent hang of the first native mode set after Linux
+  sessions was cleared the same way (2026-11-09).
+- **From the busy-for-good wedge** (stale stage 2, above): `nv50tool
+  --force post` (script 0 resets every engine with 0x200 = 0) brings it
+  back to the VBIOS's idle state (0x610200 = `0x48000008`, 0x610030 = 0,
+  0x610010 = 1). A native set then completes (3 stages, SOR0 attached,
+  2200x1125 armed) **but the capture card stays dark**: the PLL and SOR
+  control words match the good state; the differences are the head blocks
+  0x610600-0x61063c and 0x610740-0x6107f4 (head 0 and 1 look swapped),
+  0x610080, 0x610ac0/c4, and 0x61c704-0x61c7fc / 0x61cf04-0x61cffc (1
+  in the good state, 0 after the POST). The good state followed the VBIOS's x86 display init
+  (INT 10h, VBE) in the VM, which the init scripts do not contain. On
+  Linux: `post --force`, then a VM start (2026-11-08; dump kept outside
+  the repository).
+
+## Flip pacing measured
+
+| Measurement | Result | Evidence |
+| --- | --- | --- |
+| DirectDraw flips, VBE CRTC start, 640x480 at 60 Hz | 120 flips with DDFLIP_WAIT in 2005 ms (59.9 a second); 60 WaitForVerticalBlank(BLOCKBEGIN) in 1000 ms; GetScanLine 0..479 and DDERR_VERTICALBLANKINPROGRESS 7-9 % of the time (the blank's share) | ddtest, 2026-11-02 |
+| flips paced by the display (phase 3 gate) | 59.8 a second by the host's clock; Donuts 600 flips in 10.04 s by the host's clock, all seen taken on the counter | 2026-11-02 |
+| Direct3D full screen at 640x480x16 | 59.76 fps flip-paced (Boids, EnvCube) | 2026-11-03 |
+| `ddtest vsync` in a 640x480 75 Hz mode | vsync on with a 120 fps limit: 75.4 a second (the refresh); vsync off with a 120 fps limit: 119.9; NOVSYNC flips limited to 90: 89.9; application vsync limited to 45: 45.2 (by time), to 25: 25.1 (every 3rd refresh, counted) | 2026-11-10 |
+| EIZO at 75 Hz | 60 vertical-blank waits in 800 ms (799 expected) | 2026-11-09 |
+| 3DMark2001 (native, vsync off, latest wins) | a start written every 14-17 ms (one per refresh); the take seen within ~1 ms of the take line on the counter; the GPU wait at the write ~2.5 ms | flip trace, 2026-11-10 |
+
+The guest's clocks (QPC, timeGetTime) run slow against the host under load
+(3.8 % during Donuts: the HAL's 600-flip lines arrived 10.04 s apart by
+the host's clock, 9.66 s by the guest's), so flip completion is decided by
+the line counter, with time only as a fallback that keeps a frame of
+margin (2026-11-02). That is a VM property.
+
+## The display policy, as verified on the card
+
+`docs/display-policy.md` (API 9). From Linux, both screens attached (the
+capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
+
+- The probe found port 1 digital "HJW HD TO USB" (DAC1 load: none) and
+  port 2 analog "ENC EV2436W" (DAC2 load: seen).
+- With the EIZO primary the mode list offers 640x480 60/72/75, 800x600
+  56/60/72/75, 1024x768 60/70/75, 1280x1024 60/75, 1600x1200, 1920x1080 and
+  1920x1200 at 60 (DMT only: GTF would have added 640x480@65/70 and
+  others, which the EIZO does not declare); 1024x768 at 85 asked -> 75 set
+  (head 0 1312x800, 78.75 MHz, DAC2 polarity ++); 1280x1024 "optimal" ->
+  75 (1688x1066, 135 MHz); 3 supervisor stages, 0 errors each. With the
+  capture card primary every size is offered at 60 only and set at its
+  1080p, centred by default (1024x768 1:1 at columns 448-1471).
+- Primary port 2 (the EIZO, 1024x768@75 on head 0, DAC2) with the capture
+  card as secondary on head 1 (SOR0 SOR_SET_CONTROL 0x102, 1080p, aspect):
+  the capture shows the 1440x1080 pillarbox; 8 bpp with the LUT on both
+  heads right.
+- DISP_IDENTIFY shows each port's number on its own screen ("1" on the
+  capture card whether it is head 0 or head 1).
+- The owner's checks: `native-set --primary 2 --src 1024x768 --refresh 60`
+  shows colour bars and the EIZO reports 1024x768 at 60 Hz;
+  `--primary 1 --secondary on --identify` shows "1" on the capture card
+  (head 0, 1080p) and "2" on the EIZO (head 1, 1024x768 at 75 Hz).
+- In the VM (2026-11-09): with the EIZO primary and Windows asking 85 Hz
+  the VxD logs `85 Hz asked, port 2's screen takes 75 Hz` and sets 75.
+- Earlier, with the one-head outputs of M5 (VM, 2026-11-08): SYSTEM.INI
+  `Outputs=3` showed the 1024x768 desktop pillarboxed on both screens with
+  the hardware cursor; `Outputs=2` the EIZO alone at its 1920x1200 with the
+  1600x1200 desktop centred.
+
+## Open
+
+- Whether a full-screen DOS box survives on bare metal (the VM's DOS VM
+  crashes; the VBIOS takes the channel itself ~3 s before our release);
+  how to put the head back into VGA mode without INT 10h; the mini-VDD
+  hooks (`docs/plans/modeset-plan.md` "DOS boxes on bare metal").
+- Which register unsticks a core channel busy for good (0x610200 bit 31)
+  short of a POST: nouveau's unstick bits 0x800000/0x600000, PMC_ENABLE
+  bit 30 (PDISPLAY reset), the VBIOS's display init script are the
+  candidates.
+- What USEVM means to the display engine's ctxdmas (why 0x0011003d fails).
+- The unexplained bits of the TMDS diff (0x61c0e4 bit 13, 0x610090-a0,
+  0x610c00-38, 0x616110/0x616310/0x616404/0x616470) and 0x61b010 bits
+  28-29 in the two-head diff.
+- Whether head 0 latches its own start at its blank while a two-head
+  UPDATE waits for head 1; flip pacing with the second screen on in the VM.
+- The EVO UPDATE queue depth (a second pending start).
+- How the head indexes the HIRES LUT (8-bit components with
+  interpolation towards the next entry, hence the 257th; how R5G6B5 is
+  widened); the 16 and 32 bpp results agree on the capture card.
+- Whether VGA DAC port writes change the LUT in direct-colour VBE modes.
+- Where the VBE framebuffer (PhysBasePtr 0xFB000000, BAR3 + 16 MB) points
+  after our BAR3 takeover.
+- Which setup makes the MS2130 decode YCbCr, and whether other sinks mind
+  a black border of the widths above.
+- Analog EDID through connector 0 under our code; the unexplained first
+  dark DAC-alone run.
+- The view-only rescale (`disp-set --rescale`, a viewport change with no
+  supervisor stage) is written but not recorded as measured.

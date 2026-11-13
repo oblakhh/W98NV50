@@ -98,7 +98,7 @@ dwCodeSize} + code; DP2PIXELSHADER {dwHandle}; SETPIXELSHADERCONST same as vs.
 The walker (dp2.c 87-118) already sizes all of them.
 
 Targets available:
-- DX8.1 SDK binaries: ~/win98/downloads/dx81sdk-x/DXF/DXSDK/samples/Multimedia/
+- DX8.1 SDK binaries: the DX8.1 SDK install (not in the repository), DXF/DXSDK/samples/Multimedia/
   Direct3D/bin/*.exe; shader sources ../Media/*.vsh/*.psh (V): all vs.1.0/1.1
   with mov/mul/add/mad/dp3/dp4/m4x4/m3x3/min/max/rsq/rcp/frc (Ripple, Blend,
   DolphinTween*, SeaFloor*, bumpshader*, fogshader*); ps.1.1 only:
@@ -233,7 +233,7 @@ P6 DX9 interface check (decide, small)
     tokens (CREATEVERTEXSHADERDECL/FUNC, SETVERTEXSHADERDECL/FUNC, D3DVERTEXELEMENT9
     parsing: hal32/ddi/d3dhal9x.h 870-879) are in phase 6 or later
     ("DX9 applications run on the DX8-level device", DESIGN.md).
-  Done when: the answer is in docs/ddi/open-questions.md and docs/hw/questions.md.
+  Done when: the answer is in docs/ddi/open-questions.md and docs/open-points.md.
 
 P7 Gate: STATUS.md entry, owner sign-off; DESIGN/OPENPOINTS/README updates.
 

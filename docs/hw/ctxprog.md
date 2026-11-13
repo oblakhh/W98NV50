@@ -1,7 +1,10 @@
 # NV92 PGRAPH context program (ctxprog) and initial context (ctxvals)
 
-Status: **from source, unverified on hardware** (2026-10-24). Nothing here
-has been read from a GTS 250 yet.
+Verified on the GTS 250 on 2026-11-01: nouveau uploads exactly
+`nv92_ctxprog[]` (mmiotrace), the unit mask 0x1540 reads `f30f00ff` and
+matches the generator's input, and PGRAPH runs with the committed program
+(`bringup.md`). The "to verify" section at the end records what each
+check found.
 
 ## What it is
 

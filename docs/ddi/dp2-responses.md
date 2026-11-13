@@ -1,7 +1,9 @@
 # DrawPrimitives2 responses (DX9 queries)
 
-Answers open question 10 as far as documentation goes. Status 2026-10-30:
-**from documentation, not yet observed on the Win98 VM.**
+Answers open question 10 as far as documentation goes (2026-10-30).
+**From documentation only; not observed on Windows 98**: nv50hal.dll is a
+DX8-level driver, announces no query types, and no query token has
+arrived (runtime.md §6).
 
 Sources: Microsoft's DDI reference pages for `D3DHAL_DP2RESPONSE`,
 `D3DHAL_DP2RESPONSEQUERY` and `D3DHAL_DP2ISSUEQUERY`
@@ -43,6 +45,8 @@ The query types a driver supports are announced through GetDriverInfo2
 `D3DGDI2_TYPE_GETD3DQUERYCOUNT` / `GETD3DQUERY` (`DD_GETD3DQUERY*DATA`).
 
 ## Still open (VM)
+
+These matter only for a DX9-level driver (DX9 queries).
 
 - What `D3DDP2OP_RESPONSECONTINUE` asks the runtime to do (the pages only
   say how to fill it); presumably "more responses pending".
