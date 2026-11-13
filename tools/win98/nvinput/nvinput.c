@@ -50,11 +50,13 @@
 #define VMD_Post_Absolute_Pointer_Message   0x000Bu
 #define VMM_GetDDBList                      0x013Fu
 
-/* Win95 DDK, VMD_Post_Pointer_Message: AL bit 5 = button 1 (left), bit 3 =
- * button 2 (right), bit 4 = button 3 (middle), bit 2 = button 4. */
+/* VMD_Post_Pointer_Message AL button bits, measured in the VM 2026-11-13
+ * (inputtest, DirectInput mouse): bit 5 = left (DI button 0), bit 4 =
+ * right (button 1), bit 3 = middle (button 2), bit 2 = button 4 (3). The
+ * DDK pages read earlier had right and middle the other way round. */
 #define VMD_B1   0x20u
-#define VMD_B2   0x08u
-#define VMD_B3   0x10u
+#define VMD_B2   0x10u
+#define VMD_B3   0x08u
 
 static void nvi_control(void);
 u32 __cdecl nvinput_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi);

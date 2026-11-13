@@ -1332,6 +1332,23 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-13, **nvinput.vxd: input injection below USER verified in the VM**
+  (branch `nvinput` merged, 5cbb2d2; nvagent 1.1 updated over the network).
+  Loads dynamically (VMM_GetDDBList: VMM's DDB first, 86 devices; VKD 2.10
+  with 25 services, VMOUSE 9.0 with 12). VKD_Force_Keys: Notepad text
+  exact; Ctrl+Alt+Del opens Close Program (keybd_event's does not) — while
+  that dialog is up Win98 freezes ring-3, nvagent included, so it can only
+  be closed from outside (QEMU's keyboard here); the agent then sends the
+  pending breaks. inputtest (DirectInput 5 keyboard and mouse): keybd_event
+  and mouse_event reach only the window messages; the VxD's keys (b, Up as
+  E0 48) and mouse (dx 40, left button) reach DirectInput. Absolute moves
+  land on the pixel (corners, centre); positive relative dy goes down.
+  Button bits measured: 0x20 left, 0x10 right, 0x08 middle, 0x04 button 4
+  (the DDK pages had right and middle swapped; fixed, c5f9222). Motorhead's
+  menu: keybd_event's Down does nothing, the VxD's moves the selection;
+  quit through its menu with VxD keys, desktop back at 32 bpp. A VxD that
+  has posted mouse packets stays loaded until reboot (by design); an
+  updated nvinput.vxd needs a reboot.
 - 2026-11-13 (evening), **Sega Bass Fishing's "polygons all over the
   place": SHADE_MODEL FLAT flattened the texture coordinates, because the
   backend did not put the pixel program's colour inputs at the

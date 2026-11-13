@@ -17,12 +17,12 @@ interface facts, taken from:
 
 | Item | RBIL | DDK31 | DDK95 | VM |
 | --- | --- | --- | --- | --- |
-| VKD id 000Dh, service 0007h `VKD_Force_Keys`: ESI = scan codes, ECX = count; carry = VKD's buffer overflowed, then ECX = codes that did not fit; uses flags; keys go to the focus VM | number, "force keys" | registers, carry, ECX | KB Q169588: "force scan codes into the keyboard buffer", focus VM | not yet |
-| VMD id 000Ch, service 0003h `VMD_Post_Pointer_Message`: ESI = delta x, EDI = delta y (mickeys), AL = buttons, EDX = MOUSE_INSTANCE; carry clear | number, name | — | registers, EDX | not yet |
-| AL button bits: bit 5 button 1 (left), bit 3 button 2 (right), bit 4 button 3 (middle), bit 2 button 4 | — | — | S2A4F, S2A69 (agree with each other) | not yet: `nvremote vxdraw` sends any AL to find out |
-| service 000Bh `VMD_Post_Absolute_Pointer_Message`: ESI = x, EDI = y (0..65535 assumed, as Mouse_Event's SF_ABSOLUTE), AL = buttons; no-op outside the system VM | number, name, "last service for Windows95 SP1" | — | registers (range not stated); Q139292: Win95's did not call USER's Mouse_Event correctly | not yet |
-| `Mouse_Instance` 40 bytes, MI_Flags first; we pass a zeroed 64-byte block | — | — | S2A4B | not yet |
-| VMM service 013Fh `VMM_GetDDBList`: EAX = first DDB; the list is linked through DDB_Next (offset 0), 0 at the end | number, "get start of VxD chain" | — | yes | not yet |
+| VKD id 000Dh, service 0007h `VKD_Force_Keys`: ESI = scan codes, ECX = count; carry = VKD's buffer overflowed, then ECX = codes that did not fit; uses flags; keys go to the focus VM | number, "force keys" | registers, carry, ECX | KB Q169588: "force scan codes into the keyboard buffer", focus VM | yes, 2026-11-13: Notepad text exact, Ctrl+Alt+Del opens Close Program, inputtest's DirectInput keyboard sees the keys (not keybd_event's), Motorhead's menu reacts. ECX comes back unchanged (= count) with carry clear |
+| VMD id 000Ch, service 0003h `VMD_Post_Pointer_Message`: ESI = delta x, EDI = delta y (mickeys), AL = buttons, EDX = MOUSE_INSTANCE; carry clear | number, name | — | registers, EDX | yes, 2026-11-13: DirectInput sees dx 40 dy 0 for a 40,0 packet; positive dy moves the cursor down |
+| AL button bits: bit 5 button 1 (left), bit 3 button 2 (right), bit 4 button 3 (middle), bit 2 button 4 | — | — | S2A4F, S2A69 (agree with each other) | **different**, 2026-11-13 (inputtest, DirectInput mouse): 0x20 left, 0x10 right, 0x08 middle, 0x04 button 4; nvinput.c uses the measured bits; a desktop right click opens the context menu |
+| service 000Bh `VMD_Post_Absolute_Pointer_Message`: ESI = x, EDI = y (0..65535 assumed, as Mouse_Event's SF_ABSOLUTE), AL = buttons; no-op outside the system VM | number, name, "last service for Windows95 SP1" | — | registers (range not stated); Q139292: Win95's did not call USER's Mouse_Event correctly | yes, 2026-11-13: 0..65535 lands exactly on 100,100, the four corners and 512,384 at 1024x768 |
+| `Mouse_Instance` 40 bytes, MI_Flags first; we pass a zeroed 64-byte block | — | — | S2A4B | works with the zeroed block, 2026-11-13 |
+| VMM service 013Fh `VMM_GetDDBList`: EAX = first DDB; the list is linked through DDB_Next (offset 0), 0 at the end | number, "get start of VxD chain" | — | yes | yes, 2026-11-13: VMM's DDB first, 86 devices, VKD and VMOUSE found |
 | service 0 (Get_Version) of a device that is not loaded returns with carry set | — | — | — | yes for MTRR.VXD (vxd/SOURCES.md) |
 | `Out_Debug_String` (VMM 00C2h) does nothing in the retail VMM, so it is not used | number | "no effect in the retail version" | — | — |
 
