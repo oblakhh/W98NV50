@@ -189,11 +189,11 @@ void ir_print(const struct sh_ir_module *m, void (*out)(const char *line, void *
 {
     char line[512], ib[400];
     u32 i, indent = 0;
-    static const char *const src_names[3] = { "d3d", "ffvs", "ffps" };
+    static const char *const src_names[4] = { "d3d", "ffvs", "ffps", "internal" };
 
     snprintf(line, sizeof line, "; ir v%u %s_%u_%u (%s) ntemp %u",
              (unsigned)m->ir_version, stage_names[m->stage & 1], (unsigned)m->version_major,
-             (unsigned)m->version_minor, m->source < 3 ? src_names[m->source] : "?", (unsigned)m->ntemp);
+             (unsigned)m->version_minor, m->source < 4 ? src_names[m->source] : "?", (unsigned)m->ntemp);
     out(line, ctx);
     for (i = 0; i < m->ninput; i++) {
         const struct ir_io *io = &m->inputs[i];

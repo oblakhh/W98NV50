@@ -87,8 +87,9 @@ typedef struct {
     u64   sh_tmp_gpu;
     /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access to
      * that; a 16-bit one has a linear R16 twin, its fpVidMem, filled on
-     * Lock from a raw M2MF copy of the depth into a staging buffer (the
-     * CPU converts float to 16-bit) and written back before the next
+     * Lock by the card's conversion into an R16 target (d3d/zpass.c) and
+     * an M2MF copy, or from a raw M2MF copy of the depth into a staging
+     * buffer that the CPU converts, and written back before the next
      * draw if the CPU wrote it (d3d/shadow.c zeta_resolve/upload,
      * 2026-11-12: Motorhead reads Z back for its lens flares) */
     BOOL  zeta;
@@ -107,6 +108,11 @@ typedef struct {
     DWORD zs_seq;           /* the staging buffer's last use by the engine */
     BOOL  zl_snap;          /* each staging row's first half holds the 16-bit values the last resolve gave the twin
                              * (the upload copies back only the bands that differ, while last_seq is zl_res_seq) */
+    BOOL  zl_sys;           /* the twin is in system memory (else VRAM, which the CPU reads through BAR1) */
+    DWORD zv_handle;        /* the R16 the card converts the depth into on a Lock (d3d/zpass.c): block-linear
+                             * VRAM, GPU budget, made at the first such Lock; 0 = none */
+    u64   zv_gpu;
+    DWORD zv_bytes;
     /* a Z buffer's companion at another sample count (d3d/hw.c): bound in
      * place of the buffer when the render target's level differs from
      * the buffer's own; the two never share contents */
@@ -190,7 +196,7 @@ void  shadow_upload(SURFREC *r);        /* linear -> shadow if the linear side i
 void  shadow_resolve(SURFREC *r);       /* shadow -> linear if the GPU side is newer (emits, kicks) */
 void  zeta_resolve(SURFREC *z);         /* depth -> its linear twin if the depth is newer (emits, kicks) */
 void  zeta_upload(SURFREC *z);          /* twin -> depth if the twin is newer (emits, kicks) */
-void  shadow_free(SURFREC *r);          /* the shadow, the 8x intermediate and a Z buffer's companion */
+void  shadow_free(SURFREC *r);          /* the shadow, the 8x intermediate, a Z buffer's companion and R16 target */
 /* a Z buffer's surface at `samples` for a target of w x h: itself or its
  * companion (allocated here); 0 when none can be had (logged) */
 u64   shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h);

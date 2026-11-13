@@ -20,6 +20,7 @@
 
 static struct {
     BOOL  ready, failed;
+    DWORD epoch;                        /* counts the inits: the code buffer's contents are new (zpass.c) */
     DWORD h[NBUF];
     DWORD bytes[NBUF];                  /* counted in vid_gpu_used (surface.c) */
     u64   gpu[NBUF];
@@ -83,6 +84,7 @@ BOOL d3dhw_ready(void)
     if (!(seq = chan_submit())) { hw.failed = TRUE; return FALSE; }
     chan_wait(seq, PW_INIT);
     hw.ready = chan_ready();
+    if (!++hw.epoch) hw.epoch = 1;
     hw.rt = hw.z = NULL;
     hw.zaddr = 0;
     hw.ring_pos = 0;
@@ -126,6 +128,7 @@ void d3dhw_state_lost(void)
 }
 
 DWORD d3dhw_code_cpu(void) { return hw.cpu[0]; }
+DWORD d3dhw_epoch(void) { return hw.ready ? hw.epoch : 0; }
 DWORD d3dhw_txc_cpu(void) { return hw.cpu[3]; }
 u64   d3dhw_cb_gpu(void) { return hw.gpu[4]; }
 

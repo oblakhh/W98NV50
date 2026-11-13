@@ -331,7 +331,8 @@ struct ir_bdef { u32 index; u32 v; };          /* defb b# */
 enum ir_source_kind {
     IR_SRC_D3D = 0,        /* D3D shader bytecode (frontend/d3dsm.c) */
     IR_SRC_FFVS,           /* fixed-function vertex generator */
-    IR_SRC_FFPS            /* fixed-function pixel generator */
+    IR_SRC_FFPS,           /* fixed-function pixel generator */
+    IR_SRC_INTERNAL        /* the HAL's own programs (frontend/internal.c) */
 };
 
 struct sh_ir_module {

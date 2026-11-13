@@ -298,12 +298,12 @@ static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, co
         return NULL;
     }
     bytes = (sp.code_words * 4 + 255) & ~255ul;
-    if (sp.nv50.ndef > MAX_DEFS || bytes + 0x1000 > G3D_SEG_SIZE) {
+    if (sp.nv50.ndef > MAX_DEFS || bytes > D3D_CODE_INTERNAL) {
         hal_log("3D: %s program too large (%lu defs, %lu bytes)", stage ? "pixel" : "vertex", sp.nv50.ndef, bytes);
         sh_program_free(&sp);
         return NULL;
     }
-    if (freei == MAX_PROGS || seg_next[stage] + bytes + 0x1000 > G3D_SEG_SIZE) {
+    if (freei == MAX_PROGS || seg_next[stage] + bytes > D3D_CODE_INTERNAL) {   /* zpass.c's programs follow */
         cache_reset();
         freei = 0;
     }

@@ -339,6 +339,7 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
             surfs[i].zl_cpu = tout.cpu_lin;
             surfs[i].zl_gpu = tout.gpu;
             surfs[i].zl_pitch = (DWORD)g->lPitch;
+            surfs[i].zl_sys = twin_domain == NV50_BO_DOMAIN_SYSMEM;
             if (twin_domain == NV50_BO_DOMAIN_VRAM) {
                 surfs[i].size += (DWORD)tout.size;
                 vid_used += (DWORD)tout.size;

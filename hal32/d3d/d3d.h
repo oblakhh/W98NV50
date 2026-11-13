@@ -141,6 +141,12 @@ DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d);
 BOOL     d3dhw_ready(void);
 extern BOOL d3dhw_fb_changed;           /* the framebuffer was emitted again (viewport etc. reset) */
 DWORD    d3dhw_code_cpu(void);          /* CPU address of the code buffer (G3D_VP_SEG / G3D_FP_SEG) */
+DWORD    d3dhw_epoch(void);             /* 0: no 3D context (none is made); else changes with every new code buffer */
+/* where in each code segment the internal programs are (zpass.c): the
+ * program cache (draw.c) stays below, the 4 KiB the GP prefetches past
+ * the end follow (g3d.h G3D_CODE_SIZE) */
+#define  D3D_CODE_INTERNAL (G3D_SEG_SIZE - 0x3000u)
+#define  D3D_CODE_INTERNAL_SIZE 0x2000u
 DWORD    d3dhw_txc_cpu(void);           /* CPU address of the TIC table (TSC table at G3D_TSC_OFF) */
 u64      d3dhw_cb_gpu(void);            /* constant buffers, G3D_CB_MAX each */
 BYTE    *d3dhw_ring(DWORD n, u64 *gpu); /* vertex ring space */
@@ -167,6 +173,9 @@ void d3d_draw_token(D3DCTX *c, const D3DHAL_DP2COMMAND *cmd);
 void d3d_draw8(D3DCTX *c, DWORD pt, DWORD nprims, const BYTE *const *vb, const DWORD *stride, const DWORD *avail,
                DWORD n_v, const BYTE *ib, DWORD istride, DWORD sub);
 void d3d_draw_flush(D3DCTX *c);         /* kick what the call drew */
+
+/* zpass.c: a 16-bit Z buffer's lock on the card (d3d/shadow.c zeta_resolve) */
+BOOL zpass_convert(SURFREC *z, u64 dst); /* emit: z's depth to R16 in the block-linear dst; FALSE: cannot */
 
 /* legacy.c: pre-DX7 contexts (interface < 3) */
 BOOL  d3d_legacy_rs(D3DCTX *c, DWORD rs, DWORD v);     /* TRUE: a DX5/DX6 texture state, now stage-0 state */

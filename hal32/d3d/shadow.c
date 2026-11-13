@@ -213,9 +213,11 @@ void shadow_resolve(SURFREC *r)
 }
 
 /* A 16-bit Z buffer's linear twin (hal.h zl_*): the depth (block-linear
- * Z32_FLOAT) copied raw by M2MF into a linear R32 staging buffer in
- * system memory and converted by the CPU into the twin's R16
- * (round(z * 65535), D3D's 16-bit Z), and back. The 2D engine refuses a
+ * Z32_FLOAT) converted to D3D's 16-bit Z (round(z * 65535), zconv.h's
+ * rule) by the card into an R16 target (d3d/zpass.c, since 2026-11-13
+ * afternoon) and copied by M2MF into the twin; or, the fallback, copied
+ * raw by M2MF into a linear R32 staging buffer in system memory and
+ * converted by the CPU into the twin's R16; back by the CPU and M2MF. The 2D engine refuses a
  * converting blit from R32_FLOAT (DATA_ERROR at the blit, 2026-11-12;
  * Mesa copies Z32_FLOAT raw and never through the 2D engine's
  * conversion) and writes system memory at 60 MB/s (49 ms for 1024x768;
@@ -233,7 +235,10 @@ void shadow_resolve(SURFREC *r)
  * (zl_snap, zconv.h in place): the upload compares the twin with them
  * and copies back only the bands the CPU changed. Motorhead locks its Z
  * buffer writable every frame to read it and never writes it; the
- * write-back of every frame (CPU conversion 1.8 ms, M2MF 7.5 MB) went. */
+ * write-back of every frame (CPU conversion 1.8 ms, M2MF 7.5 MB) went.
+ * On the card's path the CPU's part of the resolve is the snapshot: a
+ * copy of each band from the twin into the staging rows while M2MF copies
+ * the next (Motorhead at 1600x1200: the lock 4.83 -> 4.07 ms). */
 #define ZBAND_BYTES (512u << 10)        /* of the R32 staging buffer per band */
 #define ZBANDS_MAX  64
 
@@ -253,6 +258,35 @@ static DWORD us_since(const LARGE_INTEGER *t0)
     return (DWORD)((t.QuadPart - t0->QuadPart) * 1000000 / hz.QuadPart);
 }
 
+/* The card's conversion (d3d/zpass.c) into the buffer's R16 target, made
+ * here at the first lock that needs it; FALSE (logged): the CPU converts */
+static BOOL zeta_gpu(SURFREC *z)
+{
+    static DWORD n_log;
+    const char *why = NULL;
+    if (!d3dhw_epoch()) why = "no 3D context";
+    else if (!z->zv_handle) {
+        DWORD bytes = nv50_ms_surface_bytes(z->width, z->height, 16, 1);
+        if (!vid_gpu_room(bytes)) {
+            why = "its R16 target does not fit the GPU budget";
+        } else if (!(z->zv_handle = bo_alloc(bytes, NV_G80_STORAGE_TYPE_BLOCKLINEAR, 0, &z->zv_gpu, "Z lock's R16 target",
+                                             z->width, z->height))) {
+            why = "no R16 target";
+        } else {
+            z->zv_bytes = bytes;
+            vid_gpu_used += bytes;
+            hal_log("Z buffer %lux%lu: R16 target for its locks, %lu KB, GPU %08lx%08lx", z->width, z->height, bytes >> 10,
+                    (DWORD)(z->zv_gpu >> 32), (DWORD)z->zv_gpu);
+        }
+    }
+    if (!why && !zpass_convert(z, z->zv_gpu)) why = "the pass cannot run";
+    if (why) {
+        if (n_log++ < 4) hal_log("Z resolve %lux%lu: the CPU converts (%s)", z->width, z->height, why);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 void zeta_resolve(SURFREC *z)
 {
     static DWORD n_timed;
@@ -262,9 +296,44 @@ void zeta_resolve(SURFREC *z)
     if (!z->zl_handle || !z->zs_handle || z->zl_newer || z->last_seq == z->zl_res_seq) return;
     PROF_PUSH(PC_SHADOW);
     PROF_COUNT(PK_RESOLVE, 1);
-    PROF_BYTES(PB_GPUCOPY, z->width * z->height * 4);
     if ((timed = n_timed < 4) != 0) QueryPerformanceCounter(&t0);
     rows = zband_rows(z);
+    if (zeta_gpu(z)) {
+        /* the card's 16-bit values copied out in bands; the snapshot the
+         * upload compares with is a CPU copy of each band as it arrives
+         * (a twin in VRAM: a second M2MF copy, the CPU reads VRAM only
+         * through BAR1) */
+        PROF_BYTES(PB_GPUCOPY, z->width * z->height * (z->zl_sys ? 2 : 4));
+        nb = (z->height + rows - 1) / rows;
+        for (b = 0, y = 0; b < nb; b++, y += rows) {
+            n = z->height - y < rows ? z->height - y : rows;
+            blt_m2mf_rows(z->zl_gpu, z->zl_pitch, 0, z->zv_gpu, 0, 0, z->width, z->height, y, n, 2);
+            if (!z->zl_sys) blt_m2mf_rows(z->zs_gpu, z->zs_pitch, 0, z->zv_gpu, 0, 0, z->width, z->height, y, n, 2);
+            if ((seq = chan_submit()) != 0) z->last_seq = seq;
+            seqs[b] = z->last_seq;
+        }
+        if (!z->zl_sys) z->zs_seq = z->last_seq;
+        for (b = 0, y = 0; b < nb; b++, y += rows) {
+            DWORD k;
+            n = z->height - y < rows ? z->height - y : rows;
+            chan_wait(seqs[b], PW_LOCK);
+            if (timed && !b) first_us = us_since(&t0);
+            if (z->zl_sys)
+                for (k = y; k < y + n; k++)
+                    CopyMemory((BYTE *)(z->zs_cpu + k * z->zs_pitch), (const BYTE *)(z->zl_cpu + k * z->zl_pitch),
+                               z->width * 2);
+        }
+        z->zl_res_seq = z->last_seq;
+        z->zl_snap = TRUE;
+        if (timed) {
+            n_timed++;
+            hal_log("Z resolve %lux%lu on the card, copied in %lu bands of %lu rows: %lu us, the first band after %lu us",
+                    z->width, z->height, nb, rows, us_since(&t0), first_us);
+        }
+        PROF_POP(PC_SHADOW);
+        return;
+    }
+    PROF_BYTES(PB_GPUCOPY, z->width * z->height * 4);
     nb = (z->height + rows - 1) / rows;
     for (b = 0, y = 0; b < nb; b++, y += rows) {
         n = z->height - y < rows ? z->height - y : rows;
@@ -391,7 +460,7 @@ u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
 
 void shadow_free(SURFREC *r)
 {
-    if (!r->sh_handle && !r->zms_handle) return;
+    if (!r->sh_handle && !r->zms_handle && !r->zv_handle) return;
     chan_wait(r->last_seq, PW_FREE);
     if (r->sh_handle) {
         bo_free(r->sh_handle);
@@ -408,8 +477,14 @@ void shadow_free(SURFREC *r)
         r->zms_handle = 0;
         r->zms_gpu = 0;
     }
-    vid_gpu_used -= r->sh_bytes + r->zms_bytes;
+    if (r->zv_handle) {
+        bo_free(r->zv_handle);
+        r->zv_handle = 0;
+        r->zv_gpu = 0;
+    }
+    vid_gpu_used -= r->sh_bytes + r->zms_bytes + r->zv_bytes;
     r->sh_bytes = 0;
     r->zms_bytes = 0;
+    r->zv_bytes = 0;
     r->ms = r->zeta ? r->ms : 0;
 }

@@ -6,6 +6,9 @@
  * (d3d/shadow.c zeta_resolve / zeta_upload). Header only, free of Windows
  * types: hal32/tests/test_zconv.c checks every function against the
  * plain loops of 2026-11-12 it replaces, at every length and alignment.
+ * zconv_to16's rule is also the card's (d3d/zpass.c, the program of
+ * shader/frontend/internal.c): shader/tests/test_internal.c and
+ * `shader-gpu zconv` check that program against this function.
  */
 #ifndef NV50HAL_ZCONV_H
 #define NV50HAL_ZCONV_H

@@ -336,6 +336,21 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
 int sh_compile_ffvs(const struct ffvs_key *k, struct sh_program *out, struct sh_diag *diag);
 int sh_compile_ffps(const struct ffps_key *k, struct sh_program *out, struct sh_diag *diag);
 
+/*
+ * Internal programs (frontend/internal.c): what the HAL draws for itself.
+ *   SH_INT_POS_VP       vertex: attribute 0 (IR_SEM_POSITION) is the clip position
+ *   SH_INT_ZCONV16_FP   pixel: texture 0 (a Z32_FLOAT depth, unnormalised
+ *                       coordinates, point sampled) at the fragment position
+ *                       to D3D's 16-bit Z, v = floor(clamp(z * 65535 + 0.5,
+ *                       0, 65535)) with the multiply and the add each rounded
+ *                       (hal32/d3d/zconv.h's rule), written as v / 65535 to
+ *                       COLOR0.x for an R16_UNORM target
+ * Same contracts as sh_build_ffvs / sh_compile_ffvs.
+ */
+enum sh_internal { SH_INT_POS_VP = 0, SH_INT_ZCONV16_FP, SH_INT_COUNT };
+int sh_build_internal(u32 which, struct sh_ir_module *m, struct sh_diag *diag);
+int sh_compile_internal(u32 which, struct sh_program *out, struct sh_diag *diag);
+
 void sh_program_free(struct sh_program *p);
 
 /* Helper used by every stage: fill diag (if not NULL) printf-style; returns code. */
