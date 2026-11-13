@@ -9,7 +9,7 @@ ring (a PC: read it with `nvlog`), or both, as the VxD answers (LogTo).
 Without the VxD, or with an older one that does not know LOG_WRITE: port
 0xE9. Lines keep their prefix (`ddtest: ...`), so host scripts that grep
 debugcon.log work unchanged. Users: ddtest, d3dtest, d3d8test, gammatest, gdibench,
-nvset, dispprobe, xmmtest, tabprobe, pm16test, vbetest. e9test probes the
+nvset, dispprobe, xmmtest, tabprobe, pm16test, vbetest, inputtest. e9test probes the
 port itself and stays on it; nvinfo, nvblit and the hello loader write
 the console / files only.
 
@@ -108,6 +108,20 @@ the console / files only.
   time (no Win98 SE export list for it in `exports/` yet: copy
   `C:\WINDOWS\SYSTEM\WSOCK32.DLL` out of the guest and add
   `exports/win98se/wsock32.txt` to audit it like the rest).
+- `nvinput/` — `nvinput.vxd`, nvagent's input VxD (Open Watcom, its own
+  Makefile with vxd/Makefile's recipe; interface `nvinput.h`, provenance
+  `SOURCES.md`): scan codes through VKD_Force_Keys and mouse packets
+  through VMOUSE, below USER, so DirectInput games and Ctrl+Alt+Del see
+  them. Not part of the driver: shipped in BENCH only, loaded and unloaded
+  by nvagent (`tools/remote/README.md` "Input through nvinput.vxd", with
+  the conventions it assumes and the VM test plan).
+- `inputtest/` — what DirectInput receives: a window plus a DirectInput 5
+  keyboard and mouse (exclusive foreground by default, `/kbd` and `/mouse
+  ex|nonex|off`), every key (DIK = scan code), mouse delta and button,
+  and the window's WM_KEY*/WM_CHAR/WM_*BUTTON*/WM_MOUSEMOVE and the cursor
+  position for N seconds (`inputtest [seconds]`, default 30), to the log
+  (see the top) and `C:\INPUTTEST.LOG`. DINPUT.DLL is bound at run time.
+  In the bare-metal kit as `BENCH\INPTEST.EXE` (8.3).
 
 All built with `i686-w64-mingw32-gcc -march=i686 -mno-sse -mfpmath=387 -static-libgcc`
 and audited with `objdump -p` against Win98 exports (CLAUDE.md direction 17).
