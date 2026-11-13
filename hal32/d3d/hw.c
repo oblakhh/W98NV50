@@ -221,6 +221,7 @@ SURFREC *d3dhw_bind(D3DCTX *c)
     if (z && (!z->zeta || z->width < rt->width || z->height < rt->height)) z = NULL;
     if (z && !(zaddr = shadow_zeta(z, rt->ms, rt->width, rt->height))) z = NULL;
     shadow_upload(rt);
+    if (z) zeta_upload(z);              /* the CPU's depth (a Lock, a depth fill) into the buffer */
     if (hw.rt == rt && hw.z == z && hw.rt_w == rt->width && hw.rt_h == rt->height && hw.zaddr == zaddr) return rt;
     t.addr = rt->sh_gpu;
     t.format = rt->sh_fmt;

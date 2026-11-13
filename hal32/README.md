@@ -97,8 +97,24 @@ Design decisions taken for D1 (2026-11-03):
   Mesa's kinds for Z16 and Z24S8 are bank-swizzled, which the core does
   not hand out (it has no typed VRAM heap). A float depth buffer is at
   least as precise as 24-bit fixed point over [0, 1]; depth bias units
-  differ and wait for a game that needs them. The CPU cannot lock Z
-  buffers (DDERR_CANTLOCKSURFACE, logged).
+  differ and wait for a game that needs them. A 16-bit Z buffer has a
+  linear R16 twin (its fpVidMem; in system memory when the core maps
+  one, else VRAM in DirectDraw's budget) that Lock returns, and an R32
+  staging buffer in system memory: when the buffer was drawn into since
+  the last lock, M2MF copies the depth raw into the staging buffer and
+  the CPU converts it (round(z * 65535)) into the twin; after a writable
+  Lock or a Blt (DDBLT_DEPTHFILL goes to DirectDraw's emulation, which
+  writes the twin) the CPU converts the twin back and M2MF writes the
+  depth before the next draw (d3d/shadow.c zeta_resolve / zeta_upload;
+  1024x768: 1.1 ms copy, 1.5 ms conversion). Measured 2026-11-12: the
+  2D engine refuses a converting blit from R32_FLOAT (DATA_ERROR), it
+  writes system memory at 60 MB/s (M2MF is Mesa's transfer engine), and
+  CPU writes into a VRAM twin through BAR1 are uncached (the race below
+  10 fps). Motorhead reads the depth at its lights every frame for its
+  lens flares and drew none while the lock was refused. 24/32-bit and
+  stencil Z buffers and multisampled ones are still refused
+  (DDERR_CANTLOCKSURFACE, logged); a multisampled companion is neither
+  resolved nor uploaded.
 - The 3D context's buffers (code, local memory, stack, TIC/TSC tables,
   constants) are allocated on first use and freed when the last process
   detaches the DLL; g3d_init is emitted after each allocation. It also

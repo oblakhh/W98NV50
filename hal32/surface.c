@@ -163,6 +163,17 @@ static void surf_free(SURFREC *r)
         if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
             hal_log("BO_FREE %lu (compressed Z): error %lu", r->zc_handle, e);
     }
+    if (r->zl_handle) {
+        in.handle = r->zl_handle;
+        if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
+            hal_log("BO_FREE %lu (Z twin): error %lu", r->zl_handle, e);
+    }
+    if (r->zs_handle) {
+        in.handle = r->zs_handle;
+        if ((e = vxd_call(NV50_IOCTL_BO_FREE, &in, sizeof in, NULL, 0)) != 0)
+            hal_log("BO_FREE %lu (Z staging): error %lu", r->zs_handle, e);
+        vid_gpu_used -= r->zs_pitch * r->height;
+    }
     vid_used -= r->size;
     ZeroMemory(r, sizeof *r);
 }
@@ -299,6 +310,77 @@ static HRESULT surf_alloc(LPDDRAWI_DDRAWSURFACE_LCL s, DWORD bpp)
     vid_used += surfs[i].size;
     g->fpVidMem = out.cpu_lin;
     g->lPitch = (LONG)(zeta ? ((DWORD)g->wWidth * (bpp / 8) + 63) & ~63ul : pitch);
+    if (zeta && ms == 1 && !stencil && bpp == 16) {
+        /* the linear R16 twin the CPU locks (hal.h; zeta_resolve/upload):
+         * the surface's fpVidMem, in DirectDraw's budget like the surface */
+        struct nv50_bo_alloc_in tin;
+        struct nv50_bo_alloc_out tout;
+        ZeroMemory(&tin, sizeof tin);
+        tin.size = (u64)(DWORD)g->lPitch * g->wHeight;
+        tin.align = 4096;
+        tin.domain = NV50_BO_DOMAIN_SYSMEM;     /* cached for the CPU's conversion (VRAM through BAR1 is
+                                                 * uncached: 1.5 MB of 16-bit writes a frame took the race
+                                                 * below 10 fps, 2026-11-12); else VRAM */
+        tin.layout = NV50_BO_LAYOUT_PITCH;
+        tin.flags = NV50_BO_FLAG_CPU_MAP | NV50_BO_FLAG_CONTIG;
+        ZeroMemory(&tout, sizeof tout);
+        if (vxd_call(NV50_IOCTL_BO_ALLOC, &tin, sizeof tin, &tout, sizeof tout) != 0 || !tout.cpu_lin) {
+            tin.domain = NV50_BO_DOMAIN_VRAM;
+            tin.flags = NV50_BO_FLAG_CPU_MAP;
+            ZeroMemory(&tout, sizeof tout);
+            if (vid_used + tin.size > vid_total() ||
+                vxd_call(NV50_IOCTL_BO_ALLOC, &tin, sizeof tin, &tout, sizeof tout) != 0 || !tout.cpu_lin)
+                tout.handle = 0;
+        }
+        if (tout.handle) {
+            DWORD twin_domain = tin.domain;
+            vxd_bo_own(tout.handle);
+            surfs[i].zl_handle = tout.handle;
+            surfs[i].zl_cpu = tout.cpu_lin;
+            surfs[i].zl_gpu = tout.gpu;
+            surfs[i].zl_pitch = (DWORD)g->lPitch;
+            if (twin_domain == NV50_BO_DOMAIN_VRAM) {
+                surfs[i].size += (DWORD)tout.size;
+                vid_used += (DWORD)tout.size;
+            }
+            g->fpVidMem = tout.cpu_lin;
+            surfs[i].cpu = tout.cpu_lin;    /* surf_of matches cpu against fpVidMem; the depth's mapping is unused */
+            /* the R32 staging buffer of the raw copies (zeta_resolve /
+             * zeta_upload): system memory when the core maps one (cached
+             * reads for the conversion), else VRAM; GPU budget */
+            ZeroMemory(&tin, sizeof tin);
+            tin.size = (u64)(((DWORD)g->wWidth * 4 + 63) & ~63ul) * g->wHeight;
+            tin.align = 4096;
+            tin.domain = NV50_BO_DOMAIN_SYSMEM;
+            tin.layout = NV50_BO_LAYOUT_PITCH;
+            tin.flags = NV50_BO_FLAG_CPU_MAP | NV50_BO_FLAG_CONTIG;
+            ZeroMemory(&tout, sizeof tout);
+            if (vxd_call(NV50_IOCTL_BO_ALLOC, &tin, sizeof tin, &tout, sizeof tout) != 0 || !tout.cpu_lin) {
+                tin.domain = NV50_BO_DOMAIN_VRAM;
+                tin.flags = NV50_BO_FLAG_CPU_MAP;
+                ZeroMemory(&tout, sizeof tout);
+                if (vxd_call(NV50_IOCTL_BO_ALLOC, &tin, sizeof tin, &tout, sizeof tout) != 0 || !tout.cpu_lin) tout.handle = 0;
+            }
+            if (tout.handle) {
+                vxd_bo_own(tout.handle);
+                surfs[i].zs_handle = tout.handle;
+                surfs[i].zs_cpu = tout.cpu_lin;
+                surfs[i].zs_gpu = tout.gpu;
+                surfs[i].zs_pitch = ((DWORD)g->wWidth * 4 + 63) & ~63ul;
+                vid_gpu_used += (DWORD)tout.size;
+                hal_log("CreateSurface %lux%lu Z buffer: linear 16-bit twin in %s (%lu KB) and R32 staging in %s (%lu KB)",
+                        (DWORD)g->wWidth, (DWORD)g->wHeight, twin_domain == NV50_BO_DOMAIN_SYSMEM ? "system memory" : "VRAM",
+                        (DWORD)((DWORD)g->lPitch * g->wHeight >> 10),
+                        tin.domain == NV50_BO_DOMAIN_SYSMEM ? "system memory" : "VRAM", (DWORD)(tout.size >> 10));
+            } else {
+                hal_log("CreateSurface %lux%lu Z buffer: no staging buffer for its twin: the CPU cannot lock it",
+                        (DWORD)g->wWidth, (DWORD)g->wHeight);
+            }
+        } else {
+            hal_log("CreateSurface %lux%lu Z buffer: no linear twin (%lu KB): the CPU cannot lock it", (DWORD)g->wWidth,
+                    (DWORD)g->wHeight, (DWORD)(tin.size >> 10));
+        }
+    }
     /* compressed: DirectDraw reports lPitch as dwLinearSize, the whole
      * surface (Windows' behaviour as Wine's ddraw tests have it) */
     if (is_dxt(surfs[i].fourcc)) g->lPitch = (LONG)(pitch * rows);
@@ -506,12 +588,24 @@ DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
 static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
 {
     SURFREC *r = surf_of(d->lpDDSurface->lpGbl);
-    if (r && r->zeta) {                 /* block-linear float depth: nothing the CPU could use */
-        static DWORD refused;           /* Motorhead asks every frame (2026-11-10): the first few are logged */
-        if (++refused <= 8) hal_log("Lock of a Z buffer (%lux%lu): refused%s", r->width, r->height,
-                                    refused == 8 ? " (further refusals are not logged)" : "");
-        d->ddRVal = DDERR_CANTLOCKSURFACE;
-        return DDHAL_DRIVER_HANDLED;
+    if (r && r->zeta) {
+        /* a 16-bit Z buffer: its linear twin, brought up to date from the
+         * depth (Motorhead locks every frame to read the depth at its
+         * lights, 2026-11-12); others: block-linear float depth the CPU
+         * cannot use */
+        static DWORD refused, locked;
+        if (!r->zl_handle || !r->zs_handle) {
+            if (++refused <= 8) hal_log("Lock of a Z buffer (%lux%lu): refused%s", r->width, r->height,
+                                        refused == 8 ? " (further refusals are not logged)" : "");
+            d->ddRVal = DDERR_CANTLOCKSURFACE;
+            return DDHAL_DRIVER_HANDLED;
+        }
+        zeta_resolve(r);
+        chan_wait(r->last_seq, PW_LOCK);
+        if (!(d->dwFlags & DDLOCK_READONLY)) r->zl_newer = TRUE;
+        if (locked++ < 4) hal_log("Lock of a %lux%lu Z buffer (flags %08lx): its linear twin%s", r->width, r->height,
+                                  d->dwFlags, (d->dwFlags & DDLOCK_READONLY) ? "" : ", written back before the next draw");
+        return DDHAL_DRIVER_NOTHANDLED;
     }
     flip_wait_for((DWORD)d->lpDDSurface->lpGbl->fpVidMem);    /* not while it is still on screen */
     if (r) {

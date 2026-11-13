@@ -211,6 +211,71 @@ void shadow_resolve(SURFREC *r)
     PROF_POP(PC_SHADOW);
 }
 
+/* A 16-bit Z buffer's linear twin (hal.h zl_*): the depth (block-linear
+ * Z32_FLOAT) copied raw by M2MF into a linear R32 staging buffer in
+ * system memory and converted by the CPU into the twin's R16
+ * (round(z * 65535), D3D's 16-bit Z), and back. The 2D engine refuses a
+ * converting blit from R32_FLOAT (DATA_ERROR at the blit, 2026-11-12;
+ * Mesa copies Z32_FLOAT raw and never through the 2D engine's
+ * conversion) and writes system memory at 60 MB/s (49 ms for 1024x768;
+ * M2MF is the engine Mesa's transfers use). The twin
+ * is newer after a writable Lock or a Blt onto the buffer (zl_newer); the
+ * depth is newer when the buffer was drawn into since the last resolve
+ * (last_seq moved past zl_res_seq). Only the buffer's own 1x depth: a
+ * multisampled companion (shadow_zeta) is not resolved or uploaded. */
+void zeta_resolve(SURFREC *z)
+{
+    static DWORD n_timed;
+    LARGE_INTEGER t0, t1, t2, hz;
+    DWORD seq, x, y;
+    if (!z->zl_handle || !z->zs_handle || z->zl_newer || z->last_seq == z->zl_res_seq) return;
+    PROF_PUSH(PC_SHADOW);
+    PROF_COUNT(PK_RESOLVE, 1);
+    PROF_BYTES(PB_GPUCOPY, z->width * z->height * 4);
+    QueryPerformanceCounter(&t0);
+    blt_m2mf(z->zs_gpu, z->zs_pitch, 0, z->gpu, 0, 0, z->width, z->height, 4);
+    if ((seq = chan_submit()) != 0) z->last_seq = seq;
+    chan_wait(z->last_seq, PW_LOCK);
+    QueryPerformanceCounter(&t1);
+    for (y = 0; y < z->height; y++) {
+        const float *s = (const float *)(z->zs_cpu + y * z->zs_pitch);
+        WORD *d = (WORD *)(z->zl_cpu + y * z->zl_pitch);
+        for (x = 0; x < z->width; x++) {
+            float f = s[x] * 65535.0f + 0.5f;
+            d[x] = f <= 0.0f ? 0 : f >= 65535.0f ? 0xFFFF : (WORD)f;
+        }
+    }
+    z->zl_res_seq = z->last_seq;
+    if (n_timed++ < 4) {    /* the cost, the first times (1024x768: ~1.1 ms copy, ~1.5 ms conversion, 2026-11-12) */
+        QueryPerformanceCounter(&t2);
+        QueryPerformanceFrequency(&hz);
+        hal_log("Z resolve %lux%lu: copy and wait %lu us, conversion %lu us", z->width, z->height,
+                (DWORD)((t1.QuadPart - t0.QuadPart) * 1000000 / hz.QuadPart),
+                (DWORD)((t2.QuadPart - t1.QuadPart) * 1000000 / hz.QuadPart));
+    }
+    PROF_POP(PC_SHADOW);
+}
+
+void zeta_upload(SURFREC *z)
+{
+    DWORD seq, x, y;
+    if (!z->zl_handle || !z->zs_handle || !z->zl_newer) return;
+    PROF_PUSH(PC_SHADOW);
+    PROF_COUNT(PK_SHUP, 1);
+    PROF_BYTES(PB_GPUCOPY, z->width * z->height * 4);
+    chan_wait(z->last_seq, PW_LOCK);    /* the engine may still read the staging buffer (an upload before) */
+    for (y = 0; y < z->height; y++) {
+        const WORD *s = (const WORD *)(z->zl_cpu + y * z->zl_pitch);
+        float *d = (float *)(z->zs_cpu + y * z->zs_pitch);
+        for (x = 0; x < z->width; x++) d[x] = (float)s[x] * (1.0f / 65535.0f);
+    }
+    blt_m2mf(z->gpu, 0, 0, z->zs_gpu, z->zs_pitch, 0, z->width, z->height, 4);
+    z->zl_newer = FALSE;
+    if ((seq = chan_submit()) != 0) z->last_seq = seq;
+    z->zl_res_seq = z->last_seq;
+    PROF_POP(PC_SHADOW);
+}
+
 u64 shadow_zeta(SURFREC *z, DWORD samples, DWORD w, DWORD h)
 {
     DWORD bytes, kind, base, comp;

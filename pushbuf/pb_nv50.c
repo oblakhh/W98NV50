@@ -71,6 +71,54 @@ void pb_nv50_2d_surface_tiled(struct pb *p, int src, gpu_addr addr, u32 tile_mod
     pb_push64(p, addr);
 }
 
+void pb_nv50_m2mf_rect(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gpu_addr src, u32 src_pitch, u32 src_tm,
+                       u32 w, u32 h, u32 cpp)
+{
+    u32 y = 0;
+    if (src_pitch) {
+        pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, 1);
+        pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_IN, src_pitch);
+    } else {
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, 6);   /* LAYOUT, tile mode, pitch, height, depth, z */
+        pb_push(p, 0);
+        pb_push(p, src_tm);
+        pb_push(p, w * cpp);
+        pb_push(p, h);
+        pb_push(p, 1);
+        pb_push(p, 0);
+    }
+    if (dst_pitch) {
+        pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, 1);
+        pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_OUT, dst_pitch);
+    } else {
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, 6);
+        pb_push(p, 0);
+        pb_push(p, dst_tm);
+        pb_push(p, w * cpp);
+        pb_push(p, h);
+        pb_push(p, 1);
+        pb_push(p, 0);
+    }
+    while (y < h) {
+        u32 n = h - y > 2047 ? 2047 : h - y;
+        gpu_addr s = src + (src_pitch ? (gpu_addr)y * src_pitch : 0), d = dst + (dst_pitch ? (gpu_addr)y * dst_pitch : 0);
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
+        pb_push(p, (u32)(s >> 32));
+        pb_push(p, (u32)(d >> 32));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, 2);
+        pb_push(p, (u32)s);
+        pb_push(p, (u32)d);
+        if (!src_pitch) pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, y << 16);
+        if (!dst_pitch) pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_OUT, y << 16);
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, 4);   /* LINE_LENGTH_IN, LINE_COUNT, FORMAT, BUFFER_NOTIFY */
+        pb_push(p, w * cpp);
+        pb_push(p, n);
+        pb_push(p, (1u << 8) | 1u);
+        pb_push(p, 0);
+        y += n;
+    }
+}
+
 void pb_nv50_2d_fill(struct pb *p, u32 format, u32 color, u32 x0, u32 y0, u32 x1, u32 y1)
 {
     pb_begin(p, NV50_SUBCH_2D, NV50_2D_DRAW_SHAPE, 3);

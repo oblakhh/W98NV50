@@ -308,6 +308,15 @@ void blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, 
     st_valid = FALSE;                   /* Blt32's cached 2D state is gone */
 }
 
+void blt_m2mf(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h, DWORD cpp)
+{
+    if (!pb_space(PB(), PB_NV50_M2MF_RECT_WORDS * (h / 2047 + 1))) {
+        give_up("no ring space");
+        return;
+    }
+    pb_nv50_m2mf_rect(PB(), dst, dst_pitch, dst_tm, src, src_pitch, src_tm, w, h, cpp);
+}
+
 /* rows y .. y + h - 1 of a block-linear w x dst_h surface (tile mode
  * dst_tm) from a pitch-linear w x h source: a texture level copied in
  * bands (d3d/texture.c upload_conv) */
@@ -549,6 +558,22 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
 
     if (!chan_ready()) return soft(d, "no channel");
     if (sysmem_copy(d)) return DDHAL_DRIVER_HANDLED;
+    {
+        /* a Z buffer (DDBLT_DEPTHFILL, or any Blt onto one): DirectDraw's
+         * emulation writes its linear twin, which is then the newer side
+         * (zeta_upload before the next draw); the engine must be done
+         * with the twin first (a resolve or upload in flight) */
+        SURFREC *zr = d->lpDDDestSurface ? surf_of(d->lpDDDestSurface->lpGbl) : NULL;
+        if (zr && zr->zeta) {
+            static DWORD n_zblt;
+            if (!zr->zl_handle) return soft(d, "Z buffer without a linear twin");
+            chan_wait(zr->last_seq, PW_LOCK);
+            zr->zl_newer = TRUE;
+            if (n_zblt++ < 4) hal_log("Blt flags %08lx onto a %lux%lu Z buffer: DirectDraw writes its linear twin", d->dwFlags,
+                                     zr->width, zr->height);
+            return DDHAL_DRIVER_NOTHANDLED;
+        }
+    }
     if (d->dwFlags & BLT_SOFT) return soft(d, "flags");
     if (!target_of(d->lpDDDestSurface, &dst)) return soft(d, "destination not on the GPU");
     fill = (d->dwFlags & DDBLT_COLORFILL) != 0;

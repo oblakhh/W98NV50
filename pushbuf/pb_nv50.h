@@ -28,6 +28,17 @@ void pb_nv50_2d_surface(struct pb *p, int src, gpu_addr addr, u32 pitch, u32 wid
  * 0 = one GOB high) */
 void pb_nv50_2d_surface_tiled(struct pb *p, int src, gpu_addr addr, u32 tile_mode, u32 width, u32 height, u32 format);
 
+/* M2MF copy of h rows of w * cpp bytes between two surfaces, each
+ * pitch-linear (pitch != 0) or block-linear (pitch 0, tile mode tm: the
+ * surface's full w x h pixels describe its tiling), from (0, 0) to
+ * (0, 0); Mesa nv50_transfer.c nv50_m2mf_transfer_rect, the engine
+ * Mesa moves CPU-visible (system memory) data with (the 2D engine
+ * writing system memory ran at 60 MB/s, 2026-11-12). Up to
+ * PB_NV50_M2MF_RECT_WORDS words for h <= 2047. */
+#define PB_NV50_M2MF_RECT_WORDS 40
+void pb_nv50_m2mf_rect(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gpu_addr src, u32 src_pitch, u32 src_tm,
+                       u32 w, u32 h, u32 cpp);
+
 /* Solid rectangle [x0, x1) x [y0, y1) in the destination surface. 9 words. */
 #define PB_NV50_2D_FILL_WORDS 9
 void pb_nv50_2d_fill(struct pb *p, u32 format, u32 color, u32 x0, u32 y0, u32 x1, u32 y1);

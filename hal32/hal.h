@@ -85,9 +85,25 @@ typedef struct {
     DWORD sh_bytes;         /* the shadow's bytes (and the 8x intermediate's) counted in vid_gpu_used */
     DWORD sh_tmp_handle;    /* 8x: the 2w x h intermediate of the two-pass resolve, 0 = none */
     u64   sh_tmp_gpu;
-    /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access */
+    /* a Z buffer: block-linear Z32_FLOAT (or with S8), no CPU access to
+     * that; a 16-bit one has a linear R16 twin, its fpVidMem, filled on
+     * Lock from a raw M2MF copy of the depth into a staging buffer (the
+     * CPU converts float to 16-bit) and written back before the next
+     * draw if the CPU wrote it (d3d/shadow.c zeta_resolve/upload,
+     * 2026-11-12: Motorhead reads Z back for its lens flares) */
     BOOL  zeta;
     DWORD zfmt;             /* NV_G80_ZETA_FORMAT_* */
+    DWORD zl_handle;        /* the twin's BO, 0 = none (the CPU cannot lock the buffer) */
+    DWORD zl_cpu;
+    u64   zl_gpu;
+    DWORD zl_pitch;
+    BOOL  zl_newer;         /* the twin was written (a writable Lock, a Blt) since the last upload */
+    DWORD zl_res_seq;       /* last_seq when the twin was last made equal to the depth */
+    DWORD zs_handle;        /* the linear R32 staging buffer the raw copies use (system memory when the
+                             * core maps one, else VRAM), 0 = none */
+    DWORD zs_cpu;
+    u64   zs_gpu;
+    DWORD zs_pitch;
     /* a Z buffer's companion at another sample count (d3d/hw.c): bound in
      * place of the buffer when the render target's level differs from
      * the buffer's own; the two never share contents */
@@ -142,6 +158,10 @@ DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = 
  * same format both sides */
 void  blt_copy(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h,
                DWORD fmt);
+/* M2MF copy of h rows of w * cpp bytes (pb_nv50_m2mf_rect): the engine
+ * for system memory; each side pitch-linear (pitch) or block-linear
+ * (pitch 0, tile mode tm) */
+void  blt_m2mf(u64 dst, DWORD dst_pitch, DWORD dst_tm, u64 src, DWORD src_pitch, DWORD src_tm, DWORD w, DWORD h, DWORD cpp);
 /* rows y .. y + h - 1 of a block-linear w x dst_h surface from a
  * pitch-linear w x h source (a texture level in bands) */
 void  blt_copy_rows(u64 dst, DWORD dst_tm, DWORD w, DWORD dst_h, DWORD y, u64 src, DWORD src_pitch, DWORD h, DWORD fmt);
@@ -162,6 +182,8 @@ DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d);
 BOOL  shadow_attach(SURFREC *r);        /* give a render target its shadow (at the forced or asked level, T10) */
 void  shadow_upload(SURFREC *r);        /* linear -> shadow if the linear side is newer (emits, no kick) */
 void  shadow_resolve(SURFREC *r);       /* shadow -> linear if the GPU side is newer (emits, kicks) */
+void  zeta_resolve(SURFREC *z);         /* depth -> its linear twin if the depth is newer (emits, kicks) */
+void  zeta_upload(SURFREC *z);          /* twin -> depth if the twin is newer (emits, kicks) */
 void  shadow_free(SURFREC *r);          /* the shadow, the 8x intermediate and a Z buffer's companion */
 /* a Z buffer's surface at `samples` for a target of w x h: itself or its
  * companion (allocated here); 0 when none can be had (logged) */

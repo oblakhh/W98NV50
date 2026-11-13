@@ -637,7 +637,10 @@ stabilisation and compatibility, then OpenGL (section 6).
   in the HAL). Open: 1x and 2x Z (kinds 0x40/0x41/0x60/0x61) measured
   1.4-2.1x faster at 1x with tags but not run for correctness, and the
   HAL's 1x Z buffer is the application's CPU-mapped surface (Lock), so it
-  would need a GPU-only Z with copies on Lock. (Mesa's Z24S8 kinds with
+  would need a GPU-only Z with copies on Lock (since 2026-11-12 a 16-bit
+  Z buffer's Lock goes to a linear R16 twin the 2D engine fills and
+  writes back, hal32/README.md D1: for those the depth BO no longer needs
+  the CPU mapping). (Mesa's Z24S8 kinds with
   DOUBLE would need the typed heap: dropped, above.) Z32_S8_X24 DOUBLE traps
   (ZETA_STORAGE_TYPE_MISMATCH).
 - **Teardown drain stops at PFIFO**: methods still in CACHE1 and work
