@@ -38,6 +38,11 @@ for t in ddtest d3dtest d3d8test gdibench dispprobe xmmtest; do
   T=$(echo $t | tr a-z A-Z)
   bin $B/$t/$t.exe BENCH/$T.EXE
 done
+# nvagent's input VxD (not the driver's: tools/remote/README.md "Input
+# through nvinput.vxd"; nvagent /install copies it from here to C:\NVAGENT)
+# and the DirectInput check that goes with it (8.3: INPTEST.EXE)
+bin $B/nvinput/nvinput.vxd BENCH/NVINPUT.VXD
+bin $B/inputtest/inputtest.exe BENCH/INPTEST.EXE
 txt drv16/nv50.inf          NV50.INF
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG

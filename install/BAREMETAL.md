@@ -206,6 +206,17 @@ type, click and take desktop screenshots over the LAN (details:
    then on. `NVAGENT /uninstall` removes it.
 3. Tell the session the PC's IP address (`winipcfg` shows it).
 
+`/install` also copies `BENCH\NVINPUT.VXD` to `C:\NVAGENT\`. That is a
+small helper of the agent, not part of the display driver: with it the
+session's key presses and mouse moves enter Windows where the real
+keyboard's and mouse's do, so full-screen games that read them through
+DirectInput (and `Ctrl+Alt+Del`) react too. The agent loads it only when
+the session asks for that and unloads it again after 10 minutes unused;
+nothing is installed into Windows for it. If the PC hangs or shows a blue
+screen the moment the session types or clicks "through the VxD", that is
+this helper: restart, and tell the session (`BENCH\INPTEST.EXE` is the
+matching test program; the session runs it).
+
 It is LAN-only and sends everything in clear text: anyone on the network
 who has the key can control the PC. Stop it (`NVAGENT /stop`) when no
 test session runs. The test programs are in `BENCH\` (`DDTEST`,
