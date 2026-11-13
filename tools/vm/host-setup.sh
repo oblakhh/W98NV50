@@ -21,6 +21,8 @@
 #    around VM runs), and nvlegacy-gpu-bind nouveau|vfio (installed here
 #    root-owned to /usr/local/sbin: the sysfs switch switch-gpu.sh uses,
 #    since driverctl unset-override does nothing on kernel 7.0).
+# 5. The nethid board (USB 1209:0001, pid.codes' test id) belongs to group
+#    nvlegacy, so QEMU (run-win98.sh VM_NETHID) can pass it to the guest.
 set -eu
 [ "$(id -u)" = 0 ] || { echo "$0: run as root" >&2; exit 1; }
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -80,5 +82,11 @@ EOF
 chmod 440 /etc/sudoers.d/nvlegacy.tmp
 visudo -cf /etc/sudoers.d/nvlegacy.tmp
 mv /etc/sudoers.d/nvlegacy.tmp /etc/sudoers.d/nvlegacy
+
+echo "== 5. nethid board (USB 1209:0001) to group nvlegacy"
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", GROUP="nvlegacy", MODE="0660"' \
+    > /etc/udev/rules.d/63-nvlegacy-nethid.rules
+udevadm control --reload
+udevadm trigger --subsystem-match=usb --attr-match=idVendor=1209
 
 echo "== done. Log in again (or reboot) for the nvlegacy group; the card comes up on vfio-pci at boot."

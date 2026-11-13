@@ -39,6 +39,12 @@
 # (test tools without a reboot, SETUP.md).
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
+# VM_NETHID (default 1): the owner's nethid board (a microcontroller board that
+#   is a USB boot keyboard and mouse driven over WiFi, USB 1209:0001) goes
+#   to the guest's UHCI whenever it is plugged into the host: QEMU usb-host
+#   by vendor and product, so it comes back after the board re-enumerates
+#   (OTA update, reboot). Needs the udev rule of host-setup.sh step 5
+#   (group nvlegacy). 0: leave it on the host.
 # VM_AGENT_PORT=<host port> forwards 127.0.0.1:<port> on the host to the
 # guest's nvagent (TCP 9898, tools/remote/README.md):
 #   tools/remote/nvremote.py --host 127.0.0.1 --port <port> ping
@@ -71,6 +77,13 @@ case "${VM_INPUT:-tablet}" in
     INPUT="-object input-linux,id=hostkbd,evdev=$VM_KBD,grab_all=on,repeat=on,grab-toggle=${VM_GRAB_TOGGLE:-shift-shift}
       -object input-linux,id=hostmouse,evdev=$VM_MOUSE" ;;
   *) echo "run-win98.sh: VM_INPUT must be tablet, window or evdev" >&2; exit 1 ;;
+esac
+
+case "${VM_NETHID:-1}" in
+  1) case "$INPUT" in *-usb*) ;; *) INPUT="-usb $INPUT" ;; esac
+     INPUT="$INPUT -device usb-host,vendorid=0x1209,productid=0x0001,id=nethid" ;;
+  0) ;;
+  *) echo "run-win98.sh: VM_NETHID must be 0 or 1" >&2; exit 1 ;;
 esac
 
 case "${VM_SOUND:-none}" in
