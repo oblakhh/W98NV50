@@ -411,7 +411,9 @@ class Agent:
         except UnicodeEncodeError as e:
             raise ValueError(f"cannot type {text[e.start:e.end]!r}: not in the guest's code page") from None
         p = self._path(path)
-        flags = TYPEF_REPORT | (TYPEF_VXD if p == "vxd" else TYPEF_USER if p == "user" else 0)
+        # the path bits (and the report bit with them) only when a path is
+        # asked for: a protocol-1 agent refuses bits it does not know
+        flags = (TYPEF_REPORT | TYPEF_VXD) if p == "vxd" else (TYPEF_REPORT | TYPEF_USER) if p == "user" else 0
         r = self.call("TYPE", struct.pack("<HH", delay_ms, flags) + raw, 600)
         typed, skipped = struct.unpack_from("<II", r)
         self.last_path = struct.unpack_from("<I", r, 8)[0] if len(r) >= 12 else None
@@ -419,7 +421,7 @@ class Agent:
 
     def mouse(self, op, x=0, y=0, arg=0, path=None):
         p = self._path(path)
-        op |= MOUSE_REPORT | (MOUSE_VXD if p == "vxd" else MOUSE_USER if p == "user" else 0)
+        op |= (MOUSE_REPORT | MOUSE_VXD) if p == "vxd" else (MOUSE_REPORT | MOUSE_USER) if p == "user" else 0
         r = self.call("MOUSE", struct.pack("<IiiI", op, x, y, arg & 0xFFFFFFFF))
         self.last_path = struct.unpack_from("<I", r, 8)[0] if len(r) >= 12 else None
         return struct.unpack_from("<ii", r)
@@ -685,6 +687,7 @@ def run_verb(ag, op, args):
         print(f"{pos[0]} {pos[1]}")
         return 0
     if op == "wheel":
+        _, args = take_path(args)               # accepted and ignored: the wheel is mouse_event's only
         ag.mouse(MOUSE_WHEEL, 0, 0, int(args[0]) * 120)
         return 0
     if op == "shot":

@@ -117,7 +117,9 @@ version-1 client ignores (KEY's, KILL's) or gets only when it asks for
 them (TYPE's and MOUSE's path, with the REPORT bit). A version-1 nvremote
 works unchanged against a version-2 agent; `ping` shows the agent's
 `proto`. A version-1 agent answers the new bits with status 6 (bad
-argument) and INPUT with 3 (unknown command).
+argument) and INPUT with 3 (unknown command); a version-2 nvremote
+therefore sets path and report bits only when a path is asked for
+(`--vxd`, `--user`, `--input`), and works against an old agent otherwise.
 
 TCP, one client at a time (others wait in the listen backlog until the
 first disconnects; a connected client is dropped after 120 s of silence,
@@ -350,11 +352,15 @@ else `C:\NVAGENT\` (where `/install` copies it). Its DDB has
 services and the INT 2Fh AX=1684h API entry, neither of which exists
 here, and a made-up id could collide with a third-party VxD's and make
 VMM refuse one of the two. The handle stays open across connections and
-is closed (VXDLDR unloads the VxD) after 10 minutes without use, on
-`nvremote input unload`, and when the agent exits. Not after every
-request: VMOUSE may keep the `MOUSE_INSTANCE` pointer it was handed (it
+is closed (VXDLDR unloads the VxD) after 10 minutes without use (but not
+once a mouse packet went through), on `nvremote input unload`, and when
+the agent exits. Not after every request, and not by itself after mouse
+packets: VMOUSE may keep the `MOUSE_INSTANCE` pointer it was handed (it
 points into the VxD), and an unload under it would be a page fault in
-ring 0 later (VM test 8 checks).
+ring 0 later (VM test 8 checks; until then an unattended unload would
+crash at a random later moment). Keys and buttons still held through the
+VxD are released through it before it is closed; a key is released the
+way it was pressed, whatever path the release asks for.
 
 **Logging.** Every service call is logged twice by the VxD: before the
 call to port 0xE9 only (when QEMU's debugcon answers there, the test
@@ -382,7 +388,7 @@ caller's.
 | Service | Assumed | Guard | VM test |
 | --- | --- | --- | --- |
 | service 0 (Get_Version) of VKD (000Dh) and VMD (000Ch) | carry when the device is not loaded, else EAX = version | only called at load; carry disables that device's requests (ERROR_NOT_SUPPORTED) | 1 |
-| VMM 013Fh `VMM_GetDDBList` | EAX = first DDB, list linked through DDB_Next, 0 at the end | every link must lie at C0000000 or above, at most 1024 steps, interrupts off during the walk; a device not found disables its requests | 1 |
+| VMM 013Fh `VMM_GetDDBList` | EAX = first DDB, list linked through DDB_Next, 0 at the end | the head must be VMM's own DDB (id 1, name "VMM", at C0000000 or above), else no walk and every request refused; every link at C0000000 or above, at most 1024 steps, interrupts off during the walk; a device not found disables its requests | 1 |
 | a device's service count (DDB +34h) | the number of services in its table | a service is only called when its number is below the count: no "invalid VxD service" crash on a Windows without it (Post_Absolute_Pointer_Message is "the last service for Windows 95 SP1") | 1 |
 | VKD 0007h `VKD_Force_Keys` | ESI = set-1 scan codes, ECX = count; carry = buffer full, ECX = codes not taken; keys go to the focus VM. EBX = system VM handle is passed too (the earlier recollection had it) | 1..16 bytes, no 00/FF, no prefix as the last byte; on carry the agent resends the rest 20 ms later (up to 2 s); an ECX above the count is treated as "none taken" | 2, 3, 4 |
 | VMD 0003h `VMD_Post_Pointer_Message` | ESI = dx, EDI = dy (mickeys), AL = buttons, EDX = MOUSE_INSTANCE (Win95 DDK) | dx, dy within ±4096; EDX points at a zeroed 64-byte block of the VxD (the documented structure is 40 bytes), so whatever VMOUSE reads is in bounds and says "no flags, no callbacks" | 5, 6, 8 |
@@ -460,7 +466,9 @@ the call that killed it.
    0 0, W-1 0, 0 H-1, W-1 H-1). A `landed at X,Y; SetCursorPos` line means
    VMOUSE scales absolute positions differently (note the pairs) or Q139292
    still applies; `$R rmove --vxd 20 0` moves right by 20 or more
-   (acceleration).
+   (acceleration), and `$R rmove --vxd 0 20` must move *down* like
+   `rmove --user 0 20` (the Y sign of VMOUSE's mickeys is not documented
+   in what we have; inverted means nvinput.c negates EDI).
 6. **Buttons.** `$R click --vxd X Y` on the Start button opens the Start
    menu; `click --vxd X Y right` on the desktop opens its context menu.
    If not: `$R vxdraw rel 0 0 0x20` then `$R vxdraw rel 0 0 0` (and the

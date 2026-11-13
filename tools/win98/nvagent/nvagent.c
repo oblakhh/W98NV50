@@ -23,8 +23,8 @@
  * (tools/win98/nvinput): VKD and VMOUSE services, below USER, where
  * DirectInput and the Ctrl+Alt+Del handler look. The agent loads the VxD
  * from its own directory or C:\NVAGENT\ on first use and unloads it after
- * NVI_IDLE_MS unused, on INPUT unload and when it exits; without it the
- * USER path runs and the reply says so.
+ * NVI_IDLE_MS unused (not after mouse packets), on INPUT unload and when
+ * it exits; without it the USER path runs and the reply says so.
  *
  * Win32 GUI program without a window (no console), no C runtime
  * (-nodefaultlibs; memset/memcpy below for what GCC emits itself), imports
@@ -590,7 +590,9 @@ static int path_ok(const char *p)
  * FILE_FLAG_DELETE_ON_CLOSE: closing our handle unloads it), from the
  * agent's own directory or C:\NVAGENT\; kept across connections (VMOUSE may
  * keep the MOUSE_INSTANCE pointer it was given, which lives in the VxD)
- * and closed after NVI_IDLE_MS unused, on INPUT unload and at exit. Every
+ * and closed after NVI_IDLE_MS unused (never once a mouse packet went
+ * through, until VM test 8 shows that is safe), on INPUT unload and at
+ * exit. Every
  * request is followed by a LOG request: the VxD's own line for each
  * service call (registers in, carry out) lands in C:\NVAGENT.LOG. */
 static HANDLE g_nvi = INVALID_HANDLE_VALUE;
@@ -599,6 +601,8 @@ static char g_nvi_path[MAX_PATH];
 static DWORD g_nvi_err;              /* why the last load failed (0: it did not) */
 static int g_nvi_failed;             /* a load failed: not again until INPUT load or the next client */
 static DWORD g_nvi_used;             /* GetTickCount of the last use */
+static int g_nvi_mouse;              /* a mouse packet went through since the load: no idle unload */
+static void release_vxd_held(void);
 
 /* NVINPUT.VXD next to the agent, else in C:\NVAGENT\; 0 when neither has one */
 static int nvi_find(char *out)
@@ -648,12 +652,18 @@ static void nvi_pull_log(void)
     }
 }
 
+/* Keys and buttons held through the VxD are released through it first:
+ * VKD would keep them down. After mouse packets the unload is the risk VM
+ * test 8 looks at (VMOUSE may keep the MOUSE_INSTANCE pointer). */
 static void nvi_close(const char *why)
 {
     if (g_nvi == INVALID_HANDLE_VALUE) return;
+    release_vxd_held();
     nvi_pull_log();
+    if (g_nvi_mouse) alog("nvinput: unloading after mouse packets (README VM test 8: a crash now means VMOUSE kept our MOUSE_INSTANCE)");
     CloseHandle(g_nvi);
     g_nvi = INVALID_HANDLE_VALUE;
+    g_nvi_mouse = 0;
     alog("nvinput: handle closed (%s); the VxD unloads", why);
 }
 
@@ -737,6 +747,9 @@ static DWORD nvi_keys(const BYTE *sc, DWORD n)
         if (out.carry) {
             if (out.left > k) out.left = k;
             k -= out.left;
+            /* a prefix taken without its code: send it again with the code
+             * (E0 E0 xx is the lesser evil than a bare xx, another key) */
+            if (k && (sc[k - 1] == 0xE0 || sc[k - 1] == 0xE1)) k--;
             if (!k && ++tries > 100) return ERROR_BUSY;
             Sleep(20);
         } else {
@@ -766,6 +779,7 @@ static DWORD nvi_mouse(DWORD kind, LONG x, LONG y, DWORD buttons, DWORD flags)
     }
     nvi_pull_log();
     g_nvi_used = GetTickCount();
+    g_nvi_mouse = 1;
     return 0;
 }
 
@@ -782,6 +796,13 @@ static DWORD key_event(BYTE vk, BYTE scan, int ext, int up, int vxd)
     int i;
     if (!scan && vk) scan = (BYTE)MapVirtualKeyA(vk, 0);
     if (!vk && scan) vk = (BYTE)MapVirtualKeyA(scan, 1);
+    if (up) {                           /* released the way it was pressed */
+        for (i = 0; i < g_nheld; i++)
+            if (g_held[i].vk == vk && g_held[i].scan == scan && g_held[i].ext == ext) {
+                vxd = g_held[i].vxd && g_nvi != INVALID_HANDLE_VALUE;
+                break;
+            }
+    }
     if (vxd) {
         BYTE b[2];
         DWORD n = 0, e;
@@ -793,7 +814,7 @@ static DWORD key_event(BYTE vk, BYTE scan, int ext, int up, int vxd)
         keybd_event(vk, scan, (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0), 0);
     }
     for (i = 0; i < g_nheld; i++)
-        if (g_held[i].vk == vk && g_held[i].scan == scan && g_held[i].ext == ext && g_held[i].vxd == vxd) break;
+        if (g_held[i].vk == vk && g_held[i].scan == scan && g_held[i].ext == ext && (up || g_held[i].vxd == vxd)) break;
     if (up && i < g_nheld) g_held[i] = g_held[--g_nheld];
     else if (!up && i == g_nheld && g_nheld < 32) {
         g_held[g_nheld].vk = vk;
@@ -805,32 +826,43 @@ static DWORD key_event(BYTE vk, BYTE scan, int ext, int up, int vxd)
     return 0;
 }
 
+/* the keys and buttons held through nvinput, released through it */
+static void release_vxd_held(void)
+{
+    int i, n = 0;
+    for (i = g_nheld; i-- > 0;) {
+        if (g_held[i].vxd) {
+            BYTE b[2];
+            DWORD k = 0;
+            if (g_held[i].ext) b[k++] = 0xE0;
+            b[k++] = (BYTE)(g_held[i].scan | 0x80);
+            if (g_nvi != INVALID_HANDLE_VALUE) nvi_keys(b, k);
+            g_held[i] = g_held[--g_nheld];      /* the last entry was visited already */
+            n++;
+        }
+    }
+    if (n) alog("released %d key(s) left down through nvinput", n);
+    if (g_vbuttons) {
+        alog("releasing mouse button(s) %lx left down through nvinput", g_vbuttons);
+        if (g_nvi != INVALID_HANDLE_VALUE) nvi_mouse(NVINPUT_MOUSE_REL, 0, 0, 0, 0);
+        g_vbuttons = 0;
+    }
+}
+
 /* a client that went away must not leave Ctrl or a mouse button down */
 static void release_held(void)
 {
+    release_vxd_held();
     if (g_nheld) alog("releasing %d key(s) the client left down", g_nheld);
     while (g_nheld) {
         g_nheld--;
-        if (g_held[g_nheld].vxd) {
-            BYTE b[2];
-            DWORD n = 0;
-            if (g_held[g_nheld].ext) b[n++] = 0xE0;
-            b[n++] = (BYTE)(g_held[g_nheld].scan | 0x80);
-            if (g_nvi != INVALID_HANDLE_VALUE) nvi_keys(b, n);
-        } else {
-            keybd_event(g_held[g_nheld].vk, g_held[g_nheld].scan,
-                        (g_held[g_nheld].ext ? KEYEVENTF_EXTENDEDKEY : 0) | KEYEVENTF_KEYUP, 0);
-        }
+        keybd_event(g_held[g_nheld].vk, g_held[g_nheld].scan,
+                    (g_held[g_nheld].ext ? KEYEVENTF_EXTENDEDKEY : 0) | KEYEVENTF_KEYUP, 0);
     }
     if (g_buttons) {
         alog("releasing mouse button(s) %lx the client left down", g_buttons);
         mouse_event(g_buttons << 1, 0, 0, 0, 0);    /* xDOWN << 1 = xUP */
         g_buttons = 0;
-    }
-    if (g_vbuttons) {
-        alog("releasing mouse button(s) %lx the client left down (nvinput)", g_vbuttons);
-        if (g_nvi != INVALID_HANDLE_VALUE) nvi_mouse(NVINPUT_MOUSE_REL, 0, 0, 0, 0);
-        g_vbuttons = 0;
     }
 }
 
@@ -1069,7 +1101,15 @@ static int cmd_kill(SOCKET s, struct rd *r)
         if (c.n) {
             alog("  WM_CLOSE to %d window(s), up to %lu ms", c.n, grace);
             w = proc_wait(s, h, grace);
-            if (w < 0) {
+            if (w < 0) {                /* the client hung up: finish the kill, no reply */
+                alog("  the client went away during the wait; terminating anyway");
+                if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0 && TerminateProcess(h, code)) {
+                    WaitForSingleObject(h, 5000);
+                    if (!(flags & KILL_KEEPMODE)) {
+                        Sleep(300);
+                        restore_mode();
+                    }
+                }
                 if (own) CloseHandle(h);
                 return -1;
             }
@@ -1761,7 +1801,8 @@ static int cmd_input(SOCKET s, struct rd *r)
                g_nvi_info.vkd_services, g_nvi_info.vmd_version, g_nvi_info.vmd_services);
         tb_add("calls %lu, log bytes lost %lu, sys VM %08lX%s\n", g_nvi_info.calls, g_nvi_info.log_lost, g_nvi_info.sys_vm,
                (g_nvi_info.flags & NVINPUT_HAVE_DEBUGCON) ? ", lines also on port 0xE9" : "");
-        tb_add("unused for %lu s (unloaded after %lu s)\n", (GetTickCount() - g_nvi_used) / 1000, NVI_IDLE_MS / 1000);
+        tb_add("unused for %lu s (unloaded after %lu s%s)\n", (GetTickCount() - g_nvi_used) / 1000, NVI_IDLE_MS / 1000,
+               g_nvi_mouse ? "; not now: mouse packets went through" : "");
     } else {
         char p[MAX_PATH];
         tb_add("nvinput.vxd: not loaded; file %s\n", nvi_find(p) ? p : "not found (agent's directory, C:\\NVAGENT)");
@@ -2186,7 +2227,7 @@ static void serve(void)
             char peer[24];
             r = wait_sock(ls, 0, 60000u);
             if (r == -2) break;
-            if (g_nvi != INVALID_HANDLE_VALUE && GetTickCount() - g_nvi_used > NVI_IDLE_MS)
+            if (g_nvi != INVALID_HANDLE_VALUE && !g_nvi_mouse && GetTickCount() - g_nvi_used > NVI_IDLE_MS)
                 nvi_close("unused for 10 minutes");
             if (r == 0) continue;
             if (r < 0 || (c = ws.accept(ls, (struct sockaddr *)&pa, &plen)) == INVALID_SOCKET) {

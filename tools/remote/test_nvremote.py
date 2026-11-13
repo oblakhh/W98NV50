@@ -275,18 +275,20 @@ rc, _, _ = cli("type", "\u4e2d")
 expect(rc == 2, f"type outside cp1252: exit {rc}")
 
 # click: absolute move (with the SetCursorPos correction bit), then a click;
-# every MOUSE asks for the path in the reply (MOUSE_REPORT)
+# without a path asked for, no new bits (a protocol-1 agent refuses them)
 R = nvr.MOUSE_REPORT
 fake.log.clear()
 rc, _, _ = cli("click", "100", "200", "right")
 ms = [struct.unpack("<IiiI", p) for n, p in fake.log if n == "MOUSE"]
-expect(rc == 0 and ms == [(nvr.MOUSE_ABS | R, 100, 200, 1), (nvr.MOUSE_CLICK | R, 0, 0, 2)], f"click: {ms}")
+expect(rc == 0 and ms == [(nvr.MOUSE_ABS, 100, 200, 1), (nvr.MOUSE_CLICK, 0, 0, 2)], f"click: {ms}")
 fake.log.clear()
 rc, _, _ = cli("click", "7", "8", "move")
 ms = [struct.unpack("<IiiI", p) for n, p in fake.log if n == "MOUSE"]
-expect(ms == [(nvr.MOUSE_ABS | R, 7, 8, 1)], f"click move: {ms}")
+expect(ms == [(nvr.MOUSE_ABS, 7, 8, 1)], f"click move: {ms}")
 rc, _, _ = cli("wheel", "-2")
-expect(struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_WHEEL | R, 0, 0, (-240) & 0xFFFFFFFF), "wheel -2")
+expect(struct.unpack("<IiiI", last("MOUSE")) == (nvr.MOUSE_WHEEL, 0, 0, (-240) & 0xFFFFFFFF), "wheel -2")
+rc, _, _ = cli("wheel", "--vxd", "1")
+expect(rc == 0 and struct.unpack("<IiiI", last("MOUSE"))[3] == 120, "wheel --vxd: accepted")
 
 # the input path: --vxd / --user per verb, --input and $NVAGENT_INPUT as the default
 V, U = nvr.MOUSE_VXD, nvr.MOUSE_USER
@@ -315,7 +317,7 @@ expect(last("KEY")[:4] == bytes([1, 0x0D, 0x1C, nvr.KEYF_EXT | nvr.KEYF_USER]), 
 rc, _, _ = cli("type", "--vxd", "hi")
 expect(last("TYPE") == struct.pack("<HH", 20, nvr.TYPEF_VXD | nvr.TYPEF_REPORT) + b"hi", f"type --vxd: {last('TYPE')!r}")
 rc, _, _ = cli("type", "hi")
-expect(last("TYPE")[2:4] == struct.pack("<H", nvr.TYPEF_REPORT), "type without a path: the agent's default")
+expect(last("TYPE")[2:4] == struct.pack("<H", 0), "type without a path: the agent's default, no new bits")
 fake.no_vxd = True
 rc, _, err = cli("keys", "--vxd", "a")
 expect(rc == 0 and "not nvinput.vxd" in err, f"--vxd fell back: {rc} {err!r}")
