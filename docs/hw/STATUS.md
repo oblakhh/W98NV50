@@ -1332,6 +1332,96 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-13 (evening), **Sega Bass Fishing's "polygons all over the
+  place": SHADE_MODEL FLAT flattened the texture coordinates, because the
+  backend did not put the pixel program's colour inputs at the
+  interpolant SEMANTIC_COLOR names; fixed in the linker's input order,
+  the game renders right** (VM, branch p0-hw-bringup; evidence in
+  ~/nvlegacy-traces/2026-11-13-bassfishing/: owner-finding4/5 (the
+  owner's BMPs), *-before.png / *-after.png from the capture card,
+  menu-dp2-trace-before.txt, debugcon-trace-session.log).
+  - The owner's report (findings 4 and 5): the main menu unusable, the
+    game a mess, stray polygons, elements overdrawn. Reproduced at once:
+    the menu was white with coloured wedges where its lake picture
+    belongs, the lodge attract scene had huge pink/lavender wedges for
+    the sky (menu-before.png, attract-lodge-before.png). The several
+    lures in finding 4 are the lure-selection screen, correct (owner).
+  - What the game does (a temporary per-call DP2 trace keyed on a
+    DrawTrace registry value and a C:\TRACE.NOW trigger file, removed
+    again): IDirect3DDevice3 (ContextCreate interface 3), 640x480x16, a
+    two-buffer flip chain, a 16-bit Z buffer (lock twin made, never
+    locked). Two kinds of DrawPrimitives2 calls, both from vertex-buffer
+    surfaces: FVF 0x1c4 (D3DTLVERTEX, rhw 0.01..0.5, z 0.975..0.995,
+    flags 0xc) for the 2D layers: the menu is five 128x128 and one
+    512x512 textured quads and the text quads; and **FVF 0x112
+    (XYZ|NORMAL|TEX1, untransformed, flags 0x8/0x9/0x1c)** with
+    SETTRANSFORM (type 1 WORLD and 3 PROJECTION in the DX6 numbering,
+    the projection [f 0 0 0][0 g 0 0][0 0 1 1][0 0 -1 0]: near 1, far at
+    infinity), WINFO (1 .. 20021), 17 SETLIGHT tokens a frame (lights
+    1-15 disabled, light 0 enabled: one directional) and SETMATERIAL for
+    the 3D scenes: **the DX7 runtime gives a T&L HAL untransformed
+    vertices even on the DX6 interface**, so the hardware transforms and
+    clips. TRIANGLESTRIP almost everywhere (16-prim strips, lists of 1-5
+    triangles), nothing indexed. States: ZENABLE, ZFUNC LESSEQUAL,
+    CULLMODE CCW/CW and NONE, CLIPPING on, FOGENABLE on with
+    FOGTABLEMODE NONE, TEXTUREPERSPECTIVE on, stage 0 MODULATE(texture,
+    diffuse) point or bilinear, and **SHADEMODE FLAT on most of the
+    textured draws** (the menu's quads, the sky and water strips, the
+    boat), Gouraud on the lit models.
+  - Not the cause: clipping. The clip-space statistics the trace
+    computed through the context's matrices show plenty of vertices
+    behind the eye (w down to -9282 with w up to 8115 in the same strip,
+    strips with all vertices at w < 0) and the hardware clipped them
+    all: no draw with rhw <= 0 or z outside [0, 1] on the TL path, and
+    the wedges were not at those draws. The menu, all 2D, had them too.
+  - The cause: the menu's trace shows every quad in the wedge area as a
+    strip of two triangles, MODULATE with a texture, SHADEMODE FLAT, and
+    on screen each triangle came out in one colour, the colour of one
+    texel (one triangle of a 128x128 lake tile grey-blue, the other
+    lavender; the sky strips the same): the texture coordinates were
+    flat, the colours (all white here) were not. On the G92 flat
+    shading is SHADE_MODEL FLAT, which flattens the COLR_NR interpolants
+    from FFC0_ID of SEMANTIC_COLOR (0x1904), i.e. the ones right after
+    HPOS and the clip distances; Mesa sets FFC0_ID 4 and its colours are
+    always there by varying order ("put front/back colors right after
+    HPOS", nv50_program.c). Our linker (shader/backend/nv50/link.c
+    assign_fp) laid the FP's non-flat inputs out in the program's
+    declaration order, and the fixed-function pixel program declares an
+    input when it first reads it: with MODULATE(texture, diffuse) the
+    texture coordinate comes first, so FFC0_ID named the coordinate and
+    FLAT flattened it. (With SELECTARG1 diffuse, as d3dtest's "flat
+    shading" scene, the colour was the first input and it worked; so
+    did every Gouraud scene.) Confirmed by the listings: the fix changes
+    only `interp` operands (v[0x4] -> v[0x14], the coordinate moved
+    behind the colour) in three ps 1.x key listings (`make
+    shader-hw-check`, updated and reviewed).
+  - The fix: assign_fp places COLOR0, then COLOR1, before the other
+    non-flat inputs (flat ones still last). The VP result map follows
+    the semantics, so nothing else moves. shader/backend/nv50/README.md
+    says so (the "unverified" note of before is gone).
+  - Tests (rule 1): d3dtest "flat shading with a texture: colours flat,
+    coordinates interpolated" (DX7: MODULATE texture, SPECULARENABLE, a
+    colour and a specular per vertex, a strip and a triangle list) and
+    "SHADEMODE FLAT with a MODULATE texture" through IDirect3DDevice3
+    and IDirect3DDevice2, each 0 pixels differing from the RGB device
+    (worst 1). On the fixed build: d3dtest (273 lines), ddtest, d3d8test
+    0 failures; `make test`, `make shader-hw-check` 0 failures.
+  - The game after: Activision and Sega logos, the lodge with clouds
+    and its reflection, the boat, the underwater scene, the cape, the
+    main menu over its lake picture with the 3D boat, Arcade mode's
+    area select, the lure selection (finding 4's scene, no stray
+    polygons) and the fishing at the lodge with the HUD (*-after.png).
+    Steering: keys through QEMU's sendkey; Enter during the first
+    attract loop's 3D scenes opens the menu and in the menu picks the
+    item (EXIT is the last); in the "how to use the lures" loop and at
+    the title's transitions Enter only skips ahead; Esc in a game asks
+    "Exit to main menu?" in a Windows dialog. Config.exe offers only
+    the controller and the music source, no renderer or resolution. Left (OPENPOINTS.md section 2): a white wedge
+    under the boat in the boat attract scene and the water surface's
+    seam in the underwater scene, both without a reference: the game
+    has no software renderer and the DX7 runtime has no switch that
+    hands an application the RGB device in place of the HAL (the SDK's
+    EnableRefRast only adds the reference device to the enumeration).
 - 2026-11-13 (afternoon), **a 16-bit Z buffer's lock converted on the
   card: the depth sampled as a texture by an internal program writes D3D's
   16-bit value into an R16 target in VRAM, bit for bit what the CPU rule

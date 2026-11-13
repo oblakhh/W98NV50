@@ -407,6 +407,17 @@ stabilisation and compatibility, then OpenGL (section 6).
 
 ### Tests not run or only partly
 
+- **Sega Bass Fishing, two scenes without a reference** (2026-11-13,
+  after the flat-shading fix; ~/nvlegacy-traces/2026-11-13-bassfishing/
+  attract-boat-after.png, attract-underwater-after.png): a white wedge
+  under the boat on the left of the boat attract scene (the water close
+  to the camera?), and in the underwater scene the water surface shows a
+  seam where one triangle's texture is at another scale. Both may be the
+  game's own (the game offers no software renderer; the DX7 runtime has
+  no switch that gives an application the RGB device in place of the HAL,
+  so no software reference was obtained). To judge against a GeForce-era
+  capture or the Dreamcast original. Everything else the owner reported
+  (menu, lure selection, the fishing) is right now.
 - **3DMark2000's Image Quality tests** (0 of 2 in the default run) and a
   run at 32 bpp or another resolution; its per-test numbers were read off
   photos.
