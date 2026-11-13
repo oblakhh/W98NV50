@@ -1332,6 +1332,91 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-12, **Motorhead's missing light effects: the game reads its Z
+  buffer back every frame for the lens flares, and the HAL refused the
+  lock; fixed with a linear 16-bit twin of the Z buffer** (VM, branch
+  p0-hw-bringup; evidence in ~/nvlegacy-traces/2026-11-12-motorhead-lights/:
+  race-before-no-lights.png, race-after-lights.png,
+  race-after-lights-final-build.png, the trace logs).
+  - The symptom (owner, 2026-11-11, findings/finding1-*.bmp): no lens
+    flare at the gantry light, no hexagons along the flare axis, no
+    tail-light glows. Reproduced in a quick race on RedRock at
+    1024x768x32 (the game's option screen had 1920x1200 set, which the
+    driver has no mode for: "Display mode not available" until set back
+    to 1024x768 in graphic options; the owner's setting, left at
+    1024x768).
+  - A temporary per-draw trace (a DrawTrace registry window of 8
+    DrawPrimitives2 calls, removed again) showed the frame: sky with
+    ZFUNC ALWAYS at z 0.999 (the game never clears Z), 108 untextured
+    INVSRCALPHA/SRCALPHA triangles at the horizon with vertex alpha
+    0xd0-0xff (a faint tint, not the lights), the track and cars
+    (TEXTUREMAPBLEND MODULATE, X8R8G8B8 textures, fog), then a
+    **Lock of the Z buffer** (refused: DDERR_CANTLOCKSURFACE, the
+    "2D-era clear" guessed on 2026-11-10 is really the flare visibility
+    test: the game reads the depth at each light's screen position),
+    then in the next call a state block set and undone without a draw
+    (TEXTUREHANDLE 0, ALPHABLENDENABLE, SRCBLEND ONE, DESTBLEND ONE,
+    ZBIAS 16, TEXTUREMAG/MIN NEAREST, ALPHATESTENABLE with ALPHAFUNC
+    GREATER), the shadow (ZERO/SRCALPHA, black, alpha 0x64, flat), the
+    HUD (A1R5G5B5 textures, SRCALPHA/INVSRCALPHA, rhw 100). With the
+    lock refused the light pass had **no draw tokens at all**. With the
+    lock working, 20 quads follow the shadow's states: texture 202
+    (X8R8G8B8 256x256: additive by colour, black transparent),
+    ALPHABLENDENABLE with ONE/ONE, SHADEMODE FLAT, FOGENABLE off,
+    ZENABLE on at z 0.0 (nearest) with ZWRITEENABLE off, MODULATE with
+    vertex colour ffff1200: the flare star, its hexagons and the
+    tail-light glows. The alpha-test/ZBIAS block still draws nothing
+    (another light type, not on this track).
+  - The fix (hal32/surface.c, d3d/shadow.c zeta_resolve/zeta_upload,
+    d3d/hw.c, blt.c, pushbuf/pb_nv50.c pb_nv50_m2mf_rect; hal32/README.md
+    D1): a 16-bit Z buffer gets a linear R16 twin (its fpVidMem, in
+    system memory when the core gives one, else VRAM) and an R32
+    staging buffer in system memory. Lock: when the buffer was drawn
+    into since the last lock (last_seq moved), M2MF copies the
+    block-linear Z32_FLOAT depth raw into the staging buffer, the CPU
+    converts float to round(z * 65535) into the twin; a writable Lock or
+    a Blt onto the buffer (DDBLT_DEPTHFILL: DirectDraw's emulation
+    writes the twin) marks the twin newer, and before the next draw the
+    CPU converts it back into the staging buffer and M2MF writes the
+    depth. 24/32-bit, stencil and multisampled Z buffers stay refused;
+    a multisampled companion is neither resolved nor uploaded.
+  - Measured on the way (hal32/README.md D1 keeps the conclusions):
+    the 2D engine **refuses a converting blit R32_FLOAT -> R16_UNORM**
+    (`gr: DATA_ERROR 00000034`, class 502d method 08dc BLIT_SRC_Y_INT,
+    one per blit; R16_UNORM -> R32_FLOAT it accepts; Mesa never puts
+    Z32_FLOAT through the 2D engine). The 2D engine **writing system
+    memory ran at 60 MB/s** (a raw 3 MB copy 49 ms, the race at 17 fps);
+    M2MF does it in 1.1 ms, and the CPU conversion of 1024x768 takes
+    1.5 ms (the race then at the 60 Hz vsync rate, "settings gen 0": no
+    NVSET run since the reboot). A **VRAM twin written by the CPU
+    through BAR1** (uncached 16-bit writes, 1.5 MB a frame) held the
+    race below 10 fps: the twin went to system memory.
+  - Tests (rule 1): `d3dtest` scenes "Z buffer locked and read, sky
+    with ZFUNC ALWAYS, additive alpha-tested flare, Z written back
+    (Motorhead's lights)" through IDirect3DDevice3 (L3), IDirect3DDevice2
+    with TEXTUREHANDLE (L2) and the DX7 device: the sky at 0.999 with
+    ZFUNC ALWAYS, a wall at 0.25, the Z buffer locked and read at two
+    points and the depths drawn as marker colours, the flare with the
+    game's states (ONE/ONE, Z test on, Z write off, alpha test GREATER
+    0x80, point sampling, MODULATE on A4R4G4B4), then a writable lock
+    writing 0.125 into a rectangle a quad at 0.5 fails in. HAL against
+    the RGB device: 0 pixels differ (worst 1); the depths read 0x4000 /
+    0xFFBD on the HAL, 0x3FFF / 0xFFBE on the RGB device (the first HAL
+    version read stale memory: surf_of matches the record's cpu address
+    against fpVidMem, which the twin had replaced; the first DX7 scene
+    put a texel edge on pixel row 9, where point sampling picks
+    different texels on the two devices: 16 rows for 8 texels, as the
+    MODULATE scene). Final build in the VM: ddtest, d3dtest (267 lines),
+    d3d8test: 0 failures.
+  - Also seen: a full-screen DirectDraw application **killed** (nvremote
+    kill) leaves the scanout on its flip chain's back buffer: GDI is
+    alive underneath (the agent's screenshots show the desktop, the
+    Start menu works blind) but the monitor keeps the game's last frame
+    until the next mode set; the first key after the kill is swallowed.
+    `nvremote poweroff` is the clean way to cycle the VM then. The agent's
+    `keys` do not reach the game (DirectInput); QEMU's `sendkey KEY 200`
+    (held) does, and the menus swallow a key during their transition
+    animations.
 - 2026-11-10, **open points 9 and 10 in the VM: L6V5U5 bump maps and
   colour keying in Direct3D** (branch op910 cherry-picked; caps kept).
   - 9: L6V5U5 sampled through an X8L8V8U8 copy made on upload: `d3dtest
