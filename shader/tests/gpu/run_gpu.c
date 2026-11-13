@@ -24,6 +24,7 @@
 #include "assume_gpu.h"
 #include "msaa_gpu.h"
 #include "bw_gpu.h"
+#include "zconv_gpu.h"
 #include "comp_gpu.h"
 #include "g3d.h"
 #include "pb_nv50.h"
@@ -813,7 +814,7 @@ int main(int argc, char **argv)
 {
     int r;
     if (argc < 2) {
-        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] | bw [z] | comp [4|8] [render|write2d|exhaust|stale|zeta [single|double] [z32|z32s8]]\n");
+        fprintf(stderr, "usage: shader-gpu smoke | fixtures [name-substring] | ff | nv50 | assume | msaa [2|4|8] | bw [z] | comp [4|8] [render|write2d|exhaust|stale|zeta [single|double] [z32|z32s8]] | zconv [check|time]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -871,6 +872,13 @@ int main(int argc, char **argv)
         struct gpu3d g;
         if ((r = gpu3d_open(&g, &core)) == 0) {
             r = gpu_bw(&g, argc - 1, argv + 1);
+            gpu3d_close(&g);
+        }
+    }
+    else if (!strcmp(argv[1], "zconv")) {
+        struct gpu3d g;
+        if ((r = gpu3d_open(&g, &core)) == 0) {
+            r = gpu_zconv(&g, argc - 1, argv + 1);
             gpu3d_close(&g);
         }
     }

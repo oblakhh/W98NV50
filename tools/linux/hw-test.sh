@@ -14,6 +14,7 @@ if [ -n "${2:-}" ]; then
   echo "== shader-gpu comp (C2: compression tags, docs/fsaa-compression-plan.md)"; $2 comp render write2d exhaust stale
   # C4: compressed Z in the mode the HAL uses (DOUBLE traps on Z32_S8_X24: not run)
   echo "== shader-gpu comp zeta single (C4: compressed Z32 / Z32_S8_X24 at 4x/8x)"; $2 comp zeta single
-  # `$2 bw` (C0/C3) stays out: numbers that move with host load, nothing judged
+  echo "== shader-gpu zconv check (the Z lock's conversion on the card, hal32/d3d/zpass.c)"; $2 zconv check
+  # `$2 bw` (C0/C3) and `$2 zconv time` stay out: numbers that move with host load, nothing judged
 fi
 echo "hw tests passed"

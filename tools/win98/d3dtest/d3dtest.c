@@ -1357,6 +1357,157 @@ static void zbands_check(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
           bad, zbad, zb_fill, nshow ? "; HAL/expected at" : "", where);
 }
 
+/* A 16-bit Z buffer's lock converted on the card (hal32/d3d/zpass.c,
+ * docs/hw/STATUS.md 2026-11-13) against the CPU's rule (hal32/d3d/zconv.h:
+ * z * 65535 + 0.5, each step rounded to float, clamped to [0, 65535],
+ * truncated). Each of the 480 rows gets its own depth from a Clear of
+ * that row (the ROP stores the float as given; a quad of constant z
+ * does not: its depth was off by an ulp at some pixels, 2026-11-13): 0,
+ * 1, the float below 1, 0.5, 0.25, 0.999, 1e-30, 0.5 / 65535 and 65534.5
+ * / 65535 with their neighbours, then 93 steps v spread over [0, 65535),
+ * each as the float nearest its rounding edge (v + 0.5) / 65535 and the
+ * two floats on either side; a read-only lock compares every pixel with
+ * the rule, exactly. Then a writable lock writes all 65536 values (y *
+ * 640 + x mod 65536), a draw that writes nothing (ZFUNC NEVER) leaves
+ * the depth newer than the lock, and a second read-only lock must give
+ * every value back: the HAL's write-back (the CPU's v / 65535 into the
+ * float depth) and the card's conversion return each step to itself. */
+#define ZC_W 640
+#define ZC_H 480
+static DWORD zc_bad[2], zc_where[2][3], zc_lockfail;
+
+static float zc_bits(DWORD u)
+{
+    union { DWORD u; float f; } x;
+    x.u = u;
+    return x.f;
+}
+
+static DWORD zc_ubits(float f)
+{
+    union { DWORD u; float f; } x;
+    x.f = f;
+    return x.u;
+}
+
+/* the CPU's rule (zconv.h), each step rounded to float (volatile: x87) */
+static DWORD zc_rule(float z)
+{
+    volatile float f = z * 65535.0f;
+    volatile float g = f + 0.5f;
+    if (!(g > 0.0f)) return 0;
+    if (g >= 65535.0f) return 0xFFFF;
+    return (DWORD)g;
+}
+
+static float zc_depth(DWORD row)
+{
+    static const DWORD special[16] = { 0x00000000, 0x3f800000, 0x3f7fffff, 0x3f000000, 0x3e800000, 0x3f7fbe77,
+                                       0x0da24260, 0x37000080, 0x37000081, 0x3700007f, 0x37000082, 0x3700007e,
+                                       0x3f7fff80, 0x3f7fff7f, 0x3f7fff81, 0x3f7fff7e };
+    DWORD v, k;
+    float e;
+    if (row < 16) return zc_bits(special[row]);    /* 0x370000xx: about 0.5 / 65535; 0x3f7fffxx: 65534.5 / 65535 */
+    k = (row - 16) / 5;
+    v = k * 709 + k % 7;                /* 0 .. 65235 */
+    e = ((float)v + 0.5f) / 65535.0f;
+    switch ((row - 16) % 5) {
+    case 1: return zc_bits(zc_ubits(e) + 1);
+    case 2: return v || zc_ubits(e) > 1 ? zc_bits(zc_ubits(e) - 1) : e;
+    case 3: return zc_bits(zc_ubits(e) + 2);
+    case 4: return v || zc_ubits(e) > 2 ? zc_bits(zc_ubits(e) - 2) : e;
+    }
+    return e;
+}
+
+/* every pixel of the Z buffer against want(x, y); the first misses kept */
+static DWORD zc_compare(LPDIRECTDRAWSURFACE7 z, int trip, DWORD flags)
+{
+    DDSURFACEDESC2 sd;
+    DWORD x, y, bad = 0;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDrawSurface7_Lock(z, NULL, &sd, DDLOCK_WAIT | flags, NULL))) {
+        zc_lockfail++;
+        return ZC_W * ZC_H;
+    }
+    for (y = 0; y < ZC_H; y++)
+        for (x = 0; x < ZC_W; x++) {
+            WORD *p = (WORD *)((BYTE *)sd.lpSurface + y * sd.lPitch + x * 2);
+            DWORD want = trip ? (y * ZC_W + x) & 0xFFFF : zc_rule(zc_depth(y));
+            if (flags & DDLOCK_WRITEONLY) {
+                *p = (WORD)want;
+                continue;
+            }
+            if (*p != want && !bad++) {
+                zc_where[trip][0] = x;
+                zc_where[trip][1] = y;
+                zc_where[trip][2] = (DWORD)*p << 16 | want;
+            }
+        }
+    IDirectDrawSurface7_Unlock(z, NULL);
+    return bad;
+}
+
+static void scene_zconv(LPDIRECT3DDEVICE7 d)
+{
+    LPDIRECTDRAWSURFACE7 rt = NULL, z = NULL;
+    DDSCAPS2 caps;
+    DWORD y;
+    base_state(d);
+    zc_bad[0] = zc_bad[1] = ZC_W * ZC_H;
+    zc_lockfail = 0;
+    ZeroMemory(zc_where, sizeof zc_where);
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_ZBUFFER;
+    if (SUCCEEDED(IDirect3DDevice7_GetRenderTarget(d, &rt)) && rt) IDirectDrawSurface7_GetAttachedSurface(rt, &caps, &z);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, D3DZB_TRUE);
+    for (y = 0; y < ZC_H; y++) {
+        D3DRECT r;
+        r.x1 = 0;
+        r.y1 = (LONG)y;
+        r.x2 = ZC_W;
+        r.y2 = (LONG)y + 1;
+        IDirect3DDevice7_Clear(d, 1, &r, D3DCLEAR_ZBUFFER, 0, zc_depth(y), 0);
+    }
+    if (!z) goto out;
+    zc_bad[0] = zc_compare(z, 0, DDLOCK_READONLY);
+    zc_compare(z, 1, DDLOCK_WRITEONLY);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_NEVER);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
+    quad_z(d, 9.5f, 9.5f, 19.5f, 19.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF, 0.5f);
+    zc_bad[1] = zc_compare(z, 1, DDLOCK_READONLY);
+out:
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    if (z) IDirectDrawSurface7_Release(z);
+    if (rt) IDirectDrawSurface7_Release(rt);
+}
+
+static void zconv_check(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    LPDIRECTDRAWSURFACE7 a;
+    DDPIXELFORMAT pf;
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB;
+    pf.dwRGBBitCount = 32;
+    pf.dwRBitMask = 0x00FF0000;
+    pf.dwGBitMask = 0x0000FF00;
+    pf.dwBBitMask = 0x000000FF;
+    if (!render(dd, d3d, g_hal, DDSCAPS_VIDEOMEMORY, &pf, ZC_W, ZC_H, scene_zconv, &a)) {
+        check(FALSE, "%s Z buffer %ux%u depths against the CPU's rule: HAL device", phase, ZC_W, ZC_H);
+        return;
+    }
+    IDirectDrawSurface7_Release(a);
+    check(!zc_bad[0] && !zc_bad[1] && !zc_lockfail,
+          "%s Z buffer %ux%u locked: 480 cleared depths (0, 1, rounding edges and their neighbouring floats) against "
+          "the CPU's rule: %lu pixels differ (first (%lu,%lu) %04lx, want %04lx); all 65536 values written, a draw, read back: %lu "
+          "differ (first (%lu,%lu) %04lx, want %04lx); %lu locks failed", phase, ZC_W, ZC_H, zc_bad[0], zc_where[0][0],
+          zc_where[0][1], zc_where[0][2] >> 16, zc_where[0][2] & 0xFFFF, zc_bad[1], zc_where[1][0], zc_where[1][1],
+          zc_where[1][2] >> 16, zc_where[1][2] & 0xFFFF, zc_lockfail);
+}
+
 /* the texture is written between two draws: the second must see it */
 static DWORD tx_other(DWORD l, DWORD x, DWORD y)
 {
@@ -2596,6 +2747,7 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     compare_scene(dd, d3d, scene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, "
                   "Z written back (Motorhead's lights)", 12);
     zbands_check(dd, d3d);
+    zconv_check(dd, d3d);
     compare_scene(dd, d3d, scene_tex_update, "texture written between draws", 0);
     compare_scene(dd, d3d, scene_load, "Load of a rectangle (TEXBLT)", 0);
     expect_scene(dd, d3d, scene_load_mip, "Load of a mip chain (TEXBLT)", want_mip, 0);

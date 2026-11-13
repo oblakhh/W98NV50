@@ -87,6 +87,15 @@ uncompressed alias that shows whether blocks are stored compressed, the
 2D engine writing compressed targets, tag exhaustion, stale tags; the
 header comment of comp_gpu.c says what each line means. Neither is in
 `make hw-test` until its first card run was clean (tools/linux/hw-test.sh).
+`zconv_gpu.c` (`zconv [check|time]`, 2026-11-13): the HAL's 16-bit Z
+lock on the card (hal32/d3d/zpass.c, shader.h `SH_INT_ZCONV16_FP`): a
+1600x1200 Z32_FLOAT depth (kind 0x40) holding every whole step, every
+rounding edge with two floats on either side, the specials and random
+bit patterns, sampled as a texture into an R16 target and compared with
+hal32/d3d/zconv.h pixel for pixel (block-linear and pitch-linear targets
+in VRAM, a pitch-linear one in system memory, an R32_FLOAT TIC, a depth
+the ROP cleared in the same batch); `time` prints the pass and M2MF
+timings. `zconv check` is in `make hw-test` (its first run was clean).
 
 Debugging switches (environment):
 - `GPU3D_TRACE=1` prints each program's code offsets.
