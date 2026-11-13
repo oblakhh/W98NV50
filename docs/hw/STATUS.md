@@ -1332,6 +1332,82 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-13, **Motorhead at 1600x1200: the Z buffer lock no longer
+  copies back what the game never changed, and the copy and the
+  conversion run side by side: the race 68 -> 127 fps (1024x768: 162 ->
+  256)** (VM, branch p0-hw-bringup, commits 30e7125, 3fa2f6e, 48da22e;
+  vsync off, HAL Profile 1, the car on NeoCity's start straight in a
+  Time Attack race, lens flares on; evidence in
+  ~/nvlegacy-traces/2026-11-13-motorhead-zlock/: debugcon logs of every
+  run, race-*.png from the capture card).
+  - The owner's report: smooth at 1024x768, stutters at 1600x1200. The
+    game keeps its options in E:\Motorhead\Game\MotorHead.CFG
+    (ScreenDimension, LensFlares, ZRead On, ...; read at start, written
+    when it quits through its menus): the owner had LensFlares Off, set
+    On for every run below; ScreenDimension set in the file (left at
+    1600 1200). nvremote kill of the game left GDI at its mode and the
+    next start hung without a window: quitting through its menu (Esc,
+    Quit to menu, Esc, Yes) is the clean way.
+  - Before (HEAD 2068b36): 1600x1200 68.5 fps (flips 68.1 a second),
+    14.5 ms a frame, 13.6 ms of it in the HAL. One Lock of the Z buffer
+    a frame, flags 0x441 (DDLOCK_WAIT, writable), 10.4 ms: the wait for
+    the frame's draws and the M2MF copy of the 7.5 MB depth 6.8 ms, the
+    CPU conversion 3.6 ms; before the next draw the write-back: 1.8 ms
+    of CPU conversion and a 7.5 MB M2MF copy into the depth. 1024x768:
+    162 fps, the lock 3.15 ms. Temporary timings (removed again): draws
+    2.9 ms, copy 3.8 ms (2.0 GB/s into system memory), conversion 3.6
+    ms; a checksum of the twin: the game changed it in none of about
+    2000 writable locks; an Unlock callback: it holds the lock 9-90 us,
+    without a rectangle (it reads a few depths). With the lock refused
+    (a temporary ZLockOff value): 280 fps at 1600x1200, 3.55 ms a
+    frame, 2.75 ms in the HAL (no light pass).
+  - The change (d3d/shadow.c, d3d/zconv.h, pb_nv50_m2mf_rows): the
+    resolve copies in bands of 512 KB of staging rows (15 at 1600x1200),
+    each kicked with its own fence, and converts a band (SSE2) while
+    M2MF copies the next; it leaves the 16-bit values in the first half
+    of each staging row, and the upload compares the twin with them and
+    copies back only the bands that differ. A Blt onto part of the Z
+    buffer (DDBLT_DEPTHFILL) resolves first: before, the copy back took
+    the twin's stale rest into the depth (all of it, then).
+  - After (the committed build): 1600x1200 127 fps (flips 126-127 a
+    second), 7.9 ms a frame, 6.9 ms in the HAL; the lock 4.96 ms (the
+    first band 1.8-2.2 ms after the call: the frame's draws; the rest
+    of the copy at 2.7 GB/s, the conversion behind it); the comparison
+    0.7-0.8 ms, "0 of 15 bands changed". 1024x768: 256 fps (flips 252),
+    the lock 1.6 ms, the comparison 0.2 ms. The first four locks of a
+    race are DDLOCK_WRITEONLY and the game writes the whole buffer then
+    (15 of 15 bands copied back, once). Lights as before: the lamp's
+    flare, the hexagons over the TSL banner, the tail-light glows
+    (race-1600-after.png against race-1600-head.png).
+  - Vsync on at 1600x1200: 60.0 fps, every flip shown, on this build;
+    the old build also held 60 at the start line and in 12 s of driving
+    (2 s windows of 59.4-60.5): the 14.5 ms frames fit the 16.7 ms
+    refresh there. With vsync off, 68 fps on the 60 Hz screen means one
+    frame in eight never shown (75 of 600, "latest wins"), a hitch about
+    every eighth refresh; what the owner saw was probably that, or
+    places where the frame took longer (not measured).
+  - Measured on the way: the 2D engine detiles the depth into a
+    pitch-linear VRAM buffer in 1.1 ms (7 GB/s), but M2MF from there into
+    system memory is no faster (2.6 ms for the rest), 110 fps: the
+    system-memory side bounds M2MF. Left (OPENPOINTS.md "The Z buffer
+    lock's copy"): a 3D pass converting the depth to R16 in VRAM first
+    would halve the copy (about 1 ms a frame at 1600x1200).
+  - Tests: d3dtest "Z buffer 640x480 locked in bands" (new: three bands,
+    depths read in each, a write into band 1 and a partial depth fill
+    into band 0 after a draw there, each copied back alone, "1 of 3
+    bands" in the HAL log both times; the draw into band 0 is what the
+    old HAL's whole-twin copy back after a partial fill would undo, not
+    run against it); d3dtest (269 lines), ddtest,
+    d3d8test: 0 failures. Host: test_zconv, test_pb_nv50 (make test).
+  - The driver's settings persist: at each of the 12 boots of this
+    session the VxD loaded the value NVSET had set last ("settings:
+    vsync 2 (registry)", and vsync 1 at the one boot after NVSET vsync
+    on), after the Start menu's shutdown and after nvagent's poweroff
+    alike. The vsync on of 2026-11-12 was a stored value; ddtest and
+    d3d8test pass through vsync on cases with SETTINGS_SET, which
+    stores, and put the found settings back only when they reach their
+    end, so a run cut short leaves a case's value (a likely source; who
+    set it then is not in any log kept).
 - 2026-11-12, **Motorhead's missing light effects: the game reads its Z
   buffer back every frame for the lens flares, and the HAL refused the
   lock; fixed with a linear 16-bit twin of the Z buffer** (VM, branch

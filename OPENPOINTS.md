@@ -644,7 +644,7 @@ stabilisation and compatibility, then OpenGL (section 6).
   DOUBLE would need the typed heap: dropped, above.) Z32_S8_X24 DOUBLE traps
   (ZETA_STORAGE_TYPE_MISMATCH).
 - **The Z buffer lock's copy** (STATUS.md 2026-11-13): Motorhead's lock
-  each frame costs 4.8 ms at 1600x1200 (125 fps; 280 with the lock
+  each frame costs 5 ms at 1600x1200 (127 fps; 280 with the lock
   refused): the wait for the frame's draws (2.2 ms) and M2MF's copy of
   the raw Z32_FLOAT depth into system memory (2.7 GB/s, 7.5 MB), the CPU
   conversion hidden behind it. A 3D pass converting the depth to R16 in

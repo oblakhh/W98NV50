@@ -117,7 +117,7 @@ Design decisions taken for D1 (2026-11-03):
   from 10.4 to 4.8 ms (the frame's draws 2.2 ms, then the copy, which
   M2MF's 2.7 GB/s into system memory bounds) and the write-back from
   1.8 ms of conversion plus a 7.5 MB copy to a 0.7 ms comparison; the
-  race 68 -> 125 fps (1024x768: 162 -> 254). Detiling with the 2D engine
+  race 68 -> 127 fps (1024x768: 162 -> 256). Detiling with the 2D engine
   into VRAM first (7 GB/s) did not speed M2MF up. Measured 2026-11-12: the
   2D engine refuses a converting blit from R32_FLOAT (DATA_ERROR), it
   writes system memory at 60 MB/s (M2MF is Mesa's transfer engine), and
