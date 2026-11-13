@@ -1043,6 +1043,51 @@ static void scene_tex_bilinear(LPDIRECT3DDEVICE7 d)
     quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0xFFFFFFFF);
 }
 
+/* D3DSHADE_FLAT on textured triangles: each triangle takes its first
+ * vertex's diffuse and specular, the texture coordinates are still
+ * interpolated (a strip and a list, MODULATE, 8 x 8 pixels a texel). Sega
+ * Bass Fishing's menu and sky (2026-11-13): the HAL's FP input order let
+ * SEMANTIC_COLOR name a texture coordinate, and FLAT flattened that. */
+static void scene_flat_tex(LPDIRECT3DDEVICE7 d)
+{
+    static const DWORD col[4] = { 0xFFFF8040, 0xFF40FF80, 0xFF8040FF, 0xFFFFFFFF };
+    static const DWORD spec[4] = { 0x00000000, 0x00600000, 0x00006000, 0x00000060 };
+    LPDIRECTDRAWSURFACE7 t = texture(8, 8, TF_A8R8G8B8, 1, tx_grid);
+    TTLV v[6];
+    DWORD i;
+    if (!t) return;
+    tex_base(d, t);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+    IDirect3DDevice7_SetTextureStageState(d, 0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SPECULARENABLE, TRUE);
+    for (i = 0; i < 4; i++) {           /* a strip over the top half */
+        v[i].x = (i & 1) ? 63.5f : -0.5f;
+        v[i].y = (i & 2) ? 19.5f : -0.5f;
+        v[i].z = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].c = col[i];
+        v[i].s = spec[i];
+        v[i].u0 = v[i].u1 = (i & 1) ? 1.0f : 0.0f;
+        v[i].v0 = v[i].v1 = (i & 2) ? 0.5f : 0.0f;
+    }
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TTLV_FVF, v, 4, 0);
+    for (i = 0; i < 6; i++) {           /* two listed triangles over the bottom half */
+        DWORD k = i < 3 ? i : 5 - i;    /* 0 1 2, 2 1 3 */
+        v[i].x = (k & 1) ? 63.5f : -0.5f;
+        v[i].y = (k & 2) ? 39.5f : 19.5f;
+        v[i].z = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].c = col[3 - k];
+        v[i].s = spec[3 - k];
+        v[i].u0 = v[i].u1 = (k & 1) ? 1.0f : 0.0f;
+        v[i].v0 = v[i].v1 = (k & 2) ? 1.0f : 0.5f;
+    }
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLELIST, TTLV_FVF, v, 6, 0);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SPECULARENABLE, FALSE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_GOURAUD);
+}
+
 /* each address mode on a quad with coordinates -1..2 (12 texels over 32
  * pixels: no pixel centre on a texel edge) */
 static void scene_tex_address(LPDIRECT3DDEVICE7 d)
@@ -2735,6 +2780,7 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
         compare_scene(dd, d3d, scene_tex_point, names[f], f >= TF_R5G6B5 ? 8 : 0);
     }
     expect_scene(dd, d3d, scene_tex_bilinear, "bilinear", want_bilinear, 1);
+    compare_scene(dd, d3d, scene_flat_tex, "flat shading with a texture: colours flat, coordinates interpolated", 4);
     compare_scene(dd, d3d, scene_tex_address, "address modes", 0);
     expect_scene(dd, d3d, scene_tex_mip, "mip levels by size", want_mip, 0);
     expect_scene(dd, d3d, scene_tex_lod, "LOD bias, MAXMIPLEVEL", want_lod, 0);
@@ -3520,6 +3566,31 @@ static void lscene_blend(LDEV *d)
     l_quad(d, -0.5f, -0.5f, 63.5f, 39.5f, 0.0f, 0.0f, 1.0f, 1.0f, 0x80C0A060);
 }
 
+/* SHADEMODE FLAT with a MODULATE texture: a strip with a colour per
+ * vertex (the game's way: Sega Bass Fishing through IDirect3DDevice3) */
+static void lscene_flat(LDEV *d)
+{
+    static const DWORD col[4] = { 0xFFFF8040, 0xFF40FF80, 0xFF8040FF, 0xFFFFFFFF };
+    D3DTLVERTEX v[4];
+    DWORD i;
+    l_base(d);
+    if (!l_texture(d, 8, 8, TF_A8R8G8B8, 1, tx_grid)) return;
+    l_rs(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? 63.5f : -0.5f;
+        v[i].sy = (i & 2) ? 39.5f : -0.5f;
+        v[i].sz = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].color = col[i];
+        v[i].specular = 0;
+        v[i].tu = (i & 1) ? 1.0f : 0.0f;
+        v[i].tv = (i & 2) ? 1.0f : 0.0f;
+    }
+    if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+    else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    l_rs(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_GOURAUD);
+}
+
 /* MODULATE, then a texture with alpha replaced by one without (and back):
  * MODULATE's alpha must follow the bound texture's format */
 static void lscene_modulate_switch(LDEV *d)
@@ -3786,6 +3857,7 @@ static void l_scenes(void)
     l_expect(lscene_lodbias, "MIPMAPLODBIAS", want_lodbias, 0);
     l_compare(lscene_address, "TEXTUREADDRESS, BORDERCOLOR", 0);
     l_compare(lscene_address_uv, "TEXTUREADDRESSU/V apart", 0);
+    l_compare(lscene_flat, "SHADEMODE FLAT with a MODULATE texture: colours flat, coordinates interpolated", 4);
     l_zbuf = TRUE;
     l_compare(lscene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, Z written back "
               "(Motorhead's lights)", 12);
