@@ -993,6 +993,16 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
     case D3DDP2OP_SETMATERIAL:
         if (c->wStateCount) tnl_set_material(ctx, (const D3DMATERIAL7 *)p + (c->wStateCount - 1));
         break;
+    case D3DDP2OP_WINFO: {
+        const D3DHAL_DP2WINFO *w = (const D3DHAL_DP2WINFO *)p + (c->wStateCount ? c->wStateCount - 1 : 0);
+        if (w->dvWNear != ctx->wnear || w->dvWFar != ctx->wfar)
+            D3D_LOG("  ctx %lu: WINFO w %ld .. %ld (/1000)", ctx->id, (long)(w->dvWNear * 1000.0f),
+                    (long)(w->dvWFar * 1000.0f));
+        ctx->wnear = w->dvWNear;
+        ctx->wfar = w->dvWFar;
+        ctx->dirty |= D3DDIRTY_VSCONST;
+        break;
+    }
     case D3DDP2OP_ZRANGE: {
         const D3DHAL_DP2ZRANGE *z = (const D3DHAL_DP2ZRANGE *)p + (c->wStateCount ? c->wStateCount - 1 : 0);
         ctx->zmin = z->dvMinZ;
@@ -1219,7 +1229,13 @@ static void sb_capture(D3DCTX *ctx, int b)
             }
             break;
         }
-        default:                        /* WINFO: as recorded */
+        case D3DDP2OP_WINFO:
+            for (i = 0; i < n; i++) {
+                ((D3DHAL_DP2WINFO *)q + i)->dvWNear = ctx->wnear;
+                ((D3DHAL_DP2WINFO *)q + i)->dvWFar = ctx->wfar;
+            }
+            break;
+        default:
             break;
         }
         p = next;

@@ -198,7 +198,11 @@ on `d = |E.z|` or `|E.xyz|` (range): LINEAR `(end - d)/(end - start)`
 `e^-(d*density)^2`, saturated. Table fog: the vertex program passes
 `|z_clip|` (affine projection) or `|w_clip|` (W: `test_fog`; NVIDIA uses
 the vertex output z, GeForce 8+ take abs), XYZRHW passes screen z or
-`1/rhw`; the pixel program applies the same three formulas. Final
+`1/rhw` by the same projection rule (W: ddraw7 `test_table_fog_zw`; the
+HAL learns the projection from SETTRANSFORM, or from WINFO's w range
+where the runtime transforms: equal ends = affine); the pixel program
+applies the same three formulas, LINEAR with start == end as a step at
+end (W: ddraw7 `test_fog_special`; the HAL's scale is 1e30). Final
 `rgb = f * rgb + (1 - f) * FOGCOLOR`, after specular add. The same stage
 (`fog.c`) runs behind an application pixel shader (`sh_parse_opts.ps_fog`),
 without specular add (W: Wine d3d8 `test_specular_shaders`: vs + ps with

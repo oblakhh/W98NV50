@@ -1332,6 +1332,34 @@ command or tool that produced it. Guesses go in `questions.md`, not here.
     78/00/c2) for as long as it was shown; white on 0x303030 is right
     (2c2c2c/ffffff on capture). A capture-card artifact; a flat grey
     frame is right too.
+- 2026-11-13 (late night), **table fog (FOGTABLE, ZFOG, WFOG) checked
+  pixel by pixel in the VM** (d3dtest TF; logs in
+  ~/nvlegacy-traces/2026-11-13-tablefog/). LINEAR/EXP/EXP2 bands
+  against the SDK formulas, within 1 of 255 on 32 bpp, on the DX7 HAL
+  and T&L HAL and through IDirect3DDevice3/2: XYZRHW z fog (rhw 1 with a
+  z gradient; z constant under rhw 1 .. 0.2 and rhw 0, Wine ddraw7
+  `test_table_fog_zw`), untransformed through an orthographic
+  projection (z_clip). Two driver defects found and fixed
+  (hal32/d3d/draw.c, dp2.c):
+  - XYZRHW vertices always took z: vs_constants hard-coded the depth
+    select instead of following the projection, so a perspective
+    projection with pre-transformed vertices, and every untransformed
+    draw on the plain HAL device (the runtime transforms and sends
+    XYZRHW), got z fog where Windows gives w = 1/rhw. The DX7 runtime
+    sends a HAL device no SETTRANSFORM, only D3DDP2OP_WINFO: measured
+    w 1 .. 1 for identity and orthographic projections, 1 .. 19.999 for
+    the near-1/far-20 perspective one (the T&L HAL gets both). The
+    select now takes w when the projection is not affine or WINFO's
+    ends differ.
+  - LINEAR with FOGSTART == FOGEND fogged everything; Windows' table
+    fog is a step at end (Wine ddraw7 `test_fog_special`); now a scale
+    of 1e30 instead of 0. Vertex fog keeps "everything fogged".
+  Afterwards d3dtest (267 checks), `d3dtest legacy` and d3d8test: 0
+  failures. Not checked: a z gradient under varying rhw (whether
+  NVIDIA's Windows driver interpolates the fog z linearly on the screen
+  or perspective-correctly, as this driver does, is not known; FF.md
+  section 7), and the w case through IDirect3DDevice2 (W fog came with
+  DX6).
 - 2026-11-13 (night), **ZBIAS as a polygon offset, D3DRS_MULTISAMPLEMASK
   through MSAA_MASK** (hal32/d3d/draw.c emit_rs; caps: RASTERCAPS_ZBIAS).
   Measured in the VM (logs in ~/nvlegacy-traces/2026-11-13-zbias-mask/):

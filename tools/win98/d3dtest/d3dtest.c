@@ -53,6 +53,16 @@
  * rectangles behind by eighths of a Z step, on 16- and 32-bit buffers,
  * against the computed picture.
  *
+ * TF (table fog, tablefog_tests, and L3/L2 in the legacy scenes; `d3dtest
+ * fog` runs only these): FOGTABLEMODE LINEAR, EXP and EXP2 on the HAL and
+ * the T&L HAL against the computed picture: XYZRHW with rhw 1 and a z
+ * gradient, z constant under varying rhw (rhw 0 too) without a
+ * projection (z fog), the same with a perspective projection set (w =
+ * 1 / rhw), untransformed quads through a perspective (w) and an
+ * orthographic projection (z), and LINEAR with FOGSTART == FOGEND (a
+ * step); the z cases and (IDirect3DDevice3) the w case through the
+ * legacy interfaces with the DX5 FOGTABLE* states.
+ *
  * D4 (transform and lighting): scenes of untransformed vertices on the
  * T&L HAL device against the RGB device, whose transform and lighting is
  * the runtime's software pipeline: transforms with a perspective
@@ -3238,6 +3248,206 @@ static void d4_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     phase = "D2";
 }
 
+/* ------------------------------------------------------ TF: table fog */
+
+/*
+ * Table (pixel) fog, D3DPRASTERCAPS_FOGTABLE / ZFOG / WFOG, on the HAL
+ * against the computed picture. Up to three bands (rows 2-13, 16-27,
+ * 30-41; columns 2-67, pixel edges at .5: no fill-rule cases), each one
+ * quad with its own FOGTABLEMODE, geometry colour TF_C and fog colour
+ * TF_FOG apart in every channel. The factor is the SDK's ("Fog
+ * Formulas"): LINEAR (end - d) / (end - start), EXP e^-(d density), EXP2
+ * e^-(d density)^2, saturated; colour f * c + (1 - f) * fog. FOGSTART ==
+ * FOGEND under LINEAR table fog is a step, unfogged in front of it and
+ * fogged from it on (Wine ddraw7.c test_fog_special, Windows; vertex fog
+ * fogs everything there). The depth d is the case's rule ("Eye-Relative
+ * vs. Z-based Depth": w when the projection matrix is not affine, else
+ * z):
+ *   TFK_RHW, no projection set (identity): the vertices' z, whatever rhw
+ *     (Wine ddraw7.c test_table_fog_zw, rhw 0 included; the z rows keep
+ *     rhw at 1 or z constant, so how z is interpolated does not decide);
+ *   TFK_RHW with a perspective projection set: w = 1 / rhw, with 1 / w
+ *     linear on the screen (the SDK: "the reciprocal of the RHW"; Wine
+ *     d3d9 visual.c test_fog, XYZRHW rows with _44 != 1);
+ *   TFK_PERSP: untransformed vertices, perspective projection: the view
+ *     depth w, 1 / w linear on the screen;
+ *   TFK_ORTHO: untransformed, orthographic projection: z_clip = z_view /
+ *     10, linear on the screen (Wine d3d9 test_fog ortho rows; on an
+ *     affine projection NVIDIA uses the vertex's z, FF.md section 6).
+ * The quads of TFK_PERSP and TFK_ORTHO are screen rectangles: in view
+ * space their corners are (X, Y) on the screen times the depth (PERSP),
+ * a plane whose depth runs from zl at the left edge to zr at the right.
+ */
+#define TF_C 0xFFF04010u
+#define TF_FOG 0x0020A0E0u
+enum { TFK_RHW, TFK_PERSP, TFK_ORTHO };
+typedef struct {
+    const char *name;
+    DWORD kind;
+    BOOL proj;                          /* TFK_RHW: a perspective projection set first */
+    float start, end;
+    DWORD mode[3];                      /* FOGTABLEMODE of each band; D3DFOG_NONE: no band */
+    float dens[3];
+    float zl[3], zr[3];                 /* z at the left / right edge: screen z (RHW) or view z */
+    float rl[3], rr[3];                 /* rhw at the left / right edge (RHW) */
+} TFCASE;
+static const TFCASE tf_cases[] = {
+    { "XYZRHW, rhw 1, z 0 .. 1 across: z fog", TFK_RHW, FALSE, 0.2f, 0.8f,
+      { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_EXP2 }, { 0.0f, 2.5f, 2.0f },
+      { 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f } },
+    { "XYZRHW, z 0.7 / 0.4 / 0.3, rhw 1 .. 0.2 and 0, no projection: z fog whatever rhw", TFK_RHW, FALSE, 0.2f, 0.8f,
+      { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_LINEAR }, { 0.0f, 2.5f, 0.0f },
+      { 0.7f, 0.4f, 0.3f }, { 0.7f, 0.4f, 0.3f }, { 1.0f, 1.0f, 0.0f }, { 0.2f, 0.2f, 0.0f } },
+    { "XYZRHW, z 0.5, w 1.5 .. 6, perspective projection: w fog", TFK_RHW, TRUE, 2.0f, 5.0f,
+      { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_EXP2 }, { 0.0f, 0.3f, 0.25f },
+      { 0.5f, 0.5f, 0.5f }, { 0.5f, 0.5f, 0.5f }, { 1.0f / 1.5f, 1.0f / 1.5f, 1.0f / 1.5f },
+      { 1.0f / 6.0f, 1.0f / 6.0f, 1.0f / 6.0f } },
+    { "untransformed, perspective projection, view z 1.5 .. 6: w fog", TFK_PERSP, FALSE, 2.0f, 5.0f,
+      { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_EXP2 }, { 0.0f, 0.3f, 0.25f },
+      { 1.5f, 1.5f, 1.5f }, { 6.0f, 6.0f, 6.0f }, { 0 }, { 0 } },
+    { "untransformed, orthographic projection, z_clip 0.15 .. 0.6: z fog", TFK_ORTHO, FALSE, 0.2f, 0.5f,
+      { D3DFOG_LINEAR, D3DFOG_EXP, D3DFOG_EXP2 }, { 0.0f, 3.0f, 2.5f },
+      { 1.5f, 1.5f, 1.5f }, { 6.0f, 6.0f, 6.0f }, { 0 }, { 0 } },
+    { "XYZRHW, z 0 .. 1, LINEAR with FOGSTART == FOGEND == 0.5: a step", TFK_RHW, FALSE, 0.5f, 0.5f,
+      { D3DFOG_LINEAR, D3DFOG_NONE, D3DFOG_NONE }, { 0.0f, 0.0f, 0.0f },
+      { 0.0f }, { 1.0f }, { 1.0f }, { 1.0f } },
+};
+#define TF_NCASES (sizeof tf_cases / sizeof tf_cases[0])
+static const TFCASE *g_tf = &tf_cases[0];
+static const int tf_y0[3] = { 2, 16, 30 };
+
+/* e^x for x <= 0 without libm: (e^(x/64))^64, the inner one by its series */
+static double tf_exp(double x)
+{
+    double s = x / 64.0, r = 1.0 + s * (1.0 + s / 2.0 * (1.0 + s / 3.0 * (1.0 + s / 4.0 * (1.0 + s / 5.0))));
+    int i;
+    for (i = 0; i < 6; i++) r *= r;
+    return r;
+}
+
+static DWORD tf_bits(float f) { union { float f; DWORD u; } c; c.f = f; return c.u; }
+
+/* the perspective projection of the w cases (near 1, far 20, x and y
+ * scaled by 1), and the orthographic one (z_clip = z / 10) */
+static void tf_projection(D3DMATRIX *m, BOOL ortho)
+{
+    ZeroMemory(m, sizeof *m);
+    m->_11 = 1.0f;
+    m->_22 = 1.0f;
+    if (ortho) {
+        m->_33 = 0.1f;
+        m->_44 = 1.0f;
+    } else {
+        m->_33 = 20.0f / 19.0f;
+        m->_34 = 1.0f;
+        m->_43 = -20.0f / 19.0f;
+    }
+}
+
+static DWORD want_tablefog(DWORD x, DWORD y)
+{
+    const TFCASE *c = g_tf;
+    double t, d, f, v;
+    DWORD b, k, out = 0;
+    for (b = 0; b < 3; b++)
+        if (c->mode[b] != D3DFOG_NONE && (int)y >= tf_y0[b] && (int)y < tf_y0[b] + 12 && x >= 2 && x < 68) break;
+    if (b == 3) return 0x101010;
+    t = ((double)x - 1.5) / 66.0;
+    if (c->kind == TFK_PERSP) d = 1.0 / (1.0 / c->zl[b] + (1.0 / c->zr[b] - 1.0 / c->zl[b]) * t);
+    else if (c->kind == TFK_ORTHO) d = 0.1 * (c->zl[b] + (c->zr[b] - c->zl[b]) * t);
+    else if (c->proj) d = 1.0 / (c->rl[b] + (c->rr[b] - c->rl[b]) * t);
+    else d = c->zl[b] + (c->zr[b] - c->zl[b]) * t;
+    if (c->mode[b] == D3DFOG_LINEAR) f = c->end == c->start ? (d < c->end ? 1.0 : 0.0) : (c->end - d) / (c->end - c->start);
+    else if (c->mode[b] == D3DFOG_EXP) f = tf_exp(-d * c->dens[b]);
+    else f = tf_exp(-(d * c->dens[b]) * (d * c->dens[b]));
+    if (f < 0.0) f = 0.0;
+    if (f > 1.0) f = 1.0;
+    for (k = 0; k < 24; k += 8) {
+        v = f * (double)((TF_C >> k) & 0xFF) + (1.0 - f) * (double)((TF_FOG >> k) & 0xFF);
+        out |= (DWORD)(v + 0.5) << k;
+    }
+    return out;
+}
+
+typedef struct { float x, y, z; DWORD c; } XYZC;      /* XYZ | DIFFUSE */
+
+static void scene_tablefog(LPDIRECT3DDEVICE7 d)
+{
+    const TFCASE *c = g_tf;
+    D3DMATRIX m;
+    DWORD b, i;
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGCOLOR, TF_FOG);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGVERTEXMODE, D3DFOG_NONE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGSTART, tf_bits(c->start));
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGEND, tf_bits(c->end));
+    if (c->kind != TFK_RHW || c->proj) {
+        tf_projection(&m, c->kind == TFK_ORTHO);
+        IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_PROJECTION, &m);
+        mat_identity(&m);
+        IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_VIEW, &m);
+        IDirect3DDevice7_SetTransform(d, D3DTRANSFORMSTATE_WORLD, &m);
+    }
+    /* pre-transformed vertices with rhw 0 are only drawn unclipped (Wine) */
+    if (c->kind == TFK_RHW) IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPING, FALSE);
+    for (b = 0; b < 3; b++) {
+        float y0 = (float)tf_y0[b] - 0.5f, y1 = y0 + 12.0f;
+        if (c->mode[b] == D3DFOG_NONE) continue;
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGTABLEMODE, c->mode[b]);
+        IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGDENSITY, tf_bits(c->dens[b]));
+        if (c->kind == TFK_RHW) {
+            TLV v[4];
+            for (i = 0; i < 4; i++) {
+                v[i].x = (i & 1) ? 67.5f : 1.5f;
+                v[i].y = (i & 2) ? y1 : y0;
+                v[i].z = (i & 1) ? c->zr[b] : c->zl[b];
+                v[i].rhw = (i & 1) ? c->rr[b] : c->rl[b];
+                v[i].c = TF_C;
+                v[i].s = 0;
+            }
+            IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, TLV_FVF, v, 4, 0);
+        } else {
+            /* screen (X, Y) = (35 + 35 x / w, 22.5 - 22.5 y / w); w = z
+             * (perspective) or 1 (orthographic) */
+            XYZC v[4];
+            for (i = 0; i < 4; i++) {
+                float z = (i & 1) ? c->zr[b] : c->zl[b], s = c->kind == TFK_PERSP ? z : 1.0f;
+                v[i].x = s * (((i & 1) ? 67.5f : 1.5f) - 35.0f) / 35.0f;
+                v[i].y = s * (22.5f - ((i & 2) ? y1 : y0)) / 22.5f;
+                v[i].z = z;
+                v[i].c = TF_C;
+            }
+            IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLESTRIP, D3DFVF_XYZ | D3DFVF_DIFFUSE, v, 4, 0);
+        }
+    }
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_CLIPPING, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_FOGENABLE, FALSE);
+}
+
+/* every case on the HAL device (the runtime's T&L for untransformed
+ * vertices) and on the T&L HAL device; 32 bpp: within 2 of the float
+ * result */
+static void tablefog_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static char names[2 * TF_NCASES][120];
+    DWORD dev, i;
+    const char *saved = phase;
+    phase = "TF";
+    for (dev = 0; dev < 2; dev++) {
+        g_hal = dev ? &IID_IDirect3DTnLHalDevice : &IID_IDirect3DHALDevice;
+        for (i = 0; i < TF_NCASES; i++) {
+            char *n = names[dev * TF_NCASES + i];
+            wsprintfA(n, "%s: table fog, %s", dev ? "T&L HAL" : "HAL", tf_cases[i].name);
+            g_tf = &tf_cases[i];
+            expect_scene(dd, d3d, scene_tablefog, n, want_tablefog, 2);
+        }
+    }
+    g_hal = &IID_IDirect3DHALDevice;
+    g_tf = &tf_cases[0];
+    phase = saved;
+}
+
 /* ------------------------------------------- L: the DX5/DX6 interfaces */
 
 /*
@@ -3923,6 +4133,62 @@ static void lscene_zbias(LDEV *d)
     l_rs(d, D3DRENDERSTATE_ZENABLE, FALSE);
 }
 
+/* table fog through IDirect3DDevice3 / IDirect3DDevice2: the TF cases of
+ * pre-transformed vertices (D3DTLVERTEX), the DX5 render states
+ * FOGTABLEMODE, FOGTABLESTART/END/DENSITY; unclipped (rhw 0) */
+static void lscene_tablefog(LDEV *d)
+{
+    const TFCASE *c = g_tf;
+    D3DTLVERTEX v[4];
+    DWORD b, i;
+    l_base(d);
+    l_rs(d, D3DRENDERSTATE_FOGENABLE, TRUE);
+    l_rs(d, D3DRENDERSTATE_FOGCOLOR, TF_FOG);
+    l_rs(d, D3DRENDERSTATE_FOGTABLESTART, tf_bits(c->start));
+    l_rs(d, D3DRENDERSTATE_FOGTABLEEND, tf_bits(c->end));
+    if (c->proj) {
+        D3DMATRIX m;
+        tf_projection(&m, FALSE);
+        if (d->ver == 3) IDirect3DDevice3_SetTransform(d->d3, D3DTRANSFORMSTATE_PROJECTION, &m);
+        else IDirect3DDevice2_SetTransform(d->d2, D3DTRANSFORMSTATE_PROJECTION, &m);
+    }
+    for (b = 0; b < 3; b++) {
+        float y0 = (float)tf_y0[b] - 0.5f, y1 = y0 + 12.0f;
+        if (c->mode[b] == D3DFOG_NONE) continue;
+        l_rs(d, D3DRENDERSTATE_FOGTABLEMODE, c->mode[b]);
+        l_rs(d, D3DRENDERSTATE_FOGTABLEDENSITY, tf_bits(c->dens[b]));
+        for (i = 0; i < 4; i++) {
+            v[i].sx = (i & 1) ? 67.5f : 1.5f;
+            v[i].sy = (i & 2) ? y1 : y0;
+            v[i].sz = (i & 1) ? c->zr[b] : c->zl[b];
+            v[i].rhw = (i & 1) ? c->rr[b] : c->rl[b];
+            v[i].color = TF_C;
+            v[i].specular = 0;
+            v[i].tu = v[i].tv = 0.0f;
+        }
+        if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, D3DDP_DONOTCLIP);
+        else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, D3DDP_DONOTCLIP);
+    }
+    l_rs(d, D3DRENDERSTATE_FOGENABLE, FALSE);
+}
+
+/* the z cases on both interfaces; the w case (a perspective projection
+ * with XYZRHW) on IDirect3DDevice3 only: W fog came with DX6
+ * (D3DPRASTERCAPS_WFOG), what a DX5 application gets there is not
+ * documented */
+static void l_tablefog_scenes(void)
+{
+    static char names[TF_NCASES][120];
+    DWORD i;
+    for (i = 0; i < TF_NCASES; i++) {
+        if (tf_cases[i].kind != TFK_RHW || (tf_cases[i].proj && l_ver == 2)) continue;
+        wsprintfA(names[i], "table fog, %s", tf_cases[i].name);
+        g_tf = &tf_cases[i];
+        l_expect(lscene_tablefog, names[i], want_tablefog, 2);
+    }
+    g_tf = &tf_cases[0];
+}
+
 static void l_scenes(void)
 {
     static const struct { DWORD v; const char *name; BOOL adv; } blends[] = {
@@ -3973,12 +4239,14 @@ static void l_scenes(void)
     l_compare(lscene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, Z written back "
               "(Motorhead's lights)", 12);
     l_zbuf = FALSE;
+    l_tablefog_scenes();
     l_ckey_scenes();
 }
 
 typedef HRESULT (WINAPI *DDCREATE)(GUID *, LPDIRECTDRAW *, IUnknown *);
 
 static BOOL l_ckey_only;              /* `d3dtest ckey`: the colour key scenes alone */
+static BOOL l_fog_only;               /* `d3dtest fog`: the table fog scenes alone */
 static void legacy_tests(HMODULE ddraw)
 {
     DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
@@ -4000,11 +4268,11 @@ static void legacy_tests(HMODULE ddraw)
     say("legacy: IDirect3D2 from the DirectDraw object: %08lx%s", hr, SUCCEEDED(hr) ? "" : " (the DX5 scenes are skipped)");
     if (l_d3d3) {
         l_ver = 3;
-        if (l_ckey_only) l_ckey_scenes(); else l_scenes();
+        if (l_ckey_only) l_ckey_scenes(); else if (l_fog_only) l_tablefog_scenes(); else l_scenes();
     }
     if (l_d3d2 && l_dd4) {
         l_ver = 2;
-        if (l_ckey_only) l_ckey_scenes(); else l_scenes();
+        if (l_ckey_only) l_ckey_scenes(); else if (l_fog_only) l_tablefog_scenes(); else l_scenes();
     } else {
         say("SKIP L2: no IDirect3D2");
     }
@@ -4574,6 +4842,13 @@ void __stdcall start(void)
         IDirect3D7_Release(d3d);
         goto done;
     }
+    if (lstrlenA(GetCommandLineA()) >= 3 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 3, "fog") == 0) {
+        tablefog_tests(dd, d3d);
+        l_fog_only = TRUE;
+        legacy_tests(ddraw);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
     if (lstrlenA(GetCommandLineA()) >= 4 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 4, "ckey") == 0) {
         d3_ckey(dd, d3d);
         l_ckey_only = TRUE;
@@ -4593,6 +4868,7 @@ void __stdcall start(void)
     d2_scenes(dd, d3d);
     d3_scenes(dd, d3d);
     d4_scenes(dd, d3d);
+    tablefog_tests(dd, d3d);
     legacy_tests(ddraw);
     dither_tests(dd, d3d);
     IDirect3D7_Release(d3d);

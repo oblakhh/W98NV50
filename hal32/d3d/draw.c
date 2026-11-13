@@ -57,6 +57,7 @@ void d3d_ctx_init(D3DCTX *c)
     DWORD i;
     ff_state_init(&c->ff);
     tnl_init(c);
+    c->wnear = c->wfar = 1.0f;
     c->rs[D3DRS_ZENABLE] = 1;
     c->rs[D3DRS_ZWRITEENABLE] = 1;
     c->rs[D3DRS_ZFUNC] = D3DCMP_LESSEQUAL;
@@ -680,11 +681,11 @@ static void fog_constants(const D3DCTX *c, float color[4], float param[4], float
     const D3DMATRIX *p = &c->proj;
     float fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND), zr = c->zmax - c->zmin;
     d3dcolor(c->rs[D3DRS_FOGCOLOR], color);
-    param[0] = param[1] = 0.0f;
-    if (fe != fs) {
-        param[0] = fe;
-        param[1] = 1.0f / (fe - fs);
-    }
+    /* LINEAR with start == end is a step at end: unfogged in front of it,
+     * fogged from it on (Wine ddraw7 test_fog_special, table fog on
+     * Windows; vertex fog fogs everything there, FFVS_C_FOG) */
+    param[0] = fe;
+    param[1] = fe != fs ? 1.0f / (fe - fs) : 1e30f;
     param[2] = rsf(c, D3DRS_FOGDENSITY);
     param[3] = 0.0f;
     if (zr == 0.0f) zr = 1.0f;
@@ -726,6 +727,7 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
     }
     float w = (float)(c->vw ? c->vw : rt->width), h = (float)(c->vh ? c->vh : rt->height);
     float x = (float)c->vx, y = (float)c->vy, fs = rsf(c, D3DRS_FOGSTART), fe = rsf(c, D3DRS_FOGEND);
+    const D3DMATRIX *p = &c->proj;
     /* upload_cb reads k[0, nvec) only (sh_nv50_build_user_cb) */
     ZeroMemory(k, nvec * sizeof k[0]);
     /* XYZRHW: screen -> clip (ffconst.h); D3D's pixel centres (pixel i
@@ -741,7 +743,16 @@ static void vs_constants(D3DCTX *c, const PROG *vp, const SURFREC *rt)
         k[FFVS_C_FOG][1] = 1.0f / (fe - fs);
     }
     k[FFVS_C_FOG][2] = rsf(c, D3DRS_FOGDENSITY);
-    k[FFVS_C_FOGSEL][0] = 1.0f;
+    /* table fog of XYZRHW vertices: z for an affine projection, else w =
+     * 1 / rhw (SDK "Eye-Relative vs. Z-based Depth"; Wine d3d9 test_fog,
+     * ddraw7 test_table_fog_zw). A T&L context gets the projection by
+     * SETTRANSFORM, one whose vertices the runtime transforms only its w
+     * range by WINFO (d3dtest TF, 2026-11-13); tnl_constants decides
+     * again for untransformed vertices */
+    if (p->_14 == 0.0f && p->_24 == 0.0f && p->_34 == 0.0f && p->_44 == 1.0f && c->wnear == c->wfar)
+        k[FFVS_C_FOGSEL][0] = 1.0f;
+    else
+        k[FFVS_C_FOGSEL][1] = 1.0f;
     k[FFVS_C_POINT][0] = rsf(c, D3DRS_POINTSIZE);
     k[FFVS_C_POINT][1] = rsf(c, D3DRS_POINTSIZE_MIN);
     k[FFVS_C_POINT][2] = point_max(c);

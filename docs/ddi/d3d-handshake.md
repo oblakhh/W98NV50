@@ -85,6 +85,13 @@ DDERR_NODIRECTDRAWHW.
   POINTS, LINELIST, LINELIST_IMM, TRIANGLESTRIP, TRIANGLEFAN_IMM,
   INDEXEDTRIANGLELIST2. All were sized by the DDK layouts; the runtime's
   parser was never needed.
+- WINFO (2026-11-13, d3dtest TF): the DX7 runtime sends a context of
+  the plain HAL device no SETTRANSFORM, even for untransformed
+  vertices it transforms itself; the projection reaches the driver only
+  as WINFO's w range, sent again after each SetTransform(PROJECTION):
+  1 .. 1 for identity and orthographic matrices, 1 .. 19.999 for a
+  perspective one with near 1 and far 20. A T&L HAL context gets both.
+  The table-fog depth select (hal32/d3d/draw.c vs_constants) reads it.
 - The first call sets 45 render states and 192 stage states (8 stages x
   24) to their defaults.
 - Without drawing, the samples' loop ran unthrottled: Boids made 188,735

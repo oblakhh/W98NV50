@@ -112,6 +112,8 @@ typedef struct {
     BYTE  legacy_setting;               /* inside legacy.c's own d3d_set_tss calls */
     DWORD vx, vy, vw, vh;               /* viewport (VIEWPORTINFO) */
     float zmin, zmax;                   /* ZRANGE */
+    float wnear, wfar;                  /* WINFO: the projection's w range (equal: affine), how a context
+                                         * whose vertices the runtime transforms learns of it */
     float ckey[2][4];                   /* stage 0's colour key range in the pixel constants (draw.c prepare) */
     DWORD dirty;                        /* D3DDIRTY_* */
 } D3DCTX;
