@@ -1214,6 +1214,149 @@ static void scene_lights(LPDIRECT3DDEVICE7 d)
     if (rt) IDirectDrawSurface7_Release(rt);
 }
 
+/* A 16-bit Z buffer as big as a game's: the HAL copies its depth to the
+ * linear twin and back in bands of rows (d3d/shadow.c, 2026-11-13; 640
+ * wide: three bands, rows 0-203, 204-407, 408-479) and copies back only
+ * the bands the CPU changed. Depth 0.25 on the left half, 0.75 on the
+ * right, read in every band; 0.125 written into R1 (band 1) through a
+ * writable lock; a quad at 0.5 (LESS, no Z write) green; then R3 (band
+ * 0) drawn at 0.25 after the last lock, a DDBLT_DEPTHFILL of 0.125 on R2
+ * (band 0: the HAL brings the twin up to date first, or band 0's copy
+ * back would undo R3), a quad at 0.5 yellow over the right half. The
+ * depths read are kept for zbands_check. */
+#define ZB_W 640
+#define ZB_H 480
+static const RECT zb_r1 = { 500, 300, 516, 310 }, zb_r2 = { 400, 100, 420, 120 }, zb_r3 = { 330, 50, 390, 150 };
+static DWORD zb_read[5], zb_after[5], zb_fill;
+static const DWORD zb_pt[5][2] = { { 100, 10 }, { 100, 470 }, { 500, 10 }, { 500, 250 }, { 500, 470 } };
+
+static void zb_quad(LPDIRECT3DDEVICE7 d, const RECT *r, DWORD color, float z)
+{
+    quad_z(d, (float)r->left - 0.5f, (float)r->top - 0.5f, (float)r->right - 0.5f, (float)r->bottom - 0.5f, 0.0f, 0.0f,
+           1.0f, 1.0f, color, z);
+}
+
+static void scene_zbands(LPDIRECT3DDEVICE7 d)
+{
+    static const RECT left = { 0, 0, ZB_W / 2, ZB_H }, right = { ZB_W / 2, 0, ZB_W, ZB_H }, all = { 0, 0, ZB_W, ZB_H };
+    LPDIRECTDRAWSURFACE7 rt = NULL, z = NULL;
+    DDSCAPS2 caps;
+    DDBLTFX fx;
+    RECT r2 = zb_r2;
+    DWORD i;
+    base_state(d);
+    ZeroMemory(&caps, sizeof caps);
+    caps.dwCaps = DDSCAPS_ZBUFFER;
+    if (SUCCEEDED(IDirect3DDevice7_GetRenderTarget(d, &rt)) && rt) IDirectDrawSurface7_GetAttachedSurface(rt, &caps, &z);
+    for (i = 0; i < 5; i++) zb_read[i] = zb_after[i] = 0xFFFFFFFF;
+    zb_fill = E_FAIL;
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZENABLE, D3DZB_TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    zb_quad(d, &left, 0xFF804020, 0.25f);
+    zb_quad(d, &right, 0xFF203040, 0.75f);
+    if (!z) goto out;
+    for (i = 0; i < 5; i++) zb_read[i] = z16_access(z, zb_pt[i][0], zb_pt[i][1], 0, 0, 0);
+    z16_access(z, zb_r1.left, zb_r1.top, 0x2000, zb_r1.right - zb_r1.left, zb_r1.bottom - zb_r1.top);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESS);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
+    zb_quad(d, &all, 0xFF20C020, 0.5f);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_ALWAYS);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    zb_quad(d, &zb_r3, 0xFF4060A0, 0.25f);
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillDepth = 0x2000;
+    zb_fill = (DWORD)IDirectDrawSurface7_Blt(z, &r2, NULL, NULL, DDBLT_DEPTHFILL | DDBLT_WAIT, &fx);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESS);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, FALSE);
+    zb_quad(d, &right, 0xFFC0C020, 0.5f);
+    zb_after[0] = z16_access(z, zb_r1.left + 3, zb_r1.top + 2, 0, 0, 0);
+    zb_after[1] = z16_access(z, zb_r2.left + 3, zb_r2.top + 2, 0, 0, 0);
+    zb_after[2] = z16_access(z, zb_r3.left + 3, zb_r3.top + 2, 0, 0, 0);
+    zb_after[3] = z16_access(z, 600, 470, 0, 0, 0);
+    zb_after[4] = z16_access(z, 100, 250, 0, 0, 0);
+out:
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_ZWRITEENABLE, TRUE);
+    if (z) IDirectDrawSurface7_Release(z);
+    if (rt) IDirectDrawSurface7_Release(rt);
+}
+
+static BOOL in_rect(const RECT *r, DWORD x, DWORD y)
+{
+    return (LONG)x >= r->left && (LONG)x < r->right && (LONG)y >= r->top && (LONG)y < r->bottom;
+}
+
+static DWORD want_zbands(DWORD x, DWORD y)
+{
+    if (x < ZB_W / 2) return 0x804020;
+    if (in_rect(&zb_r1, x, y)) return 0x203040;
+    if (in_rect(&zb_r2, x, y)) return 0x20C020;
+    if (in_rect(&zb_r3, x, y)) return 0x4060A0;
+    return 0xC0C020;
+}
+
+static BOOL znear(DWORD v, DWORD want)
+{
+    return v != 0xFFFFFFFF && (v > want ? v - want : want - v) <= 1;
+}
+
+static void zbands_check(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    static const DWORD want_read[5] = { 0x4000, 0x4000, 0xBFFF, 0xBFFF, 0xBFFF };
+    static const DWORD want_after[5] = { 0x2000, 0x2000, 0x4000, 0xBFFF, 0x4000 };
+    LPDIRECTDRAWSURFACE7 a;
+    DDSURFACEDESC2 sa;
+    DDPIXELFORMAT pf;
+    DWORD x, y, i, bad = 0, nshow = 0, zbad = 0;
+    char where[200];
+    where[0] = 0;
+    ZeroMemory(&pf, sizeof pf);
+    pf.dwSize = sizeof pf;
+    pf.dwFlags = DDPF_RGB;
+    pf.dwRGBBitCount = 32;
+    pf.dwRBitMask = 0x00FF0000;
+    pf.dwGBitMask = 0x0000FF00;
+    pf.dwBBitMask = 0x000000FF;
+    if (!render(dd, d3d, g_hal, DDSCAPS_VIDEOMEMORY, &pf, ZB_W, ZB_H, scene_zbands, &a)) {
+        check(FALSE, "%s Z buffer %ux%u in bands: HAL device", phase, ZB_W, ZB_H);
+        return;
+    }
+    for (i = 0; i < 5; i++) {
+        if (!znear(zb_read[i], want_read[i])) zbad++;
+        if (!znear(zb_after[i], want_after[i])) zbad++;
+    }
+    say("%s Z buffer %ux%u in bands: read %04lx %04lx %04lx %04lx %04lx, after %04lx %04lx %04lx %04lx %04lx, depth fill "
+        "%08lx", phase, ZB_W, ZB_H, zb_read[0], zb_read[1], zb_read[2], zb_read[3], zb_read[4], zb_after[0], zb_after[1],
+        zb_after[2], zb_after[3], zb_after[4], zb_fill);
+    ZeroMemory(&sa, sizeof sa);
+    sa.dwSize = sizeof sa;
+    if (SUCCEEDED(IDirectDrawSurface7_Lock(a, NULL, &sa, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        for (y = 0; y < ZB_H; y++)
+            for (x = 0; x < ZB_W; x++) {
+                DWORD g = pixel(&sa, 32, x, y) & 0xFFFFFF, e = want_zbands(x, y), k, d = 0;
+                for (k = 0; k < 24; k += 8) {
+                    DWORD u = (g >> k) & 0xFF, v = (e >> k) & 0xFF;
+                    if ((u > v ? u - v : v - u) > d) d = u > v ? u - v : v - u;
+                }
+                if (d > 2) {
+                    bad++;
+                    if (nshow++ < 3) wsprintfA(where + lstrlenA(where), " (%lu,%lu) %06lx/%06lx", x, y, g, e);
+                }
+            }
+        IDirectDrawSurface7_Unlock(a, NULL);
+    } else {
+        bad = ZB_W * ZB_H;
+    }
+    IDirectDrawSurface7_Release(a);
+    check(!bad && !zbad && zb_fill == DD_OK,
+          "%s Z buffer %ux%u locked in bands: depths read in every band, a write in one band and a depth fill in another "
+          "copied back alone: %lu pixels differ by more than 2, %lu depths off by more than 1, depth fill %08lx%s%s", phase,
+          ZB_W, ZB_H,
+          bad, zbad, zb_fill, nshow ? "; HAL/expected at" : "", where);
+}
+
 /* the texture is written between two draws: the second must see it */
 static DWORD tx_other(DWORD l, DWORD x, DWORD y)
 {
@@ -2452,6 +2595,7 @@ static void d3_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     compare_scene(dd, d3d, scene_tex_alpha, "texture alpha, A4R4G4B4", 12);
     compare_scene(dd, d3d, scene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, "
                   "Z written back (Motorhead's lights)", 12);
+    zbands_check(dd, d3d);
     compare_scene(dd, d3d, scene_tex_update, "texture written between draws", 0);
     compare_scene(dd, d3d, scene_load, "Load of a rectangle (TEXBLT)", 0);
     expect_scene(dd, d3d, scene_load_mip, "Load of a mip chain (TEXBLT)", want_mip, 0);
