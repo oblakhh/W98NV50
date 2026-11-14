@@ -297,9 +297,29 @@ What the software emulation does, as ddtest measured it against the HAL
   creature black (2026-11-07). The HAL keeps 128 slots keyed by the
   application's index (`hal32/d3d/tnl.c` `light_slot`; d3d8test checks a
   light numbered 1000).
-- **Two processes can be inside the HAL at once**: "DestroySurface entered
-  while DrawPrimitives2 is inside" (3DMark2001, 2026-11-07). Nothing in
-  the runtime serialises the driver's entry points across processes.
+- **Most entry points arrive with the Win16 lock held; CreateSurfaceEx
+  and GetDriverInfo from Direct3D 8 do not.** Counted per entry point
+  with KERNEL32 ordinal 96 (`_ConfirmWin16Lock`) over `ddtest`,
+  `d3d8test` and `d3dtest` (2026-11-14): Blt, Flip, GetBltStatus,
+  GetScanLine, WaitForVerticalBlank, Lock (count up to 3),
+  CanCreateSurface, CreateSurface, DestroySurface (DDHELP's too),
+  GetAvailDriverMemory, ContextCreate, ContextDestroy, DestroyDDLocal
+  and DrawPrimitives2 (DX7 and DX8 contexts) with it on every call;
+  GetDriverInfo 88 with, 64 without (d3d8test's process);
+  CreateSurfaceEx 136 with, more than 4096 without (d3d8test's process
+  and a DX7 child of `ddtest reclaim`). The Win16 lock is the runtime's
+  serialisation across processes; an entry that arrives without it can
+  overlap any other. Not counted: DriverInit, DllMain, GetFlipStatus, the
+  Clear callbacks, ContextDestroyAll, 3DMark2001 and games
+  (docs/plans/hal-lock-plan.md §2).
+- **"DestroySurface entered while DrawPrimitives2 is inside"**
+  (3DMark2001, 2026-11-07) is the cleanup after a process that died
+  inside the HAL, not two live processes: both logs with the line have
+  it directly after the 280-character log line that overflowed
+  `wvsprintf`'s buffer (§10), as the last lines before the hang, and the
+  clean runs of that day have none. `d3d8test` beside four `ddtest
+  desktop` runs: 45 changes of process between entries, no overlap
+  (2026-11-14).
 
 ## 6. DrawPrimitives2: what arrives
 

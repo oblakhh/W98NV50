@@ -220,9 +220,10 @@ Pixel Shader, Advanced Pixel Shader fps; sprites MSprites/s):
   tests ran on software vertex processing (the runtime's shader, 58.2 fps).
 - **One context per test**, so the HAL's per-context profile is one
   test's total.
-- **Two processes inside the HAL at once**: "DestroySurface entered while
-  DrawPrimitives2 is inside" (2026-11-07). Harmless so far; nothing
-  serialises the HAL's entry points (docs/history/open-points-2026-11-13.md §2).
+- **"DestroySurface entered while DrawPrimitives2 is inside"**
+  (2026-11-07): the cleanup after 3DMark2001 died inside DrawPrimitives2
+  (the 280-character log line), not two live processes
+  (docs/ddi/runtime.md §5, docs/plans/hal-lock-plan.md §2).
 - **Load figures from the profile**: 258 kicks a frame in one test; up to
   17 pushbuffer waits a frame in Lobby; 0.1 Lock calls a frame (its DX8
   vertex buffers live in the runtime's system memory); the old linear

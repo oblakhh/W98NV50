@@ -52,13 +52,17 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
 In the agreed order:
 
 1. **A lock around the HAL entry points across processes** (item 11).
-   Nothing serialises nv50hal.dll across processes: the draw state
-   (`call`), the state-block arena and the surface handle table are
-   shared ("DestroySurface entered while DrawPrimitives2 is inside",
-   3DMark2001, 2026-11-07; harmless so far). Covers: one state-block
-   recording at a time across all processes (a second context's BEGIN is
-   refused and its tokens execute instead; another process's EXECUTE can
-   walk the arena while a recording compacts it).
+   Plan: `docs/plans/hal-lock-plan.md` (2026-11-14; not implemented).
+   The draw state (`call`), the state-block arena and the surface handle
+   table are shared. The runtime serialises most entry points with the
+   Win16 lock, but not CreateSurfaceEx and GetDriverInfo from Direct3D 8
+   (measured 2026-11-14, `docs/ddi/runtime.md` §5), and a process that
+   dies inside leaves its state behind ("DestroySurface entered while
+   DrawPrimitives2 is inside", 3DMark2001, 2026-11-07, was such a
+   death). Covers: one state-block recording at a time across all
+   processes (a second context's BEGIN is refused and its tokens execute
+   instead; another process's EXECUTE can walk the arena while a
+   recording compacts it).
 2. **SEH / crash protection** (item 12): a fault inside a HAL callback
    hangs Windows, because the runtime catches it while holding its locks
    (seen twice on 2026-11-03: the msvcrt import and a stale surface
@@ -366,6 +370,12 @@ Also in this track:
   at about 1 MB a minute (`rep outsw` to port 0x1F0, QEMU mostly idle).
   Worth checking the IDE driver's DMA mode or another disk controller in
   `tools/vm/run-win98.sh`.
+- **The boot-time copy of the dev loop did not happen** (2026-11-14):
+  with newer files in `D:\NV50`, two boots in a row left
+  `C:\WINDOWS\SYSTEM\NV50*.*` at 2026-11-13 22:45 (`AUTOEXEC.BAT` still
+  calls `D:\DEVCOPY.BAT`; cause not found). The HAL was replaced in the
+  running guest instead (DDHELP killed, `nvremote put`). Until it is
+  understood, check the installed files' size and date after a deploy.
 - **No offline snapshot since phase 2** (`nv50-d1` is the latest named
   one); the guest has the benchmarks on C: and the drivers through
   DEVCOPY. Take one with the VM off.
