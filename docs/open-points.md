@@ -378,14 +378,6 @@ Also in this track:
 
 ## 7. Environment
 
-- **`make test` fails with the installed card's ROM**: `test_bios`
-  defaults to `~/win98/gts250.rom`, which since the card swap of
-  2026-11-14 is card B's (62.92.AF.00.0B), while its fixture
-  (`core/tests/bios/gts250-scripts.txt`) is card A's listing: 459
-  failures. With `NV50_TEST_ROM=~/win98/gts250-62.92.89.00.07-oldcard.rom`
-  it passes. Either a fixture per card or the default path pointing at
-  card A's image.
-
 - **SMB share for the guest**: QEMU's built-in `smb=` cannot enable SMB1,
   which Win98 needs and current Samba disables; the way is an smbd of our
   own with its own smb.conf (`server min protocol = NT1`, guest access)

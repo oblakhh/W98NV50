@@ -5,9 +5,12 @@
  * (docs/hw/STATUS.md, `nv50tool clocks`); the expected frequencies are
  * nouveau's nv50_clk_read worked by hand on them. Variants cover the
  * other sources nv50.c decodes. The performance table is a synthetic
- * version 0x35 table with the card's two levels; with the card's ROM
- * (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped when absent) the
- * real table is checked too. */
+ * version 0x35 table with the card's two levels. The real tables are
+ * checked in every ROM image found: NV50_TEST_ROM, ~/win98/gts250.rom
+ * (the installed card's) and the archived ~/win98/vbios-<version>.rom
+ * images, each against the levels of its VBIOS version (card A
+ * 62.92.89.00.07, card B 62.92.af.00.0b; docs/hw/card.md "Board
+ * variants"); an image of another version is reported and skipped. */
 #include "testcore.h"
 #include "bios/bios.h"
 
@@ -96,7 +99,12 @@ static void build_rom(void)
     put16(e + 0x08, 760); put16(e + 0x0a, 1836); put16(e + 0x0c, 1150); put16(e + 0x10, 450); put16(e + 0x14, 416);
 }
 
-static void check_levels(const struct nv50_bios *b, int hi)
+/* a board's two performance levels (the low one differs only in vdec) */
+struct levels { u32 vdec_lo, core, shader, memory; u8 voltage; };
+static const struct levels card_a = { 300000, 760000, 1836000, 1150000, 0x78 };   /* 62.92.89.00.07 */
+static const struct levels card_b = { 200000, 675000, 1620000, 1000000, 0x70 };   /* 62.92.af.00.0b */
+
+static void check_levels(const struct nv50_bios *b, int hi, const struct levels *x)
 {
     struct nv50_bios_perf e;
     u8 ver, hdr, cnt, len, snr, ssz;
@@ -106,14 +114,14 @@ static void check_levels(const struct nv50_bios *b, int hi)
     CHECK(nv50_bios_perf_parse(b, 0, &ver, &e) != 0);
     CHECK_EQ(e.pstate, 0x03);
     CHECK_EQ(e.core, 300000); CHECK_EQ(e.shader, 600000); CHECK_EQ(e.memory, 100000);
-    CHECK_EQ(e.vdec, 300000); CHECK_EQ(e.disp, 416000);
+    CHECK_EQ(e.vdec, x->vdec_lo); CHECK_EQ(e.disp, 416000);
     CHECK_EQ(e.fanspeed, 100); CHECK_EQ(e.voltage, 0x5f);
     CHECK(nv50_bios_perf_parse(b, 1, &ver, &e) != 0);
     CHECK_EQ(e.pstate, 0xff);
     CHECK(nv50_bios_perf_parse(b, hi, &ver, &e) != 0);
     CHECK_EQ(e.pstate, 0x0f);
-    CHECK_EQ(e.core, 760000); CHECK_EQ(e.shader, 1836000); CHECK_EQ(e.memory, 1150000);
-    CHECK_EQ(e.vdec, 450000); CHECK_EQ(e.voltage, 0x78);
+    CHECK_EQ(e.core, x->core); CHECK_EQ(e.shader, x->shader); CHECK_EQ(e.memory, x->memory);
+    CHECK_EQ(e.vdec, 450000); CHECK_EQ(e.voltage, x->voltage);
     CHECK(nv50_bios_perf_parse(b, cnt, &ver, &e) == 0);      /* past the end */
 }
 
@@ -122,29 +130,42 @@ static void test_perf(void)
     struct nv50_bios b;
     build_rom();
     CHECK_EQ(nv50_bios_parse(&b, rom, sizeof rom, 0x92), NV50_OK);
-    check_levels(&b, 2);
+    check_levels(&b, 2, &card_a);
+}
+
+static int real_rom(const char *path)
+{
+    static u8 img[0x10000];
+    struct nv50_bios b;
+    FILE *f;
+    size_t n;
+    if (!(f = fopen(path, "rb"))) return 0;
+    n = fread(img, 1, sizeof img, f);
+    fclose(f);
+    CHECK_EQ(nv50_bios_parse(&b, img, (u32)n, 0x92), NV50_OK);
+    if (b.ver_minor == 0x89 && b.ver_patch == 0x07) check_levels(&b, 3, &card_a);
+    else if (b.ver_minor == 0xaf && b.ver_patch == 0x0b) check_levels(&b, 3, &card_b);
+    else {
+        printf("test_clk: %s is VBIOS 62.92.%02x.%02x.%02x, no known levels: skipped\n", path, b.ver_minor,
+               b.ver_micro, b.ver_patch);
+        return 0;
+    }
+    printf("test_clk: performance table of %s (62.92.%02x.%02x.%02x) checked\n", path, b.ver_minor, b.ver_micro,
+           b.ver_patch);
+    return 1;
 }
 
 static void test_real_rom(void)
 {
-    static u8 img[0x10000];
-    static char dflt[512];
-    const char *path = getenv("NV50_TEST_ROM"), *home = getenv("HOME");
-    struct nv50_bios b;
-    FILE *f;
-    size_t n;
-    if (!path) {
-        snprintf(dflt, sizeof dflt, "%s/win98/gts250.rom", home ? home : ".");
-        path = dflt;
-    }
-    if (!(f = fopen(path, "rb"))) {
-        printf("test_clk: no ROM at %s, the real performance table skipped\n", path);
-        return;
-    }
-    n = fread(img, 1, sizeof img, f);
-    fclose(f);
-    CHECK_EQ(nv50_bios_parse(&b, img, (u32)n, 0x92), NV50_OK);
-    check_levels(&b, 3);                    /* entries 1 and 2 unused, as the synthetic one */
+    static char p[3][512];
+    const char *env = getenv("NV50_TEST_ROM"), *home = getenv("HOME");
+    int i, n = 0;
+    snprintf(p[0], sizeof p[0], "%s/win98/gts250.rom", home ? home : ".");
+    snprintf(p[1], sizeof p[1], "%s/win98/vbios-62.92.89.00.07.rom", home ? home : ".");
+    snprintf(p[2], sizeof p[2], "%s/win98/vbios-62.92.af.00.0b.rom", home ? home : ".");
+    if (env) n += real_rom(env);
+    else for (i = 0; i < 3; i++) n += real_rom(p[i]);
+    if (!n) printf("test_clk: no ROM image found, the real performance tables skipped\n");
 }
 
 int main(void)

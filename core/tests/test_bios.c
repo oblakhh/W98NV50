@@ -7,9 +7,11 @@
  * coefficients nouveau programmed on the card (ref/dumps/
  * 2026-11-01-after-modeset.txt: 0x614104/0x614108 for 65000 kHz).
  *
- * With the card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped
- * with a message when absent): the tables against docs/hw/STATUS.md, the
- * dry run of every script against the nvbios listing in
+ * With card A's ROM, VBIOS 62.92.89.00.07 (NV50_TEST_ROM, else
+ * ~/win98/vbios-62.92.89.00.07.rom, else ~/win98/gts250.rom when that is
+ * the same version; skipped with a message otherwise, docs/hw/card.md
+ * "Board variants"): the tables against docs/hw/card.md, the dry run of
+ * every script against the nvbios listing of that image in
  * core/tests/bios/gts250-scripts.txt (tools/gen/nvbios_fixture.py), the
  * whole POST executed on the fake card, and the POST guard. */
 #include "testcore.h"
@@ -564,6 +566,12 @@ static void test_real_rom(const char *path)
     }
 
     CHECK_EQ(nv50_bios_parse(&b, img, (u32)n, 0x92), NV50_OK);
+    if (b.ver_minor != 0x89 || b.ver_patch != 0x07) {   /* the checks and the listing are card A's */
+        printf("test_bios: SKIP the card's ROM: %s is VBIOS 62.92.%02x.%02x.%02x; the checks describe card A's "
+               "62.92.89.00.07 (NV50_TEST_ROM or ~/win98/vbios-62.92.89.00.07.rom)\n", path, b.ver_minor,
+               b.ver_micro, b.ver_patch);
+        return;
+    }
     CHECK_EQ(b.size, 0xee00);                           /* nvbios: size 0xee00 */
     CHECK_EQ(b.ver_major, 0x62); CHECK_EQ(b.ver_chip, 0x92); CHECK_EQ(b.ver_minor, 0x89);
     CHECK_EQ(b.ver_micro, 0x00); CHECK_EQ(b.ver_patch, 0x07);
@@ -666,7 +674,10 @@ int main(void)
     test_synthetic();
     if (!rom_path) {
         const char *home = getenv("HOME");
-        snprintf(dflt, sizeof dflt, "%s/win98/gts250.rom", home ? home : ".");
+        FILE *f;
+        snprintf(dflt, sizeof dflt, "%s/win98/vbios-62.92.89.00.07.rom", home ? home : ".");
+        if ((f = fopen(dflt, "rb")) != NULL) fclose(f);
+        else snprintf(dflt, sizeof dflt, "%s/win98/gts250.rom", home ? home : ".");
         rom_path = dflt;
     }
     test_real_rom(rom_path);

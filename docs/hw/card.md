@@ -106,7 +106,7 @@ Consequences:
 - **The VM's option ROM file must be the installed card's.** run-win98.sh
   hands `$ROM` to QEMU, and SeaBIOS runs it: card A's image on card B would
   run card A's init scripts and memory setup. `$ROM` holds card B's dump
-  since 2026-11-14 (sha256 `8ed1c39e...6db2`); card A's is kept beside it.
+  since 2026-11-14 (sha256 `8ed1c39e...6db2`); card A's is kept beside it as `vbios-62.92.89.00.07.rom`, which `test_bios` reads.
 - Fan control (`core/therm.c`) works on card B (auto mode, 41 C, 35 %,
   2026-11-14). Card B has a tachometer GPIO the code does not read yet.
 - After the host boot of 2026-11-14 card B was already POSTed

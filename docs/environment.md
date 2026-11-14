@@ -613,7 +613,7 @@ A). **The file must be the installed card's**: SeaBIOS runs it, init
 scripts and memory setup included. Since the card swap of 2026-11-14 it
 is card B's dump (62.92.AF.00.0B, 121 blocks = 61952 bytes, checksum 0,
 SHA-256 `8ed1c39eaa9201000227e1b69acbca4dbcfed7043cc244d9a35ca84729fc6db2`);
-both images are kept in `$VM_DIR` under their versions
+both images are kept in `$VM_DIR` as `vbios-<version>.rom` (`vbios-62.92.89.00.07.rom`, `vbios-62.92.af.00.0b.rom`), where the core tests look for them: `test_clk` checks the performance table of every image it finds, `test_bios` uses card A's image (its script listing is card A's) and skips its card-specific part without it
 (docs/hw/card.md "Board variants"). After changing the card, dump the new
 one before the first VM start. The images are NVIDIA's firmware and stay
 out of git. `vbe-modes.sh` takes
