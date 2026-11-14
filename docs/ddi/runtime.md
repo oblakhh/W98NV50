@@ -581,6 +581,28 @@ observed: a DX8-level driver announces no query types and none arrived.
   textures' locals likewise (the global is not the one CreateSurface
   tagged). Anything needed later must be copied during the call
   (2026-11-07).
+- **Those temporary locals come from DirectDraw's shared heap, and their
+  addresses come back as other surfaces' locals, in other processes
+  too**: with a D3D8 process and a DX7 process side by side, DestroySurface
+  in the DX7 process names locals (0x931f8d4c, 0x932001cc, 0x931f8db0,
+  0x931fffe8, 0x932006a4) at which the D3D8 process's CreateSurfaceEx brought
+  its vertex buffer (caps 0x00810800) and the system and video copies of
+  its managed textures (2026-11-14, `haltest stress 15 d3d8,tex7`, the
+  HAL logging each DestroySurface whose local equals the local of
+  another process's handle entry: 15 of them, at five addresses, before
+  600 draws were done). A driver that drops a
+  handle because DestroySurface names "its" local drops live handles of
+  the D3D8 process. What identifies a surface for its whole life is the
+  driver's own record of the memory, not the local
+  (`hal32/d3d/hown.h`).
+- **D3D8 fills a managed texture's video copy with a TEXBLT token**
+  (source: the system copy's handle, destination: the video copy's;
+  2026-11-14: `texblt 9 <- 8 at 0,0 src 0,0-16,16`, handle 8 caps
+  0x00001800, handle 9 caps 0x10005000), unlike DX7's
+  DirectDraw Blt below. The video copy's memory is whatever the
+  allocation held: with the source handle gone the texture shows the
+  texture released just before it (the same record, address and
+  block-linear copy come back).
 - **Managed textures** (`DDSCAPS2_TEXTUREMANAGE`, 0x10 in ddsCaps2): the
   runtime first creates the system-memory copy, then the video-memory copy
   (ddsCaps2 0x00100000), and fills it with a DirectDraw Blt, not a TEXBLT

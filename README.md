@@ -30,7 +30,7 @@ DirectDraw and Direct3D run 3DMark2000, 3DMark2001 SE and a growing game
 list in a Windows 98 SE VM with the card passed through. Native
 modesetting and the driver tab are in use. The current track is
 stabilisation and compatibility; OpenGL comes after it. Bare-metal
-testing waits for a second GPU. Open items: `docs/open-points.md`.
+testing is ready to start (card A in the i3 PC since 2026-11-14). Open items: `docs/open-points.md`.
 
 ## Documentation
 

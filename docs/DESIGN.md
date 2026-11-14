@@ -394,7 +394,7 @@ already works on Linux. `docs/environment.md` is the runbook,
 | Machine | Role |
 | --- | --- |
 | Gigabyte Z77M-D3H, i5-3470 | Main rig: Linux host (Ubuntu 26.04 LTS), Win98 in a QEMU VM with the GTS 250 passed through; host display on the integrated graphics; the capture card on the GTS 250's DVI is the card's display |
-| Core i3 540 retro PC | Bare-metal Win98 check (its own Win98 SSD; waits for a second GPU) |
+| Core i3 540 retro PC | Bare-metal Win98 check (its own Win98 SSD; card A since 2026-11-14) |
 
 **Test levels**
 

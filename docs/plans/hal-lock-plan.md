@@ -597,8 +597,10 @@ changed. Evidence in `docs/ddi/runtime.md` section 5 and the commits.
    resolve had changed it (`hal32/blt.c`, fixed with the tool); (b) a
    D3D8 process draws with a texture released four textures earlier, or
    with none, in 0.03 to 1 % of its draws when another DirectDraw
-   process runs beside it (none in 98334 draws alone): open,
-   `docs/open-points.md`.
+   process runs beside it (none in 98334 draws alone): fixed the same
+   day (DestroySurface found handle entries by the DX8 runtime's dead
+   CreateSurfaceEx locals, `hal32/d3d/hown.h`, `docs/ddi/runtime.md`
+   section 9).
 4. **haltest**: the dd role retries DDERR_SURFACEBUSY (the runtime's
    answer while another process holds a video-memory lock, runtime.md
    section 5); the video-memory check is the parent's, after every child

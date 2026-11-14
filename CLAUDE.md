@@ -11,11 +11,12 @@ is a snapshot of `docs/DESIGN.md`.
 
 **Stabilisation and compatibility**, in the order agreed with the owner
 (`docs/open-points.md` §2): a lock around the HAL entry points across
-processes (item 11), then SEH/crash protection (item 12), then a windowed
-DOS box (mini-VDD). Direct3D ended at the full DX8.1 level (phase 6,
-passed 2026-11-07); native modesetting and the driver tab are done and in
-use. OpenGL (phase 8) follows stabilisation. Bare-metal testing waits for a
-second GPU.
+processes (item 11, done), then SEH/crash protection (item 12), then a
+windowed DOS box (mini-VDD), then the smaller items of
+`docs/open-points.md` (owner, 2026-11-14). OpenGL (phase 8) follows
+stabilisation. Direct3D ended at the full DX8.1 level (phase 6, passed
+2026-11-07); native modesetting and the driver tab are done and in use. Bare-metal testing is unblocked:
+card A sits in the i3 540 PC since 2026-11-14 (`docs/hw/card.md`).
 
 Phase gates and exit criteria are in `docs/roadmap.md`; the gate log with
 evidence is `docs/hw/STATUS.md`. Do not start a phase's work before the

@@ -72,15 +72,17 @@ control) is covered by the display policy; T7 (gamma) is done.
 The agreed order (`docs/open-points.md` §2): a lock around the HAL entry
 points across processes (item 11, done 2026-11-14:
 `docs/plans/hal-lock-plan.md`), then SEH/crash protection (item 12),
-then a windowed DOS box (mini-VDD). Done on the way so far: process
+then a windowed DOS box (mini-VDD), then the smaller open points of
+`docs/open-points.md` sections 2-7 (owner, 2026-11-14: all of them before
+OpenGL). Done on the way so far: process
 ownership and reclaim of buffer objects (2026-11-10), the PM API's
 selector checks, VRAM budgets, legacy DX5/DX6 states, colour keying, 16-bpp
 dither, ZBIAS as a polygon offset and MULTISAMPLEMASK (2026-11-13), table
 fog with w-fog, the Z-buffer lock path on the GPU (Motorhead), the
 nvinput.vxd input-injection VxD for the test tools.
 
-Bare-metal testing on the i3 540 PC (its own Win98 SSD) waits for a second
-GPU; the kit is `make baremetal` (`install/BAREMETAL.md`).
+Bare-metal testing on the i3 540 PC (its own Win98 SSD, card A since
+2026-11-14) has not run yet; the kit is `make baremetal` (`install/BAREMETAL.md`).
 
 ### OpenGL (phase 8, not started)
 

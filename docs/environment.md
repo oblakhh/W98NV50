@@ -23,7 +23,7 @@ log (see [README.md](README.md)).
 | MacroSilicon MS2130 USB capture card ("C1-1 USB3 Video", 345f:2130, `/dev/video0`) | the card's digital output as frames on the host | on a DVI-I port through a DVI-to-HDMI cable; section 5.14 |
 | The owner's EIZO EV2436W (an LCD with VGA input) | the analog output, watched by the owner | through a DVI-I-to-VGA adapter |
 | Webcam (Logitech C920) aimed at the monitor | photos and videos of the analog monitor | `tools/vm/camshot.sh` |
-| Bare-metal PC: Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB, Windows 98 SE on its own SSD | the driver on real hardware; no VT-d, so no passthrough | waits for a second graphics card (section 6) |
+| Bare-metal PC: Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB, Windows 98 SE on its own SSD | the driver on real hardware; no VT-d, so no passthrough | card A installed 2026-11-14, nothing run yet (section 6) |
 
 Wiring since 2026-11-08: the capture card on port 1 (DVI-I connector 0,
 DCB entries 0/1, I2C 0), the EIZO on port 2 (connector 1, DCB entries
@@ -41,29 +41,36 @@ Radeon X800 Pro (native ps 1.4 path), which is not part of this setup
 - Intel Virtualization Technology on, VT-d on (update the BIOS if VT-d is
   missing). Boot the host in UEFI mode; the guest's BIOS is QEMU's
   SeaBIOS.
-- **Init Display First: PEG** (since 2026-11-06). With the integrated
-  graphics first, after a cold boot the card's output was a garbled dither
-  pattern from the VM's POST on, on the capture card and on the monitor
-  (through DVI-to-VGA and DVI directly), while the capture card worked with
-  a MacBook. With PEG the host's own POST and BIOS screens are clean on
-  the card and the VM's output is a picture again (owner, watching the
-  capture card). Not explained: every VM start resets the card, so the
-  setting can only matter through what the host firmware does with the
-  card before the VM starts. It also matches the target machine, where the
-  card is the only display. The VBE list with 18 modes of 2026-11-04 was
-  taken in the garbled setup.
+- **Init Display First: IGP** (the iGPU; back since 2026-11-14, owner).
+  This setting decides whether the host firmware POSTs the GTS 250:
+  - With IGP the card stays cold until the VM's option ROM POSTs it:
+    after the host reboot of 2026-11-14 `nv50tool info` read PMC_ENABLE
+    `40030000`, VRAM 0 MB, PTIMER 0 (card B); the VM then booted to the
+    desktop with a clean picture on the capture card.
+  - With PEG (set 2026-11-06 to 2026-11-14) the CSM runs the card's
+    legacy ROM at every host boot, a full POST: PMC_ENABLE `c0110111`,
+    VRAM and PTIMER live (card B, host boot of 2026-11-14). The host's
+    POST and BIOS screens then appear on the card.
+  - Why PEG was tried: with IGP first, after a **cold** boot (power off),
+    card A's output was a garbled dither pattern from the VM's POST on,
+    on the capture card and on the monitor (DVI-to-VGA and DVI), while
+    the capture card worked with a MacBook; with PEG it was a picture
+    again (owner, 2026-11-06). Not explained: every VM start resets the
+    card, so the setting can only matter through what the firmware does
+    to the card before the VM starts. Not yet retested with card B after
+    a power-off; if the dither comes back, set PEG again (the driver
+    works either way; `make hw-test` wants the cold card). The VBE list
+    with 18 modes of 2026-11-04 was taken in the garbled setup.
 - Internal Graphics: Enabled, iGPU multi-monitor on, so the host display
   stays on the integrated graphics whatever the BIOS initialises first.
-  Measured before the PEG setting: host boot VGA is the iGPU (`boot_vga`
-  1 on 00:02.0, 0 on 01:00.0) (2026-11-01); not re-measured since.
+  With IGP first the host's boot VGA is the iGPU (`boot_vga` 1 on
+  00:02.0, 0 on 01:00.0; 2026-11-01 and 2026-11-14).
 - Secure Boot **off** (section 3.1).
-- Measured before the PEG setting: the UEFI firmware does not POST the
-  GTS 250 (its ROM has only a legacy x86 image): after a host boot in which
-  nothing loaded a driver for the card, VRAM size read 0 (0x10020c = 0),
-  PTIMER 0 and stopped, PMC_ENABLE `40030000`, PFB 0x100200-0x10020c all 0,
-  and `nv50tool info` still exited 0 (2026-11-01). With PEG the host's
-  BIOS screens appear on the card, so the firmware initialises it at
-  least for display; whether that is a full POST is not measured.
+- With IGP first the UEFI firmware does not POST the GTS 250 (its ROM
+  has only a legacy x86 image): after a host boot in which nothing loaded
+  a driver for the card, VRAM size reads 0 (0x10020c = 0), PTIMER 0 and
+  stopped, PMC_ENABLE `40030000`, PFB 0x100200-0x10020c all 0, and
+  `nv50tool info` still exits 0 (card A 2026-11-01, card B 2026-11-14).
 
 ## 3. Host operating system
 
@@ -1030,8 +1037,8 @@ since KernelEx patches system DLLs.
 
 The Core i3 540 on a Gigabyte GA-H55M-UD2H (4 GB, Windows 98 SE on its
 own SSD) is where the driver meets real hardware. Nothing of nvlegacy has
-run there yet: bare-metal testing waits for a second graphics card (the
-owner's decision; the GTS 250 lives in the main rig).
+run there yet. Since 2026-11-14 it holds card A (VBIOS 62.92.89.00.07,
+`docs/hw/card.md` "Board variants"); the dev host has card B.
 
 - **The kit**: `make baremetal` (build.md) makes
   `install/out/baremetal/NVLEGACY/` and a zip; `install/BAREMETAL.md`,

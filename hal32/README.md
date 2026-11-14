@@ -352,7 +352,23 @@ Design decisions taken for D7 (2026-11-07):
   not the one CreateSurface tagged). The handle table keeps a copy of
   every non-flip surface's local, global and more structures, with the
   attach list rebuilt from the copies and our record in the copy's
-  `dwReserved1`; DestroySurface finds them by record as well as by local.
+  `dwReserved1`. DestroySurface finds an entry with a copy by our record
+  of the memory and its address, which the entry keeps itself
+  (`d3d/hown.h`, `hal32/tests/test_hown.c`), never by the local
+  CreateSurfaceEx brought: that local's address comes back as another
+  surface's local, in another process too (docs/ddi/runtime.md section
+  9). Until 2026-11-14 the local was matched as well, and a DX7 process
+  releasing textures took a D3D8 process's handles with them: the vertex
+  buffer's (every draw refused from then on) or a managed texture's
+  (its TEXBLT not done: the texture released before it, or no texture;
+  `haltest stress 15 d3d8,tex7` 0.4 % of the draws, 0 since). Only an
+  entry without a copy (a flip chain member, whose local the table hands
+  out and which therefore lives) is found by its local. A copy is used
+  only by the process whose heap holds it: a lookup from another process
+  finds nothing, and an entry that goes takes its copy off that
+  process's contexts only (two processes' heaps give out the same
+  addresses). A TEXBLT whose handles do not resolve is logged (`TEXBLT
+  from handle N (no such handle) ...: not copied`, the first 8).
 - DX8 contexts (ContextCreate interface 4) send D3DTEXF_* filter values;
   they are mapped to the DX7 numbers the sampler code reads (the DX8
   defaults arrive as MIPFILTER 0, which DX7 does not have).

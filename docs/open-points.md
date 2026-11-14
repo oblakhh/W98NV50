@@ -49,7 +49,8 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
 
 ## 2. Stabilisation (the current track)
 
-In the agreed order:
+In the agreed order (after these two, the remaining items of this file,
+sections 2-7, before OpenGL; owner, 2026-11-14):
 
 1. **SEH / crash protection** (item 12): a fault inside a HAL callback
    hangs Windows, because the runtime catches it while holding its locks
@@ -66,20 +67,6 @@ In the agreed order:
 
 Also in this track:
 
-- **A D3D8 process draws with an old texture beside another DirectDraw
-  process** (`haltest stress 15 d3d8,tex7`, or the default `haltest
-  stress`, 2026-11-14): the centre of its quad, which must be the newest
-  of its four textures (each made, filled through LockRect, drawn and
-  read back once), is the texture released four iterations before or
-  white in 0.03 to 1 % of its draws (once 90 % of one child's 130 000);
-  none in 98 334 draws alone, 1 in 28 361 once. The same with and without
-  the HAL lock (LockOff), and no two entries ever overlapped: not a race
-  but state shared between processes or contexts. Suspects: the DX8
-  runtime reusing a released managed texture's video copy at the same
-  record and address while the HAL keeps the old texture's block-linear
-  copy (`hal32/d3d/texture.c` tex_of: `tex[r->tex_slot]` still names the
-  record), or the TEXBLT/upload order. Next: log the record, handle,
-  `tex_slot` and the upload decision for a wrong draw.
 - **TerminateProcess inside DirectDraw wedges DDRAW.DLL's other
   clients** (runtime.md section 10, 2026-11-14): after two to four kills
   of a DX7 process inside CreateSurfaceEx, the next DX7 or DirectDraw
@@ -117,8 +104,8 @@ Also in this track:
 - **CPU copies onto GDI's screen** (system-to-video SRCCOPY with a clip
   list) do not exclude the software cursor; untested with the cursor over
   the destination.
-- **Bare-metal testing** waits for a second GPU (the i3 540 PC with its
-  own Win98 SSD; kit `make baremetal`, `install/BAREMETAL.md`). Untried
+- **Bare-metal testing** has not run yet; card A is in the i3 540 PC
+  since 2026-11-14 (its own Win98 SSD, input through the owner's nethid board; kit `make baremetal`, `install/BAREMETAL.md`). Untried
   there: the log ring on a real PC, port 0xE9 reading back 0xE9 under
   QEMU's `-debugcon` (QEMU's `readback` default, from its source), whether
   the VxD loads and logs while Windows runs vga.drv, the real-mode REGEDIT
@@ -303,12 +290,6 @@ Also in this track:
 
 ## 6. GPU core and hardware questions (`core/`, `docs/hw/`)
 
-- **Card B was POSTed after a host boot** (2026-11-14, PMC_ENABLE
-  `c0110111`), card A never was on this host. Neither ROM has a UEFI
-  image, so the host firmware ran the legacy ROM (CSM). Did a firmware
-  setting change with the swap? Ask the owner; it matters for the
-  "never POSTed" path (`nv50tool post`) and environment.md's cold-boot
-  notes (docs/hw/card.md "Board variants").
 - **Card B's fan tachometer** (GPIO 7, FAN_TACH) is not read:
   `core/therm.c` could report the fan's RPM on such boards. Card A has no
   tachometer GPIO.

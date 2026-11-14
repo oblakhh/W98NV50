@@ -110,10 +110,12 @@ Consequences:
 - Fan control (`core/therm.c`) works on card B (auto mode, 41 C, 35 %,
   2026-11-14). Card B has a tachometer GPIO the code does not read yet.
 - After the host boot of 2026-11-14 card B was already POSTed
-  (PMC_ENABLE `c0110111`, VRAM and PTIMER live), where card A on this
-  host never was ("POST and reset" below). The ROM has no UEFI image, so
-  the host firmware ran the legacy ROM this time (CSM); whether a firmware
-  setting changed with the swap is open (open-points.md).
+  (PMC_ENABLE `c0110111`, VRAM and PTIMER live): the host BIOS was set to
+  "Init Display First: PEG" (since 2026-11-06), which makes the CSM run
+  the legacy ROM at host boot. Card A was last measured cold on
+  2026-11-01, before that setting. Back on IGP first, card B is cold after
+  a host reboot (`40030000`) and the VM POSTs it as it did card A
+  (docs/environment.md section 2).
 
 ## The VBIOS
 
@@ -217,7 +219,8 @@ N1 34 M1 2 N2 17 M2 15 P 3 = 65025 kHz for 65000 kHz, i.e. 0x614104 =
 
 | Fact | Evidence |
 | --- | --- |
-| A UEFI host does not POST the card (legacy x86 image only): VRAM size reads 0 (0x10020c = 0), PTIMER reads 0 and stands still, PMC_ENABLE `40030000`, PFB 0x100200-0x10020c all 0. `nv50tool info` still exits 0 in that state | `nv50tool info` after a host boot with nothing bound, 2026-11-01 |
+| A UEFI host with the iGPU as the first display does not POST the card (legacy x86 image only): VRAM size reads 0 (0x10020c = 0), PTIMER reads 0 and stands still, PMC_ENABLE `40030000`, PFB 0x100200-0x10020c all 0. `nv50tool info` still exits 0 in that state | `nv50tool info` after a host boot with nothing bound, 2026-11-01 |
+| With "Init Display First: PEG" the host's CSM runs the legacy ROM at boot, a full POST: PMC_ENABLE `c0110111`, VRAM and PTIMER live before anything bound the card | `nv50tool info` after a host boot, card B, 2026-11-14 |
 | The option ROM run by SeaBIOS in the VM (x-vga) POSTs it: afterwards PFB is exactly as nouveau sets it (`01001000`, `01559000`, `40000000`), PTIMER runs, PMC_ENABLE `c0110111` | `nv50tool info` after a VM run, 2026-11-01 |
 | vfio-pci's secondary-bus reset (on every open and release of the device, and at every QEMU start and `system_reset`; 1.1 s each) **does not reset the GPU core**: PTIMER kept counting across resets (0x33356c29fa0 -> 0x33854ae0f80 = 21.4 s, the wall-clock interval), PMC_ENABLE stayed `dff3d113`, PFB 0x100200/04/0c unchanged. The POST state survives VFIO; `reset_method` need not be cleared | kernel log (`vfio-pci 0000:01:00.0: resetting`, `unlocked secondary bus reset`), `nv50tool info`, 2026-11-01 and 2026-11-06 |
 | Because the core survives, every VM start POSTs a card that still holds the last session's engine state, and every guest restart's VxD brings the engines up over the previous boot's state; six restarts in a row with the GDI channel open worked | VM restarts, 2026-11-02 |
@@ -381,13 +384,16 @@ values (period 4155, duty 3033) with `nv50tool poke`.
   `nv50tool dump` should do about them (skip, or read and ack 0x1100
   bit 3). Over VFIO nobody acks: read 0x9084 after each register.
 - Garbled output from the card's VM POST on with the host's iGPU as the
-  primary display after a cold boot (on the capture card and on the
-  monitor, DVI and VGA); clean with the host BIOS set to "Init Display
-  First: PEG" (2026-11-06). Every VM start bus-resets the card and the
+  primary display after a cold boot (card A, on the capture card and on
+  the monitor, DVI and VGA); clean with the host BIOS set to "Init Display
+  First: PEG" (2026-11-06). Card B on IGP first after a warm host reboot:
+  clean (2026-11-14); after a power-off not yet tried. Every VM start bus-resets the card and the
   ROM re-POSTs it, so the setting can only matter through what the host
   firmware does to the card before the VM starts. Not explained.
 - Whether a card nouveau never touched since power-on behaves the same
-  under vfio's bus reset (all observations so far had a POSTed card).
+  under vfio's bus reset. Card B cold after a warm host reboot (nothing
+  bound but vfio-pci, PMC_ENABLE `40030000`) came up in the VM normally
+  (2026-11-14); after a power-off not yet observed.
 - D3hot: unobserved; the precaution stays.
 - Reclocking: out of scope by the owner's decision (above).
 - The VBIOS's trip-point tables are not driven, and nouveau's hardware
