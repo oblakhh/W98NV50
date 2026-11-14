@@ -57,7 +57,68 @@ the same linear addresses.
 | After the VBIOS's own POST (option ROM in the VM) | `c0110111` | `nv50tool info`, VxD REG_PEEK, 2026-11-01 |
 | nouveau running; also ours after `nv50_core_init` | `dff3d113` | `nvapeek`, `nv50tool init`, 2026-11-01 |
 
+## Board variants: the second card (2026-11-14)
+
+Two MSI GTS 250 1 GB boards have run this driver. Card A is the one every
+measurement in this document before 2026-11-14 comes from; since then it
+sits in the bare-metal PC (install/BAREMETAL.md). Card B replaced it in
+the VFIO host on 2026-11-14. Same chip and board ID, a different VBIOS
+build and different memory setup:
+
+| Item | Card A | Card B | Evidence (card B) |
+| --- | --- | --- | --- |
+| PCI ID, subsystem | `10de:0615` rev a2, MSI `1462:1543` | same | `lspci -nn`, sysfs |
+| Host placement | 01:00.0, IOMMU group 2 with root port 00:01.0 | same | sysfs |
+| BARs, ROM BAR | 16 / 256 / 32 MiB, I/O 128 B, ROM 128 KiB | same | `lspci -vv` |
+| BOOT0, HWUNITS 0x1540, VRAM 0x10020c | `092a80a2`, `f30f00ff`, `40000000` | same | `nv50tool info`, `peek` |
+| Strap 0x101000 | `9f42949a` (ramcfg group 6 of 8) | same | `nv50tool clocks`, `bios-trace` |
+| Boot clocks, PLL registers | core 399.6, shader 810, memory 399.6 MHz; c040 `2c801c33`, mpll `90596400`/`00002505` | same, register for register | `nv50tool clocks` |
+| VBIOS | 62.92.89.00.07, MSI part `MSINV154MS.460`, 119 blocks | **62.92.AF.00.0B**, MSI part `MSINV154MS.3B0`, dated 11/13/09, 121 blocks, checksum 0, no UEFI image (PCIR last-image bit) | `nv50tool rom`, nvbios |
+| Top performance level | 760 / 1836 / 1150 MHz (core/shader/memory), 1.20 V, timing entry 16: a factory overclock | **675 / 1620 / 1000 MHz, 1.12 V, timing entry 18**: reference clocks | `nv50tool clocks --rom`, nvbios |
+| Low level | 300 / 600 / 100 MHz, vdec 300 | 300 / 600 / 100 MHz, vdec 200 | same |
+| VBIOS strap override (nvbios "Straps 0") | select `7ffe23ff` value `00009400` | select `7ffe23c3` value `00009418` | nvbios |
+| DCB outputs | DVI-I x2: ANALOG OR 1 + TMDS OR 0 on I2C 0, ANALOG OR 2 + TMDS OR 1 on I2C 1 | same | nvbios |
+| Connectors | DVI-I x2, plus COMPOSITE / S_VIDEO / RGB entries (no DCB TV output) | DVI-I x2 only | nvbios |
+| GPIO | FAN_PWM 4, VID_0 5 (default 1), THERM_SHUTDOWN 8, SLI_SENSE_0 11, ATX_POWER_BAD_ALT 12, SLI_SENSE_1 14 | FAN_PWM 4, **VID_0 5 (default 0) and VID_1 6**, **FAN_TACH 7**, THERM_SHUTDOWN 8, SLI_SENSE_0 11 | nvbios |
+| Init script table | 5 main scripts | 6 main scripts; `bios-trace` walks 381 opcodes, none refused | `nv50tool bios-trace` |
+| Memory controller after POST (under nouveau) | timing registers 0x100224-0x10023c, 0x1002c0-0x1002ec, refresh 0x100210 = `80003434`; per-lane delays 0x100760-0x1008e0 trained, non-uniform | different timings, 0x100210 = `80004141`; the per-lane delays at uniform defaults (`11111111`, `00000000`, `44444444`, `22222222`): different memory chips or a different training scheme | ref/dumps/2026-11-01-after-modeset.txt vs 2026-11-14-newcard-nouveau-after-modeset.txt |
+| PMC, PFIFO after nouveau's modeset | | identical to card A | same dumps |
+
+Consequences:
+
+- The driver runs both unchanged. Nothing here touches memory
+  initialisation (the VBIOS owns it), and both boards boot at the same
+  clocks, so 2D, 3D and display behave alike. Card B's results:
+  `make hw-test` passes (fixtures 271, ff 63834 checks, nv50 3027 runs and
+  24 linked draws, MSAA, compression, Z conversion; 1 min 57 s), `nv50tool
+  stress 120 1 1` ok (1748 rounds, 1478 verifies, injected faults
+  recovered), and in the VM ddtest, d3dtest, d3dtest legacy, d3d8test,
+  d3d8test fsaa and gammatest report 0 failures (2026-11-14).
+  3DMark2001 SE (default benchmark, vsync off, quiet host): **23323** on
+  card B against 22961-22979 on card A (2026-11-10, Profile on; a later
+  build since). Per test, card B / card A: Car Chase 322.7/155.4 vs
+  317.5/156.1, Dragothic 330.8/188.6 vs 323.9/184.5, Lobby 334.9/189.8
+  vs 333.6/185.8, Nature 138.2 vs 135.0 fps, fill rate 3040/13628 vs
+  2993/13507 MTexels/s, high polygon 146.0/81.5 vs 143.1/80.6 MTriangles/s,
+  vertex shader 301.3 vs 295.9, pixel shader 670.5 vs 653.0, advanced pixel
+  shader 280.8 vs 273.9 fps, point sprites 36.5 vs 37.0 MSprites/s: within
+  1-3 %, as two boards at the same clocks should be.
+- **The VM's option ROM file must be the installed card's.** run-win98.sh
+  hands `$ROM` to QEMU, and SeaBIOS runs it: card A's image on card B would
+  run card A's init scripts and memory setup. `$ROM` holds card B's dump
+  since 2026-11-14 (sha256 `8ed1c39e...6db2`); card A's is kept beside it.
+- Fan control (`core/therm.c`) works on card B (auto mode, 41 C, 35 %,
+  2026-11-14). Card B has a tachometer GPIO the code does not read yet.
+- After the host boot of 2026-11-14 card B was already POSTed
+  (PMC_ENABLE `c0110111`, VRAM and PTIMER live), where card A on this
+  host never was ("POST and reset" below). The ROM has no UEFI image, so
+  the host firmware ran the legacy ROM this time (CSM); whether a firmware
+  setting changed with the swap is open (open-points.md).
+
 ## The VBIOS
+
+The tables below describe card A's image; card B's differences are in
+"Board variants" above.
 
 ### Image
 

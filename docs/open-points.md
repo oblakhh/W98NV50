@@ -280,6 +280,16 @@ Also in this track:
 
 ## 6. GPU core and hardware questions (`core/`, `docs/hw/`)
 
+- **Card B was POSTed after a host boot** (2026-11-14, PMC_ENABLE
+  `c0110111`), card A never was on this host. Neither ROM has a UEFI
+  image, so the host firmware ran the legacy ROM (CSM). Did a firmware
+  setting change with the swap? Ask the owner; it matters for the
+  "never POSTed" path (`nv50tool post`) and environment.md's cold-boot
+  notes (docs/hw/card.md "Board variants").
+- **Card B's fan tachometer** (GPIO 7, FAN_TACH) is not read:
+  `core/therm.c` could report the fan's RPM on such boards. Card A has no
+  tachometer GPIO.
+
 - **Teardown drain stops at PFIFO**: methods still in CACHE1 and work
   PGRAPH is executing are left to the context-save kick; a client fence
   before destroy is the reliable wait.

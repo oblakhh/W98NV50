@@ -417,6 +417,7 @@ value on for its per-frame profile (hal32/README.md). Scores on record:
 | 2026-11-10 | the owner's run, own configuration | 23284 |
 | 2026-11-10 | noisy host (capview window, remote desktop) / quiet host | 21755 / 22969, 22961, 22979 |
 | 2026-11-10 | forced 4x FSAA: uncompressed / colour compressed / colour and Z compressed | 9259 / 10338 / 12249 |
+| 2026-11-14 | card B (second board, same boot clocks), HEAD 1121325, quiet host, capture card as the only screen | 23323 |
 
 Point Sprites went from 12.0 to 35.8 MSprites/s with hardware point
 sprites (2026-11-09; the owner's Radeon X800: 74.9).

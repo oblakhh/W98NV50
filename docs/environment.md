@@ -608,8 +608,15 @@ does not start with `55 aa`, use sysfs: `echo 1 >
 .../rom` as root). The dump of 2026-11-01: signature 55 aa, 119 blocks =
 60928 bytes, checksum 0, PCIR 10de:0615, code type x86, version
 62.92.89.00.07, SHA-256 of the 64 KiB file
-`a05ecbcc6cc0240f7d0dbb39f949e1180ab0cc540b1da166c5c6a8c743f41f3c`. It
-is NVIDIA's firmware and stays out of git. `vbe-modes.sh` takes
+`a05ecbcc6cc0240f7d0dbb39f949e1180ab0cc540b1da166c5c6a8c743f41f3c` (card
+A). **The file must be the installed card's**: SeaBIOS runs it, init
+scripts and memory setup included. Since the card swap of 2026-11-14 it
+is card B's dump (62.92.AF.00.0B, 121 blocks = 61952 bytes, checksum 0,
+SHA-256 `8ed1c39eaa9201000227e1b69acbca4dbcfed7043cc244d9a35ca84729fc6db2`);
+both images are kept in `$VM_DIR` under their versions
+(docs/hw/card.md "Board variants"). After changing the card, dump the new
+one before the first VM start. The images are NVIDIA's firmware and stay
+out of git. `vbe-modes.sh` takes
 `VBE_ROMFILE=none` to let QEMU read the ROM BAR itself.
 
 ### 5.9 Logs: COM1, port 0xE9, the log ring, the boot log
