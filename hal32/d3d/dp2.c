@@ -11,6 +11,7 @@
  * back where to resume.
  */
 #include "d3d/d3d.h"
+#include "d3d/sb.h"
 #include "d3d/idx.h"
 
 static const char *opname(DWORD op)
@@ -1035,60 +1036,34 @@ static void execute(const D3DHAL_DP2COMMAND *c, D3DCTX *ctx)
  * a block keeps them as the raw DP2 tokens, EXECUTE replays them through
  * execute(), CAPTURE rewrites their values from the context's current
  * state. CREATE (pure devices only) is not supported yet: logged, the
- * block stays empty. The blocks live in one arena in the shared data,
- * compacted when full; one recording at a time (it is at the arena top). */
-#define MAX_SB 512
+ * block stays empty. The blocks live in one arena in the shared data
+ * (d3d/sb.h, compacted when full). Each context records into its own
+ * block (ctx->sb_rec), any number at once: a block that is not at the
+ * arena top when it grows moves there (item 11 step 7; until 2026-11-14
+ * one recording at a time across every process, and a second context's
+ * BEGIN was refused, its tokens executed instead). */
 #define SB_ARENA (1ul << 20)
-static struct { DWORD ctx, handle, off, len; BYTE live, broken; } sb[MAX_SB];
-static BYTE sb_arena[SB_ARENA];
-static DWORD sb_top, n_sb_log;
-static int sb_recording = -1;           /* the entry being recorded, -1: none */
+static BYTE sb_mem[SB_ARENA];
+static struct sb_arena sba = { .mem = sb_mem, .size = SB_ARENA };
+static DWORD n_sb_log;
 
 static void sb_log(D3DCTX *ctx, const char *what, DWORD a, DWORD b)
 {
     if (n_sb_log++ < 24) hal_log("DP2 ctx %lu: state block: %s (%lu, %lu)", ctx->id, what, a, b);
 }
 
-static int sb_find(DWORD ctx_id, DWORD handle)
-{
-    int i;
-    for (i = 0; i < MAX_SB; i++)
-        if (sb[i].live && sb[i].ctx == ctx_id && sb[i].handle == handle) return i;
-    return -1;
-}
-
-/* live blocks moved down in arena order, the gaps of deleted ones closed */
-static void sb_compact(void)
-{
-    DWORD top = 0;
-    for (;;) {
-        int i, low = -1;
-        for (i = 0; i < MAX_SB; i++)    /* the live block lowest in the arena at or above top */
-            if (sb[i].live && sb[i].off >= top && (low < 0 || sb[i].off < sb[low].off)) low = i;
-        if (low < 0) break;
-        if (sb[low].off != top) MoveMemory(sb_arena + top, sb_arena + sb[low].off, sb[low].len);
-        sb[low].off = top;
-        top += sb[low].len;
-    }
-    sb_top = top;
-}
-
 static void sb_forget(DWORD ctx_id)
 {
-    int i;
-    for (i = 0; i < MAX_SB; i++)
-        if (sb[i].live && sb[i].ctx == ctx_id) {
-            if (i == sb_recording) sb_recording = -1;
-            sb[i].live = 0;
-        }
+    sb_forget_ctx(&sba, ctx_id);
 }
 
-static void sb_delete(D3DCTX *ctx, DWORD handle)
+/* the context's block of that handle goes (its recording ends with it) */
+static void sb_drop(D3DCTX *ctx, DWORD handle)
 {
-    int i = sb_find(ctx->id, handle);
+    int i = sb_find(&sba, ctx->id, handle);
     if (i < 0) return;
-    if (i == sb_recording) { sb_recording = -1; ctx->sb_rec = 0; }
-    sb[i].live = 0;
+    if (ctx->sb_rec && (int)ctx->sb_rec - 1 == i) ctx->sb_rec = 0;
+    sb_delete(&sba, i);
 }
 
 /* The tokens a recording takes. Not MULTIPLYTRANSFORM: D3D8 does not
@@ -1121,23 +1096,15 @@ static BOOL sb_record(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c, const BYTE *end)
     DWORD n = (DWORD)(end - (const BYTE *)c);
     if (!sb_records(c->bCommand)) return FALSE;
     if (c->bCommand == D3DDP2OP_CREATELIGHT) execute(c, ctx);     /* making a light is not state */
-    if (i < 0 || i != sb_recording || sb[i].broken) return TRUE;
-    if (sb_top + n > SB_ARENA) sb_compact();
-    if (sb_top + n > SB_ARENA) {
-        sb[i].broken = 1;
-        sb_log(ctx, "arena full, block incomplete", sb[i].handle, sb[i].len);
-        return TRUE;
-    }
-    CopyMemory(sb_arena + sb_top, c, n);
-    sb_top += n;
-    sb[i].len += n;
+    if (i < 0 || i >= SB_MAX || !sba.e[i].live || sba.e[i].ctx != ctx->id || sba.e[i].broken) return TRUE;
+    if (!sb_append(&sba, i, c, n)) sb_log(ctx, "arena full, block incomplete", sba.e[i].handle, sba.e[i].len);
     return TRUE;
 }
 
 /* the block's recorded values replaced by the context's current ones */
 static void sb_capture(D3DCTX *ctx, int b)
 {
-    BYTE *p = sb_arena + sb[b].off, *end = p + sb[b].len;
+    BYTE *p = sba.mem + sba.e[b].off, *end = p + sba.e[b].len;
     while (p + sizeof(D3DHAL_DP2COMMAND) <= end) {
         D3DHAL_DP2COMMAND *c = (D3DHAL_DP2COMMAND *)p;
         BYTE *q = (BYTE *)(c + 1), *next = (BYTE *)token_end(c, end, 0);
@@ -1252,7 +1219,7 @@ static void sb_capture(D3DCTX *ctx, int b)
 
 static void sb_execute(D3DCTX *ctx, int b)
 {
-    const BYTE *p = sb_arena + sb[b].off, *end = p + sb[b].len;
+    const BYTE *p = sba.mem + sba.e[b].off, *end = p + sba.e[b].len;
     while (p + sizeof(D3DHAL_DP2COMMAND) <= end) {
         const D3DHAL_DP2COMMAND *c = (const D3DHAL_DP2COMMAND *)p;
         const BYTE *next = token_end(c, end, 0);
@@ -1270,40 +1237,27 @@ static void stateset(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c)
         int i;
         switch (s->dwOperation) {
         case D3DHAL_STATESETBEGIN:
-            sb_delete(ctx, s->dwParam);
-            if (sb_recording >= 0) {
-                sb_log(ctx, sb[sb_recording].ctx == ctx->id ? "BEGIN while recording; ignored"
-                                                            : "BEGIN while another context records; ignored",
-                       s->dwParam, sb[sb_recording].ctx);
+            sb_drop(ctx, s->dwParam);
+            if (ctx->sb_rec) {
+                sb_log(ctx, "BEGIN while recording; ignored", s->dwParam, sba.e[ctx->sb_rec - 1].handle);
                 break;
             }
-            for (i = 0; i < MAX_SB && sb[i].live; i++) {}
-            if (i == MAX_SB) { sb_log(ctx, "no free entry", s->dwParam, MAX_SB); break; }
-            sb[i].ctx = ctx->id;
-            sb[i].handle = s->dwParam;
-            sb[i].off = sb_top;
-            sb[i].len = 0;
-            sb[i].broken = 0;
-            sb[i].live = 1;
-            sb_recording = i;
+            if ((i = sb_begin(&sba, ctx->id, s->dwParam)) < 0) { sb_log(ctx, "no free entry", s->dwParam, SB_MAX); break; }
             ctx->sb_rec = (DWORD)i + 1;
             break;
         case D3DHAL_STATESETEND:
-            if (ctx->sb_rec && (int)ctx->sb_rec - 1 == sb_recording) {
-                sb_recording = -1;
-                sb_log(ctx, "recorded (handle, bytes)", sb[ctx->sb_rec - 1].handle, sb[ctx->sb_rec - 1].len);
-            }
+            if (ctx->sb_rec) sb_log(ctx, "recorded (handle, bytes)", sba.e[ctx->sb_rec - 1].handle, sba.e[ctx->sb_rec - 1].len);
             ctx->sb_rec = 0;
             break;
         case D3DHAL_STATESETDELETE:
-            sb_delete(ctx, s->dwParam);
+            sb_drop(ctx, s->dwParam);
             break;
         case D3DHAL_STATESETEXECUTE:
-            if ((i = sb_find(ctx->id, s->dwParam)) >= 0) sb_execute(ctx, i);
+            if ((i = sb_find(&sba, ctx->id, s->dwParam)) >= 0) sb_execute(ctx, i);
             else sb_log(ctx, "EXECUTE of an unknown block", s->dwParam, 0);
             break;
         case D3DHAL_STATESETCAPTURE:
-            if ((i = sb_find(ctx->id, s->dwParam)) >= 0) sb_capture(ctx, i);
+            if ((i = sb_find(&sba, ctx->id, s->dwParam)) >= 0) sb_capture(ctx, i);
             else sb_log(ctx, "CAPTURE of an unknown block", s->dwParam, 0);
             break;
         default:                        /* CREATE (pure device) */

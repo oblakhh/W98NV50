@@ -315,6 +315,16 @@ What the software emulation does, as ddtest measured it against the HAL
   overlap any other. Not counted: DriverInit, DllMain, GetFlipStatus, the
   Clear callbacks, ContextDestroyAll, 3DMark2001 and games
   (docs/plans/hal-lock-plan.md §2).
+- **The D3D8 runtime hands a state block over whole**: STATESET BEGIN,
+  the recorded states and END arrive in one DrawPrimitives2 batch at
+  EndStateBlock, whatever happened between BeginStateBlock and
+  EndStateBlock (a Clear and a lock of the target, which flush the
+  command buffer, did not make the BEGIN arrive early). Two processes
+  recording at once (`haltest sb`, BeginStateBlock and EndStateBlock
+  interleaved across them by semaphores, 20 rounds) gave 24 blocks
+  recorded whole, one after the other, and never "BEGIN while another
+  context records" (2026-11-14, before and after the HAL's recordings
+  became per context).
 - **DX7 texture creation and DriverInit arrive without the Win16 lock
   too** (LockCensus, `haltest stress`, 2026-11-14, counts per process):
   every CreateSurfaceEx of a DX7 process making mipmapped textures through

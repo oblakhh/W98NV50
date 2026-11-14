@@ -698,13 +698,17 @@ static int role_mix(DWORD iters)
 }
 
 /* sb8 k: in round r the one who goes first (k == r & 1) records first;
- * the order is BEGIN(first), BEGIN(second), END(first), END(second), each
- * made to reach the HAL (a Clear and a lock of the target flush the
- * runtime's command buffer) before the partner is told. Each side signals
- * its own auto-reset event twice a round and waits for the partner's
- * twice. Then each applies its block over other values and draws: the
- * centre must be the block's TEXTUREFACTOR, selected by the block's stage
- * state. */
+ * the calls are BeginStateBlock(first), BeginStateBlock(second),
+ * EndStateBlock(first), EndStateBlock(second), each followed by a Clear
+ * and a lock of the target (which flush the runtime's command buffer)
+ * before the partner is told. Each side releases its own semaphore twice
+ * a round and waits for the partner's twice (auto-reset events lost a
+ * signal set twice before the partner's wait). Then each applies its
+ * block over other values and draws: the centre must be the block's
+ * TEXTUREFACTOR, selected by the block's stage state. (The D3D8 runtime
+ * hands a block to the driver whole at EndStateBlock, BEGIN, states and
+ * END in one batch, 2026-11-14: the HAL sees the two recordings one after
+ * the other however the calls interleave.) */
 static void flush(void)
 {
     IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0x00101010, 1.0f, 0);
@@ -725,9 +729,9 @@ static int role_sb8(int k)
     DWORD r, bad = 0, h;
     if (!d3d8_open(k)) { d3d8_close(); return fails; }
     wsprintfA(name, EV_SB, k);
-    mine = OpenEventA(EVENT_MODIFY_STATE | SYNCHRONIZE, FALSE, name);
+    mine = OpenSemaphoreA(SEMAPHORE_MODIFY_STATE | SYNCHRONIZE, FALSE, name);
     wsprintfA(name, EV_SB, !k);
-    other = OpenEventA(EVENT_MODIFY_STATE | SYNCHRONIZE, FALSE, name);
+    other = OpenSemaphoreA(SEMAPHORE_MODIFY_STATE | SYNCHRONIZE, FALSE, name);
     if (!mine || !other) { check(FALSE, "sb8: the partner's events"); d3d8_close(); return fails; }
     for (r = 0; r < 20 && !stopped(); r++) {
         BOOL first = (int)(r & 1) == k, ok = TRUE;
@@ -740,12 +744,12 @@ static int role_sb8(int k)
         IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
         IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_TFACTOR);
         flush();
-        SetEvent(mine);                 /* my BEGIN is in the HAL */
+        ReleaseSemaphore(mine, 1, NULL);        /* my BEGIN is in the HAL */
         if (ok) ok = partner(other, r, first ? "BEGIN" : "END");
         h = 0;
         hr = IDirect3DDevice8_EndStateBlock(dev, &h);
         flush();
-        SetEvent(mine);                 /* my END is in the HAL */
+        ReleaseSemaphore(mine, 1, NULL);        /* my END is in the HAL */
         if (ok && first) ok = partner(other, r, "END");
         if (!ok) { bad++; break; }
         if (FAILED(hr) || !h) {
@@ -846,7 +850,7 @@ static void sub_stress(DWORD secs, const char *list)
 static void sub_sb(void)
 {
     CHILD c[2];
-    HANDLE e0 = CreateEventA(NULL, FALSE, FALSE, "nvlegacy.haltest.sb0"), e1 = CreateEventA(NULL, FALSE, FALSE, "nvlegacy.haltest.sb1");
+    HANDLE e0 = CreateSemaphoreA(NULL, 0, 64, "nvlegacy.haltest.sb0"), e1 = CreateSemaphoreA(NULL, 0, 64, "nvlegacy.haltest.sb1");
     DWORD code, i;
     say("sb: two D3D8 processes, their state-block recordings interleaved, 20 rounds");
     ResetEvent(stop_ev);

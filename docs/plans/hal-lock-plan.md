@@ -618,3 +618,12 @@ changed. Evidence in `docs/ddi/runtime.md` section 5 and the commits.
    stop inside DirectDraw (also with LockOff), so `haltest kill`'s dd pass
    cannot run there: the test is good for up to about three kills per
    boot (runtime.md section 10).
+8. **Section 7: per-context recording, and a hang it found.** The D3D8
+   runtime sends a block whole at EndStateBlock (runtime.md section 5),
+   so `haltest sb` cannot make two recordings interleave in the HAL; it
+   checks that two processes' blocks stay right (20 rounds, 0 wrong). The
+   per-context arena (`hal32/d3d/sb.h`) went in as planned. test_sb found
+   that the old compaction looped for ever when a live block was empty (a
+   recording before its first token): "the lowest block at or above
+   top" chose the same empty block again. Compaction now walks the blocks
+   in (offset, index) order.
