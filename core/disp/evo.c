@@ -277,14 +277,51 @@ void nv50_evo_mem_free(struct nv50_core *c)
 
 /* ---------------------------------------------------------------- core channel init */
 
+/* nouveau's wait is one read with bit 31 clear. Ours wants the channel
+ * idle for NV50_EVO_IDLE_US on end: after the unstick of a channel the
+ * VBIOS left (state 0x02, below) the engine runs a sequence of its own,
+ * 0x610200 = 0x8d0f0008 from the unstick write on, 0x8d0f001b after the
+ * init write for up to one frame of the raster the VBIOS armed (2.7 to
+ * 12.8 ms measured at its 800x525 text mode), then 0x890f001b for 2.6 ms,
+ * then 0x490a001b; no supervisor interrupt comes. A single read right
+ * after the init write found bit 31 clear in about half the re-takes
+ * (the flag was up before the write and is up again a microsecond after
+ * it), the channel was taken as up at 0x8d0f001b / 0x8f0f001b and the
+ * mode set pushed into it died: ERROR 5 INVALID_STATE code 08 on the
+ * UPDATE, or no completion at all (VM, card B, 2026-11-14,
+ * docs/hw/display.md "The core channel"). */
+#define NV50_EVO_IDLE_US 500u
+
 static int core_wait_inactive(struct nv50_core *c, const char *what)
 {
-    NV_SRC("engine/disp/nv50.c:987 nv50_disp_core_init wait");
-    if (nv50_wait_eq(c, NV50_PDISP_CHAN_CTRL(0), 0x80000000, 0, 2000)) {
-        os_err("disp: core %s: %08x", what, nv_rd32(c, NV50_PDISP_CHAN_CTRL(0)));
-        nv50_disp_log_state(c, "core init");
-        return NV50_ERR_HW;
+    u64 start = os_time_us(), now, idle_since = 0;
+    u32 ctrl, flips = 0, busy_ctrl = 0;
+
+    NV_SRC("engine/disp/nv50.c:987 nv50_disp_core_init wait (ours: idle for 500 us)");
+    for (;;) {
+        ctrl = nv_rd32(c, NV50_PDISP_CHAN_CTRL(0));
+        now = os_time_us();
+        if (ctrl & NV50_DISP_CHAN_BUSY) {
+            if (idle_since) flips++;
+            idle_since = 0;
+            busy_ctrl = ctrl;
+        } else if (!idle_since) {
+            idle_since = now ? now : 1;
+        } else if (now - idle_since >= NV50_EVO_IDLE_US) {
+            break;
+        }
+        if (now - start > 2000000ull) {
+            os_err("disp: core %s: %08x (busy or not settled after 2 s; last busy value %08x, %u idle read(s) that did not last)",
+                   what, ctrl, busy_ctrl, flips);
+            nv50_disp_log_state(c, "core init");
+            return NV50_ERR_HW;
+        }
     }
+    if (flips)
+        os_warn("disp: core %s: the channel read idle and was busy again %u time(s) (%08x) before it settled at %08x after %u us",
+                what, flips, busy_ctrl, ctrl, (u32)(now - start));
+    else if (now - start > 1000u + NV50_EVO_IDLE_US)
+        os_info("disp: core %s: busy (%08x) for %u us", what, busy_ctrl, (u32)(now - start) - NV50_EVO_IDLE_US);
     return NV50_OK;
 }
 
@@ -468,7 +505,8 @@ int nv50_evo_update(struct nv50_core *c, nv_bool ntfy, u32 ms)
     c->disp->update_us = os_time_us();
     nv50_evo_kick(c);
     if (!ntfy) return NV50_OK;
-    if (nv50_disp_hooks.fake_update_done) n[0] |= 1u;     /* test hook: the fake card never would */
+    if (nv50_disp_hooks.lose_updates) nv50_disp_hooks.lose_updates--;     /* test hook: this one dies */
+    else if (nv50_disp_hooks.fake_update_done) n[0] |= 1u;                /* test hook: the fake card never would */
     w.word = 0;
     if (nv50_disp_wait(c, ntfy_done, &w, ms)) {
         os_err("disp: core notifier timeout (%u ms): notifier %08x", ms, n[0]);

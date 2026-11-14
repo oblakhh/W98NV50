@@ -811,7 +811,19 @@ static void head1_park(struct nv50_core *c, struct nv50_native *n)
     n->head[1].on = NV_FALSE;
 }
 
+/* The VBIOS took the core channel for a mode set of its own: 0x6194e8
+ * bit 1 while it holds it, INTR_1 bit 8 its request (seen by our ISR, or
+ * still in the register). */
+static nv_bool vbios_took_evo(struct nv50_core *c)
+{
+    if (!c->disp) return NV_FALSE;
+    return (nv_rd32(c, NV50_DISP_VBIOS_HANDOVER) & 0x00000002) || (c->disp->intr1_unknown & 0x00000100) ||
+           (nv_rd32(c, NV_PDISPLAY_INTR_1) & 0x00000100);
+}
+
 /* ---------------------------------------------------------------- mode set */
+
+#define NATIVE_SET_ATTEMPTS 2       /* nv50_native_mode_set: a failed set is tried once more from a re-initialised engine */
 
 static void log_release_state(struct nv50_core *c, const char *when)
 {
@@ -872,7 +884,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     struct nv50_disp_timing t;
     struct nv50_disp_head_cfg cfg[NV50_DISP_HEADS];
     struct nv50_port *p, *sp;
-    u32 prim, hz, why, scale, outps, sec_why, shz = 0, i;
+    u32 prim, hz, why, scale, outps, sec_why, shz = 0, i, attempt, ctrl;
     u64 size;
     int r;
     char whys[160];
@@ -958,74 +970,99 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
                 in->id, sp->id, screen_name(sp->screen), sp->name, cfg[1].outps, cfg[1].t.hdisplay, cfg[1].t.vdisplay,
                 nv50_timing_hz(&cfg[1].t), cfg[1].t.clock, cfg[1].scale);
 
-    /* Released (any policy; LEAVE keeps the channel running) or, unexpected,
-     * the VBIOS took the core channel for its own INT 10h mode set
-     * (0x6194e8 bit 1, INTR_1 bit 8) while we thought it ours: our engine
-     * state is stale. Finish it quietly (nv50_disp_fini leaves a
-     * VBIOS-held channel alone, runs no stage of a released engine) and
-     * come up again, with the handshake when the VBIOS asks for it
-     * (STATUS.md 2026-11-08). */
-    if (c->disp && (c->disp->released || (nv_rd32(c, NV50_DISP_VBIOS_HANDOVER) & 0x00000002) ||
-                    (c->disp->intr1_unknown & 0x00000100))) {
-        os_info("native: re-take after a release (0x6194e8 %08x, INTR_1 %08x, 0x610200 %08x): engine re-init",
-                nv_rd32(c, NV50_DISP_VBIOS_HANDOVER), nv_rd32(c, NV_PDISPLAY_INTR_1), nv_rd32(c, 0x610200));
+    for (attempt = 1; ; attempt++) {
+        /* Released (any policy; LEAVE keeps the channel running) or, unexpected,
+         * the VBIOS took the core channel for its own INT 10h mode set
+         * (0x6194e8 bit 1, INTR_1 bit 8) while we thought it ours: our engine
+         * state is stale. Finish it quietly (nv50_disp_fini leaves a
+         * VBIOS-held channel alone, runs no stage of a released engine) and
+         * come up again, with the handshake when the VBIOS asks for it
+         * (STATUS.md 2026-11-08). */
+        if (c->disp && (c->disp->released || (nv_rd32(c, NV50_DISP_VBIOS_HANDOVER) & 0x00000002) ||
+                        (c->disp->intr1_unknown & 0x00000100))) {
+            os_info("native: re-take after a release (0x6194e8 %08x, INTR_1 %08x, 0x610200 %08x): engine re-init",
+                    nv_rd32(c, NV50_DISP_VBIOS_HANDOVER), nv_rd32(c, NV_PDISPLAY_INTR_1), nv_rd32(c, 0x610200));
+            lut_free(c, n);
+            nv50_disp_fini(c);
+        }
+        if (!c->disp) {
+            r = nv50_disp_init(c, n->bios_ok ? &n->bios : NULL);
+            n->inits++;
+            if (r != NV50_OK) {
+                os_err("native: display engine init FAILED (%d): the native path is off, the VBE path may follow", r);
+                log_release_state(c, "after the failed init");
+                n->state = NV50_DISPS_FAILED;
+                return r;
+            }
+            os_info("native: display engine up (init %u): VBIOS handover %s, 0x610010 was %08x, caps %08x %08x", n->inits,
+                    c->disp->vbios_handover ? "done" : "not needed", c->disp->vbios_610010, c->disp->caps[0], c->disp->caps[1]);
+        }
+        n->ident_on = NV_FALSE;             /* the mode set shows the desktop again (its pictures are freed after it) */
+        /* the identity: its methods (the LUT off at 16/32 bpp, the palette
+         * alone at 8) go with the mode */
+        gamma_forget(n, "mode set");
+        if (m.bpp == 8) {
+            nv_bool had = n->lut != NULL;
+            if ((r = lut_ensure(c, n)) != NV50_OK) return r;
+            /* a table from before may hold a ramp (a 16/32 bpp mode's, or the
+             * palette through one): the palette alone, in the M7 format */
+            if (had) nv50_disp_lut_write(lut_table(n, n->lut_half), 0, 256, n->palette);
+            fb.lut_offset = n->lut->vram_offset + n->lut_half * NATIVE_LUT_HALF;
+        }
+
+        /* the cursor shape set before (across a mode change or a release) is
+         * shown again by this set: the head's cursor methods go with the mode */
+        if (n->hwcur.enable && (!n->curs_bo || !c->disp->curs.init)) {
+            os_info("native: the cursor shape is dropped (%s)", n->curs_bo ? "no cursor channel" : "no image memory");
+            os_memset(&n->hwcur, 0, sizeof n->hwcur);
+            n->shape.mode = NV50_CURSOR_SOFT;
+            n->shape.reason = NV50_CURSOR_WHY_NOCHAN;
+        }
+        cfg[0].state = NV50_HEADCFG_ON;
+        cfg[0].outps = outps;
+        cfg[0].t = t;
+        cfg[0].scale = scale;
+        cfg[0].cur = n->hwcur.enable ? &n->hwcur : NULL;
+        if (cfg[1].state == NV50_HEADCFG_ON) {
+            cfg[1].cur = n->hwcur.enable && c->disp->curs1.init ? &n->hwcur : NULL;
+        } else {
+            /* head 1 cleared when it showed something (the last set's
+             * secondary, or anything the hardware has on it) */
+            nv_bool busy = n->head[1].on;
+            for (i = 0; i < NV50_DISP_DACS; i++) if (c->disp->dac[i].arm.head & 2u) busy = NV_TRUE;
+            for (i = 0; i < NV50_DISP_SORS; i++) if (c->disp->sor[i].arm.head & 2u) busy = NV_TRUE;
+            cfg[1].state = busy ? NV50_HEADCFG_OFF : NV50_HEADCFG_KEEP;
+        }
+        r = nv50_disp_set_heads(c, cfg, &fb);
+        if (r != NV50_OK && r != NV50_ERR_TIMEOUT && cfg[1].state == NV50_HEADCFG_ON) {
+            os_err("native: mode set %u with the second screen FAILED (%d): again with the primary alone", in->id, r);
+            cfg[1].state = NV50_HEADCFG_OFF;
+            sec_why = NV50_SEC_FAILED;
+            r = nv50_disp_set_heads(c, cfg, &fb);
+        }
+        if (r == NV50_OK || attempt >= NATIVE_SET_ATTEMPTS) break;
+        /* Ours: one more try from a clean engine before the path is given
+         * up (a dark desktop: the VBE fallback's 4F02 answers 014F after
+         * our release, 2026-11-08 and 2026-11-14). Measured on the card:
+         * a set that died in a core channel taken as up while the engine
+         * was still busy (0x8d0f001b / 0x8f0f001b after the VBIOS's DOS-box
+         * mode set) left the channel idle (0x490a001b); deactivated
+         * (0x49000008) and initialised again it took the same methods, 8
+         * times out of 8 (2026-11-14, docs/hw/display.md "Recovering a
+         * wedged engine"). Not over a channel still busy: a request
+         * outstanding blocks the deactivation and the next init
+         * (2026-11-08); that state is left to the failure path below. */
+        ctrl = nv_rd32(c, 0x610200);
+        if (ctrl & NV50_DISP_CHAN_BUSY) {
+            os_err("native: mode set %u FAILED (%d) with the core channel busy (0x610200 = %08x): not tried again", in->id, r,
+                   ctrl);
+            break;
+        }
+        os_err("native: mode set %u FAILED (%d), attempt %u: the engine is finished and initialised again for one more try "
+               "(0x610200 = %08x, 0x6194e8 = %08x)", in->id, r, attempt, ctrl, nv_rd32(c, NV50_DISP_VBIOS_HANDOVER));
         lut_free(c, n);
         nv50_disp_fini(c);
-    }
-    if (!c->disp) {
-        r = nv50_disp_init(c, n->bios_ok ? &n->bios : NULL);
-        n->inits++;
-        if (r != NV50_OK) {
-            os_err("native: display engine init FAILED (%d): the native path is off, the VBE path may follow", r);
-            log_release_state(c, "after the failed init");
-            n->state = NV50_DISPS_FAILED;
-            return r;
-        }
-        os_info("native: display engine up (init %u): VBIOS handover %s, 0x610010 was %08x, caps %08x %08x", n->inits,
-                c->disp->vbios_handover ? "done" : "not needed", c->disp->vbios_610010, c->disp->caps[0], c->disp->caps[1]);
-    }
-    n->ident_on = NV_FALSE;             /* the mode set shows the desktop again (its pictures are freed after it) */
-    /* the identity: its methods (the LUT off at 16/32 bpp, the palette
-     * alone at 8) go with the mode */
-    gamma_forget(n, "mode set");
-    if (m.bpp == 8) {
-        nv_bool had = n->lut != NULL;
-        if ((r = lut_ensure(c, n)) != NV50_OK) return r;
-        /* a table from before may hold a ramp (a 16/32 bpp mode's, or the
-         * palette through one): the palette alone, in the M7 format */
-        if (had) nv50_disp_lut_write(lut_table(n, n->lut_half), 0, 256, n->palette);
-        fb.lut_offset = n->lut->vram_offset + n->lut_half * NATIVE_LUT_HALF;
-    }
-
-    /* the cursor shape set before (across a mode change or a release) is
-     * shown again by this set: the head's cursor methods go with the mode */
-    if (n->hwcur.enable && (!n->curs_bo || !c->disp->curs.init)) {
-        os_info("native: the cursor shape is dropped (%s)", n->curs_bo ? "no cursor channel" : "no image memory");
-        os_memset(&n->hwcur, 0, sizeof n->hwcur);
-        n->shape.mode = NV50_CURSOR_SOFT;
-        n->shape.reason = NV50_CURSOR_WHY_NOCHAN;
-    }
-    cfg[0].state = NV50_HEADCFG_ON;
-    cfg[0].outps = outps;
-    cfg[0].t = t;
-    cfg[0].scale = scale;
-    cfg[0].cur = n->hwcur.enable ? &n->hwcur : NULL;
-    if (cfg[1].state == NV50_HEADCFG_ON) {
-        cfg[1].cur = n->hwcur.enable && c->disp->curs1.init ? &n->hwcur : NULL;
-    } else {
-        /* head 1 cleared when it showed something (the last set's
-         * secondary, or anything the hardware has on it) */
-        nv_bool busy = n->head[1].on;
-        for (i = 0; i < NV50_DISP_DACS; i++) if (c->disp->dac[i].arm.head & 2u) busy = NV_TRUE;
-        for (i = 0; i < NV50_DISP_SORS; i++) if (c->disp->sor[i].arm.head & 2u) busy = NV_TRUE;
-        cfg[1].state = busy ? NV50_HEADCFG_OFF : NV50_HEADCFG_KEEP;
-    }
-    r = nv50_disp_set_heads(c, cfg, &fb);
-    if (r != NV50_OK && r != NV50_ERR_TIMEOUT && cfg[1].state == NV50_HEADCFG_ON) {
-        os_err("native: mode set %u with the second screen FAILED (%d): again with the primary alone", in->id, r);
-        cfg[1].state = NV50_HEADCFG_OFF;
-        sec_why = NV50_SEC_FAILED;
-        r = nv50_disp_set_heads(c, cfg, &fb);
+        n->set_retries++;
     }
     if (r != NV50_OK) {
         /* The engine is ours but shows nothing we can trust. Give it back
@@ -1092,9 +1129,12 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
         out->sec_refresh = nv50_timing_hz(&n->head[1].t);
     }
     os_info("native: mode %ux%ux%u up (set %u): framebuffer at VRAM %x pitch %u; head 0: port %u, picture %ux%u on %ux%u @ %u Hz; "
-            "secondary %s; %u supervisor stage(s) so far, %u forced ack(s), %u error(s)", m.width, m.height, m.bpp, n->sets,
+            "secondary %s; %u supervisor stage(s) so far, %u forced ack(s), %u error(s)%s", m.width, m.height, m.bpp, n->sets,
             c->fb_offset, fb.pitch, p->id, n->head[0].view.ow, n->head[0].view.oh, t.hdisplay, t.vdisplay, hz, sec_name(sec_why),
-            c->disp->super_run, c->disp->super_forced, c->disp->errors);
+            c->disp->super_run, c->disp->super_forced, c->disp->errors, attempt > 1 ? "; AFTER A FAILED FIRST ATTEMPT" : "");
+    if (attempt > 1)
+        os_err("native: mode set %u needed %u attempts (%u retried set(s) since the load): the first one's state is in the log above",
+               in->id, attempt, n->set_retries);
     if (n->head[1].on)
         os_info("native: head 1: port %u, picture %ux%u on %ux%u @ %u Hz", sp->id, n->head[1].view.ow, n->head[1].view.oh,
                 n->head[1].t.hdisplay, n->head[1].t.vdisplay, out->sec_refresh);
@@ -1125,8 +1165,26 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     v610010 = c->disp->vbios_610010;
     if (n && n->ident_on) nv50_native_identify(c, NV_FALSE);
     if (n) ident_free(c, n);
-    if (n) head1_park(c, n);            /* the second screen off: the VBIOS knows one head */
-    if (n) curs_park(c, n);             /* M8: the cursor off, its channel down (the shape stays for the re-take) */
+    if (vbios_took_evo(c)) {
+        /* The VBIOS's INT 10h has taken the core channel already (a
+         * full-screen DOS box: its mode set runs ~0.7 s after the key, our
+         * release comes from SwitchToBgnd after it; 2026-11-08). The head
+         * state is its own now: no method of ours goes into the channel
+         * any more. The cursor-off UPDATE pushed here until 2026-11-14
+         * landed on the VBIOS's state and left 0x610200 bit 25 set
+         * (0x0d07001b -> 0x0f07001b); its text mode shows no cursor of
+         * ours without it. (Not what made the re-take fail: that was the
+         * core init's busy wait, evo.c core_wait_inactive.) The cursor PIO
+         * channels are ours alone and go down. */
+        os_info("native: release: the VBIOS has taken EVO already (0x6194e8 %08x, INTR_1 seen %08x): no head or cursor "
+                "methods pushed, 0x610200 %08x", nv_rd32(c, NV50_DISP_VBIOS_HANDOVER), c->disp->intr1_unknown,
+                nv_rd32(c, 0x610200));
+        if (!c->disp->released && c->disp->init_done) nv50_curs_chan_fini(c);
+        if (n) n->head[1].on = NV_FALSE;
+    } else {
+        if (n) head1_park(c, n);        /* the second screen off: the VBIOS knows one head */
+        if (n) curs_park(c, n);         /* M8: the cursor off, its channel down (the shape stays for the re-take) */
+    }
     /* every policy: interrupts off, nothing pending, the engine marked
      * released (the ISR acks nothing, the supervisor runs nothing from
      * here on: the VBIOS's INT 10h takes the channel itself and polls

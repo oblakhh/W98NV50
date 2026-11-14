@@ -255,6 +255,7 @@ struct nv50_disp_hooks {
     u32 skip_super;     /* nv50_disp_super drops the next N recorded requests without running or acking them (a lost interrupt) */
     u32 fake_update_done;   /* tests only: nv50_evo_update marks its notifier done itself (the fake card completes nothing) */
     u32 no_curs;            /* nv50_disp_init skips the cursor channel (nv50tool --no-cursor; the M7 behaviour) */
+    u32 lose_updates;       /* tests only: the next N notified UPDATEs do not complete, fake_update_done or not (a set that dies once) */
 };
 extern struct nv50_disp_hooks nv50_disp_hooks;
 
@@ -756,6 +757,7 @@ struct nv50_native {
     u32 gamma_sets, gamma_resets;   /* statistics for the log */
     u32 scan_base;                  /* the last SCANOUT_BASE */
     u32 sets, releases, inits;      /* statistics for the log */
+    u32 set_retries;                /* mode sets that failed once and were tried again (nv50_native_mode_set) */
     /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
      * shape change writes the other one and switches: the engine may still
      * read the old one until the vertical blank); `hwcur` is what the

@@ -1034,7 +1034,20 @@ static void test_native_rom(void)
      * ISR acks nothing from here on (the VBIOS polls INTR_1 bit 8), no
      * stage runs; the next set re-inits over the VBIOS's channel without
      * the 2 s deactivation wait, from the same memory ---- */
-    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_DEFAULT), NV50_OK);
+    {
+        /* the VBIOS has the channel before the release comes (a full-screen
+         * DOS box: its INT 10h runs first): nothing of ours is pushed into
+         * it, the cursor channels still go down */
+        u32 puts = fake_reg_writes(0x640000), cur = d->core.cur;
+        nv_bool had = n->hwcur.enable;
+        fake_set_reg(0x6194e8, 0x00000803);
+        CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_DEFAULT), NV50_OK);
+        CHECK_EQ(fake_reg_writes(0x640000), puts);
+        CHECK_EQ(d->core.cur, cur);
+        CHECK(!d->curs.init);
+        CHECK_EQ(n->hwcur.enable, had);                  /* the shape stays for the re-take */
+        fake_set_reg(0x6194e8, 0x00000000);
+    }
     CHECK(core.disp == d);
     CHECK(d->released);
     CHECK_EQ(n->state, NV50_DISPS_RELEASED);
@@ -1077,6 +1090,22 @@ static void test_native_rom(void)
     CHECK_EQ(fake_reg(0x610010), (u32)(inst_addr >> 8) | 9);
     CHECK_EQ(d->core.cur, first_cur);                    /* the push buffer started at 0 again: the same methods as the first set */
     CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
+
+    /* ---- a set that dies once is tried again from a re-initialised
+     * engine: the mode comes up, loudly ---- */
+    {
+        u32 inits = n->inits, sets = n->sets;
+        nv50_disp_hooks.lose_updates = 1;
+        fake_armed_1080p();
+        CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+        CHECK_EQ(nv50_disp_hooks.lose_updates, 0);
+        CHECK_EQ(n->set_retries, 1);
+        CHECK_EQ(n->inits, inits + 1);                   /* the second attempt's init */
+        CHECK_EQ(n->sets, sets + 1);
+        CHECK_EQ(n->state, NV50_DISPS_UP);
+        CHECK(core.disp == d && !d->released && d->init_done);
+        CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
+    }
 
     /* ---- the fini policy finishes it without touching the handover
      * registers ---- */
