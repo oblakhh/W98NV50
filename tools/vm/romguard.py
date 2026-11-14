@@ -25,7 +25,7 @@ the range is writable (a reset: SeaBIOS copies and runs the ROM again)
 nothing is written and the reference is taken anew.
 
 run-win98.sh starts it with the passed-through card (VM_ROMGUARD=0: not).
-Needs the monitor socket and -gdb tcp::1234 (run-win98.sh has both).
+Needs the monitor socket and -gdb tcp:127.0.0.1:1234 (run-win98.sh has both).
 """
 import os
 import socket

@@ -563,7 +563,7 @@ QEMU's user network (with `smb=$DEPLOY` when `smbd` is installed; QEMU
 refuses to start with `smb=` otherwise, so the script then warns and
 leaves it out; with `VM_AGENT_PORT` a `hostfwd`), `-serial
 file:$SERIAL`, `-debugcon file:$DEBUGCON`, `-monitor
-unix:$MON,server,nowait`, `-gdb tcp::1234`, and the input and sound
+unix:$MON,server,nowait`, `-gdb tcp:127.0.0.1:1234` (local only), and the input and sound
 options. The passthrough mode adds `-vga none -device
 vfio-pci,host=01:00.0,x-vga=on[,romfile=$ROM]`.
 
@@ -664,7 +664,7 @@ written while the range is writable (a reset). `run-win98.sh` starts it
 with the passed-through card (`VM_ROMGUARD=0`: not), its log is
 `$VM_DIR/romguard.log`: one "restore" line per return from a full-screen
 DOS box. The return itself takes about 9 s in the VM: the fill's 64 KiB
-of byte writes are trapped one by one. A debugger on `tcp::1234` and the
+of byte writes are trapped one by one. A debugger on `127.0.0.1:1234` and the
 guard exclude each other (QEMU's stub takes one client). The QEMU
 finding is in `issues/qemu-pam-readonly-kvm.md`.
 
@@ -966,7 +966,7 @@ or misbehaving guest:
 - `sendkey`, `mouse_move`, `mouse_button`, `mouse_set`, `info mice`,
   `change`/`eject`, `object_add`/`object_del`: input, media, devices.
 
-QEMU also listens for gdb on `tcp::1234`.
+QEMU also listens for gdb on `127.0.0.1:1234` (local only: the stub can read and write all guest memory).
 
 ### 5.16 Looking inside the guest's disk
 

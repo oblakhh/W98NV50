@@ -114,7 +114,7 @@ COMMON="-machine pc,accel=kvm -cpu ${VM_CPU:-pentium3} -m $MEM -rtc base=localti
   -device pcnet,netdev=n0 -netdev user,id=n0$SMB$AGENTFWD
   -serial file:$SERIAL -debugcon file:$DEBUGCON -monitor unix:$MON,server,nowait
   -display ${VM_DISPLAY:-none}
-  -gdb tcp::1234
+  -gdb tcp:127.0.0.1:1234
   $INPUT $SOUND"
 
 case "$1" in
