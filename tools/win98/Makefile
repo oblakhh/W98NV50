@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest iniset nvset nvlog xmmtest nvagent nvinput inputtest
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -191,6 +191,18 @@ $(OUT)/haltest/haltest.exe: haltest/haltest.c ../../core/include/nv50core/api.h 
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -ladvapi32 -lddraw -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# The HAL's structured-exception frame (hal32/seh.h, stabilisation item 12,
+# docs/plans/seh-plan.md step 0) in an ordinary process: faults caught and
+# answered, registers and fs:[0] afterwards, RtlUnwind or the CONTEXT
+# variant (`sehtest ctx`); results where the driver logs (TLOG).
+sehtest: $(OUT)/sehtest/sehtest.exe
+$(OUT)/sehtest/sehtest.exe: sehtest/sehtest.c ../../hal32/seh.h ../../core/include/nv50core/types.h $(TLOG)
+	@mkdir -p $(OUT)/sehtest
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include -I../../hal32 sehtest/sehtest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 \
+	    -Wl,--subsystem,windows -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 # The gamma ramp through GDI, DirectDraw and Direct3D 8, checked against
 # nv50core.vxd's GAMMA_GET/GAMMA_LUT (hal32/README.md "Gamma"); results where the driver logs (TLOG).
 gammatest: $(OUT)/gammatest/gammatest.exe
@@ -221,6 +233,6 @@ $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest
+	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest
 
-.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest dispprobe clean
+.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe clean

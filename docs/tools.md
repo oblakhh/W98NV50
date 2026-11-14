@@ -110,6 +110,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `d3d8test/` (with `shaders.asm`) | DX8 path and shader checks | current | keep | phase 6 gate tool, regression suite |
 | `gammatest/` | gamma ramps through GDI, DirectDraw, D3D8 | current | keep | |
 | `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners, the lock's switches | current | keep | stabilisation item 11 (docs/plans/hal-lock-plan.md section 8) |
+| `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process: faults caught and answered, registers, fs:[0] and x87 state afterwards, RtlUnwind or the CONTEXT variant | current | keep | stabilisation item 12 (docs/plans/seh-plan.md step 0) |
 | `gdibench/` | GDI timing and pixel checks, matrix, soak | current | keep | phase 2 gate tool |
 | `xmmtest/` | SSE state across task switches | current | keep | in the bare-metal kit: the same question on a real CPU |
 | `inputtest/` | what DirectInput receives | current | keep | nvinput.vxd's check |
@@ -236,7 +237,7 @@ ring on a PC, each line prefixed with the tool's name. A check is `ok` or
 `FAIL`, the last line counts the failures, 0 is the pass. The gate tools
 (gdibench, ddtest, d3dtest, d3d8test, gammatest) grow with every feature:
 a feature is advertised once its scene passes (rule 1). The probes
-(dispprobe, vbetest, the hello loader, xmmtest, inputtest) each answered one question about Windows 98 or the hardware;
+(dispprobe, vbetest, the hello loader, xmmtest, inputtest, sehtest) each answered one question about Windows 98 or the hardware;
 their answers live in the topic documents. testing.md section 3 has the
 arguments, the latest results and how to run them headless.
 
