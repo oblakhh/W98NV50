@@ -953,11 +953,25 @@ observed: a DX8-level driver announces no query types and none arrived.
 - **`VMM_GetDDBList`** returns VMM's DDB first; the chain had 86 devices,
   VKD 2.10 with 25 services and VMOUSE 9.0 with 12 (nvinput, 2026-11-13).
   `Out_Debug_String` does nothing in the retail VMM.
-- **The mini-VDD**: "mini-VDD" only means VDD loads the VxD; one that
-  registers none of VDD's callbacks leaves the windowed DOS box showing
-  its text from before a full-screen round trip (the `ver` typed there
-  missing) plus a stray text cursor; probably the windowed box's copy of
-  the text screen, which needs mini-VDD support (2026-11-02, open).
+- **The mini-VDD**: "mini-VDD" only means VDD loads the VxD; ours
+  registers none of VDD's callbacks. The windowed DOS box showed its text
+  from before a full-screen round trip (the `ver` typed there missing)
+  plus a stray text cursor on 2026-11-02 (VBE path). On the native path
+  with the VM's VGA memory reaching the card and its ROM shadow kept
+  (`docs/environment.md` 5.7) the window shows what was typed in full
+  screen, and text typed in the window is on the full screen after the
+  next Alt+Enter: no stale text, with no callback registered (2026-11-14).
+- **The VDD blank-fills 16 pages from 0xB8000 when the System VM gets
+  the display back** from a full-screen DOS box: a routine in the VDD's
+  code (at 0xC025CCB2 in this installation) takes a page number, turns
+  it into an address in the VDD's linear mapping of the VGA window
+  (`page << 12 - 0xA0000 + [0xC0080314]`) and stores `20 07` into the
+  4 KiB byte by byte; sampled through the QEMU monitor during the
+  return (25,000 register samples in 9 s) it ran for the pages 0xB8 to
+  0xC7 with EBX the System VM's handle, more than once. The pages
+  0xC0-0xC7 are the first 32 KiB of the video ROM: write-protected on a
+  PC, not in the VM (`docs/environment.md` 5.7, `romguard.py`). Whether a
+  registered mini-VDD changes the page range is not known (2026-11-14).
 - **Full-screen DOS box** (VBE path): the DRV gets `SwitchToBgnd`, the
   screen goes to text mode, and back comes `RestoreDesktopMode` and a
   repaint (2026-11-01). On the native display path the VBIOS takes the

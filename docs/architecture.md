@@ -606,8 +606,16 @@ running EVO channel itself). `SwitchToFgnd` runs `RestoreDesktopMode`,
 which sets the desktop mode again (a native `MODE_SET` re-initialises the
 display engine), reloads the palette at 8 bpp and re-runs the GDI
 channel's self-test. `PhysicalDisable` (text mode at exit, shutdown,
-driver change) releases the engine first. The windowed DOS box has no
-mini-VDD callbacks yet (`docs/open-points.md`).
+driver change) releases the engine first. By the time the release comes
+the VBIOS has taken the core channel for its own mode set: nothing is
+pushed into it then, only the cursor channels go down. The re-take's
+core channel init waits for the engine to be idle for 500 us on end (the
+unstick of the VBIOS's channel takes up to a frame and bit 31 flickers
+meanwhile), and a mode set that fails is tried once more from a
+re-initialised engine before the path is given up (`docs/hw/display.md`
+"The core channel", "Release and DOS boxes"). No mini-VDD callbacks are
+registered; the windowed DOS box works without them
+(`docs/open-points.md`).
 
 **The DirectDraw hand-off** (`drv16/dd.c`, `hal32/nv50dd.h`,
 `docs/ddi/handoff.md`). DirectDraw talks to the display driver through

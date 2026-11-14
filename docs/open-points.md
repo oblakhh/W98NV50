@@ -53,9 +53,23 @@ In the agreed order (after this one, the remaining items of this file,
 sections 2-7, before OpenGL; owner, 2026-11-14; item 12, crash
 protection, done 2026-11-14, docs/plans/seh-plan.md):
 
-1. **A windowed DOS box (mini-VDD)**: the windowed DOS box shows stale
-   text after a full-screen round trip; the VxD registers no mini-VDD
-   functions with VDD.
+1. **DOS boxes** (2026-11-14): the full-screen round trip works in the
+   VM again (12 in a row; `docs/hw/display.md` "Release and DOS boxes")
+   and the windowed box is not stale after it, without a mini-VDD. Left:
+   - the same on the bare-metal PC (card A's VBIOS, a write-protected ROM
+     shadow, no QEMU aids); whether the first re-take there needs the
+     retry;
+   - the mini-VDD functions (`docs/plans/modeset-plan.md` "DOS boxes on
+     bare metal") are still unregistered: nothing seen needs them, the
+     release comes after the VBIOS's takeover and that works. Whether a
+     mini-VDD narrows the VDD's blank fill of the pages 0xB8-0xC7
+     (`docs/ddi/runtime.md` section 13) is not known;
+   - DOS programs in graphics modes (mode 13h, VBE) full screen and a
+     DOS box started full screen by a PIF were not tried beyond the
+     MS-DOS Prompt;
+   - a native mode set that fails twice still ends dark: the VBE
+     fallback's 4F02 answers 014F after the FULL release and the shutdown
+     then hangs (`docs/hw/display.md` "Recovering a wedged engine").
 
 Also in this track:
 
@@ -379,6 +393,22 @@ Also in this track:
   of scope).
 
 ## 7. Environment
+
+- **The VM depends on two aids since 2026-11-14** (`docs/environment.md`
+  5.7): the iGPU's VGA memory decode switched off at every VM start, and
+  `romguard.py` restoring the video ROM shadow after the VDD's blank
+  fill. The first is not retested after a host power-off (card A's
+  dither pattern of 2026-11-06 was a cold-boot finding); the second
+  wants the QEMU report filed (`issues/qemu-pam-readonly-kvm.md`, a
+  draft: the source reading is not verified against QEMU's tree) and
+  goes when QEMU honours the read-only PAM range under KVM. A proper
+  root helper for the iGPU's Miscellaneous Output register would be
+  simpler than the detour through the QEMU monitor (owner: a sudoers
+  line).
+- **The option ROM hang of 2026-11-14 16:53** (`docs/environment.md` 4.5)
+  and the KVM "emulation failure at EIP 0xa0000" restarts are probably
+  the iGPU's VGA memory decode too (the VBIOS keeps data at 0xA000
+  during its POST); not seen since the decode is switched off, 6 starts.
 
 - **SMB share for the guest**: QEMU's built-in `smb=` cannot enable SMB1,
   which Win98 needs and current Samba disables; the way is an smbd of our

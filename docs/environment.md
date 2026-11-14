@@ -55,12 +55,15 @@ Radeon X800 Pro (native ps 1.4 path), which is not part of this setup
     card A's output was a garbled dither pattern from the VM's POST on,
     on the capture card and on the monitor (DVI-to-VGA and DVI), while
     the capture card worked with a MacBook; with PEG it was a picture
-    again (owner, 2026-11-06). Not explained: every VM start resets the
-    card, so the setting can only matter through what the firmware does
-    to the card before the VM starts. Not yet retested with card B after
-    a power-off; if the dither comes back, set PEG again (the driver
-    works either way; `make hw-test` wants the cold card). The VBE list
-    with 18 modes of 2026-11-04 was taken in the garbled setup.
+    again (owner, 2026-11-06). The likely cause, found with card B on
+    2026-11-14: with IGP first the iGPU keeps its VGA memory decode on
+    and takes the guest's accesses to 0xA0000-0xAFFFF (section 5.7,
+    "VGA memory"): fonts, mode 13h and what the VBIOS keeps there during
+    its POST never reach the card. `run-win98.sh` switches that decode
+    off since 2026-11-14, so IGP can stay. Not retested after a
+    power-off (card A's dither was seen after cold boots; card B's dots
+    after a warm one). The VBE list with 18 modes of 2026-11-04 was
+    taken in the garbled setup.
 - Internal Graphics: Enabled, iGPU multi-monitor on, so the host display
   stays on the integrated graphics whatever the BIOS initialises first.
   With IGP first the host's boot VGA is the iGPU (`boot_vga` 1 on
@@ -311,6 +314,8 @@ mapped, a core bug: stop there.
 | The display engine busy for good after Linux-side `disp-*` experiments; nouveau's probe fails too ("core827d allocation failed: -16") | a supervisor stage dropped (a test hook) left the core channel busy (`0x610200` = `0x8f0d0008`) | `nv50tool --force post` brings the engine back to the VBIOS's idle state; the picture then needs the VBIOS's own x86 display init, i.e. a VM start (2026-11-08) |
 | The first `native-set` of a session finds the engine wedged (0x6194e8 = 0x803, INTR_1 bit 8, head 0 at 800x525) | the state a FULL release leaves on Linux | one `nv50tool disp-init`, not `post --force` (2026-11-08). A Linux-side hazard only: in the VM the VBIOS answers the handover |
 | The VM stops in the card's option ROM at boot: no signal, the CPU in real mode at 0000:0003 with ES=C000; after `hmp system_reset` Windows loads its VxDs (the VxD's serial lines come) but the System VM loops in the BIOS (V86, segment F000) with the output off and nv50.drv never starts | seen once, 2026-11-14 16:53, at the restart after a graceful shutdown (cycle.sh, the fifth VM start of that host boot); the cause is not known | `vmctl.py hmp quit`, then a fresh start (run-win98.sh or cycle.sh): it booted normally |
+| A full-screen DOS box or a text mode shows sparse dots instead of letters; no Windows 98 boot logo | the host iGPU claims 0xA0000-0xAFFFF (5.7 "VGA memory") | `run-win98.sh` clears it at every start since 2026-11-14; by hand: `hmp stop`, `igpu-vga.sh vgamem-off`, `hmp cont`, then restart the guest |
+| The second Alt+Enter of a session ends in an invisible blue screen ("fatal exception 0D at C000:FFFF", readable with `nvapeek -t rawmem -b 1 b8000 fa0`); a shutdown after a full-screen DOS box never powers off | the VBIOS image at 0xC0000 overwritten by the VDD's blank fill (5.7, romguard.py) | `romguard.py` running (see `$VM_DIR/romguard.log`); without it `hmp quit` and a fresh start |
 | Anything else | | rebind (switch-gpu.sh both ways); host reboot |
 
 `make hw-test` runs on the card bound to vfio-pci with the VM off, on a
@@ -600,6 +605,68 @@ is unaffected. `on` sets it again (i915 notes that some machines hang at
 reboot without it); `status` shows it. `run-win98.sh` and `vbe-modes.sh`
 do both. With it the ROM finished and GRUB printed the VBE mode list 12 s
 after the start.
+
+**VGA memory: the iGPU's decode of 0xA0000-0xAFFFF** (2026-11-14). The
+I/O fix leaves the memory half. With "Init Display First: IGP" the iGPU
+is the boot VGA and its VGA registers keep the memory decode on:
+Miscellaneous Output reads `0x23` at 0x3CC (bit 1, RAM enable) and GR06
+`0x05` (memory map 01: 0xA0000-0xAFFFF), read through the QEMU monitor's
+port commands with the iGPU's I/O decode switched on for the moment and
+the guest stopped (the card's own read `0x67`). The iGPU then claims
+that range; 0xB0000-0xBFFFF goes to the card. Evidence, with Windows on
+the native desktop: the host's 0xA0000 (`nvapeek -t rawmem`) held 64 KiB
+of plain memory, 16-byte runs of card B's ROM (file offset 0xC290 on)
+alternating with text-buffer words, 0xB0000-0xB7FFF read `ff`, 0xB8000
+the card's text; the card's VRAM (BAR1, first 256 KiB: the four VGA
+planes byte-interleaved, `VRAM[4 * address + plane]`) had the characters
+and attributes and an almost empty plane 2. What it looks like: every
+text mode from the POST on is sparse dots in glyph positions (the
+Windows 98 startup menu, a full-screen DOS box; attributes and the
+cursor are right), mode 13h shows nothing (no boot logo), and the VBIOS
+is damaged (it uses 0xA000 during its POST: on 2026-11-14 a boot ended
+with the image at 0xC0000 not the POSTed one). With bit 1 cleared
+(`0x21`) the host reads `ff` at 0xA0000, and the next boot showed the
+startup menu in its font and the boot logo. With PEG first the iGPU is
+not the boot VGA and the problem does not arise.
+
+`tools/vm/igpu-vga.sh vgamem-off` clears the bit, `vgamem-on` sets it.
+The user cannot write host ports, so the write goes through a QEMU that
+holds the card: with the iGPU's I/O decode on (the existing sudoers
+line) the monitor's `i` and `o` land in the iGPU. The guest must be
+stopped meanwhile, and QEMU maps the card's VGA ports only while the
+guest's copy of the card's PCI COMMAND has I/O space on (before the
+guest's BIOS has run the monitor reads `0xff`), so the script sets that
+bit through the guest's configuration ports 0xCF8/0xCFC and puts it
+back. `run-win98.sh` starts QEMU stopped (`-S`), calls `vgamem-off` and
+continues (`VM_IGPU_VGAMEM=0`: not). The bit stays as written until the
+host reboots; nothing on the host uses the iGPU's VGA memory. **Do not
+edit `run-win98.sh` while a VM it started runs**: the shell reads the
+script as it goes, and on 2026-11-14 an edited copy ran its exit trap
+(iGPU I/O decode on) under a running guest.
+
+**The video ROM shadow: `tools/vm/romguard.py`** (2026-11-14). Windows
+98's VDD blank-fills the pages 0xB8-0xC7 when the System VM gets the
+display back from a full-screen DOS box (`docs/ddi/runtime.md`). On a PC
+the second half goes to write-protected ROM. In the VM the range
+0xC0000-0xCDFFF is read-only for KVM (`info mtree -f`: `rom`), the
+guest's writes come back to QEMU as MMIO exits, and QEMU 10.2.1 stores
+them in the RAM behind the i440FX PAM alias: after the first return from
+a full-screen DOS box 0xC0000-0xC7FFF reads `20 07` throughout
+(`pmemsave`). The VBIOS is dead from then on: the second Alt+Enter ends
+in "A fatal exception 0D has occurred at C000:0000FFFF" (the blue screen
+is invisible on the native desktop: the text is in 0xB8000, the head
+still shows the desktop), the shutdown's INT 10h never returns (the VM
+does not power off), a VBE 4F02 answers 014F. `romguard.py` polls the
+64 KiB through the monitor, takes the image as the POST left it as its
+reference, and writes it back through QEMU's gdb stub (physical-memory
+mode; the VM stops for a few ms) once a change has settled; nothing is
+written while the range is writable (a reset). `run-win98.sh` starts it
+with the passed-through card (`VM_ROMGUARD=0`: not), its log is
+`$VM_DIR/romguard.log`: one "restore" line per return from a full-screen
+DOS box. The return itself takes about 9 s in the VM: the fill's 64 KiB
+of byte writes are trapped one by one. A debugger on `tcp::1234` and the
+guard exclude each other (QEMU's stub takes one client). The QEMU
+finding is in `issues/qemu-pam-readonly-kvm.md`.
 
 Escalation steps kept in case it comes back: pass the ROM explicitly
 (5.8); boot the host with `video=efifb:off` so nothing claims the VGA

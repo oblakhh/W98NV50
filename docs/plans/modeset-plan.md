@@ -455,7 +455,16 @@ capview.sh before the VM so the dongle has an EDID):
    policy works, take_line if measured) and close 4a's item 6.
 
 **DOS boxes on bare metal: the mini-VDD plan** (written 2026-11-08, not
-implemented; the VM's DOS box crashes make it a bare-metal item).
+implemented; the VM's DOS box crashes made it a bare-metal item).
+
+*Status 2026-11-14: the VM's crashes were the VM's (the VDD's blank fill
+reaching the ROM shadow, the iGPU claiming 0xA0000; docs/environment.md
+5.7), the failed re-takes the core init's busy wait (docs/hw/display.md
+"The core channel"). With those fixed the full-screen round trip and the
+windowed box work with the late release from SwitchToBgnd and no
+mini-VDD function registered: questions (b) below are answered for the
+VM (text shows, the DOS box survives). The plan stays for bare metal,
+where nothing has shown a need for it yet.*
 
 Today nv50core.vxd is registered as the display's mini-VDD (nv50.inf
 `HKR,DEFAULT,minivdd,,nv50core.vxd`) but never calls

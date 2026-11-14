@@ -327,6 +327,32 @@ leaves 0x610200 = `2d0b001b`, 0x610204 = `01085633`, 0x610010 =
   after the deactivation: nouveau's "unstick" state `(ctrl & 0x009f0000)
   == 0x00020000`, which the wait treats as finished (a foreign channel is
   capped at 100 ms).
+- **Unsticking the channel the VBIOS leaves takes up to a frame, and bit
+  31 is not a steady flag while it runs** (VM, card B, 2026-11-14; the
+  VxD logging 0x610200 on every change for 20 ms after each step of the
+  re-init after a full-screen DOS box, 8 re-inits). After the handshake
+  the channel reads `0x0d02001b`, deactivated `0x0d020008`, and stays so
+  (20 ms watched). nouveau's unstick write (bit 23, for state `0x02`)
+  makes it `0x8d0f0008` within a microsecond and it stays so while the
+  channel is inactive (20 ms watched). After the init write
+  (`0x01000013`) it reads `0x8d0f001b` for 2.7 to 12.8 ms (to the next
+  vertical blank of the 800x525 raster the VBIOS armed, by the spread),
+  then `0x890f001b` for 2.6 ms, then `0x490a001b`, idle; 0x610030 reads
+  `0x2b0` meanwhile and `0x2a0` at the end, 0x6194e8 `0x15000000`, and no
+  supervisor interrupt is raised. During that time single reads of bit 31
+  come back clear: with the wait asking for 500 us of idle on end, 10 of
+  13 inits logged one to four idle reads that did not last. nouveau's
+  wait (`nv50_disp_core_init`, one read with bit 31 clear) therefore
+  passes early about every second time: the channel was taken as up at
+  `0x8d0f001b` (`0x8f0f001b` with bit 25, below) in 10 of 19 re-takes, and
+  the mode set pushed into it died with ERROR 5 INVALID_STATE code 08 on
+  the UPDATE (method 0x0080) or with no completion and no supervisor
+  (4 s timeout); the channel then reads `0x490a001b`, idle, with every
+  method of the set in the assembly copy and the armed copy at the
+  placeholder raster. With the wait for 500 us of idle: 12 re-takes, 12
+  channels up at `0x490a001b`, 12 mode sets with their three supervisor
+  stages. The first init of a boot shows the same flag: `0xc909001b` for
+  2.5 ms, then `0x490a001b`.
 - A mode set stays up after nv50tool exits (vfio's release does not reset
   PDISPLAY), and a second `disp-set` over the live mode works (channel
   deactivated and re-initialised, OffInt1/OffInt2 of the armed SOR run,
@@ -645,7 +671,36 @@ makes the edges exact), 2026-11-08:
   1024x768x32 up (set 2)"), and a plain shutdown powers the VM off
   (2026-11-08).
 - The release parks the cursor first (off with an UPDATE, the cursor
-  channel deactivated) and turns a secondary head 1 off.
+  channel deactivated) and turns a secondary head 1 off, **unless the
+  VBIOS has the channel already** (0x6194e8 bit 1, or INTR_1 bit 8 seen):
+  then nothing is pushed and only the cursor PIO channels go down. An
+  UPDATE of ours pushed after the VBIOS's mode set (the cursor-off of the
+  release, which comes after the takeover in every DOS-box switch) leaves
+  0x610200 bit 25 set: `0x0d07001b` before, `0x0f07001b` after, and
+  `0x0f02001b` after the handshake; without the push the values are
+  2026-11-08's (`0x0d07001b`, `0x0d02001b`). The VBIOS's text mode shows
+  no cursor of ours either way. Bit 25 is not what made re-takes fail:
+  the busy re-init came as often without it (6 of 12) as with it (4 of 7)
+  (VM, card B, 2026-11-14).
+- **The round trip, measured** (VM, card B, 2026-11-14, nv50.drv at
+  1024x768x32 on the capture card): Alt+Enter in a windowed MS-DOS
+  Prompt shows the text screen on the capture card (80x25, the VBIOS's
+  800x525 raster on SOR0), text typed there is in the window after the
+  next Alt+Enter, and the desktop is back each time: 12 round trips in a
+  row, then full screen, windowed, full screen and `exit` from full
+  screen, 0 failed and 0 retried mode sets. The windowed box shows what
+  the full-screen session wrote; no stale text. Two things outside the
+  driver had to be right first, both the VM's: the host iGPU must not
+  claim 0xA0000-0xAFFFF (text made of sparse dots otherwise: the font
+  never reaches the card) and the video ROM shadow must survive the VDD's
+  blank fill (`docs/environment.md` 5.7; `docs/ddi/runtime.md`).
+- 2026-11-08's "the VM's DOS VM crashes" and "Shut Down with a DOS window
+  open never finishes" are the second of those: after the first return
+  from a full-screen DOS box the VBIOS image in the VM is blanks up to
+  0xC7FFF, and every INT 10h after it runs into them (the second
+  Alt+Enter: "fatal exception 0D at C000:FFFF"; the shutdown's mode set
+  never returns; the VBE fallback's 4F02 answers 014F). Not a property of
+  the card or of the driver.
 
 ### Recovering a wedged engine
 
@@ -661,6 +716,18 @@ makes the edges exact), 2026-11-08:
   the handover); recover with `disp-init`, not `post --force`
   (2026-11-08). A silent hang of the first native mode set after Linux
   sessions was cleared the same way (2026-11-09).
+- **From a mode set that died in a channel taken as up too early** (the
+  re-take after a DOS box, "The core channel" above): the channel is idle
+  afterwards (`0x490a001b`); our fini (`0x49000008`) and a second init
+  without a handover (0x6194e8 = 0) bring the channel up (`0xc909001b` /
+  `0x490a001b`) and the same mode set completes with its three stages: 8
+  of 8 (VM, card B, 2026-11-14). `nv50_native_mode_set` does this once
+  for any failed set whose channel is not busy, and logs it as an error
+  ("needed 2 attempts"); a second failure goes the old way (released
+  FULL, the native path off, the VBE fallback). That last step still ends
+  dark in practice: 4F02 answered 014F after our FULL release in the VM
+  (2026-11-08, and 2026-11-14 with an intact VBIOS image), and the
+  shutdown after it did not power the VM off.
 - **From the busy-for-good wedge** (stale stage 2, above): `nv50tool
   --force post` (script 0 resets every engine with 0x200 = 0) brings it
   back to the VBIOS's idle state (0x610200 = `0x48000008`, 0x610030 = 0,
@@ -725,10 +792,18 @@ capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
 
 ## Open
 
-- Whether a full-screen DOS box survives on bare metal (the VM's DOS VM
-  crashes; the VBIOS takes the channel itself ~3 s before our release);
-  how to put the head back into VGA mode without INT 10h; the mini-VDD
-  hooks (`docs/plans/modeset-plan.md` "DOS boxes on bare metal").
+- The full-screen DOS box on bare metal (the VM's round trip works since
+  2026-11-14, with the VM's two aids; card A's VBIOS and a PC whose ROM
+  shadow is write-protected are untested). The VBIOS takes the channel
+  itself before our release comes; the mini-VDD hooks would move the
+  release ahead of it (`docs/plans/modeset-plan.md` "DOS boxes on bare
+  metal").
+- What 0x610200 bit 25 means (set by an UPDATE pushed into the channel
+  after the VBIOS's mode set), and what the engine does between the
+  unstick and idle (0x610030 `0x2b0`, no interrupt).
+- Why the VBE fallback's 4F02 fails (014F) after a FULL release, and why
+  the shutdown's INT 10h does not light the output then: a native set
+  that fails twice still ends dark.
 - Which register unsticks a core channel busy for good (0x610200 bit 31)
   short of a POST: nouveau's unstick bits 0x800000/0x600000, PMC_ENABLE
   bit 30 (PDISPLAY reset), the VBIOS's display init script are the
