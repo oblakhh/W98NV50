@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench iniset nvset nvlog xmmtest nvagent nvinput inputtest
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest iniset nvset nvlog xmmtest nvagent nvinput inputtest
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -180,6 +180,17 @@ $(OUT)/ddtest/ddtest.exe: ddtest/ddtest.c ../../core/include/nv50core/api.h $(TL
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lddraw -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# The HAL from several processes at once: the HAL lock (stabilisation item
+# 11, docs/plans/hal-lock-plan.md section 8); results where the driver logs (TLOG).
+# advapi32: `haltest set` and LockTest write the HAL's registry switches.
+haltest: $(OUT)/haltest/haltest.exe
+$(OUT)/haltest/haltest.exe: haltest/haltest.c ../../core/include/nv50core/api.h $(TLOG)
+	@mkdir -p $(OUT)/haltest
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include haltest/haltest.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -ladvapi32 -lddraw -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 # The gamma ramp through GDI, DirectDraw and Direct3D 8, checked against
 # nv50core.vxd's GAMMA_GET/GAMMA_LUT (hal32/README.md "Gamma"); results where the driver logs (TLOG).
 gammatest: $(OUT)/gammatest/gammatest.exe
@@ -210,6 +221,6 @@ $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest
+	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest
 
-.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest dispprobe clean
+.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest dispprobe clean

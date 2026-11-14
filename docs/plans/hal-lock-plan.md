@@ -565,3 +565,41 @@ Steps 1 to 4 change no behaviour. Step 7 does not depend on 5 and 6.
   in the running guest instead (kill DDHELP, `nvremote put`). Until that
   is understood, check the installed file's size and date after every
   deploy (`nvremote ls 'C:\WINDOWS\SYSTEM\NV50HAL.DLL'`).
+
+## 11. Changes during the implementation (2026-11-14)
+
+What the implementation found that this plan did not say, and what it
+changed. Evidence in `docs/ddi/runtime.md` section 5 and the commits.
+
+1. **The census (step 8) came before the baseline (step 3).** The baseline
+   needs to know which entries arrive without the Win16 lock; LockCensus
+   counts them per process (KERNEL32 ordinal 96 through
+   `hal32/k32ord.def`; `check_imports.py` accepted the ordinal import as
+   it was).
+2. **Section 2's consequence and section 8.2 item 1 do not hold: the
+   overlap cannot be forced.** DX7 texture creation sends every
+   CreateSurfaceEx without the Win16 lock, D3D8 a third of them, and with
+   each held 20 ms (LockHoldMs 20) beside three other processes for 60 s
+   the "entered while" detector logged nothing; the other processes
+   slowed down instead of getting in. Something besides the Win16 lock
+   (DirectDraw's cross-process critical section, unverified) serialises
+   the callbacks. The lock stays as designed (section 5): what it covers
+   in the runs on record is a death inside an entry (section 8.3), the
+   entries outside the runtime's locks (DllMain, DriverInit) and the
+   runtimes and programs not measured. Section 8.2 items 2 and 3 become
+   "the same runs with the lock: 0 failures beyond the baseline's, and
+   n_waited about 0"; the lock's exclusion itself is test_lock's (host,
+   4 threads).
+3. **`haltest stress` found two bugs that are not races.** (a) The 2D
+   engine's cached source surface stayed "valid" across a fill after a
+   resolve had changed it (`hal32/blt.c`, fixed with the tool); (b) a
+   D3D8 process draws with a texture released four textures earlier, or
+   with none, in 0.03 to 1 % of its draws when another DirectDraw
+   process runs beside it (none in 98334 draws alone): open,
+   `docs/open-points.md`.
+4. **haltest**: the dd role retries DDERR_SURFACEBUSY (the runtime's
+   answer while another process holds a video-memory lock, runtime.md
+   section 5); the video-memory check is the parent's, after every child
+   is gone (a tex7 child cannot tell its own leak from the others'
+   allocations); roles `mix` (d3d8 and dd in one process) and role lists
+   for `stress` were added to tell what needs two processes.

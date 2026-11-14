@@ -1,0 +1,930 @@
+/*
+ * haltest.c - nv50hal.dll from several processes at once: the HAL lock
+ * (stabilisation item 11, docs/plans/hal-lock-plan.md section 8).
+ *
+ *   haltest stress [s [roles]]  a dd, a tex7 and two d3d8 children at once
+ *                         for s seconds (default 60); roles: another set,
+ *                         e.g. "d3d8,tex7" (dd, tex7, d3d8, mix)
+ *   haltest sb            two sb8 children whose state-block recordings
+ *                         interleave (BEGIN, BEGIN, END, END), 20 rounds
+ *   haltest kill [n]      n times (default 20) a kill child terminated 0
+ *                         to 50 ms after it announced an iteration, while
+ *                         a d3d8 child runs throughout; then a dd pass
+ *   haltest abandon [same]  LockTest bit 0: one CreateSurfaceEx returns
+ *                         without leaving the HAL; then a dd child must
+ *                         get in (after the 10 s takeover), or with
+ *                         "same" the same thread goes on (the abandon
+ *                         rule)
+ *   haltest set NAME N    HKLM\Software\nvlegacy\nv50 NAME = N (DWORD; the
+ *                         HAL reads LockOff, LockHoldMs, LockTest at the
+ *                         next DriverInit or ContextCreate)
+ *   haltest role ROLE ... one child (below), also to start from outside:
+ *                         `role kill` for nvagent's kill
+ *
+ * The parent starts children of itself (CreateProcessA), synchronises
+ * them with named events and sums their exit codes (each child's failure
+ * count). Every child is windowed (DDSCL_NORMAL, D3D8 Windowed) so that
+ * none takes the others' surfaces. Roles:
+ *   dd [n]      offscreen surfaces: colour fill, Blt to a second, Lock and
+ *               read back every pixel; n iterations, 0: until stopped
+ *   tex7        DX7: a mipmapped texture created, locked, filled, released
+ *               (CreateSurfaceEx without the Win16 lock, runtime.md 5)
+ *   d3d8 k      D3D8 windowed device: textures created and released, a
+ *               quad textured with the newest (its colour encodes the
+ *               loop count) drawn into a lockable target, the centre read
+ *   sb8 k       D3D8 state blocks with the partner (haltest sb)
+ *   kill        the tex7 loop, each iteration announced (log and event)
+ *   abandon [same]  one DX7 texture with LockTest armed, then waits (or
+ *               goes on for 10 iterations)
+ *   mix [n]     one process: a d3d8 and a dd iteration in turn, n times
+ *               (what needs two processes and what does not)
+ * The leak check is the parent's: video memory (GetAvailableVidMem) and
+ * the VxD's buffer objects (BO_STATS) back where they were once every
+ * child is gone.
+ *
+ * Every line goes where the driver logs (common/tlog.h): "haltest: ..."
+ * from the parent, "haltest: ROLE PID: ..." from a child; failures contain
+ * "FAIL"; the last line is "haltest: done: N failure(s)". What the HAL
+ * logs meanwhile (the "entered while" lines without the lock, the lock's
+ * loud lines and takeovers) is in the same log.
+ */
+#define COBJMACROS
+#include <windows.h>
+#include <initguid.h>
+#include <ddraw.h>
+#include <d3d8.h>
+#include "nv50core/api.h"
+#include "../common/tlog.h"
+
+#define EV_STOP  "nvlegacy.haltest.stop"        /* manual reset: the children stop */
+#define EV_ITER  "nvlegacy.haltest.iter"        /* auto reset: a kill child started an iteration */
+#define EV_HELD  "nvlegacy.haltest.held"        /* the abandon child's CreateSurfaceEx returned */
+#define EV_SB    "nvlegacy.haltest.sb%d"        /* sb8 k recorded its BEGIN (k = 0, 1) */
+
+static int fails;
+static char prefix[48] = "haltest: ";
+static HANDLE stop_ev;
+static DWORD deadline;                  /* GetTickCount after which a child stops on its own (0: none) */
+
+/* no C runtime: GCC turns zeroing loops into memset calls */
+void *memset(void *d, int c, unsigned int n)
+{
+    volatile BYTE *p = (volatile BYTE *)d;
+    while (n--) *p++ = (BYTE)c;
+    return d;
+}
+
+static void say(const char *fmt, ...)
+{
+    char buf[700];
+    va_list ap;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    tlog_say(prefix, buf);
+}
+
+static void check(BOOL ok, const char *fmt, ...)
+{
+    char buf[600];
+    va_list ap;
+    va_start(ap, fmt);
+    wvsprintfA(buf, fmt, ap);
+    va_end(ap);
+    if (!ok) fails++;
+    say("%s %s", ok ? "ok  " : "FAIL", buf);
+}
+
+static BOOL stopped(void)
+{
+    if (stop_ev && WaitForSingleObject(stop_ev, 0) == WAIT_OBJECT_0) return TRUE;
+    return deadline && (LONG)(GetTickCount() - deadline) >= 0;
+}
+
+static void pump(void)
+{
+    MSG m;
+    while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&m);
+        DispatchMessageA(&m);
+    }
+}
+
+static DWORD rnd_state;
+static DWORD rnd(DWORD n)
+{
+    rnd_state = rnd_state * 1103515245u + 12345u;
+    return n ? (rnd_state >> 8) % n : 0;
+}
+
+/* ------------------------------------------------------------ command line */
+
+static const char *args[8];
+static int nargs;
+static char argbuf[512];
+
+static void parse_args(void)
+{
+    const char *c = GetCommandLineA();
+    char *o = argbuf;
+    if (*c == '"') { c++; while (*c && *c != '"') c++; if (*c) c++; }
+    else while (*c && *c != ' ') c++;
+    while (*c && nargs < 8 && o < argbuf + sizeof argbuf - 2) {
+        while (*c == ' ') c++;
+        if (!*c) break;
+        args[nargs++] = o;
+        while (*c && *c != ' ' && o < argbuf + sizeof argbuf - 2) *o++ = *c++;
+        *o++ = 0;
+    }
+}
+
+static DWORD num(const char *s, DWORD dflt)
+{
+    DWORD v = 0;
+    if (!s || *s < '0' || *s > '9') return dflt;
+    while (*s >= '0' && *s <= '9') v = v * 10 + (DWORD)(*s++ - '0');
+    return v;
+}
+
+static BOOL is(int i, const char *s) { return i < nargs && lstrcmpiA(args[i], s) == 0; }
+
+/* ------------------------------------------------------------ VxD, registry */
+
+static HANDLE vxd = INVALID_HANDLE_VALUE;
+
+static BOOL bo_stats(struct nv50_bo_stats_out *s)
+{
+    DWORD got = 0;
+    ZeroMemory(s, sizeof *s);
+    if (vxd == INVALID_HANDLE_VALUE) vxd = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+    return vxd != INVALID_HANDLE_VALUE &&
+           DeviceIoControl(vxd, NV50_IOCTL_BO_STATS, NULL, 0, s, sizeof *s, &got, NULL) && got == sizeof *s;
+}
+
+static BOOL reg_set(const char *name, DWORD v)
+{
+    HKEY k;
+    DWORD disp;
+    LONG e = RegCreateKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, NULL, 0, KEY_WRITE, NULL, &k, &disp);
+    if (e != ERROR_SUCCESS) return FALSE;
+    e = RegSetValueExA(k, name, 0, REG_DWORD, (const BYTE *)&v, sizeof v);
+    RegCloseKey(k);
+    return e == ERROR_SUCCESS;
+}
+
+static DWORD reg_get(const char *name)
+{
+    HKEY k;
+    DWORD v = 0, type = 0, n = sizeof v;
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\nvlegacy\\nv50", 0, KEY_READ, &k) == ERROR_SUCCESS) {
+        if (RegQueryValueExA(k, name, NULL, &type, (BYTE *)&v, &n) != ERROR_SUCCESS || type != REG_DWORD) v = 0;
+        RegCloseKey(k);
+    }
+    return v;
+}
+
+/* ------------------------------------------------------------ children */
+
+typedef struct { PROCESS_INFORMATION pi; char what[64]; DWORD t0; } CHILD;
+
+static BOOL spawn(CHILD *c, const char *role_args)
+{
+    char self[MAX_PATH], cmd[MAX_PATH + 96];
+    STARTUPINFOA si;
+    GetModuleFileNameA(NULL, self, sizeof self);
+    wsprintfA(cmd, "\"%s\" role %s", self, role_args);
+    lstrcpynA(c->what, role_args, sizeof c->what);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    ZeroMemory(&c->pi, sizeof c->pi);
+    c->t0 = GetTickCount();
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &c->pi)) {
+        check(FALSE, "CreateProcess of %s (error %lu)", role_args, GetLastError());
+        c->pi.hProcess = NULL;
+        return FALSE;
+    }
+    say("child %s: pid %08lx", role_args, c->pi.dwProcessId);
+    return TRUE;
+}
+
+/* wait for it; its exit code is its failure count */
+static DWORD reap(CHILD *c, DWORD timeout_ms)
+{
+    DWORD code = 0;
+    if (!c->pi.hProcess) return 1;
+    if (WaitForSingleObject(c->pi.hProcess, timeout_ms) != WAIT_OBJECT_0) {
+        check(FALSE, "child %s (pid %08lx) did not end in %lu ms: terminated", c->what, c->pi.dwProcessId, timeout_ms);
+        TerminateProcess(c->pi.hProcess, 255);
+        WaitForSingleObject(c->pi.hProcess, 5000);
+        code = 1;
+    } else if (!GetExitCodeProcess(c->pi.hProcess, &code)) {
+        code = 1;
+    }
+    CloseHandle(c->pi.hThread);
+    CloseHandle(c->pi.hProcess);
+    c->pi.hProcess = NULL;
+    return code;
+}
+
+/* ------------------------------------------------------------ DirectDraw helpers */
+
+static DWORD bpp_of(LPDIRECTDRAW dd)
+{
+    DDSURFACEDESC sd;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (FAILED(IDirectDraw_GetDisplayMode(dd, &sd))) return 0;
+    return sd.ddpfPixelFormat.dwRGBBitCount;
+}
+
+static HRESULT offscreen(LPDIRECTDRAW dd, DWORD w, DWORD h, LPDIRECTDRAWSURFACE *out)
+{
+    DDSURFACEDESC sd;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
+    sd.ddsCaps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
+    sd.dwWidth = w;
+    sd.dwHeight = h;
+    *out = NULL;
+    return IDirectDraw_CreateSurface(dd, &sd, out, NULL);
+}
+
+static DWORD vid_free(LPDIRECTDRAW dd)
+{
+    LPDIRECTDRAW2 dd2 = NULL;
+    DDSCAPS caps;
+    DWORD total = 0, free_ = 0;
+    if (!dd || FAILED(IDirectDraw_QueryInterface(dd, &IID_IDirectDraw2, (void **)&dd2))) return 0;
+    caps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
+    IDirectDraw2_GetAvailableVidMem(dd2, &caps, &total, &free_);
+    IDirectDraw2_Release(dd2);
+    return free_;
+}
+
+/* ------------------------------------------------------------ role dd */
+
+/* one dd iteration: 0 right, 1 wrong pixels, 2 an error (each logged a
+ * few times). DDERR_SURFACEBUSY from Blt or Lock is the runtime refusing
+ * while another process holds a video-memory lock (a D3D8 LockRect of its
+ * target; DDBLT_WAIT does not wait for it, 2026-11-14): retried for up to
+ * 2 s, as an application would, and counted (dd_busy). */
+static DWORD dd_logged, dd_busy;
+
+static HRESULT busy_retry(HRESULT hr, DWORD *t0)
+{
+    if (hr != DDERR_SURFACEBUSY) return hr;
+    if (!*t0) *t0 = GetTickCount();
+    if (GetTickCount() - *t0 > 2000) return hr;
+    dd_busy++;
+    Sleep(1);
+    return S_FALSE;                     /* again */
+}
+static int dd_step(LPDIRECTDRAW dd, DWORD bpp, DWORD i)
+{
+    LPDIRECTDRAWSURFACE a, b;
+    DDBLTFX fx;
+    DDSURFACEDESC sd;
+    DWORD c = ((i + 1) * 0x9E3779B1u ^ GetCurrentProcessId()) & (bpp == 16 ? 0xFFFF : 0xFFFFFFFF), bad = 0, got0 = 0, x, y;
+    HRESULT hr;
+    int r = 0;
+    if (FAILED(hr = offscreen(dd, 64, 64, &a))) {
+        if (dd_logged++ < 8) check(FALSE, "dd %lu: create A (%08lx)", i, hr);
+        return 2;
+    }
+    if (FAILED(hr = offscreen(dd, 64, 64, &b))) {
+        if (dd_logged++ < 8) check(FALSE, "dd %lu: create B (%08lx)", i, hr);
+        IDirectDrawSurface_Release(a);
+        return 2;
+    }
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = c;
+    {
+        DWORD t0 = 0;
+        while ((hr = busy_retry(IDirectDrawSurface_Blt(a, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx), &t0)) == S_FALSE)
+            ;
+        t0 = 0;
+        if (SUCCEEDED(hr))
+            while ((hr = busy_retry(IDirectDrawSurface_Blt(b, NULL, a, NULL, DDBLT_WAIT, NULL), &t0)) == S_FALSE)
+                ;
+    }
+    if (FAILED(hr)) {
+        if (dd_logged++ < 8) check(FALSE, "dd %lu: Blt (%08lx)", i, hr);
+        r = 2;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (!r) {
+        DWORD t0 = 0;
+        while ((hr = busy_retry(IDirectDrawSurface_Lock(b, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL), &t0)) == S_FALSE)
+            ;
+    }
+    if (!r && SUCCEEDED(hr)) {
+        for (y = 0; y < 64; y++)
+            for (x = 0; x < 64; x++) {
+                const BYTE *p = (const BYTE *)sd.lpSurface + y * sd.lPitch + x * (bpp / 8);
+                DWORD v = bpp == 16 ? *(const WORD *)p : *(const DWORD *)p;
+                if (v != c && !bad++) got0 = v;
+            }
+        IDirectDrawSurface_Unlock(b, NULL);
+        if (bad) {
+            if (dd_logged++ < 8)
+                check(FALSE, "dd %lu: %lu of 4096 pixels not the fill colour %08lx (first %08lx)", i, bad, c, got0);
+            r = 1;
+        }
+    } else if (!r) {
+        if (dd_logged++ < 8) check(FALSE, "dd %lu: Lock (%08lx)", i, hr);
+        r = 2;
+    }
+    IDirectDrawSurface_Release(b);
+    IDirectDrawSurface_Release(a);
+    return r;
+}
+
+static LPDIRECTDRAW dd_open(DWORD *bpp)
+{
+    LPDIRECTDRAW dd = NULL;
+    HRESULT hr;
+    if (FAILED(hr = DirectDrawCreate(NULL, &dd, NULL))) { check(FALSE, "DirectDrawCreate (%08lx)", hr); return NULL; }
+    IDirectDraw_SetCooperativeLevel(dd, NULL, DDSCL_NORMAL);
+    *bpp = bpp_of(dd);
+    if (*bpp != 16 && *bpp != 32) {
+        say("info: the desktop is at %lu bpp: dd runs at 16 and 32 only", *bpp);
+        IDirectDraw_Release(dd);
+        return NULL;
+    }
+    return dd;
+}
+
+static int role_dd(DWORD iters)
+{
+    DWORD bpp, i, n[3] = { 0, 0, 0 };
+    LPDIRECTDRAW dd = dd_open(&bpp);
+    if (!dd) return fails;
+    for (i = 0; iters ? i < iters : !stopped(); i++) {
+        n[dd_step(dd, bpp, i)]++;
+        if (!(i & 15)) pump();
+    }
+    check(!n[1] && !n[2], "dd: %lu iterations, %lu with wrong pixels, %lu with errors; %lu SURFACEBUSY retries", i, n[1],
+          n[2], dd_busy);
+    IDirectDraw_Release(dd);
+    return fails;
+}
+
+/* ------------------------------------------------------------ role tex7 / kill / abandon */
+
+static LPDIRECTDRAW7 dd7_create(void)
+{
+    LPDIRECTDRAW7 dd = NULL;
+    HRESULT hr = DirectDrawCreateEx(NULL, (void **)&dd, &IID_IDirectDraw7, NULL);
+    if (FAILED(hr)) { check(FALSE, "DirectDrawCreateEx (%08lx)", hr); return NULL; }
+    IDirectDraw7_SetCooperativeLevel(dd, NULL, DDSCL_NORMAL);
+    return dd;
+}
+
+/* one DX7 texture of 64x64x32 with 4 levels: created, level 0 locked and
+ * filled, released; FALSE on a failure (counted) */
+static BOOL tex7_once(LPDIRECTDRAW7 dd, DWORD i)
+{
+    LPDIRECTDRAWSURFACE7 t = NULL;
+    DDSURFACEDESC2 sd;
+    HRESULT hr;
+    DWORD x, y;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT | DDSD_MIPMAPCOUNT;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_MIPMAP | DDSCAPS_COMPLEX | DDSCAPS_VIDEOMEMORY;
+    sd.dwWidth = sd.dwHeight = 64;
+    sd.dwMipMapCount = 4;
+    sd.ddpfPixelFormat.dwSize = sizeof sd.ddpfPixelFormat;
+    sd.ddpfPixelFormat.dwFlags = DDPF_RGB | DDPF_ALPHAPIXELS;
+    sd.ddpfPixelFormat.dwRGBBitCount = 32;
+    sd.ddpfPixelFormat.dwRBitMask = 0x00FF0000;
+    sd.ddpfPixelFormat.dwGBitMask = 0x0000FF00;
+    sd.ddpfPixelFormat.dwBBitMask = 0x000000FF;
+    sd.ddpfPixelFormat.dwRGBAlphaBitMask = 0xFF000000;
+    if (FAILED(hr = IDirectDraw7_CreateSurface(dd, &sd, &t, NULL))) {
+        check(FALSE, "tex7 %lu: CreateSurface of a mipmapped texture (%08lx)", i, hr);
+        return FALSE;
+    }
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(hr = IDirectDrawSurface7_Lock(t, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+        for (y = 0; y < 64; y++)
+            for (x = 0; x < 64; x++) ((DWORD *)((BYTE *)sd.lpSurface + y * sd.lPitch))[x] = 0xFF000000 | (i * 0x10203 + x + y);
+        IDirectDrawSurface7_Unlock(t, NULL);
+    } else {
+        check(FALSE, "tex7 %lu: Lock (%08lx)", i, hr);
+    }
+    IDirectDrawSurface7_Release(t);
+    return SUCCEEDED(hr);
+}
+
+static int role_tex7(BOOL announce)
+{
+    LPDIRECTDRAW7 dd = dd7_create();
+    HANDLE iter = announce ? OpenEventA(EVENT_MODIFY_STATE, FALSE, EV_ITER) : NULL;
+    DWORD i, bad = 0;
+    if (!dd) return fails;
+    for (i = 0; !stopped(); i++) {
+        if (announce) {
+            say("kill: iteration %lu", i);
+            if (iter) SetEvent(iter);
+        }
+        if (!tex7_once(dd, i) && ++bad > 8) break;
+        if (!(i & 15)) pump();
+    }
+    check(!bad, "tex7: %lu iterations, %lu failed", i, bad);
+    IDirectDraw7_Release(dd);
+    return fails;
+}
+
+/* LockTest is armed (the parent set it): the first CreateSurfaceEx in the
+ * system after this process's DriverInit returns without hal_leave. Here
+ * it is this thread's texture; then no further DirectDraw call (a Lock
+ * would be the same thread entering again: the abandon rule) until
+ * stopped, or with `same` 10 more textures by this thread at once. */
+static int role_abandon(BOOL same)
+{
+    LPDIRECTDRAW7 dd = dd7_create();
+    LPDIRECTDRAWSURFACE7 t = NULL;
+    HANDLE held = OpenEventA(EVENT_MODIFY_STATE, FALSE, EV_HELD);
+    DDSURFACEDESC2 sd;
+    DWORD i, t0, bad = 0;
+    HRESULT hr;
+    if (!dd) return fails;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
+    sd.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_VIDEOMEMORY;
+    sd.dwWidth = sd.dwHeight = 64;
+    hr = IDirectDraw7_CreateSurface(dd, &sd, &t, NULL);
+    check(SUCCEEDED(hr), "abandon: a texture made with LockTest armed (%08lx); tid %08lx", hr, GetCurrentThreadId());
+    if (held) SetEvent(held);
+    if (same) {
+        t0 = GetTickCount();
+        for (i = 1; i <= 10; i++)
+            if (!tex7_once(dd, i)) bad++;
+        check(!bad && GetTickCount() - t0 < 5000, "abandon same: 10 more textures by the same thread in %lu ms, %lu failed",
+              GetTickCount() - t0, bad);
+    } else {
+        while (!stopped()) Sleep(50);
+    }
+    if (t) IDirectDrawSurface7_Release(t);
+    IDirectDraw7_Release(dd);
+    return fails;
+}
+
+/* ------------------------------------------------------------ D3D8 */
+
+typedef IDirect3D8 *(WINAPI *CREATE8)(UINT);
+typedef struct { float x, y, z, rhw; DWORD c; float u, v; } TTLV;
+#define TTLV_FVF (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1)
+#define RT_W 64
+
+static IDirect3D8 *d3d;
+static IDirect3DDevice8 *dev;
+static IDirect3DSurface8 *rt;
+static DWORD rt_bpp;
+
+static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcA(h, m, w, l); }
+
+static BOOL d3d8_open(int k)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    D3DDISPLAYMODE dm;
+    D3DPRESENT_PARAMETERS pp;
+    WNDCLASSA wc;
+    HWND hwnd;
+    HRESULT hr;
+    if (!create || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "Direct3DCreate8 (d3d8.dll %s)", lib ? "loaded" : "missing");
+        return FALSE;
+    }
+    if (FAILED(hr = IDirect3D8_GetAdapterDisplayMode(d3d, D3DADAPTER_DEFAULT, &dm))) {
+        check(FALSE, "GetAdapterDisplayMode (%08lx)", hr);
+        return FALSE;
+    }
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "haltest";
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOOLWINDOW, "haltest", "haltest", WS_POPUP | WS_VISIBLE, 8 + 72 * k, 8, RT_W, RT_W, NULL,
+                           NULL, wc.hInstance, NULL);
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = TRUE;
+    pp.SwapEffect = D3DSWAPEFFECT_COPY;
+    pp.BackBufferFormat = dm.Format;
+    pp.BackBufferWidth = RT_W;
+    pp.BackBufferHeight = RT_W;
+    pp.hDeviceWindow = hwnd;
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    if (FAILED(hr)) {
+        check(FALSE, "CreateDevice HAL windowed (%08lx)", hr);
+        return FALSE;
+    }
+    rt_bpp = dm.Format == D3DFMT_R5G6B5 ? 16 : 32;
+    if (FAILED(hr = IDirect3DDevice8_CreateRenderTarget(dev, RT_W, RT_W, dm.Format, D3DMULTISAMPLE_NONE, TRUE, &rt)) ||
+        FAILED(hr = IDirect3DDevice8_SetRenderTarget(dev, rt, NULL))) {
+        check(FALSE, "lockable render target (%08lx)", hr);
+        return FALSE;
+    }
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ALPHABLENDENABLE, FALSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    IDirect3DDevice8_SetVertexShader(dev, TTLV_FVF);
+    return TRUE;
+}
+
+static void d3d8_close(void)
+{
+    if (rt) IDirect3DSurface8_Release(rt);
+    if (dev) IDirect3DDevice8_Release(dev);
+    if (d3d) IDirect3D8_Release(d3d);
+    rt = NULL;
+    dev = NULL;
+    d3d = NULL;
+}
+
+static void quad(DWORD diffuse)
+{
+    TTLV v[4];
+    static const float qx[4] = { 0, RT_W, 0, RT_W }, qy[4] = { 0, 0, RT_W, RT_W };
+    int i;
+    for (i = 0; i < 4; i++) {
+        v[i].x = qx[i];
+        v[i].y = qy[i];
+        v[i].z = 0.5f;
+        v[i].rhw = 1.0f;
+        v[i].c = diffuse;
+        v[i].u = qx[i] / RT_W;
+        v[i].v = qy[i] / RT_W;
+    }
+    if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+        IDirect3DDevice8_DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, v, sizeof v[0]);
+        IDirect3DDevice8_EndScene(dev);
+    }
+}
+
+/* the target's centre as X8R8G8B8 (16 bpp widened); ~0 when it cannot be read */
+static DWORD centre(void)
+{
+    D3DLOCKED_RECT lr;
+    DWORD v, r, g, b;
+    const BYTE *p;
+    if (FAILED(IDirect3DSurface8_LockRect(rt, &lr, NULL, D3DLOCK_READONLY))) return ~0u;
+    p = (const BYTE *)lr.pBits + (RT_W / 2) * lr.Pitch + (RT_W / 2) * (rt_bpp / 8);
+    v = rt_bpp == 16 ? *(const WORD *)p : *(const DWORD *)p & 0x00FFFFFF;
+    IDirect3DSurface8_UnlockRect(rt);
+    if (rt_bpp == 32) return v;
+    r = (v >> 11) & 31; g = (v >> 5) & 63; b = v & 31;
+    return (r << 19 | (r >> 2) << 16) | (g << 10 | (g >> 4) << 8) | (b << 3 | b >> 2);
+}
+
+static BOOL near_(DWORD a, DWORD b)
+{
+    int s, tol = rt_bpp == 16 ? 8 : 1;
+    for (s = 0; s < 24; s += 8) {
+        int d = (int)((a >> s) & 0xFF) - (int)((b >> s) & 0xFF);
+        if (d < -tol || d > tol) return FALSE;
+    }
+    return TRUE;
+}
+
+static IDirect3DTexture8 *solid_tex(DWORD c)
+{
+    IDirect3DTexture8 *t = NULL;
+    D3DLOCKED_RECT lr;
+    UINT x, y;
+    if (FAILED(IDirect3DDevice8_CreateTexture(dev, 16, 16, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t))) return NULL;
+    if (FAILED(IDirect3DTexture8_LockRect(t, 0, &lr, NULL, 0))) {
+        IDirect3DTexture8_Release(t);
+        return NULL;
+    }
+    for (y = 0; y < 16; y++)
+        for (x = 0; x < 16; x++) ((DWORD *)((BYTE *)lr.pBits + y * lr.Pitch))[x] = c;
+    IDirect3DTexture8_UnlockRect(t, 0);
+    return t;
+}
+
+/* one d3d8 iteration with the ring of the 4 newest textures: 0 right,
+ * 1 a wrong picture, 2 no texture */
+static DWORD d3d8_logged;
+static int d3d8_step(int k, DWORD i, IDirect3DTexture8 **ring)
+{
+    DWORD c = 0xFF000000 | ((i * 0x45 + (DWORD)k * 0x60) & 0xFF) << 16 | ((i * 0x9B + 0x40) & 0xFF) << 8 |
+              ((i * 0x23 + 0x80 + (DWORD)k * 0x30) & 0xFF), got;
+    IDirect3DTexture8 *t = solid_tex(c);
+    if (!t) {
+        if (d3d8_logged++ < 8) check(FALSE, "d3d8 %lu: CreateTexture/LockRect", i);
+        return 2;
+    }
+    if (ring[i & 3]) IDirect3DTexture8_Release(ring[i & 3]);
+    ring[i & 3] = t;
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0x00202020, 1.0f, 0);
+    IDirect3DDevice8_SetTexture(dev, 0, (IDirect3DBaseTexture8 *)t);
+    quad(0xFFFFFFFF);
+    got = centre();
+    if (near_(got, c & 0x00FFFFFF)) return 0;
+    if (d3d8_logged++ < 8)
+        check(FALSE, "d3d8 %lu: the centre is %06lx, want the newest texture's %06lx", i, got, c & 0x00FFFFFF);
+    return 1;
+}
+
+static void ring_free(IDirect3DTexture8 **ring)
+{
+    int j;
+    IDirect3DDevice8_SetTexture(dev, 0, NULL);
+    for (j = 0; j < 4; j++)
+        if (ring[j]) IDirect3DTexture8_Release(ring[j]);
+}
+
+static int role_d3d8(int k)
+{
+    IDirect3DTexture8 *ring[4] = { NULL, NULL, NULL, NULL };
+    DWORD i, n[3] = { 0, 0, 0 };
+    if (!d3d8_open(k)) { d3d8_close(); return fails; }
+    for (i = 0; !stopped(); i++) {
+        n[d3d8_step(k, i, ring)]++;
+        if (!(i & 7)) pump();
+    }
+    ring_free(ring);
+    check(!n[1] && !n[2], "d3d8: %lu iterations, %lu wrong pictures, %lu textures not made", i, n[1], n[2]);
+    d3d8_close();
+    return fails;
+}
+
+/* mix n: one process, a d3d8 and a dd iteration in turn (whether what
+ * stress shows needs two processes) */
+static int role_mix(DWORD iters)
+{
+    IDirect3DTexture8 *ring[4] = { NULL, NULL, NULL, NULL };
+    DWORD i, bpp, nd[3] = { 0, 0, 0 }, n3[3] = { 0, 0, 0 };
+    LPDIRECTDRAW dd = dd_open(&bpp);
+    if (!dd) return fails;
+    if (!d3d8_open(0)) { d3d8_close(); IDirectDraw_Release(dd); return fails; }
+    for (i = 0; i < iters && !stopped(); i++) {
+        n3[d3d8_step(0, i, ring)]++;
+        nd[dd_step(dd, bpp, i)]++;
+        if (!(i & 7)) pump();
+    }
+    ring_free(ring);
+    check(!n3[1] && !n3[2] && !nd[1] && !nd[2],
+          "mix: %lu iterations: d3d8 %lu wrong pictures, %lu textures not made; dd %lu with wrong pixels, %lu with errors, "
+          "%lu SURFACEBUSY retries",
+          i, n3[1], n3[2], nd[1], nd[2], dd_busy);
+    d3d8_close();
+    IDirectDraw_Release(dd);
+    return fails;
+}
+
+/* sb8 k: in round r the one who goes first (k == r & 1) records first;
+ * the order is BEGIN(first), BEGIN(second), END(first), END(second), each
+ * made to reach the HAL (a Clear and a lock of the target flush the
+ * runtime's command buffer) before the partner is told. Each side signals
+ * its own auto-reset event twice a round and waits for the partner's
+ * twice. Then each applies its block over other values and draws: the
+ * centre must be the block's TEXTUREFACTOR, selected by the block's stage
+ * state. */
+static void flush(void)
+{
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0x00101010, 1.0f, 0);
+    centre();
+}
+
+static BOOL partner(HANDLE other, DWORD r, const char *what)
+{
+    if (WaitForSingleObject(other, 10000) == WAIT_OBJECT_0) return TRUE;
+    check(FALSE, "sb8 round %lu: the partner's %s did not come in 10 s", r, what);
+    return FALSE;
+}
+
+static int role_sb8(int k)
+{
+    char name[64];
+    HANDLE mine, other;
+    DWORD r, bad = 0, h;
+    if (!d3d8_open(k)) { d3d8_close(); return fails; }
+    wsprintfA(name, EV_SB, k);
+    mine = OpenEventA(EVENT_MODIFY_STATE | SYNCHRONIZE, FALSE, name);
+    wsprintfA(name, EV_SB, !k);
+    other = OpenEventA(EVENT_MODIFY_STATE | SYNCHRONIZE, FALSE, name);
+    if (!mine || !other) { check(FALSE, "sb8: the partner's events"); d3d8_close(); return fails; }
+    for (r = 0; r < 20 && !stopped(); r++) {
+        BOOL first = (int)(r & 1) == k, ok = TRUE;
+        DWORD block = 0xFF000000 | (0x30 + 0x40 * (DWORD)k + r) << 16 | (0x90 - r) << 8 | (0x20 + 0x60 * (DWORD)k);
+        DWORD later = 0xFF0000FF ^ (r << 8), diffuse = 0xFF00FF00 ^ (DWORD)k, got;
+        HRESULT hr;
+        if (!first) ok = partner(other, r, "BEGIN");
+        IDirect3DDevice8_BeginStateBlock(dev);
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_TEXTUREFACTOR, block);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_TFACTOR);
+        flush();
+        SetEvent(mine);                 /* my BEGIN is in the HAL */
+        if (ok) ok = partner(other, r, first ? "BEGIN" : "END");
+        h = 0;
+        hr = IDirect3DDevice8_EndStateBlock(dev, &h);
+        flush();
+        SetEvent(mine);                 /* my END is in the HAL */
+        if (ok && first) ok = partner(other, r, "END");
+        if (!ok) { bad++; break; }
+        if (FAILED(hr) || !h) {
+            check(FALSE, "sb8 round %lu: EndStateBlock (%08lx)", r, hr);
+            bad++;
+            continue;
+        }
+        IDirect3DDevice8_SetRenderState(dev, D3DRS_TEXTUREFACTOR, later);
+        IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+        IDirect3DDevice8_SetTexture(dev, 0, NULL);
+        IDirect3DDevice8_ApplyStateBlock(dev, h);
+        quad(diffuse);
+        got = centre();
+        if (!near_(got, block & 0x00FFFFFF) && bad++ < 8)
+            check(FALSE, "sb8 round %lu (%s): the centre is %06lx, want the block's %06lx (after: %06lx, diffuse %06lx)", r,
+                  first ? "recorded first" : "recorded second", got, block & 0x00FFFFFF, later & 0x00FFFFFF,
+                  diffuse & 0x00FFFFFF);
+        IDirect3DDevice8_DeleteStateBlock(dev, h);
+    }
+    check(!bad, "sb8: %lu rounds, %lu wrong", r, bad);
+    d3d8_close();
+    return fails;
+}
+
+/* ------------------------------------------------------------ parent: subcommands */
+
+static LPDIRECTDRAW parent_dd;
+
+/* video memory and the VxD's BOs back where they were (polled up to 10 s:
+ * DDHELP's cleanup and the VxD's reclaim may take a moment) */
+static void leak_check(const char *what, DWORD free0, const struct nv50_bo_stats_out *s0, BOOL have0)
+{
+    struct nv50_bo_stats_out s;
+    DWORD t0 = GetTickCount(), free1 = 0;
+    BOOL have = FALSE;
+    for (;;) {
+        free1 = vid_free(parent_dd);
+        have = have0 && bo_stats(&s);
+        if (free1 == free0 && (!have || (s.count <= s0->count && !s.waiting))) break;
+        if (GetTickCount() - t0 > 10000) break;
+        Sleep(250);
+    }
+    check(free1 == free0, "%s: GetAvailableVidMem %lu KB free before, %lu KB after (%lu ms)", what, free0 >> 10,
+          free1 >> 10, GetTickCount() - t0);
+    if (have)
+        check(s.count <= s0->count && !s.waiting,
+              "%s: VxD BOs %lu (%lu KB) before, %lu (%lu KB) after, %lu waiting; reclaimed since load %lu, processes %lu",
+              what, s0->count, s0->kb, s.count, s.kb, s.waiting, s.reclaimed, s.processes);
+}
+
+/* the children: "dd,tex7,d3d8,d3d8" by default, or a list of roles
+ * (dd, tex7, d3d8, mix) separated by commas; the d3d8 ones numbered */
+static void sub_stress(DWORD secs, const char *list)
+{
+    CHILD c[8];
+    char role[8][16];
+    struct nv50_bo_stats_out s0;
+    DWORD free0 = vid_free(parent_dd), code, i, n = 0, k3 = 0;
+    BOOL have0 = bo_stats(&s0);
+    const char *p = list ? list : "dd,tex7,d3d8,d3d8";
+    while (*p && n < 8) {
+        char name[8];
+        int j = 0;
+        while (*p && *p != ',' && j < 7) name[j++] = *p++;
+        name[j] = 0;
+        if (*p == ',') p++;
+        if (!lstrcmpiA(name, "dd")) lstrcpyA(role[n++], "dd 0");
+        else if (!lstrcmpiA(name, "tex7")) lstrcpyA(role[n++], "tex7");
+        else if (!lstrcmpiA(name, "mix")) lstrcpyA(role[n++], "mix 1000000");
+        else if (!lstrcmpiA(name, "d3d8")) wsprintfA(role[n++], "d3d8 %lu", k3++);
+        else check(FALSE, "stress: unknown role %s", name);
+    }
+    say("stress: %lu s, %s; LockOff %lu, LockHoldMs %lu", secs, list ? list : "dd,tex7,d3d8,d3d8", reg_get("LockOff"),
+        reg_get("LockHoldMs"));
+    ResetEvent(stop_ev);
+    for (i = 0; i < n; i++) spawn(&c[i], role[i]);
+    for (i = 0; i < secs * 4; i++) Sleep(250);
+    SetEvent(stop_ev);
+    for (i = 0; i < n; i++) {
+        code = reap(&c[i], 120000);
+        check(code == 0, "stress: child %s: %lu failure(s)", c[i].what, code);
+    }
+    leak_check("stress", free0, &s0, have0);
+}
+
+static void sub_sb(void)
+{
+    CHILD c[2];
+    HANDLE e0 = CreateEventA(NULL, FALSE, FALSE, "nvlegacy.haltest.sb0"), e1 = CreateEventA(NULL, FALSE, FALSE, "nvlegacy.haltest.sb1");
+    DWORD code, i;
+    say("sb: two D3D8 processes, their state-block recordings interleaved, 20 rounds");
+    ResetEvent(stop_ev);
+    spawn(&c[0], "sb8 0");
+    spawn(&c[1], "sb8 1");
+    for (i = 0; i < 2; i++) {
+        code = reap(&c[i], 300000);
+        check(code == 0, "sb: child %s: %lu failure(s)", c[i].what, code);
+    }
+    CloseHandle(e0);
+    CloseHandle(e1);
+}
+
+static void sub_kill(DWORD n)
+{
+    CHILD d3, k, dd;
+    HANDLE iter = CreateEventA(NULL, FALSE, FALSE, EV_ITER);
+    struct nv50_bo_stats_out s0;
+    DWORD free0 = vid_free(parent_dd), code, i, killed = 0;
+    BOOL have0 = bo_stats(&s0);
+    say("kill: %lu children terminated inside the tex7 loop; LockOff %lu, LockHoldMs %lu", n, reg_get("LockOff"),
+        reg_get("LockHoldMs"));
+    ResetEvent(stop_ev);
+    spawn(&d3, "d3d8 0");
+    Sleep(2000);
+    for (i = 0; i < n; i++) {
+        DWORD need = 1 + rnd(3), seen = 0, wait_ms = rnd(51), t;
+        ResetEvent(iter);
+        if (!spawn(&k, "kill")) break;
+        while (seen < need && WaitForSingleObject(iter, 30000) == WAIT_OBJECT_0) seen++;
+        if (seen < need) {
+            check(FALSE, "kill %lu: the child announced no iteration in 30 s", i);
+            reap(&k, 1000);
+            continue;
+        }
+        Sleep(wait_ms);
+        t = GetTickCount();
+        if (TerminateProcess(k.pi.hProcess, 99)) killed++;
+        WaitForSingleObject(k.pi.hProcess, 30000);
+        say("kill %lu: pid %08lx terminated %lu ms after the start of its iteration %lu (it ended %lu ms later)", i,
+            k.pi.dwProcessId, wait_ms, need - 1, GetTickCount() - t);
+        code = reap(&k, 1000);
+        if (code != 99) check(FALSE, "kill %lu: exit code %lu, want 99 (terminated)", i, code);
+        Sleep(200);
+    }
+    check(killed == n, "kill: %lu of %lu children terminated", killed, n);
+    spawn(&dd, "dd 200");
+    code = reap(&dd, 120000);
+    check(code == 0, "kill: a dd pass of 200 iterations after the kills: %lu failure(s)", code);
+    SetEvent(stop_ev);
+    code = reap(&d3, 120000);
+    check(code == 0, "kill: the d3d8 child that ran throughout: %lu failure(s)", code);
+    leak_check("kill", free0, &s0, have0);
+    CloseHandle(iter);
+}
+
+static void sub_abandon(BOOL same)
+{
+    say("SKIP abandon%s: needs LockTest (item 11 step 6)", same ? " same" : "");
+}
+
+void WINAPI start(void)
+{
+    int code = 0;
+    rnd_state = GetTickCount() ^ GetCurrentProcessId();
+    parse_args();
+    stop_ev = CreateEventA(NULL, TRUE, FALSE, EV_STOP);         /* opens it in a child */
+    if (is(0, "role") && nargs >= 2) {
+        int k = (int)num(nargs > 2 ? args[2] : NULL, 0);
+        wsprintfA(prefix, "haltest: %s %08lx: ", args[1], GetCurrentProcessId());
+        deadline = GetTickCount() + 30u * 60u * 1000u;  /* never more than 30 minutes */
+        if (is(1, "dd")) code = role_dd(num(nargs > 2 ? args[2] : NULL, 0));
+        else if (is(1, "tex7")) code = role_tex7(FALSE);
+        else if (is(1, "kill")) code = role_tex7(TRUE);
+        else if (is(1, "d3d8")) code = role_d3d8(k);
+        else if (is(1, "sb8")) code = role_sb8(k & 1);
+        else if (is(1, "abandon")) code = role_abandon(is(2, "same"));
+        else if (is(1, "mix")) code = role_mix(num(nargs > 2 ? args[2] : NULL, 500));
+        else check(FALSE, "unknown role %s", args[1]);
+        say("end: %d failure(s)", fails);
+        ExitProcess(code > 250 ? 250 : (UINT)code);
+    }
+    if (is(0, "set") && nargs == 3) {
+        DWORD v = num(args[2], 0);
+        check(reg_set(args[1], v), "set HKLM\\Software\\nvlegacy\\nv50 %s = %lu", args[1], v);
+    } else {
+        HRESULT hr = DirectDrawCreate(NULL, &parent_dd, NULL);
+        if (FAILED(hr)) check(FALSE, "DirectDrawCreate in the parent (%08lx)", hr);
+        else IDirectDraw_SetCooperativeLevel(parent_dd, NULL, DDSCL_NORMAL);
+        if (is(0, "stress")) sub_stress(num(nargs > 1 ? args[1] : NULL, 60), nargs > 2 ? args[2] : NULL);
+        else if (is(0, "sb")) sub_sb();
+        else if (is(0, "kill")) sub_kill(num(nargs > 1 ? args[1] : NULL, 20));
+        else if (is(0, "abandon")) sub_abandon(is(1, "same"));
+        else check(FALSE, "usage: haltest stress [s] | sb | kill [n] | abandon [same] | set NAME N | role ROLE ...");
+        if (parent_dd) IDirectDraw_Release(parent_dd);
+    }
+    say("done: %d failure(s)", fails);
+    ExitProcess(fails ? 1 : 0);
+}

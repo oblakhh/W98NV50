@@ -312,6 +312,34 @@ What the software emulation does, as ddtest measured it against the HAL
   overlap any other. Not counted: DriverInit, DllMain, GetFlipStatus, the
   Clear callbacks, ContextDestroyAll, 3DMark2001 and games
   (docs/plans/hal-lock-plan.md §2).
+- **DX7 texture creation and DriverInit arrive without the Win16 lock
+  too** (LockCensus, `haltest stress`, 2026-11-14, counts per process):
+  every CreateSurfaceEx of a DX7 process making mipmapped textures through
+  IDirectDraw7, about a third of a D3D8 process's CreateSurfaceEx and all
+  of its GetDriverInfo, a DriverInit; every other entry of those runs
+  (Blt, Lock, CanCreateSurface, CreateSurface, DestroySurface,
+  DrawPrimitives2, ContextCreate, ContextDestroy, DestroyDDLocal,
+  GetAvailDriverMemory) with it.
+- **HAL entries do not overlap, even those without the Win16 lock**
+  (`haltest stress`, 2026-11-14): with every CreateSurfaceEx kept inside
+  20 ms (LockHoldMs 20, `Sleep(1)` in a loop) beside a dd, a tex7 and two
+  d3d8 processes for 30 s and 60 s, the HAL's "entered while" detector
+  logged nothing, and the other processes did not get in meanwhile: they
+  slowed down (60 s: tex7 2375 iterations, dd 737, a d3d8 child 98;
+  without the hold 13813, 12116 and 23470 in 20 s). Without the hold, 20 s
+  with 42332 CreateSurfaceEx without the Win16 lock: no overlap either.
+  Something besides the Win16 lock serialises the callbacks across
+  processes; DirectDraw's own cross-process critical section is the
+  likely one (what `hal32/hal.h` assumed): **unverified**. The window the
+  lock plan meant to force open (docs/plans/hal-lock-plan.md section 2)
+  cannot be forced through the runtime from these programs.
+- **DDERR_SURFACEBUSY from Blt and Lock while another process holds a
+  video-memory lock**: a DirectDraw process blitting 64x64 surfaces beside
+  a D3D8 process that locks its render target after every draw got
+  DDERR_SURFACEBUSY from Blt (DDBLT_WAIT) in 10874 of 12116 iterations
+  in 20 s, and never with the two in one process (`haltest mix`); DDBLT_WAIT
+  does not wait for it. Retried after `Sleep(1)`, 59 retries in 2789
+  iterations got through (2026-11-14).
 - **"DestroySurface entered while DrawPrimitives2 is inside"**
   (3DMark2001, 2026-11-07) is the cleanup after a process that died
   inside the HAL, not two live processes: both logs with the line have
