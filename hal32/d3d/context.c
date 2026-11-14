@@ -12,6 +12,7 @@
  */
 #include "d3d/d3d.h"
 #include "d3d/hidx.h"
+#include "d3d/hown.h"
 #include "shader.h"
 
 #define MAX_CTX 32
@@ -54,6 +55,8 @@ static struct {
     BOOL flip;                          /* a flip chain member: its handle moves (d3d_surface) */
     DWORD root;                         /* the top surface's handle that brought it in (forget) */
     DWORD pid;                          /* the process whose heap holds `copy` (0: no copy) */
+    DWORD rec, mem;                     /* our record of its video memory (1-based, 0: none) and that memory's
+                                         * address: what DestroySurface finds it by (hown.h) */
 } handles[MAX_HANDLES];
 static DWORD n_table_full;
 /* (ddlcl, handle) -> entry: an entry is linked while its handle is not 0
@@ -275,7 +278,11 @@ static void clear_entry(DWORD i)
         }
     }
     if (c) {
+        /* only the contexts of the copy's process can hold it: another
+         * process's copy may have the same address in its own heap
+         * (hown.h) */
         for (j = 0; j < MAX_CTX; j++) {
+            if (!ctxs[j].id || !hown_local_here(TRUE, handles[i].pid, ctxs[j].pid)) continue;
             if (ctxs[j].rt == &c->lcl) ctxs[j].rt = NULL;
             if (ctxs[j].z == &c->lcl) ctxs[j].z = NULL;
             for (k = 0; k < FF_MAX_STAGES; k++)
@@ -351,6 +358,10 @@ static LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWO
     DWORD i, n = 0, next = 0;
     *ours = FALSE;
     if ((i = entry(ddlcl, handle)) == MAX_HANDLES) return NULL;
+    /* a copy in another process's heap: the entry of a process that went
+     * without DestroyDDLocal, under a DirectDraw local whose address this
+     * process's got; nothing of it can be read here */
+    if (!hown_local_here(handles[i].copy != NULL, handles[i].pid, GetCurrentProcessId())) return NULL;
     s = handles[i].lcl;
     if (s && copy_here(i) && s == &handles[i].copy->lcl)
         *ours = TRUE;
@@ -389,18 +400,21 @@ static void forget(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle)
 /* DestroySurface of one of our surfaces: video-memory surfaces get no
  * releasing CreateSurfaceEx (only system-memory ones do, 2026-11-06:
  * 3DMark2000's textures still filled the table after `forget` took the
- * attached handles along), so their entries go here, by local, with
- * whatever they brought in. */
+ * attached handles along), so their entries go here, with whatever they
+ * brought in: found by our record of the memory and its address, which
+ * the entry keeps itself (any process may be the one that destroys,
+ * DDHELP too); only an entry without a copy (a flip chain member) by its
+ * local. Never a copied entry by its local: the DX8 runtime's
+ * CreateSurfaceEx locals are gone after the call and their addresses come
+ * back as other surfaces' locals, in other processes too (hown.h,
+ * 2026-11-14). */
 void d3d_surface_destroyed(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
     DWORD i, j, k, rec = surf_of(s->lpGbl) ? (DWORD)s->lpGbl->dwReserved1 : 0;
     for (i = 0; i < MAX_HANDLES; i++) {
-        /* by local, or (the DX8 runtime's copies, whose local was another)
-         * by our record of the memory */
         if (!handles[i].handle) continue;
-        if (handles[i].orig != s &&
-            !(rec && copy_here(i) && handles[i].copy->gbl.dwReserved1 == rec &&
-              handles[i].copy->gbl.fpVidMem == s->lpGbl->fpVidMem))
+        if (!hown_destroyed(handles[i].copy != NULL, (DWORD)handles[i].orig, handles[i].rec, handles[i].mem, (DWORD)s, rec,
+                            (DWORD)s->lpGbl->fpVidMem))
             continue;
         {
             /* a flip chain goes as a whole (surface.c chain_free) whichever
@@ -497,6 +511,8 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
     handles[freei].orig = s;
     handles[freei].copy = c;
     handles[freei].pid = c ? GetCurrentProcessId() : 0;
+    handles[freei].rec = vid;
+    handles[freei].mem = vid ? (DWORD)s->lpGbl->fpVidMem : 0;
     handles[freei].lcl = c ? &c->lcl : s;
     handles[freei].flip = (s->ddsCaps.dwCaps & DDSCAPS_FLIP) != 0;
     handles[freei].root = depth ? root : 0;

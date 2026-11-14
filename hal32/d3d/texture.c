@@ -643,7 +643,15 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
     if (!b->dwDDDestSurface) return;
     dst = d3d_surface(c->ddlcl, b->dwDDDestSurface);
     src = d3d_surface(c->ddlcl, b->dwDDSrcSurface);
-    if (!dst || !src) return;
+    if (!dst || !src) {
+        /* the destination keeps whatever its memory held (2026-11-14: the
+         * texture released before it, when a handle had gone missing) */
+        static DWORD n_lost;
+        if (n_lost++ < 8)
+            hal_log("ctx %lu: TEXBLT from handle %lu%s to handle %lu%s: not copied", c->id, b->dwDDSrcSurface,
+                    src ? "" : " (no such handle)", b->dwDDDestSurface, dst ? "" : " (no such handle)");
+        return;
+    }
     if (rr <= l || bb <= t) {           /* an empty rectangle: the whole source */
         l = t = 0;
         rr = src->lpGbl->wWidth;
