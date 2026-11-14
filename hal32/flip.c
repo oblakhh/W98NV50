@@ -145,9 +145,6 @@ static DWORD n_flips;
 static struct nv50_flip_rule flip_rule_now;    /* the last Flip's rule (the chain's default before one) */
 static SURFREC *flip_queued;    /* latest wins: the target to write once the pending start is taken */
 static BOOL flip_ready;         /* flip_queued's rule let it be written: only its GPU work holds it (run ahead) */
-static BOOL flip_entry;         /* inside Flip's hal_enter: Flip decides what to write itself
-                                 * (shared like the rest; DirectDraw serialises the entries, and
-                                 * at worst another process's entry skips one poll) */
 static u32 flip_lead_hist[FLIP_LEAD], flip_lead_pos;    /* the fences of the last FLIP_LEAD Direct3D flips (flip_lead) */
 
 /* Statistics per chain, logged every 600 flips for the first reports and
@@ -362,14 +359,14 @@ static void flip_settle(void)
 }
 
 /* Latest wins: the queued target, once the display has taken the start
- * before it. hal_enter calls this at every HAL entry (but Flip's, which
- * writes the newer target itself), so the last flip of a burst reaches
+ * before it. hal_enter calls this at every outermost HAL entry (but
+ * Flip's, HAL_E_NOPOLL, which writes the newer target itself), so the last flip of a burst reaches
  * the screen at the first HAL call after the take point. Run ahead: a
  * target only its GPU work holds, once that is done (no waiting here). */
 void flip_poll(void)
 {
     SURFREC *q = flip_queued;
-    if (!q || flip_entry) return;
+    if (!q) return;
     if (flip_ready) {
         if (q->window && !chan_passed(q->last_seq)) return;
         flip_settle();
@@ -514,11 +511,9 @@ static void flip_stats(void)
 static DWORD Flip32_body(LPDDHAL_FLIPDATA d);
 DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
 {
-    DWORD save[2], r;
-    flip_entry = TRUE;
-    hal_enter("Flip", save);
+    DWORD save[HAL_SAVE], r;
+    hal_enter_flags("Flip", save, HAL_E_NOPOLL);       /* Flip decides what to write itself */
     PROF_ENTRY(PE_FLIP);
-    flip_entry = FALSE;
     r = Flip32_body(d);
     hal_leave(save);
     return r;
@@ -633,7 +628,7 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
 static DWORD GetFlipStatus32_body(LPDDHAL_GETFLIPSTATUSDATA d);
 DWORD WINAPI GetFlipStatus32(LPDDHAL_GETFLIPSTATUSDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("GetFlipStatus", save);
     r = GetFlipStatus32_body(d);
     hal_leave(save);
@@ -658,7 +653,7 @@ static DWORD GetFlipStatus32_body(LPDDHAL_GETFLIPSTATUSDATA d)
 static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d);
 DWORD WINAPI WaitForVerticalBlank32(LPDDHAL_WAITFORVERTICALBLANKDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("WaitForVerticalBlank", save);
     r = WaitForVerticalBlank32_body(d);
     hal_leave(save);
@@ -698,7 +693,7 @@ static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d)
 static DWORD GetScanLine32_body(LPDDHAL_GETSCANLINEDATA d);
 DWORD WINAPI GetScanLine32(LPDDHAL_GETSCANLINEDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("GetScanLine", save);
     r = GetScanLine32_body(d);
     hal_leave(save);

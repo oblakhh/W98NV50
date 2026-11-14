@@ -1308,7 +1308,7 @@ static void stateset(D3DCTX *ctx, const D3DHAL_DP2COMMAND *c)
 static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d);
 DWORD WINAPI DrawPrimitives2_32(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("DrawPrimitives2", save);
     PROF_ENTRY(PE_DP2);
     PROF_COUNT(PK_DP2, 1);
@@ -1407,7 +1407,7 @@ static DWORD DrawPrimitives2_32_body(LPD3DHAL_DRAWPRIMITIVES2DATA d)
 static DWORD Clear2_32_body(LPD3DHAL_CLEAR2DATA d);
 DWORD WINAPI Clear2_32(LPD3DHAL_CLEAR2DATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("Clear2", save);
     PROF_ENTRY(PE_CLEAR);
     r = Clear2_32_body(d);
@@ -1429,7 +1429,7 @@ static DWORD Clear2_32_body(LPD3DHAL_CLEAR2DATA d)
 static DWORD ValidateTextureStageState32_body(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d);
 DWORD WINAPI ValidateTextureStageState32(LPD3DHAL_VALIDATETEXTURESTAGESTATEDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("ValidateTextureStageState", save);
     r = ValidateTextureStageState32_body(d);
     hal_leave(save);
@@ -1447,7 +1447,7 @@ static DWORD ValidateTextureStageState32_body(LPD3DHAL_VALIDATETEXTURESTAGESTATE
 static DWORD SetRenderTarget32_body(LPD3DHAL_SETRENDERTARGETDATA d);
 DWORD WINAPI SetRenderTarget32(LPD3DHAL_SETRENDERTARGETDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("SetRenderTarget", save);
     r = SetRenderTarget32_body(d);
     hal_leave(save);
@@ -1465,7 +1465,7 @@ static DWORD SetRenderTarget32_body(LPD3DHAL_SETRENDERTARGETDATA d)
 static DWORD Clear32_body(LPD3DHAL_CLEARDATA d);
 DWORD WINAPI Clear32(LPD3DHAL_CLEARDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("Clear", save);
     r = Clear32_body(d);
     hal_leave(save);

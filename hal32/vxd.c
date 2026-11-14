@@ -288,10 +288,11 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
  * DWORDs of HKLM\Software\nvlegacy\nv50, absent = 0; read at DriverInit
  * and at every ContextCreate (as PsDebug is), so they change without a
  * reboot. A new value is logged.
- *   LockHoldMs = n: every CreateSurfaceEx stays inside n ms after it
- *     entered (Sleep(1) in a loop): it widens the window that is known to
- *     be open (CreateSurfaceEx arrives without the Win16 lock, runtime.md
- *     section 5) so that a test hits it every time. */
+ *   LockHoldMs = n: every outermost CreateSurfaceEx (LockOff: every one)
+ *     stays inside n ms after it entered (Sleep(1) in a loop, with the
+ *     lock held): it widens the window CreateSurfaceEx opens (it arrives
+ *     without the Win16 lock, runtime.md section 5), and makes a thread
+ *     that is killed there die inside (haltest kill). */
 DWORD hal_lock_hold_ms;
 
 /*   LockCensus = 1: hal_enter counts, per entry point, the calls that
@@ -330,9 +331,17 @@ static void census_count(const char *what)
                 GetCurrentProcessId(), census[i].with, census[i].without, w16 ? "with" : "without", w16);
 }
 
+/*   LockOff = 1: hal_enter takes no lock and keeps the detector of
+ *     before (the "entered while" line), for the A/B and to show a race. */
+DWORD hal_lock_off;
+
 void hal_lock_settings(void)
 {
-    DWORD v = hal_reg_dword("LockHoldMs");
+    DWORD v = hal_reg_dword("LockOff") & 1;
+    if (v != hal_lock_off)
+        hal_log("LockOff %lu: %s", v, v ? "no HAL lock (the entered-while detector instead)" : "the HAL lock on");
+    hal_lock_off = v;
+    v = hal_reg_dword("LockHoldMs");
     if (v > 60000) v = 60000;
     if (v != hal_lock_hold_ms) hal_log("LockHoldMs %lu (was %lu): CreateSurfaceEx stays inside that long", v, hal_lock_hold_ms);
     hal_lock_hold_ms = v;
@@ -344,19 +353,100 @@ void hal_lock_settings(void)
     census_on = v;
 }
 
-void hal_hold(void)
+void hal_hold(const DWORD *save)
 {
     DWORD n = hal_lock_hold_ms, t0;
-    if (!n) return;
+    if (!n || ((save[0] & SV_LOCKED) && !(save[0] & SV_OUTER))) return;    /* LockOff: every one */
     t0 = GetTickCount();
     while (GetTickCount() - t0 < n) Sleep(1);
 }
 
-/* Which process is inside a HAL entry point (every callback goes through
- * hal_enter/hal_leave): a call from another process meanwhile is logged,
- * as the HAL's state is shared and nothing serialises it but the callers.
- * The first calls after a change of process are logged too (a budget of
- * 300), which shows what a second DirectDraw process asked for. */
+/* ------------------------------------------------------------ the HAL lock */
+
+/* The HAL lock (lock.h; docs/plans/hal-lock-plan.md section 5): one
+ * recursive lock in the shared data around every entry point, taken in
+ * hal_enter and given back in hal_leave, also by DriverInit and DllMain.
+ * Its hooks: KERNEL32's thread and process ids, hal_process_alive,
+ * GetTickCount, Sleep (a VxDCall into VWIN32, no thunk: legal with the
+ * Win16 lock held), and hal_log, which needs no lock (interlocked slots)
+ * and touches the profile only for the lock's owner. */
+static void lock_note(char *b);
+#define HL_TID() GetCurrentThreadId()
+#define HL_PID() GetCurrentProcessId()
+#define HL_ALIVE(p) hal_process_alive(p)
+#define HL_TICK() GetTickCount()
+#define HL_SLEEP(ms) Sleep(ms)
+#define HL_LOG(...) hal_log(__VA_ARGS__)
+#define HL_NOTE(b) lock_note(b)
+#include "lock.h"
+
+static struct hal_lock L;
+
+/* the loud line's end: what the channel holds unkicked (read without the
+ * lock), and whether the waiter holds the Win16 lock (then all 16-bit
+ * code waits with it) */
+static void lock_note(char *b)
+{
+    DWORD w16 = K32_ConfirmWin16Lock();
+    wsprintfA(b, "; unkicked words %lu; the waiter %s the Win16 lock", chan_pending_words(),
+              w16 ? "holds" : "does not hold");
+}
+
+/* the calling thread may touch the shared data: it owns the lock, or there
+ * is none (LockOff) */
+BOOL hal_inside(void)
+{
+    return hal_lock_off || L.owner == GetCurrentThreadId();
+}
+
+void hal_lock_report(const char *when)
+{
+    hal_log("lock (%s): taken %lu, waited %lu (%lu ms, at most %lu ms), owner gone %lu, taken over after 10 s %lu, "
+            "abandoned %lu, late leaves %ld; now %s",
+            when, L.n_taken, L.n_waited, L.wait_ms, L.max_wait_ms, L.n_dead, L.n_stolen, L.n_abandoned, (long)L.n_late,
+            L.owner ? "owned" : "free");
+}
+
+/* save[0]: SV_* flags; save[1]: the thread id; save[2]: the entry point
+ * (the lock's) or the previous in_pid (LockOff); save[3]: the previous
+ * in_what (LockOff) */
+static DWORD lock_take(const char *what, DWORD *save, u32 lflags)
+{
+    struct hl_took t;
+    int why;
+    unsigned long long p0 = prof_on ? prof_tsc() : 0;
+    save[1] = GetCurrentThreadId();
+    save[2] = (DWORD)what;
+    why = hal_lock_enter(&L, what, (uptr)save, lflags, &t);
+    save[0] = SV_LOCKED | (why != HL_NESTED ? SV_OUTER : 0);
+    if (prof_on && hal_inside()) prof_lock_wait_(t.waited_ms ? prof_tsc() - p0 : 0);
+    return save[0];
+}
+
+static void lock_give(const DWORD *save)
+{
+    if (save[0] & SV_LOCKED) hal_lock_leave(&L, save[1], (const char *)save[2]);
+}
+
+/* DllMain's: the lock alone (no logging of its own, no flip poll, no
+ * VxD handle opened inside the loader's call) */
+void hal_lock_dllmain(const char *what, DWORD *save, BOOL process_gone)
+{
+    save[0] = 0;
+    if (!hal_lock_off) lock_take(what, save, process_gone ? HL_F_OWN_PID_GONE : 0);
+}
+
+void hal_unlock_dllmain(const DWORD *save)
+{
+    lock_give(save);
+}
+
+/* ------------------------------------------------------------ hal_enter */
+
+/* Which process is inside a HAL entry point, without the lock (LockOff):
+ * a call from another process meanwhile is logged. The first calls after
+ * a change of process are logged in both modes (a budget of 300), which
+ * shows what a second DirectDraw process asked for. */
 static volatile DWORD in_pid, in_t0, last_pid, switches;
 static const char *volatile in_what;
 
@@ -375,32 +465,43 @@ void hal_drop_dead_batch(void)
     last_enter = me;
 }
 
-void hal_enter(const char *what, DWORD *save)
+void hal_enter_flags(const char *what, DWORD *save, DWORD flags)
 {
-    DWORD me;
+    DWORD me = GetCurrentProcessId();
+    if (!hal_lock_off) {
+        lock_take(what, save, 0);
+    } else {
+        save[0] = in_pid ? 0 : SV_OUTER;        /* outermost: nobody inside (as before the lock) */
+        save[1] = GetCurrentThreadId();
+        save[2] = in_pid;
+        save[3] = (DWORD)in_what;
+        if (in_pid && in_pid != me)
+            hal_log("%s (pid %lx) entered while %s (pid %lx) is inside for %lu ms", what, me, in_what ? in_what : "?",
+                    in_pid, GetTickCount() - in_t0);
+        in_pid = me;
+        in_what = what;
+        in_t0 = GetTickCount();
+    }
     if (census_on) census_count(what);
-    hal_drop_dead_batch();
-    me = GetCurrentProcessId();
-    save[0] = in_pid;
-    save[1] = (DWORD)in_what;
-    if (in_pid && in_pid != me)
-        hal_log("%s (pid %lx) entered while %s (pid %lx) is inside for %lu ms", what, me, in_what ? in_what : "?",
-                in_pid, GetTickCount() - in_t0);
+    if ((save[0] & SV_OUTER) || !(save[0] & SV_LOCKED)) hal_drop_dead_batch();  /* LockOff: at every entry, as before */
     if (me != last_pid) {
         if (switches < 300) hal_log("pid %lx: %s (after pid %lx)", me, what, last_pid);
         switches++;
         last_pid = me;
     }
-    in_pid = me;
-    in_what = what;
-    in_t0 = GetTickCount();
     if (prof_on) prof_enter_();         /* PROF_ENTRY retags it for the entries counted apart */
-    if (!save[0]) flip_poll();          /* vsync off: a start waiting for the display's take point */
+    /* vsync off: a start waiting for the display's take point; not in
+     * Flip, which writes the newer target itself */
+    if ((save[0] & SV_OUTER) && !(flags & HAL_E_NOPOLL)) flip_poll();
 }
 
 void hal_leave(const DWORD *save)
 {
     if (prof_on) prof_leave_();         /* may log the profile's summary (every 2 s) */
-    in_pid = save[0];
-    in_what = (const char *)save[1];
+    if (save[0] & SV_LOCKED) {
+        lock_give(save);
+    } else {
+        in_pid = save[2];
+        in_what = (const char *)save[3];
+    }
 }

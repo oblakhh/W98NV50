@@ -770,6 +770,15 @@ static LPDIRECTDRAW parent_dd;
 
 /* video memory and the VxD's BOs back where they were (polled up to 10 s:
  * DDHELP's cleanup and the VxD's reclaim may take a moment) */
+/* the BOs that stay once the first Direct3D context has drawn (the 3D
+ * buffers, 20 MB, until the DLL goes): a child draws once before the
+ * parent counts, so the count after compares like with like */
+static void warm_up(void)
+{
+    CHILD w;
+    if (spawn(&w, "mix 2")) reap(&w, 60000);
+}
+
 static void leak_check(const char *what, DWORD free0, const struct nv50_bo_stats_out *s0, BOOL have0)
 {
     struct nv50_bo_stats_out s;
@@ -797,9 +806,12 @@ static void sub_stress(DWORD secs, const char *list)
     CHILD c[8];
     char role[8][16];
     struct nv50_bo_stats_out s0;
-    DWORD free0 = vid_free(parent_dd), code, i, n = 0, k3 = 0;
-    BOOL have0 = bo_stats(&s0);
+    DWORD free0, code, i, n = 0, k3 = 0;
+    BOOL have0;
     const char *p = list ? list : "dd,tex7,d3d8,d3d8";
+    warm_up();
+    free0 = vid_free(parent_dd);
+    have0 = bo_stats(&s0);
     while (*p && n < 8) {
         char name[8];
         int j = 0;
@@ -847,8 +859,11 @@ static void sub_kill(DWORD n)
     CHILD d3, k, dd;
     HANDLE iter = CreateEventA(NULL, FALSE, FALSE, EV_ITER);
     struct nv50_bo_stats_out s0;
-    DWORD free0 = vid_free(parent_dd), code, i, killed = 0;
-    BOOL have0 = bo_stats(&s0);
+    DWORD free0, code, i, killed = 0;
+    BOOL have0;
+    warm_up();
+    free0 = vid_free(parent_dd);
+    have0 = bo_stats(&s0);
     say("kill: %lu children terminated inside the tex7 loop; LockOff %lu, LockHoldMs %lu", n, reg_get("LockOff"),
         reg_get("LockHoldMs"));
     ResetEvent(stop_ev);

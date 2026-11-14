@@ -106,7 +106,7 @@ static void log_surface(const char *what, LPDDRAWI_DDRAWSURFACE_LCL s)
 static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d);
 DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("ContextCreate", save);
     r = ContextCreate32_body(d);
     hal_leave(save);
@@ -174,7 +174,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
 static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d);
 DWORD WINAPI ContextDestroy32(LPD3DHAL_CONTEXTDESTROYDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("ContextDestroy", save);
     r = ContextDestroy32_body(d);
     hal_leave(save);
@@ -206,6 +206,7 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
             if (c->tokens[i]) hal_log("  token %lu: %lu", i, c->tokens[i]);
     }
     prof_context(c->id, FALSE);         /* the profile's summary of the context */
+    hal_lock_report("ContextDestroy");
     d3d_decl_forget(c->id);
     ZeroMemory(c, sizeof *c);
     d->ddrval = DD_OK;
@@ -215,7 +216,7 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
 static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d);
 DWORD WINAPI ContextDestroyAll32(LPD3DHAL_CONTEXTDESTROYALLDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("ContextDestroyAll", save);
     r = ContextDestroyAll32_body(d);
     hal_leave(save);
@@ -531,9 +532,9 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
 static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d);
 DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("CreateSurfaceEx", save);
-    hal_hold();                         /* LockHoldMs (the lock's tests) */
+    hal_hold(save);                     /* LockHoldMs (the lock's tests) */
     r = CreateSurfaceEx32_body(d);
     hal_leave(save);
     return r;
@@ -562,7 +563,7 @@ static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d)
 static DWORD GetDriverState32_body(LPDDHAL_GETDRIVERSTATEDATA d);
 DWORD WINAPI GetDriverState32(LPDDHAL_GETDRIVERSTATEDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("GetDriverState", save);
     r = GetDriverState32_body(d);
     hal_leave(save);
@@ -579,7 +580,7 @@ static DWORD GetDriverState32_body(LPDDHAL_GETDRIVERSTATEDATA d)
 static DWORD DestroyDDLocal32_body(LPDDHAL_DESTROYDDLOCALDATA d);
 DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("DestroyDDLocal", save);
     r = DestroyDDLocal32_body(d);
     hal_leave(save);

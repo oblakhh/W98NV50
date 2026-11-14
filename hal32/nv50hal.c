@@ -163,7 +163,8 @@ void hal_log(const char *fmt, ...)
     char buf[sizeof prefix - 1 + 1025 + 2];
     va_list ap;
     int n;
-    PROF_PUSH(PC_LOG);
+    BOOL prof = prof_on && hal_inside();  /* a thread waiting for the lock must not touch the profile's stack */
+    if (prof) prof_push_(PC_LOG);
     CopyMemory(buf, prefix, sizeof prefix - 1);
     va_start(ap, fmt);
     n = wvsprintfA(buf + sizeof prefix - 1, fmt, ap);
@@ -174,7 +175,7 @@ void hal_log(const char *fmt, ...)
     buf[n++] = '\r';
     buf[n++] = '\n';
     log_out(buf, (DWORD)n);
-    PROF_POP(PC_LOG);
+    if (prof) prof_pop_(PC_LOG);
 }
 
 /* ------------------------------------------------------------ registry */
@@ -208,7 +209,7 @@ static DWORD far16(const void *p)
 static DWORD GetDriverInfo32_body(LPDDHAL_GETDRIVERINFODATA d);
 static DWORD WINAPI GetDriverInfo32(LPDDHAL_GETDRIVERINFODATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("GetDriverInfo", save);
     r = GetDriverInfo32_body(d);
     hal_leave(save);
@@ -261,7 +262,18 @@ static void fill_modes(HALAREA *a)
     }
 }
 
+static DWORD DriverInit_body(DWORD context);
 DWORD WINAPI DriverInit(DWORD context)
+{
+    DWORD save[HAL_SAVE], r;
+    hal_lock_settings();                /* the lock's switches (vxd.c), read here and at ContextCreate */
+    hal_enter_flags("DriverInit", save, HAL_E_NOPOLL);  /* the census counts it there */
+    r = DriverInit_body(context);
+    hal_leave(save);
+    return r;
+}
+
+static DWORD DriverInit_body(DWORD context)
 {
     HALAREA *a;
     DDHALINFO *hi;
@@ -274,8 +286,6 @@ DWORD WINAPI DriverInit(DWORD context)
     }
     a = (HALAREA *)((BYTE *)blk + NV50DD_HAL_AREA_OFF);
     hi = &a->info;
-    hal_lock_settings();                /* the lock's switches (vxd.c), read here and at ContextCreate */
-    hal_census("DriverInit");
     ZeroMemory(a, sizeof *a);
     chan_init();
 
@@ -399,11 +409,11 @@ DWORD WINAPI DriverInit(DWORD context)
  * is never taken for gone (OpenProcess opens any live pid on Win9x); a
  * dead one whose pid a new process took keeps the buffers (a leak, as
  * before). A process the table cannot hold counts in `untracked`, which
- * keeps them too. */
+ * keeps them too. The table and the 3D buffers' teardown are the HAL
+ * lock's (DllMain takes it, hal_lock_dllmain). */
 #define MAX_ATTACHED 64
 static DWORD attached[MAX_ATTACHED];
 static LONG untracked;
-static volatile LONG finishing;         /* one d3dhw_fini at a time (two last detaches at once) */
 
 static void attach_note(DWORD pid)
 {
@@ -466,18 +476,27 @@ __attribute__((target("no-sse,fpmath=387"))) BOOL WINAPI DllMain(HINSTANCE inst,
         return FALSE;
     }
     if (reason == DLL_PROCESS_ATTACH) {
+        DWORD save[HAL_SAVE];
         hal_instance = inst;
         DisableThreadLibraryCalls(inst);
+        hal_lock_dllmain("DllMain attach", save, FALSE);
         hal_census("DllMain attach");
         attach_note(GetCurrentProcessId());
+        hal_unlock_dllmain(save);
     } else if (reason == DLL_PROCESS_DETACH) {
-        hal_census(reserved ? "DllMain detach (process exit)" : "DllMain detach (FreeLibrary)");
-        if (detach_last(GetCurrentProcessId()) && blk && !__sync_lock_test_and_set(&finishing, 1)) {
+        DWORD save[HAL_SAVE];
+        const char *what = reserved ? "DllMain detach (process exit)" : "DllMain detach (FreeLibrary)";
+        /* at process exit every other thread of the process is gone: an
+         * owner of this process is taken over at once */
+        hal_lock_dllmain(what, save, reserved != NULL);
+        hal_census(what);
+        if (detach_last(GetCurrentProcessId()) && blk) {
             hal_drop_dead_batch();      /* d3dhw_fini kicks: not a dead process's words */
             d3dhw_fini();               /* the DLL goes: the 3D buffers with it */
-            __sync_lock_release(&finishing);
+            hal_lock_report("last detach");
         }
         vxd_close();
+        hal_unlock_dllmain(save);
     }
     return TRUE;
 }

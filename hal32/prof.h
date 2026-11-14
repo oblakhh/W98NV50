@@ -64,6 +64,8 @@ enum {
     PW_INIT,        /* channel and 3D buffers set up, torn down */
     PW_VBLANK,      /* WaitForVerticalBlank */
     PW_TEXCONV,     /* a converted texture upload (L6V5U5): the level's last writer done */
+    PW_HALLOCK,     /* hal_enter: the HAL lock held by another thread (outside the entry's time; passed:
+                     * taken at once) */
     PW_N
 };
 #define PC_N (PC_WAIT + PW_N)
@@ -127,6 +129,7 @@ void prof_wait_check_(int site);        /* a wait site was reached and had nothi
 void prof_ring_wait_(DWORD polls);      /* pb.c's wait callback (no push: it ends when pb_space returns) */
 void prof_flip_still_(BOOL still);      /* Flip refused (TRUE) or accepted (FALSE) */
 void prof_vxd_(DWORD code, unsigned long long ticks);
+void prof_lock_wait_(unsigned long long ticks);     /* hal_enter, with the lock taken: waited that long (0: not) */
 extern DWORD prof_k[PK_N];
 extern unsigned long long prof_b[PB_N];
 

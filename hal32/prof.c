@@ -3,8 +3,9 @@
  * calibrated once against QueryPerformanceCounter, the summary blocks.
  *
  * The accumulators are the DLL's shared data like everything else here
- * (DirectDraw serialises the HAL's entries, hal.h), so the stack of open
- * categories is one for the whole system. A pop finds its category on the
+ * (the HAL lock serialises the entries, hal.h), so the stack of open
+ * categories is one for the whole system; only the lock's owner touches
+ * it (hal_log checks hal_inside). A pop finds its category on the
  * stack, so an early return that skips a pop costs accuracy, never the
  * stack (what lies above is closed with it); a pop with nothing to match
  * is ignored.
@@ -156,6 +157,16 @@ void prof_flip_still_(BOOL still)
     }
 }
 
+void prof_lock_wait_(u64t ticks)
+{
+    if (!ticks) {
+        iv.chk[PW_HALLOCK]++;
+        return;
+    }
+    iv.n[PC_WAIT + PW_HALLOCK]++;
+    iv.t[PC_WAIT + PW_HALLOCK] += ticks;
+}
+
 void prof_vxd_(DWORD code, u64t ticks)
 {
     int s = vxd_slot(code);
@@ -257,7 +268,7 @@ static const char *const cat_names[PC_WAIT] = {
 };
 static const char *const wait_names[PW_N] = {
     "flip_gpu", "flip_line", "flip_lead", "onscreen", "lock", "blt", "sysblt", "gdi", "ring", "pb", "texblt", "texfree",
-    "progreset", "free", "init", "vblank", "texconv"
+    "progreset", "free", "init", "vblank", "texconv", "hallock"
 };
 static const char *const ent_names[PE_N] = { "dp2", "clear", "flip", "lock", "blt", "other" };
 static const char *const k_names[PK_N] = {
@@ -341,6 +352,8 @@ static void report(const ACC *a, const char *what)
         ln_f(&l, a->nheld / per); ln_s(&l, "x"); ln_f(&l, (double)a->held * us / a->nheld); ln_s(&l, "us");
     }
     hal_log("%s", l.buf);
+
+    hal_lock_report(what);
 
     ln_start(&l, head);
     ln_s(&l, "counts/"); ln_s(&l, unit); ln_s(&l, ":");

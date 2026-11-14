@@ -144,6 +144,14 @@ BOOL chan_unkicked(void)
     return chan_ready() && (PB()->cur != PB()->seg_start || PB()->ib_put != PB()->ib_kicked);
 }
 
+DWORD chan_pending_words(void)
+{
+    struct pb *p;
+    if (!chan_ready()) return 0;
+    p = PB();
+    return p->cur >= p->seg_start ? p->cur - p->seg_start : p->size_words - p->seg_start + p->cur;
+}
+
 void chan_drop_dead(DWORD pid)
 {
     u32 n;
@@ -548,7 +556,7 @@ static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
 static DWORD Blt32_body(LPDDHAL_BLTDATA d);
 DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("Blt", save);
     PROF_ENTRY(PE_BLT);
     r = Blt32_body(d);
@@ -712,7 +720,7 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
 static DWORD GetBltStatus32_body(LPDDHAL_GETBLTSTATUSDATA d);
 DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("GetBltStatus", save);
     r = GetBltStatus32_body(d);
     hal_leave(save);

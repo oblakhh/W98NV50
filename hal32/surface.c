@@ -457,7 +457,7 @@ static HRESULT chain_alloc(LPDDHAL_CREATESURFACEDATA d)
 static DWORD CanCreateSurface32_body(LPDDHAL_CANCREATESURFACEDATA d);
 DWORD WINAPI CanCreateSurface32(LPDDHAL_CANCREATESURFACEDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("CanCreateSurface", save);
     r = CanCreateSurface32_body(d);
     hal_leave(save);
@@ -484,7 +484,7 @@ static DWORD CanCreateSurface32_body(LPDDHAL_CANCREATESURFACEDATA d)
 static DWORD CreateSurface32_body(LPDDHAL_CREATESURFACEDATA d);
 DWORD WINAPI CreateSurface32(LPDDHAL_CREATESURFACEDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("CreateSurface", save);
     r = CreateSurface32_body(d);
     hal_leave(save);
@@ -531,7 +531,7 @@ static DWORD CreateSurface32_body(LPDDHAL_CREATESURFACEDATA d)
 static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d);
 DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("DestroySurface", save);
     r = DestroySurface32_body(d);
     hal_leave(save);
@@ -578,7 +578,7 @@ static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d)
 static DWORD Lock32_body(LPDDHAL_LOCKDATA d);
 DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("Lock", save);
     PROF_ENTRY(PE_LOCK);
     r = Lock32_body(d);
@@ -625,7 +625,7 @@ static DWORD Lock32_body(LPDDHAL_LOCKDATA d)
 static DWORD GetAvailDriverMemory32_body(LPDDHAL_GETAVAILDRIVERMEMORYDATA d);
 DWORD WINAPI GetAvailDriverMemory32(LPDDHAL_GETAVAILDRIVERMEMORYDATA d)
 {
-    DWORD save[2], r;
+    DWORD save[HAL_SAVE], r;
     hal_enter("GetAvailDriverMemory", save);
     r = GetAvailDriverMemory32_body(d);
     hal_leave(save);

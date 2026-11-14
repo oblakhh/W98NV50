@@ -4,8 +4,13 @@
  * The DLL's data is shared by every process (all sections shared,
  * w9xfix.py shared): globals here exist once for the whole system, and
  * per-process state (the VxD handle) sits in tables keyed by process id.
- * DirectDraw serialises calls into the HAL with its own cross-process
- * lock, so the tables need no lock of their own.
+ * Every entry point runs between hal_enter and hal_leave, which take and
+ * give back the HAL lock (vxd.c, lock.h; docs/plans/hal-lock-plan.md):
+ * one thread at a time is inside, whatever the runtime's own locks do
+ * (in the runs on record they serialise the callbacks too, the Win16
+ * lock and another that DriverInit and DllMain lie outside of;
+ * docs/ddi/runtime.md section 5). What a thread does without the lock:
+ * hal_log, vxd()'s handle table (interlocked), hal_process_alive.
  */
 #ifndef NV50HAL_H
 #define NV50HAL_H
@@ -32,13 +37,31 @@ DWORD hal_reg_dword(const char *name);
 DWORD vxd_call(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size);   /* 0 or a Win32 error */
 /* LOG_WRITE of n bytes at s (n 0: only the answer, into out if not NULL) */
 DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
-/* HAL entry tracing: another process's call while one is inside is logged */
-void hal_enter(const char *what, DWORD *save);
+/* Every entry point: DWORD save[HAL_SAVE]; hal_enter("Name", save); ...;
+ * hal_leave(save). hal_enter takes the HAL lock (it waits for it, loudly
+ * after 3 s, and takes it over from a dead owner or after 10 s), and
+ * counts the entry for the profile; at the outermost entry it polls a
+ * pending flip (not with HAL_E_NOPOLL: Flip writes the newer target
+ * itself, DriverInit is not a call of the running application). With
+ * LockOff it takes no lock and logs another process's entry while one is
+ * inside, as before the lock. */
+#define HAL_SAVE 4
+#define SV_LOCKED 1u                    /* save[0]: this call went through the lock */
+#define SV_OUTER  2u                    /* save[0]: the outermost entry of this thread */
+#define HAL_E_NOPOLL 1u
+void hal_enter_flags(const char *what, DWORD *save, DWORD flags);
+#define hal_enter(what, save) hal_enter_flags(what, save, 0)
 void hal_leave(const DWORD *save);
-/* the lock's registry switches (LockHoldMs; plan section 5.7): DriverInit, ContextCreate */
+BOOL hal_inside(void);                  /* this thread owns the lock, or LockOff */
+void hal_lock_report(const char *when); /* the lock's statistics, one line */
+/* DllMain: the lock alone; process_gone: DLL_PROCESS_DETACH at process
+ * termination (an owner of this process is taken over at once) */
+void hal_lock_dllmain(const char *what, DWORD *save, BOOL process_gone);
+void hal_unlock_dllmain(const DWORD *save);
+/* the lock's registry switches (LockOff, LockHoldMs, LockCensus; plan section 5.7): DriverInit, ContextCreate */
 void hal_lock_settings(void);
-extern DWORD hal_lock_hold_ms;
-void hal_hold(void);                    /* CreateSurfaceEx: stay inside LockHoldMs ms */
+extern DWORD hal_lock_off, hal_lock_hold_ms;
+void hal_hold(const DWORD *save);       /* the outermost CreateSurfaceEx: stay inside LockHoldMs ms */
 void hal_census(const char *what);      /* LockCensus: DriverInit and DllMain, which have no hal_enter */
 void  vxd_close(void);
 /* BO_OWN (api.h): the BO is this process's, so the VxD frees it if
@@ -158,6 +181,7 @@ extern DWORD vid_gpu_used;               /* the HAL's GPU-only copies, against v
 void  chan_init(void);                  /* DriverInit: create or take over the channel */
 BOOL  chan_ready(void);
 BOOL  chan_unkicked(void);              /* methods written and not handed to the GPU */
+DWORD chan_pending_words(void);         /* how many words of them (the lock's loud line; read without the lock) */
 /* Forget them (pb_drop_unkicked): their writer, pid, died inside the HAL
  * (End Task), and they may name its memory, which the VxD frees at its
  * Destroy_Process. The cached 2D and 3D state is emitted again. */
