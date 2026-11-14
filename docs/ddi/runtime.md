@@ -50,8 +50,10 @@ In short (2026-11-02, `ddtest`, debugcon log):
   DestroyDDLocal follows the release of the enumeration's object
   (d3d-handshake.md, 2026-11-03). Not always: in the boots of 2026-11-14
   DriverInit ran once (`call 1` in its log line) while `haltest` made
-  hundreds of DirectDraw objects in other processes; what brings it again
-  (a mode change, the first object after the desktop's) is **unverified**.
+  hundreds of windowed DirectDraw objects in other processes, and 32
+  times and more in one 3DMark2001 SE run (full screen, mode changes);
+  that a mode change or exclusive mode is what brings it is
+  **unverified**.
 - **The HAL is not loaded into the application.** After DirectDrawCreate
   and many HAL calls, `GetModuleHandle("NV50HAL.DLL")` in ddtest returns
   NULL; the callbacks are reached at their shared-arena addresses
@@ -310,9 +312,9 @@ What the software emulation does, as ddtest measured it against the HAL
   and DrawPrimitives2 (DX7 and DX8 contexts) with it on every call;
   GetDriverInfo 88 with, 64 without (d3d8test's process);
   CreateSurfaceEx 136 with, more than 4096 without (d3d8test's process
-  and a DX7 child of `ddtest reclaim`). The Win16 lock is the runtime's
-  serialisation across processes; an entry that arrives without it can
-  overlap any other. Not counted: DriverInit, DllMain, GetFlipStatus, the
+  and a DX7 child of `ddtest reclaim`). The Win16 lock is not the
+  runtime's only serialisation across processes: entries without it did
+  not overlap any other either (below). Not counted: DriverInit, DllMain, GetFlipStatus, the
   Clear callbacks, ContextDestroyAll, 3DMark2001 and games
   (docs/plans/hal-lock-plan.md §2).
 - **The D3D8 runtime hands a state block over whole**: STATESET BEGIN,
@@ -332,7 +334,14 @@ What the software emulation does, as ddtest measured it against the HAL
   of its GetDriverInfo, a DriverInit; every other entry of those runs
   (Blt, Lock, CanCreateSurface, CreateSurface, DestroySurface,
   DrawPrimitives2, ContextCreate, ContextDestroy, DestroyDDLocal,
-  GetAvailDriverMemory) with it.
+  GetAvailDriverMemory) with it. 3DMark2001 SE's default run (counts at
+  the last power of two logged, so lower bounds): CreateSurfaceEx 8192
+  with, 14765 without; GetDriverInfo 406 with, 512 without; DriverInit 32
+  without; with it every one of DrawPrimitives2 (262144), Flip (65536),
+  ValidateTextureStageState (16384), DestroySurface, Lock, Blt,
+  CreateSurface, CanCreateSurface, ContextCreate, ContextDestroy,
+  DestroyDDLocal, GetAvailDriverMemory. Not called by it: Clear, Clear2,
+  SetRenderTarget, GetFlipStatus, ContextDestroyAll, GetDriverState.
 - **HAL entries do not overlap, even those without the Win16 lock**
   (`haltest stress`, 2026-11-14): with every CreateSurfaceEx kept inside
   20 ms (LockHoldMs 20, `Sleep(1)` in a loop) beside a dd, a tex7 and two

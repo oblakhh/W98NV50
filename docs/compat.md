@@ -170,6 +170,7 @@ Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
 | 2026-11-10 | forced 4x FSAA, uncompressed | **9259** | see "FSAA" |
 | 2026-11-10 | 4x, colour compression | **10338** | |
 | 2026-11-10 | 4x, colour and Z compression | **12249** | |
+| 2026-11-14 | the HAL lock (item 11), card B, quiet host, alternating LockOff 0 / 1 | lock on **23316, 23207, 23229** (mean 23251); off **23266, 23229, 23290** (mean 23262) | the difference (-0.05 %) is inside the run-to-run spread (0.5 %); 1121325 gave 23323. About 0.69 million lock acquisitions a run, none waited. Per test, on1 / off1: Car Chase 323.3/158.0 vs 325.0/155.4, Dragothic 330.1/187.8 vs 329.9/187.3, Lobby 335.3/187.6 vs 335.0/187.8, Nature 138.0/137.9, fill 3055/13615 vs 3040/13628, high polygon 145.6/81.5 vs 145.4/81.6, EMBM 539.9/537.9, DOT3 279.2/279.2, VS 301.5/303.0, PS 670.9/667.6, APS 280.8/279.8, sprites 37.4/36.5 |
 
 The bisection runs (vsync off, 1024x768x32, EIZO primary at 60 Hz, second
 screen off, builds from separate worktrees), per test (Car Chase,

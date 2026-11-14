@@ -5,7 +5,7 @@ lives and what closes it. When an item is closed, the finding goes into
 the knowledge base (`docs/hw/`, `docs/ddi/`, `docs/compat.md`,
 `docs/environment.md`) and the item is deleted here; what was decided
 goes into `docs/history.md` if it matters later. State of the branch
-`p0-hw-bringup`, 2026-11-13.
+`p0-hw-bringup`, 2026-11-14.
 
 The order of work is in `docs/roadmap.md`. Facts measured on the card
 are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
@@ -51,28 +51,47 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
 
 In the agreed order:
 
-1. **A lock around the HAL entry points across processes** (item 11).
-   Plan: `docs/plans/hal-lock-plan.md` (2026-11-14; not implemented).
-   The draw state (`call`), the state-block arena and the surface handle
-   table are shared. The runtime serialises most entry points with the
-   Win16 lock, but not CreateSurfaceEx and GetDriverInfo from Direct3D 8
-   (measured 2026-11-14, `docs/ddi/runtime.md` §5), and a process that
-   dies inside leaves its state behind ("DestroySurface entered while
-   DrawPrimitives2 is inside", 3DMark2001, 2026-11-07, was such a
-   death). Covers: one state-block recording at a time across all
-   processes (a second context's BEGIN is refused and its tokens execute
-   instead; another process's EXECUTE can walk the arena while a
-   recording compacts it).
-2. **SEH / crash protection** (item 12): a fault inside a HAL callback
+1. **SEH / crash protection** (item 12): a fault inside a HAL callback
    hangs Windows, because the runtime catches it while holding its locks
    (seen twice on 2026-11-03: the msvcrt import and a stale surface
    local). MinGW C has no `__try`: validate pointers before use or put a
-   small SEH frame in assembly around the callback bodies.
-3. **A windowed DOS box (mini-VDD)**: the windowed DOS box shows stale
+   small SEH frame in assembly around the callback bodies. The HAL lock
+   (item 11, done 2026-11-14) is ready for it: the handler calls
+   `hal_leave_fault(save)`; until then a caught fault leaves the lock
+   owned, and the next entry of the same thread (the abandon rule) or
+   another after 10 s takes it over (docs/plans/hal-lock-plan.md).
+2. **A windowed DOS box (mini-VDD)**: the windowed DOS box shows stale
    text after a full-screen round trip; the VxD registers no mini-VDD
    functions with VDD.
 
 Also in this track:
+
+- **A D3D8 process draws with an old texture beside another DirectDraw
+  process** (`haltest stress 15 d3d8,tex7`, or the default `haltest
+  stress`, 2026-11-14): the centre of its quad, which must be the newest
+  of its four textures (each made, filled through LockRect, drawn and
+  read back once), is the texture released four iterations before or
+  white in 0.03 to 1 % of its draws (once 90 % of one child's 130 000);
+  none in 98 334 draws alone, 1 in 28 361 once. The same with and without
+  the HAL lock (LockOff), and no two entries ever overlapped: not a race
+  but state shared between processes or contexts. Suspects: the DX8
+  runtime reusing a released managed texture's video copy at the same
+  record and address while the HAL keeps the old texture's block-linear
+  copy (`hal32/d3d/texture.c` tex_of: `tex[r->tex_slot]` still names the
+  record), or the TEXBLT/upload order. Next: log the record, handle,
+  `tex_slot` and the upload decision for a wrong draw.
+- **TerminateProcess inside DirectDraw wedges DDRAW.DLL's other
+  clients** (runtime.md section 10, 2026-11-14): after two to four kills
+  of a DX7 process inside CreateSurfaceEx, the next DX7 or DirectDraw
+  process stops inside DirectDraw for good (the HAL sees no entry of it),
+  while a D3D8 process goes on. The HAL's part is right (each death taken
+  over at once); whether the runtime leaves its cross-process lock owned,
+  and whether End Task of a hung game does the same, is open.
+- **The census of games** (LockCensus, item 11 step 8): which entries a
+  DX7 and a DX8 game of `tests/games.md` send without the Win16 lock
+  (3DMark2001 SE's are in `docs/ddi/runtime.md` section 5), and
+  GetFlipStatus, Clear, Clear2, SetRenderTarget, GetDriverState, which no
+  run of 2026-11-14 called. The games need hands on the keyboard.
 
 - **Records of a process nobody cleans up after**: the HAL's SURFRECs,
   `vid_used`, contexts, state blocks and vertex declarations of a process
@@ -358,6 +377,14 @@ Also in this track:
   of scope).
 
 ## 7. Environment
+
+- **`make test` fails with the installed card's ROM**: `test_bios`
+  defaults to `~/win98/gts250.rom`, which since the card swap of
+  2026-11-14 is card B's (62.92.AF.00.0B), while its fixture
+  (`core/tests/bios/gts250-scripts.txt`) is card A's listing: 459
+  failures. With `NV50_TEST_ROM=~/win98/gts250-62.92.89.00.07-oldcard.rom`
+  it passes. Either a fixture per card or the default path pointing at
+  card A's image.
 
 - **SMB share for the guest**: QEMU's built-in `smb=` cannot enable SMB1,
   which Win98 needs and current Samba disables; the way is an smbd of our

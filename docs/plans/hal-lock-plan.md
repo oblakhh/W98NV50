@@ -1,8 +1,10 @@
 # Item 11: a lock around the HAL entry points
 
-Plan, 2026-11-14 (stabilisation item 11, `docs/open-points.md` §2). Nothing
-below is implemented yet. Facts carry their evidence; what is not
-established is marked **unverified**. Measurements of 2026-11-14 are from
+Plan, 2026-11-14 (stabilisation item 11). **Implemented on 2026-11-14**:
+the steps and their commits are in section 12, what the implementation
+found and changed in section 11; sections 0-10 are the plan as written,
+and where they disagree with section 11, section 11 holds. Facts carry
+their evidence; what is not established is marked **unverified**. Measurements of 2026-11-14 are from
 the Win98 SE VM (KERNEL32 4.10.2222, DirectX 9.0c runtime), debugcon
 log, with a temporary instrumented nv50hal.dll that is not in the
 repository.
@@ -627,3 +629,34 @@ changed. Evidence in `docs/ddi/runtime.md` section 5 and the commits.
    recording before its first token): "the lowest block at or above
    top" chose the same empty block again. Compaction now walks the blocks
    in (offset, index) order.
+9. **Step 8 half done.** LockCensus is in (item 1 above); its table
+   from 3DMark2001 SE is in runtime.md section 5. The two games are not:
+   they need someone at the keyboard (`docs/open-points.md`). The 3 s
+   line says whether the waiter holds the Win16 lock (`haltest abandon`:
+   it did, a CanCreateSurface).
+10. **The cost is on record in `docs/compat.md` and `docs/testing.md`,
+   not `docs/hw/STATUS.md`**, which became the phase-gate log on
+   2026-11-13. The profile's per-entry time was not used for the A/B:
+   with 0.69 million acquisitions a 3DMark2001 run and the 3DMarks
+   within 0.05 % (inside the 0.5 % spread between runs), the lock's cost
+   is below what a profile run's own probes would show.
+
+## 12. Steps and commits (2026-11-14, branch `p0-hw-bringup`)
+
+| # | Step | Commit | Check |
+| --- | --- | --- | --- |
+| 1 | `hal32/lock.h`, `hal32/tests/test_lock.c` | dd0c50b | `make test` (test_lock: exclusion, nesting, abandon, dead owner, pid window, loud line, 10 s takeover, late leave) |
+| 2 | `LockHoldMs` | a921768 | LockHoldMs 20, d3d8test 0 failures |
+| 8 | LockCensus (moved before step 3) | ddbdfb3 | the counts per process in runtime.md section 5 |
+| 3 | `tools/win98/haltest`, the unlocked baseline | 38d35c0 | no overlap at all (section 11 item 2) |
+| - | blt: a fill leaves the cached 2D source unknown (found by haltest) | 6cfe0e1 | `haltest mix` 296 of 300 wrong before, 0 after |
+| 4 | `procs[]` slots by compare-exchange | 6352a2c | ddtest, d3d8test 0 failures; no "VxD handle ... dropped" |
+| 5 | the lock in hal_enter/hal_leave, DriverInit, DllMain; LockOff; stats; PW_HALLOCK | 59c7e81 | stress 60 (LockHoldMs 20) and 100 (0): 0 waits, as LockOff |
+| 6 | hal_recover; LockTest (+ LockTestPid) | 18f13c5 | abandon, abandon same, kill, nvagent kill (section 11 items 5-7) |
+| 7 | state blocks per context, `hal32/d3d/sb.h`, test_sb | 9fd07de | d3d8test 0 failures, haltest sb 20 rounds 0 wrong; the compaction hang fixed |
+| 9 | the cost on record | d48bd28 | 3DMark2001 SE A/B, ddtest rate, d3d8test present |
+| 10 | documents; item 11 out of `docs/open-points.md` | this commit | `git grep "nothing serialises"` finds only this plan's account of before |
+
+Regression gates on the final HAL (2026-11-14): ddtest 273 lines, d3dtest
+296, d3dtest legacy 109, d3d8test 341, d3d8test fsaa 144, gammatest 176:
+0 failures each.

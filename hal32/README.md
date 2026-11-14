@@ -367,7 +367,11 @@ Design decisions taken for D7 (2026-11-07):
   never recorded, it executes: D3D8 applies MultiplyTransform at once
   even while recording (Wine's test_multiply_transform, the card
   2026-11-10). Blocks live in a 1 MB arena
-  in the shared data, compacted when full, one recording at a time.
+  in the shared data (`d3d/sb.h`), compacted when full; each context
+  records into its own block, a block that grows away from the arena top
+  moves there (item 11, 2026-11-14; until then one recording at a time
+  across every process). The D3D8 runtime hands a block over whole at
+  EndStateBlock (docs/ddi/runtime.md section 5).
   CREATE (pure devices only) is logged, not done.
 - `D3DPTEXTURECAPS_PROJECTED` is advertised: without it the runtime
   strips D3DTTFF_PROJECTED and the count before the driver sees them.
@@ -817,12 +821,13 @@ Design decisions taken for H1 (2026-11-02):
   still go only with DirectDraw's cleanup (DestroySurface); a late
   BO_FREE of a reclaimed BO logs `BO_FREE N: error 87` and frees nothing.
   A process killed inside a HAL entry point can leave methods written and
-  not kicked in the shared pushbuffer, naming its own buffers: the next
-  entry of another process (and the last detach) drops them when the
-  process that entered last is gone (`chan_drop_dead`, pb_drop_unkicked;
-  logged `pid N died inside the HAL: M words ... dropped`) and emits the
-  2D and 3D state again. Two processes inside at once (nothing serialises
-  the HAL yet) can lose the live one's unkicked words with them.
+  not kicked in the shared pushbuffer, naming its own buffers, and it
+  leaves the HAL lock owned: the next entry from any process takes the
+  lock over at once (`lock: owner pid N (tid T) died inside E after M ms:
+  taken over by ...`) and `hal_recover` drops the words and emits the 2D
+  and 3D state again (item 11, 2026-11-14; docs/plans/hal-lock-plan.md).
+  With `LockOff` the detector of before applies (`chan_drop_dead`, `pid N
+  died inside the HAL: M words ... dropped`).
 - The 3D buffers go when the last process that has the DLL loaded
   detaches: the processes are kept as pids (nv50hal.c `attached`), and a
   detach drops the ones that are gone (a killed process gets no

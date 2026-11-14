@@ -398,11 +398,10 @@ at once for up to 200 ms, then at every later `BO_ALLOC` and `BO_STATS`.
 The VxD also puts the identity gamma ramp back when a process that owned
 buffers dies. A later `BO_FREE` of a reclaimed BO finds nothing (handles
 are never reused). On the HAL side, a process killed inside an entry
-point can leave unkicked methods in the shared pushbuffer: the next entry
-of another process drops them (`hal32/blt.c chan_drop_dead`,
-`pb_drop_unkicked`) and re-emits the 2D and 3D state. Nothing serialises
-two processes inside the HAL at the same time yet; a lock around the HAL
-entry points is the next stabilisation item (`docs/open-points.md`).
+point leaves the HAL lock owned and maybe unkicked methods in the shared
+pushbuffer: the next entry from any process takes the lock over at once
+and drops them (`hal_recover`: `chan_drop_unkicked`, `pb_drop_unkicked`),
+then the 2D and 3D state is emitted again (section 5).
 
 ### 2.8 Settings
 
@@ -672,8 +671,31 @@ cache) is global. Consequences that shape the code:
   DirectDraw's and Direct3D's locks); KERNEL32 calls that thunk to 16-bit
   KERNEL are avoided.
 - Every callback runs between `hal_enter` and `hal_leave`
-  (`hal32/vxd.c`): dead-process cleanup, the pending flip poll, the
-  profile.
+  (`hal32/vxd.c`), which take and give back **the HAL lock**
+  (`hal32/lock.h`, docs/plans/hal-lock-plan.md): one recursive lock in the
+  shared data, its word the owner's thread id taken with a locked
+  compare-exchange, also taken by `DriverInit` and `DllMain`. A waiter
+  yields (`Sleep(0)`, then `Sleep(1)`), logs a loud line after 3 s and
+  every 3 s (who waits, for whom, how long it is held, whether the owner's
+  process lives, the unkicked words, whether the waiter holds the Win16
+  lock), takes the lock over at once when the owner's process is gone and
+  after 10 s of the same hold from a live owner. A thread that owns it and
+  enters again from the same or a higher stack frame never left its last
+  entry (a fault the runtime caught): the abandon rule, no wait. Every
+  takeover runs `hal_recover` (unkicked words dropped, the 2D and 3D state
+  emitted again, a DrawPrimitives2's per-call state and the profile's
+  open categories forgotten; a table the old owner was halfway through is
+  not repaired). `hal_leave_fault` is the fault handler's (item 12).
+  Uncontended, the lock costs a locked compare-exchange and a few stores
+  per entry: 15 ns measured alone, nothing to see in 3DMark2001 SE (lock
+  on 23251, off 23262, means of three runs, 2026-11-14; docs/compat.md). The runtime serialises the callbacks too in every run on
+  record (the Win16 lock and another, docs/ddi/runtime.md section 5), so
+  the lock waits only after a death or a fault. Registry switches
+  (`HKLM\Software\nvlegacy\nv50`): `LockOff`, `LockHoldMs`, `LockTest`,
+  `LockTestPid`, `LockCensus` (vxd.c). Also there: the pending flip poll
+  and the profile; and what a thread may do without the lock: `hal_log`,
+  the VxD handle table (slots claimed with a compare-exchange),
+  `hal_process_alive`.
 
 | File | Role |
 | --- | --- |
@@ -681,7 +703,8 @@ cache) is global. Consequences that shape the code:
 | `surface.c` | `CreateSurface`, `DestroySurface`, `Lock`, `GetAvailDriverMemory`, the two VRAM budgets |
 | `blt.c` | the DirectDraw channel, `Blt` on NV50_2D, fences, the GDI ordering, `GetBltStatus` |
 | `flip.c` | `Flip`, `GetFlipStatus`, `WaitForVerticalBlank`, `GetScanLine`, vsync and the frame limit |
-| `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave`, settings refresh |
+| `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave` and the HAL lock (`hal_recover`, the lock's switches, LockCensus), settings refresh |
+| `lock.h` | the HAL lock itself, header-only over six hooks (host test `hal32/tests/test_lock.c`) |
 | `prof.c`, `prof.h` | the CPU-time profile |
 | `crt.c` | the compiler's C library |
 | `nv50dd.h` | the block shared with nv50.drv |
