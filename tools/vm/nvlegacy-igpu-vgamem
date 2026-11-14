@@ -1,0 +1,50 @@
+#!/bin/sh
+# nvlegacy-igpu-vgamem off|on|status - the host iGPU's VGA memory decode.
+#
+# Installed root-owned to /usr/local/sbin by host-setup.sh and allowed in
+# sudoers with exactly these three arguments. With the host firmware on
+# "Init Display First: IGP" the iGPU is the boot VGA and keeps the RAM
+# enable bit of its VGA Miscellaneous Output register set (bit 1; read at
+# port 0x3CC, written at 0x3C2), so it claims 0xA0000-0xAFFFF whatever the
+# bridges route: a guest's font loads, mode 13h and the GTS 250 VBIOS's POST
+# data never reach the passed-through card (text made of sparse dots,
+# docs/environment.md 5.7). `off` clears the bit, `on` sets it, `status`
+# prints the register. Only bit 1 changes.
+#
+# The port access needs the iGPU's PCI I/O decode on; it is switched on for
+# the access and put back as it was (run-win98.sh keeps it off during a VM
+# run, igpu-vga.sh). The iGPU's address is fixed here and checked to be an
+# Intel VGA controller; nothing is taken from the caller. i915 drives the
+# host display through MMIO and does not use the VGA memory; the bit stays
+# as written until the host reboots.
+set -eu
+DEV=0000:00:02.0
+SYS=/sys/bus/pci/devices/$DEV
+case "${1:-}" in
+off|on|status) ;;
+*) echo "usage: $0 off|on|status" >&2; exit 2 ;;
+esac
+if [ "$(cat "$SYS/vendor")" != 0x8086 ] || [ "$(cut -c1-6 "$SYS/class")" != 0x0300 ]; then
+    echo "$0: $DEV is not an Intel VGA controller" >&2
+    exit 1
+fi
+rd() { dd if=/dev/port bs=1 skip=$(( $1 )) count=1 2>/dev/null | od -An -tu1 | tr -d ' \n'; }
+wr() { printf "$(printf '\\%03o' "$2")" | dd of=/dev/port bs=1 seek=$(( $1 )) count=1 conv=notrunc 2>/dev/null; }
+io=$(( 0x$(setpci -s "$DEV" COMMAND) & 1 ))
+setpci -s "$DEV" COMMAND=1:1
+trap 'setpci -s "$DEV" COMMAND=$io:1' EXIT
+msr=$(rd 0x3cc)
+if [ -z "$msr" ] || [ "$msr" = 255 ]; then
+    echo "$0: the Miscellaneous Output register reads '${msr:-nothing}': the iGPU does not answer; nothing written" >&2
+    exit 1
+fi
+case "$1" in
+off) new=$(( msr & ~2 )) ;;
+on)  new=$(( msr | 2 )) ;;
+status) new=$msr ;;
+esac
+[ "$new" -eq "$msr" ] || wr 0x3c2 "$new"
+now=$(rd 0x3cc)
+printf 'iGPU %s VGA Miscellaneous Output 0x%02x -> 0x%02x: VGA memory decode %s\n' \
+    "$DEV" "$msr" "$now" "$( [ $(( now & 2 )) -ne 0 ] && echo on || echo off)"
+[ "$now" -eq "$new" ]

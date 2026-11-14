@@ -24,14 +24,20 @@ How to build them: [build.md](build.md). How to run the tests:
 | `run-win98.sh` | starts the VM: card passed through, `std` VGA, or the installer (QuickInstall's `-kernel` path included); `VM_*` variables | current | keep | the VM's definition |
 | `switch-gpu.sh` | moves the card between nouveau and vfio-pci through the bind helper | current | keep | the daily switch |
 | `nvlegacy-gpu-bind` | root-owned helper: `driver_override`, unbind, `drivers_probe` for the fixed 0000:01:00.0; refuses while QEMU runs | current | keep | `driverctl unset-override` does nothing on kernel 7.0 (2026-11-07) |
-| `host-setup.sh` | root-side setup: nouveau blacklisted and out of the initramfs, driverctl's hook copied to `/etc`, `/dev/vfio` group, sudoers, the bind helper, the nethid board's udev rule, mutter's ignore rule | current | keep | refuses to run without `SUDO_USER` (no built-in user name) |
-| `igpu-vga.sh` | the iGPU's PCI I/O decode off/on/status around VM runs; `vgamem-off`/`vgamem-on`: its VGA memory decode (Miscellaneous Output bit 1), written through the stopped VM's monitor | current | keep | without `off` the card's option ROM never finishes (2026-11-01); without `vgamem-off` and "Init Display First: IGP" the guest's 0xA0000 accesses end in the iGPU: text modes are dots (2026-11-14) |
+| `nvlegacy-igpu-vgamem` | root-owned helper: the iGPU's VGA memory decode (Miscellaneous Output bit 1) `off`/`on`/`status` for the fixed 0000:00:02.0, through `/dev/port`; only that bit changes | current | keep | the direct way for `igpu-vga.sh vgamem-off`; without it the write goes through the stopped VM's monitor (2026-11-14) |
+| `host-setup.sh` | root-side setup: nouveau blacklisted and out of the initramfs, driverctl's hook copied to `/etc`, `/dev/vfio` group, sudoers, the bind and iGPU helpers, the nethid board's udev rule, mutter's ignore rule | current | keep | refuses to run without `SUDO_USER` (no built-in user name) |
+| `igpu-vga.sh` | the iGPU's PCI I/O decode off/on/status around VM runs; `vgamem-off`/`vgamem-on`: its VGA memory decode (Miscellaneous Output bit 1), written by `nvlegacy-igpu-vgamem` when installed, else through the stopped VM's monitor | current | keep | without `off` the card's option ROM never finishes (2026-11-01); without `vgamem-off` and "Init Display First: IGP" the guest's 0xA0000 accesses end in the iGPU: text modes are dots (2026-11-14) |
 | `romguard.py` | keeps the guest's video ROM shadow (0xC0000-0xCFFFF) as the POST left it: polls it through the monitor, writes it back through the gdb stub after the VDD's blank fill; started by `run-win98.sh` | current | keep until QEMU honours the read-only PAM range under KVM | 12 restores in 12 DOS-box round trips, the shutdown after them powers off (2026-11-14) |
 | `make-transfer.sh` | creates `$DISK` (8 GB qcow2) and `$TRANSFER` (2 GiB, MBR + FAT32 at 1 MiB) | current | keep | run once per setup |
 | `make-games.sh` | builds the games disk from `$GAMES_SRC`, CD images left out | current | keep | E: in the guest |
 | `package.sh` | gathers the driver and the guest tools into `install/out/` | current | keep | the last step of `make win98` |
 | `deploy.sh` | copies `install/out/` to the share directory and, with the VM off, onto the transfer disk (`D:\NV50`, `D:\BENCH`, `D:\DEVCOPY.BAT`) | current | keep | `make deploy`; the share copy has no reader until the guest's SMB side exists |
 | `install-display.sh` | installs a display driver from an INF on the guest by driving Display Properties blind (Have Disk, restart) | outdated | keep; recheck before use | the only scripted first install from a snapshot; its key sequence was proven on the VBEMP snapshot `p2-base` before the driver tab existed (the script's header says so) |
+| `cycle.sh` | restarts the VM with the current build: graceful shutdown, `deploy.sh`, boot with the nvagent port forwarded, steers the startup menu, waits for the display driver | current | keep | the dev loop after `make win98` |
+| `runtest.sh` | runs `D:\BENCH\NAME.EXE ARGS` through Start > Run, waits for its `NAME: done` line, saves its log to `$OUT`, prints lines, failures and HAL FAULT lines; exit code for scripts | current | keep | every guest test run |
+| `gates.sh` | the six VM gates through `runtest.sh` (`--hal`: item 11's haltest runs too), summary in `$OUT/gates.txt` | current | keep | the check after every driver change (testing.md) |
+| `run3dm.sh` | 3DMark2001 SE's default benchmark from the desktop shortcut, score and details captured to `$OUT` | current | keep | the performance check (testing.md 4.3) |
+| `dosbox-rt.sh` | opens an MS-DOS Prompt, N Alt+Enter round trips, `exit`; checks a picture after every switch and every mode set's result | current | keep | no other test covers the DOS box (it broke unnoticed, 2026-11-14) |
 | `vmctl.py` | the VM's HMP monitor: `shot`, `keys`, `type`, `hmp`, `wait-quit`, `click` | current | keep | how the agents drive the guest |
 | `vm-input.sh` | attaches or detaches the host's keyboard and mouse to a running VM (evdev) and sets `mouse_set 2` | current | keep | the owner's input without a VM restart |
 | `vmget.sh` | copies files off C: from a raw copy of the qcow2 | current | keep | BOOTLOG.TXT, SYSTEM.DAT, NVLOG.TXT |
@@ -194,7 +200,11 @@ off, the dev loop's `DEVCOPY.BAT` at the next boot) or a CD image
 `vmget.sh` (C:), the transfer disk (D:), or nvagent's `get`. The screen
 comes from `capshot.py` (digital output), `fbdump.py` (VRAM, exact) or
 `camshot.sh` (the analog monitor); the logs from `$SERIAL` and
-`$DEBUGCON`. Setup-time scripts: `host-setup.sh`, `make-transfer.sh`,
+`$DEBUGCON`. The dev loop is `make win98`, `cycle.sh`, then `gates.sh`
+(and `run3dm.sh`, `dosbox-rt.sh` where they apply); their logs and
+captures go to `$OUT` (`tmp/vm` in the repository, gitignored; `tmp/`
+holds scratch work, anything useful long-term moves into `tools/`).
+Setup-time scripts: `host-setup.sh`, `make-transfer.sh`,
 `make-games.sh`, `vbe-modes.sh`. The details and every quirk are in
 environment.md.
 

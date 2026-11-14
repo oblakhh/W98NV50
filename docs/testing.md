@@ -328,6 +328,17 @@ a setting stored (environment.md 5.16).
 
 ### 3.3 Running them in the VM
 
+The short way, with the VM up at the desktop (scripts in `tools/vm/`,
+output in `$OUT` = `tmp/vm`, docs/tools.md):
+
+    make win98 && tools/vm/cycle.sh     # deploy, restart the guest, wait for the driver
+    tools/vm/gates.sh                   # the six gates: 0 failures, no FAULT line each
+    tools/vm/runtest.sh d3dtest legacy  # one program, its log in $OUT
+    tools/vm/dosbox-rt.sh 5             # DOS box round trips (display path changes)
+    tools/vm/run3dm.sh NAME             # 3DMark2001 SE (section 4.3)
+
+By hand:
+
 1. `make win98`. Get the programs to the guest: `make deploy` with the VM
    off puts them into `D:\BENCH` for the next boot; for a running guest put
    them on a CD image (`xorriso -as mkisofs -J -o t.iso build/win98/ddtest

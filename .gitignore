@@ -26,6 +26,10 @@ install/out/
 # VM state
 tools/vm/deploy/
 
+# scratch space: test output of tools/vm (OUT in vm.conf) and one-off scripts;
+# anything useful long-term moves to tools/
+tmp/
+
 # upstream bug reports collected for the owner to file (one .md per issue)
 issues/
 

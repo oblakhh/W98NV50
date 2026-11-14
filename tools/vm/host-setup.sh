@@ -18,9 +18,11 @@
 #    OWNER= for non-system users); the user is added to it.
 # 4. sudoers: the two driverctl switches, `modprobe nouveau`, nvapeek, the
 #    two setpci lines of tools/vm/igpu-vga.sh (iGPU I/O decode off/on
-#    around VM runs), and nvlegacy-gpu-bind nouveau|vfio (installed here
+#    around VM runs), nvlegacy-gpu-bind nouveau|vfio (installed here
 #    root-owned to /usr/local/sbin: the sysfs switch switch-gpu.sh uses,
-#    since driverctl unset-override does nothing on kernel 7.0).
+#    since driverctl unset-override does nothing on kernel 7.0), and
+#    nvlegacy-igpu-vgamem off|on|status (likewise: the iGPU's VGA memory
+#    decode, cleared at every VM start, docs/environment.md 5.7).
 # 5. The nethid board (USB 1209:0001, pid.codes' test id) belongs to group
 #    nvlegacy, so QEMU (run-win98.sh VM_NETHID) can pass it to the guest.
 # 6. GNOME's mutter ignores the card's DRM device (udev tag
@@ -69,17 +71,21 @@ udevadm control --reload
 
 echo "== 4. sudoers (and the bind helper)"
 install -o root -g root -m 755 "$REPO/tools/vm/nvlegacy-gpu-bind" /usr/local/sbin/nvlegacy-gpu-bind
+install -o root -g root -m 755 "$REPO/tools/vm/nvlegacy-igpu-vgamem" /usr/local/sbin/nvlegacy-igpu-vgamem
 # sudoers wants ':' escaped inside command arguments
 IGE=$(echo "${IGPU_BDF#0000:}" | sed 's/:/\\:/g')
 cat > /etc/sudoers.d/nvlegacy.tmp <<EOF
 # nvlegacy: move the GTS 250 between nouveau and vfio-pci; read its registers;
-# switch the host iGPU's VGA I/O decode off/on around VM runs (igpu-vga.sh).
+# switch the host iGPU's VGA I/O and memory decode off/on around VM runs (igpu-vga.sh).
 $U ALL=(root) NOPASSWD: /usr/sbin/driverctl set-override 0000\\:01\\:00.0 vfio-pci, \\
                         /usr/sbin/driverctl unset-override 0000\\:01\\:00.0, \\
                         /usr/sbin/modprobe nouveau, \\
                         /usr/local/sbin/nvapeek, \\
                         /usr/local/sbin/nvlegacy-gpu-bind nouveau, \\
                         /usr/local/sbin/nvlegacy-gpu-bind vfio, \\
+                        /usr/local/sbin/nvlegacy-igpu-vgamem off, \\
+                        /usr/local/sbin/nvlegacy-igpu-vgamem on, \\
+                        /usr/local/sbin/nvlegacy-igpu-vgamem status, \\
                         /usr/bin/setpci -s $IGE COMMAND=0\\:1, \\
                         /usr/bin/setpci -s $IGE COMMAND=1\\:1
 EOF

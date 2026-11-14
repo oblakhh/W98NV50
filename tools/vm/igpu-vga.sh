@@ -27,7 +27,9 @@
 # Nothing on the host uses the iGPU's VGA memory (i915 drives it through
 # MMIO); the bit stays as written until the host reboots.
 #
-# The write is a port write the user cannot do. It goes through a QEMU
+# The write is a port write the user cannot do. With the root helper
+# nvlegacy-igpu-vgamem installed (host-setup.sh step 4) it goes through that;
+# otherwise through a QEMU
 # that holds the GTS 250 (x-vga): with the iGPU's I/O decode on for a
 # moment the monitor's port commands (i, o) land in the iGPU. So these two
 # verbs need a VM whose guest is stopped (QEMU -S, or `hmp stop`):
@@ -36,6 +38,10 @@
 DEV=${IGPU_BDF#0000:}
 hmp() { python3 "$(dirname "$0")/vmctl.py" --sock "$MON" hmp "$1"; }
 vgamem() {      # $1: 0 = off, 1 = on
+  # The root helper (host-setup.sh step 4) writes the register directly,
+  # with or without a VM; the route through QEMU below is the fallback.
+  H=/usr/local/sbin/nvlegacy-igpu-vgamem
+  if [ -x "$H" ] && sudo -n "$H" "$( [ "$1" = 0 ] && echo off || echo on)"; then return 0; fi
   [ -S "$MON" ] || { echo "igpu-vga.sh: no QEMU monitor at $MON (the verb needs a VM stopped at its start)" >&2; exit 1; }
   hmp "info status" | grep -q paused || { echo "igpu-vga.sh: the guest runs; stop it first (hmp stop)" >&2; exit 1; }
   # QEMU maps the card's VGA ports only while the guest's copy of its PCI
