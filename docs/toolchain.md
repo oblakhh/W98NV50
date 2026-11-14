@@ -582,6 +582,42 @@ InitializeCriticalSectionAndSpinCount, and post-VC6 msvcrt names
 `[vista]` guess) is in Win98 SE's KERNEL32 export list. `check_imports.py`
 keeps its `--deny FILE` option for such lists.
 
+## Structured-exception frames without `__try` (2026-11-14)
+
+MinGW's GCC (13-win32 here) has no `__try`/`__except` for 32-bit code.
+nv50hal.dll links its own frame (stabilisation item 12,
+`docs/plans/seh-plan.md`):
+
+- **The frame is a top-level `__asm__` in a C file**
+  (`hal32/seh.h` `SEH_TRAMPOLINE_ASM`, instantiated in `hal32/guard.c`
+  and `tools/win98/sehtest`): gas assembles it with the rest of the
+  translation unit; the symbols carry MinGW's leading underscore
+  (`_hal_guard_run`), the handler is an ordinary cdecl C function
+  `int h(EXCEPTION_RECORD *, void *frame, CONTEXT *, void *)` whose
+  address the trampoline stores into the registration record at
+  `fs:[0]`. Offsets into the C struct are asserted with
+  `__builtin_offsetof` under `__i386__`.
+- **Windows 98 SE takes such a frame as it is**: a fault in ring-3
+  32-bit code reaches the innermost frame of the faulting thread first,
+  the handler may call `RtlUnwind` and jump back into the trampoline,
+  or change the CONTEXT and continue; a handler in the shared arena with
+  its record on the application's stack is accepted (no SafeSEH, no
+  vectored handlers); a fault inside the handler reaches the same frame
+  again (sehtest and the HAL, docs/ddi/runtime.md section 10).
+- **`RtlUnwind` is KERNEL32's** (`_RtlUnwind@16` in MinGW's
+  `libkernel32.a`, in Win98 SE's export list) and **keeps only ESP and
+  EBP**: it returns through VWIN32's continue service with EBX, ESI and
+  EDI as it had them (disassembly of KERNEL32 4.10.2222 at 0xBFF88388).
+  Called from C it breaks GCC's callee-saved registers; `SEH_UNWIND_ASM`
+  saves them around the call, as Microsoft's `__global_unwind2` does.
+- **The x87 state after a fault**: the resume path runs `fnclex` and
+  `emms` (all tags empty, the control word kept); with two values left
+  on the x87 stack by the faulting code, 8 loads afterwards sum right
+  (sehtest case 10). `emms` needs MMX, which every SSE2 CPU has.
+- **The map file survives `-s`**: `-Wl,-Map,build/win98/hal32/nv50hal.map`
+  lists every function's address of the stripped DLL, which turns the
+  `nv50hal+offset` of a FAULT line into a function (not installed).
+
 ## Open questions
 
 1. ~~Does Win98 SE accept a DLL whose TLS directory has no callbacks, and

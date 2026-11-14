@@ -317,6 +317,13 @@ What the software emulation does, as ddtest measured it against the HAL
   not overlap any other either (below). Not counted: DriverInit, DllMain, GetFlipStatus, the
   Clear callbacks, ContextDestroyAll, 3DMark2001 and games
   (docs/plans/hal-lock-plan.md §2).
+- **Entries the runtimes never called in the item-12 runs**
+  (2026-11-14): Clear, Clear2 and SetRenderTarget (DX5 interfaces in
+  `d3dtest legacy`, DX7 in `d3dtest`, D3D8 in `d3d8test` and `haltest`:
+  clears and targets arrive as DrawPrimitives2 tokens), GetDriverState.
+  `IDirectDrawSurface::GetFlipStatus` reaches GetFlipStatus;
+  `IDirect3DDevice8::ValidateDevice` reaches ValidateTextureStageState;
+  D3D8's `CreateDevice` calls GetDriverInfo.
 - **The D3D8 runtime hands a state block over whole**: STATESET BEGIN,
   the recorded states and END arrive in one DrawPrimitives2 batch at
   EndStateBlock, whatever happened between BeginStateBlock and
@@ -659,13 +666,83 @@ observed: a DX8-level driver announces no query types and none arrived.
   the `mov cl, n` thunk dispatcher, KERNEL32 disassembly, 2026-11-03). A
   `mov cl, n` / `jmp` into the dispatcher gives a thunk away.
   `VirtualQuery` goes to VMM directly.
-- **A fault inside a HAL callback hangs Windows**: the runtime catches it
-  while holding its locks. Seen: the msvcrt import and a stale surface
-  local ("invalid page fault in module <unknown> at 0000:b0106fc4",
-  2026-11-03), a DX8 temporary local (the screen frozen behind the fault
-  dialog, 2026-11-07), Motorhead's ContextCreate (desktop frozen: clock
-  stopped, Ctrl+Alt+Del did nothing in 30 s, the guest CPU idle in HLT,
-  the VxD still logging, 2026-11-10). MinGW C has no `__try`.
+- **A fault inside a HAL callback is caught by the HAL's own frame**
+  (stabilisation item 12, `hal32/guard.c`, docs/plans/seh-plan.md;
+  measured 2026-11-14 with `tools/win98/sehtest` and `haltest fault`):
+  - A processor fault in ring-3 32-bit code is dispatched on the
+    faulting thread's own stack, below the faulting frame, through the
+    chain at `fs:[0]`, innermost frame first: access violations
+    (c0000005), integer division (c0000094), illegal instructions
+    (c000001d), a call to an address outside any module (EIP 00000ff0).
+    The handler is called as `int __cdecl h(EXCEPTION_RECORD *, void
+    *frame, CONTEXT *, void *)`; 1 passes the exception on. While it
+    runs, the dispatcher has a frame of its own below ours, and a fault
+    inside the handler reaches our frame again. No vectored handlers, no
+    handler validation: a handler in the shared arena (0xB01xxxxx) with
+    its record on the application's stack is taken, for entries that
+    arrive with the Win16 lock (DrawPrimitives2, Blt, Lock ...) and
+    without it (CreateSurfaceEx of a DX7 texture, with a DirectDraw
+    process beside it), in DDHELP's cleanup thread (a DestroySurface
+    during `ddtest reclaim`) and inside a mode change (the runtime's
+    DestroySurface of a flip chain within SetDisplayMode).
+  - The access-violation record carries two parameters, 0 and ffffffff,
+    whatever the access: no read/write flag, no address.
+  - KERNEL32's `RtlUnwind` (0xBFF88388) calls the handlers of the frames
+    below the target with `EXCEPTION_UNWINDING`, leaves `fs:[0]` at the
+    target and returns through VWIN32's continue service (VxDCall
+    0x2A0015) with only ESP and EBP kept; no 16-bit thunk. A handler may
+    then load its own stack pointer and jump; changing the CONTEXT and
+    continuing works too. A fault costs 1.0 to 1.5 us.
+  - **Without a frame of the HAL's own (`SehOff` 1, and before item 12)
+    a fault hangs Windows.** The unhandled fault's dialog cannot appear
+    while the faulting thread holds the runtime's locks: case H
+    (2026-11-14, a D3D8 process's DrawPrimitives2 faulted by `SehTest`):
+    the screen stopped (the taskbar clock stayed at 5:30 for four
+    minutes, a GDI screenshot came back black), KERNEL32's fault dialog
+    ("Haltest", class #32770, owned by KERNEL32's process) existed and
+    was never painted, the faulting thread stayed "inside
+    DrawPrimitives2"; Win32 code that needs no Win16 lock (nvagent,
+    haltest's parent) ran on. Terminating the faulting process after 60
+    s let the HAL lock be taken over at once, but DirectDraw stayed
+    wedged: every Blt of other processes DDERR_SURFACEBUSY (887601ae),
+    a new process's CreateSurface DDERR_NODIRECTDRAWHW (88760233), the
+    screen still stopped; a reset ended it. Seen before: the msvcrt
+    import and a stale surface local ("invalid page fault in module
+    <unknown> at 0000:b0106fc4", 2026-11-03), a DX8 temporary local (the
+    screen frozen behind the fault dialog, 2026-11-07), Motorhead's
+    ContextCreate (desktop frozen, Ctrl+Alt+Del did nothing, 2026-11-10).
+- **What an application gets after a fault answer** (`haltest fault`
+  victims and the gate programs under `SehTest`, 2026-11-14):
+
+  | Entry faulted | The HAL's answer | What the application saw |
+  | --- | --- | --- |
+  | DrawPrimitives2, D3D8 | DDERR_GENERIC, HANDLED | that frame's `Present` returns D3DERR_DRIVERINTERNALERROR (88760827), every other call S_OK; the device draws its next frames right (29 of 29, kinds 1 and 3-7) |
+  | DrawPrimitives2, DX7 (d3dtest) | the same | the batch is lost: one scene wrong, the next ones right |
+  | DrawPrimitives2 of a dead context (16 faults) | D3DHAL_CONTEXT_BAD, without running | every `Present` 88760827, nothing drawn; the device releases normally |
+  | ContextCreate | DDERR_GENERIC | `CreateDevice` D3DERR_INVALIDCALL (8876086c) |
+  | ContextDestroy | the slot freed, DD_OK | nothing |
+  | CreateSurfaceEx | DDERR_GENERIC | D3D8 `CreateDevice` 88760827; DX7 `CreateSurface` of a mipmapped texture DDERR_GENERIC (80004005) |
+  | GetDriverInfo (inside CreateDevice) | DDERR_GENERIC, `dwActualSize` 0 | nothing: the device is made and draws right |
+  | ValidateTextureStageState | DDERR_GENERIC | `ValidateDevice` 80004005; the next pictures right |
+  | CreateSurface, Blt, Lock, Flip, GetFlipStatus, WaitForVerticalBlank, GetScanLine | DDERR_GENERIC | that call returns DDERR_GENERIC (80004005); the next calls work |
+  | DestroySurface | DDERR_GENERIC | nothing (`Release` returns 0); inside a mode change, SetDisplayMode succeeds |
+
+  Not reached by any program run: Clear2 and Clear and SetRenderTarget
+  (the DX5 to DX8 runtimes send clears and targets as DrawPrimitives2
+  tokens; `d3dtest legacy` too), GetDriverState, ContextDestroyAll.
+- **Neither runtime destroys a surface whose creation failed, nor one
+  whose DestroySurface failed** (2026-11-14): after a failed
+  CreateSurfaceEx (a DX7 mipmapped texture, four levels; a D3D8
+  device's surface) or DestroySurface the buffer objects went only with
+  the process (the VxD's reclaim) and the HAL's records and `vid_used`
+  stayed for good (28, 16, 16 KB). The fault answers of CreateSurface,
+  CreateSurfaceEx and DestroySurface free what the HAL holds of those
+  surfaces.
+- **Windows 98 gives a new process the pid of one that has just
+  exited** (a haltest parent's pid went to the d3dtest started next;
+  victims of consecutive runs had one pid, 2026-11-14): anything kept
+  per process must be keyed by more than the pid (the HAL uses its VxD
+  slot's cookie, `hal_process_key`).
 - **A thread killed inside a HAL entry point** can leave methods written
   and not kicked in a shared pushbuffer, and since the HAL lock (item 11)
   the lock owned: the next entry from any process takes the lock over at

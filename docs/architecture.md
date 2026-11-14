@@ -696,6 +696,33 @@ cache) is global. Consequences that shape the code:
   and the profile; and what a thread may do without the lock: `hal_log`,
   the VxD handle table (slots claimed with a compare-exchange),
   `hal_process_alive`.
+- Every callback is a `HAL_ENTRY` (`hal32/hal.h`) and runs inside **a
+  structured-exception frame** (`hal32/guard.c`, `hal32/seh.h`,
+  docs/plans/seh-plan.md, stabilisation item 12): `hal_call` links a
+  registration record at `fs:[0]` around `hal_enter`, the body and
+  `hal_leave` (a 20-instruction trampoline, a top-level `__asm__`: GCC
+  for 32-bit Windows has no `__try`). A fault inside reaches this frame first (it is the
+  faulting thread's innermost); the handler, a stage machine that goes
+  on with the next stage if one of its own stages faults: logs the fault
+  before anything else (`FAULT in <entry> (pid, tid): code at eip
+  (nv50hal+offset); registers; stack; lock depth; unkicked words`; 8
+  full lines a process, then powers of two); writes the entry's fault
+  answer (an error in the result field and HANDLED, never NOTHANDLED,
+  which would send Blt and Lock to the emulation; the creations and
+  DestroySurface free what the HAL holds of their surfaces, because the
+  runtime never destroys them after a failure); gives back what the entry
+  held (`hal_leave_fault`: `hal_recover`, the lock released, or one level
+  for a nested entry); unwinds the frames below with KERNEL32's
+  `RtlUnwind`; and jumps back into the trampoline, which returns the
+  answer to the runtime with the caller's registers. The process is never
+  terminated (that wedges DDRAW.DLL's other clients). A Direct3D context
+  that faults 16 times is dead: its entries answer `D3DHAL_CONTEXT_BAD`
+  without running until ContextDestroy. Windows 98 dispatches the fault
+  on the faulting thread with the runtime's locks held, so before item 12
+  a fault hung Windows; now the application gets an error from one call
+  and goes on (docs/ddi/runtime.md section 10). Cost: 4.2 ns an entry (an empty entry 3.6 ns without the frame, 7.7 ns with it); 3DMark2001 SE 0.2 % lower with the frame in four pairs of runs (docs/compat.md). Switches:
+  `SehOff` (no frame), `SehTest`, `SehTestPid`, `SehTestAfter`,
+  `SehTestCount` (fault injection, `haltest fault`).
 
 | File | Role |
 | --- | --- |
@@ -703,8 +730,10 @@ cache) is global. Consequences that shape the code:
 | `surface.c` | `CreateSurface`, `DestroySurface`, `Lock`, `GetAvailDriverMemory`, the two VRAM budgets |
 | `blt.c` | the DirectDraw channel, `Blt` on NV50_2D, fences, the GDI ordering, `GetBltStatus` |
 | `flip.c` | `Flip`, `GetFlipStatus`, `WaitForVerticalBlank`, `GetScanLine`, vsync and the frame limit |
-| `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave` and the HAL lock (`hal_recover`, the lock's switches, LockCensus), settings refresh |
+| `vxd.c` | per-process VxD handles, `vxd_call`, `hal_enter`/`hal_leave` and the HAL lock (`hal_recover`, `hal_leave_fault`, the lock's switches, LockCensus), settings refresh |
 | `lock.h` | the HAL lock itself, header-only over six hooks (host test `hal32/tests/test_lock.c`) |
+| `guard.c` | the frame around every entry: `hal_call`, the trampoline, the fault handler's stages, `SehOff`, the fault injection (`SehTest`) |
+| `seh.h` | the frame's portable part: the guard record, the trampoline's assembly text, the stage machine, the code filter, the log budget (host test `hal32/tests/test_seh.c`; `tools/win98/sehtest` runs it in an ordinary process) |
 | `prof.c`, `prof.h` | the CPU-time profile |
 | `crt.c` | the compiler's C library |
 | `nv50dd.h` | the block shared with nv50.drv |
@@ -1413,13 +1442,18 @@ interpreter** (the oracle), the **ISA simulator** (bit-exact ALU models),
 Windows-recorded results ported from Wine's d3d8/d3d9 test suites, random
 IR programs and random fixed-function states, and `make shader-hw-check`
 round-trips every emitted program through envydis/envyas. Header-only HAL
-helpers are tested on Linux (`hal32/tests/`), the DDI headers' layouts
+helpers are tested on Linux (`hal32/tests/`: the lock, the fault
+handler's stage machine, state blocks, the handle index), the DDI headers' layouts
 against references (`make ddi-check`), the ABI layout under four compilers
 (`make watcom-check`). On the card, `make hw-test` runs `nv50tool` and the
 shader fixtures through the 3D engine (`shader/tests/gpu`); in the VM, the
 Win32 test programs (`ddtest`, `d3dtest`, `d3d8test`, `gdibench`,
 `gammatest`) check the HAL and nv50.drv against DirectDraw's emulation,
-the reference rasterizer and computed pictures. Procedures:
+the reference rasterizer and computed pictures; `haltest` runs the HAL
+from several processes at once and injects faults into any entry point
+(`haltest fault`, the HAL's `SehTest` switches) with a victim and a
+bystander process; `sehtest` checks the fault frame itself in an
+ordinary process. Procedures:
 `docs/testing.md`.
 
 ## 13. Repository layout

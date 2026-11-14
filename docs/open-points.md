@@ -49,24 +49,45 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
 
 ## 2. Stabilisation (the current track)
 
-In the agreed order (after these two, the remaining items of this file,
-sections 2-7, before OpenGL; owner, 2026-11-14):
+In the agreed order (after this one, the remaining items of this file,
+sections 2-7, before OpenGL; owner, 2026-11-14; item 12, crash
+protection, done 2026-11-14, docs/plans/seh-plan.md):
 
-1. **SEH / crash protection** (item 12): a fault inside a HAL callback
-   hangs Windows, because the runtime catches it while holding its locks
-   (seen twice on 2026-11-03: the msvcrt import and a stale surface
-   local). MinGW C has no `__try`: validate pointers before use or put a
-   small SEH frame in assembly around the callback bodies. The HAL lock
-   (item 11, done 2026-11-14) is ready for it: the handler calls
-   `hal_leave_fault(save)`; until then a caught fault leaves the lock
-   owned, and the next entry of the same thread (the abandon rule) or
-   another after 10 s takes it over (docs/plans/hal-lock-plan.md).
-2. **A windowed DOS box (mini-VDD)**: the windowed DOS box shows stale
+1. **A windowed DOS box (mini-VDD)**: the windowed DOS box shows stale
    text after a full-screen round trip; the VxD registers no mini-VDD
    functions with VDD.
 
 Also in this track:
 
+- **Fault answers not exercised** (item 12, docs/plans/seh-plan.md
+  section 13 item 10): no program run calls Clear2, Clear, SetRenderTarget,
+  GetDriverState or ContextDestroyAll (the runtimes send clears and
+  targets as DrawPrimitives2 tokens; ContextDestroyAll is DDHELP's after
+  a death), so their frames and answers were never driven by a fault;
+  DriverInit's and DllMain's frames are covered by the gates passing with
+  them, not by an injected fault. A DX5/DX6 game (Motorhead) or an
+  application that calls `IDirect3DDevice::Clear` on the DX3 interface
+  would reach Clear; `haltest fault arm 22 1` beside it.
+- **A faulted DestroySurface of a flip-chain member leaves the chain**
+  (item 12): its fault answer frees ordinary surfaces but not a chain;
+  `blk->halFlipChain` and the chain's records stay until the next chain
+  is created (`chain_free("left over")`). Nothing leaks (the chain is the
+  VBE window's memory), but `surf_of`'s address lookup can match the old
+  chain's front for a primary in the same mode meanwhile. Fix: free the
+  chain in the fault answer as the body does (`surf_free` of a window
+  record).
+- **3DMark2001 SE 0.2 % lower with the fault frame** (item 12,
+  docs/compat.md, 2026-11-14): four pairs of runs, both orders, the frame
+  lower in each (-0.14 to -0.27 %); its measured cost (4.2 ns an entry,
+  about a million entries a run) is a hundredth of that. Inside the 0.5 %
+  criterion; what makes it is not known (stack depth, alignment, the
+  extra call level of `hal_call`?). Settles with the HAL's profile on a
+  pair of runs, or a variant of `hal_call` inlined into the wrappers.
+- **A fault in a stage of the handler loses the first log line**
+  (item 12, SehTest kind 7): when the log stage itself faults, only the
+  second line (`FAULT in <entry>: answered ...; the log stage faulted`)
+  is written; it carries no code or EIP. Rule 7 is kept (the fault is
+  loud), the detail is not.
 - **TerminateProcess inside DirectDraw wedges DDRAW.DLL's other
   clients** (runtime.md section 10, 2026-11-14): after two to four kills
   of a DX7 process inside CreateSurfaceEx, the next DX7 or DirectDraw

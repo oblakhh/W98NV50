@@ -71,8 +71,11 @@ control) is covered by the display policy; T7 (gamma) is done.
 
 The agreed order (`docs/open-points.md` §2): a lock around the HAL entry
 points across processes (item 11, done 2026-11-14:
-`docs/plans/hal-lock-plan.md`), then SEH/crash protection (item 12),
-then a windowed DOS box (mini-VDD), then the smaller open points of
+`docs/plans/hal-lock-plan.md`), SEH/crash protection (item 12, done
+2026-11-14: `docs/plans/seh-plan.md`; every entry point runs inside a
+structured-exception frame, and a fault in a callback is logged and
+answered with an error instead of hanging Windows), then a windowed DOS
+box (mini-VDD), then the smaller open points of
 `docs/open-points.md` sections 2-7 (owner, 2026-11-14: all of them before
 OpenGL). Done on the way so far: process
 ownership and reclaim of buffer objects (2026-11-10), the PM API's

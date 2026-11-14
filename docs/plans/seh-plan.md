@@ -1,11 +1,12 @@
 # Item 12: crash protection around the HAL entry points
 
 Plan, 2026-11-14 (stabilisation item 12, `docs/open-points.md` section 2).
-Written from the code and the documents; the VM was in use by another
-session, so nothing here was run in the guest. Facts carry their
-evidence; what is not established is marked **unverified** and collected
-in section 11 with the check that settles it. Those checks are step 0
-and step 1 of section 8: they come before any change to the HAL.
+**Implemented on 2026-11-14**: the steps and their commits are in section
+14, what the implementation found and changed in section 13; sections
+0-12 are the plan as written (from the code and the documents, before
+anything ran in the guest), and where they disagree with section 13,
+section 13 holds. The measured facts are in `docs/ddi/runtime.md`
+section 10; the logs of the runs in `~/nvlegacy-traces/2026-11-14-seh/`.
 
 ## 0. Summary
 
@@ -581,3 +582,119 @@ On the final nv50hal.dll, `SehOff` 0, no `SehTest`:
   check `hal_inside()` before `hal_recover` for the `SV_LOCKED` rows).
 - **The save area moved into the guard**: the abandon rule compares its
   address; `haltest abandon same` in the gates checks it still works.
+
+## 13. Changes during the implementation (2026-11-14)
+
+What the implementation found that this plan did not say, and what it
+changed. Every fact of section 11 was settled; the stop conditions of
+section 8 did not arise.
+
+1. **F1 to F7 hold** (sehtest; `haltest fault`; docs/ddi/runtime.md
+   section 10). F1, F2: kinds 1-5 reach our frame first on the faulting
+   thread; the dispatcher links a frame of its own below ours while the
+   handler runs. F3: RtlUnwind and a jump work, and so does the CONTEXT
+   variant; the jump variant is the HAL's, as planned. F4: KERNEL32's
+   RtlUnwind (0xBFF88388) has no 16-bit thunk (VxDCalls 0x2A0014 and
+   0x2A0015 into VWIN32). F5: CreateSurfaceEx of a DX7 texture, which
+   arrives without the Win16 lock, faults and is caught beside a second
+   process. F6: a handler at 0xB01xxxxx with the record on the
+   application's stack is taken. F7: a DestroySurface in DDHELP's cleanup
+   thread (`fault arm 8 1 0 1 <DDHELP>` + `ddtest reclaim`) and one inside
+   SetDisplayMode (case G) are caught; DllMain and DriverInit run inside
+   the frame in every gate.
+2. **RtlUnwind keeps only ESP and EBP** (its disassembly: it returns
+   through VWIN32's continue service with EBX, ESI, EDI as it had them).
+   Called from C it would break GCC's callee-saved registers; it is called
+   through `SEH_UNWIND_ASM`, which saves them, with its return label as
+   TargetIp (as `__global_unwind2`).
+3. **The access-violation record has no address**: its two parameters
+   are 0 and ffffffff for reads and writes alike. The log line prints
+   them raw (`parameters 0 ffffffff`) instead of `read of <address>`.
+4. **`hal_call` stores four words** (e, d, stage, save[0]); the handler
+   sets its own bookkeeping (code, ret, did, nested) when the first
+   exception arrives. The guard record grew `left` and `level` for the
+   handler's second line. The resume path runs `fnclex` before `emms`.
+5. **DDHAL_DRIVER_NOTHANDLED is 0, HANDLED 1** (`ddrawi9x.h`): the first
+   build had the "answer faulted" value as 1, which is HANDLED. Fixed
+   and asserted (`SEH_NOTHANDLED`).
+6. **Neither runtime destroys a surface whose creation or DestroySurface
+   failed.** Section 5.4 left "a buffer object the faulted CreateSurface
+   had allocated" to the VxD's reclaim; it is reclaimed, but the HAL's
+   records and `vid_used` stayed for good (28 KB after a DX7 texture, 16
+   KB after a D3D8 device's surface, 16 KB after a DestroySurface; the
+   leak check failed). The fault answers of CreateSurface (the call's
+   list), CreateSurfaceEx (the local and what is attached to it) and
+   DestroySurface free what the HAL holds of those surfaces and clear
+   their globals; afterwards every leak check passed.
+7. **Windows 98 hands a new process the pid of one that has just
+   exited.** Victims of consecutive runs had one pid and used up its eight
+   full log lines; d3dtest got the pid of the haltest that armed for it
+   and was skipped. The log budget and the arming process's skip are
+   keyed by the process's VxD slot cookie (`hal_process_key`), not the
+   pid.
+8. **The injection point sees the guard**: every entry's save area is
+   its guard's (also with SehOff), so `hal_seh_test` matches the entry by
+   its number and skips a dead context's entries (a fault in their bodies
+   cannot come; injected at `hal_enter` it would). A read of 0 does not
+   disarm (the victim's own ContextCreate reads the switches); kind 255
+   disarms (`haltest fault disarm`).
+9. **More entries got victim roles** than section 6 planned: GetDriverInfo
+   (d3d8: CreateDevice), WaitForVerticalBlank and GetScanLine (dd),
+   ValidateTextureStageState (d3d8: ValidateDevice), Flip and
+   GetFlipStatus (`modes`, full screen, no bystander). `ddtest modes`
+   does not exist any more; case G is `haltest fault 8 1 0 0 modes` (a
+   flip chain alive across SetDisplayMode).
+10. **Not reached by any program**: Clear2, Clear, SetRenderTarget
+    (the runtimes send clears and targets as DrawPrimitives2 tokens;
+    `d3dtest legacy` too), GetDriverState, ContextDestroyAll. DriverInit
+    and DllMain cannot be armed before they run (as planned). Open point
+    in `docs/open-points.md` section 2.
+11. **What applications see** (the question of section 11's table): a
+    D3D8 device goes on after a failed DrawPrimitives2 (that frame's
+    Present D3DERR_DRIVERINTERNALERROR, the next 29 frames right), so
+    DDERR_GENERIC stays the answer for entry 25. The full table is in
+    docs/ddi/runtime.md section 10.
+12. **Case H** (SehOff 1, `haltest fault 25 1`): the screen stopped
+    (the clock stayed, a GDI screenshot black), KERNEL32's fault dialog
+    existed and was never painted, nvagent and haltest's parent ran on;
+    terminating the victim after 60 s freed the HAL lock at once, but
+    DirectDraw stayed wedged (DDERR_SURFACEBUSY for every Blt,
+    DDERR_NODIRECTDRAWHW for a new CreateSurface). `hmp system_reset`.
+    The registry value `SehOff` 1, written seconds before the hang, was
+    gone after the reset.
+13. **Left open** (`docs/open-points.md` section 2): a faulted
+    DestroySurface of a flip-chain member leaves the chain until the next
+    chain is created; when the log stage itself faults (kind 7) the first
+    line is lost and the second carries no code or EIP.
+14. **The cost** (step 6, one boot, quiet host, settings vsync off, frame
+    limit none, FSAA application): SehTest kind 9, a million calls of an
+    empty entry: 2.04 ns direct, 3.57 ns through `hal_call` without the
+    frame, 7.72 ns with it (the frame 4.2 ns; the plan's estimate was 5
+    to 10 ns). 3DMark2001 SE default run, alternating: frame 23278, 23263,
+    23294 (mean 23278), no frame 23342, 23307, 23333 (mean 23327):
+    -0.21 %, inside the criterion's 0.5 %. The frame scored lower in all
+    three pairs, so one more pair in the other order: no frame 23261, frame
+    23228; lower with the frame in all four pairs, -0.19 % over them. A
+    million entries at 4.2 ns are a few ms of a run of minutes, a hundredth
+    of that: the 0.2 % is not the frame's measured per-call cost, and six
+    plus two runs do not say what it is (open point). `ddtest rate`
+    27963 / 28065 flips a second (-0.4 %, the spread within one setting
+    4-7 %), `d3d8test present` with vsync off 4417.9 / 4417.7. SehOff
+    stays 0 (the frame on) by default.
+15. **Unrelated, seen on the way**: once (16:53), the VM stopped in the
+    card's option ROM at boot after a graceful restart; a reset did not
+    help, a fresh QEMU start did (docs/environment.md section 4.5).
+
+## 14. Steps and commits (2026-11-14, branch `p0-hw-bringup`)
+
+| # | Step | Commit | Check |
+| --- | --- | --- | --- |
+| 0 | `hal32/seh.h`, `tools/win98/sehtest` | 1fc263e | sehtest and sehtest ctx 0 failures in the VM (F1-F4; section 13 items 1-3) |
+| 1 | `hal32/tests/test_seh.c` | f98911e | `make test`; a stage-order mutation fails 12 checks |
+| 2 | `guard.c`, `HAL_ENTRY`, the 25 entries, `hal_leave_fault` (5.4), `SehOff`, the map file | 83d1de0 | ddtest 273 lines, d3d8test 341 lines, 0 failures with SehOff 0 and 1 |
+| 3 | `SehTest`, `hal_seh_test` kinds 1-7 and 9, `haltest fault`; creations free their surfaces after a fault | 949a4d4 | the first faults: DrawPrimitives2 (Win16 lock) and CreateSurfaceEx of a DX7 texture (none): caught, no hang (F5, F6) |
+| 4 | dead contexts, broken recordings, the report line; DestroySurface's answer, the process key, more victim roles | 7bf535e | cases B, C, D, E (section 13) |
+| 5 | cases F, G, the role-less entries, F7, H | 8502467 | section 13 items 1, 9-12; the facts in docs/ddi/runtime.md section 10 |
+| 6 | the cost | 936ee4f | the means within 0.5 % (-0.21 %); section 13 item 14 |
+| 7 | the gates on the final HAL | c685cff | ddtest 273 lines, d3dtest 296, d3dtest legacy 109, d3d8test 341, d3d8test fsaa 144, gammatest 176: 0 failures, no FAULT line; haltest stress 60, sb, abandon same 0 failures; make test, make win98 |
+| 8 | documents | this commit | `git grep -n "MinGW C has no"` finds only history and this plan |

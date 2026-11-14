@@ -576,7 +576,7 @@ practical risk is scope, so every phase leaves something usable behind.
 | PGRAPH context switching between the GDI channel and D3D channels | Corruption once a game runs beside the desktop | Multi-channel stress in phase 1; no corruption seen. |
 | Fixed-function shader keys explode combinatorially | Cache thrash and stutter in state-heavy games | Bounded cache; the program cache and token arena under shader-heavy games are still to measure. |
 | DX8 DDI structures missing from open-source headers | Build depends on the Microsoft DDK | Headers written fresh from interface facts and checked against Wine, ReactOS, vmhal9x and windows-rs. |
-| A fault inside a HAL callback hangs Windows | Debugging a crash costs a VM restart | SEH/crash protection is the next stabilisation item after the HAL lock. |
+| A fault inside a HAL callback hangs Windows | Debugging a crash costs a VM restart | Every HAL entry point runs inside a structured-exception frame (stabilisation item 12, 2026-11-14, `docs/plans/seh-plan.md`): a fault is logged and answered with an error, the lock given back. Not covered: a fault in ring 0, a hang without a fault. |
 
 ## References
 

@@ -844,6 +844,33 @@ Design decisions taken for H1 (2026-11-02):
   and 3D state again (item 11, 2026-11-14; docs/plans/hal-lock-plan.md).
   With `LockOff` the detector of before applies (`chan_drop_dead`, `pid N
   died inside the HAL: M words ... dropped`).
+- A fault inside an entry point (stabilisation item 12, 2026-11-14;
+  `guard.c`, `seh.h`, docs/plans/seh-plan.md) no longer hangs Windows.
+  Every callback is a `HAL_ENTRY` (hal.h): `hal_call` links a frame at
+  `fs:[0]` around `hal_enter`, the body and `hal_leave`. Its handler, in
+  this order: logs `FAULT in <entry> (pid, tid): <code> at eip <eip>
+  (nv50hal+<offset>); <registers>; stack ...; lock depth; unkicked words;
+  fault n of this process, m in all` (the first 8 faults of a process in
+  full, then one line at every power of two); writes the entry's fault
+  answer (`DDERR_GENERIC` in the result field and HANDLED; DrawPrimitives2
+  with `dwErrorOffset` 0; ContextDestroy frees the slot and answers DD_OK;
+  CreateSurface and CreateSurfaceEx free what the HAL holds of the call's
+  surfaces, which the runtime never destroys after a failed creation);
+  runs `hal_leave_fault` (unkicked words dropped, the 2D and 3D state
+  emitted again, the lock given back, or one level for a nested entry);
+  unwinds with KERNEL32's RtlUnwind; and returns the answer to the
+  runtime from the trampoline: `FAULT in <entry>: answered 80004005,
+  returns 1 (handled); lock given back`. A fault inside the handler's own
+  stages goes on with the next stage. A Direct3D context that faults 16
+  times is dead (`context n ... is dead`): its entries answer
+  `D3DHAL_CONTEXT_BAD` without running until ContextDestroy; a state block
+  it was recording is marked broken. The `nv50hal+offset` of a FAULT line
+  is a function in `build/win98/hal32/nv50hal.map`. Switches
+  (`HKLM\Software\nvlegacy\nv50`): `SehOff` = 1 (no frame: a fault hangs
+  as before), `SehTest`, `SehTestPid`, `SehTestAfter`, `SehTestCount`
+  (fault injection, `haltest fault`; docs/testing.md). Not covered: a
+  fault in ring 0 (inside a VxD call), a stack that is gone, memory
+  overwritten before the fault, a hang without a fault.
 - The 3D buffers go when the last process that has the DLL loaded
   detaches: the processes are kept as pids (nv50hal.c `attached`), and a
   detach drops the ones that are gone (a killed process gets no

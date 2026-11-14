@@ -38,7 +38,8 @@ otherwise.
 
 `plans/` holds the step-by-step plans of the tracks after phase 6
 (native modesetting, the driver tab, FSAA and its compression, phase 6
-itself). They are working documents with their step status; the facts they
+itself, the HAL lock and the fault frame of stabilisation items 11 and
+12). They are working documents with their step status; the facts they
 established are in the knowledge bases, the leftovers in `open-points.md`.
 
 ## Release
