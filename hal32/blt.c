@@ -659,6 +659,14 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
     }
     set_surface(0, &dst);
     if (!fill) set_surface(1, &src);
+    /* a fill sets no source: after anything that left the 2D state
+     * unknown (blt_copy and the other copies set the source for their own
+     * work) the cached source no longer says what the engine has, and the
+     * next copy from a surface at the same address (a surface released and
+     * made again lands there) skipped SURFACE_SRC and read the engine's
+     * stale source: a render target's block-linear shadow, after a Direct3D
+     * Lock's resolve (haltest mix, 2026-11-14) */
+    else if (!st_valid) ZeroMemory(&st_surf[1], sizeof st_surf[1]);
     set_key(keyed, keyed ? key_format(src.bpp) : 0, key);
     st_valid = TRUE;
     for (i = 0; i < n; i++) {
