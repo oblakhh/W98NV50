@@ -263,12 +263,54 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
  *     section 5) so that a test hits it every time. */
 DWORD hal_lock_hold_ms;
 
+/*   LockCensus = 1: hal_enter counts, per entry point, the calls that
+ *     arrive with the Win16 lock (KERNEL32 ordinal 96, _ConfirmWin16Lock,
+ *     k32ord.def) and without it, per process (the first CENSUS_N pairs),
+ *     and logs both counts whenever one of them reaches a power of two
+ *     (runtime.md section 5 is that table). */
+DWORD WINAPI K32_ConfirmWin16Lock(void);
+static DWORD census_on;
+#define CENSUS_N 128
+static struct { const char *what; DWORD pid, with, without; } census[CENSUS_N];
+static DWORD census_full;
+
+static BOOL pow2(DWORD n) { return n && !(n & (n - 1)); }
+static void census_count(const char *what);
+
+void hal_census(const char *what)
+{
+    if (census_on) census_count(what);
+}
+
+static void census_count(const char *what)
+{
+    DWORD w16 = K32_ConfirmWin16Lock(), i, n, pid = GetCurrentProcessId();
+    for (i = 0; i < CENSUS_N && census[i].what && (census[i].what != what || census[i].pid != pid); i++)
+        ;
+    if (i == CENSUS_N) {
+        if (!census_full++) hal_log("census: more than %u entry points and processes", CENSUS_N);
+        return;
+    }
+    census[i].what = what;
+    census[i].pid = pid;
+    n = w16 ? ++census[i].with : ++census[i].without;
+    if (pow2(n))
+        hal_log("census: %s (pid %lx): %lu with the Win16 lock, %lu without (this one %s, count %lu)", what,
+                GetCurrentProcessId(), census[i].with, census[i].without, w16 ? "with" : "without", w16);
+}
+
 void hal_lock_settings(void)
 {
     DWORD v = hal_reg_dword("LockHoldMs");
     if (v > 60000) v = 60000;
     if (v != hal_lock_hold_ms) hal_log("LockHoldMs %lu (was %lu): CreateSurfaceEx stays inside that long", v, hal_lock_hold_ms);
     hal_lock_hold_ms = v;
+    v = hal_reg_dword("LockCensus") & 1;
+    if (v != census_on) {
+        hal_log("LockCensus %lu: %s", v, v ? "the entry points counted with and without the Win16 lock" : "off");
+        if (v) ZeroMemory(census, sizeof census);
+    }
+    census_on = v;
 }
 
 void hal_hold(void)
@@ -305,6 +347,7 @@ void hal_drop_dead_batch(void)
 void hal_enter(const char *what, DWORD *save)
 {
     DWORD me;
+    if (census_on) census_count(what);
     hal_drop_dead_batch();
     me = GetCurrentProcessId();
     save[0] = in_pid;

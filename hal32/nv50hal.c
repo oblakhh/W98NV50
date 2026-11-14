@@ -275,6 +275,7 @@ DWORD WINAPI DriverInit(DWORD context)
     a = (HALAREA *)((BYTE *)blk + NV50DD_HAL_AREA_OFF);
     hi = &a->info;
     hal_lock_settings();                /* the lock's switches (vxd.c), read here and at ContextCreate */
+    hal_census("DriverInit");
     ZeroMemory(a, sizeof *a);
     chan_init();
 
@@ -458,7 +459,6 @@ __attribute__((target("no-sse,fpmath=387"))) static BOOL cpu_has_sse2(void)
 
 __attribute__((target("no-sse,fpmath=387"))) BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
-    (void)reserved;
     if (reason == DLL_PROCESS_ATTACH && !cpu_has_sse2()) {
         static const char msg[] = "nv50hal: this CPU has no SSE2: nv50hal.dll needs a Pentium 4 / Athlon 64 or later; not loaded\r\n";
         const char *m;
@@ -468,8 +468,10 @@ __attribute__((target("no-sse,fpmath=387"))) BOOL WINAPI DllMain(HINSTANCE inst,
     if (reason == DLL_PROCESS_ATTACH) {
         hal_instance = inst;
         DisableThreadLibraryCalls(inst);
+        hal_census("DllMain attach");
         attach_note(GetCurrentProcessId());
     } else if (reason == DLL_PROCESS_DETACH) {
+        hal_census(reserved ? "DllMain detach (process exit)" : "DllMain detach (FreeLibrary)");
         if (detach_last(GetCurrentProcessId()) && blk && !__sync_lock_test_and_set(&finishing, 1)) {
             hal_drop_dead_batch();      /* d3dhw_fini kicks: not a dead process's words */
             d3dhw_fini();               /* the DLL goes: the 3D buffers with it */

@@ -39,6 +39,7 @@ void hal_leave(const DWORD *save);
 void hal_lock_settings(void);
 extern DWORD hal_lock_hold_ms;
 void hal_hold(void);                    /* CreateSurfaceEx: stay inside LockHoldMs ms */
+void hal_census(const char *what);      /* LockCensus: DriverInit and DllMain, which have no hal_enter */
 void  vxd_close(void);
 /* BO_OWN (api.h): the BO is this process's, so the VxD frees it if
  * Windows destroys the process without DirectDraw's cleanup. Only for a

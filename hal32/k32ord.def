@@ -1,0 +1,9 @@
+; KERNEL32 exports the HAL imports by ordinal (they have no name).
+; Built into an import library by hal32/Makefile (dlltool).
+;   96  _ConfirmWin16Lock: no arguments; the Win16 lock's recursion count
+;       when the calling thread owns it, else 0 (disassembly of Win98 SE's
+;       KERNEL32 4.10.2222 at 0xBFFB3778, docs/plans/hal-lock-plan.md
+;       section 2); a read, no thunk. LockCensus (vxd.c).
+LIBRARY KERNEL32.dll
+EXPORTS
+K32_ConfirmWin16Lock@0 @96 NONAME

@@ -34,9 +34,15 @@ HDRS    = $(wildcard $(ROOT)/core/include/nv50core/*.h) $(ROOT)/core/settings.h 
 
 all: $(OUT)/nv50hal.dll
 
-$(OUT)/nv50hal.dll: $(SRCS) $(HDRS) nv50hal.def
+# KERNEL32's nameless exports the HAL calls (k32ord.def: ordinal 96,
+# _ConfirmWin16Lock, for LockCensus); the audit sees "KERNEL32.dll #96"
+$(OUT)/libk32ord.a: k32ord.def
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(SRCS) nv50hal.def $(LDFLAGS) $(LIBS) -o $@
+	i686-w64-mingw32-dlltool --input-def k32ord.def --output-lib $@
+
+$(OUT)/nv50hal.dll: $(SRCS) $(HDRS) nv50hal.def $(OUT)/libk32ord.a
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(SRCS) nv50hal.def $(LDFLAGS) -L$(OUT) -lk32ord $(LIBS) -o $@
 	python3 -I $(ROOT)/tools/gen/w9xfix.py shared $@ > /dev/null
 	python3 -I $(ROOT)/tools/gen/w9xfix.py check-shared $@
 	python3 -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se \
