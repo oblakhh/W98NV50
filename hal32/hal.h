@@ -80,6 +80,8 @@ DWORD hal_call(const struct hal_entry *e, void *d);
 extern DWORD hal_seh_off;               /* SehOff: no frame */
 extern DWORD hal_fault_hr;              /* the result the last fault answer wrote (its second log line) */
 void hal_seh_settings(void);            /* SehOff, SehTest...: read with the lock's (hal_lock_settings) */
+extern volatile LONG hal_seh_test_armed;    /* SehTest: hal_enter calls hal_seh_test */
+void hal_seh_test(const char *what, DWORD *save);
 void hal_log_fault(void);               /* nv50hal.c: this thread's log slots freed (a fault inside the log path) */
 #define HAL_ENTRY(sc, fn32, T, name, no, FAULT_BODY)                                                       \
     static DWORD fn32##_in(T d, DWORD *save);                                                             \
@@ -233,6 +235,11 @@ DWORD WINAPI DestroySurface32(LPDDHAL_DESTROYSURFACEDATA d);
 DWORD WINAPI Lock32(LPDDHAL_LOCKDATA d);
 DWORD WINAPI GetAvailDriverMemory32(LPDDHAL_GETAVAILDRIVERMEMORYDATA d);
 extern DWORD vid_used;                   /* the application's surfaces, against vid_total() */
+/* item 12: the fault answers of CreateSurfaceEx (the local and what is
+ * attached to it) and CreateSurface (the call's list): what the HAL holds
+ * of them freed, as the runtime does not destroy a failed creation */
+void surf_free_tree_after_fault(LPDDRAWI_DDRAWSURFACE_LCL top);
+void surf_free_list_after_fault(LPDDRAWI_DDRAWSURFACE_LCL *l, DWORD n);
 extern DWORD vid_gpu_used;               /* the HAL's GPU-only copies, against vid_gpu_total() */
 
 /* blt.c: the DirectDraw channel and the 2D engine */

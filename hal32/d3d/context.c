@@ -561,7 +561,9 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
 }
 
 static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d);
-HAL_ENTRY(, CreateSurfaceEx32, LPDDHAL_CREATESURFACEEXDATA, "CreateSurfaceEx", 15, HAL_FAULT_DD)
+HAL_ENTRY(, CreateSurfaceEx32, LPDDHAL_CREATESURFACEEXDATA, "CreateSurfaceEx", 15,
+          { d->ddRVal = DDERR_GENERIC; hal_fault_hr = DDERR_GENERIC; surf_free_tree_after_fault(d->lpDDSLcl);
+            return DDHAL_DRIVER_HANDLED; })
 static DWORD CreateSurfaceEx32_in(LPDDHAL_CREATESURFACEEXDATA d, DWORD *save)
 {
     DWORD r;

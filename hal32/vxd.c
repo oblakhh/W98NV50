@@ -601,6 +601,7 @@ void hal_enter_flags(const char *what, DWORD *save, DWORD flags)
     /* vsync off: a start waiting for the display's take point; not in
      * Flip, which writes the newer target itself */
     if ((save[0] & SV_OUTER) && !(flags & HAL_E_NOPOLL)) flip_poll();
+    if (hal_seh_test_armed) hal_seh_test(what, save);  /* SehTest (guard.c): the injection point */
 }
 
 void hal_leave(const DWORD *save)

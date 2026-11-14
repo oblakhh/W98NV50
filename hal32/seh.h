@@ -31,7 +31,9 @@
  * and passes; a code outside 0xC0000000..0xCFFFFFFF (breakpoints, single
  * steps, application-defined and C++ exceptions) passes on untouched.
  *
- * Hooks, defined by the includer before including this file (g is the
+ * Hooks, defined by the includer before including this file when it
+ * wants the handler (without SEH_LOG only the record, the filter and the
+ * budgets are defined; g is the
  * struct hal_guard *, rec and ctx the dispatcher's EXCEPTION_RECORD * and
  * CONTEXT * as void *):
  *   void SEH_LOG(g, rec, ctx)    stage 1
@@ -56,7 +58,7 @@
 #define SEH_X_EXIT_UNWIND 4u            /* EXCEPTION_EXIT_UNWIND */
 #define SEH_PASS 1                      /* ExceptionContinueSearch */
 #define SEH_CONTINUE 0                  /* ExceptionContinueExecution */
-#define SEH_NOTHANDLED 1u               /* DDHAL_DRIVER_NOTHANDLED: the answer when the answer itself faults */
+#define SEH_NOTHANDLED 0u               /* DDHAL_DRIVER_NOTHANDLED: the answer when the answer itself faults */
 
 enum { SEH_S_NONE, SEH_S_LOG, SEH_S_ANSWER, SEH_S_LEAVE, SEH_S_UNWIND, SEH_S_RESUME };
 
@@ -103,6 +105,7 @@ static __inline int seh_taken(u32 code)
     return (code & 0xF0000000u) == 0xC0000000u;
 }
 
+#if defined(SEH_LOG)                    /* the hooks are defined: the handler (else the record and the budgets only) */
 /*
  * The handler: what to return to the dispatcher for an exception with
  * `code` and the record's flags `xflags` that reached frame g.
@@ -156,6 +159,7 @@ static __inline int seh_dispatch(struct hal_guard *g, u32 code, u32 xflags, void
     }
     return SEH_RESUME(g, ctx);
 }
+#endif
 
 /* ------------------------------------------------------------ budgets */
 

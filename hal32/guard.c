@@ -52,6 +52,7 @@ void __cdecl hal_guard_resume(struct hal_guard *g, DWORD ret) __attribute__((nor
 
 SASSERT(SEH_SAVE == HAL_SAVE, seh_save);
 SASSERT(offsetof(struct hal_entry, fn) == SEH_ENTRY_FN_OFF, entry_fn);
+SASSERT(SEH_NOTHANDLED == DDHAL_DRIVER_NOTHANDLED, nothandled);
 
 DWORD __cdecl hal_guard_run(struct hal_guard *g);
 int __cdecl hal_seh_handler(EXCEPTION_RECORD *rec, void *frame, CONTEXT *ctx, void *disp);
@@ -62,7 +63,7 @@ __asm__(SEH_TRAMPOLINE_ASM("_hal_guard_run", "_hal_guard_resume", "_hal_guard_re
  * EDI saved around it */
 __asm__(SEH_UNWIND_ASM("_hal_rtl_unwind"));
 
-DWORD hal_call(const struct hal_entry *e, void *d)
+__attribute__((noinline)) DWORD hal_call(const struct hal_entry *e, void *d)
 {
     struct hal_guard g;
     g.e = e;
@@ -82,6 +83,9 @@ int __cdecl hal_seh_handler(EXCEPTION_RECORD *rec, void *frame, CONTEXT *ctx, vo
 /* ------------------------------------------------------------ the stages */
 
 static struct seh_budget budget;        /* the log budget per process (seh.h) */
+static volatile LONG seh_test_log_fault;    /* SehTest kind 7 */
+/* the injected faults' address, through a variable (GCC sees no null-page access) */
+static volatile DWORD *volatile seh_bad = (volatile DWORD *)0x10;
 
 static DWORD image_size(void)
 {
@@ -124,6 +128,8 @@ static void g_log(struct hal_guard *g, EXCEPTION_RECORD *r, CONTEXT *c)
     char where[32], stack[8 * 9 + 16], params[48];
     int i;
     hal_log_fault();                    /* a fault inside the log path left this thread's slots taken */
+    if (seh_test_log_fault && __sync_lock_test_and_set(&seh_test_log_fault, 0))
+        (void)*seh_bad;                 /* SehTest kind 7: this stage faults too (once) */
     n = seh_count(&budget, pid);
     hal_faults = budget.all;
     hal_fault_last_pid = pid;
@@ -200,11 +206,113 @@ static void g_done(struct hal_guard *g)
             skipped);
 }
 
+/* ------------------------------------------------------------ fault injection */
+
+/* SehTest (docs/plans/seh-plan.md 5.7) = kind << 8 | entry, the entry by
+ * the plan's section 4 number (0: every entry). It arms when a read finds
+ * a value that is not 0 and differs from the read before (a value left in
+ * the registry does not arm every ContextCreate); the arm is consumed in
+ * the HAL's copy. SehTestPid: only that process (0: any). SehTestAfter n:
+ * the fault comes at the (n+1)-th call of the entry after arming (counted
+ * for that process; with no pid, for all). SehTestCount n: n calls in a
+ * row fault (0: one). A read of 0 changes nothing (the victim's own
+ * ContextCreate reads the switches again); kind 255 disarms. Without a
+ * pid the process whose read armed it is skipped (its own device's
+ * release would take the arm). The injection point is the end of
+ * hal_enter (the lock is held, the entry has begun): one load and a
+ * branch when unarmed. */
+static const char *const seh_names[26] = {
+    NULL, "DriverInit", "DllMain", "GetDriverInfo", "CanCreateSurface", "CreateSurface", "WaitForVerticalBlank",
+    "GetScanLine", "DestroySurface", "Lock", "Blt", "GetBltStatus", "Flip", "GetFlipStatus", "GetAvailDriverMemory",
+    "CreateSurfaceEx", "GetDriverState", "DestroyDDLocal", "ContextCreate", "ContextDestroy", "ContextDestroyAll",
+    "SetRenderTarget", "Clear", "Clear2", "ValidateTextureStageState", "DrawPrimitives2"
+};
+volatile LONG hal_seh_test_armed;
+static DWORD st_reg, st_kind, st_entry, st_pid, st_skip, st_after, st_count, st_seen, st_fired;
+#define SEH_TEST_DISARM 0xFFu           /* SehTest kind 255: disarm what is armed */
+
+static __attribute__((noinline)) DWORD empty_in(void *d, DWORD *save)
+{
+    (void)save;
+    return (DWORD)d;
+}
+static DWORD empty_fault(void *d)
+{
+    (void)d;
+    return 0;
+}
+static const struct hal_entry empty_entry = { "empty", empty_in, empty_fault, 0 };
+
+/* kind 9: the frame's cost, one million calls of an empty entry each way */
+static void seh_cost(void)
+{
+    const struct hal_entry *volatile ep = &empty_entry;
+    LARGE_INTEGER f, t0, t1, t2, t3;
+    DWORD i, off = hal_seh_off, ns_direct, ns_off, ns_on;
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t0);
+    for (i = 0; i < 1000000; i++) ep->fn((void *)i, NULL);
+    QueryPerformanceCounter(&t1);
+    hal_seh_off = 1;                    /* the lock is held: nobody else is inside meanwhile */
+    for (i = 0; i < 1000000; i++) hal_call(ep, (void *)i);
+    QueryPerformanceCounter(&t2);
+    hal_seh_off = 0;
+    for (i = 0; i < 1000000; i++) hal_call(ep, (void *)i);
+    QueryPerformanceCounter(&t3);
+    hal_seh_off = off;
+    ns_direct = (DWORD)((t1.QuadPart - t0.QuadPart) * 100000ull / f.QuadPart);   /* ns x 100 per call */
+    ns_off = (DWORD)((t2.QuadPart - t1.QuadPart) * 100000ull / f.QuadPart);
+    ns_on = (DWORD)((t3.QuadPart - t2.QuadPart) * 100000ull / f.QuadPart);
+    hal_log("SehTest kind 9: 1000000 calls of an empty entry: direct %lu.%02lu ns, hal_call with SehOff %lu.%02lu ns, "
+            "with the frame %lu.%02lu ns a call (the frame over SehOff: %ld ns x 100)",
+            ns_direct / 100, ns_direct % 100, ns_off / 100, ns_off % 100, ns_on / 100, ns_on % 100,
+            (long)ns_on - (long)ns_off);
+}
+
+void hal_seh_test(const char *what, DWORD *save)
+{
+    DWORD me = GetCurrentProcessId(), kind = st_kind;
+    (void)save;
+    if (!hal_seh_test_armed) return;
+    if ((st_pid && st_pid != me) || me == st_skip) return;
+    if (st_entry && (st_entry > 25 || lstrcmpA(what, seh_names[st_entry]))) return;
+    if (st_seen++ < st_after) return;
+    if (++st_fired >= (st_count ? st_count : 1)) hal_seh_test_armed = 0;
+    if (st_fired <= 3 || !(st_fired & (st_fired - 1)))
+        hal_log("SehTest: kind %lu in %s (pid %lx tid %lx), injected fault %lu of %lu", kind, what, me,
+                GetCurrentThreadId(), st_fired, st_count ? st_count : 1);
+    switch (kind) {
+    case 1: (void)*seh_bad; break;
+    case 2: *seh_bad = 0; break;
+    case 3: ((void (*)(void))(DWORD)0xFF0)(); break;
+    case 4: __asm__ volatile("xorl %%ecx, %%ecx\n\tmovl $1, %%eax\n\txorl %%edx, %%edx\n\tdivl %%ecx" : : : "eax", "ecx", "edx"); break;
+    case 5: __asm__ volatile("ud2"); break;
+    case 6:                             /* a method and a half written, not kicked, then kind 1 */
+        if (chan_ready()) {
+            struct pb *p = chan_pb();
+            if (pb_space(p, 4)) {
+                pb_method1(p, 0, 0x0100, 0);
+                pb_begin(p, 0, 0x0100, 2);
+                pb_push(p, 0);          /* one of the two data words */
+            }
+        }
+        (void)*seh_bad;
+        break;
+    case 7:                             /* kind 1, and the handler's log stage faults too */
+        seh_test_log_fault = 1;
+        (void)*seh_bad;
+        break;
+    case 9: seh_cost(); break;
+    default: hal_log("SehTest: kind %lu unknown: nothing injected", kind); break;
+    }
+}
+
 /* ------------------------------------------------------------ switches */
 
 /* SehOff = 1 (HKLM\Software\nvlegacy\nv50, read with the lock's switches
  * at DriverInit and ContextCreate): no frame, a fault does what it did
- * before item 12 (for the A/B of the cost, and case H). */
+ * before item 12 (for the A/B of the cost, and case H). SehTest and its
+ * companions: above. */
 void hal_seh_settings(void)
 {
     DWORD v = hal_reg_dword("SehOff") & 1;
@@ -212,4 +320,24 @@ void hal_seh_settings(void)
         hal_log("SehOff %lu: %s", v, v ? "no frame around the entry points (a fault hangs as before item 12)"
                                        : "the frame around every entry point");
     hal_seh_off = v;
+    v = hal_reg_dword("SehTest");
+    if (v && v != st_reg && (v >> 8) == SEH_TEST_DISARM) {
+        hal_log("SehTest %lx: disarmed (%s; %lu of %lu fired)", v, hal_seh_test_armed ? "it was armed" : "it was not armed",
+                st_fired, st_count ? st_count : 1);
+        hal_seh_test_armed = 0;
+    } else if (v && v != st_reg) {
+        st_kind = v >> 8;
+        st_entry = v & 0xFF;
+        st_pid = hal_reg_dword("SehTestPid");
+        st_skip = st_pid ? 0 : GetCurrentProcessId();
+        st_after = hal_reg_dword("SehTestAfter");
+        st_count = hal_reg_dword("SehTestCount");
+        st_seen = st_fired = 0;
+        hal_seh_test_armed = 1;
+        hal_log("SehTest %lx: kind %lu armed for %s, pid %lx (0: any but the arming process %lx), after %lu call(s), %lu "
+                "in a row%s",
+                v, st_kind, st_entry ? (st_entry <= 25 ? seh_names[st_entry] : "?") : "every entry", st_pid, st_skip,
+                st_after, st_count ? st_count : 1, hal_seh_off ? "; SehOff: unprotected" : "");
+    }
+    st_reg = v;
 }

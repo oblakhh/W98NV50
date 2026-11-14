@@ -178,6 +178,58 @@ static void surf_free(SURFREC *r)
     ZeroMemory(r, sizeof *r);
 }
 
+/* Item 12 (guard.c): the fault answer of a creation. Neither runtime
+ * destroys a surface whose CreateSurface or CreateSurfaceEx failed: after
+ * a faulted CreateSurfaceEx (a DX7 mipmapped texture, a D3D8 device's
+ * surfaces) the levels' BOs went only with the process and their records
+ * and vid_used stayed for good (haltest fault 15, 2026-11-14). So what the
+ * HAL holds of the call's surfaces is freed here, and their globals
+ * forget it (dwReserved1 and fpVidMem 0): a DestroySurface that comes
+ * after all finds nothing of ours. A flip chain member is left alone (the
+ * chain goes with its own rules). */
+static DWORD free_after_fault(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    LPDDRAWI_DDRAWSURFACE_GBL g = s ? s->lpGbl : NULL;
+    SURFREC *r;
+    if (!g || !g->dwReserved1 || (s->ddsCaps.dwCaps & DDSCAPS_FLIP) || !(r = surf_of(g)) || r->window) return 0;
+    d3d_surface_destroyed(s);
+    surf_free(r);
+    g->fpVidMem = 0;
+    g->dwReserved1 = 0;
+    return 1;
+}
+
+/* CreateSurfaceEx's: the local and what is attached to it (levels, faces),
+ * each once, at most 64 */
+void surf_free_tree_after_fault(LPDDRAWI_DDRAWSURFACE_LCL top)
+{
+    LPDDRAWI_DDRAWSURFACE_LCL seen[64];
+    DWORD n = 0, done = 0, i, freed = 0;
+    if (!top) return;
+    seen[n++] = top;
+    while (done < n) {
+        LPDDRAWI_DDRAWSURFACE_LCL s = seen[done++];
+        LPATTACHLIST a;
+        for (a = s->lpAttachList; a && n < 64; a = a->lpLink) {
+            for (i = 0; i < n && seen[i] != a->lpAttached; i++)
+                ;
+            if (a->lpAttached && i == n) seen[n++] = a->lpAttached;
+        }
+    }
+    for (i = 0; i < n; i++) freed += free_after_fault(seen[i]);
+    hal_log("FAULT: CreateSurfaceEx: %lu of the %lu surface(s) of the call freed (the runtime does not destroy them)",
+            freed, n);
+}
+
+/* CreateSurface's: the call's list */
+void surf_free_list_after_fault(LPDDRAWI_DDRAWSURFACE_LCL *l, DWORD n)
+{
+    DWORD i, freed = 0;
+    for (i = 0; l && i < n && i < 1024; i++) freed += free_after_fault(l[i]);
+    hal_log("FAULT: CreateSurface: %lu of the %lu surface(s) of the call freed (the runtime does not destroy them)", freed,
+            n);
+}
+
 /* A VRAM buffer object for one surface; DD_OK or a DDERR.
  *
  * Z buffers (phase 5 D1) are block-linear for the 3D engine and never
@@ -483,7 +535,9 @@ static DWORD CanCreateSurface32_body(LPDDHAL_CANCREATESURFACEDATA d)
                  DDSCAPS_MODEX)
 
 static DWORD CreateSurface32_body(LPDDHAL_CREATESURFACEDATA d);
-HAL_ENTRY(, CreateSurface32, LPDDHAL_CREATESURFACEDATA, "CreateSurface", 5, HAL_FAULT_DD)
+HAL_ENTRY(, CreateSurface32, LPDDHAL_CREATESURFACEDATA, "CreateSurface", 5,
+          { d->ddRVal = DDERR_GENERIC; hal_fault_hr = DDERR_GENERIC; surf_free_list_after_fault(d->lplpSList, d->dwSCnt);
+            return DDHAL_DRIVER_HANDLED; })
 static DWORD CreateSurface32_in(LPDDHAL_CREATESURFACEDATA d, DWORD *save)
 {
     DWORD r;
