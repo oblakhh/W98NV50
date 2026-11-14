@@ -491,7 +491,7 @@ __attribute__((target("no-sse,fpmath=387"))) BOOL WINAPI DllMain(HINSTANCE inst,
         hal_lock_dllmain(what, save, reserved != NULL);
         hal_census(what);
         if (detach_last(GetCurrentProcessId()) && blk) {
-            hal_drop_dead_batch();      /* d3dhw_fini kicks: not a dead process's words */
+            if (!(save[0] & SV_LOCKED)) hal_drop_dead_batch();  /* LockOff; else a dead owner's words went with the takeover */
             d3dhw_fini();               /* the DLL goes: the 3D buffers with it */
             hal_lock_report("last detach");
         }

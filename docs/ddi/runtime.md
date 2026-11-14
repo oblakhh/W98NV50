@@ -48,7 +48,10 @@ In short (2026-11-02, `ddtest`, debugcon log):
 
 - **DriverInit runs again for every new DirectDraw object**, and
   DestroyDDLocal follows the release of the enumeration's object
-  (d3d-handshake.md, 2026-11-03).
+  (d3d-handshake.md, 2026-11-03). Not always: in the boots of 2026-11-14
+  DriverInit ran once (`call 1` in its log line) while `haltest` made
+  hundreds of DirectDraw objects in other processes; what brings it again
+  (a mode change, the first object after the desktop's) is **unverified**.
 - **The HAL is not loaded into the application.** After DirectDrawCreate
   and many HAL calls, `GetModuleHandle("NV50HAL.DLL")` in ddtest returns
   NULL; the callbacks are reached at their shared-arena addresses
@@ -623,8 +626,22 @@ observed: a DX8-level driver announces no query types and none arrived.
   stopped, Ctrl+Alt+Del did nothing in 30 s, the guest CPU idle in HLT,
   the VxD still logging, 2026-11-10). MinGW C has no `__try`.
 - **A thread killed inside a HAL entry point** can leave methods written
-  and not kicked in a shared pushbuffer (the HAL drops them,
-  `chan_drop_dead`).
+  and not kicked in a shared pushbuffer, and since the HAL lock (item 11)
+  the lock owned: the next entry from any process takes the lock over at
+  once and drops the words (`hal_recover`). Measured 2026-11-14 with
+  every CreateSurfaceEx held 2 s (LockHoldMs 2000): `haltest kill`
+  terminated four DX7 texture makers inside CreateSurfaceEx, each taken
+  over 0 ms after the death by the D3D8 process beside them (whose checks
+  stayed right), and nvagent's `kill --hard` from the host one more,
+  taken over by DDHELP's DestroyDDLocal, `ddtest desktop` 0 failures
+  after it.
+- **TerminateProcess inside DirectDraw calls wedges DDRAW.DLL's other
+  clients**: after two to four such kills, the next DX7 process and a
+  DirectDraw (IDirectDraw) process stopped inside DirectDraw for good
+  (no HAL entry of theirs reached the HAL, no lock line), while the D3D8
+  process beside them went on; with the HAL lock off (LockOff 1) it came
+  after two kills, with it after four (2026-11-14). The runtime's, not
+  the HAL's; a reboot clears it.
 - **`wvsprintf` writes up to 1024 characters without a bound**: a
   280-character log line overflowed a 256-byte stack buffer and the guest
   CPU looped on a page fault in ring 0 with a constant CR2 (3DMark2001

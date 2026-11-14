@@ -130,6 +130,7 @@ void prof_ring_wait_(DWORD polls);      /* pb.c's wait callback (no push: it end
 void prof_flip_still_(BOOL still);      /* Flip refused (TRUE) or accepted (FALSE) */
 void prof_vxd_(DWORD code, unsigned long long ticks);
 void prof_lock_wait_(unsigned long long ticks);     /* hal_enter, with the lock taken: waited that long (0: not) */
+void prof_reset_stack(void);                        /* hal_recover: the categories another thread left open */
 extern DWORD prof_k[PK_N];
 extern unsigned long long prof_b[PB_N];
 

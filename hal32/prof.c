@@ -157,6 +157,13 @@ void prof_flip_still_(BOOL still)
     }
 }
 
+/* hal_recover: what another thread left open on the stack is gone */
+void prof_reset_stack(void)
+{
+    depth = 0;
+    held_since = 0;
+}
+
 void prof_lock_wait_(u64t ticks)
 {
     if (!ticks) {

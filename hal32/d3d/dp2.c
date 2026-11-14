@@ -333,6 +333,14 @@ static DWORD n_unknown_rt;           /* SETRENDERTARGET handles we do not know, 
 /* this call's user-memory vertices (SETSTREAMSOURCEUM), for every context
  * of the process: DrawPrimitives2 sets them before it walks the tokens */
 static const BYTE *call_um;
+
+/* the per-call state of a DrawPrimitives2 another thread left halfway
+ * (hal_recover): its user-memory vertices and the copies made of them */
+void d3d_call_forget(void)
+{
+    call_um = NULL;
+    d3d_vtx_forget();
+}
 static DWORD call_um_len;               /* the call's dwVertexLength: logged, not trusted (draw8) */
 #define UM_SIZE_UNKNOWN 0xFFFFFFFFul    /* stream_mem's size of user memory: draw8 bounds it by the draw */
 static DWORD n_bad8;                    /* DX8 draws refused, logged */

@@ -603,3 +603,18 @@ changed. Evidence in `docs/ddi/runtime.md` section 5 and the commits.
    is gone (a tex7 child cannot tell its own leak from the others'
    allocations); roles `mix` (d3d8 and dd in one process) and role lists
    for `stress` were added to tell what needs two processes.
+5. **LockTest is read at ContextCreate and aimed at one process.**
+   DriverInit ran once per boot in these runs (runtime.md section 2), so
+   the arming read must come from a ContextCreate; the arming process's
+   own device creation would then take the arm, so `LockTestPid` names the
+   process whose next CreateSurfaceEx leaves (haltest: a D3D8 device of
+   the parent reads LockTest 0, then 1 with the child's pid).
+6. **hal_drop_dead_batch stays for LockOff only** (the detector of before
+   the lock, as section 5.7 says LockOff keeps); with the lock a death
+   inside is the takeover's (hal_recover).
+7. **Section 8.3: the HAL's part passes, the runtime wedges.** Four
+   deaths inside CreateSurfaceEx taken over at once and the D3D8 child's
+   checks right; but after two to four kills DDRAW.DLL's other clients
+   stop inside DirectDraw (also with LockOff), so `haltest kill`'s dd pass
+   cannot run there: the test is good for up to about three kills per
+   boot (runtime.md section 10).

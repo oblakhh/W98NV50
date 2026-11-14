@@ -335,9 +335,39 @@ static void census_count(const char *what)
  *     before (the "entered while" line), for the A/B and to show a race. */
 DWORD hal_lock_off;
 
+/*   LockTest bit 0: the next CreateSurfaceEx returns without hal_leave,
+ *     once (the abandon rule and the 10 s takeover, haltest abandon); with
+ *     LockTestPid set, the next one of that process. It arms when a read
+ *     finds the bit set and the read before did not, so a value left in
+ *     the registry does not arm every ContextCreate; the bit is consumed
+ *     in the HAL's copy. (DriverInit ran once per boot in the runs of
+ *     2026-11-14, not once per DirectDraw object: ContextCreate is the
+ *     read a test can cause, and the arming process's own device creation
+ *     would take the arm without LockTestPid.) */
+static DWORD lock_test_reg, lock_test_pid;
+static volatile LONG lock_test_armed;
+
+BOOL hal_lock_test_abandon(void)
+{
+    if (!lock_test_armed || (lock_test_pid && lock_test_pid != GetCurrentProcessId()) ||
+        !__sync_lock_test_and_set(&lock_test_armed, 0))
+        return FALSE;
+    hal_log("LockTest: CreateSurfaceEx (pid %lx tid %lx) returns without leaving the HAL%s", GetCurrentProcessId(),
+            GetCurrentThreadId(), hal_lock_off ? " (LockOff: no lock, the detector's in_pid stays set)" : "");
+    return TRUE;
+}
+
 void hal_lock_settings(void)
 {
-    DWORD v = hal_reg_dword("LockOff") & 1;
+    DWORD v = hal_reg_dword("LockTest");
+    lock_test_pid = hal_reg_dword("LockTestPid");
+    if ((v & 1) && !(lock_test_reg & 1)) {
+        lock_test_armed = 1;
+        hal_log("LockTest %lx: the next CreateSurfaceEx%s returns without leaving the HAL (pid %lx)", v,
+                lock_test_pid ? " of that process" : "", lock_test_pid);
+    }
+    lock_test_reg = v;
+    v = hal_reg_dword("LockOff") & 1;
     if (v != hal_lock_off)
         hal_log("LockOff %lu: %s", v, v ? "no HAL lock (the entered-while detector instead)" : "the HAL lock on");
     hal_lock_off = v;
@@ -407,6 +437,30 @@ void hal_lock_report(const char *when)
             L.owner ? "owned" : "free");
 }
 
+/* A thread left the HAL without leaving (it died inside, a fault the
+ * runtime caught, a takeover after 10 s), and the caller now owns the
+ * lock (docs/plans/hal-lock-plan.md section 5.5): the words it wrote and
+ * did not kick are dropped (they may name memory the VxD frees with its
+ * process), the cached 2D and 3D state is emitted again at the next use
+ * (every context's state with it: d3dhw_state_lost), the per-call state
+ * of a DrawPrimitives2 and the profile's open categories are forgotten.
+ * Not repaired: a table the old owner was halfway through; the line
+ * names its entry point. */
+enum { RECOVER_DEAD = HL_DEAD, RECOVER_STOLEN = HL_STOLEN, RECOVER_ABANDONED = HL_ABANDONED, RECOVER_FAULT = 10 };
+
+static void hal_recover(int why, const struct hl_took *t, const char *by)
+{
+    static const char *const whys[] = { "?", "?", "its process is gone", "taken over after 10 s",
+                                        "it entered again without leaving" };
+    DWORD n = chan_drop_unkicked();
+    d3d_call_forget();
+    if (prof_on) prof_reset_stack();
+    hal_log("lock: recovered for %s (pid %lx tid %lx): %s (pid %lx tid %lx) left %s after %lu ms, %s; %lu unkicked words "
+            "dropped, the 2D and 3D state emitted again",
+            by, GetCurrentProcessId(), GetCurrentThreadId(), why == RECOVER_FAULT ? "a fault" : "the owner", t->pid, t->tid,
+            t->what ? t->what : "?", t->held_ms, why == RECOVER_FAULT ? "item 12's handler" : whys[why], n);
+}
+
 /* save[0]: SV_* flags; save[1]: the thread id; save[2]: the entry point
  * (the lock's) or the previous in_pid (LockOff); save[3]: the previous
  * in_what (LockOff) */
@@ -419,8 +473,23 @@ static DWORD lock_take(const char *what, DWORD *save, u32 lflags)
     save[2] = (DWORD)what;
     why = hal_lock_enter(&L, what, (uptr)save, lflags, &t);
     save[0] = SV_LOCKED | (why != HL_NESTED ? SV_OUTER : 0);
+    if (why == HL_DEAD || why == HL_STOLEN || why == HL_ABANDONED) hal_recover(why, &t, what);
     if (prof_on && hal_inside()) prof_lock_wait_(t.waited_ms ? prof_tsc() - p0 : 0);
     return save[0];
+}
+
+void hal_leave_fault(const DWORD *save)
+{
+    if (save[0] & SV_LOCKED) {
+        struct hl_took t;
+        ZeroMemory(&t, sizeof t);
+        t.tid = save[1];
+        t.pid = GetCurrentProcessId();
+        t.what = (const char *)save[2];
+        t.held_ms = GetTickCount() - L.t0;
+        hal_recover(RECOVER_FAULT, &t, "the fault handler");
+        hal_lock_leave_fault(&L, save[1]);
+    }
 }
 
 static void lock_give(const DWORD *save)
@@ -450,7 +519,9 @@ void hal_unlock_dllmain(const DWORD *save)
 static volatile DWORD in_pid, in_t0, last_pid, switches;
 static const char *volatile in_what;
 
-/* The process that entered the HAL last. If it is gone while methods
+/* LockOff only (with the lock, a thread that dies inside owns it, and
+ * whoever takes it over drops the words: hal_recover). The process that
+ * entered the HAL last. If it is gone while methods
  * are still unkicked, it died inside (End Task kills a thread anywhere):
  * its words may name buffers the VxD frees at its Destroy_Process, and
  * the next kick from any process would hand them to the GPU (review
@@ -483,7 +554,7 @@ void hal_enter_flags(const char *what, DWORD *save, DWORD flags)
         in_t0 = GetTickCount();
     }
     if (census_on) census_count(what);
-    if ((save[0] & SV_OUTER) || !(save[0] & SV_LOCKED)) hal_drop_dead_batch();  /* LockOff: at every entry, as before */
+    if (!(save[0] & SV_LOCKED)) hal_drop_dead_batch();     /* LockOff: at every entry, as before the lock */
     if (me != last_pid) {
         if (switches < 300) hal_log("pid %lx: %s (after pid %lx)", me, what, last_pid);
         switches++;

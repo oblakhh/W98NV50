@@ -14,7 +14,7 @@
  *                         without leaving the HAL; then a dd child must
  *                         get in (after the 10 s takeover), or with
  *                         "same" the same thread goes on (the abandon
- *                         rule)
+ *                         rule); LockTest is 0 again at the end
  *   haltest set NAME N    HKLM\Software\nvlegacy\nv50 NAME = N (DWORD; the
  *                         HAL reads LockOff, LockHoldMs, LockTest at the
  *                         next DriverInit or ContextCreate)
@@ -59,6 +59,7 @@
 #define EV_STOP  "nvlegacy.haltest.stop"        /* manual reset: the children stop */
 #define EV_ITER  "nvlegacy.haltest.iter"        /* auto reset: a kill child started an iteration */
 #define EV_HELD  "nvlegacy.haltest.held"        /* the abandon child's CreateSurfaceEx returned */
+#define EV_GO    "nvlegacy.haltest.go"          /* the abandon child may make its texture (LockTest is armed) */
 #define EV_SB    "nvlegacy.haltest.sb%d"        /* sb8 k recorded its BEGIN (k = 0, 1) */
 
 static int fails;
@@ -449,11 +450,16 @@ static int role_abandon(BOOL same)
 {
     LPDIRECTDRAW7 dd = dd7_create();
     LPDIRECTDRAWSURFACE7 t = NULL;
-    HANDLE held = OpenEventA(EVENT_MODIFY_STATE, FALSE, EV_HELD);
+    HANDLE held = OpenEventA(EVENT_MODIFY_STATE, FALSE, EV_HELD), go = OpenEventA(SYNCHRONIZE, FALSE, EV_GO);
     DDSURFACEDESC2 sd;
     DWORD i, t0, bad = 0;
     HRESULT hr;
     if (!dd) return fails;
+    if (!go || WaitForSingleObject(go, 60000) != WAIT_OBJECT_0) {
+        check(FALSE, "abandon: the parent's go did not come in 60 s");
+        IDirectDraw7_Release(dd);
+        return fails;
+    }
     ZeroMemory(&sd, sizeof sd);
     sd.dwSize = sizeof sd;
     sd.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT;
@@ -900,9 +906,70 @@ static void sub_kill(DWORD n)
     CloseHandle(iter);
 }
 
+/* LockTest arms when the HAL reads bit 0 set after a read without it, at
+ * ContextCreate (vxd.c): 0 and a D3D8 device of the parent's own (the
+ * HAL reads 0), then LockTestPid = the child's pid, LockTest 1 and a
+ * second device (armed for the child alone), then the child makes its
+ * texture. Then without `same` a dd child must get in after the 10 s
+ * takeover (three loud lines before it in the log); with `same` the
+ * child's thread enters again at once (the abandon rule). */
+static void read_by_contextcreate(void)
+{
+    if (d3d8_open(7)) say("abandon: a D3D8 device of the parent (ContextCreate reads the switches)");
+    d3d8_close();
+}
+
 static void sub_abandon(BOOL same)
 {
-    say("SKIP abandon%s: needs LockTest (item 11 step 6)", same ? " same" : "");
+    CHILD a, d;
+    HANDLE held = CreateEventA(NULL, TRUE, FALSE, EV_HELD), go = CreateEventA(NULL, TRUE, FALSE, EV_GO);
+    DWORD t0, code, dt;
+    say("abandon%s: LockTest 1, a DX7 texture whose CreateSurfaceEx returns without leaving the HAL; LockOff %lu",
+        same ? " same" : "", reg_get("LockOff"));
+    ResetEvent(stop_ev);
+    ResetEvent(held);
+    ResetEvent(go);
+    if (!spawn(&a, same ? "abandon same" : "abandon")) return;
+    if (!reg_set("LockTest", 0) || !reg_set("LockTestPid", a.pi.dwProcessId)) {
+        check(FALSE, "abandon: LockTest in the registry");
+        SetEvent(stop_ev);
+        reap(&a, 30000);
+        return;
+    }
+    read_by_contextcreate();            /* the HAL reads 0 */
+    reg_set("LockTest", 1);
+    read_by_contextcreate();            /* armed for the child */
+    reg_set("LockTest", 0);
+    reg_set("LockTestPid", 0);
+    SetEvent(go);
+    code = WaitForSingleObject(held, 60000);
+    if (code != WAIT_OBJECT_0) {
+        check(FALSE, "abandon: the child made no texture in 60 s");
+        SetEvent(stop_ev);
+        reap(&a, 30000);
+        return;
+    }
+    if (same) {
+        code = reap(&a, 60000);
+        check(code == 0, "abandon same: the child, which entered the HAL again after the entry it never left: %lu "
+                         "failure(s)", code);
+        CloseHandle(held);
+        CloseHandle(go);
+        read_by_contextcreate();        /* the HAL reads 0 again */
+        return;
+    }
+    t0 = GetTickCount();
+    spawn(&d, "dd 20");
+    code = reap(&d, 120000);
+    dt = GetTickCount() - t0;
+    check(code == 0, "abandon: a dd child of 20 iterations beside the owner that never left: %lu failure(s)", code);
+    check(dt >= 9000, "abandon: the dd child took %lu ms (the 10 s takeover; less: it was not kept out)", dt);
+    SetEvent(stop_ev);
+    code = reap(&a, 60000);
+    check(code == 0, "abandon: the child that left the lock owned: %lu failure(s)", code);
+    CloseHandle(held);
+    CloseHandle(go);
+    read_by_contextcreate();            /* the HAL reads 0 again */
 }
 
 void WINAPI start(void)

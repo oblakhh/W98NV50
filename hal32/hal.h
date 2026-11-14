@@ -52,6 +52,9 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
 void hal_enter_flags(const char *what, DWORD *save, DWORD flags);
 #define hal_enter(what, save) hal_enter_flags(what, save, 0)
 void hal_leave(const DWORD *save);
+/* item 12's fault handler: what the faulting entry left is reset
+ * (hal_recover) and the lock given back at once, whatever the depth */
+void hal_leave_fault(const DWORD *save);
 BOOL hal_inside(void);                  /* this thread owns the lock, or LockOff */
 void hal_lock_report(const char *when); /* the lock's statistics, one line */
 /* DllMain: the lock alone; process_gone: DLL_PROCESS_DETACH at process
@@ -61,6 +64,9 @@ void hal_unlock_dllmain(const DWORD *save);
 /* the lock's registry switches (LockOff, LockHoldMs, LockCensus; plan section 5.7): DriverInit, ContextCreate */
 void hal_lock_settings(void);
 extern DWORD hal_lock_off, hal_lock_hold_ms;
+/* LockTest bit 0: TRUE once, for the CreateSurfaceEx that is to return
+ * without hal_leave (the abandon rule's and the 10 s takeover's test) */
+BOOL hal_lock_test_abandon(void);
 void hal_hold(const DWORD *save);       /* the outermost CreateSurfaceEx: stay inside LockHoldMs ms */
 void hal_census(const char *what);      /* LockCensus: DriverInit and DllMain, which have no hal_enter */
 void  vxd_close(void);
@@ -186,9 +192,13 @@ DWORD chan_pending_words(void);         /* how many words of them (the lock's lo
  * (End Task), and they may name its memory, which the VxD frees at its
  * Destroy_Process. The cached 2D and 3D state is emitted again. */
 void  chan_drop_dead(DWORD pid);
-/* vxd.c: at every entry and before the 3D buffers go: if the process that
- * entered last left methods unkicked and is gone, chan_drop_dead */
+DWORD chan_drop_unkicked(void);         /* the same, quiet; the words dropped (hal_recover, chan_init) */
+/* vxd.c, LockOff only (the detector of before the lock): at every entry,
+ * if the process that entered last left methods unkicked and is gone,
+ * chan_drop_dead */
 void  hal_drop_dead_batch(void);
+/* d3d/dp2.c: a DrawPrimitives2's per-call state, forgotten (hal_recover) */
+void  d3d_call_forget(void);
 struct pb *chan_pb(void);               /* its pushbuffer (also for the 3D engine, d3d/) */
 DWORD chan_submit(void);                /* kick with a fence; its sequence, 0 = channel given up */
 /* 2D-engine copy of w x h pixels between two surfaces, each pitch-linear

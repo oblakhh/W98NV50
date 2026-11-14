@@ -152,14 +152,22 @@ DWORD chan_pending_words(void)
     return p->cur >= p->seg_start ? p->cur - p->seg_start : p->size_words - p->seg_start + p->cur;
 }
 
-void chan_drop_dead(DWORD pid)
+DWORD chan_drop_unkicked(void)
 {
     u32 n;
-    if (!chan_ready()) return;
+    if (!chan_ready()) return 0;
     n = pb_drop_unkicked(PB());
     st_valid = FALSE;                   /* the 2D state those methods set is not on the GPU */
     d3dhw_state_lost();
-    hal_log("pid %lx died inside the HAL: %lu words it wrote and did not kick dropped", pid, (DWORD)n);
+    return (DWORD)n;
+}
+
+void chan_drop_dead(DWORD pid)
+{
+    DWORD n;
+    if (!chan_ready()) return;
+    n = chan_drop_unkicked();
+    hal_log("pid %lx died inside the HAL: %lu words it wrote and did not kick dropped", pid, n);
 }
 
 struct pb *chan_pb(void)
@@ -209,8 +217,14 @@ void chan_init(void)
     }
     if (blk->halBroken) return;
     if (blk->halChan) {                 /* made by an earlier load of the DLL: its callbacks are ours now */
+        DWORD n;
         PB()->wait = ring_wait;
         PB()->submit = NULL;
+        /* the lock is new with this load, the channel is not: words an
+         * owner of the earlier load wrote and never kicked (it died inside)
+         * must not go out with ours */
+        if ((n = chan_drop_unkicked()) != 0)
+            hal_log("DriverInit: %lu words an earlier load of the DLL wrote and did not kick dropped", n);
         return;
     }
     if (!fb_gpu) {

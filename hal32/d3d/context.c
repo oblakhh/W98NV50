@@ -536,6 +536,7 @@ DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
     hal_enter("CreateSurfaceEx", save);
     hal_hold(save);                     /* LockHoldMs (the lock's tests) */
     r = CreateSurfaceEx32_body(d);
+    if (hal_lock_test_abandon()) return r;      /* LockTest: leaves as a fault the runtime caught would */
     hal_leave(save);
     return r;
 }
