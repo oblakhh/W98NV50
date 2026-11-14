@@ -17,7 +17,10 @@ CFLAGS  = -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -fno-asynchrono
           -D__USE_MINGW_ANSI_STDIO=0
 BASE    = 0xB0100000
 LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
-          -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s
+          -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows,--image-base,$(BASE) -s \
+          -Wl,-Map,$(OUT)/nv50hal.map
+# The map file (not installed) turns the EIP of a FAULT line (nv50hal+off,
+# guard.c) into a function: the image is stripped (-s).
 # advapi32: the PsDebug registry value (d3d/context.c). Like kernel32 and
 # user32 it sits in the shared arena on Win98 SE (image base 0xBFE80000),
 # so the one import table holds in every process.
@@ -27,10 +30,10 @@ LIBS    = -lkernel32 -luser32 -ladvapi32 -lgcc
 # printer (debug only) and the ISA simulator; crt.c gives it its C library
 SHADER  = $(filter-out $(ROOT)/shader/ir/print.c,$(wildcard $(ROOT)/shader/ir/*.c)) \
           $(wildcard $(ROOT)/shader/frontend/*.c) $(wildcard $(ROOT)/shader/backend/nv50/*.c)
-SRCS    = nv50hal.c vxd.c prof.c surface.c blt.c flip.c crt.c $(wildcard d3d/*.c) $(ROOT)/core/settings.c $(ROOT)/core/msaa.c \
+SRCS    = nv50hal.c vxd.c guard.c prof.c surface.c blt.c flip.c crt.c $(wildcard d3d/*.c) $(ROOT)/core/settings.c $(ROOT)/core/msaa.c \
           $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c \
           $(ROOT)/pushbuf/g3d.c $(SHADER)
-HDRS    = $(wildcard $(ROOT)/core/include/nv50core/*.h) $(ROOT)/core/settings.h $(ROOT)/core/msaa.h $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) hal.h prof.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h
+HDRS    = $(wildcard $(ROOT)/core/include/nv50core/*.h) $(ROOT)/core/settings.h $(ROOT)/core/msaa.h $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) hal.h seh.h lock.h prof.h nv50dd.h $(wildcard d3d/*.h) $(wildcard ddi/*.h) $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h $(ROOT)/pushbuf/g3d.h
 
 all: $(OUT)/nv50hal.dll
 

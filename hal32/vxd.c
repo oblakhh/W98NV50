@@ -381,6 +381,7 @@ void hal_lock_settings(void)
         if (v) ZeroMemory(census, sizeof census);
     }
     census_on = v;
+    hal_seh_settings();                 /* SehOff and the fault injection (guard.c) */
 }
 
 void hal_hold(const DWORD *save)
@@ -478,18 +479,55 @@ static DWORD lock_take(const char *what, DWORD *save, u32 lflags)
     return save[0];
 }
 
-void hal_leave_fault(const DWORD *save)
+/* The fault handler's leave stage (guard.c; docs/plans/seh-plan.md 5.4),
+ * by what the faulting entry's hal_enter did:
+ *   - nothing (save[0] 0: the fault came before or while it waited for
+ *     the lock): nothing, another thread may be inside;
+ *   - the lock, outermost: hal_recover, the lock given back;
+ *   - the lock, nested: hal_recover, one level back (the outer entry of
+ *     this thread still runs and owns the lock);
+ *   - LockOff: hal_recover, in_pid/in_what back as hal_leave does.
+ * A lock taken over meanwhile (the 10 s rule) is not this thread's: no
+ * recovery (the new owner is inside), nothing given back. */
+static volatile DWORD in_pid, in_t0;
+static const char *volatile in_what;
+
+DWORD hal_leave_fault(const DWORD *save)
 {
+    struct hl_took t;
+    DWORD tid = GetCurrentThreadId();
+    if (!(save[0] & (SV_LOCKED | SV_NOLOCK))) return HLF_NONE;
+    ZeroMemory(&t, sizeof t);
+    t.tid = save[1];
+    t.pid = GetCurrentProcessId();
     if (save[0] & SV_LOCKED) {
-        struct hl_took t;
-        ZeroMemory(&t, sizeof t);
-        t.tid = save[1];
-        t.pid = GetCurrentProcessId();
+        if (!hal_lock_mine(&L, tid)) {
+            hal_log("lock: the fault handler of %s (pid %lx tid %lx) does not own the lock (taken over meanwhile): "
+                    "nothing recovered, nothing given back",
+                    (const char *)save[2], t.pid, tid);
+            return HLF_TAKEN;
+        }
         t.what = (const char *)save[2];
         t.held_ms = GetTickCount() - L.t0;
         hal_recover(RECOVER_FAULT, &t, "the fault handler");
-        hal_lock_leave_fault(&L, save[1]);
+        if (save[0] & SV_OUTER) {
+            hal_lock_leave_fault(&L, tid);
+            return HLF_GIVEN;
+        }
+        hal_lock_leave(&L, tid, t.what);
+        return HLF_NESTED;
     }
+    t.what = in_what;
+    t.held_ms = GetTickCount() - in_t0;
+    hal_recover(RECOVER_FAULT, &t, "the fault handler (LockOff)");
+    in_pid = save[2];
+    in_what = (const char *)save[3];
+    return HLF_LOCKOFF;
+}
+
+DWORD hal_lock_depth(void)
+{
+    return hal_lock_mine(&L, GetCurrentThreadId()) ? L.depth : 0;
 }
 
 static void lock_give(const DWORD *save)
@@ -516,8 +554,7 @@ void hal_unlock_dllmain(const DWORD *save)
  * a call from another process meanwhile is logged. The first calls after
  * a change of process are logged in both modes (a budget of 300), which
  * shows what a second DirectDraw process asked for. */
-static volatile DWORD in_pid, in_t0, last_pid, switches;
-static const char *volatile in_what;
+static volatile DWORD last_pid, switches;   /* in_pid, in_t0, in_what: above hal_leave_fault */
 
 /* LockOff only (with the lock, a thread that dies inside owns it, and
  * whoever takes it over drops the words: hal_recover). The process that
@@ -542,7 +579,7 @@ void hal_enter_flags(const char *what, DWORD *save, DWORD flags)
     if (!hal_lock_off) {
         lock_take(what, save, 0);
     } else {
-        save[0] = in_pid ? 0 : SV_OUTER;        /* outermost: nobody inside (as before the lock) */
+        save[0] = SV_NOLOCK | (in_pid ? 0 : SV_OUTER);  /* outermost: nobody inside (as before the lock) */
         save[1] = GetCurrentThreadId();
         save[2] = in_pid;
         save[3] = (DWORD)in_what;

@@ -94,6 +94,18 @@ D3DCTX *ctx_of(ULONG_PTR id)
     return NULL;
 }
 
+/* ContextDestroy's fault answer (docs/plans/seh-plan.md section 4): the
+ * slot freed if it is still there, DD_OK (the runtime forgets the context
+ * whatever the driver answers; a slot left would be a leak for good) */
+static void ctx_free_after_fault(ULONG_PTR id)
+{
+    D3DCTX *c = ctx_of(id);
+    if (!c) return;
+    d3d_decl_forget(c->id);
+    ZeroMemory(c, sizeof *c);
+}
+#define HAL_FAULT_CTXDESTROY { ctx_free_after_fault(d->dwhContext); HAL_FAULT_RV(ddrval, DD_OK) }
+
 static void log_surface(const char *what, LPDDRAWI_DDRAWSURFACE_LCL s)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g;
@@ -107,9 +119,10 @@ static void log_surface(const char *what, LPDDRAWI_DDRAWSURFACE_LCL s)
 }
 
 static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d);
-DWORD WINAPI ContextCreate32(LPD3DHAL_CONTEXTCREATEDATA d)
+HAL_ENTRY(, ContextCreate32, LPD3DHAL_CONTEXTCREATEDATA, "ContextCreate", 18, HAL_FAULT_D3D)
+static DWORD ContextCreate32_in(LPD3DHAL_CONTEXTCREATEDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("ContextCreate", save);
     r = ContextCreate32_body(d);
     hal_leave(save);
@@ -175,9 +188,10 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
 }
 
 static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d);
-DWORD WINAPI ContextDestroy32(LPD3DHAL_CONTEXTDESTROYDATA d)
+HAL_ENTRY(, ContextDestroy32, LPD3DHAL_CONTEXTDESTROYDATA, "ContextDestroy", 19, HAL_FAULT_CTXDESTROY)
+static DWORD ContextDestroy32_in(LPD3DHAL_CONTEXTDESTROYDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("ContextDestroy", save);
     r = ContextDestroy32_body(d);
     hal_leave(save);
@@ -217,9 +231,10 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
 }
 
 static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d);
-DWORD WINAPI ContextDestroyAll32(LPD3DHAL_CONTEXTDESTROYALLDATA d)
+HAL_ENTRY(, ContextDestroyAll32, LPD3DHAL_CONTEXTDESTROYALLDATA, "ContextDestroyAll", 20, HAL_FAULT_D3D)
+static DWORD ContextDestroyAll32_in(LPD3DHAL_CONTEXTDESTROYALLDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("ContextDestroyAll", save);
     r = ContextDestroyAll32_body(d);
     hal_leave(save);
@@ -546,9 +561,10 @@ static LPDDRAWI_DDRAWSURFACE_LCL remember(LPDDRAWI_DIRECTDRAW_LCL ddlcl, LPDDRAW
 }
 
 static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d);
-DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
+HAL_ENTRY(, CreateSurfaceEx32, LPDDHAL_CREATESURFACEEXDATA, "CreateSurfaceEx", 15, HAL_FAULT_DD)
+static DWORD CreateSurfaceEx32_in(LPDDHAL_CREATESURFACEEXDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("CreateSurfaceEx", save);
     hal_hold(save);                     /* LockHoldMs (the lock's tests) */
     r = CreateSurfaceEx32_body(d);
@@ -578,9 +594,10 @@ static DWORD CreateSurfaceEx32_body(LPDDHAL_CREATESURFACEEXDATA d)
 }
 
 static DWORD GetDriverState32_body(LPDDHAL_GETDRIVERSTATEDATA d);
-DWORD WINAPI GetDriverState32(LPDDHAL_GETDRIVERSTATEDATA d)
+HAL_ENTRY(, GetDriverState32, LPDDHAL_GETDRIVERSTATEDATA, "GetDriverState", 16, HAL_FAULT_DD)
+static DWORD GetDriverState32_in(LPDDHAL_GETDRIVERSTATEDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("GetDriverState", save);
     r = GetDriverState32_body(d);
     hal_leave(save);
@@ -595,9 +612,10 @@ static DWORD GetDriverState32_body(LPDDHAL_GETDRIVERSTATEDATA d)
 }
 
 static DWORD DestroyDDLocal32_body(LPDDHAL_DESTROYDDLOCALDATA d);
-DWORD WINAPI DestroyDDLocal32(LPDDHAL_DESTROYDDLOCALDATA d)
+HAL_ENTRY(, DestroyDDLocal32, LPDDHAL_DESTROYDDLOCALDATA, "DestroyDDLocal", 17, HAL_FAULT_DD)
+static DWORD DestroyDDLocal32_in(LPDDHAL_DESTROYDDLOCALDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("DestroyDDLocal", save);
     r = DestroyDDLocal32_body(d);
     hal_leave(save);

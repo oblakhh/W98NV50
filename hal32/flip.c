@@ -509,9 +509,10 @@ static void flip_stats(void)
 }
 
 static DWORD Flip32_body(LPDDHAL_FLIPDATA d);
-DWORD WINAPI Flip32(LPDDHAL_FLIPDATA d)
+HAL_ENTRY(, Flip32, LPDDHAL_FLIPDATA, "Flip", 12, HAL_FAULT_DD)
+static DWORD Flip32_in(LPDDHAL_FLIPDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter_flags("Flip", save, HAL_E_NOPOLL);       /* Flip decides what to write itself */
     PROF_ENTRY(PE_FLIP);
     r = Flip32_body(d);
@@ -626,9 +627,10 @@ static DWORD Flip32_body(LPDDHAL_FLIPDATA d)
 }
 
 static DWORD GetFlipStatus32_body(LPDDHAL_GETFLIPSTATUSDATA d);
-DWORD WINAPI GetFlipStatus32(LPDDHAL_GETFLIPSTATUSDATA d)
+HAL_ENTRY(, GetFlipStatus32, LPDDHAL_GETFLIPSTATUSDATA, "GetFlipStatus", 13, HAL_FAULT_DD)
+static DWORD GetFlipStatus32_in(LPDDHAL_GETFLIPSTATUSDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("GetFlipStatus", save);
     r = GetFlipStatus32_body(d);
     hal_leave(save);
@@ -651,9 +653,10 @@ static DWORD GetFlipStatus32_body(LPDDHAL_GETFLIPSTATUSDATA d)
 }
 
 static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d);
-DWORD WINAPI WaitForVerticalBlank32(LPDDHAL_WAITFORVERTICALBLANKDATA d)
+HAL_ENTRY(, WaitForVerticalBlank32, LPDDHAL_WAITFORVERTICALBLANKDATA, "WaitForVerticalBlank", 6, HAL_FAULT_DD)
+static DWORD WaitForVerticalBlank32_in(LPDDHAL_WAITFORVERTICALBLANKDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("WaitForVerticalBlank", save);
     r = WaitForVerticalBlank32_body(d);
     hal_leave(save);
@@ -691,9 +694,10 @@ static DWORD WaitForVerticalBlank32_body(LPDDHAL_WAITFORVERTICALBLANKDATA d)
 }
 
 static DWORD GetScanLine32_body(LPDDHAL_GETSCANLINEDATA d);
-DWORD WINAPI GetScanLine32(LPDDHAL_GETSCANLINEDATA d)
+HAL_ENTRY(, GetScanLine32, LPDDHAL_GETSCANLINEDATA, "GetScanLine", 7, HAL_FAULT_DD)
+static DWORD GetScanLine32_in(LPDDHAL_GETSCANLINEDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("GetScanLine", save);
     r = GetScanLine32_body(d);
     hal_leave(save);

@@ -79,7 +79,11 @@ struct hal_guard {
     u32 code;                           /* +44 the exception code of the fault */
     u32 did;                            /* +48 SEH_D_* */
     u32 nested;                         /* +52 faults inside the handler's own stages */
+    u32 left;                           /* +56 the includer's: what the leave stage did */
+    u32 level;                          /* +60 the includer's: how the log stage logged */
 };
+/* The caller of RUN sets e, d, stage = 0 and save[0]; the handler sets
+ * code, ret, did, nested, left, level when the first exception arrives. */
 
 #if defined(__i386__)
 typedef char seh_assert_prev[__builtin_offsetof(struct hal_guard, prev) == 0 ? 1 : -1];
@@ -109,6 +113,7 @@ static __inline int seh_dispatch(struct hal_guard *g, u32 code, u32 xflags, void
     (void)ctx;
     if (xflags & (SEH_X_UNWINDING | SEH_X_EXIT_UNWIND)) {
         if (g->stage < SEH_S_LEAVE) {   /* the entry will never return: give back what it holds, once */
+            if (g->stage == SEH_S_NONE) g->did = g->nested = g->left = g->level = 0;
             g->stage = SEH_S_LEAVE;
             g->did |= SEH_D_FROM_ABOVE;
             SEH_UNWOUND(g);
@@ -120,6 +125,8 @@ static __inline int seh_dispatch(struct hal_guard *g, u32 code, u32 xflags, void
     if (g->stage == SEH_S_NONE) {
         if (!seh_taken(code)) return SEH_PASS;
         g->code = code;
+        g->ret = SEH_NOTHANDLED;
+        g->did = g->nested = g->left = g->level = 0;
     } else if (g->stage < SEH_S_RESUME) {
         g->nested++;                    /* a stage faulted: on with the next one */
     }

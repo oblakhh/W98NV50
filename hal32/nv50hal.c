@@ -153,6 +153,16 @@ static void log_out(const char *s, DWORD n)
     log_in[slot] = 0;
 }
 
+/* the fault handler (guard.c): a fault inside the ring path left this
+ * thread's slot taken, and its later lines would go to the port only */
+void hal_log_fault(void)
+{
+    LONG me = (LONG)GetCurrentThreadId();
+    int i;
+    for (i = 0; i < LOG_SLOTS; i++)
+        if (log_in[i] == me) log_in[i] = 0;
+}
+
 void hal_log(const char *fmt, ...)
 {
     /* wvsprintf writes up to 1024 characters and takes no size: a 256-byte
@@ -207,9 +217,10 @@ static DWORD far16(const void *p)
 /* ------------------------------------------------------------ GetDriverInfo */
 
 static DWORD GetDriverInfo32_body(LPDDHAL_GETDRIVERINFODATA d);
-static DWORD WINAPI GetDriverInfo32(LPDDHAL_GETDRIVERINFODATA d)
+HAL_ENTRY(static, GetDriverInfo32, LPDDHAL_GETDRIVERINFODATA, "GetDriverInfo", 3, HAL_FAULT_GETDRIVERINFO)
+static DWORD GetDriverInfo32_in(LPDDHAL_GETDRIVERINFODATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("GetDriverInfo", save);
     r = GetDriverInfo32_body(d);
     hal_leave(save);
@@ -263,9 +274,11 @@ static void fill_modes(HALAREA *a)
 }
 
 static DWORD DriverInit_body(DWORD context);
-DWORD WINAPI DriverInit(DWORD context)
+/* the fault answer: 0, the runtime goes on without the HAL */
+HAL_ENTRY(, DriverInit, DWORD, "DriverInit", 1, { hal_fault_hr = 0; return 0; })
+static DWORD DriverInit_in(DWORD context, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_lock_settings();                /* the lock's switches (vxd.c), read here and at ContextCreate */
     hal_enter_flags("DriverInit", save, HAL_E_NOPOLL);  /* the census counts it there */
     r = DriverInit_body(context);
@@ -467,24 +480,48 @@ __attribute__((target("no-sse,fpmath=387"))) static BOOL cpu_has_sse2(void)
     return (d & (1u << 26)) != 0;
 }
 
+/* DllMain inside the frame (guard.c): its three arguments as the data;
+ * the fault answer: an attach fails (the DLL is not loaded), a detach
+ * goes on. The SSE2 check stays in front: nothing else may run on a CPU
+ * without SSE2. */
+struct dllmain_args { HINSTANCE inst; DWORD reason; LPVOID reserved; };
+static DWORD dllmain_fault(void *p)
+{
+    hal_fault_hr = 0;
+    return ((const struct dllmain_args *)p)->reason == DLL_PROCESS_ATTACH ? FALSE : TRUE;
+}
+static DWORD dllmain_in(void *p, DWORD *save);
+static const struct hal_entry dllmain_entry = { "DllMain", dllmain_in, dllmain_fault, 2 };
+
 __attribute__((target("no-sse,fpmath=387"))) BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
 {
+    struct dllmain_args a;
     if (reason == DLL_PROCESS_ATTACH && !cpu_has_sse2()) {
         static const char msg[] = "nv50hal: this CPU has no SSE2: nv50hal.dll needs a Pentium 4 / Athlon 64 or later; not loaded\r\n";
         const char *m;
         for (m = msg; *m; m++) __asm__ volatile("outb %b0, $0xe9" : : "a"(*m));
         return FALSE;
     }
+    if (reason == DLL_PROCESS_ATTACH) hal_instance = inst;     /* before the frame: its log line reads the image size */
+    a.inst = inst;
+    a.reason = reason;
+    a.reserved = reserved;
+    return (BOOL)hal_call(&dllmain_entry, &a);
+}
+
+static DWORD dllmain_in(void *p, DWORD *save)
+{
+    const struct dllmain_args *a = (const struct dllmain_args *)p;
+    HINSTANCE inst = a->inst;
+    DWORD reason = a->reason;
+    LPVOID reserved = a->reserved;
     if (reason == DLL_PROCESS_ATTACH) {
-        DWORD save[HAL_SAVE];
-        hal_instance = inst;
         DisableThreadLibraryCalls(inst);
         hal_lock_dllmain("DllMain attach", save, FALSE);
         hal_census("DllMain attach");
         attach_note(GetCurrentProcessId());
         hal_unlock_dllmain(save);
     } else if (reason == DLL_PROCESS_DETACH) {
-        DWORD save[HAL_SAVE];
         const char *what = reserved ? "DllMain detach (process exit)" : "DllMain detach (FreeLibrary)";
         /* at process exit every other thread of the process is gone: an
          * owner of this process is taken over at once */

@@ -568,9 +568,10 @@ static BOOL sysmem_copy(LPDDHAL_BLTDATA d)
 }
 
 static DWORD Blt32_body(LPDDHAL_BLTDATA d);
-DWORD WINAPI Blt32(LPDDHAL_BLTDATA d)
+HAL_ENTRY(, Blt32, LPDDHAL_BLTDATA, "Blt", 10, HAL_FAULT_DD)
+static DWORD Blt32_in(LPDDHAL_BLTDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("Blt", save);
     PROF_ENTRY(PE_BLT);
     r = Blt32_body(d);
@@ -732,9 +733,10 @@ static DWORD Blt32_body(LPDDHAL_BLTDATA d)
 }
 
 static DWORD GetBltStatus32_body(LPDDHAL_GETBLTSTATUSDATA d);
-DWORD WINAPI GetBltStatus32(LPDDHAL_GETBLTSTATUSDATA d)
+HAL_ENTRY(, GetBltStatus32, LPDDHAL_GETBLTSTATUSDATA, "GetBltStatus", 11, HAL_FAULT_DD)
+static DWORD GetBltStatus32_in(LPDDHAL_GETBLTSTATUSDATA d, DWORD *save)
 {
-    DWORD save[HAL_SAVE], r;
+    DWORD r;
     hal_enter("GetBltStatus", save);
     r = GetBltStatus32_body(d);
     hal_leave(save);

@@ -48,13 +48,65 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
 #define HAL_SAVE 4
 #define SV_LOCKED 1u                    /* save[0]: this call went through the lock */
 #define SV_OUTER  2u                    /* save[0]: the outermost entry of this thread */
+#define SV_NOLOCK 4u                    /* save[0]: hal_enter ran with LockOff (no lock; in_pid kept in save[2..3]) */
 #define HAL_E_NOPOLL 1u
 void hal_enter_flags(const char *what, DWORD *save, DWORD flags);
 #define hal_enter(what, save) hal_enter_flags(what, save, 0)
 void hal_leave(const DWORD *save);
-/* item 12's fault handler: what the faulting entry left is reset
- * (hal_recover) and the lock given back at once, whatever the depth */
-void hal_leave_fault(const DWORD *save);
+/* the fault handler's leave stage (guard.c, docs/plans/seh-plan.md 5.4):
+ * what the faulting entry left is reset (hal_recover) and the lock given
+ * back at once (outermost) or one level (nested); returns HLF_* */
+enum { HLF_NONE, HLF_GIVEN, HLF_NESTED, HLF_LOCKOFF, HLF_TAKEN };
+DWORD hal_leave_fault(const DWORD *save);
+DWORD hal_lock_depth(void);             /* the lock's depth when this thread owns it, else 0 */
+
+/* guard.c: the structured-exception frame around every entry point
+ * (seh.h; docs/plans/seh-plan.md). Each entry is HAL_ENTRY: the callback
+ * the runtime calls is fn32, which hands its data to hal_call; hal_call
+ * runs fn32_in (hal_enter, the body, hal_leave) inside the frame. A fault
+ * inside is logged, answered with the entry's fault answer (FAULT_BODY,
+ * with `d` the callback's data: the result field set, the return value
+ * returned), what the entry held is given back (hal_leave_fault) and the
+ * runtime gets the answer as if the callback had returned it. With SehOff
+ * hal_call calls fn32_in directly. `no` is the plan's section 4 number
+ * (SehTest). */
+struct hal_entry {
+    const char *name;                   /* "Blt" */
+    DWORD (*fn)(void *d, DWORD *save);  /* hal_enter ... the body ... hal_leave */
+    DWORD (*fault)(void *d);            /* the fault answer */
+    DWORD no;
+};
+DWORD hal_call(const struct hal_entry *e, void *d);
+extern DWORD hal_seh_off;               /* SehOff: no frame */
+extern DWORD hal_fault_hr;              /* the result the last fault answer wrote (its second log line) */
+void hal_seh_settings(void);            /* SehOff, SehTest...: read with the lock's (hal_lock_settings) */
+void hal_log_fault(void);               /* nv50hal.c: this thread's log slots freed (a fault inside the log path) */
+#define HAL_ENTRY(sc, fn32, T, name, no, FAULT_BODY)                                                       \
+    static DWORD fn32##_in(T d, DWORD *save);                                                             \
+    static DWORD fn32##_inp(void *p, DWORD *save) { return fn32##_in((T)p, save); }                       \
+    static DWORD fn32##_fault(void *p)                                                                    \
+    {                                                                                                     \
+        T d = (T)p;                                                                                       \
+        (void)d;                                                                                          \
+        FAULT_BODY                                                                                        \
+    }                                                                                                     \
+    sc DWORD WINAPI fn32(T d)                                                                             \
+    {                                                                                                     \
+        static const struct hal_entry e = { name, fn32##_inp, fn32##_fault, no };                         \
+        return hal_call(&e, (void *)d);                                                                   \
+    }
+/* the usual fault answers: an error in the result field, HANDLED (never
+ * NOTHANDLED: that sends a Blt or a Lock to the runtime's emulation) */
+#define HAL_FAULT_RV(field, hr)                                                                           \
+    {                                                                                                     \
+        d->field = (hr);                                                                                  \
+        hal_fault_hr = (DWORD)(hr);                                                                       \
+        return DDHAL_DRIVER_HANDLED;                                                                      \
+    }
+#define HAL_FAULT_DD  HAL_FAULT_RV(ddRVal, DDERR_GENERIC)
+#define HAL_FAULT_D3D HAL_FAULT_RV(ddrval, DDERR_GENERIC)
+#define HAL_FAULT_GETDRIVERINFO { d->dwActualSize = 0; HAL_FAULT_RV(ddRVal, DDERR_GENERIC) }
+#define HAL_FAULT_DP2 { d->dwErrorOffset = 0; HAL_FAULT_RV(ddrval, DDERR_GENERIC) }
 BOOL hal_inside(void);                  /* this thread owns the lock, or LockOff */
 void hal_lock_report(const char *when); /* the lock's statistics, one line */
 /* DllMain: the lock alone; process_gone: DLL_PROCESS_DETACH at process
