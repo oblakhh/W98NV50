@@ -31,6 +31,15 @@ while [ $# -gt 0 ]; do
     *) echo "usage: $0 [--dev /dev/videoN] [--no-window] [--swap]" >&2; exit 2 ;;
     esac
 done
+# one reader at a time: say who holds the device instead of ffmpeg's bare
+# "Device or resource busy" (a headless capview of an agent, 2026-11-15)
+HOLD=$(fuser "$DEV" 2>/dev/null | tr -s ' ')
+if [ -n "$HOLD" ]; then
+    echo "capview.sh: $DEV is in use by:" >&2
+    for p in $HOLD; do echo "  $p: $(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-120)" >&2; done
+    echo "capview.sh: stop that reader first (a headless capview: kill it; tools then read your window's latest.jpg)" >&2
+    exit 1
+fi
 DIR=${CAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/nvlegacy-cap}
 mkdir -p "$DIR"
 IN="-hide_banner -loglevel error -f v4l2 -input_format mjpeg -video_size 1920x1080 -framerate 30 -i $DEV"
