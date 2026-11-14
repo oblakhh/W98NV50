@@ -165,7 +165,10 @@ static __inline int seh_dispatch(struct hal_guard *g, u32 code, u32 xflags, void
 
 /* The log budget per process: the first SEH_FULL faults of a process are
  * logged in full, then one line at every power of two. A table of
- * SEH_PIDS processes; a new one takes the slot used least recently. */
+ * SEH_PIDS processes, each by a key that names one process instance (on
+ * Windows 98 not the pid alone: pids are reused, and a new process would
+ * inherit an old one's count); a new one takes the slot used least
+ * recently. */
 #define SEH_FULL 8u
 #define SEH_PIDS 16
 struct seh_budget {

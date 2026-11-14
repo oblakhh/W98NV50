@@ -116,6 +116,11 @@ typedef struct {
                                          * whose vertices the runtime transforms learns of it */
     float ckey[2][4];                   /* stage 0's colour key range in the pixel constants (draw.c prepare) */
     DWORD dirty;                        /* D3DDIRTY_* */
+    /* item 12 (guard.c): faults caught in this context's entries; at
+     * SEH_CTX_MAX (16) it is dead: ctx_of does not find it, so its
+     * entries answer D3DHAL_CONTEXT_BAD without running, until
+     * ContextDestroy (which finds it with ctx_of_any) */
+    DWORD faults, dead;
 } D3DCTX;
 
 #define D3DDIRTY_RS        0x1u         /* render states that are 3D-class state */
@@ -124,7 +129,12 @@ typedef struct {
 #define D3DDIRTY_PSCONST   0x8u         /* pixel program constants */
 #define D3DDIRTY_ALL       0xfu
 
-D3DCTX *ctx_of(ULONG_PTR id);
+D3DCTX *ctx_of(ULONG_PTR id);          /* a live context (not a dead one) */
+D3DCTX *ctx_of_any(ULONG_PTR id);      /* dead ones too (ContextDestroy) */
+/* the fault handler's leave stage for a context's entry (21-25): counted,
+ * dead at 16; a recording state block of a faulted DrawPrimitives2 broken */
+void  d3d_ctx_fault(ULONG_PTR id, DWORD entry);
+void  d3d_sb_fault(D3DCTX *ctx);        /* dp2.c: the context's recording marked broken and ended */
 extern DWORD d3d_handle_gen;            /* changes whenever a surface handle comes or goes (never 0) */
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);
 LPDDRAWI_DDRAWSURFACE_LCL d3d_surface_orig(LPDDRAWI_DIRECTDRAW_LCL ddlcl, DWORD handle);  /* the runtime's local */

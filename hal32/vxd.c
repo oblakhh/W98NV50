@@ -161,6 +161,16 @@ static HANDLE vxd(void)
     return h;
 }
 
+DWORD hal_process_key(void)
+{
+    DWORD pid = GetCurrentProcessId();
+    int i;
+    if (vxd())
+        for (i = 0; i < MAX_PROCESSES; i++)
+            if (procs[i].state == SLOT_LIVE && procs[i].pid == pid && owns(i)) return procs[i].cookie;
+    return pid;                         /* the VxD not reachable: the pid (reused, but better than nothing) */
+}
+
 void vxd_close(void)
 {
     DWORD pid = GetCurrentProcessId();
@@ -432,10 +442,16 @@ BOOL hal_inside(void)
 
 void hal_lock_report(const char *when)
 {
+    char f[96];
+    if (hal_faults)
+        wsprintfA(f, "; faults caught %lu (the last in %s, pid %lx, eip %08lx)", hal_faults,
+                  hal_fault_last_what ? hal_fault_last_what : "?", hal_fault_last_pid, hal_fault_last_eip);
+    else
+        lstrcpyA(f, "; faults caught 0");
     hal_log("lock (%s): taken %lu, waited %lu (%lu ms, at most %lu ms), owner gone %lu, taken over after 10 s %lu, "
-            "abandoned %lu, late leaves %ld; now %s",
+            "abandoned %lu, late leaves %ld; now %s%s",
             when, L.n_taken, L.n_waited, L.wait_ms, L.max_wait_ms, L.n_dead, L.n_stolen, L.n_abandoned, (long)L.n_late,
-            L.owner ? "owned" : "free");
+            L.owner ? "owned" : "free", f);
 }
 
 /* A thread left the HAL without leaving (it died inside, a fault the

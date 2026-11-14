@@ -14,6 +14,7 @@
 #include "d3d/hidx.h"
 #include "d3d/hown.h"
 #include "shader.h"
+#include "seh.h"                        /* seh_ctx_fault (no hooks: the dispatcher is not used here) */
 
 #define MAX_CTX 32
 static D3DCTX ctxs[MAX_CTX];
@@ -86,7 +87,7 @@ void d3d_read_ps_debug(void)
     d3d_ps_debug = v;
 }
 
-D3DCTX *ctx_of(ULONG_PTR id)
+D3DCTX *ctx_of_any(ULONG_PTR id)
 {
     DWORD i;
     for (i = 0; i < MAX_CTX; i++)
@@ -94,12 +95,37 @@ D3DCTX *ctx_of(ULONG_PTR id)
     return NULL;
 }
 
+D3DCTX *ctx_of(ULONG_PTR id)
+{
+    D3DCTX *c = ctx_of_any(id);
+    return c && !c->dead ? c : NULL;
+}
+
+/* Item 12 (docs/plans/seh-plan.md 5.5): the fault handler's leave stage,
+ * with the lock still held, for SetRenderTarget, Clear, Clear2,
+ * ValidateTextureStageState and DrawPrimitives2 (entries 21-25, whose
+ * data begins with dwhContext). A context that faults SEH_CTX_MAX times is
+ * dead: otherwise one that faults on every draw costs a dispatch and a log
+ * decision per call for as long as the application runs. */
+void d3d_ctx_fault(ULONG_PTR id, DWORD entry)
+{
+    D3DCTX *c = ctx_of(id);
+    if (!c) return;
+    if (entry == 25) d3d_sb_fault(c);
+    if (seh_ctx_fault((u32 *)&c->faults)) {
+        c->dead = 1;
+        hal_log("FAULT: context %lu (pid %lx) is dead after %lu faults: its entries answer D3DHAL_CONTEXT_BAD without "
+                "running until ContextDestroy",
+                c->id, c->pid, c->faults);
+    }
+}
+
 /* ContextDestroy's fault answer (docs/plans/seh-plan.md section 4): the
  * slot freed if it is still there, DD_OK (the runtime forgets the context
  * whatever the driver answers; a slot left would be a leak for good) */
 static void ctx_free_after_fault(ULONG_PTR id)
 {
-    D3DCTX *c = ctx_of(id);
+    D3DCTX *c = ctx_of_any(id);
     if (!c) return;
     d3d_decl_forget(c->id);
     ZeroMemory(c, sizeof *c);
@@ -200,13 +226,13 @@ static DWORD ContextDestroy32_in(LPD3DHAL_CONTEXTDESTROYDATA d, DWORD *save)
 
 static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
 {
-    D3DCTX *c = ctx_of(d->dwhContext);
+    D3DCTX *c = ctx_of_any(d->dwhContext);  /* a dead one too */
     if (!c) {
         d->ddrval = D3DHAL_CONTEXT_BAD;
         return DDHAL_DRIVER_HANDLED;
     }
-    hal_log("ContextDestroy: context %lu after %lu DrawPrimitives2 calls, %lu draw tokens", c->id, c->dp2_calls,
-            c->draws);
+    hal_log("ContextDestroy: context %lu after %lu DrawPrimitives2 calls, %lu draw tokens%s", c->id, c->dp2_calls,
+            c->draws, c->dead ? " (dead after its faults)" : "");
     {
         DWORD i, used = 0, roots = 0, hmax = 0;
         for (i = 0; i < MAX_HANDLES; i++)

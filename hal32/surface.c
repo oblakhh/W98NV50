@@ -199,6 +199,14 @@ static DWORD free_after_fault(LPDDRAWI_DDRAWSURFACE_LCL s)
     return 1;
 }
 
+/* DestroySurface's: the runtime counts the surface released whatever the
+ * answer and does not call again (haltest fault 8, 2026-11-14: its BO went
+ * with the process, the record and 16 KB of vid_used stayed) */
+void surf_free_one_after_fault(LPDDRAWI_DDRAWSURFACE_LCL s)
+{
+    hal_log("FAULT: DestroySurface: the surface %s", free_after_fault(s) ? "freed" : "was not ours, or is gone already");
+}
+
 /* CreateSurfaceEx's: the local and what is attached to it (levels, faces),
  * each once, at most 64 */
 void surf_free_tree_after_fault(LPDDRAWI_DDRAWSURFACE_LCL top)
@@ -585,7 +593,9 @@ static DWORD CreateSurface32_body(LPDDHAL_CREATESURFACEDATA d)
 }
 
 static DWORD DestroySurface32_body(LPDDHAL_DESTROYSURFACEDATA d);
-HAL_ENTRY(, DestroySurface32, LPDDHAL_DESTROYSURFACEDATA, "DestroySurface", 8, HAL_FAULT_DD)
+HAL_ENTRY(, DestroySurface32, LPDDHAL_DESTROYSURFACEDATA, "DestroySurface", 8,
+          { d->ddRVal = DDERR_GENERIC; hal_fault_hr = DDERR_GENERIC; surf_free_one_after_fault(d->lpDDSurface);
+            return DDHAL_DRIVER_HANDLED; })
 static DWORD DestroySurface32_in(LPDDHAL_DESTROYSURFACEDATA d, DWORD *save)
 {
     DWORD r;

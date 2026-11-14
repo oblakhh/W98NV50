@@ -109,7 +109,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `d3dtest/` | DX7 Direct3D checks | current | keep | phase 5 gate tool, regression suite |
 | `d3d8test/` (with `shaders.asm`) | DX8 path and shader checks | current | keep | phase 6 gate tool, regression suite |
 | `gammatest/` | gamma ramps through GDI, DirectDraw, D3D8 | current | keep | |
-| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners, the lock's switches | current | keep | stabilisation item 11 (docs/plans/hal-lock-plan.md section 8) |
+| `haltest/` | the HAL from several processes at once: stress, state blocks, killed owners, the lock's switches; faults injected into each entry point (`haltest fault`, the `SehTest` switches) | current | keep | stabilisation items 11 and 12 (docs/plans/hal-lock-plan.md section 8, docs/plans/seh-plan.md section 6) |
 | `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process: faults caught and answered, registers, fs:[0] and x87 state afterwards, RtlUnwind or the CONTEXT variant | current | keep | stabilisation item 12 (docs/plans/seh-plan.md step 0) |
 | `gdibench/` | GDI timing and pixel checks, matrix, soak | current | keep | phase 2 gate tool |
 | `xmmtest/` | SSE state across task switches | current | keep | in the bare-metal kit: the same question on a real CPU |

@@ -11,6 +11,18 @@
  * lock and another that DriverInit and DllMain lie outside of;
  * docs/ddi/runtime.md section 5). What a thread does without the lock:
  * hal_log, vxd()'s handle table (interlocked), hal_process_alive.
+ *
+ * Every entry point is a HAL_ENTRY (below; guard.c, seh.h,
+ * docs/plans/seh-plan.md): the callback the runtime calls hands its data
+ * to hal_call, which runs hal_enter, the body and hal_leave inside a
+ * structured-exception frame at fs:[0]. A fault inside is logged first
+ * (FAULT in <entry> ...: code, EIP as nv50hal+offset, registers, stack),
+ * the entry's fault answer is written (an error in the result field and
+ * HANDLED), what the entry held is given back (hal_leave_fault: unkicked
+ * words dropped, state emitted again, the lock back), the frames below are
+ * unwound, and the runtime gets the answer as if the callback had returned
+ * it. A Direct3D context that faults 16 times is dead (its entries answer
+ * D3DHAL_CONTEXT_BAD without running). SehOff = 1: no frame.
  */
 #ifndef NV50HAL_H
 #define NV50HAL_H
@@ -79,6 +91,8 @@ struct hal_entry {
 DWORD hal_call(const struct hal_entry *e, void *d);
 extern DWORD hal_seh_off;               /* SehOff: no frame */
 extern DWORD hal_fault_hr;              /* the result the last fault answer wrote (its second log line) */
+extern DWORD hal_faults, hal_fault_last_pid, hal_fault_last_eip;   /* faults caught in all, the last one's */
+extern const char *hal_fault_last_what;
 void hal_seh_settings(void);            /* SehOff, SehTest...: read with the lock's (hal_lock_settings) */
 extern volatile LONG hal_seh_test_armed;    /* SehTest: hal_enter calls hal_seh_test */
 void hal_seh_test(const char *what, DWORD *save);
@@ -131,6 +145,9 @@ void  vxd_close(void);
  * buffers). A refusal leaves it unowned (logged a few times). */
 void  vxd_bo_own(DWORD handle);
 BOOL  hal_process_alive(DWORD pid);     /* OpenProcess works and the process has no exit code */
+/* this process instance's key (its VxD slot's cookie; Windows 98 reuses
+ * pids): per-process tallies such as the fault log's budget */
+DWORD hal_process_key(void);
 extern u64   fb_gpu;                    /* GPU address of VRAM 0 (the primary), from GET_INFO */
 /* The driver's settings (api.h API 8) as the VxD keeps them: read now when
  * `now` (a flip chain, a Direct3D context), else at most every
@@ -240,6 +257,7 @@ extern DWORD vid_used;                   /* the application's surfaces, against 
  * of them freed, as the runtime does not destroy a failed creation */
 void surf_free_tree_after_fault(LPDDRAWI_DDRAWSURFACE_LCL top);
 void surf_free_list_after_fault(LPDDRAWI_DDRAWSURFACE_LCL *l, DWORD n);
+void surf_free_one_after_fault(LPDDRAWI_DDRAWSURFACE_LCL s);   /* DestroySurface's */
 extern DWORD vid_gpu_used;               /* the HAL's GPU-only copies, against vid_gpu_total() */
 
 /* blt.c: the DirectDraw channel and the 2D engine */

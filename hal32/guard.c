@@ -22,6 +22,7 @@
  * a fault (the lock's 3 s line and the fence timeouts are for those).
  */
 #include "hal.h"
+#include "d3d/d3d.h"                     /* d3d_ctx_fault */
 
 SASSERT(HAL_SAVE == 4, save_size);
 
@@ -130,7 +131,7 @@ static void g_log(struct hal_guard *g, EXCEPTION_RECORD *r, CONTEXT *c)
     hal_log_fault();                    /* a fault inside the log path left this thread's slots taken */
     if (seh_test_log_fault && __sync_lock_test_and_set(&seh_test_log_fault, 0))
         (void)*seh_bad;                 /* SehTest kind 7: this stage faults too (once) */
-    n = seh_count(&budget, pid);
+    n = seh_count(&budget, hal_process_key());     /* per process instance: Windows 98 reuses pids */
     hal_faults = budget.all;
     hal_fault_last_pid = pid;
     hal_fault_last_eip = eip;
@@ -174,6 +175,10 @@ static DWORD g_answer(struct hal_guard *g)
 /* stage 3 (also for an unwind from above) */
 static void g_leave(struct hal_guard *g)
 {
+    const struct hal_entry *e = entry_of(g);
+    /* a context's entry (data beginning with dwhContext): counted while the lock is still held */
+    if (e->no >= 21 && e->no <= 25 && (g->save[0] & (SV_LOCKED | SV_NOLOCK)) && hal_inside())
+        d3d_ctx_fault(*(const ULONG_PTR *)g->d, e->no);
     g->left = hal_leave_fault((const DWORD *)g->save);
 }
 
@@ -218,7 +223,8 @@ static void g_done(struct hal_guard *g)
  * row fault (0: one). A read of 0 changes nothing (the victim's own
  * ContextCreate reads the switches again); kind 255 disarms. Without a
  * pid the process whose read armed it is skipped (its own device's
- * release would take the arm). The injection point is the end of
+ * release would take the arm), by its process key: Windows 98 gives the
+ * next process the pid of one that has just exited. The injection point is the end of
  * hal_enter (the lock is held, the entry has begun): one load and a
  * branch when unarmed. */
 static const char *const seh_names[26] = {
@@ -228,7 +234,7 @@ static const char *const seh_names[26] = {
     "SetRenderTarget", "Clear", "Clear2", "ValidateTextureStageState", "DrawPrimitives2"
 };
 volatile LONG hal_seh_test_armed;
-static DWORD st_reg, st_kind, st_entry, st_pid, st_skip, st_after, st_count, st_seen, st_fired;
+static DWORD st_reg, st_kind, st_entry, st_pid, st_skip, st_after, st_count, st_seen, st_fired;   /* st_skip: a process key */
 #define SEH_TEST_DISARM 0xFFu           /* SehTest kind 255: disarm what is armed */
 
 static __attribute__((noinline)) DWORD empty_in(void *d, DWORD *save)
@@ -271,11 +277,15 @@ static void seh_cost(void)
 
 void hal_seh_test(const char *what, DWORD *save)
 {
-    DWORD me = GetCurrentProcessId(), kind = st_kind;
-    (void)save;
+    /* every entry's save area is its guard's (hal_call, also with SehOff) */
+    const struct hal_guard *g = (const struct hal_guard *)((const BYTE *)save - offsetof(struct hal_guard, save));
+    DWORD me = GetCurrentProcessId(), kind = st_kind, no = entry_of(g)->no;
     if (!hal_seh_test_armed) return;
-    if ((st_pid && st_pid != me) || me == st_skip) return;
-    if (st_entry && (st_entry > 25 || lstrcmpA(what, seh_names[st_entry]))) return;
+    if (st_pid ? st_pid != me : hal_process_key() == st_skip) return;
+    if (st_entry && st_entry != no) return;
+    /* a dead context's entries answer without running (d3d_ctx_fault): a
+     * fault in their bodies cannot come, so none is injected either */
+    if (no >= 21 && no <= 25 && !ctx_of(*(const ULONG_PTR *)g->d)) return;
     if (st_seen++ < st_after) return;
     if (++st_fired >= (st_count ? st_count : 1)) hal_seh_test_armed = 0;
     if (st_fired <= 3 || !(st_fired & (st_fired - 1)))
@@ -329,14 +339,15 @@ void hal_seh_settings(void)
         st_kind = v >> 8;
         st_entry = v & 0xFF;
         st_pid = hal_reg_dword("SehTestPid");
-        st_skip = st_pid ? 0 : GetCurrentProcessId();
+        st_skip = st_pid ? 0 : hal_process_key();      /* not its pid: the next process may get it at once */
         st_after = hal_reg_dword("SehTestAfter");
         st_count = hal_reg_dword("SehTestCount");
         st_seen = st_fired = 0;
         hal_seh_test_armed = 1;
         hal_log("SehTest %lx: kind %lu armed for %s, pid %lx (0: any but the arming process %lx), after %lu call(s), %lu "
                 "in a row%s",
-                v, st_kind, st_entry ? (st_entry <= 25 ? seh_names[st_entry] : "?") : "every entry", st_pid, st_skip,
+                v, st_kind, st_entry ? (st_entry <= 25 ? seh_names[st_entry] : "?") : "every entry", st_pid,
+                GetCurrentProcessId(),
                 st_after, st_count ? st_count : 1, hal_seh_off ? "; SehOff: unprotected" : "");
     }
     st_reg = v;

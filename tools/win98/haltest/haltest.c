@@ -22,7 +22,9 @@
  *                         then a dd pass and the leak check
  *   haltest fault arm ENTRY KIND [AFTER [COUNT [PID]]]  only the switches
  *                         (PID in hex; none: any process but this one)
- *   haltest fault all KIND  the above for every entry with a role
+ *   haltest fault all KIND  the above for every entry with a role (3-15,
+ *                         17-19, 23-25; modes for 12, 13: full screen, no
+ *                         bystander)
  *   haltest fault disarm  SehTest kind 255
  *   haltest set NAME N    HKLM\Software\nvlegacy\nv50 NAME = N (DWORD; the
  *                         HAL reads LockOff, LockHoldMs, LockTest at the
@@ -1038,8 +1040,9 @@ static void seh_disarm(void)
 static const char *victim_role(DWORD entry)
 {
     switch (entry) {
-    case 4: case 5: case 8: case 9: case 10: case 11: case 14: return "dd";
-    case 15: case 17: case 18: case 19: case 23: case 25: return "d3d8";
+    case 4: case 5: case 6: case 7: case 8: case 9: case 10: case 11: case 14: return "dd";
+    case 3: case 15: case 17: case 18: case 19: case 23: case 24: case 25: return "d3d8";
+    case 12: case 13: return "modes";
     }
     return NULL;
 }
@@ -1085,6 +1088,12 @@ static int victim_dd(DWORD iters)
         bad = 0;
         caps.dwCaps = DDSCAPS_OFFSCREENPLAIN | DDSCAPS_VIDEOMEMORY;
         if (dd2) v_hr(i, "GetAvailableVidMem", IDirectDraw2_GetAvailableVidMem(dd2, &caps, &total, &free_));
+        {
+            DWORD line = 0;
+            v_hr(i, "WaitForVerticalBlank", IDirectDraw_WaitForVerticalBlank(dd, DDWAITVB_BLOCKBEGIN, NULL));
+            hr = IDirectDraw_GetScanLine(dd, &line);
+            v_hr(i, "GetScanLine", hr == DDERR_VERTICALBLANKINPROGRESS ? S_OK : hr);
+        }
         v_hr(i, "CreateSurface A", hr = offscreen(dd, 64, 64, &a));
         if (SUCCEEDED(hr)) v_hr(i, "CreateSurface B", hr = offscreen(dd, 64, 64, &b));
         if (a && b) {
@@ -1093,7 +1102,8 @@ static int victim_dd(DWORD iters)
             fx.dwFillColor = c;
             v_hr(i, "Blt (fill)", hr = IDirectDrawSurface_Blt(a, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx));
             v_hr(i, "Blt (copy)", hr = IDirectDrawSurface_Blt(b, NULL, a, NULL, DDBLT_WAIT, NULL));
-            v_hr(i, "GetBltStatus", IDirectDrawSurface_GetBltStatus(b, DDGBS_ISBLTDONE));
+            hr = IDirectDrawSurface_GetBltStatus(b, DDGBS_ISBLTDONE);
+            v_hr(i, "GetBltStatus", hr == DDERR_WASSTILLDRAWING ? S_OK : hr);   /* a blit still running: normal */
             ZeroMemory(&sd, sizeof sd);
             sd.dwSize = sizeof sd;
             v_hr(i, "Lock", hr = IDirectDrawSurface_Lock(b, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL));
@@ -1213,6 +1223,10 @@ static int victim_d3d8(DWORD iters)
         if (got == ~0u) v_hr(i, "LockRect (render target)", E_FAIL);
         v_hr(i, "Present", IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL));
         v_hr(i, "TestCooperativeLevel", IDirect3DDevice8_TestCooperativeLevel(dev));
+        {
+            DWORD passes = 0;
+            v_hr(i, "ValidateDevice", IDirect3DDevice8_ValidateDevice(dev, &passes));
+        }
         ok = near_(got, c & 0x00FFFFFF);
         if (v_bad != v0 && first_bad == ~0u) first_bad = i;
         if (first_bad == ~0u) {
@@ -1273,6 +1287,8 @@ static int victim_modes(void)
         for (i = 0; i < 10; i++) {
             pump();
             v_hr((DWORD)i, "Flip", IDirectDrawSurface_Flip(prim, NULL, DDFLIP_WAIT));
+            hr = IDirectDrawSurface_GetFlipStatus(prim, DDGFS_ISFLIPDONE);
+            v_hr((DWORD)i, "GetFlipStatus", hr == DDERR_WASSTILLDRAWING ? S_OK : hr);
         }
     }
     say("victim modes: a mode change with the flip chain alive");
@@ -1360,7 +1376,7 @@ static void sub_fault(DWORD entry, DWORD kind, DWORD after, DWORD count, const c
 
 static void sub_fault_all(DWORD kind)
 {
-    static const DWORD entries[] = { 4, 5, 8, 9, 10, 11, 14, 15, 17, 18, 19, 23, 25 };
+    static const DWORD entries[] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 23, 24, 25 };
     unsigned i;
     for (i = 0; i < sizeof entries / sizeof entries[0]; i++) sub_fault(entries[i], kind, 0, 0, NULL);
     sub_fault(15, kind, 0, 0, "tex7");
