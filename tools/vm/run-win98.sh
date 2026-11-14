@@ -45,6 +45,11 @@
 #   by vendor and product, so it comes back after the board re-enumerates
 #   (OTA update, reboot). Needs the udev rule of host-setup.sh step 5
 #   (group nvlegacy). 0: leave it on the host.
+# VM_IGPU_VGAMEM (default 1): the host iGPU's VGA memory decode is switched
+#   off before the guest starts (igpu-vga.sh vgamem-off). VM_ROMGUARD
+#   (default 1): tools/vm/romguard.py keeps the guest's video ROM shadow
+#   intact (log: $VM_DIR/romguard.log). Both only with the GTS 250 passed
+#   through; docs/environment.md 5.7.
 # VM_AGENT_PORT=<host port> forwards 127.0.0.1:<port> on the host to the
 # guest's nvagent (TCP 9898, tools/remote/README.md):
 #   tools/remote/nvremote.py --host 127.0.0.1 --port <port> ping
@@ -128,6 +133,22 @@ case "$1" in
     # the iGPU must not answer the guest's VGA I/O (igpu-vga.sh); restored on exit
     "$(dirname "$0")/igpu-vga.sh" off
     trap '"$(dirname "$0")/igpu-vga.sh" on' EXIT
-    qemu-system-x86_64 $COMMON -vga none \
-      -device vfio-pci,host=${GPU_BDF#0000:},x-vga=on$ROMOPT ;;
+    # QEMU starts stopped (-S): before the card's option ROM runs, the
+    # iGPU's VGA memory decode goes off (igpu-vga.sh vgamem-off: with the
+    # host firmware on "Init Display First: IGP" it claims 0xA0000-0xAFFFF
+    # and the guest's font loads and mode 13h never reach the GTS 250,
+    # docs/environment.md 5.7), then the guest runs. VM_IGPU_VGAMEM=0: not.
+    rm -f "$MON"
+    qemu-system-x86_64 $COMMON -vga none -S \
+      -device vfio-pci,host=${GPU_BDF#0000:},x-vga=on$ROMOPT &
+    QPID=$!
+    i=0; while [ ! -S "$MON" ] && kill -0 $QPID 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+    if [ -S "$MON" ]; then
+      [ "${VM_IGPU_VGAMEM:-1}" = 0 ] || "$(dirname "$0")/igpu-vga.sh" vgamem-off
+      python3 "$(dirname "$0")/vmctl.py" --sock "$MON" hmp cont
+      # the video ROM shadow kept as the POST left it (romguard.py: QEMU
+      # lets the VDD's blank fill of pages B8-C7 into it). VM_ROMGUARD=0: not.
+      [ "${VM_ROMGUARD:-1}" = 0 ] || python3 "$(dirname "$0")/romguard.py" --sock "$MON" >> "$VM_DIR/romguard.log" 2>&1 &
+    fi
+    wait $QPID ;;
 esac
