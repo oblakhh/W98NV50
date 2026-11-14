@@ -370,12 +370,6 @@ Also in this track:
   at about 1 MB a minute (`rep outsw` to port 0x1F0, QEMU mostly idle).
   Worth checking the IDE driver's DMA mode or another disk controller in
   `tools/vm/run-win98.sh`.
-- **The boot-time copy of the dev loop did not happen** (2026-11-14):
-  with newer files in `D:\NV50`, two boots in a row left
-  `C:\WINDOWS\SYSTEM\NV50*.*` at 2026-11-13 22:45 (`AUTOEXEC.BAT` still
-  calls `D:\DEVCOPY.BAT`; cause not found). The HAL was replaced in the
-  running guest instead (DDHELP killed, `nvremote put`). Until it is
-  understood, check the installed files' size and date after a deploy.
 - **No offline snapshot since phase 2** (`nv50-d1` is the latest named
   one); the guest has the benchmarks on C: and the drivers through
   DEVCOPY. Take one with the VM off.

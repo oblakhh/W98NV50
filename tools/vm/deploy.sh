@@ -5,6 +5,14 @@
 set -e
 . "$(dirname "$0")/vm.conf"
 cd "$REPO"
+# COMMAND.COM needs CRLF: a batch file with bare LF line ends does not run
+# (devcopy.bat lost its CRs in a docs edit, 33a49d6, and the boot copy
+# silently stopped, 2026-11-14)
+for f in install/*.bat; do
+  if [ "$(grep -c "$(printf '\r')\$" "$f")" -ne "$(wc -l < "$f")" ]; then
+    echo "deploy.sh: $f has lines without CR (Windows 98 needs CRLF): sed -i 's/\r*\$/\r/' $f" >&2; exit 1
+  fi
+done
 mkdir -p "$DEPLOY"; rm -rf "$DEPLOY"/nv50; mkdir -p "$DEPLOY/nv50"
 cp -r install/out/* "$DEPLOY/nv50/"
 echo "deployed to $DEPLOY/nv50 (guest: \\\\10.0.2.4\\qemu\\nv50)"
