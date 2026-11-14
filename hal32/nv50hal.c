@@ -274,6 +274,7 @@ DWORD WINAPI DriverInit(DWORD context)
     }
     a = (HALAREA *)((BYTE *)blk + NV50DD_HAL_AREA_OFF);
     hi = &a->info;
+    hal_lock_settings();                /* the lock's switches (vxd.c), read here and at ContextCreate */
     ZeroMemory(a, sizeof *a);
     chan_init();
 

@@ -156,6 +156,7 @@ static DWORD ContextCreate32_body(LPD3DHAL_CONTEXTCREATEDATA d)
     d3d_ctx_init(&ctxs[i]);
     hal_settings(TRUE);                 /* the driver's settings as they are now (logged when new) */
     d3d_read_ps_debug();
+    hal_lock_settings();                /* LockHoldMs and the other lock switches (vxd.c) */
     prof_enable(hal_reg_dword("Profile"));  /* the HAL's profile (prof.h), read like PsDebug */
     prof_context(ctxs[i].id, TRUE);
     hal_log("ContextCreate: context %lu, interface %lu, pid %lx, dd local %08lx", ctxs[i].id, dxif, ctxs[i].pid,
@@ -532,6 +533,7 @@ DWORD WINAPI CreateSurfaceEx32(LPDDHAL_CREATESURFACEEXDATA d)
 {
     DWORD save[2], r;
     hal_enter("CreateSurfaceEx", save);
+    hal_hold();                         /* LockHoldMs (the lock's tests) */
     r = CreateSurfaceEx32_body(d);
     hal_leave(save);
     return r;

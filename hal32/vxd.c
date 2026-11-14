@@ -253,6 +253,32 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out)
     return 0;
 }
 
+/* The lock's debug switches (docs/plans/hal-lock-plan.md section 5.7),
+ * DWORDs of HKLM\Software\nvlegacy\nv50, absent = 0; read at DriverInit
+ * and at every ContextCreate (as PsDebug is), so they change without a
+ * reboot. A new value is logged.
+ *   LockHoldMs = n: every CreateSurfaceEx stays inside n ms after it
+ *     entered (Sleep(1) in a loop): it widens the window that is known to
+ *     be open (CreateSurfaceEx arrives without the Win16 lock, runtime.md
+ *     section 5) so that a test hits it every time. */
+DWORD hal_lock_hold_ms;
+
+void hal_lock_settings(void)
+{
+    DWORD v = hal_reg_dword("LockHoldMs");
+    if (v > 60000) v = 60000;
+    if (v != hal_lock_hold_ms) hal_log("LockHoldMs %lu (was %lu): CreateSurfaceEx stays inside that long", v, hal_lock_hold_ms);
+    hal_lock_hold_ms = v;
+}
+
+void hal_hold(void)
+{
+    DWORD n = hal_lock_hold_ms, t0;
+    if (!n) return;
+    t0 = GetTickCount();
+    while (GetTickCount() - t0 < n) Sleep(1);
+}
+
 /* Which process is inside a HAL entry point (every callback goes through
  * hal_enter/hal_leave): a call from another process meanwhile is logged,
  * as the HAL's state is shared and nothing serialises it but the callers.

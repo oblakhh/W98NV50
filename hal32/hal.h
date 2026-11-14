@@ -35,6 +35,10 @@ DWORD vxd_log_write(const char *s, DWORD n, struct nv50_log_write_out *out);
 /* HAL entry tracing: another process's call while one is inside is logged */
 void hal_enter(const char *what, DWORD *save);
 void hal_leave(const DWORD *save);
+/* the lock's registry switches (LockHoldMs; plan section 5.7): DriverInit, ContextCreate */
+void hal_lock_settings(void);
+extern DWORD hal_lock_hold_ms;
+void hal_hold(void);                    /* CreateSurfaceEx: stay inside LockHoldMs ms */
 void  vxd_close(void);
 /* BO_OWN (api.h): the BO is this process's, so the VxD frees it if
  * Windows destroys the process without DirectDraw's cleanup. Only for a
