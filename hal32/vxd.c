@@ -29,13 +29,19 @@
 #include "settings.h"
 
 #define MAX_PROCESSES 64
+/* A slot is claimed and given back with a locked compare-exchange on its
+ * state (item 11 step 4): vxd() is reached from hal_log, which threads
+ * waiting for the HAL lock call without it. A lookup matches only a
+ * live slot; a slot is filled while it is busy and goes live last. */
+enum { SLOT_FREE, SLOT_BUSY, SLOT_LIVE };
 static struct {
+    volatile LONG state;
     DWORD pid;
     HANDLE h;
     volatile DWORD *mark;               /* in the opening process's private arena */
     DWORD cookie;
 } procs[MAX_PROCESSES];
-static DWORD cookies;
+static volatile LONG cookies;
 u64 fb_gpu;
 
 /* Does the calling process own slot i: its marker page is committed,
@@ -51,12 +57,21 @@ static BOOL owns(int i)
     return m[0] == procs[i].cookie && m[1] == procs[i].pid;
 }
 
-static void forget(int i)
+/* give slot i back if it is still live with pid (one thread wins) */
+static BOOL forget(int i, DWORD pid)
 {
+    if (procs[i].pid != pid || !__sync_bool_compare_and_swap(&procs[i].state, SLOT_LIVE, SLOT_BUSY)) return FALSE;
+    if (procs[i].pid != pid) {          /* taken and filled again meanwhile: not ours to give back */
+        procs[i].state = SLOT_LIVE;
+        return FALSE;
+    }
     procs[i].pid = 0;
     procs[i].h = NULL;
     procs[i].mark = NULL;
     procs[i].cookie = 0;
+    __asm__ volatile("" : : : "memory");
+    procs[i].state = SLOT_FREE;
+    return TRUE;
 }
 
 BOOL hal_process_alive(DWORD pid)
@@ -71,17 +86,25 @@ BOOL hal_process_alive(DWORD pid)
 
 /* Slots of processes that have exited (OpenProcess fails or the process
  * has an exit code). Their handles went with them: nothing to close. */
-static int reclaim(void)
+static void reclaim(void)
 {
-    int i, slot = -1, n = 0;
+    int i, n = 0;
     for (i = 0; i < MAX_PROCESSES; i++) {
-        if (!procs[i].pid || hal_process_alive(procs[i].pid)) continue;
-        forget(i);
-        n++;
-        if (slot < 0) slot = i;
+        DWORD pid = procs[i].pid;
+        if (procs[i].state != SLOT_LIVE || hal_process_alive(pid)) continue;
+        if (forget(i, pid)) n++;
     }
     hal_log("VxD handles: %d slots of exited processes given back", n);
-    return slot;
+}
+
+/* a free slot, claimed (busy) for the caller; -1: none */
+static int claim(void)
+{
+    int i;
+    for (i = 0; i < MAX_PROCESSES; i++)
+        if (procs[i].state == SLOT_FREE && __sync_bool_compare_and_swap(&procs[i].state, SLOT_FREE, SLOT_BUSY))
+            return i;
+    return -1;
 }
 
 static HANDLE vxd(void)
@@ -90,45 +113,51 @@ static HANDLE vxd(void)
     struct nv50_info info;
     volatile DWORD *mark;
     HANDLE h;
-    int i, slot = -1;
+    int i, slot;
     for (i = 0; i < MAX_PROCESSES; i++) {
-        if (procs[i].pid == pid) {
-            if (owns(i)) return procs[i].h;
-            /* an exited process with the same id: its handle is not ours */
-            hal_log("VxD handle %08lx of an exited process %08lx dropped", (DWORD)procs[i].h, pid);
-            forget(i);
-        }
-        if (!procs[i].pid && slot < 0) slot = i;
+        if (procs[i].state != SLOT_LIVE || procs[i].pid != pid) continue;
+        if (owns(i)) return procs[i].h;
+        /* an exited process with the same id: its handle is not ours */
+        if (forget(i, pid))
+            hal_log("VxD handle of an exited process %08lx dropped (slot %d)", pid, i);
     }
-    if (slot < 0 && (slot = reclaim()) < 0) {
-        hal_log("more than %d processes use DirectDraw", MAX_PROCESSES);
-        return NULL;
+    if ((slot = claim()) < 0) {
+        reclaim();
+        if ((slot = claim()) < 0) {
+            hal_log("more than %d processes use DirectDraw", MAX_PROCESSES);
+            return NULL;
+        }
     }
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
+        procs[slot].state = SLOT_FREE;
         hal_log("cannot open %s (error %lu)", NV50CORE_DEVICE_NAME, GetLastError());
         return NULL;
     }
     ZeroMemory(&info, sizeof info);
     if (!DeviceIoControl(h, NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info, &got, NULL) ||
         info.api_version != NV50CORE_API_VERSION) {
+        procs[slot].state = SLOT_FREE;
         hal_log("nv50core.vxd: GET_INFO failed or API %lu, want %u", (DWORD)info.api_version, NV50CORE_API_VERSION);
         CloseHandle(h);
         return NULL;
     }
     mark = (volatile DWORD *)VirtualAlloc(NULL, 4096, MEM_COMMIT, PAGE_READWRITE);
     if (!mark) {
+        procs[slot].state = SLOT_FREE;
         hal_log("VirtualAlloc for the VxD handle's marker failed (error %lu)", GetLastError());
         CloseHandle(h);
         return NULL;
     }
-    procs[slot].cookie = (GetTickCount() ^ (++cookies << 16) ^ pid) | 1;
+    procs[slot].cookie = (GetTickCount() ^ ((DWORD)__sync_add_and_fetch(&cookies, 1) << 16) ^ pid) | 1;
     mark[0] = procs[slot].cookie;
     mark[1] = pid;
     fb_gpu = info.fb_gpu;
     procs[slot].pid = pid;
     procs[slot].h = h;
     procs[slot].mark = mark;
+    __asm__ volatile("" : : : "memory");
+    procs[slot].state = SLOT_LIVE;      /* filled: lookups may match it from here */
     return h;
 }
 
@@ -137,10 +166,12 @@ void vxd_close(void)
     DWORD pid = GetCurrentProcessId();
     int i;
     for (i = 0; i < MAX_PROCESSES; i++)
-        if (procs[i].pid == pid && owns(i)) {   /* opened by this process */
-            CloseHandle(procs[i].h);
-            VirtualFree((LPVOID)procs[i].mark, 0, MEM_RELEASE);
-            forget(i);
+        if (procs[i].state == SLOT_LIVE && procs[i].pid == pid && owns(i)) {   /* opened by this process */
+            HANDLE h = procs[i].h;
+            volatile DWORD *m = procs[i].mark;
+            if (!forget(i, pid)) continue;
+            CloseHandle(h);
+            VirtualFree((LPVOID)m, 0, MEM_RELEASE);
         }
 }
 
