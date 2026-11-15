@@ -14,7 +14,8 @@
  *    (below the 1 MB VBIOS tail, CLAUDE.md rule 6), allocate inside it top
  *    down with the same nvkm_mm_tail placement, and nv50_bar_init maps the
  *    whole region linearly into BAR3 once. Same objects, same alignment,
- *    simpler CPU access, no eviction.
+ *    simpler CPU access, no eviction. The region is at most BAR3's lower
+ *    16 MiB: the upper half is the VBIOS's VBE alias of VRAM 0 (bar.c).
  *  - CPU access: through BAR3 once nv50_bar_init has enabled it
  *    (c->bar3_ready), through the PRAMIN window before that, exactly the
  *    two paths of nv50_instobj_fast / nv50_instobj_slow.
@@ -30,22 +31,38 @@
 
 int nv50_instmem_init(struct nv50_core *c)
 {
-    u64 top, size;
+    u64 top, size, view;
     int r;
 
     if (!c->vram_ready) return NV50_ERR_HW;
-    /* Size: our policy, VRAM / 16 clamped to [8, 32] MiB and to what BAR3
-     * can map (nouveau's BAR2 VM covers the whole PCI BAR, bar/nv50.c
-     * nv50_bar_oneinit: size = resource_size(NVKM_BAR2_INST)). */
+    /* Size: our policy, VRAM / 16 clamped to [8, 16] MiB and to BAR3's
+     * instance view, which nv50_bar_init maps linearly (nouveau's BAR2 VM
+     * covers the whole PCI BAR, bar/nv50.c nv50_bar_oneinit: size =
+     * resource_size(NVKM_BAR2_INST), and maps objects into it on demand).
+     * The view is BAR3 below the VBE alias at NV50_BAR3_VBE_OFFSET when
+     * BAR3 has room for the alias (32 MiB on the GTS 250), else all of
+     * BAR3. Every object stays CPU-reachable through BAR3: a full view is
+     * an allocation failure (nv50_gpuobj_new), never an address outside
+     * it. */
+    view = c->bar3.cpu ? c->bar3.size : 0;
+    c->bar3_vbe = 0;
+    if (view >= NV50_BAR3_VBE_OFFSET + NV50_BAR3_VBE_SIZE) {
+        c->bar3_vbe = NV50_BAR3_VBE_SIZE;
+        view = NV50_BAR3_VBE_OFFSET;
+    }
     size = c->vram_size / 16;
     if (size < NV50_INSTMEM_MIN) size = NV50_INSTMEM_MIN;
     if (size > NV50_INSTMEM_MAX) size = NV50_INSTMEM_MAX;
-    if (c->bar3.cpu && c->bar3.size && size > c->bar3.size) size = c->bar3.size & ~0xfffffull;
+    if (view && size > view) size = view & ~0xfffffull;
     top = c->vram_size - c->vram_rsvd_tail;   /* rule 6: never the last 1 MB */
 
     c->im_size = size;
     c->im_base = (top - size) & ~0xfffffull;
     if (c->im_base < c->vram.base) return NV50_ERR_NOMEM;
+    if (c->bar3_vbe > c->im_base) {           /* VRAM [0, 16 MiB) would reach the carve-out */
+        os_warn("instmem: %llu MiB of VRAM leave no room for BAR3's VBE alias: none", (unsigned long long)(c->vram_size >> 20));
+        c->bar3_vbe = 0;
+    }
     /* Take the carve-out away from the general VRAM heap. */
     {
         u64 got;
@@ -62,8 +79,8 @@ int nv50_instmem_init(struct nv50_core *c)
     c->pramin_base = ~0ull;
     c->bar3_ready = NV_FALSE;
     c->instmem_ready = NV_TRUE;
-    os_info("instmem: %llu KiB at VRAM %llx", (unsigned long long)(c->im_size >> 10),
-            (unsigned long long)c->im_base);
+    os_info("instmem: %llu KiB at VRAM %llx, BAR3 [0, %llu KiB); BAR3's VBE alias: %llu KiB", (unsigned long long)(c->im_size >> 10),
+            (unsigned long long)c->im_base, (unsigned long long)(c->im_size >> 10), (unsigned long long)(c->bar3_vbe >> 10));
     return NV50_OK;
 }
 

@@ -21,6 +21,7 @@ static u64 now_us;
 static u64 next_bus = 0x100000000ull;
 static os_irq_fn irq_fn;
 static u64 bar3_alias = ~0ull;   /* BAR3 offset 0 = this VRAM address, if set */
+static u64 bar3_high;            /* end of the highest BAR3 word accessed since the device opened */
 static FILE *trace;
 static const char *src_tag;
 static int quiet;
@@ -194,12 +195,14 @@ static int which(const struct os_bar_map *m)
 
 static volatile u32 *mem32(const struct os_bar_map *m, int b, u32 off)
 {
+    if (b == 3 && (u64)off + 4 > bar3_high) bar3_high = (u64)off + 4;
     if (b == 3 && bar3_alias != ~0ull && bar3_alias + off + 4 <= vram_size)
         return (volatile u32 *)(vram + bar3_alias + off);
     return (volatile u32 *)(m->cpu + off);
 }
 
 void fake_bar3_alias(u64 vram_addr) { bar3_alias = vram_addr; }
+u64 fake_bar3_high(void) { return bar3_high; }
 
 u32 os_rd32(const struct os_bar_map *m, u32 off)
 {
@@ -263,6 +266,7 @@ int os_device_open(void)
     now_us = 0;
     irq_fn = NULL;
     bar3_alias = ~0ull;
+    bar3_high = 0;
     memset(sticky, 0, sizeof sticky);
     pmc_disp_follow = 0;
     disp_ack_idles = 0;

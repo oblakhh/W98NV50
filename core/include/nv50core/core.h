@@ -37,7 +37,16 @@
 
 /* VRAM layout policy (ours, not nouveau's; docs/hw/bringup.md). */
 #define NV50_INSTMEM_MIN          (8ul << 20)    /* instance memory carve-out bounds */
-#define NV50_INSTMEM_MAX          (32ul << 20)
+#define NV50_INSTMEM_MAX          (16ul << 20)   /* = BAR3's instance view below the VBE alias */
+/* BAR3 split (bar.c nv50_bar_init): [0, NV50_BAR3_VBE_OFFSET) the carve-out,
+ * [NV50_BAR3_VBE_OFFSET, + NV50_BAR3_VBE_SIZE) VRAM [0, NV50_BAR3_VBE_SIZE).
+ * The second is the VBIOS's own linear BAR3: every VBE mode's PhysBasePtr
+ * is BAR3 + 16 MiB, and BAR3 + 16 MiB + x reads VRAM x while the BARs are
+ * linear (docs/hw/display.md "Framebuffer address", 2026-11-15); the alias
+ * keeps a DOS program's linear framebuffer on the screen while BAR3 is a
+ * VM. Only with a BAR3 of at least 32 MiB. */
+#define NV50_BAR3_VBE_OFFSET      (16ul << 20)
+#define NV50_BAR3_VBE_SIZE        (16ul << 20)
 /* The scanout window, VRAM [0, NV50_BAR1_IDENT_DEFAULT): identity-mapped in
  * BAR1 and at fb_gpu, kept out of the VRAM heap (bo.c). Sized for a flip
  * chain of three buffers of the largest native mode from
@@ -226,8 +235,9 @@ struct nv50_core {
     struct vram_heap vram;
 
     /* instmem.c */
-    struct vram_heap instmem;   /* the carve-out */
+    struct vram_heap instmem;   /* the carve-out, BAR3 [0, im_size) */
     u64 im_base, im_size;
+    u64 bar3_vbe;               /* BAR3 [NV50_BAR3_VBE_OFFSET, + bar3_vbe) maps VRAM [0, bar3_vbe); 0: no alias */
     u64 pramin_base;            /* nv50_instmem.addr: PRAMIN window base, ~0 = unknown */
     nv_bool bar3_ready;         /* instance memory reachable through BAR3 */
 

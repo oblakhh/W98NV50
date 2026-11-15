@@ -85,6 +85,62 @@ static void check_physical(void)
     (void)vram;
 }
 
+/* The card's BAR3 (32 MiB, docs/hw/display.md "Framebuffer address") and
+ * enough VRAM for the largest carve-out: BAR3 [0, 16 MiB) is instance
+ * memory and BAR3 + 16 MiB + x is VRAM x, read and written through the
+ * model's BAR window, which follows the BAR VM's page tables as the model
+ * walks them (tools/simgpu/vm.c sg_bar_remap), not as the core wrote them.
+ * Then the channel and fill tests on that layout. */
+static int bar3_vbe_alias(void)
+{
+    static const u32 offs[] = { 0x000000, 0x040000, 0x100000, 0x7ff000, 0xdfeff8, 0xfffff8 };
+    struct simgpu_config sc;
+    struct simgpu *g;
+    u8 *vram;
+    u64 vsize;
+    u32 k, bad = 0;
+    int r;
+
+    memset(&sc, 0, sizeof sc);
+    sc.vram_mb = 512;
+    sc.bar3_mb = 32;
+    sim_os_configure(&sc);
+    if (nv50_core_open(&core) != NV50_OK) { printf("open (BAR3 32 MiB) failed\n"); return 1; }
+    g = sim_os_gpu();
+    simgpu_set_log(g, 0);
+    simgpu_observe(g, observer, NULL);
+    r = bringup_init(&core);
+    CHECK(r == 0);
+    if (r) { nv50_core_close(&core); return r; }
+    vram = simgpu_vram(g, &vsize);
+    CHECK(core.im_size == (16u << 20) && core.bar3_vbe == (16u << 20));
+    CHECK(core.im_base + core.im_size <= vsize - (1u << 20));
+    for (k = 0; k < NV_ARRAY_SIZE(offs); k++) {
+        u32 x = offs[k], *v = (u32 *)(vram + x), want = 0xa11a5000u + k;
+        if (x >= (256u << 10)) *v = want;          /* VRAM's first 256 KiB: read only (rule 6) */
+        else want = *v;
+        if (os_rd32(&core.bar3, NV50_BAR3_VBE_OFFSET + x) != want) bad++;
+        if (x >= (256u << 10)) {
+            os_wr32(&core.bar3, NV50_BAR3_VBE_OFFSET + x + 4, ~want);
+            if (v[1] != ~want) bad++;
+        }
+    }
+    /* the carve-out's ends, through BAR3 [0, im_size) */
+    if (os_rd32(&core.bar3, 0) != *(u32 *)(vram + core.im_base)) bad++;
+    if (os_rd32(&core.bar3, (u32)core.im_size - 4) != *(u32 *)(vram + core.im_base + core.im_size - 4)) bad++;
+    printf("integration: BAR3 32 MiB: instance memory %llu KiB at VRAM %llx = BAR3 [0, %llu KiB), "
+           "BAR3 + 16 MiB + x = VRAM x at %u offsets: %s\n", (unsigned long long)(core.im_size >> 10),
+           (unsigned long long)core.im_base, (unsigned long long)(core.im_size >> 10), NV_ARRAY_SIZE(offs),
+           bad ? "WRONG" : "ok");
+    CHECK(bad == 0);
+    r |= bringup_chan_test(&core);
+    r |= bringup_fill_test(&core);
+    CHECK(r == 0);
+    CHECK(simgpu_error_count(g) == 0);
+    nv50_core_close(&core);
+    return r || bad;
+}
+
 int main(void)
 {
     struct simgpu *g;
@@ -161,6 +217,13 @@ int main(void)
             fails++;
         }
     nv50_core_close(&core);
+    r = bar3_vbe_alias();
+    for (i = 0; i < 32; i++)
+        if (warn_by_code[i]) {
+            printf("integration: unexplained model warning code %u (%u times) with BAR3 32 MiB\n", i, warn_by_code[i]);
+            fails++;
+        }
+    CHECK(r == 0);
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("ok\n");
     return 0;

@@ -44,6 +44,9 @@ u8  *fake_bar3(u64 *size);
 /* BAR3 accesses go to fake VRAM at vram_addr + offset from now on (the test
  * tells the fake where the core put instance memory; nothing is decoded). */
 void fake_bar3_alias(u64 vram_addr);
+/* The end of the highest BAR3 word os_rd32/os_wr32 touched since the device
+ * opened: what the core needs of BAR3's CPU view. */
+u64  fake_bar3_high(void);
 u32  fake_reg(u32 off);                       /* raw register storage */
 void fake_set_reg(u32 off, u32 v);
 u32  fake_reg_writes(u32 off);                /* how many times the core wrote off */

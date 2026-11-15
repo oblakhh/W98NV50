@@ -11,6 +11,9 @@
  *  - BAR3 maps the whole instance memory carve-out linearly at init, right
  *    after nvkm_vmm_boot made its page table; nouveau maps objects one by
  *    one (instmem/nv50.c nv50_instobj_kmap).
+ *  - BAR3 [16 MiB, 32 MiB) maps VRAM [0, 16 MiB), the alias the VBIOS's
+ *    VBE modes put their linear framebuffer in (NV50_BAR3_VBE_OFFSET);
+ *    the carve-out gets BAR3's lower half. nouveau has no such mapping.
  *  - BAR1 gets an identity mapping of the VBE framebuffer window BEFORE
  *    0x1708 switches BAR1 to the VM, so the CPU view of scanout memory does
  *    not change (DESIGN.md "Take over BAR1"). nouveau enables BAR1 with an
@@ -302,8 +305,16 @@ int nv50_bar_init(struct nv50_core *c)
     if ((r = nv50_vm_new(c, &c->bar3_vm, "bar2", start, size)) != NV50_OK) return r;
     c->bar3_vm.engref_bar++;
     if ((r = nv50_vm_boot(c, &c->bar3_vm)) != NV50_OK) return r;
-    /* ours: the whole carve-out, linearly (instmem.c) */
+    /* ours: the whole carve-out, linearly (instmem.c), at BAR3 [0, im_size) */
     if ((r = nv50_vm_map_vram(c, &c->bar3_vm, start, c->im_size, c->im_base, &map)) != NV50_OK) return r;
+    /* ours: the VBIOS's VBE alias, BAR3 [16 MiB, 32 MiB) = VRAM [0, 16 MiB)
+     * as in the BARs' linear mode: every VBE mode's PhysBasePtr is BAR3 +
+     * 16 MiB (docs/hw/display.md "Framebuffer address"), so a DOS
+     * program's linear framebuffer reaches the screen with the core up,
+     * not the carve-out. VRAM 0 on: the VBE modes scan out from 0. */
+    if (c->bar3_vbe &&
+        (r = nv50_vm_map_vram(c, &c->bar3_vm, start + NV50_BAR3_VBE_OFFSET, c->bar3_vbe, 0, &map)) != NV50_OK)
+        return r;
     if ((r = nv50_vm_join(c, &c->bar3_vm, &c->bar_mem)) != NV50_OK) return r;
     if ((r = nv50_gpuobj_new(c, 24, 16, NV_FALSE, &c->bar_mem, &c->bar_dma3)) != NV50_OK) return r;
     limit--;
@@ -349,8 +360,9 @@ int nv50_bar_init(struct nv50_core *c)
             nv_wr32(c, NV50_BAR_1900(i), 0x00000000);
     }
     c->bar_ready = NV_TRUE;
-    os_info("bar: BAR3 VM over instmem, BAR1 VM with %llu KiB identity window",
-            (unsigned long long)(c->bar1_ident >> 10));
+    os_info("bar: BAR3 VM over instmem (%llu KiB) and VRAM [0, %llu KiB) at BAR3 + %u MiB, BAR1 VM with %llu KiB identity window",
+            (unsigned long long)(c->im_size >> 10), (unsigned long long)(c->bar3_vbe >> 10),
+            (u32)(NV50_BAR3_VBE_OFFSET >> 20), (unsigned long long)(c->bar1_ident >> 10));
     return NV50_OK;
 }
 
