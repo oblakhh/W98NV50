@@ -5,9 +5,9 @@
  * GDI's pixel-format functions, the system's OPENGL32.DLL, and whatever
  * driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | share | crash | generic] ...
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic] ...
  *
- *   basic, xform, raster, read, tex   the scene groups (gl/tests/scenes.h), each
+ *   basic, xform, raster, read, tex, swap   the scene groups (gl/tests/scenes.h), each
  *            on three windows as gl-gpu's three configurations: 64x48 and
  *            67x53 on pixel format 1 (depth 24, stencil 8), 67x53 on format
  *            3 (depth 16); the colour format is the desktop's
@@ -16,8 +16,27 @@
  *            ChoosePixelFormat's picks for the games' requests; a context
  *            on each of our formats whose bits are the descriptor's, with
  *            the raster scenes on format 2
- *   swap     a first swap: four coloured quarters, SwapBuffers, and the
- *            window's pixels on the screen read back with GDI
+ *   swap     the window and the display (steps G6, G7), each case judged
+ *            from the screen's pixels read back with GDI, the clock or
+ *            the VxD's answers; `swap:NAME` runs one:
+ *              first     four coloured quarters swapped
+ *              covered   a window above the middle, then above the right
+ *                        half: the swap copies around it
+ *              move      moved; half off each pair of the screen's edges
+ *              resize    larger, smaller, odd, minimised and restored
+ *              front     glDrawBuffer(GL_FRONT): glFlush/glFinish show
+ *              interval  the frame rate under the driver's vsync and
+ *                        frame-limit settings and wglSwapIntervalEXT 0-3
+ *                        (the settings are changed and put back)
+ *              mode      ChangeDisplaySettings to another size and back
+ *                        under a live context; to the other depth (frames
+ *                        dropped) and back
+ *              gamma     SetDeviceGammaRamp on the GL window's DC reaches
+ *                        the VxD and reads back
+ *              dropped   the display reported not Windows' (as for a
+ *                        full-screen DOS box): swaps succeed, copy nothing
+ *            and the scene group `swap` (swap/interval: the extension's
+ *            name and functions)
  *   share    wglShareLists (DrvShareLists, step G5): a fresh context takes
  *            the first one's texture names, each draws the other's
  *            textures, a deletion in one is seen in the other, a context
@@ -56,6 +75,8 @@ static BOOL (WINAPI *p_wglMakeCurrent)(HDC, HGLRC);
 static BOOL (WINAPI *p_wglDeleteContext)(HGLRC);
 static PROC (WINAPI *p_wglGetProcAddress)(LPCSTR);
 static BOOL (WINAPI *p_wglShareLists)(HGLRC, HGLRC);
+static gl_pfn_DrawBuffer p_glDrawBuffer;        /* the swap cases' two entries beyond the scenes' */
+static gl_pfn_Flush p_glFlush;
 
 static void out(const char *fmt, ...)
 {
@@ -196,6 +217,10 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
     x->e.w = w;
     x->e.h = h;
     x->e.print = print;
+    if (p_wglGetProcAddress) {          /* WGL_EXT_swap_control, when the driver hands it out (swap/interval) */
+        x->e.SwapIntervalEXT = (void *)p_wglGetProcAddress("wglSwapIntervalEXT");
+        x->e.GetSwapIntervalEXT = (void *)p_wglGetProcAddress("wglGetSwapIntervalEXT");
+    }
     return 0;
 }
 
@@ -370,53 +395,639 @@ static void pf(void)
 
 /* ------------------------------------------------------------ swap */
 
+/* Steps G6 and G7: what a game does with its window and the display, each
+ * case judged by the program itself from the screen's pixels (GDI's
+ * GetPixel after glFinish: the driver's copy has landed), from the clock,
+ * or from what the VxD answers. */
+
 static int near_(int v, int want)
 {
-    return want ? v >= 0xF0 : v <= 0x0F;
+    return v >= want - 12 && v <= want + 12;    /* R5G6B5 keeps 5 or 6 bits; dithering is off */
 }
 
-static void swap(void)
+static int is_rgb(COLORREF c, int r, int g, int b)
 {
-    static const struct { int x, y; GLfloat r, g, b; const char *name; } q[4] = {
-        { 0, 0, 1, 0, 0, "red (lower left)" }, { 1, 0, 0, 1, 0, "green (lower right)" },
-        { 0, 1, 0, 0, 1, "blue (upper left)" }, { 1, 1, 1, 1, 1, "white (upper right)" },
+    return c != CLR_INVALID && near_(GetRValue(c), r) && near_(GetGValue(c), g) && near_(GetBValue(c), b);
+}
+
+/* the screen's pixel at client position (x, y) of the window (y down) */
+static COLORREF scr(struct win *x, int cx, int cy)
+{
+    POINT o;
+    HDC s;
+    COLORREF c;
+    o.x = cx;
+    o.y = cy;
+    ClientToScreen(x->hwnd, &o);
+    s = GetDC(NULL);
+    c = GetPixel(s, o.x, o.y);
+    ReleaseDC(NULL, s);
+    return c;
+}
+
+static void fill(struct win *x, int r, int g, int b)
+{
+    x->e.gl.ClearColor(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
+    x->e.gl.Clear(GL_COLOR_BUFFER_BIT);
+}
+
+/* the window filled with one colour and swapped; the copy is on the screen */
+static BOOL show(struct win *x, int r, int g, int b)
+{
+    BOOL ok;
+    fill(x, r, g, b);
+    ok = SwapBuffers(x->dc);
+    x->e.gl.Finish();
+    return ok;
+}
+
+/* check that the screen at client (cx, cy) is (r, g, b) */
+static void want_px(struct win *x, const char *what, int cx, int cy, int r, int g, int b)
+{
+    COLORREF c = scr(x, cx, cy);
+    check(is_rgb(c, r, g, b), "swap %s: screen pixel at client %d,%d is %02x %02x %02x, want %02x %02x %02x", what, cx, cy,
+          GetRValue(c), GetGValue(c), GetBValue(c), r, g, b);
+}
+
+static int open_swap(struct win *x, int w, int h, const char *what)
+{
+    if (open_window(x, w, h, 1, what)) return 1;
+    x->e.gl.Disable(GL_DITHER);
+    return 0;
+}
+
+static void swap_first(void)
+{
+    static const struct { int x, y; int r, g, b; const char *name; } q[4] = {
+        { 0, 0, 255, 0, 0, "red (lower left)" }, { 1, 0, 0, 255, 0, "green (lower right)" },
+        { 0, 1, 0, 0, 255, "blue (upper left)" }, { 1, 1, 255, 255, 255, "white (upper right)" },
     };
     struct win x;
-    HDC s;
-    POINT o;
     int w = 96, h = 64, i, ok;
-    if (open_window(&x, w, h, 1, "swap")) return;
-    x.e.gl.Disable(GL_DITHER);
+    if (open_swap(&x, w, h, "swap")) return;
     x.e.gl.Enable(GL_SCISSOR_TEST);
     for (i = 0; i < 4; i++) {
         x.e.gl.Scissor(q[i].x * w / 2, q[i].y * h / 2, w / 2, h / 2);
-        x.e.gl.ClearColor(q[i].r, q[i].g, q[i].b, 1.0f);
-        x.e.gl.Clear(GL_COLOR_BUFFER_BIT);
+        fill(&x, q[i].r, q[i].g, q[i].b);
     }
     x.e.gl.Disable(GL_SCISSOR_TEST);
     ok = SwapBuffers(x.dc);
     check(ok, "swap: SwapBuffers on a %dx%d window (error %lu)", w, h, ok ? 0 : GetLastError());
     x.e.gl.Finish();                    /* the copy is on the screen */
-    o.x = o.y = 0;
-    ClientToScreen(x.hwnd, &o);
-    s = GetDC(NULL);
     for (i = 0; i < 4; i++) {
         /* the quarter's middle and its outer corner; GL's y runs up */
-        int px[2], py[2], k;
-        px[0] = q[i].x * w / 2 + w / 4;
-        py[0] = h - 1 - (q[i].y * h / 2 + h / 4);
-        px[1] = q[i].x ? w - 1 : 0;
-        py[1] = q[i].y ? 0 : h - 1;
-        for (k = 0; k < 2; k++) {
-            COLORREF c = GetPixel(s, o.x + px[k], o.y + py[k]);
-            check(c != CLR_INVALID && near_(GetRValue(c), q[i].r != 0) && near_(GetGValue(c), q[i].g != 0) &&
-                  near_(GetBValue(c), q[i].b != 0),
-                  "swap: screen pixel %ld,%ld (window %d,%d) is %s: %02x %02x %02x", o.x + px[k], o.y + py[k], px[k], py[k],
-                  q[i].name, GetRValue(c), GetGValue(c), GetBValue(c));
+        want_px(&x, q[i].name, q[i].x * w / 2 + w / 4, h - 1 - (q[i].y * h / 2 + h / 4), q[i].r, q[i].g, q[i].b);
+        want_px(&x, q[i].name, q[i].x ? w - 1 : 0, q[i].y ? 0 : h - 1, q[i].r, q[i].g, q[i].b);
+    }
+    close_window(&x);
+}
+
+/* a window of one colour that GDI paints, above the GL windows */
+static HWND cover_window(int x, int y, int w, int h)
+{
+    static int registered;
+    HWND hwnd;
+    if (!registered) {
+        WNDCLASSA wc;
+        ZeroMemory(&wc, sizeof wc);
+        wc.lpfnWndProc = DefWindowProcA;
+        wc.hInstance = inst;
+        wc.hbrBackground = CreateSolidBrush(RGB(255, 0, 255));
+        wc.lpszClassName = "gltest-cover";
+        RegisterClassA(&wc);
+        registered = 1;
+    }
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "gltest-cover", "cover", WS_POPUP | WS_VISIBLE, x, y, w, h, NULL, NULL, inst, NULL);
+    if (hwnd) {
+        UpdateWindow(hwnd);
+        pump();
+    }
+    return hwnd;
+}
+
+/* A window above the GL window's middle: the swap copies around it (four
+ * rectangles of visible region), the covering window's pixels stay; with
+ * it gone the next swap fills the hole. Then one over the right half (one
+ * rectangle). */
+static void swap_covered(void)
+{
+    struct win x;
+    HWND cover;
+    POINT o;
+    int w = 120, h = 90;
+    if (open_swap(&x, w, h, "swap covered")) return;
+    check(show(&x, 255, 0, 0), "swap covered: the uncovered window swaps");
+    want_px(&x, "covered: before, the middle", 60, 45, 255, 0, 0);
+    o.x = o.y = 0;
+    ClientToScreen(x.hwnd, &o);
+    cover = cover_window(o.x + 40, o.y + 30, 40, 30);
+    check(cover != NULL, "swap covered: a window above the middle third");
+    want_px(&x, "covered: the cover is painted", 60, 45, 255, 0, 255);
+    check(show(&x, 0, 255, 0), "swap covered: the covered window swaps");
+    want_px(&x, "covered: under the cover", 60, 45, 255, 0, 255);
+    want_px(&x, "covered: the cover's first pixel", 40, 30, 255, 0, 255);
+    want_px(&x, "covered: the cover's last pixel", 79, 59, 255, 0, 255);
+    want_px(&x, "covered: above it", 60, 29, 0, 255, 0);
+    want_px(&x, "covered: below it", 60, 60, 0, 255, 0);
+    want_px(&x, "covered: left of it", 39, 45, 0, 255, 0);
+    want_px(&x, "covered: right of it", 80, 45, 0, 255, 0);
+    want_px(&x, "covered: the window's first pixel", 0, 0, 0, 255, 0);
+    want_px(&x, "covered: the window's last pixel", w - 1, h - 1, 0, 255, 0);
+    DestroyWindow(cover);
+    pump();
+    check(show(&x, 0, 0, 255), "swap covered: uncovered again");
+    want_px(&x, "uncovered: the middle", 60, 45, 0, 0, 255);
+    want_px(&x, "uncovered: a corner", w - 1, 0, 0, 0, 255);
+    cover = cover_window(o.x + w / 2, o.y - 10, w, h + 20);
+    check(show(&x, 255, 255, 0), "swap covered: the right half covered");
+    want_px(&x, "half covered: the left half", w / 2 - 1, 45, 255, 255, 0);
+    want_px(&x, "half covered: under the cover", w / 2, 45, 255, 0, 255);
+    want_px(&x, "half covered: under the cover, the right edge", w - 1, h - 1, 255, 0, 255);
+    if (cover) DestroyWindow(cover);
+    pump();
+    close_window(&x);
+}
+
+/* The window moved: the next swap lands at the new place; moved half off
+ * the screen's left and top edges it shows its visible part. */
+static void swap_move(void)
+{
+    struct win x;
+    RECT r;
+    int w = 96, h = 64;
+    if (open_swap(&x, w, h, "swap move")) return;
+    check(show(&x, 255, 0, 0), "swap move: at the first place");
+    want_px(&x, "move: before", 10, 10, 255, 0, 0);
+    SetWindowPos(x.hwnd, NULL, 300, 200, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    pump();
+    GetWindowRect(x.hwnd, &r);
+    check(r.left == 300 && r.top == 200, "swap move: the window is at %ld,%ld", r.left, r.top);
+    check(show(&x, 0, 255, 0), "swap move: at 300,200");
+    want_px(&x, "move: the new place, first pixel", 0, 0, 0, 255, 0);
+    want_px(&x, "move: the new place, last pixel", w - 1, h - 1, 0, 255, 0);
+    {
+        HDC s = GetDC(NULL);
+        COLORREF c = GetPixel(s, 300 + w, 200 + h / 2), d = GetPixel(s, 299, 200 + h / 2);
+        ReleaseDC(NULL, s);
+        check(!is_rgb(c, 0, 255, 0) && !is_rgb(d, 0, 255, 0), "swap move: nothing written beside the window (%06lx, %06lx)",
+              (DWORD)c, (DWORD)d);
+    }
+    SetWindowPos(x.hwnd, NULL, -w / 2, -h / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    pump();
+    check(show(&x, 0, 0, 255), "swap move: half off the screen's left and top edges");
+    want_px(&x, "move: off the edge, the screen's first pixel", w / 2, h / 2, 0, 0, 255);
+    want_px(&x, "move: off the edge, the window's last pixel", w - 1, h - 1, 0, 0, 255);
+    {
+        int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+        SetWindowPos(x.hwnd, NULL, sw - w / 2, sh - h / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        pump();
+        check(show(&x, 255, 255, 0), "swap move: half off the screen's right and bottom edges");
+        want_px(&x, "move: off the far edge, the window's first pixel", 0, 0, 255, 255, 0);
+        want_px(&x, "move: off the far edge, the screen's last pixel", w / 2 - 1, h / 2 - 1, 255, 255, 0);
+    }
+    close_window(&x);
+}
+
+static void quarters(struct win *x, int w, int h)
+{
+    x->e.gl.Viewport(0, 0, w, h);
+    x->e.gl.Enable(GL_SCISSOR_TEST);
+    x->e.gl.Scissor(0, 0, w / 2, h / 2);         fill(x, 255, 0, 0);
+    x->e.gl.Scissor(w / 2, 0, w - w / 2, h / 2); fill(x, 0, 255, 0);
+    x->e.gl.Scissor(0, h / 2, w / 2, h - h / 2); fill(x, 0, 0, 255);
+    x->e.gl.Scissor(w / 2, h / 2, w - w / 2, h - h / 2); fill(x, 255, 255, 255);
+    x->e.gl.Disable(GL_SCISSOR_TEST);
+}
+
+static void want_quarters(struct win *x, const char *what, int w, int h)
+{
+    char s[80];
+    wsprintfA(s, "%s %dx%d: lower left", what, w, h);  want_px(x, s, 0, h - 1, 255, 0, 0);
+    wsprintfA(s, "%s %dx%d: lower right", what, w, h); want_px(x, s, w - 1, h - 1, 0, 255, 0);
+    wsprintfA(s, "%s %dx%d: upper left", what, w, h);  want_px(x, s, 0, 0, 0, 0, 255);
+    wsprintfA(s, "%s %dx%d: upper right", what, w, h); want_px(x, s, w - 1, 0, 255, 255, 255);
+    wsprintfA(s, "%s %dx%d: the middle's lower left", what, w, h);  want_px(x, s, w / 2 - 1, h - h / 2, 255, 0, 0);
+    wsprintfA(s, "%s %dx%d: the middle's upper right", what, w, h); want_px(x, s, w / 2, h - h / 2 - 1, 255, 255, 255);
+}
+
+/* The window resized: the drawable follows at the swap after the change
+ * (one frame is drawn into the old size), then a picture drawn for the
+ * new size fills the new client area exactly. Larger, smaller, minimised
+ * and restored. */
+static void swap_resize(void)
+{
+    static const struct { int w, h; } sizes[3] = { { 200, 150 }, { 50, 40 }, { 131, 77 } };
+    struct win x;
+    int i, ok;
+    if (open_swap(&x, 96, 64, "swap resize")) return;
+    quarters(&x, 96, 64);
+    SwapBuffers(x.dc);
+    x.e.gl.Finish();
+    want_quarters(&x, "resize: first", 96, 64);
+    for (i = 0; i < 3; i++) {
+        int w = sizes[i].w, h = sizes[i].h;
+        RECT r;
+        SetWindowPos(x.hwnd, NULL, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER);
+        pump();
+        GetClientRect(x.hwnd, &r);
+        check(r.right == w && r.bottom == h, "swap resize: the client area is %ldx%ld", r.right, r.bottom);
+        fill(&x, 0, 0, 0);
+        ok = SwapBuffers(x.dc);         /* the frame in flight; the drawable takes the new size after it */
+        check(ok, "swap resize: the swap after the change to %dx%d", w, h);
+        quarters(&x, w, h);
+        ok = SwapBuffers(x.dc);
+        x.e.gl.Finish();
+        check(ok, "swap resize: the first frame at %dx%d", w, h);
+        want_quarters(&x, "resize:", w, h);
+        {
+            /* the drawable has the new size: a read-back of its far corner */
+            GLubyte px[4] = { 0, 0, 0, 0 };
+            quarters(&x, w, h);
+            x.e.gl.ReadPixels(w - 1, h - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            check(px[0] >= 0xf0 && px[1] >= 0xf0 && px[2] >= 0xf0, "swap resize: glReadPixels at %d,%d of the new drawable: "
+                  "%02x %02x %02x", w - 1, h - 1, px[0], px[1], px[2]);
         }
     }
-    ReleaseDC(NULL, s);
+    ShowWindow(x.hwnd, SW_MINIMIZE);
+    pump();
+    fill(&x, 255, 0, 255);
+    ok = SwapBuffers(x.dc);
+    check(ok && IsIconic(x.hwnd), "swap resize: a minimised window swaps (%d)", ok);
+    ok = SwapBuffers(x.dc);
+    x.e.gl.Finish();
+    check(ok, "swap resize: and again (%d)", ok);
+    ShowWindow(x.hwnd, SW_RESTORE);
+    pump();
+    fill(&x, 0, 0, 0);
+    SwapBuffers(x.dc);
+    quarters(&x, 131, 77);
+    ok = SwapBuffers(x.dc);
+    x.e.gl.Finish();
+    check(ok && !IsIconic(x.hwnd), "swap resize: restored");
+    want_quarters(&x, "resize: restored", 131, 77);
+    check(x.e.gl.GetError() == GL_NO_ERROR, "swap resize: no GL error");
     close_window(&x);
+}
+
+/* glDrawBuffer(GL_FRONT): glFlush and glFinish show the picture without a
+ * swap; back on GL_BACK they do not. */
+static void swap_front(void)
+{
+    struct win x;
+    int w = 96, h = 64;
+    if (open_swap(&x, w, h, "swap front")) return;
+    check(show(&x, 255, 0, 0), "swap front: a first swap");
+    p_glDrawBuffer(GL_FRONT);
+    fill(&x, 0, 255, 0);
+    want_px(&x, "front: drawn, not flushed", 10, 10, 255, 0, 0);
+    p_glFlush();
+    x.e.gl.Finish();
+    want_px(&x, "front: after glFlush", 10, 10, 0, 255, 0);
+    want_px(&x, "front: after glFlush, last pixel", w - 1, h - 1, 0, 255, 0);
+    fill(&x, 0, 0, 255);
+    x.e.gl.Finish();
+    want_px(&x, "front: after glFinish", 10, 10, 0, 0, 255);
+    p_glDrawBuffer(GL_BACK);
+    fill(&x, 255, 255, 0);
+    p_glFlush();
+    x.e.gl.Finish();
+    want_px(&x, "front: GL_BACK again, glFinish shows nothing", 10, 10, 0, 0, 255);
+    check(SwapBuffers(x.dc), "swap front: a swap after it");
+    x.e.gl.Finish();
+    want_px(&x, "front: the swap shows the back buffer", 10, 10, 255, 255, 0);
+    check(x.e.gl.GetError() == GL_NO_ERROR, "swap front: no GL error");
+    close_window(&x);
+}
+
+static HANDLE vxd = INVALID_HANDLE_VALUE;
+static DWORD vxd_io(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
+{
+    DWORD got;
+    if (vxd == INVALID_HANDLE_VALUE) vxd = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (vxd == INVALID_HANDLE_VALUE) return ERROR_DEV_NOT_EXIST;
+    return DeviceIoControl(vxd, code, in, in_size, out, out_size, &got, NULL) ? 0 : GetLastError();
+}
+
+static LONGLONG now_us(void)
+{
+    static LARGE_INTEGER f;
+    LARGE_INTEGER t;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    return t.QuadPart * 1000000 / f.QuadPart;
+}
+
+/* frames a second of `n` swaps of a small window, in hundredths, after
+ * `skip` swaps to settle; for at most `ms` */
+static DWORD swap_rate(struct win *x, int skip, int n, DWORD ms, int *got)
+{
+    LONGLONG t0, t1;
+    int i;
+    for (i = 0; i < skip; i++) {
+        fill(x, 0, i * 20, 0);
+        SwapBuffers(x->dc);
+    }
+    t0 = t1 = now_us();
+    for (i = 0; i < n && t1 - t0 < (LONGLONG)ms * 1000; i++) {
+        fill(x, (i & 1) ? 255 : 0, 0, (i & 1) ? 0 : 255);
+        SwapBuffers(x->dc);
+        t1 = now_us();
+    }
+    *got = i;
+    return t1 > t0 ? (DWORD)((LONGLONG)i * 100000000 / (t1 - t0)) : 0;
+}
+
+static int within(DWORD v, DWORD want, DWORD percent)
+{
+    return v * 100 >= want * (100 - percent) && v * 100 <= want * (100 + percent);
+}
+
+/* The swap rule (G7): the frame rate of a window that only clears and
+ * swaps, under the driver's settings and the application's interval, at
+ * the display's refresh rate (SCANOUT_STATUS). The settings are changed
+ * through the VxD for each case and put back. The guest's clock is the
+ * yardstick: 4 % is what it is good for against the display's
+ * (hal32/flip.c). */
+static void swap_interval(void)
+{
+    static const struct { DWORD vsync, fps_max; int interval; DWORD of_refresh; DWORD fps; const char *what; } cases[] = {
+        /* of_refresh: the expected rate in 1/100 of the refresh rate; fps: an absolute one; both 0: only above twice the refresh */
+        { NV50_VSYNC_APP, 0, 1, 100, 0, "application, interval 1" },
+        { NV50_VSYNC_APP, 0, 2, 50, 0, "application, interval 2" },
+        { NV50_VSYNC_APP, 0, 3, 33, 0, "application, interval 3" },
+        { NV50_VSYNC_APP, 0, 0, 0, 0, "application, interval 0" },
+        { NV50_VSYNC_ON, 0, 0, 100, 0, "on, interval 0" },
+        { NV50_VSYNC_OFF, 0, 1, 0, 0, "off, interval 1" },
+        { NV50_VSYNC_ON, 30, 1, 0, 30, "on with a 30 fps limit (refreshes when it divides)" },
+        { NV50_VSYNC_OFF, 45, 0, 0, 45, "off with a 45 fps limit (by time)" },
+        { NV50_VSYNC_OFF, 200, 0, 0, 200, "off with a 200 fps limit" },
+    };
+    struct win x;
+    struct nv50_settings saved, s, got;
+    struct nv50_scanout_status_out st;
+    DWORD e, refresh;                   /* hundredths of a hertz */
+    unsigned i;
+    int n;
+    if (open_swap(&x, 96, 64, "swap interval")) return;
+    check((x.e.SwapIntervalEXT != NULL) == (x.e.GetSwapIntervalEXT != NULL), "swap interval: wglGetProcAddress gives both "
+          "functions or neither (%08lx, %08lx)", (DWORD)x.e.SwapIntervalEXT, (DWORD)x.e.GetSwapIntervalEXT);
+    ZeroMemory(&st, sizeof st);
+    if ((e = vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) != 0 ||
+        (e = vxd_io(NV50_IOCTL_SCANOUT_STATUS, NULL, 0, &st, sizeof st)) != 0 || !st.frame_us) {
+        check(0, "swap interval: the VxD's settings and the display's frame time (error %lu, %lu us)", e, (DWORD)st.frame_us);
+        close_window(&x);
+        return;
+    }
+    refresh = 100000000u / st.frame_us;
+    out("info swap interval: the display: %lu.%02lu Hz (%lu us a frame, %lu lines, picture %lu+%lu); settings as found: vsync "
+        "%lu, frame limit %lu", refresh / 100, refresh % 100, (DWORD)st.frame_us, (DWORD)st.total, (DWORD)st.pic_first,
+        (DWORD)st.pic_lines, (DWORD)saved.vsync, (DWORD)saved.fps_max);
+    for (i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        DWORD rate, want;
+        int ok;
+        if (cases[i].interval != 1 && !x.e.SwapIntervalEXT) {
+            out("info swap interval: %s: skipped, no wglSwapIntervalEXT", cases[i].what);
+            continue;
+        }
+        s = saved;
+        s.vsync = cases[i].vsync;
+        s.fps_max = cases[i].fps_max;
+        if ((e = vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got)) != 0) {
+            check(0, "swap interval: SETTINGS_SET (error %lu)", e);
+            break;
+        }
+        Sleep(300);                     /* the driver reads the settings at most every 250 ms */
+        if (x.e.SwapIntervalEXT) {
+            ok = x.e.SwapIntervalEXT(cases[i].interval);
+            check(ok && x.e.GetSwapIntervalEXT() == cases[i].interval, "swap interval: wglSwapIntervalEXT(%d) -> %d, reads %d",
+                  cases[i].interval, ok, x.e.GetSwapIntervalEXT());
+        }
+        rate = swap_rate(&x, 6, cases[i].of_refresh || cases[i].fps ? 90 : 4000, 2500, &n);
+        if (cases[i].of_refresh) {
+            want = refresh * cases[i].of_refresh / 100;
+            if (cases[i].of_refresh == 33) want = refresh / 3;
+            check(within(rate, want, 4), "swap interval: settings %s: %lu.%02lu frames a second over %d swaps, want %lu.%02lu "
+                  "(the refresh rate / %lu)", cases[i].what, rate / 100, rate % 100, n, want / 100, want % 100,
+                  (100 + cases[i].of_refresh / 2) / cases[i].of_refresh);
+        } else if (cases[i].fps) {
+            want = cases[i].fps * 100;
+            check(within(rate, want, 4), "swap interval: settings %s: %lu.%02lu frames a second over %d swaps, want %lu.00",
+                  cases[i].what, rate / 100, rate % 100, n, want / 100);
+        } else {
+            check(rate > refresh * 2, "swap interval: settings %s: %lu.%02lu frames a second over %d swaps, not held to the "
+                  "display's %lu.%02lu", cases[i].what, rate / 100, rate % 100, n, refresh / 100, refresh % 100);
+        }
+    }
+    if (x.e.SwapIntervalEXT) x.e.SwapIntervalEXT(1);
+    e = vxd_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got);
+    check(e == 0 && got.vsync == saved.vsync && got.fps_max == saved.fps_max, "swap interval: the settings are back (vsync %lu, "
+          "frame limit %lu; error %lu)", (DWORD)got.vsync, (DWORD)got.fps_max, e);
+    close_window(&x);
+}
+
+static LONG set_mode(DWORD w, DWORD h, DWORD bpp)
+{
+    DEVMODEA dm;
+    LONG r;
+    ZeroMemory(&dm, sizeof dm);
+    dm.dmSize = sizeof dm;
+    dm.dmBitsPerPel = bpp;
+    dm.dmPelsWidth = w;
+    dm.dmPelsHeight = h;
+    dm.dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT;
+    r = ChangeDisplaySettingsA(&dm, CDS_FULLSCREEN);
+    pump();
+    return r;
+}
+
+/* Mode changes under a live window and context (G7): to another size at
+ * the same depth and back, as a game going full screen does around its
+ * window: the swaps land in the new mode's desktop. To the other depth:
+ * the drawable keeps its format, its frames are dropped (the swap still
+ * succeeds), and they show again once the depth is back. */
+static void swap_mode(void)
+{
+    struct win x;
+    DWORD w0 = (DWORD)GetSystemMetrics(SM_CXSCREEN), h0 = (DWORD)GetSystemMetrics(SM_CYSCREEN), bpp = (DWORD)desktop_bpp();
+    DWORD w1 = w0 == 640 ? 800 : 640, h1 = w0 == 640 ? 600 : 480, other = bpp == 32 ? 16 : 32;
+    struct nv50_screen s0, s1;
+    LONG r;
+    if (open_swap(&x, 96, 64, "swap mode")) return;
+    vxd_io(NV50_IOCTL_SCREEN_GET, NULL, 0, &s0, sizeof s0);
+    check(show(&x, 255, 0, 0), "swap mode: at %lux%lux%lu", w0, h0, bpp);
+    want_px(&x, "mode: before", 10, 10, 255, 0, 0);
+    r = set_mode(w1, h1, bpp);
+    vxd_io(NV50_IOCTL_SCREEN_GET, NULL, 0, &s1, sizeof s1);
+    check(r == DISP_CHANGE_SUCCESSFUL && (DWORD)GetSystemMetrics(SM_CXSCREEN) == w1, "swap mode: ChangeDisplaySettings to "
+          "%lux%lux%lu: %ld; the VxD's screen: generation %lu -> %lu, %lux%lu pitch %lu, flags %lx", w1, h1, bpp, r, (DWORD)s0.gen,
+          (DWORD)s1.gen, (DWORD)s1.width, (DWORD)s1.height, (DWORD)s1.pitch, (DWORD)s1.flags);
+    if (r == DISP_CHANGE_SUCCESSFUL) {
+        SetWindowPos(x.hwnd, HWND_TOPMOST, 120, 90, 0, 0, SWP_NOSIZE);
+        pump();
+        check(show(&x, 0, 255, 0), "swap mode: a swap at %lux%lu", w1, h1);
+        want_px(&x, "mode: the new mode, first pixel", 0, 0, 0, 255, 0);
+        want_px(&x, "mode: the new mode, last pixel", 95, 63, 0, 255, 0);
+        {
+            HDC s = GetDC(NULL);
+            COLORREF c = GetPixel(s, 120 + 96, 90 + 32), d = GetPixel(s, 120 + 48, 90 + 64);
+            ReleaseDC(NULL, s);
+            check(!is_rgb(c, 0, 255, 0) && !is_rgb(d, 0, 255, 0), "swap mode: nothing written beside the window in the new "
+                  "pitch (%06lx, %06lx)", (DWORD)c, (DWORD)d);
+        }
+    }
+    r = set_mode(w0, h0, other);
+    check(r == DISP_CHANGE_SUCCESSFUL && (DWORD)desktop_bpp() == other, "swap mode: ChangeDisplaySettings to %lux%lux%lu: %ld",
+          w0, h0, other, r);
+    if (r == DISP_CHANGE_SUCCESSFUL) {
+        BOOL ok = show(&x, 255, 255, 0);
+        COLORREF c = scr(&x, 10, 10);
+        check(ok && !is_rgb(c, 255, 255, 0), "swap mode: at the other depth the swap succeeds (%d) and the frame is dropped "
+              "(the screen shows %06lx)", ok, (DWORD)c);
+        ok = SwapBuffers(x.dc);
+        check(ok, "swap mode: and again");
+    }
+    r = set_mode(w0, h0, bpp);
+    check(r == DISP_CHANGE_SUCCESSFUL && (DWORD)desktop_bpp() == bpp, "swap mode: back to %lux%lux%lu: %ld", w0, h0, bpp, r);
+    SetWindowPos(x.hwnd, HWND_TOPMOST, 120, 90, 0, 0, SWP_NOSIZE);
+    pump();
+    check(show(&x, 0, 0, 255), "swap mode: a swap after the way back");
+    want_px(&x, "mode: back, first pixel", 0, 0, 0, 0, 255);
+    want_px(&x, "mode: back, last pixel", 95, 63, 0, 0, 255);
+    check(x.e.gl.GetError() == GL_NO_ERROR, "swap mode: no GL error");
+    close_window(&x);
+}
+
+/* The gamma ramp as Quake III sets it (win_gamma.c): GetDeviceGammaRamp
+ * on the desktop's DC for the ramp to restore, SetDeviceGammaRamp on the
+ * GL window's DC. It must reach the VxD (GAMMA_GET: the same words, the
+ * LUT on) and read back; then the first ramp again. Where the display
+ * driver offers no ramp (the VBE path) both calls fail and the game keeps
+ * its own brightness scaling: reported, not judged. */
+static void swap_gamma(void)
+{
+    static WORD old[3][256], ramp[3][256], back[3][256];
+    static struct nv50_gamma g;
+    struct win x;
+    HDC desk;
+    BOOL ok, got;
+    DWORD e;
+    int i, k, same;
+    if (open_swap(&x, 96, 64, "swap gamma")) return;
+    show(&x, 255, 255, 255);
+    desk = GetDC(GetDesktopWindow());
+    got = GetDeviceGammaRamp(desk, old);
+    if (!got) {
+        for (k = 0; k < 3; k++)
+            for (i = 0; i < 256; i++) ramp[k][i] = (WORD)(i * 257);
+        ok = SetDeviceGammaRamp(x.dc, ramp);
+        out("info swap gamma: GetDeviceGammaRamp fails (error %lu) and SetDeviceGammaRamp answers %d: the display driver "
+            "offers no gamma ramp here (the VBE path); not judged", GetLastError(), ok);
+        ReleaseDC(GetDesktopWindow(), desk);
+        close_window(&x);
+        return;
+    }
+    for (k = 0; k < 3; k++)
+        for (i = 0; i < 256; i++) {
+            /* a brighter curve, as r_gamma 1.3 / r_overBrightBits make: clamped doubling of the lower half */
+            int v = i * 2 * 257;
+            ramp[k][i] = (WORD)(v > 65535 ? 65535 : v);
+        }
+    ok = SetDeviceGammaRamp(x.dc, ramp);
+    check(ok, "swap gamma: SetDeviceGammaRamp on the GL window's DC (error %lu)", ok ? 0 : GetLastError());
+    ZeroMemory(back, sizeof back);
+    got = GetDeviceGammaRamp(x.dc, back);
+    for (same = 1, k = 0; k < 3; k++)
+        for (i = 0; i < 256; i++)
+            if (back[k][i] != ramp[k][i]) same = 0;
+    check(got && same, "swap gamma: GetDeviceGammaRamp reads the ramp back (%d, entry 64: %04x, set %04x)", got, back[0][64],
+          ramp[0][64]);
+    ZeroMemory(&g, sizeof g);
+    e = vxd_io(NV50_IOCTL_GAMMA_GET, NULL, 0, &g, sizeof g);
+    for (same = 1, k = 0; k < 3; k++)
+        for (i = 0; i < 256; i++)
+            if (((const WORD *)g.ramp)[k * 256 + i] != ramp[k][i]) same = 0;
+    check(e == 0 && same && (g.flags & NV50_GAMMAF_ON) && g.heads, "swap gamma: the VxD holds the ramp (error %lu, same %d), "
+          "flags %lx (on), heads %lx", e, same, (DWORD)g.flags, (DWORD)g.heads);
+    check(show(&x, 128, 128, 128), "swap gamma: a swap under the ramp");
+    want_px(&x, "gamma: the framebuffer keeps the drawn value", 10, 10, 128, 128, 128);
+    ok = SetDeviceGammaRamp(x.dc, old);
+    ZeroMemory(&g, sizeof g);
+    e = vxd_io(NV50_IOCTL_GAMMA_GET, NULL, 0, &g, sizeof g);
+    for (same = 1, k = 0; k < 3; k++)
+        for (i = 0; i < 256; i++)
+            if (((const WORD *)g.ramp)[k * 256 + i] != old[k][i]) same = 0;
+    check(ok && e == 0 && same, "swap gamma: the first ramp is back (%d, error %lu, same %d; flags %lx)", ok, e, same, (DWORD)g.flags);
+    ReleaseDC(GetDesktopWindow(), desk);
+    close_window(&x);
+}
+
+/* The display is not Windows' (G7): what nv50.drv reports when a DOS box
+ * goes full screen (SCREEN_SET without FOREGROUND), sent here by the test
+ * itself while the desktop in fact stays: swaps succeed and copy nothing,
+ * the program goes on drawing, and with the report taken back the next
+ * swap shows again. (The real switch: tools/vm/gl-dosbox.sh with gldemo.) */
+static void swap_dropped(void)
+{
+    struct win x;
+    struct nv50_screen s, off, now;
+    DWORD e;
+    BOOL ok;
+    int i;
+    if (open_swap(&x, 96, 64, "swap dropped")) return;
+    if ((e = vxd_io(NV50_IOCTL_SCREEN_GET, NULL, 0, &s, sizeof s)) != 0 || !(s.flags & NV50_SCREENF_FOREGROUND)) {
+        check(0, "swap dropped: SCREEN_GET (error %lu, flags %lx)", e, (DWORD)s.flags);
+        close_window(&x);
+        return;
+    }
+    check(show(&x, 255, 0, 0), "swap dropped: a swap while the display is Windows'");
+    want_px(&x, "dropped: before", 10, 10, 255, 0, 0);
+    off = s;
+    off.flags = 0;
+    e = vxd_io(NV50_IOCTL_SCREEN_SET, &off, sizeof off, NULL, 0);
+    vxd_io(NV50_IOCTL_SCREEN_GET, NULL, 0, &now, sizeof now);
+    check(e == 0 && !(now.flags & NV50_SCREENF_FOREGROUND) && now.gen != s.gen, "swap dropped: reported not Windows' (error %lu, "
+          "flags %lx, generation %lu -> %lu)", e, (DWORD)now.flags, (DWORD)s.gen, (DWORD)now.gen);
+    for (ok = TRUE, i = 0; i < 20; i++) ok = show(&x, 0, 255, 0) && ok;
+    check(ok, "swap dropped: 20 swaps succeed meanwhile");
+    want_px(&x, "dropped: nothing copied", 10, 10, 255, 0, 0);
+    {
+        GLubyte px[4] = { 0, 0, 0, 0 };
+        fill(&x, 0, 255, 0);
+        x.e.gl.ReadPixels(10, 10, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        check(px[0] < 16 && px[1] >= 0xf0 && px[2] < 16, "swap dropped: the drawing goes on (the back buffer reads %02x %02x %02x)",
+              px[0], px[1], px[2]);
+    }
+    p_glDrawBuffer(GL_FRONT);
+    fill(&x, 255, 255, 0);
+    x.e.gl.Finish();
+    p_glDrawBuffer(GL_BACK);
+    want_px(&x, "dropped: a front present copies nothing either", 10, 10, 255, 0, 0);
+    s.flags = NV50_SCREENF_FOREGROUND;
+    e = vxd_io(NV50_IOCTL_SCREEN_SET, &s, sizeof s, NULL, 0);
+    vxd_io(NV50_IOCTL_SCREEN_GET, NULL, 0, &now, sizeof now);
+    check(e == 0 && (now.flags & NV50_SCREENF_FOREGROUND), "swap dropped: reported Windows' again (error %lu, flags %lx)", e,
+          (DWORD)now.flags);
+    check(show(&x, 0, 0, 255), "swap dropped: a swap after it");
+    want_px(&x, "dropped: shown again", 10, 10, 0, 0, 255);
+    close_window(&x);
+}
+
+static const struct { const char *name; void (*run)(void); } swap_cases[] = {
+    { "first", swap_first }, { "covered", swap_covered }, { "move", swap_move }, { "resize", swap_resize },
+    { "front", swap_front }, { "interval", swap_interval }, { "mode", swap_mode }, { "gamma", swap_gamma },
+    { "dropped", swap_dropped },
+};
+
+/* every case, or the one named ("swap:covered") */
+static void swap(const char *only)
+{
+    unsigned i, ran = 0;
+    for (i = 0; i < sizeof swap_cases / sizeof swap_cases[0]; i++)
+        if (!only || lstrcmpA(only, swap_cases[i].name) == 0) {
+            swap_cases[i].run();
+            ran++;
+        }
+    if (!ran) check(0, "swap: no case \"%s\"", only);
 }
 
 /* ------------------------------------------------------------ share */
@@ -652,6 +1263,7 @@ void WINAPI _start(void)
     static const char *argv[32];
     const char *scenes[32];
     char path[MAX_PATH];
+    const char *swap_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
     char *p;
@@ -670,7 +1282,11 @@ void WINAPI _start(void)
         if (argv[i][0] == 'b' && argv[i][1] == 'p' && argv[i][2] == 'p' && argv[i][3] == '=') { mode = number(argv[i] + 4); continue; }
         others++;
         if (is(argv[i], "pf")) want_pf = 1;
-        else if (is(argv[i], "swap")) want_swap = 1;
+        else if (is(argv[i], "swap")) { want_swap = 1; scenes[nscenes++] = "swap"; }
+        else if (argv[i][0] == 's' && argv[i][1] == 'w' && argv[i][2] == 'a' && argv[i][3] == 'p' && argv[i][4] == ':') {
+            want_swap = 1;
+            swap_only = argv[i] + 5;
+        }
         else if (is(argv[i], "share")) want_share = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
@@ -693,8 +1309,10 @@ void WINAPI _start(void)
     p_wglDeleteContext = (void *)GetProcAddress(ogl, "wglDeleteContext");
     p_wglGetProcAddress = (void *)GetProcAddress(ogl, "wglGetProcAddress");
     p_wglShareLists = (void *)GetProcAddress(ogl, "wglShareLists");
-    if (!p_wglCreateContext || !p_wglMakeCurrent || !p_wglDeleteContext) {
-        check(0, "OPENGL32.DLL's wglCreateContext, wglMakeCurrent, wglDeleteContext");
+    p_glDrawBuffer = (void *)GetProcAddress(ogl, "glDrawBuffer");
+    p_glFlush = (void *)GetProcAddress(ogl, "glFlush");
+    if (!p_wglCreateContext || !p_wglMakeCurrent || !p_wglDeleteContext || !p_glDrawBuffer || !p_glFlush) {
+        check(0, "OPENGL32.DLL's wglCreateContext, wglMakeCurrent, wglDeleteContext, glDrawBuffer, glFlush");
         goto done;
     }
     if (child) crash_child(child == 2);
@@ -709,7 +1327,7 @@ void WINAPI _start(void)
         run_scenes(67, 53, 3, scenes, nscenes);
     }
     if (all || want_pf) pf();
-    if (all || want_swap) swap();
+    if (all || want_swap) swap(swap_only);
     if (all || want_share) share();
     if (want_crash) crash();
 done:
