@@ -952,6 +952,12 @@ static int init_regs(struct nv50_core *c)
             os_err("disp: VBIOS handover: 0x6194e8 = %08x bit 1 still set after %u ms", nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER),
                    ms);
             nv50_disp_timeout(c, "vbios handover");
+            /* ours (nouveau returns -EBUSY and leaves bit 0 clear): the one
+             * write the init made goes back; the engine is still the
+             * VBIOS's (the plan's E8 and give-up A) */
+            nv_mask(c, NV50_PDISP_VBIOS_HANDOVER, 0x00000001, 0x00000001);
+            os_err("disp: VBIOS handover: not answered; 0x6194e8 bit 0 set again (%08x), the engine left to the VBIOS",
+                   nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER));
             return NV50_ERR_BUSY;
         }
         os_info("disp: VBIOS handover done in %llu us: 0x6194e8 %08x, INTR_1 %08x, 0x610200 %08x",
@@ -1065,6 +1071,8 @@ int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
     os_unlock();
     own = nv50_disp_attempt_begin(c, NV_FALSE, "init");
     r = init_body(c, bios);
+    if (nv50_disp_hooks.fail_init && nv50_disp_hooks.fail_init_count && !--nv50_disp_hooks.fail_init_count)
+        nv50_disp_hooks.fail_init = 0;  /* the test hook's last occurrence */
     if (r != NV50_OK) {
         os_err("disp: init FAILED (%d): undoing it (interrupts off, the channel deactivated if started)", r);
         nv50_disp_fini(c);
@@ -1073,14 +1081,14 @@ int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
     return r;
 }
 
-void nv50_disp_release(struct nv50_core *c)
+nv_bool nv50_disp_release(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
     u64 start;
     u32 ctrl, ran = 0, ms;
-    nv_bool own;
+    nv_bool own, idle = NV_TRUE;
 
-    if (!d || d->released) return;
+    if (!d || d->released) return NV_TRUE;
     own = nv50_disp_attempt_begin(c, NV_FALSE, "release");
     /* an UPDATE in flight (a flip's) finishes with its stages first: a
      * stage left pending would otherwise be run on the VBIOS's state at
@@ -1093,6 +1101,7 @@ void nv50_disp_release(struct nv50_core *c)
             os_warn("disp: release: the core channel is still busy (%08x) after %u ms (%u stage(s) run): left to the VBIOS",
                     ctrl, ms, ran);
             nv50_disp_timeout(c, "release");
+            idle = NV_FALSE;
             break;
         }
         os_sleep_us(1000);
@@ -1108,6 +1117,7 @@ void nv50_disp_release(struct nv50_core *c)
             "0x6194e8 %08x, INTR_1 %08x; the engine is not touched until the next init", ran, ctrl,
             nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), nv_rd32(c, NV_PDISPLAY_INTR_1));
     if (own) nv50_disp_attempt_end(c);
+    return idle;
 }
 
 void nv50_disp_mem_free(struct nv50_core *c)

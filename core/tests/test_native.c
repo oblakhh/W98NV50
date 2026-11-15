@@ -1116,16 +1116,22 @@ static void test_native_rom(void)
     CHECK_EQ(fake_reg(0x610010), 0x12345678);
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_DISABLE, 9), NV50_ERR_INVAL);
 
-    /* ---- a failed set releases the engine and turns the path off ---- */
+    /* ---- a failed set (every UPDATE dies): rung 0, rung 1, then give-up
+     * B (docs/plans/display-recovery-plan.md 8.2): the engine initialised
+     * again without a mode and released LEAVE, never deactivated on the
+     * way to the VBIOS; the path off ---- */
     fake_set_reg(0x610024, 0x00000100);
     fake_set_reg(0x610200, 0x48070008);
     nv50_disp_hooks.fake_update_done = 0;                /* the UPDATE never completes */
     fake_armed_1080p();
     r = nv50_mode_set(&core, &in, &out);
     CHECK_EQ(r, NV50_ERR_TIMEOUT);
-    CHECK(core.disp == NULL);
+    CHECK(core.disp == d);
+    CHECK(d->released);
     CHECK_EQ(n->state, NV50_DISPS_FAILED);
-    CHECK_EQ(fake_reg(0x6194e8) & 1, 1);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);                 /* bit 0 stays clear */
+    CHECK_EQ(fake_reg(0x610200), 0x01000013);            /* running: the give-up's init */
+    CHECK_EQ(fake_reg(0x61002c), 0);
     CHECK(!nv50_native_avail(&core));
     CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);
     nv50_core_get_info(&core, &info);
@@ -1139,6 +1145,202 @@ static void test_native_rom(void)
     CHECK(core.disp_mem == NULL);
     memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
     free(list);
+}
+
+/* ---------------------------------------------------------------- the recovery ladder
+ * docs/plans/display-recovery-plan.md section 10, tests 6-11: each on a
+ * fresh core with the card's ROM (a failed path stays off for the
+ * session), the capture card and the EIZO on the ports, 1024x768x32 */
+
+static struct nv50_native *ladder_fresh(struct nv50_mode_set_in *in, nv_bool set_first)
+{
+    struct nv50_mode_list_out *list = malloc(sizeof *list);
+    struct nv50_mode_list_in li;
+    struct nv50_mode_set_out out;
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
+    fake_vbios_display();
+    CHECK_EQ(load_rom_into_prom(), 0);
+    nv50_disp_hooks.fake_update_done = 1;
+    nv50_native_hooks.edid[0] = edid_ms2130; nv50_native_hooks.edid_len[0] = 256;
+    nv50_native_hooks.edid[1] = edid_ev2436w; nv50_native_hooks.edid_len[1] = 128;
+    li.primary = 1; li.reserved = 0;
+    CHECK_EQ(nv50_mode_list(&core, &li, list), NV50_OK);
+    free(list);
+    memset(in, 0, sizeof *in);
+    in->id = 8;
+    in->primary = 1;
+    in->scale1 = NV50_SCALE_ASPECT;
+    if (set_first) {
+        fake_armed_1080p();
+        CHECK_EQ(nv50_mode_set(&core, in, &out), NV50_OK);
+    }
+    fake_log_clear();
+    return core.native;
+}
+
+static void ladder_done(void)
+{
+    nv50_core_close(&core);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+}
+
+static void test_ladder(void)
+{
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_native *n;
+    struct nv50_disp *d;
+    u32 w200, w10, wh, inits;
+    u64 t0, el;
+
+    /* 6. E8: the VBIOS never answers the handover (0x6194e8 bit 1 stays):
+     * give-up A, NV50_ERR_BUSY, bit 0 set again, 0x610010 and 0x610200 not
+     * written, no second init */
+    if (!(n = ladder_fresh(&in, NV_FALSE))) return;
+    fake_set_reg(0x6194e8, 0x00000803);
+    fake_reg_sticky(0x6194e8, 0x00000002);
+    fake_set_reg(0x610024, 0x00000100);
+    w200 = fake_reg_writes(0x610200);
+    w10 = fake_reg_writes(0x610010);
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_BUSY);
+    CHECK(core.disp == NULL);
+    CHECK_EQ(fake_reg(0x6194e8) & 3, 3);
+    CHECK_EQ(fake_reg_writes(0x610010), w10);
+    CHECK_EQ(fake_reg_writes(0x610200), w200);
+    CHECK_EQ(n->inits, 1);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(core.fb_offset, 0);
+    CHECK_EQ(fake_log_count("E8, the VBIOS never answered"), 1);
+    CHECK_EQ(fake_log_count("give-up A: the VBIOS never answered"), 1);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_UNSUPP);     /* off for the session */
+    ladder_done();
+
+    /* 7. the init fails once (fail_init 3, count 1): rung 1, the mode up */
+    if (!(n = ladder_fresh(&in, NV_FALSE))) return;
+    nv50_disp_hooks.fail_init = 3;
+    nv50_disp_hooks.fail_init_count = 1;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(n->set_retries, 1);
+    CHECK_EQ(n->inits, 2);
+    CHECK_EQ(nv50_disp_hooks.fail_init, 0);
+    CHECK_EQ(n->state, NV50_DISPS_UP);
+    CHECK_EQ(core.fb_offset, NV50_NATIVE_FB_OFFSET);
+    CHECK_EQ(fake_log_count("rung 0 (set) failed at the engine init"), 1);
+    CHECK_EQ(fake_log_count("needed 2 attempts"), 1);
+    ladder_done();
+
+    /* 8. a set fails with the channel busy (a lost request; the engine
+     * moves on after the ack): rung 2, then rung 1, the mode up */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    inits = n->inits;
+    fake_disp_ack_idles(1);
+    fake_set_reg(0x610200, fake_reg(0x610200) | 0x80000000u);
+    fake_set_reg(0x610030, 0x2a0);
+    nv50_disp_hooks.fail_set = 1;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(fake_log_count("E4, busy with nothing recorded"), 1);
+    CHECK_EQ(fake_log_count("-> rung 2 (drain)"), 1);
+    CHECK_EQ(fake_log_count("rung 2: the core channel is idle"), 1);
+    CHECK_EQ(fake_log_count("acked without a stage"), 1);
+    CHECK_EQ(n->set_retries, 1);
+    CHECK_EQ(n->inits, inits + 1);
+    CHECK_EQ(n->state, NV50_DISPS_UP);
+    CHECK_EQ(fake_log_count("needed 3 attempts"), 1);
+    ladder_done();
+
+    /* 9. busy for good (0x610200 bit 31 sticky): rung 2's ack does not
+     * help: give-up C, nothing written to 0x610200, 0x610010, 0x6194e8,
+     * the enables off, under 30 s */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    d = core.disp;
+    fake_set_reg(0x610200, fake_reg(0x610200) | 0x80000000u);
+    fake_reg_sticky(0x610200, 0x80000000u);
+    fake_set_reg(0x610030, 0x2a0);
+    nv50_disp_hooks.fail_set = 1;
+    w200 = fake_reg_writes(0x610200);
+    w10 = fake_reg_writes(0x610010);
+    wh = fake_reg_writes(0x6194e8);
+    fake_armed_1080p();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
+    el = os_time_us() - t0;
+    CHECK(el < 30000000ull);
+    CHECK(el < 5000000ull);                              /* rung 2: 2 s + 2 s, the release 100 ms */
+    CHECK_EQ(fake_reg_writes(0x610200), w200);
+    CHECK_EQ(fake_reg_writes(0x610010), w10);
+    CHECK_EQ(fake_reg_writes(0x6194e8), wh);
+    CHECK(core.disp == d && d->released);
+    CHECK_EQ(fake_reg(0x61002c), 0);
+    CHECK_EQ(fake_reg(0x610028), 0);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(core.fb_offset, 0);
+    CHECK_EQ(fake_log_count("STILL BUSY: busy for good (E5)"), 1);
+    CHECK_EQ(fake_log_count("give-up C: the core channel is busy for good"), 1);
+    ladder_done();
+
+    /* 10. two sets fail on a healthy engine (fail_set 2): rung 1, then
+     * give-up B: the channel initialised again (0x01000013, the last write
+     * to it), the cursor channels down, released: enables 0, 0x6194e8 bit
+     * 0 clear */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    inits = n->inits;
+    nv50_disp_hooks.fail_set = 2;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
+    d = core.disp;
+    CHECK(d != NULL && d->released);
+    if (!d) { ladder_done(); return; }
+    CHECK_EQ(fake_reg(0x610200), 0x01000013);
+    CHECK(fake_reg_write_seq(0x610200) < fake_reg_write_seq(0x61002c));
+    CHECK_EQ(fake_reg(0x61002c), 0);
+    CHECK_EQ(fake_reg(0x610028), 0);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
+    CHECK(!d->curs.init);
+    CHECK_EQ(n->inits, inits + 2);                       /* rung 1's and the give-up's */
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK(!nv50_native_avail(&core));
+    CHECK_EQ(fake_log_count("give-up B: the engine initialised again without a mode"), 1);
+    ladder_done();
+
+    /* 11. DispFallback 1: the old path, the FULL release (the channel
+     * deactivated, c->disp gone, 0x6194e8 bit 0 handed back); 2: LEAVE
+     * without the re-init */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    nv50_disp_hooks.fallback = 1;
+    nv50_disp_hooks.fake_update_done = 0;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
+    CHECK(core.disp == NULL);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 1);
+    CHECK_EQ(fake_reg(0x610200) & 0x13, 0);
+    CHECK_EQ(core.fb_offset, 0);
+    ladder_done();
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    inits = n->inits;
+    nv50_disp_hooks.fallback = 2;
+    nv50_disp_hooks.fail_set = 2;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_ERR_TIMEOUT);
+    CHECK(core.disp != NULL && core.disp->released);
+    CHECK_EQ(n->inits, inits + 1);                       /* rung 1's only */
+    CHECK_EQ(fake_reg(0x6194e8) & 1, 0);
+    CHECK_EQ(n->state, NV50_DISPS_FAILED);
+    ladder_done();
+
+    /* a stall found on entry (G4) goes to rung 1 without a push */
+    if (!(n = ladder_fresh(&in, NV_TRUE))) return;
+    core.disp->core.stalled = NV_TRUE;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(fake_log_count("latched stalled: nothing pushed"), 1);
+    CHECK_EQ(n->set_retries, 1);
+    ladder_done();
 }
 
 /* No screen found (no EDID on either port, the load detect without a
@@ -1413,7 +1615,7 @@ int main(void)
             path = buf;
         }
         f = fopen(path, "rb");
-        if (f) { fclose(f); test_native_rom(); test_blind(); }
+        if (f) { fclose(f); test_native_rom(); test_blind(); test_ladder(); }
         else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): native sequence skipped\n");
     }
     if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }

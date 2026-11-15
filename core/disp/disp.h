@@ -265,6 +265,7 @@ struct nv50_disp {
  * global, there is one card. Zero in production. */
 struct nv50_disp_hooks {
     u32 fail_init;      /* nv50_disp_init fails after step N: 1 instance memory, 2 the registers, 3 the core channel */
+    u32 fail_init_count;    /* ...for the next N inits, then fail_init is cleared (0: while set; DispTest kind 3 uses 1) */
     u32 skip_super;     /* nv50_disp_super drops the next N recorded requests without running or acking them (a lost interrupt) */
     u32 fake_update_done;   /* tests only: nv50_evo_update marks its notifier done itself (the fake card completes nothing) */
     u32 no_curs;            /* nv50_disp_init skips the cursor channel (nv50tool --no-cursor; the M7 behaviour) */
@@ -274,6 +275,12 @@ struct nv50_disp_hooks {
     u32 stick_intr;         /* the next N supervisor requests: nv50_disp_intr leaves the INTR_1 bit unacked and unrecorded
                              * (a handler that "handles" without making the source drop) until the storm guard trips */
     u32 stuck_passes;       /* the storm guard (core/intr.c) trips after this many passes instead of 1000 (0: 1000) */
+    u32 fail_set;           /* the next N nv50_disp_set_heads answer NV50_ERR_TIMEOUT before pushing anything (DispTest kind 1) */
+    u32 early_take;         /* the next N core channel inits take the first idle read as up, nouveau's wait (DispTest kind 2) */
+    /* not a test: nv50_native_mode_set's give-up B (DispFallback, the
+     * plan's M3): 0 the engine initialised again without a mode and
+     * released LEAVE; 1 the old FULL release; 2 released LEAVE as it is */
+    u32 fallback;
 };
 extern struct nv50_disp_hooks nv50_disp_hooks;
 
@@ -306,8 +313,9 @@ void nv50_disp_fini(struct nv50_core *c);
  * engine is marked released (struct nv50_disp.released): from here on
  * the ISR acks nothing and the supervisor runs nothing until the next
  * init. The channel keeps running (the VBIOS takes it itself). One log
- * line. Not under os_lock. */
-void nv50_disp_release(struct nv50_core *c);
+ * line. Not under os_lock. NV_FALSE when the channel was still busy after
+ * the drain (logged with the state; the next mode set checks it). */
+nv_bool nv50_disp_release(struct nv50_core *c);
 /* The core's fini: frees c->disp_mem (instance block, RAMHT, ctxdmas,
  * push buffer, notifier). After nv50_disp_fini, while instmem is up. */
 void nv50_disp_mem_free(struct nv50_core *c);
@@ -434,6 +442,12 @@ int  nv50_evo_core_init(struct nv50_core *c);
  * 100 ms, ours waits 2 s; both through nv50_disp_ms and, at a timeout,
  * nv50_disp_timeout (rule 7). The scanout keeps running. */
 void nv50_evo_core_fini(struct nv50_core *c, nv_bool foreign);
+/* The mode set's rung 2 (plan 8.2): the drain of a busy core channel
+ * (the stages run, 2 s), at its timeout the state and one
+ * nv50_disp_super_recover (E4), and when that acked, the drain again in an
+ * attempt of its own (no second forced ack). NV_TRUE when the channel is
+ * idle at the end; NV_FALSE is E5, busy for good. */
+nv_bool nv50_evo_core_drain(struct nv50_core *c, const char *why);
 /* the display memory block (struct nv50_disp_mem) allocated on first use,
  * the RAMHT, push buffer and notifier cleared on every call */
 int  nv50_evo_mem_init(struct nv50_core *c);
@@ -825,7 +839,8 @@ struct nv50_native {
     u32 gamma_sets, gamma_resets;   /* statistics for the log */
     u32 scan_base;                  /* the last SCANOUT_BASE */
     u32 sets, releases, inits;      /* statistics for the log */
-    u32 set_retries;                /* mode sets that failed once and were tried again (nv50_native_mode_set) */
+    u32 set_retries;                /* mode sets that failed once and were tried again (nv50_native_mode_set's rung 1) */
+    nv_bool released_busy;          /* the last release found the core channel still busy (the next mode set checks first) */
     /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
      * shape change writes the other one and switches: the engine may still
      * read the old one until the vertical blank); `hwcur` is what the

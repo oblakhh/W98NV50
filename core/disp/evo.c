@@ -318,6 +318,14 @@ static int core_wait_inactive(struct nv50_core *c, const char *what)
             busy_ctrl = ctrl;
         } else if (!idle_since) {
             idle_since = now ? now : 1;
+            if (nv50_disp_hooks.early_take) {
+                /* TEST HOOK (DispTest kind 2): nouveau's wait, the first
+                 * idle read taken as up (a re-take dies about every second
+                 * time, 2026-11-14) */
+                nv50_disp_hooks.early_take--;
+                os_warn("disp: TEST HOOK: core %s: the first idle read (%08x) taken as up", what, ctrl);
+                return NV50_OK;
+            }
         } else if (now - idle_since >= NV50_EVO_IDLE_US) {
             break;
         }
@@ -346,7 +354,7 @@ static int core_wait_inactive(struct nv50_core *c, const char *what)
  * written while no request was outstanding (an earlier version forced one
  * after 100 ms of quiet) latched 0x610030 bit 31 and left the channel busy
  * for good (2026-11-08, STATUS.md M7 prep). */
-static void core_drain(struct nv50_core *c, const char *why)
+static int drain_loop(struct nv50_core *c, const char *why)
 {
     u64 start = os_time_us();
     u32 ctrl, ran = 0, ms = nv50_disp_ms(c, 2000);
@@ -356,13 +364,28 @@ static void core_drain(struct nv50_core *c, const char *why)
         if (os_time_us() - start > (u64)ms * 1000ull) {
             os_err("disp: %s: core channel still busy (%08x) after %u ms of draining (%u stage(s) run)", why, ctrl, ms, ran);
             nv50_disp_timeout(c, "core drain");
-            nv50_disp_super_recover(c, why);
-            return;
+            return -1;
         }
         os_sleep_us(1000);
     }
     if (ran)
         os_info("disp: %s: drained an UPDATE in flight: %u stage(s) run, 0x610200 = %08x", why, ran, ctrl);
+    return 0;
+}
+
+static void core_drain(struct nv50_core *c, const char *why)
+{
+    if (drain_loop(c, why)) nv50_disp_super_recover(c, why);
+}
+
+nv_bool nv50_evo_core_drain(struct nv50_core *c, const char *why)
+{
+    if (!c->disp || !drain_loop(c, why)) return NV_TRUE;
+    if (!nv50_disp_super_recover(c, why)) return !(nv_rd32(c, NV50_PDISP_CHAN_CTRL(0)) & NV50_DISP_CHAN_BUSY);
+    /* acked (E4): the engine may move on through its stages; the drain
+     * again with full limits, no second forced ack (the plan's rule) */
+    nv50_disp_attempt_begin(c, NV_TRUE, "drain after the forced ack");
+    return drain_loop(c, why) == 0;
 }
 
 /* The deactivation's state wait, nouveau's "!(0x610200 & 0x001e0000)"

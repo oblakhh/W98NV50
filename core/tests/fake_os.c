@@ -30,6 +30,7 @@ static enum os_log_level log_level = OS_LOG_WARN;
 #define STICKY_MAX 16
 static struct { u32 off, mask; } sticky[STICKY_MAX];
 static int pmc_disp_follow;     /* fake_pmc_disp_follow */
+static int disp_ack_idles;      /* fake_disp_ack_idles */
 
 /* fake_log_count: every line since the last clear, NUL-separated */
 static char *logbuf;
@@ -137,7 +138,15 @@ static void bar0_write(u32 off, u32 v)
     /* PDISPLAY SUPERVISOR (0x610030): the ack (bit 31 written) clears the
      * request, PENDING and the stage bits; any other value is stored (a
      * test raising a request) */
-    if (off == 0x610030 && (v & 0x80000000u)) v = 0;
+    if (off == 0x610030 && (v & 0x80000000u)) {
+        v = 0;
+        if (disp_ack_idles) {
+            int i;
+            u32 keep = 0;
+            for (i = 0; i < STICKY_MAX; i++) if (sticky[i].mask && sticky[i].off == 0x610200) keep = sticky[i].mask;
+            bar0[0x610200 / 4] &= ~(0x80000000u & ~keep);
+        }
+    }
     /* PDISPLAY INTR_0/INTR_1: write-one-to-clear status, as on the card */
     if (off == 0x610020 || off == 0x610024) v = bar0[off / 4] & ~v;
     /* PDISPLAY core channel control: disabling the channel (bits 1:0 off)
@@ -244,6 +253,7 @@ int os_device_open(void)
     bar3_alias = ~0ull;
     memset(sticky, 0, sizeof sticky);
     pmc_disp_follow = 0;
+    disp_ack_idles = 0;
     log_len = 0;
     return (bar0 && writes && wseq && wlock && vram && bar1 && bar3) ? 0 : -1;
 }
@@ -291,6 +301,7 @@ void fake_reg_sticky(u32 off, u32 mask)
 }
 
 void fake_pmc_disp_follow(int on) { pmc_disp_follow = on; }
+void fake_disp_ack_idles(int on) { disp_ack_idles = on; }
 
 void fake_log_clear(void) { log_len = 0; }
 
@@ -367,6 +378,12 @@ void os_log(enum os_log_level lvl, const char *fmt, ...)
         va_start(ap, fmt);
         log_keep(fmt, ap);
         va_end(ap);
+    }
+    {
+        /* NV50_TEST_LOG=1: every line up to INFO on stderr, quiet or not */
+        static int env = -1;
+        if (env < 0) env = getenv("NV50_TEST_LOG") != NULL;
+        if (env && lvl <= OS_LOG_INFO) quiet = 0, log_level = OS_LOG_INFO;
     }
     if (quiet || lvl > log_level) return;
     va_start(ap, fmt);

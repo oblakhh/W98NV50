@@ -52,6 +52,12 @@
  *    nothing fits (NV50_SEC_NOFIT) or the setting is off, head 1 then
  *    cleared with its ORs detached. A combined set that fails for another
  *    reason than a timeout is tried again with the primary alone.
+ *  - A set that fails goes through the recovery ladder
+ *    (docs/plans/display-recovery-plan.md section 8: rung 1 re-init, rung
+ *    2 drain, each once, every rung with its own time budget) and gives up
+ *    by what it reached: A never taken, B alive (re-initialised without a
+ *    mode, released LEAVE: never deactivated on the way to the VBIOS), C
+ *    busy for good (nothing more written). The path is FAILED then.
  *  - SCANOUT_BASE is HEAD_SET_OFFSET on every head up + one UPDATE,
  *    SCANOUT_STATUS reads head 0's raster (the primary's timing: vsync,
  *    GetScanLine and the frame limit follow the primary) and names the
@@ -823,14 +829,150 @@ static nv_bool vbios_took_evo(struct nv50_core *c)
 
 /* ---------------------------------------------------------------- mode set */
 
-#define NATIVE_SET_ATTEMPTS 2       /* nv50_native_mode_set: a failed set is tried once more from a re-initialised engine */
-
 static void log_release_state(struct nv50_core *c, const char *when)
 {
     os_info("native: %s: 0x610200 %08x 0x6194e8 %08x INTR_1 %08x 0x610010 %08x 0x61002c %08x SOR %08x %08x head0 %08x",
             when, nv_rd32(c, 0x610200), nv_rd32(c, NV50_DISP_VBIOS_HANDOVER), nv_rd32(c, NV_PDISPLAY_INTR_1),
             nv_rd32(c, 0x610010), nv_rd32(c, 0x61002c), nv_rd32(c, 0x610b70), nv_rd32(c, 0x610b74),
             nv_rd32(c, NV_PDISPLAY_HEAD_TOTAL(0) + 4));
+}
+
+/* ---- the recovery ladder of nv50_native_mode_set (docs/plans/display-recovery-plan.md
+ * section 8): every attempt gets its own time budget (disp.h G3); what
+ * failed and the registers decide the next rung, each logged as an error
+ * with what it saw. Rung 3 (the PDISPLAY reset, nv50_disp_reset) is not on
+ * the ladder until it is measured (the plan's M1, M2). */
+#define RUNG_SET        0u      /* rung 0: re-take after a release, init if needed, set */
+#define RUNG_REINIT     1u      /* rung 1: the channel idle: fini, init, set; once */
+#define RUNG_DRAIN      2u      /* rung 2: the channel busy: drain with the stages, one forced ack (E4); once */
+#define GIVE_UP_A       10u     /* the handover never answered (E8): the VBIOS's state untouched */
+#define GIVE_UP_B       11u     /* alive, the sets fail: init without a set, released LEAVE (DispFallback) */
+#define GIVE_UP_C       12u     /* busy for good (E5): nothing more written but the enables */
+#define STEP_NONE       0u      /* not the engine (no memory for the LUT): no ladder */
+#define STEP_INIT       1u
+#define STEP_ENTRY      2u      /* the channel found stalled, errored, or busy after a busy release */
+#define STEP_SET        3u
+
+static const char *rung_name(u32 rung)
+{
+    switch (rung) {
+    case RUNG_SET: return "rung 0 (set)";
+    case RUNG_REINIT: return "rung 1 (re-init)";
+    case RUNG_DRAIN: return "rung 2 (drain)";
+    case GIVE_UP_A: return "give-up A (never taken)";
+    case GIVE_UP_B: return "give-up B (alive)";
+    default: return "give-up C (busy for good)";
+    }
+}
+
+static const char *step_name(u32 step)
+{
+    return step == STEP_INIT ? "engine init" : step == STEP_ENTRY ? "entry check" : "mode set";
+}
+
+/* the next rung after `rung` failed at `step` with `r` (`used`: rungs run, bit n) */
+static u32 native_recover(struct nv50_core *c, u32 id, u32 rung, u32 step, int r, u32 used)
+{
+    struct nv50_disp *d = c->disp;
+    u32 ctrl = nv_rd32(c, 0x610200), hand = nv_rd32(c, NV50_DISP_VBIOS_HANDOVER);
+    u32 super = nv_rd32(c, 0x610030), intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1), next;
+    const char *sig;
+
+    if (step == STEP_INIT && r == NV50_ERR_BUSY && (hand & 0x00000002)) {
+        sig = "E8, the VBIOS never answered the handover";
+        next = GIVE_UP_A;
+    } else if (ctrl & NV50_DISP_CHAN_BUSY) {
+        sig = (super & NV50_DISP_SUPER_ACK) ? "E5, busy with an ack latched in 0x610030" :
+              ((intr1 & 0x00000070) || (d && d->super_pending)) ? "E3, busy with a request on its way" :
+              "E4, busy with nothing recorded";
+        /* a failed init is unwound already (its fini drained and acked a
+         * lost request, as rung 2 would): busy after that is E5 */
+        next = (step == STEP_INIT || !d || d->released || (used & (1u << RUNG_DRAIN))) ? GIVE_UP_C : RUNG_DRAIN;
+    } else {
+        sig = d && d->core.errored ? "E6, a method refused (ERROR interrupt)" :
+              d && d->core.stalled ? "the channel stalled (no room)" :
+              step == STEP_INIT ? "the init failed, the channel idle" : "E7, no completion, the channel idle";
+        next = (used & (1u << RUNG_REINIT)) ? GIVE_UP_B : RUNG_REINIT;
+    }
+    os_err("native: mode set %u: %s failed at the %s (%d), %s: 0x610200 %08x 0x6194e8 %08x 0x610030 %08x INTR_1 %08x -> %s",
+           id, rung_name(rung), step_name(step), r, sig, ctrl, hand, super, intr1, rung_name(next));
+    return next;
+}
+
+/* rung 2: the drain (evo.c nv50_evo_core_drain: the stages run, one
+ * forced ack at the timeout, then the drain again in an attempt of its
+ * own); idle afterwards: rung 1, else E5 */
+static u32 native_drain(struct nv50_core *c, u32 id, u32 used)
+{
+    nv_bool idle;
+    os_err("native: mode set %u: rung 2: draining the busy core channel (0x610200 %08x, 0x610030 %08x)", id,
+           nv_rd32(c, 0x610200), nv_rd32(c, 0x610030));
+    idle = c->disp && !c->disp->released && nv50_evo_core_drain(c, "rung 2");
+    os_err("native: mode set %u: rung 2: the core channel is %s (0x610200 %08x, 0x610030 %08x, %u forced ack(s))", id,
+           idle ? "idle" : "STILL BUSY: busy for good (E5)", nv_rd32(c, 0x610200), nv_rd32(c, 0x610030),
+           c->disp ? c->disp->super_forced : 0);
+    if (!idle) return GIVE_UP_C;
+    return (used & (1u << RUNG_REINIT)) ? GIVE_UP_B : RUNG_REINIT;
+}
+
+/* The end of a failed ladder (plan 8.2): what is left written to the
+ * engine depends on how far it got; in every case the path is FAILED, the
+ * framebuffer base 0 (the VBE fallback's), nv50.drv tries 4F02. */
+static void native_give_up(struct nv50_core *c, struct nv50_native *n, u32 id, u32 how)
+{
+    u32 fallback = nv50_disp_hooks.fallback;
+    int r;
+
+    os_memset(&n->hwcur, 0, sizeof n->hwcur);
+    os_memset(n->head, 0, sizeof n->head);      /* no head-1 park, no cursor push on an engine that just failed */
+    nv50_disp_attempt_begin(c, NV_TRUE, rung_name(how));
+    log_release_state(c, "before the give-up");
+    if (how == GIVE_UP_B && fallback == 1) {
+        /* DispFallback 1: the old path, for the plan's M3 */
+        os_err("native: mode set %u: give-up B with DispFallback 1: the engine released FULL (the channel deactivated, "
+               "0x6194e8 bit 0 and 0x610010 handed back)", id);
+        nv50_native_release(c, NV50_RELEASE_OTHER, NV50_PARK_FULL);
+    } else if (how == GIVE_UP_B) {
+        /* never deactivate on the way to the VBIOS (plan section 6): the
+         * engine as a DOS-box switch finds it, the channel running and idle,
+         * interrupts off, released LEAVE; DispFallback 2 skips the re-init */
+        if (fallback != 2) {
+            os_err("native: mode set %u: give-up B: the engine initialised again without a mode, then released LEAVE for "
+                   "the VBE fallback", id);
+            lut_free(c, n);
+            nv50_disp_fini(c);
+            r = nv50_disp_init(c, n->bios_ok ? &n->bios : NULL);
+            n->inits++;
+            if (r != NV50_OK) {
+                os_err("native: mode set %u: give-up B's init FAILED (%d): give-up C, nothing more is written", id, r);
+                how = GIVE_UP_C;
+            }
+        } else {
+            os_err("native: mode set %u: give-up B with DispFallback 2: released LEAVE as it is (no re-init)", id);
+        }
+        if (c->disp && !c->disp->released) {
+            if (c->disp->init_done) nv50_curs_chan_fini(c);
+            nv50_disp_release(c);
+        }
+    } else if (how == GIVE_UP_C) {
+        os_err("native: mode set %u: give-up C: the core channel is busy for good (0x610200 %08x): nothing more is "
+               "written but the interrupt enables; only a power cycle (or a VM start's POST) brings the engine back, and the "
+               "VBE fallback's INT 10h may not answer", id, nv_rd32(c, 0x610200));
+        if (c->disp && !c->disp->released) nv50_disp_release(c);
+    } else {
+        os_err("native: mode set %u: give-up A: the VBIOS never answered the handover; its state is untouched (0x6194e8 "
+               "bit 0 set again by the init's unwind, no deactivation), the VBE path of every boot follows", id);
+    }
+    nv50_disp_attempt_end(c);
+    n->ident_on = NV_FALSE;
+    ident_free(c, n);
+    gamma_forget(n, "give-up");
+    n->fb.lut_mode = NV50_DISP_LUT_OFF;
+    n->cur.id = ~0u;
+    c->fb_offset = 0;
+    n->state = NV50_DISPS_FAILED;
+    log_release_state(c, "after the give-up");
+    os_err("native: mode set %u: %s: the native path is off until the next boot", id, rung_name(how));
 }
 
 /* the DCB entries a port's screen needs: TMDS for a digital screen, the
@@ -884,7 +1026,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     struct nv50_disp_timing t;
     struct nv50_disp_head_cfg cfg[NV50_DISP_HEADS];
     struct nv50_port *p, *sp;
-    u32 prim, hz, why, scale, outps, sec_why, shz = 0, i, attempt, ctrl;
+    u32 prim, hz, why, scale, outps, sec_why, shz = 0, i, attempt, rung, step, used;
     u64 size;
     int r;
     char whys[160];
@@ -970,7 +1112,34 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
                 in->id, sp->id, screen_name(sp->screen), sp->name, cfg[1].outps, cfg[1].t.hdisplay, cfg[1].t.vdisplay,
                 nv50_timing_hz(&cfg[1].t), cfg[1].t.clock, cfg[1].scale);
 
-    for (attempt = 1; ; attempt++) {
+    /* The ladder (plan section 8.2): rung 0 is the path as it always was;
+     * a failure goes to rung 1 (the channel idle: fini, init, set; the
+     * measured recovery of a set that died in a channel taken too early,
+     * 8 of 8, 2026-11-14) or rung 2 (the channel busy: drain with the
+     * stages, one forced ack; then rung 1), each once, and ends in a
+     * give-up by what was reached. Every rung is an attempt of its own
+     * (G3: at most 8 s, 50 ms limits after its first timeout). */
+    rung = RUNG_SET;
+    used = 0;
+    attempt = 0;
+    r = NV50_OK;
+    for (;;) {
+        attempt++;
+        used |= 1u << rung;
+        nv50_disp_attempt_begin(c, NV_TRUE, rung_name(rung));
+        if (rung == RUNG_DRAIN) {
+            rung = native_drain(c, in->id, used);
+            if (rung >= GIVE_UP_A) break;
+            continue;
+        }
+        if (rung == RUNG_REINIT) {
+            os_err("native: mode set %u: rung 1: the engine is finished and initialised again for one more try "
+                   "(0x610200 = %08x, 0x6194e8 = %08x)", in->id, nv_rd32(c, 0x610200), nv_rd32(c, NV50_DISP_VBIOS_HANDOVER));
+            lut_free(c, n);
+            nv50_disp_fini(c);
+            n->set_retries++;
+        }
+        step = STEP_INIT;
         /* Released (any policy; LEAVE keeps the channel running) or, unexpected,
          * the VBIOS took the core channel for its own INT 10h mode set
          * (0x6194e8 bit 1, INTR_1 bit 8) while we thought it ours: our engine
@@ -989,21 +1158,43 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
             r = nv50_disp_init(c, n->bios_ok ? &n->bios : NULL);
             n->inits++;
             if (r != NV50_OK) {
-                os_err("native: display engine init FAILED (%d): the native path is off, the VBE path may follow", r);
+                os_err("native: display engine init FAILED (%d)", r);
                 log_release_state(c, "after the failed init");
-                n->state = NV50_DISPS_FAILED;
-                return r;
+                goto failed;
             }
             os_info("native: display engine up (init %u): VBIOS handover %s, 0x610010 was %08x, caps %08x %08x", n->inits,
                     c->disp->vbios_handover ? "done" : "not needed", c->disp->vbios_610010, c->disp->caps[0], c->disp->caps[1]);
         }
+        /* the entry check (G4): a channel latched stalled or errored takes
+         * no methods; a release that left it busy (n->released_busy) may
+         * have left a request outstanding: rung 2 before anything is pushed */
+        step = STEP_ENTRY;
+        if (c->disp->core.stalled || c->disp->core.errored) {
+            os_err("native: mode set %u: the core channel is %s: nothing pushed into it", in->id,
+                   c->disp->core.stalled ? "latched stalled" : "errored");
+            r = NV50_ERR_HW;
+            goto failed;
+        }
+        if (n->released_busy) {
+            n->released_busy = NV_FALSE;
+            if (nv_rd32(c, 0x610200) & NV50_DISP_CHAN_BUSY) {
+                os_err("native: mode set %u: the last release left the core channel busy and it still is (0x610200 = %08x)",
+                       in->id, nv_rd32(c, 0x610200));
+                r = NV50_ERR_BUSY;
+                goto failed;
+            }
+        }
+        step = STEP_SET;
         n->ident_on = NV_FALSE;             /* the mode set shows the desktop again (its pictures are freed after it) */
         /* the identity: its methods (the LUT off at 16/32 bpp, the palette
          * alone at 8) go with the mode */
         gamma_forget(n, "mode set");
         if (m.bpp == 8) {
             nv_bool had = n->lut != NULL;
-            if ((r = lut_ensure(c, n)) != NV50_OK) return r;
+            if ((r = lut_ensure(c, n)) != NV50_OK) {
+                step = STEP_NONE;           /* no memory: not the engine's failure, no ladder */
+                break;
+            }
             /* a table from before may hold a ramp (a 16/32 bpp mode's, or the
              * palette through one): the palette alone, in the M7 format */
             if (had) nv50_disp_lut_write(lut_table(n, n->lut_half), 0, 256, n->palette);
@@ -1040,39 +1231,16 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
             sec_why = NV50_SEC_FAILED;
             r = nv50_disp_set_heads(c, cfg, &fb);
         }
-        if (r == NV50_OK || attempt >= NATIVE_SET_ATTEMPTS) break;
-        /* Ours: one more try from a clean engine before the path is given
-         * up (a dark desktop: the VBE fallback's 4F02 answers 014F after
-         * our release, 2026-11-08 and 2026-11-14). Measured on the card:
-         * a set that died in a core channel taken as up while the engine
-         * was still busy (0x8d0f001b / 0x8f0f001b after the VBIOS's DOS-box
-         * mode set) left the channel idle (0x490a001b); deactivated
-         * (0x49000008) and initialised again it took the same methods, 8
-         * times out of 8 (2026-11-14, docs/hw/display.md "Recovering a
-         * wedged engine"). Not over a channel still busy: a request
-         * outstanding blocks the deactivation and the next init
-         * (2026-11-08); that state is left to the failure path below. */
-        ctrl = nv_rd32(c, 0x610200);
-        if (ctrl & NV50_DISP_CHAN_BUSY) {
-            os_err("native: mode set %u FAILED (%d) with the core channel busy (0x610200 = %08x): not tried again", in->id, r,
-                   ctrl);
-            break;
-        }
-        os_err("native: mode set %u FAILED (%d), attempt %u: the engine is finished and initialised again for one more try "
-               "(0x610200 = %08x, 0x6194e8 = %08x)", in->id, r, attempt, ctrl, nv_rd32(c, NV50_DISP_VBIOS_HANDOVER));
-        lut_free(c, n);
-        nv50_disp_fini(c);
-        n->set_retries++;
+        if (r == NV50_OK) break;
+    failed:
+        rung = native_recover(c, in->id, rung, step, r, used);
+        if (rung >= GIVE_UP_A) break;
     }
+    nv50_disp_attempt_end(c);
+    if (r != NV50_OK && step == STEP_NONE) return r;
     if (r != NV50_OK) {
-        /* The engine is ours but shows nothing we can trust. Give it back
-         * (nv50_native_release FULL) so the display driver's VBE fallback
-         * runs against the state the VBIOS expects; and refuse from now on. */
-        os_err("native: mode set %u FAILED (%d): releasing the engine for the VBE fallback", in->id, r);
-        os_memset(&n->hwcur, 0, sizeof n->hwcur);
-        os_memset(n->head, 0, sizeof n->head);  /* no head-1 park on an engine that just failed */
-        nv50_native_release(c, NV50_RELEASE_OTHER, NV50_PARK_FULL);
-        n->state = NV50_DISPS_FAILED;
+        os_err("native: mode set %u FAILED (%d) after %u attempt(s)", in->id, r, attempt);
+        native_give_up(c, n, in->id, rung);
         return r;
     }
     ident_free(c, n);                   /* DISP_IDENTIFY's pictures: the old size, and no head shows them now */
@@ -1144,7 +1312,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
 int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
 {
     struct nv50_native *n = c->native;
-    nv_bool handover = NV_FALSE;
+    nv_bool handover = NV_FALSE, own;
     u32 v610010 = 1;
 
     if (policy == NV50_PARK_DEFAULT) policy = NV50_PARK_LEAVE;
@@ -1160,6 +1328,7 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
         if (n && n->state == NV50_DISPS_UP) n->state = NV50_DISPS_RELEASED;
         return NV50_OK;
     }
+    own = nv50_disp_attempt_begin(c, NV_FALSE, "release");     /* G3: the parks, the drain and a fini within one budget */
     log_release_state(c, "before the release");
     handover = c->disp->vbios_handover;
     v610010 = c->disp->vbios_610010;
@@ -1188,8 +1357,10 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
     /* every policy: interrupts off, nothing pending, the engine marked
      * released (the ISR acks nothing, the supervisor runs nothing from
      * here on: the VBIOS's INT 10h takes the channel itself and polls
-     * INTR_1 bit 8 for its own handover, STATUS.md 2026-11-08) */
-    nv50_disp_release(c);
+     * INTR_1 bit 8 for its own handover, STATUS.md 2026-11-08). A channel
+     * still busy after the drain (W5) may leave a request outstanding: the
+     * next mode set checks before it pushes (plan 8.3) */
+    if (!nv50_disp_release(c) && n) n->released_busy = NV_TRUE;
     if (policy != NV50_PARK_LEAVE) {
         if (n) lut_free(c, n);
         nv50_disp_fini(c);              /* the channel deactivated: the picture goes (STATUS.md 2026-11-08) */
@@ -1207,6 +1378,7 @@ int nv50_native_release(struct nv50_core *c, u32 reason, u32 policy)
                 handover ? "yes" : "no");
     }
     log_release_state(c, "after the release");
+    if (own) nv50_disp_attempt_end(c);
     if (n) {
         gamma_forget(n, "release");     /* the VBIOS's modes know no LUT; the next mode set starts from the identity */
         n->fb.lut_mode = NV50_DISP_LUT_OFF;

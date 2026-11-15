@@ -152,9 +152,9 @@ status: `docs/plans/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   records `vbios_handover` and the VBIOS's 0x610010), then
   `nv50_disp_set_mode` with the sink's timing and the requested scaling;
   the engine stays up across mode changes (never fini while the desktop
-  is on it). A failed set releases the engine FULL and marks the path
-  FAILED so the display driver's VBE fallback runs against the state the
-  VBIOS left. SCANOUT_BASE pushes HEAD_SET_OFFSET + UPDATE (no notifier;
+  is on it). A failed set goes through the recovery ladder (below, "Loud
+  waits and recovery") and, when that gives up, marks the path FAILED
+  for the session so the display driver's VBE fallback runs. SCANOUT_BASE pushes HEAD_SET_OFFSET + UPDATE (no notifier;
   256-byte aligned offsets from `fb_offset` to the end of the window;
   below the base is the VBIOS's VRAM). SCANOUT_STATUS reads the
   head's raster (the sink's timing: 1125 lines at 1080p), `take_line =
@@ -229,7 +229,13 @@ table, the dispatch without a ROM, and with the card's ROM the whole
 sequence nv50.drv runs on the fake card (probe with the EDID fallback,
 list, set with the handover as the VM showed it, the 32 and 8 bpp
 methods, scanout base/status, the LUT, the three release policies, the
-re-init, a failed set). `core/tests/test_disp.c`: the M7 preparation (the
+re-init, a failed set) and the recovery ladder (tests 6-11 of
+docs/plans/display-recovery-plan.md: E8 and give-up A, a failed init and
+rung 1, rung 2 then rung 1, busy for good and give-up C, give-up B, the
+three DispFallback forms, a stall found on entry). `core/tests/test_disp.c`:
+tests 1-5 of the plan (every wait against a register that never answers,
+the attempt's budget, a dead engine's init, the stall latch, the storm
+guard, the tick's watch) and the M7 preparation (the
 ISR's records and the poll's report, a lost supervisor request acked on
 a wait's exit and never from the poll, the fini order by register write
 sequence with the lock released, a failed init's unwind at each step and
@@ -288,6 +294,26 @@ the code):
 - The script budget (G5, `core/bios/init.c`): one top-level run of the
   VBIOS interpreter stops with NV50_ERR_HW at 840 opcodes or 16 levels of
   nesting (four times the largest run of either card's ROM, 210, M7).
+- The recovery ladder (section 8 of the plan, `native.c`
+  `nv50_native_mode_set`, `native_recover`, `native_drain`,
+  `native_give_up`): rung 0 is the path as before; a failure goes, by
+  what failed and 0x610200/0x6194e8/0x610030/INTR_1 (one error line per
+  rung with the signature it saw, E3-E8 of the plan's table), to rung 1
+  (the channel idle: fini, init, set) or rung 2 (busy: the drain with the
+  stages, one forced ack, `evo.c` `nv50_evo_core_drain`; then rung 1),
+  each once, every rung an attempt of its own. A channel found latched
+  stalled or errored, or still busy after a release that left it busy
+  (`released_busy`), goes to the ladder before anything is pushed. Giving
+  up: A (the handover never answered, E8: `init_regs` sets 0x6194e8 bit
+  0 again, nothing else written), B (alive, the sets fail: fini, init
+  without a mode, cursor channels down, released LEAVE: never deactivated
+  on the way to the VBIOS), C (busy for good, E5: only the interrupt
+  enables written). `nv50_disp_hooks.fallback` (the VxD's `DispFallback`)
+  chooses B's form: 0 as above, 1 the old FULL release, 2 LEAVE without
+  the re-init. The PDISPLAY reset (rung 3) is not on the ladder. Test
+  hooks `fail_set` (a set fails before it pushes), `early_take` (the
+  init's idle wait takes the first idle read, nouveau's), and
+  `fail_init_count` (`fail_init` for N inits only).
 - The time budget (G2, G3; `disp.c` `nv50_disp_attempt_begin`,
   `nv50_disp_ms`, `nv50_disp_timeout`): every wait W1-W12 of the plan's
   inventory (IOR power, 0x61c030, the handover, the notifier wait, the

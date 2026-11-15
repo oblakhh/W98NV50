@@ -51,7 +51,7 @@ u32  fake_reg_write_lock_depth(u32 off);      /* os_lock depth at the last write
 void fake_trace_open(FILE *f);                /* record every access from now on */
 void fake_trace_close(void);
 void fake_trace_note(const char *what);       /* "# what" line */
-void fake_log_quiet(int quiet);
+void fake_log_quiet(int quiet);              /* NV50_TEST_LOG=1 in the environment overrides it (every line up to INFO) */
 u32  fake_lock_depth(void);                    /* os_lock nesting now */
 u32  fake_lock_count(void);                    /* os_lock calls so far */
 /* Bits of a register that writes do not clear (a register that never
@@ -68,5 +68,9 @@ void fake_log_clear(void);
  * a bit, as the card's line does; the stored value is ORed in. Off by
  * default (0x100 is plain storage). */
 void fake_pmc_disp_follow(int on);
+/* The supervisor ack (a write of bit 31 to 0x610030) also ends the core
+ * channel's busy state (0x610200 bit 31), as an engine that moves on after
+ * a lost request's ack would. Off by default. */
+void fake_disp_ack_idles(int on);
 
 #endif

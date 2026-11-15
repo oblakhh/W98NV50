@@ -454,6 +454,12 @@ int nv50_disp_set_heads(struct nv50_core *c, const struct nv50_disp_head_cfg *cf
     int r;
 
     if (!d || !d->init_done) return NV50_ERR_HW;
+    if (nv50_disp_hooks.fail_set) {
+        /* TEST HOOK (DispTest kind 1): a set that fails on a healthy engine */
+        nv50_disp_hooks.fail_set--;
+        os_warn("disp: TEST HOOK: mode set fails before anything is pushed (%u more)", nv50_disp_hooks.fail_set);
+        return NV50_ERR_TIMEOUT;
+    }
     for (i = 0; i < NV50_DISP_SORS; i++) sor_ctrl[i] = 0;
     for (h = 0; h < NV50_DISP_HEADS; h++) {
         want_sor[h] = want_dac[h] = 0;
