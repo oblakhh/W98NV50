@@ -305,6 +305,14 @@ machine, meant for a home LAN with a test PC that holds nothing of value.
   (`ChangeDisplaySettings(NULL, 0)` when the mode differs from the
   registry's), saying what it did. A hung or exclusive program may still
   leave DirectDraw's state behind; a reboot clears it.
+- **Console programs and shutdowns.** A Win32 console program's console
+  is a WINOLDAP window; `WM_CLOSE` to it (a `kill` of such a program)
+  and the end of a session (`reboot`, `shutdown` without `--force`) make
+  WINOLDAP ask "Windows cannot shut down this program automatically ...
+  terminate?", a question nobody sees when the program runs `--hidden`:
+  the shutdown then waits for good (2026-11-15, an `NVLOG /follow` on the
+  i3; docs/environment.md). Kill such programs with `kill --hard`, or
+  give them their own way out (nvlog's `/follow` has one since then).
 - **Focus.** A program started by the agent (a background process) may
   open behind the active window: Win98 refuses `SetForegroundWindow` to a
   process that is not in the foreground and flashes the taskbar button.

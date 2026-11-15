@@ -1,7 +1,7 @@
 /*
  * nvlog.exe - nv50core.vxd's log ring into a file (api.h "log", LOG_READ):
  * on a PC, where nothing listens on QEMU's port 0xE9 or on COM1, the
- * driver's log lives in the VxD's memory (1 MiB, the oldest lines go
+ * driver's log lives in the VxD's memory (4 MiB, the oldest lines go
  * first), and this is how it gets out.
  *
  *   NVLOG [file]           everything the ring holds into the file (default
@@ -9,7 +9,8 @@
  *   NVLOG /q [file]        the same without the message box (for batch files)
  *   NVLOG /follow [file]   the same, then every new line as it comes (also
  *                          on the console), flushed to disk each time, until
- *                          Ctrl+C or the window is closed: for a hang, the
+ *                          Ctrl+C, the window is closed or Windows shuts
+ *                          down (a last line says which): for a hang, the
  *                          file has everything up to the moment it stopped
  *   NVLOG /clear           empties the ring
  *
@@ -103,6 +104,155 @@ static void put_line(HANDLE f, const char *fmt, ...)
     buf[n++] = '\r';
     buf[n++] = '\n';
     put(f, buf, (DWORD)n);
+}
+
+/* /follow and the end of a session: a /follow left running (hidden,
+ * started through nvagent) held up a restart of the i3 PC for good on
+ * 2026-11-15, and the same in the VM: the shutdown stops before any
+ * WM_ENDSESSION while a console program runs, its console being a
+ * WINOLDAP window like a DOS box's, which asks the user (an answer
+ * nobody sees when the console is hidden). So a /follow started hidden
+ * (nvagent's run --hidden, a shortcut's SW_HIDE) gives its console up at
+ * once, and one with a console gives it up when Windows first asks to end
+ * the session. An invisible window says yes to WM_QUERYENDSESSION and
+ * stops at WM_ENDSESSION (and WM_CLOSE, nvagent's kill), and the
+ * console's events (Ctrl+C, Ctrl+Break, close, logoff, shutdown) stop it
+ * too: the lines up to then, a last line with the reason, the file
+ * closed, the process gone. The console handler runs on a thread of its
+ * own: it wakes the follow loop (stop_ev) and waits for it (done_ev, at
+ * most 3 s). */
+static HANDLE follow_dev, follow_file, stop_ev, done_ev;
+static DWORD follow_pos;
+static const char *volatile follow_why;
+static const char *follow_path;
+
+static BOOL write_read(HANDLE f, const struct nv50_log_read_out *o, BOOL echo);
+static DWORD log_read(HANDLE h, DWORD from, DWORD flags, DWORD cap, struct nv50_log_read_out **out);
+
+/* everything new since follow_pos into the file */
+static void follow_read(void)
+{
+    struct nv50_log_read_out *o;
+    DWORD e;
+    do {
+        if ((e = log_read(follow_dev, follow_pos, 0, READ_MAX, &o)) != 0) {
+            put_line(follow_file, "nvlog: --- LOG_READ failed (error %lu): stopped ---", e);
+            say("nvlog: LOG_READ failed (error %lu): stopped", e);
+            CloseHandle(follow_file);
+            SetEvent(done_ev);
+            ExitProcess(1);
+        }
+        if (o->count || o->lost) {
+            if (!write_read(follow_file, o, TRUE)) {
+                say("nvlog: writing %s failed (error %lu): stopped", follow_path, GetLastError());
+                SetEvent(done_ev);
+                ExitProcess(1);
+            }
+            FlushFileBuffers(follow_file);  /* on disk now: a hang loses nothing written so far */
+        }
+        follow_pos = o->next;
+    } while (o->count && o->next != o->head);
+}
+
+static void follow_end(void)
+{
+    follow_read();
+    put_line(follow_file, "nvlog: --- stopped: %s ---", follow_why);
+    say("nvlog: stopped: %s", follow_why);
+    FlushFileBuffers(follow_file);
+    CloseHandle(follow_file);
+    SetEvent(done_ev);
+    ExitProcess(0);
+}
+
+static LRESULT CALLBACK follow_wnd(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    switch (m) {
+    case WM_QUERYENDSESSION:
+        if (con != INVALID_HANDLE_VALUE) {   /* before WINOLDAP asks about it, with luck */
+            put_line(follow_file, "nvlog: --- Windows asks to end the session: the console given up ---");
+            FlushFileBuffers(follow_file);
+            FreeConsole();
+            con = INVALID_HANDLE_VALUE;
+        }
+        return TRUE;
+    case WM_ENDSESSION:
+        if (wp) {
+            follow_why = "Windows ends the session (WM_ENDSESSION)";
+            follow_end();
+        }
+        return 0;
+    case WM_CLOSE:
+        follow_why = "asked to close (WM_CLOSE)";
+        follow_end();
+        return 0;
+    }
+    return DefWindowProcA(w, m, wp, lp);
+}
+
+static BOOL WINAPI follow_ctrl(DWORD ev)
+{
+    switch (ev) {
+    case CTRL_C_EVENT: follow_why = "Ctrl+C"; break;
+    case CTRL_BREAK_EVENT: follow_why = "Ctrl+Break"; break;
+    case CTRL_CLOSE_EVENT: follow_why = "the console was closed"; break;
+    case CTRL_LOGOFF_EVENT: follow_why = "logoff"; break;
+    case CTRL_SHUTDOWN_EVENT: follow_why = "Windows shuts down"; break;
+    default: follow_why = "a console event"; break;
+    }
+    SetEvent(stop_ev);
+    WaitForSingleObject(done_ev, 3000);
+    ExitProcess(0);
+    return TRUE;
+}
+
+static BOOL follow_hidden;
+
+/* Before anything else of /follow (the first read of a full ring takes
+ * seconds): a kill's WM_CLOSE in that time went to the console's WINOLDAP
+ * window, whose "cannot shut down this program automatically" question
+ * then stayed on the screen (VM, 2026-11-15). The window and the handler
+ * only act once follow_loop runs; a stop asked for before waits for it. */
+static void follow_prepare(void)
+{
+    WNDCLASSA wc;
+    STARTUPINFOA si;
+    stop_ev = CreateEventA(NULL, TRUE, FALSE, NULL);
+    done_ev = CreateEventA(NULL, TRUE, FALSE, NULL);
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = follow_wnd;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "nvlogFollow";
+    if (!RegisterClassA(&wc) ||
+        !CreateWindowExA(0, wc.lpszClassName, "nvlog /follow", WS_POPUP, 0, 0, 0, 0, NULL, NULL, wc.hInstance, NULL))
+        say("nvlog: no window for Windows' shutdown (error %lu): close this console before shutting down",
+            GetLastError());
+    SetConsoleCtrlHandler(follow_ctrl, TRUE);
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    GetStartupInfoA(&si);
+    if ((si.dwFlags & STARTF_USESHOWWINDOW) && si.wShowWindow == SW_HIDE) {
+        FreeConsole();
+        con = INVALID_HANDLE_VALUE;
+        follow_hidden = TRUE;
+    }
+}
+
+static void follow_loop(HANDLE h, HANDLE f, DWORD pos, const char *path)
+{
+    MSG msg;
+    follow_dev = h;
+    follow_file = f;
+    follow_pos = pos;
+    follow_path = path;
+    if (follow_hidden)
+        put_line(f, "nvlog: started hidden: following without a console (it would hold up Windows' shutdown)");
+    for (;;) {
+        MsgWaitForMultipleObjects(1, &stop_ev, FALSE, FOLLOW_MS, QS_ALLINPUT);
+        while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) DispatchMessageA(&msg);
+        if (follow_why) follow_end();
+        follow_read();
+    }
 }
 
 /* Split the command line in place; quotes group words. Returns argc. */
@@ -227,6 +377,7 @@ void __stdcall start(void)
         } else path = argv[i];
     }
 
+    if (follow) follow_prepare();
     h = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) {
         say("nvlog: cannot open %s (error %lu): nv50core.vxd is not loaded (is the nvlegacy driver installed and "
@@ -280,7 +431,7 @@ void __stdcall start(void)
              targets_text(o->targets & (NV50_LOGT_PORT | NV50_LOGT_RING | NV50_LOGT_COM1), tbuf),
              (o->targets & NV50_LOGT_VXD_COM1) ? " and COM1" : "", (o->targets & NV50_LOGT_DEBUGCON) ? "is" : "is not");
     put_line(f, "nvlog: time stamps are seconds since the VxD loaded; [E] [W] [I] [D] lines are the VxD's");
-    if (follow) say("nvlog: writing %s; new lines follow here. Ctrl+C or closing the window stops.", path);
+    if (follow) say("nvlog: writing %s; new lines follow here. Ctrl+C, closing the window or Windows' shutdown stops.", path);
 
     for (;;) {                              /* everything held */
         if (!write_read(f, o, FALSE)) {
@@ -305,23 +456,5 @@ void __stdcall start(void)
         ExitProcess(0);
     }
 
-    for (;;) {                              /* follow */
-        Sleep(FOLLOW_MS);
-        do {
-            if ((e = log_read(h, pos, 0, READ_MAX, &o)) != 0) {
-                put_line(f, "nvlog: --- LOG_READ failed (error %lu): stopped ---", e);
-                say("nvlog: LOG_READ failed (error %lu): stopped", e);
-                CloseHandle(f);
-                ExitProcess(1);
-            }
-            if (o->count || o->lost) {
-                if (!write_read(f, o, TRUE)) {
-                    say("nvlog: writing %s failed (error %lu): stopped", path, GetLastError());
-                    ExitProcess(1);
-                }
-                FlushFileBuffers(f);        /* on disk now: a hang loses nothing written so far */
-            }
-            pos = o->next;
-        } while (o->count && o->next != o->head);
-    }
+    follow_loop(h, f, pos, path);
 }

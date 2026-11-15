@@ -178,8 +178,8 @@ before you restart:
   Programs > StartUp; in the shortcut's properties, Run: Minimized). It
   writes `C:\NVLOG.TXT` from the start of each boot and adds every new
   line within a fraction of a second, saved to disk each time, until you
-  close its window (if Windows asks at shut down whether to close it,
-  say yes). After a hang and a restart, the hung boot's log is
+  close its window or Windows shuts down (it stops by itself then; its
+  last line says why). After a hang and a restart, the hung boot's log is
   **`C:\NVLOG.1`** (the new boot's nvlog has moved it there). What
   happens before the desktop (StartUp runs late) only the null-modem
   cable catches (section 7).
