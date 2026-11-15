@@ -935,9 +935,7 @@ static void test_waits_loud(void)
     nv50_ior_power(&core, &d->dac[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
     el = elapsed_since(t0);
     CHECK(el >= 2000000ull && el < 4200000ull);
-    xfail_mode = 1;                                      /* G2, step 3 */
     CHECK(state_blocks() >= 1);
-    xfail_mode = 0;
     fake_reg_sticky(0x61a004, 0);
 
     /* W2: SOR0's 0x61c030 bit 28 stays set: one wait of 2 s */
@@ -947,9 +945,7 @@ static void test_waits_loud(void)
     nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
     el = elapsed_since(t0);
     CHECK(el >= 2000000ull && el < 2200000ull);
-    xfail_mode = 1;                                      /* G2, step 3 */
     CHECK(state_blocks() >= 1);
-    xfail_mode = 0;
     fake_set_reg(0x61c030, 0);
 
     /* W4: a wait whose condition never comes */
@@ -1012,9 +1008,7 @@ static void test_waits_loud(void)
     nv50_evo_core_fini(&core, NV_TRUE);
     el = elapsed_since(t0);
     CHECK(el >= 100000ull && el < 300000ull);
-    xfail_mode = 1;                                      /* G2, step 3 */
     CHECK(state_blocks() >= 1);
-    xfail_mode = 0;
 
     /* W5: the release finds the channel busy (nothing recorded): 100 ms */
     if (!(d = recov_fresh())) return;
@@ -1024,9 +1018,7 @@ static void test_waits_loud(void)
     el = elapsed_since(t0);
     CHECK(el >= 100000ull && el < 300000ull);
     CHECK(d->released);
-    xfail_mode = 1;                                      /* G2, step 3 */
     CHECK(state_blocks() >= 1);
-    xfail_mode = 0;
 
     /* W11: head 0's cursor channel never leaves state 1 */
     if (!(d = recov_fresh())) return;
@@ -1035,9 +1027,7 @@ static void test_waits_loud(void)
     CHECK_EQ(nv50_curs_chan_init(&core), NV50_ERR_TIMEOUT);
     el = elapsed_since(t0);
     CHECK(el >= 2000000ull && el < 2200000ull);
-    xfail_mode = 1;                                      /* G2, step 3 */
     CHECK(state_blocks() >= 1);
-    xfail_mode = 0;
     fake_reg_sticky(0x610270, 0);
 
     /* W12: the same at the deactivation */
@@ -1048,9 +1038,7 @@ static void test_waits_loud(void)
     nv50_curs_chan_fini(&core);
     el = elapsed_since(t0);
     CHECK(el >= 2000000ull && el < 2200000ull);
-    xfail_mode = 1;                                      /* G2, step 3 */
     CHECK(state_blocks() >= 1);
-    xfail_mode = 0;
     fake_reg_sticky(0x610270, 0);
 
     /* W3: the VBIOS never answers the handover (0x6194e8 bit 1 stays) */
@@ -1077,6 +1065,69 @@ static void test_waits_loud(void)
     CHECK(state_blocks() >= 1);
     fake_reg_sticky(0x610200, 0);
     CHECK_EQ(fake_lock_depth(), 0);
+}
+
+/* Test 1, the attempt (G2, G3): inside one the first timeout takes the
+ * wait's own limit and logs the state, every later one 50 ms and points
+ * at that block; a new attempt starts with full limits; past the budget
+ * every wait is one read */
+static void test_waits_attempt(void)
+{
+    struct nv50_disp *d;
+    u64 t0, el;
+
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x61a004, 0x80000000u);
+    fake_reg_sticky(0x61a004, 0x80000000u);
+    fake_set_reg(0x61c030, 0x10000000u);
+    CHECK(nv50_disp_attempt_begin(&core, NV_TRUE, "test"));
+    CHECK(!nv50_disp_attempt_begin(&core, NV_FALSE, "test, nested"));     /* kept */
+    CHECK_EQ(nv50_disp_ms(&core, 2000), 2000);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->dac[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);    /* W1 twice */
+    el = elapsed_since(t0);
+    CHECK(el >= 2050000ull && el < 2100000ull);         /* 2 s, then 50 ms */
+    CHECK_EQ(core.disp_att_timeouts, 2);
+    CHECK_EQ(nv50_disp_ms(&core, 2000), NV50_DISP_LATE_MS);
+    CHECK_EQ(nv50_disp_ms(&core, 10), 10);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);    /* W2 */
+    el = elapsed_since(t0);
+    CHECK(el >= 50000ull && el < 60000ull);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 4000), -1);                       /* W4 */
+    el = elapsed_since(t0);
+    CHECK(el >= 50000ull && el < 70000ull);
+    CHECK_EQ(state_blocks(), 1);
+    CHECK_EQ(fake_log_count("PDISPLAY state is in the block above"), 3);
+    nv50_disp_attempt_end(&core);
+    CHECK(!core.disp_att_open);
+    CHECK_EQ(nv50_disp_ms(&core, 2000), 2000);          /* no attempt: the wait's own */
+
+    /* a new attempt: the full limit and a new block */
+    nv50_disp_attempt_begin(&core, NV_TRUE, "test 2");
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2100000ull);
+    CHECK_EQ(state_blocks(), 2);
+    nv50_disp_attempt_end(&core);
+
+    /* the budget: the limit never reaches past it; past it one read */
+    nv50_disp_attempt_begin(&core, NV_TRUE, "test 3");
+    os_sleep_us(NV50_DISP_ATTEMPT_MS * 1000u - 300000u);
+    CHECK(nv50_disp_ms(&core, 2000) <= 300);
+    os_sleep_us(400000u);
+    CHECK_EQ(nv50_disp_ms(&core, 2000), 0);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el < 1000ull);
+    CHECK_EQ(fake_log_count("are spent"), 1);
+    nv50_disp_attempt_end(&core);
+    fake_reg_sticky(0x61a004, 0);
+    fake_set_reg(0x61a004, 0);
+    fake_set_reg(0x61c030, 0);
 }
 
 /* the engine's registers as a dead engine shows them: every IOR power
@@ -1123,10 +1174,9 @@ static void test_init_dead(void)
     CHECK(nv50_disp_init(&core, NULL) != NV50_OK);
     el = elapsed_since(t0);
     CHECK(core.disp == NULL);
-    xfail_mode = 1;                                      /* G3, step 3 */
     CHECK(el < 8000000ull);
-    CHECK_EQ(state_blocks(), 1);
-    xfail_mode = 0;
+    CHECK_EQ(state_blocks(), 1);                         /* the first timeout's; the rest point at it */
+    CHECK(fake_log_count("PDISPLAY state is in the block above") >= 17);
     fake_dead_engine_off();
 }
 
@@ -1302,6 +1352,7 @@ static void test_tick_watch(void)
 static void test_recovery(void)
 {
     test_waits_loud();
+    test_waits_attempt();
     test_init_dead();
     test_stall_latch();
     test_storm_guard();

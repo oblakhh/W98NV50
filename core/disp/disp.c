@@ -56,6 +56,67 @@ static int ffs32(u32 v)
     return 0;
 }
 
+/* ---------------------------------------------------------------- the time budget (G2, G3) */
+
+nv_bool nv50_disp_attempt_begin(struct nv50_core *c, nv_bool fresh, const char *why)
+{
+    if (c->disp_att_open && !fresh) return NV_FALSE;
+    c->disp_att_n++;
+    c->disp_att_open = NV_TRUE;
+    c->disp_att_spent = NV_FALSE;
+    c->disp_att_timeouts = 0;
+    c->disp_att_deadline_us = os_time_us() + (u64)NV50_DISP_ATTEMPT_MS * 1000ull;
+    os_dbg("disp: attempt %u (%s): %u ms", c->disp_att_n, why, NV50_DISP_ATTEMPT_MS);
+    return NV_TRUE;
+}
+
+void nv50_disp_attempt_end(struct nv50_core *c)
+{
+    if (c->disp_att_open && c->disp_att_timeouts)
+        os_warn("disp: attempt %u ended after %u timeout(s)", c->disp_att_n, c->disp_att_timeouts);
+    c->disp_att_open = NV_FALSE;
+}
+
+u32 nv50_disp_ms(struct nv50_core *c, u32 ms)
+{
+    u64 now, left;
+    if (!c->disp_att_open) return ms;
+    now = os_time_us();
+    if (now >= c->disp_att_deadline_us) {
+        if (!c->disp_att_spent) {
+            c->disp_att_spent = NV_TRUE;
+            os_err("disp: attempt %u: its %u ms are spent (%u timeout(s)): every wait is one read from here",
+                   c->disp_att_n, NV50_DISP_ATTEMPT_MS, c->disp_att_timeouts);
+        }
+        return 0;
+    }
+    if (c->disp_att_timeouts && ms > NV50_DISP_LATE_MS) ms = NV50_DISP_LATE_MS;
+    left = (c->disp_att_deadline_us - now) / 1000ull;
+    if ((u64)ms > left) ms = (u32)left;
+    return ms;
+}
+
+static nv_bool state_logged(struct nv50_core *c, const char *what)
+{
+    if (!c->disp_att_open || c->disp_att_logged != c->disp_att_n) return NV_FALSE;
+    os_err("disp: %s: the PDISPLAY state is in the block above (attempt %u, %u timeout(s) in it)", what, c->disp_att_n,
+           c->disp_att_timeouts);
+    return NV_TRUE;
+}
+
+void nv50_disp_state_once(struct nv50_core *c, const char *why)
+{
+    if (state_logged(c, why)) return;
+    nv50_disp_log_state(c, why);
+    if (c->disp_att_open) c->disp_att_logged = c->disp_att_n;
+}
+
+void nv50_disp_timeout(struct nv50_core *c, const char *what)
+{
+    c->disp_att_timeouts++;
+    nv50_disp_state_once(c, what);
+}
+
 /* ---------------------------------------------------------------- state readers */
 
 /* nv50_head_state */
@@ -181,10 +242,15 @@ static struct nv50_ior *super_ior_next(struct nv50_disp *d, u32 head, nv_bool ar
 
 /* ---------------------------------------------------------------- IOR power and clocks */
 
+/* nouveau: 2 s, silent, goes on; a timeout does not fail the init here
+ * either, it only shortens the attempt's later waits (G3) */
 static void power_wait(struct nv50_core *c, u32 reg, const char *what)
 {
-    if (nv50_wait_eq(c, reg, 0x80000000, 0, 2000))
-        os_err("disp: %s power: %06x = %08x still pending after 2 s", what, reg, nv_rd32(c, reg));
+    u32 ms = nv50_disp_ms(c, 2000);
+    if (nv50_wait_eq(c, reg, 0x80000000, 0, ms)) {
+        os_err("disp: %s power: %06x = %08x still pending after %u ms", what, reg, nv_rd32(c, reg), ms);
+        nv50_disp_timeout(c, "IOR power");
+    }
 }
 
 /* nv50_dac_power, nv50_sor_power, nv50_pior_power */
@@ -218,8 +284,11 @@ void nv50_ior_power(struct nv50_core *c, struct nv50_ior *ior, nv_bool normal, n
     power_wait(c, reg, ior_name(ior));
     if (ior->type == NV50_IOR_SOR) {
         NV_SRC("engine/disp/nv50.c:224-227 nv50_sor_power 0x61c030");
-        if (nv50_wait_eq(c, 0x61c030 + off, 0x10000000, 0, 2000))
-            os_err("disp: %s: 0x61c030 = %08x bit 28 still set after 2 s", ior_name(ior), nv_rd32(c, 0x61c030 + off));
+        u32 ms = nv50_disp_ms(c, 2000);
+        if (nv50_wait_eq(c, 0x61c030 + off, 0x10000000, 0, ms)) {
+            os_err("disp: %s: 0x61c030 = %08x bit 28 still set after %u ms", ior_name(ior), nv_rd32(c, 0x61c030 + off), ms);
+            nv50_disp_timeout(c, "SOR power");
+        }
     }
 }
 
@@ -538,7 +607,7 @@ nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why)
     }
     os_err("disp: %s: the core channel is busy (0x610200 = %08x, 0x610030 = %08x) with no supervisor request recorded: "
            "its interrupt was lost; acked without a stage", why, ctrl, super);
-    nv50_disp_log_state(c, "lost supervisor request");
+    nv50_disp_state_once(c, "lost supervisor request");
     NV_SRC("engine/disp/nv50.c:1414 nv50_disp_super ack (ours: a lost request)");
     nv_wr32(c, NV50_PDISP_SUPERVISOR, NV50_DISP_SUPER_ACK);
     d->super_forced++;
@@ -558,6 +627,7 @@ int nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 m
     u64 start = os_time_us();
     u32 polls = 0;
     const char *fail = NULL;
+    ms = nv50_disp_ms(c, ms);
     for (;;) {
         nv50_disp_super_poll(c);
         if (done(c, ctx)) return 0;
@@ -573,7 +643,7 @@ int nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 m
         }
         os_sleep_us(polls++ < 1000 ? 10 : 200);
     }
-    nv50_disp_log_state(c, fail);
+    nv50_disp_timeout(c, fail);
     /* nothing may stay pending behind an errored exit: one more poll (a
      * stage recorded meanwhile runs), then a lost request is acked */
     if (!nv50_disp_super_poll(c)) nv50_disp_super_recover(c, fail);
@@ -844,13 +914,16 @@ static int init_regs(struct nv50_core *c)
      * so the handshake also runs on bit 1. */
     if ((tmp & 0x00000100) || (nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002)) {
         u64 t0 = os_time_us();
+        u32 ms;
         d->vbios_handover = NV_TRUE;
         NV_SRC("engine/disp/nv50.c:1582-1588 nv50_disp_init steal from vbios");
         nv_wr32(c, NV_PDISPLAY_INTR_1, 0x00000100);
         nv_mask(c, NV50_PDISP_VBIOS_HANDOVER, 0x00000001, 0x00000000);
-        if (nv50_wait_eq(c, NV50_PDISP_VBIOS_HANDOVER, 0x00000002, 0, 2000)) {
-            os_err("disp: VBIOS handover: 0x6194e8 = %08x bit 1 still set after 2 s", nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER));
-            nv50_disp_log_state(c, "vbios handover");
+        ms = nv50_disp_ms(c, 2000);
+        if (nv50_wait_eq(c, NV50_PDISP_VBIOS_HANDOVER, 0x00000002, 0, ms)) {
+            os_err("disp: VBIOS handover: 0x6194e8 = %08x bit 1 still set after %u ms", nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER),
+                   ms);
+            nv50_disp_timeout(c, "vbios handover");
             return NV50_ERR_BUSY;
         }
         os_info("disp: VBIOS handover done in %llu us: 0x6194e8 %08x, INTR_1 %08x, 0x610200 %08x",
@@ -943,6 +1016,7 @@ static int init_body(struct nv50_core *c, const struct nv50_bios *bios)
 int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
 {
     struct nv50_disp *d;
+    nv_bool own;
     int r;
 
     if (!c->vram_ready || !c->instmem_ready) return NV50_ERR_HW;
@@ -961,11 +1035,13 @@ int nv50_disp_init(struct nv50_core *c, const struct nv50_bios *bios)
     os_lock();
     c->disp = d;                /* the ISR dispatches to us from here on */
     os_unlock();
+    own = nv50_disp_attempt_begin(c, NV_FALSE, "init");
     r = init_body(c, bios);
     if (r != NV50_OK) {
         os_err("disp: init FAILED (%d): undoing it (interrupts off, the channel deactivated if started)", r);
         nv50_disp_fini(c);
     }
+    if (own) nv50_disp_attempt_end(c);
     return r;
 }
 
@@ -973,18 +1049,22 @@ void nv50_disp_release(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
     u64 start;
-    u32 ctrl, ran = 0;
+    u32 ctrl, ran = 0, ms;
+    nv_bool own;
 
     if (!d || d->released) return;
+    own = nv50_disp_attempt_begin(c, NV_FALSE, "release");
     /* an UPDATE in flight (a flip's) finishes with its stages first: a
      * stage left pending would otherwise be run on the VBIOS's state at
      * the next poll, or stay behind as a request nobody acks */
     start = os_time_us();
+    ms = nv50_disp_ms(c, 100);
     while ((ctrl = nv_rd32(c, 0x610200)) & NV50_DISP_CHAN_BUSY) {
         if (nv50_disp_super_poll(c)) ran++;
-        if (os_time_us() - start > 100000ull) {
-            os_warn("disp: release: the core channel is still busy (%08x) after 100 ms (%u stage(s) run): left to the VBIOS",
-                    ctrl, ran);
+        if (os_time_us() - start > (u64)ms * 1000ull) {
+            os_warn("disp: release: the core channel is still busy (%08x) after %u ms (%u stage(s) run): left to the VBIOS",
+                    ctrl, ms, ran);
+            nv50_disp_timeout(c, "release");
             break;
         }
         os_sleep_us(1000);
@@ -999,6 +1079,7 @@ void nv50_disp_release(struct nv50_core *c)
     os_info("disp: released to the VBIOS: interrupts off, nothing pending (%u stage(s) drained), 0x610200 %08x, "
             "0x6194e8 %08x, INTR_1 %08x; the engine is not touched until the next init", ran, ctrl,
             nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER), nv_rd32(c, NV_PDISPLAY_INTR_1));
+    if (own) nv50_disp_attempt_end(c);
 }
 
 void nv50_disp_mem_free(struct nv50_core *c)
@@ -1018,7 +1099,9 @@ void nv50_disp_fini(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp;
     u32 ctrl;
+    nv_bool own;
     if (!d) return;
+    own = nv50_disp_attempt_begin(c, NV_FALSE, "fini");
 
     /* nvkm_disp_chan_fini first: the channel we started (or got as far as
      * starting: the init's unwind) is deactivated while the interrupts
@@ -1079,4 +1162,5 @@ void nv50_disp_fini(struct nv50_core *c)
     os_lock();
     c->disp = NULL;
     os_unlock();
+    if (own) nv50_disp_attempt_end(c);
 }

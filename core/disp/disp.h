@@ -340,6 +340,39 @@ nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why);
 typedef nv_bool (*nv50_disp_done_fn)(struct nv50_core *c, void *ctx);
 int  nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 ms);
 
+/* ---- the time budget (docs/plans/display-recovery-plan.md G2, G3)
+ * Every wait on the display path takes its limit from nv50_disp_ms and
+ * reports its timeout through nv50_disp_timeout. Inside an attempt (one
+ * try at a mode set, an init, a fini, a release: one goal that either
+ * works or is given up) the limits do not add up: the first timeout gets
+ * the wait's own limit, every later one NV50_DISP_LATE_MS, and past the
+ * attempt's NV50_DISP_ATTEMPT_MS every wait is one read; the PDISPLAY
+ * state is logged at the first timeout and the later ones point at it.
+ * Outside an attempt each wait has its own limit and logs the state.
+ * nv50_disp_init, _fini and _release open one when none is open;
+ * nv50_native_mode_set one per rung of its ladder. */
+/* unmeasured default (plan section 7 G3): an init is 20-50 ms and a set
+ * under 100 ms when they work; the 4 s notifier limit and one 2 s
+ * register limit fit */
+#define NV50_DISP_ATTEMPT_MS    8000u
+/* unmeasured default (plan G3, section 15): the measured waits that
+ * succeed take up to 32 ms (an idle channel's deactivation) */
+#define NV50_DISP_LATE_MS       50u
+/* Opens an attempt: full limits, the budget from now, the state not yet
+ * logged. `fresh` NV_FALSE keeps one already open (a fini inside an
+ * init's unwind, a release inside a mode set's give-up): NV_FALSE then,
+ * and the caller does not end it. NV_TRUE when this call opened one. */
+nv_bool nv50_disp_attempt_begin(struct nv50_core *c, nv_bool fresh, const char *why);
+void nv50_disp_attempt_end(struct nv50_core *c);
+/* the limit for a wait of `ms` in the attempt open now (ms when none) */
+u32  nv50_disp_ms(struct nv50_core *c, u32 ms);
+/* after a wait's own line: counts the timeout, logs the PDISPLAY state
+ * unless this attempt has (then one line pointing at it) */
+void nv50_disp_timeout(struct nv50_core *c, const char *what);
+/* the state before a write that follows no timeout (rule 7), once per
+ * attempt as above; not counted */
+void nv50_disp_state_once(struct nv50_core *c, const char *why);
+
 /* state readers (nv50_head_state, nv50_sor_state, ...) */
 void nv50_disp_read_state(struct nv50_core *c);
 /* Logs 0x610020/24/28/2c/30, the core channel registers and the method
@@ -376,8 +409,8 @@ int  nv50_evo_core_init(struct nv50_core *c);
  * the deactivation; the bits never clear there), record PUT in
  * suspend_put, the channel's error interrupt off. `foreign`: the channel
  * was the VBIOS's (the init's pre-deactivation): the wait is capped at
- * 100 ms and a timeout is one line, not a state dump; ours waits 2 s and
- * dumps (rule 7). The scanout keeps running. */
+ * 100 ms, ours waits 2 s; both through nv50_disp_ms and, at a timeout,
+ * nv50_disp_timeout (rule 7). The scanout keeps running. */
 void nv50_evo_core_fini(struct nv50_core *c, nv_bool foreign);
 /* the display memory block (struct nv50_disp_mem) allocated on first use,
  * the RAMHT, push buffer and notifier cleared on every call */

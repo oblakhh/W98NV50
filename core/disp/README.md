@@ -198,7 +198,8 @@ status: `docs/plans/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
 
 Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,
-PUT/GET, the error record, the method mirror). Not ported: DP, LVDS, TV,
+PUT/GET, the error record, the method mirror), once per attempt (below,
+"Loud waits and recovery"). Not ported: DP, LVDS, TV,
 HDMI infoframes (the sink is driven as DVI), the base/overlay channels, the overscan compensation of nouveau's view math (an HDMI
 connector property), scaler taps other than nouveau's TAPS_1. Two
 heads: a head may drive several ORs (the blind port's DAC and SOR, M5),
@@ -276,5 +277,17 @@ the code):
   off, the core polls from then on. Test hooks `stick_intr` (a
   supervisor request left unacked until the guard lets it go) and
   `stuck_passes` (the count).
+- The time budget (G2, G3; `disp.c` `nv50_disp_attempt_begin`,
+  `nv50_disp_ms`, `nv50_disp_timeout`): every wait W1-W12 of the plan's
+  inventory (IOR power, 0x61c030, the handover, the notifier wait, the
+  release's drain, wind, room, the init's idle wait, the drain, the
+  deactivation, the cursor channels) takes its limit through
+  `nv50_disp_ms` and reports its timeout through `nv50_disp_timeout`.
+  Inside an attempt (`c->disp_att_*` in the core: it spans a fini and the
+  init that clears `c->disp`) the first timeout gets the wait's own
+  limit and logs the PDISPLAY state, every later one 50 ms and a line
+  pointing at that block, and past the attempt's 8 s every wait is one
+  read. `nv50_disp_init`, `_fini` and `_release` open one when none is
+  open; without one every wait has its own limit and logs the state.
 
 The VBIOS side (tables, init-script interpreter, POST) is `core/bios/`.

@@ -76,15 +76,17 @@ static int curs_chan_init(struct nv50_core *c, u32 h)
     v = nv_rd32(c, CURS_CTRL(h));
     NV_SRC("engine/disp/nv50.c:593 nv50_disp_pioc_init");
     nv_wr32(c, CURS_CTRL(h), 0x00002000);
-    if (curs_wait_state(c, h, 0x00000000, 2000)) {
+    if (curs_wait_state(c, h, 0x00000000, nv50_disp_ms(c, 2000))) {
         os_err("disp: head %u's cursor channel: timeout0 (0x%06x = %08x, was %08x)", h, CURS_CTRL(h), nv_rd32(c, CURS_CTRL(h)), v);
+        nv50_disp_timeout(c, "cursor channel init");
         nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK(h), 0);
         return NV50_ERR_TIMEOUT;
     }
     NV_SRC("engine/disp/nv50.c:603 nv50_disp_pioc_init");
     nv_wr32(c, CURS_CTRL(h), 0x00000001);
-    if (curs_wait_state(c, h, 0x00010000, 2000)) {
+    if (curs_wait_state(c, h, 0x00010000, nv50_disp_ms(c, 2000))) {
         os_err("disp: head %u's cursor channel: timeout1 (0x%06x = %08x)", h, CURS_CTRL(h), nv_rd32(c, CURS_CTRL(h)));
+        nv50_disp_timeout(c, "cursor channel init");
         nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK(h), 0);
         return NV50_ERR_TIMEOUT;
     }
@@ -115,9 +117,11 @@ static void curs_chan_fini(struct nv50_core *c, u32 h)
     if (!k->init) return;
     NV_SRC("engine/disp/nv50.c:574-581 nv50_disp_pioc_fini");
     nv_mask(c, CURS_CTRL(h), 0x00000001, 0x00000000);
-    if (curs_wait_state(c, h, 0x00000000, 2000))
+    if (curs_wait_state(c, h, 0x00000000, nv50_disp_ms(c, 2000))) {
         os_err("disp: head %u's cursor channel: fini timeout (0x%06x = %08x); proceeding as nouveau does", h, CURS_CTRL(h),
                nv_rd32(c, CURS_CTRL(h)));
+        nv50_disp_timeout(c, "cursor channel fini");
+    }
     /* nvkm_disp_chan_fini: then intr(false) */
     nv_mask(c, NV_PDISPLAY_INTR_EN_0, CURS_INTR_MASK(h), 0);
     v = nv_rd32(c, CURS_CTRL(h));

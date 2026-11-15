@@ -86,12 +86,13 @@ static int evo_wind(struct nv50_core *c)
     struct nv50_evo_core *k = &c->disp->core;
     u64 start = os_time_us();
     if (nv50_evo_get(c) == 0) {
+        u32 ms = nv50_disp_ms(c, 2000);
         /* Corner-case, HW idle, but non-committed work pending. */
         if (k->put == 0) nv50_evo_kick(c);
         while (nv50_evo_get(c) == 0) {
-            if (os_time_us() - start > 2000000ull) {
-                os_err("disp: evo: GET stuck at 0 while winding the push buffer");
-                nv50_disp_log_state(c, "evo wind");
+            if (os_time_us() - start > (u64)ms * 1000ull) {
+                os_err("disp: evo: GET stuck at 0 while winding the push buffer (%u ms)", ms);
+                nv50_disp_timeout(c, "evo wind");
                 return -1;
             }
             os_sleep_us(1);
@@ -107,6 +108,7 @@ int nv50_evo_wait(struct nv50_core *c, u32 dwords)
 {
     struct nv50_evo_core *k = &c->disp->core;
     u64 start;
+    u32 ms;
     if (!k->init || k->errored) {
         os_err("disp: evo: channel %s", k->init ? "errored" : "not initialised");
         return -1;
@@ -120,15 +122,16 @@ int nv50_evo_wait(struct nv50_core *c, u32 dwords)
         nv50_evo_kick(c);
     }
     start = os_time_us();
+    ms = nv50_disp_ms(c, 2000);
     while (evo_free(c) < (int)dwords) {
         if (c->disp->core.errored) {
             os_err("disp: evo: channel errored while waiting for %u dwords", dwords);
             return -1;
         }
-        if (os_time_us() - start > 2000000ull) {
-            os_err("disp: evo: no room for %u dwords after 2 s (cur %u, GET %u, PUT %u)", dwords, k->cur,
+        if (os_time_us() - start > (u64)ms * 1000ull) {
+            os_err("disp: evo: no room for %u dwords after %u ms (cur %u, GET %u, PUT %u)", dwords, ms, k->cur,
                    nv50_evo_get(c), k->put);
-            nv50_disp_log_state(c, "evo wait");
+            nv50_disp_timeout(c, "evo wait");
             return -1;
         }
         if (!c->have_irq) nv50_intr(c);     /* the ERROR interrupt, when nothing else delivers it */
@@ -295,7 +298,7 @@ void nv50_evo_mem_free(struct nv50_core *c)
 static int core_wait_inactive(struct nv50_core *c, const char *what)
 {
     u64 start = os_time_us(), now, idle_since = 0;
-    u32 ctrl, flips = 0, busy_ctrl = 0;
+    u32 ctrl, flips = 0, busy_ctrl = 0, ms = nv50_disp_ms(c, 2000);
 
     NV_SRC("engine/disp/nv50.c:987 nv50_disp_core_init wait (ours: idle for 500 us)");
     for (;;) {
@@ -310,10 +313,10 @@ static int core_wait_inactive(struct nv50_core *c, const char *what)
         } else if (now - idle_since >= NV50_EVO_IDLE_US) {
             break;
         }
-        if (now - start > 2000000ull) {
-            os_err("disp: core %s: %08x (busy or not settled after 2 s; last busy value %08x, %u idle read(s) that did not last)",
-                   what, ctrl, busy_ctrl, flips);
-            nv50_disp_log_state(c, "core init");
+        if (now - start > (u64)ms * 1000ull) {
+            os_err("disp: core %s: %08x (busy or not settled after %u ms; last busy value %08x, %u idle read(s) that did not last)",
+                   what, ctrl, ms, busy_ctrl, flips);
+            nv50_disp_timeout(c, "core init");
             return NV50_ERR_HW;
         }
     }
@@ -338,13 +341,14 @@ static int core_wait_inactive(struct nv50_core *c, const char *what)
 static void core_drain(struct nv50_core *c, const char *why)
 {
     u64 start = os_time_us();
-    u32 ctrl, ran = 0;
+    u32 ctrl, ran = 0, ms = nv50_disp_ms(c, 2000);
 
     while ((ctrl = nv_rd32(c, NV50_PDISP_CHAN_CTRL(0))) & NV50_DISP_CHAN_BUSY) {
         if (nv50_disp_super_poll(c)) ran++;
-        if (os_time_us() - start > 2000000ull) {
-            os_err("disp: %s: core channel still busy (%08x) after 2 s of draining (%u stage(s) run)", why, ctrl, ran);
-            if (!nv50_disp_super_recover(c, why)) nv50_disp_log_state(c, "core drain");
+        if (os_time_us() - start > (u64)ms * 1000ull) {
+            os_err("disp: %s: core channel still busy (%08x) after %u ms of draining (%u stage(s) run)", why, ctrl, ms, ran);
+            nv50_disp_timeout(c, "core drain");
+            nv50_disp_super_recover(c, why);
             return;
         }
         os_sleep_us(1000);
@@ -375,25 +379,28 @@ static int core_fini_wait(struct nv50_core *c, u32 ms, u32 *ctrl)
 void nv50_evo_core_fini(struct nv50_core *c, nv_bool foreign)
 {
     struct nv50_evo_core *k = &c->disp->core;
-    u32 ctrl;
+    u32 ctrl, ms;
 
     core_drain(c, foreign ? "pre-init core fini" : "core fini");
     NV_SRC("engine/disp/nv50.c:949-950 nv50_disp_core_fini deactivate");
     nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000010, 0x00000000);
     nv_mask(c, NV50_PDISP_CHAN_CTRL(0), 0x00000003, 0x00000000);
     NV_SRC("engine/disp/nv50.c:951-957 nv50_disp_core_fini wait");
-    if (core_fini_wait(c, foreign ? 100 : 2000, &ctrl)) {
+    ms = nv50_disp_ms(c, foreign ? 100 : 2000);
+    if (core_fini_wait(c, ms, &ctrl)) {
         if (foreign) {
-            /* not ours to diagnose: the VBIOS's channel in a state we do
-             * not know; the init's own busy wait says whether it matters */
-            os_warn("disp: pre-init core fini: the VBIOS's channel reads %08x after 100 ms (state bits 0x001e0000 set); proceeding",
-                    ctrl);
+            /* the VBIOS's channel in a state we do not know; the init's
+             * own busy wait says whether it matters, the state is the
+             * re-take's evidence (plan G2) */
+            os_warn("disp: pre-init core fini: the VBIOS's channel reads %08x after %u ms (state bits 0x001e0000 set); proceeding",
+                    ctrl, ms);
+            nv50_disp_timeout(c, "pre-init core fini");
         } else {
             /* nouveau's nvkm_error, after which it proceeds; on this card
              * 0x490e0008 stays (bits 17-19 set) and the next init succeeds
              * (STATUS.md 2026-11-08). Rule 7: the whole state, then on. */
-            os_err("disp: core fini: %08x (state bits 0x001e0000 still set after 2 s; proceeding as nouveau does)", ctrl);
-            nv50_disp_log_state(c, "core fini");
+            os_err("disp: core fini: %08x (state bits 0x001e0000 still set after %u ms; proceeding as nouveau does)", ctrl, ms);
+            nv50_disp_timeout(c, "core fini");
         }
     }
     NV_SRC("engine/disp/nv50.c:959 nv50_disp_core_fini suspend_put");
