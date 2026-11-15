@@ -18,6 +18,6 @@ if [ -n "${2:-}" ]; then
   # `$2 bw` (C0/C3) and `$2 zconv time` stay out: numbers that move with host load, nothing judged
 fi
 if [ -n "${3:-}" ]; then
-  echo "== gl-gpu (phase 8 G1, G5: the GL scenes basic, xform, raster, read, tex and the copy out, docs/plans/opengl-plan.md)"; $3
+  echo "== gl-gpu (phase 8 G1, G5, G8: the GL scenes basic, xform, raster, read, tex, arrays, cva, mtex, envadd, clip, stencil, bgra and the copy out, docs/plans/opengl-plan.md)"; $3
 fi
 echo "hw tests passed"

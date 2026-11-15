@@ -5,11 +5,17 @@
  * of gl/tests/scenes.c run through it, read back with glReadPixels.
  *
  *   build/gl-gpu [group|group/name ...]   the scenes (basic, xform, raster,
- *                                         read, tex; none: all) in three
+ *                                         read, tex, and G8's arrays, cva,
+ *                                         mtex, envadd, clip, stencil, bgra;
+ *                                         none: all) in three
  *                                         configurations, then `present`;
  *                                         with tex, tex/wrap once more with
  *                                         GL_OPT_CLAMP_SPEC (gl32's
  *                                         GlClampSpec: GL_CLAMP to the letter)
+ *
+ * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
+ * caps.c has implemented but does not report yet give their entries and
+ * enums, so their scenes run here before their rows are added (rule 1).
  *
  * The struct gl_os here is the in-process core's: buffer objects from
  * nv50_bo_alloc (VRAM; block-linear kinds for the drawables), the channel
@@ -146,6 +152,13 @@ static gl_proc proc(void *ctx, const char *name)
     return NULL;
 }
 
+/* the extension entries, as DrvGetProcAddress gives them */
+static gl_proc xproc(void *ctx, const char *name)
+{
+    (void)ctx;
+    return gl_drv_get_proc(name);
+}
+
 static void say(int ok, const char *what)
 {
     checks++;
@@ -178,6 +191,7 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     }
     memset(&e, 0, sizeof e);
     if (gls_bind(&e, proc, NULL)) say(0, "every entry the scenes call");
+    if (gls_bind_ext(&e, xproc, NULL)) say(0, "every extension entry the scenes call (GL_OPT_EXT_TEST)");
     e.w = (int)k->w;
     e.h = (int)k->h;
     e.config = k->name;
@@ -302,6 +316,7 @@ int main(int argc, char **argv)
     os.wait = wait;
     os.passed = passed;
     os.time_us = time_us;
+    os.options = GL_OPT_EXT_TEST;       /* the pending extensions' scenes (caps.c) */
     if (gl_drv_open(&os)) {
         printf("gl-gpu: FAIL gl_drv_open\n");
         nv50_core_close(&core);
@@ -315,7 +330,7 @@ int main(int argc, char **argv)
         static const char *const wrap[1] = { "tex/wrap" };
         if (argc >= 2 && strcmp(argv[i], "tex") && strcmp(argv[i], "tex/wrap")) continue;
         gl_drv_close();
-        os.options = GL_OPT_CLAMP_SPEC;
+        os.options = GL_OPT_CLAMP_SPEC | GL_OPT_EXT_TEST;
         if (gl_drv_open(&os)) {
             say(0, "gl_drv_open with GL_OPT_CLAMP_SPEC");
             break;

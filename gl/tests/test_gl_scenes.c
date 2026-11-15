@@ -3,7 +3,9 @@
  * consist of clears and read-backs must pass here as on the card, every
  * scene must use the API without leaving a GL error, and everything sent
  * must decode. The pixel results of the drawing scenes mean nothing here
- * (the fake draws nothing) and are not judged. */
+ * (the fake draws nothing) and are not judged. G8's scenes run with the
+ * pending extensions' entries (GL_OPT_EXT_TEST), as gl-gpu runs them; the
+ * scenes' models are checked on the host's Mesa by build/gl-ref. */
 #include "gltest.h"
 #include "scenes.h"
 
@@ -35,6 +37,14 @@ static gl_proc proc(void *ctx, const char *name)
     return NULL;
 }
 
+/* the extension entries as DrvGetProcAddress gives them (pending ones
+ * under GL_OPT_EXT_TEST) */
+static gl_proc xproc(void *ctx, const char *name)
+{
+    (void)ctx;
+    return gl_drv_get_proc(name);
+}
+
 int main(void)
 {
     static const u32 sizes[2][2] = { { 64, 48 }, { 67, 53 } };
@@ -44,8 +54,10 @@ int main(void)
         for (c = 0; c < 2; c++) {
             struct gls e;
             memset(&e, 0, sizeof e);
+            setup_opts = GL_OPT_EXT_TEST;   /* G8's scenes run before their caps rows (caps.c pending) */
             CHECK(setup(sizes[s][0], sizes[s][1], colors[c], 24, colors[c] == GL_DRV_COLOR_BGRA8 ? 8 : 0) == 0);
             CHECK(gls_bind(&e, proc, NULL) == 0);
+            CHECK(gls_bind_ext(&e, xproc, NULL) == 0);
             e.w = (int)sizes[s][0];
             e.h = (int)sizes[s][1];
             e.config = "host";

@@ -92,10 +92,43 @@ struct gls_gl {
     gl_pfn_TexEnvi TexEnvi;
     gl_pfn_TexEnvfv TexEnvfv;
     gl_pfn_TexCoord2f TexCoord2f;
+    /* vertex arrays, clip planes (G8) */
+    gl_pfn_VertexPointer VertexPointer;
+    gl_pfn_ColorPointer ColorPointer;
+    gl_pfn_TexCoordPointer TexCoordPointer;
+    gl_pfn_NormalPointer NormalPointer;
+    gl_pfn_EnableClientState EnableClientState;
+    gl_pfn_DisableClientState DisableClientState;
+    gl_pfn_DrawArrays DrawArrays;
+    gl_pfn_DrawElements DrawElements;
+    gl_pfn_ArrayElement ArrayElement;
+    gl_pfn_InterleavedArrays InterleavedArrays;
+    gl_pfn_GetPointerv GetPointerv;
+    gl_pfn_ClipPlane ClipPlane;
+    gl_pfn_GetClipPlane GetClipPlane;
+    gl_pfn_GetBooleanv GetBooleanv;
+    gl_pfn_TexCoord4f TexCoord4f;
+    gl_pfn_Color3ub Color3ub;
+};
+
+/* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
+ * the driver does not give them (caps.c: reported, or pending under
+ * GL_OPT_EXT_TEST, gl-gpu). A scene that needs one says FAIL when it
+ * is missing. */
+struct gls_ext {
+    gl_pfn_ActiveTextureARB ActiveTextureARB;
+    gl_pfn_ClientActiveTextureARB ClientActiveTextureARB;
+    gl_pfn_MultiTexCoord2fARB MultiTexCoord2fARB;
+    gl_pfn_MultiTexCoord2fvARB MultiTexCoord2fvARB;
+    gl_pfn_LockArraysEXT LockArraysEXT;
+    gl_pfn_UnlockArraysEXT UnlockArraysEXT;
+    gl_pfn_DrawRangeElements DrawRangeElements;
+    gl_pfn_DrawRangeElementsEXT DrawRangeElementsEXT;
 };
 
 struct gls {
     struct gls_gl gl;
+    struct gls_ext ext;             /* gls_bind_ext */
     int w, h;                       /* the drawable, at most GLS_MAX_W x GLS_MAX_H */
     const char *config;             /* printed with every line ("67x53 bgra8 d24s8") */
     void (*print)(void *ctx, const char *line);
@@ -112,6 +145,9 @@ struct gls {
 
 /* the entry points by name ("glBegin"); 0, or the number not found */
 int gls_bind(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx);
+/* the extension entries by name (the context must be current: wgl's
+ * GetProcAddress); the number not found, which is no failure by itself */
+int gls_bind_ext(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx);
 
 struct gls_scene {
     const char *group, *name;
@@ -120,7 +156,8 @@ struct gls_scene {
 extern const struct gls_scene gls_scenes[];
 
 /* runs the scenes of the named groups ("basic", "xform", "raster", "read",
- * "tex";
+ * "tex", and G8's "arrays", "cva", "mtex", "envadd", "clip", "stencil",
+ * "bgra";
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);
