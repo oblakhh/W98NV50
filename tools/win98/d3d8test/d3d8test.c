@@ -3479,16 +3479,14 @@ static void caps_and_formats(D3DDISPLAYMODE *dm)
         c.MaxUserClipPlanes, c.MaxTextureBlendStages);
     check(c.DevCaps & D3DDEVCAPS_HWTRANSFORMANDLIGHT, "the HAL does transform and lighting");
     check(c.MaxStreams == 16, "MaxStreams %lu: 16 (declarations over streams, D7)", c.MaxStreams);
-    /* T3: the HAL reports IMMEDIATE and ONE..FOUR in D3DCAPS8 and
-     * DDCAPS2_FLIPNOVSYNC | FLIPINTERVAL, but Win98 SE's DX8.1 runtime
-     * answers ONE only (2026-11-08, docs/history/open-points-2026-11-13.md): an information line;
-     * present_tests() measures the intervals the runtime does offer */
-    check(c.PresentationIntervals & D3DPRESENT_INTERVAL_ONE, "PresentationIntervals %08lx: at least ONE",
-          c.PresentationIntervals);
-    if (c.PresentationIntervals != (D3DPRESENT_INTERVAL_IMMEDIATE | D3DPRESENT_INTERVAL_ONE | D3DPRESENT_INTERVAL_TWO |
-                                    D3DPRESENT_INTERVAL_THREE | D3DPRESENT_INTERVAL_FOUR))
-        say("info: the runtime offers PresentationIntervals %08lx, not all of IMMEDIATE, ONE..FOUR the HAL reports",
-            c.PresentationIntervals);
+    /* T3: Win98 SE's DX8.1 runtime builds PresentationIntervals from
+     * DDCAPS2_FLIPINTERVAL and DDCAPS2_FLIPNOVSYNC in the driver's
+     * D3DCAPS8.Caps2 (d3d8.dll 0x410B12-0x410B32), which the HAL sets since
+     * 2026-11-15; before, the runtime answered ONE only.
+     * present_tests() measures each interval */
+    check(c.PresentationIntervals == (D3DPRESENT_INTERVAL_IMMEDIATE | D3DPRESENT_INTERVAL_ONE | D3DPRESENT_INTERVAL_TWO |
+                                      D3DPRESENT_INTERVAL_THREE | D3DPRESENT_INTERVAL_FOUR),
+          "PresentationIntervals %08lx: IMMEDIATE and ONE..FOUR (8000000f)", c.PresentationIntervals);
     /* phase 6 (CLAUDE.md rule 1: these caps are backed by the shader
      * scenes below, shader_tests()) */
     check(c.VertexShaderVersion == D3DVS_VERSION(1, 1), "VertexShaderVersion %lx: 1.1", c.VertexShaderVersion);

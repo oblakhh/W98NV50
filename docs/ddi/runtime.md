@@ -247,14 +247,23 @@ What the software emulation does, as ddtest measured it against the HAL
   DDHALINFO is the one block DirectDraw and Direct3D 8 both get. The
   9.0c runtime accepts such a driver for DX8 applications (3DMark2001 SE,
   Max Payne, the UT2003 demo, the DX8.1 SDK; 2026-11-07).
-- **PresentationIntervals: only ONE.** d3d8 on this runtime reports
-  `PresentationIntervals` 00000001 to applications although the HAL's
-  D3DCAPS8 has IMMEDIATE | ONE..FOUR and DDHALINFO has
-  `DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL` (d3d8test, 2026-11-08). A
-  DX8 game therefore always presents at ONE; the driver-forced settings
-  still work under DX8: vsync off 4409 presents a second, frame limit 1/2
-  29.9, vsync off with 1/4 14.9 at 60 Hz. What the runtime keys on is
-  open.
+- **PresentationIntervals come from two DirectDraw bits in the
+  driver's D3DCAPS8.Caps2**, not from its `PresentationIntervals` field and
+  not from DDHALINFO (static disassembly of the DX9.0c cab's d3d8.dll,
+  2026-11-15): the caps conversion (0x410A90) copies the driver's
+  D3DCAPS8, masks Caps2 with 0x320A0002, then sets
+  `PresentationIntervals` = ONE, = ONE..FOUR (0xF) when the driver's Caps2
+  has `DDCAPS2_FLIPINTERVAL` (0x00200000), and ORs IMMEDIATE when it has
+  `DDCAPS2_FLIPNOVSYNC` (0x00400000); ddraw.dll fills the block from
+  ddCaps first (0xBAAC67C3) but the driver's GETD3DCAPS8 answer replaces it
+  whole, so a DX8-level driver must repeat the bits there. The same two
+  bits gate the swap chain's flip flags (d3d8.dll 0x45BB56: IMMEDIATE ->
+  DDFLIP_WAIT | DDFLIP_NOVSYNC, intervals 2/3/4 -> DDFLIP_INTERVALn). The
+  HAL sets them since 2026-11-15: the runtime offers 8000000f, and
+  `d3d8test present` measures ONE 59.9, IMMEDIATE 4464, TWO 29.9, THREE
+  19.9, FOUR 14.9 presents a second at 60 Hz, with the forced vsync and
+  frame-limit combinations as before (VM). Until then the runtime said
+  00000001 (2026-11-08) and DX8 games always presented at ONE.
 - **`D3DPTEXTURECAPS_PROJECTED`**: without it the runtime rewrites
   `D3DTTFF_COUNT3 | D3DTTFF_PROJECTED` to `COUNT2` before the driver sees
   it, on hardware vertex processing too (BumpWaves' undivided water stripes,

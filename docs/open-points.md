@@ -210,11 +210,6 @@ Also in this track:
 - **Vertex blending**: `wMaxVertexBlendMatrices` is 0.
 - **Not advertised**: range fog, edge antialiasing; D3DRENDERSTATE_ANTIALIAS
   is ignored (EnvCube asks for SORTINDEPENDENT on its cube faces).
-- **DX8 presentation intervals**: Win98 SE's DX8.1 runtime reports
-  PresentationIntervals ONE only although D3DCAPS8 and DDCAPS2 offer
-  IMMEDIATE and TWO..FOUR. Find what the runtime keys on (a D3DCAPS8
-  field, the DX7 caps, a GUID query) before a DX8 game's own interval
-  choice works; the tab's forced vsync and limit work regardless.
 - **DX9 applications on the DX8-level device** (phase 6 plan P6): unknown
   token path; does a DX8-level driver get their 1.x shaders, is
   GETD3DCAPS9 needed, does the runtime strip `dcl` tokens from converted

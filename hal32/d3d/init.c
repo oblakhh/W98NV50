@@ -195,6 +195,13 @@ static void caps8(D3DCAPS8 *c)
     c->DeviceType = D3DDEVTYPE_HAL;
     c->Caps2 = D3DCAPS2_CANRENDERWINDOWED;
     if (hal_gamma()) c->Caps2 |= D3DCAPS2_FULLSCREENGAMMA;     /* hal32/README.md "Gamma"; `gammatest d3d8` */
+    /* d3d8.dll derives PresentationIntervals from these two DirectDraw bits
+     * in the driver's D3DCAPS8.Caps2, not from the field below and not from
+     * DDHALINFO (its caps conversion at 0x410B12-0x410B32: ONE always,
+     * ONE..FOUR with FLIPINTERVAL, IMMEDIATE with FLIPNOVSYNC; it masks
+     * them out of the Caps2 applications see; docs/ddi/runtime.md 4,
+     * 2026-11-15). Without them DX8 games got ONE only. */
+    c->Caps2 |= DDCAPS2_FLIPNOVSYNC | DDCAPS2_FLIPINTERVAL;
     /* T3 (flip.c): the runtime turns IMMEDIATE into DDFLIP_NOVSYNC and
      * TWO..FOUR into DDFLIP_INTERVALn; `d3d8test present` measures the
      * rate of each under every vsync setting */

@@ -43,8 +43,9 @@ unless a section says otherwise.
 - **Vsync**: with the driver's vsync at "application" (the default) every
   game test of 3DMark2001 runs at the refresh rate and the score says
   nothing about the card (6589 that way against 17697 with `nvset vsync
-  off`, 2026-11-09). DX8 games always present at interval ONE (runtime.md
-  §4). Before 2026-11-08 every flip waited for the vertical blank.
+  off`, 2026-11-09). DX8 games present at the interval they ask for
+  since 2026-11-15 (ONE only before; runtime.md §4). Before 2026-11-08
+  every flip waited for the vertical blank.
 - **Clocks**: the card runs at the VBIOS's boot clocks (core 399.6,
   shader 810.0, memory 399.6 MHz, about 25.6 GB/s), not NVIDIA's 3D level
   (760/1836/1150 MHz): every fill-rate number below is bounded by that
@@ -917,8 +918,8 @@ What the project's tools do that is not the driver, so nobody chases it:
 - **ddtest and d3d8test store settings while they run** (SETTINGS_SET
   stores in the registry) and put the found values back only at their end,
   so a run cut short leaves a case's value: the likely source of a vsync
-  "on" found stored on 2026-11-12. d3d8test's `present` measures only the
-  intervals the runtime offers (ONE), the rest logged as skipped.
+  "on" found stored on 2026-11-12. d3d8test's `present` measures every
+  interval since the runtime offers them all (2026-11-15).
 - **d3d8test fsaa at 8x** leaves the scene's diagonal edge out: two sample
   positions lie on it.
 - **ddtest without SSE2** (`-cpu pentium3`): the HAL refuses to load ("this

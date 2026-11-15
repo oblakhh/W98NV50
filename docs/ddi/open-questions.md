@@ -177,10 +177,9 @@ refreshes shader constants (runtime.md §6).
     stripped? Is `GETD3DCAPS9` needed? Settle with docs/plans/phase6-plan.md P6:
     a d3d9 build of a d3d8test scene. Whether Max Payne 2 calls d3d8.dll or
     d3d9.dll is not recorded.
-29. **PresentationIntervals.** What d3d8 keys on when it reports ONE only
-    although D3DCAPS8 and DDHALINFO offer IMMEDIATE and TWO..FOUR (a
-    D3DCAPS8 field, the DX7 caps, a GUID query)? Until found, a DX8 game's
-    own interval choice does not reach the driver.
+29. **PresentationIntervals.** Answered 2026-11-15: d3d8 keys on
+    `DDCAPS2_FLIPINTERVAL` and `DDCAPS2_FLIPNOVSYNC` in the driver's
+    D3DCAPS8.Caps2 (runtime.md section 4); the HAL sets them.
 30. **Legacy state translation.** Which of TEXTUREMAPBLEND's values and the
     DX5 filter and address states the runtime translates into stage states
     itself (it did MODULATE for Motorhead). Both paths work; the HAL logs
