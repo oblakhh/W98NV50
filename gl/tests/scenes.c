@@ -2483,8 +2483,9 @@ static void mt_pattern(struct mt *t, int w, int h, int seed)
 }
 
 /* the filters: magnified eight times by GL_LINEAR (with GL_REPEAT across
- * the edges) and GL_NEAREST, minified twice by GL_LINEAR and GL_NEAREST
- * without mipmaps (between texel centres; a quarter texel off) */
+ * the edges) and six times by GL_NEAREST half a texel off, minified twice
+ * by GL_LINEAR and GL_NEAREST without mipmaps (between texel centres; a
+ * quarter texel off) */
 static void s_tex_filter(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
