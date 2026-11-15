@@ -69,7 +69,7 @@ struct gl_mat { GLfloat m[16]; };   /* column-major, GL's layout: m[col * 4 + ro
 #define GL_D_PROG      0x0040u      /* state the program keys derive from (ffmap.c) */
 #define GL_D_VSCONST   0x0080u      /* matrices */
 #define GL_D_PSCONST   0x0100u
-#define GL_D_VTXBIND   0x0200u      /* vertex arrays */
+#define GL_D_VTXBIND   0x0200u      /* the vertex program's inputs changed: arrays bound again */
 #define GL_D_TEX       0x0400u      /* texture bindings and enables (tex.c gl_tex_validate) */
 #define GL_D_ALL       0x07ffu
 
@@ -77,18 +77,26 @@ struct gl_mat { GLfloat m[16]; };   /* column-major, GL's layout: m[col * 4 + ro
 enum gl_cap {
     GLC_ALPHA_TEST = 0, GLC_BLEND, GLC_CULL_FACE, GLC_DEPTH_TEST, GLC_DITHER, GLC_SCISSOR_TEST,
     GLC_STENCIL_TEST, GLC_POLYGON_OFFSET_FILL, GLC_POLYGON_OFFSET_LINE, GLC_POLYGON_OFFSET_POINT,
-    GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D,
+    GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D, GLC_CLIP_PLANE0, GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
     GLC_LIGHTING, GLC_FOG, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
-    GLC_COLOR_LOGIC_OP, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_TEXTURE_1D, GLC_CLIP_PLANE0,
-    GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
+    GLC_COLOR_LOGIC_OP, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_TEXTURE_1D,
+    GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
     GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_AUTO_NORMAL,
     GLC_COUNT
 };
 #define GLC_FIRST_UNIMPL GLC_LIGHTING
+/* the enables each texture unit has its own of (GL_ARB_multitexture: the
+ * active unit's; gl_state.unit_en) */
+#define GLC_UNIT_CAPS ((1ull << GLC_TEXTURE_2D) | (1ull << GLC_TEXTURE_1D) | (1ull << GLC_TEXTURE_GEN_S) | \
+                       (1ull << GLC_TEXTURE_GEN_T) | (1ull << GLC_TEXTURE_GEN_R) | (1ull << GLC_TEXTURE_GEN_Q))
+
+#define GL_TEX_UNITS      2         /* texture units: GL_ARB_multitexture's two (caps.c GL_MAX_TEXTURE_UNITS_ARB) */
+#define GL_CLIP_PLANES    6         /* GL_MAX_CLIP_PLANES, GL 1.1's minimum (caps.c) */
 
 struct gl_state {
-    u64 en;                         /* 1 << enum gl_cap */
+    u64 en;                         /* 1 << enum gl_cap, the per-unit ones (GLC_UNIT_CAPS) excepted */
+    u64 unit_en[GL_TEX_UNITS];      /* the per-unit enables of each texture unit */
     GLfloat clear_color[4];
     GLfloat clear_depth;
     GLint clear_stencil;
@@ -111,11 +119,12 @@ struct gl_state {
     GLint pack_align, unpack_align;
     GLenum draw_buffer, read_buffer;
     GLenum hint[5];                 /* PERSPECTIVE, POINT_SMOOTH, LINE_SMOOTH, POLYGON_SMOOTH, FOG */
+    GLfloat clip[GL_CLIP_PLANES][4];/* glClipPlane's planes in eye coordinates (2.11) */
 };
+
 
 /* ------------------------------------------------------------ textures (tex.c) */
 
-#define GL_TEX_UNITS      1         /* texture units (G8: GL_ARB_multitexture's second) */
 #define GL_TEX_LEVELS    13         /* levels of a 4096 x 4096 chain (G3D_TEX_MAX_LEVELS) */
 #define GL_TEX_MAX     4096         /* GL_MAX_TEXTURE_SIZE (caps.c: tex/max-size) */
 #define GL_TEX_HASH    1024         /* name buckets of a texture namespace */
@@ -193,8 +202,8 @@ struct gl_context {
     struct gl_state st;
     /* matrices: the top of each stack is [n - 1] */
     GLenum matrix_mode;
-    struct gl_mat mv[GL_MV_DEPTH], proj[GL_PROJ_DEPTH], tex[GL_TEX_DEPTH];
-    u32 mv_n, proj_n, tex_n;
+    struct gl_mat mv[GL_MV_DEPTH], proj[GL_PROJ_DEPTH], tex[GL_TEX_UNITS][GL_TEX_DEPTH];
+    u32 mv_n, proj_n, tex_n[GL_TEX_UNITS];
     /* immediate mode */
     u32 in_begin;
     GLenum prim;
@@ -202,10 +211,13 @@ struct gl_context {
     u32 nv, vcap;
     GLfloat color[4];               /* the current colour as given */
     GLubyte color_ub[4];            /* ... clamped and in bytes, what vertices take */
-    GLfloat tc[4];                  /* the current texture coordinates (unit 0) */
-    GLfloat tcv[2];                 /* ... as vertices take them: s / q, t / q */
+    GLfloat tc[GL_TEX_UNITS][4];    /* the current texture coordinates of each unit */
+    GLfloat tcv[GL_TEX_UNITS][2];   /* ... as vertices take them: s / q, t / q */
     GLfloat normal[3];
     u32 logged;                     /* one-time log lines of this context (GL_LOG_*) */
+    /* GL_ARB_multitexture: the unit glBindTexture, glTexEnv, glEnable(GL_TEXTURE_2D)
+     * and the texture matrix act on */
+    u32 active_unit;
     /* textures (tex.c) */
     struct gl_texns *ns;
     struct gl_texobj *def;          /* the default texture, name 0 */
@@ -329,6 +341,11 @@ int  gl_idle(void);                 /* kick and wait */
 /* n vertices of the ring for the CPU to write: the first vertex's index,
  * *cpu its address; ~0u if the ring cannot give them (lost) */
 u32  gl_ring_alloc(u32 n, void **cpu);
+/* the ring segment a ring address lies in; mark it read by the batch being
+ * written (so its fence covers that batch: a kick between an allocation and
+ * the draw that reads it clears the mark) */
+u32  gl_ring_seg(gpu_addr a);
+void gl_ring_use(u32 seg);
 /* `bytes` of the ring at a 256-byte aligned GPU address, for data the GPU
  * copies (texel uploads); NULL if the ring cannot give them (lost) */
 void *gl_ring_bytes(u32 bytes, gpu_addr *gpu);
@@ -344,13 +361,30 @@ void gl_matrix_init(struct gl_context *c);
 
 void gl_state_init(struct gl_context *c);
 int  gl_cap_index(GLenum cap);      /* enum gl_cap, or -1 */
-static __inline int gl_on(const struct gl_context *c, int cap) { return (c->st.en >> cap) & 1; }
+/* a glEnable flag; a per-unit one (GLC_UNIT_CAPS) of the active unit */
+static __inline int gl_on(const struct gl_context *c, int cap)
+{
+    if ((GLC_UNIT_CAPS >> cap) & 1) return (int)((c->st.unit_en[c->active_unit] >> cap) & 1);
+    return (int)((c->st.en >> cap) & 1);
+}
+static __inline int gl_unit_on(const struct gl_context *c, u32 unit, int cap)
+{
+    return (int)((c->st.unit_en[unit] >> cap) & 1);
+}
+static __inline int gl_any_unit_on(const struct gl_context *c, int cap)
+{
+    u32 u;
+    for (u = 0; u < GL_TEX_UNITS; u++)
+        if ((c->st.unit_en[u] >> cap) & 1) return 1;
+    return 0;
+}
 
 struct gl_limit { GLenum pname; u32 n; GLfloat v[2]; const char *test; };
 const struct gl_limit *gl_caps_limit(GLenum pname);
 const GLubyte *gl_caps_string(GLenum name);
 gl_proc gl_caps_get_proc(const char *name);
-/* is the extension reported (an entry that takes its enums asks) */
+/* is the extension reported (an entry that takes its enums asks); under
+ * GL_OPT_EXT_TEST also the implemented ones not reported yet (caps.c) */
 int gl_caps_has_ext(const char *name);
 
 /* ------------------------------------------------------------ fb.c */
@@ -366,6 +400,17 @@ int  gl_validate(struct gl_context *c);
 /* the vertices of one primitive of type prim (GL_POINTS..GL_POLYGON) */
 void gl_draw_vertices(struct gl_context *c, GLenum prim, const struct gl_vtx *v, u32 n);
 void gl_prog_reset(void);
+/* the vertices of whole primitives of type prim among n (2.6.1: an
+ * incomplete one is ignored) */
+u32  gl_whole(GLenum prim, u32 n);
+
+/* ------------------------------------------------------------ imm.c */
+
+/* room for n vertices in c->vbuf; 0, or non-zero (logged: more than one
+ * ring segment, or no memory) */
+int  gl_vbuf_reserve(struct gl_context *c, u32 n);
+/* the current texture coordinates of unit u (MultiTexCoord; TexCoord is unit 0) */
+void gl_set_texcoord(struct gl_context *c, u32 u, GLfloat s, GLfloat t, GLfloat r, GLfloat q);
 
 /* ------------------------------------------------------------ hwstate.c */
 
@@ -391,6 +436,9 @@ void gl_tex_context_fini(struct gl_context *c);
  * what a unit samples changes (unit_on, unit_base). 0: nothing can be
  * drawn (lost) */
 int  gl_tex_validate(struct gl_context *c);
+/* the units' TIC entries are read by the batch being written (again: a kick
+ * between gl_tex_validate and the draw starts a new batch) */
+void gl_tex_touch(struct gl_context *c);
 int  gl_tex_complete(struct gl_texobj *t);
 /* the hardware side of a storage format (g3d_tex) */
 const struct g3d_tex_fmt *gl_tex_fmt(u32 th);
@@ -406,5 +454,11 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
  * k[0 .. nvec) */
 void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec);
 void gl_ffmap_ps_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec);
+
+/* ------------------------------------------------------------ matrix.c */
+
+/* r = the inverse of m; 0, or non-zero (singular: r is m's adjugate scaled
+ * by 0, i.e. zero) */
+int  gl_mat_invert(struct gl_mat *r, const struct gl_mat *m);
 
 #endif /* NV50_GL_INT_H */

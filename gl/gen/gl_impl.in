@@ -85,3 +85,9 @@ TexEnvf
 TexEnvfv
 TexEnvi
 TexEnviv
+ActiveTextureARB
+# imm.c (GL_ARB_multitexture)
+MultiTexCoord4fARB
+# matrix.c (clip planes)
+ClipPlane
+GetClipPlane

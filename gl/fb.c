@@ -210,6 +210,8 @@ static u32 ncomp(GLenum format)
     case GL_LUMINANCE_ALPHA: return 2;
     case GL_RGB: return 3;
     case GL_RGBA: return 4;
+    case GL_BGR_EXT: return gl_caps_has_ext("GL_EXT_bgra") ? 3 : 0;      /* B, G, R */
+    case GL_BGRA_EXT: return gl_caps_has_ext("GL_EXT_bgra") ? 4 : 0;
     }
     return 0;
 }
@@ -226,6 +228,8 @@ static void pack_px(GLenum format, const GLubyte px[4], GLfloat out[4])
     case GL_LUMINANCE: l = r + g + b; out[0] = l > 1.0f ? 1.0f : l; break;   /* 4.3.2: L = R + G + B, clamped */
     case GL_LUMINANCE_ALPHA: l = r + g + b; out[0] = l > 1.0f ? 1.0f : l; out[1] = a; break;
     case GL_RGB: out[0] = r; out[1] = g; out[2] = b; break;
+    case GL_BGR_EXT: out[0] = b; out[1] = g; out[2] = r; break;
+    case GL_BGRA_EXT: out[0] = b; out[1] = g; out[2] = r; out[3] = a; break;
     default: out[0] = r; out[1] = g; out[2] = b; out[3] = a; break;
     }
 }

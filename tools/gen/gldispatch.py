@@ -459,7 +459,7 @@ def check_ref(repo):
     xents = read_ext(os.path.join(repo, "gl/gen/glext.in"))
     if xents:
         protos, extdefs = {}, set()
-        prx = re.compile(r"^GLAPI\s+(.+?)\s*APIENTRY\s+gl(\w+)\s*\((.*)\)\s*;")
+        prx = re.compile(r"^GLAPI\s+(.+?)\s+(?:GL)?APIENTRY\s+gl(\w+)\s*\((.*)\)\s*;")   # gl.h: GLAPIENTRY
         for hp in (glh, os.path.join(repo, "ref/mesa/include/GL/glext.h")):
             with open(hp, encoding="latin-1") as f:
                 for line in f:

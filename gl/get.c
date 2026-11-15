@@ -65,18 +65,21 @@ static int query(struct gl_context *c, GLenum pname, struct val *r)
     case GL_DEPTH_RANGE: set4(r, K_COLOR, s->depth_near, s->depth_far, 0, 0); r->n = 2; return 1;
     case GL_MODELVIEW_MATRIX: setm(r, &c->mv[c->mv_n - 1]); return 1;
     case GL_PROJECTION_MATRIX: setm(r, &c->proj[c->proj_n - 1]); return 1;
-    case GL_TEXTURE_MATRIX: setm(r, &c->tex[c->tex_n - 1]); return 1;
+    case GL_TEXTURE_MATRIX: setm(r, &c->tex[c->active_unit][c->tex_n[c->active_unit] - 1]); return 1;
     case GL_MATRIX_MODE: set1(r, K_ENUM, c->matrix_mode); return 1;
     case GL_MODELVIEW_STACK_DEPTH: set1(r, K_INT, c->mv_n); return 1;
     case GL_PROJECTION_STACK_DEPTH: set1(r, K_INT, c->proj_n); return 1;
-    case GL_TEXTURE_STACK_DEPTH: set1(r, K_INT, c->tex_n); return 1;
+    case GL_TEXTURE_STACK_DEPTH: set1(r, K_INT, c->tex_n[c->active_unit]); return 1;
     case GL_COLOR_CLEAR_VALUE:
         set4(r, K_COLOR, s->clear_color[0], s->clear_color[1], s->clear_color[2], s->clear_color[3]);
         return 1;
     case GL_DEPTH_CLEAR_VALUE: set1(r, K_COLOR, s->clear_depth); return 1;
     case GL_STENCIL_CLEAR_VALUE: set1(r, K_INT, s->clear_stencil); return 1;
     case GL_CURRENT_COLOR: set4(r, K_COLOR, c->color[0], c->color[1], c->color[2], c->color[3]); return 1;
-    case GL_CURRENT_TEXTURE_COORDS: set4(r, K_INT, c->tc[0], c->tc[1], c->tc[2], c->tc[3]); return 1;
+    case GL_CURRENT_TEXTURE_COORDS:     /* the active unit's (GL_ARB_multitexture) */
+        set4(r, K_INT, c->tc[c->active_unit][0], c->tc[c->active_unit][1], c->tc[c->active_unit][2],
+             c->tc[c->active_unit][3]);
+        return 1;
     case GL_CURRENT_NORMAL: set4(r, K_COLOR, c->normal[0], c->normal[1], c->normal[2], 0); r->n = 3; return 1;
     case GL_SHADE_MODEL: set1(r, K_ENUM, s->shade_model); return 1;
     case GL_FRONT_FACE: set1(r, K_ENUM, s->front_face); return 1;
@@ -117,7 +120,11 @@ static int query(struct gl_context *c, GLenum pname, struct val *r)
     case GL_POLYGON_SMOOTH_HINT: set1(r, K_ENUM, s->hint[3]); return 1;
     case GL_FOG_HINT: set1(r, K_ENUM, s->hint[4]); return 1;
     case GL_DOUBLEBUFFER: case GL_RGBA_MODE: set1(r, K_ENUM, 1); return 1;
-    case GL_TEXTURE_BINDING_2D: set1(r, K_ENUM, c->bound[0]->name); return 1;
+    case GL_TEXTURE_BINDING_2D: set1(r, K_ENUM, c->bound[c->active_unit]->name); return 1;
+    case GL_ACTIVE_TEXTURE_ARB:
+        if (!gl_caps_has_ext("GL_ARB_multitexture")) break;
+        set1(r, K_ENUM, GL_TEXTURE0_ARB + c->active_unit);
+        return 1;
     case GL_RED_BITS: case GL_GREEN_BITS: case GL_BLUE_BITS: case GL_ALPHA_BITS: case GL_DEPTH_BITS:
     case GL_STENCIL_BITS:
         set1(r, K_INT, bits(c, pname));

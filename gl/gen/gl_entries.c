@@ -866,7 +866,8 @@ static void GLAPIENTRY e_Vertex4sv(const GLshort *v)
 
 static void GLAPIENTRY e_ClipPlane(GLenum plane, const GLdouble *equation)
 {
-    gl_stub_hit(GL_E_ClipPlane);
+    struct gl_context *c = gl_cur;
+    if (c) gli_ClipPlane(c, plane, equation);
 }
 
 static void GLAPIENTRY e_ColorMaterial(GLenum face, GLenum mode)
@@ -1451,7 +1452,8 @@ static void GLAPIENTRY e_GetBooleanv(GLenum pname, GLboolean *params)
 
 static void GLAPIENTRY e_GetClipPlane(GLenum plane, GLdouble *equation)
 {
-    gl_stub_hit(GL_E_GetClipPlane);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetClipPlane(c, plane, equation);
 }
 
 static void GLAPIENTRY e_GetDoublev(GLenum pname, GLdouble *params)
@@ -2557,25 +2559,322 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
-    1, 0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
     0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0,
 };
 
 /* ---- the extension entries (glext.in) */
 
+static void GLAPIENTRY x_ActiveTextureARB(GLenum texture)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_ActiveTextureARB(c, texture);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1dARB(GLenum target, GLdouble s)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1dvARB(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1fARB(GLenum target, GLfloat s)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1fvARB(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1iARB(GLenum target, GLint s)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1ivARB(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1sARB(GLenum target, GLshort s)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord1svARB(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2dARB(GLenum target, GLdouble s, GLdouble t)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2dvARB(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2fARB(GLenum target, GLfloat s, GLfloat t)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2fvARB(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2iARB(GLenum target, GLint s, GLint t)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2ivARB(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2sARB(GLenum target, GLshort s, GLshort t)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord2svARB(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3dARB(GLenum target, GLdouble s, GLdouble t, GLdouble r)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3dvARB(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3fARB(GLenum target, GLfloat s, GLfloat t, GLfloat r)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3fvARB(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3iARB(GLenum target, GLint s, GLint t, GLint r)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3ivARB(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3sARB(GLenum target, GLshort s, GLshort t, GLshort r)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord3svARB(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4dARB(GLenum target, GLdouble s, GLdouble t, GLdouble r, GLdouble q)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4dvARB(GLenum target, const GLdouble *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4fARB(GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, s, t, r, q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4fvARB(GLenum target, const GLfloat *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4iARB(GLenum target, GLint s, GLint t, GLint r, GLint q)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4ivARB(GLenum target, const GLint *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4sARB(GLenum target, GLshort s, GLshort t, GLshort r, GLshort q)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
+}
+
+static void GLAPIENTRY x_MultiTexCoord4svARB(GLenum target, const GLshort *v)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
+}
+
 const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
+    (gl_proc)x_ActiveTextureARB,
+    (gl_proc)x_MultiTexCoord1dARB,
+    (gl_proc)x_MultiTexCoord1dvARB,
+    (gl_proc)x_MultiTexCoord1fARB,
+    (gl_proc)x_MultiTexCoord1fvARB,
+    (gl_proc)x_MultiTexCoord1iARB,
+    (gl_proc)x_MultiTexCoord1ivARB,
+    (gl_proc)x_MultiTexCoord1sARB,
+    (gl_proc)x_MultiTexCoord1svARB,
+    (gl_proc)x_MultiTexCoord2dARB,
+    (gl_proc)x_MultiTexCoord2dvARB,
+    (gl_proc)x_MultiTexCoord2fARB,
+    (gl_proc)x_MultiTexCoord2fvARB,
+    (gl_proc)x_MultiTexCoord2iARB,
+    (gl_proc)x_MultiTexCoord2ivARB,
+    (gl_proc)x_MultiTexCoord2sARB,
+    (gl_proc)x_MultiTexCoord2svARB,
+    (gl_proc)x_MultiTexCoord3dARB,
+    (gl_proc)x_MultiTexCoord3dvARB,
+    (gl_proc)x_MultiTexCoord3fARB,
+    (gl_proc)x_MultiTexCoord3fvARB,
+    (gl_proc)x_MultiTexCoord3iARB,
+    (gl_proc)x_MultiTexCoord3ivARB,
+    (gl_proc)x_MultiTexCoord3sARB,
+    (gl_proc)x_MultiTexCoord3svARB,
+    (gl_proc)x_MultiTexCoord4dARB,
+    (gl_proc)x_MultiTexCoord4dvARB,
+    (gl_proc)x_MultiTexCoord4fARB,
+    (gl_proc)x_MultiTexCoord4fvARB,
+    (gl_proc)x_MultiTexCoord4iARB,
+    (gl_proc)x_MultiTexCoord4ivARB,
+    (gl_proc)x_MultiTexCoord4sARB,
+    (gl_proc)x_MultiTexCoord4svARB,
     NULL
 };
 
 const char *const gl_ext_names[GL_X_COUNT + 1] = {
+    "glActiveTextureARB",
+    "glMultiTexCoord1dARB",
+    "glMultiTexCoord1dvARB",
+    "glMultiTexCoord1fARB",
+    "glMultiTexCoord1fvARB",
+    "glMultiTexCoord1iARB",
+    "glMultiTexCoord1ivARB",
+    "glMultiTexCoord1sARB",
+    "glMultiTexCoord1svARB",
+    "glMultiTexCoord2dARB",
+    "glMultiTexCoord2dvARB",
+    "glMultiTexCoord2fARB",
+    "glMultiTexCoord2fvARB",
+    "glMultiTexCoord2iARB",
+    "glMultiTexCoord2ivARB",
+    "glMultiTexCoord2sARB",
+    "glMultiTexCoord2svARB",
+    "glMultiTexCoord3dARB",
+    "glMultiTexCoord3dvARB",
+    "glMultiTexCoord3fARB",
+    "glMultiTexCoord3fvARB",
+    "glMultiTexCoord3iARB",
+    "glMultiTexCoord3ivARB",
+    "glMultiTexCoord3sARB",
+    "glMultiTexCoord3svARB",
+    "glMultiTexCoord4dARB",
+    "glMultiTexCoord4dvARB",
+    "glMultiTexCoord4fARB",
+    "glMultiTexCoord4fvARB",
+    "glMultiTexCoord4iARB",
+    "glMultiTexCoord4ivARB",
+    "glMultiTexCoord4sARB",
+    "glMultiTexCoord4svARB",
     NULL
 };
 
 const char *const gl_ext_exts[GL_X_COUNT + 1] = {
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
     NULL
 };

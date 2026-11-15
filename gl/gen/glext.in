@@ -5,3 +5,36 @@
 # MultiTexCoord forms derive from MultiTexCoord4fARB, DrawRangeElementsEXT from
 # DrawRangeElements (GL 1.2 name of the same entry, asked by name by Unreal Tournament 2003).
 # Every signature is checked against ref/mesa GL/glext.h by check-ref (make gen-check).
+ActiveTextureARB	void	GLenum texture	GL_ARB_multitexture
+MultiTexCoord1dARB	void	GLenum target, GLdouble s	GL_ARB_multitexture
+MultiTexCoord1dvARB	void	GLenum target, const GLdouble *v	GL_ARB_multitexture
+MultiTexCoord1fARB	void	GLenum target, GLfloat s	GL_ARB_multitexture
+MultiTexCoord1fvARB	void	GLenum target, const GLfloat *v	GL_ARB_multitexture
+MultiTexCoord1iARB	void	GLenum target, GLint s	GL_ARB_multitexture
+MultiTexCoord1ivARB	void	GLenum target, const GLint *v	GL_ARB_multitexture
+MultiTexCoord1sARB	void	GLenum target, GLshort s	GL_ARB_multitexture
+MultiTexCoord1svARB	void	GLenum target, const GLshort *v	GL_ARB_multitexture
+MultiTexCoord2dARB	void	GLenum target, GLdouble s, GLdouble t	GL_ARB_multitexture
+MultiTexCoord2dvARB	void	GLenum target, const GLdouble *v	GL_ARB_multitexture
+MultiTexCoord2fARB	void	GLenum target, GLfloat s, GLfloat t	GL_ARB_multitexture
+MultiTexCoord2fvARB	void	GLenum target, const GLfloat *v	GL_ARB_multitexture
+MultiTexCoord2iARB	void	GLenum target, GLint s, GLint t	GL_ARB_multitexture
+MultiTexCoord2ivARB	void	GLenum target, const GLint *v	GL_ARB_multitexture
+MultiTexCoord2sARB	void	GLenum target, GLshort s, GLshort t	GL_ARB_multitexture
+MultiTexCoord2svARB	void	GLenum target, const GLshort *v	GL_ARB_multitexture
+MultiTexCoord3dARB	void	GLenum target, GLdouble s, GLdouble t, GLdouble r	GL_ARB_multitexture
+MultiTexCoord3dvARB	void	GLenum target, const GLdouble *v	GL_ARB_multitexture
+MultiTexCoord3fARB	void	GLenum target, GLfloat s, GLfloat t, GLfloat r	GL_ARB_multitexture
+MultiTexCoord3fvARB	void	GLenum target, const GLfloat *v	GL_ARB_multitexture
+MultiTexCoord3iARB	void	GLenum target, GLint s, GLint t, GLint r	GL_ARB_multitexture
+MultiTexCoord3ivARB	void	GLenum target, const GLint *v	GL_ARB_multitexture
+MultiTexCoord3sARB	void	GLenum target, GLshort s, GLshort t, GLshort r	GL_ARB_multitexture
+MultiTexCoord3svARB	void	GLenum target, const GLshort *v	GL_ARB_multitexture
+MultiTexCoord4dARB	void	GLenum target, GLdouble s, GLdouble t, GLdouble r, GLdouble q	GL_ARB_multitexture
+MultiTexCoord4dvARB	void	GLenum target, const GLdouble *v	GL_ARB_multitexture
+MultiTexCoord4fARB	void	GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q	GL_ARB_multitexture
+MultiTexCoord4fvARB	void	GLenum target, const GLfloat *v	GL_ARB_multitexture
+MultiTexCoord4iARB	void	GLenum target, GLint s, GLint t, GLint r, GLint q	GL_ARB_multitexture
+MultiTexCoord4ivARB	void	GLenum target, const GLint *v	GL_ARB_multitexture
+MultiTexCoord4sARB	void	GLenum target, GLshort s, GLshort t, GLshort r, GLshort q	GL_ARB_multitexture
+MultiTexCoord4svARB	void	GLenum target, const GLshort *v	GL_ARB_multitexture

@@ -3,7 +3,11 @@
  * 4.5): MODELVIEW 32 deep, PROJECTION 2, TEXTURE 2 (GL 1.1's minimums,
  * caps.c). Matrices are column-major as GL gives them; every product is
  * top * M (2.10.2: "the current matrix is multiplied by M on the right").
- * The fixed-function vertex program gets them through ffmap.c.
+ * The fixed-function vertex program gets them through ffmap.c. A texture
+ * stack per unit (GL_ARB_multitexture: the active unit's; identity only
+ * until G12 draws with it). The user clip planes (2.11) are here too:
+ * glClipPlane takes the plane through the inverse of the modelview matrix
+ * at the call.
  */
 #include "gl_int.h"
 
@@ -31,15 +35,21 @@ void gl_matrix_init(struct gl_context *c)
     c->matrix_mode = GL_MODELVIEW;
     gl_mat_identity(&c->mv[0]);
     gl_mat_identity(&c->proj[0]);
-    gl_mat_identity(&c->tex[0]);
-    c->mv_n = c->proj_n = c->tex_n = 1;
+    {
+        u32 u;
+        for (u = 0; u < GL_TEX_UNITS; u++) {
+            gl_mat_identity(&c->tex[u][0]);
+            c->tex_n[u] = 1;
+        }
+    }
+    c->mv_n = c->proj_n = 1;
 }
 
 struct gl_mat *gl_mat_top(struct gl_context *c)
 {
     switch (c->matrix_mode) {
     case GL_PROJECTION: return &c->proj[c->proj_n - 1];
-    case GL_TEXTURE: return &c->tex[c->tex_n - 1];
+    case GL_TEXTURE: return &c->tex[c->active_unit][c->tex_n[c->active_unit] - 1];   /* the active unit's */
     default: return &c->mv[c->mv_n - 1];
     }
 }
@@ -98,7 +108,7 @@ void gli_PushMatrix(struct gl_context *c)
     GL_OUTSIDE(c);
     switch (c->matrix_mode) {
     case GL_PROJECTION: n = &c->proj_n; max = GL_PROJ_DEPTH; s = c->proj; break;
-    case GL_TEXTURE: n = &c->tex_n; max = GL_TEX_DEPTH; s = c->tex; break;
+    case GL_TEXTURE: n = &c->tex_n[c->active_unit]; max = GL_TEX_DEPTH; s = c->tex[c->active_unit]; break;
     default: n = &c->mv_n; max = GL_MV_DEPTH; s = c->mv; break;
     }
     if (*n >= max) {
@@ -115,7 +125,7 @@ void gli_PopMatrix(struct gl_context *c)
     GL_OUTSIDE(c);
     switch (c->matrix_mode) {
     case GL_PROJECTION: n = &c->proj_n; break;
-    case GL_TEXTURE: n = &c->tex_n; break;
+    case GL_TEXTURE: n = &c->tex_n[c->active_unit]; break;
     default: n = &c->mv_n; break;
     }
     if (*n <= 1) {
@@ -210,4 +220,88 @@ void gli_Frustum(struct gl_context *c, GLdouble l, GLdouble r, GLdouble b, GLdou
     m.m[11] = -1.0f;
     m.m[14] = (GLfloat)(-2.0 * f * n / (f - n));
     mult(c, &m);
+}
+
+/* ------------------------------------------------------------ the inverse, clip planes */
+
+/* the inverse by cofactors in doubles (the plane equations of 2.11 go
+ * through it once a call) */
+int gl_mat_invert(struct gl_mat *r, const struct gl_mat *mf)
+{
+    GLdouble m[16], inv[16], det;
+    int i;
+    for (i = 0; i < 16; i++) m[i] = mf->m[i];
+    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] +
+             m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] -
+             m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] +
+             m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] -
+              m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] -
+             m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] +
+             m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] -
+             m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] +
+              m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] +
+             m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] -
+             m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] +
+              m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] -
+              m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] -
+             m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] +
+             m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] -
+              m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] +
+              m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+    if (det == 0.0) {
+        memset(r, 0, sizeof *r);
+        return 1;
+    }
+    det = 1.0 / det;
+    for (i = 0; i < 16; i++) r->m[i] = (GLfloat)(inv[i] * det);
+    return 0;
+}
+
+/* 2.11: the plane (p1 p2 p3 p4) is kept in eye coordinates as
+ * (p1 p2 p3 p4) M^-1, M the modelview matrix when glClipPlane is called;
+ * a point is inside where (p'1 p'2 p'3 p'4) . (xe ye ze we) >= 0 */
+void gli_ClipPlane(struct gl_context *c, GLenum plane, const GLdouble *eq)
+{
+    struct gl_mat inv;
+    u32 k, j;
+    GL_OUTSIDE(c);
+    if (plane < GL_CLIP_PLANE0 || plane >= GL_CLIP_PLANE0 + GL_CLIP_PLANES) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    if (!eq) return;
+    k = plane - GL_CLIP_PLANE0;
+    gl_mat_invert(&inv, &c->mv[c->mv_n - 1]);   /* a singular modelview: a plane of zeros, which keeps everything */
+    for (j = 0; j < 4; j++)                  /* component j: the plane times column j of M^-1 */
+        c->st.clip[k][j] = (GLfloat)(eq[0] * inv.m[j * 4 + 0] + eq[1] * inv.m[j * 4 + 1] + eq[2] * inv.m[j * 4 + 2] +
+                                     eq[3] * inv.m[j * 4 + 3]);
+    c->dirty |= GL_D_VSCONST;
+}
+
+void gli_GetClipPlane(struct gl_context *c, GLenum plane, GLdouble *eq)
+{
+    u32 j;
+    GL_OUTSIDE(c);
+    if (plane < GL_CLIP_PLANE0 || plane >= GL_CLIP_PLANE0 + GL_CLIP_PLANES) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    if (!eq) return;
+    for (j = 0; j < 4; j++) eq[j] = c->st.clip[plane - GL_CLIP_PLANE0][j];
 }
