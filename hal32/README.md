@@ -815,8 +815,10 @@ Design decisions taken for H1 (2026-11-02):
   overlays, textures, Z buffers, execute buffers) stay with the runtime.
 - GetAvailableVidMem: no heaps, so the runtime asks GetDriverInfo
   (`GUID_MiscellaneousCallbacks`, GetAvailDriverMemory). Total = the
-  Windows-facing VRAM total (256 MB cap) less the 16 MB window the
-  primary lives in; free = total less our surfaces (`vid_used`). The
+  Windows-facing VRAM total (256 MB cap) less the window the primary
+  lives in (`fbWindow`: 31 MB from the native base, 16 MB on the VBE
+  path; 225 and 240 MB, 241 MB with the 16 MB window before
+  2026-11-15); free = total less our surfaces (`vid_used`). The
   GPU-only copies (textures' copies, render-target shadows, Z companions,
   the 3D context's buffers) have their own budget since 2026-11-10
   (`vid_gpu_used` against the core's VRAM heap beyond the window and the
@@ -929,9 +931,16 @@ Design decisions taken for H3 (2026-11-02):
   screen, which is what DirectDraw's primary is), the back buffers one
   64 KB-aligned frame apart after it. One chain at a time. While one
   exists nv50.drv keeps its SaveScreenBitmap copies out of the window
-  (nv50dd.h halFlipChain). The 16 MB window holds two 1600x1200x32
-  buffers (7.4 MB each) or four at 1024x768x32; a chain that does not fit
-  gets DDERR_OUTOFVIDEOMEMORY.
+  (nv50dd.h halFlipChain). The chain gets the window from the
+  framebuffer's base (`fbWindow`): 31 MB on the native path (the 32 MB
+  scanout window from 1 MiB, core.h `NV50_BAR1_IDENT_DEFAULT`, since
+  2026-11-15), three buffers of every native mode up to 1920x1200x32
+  (9024 KB each); 16 MB on the VBE path, where nv50.drv caps it because
+  a flip there moves the VGA CRTC start, untested past 16 MB: two
+  1600x1200x32 buffers or three at 1280x1024x32. Before 2026-11-15 the
+  native path had 15 MB, and 1920x1080x32 and 1920x1200x32 got no chain
+  at all. A chain that does not fit gets DDERR_OUTOFVIDEOMEMORY;
+  `ddtest flipat W H BPP BACKS` checks one.
 - Flip: waits for the target's GPU work, then writes the start, but not
   in the 8 lines before SCANOUT_STATUS's take_line. The display takes a
   new start when the line counter reaches the picture's height (measured

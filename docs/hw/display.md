@@ -556,6 +556,27 @@ makes the edges exact), 2026-11-08:
 - The native mode table: 640x480, 800x600, 1024x768, 1280x1024, 1600x1200,
   1920x1080, 1920x1200 at 8/16/32 bpp (21 modes). 1920x1080 and 1920x1200
   desktops look and work as they should (the owner, 2026-11-08).
+- **The scanout window is 32 MiB** (`NV50_BAR1_IDENT_DEFAULT`, BAR1's
+  identity map and `fb_gpu`, 2026-11-15; 16 MiB before). A flip chain
+  (hal32/surface.c chain_alloc) puts its buffers one frame (pitch x height
+  in 64 KiB steps) apart from the framebuffer's base, so the window from
+  1 MiB decides how many buffers a mode gets:
+
+  | Mode (native pitch) | frame | buffers in 15 MiB (16 MiB window) | buffers in 31 MiB (32 MiB window) |
+  | --- | --- | --- | --- |
+  | 1280x1024x32 (5120) | 5120 KiB | 3 | 6 |
+  | 1600x1200x32 (6400) | 7552 KiB | 2 | 4 |
+  | 1920x1080x32 (7680) | 8128 KiB | 1 | 3 |
+  | 1920x1200x32 (7680) | 9024 KiB | 1 | 3 |
+
+  Three buffers of 1920x1200x32 end at VRAM 0x1b70000 (27.44 MiB);
+  `core/tests/test_native.c test_window` checks every mode of the table
+  and SCANOUT_BASE's acceptance of the third buffer (2026-11-15). On the
+  VBE path nv50.drv hands the HAL only the first 16 MiB (`drv16/dd.c
+  dd_fb_changed`): there a flip moves the VGA CRTC start, which nothing
+  has driven past 0x400000 units. Scanning out and CPU/GPU access above
+  VRAM 16 MiB are new with this window; `ddtest flipat W H BPP BACKS`
+  (docs/testing.md) is the check on the card, not yet run.
 
 ### Flips on the native path
 

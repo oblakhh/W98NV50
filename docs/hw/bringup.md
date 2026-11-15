@@ -45,7 +45,7 @@ same values:
 | Item | Value |
 | --- | --- |
 | instance memory | 32 MiB at VRAM `0x3df00000` (the top 1 MiB left to the VBIOS), mapped linearly through BAR3's VM |
-| BAR1 | a VM with a 16 MiB identity window over VRAM 0 (the VBE scanout), at GPU address `0x4000000000` for clients |
+| BAR1 | a VM with an identity window over VRAM 0 (the scanout window; 16 MiB in these runs, 32 MiB since 2026-11-15), at GPU address `0x4000000000` for clients |
 | context program | 259 words uploaded |
 | PGRAPH context | `0x66700` bytes (419584; nouveau's `ctxvals_pos * 4`), zeroed in a `0x67000` block. The init log prints the size in hex |
 | PMC_ENABLE | ends at `dff3d113`, nouveau's value too |
@@ -55,8 +55,8 @@ same values:
 The first write to the card by our code was `nv50tool vram-test`: 1 MiB
 at VRAM 0x1000000 through linear BAR1, 0 mismatches, no DMAR/AER lines
 (2026-11-01). The init over VFIO and the VxD's init in the VM give the
-same results; the VxD also maps VRAM [0, 16 MiB) at the GPU address above
-for the scanout window.
+same results; the VxD also maps the scanout window, VRAM [0, 16 MiB) then
+and [0, 32 MiB) since 2026-11-15, at the GPU address above.
 
 ## What is ported
 
@@ -292,15 +292,28 @@ the channel continues (2026-11-01).
   list at `0x3fcdf000` (nouveau's at `0x3fbdf000`); the display engine's
   instance block at `0x3fef0000` (0x610010).
 - The VRAM heap runs from max(256 KiB, the BAR1 identity window) to the
-  carve-out. The identity window is the VBE framebuffer's geometry when
-  known, else 16 MiB (`NV50_BAR1_IDENT_DEFAULT`); its rows beyond the
+  carve-out. The identity window (the scanout window) is a fixed 32 MiB
+  (`NV50_BAR1_IDENT_DEFAULT`, 2026-11-15; 16 MiB before): the native
+  framebuffer's base at 1 MiB plus three 1920x1200x32 frames (9024 KiB
+  each in 64 KiB steps, 27.44 MiB in all), a triple-buffered flip chain
+  of the largest native mode; `core/tests/test_native.c test_window`
+  checks every mode of the native table against it. Its rows beyond the
   visible screen are where nv50.drv keeps SaveScreenBitmap copies and the
-  HAL its flip chains (`docs/hw/2d.md`, `docs/hw/display.md`). The native
-  framebuffer lives inside the window from VRAM 1 MiB.
-- The HAL splits the rest into what Windows sees (241 MB:
-  GetAvailableVidMem and DDCAPS, capped at 256 MB less the window) and a
-  GPU-only budget for its own copies (701 MB on this card), logged as
-  `VRAM budgets: ...` (VM, 2026-11-10).
+  HAL its flip chains (`docs/hw/2d.md`, `docs/hw/display.md`); on the VBE
+  path nv50.drv hands the HAL only its first 16 MiB (`drv16/dd.c
+  dd_fb_changed`). VRAM 16..32 MiB was the bottom of the heap before:
+  the first BOs after boot (pushbuffers, the display engine's buffers)
+  lived there through every DOS box round trip and VBE fallback; rule 6's
+  VBIOS ranges are the first 256 KiB and the last 1 MiB
+  (`docs/hw/card.md`).
+- The HAL splits the rest into what Windows sees (GetAvailableVidMem and
+  DDCAPS, capped at 256 MB less the window the HAL gets) and a GPU-only
+  budget for its own copies, logged as `VRAM budgets: ...`. With the
+  16 MiB window: 241 MB and 701 MB on this card (VM, 2026-11-10). With
+  the 32 MiB window the arithmetic gives 225 MB and 701 MB on the native
+  path (the window's 16 MiB come out of what Windows sees, not out of
+  the GPU's budget) and 240 MB and 686 MB on the VBE path (2026-11-15,
+  `hal32/surface.c vid_budget_init`, not yet read from a log).
 
 ## Stress results
 
@@ -323,9 +336,9 @@ Above the core, the GDI soak (`gdibench soak 60`, 2.87 million operations,
 | What | nouveau | Here | Why |
 | --- | --- | --- | --- |
 | instance memory | objects anywhere in the VRAM heap (tail first), mapped into the BAR2 VM one by one with LRU eviction | one carve-out at the top of usable VRAM (VRAM/16, 8..32 MiB, ≤ BAR3), same tail placement inside, mapped linearly into BAR3 once at BAR init | simpler CPU access, no eviction; same objects and alignments |
-| BAR1 | enabled with an empty VM; buffers mapped later | the VBE window (fb geometry if known, else 16 MiB) identity-mapped **before** 0x1708 switches BAR1 to the VM | DESIGN.md "Take over BAR1": the CPU view of scanout must not change |
+| BAR1 | enabled with an empty VM; buffers mapped later | the scanout window (32 MiB) identity-mapped **before** 0x1708 switches BAR1 to the VM | DESIGN.md "Take over BAR1": the CPU view of scanout must not change |
 | BAR teardown | `nvkm_bar_fini` turns BAR1/BAR3 back to linear | `nv50_core_open` also resets 0x1708/0x170c to 0 when it finds them set, so a Linux tool after a VM session does not read VRAM through the VxD's mappings | 2026-11-08, `docs/hw/card.md` |
-| VRAM heap | from 256 KiB | from max(256 KiB, the identity window) | the VBE framebuffer is in use |
+| VRAM heap | from 256 KiB | from max(256 KiB, the identity window) | the scanout window (desktop, flip chains, SaveScreenBitmap) is in use |
 | VM | one VMM per client, page size chosen per allocation with page_block separation | one VM shared by every channel; fixed windows for 4 KiB (512 MiB..256 GiB) and 64 KiB pages (256 GiB..1 TiB) | DESIGN.md: no per-process isolation on Win98; windows give page_block's guarantee |
 | page tables | freed with their last PTE | kept | 1 MiB per 512 MiB of small-page VA; no PDE churn |
 | VRAM types | `nvkm_mm` with type separation | untyped (type 0x01 only) | owner's decision 2026-11-10 |
@@ -517,9 +530,6 @@ Used with nouveau's literal and a citation; for the rnndb snapshot owner:
   (docs/hw/registers.md).
 - Does the card invalidate PFIFO's TLB on a channel switch (nouveau never
   flushes VM engine 5)? Our extra flush is harmless if it does.
-- Which VBE framebuffer size to keep identity-mapped in BAR1 when the
-  geometry is unknown (16 MiB default); the native path's chains want
-  more than the 15 MiB the window leaves above the 1 MiB base.
 - The cost of REF_CNT's wait for idle at every kick against the 3D
   QUERY_GET fence for 2D copies has not been measured on the card.
 - Whether the fast GDI path's per-operation cost (about 18-20 us of CPU

@@ -163,11 +163,11 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
 **VRAM layout** (1 GiB card, `core/bo.c nv50_vram_init`, `core/instmem.c`):
 
 ```
- 0          256 KiB    1 MiB                16 MiB                       991 MiB  1023 MiB  1 GiB
+ 0          256 KiB    1 MiB                32 MiB                       991 MiB  1023 MiB  1 GiB
  |  VBIOS   |          | native desktop ... |  VRAM heap (first fit,      | instance | VBIOS |
  | (rule 6) |          | flip chains,       |  untyped): every BO         | memory   | tail  |
  |          |          | off-screen GDI     |                             | 32 MiB   | 1 MiB |
- |<------ scanout window: BAR1 [0, 16 MiB) identity, GPU VA fb_gpu ----->|
+ |<------ scanout window: BAR1 [0, 32 MiB) identity, GPU VA fb_gpu ----->|
  VBE desktop starts at 0
 ```
 
@@ -179,12 +179,17 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
 - **The scanout window.** `[0, bar1_ident)` is identity-mapped in BAR1
   before `0x1708` switches BAR1 to its VM, so the CPU's view of the VBE
   framebuffer does not change when the core takes the card over
-  (DESIGN.md "Take over BAR1"). `bar1_ident` is the VBE framebuffer's size
-  when the core knows it, else 16 MiB (`NV50_BAR1_IDENT_DEFAULT`; the VxD
-  does not know it at open). The window is also mapped into the GPU VM at
-  `fb_gpu` with 64 KiB pages, so the 2D engine can draw on the screen. It
-  holds the desktop (at VRAM 0 on the VBE path, at 1 MiB in a native mode,
-  API 5), DirectDraw flip chains and nv50.drv's SaveScreenBitmap copies.
+  (DESIGN.md "Take over BAR1"). `bar1_ident` is a fixed 32 MiB
+  (`NV50_BAR1_IDENT_DEFAULT`): the native base (1 MiB) plus three
+  1920x1200x32 frames, a triple-buffered flip chain of the largest native
+  mode (`core/tests/test_native.c test_window` checks every mode). The
+  window is also mapped into the GPU VM at `fb_gpu` with 64 KiB pages, so
+  the 2D engine can draw on the screen. It holds the desktop (at VRAM 0 on
+  the VBE path, at 1 MiB in a native mode, API 5), DirectDraw flip chains
+  and nv50.drv's SaveScreenBitmap copies. On the VBE path nv50.drv hands
+  the HAL only the window's first 16 MiB for chains (`drv16/dd.c
+  dd_fb_changed`: a flip there moves the VGA CRTC start, untested past
+  16 MiB).
 - **The VRAM heap** (`core/vram.c`) is a first-fit allocator with
   free-list coalescing and 4 KiB granularity (`vram_alloc` from the head,
   `vram_alloc_tail` from the tail). It is **untyped** by owner decision: all
@@ -244,7 +249,7 @@ uses it for the 16-bit Z buffer's staging buffer and twin.
 system arena, readable and writable from ring 3 in every process. The core
 hands clients linear addresses in the `*_lin` fields of api.h: `bar1_lin`
 (the BAR1 mapping), `cpu_lin = bar1_lin + bar1_off` for a CPU-mapped BO
-(BAR1 VM: the 240 MiB above the identity window are a VA heap for
+(BAR1 VM: the 224 MiB above the identity window are a VA heap for
 `NV50_BO_FLAG_CPU_MAP` BOs, so CPU access is not limited to the first
 256 MiB of VRAM), `pb_lin`/`ib_lin`/`fence_lin` (the channel's buffers,
 core-owned VRAM BOs mapped the same way), `ctrl_lin` (the channel's

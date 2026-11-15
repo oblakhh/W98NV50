@@ -340,8 +340,15 @@ Also in this track:
   (bit 12); never seen set.
 - **Does the card invalidate PFIFO's TLB on a channel switch?** nouveau
   never flushes VM engine 5; our extra flush is harmless.
-- **Which VBE framebuffer size to keep identity-mapped** in BAR1 when the
-  geometry is unknown (16 MiB default).
+- **The 32 MiB scanout window on the card** (`NV50_BAR1_IDENT_DEFAULT`,
+  2026-11-15, written and unit-tested; docs/hw/display.md "Framebuffer
+  placement"): not run yet. Closes with the boot logs (`32768 KiB
+  identity window`, nv50.drv's `window 31744 KB`, the HAL's `225 MB for
+  Windows' surfaces`), `ddtest` whole and `ddtest flipat` at
+  1920x1200x32 with 1 and 2 back buffers, 1920x1080x32 and 1600x1200x32
+  with 2 in the VM, a picture of the third buffer, a DOS box round trip,
+  `NativeDisplay=0` (`window 16384 KB (VBE path)`), and `flipat 1920 1080
+  32 2` on the i3.
 - **PBUS MMIO read faults** (0x1100 bit 3): the full set of addresses in
   nv50tool's dump ranges that raise one, and what `nv50tool dump` should
   do about them. Under nouveau only a rate-limited sample is visible, all

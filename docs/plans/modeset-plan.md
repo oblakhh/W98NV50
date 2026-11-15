@@ -324,9 +324,9 @@ has the mechanics; api.h is v4). Decisions, with what they rest on:
   DriverInit) only reads: ROM, DCB, EDID over I2C. The engine init
   happens inside the first MODE_SET (PhysicalEnable), so if it blanks
   the VBIOS's picture the native mode follows at once.
-- **Framebuffer.** Inside the scanout window `[0, bar1_ident)` (16 MiB
-  default; BAR1 offset 0, fb_gpu, the HAL's flip chains at 64 KiB
-  steps), pitch = width * bytes rounded to 256, but *from VRAM 1 MiB*
+- **Framebuffer.** Inside the scanout window `[0, bar1_ident)` (32 MiB
+  since 2026-11-15, 16 MiB before; BAR1 offset 0, fb_gpu, the HAL's flip
+  chains at 64 KiB steps), pitch = width * bytes rounded to 256, but *from VRAM 1 MiB*
   (`NV50_NATIVE_FB_OFFSET`, API 5, review fix 2026-11-08): the first
   256 KB are the VBIOS's VGA planes, font and its own EVO instance block
   (0x610010 = 1 at boot), and the desktop at VRAM 0 overwrote them (the
@@ -344,7 +344,11 @@ has the mechanics; api.h is v4). Decisions, with what they rest on:
   1920x1200x32 (8.8 MiB) still fits; the window for chains is 15 MiB
   (three 1280x1024x32 frames exactly, two 1600x1200x32; one 1920x1200x32,
   as before: DirectDraw reports OUTOFVIDEOMEMORY); raising
-  `NV50_BAR1_IDENT_DEFAULT` is a follow-up. The VxD logs `MODE_SET ->
+  `NV50_BAR1_IDENT_DEFAULT` is a follow-up. Done 2026-11-15: the window
+  is 32 MiB, 31 MiB for chains from the base (three 1920x1200x32 frames,
+  `core/tests/test_native.c test_window`; the VBE path keeps 16 MiB for
+  chains, `drv16/dd.c dd_fb_changed`; docs/hw/display.md "Framebuffer
+  placement"). The VxD logs `MODE_SET ->
   ... at VRAM x`, nv50.drv `framebuffer at VRAM offset x: selector ...`
   and `dd: framebuffer at VRAM x` at every set, so a dark screen with the
   picture at the wrong base is read from the logs.
