@@ -58,17 +58,6 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
    and the windowed box is not stale after it, without a mini-VDD; so it
    does on the i3 PC without the VM's aids and without the retry
    (2026-11-15, `docs/hw/display.md` "Release and DOS boxes"). Left:
-   - **the capture card sometimes shows no signal in a full-screen DOS
-     box on the i3**: 5 of 30 switches to full screen (2026-11-15: 0 of
-     5, 3 of 10 with the display recovery code, 2 of 10 with the build
-     before it) stayed "no signal" for the 30 s the check waits; the way
-     back to the desktop worked every time. The engine state the driver
-     logs before and after its release (0x610200, 0x6194e8, INTR_1,
-     0x610010, the SORs, head 0's raster 800x525) is the same for good and
-     bad switches, and the driver touches nothing while the box is full
-     screen. Whether the screen is dark or only the capture card does not
-     lock onto the VBIOS's text mode: the analog monitor during such a
-     switch, or a second capture;
    - the mini-VDD functions (`docs/plans/modeset-plan.md` "DOS boxes on
      bare metal") are still unregistered: nothing seen needs them, the
      release comes after the VBIOS's takeover and that works. Whether a
@@ -185,9 +174,6 @@ Also in this track:
 
 ### To confirm in the VM (written and unit-tested, not yet run there)
 
-- **Hardware point size and sprites** (MaxPointSize 64): d3d8test's
-  `points:` lines and 3DMark2001's Point Sprites (12.0 to 35.8 MSprites/s)
-  passed on 2026-11-09; still to see: PointSprites.exe with hardware VP.
 - **The texture-register group rule**: measured 2026-11-08 (APS, 110 1:1
   frames: 0 blocks with the aligned placement, 18 in 15 frames with the
   old one, PsDebug 0x10; docs/hw/3d.md); left: 0x30 (old placement, a wait
@@ -245,20 +231,11 @@ Also in this track:
   (`_VC_` modes, Z24_C8 / Z32_S8_C8: out of scope); alpha-to-coverage
   (`MULTISAMPLE_CTRL` bit 0) as a later tab checkbox; a setting change
   while a game runs takes effect at the next chain.
-- **Shader resources under shader-heavy games**: the shader token arena
-  (2 MB, 1024 entries) and the program cache (160 entries, 512 KB code per
-  stage) under games that create hundreds of shaders (UT2003); shader
-  tables are shared across processes and freed only at ContextDestroy.
 - **Vertex attribute formats** UBYTE4 (USCALED) and D3DCOLOR as shader
   inputs: parsed, never fetched on the card for vertex shaders (settle with
   a d3d8test skinning-index scene).
-- **Clip planes with a user vertex shader**: a ClipMirror-like scene with a
-  VS on the card is still to test (the plane space and the epilogue exist).
 - **Runtime behaviour once VertexShaderVersion != 0**: whether the runtime
   still refuses SKIP / non-FVF declaration types for fixed-function use.
-- **UT2003 demo**: occasional frame drops (not measured); to recheck on
-  hardware vertex shaders (the owner played it before the vertex-shader
-  caps).
 - **3DMark2000**: the Image Quality tests (0 of 2 in the default run), a
   run at 32 bpp or another resolution; the CPU test "cannot run" (exact
   message not read; the guest CPU has SSE and 98 SE enables it, so the
@@ -318,17 +295,6 @@ Also in this track:
   VBIOS scales; the counter counts the panel's lines while the head's
   timing registers show a stale VGA timing), which nothing can convert; the
   VBE path cannot choose a scaling mode (the VBIOS stretches); no gamma.
-- **Display Properties' refresh list**: in the VM (2026-11-15) the
-  Adapter tab shows no "Refresh rate" box; the VxD's `MODES\32\1024,768`
-  holds `@="60"` and `RefreshRate="75"` (the VM's primary is analog
-  without EDID: one rate). Whether desk.cpl shows the box only when a
-  mode lists several rates is to check with a screen whose EDID offers
-  several (the i3's analog monitor as primary, or the EIZO). Flip pacing
-  with the second screen on is settled: the i3's ddtest (flip and vsync
-  cases, secondary up) passes, 2026-11-15.
-
-## 6. GPU core and hardware questions (`core/`, `docs/hw/`)
-
 - **Card B's fan tachometer** (GPIO 7, FAN_TACH) is not read:
   `core/therm.c` could report the fan's RPM on such boards. Card A has no
   tachometer GPIO.
@@ -351,11 +317,20 @@ Also in this track:
   bottom half green (CPU through BAR1). In the VM `ddtest` whole passes
   (273, 0 failures); `flipat` at 1920x1200, 1920x1080 and 1600x1200 cannot
   run there now: card B sees only an analog screen without EDID (9 of 21
-  modes, up to 1024x768), so SetDisplayMode refuses. Left: 1920x1200x32
-  with 1 and 2 back buffers on a screen that offers it (the EIZO on card
-  B's DVI), `NativeDisplay=0` (`window 16384 KB (VBE path)`), a DOS box
-  round trip with this build, and `make hw-test` (the larger identity
-  range at BAR init) on a card fresh since boot.
+  modes, up to 1024x768), so SetDisplayMode refuses. With the EIZO on
+  card B's DVI-D (2026-11-15): `flipat` 1920x1200x32 with 1 and 2 back
+  buffers, 1920x1080x32 and 1600x1200x32 with 2 pass (the third buffer
+  at VRAM 12a0000), and the 60 s HOLD has the head scanning the buffer at
+  12a0000 (the picture there not looked at; on the i3 the capture card
+  showed it right). The i3's DOS box round trips with this build: every
+  MODE_SET 0. `NativeDisplay=0` on the i3 (2026-11-15): `dd: framebuffer
+  at VRAM 00000000 ... window 16384 KB (VBE path)`, the HAL's budgets 240 /
+  686 MB; `flipat 1600 1200 32 1` and `1024 768 32 2` pass; `1600 1200 32
+  2` (22 MB) is refused by the HAL as the cap intends, and DirectDraw then
+  builds the chain itself in system memory (the front at 7ffc5000) whose
+  flips never move the display start: `flipat` counts that as 3 failures
+  where it should say "emulated" (a test-side fix). Left: `make hw-test`
+  (the larger identity range at BAR init).
 - **PBUS MMIO read faults** (0x1100 bit 3): the full set of addresses in
   nv50tool's dump ranges that raise one, and what `nv50tool dump` should
   do about them. Under nouveau only a rate-limited sample is visible, all

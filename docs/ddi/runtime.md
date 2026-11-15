@@ -893,7 +893,11 @@ observed: a DX8-level driver announces no query types and none arrived.
   1920x1080 and 1920x1200 desktops became choosable after their `MODES`
   keys were added with regedit (the installed INF predated them,
   2026-11-08). The VxD writes the primary's refresh rates into `MODES`
-  after a successful MODE_LIST (`vxd/registry.c`). The DRV takes the
+  after a successful MODE_LIST (`vxd/registry.c`). Display Properties'
+  Adapter tab shows its "Refresh rate" box from them: with the EIZO on
+  DVI-D (EDID range 59-61 Hz) it offers "Adapter default", "Optimal" and
+  "60 Hz"; with an analog screen without EDID (one rate, `@="60"`) the box
+  is not there (VM, 2026-11-15). The DRV takes the
   refresh Windows asks for from DISPLAYINFO (85 Hz asked on a screen whose
   EDID stops at 75: set at 75, 2026-11-09).
 - **16 colours means vga.drv**: the INF's `MODES\4\640,480` entry names

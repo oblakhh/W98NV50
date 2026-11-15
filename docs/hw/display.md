@@ -726,6 +726,18 @@ makes the edges exact), 2026-11-08:
   release pushes nothing; at the return the handover takes 4 us and the
   core init sees the channel busy once more (`c909001b`) before it
   settles at `490a001b` after 34 ms.
+- **The capture card sometimes shows no signal in a full-screen DOS box
+  while the card drives it** (the i3, 2026-11-15): 12 of 67 switches to
+  full screen stayed "no signal" for the 30 s the check waits, with every
+  build of the day (also the one before the display recovery code). With
+  `regpeek` reading the engine from Windows during each full-screen phase,
+  the one dark switch of 32 read the same as all good ones: SOR0 powered
+  (0x61c004 `00000001`), head 0 scanning (0x616340's line count moving),
+  the VBIOS's 800x525 text raster armed (0x610af8 `020d0320`, 25.18 MHz),
+  the VBIOS holding EVO (0x6194e8 `0x803`, 0x610200 `0d07001b`). The card
+  sends the picture; the capture card does not always lock on it (25.18
+  MHz is at TMDS's 25 MHz minimum, inferred). The way back to the desktop
+  worked every time. Not ours; a monitor on that port would show it.
 - **DOS programs in graphics modes** (the i3, 2026-11-15, `VGATEST 5`
   started windowed through nvagent): the box goes full screen at the mode
   13h set, the bars show (320x200 in the capture card's frame), VBE 3.0's

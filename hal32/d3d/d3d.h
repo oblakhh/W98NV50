@@ -85,7 +85,7 @@ typedef struct {
     D3DMATRIX world[4];                 /* WORLD, WORLD1..3 */
     D3DMATRIX view, proj, texm[FF_MAX_STAGES];
     D3DMATERIAL7 mat;
-    float clipplane[8][4];              /* user clip planes, world space (SETCLIPPLANE) */
+    float clipplane[8][4];              /* user clip planes as SETCLIPPLANE gives them: world space (fixed function), clip space with a vertex shader */
     struct { BYTE used, on; DWORD index; D3DLIGHT7 l; } light[D3D_MAX_LIGHTS];
     BYTE light_map[FF_MAX_LIGHTS];      /* enabled light k (key state order) -> light[] index */
     BYTE light_order[FF_MAX_LIGHTS];    /* ff_build_keys: constant slot -> enabled light k */

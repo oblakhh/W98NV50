@@ -297,6 +297,11 @@ Design decisions taken for D4 (2026-11-03):
   view space with the inverse of VIEW; the vertex programs write one
   IR_SEM_CLIPDIST output per enabled plane, which the linkage maps right
   after the position (SEMANTIC_CLIP, CLIP_DISTANCE_ENABLE), as Mesa does.
+  With a vertex shader bound the planes are in clip space as D3D has it:
+  uploaded unchanged, the shader's epilogue writes dp4(oPos, plane)
+  (shader/frontend/d3dsm.c), the enable mask is part of the program key;
+  d3d8test's four "vs_1_1: ... clip planes" scenes (oPos.w 2, WORLD and VIEW
+  not identity, planes changed between draws) pass in the VM, 2026-11-15.
 - SETTRANSFORM (DX7 numbers 1-6 and 16-23, and DX8's 256+n), CREATELIGHT,
   SETLIGHT and SETMATERIAL fill the context's shadow (d3d/tnl.c); before
   a draw of untransformed vertices the vertex program's constants are

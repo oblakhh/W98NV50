@@ -714,10 +714,19 @@ the games disk.
   gets XYZRHW draws).
 - The owner played it (2026-11-07): "looks great", the frame rate good
   most of the time with some drops (not measured).
-- Open: whether it switches to hardware vertex shaders when vs 1.1 is
-  advertised, and how it then runs; how the shader arena (2 MB, 1024
-  entries) and the program cache (160) fare with a game that creates
-  hundreds of shaders.
+- **With vs 1.1 advertised it takes hardware T&L, not vertex shaders**
+  (the VM, 2026-11-15, the demo's own benchmarks, `Benchmark\flyby-antalus.bat`
+  and `botmatch-antalus.bat`, 1024x768x32): its draws use DX8 vertex
+  declarations without code (odd handles 3..11, FVF 0) and the HAL's
+  generated fixed-function vertex programs; no XYZRHW draw is left; it
+  creates its own ps 1.1 pixel shaders (5 logged, up to 73 instructions);
+  no application vertex shader (the HAL logs them; this boot logged 20 of
+  d3d8test's). The shader arena never filled; the program cache reset once
+  ("after 160 programs") and went on. Fly-by Antalus: 1.1 / 239.7 / 9722
+  fps (min / average / max; the minimum is the level start), botmatch
+  Antalus with 12 bots: 157.7 / 241.7 / 531.9 fps, no FAULT, no [E].
+  The batch files return at once under COMMAND.COM (Windows programs do
+  not block it): wait for `Benchmark\Results\avgfps-*.log`.
 
 ## Other programs
 
@@ -830,6 +839,11 @@ Samples Path` registry value; the samples' default windowed 400x300x32
 device. Judged by screen dumps through BAR1 (2026-11-07, not in the
 repository). Table: tests/sdk/README.md.
 
+- **PointSprites** on "HAL (hw vp)" (2026-11-15, the VM, windowed
+  400x300x32 D16): 422 fps, the sparks drawn as textured point sprites
+  with their reflection, no FAULT and no [E] line. Hardware vertex
+  processing with point sizes was the last unrun part of the point-sprite
+  caps (MaxPointSize 64).
 - **CD3DFont** (in every sample) records a state block, captures it and
   applies two per text draw. With state blocks ignored its alpha test and
   blending stayed set: BumpUnderWater, OptimizedMesh, ShadowVolume and
