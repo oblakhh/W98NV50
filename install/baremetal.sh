@@ -34,7 +34,7 @@ bin $B/nvset/nvset.exe      NVSET.EXE
 bin $B/nvagent/nvagent.exe  NVAGENT.EXE
 # the test programs (their lines go into the log ring on a PC; NVLOG collects them)
 mkdir -p "$K/BENCH"
-for t in ddtest d3dtest d3d8test gdibench dispprobe xmmtest glprobe; do
+for t in ddtest d3dtest d3d8test gdibench dispprobe xmmtest glprobe regpeek; do
   T=$(echo $t | tr a-z A-Z)
   bin $B/$t/$t.exe BENCH/$T.EXE
 done
