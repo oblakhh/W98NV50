@@ -169,6 +169,7 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `clocks [--rom f]` | the PLLs as set and the VBIOS performance levels | no |
 | `therm [auto\|fixed N\|vbios] [s]` | the fan control of `core/therm.c` over VFIO for s seconds, the PWM put back as found at the end | yes |
 | `vram-test` | heap allocation, 1 MiB written and read back through BAR1 | VRAM only |
+| `vbe-fb` | where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points before and after `init`: 4096 words at six offsets against BAR1 and against instance memory through the PRAMIN window (docs/hw/display.md "Framebuffer address") | reads only; runs `init` |
 | `init` | full bring-up through PGRAPH (`nv50_core_init`), a summary | yes |
 | `chan-test` | init, a channel, M2MF/2D/3D bound, three fence round trips | yes |
 | `fill-test` | init, a 2D solid rectangle into a 256x64 A8R8G8B8 buffer, every pixel read back | yes |
@@ -197,7 +198,13 @@ its first idle read as up, nouveau's wait: after a DOS box's re-take
 about every second set dies), `--stick-intr` (the next supervisor
 request left unacked: the storm guard trips, the rest is polled),
 `--fallback 0|1|2` (the mode set's give-up B: re-init and LEAVE, the old
-FULL release, LEAVE without the re-init). In the VM and on a PC the
+FULL release, LEAVE without the re-init). The tool's own beside them:
+`--fail-init-count N` (`--fail-init` fails the next N inits only; without
+it every init of the run fails and the ladder ends in its give-up, with
+1 it is the VxD's `DispTest` kind 3) and `--skip-super-at 2|3` (the
+request of that stage of the run's first mode set is dropped: a watcher
+thread arms `--skip-super 1` when the stage before it has run; a lost
+stage 2 or 3 is recoverable, a lost stage 1 is not). In the VM and on a PC the
 same through the registry, DWORDs under `HKLM\Software\nvlegacy\nv50`
 that nv50core.vxd reads at every MODE_SET: `DispTest` = kind << 8 |
 count, armed once per value (the same value again does nothing; delete

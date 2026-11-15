@@ -8,6 +8,11 @@
  *                               in the same format as the nouveau dumps in ref/dumps/
  *   nv50tool rom <file>         save the 64 KB VBIOS shadow at PROM to a file
  *   nv50tool vram-test          allocate, write, read back through BAR1 (bo.c, no GPU engines)
+ *   nv50tool vbe-fb             read only: where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points, before
+ *                               init (BAR1/BAR3 linear, the VBIOS's state) and after it (BAR3 a VM over
+ *                               instance memory): 4096 words at six offsets against VRAM through BAR1 and
+ *                               against instance memory through the PRAMIN window (docs/hw/display.md
+ *                               "Framebuffer address")
  *   nv50tool init               full bring-up through PGRAPH (nv50_core_init), print a summary
  *   nv50tool chan-test          init, create a channel, bind M2MF/2D/3D, three fence round trips
  *   nv50tool fill-test          init, NV50_2D solid rectangle into a VRAM BO, read back via BAR1
@@ -67,6 +72,11 @@
  *   native-set: --fail-set N (the next N sets fail before they push), --early-take (the next core init takes
  *   its first idle read as up, nouveau's wait), --stick-intr (the next supervisor request left unacked: the
  *   storm guard trips), --fallback 0|1|2 (the mode set's give-up B: re-init and LEAVE, FULL, LEAVE as it is)
+ *   --fail-init-count N (--fail-init fails the next N inits only, as the VxD's DispTest kind 3 does with 1;
+ *   without it every init of the run fails and the ladder ends in its give-up),
+ *   --skip-super-at 2|3 (the tool's own, with one set per run): the request of that stage of the first mode set is
+ *   dropped; a watcher thread arms --skip-super 1 when the stage before it has run (--skip-super N alone drops
+ *   the next N requests from stage 1 on, and a dropped stage 1 ends busy for good: docs/hw/display.md)
  *
  * The phase-1 commands are ports of nouveau's bring-up, verified on the card
  * since phase 1 (docs/hw/bringup.md).
@@ -89,8 +99,37 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 static struct nv50_core core;
+
+/* --skip-super-at N: nv50_disp_hooks.skip_super counts requests from the
+ * next one, which is stage 1 of the first set. To lose stage 2 or 3
+ * instead, this thread watches the engine's count of stages run and arms
+ * the hook when stage N - 1 has finished (the count goes up after the
+ * stage's ack; the main thread's next poll is at least 10 us away). It
+ * arms once and only on the exact count, so a missed moment drops nothing. */
+static u32 skip_super_at;
+static void *skip_super_watch(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        struct nv50_disp *volatile *dp = (struct nv50_disp *volatile *)&core.disp;
+        struct nv50_disp *d = *dp;
+        u32 run;
+        if (!d) continue;
+        run = *(volatile u32 *)&d->super_run;
+        if (run + 1 == skip_super_at) {
+            nv50_disp_hooks.skip_super = 1;
+            fprintf(stderr, "nv50tool: --skip-super-at %u: armed after %u stage(s)\n", skip_super_at, run);
+            return NULL;
+        }
+        if (run >= skip_super_at) {
+            fprintf(stderr, "nv50tool: --skip-super-at %u: missed (%u stages run already), nothing armed\n", skip_super_at, run);
+            return NULL;
+        }
+    }
+}
 
 static int cmd_info(void)
 {
@@ -1299,6 +1338,59 @@ static int cmd_native_set(struct nv50_core *c, const char *src, u32 hold, const 
     return 0;
 }
 
+/* vbe-fb: every VBE mode's PhysBasePtr is BAR3 + 16 MiB. Which memory is
+ * behind it, before and after nv50_core_init? Reads only: BAR3 + 16 MiB +
+ * off against BAR1 + off (VRAM off: BAR1 is linear before init and the
+ * identity window after it) and, after init, against instance memory +
+ * 16 MiB + off read through the PRAMIN window (0x1700), which does not go
+ * through BAR3's VM. A block of zeros or ones compares equal with
+ * anything, so the count of words that are neither is printed. */
+#define VBEFB_BASE  0x1000000u
+#define VBEFB_WORDS 4096u
+static void vbe_fb_pass(const char *when, int after_init)
+{
+    static const u32 offs[] = { 0x000000, 0x020000, 0x100000, 0x200000, 0x800000, 0xfe0000 };
+    u32 k, i;
+    printf("%s: 0x1700 %08x  0x1704 %08x  0x1708 %08x  0x170c %08x\n", when, nv_rd32(&core, 0x1700), nv_rd32(&core, 0x1704),
+           nv_rd32(&core, 0x1708), nv_rd32(&core, 0x170c));
+    for (k = 0; k < NV_ARRAY_SIZE(offs); k++) {
+        u32 off = offs[k], eq1 = 0, eqi = 0, live = 0, first = 0, first1 = 0, firsti = 0;
+        nv_bool saved = core.bar3_ready;
+        for (i = 0; i < VBEFB_WORDS; i++) {
+            u32 a = os_rd32(&core.bar3, VBEFB_BASE + off + i * 4);
+            u32 b = os_rd32(&core.bar1, off + i * 4);
+            u32 m = 0;
+            if (after_init) {
+                core.bar3_ready = NV_FALSE;                 /* through the PRAMIN window, not BAR3 */
+                m = nv50_instmem_rd32(&core, core.im_base + VBEFB_BASE + off + i * 4);
+                core.bar3_ready = saved;
+            }
+            if (!i) { first = a; first1 = b; firsti = m; }
+            if (a == b) eq1++;
+            if (a == m) eqi++;
+            if (a != 0 && a != 0xffffffffu) live++;
+        }
+        printf("  BAR3+16M+%06x: %4u of %u words equal BAR1+%06x (VRAM %06x)", off, eq1, VBEFB_WORDS, off, off);
+        if (after_init)
+            printf(", %4u equal instmem+16M+%06x (VRAM %llx)", eqi, off, (unsigned long long)(core.im_base + VBEFB_BASE + off));
+        printf("; %u neither 0 nor ~0; first word %08x / BAR1 %08x", live, first, first1);
+        if (after_init) printf(" / instmem %08x", firsti);
+        printf("\n");
+    }
+}
+
+static int cmd_vbe_fb(void)
+{
+    int r;
+    if (!core.bar3.size || !core.bar1.size) { fprintf(stderr, "vbe-fb: BAR1 or BAR3 not mapped\n"); return 1; }
+    vbe_fb_pass("before init (BARs linear)", 0);
+    if ((r = bringup_init(&core)) != 0) return r;
+    printf("instmem: %llu KiB at VRAM %llx, %llu KiB in use, BAR3 %u MiB\n", (unsigned long long)(core.im_size >> 10),
+           (unsigned long long)core.im_base, (unsigned long long)(core.instmem.used >> 10), (u32)(core.bar3.size >> 20));
+    vbe_fb_pass("after init (BAR3 a VM over instmem)", 1);
+    return 0;
+}
+
 static int parse_scale_api(const char *s, u32 *v)
 {
     if (!strcmp(s, "centre") || !strcmp(s, "center") || !strcmp(s, "centered") || !strcmp(s, "none")) *v = NV50_SCALE_CENTRE;
@@ -1374,6 +1466,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--no-cursor")) nv50_disp_hooks.no_curs = 1;
         else if (!strcmp(argv[i], "--fail-init") && i + 1 < argc) nv50_disp_hooks.fail_init = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--skip-super") && i + 1 < argc) nv50_disp_hooks.skip_super = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--fail-init-count") && i + 1 < argc) nv50_disp_hooks.fail_init_count = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--skip-super-at") && i + 1 < argc) skip_super_at = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--fail-set") && i + 1 < argc) nv50_disp_hooks.fail_set = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--early-take")) nv50_disp_hooks.early_take = 1;
         else if (!strcmp(argv[i], "--stick-intr")) nv50_disp_hooks.stick_intr = 1;
@@ -1382,7 +1476,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -1393,6 +1487,12 @@ int main(int argc, char **argv)
         return 1;
     }
     core.force_init = force ? NV_TRUE : NV_FALSE;
+    if (skip_super_at) {
+        pthread_t th;
+        if (skip_super_at < 2 || skip_super_at > 3) { fprintf(stderr, "--skip-super-at takes 2 or 3\n"); nv50_core_close(&core); return 2; }
+        if (pthread_create(&th, NULL, skip_super_watch, NULL)) { perror("pthread_create"); nv50_core_close(&core); return 1; }
+        pthread_detach(th);
+    }
     if      (!strcmp(argv[1], "info"))      r = cmd_info();
     else if (!strcmp(argv[1], "bios-trace")) r = cmd_bios_trace(&core, NULL);
     else if (!strcmp(argv[1], "post"))      r = cmd_post(&core, force);
@@ -1410,6 +1510,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "rom"))       r = cmd_rom(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "therm"))     r = cmd_therm(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "vram-test")) r = cmd_vram_test();
+    else if (!strcmp(argv[1], "vbe-fb"))    r = cmd_vbe_fb();
     else if (!strcmp(argv[1], "init"))      r = bringup_init(&core);
     else if (!strcmp(argv[1], "chan-test")) r = bringup_init(&core) || bringup_chan_test(&core);
     else if (!strcmp(argv[1], "fill-test")) r = bringup_init(&core) || bringup_fill_test(&core);
