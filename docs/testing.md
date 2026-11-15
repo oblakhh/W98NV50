@@ -28,7 +28,10 @@ in this order:
 1. `gen-stale`: the register-header generator's unit tests
    (`core/hw/gen/test_gen_regs.py`), then a fresh generation into
    `build/gen/` diffed against the committed `core/hw/*.h` ("core/hw/X is
-   stale: run make gen" on a difference).
+   stale: run make gen" on a difference), and the GL entry table
+   regenerated from `gl/gen/gl11.in` and `gl_impl.in` into
+   `build/gen-gl/` diffed against `gl/gen/gl_entries.[ch]` ("run make
+   gen-gl").
 2. Every test binary, each with `NV50_TRACE_DIR=build/traces`; each prints
    its checks and `ok`, or fails with a non-zero exit, which stops the run:
    - **core** (`core/tests/`, the MMIO-function core over the fake OS layer
@@ -69,7 +72,24 @@ in this order:
    - **HAL pieces on Linux** (`hal32/tests/`): `test_hidx`, `test_hown`, `test_idx`,
      `test_legacy`, `test_texconv`, `test_vtx`, `test_zconv`;
    - **simgpu's own tests**: `test_simgpu_fifo`, `test_simgpu_gr`,
-     `test_simgpu_mmio`, `test_simgpu_vm`.
+     `test_simgpu_mmio`, `test_simgpu_vm`;
+   - **the OpenGL driver** (`gl/tests/`, phase 8 G1), over `fake.c`, an
+     OS layer whose channel decodes every submission and carries out the
+     3D clears and the 2D blits on the buffers: `test_gl_util` (the log
+     formatter, sqrt and sin/cos without libm against libm),
+     `test_gl_table` (the generated table against `gl/gen/gl11.in`, the
+     stubs' error and log line, the strings, no extension),
+     `test_gl_state` (initial values and errors through glGet, every
+     emitter's methods: the y-flipped viewport, scissor rows, faces,
+     depth, stencil, blending, masks, clears; context and drawable
+     switches), `test_gl_matrix` (the matrix entries against GL's
+     formulas, the stacks; the fixed-function vertex program in the
+     interpreter with ffmap's constants), `test_gl_imm` (immediate mode
+     for all ten primitive types, the ring layout, ffmap's keys),
+     `test_gl_read` (glReadPixels in every colour format, both types and
+     every alignment at BGRA8 and B5G6R5, the copy out),
+     `test_gl_scenes` (every card scene through gl/ without a GL error;
+     the clear scenes pass on the host).
 3. The golden MMIO traces: `mmt2trace.py check core/tests/traces
    build/traces` ("mmt2trace: 6 golden traces match"), then the
    self-tests of `mmt2trace.py` and `nvapeek2dump.py`.
@@ -139,8 +159,9 @@ first failure:
 | C2 | `shader-gpu comp render write2d exhaust stale` | colour compression tags |
 | C4 | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
 | Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
+| phase 8 G1 | `gl-gpu` | gl/ on the card: the GL scenes `basic`, `xform`, `raster`, `read` at 64x48 and 67x53 BGRA8 (d24s8) and 67x53 B5G6R5 (d16), then `present` (2.5) |
 
-It ends with **`hw tests passed`**. `shader-gpu bw` and `zconv time` stay
+It ends with **`hw tests passed`** (2 min with gl-gpu, 2026-11-15). `shader-gpu bw` and `zconv time` stay
 out: they print numbers that move with host load and judge nothing. A
 new card test joins `hw-test.sh` only after its first card run was clean.
 
@@ -299,6 +320,29 @@ Debugging switches (environment): `GPU3D_TRACE=1`, `GPU3D_CODE_RING=bytes`,
 what earlier programs, even earlier processes, left in them, so a test
 that expects a leftover-free register file can pass by accident
 (2026-11-03).
+
+### 2.6 gl-gpu
+
+`build/gl-gpu [group|group/name ...]` runs the OpenGL driver `gl/` on the
+card through the in-process core (docs/plans/opengl-plan.md G1): the
+conformance scenes of `gl/tests/scenes.c` (the same file G2's `gltest`
+runs in the guest), each a small picture read back with glReadPixels and
+compared with a model of GL's rules the scene computes (pixel centres,
+window row 0 the lowest, the provoking vertex, facing, the fill rule,
+colour quantisation). Groups: `basic` (clears, viewport, scissor,
+points, lines, the polygon primitives, smooth and flat shading, culling,
+pixel centres, the fill rule, dither, errors), `xform` (ortho, frustum,
+transforms, the stacks, depth range, clipping, an 8192 viewport,
+polygon offset), `raster` (alpha, blending, depth, colour mask, stencil,
+polygon mode), `read` (formats, types, alignments, clipping); no
+argument runs all of them in three configurations (64x48 and 67x53
+BGRA8 with depth 24 / stencil 8 asked, 67x53 B5G6R5 with depth 16) and
+then `present` (the copy out to a pitch-linear surface). Lines are
+`gl-gpu: ok   <scene> <what> (<config>): ...`, `gl-gpu: FAIL ...` with
+the first three wrong pixels (`x,y=got/want` RGBA) and a map of the
+lowest rows, `gl-gpu: info ...`, gl/'s own `gl: ...` log; the last line
+`gl-gpu: done: N failure(s) of M checks`. First clean run on card B:
+2026-11-15, 327 checks, 0 failures, 4.3 s.
 
 ## 3. Guest test programs
 

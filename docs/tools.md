@@ -63,6 +63,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `bringup.c`, `bringup.h` | the bring-up checks (init, channels, fill, copy, sysmem), shared by `nv50tool` and the simgpu integration tests | current | keep | one implementation for the card and the model |
 | `stress.c` | `nv50tool stress`, the phase-1 stress test | current | keep | also run round-limited in `make test` |
 | `hw-test.sh` | the `make hw-test` sequence | current | keep | |
+| `gl-gpu/gl_gpu.c` | `build/gl-gpu`: the OpenGL driver `gl/` linked with the in-process core, its `gl_os` over `nv50_bo_alloc`, `bringup.c`'s channel and `nv50_fence_wait`; runs `gl/tests/scenes.c` on the card and the copy out (testing.md 2.6) | current (2026-11-15, phase 8 G1) | keep | in `make hw-test`; a subdirectory, since nv50tool links `tools/linux/*.c` |
 | `mmiotrace-nouveau.sh` | mmiotrace of nouveau binding the card and running kmscube, read from the non-consuming `trace` file (trace_pipe loses data on this kernel, 2026-11-01); procedure in environment.md 4.6 | unused since phase 1 (the reference trace is in `ref/dumps/`) | keep | needed again for any new nouveau reference sequence; binds through `nvlegacy-gpu-bind nouveau` (fixed 2026-11-14), refuses to run without `SUDO_USER` |
 | `nouveau-dump.sh` | MMIO dump under nouveau through `nvapeek`, converted to `nv50tool dump` format | current (2026-11-08, 2026-11-10) | keep | rule 5's reference dumps; the extra PNVIO and PTHERM ranges of the fan dump (2026-11-10) were added by hand, a ranges option would make that repeatable |
 
@@ -88,6 +89,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `ddi_layout_check.sh` | `make ddi-check`, and `--layout-only` in `make test` | current | keep | |
 | `drv16_layout_check.py` | `make drv16-check` | current | keep | |
 | `rs2c.py` | windows-rs bindings to a C header for ddi-check | current | keep | Microsoft's own declarations as a reference |
+| `gldispatch.py` | the OpenGL 1.1 entry table of the ICD: `extract` (gldrv.h to `gl/gen/gl11.in`), `gen` (`gl/gen/gl_entries.[ch]`: implemented, derived and stub entries), `check-ref` (the input against Mesa's gldrv.h and ReactOS's glfuncs.h, `gl/glapi.h`'s enums against Mesa's GL/gl.h) | current (2026-11-15, phase 8 G1) | keep | `make gen-gl`; `gen-stale` in `make test`; `check-ref` in `make gen-check` |
 | `tests/test_gen_tools.py` | the checkers' self-tests | current | keep | `make test` |
 
 ### tools/remote/
@@ -166,7 +168,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `hw-test` | the card tests (testing.md 2.2) | current | keep | |
 | `watcom-check` | toolchain.md's Watcom facts | current | keep | part of `test` |
 | `mingw-check` | the DLL recipe and import audit | current | keep | part of `test`; the provisional deny list went 2026-11-14 |
-| `gen`, `gen-ctxprog` | regenerate the register headers and the context program | current | keep | |
+| `gen`, `gen-ctxprog`, `gen-gl` | regenerate the register headers, the context program, the GL entry table | current | keep | |
 | `gen-stale` | the committed headers equal a fresh generation | current | keep | part of `test` |
 | `gen-traces` | rewrite the golden MMIO traces | current | keep | |
 | `gen-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` | current | keep | build.md |
@@ -181,6 +183,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `shader/tests/nv50_hw_check.py` | `make shader-hw-check`'s envydis/envyas round trip | current |
 | `hal32/ddi/tests/ddi_layout.py`, `layout.c` | `make ddi-check` | current |
 | `shader/tests/gpu/` (`build/shader-gpu`) | the compiler's programs on the card | current |
+| `gl/tests/` (`scenes.c`, `fake.c`, `test_gl_*`) | the GL conformance scenes (card and, from G2, guest) and gl/'s host tests | current (2026-11-15) |
 | `core/tests/sim/` | the core over simgpu | current |
 
 ## Proposals
@@ -230,8 +233,9 @@ VxD does it: the display engine (`disp-probe`, `disp-init`, `disp-set`,
 recovery's test hooks `--fail-set`, `--early-take`, `--stick-intr`,
 `--fallback` beside `--fail-init` and `--skip-super`: testing.md 2.3), the VBIOS interpreter
 (`bios-trace`, `post`), clocks and the fan. `build/shader-gpu` runs the
-compiler's programs on the 3D engine against the CPU interpreter. `make
-hw-test` runs the regression subset of both. `nouveau-dump.sh` and
+compiler's programs on the 3D engine against the CPU interpreter, and
+`build/gl-gpu` the OpenGL driver's scenes against their models. `make
+hw-test` runs the regression subset of all three. `nouveau-dump.sh` and
 `mmiotrace-nouveau.sh` take the nouveau references every hardware change
 is diffed against (rule 5); `nvapeek2dump.py` and `mmt2trace.py` put them
 into the formats our tools write. testing.md section 2 has the commands

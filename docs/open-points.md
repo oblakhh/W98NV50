@@ -382,6 +382,36 @@ Also in this track:
   table and PDAEMON registers were not decoded further (reclocking is out
   of scope).
 
+## 6. OpenGL (`gl/`, phase 8)
+
+Step by step in docs/plans/opengl-plan.md section 8; what G1 (2026-11-15)
+left open:
+
+- **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
+  logged once): exact for clipping and interpolation only when all
+  vertices of a primitive share their w, and w = 0 is dropped. The
+  fixed-function vertex generator takes the input w as 1, Direct3D's
+  rule (shader/frontend/ffvs.c gen_transform); GL needs a new key bit
+  (the input w as given) in the shared generator, a change for the
+  lead to decide. None of the plan's games calls glVertex4 (5.1).
+- **glClear under a partial stencil write mask** clears every stencil
+  bit (logged once). Whether CLEAR_BUFFERS honours STENCIL_FRONT_MASK is
+  not measured; Mesa's state tracker draws a quad for masked clears.
+- **glReadPixels reads its staging buffer through BAR1** (VRAM, uncached
+  reads): fine for screenshots and the scenes, slow for per-frame reads
+  (Quake III's flares, Serious Sam's lens flares: G9, G20). The HAL's
+  shadow copies go to system memory by M2MF (hal32/d3d/shadow.c).
+- **173 of the 336 entries are stubs** (textures, lighting, arrays,
+  display lists, pixel rectangles, evaluators, selection, ...): each sets
+  GL_INVALID_OPERATION and logs "gl: glXxx not implemented" once.
+  glEnable of a capability not drawn yet (texturing, lighting, fog, clip
+  planes, stipples, logic op, ...) is recorded and logged once.
+- **Pixel store**: alignment only; row lengths and skips are refused
+  (GL_INVALID_OPERATION, logged) until G19.
+- **Points and lines of one pixel only** (caps.c's ranges, the scenes
+  `basic/points`, `basic/lines`); POINT_SMOOTH and LINE_SMOOTH reach the
+  hardware untested.
+
 ## 7. Environment
 
 - **The VM depends on two aids since 2026-11-14** (`docs/environment.md`

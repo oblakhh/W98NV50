@@ -38,7 +38,7 @@ start before the previous gate is recorded as passed.
 | 5 | Direct3D: the DP2 DDI, fixed function | DX7 SDK samples (27 + 5 tutorials) and 3DMark2000 complete (4306 at the gate, 4318-4320 after the fixes) | 2026-11-07 |
 | 6 | Shader model 1: the DX8.1 era | 3DMark2001 SE (17 tests, 6585) and most of the game list; d3d8test 195 checks | 2026-11-07 |
 | 7 | Full DirectX 9: sm 2.0 and 3.0, MRT, queries, instancing | dropped 2026-11-07 | - |
-| 8 | OpenGL ICD (native GL 1.1 subset: Quake 2, Quake III, RTCW and the owner's added games) on the same core | started 2026-11-15 (G0 done) | - |
+| 8 | OpenGL ICD (native GL 1.1 subset: Quake 2, Quake III, RTCW and the owner's added games) on the same core | started 2026-11-15 (G0, G1 done) | - |
 
 Native modesetting was a third track on Linux that started after phase 1
 and landed in the VM on 2026-11-08.
@@ -97,7 +97,12 @@ three target games' sources, not Mesa (owner, 2026-11-15). The plan,
 gates 8.0-8.5 and steps G0-G12 are docs/plans/opengl-plan.md; the
 owner allowed the read-only probe G0 before stabilisation closes. The
 plan's defaults D2-D4 (exit at the three games, GL_CLAMP as
-clamp-to-edge, no S3TC) are with the owner.
+clamp-to-edge, no S3TC) are with the owner. G1 (2026-11-15): the GL
+implementation `gl/` draws on the card from Linux (`build/gl-gpu`: the
+basic, xform, raster and read scenes, 327 checks, 0 failures, in `make
+hw-test`); winding, the provoking vertex and the fill rule after the y
+flip are measured (plan U9, docs/hw/3d.md). Next: G2, the ICD shell in
+the guest.
 
 ## Decisions that shape the order
 
