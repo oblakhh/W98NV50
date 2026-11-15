@@ -40,8 +40,8 @@ static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat 
     v->pos[2] = z;
     v->pos[3] = w;
     memcpy(v->col, c->color_ub, 4);
-    v->tc0[0] = c->tc[0];
-    v->tc0[1] = c->tc[1];
+    v->tc0[0] = c->tcv[0];
+    v->tc0[1] = c->tcv[1];
     v->tc1[0] = v->tc1[1] = 0.0f;
 }
 
@@ -97,12 +97,27 @@ void gli_Color4ub(struct gl_context *c, GLubyte r, GLubyte g, GLubyte b, GLubyte
     c->color_ub[3] = a;
 }
 
+/* The vertex layout carries s and t (2D textures). A q other than 1 is
+ * divided out on the CPU, as glVertex4's w: right where all vertices of a
+ * primitive share their q, not otherwise (projective texturing is G12's,
+ * with the texture matrix; none of the plan's games sends q). r is kept
+ * for glGet only. */
 void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
 {
     c->tc[0] = s;
     c->tc[1] = t;
     c->tc[2] = r;
     c->tc[3] = q;
+    if (q != 1.0f && q != 0.0f) {
+        if (!(c->logged & GL_LOG_Q)) {
+            c->logged |= GL_LOG_Q;
+            gl_log("glTexCoord4 with q != 1: s and t divided by q on the CPU");
+        }
+        s /= q;
+        t /= q;
+    }
+    c->tcv[0] = s;
+    c->tcv[1] = t;
 }
 
 void gli_Normal3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)

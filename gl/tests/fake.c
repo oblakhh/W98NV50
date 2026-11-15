@@ -21,7 +21,7 @@ static u32 ring[RING_WORDS], ib[IB_N * 2], ctrl[0x2000 / 4], fence_page[1024];
 static struct pb pb;
 
 struct fbo { gpu_addr gpu; u64 size; u8 *cpu; u32 handle; u32 kind; };
-static struct fbo bos[256];
+static struct fbo bos[4096];
 static u32 nbos, next_handle;
 static gpu_addr next_va;
 
@@ -38,15 +38,23 @@ void *fake_cpu(struct fake *f, gpu_addr a)
 
 static u32 bpp_of(u32 fmt)
 {
-    return fmt == NV_G80_SURFACE_FORMAT_B5G6R5_UNORM ? 2 : 4;
+    return fmt == NV_G80_SURFACE_FORMAT_B5G6R5_UNORM ? 2 : fmt == NV_G80_SURFACE_FORMAT_R8_UNORM ? 1 : 4;
 }
 
-/* byte offset of (x, y) in a surface: pitch-linear, or block-linear tile
- * mode 0 (64 B x 4-row GOBs, row-major; gpu3d.c surf_off) */
-static u64 surf_off(int tiled, u32 pitch, u32 bpp, u32 x, u32 y)
+/* byte offset of (x, y) in a surface: pitch-linear, or block-linear with
+ * blocks of one GOB (64 B x 4 rows, linear inside) across and 1 << th
+ * GOBs down, row-major (docs/hw/3d.md "Layout and storage types"; Mesa's
+ * tile_mode th << 4; gpu3d.c surf_off for th 0) */
+static u64 surf_off(int tiled, u32 pitch, u32 bpp, u32 x, u32 y, u32 th)
 {
-    if (!tiled) return (u64)y * pitch + (u64)x * bpp;
-    return ((u64)(y / 4) * (pitch / 64) + (x * bpp) / 64) * 256 + (y % 4) * 64 + (x * bpp) % 64;
+    u32 bh = 4u << th, xb = x * bpp;
+    if (!tiled) return (u64)y * pitch + xb;
+    return ((u64)(y / bh) * (pitch / 64) + xb / 64) * (256u << th) + ((y % bh) / 4) * 256 + (y % 4) * 64 + xb % 64;
+}
+
+u64 fake_surf_off(u32 pitch, u32 bpp, u32 tile_mode, u32 x, u32 y)
+{
+    return surf_off(1, pitch, bpp, x, y, (tile_mode >> 4) & 15);
 }
 
 static u32 unorm(u32 bits_f, u32 n)
@@ -71,7 +79,7 @@ static void do_clear(struct fake *f, u32 mode)
     if (!base || !(mode & 0x3c)) return;
     for (y = y0; y < y1; y++)
         for (x = x0; x < x1; x++) {
-            u8 *p = base + surf_off(1, pitch, bpp, x, y);
+            u8 *p = base + surf_off(1, pitch, bpp, x, y, 0);
             if (bpp == 4) {             /* B, G, R, A */
                 if (mode & NV50_3D_CLEAR_BUFFERS_B) p[0] = (u8)unorm(cc[2], 255);
                 if (mode & NV50_3D_CLEAR_BUFFERS_G) p[1] = (u8)unorm(cc[1], 255);
@@ -100,11 +108,20 @@ static void do_blit(struct fake *f)
     u32 dx = m[NV50_2D_BLIT_DST_X / 4], dy = m[NV50_2D_BLIT_DST_Y / 4];
     u32 w = m[NV50_2D_BLIT_DST_W / 4], h = m[NV50_2D_BLIT_DST_H / 4];
     u32 sx = m[NV50_2D_BLIT_SRC_X_INT / 4], sy = m[NV50_2D_BLIT_SRC_Y_INT / 4], x, y;
+    u32 dth = (m[NV50_2D_DST_BLOCK_DIMENSIONS / 4] & NV50_2D_DST_BLOCK_DIMENSIONS_HEIGHT__MASK) >> 4;
+    u32 sth = (m[NV50_2D_SRC_BLOCK_DIMENSIONS / 4] & NV50_2D_DST_BLOCK_DIMENSIONS_HEIGHT__MASK) >> 4;
     u8 *d = (u8 *)fake_cpu(f, dst), *s = (u8 *)fake_cpu(f, src);
-    if (!d || !s || m[NV50_2D_SRC_FORMAT / 4] != m[NV50_2D_DST_FORMAT / 4]) return;
+    if (dlin) dth = 0;
+    if (slin) sth = 0;
+    if (!d || !s || m[NV50_2D_SRC_FORMAT / 4] != m[NV50_2D_DST_FORMAT / 4]) {
+        f->bad_blits++;
+        return;
+    }
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++)
-            memcpy(d + surf_off(!dlin, dpitch, bpp, dx + x, dy + y), s + surf_off(!slin, spitch, bpp, sx + x, sy + y), bpp);
+            memcpy(d + surf_off(!dlin, dpitch, bpp, dx + x, dy + y, dth), s + surf_off(!slin, spitch, bpp, sx + x, sy + y, sth),
+                   bpp);
+    f->blits++;
 }
 
 /* ------------------------------------------------------------ the decoder */
@@ -255,6 +272,13 @@ void fake_init(struct fake *f)
     f->os.wait = wait;
     f->os.passed = passed;
     f->os.time_us = time_us;
+}
+
+u32 fake_live_bos(void)
+{
+    u32 i, n = 0;
+    for (i = 0; i < nbos; i++) n += bos[i].cpu != NULL;
+    return n;
 }
 
 void fake_fini(struct fake *f)

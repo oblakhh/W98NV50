@@ -41,6 +41,10 @@ void gl_drv_close(void);
 
 struct gl_context *gl_drv_context_create(void);        /* NULL: no memory, or not open */
 void gl_drv_context_destroy(struct gl_context *c);      /* not while current */
+/* wglShareLists(a, b): b uses a's texture objects from now on (and a b's,
+ * should b share them further). 0, or non-zero: b has texture objects of
+ * its own already (named ones; the default texture is each context's) */
+int  gl_drv_share(struct gl_context *a, struct gl_context *b);
 
 struct gl_drawable *gl_drv_drawable_create(const struct gl_drawable_desc *d);
 /* a new size (the window's client area): the buffers are made anew, their

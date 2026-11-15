@@ -117,6 +117,7 @@ static int query(struct gl_context *c, GLenum pname, struct val *r)
     case GL_POLYGON_SMOOTH_HINT: set1(r, K_ENUM, s->hint[3]); return 1;
     case GL_FOG_HINT: set1(r, K_ENUM, s->hint[4]); return 1;
     case GL_DOUBLEBUFFER: case GL_RGBA_MODE: set1(r, K_ENUM, 1); return 1;
+    case GL_TEXTURE_BINDING_2D: set1(r, K_ENUM, c->bound[0]->name); return 1;
     case GL_RED_BITS: case GL_GREEN_BITS: case GL_BLUE_BITS: case GL_ALPHA_BITS: case GL_DEPTH_BITS:
     case GL_STENCIL_BITS:
         set1(r, K_INT, bits(c, pname));

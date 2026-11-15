@@ -1014,22 +1014,26 @@ static void GLAPIENTRY e_ShadeModel(GLenum mode)
 
 static void GLAPIENTRY e_TexParameterf(GLenum target, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_TexParameterf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexParameterf(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexParameterfv(GLenum target, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_TexParameterfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexParameterfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_TexParameteri(GLenum target, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_TexParameteri);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexParameteri(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexParameteriv(GLenum target, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_TexParameteriv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexParameteriv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_TexImage1D(GLenum target, GLint level, GLint components, GLsizei width, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
@@ -1039,27 +1043,32 @@ static void GLAPIENTRY e_TexImage1D(GLenum target, GLint level, GLint components
 
 static void GLAPIENTRY e_TexImage2D(GLenum target, GLint level, GLint components, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    gl_stub_hit(GL_E_TexImage2D);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexImage2D(c, target, level, components, width, height, border, format, type, pixels);
 }
 
 static void GLAPIENTRY e_TexEnvf(GLenum target, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_TexEnvf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexEnvf(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexEnvfv(GLenum target, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_TexEnvfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexEnvfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_TexEnvi(GLenum target, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_TexEnvi);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexEnvi(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexEnviv(GLenum target, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_TexEnviv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexEnviv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_TexGend(GLenum coord, GLenum pname, GLdouble param)
@@ -1715,7 +1724,8 @@ static void GLAPIENTRY e_ArrayElement(GLint i)
 
 static void GLAPIENTRY e_BindTexture(GLenum target, GLuint texture)
 {
-    gl_stub_hit(GL_E_BindTexture);
+    struct gl_context *c = gl_cur;
+    if (c) gli_BindTexture(c, target, texture);
 }
 
 static void GLAPIENTRY e_ColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
@@ -1817,12 +1827,14 @@ static void GLAPIENTRY e_CopyTexSubImage2D(GLenum target, GLint level, GLint xof
 
 static void GLAPIENTRY e_DeleteTextures(GLsizei n, const GLuint *textures)
 {
-    gl_stub_hit(GL_E_DeleteTextures);
+    struct gl_context *c = gl_cur;
+    if (c) gli_DeleteTextures(c, n, textures);
 }
 
 static void GLAPIENTRY e_GenTextures(GLsizei n, GLuint *textures)
 {
-    gl_stub_hit(GL_E_GenTextures);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GenTextures(c, n, textures);
 }
 
 static void GLAPIENTRY e_GetPointerv(GLenum pname, GLvoid **params)
@@ -1832,8 +1844,8 @@ static void GLAPIENTRY e_GetPointerv(GLenum pname, GLvoid **params)
 
 static GLboolean GLAPIENTRY e_IsTexture(GLuint texture)
 {
-    gl_stub_hit(GL_E_IsTexture);
-    return 0;
+    struct gl_context *c = gl_cur;
+    return c ? gli_IsTexture(c, texture) : 0;
 }
 
 static void GLAPIENTRY e_PrioritizeTextures(GLsizei n, const GLuint *textures, const GLclampf *priorities)
@@ -1848,7 +1860,8 @@ static void GLAPIENTRY e_TexSubImage1D(GLenum target, GLint level, GLint xoffset
 
 static void GLAPIENTRY e_TexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels)
 {
-    gl_stub_hit(GL_E_TexSubImage2D);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexSubImage2D(c, target, level, xoffset, yoffset, width, height, format, type, pixels);
 }
 
 static void GLAPIENTRY e_PopClientAttrib(void)
@@ -2545,10 +2558,10 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
     1, 0, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0,
 };

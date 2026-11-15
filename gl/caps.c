@@ -76,6 +76,14 @@ static int same(const char *a, const char *b)
     return *a == *b;
 }
 
+int gl_caps_has_ext(const char *name)
+{
+    u32 i;
+    for (i = 0; exts[i].name; i++)
+        if (same(exts[i].name, name)) return 1;
+    return 0;
+}
+
 gl_proc gl_caps_get_proc(const char *name)
 {
     u32 i, k;

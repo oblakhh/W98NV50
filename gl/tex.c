@@ -1,0 +1,1194 @@
+/*
+ * tex.c - textures (GL 1.1 3.8; docs/plans/opengl-plan.md 4.5, step G5):
+ * texture objects by name, their images and parameters, the texture
+ * environment, the uploads, and the TIC/TSC entries a draw binds.
+ *
+ * Objects. A context has its default texture (name 0) and a namespace of
+ * named objects, which DrvShareLists lets several contexts share
+ * (gl_drv_share). Names are the application's own numbers (none of the
+ * plan's first games calls glGenTextures): a hash table from name to
+ * object. glGenTextures reserves names; an object exists from its first
+ * glBindTexture (glIsTexture). An object lives while its name or a unit
+ * of some context holds it (refs).
+ *
+ * Storage. glTexImage2D of level 0 allocates the whole chain for that
+ * size in Mesa's 2D miptree layout (pushbuf/g3d_tex: levels one after the
+ * other, each with its tile mode; kind 0x70), so the levels given later
+ * go into it at their offsets. What a texel is stored as follows the base
+ * internal format (table 3.15), whatever resolution was asked, which GL
+ * allows: RGBA and RGB as four bytes (G3D_TF_RGBA8, G3D_TF_RGBX8: RGB's
+ * alpha reads one), luminance, alpha and intensity as one byte and
+ * luminance-alpha as two, sampled through the TIC's swizzles as Mesa's
+ * nv50_formats.c rows L8_UNORM, A8_UNORM, I8_UNORM and L8A8_UNORM
+ * describe them. A level whose size does not follow the chain's level 0
+ * is recorded (it makes the texture incomplete, as GL says) but has no
+ * place in the chain; re-specifying level 0 with another size or texel
+ * size makes a new chain and drops the other levels from it (logged once
+ * a texture): they must be given again, which the plan's games do anyway.
+ *
+ * Uploads. The texels are converted by the CPU (unpack alignment, every
+ * GL 1.1 data type of the colour formats) into rows of the stored format
+ * in the vertex ring, and the 2D engine copies them raw (source and
+ * destination of the same format: no conversion) into the block-linear
+ * level, on the channel in order with the draws: after GRAPH_SERIALIZE,
+ * so an earlier draw has read the old texels, and before the texture
+ * cache invalidation that the next textured draw sends (g3d_tex_flush).
+ * As the HAL's texture.c does for its DirectDraw levels.
+ *
+ * Entries. TIC entries are a cache over the 2048 of the table: an object
+ * gets one when a draw first samples it, and the clock hand takes the
+ * next entry no queued work can read (its batch kicked and that kick's
+ * fence passed), idling the channel only if none is left. TSC entries are
+ * a cache of the sampler words, as the HAL's sampler(): reset as a whole
+ * after an idle wait when full. The CPU writes both tables only where no
+ * queued work reads; the draw that follows flushes the caches.
+ *
+ * Completeness (3.8.9): level 0 defined and in the chain; with a
+ * mipmapping minification filter every level down to 1 x 1 defined, of
+ * the size level 0 implies, of level 0's base format and storage, in the
+ * chain. An incomplete texture samples as if its unit were off (3.8.10):
+ * the fragment keeps its colour (gl_tex_validate, ffmap.c).
+ *
+ * Not here: 1D textures, borders, colour-index images and proxies (each
+ * logged once and refused), glCopyTex*, glGetTex*, priorities beyond
+ * keeping the value (G12, G19).
+ */
+#include "gl_int.h"
+#include "pb_nv50.h"
+#include "hw/nv50_3d.h"
+#include "hw/nv50_defs.h"
+#include "nv50_classes.h"
+
+#define S3D NV50_SUBCH_3D
+#define BAND (1u << 20)                 /* texel bytes a ring allocation carries */
+
+/* ------------------------------------------------------------ formats */
+
+/* Mesa's nv50_formats.c rows for the one- and two-byte formats: L8_UNORM
+ * (R8, R R R ONE_FLOAT), A8_UNORM (R8, ZERO ZERO ZERO R), I8_UNORM (R8,
+ * R R R R), L8A8_UNORM (G8R8, R R R G: luminance in byte 0, alpha in byte
+ * 1). Their rows are copied raw by the 2D engine as R8_UNORM (the format
+ * of 8-bpp desktops, hal32/blt.c) and as B5G6R5 (the HAL's RAW16). */
+static const struct g3d_tex_fmt own_fmts[4] = {
+    { G3D_TIC0(R8, UNORM, UNORM, UNORM, UNORM, R, R, R, ONE_FLOAT), 1, 1, NV_G80_SURFACE_FORMAT_R8_UNORM, 1 },
+    { G3D_TIC0(R8, UNORM, UNORM, UNORM, UNORM, ZERO, ZERO, ZERO, R), 1, 1, NV_G80_SURFACE_FORMAT_R8_UNORM, 1 },
+    { G3D_TIC0(R8, UNORM, UNORM, UNORM, UNORM, R, R, R, R), 1, 1, NV_G80_SURFACE_FORMAT_R8_UNORM, 1 },
+    { G3D_TIC0(G8R8, UNORM, UNORM, UNORM, UNORM, R, R, R, G), 1, 2, NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2 },
+};
+
+const struct g3d_tex_fmt *gl_tex_fmt(u32 th)
+{
+    switch (th) {
+    case GL_TH_RGBA8: return &g3d_tex_fmts[G3D_TF_RGBA8];
+    case GL_TH_RGBX8: return &g3d_tex_fmts[G3D_TF_RGBX8];
+    case GL_TH_L8: return &own_fmts[0];
+    case GL_TH_A8: return &own_fmts[1];
+    case GL_TH_I8: return &own_fmts[2];
+    default: return &own_fmts[3];
+    }
+}
+
+static u32 th_of(u32 base)
+{
+    switch (base) {
+    case GL_BASE_ALPHA: return GL_TH_A8;
+    case GL_BASE_LUMINANCE: return GL_TH_L8;
+    case GL_BASE_LUMINANCE_ALPHA: return GL_TH_LA8;
+    case GL_BASE_INTENSITY: return GL_TH_I8;
+    case GL_BASE_RGB: return GL_TH_RGBX8;
+    default: return GL_TH_RGBA8;
+    }
+}
+
+/* table 3.16: the base format of an internal format, 0 if it is none */
+static u32 base_of(GLint f)
+{
+    switch (f) {
+    case GL_ALPHA: case GL_ALPHA4: case GL_ALPHA8: case GL_ALPHA12: case GL_ALPHA16:
+        return GL_BASE_ALPHA;
+    case 1: case GL_LUMINANCE: case GL_LUMINANCE4: case GL_LUMINANCE8: case GL_LUMINANCE12: case GL_LUMINANCE16:
+        return GL_BASE_LUMINANCE;
+    case 2: case GL_LUMINANCE_ALPHA: case GL_LUMINANCE4_ALPHA4: case GL_LUMINANCE6_ALPHA2: case GL_LUMINANCE8_ALPHA8:
+    case GL_LUMINANCE12_ALPHA4: case GL_LUMINANCE12_ALPHA12: case GL_LUMINANCE16_ALPHA16:
+        return GL_BASE_LUMINANCE_ALPHA;
+    case GL_INTENSITY: case GL_INTENSITY4: case GL_INTENSITY8: case GL_INTENSITY12: case GL_INTENSITY16:
+        return GL_BASE_INTENSITY;
+    case 3: case GL_RGB: case GL_R3_G3_B2: case GL_RGB4: case GL_RGB5: case GL_RGB8: case GL_RGB10: case GL_RGB12:
+    case GL_RGB16:
+        return GL_BASE_RGB;
+    case 4: case GL_RGBA: case GL_RGBA2: case GL_RGBA4: case GL_RGB5_A1: case GL_RGBA8: case GL_RGB10_A2:
+    case GL_RGBA12: case GL_RGBA16:
+        return GL_BASE_RGBA;
+    }
+    return GL_BASE_NONE;
+}
+
+/* the components of a pixel of client format f (3.6.3), 0: not a colour format */
+static u32 ncomp(GLenum f)
+{
+    switch (f) {
+    case GL_RED: case GL_GREEN: case GL_BLUE: case GL_ALPHA: case GL_LUMINANCE: return 1;
+    case GL_LUMINANCE_ALPHA: return 2;
+    case GL_RGB: return 3;
+    case GL_RGBA: return 4;
+    }
+    return 0;
+}
+
+static u32 esize(GLenum type)
+{
+    switch (type) {
+    case GL_UNSIGNED_BYTE: case GL_BYTE: return 1;
+    case GL_UNSIGNED_SHORT: case GL_SHORT: return 2;
+    case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: return 4;
+    }
+    return 0;
+}
+
+/* format and type of a glTexImage2D/glTexSubImage2D: GL_NO_ERROR, or the
+ * error (colour index logs: not implemented) */
+static GLenum check_format(struct gl_context *c, GLenum format, GLenum type)
+{
+    if (format == GL_COLOR_INDEX) {
+        if (type != GL_BITMAP && !esize(type)) return GL_INVALID_ENUM;
+        if (!(c->logged & GL_LOG_TEXFMT)) {
+            c->logged |= GL_LOG_TEXFMT;
+            gl_log("glTexImage2D of GL_COLOR_INDEX texels not implemented");
+        }
+        return GL_INVALID_OPERATION;
+    }
+    if (!ncomp(format)) return GL_INVALID_ENUM;
+    if (type == GL_BITMAP) return GL_INVALID_ENUM;  /* colour index and stencil only */
+    if (!esize(type)) return GL_INVALID_ENUM;
+    return GL_NO_ERROR;
+}
+
+/* ------------------------------------------------------------ texel conversion */
+
+/* component k of pixel element p (3.6.3, table 2.6), as a byte of [0, 1] */
+static GLubyte comp(GLenum type, const u8 *p)
+{
+    GLfloat f;
+    switch (type) {
+    case GL_UNSIGNED_BYTE: return *p;
+    case GL_BYTE: f = GL_NB(*(const GLbyte *)p); break;
+    case GL_UNSIGNED_SHORT: { GLushort v; memcpy(&v, p, 2); f = GL_NUS(v); break; }
+    case GL_SHORT: { GLshort v; memcpy(&v, p, 2); f = GL_NS(v); break; }
+    case GL_UNSIGNED_INT: { GLuint v; memcpy(&v, p, 4); f = GL_NUI(v); break; }
+    case GL_INT: { GLint v; memcpy(&v, p, 4); f = GL_NI(v); break; }
+    default: memcpy(&f, p, 4); break;
+    }
+    return gl_ubyte(f);                 /* the final conversion clamps to [0, 1] */
+}
+
+/* one source pixel as R, G, B, A (3.6.3: luminance into R, G and B; the
+ * components a format lacks 0, alpha 1) */
+static void pixel_rgba(GLenum format, GLenum type, const u8 *p, GLubyte o[4])
+{
+    u32 e = esize(type);
+    o[0] = o[1] = o[2] = 0;
+    o[3] = 255;
+    switch (format) {
+    case GL_RED: o[0] = comp(type, p); break;
+    case GL_GREEN: o[1] = comp(type, p); break;
+    case GL_BLUE: o[2] = comp(type, p); break;
+    case GL_ALPHA: o[3] = comp(type, p); break;
+    case GL_LUMINANCE: o[0] = o[1] = o[2] = comp(type, p); break;
+    case GL_LUMINANCE_ALPHA: o[0] = o[1] = o[2] = comp(type, p); o[3] = comp(type, p + e); break;
+    case GL_RGB: o[0] = comp(type, p); o[1] = comp(type, p + e); o[2] = comp(type, p + 2 * e); break;
+    default: o[0] = comp(type, p); o[1] = comp(type, p + e); o[2] = comp(type, p + 2 * e); o[3] = comp(type, p + 3 * e); break;
+    }
+}
+
+/* a row of w source pixels into w texels of storage th (table 3.15: L and
+ * I from R, A from A) */
+static void convert_row(u32 th, GLenum format, GLenum type, const u8 *src, u8 *dst, u32 w)
+{
+    u32 i, ps = ncomp(format) * esize(type);
+    if (type == GL_UNSIGNED_BYTE) {     /* the games' data: the plain cases first */
+        if (th == GL_TH_RGBA8 && format == GL_RGBA) { memcpy(dst, src, w * 4); return; }
+        if (th == GL_TH_RGBX8 && format == GL_RGB) {
+            for (i = 0; i < w; i++, src += 3, dst += 4) { dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = 255; }
+            return;
+        }
+        if (th == GL_TH_RGBX8 && format == GL_RGBA) {
+            for (i = 0; i < w; i++, src += 4, dst += 4) { dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = 255; }
+            return;
+        }
+        if ((th == GL_TH_L8 || th == GL_TH_I8) && format == GL_LUMINANCE) { memcpy(dst, src, w); return; }
+        if (th == GL_TH_A8 && format == GL_ALPHA) { memcpy(dst, src, w); return; }
+        if (th == GL_TH_LA8 && format == GL_LUMINANCE_ALPHA) { memcpy(dst, src, w * 2); return; }
+    }
+    for (i = 0; i < w; i++, src += ps) {
+        GLubyte px[4];
+        pixel_rgba(format, type, src, px);
+        switch (th) {
+        case GL_TH_RGBA8: memcpy(dst, px, 4); dst += 4; break;
+        case GL_TH_RGBX8: dst[0] = px[0]; dst[1] = px[1]; dst[2] = px[2]; dst[3] = 255; dst += 4; break;
+        case GL_TH_L8: case GL_TH_I8: *dst++ = px[0]; break;
+        case GL_TH_A8: *dst++ = px[3]; break;
+        default: dst[0] = px[0]; dst[1] = px[3]; dst += 2; break;
+        }
+    }
+}
+
+/* ------------------------------------------------------------ deferred frees */
+
+void gl_tex_defer_free(struct gl_bo *bo, u32 batch)
+{
+    struct gl_dfree *d;
+    if (!bo->handle) return;
+    /* never used (batch 0), or used only by work that is done: at once */
+    if (gl_scr.lost || !gl_scr.pb || !batch ||
+        (batch != gl_scr.batch && (!gl_scr.last_seq || gl_scr.os.passed(gl_scr.os.ctx, gl_scr.last_seq)))) {
+        gl_scr.os.bo_free(gl_scr.os.ctx, bo);
+        memset(bo, 0, sizeof *bo);
+        return;
+    }
+    if (gl_scr.ndfree == gl_scr.capdfree) {
+        u32 cap = gl_scr.capdfree ? gl_scr.capdfree * 2 : 64;
+        struct gl_dfree *n = (struct gl_dfree *)gl_alloc(cap * sizeof *n);
+        if (!n) {                       /* no memory for the list: wait for the GPU instead */
+            gl_idle();
+            gl_scr.os.bo_free(gl_scr.os.ctx, bo);
+            memset(bo, 0, sizeof *bo);
+            return;
+        }
+        if (gl_scr.ndfree) memcpy(n, gl_scr.dfree, gl_scr.ndfree * sizeof *n);
+        gl_free(gl_scr.dfree);
+        gl_scr.dfree = n;
+        gl_scr.capdfree = cap;
+    }
+    d = &gl_scr.dfree[gl_scr.ndfree++];
+    d->bo = *bo;
+    /* used by the batch being written: the next kick's fence (gl_tex_kicked);
+     * else the last kick's, which comes after every earlier batch */
+    d->seq = batch == gl_scr.batch ? 0 : gl_scr.last_seq;
+    memset(bo, 0, sizeof *bo);
+}
+
+void gl_tex_reap(void)
+{
+    u32 i, n = 0;
+    for (i = 0; i < gl_scr.ndfree; i++) {
+        struct gl_dfree *d = &gl_scr.dfree[i];
+        if (gl_scr.lost || (d->seq && gl_scr.os.passed(gl_scr.os.ctx, d->seq))) {
+            gl_scr.os.bo_free(gl_scr.os.ctx, &d->bo);
+            continue;
+        }
+        gl_scr.dfree[n++] = *d;
+    }
+    gl_scr.ndfree = n;
+}
+
+void gl_tex_kicked(u32 seq)
+{
+    u32 i;
+    for (i = 0; i < gl_scr.ntic_used; i++) gl_scr.tic[gl_scr.tic_used[i]].seq = seq;
+    gl_scr.ntic_used = 0;
+    for (i = 0; i < gl_scr.ndfree; i++)
+        if (!gl_scr.dfree[i].seq) gl_scr.dfree[i].seq = seq;
+    gl_scr.batch++;
+    if (gl_scr.ndfree) gl_tex_reap();
+}
+
+/* ------------------------------------------------------------ the screen's part */
+
+int gl_tex_open(void)
+{
+    u32 u;
+    gl_scr.batch = 1;
+    gl_scr.tic = (struct gl_tic_slot *)gl_alloc(GL_TIC_N * sizeof(struct gl_tic_slot));
+    gl_scr.tic_used = (u16 *)gl_alloc(GL_TIC_N * sizeof(u16));
+    gl_scr.tsc_tab = (u32 (*)[8])gl_alloc(GL_TSC_N * 32);
+    if (!gl_scr.tic || !gl_scr.tic_used || !gl_scr.tsc_tab) {
+        gl_tex_close();
+        return 1;
+    }
+    for (u = 0; u < GL_TEX_UNITS; u++) gl_scr.bound_tic[u] = gl_scr.bound_tsc[u] = -1;
+    gl_scr.tex_flush = 1;
+    return 0;
+}
+
+void gl_tex_close(void)
+{
+    u32 i;
+    for (i = 0; i < gl_scr.ndfree; i++) gl_scr.os.bo_free(gl_scr.os.ctx, &gl_scr.dfree[i].bo);
+    gl_free(gl_scr.dfree);
+    gl_free(gl_scr.tic);
+    gl_free(gl_scr.tic_used);
+    gl_free(gl_scr.tsc_tab);
+    gl_scr.dfree = NULL;
+    gl_scr.ndfree = gl_scr.capdfree = 0;
+    gl_scr.tic = NULL;
+    gl_scr.tic_used = NULL;
+    gl_scr.tsc_tab = NULL;
+    if (gl_scr.ntex) gl_log("%u texture objects left at close", gl_scr.ntex);
+}
+
+/* ------------------------------------------------------------ objects */
+
+static struct gl_texobj *obj_new(GLuint name)
+{
+    struct gl_texobj *t = (struct gl_texobj *)gl_alloc(sizeof *t);
+    if (!t) return NULL;
+    t->name = name;
+    t->min_filter = GL_NEAREST_MIPMAP_LINEAR;   /* table 6.15 */
+    t->mag_filter = GL_LINEAR;
+    t->wrap_s = t->wrap_t = GL_REPEAT;
+    t->priority = 1.0f;
+    t->tic = -1;
+    t->version = 1;
+    gl_scr.ntex++;
+    return t;
+}
+
+static void obj_drop_chain(struct gl_texobj *t)
+{
+    u32 l;
+    if (t->tic >= 0) {                  /* the entry describes nothing from now on; its fence still guards it */
+        gl_scr.tic[t->tic].obj = NULL;
+        t->tic = -1;
+    }
+    gl_tex_defer_free(&t->bo, t->batch);
+    t->w0 = t->h0 = t->nlvl = 0;
+    for (l = 0; l < GL_TEX_LEVELS; l++) t->img[l].in_bo = 0;
+}
+
+static void obj_unref(struct gl_texobj *t)
+{
+    if (!t || --t->refs) return;
+    obj_drop_chain(t);
+    gl_free(t);
+    gl_scr.ntex--;
+}
+
+static u32 hash(GLuint name)
+{
+    return (name * 2654435761u) >> 22;  /* GL_TEX_HASH = 1024 buckets */
+}
+
+static struct gl_texobj *lookup(const struct gl_texns *ns, GLuint name)
+{
+    struct gl_texobj *t;
+    for (t = ns->hash[hash(name)]; t; t = t->next)
+        if (t->name == name) return t;
+    return NULL;
+}
+
+static struct gl_texobj *insert(struct gl_texns *ns, GLuint name)
+{
+    struct gl_texobj *t = obj_new(name);
+    u32 h = hash(name);
+    if (!t) return NULL;
+    t->refs = 1;                        /* the name's */
+    t->next = ns->hash[h];
+    ns->hash[h] = t;
+    ns->nobj++;
+    return t;
+}
+
+static void unlink_name(struct gl_texns *ns, struct gl_texobj *t)
+{
+    struct gl_texobj **pp = &ns->hash[hash(t->name)];
+    while (*pp && *pp != t) pp = &(*pp)->next;
+    if (*pp) {
+        *pp = t->next;
+        t->next = NULL;
+        ns->nobj--;
+        obj_unref(t);
+    }
+}
+
+static void ns_unref(struct gl_texns *ns)
+{
+    u32 h;
+    if (!ns || --ns->refs) return;
+    for (h = 0; h < GL_TEX_HASH; h++)
+        while (ns->hash[h]) unlink_name(ns, ns->hash[h]);
+    gl_free(ns);
+}
+
+int gl_tex_context_init(struct gl_context *c, struct gl_texns *ns)
+{
+    u32 u;
+    if (!ns) {
+        if (!(ns = (struct gl_texns *)gl_alloc(sizeof *ns))) return 1;
+        ns->next_gen = 1;
+    }
+    if (!(c->def = obj_new(0))) {
+        if (!ns->refs) gl_free(ns);
+        return 1;
+    }
+    c->def->target = GL_TEXTURE_2D;
+    c->def->refs = 1;                   /* the context's */
+    ns->refs++;
+    c->ns = ns;
+    for (u = 0; u < GL_TEX_UNITS; u++) {
+        c->bound[u] = c->def;
+        c->def->refs++;
+        c->env_mode[u] = GL_MODULATE;   /* table 6.16: MODULATE, colour (0, 0, 0, 0) */
+    }
+    return 0;
+}
+
+void gl_tex_context_fini(struct gl_context *c)
+{
+    u32 u;
+    for (u = 0; u < GL_TEX_UNITS; u++) {
+        obj_unref(c->bound[u]);
+        c->bound[u] = NULL;
+    }
+    obj_unref(c->def);
+    c->def = NULL;
+    ns_unref(c->ns);
+    c->ns = NULL;
+}
+
+int gl_drv_share(struct gl_context *a, struct gl_context *b)
+{
+    if (!a || !b) return 1;
+    if (a->ns == b->ns) return 0;
+    if (b->ns->nobj) {
+        gl_log("share lists: the second context has %u texture names of its own: refused", b->ns->nobj);
+        return 1;
+    }
+    ns_unref(b->ns);
+    b->ns = a->ns;
+    a->ns->refs++;
+    return 0;
+}
+
+/* ------------------------------------------------------------ completeness */
+
+static int mipmapped(GLenum f)
+{
+    return f != GL_NEAREST && f != GL_LINEAR;
+}
+
+int gl_tex_complete(struct gl_texobj *t)
+{
+    const struct gl_tex_image *b = &t->img[0];
+    u32 l, q;
+    if (t->complete_ver_ok && t->complete_ver == t->version) return t->complete;
+    t->complete = 0;
+    if (b->w && b->in_bo) {
+        t->complete = 1;
+        if (mipmapped(t->min_filter)) {
+            q = g3d_tex_levels(b->w, b->h);
+            for (l = 1; l < q; l++) {
+                const struct gl_tex_image *m = &t->img[l];
+                u32 w = b->w >> l, h = b->h >> l;
+                if (m->w != (w ? w : 1) || m->h != (h ? h : 1) || m->base != b->base || m->hw != b->hw || !m->in_bo) {
+                    t->complete = 0;
+                    break;
+                }
+            }
+        }
+    }
+    t->complete_ver = t->version;
+    t->complete_ver_ok = 1;
+    return t->complete;
+}
+
+/* ------------------------------------------------------------ the chain, uploads */
+
+static void m1(struct pb *p, u32 mthd, u32 v)
+{
+    pb_method1(p, S3D, mthd, v);
+}
+
+/* a new chain for level 0 of w x h in storage th: every level, the old
+ * chain (and the levels in it) freed once the GPU is done with it */
+static int chain_alloc(struct gl_context *c, struct gl_texobj *t, u32 w, u32 h, u32 th)
+{
+    const struct g3d_tex_fmt *f = gl_tex_fmt(th);
+    u32 n = g3d_tex_levels(w, h), l, keep = 0;
+    u64 size = ((u64)g3d_tex_size(f, w, h, n, 1) + 4095u) & ~(u64)4095u;
+    struct gl_bo bo;
+    for (l = 1; l < GL_TEX_LEVELS; l++) keep += t->img[l].in_bo;
+    if (t->bo.handle && keep && !(t->logged & 1)) {
+        t->logged |= 1;
+        gl_log("texture %u: level 0 now %ux%u: the other levels must be given again (each texture logs this once)",
+               t->name, w, h);
+    }
+    obj_drop_chain(t);
+    memset(&bo, 0, sizeof bo);
+    if (gl_scr.os.bo_alloc(gl_scr.os.ctx, size, G3D_TEX_KIND, 0, &bo)) {
+        /* what waits to be freed may be in the way: once more after the GPU is idle */
+        gl_idle();
+        gl_tex_reap();
+        if (gl_scr.os.bo_alloc(gl_scr.os.ctx, size, G3D_TEX_KIND, 0, &bo)) {
+            gl_log("texture %u: %ux%u, %u levels (%u KiB): no memory", t->name, w, h, n, (u32)(size >> 10));
+            gl_error(c, GL_OUT_OF_MEMORY);
+            return 1;
+        }
+    }
+    t->bo = bo;
+    t->w0 = w;
+    t->h0 = h;
+    t->nlvl = n;
+    t->chain_hw = (u8)th;
+    return 0;
+}
+
+/* rows y .. y + h - 1, columns x .. x + w - 1 of level l of the chain
+ * from client memory (stride bytes a row) */
+static int upload(struct gl_texobj *t, u32 l, u32 x, u32 y, u32 w, u32 h, GLenum format, GLenum type,
+                  const u8 *pixels, u32 stride)
+{
+    const struct g3d_tex_fmt *f = gl_tex_fmt(t->img[l].hw);
+    struct pb *p = gl_scr.pb;
+    struct g3d_tex_level lv;
+    u32 off = g3d_tex_level(f, t->w0, t->h0, l, &lv), spitch = (w * f->bpb + 63u) & ~63u, band, y0, n, r;
+    if (!w || !h) return 0;
+    band = BAND / spitch;
+    if (!band) band = 1;
+    pb_space(p, 2);
+    m1(p, NV50_3D_GRAPH_SERIALIZE, 0);  /* a queued draw reads the old texels first */
+    for (y0 = 0; y0 < h; y0 += n) {
+        gpu_addr src;
+        u8 *dst;
+        n = h - y0 < band ? h - y0 : band;
+        if (!(dst = (u8 *)gl_ring_bytes(spitch * n, &src))) return 1;
+        for (r = 0; r < n; r++)
+            convert_row(t->img[l].hw, format, type, pixels + (u64)(y0 + r) * stride, dst + r * spitch, w);
+        (void)*(volatile u8 *)(dst + (n - 1) * spitch);   /* the rows land before the kick's write */
+        pb_space(p, 2 * PB_NV50_2D_SURFACE_WORDS + PB_NV50_2D_BLIT_WORDS);
+        pb_nv50_2d_surface_tiled(p, 0, t->bo.gpu + off, lv.tile_mode, lv.bx, lv.by, f->copy);
+        pb_nv50_2d_surface(p, 1, src, spitch, w, n, f->copy);
+        pb_nv50_2d_blit(p, x, y + y0, w, n, 0, 0);
+    }
+    t->batch = gl_scr.batch;
+    gl_scr.tex_flush = 1;
+    return 0;
+}
+
+/* bytes from one row of client pixels to the next (3.6.3, table 3.1:
+ * the unpack alignment; row lengths and skips are G19) */
+static u32 row_stride(const struct gl_context *c, GLenum format, GLenum type, u32 w)
+{
+    u32 e = esize(type), a = (u32)c->st.unpack_align, row = w * ncomp(format) * e;
+    return e >= a ? row : (row + a - 1) / a * a;
+}
+
+/* ------------------------------------------------------------ entries: objects */
+
+static struct gl_texobj *bound2d(struct gl_context *c)
+{
+    return c->bound[0];
+}
+
+void gli_GenTextures(struct gl_context *c, GLsizei n, GLuint *names)
+{
+    GLsizei i;
+    GL_OUTSIDE(c);
+    if (n < 0) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    for (i = 0; i < n && names; i++) {
+        GLuint k = c->ns->next_gen;
+        while (k == 0 || lookup(c->ns, k)) k++;     /* names the application chose itself are taken too */
+        if (!insert(c->ns, k)) {
+            gl_error(c, GL_OUT_OF_MEMORY);
+            return;
+        }
+        names[i] = k;
+        c->ns->next_gen = k + 1;
+    }
+}
+
+void gli_BindTexture(struct gl_context *c, GLenum target, GLuint name)
+{
+    struct gl_texobj *t;
+    GL_OUTSIDE(c);
+    if (target == GL_TEXTURE_1D) {
+        if (!(c->logged & GL_LOG_TEX1D)) {
+            c->logged |= GL_LOG_TEX1D;
+            gl_log("1D textures not implemented (glBindTexture)");
+        }
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (target != GL_TEXTURE_2D) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    if (!name) {
+        t = c->def;
+    } else if (!(t = lookup(c->ns, name))) {
+        if (!(t = insert(c->ns, name))) {
+            gl_error(c, GL_OUT_OF_MEMORY);
+            return;
+        }
+    }
+    if (!t->target) t->target = GL_TEXTURE_2D;
+    if (t->target != GL_TEXTURE_2D) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (c->bound[0] == t) return;
+    t->refs++;
+    obj_unref(c->bound[0]);
+    c->bound[0] = t;
+    c->dirty |= GL_D_TEX;
+}
+
+void gli_DeleteTextures(struct gl_context *c, GLsizei n, const GLuint *names)
+{
+    GLsizei i;
+    u32 u;
+    GL_OUTSIDE(c);
+    if (n < 0) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    for (i = 0; i < n && names; i++) {
+        struct gl_texobj *t;
+        if (!names[i] || !(t = lookup(c->ns, names[i]))) continue;   /* 0 and unused names are ignored */
+        for (u = 0; u < GL_TEX_UNITS; u++)
+            if (c->bound[u] == t) {     /* 3.8.8: a bound texture deleted binds the default */
+                c->bound[u] = c->def;
+                c->def->refs++;
+                obj_unref(t);
+                c->dirty |= GL_D_TEX;
+            }
+        unlink_name(c->ns, t);
+    }
+}
+
+GLboolean gli_IsTexture(struct gl_context *c, GLuint name)
+{
+    struct gl_texobj *t;
+    if (c->in_begin) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return GL_FALSE;
+    }
+    return name && (t = lookup(c->ns, name)) != NULL && t->target ? GL_TRUE : GL_FALSE;
+}
+
+/* ------------------------------------------------------------ entries: images */
+
+/* GL 1.1 3.8.1: a size is 2^n (+ 2 * border); the largest GL_TEX_MAX */
+static int size_ok(GLsizei v)
+{
+    return v >= 0 && v <= GL_TEX_MAX && (v & (v - 1)) == 0;
+}
+
+static int target_2d(struct gl_context *c, GLenum target, const char *what)
+{
+    if (target == GL_TEXTURE_2D) return 1;
+    if (target == GL_TEXTURE_1D || target == GL_PROXY_TEXTURE_2D || target == GL_PROXY_TEXTURE_1D) {
+        if (!(c->logged & GL_LOG_TEX1D)) {
+            c->logged |= GL_LOG_TEX1D;
+            gl_log("%s of target 0x%x not implemented (1D textures, proxies)", what, target);
+        }
+        gl_error(c, GL_INVALID_OPERATION);
+        return 0;
+    }
+    gl_error(c, GL_INVALID_ENUM);
+    return 0;
+}
+
+void gli_TexImage2D(struct gl_context *c, GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h,
+                    GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+    struct gl_texobj *t;
+    struct gl_tex_image *im;
+    u32 base, th, ok;
+    GLenum e;
+    GL_OUTSIDE(c);
+    if (!target_2d(c, target, "glTexImage2D")) return;
+    if (level < 0 || level >= GL_TEX_LEVELS || !(base = base_of(internal)) || border < 0 || border > 1) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    if (border) {
+        if (!(c->logged & GL_LOG_TEXBORDER)) {
+            c->logged |= GL_LOG_TEXBORDER;
+            gl_log("texture images with a border not implemented");
+        }
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (!size_ok(w) || !size_ok(h) || (GLint)((u32)GL_TEX_MAX >> level) < (w > h ? w : h)) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    if ((e = check_format(c, format, type)) != GL_NO_ERROR) {
+        gl_error(c, e);
+        return;
+    }
+    if (gl_scr.lost) return;
+    t = bound2d(c);
+    th = th_of(base);
+    im = &t->img[level];
+    t->version++;
+    if (!w || !h) {                     /* a zero-sized image: the level is undefined (3.8.9) */
+        memset(im, 0, sizeof *im);
+        return;
+    }
+    /* a place in the chain: level 0 decides the chain; a level before
+     * level 0 makes one for the size it implies */
+    if (level == 0) {
+        if (!t->bo.handle || t->w0 != (u32)w || t->h0 != (u32)h || gl_tex_fmt(t->chain_hw)->bpb != gl_tex_fmt(th)->bpb) {
+            if (chain_alloc(c, t, (u32)w, (u32)h, th)) {
+                memset(im, 0, sizeof *im);
+                return;
+            }
+        } else if (t->chain_hw != th) {
+            t->chain_hw = (u8)th;       /* the same layout, another format: a new TIC entry */
+            if (t->tic >= 0) {
+                gl_scr.tic[t->tic].obj = NULL;
+                t->tic = -1;
+            }
+        }
+        ok = 1;
+    } else {
+        u32 w0 = (u32)w << level, h0 = (u32)h << level;
+        if (!t->bo.handle && w0 <= GL_TEX_MAX && h0 <= GL_TEX_MAX && chain_alloc(c, t, w0, h0, th)) {
+            memset(im, 0, sizeof *im);
+            return;
+        }
+        ok = t->bo.handle && (u32)level < t->nlvl && gl_tex_fmt(t->chain_hw)->bpb == gl_tex_fmt(th)->bpb &&
+             (t->w0 >> level ? t->w0 >> level : 1) == (u32)w && (t->h0 >> level ? t->h0 >> level : 1) == (u32)h;
+        if (!ok && !(t->logged & 2)) {
+            t->logged |= 2;
+            gl_log("texture %u: level %d (%dx%d) does not fit the chain of level 0 (%ux%u): the texture is incomplete",
+                   t->name, level, w, h, t->w0, t->h0);
+        }
+    }
+    im->w = (u32)w;
+    im->h = (u32)h;
+    im->internal = internal;
+    im->base = (u8)base;
+    im->hw = (u8)th;
+    im->in_bo = (u8)ok;
+    if (ok && pixels)
+        upload(t, (u32)level, 0, 0, (u32)w, (u32)h, format, type, (const u8 *)pixels,
+               row_stride(c, format, type, (u32)w));
+}
+
+void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h,
+                       GLenum format, GLenum type, const GLvoid *pixels)
+{
+    struct gl_texobj *t;
+    struct gl_tex_image *im;
+    GLenum e;
+    GL_OUTSIDE(c);
+    if (!target_2d(c, target, "glTexSubImage2D")) return;
+    if (level < 0 || level >= GL_TEX_LEVELS) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    if ((e = check_format(c, format, type)) != GL_NO_ERROR) {
+        gl_error(c, e);
+        return;
+    }
+    t = bound2d(c);
+    im = &t->img[level];
+    if (!im->w) {                       /* 3.8.2: the image must exist */
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (w < 0 || h < 0 || x < 0 || y < 0 || (s64)x + w > (s64)im->w || (s64)y + h > (s64)im->h) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    if (!w || !h || !pixels || gl_scr.lost) return;
+    if (!im->in_bo) {
+        if (!(t->logged & 4)) {
+            t->logged |= 4;
+            gl_log("texture %u: glTexSubImage2D of level %d, which has no place in the chain: not stored", t->name, level);
+        }
+        return;
+    }
+    t->version++;
+    upload(t, (u32)level, (u32)x, (u32)y, (u32)w, (u32)h, format, type, (const u8 *)pixels,
+           row_stride(c, format, type, (u32)w));
+}
+
+/* ------------------------------------------------------------ entries: parameters */
+
+static int wrap_ok(GLenum v)
+{
+    return v == GL_REPEAT || v == GL_CLAMP || (v == GL_CLAMP_TO_EDGE && gl_caps_has_ext("GL_EXT_texture_edge_clamp"));
+}
+
+static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *v)
+{
+    struct gl_texobj *t;
+    GLenum e = (GLenum)(GLint)v[0];
+    GL_OUTSIDE(c);
+    if (!target_2d(c, target, "glTexParameter")) return;
+    t = bound2d(c);
+    switch (pname) {
+    case GL_TEXTURE_MIN_FILTER:
+        if (e != GL_NEAREST && e != GL_LINEAR && (e < GL_NEAREST_MIPMAP_NEAREST || e > GL_LINEAR_MIPMAP_LINEAR)) break;
+        t->min_filter = e;
+        goto changed;
+    case GL_TEXTURE_MAG_FILTER:
+        if (e != GL_NEAREST && e != GL_LINEAR) break;
+        t->mag_filter = e;
+        goto changed;
+    case GL_TEXTURE_WRAP_S:
+    case GL_TEXTURE_WRAP_T:
+        if (!wrap_ok(e)) break;
+        if (pname == GL_TEXTURE_WRAP_S) t->wrap_s = e;
+        else t->wrap_t = e;
+        goto changed;
+    case GL_TEXTURE_BORDER_COLOR:
+        t->border[0] = gl_clampf(v[0]);
+        t->border[1] = gl_clampf(v[1]);
+        t->border[2] = gl_clampf(v[2]);
+        t->border[3] = gl_clampf(v[3]);
+        goto changed;
+    case GL_TEXTURE_PRIORITY:
+        t->priority = gl_clampf(v[0]);  /* kept; every texture stays in VRAM */
+        return;
+    }
+    gl_error(c, GL_INVALID_ENUM);
+    return;
+changed:
+    t->version++;
+    t->pver++;
+}
+
+/* the scalar forms take one value; GL_TEXTURE_BORDER_COLOR has four */
+static int scalar_pname(GLenum pname)
+{
+    return pname != GL_TEXTURE_BORDER_COLOR;
+}
+
+void gli_TexParameterf(struct gl_context *c, GLenum target, GLenum pname, GLfloat param)
+{
+    GLfloat v[4];
+    if (!scalar_pname(pname)) {
+        GL_OUTSIDE(c);
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    v[0] = param;
+    v[1] = v[2] = v[3] = 0.0f;
+    tex_param(c, target, pname, v);
+}
+
+void gli_TexParameteri(struct gl_context *c, GLenum target, GLenum pname, GLint param)
+{
+    gli_TexParameterf(c, target, pname, (GLfloat)param);
+}
+
+void gli_TexParameterfv(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *params)
+{
+    GLfloat v[4];
+    if (!params) return;
+    v[0] = params[0];
+    v[1] = v[2] = v[3] = 0.0f;
+    if (!scalar_pname(pname)) {
+        v[1] = params[1];
+        v[2] = params[2];
+        v[3] = params[3];
+    }
+    tex_param(c, target, pname, v);
+}
+
+void gli_TexParameteriv(struct gl_context *c, GLenum target, GLenum pname, const GLint *params)
+{
+    GLfloat v[4];
+    if (!params) return;
+    if (scalar_pname(pname)) {
+        v[0] = (GLfloat)params[0];
+        v[1] = v[2] = v[3] = 0.0f;
+    } else {                            /* a colour: integers onto [-1, 1] (table 2.6) */
+        v[0] = GL_NI(params[0]);
+        v[1] = GL_NI(params[1]);
+        v[2] = GL_NI(params[2]);
+        v[3] = GL_NI(params[3]);
+    }
+    tex_param(c, target, pname, v);
+}
+
+/* ------------------------------------------------------------ entries: the environment */
+
+static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *v)
+{
+    GLenum e = (GLenum)(GLint)v[0];
+    GL_OUTSIDE(c);
+    if (target != GL_TEXTURE_ENV) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    if (pname == GL_TEXTURE_ENV_MODE) {
+        if (e != GL_MODULATE && e != GL_DECAL && e != GL_BLEND && e != GL_REPLACE &&
+            !(e == GL_ADD && gl_caps_has_ext("GL_EXT_texture_env_add"))) {
+            gl_error(c, GL_INVALID_ENUM);
+            return;
+        }
+        if (c->env_mode[0] != e) c->dirty |= GL_D_PROG;
+        c->env_mode[0] = e;
+        return;
+    }
+    if (pname == GL_TEXTURE_ENV_COLOR) {
+        c->env_color[0][0] = gl_clampf(v[0]);
+        c->env_color[0][1] = gl_clampf(v[1]);
+        c->env_color[0][2] = gl_clampf(v[2]);
+        c->env_color[0][3] = gl_clampf(v[3]);
+        c->dirty |= GL_D_PSCONST;
+        return;
+    }
+    gl_error(c, GL_INVALID_ENUM);
+}
+
+void gli_TexEnvf(struct gl_context *c, GLenum target, GLenum pname, GLfloat param)
+{
+    GLfloat v[4];
+    if (pname == GL_TEXTURE_ENV_COLOR) {    /* four values: the vector forms only */
+        GL_OUTSIDE(c);
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    v[0] = param;
+    v[1] = v[2] = v[3] = 0.0f;
+    tex_env(c, target, pname, v);
+}
+
+void gli_TexEnvi(struct gl_context *c, GLenum target, GLenum pname, GLint param)
+{
+    gli_TexEnvf(c, target, pname, (GLfloat)param);
+}
+
+void gli_TexEnvfv(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *params)
+{
+    GLfloat v[4];
+    if (!params) return;
+    v[0] = params[0];
+    v[1] = v[2] = v[3] = 0.0f;
+    if (pname == GL_TEXTURE_ENV_COLOR) {
+        v[1] = params[1];
+        v[2] = params[2];
+        v[3] = params[3];
+    }
+    tex_env(c, target, pname, v);
+}
+
+void gli_TexEnviv(struct gl_context *c, GLenum target, GLenum pname, const GLint *params)
+{
+    GLfloat v[4];
+    if (!params) return;
+    if (pname == GL_TEXTURE_ENV_COLOR) {
+        v[0] = GL_NI(params[0]);
+        v[1] = GL_NI(params[1]);
+        v[2] = GL_NI(params[2]);
+        v[3] = GL_NI(params[3]);
+    } else {
+        v[0] = (GLfloat)params[0];
+        v[1] = v[2] = v[3] = 0.0f;
+    }
+    tex_env(c, target, pname, v);
+}
+
+/* GL 1.1 table 3.11 (and GL_EXT_texture_env_add's) as Direct3D stage
+ * operations: Cf and Af are CURRENT (the fragment's colour at unit 0, the
+ * previous unit's result after it), Ct and At TEXTURE as the TIC's
+ * swizzle delivers it ((L, L, L, 1), (0, 0, 0, A), (I, I, I, I), (L, L, L,
+ * A), (R, G, B, 1)), Cc the environment colour as the stage's CONSTANT.
+ * DECAL on the formats it leaves undefined keeps the fragment. */
+void gl_tex_env_stage(GLenum mode, u32 base, struct ff_tss *t)
+{
+    enum { KEEP, TEX, MOD, LERP, ADD, DECAL };
+    u32 col = KEEP, alp = KEEP;
+    int has_c = base == GL_BASE_RGB || base == GL_BASE_RGBA || base == GL_BASE_LUMINANCE ||
+                base == GL_BASE_LUMINANCE_ALPHA || base == GL_BASE_INTENSITY;
+    int has_a = base == GL_BASE_ALPHA || base == GL_BASE_RGBA || base == GL_BASE_LUMINANCE_ALPHA ||
+                base == GL_BASE_INTENSITY;
+    switch (mode) {
+    case GL_REPLACE:
+        col = has_c ? TEX : KEEP;
+        alp = has_a ? TEX : KEEP;
+        break;
+    case GL_DECAL:
+        if (base == GL_BASE_RGB) col = TEX;
+        else if (base == GL_BASE_RGBA) col = DECAL;
+        break;
+    case GL_BLEND:
+        col = has_c ? LERP : KEEP;
+        alp = base == GL_BASE_INTENSITY ? LERP : has_a ? MOD : KEEP;
+        break;
+    case GL_ADD:
+        col = has_c ? ADD : KEEP;
+        alp = base == GL_BASE_INTENSITY ? ADD : has_a ? MOD : KEEP;
+        break;
+    default:                            /* GL_MODULATE */
+        col = has_c ? MOD : KEEP;
+        alp = has_a ? MOD : KEEP;
+        break;
+    }
+    t->colorarg0 = t->alphaarg0 = FF_D3DTA_CURRENT;
+    t->colorarg1 = t->alphaarg1 = FF_D3DTA_TEXTURE;
+    t->colorarg2 = t->alphaarg2 = FF_D3DTA_CURRENT;
+    switch (col) {
+    case KEEP: t->colorop = FF_D3DTOP_SELECTARG2; break;
+    case TEX: t->colorop = FF_D3DTOP_SELECTARG1; break;
+    case MOD: t->colorop = FF_D3DTOP_MODULATE; break;
+    case ADD: t->colorop = FF_D3DTOP_ADD; break;
+    case DECAL: t->colorop = FF_D3DTOP_BLENDTEXTUREALPHA; break;   /* Ct At + Cf (1 - At) */
+    default:                            /* LERP: Ct Cc + (1 - Ct) Cf */
+        t->colorop = FF_D3DTOP_LERP;
+        t->colorarg0 = FF_D3DTA_TEXTURE;
+        t->colorarg1 = FF_D3DTA_CONSTANT;
+        t->colorarg2 = FF_D3DTA_CURRENT;
+        break;
+    }
+    switch (alp) {
+    case KEEP: t->alphaop = FF_D3DTOP_SELECTARG2; break;
+    case TEX: t->alphaop = FF_D3DTOP_SELECTARG1; break;
+    case ADD: t->alphaop = FF_D3DTOP_ADD; break;
+    case LERP:
+        t->alphaop = FF_D3DTOP_LERP;
+        t->alphaarg0 = FF_D3DTA_TEXTURE;
+        t->alphaarg1 = FF_D3DTA_CONSTANT;
+        t->alphaarg2 = FF_D3DTA_CURRENT;
+        break;
+    default: t->alphaop = FF_D3DTOP_MODULATE; break;
+    }
+}
+
+/* ------------------------------------------------------------ the draw's entries */
+
+/* a TIC entry for t: the clock hand's next one that no queued work reads */
+static s32 tic_take(struct gl_texobj *t)
+{
+    u32 i, k, round;
+    for (round = 0; round < 2; round++) {
+        for (i = 0; i < GL_TIC_N; i++) {
+            struct gl_tic_slot *s;
+            k = (gl_scr.tic_hand + i) % GL_TIC_N;
+            s = &gl_scr.tic[k];
+            if (s->batch == gl_scr.batch) continue;                 /* bound in the batch not yet kicked */
+            if (s->seq && !gl_scr.os.passed(gl_scr.os.ctx, s->seq)) continue;
+            if (s->obj) s->obj->tic = -1;
+            s->obj = t;
+            gl_scr.tic_hand = (k + 1) % GL_TIC_N;
+            return (s32)k;
+        }
+        if (gl_idle()) return -1;       /* none left: everything queued is done after this */
+    }
+    return -1;
+}
+
+static void tic_write(u32 k, const struct gl_texobj *t)
+{
+    const struct g3d_tex_fmt *f = gl_tex_fmt(t->chain_hw);
+    u32 *e = (u32 *)((u8 *)gl_scr.txc.cpu + k * 32);
+    struct g3d_tex_level l0;
+    struct g3d_tic d;
+    g3d_tex_level(f, t->w0, t->h0, 0, &l0);
+    d.tic0 = f->tic0;
+    d.addr = t->bo.gpu;
+    d.target = G3D_TEX_2D;
+    d.tile_mode = l0.tile_mode;
+    d.width = t->w0;
+    d.height = t->h0;
+    d.levels = t->nlvl;
+    g3d_tic_entry(e, &d);
+    (void)*(volatile u32 *)&e[7];
+    gl_scr.tex_flush = 1;
+}
+
+static u32 wrap_hw(GLenum w)
+{
+    if (w == GL_REPEAT) return G3D_WRAP_REPEAT;
+    if (w == GL_CLAMP && (gl_scr.options & GL_OPT_CLAMP_SPEC)) return G3D_WRAP_CLAMP_GL;
+    return G3D_WRAP_EDGE;               /* GL_CLAMP by the plan's D3, GL_CLAMP_TO_EDGE */
+}
+
+/* the sampler of t's parameters as an entry of the TSC cache */
+static u32 tsc_of(struct gl_texobj *t)
+{
+    struct g3d_sampler s;
+    u32 k[8], i, *w;
+    if (t->tsc_gen == gl_scr.tsc_gen && t->tsc_pver == t->pver && gl_scr.tsc_gen) return t->tsc;
+    memset(&s, 0, sizeof s);
+    s.wrap_u = wrap_hw(t->wrap_s);
+    s.wrap_v = wrap_hw(t->wrap_t);
+    s.wrap_p = G3D_WRAP_REPEAT;
+    s.mag = t->mag_filter == GL_NEAREST ? G3D_FILTER_NEAREST : G3D_FILTER_LINEAR;
+    s.min = t->min_filter == GL_NEAREST || t->min_filter == GL_NEAREST_MIPMAP_NEAREST ||
+            t->min_filter == GL_NEAREST_MIPMAP_LINEAR ? G3D_FILTER_NEAREST : G3D_FILTER_LINEAR;
+    s.mip = !mipmapped(t->min_filter) ? G3D_MIP_NONE
+          : t->min_filter == GL_NEAREST_MIPMAP_NEAREST || t->min_filter == GL_LINEAR_MIPMAP_NEAREST ? G3D_MIP_NEAREST
+          : G3D_MIP_LINEAR;
+    s.min_lod = 0.0f;
+    s.max_lod = 15.0f;                  /* GL 1.1: every level; the TIC's last level bounds it */
+    for (i = 0; i < 4; i++) s.border[i] = t->border[i];
+    g3d_tsc_entry(k, &s);
+    if (!gl_scr.tsc_gen) gl_scr.tsc_gen = 1;
+    for (i = 0; i < gl_scr.ntsc; i++)
+        if (!memcmp(gl_scr.tsc_tab[i], k, sizeof k)) break;
+    if (i == gl_scr.ntsc) {
+        u32 u;
+        if (gl_scr.ntsc == GL_TSC_N) {  /* full: start again once nothing queued uses an entry */
+            gl_idle();
+            gl_scr.ntsc = 0;
+            gl_scr.tsc_gen++;
+            for (u = 0; u < GL_TEX_UNITS; u++) gl_scr.bound_tsc[u] = -1;
+        }
+        i = gl_scr.ntsc++;
+        memcpy(gl_scr.tsc_tab[i], k, sizeof k);
+        w = (u32 *)((u8 *)gl_scr.txc.cpu + G3D_TSC_OFF + i * 32);
+        memcpy(w, k, sizeof k);
+        (void)*(volatile u32 *)&w[7];
+        gl_scr.tex_flush = 1;
+    }
+    t->tsc = i;
+    t->tsc_gen = gl_scr.tsc_gen;
+    t->tsc_pver = t->pver;
+    return i;
+}
+
+int gl_tex_validate(struct gl_context *c)
+{
+    struct gl_texobj *use[GL_TEX_UNITS];
+    u32 u, any = 0, tsc[GL_TEX_UNITS];
+    for (u = 0; u < GL_TEX_UNITS; u++) {
+        struct gl_texobj *t = c->bound[u];
+        u8 on = (u8)(gl_on(c, GLC_TEXTURE_2D) && gl_tex_complete(t));
+        u8 base = on ? t->img[0].base : 0;
+        if (on != c->unit_on[u] || base != c->unit_base[u]) {
+            c->unit_on[u] = on;
+            c->unit_base[u] = base;
+            c->dirty |= GL_D_PROG;
+        }
+        use[u] = on ? t : NULL;
+        if (!on) continue;
+        if (t->tic < 0) {
+            if ((t->tic = tic_take(t)) < 0) return 0;
+            tic_write((u32)t->tic, t);
+        }
+        tsc[u] = tsc_of(t);
+        any = 1;
+    }
+    if (!any) return !gl_scr.lost;
+    if (gl_scr.tex_flush) {
+        g3d_tex_flush(gl_scr.pb);
+        gl_scr.tex_flush = 0;
+    }
+    for (u = 0; u < GL_TEX_UNITS; u++) {
+        struct gl_texobj *t = use[u];
+        struct gl_tic_slot *s;
+        if (!t) continue;
+        if (gl_scr.bound_tic[u] != t->tic || gl_scr.bound_tsc[u] != (s32)tsc[u]) {
+            g3d_tex_bind(gl_scr.pb, 2, u, (u32)t->tic, tsc[u]);
+            gl_scr.bound_tic[u] = t->tic;
+            gl_scr.bound_tsc[u] = (s32)tsc[u];
+        }
+        s = &gl_scr.tic[t->tic];
+        if (s->batch != gl_scr.batch) {
+            s->batch = gl_scr.batch;
+            gl_scr.tic_used[gl_scr.ntic_used++] = (u16)t->tic;
+        }
+        t->batch = gl_scr.batch;
+    }
+    return !gl_scr.lost;
+}

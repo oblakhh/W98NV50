@@ -33,7 +33,7 @@ int main(void)
     }
     printf("test_gl_table: %u of 336 entries implemented or derived\n", impl);
     CHECK(gl_entry_implemented[GL_E_Clear] && gl_entry_implemented[GL_E_Color3ub] && gl_entry_implemented[GL_E_Vertex2d]);
-    CHECK(!gl_entry_implemented[GL_E_Lightfv] && !gl_entry_implemented[GL_E_TexImage2D]);
+    CHECK(!gl_entry_implemented[GL_E_Lightfv] && !gl_entry_implemented[GL_E_TexImage1D]);
     /* a stub: GL_INVALID_OPERATION, its name once in the log */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     {

@@ -20,6 +20,7 @@
 #include "g3d.h"
 #include "shader.h"
 #include "frontend/keys.h"
+#include "g3d_tex.h"
 #include <stdarg.h>
 #include <string.h>
 
@@ -69,21 +70,22 @@ struct gl_mat { GLfloat m[16]; };   /* column-major, GL's layout: m[col * 4 + ro
 #define GL_D_VSCONST   0x0080u      /* matrices */
 #define GL_D_PSCONST   0x0100u
 #define GL_D_VTXBIND   0x0200u      /* vertex arrays */
-#define GL_D_ALL       0x03ffu
+#define GL_D_TEX       0x0400u      /* texture bindings and enables (tex.c gl_tex_validate) */
+#define GL_D_ALL       0x07ffu
 
 /* glEnable flags gl/ keeps (bit numbers) */
 enum gl_cap {
     GLC_ALPHA_TEST = 0, GLC_BLEND, GLC_CULL_FACE, GLC_DEPTH_TEST, GLC_DITHER, GLC_SCISSOR_TEST,
     GLC_STENCIL_TEST, GLC_POLYGON_OFFSET_FILL, GLC_POLYGON_OFFSET_LINE, GLC_POLYGON_OFFSET_POINT,
-    GLC_LINE_SMOOTH, GLC_POINT_SMOOTH,
+    GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
-    GLC_TEXTURE_2D, GLC_LIGHTING, GLC_FOG, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
+    GLC_LIGHTING, GLC_FOG, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
     GLC_COLOR_LOGIC_OP, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_TEXTURE_1D, GLC_CLIP_PLANE0,
     GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
     GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_AUTO_NORMAL,
     GLC_COUNT
 };
-#define GLC_FIRST_UNIMPL GLC_TEXTURE_2D
+#define GLC_FIRST_UNIMPL GLC_LIGHTING
 
 struct gl_state {
     u64 en;                         /* 1 << enum gl_cap */
@@ -111,6 +113,78 @@ struct gl_state {
     GLenum hint[5];                 /* PERSPECTIVE, POINT_SMOOTH, LINE_SMOOTH, POLYGON_SMOOTH, FOG */
 };
 
+/* ------------------------------------------------------------ textures (tex.c) */
+
+#define GL_TEX_UNITS      1         /* texture units (G8: GL_ARB_multitexture's second) */
+#define GL_TEX_LEVELS    13         /* levels of a 4096 x 4096 chain (G3D_TEX_MAX_LEVELS) */
+#define GL_TEX_MAX     4096         /* GL_MAX_TEXTURE_SIZE (caps.c: tex/max-size) */
+#define GL_TEX_HASH    1024         /* name buckets of a texture namespace */
+#define GL_TIC_N       2048         /* TIC entries (g3d.h G3D_TXC_SIZE: 2048 of each) */
+#define GL_TSC_N       2048
+
+/* GL's base internal formats (GL 1.1 table 3.15) */
+enum gl_base { GL_BASE_NONE = 0, GL_BASE_ALPHA, GL_BASE_LUMINANCE, GL_BASE_LUMINANCE_ALPHA, GL_BASE_INTENSITY,
+               GL_BASE_RGB, GL_BASE_RGBA, GL_BASE_COUNT };
+/* what a texel is stored as (tex.c gl_tex_fmt): RGBA and RGB bytes (RGB with
+ * alpha read as one), and one or two bytes for the luminance, alpha and
+ * intensity formats, sampled through the TIC's swizzles */
+enum gl_th { GL_TH_RGBA8 = 0, GL_TH_RGBX8, GL_TH_L8, GL_TH_A8, GL_TH_I8, GL_TH_LA8, GL_TH_COUNT };
+
+struct gl_tex_image {
+    u32 w, h;                       /* 0: the level is not defined */
+    GLint internal;                 /* the internal format as asked */
+    u8 base, hw;                    /* enum gl_base, enum gl_th */
+    u8 in_bo;                       /* its texels are the object's chain at this level */
+    u8 pad;
+};
+
+/* A texture object (3.8.8): a name, its parameters, its images, and the
+ * chain in VRAM in Mesa's 2D miptree layout (g3d_tex) for the size and
+ * storage of level 0, every level allocated. */
+struct gl_texobj {
+    GLuint name;                    /* 0: a context's default texture */
+    struct gl_texobj *next;         /* its namespace's hash chain */
+    u32 refs;                       /* the name, every unit it is bound to */
+    GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_2D */
+    GLenum min_filter, mag_filter, wrap_s, wrap_t;
+    GLfloat border[4];
+    GLfloat priority;
+    struct gl_tex_image img[GL_TEX_LEVELS];
+    struct gl_bo bo;                /* the chain; handle 0: none */
+    u32 w0, h0, nlvl;               /* the chain's level 0 and its levels */
+    u8 chain_hw;                    /* enum gl_th of level 0: the TIC entry's format */
+    u8 complete, complete_ver_ok;   /* GL's completeness (3.8.9) as of `version` */
+    u8 logged;
+    u32 version;                    /* bumped by every change a draw must see */
+    u32 complete_ver;
+    u32 pver;                       /* bumped by every parameter change (the TSC entry) */
+    s32 tic;                        /* its TIC entry, -1: none (gl_tic_slot) */
+    u32 tsc, tsc_gen, tsc_pver;     /* its TSC entry while tsc_gen and tsc_pver hold */
+    u32 batch;                      /* the last batch (gl_scr.batch) a draw or an upload used it in */
+};
+
+/* the texture names of one context or of contexts sharing them
+ * (DrvShareLists); the default textures are each context's own */
+struct gl_texns {
+    u32 refs;                       /* contexts */
+    u32 nobj;                       /* named objects, glGenTextures' unbound names included */
+    GLuint next_gen;                /* where glGenTextures looks next */
+    struct gl_texobj *hash[GL_TEX_HASH];
+};
+
+/* a TIC entry: the texture it describes and the work that may read it */
+struct gl_tic_slot {
+    struct gl_texobj *obj;          /* NULL: describes nothing now */
+    u32 seq;                        /* the fence of the last kicked batch that bound it (0: none) */
+    u32 batch;                      /* the last batch that bound it */
+};
+
+/* a buffer freed once the fence of the work that used it has passed */
+struct gl_dfree {
+    struct gl_bo bo;
+    u32 seq;                        /* 0: the batch not yet kicked used it (the next kick's fence) */
+};
+
 struct gl_context {
     struct gl_drawable *dr;
     u32 was_current;
@@ -129,13 +203,27 @@ struct gl_context {
     GLfloat color[4];               /* the current colour as given */
     GLubyte color_ub[4];            /* ... clamped and in bytes, what vertices take */
     GLfloat tc[4];                  /* the current texture coordinates (unit 0) */
+    GLfloat tcv[2];                 /* ... as vertices take them: s / q, t / q */
     GLfloat normal[3];
     u32 logged;                     /* one-time log lines of this context (GL_LOG_*) */
+    /* textures (tex.c) */
+    struct gl_texns *ns;
+    struct gl_texobj *def;          /* the default texture, name 0 */
+    struct gl_texobj *bound[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_2D of each unit, never NULL */
+    GLenum env_mode[GL_TEX_UNITS];
+    GLfloat env_color[GL_TEX_UNITS][4];
+    /* what gl_tex_validate found for the program keys (ffmap.c) */
+    u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D on and its texture complete */
+    u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples */
 };
 
 #define GL_LOG_W        0x01u       /* glVertex4 with w != 1 */
 #define GL_LOG_CLEARMASK 0x02u      /* glClear under a partial stencil mask */
 #define GL_LOG_BIG      0x04u       /* a primitive beyond GL_VTX_MAX vertices */
+#define GL_LOG_Q        0x08u       /* glTexCoord4 with q != 1 */
+#define GL_LOG_TEX1D    0x10u       /* 1D textures */
+#define GL_LOG_TEXBORDER 0x20u      /* a texture image with a border */
+#define GL_LOG_TEXFMT   0x40u       /* colour-index texture images, proxies */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
@@ -179,6 +267,20 @@ struct gl_screen {
     u32 cb_shadow[4][G3D_CB_VS_USER_SIZE / 4];
     u8 cb_known[4];
     u32 cb_words[4];
+    /* textures (tex.c) */
+    u32 options;                    /* gl_os.options (GL_OPT_*) at gl_drv_open */
+    u32 batch;                      /* kicks so far + 1: the batch being written */
+    struct gl_tic_slot *tic;        /* GL_TIC_N */
+    u32 tic_hand;                   /* where the next TIC entry is looked for */
+    u16 *tic_used;                  /* the entries the batch being written binds */
+    u32 ntic_used;
+    u32 (*tsc_tab)[8];              /* GL_TSC_N entries as written */
+    u32 ntsc, tsc_gen;
+    s32 bound_tic[GL_TEX_UNITS], bound_tsc[GL_TEX_UNITS];   /* -1: unknown */
+    int tex_flush;                  /* TIC/TSC entries or texels written since the last g3d_tex_flush */
+    struct gl_dfree *dfree;
+    u32 ndfree, capdfree;
+    u32 ntex;                       /* texture objects alive */
     /* logs */
     u8 stub_logged[GL_E_COUNT];
     u64 cap_logged;                 /* glEnable of a cap not drawn yet: logged once (bit per cap) */
@@ -227,6 +329,9 @@ int  gl_idle(void);                 /* kick and wait */
 /* n vertices of the ring for the CPU to write: the first vertex's index,
  * *cpu its address; ~0u if the ring cannot give them (lost) */
 u32  gl_ring_alloc(u32 n, void **cpu);
+/* `bytes` of the ring at a 256-byte aligned GPU address, for data the GPU
+ * copies (texel uploads); NULL if the ring cannot give them (lost) */
+void *gl_ring_bytes(u32 bytes, gpu_addr *gpu);
 
 /* ------------------------------------------------------------ matrix.c */
 
@@ -245,6 +350,8 @@ struct gl_limit { GLenum pname; u32 n; GLfloat v[2]; const char *test; };
 const struct gl_limit *gl_caps_limit(GLenum pname);
 const GLubyte *gl_caps_string(GLenum name);
 gl_proc gl_caps_get_proc(const char *name);
+/* is the extension reported (an entry that takes its enums asks) */
+int gl_caps_has_ext(const char *name);
 
 /* ------------------------------------------------------------ fb.c */
 
@@ -267,6 +374,29 @@ void gl_hw_emit(struct gl_context *c, u32 dirty);
  * box (x, y, w, h), clipped to the drawable */
 void gl_box_to_rows(const struct gl_drawable *dr, GLint x, GLint y, GLint w, GLint h,
                     u32 *x0, u32 *y0, u32 *x1, u32 *y1);
+
+/* ------------------------------------------------------------ tex.c */
+
+int  gl_tex_open(void);             /* the TIC/TSC bookkeeping (gl_drv_open) */
+void gl_tex_close(void);            /* every buffer freed (the channel is idle or lost) */
+void gl_tex_kicked(u32 seq);        /* after every kick: the batch's entries and frees get its fence */
+void gl_tex_reap(void);             /* frees the buffers whose fence has passed */
+/* the buffer goes once the GPU is done with what used it in batch `batch` */
+void gl_tex_defer_free(struct gl_bo *bo, u32 batch);
+/* a context's texture state: its namespace (or NULL: a new one), its
+ * default texture; 0, or non-zero (no memory) */
+int  gl_tex_context_init(struct gl_context *c, struct gl_texns *ns);
+void gl_tex_context_fini(struct gl_context *c);
+/* the units' TIC/TSC entries before a draw; GL_D_PROG in c->dirty when
+ * what a unit samples changes (unit_on, unit_base). 0: nothing can be
+ * drawn (lost) */
+int  gl_tex_validate(struct gl_context *c);
+int  gl_tex_complete(struct gl_texobj *t);
+/* the hardware side of a storage format (g3d_tex) */
+const struct g3d_tex_fmt *gl_tex_fmt(u32 th);
+/* GL_TEXTURE_ENV_MODE x base format -> the texture stage (GL 1.1 table
+ * 3.11; ffmap.c) */
+void gl_tex_env_stage(GLenum mode, u32 base, struct ff_tss *t);
 
 /* ------------------------------------------------------------ ffmap.c */
 

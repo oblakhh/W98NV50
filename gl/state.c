@@ -80,6 +80,7 @@ static u32 cap_dirty(int cap)
     case GLC_BLEND: return GL_D_BLEND;
     case GLC_SCISSOR_TEST: return GL_D_SCISSOR;
     case GLC_DITHER: return GL_D_PROG;
+    case GLC_TEXTURE_2D: return GL_D_TEX;  /* gl_tex_validate decides whether unit 0 samples */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
     default: return 0;

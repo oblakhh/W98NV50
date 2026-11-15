@@ -32,6 +32,7 @@ struct fake {
     int echo;                       /* print gl's log lines */
     int fail_bo;                    /* bo_alloc fails from this call on (0: never) */
     u32 nbo_calls;
+    u32 blits, bad_blits;           /* 2D blits carried out; refused (no memory behind an address, formats differ) */
 };
 
 void fake_init(struct fake *f);
@@ -44,5 +45,10 @@ u32  fake_count(const struct fake *f, u32 subc, u32 mthd);
 u32  fake_nth(const struct fake *f, u32 subc, u32 mthd, u32 n);
 /* the host memory behind a GPU address */
 void *fake_cpu(struct fake *f, gpu_addr a);
+/* where texel (x, y) of a block-linear surface of `pitch` bytes a row and
+ * Mesa's tile_mode lies, in bytes from its start (the model the blits use) */
+u64  fake_surf_off(u32 pitch, u32 bpp, u32 tile_mode, u32 x, u32 y);
+/* the live buffer objects (BO_FREE not yet called) */
+u32  fake_live_bos(void);
 
 #endif

@@ -28,7 +28,7 @@ SHADER  = $(filter-out $(ROOT)/shader/ir/print.c,$(wildcard $(ROOT)/shader/ir/*.
           $(wildcard $(ROOT)/shader/frontend/*.c) $(wildcard $(ROOT)/shader/backend/nv50/*.c)
 GL      = $(wildcard $(ROOT)/gl/*.c $(ROOT)/gl/gen/*.c)
 SRCS    = icd.c vxd.c $(ROOT)/hal32/crt.c $(GL) $(ROOT)/core/msaa.c \
-          $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c $(ROOT)/pushbuf/g3d.c $(SHADER)
+          $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c $(ROOT)/pushbuf/g3d.c $(ROOT)/pushbuf/g3d_tex.c $(SHADER)
 HDRS    = gl32.h $(wildcard $(ROOT)/gl/*.h $(ROOT)/gl/gen/*.h) $(wildcard $(ROOT)/core/include/nv50core/*.h) \
           $(ROOT)/core/msaa.h $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) \
           $(wildcard $(ROOT)/pushbuf/*.h) $(wildcard $(ROOT)/hal32/d3d/*.h)

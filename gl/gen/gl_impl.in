@@ -70,3 +70,18 @@ GetString
 # fb.c
 Clear
 ReadPixels
+# tex.c
+GenTextures
+BindTexture
+DeleteTextures
+IsTexture
+TexImage2D
+TexSubImage2D
+TexParameterf
+TexParameterfv
+TexParameteri
+TexParameteriv
+TexEnvf
+TexEnvfv
+TexEnvi
+TexEnviv

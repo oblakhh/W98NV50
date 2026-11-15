@@ -8,6 +8,9 @@
  *     cache reset after an idle wait when a segment is full (get_prog);
  *   - constants: the four buffers of g3d.h, bound once by g3d_init,
  *     uploaded as differences against a shadow (g3d_cb_update; cb_data);
+ *   - textures: the units' TIC/TSC entries and bindings (tex.c
+ *     gl_tex_validate) before the programs, whose keys follow what the
+ *     units sample;
  *   - vertices: the immediate layout copied into the vertex ring, one
  *     hardware vertex array per attribute over the whole ring (bind_streams'
  *     form: array a, offset 0, the array's address at the attribute),
@@ -268,6 +271,8 @@ int gl_validate(struct gl_context *c)
         gl_fb_bind(dr);                 /* the targets reset the scissor, the zeta the depth state */
         c->dirty = GL_D_ALL;
     }
+    /* the texture units first: what they sample decides the programs */
+    if (((c->dirty & GL_D_TEX) || gl_on(c, GLC_TEXTURE_2D)) && !gl_tex_validate(c)) return 0;
     if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;
     dirty = c->dirty;
     gl_hw_emit(c, dirty);

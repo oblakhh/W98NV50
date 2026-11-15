@@ -712,6 +712,15 @@ void gli_PointSize(struct gl_context *c, GLfloat size);
 void gli_PolygonMode(struct gl_context *c, GLenum face, GLenum mode);
 void gli_Scissor(struct gl_context *c, GLint x, GLint y, GLsizei width, GLsizei height);
 void gli_ShadeModel(struct gl_context *c, GLenum mode);
+void gli_TexParameterf(struct gl_context *c, GLenum target, GLenum pname, GLfloat param);
+void gli_TexParameterfv(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *params);
+void gli_TexParameteri(struct gl_context *c, GLenum target, GLenum pname, GLint param);
+void gli_TexParameteriv(struct gl_context *c, GLenum target, GLenum pname, const GLint *params);
+void gli_TexImage2D(struct gl_context *c, GLenum target, GLint level, GLint components, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels);
+void gli_TexEnvf(struct gl_context *c, GLenum target, GLenum pname, GLfloat param);
+void gli_TexEnvfv(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *params);
+void gli_TexEnvi(struct gl_context *c, GLenum target, GLenum pname, GLint param);
+void gli_TexEnviv(struct gl_context *c, GLenum target, GLenum pname, const GLint *params);
 void gli_DrawBuffer(struct gl_context *c, GLenum mode);
 void gli_Clear(struct gl_context *c, GLbitfield mask);
 void gli_ClearColor(struct gl_context *c, GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha);
@@ -752,6 +761,11 @@ void gli_Rotatef(struct gl_context *c, GLfloat angle, GLfloat x, GLfloat y, GLfl
 void gli_Scalef(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z);
 void gli_Translatef(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z);
 void gli_Viewport(struct gl_context *c, GLint x, GLint y, GLsizei width, GLsizei height);
+void gli_BindTexture(struct gl_context *c, GLenum target, GLuint texture);
 void gli_PolygonOffset(struct gl_context *c, GLfloat factor, GLfloat units);
+void gli_DeleteTextures(struct gl_context *c, GLsizei n, const GLuint *textures);
+void gli_GenTextures(struct gl_context *c, GLsizei n, GLuint *textures);
+GLboolean gli_IsTexture(struct gl_context *c, GLuint texture);
+void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels);
 
 #endif

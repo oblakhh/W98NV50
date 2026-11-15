@@ -27,6 +27,10 @@ struct gl_bo {
 
 #define GL_BO_CPU   1u          /* map for the CPU (write-combined VRAM through BAR1) */
 
+/* gl_os.options: the shell's switches (gl32: HKLM\Software\nvlegacy\nv50) */
+#define GL_OPT_CLAMP_SPEC 1u    /* GlClampSpec = 1: GL_CLAMP to GL 1.1's letter, the border colour blended in
+                                 * at the edge; without it GL_CLAMP is clamp-to-edge (the plan's D3) */
+
 struct gl_os {
     void *ctx;                  /* passed back to every hook */
     /* zeroed memory; NULL when there is none */
@@ -59,6 +63,7 @@ struct gl_os {
     int   (*passed)(void *ctx, u32 seq);
     /* microseconds, monotonic */
     u64   (*time_us)(void *ctx);
+    u32   options;              /* GL_OPT_*, read at gl_drv_open */
 };
 
 #endif /* NV50_GL_OS_H */

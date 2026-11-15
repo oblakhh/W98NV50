@@ -44,6 +44,7 @@ static void screen_free(void)
     bo_drop(&gl_scr.staging);
     gl_free(gl_scr.progs);
     gl_scr.progs = NULL;
+    gl_tex_close();                     /* every buffer still waiting for its fence (the GPU is idle or lost) */
     if (gl_scr.pb) gl_scr.os.chan_close(gl_scr.os.ctx);
     gl_scr.pb = NULL;
 }
@@ -54,9 +55,15 @@ int gl_drv_open(const struct gl_os *os)
     if (gl_scr.open) return 0;
     memset(&gl_scr, 0, sizeof gl_scr);
     gl_scr.os = *os;
+    gl_scr.options = os->options;
+    if (gl_tex_open()) {
+        gl_log("no memory for the texture tables");
+        return 1;
+    }
     if (os->chan_open(os->ctx, &gl_scr.pb) || !gl_scr.pb) {
         gl_log("no channel");
         gl_scr.pb = NULL;
+        gl_tex_close();
         return 1;
     }
     if (bo(&gl_scr.code, G3D_CODE_SIZE, GL_BO_CPU, "code") || bo(&gl_scr.tls, G3D_TLS_SIZE, 0, "local memory") ||
@@ -119,6 +126,7 @@ u32 gl_kick(void)
     gl_scr.ring_used = 0;
     if (gl_scr.fb) gl_scr.fb->last_seq = seq;
     gl_scr.last_seq = seq;
+    gl_tex_kicked(seq);
     return seq;
 }
 
@@ -179,6 +187,18 @@ u32 gl_ring_alloc(u32 n, void **cpu)
     return pos;
 }
 
+void *gl_ring_bytes(u32 bytes, gpu_addr *gpu)
+{
+    void *cpu;
+    gpu_addr a;
+    u32 pos, pad;
+    if ((pos = gl_ring_alloc((bytes + 255u + GL_VTX_BYTES - 1u) / GL_VTX_BYTES, &cpu)) == ~0u) return NULL;
+    a = gl_scr.ring.gpu + (u64)pos * GL_VTX_BYTES;
+    pad = (u32)((256u - (u32)(a & 255u)) & 255u);
+    *gpu = a + pad;
+    return (u8 *)cpu + pad;
+}
+
 /* ------------------------------------------------------------ contexts */
 
 struct gl_context *gl_drv_context_create(void)
@@ -187,7 +207,8 @@ struct gl_context *gl_drv_context_create(void)
     if (!gl_scr.open) return NULL;
     if (!(c = (struct gl_context *)gl_alloc(sizeof *c))) return NULL;
     c->vcap = 1024;
-    if (!(c->vbuf = (struct gl_vtx *)gl_alloc(c->vcap * GL_VTX_BYTES))) {
+    if (!(c->vbuf = (struct gl_vtx *)gl_alloc(c->vcap * GL_VTX_BYTES)) || gl_tex_context_init(c, NULL)) {
+        gl_free(c->vbuf);
         gl_free(c);
         return NULL;
     }
@@ -207,6 +228,7 @@ void gl_drv_context_destroy(struct gl_context *c)
     if (!c) return;
     if (gl_cur == c) gl_cur = NULL;
     if (gl_scr.owner == c) gl_scr.owner = NULL;
+    gl_tex_context_fini(c);
     gl_free(c->vbuf);
     gl_free(c);
     gl_scr.nctx--;
