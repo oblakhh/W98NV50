@@ -93,7 +93,16 @@
  *    Later in 9, no bump (new calls, nothing changes layout): GAMMA_SET,
  *    GAMMA_GET and GAMMA_LUT, the display's gamma ramp through the head's
  *    LUT (below). A VxD from before answers ERROR_NOT_SUPPORTED;
- *    nv50.drv then reports no gamma ramp support (no C1_GAMMA_RAMP). */
+ *    nv50.drv then reports no gamma ramp support (no C1_GAMMA_RAMP).
+ *    Later in 9, no bump (new calls, a new client type, a reserved word
+ *    given a meaning; nothing changes layout; docs/plans/opengl-plan.md
+ *    4.4, step G4): NV50_CLIENT_GL; CHAN_OWN, a channel destroyed when its
+ *    process dies (BO_STATS' last word, reserved before, counts channels);
+ *    SCREEN_GET and SCREEN_SET, the desktop as nv50.drv reports it and
+ *    whether the display is Windows'. A VxD from before answers
+ *    ERROR_NOT_SUPPORTED for the calls and 0 for the word: nv50.drv then
+ *    reports nothing, and nv50gl.dll offers no pixel format (the system's
+ *    software OpenGL takes over). */
 #define NV50CORE_API_VERSION   9u
 #define NV50CORE_DEVICE_NAME   "\\\\.\\NV50CORE"
 
@@ -118,6 +127,7 @@ enum nv50_ioctl {
     NV50_IOCTL_BO_STATS      = 0x0013,   /* API 9 (no bump): BOs and KiB, owned, waiting, reclaimed */
     NV50_IOCTL_CHAN_CREATE   = 0x0020,
     NV50_IOCTL_CHAN_DESTROY  = 0x0021,
+    NV50_IOCTL_CHAN_OWN      = 0x0022,   /* API 9 (no bump): the channel is a Win32 process's, destroyed when it dies */
     NV50_IOCTL_FENCE_WAIT    = 0x0030,
     NV50_IOCTL_SUBMIT        = 0x0031,   /* debug path only */
     NV50_IOCTL_MODE_LIST     = 0x0040,
@@ -133,6 +143,8 @@ enum nv50_ioctl {
     NV50_IOCTL_GAMMA_SET     = 0x004A,   /* API 9 (no bump): the gamma ramp (struct nv50_gamma) */
     NV50_IOCTL_GAMMA_GET     = 0x004B,   /* API 9 (no bump): the ramp as set, and where it applies */
     NV50_IOCTL_GAMMA_LUT     = 0x004C,   /* API 9 (no bump): the heads' armed LUT methods and the table they read */
+    NV50_IOCTL_SCREEN_GET    = 0x004D,   /* API 9 (no bump): the desktop as reported, and whether the display is Windows' */
+    NV50_IOCTL_SCREEN_SET    = 0x004E,   /* API 9 (no bump): nv50.drv's report around every mode set, at screen switches */
     NV50_IOCTL_SETTINGS_GET  = 0x0050,   /* API 8: the driver's settings (struct nv50_settings) */
     NV50_IOCTL_SETTINGS_SET  = 0x0051,   /* API 8: replace them (clamped) */
     NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8 (served since T4): the fan's state */
@@ -320,14 +332,16 @@ struct nv50_bo_own_in {
 
 /* BO_STATS (API 9, no bump): the VxD's buffer objects now. Sizes in KiB,
  * each BO rounded up. Asking also frees what waits, if the GPU is idle
- * (ddtest's reclaim check polls it). */
+ * (ddtest's reclaim check polls it), channels of destroyed processes
+ * (CHAN_OWN) first. */
 struct nv50_bo_stats_out {
     u32 count, kb;          /* every BO, the core's own included */
     u32 owned, owned_kb;    /* with a live owner (BO_OWN) */
     u32 waiting, waiting_kb; /* of destroyed processes, not freed yet (the GPU or the display could use them) */
     u32 reclaimed, reclaimed_kb; /* freed after their process was destroyed, since the VxD loaded */
     u32 processes;          /* Win32 processes the VxD saw created and not yet destroyed */
-    u32 reserved;
+    u32 channels;           /* channels that exist now, those of destroyed processes still waiting
+                             * included (API 9, was reserved: 0 from a VxD before CHAN_OWN) */
 };
 
 /* ---------------------------------------------------------------- channels */
@@ -335,7 +349,8 @@ enum nv50_client_type {
     NV50_CLIENT_GDI   = 1,  /* nv50.drv */
     NV50_CLIENT_D3D   = 2,  /* one per Direct3D context */
     NV50_CLIENT_TOOL  = 3,  /* nv50tool, tests */
-    NV50_CLIENT_DDRAW = 4   /* nv50hal.dll's DirectDraw channel, one for all processes */
+    NV50_CLIENT_DDRAW = 4,  /* nv50hal.dll's DirectDraw channel, one for all processes */
+    NV50_CLIENT_GL    = 5   /* API 9 (no bump): nv50gl.dll, one per process that uses OpenGL (CHAN_OWN) */
 };
 
 /* Subchannel assignments every client agrees on; see pushbuf/nv50_classes.h */
@@ -368,6 +383,33 @@ struct nv50_chan_create_out {
 
 struct nv50_chan_destroy_in {
     u32 chan;
+};
+
+/* CHAN_OWN (API 9, no bump; docs/plans/opengl-plan.md 4.3): a channel
+ * without an owner now belongs to the Win32 process `pid`, the caller's
+ * own GetCurrentProcessId(), as BO_OWN hands over a BO. When Windows
+ * destroys that process (Destroy_Process) with the channel still there,
+ * the VxD destroys it once the GPU is idle on it: everything kicked on it
+ * fetched and nothing of it left in PFIFO's cache (or the core stopped it
+ * after a fault, when it fetches nothing more), and PGRAPH not busy, twice
+ * 2 ms apart. Words written and not kicked (a process that died inside a
+ * frame) are never run. The process's BOs (BO_OWN) are freed after the
+ * channel: they wait while it waits. The VxD tries for up to 200 ms at the
+ * Destroy_Process, then again at every CHAN_CREATE, BO_ALLOC and BO_STATS;
+ * a channel still not idle when the first wait ends is logged with the
+ * hang state and keeps its slot until it drains (nothing kills it). Only
+ * for a channel no other process uses (nv50gl.dll's); refused with
+ * ERROR_INVALID_PARAMETER, the channel staying unowned: the shared ones
+ * (NV50_CLIENT_GDI, NV50_CLIENT_DDRAW), a pid the VxD did not see created
+ * or saw destroyed (as BO_OWN), a channel that does not exist or has an
+ * owner. CHAN_DESTROY of an owned channel is the process's own cleanup,
+ * as before; of one whose process is destroyed it answers
+ * ERROR_INVALID_PARAMETER: channel ids are reused, and a destroy drains
+ * for at most 10 s and then tears down anyway, which the reclaim never
+ * does. A VxD from before answers ERROR_NOT_SUPPORTED. */
+struct nv50_chan_own_in {
+    u32 chan;
+    u32 pid;
 };
 
 /* Offsets within the channel control page (ctrl_lin). */
@@ -698,6 +740,57 @@ struct nv50_gamma_lut_out {
     u32 table_offset;       /* its VRAM offset */
     u32 table[514];         /* 257 x (R, G, B, pad) u16 */
 };
+
+/* ---------------------------------------------------------------- screen (API 9, no bump)
+ * The desktop as nv50.drv has it, for clients that write into it without
+ * GDI (nv50gl.dll's swap, docs/plans/opengl-plan.md 4.6): where it lies,
+ * its format, and whether the display shows it now. nv50.drv reports with
+ * SCREEN_SET: not Windows' (FOREGROUND clear) before every mode set, at
+ * SwitchToBgnd (a full-screen DOS box, Ctrl+Alt+Del's text screen, the
+ * monitor's power-off) and at Disable; Windows' with the geometry after
+ * every mode set that succeeded (Enable, the return from a DOS box, a
+ * settings change). A failed set leaves it not Windows'. The VxD clears
+ * FOREGROUND itself at every native MODE_SET and every MODE_RELEASE,
+ * until nv50.drv's next report. Each of these, a refused report too, adds
+ * 1 to gen.
+ *
+ * A client writes into the desktop only while SCREEN_GET answers
+ * FOREGROUND: at fb_gpu + fb_offset, pitch bytes a line; it takes its
+ * geometry again whenever gen changed. Without FOREGROUND the VBIOS or a
+ * DOS program may have the display, and on the VBE path the desktop's
+ * VRAM is the VBIOS's VGA memory then (rule 6). The answer is a snapshot:
+ * ask at every swap, just before the copy is queued. SwitchToBgnd reaches
+ * nv50.drv after the VBIOS has taken the display (about 3 s on the native
+ * path, docs/hw/display.md "Release and DOS boxes"); docs/open-points.md
+ * has what that leaves open.
+ *
+ * SCREEN_SET takes FOREGROUND only with a geometry it accepts: bpp 8, 15,
+ * 16, 24 or 32, width and height 1..NV50_SCREEN_MAX, pitch at least the
+ * line's bytes; inside the scanout window [0, GET_INFO fb_gpu_size) (when
+ * the engines are up: else SCREEN_GET checks it); with a native mode up,
+ * exactly that mode (GET_INFO's fb_offset, fb_pitch, fb_width, fb_height,
+ * fb_bpp). Without FOREGROUND, width 0 says no mode (the geometry is
+ * cleared), else the same format checks. A report that fails is refused
+ * with ERROR_INVALID_PARAMETER, FOREGROUND cleared and the geometry kept.
+ * Other flag bits are ignored. A VxD from before answers
+ * ERROR_NOT_SUPPORTED to both calls. */
+struct nv50_screen {
+    u32 gen;                /* GET: +1 at every report, native MODE_SET and MODE_RELEASE since the VxD
+                             * loaded (a client compares, never orders); SET: ignored */
+    u32 flags;              /* NV50_SCREENF_* */
+    u32 width, height;      /* the desktop in pixels; 0 before the first report */
+    u32 bpp;                /* 8 (palette), 15 (X1R5G5B5), 16 (R5G6B5), 24 (R8G8B8), 32 (X8R8G8B8) */
+    u32 pitch;              /* bytes from one line to the next, as the display scans them */
+    u32 fb_offset;          /* VRAM offset of the first pixel: 0 on the VBE path, GET_INFO's
+                             * fb_offset with a native mode (API 5) */
+    u32 reserved;           /* 0; explicit: fb_gpu at 32 under every compiler */
+    gpu_addr fb_gpu;        /* GET: GET_INFO's fb_gpu (VRAM 0 in the GPU VM, 0 until the engines are
+                             * up); SET: ignored */
+};
+
+#define NV50_SCREENF_FOREGROUND (1u << 0)   /* the display shows this desktop, Windows' (SET: say so) */
+#define NV50_SCREENF_NATIVE     (1u << 1)   /* GET: a native mode is up (SET: ignored) */
+#define NV50_SCREEN_MAX         8192u       /* the largest width and height SCREEN_SET takes */
 
 /* ---------------------------------------------------------------- settings (API 8)
  * The driver's user settings (docs/plans/drivertab-plan.md): what the tab in
