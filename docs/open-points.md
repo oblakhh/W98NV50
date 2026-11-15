@@ -323,9 +323,14 @@ Also in this track:
   VBIOS scales; the counter counts the panel's lines while the head's
   timing registers show a stale VGA timing), which nothing can convert; the
   VBE path cannot choose a scaling mode (the VBIOS stretches); no gamma.
-- **Display Properties' refresh list**: the MODES refresh-list format for
-  Display Properties on the native path, and flip pacing with the second
-  screen on, both still to check in the VM.
+- **Display Properties' refresh list**: in the VM (2026-11-15) the
+  Adapter tab shows no "Refresh rate" box; the VxD's `MODES\32\1024,768`
+  holds `@="60"` and `RefreshRate="75"` (the VM's primary is analog
+  without EDID: one rate). Whether desk.cpl shows the box only when a
+  mode lists several rates is to check with a screen whose EDID offers
+  several (the i3's analog monitor as primary, or the EIZO). Flip pacing
+  with the second screen on is settled: the i3's ddtest (flip and vsync
+  cases, secondary up) passes, 2026-11-15.
 
 ## 6. GPU core and hardware questions (`core/`, `docs/hw/`)
 
