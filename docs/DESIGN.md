@@ -39,8 +39,13 @@ through the 9.0c runtime on the DX8-level device.
    driver tab in Display Properties (vsync, frame limit, FSAA, scaling, fan).
 6. **Proof:** 3DMark2000 and 3DMark2001 SE complete, plus a target game list
    chosen with the owner.
-7. **OpenGL.** An OpenGL ICD through Mesa's nv50 driver on the same core,
-   after stabilisation (phase 8).
+7. **OpenGL.** An OpenGL ICD (`nv50gl.dll`, loaded by Windows 98's own
+   OPENGL32.DLL) on the same core, after stabilisation (phase 8): a native
+   fixed-function GL 1.1 subset for Quake 2, Quake III Arena and Return to
+   Castle Wolfenstein, sharing the HAL's pushbuffer, 3D state and
+   fixed-function program generators by source; not Mesa (owner,
+   2026-11-15; docs/plans/opengl-plan.md section 3). The ICD's shell sits
+   behind a narrow interface, so Mesa could still replace the GL part.
 
 **Non-goals:** shader model 2.0 and above with the rest of the DirectX 9
 driver interface (the former phase 7, dropped 2026-11-07: real DirectX 9
@@ -61,8 +66,8 @@ Properties (`nv50cpl.dll`).
 Applications reach the hardware through GDI (nv50.drv) or the DirectX
 runtime (nv50hal.dll). Both get memory and channels from the core through
 a small ioctl API, but then write pushbuffers and start the GPU
-themselves, so a frame needs no ioctl. A future OpenGL ICD (Mesa's nv50
-driver) is a further client of the same core API. Test tooling that
+themselves, so a frame needs no ioctl. A future OpenGL ICD (nv50gl.dll,
+docs/plans/opengl-plan.md) is a further client of the same core API. Test tooling that
 injects input into the guest is a separate VxD (`nvinput.vxd`): the
 graphics driver contains no networking or remote-control code.
 
@@ -483,7 +488,7 @@ dates and the evidence is `docs/roadmap.md`; the gate log is
 | 5 | Direct3D: the DP2 DDI, fixed function | DX7 SDK samples, 3DMark2000 |
 | 6 | Shader model 1: the DX8.1 era | 3DMark2001 SE, most of the game list |
 | 7 | Full DirectX 9: sm 2.0 and 3.0, MRT, queries, instancing | dropped 2026-11-07 |
-| 8 | OpenGL ICD via Mesa nv50 on the same core | after stabilisation |
+| 8 | OpenGL ICD (native GL 1.1 subset for Quake 2, Quake III, RTCW) on the same core | after stabilisation |
 
 Native modesetting was a third track on Linux that started after phase 1
 and landed when stable; the driver tab followed it; stabilisation and

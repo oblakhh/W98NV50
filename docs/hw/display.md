@@ -705,6 +705,13 @@ makes the edges exact), 2026-11-08:
   release pushes nothing; at the return the handover takes 4 us and the
   core init sees the channel busy once more (`c909001b`) before it
   settles at `490a001b` after 34 ms.
+- **DOS programs in graphics modes** (the i3, 2026-11-15, `VGATEST 5`
+  started windowed through nvagent): the box goes full screen at the mode
+  13h set, the bars show (320x200 in the capture card's frame), VBE 3.0's
+  4F02h 0101h answers 004F and 640x480x256 drawn through 4F05h's 64 KB
+  window shows, the return to mode 3 brings the box back into its window
+  and the desktop back (MODE_SET 0 at the first try, no [E] line); the
+  program's log is complete.
 - 2026-11-08's "the VM's DOS VM crashes" and "Shut Down with a DOS window
   open never finishes" are the second of those: after the first return
   from a full-screen DOS box the VBIOS image in the VM is blanks up to

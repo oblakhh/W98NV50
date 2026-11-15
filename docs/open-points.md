@@ -58,19 +58,29 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
    and the windowed box is not stale after it, without a mini-VDD; so it
    does on the i3 PC without the VM's aids and without the retry
    (2026-11-15, `docs/hw/display.md` "Release and DOS boxes"). Left:
+   - **the capture card sometimes shows no signal in a full-screen DOS
+     box on the i3**: 5 of 30 switches to full screen (2026-11-15: 0 of
+     5, 3 of 10 with the display recovery code, 2 of 10 with the build
+     before it) stayed "no signal" for the 30 s the check waits; the way
+     back to the desktop worked every time. The engine state the driver
+     logs before and after its release (0x610200, 0x6194e8, INTR_1,
+     0x610010, the SORs, head 0's raster 800x525) is the same for good and
+     bad switches, and the driver touches nothing while the box is full
+     screen. Whether the screen is dark or only the capture card does not
+     lock onto the VBIOS's text mode: the analog monitor during such a
+     switch, or a second capture;
    - the mini-VDD functions (`docs/plans/modeset-plan.md` "DOS boxes on
      bare metal") are still unregistered: nothing seen needs them, the
      release comes after the VBIOS's takeover and that works. Whether a
      mini-VDD narrows the VDD's blank fill of the pages 0xB8-0xC7
      (`docs/ddi/runtime.md` section 13) is not known;
-   - DOS programs in graphics modes: `VGATEST` (tools/dos/vgatest) in the
-     VM, started windowed, goes full screen, draws in mode 13h and in VBE
-     0101h banked, and the desktop comes back (MODE_SET 0); then, back in
-     its window after the return to text mode, its INT 10h AH=0Fh dies
-     on "an invalid instruction" at C000:E570, inside the VBIOS image at
-     bytes that are data (2026-11-15). Whether that is the VM's ROM
-     shadow (QEMU's, kept by romguard) or happens on the i3 too is the
-     next run there; a DOS box started full screen by a PIF is untried;
+   - a DOS box started full screen by a PIF is untried (DOS programs in
+     graphics modes work: `docs/hw/display.md` "Release and DOS boxes");
+   - **the VM only**: after `VGATEST` returns to text mode in its window,
+     its INT 10h AH=0Fh dies on "an invalid instruction" at C000:E570,
+     inside the VBIOS image at bytes that are data (2026-11-15); on the i3
+     the same program finishes. The VM's ROM shadow (QEMU's RAM copy, kept
+     by romguard) is the suspect;
    - a native mode set that fails twice ended dark: the VBE fallback's
      4F02 answered 014F after the FULL release and the shutdown then hung
      (`docs/hw/display.md` "Recovering a wedged engine"). The new give-up

@@ -16,8 +16,10 @@ which runs DX9 applications on the DX8-level device.
 
 After Direct3D, in this order: native modesetting with flat-panel scaling
 and clone mode, the driver tab in Display Properties, stabilisation and
-compatibility, then OpenGL (an ICD through Mesa's nv50 driver on the same
-core; wanted since 2026-11-07).
+compatibility, then OpenGL (an ICD on the same core, a native GL 1.1
+subset for Quake 2, Quake III Arena and Return to Castle Wolfenstein;
+wanted since 2026-11-07, the native subset instead of Mesa decided
+2026-11-15).
 
 ## Phases and gates
 
@@ -36,7 +38,7 @@ start before the previous gate is recorded as passed.
 | 5 | Direct3D: the DP2 DDI, fixed function | DX7 SDK samples (27 + 5 tutorials) and 3DMark2000 complete (4306 at the gate, 4318-4320 after the fixes) | 2026-11-07 |
 | 6 | Shader model 1: the DX8.1 era | 3DMark2001 SE (17 tests, 6585) and most of the game list; d3d8test 195 checks | 2026-11-07 |
 | 7 | Full DirectX 9: sm 2.0 and 3.0, MRT, queries, instancing | dropped 2026-11-07 | - |
-| 8 | OpenGL ICD via Mesa nv50 on the same core | after stabilisation | - |
+| 8 | OpenGL ICD (native GL 1.1 subset: Quake 2, Quake III, RTCW) on the same core | after stabilisation; probe G0 early | - |
 
 Native modesetting was a third track on Linux that started after phase 1
 and landed in the VM on 2026-11-08.
@@ -89,8 +91,13 @@ Bare-metal testing on the i3 540 PC (its own Win98 SSD, card A since
 
 ### OpenGL (phase 8, not started)
 
-An OpenGL ICD through Mesa's nv50 driver on the same core API. Nothing is
-written; the core's API was kept client-agnostic for it.
+An OpenGL ICD (`nv50gl.dll`) loaded by Windows 98's OPENGL32.DLL, on the
+same core API: a native fixed-function GL 1.1 subset derived from the
+three target games' sources, not Mesa (owner, 2026-11-15). The plan,
+gates 8.0-8.5 and steps G0-G12 are docs/plans/opengl-plan.md; the
+owner allowed the read-only probe G0 before stabilisation closes. The
+plan's defaults D2-D4 (exit at the three games, GL_CLAMP as
+clamp-to-edge, no S3TC) are with the owner.
 
 ## Decisions that shape the order
 
