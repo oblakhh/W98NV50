@@ -115,6 +115,17 @@ Also in this track:
   GetFlipStatus, Clear, Clear2, SetRenderTarget, GetDriverState, which no
   run of 2026-11-14 called. The games need hands on the keyboard.
 
+- **The log ring is too small for a real PC's test runs**: on bare metal
+  the HAL's per-draw lines go into the VxD's 1 MB ring (in the VM they go
+  to QEMU's debugcon), and d3dtest's draws wrap it within a second: 27 of
+  its 296 result lines (the start of section D2) were overwritten before
+  NVLOG read them, also with `NVLOG /follow` (2026-11-15; the done line's
+  count, 0 failures, covers them). A larger ring, or the HAL's detail
+  lines off unless asked for, would keep test logs whole.
+- **The VBIOS handover logged as an error**: every switch of a DOS box to
+  full screen logs "[E] disp: 1 interrupt with bits we do not handle:
+  INTR_1 00000100 ... bit 8 is the VBIOS handover", which is the expected
+  takeover; it belongs in an [I] line while the display is released.
 - **Records of a process nobody cleans up after**: the HAL's SURFRECs,
   `vid_used`, contexts, state blocks and vertex declarations of a process
   that dies without ContextDestroy/ContextDestroyAll stay until the table
@@ -139,9 +150,19 @@ Also in this track:
 - **CPU copies onto GDI's screen** (system-to-video SRCCOPY with a clip
   list) do not exclude the software cursor; untested with the cursor over
   the destination.
-- **Bare-metal testing** has not run yet; card A is in the i3 540 PC
-  since 2026-11-14 (its own Win98 SSD, input through the owner's nethid board; kit `make baremetal`, `install/BAREMETAL.md`). Untried
-  there: the log ring on a real PC, port 0xE9 reading back 0xE9 under
+- **Bare-metal testing** started 2026-11-15: on the i3 540 PC (card A, its
+  own Win98 SSD; kit `make baremetal`, `install/BAREMETAL.md`, driven
+  through nvagent, docs/environment.md) the driver installs through the
+  INF, comes up natively (VBIOS read from the card's PROM, the VBIOS
+  handover, IRQ 10 shared through VPICD) and runs 3DMark2001 SE (20414,
+  docs/compat.md) with a clean log. The VM gates pass there too
+  (2026-11-15, through nvagent, results from the log ring with NVLOG):
+  ddtest 273, d3dtest 0 failures, d3dtest legacy 109, d3d8test 341,
+  d3d8test fsaa 144, gammatest 176 lines, 0 failures, no FAULT and no
+  [E] line in any; five full-screen DOS box round trips with readable
+  text, the desktop back each time, every MODE_SET 0 at the first try
+  (no re-take retry), without the VM's aids (romguard, the iGPU's VGA
+  memory). Not yet run there: games. Untried there: the log ring on a real PC, port 0xE9 reading back 0xE9 under
   QEMU's `-debugcon` (QEMU's `readback` default, from its source), whether
   the VxD loads and logs while Windows runs vga.drv, the real-mode REGEDIT
   import of `vgamode.reg`.
