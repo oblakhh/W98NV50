@@ -57,6 +57,8 @@ GL_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(GL_SRC))
 GL_LIB := $(BUILD)/libgl.a
 GL_TESTS := $(patsubst gl/tests/%.c,$(BUILD)/gl/tests/%,$(wildcard gl/tests/test_*.c))
 GL_TEST_SUPPORT := gl/tests/fake.c gl/tests/scenes.c
+GL_GPU     := $(BUILD)/gl-gpu
+GL_GPU_SRC := $(wildcard tools/linux/gl-gpu/*.c) gl/tests/scenes.c tools/linux/bringup.c
 
 # ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
 SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
@@ -78,7 +80,7 @@ HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal
 
 .PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS) $(GL_GPU)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -125,6 +127,11 @@ $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 $(SHADER_GPU): $(SHADER_GPU_SRC) $(wildcard shader/tests/gpu/*.h) tools/linux/bringup.h tools/gen/d3dasm.h shader/tests/test_fixtures.c shader/tests/test_ff.c shader/tests/test_nv50.c shader/tests/nv50_modes.h $(wildcard shader/backend/nv50/sim/*.h) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Itools/linux -Itools/gen -Ishader/tests $(SHADER_GPU_SRC) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
+
+# G1 of phase 8: gl/ on the card (tools/linux/gl-gpu), run only by hw-test.
+$(GL_GPU): $(GL_GPU_SRC) $(wildcard gl/tests/*.h) tools/linux/bringup.h $(GL_LIB) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Igl -Igl/tests -Itools/linux $(GL_GPU_SRC) $(GL_LIB) $(PB_OBJ) $(CORE_LIB) $(SHADER_LIB) -lm -o $@
 
 # Tests link the libraries; test files are self-contained and print "ok" or fail non-zero.
 # Core tests run the MMIO-function build of the core over the fake OS layer.
@@ -202,8 +209,8 @@ mingw-check:
 	$(PYTHON) -I tools/gen/check_imports.py check $(BUILD)/win98/hellodll.dll \
 	    $$(ls $(WIN98_EXPORTS)/*.txt >/dev/null 2>&1 && echo --exports $(WIN98_EXPORTS))
 
-hw-test: $(NV50TOOL) $(SHADER_GPU)
-	@tools/linux/hw-test.sh $(NV50TOOL) $(SHADER_GPU)
+hw-test: $(NV50TOOL) $(SHADER_GPU) $(GL_GPU)
+	@tools/linux/hw-test.sh $(NV50TOOL) $(SHADER_GPU) $(GL_GPU)
 
 # hal32/ddi headers against the reference DDI headers in ref/ (MinGW i686)
 ddi-check:

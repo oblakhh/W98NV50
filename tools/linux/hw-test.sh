@@ -1,6 +1,6 @@
 #!/bin/sh
 # hw-test.sh - tests that need the GTS 250 bound to vfio-pci.
-# Usage: tools/linux/hw-test.sh build/nv50tool [build/shader-gpu]
+# Usage: tools/linux/hw-test.sh build/nv50tool [build/shader-gpu [build/gl-gpu]]
 set -e
 T=${1:-build/nv50tool}
 echo "== info (phase 0 gate)"; $T info
@@ -16,5 +16,8 @@ if [ -n "${2:-}" ]; then
   echo "== shader-gpu comp zeta single (C4: compressed Z32 / Z32_S8_X24 at 4x/8x)"; $2 comp zeta single
   echo "== shader-gpu zconv check (the Z lock's conversion on the card, hal32/d3d/zpass.c)"; $2 zconv check
   # `$2 bw` (C0/C3) and `$2 zconv time` stay out: numbers that move with host load, nothing judged
+fi
+if [ -n "${3:-}" ]; then
+  echo "== gl-gpu (phase 8 G1: the GL scenes basic, xform, raster, read and the copy out, docs/plans/opengl-plan.md)"; $3
 fi
 echo "hw tests passed"

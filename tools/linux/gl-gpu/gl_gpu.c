@@ -1,0 +1,313 @@
+/*
+ * gl_gpu.c - gl/ on the card from Linux (docs/plans/opengl-plan.md 4.1, G1):
+ * the GL implementation linked with the in-process core over VFIO, as
+ * build/shader-gpu links the shader compiler, and the conformance scenes
+ * of gl/tests/scenes.c run through it, read back with glReadPixels.
+ *
+ *   build/gl-gpu [group|group/name ...]   the scenes (basic, xform, raster,
+ *                                         read; none: all) in three
+ *                                         configurations, then `present`
+ *
+ * The struct gl_os here is the in-process core's: buffer objects from
+ * nv50_bo_alloc (VRAM; block-linear kinds for the drawables), the channel
+ * from tools/linux/bringup.c (pb_nv50_hwctx done, its ring-space wait
+ * times out loudly) with every submission behind a BAR flush, fences
+ * from the 3D class's query (pb_fence) waited for with nv50_fence_wait,
+ * which dumps PGRAPH/PFIFO after 2 s (rule 7).
+ *
+ * Output: "gl-gpu: ok   ..." / "gl-gpu: FAIL ..." a check, "gl-gpu:
+ * info ..." lines, gl/'s own "gl: ..." log, and last "gl-gpu: done: N
+ * failure(s)" (docs/testing.md 3.1). Needs the card bound to vfio-pci and
+ * the Win98 VM off (make hw-test).
+ */
+#include "gl_drv.h"
+#include "gen/gl_entries.h"
+#include "scenes.h"
+#include "bringup.h"
+#include "nv50core/core.h"
+#include "os/os.h"
+#include "hw/nv50_defs.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static struct nv50_core core;
+static struct bringup_chan bc;
+static unsigned fails, checks;
+
+/* ------------------------------------------------------------ gl_os over the core */
+
+static void *mem_alloc(void *ctx, u32 bytes) { (void)ctx; return calloc(1, bytes ? bytes : 1); }
+static void mem_free(void *ctx, void *p) { (void)ctx; free(p); }
+static void log_line(void *ctx, const char *line) { (void)ctx; printf("%s\n", line); fflush(stdout); }
+
+static int bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *out)
+{
+    struct nv50_bo_alloc_in in;
+    struct nv50_bo_alloc_out o;
+    struct nv50_bo *b;
+    (void)ctx;
+    memset(out, 0, sizeof *out);
+    memset(&in, 0, sizeof in);
+    in.size = size;
+    in.align = 4096;
+    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.memtype = memtype;
+    in.layout = memtype ? NV50_BO_LAYOUT_BLOCK : NV50_BO_LAYOUT_PITCH;
+    in.flags = (flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0;
+    if (nv50_bo_alloc(&core, &in, 0, &o) != NV50_OK || !(b = nv50_bo_lookup(&core, o.handle))) return 1;
+    if ((flags & GL_BO_CPU) && !b->cpu) {
+        nv50_bo_free(&core, o.handle, 0, 0);
+        return 1;
+    }
+    out->handle = o.handle;
+    out->gpu = b->gpu;
+    out->cpu = (flags & GL_BO_CPU) ? b->cpu : NULL;
+    out->size = size;
+    return 0;
+}
+
+static void bo_free(void *ctx, struct gl_bo *b)
+{
+    (void)ctx;
+    nv50_bo_free(&core, b->handle, 0, 0);
+}
+
+/* CPU writes through BAR1 (code, vertices) land before the GPU fetches
+ * them: g84_bar_flush before every submission, as gpu3d.c flushes before
+ * its draws */
+static int submit(struct pb *p, u32 first, u32 count, void *ctx)
+{
+    struct bringup_chan *c = (struct bringup_chan *)ctx;
+    u32 cur;
+    nv50_bar_flush(c->core);
+    if (nv50_chan_submit(c->core, p->chan, first, count, &cur) != NV50_OK) {
+        printf("gl-gpu: submit FAILED, entries %u+%u\n", first, count);
+        return 1;
+    }
+    return 0;
+}
+
+static int chan_open(void *ctx, struct pb **pb)
+{
+    (void)ctx;
+    if (bringup_chan_open_ex(&core, &bc, 1u << 20, 2048)) return 1;   /* 4.3: 1 MiB, 2048 IB entries */
+    bc.pb.submit = submit;
+    *pb = &bc.pb;
+    return 0;
+}
+
+static void chan_close(void *ctx)
+{
+    (void)ctx;
+    bringup_chan_close(&core, &bc);
+}
+
+static u32 kick(void *ctx)
+{
+    u32 seq;
+    (void)ctx;
+    if ((seq = pb_fence(&bc.pb)) == 0 || pb_kick(&bc.pb)) return 0;
+    return seq;
+}
+
+static int wait(void *ctx, u32 seq)
+{
+    (void)ctx;
+    return nv50_fence_wait(&core, bc.out.chan, seq, 2000) != NV50_OK;
+}
+
+static int passed(void *ctx, u32 seq)
+{
+    (void)ctx;
+    return (s32)(nv50_fence_current(&core, bc.out.chan) - seq) >= 0;
+}
+
+static u64 time_us(void *ctx) { (void)ctx; return os_time_us(); }
+
+/* ------------------------------------------------------------ the scenes */
+
+static void print(void *ctx, const char *line)
+{
+    (void)ctx;
+    printf("gl-gpu: %s\n", line);
+    fflush(stdout);
+}
+
+static gl_proc proc(void *ctx, const char *name)
+{
+    u32 i;
+    (void)ctx;
+    for (i = 0; i < GL_E_COUNT; i++)
+        if (!strcmp(gl_entry_names[i], name)) return gl_entry_table[i];
+    return NULL;
+}
+
+static void say(int ok, const char *what)
+{
+    checks++;
+    if (!ok) fails++;
+    printf("gl-gpu: %s %s\n", ok ? "ok  " : "FAIL", what);
+}
+
+struct config { u32 w, h, color, depth, stencil; const char *name; };
+static const struct config configs[] = {
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8" },
+    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8" },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16" },
+};
+
+static int run_config(const struct config *k, const char *const *only, unsigned nonly)
+{
+    struct gl_drawable_desc d;
+    struct gl_context *c;
+    struct gl_drawable *dr;
+    struct gls e;
+    d.width = k->w;
+    d.height = k->h;
+    d.color = k->color;
+    d.depth_bits = k->depth;
+    d.stencil_bits = k->stencil;
+    if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr)) {
+        say(0, "a context and a drawable");
+        return 1;
+    }
+    memset(&e, 0, sizeof e);
+    if (gls_bind(&e, proc, NULL)) say(0, "every entry the scenes call");
+    e.w = (int)k->w;
+    e.h = (int)k->h;
+    e.config = k->name;
+    e.print = print;
+    gls_run(&e, only, nonly);
+    checks += e.checks;
+    fails += e.fails;
+    gl_drv_make_current(NULL, NULL);
+    gl_drv_drawable_destroy(dr);
+    gl_drv_context_destroy(c);
+    return 0;
+}
+
+/* The copy out for the swap (4.6; U9's third item): the drawable's
+ * block-linear back buffer copied by the 2D engine into a pitch-linear
+ * surface at an offset, three rectangles, one clipped by the destination.
+ * The reference is the same picture read back with glReadPixels (which
+ * the read scenes check against the model). */
+static void present(void)
+{
+    static GLubyte rd[64 * 48 * 4];
+    struct gl_drawable_desc d;
+    struct gl_context *c;
+    struct gl_drawable *dr;
+    struct nv50_bo *dst;
+    struct gl_present pr;
+    struct gl_rect r[3];
+    gl_pfn_Begin Begin = (gl_pfn_Begin)gl_entry_table[GL_E_Begin];
+    gl_pfn_End End = (gl_pfn_End)gl_entry_table[GL_E_End];
+    gl_pfn_Color4ub Color4ub = (gl_pfn_Color4ub)gl_entry_table[GL_E_Color4ub];
+    gl_pfn_Vertex2f Vertex2f = (gl_pfn_Vertex2f)gl_entry_table[GL_E_Vertex2f];
+    gl_pfn_ReadPixels ReadPixels = (gl_pfn_ReadPixels)gl_entry_table[GL_E_ReadPixels];
+    gl_pfn_MatrixMode MatrixMode = (gl_pfn_MatrixMode)gl_entry_table[GL_E_MatrixMode];
+    gl_pfn_Ortho Ortho = (gl_pfn_Ortho)gl_entry_table[GL_E_Ortho];
+    u32 seq, x, y, pitch = 256, bad = 0, w = 64, h = 48;
+    char what[160];
+    d.width = w;
+    d.height = h;
+    d.color = GL_DRV_COLOR_BGRA8;
+    d.depth_bits = 24;
+    d.stencil_bits = 8;
+    if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr) ||
+        !(dst = nv50_bo_new_kernel(&core, (u64)pitch * 64, 0)) || !dst->cpu) {
+        say(0, "present: a context, a drawable, a destination");
+        return;
+    }
+    MatrixMode(GL_PROJECTION);
+    Ortho(0.0, w, 0.0, h, -1.0, 1.0);
+    MatrixMode(GL_MODELVIEW);
+    Begin(GL_POINTS);
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            Color4ub((GLubyte)(x * 4), (GLubyte)(y * 5), (GLubyte)(x ^ y), (GLubyte)(255 - x));
+            Vertex2f(x + 0.5f, y + 0.5f);
+        }
+    End();
+    ReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, rd);
+    memset(dst->cpu, 0xee, (size_t)pitch * 64);
+    nv50_bar_flush(&core);
+    r[0].x0 = 0; r[0].y0 = 0; r[0].x1 = 20; r[0].y1 = 10;
+    r[1].x0 = 30; r[1].y0 = 20; r[1].x1 = 64; r[1].y1 = 48;          /* clipped at the destination's right */
+    r[2].x0 = 5; r[2].y0 = 40; r[2].x1 = 9; r[2].y1 = 70;            /* past the drawable's bottom */
+    pr.dst = dst->gpu;
+    pr.pitch = pitch;
+    pr.width = 60;
+    pr.height = 64;
+    pr.color = GL_DRV_COLOR_BGRA8;
+    pr.dx = 3;
+    pr.dy = 7;
+    pr.nrect = 3;
+    pr.rect = r;
+    if (gl_drv_present(dr, &pr, &seq) || nv50_fence_wait(&core, bc.out.chan, seq, 2000) != NV50_OK) {
+        say(0, "present: the copy");
+        return;
+    }
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 60; x++) {
+            int sx = (int)x - 3, sy = (int)y - 7;       /* drawable pixel, rows from the top */
+            int in = (sx >= 0 && sx < 20 && sy >= 0 && sy < 10) || (sx >= 30 && sx < 64 && sy >= 20 && sy < 48) ||
+                     (sx >= 5 && sx < 9 && sy >= 40 && sy < 48);
+            const u8 *p = (const u8 *)dst->cpu + y * pitch + x * 4;
+            if (in) {
+                const GLubyte *q = rd + ((h - 1 - (u32)sy) * w + (u32)sx) * 4;   /* GL row from the bottom */
+                if (p[0] != q[2] || p[1] != q[1] || p[2] != q[0] || p[3] != q[3]) bad++;
+            } else if (p[0] != 0xee || p[1] != 0xee || p[2] != 0xee || p[3] != 0xee) {
+                bad++;
+            }
+        }
+    snprintf(what, sizeof what, "present (64x48 bgra8): 3 rectangles, block-linear to pitch at +3,+7, clipped: "
+             "%u of %u pixels wrong", bad, 60u * 64u);
+    say(bad == 0, what);
+    nv50_bo_free(&core, dst->handle, 0, 0);
+    gl_drv_make_current(NULL, NULL);
+    gl_drv_drawable_destroy(dr);
+    gl_drv_context_destroy(c);
+}
+
+int main(int argc, char **argv)
+{
+    struct gl_os os;
+    unsigned i;
+    int r;
+    if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
+    if ((r = nv50_core_open(&core)) != NV50_OK) {
+        fprintf(stderr, "gl-gpu: core open failed (%d)\n", r);
+        return 1;
+    }
+    if (bringup_init(&core)) {
+        nv50_core_close(&core);
+        return 1;
+    }
+    memset(&os, 0, sizeof os);
+    os.mem_alloc = mem_alloc;
+    os.mem_free = mem_free;
+    os.log = log_line;
+    os.bo_alloc = bo_alloc;
+    os.bo_free = bo_free;
+    os.chan_open = chan_open;
+    os.chan_close = chan_close;
+    os.kick = kick;
+    os.wait = wait;
+    os.passed = passed;
+    os.time_us = time_us;
+    if (gl_drv_open(&os)) {
+        printf("gl-gpu: FAIL gl_drv_open\n");
+        nv50_core_close(&core);
+        return 1;
+    }
+    for (i = 0; i < sizeof configs / sizeof configs[0] && !gl_drv_lost(); i++)
+        run_config(&configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
+    if (!gl_drv_lost() && (argc < 2 || !strcmp(argv[1], "present"))) present();
+    if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
+    gl_drv_close();
+    nv50_core_close(&core);
+    printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+    return fails ? 1 : 0;
+}
