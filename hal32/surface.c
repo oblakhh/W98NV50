@@ -46,7 +46,8 @@ DWORD vid_total(void)
 /* The core's VRAM heap (core/bo.c nv50_vram_init): the usable VRAM (less
  * the VBIOS's head and tail) from the end of the BAR1 identity window,
  * less the instance-memory carve-out (core/instmem.c: VRAM / 16 within
- * 8..32 MB) and a margin for the core's and nv50.drv's own buffers
+ * 8..16 MB, NV50_INSTMEM_MAX: BAR3's upper half is the VBE alias of VRAM 0
+ * since 2026-11-15) and a margin for the core's and nv50.drv's own buffers
  * (channels, pushbuffers, the GDI channel's surfaces); of that, what
  * the Windows-facing budget does not hold is the GPU copies' budget. On
  * the 1 GB GTS 250 about 700 MB. From GET_INFO at chan_init. */
@@ -56,7 +57,7 @@ void vid_budget_init(const struct nv50_info *info)
     u64 heap = info->vram_usable, ident = info->fb_gpu_size ? info->fb_gpu_size : (16ul << 20);
     u64 im = info->vram_size / 16, take;
     if (im < (8ul << 20)) im = 8ul << 20;
-    if (im > (32ul << 20)) im = 32ul << 20;
+    if (im > (16ul << 20)) im = 16ul << 20;
     take = ident + im + GPU_MARGIN + vid_total();
     heap = heap > take ? heap - take : 0;
     if (heap > 0xFFFFFFFFull) heap = 0xFFFFFFFFull;
