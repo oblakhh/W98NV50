@@ -210,7 +210,10 @@ gave **no signal at all** (capture card) for the whole hold, while
 linear mode set itself needs its aperture to reach VRAM 0, not only the
 program's drawing. Modes 115h (800x600x32) and 118h were not usable for
 the comparison (118h: attribute bit 0 clear; 115h no signal before the
-fix, not tried after).
+fix, not tried after). On card B under Linux (`nv50tool vbe-fb`, the same
+day): after init BAR3 + 16 MiB + x equals BAR1 + x (VRAM x) in 4096 of
+4096 words at all six offsets up to 8 MiB, the carve-out 16 MiB with 2180
+KiB in use after init; `make hw-test` and the VM gates pass with it.
 `nv50_bar_init` maps BAR3 [16 MiB, 32 MiB) onto VRAM [0, 16 MiB)
 (`NV50_BAR3_VBE_OFFSET`, `core/bar.c`), the alias the BARs' linear mode
 has, and the carve-out gets BAR3's lower 16 MiB: 16 MiB at VRAM

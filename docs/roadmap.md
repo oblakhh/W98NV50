@@ -38,7 +38,7 @@ start before the previous gate is recorded as passed.
 | 5 | Direct3D: the DP2 DDI, fixed function | DX7 SDK samples (27 + 5 tutorials) and 3DMark2000 complete (4306 at the gate, 4318-4320 after the fixes) | 2026-11-07 |
 | 6 | Shader model 1: the DX8.1 era | 3DMark2001 SE (17 tests, 6585) and most of the game list; d3d8test 195 checks | 2026-11-07 |
 | 7 | Full DirectX 9: sm 2.0 and 3.0, MRT, queries, instancing | dropped 2026-11-07 | - |
-| 8 | OpenGL ICD (native GL 1.1 subset: Quake 2, Quake III, RTCW) on the same core | after stabilisation; probe G0 early | - |
+| 8 | OpenGL ICD (native GL 1.1 subset: Quake 2, Quake III, RTCW and the owner's added games) on the same core | started 2026-11-15 (G0 done) | - |
 
 Native modesetting was a third track on Linux that started after phase 1
 and landed in the VM on 2026-11-08.
@@ -89,7 +89,7 @@ nvinput.vxd input-injection VxD for the test tools.
 Bare-metal testing on the i3 540 PC (its own Win98 SSD, card A since
 2026-11-14) has not run yet; the kit is `make baremetal` (`install/BAREMETAL.md`).
 
-### OpenGL (phase 8, not started)
+### OpenGL (phase 8, started 2026-11-15)
 
 An OpenGL ICD (`nv50gl.dll`) loaded by Windows 98's OPENGL32.DLL, on the
 same core API: a native fixed-function GL 1.1 subset derived from the

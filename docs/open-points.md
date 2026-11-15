@@ -345,13 +345,6 @@ Also in this track:
   0x9084 after each register to get the full set; then decide whether the
   dump skips the holes or reads them and acks (0x1100 bit 3 is what nouveau
   writes, bus/nv50.c:68).
-- **A VBE linear framebuffer under our driver**: verified on the i3
-  (2026-11-15, card A, `docs/hw/display.md` "Framebuffer address"): with
-  BAR3's VBE alias `LFBTEST` shows its bars in modes 101h and 112h in a
-  full-screen DOS box; without it those modes gave no signal at all. Left:
-  `nv50tool vbe-fb` and `make hw-test` on card B, the VM's gates with the
-  16 MiB carve-out, and a session's instance-memory use against the 16 MiB
-  (the `instmem:` init line).
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma. Moot on the
   native path.
