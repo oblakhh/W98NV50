@@ -63,6 +63,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `bringup.c`, `bringup.h` | the bring-up checks (init, channels, fill, copy, sysmem), shared by `nv50tool` and the simgpu integration tests | current | keep | one implementation for the card and the model |
 | `stress.c` | `nv50tool stress`, the phase-1 stress test | current | keep | also run round-limited in `make test` |
 | `hw-test.sh` | the `make hw-test` sequence | current | keep | |
+| `glstrings.py` | phase 8 G15: what OpenGL a Windows program asks for, from its PE files on the host: OpenGL imports, `gl*`/`wgl*`/`glu*` names and extension names found as ASCII or UTF-16LE strings (with the filter that drops non-GL tokens, listed as "not counted"), OpenGL modules named, pixel-format and driver hints, requirement messages, vendor strings, other 3D APIs; per file or aggregated per game directory (`--aggregate`), zip, .pk3 and self-extractor members in memory (`--archives`), Markdown or JSON; strictly read-only, standard library only | current (2026-11-15) | keep | `make test` runs `tools/linux/tests/test_glstrings.py`; the results are compat.md's "OpenGL in the owner's games" |
 | `gl-gpu/gl_gpu.c` | `build/gl-gpu`: the OpenGL driver `gl/` linked with the in-process core, its `gl_os` over `nv50_bo_alloc`, `bringup.c`'s channel and `nv50_fence_wait`; runs `gl/tests/scenes.c` on the card and the copy out (testing.md 2.6) | current (2026-11-15, phase 8 G1) | keep | in `make hw-test`; a subdirectory, since nv50tool links `tools/linux/*.c` |
 | `mmiotrace-nouveau.sh` | mmiotrace of nouveau binding the card and running kmscube, read from the non-consuming `trace` file (trace_pipe loses data on this kernel, 2026-11-01); procedure in environment.md 4.6 | unused since phase 1 (the reference trace is in `ref/dumps/`) | keep | needed again for any new nouveau reference sequence; binds through `nvlegacy-gpu-bind nouveau` (fixed 2026-11-14), refuses to run without `SUDO_USER` |
 | `nouveau-dump.sh` | MMIO dump under nouveau through `nvapeek`, converted to `nv50tool dump` format | current (2026-11-08, 2026-11-10) | keep | rule 5's reference dumps; the extra PNVIO and PTHERM ranges of the fan dump (2026-11-10) were added by hand, a ranges option would make that repeatable |
@@ -256,6 +257,11 @@ side honest without running Windows: `check_portable.py` and
 references need `ref/`: `check_headers.py` with `rnnwalk.c`,
 `nv50_hw_check.py`, the DDI and drv16 layout checks with `rs2c.py`.
 build.md has the targets and what each proves.
+
+Applications are read on the host before they run: `glstrings.py`
+(`tools/linux/`) lists the OpenGL a game's executables and renderer DLLs
+name and import (phase 8 G15, testing.md 4.2); it only reads the files and
+never runs anything from them.
 
 ### Guest-side test programs
 

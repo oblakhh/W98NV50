@@ -175,6 +175,7 @@ test: all gen-stale
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
 	@$(PYTHON) -I tools/remote/test_nvremote.py
+	@BUILD=$(BUILD) $(PYTHON) -I tools/linux/tests/test_glstrings.py
 	@$(MAKE) --no-print-directory watcom-check
 	@$(MAKE) --no-print-directory mingw-check
 	@BUILD=$(BUILD) tools/gen/ddi_layout_check.sh --layout-only
