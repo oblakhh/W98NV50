@@ -959,10 +959,27 @@ int nv50_bios_exec(struct nv50_bios_init *init)
         os_err("vbios: cannot execute scripts without a card (dry run only)");
         return NV50_ERR_INVAL;
     }
+    /* the budget (bios.h, ours): once it stopped the run every level returns */
+    if (init->error == NV50_ERR_HW) return NV50_ERR_HW;
+    if (init->nested >= NV50_BIOS_NEST_MAX) {
+        error(init, "scripts nested %u deep: the run is stopped (a script that calls itself? a damaged image?)",
+              init->nested);
+        init->error = NV50_ERR_HW;
+        return NV50_ERR_HW;
+    }
     init->nested++;
     while (init->offset) {
-        u8 op = rd08(init, init->offset);
-        const struct opcode *o = opcode_find(op);
+        u8 op;
+        const struct opcode *o;
+        if (init->error == NV50_ERR_HW) break;
+        if (init->ops >= NV50_BIOS_OPS_MAX) {
+            error(init, "%u opcodes in one run: the budget is spent, the run is stopped (a loop? a damaged image?)",
+                  init->ops);
+            init->error = NV50_ERR_HW;
+            break;
+        }
+        op = rd08(init, init->offset);
+        o = opcode_find(op);
         if (init->on_op) init->on_op(init->on_op_ctx, init, op, o ? o->name : "UNKNOWN");
         init->ops++;
         if (!o || !o->exec) {
@@ -975,7 +992,7 @@ int nv50_bios_exec(struct nv50_bios_init *init)
         o->exec(init);
     }
     init->nested--;
-    return NV50_OK;
+    return init->error == NV50_ERR_HW ? NV50_ERR_HW : NV50_OK;
 }
 
 /* nvbios_post: script table entries until a zero pointer, then the script

@@ -285,6 +285,9 @@ the code):
   nv50tool's polls): the core channel busy at 100 ticks in a row with
   nothing recorded, raised or seen is a lost request: the state once, one
   `nv50_disp_super_recover`.
+- The script budget (G5, `core/bios/init.c`): one top-level run of the
+  VBIOS interpreter stops with NV50_ERR_HW at 840 opcodes or 16 levels of
+  nesting (four times the largest run of either card's ROM, 210, M7).
 - The time budget (G2, G3; `disp.c` `nv50_disp_attempt_begin`,
   `nv50_disp_ms`, `nv50_disp_timeout`): every wait W1-W12 of the plan's
   inventory (IOR power, 0x61c030, the handover, the notifier wait, the

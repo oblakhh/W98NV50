@@ -396,7 +396,8 @@ static void run_script(struct nv50_core *c, u32 offset, u32 outp, int or_, int l
     init.head = head;
     r = nv50_bios_exec(&init);
     os_info("disp: dcb %u %s script 0x%04x (or %d link %d head %d): %u opcodes, %u writes%s", outp, what, offset,
-            or_, link, head, init.ops, init.writes, r ? ", FAILED (refused opcode)" : "");
+            or_, link, head, init.ops, init.writes,
+            r == NV50_ERR_HW ? ", STOPPED (the script budget)" : r ? ", FAILED (refused opcode)" : "");
 }
 
 /* nv50_disp_super_ied_on: the OnInt[23] script for the current frequency */
