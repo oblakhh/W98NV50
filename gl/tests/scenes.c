@@ -121,6 +121,8 @@ static const struct { const char *name; unsigned off; } names[] = {
     B(StencilMask), B(LineWidth), B(PointSize), B(PixelStorei), B(ReadPixels), B(GetError), B(GetIntegerv),
     B(GetFloatv), B(GetString), B(MatrixMode), B(LoadIdentity), B(LoadMatrixf), B(MultMatrixf), B(PushMatrix),
     B(PopMatrix), B(Translatef), B(Rotatef), B(Scalef), B(Ortho), B(Frustum), B(Finish),
+    B(GenTextures), B(BindTexture), B(DeleteTextures), B(IsTexture), B(TexImage2D), B(TexSubImage2D),
+    B(TexParameteri), B(TexParameterfv), B(TexEnvi), B(TexEnvfv), B(TexCoord2f),
 };
 #undef B
 
@@ -318,13 +320,15 @@ static void describe(char *o, unsigned size, int x, int y, int i)
     o[n < size ? n : size - 1] = 0;
 }
 
-/* is pixel i what the model says (within its tolerance) */
+/* is pixel i what the model says (within its tolerance: 1 exact, 2 an
+ * interpolated or computed colour, 3 a texel of a format GL may store in
+ * 4 bits a component) */
 static int pixel_ok(const struct gls *e, int i)
 {
     int k;
     for (k = 0; k < 4; k++) {
         int d = (int)got[i * 4 + k] - (int)want[i * 4 + k], b = bits_of(e, k);
-        int t = care[i] == 2 ? (b && b < 8 ? 255 / ((1 << b) - 1) + 2 : 2) : 0;
+        int t = care[i] == 2 ? (b && b < 8 ? 255 / ((1 << b) - 1) + 2 : 2) : care[i] == 3 ? 19 : 0;
         if (d < -t || d > t) return 0;
     }
     return 1;
@@ -425,6 +429,10 @@ static void reset(struct gls *e)
     g->ClearStencil(0);
     g->Color4ub(255, 255, 255, 255);
     g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g->PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    g->Disable(GL_TEXTURE_2D);
+    g->BindTexture(GL_TEXTURE_2D, 0);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     while (g->GetError() != GL_NO_ERROR) { }
 }
 
@@ -2083,6 +2091,865 @@ static void s_read_clip(struct gls *e)
 
 /* ------------------------------------------------------------ the list */
 
+/* ------------------------------------------------------------ tex */
+
+/* The texture model (GL 1.1 3.8): a texture's levels as the components
+ * its base format has (L and I in [0], A in [3], RGB in [0..2]), sampled
+ * by GL's rules for the wraps (3.8.5), the filters and the level (3.8.6,
+ * 3.8.7), with the card's linear weights (rounded half up to 1/256 an
+ * axis, the bilinear corner rule; docs/hw/3d.md "Filtering weights"), and
+ * the environment of table 3.11 on the fragment's colour. Nothing here
+ * knows how the driver stores a texel. */
+
+enum { MB_A = 1, MB_L, MB_LA, MB_I, MB_RGB, MB_RGBA };
+
+#define MT_MAX 64
+#define MT_LV 7
+struct mt {
+    int w, h, nlvl, base;
+    GLenum minf, magf, ws, wt;
+    double border[4];
+    unsigned char tx[MT_LV][MT_MAX * MT_MAX * 4];
+};
+static struct mt mtex;
+
+static void mt_init(struct mt *t, int w, int h, int base)
+{
+    int k;
+    t->w = w;
+    t->h = h;
+    t->nlvl = 1;
+    t->base = base;
+    t->minf = GL_NEAREST_MIPMAP_LINEAR;
+    t->magf = GL_LINEAR;
+    t->ws = t->wt = GL_REPEAT;
+    for (k = 0; k < 4; k++) t->border[k] = 0;
+}
+
+/* texel (i, j) of level l as doubles; i or j outside the level: the
+ * border colour (only GL_CLAMP to the letter reaches outside) */
+static void mt_texel(const struct mt *t, int l, int i, int j, double o[4])
+{
+    int w = t->w >> l, h = t->h >> l, k;
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (i < 0 || j < 0 || i >= w || j >= h) {
+        for (k = 0; k < 4; k++) o[k] = t->border[k];
+        return;
+    }
+    for (k = 0; k < 4; k++) o[k] = t->tx[l][(j * w + i) * 4 + k] / 255.0;
+}
+
+static int imod(int a, int n)
+{
+    int r = a % n;
+    return r < 0 ? r + n : r;
+}
+
+static double ffloor(double v)
+{
+    double f = (double)(long)v;
+    return f > v ? f - 1 : f;
+}
+
+/* one texel index of a coordinate u (in texels) on an axis of n texels */
+static int wrap_i(const struct gls *e, GLenum wrap, int i, int n)
+{
+    if (wrap == GL_REPEAT) return imod(i, n);
+    if (wrap == GL_CLAMP && e->clamp_spec) return i;    /* outside: the border (mt_texel) */
+    return i < 0 ? 0 : i >= n ? n - 1 : i;              /* clamp-to-edge (D3) */
+}
+
+/* level l at (s, t), with filter f (GL_NEAREST or GL_LINEAR) */
+static void mt_level(const struct gls *e, const struct mt *t, int l, double s, double tt, GLenum f, double o[4])
+{
+    int w = t->w >> l, h = t->h >> l, k;
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (t->ws == GL_CLAMP) s = s < 0 ? 0 : s > 1 ? 1 : s;        /* 3.8.5 */
+    if (t->wt == GL_CLAMP) tt = tt < 0 ? 0 : tt > 1 ? 1 : tt;
+    if (f == GL_NEAREST) {
+        int i = (int)ffloor(s * w), j = (int)ffloor(tt * h);
+        if (t->ws != GL_REPEAT && i >= w) i = w - 1;              /* u = 1 takes the last texel */
+        if (t->wt != GL_REPEAT && j >= h) j = h - 1;
+        mt_texel(t, l, wrap_i(e, t->ws, i, w), wrap_i(e, t->wt, j, h), o);
+    } else {
+        double u = s * w - 0.5, v = tt * h - 0.5, c00[4], c10[4], c01[4], c11[4];
+        int i0 = (int)ffloor(u), j0 = (int)ffloor(v);
+        int A = (int)((u - i0) * 256.0 + 0.5), B = (int)((v - j0) * 256.0 + 0.5);
+        int w11 = (A * B + 128) / 256, w10 = A - w11, w01 = B - w11, w00 = 256 - A - B + w11;
+        mt_texel(t, l, wrap_i(e, t->ws, i0, w), wrap_i(e, t->wt, j0, h), c00);
+        mt_texel(t, l, wrap_i(e, t->ws, i0 + 1, w), wrap_i(e, t->wt, j0, h), c10);
+        mt_texel(t, l, wrap_i(e, t->ws, i0, w), wrap_i(e, t->wt, j0 + 1, h), c01);
+        mt_texel(t, l, wrap_i(e, t->ws, i0 + 1, w), wrap_i(e, t->wt, j0 + 1, h), c11);
+        for (k = 0; k < 4; k++) o[k] = (w00 * c00[k] + w10 * c10[k] + w01 * c01[k] + w11 * c11[k]) / 256.0;
+    }
+}
+
+/* the texture at (s, t) and level of detail lambda (3.8.6, 3.8.7; c = 0:
+ * the scenes keep away from lambda in (0, 0.5]) */
+static void mt_sample(const struct gls *e, const struct mt *t, double s, double tt, double lambda, double o[4])
+{
+    int q = t->nlvl - 1, d, k;
+    GLenum f = t->minf;
+    if (lambda <= 0 || f == GL_NEAREST || f == GL_LINEAR) {
+        mt_level(e, t, 0, s, tt, lambda <= 0 ? t->magf : f, o);
+        return;
+    }
+    if (f == GL_NEAREST_MIPMAP_NEAREST || f == GL_LINEAR_MIPMAP_NEAREST) {
+        d = lambda <= 0.5 ? 0 : (int)ffloor(lambda + 0.5);
+        if (d > q) d = q;
+        mt_level(e, t, d, s, tt, f == GL_NEAREST_MIPMAP_NEAREST ? GL_NEAREST : GL_LINEAR, o);
+    } else {
+        double a[4], b[4], fr;
+        int d1;
+        d = (int)ffloor(lambda);
+        fr = lambda - d;
+        if (d >= q) { d = q; fr = 0; }
+        d1 = d + 1 > q ? q : d + 1;
+        mt_level(e, t, d, s, tt, f == GL_NEAREST_MIPMAP_LINEAR ? GL_NEAREST : GL_LINEAR, a);
+        mt_level(e, t, d1, s, tt, f == GL_NEAREST_MIPMAP_LINEAR ? GL_NEAREST : GL_LINEAR, b);
+        for (k = 0; k < 4; k++) o[k] = a[k] * (1 - fr) + b[k] * fr;
+    }
+}
+
+/* table 3.11: the fragment f after the texture t (components as above)
+ * of base `base` in `mode`, environment colour c */
+static void m_env(GLenum mode, int base, const double *f, const double *t, const double *c, double *o)
+{
+    int k;
+    double L = t[0], A = t[3];
+    for (k = 0; k < 4; k++) o[k] = f[k];
+    switch (base) {
+    case MB_A:
+        if (mode == GL_REPLACE) o[3] = A;
+        else if (mode == GL_MODULATE || mode == GL_BLEND) o[3] = f[3] * A;
+        break;                                          /* DECAL: undefined; the scenes do not draw it */
+    case MB_L:
+    case MB_LA:
+        for (k = 0; k < 3; k++)
+            o[k] = mode == GL_REPLACE ? L : mode == GL_MODULATE ? f[k] * L : mode == GL_BLEND ? f[k] * (1 - L) + c[k] * L : f[k];
+        if (base == MB_LA) o[3] = mode == GL_REPLACE ? A : mode == GL_DECAL ? f[3] : f[3] * A;
+        break;
+    case MB_I:
+        for (k = 0; k < 4; k++)
+            o[k] = mode == GL_REPLACE ? L : mode == GL_MODULATE ? f[k] * L : mode == GL_BLEND ? f[k] * (1 - L) + c[k] * L : f[k];
+        break;
+    default:                                            /* RGB, RGBA */
+        for (k = 0; k < 3; k++)
+            o[k] = mode == GL_REPLACE ? t[k] : mode == GL_MODULATE ? f[k] * t[k]
+                 : mode == GL_DECAL ? (base == MB_RGB ? t[k] : f[k] * (1 - A) + t[k] * A) : f[k] * (1 - t[k]) + c[k] * t[k];
+        if (base == MB_RGBA && mode != GL_DECAL) o[3] = mode == GL_REPLACE ? A : f[3] * A;
+        break;
+    }
+}
+
+/* what the drawable holds after a fragment c is blended with SRC_ALPHA,
+ * ONE_MINUS_SRC_ALPHA over the stored colour dst (bytes as read back) */
+static void m_over(const struct gls *e, const double *c, const int *bg, double *o)
+{
+    int k;
+    for (k = 0; k < 4; k++) {
+        double d = bits_of(e, k) ? qdraw(bg[k] / 255.0, bits_of(e, k)) / 255.0 : 1.0;
+        o[k] = c[k] * c[3] + d * (1 - c[3]);
+        if (o[k] > 1) o[k] = 1;
+    }
+}
+
+/* a textured quad over window pixels [x0, x1) x [y0, y1), texture
+ * coordinates (s0, t0) at its lower left and (s1, t1) at its upper right */
+static void tquad(struct gls *e, double x0, double y0, double x1, double y1, double s0, double t0, double s1, double t1)
+{
+    const struct gls_gl *g = &e->gl;
+    g->Begin(GL_QUADS);
+    g->TexCoord2f((GLfloat)s0, (GLfloat)t0); vtx(e, x0, y0);
+    g->TexCoord2f((GLfloat)s1, (GLfloat)t0); vtx(e, x1, y0);
+    g->TexCoord2f((GLfloat)s1, (GLfloat)t1); vtx(e, x1, y1);
+    g->TexCoord2f((GLfloat)s0, (GLfloat)t1); vtx(e, x0, y1);
+    g->End();
+}
+
+/* the model of tquad (integer pixel edges): the texture sampled at every
+ * centre, the environment on fragment colour f, then `blend_bg` (not
+ * NULL: blended over that stored colour), at tolerance `how` */
+static void m_tquad(struct gls *e, const struct mt *t, int x0, int y0, int x1, int y1, double s0, double t0, double s1,
+                    double t1, double lambda, GLenum mode, const double *f, const double *cc, const int *blend_bg, int how)
+{
+    int x, y;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++) {
+            double s = s0 + (x + 0.5 - x0) / (x1 - x0) * (s1 - s0), tt = t0 + (y + 0.5 - y0) / (y1 - y0) * (t1 - t0);
+            double tx[4], c[4], o[4];
+            int k;
+            mt_sample(e, t, s, tt, lambda, tx);
+            m_env(mode, t->base, f, tx, cc, c);
+            if (blend_bg) m_over(e, c, blend_bg, o);
+            else for (k = 0; k < 4; k++) o[k] = c[k];
+            m_set(e, x, y, o, how);
+        }
+}
+
+/* the bytes of a client image of format fmt from the model's level l (the
+ * components the format has; L of an RGB(A) image is R) */
+static unsigned put_px(GLenum fmt, const unsigned char *m, unsigned char *o)
+{
+    switch (fmt) {
+    case GL_LUMINANCE: case GL_ALPHA: o[0] = fmt == GL_ALPHA ? m[3] : m[0]; return 1;
+    case GL_LUMINANCE_ALPHA: o[0] = m[0]; o[1] = m[3]; return 2;
+    case GL_RGB: o[0] = m[0]; o[1] = m[1]; o[2] = m[2]; return 3;
+    default: o[0] = m[0]; o[1] = m[1]; o[2] = m[2]; o[3] = m[3]; return 4;
+    }
+}
+
+/* glTexImage2D of the model's level l in client format fmt, unsigned
+ * bytes, rows padded to the unpack alignment of 4 */
+static void tex_upload(struct gls *e, const struct mt *t, int l, GLint internal, GLenum fmt)
+{
+    static unsigned char img[MT_MAX * MT_MAX * 4 + 64];
+    int w = t->w >> l, h = t->h >> l, x, y;
+    unsigned n = 0, stride;
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    stride = (unsigned)w * (fmt == GL_RGBA ? 4 : fmt == GL_RGB ? 3 : fmt == GL_LUMINANCE_ALPHA ? 2 : 1);
+    stride = (stride + 3) & ~3u;
+    for (y = 0; y < h; y++)
+        for (x = 0, n = (unsigned)y * stride; x < w; x++) n += put_px(fmt, &t->tx[l][(y * w + x) * 4], img + n);
+    e->gl.TexImage2D(GL_TEXTURE_2D, l, internal, w, h, 0, fmt, GL_UNSIGNED_BYTE, img);
+}
+
+static void tex_params(struct gls *e, const struct mt *t)
+{
+    const struct gls_gl *g = &e->gl;
+    GLfloat b[4];
+    int k;
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)t->minf);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint)t->magf);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint)t->ws);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint)t->wt);
+    for (k = 0; k < 4; k++) b[k] = (GLfloat)t->border[k];
+    g->TexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, b);
+}
+
+/* the model's components of a texel of base `base` from RGBA bytes (what a
+ * texture of that internal format keeps of an RGBA image, table 3.15) */
+static void keep(int base, unsigned char *px)
+{
+    if (base == MB_A) px[0] = px[1] = px[2] = 0;
+    if (base == MB_L || base == MB_I) { px[1] = px[2] = 0; px[3] = base == MB_I ? px[0] : 255; }
+    if (base == MB_LA) px[1] = px[2] = 0;
+    if (base == MB_RGB) px[3] = 255;
+}
+
+/* a texel of distinct bytes (the palette and between) */
+static unsigned char tbyte(int i, int k)
+{
+    static const unsigned char v[11] = { 0, 255, 32, 224, 64, 192, 96, 160, 128, 16, 240 };
+    return v[(i * 3 + k * 5 + i / 4) % 11];
+}
+
+static const double frag_c[4] = { 96 / 255.0, 160 / 255.0, 224 / 255.0, 192 / 255.0 };
+static const double env_c[4] = { 255 / 255.0, 64 / 255.0, 32 / 255.0, 128 / 255.0 };
+static const int bg_c[4] = { 64, 128, 32, 64 };
+
+static void set_frag(struct gls *e)
+{
+    e->gl.Color4f((GLfloat)frag_c[0], (GLfloat)frag_c[1], (GLfloat)frag_c[2], (GLfloat)frag_c[3]);
+}
+
+/* formats: every internal format family from the client formats the
+ * games and GL 1.1 give, GL_REPLACE, a 4 x 4 texture drawn texel for
+ * pixel (centres on centres: the filter does not matter); each cell again
+ * blended with its alpha over the background, so alpha shows on a
+ * drawable without alpha bits too */
+static void s_tex_formats(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { GLint internal; GLenum fmt; int base, how; } f[] = {
+        { GL_RGBA8, GL_RGBA, MB_RGBA, 2 }, { 4, GL_RGBA, MB_RGBA, 2 }, { GL_RGBA, GL_RGBA, MB_RGBA, 2 },
+        { GL_RGBA4, GL_RGBA, MB_RGBA, 3 }, { GL_RGB5_A1, GL_RGBA, MB_RGBA, 3 }, { GL_RGB8, GL_RGB, MB_RGB, 2 },
+        { 3, GL_RGB, MB_RGB, 2 }, { GL_RGB5, GL_RGB, MB_RGB, 3 }, { GL_RGB, GL_RGBA, MB_RGB, 2 },
+        { GL_RGBA, GL_RGB, MB_RGBA, 2 }, { GL_LUMINANCE8, GL_LUMINANCE, MB_L, 2 }, { 1, GL_LUMINANCE, MB_L, 2 },
+        { GL_LUMINANCE, GL_RGBA, MB_L, 2 }, { GL_ALPHA8, GL_ALPHA, MB_A, 2 }, { GL_ALPHA, GL_RGBA, MB_A, 2 },
+        { GL_INTENSITY8, GL_LUMINANCE, MB_I, 2 }, { GL_INTENSITY, GL_RGBA, MB_I, 2 },
+        { GL_LUMINANCE8_ALPHA8, GL_LUMINANCE_ALPHA, MB_LA, 2 }, { 2, GL_LUMINANCE_ALPHA, MB_LA, 2 },
+        { GL_LUMINANCE_ALPHA, GL_RGBA, MB_LA, 2 }, { GL_RGBA, GL_LUMINANCE, MB_RGBA, 2 },
+        { GL_RGBA, GL_LUMINANCE_ALPHA, MB_RGBA, 2 }, { GL_RGB, GL_LUMINANCE, MB_RGB, 2 }, { GL_RGBA, GL_ALPHA, MB_RGBA, 2 },
+    };
+    unsigned i, k;
+    int pass;
+    for (pass = 0; pass < 2; pass++) {
+        clear_to(e, bg_c[0], bg_c[1], bg_c[2], bg_c[3]);
+        g->Enable(GL_TEXTURE_2D);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+        if (pass) {
+            g->Enable(GL_BLEND);
+            g->BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        set_frag(e);
+        for (i = 0; i < sizeof f / sizeof f[0]; i++) {
+            int x = 1 + (int)(i % 12) * 5, y = 1 + (int)(i / 12) * 5, j;
+            if (x + 4 > e->w || y + 4 > e->h) continue;
+            mt_init(&mtex, 4, 4, f[i].base);
+            mtex.minf = mtex.magf = GL_NEAREST;
+            /* the client image's components, then what the format keeps:
+             * a luminance image gives R = G = B = L, an alpha image A */
+            for (j = 0; j < 16; j++) {
+                unsigned char *px = &mtex.tx[0][j * 4];
+                for (k = 0; k < 4; k++) px[k] = tbyte(j + (int)i, (int)k);
+                if (f[i].fmt == GL_LUMINANCE || f[i].fmt == GL_LUMINANCE_ALPHA) { px[1] = px[2] = px[0]; if (f[i].fmt == GL_LUMINANCE) px[3] = 255; }
+                if (f[i].fmt == GL_ALPHA) px[0] = px[1] = px[2] = 0;
+                if (f[i].fmt == GL_RGB) px[3] = 255;
+            }
+            g->BindTexture(GL_TEXTURE_2D, 200 + i);
+            tex_params(e, &mtex);
+            tex_upload(e, &mtex, 0, f[i].internal, f[i].fmt);
+            for (j = 0; j < 16; j++) keep(f[i].base, &mtex.tx[0][j * 4]);
+            tquad(e, x, y, x + 4, y + 4, 0, 0, 1, 1);
+            m_tquad(e, &mtex, x, y, x + 4, y + 4, 0, 0, 1, 1, 0, GL_REPLACE, frag_c, env_c, pass ? bg_c : NULL, f[i].how);
+        }
+        g->Disable(GL_BLEND);
+        g->Disable(GL_TEXTURE_2D);
+        check(e, pass ? "24 internal and client formats, GL_REPLACE, blended by their alpha"
+                      : "24 internal and client formats, GL_REPLACE");
+    }
+    for (i = 0; i < sizeof f / sizeof f[0]; i++) {
+        GLuint n = 200 + i;
+        g->DeleteTextures(1, &n);
+    }
+}
+
+/* the environment: GL_MODULATE, GL_DECAL, GL_BLEND, GL_REPLACE on every
+ * base format (DECAL only where GL defines it: RGB, RGBA), a 2 x 2
+ * texture magnified twice by GL_NEAREST, with GL_TEXTURE_ENV_COLOR for
+ * GL_BLEND; then blended over the background */
+static void s_tex_env(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum modes[4] = { GL_MODULATE, GL_DECAL, GL_BLEND, GL_REPLACE };
+    static const struct { GLint internal; int base; } b[6] = {
+        { GL_ALPHA, MB_A }, { GL_LUMINANCE, MB_L }, { GL_LUMINANCE_ALPHA, MB_LA }, { GL_INTENSITY, MB_I },
+        { GL_RGB, MB_RGB }, { GL_RGBA, MB_RGBA } };
+    GLfloat cc[4];
+    unsigned m, i, n = 0, k;
+    int pass, j;
+    for (k = 0; k < 4; k++) cc[k] = (GLfloat)env_c[k];
+    for (pass = 0; pass < 2; pass++) {
+        clear_to(e, bg_c[0], bg_c[1], bg_c[2], bg_c[3]);
+        g->Enable(GL_TEXTURE_2D);
+        g->TexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, cc);
+        if (pass) {
+            g->Enable(GL_BLEND);
+            g->BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        set_frag(e);
+        n = 0;
+        for (i = 0; i < 6; i++) {
+            mt_init(&mtex, 2, 2, b[i].base);
+            mtex.minf = mtex.magf = GL_NEAREST;
+            for (j = 0; j < 4; j++)
+                for (k = 0; k < 4; k++) mtex.tx[0][j * 4 + k] = tbyte(j * 2 + (int)i, (int)k);
+            g->BindTexture(GL_TEXTURE_2D, 300 + i);
+            tex_params(e, &mtex);
+            tex_upload(e, &mtex, 0, b[i].internal, GL_RGBA);
+            for (j = 0; j < 4; j++) keep(b[i].base, &mtex.tx[0][j * 4]);
+            for (m = 0; m < 4; m++) {
+                int x, y;
+                if (modes[m] == GL_DECAL && b[i].base != MB_RGB && b[i].base != MB_RGBA) continue;
+                x = 1 + (int)(n % 12) * 5;
+                y = 1 + (int)(n / 12) * 5;
+                n++;
+                g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLint)modes[m]);
+                tquad(e, x, y, x + 4, y + 4, 0, 0, 1, 1);
+                m_tquad(e, &mtex, x, y, x + 4, y + 4, 0, 0, 1, 1, -1, modes[m], frag_c, env_c, pass ? bg_c : NULL, 2);
+            }
+        }
+        g->Disable(GL_BLEND);
+        g->Disable(GL_TEXTURE_2D);
+        check(e, pass ? "4 modes on 6 base formats, blended by their alpha" : "4 modes on 6 base formats");
+    }
+    for (i = 0; i < 6; i++) {
+        GLuint t = 300 + i;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* a 4 x 4 texture of distinct texels */
+static void mt_pattern(struct mt *t, int w, int h, int seed)
+{
+    int j, k;
+    for (j = 0; j < w * h; j++)
+        for (k = 0; k < 4; k++) t->tx[0][j * 4 + k] = tbyte(j + seed, k);
+    for (j = 0; j < w * h; j++) t->tx[0][j * 4 + 3] = 255;
+}
+
+/* the filters: magnified eight times by GL_LINEAR (with GL_REPEAT across
+ * the edges) and GL_NEAREST, minified twice by GL_LINEAR and GL_NEAREST
+ * without mipmaps (between texel centres; a quarter texel off) */
+static void s_tex_filter(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { GLenum f; int x, y, size, w; double s0, t0, s1, t1, lambda; } c[5] = {
+        { GL_LINEAR, 0, 8, 32, 4, 0, 0, 1, 1, -3 },
+        { GL_NEAREST, 32, 24, 24, 4, 0.125, 0.125, 1.125, 1.125, -2.585 },
+        { GL_LINEAR, 32, 0, 8, 16, 0, 0, 1, 1, 1 },
+        { GL_NEAREST, 40, 0, 8, 16, 0.25 / 16, 0.25 / 16, 1 + 0.25 / 16, 1 + 0.25 / 16, 1 },
+        { GL_LINEAR, 48, 0, 8, 16, 0.25 / 16, 0.5 / 16, 1 + 0.25 / 16, 1 + 0.5 / 16, 1 },
+    };
+    unsigned i;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    g->BindTexture(GL_TEXTURE_2D, 400);
+    for (i = 0; i < 5; i++) {
+        if (c[i].x + c[i].size > e->w || c[i].y + c[i].size > e->h) continue;
+        mt_init(&mtex, c[i].w, c[i].w, MB_RGB);
+        mt_pattern(&mtex, c[i].w, c[i].w, (int)i * 7);
+        mtex.minf = mtex.magf = c[i].f;
+        tex_params(e, &mtex);
+        tex_upload(e, &mtex, 0, GL_RGB, GL_RGB);
+        tquad(e, c[i].x, c[i].y, c[i].x + c[i].size, c[i].y + c[i].size, c[i].s0, c[i].t0, c[i].s1, c[i].t1);
+        m_tquad(e, &mtex, c[i].x, c[i].y, c[i].x + c[i].size, c[i].y + c[i].size, c[i].s0, c[i].t0, c[i].s1, c[i].t1,
+                c[i].lambda, GL_REPLACE, frag_c, env_c, NULL, 2);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "LINEAR and NEAREST magnified 8x and 6x (REPEAT), minified 2x");
+    {
+        GLuint t = 400;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* mipmaps given level by level (each level a colour of its own), every
+ * minification filter at levels of detail from -1 to 7 (8x8 quads with
+ * texture coordinates scaled by 2^lambda) */
+static void s_tex_mipmap(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { GLenum f; double lambda; } c[] = {
+        { GL_NEAREST_MIPMAP_NEAREST, 1 }, { GL_NEAREST_MIPMAP_NEAREST, 2 }, { GL_NEAREST_MIPMAP_NEAREST, 3 },
+        { GL_NEAREST_MIPMAP_NEAREST, 4 }, { GL_NEAREST_MIPMAP_NEAREST, 5 }, { GL_NEAREST_MIPMAP_NEAREST, 6 },
+        { GL_NEAREST_MIPMAP_NEAREST, 7.25 }, { GL_NEAREST_MIPMAP_NEAREST, 1.25 }, { GL_NEAREST_MIPMAP_NEAREST, 1.75 },
+        { GL_NEAREST_MIPMAP_NEAREST, 3.3 }, { GL_LINEAR_MIPMAP_NEAREST, 2 }, { GL_LINEAR_MIPMAP_NEAREST, 2.75 },
+        { GL_NEAREST_MIPMAP_LINEAR, 1.5 }, { GL_NEAREST_MIPMAP_LINEAR, 2.25 }, { GL_LINEAR_MIPMAP_LINEAR, 3.5 },
+        { GL_LINEAR_MIPMAP_LINEAR, 4.75 }, { GL_LINEAR_MIPMAP_LINEAR, 6.5 }, { GL_LINEAR_MIPMAP_LINEAR, -1 },
+        { GL_LINEAR, 2.5 }, { GL_NEAREST, 3 },
+    };
+    static const unsigned char lc[7][3] = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 255, 0 },
+                                            { 0, 255, 255 }, { 255, 0, 255 }, { 128, 128, 128 } };
+    unsigned i;
+    int l, j;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    g->BindTexture(GL_TEXTURE_2D, 401);
+    mt_init(&mtex, 64, 64, MB_RGB);
+    mtex.nlvl = 7;
+    for (l = 0; l < 7; l++) {
+        int n = (64 >> l) * (64 >> l);
+        for (j = 0; j < n; j++) {
+            mtex.tx[l][j * 4] = lc[l][0];
+            mtex.tx[l][j * 4 + 1] = lc[l][1];
+            mtex.tx[l][j * 4 + 2] = lc[l][2];
+            mtex.tx[l][j * 4 + 3] = 255;
+        }
+        tex_upload(e, &mtex, l, GL_RGB8, GL_RGBA);
+    }
+    for (i = 0; i < sizeof c / sizeof c[0]; i++) {
+        int x = 1 + (int)(i % 7) * 9, y = 1 + (int)(i / 7) * 9;
+        double sc = 8.0 / 64.0, k = 1;
+        if (x + 8 > e->w || y + 8 > e->h) continue;
+        mtex.minf = c[i].f;
+        mtex.magf = GL_LINEAR;
+        tex_params(e, &mtex);
+        /* 2^lambda texels a pixel */
+        {
+            double lam = c[i].lambda;
+            int n;
+            if (lam >= 0) { for (n = 0; n < (int)lam; n++) k *= 2; }
+            else { for (n = 0; n < (int)-lam; n++) k /= 2; }
+            lam -= (int)lam;
+            if (lam > 0) k *= lam == 0.25 ? 1.189207115 : lam == 0.5 ? 1.414213562 : lam == 0.75 ? 1.681792831 : 1.231144413;
+        }
+        tquad(e, x, y, x + 8, y + 8, 0, 0, sc * k, sc * k);
+        m_tquad(e, &mtex, x, y, x + 8, y + 8, 0, 0, sc * k, sc * k, c[i].lambda, GL_REPLACE, frag_c, env_c, NULL, 2);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "the six minification filters at levels of detail -1 .. 7.25");
+    {
+        GLuint t = 401;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* the wraps: GL_REPEAT and GL_CLAMP on s and t, GL_NEAREST from -1 to 2;
+ * then GL_LINEAR at the edges of a GL_CLAMP texture with a border colour
+ * (by the plan's D3 GL_CLAMP is clamp-to-edge: no border; under
+ * GlClampSpec the border is blended in) and GL_REPEAT's edges */
+static void s_tex_wrap(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum w[4][2] = { { GL_REPEAT, GL_REPEAT }, { GL_CLAMP, GL_CLAMP }, { GL_REPEAT, GL_CLAMP },
+                                    { GL_CLAMP, GL_REPEAT } };
+    unsigned i;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    g->BindTexture(GL_TEXTURE_2D, 402);
+    mt_init(&mtex, 4, 4, MB_RGB);
+    mt_pattern(&mtex, 4, 4, 3);
+    mtex.minf = mtex.magf = GL_NEAREST;
+    mtex.border[0] = 1;
+    mtex.border[2] = 1;
+    mtex.border[3] = 1;
+    tex_upload(e, &mtex, 0, GL_RGB, GL_RGB);
+    for (i = 0; i < 4; i++) {
+        int x = 1 + (int)(i % 2) * 26, y = (int)(i / 2) * 24;
+        mtex.ws = w[i][0];
+        mtex.wt = w[i][1];
+        tex_params(e, &mtex);
+        tquad(e, x, y, x + 24, y + 24, -1, -1, 2, 2);
+        m_tquad(e, &mtex, x, y, x + 24, y + 24, -1, -1, 2, 2, -1, GL_REPLACE, frag_c, env_c, NULL, 2);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "REPEAT and CLAMP on s and t, NEAREST, s and t from -1 to 2");
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    mtex.minf = mtex.magf = GL_LINEAR;
+    for (i = 0; i < 2; i++) {
+        int x = 1 + (int)i * 30;
+        mtex.ws = mtex.wt = i ? GL_REPEAT : GL_CLAMP;
+        tex_params(e, &mtex);
+        tquad(e, x, 4, x + 28, 32, -0.125, -0.125, 1.625, 1.625);
+        m_tquad(e, &mtex, x, 4, x + 28, 32, -0.125, -0.125, 1.625, 1.625, -2, GL_REPLACE, frag_c, env_c, NULL, 2);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, e->clamp_spec ? "LINEAR at the edges: GL_CLAMP to the letter (the border blended in), GL_REPEAT"
+                           : "LINEAR at the edges: GL_CLAMP as clamp-to-edge (D3: no border), GL_REPEAT");
+    {
+        GLuint t = 402;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* sub-images, and changes between two draws of one frame: each draw
+ * samples what the texture held when it was drawn */
+static void s_tex_subimage(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char img[16 * 16 * 4];
+    int x, y, k;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->BindTexture(GL_TEXTURE_2D, 403);
+    mt_init(&mtex, 16, 16, MB_RGBA);
+    mtex.minf = mtex.magf = GL_NEAREST;
+    for (k = 0; k < 256; k++) {
+        mtex.tx[0][k * 4] = tbyte(k, 0);
+        mtex.tx[0][k * 4 + 1] = tbyte(k, 1);
+        mtex.tx[0][k * 4 + 2] = tbyte(k, 2);
+        mtex.tx[0][k * 4 + 3] = 255;
+    }
+    tex_params(e, &mtex);
+    tex_upload(e, &mtex, 0, GL_RGBA8, GL_RGBA);
+    tquad(e, 0, 8, 32, 40, 0, 0, 1, 1);
+    m_tquad(e, &mtex, 0, 8, 32, 40, 0, 0, 1, 1, -1, GL_REPLACE, frag_c, env_c, NULL, 2);
+    /* RGB bytes, 3 x 5 at (2, 9), rows of 9 bytes under alignment 1 */
+    g->PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (y = 0; y < 5; y++)
+        for (x = 0; x < 3; x++) {
+            unsigned char *m = &mtex.tx[0][((9 + y) * 16 + 2 + x) * 4];
+            img[(y * 3 + x) * 3] = m[0] = (unsigned char)(250 - x * 40);
+            img[(y * 3 + x) * 3 + 1] = m[1] = (unsigned char)(y * 50);
+            img[(y * 3 + x) * 3 + 2] = m[2] = 128;
+            m[3] = 255;
+        }
+    g->TexSubImage2D(GL_TEXTURE_2D, 0, 2, 9, 3, 5, GL_RGB, GL_UNSIGNED_BYTE, img);
+    /* RGBA bytes, a whole row at the top, and one texel in the corner */
+    g->PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    for (x = 0; x < 16; x++) {
+        unsigned char *m = &mtex.tx[0][(15 * 16 + x) * 4];
+        for (k = 0; k < 4; k++) img[x * 4 + k] = m[k] = (unsigned char)(k == 3 ? 255 : x * 16 + k * 5);
+    }
+    g->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 15, 16, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    img[0] = 0; img[1] = 255; img[2] = 0; img[3] = 255;
+    mtex.tx[0][15 * 4] = 0; mtex.tx[0][15 * 4 + 1] = 255; mtex.tx[0][15 * 4 + 2] = 0;
+    g->TexSubImage2D(GL_TEXTURE_2D, 0, 15, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    /* luminance bytes into the RGBA texture: R = G = B = L, A = 1 */
+    for (y = 0; y < 2; y++)
+        for (x = 0; x < 4; x++) {
+            unsigned char *m = &mtex.tx[0][((4 + y) * 16 + 10 + x) * 4];
+            img[y * 4 + x] = m[0] = m[1] = m[2] = (unsigned char)(x * 60 + y * 20);
+            m[3] = 255;
+        }
+    g->TexSubImage2D(GL_TEXTURE_2D, 0, 10, 4, 4, 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, img);
+    tquad(e, 32, 8, 64, 40, 0, 0, 1, 1);
+    m_tquad(e, &mtex, 32, 8, 64, 40, 0, 0, 1, 1, -1, GL_REPLACE, frag_c, env_c, NULL, 2);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "before (left) and after (right) sub-images in RGB (alignment 1), RGBA, LUMINANCE, one frame");
+    {
+        GLuint t = 403;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* a 1 x 1 texture of one colour, bound under `name` */
+static void solid(struct gls *e, GLuint name, int r, int gg, int b)
+{
+    unsigned char px[4];
+    px[0] = (unsigned char)r; px[1] = (unsigned char)gg; px[2] = (unsigned char)b; px[3] = 255;
+    e->gl.BindTexture(GL_TEXTURE_2D, name);
+    e->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    e->gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+}
+
+static void m_solid(struct gls *e, int x, int y, int r, int gg, int b)
+{
+    double c[4];
+    c[0] = r / 255.0; c[1] = gg / 255.0; c[2] = b / 255.0; c[3] = frag_c[3];
+    m_rect(e, x, y, x + 6, y + 6, c);
+}
+
+/* texture names: the application's own numbers (Quake's way), names from
+ * glGenTextures, glIsTexture, a texture deleted and made again, the
+ * default texture; textures switched between the draws of one frame */
+static void s_tex_names(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLuint own[3] = { 1153, 7, 0x7fffffff };
+    static const int col[3][3] = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 } };
+    GLuint gen[3], n;
+    GLint b = -1;
+    int i;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    say(e, !g->IsTexture(own[0]) && !g->IsTexture(own[1]), "", "glIsTexture of names never bound: false");
+    for (i = 0; i < 3; i++) solid(e, own[i], col[i][0], col[i][1], col[i][2]);
+    say(e, g->IsTexture(own[0]) && g->IsTexture(own[1]) && g->IsTexture(own[2]), "", "glIsTexture of bound names: true");
+    /* switched between draws: A B C A B C */
+    for (i = 0; i < 6; i++) {
+        int x = 1 + i * 7;
+        g->BindTexture(GL_TEXTURE_2D, own[i % 3]);
+        g->Rectf((GLfloat)x, 1.0f, (GLfloat)(x + 6), 7.0f);
+        m_solid(e, x, 1, col[i % 3][0], col[i % 3][1], col[i % 3][2]);
+    }
+    /* glGenTextures: unused names, not textures until bound */
+    g->GenTextures(3, gen);
+    say(e, gen[0] && gen[1] && gen[2] && gen[0] != gen[1] && gen[1] != gen[2] && gen[0] != gen[2] &&
+               gen[0] != own[0] && gen[0] != own[1] && gen[1] != own[1] && gen[2] != own[1] && !g->IsTexture(gen[0]),
+        "", "glGenTextures: %u %u %u, unused, not textures yet", gen[0], gen[1], gen[2]);
+    solid(e, gen[1], 255, 255, 0);
+    g->Rectf(43.0f, 1.0f, 49.0f, 7.0f);
+    m_solid(e, 43, 1, 255, 255, 0);
+    /* delete the second own name: gone; bound again it is a new, empty
+     * texture (incomplete: the fragment's colour), then made anew */
+    n = own[1];
+    g->DeleteTextures(1, &n);
+    say(e, !g->IsTexture(own[1]) && g->IsTexture(own[0]), "", "glDeleteTextures: the name is free, the others stay");
+    g->BindTexture(GL_TEXTURE_2D, own[1]);
+    g->Rectf(1.0f, 9.0f, 7.0f, 15.0f);
+    m_rect(e, 1, 9, 7, 15, frag_c);
+    solid(e, own[1], 255, 128, 0);
+    g->Rectf(8.0f, 9.0f, 14.0f, 15.0f);
+    m_solid(e, 8, 9, 255, 128, 0);
+    /* deleting the bound texture binds the default texture (3.8.8): empty,
+     * then with an image of its own */
+    n = own[1];
+    g->DeleteTextures(1, &n);
+    g->GetIntegerv(GL_TEXTURE_BINDING_2D, &b);
+    say(e, b == 0, "", "the binding after the bound texture is deleted: %d", b);
+    g->Rectf(15.0f, 9.0f, 21.0f, 15.0f);
+    m_rect(e, 15, 9, 21, 15, frag_c);
+    solid(e, 0, 0, 128, 255);
+    g->Rectf(22.0f, 9.0f, 28.0f, 15.0f);
+    m_solid(e, 22, 9, 0, 128, 255);
+    g->BindTexture(GL_TEXTURE_2D, own[2]);
+    g->Rectf(29.0f, 9.0f, 35.0f, 15.0f);
+    m_solid(e, 29, 9, 0, 0, 255);
+    g->BindTexture(GL_TEXTURE_2D, 0);
+    g->Rectf(36.0f, 9.0f, 42.0f, 15.0f);
+    m_solid(e, 36, 9, 0, 128, 255);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "own names switched between draws, glGenTextures, delete and re-create, the default texture");
+    /* sizes GL 1.1 refuses */
+    {
+        unsigned char px[64];
+        g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 3, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        expect_error(e, GL_INVALID_VALUE, "a width of 3");
+        g->TexImage2D(GL_TEXTURE_2D, 0, 5, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        expect_error(e, GL_INVALID_VALUE, "internal format 5");
+    }
+    g->DeleteTextures(3, gen);
+    g->DeleteTextures(1, &own[0]);
+    g->DeleteTextures(1, &own[2]);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);   /* the default texture empty again */
+}
+
+/* completeness (3.8.9): an incomplete texture samples as if its unit were
+ * off, the fragment keeps its colour (3.8.10); level 0 is red where the
+ * texture is complete */
+static void m_red8(struct gls *e, int x, int y)
+{
+    double c[4];
+    c[0] = 1; c[1] = 0; c[2] = 0; c[3] = frag_c[3];   /* GL_REPLACE on RGB: the fragment's alpha */
+    m_rect(e, x, y, x + 8, y + 8, c);
+}
+
+static void s_tex_incomplete(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char px[8 * 8 * 4];
+    int k, n = 0;
+    clear_to(e, 0, 0, 0, 255);
+    for (k = 0; k < 8 * 8; k++) { px[k * 4] = 255; px[k * 4 + 1] = 0; px[k * 4 + 2] = 0; px[k * 4 + 3] = 255; }
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    g->BindTexture(GL_TEXTURE_2D, 404);
+#define CELL(complete) do { int x = 1 + (n % 7) * 9, y = 1 + (n / 7) * 9; n++;                          \
+        tquad(e, x, y, x + 8, y + 8, 0, 0, 1, 1);                                                          \
+        if (complete) m_red8(e, x, y); else m_rect(e, x, y, x + 8, y + 8, frag_c); } while (0)
+    /* only level 0, the default minification filter wants mipmaps */
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(0);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    CELL(1);
+    /* levels 0, 1, 3: level 2 missing */
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
+    g->TexImage2D(GL_TEXTURE_2D, 1, GL_RGB, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    g->TexImage2D(GL_TEXTURE_2D, 3, GL_RGB, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(0);
+    g->TexImage2D(GL_TEXTURE_2D, 2, GL_RGB, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(1);
+    /* level 1 of the wrong size, then of another base format */
+    g->TexImage2D(GL_TEXTURE_2D, 1, GL_RGB, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(0);
+    g->TexImage2D(GL_TEXTURE_2D, 1, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(0);
+    g->TexImage2D(GL_TEXTURE_2D, 1, GL_RGB8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(1);
+    /* level 0 of size 0: undefined */
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(0);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 8, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    CELL(1);
+    /* GL_TEXTURE_2D off with a complete texture */
+    g->Disable(GL_TEXTURE_2D);
+    CELL(0);
+#undef CELL
+    check(e, "level 0 only with a mipmap filter, a level missing, of the wrong size and format, TEXTURE_2D off");
+    {
+        GLuint t = 404;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* a texture re-specified between the draws of one frame: the same size
+ * (written in place), another format of the same size, another size
+ * (a new chain) */
+static void s_tex_respec(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const int col[4][4] = { { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 128 }, { 255, 255, 0, 255 } };
+    static unsigned char px[8 * 8 * 4];
+    int i, k;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    g->BindTexture(GL_TEXTURE_2D, 405);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    for (i = 0; i < 4; i++) {
+        int size = i == 3 ? 8 : 4;
+        double c[4];
+        for (k = 0; k < size * size; k++) {
+            px[k * 4] = (unsigned char)col[i][0];
+            px[k * 4 + 1] = (unsigned char)col[i][1];
+            px[k * 4 + 2] = (unsigned char)col[i][2];
+            px[k * 4 + 3] = (unsigned char)col[i][3];
+        }
+        g->TexImage2D(GL_TEXTURE_2D, 0, i == 2 ? GL_RGBA : GL_RGB, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        g->Rectf((GLfloat)(1 + i * 9), 1.0f, (GLfloat)(9 + i * 9), 9.0f);
+        for (k = 0; k < 3; k++) c[k] = col[i][k] / 255.0;
+        c[3] = i == 2 ? col[i][3] / 255.0 : frag_c[3];
+        m_rect(e, 1 + i * 9, 1, 9 + i * 9, 9, c);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "level 0 again: the same size, RGB to RGBA, 4x4 to 8x8, between draws");
+    {
+        GLuint t = 405;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* GL_MAX_TEXTURE_SIZE (caps.c names this scene): a texture of that size
+ * (4096 until the driver reports it), level 0 made without texels and
+ * filled by sub-images at its corners and middle, each drawn texel for
+ * pixel; twice the size is refused */
+static void s_tex_max(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char px[8 * 8 * 4];
+    GLint max = 0;
+    int n, i, x, y, k;
+    g->GetIntegerv(GL_MAX_TEXTURE_SIZE, &max);
+    if (g->GetError() != GL_NO_ERROR || max <= 0) {
+        note(e, "GL_MAX_TEXTURE_SIZE not reported yet: 4096 tried");
+        max = 4096;
+    }
+    n = max;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    g->BindTexture(GL_TEXTURE_2D, 406);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    {
+        GLenum er = g->GetError();
+        say(e, er == GL_NO_ERROR, "", "a %dx%d RGBA8 texture: glGetError %x", n, n, er);
+        if (er != GL_NO_ERROR) {
+            g->Disable(GL_TEXTURE_2D);
+            return;
+        }
+    }
+    for (i = 0; i < 5; i++) {
+        int tx = i == 4 ? n / 2 : (i & 1) ? n - 8 : 0, ty = i == 4 ? n / 4 : (i & 2) ? n - 8 : 0, cx = 1 + i * 10;
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++) {
+                unsigned char *p = px + (y * 8 + x) * 4;
+                p[0] = tbyte(x + y * 8 + i, 0);
+                p[1] = tbyte(x + y * 8 + i, 1);
+                p[2] = (unsigned char)(i * 50);
+                p[3] = 255;
+            }
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, tx, ty, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        tquad(e, cx, 4, cx + 8, 12, (double)tx / n, (double)ty / n, (double)(tx + 8) / n, (double)(ty + 8) / n);
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++) {
+                double c[4];
+                const unsigned char *p = px + (y * 8 + x) * 4;
+                for (k = 0; k < 3; k++) c[k] = p[k] / 255.0;
+                c[3] = 1;
+                m_set(e, cx + x, 4 + y, c, 1);
+            }
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "the corners and the middle of the largest texture");
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, n * 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    expect_error(e, GL_INVALID_VALUE, "twice GL_MAX_TEXTURE_SIZE");
+    {
+        GLuint t = 406;
+        g->DeleteTextures(1, &t);
+    }
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "clear", s_clear },
     { "basic", "clear-scissor", s_clear_scissor },
@@ -2115,6 +2982,16 @@ const struct gls_scene gls_scenes[] = {
     { "read", "full", s_read_full },
     { "read", "formats", s_read_formats },
     { "read", "clip", s_read_clip },
+    { "tex", "formats", s_tex_formats },
+    { "tex", "env", s_tex_env },
+    { "tex", "filter", s_tex_filter },
+    { "tex", "mipmap", s_tex_mipmap },
+    { "tex", "wrap", s_tex_wrap },
+    { "tex", "subimage", s_tex_subimage },
+    { "tex", "names", s_tex_names },
+    { "tex", "incomplete", s_tex_incomplete },
+    { "tex", "respec", s_tex_respec },
+    { "tex", "max-size", s_tex_max },
     { NULL, NULL, NULL },
 };
 

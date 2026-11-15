@@ -5,8 +5,11 @@
  * of gl/tests/scenes.c run through it, read back with glReadPixels.
  *
  *   build/gl-gpu [group|group/name ...]   the scenes (basic, xform, raster,
- *                                         read; none: all) in three
- *                                         configurations, then `present`
+ *                                         read, tex; none: all) in three
+ *                                         configurations, then `present`;
+ *                                         with tex, tex/wrap once more with
+ *                                         GL_OPT_CLAMP_SPEC (gl32's
+ *                                         GlClampSpec: GL_CLAMP to the letter)
  *
  * The struct gl_os here is the in-process core's: buffer objects from
  * nv50_bo_alloc (VRAM; block-linear kinds for the drawables), the channel
@@ -150,12 +153,13 @@ static void say(int ok, const char *what)
     printf("gl-gpu: %s %s\n", ok ? "ok  " : "FAIL", what);
 }
 
-struct config { u32 w, h, color, depth, stencil; const char *name; };
+struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; };
 static const struct config configs[] = {
-    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8" },
-    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8" },
-    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16" },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0 },
+    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8", 0 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16", 0 },
 };
+static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1 };
 
 static int run_config(const struct config *k, const char *const *only, unsigned nonly)
 {
@@ -178,6 +182,7 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     e.h = (int)k->h;
     e.config = k->name;
     e.print = print;
+    e.clamp_spec = k->clamp_spec;
     gls_run(&e, only, nonly);
     checks += e.checks;
     fails += e.fails;
@@ -305,6 +310,19 @@ int main(int argc, char **argv)
     for (i = 0; i < sizeof configs / sizeof configs[0] && !gl_drv_lost(); i++)
         run_config(&configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
     if (!gl_drv_lost() && (argc < 2 || !strcmp(argv[1], "present"))) present();
+    /* GL_CLAMP to GL 1.1's letter: the GL opened again with the option */
+    for (i = 1; !gl_drv_lost() && (argc < 2 || i < (unsigned)argc); i++) {
+        static const char *const wrap[1] = { "tex/wrap" };
+        if (argc >= 2 && strcmp(argv[i], "tex") && strcmp(argv[i], "tex/wrap")) continue;
+        gl_drv_close();
+        os.options = GL_OPT_CLAMP_SPEC;
+        if (gl_drv_open(&os)) {
+            say(0, "gl_drv_open with GL_OPT_CLAMP_SPEC");
+            break;
+        }
+        run_config(&clamp_config, wrap, 1);
+        break;
+    }
     if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
     gl_drv_close();
     nv50_core_close(&core);

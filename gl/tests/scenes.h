@@ -80,6 +80,18 @@ struct gls_gl {
     gl_pfn_Ortho Ortho;
     gl_pfn_Frustum Frustum;
     gl_pfn_Finish Finish;
+    /* textures (G5) */
+    gl_pfn_GenTextures GenTextures;
+    gl_pfn_BindTexture BindTexture;
+    gl_pfn_DeleteTextures DeleteTextures;
+    gl_pfn_IsTexture IsTexture;
+    gl_pfn_TexImage2D TexImage2D;
+    gl_pfn_TexSubImage2D TexSubImage2D;
+    gl_pfn_TexParameteri TexParameteri;
+    gl_pfn_TexParameterfv TexParameterfv;
+    gl_pfn_TexEnvi TexEnvi;
+    gl_pfn_TexEnvfv TexEnvfv;
+    gl_pfn_TexCoord2f TexCoord2f;
 };
 
 struct gls {
@@ -91,6 +103,11 @@ struct gls {
     unsigned checks, fails;
     /* set by gls_begin from glGetIntegerv: the drawable's bits */
     int rbits, gbits, bbits, abits, dbits, sbits;
+    /* the driver runs with GL_CLAMP to GL 1.1's letter (gl32's GlClampSpec,
+     * gl_os GL_OPT_CLAMP_SPEC): the tex scenes' model blends the border
+     * colour in at GL_CLAMP's edges; 0: GL_CLAMP is clamp-to-edge (the
+     * plan's D3) */
+    int clamp_spec;
 };
 
 /* the entry points by name ("glBegin"); 0, or the number not found */
@@ -102,7 +119,8 @@ struct gls_scene {
 };
 extern const struct gls_scene gls_scenes[];
 
-/* runs the scenes of the named groups ("basic", "xform", "raster", "read";
+/* runs the scenes of the named groups ("basic", "xform", "raster", "read",
+ * "tex";
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);

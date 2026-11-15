@@ -5,9 +5,9 @@
  * GDI's pixel-format functions, the system's OPENGL32.DLL, and whatever
  * driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | crash | generic] ...
+ *   gltest [bpp=N] [group | group/name | pf | swap | share | crash | generic] ...
  *
- *   basic, xform, raster, read   the scene groups (gl/tests/scenes.h), each
+ *   basic, xform, raster, read, tex   the scene groups (gl/tests/scenes.h), each
  *            on three windows as gl-gpu's three configurations: 64x48 and
  *            67x53 on pixel format 1 (depth 24, stencil 8), 67x53 on format
  *            3 (depth 16); the colour format is the desktop's
@@ -18,6 +18,10 @@
  *            the raster scenes on format 2
  *   swap     a first swap: four coloured quarters, SwapBuffers, and the
  *            window's pixels on the screen read back with GDI
+ *   share    wglShareLists (DrvShareLists, step G5): a fresh context takes
+ *            the first one's texture names, each draws the other's
+ *            textures, a deletion in one is seen in the other, a context
+ *            with a texture of its own is refused
  *   crash    process death (step G4's check of CHAN_OWN and BO_OWN on the
  *            real path): a child process makes a context, draws and
  *            kills itself inside the frame (TerminateProcess: no DLL
@@ -27,7 +31,7 @@
  *            what they were before the child
  *   generic  for the switch GlOff = 1: no ICD format is listed and a
  *            context's renderer is "GDI Generic" (then nothing else runs)
- *   none:    basic xform raster read pf swap
+ *   none:    every scene group, pf, swap, share
  *   bpp=N    first changes the desktop to N bits a pixel at its size, as a
  *            game does before it makes its window
  *            (ChangeDisplaySettings, CDS_FULLSCREEN), and back at the end:
@@ -345,8 +349,8 @@ static void pf(void)
               "GetPixelFormat %d", i, r, g, b, a, z, s, db, x.d.cRedBits, x.d.cGreenBits, x.d.cBlueBits, x.d.cAlphaBits,
               x.d.cDepthBits, x.d.cStencilBits, GetPixelFormat(x.dc));
         if (i == 1 && p_wglGetProcAddress && p_wglShareLists) {
-            /* what reaches the driver's DrvGetProcAddress and DrvShareLists (its log has the calls); no
-             * extension is reported yet, and lists are shared from step G5 on */
+            /* what reaches the driver's DrvGetProcAddress and DrvShareLists (its log has the calls);
+             * texture names are shared since step G5 (`share` checks it) */
             HGLRC second = p_wglCreateContext(x.dc);
             PROC ext = p_wglGetProcAddress("wglSwapIntervalEXT"), core = p_wglGetProcAddress("glBegin");
             BOOL shared = second ? p_wglShareLists(x.rc, second) : FALSE;
@@ -413,6 +417,96 @@ static void swap(void)
     }
     ReleaseDC(NULL, s);
     close_window(&x);
+}
+
+/* ------------------------------------------------------------ share */
+
+/* a 1 x 1 texture of one colour under `name` in the current context */
+static void solid_tex(struct win *x, GLuint name, GLubyte r, GLubyte g, GLubyte b)
+{
+    GLubyte c[4];
+    c[0] = r; c[1] = g; c[2] = b; c[3] = 255;
+    x->e.gl.BindTexture(GL_TEXTURE_2D, name);
+    x->e.gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    x->e.gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, c);
+}
+
+/* the window covered with texture `name` (GL_REPLACE), its centre read back */
+static void tex_px(struct win *x, GLuint name, GLubyte px[4])
+{
+    const struct gls_gl *g = &x->e.gl;
+    g->Disable(GL_DITHER);
+    g->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    g->Clear(GL_COLOR_BUFFER_BIT);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->BindTexture(GL_TEXTURE_2D, name);
+    g->Begin(GL_QUADS);
+    g->TexCoord2f(0.5f, 0.5f);
+    g->Vertex2f(-1.0f, -1.0f);
+    g->Vertex2f(1.0f, -1.0f);
+    g->Vertex2f(1.0f, 1.0f);
+    g->Vertex2f(-1.0f, 1.0f);
+    g->End();
+    g->Disable(GL_TEXTURE_2D);
+    px[0] = px[1] = px[2] = px[3] = 0;
+    g->ReadPixels(x->e.w / 2, x->e.h / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+}
+
+static int rgb_is(const GLubyte *p, int r, int g, int b)
+{
+    return p[0] == r && p[1] == g && p[2] == b;
+}
+
+static void share(void)
+{
+    struct win a, b;
+    HGLRC third;
+    GLubyte px[4];
+    BOOL r;
+    GLuint n;
+    if (!p_wglShareLists) {
+        check(0, "share: OPENGL32.DLL's wglShareLists");
+        return;
+    }
+    if (open_window(&a, 32, 32, 1, "share a")) return;
+    solid_tex(&a, 7, 255, 0, 0);
+    if (open_window(&b, 32, 32, 1, "share b")) {         /* b's context is current now */
+        close_window(&a);
+        return;
+    }
+    r = p_wglShareLists(a.rc, b.rc);
+    check(r, "share: wglShareLists of a fresh context (error %lu)", r ? 0 : GetLastError());
+    tex_px(&b, 7, px);
+    check(b.e.gl.IsTexture(7) && rgb_is(px, 255, 0, 0), "share: the second context draws the first one's texture 7: %02x%02x%02x",
+          px[0], px[1], px[2]);
+    solid_tex(&b, 8, 0, 255, 0);
+    p_wglMakeCurrent(a.dc, a.rc);
+    tex_px(&a, 8, px);
+    check(a.e.gl.IsTexture(8) && rgb_is(px, 0, 255, 0), "share: the first context draws the second one's texture 8: %02x%02x%02x",
+          px[0], px[1], px[2]);
+    third = p_wglCreateContext(b.dc);
+    if (third && p_wglMakeCurrent(b.dc, third)) {
+        b.e.gl.BindTexture(GL_TEXTURE_2D, 9);           /* a name of its own */
+        p_wglMakeCurrent(a.dc, a.rc);
+        r = p_wglShareLists(a.rc, third);
+        check(!r, "share: wglShareLists into a context with a texture name of its own is refused (%d)", r);
+    } else {
+        check(0, "share: a third context (error %lu)", GetLastError());
+    }
+    if (third) p_wglDeleteContext(third);
+    p_wglMakeCurrent(b.dc, b.rc);
+    n = 7;
+    b.e.gl.DeleteTextures(1, &n);
+    p_wglMakeCurrent(a.dc, a.rc);
+    check(!a.e.gl.IsTexture(7) && a.e.gl.IsTexture(8), "share: texture 7 deleted in the second context is gone in the first, 8 stays");
+    close_window(&b);
+    p_wglMakeCurrent(a.dc, a.rc);
+    tex_px(&a, 8, px);
+    check(a.e.gl.IsTexture(8) && rgb_is(px, 0, 255, 0), "share: the second context deleted, the first keeps texture 8: %02x%02x%02x",
+          px[0], px[1], px[2]);
+    check(a.e.gl.GetError() == GL_NO_ERROR, "share: no GL error");
+    close_window(&a);
 }
 
 /* ------------------------------------------------------------ crash */
@@ -559,7 +653,7 @@ void WINAPI _start(void)
     const char *scenes[32];
     char path[MAX_PATH];
     unsigned argc = 0, nscenes = 0, i;
-    int want_pf = 0, want_swap = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
+    int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
     char *p;
     inst = GetModuleHandleA(NULL);
     lstrcpynA(cmd, GetCommandLineA(), sizeof cmd);
@@ -577,6 +671,7 @@ void WINAPI _start(void)
         others++;
         if (is(argv[i], "pf")) want_pf = 1;
         else if (is(argv[i], "swap")) want_swap = 1;
+        else if (is(argv[i], "share")) want_share = 1;
         else if (is(argv[i], "generic")) want_generic = 1;
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
@@ -615,6 +710,7 @@ void WINAPI _start(void)
     }
     if (all || want_pf) pf();
     if (all || want_swap) swap();
+    if (all || want_share) share();
     if (want_crash) crash();
 done:
     if (mode) {
