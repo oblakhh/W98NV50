@@ -1,0 +1,110 @@
+/*
+ * scenes.h - the GL conformance scenes (docs/plans/opengl-plan.md section
+ * 6), shared by the card runner (tools/linux/gl-gpu, G1) and the guest
+ * test (tools/win98/gltest, G2).
+ *
+ * A scene is written against the GL API only: it draws a small picture,
+ * reads it back with glReadPixels and compares it with a picture it
+ * computes itself from GL's rules (a model rasteriser with GL's pixel
+ * centres, window coordinates with the origin at the lower left, colours
+ * quantised as the drawable stores them). Pixels whose centre lies within
+ * 0.05 pixel of an edge are not judged, except in the scenes that are
+ * about edges (basic/centres, basic/fill). The GL entry points come
+ * through `proc` (gl-gpu: gl/'s own table; gltest: OPENGL32.DLL), so the
+ * file needs no OS and no C runtime beyond what the caller links.
+ *
+ * Output: one line a check, "ok   <group>/<name> (<config>): ..." or
+ * "FAIL <group>/<name> (<config>): ...", through `print`; the caller adds
+ * its prefix ("gl-gpu: ") and the last line (testing.md 3.1).
+ */
+#ifndef NV50_GL_SCENES_H
+#define NV50_GL_SCENES_H
+
+#include "glapi.h"
+#include "gen/gl_entries.h"
+
+#define GLS_MAX_W 128
+#define GLS_MAX_H 128
+
+/* the entries the scenes call */
+struct gls_gl {
+    gl_pfn_Begin Begin;
+    gl_pfn_End End;
+    gl_pfn_Vertex2f Vertex2f;
+    gl_pfn_Vertex3f Vertex3f;
+    gl_pfn_Vertex4f Vertex4f;
+    gl_pfn_Color4ub Color4ub;
+    gl_pfn_Color4f Color4f;
+    gl_pfn_Color3f Color3f;
+    gl_pfn_Rectf Rectf;
+    gl_pfn_Enable Enable;
+    gl_pfn_Disable Disable;
+    gl_pfn_IsEnabled IsEnabled;
+    gl_pfn_ClearColor ClearColor;
+    gl_pfn_ClearDepth ClearDepth;
+    gl_pfn_ClearStencil ClearStencil;
+    gl_pfn_Clear Clear;
+    gl_pfn_Viewport Viewport;
+    gl_pfn_DepthRange DepthRange;
+    gl_pfn_Scissor Scissor;
+    gl_pfn_ShadeModel ShadeModel;
+    gl_pfn_FrontFace FrontFace;
+    gl_pfn_CullFace CullFace;
+    gl_pfn_PolygonMode PolygonMode;
+    gl_pfn_PolygonOffset PolygonOffset;
+    gl_pfn_AlphaFunc AlphaFunc;
+    gl_pfn_BlendFunc BlendFunc;
+    gl_pfn_DepthFunc DepthFunc;
+    gl_pfn_DepthMask DepthMask;
+    gl_pfn_ColorMask ColorMask;
+    gl_pfn_StencilFunc StencilFunc;
+    gl_pfn_StencilOp StencilOp;
+    gl_pfn_StencilMask StencilMask;
+    gl_pfn_LineWidth LineWidth;
+    gl_pfn_PointSize PointSize;
+    gl_pfn_PixelStorei PixelStorei;
+    gl_pfn_ReadPixels ReadPixels;
+    gl_pfn_GetError GetError;
+    gl_pfn_GetIntegerv GetIntegerv;
+    gl_pfn_GetFloatv GetFloatv;
+    gl_pfn_GetString GetString;
+    gl_pfn_MatrixMode MatrixMode;
+    gl_pfn_LoadIdentity LoadIdentity;
+    gl_pfn_LoadMatrixf LoadMatrixf;
+    gl_pfn_MultMatrixf MultMatrixf;
+    gl_pfn_PushMatrix PushMatrix;
+    gl_pfn_PopMatrix PopMatrix;
+    gl_pfn_Translatef Translatef;
+    gl_pfn_Rotatef Rotatef;
+    gl_pfn_Scalef Scalef;
+    gl_pfn_Ortho Ortho;
+    gl_pfn_Frustum Frustum;
+    gl_pfn_Finish Finish;
+};
+
+struct gls {
+    struct gls_gl gl;
+    int w, h;                       /* the drawable, at most GLS_MAX_W x GLS_MAX_H */
+    const char *config;             /* printed with every line ("67x53 bgra8 d24s8") */
+    void (*print)(void *ctx, const char *line);
+    void *ctx;
+    unsigned checks, fails;
+    /* set by gls_begin from glGetIntegerv: the drawable's bits */
+    int rbits, gbits, bbits, abits, dbits, sbits;
+};
+
+/* the entry points by name ("glBegin"); 0, or the number not found */
+int gls_bind(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx);
+
+struct gls_scene {
+    const char *group, *name;
+    void (*run)(struct gls *e);
+};
+extern const struct gls_scene gls_scenes[];
+
+/* runs the scenes of the named groups ("basic", "xform", "raster", "read";
+ * a "group/name" runs one scene; none: all), each from GL's initial state as
+ * far as the scenes use it. Returns the failures of this run. */
+unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);
+
+#endif /* NV50_GL_SCENES_H */

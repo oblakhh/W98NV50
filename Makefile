@@ -55,6 +55,8 @@ PB_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PB_SRC))
 GL_SRC := $(wildcard gl/*.c gl/gen/*.c)
 GL_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(GL_SRC))
 GL_LIB := $(BUILD)/libgl.a
+GL_TESTS := $(patsubst gl/tests/%.c,$(BUILD)/gl/tests/%,$(wildcard gl/tests/test_*.c))
+GL_TEST_SUPPORT := gl/tests/fake.c gl/tests/scenes.c
 
 # ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
 SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
@@ -76,7 +78,7 @@ HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal
 
 .PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -145,12 +147,17 @@ $(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h) hal32/lock.h h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Ihal32 $< $(SHADER_LIB) -lm -lpthread -o $@
 
+# gl/'s host tests over the fake OS layer (gl/tests/fake.c), with the scenes and the interpreter
+$(BUILD)/gl/tests/%: gl/tests/%.c $(GL_TEST_SUPPORT) $(wildcard gl/tests/*.h) $(GL_LIB) $(SHADER_LIB) $(PB_OBJ)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Igl -Igl/tests $< $(GL_TEST_SUPPORT) $(GL_LIB) $(SHADER_LIB) $(PB_OBJ) -lm -o $@
+
 $(BUILD)/tools/simgpu/tests/%: tools/simgpu/tests/%.c tools/simgpu/tests/sgt.h $(SIMGPU_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Itools/simgpu $< $(SIMGPU_LIB) -o $@
 
 test: all gen-stale
-	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
+	@set -e; for t in $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_TESTS); do echo "== $$t"; NV50_TRACE_DIR=$(BUILD)/traces $$t; done
 	@echo "== golden MMIO traces (core/tests/traces)"; $(PYTHON) -I tools/gen/mmt2trace.py check core/tests/traces $(BUILD)/traces
 	@$(PYTHON) -I tools/gen/mmt2trace.py selftest
 	@$(PYTHON) -I tools/gen/nvapeek2dump.py selftest

@@ -1,0 +1,61 @@
+/* test_gl_scenes.c - the card's scenes (scenes.c) through gl/ on the host,
+ * over the fake channel that only clears and copies: the scenes that
+ * consist of clears and read-backs must pass here as on the card, every
+ * scene must use the API without leaving a GL error, and everything sent
+ * must decode. The pixel results of the drawing scenes mean nothing here
+ * (the fake draws nothing) and are not judged. */
+#include "gltest.h"
+#include "scenes.h"
+
+static u32 bad_lines, cleared_fail;
+static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor " };
+
+static void print(void *ctx, const char *line)
+{
+    u32 i;
+    (void)ctx;
+    if (strstr(line, "left a GL error")) {
+        bad_lines++;
+        printf("  %s\n", line);
+    }
+    for (i = 0; i < sizeof judged_here / sizeof judged_here[0]; i++)
+        if (!strncmp(line, "FAIL ", 5) && !strncmp(line + 5, judged_here[i], strlen(judged_here[i]))) {
+            cleared_fail++;
+            printf("  %s\n", line);
+        }
+    if (getenv("GL_TEST_ECHO")) printf("  %s\n", line);
+}
+
+static gl_proc proc(void *ctx, const char *name)
+{
+    u32 i;
+    (void)ctx;
+    for (i = 0; i < GL_E_COUNT; i++)
+        if (!strcmp(gl_entry_names[i], name)) return gl_entry_table[i];
+    return NULL;
+}
+
+int main(void)
+{
+    static const u32 sizes[2][2] = { { 64, 48 }, { 67, 53 } };
+    static const u32 colors[2] = { GL_DRV_COLOR_BGRA8, GL_DRV_COLOR_B5G6R5 };
+    u32 s, c;
+    for (s = 0; s < 2; s++)
+        for (c = 0; c < 2; c++) {
+            struct gls e;
+            memset(&e, 0, sizeof e);
+            CHECK(setup(sizes[s][0], sizes[s][1], colors[c], 24, colors[c] == GL_DRV_COLOR_BGRA8 ? 8 : 0) == 0);
+            CHECK(gls_bind(&e, proc, NULL) == 0);
+            e.w = (int)sizes[s][0];
+            e.h = (int)sizes[s][1];
+            e.config = "host";
+            e.print = print;
+            gls_run(&e, NULL, 0);
+            CHECK(e.checks > 100);
+            CHECK(F.bad_headers == 0);
+            teardown();
+        }
+    CHECK(bad_lines == 0);
+    CHECK(cleared_fail == 0);
+    return done("test_gl_scenes");
+}

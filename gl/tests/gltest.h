@@ -1,0 +1,65 @@
+/*
+ * gltest.h - shared by gl/'s host tests: a check macro and a context over
+ * the fake OS layer (fake.h) with a current drawable.
+ */
+#ifndef NV50_GL_GLTEST_H
+#define NV50_GL_GLTEST_H
+
+#include "gl_int.h"
+#include "fake.h"
+#include "nv50_classes.h"
+#include "hw/nv50_3d.h"
+#include "hw/nv50_2d.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails, checks;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
+#define CHECKF(c, ...) do { checks++; if (!(c)) { fails++; fprintf(stderr, "FAIL %s:%d: %s: ", __FILE__, __LINE__, #c); \
+                                                   fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } } while (0)
+
+/* an entry of the dispatch table, as OPENGL32.DLL would call it */
+#define G(name) ((gl_pfn_##name)gl_entry_table[GL_E_##name])
+
+static struct fake F;
+static struct gl_context *C;
+static struct gl_drawable *D;
+
+static __inline int setup(u32 w, u32 h, u32 color, u32 depth, u32 stencil)
+{
+    struct gl_drawable_desc d;
+    fake_init(&F);
+    if (getenv("GL_TEST_ECHO")) F.echo = 1;
+    if (gl_drv_open(&F.os)) return 1;
+    d.width = w;
+    d.height = h;
+    d.color = color;
+    d.depth_bits = depth;
+    d.stencil_bits = stencil;
+    if (!(C = gl_drv_context_create()) || !(D = gl_drv_drawable_create(&d))) return 1;
+    return gl_drv_make_current(C, D);
+}
+
+static __inline void teardown(void)
+{
+    gl_drv_make_current(NULL, NULL);
+    gl_drv_drawable_destroy(D);
+    gl_drv_context_destroy(C);
+    gl_drv_close();
+    fake_fini(&F);
+    C = NULL;
+    D = NULL;
+}
+
+static __inline int done(const char *name)
+{
+    if (fails) {
+        printf("%s: %d of %d checks FAILED\n", name, fails, checks);
+        return 1;
+    }
+    printf("%s: %d checks ok\n", name, checks);
+    return 0;
+}
+
+#endif

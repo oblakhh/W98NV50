@@ -1,0 +1,48 @@
+/*
+ * fake.h - a struct gl_os for the host tests (gl/tests): memory from the C
+ * library, buffer objects in host memory at made-up GPU addresses, and a
+ * channel whose submissions are decoded on the spot.
+ *
+ * The decoder keeps, per subchannel, the last value written to each method
+ * and a log of every (subchannel, method, value) in order. Two operations
+ * are carried out on the buffers, so clears and read-backs can be checked
+ * end to end without a card: the 3D class's CLEAR_BUFFERS on colour target
+ * 0 (the colour channels named, inside SCREEN_SCISSOR, block-linear tile
+ * mode 0, BGRA8 or B5G6R5, the float to unorm conversion rounding) and the
+ * 2D engine's unscaled blit (pitch-linear or block-linear tile mode 0 on
+ * either side). Nothing else is drawn.
+ */
+#ifndef NV50_GL_FAKE_H
+#define NV50_GL_FAKE_H
+
+#include "gl_os.h"
+
+struct fake_rec { u8 subc; u16 mthd; u32 val; };
+
+struct fake {
+    struct gl_os os;
+    u32 last[8][0x2000 / 4];        /* the last value of each method, by subchannel */
+    struct fake_rec *log;
+    u32 nlog, caplog;
+    u32 seq;                        /* fences handed out */
+    u32 kicks;
+    u32 bad_headers;                /* method headers the decoder did not understand */
+    u32 lines;                      /* gl's log lines */
+    char last_line[256];
+    int echo;                       /* print gl's log lines */
+    int fail_bo;                    /* bo_alloc fails from this call on (0: never) */
+    u32 nbo_calls;
+};
+
+void fake_init(struct fake *f);
+void fake_fini(struct fake *f);
+/* clears the method log */
+void fake_log_reset(struct fake *f);
+/* how often method m of subchannel s was written since the last reset, and
+ * the value of its n-th write (counting from 0; ~0u if none) */
+u32  fake_count(const struct fake *f, u32 subc, u32 mthd);
+u32  fake_nth(const struct fake *f, u32 subc, u32 mthd, u32 n);
+/* the host memory behind a GPU address */
+void *fake_cpu(struct fake *f, gpu_addr a);
+
+#endif

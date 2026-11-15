@@ -1,0 +1,289 @@
+/*
+ * fake.c - see fake.h.
+ */
+#include "fake.h"
+#include "pb.h"
+#include "nv50_classes.h"
+#include "hw/nv50_2d.h"
+#include "hw/nv50_3d.h"
+#include "hw/nv50_defs.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define RING_WORDS (1u << 18)           /* 1 MiB, as the ICD's channel (4.3) */
+#define IB_N 2048u
+#define RING_GPU  0x10000000ull
+#define IB_GPU    0x20000000ull
+#define FENCE_GPU 0x30000000ull
+
+static u32 ring[RING_WORDS], ib[IB_N * 2], ctrl[0x2000 / 4], fence_page[1024];
+static struct pb pb;
+
+struct fbo { gpu_addr gpu; u64 size; u8 *cpu; u32 handle; u32 kind; };
+static struct fbo bos[256];
+static u32 nbos, next_handle;
+static gpu_addr next_va;
+
+void *fake_cpu(struct fake *f, gpu_addr a)
+{
+    u32 i;
+    (void)f;
+    for (i = 0; i < nbos; i++)
+        if (bos[i].cpu && a >= bos[i].gpu && a < bos[i].gpu + bos[i].size) return bos[i].cpu + (a - bos[i].gpu);
+    return NULL;
+}
+
+/* ------------------------------------------------------------ the models */
+
+static u32 bpp_of(u32 fmt)
+{
+    return fmt == NV_G80_SURFACE_FORMAT_B5G6R5_UNORM ? 2 : 4;
+}
+
+/* byte offset of (x, y) in a surface: pitch-linear, or block-linear tile
+ * mode 0 (64 B x 4-row GOBs, row-major; gpu3d.c surf_off) */
+static u64 surf_off(int tiled, u32 pitch, u32 bpp, u32 x, u32 y)
+{
+    if (!tiled) return (u64)y * pitch + (u64)x * bpp;
+    return ((u64)(y / 4) * (pitch / 64) + (x * bpp) / 64) * 256 + (y % 4) * 64 + (x * bpp) % 64;
+}
+
+static u32 unorm(u32 bits_f, u32 n)
+{
+    float f;
+    memcpy(&f, &bits_f, 4);
+    if (!(f > 0.0f)) return 0;
+    if (f > 1.0f) f = 1.0f;
+    return (u32)(f * (float)n + 0.5f);
+}
+
+static void do_clear(struct fake *f, u32 mode)
+{
+    const u32 *m = f->last[NV50_SUBCH_3D];
+    gpu_addr rt = (u64)m[NV50_3D_RT_ADDRESS_HIGH(0) / 4] << 32 | m[NV50_3D_RT_ADDRESS_HIGH(0) / 4 + 1];
+    u32 fmt = m[NV50_3D_RT_FORMAT(0) / 4], bpp = bpp_of(fmt), w = m[NV50_3D_RT_HORIZ(0) / 4] & 0x0fffffff;
+    u32 sh = m[NV50_3D_SCREEN_SCISSOR_HORIZ / 4], sv = m[NV50_3D_SCREEN_SCISSOR_VERT / 4];
+    u32 x0 = sh & 0xffff, x1 = x0 + (sh >> 16), y0 = sv & 0xffff, y1 = y0 + (sv >> 16), x, y;
+    u32 pitch = (w * bpp + 63) & ~63u;
+    u8 *base = (u8 *)fake_cpu(f, rt);
+    const u32 *cc = &m[NV50_3D_CLEAR_COLOR(0) / 4];
+    if (!base || !(mode & 0x3c)) return;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++) {
+            u8 *p = base + surf_off(1, pitch, bpp, x, y);
+            if (bpp == 4) {             /* B, G, R, A */
+                if (mode & NV50_3D_CLEAR_BUFFERS_B) p[0] = (u8)unorm(cc[2], 255);
+                if (mode & NV50_3D_CLEAR_BUFFERS_G) p[1] = (u8)unorm(cc[1], 255);
+                if (mode & NV50_3D_CLEAR_BUFFERS_R) p[2] = (u8)unorm(cc[0], 255);
+                if (mode & NV50_3D_CLEAR_BUFFERS_A) p[3] = (u8)unorm(cc[3], 255);
+            } else {
+                u32 v = (u32)p[0] | (u32)p[1] << 8;
+                if (mode & NV50_3D_CLEAR_BUFFERS_R) v = (v & 0x07ff) | unorm(cc[0], 31) << 11;
+                if (mode & NV50_3D_CLEAR_BUFFERS_G) v = (v & 0xf81f) | unorm(cc[1], 63) << 5;
+                if (mode & NV50_3D_CLEAR_BUFFERS_B) v = (v & 0xffe0) | unorm(cc[2], 31);
+                p[0] = (u8)v;
+                p[1] = (u8)(v >> 8);
+            }
+        }
+}
+
+static void do_blit(struct fake *f)
+{
+    const u32 *m = f->last[NV50_SUBCH_2D];
+    gpu_addr dst = (u64)m[NV50_2D_DST_ADDRESS_HIGH / 4] << 32 | m[NV50_2D_DST_ADDRESS_LOW / 4];
+    gpu_addr src = (u64)m[NV50_2D_SRC_ADDRESS_HIGH / 4] << 32 | m[NV50_2D_SRC_ADDRESS_LOW / 4];
+    int dlin = m[NV50_2D_DST_LINEAR / 4] != 0, slin = m[NV50_2D_SRC_LINEAR / 4] != 0;
+    u32 bpp = bpp_of(m[NV50_2D_DST_FORMAT / 4]);
+    u32 dpitch = dlin ? m[NV50_2D_DST_PITCH / 4] : (m[NV50_2D_DST_WIDTH / 4] * bpp + 63) & ~63u;
+    u32 spitch = slin ? m[NV50_2D_SRC_PITCH / 4] : (m[NV50_2D_SRC_WIDTH / 4] * bpp + 63) & ~63u;
+    u32 dx = m[NV50_2D_BLIT_DST_X / 4], dy = m[NV50_2D_BLIT_DST_Y / 4];
+    u32 w = m[NV50_2D_BLIT_DST_W / 4], h = m[NV50_2D_BLIT_DST_H / 4];
+    u32 sx = m[NV50_2D_BLIT_SRC_X_INT / 4], sy = m[NV50_2D_BLIT_SRC_Y_INT / 4], x, y;
+    u8 *d = (u8 *)fake_cpu(f, dst), *s = (u8 *)fake_cpu(f, src);
+    if (!d || !s || m[NV50_2D_SRC_FORMAT / 4] != m[NV50_2D_DST_FORMAT / 4]) return;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++)
+            memcpy(d + surf_off(!dlin, dpitch, bpp, dx + x, dy + y), s + surf_off(!slin, spitch, bpp, sx + x, sy + y), bpp);
+}
+
+/* ------------------------------------------------------------ the decoder */
+
+static void record(struct fake *f, u32 subc, u32 mthd, u32 val)
+{
+    if (mthd >= 0x2000) return;
+    f->last[subc][mthd / 4] = val;
+    if (f->nlog == f->caplog) {
+        u32 cap = f->caplog ? f->caplog * 2 : 65536;
+        struct fake_rec *n = (struct fake_rec *)realloc(f->log, cap * sizeof *n);
+        if (!n) return;
+        f->log = n;
+        f->caplog = cap;
+    }
+    f->log[f->nlog].subc = (u8)subc;
+    f->log[f->nlog].mthd = (u16)mthd;
+    f->log[f->nlog].val = val;
+    f->nlog++;
+    if (subc == NV50_SUBCH_3D && mthd == NV50_3D_CLEAR_BUFFERS) do_clear(f, val);
+    if (subc == NV50_SUBCH_2D && mthd == NV50_2D_BLIT_SRC_Y_INT) do_blit(f);
+}
+
+static void decode(struct fake *f, const u32 *w, u32 n)
+{
+    u32 i = 0;
+    while (i < n) {
+        u32 h = w[i++], type = h >> 29, cnt = (h >> 18) & 0x7ff, subc = (h >> 13) & 7, mthd = h & 0x1ffc, k;
+        if ((type != 0 && type != 2) || (h & 3)) {
+            f->bad_headers++;
+            continue;
+        }
+        for (k = 0; k < cnt && i < n; k++, i++) record(f, subc, type == 2 ? mthd : mthd + 4 * k, w[i]);
+    }
+}
+
+static int fake_submit(struct pb *p, u32 first, u32 count, void *ctx)
+{
+    struct fake *f = (struct fake *)ctx;
+    u32 i;
+    for (i = 0; i < count; i++) {
+        u32 e = (first + i) % IB_N;
+        u64 addr = (u64)ib[2 * e] | (u64)(ib[2 * e + 1] & 0xff) << 32;
+        u32 len = (ib[2 * e + 1] >> 10) & 0x1fffff;
+        u64 end = addr + (u64)len * 4;
+        if (addr < RING_GPU || end > RING_GPU + sizeof ring) {
+            f->bad_headers++;
+            continue;
+        }
+        decode(f, ring + (addr - RING_GPU) / 4, len);
+        /* consumed at once: the GET pointers move to the end */
+        ctrl[0x58 / 4] = (u32)end;
+        ctrl[0x5c / 4] = (u32)(end >> 32 & 0xff) | 0x80000000u;
+    }
+    ctrl[NV50_CHAN_IB_GET / 4] = (first + count) % IB_N;
+    ctrl[NV50_CHAN_IB_PUT / 4] = p->ib_put;
+    return 0;
+}
+
+/* ------------------------------------------------------------ the hooks */
+
+static void *mem_alloc(void *ctx, u32 bytes) { (void)ctx; return calloc(1, bytes ? bytes : 1); }
+static void mem_free(void *ctx, void *p) { (void)ctx; free(p); }
+
+static void log_line(void *ctx, const char *line)
+{
+    struct fake *f = (struct fake *)ctx;
+    f->lines++;
+    strncpy(f->last_line, line, sizeof f->last_line - 1);
+    f->last_line[sizeof f->last_line - 1] = 0;
+    if (f->echo) printf("  [%s]\n", line);
+}
+
+static int bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *out)
+{
+    struct fake *f = (struct fake *)ctx;
+    struct fbo *b;
+    f->nbo_calls++;
+    memset(out, 0, sizeof *out);
+    if ((f->fail_bo && f->nbo_calls >= (u32)f->fail_bo) || nbos == sizeof bos / sizeof bos[0]) return 1;
+    b = &bos[nbos++];
+    b->cpu = (u8 *)calloc(1, (size_t)size);
+    if (!b->cpu) return 1;
+    b->size = size;
+    b->gpu = next_va;
+    b->kind = memtype;
+    b->handle = ++next_handle;
+    next_va += (size + 0xffff) & ~0xffffull;
+    out->handle = b->handle;
+    out->gpu = b->gpu;
+    out->cpu = (flags & GL_BO_CPU) ? b->cpu : NULL;
+    out->size = size;
+    return 0;
+}
+
+static void bo_free(void *ctx, struct gl_bo *bo)
+{
+    u32 i;
+    (void)ctx;
+    for (i = 0; i < nbos; i++)
+        if (bos[i].handle == bo->handle && bos[i].cpu) {
+            free(bos[i].cpu);
+            bos[i].cpu = NULL;
+        }
+}
+
+static int chan_open(void *ctx, struct pb **out)
+{
+    struct fake *f = (struct fake *)ctx;
+    memset(ctrl, 0, sizeof ctrl);
+    pb_init_ptrs(&pb, ring, RING_GPU, sizeof ring, ib, IB_GPU, IB_N, (volatile u8 *)ctrl, fence_page, FENCE_GPU, 7);
+    pb.submit = fake_submit;
+    pb.cb_ctx = f;
+    *out = &pb;
+    return 0;
+}
+
+static void chan_close(void *ctx) { (void)ctx; }
+
+static u32 kick(void *ctx)
+{
+    struct fake *f = (struct fake *)ctx;
+    u32 seq = pb_ref(&pb);
+    if (!seq || pb_kick(&pb)) return 0;
+    f->kicks++;
+    f->seq = seq;
+    return seq;
+}
+
+static int wait(void *ctx, u32 seq) { (void)ctx; (void)seq; return 0; }
+static int passed(void *ctx, u32 seq) { (void)ctx; (void)seq; return 1; }
+static u64 time_us(void *ctx) { (void)ctx; return 0; }
+
+void fake_init(struct fake *f)
+{
+    memset(f, 0, sizeof *f);
+    nbos = 0;
+    next_va = 0x100000000ull;
+    f->os.ctx = f;
+    f->os.mem_alloc = mem_alloc;
+    f->os.mem_free = mem_free;
+    f->os.log = log_line;
+    f->os.bo_alloc = bo_alloc;
+    f->os.bo_free = bo_free;
+    f->os.chan_open = chan_open;
+    f->os.chan_close = chan_close;
+    f->os.kick = kick;
+    f->os.wait = wait;
+    f->os.passed = passed;
+    f->os.time_us = time_us;
+}
+
+void fake_fini(struct fake *f)
+{
+    u32 i;
+    for (i = 0; i < nbos; i++) free(bos[i].cpu);
+    nbos = 0;
+    free(f->log);
+    f->log = NULL;
+    f->nlog = f->caplog = 0;
+}
+
+void fake_log_reset(struct fake *f)
+{
+    f->nlog = 0;
+}
+
+u32 fake_count(const struct fake *f, u32 subc, u32 mthd)
+{
+    u32 i, n = 0;
+    for (i = 0; i < f->nlog; i++)
+        if (f->log[i].subc == subc && f->log[i].mthd == mthd) n++;
+    return n;
+}
+
+u32 fake_nth(const struct fake *f, u32 subc, u32 mthd, u32 nth)
+{
+    u32 i, n = 0;
+    for (i = 0; i < f->nlog; i++)
+        if (f->log[i].subc == subc && f->log[i].mthd == mthd && n++ == nth) return f->log[i].val;
+    return ~0u;
+}
