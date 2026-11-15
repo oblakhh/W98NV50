@@ -150,7 +150,7 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
-$(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h) hal32/lock.h hal32/seh.h $(SHADER_LIB)
+$(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h hal32/tests/*.h) hal32/lock.h hal32/seh.h $(SHADER_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Ihal32 $< $(SHADER_LIB) -lm -lpthread -o $@
 
