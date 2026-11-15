@@ -52,6 +52,8 @@ static void names(void)
     CHECK(err() == GL_NO_ERROR && G(IsTexture)(1153) == GL_TRUE);
     G(GetIntegerv)(GL_TEXTURE_BINDING_2D, &b);
     CHECK(b == 1153);
+    G(GetIntegerv)(GL_MAX_TEXTURE_SIZE, &b);        /* caps.c, tex/max-size */
+    CHECK(b == GL_TEX_MAX && err() == GL_NO_ERROR);
     G(BindTexture)(GL_TEXTURE_2D, 1);
     G(BindTexture)(GL_TEXTURE_2D, 0x7fffffff);
     CHECK(G(IsTexture)(1) && G(IsTexture)(0x7fffffff) && !G(IsTexture)(0) && !G(IsTexture)(2));

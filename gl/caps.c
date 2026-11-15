@@ -10,7 +10,8 @@
  * implemented is a stub that logs (4.7) and the version stays "1.1.0".
  *
  * G1: no extension; the limits below are the ones the basic, xform,
- * raster and read scenes check.
+ * raster and read scenes check. G5: GL_MAX_TEXTURE_SIZE after tex/max-size
+ * passed on the card and in the guest (2026-11-15).
  */
 #include "gl_int.h"
 
@@ -23,6 +24,9 @@ static const struct gl_limit limits[] = {
     { GL_MAX_PROJECTION_STACK_DEPTH, 1, { 2.0f, 0.0f }, "xform/stacks" },
     { GL_MAX_TEXTURE_STACK_DEPTH, 1, { 2.0f, 0.0f }, "xform/stacks" },
     { GL_MAX_VIEWPORT_DIMS, 2, { 8192.0f, 8192.0f }, "xform/viewport-max" },
+    /* a 4096 x 4096 RGBA8 texture made, its corners and middle sampled;
+     * 8192 refused (tex.c GL_TEX_MAX, the 13 levels of g3d_tex) */
+    { GL_MAX_TEXTURE_SIZE, 1, { 4096.0f, 0.0f }, "tex/max-size" },
     /* points and lines of one pixel only: wider ones are G16's points scene */
     { GL_POINT_SIZE_RANGE, 2, { 1.0f, 1.0f }, "basic/points" },
     { GL_POINT_SIZE_GRANULARITY, 1, { 1.0f, 0.0f }, "basic/points" },
