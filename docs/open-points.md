@@ -150,34 +150,15 @@ Also in this track:
 
 ### To confirm in the VM (written and unit-tested, not yet run there)
 
-- **Dither and the legacy blend caps** (branch `legacy2`, last commit):
-  dwTextureBlendCaps (DECAL, MODULATE, DECALALPHA, MODULATEALPHA, COPY,
-  ADD) and D3DPRASTERCAPS_DITHER (also in the DX8 RasterCaps) are offered
-  again, conditional on `d3dtest legacy` and every `d3dtest dither` check
-  line passing (off: the ROP's rounding rule; on: the Bayer pattern and
-  the 4x4 averages; X8R8G8B8 unchanged). The first offer (82123fd) was
-  reverted (b4b0cc7) after the first VM run; the second run passed all but
-  30 of 2560 dithered pixels, one step low where the value lay within
-  0.017 above an 8-bit half-way point; the dither now writes the middle of
-  the step's 8-bit bucket. Drop a value whose lines fail (rule 1).
-- **Texture limits**: 4096x4096 textures and MaxTextureRepeat 8192 are
-  tested by `d3d8test limits` (a 4096x4096 A8R8G8B8 texture sampled every
-  64th texel and 1:1 at its far corner; WRAP on a 16x16 texture at texel
-  indices 8128..8191 and -8192..-8129). If a `limits:` line fails, lower
-  the cap to what passes.
 - **Hardware point size and sprites** (MaxPointSize 64): d3d8test's
   `points:` lines and 3DMark2001's Point Sprites (12.0 to 35.8 MSprites/s)
   passed on 2026-11-09; still to see: PointSprites.exe with hardware VP.
-- **Colour keying in Direct3D**: `d3dtest ckey` passed (35 lines, 0
-  failures, 2026-11-10) and D3DPTEXTURECAPS_TRANSPARENCY is offered. Not
-  done: COLORKEYBLENDENABLE (DX7, key texels blended as transparent black)
-  is logged, no COLORKEYBLEND cap; keys on bump or DXT textures are
-  ignored (logged).
 - **Constant uploads against the draw before them**: the HAL binds its
   four constant buffers once and pushes only CB_ADDR/CB_DATA between
-  draws. To confirm: d3d8test's scene "ps_1_4: 128 draws, c0 set before
-  each" clean over several runs, and 3DMark2001's Advanced Pixel Shader
-  with PsDebug 8 (c0 as the colour: one flat colour, no blocks). If c0
+  draws. d3d8test's scene "ps_1_4: 128 draws, c0 set before each" is
+  clean in every run (the VM and the i3, 2026-11-15). To confirm:
+  3DMark2001's Advanced Pixel Shader with PsDebug 8 (c0 as the colour:
+  one flat colour, no blocks; needs the capture card, now on the i3). If c0
   still shows blocks, CB_DATA itself races: a ring of constant slots bound
   per upload (Mesa's UBO path, CODE_CB_FLUSH) or GRAPH_SERIALIZE before an
   upload.
@@ -187,12 +168,13 @@ Also in this track:
   a full-screen draw of two fetches in flight that share a group, the
   second from a large texture at scattered coordinates, counting pixels
   whose result holds the second fetch's coordinates.
-- **Process cleanup lines**: after a D3D program is killed (Ctrl+Alt+Del,
-  End Task) and DirectDraw unloads, the log has `nv50hal: DLL detach
-  (pid ...): pid ... left without a detach` and the next D3D program logs
-  `3D: context buffers at ...: ready` without `BO_ALLOC error`.
 
 ### Not implemented or not measured
+
+- **COLORKEYBLENDENABLE** (DX7: key texels blended as transparent
+  black): logged, no COLORKEYBLEND cap; keys on bump or DXT textures are
+  ignored (logged). Plain colour keying works (`d3dtest ckey`, 35 lines,
+  0 failures, 2026-11-10; D3DPTEXTURECAPS_TRANSPARENCY offered).
 
 - **Lines**: drawn with the hardware's (GL) rules; D3D's last pixel
   (LASTPIXEL) and row choice differ in 11 pixels of d3dtest's line scene

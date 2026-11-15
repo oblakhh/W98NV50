@@ -413,7 +413,11 @@ static DWORD DriverInit_body(DWORD context)
     return 1;                           /* nonzero: success (vmhal9x returns 1 too) */
 }
 
-/* The processes that have the DLL loaded (shared data). A process that
+/* The processes that have the DLL loaded (shared data). On Win98 that is
+ * DDHELP.EXE alone (VM, 2026-11-15: one attach a boot, none of an
+ * application; docs/ddi/runtime.md section 2), so the table holds DDHELP
+ * and the 3D buffers stay for the session; it is kept for a runtime that
+ * loads the DLL into applications. A process that
  * is killed gets no DLL_PROCESS_DETACH, so a count stayed above zero for
  * good and the 3D buffers (the 16 MB vertex ring among them) leaked when
  * the DLL went (docs/history/open-points-2026-11-13.md section 2). Each detach drops its own pid
@@ -464,6 +468,10 @@ static BOOL detach_last(DWORD pid)
         } else
             left++;
     }
+    /* one line per process that leaves: whether a killed one was seen
+     * gone and when the 3D buffers go (open-points, 2026-11-15) */
+    hal_log("DLL detach (pid %lx): %d other process(es) attached, %ld untracked%s", pid, left, (long)untracked,
+            !left && untracked <= 0 ? ": the last one, the 3D buffers go" : "");
     return !left && untracked <= 0;
 }
 
@@ -520,6 +528,11 @@ static DWORD dllmain_in(void *p, DWORD *save)
         hal_lock_dllmain("DllMain attach", save, FALSE);
         hal_census("DllMain attach");
         attach_note(GetCurrentProcessId());
+        {
+            char exe[MAX_PATH];
+            if (!GetModuleFileNameA(NULL, exe, sizeof exe)) lstrcpyA(exe, "?");
+            hal_log("DLL attach (pid %lx, %s)", GetCurrentProcessId(), exe);
+        }
         hal_unlock_dllmain(save);
     } else if (reason == DLL_PROCESS_DETACH) {
         const char *what = reserved ? "DllMain detach (process exit)" : "DllMain detach (FreeLibrary)";

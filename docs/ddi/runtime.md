@@ -57,8 +57,14 @@ In short (2026-11-02, `ddtest`, debugcon log):
 - **The HAL is not loaded into the application.** After DirectDrawCreate
   and many HAL calls, `GetModuleHandle("NV50HAL.DLL")` in ddtest returns
   NULL; the callbacks are reached at their shared-arena addresses
-  (2026-11-02). Which process holds the load (DDHELP presumably) is not
-  checked. Consequences, all seen:
+  (2026-11-02). **DDHELP.EXE holds the load, and only it**: one
+  `DLL_PROCESS_ATTACH` a boot, `DLL attach (pid fffd29cb,
+  C:\WINDOWS\SYSTEM\DDHELP.EXE)`, and no attach or detach of any
+  application through the gate programs and a `d3d8test` killed with
+  TerminateProcess (VM, 2026-11-15, the HAL logging both). The 3D
+  context buffers are made at the first 3D use of a session and stay
+  until DDHELP leaves; the program after a killed one reuses them (`d3dtest
+  legacy` 0 failures, no `BO_ALLOC error`). Consequences, all seen:
   - `DLL_PROCESS_DETACH` does not come when an application exits, and
     Win98 reuses process ids: a table of per-process VxD handles keyed by
     pid went stale, and the next DDEx sample got the previous one's closed
