@@ -55,10 +55,9 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
 
 1. **DOS boxes** (2026-11-14): the full-screen round trip works in the
    VM again (12 in a row; `docs/hw/display.md` "Release and DOS boxes")
-   and the windowed box is not stale after it, without a mini-VDD. Left:
-   - the same on the bare-metal PC (card A's VBIOS, a write-protected ROM
-     shadow, no QEMU aids); whether the first re-take there needs the
-     retry;
+   and the windowed box is not stale after it, without a mini-VDD; so it
+   does on the i3 PC without the VM's aids and without the retry
+   (2026-11-15, `docs/hw/display.md` "Release and DOS boxes"). Left:
    - the mini-VDD functions (`docs/plans/modeset-plan.md` "DOS boxes on
      bare metal") are still unregistered: nothing seen needs them, the
      release comes after the VBIOS's takeover and that works. Whether a
@@ -82,14 +81,6 @@ Also in this track:
   them, not by an injected fault. A DX5/DX6 game (Motorhead) or an
   application that calls `IDirect3DDevice::Clear` on the DX3 interface
   would reach Clear; `haltest fault arm 22 1` beside it.
-- **A faulted DestroySurface of a flip-chain member leaves the chain**
-  (item 12): its fault answer frees ordinary surfaces but not a chain;
-  `blk->halFlipChain` and the chain's records stay until the next chain
-  is created (`chain_free("left over")`). Nothing leaks (the chain is the
-  VBE window's memory), but `surf_of`'s address lookup can match the old
-  chain's front for a primary in the same mode meanwhile. Fix: free the
-  chain in the fault answer as the body does (`surf_free` of a window
-  record).
 - **3DMark2001 SE 0.2 % lower with the fault frame** (item 12,
   docs/compat.md, 2026-11-14): four pairs of runs, both orders, the frame
   lower in each (-0.14 to -0.27 %); its measured cost (4.2 ns an entry,
@@ -97,11 +88,6 @@ Also in this track:
   criterion; what makes it is not known (stack depth, alignment, the
   extra call level of `hal_call`?). Settles with the HAL's profile on a
   pair of runs, or a variant of `hal_call` inlined into the wrappers.
-- **A fault in a stage of the handler loses the first log line**
-  (item 12, SehTest kind 7): when the log stage itself faults, only the
-  second line (`FAULT in <entry>: answered ...; the log stage faulted`)
-  is written; it carries no code or EIP. Rule 7 is kept (the fault is
-  loud), the detail is not.
 - **TerminateProcess inside DirectDraw wedges DDRAW.DLL's other
   clients** (runtime.md section 10, 2026-11-14): after two to four kills
   of a DX7 process inside CreateSurfaceEx, the next DX7 or DirectDraw
@@ -115,13 +101,6 @@ Also in this track:
   GetFlipStatus, Clear, Clear2, SetRenderTarget, GetDriverState, which no
   run of 2026-11-14 called. The games need hands on the keyboard.
 
-- **The log ring is too small for a real PC's test runs**: on bare metal
-  the HAL's per-draw lines go into the VxD's 1 MB ring (in the VM they go
-  to QEMU's debugcon), and d3dtest's draws wrap it within a second: 27 of
-  its 296 result lines (the start of section D2) were overwritten before
-  NVLOG read them, also with `NVLOG /follow` (2026-11-15; the done line's
-  count, 0 failures, covers them). A larger ring, or the HAL's detail
-  lines off unless asked for, would keep test logs whole.
 - **The VBIOS handover logged as an error**: every switch of a DOS box to
   full screen logs "[E] disp: 1 interrupt with bits we do not handle:
   INTR_1 00000100 ... bit 8 is the VBIOS handover", which is the expected
@@ -162,7 +141,7 @@ Also in this track:
   [E] line in any; five full-screen DOS box round trips with readable
   text, the desktop back each time, every MODE_SET 0 at the first try
   (no re-take retry), without the VM's aids (romguard, the iGPU's VGA
-  memory). Not yet run there: games. Untried there: the log ring on a real PC, port 0xE9 reading back 0xE9 under
+  memory). Not yet run there: games. Untried there: port 0xE9 reading back 0xE9 under
   QEMU's `-debugcon` (QEMU's `readback` default, from its source), whether
   the VxD loads and logs while Windows runs vga.drv, the real-mode REGEDIT
   import of `vgamode.reg`.

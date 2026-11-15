@@ -737,7 +737,29 @@ The ring is 4 MiB since 2026-11-15 (1 MiB before: a PC's `d3dtest` run
 writes 1 MiB of the HAL's lines and lost its first 27 result lines on the
 i3): in the VM with `LogTo` 2 `d3dtest` left all 296 result lines and its
 done line (0 failures) in the ring, 1.3 MB of log, nvlog reporting
-`ring 4096 KB`. The ring does not survive a reboot; `nvlog /follow`
+`ring 4096 KB`.
+
+**A console program holds up Windows' shutdown** (the i3 and the VM,
+2026-11-15): a Win32 console program's console is a WINOLDAP window like a
+DOS box's, and at the end of a session WINOLDAP asks "Windows cannot shut
+down this program automatically ... Do you wish to terminate this
+program now?" (Yes/No, No the default) before any WM_ENDSESSION reaches
+anything. For a console started hidden (nvagent's `run --hidden`) the
+question is invisible and the shutdown waits for good: an `NVLOG /follow`
+left running that way stopped a restart of the i3 through nvremote (ping
+and NetBIOS answered, the agent gone, the capture card dark until the
+owner answered it by hand), and the VM did the same (no new boot after
+150 s). A WM_CLOSE from `nvremote kill` to such a console window brings up
+the same question (it stays on the screen; the process is terminated
+after the grace time anyway). nvlog's `/follow` therefore gives its
+console up at once when started hidden and, with a visible console, when
+Windows first asks to end the session (its own invisible window is asked
+before WINOLDAP's), and stops at WM_ENDSESSION, WM_CLOSE or a console
+event with a last line saying which; VM: a restart through nvremote with
+a hidden or a visible `/follow` running reboots in 50 s, and `kill` one
+second after the start stops it with exit code 0.
+
+The ring does not survive a reboot; `nvlog /follow`
 keeps a file current for hangs.
 
 **Boot log every boot.** MSDOS.SYS has `BootMenu=1`,

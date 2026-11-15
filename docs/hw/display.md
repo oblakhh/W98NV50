@@ -694,6 +694,17 @@ makes the edges exact), 2026-11-08:
   claim 0xA0000-0xAFFFF (text made of sparse dots otherwise: the font
   never reaches the card) and the video ROM shadow must survive the VDD's
   blank fill (`docs/environment.md` 5.7; `docs/ddi/runtime.md`).
+- **On bare metal the round trip works without those aids** (the i3 PC,
+  card A with VBIOS 62.92.89.00.07, 1024x768x32 centred on the capture
+  card, 2026-11-15, five round trips through nvagent): the text screen
+  readable each time, the typed lines in the window afterwards, the
+  desktop back after `exit`, every MODE_SET 0 at the first attempt (no
+  re-take retry). Each switch: INTR_1 bit 8 about 100 ms before
+  MODE_RELEASE (1501.048 the interrupt, 1501.157 the ioctl), the VBIOS
+  holding EVO by then (0x6194e8 `0x803`, 0x610200 `0x0d07001b`), so the
+  release pushes nothing; at the return the handover takes 4 us and the
+  core init sees the channel busy once more (`c909001b`) before it
+  settles at `490a001b` after 34 ms.
 - 2026-11-08's "the VM's DOS VM crashes" and "Shut Down with a DOS window
   open never finishes" are the second of those: after the first return
   from a full-screen DOS box the VBIOS image in the VM is blanks up to
@@ -792,12 +803,10 @@ capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
 
 ## Open
 
-- The full-screen DOS box on bare metal (the VM's round trip works since
-  2026-11-14, with the VM's two aids; card A's VBIOS and a PC whose ROM
-  shadow is write-protected are untested). The VBIOS takes the channel
-  itself before our release comes; the mini-VDD hooks would move the
-  release ahead of it (`docs/plans/modeset-plan.md` "DOS boxes on bare
-  metal").
+- Whether the mini-VDD hooks would move the release ahead of the VBIOS's
+  takeover (`docs/plans/modeset-plan.md` "DOS boxes on bare metal");
+  nothing seen needs it: the round trip works in the VM and on the i3
+  with the VBIOS taking the channel first.
 - What 0x610200 bit 25 means (set by an UPDATE pushed into the channel
   after the VBIOS's mode set), and what the engine does between the
   unstick and idle (0x610030 `0x2b0`, no interrupt).
