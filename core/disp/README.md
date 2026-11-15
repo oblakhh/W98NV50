@@ -264,4 +264,17 @@ set, N times in one process), `--keep` (the channel left running at
 exit so the picture stays), `--fail-init N` and `--skip-super N` (the
 test hooks).
 
+Loud waits and recovery (`docs/plans/display-recovery-plan.md`; the
+numbers it leaves to measurement are its defaults, marked unmeasured in
+the code):
+
+- The storm guard (`core/intr.c`, G1): a PMC source a handler counted as
+  handled that is still set after it (the line would be taken again at
+  once, for ever) for 1000 passes in a row is treated as unhandled:
+  `intr: STORM` with the PMC words and each stuck unit's status and
+  enable words (PDISPLAY's from `nv50_disp_log_storm`), PMC interrupts
+  off, the core polls from then on. Test hooks `stick_intr` (a
+  supervisor request left unacked until the guard lets it go) and
+  `stuck_passes` (the count).
+
 The VBIOS side (tables, init-script interpreter, POST) is `core/bios/`.

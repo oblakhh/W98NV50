@@ -286,6 +286,7 @@ struct nv50_core {
     u32 vm_faults;              /* intr.c: VM faults decoded so far (tests compare before/after) */
     u32 gr_intrs;               /* gr.c: PGRAPH interrupts (errors and traps) handled so far */
     u32 disp_orphan_intr;       /* intr.c: PDISPLAY interrupts with no c->disp (released for the VBIOS), silenced */
+    u32 intr_stuck_n;           /* intr.c storm guard: passes in a row that left a handled PMC source pending */
     nv_bool vram_ready, instmem_ready, mmu_ready, bar_ready, fifo_ready, gr_ready;
 };
 

@@ -219,6 +219,8 @@ struct nv50_disp {
      * The fini of a released engine is quiet; the init re-arms. */
     nv_bool released;
     u32 released_intr;          /* PDISPLAY interrupts seen while released (the enables re-cleared, nothing acked) */
+    u32 stick_bits;             /* nv50_disp_hooks.stick_intr: the INTR_1 supervisor bit(s) left unacked now */
+    u32 stick_passes;           /* ...and the interrupt passes that found them */
     /* nv50tool --keep only, never the VxD: nv50_disp_fini leaves the
      * channel running, so the picture survives the process (deactivating
      * the core channel on this card resets the head state and the scanout
@@ -256,6 +258,11 @@ struct nv50_disp_hooks {
     u32 fake_update_done;   /* tests only: nv50_evo_update marks its notifier done itself (the fake card completes nothing) */
     u32 no_curs;            /* nv50_disp_init skips the cursor channel (nv50tool --no-cursor; the M7 behaviour) */
     u32 lose_updates;       /* tests only: the next N notified UPDATEs do not complete, fake_update_done or not (a set that dies once) */
+    /* docs/plans/display-recovery-plan.md section 9 (the VxD's DispTest,
+     * nv50tool's options) */
+    u32 stick_intr;         /* the next N supervisor requests: nv50_disp_intr leaves the INTR_1 bit unacked and unrecorded
+                             * (a handler that "handles" without making the source drop) until the storm guard trips */
+    u32 stuck_passes;       /* the storm guard (core/intr.c) trips after this many passes instead of 1000 (0: 1000) */
 };
 extern struct nv50_disp_hooks nv50_disp_hooks;
 
@@ -299,6 +306,12 @@ void nv50_disp_mem_free(struct nv50_core *c);
  * marked), vblanks acked, supervisor bits acked and left pending, other
  * bits acked and counted. Nothing is logged here. */
 void nv50_disp_intr(struct nv50_core *c);
+/* The storm guard (core/intr.c) found PMC's PDISPLAY bit still set after
+ * nv50_disp_intr for 1000 passes: logs INTR_0/1, the enables, 0x610030,
+ * 0x610200, 0x6194e8 and whether the engine is up or released, in
+ * interrupt context. A request the stick_intr hook holds is let go here:
+ * the poll takes it from then on. c->disp may be NULL. */
+void nv50_disp_log_storm(struct nv50_core *c);
 /* nv50_disp_log_isr: reports what the ISR recorded since the last call
  * (the error decoded as nouveau's nv50_disp_intr_error does, the method
  * mirror for an UPDATE error, unknown interrupt bits). From the poll. */

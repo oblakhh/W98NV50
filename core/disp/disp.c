@@ -660,6 +660,21 @@ void nv50_disp_log_isr(struct nv50_core *c)
     }
 }
 
+void nv50_disp_log_storm(struct nv50_core *c)
+{
+    struct nv50_disp *d = c->disp;
+    os_err("disp: storm: INTR_0 %08x INTR_1 %08x INTR_EN_0 %08x INTR_EN_1 %08x SUPERVISOR %08x core 0x610200 %08x "
+           "0x6194e8 %08x; engine %s", nv_rd32(c, NV_PDISPLAY_INTR_0), nv_rd32(c, NV_PDISPLAY_INTR_1),
+           nv_rd32(c, NV_PDISPLAY_INTR_EN_0), nv_rd32(c, NV50_PDISP_INTR_EN_1), nv_rd32(c, NV50_PDISP_SUPERVISOR),
+           nv_rd32(c, 0x610200), nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER),
+           !d ? "not ours (c->disp NULL: released for the VBIOS or never taken)" : d->released ? "released to the VBIOS" : "up");
+    if (d && d->stick_bits) {
+        os_err("disp: storm: TEST HOOK stick_intr held INTR_1 %02x for %u passes; let go, the poll takes it from now on",
+               d->stick_bits, d->stick_passes);
+        d->stick_bits = 0;
+    }
+}
+
 /* nv50_disp_intr, with the supervisor work left for nv50_disp_super and
  * the logging for nv50_disp_log_isr */
 void nv50_disp_intr(struct nv50_core *c)
@@ -703,10 +718,22 @@ void nv50_disp_intr(struct nv50_core *c)
         nv_wr32(c, NV_PDISPLAY_INTR_1, 0x00000008);
     }
     if (intr1 & 0x00000070) {
-        d->super_pending = intr1 & 0x00000070;
-        d->super_seen++;
-        NV_SRC("engine/disp/nv50.c:1499-1502 nv50_disp_intr supervisor ack");
-        nv_wr32(c, NV_PDISPLAY_INTR_1, d->super_pending);
+        u32 bits = intr1 & 0x00000070;
+        if (nv50_disp_hooks.stick_intr && !d->stick_bits) {
+            /* TEST HOOK (DispTest kind 5): this request is "handled"
+             * without its ack, so the line stays asserted until the storm
+             * guard lets it go (nv50_disp_log_storm) */
+            nv50_disp_hooks.stick_intr--;
+            d->stick_bits = bits;
+        }
+        if (bits & d->stick_bits) d->stick_passes++;
+        bits &= ~d->stick_bits;
+        if (bits) {
+            d->super_pending = bits;
+            d->super_seen++;
+            NV_SRC("engine/disp/nv50.c:1499-1502 nv50_disp_intr supervisor ack");
+            nv_wr32(c, NV_PDISPLAY_INTR_1, d->super_pending);
+        }
     }
     /* Ours: anything else (bit 8: the VBIOS took EVO for an INT 10h mode
      * set, recorded in intr1_unknown for the fini and the next init; bit 9;

@@ -1155,7 +1155,8 @@ static void test_stall_latch(void)
 
 /* Test 4: the storm guard (G1). A source counted as handled that stays
  * set after its handler is taken again at once on a level-triggered line;
- * 1000 such passes in a row and the core polls instead. */
+ * 1000 such passes in a row and the core polls instead: PMC interrupts off
+ * (irq_service then answers "not ours"), one error block. */
 static void test_storm_guard(void)
 {
     struct nv50_disp *d;
@@ -1168,13 +1169,20 @@ static void test_storm_guard(void)
     fake_pmc_disp_follow(1);
     fake_set_reg(0x610024, 0x10);
     fake_reg_sticky(0x610024, 0x10);
-    for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
-    xfail_mode = 1;                                      /* G1, step 2 */
-    CHECK_EQ(n, 1000);
+    for (n = 0; n < 999; n++) nv50_intr(&core);
+    CHECK(core.have_irq);                                /* 999 passes: still on the line */
+    CHECK_EQ(fake_reg(0x000140), NV_PMC_INTR_EN_HOST_HARDWARE);
+    nv50_intr(&core);
     CHECK(!core.have_irq);
     CHECK_EQ(fake_reg(0x000140), 0);                     /* PMC_INTR_EN_HOST: left unarmed */
     CHECK_EQ(fake_log_count("intr: STORM"), 1);
-    xfail_mode = 0;
+    CHECK_EQ(fake_log_count("intr: PMC_INTR_HOST"), 1);
+    CHECK_EQ(fake_log_count("disp: storm: INTR_0"), 1);
+    CHECK_EQ(fake_log_count("engine up"), 1);
+    CHECK(core.intr_unhandled & 0x04000000u);
+    for (n = 0; n < 5000; n++) nv50_intr(&core);         /* polled from here: no second block */
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    CHECK_EQ(fake_reg(0x000140), 0);
     fake_reg_sticky(0x610024, 0);
     fake_set_reg(0x610024, 0);
 
@@ -1191,17 +1199,18 @@ static void test_storm_guard(void)
     CHECK_EQ(fake_reg(0x000140), NV_PMC_INTR_EN_HOST_HARDWARE);
     CHECK_EQ(fake_log_count("intr: STORM"), 0);
     CHECK_EQ(d->super_seen, 100000);
+    CHECK_EQ(core.intr_stuck_n, 0);
 
     /* I1a: no owner of the engine (c->disp NULL), the PMC bit stuck */
     nv50_disp_fini(&core);
     fake_pmc_disp_follow(0);
     fake_set_reg(0x000100, 0x04000000u);
     for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
-    xfail_mode = 1;                                      /* G1, step 2 */
     CHECK_EQ(n, 1000);
     CHECK(!core.have_irq);
     CHECK_EQ(fake_log_count("intr: STORM"), 1);
-    xfail_mode = 0;
+    CHECK_EQ(fake_log_count("not ours (c->disp NULL"), 1);
+    CHECK_EQ(core.disp_orphan_intr, 1000);
     fake_set_reg(0x000100, 0);
 
     /* I1b: a released engine, the PMC bit stuck */
@@ -1211,13 +1220,47 @@ static void test_storm_guard(void)
     fake_log_clear();
     fake_set_reg(0x000100, 0x04000000u);
     for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
-    xfail_mode = 1;                                      /* G1, step 2 */
     CHECK_EQ(n, 1000);
     CHECK(!core.have_irq);
     CHECK_EQ(fake_log_count("intr: STORM"), 1);
-    xfail_mode = 0;
-    CHECK(d->released_intr >= 999);
+    CHECK_EQ(fake_log_count("released to the VBIOS"), 1);
+    CHECK_EQ(d->released_intr, 1000);
     fake_set_reg(0x000100, 0);
+
+    /* the stick_intr hook (DispTest kind 5): one request held unacked
+     * trips the guard; then the poll takes it, the stage runs, nothing
+     * stays */
+    if (!(d = recov_fresh())) return;
+    fake_pmc_disp_follow(1);
+    nv50_disp_hooks.stick_intr = 1;
+    fake_set_reg(0x610024, 0x10);
+    fake_set_reg(0x610030, 0x10 | 0x20 | 0x80);
+    for (n = 0; n < 2000 && core.have_irq; n++) nv50_intr(&core);
+    CHECK_EQ(n, 1000);
+    CHECK(!core.have_irq);
+    CHECK_EQ(nv50_disp_hooks.stick_intr, 0);
+    CHECK_EQ(fake_log_count("TEST HOOK stick_intr held INTR_1 10 for 1000 passes"), 1);
+    CHECK_EQ(d->stick_bits, 0);
+    CHECK_EQ(d->super_seen, 0);
+    CHECK_EQ(fake_reg(0x610024), 0x10);                  /* still unacked */
+    CHECK_EQ(nv50_disp_super_poll(&core), 0x10);         /* polled: recorded, acked, run */
+    CHECK_EQ(fake_reg(0x610024), 0);
+    CHECK_EQ(fake_reg(0x610030), 0);
+    CHECK_EQ(d->super_run, 1);
+
+    /* the guard's count from the hook (DispTest kind 6) */
+    if (!(d = recov_fresh())) return;
+    fake_pmc_disp_follow(1);
+    nv50_disp_hooks.stuck_passes = 3000;
+    fake_set_reg(0x610024, 0x10);
+    fake_reg_sticky(0x610024, 0x10);
+    for (n = 0; n < 5000 && core.have_irq; n++) nv50_intr(&core);
+    CHECK_EQ(n, 3000);
+    CHECK(!core.have_irq);
+    nv50_disp_hooks.stuck_passes = 0;
+    fake_reg_sticky(0x610024, 0);
+    fake_set_reg(0x610024, 0);
+    fake_pmc_disp_follow(0);
 }
 
 /* Test 5: the tick watches the channel (G6): busy for 100 ticks (2 s)
