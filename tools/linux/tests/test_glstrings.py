@@ -92,9 +92,12 @@ class Sect:
 
 
 def make_pe(ascii=(), wide=(), imports=(), delay=(), exports=(), version=None, dll=True, pe64=False,
-            overlay=b"", inside=b"", timestamp=0x3BF0A000, bad_import_rva=False):
+            overlay=b"", inside=b"", timestamp=0x3BF0A000, bad_import_rva=False, bound=(), delay_old=False):
     """imports/delay: [(dll, [name or ordinal int])]; exports: [name]; inside: bytes placed
-    in the section after everything else (a WinZip self-extractor keeps its zip there)."""
+    in the section after everything else (a WinZip self-extractor keeps its zip there);
+    bound: DLLs of `imports` written as an old linker's bound import: no lookup table,
+    addresses in the IAT; delay_old: the delay-import table in the old (VC6) form, every
+    pointer an address (image base 0x10000000)."""
     s = Sect()
     for t in ascii:
         s.put(t.encode("latin-1") + b"\0", 1)
@@ -103,13 +106,13 @@ def make_pe(ascii=(), wide=(), imports=(), delay=(), exports=(), version=None, d
     ptr = 8 if pe64 else 4
     top = 1 << (ptr * 8 - 1)
 
-    def thunk_table(names):
+    def thunk_table(names, base=0):
         ents = []
         for n in names:
             if isinstance(n, int):
                 ents.append(top | n)
             else:
-                ents.append(s.put(struct.pack("<H", 0) + n.encode() + b"\0", 2))
+                ents.append(base + s.put(struct.pack("<H", 0) + n.encode() + b"\0", 2))
         fmt = "<Q" if pe64 else "<I"
         return b"".join(struct.pack(fmt, e) for e in ents) + b"\0" * ptr
 
@@ -118,19 +121,25 @@ def make_pe(ascii=(), wide=(), imports=(), delay=(), exports=(), version=None, d
         descs = []
         for d, names in imports:
             nrva = s.put(d.encode() + b"\0", 1)
-            int_rva = s.put(thunk_table(names), ptr)
-            iat_rva = s.put(thunk_table(names), ptr)
+            if d in bound:
+                int_rva = 0
+                iat_rva = s.put(b"".join(struct.pack("<I", 0x77E80000 + 16 * i) for i in range(len(names)))
+                                + b"\0" * 4)
+            else:
+                int_rva = s.put(thunk_table(names), ptr)
+                iat_rva = s.put(thunk_table(names), ptr)
             descs.append(struct.pack("<IIIII", int_rva, 0, 0, nrva, iat_rva))
         r = s.put(b"".join(descs) + b"\0" * 20)
         dirs[1] = (0x7FFF0000 if bad_import_rva else r, 20 * (len(descs) + 1))
     if delay:
         descs = []
         for d, names in delay:
-            nrva = s.put(d.encode() + b"\0", 1)
-            int_rva = s.put(thunk_table(names), ptr)
-            iat_rva = s.put(b"\0" * (ptr * (len(names) + 1)), ptr)
-            hmod = s.put(b"\0" * ptr, ptr)
-            descs.append(struct.pack("<8I", 1, nrva, hmod, iat_rva, int_rva, 0, 0, 0))
+            va = 0x10000000 if delay_old else 0
+            nrva = va + s.put(d.encode() + b"\0", 1)
+            int_rva = va + s.put(thunk_table(names, va), ptr)
+            iat_rva = va + s.put(b"\0" * (ptr * (len(names) + 1)), ptr)
+            hmod = va + s.put(b"\0" * ptr, ptr)
+            descs.append(struct.pack("<8I", 0 if delay_old else 1, nrva, hmod, iat_rva, int_rva, 0, 0, 0))
         r = s.put(b"".join(descs) + b"\0" * 32)
         dirs[13] = (r, 32 * (len(descs) + 1))
     if exports:
@@ -303,6 +312,18 @@ def main():
     expect_eq(keys(fs.cats["ext"]), {"GL_ARB_multitexture"}, "bad import RVA: strings still scanned")
     expect_eq(fs.role(), "binds OpenGL by name", "bad import RVA: role from the strings")
     (game / "bad.dll").write_bytes(bad)
+    oldd = make_pe(["glBegin"], delay=[("OPENGL32.dll", ["glBegin", "glEnd", 7])], delay_old=True)
+    expect_eq(glstrings.PE(oldd).imports(), [("OPENGL32.dll", "glBegin"), ("OPENGL32.dll", "glEnd"),
+                                             ("OPENGL32.dll", "#7")], "old-style delay import (addresses)")
+    longname = "?" + "Aa@" * 400      # C++ decorated names run past 512 characters
+    expect_eq(glstrings.PE(make_pe(imports=[("MFC.dll", [longname])])).imports(), [("MFC.dll", longname)],
+              "an import name of 1201 characters")
+    old = make_pe(["glBegin"], imports=[("KERNEL32.dll", ["LoadLibraryA"]), ("OPENGL32.dll", ["glBegin"])],
+                  bound=("KERNEL32.dll",))
+    fs = glstrings.scan_pe_bytes("old.dll", old, NAMES)
+    expect_eq(fs.error, None, "bound import without names: no error")
+    expect_eq(fs.imports, [("KERNEL32.dll", "(bound)"), ("OPENGL32.dll", "glBegin")],
+              "bound import without names: the DLL kept, the next descriptor read")
 
     # 5. the overlay
     ov = make_pe(["glBegin"], overlay=b"\0GL_ARB_overlay_only\0")

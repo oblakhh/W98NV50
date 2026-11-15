@@ -39,7 +39,10 @@ What is reported per PE file:
 
   (a) OpenGL imports: the import and delay-import tables' entries from
       opengl32.dll, glu32.dll and any DLL whose name looks like a GL
-      driver (MODULE rule below); by-ordinal imports as #N.
+      driver (MODULE rule below); by-ordinal imports as #N; a bound
+      import without a lookup table (old linkers: the names are gone) as
+      "(bound)". Old-style (VC6) delay-import tables hold addresses and
+      are read as such.
   (b) GL entry points named as strings, ASCII or UTF-16LE (the Quake and
       Serious engines bind GL with GetProcAddress by ASCII name, Unreal's
       renderers by wide name): tokens gl<Upper>..., wgl<Upper>...,
@@ -380,14 +383,16 @@ class PE:
         except struct.error:
             raise PEError(f"truncated at RVA {rva:#x}")
 
-    def cstr(self, rva, limit=512):
+    def cstr(self, rva, limit=8192):
         o = self.off(rva)
         end = self.data.find(b"\0", o, o + limit)
         if end < 0:
             raise PEError(f"unterminated string at RVA {rva:#x}")
         return self.data[o:end].decode("latin-1")
 
-    def _thunks(self, rva):
+    def _thunks(self, rva, base=0):
+        """Names (or #ordinals) of a thunk table; base: subtracted from the name
+        pointers, which old-style delay-import tables hold as addresses."""
         out = []
         for _ in range(65536):
             o = self.off(rva)
@@ -398,7 +403,7 @@ class PE:
             if t == 0:
                 return out
             top = 1 << (self.ptr * 8 - 1)
-            out.append(f"#{t & 0xFFFF}" if t & top else self.cstr((t & 0x7FFFFFFF) + 2))
+            out.append(f"#{t & 0xFFFF}" if t & top else self.cstr(((t - base) & 0x7FFFFFFF) + 2))
             rva += self.ptr
         raise PEError("thunk table without end")
 
@@ -416,7 +421,14 @@ class PE:
                 if name == 0 and ft == 0:
                     break
                 dll = self.cstr(name)
-                res += [(dll, n) for n in self._thunks(oft or ft)]
+                try:
+                    res += [(dll, n) for n in self._thunks(oft or ft)]
+                except PEError:
+                    if oft:
+                        raise
+                    # no lookup table and a bound IAT (addresses, not RVAs): the
+                    # names are gone; the DLL is still imported
+                    res.append((dll, "(bound)"))
         rva, _ = self.dir(13)
         if rva:
             for i in range(4096):
@@ -429,7 +441,7 @@ class PE:
                     break
                 fix = 0 if attrs & 1 else self.image_base   # old-style descriptors hold VAs
                 dll = self.cstr(name - fix)
-                res += [(dll, n) for n in self._thunks(intab - fix)]
+                res += [(dll, n) for n in self._thunks(intab - fix, fix)]
         return res
 
     def exports(self):
