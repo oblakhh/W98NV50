@@ -1,0 +1,7 @@
+# glext.in - the extension entries gl/ has beyond the GL 1.1 table (tools/gen/gldispatch.py):
+# name without the gl prefix, return type, parameters, the extension that reports it, tab
+# separated. gl_drv_get_proc (DrvGetProcAddress) hands an entry out only while gl/caps.c
+# reports its extension (rule 1). The implemented ones are named in gl_impl.in; the other
+# MultiTexCoord forms derive from MultiTexCoord4fARB, DrawRangeElementsEXT from
+# DrawRangeElements (GL 1.2 name of the same entry, asked by name by Unreal Tournament 2003).
+# Every signature is checked against ref/mesa GL/glext.h by check-ref (make gen-check).

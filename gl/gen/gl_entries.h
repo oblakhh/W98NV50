@@ -768,4 +768,15 @@ void gli_GenTextures(struct gl_context *c, GLsizei n, GLuint *textures);
 GLboolean gli_IsTexture(struct gl_context *c, GLuint texture);
 void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels);
 
+/* the extension entries (glext.in): handed out by name only while gl/caps.c
+ * reports the extension of gl_ext_exts (rule 1) */
+enum gl_xentry {
+    GL_X_COUNT = 0
+};
+extern const gl_proc gl_ext_table[GL_X_COUNT + 1];
+extern const char *const gl_ext_names[GL_X_COUNT + 1];   /* "glActiveTextureARB", ..., NULL */
+extern const char *const gl_ext_exts[GL_X_COUNT + 1];    /* "GL_ARB_multitexture", ... */
+
+
+
 #endif

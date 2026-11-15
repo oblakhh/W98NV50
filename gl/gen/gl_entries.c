@@ -2565,3 +2565,17 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
     0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0,
 };
+
+/* ---- the extension entries (glext.in) */
+
+const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
+    NULL
+};
+
+const char *const gl_ext_names[GL_X_COUNT + 1] = {
+    NULL
+};
+
+const char *const gl_ext_exts[GL_X_COUNT + 1] = {
+    NULL
+};

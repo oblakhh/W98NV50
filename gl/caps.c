@@ -12,6 +12,14 @@
  * G1: no extension; the limits below are the ones the basic, xform,
  * raster and read scenes check. G5: GL_MAX_TEXTURE_SIZE after tex/max-size
  * passed on the card and in the guest (2026-11-15).
+ *
+ * G8: the extensions and limits it implemented wait in pending[] and
+ * pending_limits[] until their scenes pass on the card and in the guest;
+ * each row then moves into exts[] or limits[] in a commit of its own.
+ * Under GL_OPT_EXT_TEST (gl32's GlExtTest = 1; gl-gpu always) a pending
+ * row works as if reported, so that those runs can be made, except that
+ * GL_EXTENSIONS does not name it: a program that reads the string (every
+ * game) sees nothing new.
  */
 #include "gl_int.h"
 
@@ -37,20 +45,39 @@ static const struct gl_limit limits[] = {
     { GL_SUBPIXEL_BITS, 1, { 4.0f, 0.0f }, "basic/centres" },
 };
 
+/* implemented, not reported yet (above) */
+static const struct gl_limit pending_limits[] = {
+    { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
+};
+
+static int ext_test(void)
+{
+    return (gl_scr.options & GL_OPT_EXT_TEST) != 0;
+}
+
 const struct gl_limit *gl_caps_limit(GLenum pname)
 {
     u32 i;
     for (i = 0; i < sizeof limits / sizeof limits[0]; i++)
         if (limits[i].pname == pname) return &limits[i];
+    if (ext_test())
+        for (i = 0; pending_limits[i].test; i++)
+            if (pending_limits[i].pname == pname) return &pending_limits[i];
     return NULL;
 }
 
-/* Extensions: none in G1. A row is { name, the scene that allows it, its
- * functions }; the extension string is built from the rows (under 256
- * bytes, 4.7), and gl_caps_get_proc hands out only their functions. */
-struct gl_ext_proc { const char *name; gl_proc proc; };
-struct gl_ext { const char *name; const char *test; const struct gl_ext_proc *procs; };
-static const struct gl_ext exts[] = { { NULL, NULL, NULL } };   /* ends with a NULL name */
+/* Extensions. A row is { name, the scene group that allows it }; the
+ * extension string is built from the rows (under 256 bytes, 4.7), and
+ * gl_caps_get_proc hands out only the entries of gl/gen/glext.in whose
+ * extension a row names. */
+struct gl_ext { const char *name; const char *test; };
+static const struct gl_ext exts[] = { { NULL, NULL } };   /* ends with a NULL name */
+
+/* implemented, not reported yet (above) */
+static const struct gl_ext pending[] = {
+    { "GL_EXT_texture_env_add", "envadd" },         /* GL_ADD (tex.c gl_tex_env_stage, G5) */
+    { NULL, NULL },
+};
 
 static GLubyte ext_string[256];
 
@@ -85,16 +112,18 @@ int gl_caps_has_ext(const char *name)
     u32 i;
     for (i = 0; exts[i].name; i++)
         if (same(exts[i].name, name)) return 1;
+    if (ext_test())
+        for (i = 0; pending[i].name; i++)
+            if (same(pending[i].name, name)) return 1;
     return 0;
 }
 
 gl_proc gl_caps_get_proc(const char *name)
 {
-    u32 i, k;
+    u32 i;
     if (!name) return NULL;
-    for (i = 0; exts[i].name; i++)
-        for (k = 0; exts[i].procs && exts[i].procs[k].name; k++)
-            if (same(exts[i].procs[k].name, name)) return exts[i].procs[k].proc;
+    for (i = 0; gl_ext_names[i]; i++)
+        if (same(gl_ext_names[i], name)) return gl_caps_has_ext(gl_ext_exts[i]) ? gl_ext_table[i] : NULL;
     return NULL;
 }
 
