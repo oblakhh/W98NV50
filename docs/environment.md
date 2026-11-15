@@ -930,6 +930,17 @@ DVI-to-HDMI cable; `/dev/video0`, 1920x1080 MJPEG at 30 fps):
   `--no-window` keeps only the file (for benchmarks, 5.19); `--swap` puts
   swapped colour planes back in the window. The device can be opened by
   one process at a time.
+- **Re-plugging the dongle ends the reader.** On 2026-11-15 the owner
+  re-plugged it with capview's window open: `/dev/video0` was created
+  anew, the window's ffmpeg had exited, ffplay stayed open on its last
+  frame with nothing behind it, the stream was closed and the i3 booted
+  with port 1 empty ("no screen found"); a new capview and a restart of
+  the i3 brought port 1 back ("HJW HD TO USB (digital)", 1920x1080). Since
+  then the window closes when its reader ends (ffplay `-autoexit`), and
+  when the reader ended with "No such device" the script waits for the
+  device and starts again (the re-plug path itself not yet seen run).
+  After any re-plug: is a reader running (`fuser /dev/video0`, a fresh
+  `latest.jpg`), then restart the card's PC, which reads the EDID at POST.
 - **Latency**: the frames go to ffplay in NUT, undecoded, with their
   capture timestamps; a raw MJPEG pipe made ffplay play at its default 25
   fps against the dongle's 30, the pipe filled and the picture lagged

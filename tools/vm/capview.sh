@@ -20,6 +20,13 @@
 #     Y = G, Cb = B, Cr = R, the same as capshot.py's decoding of a swapped
 #     frame, bit for bit, 2026-11-07).
 # Stop it with q in the window or Ctrl-C.
+#
+# Unplugging the dongle ends the reader (ffmpeg: "No such device"); the
+# window then closes (ffplay -autoexit) and, with a window, the script waits
+# for $DEV to come back and starts both again, so the card answers DDC again
+# without anyone restarting capview. Before 2026-11-15 the window stayed
+# open on its last frame with no reader behind it: the stream was closed,
+# the dongle stopped answering DDC and the i3 booted with port 1 empty.
 DEV=/dev/video0
 WINDOW=1
 VF=null
@@ -55,6 +62,18 @@ fi
 # the VM to the window and to latest.jpg, while the guest drew the pointer
 # within 36 ms (2026-11-08). -sync ext and -framedrop let ffplay drop a
 # late frame instead of falling behind.
-ffmpeg $IN $FILE -map 0:v -c:v copy -f nut - |
-    ffplay -hide_banner -loglevel error -fflags nobuffer -flags low_delay -framedrop -sync ext \
-        -probesize 32 -analyzeduration 0 -window_title "GTS 250 (capture card)" -vf "$VF" -f nut -
+ERR=$DIR/reader.err
+while :; do
+    : > "$ERR"
+    ffmpeg $IN $FILE -map 0:v -c:v copy -f nut - 2>"$ERR" |
+        ffplay -hide_banner -loglevel error -autoexit -fflags nobuffer -flags low_delay -framedrop -sync ext \
+            -probesize 32 -analyzeduration 0 -window_title "GTS 250 (capture card)" -vf "$VF" -f nut -
+    cat "$ERR" >&2
+    # the window closed. By the person (q, the close box: the reader then
+    # fails on the pipe) or because the reader lost the device: only then go on.
+    grep -q -i -E "no such device|no such file or directory" "$ERR" || exit 0
+    echo "capview.sh: $(date +%T): the capture card went away; waiting for $DEV" >&2
+    until [ -c "$DEV" ] && [ -z "$(fuser "$DEV" 2>/dev/null)" ]; do sleep 1; done
+    sleep 2
+    echo "capview.sh: $(date +%T): $DEV is back; reading it again" >&2
+done
