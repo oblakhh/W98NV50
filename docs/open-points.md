@@ -127,38 +127,20 @@ Also in this track:
   and channel drains hold interrupts off for up to 10-20 s on a failing
   channel; the fan timer cannot tick meanwhile (a starved tick leaves the
   duty where it was).
-- **A pending card interrupt that nobody owns freezes the boot,
-  silently** (the "silent hang on the first native mode set after Linux
-  nv50tool sessions" of 2026-11-09, and the frozen boots of 2026-11-07;
-  reproduced on card B 2026-11-15, `docs/hw/display.md` "What survives
-  the VM's POST"). The VxD's display waits are not the cause: since
-  2026-11-15 each is bounded per attempt (8 s) and logs the PDISPLAY
-  state, a failed set or init goes through the recovery ladder, and the
-  ladder is measured in the VM (plan section 11) and on the card under
-  Linux (12.1, 12.2: `docs/hw/display.md` "Recovering a wedged engine");
-  none of the engine states L1 to L4 that Linux can leave survives the
-  POST or keeps Windows from the desktop. The cause is outside the
-  engine: a VM session leaves PMC_INTR_EN (0x140) = 1 and BAR1/BAR3 in
-  VM mode, both survive QEMU's bus reset and the POST, and one fault
-  through such a BAR (or any PMC source left pending) asserts the line
-  before the VxD has hooked it; Windows unmasks the line 11 s into the
-  boot and stops in 53000 interrupts a second, with no log line, and the
-  storm guard never runs (it counts the VxD's own passes). Recovery: one
-  `nv50tool disp-init`. To write (core and VxD, not done):
-  1. `nv50_core_open` writes PMC_INTR_EN = 0 before anything else, as
-     nouveau's preinit does (`nvkm_device_preinit`: `nvkm_intr_unarm`,
-     engine/device/base.c:3002); the VxD's open runs it at load, before
-     the hook;
-  2. the VxD's shutdown path leaves the card as nouveau's fini does:
-     interrupts unarmed (base.c:2975) and 0x1708/0x170c back to 0
-     (`nv50_bar_fini`), so that nothing between two sessions reaches a
-     dead page table;
-  3. a test: the state of the reproduction (0x140 = 1, 0x2100 bit 4
-     pending) made on Linux, then a VM start; `tools/vm/poststate.py`
-     shows the line's count.
-  Still to run from the plan: 12.3 (M1, M2: the PDISPLAY reset, with the
-  owner at the screen), then VM 11.6; the early take does not kill a set
-  under Linux (5 of 5 complete), so rung 1 after an early take is
+- **An owner that dies with an interrupt pending costs the next boot
+  four minutes** (the rest of the "silent hang" item, closed 2026-11-15:
+  `docs/hw/display.md` "What survives the VM's POST"). The core unarms
+  at every open and fini and the VxD quiesces the card at a shut down and
+  a restart, so a session that ends normally leaves nothing armed. After
+  a killed QEMU or tool with a source pending, Windows still crawls
+  through the storm from VPICD's start until the VxD's open unarms (263 s
+  in the VM, then a normal desktop); ending it earlier needs the unarm
+  in a static VxD's Sys_Critical_Init, before interrupts are on. Not
+  tried: "Restart in MS-DOS mode" (which messages arrive), and the i3 (a
+  PC's reset clears the card; the quiesce runs there all the same).
+  Still to run from docs/plans/display-recovery-plan.md: 12.3 (M1, M2:
+  the PDISPLAY reset, with the owner at the screen), then VM 11.6; the
+  early take does not kill a set under Linux, so rung 1 after it is
   measured in the VM only.
 
 - **GDI and DirectDraw channels** are ordered only by waits on each

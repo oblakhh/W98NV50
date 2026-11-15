@@ -170,6 +170,7 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `therm [auto\|fixed N\|vbios] [s]` | the fan control of `core/therm.c` over VFIO for s seconds, the PWM put back as found at the end | yes |
 | `vram-test` | heap allocation, 1 MiB written and read back through BAR1 | VRAM only |
 | `vbe-fb` | where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points before and after `init`: 4096 words at six offsets against BAR1 and against instance memory through the PRAMIN window (docs/hw/display.md "Framebuffer address") | reads only; runs `init` |
+| `storm-state` | test only: leaves the card as the frozen boot's reproduction found it (a BAR fault pending, PMC_INTR_EN = 1, the BARs in VM mode, no fini), for `tools/vm/poststate.py` and a VM start (docs/hw/display.md "What survives the VM's POST"); undo with any command that runs to its end, soon: the host's line has no handler | yes |
 | `init` | full bring-up through PGRAPH (`nv50_core_init`), a summary | yes |
 | `chan-test` | init, a channel, M2MF/2D/3D bound, three fence round trips | yes |
 | `fill-test` | init, a 2D solid rectangle into a 256x64 A8R8G8B8 buffer, every pixel read back | yes |

@@ -933,7 +933,11 @@ VM session leaves, and what the next VM start makes of them:
   the VxD's load lines are on COM1 up to its first thermal tick (it has
   put the BARs back to linear; it hooks the line only at the first client
   request), nv50.drv never starts (debugcon empty), nothing else is
-  logged, the guest's IRQ 11 is pending and masked in turns. The storm
+  logged, the guest's IRQ 11 is pending and masked in turns. Windows is
+  not dead but crawling: the interrupts are reflected into the System
+  VM's real-mode handler (the CPU alternates between the VMM and V86
+  0070:0390), and the VxD's load, 15 s into a normal boot, comes after
+  about 180 s. The storm
   guard cannot see it: the VxD is not the one taking the interrupts.
   `hmp quit` leaves the card asserting the line with no handler and the
   host's kernel answers `irq 16: nobody cared`, `Disabling IRQ #16`
@@ -953,6 +957,31 @@ VM session leaves, and what the next VM start makes of them:
   the bit on those two days is not on record; before 2026-11-08 the
   Linux tools read VRAM through the dead VM's page tables after every VM
   session.
+- **Fixed 2026-11-15 on both ends** (97f0a82, 919f4df). Every owner
+  unarms first: `nv50_core_open` writes PMC_INTR_EN = 0 before anything
+  else (nouveau's `nvkm_device_preinit`) and warns when it was armed;
+  every fini unarms whether it armed or not; and the VxD quiesces the
+  card when Windows goes down (`nv50_core_quiesce` at System_Exit for a
+  shut down, at Device_Reboot_Notify for a restart, which sends no
+  System_Exit): 0x140 = 0, 0x1708 and 0x170c = 0, nothing of the display
+  written. Measured in the VM with `poststate.py`:
+
+  | Case | Before | After |
+  | --- | --- | --- |
+  | the state as `nv50tool storm-state` makes it (a BAR fault pending, 0x140 = 1, BARs in VM mode, no fini), then a VM start | storm from second 12.5, 4.36 million interrupts in 96 s, no desktop; the VxD's first lines about 180 s after the start, the storm goes on | storm from second 13.5 until the VxD's open 263 s after the POST (12.9 million interrupts), its warning "PMC_INTR_EN 00000001 left armed by a previous owner (PMC_INTR 00000100 pending): unarmed", then 8 interrupts in 22 s; desktop after 278 s, agent answers, 0 `[E]` |
+  | what a shut down leaves, read before the next option ROM | 0x140 1, 0x1708/0x170c `80000422`/`80000420` | 0x140 0, both BARs 0; 0x610200 `0d07001b`, 0x6194e8 `803`, head 0 800x525 as before |
+  | a normal start after a shut down | desktop after 29 s | desktop after 29 s, 6 interrupts; the shut down powers off in 23 s |
+  | a restart through nvagent | (the next load finds the enable armed and the BARs in VM mode) | quiesced at message 17, desktop back after 54 s, no warning |
+
+  So a session that ends normally no longer leaves the trap set, and a
+  read through BAR1/BAR3 after the next POST finds them linear (1024 of
+  1024 words equal, no fault). What remains is an owner that dies
+  without a fini (QEMU killed, a tool killed) with a source pending: the
+  next boot spends four minutes in the storm before the VxD loads and
+  ends it, because Windows starts taking the line (VPICD) long before it
+  loads a display's VxD. On Linux any `nv50tool` command now unarms at
+  its open (`nv50tool info` after `storm-state`: 0x140 0, the source
+  still pending and harmless).
 - The VBIOS POSTs differently over a card whose PMC_ENABLE is still the
   POST's `c0110111` at the start (no full init since; twice): 2.9 s instead of
   3.6 s, head 0 at 900x449 (720x400 text) and no SOR attached at the
