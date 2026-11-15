@@ -342,13 +342,20 @@ Also in this track:
   never flushes VM engine 5; our extra flush is harmless.
 - **The 32 MiB scanout window on the card** (`NV50_BAR1_IDENT_DEFAULT`,
   2026-11-15, written and unit-tested; docs/hw/display.md "Framebuffer
-  placement"): not run yet. Closes with the boot logs (`32768 KiB
-  identity window`, nv50.drv's `window 31744 KB`, the HAL's `225 MB for
-  Windows' surfaces`), `ddtest` whole and `ddtest flipat` at
-  1920x1200x32 with 1 and 2 back buffers, 1920x1080x32 and 1600x1200x32
-  with 2 in the VM, a picture of the third buffer, a DOS box round trip,
-  `NativeDisplay=0` (`window 16384 KB (VBE path)`), and `flipat 1920 1080
-  32 2` on the i3.
+  placement"). **On the i3 (card A, 2026-11-15)**: the boot logs `BAR1 VM
+  with 32768 KiB identity window` and nv50.drv's `32768 KB window`;
+  `ddtest flipat 1920 1080 32 1` and `... 2` pass (display starts
+  8f0000, 10e0000, 100000, each once; every back buffer's GPU fill read
+  back through BAR1 right), and the HOLD shows the third buffer at VRAM
+  10e0000, above the old 16 MiB, on the capture card: top half red (GPU),
+  bottom half green (CPU through BAR1). In the VM `ddtest` whole passes
+  (273, 0 failures); `flipat` at 1920x1200, 1920x1080 and 1600x1200 cannot
+  run there now: card B sees only an analog screen without EDID (9 of 21
+  modes, up to 1024x768), so SetDisplayMode refuses. Left: 1920x1200x32
+  with 1 and 2 back buffers on a screen that offers it (the EIZO on card
+  B's DVI), `NativeDisplay=0` (`window 16384 KB (VBE path)`), a DOS box
+  round trip with this build, and `make hw-test` (the larger identity
+  range at BAR init) on a card fresh since boot.
 - **PBUS MMIO read faults** (0x1100 bit 3): the full set of addresses in
   nv50tool's dump ranges that raise one, and what `nv50tool dump` should
   do about them. Under nouveau only a rate-limited sample is visible, all
