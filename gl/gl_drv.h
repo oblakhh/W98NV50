@@ -79,6 +79,9 @@ struct gl_present {
     const struct gl_rect *rect;
 };
 int  gl_drv_present(struct gl_drawable *dr, const struct gl_present *p, u32 *seq);
+/* waits for a fence gl_drv_present returned (the shell's frames-ahead
+ * limit, 4.6 step 5); 0, or non-zero: the channel is lost */
+int  gl_drv_wait(u32 seq);
 
 /* the channel hung (a fence wait timed out): every entry returns at once
  * from then on, present fails (rule 7, 4.3) */

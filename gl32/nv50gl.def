@@ -1,0 +1,22 @@
+; nv50gl.dll: the exports Windows 98 SE's OPENGL32.DLL takes by name from
+; an installable client driver (docs/ddi/runtime.md 15a).
+LIBRARY NV50GL.DLL
+EXPORTS
+    DrvValidateVersion = DrvValidateVersion@4
+    DrvSetCallbackProcs = DrvSetCallbackProcs@8
+    DrvCreateContext = DrvCreateContext@4
+    DrvDeleteContext = DrvDeleteContext@4
+    DrvSetContext = DrvSetContext@12
+    DrvReleaseContext = DrvReleaseContext@4
+    DrvCopyContext = DrvCopyContext@12
+    DrvCreateLayerContext = DrvCreateLayerContext@8
+    DrvShareLists = DrvShareLists@8
+    DrvGetProcAddress = DrvGetProcAddress@4
+    DrvDescribeLayerPlane = DrvDescribeLayerPlane@20
+    DrvSetLayerPaletteEntries = DrvSetLayerPaletteEntries@20
+    DrvGetLayerPaletteEntries = DrvGetLayerPaletteEntries@20
+    DrvRealizeLayerPalette = DrvRealizeLayerPalette@12
+    DrvSwapLayerBuffers = DrvSwapLayerBuffers@8
+    DrvDescribePixelFormat = DrvDescribePixelFormat@16
+    DrvSetPixelFormat = DrvSetPixelFormat@8
+    DrvSwapBuffers = DrvSwapBuffers@4

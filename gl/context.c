@@ -134,6 +134,12 @@ int gl_wait(u32 seq)
     return 0;
 }
 
+int gl_drv_wait(u32 seq)
+{
+    if (!gl_scr.open) return 1;
+    return gl_wait(seq);
+}
+
 int gl_idle(void)
 {
     u32 seq = gl_kick();

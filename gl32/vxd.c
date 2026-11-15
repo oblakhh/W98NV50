@@ -1,0 +1,354 @@
+/*
+ * vxd.c - what gl/ needs from the system (gl/gl_os.h), over nv50core.vxd
+ * (docs/plans/opengl-plan.md 4.3; core/include/nv50core/api.h).
+ *
+ * One handle and one channel per process. The channel is created at
+ * gl_drv_open (the first context): CHAN_CREATE as NV50_CLIENT_GL with a
+ * 1 MiB pushbuffer and 2048 IB entries, handed to the process with
+ * CHAN_OWN, so that the VxD destroys it when the process dies; every
+ * buffer object is handed over with BO_OWN the same way. The pushbuffer,
+ * the IB ring and the control page are the linear addresses CHAN_CREATE
+ * returns, written from ring 3 (no ioctl per submission); VRAM buffers
+ * the CPU writes (the vertex ring, program code, the read-back staging)
+ * are BAR1 addresses from BO_ALLOC.
+ *
+ * Fences are the channel's reference counter (pb_ref, as nv50hal.dll):
+ * polled on the control page; after 2 s a FENCE_WAIT that cannot succeed
+ * makes the core write its PGRAPH/PFIFO hang dump, then the wait fails
+ * and gl/ marks the channel lost (rule 7).
+ *
+ * The log goes where the other parts write theirs (api.h "log"): port
+ * 0xE9 in the VM, the VxD's ring on a PC, as LOG_WRITE's answer says.
+ */
+#include "gl32.h"
+#include "pb.h"
+#include "pb_nv50.h"
+
+#define GL_PB_BYTES   (1u << 20)
+#define GL_IB_ENTRIES 2048u
+#define WAIT_MS       2000u
+
+static HANDLE dev = INVALID_HANDLE_VALUE;
+static int dev_state;                   /* 0 not tried, 1 usable, 2 not usable (logged) */
+static DWORD log_targets;
+static struct pb pb;
+static DWORD chan;
+
+/* ------------------------------------------------------------ the log */
+
+static void port_out(const char *s, DWORD n)
+{
+    if (n) __asm__ volatile("rep outsb" : "+S"(s), "+c"(n) : "d"(0xE9) : "memory");
+}
+
+static DWORD ioctl(DWORD code, void *in, DWORD in_size, void *out, DWORD out_size)
+{
+    DWORD got;
+    if (dev == INVALID_HANDLE_VALUE) return ERROR_DEV_NOT_EXIST;
+    if (!DeviceIoControl(dev, code, in, in_size, out, out_size, &got, NULL)) return GetLastError();
+    return 0;
+}
+
+static void log_raw(const char *s, DWORD n)
+{
+    struct nv50_log_write_in in;
+    struct nv50_log_write_out o;
+    if (dev == INVALID_HANDLE_VALUE)
+        dev = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (!log_targets) {
+        log_targets = NV50_LOGT_PORT;   /* no VxD, or one from before LOG_WRITE: the port */
+        ZeroMemory(&in, sizeof in);
+        o.targets = 0;
+        if (ioctl(NV50_IOCTL_LOG_WRITE, &in, sizeof in, &o, sizeof o) == 0 &&
+            (o.targets & (NV50_LOGT_PORT | NV50_LOGT_RING)))
+            log_targets = o.targets & (NV50_LOGT_PORT | NV50_LOGT_RING);
+    }
+    if (log_targets & NV50_LOGT_PORT) port_out(s, n);
+    if (log_targets & NV50_LOGT_RING) {
+        in.text_lin = (DWORD)s;
+        in.len = n > NV50_LOG_WRITE_MAX ? NV50_LOG_WRITE_MAX : n;
+        in.flags = in.reserved = 0;
+        ioctl(NV50_IOCTL_LOG_WRITE, &in, sizeof in, NULL, 0);
+    }
+}
+
+void glv_log(const char *fmt, ...)
+{
+    char line[1100];
+    va_list ap;
+    int n;
+    lstrcpyA(line, "gl: ");
+    va_start(ap, fmt);
+    n = 4 + wvsprintfA(line + 4, fmt, ap);      /* at most 1024 characters */
+    va_end(ap);
+    line[n++] = '\r';
+    line[n++] = '\n';
+    log_raw(line, (DWORD)n);
+}
+
+/* gl/'s lines come formatted and prefixed */
+static void os_log(void *ctx, const char *text)
+{
+    char line[600];
+    int n = 0;
+    (void)ctx;
+    while (text[n] && n < (int)sizeof line - 2) line[n] = text[n], n++;
+    line[n++] = '\r';
+    line[n++] = '\n';
+    log_raw(line, (DWORD)n);
+}
+
+/* ------------------------------------------------------------ the VxD */
+
+int glv_open(void)
+{
+    struct nv50_info info;
+    struct nv50_screen scr;
+    DWORD e;
+    if (dev_state) return dev_state != 1;
+    dev_state = 2;
+    if (dev == INVALID_HANDLE_VALUE)
+        dev = CreateFileA(NV50CORE_DEVICE_NAME, 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (dev == INVALID_HANDLE_VALUE) {
+        glv_log("cannot open %s (error %lu): no pixel formats", NV50CORE_DEVICE_NAME, GetLastError());
+        return 1;
+    }
+    ZeroMemory(&info, sizeof info);
+    if ((e = ioctl(NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info)) != 0 || info.api_version != NV50CORE_API_VERSION) {
+        glv_log("nv50core.vxd: GET_INFO error %lu, API %lu, want %u: no pixel formats", e, (DWORD)info.api_version,
+                NV50CORE_API_VERSION);
+        return 1;
+    }
+    /* a VxD from before SCREEN_GET (and CHAN_OWN, which came with it)
+     * cannot tell the swap where the desktop is */
+    if ((e = ioctl(NV50_IOCTL_SCREEN_GET, NULL, 0, &scr, sizeof scr)) != 0) {
+        glv_log("nv50core.vxd: SCREEN_GET error %lu (a VxD from before it): no pixel formats", e);
+        return 1;
+    }
+    dev_state = 1;
+    return 0;
+}
+
+void glv_close(void)
+{
+    if (dev != INVALID_HANDLE_VALUE) CloseHandle(dev);
+    dev = INVALID_HANDLE_VALUE;
+    dev_state = 0;
+    log_targets = 0;
+}
+
+int glv_screen(struct nv50_screen *s)
+{
+    ZeroMemory(s, sizeof *s);
+    return ioctl(NV50_IOCTL_SCREEN_GET, NULL, 0, s, sizeof *s) != 0;
+}
+
+DWORD WINAPI K32_ConfirmWin16Lock(void);        /* KERNEL32 ordinal 96 (hal32/k32ord.def) */
+DWORD glv_win16(void)
+{
+    return K32_ConfirmWin16Lock();
+}
+
+/* ------------------------------------------------------------ gl_os */
+
+static void *os_alloc(void *ctx, u32 bytes)
+{
+    (void)ctx;
+    return HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, bytes ? bytes : 1);
+}
+
+static void os_free(void *ctx, void *p)
+{
+    (void)ctx;
+    if (p) HeapFree(GetProcessHeap(), 0, p);
+}
+
+static int os_bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *out)
+{
+    struct nv50_bo_alloc_in in;
+    struct nv50_bo_alloc_out o;
+    struct nv50_bo_own_in own;
+    DWORD e;
+    (void)ctx;
+    ZeroMemory(out, sizeof *out);
+    ZeroMemory(&in, sizeof in);
+    ZeroMemory(&o, sizeof o);
+    in.size = size;
+    in.align = 4096;
+    in.domain = NV50_BO_DOMAIN_VRAM;
+    in.memtype = memtype;
+    in.layout = memtype ? NV50_BO_LAYOUT_BLOCK : NV50_BO_LAYOUT_PITCH;
+    in.flags = (flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0;
+    if ((e = ioctl(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &o, sizeof o)) != 0 || !o.handle) {
+        glv_log("BO_ALLOC %lu KB, kind %02lx: error %lu", (DWORD)(size >> 10), (DWORD)memtype, e);
+        return 1;
+    }
+    own.handle = o.handle;
+    own.pid = GetCurrentProcessId();
+    if ((e = ioctl(NV50_IOCTL_BO_OWN, &own, sizeof own, NULL, 0)) != 0)
+        glv_log("BO_OWN %lu for pid %lx: error %lu (the buffer stays unowned)", (DWORD)o.handle, own.pid, e);
+    if ((flags & GL_BO_CPU) && !o.cpu_lin) {
+        struct nv50_bo_free_in fr;
+        ZeroMemory(&fr, sizeof fr);
+        fr.handle = o.handle;
+        ioctl(NV50_IOCTL_BO_FREE, &fr, sizeof fr, NULL, 0);
+        glv_log("BO_ALLOC %lu KB: no CPU mapping", (DWORD)(size >> 10));
+        return 1;
+    }
+    out->handle = o.handle;
+    out->gpu = o.gpu;
+    out->cpu = (flags & GL_BO_CPU) ? (void *)o.cpu_lin : NULL;
+    out->size = size;
+    return 0;
+}
+
+static void os_bo_free(void *ctx, struct gl_bo *b)
+{
+    struct nv50_bo_free_in fr;
+    DWORD e;
+    (void)ctx;
+    ZeroMemory(&fr, sizeof fr);
+    fr.handle = b->handle;
+    if ((e = ioctl(NV50_IOCTL_BO_FREE, &fr, sizeof fr, NULL, 0)) != 0)
+        glv_log("BO_FREE %lu: error %lu", (DWORD)b->handle, e);
+}
+
+/* pb.c asks this while it waits for pushbuffer or IB space (rule 7) */
+static DWORD ring_t0;
+static int ring_wait(struct pb *p, u32 polls, void *ctx)
+{
+    (void)p; (void)ctx;
+    if (polls % 4096 != 4095) return 0;
+    if (polls == 4095) ring_t0 = GetTickCount();
+    else if (GetTickCount() - ring_t0 > WAIT_MS) {
+        struct nv50_fence_wait_in in;
+        struct nv50_fence_wait_out out;
+        ZeroMemory(&in, sizeof in);
+        in.chan = chan;
+        in.seq = *pb.fence + 1;              /* cannot be reached (pb_ref fences do not write the fence page): the core logs the hang state */
+        in.timeout_ms = 50;
+        ioctl(NV50_IOCTL_FENCE_WAIT, &in, sizeof in, &out, sizeof out);
+        glv_log("no pushbuffer/IB space for %u ms on channel %lu; the hang state is in the core's log", WAIT_MS, chan);
+        return 1;
+    }
+    return 0;
+}
+
+static u32 os_kick(void *ctx)
+{
+    u32 seq;
+    (void)ctx;
+    if (!chan) return 0;
+    if ((seq = pb_ref(&pb)) == 0 || pb_kick(&pb)) return 0;
+    return seq;
+}
+
+static int os_passed(void *ctx, u32 seq)
+{
+    (void)ctx;
+    return !chan || pb_ref_passed(&pb, seq);
+}
+
+static int os_wait(void *ctx, u32 seq)
+{
+    struct nv50_fence_wait_in in;
+    struct nv50_fence_wait_out out;
+    DWORD t0 = GetTickCount(), n = 0;
+    (void)ctx;
+    if (!chan) return 1;
+    while (!pb_ref_passed(&pb, seq)) {
+        if ((++n & 0xff) == 0 && GetTickCount() - t0 > WAIT_MS) {
+            ZeroMemory(&in, sizeof in);
+            in.chan = chan;
+            in.seq = *pb.fence + 1;
+            in.timeout_ms = 50;
+            ZeroMemory(&out, sizeof out);
+            ioctl(NV50_IOCTL_FENCE_WAIT, &in, sizeof in, &out, sizeof out);
+            glv_log("fence %lx not reached in %u ms on channel %lu (REF %lx); the hang state is in the core's log",
+                    (DWORD)seq, WAIT_MS, chan, (DWORD)PB_RD32(pb.ctrl + PB_CHAN_REF));
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void os_chan_close(void *ctx)
+{
+    struct nv50_chan_destroy_in in;
+    DWORD e;
+    (void)ctx;
+    if (!chan) return;
+    in.chan = chan;
+    if ((e = ioctl(NV50_IOCTL_CHAN_DESTROY, &in, sizeof in, NULL, 0)) != 0)
+        glv_log("CHAN_DESTROY %lu: error %lu", chan, e);
+    else
+        glv_log("channel %lu destroyed", chan);
+    chan = 0;
+}
+
+static int os_chan_open(void *ctx, struct pb **out)
+{
+    struct nv50_chan_create_in in;
+    struct nv50_chan_create_out ch;
+    struct nv50_chan_own_in own;
+    DWORD e;
+    u32 seq;
+    (void)ctx;
+    *out = NULL;
+    if (glv_open()) return 1;
+    ZeroMemory(&in, sizeof in);
+    in.client_type = NV50_CLIENT_GL;
+    in.pb_size = GL_PB_BYTES;
+    in.ib_entries = GL_IB_ENTRIES;
+    ZeroMemory(&ch, sizeof ch);
+    if ((e = ioctl(NV50_IOCTL_CHAN_CREATE, &in, sizeof in, &ch, sizeof ch)) != 0 || !ch.chan || !ch.ctrl_lin) {
+        glv_log("CHAN_CREATE: error %lu", e);
+        return 1;
+    }
+    chan = ch.chan;
+    own.chan = chan;
+    own.pid = GetCurrentProcessId();
+    if ((e = ioctl(NV50_IOCTL_CHAN_OWN, &own, sizeof own, NULL, 0)) != 0)
+        glv_log("CHAN_OWN %lu for pid %lx: error %lu (the channel stays unowned)", chan, own.pid, e);
+    pb_init(&pb, &ch);
+    pb.wait = ring_wait;
+    pb.submit = NULL;                   /* direct: IB_PUT in the control page */
+    /* U8 (opengl-plan section 11): the first words this process writes
+     * through the VxD's linear addresses, and the first kick */
+    if (pb_nv50_hwctx(&pb) || (seq = os_kick(NULL)) == 0 || os_wait(NULL, seq)) {
+        glv_log("channel %lu: the hardware context did not come up", chan);
+        os_chan_close(NULL);
+        return 1;
+    }
+    glv_log("channel %lu (pid %lx): pb %08lx (%lu KB), ib %08lx (%lu entries), control %08lx; first fence %lx passed",
+            chan, own.pid, (DWORD)ch.pb_lin, (DWORD)(ch.pb_size >> 10), (DWORD)ch.ib_lin, (DWORD)ch.ib_entries,
+            (DWORD)ch.ctrl_lin, (DWORD)seq);
+    *out = &pb;
+    return 0;
+}
+
+static u64 os_time_us(void *ctx)
+{
+    static LARGE_INTEGER f;
+    LARGE_INTEGER t;
+    (void)ctx;
+    if (!f.QuadPart && (!QueryPerformanceFrequency(&f) || !f.QuadPart)) return (u64)GetTickCount() * 1000u;
+    QueryPerformanceCounter(&t);
+    return (u64)t.QuadPart / (u64)f.QuadPart * 1000000u + (u64)t.QuadPart % (u64)f.QuadPart * 1000000u / (u64)f.QuadPart;
+}
+
+void glv_os(struct gl_os *os)
+{
+    ZeroMemory(os, sizeof *os);
+    os->mem_alloc = os_alloc;
+    os->mem_free = os_free;
+    os->log = os_log;
+    os->bo_alloc = os_bo_alloc;
+    os->bo_free = os_bo_free;
+    os->chan_open = os_chan_open;
+    os->chan_close = os_chan_close;
+    os->kick = os_kick;
+    os->wait = os_wait;
+    os->passed = os_passed;
+    os->time_us = os_time_us;
+}

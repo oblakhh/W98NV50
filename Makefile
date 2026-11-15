@@ -6,7 +6,7 @@
 #   make mingw-check   MinGW DLL recipe and Win98 import audit
 #   make gen-gl     the GL entry table (gl/gen/) from its committed input
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
-#   make win98      drv16 + vxd (Open Watcom), hal32 and tab32 (MinGW) into install/out/
+#   make win98      drv16 + vxd (Open Watcom), hal32, tab32 and gl32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
 #   make baremetal  win98, then the kit for a real PC in install/out/baremetal/ and a zip (install/BAREMETAL.md)
 #   make clean
@@ -267,6 +267,7 @@ win98:
 	$(MAKE) -C drv16
 	$(MAKE) -C hal32
 	$(MAKE) -C tab32
+	$(MAKE) -C gl32
 	$(MAKE) -C tools/win98
 	tools/vm/package.sh
 
@@ -282,5 +283,6 @@ clean:
 	-$(MAKE) -C drv16 clean
 	-$(MAKE) -C hal32 clean
 	-$(MAKE) -C tab32 clean
+	-$(MAKE) -C gl32 clean
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
