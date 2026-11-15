@@ -127,22 +127,39 @@ Also in this track:
   and channel drains hold interrupts off for up to 10-20 s on a failing
   channel; the fan timer cannot tick meanwhile (a starved tick leaves the
   duty where it was).
-- **Silent hang on the first native mode set after Linux nv50tool
-  sessions** (2026-11-09): the guest stopped after nv50.drv's DriverInit
-  with no VxD log line (rule 7 violated); one `nv50tool disp-init` on
-  Linux cleared it. Every display-engine wait in the VxD path needs a
-  timeout that logs the PDISPLAY state, and the engine should recover
-  (fini + re-init) instead of hanging.
-  Since 2026-11-15 every display wait is bounded per attempt (8 s), logs
-  the PDISPLAY state, and a failed set or init goes through a recovery
-  ladder; an interrupt that never drops trips a storm guard
-  (docs/plans/display-recovery-plan.md, merged b556be2). In the VM
-  (plan section 11): the gates and 12 DOS box round trips with no new
-  line; `DispTest` 0x020C (early take) 6 of 12 re-takes died and came
-  back through rung 1; 0x0301-0x0303 (an init failing at each step)
-  rung 1, mode up; 0x0501 (a stuck INTR_1 bit) the guard after 998
-  passes, then polled, `ddtest desktop` 0 failures. Left: the card's
-  runs (plan section 12, the reproduction of this item), the i3's.
+- **A pending card interrupt that nobody owns freezes the boot,
+  silently** (the "silent hang on the first native mode set after Linux
+  nv50tool sessions" of 2026-11-09, and the frozen boots of 2026-11-07;
+  reproduced on card B 2026-11-15, `docs/hw/display.md` "What survives
+  the VM's POST"). The VxD's display waits are not the cause: since
+  2026-11-15 each is bounded per attempt (8 s) and logs the PDISPLAY
+  state, a failed set or init goes through the recovery ladder, and the
+  ladder is measured in the VM (plan section 11) and on the card under
+  Linux (12.1, 12.2: `docs/hw/display.md` "Recovering a wedged engine");
+  none of the engine states L1 to L4 that Linux can leave survives the
+  POST or keeps Windows from the desktop. The cause is outside the
+  engine: a VM session leaves PMC_INTR_EN (0x140) = 1 and BAR1/BAR3 in
+  VM mode, both survive QEMU's bus reset and the POST, and one fault
+  through such a BAR (or any PMC source left pending) asserts the line
+  before the VxD has hooked it; Windows unmasks the line 11 s into the
+  boot and stops in 53000 interrupts a second, with no log line, and the
+  storm guard never runs (it counts the VxD's own passes). Recovery: one
+  `nv50tool disp-init`. To write (core and VxD, not done):
+  1. `nv50_core_open` writes PMC_INTR_EN = 0 before anything else, as
+     nouveau's preinit does (`nvkm_device_preinit`: `nvkm_intr_unarm`,
+     engine/device/base.c:3002); the VxD's open runs it at load, before
+     the hook;
+  2. the VxD's shutdown path leaves the card as nouveau's fini does:
+     interrupts unarmed (base.c:2975) and 0x1708/0x170c back to 0
+     (`nv50_bar_fini`), so that nothing between two sessions reaches a
+     dead page table;
+  3. a test: the state of the reproduction (0x140 = 1, 0x2100 bit 4
+     pending) made on Linux, then a VM start; `tools/vm/poststate.py`
+     shows the line's count.
+  Still to run from the plan: 12.3 (M1, M2: the PDISPLAY reset, with the
+  owner at the screen), then VM 11.6; the early take does not kill a set
+  under Linux (5 of 5 complete), so rung 1 after an early take is
+  measured in the VM only.
 
 - **GDI and DirectDraw channels** are ordered only by waits on each
   other's fences; a shared lock between nv50.drv and the HAL was left for
@@ -268,6 +285,14 @@ Also in this track:
   position input was confirmed on the card by `make hw-test` on 2026-11-08
   for the fixtures, but the card runner checks it only at w = 1
   (`shader/tests/gpu/gpu_stage.c`).
+- **`shader-gpu ff` logs render-target faults**: 567 times in one
+  `make hw-test` run (2026-11-15; 581 with the build before the 32 MiB
+  scanout window, so not that change's) `gr: TRAP_PROP ... RT_FAULT` and
+  `fb: trapped write at 20002000 ... [PROP] subclient 0 [RT0] reason
+  00000002 [PAGE_NOT_PRESENT]`, the address a 4 KiB BO of the test. The
+  run's verdicts are unchanged (63834 checks, 0 fail). Which draw of
+  `ff_gpu.c` renders with a target that is not mapped (a freed or not yet
+  bound colour target) is not looked at.
 - **ps 1.x range**: 1.1 shaders get [-8, 8] when 1.4 is advertised,
   confirmed only through Wine's measurements of real hardware. Accepted.
 
@@ -338,16 +363,22 @@ Also in this track:
   0x9084 after each register to get the full set; then decide whether the
   dump skips the holes or reads them and acks (0x1100 bit 3 is what nouveau
   writes, bus/nv50.c:68).
-- **Where the VBE framebuffer lives**: every mode's PhysBasePtr is
-  0xFB000000 = BAR3 + 16 MB, which aliased VRAM 0 in the VBIOS's state
-  (vesamini drew through it). After `nv50_core_init` turns BAR3 into a VM
-  over instance memory it should hit instmem + 16 MB, yet VBEMP's repaints
-  after nvblit's init looked right. Check by reading BAR3 + 16 MB against
-  BAR1 + 0 after init; decide whether BAR3's VM keeps a 16 MB alias of
-  VRAM 0 or the instmem mapping moves. nv50.drv uses BAR1. A VBE mode set
-  after init leaves 0x1700/0x1708/0x170c unchanged, so the VBIOS does not
-  reprogram the BAR VMs on a mode set; whether it writes through
-  0xFB000000 is unknown.
+- **A VBE linear framebuffer does not reach the screen while our driver
+  is loaded**: every mode's PhysBasePtr is 0xFB000000 = BAR3 + 16 MiB,
+  VRAM 0 while the BARs are linear and the upper half of the instance
+  memory carve-out (VRAM `3ef00000` on) once `nv50_core_init` has made
+  BAR3 a VM (measured 2026-11-15, `docs/hw/display.md` "Framebuffer
+  address"). A DOS program that sets an LFB mode in a full-screen DOS
+  box draws into the carve-out (free there today: a session's lowest
+  object lies 4.8 MiB above the largest mode's end) and the VBIOS scans out VRAM 0. Banked modes work.
+  The fix, not written: map BAR3's VA 16-32 MiB onto VRAM 0-16 MiB in
+  `nv50_bar_init` (one more `nv50_vm_map_vram` on `bar3_vm`), which needs
+  the carve-out's BAR3 view cut to 16 MiB: a 16 MiB carve-out (a Windows
+  session had 3.8 MiB in use), or the upper half reached
+  through the PRAMIN window. The alias exposes the VBIOS's first 256 KiB
+  to DOS programs exactly as the VBIOS's own state does. To verify with
+  eyes: a VBE 2.0 LFB program (a DOS game's VESA mode) in a full-screen
+  DOS box, before and after.
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma. Moot on the
   native path.

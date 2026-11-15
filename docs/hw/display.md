@@ -166,9 +166,46 @@ Every mode's PhysBasePtr is **0xFB000000**, which in the VM is BAR3 + 16 MB
 BAR1. vesamini drew through 0xFB000000 and nvblit through the GPU at VRAM
 0 / BAR1 offset 0, and both showed on the monitor, so in the VBIOS's state
 BAR3 + 16 MB aliases VRAM 0 (2026-11-01). Our drivers use BAR1 (GET_INFO
-`bar1_lin`). Open: after `nv50_core_init` BAR3 is a VM over instance
-memory, so 0xFB000000 should hit instmem + 16 MB, yet VBEMP's repaints
-after our init looked right.
+`bar1_lin`).
+
+**After `nv50_core_init` 0xFB000000 is instance memory, not VRAM 0**
+(card B, 2026-11-15, `nv50tool vbe-fb`, reads only: 4096 words at six
+offsets of BAR3 + 16 MiB against BAR1 at the same offsets and against
+instance memory read through the PRAMIN window):
+
+| State | 0x1708 / 0x170c | BAR3 + 16 MiB + x reads |
+| --- | --- | --- |
+| BARs linear (after `nv50_core_open`, the VBIOS's state) | 0 / 0 | VRAM x: 4096 of 4096 words equal BAR1 + x at 0, 0x20000, 1 MiB, 2 MiB, 8 MiB and 0xfe0000 |
+| after `nv50_core_init` | `80000422` / `80000420` | instance memory + 16 MiB + x (VRAM `3ef00000` + x): 4096 of 4096 equal the PRAMIN window's words at every offset, 0 to 8 of 4096 equal BAR1's |
+
+The same in the VM under the VxD (QEMU's `xp`/`pmemsave` on the guest's
+0xFB000000 and 0xE0000000, `tools/vm/poststate.py`): 0 of 1024 words at
++1 MiB and +8 MiB equal BAR1's on the native desktop, 1024 of 1024 after
+a POST with the BARs linear. BAR3 is 32 MiB and the carve-out is 32 MiB
+at VRAM `3df00000`, mapped linearly, so the VBE window is the carve-out's
+upper half; objects are allocated from its top (2180 KiB in use after
+`nv50tool init`, the lowest object of that morning's Windows session
+at `3fb29000`, 3.8 MiB below the top).
+
+What follows for a DOS program that sets a VBE mode with the linear
+framebuffer bit while our driver is loaded (a full-screen DOS box): the
+VBIOS scans out VRAM 0, the program draws at VRAM `3ef00000` on: **nothing
+it draws reaches the screen**, and it writes into the carve-out. The
+largest LFB mode of the list (1600x1200x32, 7.3 MiB) ends at `3f653000`,
+below today's objects; the 14336 KiB the VBIOS reports would reach
+`3fd00000`, into them. Banked modes (the 0xA0000 window, `VGATEST`'s
+0101h) do not go through BAR3 and work. The earlier note that VBEMP's
+repaints "looked right" after our init has no evidence behind it that
+distinguishes the two memories. Not seen with eyes: a DOS program in an
+LFB mode on the monitor. The fix is an open point (`docs/open-points.md`
+section 6).
+
+The BAR modes outlive the session: the VxD leaves 0x1708/0x170c in VM
+mode at shutdown, QEMU's bus reset and the POST keep them
+(`docs/environment.md` 4.4), so in real-mode DOS after a warm VM restart
+0xFB000000 still goes through the dead session's page tables, and an
+access there is the trigger of the interrupt storm described under
+"What survives the VM's POST" below.
 
 ### Display start (VGA CRTC)
 
@@ -766,7 +803,11 @@ makes the edges exact), 2026-11-08:
   after it worked. A Linux-side hazard only (in the VM the VBIOS answers
   the handover); recover with `disp-init`, not `post --force`
   (2026-11-08). A silent hang of the first native mode set after Linux
-  sessions was cleared the same way (2026-11-09).
+  sessions was cleared the same way (2026-11-09); it is not this wedge
+  but a pending interrupt, "What survives the VM's POST" below. Since
+  the 500 us idle wait the same sequence passes: a FULL release leaves
+  `49070008`, 0x6194e8 `803`, INTR_1 `104`, and the next init takes the
+  handover in 5 us and sets the mode (five times, 2026-11-15).
 - **From a mode set that died in a channel taken as up too early** (the
   re-take after a DOS box, "The core channel" above): the channel is idle
   afterwards (`0x490a001b`); our fini (`0x49000008`) and a second init
@@ -806,6 +847,117 @@ makes the edges exact), 2026-11-08:
   (INT 10h, VBE) in the VM, which the init scripts do not contain. On
   Linux: `post --force`, then a VM start (2026-11-08; dump kept outside
   the repository).
+  Of that list only the control words are state: offsets nothing
+  implements (0x61c704-0x61c7fc, 0x61cf04-0x61cffc, 0x611210 on, most of
+  0x616000-0x619fff) read back a value left on the bus, the same one
+  across a whole dump (`00000004`, `0000003f`, `ffffff04`, `00001469` in
+  four dumps of 2026-11-15), and 0x610600-0x61063c is a ring of the last
+  eight (data, method) pairs the core channel took (the same 16 words
+  rotated by eight between two POSTs: `05000000 880`, `00000000 884`,
+  `00000000 89c`, `00002101 600`, `80000000 084`, ...). A register diff
+  of two engine states leaves both out.
+- **The ladder on the card under Linux** (card B, EIZO on DVI-D,
+  2026-11-15, `nv50tool native-set` 1024x768x32 on 1920x1200; judged by
+  the log and the registers, the monitor was not watched). Each run ends
+  with the mode up (three stages, head 0 armed 2080x1235 at 154000 kHz,
+  SOR0 `00002101`, 0x610200 `2d0b001b`) and the fini's `49000008`:
+
+  | Run | What the ladder logs | Sets |
+  | --- | --- | --- |
+  | `--fail-set 1` | rung 0 fails at the set, E7 (`490a001b`, 0x610030 `2a0`), rung 1 | 2 attempts |
+  | `--fail-init 1`, `2`, `3` with `--fail-init-count 1` | rung 0 fails at the init, the channel idle (`49000008`), rung 1 | 2 attempts each |
+  | `--fail-init 3` alone (every init of the run fails) | rung 1 fails, give-up B's init fails, give-up C; MODE_SET answers 6, the engine is left idle (`49000008`, 0x6194e8 0) | none |
+  | `--skip-super-at 3` (stage 3's request dropped) | the wait times out after 4000 ms with 0x610200 `8f0d001b`, 0x610030 `2b0`, nothing recorded: E4, one ack without a stage, rung 2 finds the channel idle (`2d0b001b`), rung 1 | 3 attempts |
+  | `--skip-super-at 2` (stage 2's request dropped) | timeout at `cb0d001b`, E4, the ack; stage 3 arrives (+4002 ms) and runs during rung 2's drain, idle (`2d0b001b`), rung 1 | 3 attempts |
+  | `--early-take` from the state a VM shutdown leaves (E2: `0d07001b`, 0x6194e8 `803`, INTR_1 `104`, head 0 800x525) once after a fini (`49000008`) and three times from a FULL release (`49070008`, `803`, `104`) | the first idle read (`4909001b` or `490a001b`) is taken as up and the set completes all the same: no rung | 1 attempt, 5 of 5 |
+
+  So a request lost at stage 2 or 3 is E4 and recoverable by the one ack
+  (stage 1 lost is E5, above; not repeated). The early take does not
+  kill a set under Linux (why not is not looked at); in the VM it kills
+  about every second one after a DOS box. `--fail-init 3`'s
+  give-up C names the engine "busy for good" in its last line although it
+  reads idle: the path is "give-up B's init failed", and the wording is
+  the only thing wrong. The regression of the plan's 12.1 beside it:
+  `disp-init`, `native-set` with `--release leave`, `fini` and `full`,
+  `disp-set --cycles 20` (20 sets of three stages, fini 32-33 ms each):
+  no error line, no retry; the only warnings are the init's "read idle
+  and was busy again 1-4 times before it settled at `490a001b` after
+  525 us" (11 in 24 inits). After a full-screen DOS box (the VM quit
+  inside it, then `native-set` on Linux) that settling took 19097 us
+  once.
+
+### What survives the VM's POST
+
+Measured on card B, 2026-11-15, with `tools/vm/poststate.py` (the
+registers through QEMU's monitor before the guest's first instruction,
+again when SeaBIOS has locked the ROM shadow 2.9-3.7 s later, again on the
+desktop; the host's count of the card's interrupt line every second;
+docs/plans/display-recovery-plan.md 12.4). The states a Linux tool or a
+VM session leaves, and what the next VM start makes of them:
+
+| State | Before the start: 0x610200, 0x6194e8, INTR_1, 0x61002c, PMC_INTR_EN, 0x1708/0x170c | Boot |
+| --- | --- | --- |
+| L0, a VM session shut down from the desktop, then a Linux tool opened the card | `0d07001b`, `803`, `104`, 0, 1, linear | desktop after 29 s, 0 `[E]` |
+| L0 without a Linux tool between (the everyday restart) | the same, BARs in VM mode (`80000422`/`80000420`) | desktop after 29 s, 0 `[E]` |
+| L1, `native-set --release full` | `49070008`, `803`, `104`, 0, 0, linear | desktop after 29-31 s (twice) |
+| L2, `disp-set --keep` (a channel left running with a mode) | `2d0b001b`, `15000000`, `004`, 0, 0, linear | desktop after 29 s |
+| L3, `native-set --hold 60` killed with SIGKILL in the hold | `2d0b001b`, `15000000`, `004`, `370` (0x610028 `01810000`, the cursor channel `00010005`), 1, linear | desktop after 29 s |
+| L4, a VM quit inside a full-screen DOS box (`0d07001b`, `803`, head 0 800x525), then `native-set` on Linux (set completes at the first try) | `49000008`, `15000000`, `004`, 0, 0, linear | desktop after 32 s |
+
+- **The POST makes the same display engine out of all of them**:
+  0x610200 `48070008`, 0x610010 1, 0x6194e8 `803`, INTR_1 `100`, 0x610028,
+  0x61002c and 0x610030 0, PMC_ENABLE `c0110111`, the PRAMIN window at
+  `3ff0`, head 0 at the monitor's preferred 2080x1235 with SOR0 attached
+  (`00002101`). Between the six, the dumps after the POST differ only in
+  counters (0x1094, 0x610018, 0x616110, 0x616310, 0x616340/44, 0x61c090-9c,
+  0x61c890-9c), the method ring's position (0x610600-0x61063c), 0x610cb4,
+  the bus echo of unimplemented offsets, and in what the POST does not
+  touch at all: **PMC_INTR_EN (0x140) and the BAR modes (0x1708, 0x170c)
+  come through the bus reset and the POST as the last owner left them.**
+  The engine's own interrupt enables (L3's `370`) do not survive it.
+- **Every state boots**: the handover in 1-2 us, the mode up at the first
+  try, no `[E]` line, no storm guard, no attempt or rung line, the card's
+  interrupt line 6 interrupts further after 36 s. None of L1 to L4
+  reproduces the silent hang; the engine state Linux leaves does not
+  reach Windows.
+- **What does reproduce it is a pending interrupt with nobody to take
+  it.** A VM session leaves PMC_INTR_EN = 1 and BAR1/BAR3 in VM mode
+  (the VxD neither unarms nor puts the BARs back at shutdown). After the
+  next POST a read through BAR1 or BAR3 (here QEMU's monitor, 1024 words
+  each at BAR3 + 17 MiB, BAR3 + 24 MiB, BAR1 + 1 MiB, BAR1 + 8 MiB, with
+  the guest stopped) returns zeros and latches a fault: 0x100c90
+  `80000000` (0x100c94 `00001866`: engine 6, BAR), PFIFO INTR (0x2100)
+  bit 4 with 0x2140 `04000050`, PMC_INTR `00000100`. With PMC_INTR_EN
+  still 1 the card asserts its line from then on. Windows runs for 11 s,
+  then the host counts 53000 interrupts a second on the line for good:
+  the VxD's load lines are on COM1 up to its first thermal tick (it has
+  put the BARs back to linear; it hooks the line only at the first client
+  request), nv50.drv never starts (debugcon empty), nothing else is
+  logged, the guest's IRQ 11 is pending and masked in turns. The storm
+  guard cannot see it: the VxD is not the one taking the interrupts.
+  `hmp quit` leaves the card asserting the line with no handler and the
+  host's kernel answers `irq 16: nobody cared`, `Disabling IRQ #16`
+  (three times that afternoon; only an empty EHCI hub shares the line on
+  this host, and the next VM start's vfio handler enables it again).
+- **The pending bit survives the next start too.** With 0x100 `100`,
+  0x140 1, 0x2100 `10` left as above, the next VM start stormed from
+  second 12 again and this time not even the VxD's first line came; the
+  POST clears 0x100c90 but neither PFIFO's bit nor PMC_INTR_EN, and it
+  left the display half done (head 0 at 900x449, no SOR attached). One
+  `nv50tool disp-init` clears it: 0x100, 0x140 and 0x2100 read 0 after
+  it (0x2140 still `04000050`); the VM then boots to the desktop in
+  29 s. That is the recovery on record for 2026-11-09 ("one `nv50tool
+  disp-init` on Linux cleared it") and the symptom of 2026-11-07
+  (`docs/environment.md` 4.5: frozen after the VxD's init on every boot,
+  `irq 16: nobody cared`, until the host rebooted). Which access latched
+  the bit on those two days is not on record; before 2026-11-08 the
+  Linux tools read VRAM through the dead VM's page tables after every VM
+  session.
+- The VBIOS POSTs differently over a card whose PMC_ENABLE is still the
+  POST's `c0110111` at the start (no full init since; twice): 2.9 s instead of
+  3.6 s, head 0 at 900x449 (720x400 text) and no SOR attached at the
+  moment SeaBIOS locks the shadow, against 2080x1235 on SOR0 after a
+  driver's session. Both boot.
 
 ## Flip pacing measured
 
@@ -883,8 +1035,13 @@ capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
   interpolation towards the next entry, hence the 257th; how R5G6B5 is
   widened); the 16 and 32 bpp results agree on the capture card.
 - Whether VGA DAC port writes change the LUT in direct-colour VBE modes.
-- Where the VBE framebuffer (PhysBasePtr 0xFB000000, BAR3 + 16 MB) points
-  after our BAR3 takeover.
+- Whether a VBE linear-framebuffer program in a full-screen DOS box shows
+  nothing, as the registers say ("Framebuffer address"); the alias of
+  VRAM 0 at BAR3 + 16 MiB that would fix it is not written.
+- Why the page tables of the last session's BAR VMs are dead after the
+  POST (a read through them faults), and what PFIFO INTR bit 4 is beyond
+  "set with a BAR fault" (nouveau acks it without a name,
+  `nv04_fifo_intr`).
 - Which setup makes the MS2130 decode YCbCr, and whether other sinks mind
   a black border of the widths above.
 - Analog EDID through connector 0 under our code; the unexplained first

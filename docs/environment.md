@@ -299,6 +299,18 @@ mapped, a core bug: stop there.
   after a VM session (2026-11-08, 2026-11-10). Binding nouveau once
   (`switch-gpu.sh nouveau`, then `vfio`) had the same effect, without a
   host reboot (2026-11-08).
+- **After a VM session PMC_INTR_EN (0x140) is 1**, and it too comes
+  through the bus reset and the POST (2026-11-15; after an `nv50tool`
+  command that ran to its end it is 0, after one killed in a hold 1).
+  The card then asserts its line as soon as any PMC source is pending,
+  whoever owns it or nobody: section 4.5, second row.
+- **Do not read or write BAR1 or BAR3 from outside between two
+  sessions** (the monitor's `xp`/`pmemsave` on the guest's 0xE0000000 or
+  0xFA000000, a DOS program's VBE linear framebuffer) while 0x1708/0x170c
+  still show the last session's VM mode: after the POST such an access
+  returns zeros and latches a fault that nothing acks (0x100c90 bit 31,
+  PFIFO INTR bit 4, PMC_INTR bit 8; 2026-11-15). BAR0 is safe.
+  `tools/vm/poststate.py` checks the two registers before it reads.
 - **A display mode outlives `nv50tool`.** vfio's release does not reset
   PDISPLAY: a mode set by `nv50tool disp-set` stays up after the tool
   exits (2026-11-08).
@@ -310,7 +322,8 @@ mapped, a core bug: stop there.
 | Symptom | Cause | Recovery |
 | --- | --- | --- |
 | Linux tools read wrong VRAM after a VM session | BAR1/BAR3 left in VM mode (4.4) | none needed since 2026-11-08 (`nv50_core_open`); else one nouveau bind |
-| Windows froze after the VxD's init on every boot; the card asserted IRQ 16, which the host's mouse controller shares (`irq 16: nobody cared`) | QEMU was killed 9 s into a boot and the VM started again over the card in that state (2026-11-07) | host reboot. Do not kill QEMU during the first seconds of its boot |
+| Windows froze after the VxD's init on every boot; the card asserted IRQ 16, which the host's mouse controller shares (`irq 16: nobody cared`) | QEMU was killed 9 s into a boot and the VM started again over the card in that state (2026-11-07) | host reboot. Do not kill QEMU during the first seconds of its boot. Probably the next row's cause, which was not known then |
+| Windows stops about 11 s into its boot with no log line after the VxD's load (or before it), nv50.drv never starts; the host counts some 53000 interrupts a second on the card's line (`grep vfio /proc/interrupts`), and after `hmp quit` its kernel logs `irq 16: nobody cared`, `Disabling IRQ #16` | a PMC interrupt source pending with PMC_INTR_EN left at 1 by the last session and no owner of the line: `nv50tool peek 100` shows it (`00000100` with `peek 2100` = `00000010` after a fault through a BAR in VM mode, 4.4). Neither the bus reset nor the POST clears it, so every start repeats it (2026-11-15, `docs/hw/display.md` "What survives the VM's POST") | `vmctl.py hmp quit`, one `nv50tool disp-init` (0x100, 0x140, 0x2100 then read 0), start the VM. No host reboot. The host's line is enabled again by the next VM start |
 | The display engine busy for good after Linux-side `disp-*` experiments; nouveau's probe fails too ("core827d allocation failed: -16") | a supervisor stage dropped (a test hook) left the core channel busy (`0x610200` = `0x8f0d0008`) | `nv50tool --force post` brings the engine back to the VBIOS's idle state; the picture then needs the VBIOS's own x86 display init, i.e. a VM start (2026-11-08) |
 | The first `native-set` of a session finds the engine wedged (0x6194e8 = 0x803, INTR_1 bit 8, head 0 at 800x525) | the state a FULL release leaves on Linux | one `nv50tool disp-init`, not `post --force` (2026-11-08). A Linux-side hazard only: in the VM the VBIOS answers the handover |
 | The VM stops in the card's option ROM at boot: no signal, the CPU in real mode at 0000:0003 with ES=C000; after `hmp system_reset` Windows loads its VxDs (the VxD's serial lines come) but the System VM loops in the BIOS (V86, segment F000) with the output off and nv50.drv never starts | seen once, 2026-11-14 16:53, at the restart after a graceful shutdown (cycle.sh, the fifth VM start of that host boot); the cause is not known | `vmctl.py hmp quit`, then a fresh start (run-win98.sh or cycle.sh): it booted normally |

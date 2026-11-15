@@ -542,6 +542,14 @@ aids): the VBIOS there is another build (`docs/hw/card.md`).
 
 ## 12. On the card under Linux
 
+Run on card B, 2026-11-15: 12.1, 12.2 and 12.4 (L1 to L4), results in
+`docs/hw/display.md` ("Recovering a wedged engine", "What survives the
+VM's POST"). 12.4 found item 1's cause outside the engine (a pending
+interrupt with PMC_INTR_EN left on); `DispTest` kind 6 was not needed,
+the storm guard is not in that path. 12.2's stage choice is `nv50tool
+--skip-super-at 2|3`, its single failing init `--fail-init-count 1`.
+12.3 is not run.
+
 `make hw-test` first (a card nothing has used since the host booted, or
 after the recovery of `docs/environment.md` 4.5; never while the VM
 runs). Then, with `nv50tool`:
