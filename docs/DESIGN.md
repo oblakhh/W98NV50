@@ -144,9 +144,12 @@ the measured facts are in `docs/hw/bringup.md`):
   arena, readable and writable from ring 3 in every process. The core
   hands the linear address to the client.
 - **Ownership.** A client marks its buffers as a process's (`BO_OWN`);
-  channels are never owned. The VxD hooks process termination and frees
-  what a crashed game left behind, once the GPU is idle and the display
-  no longer shows the buffers.
+  the OpenGL ICD, which runs in the game's own process, also marks its
+  channel (`CHAN_OWN`, since 2026-11-15, docs/plans/opengl-plan.md); the
+  GDI and DirectDraw channels are never owned. The VxD hooks process
+  termination and frees what a crashed game left behind, the channel
+  first and only once the GPU is idle on it, the buffers once the display
+  no longer shows them.
 
 **Submission path.** Ring-3 clients write methods straight into their
 mapped pushbuffer and kick the channel by writing the IB put pointer in

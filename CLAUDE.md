@@ -48,7 +48,10 @@ while the VM runs.
 
 1. **Caps follow passing tests.** Never advertise a shader version, texture
    format, or multisample type in `hal32/d3d/init.c` without a passing
-   conformance test in `shader/tests` or `tests/sdk`.
+   conformance test in `shader/tests` or `tests/sdk`; likewise no OpenGL
+   extension, pixel format or `GL_MAX_*` value in `gl/caps.c` without a
+   passing `gl-gpu` scene and `gltest` case (docs/plans/opengl-plan.md
+   section 6).
 2. **core/ and shader/ compile with both GCC and Open Watcom.** C99 subset:
    no VLAs, no compound literals, no `_Static_assert`, no non-constant
    initialisers for local structs/arrays, fixed-width types from

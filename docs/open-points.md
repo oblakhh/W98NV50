@@ -406,8 +406,9 @@ left open:
   vertices of a primitive share their w, and w = 0 is dropped. The
   fixed-function vertex generator takes the input w as 1, Direct3D's
   rule (shader/frontend/ffvs.c gen_transform); GL needs a new key bit
-  (the input w as given) in the shared generator, a change for the
-  lead to decide. None of the plan's games calls glVertex4 (5.1).
+  (the input w as given) in the shared generator. Decided 2026-11-15:
+  deferred until a program needs it (none of the plan's games calls
+  glVertex4, 5.1; the key bit would touch the D3D path's generator).
 - **glClear under a partial stencil write mask** clears every stencil
   bit (logged once). Whether CLEAR_BUFFERS honours STENCIL_FRONT_MASK is
   not measured; Mesa's state tracker draws a quad for masked clears.
