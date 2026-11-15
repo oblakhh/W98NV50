@@ -197,6 +197,11 @@ so the same `NVLOG` afterwards collects them too. If nvlog says
 "nv50core.vxd is not loaded", the driver did not start at all in this
 boot (see section 8).
 
+The DOS programs in `BENCH\` (`VGATEST`, `LFBTEST`) write their answers
+to the screen and to `C:\VGATEST.LOG` and `C:\LFBTEST.LOG` instead.
+`LFBTEST` needs `DOS4GW.EXE` from the same folder: start it from there
+(`CD C:\NVLEGACY\BENCH`, then `LFBTEST`).
+
 ## 7. The log on a serial cable (later)
 
 With a null-modem cable from COM1 to another machine (115200 baud, 8N1,

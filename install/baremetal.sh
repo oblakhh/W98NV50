@@ -49,6 +49,11 @@ bin build/dos/pcidump/PCIDUMP.EXE BENCH/PCIDUMP.EXE
 # a DOS program in mode 13h and VBE 0101h, for the full-screen DOS box (tools/dos/vgatest)
 tools/dos/vgatest/build.sh >/dev/null
 bin build/dos/vgatest/VGATEST.EXE BENCH/VGATEST.EXE
+# a DOS program in a VBE linear-framebuffer mode (tools/dos/lfbtest), 32-bit:
+# the DOS/4GW extender goes next to it (run it from BENCH\)
+tools/dos/lfbtest/build.sh >/dev/null
+bin build/dos/lfbtest/LFBTEST.EXE BENCH/LFBTEST.EXE
+bin build/dos/lfbtest/DOS4GW.EXE BENCH/DOS4GW.EXE
 txt drv16/nv50.inf          NV50.INF
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG
