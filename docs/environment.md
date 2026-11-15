@@ -525,7 +525,8 @@ Live `savevm` does not work with a passed-through device.
 | `dx9c` | DirectX 9.0c installed |
 | `clean-install` | VBEMP at 1024x768x32 on the passed-through card (2026-11-01 20:10) |
 | `p2-base` | `clean-install` plus COM1 disabled and the boot menu, taken after a clean power-off (2026-11-01 21:30); the base for installing nv50; without the dev loop's AUTOEXEC.BAT line |
-| `nv50-d1` | nv50.drv (D1, unaccelerated) installed (2026-11-01); the latest named snapshot |
+| `nv50-d1` | nv50.drv (D1, unaccelerated) installed (2026-11-01) |
+| `nv50-stab-2026-11-15` | the stabilisation track's guest (2026-11-15 13:31, after a clean Start > Shut Down): nv50 through DEVCOPY, the benchmarks and games on C:, nvagent and nvinput, DirectX 9.0c; the latest named snapshot |
 
 There is no snapshot with vmdisp9x's vesamini: with vesamini active the
 guest never finishes shutting down (black screen after the DRV's

@@ -746,6 +746,21 @@ makes the edges exact), 2026-11-08:
   dark in practice: 4F02 answered 014F after our FULL release in the VM
   (2026-11-08, and 2026-11-14 with an intact VBIOS image), and the
   shutdown after it did not power the VM off.
+- **After two failed native sets no release lets the VBIOS set a VBE mode**
+  (the i3, card A, VBIOS 62.92.89.00.07, 2026-11-15; `DispTest` 0x0102 at
+  the re-take after a DOS box, the recovery ladder's give-up B, then
+  nv50.drv's VBE fallback for mode 0118h): with `DispFallback` 0 (the
+  engine initialised again without a mode, released LEAVE: 0x610200
+  `490a001b`, 0x6194e8 0, SOR 0, head 0 at the placeholder `00050008`),
+  2 (released LEAVE as it was, the same registers) and 1 (released FULL:
+  0x610200 `49070008`, 0x6194e8 `0x803`, INTR_1 bit 8) the VBIOS's 4F02h
+  answers 014F every time, the capture card shows no signal, Windows runs
+  on, and a restart through nvremote comes back in under a minute in all
+  three (the VM's hung shutdown after FULL, 2026-11-08, does not happen
+  here). So the VBIOS refuses the mode set from our engine without a mode
+  whether the channel is running or deactivated; what it does take is our
+  engine with a mode up (every DOS box). What it checks first is M4 of
+  docs/plans/display-recovery-plan.md (a trace of the failing 4F02h).
 - **From the busy-for-good wedge** (stale stage 2, above): `nv50tool
   --force post` (script 0 resets every engine with 0x200 = 0) brings it
   back to the VBIOS's idle state (0x610200 = `0x48000008`, 0x610030 = 0,

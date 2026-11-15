@@ -1,18 +1,25 @@
 # Phase 8: OpenGL
 
 Plan, 2026-11-15 (phase 8, `docs/roadmap.md`). Target games, named by the
-owner: **Quake 2, Quake III Arena, Return to Castle Wolfenstein**. Written
+owner: **Quake 2, Quake III Arena, Return to Castle Wolfenstein** (the
+first group, gates 8.0-8.5), and, added by the owner on 2026-11-15
+(section 13, D2): **Jedi Knight II, Star Trek: Elite Force, Medal of
+Honor: Allied Assault, Soldier of Fortune II, American McGee's Alice**
+(Quake III-engine games), **Unreal and Unreal Tournament** (their OpenGL
+renderer, OpenGLDrv), **Serious Sam: The First Encounter and The Second
+Encounter**, and **Unreal Tournament 2003** in OpenGL mode (gates
+8.6-8.9; sections 5.3, 5.4 and the later rows of sections 7 to 11). Written
 from the code, the documents and the games' published source, before
 anything ran in the guest or on the card: nothing in this plan has been
 measured for OpenGL. What is on record is cited; what is taken from the
 references or the literature is marked **unverified** and collected in
 section 11 with the step that settles it. No driver code exists yet.
 
-This plan **departs from `docs/DESIGN.md`** in one point (goal 7, the
-phase table, `docs/roadmap.md` row 8: "an OpenGL ICD through Mesa's nv50
-driver"). It keeps the ICD and drops Mesa as the implementation. Section
-3 gives the reasons; the owner decides (section 13, decision D1), and
-DESIGN.md and the roadmap are changed only after that.
+This plan departed from `docs/DESIGN.md` as it stood (goal 7: "an OpenGL
+ICD through Mesa's nv50 driver"): it keeps the ICD and drops Mesa as the
+implementation. Section 3 gives the reasons. **The owner decided for the
+native driver on 2026-11-15** (section 13, D1); DESIGN.md and the roadmap
+say so since commit 5991a79.
 
 ## 0. Summary
 
@@ -48,7 +55,22 @@ DESIGN.md and the roadmap are changed only after that.
 - **Order:** probe (G0) → a triangle on the card from Linux (G1) → the
   ICD shell in Windows (G2) → Quake 2 in a window (gate 8.1) → full
   screen (8.2) → Quake III Arena (8.3) → Return to Castle Wolfenstein
-  (8.4) → the bare-metal PC and the soak (8.5).
+  (8.4) → the bare-metal PC and the soak (8.5) → the other Quake
+  III-engine games (8.6) → Unreal and Unreal Tournament (8.7) → Serious
+  Sam (8.8) → Unreal Tournament 2003 (8.9).
+- **What the added games add** (5.4): little for the Quake III-engine
+  group (a few entry points, `GL_EXT_texture_edge_clamp`); for the
+  others `GL_EXT_texture_env_combine`, the texture matrix, more texture
+  formats, `glGenTextures`, a fast depth read-back, and for Unreal
+  Tournament 2003 most likely GL lighting, texture coordinate
+  generation, cube maps and precompressed S3TC textures. The
+  fixed-function generators already have the D3D forms of all of these
+  (stage operations up to `LERP` and `DOTPRODUCT3`, eight stages,
+  lights, coordinate generation and transforms, cube maps, DXT1-5 in the
+  HAL); the work is the GL front and the tests. Only Jedi Knight II,
+  Serious Sam (engine 1.10) and Unreal Tournament's first OpenGLDrv have
+  published renderer source; the rest is **unverified** until the
+  binaries are read and run (5.3).
 
 ## 1. What exists today
 
@@ -224,13 +246,15 @@ desktop mode set through nv50.drv; OpenGL adds nothing to it.
 
 ## 3. Decision: a native GL 1.1 driver, not Mesa (departure from DESIGN.md)
 
-DESIGN.md goal 7 says "an OpenGL ICD through Mesa's nv50 driver on the
-same core". The ICD stays. Mesa as the implementation is dropped for
+DESIGN.md goal 7 said "an OpenGL ICD through Mesa's nv50 driver on the
+same core" (decided for this section on 2026-11-15, D1). The ICD stays. Mesa as the implementation is dropped for
 phase 8, for these reasons:
 
 1. **The targets are fixed-function GL 1.1 with a handful of
-   extensions** (section 5): no GLSL, no lighting, no display lists, no
-   texture coordinate generation. Mesa's value is everything above that.
+   extensions** (section 5): no GLSL, no display lists; lighting and
+   texture coordinate generation only for Unreal Tournament 2003, in the
+   fixed-function forms the generators already have for Direct3D (5.4).
+   Mesa's value is everything above that.
 2. **Mesa's nv50 driver does not arrive alone.** It needs Gallium's
    auxiliary library, Mesa's GL state machine, the GLSL compiler and NIR,
    the C++ code generator (40471 lines, `ref/mesa/src/gallium/drivers/
@@ -525,7 +549,8 @@ through `SETTINGS_GET`, read at context creation and at most every
   first context: `GlOff` (offer no pixel formats: the system's software
   renderer takes over, the A/B for "is it our driver"), `GlLog` (state
   dumps per frame), `GlClampSpec`, `GlExtOff` (a string of extension
-  names not to report, for testing the games' fallback paths).
+  names not to report, for testing the games' fallback paths),
+  `GlCensus` (5.3: what a game asks for and calls).
 
 ## 5. The GL subset, from the games' sources
 
@@ -616,6 +641,209 @@ colour-index mode, 1D textures, `glDrawArrays`.
 | `GL_ATI_pn_triangles` | Wolfenstein single player (`:1033`; cvar default 0) | curved-surface tessellation | none | not offered |
 | `WGL_3DFX_gamma_control` | Quake III (`:1090`), Wolfenstein (`:1006`) | gamma through the GL driver | GDI's `SetDeviceGammaRamp` (4.6) | not offered |
 
+### 5.3 The games added on 2026-11-15
+
+Three have published renderer source (section 14); the lists are in
+`tmp/glplan/work/` (`jk2.set`, `ss.set`, `ut432/`). For the others
+nothing below is from their code: it is what the engine family and
+common knowledge suggest, marked **unverified**, and settled by step G15
+(reading the owner's binaries on the host) and by the ICD's own log when
+the game runs (below).
+
+**How the real binaries settle it (G15, and at every gate).**
+
+1. `tools/linux/glstrings.py` (new, host only, read-only on the owner's
+   copies): the extension names (`GL_`/`WGL_` followed by a vendor
+   prefix) and `gl*`/`wgl*` function names found as strings in each
+   game's executables and renderer DLLs, and the OpenGL imports of each
+   PE file. All these engines bind GL through `GetProcAddress` by name
+   and look extensions up by name, so both lists are in the files as
+   text. The output goes into `docs/compat.md` per game.
+2. In the guest, with the registry switch `GlCensus` = 1: the ICD logs
+   every name asked of `DrvGetProcAddress` (found or not), every table
+   entry at its first call, every enum value it does not know at
+   `glEnable`, `glTexEnv*`, `glTexParameter*`, `glTexImage2D` (internal
+   format, format, type), `glGet*` and `glHint`, the pixel format the
+   game set, and at `DrvDeleteContext` a count per table entry. Together
+   with the stubs' "not implemented" lines (4.7) one run of a game gives
+   its real subset.
+3. `GlExtOff` (4.8) hides extensions one at a time to see each fallback
+   path of the binary.
+
+**Jedi Knight II: Jedi Outcast** (source: Raven's GPL release of 2013,
+`Jedi-Outcast/repo/code/`; the renderer is Quake III's, C++).
+
+- Driver: `r_glDriver` default `opengl32` (`renderer/tr_types.h:216`),
+  `LoadLibrary(dllname)` (`win32/win_qgl.cpp:3184`), GDI's pixel-format
+  functions, generic formats rejected (`win32/win_glimp.cpp:133`,
+  `:259`); `r_stencilbits` default 8 (`renderer/tr_init.cpp:979`).
+  Gamma through `SetDeviceGammaRamp` only (`win32/win_gamma.cpp:121`).
+- Entry points beyond Quake III and Wolfenstein: `glColor4ub`,
+  `glDrawArrays` (`GL_QUADS`, `renderer/tr_quicksprite.cpp:76`),
+  `glFrustum`, `glNormal3fv` (`tr_shade.cpp:50`), `glPointSize`,
+  `glRotatef`; with its extension `glPointParameterfEXT`/`fvEXT`
+  (weather effects, `tr_worldeffects.cpp:1744-1750`).
+- Extensions: `GL_ARB_multitexture` (`win_glimp.cpp:1135`),
+  `GL_EXT_compiled_vertex_array` (`:1173`), `GL_EXT_texture_env_add`
+  (`:1070`), `GL_EXT_texture_filter_anisotropic` (`:1090`, default on),
+  `WGL_EXT_swap_control` (`:1120`), `GL_EXT_texture_edge_clamp`
+  (`:1113`: `GL_CLAMP` becomes `GL_CLAMP_TO_EDGE`,
+  `renderer/tr_image.cpp:976`), `GL_EXT_point_parameters` (`:1196`),
+  `GL_ARB_texture_compression` with `GL_EXT_texture_compression_s3tc`,
+  or `GL_S3_s3tc` (`:948-1043`, default on; the game passes uncompressed
+  texels, `tr_image.cpp:605-640`). All optional.
+
+**Star Trek: Voyager - Elite Force, Soldier of Fortune II, American
+McGee's Alice, Medal of Honor: Allied Assault** (no engine source; the
+published SDKs hold game code only). **Unverified**, from the engine
+family:
+
+- All four are Quake III-engine games and are expected to load
+  `opengl32` through the same `r_glDriver` code, pick pixel formats the
+  same way and use the Quake III entry points.
+- Elite Force (2000) is close to Quake III 1.17-1.2x: expected to need
+  nothing beyond gate 8.3.
+- Soldier of Fortune II (2002) is Raven's engine of the same generation
+  as Jedi Knight II: the Jedi Knight II list is the working assumption
+  (edge clamp, point parameters, S3TC by default, anisotropy).
+- Alice (2000, Ritual's FAKK2 branch of Quake III) and Allied Assault
+  (2002, a later branch of the same code): renderer changes by Ritual
+  and 2015 that no published source shows (terrain, their own model and
+  shader code). Whether they use anything beyond multitexture, compiled
+  vertex arrays, `texture_env_add`/`texture_env_combine` and S3TC is not
+  known here.
+
+**Unreal Tournament and Unreal** (source: Epic's public source release
+of Unreal Tournament 432, the file `OpenGLDrv/Src/OpenGL.cpp` of commit
+2f3027c in `surreal/repo`, copied to `tmp/glplan/work/ut432/`; 1400
+lines).
+
+- Driver: `LoadLibraryA("OpenGL32.dll")` (`OpenGL.cpp:27`, `:555`), all
+  functions by `GetProcAddress`; GDI's `ChoosePixelFormat` with 16 bits
+  colour, 16 depth, no stencil for 16-bit modes and 24 colour, 32 depth,
+  8 stencil otherwise (`:739-759`), `SetPixelFormat`, `SwapBuffers`
+  (`:1029`); `wglCreateContext`, `wglMakeCurrent`, `wglDeleteContext`,
+  `wglShareLists` between its viewports (`:768`), `wglGetProcAddress`;
+  `ChangeDisplaySettings` (`:704-734`).
+- Entry points (45): immediate mode only, every polygon a
+  `GL_TRIANGLE_FAN` (`:1085-1365`), lines; beyond the first group's
+  list: `glGenTextures`, `glTexParameteri`, `glMultMatrixf`, `glFlush`,
+  and for the editor's hit testing `glRenderMode(GL_SELECT)`,
+  `glSelectBuffer`, `glInitNames`, `glPushName`, `glPopName` (`:981`).
+  Textures `GL_RGBA8` from RGBA bytes, or 8-bit paletted.
+- Extensions it looks for (`OpenGlFuncs.h:387-468`): `GL_ARB_multitexture`
+  (optional, `UseMultiTexture`, `OpenGL.cpp:820`),
+  `GL_EXT_paletted_texture` (optional, `:822`), `GL_EXT_bgra`,
+  `GL_S3_s3tc`, `GL_EXT_compiled_vertex_array`, `WGL_EXT_swap_control`,
+  `GL_WIN_swap_hint`, `GL_SGIS_multitexture`, `GL_EXT_clip_volume_hint`,
+  `EXT_point_parameters`, `SGI_cull_vertex`. It runs with none.
+- **Unverified:** which OpenGLDrv the owner's copies hold. The 432
+  source is the first renderer; the retail patches 436 and the Game of
+  the Year edition carry a rewritten one (the revision list at the head
+  of the later file in the same repository names vertex arrays, one-pass
+  fog, detail textures, gamma, S3TC textures from the second CD), which
+  by that later source uses `glDrawArrays`/`glDrawElements`,
+  `glColorPointer`, `glTexCoordPointer`, `glFog*`, `glPolygonOffset`,
+  `GL_EXT_texture_env_combine`, `GL_EXT_secondary_color`,
+  `GL_EXT_texture_lod_bias` and **precompressed** S3TC through
+  `glCompressedTexImage2DARB`. That later file (commit 5f5dab3) is a
+  community continuation and is an upper bound, not the retail code.
+  Unreal (226/227) ships an older OpenGLDrv of the same origin; no
+  source read.
+
+**Serious Sam: The First Encounter and The Second Encounter** (source:
+Croteam's GPL release of Serious Engine 1.10, `Serious-Engine/repo/
+Sources/Engine/Graphics/`). **Unverified:** that the retail engines
+(1.00-1.07) call what 1.10 calls; the source is later than both games.
+
+- Driver: `LoadLibraryA("OPENGL32.DLL")` (`Gfx_OpenGL.cpp:763-773`); the
+  `wgl*` exports of the system DLL for pixel formats
+  (`wglChoosePixelFormat`, `wglSetPixelFormat`, `:203-212`, `:348-355`):
+  colour 16 or 32, depth and stencil by `gap_iDepthBits`/
+  `gap_iStencilBits` (default 0 = as colour, no stencil;
+  `GfxLibrary.cpp:187-188`); a generic format is reported as software
+  (`Gfx_OpenGL.cpp:363-364`). `WGL_ARB_extensions_string` and
+  `WGL_ARB_pixel_format` are asked for by address and used only for
+  multisampling (`:233-286`). Gamma through `SetDeviceGammaRamp`
+  (`GfxLibrary.cpp:1878`).
+- Entry points beyond the first group's list: `glDrawArrays`,
+  `glFrontFace`, `glGenTextures`, `glGetTexEnviv`,
+  `glGetTexLevelParameteriv` (the internal format a texture really got,
+  its component sizes, whether it is compressed; `Gfx_wrapper.cpp:448`),
+  `glIsEnabled`, `glMultMatrixf`, `glPixelStorei` (pack and unpack
+  alignment), `glTexEnvi`, `glTexParameteri`, and the **texture matrix**
+  (`glMatrixMode(GL_TEXTURE)`, `Gfx_wrapper_OpenGL.cpp:834`). State
+  read-backs with `glGetIntegerv`/`glGetFloatv` for its state cache
+  (blend factors, depth function and mask, cull mode, front face).
+  `glPolygonMode` with `GL_POINT` and `GL_LINE`; polygon offset for
+  fill, line and point. Texture formats `GL_RGB5`, `GL_RGB5_A1`,
+  `GL_RGBA4`, `GL_RGB4`, `GL_RGB8`, `GL_RGBA8`, `GL_LUMINANCE8`,
+  `GL_LUMINANCE8_ALPHA8`.
+- **Depth read-back in the frame:** lens flares test visibility with
+  `glReadPixels(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT)` per flare
+  point (`DepthCheck.cpp:77`) unless `GL_NV_occlusion_query` is there
+  (`Gfx_OpenGL.cpp:670-679`).
+- Extensions: `GL_ARB_multitexture` **together with**
+  `GL_EXT_texture_env_combine` or neither (`:556-560`): the combine mode
+  is used for 2x modulation (`GL_COMBINE_RGB_EXT` = `GL_MODULATE`,
+  `GL_RGB_SCALE_EXT` 2, `Gfx_wrapper_OpenGL.cpp:986-988`);
+  `GL_EXT_texture_lod_bias` (`:588`), `GL_EXT_texture_filter_anisotropic`
+  (`:600`), `GL_EXT_compiled_vertex_array` (`:611`),
+  `WGL_EXT_swap_control` with `wglGetSwapIntervalEXT` (`:621-624`),
+  `GL_EXT_texture_edge_clamp` (`:657`), `GL_EXT_clip_volume_hint`
+  (`:660`), `GL_ARB_texture_compression` with S3TC, FXT1 or `GL_S3_s3tc`
+  (`:571-574`; uncompressed texels in), `GL_ATI_pn_triangles`,
+  `GL_3DFX_multisample`, `GL_NV_occlusion_query`. All optional.
+
+**Unreal Tournament 2003** (OpenGL mode; no source). **Unverified**
+throughout; what is commonly known of Unreal Engine 2's OpenGLDrv:
+
+- It is selected in `UT2003.ini` (`RenderDevice=OpenGLDrv.
+  OpenGLRenderDevice`); the default on Windows is Direct3D, which this
+  driver's HAL serves.
+- The engine is built around the Direct3D 7/8 fixed-function pipeline
+  and its OpenGL renderer mirrors it: vertex arrays (with a vertex-buffer
+  extension where one exists: `GL_ARB_vertex_buffer_object` in the later
+  patches, `GL_NV_vertex_array_range` or `GL_ATI_vertex_array_object`
+  before), hardware lighting (`glLight*`, `glMaterial*`, normals),
+  texture coordinate generation and texture matrices (environment maps,
+  projectors), `GL_ARB_multitexture` with `GL_EXT/ARB_texture_env_combine`
+  (and possibly `GL_ARB_texture_env_dot3`), cube maps
+  (`GL_ARB_texture_cube_map`), fog, stencil, and textures stored as
+  DXT1/3/5 on disk and uploaded precompressed
+  (`GL_ARB_texture_compression` + `GL_EXT_texture_compression_s3tc`).
+  Whether it runs at all without S3TC, and whether it needs a vertex
+  program extension, is not known here.
+
+### 5.4 What the added games add to the subset, and what already covers it
+
+| Addition | Needed by | In the hardware and the existing code | New work |
+| --- | --- | --- | --- |
+| `glColor4ub`, `glNormal3fv`, `glDrawArrays`, `glFrustum`, `glRotatef`, `glPointSize`, `glMultMatrixf`, `glFlush`, `glTexEnvi`, `glTexParameteri`, `glGenTextures`, `glIsEnabled`, `glFrontFace`, `glPixelStorei` | Jedi Knight II, Unreal Tournament, Serious Sam | nothing new below `gl/` | small entry points; `glPixelStorei` extends the texel and read-back conversion (alignment, row length) |
+| `GL_EXT_texture_edge_clamp` | Jedi Knight II, Serious Sam (Soldier of Fortune II expected) | the sampler's clamp-to-edge, already what `GL_CLAMP` maps to (D3) | one enum and a `tex` scene |
+| State read-back (`glGetIntegerv`/`glGetFloatv`/`glGetTexEnviv`/`glIsEnabled` for current state) | Serious Sam | the state tracker | a table-driven `glGet` over the tracker, tested on the host |
+| `glGetTexLevelParameteriv` | Serious Sam | - | answers from the texture object: width, height, the internal format as asked, component sizes of what is stored, `GL_TEXTURE_COMPRESSED_ARB` 0 |
+| Texture formats `GL_LUMINANCE8`, `GL_LUMINANCE8_ALPHA8` (and alpha, intensity) | Serious Sam; Quake 2's mono lightmaps | the HAL's texture path has no luminance format today; Mesa's `nv50_formats.c` lists L8 and L8A8 for the sampler | TIC formats or swizzles for them, checked against Mesa and on the card; `ffmap` rows for those base formats |
+| The texture matrix | Serious Sam, Unreal Tournament 2003 | the generators' texture transform (`tc_xform`, `tc_proj`, `keys.h:235-236`) | the third matrix stack per unit, `ffmap`, scenes |
+| `GL_EXT_texture_env_combine` (REPLACE, MODULATE, ADD, ADD_SIGNED, INTERPOLATE; sources texture, constant, primary colour, previous; colour and alpha operands; RGB and alpha scale 1, 2, 4) | Serious Sam (required for its multitexture path), the later Unreal Tournament renderer, Unreal Tournament 2003 | the pixel key's stage operations: `MODULATE`, `MODULATE2X`, `MODULATE4X`, `ADD`, `ADDSIGNED`, `ADDSIGNED2X`, `SUBTRACT`, `LERP`, `DOTPRODUCT3`, arguments with complement and alpha-replicate, a per-stage `CONSTANT` argument (`keys.h:98-135`), all run on the card in the fixed-function suite | `ffmap` from combine state to stage operations; where D3D has no form (a scale of 2 or 4 on ADD or INTERPOLATE, an alpha operand as a colour source in a position D3D cannot express) a new key field with its interpreter test; whether the per-stage constant is implemented in `ffps.c` or only numbered is checked first |
+| `GL_ARB_texture_env_dot3` | Unreal Tournament 2003 (possibly) | `DOTPRODUCT3` | with the combine work |
+| More than two texture units | Unreal Tournament 2003, the later Unreal Tournament renderer (detail textures, fog in one pass) | eight stages in the keys, eight on the HAL | the immediate-mode layout and array binding per unit; `GL_MAX_TEXTURE_UNITS_ARB` follows the `mtex` scenes (2, then 4) |
+| GL lighting and materials, normals, `glColorMaterial` | Unreal Tournament 2003 (expected) | the vertex generator's lights (directional, point, spot; 8), material sources, local viewer (`keys.h:210-224`), in D3D's formulas | GL's differences: the spotlight's exponent, the specular half-vector and shininess rule, attenuation and the global ambient with the two-sided and separate-specular switches. New key bits and formulas in `ffvs.c`, each against the interpreter and a reference written from the GL specification |
+| Texture coordinate generation (object linear, eye linear, sphere map; reflection and normal map with cube maps) | Unreal Tournament 2003 (expected) | the generator's camera-space normal, position, reflection vector and sphere map (`keys.h:165-169`) | object-linear and eye-linear planes are a matrix on the position: expressed through the transform; scenes |
+| Cube maps (`GL_ARB_texture_cube_map`) | Unreal Tournament 2003 (expected) | cube textures with mip levels in the HAL (`d3d8test`), Mesa's cube layout, the measured rule that faces need clamp-to-edge | the GL texture target, six-face completeness, scenes |
+| Precompressed S3TC (`glCompressedTexImage2DARB`, `GL_ARB_texture_compression` + `GL_EXT_texture_compression_s3tc`) | Unreal Tournament 2003 (expected to depend on it), the later Unreal Tournament renderer with the second CD's textures | DXT1-5 textures in the HAL (blocks copied as they are) | the upload of ready blocks is the HAL's path. The extension also obliges the driver to **compress** when a game passes plain texels with an S3TC internal format (Quake III, Wolfenstein, Jedi Knight II, Serious Sam do that when they see it): that needs an encoder. Decision D6 (section 13) |
+| A vertex-buffer extension (`GL_ARB_vertex_buffer_object` or a vendor one) | Unreal Tournament 2003 (optional there as far as known) | buffer objects in VRAM, the vertex ring | not offered: plain vertex arrays are every engine's fallback. Offered only if the binary refuses to run without one |
+| Fog, polygon offset, stencil, clip planes, anisotropy, point parameters, LOD bias (`GL_EXT_texture_lod_bias`) | several | gates 8.3/8.4; the sampler's LOD bias as Direct3D's `MIPMAPLODBIAS` | LOD bias: one sampler field and a scene |
+| A fast depth read-back of single pixels inside the frame | Serious Sam (every frame with lens flares), Quake III with `r_flares` | `glReadPixels` of G9 kicks and waits for the whole frame so far | 5 to 20 synchronous waits a frame cap the frame rate. Options, measured at G19: the read as it is; `GL_NV_occlusion_query` (the 3D class counts samples: `SAMPLECNT_ENABLE`, `QUERY_GET`, `core/hw/nv50_3d.h:1197`, `:1903`; Mesa `nv50_query_hw.c`) offered after a `query` scene passes, which moves the game to its asynchronous path |
+| Selection mode (`glRenderMode(GL_SELECT)` and the name stack) | Unreal Tournament's editor only | - | `glRenderMode` answers 0 hits; the name-stack calls are accepted. The editor is outside the gates |
+| `wglShareLists` across windows | Unreal Tournament | planned in 4.7 | `gltest` share case |
+| `WGL_ARB_extensions_string`, `WGL_ARB_pixel_format`, `wglGetSwapIntervalEXT` | Serious Sam (optional) | - | `wglGetSwapIntervalEXT` with swap control; the ARB pair not offered (forced FSAA comes from the tab) |
+
+Not offered for any game: paletted textures, `GL_ATI_pn_triangles`,
+`GL_3DFX_*`, `GL_WIN_swap_hint`, `GL_SGI_cull_vertex`, FXT1,
+`GL_EXT_clip_volume_hint` (a hint; may be added with an empty
+implementation and a trivial scene if a binary insists).
+
 ## 6. Rule 1 for OpenGL
 
 **The rule.** `nv50gl.dll` reports an extension name (in `GL_EXTENSIONS`
@@ -681,6 +909,33 @@ software renderer where the game allows it (`gl_allow_software`,
 `r_allowSoftwareGL`), and screenshots from a known-good machine if the
 owner has one.
 
+**The added games under rule 1.** Scene groups added with their steps:
+`edge`, `get` (state and texture-level read-back), `lum`, `texmat`,
+`combine` (every operation, source, operand and scale the games use,
+against a reference written from the extension's text), `dot3`, `mtex4`,
+`light` (GL's lighting against a reference from the specification),
+`texgen`, `cube`, `s3tc` (ready blocks; with an encoder, its error bound),
+`query`, `lodbias`, `drawarrays`, `pixelstore`.
+
+What stays unreported when its scene does not pass or the feature is not
+built, and the path the game then takes (from the sources where there
+are any; **unverified** for the binaries without source):
+
+| Not reported | Game | Its fallback |
+| --- | --- | --- |
+| S3TC (both forms), until D6 | Quake III, Wolfenstein, Jedi Knight II, Serious Sam (and by expectation Elite Force, Soldier of Fortune II, Alice, Allied Assault) | uncompressed textures: more VRAM, same picture |
+| | Unreal Tournament (later renderer) | the standard textures instead of the second CD's S3TC set |
+| | Unreal Tournament 2003 | unknown: it may convert on the CPU or refuse. This is the one case where a missing extension may stop a game (risk, section 10) |
+| `GL_EXT_texture_env_combine` | Serious Sam | single texturing, every layer its own pass (`Gfx_OpenGL.cpp:556-560` drops multitexture too) |
+| | Unreal Tournament (later renderer) | no detail textures, 1x blending |
+| | Unreal Tournament 2003 | unknown; expected to be required |
+| `GL_NV_occlusion_query` | Serious Sam | lens flares through `glReadPixels` of the depth buffer |
+| `GL_EXT_point_parameters` | Jedi Knight II (Quake 2) | weather points without attenuation (Quake 2: triangles) |
+| `GL_EXT_paletted_texture` | Unreal, Unreal Tournament | RGBA8 textures |
+| A vertex-buffer extension | Unreal Tournament 2003 | plain vertex arrays |
+| `GL_ATI_pn_triangles`, `GL_3DFX_*`, `WGL_ARB_pixel_format` | Serious Sam, Wolfenstein | none needed |
+| GL lighting not passing `light` | Unreal Tournament 2003 | none: lighting is GL 1.1 core and cannot be hidden. Gate 8.9 does not pass without it |
+
 ## 7. Phases and gates (for `docs/roadmap.md`, phase 8)
 
 Phase 8 starts when the stabilisation track's remaining items are done
@@ -699,9 +954,22 @@ recorded.
 | **8.5** Bare metal and soak | G13 | the three timedemos on the i3 540 PC; 30 minutes of each game without a log line of the kinds above; 3DMark2001 SE within its run-to-run spread of the score before phase 8 (the HAL is unchanged or its move in G3 is free) | the i3's log, the scores |
 
 Optional steps between 8.4 and 8.5, each with its own small gate and no
-effect on the phase's exit: G11 forced FSAA, G12 the rest of GL 1.1 as
-programs ask for it, `GL_SGIS_multitexture` and
+effect on the gates: G11 forced FSAA, `GL_SGIS_multitexture` and
 `GL_EXT_point_parameters` for Quake 2.
+
+**The added games (owner, 2026-11-15).** Gates 8.0-8.5 stand as they
+are. The phase's exit is gate 8.9. Each gate below runs in the VM and
+then on the i3 PC, with the same log rule as section 6 (no "not
+implemented" line, no `FAULT`, no fence timeout), the `GlCensus` list of
+the game in `docs/compat.md`, and the owner's eyes on the picture.
+Before each group's work starts, G15 has read that group's binaries.
+
+| Gate | Work | Exit criterion | Evidence |
+| --- | --- | --- | --- |
+| **8.6** Quake III-engine games | G15, G16: Jedi Knight II, Elite Force, Soldier of Fortune II, Alice, Allied Assault | each game starts with its default settings, loads its first level (single player) or a multiplayer map and is played for ten minutes by the owner; where the game replays demos, a timedemo at 1024x768x32 completes (Jedi Knight II and Soldier of Fortune II multiplayer and Elite Force's Holomatch take Quake III's `timedemo 1; demo <name>`; Alice and Allied Assault: a fixed scene with the game's frame counter, three readings); each extension the game uses off once through its own cvar; `gltest edge drawarrays` and, if reported, `points` 0 failures. A game whose binary needs something this plan does not list gets its own step before its row is signed; the other games' rows do not wait for it | per game: console or counter fps, screenshots, the census |
+| **8.7** Unreal and Unreal Tournament | G17, G18: OpenGLDrv as shipped with the owner's copies, set in the game's `.ini` | Unreal: the opening castle fly-by with `timedemo 1` at 1024x768x32. Unreal Tournament: the intro fly-by with `timedemo 1` and a botmatch on one fixed map, at 16 and 32 bits; windowed and full screen, mode changes from the game's menu; multitexture on and off in the `.ini`; a second viewport's context sharing textures does not fail. If the copy carries the later renderer: its detail textures and one-pass fog switched on only with `combine` passing | fps lines from the log, screenshots, the census |
+| **8.8** Serious Sam | G19, G20: The First Encounter and The Second Encounter | each game's own demo with its benchmark report at 1024x768x32 (the engine's demo profile, `dem_bProfile`; the menu's demo otherwise), in the "normal" and the "quality" rendering presets; lens flares visible and occluded correctly; `gltest get lum texmat combine lodbias pixelstore` 0 failures (and `query` if reported); with `combine` unreported the games complete the same demo single-textured | the engine's benchmark report, screenshots, the census |
+| **8.9** Unreal Tournament 2003 | G21, G22: OpenGL mode | the game's own benchmark (its Benchmark folder's fly-by and botmatch runs) completes at 1024x768x32 with default detail; a botmatch of ten minutes; the same fly-by on the Direct3D renderer of this driver as the reference picture and number; `gltest light texgen cube mtex4` (and `s3tc`, `dot3` if reported) 0 failures | benchmark results for OpenGL and Direct3D side by side, screenshots, the census |
 
 ## 8. Steps
 
@@ -723,9 +991,17 @@ this plan before going on.
 | G9 | `glReadPixels` for depth and stencil; `glCallList` as an accepted no-op for an undefined list; Quake III | **gate 8.3** |
 | G10 | Fog; `GL_EXT_texture_filter_anisotropic`; `GL_NV_fog_distance` if its scene passes; `glHint`; Wolfenstein | `gltest fog aniso fogdist`; **gate 8.4** |
 | G11 (optional) | Forced FSAA from the tab: a multisampled back buffer and the resolving copy | `gltest basic` at 2x, 4x, 8x; edge samples against `core/msaa.h`'s model |
-| G12 (optional, by demand) | The rest of GL 1.1, in the order programs ask: lighting and materials (GL's model differs from D3D's in the specular term and the spotlight: new key bits and formulas in `shader/frontend/ffvs.c`, tested against the interpreter like every other), texture coordinate generation and the texture matrix, `GL_BLEND` environment, alpha/luminance/intensity textures, display lists, `glDrawPixels`/`glCopyPixels`/`glBitmap`, attribute stacks, `glDrawArrays`, `glGenTextures`, 1D textures | each with its scenes; `docs/open-points.md` holds what is still a stub |
+| G12 (by demand; parts of it are pulled into G16-G21 by the added games) | The rest of GL 1.1, in the order programs ask: lighting and materials (GL's model differs from D3D's in the specular term and the spotlight: new key bits and formulas in `shader/frontend/ffvs.c`, tested against the interpreter like every other), texture coordinate generation and the texture matrix, `GL_BLEND` environment, alpha/luminance/intensity textures, display lists, `glDrawPixels`/`glCopyPixels`/`glBitmap`, attribute stacks, `glDrawArrays`, `glGenTextures`, 1D textures | each with its scenes; `docs/open-points.md` holds what is still a stub |
 | G13 | The bare-metal kit (`make baremetal`) with nv50gl.dll; the i3 runs; the soak | **gate 8.5** |
-| G14 | Documents (section 12) | |
+| G14 | Documents (section 12) for the first group | |
+| G15 | `tools/linux/glstrings.py` and the `GlCensus` switch (5.3); the tool run over every added game's files from the owner's games directory; a first census run of each game on whatever the driver has by then (it may fail early: the log still names what was asked) | `make test` (the tool on a fixture PE file); per game a table in `docs/compat.md`: driver name, pixel format request, extensions looked for, entry points bound and called. The unverified rows of 5.3 are rewritten from it, and this plan's 5.4 corrected before G16 |
+| G16 | The Quake III-engine group: `glColor4ub`, `glNormal3fv` (accepted, unused without lighting), `glDrawArrays`, `glFrustum`, `glRotatef`, `glPointSize`, `GL_EXT_texture_edge_clamp`; `GL_EXT_point_parameters` if its scene passes; whatever G15 found for Alice and Allied Assault, each as its own commit and scene | `gltest edge drawarrays points`; **gate 8.6** game by game |
+| G17 | For the first Unreal renderer: `glGenTextures`, `glTexParameteri`, `glMultMatrixf`, `glFlush`, `wglShareLists` across windows, the select-mode calls accepted; pixel format selection for its 24/32/8 and 16/16/0 requests checked with `gltest pf` | Unreal and Unreal Tournament with the 432-level renderer |
+| G18 | `GL_EXT_texture_env_combine` (and `GL_ARB_texture_env_combine` under the same test): `ffmap` from combine state, new key fields where D3D has no form, units 3 and 4, `GL_EXT_texture_lod_bias`, fog with multitexture, `GL_EXT_secondary_color` only if G15 shows the shipped renderer needs it | `make test` (interpreter), `gl-gpu` and `gltest combine mtex4 lodbias`; **gate 8.7** |
+| G19 | For Serious Sam: table-driven `glGet*`, `glIsEnabled`, `glGetTexEnviv`, `glGetTexLevelParameteriv`, `glPixelStorei`, `glFrontFace`, `glTexEnvi`, luminance and luminance-alpha textures, the texture matrix, polygon mode point and line with their offsets, `wglGetSwapIntervalEXT` | `gltest get lum texmat pixelstore` |
+| G20 | The depth read-back inside a frame: measured with the demo; then either left, or `GL_NV_occlusion_query` over the 3D class's sample counter (checked against Mesa's `nv50_query_hw.c`, first on the card) | `gl-gpu query`, `gltest query`; **gate 8.8** |
+| G21 | For Unreal Tournament 2003, in the order G15's census gives: GL lighting and materials in `ffvs.c` (new key bits, the interpreter, the card), texture coordinate generation, cube maps, `GL_ARB_texture_env_dot3`, precompressed S3TC and the encoder per D6, a vertex-buffer extension only if the game refuses without | each with its scenes on the host, the card and in the guest: `light texgen cube dot3 s3tc` |
+| G22 | Unreal Tournament 2003's runs, the comparison with the Direct3D renderer, the i3 | **gate 8.9**; documents |
 
 ## 9. Performance: what to expect
 
@@ -759,6 +1035,29 @@ Nothing is measured. The reasoning:
 - Measurements follow `docs/testing.md` 4.3: a quiet host, builds
   compared back to back, three runs each.
 
+**The added games** (expectations, nothing measured):
+
+- The Quake III-engine group draws like Quake III with heavier scenes
+  (Jedi Knight II, Soldier of Fortune II and Allied Assault are 2002
+  games): expected well above 100 frames a second at 1024x768x32; the
+  gate asks for a completed run and at least 60.
+- Unreal and Unreal Tournament's first renderer is immediate mode, one
+  triangle fan per polygon, with a texture bind per surface: its speed is
+  the cost of `glBegin`/`glVertex`/`glEnd` and of state changes, the same
+  path as Quake 2. Expected above 100 in the fly-bys; gate 60.
+- Serious Sam is built to scale and reads its own state cache and the
+  depth buffer: with synchronous depth reads each flare costs a full
+  drain of the frame so far, and scenes with many flares can fall to a
+  few tens of frames a second until G20. Gate: 60 on the demo's average
+  after G20; the number before G20 is recorded as the reason for it.
+- Unreal Tournament 2003 has the same content on this driver's Direct3D
+  path, which is the yardstick: **the OpenGL fly-by and botmatch within
+  20 % of the Direct3D results on the same build**, both recorded. A
+  larger gap is looked into with the profile before the gate is signed.
+  Without a vertex-buffer extension the game's static meshes are copied
+  into the vertex ring every frame; if that is the gap, a buffer
+  extension becomes G21's last item.
+
 ## 10. Risks
 
 | Risk | Consequence | Mitigation |
@@ -773,27 +1072,42 @@ Nothing is measured. The reasoning:
 | Scope creep: "an ICD" invites every OpenGL program | open-ended work | the phase's exit is the three games; G12 is by demand and outside the gates; stubs make every gap visible |
 | Float depth with GL's polygon offset units and `glDepthRange` tricks (Quake 2's weapon depth hack, `gl_ztrick`) | z-fighting or decals through walls | `gltest xform` covers offsets and ranges; the HAL's ZBIAS experience (units in steps of the asked format) applies |
 | No S3TC | Wolfenstein and Quake III load uncompressed textures: more VRAM, longer uploads | 1 GiB card; measured at 8.4; an encoder can follow if the owner wants the extension |
+| Five of the eleven added titles have no published renderer source (Elite Force, Soldier of Fortune II, Alice, Allied Assault, Unreal Tournament 2003), Unreal's is unread, and the two with source differ from the retail builds (Serious Engine 1.10 against 1.00-1.07, Unreal Tournament 432 against 436) | the lists in 5.3 are wrong or incomplete; work appears at the gate | G15 before each group; `GlCensus` and the stubs in every run; gate 8.6 is signed game by game |
+| Unreal Tournament 2003 needs GL lighting, coordinate generation, cube maps and combine at once, and perhaps S3TC or a vertex-buffer extension to start at all | gate 8.9 is the largest single piece of the phase and its size is not known until G15 | it is last; everything it needs is built and tested under earlier gates or as separate scenes first; the game's Direct3D renderer already runs on this driver, which gives a reference picture and a number, and is the answer if the owner stops the OpenGL mode short |
+| GL lighting differs from Direct3D's in formulas the generators implement for D3D | wrong shading in Unreal Tournament 2003; or a change that disturbs the D3D path | new key bits, never a changed meaning of an existing one; the fixed-function suite (8110 checks) and `d3dtest` stay the regression gate for every `ffvs.c` change |
+| S3TC: reporting it obliges compression of plain texels, which five games would then use by default | slow level loads or visible artefacts across games that ran well without it | D6; if an encoder is built, `GlExtOff` and a tab or registry default decide per installation; the earlier gates are re-run with S3TC on before it is reported by default |
+| Synchronous depth reads in Serious Sam | low frame rates in flare-heavy scenes | G20: measure, then the occlusion query |
+| Many games, each with its own driver-name checks, hardware tables and workarounds keyed on `GL_VENDOR`/`GL_RENDERER` (Serious Sam and Unreal read them) | a path chosen for a card that is not ours | the strings are fixed in 4.7; G15 lists each binary's vendor strings; a per-application override of the reported strings is added only on evidence |
+| Texture memory with eleven games and no compression | VRAM pressure at high detail | the heap is about 975 MiB; `BO_STATS` in the gate logs; the ICD answers `GL_OUT_OF_MEMORY` and logs, never hangs |
 | The CPU cost of the ICD's entry path under Windows 98's `OPENGL32.DLL` dispatch | lower frame rates than expected | section 9's order of suspects; the profile (`hal32/prof.c`'s method) can be linked into the ICD |
 
 ## 11. Unverified, and what settles each
 
 | # | Assumption | Source | Settled by |
 | --- | --- | --- | --- |
-| U1 | Windows 98 SE's `OPENGL32.DLL` is present in the VM and on the i3 and loads ICDs through `OPENGL_GETINFO` and `OpenGLdrivers` | `ref/vmdisp9x/control.c`, `ref/softgpu` | G0 (strings in the DLL), G2 (it loads ours) |
+| U1 | Windows 98 SE's `OPENGL32.DLL` is present in the VM and on the i3 and loads ICDs through `OPENGL_GETINFO` and `OpenGLdrivers` | `ref/vmdisp9x/control.c`, `ref/softgpu` | G0 (strings in the DLL), G2 (it loads ours). **G0, 2026-11-15** (VM and i3 alike): OPENGL32.DLL is NT 4's, version 4.0.1381.4 (753808 bytes, 1999-04-24); it holds `Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers` (capital D, single-byte; the NT key as UTF-16 too), all 18 `Drv*` names including `DrvValidateVersion` and `DrvSetCallbackProcs`, `MCD32.DLL` and `DCIMAN32.dll`. No OpenGLDrivers key exists yet. GDI32's `ExtEscape(QUERYESCSUPPORT)` for 0x1100-0x1102 answers -1 with error 87 while the same call for nv50.drv's own escapes (0x0C03, 0x4E3A) reaches the driver: GDI may filter the OpenGL escapes; G2 sees whether `OPENGL_GETINFO` itself reaches nv50.drv |
 | U2 | The escape's answer is `{2, 1, name in single bytes}` in a 532-byte buffer | `ref/vmdisp9x/control.c:66-91` | G2; if the name must be wide, the log shows the lookup failing and the form is switched |
 | U3 | The `Drv*` set, signatures and call order match ReactOS's loader and Mesa's `gldrv.h` (written for NT) on Windows 9x; `DrvSetContext`'s table has 336 entries in that order | `ref/reactos/.../icdload.c`, `ref/mesa/.../gldrv.h` | G2: the ICD logs every export call with its arguments; `gltest basic` exercises entries from the table's start, middle and end |
 | U4 | GDI's pixel-format functions and `SwapBuffers` reach the ICD; the system appends its generic formats after ours | literature | G2: `gltest pf` lists what GDI describes |
 | U5 | Whether the ICD is entered with the Win16 lock held, and on which thread | - | G2: the HAL lock's census method in the ICD's log |
-| U6 | `GetRandomRgn(hdc, rgn, SYSRGN)` works on Windows 98 and in which coordinates | Microsoft's documentation | G0 |
-| U7 | USER's rectangle calls and one ioctl per swap cost little | - | G0 timing |
+| U6 | `GetRandomRgn(hdc, rgn, SYSRGN)` works on Windows 98 and in which coordinates | Microsoft's documentation | G0. **Settled 2026-11-15**: it works (GDI32 exports it, at bff24ea2) and returns the visible region in the DC's coordinates, not the screen's as on NT: a window whose client starts at 104,123 and whose right half is covered gives 0,0-156,213; a quarter covered gives two rectangles; GetWindowDC's region is relative to the window's corner |
+| U7 | USER's rectangle calls and one ioctl per swap cost little | - | G0 timing. **Settled 2026-11-15** (the i3): GetClientRect + ClientToScreen 45 ns, GetRandomRgn + GetRegionData 109 ns, one GET_INFO DeviceIoControl 595 ns (VM 890 ns): a swap's bookkeeping costs about a microsecond |
 | U8 | The linear addresses the VxD returns (pushbuffer, control page, BAR1) are writable from an ordinary process's ring 3, as they are for the HAL in the shared arena and for the tools | the HAL and `tools/win98` use them | G2's first kick |
 | U9 | Winding, the provoking vertex (`PROVOKING_VERTEX_LAST`) and the 2D engine reading a block-linear source for the swap behave as Mesa's code implies | `ref/mesa/.../nv50_state.c`, `nv50_surface.c`; `shader-gpu rtcopy` covers the copy direction the HAL uses | G1 on the card |
 | U10 | Which timedemos the owner's copies hold (`demo1.dm2`, `four.dm_68` or `demo001`, `checkpoint`) and that Wolfenstein's single player can replay a demo | the games' sources and common use | the owner's copies at each gate; where no demo exists the gate is the level played by the owner |
 | U11 | The published sources match what the retail executables call | section 14 | the stubs' log lines in the gate runs |
+| U12 | Elite Force, Soldier of Fortune II, Alice and Allied Assault load `opengl32` and choose pixel formats as Quake III does, and use the entry points and extensions 5.3 assumes | the engine family | G15 (strings and imports), the census at gate 8.6 |
+| U13 | Which OpenGLDrv the owner's Unreal and Unreal Tournament copies carry, and what the later one calls | the 432 source; the community continuation's file as an upper bound | G15, the census at gate 8.7 |
+| U14 | Serious Sam's retail engines call what Serious Engine 1.10 calls | the 1.10 source | G15, the census at gate 8.8 |
+| U15 | Unreal Tournament 2003's OpenGL renderer: what it requires (S3TC, combine, a vertex-buffer or program extension), that it runs under Windows 98 SE in OpenGL mode, and that its benchmark runs with it | common knowledge only | G15; a first census run early, on the driver of gate 8.4, so that G21's order is known long before it starts |
+| U16 | The per-stage constant argument, `LERP` and `DOTPRODUCT3` of the pixel key behave as GL's combine needs (operand order, the bias and scale of DOT3) | `shader/frontend/keys.h`, `FF.md` | G18's host tests against the extension's text, then the card |
+| U17 | The 3D class's sample counter gives exact counts on this card with the HAL's and the ICD's contexts switching | Mesa `nv50_query_hw.c` | `gl-gpu query` |
+| U18 | Which demos and benchmarks the added games' copies hold | common use | the owner's copies at each gate; a fixed scene with the frame counter otherwise |
 
 ## 12. Documents when done (and at the decision)
 
-- At decision D1: `docs/DESIGN.md` goal 7, the architecture paragraph
+- At decision D1 (done by the lead, commit 5991a79; the roadmap's row 8
+  still needs gates 8.6-8.9 and the extended game list): `docs/DESIGN.md` goal 7, the architecture paragraph
   ("A future OpenGL ICD (Mesa's nv50 driver)") and the phase table;
   `docs/roadmap.md` scope, row 8 with gates 8.0-8.5, the OpenGL track;
   `CLAUDE.md` "Current phase" when phase 8 starts.
@@ -809,34 +1123,76 @@ Nothing is measured. The reasoning:
 
 ## 13. For the owner
 
-**Decisions.**
+**Decisions taken (2026-11-15).**
 
-- **D1.** Native GL 1.1 driver instead of Mesa's nv50 for phase 8
-  (section 3). This changes DESIGN.md.
-- **D2.** The phase's exit is the three games (gates 8.1-8.5); OpenGL
-  beyond them is by demand (G12), not part of the phase.
-- **D3.** `GL_CLAMP` behaves as clamp-to-edge by default (4.5).
-- **D4.** No S3TC extension in phase 8 (5.2).
-- **D5.** Whether G0 (a read-only probe in the VM) may run before the
-  stabilisation track's last items are closed, so that the plan's
-  unverified points are settled early.
+- **D1, decided:** a native GL driver, not Mesa's nv50 (section 3).
+  DESIGN.md and the roadmap are updated (commit 5991a79).
+- **D2, decided and extended:** the phase covers Quake 2, Quake III
+  Arena and Return to Castle Wolfenstein (gates 8.0-8.5) **and** Jedi
+  Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault,
+  Soldier of Fortune II, American McGee's Alice (8.6), Unreal and Unreal
+  Tournament with OpenGLDrv (8.7), Serious Sam: The First Encounter and
+  The Second Encounter (8.8) and Unreal Tournament 2003 in OpenGL mode
+  (8.9). The phase's exit is gate 8.9. OpenGL beyond these games stays
+  by demand (G12).
+- **D3, decided:** `GL_CLAMP` behaves as clamp-to-edge by default (4.5).
+- **D4, decided:** no S3TC extension in the first group's gates (5.2).
+- **D5, decided:** G0, the read-only probe, may run now
+  (`tools/win98/glprobe` is being written).
+
+**Decisions still open.**
+
+- **D6. S3TC for the later gates.** Unreal Tournament 2003 is expected
+  to want its DXT textures uploaded as they are, and the later Unreal
+  Tournament renderer uses the second CD's S3TC textures. Reporting the
+  extension also makes Quake III-engine games and Serious Sam ask the
+  driver to compress their textures. Options: (a) stay without S3TC and
+  see at G15 whether Unreal Tournament 2003 runs so; (b) report it with
+  ready-block upload and a simple encoder in the driver, after the
+  earlier gates are re-run with it; (c) as (b) but off by default, on
+  through the tab or the registry. The plan assumes (a) until G15's
+  census of Unreal Tournament 2003, then proposes (b) or (c) with
+  numbers.
+- **D7. How far gate 8.9 goes** if Unreal Tournament 2003's OpenGL mode
+  turns out to need a vertex or fragment program extension: stop at the
+  Direct3D renderer for that game, or extend the plan. Asked only if G15
+  finds it.
 
 **To provide.**
 
-- The games, on the games disk (`tools/vm/make-games.sh`, `~/Games`) and
-  later on the i3: Quake 2, Quake III Arena, Return to Castle
-  Wolfenstein, as full copies or as the free demo versions (the Quake 2
-  demo, the Quake III Arena demo, the Wolfenstein single-player and
-  multiplayer demos). The demos need no CD key. Which versions and patch
-  levels they are goes into `docs/compat.md`; the full games give the
-  standard timedemos (`demo1`, `four`, `checkpoint`), which is what
-  published numbers refer to.
-- The eye sign-off at each gate (picture against a reference), as for
-  the Direct3D gates.
-- If available, screenshots or a recording of the same demos on a
+- The games on the games disk (`tools/vm/make-games.sh`, `~/Games`) and
+  later on the i3, as full copies or free demo versions; demos need no
+  CD key. The version and patch level of each goes into
+  `docs/compat.md`. Full copies give the standard timedemos and
+  benchmarks that published numbers refer to.
+
+  | Game | Free demo that would do for a first run | What only the full game gives |
+  | --- | --- | --- |
+  | Quake 2 | the Quake 2 demo | `demo1`/`demo2` of the full game |
+  | Quake III Arena | the Quake III Arena demo | `demo four` (point release 1.32) |
+  | Return to Castle Wolfenstein | the single-player and multiplayer demos | `checkpoint` (multiplayer patch) |
+  | Jedi Knight II | its demo | the multiplayer demo playback |
+  | Star Trek: Elite Force | its demos (single player, Holomatch) | - |
+  | Soldier of Fortune II | its demos | - |
+  | American McGee's Alice | its demo | - |
+  | Medal of Honor: Allied Assault | its demos | - |
+  | Unreal | none known | the castle fly-by |
+  | Unreal Tournament | its demo | the Game of the Year edition's second CD (S3TC textures), patch 436 |
+  | Serious Sam, both Encounters | their demos / the public test | the full demos and benchmark |
+  | Unreal Tournament 2003 | its demo | the Benchmark folder's full set of maps |
+
+  Which of these demos exist for download and run under Windows 98 SE is
+  not checked here; the owner's own copies are what counts.
+- For G15, the installed game directories readable on the host (the
+  tool only reads them).
+- The eye sign-off at each gate, as for the Direct3D gates; for Unreal
+  Tournament 2003 the comparison with its Direct3D renderer on this
+  driver.
+- If available, screenshots or a recording of the same scenes on a
   machine with a vendor driver, as the reference picture.
 
-Nothing to buy; no root access beyond what the VM tools already have.
+Nothing to buy beyond games the owner does not have; no root access
+beyond what the VM tools already have.
 
 ## 14. Sources read for this plan
 
@@ -850,6 +1206,21 @@ The lists derived from them are in `tmp/glplan/work/`.
 | `Quake-III-Arena/repo` | `https://github.com/id-Software/Quake-III-Arena.git` | dbe4ddb10315479fc00086f08e25d968b4b43c49 | Quake III Arena 1.32b, GPL: `code/renderer/`, `code/win32/win_glimp.c`, `win_qgl.c`, `win_gamma.c` |
 | `RTCW-SP/repo` | `https://github.com/id-Software/RTCW-SP.git` | 70951bc71b730efe6bcb07db7ae76ef0c4ae7c14 | Return to Castle Wolfenstein single player, GPL: `src/renderer/`, `src/win32/` |
 | `RTCW-MP/repo` | `https://github.com/id-Software/RTCW-MP.git` | 937b209a3c14857bea09a692545c59ac1a241275 | the multiplayer source; its extension list is the single player's without the ATI and anisotropy checks |
+
+Added for the games of 2026-11-15 (same rules, same day):
+
+| Directory | From | Commit | What |
+| --- | --- | --- | --- |
+| `Jedi-Outcast/repo` | `https://github.com/grayj/Jedi-Outcast.git` (a mirror of Raven's GPL release of 2013) | 85f58467344d3ccbc6e2501a9af573ff4488a898 | Jedi Knight II: `code/renderer/`, `code/win32/win_glimp.cpp`, `win_qgl.cpp`, `win_gamma.cpp` (some files are not UTF-8: `grep -a`) |
+| `Serious-Engine/repo` | `https://github.com/Croteam-official/Serious-Engine.git` | b408e88a16fd01aa1cfd0e0a999c86c2c1437c9e | Serious Engine 1.10, GPL: `Sources/Engine/Graphics/Gfx_OpenGL.cpp`, `Gfx_wrapper_OpenGL.cpp`, `Gfx_OpenGL_Textures.cpp`, `DepthCheck.cpp`, `GfxLibrary.cpp` |
+| `surreal/repo` (full history) | `https://github.com/stephank/surreal.git` | de288ffe9dd96abe9218630098cb6de8fe2b436c; the file read is `OpenGLDrv/Src/OpenGL.cpp` at commit 2f3027c ("Import Unreal Tournament 432 public source code"), extracted to `tmp/glplan/work/ut432/` | Epic's public source of Unreal Tournament 432 with the first OpenGLDrv. The repository's head holds a community continuation of the renderer (commit 5f5dab3 onwards), used only as an upper bound for the later retail renderer. Epic's release is a partial, source-available release, not GPL: read for facts, nothing is copied from it |
+
+Not found as published renderer source, so nothing was downloaded:
+Star Trek: Elite Force, Soldier of Fortune II, American McGee's Alice,
+Medal of Honor: Allied Assault (game-code SDKs only), Unreal, Unreal
+Tournament 436's renderer, Unreal Tournament 2003. Community
+re-implementations of some of these exist on the ioquake3 base; they
+are not the retail code and were not read.
 
 id Software's own releases were read rather than ioquake3 and iortcw:
 they are the code of the Windows executables that run on Windows 98,

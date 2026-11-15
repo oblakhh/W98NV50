@@ -1073,6 +1073,41 @@ observed: a DX8-level driver announces no query types and none arrived.
 - **The TSC** was calibrated at 3202 MHz against `Get_System_Time` over 50
   ms (2026-11-01).
 
+## 15a. OpenGL: OPENGL32.DLL and the ICD
+
+Measured with `glprobe` (tools/win98/glprobe, docs/plans/opengl-plan.md
+step G0), the same in the VM and on the i3, 2026-11-15:
+
+- **Windows 98 SE ships NT 4's OPENGL32.DLL**: version 4.0.1381.4,
+  753808 bytes, dated 1999-04-24. It contains the ICD loader's strings:
+  `Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers` (capital
+  D) and the NT key as UTF-16, the 18 `Drv*` entry names including
+  `DrvValidateVersion` and `DrvSetCallbackProcs`, `MCD32.DLL` and
+  `DCIMAN32.dll`. No `OpenGLDrivers` key exists on either system.
+- **GDI32 4.10.0.2225 forwards pixel formats to OPENGL32 by name**: it
+  holds "OPENGL32" and `wglChoosePixelFormat`, `wglDescribePixelFormat`,
+  `wglGetPixelFormat`, `wglSetPixelFormat`, `wglSwapBuffers`; a
+  `DescribePixelFormat` before anything loaded OPENGL32 answers 0
+  (error 126), after `LoadLibrary("OPENGL32")` 24 formats.
+- **Today's OpenGL is Microsoft's software one**: 24 generic formats (8
+  of them `SUPPORT_OPENGL` with `DRAW_TO_WINDOW`), a game's request
+  (32-bit colour, depth 24, stencil 8, double-buffered) and Quake 2's
+  (24, 32, 0) both get index 3 (generic, depth 32, `SWAP_COPY`);
+  `GL_RENDERER` "GDI Generic", version 1.1.0, extensions
+  `GL_WIN_swap_hint GL_EXT_bgra GL_EXT_paletted_texture`; no
+  `wglSwapIntervalEXT`, no multitexture, no compiled vertex arrays.
+- **The OpenGL escapes**: `ExtEscape(QUERYESCSUPPORT)` for 0x1100
+  (OPENGL_CMD), 0x1101 (OPENGL_GETINFO) and 0x1102 answers -1 with error
+  87 (the 16-bit `Escape` 0), while the same call for nv50.drv's own
+  escapes (DCICOMMAND 0x0C03: 256, NV50_ESC_SETTINGS 0x4E3A: 1) reaches the
+  driver. Whether `OPENGL_GETINFO` itself reaches the display driver is
+  open (the plan's step G2).
+- **`GetRandomRgn(hdc, rgn, SYSRGN)` works and is DC-relative**: a
+  window's visible region comes back in the DC's coordinates (NT: the
+  screen's): a client at 104,123 with its right half covered gives
+  0,0-156,213. Costs: GetClientRect + ClientToScreen 45 ns,
+  GetRandomRgn + GetRegionData 109 ns, one GET_INFO ioctl 595 ns (i3).
+
 ## 16. Open
 
 Everything still unknown about the runtime is in

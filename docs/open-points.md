@@ -85,9 +85,11 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      4F02 answered 014F after the FULL release and the shutdown then hung
      (`docs/hw/display.md` "Recovering a wedged engine"). The new give-up
      (B: an engine re-initialised without a mode, released LEAVE;
-     `DispFallback` 0/1/2 chooses) is in since 2026-11-15; which one
-     lights the screen is M3 of the recovery plan, to be seen with the
-     capture card (the i3).
+     `DispFallback` 0/1/2 chooses) is in since 2026-11-15. On the i3 none
+     of the three lights the screen: 4F02h answers 014F after each, the
+     restart works after each (`docs/hw/display.md` "Recovering a wedged
+     engine"). Next: M4, a trace of the failing 4F02h, or a fallback that
+     does not depend on the VBIOS (a native set of a safe mode).
 
 Also in this track:
 
@@ -429,8 +431,5 @@ Also in this track:
   at about 1 MB a minute (`rep outsw` to port 0x1F0, QEMU mostly idle).
   Worth checking the IDE driver's DMA mode or another disk controller in
   `tools/vm/run-win98.sh`.
-- **No offline snapshot since phase 2** (`nv50-d1` is the latest named
-  one); the guest has the benchmarks on C: and the drivers through
-  DEVCOPY. Take one with the VM off.
 - **The null-modem link** for the bare-metal PC is untried
   (`docs/environment.md`).
