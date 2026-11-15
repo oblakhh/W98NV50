@@ -1,0 +1,340 @@
+# GLDISPATCHTABLE (OpenGL 1.1, 336 entries) in table order: index, name without the gl
+# prefix, return type, parameters. Snapshot of ref/mesa/src/gallium/frontends/wgl/gldrv.h
+# (Mesa b3dc6dc) made by tools/gen/gldispatch.py extract; checked against it and against
+# ReactOS's opengl32 glfuncs.h by `gldispatch.py check-ref` (make gen-check).
+0	NewList	void	GLuint list, GLenum mode
+1	EndList	void	void
+2	CallList	void	GLuint list
+3	CallLists	void	GLsizei n, GLenum type, const GLvoid *lists
+4	DeleteLists	void	GLuint list, GLsizei range
+5	GenLists	GLuint	GLsizei range
+6	ListBase	void	GLuint base
+7	Begin	void	GLenum mode
+8	Bitmap	void	GLsizei width, GLsizei height, GLfloat xorig, GLfloat yorig, GLfloat xmove, GLfloat ymove, const GLubyte *bitmap
+9	Color3b	void	GLbyte red, GLbyte green, GLbyte blue
+10	Color3bv	void	const GLbyte *v
+11	Color3d	void	GLdouble red, GLdouble green, GLdouble blue
+12	Color3dv	void	const GLdouble *v
+13	Color3f	void	GLfloat red, GLfloat green, GLfloat blue
+14	Color3fv	void	const GLfloat *v
+15	Color3i	void	GLint red, GLint green, GLint blue
+16	Color3iv	void	const GLint *v
+17	Color3s	void	GLshort red, GLshort green, GLshort blue
+18	Color3sv	void	const GLshort *v
+19	Color3ub	void	GLubyte red, GLubyte green, GLubyte blue
+20	Color3ubv	void	const GLubyte *v
+21	Color3ui	void	GLuint red, GLuint green, GLuint blue
+22	Color3uiv	void	const GLuint *v
+23	Color3us	void	GLushort red, GLushort green, GLushort blue
+24	Color3usv	void	const GLushort *v
+25	Color4b	void	GLbyte red, GLbyte green, GLbyte blue, GLbyte alpha
+26	Color4bv	void	const GLbyte *v
+27	Color4d	void	GLdouble red, GLdouble green, GLdouble blue, GLdouble alpha
+28	Color4dv	void	const GLdouble *v
+29	Color4f	void	GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha
+30	Color4fv	void	const GLfloat *v
+31	Color4i	void	GLint red, GLint green, GLint blue, GLint alpha
+32	Color4iv	void	const GLint *v
+33	Color4s	void	GLshort red, GLshort green, GLshort blue, GLshort alpha
+34	Color4sv	void	const GLshort *v
+35	Color4ub	void	GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha
+36	Color4ubv	void	const GLubyte *v
+37	Color4ui	void	GLuint red, GLuint green, GLuint blue, GLuint alpha
+38	Color4uiv	void	const GLuint *v
+39	Color4us	void	GLushort red, GLushort green, GLushort blue, GLushort alpha
+40	Color4usv	void	const GLushort *v
+41	EdgeFlag	void	GLboolean flag
+42	EdgeFlagv	void	const GLboolean *flag
+43	End	void	void
+44	Indexd	void	GLdouble c
+45	Indexdv	void	const GLdouble *c
+46	Indexf	void	GLfloat c
+47	Indexfv	void	const GLfloat *c
+48	Indexi	void	GLint c
+49	Indexiv	void	const GLint *c
+50	Indexs	void	GLshort c
+51	Indexsv	void	const GLshort *c
+52	Normal3b	void	GLbyte nx, GLbyte ny, GLbyte nz
+53	Normal3bv	void	const GLbyte *v
+54	Normal3d	void	GLdouble nx, GLdouble ny, GLdouble nz
+55	Normal3dv	void	const GLdouble *v
+56	Normal3f	void	GLfloat nx, GLfloat ny, GLfloat nz
+57	Normal3fv	void	const GLfloat *v
+58	Normal3i	void	GLint nx, GLint ny, GLint nz
+59	Normal3iv	void	const GLint *v
+60	Normal3s	void	GLshort nx, GLshort ny, GLshort nz
+61	Normal3sv	void	const GLshort *v
+62	RasterPos2d	void	GLdouble x, GLdouble y
+63	RasterPos2dv	void	const GLdouble *v
+64	RasterPos2f	void	GLfloat x, GLfloat y
+65	RasterPos2fv	void	const GLfloat *v
+66	RasterPos2i	void	GLint x, GLint y
+67	RasterPos2iv	void	const GLint *v
+68	RasterPos2s	void	GLshort x, GLshort y
+69	RasterPos2sv	void	const GLshort *v
+70	RasterPos3d	void	GLdouble x, GLdouble y, GLdouble z
+71	RasterPos3dv	void	const GLdouble *v
+72	RasterPos3f	void	GLfloat x, GLfloat y, GLfloat z
+73	RasterPos3fv	void	const GLfloat *v
+74	RasterPos3i	void	GLint x, GLint y, GLint z
+75	RasterPos3iv	void	const GLint *v
+76	RasterPos3s	void	GLshort x, GLshort y, GLshort z
+77	RasterPos3sv	void	const GLshort *v
+78	RasterPos4d	void	GLdouble x, GLdouble y, GLdouble z, GLdouble w
+79	RasterPos4dv	void	const GLdouble *v
+80	RasterPos4f	void	GLfloat x, GLfloat y, GLfloat z, GLfloat w
+81	RasterPos4fv	void	const GLfloat *v
+82	RasterPos4i	void	GLint x, GLint y, GLint z, GLint w
+83	RasterPos4iv	void	const GLint *v
+84	RasterPos4s	void	GLshort x, GLshort y, GLshort z, GLshort w
+85	RasterPos4sv	void	const GLshort *v
+86	Rectd	void	GLdouble x1, GLdouble y1, GLdouble x2, GLdouble y2
+87	Rectdv	void	const GLdouble *v1, const GLdouble *v2
+88	Rectf	void	GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2
+89	Rectfv	void	const GLfloat *v1, const GLfloat *v2
+90	Recti	void	GLint x1, GLint y1, GLint x2, GLint y2
+91	Rectiv	void	const GLint *v1, const GLint *v2
+92	Rects	void	GLshort x1, GLshort y1, GLshort x2, GLshort y2
+93	Rectsv	void	const GLshort *v1, const GLshort *v2
+94	TexCoord1d	void	GLdouble s
+95	TexCoord1dv	void	const GLdouble *v
+96	TexCoord1f	void	GLfloat s
+97	TexCoord1fv	void	const GLfloat *v
+98	TexCoord1i	void	GLint s
+99	TexCoord1iv	void	const GLint *v
+100	TexCoord1s	void	GLshort s
+101	TexCoord1sv	void	const GLshort *v
+102	TexCoord2d	void	GLdouble s, GLdouble t
+103	TexCoord2dv	void	const GLdouble *v
+104	TexCoord2f	void	GLfloat s, GLfloat t
+105	TexCoord2fv	void	const GLfloat *v
+106	TexCoord2i	void	GLint s, GLint t
+107	TexCoord2iv	void	const GLint *v
+108	TexCoord2s	void	GLshort s, GLshort t
+109	TexCoord2sv	void	const GLshort *v
+110	TexCoord3d	void	GLdouble s, GLdouble t, GLdouble r
+111	TexCoord3dv	void	const GLdouble *v
+112	TexCoord3f	void	GLfloat s, GLfloat t, GLfloat r
+113	TexCoord3fv	void	const GLfloat *v
+114	TexCoord3i	void	GLint s, GLint t, GLint r
+115	TexCoord3iv	void	const GLint *v
+116	TexCoord3s	void	GLshort s, GLshort t, GLshort r
+117	TexCoord3sv	void	const GLshort *v
+118	TexCoord4d	void	GLdouble s, GLdouble t, GLdouble r, GLdouble q
+119	TexCoord4dv	void	const GLdouble *v
+120	TexCoord4f	void	GLfloat s, GLfloat t, GLfloat r, GLfloat q
+121	TexCoord4fv	void	const GLfloat *v
+122	TexCoord4i	void	GLint s, GLint t, GLint r, GLint q
+123	TexCoord4iv	void	const GLint *v
+124	TexCoord4s	void	GLshort s, GLshort t, GLshort r, GLshort q
+125	TexCoord4sv	void	const GLshort *v
+126	Vertex2d	void	GLdouble x, GLdouble y
+127	Vertex2dv	void	const GLdouble *v
+128	Vertex2f	void	GLfloat x, GLfloat y
+129	Vertex2fv	void	const GLfloat *v
+130	Vertex2i	void	GLint x, GLint y
+131	Vertex2iv	void	const GLint *v
+132	Vertex2s	void	GLshort x, GLshort y
+133	Vertex2sv	void	const GLshort *v
+134	Vertex3d	void	GLdouble x, GLdouble y, GLdouble z
+135	Vertex3dv	void	const GLdouble *v
+136	Vertex3f	void	GLfloat x, GLfloat y, GLfloat z
+137	Vertex3fv	void	const GLfloat *v
+138	Vertex3i	void	GLint x, GLint y, GLint z
+139	Vertex3iv	void	const GLint *v
+140	Vertex3s	void	GLshort x, GLshort y, GLshort z
+141	Vertex3sv	void	const GLshort *v
+142	Vertex4d	void	GLdouble x, GLdouble y, GLdouble z, GLdouble w
+143	Vertex4dv	void	const GLdouble *v
+144	Vertex4f	void	GLfloat x, GLfloat y, GLfloat z, GLfloat w
+145	Vertex4fv	void	const GLfloat *v
+146	Vertex4i	void	GLint x, GLint y, GLint z, GLint w
+147	Vertex4iv	void	const GLint *v
+148	Vertex4s	void	GLshort x, GLshort y, GLshort z, GLshort w
+149	Vertex4sv	void	const GLshort *v
+150	ClipPlane	void	GLenum plane, const GLdouble *equation
+151	ColorMaterial	void	GLenum face, GLenum mode
+152	CullFace	void	GLenum mode
+153	Fogf	void	GLenum pname, GLfloat param
+154	Fogfv	void	GLenum pname, const GLfloat *params
+155	Fogi	void	GLenum pname, GLint param
+156	Fogiv	void	GLenum pname, const GLint *params
+157	FrontFace	void	GLenum mode
+158	Hint	void	GLenum target, GLenum mode
+159	Lightf	void	GLenum light, GLenum pname, GLfloat param
+160	Lightfv	void	GLenum light, GLenum pname, const GLfloat *params
+161	Lighti	void	GLenum light, GLenum pname, GLint param
+162	Lightiv	void	GLenum light, GLenum pname, const GLint *params
+163	LightModelf	void	GLenum pname, GLfloat param
+164	LightModelfv	void	GLenum pname, const GLfloat *params
+165	LightModeli	void	GLenum pname, GLint param
+166	LightModeliv	void	GLenum pname, const GLint *params
+167	LineStipple	void	GLint factor, GLushort pattern
+168	LineWidth	void	GLfloat width
+169	Materialf	void	GLenum face, GLenum pname, GLfloat param
+170	Materialfv	void	GLenum face, GLenum pname, const GLfloat *params
+171	Materiali	void	GLenum face, GLenum pname, GLint param
+172	Materialiv	void	GLenum face, GLenum pname, const GLint *params
+173	PointSize	void	GLfloat size
+174	PolygonMode	void	GLenum face, GLenum mode
+175	PolygonStipple	void	const GLubyte *mask
+176	Scissor	void	GLint x, GLint y, GLsizei width, GLsizei height
+177	ShadeModel	void	GLenum mode
+178	TexParameterf	void	GLenum target, GLenum pname, GLfloat param
+179	TexParameterfv	void	GLenum target, GLenum pname, const GLfloat *params
+180	TexParameteri	void	GLenum target, GLenum pname, GLint param
+181	TexParameteriv	void	GLenum target, GLenum pname, const GLint *params
+182	TexImage1D	void	GLenum target, GLint level, GLint components, GLsizei width, GLint border, GLenum format, GLenum type, const GLvoid *pixels
+183	TexImage2D	void	GLenum target, GLint level, GLint components, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels
+184	TexEnvf	void	GLenum target, GLenum pname, GLfloat param
+185	TexEnvfv	void	GLenum target, GLenum pname, const GLfloat *params
+186	TexEnvi	void	GLenum target, GLenum pname, GLint param
+187	TexEnviv	void	GLenum target, GLenum pname, const GLint *params
+188	TexGend	void	GLenum coord, GLenum pname, GLdouble param
+189	TexGendv	void	GLenum coord, GLenum pname, const GLdouble *params
+190	TexGenf	void	GLenum coord, GLenum pname, GLfloat param
+191	TexGenfv	void	GLenum coord, GLenum pname, const GLfloat *params
+192	TexGeni	void	GLenum coord, GLenum pname, GLint param
+193	TexGeniv	void	GLenum coord, GLenum pname, const GLint *params
+194	FeedbackBuffer	void	GLsizei size, GLenum type, GLfloat *buffer
+195	SelectBuffer	void	GLsizei size, GLuint *buffer
+196	RenderMode	GLint	GLenum mode
+197	InitNames	void	void
+198	LoadName	void	GLuint name
+199	PassThrough	void	GLfloat token
+200	PopName	void	void
+201	PushName	void	GLuint name
+202	DrawBuffer	void	GLenum mode
+203	Clear	void	GLbitfield mask
+204	ClearAccum	void	GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha
+205	ClearIndex	void	GLfloat c
+206	ClearColor	void	GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha
+207	ClearStencil	void	GLint s
+208	ClearDepth	void	GLclampd depth
+209	StencilMask	void	GLuint mask
+210	ColorMask	void	GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha
+211	DepthMask	void	GLboolean flag
+212	IndexMask	void	GLuint mask
+213	Accum	void	GLenum op, GLfloat value
+214	Disable	void	GLenum cap
+215	Enable	void	GLenum cap
+216	Finish	void	void
+217	Flush	void	void
+218	PopAttrib	void	void
+219	PushAttrib	void	GLbitfield mask
+220	Map1d	void	GLenum target, GLdouble u1, GLdouble u2, GLint stride, GLint order, const GLdouble *points
+221	Map1f	void	GLenum target, GLfloat u1, GLfloat u2, GLint stride, GLint order, const GLfloat *points
+222	Map2d	void	GLenum target, GLdouble u1, GLdouble u2, GLint ustride, GLint uorder, GLdouble v1, GLdouble v2, GLint vstride, GLint vorder, const GLdouble *points
+223	Map2f	void	GLenum target, GLfloat u1, GLfloat u2, GLint ustride, GLint uorder, GLfloat v1, GLfloat v2, GLint vstride, GLint vorder, const GLfloat *points
+224	MapGrid1d	void	GLint un, GLdouble u1, GLdouble u2
+225	MapGrid1f	void	GLint un, GLfloat u1, GLfloat u2
+226	MapGrid2d	void	GLint un, GLdouble u1, GLdouble u2, GLint vn, GLdouble v1, GLdouble v2
+227	MapGrid2f	void	GLint un, GLfloat u1, GLfloat u2, GLint vn, GLfloat v1, GLfloat v2
+228	EvalCoord1d	void	GLdouble u
+229	EvalCoord1dv	void	const GLdouble *u
+230	EvalCoord1f	void	GLfloat u
+231	EvalCoord1fv	void	const GLfloat *u
+232	EvalCoord2d	void	GLdouble u, GLdouble v
+233	EvalCoord2dv	void	const GLdouble *u
+234	EvalCoord2f	void	GLfloat u, GLfloat v
+235	EvalCoord2fv	void	const GLfloat *u
+236	EvalMesh1	void	GLenum mode, GLint i1, GLint i2
+237	EvalPoint1	void	GLint i
+238	EvalMesh2	void	GLenum mode, GLint i1, GLint i2, GLint j1, GLint j2
+239	EvalPoint2	void	GLint i, GLint j
+240	AlphaFunc	void	GLenum func, GLclampf ref
+241	BlendFunc	void	GLenum sfactor, GLenum dfactor
+242	LogicOp	void	GLenum opcode
+243	StencilFunc	void	GLenum func, GLint ref, GLuint mask
+244	StencilOp	void	GLenum fail, GLenum zfail, GLenum zpass
+245	DepthFunc	void	GLenum func
+246	PixelZoom	void	GLfloat xfactor, GLfloat yfactor
+247	PixelTransferf	void	GLenum pname, GLfloat param
+248	PixelTransferi	void	GLenum pname, GLint param
+249	PixelStoref	void	GLenum pname, GLfloat param
+250	PixelStorei	void	GLenum pname, GLint param
+251	PixelMapfv	void	GLenum map, GLint mapsize, const GLfloat *values
+252	PixelMapuiv	void	GLenum map, GLint mapsize, const GLuint *values
+253	PixelMapusv	void	GLenum map, GLint mapsize, const GLushort *values
+254	ReadBuffer	void	GLenum mode
+255	CopyPixels	void	GLint x, GLint y, GLsizei width, GLsizei height, GLenum type
+256	ReadPixels	void	GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels
+257	DrawPixels	void	GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels
+258	GetBooleanv	void	GLenum pname, GLboolean *params
+259	GetClipPlane	void	GLenum plane, GLdouble *equation
+260	GetDoublev	void	GLenum pname, GLdouble *params
+261	GetError	GLenum	void
+262	GetFloatv	void	GLenum pname, GLfloat *params
+263	GetIntegerv	void	GLenum pname, GLint *params
+264	GetLightfv	void	GLenum light, GLenum pname, GLfloat *params
+265	GetLightiv	void	GLenum light, GLenum pname, GLint *params
+266	GetMapdv	void	GLenum target, GLenum query, GLdouble *v
+267	GetMapfv	void	GLenum target, GLenum query, GLfloat *v
+268	GetMapiv	void	GLenum target, GLenum query, GLint *v
+269	GetMaterialfv	void	GLenum face, GLenum pname, GLfloat *params
+270	GetMaterialiv	void	GLenum face, GLenum pname, GLint *params
+271	GetPixelMapfv	void	GLenum map, GLfloat *values
+272	GetPixelMapuiv	void	GLenum map, GLuint *values
+273	GetPixelMapusv	void	GLenum map, GLushort *values
+274	GetPolygonStipple	void	GLubyte *mask
+275	GetString	const GLubyte *	GLenum name
+276	GetTexEnvfv	void	GLenum target, GLenum pname, GLfloat *params
+277	GetTexEnviv	void	GLenum target, GLenum pname, GLint *params
+278	GetTexGendv	void	GLenum coord, GLenum pname, GLdouble *params
+279	GetTexGenfv	void	GLenum coord, GLenum pname, GLfloat *params
+280	GetTexGeniv	void	GLenum coord, GLenum pname, GLint *params
+281	GetTexImage	void	GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels
+282	GetTexParameterfv	void	GLenum target, GLenum pname, GLfloat *params
+283	GetTexParameteriv	void	GLenum target, GLenum pname, GLint *params
+284	GetTexLevelParameterfv	void	GLenum target, GLint level, GLenum pname, GLfloat *params
+285	GetTexLevelParameteriv	void	GLenum target, GLint level, GLenum pname, GLint *params
+286	IsEnabled	GLboolean	GLenum cap
+287	IsList	GLboolean	GLuint list
+288	DepthRange	void	GLclampd zNear, GLclampd zFar
+289	Frustum	void	GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar
+290	LoadIdentity	void	void
+291	LoadMatrixf	void	const GLfloat *m
+292	LoadMatrixd	void	const GLdouble *m
+293	MatrixMode	void	GLenum mode
+294	MultMatrixf	void	const GLfloat *m
+295	MultMatrixd	void	const GLdouble *m
+296	Ortho	void	GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar
+297	PopMatrix	void	void
+298	PushMatrix	void	void
+299	Rotated	void	GLdouble angle, GLdouble x, GLdouble y, GLdouble z
+300	Rotatef	void	GLfloat angle, GLfloat x, GLfloat y, GLfloat z
+301	Scaled	void	GLdouble x, GLdouble y, GLdouble z
+302	Scalef	void	GLfloat x, GLfloat y, GLfloat z
+303	Translated	void	GLdouble x, GLdouble y, GLdouble z
+304	Translatef	void	GLfloat x, GLfloat y, GLfloat z
+305	Viewport	void	GLint x, GLint y, GLsizei width, GLsizei height
+306	ArrayElement	void	GLint i
+307	BindTexture	void	GLenum target, GLuint texture
+308	ColorPointer	void	GLint size, GLenum type, GLsizei stride, const GLvoid *pointer
+309	DisableClientState	void	GLenum array
+310	DrawArrays	void	GLenum mode, GLint first, GLsizei count
+311	DrawElements	void	GLenum mode, GLsizei count, GLenum type, const GLvoid *indices
+312	EdgeFlagPointer	void	GLsizei stride, const GLvoid *pointer
+313	EnableClientState	void	GLenum array
+314	IndexPointer	void	GLenum type, GLsizei stride, const GLvoid *pointer
+315	Indexub	void	GLubyte c
+316	Indexubv	void	const GLubyte *c
+317	InterleavedArrays	void	GLenum format, GLsizei stride, const GLvoid *pointer
+318	NormalPointer	void	GLenum type, GLsizei stride, const GLvoid *pointer
+319	PolygonOffset	void	GLfloat factor, GLfloat units
+320	TexCoordPointer	void	GLint size, GLenum type, GLsizei stride, const GLvoid *pointer
+321	VertexPointer	void	GLint size, GLenum type, GLsizei stride, const GLvoid *pointer
+322	AreTexturesResident	GLboolean	GLsizei n, const GLuint *textures, GLboolean *residences
+323	CopyTexImage1D	void	GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y, GLsizei width, GLint border
+324	CopyTexImage2D	void	GLenum target, GLint level, GLenum internalFormat, GLint x, GLint y, GLsizei width, GLsizei height, GLint border
+325	CopyTexSubImage1D	void	GLenum target, GLint level, GLint xoffset, GLint x, GLint y, GLsizei width
+326	CopyTexSubImage2D	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width, GLsizei height
+327	DeleteTextures	void	GLsizei n, const GLuint *textures
+328	GenTextures	void	GLsizei n, GLuint *textures
+329	GetPointerv	void	GLenum pname, GLvoid **params
+330	IsTexture	GLboolean	GLuint texture
+331	PrioritizeTextures	void	GLsizei n, const GLuint *textures, const GLclampf *priorities
+332	TexSubImage1D	void	GLenum target, GLint level, GLint xoffset, GLsizei width, GLenum format, GLenum type, const GLvoid *pixels
+333	TexSubImage2D	void	GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels
+334	PopClientAttrib	void	void
+335	PushClientAttrib	void	GLbitfield mask

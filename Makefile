@@ -4,6 +4,7 @@
 #   make test       unit tests, no hardware needed (includes the two below)
 #   make watcom-check  Open Watcom portability and api.h ABI-layout checks
 #   make mingw-check   MinGW DLL recipe and Win98 import audit
+#   make gen-gl     the GL entry table (gl/gen/) from its committed input
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
 #   make win98      drv16 + vxd (Open Watcom), hal32 and tab32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
@@ -65,7 +66,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 # the HAL's portable pieces (hal32/d3d/*.h, hal32/lock.h, hal32/seh.h: no Windows types), on Linux
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
-.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
+.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
 
@@ -195,8 +196,12 @@ drv16-check:
 # Register/method headers from the committed rnndb snapshot (CLAUDE.md rule 4).
 GEN_HEADERS := nv50_defs.h nv50_regs.h nv50_2d.h nv50_3d.h nv50_m2mf.h
 
-gen: gen-ctxprog
+gen: gen-ctxprog gen-gl
 	$(PYTHON) -I core/hw/gen/gen_regs.py core/hw/gen/rnndb core/hw
+
+# The GL 1.1 entry table from gl/gen/gl11.in and gl/gen/gl_impl.in (tools/gen/gldispatch.py)
+gen-gl:
+	$(PYTHON) -I tools/gen/gldispatch.py gen gl/gen gl/gen
 
 # NV92 PGRAPH context program from nouveau's ctxnv50.c (docs/hw/ctxprog.md)
 gen-ctxprog:
@@ -211,6 +216,11 @@ gen-stale:
 	@set -e; for h in $(GEN_HEADERS); do \
 	    diff -u core/hw/$$h $(BUILD)/gen/$$h || { echo "core/hw/$$h is stale: run make gen"; exit 1; }; \
 	done; echo "== generated headers match core/hw/gen/rnndb"
+	@rm -rf $(BUILD)/gen-gl && mkdir -p $(BUILD)/gen-gl
+	@$(PYTHON) -I tools/gen/gldispatch.py gen gl/gen $(BUILD)/gen-gl > /dev/null
+	@set -e; for f in gl_entries.h gl_entries.c; do \
+	    diff -u gl/gen/$$f $(BUILD)/gen-gl/$$f || { echo "gl/gen/$$f is stale: run make gen-gl"; exit 1; }; \
+	done; echo "== gl/gen matches gl/gen/gl11.in and gl/gen/gl_impl.in"
 
 # Rewrite the golden MMIO traces from the current core (docs/hw/bringup.md).
 # Review the diff: every changed line is a changed register sequence.
@@ -223,6 +233,7 @@ gen-traces: $(BUILD)/core/tests/test_trace
 # own rnn library. Needs ref/ (see tools/gen/fetch-refs.sh).
 gen-check:
 	$(PYTHON) -I tools/gen/check_headers.py
+	$(PYTHON) -I tools/gen/gldispatch.py check-ref
 
 win98:
 	$(MAKE) -C vxd

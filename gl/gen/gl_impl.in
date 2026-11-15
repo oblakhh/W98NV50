@@ -1,0 +1,72 @@
+# gl_impl.in - the GL 1.1 entries gl/ implements as gli_<Name>(struct gl_context *c, ...)
+# (tools/gen/gldispatch.py; the other Vertex/Color/TexCoord/Normal/Rect forms and the
+# d forms of the matrix calls are derived from these, everything else is a stub).
+# One name a line, in the order of gl/*.c.
+
+# context.c
+GetError
+Finish
+Flush
+# imm.c
+Begin
+End
+Vertex2f
+Vertex2fv
+Vertex3f
+Vertex3fv
+Vertex4f
+Color4f
+Color4ub
+TexCoord4f
+Normal3f
+Rectf
+# matrix.c
+MatrixMode
+LoadIdentity
+LoadMatrixf
+MultMatrixf
+PushMatrix
+PopMatrix
+Translatef
+Rotatef
+Scalef
+Ortho
+Frustum
+# state.c
+Enable
+Disable
+IsEnabled
+ClearColor
+ClearDepth
+ClearStencil
+Viewport
+DepthRange
+Scissor
+ShadeModel
+FrontFace
+CullFace
+PolygonMode
+PolygonOffset
+LineWidth
+PointSize
+AlphaFunc
+BlendFunc
+DepthFunc
+DepthMask
+ColorMask
+StencilFunc
+StencilOp
+StencilMask
+Hint
+PixelStorei
+DrawBuffer
+ReadBuffer
+# get.c, caps.c
+GetBooleanv
+GetIntegerv
+GetFloatv
+GetDoublev
+GetString
+# fb.c
+Clear
+ReadPixels
