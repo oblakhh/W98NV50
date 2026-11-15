@@ -700,7 +700,7 @@ out of git. `vbe-modes.sh` takes
 | --- | --- | --- |
 | COM1 (`-serial file:$SERIAL`) | nv50core.vxd (its `os_log` lines, `[E]`/`[W]`/`[I]`/`[D]`), written to the UART's ports directly | `$SERIAL` |
 | Port 0xE9 (`-debugcon file:$DEBUGCON`, QEMU's debugcon) | nv50.drv's debug build (`nv50drv:`), nv50hal.dll (`nv50hal:`), the test tools (`ddtest: ...`), nvinput.vxd's pre-call lines; from DOS boxes too (`DEBUG.EXE`'s `o e9 41`) | `$DEBUGCON` |
-| The VxD's log ring (1 MiB of locked memory) | the VxD's own lines always; nv50.drv's, the HAL's and the test tools' when `LogTo` says so | `nvlog` writes it to `C:\NVLOG.TXT`; then `vmget.sh` or nvremote |
+| The VxD's log ring (4 MiB of locked memory) | the VxD's own lines always; nv50.drv's, the HAL's and the test tools' when `LogTo` says so | `nvlog` writes it to `C:\NVLOG.TXT`; then `vmget.sh` or nvremote |
 
 QEMU truncates both files when it starts. COM1 is disabled in the guest's
 Device Manager (snapshot `p2-base`) so Windows' serial driver does not
@@ -724,7 +724,20 @@ no COM1: `$SERIAL` and `$DEBUGCON` stay almost empty). Verified in the VM
 debugcon), port 0xE9 reads e9`; nvlog wrote 1362 lines with time stamps;
 with `LogTo` 2 only 4 lines reached debugcon after the reboot, and the
 ring held the VxD's lines, 13 `nv50drv:` and, after `d3dtest fsaa`, 374
-`nv50hal:` lines. The ring does not survive a reboot; `nvlog /follow`
+`nv50hal:` lines. The 13 were DriverInit's only: nv50.drv took its
+buffer's linear address once, DGROUP moved before Enable, and every later
+line was other code's bytes (on the i3 PC every `nv50drv:` line after
+DriverInit, 2026-11-15; docs/toolchain.md). Since then the address is
+taken at every line: in the VM with `LogTo` 2, 73 `nv50drv:` lines after
+a boot, none garbled, and the move logged (`DGROUP moved in linear
+memory: was 90969640, now 909ac480`, between DriverInit and Enable);
+on the i3 after a boot 69 `nv50drv:` lines, none garbled, the move at the
+same place (`9077c640` to `907bf480`).
+The ring is 4 MiB since 2026-11-15 (1 MiB before: a PC's `d3dtest` run
+writes 1 MiB of the HAL's lines and lost its first 27 result lines on the
+i3): in the VM with `LogTo` 2 `d3dtest` left all 296 result lines and its
+done line (0 failures) in the ring, 1.3 MB of log, nvlog reporting
+`ring 4096 KB`. The ring does not survive a reboot; `nvlog /follow`
 keeps a file current for hangs.
 
 **Boot log every boot.** MSDOS.SYS has `BootMenu=1`,

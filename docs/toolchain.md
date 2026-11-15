@@ -432,7 +432,7 @@ without QEMU, port 0xE9 goes nowhere; release builds do not log from the DRV.
 
 **On a PC the log goes into the VxD's memory** (2026-11-10, api.h "log";
 exercised in the VM the same day, not yet run on a PC): nv50core.vxd
-keeps a 1 MiB ring of locked pages
+keeps a 4 MiB ring of locked pages (1 MiB until 2026-11-15)
 (`core/logring.c`, `vxd/log.c`) with its own lines and those nv50.drv and
 nv50hal.dll send with LOG_WRITE; `tools/win98/nvlog` reads it into
 `C:\NVLOG.TXT`. Which way each part logs follows the registry's `LogTo`,
@@ -447,6 +447,17 @@ or DeviceIoControl per line) and the VxD leaves COM1 alone unless `LogTo`
 asks for it (an enabled UART makes each character wait ~87 us with
 interrupts off). The ring does not survive a reboot; `nvlog /follow`
 keeps a file current for hangs.
+
+**nv50.drv's DGROUP moves in linear memory after DriverInit** (VM and the
+i3 PC, 2026-11-15): its selector stays, its base does not (VM:
+`90969640` before, `909ac480` from the first Enable on; the i3:
+`9077c640`, then `907bf480`, also at the first Enable), although the
+linker marks the data segment `preload fixed`. A linear address of
+anything in DGROUP (what LOG_WRITE and CURSOR_SET take) is computed from
+`GetSelectorBase` when it is used, never kept. nv50.drv kept its log
+buffer's from the first line until 2026-11-15, and every line after
+DriverInit reached the ring as the bytes of other code (`drv16/dbgprint.c`
+now notes a move in the ring).
 
 ## MinGW DLL recipe and import findings (DESIGN direction 17)
 

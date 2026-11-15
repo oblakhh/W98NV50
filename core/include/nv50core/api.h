@@ -892,7 +892,7 @@ struct nv50_disp_identify_in {
 };
 
 /* ---------------------------------------------------------------- log (API 9, no bump)
- * The VxD keeps its log in a ring in locked memory (core/logring.h, 1 MiB,
+ * The VxD keeps its log in a ring in locked memory (core/logring.h, 4 MiB,
  * the oldest lines overwritten), its own os_log lines and the lines
  * nv50.drv and nv50hal.dll send with LOG_WRITE, each with the time since
  * the VxD loaded in front; tools/win98/nvlog reads it with LOG_READ.
@@ -931,7 +931,7 @@ struct nv50_log_write_out {
     u32 targets;            /* NV50_LOGT_*: where the caller's lines go */
     u32 logto;              /* LogTo as read at load (0: automatic) */
     u32 head;               /* the ring's write position after this call */
-    u32 size;               /* the ring's bytes: 1 MiB, or 2 KiB when the big ring could not be allocated (then targets has no RING) */
+    u32 size;               /* the ring's bytes: 4 MiB (1 MiB before 2026-11-15), or 2 KiB when the big ring could not be allocated (then targets has no RING) */
 };
 
 #define NV50_LOGT_PORT      (1u << 0)   /* write port 0xE9 yourself */

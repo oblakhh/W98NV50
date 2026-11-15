@@ -87,8 +87,12 @@ static int is_transmit_empty()
  * port as always (and into the buffer). Under QEMU's debugcon the answer
  * is the port: as before. On a PC it is the ring: each line, with
  * "nv50drv: " in front, is one LOG_WRITE through the PM API entry from
- * this buffer in DGROUP (fixed: its linear address, GetSelectorBase plus
- * the offset, is taken once). A line that ends while nv50.drv is inside
+ * this buffer in DGROUP, at its linear address (GetSelectorBase plus the
+ * offset) taken at every send: DGROUP's selector stays, its linear address
+ * does not. Taken once, at the first line, it went stale right after
+ * DriverInit on the i3 PC (2026-11-15): every later line was 16-bit code
+ * that had come to lie there. A move is noted in the ring (ring_moved).
+ * A line that ends while nv50.drv is inside
  * a VxD call (nested: the INT 2Fh hook) stays in the buffer for the next
  * one; a line nested inside another's collection is dropped with a note
  * (ring_ch); a full buffer is sent as it is. The VxD's ring has its own
@@ -98,13 +102,27 @@ static BYTE  log_targets = NV50_LOGT_PORT;
 static BYTE  ring_busy, ring_bol = 1;
 static char  ring_buf[512];
 static WORD  ring_len;
-static DWORD ring_lin;
+static DWORD ring_base;                 /* DGROUP's linear address at the last send, 0 before the first */
 static struct nv50_log_write_in ring_in;
 static struct nv50_log_write_out ring_out;
 static const char ring_prefix[] = "nv50drv: ";
 
 static const char ring_note[] = "nv50drv: (a line logged meanwhile, from the INT 2Fh hook or interrupt time, is not here)\n";
 static BYTE  ring_nested;
+/* written in place (hex digits at RING_MOVED_WAS and RING_MOVED_NOW); not
+ * through dbg_printf, which would nest inside this line's collection */
+static char  ring_moved[] = "nv50drv: (DGROUP moved in linear memory: was 00000000, now 00000000)\n";
+#define RING_MOVED_WAS  45
+#define RING_MOVED_NOW  59
+
+static void ring_hex8( char *p, DWORD v )
+{
+    int i;
+    for( i = 7; i >= 0; i-- ) {
+        p[i] = "0123456789abcdef"[(WORD)v & 15];
+        v >>= 4;
+    }
+}
 
 static void ring_send( DWORD lin, WORD n )
 {
@@ -117,12 +135,13 @@ static void ring_send( DWORD lin, WORD n )
 /* Called from ring_ch only (ring_busy set). */
 static void ring_flush( void )
 {
+    DWORD base, was;
+
     if( nvvxd_busy )                    /* inside a VxD call: the next line takes it along */
         return;
     if( !log_known ) {
         log_known = 1;
         log_targets = NV50_LOGT_PORT;
-        ring_lin = GetSelectorBase( FP_SEG( (char __far *)ring_buf ) ) + FP_OFF( (char __far *)ring_buf );
         if( nvvxd_connect() ) {
             ring_in.text_lin = 0;
             ring_in.len = 0;
@@ -133,12 +152,19 @@ static void ring_flush( void )
         }
     }
     if( (log_targets & NV50_LOGT_RING) && ring_len ) {
-        ring_send( ring_lin, ring_len );
+        /* the buffer and the notes are all in DGROUP */
+        base = GetSelectorBase( FP_SEG( (char __far *)ring_buf ) );
+        was = ring_base;
+        ring_base = base;
+        ring_send( base + FP_OFF( (char __far *)ring_buf ), ring_len );
+        if( was && was != base ) {
+            ring_hex8( ring_moved + RING_MOVED_WAS, was );
+            ring_hex8( ring_moved + RING_MOVED_NOW, base );
+            ring_send( base + FP_OFF( (char __far *)ring_moved ), sizeof ring_moved - 1 );
+        }
         if( ring_nested ) {
             ring_nested = 0;
-            /* the note is in DGROUP too */
-            ring_send( ring_lin - FP_OFF( (char __far *)ring_buf ) + FP_OFF( (const char __far *)ring_note ),
-                       sizeof ring_note - 1 );
+            ring_send( base + FP_OFF( (const char __far *)ring_note ), sizeof ring_note - 1 );
         }
     }
     ring_len = 0;

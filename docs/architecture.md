@@ -118,7 +118,7 @@ The VxD's files around it:
 | `vxd/ioctl.c` | every api.h request, for DeviceIoControl and the PM API alike; `ensure_ready` brings the engines up on the first request that needs them; `vxd_ioctl_sizes` gives the PM API its struct sizes |
 | `vxd/process.c` | the Win32 processes Windows announced, for BO_OWN and reclaim |
 | `vxd/registry.c` | the settings in `HKLM\Software\nvlegacy\nv50`, `LogTo`, and the refresh lists written into the display class key's `MODES` |
-| `vxd/log.c` | the 1 MiB log ring, LOG_WRITE/LOG_READ, where each part logs |
+| `vxd/log.c` | the 4 MiB log ring, LOG_WRITE/LOG_READ, where each part logs |
 | `vxd/vmm9x.c/.h` | the VMM, VPICD and registry services used, written fresh (`vxd/SOURCES.md`) |
 | `core/os/win9x_vxd.c` | the OS layer: PCI mechanism 1, `_MapPhysToLinear`, `_PageAllocate`, VPICD, `pushfd; cli` lock, RDTSC time, COM1, PAT write-combining for BAR1 |
 
@@ -456,7 +456,7 @@ from the init tables.
 
 ### 2.10 The log ring
 
-The VxD keeps a 1 MiB ring of text in locked memory (`core/logring.c`,
+The VxD keeps a 4 MiB ring of text in locked memory (`core/logring.c`,
 `vxd/log.c`; 2 KiB if the big ring cannot be allocated). Every `os_log`
 line of the VxD goes in with a time stamp (seconds since the VxD loaded),
 as do the lines nv50.drv and nv50hal.dll send with `LOG_WRITE`. When it is
