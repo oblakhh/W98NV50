@@ -67,6 +67,11 @@ that belong next to the code.
   combinations of the vsync / frame-limit settings (set through the VxD)
   and DDFLIP_WAIT / NOVSYNC / INTERVALn, the flips in 2 s at 640x480x16
   against refresh / n, or at least 1.5 x refresh when nothing holds them.
+  `ddtest flipat W H [BPP [BACKS]]` runs the flip checks alone in one
+  exclusive mode with BACKS back buffers (default 32 bpp, 1 back buffer;
+  e.g. `ddtest flipat 1920 1200 32 2`, a triple-buffered chain of the
+  largest native mode), reads each back buffer's GPU fill back through
+  BAR1 and checks the display starts against base + k x frame.
 - `d3d8test/` — the DX8 path (hal32/README.md D7, phase 6 shaders), then
   the T3 check (`d3d8test present` alone): Present's rate in a full-screen
   640x480 device for each PresentationInterval under the vsync /
