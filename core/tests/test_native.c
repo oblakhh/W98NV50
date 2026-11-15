@@ -1,7 +1,8 @@
 /*
  * test_native.c - the native display path behind the api.h calls
  * (core/disp/native.c, modesetting M7) over the fake OS layer: the API v4
- * layout, the fixed mode table, the dispatch without a native path, and
+ * layout, the fixed mode table, the scanout window against it (three-buffer
+ * flip chains of every mode), the dispatch without a native path, and
  * with the card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped
  * with a message when absent) the whole sequence nv50.drv runs: the probe
  * (PROM, DCB, the EDID read that fails on the fake card and falls back to
@@ -146,6 +147,48 @@ static void test_table(void)
     CHECK_EQ(out.modes[17].width, 1920); CHECK_EQ(out.modes[17].height, 1080); CHECK_EQ(out.modes[17].pitch, 7680);
     CHECK_EQ(out.modes[20].width, 1920); CHECK_EQ(out.modes[20].height, 1200); CHECK_EQ(out.modes[20].bpp, 32);
     CHECK_EQ(out.modes[19].bpp, 16);    CHECK_EQ(out.modes[19].pitch, 3840);
+}
+
+/* The scanout window (core.h NV50_BAR1_IDENT_DEFAULT) on the card's layout
+ * (1 GiB of VRAM, 256 MiB BAR1: neither clamp of bo.c's nv50_vram_init
+ * applies): every mode of the native table fits a flip chain of three
+ * buffers from NV50_NATIVE_FB_OFFSET, frames of pitch x height in 64 KiB
+ * steps as the HAL's chain_alloc lays them out (hal32/surface.c). A mode
+ * added to native_sizes that does not fails here. The heap starts after
+ * the window and GET_INFO hands its size to every client (fb_gpu_size). */
+static void test_window(void)
+{
+    struct nv50_mode_list_out *list = malloc(sizeof *list);
+    struct fake_cfg cfg;
+    struct nv50_info info;
+    u64 need = 0;
+    u32 i;
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.vram_mb = 1024;
+    cfg.irq = 1;
+    CHECK(test_bringup(&core, &cfg, 2) == NV50_OK);
+    CHECK_EQ(core.bar1_ident, NV50_BAR1_IDENT_DEFAULT);
+    CHECK_EQ(core.bar1_ident, 32u << 20);
+    CHECK(core.vram.base >= core.bar1_ident);
+    CHECK_EQ(nv50_scanout_map(&core), NV50_OK);
+    nv50_core_get_info(&core, &info);
+    CHECK_EQ(info.fb_gpu_size, core.bar1_ident);
+    nv50_native_mode_table(list);
+    for (i = 0; i < list->count; i++) {
+        const struct nv50_mode *m = &list->modes[i];
+        u64 frame = ((u64)m->pitch * m->height + 0xffffu) & ~(u64)0xffffu;
+        u64 end = NV50_NATIVE_FB_OFFSET + 3 * frame;
+        if (end > need) need = end;
+        if (end > core.bar1_ident)
+            fprintf(stderr, "test_window: %ux%ux%u: three frames of %llu KiB from VRAM %x end at %llu KiB, "
+                    "past the window's %llu KiB\n", m->width, m->height, m->bpp, (unsigned long long)(frame >> 10),
+                    NV50_NATIVE_FB_OFFSET, (unsigned long long)(end >> 10), (unsigned long long)(core.bar1_ident >> 10));
+        CHECK(end <= core.bar1_ident);
+    }
+    CHECK_EQ(need, 0x1b70000);          /* 1920x1200x32: 1 MiB + 3 x 9024 KiB (27.44 MiB) */
+    nv50_core_close(&core);
+    free(list);
 }
 
 /* the display registers as the VBIOS leaves them with the desktop up in
@@ -714,6 +757,17 @@ static void test_native_rom(void)
     CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET - 0x100, NV_FALSE), NV50_ERR_INVAL);
     CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET, NV_FALSE), NV50_OK); /* the front buffer */
     CHECK_EQ(d->core.cur, p + 10);
+    p = d->core.cur;
+    /* a 1920x1200x32 chain's third buffer (1 MiB + 2 x 9024 KiB, above
+     * 16 MiB) and the last start inside the 32 MiB window */
+    CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET + 2 * 0x8d0000u, NV_FALSE), NV50_OK);
+    CHECK_EQ(bar1_32(push + (p + 1) * 4), (NV50_NATIVE_FB_OFFSET + 2 * 0x8d0000u) >> 8);
+    CHECK_EQ(nv50_scanout_base(&core, (u32)core.bar1_ident - 0x100, NV_FALSE), NV50_OK);
+    CHECK_EQ(bar1_32(push + (p + 6) * 4), ((u32)core.bar1_ident - 0x100) >> 8);
+    CHECK_EQ(nv50_scanout_status(&core, &st), NV50_OK);
+    CHECK_EQ(st.base, (u32)core.bar1_ident - 0x100);
+    CHECK_EQ(nv50_scanout_base(&core, NV50_NATIVE_FB_OFFSET, NV_FALSE), NV50_OK);
+    CHECK_EQ(d->core.cur, p + 15);
     p = d->core.cur;
     /* a palette in a direct-colour mode is kept, nothing pushed */
     for (i = 0; i < 256; i++) rgb[i] = i << 16 | (255 - i) << 8 | 0x40;
@@ -1602,6 +1656,7 @@ int main(void)
 {
     test_abi();
     test_table();
+    test_window();
     test_policy();
     test_optimal();
     test_no_native();

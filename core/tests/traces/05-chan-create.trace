@@ -6,13 +6,13 @@ W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
-W3 005cf000 01000001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005cf000 02000001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 005cf004 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
-W3 005e8000 01000201/00000000 p16 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005f0000 02000201/00000000 p16 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
@@ -22,26 +22,26 @@ W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
-W3 004cf000 01010001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 004cf000 02010001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 004cf004 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
-W3 005e8080 01010001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
-W3 005e8084 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005f0080 02010001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005f0084 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR
 R0 00100c80 00060000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
-W3 004cf008 01011001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 004cf008 02011001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W3 004cf00c 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00050001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush (ours: PFIFO, id 5)
 R0 00100c80 00050000 # subdev/mmu/vmmnv50.c:217 nv50_vmm_flush
-W3 005e8088 01011001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
-W3 005e808c 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005f0088 02011001 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
+W3 005f008c 00000000 # subdev/mmu/vmmnv50.c:53 nv50_vmm_pgt_pte
 W0 00070000 00000001 # subdev/bar/g84.c:34 g84_bar_flush
 R0 00070000 00000000 # subdev/bar/g84.c:36 g84_bar_flush
 W0 00100c80 00060001 # subdev/mmu/vmmnv50.c:215 nv50_vmm_flush BAR

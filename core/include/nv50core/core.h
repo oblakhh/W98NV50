@@ -38,7 +38,13 @@
 /* VRAM layout policy (ours, not nouveau's; docs/hw/bringup.md). */
 #define NV50_INSTMEM_MIN          (8ul << 20)    /* instance memory carve-out bounds */
 #define NV50_INSTMEM_MAX          (32ul << 20)
-#define NV50_BAR1_IDENT_DEFAULT   (16ul << 20)   /* VBE window kept identity-mapped in BAR1 when the fb geometry is unknown */
+/* The scanout window, VRAM [0, NV50_BAR1_IDENT_DEFAULT): identity-mapped in
+ * BAR1 and at fb_gpu, kept out of the VRAM heap (bo.c). Sized for a flip
+ * chain of three buffers of the largest native mode from
+ * NV50_NATIVE_FB_OFFSET: 1 MiB + 3 x 1920x1200x32 (9024 KiB a frame in
+ * 64 KiB steps) = 27.44 MiB (core/tests/test_native.c test_window checks
+ * every mode of the table). */
+#define NV50_BAR1_IDENT_DEFAULT   (32ul << 20)
 
 /* Shared GPU VM: small-page and large-page windows never share a 512 MiB
  * page-directory block (nouveau mmu/vmmnv50.c .page_block = 1 << 29). */
@@ -215,7 +221,7 @@ struct nv50_core {
     struct os_bar_map bar0, bar1, bar3;
     u32 boot0, chipset;
     u64 vram_size, vram_rsvd_head, vram_rsvd_tail;
-    u32 fb_offset, fb_pitch, fb_width, fb_height, fb_bpp;   /* VBE framebuffer at open */
+    u32 fb_offset, fb_pitch, fb_width, fb_height, fb_bpp;   /* GET_INFO's desktop framebuffer: native.c at a set, fb_offset 0 again on VBE */
 
     struct vram_heap vram;
 

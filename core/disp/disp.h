@@ -762,9 +762,11 @@ extern struct nv50_native_hooks nv50_native_hooks;
  * 0 overwrote them (STATUS.md 2026-11-08: the "comb" on the return from a
  * DOS box; likely the DOS VM crashes). Every client takes the offset from
  * the API (GET_INFO fb_offset, mode_set_out.fb_offset); the scanout
- * window stays [0, bar1_ident) at BAR1 0 / fb_gpu, so 1920x1200x32 (9 MiB)
- * still fits the 16 MiB default with the window's first MiB unused. The
- * VBE path keeps 0 (the VBIOS's own modes scan out from VRAM 0). */
+ * window stays [0, bar1_ident) at BAR1 0 / fb_gpu with its first MiB
+ * unused: 32 MiB (NV50_BAR1_IDENT_DEFAULT) hold three 1920x1200x32 frames
+ * (9024 KiB each) from here, a triple-buffered flip chain of the largest
+ * mode (test_native.c test_window). The VBE path keeps 0 (the VBIOS's own
+ * modes scan out from VRAM 0). */
 #define NV50_NATIVE_FB_OFFSET   0x00100000u
 
 /* What the card itself can send (pixel clock, kHz): the DAC's RAMDAC

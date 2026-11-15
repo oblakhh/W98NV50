@@ -25,18 +25,19 @@
 #include "nv50core/core.h"
 #include "hw/nv50_defs.h"
 
-/* VRAM layout: [0, 256 KiB) VBIOS, [0, bar1_ident) the VBE scanout window
- * (kept out of the heap: the display engine reads it), then the heap, then
- * the instmem carve-out (instmem.c), then the 1 MiB VBIOS tail. */
+/* VRAM layout: [0, 256 KiB) VBIOS, [0, bar1_ident) the scanout window
+ * (kept out of the heap: the display engine reads it; the VBE modes scan
+ * out from 0, the native desktop from NV50_NATIVE_FB_OFFSET, flip chains
+ * follow the screen), then the heap, then the instmem carve-out
+ * (instmem.c), then the 1 MiB VBIOS tail. The window is a fixed size
+ * (NV50_BAR1_IDENT_DEFAULT, 32 MiB): this runs before anything knows a
+ * mode, and BAR1's VA heap starts at its end. */
 int nv50_vram_init(struct nv50_core *c)
 {
     u64 ident, base, top;
     int r;
 
-    if (c->fb_pitch && c->fb_height)
-        ident = NV_ALIGN((u64)c->fb_offset + (u64)c->fb_pitch * c->fb_height, 0x10000);
-    else
-        ident = NV50_BAR1_IDENT_DEFAULT;
+    ident = NV50_BAR1_IDENT_DEFAULT;
     if (ident > c->bar1.size) ident = c->bar1.size & ~0xffffull;
     if (ident > c->vram_size / 2) ident = (c->vram_size / 2) & ~0xffffull;
     c->bar1_ident = ident;
