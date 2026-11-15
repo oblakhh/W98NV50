@@ -545,10 +545,15 @@ static int disp_bringup(struct nv50_core *c)
  * VxD's timer entry); returns the stages run. */
 static u32 disp_poll(struct nv50_core *c, u32 ms)
 {
+    static u64 last_watch;
     u64 start = os_time_us();
     u32 run = 0;
     while (os_time_us() - start < (u64)ms * 1000ull) {
         if (nv50_disp_super_poll(c)) run++;
+        if (os_time_us() - last_watch >= 20000ull) {    /* the VxD's tick: every 20 ms */
+            nv50_disp_watch(c);
+            last_watch = os_time_us();
+        }
         os_sleep_us(1000);
     }
     return run;

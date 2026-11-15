@@ -277,6 +277,14 @@ the code):
   off, the core polls from then on. Test hooks `stick_intr` (a
   supervisor request left unacked until the guard lets it go) and
   `stuck_passes` (the count).
+- The stall latch (G4, `evo.c`): a push that found no room (or GET
+  stuck at 0) for its whole limit latches `core.stalled`; `nv50_evo_wait`
+  refuses at once from then on (every 256th refusal logged) until the
+  next `nv50_evo_core_init`.
+- The tick's watch (G6, `nv50_disp_watch`, from the VxD's 20 ms tick and
+  nv50tool's polls): the core channel busy at 100 ticks in a row with
+  nothing recorded, raised or seen is a lost request: the state once, one
+  `nv50_disp_super_recover`.
 - The time budget (G2, G3; `disp.c` `nv50_disp_attempt_begin`,
   `nv50_disp_ms`, `nv50_disp_timeout`): every wait W1-W12 of the plan's
   inventory (IOR power, 0x61c030, the handover, the notifier wait, the

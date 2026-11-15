@@ -126,6 +126,14 @@ struct nv50_evo_core {
      * cli, the waiters take os_lock for nothing longer than a load) */
     u32 errored;                /* an ERROR interrupt named this channel */
     u32 err_addr, err_data;     /* the 0x610080/84 record of the last one, decoded by nv50_disp_log_isr */
+    /* G4 (docs/plans/display-recovery-plan.md): a push that found no room
+     * (or GET stuck at 0) for its whole limit latches the channel stalled;
+     * nv50_evo_wait refuses at once from then on (every 256th refusal
+     * logged) until nv50_evo_core_init, so flips, the cursor and the LUT
+     * fail in microseconds instead of 2 s each and the next mode set goes
+     * to the ladder instead of pushing into it */
+    nv_bool stalled;
+    u32 stall_refused;
 };
 
 /* The cursor PIO channels (M8): nvkm_disp_chan chid 7 + head
@@ -221,6 +229,9 @@ struct nv50_disp {
     u32 released_intr;          /* PDISPLAY interrupts seen while released (the enables re-cleared, nothing acked) */
     u32 stick_bits;             /* nv50_disp_hooks.stick_intr: the INTR_1 supervisor bit(s) left unacked now */
     u32 stick_passes;           /* ...and the interrupt passes that found them */
+    /* nv50_disp_watch (G6): ticks in a row the channel was busy with nothing recorded */
+    u32 watch_ticks, watch_seen;
+    nv_bool watch_fired;
     /* nv50tool --keep only, never the VxD: nv50_disp_fini leaves the
      * channel running, so the picture survives the process (deactivating
      * the core channel on this card resets the head state and the scanout
@@ -337,6 +348,17 @@ nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why);
  * on timeout or when the channel errored (state logged); on either exit a
  * final poll runs a stage recorded meanwhile and nv50_disp_super_recover
  * acks a lost one, so no request stays pending. */
+/* G6, from the VxD's 20 ms tick after nv50_disp_super_poll (and
+ * nv50tool's polls): when the core channel has been busy (0x610200 bit
+ * 31) at NV50_DISP_WATCH_TICKS ticks in a row with no supervisor request
+ * recorded, raised (INTR_1 bits 4-6) or seen since, and no stage running,
+ * the request's interrupt was lost: the state is logged once and
+ * nv50_disp_super_recover acks it once, or says why not. Not again until
+ * the channel has been idle or a request has come. A flip's UPDATE that
+ * loses its stage interrupt is loud within 2 s instead of at the next
+ * mode set. Nothing for a released engine. */
+#define NV50_DISP_WATCH_TICKS   100u    /* 2 s of 20 ms ticks (plan G6) */
+void nv50_disp_watch(struct nv50_core *c);
 typedef nv_bool (*nv50_disp_done_fn)(struct nv50_core *c, void *ctx);
 int  nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 ms);
 

@@ -54,7 +54,14 @@ what follows is what the code does now.
 - **Timers.** A global time-out every 500 ms drives the fan curve
   (`core/therm.c`); a 20 ms display supervisor tick runs, while the native
   display is ours, the supervisor stages the ISR recorded outside a mode
-  set (`disp tick:` lines).
+  set (`disp tick:` lines) and watches the core channel
+  (`nv50_disp_watch`: busy at every tick for 2 s with nothing recorded is
+  a lost request, logged and acked once). It starts with a MODE_SET that
+  succeeded and stops with one that failed or with MODE_RELEASE.
+- **Interrupt storms.** A source a handler counted as handled that stays
+  set for 1000 passes in a row trips the storm guard (`core/intr.c`, an
+  `intr: STORM` block): PMC interrupts stay off, `irq_service` answers
+  "not ours" and the core polls for the rest of the boot.
 - **Settings** (docs/plans/drivertab-plan.md T2): one DWORD per field of
   `struct nv50_settings`, named like it (`scale1`, `vsync`, `fps_div`,
   `fan_mode`, `fan_fixed`, `primary`, `secondary`, `scale2`, `aniso`,

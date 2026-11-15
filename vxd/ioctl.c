@@ -213,7 +213,11 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
                 "secondary port %u %ux%u @ %u Hz (why %u)", r, out.width, out.height, out.bpp, out.fb_pitch, out.fb_offset,
                 out.primary, out.view_width, out.view_height, out.out_width, out.out_height, out.refresh, out.secondary,
                 out.sec_width, out.sec_height, out.sec_refresh, out.sec_why);
-        if (c->disp) vxd_disp_tick_start();
+        /* the tick only for a mode up (docs/plans/display-recovery-plan.md
+         * G8): after a failure the engine is released or down (the
+         * ladder's give-up), nothing is ours to poll */
+        if (r == NV50_OK && c->disp) vxd_disp_tick_start();
+        else if (r != NV50_OK) vxd_disp_tick_stop();
         if (r != NV50_OK) return win32_error(r);
         return reply(p, &out, sizeof out);
     }

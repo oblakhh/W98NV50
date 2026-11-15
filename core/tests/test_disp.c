@@ -916,6 +916,7 @@ static u64 elapsed_since(u64 t0)
 static void vxd_tick(void)
 {
     nv50_disp_super_poll(&core);
+    nv50_disp_watch(&core);
     os_sleep_us(20000);
 }
 
@@ -966,8 +967,10 @@ static void test_waits_loud(void)
     CHECK(el >= 2000000ull && el < 2200000ull);
     CHECK(state_blocks() >= 1);
 
-    /* W7: no room: GET just ahead of the write position */
+    /* W7: no room: GET just ahead of the write position (W6 latched the
+     * channel stalled, G4: undone here to see the wait itself) */
     fake_log_clear();
+    d->core.stalled = NV_FALSE;
     d->core.cur = d->core.put = 10;
     fake_set_reg(0x640004, 12u << 2);
     t0 = os_time_us();
@@ -1186,20 +1189,32 @@ static void test_stall_latch(void)
 {
     struct nv50_disp *d;
     u64 t0, el;
+    u32 i;
     if (!(d = recov_fresh())) return;
     d->core.cur = d->core.put = 10;
     fake_set_reg(0x640004, 12u << 2);
     CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    CHECK(d->core.stalled);
+    fake_log_clear();
     t0 = os_time_us();
     CHECK_EQ(nv50_evo_wait(&core, 2), -1);
     el = elapsed_since(t0);
-    xfail_mode = 1;                                      /* G4, step 4 */
     CHECK(el < 1000ull);
-    xfail_mode = 0;
+    CHECK_EQ(state_blocks(), 0);
+    CHECK_EQ(fake_log_count("latched stalled since"), 1);
+    for (i = 0; i < 255; i++) CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    CHECK_EQ(fake_log_count("latched stalled since"), 1);    /* every 256th refusal */
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    CHECK_EQ(fake_log_count("latched stalled since"), 2);
+    /* the flips, the cursor and the LUT fail at once too */
+    t0 = os_time_us();
+    CHECK(nv50_disp_set_offset(&core, 1, 0x100000) != NV50_OK);
+    CHECK(elapsed_since(t0) < 1000ull);
     nv50_disp_fini(&core);
     fake_set_reg(0x640004, 0);
     CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
     if (!(d = core.disp)) return;
+    CHECK(!d->core.stalled);
     CHECK_EQ(nv50_evo_wait(&core, 2), 0);
 }
 
@@ -1329,12 +1344,36 @@ static void test_tick_watch(void)
     for (i = 0; i < 99; i++) vxd_tick();
     CHECK_EQ(state_blocks(), 0);                         /* not before 2 s */
     CHECK_EQ(d->super_forced, forced);
-    for (i = 0; i < 200; i++) vxd_tick();
-    xfail_mode = 1;                                      /* G6, step 4 */
-    CHECK_EQ(state_blocks(), 1);                         /* once, however long it stays */
+    vxd_tick();                                          /* the 100th */
+    CHECK_EQ(state_blocks(), 1);
     CHECK_EQ(d->super_forced, forced + 1);
     CHECK_EQ(fake_reg(0x610030), 0);
-    xfail_mode = 0;
+    CHECK_EQ(fake_log_count("for 100 ticks"), 1);
+    for (i = 0; i < 200; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 1);                         /* once, however long it stays */
+    CHECK_EQ(d->super_forced, forced + 1);
+    /* idle once, then busy again for 2 s: a new watch */
+    fake_set_reg(0x610200, 0x490a001bu);
+    vxd_tick();
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    fake_set_reg(0x610030, 0x2a0);
+    for (i = 0; i < 100; i++) vxd_tick();
+    CHECK_EQ(d->super_forced, forced + 2);
+    /* a supervisor request seen meanwhile resets the count */
+    fake_set_reg(0x610200, 0x490a001bu);
+    vxd_tick();
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    for (i = 0; i < 99; i++) {
+        if (i == 50) d->super_seen++;
+        vxd_tick();
+    }
+    CHECK_EQ(d->super_forced, forced + 2);
+    /* a released engine: nothing */
+    nv50_disp_release(&core);
+    fake_log_clear();
+    for (i = 0; i < 300; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 0);
+    CHECK_EQ(d->super_forced, forced + 2);
 
     /* a request on its way (INTR_1 bit 6, the ISR has not run): nothing */
     if (!(d = recov_fresh())) return;

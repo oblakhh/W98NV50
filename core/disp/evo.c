@@ -91,8 +91,9 @@ static int evo_wind(struct nv50_core *c)
         if (k->put == 0) nv50_evo_kick(c);
         while (nv50_evo_get(c) == 0) {
             if (os_time_us() - start > (u64)ms * 1000ull) {
-                os_err("disp: evo: GET stuck at 0 while winding the push buffer (%u ms)", ms);
+                os_err("disp: evo: GET stuck at 0 while winding the push buffer (%u ms): the channel is latched stalled", ms);
                 nv50_disp_timeout(c, "evo wind");
+                k->stalled = NV_TRUE;
                 return -1;
             }
             os_sleep_us(1);
@@ -113,6 +114,12 @@ int nv50_evo_wait(struct nv50_core *c, u32 dwords)
         os_err("disp: evo: channel %s", k->init ? "errored" : "not initialised");
         return -1;
     }
+    if (k->stalled) {
+        if (!(k->stall_refused++ & 255u))
+            os_err("disp: evo: the channel is latched stalled since a push found no room: %u push(es) refused (every 256th "
+                   "logged); the next mode set re-initialises it", k->stall_refused);
+        return -1;
+    }
     if (dwords > NV50_EVO_PUSH_MAX) {
         os_err("disp: evo: a request of %u dwords exceeds the push buffer (%u usable)", dwords, NV50_EVO_PUSH_MAX);
         return -1;
@@ -129,9 +136,10 @@ int nv50_evo_wait(struct nv50_core *c, u32 dwords)
             return -1;
         }
         if (os_time_us() - start > (u64)ms * 1000ull) {
-            os_err("disp: evo: no room for %u dwords after %u ms (cur %u, GET %u, PUT %u)", dwords, ms, k->cur,
-                   nv50_evo_get(c), k->put);
+            os_err("disp: evo: no room for %u dwords after %u ms (cur %u, GET %u, PUT %u): the channel is latched stalled",
+                   dwords, ms, k->cur, nv50_evo_get(c), k->put);
             nv50_disp_timeout(c, "evo wait");
+            k->stalled = NV_TRUE;
             return -1;
         }
         if (!c->have_irq) nv50_intr(c);     /* the ERROR interrupt, when nothing else delivers it */
@@ -426,6 +434,8 @@ int nv50_evo_core_init(struct nv50_core *c)
     k->push_ctrl = 0x00000001u | (u32)(k->push->vram_offset >> 8);
     k->cur = k->put = k->bgn = 0;
     k->suspend_put = 0;
+    k->stalled = NV_FALSE;              /* G4: the latch ends with a new channel */
+    k->stall_refused = 0;
     os_info("disp: core channel: push buffer VRAM %llx (0x610204 = %08x), notifier VRAM %llx, inst %llx",
             (unsigned long long)k->push->vram_offset, k->push_ctrl, (unsigned long long)k->sync->vram_offset,
             (unsigned long long)d->mem.inst.addr);

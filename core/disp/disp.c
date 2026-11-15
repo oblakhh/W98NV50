@@ -622,6 +622,33 @@ u32 nv50_disp_super_poll(struct nv50_core *c)
     return nv50_disp_super(c);
 }
 
+void nv50_disp_watch(struct nv50_core *c)
+{
+    struct nv50_disp *d = c->disp;
+    u32 ctrl, intr1;
+    nv_bool own;
+
+    if (!d || d->released || !d->init_done) return;
+    ctrl = nv_rd32(c, 0x610200);
+    intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
+    if (!(ctrl & NV50_DISP_CHAN_BUSY) || d->super_pending || d->super_busy || (intr1 & 0x00000070) ||
+        d->super_seen != d->watch_seen) {
+        d->watch_ticks = 0;
+        d->watch_seen = d->super_seen;
+        d->watch_fired = NV_FALSE;
+        return;
+    }
+    if (d->watch_fired || ++d->watch_ticks < NV50_DISP_WATCH_TICKS) return;
+    d->watch_fired = NV_TRUE;
+    own = nv50_disp_attempt_begin(c, NV_FALSE, "tick watch");
+    os_err("disp: tick: the core channel has been busy (0x610200 = %08x, 0x610030 = %08x) for %u ticks with no supervisor "
+           "request recorded or raised", ctrl, nv_rd32(c, NV50_PDISP_SUPERVISOR), d->watch_ticks);
+    nv50_disp_timeout(c, "tick watch");
+    if (!nv50_disp_super_recover(c, "tick"))
+        os_err("disp: tick: no ack written (see above); the channel stays busy until the next mode set's recovery");
+    if (own) nv50_disp_attempt_end(c);
+}
+
 int nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 ms)
 {
     u64 start = os_time_us();
