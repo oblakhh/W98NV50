@@ -31,14 +31,14 @@
  *
  * Phase 6 (shader_tests): vertex shaders 1.1 (m4x4, a0.x, declaration
  * types and D3DVSD_CONST, oD0 saturation, oT0 into fixed-function
- * texturing, handle reuse, oFog), pixel shaders 1.1-1.4 (modulate, the
- * constant clamp, modifiers, co-issue, cnd, lrp, texbem, texreg2ar,
- * texm3x2tex, texkill, phase/texld/_x8, texdepth, projected tex,
- * texm3x3tex into a cube, a cube's face edges under WRAP sampled LINEAR,
- * Q8W8V8U8, fog after a shader) and state blocks
- * holding shaders and their constants. The shaders are assembled at build
- * time from shaders.asm (tools/gen/d3dasm -h). Scenes known to fail
- * today print "FAIL(known: why)" and are counted apart.
+ * texturing, handle reuse, oFog, user clip planes in clip space), pixel
+ * shaders 1.1-1.4 (modulate, the constant clamp, modifiers, co-issue,
+ * cnd, lrp, texbem, texreg2ar, texm3x2tex, texkill, phase/texld/_x8,
+ * texdepth, projected tex, texm3x3tex into a cube, a cube's face edges
+ * under WRAP sampled LINEAR, Q8W8V8U8, fog after a shader) and state
+ * blocks holding shaders and their constants. The shaders are assembled
+ * at build time from shaders.asm (tools/gen/d3dasm -h). Scenes known to
+ * fail today print "FAIL(known: why)" and are counted apart.
  *
  * T10 (fsaa_tests, `d3d8test fsaa` only): multisampling, forced through
  * the driver's settings on a full-screen chain and explicit through
@@ -1772,6 +1772,122 @@ static void scene_vs_fog(void)
     drop_vs(h);
 }
 
+/* User clip planes with a vertex shader (CLAUDE.md rule 1: they back
+ * MaxUserClipPlanes for programmable vertex processing; d3dtest's "user
+ * clip planes" covers fixed function, world space). With a vertex shader
+ * a plane is in clip space: a vertex is inside plane k when dp4(oPos,
+ * plane k) >= 0 (D3D9 SDK SetClipPlane: "When the programmable pipeline
+ * is used the plane equations are assumed to be in the clipping space";
+ * Wine stateblock.c passes them untransformed with a vs). vs_clipw2
+ * writes oPos = 2 * the ortho position: w = 2, the same picture. WORLD
+ * and VIEW are translations the shader does not use, set before the
+ * planes. In pixels (xc = x / 64 - 1, yc = 1 - y / 64):
+ *   (1, 0, 0, 0)       x >= 0          keeps x >= 64
+ *   (-1, -1, 0, 0.5)   x + y <= 0.5 w  keeps x - y <= 32
+ *   (-1, 0, 0, 0)      x <= 0          keeps x <= 64
+ *   (1, 0, 0, 0.8)     x >= -0.8 w     keeps x >= 12.8: nothing of the quad
+ *   (0, -1, 0, 0.8)    y <= 0.8 w      keeps y >= 12.8: nothing of the quad
+ * In the wrong spaces the cuts move: on the input position (pixels) the
+ * planes cut nothing or everything; moved to view space as for fixed
+ * function (inverse(VIEW) * p, tnl.c) the first two keep x >= 96 and
+ * x - y <= 80; dotted with (x, y, z, 1) instead of oPos the last two cut
+ * at 38.4 and the diagonal at x - y = 16. Ignored planes fail g_arg 0
+ * and 3, the sign the other way round 0, 2 and 3. want_clipped() is the
+ * model: each enabled plane's dp4 at the pixel centre, pixels within one
+ * pixel of a cut line either colour. g_arg: 0 planes 0 and 3 cut the
+ * quad; 1 the same planes, CLIPPLANEENABLE 0: the whole quad; 2 planes
+ * that cut nothing; 3 ClipMirror-like: planes on, a plane changed and the
+ * mask narrowed between draws, then off. */
+#define CLIP_Q 16, 16, 112, 112         /* the quad, pixels */
+static const float clip_p[5][4] = { { 1, 0, 0, 0 }, { -1, -1, 0, 0.5f }, { -1, 0, 0, 0 }, { 1, 0, 0, 0.8f },
+                                    { 0, -1, 0, 0.8f } };
+static float g_clip[8][4];              /* the planes as set, for the model */
+
+static void want_clipped(int x0, int y0, int x1, int y1, DWORD c, DWORD mask)
+{
+    int x, y, k;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++) {
+            /* oPos at the pixel centre: 2 * (x / 64 - 1, 1 - y / 64, 0.5, 1) */
+            float X = 2.0f * (2.0f * (float)x / W - 1.0f), Y = 2.0f * (1.0f - 2.0f * (float)y / H), Z = 1.0f, Wp = 2.0f;
+            int in = 1, edge = 0;
+            for (k = 0; k < 8; k++) {
+                const float *p = g_clip[k];
+                float d, g2;
+                if (!(mask & (1u << k))) continue;
+                d = p[0] * X + p[1] * Y + p[2] * Z + p[3] * Wp;
+                /* d changes by 4 / W * (p0, -p1) a pixel: within one pixel of the line */
+                g2 = (p[0] * p[0] + p[1] * p[1]) * (4.0f / W) * (4.0f / H);
+                if (d * d <= g2) edge = 1;
+                else if (d < 0.0f) in = 0;
+            }
+            if (!in) continue;          /* cut: what was there */
+            if (edge) anyok[y][x] = 1;
+            else { want[y][x] = c; anyok[y][x] = 0; }
+        }
+}
+
+static void clip_plane(DWORD h, DWORD k, const float *p)
+{
+    HRESULT hr;
+    CopyMemory(g_clip[k], p, sizeof g_clip[k]);
+    if (!h) return;
+    hr = IDirect3DDevice8_SetClipPlane(g_dev, k, p);
+    if (FAILED(hr)) check(FALSE, "SetClipPlane(%lu) (%08lx)", k, hr);
+}
+
+/* the rectangle in c through the shader, CLIPPLANEENABLE = mask */
+static void clip_draw(DWORD h, int x0, int y0, int x1, int y1, DWORD c, DWORD mask)
+{
+    want_clipped(x0, y0, x1, y1, c, mask);
+    if (!h) return;
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_CLIPPLANEENABLE, mask);
+    vs_rect_c(4, x0, y0, x1, y1, c);
+}
+
+static void scene_vs_clip(void)
+{
+    DWORD h = make_vs(decl_v0, vs_clipw2, "oPos = 2 * m4x4 (w = 2), for user clip planes");
+    D3DMATRIX wm, vm;
+    ident(&wm);
+    wm._41 = -0.25f; wm._42 = 0.5f;
+    ident(&vm);
+    vm._41 = 0.5f; vm._42 = 0.25f;
+    if (h) {
+        IDirect3DDevice8_SetTransform(g_dev, D3DTS_WORLD, &wm);
+        IDirect3DDevice8_SetTransform(g_dev, D3DTS_VIEW, &vm);
+        vs_consts();
+        VSC(5, 2, 2, 2, 2);
+        IDirect3DDevice8_SetVertexShader(g_dev, h);
+    }
+    ZeroMemory(g_clip, sizeof g_clip);
+    switch (g_arg) {
+    case 0:
+    case 1:
+        clip_plane(h, 0, clip_p[0]);
+        clip_plane(h, 3, clip_p[1]);
+        clip_draw(h, CLIP_Q, 0x0000FF00, g_arg ? 0 : 0x9);
+        break;
+    case 2:
+        clip_plane(h, 0, clip_p[3]);
+        clip_plane(h, 3, clip_p[4]);
+        clip_draw(h, CLIP_Q, 0x0000FF00, 0x9);
+        break;
+    default:
+        clip_plane(h, 0, clip_p[0]);
+        clip_plane(h, 3, clip_p[1]);
+        clip_draw(h, CLIP_Q, 0x00FF0000, 0x9);      /* red: x >= 64, x - y <= 32 */
+        clip_plane(h, 0, clip_p[2]);
+        clip_draw(h, CLIP_Q, 0x000000FF, 0x1);      /* blue: x <= 64 */
+        clip_draw(h, 88, 16, 112, 40, 0x0000FF00, 0);   /* green: where both cut, whole */
+        break;
+    }
+    if (!h) return;
+    IDirect3DDevice8_SetRenderState(g_dev, D3DRS_CLIPPLANEENABLE, 0);
+    xf_ortho();
+    drop_vs(h);
+}
+
 /* -------------------------------------------------- pixel shader scenes */
 
 /* Transformed vertices for the pixel shader scenes: TLV (x, y, z, rhw,
@@ -2708,6 +2824,15 @@ static void shader_tests(void)
     run(scene_vs_reuse, "vs_1_1: DeleteVertexShader, then a new shader (handle reuse)", 1);
     run(scene_vs_then_decl, "vs_1_1 then a declaration without code", 1);
     run(scene_vs_fog, "vs_1_1: oFog from c5.x, vertex fog, colour green", 1);
+    g_arg = 0;
+    run(scene_vs_clip, "vs_1_1: user clip planes 0 and 3 in clip space (x >= 0, x + y <= 0.5 w; oPos.w 2), "
+        "WORLD and VIEW not identity", 1);
+    g_arg = 1;
+    run(scene_vs_clip, "vs_1_1: the same clip planes set, CLIPPLANEENABLE 0: the whole quad", 1);
+    g_arg = 2;
+    run(scene_vs_clip, "vs_1_1: clip planes 0 and 3 that cut nothing in clip space (x >= -0.8 w, y <= 0.8 w)", 1);
+    g_arg = 3;
+    run(scene_vs_clip, "vs_1_1: clip planes changed and narrowed between draws, then off (ClipMirror-like)", 1);
 
     run(scene_ps_mod, "ps_1_1: tex t0; mul r0, t0, c0 = (1, 0.6, 0.2)", 1);
     run(scene_ps_clamp, "ps_1_1 / ps_1_4: constants clamped to [-1, 1] (Wine constant_clamp_ps_test)", 1);

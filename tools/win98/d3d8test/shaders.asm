@@ -52,6 +52,15 @@ m4x4 oPos, v0, c0
 mov oD0, c4
 mov oPts, v1.x
 
+# user clip planes (scene_vs_clip): oPos = the ortho position times c5 =
+# (2, 2, 2, 2), the same picture with w = 2, so a plane's w term counts
+# with oPos.w (a dp4 with (x, y, z, 1) would cut elsewhere)
+=== vs_clipw2
+vs_1_1
+m4x4 r0, v0, c0
+mul oPos, r0, c5
+mov oD0, c4
+
 # ---------------------------------------------------------- pixel shaders
 
 === ps_mod
