@@ -115,15 +115,26 @@ static void dd_refresh(void)
  * and the window from there; the HAL adds fbOffset to fb_gpu for the
  * GPU's view and to a flip chain's offsets for SCANOUT_BASE. Written at
  * every mode set (the native->VBE fallback moves it back to 0 without an
- * Enable), so the HAL reads the block, not a copy. */
+ * Enable), so the HAL reads the block, not a copy.
+ *
+ * On the VBE path (the screen at VRAM 0) the HAL gets at most the first
+ * 16 MB of the window: there a flip moves the VGA CRTC start (CR35, CR0C,
+ * CR0D in 4-byte units, core/mode_vbe.c), which nothing has driven past
+ * 0x400000 units (16 MB); the native path's HEAD_SET_OFFSET takes the
+ * whole window (32 MB, core.h NV50_BAR1_IDENT_DEFAULT). The 2D surface
+ * and SaveScreenBitmap (accel.c) keep the whole window on both paths. */
+#define VBE_CHAIN_WINDOW 0x1000000ul
 void dd_fb_changed(void)
 {
     DWORD window = nvinfo.fb_gpu_size ? nvinfo.fb_gpu_size : (DWORD)wScreenPitchBytes * wScreenY + dwFbOffset;
+    BOOL vbe = !native_active || !dwFbOffset;
     if (!blk) return;
+    if (vbe && window > VBE_CHAIN_WINDOW) window = VBE_CHAIN_WINDOW;
     blk->fbOffset = dwFbOffset;
     blk->fbFlat = nvinfo.bar1_lin + dwFbOffset;
     blk->fbWindow = window > dwFbOffset ? window - dwFbOffset : 0;
-    dbg_printf("dd: framebuffer at VRAM %lx: primary %lx, window %lu KB\n", dwFbOffset, blk->fbFlat, blk->fbWindow >> 10);
+    dbg_printf("dd: framebuffer at VRAM %lx: primary %lx, window %lu KB%s\n", dwFbOffset, blk->fbFlat, blk->fbWindow >> 10,
+               vbe ? " (VBE path)" : "");
 }
 
 static BOOL dd_block(void)

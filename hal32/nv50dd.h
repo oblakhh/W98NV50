@@ -56,7 +56,8 @@ typedef struct {
     /* --- written by nv50.drv ------------------------------------------ */
     DWORD lpPDevice;        /* 16:16 address of nv50.drv's PDEVICE */
     DWORD fbFlat;           /* flat address of the primary through BAR1 (BAR1 + fbOffset) */
-    DWORD fbWindow;         /* bytes from fbFlat the CPU may use (the rest of the BAR1 identity window) */
+    DWORD fbWindow;         /* bytes from fbFlat the CPU may use (the rest of the BAR1 identity window;
+                             * at most its first 16 MB on the VBE path, drv16/dd.c dd_fb_changed) */
     DWORD fbOffset;         /* VRAM offset of the primary (API 5: 0 VBE, 1 MiB native): the GPU
                              * sees it at fb_gpu + fbOffset, SCANOUT_BASE takes fbOffset + chain
                              * offset. Rewritten by nv50.drv at every mode set: read it, do not
