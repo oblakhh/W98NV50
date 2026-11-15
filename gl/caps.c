@@ -9,7 +9,7 @@
  * group/name of gl/tests/scenes.c. GL 1.1's core is not a cap: what is not
  * implemented is a stub that logs (4.7) and the version stays "1.1.0".
  *
- * G1: no extension; the limits below are the ones the basic, xform,
+ * G1: no extension (G7: the first, WGL_EXT_swap_control); the limits below are the ones the basic, xform,
  * raster and read scenes check. G5: GL_MAX_TEXTURE_SIZE after tex/max-size
  * passed on the card and in the guest (2026-11-15).
  */
@@ -45,12 +45,24 @@ const struct gl_limit *gl_caps_limit(GLenum pname)
     return NULL;
 }
 
-/* Extensions: none in G1. A row is { name, the scene that allows it, its
+/* Extensions. A row is { name, the scene that allows it, its
  * functions }; the extension string is built from the rows (under 256
  * bytes, 4.7), and gl_caps_get_proc hands out only their functions. */
 struct gl_ext_proc { const char *name; gl_proc proc; };
 struct gl_ext { const char *name; const char *test; const struct gl_ext_proc *procs; };
-static const struct gl_ext exts[] = { { NULL, NULL, NULL } };   /* ends with a NULL name */
+static const struct gl_ext_proc swap_control_procs[] = {
+    { "wglSwapIntervalEXT", (gl_proc)gl_wglSwapIntervalEXT },
+    { "wglGetSwapIntervalEXT", (gl_proc)gl_wglGetSwapIntervalEXT },
+    { NULL, NULL },
+};
+static const struct gl_ext exts[] = {
+    /* the interval's state on the card and in the guest; what it does to
+     * the swap in the guest: gltest swap's interval cases at 0, 1 and 2
+     * (G7, 2026-11-15). In GL_EXTENSIONS, where Quake 2 and Quake III
+     * look for it */
+    { "WGL_EXT_swap_control", "swap/interval", swap_control_procs },
+    { NULL, NULL, NULL },               /* ends with a NULL name */
+};
 
 static GLubyte ext_string[256];
 

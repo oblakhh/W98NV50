@@ -1148,7 +1148,14 @@ static void s_errors(struct gls *e)
     s = g->GetString(GL_VERSION);
     say(e, same_prefix(s, "1.1"), "GL_VERSION", "%s", s ? (const char *)s : "(null)");
     s = g->GetString(GL_EXTENSIONS);
-    say(e, s && !s[0], "GL_EXTENSIONS empty (rule 1: nothing passed yet)", "%s", s ? (const char *)s : "(null)");
+    {
+        /* what it names is each extension's own scene's (rule 1); here: a
+         * string of fewer than 256 bytes, which old games copy into fixed
+         * buffers (plan 4.7) */
+        unsigned n = 0;
+        while (s && n < 4096 && s[n]) n++;         /* bounded: not a strlen call (gltest has no C runtime) */
+        say(e, s && n < 256, "GL_EXTENSIONS under 256 bytes", "%u: %s", n, s ? (const char *)s : "(null)");
+    }
     s = g->GetString(GL_RENDERER);
     note(e, "GL_RENDERER %s, GL_VENDOR %s", s ? (const char *)s : "(null)",
          g->GetString(GL_VENDOR) ? (const char *)g->GetString(GL_VENDOR) : "(null)");

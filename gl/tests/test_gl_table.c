@@ -49,8 +49,10 @@ int main(void)
         CHECK(G(GenLists)(1) == 0);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
     }
-    /* rule 1: no extension yet */
-    CHECK(!strcmp((const char *)G(GetString)(GL_EXTENSIONS), ""));
+    /* rule 1: the extensions with a passing scene (caps.c), and only their functions */
+    CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "WGL_EXT_swap_control ") != NULL);
+    CHECK(strlen((const char *)G(GetString)(GL_EXTENSIONS)) < 256);
+    CHECK(gl_drv_get_proc("wglSwapIntervalEXT") != NULL && gl_drv_get_proc("wglGetSwapIntervalEXT") != NULL);
     CHECK(gl_drv_get_proc("glLockArraysEXT") == NULL && gl_drv_get_proc("glActiveTextureARB") == NULL);
     CHECK(!strncmp((const char *)G(GetString)(GL_VERSION), "1.1.0 ", 6));
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nvlegacy"));
