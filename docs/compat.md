@@ -745,7 +745,7 @@ games directory (`~/Games`, the source of the games disk) asks of an
 OpenGL driver, read from its files on 2026-11-15 with `python3 -I
 tools/linux/glstrings.py --aggregate --archives ~/Games/*` (read-only;
 testing.md 4.2; the tool's header documents its filter). The full output
-is not in the repository; the tool reproduces it in about a minute.
+is not in the repository; the tool reproduces it in one to two minutes.
 
 **What strings settle and what they do not.** A name in a file is a name
 the program binds or looks for, not one it calls: Wolfenstein's engine
