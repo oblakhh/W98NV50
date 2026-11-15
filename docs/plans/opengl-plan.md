@@ -23,7 +23,8 @@ and `gltest basic xform raster read pf` passes through it in the VM
 `docs/ddi/runtime.md` 15a); the G2 row lists what changed. G3's move is made and byte-identical on
 the host (`pushbuf/g3d_tex`, the G3 row of section 8) and in the VM
 (gates 0 failures, 3DMark2001 SE 23432). Gate 8.0's evidence is complete
-(docs/hw/STATUS.md, 2026-11-15); the owner's sign-off is pending. G5 is
+(docs/hw/STATUS.md, 2026-11-15); **gate 8.0 passed**, signed off by the
+owner on 2026-11-15. G5 is
 done: textures by name, glTexImage2D/glTexSubImage2D, filters, wraps,
 mipmaps, completeness, the four GL 1.1 environment modes on the six base
 formats, `DrvShareLists`; `gl-gpu` 395 checks and `gltest` 434 checks
