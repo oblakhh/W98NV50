@@ -201,9 +201,24 @@ static DWORD free_after_fault(LPDDRAWI_DDRAWSURFACE_LCL s)
 
 /* DestroySurface's: the runtime counts the surface released whatever the
  * answer and does not call again (haltest fault 8, 2026-11-14: its BO went
- * with the process, the record and 16 KB of vid_used stayed) */
+ * with the process, the record and 16 KB of vid_used stayed). A flip chain
+ * member goes as the body has it: surf_free of a window record frees the
+ * whole chain; else the chain's records and blk->halFlipChain stayed until
+ * the next chain, and surf_of's address lookup could take the dead chain's
+ * front for a primary in the same mode meanwhile. Only with DDSCAPS_FLIP,
+ * as in the body (a primary DirectDraw made itself is not the chain's). */
 void surf_free_one_after_fault(LPDDRAWI_DDRAWSURFACE_LCL s)
 {
+    LPDDRAWI_DDRAWSURFACE_GBL g = s ? s->lpGbl : NULL;
+    SURFREC *r;
+    if (g && (s->ddsCaps.dwCaps & DDSCAPS_FLIP) && blk && blk->halFlipChain && (r = surf_of(g)) != NULL && r->window) {
+        d3d_surface_destroyed(s);
+        surf_free(r);                   /* chain_free("destroyed") */
+        g->fpVidMem = 0;
+        g->dwReserved1 = 0;
+        hal_log("FAULT: DestroySurface: a flip chain member: the chain freed");
+        return;
+    }
     hal_log("FAULT: DestroySurface: the surface %s", free_after_fault(s) ? "freed" : "was not ours, or is gone already");
 }
 

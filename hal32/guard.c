@@ -128,6 +128,7 @@ static void g_log(struct hal_guard *g, EXCEPTION_RECORD *r, CONTEXT *c)
     DWORD pid = GetCurrentProcessId(), n, base = (DWORD)hal_instance, eip = c->Eip;
     char where[32], stack[8 * 9 + 16], params[48];
     int i;
+    g->eip = eip;                       /* for stage 5's line if the rest of this stage faults */
     hal_log_fault();                    /* a fault inside the log path left this thread's slots taken */
     if (seh_test_log_fault && __sync_lock_test_and_set(&seh_test_log_fault, 0))
         (void)*seh_bad;                 /* SehTest kind 7: this stage faults too (once) */
@@ -195,11 +196,15 @@ static void g_done(struct hal_guard *g)
     static const char *const left[] = { "nothing to give back (the entry had not got in)", "lock given back",
                                         "the lock one level back (a nested entry)", "LockOff: no lock to give back",
                                         "the lock is not this thread's any more (taken over): nothing given back" };
-    char skipped[160];
+    char skipped[224];
     int k = 0;
     if ((g->did & SEH_D_LOGGED) && !g->level) return;  /* budgeted away with the first line */
     skipped[0] = 0;
-    if (!(g->did & SEH_D_LOGGED)) k += wsprintfA(skipped + k, "; the log stage faulted");
+    /* the first line is missing: its code and EIP here (rule 7) */
+    if (!(g->did & SEH_D_LOGGED))
+        k += wsprintfA(skipped + k, "; the log stage faulted, the fault was %08lx %s at eip %08lx (%s%lx)", (DWORD)g->code,
+                       code_name(g->code), (DWORD)g->eip, g->eip - (DWORD)hal_instance < image_size() ? "nv50hal+" : "",
+                       g->eip - (DWORD)hal_instance < image_size() ? g->eip - (DWORD)hal_instance : (DWORD)g->eip);
     if (!(g->did & SEH_D_ANSWERED)) k += wsprintfA(skipped + k, "; the answer faulted: nothing written");
     if (!(g->did & SEH_D_LEFT)) k += wsprintfA(skipped + k, "; the leave stage faulted");
     if (!(g->did & SEH_D_UNWOUND)) k += wsprintfA(skipped + k, "; the unwind faulted");

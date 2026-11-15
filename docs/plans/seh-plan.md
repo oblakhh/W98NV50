@@ -665,7 +665,15 @@ section 8 did not arise.
 13. **Left open** (`docs/open-points.md` section 2): a faulted
     DestroySurface of a flip-chain member leaves the chain until the next
     chain is created; when the log stage itself faults (kind 7) the first
-    line is lost and the second carries no code or EIP.
+    line is lost and the second carries no code or EIP. Both closed
+    2026-11-15: the DestroySurface fault answer frees a chain member's
+    whole chain as the body does (`haltest fault arm 8 1 0 100000` with
+    `d3d8test fsaa`: 16 of 16 chains freed by the answer, 0 failures; DX7
+    and DirectDraw programs such as ddtest never send DestroySurface for
+    chain members, their chains go as "left over"), and the stage-5 line
+    carries the code and EIP the log stage saved first (`fault arm 8 7`:
+    `the log stage faulted, the fault was c0000005 access violation at eip
+    b0104ab8 (nv50hal+4ab8)`).
 14. **The cost** (step 6, one boot, quiet host, settings vsync off, frame
     limit none, FSAA application): SehTest kind 9, a million calls of an
     empty entry: 2.04 ns direct, 3.57 ns through `hal_call` without the

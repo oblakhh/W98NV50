@@ -83,6 +83,7 @@ struct hal_guard {
     u32 nested;                         /* +52 faults inside the handler's own stages */
     u32 left;                           /* +56 the includer's: what the leave stage did */
     u32 level;                          /* +60 the includer's: how the log stage logged */
+    u32 eip;                            /* +64 the includer's: the faulting EIP, the log stage's first act */
 };
 /* The caller of RUN sets e, d, stage = 0 and save[0]; the handler sets
  * code, ret, did, nested, left, level when the first exception arrives. */
@@ -129,7 +130,7 @@ static __inline int seh_dispatch(struct hal_guard *g, u32 code, u32 xflags, void
         if (!seh_taken(code)) return SEH_PASS;
         g->code = code;
         g->ret = SEH_NOTHANDLED;
-        g->did = g->nested = g->left = g->level = 0;
+        g->did = g->nested = g->left = g->level = g->eip = 0;
     } else if (g->stage < SEH_S_RESUME) {
         g->nested++;                    /* a stage faulted: on with the next one */
     }
