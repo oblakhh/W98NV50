@@ -24,7 +24,8 @@ THE SOFTWARE.
 
 /* Screen switching support (C code). */
 
-/* Modified for nvlegacy (drv16/FORKED.md): includes only. */
+/* Modified for nvlegacy (drv16/FORKED.md): includes; the DOS box switches
+ * park the native display (M7) and report the screen (SCREEN_SET, G4). */
 #include "nv50drv.h"
 
 /* SwitchFlags bits. */
@@ -160,6 +161,7 @@ VOID WINAPI __loadds UserRepaintDisable( BOOL bDisable )
 void SwitchToBgnd( void )
 {
     dbg_printf( "SwitchToBgnd\n" );
+    screen_report( FALSE );             /* first: OpenGL's swaps stop writing the desktop (modes.c, G4) */
     accel_sync();                       /* GPU idle before the VDD takes the screen */
     accel_ssb_discard();
     native_release( NV50_RELEASE_SWITCH );  /* M7: the display engine parked before the DOS box's INT 10h */
@@ -191,7 +193,10 @@ void SwitchToFgnd( void )
 		VESA_HIRES_enable();
 #endif
 
-    /* If the PDevice is busy, we need to reset the display mode. */
+    /* If the PDevice is busy, we need to reset the display mode. The
+     * screen is reported Windows' by that mode set (or by the one the VDD
+     * ran through RestoreDesktopMode before this), not here: a failed set
+     * leaves it reported not Windows' (modes.c screen_report, G4). */
     if( lpDriverPDevice->deFlags & BUSY )
         RestoreDesktopMode(); /* Will clear the BUSY flag. */
     RepaintScreen();

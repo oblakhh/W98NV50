@@ -12,12 +12,12 @@ nv50core.vxd glue, `ddi16/`) is ours.
 | --- | --- | --- |
 | init.c | init.c | VxD connect replaced by nv50core.vxd's PM API (api.h); no FBHDA |
 | enable.c | enable.c | framebuffer from VBE + GET_INFO bar1_lin instead of FBHDA |
-| modes.c | modes.c | VBE through drv16/vbe.c; no FBHDA, no SVGA/QEMU paths |
+| modes.c | modes.c | VBE through drv16/vbe.c and the native path (MODE_LIST/MODE_SET); every mode set and Disable report the screen (SCREEN_SET); no FBHDA, no SVGA/QEMU paths |
 | palette.c | palette.c | VGA DAC ports (no FBHDA) through PALETTE_SET; DDIGammaRamp (from dibcall.c) through GAMMA_SET/GET |
 | control.c | control.c | escapes only; DirectDraw/3D parts removed until phase 3 |
 | dibcall.c | dibcall.c | DIB engine software cursor only (no VxD cursor), DDIGammaRamp moved to palette.c; BitBlt is ours (accel.c), replacing the HWBLT stub |
 | dibthunk.asm | dibthunk.asm | no forwarder for BitBlt |
-| scrsw.c, sswhook.asm | scrsw.c, sswhook.asm | includes only; SwitchToBgnd waits for the GPU |
+| scrsw.c, sswhook.asm | scrsw.c, sswhook.asm | includes; SwitchToBgnd reports the screen not Windows' (SCREEN_SET), waits for the GPU and parks the native display |
 | dbgprint.c | dbgprint.c | port 0xE9 only, no UART code; on a PC the lines go to nv50core.vxd's log ring (LOG_WRITE, api.h "log") |
 | res/config.c, colortab.c, fonts.c, fonts120.c, fonttmpl.c | res/ | includes only |
 | res/display.rcv | res/display.rcv | our names in the version block (credits kept); drv16/version.h is ours |
