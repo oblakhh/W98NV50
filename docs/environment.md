@@ -916,7 +916,18 @@ With the card passed through, the picture is on the card's own outputs;
 **The capture card** (MacroSilicon MS2130 on a DVI-I port through a
 DVI-to-HDMI cable; `/dev/video0`, 1920x1080 MJPEG at 30 fps):
 
-- **Start `tools/vm/capview.sh` before the VM.** The MS2130 answers DDC
+- **The stream is held open by `tools/vm/capd.py`** (the user service
+  `nvlegacy-capd`, installed with `tools/vm/capd-install.sh`, running from
+  login since 2026-11-15; `journalctl --user -u nvlegacy-capd` shows its
+  clients and re-plugs). It is the one reader of the device: it writes
+  `latest.jpg` and fans the MJPEG frames out on `$CAP_DIR/stream.sock` to
+  any number of clients, each of which loses a frame rather than holding
+  up the others (90 frames in 3.13 s to a test client, 2026-11-15).
+  `capview.sh` is then a window on that stream, to open and close at will;
+  `capshot.py` reads `latest.jpg`. To free the device for another program:
+  `systemctl --user stop nvlegacy-capd`. Without capd, `capview.sh` reads
+  the device itself as below.
+- **Without capd, start `tools/vm/capview.sh` before the VM.** The MS2130 answers DDC
   (a 256-byte EDID) and shows up as connected only while its USB stream is
   open; closed, nouveau sees both DVI-I connectors disconnected, and the
   VBIOS, which chooses outputs and modes from the EDID at POST and at each

@@ -44,7 +44,8 @@ How to build them: [build.md](build.md). How to run the tests:
 | `vmget.sh` | copies files off C: from a raw copy of the qcow2 | current | keep | BOOTLOG.TXT, SYSTEM.DAT, NVLOG.TXT |
 | `w9xreg.py` | prints keys of a Windows 9x registry file (CREG) | current | keep | reading the guest's registry on the host |
 | `fbdump.py` | reads a surface out of the guest's memory through QEMU's `memsave`, exactly, as PNG | current | keep | the pixel-exact view of VRAM |
-| `capview.sh` | one reader of the capture card: a live window and `latest.jpg` for tools; must run before the VM starts | current | keep | the card's EDID exists only while its stream is open (2026-11-08) |
+| `capd.py`, `capd-install.sh` | the one reader of the capture card, a systemd user service from login (`nvlegacy-capd`): keeps the stream open all the time, writes `latest.jpg`, fans the frames out to any number of clients on `stream.sock`, reads again after a re-plug | current | keep | the card's EDID exists only while its stream is open (2026-11-08); a closed stream left the i3 without port 1 (2026-11-15) |
+| `capview.sh` | a live window on the capture card: a client of capd (start and close it at will); without capd it reads the device itself | current | keep | for the owner's eyes |
 | `capshot.py` | one frame from the capture card (or capview's file), colour planes put back, no-signal frames skipped | current | keep | screen checks |
 | `camshot.sh` | one frame from the webcam aimed at the monitor | superseded for the digital output (capture card, 2026-11-06) | keep | still the only view of the analog monitor, and the webcam records timing videos |
 | `vbe-modes.sh` and `vbe-iso/boot/grub/grub.cfg` | the card's VBE mode list through GRUB's `videoinfo` in a throwaway passthrough VM; `VBE_STD=1` self-test on QEMU's VGA | unused since phase 0 (it produced `ref/dumps/2026-11-01-vbe-modes.txt`) | keep | repeatable for another card or VBIOS, and the only way to get the list without a guest |
@@ -204,8 +205,9 @@ Open: `tools/capture/compare.py` (decide with the golden-image plan);
 
 ### Host-side VM scripts
 
-A VM session goes: card on vfio-pci (`switch-gpu.sh vfio`), `capview.sh`
-started so the card sees the capture card's EDID, `run-win98.sh` (it
+A VM session goes: card on vfio-pci (`switch-gpu.sh vfio`), the capture
+stream open (capd, the user service, holds it from login; without it
+`capview.sh`) so the card sees the capture card's EDID, `run-win98.sh` (it
 switches the iGPU's VGA decode off and back on, refuses a second VM),
 then the guest is driven through `vmctl.py` (keys, text, clicks, any HMP
 command) or, with the owner at the machine, the host's own keyboard and

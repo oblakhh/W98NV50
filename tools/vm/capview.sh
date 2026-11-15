@@ -4,6 +4,12 @@
 #
 #   capview.sh [--dev /dev/videoN] [--no-window] [--swap]
 #
+# Since 2026-11-15 that reader is normally tools/vm/capd.py, a user service
+# from login (tools/vm/capd-install.sh): it keeps the stream open all the
+# time and fans the frames out. capview.sh is then only a window on its
+# stream, to start and close at will; --no-window has nothing to do. When
+# capd does not run, capview.sh reads the device itself as described below.
+#
 # Start it BEFORE the VM: the MS2130 answers DDC (its EDID) only while its
 # stream is open, and the VBIOS picks the digital output from the EDID at
 # POST and at each mode set. Then the card treats it as an HDMI display
@@ -40,6 +46,23 @@ while [ $# -gt 0 ]; do
 done
 # one reader at a time: say who holds the device instead of ffmpeg's bare
 # "Device or resource busy" (a headless capview of an agent, 2026-11-15)
+DIR=${CAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/nvlegacy-cap}
+SOCK=$DIR/stream.sock
+# shellcheck disable=SC2086
+if [ -S "$SOCK" ] && python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' "$SOCK" 2>/dev/null; then
+    # capd.py holds the stream: be one of its clients. Closing this window
+    # leaves the stream open; latest.jpg stays current without a window.
+    if [ "$WINDOW" = 0 ]; then
+        echo "capview.sh: capd holds the stream ($SOCK) and keeps $DIR/latest.jpg current; nothing to do" >&2
+        exit 0
+    fi
+    ffmpeg -hide_banner -loglevel error -f mjpeg -framerate 30 -use_wallclock_as_timestamps 1 -fflags nobuffer \
+        -probesize 32 -analyzeduration 0 -i "unix:$SOCK" -map 0:v -c:v copy -f nut - |
+        ffplay -hide_banner -loglevel error -autoexit -fflags nobuffer -flags low_delay -framedrop -sync ext \
+            -probesize 32 -analyzeduration 0 -window_title "GTS 250 (capture card)" -vf "$VF" -f nut -
+    exit 0
+fi
+echo "capview.sh: capd is not running ($SOCK): reading $DEV directly (tools/vm/capd-install.sh starts it at login)" >&2
 HOLD=$(fuser "$DEV" 2>/dev/null | tr -s ' ')
 if [ -n "$HOLD" ]; then
     echo "capview.sh: $DEV is in use by:" >&2
@@ -47,7 +70,6 @@ if [ -n "$HOLD" ]; then
     echo "capview.sh: stop that reader first (a headless capview: kill it; tools then read your window's latest.jpg)" >&2
     exit 1
 fi
-DIR=${CAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/nvlegacy-cap}
 mkdir -p "$DIR"
 IN="-hide_banner -loglevel error -f v4l2 -input_format mjpeg -video_size 1920x1080 -framerate 30 -i $DEV"
 FILE="-map 0:v -c:v copy -f image2 -update 1 -atomic_writing 1 -y $DIR/latest.jpg"
