@@ -10,9 +10,16 @@
 #include <string.h>
 
 static int fails;
-#define CHECK(cond) do { if (!(cond)) { fails++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+/* Expected failures: a check written for a gap a later step of a plan
+ * closes (docs/plans/display-recovery-plan.md section 14) runs with
+ * xfail_mode set; it fails as XFAIL, counted in xfails, and the test
+ * still passes. The step that closes the gap drops the marking. */
+static int xfails, xfail_mode;
+#define CHECK_FAILED() do { if (xfail_mode) xfails++; else fails++; } while (0)
+#define CHECK(cond) do { if (!(cond)) { CHECK_FAILED(); fprintf(stderr, "%s %s:%d: %s\n", xfail_mode ? "XFAIL" : "FAIL", \
+                                                         __FILE__, __LINE__, #cond); } } while (0)
 #define CHECK_EQ(a, b) do { unsigned long long a_ = (unsigned long long)(a), b_ = (unsigned long long)(b); \
-    if (a_ != b_) { fails++; fprintf(stderr, "FAIL %s:%d: %s == %llx, expected %s == %llx\n", \
+    if (a_ != b_) { CHECK_FAILED(); fprintf(stderr, "%s %s:%d: %s == %llx, expected %s == %llx\n", xfail_mode ? "XFAIL" : "FAIL", \
                                      __FILE__, __LINE__, #a, a_, #b, b_); } } while (0)
 
 /* Up to `upto`: 1 instmem/mmu, 2 bar, 3 fifo, 4 gr. */

@@ -885,6 +885,388 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     }
 }
 
+/* ---------------------------------------------------------------- loud waits and recovery
+ * docs/plans/display-recovery-plan.md section 10, tests 1-5: every wait
+ * against a register that never answers, a whole init on a dead engine,
+ * the stall latch, the interrupt storm guard, the tick's watch. The fake
+ * keeps virtual time, so every limit is checked in microseconds of real
+ * time. Gaps the plan closes in a later step run under xfail_mode. */
+
+static u32 state_blocks(void)
+{
+    return fake_log_count("--- PDISPLAY state (");
+}
+
+/* a fresh engine on a fresh fake card, the log kept from here */
+static struct nv50_disp *recov_fresh(void)
+{
+    nv50_core_fini(&core);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    CHECK(disp_up(NULL) == NV50_OK);
+    fake_log_clear();
+    return core.disp;
+}
+
+static u64 elapsed_since(u64 t0)
+{
+    return os_time_us() - t0;
+}
+
+/* the tick of nv50core.vxd (vxd/main.c nv50vxd_disp_tick), every 20 ms */
+static void vxd_tick(void)
+{
+    nv50_disp_super_poll(&core);
+    os_sleep_us(20000);
+}
+
+/* Test 1: each wait W1-W12 of the plan's inventory against a register
+ * that never answers returns within its limit and logs the PDISPLAY
+ * state (rule 7). */
+static void test_waits_loud(void)
+{
+    struct nv50_disp *d;
+    u64 t0, el;
+
+    /* W1: the IOR power word's pending bit never clears: two waits of 2 s */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x61a004, 0x80000000u);
+    fake_reg_sticky(0x61a004, 0x80000000u);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->dac[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 4200000ull);
+    xfail_mode = 1;                                      /* G2, step 3 */
+    CHECK(state_blocks() >= 1);
+    xfail_mode = 0;
+    fake_reg_sticky(0x61a004, 0);
+
+    /* W2: SOR0's 0x61c030 bit 28 stays set: one wait of 2 s */
+    fake_log_clear();
+    fake_set_reg(0x61c030, 0x10000000u);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    xfail_mode = 1;                                      /* G2, step 3 */
+    CHECK(state_blocks() >= 1);
+    xfail_mode = 0;
+    fake_set_reg(0x61c030, 0);
+
+    /* W4: a wait whose condition never comes */
+    fake_log_clear();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 20), -1);
+    el = elapsed_since(t0);
+    CHECK(el >= 20000ull && el < 120000ull);
+    CHECK(state_blocks() >= 1);
+
+    /* W6: GET stuck at 0 while the push buffer winds */
+    fake_log_clear();
+    d->core.cur = d->core.put = NV50_EVO_PUSH_MAX - 2;
+    fake_set_reg(0x640004, 0);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_evo_wait(&core, 4), -1);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(state_blocks() >= 1);
+
+    /* W7: no room: GET just ahead of the write position */
+    fake_log_clear();
+    d->core.cur = d->core.put = 10;
+    fake_set_reg(0x640004, 12u << 2);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(state_blocks() >= 1);
+    fake_set_reg(0x640004, 0);
+
+    /* W9 + W10 (ours): the channel busy for good (nothing recorded), its
+     * state bits never clear: the drain's 2 s, then the deactivation's 2 s */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x610200, 0xcb0d001bu);
+    fake_reg_sticky(0x610200, 0x80000000u);
+    fake_set_reg(0x610030, 0x2a0);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_FALSE);
+    el = elapsed_since(t0);
+    CHECK(el >= 4000000ull && el < 4400000ull);
+    CHECK(state_blocks() >= 1);
+    /* W9 with an ack latched in 0x610030 (the plan's "no state" branch:
+     * core_drain logs it when nv50_disp_super_recover declines) */
+    fake_log_clear();
+    fake_set_reg(0x610030, 0x800002b0u);
+    fake_reg_sticky(0x610030, 0x80000000u);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_FALSE);
+    CHECK(state_blocks() >= 1);
+    fake_reg_sticky(0x610030, 0);
+    fake_reg_sticky(0x610200, 0);
+
+    /* W10 (foreign): the VBIOS's channel in a state the deactivation does
+     * not finish: capped at 100 ms */
+    fake_log_clear();
+    fake_set_reg(0x610200, 0x0d07001bu);
+    fake_set_reg(0x610030, 0);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 100000ull && el < 300000ull);
+    xfail_mode = 1;                                      /* G2, step 3 */
+    CHECK(state_blocks() >= 1);
+    xfail_mode = 0;
+
+    /* W5: the release finds the channel busy (nothing recorded): 100 ms */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    t0 = os_time_us();
+    nv50_disp_release(&core);
+    el = elapsed_since(t0);
+    CHECK(el >= 100000ull && el < 300000ull);
+    CHECK(d->released);
+    xfail_mode = 1;                                      /* G2, step 3 */
+    CHECK(state_blocks() >= 1);
+    xfail_mode = 0;
+
+    /* W11: head 0's cursor channel never leaves state 1 */
+    if (!(d = recov_fresh())) return;
+    fake_reg_sticky(0x610270, 0x00010000u);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_curs_chan_init(&core), NV50_ERR_TIMEOUT);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    xfail_mode = 1;                                      /* G2, step 3 */
+    CHECK(state_blocks() >= 1);
+    xfail_mode = 0;
+    fake_reg_sticky(0x610270, 0);
+
+    /* W12: the same at the deactivation */
+    if (!(d = recov_fresh())) return;
+    CHECK(d->curs.init);
+    fake_reg_sticky(0x610270, 0x00010000u);
+    t0 = os_time_us();
+    nv50_curs_chan_fini(&core);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    xfail_mode = 1;                                      /* G2, step 3 */
+    CHECK(state_blocks() >= 1);
+    xfail_mode = 0;
+    fake_reg_sticky(0x610270, 0);
+
+    /* W3: the VBIOS never answers the handover (0x6194e8 bit 1 stays) */
+    if (!recov_fresh()) return;
+    nv50_disp_fini(&core);
+    fake_set_reg(0x6194e8, 0x00000803);
+    fake_set_reg(0x610024, 0x00000100);
+    fake_log_clear();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_ERR_BUSY);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(core.disp == NULL);
+    CHECK(state_blocks() >= 1);
+    fake_set_reg(0x6194e8, 0);
+    fake_set_reg(0x610024, 0);
+
+    /* W8: the channel never idle after the init write */
+    fake_set_reg(0x610200, 0x80000000u);
+    fake_reg_sticky(0x610200, 0x80000000u);
+    fake_log_clear();
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_ERR_HW);
+    CHECK(core.disp == NULL);
+    CHECK(state_blocks() >= 1);
+    fake_reg_sticky(0x610200, 0);
+    CHECK_EQ(fake_lock_depth(), 0);
+}
+
+/* the engine's registers as a dead engine shows them: every IOR power
+ * word pending, SOR's 0x61c030 bit 28 set, the core channel busy and
+ * running with its state bits set */
+static void fake_dead_engine(void)
+{
+    static const u32 power[] = { 0x61a004, 0x61a804, 0x61b004, 0x61c004, 0x61c804, 0x61e004, 0x61e804, 0x61f004 };
+    u32 i;
+    for (i = 0; i < NV_ARRAY_SIZE(power); i++) {
+        fake_set_reg(power[i], 0x80000000u);
+        fake_reg_sticky(power[i], 0x80000000u);
+    }
+    fake_set_reg(0x61c030, 0x10000000u);
+    fake_set_reg(0x61c830, 0x10000000u);
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    fake_reg_sticky(0x610200, 0x80000000u);
+}
+
+static void fake_dead_engine_off(void)
+{
+    static const u32 power[] = { 0x61a004, 0x61a804, 0x61b004, 0x61c004, 0x61c804, 0x61e004, 0x61e804, 0x61f004 };
+    u32 i;
+    for (i = 0; i < NV_ARRAY_SIZE(power); i++) {
+        fake_reg_sticky(power[i], 0);
+        fake_set_reg(power[i], 0);
+    }
+    fake_set_reg(0x61c030, 0);
+    fake_set_reg(0x61c830, 0);
+    fake_reg_sticky(0x610200, 0);
+    fake_set_reg(0x610200, 0);
+}
+
+/* Test 2: a whole nv50_disp_init on a fake that answers nothing ends
+ * within one attempt's budget (G3: 8 s; today the limits add up) */
+static void test_init_dead(void)
+{
+    u64 t0, el;
+    if (!recov_fresh()) return;
+    nv50_disp_fini(&core);
+    fake_dead_engine();
+    fake_log_clear();
+    t0 = os_time_us();
+    CHECK(nv50_disp_init(&core, NULL) != NV50_OK);
+    el = elapsed_since(t0);
+    CHECK(core.disp == NULL);
+    xfail_mode = 1;                                      /* G3, step 3 */
+    CHECK(el < 8000000ull);
+    CHECK_EQ(state_blocks(), 1);
+    xfail_mode = 0;
+    fake_dead_engine_off();
+}
+
+/* Test 3: after a stall (no room for 2 s) the next push is refused at
+ * once (G4); a new init clears it */
+static void test_stall_latch(void)
+{
+    struct nv50_disp *d;
+    u64 t0, el;
+    if (!(d = recov_fresh())) return;
+    d->core.cur = d->core.put = 10;
+    fake_set_reg(0x640004, 12u << 2);
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    el = elapsed_since(t0);
+    xfail_mode = 1;                                      /* G4, step 4 */
+    CHECK(el < 1000ull);
+    xfail_mode = 0;
+    nv50_disp_fini(&core);
+    fake_set_reg(0x640004, 0);
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
+    if (!(d = core.disp)) return;
+    CHECK_EQ(nv50_evo_wait(&core, 2), 0);
+}
+
+/* Test 4: the storm guard (G1). A source counted as handled that stays
+ * set after its handler is taken again at once on a level-triggered line;
+ * 1000 such passes in a row and the core polls instead. */
+static void test_storm_guard(void)
+{
+    struct nv50_disp *d;
+    u32 i, n;
+
+    /* INTR_1 bit 4 (a supervisor request) never acked, the PMC bit
+     * following the engine */
+    if (!(d = recov_fresh())) return;
+    CHECK(core.have_irq);
+    fake_pmc_disp_follow(1);
+    fake_set_reg(0x610024, 0x10);
+    fake_reg_sticky(0x610024, 0x10);
+    for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
+    xfail_mode = 1;                                      /* G1, step 2 */
+    CHECK_EQ(n, 1000);
+    CHECK(!core.have_irq);
+    CHECK_EQ(fake_reg(0x000140), 0);                     /* PMC_INTR_EN_HOST: left unarmed */
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    xfail_mode = 0;
+    fake_reg_sticky(0x610024, 0);
+    fake_set_reg(0x610024, 0);
+
+    /* the same source raised again before every pass but acked each time
+     * (a burst of real requests): never a storm */
+    if (!(d = recov_fresh())) return;
+    fake_pmc_disp_follow(1);
+    for (i = 0; i < 100000; i++) {
+        fake_set_reg(0x610024, 0x10);
+        nv50_intr(&core);
+        d->super_pending = 0;
+    }
+    CHECK(core.have_irq);
+    CHECK_EQ(fake_reg(0x000140), NV_PMC_INTR_EN_HOST_HARDWARE);
+    CHECK_EQ(fake_log_count("intr: STORM"), 0);
+    CHECK_EQ(d->super_seen, 100000);
+
+    /* I1a: no owner of the engine (c->disp NULL), the PMC bit stuck */
+    nv50_disp_fini(&core);
+    fake_pmc_disp_follow(0);
+    fake_set_reg(0x000100, 0x04000000u);
+    for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
+    xfail_mode = 1;                                      /* G1, step 2 */
+    CHECK_EQ(n, 1000);
+    CHECK(!core.have_irq);
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    xfail_mode = 0;
+    fake_set_reg(0x000100, 0);
+
+    /* I1b: a released engine, the PMC bit stuck */
+    if (!(d = recov_fresh())) return;
+    nv50_disp_release(&core);
+    CHECK(d->released);
+    fake_log_clear();
+    fake_set_reg(0x000100, 0x04000000u);
+    for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
+    xfail_mode = 1;                                      /* G1, step 2 */
+    CHECK_EQ(n, 1000);
+    CHECK(!core.have_irq);
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    xfail_mode = 0;
+    CHECK(d->released_intr >= 999);
+    fake_set_reg(0x000100, 0);
+}
+
+/* Test 5: the tick watches the channel (G6): busy for 100 ticks (2 s)
+ * with nothing recorded is a lost request: one state block, one ack;
+ * busy with a request on its way is nothing */
+static void test_tick_watch(void)
+{
+    struct nv50_disp *d;
+    u32 i, forced;
+
+    if (!(d = recov_fresh())) return;
+    CHECK(core.have_irq);
+    fake_set_reg(0x610200, 0x8b0d001bu);                /* busy, nothing recorded, INTR_1 clear */
+    fake_set_reg(0x610030, 0x2a0);
+    forced = d->super_forced;
+    for (i = 0; i < 99; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 0);                         /* not before 2 s */
+    CHECK_EQ(d->super_forced, forced);
+    for (i = 0; i < 200; i++) vxd_tick();
+    xfail_mode = 1;                                      /* G6, step 4 */
+    CHECK_EQ(state_blocks(), 1);                         /* once, however long it stays */
+    CHECK_EQ(d->super_forced, forced + 1);
+    CHECK_EQ(fake_reg(0x610030), 0);
+    xfail_mode = 0;
+
+    /* a request on its way (INTR_1 bit 6, the ISR has not run): nothing */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    fake_set_reg(0x610030, 0x2b0);
+    fake_set_reg(0x610024, 0x40);
+    forced = d->super_forced;
+    for (i = 0; i < 300; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 0);
+    CHECK_EQ(d->super_forced, forced);
+    CHECK_EQ(fake_reg(0x610030), 0x2b0);
+    fake_set_reg(0x610024, 0);
+}
+
+static void test_recovery(void)
+{
+    test_waits_loud();
+    test_init_dead();
+    test_stall_latch();
+    test_storm_guard();
+    test_tick_watch();
+    fake_pmc_disp_follow(0);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+}
+
 int main(void)
 {
     struct nv50_bios b;
@@ -903,8 +1285,10 @@ int main(void)
     }
     if (load_rom(&b) == 0) test_mode_set_rom(&b);
     else fprintf(stderr, "test_disp: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): mode set test skipped\n");
+    test_recovery();
     nv50_core_fini(&core);
     if (fails) { fprintf(stderr, "test_disp: %d failure(s)\n", fails); return 1; }
-    printf("test_disp: ok\n");
+    if (xfails) printf("test_disp: ok, %d expected failure(s) (gaps a later step closes)\n", xfails);
+    else printf("test_disp: ok\n");
     return 0;
 }

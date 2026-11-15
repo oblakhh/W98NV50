@@ -26,6 +26,15 @@ static const char *src_tag;
 static int quiet;
 static enum os_log_level log_level = OS_LOG_WARN;
 
+/* fake_reg_sticky: bits writes do not clear */
+#define STICKY_MAX 16
+static struct { u32 off, mask; } sticky[STICKY_MAX];
+static int pmc_disp_follow;     /* fake_pmc_disp_follow */
+
+/* fake_log_count: every line since the last clear, NUL-separated */
+static char *logbuf;
+static size_t log_len, log_cap;
+
 /* trace run-length state: consecutive writes, same bar/value/tag, +4 each */
 static struct { int open; char op; int bar; u32 off, val, n; const char *tag; } run;
 
@@ -102,6 +111,10 @@ static u32 bar0_read(u32 off)
     case 0x648008: return v ? v : 4;
     case 0x100c80: return v & ~1u;
     case 0x0032ec: return v & ~0x100u;
+    case 0x000100:                          /* PMC_INTR_HOST: the PDISPLAY bit follows the engine (fake_pmc_disp_follow) */
+        if (pmc_disp_follow && ((bar0[0x610020 / 4] & bar0[0x610028 / 4]) || (bar0[0x610024 / 4] & bar0[0x61002c / 4])))
+            return v | 0x04000000u;
+        return v;
     default: break;
     }
     if (off >= 0x700000 && off < 0x800000) {
@@ -135,6 +148,16 @@ static void bar0_write(u32 off, u32 v)
      * field 17:16 follows the enable, as nv50_disp_pioc_init/fini wait for
      * it (0x2000 -> state 0, 1 -> state 1, bit 0 off -> state 0) */
     if (off == 0x610270 || off == 0x610280) v = (v & 1) ? (v | 0x00010000u) : (v & ~0x00030000u);   /* chid 7, 8 */
+    /* the IOR power words (nv50_{dac,sor,pior}_power): the pending bit 31
+     * the write sets is clear at once, the change done */
+    if (off == 0x61a004 || off == 0x61a804 || off == 0x61b004 || off == 0x61c004 || off == 0x61c804 ||
+        off == 0x61e004 || off == 0x61e804 || off == 0x61f004)
+        v &= ~0x80000000u;
+    {
+        int i;
+        for (i = 0; i < STICKY_MAX; i++)
+            if (sticky[i].mask && sticky[i].off == off) v |= bar0[off / 4] & sticky[i].mask;
+    }
     bar0[off / 4] = v;
     writes[off / 4]++;
     wseq[off / 4] = ++write_seq;
@@ -219,6 +242,9 @@ int os_device_open(void)
     now_us = 0;
     irq_fn = NULL;
     bar3_alias = ~0ull;
+    memset(sticky, 0, sizeof sticky);
+    pmc_disp_follow = 0;
+    log_len = 0;
     return (bar0 && writes && wseq && wlock && vram && bar1 && bar3) ? 0 : -1;
 }
 
@@ -250,6 +276,55 @@ void os_unlock(void)
 }
 u32 fake_lock_depth(void) { return lock_depth; }
 u32 fake_lock_count(void) { return lock_count; }
+
+void fake_reg_sticky(u32 off, u32 mask)
+{
+    int i, free_ = -1;
+    for (i = 0; i < STICKY_MAX; i++) {
+        if (sticky[i].mask && sticky[i].off == off) { sticky[i].mask = mask; return; }
+        if (!sticky[i].mask && free_ < 0) free_ = i;
+    }
+    if (!mask) return;
+    if (free_ < 0) { fprintf(stderr, "fake_os: more than %d sticky registers\n", STICKY_MAX); abort(); }
+    sticky[free_].off = off;
+    sticky[free_].mask = mask;
+}
+
+void fake_pmc_disp_follow(int on) { pmc_disp_follow = on; }
+
+void fake_log_clear(void) { log_len = 0; }
+
+u32 fake_log_count(const char *substr)
+{
+    size_t pos = 0;
+    u32 n = 0;
+    while (pos < log_len) {
+        const char *line = logbuf + pos;
+        size_t len = strlen(line);
+        if (strstr(line, substr)) n++;
+        pos += len + 1;
+    }
+    return n;
+}
+
+static void log_keep(const char *fmt, va_list ap)
+{
+    char line[1024];
+    size_t len;
+    vsnprintf(line, sizeof line, fmt, ap);
+    len = strlen(line) + 1;
+    if (log_len + len > log_cap) {
+        size_t cap = log_cap ? log_cap * 2 : 1u << 16;
+        char *nb;
+        while (cap < log_len + len) cap *= 2;
+        nb = realloc(logbuf, cap);
+        if (!nb) return;
+        logbuf = nb;
+        log_cap = cap;
+    }
+    memcpy(logbuf + log_len, line, len);
+    log_len += len;
+}
 
 /* ---------------------------------------------------------------- memory */
 
@@ -288,6 +363,11 @@ void os_log(enum os_log_level lvl, const char *fmt, ...)
 {
     static const char *tag[] = { "E", "W", "I", "D" };
     va_list ap;
+    if (lvl < OS_LOG_DBG) {
+        va_start(ap, fmt);
+        log_keep(fmt, ap);
+        va_end(ap);
+    }
     if (quiet || lvl > log_level) return;
     va_start(ap, fmt);
     fprintf(stderr, "[%s] ", tag[lvl]);
