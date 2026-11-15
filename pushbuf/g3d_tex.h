@@ -70,8 +70,9 @@ struct g3d_tex_fmt {
 #define G3D_TF_DXT1         11  /* DXT1_RGBA */
 #define G3D_TF_DXT3         12  /* DXT3_RGBA: also D3D's DXT2 (premultiplied; sampling ignores it) */
 #define G3D_TF_DXT5         13  /* DXT5_RGBA: also DXT4 */
-#define G3D_TF_RGBA8        14  /* R8G8B8A8_UNORM: GL's RGBA unsigned bytes (step G5; not yet sampled on the card) */
-#define G3D_TF_RGBX8        15  /* R8G8B8X8_UNORM: GL's RGB, alpha read as one (G5; not yet sampled on the card) */
+#define G3D_TF_RGBA8        14  /* R8G8B8A8_UNORM: GL's RGBA unsigned bytes (gl/tex.c; sampled on the card in G5,
+                                 * gl-gpu tex, 2026-11-15) */
+#define G3D_TF_RGBX8        15  /* R8G8B8X8_UNORM: GL's RGB, alpha read as one (gl/tex.c; the same) */
 #define G3D_TF_COUNT        16
 extern const struct g3d_tex_fmt g3d_tex_fmts[G3D_TF_COUNT];
 
@@ -149,8 +150,8 @@ void g3d_tic_entry(u32 *e, const struct g3d_tic *t);
                                     * by default (the plan's decision D3) */
 #define G3D_WRAP_BORDER       3u   /* BORDER: D3DTADDRESS_BORDER, GL_CLAMP_TO_BORDER */
 #define G3D_WRAP_CLAMP_GL     4u   /* CLAMP_OGL: GL_CLAMP to GL 1.1's letter, the border blended in at the
-                                    * edge (Mesa's PIPE_TEX_WRAP_CLAMP; GlClampSpec 1; not yet sampled on
-                                    * the card) */
+                                    * edge (Mesa's PIPE_TEX_WRAP_CLAMP; GlClampSpec 1; as GL says on the
+                                    * card, gl-gpu tex/wrap, 2026-11-15) */
 #define G3D_WRAP_MIRROR_ONCE  5u   /* MIRROR_ONCE_CLAMP_TO_EDGE: D3DTADDRESS_MIRRORONCE */
 
 #define G3D_FILTER_NEAREST    0u   /* D3DTEXF_POINT, GL_NEAREST */
