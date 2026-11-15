@@ -642,10 +642,20 @@ void nv50_disp_log_isr(struct nv50_core *c)
     }
     n = d->intr1_unknown_n + d->intr0_unknown_n;
     if (n != d->intr_logged_n) {
-        os_err("disp: %u interrupt%s with bits we do not handle: INTR_1 %08x (%u, masked %08x), INTR_0 %08x (%u, masked %08x)%s",
-               n - d->intr_logged_n, n - d->intr_logged_n == 1 ? "" : "s", d->intr1_unknown, d->intr1_unknown_n,
-               d->intr1_masked, d->intr0_unknown, d->intr0_unknown_n, d->intr0_masked,
-               (d->intr1_unknown & 0x100) ? "; bit 8 is the VBIOS handover (nv50_disp_init)" : "");
+        /* INTR_1 bit 8 alone is the VBIOS taking EVO for an INT 10h mode
+         * set: expected at every switch to a full-screen DOS box, where it
+         * comes about 100 ms before MODE_RELEASE (i3, 2026-11-15); the
+         * release and the next init handle it. Anything else is ours to
+         * look at. */
+        if (d->intr1_unknown == 0x00000100 && !d->intr0_unknown)
+            os_info("disp: the VBIOS took EVO (INTR_1 bit 8, an INT 10h mode set: a full-screen DOS box?): %u interrupt%s "
+                    "(%u in all, masked %08x)", n - d->intr_logged_n, n - d->intr_logged_n == 1 ? "" : "s",
+                    d->intr1_unknown_n, d->intr1_masked);
+        else
+            os_err("disp: %u interrupt%s with bits we do not handle: INTR_1 %08x (%u, masked %08x), INTR_0 %08x (%u, masked %08x)%s",
+                   n - d->intr_logged_n, n - d->intr_logged_n == 1 ? "" : "s", d->intr1_unknown, d->intr1_unknown_n,
+                   d->intr1_masked, d->intr0_unknown, d->intr0_unknown_n, d->intr0_masked,
+                   (d->intr1_unknown & 0x100) ? "; bit 8 is the VBIOS handover (nv50_disp_init)" : "");
         d->intr_logged_n = n;
     }
 }
