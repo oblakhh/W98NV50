@@ -1096,30 +1096,129 @@ step G0), the same in the VM and on the i3, 2026-11-15:
   `Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers` (capital
   D) and the NT key as UTF-16, the 18 `Drv*` entry names including
   `DrvValidateVersion` and `DrvSetCallbackProcs`, `MCD32.DLL` and
-  `DCIMAN32.dll`. No `OpenGLDrivers` key exists on either system.
+  `DCIMAN32.dll`. No `OpenGLDrivers` key exists on a system without an
+  ICD.
 - **GDI32 4.10.0.2225 forwards pixel formats to OPENGL32 by name**: it
   holds "OPENGL32" and `wglChoosePixelFormat`, `wglDescribePixelFormat`,
   `wglGetPixelFormat`, `wglSetPixelFormat`, `wglSwapBuffers`; a
   `DescribePixelFormat` before anything loaded OPENGL32 answers 0
-  (error 126), after `LoadLibrary("OPENGL32")` 24 formats.
-- **Today's OpenGL is Microsoft's software one**: 24 generic formats (8
-  of them `SUPPORT_OPENGL` with `DRAW_TO_WINDOW`), a game's request
-  (32-bit colour, depth 24, stencil 8, double-buffered) and Quake 2's
-  (24, 32, 0) both get index 3 (generic, depth 32, `SWAP_COPY`);
-  `GL_RENDERER` "GDI Generic", version 1.1.0, extensions
+  (error 126), after `LoadLibrary("OPENGL32")` the formats.
+- **Without an ICD OpenGL is Microsoft's software one**: 24 generic
+  formats (8 of them `SUPPORT_OPENGL` with `DRAW_TO_WINDOW`), a game's
+  request (32-bit colour, depth 24, stencil 8, double-buffered) and
+  Quake 2's (24, 32, 0) both get index 3 (generic, depth 32,
+  `SWAP_COPY`); `GL_RENDERER` "GDI Generic", version 1.1.0, extensions
   `GL_WIN_swap_hint GL_EXT_bgra GL_EXT_paletted_texture`; no
   `wglSwapIntervalEXT`, no multitexture, no compiled vertex arrays.
-- **The OpenGL escapes**: `ExtEscape(QUERYESCSUPPORT)` for 0x1100
-  (OPENGL_CMD), 0x1101 (OPENGL_GETINFO) and 0x1102 answers -1 with error
-  87 (the 16-bit `Escape` 0), while the same call for nv50.drv's own
-  escapes (DCICOMMAND 0x0C03: 256, NV50_ESC_SETTINGS 0x4E3A: 1) reaches the
-  driver. Whether `OPENGL_GETINFO` itself reaches the display driver is
-  open (the plan's step G2).
 - **`GetRandomRgn(hdc, rgn, SYSRGN)` works and is DC-relative**: a
   window's visible region comes back in the DC's coordinates (NT: the
   screen's): a client at 104,123 with its right half covered gives
   0,0-156,213. Costs: GetClientRect + ClientToScreen 45 ns,
   GetRandomRgn + GetRegionData 109 ns, one GET_INFO ioctl 595 ns (i3).
+
+### How OPENGL32.DLL finds and loads an ICD
+
+Read from the DLL's code (a disassembly of the VM's copy, image base
+0x78A80000; the loader is the function at 0x78AB021C, its helper at
+0x78AB0086) and seen with nv50gl.dll in the VM, 2026-11-15 (step G2):
+
+1. `ExtEscape(hdc, QUERYESCSUPPORT, 4, &0x1101, 0, NULL)` must answer
+   above 0. **GDI passes it to the display driver's `Control`**: with
+   nv50.drv answering 1, `ExtEscape` returns 1. (G0's "-1, error 87"
+   for 0x1100-0x1102 was nv50.drv's own -1 for a code it does not
+   know, handed back by GDI; 0x1100 `OPENGL_CMD` and 0x1102
+   `WNDOBJ_SETUP` still answer that: nv50.drv does not serve them and
+   the ICD path does not ask for them.)
+2. `ExtEscape(hdc, OPENGL_GETINFO 0x1101, 4, &zero, 0x214, buf)` must
+   answer above 0. The 532-byte buffer is read as `long version`,
+   `long driver_version`, then the driver's name **in single bytes on
+   Windows 9x** (the DLL tests the platform it runs on: UTF-16 and the
+   `Windows NT` key on NT). nv50.drv answers `{2, 1, "NV50GL"}`
+   (`drv16/control.c`).
+3. `RegOpenKeyExA(HKLM, "Software\Microsoft\Windows\CurrentVersion\
+   OpenGLDrivers")`, `RegQueryValueExA` of the value named like the
+   driver: a `REG_SZ` holding the DLL's file name (`NV50GL` =
+   `nv50gl.dll`, written by `drv16/nv50.inf`). Registry key names do
+   not distinguish case, so vmdisp9x's `OpenGLdrivers` spelling names
+   the same key.
+4. A DLL of that name already in its list is reused; else
+   `LoadLibraryA`, then `GetProcAddress` for `DrvValidateVersion`,
+   `DrvSetCallbackProcs` and sixteen more, in this order (the order of
+   its internal table): `DrvCreateContext`, `DrvDeleteContext`,
+   `DrvSetContext`, `DrvReleaseContext`, `DrvCopyContext`,
+   `DrvCreateLayerContext`, `DrvShareLists`, `DrvGetProcAddress`,
+   `DrvDescribeLayerPlane`, `DrvSetLayerPaletteEntries`,
+   `DrvGetLayerPaletteEntries`, `DrvRealizeLayerPalette`,
+   `DrvSwapLayerBuffers`, `DrvDescribePixelFormat`, `DrvSetPixelFormat`,
+   `DrvSwapBuffers`. **Required**, or the DLL is unloaded again:
+   `DrvCreateContext` or `DrvCreateLayerContext`, `DrvDeleteContext`,
+   `DrvSetContext`, `DrvReleaseContext`, `DrvDescribePixelFormat`,
+   `DrvSetPixelFormat`, `DrvSwapBuffers`, `DrvValidateVersion`; the
+   escape's version must be 2 and `DrvValidateVersion(driver_version)`
+   must answer non-zero. Then `DrvSetCallbackProcs(3, table)` if it is
+   exported.
+5. **The escape pair is sent again before every pixel-format call**
+   (`DescribePixelFormat`, `ChoosePixelFormat`, `SetPixelFormat`) on a
+   DC whose window has no ICD format yet: each enumeration step costs
+   two calls into the 16-bit driver. The DLL itself is loaded once.
+   With the escape answered and no registry value (or no DLL), the load
+   fails quietly at every call and the generic formats serve the DC.
+
+### The ICD's exports as OPENGL32.DLL calls them
+
+From nv50gl.dll's own log (`gl32/icd.c` logs every export call with its
+arguments, the thread and the Win16 lock; `gltest`, 2026-11-15) and the
+call sites in the DLL. All `__stdcall`:
+
+| Export | Called as | When |
+| --- | --- | --- |
+| `BOOL DrvValidateVersion(ULONG)` | `(1)`: the escape's `driver_version` | once, at the load |
+| `VOID DrvSetCallbackProcs(INT, PROC *)` | `(3, table)`: three functions of OPENGL32 (set and get the thread's current-context value, the driver's context of an `HGLRC`) | once, after it |
+| `LONG DrvDescribePixelFormat(HDC, INT, ULONG, PIXELFORMATDESCRIPTOR *)` | `(dc, 1, 0, NULL)` for the count, `(dc, i, 40, pfd)` for a format; the answer is the number of formats | for every `DescribePixelFormat`, several times inside `ChoosePixelFormat` and `SetPixelFormat` |
+| `BOOL DrvSetPixelFormat(HDC, LONG)` | `(dc, i)` | `SetPixelFormat` on one of the ICD's formats |
+| `DHGLRC DrvCreateLayerContext(HDC, INT)` | `(dc, 0)` | **`wglCreateContext`, whenever the export exists**; `DrvCreateContext(HDC)` only without it |
+| `PGLCLTPROCTABLE DrvSetContext(HDC, DHGLRC, PFN_SETPROCTABLE)` | `(dc, ctx, 0x78AB0544)`; the answer is `{ int 336; 336 entries }` in `GLDISPATCHTABLE` order, which the DLL installs for the calling thread | `wglMakeCurrent` |
+| `BOOL DrvReleaseContext(DHGLRC)` | `(ctx)` | `wglMakeCurrent(NULL, NULL)` |
+| `BOOL DrvDeleteContext(DHGLRC)` | `(ctx)` | `wglDeleteContext` |
+| `BOOL DrvSwapBuffers(HDC)` | `(dc)` | GDI's `SwapBuffers` on a window with an ICD format |
+| `PROC DrvGetProcAddress(LPCSTR)` | `(name)`, for GL 1.1 names too (`"glBegin"`) | every `wglGetProcAddress` |
+| `BOOL DrvShareLists(DHGLRC, DHGLRC)` | the two driver contexts | `wglShareLists` |
+| `DrvCopyContext`, `DrvDescribeLayerPlane` (5 arguments), `DrvSetLayerPaletteEntries` (5), `DrvGetLayerPaletteEntries` (5), `DrvRealizeLayerPalette` (3), `DrvSwapLayerBuffers` (2) | as Mesa's `gldrv.h` declares them | not seen called (no layer planes offered) |
+
+The signatures and the 336-entry table are those of Mesa's `gldrv.h`
+and ReactOS's `icd.h`, written for NT: nothing differs on Windows 98.
+The table is used from its start to near its end (`glBegin` is entry 7,
+`glClear` 203, `glReadPixels` 256, `glViewport` 305, `glPolygonOffset`
+319 of 0..335): the four scene groups of `gltest` pass through them,
+352 checks, each read back and compared.
+
+- **Thread and locks**: every export arrives on the application's own
+  thread (the one that called GDI or `wgl*`), **without the Win16
+  lock** (`_ConfirmWin16Lock` 0 in every line: pixel formats, contexts,
+  the swap). The ICD may block, wait for the GPU and call USER
+  (`WindowFromDC`, `GetClientRect`, `ClientToScreen`) inside an export.
+- **Pixel formats**: the ICD's formats are numbered first, the 24
+  generic ones follow (27 with nv50gl.dll's three, at 32 and at 16
+  bpp). An ICD that answers 0 formats (nv50gl.dll
+  with `GlOff` = 1, or on an 8-bpp desktop) is skipped: the list is the
+  24 generic ones and a context is "GDI Generic".
+- **`ChoosePixelFormat`** on a 32-bpp desktop picks format 1 (depth 24,
+  stencil 8) for (colour 32, depth 24, stencil 8), for Quake 2's (24,
+  32, 0), for (32, 24, 0) and for (24, 32, 8); format 3 (depth 16) for
+  (16, 16, 0). A request without stencil does not prefer the format
+  without stencil: format 2 is reached only by its number. The same
+  picks at 16 bpp.
+- **The DLL is not unloaded** when the last context goes, nor before
+  the process exits: `DLL_PROCESS_DETACH` arrives with the process's
+  end only. A process killed with `TerminateProcess` gives no detach;
+  the VxD's `Destroy_Process` reclaim returns its channel and buffers
+  (`gltest crash`: 9 buffer objects and the channel back within 55 ms).
+- **The VxD's linear addresses in an ordinary process**: the pushbuffer
+  (0x82054000), the IB ring and the channel's control page (0xE3F65000)
+  that `CHAN_CREATE` returns, and BAR1 addresses of `BO_ALLOC`, are
+  writable from a private-arena process's ring 3 as they are for the
+  shared-arena HAL: the first kick of a process's channel passes its
+  fence.
 
 ## 16. Open
 

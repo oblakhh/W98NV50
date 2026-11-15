@@ -139,6 +139,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `nvset/` | the driver's settings from the command line | current | keep | |
 | `iniset/` | one key of an INI file (SYSTEM.INI `[display]` for a test boot) | current | keep | |
 | `dispprobe/` | where the VBE display start lives, vertical blank (phase 3 H3) | outdated (its question is answered, 2026-11-02; VBE path only) | keep | it is in the bare-metal kit, where the same probe answers it for a real PC's VBIOS |
+| `gltest/` | the guest's OpenGL conformance test: `gl/tests/scenes.c` through GDI and the system's `OPENGL32.DLL` (bound by name at run time, as the games bind it), the pixel-format list, a first swap, process death, the generic fallback (docs/testing.md 3.2) | current | keep | the G2 check and every later gate's `gltest <group>`; links `gl/tests/scenes.c` and `hal32/crt.c`, SSE2 like gl-gpu's host build |
 | `glprobe/` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD, read-only: the DLLs' versions and loader strings, `QUERYESCSUPPORT` for `OPENGL_GETINFO`, the `OpenGLdrivers` keys and INI sections, the pixel formats GDI describes, a generic context's strings, `GetRandomRgn(SYSRGN)` on a covered window, the cost of the rectangle calls and of one `GET_INFO`; lines where the driver logs and in `C:\GLPROBE.TXT` | run 2026-11-15 (VM and i3; docs/ddi/runtime.md 15a) | keep | phase 8 step G0 (docs/plans/opengl-plan.md section 8): its log settles U1, U2, U6, U7 of the plan's section 11; in the bare-metal kit's `BENCH\` for the i3's answer |
 | `regpeek/` | `REGPEEK ADDR[xN] ...`: card registers through the installed nv50core.vxd's read-only REG_PEEK, each once or N times 1 ms apart, to the console and appended to `C:\REGPEEK.TXT`; for looking at the display engine while a full-screen DOS box or a game owns the screen | current | keep | 2026-11-15: the i3's full-screen DOS boxes without a signal on the capture card; in the bare-metal kit's `BENCH\` |
 | `nvinfo/` | loads the VxD from its own directory, GET_INFO, REG_PEEK | outdated | keep | written for the dynamic-load phase; with the driver installed it loads a second copy of the VxD (left out of the bare-metal kit for that reason); still the first probe on a guest without the driver |
@@ -154,7 +155,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `README.md` | what each file here is | current | keep | |
 | `BAREMETAL.md` | installing on a real PC, for the owner; shipped as `README.TXT` | current; one sentence wrong | keep; fix the sentence | section 10 says "the VM host is AMD"; the host is an Intel i5-3470 (environment.md 1) |
 | `baremetal.sh` | `make baremetal`: the kit and its zip | current | keep | |
-| `install.bat` | copies the four driver files into `WINDOWS\SYSTEM` from the DOS prompt | current | keep | updates on a PC |
+| `install.bat` | copies the five driver files into `WINDOWS\SYSTEM` from the DOS prompt | current | keep | updates on a PC |
 | `devcopy.bat` | the dev loop's `D:\DEVCOPY.BAT` | current | keep | |
 | `nv50mode.reg`, `nv50mode.bat` | colour depth 32 at 640x480 in `Config\0001\Display\Settings` (back to nv50.drv) | current | keep | the way out of the vga.drv trap |
 | `vgamode.reg`, `vgamode.bat` | colour depth 4 (vga.drv) | current | keep | the way back to VGA; the `.bat` imports with the DOS REGEDIT (untried on the PC) |

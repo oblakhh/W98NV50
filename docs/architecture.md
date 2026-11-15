@@ -67,12 +67,14 @@ Contents:
 | `nv50.drv` | The display driver GDI talks to: a DIB-engine (DIBENG) minidriver forked from vmdisp9x. Sets modes (native or VBE), accelerates BitBlt and SaveScreenBitmap on the 2D engine, hands DirectDraw the HAL, owns the palette, gamma ramp and hardware cursor entry points. | GDI, as the display driver (`HKR,DEFAULT,drv,,nv50.drv`) | `drv16/` | Open Watcom `wcc` 16-bit, small model, NE, `check_ne.py` audit |
 | `nv50hal.dll` | The DirectDraw HAL and the Direct3D HAL (DX5 to DX8 interfaces through the 9.0c runtime), with the shader compiler linked in. Writes its own pushbuffer and kicks the GPU without an ioctl per frame. | DirectDraw, by the name nv50.drv gives it (`DDGET32BITDRIVERNAME`); one image in the Win9x shared arena, every section shared | `hal32/` + `shader/` + `pushbuf/` | MinGW-w64 i686 GCC, `-march=pentium4 -msse2`, no CRT, imports from KERNEL32, USER32, ADVAPI32 only |
 | `nv50cpl.dll` | The "GeForce" page in Display Properties > Settings > Advanced: display policy, vsync, frame limit, anisotropy, FSAA, fan. | `desk.cpl`, as a property sheet handler registered under the adapter's class key | `tab32/` | MinGW-w64 i686 GCC, x87, no CRT, imports from KERNEL32, USER32, GDI32 |
+| `nv50gl.dll` | The OpenGL installable client driver (section 11): the `Drv*` exports, three pixel formats, the swap, and the GL 1.1 implementation `gl/` with the shader compiler's fixed-function generators. Its own channel per process, its own pushbuffer. | Windows 98's `OPENGL32.DLL`, into each application that uses OpenGL: nv50.drv answers `OPENGL_GETINFO` with `NV50GL`, the registry's `OpenGLDrivers` names the DLL | `gl32/` + `gl/` + `shader/` + `pushbuf/` | MinGW-w64 i686 GCC, SSE2, no CRT (`hal32/crt.c`), an ordinary DLL (private data, relocations), imports from KERNEL32, USER32, ADVAPI32 |
 
-The INF (`drv16/nv50.inf`) copies all four into `WINDOWS\SYSTEM`
+The INF (`drv16/nv50.inf`) copies all five into `WINDOWS\SYSTEM`
 (`DestinationDirs` 11), registers the VxD as the mini-VDD, lists every
 mode the card can do under `MODES` (the driver refuses what the screen
-cannot take), maps 16 colours to `vga.drv`, and registers the tab's COM
-class. `install/` holds the update script, the bare-metal kit and the
+cannot take), maps 16 colours to `vga.drv`, registers the tab's COM
+class and writes the OpenGL driver's name (`NV50GL` = `nv50gl.dll`
+under `HKLM\Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers`). `install/` holds the update script, the bare-metal kit and the
 registry snippets (`install/README.md`).
 
 **The same core on Linux: `nv50tool`.** The core (`core/*.c`) is portable
@@ -1422,9 +1424,9 @@ port 0xE9.
 
 Phase 8 adds a fifth binary, `nv50gl.dll`, an installable client driver
 that Windows 98's own `OPENGL32.DLL` loads into a game's process
-(docs/plans/opengl-plan.md sections 2 and 4; the shell `gl32/` comes
-with step G2). Its GL implementation is `gl/`, which exists since G1
-(2026-11-15) and runs on the card from Linux:
+(docs/plans/opengl-plan.md sections 2 and 4). Its GL implementation is
+`gl/`, which exists since G1 (2026-11-15) and runs on the card from
+Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
 
 - **A narrow interface.** `gl/gl_drv.h` is everything a shell asks of
   gl/: open the process's GL, contexts, drawables (a back buffer and a
@@ -1459,7 +1461,55 @@ with step G2). Its GL implementation is `gl/`, which exists since G1
   stubs that log their name once). Tests: `gl/tests` (host, `make
   test`) and `tools/linux/gl-gpu` (the card, `make hw-test`), both
   running the scenes of `gl/tests/scenes.c` that the guest's `gltest`
-  will run through `OPENGL32.DLL`.
+  runs through `OPENGL32.DLL`.
+
+**The shell, `gl32/`** (what Windows asks of an ICD; what `OPENGL32.DLL`
+really does is docs/ddi/runtime.md 15a):
+
+- **Being found.** `OPENGL32.DLL` asks the display driver with two
+  escapes; nv50.drv's `Control` (`drv16/control.c`) answers
+  `QUERYESCSUPPORT` for `OPENGL_GETINFO` and the escape itself with
+  `{2, 1, "NV50GL"}`. The INF's `OpenGLDrivers` value turns the name
+  into `nv50gl.dll`. Without the value or the DLL the system's software
+  renderer serves, as before.
+- **`icd.c`**: the eighteen `Drv*` exports. Three pixel formats on a
+  16- or 32-bpp desktop (the desktop's colour format; depth 24 with
+  stencil 8, depth 24, depth 16; one kind of buffer underneath), none
+  when `GlOff` is set, on another depth or without a VxD that has
+  `SCREEN_GET`: `OPENGL32.DLL` then lists only its generic formats. A
+  window that got a format is remembered by its handle; its drawable is
+  made at the first `DrvSetContext` in the client area's size and
+  follows it at `DrvSetContext` and after each swap. The process's GL
+  (`gl_drv_open`) comes up with the first context and is closed with
+  the last. `DrvSetContext` returns the 336-entry table of
+  `gl_drv_table`. One GL thread at a time: the current context is
+  process-wide in gl/.
+- **The swap** (`DrvSwapBuffers`; G2's first form): `SCREEN_GET`, and
+  only while the display is Windows' and has the drawable's depth, one
+  2D-engine copy of the whole client rectangle to its place on the
+  desktop (`gl_drv_present`), queued on the GL channel after the
+  frame; at most two frames ahead (the fence of the swap before the
+  last is waited for). Otherwise the frame is dropped and logged at
+  powers of two. No clipping to the visible region and no vsync yet (G6,
+  G7).
+- **`vxd.c`**: `gl_os` over nv50core.vxd. `CHAN_CREATE` as
+  `NV50_CLIENT_GL` (1 MiB pushbuffer, 2048 IB entries) with `CHAN_OWN`,
+  `BO_ALLOC` with `BO_OWN` for every buffer, so a process that dies
+  leaves nothing (section 2.7). Fences are the channel's reference
+  counter (`pb_ref`), polled on the control page; after 2 s a
+  `FENCE_WAIT` that cannot succeed makes the core write its hang dump,
+  the wait fails and gl/ marks the channel lost (rule 7). The same for a
+  pushbuffer that gets no room.
+- **Log and faults.** Lines start `gl: ` and go where the HAL's go
+  (`LOG_WRITE`'s targets: port 0xE9 in the VM, the ring on a PC). Every
+  export logs its arguments, answer, thread and the Win16 lock's count:
+  its first four calls, then at powers of two; all with `GlLog` = 1
+  (`HKLM\Software\nvlegacy\nv50`, read when the DLL loads, as
+  `GlOff`). Each export runs inside a frame at `fs:[0]` whose handler
+  logs `gl: FAULT in DrvX: code, address, nv50gl+offset, registers` and
+  passes the fault on to the application; the link map
+  (`build/win98/gl32/nv50gl.map`) names the function. The `gl*` entries
+  have no frame.
 
 ## 12. Logging and diagnostics
 
@@ -1609,6 +1659,8 @@ nvlegacy/
 │   ├── interp/                         the CPU interpreter (test oracle)
 │   └── tests/                          fixtures, interpreter/simulator/FF tests; gpu/ runs them on the card
 ├── tab32/                              nv50cpl.dll (MinGW): the Display Properties page
+├── gl32/                               nv50gl.dll (MinGW): the OpenGL ICD's Windows shell (section 11),
+│                                       nv50gl.reg for a system installed before the INF had it
 ├── gl/                                 the OpenGL driver (GCC, MinGW; section 11): gl_drv.h, gl_os.h, the
 │   ├── gen/                            GL 1.1 entry table generated from gl11.in and gl_impl.in
 │   └── tests/                          host tests (fake channel), the conformance scenes shared with gl-gpu

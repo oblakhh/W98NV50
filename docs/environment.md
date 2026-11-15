@@ -798,8 +798,10 @@ move brings the desktop back (`SwitchToFgnd`, mode set, self-test)
 
 `C:\AUTOEXEC.BAT` has `if exist D:\DEVCOPY.BAT call D:\DEVCOPY.BAT`, and
 `D:\DEVCOPY.BAT` (`install/devcopy.bat`) copies `D:\NV50\NV50.DRV`,
-`NV50CORE.VXD`, `NV50HAL.DLL` and `NV50CPL.DLL` into `C:\WINDOWS\SYSTEM`
-before Windows loads them. The batch files need CRLF line ends: with bare
+`NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL` and `NV50GL.DLL` into
+`C:\WINDOWS\SYSTEM` before Windows loads them. The VM was installed
+before the INF knew the OpenGL driver: its `OpenGLDrivers` value was
+written once with `regedit /s` of `gl32/nv50gl.reg` (2026-11-15). The batch files need CRLF line ends: with bare
 LF, COMMAND.COM runs nothing of DEVCOPY.BAT and the boot copy stops
 without a message (an edit that dropped the CRs, 2026-11-14);
 `deploy.sh` refuses `install/*.bat` without them. After a deploy, the

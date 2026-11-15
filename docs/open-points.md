@@ -398,8 +398,8 @@ Also in this track:
 
 ## 6. OpenGL (`gl/`, phase 8)
 
-Step by step in docs/plans/opengl-plan.md section 8; what G1 (2026-11-15)
-left open:
+Step by step in docs/plans/opengl-plan.md section 8; what G1 and G2
+(2026-11-15) left open:
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
   logged once): exact for clipping and interpolation only when all
@@ -423,6 +423,25 @@ left open:
   planes, stipples, logic op, ...) is recorded and logged once.
 - **Pixel store**: alignment only; row lengths and skips are refused
   (GL_INVALID_OPERATION, logged) until G19.
+- **One GL thread at a time** (G2, gl32/icd.c): the current context is
+  process-wide in gl/ and the generator emits one set of entry points;
+  the plan's second table for a second thread (4.7) is not built. A
+  `DrvSetContext` from a second thread while another thread's context is
+  current is refused and logged. The plan's games render from one
+  thread; `gltest` has no second-thread case yet.
+- **`DrvShareLists` answers FALSE** until texture objects exist (G5);
+  Unreal Tournament calls `wglShareLists` between its viewports (G17).
+- **The swap copies the whole client rectangle** (G2): no clipping to
+  the visible region (a covering window is painted over until it
+  repaints), no vsync, no swap interval; G6 and G7. A window dragged
+  partly off the screen is clipped to the screen.
+- **Drawables of a destroyed window** stay until the next context is
+  made or deleted, or the last context goes (the ICD is not told of a
+  window's end; it looks with `IsWindow` then).
+- **OPENGL32.DLL asks nv50.drv twice (`QUERYESCSUPPORT`,
+  `OPENGL_GETINFO`) before every pixel-format call** on a window without
+  an ICD format (docs/ddi/runtime.md 15a): Quake III's format scan is a
+  few dozen calls into the 16-bit driver at start-up; not timed.
 - **Points and lines of one pixel only** (caps.c's ranges, the scenes
   `basic/points`, `basic/lines`); POINT_SMOOTH and LINE_SMOOTH reach the
   hardware untested.

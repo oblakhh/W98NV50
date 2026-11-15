@@ -101,8 +101,13 @@ clamp-to-edge, no S3TC) are with the owner. G1 (2026-11-15): the GL
 implementation `gl/` draws on the card from Linux (`build/gl-gpu`: the
 basic, xform, raster and read scenes, 327 checks, 0 failures, in `make
 hw-test`); winding, the provoking vertex and the fill rule after the y
-flip are measured (plan U9, docs/hw/3d.md). Next: G2, the ICD shell in
-the guest.
+flip are measured (plan U9, docs/hw/3d.md). G2 (2026-11-15): Windows
+98's OPENGL32.DLL loads `nv50gl.dll` (nv50.drv answers `OPENGL_GETINFO`,
+the INF writes `OpenGLDrivers`) and `gltest` runs the same scenes
+through it in the VM: `basic xform raster read pf` 352 checks, 0
+failures at 32 bpp, 362 at 16 bpp with a first swap; how the loader and
+the exports behave on Windows 98 is docs/ddi/runtime.md 15a (plan U2-U5,
+U8). Next: G5, textures.
 
 ## Decisions that shape the order
 

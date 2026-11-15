@@ -118,7 +118,7 @@ so header changes rebuild what uses them. Python scripts always run with
 ## The Windows 98 side: `make win98`
 
 `make win98` runs, in this order: `make -C vxd`, `make -C drv16`,
-`make -C hal32`, `make -C tab32`, `make -C tools/win98`, then
+`make -C hal32`, `make -C tab32`, `make -C gl32`, `make -C tools/win98`, then
 `tools/vm/package.sh`. Every component writes to `build/win98/<name>/`.
 
 | Component | Output | Compiler and recipe | Post-link steps (each a build failure when it fails) |
@@ -127,6 +127,7 @@ so header changes rebuild what uses them. Python scripts always run with
 | `drv16/` | `build/win98/drv16/nv50.drv` | `wcc` 16-bit, small model (`-q -wx -we -wcd=303 -fr -s -zu -zls -6 -fp6 -zW -bt=windows -ms`), `wasm` for two assembler files, `wrc` resources, `wlink system windows dll` | `wrc` binds the resources, `w9xfix.py expver 4.0` (what `fixlink -40` did), `check_ne.py check --min-expver 4.0` (the dangling-fixup trap, toolchain.md "16-bit NE fixups") |
 | `hal32/` | `build/win98/hal32/nv50hal.dll` | `i686-w64-mingw32-gcc -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -std=gnu99`, `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0xB0100000` (the shared arena) | `w9xfix.py shared` and `check-shared` (every section shared), `check_imports.py check` against the Win98 SE export lists with `--only-dlls` (kernel32, user32, advapi32: DLLs at one address in every process) |
 | `tab32/` | `build/win98/tab32/nv50cpl.dll` (the "GeForce" page) | MinGW, `-march=i686 -mno-sse -mfpmath=387 -std=c99`, the same DLL recipe | `check_imports.py check` against the export lists |
+| `gl32/` | `build/win98/gl32/nv50gl.dll` (the OpenGL ICD) with `nv50gl.map` | MinGW with the HAL's compiler flags (`-march=pentium4 -msse2 -mfpmath=sse`), `gl32/*.c`, `gl/*.c`, `gl/gen/*.c`, `hal32/crt.c`, `pushbuf/`, the shader compiler; `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0x6A000000`, an ordinary DLL (relocations kept, nothing shared); `libk32ord.a` from `hal32/k32ord.def` | `check_imports.py check` against the export lists |
 | `tools/win98/` | `build/win98/<tool>/<tool>.exe`, `nvinput.vxd`, `.reg` files | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones, `tools/win98/nvinput/Makefile` with the VxD recipe | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one, `w9xfix.py vxd`/`check-vxd` for `nvinput.vxd` |
 
 `tools/win98`'s `all` builds nvinfo, dispprobe, ddtest, d3dtest,
@@ -169,11 +170,11 @@ on every run):
 
 | Path | Contents |
 | --- | --- |
-| `install/out/` | `nv50.inf` (from `drv16/`), `nv50.drv`, `nv50core.vxd`, `nv50hal.dll`, `nv50cpl.dll`, `nv50cpl.reg`, `nv50cpl-remove.reg` (from `tab32/`), `install.bat`, `devcopy.bat` |
+| `install/out/` | `nv50.inf` (from `drv16/`), `nv50.drv`, `nv50core.vxd`, `nv50hal.dll`, `nv50cpl.dll`, `nv50cpl.reg`, `nv50cpl-remove.reg` (from `tab32/`), `nv50gl.dll`, `nv50gl.reg`, `nv50gl-remove.reg` (from `gl32/`: the `OpenGLDrivers` value for a system installed before the INF wrote it), `install.bat`, `devcopy.bat` |
 | `install/out/bench/` | every `build/win98/*/*.exe`, nvagent's `.reg` files, `nvinput.vxd` (nvagent's input VxD, shipped only with the test tools, never with the driver) |
 
 `package.sh` stops with "missing: ... (not built yet)" when one of the
-four driver binaries is absent.
+five driver binaries is absent.
 
 ## `make deploy`
 
@@ -199,7 +200,7 @@ environment.md.
 (`install/BAREMETAL.md`, written for the owner):
 
 - `install/out/baremetal/NVLEGACY/`, a folder with 8.3 names: `NV50.DRV`,
-  `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NVLOG.EXE`, `NVSET.EXE`,
+  `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL`, `NVLOG.EXE`, `NVSET.EXE`,
   `NVAGENT.EXE`; `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`,
   `GDIBENCH`, `DISPPROBE`, `XMMTEST` (`.EXE`), `NVINPUT.VXD` and
   `INPTEST.EXE` (inputtest); the text files `NV50.INF`, `INSTALL.BAT`,
