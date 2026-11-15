@@ -83,7 +83,14 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      its INT 10h AH=0Fh dies on "an invalid instruction" at C000:E570,
      inside the VBIOS image at bytes that are data (2026-11-15); on the i3
      the same program finishes. The VM's ROM shadow (QEMU's RAM copy, kept
-     by romguard) is the suspect;
+     by romguard) is the suspect. A second case, 2026-11-15 evening: a
+     windowed `COMMAND.COM /C NVSET.EXE ...` (nvremote `run --capture`)
+     after 12 full-screen DOS round trips and a 3DMark run ended in
+     Windows' blue screen "A fatal exception 0D has occurred at
+     C000:0000FFFF" (read from B800:0 through QEMU's `xp`); the run just
+     before it worked, a key closed the DOS box and the desktop came back
+     whole. Tools in the VM avoid `COMMAND.COM` where they can
+     (`tools/vm/run3dm.sh` runs NVSET through nvagent directly);
    - a native mode set that fails twice ended dark: the VBE fallback's
      4F02 answered 014F after the FULL release and the shutdown then hung
      (`docs/hw/display.md` "Recovering a wedged engine"). The new give-up

@@ -21,8 +21,9 @@ this text. G2 is done: Windows 98's `OPENGL32.DLL` loads `nv50gl.dll`
 and `gltest basic xform raster read pf` passes through it in the VM
 (352 checks, 0 failures); U2 to U5 and U8 are settled (section 11,
 `docs/ddi/runtime.md` 15a); the G2 row lists what changed. G3's move is made and byte-identical on
-the host (`pushbuf/g3d_tex`, the G3 row of section 8); its check in the
-VM (`d3dtest`, `d3d8test`, 3DMark2001 SE) is open.
+the host (`pushbuf/g3d_tex`, the G3 row of section 8) and in the VM
+(gates 0 failures, 3DMark2001 SE 23432). Gate 8.0's evidence is complete
+(docs/hw/STATUS.md, 2026-11-15); the owner's sign-off is pending.
 
 This plan departed from `docs/DESIGN.md` as it stood (goal 7: "an OpenGL
 ICD through Mesa's nv50 driver"): it keeps the ICD and drops Mesa as the
