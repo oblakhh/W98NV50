@@ -89,6 +89,18 @@ The agent logs what it does (connections, every command, errors; not the
 token and not typed text) to `C:\NVAGENT.LOG`, rotated to `C:\NVAGENT.OLD`
 at 1 MiB. `nvremote.py log 50` shows the end of it.
 
+## Driver updates on a PC
+
+`tools/remote/winupdate.sh HOST KEYFILE` puts the current `make win98`
+build's nv50.drv, nv50core.vxd, nv50hal.dll and nv50cpl.dll on a PC that
+runs the agent: the files are in use while Windows runs, so each one that
+differs goes to `C:\NVUPD\` and into `C:\WINDOWS\WININIT.INI`'s
+`[rename]` section, which Windows carries out at the next boot before
+anything loads them; then `reboot`, a wait of up to five minutes for the
+agent, and a byte comparison of the four files. No hidden console program
+may run at the restart (the script refuses while NVLOG runs; "Console
+programs and shutdowns" below). Used on the i3 since 2026-11-15.
+
 ## Testing in the QEMU VM
 
 The VM uses QEMU's user network (slirp), which the host cannot reach

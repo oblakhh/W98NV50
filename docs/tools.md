@@ -94,6 +94,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
 | `nvremote.py` | the host side of nvagent: run, kill, files, keys, mouse, screenshots, power | current | keep | the VM (through `VM_AGENT_PORT`) and the bare-metal PC |
+| `winupdate.sh HOST KEYFILE` | the current build's driver files onto a PC that runs nvagent: each file that differs goes to `C:\NVUPD\` and into `WININIT.INI`'s `[rename]` (Windows replaces the files in use at the next boot), also into `C:\NVLEGACY\`; then a restart through the agent, the wait for it and a check of the files; refuses while an NVLOG runs (a hidden console program holds up the shutdown) | current | keep | the i3, 2026-11-15 |
 | `test_nvremote.py` | protocol encoding against a fake agent; command numbers cross-checked with `nvagent.c` | current | keep | `make test` |
 | `README.md` | protocol version 2, installation, security, limits, nvinput.vxd and its VM test plan | current | keep | the reference for the agent; its VM test plan passed on 2026-11-13 |
 
