@@ -39,6 +39,8 @@
  * gl/; a DrvSetContext from a second thread while another thread's
  * context is current is refused and logged.
  *
+ * Texture names are shared between contexts by DrvShareLists (G5).
+ *
  * Every export logs its arguments, its answer, the thread and whether
  * the Win16 lock is held (the first calls of each, then at powers of
  * two; GlLog = 1: all), and runs inside a frame that logs a fault before
@@ -54,7 +56,7 @@
 
 static HINSTANCE self;
 static CRITICAL_SECTION cs;
-static DWORD sw_off, sw_log;            /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog */
+static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
 
 struct icd_win {
     HWND hwnd;                          /* NULL: free */
@@ -291,6 +293,7 @@ static int gl_start(void)
     if (gl_up) return 0;
     if (sw_off || glv_open()) return 1;
     glv_os(&os);
+    os.options = sw_clamp ? GL_OPT_CLAMP_SPEC : 0;
     if (gl_drv_open(&os)) return 1;
     gl_up = 1;
     return 0;
@@ -510,13 +513,18 @@ BOOL APIENTRY DrvCopyContext(DHGLRC src, DHGLRC dst, UINT mask)
     return FALSE;
 }
 
-/* texture objects come with G5; until then there is nothing to share */
+/* wglShareLists(a, b): b takes a's texture objects (gl_drv_share); it
+ * fails when b has texture names of its own already (display lists are
+ * not implemented: there is nothing else to share) */
 BOOL APIENTRY DrvShareLists(DHGLRC a, DHGLRC b)
 {
+    struct icd_ctx *ca, *cb;
+    BOOL r = FALSE;
     ENTER(E_SHARE, "DrvShareLists");
-    SAY(E_SHARE, "(%lu, %lu) -> 0 (not implemented)", (DWORD)a, (DWORD)b);
+    if ((ca = ctx_of(a)) != NULL && (cb = ctx_of(b)) != NULL) r = gl_drv_share(ca->gl, cb->gl) == 0;
+    SAY(E_SHARE, "(%lu, %lu) -> %d", (DWORD)a, (DWORD)b, r);
     LEAVE();
-    return FALSE;
+    return r;
 }
 
 PROC APIENTRY DrvGetProcAddress(LPCSTR name)
@@ -644,12 +652,14 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         DisableThreadLibraryCalls(inst);
         sw_off = reg_dword("GlOff");
         sw_log = reg_dword("GlLog");
+        sw_clamp = reg_dword("GlClampSpec");
         exe[0] = 0;
         GetModuleFileNameA(NULL, exe, sizeof exe);
         for (base = exe, i = 0; exe[i]; i++)
             if (exe[i] == '\\') base = exe + i + 1;
-        glv_log("nv50gl.dll loaded at %08lx into %s (pid %lx)%s%s", (DWORD)inst, base, GetCurrentProcessId(),
-                sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "");
+        glv_log("nv50gl.dll loaded at %08lx into %s (pid %lx)%s%s%s", (DWORD)inst, base, GetCurrentProcessId(),
+                sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
+                sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "");
     } else if (reason == DLL_PROCESS_DETACH) {
         /* FreeLibrary: everything is given back here. A process that
          * exits is cleaned up by the VxD (CHAN_OWN, BO_OWN): its other
