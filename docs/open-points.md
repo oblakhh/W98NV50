@@ -17,6 +17,16 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
   titles beyond the ones run so far are still to choose. Far Cry 1.3x and
   early Half-Life 2 builds were candidates for the dropped phase 7 and are
   no longer needed.
+- **OpenGL games to supply** (phase 8, read on the host 2026-11-15,
+  `docs/compat.md` "OpenGL in the owner's games"): of the plan's titles
+  `~/Games` holds Return to Castle Wolfenstein 1.0, Unreal Tournament 436
+  and the Unreal Tournament 2003 demo. Missing: Quake 2, Quake III Arena,
+  Jedi Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault,
+  Soldier of Fortune II, American McGee's Alice, Serious Sam: The First
+  Encounter and The Second Encounter, Unreal, the full Unreal Tournament
+  2003 (opengl-plan.md section 13, "To provide"). Wolfenstein's copy has
+  no demo: gate 8.4's `checkpoint` needs the multiplayer patch (its
+  executables are read again after patching).
 - **Upstream bug reports to file** (`issues/`, gitignored): envytools rnndb
   CR0C/CR0D/CR35 and the G80 head raster position (ready); driverctl's
   files installed at `/` on Ubuntu (ready); Open Watcom 2
@@ -489,6 +499,19 @@ Step by step in docs/plans/opengl-plan.md section 8; what G1, G2 and G5
 - **Points and lines of one pixel only** (caps.c's ranges, the scenes
   `basic/points`, `basic/lines`); POINT_SMOOTH and LINE_SMOOTH reach the
   hardware untested.
+- **What the games call is not known yet** (G15, 2026-11-15): the strings
+  of Wolfenstein and the three Unreal-engine renderers name all 336 GL
+  1.1 entries (they bind the whole table); the in-guest census
+  (`GlCensus`, opengl-plan.md 5.3) that logs what is asked and called is
+  not built. Until it runs, two readings of the strings are inferences:
+  that the UT2003 demo's renderer binds `glDrawRangeElements` in the group
+  of `GL_EXT_bgra` (and so refuses to run when `wglGetProcAddress` answers
+  NULL for it), and that Unreal Tournament's 2002 renderer no longer reads
+  `OpenGlDrv.ini`'s per-renderer sections.
+- **A Glide DLL takes Wolfenstein away from the ICD**: with `Glide3X` or
+  `Glide2X` loadable (a Glide wrapper installed on the test machine) the
+  game loads its own WickedGL driver from `gl/` instead of `opengl32`
+  unless `r_glIgnoreWicked3D` is 1 (compat.md).
 
 ## 7. Environment
 
