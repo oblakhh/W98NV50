@@ -108,6 +108,11 @@ struct gls {
      * colour in at GL_CLAMP's edges; 0: GL_CLAMP is clamp-to-edge (the
      * plan's D3) */
     int clamp_spec;
+    /* WGL_EXT_swap_control's functions as the driver hands them out by name
+     * (gl-gpu: gl_drv_get_proc; gltest: wglGetProcAddress), NULL when it
+     * does not: swap/interval. Set by the caller before gls_run. */
+    int (GLAPIENTRY *SwapIntervalEXT)(int interval);
+    int (GLAPIENTRY *GetSwapIntervalEXT)(void);
 };
 
 /* the entry points by name ("glBegin"); 0, or the number not found */
@@ -120,7 +125,7 @@ struct gls_scene {
 extern const struct gls_scene gls_scenes[];
 
 /* runs the scenes of the named groups ("basic", "xform", "raster", "read",
- * "tex";
+ * "tex", "swap";
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);

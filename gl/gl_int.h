@@ -231,6 +231,8 @@ struct gl_drawable {
     u32 format;                     /* NV_G80_SURFACE_FORMAT_* */
     u32 bpp;                        /* bytes a pixel */
     u32 last_seq;                   /* fence of the last kick that used the buffers */
+    u32 swap_interval;              /* WGL_EXT_swap_control (fb.c), 1 at creation */
+    u32 front_batch, front_cur;     /* the batch and the pushbuffer word at the last front present (fb.c) */
 };
 
 /* a compiled fixed-function program in the code segments */
@@ -358,6 +360,14 @@ int gl_caps_has_ext(const char *name);
 int  gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h);
 void gl_fb_free(struct gl_drawable *dr);
 void gl_fb_bind(struct gl_drawable *dr);   /* targets and zeta on the channel */
+/* glFlush/glFinish while the draw buffer is the front one: shows the
+ * drawable through the shell's hook if something was sent since the last
+ * time, and kicks; 1: done, everything is kicked; 0: not the front buffer
+ * (or no hook): the caller kicks */
+int  gl_fb_front(struct gl_context *c);
+/* WGL_EXT_swap_control's functions (caps.c hands them out) */
+int GLAPIENTRY gl_wglSwapIntervalEXT(int interval);
+int GLAPIENTRY gl_wglGetSwapIntervalEXT(void);
 
 /* ------------------------------------------------------------ draw.c */
 

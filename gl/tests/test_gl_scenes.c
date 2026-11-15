@@ -50,6 +50,8 @@ int main(void)
             e.h = (int)sizes[s][1];
             e.config = "host";
             e.print = print;
+    e.SwapIntervalEXT = (int (GLAPIENTRY *)(int))gl_drv_get_proc("wglSwapIntervalEXT");
+    e.GetSwapIntervalEXT = (int (GLAPIENTRY *)(void))gl_drv_get_proc("wglGetSwapIntervalEXT");
             gls_run(&e, NULL, 0);
             CHECK(e.checks > 100);
             CHECK(F.bad_headers == 0);

@@ -268,6 +268,7 @@ struct gl_drawable *gl_drv_drawable_create(const struct gl_drawable_desc *d)
     if (!gl_scr.open || !d || (d->color != GL_DRV_COLOR_BGRA8 && d->color != GL_DRV_COLOR_B5G6R5)) return NULL;
     if (!(dr = (struct gl_drawable *)gl_alloc(sizeof *dr))) return NULL;
     dr->d = *d;
+    dr->swap_interval = 1;
     if (gl_fb_alloc(dr, d->width, d->height)) {
         gl_free(dr);
         return NULL;
@@ -322,14 +323,17 @@ GLenum gli_GetError(struct gl_context *c)
     return e;
 }
 
+/* with the front buffer as the draw buffer both show the picture first
+ * (fb.c gl_fb_front: there is no front buffer of our own, 4.5) */
 void gli_Finish(struct gl_context *c)
 {
     GL_OUTSIDE(c);
-    gl_idle();
+    if (gl_fb_front(c)) gl_wait(gl_scr.last_seq);
+    else gl_idle();
 }
 
 void gli_Flush(struct gl_context *c)
 {
     GL_OUTSIDE(c);
-    gl_kick();
+    if (!gl_fb_front(c)) gl_kick();
 }

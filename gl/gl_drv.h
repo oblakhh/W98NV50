@@ -87,6 +87,19 @@ int  gl_drv_present(struct gl_drawable *dr, const struct gl_present *p, u32 *seq
  * limit, 4.6 step 5); 0, or non-zero: the channel is lost */
 int  gl_drv_wait(u32 seq);
 
+/* everything sent so far is kicked and the GPU is done with it (what
+ * glFinish does): the shell's swap under vsync, which must not queue its
+ * copy behind a frame's work when the display's blank is its deadline.
+ * 0, or non-zero: the channel is lost */
+int  gl_drv_finish(void);
+
+/* The drawable's swap interval (WGL_EXT_swap_control: 1 at creation, the
+ * extension's default; set by wglSwapIntervalEXT on the current context's
+ * drawable). The shell reads it at every swap and gives a new drawable of
+ * the same window the old one's. */
+u32  gl_drv_swap_interval(const struct gl_drawable *dr);
+void gl_drv_set_swap_interval(struct gl_drawable *dr, u32 interval);
+
 /* the channel hung (a fence wait timed out): every entry returns at once
  * from then on, present fails (rule 7, 4.3) */
 int  gl_drv_lost(void);

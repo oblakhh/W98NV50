@@ -182,6 +182,8 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     e.h = (int)k->h;
     e.config = k->name;
     e.print = print;
+    e.SwapIntervalEXT = (int (GLAPIENTRY *)(int))gl_drv_get_proc("wglSwapIntervalEXT");
+    e.GetSwapIntervalEXT = (int (GLAPIENTRY *)(void))gl_drv_get_proc("wglGetSwapIntervalEXT");
     e.clamp_spec = k->clamp_spec;
     gls_run(&e, only, nonly);
     checks += e.checks;

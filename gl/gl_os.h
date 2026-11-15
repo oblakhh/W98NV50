@@ -16,6 +16,7 @@
 #include "nv50core/types.h"
 
 struct pb;
+struct gl_drawable;
 
 /* A buffer object as gl/ sees it. */
 struct gl_bo {
@@ -63,6 +64,11 @@ struct gl_os {
     int   (*passed)(void *ctx, u32 seq);
     /* microseconds, monotonic */
     u64   (*time_us)(void *ctx);
+    /* glFlush or glFinish while the draw buffer is the front one and
+     * something was sent since the last time: the shell shows the
+     * drawable (gl_drv_present to where its window is; 4.5, 4.6). May be
+     * NULL (the card runner: nothing is shown). */
+    void  (*front)(void *ctx, struct gl_drawable *dr);
     u32   options;              /* GL_OPT_*, read at gl_drv_open */
 };
 

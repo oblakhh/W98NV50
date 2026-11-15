@@ -2951,6 +2951,57 @@ static void s_tex_max(struct gls *e)
     }
 }
 
+/* ------------------------------------------------------------ swap */
+
+static int has_word(const char *list, const char *word)
+{
+    const char *p = list;
+    unsigned n = 0;
+    while (word[n]) n++;
+    while (p && *p) {
+        unsigned k = 0;
+        while (p[k] && p[k] != ' ') k++;
+        if (k == n) {
+            unsigned i = 0;
+            while (i < n && p[i] == word[i]) i++;
+            if (i == n) return 1;
+        }
+        p += k;
+        while (*p == ' ') p++;
+    }
+    return 0;
+}
+
+/* WGL_EXT_swap_control as far as a program without a display can see it
+ * (what the interval does to the swap is gltest's `swap`): the name in the
+ * extension string and the two functions come together or not at all; the
+ * interval starts at 1, takes 0 and larger numbers, refuses a negative one
+ * and keeps the last good value then. */
+static void s_swap_interval(struct gls *e)
+{
+    int named = has_word((const char *)e->gl.GetString(GL_EXTENSIONS), "WGL_EXT_swap_control");
+    int funcs = e->SwapIntervalEXT && e->GetSwapIntervalEXT, v0, v1, v2, v3, r0, r1, r2, r3;
+    say(e, named == funcs && (!e->SwapIntervalEXT) == (!e->GetSwapIntervalEXT), "name and functions",
+        "WGL_EXT_swap_control %s, wglSwapIntervalEXT %s, wglGetSwapIntervalEXT %s", named ? "reported" : "not reported",
+        e->SwapIntervalEXT ? "there" : "NULL", e->GetSwapIntervalEXT ? "there" : "NULL");
+    if (!funcs) {
+        note(e, "not reported: nothing more to check");
+        return;
+    }
+    v0 = e->GetSwapIntervalEXT();
+    r0 = e->SwapIntervalEXT(0);
+    v1 = e->GetSwapIntervalEXT();
+    r1 = e->SwapIntervalEXT(3);
+    v2 = e->GetSwapIntervalEXT();
+    r2 = e->SwapIntervalEXT(-1);
+    v3 = e->GetSwapIntervalEXT();
+    r3 = e->SwapIntervalEXT(1);
+    say(e, v0 == 1, "the default", "wglGetSwapIntervalEXT %d, want 1", v0);
+    say(e, r0 && v1 == 0 && r1 && v2 == 3, "set and get", "0 -> %d, reads %d; 3 -> %d, reads %d", r0, v1, r1, v2);
+    say(e, !r2 && v3 == 3, "a negative interval", "-1 -> %d, reads %d (want 0, 3)", r2, v3);
+    say(e, r3 && e->GetSwapIntervalEXT() == 1, "back to 1", "%d, reads %d", r3, e->GetSwapIntervalEXT());
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "clear", s_clear },
     { "basic", "clear-scissor", s_clear_scissor },
@@ -2993,6 +3044,7 @@ const struct gls_scene gls_scenes[] = {
     { "tex", "incomplete", s_tex_incomplete },
     { "tex", "respec", s_tex_respec },
     { "tex", "max-size", s_tex_max },
+    { "swap", "interval", s_swap_interval },
     { NULL, NULL, NULL },
 };
 

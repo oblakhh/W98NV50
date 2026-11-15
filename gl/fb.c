@@ -14,6 +14,12 @@
  * shader-gpu rtcopy, docs/hw/2d.md, 2026-11-03), after
  * GRAPH_SERIALIZE so the frame's 3D writes have landed (hal32/d3d/zpass.c
  * does the same before its copies out).
+ *
+ * The front buffer (4.5): there is none; glDrawBuffer(GL_FRONT) draws into
+ * the back buffer and glFlush/glFinish hand the drawable to the shell
+ * (gl_os.front), which copies it to the window as a swap does, without the
+ * swap's waits. WGL_EXT_swap_control's interval is kept per drawable for
+ * the shell's swap rule.
  */
 #include "gl_int.h"
 #include "pb_nv50.h"
@@ -341,4 +347,67 @@ int gl_drv_present(struct gl_drawable *dr, const struct gl_present *pr, u32 *seq
     if (seq) *seq = s;
     dr->last_seq = s ? s : dr->last_seq;
     return s ? 0 : 1;
+}
+
+int gl_drv_finish(void)
+{
+    if (!gl_scr.open || gl_scr.lost) return 1;
+    return gl_idle();
+}
+
+/* ------------------------------------------------------------ the front buffer */
+
+static int draws_front(GLenum b)
+{
+    return b == GL_FRONT || b == GL_FRONT_LEFT || b == GL_LEFT || b == GL_FRONT_AND_BACK;
+}
+
+/* "Something was sent" is the pushbuffer's write position against the one
+ * the last front present left: a program that calls glFlush twice in a
+ * row, or glFinish every frame, causes one copy for each picture. A
+ * read-back or a state change counts as something too (a copy too many,
+ * never one too few). */
+int gl_fb_front(struct gl_context *c)
+{
+    struct gl_drawable *dr = c->dr;
+    u32 batch;
+    if (!dr || gl_scr.lost || !gl_scr.os.front || !draws_front(c->st.draw_buffer)) return 0;
+    if (dr->front_batch == gl_scr.batch && dr->front_cur == gl_scr.pb->cur) return 1;  /* nothing new: nothing to kick */
+    batch = gl_scr.batch;
+    gl_scr.os.front(gl_scr.os.ctx, dr);     /* gl_drv_present: the copy, kicked */
+    if (gl_scr.batch == batch) gl_kick();   /* the shell showed nothing (a dropped frame): the drawing goes out all the same */
+    dr->front_batch = gl_scr.batch;
+    dr->front_cur = gl_scr.pb->cur;
+    return 1;
+}
+
+/* ------------------------------------------------------------ WGL_EXT_swap_control */
+
+u32 gl_drv_swap_interval(const struct gl_drawable *dr)
+{
+    return dr ? dr->swap_interval : 1;
+}
+
+void gl_drv_set_swap_interval(struct gl_drawable *dr, u32 interval)
+{
+    if (dr) dr->swap_interval = interval;
+}
+
+/* BOOL wglSwapIntervalEXT(int): the least number of display refreshes
+ * between two swaps of the current context's window; 0: swaps do not wait
+ * for the display. A negative interval fails (the extension's
+ * ERROR_INVALID_DATA; gl/ has no SetLastError), and so does a call without
+ * a current context. */
+int GLAPIENTRY gl_wglSwapIntervalEXT(int interval)
+{
+    struct gl_context *c = gl_cur;
+    if (!c || !c->dr || interval < 0) return 0;
+    c->dr->swap_interval = (u32)interval;
+    return 1;
+}
+
+int GLAPIENTRY gl_wglGetSwapIntervalEXT(void)
+{
+    struct gl_context *c = gl_cur;
+    return c && c->dr ? (int)c->dr->swap_interval : 0;
 }
