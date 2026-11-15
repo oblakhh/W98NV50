@@ -1368,6 +1368,16 @@ static void test_tick_watch(void)
         vxd_tick();
     }
     CHECK_EQ(d->super_forced, forced + 2);
+    /* the VBIOS took EVO (INTR_1 bit 8, its INT 10h before our release):
+     * its busy channel is not ours to ack */
+    fake_set_reg(0x610200, 0x490a001bu);
+    vxd_tick();
+    fake_set_reg(0x610200, 0x8d07001bu);
+    fake_set_reg(0x6194e8, 0x00000002);
+    for (i = 0; i < 300; i++) vxd_tick();
+    CHECK_EQ(d->super_forced, forced + 2);
+    fake_set_reg(0x6194e8, 0);
+    fake_set_reg(0x610200, 0x8b0d001bu);
     /* a released engine: nothing */
     nv50_disp_release(&core);
     fake_log_clear();

@@ -1403,7 +1403,8 @@ int nv50_native_scanout_base(struct nv50_core *c, u32 vram_offset)
     r = nv50_disp_set_offset(c, heads_up(n), vram_offset);
     if (r == NV50_OK) n->scan_base = vram_offset;
     if (r == NV50_OK) n->ident_on = NV_FALSE;   /* a flip ends DISP_IDENTIFY */
-    else os_err("native: scanout base %x: push failed (%d)", vram_offset, r);
+    else if (!c->disp->core.stalled)            /* a stalled channel's refusals are logged by evo.c, every 256th */
+        os_err("native: scanout base %x: push failed (%d)", vram_offset, r);
     return r;
 }
 

@@ -632,6 +632,11 @@ void nv50_disp_watch(struct nv50_core *c)
     if (!d || d->released || !d->init_done) return;
     ctrl = nv_rd32(c, 0x610200);
     intr1 = nv_rd32(c, NV_PDISPLAY_INTR_1);
+    /* the VBIOS has taken EVO for an INT 10h (a full-screen DOS box: its
+     * mode set comes before our release, i3 2026-11-15): its channel and
+     * its requests are not ours to ack */
+    if ((nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER) & 0x00000002) || (d->intr1_unknown & 0x00000100) || (intr1 & 0x00000100))
+        ctrl = 0;
     if (!(ctrl & NV50_DISP_CHAN_BUSY) || d->super_pending || d->super_busy || (intr1 & 0x00000070) ||
         d->super_seen != d->watch_seen) {
         d->watch_ticks = 0;

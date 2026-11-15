@@ -376,7 +376,8 @@ nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why);
  * nv50_disp_super_recover acks it once, or says why not. Not again until
  * the channel has been idle or a request has come. A flip's UPDATE that
  * loses its stage interrupt is loud within 2 s instead of at the next
- * mode set. Nothing for a released engine. */
+ * mode set. Nothing for a released engine, nothing while the VBIOS holds
+ * EVO (0x6194e8 bit 1, INTR_1 bit 8 seen or pending). */
 #define NV50_DISP_WATCH_TICKS   100u    /* 2 s of 20 ms ticks (plan G6) */
 void nv50_disp_watch(struct nv50_core *c);
 typedef nv_bool (*nv50_disp_done_fn)(struct nv50_core *c, void *ctx);
