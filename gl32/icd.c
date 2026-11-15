@@ -717,10 +717,11 @@ static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u3
         /* a report from nv50.drv since the last swap: a mode set, a DOS
          * box, the way back; the geometry below is this answer's */
         if (w->swaps || w->fronts)
-            glv_log("window %lx: screen generation %lu -> %lu: %s, %lux%lux%lu pitch %lu at VRAM %lx%s", (DWORD)w->hwnd,
+            glv_log("window %lx: screen generation %lu -> %lu: %s, %lux%lux%lu pitch %lu at VRAM %lx%s (swap %lu, %lu copied, "
+                    "%lu dropped so far; tick %lu)", (DWORD)w->hwnd,
                     (DWORD)w->gen, (DWORD)s.gen, (s.flags & NV50_SCREENF_FOREGROUND) ? "Windows'" : "not Windows'",
                     (DWORD)s.width, (DWORD)s.height, (DWORD)s.bpp, (DWORD)s.pitch, (DWORD)s.fb_offset,
-                    (s.flags & NV50_SCREENF_NATIVE) ? ", native" : "");
+                    (s.flags & NV50_SCREENF_NATIVE) ? ", native" : "", w->swaps, w->copied, w->dropped, GetTickCount());
         w->gen = s.gen;
         w->t_blank = 0;
     }
