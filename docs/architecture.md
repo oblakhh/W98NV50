@@ -1248,8 +1248,9 @@ fixed-function) constants, c-space 1 the aux constants. Immediates are
 - 1D textures are sampled as 2D of height 1.
 - Cube maps filter within a face. On the card that needs CLAMP_TO_EDGE
   addressing on the faces (with WRAP, linear filtering pulls in a face's
-  opposite edge); the card-test runner sets it. The HAL builds cube
-  samplers from the application's address states like 2D ones.
+  opposite edge); the card-test runner sets it, and the HAL forces it on
+  cube samplers whatever the application's address states say (since
+  2026-11-15, `hal32/d3d/texture.c` `sampler()`).
 
 **The CPU interpreter** (`shader/interp/`, Linux only) executes the IR
 with libm floats and a small software sampler; it is the executable
