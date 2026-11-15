@@ -1,18 +1,24 @@
 /*
  * test_texmap.c - the texture layout, TIC and TSC words of
- * hal32/d3d/texture.c, recorded before step G3 of the OpenGL phase moved
+ * hal32/d3d/texture.c before and after step G3 of the OpenGL phase moved
  * their D3D-independent parts into pushbuf/g3d_tex.c
- * (docs/plans/opengl-plan.md section 8).
+ * (docs/plans/opengl-plan.md section 8): byte for byte the same.
  *
- * tex_old.h holds texture.c's functions as they were (commit 6545b0e).
- * This test runs them over a broad set of cases and pins what they
- * produce with one FNV-1a digest per group, taken from that code:
- *   formats  every row of the format table (17 Direct3D formats);
+ * tex_old.h holds texture.c's functions as they were (commit 6545b0e);
+ * the new path is texmap.h (the D3D side, which texture.c includes) over
+ * g3d_tex.c, called as texture.c calls them. Every case is computed both
+ * ways and compared word by word; the old outputs are also pinned by one
+ * FNV-1a digest per group, recorded from the old code before the move
+ * (commit d57540e), and the new outputs must give the same digests:
+ *   formats  every row of the format table (17 Direct3D formats): masks,
+ *            FOURCC, name, conversion, and the hardware side (TIC word 0,
+ *            block size, bytes per block, the 2D-engine copy format);
  *   layouts  every format x 46 widths x 46 heights (1 to 4096, powers of
  *            two and their neighbours) x every mip count down to 1x1 x
  *            one face or six: each level's offset in every face, its tile
  *            mode, row bytes and rows, the 2D-engine copy's width and
- *            format, the chain's size, the face stride, the BO's size;
+ *            format, L6V5U5's staging pitch and row bytes, the chain's
+ *            size, the face stride, the BO's size;
  *   TIC      the same formats, sizes and mip counts, 2D and cube, at four
  *            GPU addresses (one above 4 GB): the eight words;
  *   TSC      every address mode (D3D's five and three invalid values) on
@@ -22,12 +28,15 @@
  *            POINT; LOD bias (NaN, infinities, out of range) x
  *            MAXMIPLEVEL; border colours; two million random
  *            combinations of all of them: the eight words.
- * The digests make the record independent of tex_old.h staying as it is.
+ * Not covered here: texture.c's few lines of glue between the two
+ * (level(), tic_write(), sampler() filling struct texmap_ts), which only
+ * the guest runs.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "tex_old.h"
+#include "d3d/texmap.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; if (fails < 20) { printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } } while (0)
@@ -54,19 +63,61 @@ static void dg_word(struct digest *d, u32 v)
     }
 }
 
-static void dg_str(struct digest *d, const char *s)
-{
-    while (*s) dg_word(d, (u8)*s++);
-    dg_word(d, 0);
-}
-
-/* the digests of texture.c at 6545b0e over the cases below */
+/* the digests of texture.c at 6545b0e over the cases below (d57540e) */
 #define REC_FORMATS 0x9ed8dd5514bb6970ull
 #define REC_LAYOUTS 0xc954aebeb45b93e5ull
 #define REC_TIC     0x7073729779fb841dull
 #define REC_TSC     0x2077b3d76f513b23ull
 
-/* ------------------------------------------------------------ the old code's cases */
+/* the words one case produces */
+struct words {
+    u32 n;
+    u32 w[1024];
+};
+
+static void put(struct words *o, u32 v)
+{
+    if (o->n < sizeof o->w / sizeof o->w[0]) o->w[o->n] = v;
+    o->n++;
+}
+
+static void put_str(struct words *o, const char *s)
+{
+    while (*s) put(o, (u8)*s++);
+    put(o, 0);
+}
+
+/* one case: both ways compared, each into its digest */
+struct group {
+    struct digest old, now;
+    u32 first_bad;
+};
+
+static void both(struct group *g, const struct words *o, const struct words *n, const char *what, u32 a, u32 b,
+                 u32 c, u32 d)
+{
+    u32 i;
+    int same = o->n == n->n;
+    for (i = 0; i < o->n && i < sizeof o->w / sizeof o->w[0]; i++) dg_word(&g->old, o->w[i]);
+    for (i = 0; i < n->n && i < sizeof n->w / sizeof n->w[0]; i++) dg_word(&g->now, n->w[i]);
+    for (i = 0; same && i < o->n; i++) same = o->w[i] == n->w[i];
+    CHECK(o->n <= sizeof o->w / sizeof o->w[0], "%s: case too big", what);
+    CHECK(same, "%s case %u (%u %u %u %u): word %u of %u differs: old %08x, new %08x", what, g->old.cases, a, b, c, d,
+          i ? i - 1 : 0, o->n, i && i <= o->n ? o->w[i - 1] : 0, i && i <= n->n ? n->w[i - 1] : 0);
+    g->old.cases++;
+    g->now.cases++;
+}
+
+static void report(const struct group *g, const char *what, u64 rec)
+{
+    printf("  %s: %u cases, old digest %016llx, new %016llx\n", what, g->old.cases, (unsigned long long)g->old.h,
+           (unsigned long long)g->now.h);
+    CHECK(g->old.h == rec, "%s: old digest %016llx, recorded %016llx (tex_old.h changed?)", what,
+          (unsigned long long)g->old.h, (unsigned long long)rec);
+    CHECK(g->now.h == rec, "%s: new digest %016llx, recorded %016llx", what, (unsigned long long)g->now.h, (unsigned long long)rec);
+}
+
+/* ------------------------------------------------------------ the cases */
 
 static const u32 sizes[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 15, 16, 17, 24, 31, 32, 33, 48, 63, 64, 65, 96, 100,
                              127, 128, 129, 200, 255, 256, 257, 300, 511, 512, 513, 640, 768, 1000, 1023, 1024,
@@ -98,25 +149,42 @@ static void old_tex(old_TEX *t, old_SURFREC *lv, u32 f, u32 w, u32 h, u32 nlvl, 
         }
 }
 
-static void old_format_words(u32 f, struct digest *d)
+static void old_format_words(u32 f, struct words *o)
 {
     const old_TXFMT *x = &old_fmts[f];
-    dg_word(d, x->bpp);
-    dg_word(d, x->rmask);
-    dg_word(d, x->amask);
-    dg_word(d, x->fourcc);
-    dg_word(d, x->bw);
-    dg_word(d, x->bpb);
-    dg_word(d, x->tic0);
-    dg_word(d, x->copy);
-    dg_word(d, x->cpb);
-    dg_str(d, x->name);
-    dg_word(d, x->conv);
+    put(o, x->bpp);
+    put(o, x->rmask);
+    put(o, x->amask);
+    put(o, x->fourcc);
+    put(o, x->bw);
+    put(o, x->bpb);
+    put(o, x->tic0);
+    put(o, x->copy);
+    put(o, x->cpb);
+    put_str(o, x->name);
+    put(o, x->conv);
+}
+
+static void new_format_words(u32 f, struct words *o)
+{
+    const struct texmap_fmt *x = &texmap_fmts[f];
+    const struct g3d_tex_fmt *h = &g3d_tex_fmts[x->hw];
+    put(o, x->bpp);
+    put(o, x->rmask);
+    put(o, x->amask);
+    put(o, x->fourcc);
+    put(o, h->bw);
+    put(o, h->bpb);
+    put(o, h->tic0);
+    put(o, h->copy);
+    put(o, h->cpb);
+    put_str(o, x->name);
+    put(o, x->conv);
 }
 
 /* what upload(), upload_conv() and create() compute from the layout
- * (texture.c lines 360, 710, 737-738, 758) */
-static void old_layout_words(u32 f, u32 w, u32 h, u32 nlvl, u32 nface, struct digest *d)
+ * (old texture.c lines 360, 710, 737-738, 758) */
+static void old_layout_words(u32 f, u32 w, u32 h, u32 nlvl, u32 nface, struct words *o)
 {
     static old_SURFREC lv[6 * MAX_LEVELS];
     old_TEX t;
@@ -127,35 +195,85 @@ static void old_layout_words(u32 f, u32 w, u32 h, u32 nlvl, u32 nface, struct di
         for (l = 0; l < nlvl; l++) {
             u32 row = old_blocks_x(&t, l) * x->bpb, rows = old_blocks_y(&t, l);
             off = old_level_offset(&t, l, &tm) + (k ? k * old_face_stride(&t) : 0);
-            dg_word(d, off);
-            dg_word(d, tm);
-            dg_word(d, row);
-            dg_word(d, rows);
-            dg_word(d, row / x->cpb);
-            dg_word(d, x->copy);
+            put(o, off);
+            put(o, tm);
+            put(o, row);
+            put(o, rows);
+            put(o, row / x->cpb);
+            put(o, x->copy);
             if (x->conv) {
                 u32 bw = old_blocks_x(&t, l);
-                dg_word(d, (u32)((bw * x->bpb + 63) & ~63ul));
-                dg_word(d, bw * (x->bpp / 8));
+                put(o, (u32)((bw * x->bpb + 63) & ~63ul));
+                put(o, bw * (x->bpp / 8));
             }
         }
-    dg_word(d, old_level_offset(&t, t.nlvl, NULL));
-    dg_word(d, old_face_stride(&t));
-    dg_word(d, (u32)(((t.nface == 6 ? 6 * old_face_stride(&t) : old_level_offset(&t, t.nlvl, NULL)) + 4095) & ~4095ul));
+    put(o, old_level_offset(&t, t.nlvl, NULL));
+    put(o, old_face_stride(&t));
+    put(o, (u32)(((t.nface == 6 ? 6 * old_face_stride(&t) : old_level_offset(&t, t.nlvl, NULL)) + 4095) & ~4095ul));
+}
+
+/* the same as the new texture.c computes it: upload() (level(),
+ * face_stride()), upload_conv() (the level's pitch and blocks), create()
+ * (g3d_tex_size rounded to 4 KB) */
+static void new_layout_words(u32 f, u32 w, u32 h, u32 nlvl, u32 nface, struct words *o)
+{
+    const struct texmap_fmt *x = &texmap_fmts[f];
+    const struct g3d_tex_fmt *hw = &g3d_tex_fmts[x->hw];
+    u32 k, l;
+    for (k = 0; k < nface; k++)
+        for (l = 0; l < nlvl; l++) {
+            struct g3d_tex_level lv;
+            u32 off = g3d_tex_level(hw, w, h, l, &lv) + (k ? k * g3d_tex_face_stride(hw, w, h, nlvl) : 0);
+            u32 row = lv.bx * hw->bpb, rows = lv.by;
+            put(o, off);
+            put(o, lv.tile_mode);
+            put(o, row);
+            put(o, rows);
+            put(o, row / hw->cpb);
+            put(o, hw->copy);
+            if (x->conv) {
+                put(o, lv.pitch);
+                put(o, lv.bx * (x->bpp / 8));
+            }
+        }
+    put(o, g3d_tex_level(hw, w, h, nlvl, NULL));
+    put(o, g3d_tex_face_stride(hw, w, h, nlvl));
+    put(o, (u32)((g3d_tex_size(hw, w, h, nlvl, nface) + 4095) & ~4095ul));
 }
 
 static const u64 addrs[] = { 0x0ull, 0x20000000ull, 0x123456000ull, 0xfffffff000ull };
 #define NADDRS (sizeof addrs / sizeof addrs[0])
 
-/* create()'s tic_write call (texture.c lines 387-388) */
-static void old_tic_words(u32 f, u32 w, u32 h, u32 nlvl, int cube, u64 addr, u32 e[8])
+/* create()'s tic_write call (old texture.c lines 387-388) */
+static void old_tic_words(u32 f, u32 w, u32 h, u32 nlvl, int cube, u64 addr, struct words *o)
 {
     static old_SURFREC lv[6 * MAX_LEVELS];
     old_TEX t;
-    u32 tm0;
+    u32 tm0, e[8], i;
     old_tex(&t, lv, f, w, h, nlvl, cube ? 6 : 1);
     old_level_offset(&t, 0, &tm0);
     old_tic_write(e, f, addr, tm0, cube, w, h, nlvl);
+    for (i = 0; i < 8; i++) put(o, e[i]);
+}
+
+/* the new tic_write */
+static void new_tic_words(u32 f, u32 w, u32 h, u32 nlvl, int cube, u64 addr, struct words *o)
+{
+    const struct g3d_tex_fmt *hw = &g3d_tex_fmts[texmap_fmts[f].hw];
+    struct g3d_tex_level l0;
+    struct g3d_tic d;
+    u32 e[8], i;
+    g3d_tex_level(hw, w, h, 0, &l0);
+    d.tic0 = hw->tic0;
+    d.addr = addr;
+    d.target = cube ? G3D_TEX_CUBE : G3D_TEX_2D;
+    d.tile_mode = l0.tile_mode;
+    d.width = w;
+    d.height = h;
+    d.levels = nlvl;
+    memset(e, 0xee, sizeof e);
+    g3d_tic_entry(e, &d);
+    for (i = 0; i < 8; i++) put(o, e[i]);
 }
 
 /* the stage's sampler states, as sampler() reads them */
@@ -164,9 +282,9 @@ struct tsc_case {
     int cube;
 };
 
-static void old_tsc_words(const struct tsc_case *c, u32 k[8])
+static void old_tsc_words(const struct tsc_case *c, struct words *o)
 {
-    DWORD s[32];
+    DWORD s[32], k[8], i;
     memset(s, 0, sizeof s);
     s[D3DTSS_ADDRESSU] = c->au;
     s[D3DTSS_ADDRESSV] = c->av;
@@ -179,58 +297,92 @@ static void old_tsc_words(const struct tsc_case *c, u32 k[8])
     s[D3DTSS_MAXMIPLEVEL] = c->maxmip;
     s[D3DTSS_BORDERCOLOR] = c->border;
     old_sampler(s, c->dbg, c->cube, c->force, k);
+    for (i = 0; i < 8; i++) put(o, k[i]);
+}
+
+/* the new sampler() */
+static void new_tsc_words(const struct tsc_case *c, struct words *o)
+{
+    struct texmap_ts in;
+    struct g3d_sampler g;
+    u32 k[8], i;
+    in.address_u = c->au;
+    in.address_v = c->av;
+    in.address_w = c->aw;
+    in.mag = c->mag;
+    in.min = c->min;
+    in.mip = c->mip;
+    in.max_anisotropy = c->aniso;
+    in.lod_bias = c->bias;
+    in.max_mip_level = c->maxmip;
+    in.border = c->border;
+    texmap_sampler(&g, &in, (c->dbg & D3D_PSDBG_POINT) != 0, (c->dbg & D3D_PSDBG_CLAMP) != 0, c->cube, c->force);
+    memset(k, 0xee, sizeof k);
+    g3d_tsc_entry(k, &g);
+    for (i = 0; i < 8; i++) put(o, k[i]);
 }
 
 /* ------------------------------------------------------------ groups */
 
+static struct words wo, wn;
+
 static void test_formats(void)
 {
-    struct digest d;
+    struct group g;
     u32 f;
-    dg_init(&d);
-    for (f = 0; f < NFMT; f++) {
-        old_format_words(f, &d);
-        d.cases++;
+    memset(&g, 0, sizeof g);
+    dg_init(&g.old);
+    dg_init(&g.now);
+    CHECK(TEXMAP_NFMT == NFMT, "texmap.h has %u formats, texture.c had %u", (unsigned)TEXMAP_NFMT, (unsigned)NFMT);
+    for (f = 0; f < NFMT && f < TEXMAP_NFMT; f++) {
+        wo.n = wn.n = 0;
+        old_format_words(f, &wo);
+        new_format_words(f, &wn);
+        both(&g, &wo, &wn, "format", f, 0, 0, 0);
     }
-    printf("  formats: %u, digest %016llx\n", d.cases, (unsigned long long)d.h);
-    CHECK(d.h == REC_FORMATS, "formats digest %016llx, recorded %016llx", (unsigned long long)d.h, REC_FORMATS);
+    report(&g, "formats", REC_FORMATS);
 }
 
 static void test_layouts(void)
 {
-    struct digest d;
+    struct group g;
     u32 f, i, j, n, nface;
-    dg_init(&d);
+    memset(&g, 0, sizeof g);
+    dg_init(&g.old);
+    dg_init(&g.now);
     for (f = 0; f < NFMT; f++)
         for (i = 0; i < NSIZES; i++)
             for (j = 0; j < NSIZES; j++)
                 for (n = 1; n <= full_chain(sizes[i], sizes[j]); n++)
                     for (nface = 1; nface <= 6; nface += 5) {
-                        old_layout_words(f, sizes[i], sizes[j], n, nface, &d);
-                        d.cases++;
+                        wo.n = wn.n = 0;
+                        old_layout_words(f, sizes[i], sizes[j], n, nface, &wo);
+                        new_layout_words(f, sizes[i], sizes[j], n, nface, &wn);
+                        both(&g, &wo, &wn, "layout", f, sizes[i], sizes[j], n * 10 + nface);
                     }
-    printf("  layouts: %u, digest %016llx\n", d.cases, (unsigned long long)d.h);
-    CHECK(d.h == REC_LAYOUTS, "layouts digest %016llx, recorded %016llx", (unsigned long long)d.h, REC_LAYOUTS);
+    report(&g, "layouts", REC_LAYOUTS);
 }
 
 static void test_tic(void)
 {
-    struct digest d;
-    u32 f, i, j, n, a, w, e[8];
+    struct group g;
+    u32 f, i, j, n, a;
     int cube;
-    dg_init(&d);
+    memset(&g, 0, sizeof g);
+    dg_init(&g.old);
+    dg_init(&g.now);
     for (f = 0; f < NFMT; f++)
         for (i = 0; i < NSIZES; i++)
             for (j = 0; j < NSIZES; j++)
                 for (n = 1; n <= full_chain(sizes[i], sizes[j]); n++)
                     for (cube = 0; cube < 2; cube++)
                         for (a = 0; a < NADDRS; a++) {
-                            old_tic_words(f, sizes[i], sizes[j], n, cube, addrs[a], e);
-                            for (w = 0; w < 8; w++) dg_word(&d, e[w]);
-                            d.cases++;
+                            wo.n = wn.n = 0;
+                            old_tic_words(f, sizes[i], sizes[j], n, cube, addrs[a], &wo);
+                            new_tic_words(f, sizes[i], sizes[j], n, cube, addrs[a], &wn);
+                            both(&g, &wo, &wn, "TIC", f, sizes[i], sizes[j], n * 10 + (u32)cube);
                         }
-    printf("  TIC: %u, digest %016llx\n", d.cases, (unsigned long long)d.h);
-    CHECK(d.h == REC_TIC, "TIC digest %016llx, recorded %016llx", (unsigned long long)d.h, REC_TIC);
+    report(&g, "TIC", REC_TIC);
 }
 
 /* the values each sampler state takes: D3D's own, the invalid ones a
@@ -269,12 +421,15 @@ static void tsc_default(struct tsc_case *c)
     c->border = 0;
 }
 
-static void tsc_case(const struct tsc_case *c, struct digest *d)
+static struct group tsc_g;
+
+static void tsc_case(const struct tsc_case *c)
 {
-    u32 k[8], w;
-    old_tsc_words(c, k);
-    for (w = 0; w < 8; w++) dg_word(d, k[w]);
-    d->cases++;
+    wo.n = wn.n = 0;
+    old_tsc_words(c, &wo);
+    new_tsc_words(c, &wn);
+    both(&tsc_g, &wo, &wn, "TSC", c->au | c->av << 8 | c->aw << 16, c->mag | c->min << 8 | c->mip << 16, c->bias,
+         c->dbg | c->force << 16 | (u32)c->cube << 31);
 }
 
 static u64 rng = 0x9e3779b97f4a7c15ull;
@@ -286,10 +441,11 @@ static u32 pick(u32 n)
 
 static void test_tsc(void)
 {
-    struct digest d;
     struct tsc_case c;
     u32 a, b, e, g, i;
-    dg_init(&d);
+    memset(&tsc_g, 0, sizeof tsc_g);
+    dg_init(&tsc_g.old);
+    dg_init(&tsc_g.now);
     /* the address modes on each axis, the cube rule, PsDebug's CLAMP */
     for (a = 0; a < N(v_addr); a++)
         for (b = 0; b < N(v_addr); b++)
@@ -301,7 +457,7 @@ static void test_tsc(void)
                     c.aw = v_addr[e];
                     c.cube = (int)(g & 1);
                     c.dbg = v_dbg[g >> 1];
-                    tsc_case(&c, &d);
+                    tsc_case(&c);
                 }
     /* the filters, the anisotropy and its forcing, PsDebug's POINT */
     for (a = 0; a < N(v_mag) * N(v_min) * N(v_mip); a++)
@@ -315,7 +471,7 @@ static void test_tsc(void)
                     c.aniso = v_aniso[b];
                     c.force = v_force[e];
                     c.dbg = v_dbg[g];
-                    tsc_case(&c, &d);
+                    tsc_case(&c);
                 }
     /* LOD bias and MAXMIPLEVEL */
     for (a = 0; a < N(v_bias); a++)
@@ -325,7 +481,7 @@ static void test_tsc(void)
                 c.bias = v_bias[a];
                 c.maxmip = v_maxmip[b];
                 c.dbg = v_dbg[g];
-                tsc_case(&c, &d);
+                tsc_case(&c);
             }
     /* border colours */
     for (a = 0; a < N(v_border); a++)
@@ -333,7 +489,7 @@ static void test_tsc(void)
             tsc_default(&c);
             c.border = v_border[a];
             c.dbg = v_dbg[g];
-            tsc_case(&c, &d);
+            tsc_case(&c);
         }
     /* everything at once */
     for (i = 0; i < 2000000; i++) {
@@ -350,10 +506,9 @@ static void test_tsc(void)
         c.dbg = v_dbg[pick(N(v_dbg))];
         c.force = v_force[pick(N(v_force))];
         c.cube = (int)pick(2);
-        tsc_case(&c, &d);
+        tsc_case(&c);
     }
-    printf("  TSC: %u, digest %016llx\n", d.cases, (unsigned long long)d.h);
-    CHECK(d.h == REC_TSC, "TSC digest %016llx, recorded %016llx", (unsigned long long)d.h, REC_TSC);
+    report(&tsc_g, "TSC", REC_TSC);
 }
 
 /* ------------------------------------------------------------ the D3D numbers */
@@ -413,6 +568,8 @@ static void compare(const char *const *paths, const struct num *vals, u32 n, con
     free(text);
 }
 
+/* tex_old.h's and texmap.h's numbers against MinGW's headers (texture.c
+ * checks texmap.h's against the DDK headers it compiles with) */
 static void test_numbers(void)
 {
     static const char *const d3dtypes[] = { "/usr/i686-w64-mingw32/include/d3dtypes.h",
@@ -430,11 +587,19 @@ static void test_numbers(void)
         { "D3DTFG_LINEAR", D3DTFG_LINEAR }, { "D3DTFG_ANISOTROPIC", D3DTFG_ANISOTROPIC },
         { "D3DTFN_POINT", D3DTFN_POINT }, { "D3DTFN_LINEAR", D3DTFN_LINEAR },
         { "D3DTFN_ANISOTROPIC", D3DTFN_ANISOTROPIC }, { "D3DTFP_NONE", D3DTFP_NONE },
-        { "D3DTFP_POINT", D3DTFP_POINT }, { "D3DTFP_LINEAR", D3DTFP_LINEAR }
+        { "D3DTFP_POINT", D3DTFP_POINT }, { "D3DTFP_LINEAR", D3DTFP_LINEAR },
+        { "D3DTADDRESS_WRAP", TM_ADDR_WRAP }, { "D3DTADDRESS_MIRROR", TM_ADDR_MIRROR },
+        { "D3DTADDRESS_CLAMP", TM_ADDR_CLAMP }, { "D3DTADDRESS_BORDER", TM_ADDR_BORDER },
+        { "D3DTFG_POINT", TM_TFG_POINT }, { "D3DTFG_LINEAR", TM_TFG_LINEAR },
+        { "D3DTFG_ANISOTROPIC", TM_TFG_ANISOTROPIC }, { "D3DTFN_POINT", TM_TFN_POINT },
+        { "D3DTFN_LINEAR", TM_TFN_LINEAR }, { "D3DTFN_ANISOTROPIC", TM_TFN_ANISOTROPIC },
+        { "D3DTFP_NONE", TM_TFP_NONE }, { "D3DTFP_POINT", TM_TFP_POINT }, { "D3DTFP_LINEAR", TM_TFP_LINEAR }
     };
     static const struct num old8[] = {
         { "D3DTSS_ADDRESSW", TS_ADDRESSW }, { "D3DTADDRESS_MIRRORONCE", 5 },
-        { "D3DFMT_Q8W8V8U8", D3DFMT_Q8W8V8U8 }, { "D3DFMT_V16U16", D3DFMT_V16U16 }
+        { "D3DFMT_Q8W8V8U8", D3DFMT_Q8W8V8U8 }, { "D3DFMT_V16U16", D3DFMT_V16U16 },
+        { "D3DTADDRESS_MIRRORONCE", TM_ADDR_MIRRORONCE }, { "D3DFMT_L6V5U5", TM_FMT_L6V5U5 },
+        { "D3DFMT_Q8W8V8U8", TM_FMT_Q8W8V8U8 }, { "D3DFMT_V16U16", TM_FMT_V16U16 }
     };
     compare(d3dtypes, old7, N(old7), "d3dtypes.h");
     compare(d3d8types, old8, N(old8), "d3d8types.h");

@@ -25,90 +25,45 @@
  * work can read it (a free slot, or after waiting for the channel), and
  * the draw that first uses it is preceded by TIC_FLUSH / TSC_FLUSH and
  * the texture cache invalidation (g3d_tex_flush), as after every upload.
+ *
+ * What does not depend on Direct3D is shared with the OpenGL driver
+ * (step G3, docs/plans/opengl-plan.md 4.2): the layout, the formats'
+ * hardware side and the TIC/TSC words are pushbuf/g3d_tex.c; the
+ * Direct3D formats and sampler states mapped onto it are d3d/texmap.h;
+ * this file keeps the DirectDraw surfaces, the slots, the TSC cache, the
+ * bindings and the uploads. hal32/tests/test_texmap.c holds the two to
+ * what this file wrote before the move.
  */
 #include "d3d/d3d.h"
 #include "g3d.h"
+#include "g3d_tex.h"
 #include "hw/nv50_defs.h"
 #include "ir/ir.h"
 #include "d3d/texconv.h"
+#include "d3d/texmap.h"
 
 #define MAX_TEX    1024                 /* TIC entries 0..1023 (the table has 2048) */
 #define MAX_LEVELS 13                   /* 4096 x 4096 */
 #define MAX_TSC    512
 #define TS_ADDRESSW 25                  /* D3DTSS_ADDRESSW (DX8; DX7's d3dtypes.h stops at 24) */
 
-/* Direct3D's formats and Mesa's TIC words for the matching gallium
- * formats (nv50_formats.c): D3DFMT_A8R8G8B8 is PIPE_FORMAT_B8G8R8A8_UNORM,
- * R5G6B5 B5G6R5_UNORM, A1R5G5B5 B5G5R5A1_UNORM, A4R4G4B4 B4G4R4A4_UNORM */
-#define UNORM4 (NV_G80_TIC_TYPE_UNORM << NV_TIC_0_R_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UNORM << NV_TIC_0_G_DATA_TYPE__SHIFT | \
-                NV_G80_TIC_TYPE_UNORM << NV_TIC_0_B_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UNORM << NV_TIC_0_A_DATA_TYPE__SHIFT)
-#define SWZ(x, y, z, w) (NV_G80_TIC_SOURCE_##x << NV_TIC_0_X_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##y << NV_TIC_0_Y_SOURCE__SHIFT | \
-                         NV_G80_TIC_SOURCE_##z << NV_TIC_0_Z_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##w << NV_TIC_0_W_SOURCE__SHIFT)
-#define BUMP4 (NV_G80_TIC_TYPE_SNORM << NV_TIC_0_R_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_SNORM << NV_TIC_0_G_DATA_TYPE__SHIFT | \
-               NV_G80_TIC_TYPE_UNORM << NV_TIC_0_B_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UNORM << NV_TIC_0_A_DATA_TYPE__SHIFT)
-#define SNORM4 (NV_G80_TIC_TYPE_SNORM << NV_TIC_0_R_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_SNORM << NV_TIC_0_G_DATA_TYPE__SHIFT | \
-                NV_G80_TIC_TYPE_SNORM << NV_TIC_0_B_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_SNORM << NV_TIC_0_A_DATA_TYPE__SHIFT)
-#define BUMP 0x80000000u                /* in .fourcc: a DDPF_BUMPDUDV format (rmask = du, amask = luminance) */
-typedef struct {
-    DWORD bpp, rmask, amask, fourcc;
-    DWORD bw, bpb;                      /* block width and height (texels), bytes per block */
-    DWORD tic0;
-    DWORD copy, cpb;                    /* 2D-engine format of a raw copy, its bytes per pixel */
-    const char *name;
-    DWORD conv;                         /* CONV_*: the copy is not the surface's texels (bpb is the copy's) */
-} TXFMT;
-#define CONV_NONE   0
-#define CONV_L6V5U5 1                   /* an L6V5U5 surface, an X8L8V8U8 copy (texconv.h) */
-#define BGRA8 NV_G80_SURFACE_FORMAT_BGRA8_UNORM, 4
-#define RAW16 NV_G80_SURFACE_FORMAT_B5G6R5_UNORM, 2
-static const TXFMT fmts[] = {
-    { 32, 0x00FF0000, 0xFF000000, 0, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, A), BGRA8,
-      "A8R8G8B8", CONV_NONE },
-    { 32, 0x00FF0000, 0, 0, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), BGRA8,
-      "X8R8G8B8", CONV_NONE },
-    { 16, 0xF800, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_B5G6R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
-      "R5G6B5", CONV_NONE },
-    { 16, 0x7C00, 0x8000, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, A), RAW16,
-      "A1R5G5B5", CONV_NONE },
-    { 16, 0x7C00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A1B5G5R5 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
-      "X1R5G5B5", CONV_NONE },
-    { 16, 0x0F00, 0xF000, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, A), RAW16,
-      "A4R4G4B4", CONV_NONE },
-    { 16, 0x0F00, 0, 0, 1, 2, NV_TIC_0_COMPONENTS_SIZES_A4B4G4R4 | UNORM4 | SWZ(B, G, R, ONE_FLOAT), RAW16,
-      "X4R4G4B4", CONV_NONE },
-    /* bump maps: du and dv signed, luminance unsigned in .z (FF.md: the
-     * fixed-function programs read du, dv from .xy and L from .z) */
-    { 16, 0x00FF, 0, BUMP, 1, 2, NV_TIC_0_COMPONENTS_SIZES_G8R8 | BUMP4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), RAW16,
-      "V8U8", CONV_NONE },
-    /* L6V5U5: the G92 reads B6G5R5's 5-bit du/dv unsigned whatever the
-     * TIC type says (STATUS.md 2026-11-03), so the copy is X8L8V8U8,
-     * converted by the CPU on upload (upload_conv, texconv.h); the
-     * surface keeps its 16-bit texels for Lock, Blt and TEXBLT */
-    { 16, 0x001F, 0xFC00, BUMP, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | BUMP4 | SWZ(R, G, B, ONE_FLOAT), BGRA8,
-      "L6V5U5", CONV_L6V5U5 },
-    { 32, 0x00FF, 0x00FF0000, BUMP, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | BUMP4 | SWZ(R, G, B, ONE_FLOAT), BGRA8,
-      "X8L8V8U8", CONV_NONE },
-    /* DX8's four-component and 16-bit bump formats (normal maps for
-     * pixel shaders, 3DMark2001's Nature and pixel shader tests): the
-     * runtime passes the D3DFORMAT as the FOURCC; all components signed */
-    { 32, 0, 0, D3DFMT_Q8W8V8U8, 1, 4, NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | SNORM4 | SWZ(R, G, B, A), BGRA8,
-      "Q8W8V8U8", CONV_NONE },
-    { 32, 0, 0, D3DFMT_V16U16, 1, 4, NV_TIC_0_COMPONENTS_SIZES_R16_G16 | SNORM4 | SWZ(R, G, ONE_FLOAT, ONE_FLOAT), BGRA8,
-      "V16U16", CONV_NONE },
-    /* DXT: Mesa's DXT1_RGBA, DXT3_RGBA, DXT5_RGBA; DXT2 and DXT4 are the
-     * same blocks with premultiplied colour, which sampling ignores */
-    { 4, 0, 0, MAKEFOURCC('D', 'X', 'T', '1'), 4, 8, NV_TIC_0_COMPONENTS_SIZES_DXT1 | UNORM4 | SWZ(R, G, B, A), BGRA8,
-      "DXT1", CONV_NONE },
-    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '2'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT23 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT2", CONV_NONE },
-    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '3'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT23 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT3", CONV_NONE },
-    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '4'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT45 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT4", CONV_NONE },
-    { 8, 0, 0, MAKEFOURCC('D', 'X', 'T', '5'), 4, 16, NV_TIC_0_COMPONENTS_SIZES_DXT45 | UNORM4 | SWZ(R, G, B, A),
-      BGRA8, "DXT5", CONV_NONE },
-};
-#define NFMT (sizeof fmts / sizeof fmts[0])
+/* Direct3D's formats over the shared g3d_tex formats, and its sampler
+ * states over g3d_tex's sampler (texmap.h, portable and host-tested:
+ * hal32/tests/test_texmap.c); the numbers there are the DDK headers'. */
+#define fmts texmap_fmts
+#define NFMT TEXMAP_NFMT
+#define BUMP TM_BUMP
+#define CONV_L6V5U5 TM_CONV_L6V5U5
+typedef char texmap_numbers[(TM_ADDR_WRAP == D3DTADDRESS_WRAP && TM_ADDR_MIRROR == D3DTADDRESS_MIRROR &&
+                             TM_ADDR_CLAMP == D3DTADDRESS_CLAMP && TM_ADDR_BORDER == D3DTADDRESS_BORDER &&
+                             TM_TFG_POINT == D3DTFG_POINT && TM_TFG_LINEAR == D3DTFG_LINEAR &&
+                             TM_TFG_ANISOTROPIC == D3DTFG_ANISOTROPIC && TM_TFN_POINT == D3DTFN_POINT &&
+                             TM_TFN_LINEAR == D3DTFN_LINEAR && TM_TFN_ANISOTROPIC == D3DTFN_ANISOTROPIC &&
+                             TM_TFP_NONE == D3DTFP_NONE && TM_TFP_POINT == D3DTFP_POINT &&
+                             TM_TFP_LINEAR == D3DTFP_LINEAR && TM_FMT_L6V5U5 == D3DFMT_L6V5U5 &&
+                             TM_FMT_Q8W8V8U8 == D3DFMT_Q8W8V8U8 && TM_FMT_V16U16 == D3DFMT_V16U16 &&
+                             TM_FOURCC('D', 'X', 'T', '1') == MAKEFOURCC('D', 'X', 'T', '1') &&
+                             MAX_LEVELS == G3D_TEX_MAX_LEVELS) ? 1 : -1];
 
 typedef struct {
     SURFREC *lvl[6 * MAX_LEVELS];       /* face f level l at f * MAX_LEVELS + l; lvl[0] == NULL: free slot */
@@ -125,40 +80,21 @@ static DWORD bound_tic[FF_MAX_STAGES], bound_tsc[FF_MAX_STAGES];
 static BOOL flush_needed;
 static DWORD n_created, n_uploads;
 
-/* nv50_tex_choose_tile_dims(nbx, nby, 1, false): the block height that
- * covers twice the level's rows, 4 to 64 rows (NV50_TILE_SIZE_Y) */
-static DWORD tile_mode(DWORD h)
+/* the format of the texture's copy as the 3D engine samples it */
+static const struct g3d_tex_fmt *hw_fmt(const TEX *t) { return &g3d_tex_fmts[fmts[t->fmt].hw]; }
+
+/* level l of the block-linear copy (g3d_tex: Mesa's 2D miptree from level
+ * 0's size, which create() made each level's surface follow): its offset
+ * in a face, tile mode, size in blocks and pitch */
+static DWORD level(const TEX *t, DWORD l, struct g3d_tex_level *lv)
 {
-    DWORD ny = h * 2;
-    return ny > 64 ? 0x40 : ny > 32 ? 0x30 : ny > 16 ? 0x20 : ny > 8 ? 0x10 : 0;
+    return g3d_tex_level(hw_fmt(t), LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, l, lv);
 }
 
-/* a level's size in blocks (texels for RGB formats) */
-static DWORD blocks_x(const TEX *t, DWORD l) { return (t->lvl[l]->width + fmts[t->fmt].bw - 1) / fmts[t->fmt].bw; }
-static DWORD blocks_y(const TEX *t, DWORD l) { return (t->lvl[l]->height + fmts[t->fmt].bw - 1) / fmts[t->fmt].bw; }
-
-/* byte offset of level l in the block-linear copy and its tile mode
- * (Mesa: from the rows of blocks); l == nlvl gives the total size */
-static DWORD level_offset(const TEX *t, DWORD l, DWORD *tm)
-{
-    DWORD i, off = 0;
-    for (i = 0; i < t->nlvl; i++) {
-        DWORD by = blocks_y(t, i), m = tile_mode(by), rows = 4u << (m >> 4);
-        if (i == l) break;
-        off += ((blocks_x(t, i) * fmts[t->fmt].bpb + 63) & ~63ul) * ((by + rows - 1) & ~(rows - 1));
-    }
-    if (tm) *tm = i < t->nlvl ? tile_mode(blocks_y(t, i)) : 0;
-    return off;
-}
-
-/* bytes from one cube face to the next: Mesa's layer_stride, the chain
- * aligned to NV50_TILE_SIZE of level 0's tile mode (256 << (tm >> 4)) */
+/* bytes from one cube face to the next (Mesa's layer_stride) */
 static DWORD face_stride(const TEX *t)
 {
-    DWORD tm0, a;
-    level_offset(t, 0, &tm0);
-    a = 256u << (tm0 >> 4);
-    return (level_offset(t, t->nlvl, NULL) + a - 1) & ~(a - 1);
+    return g3d_tex_face_stride(hw_fmt(t), LVL(t, 0, 0)->width, LVL(t, 0, 0)->height, t->nlvl);
 }
 
 static DWORD format_of(LPDDRAWI_DDRAWSURFACE_LCL s, const SURFREC *r)
@@ -274,24 +210,25 @@ static BOOL is_cube(LPDDRAWI_DDRAWSURFACE_LCL s)
     return s->lpSurfMore && (s->lpSurfMore->ddsCapsEx.dwCaps2 & DDSCAPS2_CUBEMAP);
 }
 
-/* TIC entry `entry` (nv50_create_texture_view, block-linear, class >
- * NV50_3D): format fmts[f] at addr, level 0 w x h with tile mode tm,
- * nlvl levels, 2D or a cube. Written only while no queued work reads the
- * entry (a free one); the next bind flushes the TIC cache. */
-static void tic_write(DWORD entry, DWORD f, u64 addr, DWORD tm, BOOL cube, DWORD w, DWORD h, DWORD nlvl)
+/* TIC entry `entry` for texture t (g3d_tic_entry: Mesa's
+ * nv50_create_texture_view, block-linear, class > NV50_3D), its copy at
+ * t->gpu, 2D or a cube, all its levels. Written only while no queued
+ * work reads the entry (a free one); the next bind flushes the TIC cache. */
+static void tic_write(DWORD entry, const TEX *t)
 {
-    DWORD *e = (DWORD *)(d3dhw_txc_cpu() + entry * 32);
-    e[0] = fmts[f].tic0;
-    e[1] = (DWORD)addr;
-    e[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_NORMALIZED_COORDS |
-           (cube ? NV_TIC_2_TEXTURE_TYPE_CUBEMAP : NV_TIC_2_TEXTURE_TYPE_TWO_D) | NV_TIC_2_LAYOUT_BLOCKLINEAR |
-           ((DWORD)(addr >> 32) & 0xFF) | (tm & 0xF0) << 18;
-    e[3] = 0x00300000;
-    e[4] = 0x80000000u | w;
-    e[5] = h | 1u << 16 | (nlvl - 1) << NV_TIC_5_MAP_MIP_LEVEL__SHIFT;      /* depth: cubes = 6 / 6 */
-    e[6] = 0x03000000;
-    e[7] = (nlvl - 1) << 4;             /* levels 0..nlvl-1 */
-    (void)*(volatile DWORD *)&e[7];
+    u32 *e = (u32 *)(d3dhw_txc_cpu() + entry * 32);
+    struct g3d_tex_level l0;
+    struct g3d_tic d;
+    level(t, 0, &l0);
+    d.tic0 = hw_fmt(t)->tic0;
+    d.addr = t->gpu;
+    d.target = t->nface == 6 ? G3D_TEX_CUBE : G3D_TEX_2D;
+    d.tile_mode = l0.tile_mode;
+    d.width = LVL(t, 0, 0)->width;
+    d.height = LVL(t, 0, 0)->height;
+    d.levels = t->nlvl;
+    g3d_tic_entry(e, &d);
+    (void)*(volatile u32 *)&e[7];
     flush_needed = TRUE;
 }
 
@@ -300,7 +237,7 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
     struct nv50_bo_alloc_in in;
     struct nv50_bo_alloc_out out;
     LPDDRAWI_DDRAWSURFACE_LCL l = s;
-    DWORD i, f = format_of(s, top), e, tm0, k, n;
+    DWORD i, f = format_of(s, top), e, k, n;
     TEX *t;
     if (f == NFMT) {
         D3D_LOG("texture %lux%lu, %lu bpp: format not supported", top->width, top->height, top->bpp);
@@ -357,11 +294,11 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
         t->nface = 6;
     }
     ZeroMemory(&in, sizeof in);
-    in.size = ((t->nface == 6 ? 6 * face_stride(t) : level_offset(t, t->nlvl, NULL)) + 4095) & ~4095ul;
+    in.size = (g3d_tex_size(hw_fmt(t), top->width, top->height, t->nlvl, t->nface) + 4095) & ~4095ul;
     in.align = 4096;
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.layout = NV50_BO_LAYOUT_BLOCK;
-    in.memtype = 0x70;                  /* nv50_mt_choose_storage_type: colour, 32 bits and less */
+    in.memtype = G3D_TEX_KIND;          /* nv50_mt_choose_storage_type: colour, 32 bits and less */
     if (!vid_gpu_room((DWORD)in.size)) {
         hal_log("texture %lux%lu, %lu levels: its copy (%lu KB) does not fit the GPU budget (%lu of %lu MB in use)",
                 top->width, top->height, t->nlvl, (DWORD)(in.size >> 10), vid_gpu_used >> 20, vid_gpu_total() >> 20);
@@ -384,11 +321,9 @@ static TEX *create(LPDDRAWI_DDRAWSURFACE_LCL s, SURFREC *top)
             LVL(t, k, e)->tex_slot = i + 1;
             LVL(t, k, e)->cpu_written = TRUE;   /* everything goes up once */
         }
-    level_offset(t, 0, &tm0);
-    tic_write(i, f, t->gpu, tm0, t->nface == 6, top->width, top->height, t->nlvl);
+    tic_write(i, t);
     n_created++;
-    if (fmts[f].fourcc == BUMP || fmts[f].tic0 == (NV_TIC_0_COMPONENTS_SIZES_A8B8G8R8 | SNORM4 | SWZ(R, G, B, A)) ||
-        (fmts[f].tic0 & 0x7f) == NV_TIC_0_COMPONENTS_SIZES_R16_G16 || t->nface == 6) {
+    if (fmts[f].fourcc == BUMP || fmts[f].hw == G3D_TF_RGBA8_SNORM || fmts[f].hw == G3D_TF_DUDV16 || t->nface == 6) {
         static DWORD n_sig;             /* signed formats and cubes (phase 6 bring-up): past the log budget */
         if (n_sig++ < 32) hal_log("texture %lu: %lux%lu %s%s, %lu levels, TIC %lu", n_created, top->width, top->height,
                                   fmts[f].name, t->nface == 6 ? " cube" : "", t->nlvl, i);
@@ -511,85 +446,37 @@ BOOL d3dtex_ckey(D3DCTX *c, DWORD stage, float lo[4], float hi[4])
     return TRUE;
 }
 
-static DWORD wrap(DWORD a)
-{
-    switch (a) {
-    case D3DTADDRESS_MIRROR: return NV_G80_TSC_WRAP_MIRROR;
-    case D3DTADDRESS_CLAMP: return NV_G80_TSC_WRAP_CLAMP_TO_EDGE;
-    case D3DTADDRESS_BORDER: return NV_G80_TSC_WRAP_BORDER;
-    case 5: return NV_G80_TSC_WRAP_MIRROR_ONCE_CLAMP_TO_EDGE;     /* D3DTADDRESS_MIRRORONCE (DX8) */
-    }
-    return NV_G80_TSC_WRAP_WRAP;
-}
-
-static float dwf(DWORD u)
-{
-    union { DWORD u; float f; } x;
-    x.u = u;
-    return x.f;
-}
-
-static DWORD fui(float f)
-{
-    union { DWORD u; float f; } x;
-    x.f = f;
-    return x.u;
-}
-
-/* nv50_sampler_state_create from the stage's sampler states; the entry.
- * dbg: PsDebug's sampler bits for this draw (d3d.h D3D_PSDBG_*).
- * cube: the stage's texture is a cube map. Its faces are clamped to the
- * edge on every axis whatever the address states say: D3D cube maps
- * filter within a face, and with WRAP linear filtering on this card pulls
- * in the same face's opposite edge (docs/hw/3d.md "Cube maps"; d3d8test
- * "cube map: WRAP addressing renders as CLAMP_TO_EDGE").
- * The driver's settings may force anisotropic filtering (api.h
- * settings.aniso, the tab and `nvset aniso`; drivertab-plan T9): a linear
- * minification becomes anisotropic at at least that level (an
- * application's higher MAXANISOTROPY stays); point minification is left
- * alone (pixel art, fonts, lookup tables). Read through hal_settings, so a
- * change reaches a running game within HAL_SETTINGS_MS. */
+/* The stage's sampler as an entry of the TSC cache: texmap_sampler turns
+ * the D3D states into g3d_tex's sampler, g3d_tsc_entry makes the words
+ * (Mesa's nv50_sampler_state_create). dbg: PsDebug's sampler bits for
+ * this draw (d3d.h D3D_PSDBG_*). cube: the stage's texture is a cube
+ * map. Its faces are clamped to the edge on every axis whatever the
+ * address states say: D3D cube maps filter within a face, and with WRAP
+ * linear filtering on this card pulls in the same face's opposite edge
+ * (docs/hw/3d.md "Cube maps"; d3d8test "cube map: WRAP addressing renders
+ * as CLAMP_TO_EDGE"). The driver's settings may force anisotropic
+ * filtering (api.h settings.aniso, texmap.h), read through hal_settings,
+ * so a change reaches a running game within HAL_SETTINGS_MS. */
 static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube)
 {
     const DWORD *s = c->ts[stage];
-    DWORD k[8], i, mag = s[D3DTSS_MAGFILTER], min = s[D3DTSS_MINFILTER], mip = s[D3DTSS_MIPFILTER], aniso = 1, *w;
-    DWORD force = hal_settings(FALSE)->aniso;
-    DWORD au = s[D3DTSS_ADDRESSU], av = s[D3DTSS_ADDRESSV], aw = s[TS_ADDRESSW];
-    float bias = dwf(s[D3DTSS_MIPMAPLODBIAS]), minlod = (float)s[D3DTSS_MAXMIPLEVEL];
-    if (dbg & D3D_PSDBG_POINT) {        /* bisecting: one texel of level 0, whatever the derivatives say */
-        mag = D3DTFG_POINT;
-        min = D3DTFN_POINT;
-        mip = D3DTFP_NONE;
-        bias = 0.0f;
-        minlod = 0.0f;
-    }
-    if ((dbg & D3D_PSDBG_CLAMP) || cube) au = av = aw = D3DTADDRESS_CLAMP;
-    k[0] = 0x00026000u | wrap(au) << NV_TSC_0_ADDRESS_U__SHIFT | wrap(av) << NV_TSC_0_ADDRESS_V__SHIFT |
-           wrap(aw) << NV_TSC_0_ADDRESS_P__SHIFT;
-    k[1] = (mag == D3DTFG_POINT ? NV_TSC_1_MAG_FILTER_NEAREST : NV_TSC_1_MAG_FILTER_LINEAR) |
-           (min == D3DTFN_POINT ? NV_TSC_1_MIN_FILTER_NEAREST : NV_TSC_1_MIN_FILTER_LINEAR) |
-           (mip == D3DTFP_POINT ? NV_TSC_1_MIP_FILTER_NEAREST
-            : mip == D3DTFP_LINEAR ? NV_TSC_1_MIP_FILTER_LINEAR : NV_TSC_1_MIP_FILTER_NONE);
-    if (min == D3DTFN_ANISOTROPIC || mag == D3DTFG_ANISOTROPIC) aniso = s[D3DTSS_MAXANISOTROPY];
-    if (force >= 2 && (min == D3DTFN_LINEAR || min == D3DTFN_ANISOTROPIC) && aniso < force) aniso = force;
-    if (aniso >= 16) k[0] |= 7u << 20;
-    else if (aniso >= 12) k[0] |= 6u << 20;
-    else {
-        k[0] |= (aniso >> 1) << 20;
-        if (aniso >= 4) k[1] |= 6u << NV_TSC_1_TRILIN_OPT__SHIFT;
-        else if (aniso >= 2) k[1] |= 4u << NV_TSC_1_TRILIN_OPT__SHIFT;
-    }
-    if (!(bias == bias)) bias = 0.0f;
-    if (bias < -16.0f) bias = -16.0f;
-    if (bias > 15.0f) bias = 15.0f;
-    k[1] |= ((DWORD)(int)(bias * 256.0f) & 0x1FFF) << 12;
-    if (minlod > 15.0f) minlod = 15.0f;  /* MAXMIPLEVEL: the largest level used */
-    k[2] = (DWORD)((dbg & D3D_PSDBG_POINT) ? 0 : 15 * 256) << 12 | ((DWORD)(minlod * 256.0f) & 0xFFF);
-    k[3] = 0;                           /* sRGB border bytes: no sRGB textures */
-    k[4] = fui((float)((s[D3DTSS_BORDERCOLOR] >> 16) & 0xFF) / 255.0f);
-    k[5] = fui((float)((s[D3DTSS_BORDERCOLOR] >> 8) & 0xFF) / 255.0f);
-    k[6] = fui((float)(s[D3DTSS_BORDERCOLOR] & 0xFF) / 255.0f);
-    k[7] = fui((float)(s[D3DTSS_BORDERCOLOR] >> 24) / 255.0f);
+    struct texmap_ts in;
+    struct g3d_sampler g;
+    u32 k[8];
+    DWORD i, *w;
+    in.address_u = s[D3DTSS_ADDRESSU];
+    in.address_v = s[D3DTSS_ADDRESSV];
+    in.address_w = s[TS_ADDRESSW];
+    in.mag = s[D3DTSS_MAGFILTER];
+    in.min = s[D3DTSS_MINFILTER];
+    in.mip = s[D3DTSS_MIPFILTER];
+    in.max_anisotropy = s[D3DTSS_MAXANISOTROPY];
+    in.lod_bias = s[D3DTSS_MIPMAPLODBIAS];
+    in.max_mip_level = s[D3DTSS_MAXMIPLEVEL];
+    in.border = s[D3DTSS_BORDERCOLOR];
+    texmap_sampler(&g, &in, (dbg & D3D_PSDBG_POINT) != 0, (dbg & D3D_PSDBG_CLAMP) != 0, cube,
+                   hal_settings(FALSE)->aniso);
+    g3d_tsc_entry(k, &g);
     for (i = 0; i < n_tsc; i++)
         if (!memcmp(tsc_tab[i], k, sizeof k)) return i;
     if (n_tsc == MAX_TSC) {             /* full: start again once nothing queued uses an entry */
@@ -703,11 +590,11 @@ void d3dtex_blt(D3DCTX *c, const D3DHAL_DP2TEXBLT *b)
  * (uncached video memory: one row at a time into a buffer with wide
  * reads, then converted), after the GPU is done writing it (a Blt). */
 #define CONV_BAND (1u << 20)
-static void upload_conv(TEX *t, SURFREC *r, DWORD l, DWORD off, DWORD tm)
+static void upload_conv(TEX *t, SURFREC *r, const struct g3d_tex_level *lv, DWORD off)
 {
     static BYTE row[4096 * 2];
-    const TXFMT *f = &fmts[t->fmt];
-    DWORD w = blocks_x(t, l), h = blocks_y(t, l), aligned = (w * f->bpb + 63) & ~63ul, sbytes = w * (f->bpp / 8);
+    const struct g3d_tex_fmt *f = hw_fmt(t);
+    DWORD w = lv->bx, h = lv->by, aligned = lv->pitch, sbytes = w * (fmts[t->fmt].bpp / 8), tm = lv->tile_mode;
     DWORD band = CONV_BAND / aligned, y0, y, n;
     if (sbytes > sizeof row) return;
     if (!band) band = 1;
@@ -733,14 +620,15 @@ static void upload_conv(TEX *t, SURFREC *r, DWORD l, DWORD off, DWORD tm)
 static void upload(TEX *t, DWORD k, DWORD l)
 {
     SURFREC *r = LVL(t, k, l);
-    const TXFMT *f = &fmts[t->fmt];
-    DWORD tm, off = level_offset(t, l, &tm) + (k ? k * face_stride(t) : 0), row = blocks_x(t, l) * f->bpb,
-          rows = blocks_y(t, l);
+    const struct g3d_tex_fmt *f = hw_fmt(t);
+    struct g3d_tex_level lv;
+    DWORD off = level(t, l, &lv) + (k ? k * face_stride(t) : 0), tm = lv.tile_mode, row = lv.bx * f->bpb,
+          rows = lv.by;
     u64 src = r->gpu;
     DWORD pitch = r->pitch;
-    if (f->conv) {
+    if (fmts[t->fmt].conv) {
         PROF_COUNT(PK_TEXUP, 1);
-        upload_conv(t, r, l, off, tm);
+        upload_conv(t, r, &lv, off);
         return;
     }
     if (pitch % 64) {                   /* rows the 2D engine does not take: realigned by the CPU */
