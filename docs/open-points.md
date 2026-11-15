@@ -136,9 +136,12 @@ Also in this track:
   handover, IRQ 10 shared through VPICD) and runs 3DMark2001 SE (20414,
   docs/compat.md) with a clean log. The VM gates pass there too
   (2026-11-15, through nvagent, results from the log ring with NVLOG):
-  ddtest 273, d3dtest 0 failures, d3dtest legacy 109, d3d8test 341,
-  d3d8test fsaa 144, gammatest 176 lines, 0 failures, no FAULT and no
-  [E] line in any; five full-screen DOS box round trips with readable
+  ddtest 273, d3dtest 296 (with the 4 MiB ring; the first run lost 27
+  to the 1 MiB one), d3dtest legacy 109, d3d8test 341, d3d8test fsaa 144,
+  gammatest 176 lines, 0 failures, no FAULT and no [E] line in any; a
+  new driver file goes in through WININIT.INI's `[rename]` and a restart
+  through nvremote (no hidden console program may run then:
+  docs/environment.md); five full-screen DOS box round trips with readable
   text, the desktop back each time, every MODE_SET 0 at the first try
   (no re-take retry), without the VM's aids (romguard, the iGPU's VGA
   memory). Not yet run there: games. Untried there: port 0xE9 reading back 0xE9 under
@@ -153,18 +156,11 @@ Also in this track:
 - **Hardware point size and sprites** (MaxPointSize 64): d3d8test's
   `points:` lines and 3DMark2001's Point Sprites (12.0 to 35.8 MSprites/s)
   passed on 2026-11-09; still to see: PointSprites.exe with hardware VP.
-- **Constant uploads against the draw before them**: the HAL binds its
-  four constant buffers once and pushes only CB_ADDR/CB_DATA between
-  draws. d3d8test's scene "ps_1_4: 128 draws, c0 set before each" is
-  clean in every run (the VM and the i3, 2026-11-15). To confirm:
-  3DMark2001's Advanced Pixel Shader with PsDebug 8 (c0 as the colour:
-  one flat colour, no blocks; needs the capture card, now on the i3). If c0
-  still shows blocks, CB_DATA itself races: a ring of constant slots bound
-  per upload (Mesa's UBO path, CODE_CB_FLUSH) or GRAPH_SERIALIZE before an
-  upload.
-- **The texture-register group rule**: APS with PsDebug 0 (no blocks
-  expected) against 0x10 (the old placement, blocks expected) and 0x30 (old
-  placement, a wait after every fetch: none expected). For `make hw-test`:
+- **The texture-register group rule**: measured 2026-11-08 (APS, 110 1:1
+  frames: 0 blocks with the aligned placement, 18 in 15 frames with the
+  old one, PsDebug 0x10; docs/hw/3d.md); left: 0x30 (old placement, a wait
+  after every fetch: none expected), which needs the frame detector of
+  then again (kept outside the repository), and for `make hw-test`:
   a full-screen draw of two fetches in flight that share a group, the
   second from a large texture at scattered coordinates, counting pixels
   whose result holds the second fetch's coordinates.
