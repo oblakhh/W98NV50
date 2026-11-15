@@ -538,13 +538,18 @@ static DWORD fui(float f)
 
 /* nv50_sampler_state_create from the stage's sampler states; the entry.
  * dbg: PsDebug's sampler bits for this draw (d3d.h D3D_PSDBG_*).
+ * cube: the stage's texture is a cube map. Its faces are clamped to the
+ * edge on every axis whatever the address states say: D3D cube maps
+ * filter within a face, and with WRAP linear filtering on this card pulls
+ * in the same face's opposite edge (docs/hw/3d.md "Cube maps"; d3d8test
+ * "cube map: WRAP addressing renders as CLAMP_TO_EDGE").
  * The driver's settings may force anisotropic filtering (api.h
  * settings.aniso, the tab and `nvset aniso`; drivertab-plan T9): a linear
  * minification becomes anisotropic at at least that level (an
  * application's higher MAXANISOTROPY stays); point minification is left
  * alone (pixel art, fonts, lookup tables). Read through hal_settings, so a
  * change reaches a running game within HAL_SETTINGS_MS. */
-static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
+static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg, BOOL cube)
 {
     const DWORD *s = c->ts[stage];
     DWORD k[8], i, mag = s[D3DTSS_MAGFILTER], min = s[D3DTSS_MINFILTER], mip = s[D3DTSS_MIPFILTER], aniso = 1, *w;
@@ -558,7 +563,7 @@ static DWORD sampler(const D3DCTX *c, DWORD stage, DWORD dbg)
         bias = 0.0f;
         minlod = 0.0f;
     }
-    if (dbg & D3D_PSDBG_CLAMP) au = av = aw = D3DTADDRESS_CLAMP;
+    if ((dbg & D3D_PSDBG_CLAMP) || cube) au = av = aw = D3DTADDRESS_CLAMP;
     k[0] = 0x00026000u | wrap(au) << NV_TSC_0_ADDRESS_U__SHIFT | wrap(av) << NV_TSC_0_ADDRESS_V__SHIFT |
            wrap(aw) << NV_TSC_0_ADDRESS_P__SHIFT;
     k[1] = (mag == D3DTFG_POINT ? NV_TSC_1_MAG_FILTER_NEAREST : NV_TSC_1_MAG_FILTER_LINEAR) |
@@ -788,7 +793,7 @@ void d3dtex_bind(D3DCTX *c, DWORD stage, DWORD dbg)
         }
         flush_needed = TRUE;
     }
-    tsc = sampler(c, stage, dbg);
+    tsc = sampler(c, stage, dbg, t->nface == 6);
     if (flush_needed) {
         g3d_tex_flush(chan_pb());
         PROF_COUNT(PK_TEXFLUSH, 1);

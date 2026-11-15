@@ -285,12 +285,6 @@ Also in this track:
 - **D3DRS_WRAP0-7** (cylindrical wrapping) and its DX5 form WRAPU/V are
   not emulated: the G92 has no such interpolation (D3D10 dropped it), Wine
   does not do it either; left until a game needs it (owner, 2026-11-13).
-- **Cube-map address modes**: the card tests force CLAMP_TO_EDGE on cube
-  textures (`docs/hw/3d.md`: the measured face-tie rule), but
-  `hal32/d3d/texture.c` `sampler()` uses the application's address modes
-  for cube maps too. Check whether a WRAP cube map renders wrong on the
-  card and whether the HAL should clamp (found reading the code,
-  2026-11-13).
 - **BumpEarth** (SDK sample, not our bug): fails on any device rebuild;
   with L6V5U5 offered, whether the rebuild picks it and runs is to be seen.
 

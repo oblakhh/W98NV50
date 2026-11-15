@@ -34,7 +34,8 @@
  * texturing, handle reuse, oFog), pixel shaders 1.1-1.4 (modulate, the
  * constant clamp, modifiers, co-issue, cnd, lrp, texbem, texreg2ar,
  * texm3x2tex, texkill, phase/texld/_x8, texdepth, projected tex,
- * texm3x3tex into a cube, Q8W8V8U8, fog after a shader) and state blocks
+ * texm3x3tex into a cube, a cube's face edges under WRAP sampled LINEAR,
+ * Q8W8V8U8, fog after a shader) and state blocks
  * holding shaders and their constants. The shaders are assembled at build
  * time from shaders.asm (tools/gen/d3dasm -h). Scenes known to fail
  * today print "FAIL(known: why)" and are counted apart.
@@ -795,6 +796,7 @@ static void mip_between(IDirect3DTexture8 *t)
 /* ------------------------------------------------------------ cube maps */
 
 static void run(void (*s)(void), const char *name, int tol);
+static void (*g_after)(void);           /* run(): called after the comparison, then cleared */
 
 /* A cube texture with mip levels in format f: face k, level l a solid
  * colour; drawn as 8 quads (face centres along +-X/Y/Z at level 0 and
@@ -2526,6 +2528,162 @@ static void dxt_alpha_tests(void)
     }
 }
 
+/* ------------------------------------------------ cube map face edges
+ * D3D cube maps filter within a face; on this card WRAP addressing makes
+ * linear filtering at a face's edge pull in the same face's opposite edge
+ * (docs/hw/3d.md "Cube maps"), so the HAL forces CLAMP_TO_EDGE on cube
+ * textures whatever ADDRESSU/V/W say. An 8x8 cube of one level whose
+ * faces carry a gradient (texel (x, y) of face f: red 32 x, green 32 y,
+ * blue 40 f) is magnified LINEAR onto two 56x56 quads through ps_1_1
+ * "tex t0, mov r0, t0", the directions (1, v, u) spanning the +X face
+ * with u, v from -1 to 1 shifted by a quarter pixel (every sample inside
+ * the face, the outermost a quarter pixel from its edge, so no tie
+ * between axes picks a neighbour face): the left quad with WRAP, the
+ * right one, 64 pixels on, with CLAMP. The halves must agree within 2 at
+ * every pixel, and the CLAMP half must show the face's gradient (else a
+ * texture that never sampled would pass). Below them the same gradient
+ * as a 2D texture with WRAP and CLAMP, reported only ("info:"): there
+ * WRAP does bleed at the edges, which shows the comparison can see one.
+ * The quads are "any" for run()'s own model (it checks the background);
+ * cube_edges_report compares the halves. */
+#define CE_N 56                         /* the quads' size */
+#define CE_NAME "cube map: WRAP addressing renders as CLAMP_TO_EDGE (linear, face edges)"
+static const int ce_x[2] = { 4, 68 }, ce_y[2] = { 4, 68 };  /* WRAP / CLAMP column; cube / 2D row */
+static IDirect3DCubeTexture8 *g_ecube;
+static IDirect3DTexture8 *g_egrad;
+static DWORD g_eps;
+
+static DWORD grad_col(DWORD f, UINT x, UINT y)
+{
+    return 0xFF000000 | (DWORD)(x * 32) << 16 | (DWORD)(y * 32) << 8 | f * 40;
+}
+static DWORD tx_grad(UINT l, UINT x, UINT y) { (void)l; return grad_col(0, x, y); }
+
+static IDirect3DCubeTexture8 *make_grad_cube(void)
+{
+    IDirect3DCubeTexture8 *t = NULL;
+    DWORD f;
+    UINT x, y;
+    if (FAILED(IDirect3DDevice8_CreateCubeTexture(g_dev, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t))) return NULL;
+    for (f = 0; f < 6; f++) {
+        D3DLOCKED_RECT lr;
+        if (FAILED(IDirect3DCubeTexture8_LockRect(t, (D3DCUBEMAP_FACES)f, 0, &lr, NULL, 0))) {
+            IDirect3DCubeTexture8_Release(t);
+            return NULL;
+        }
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++) ((DWORD *)((BYTE *)lr.pBits + y * lr.Pitch))[x] = grad_col(f, x, y);
+        IDirect3DCubeTexture8_UnlockRect(t, (D3DCUBEMAP_FACES)f, 0);
+    }
+    return t;
+}
+
+/* stage 0 samples t LINEAR, one level, addressing a on U, V and W */
+static void edge_stage(IDirect3DBaseTexture8 *t, DWORD a)
+{
+    IDirect3DDevice8_SetTexture(g_dev, 0, t);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSU, a);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSV, a);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSW, a);
+}
+
+static void scene_cube_edges(void)
+{
+    float tc[4][12], e = 0.5f / CE_N;   /* a quarter pixel of [-1, 1] over CE_N pixels */
+    int i, j, k, x, y;
+    g_eps = make_ps(ps_tex_mov, "ps_1_1 tex t0, mov r0, t0 (cube face edges)");
+    want_fill(0x00202020);
+    for (i = 0; i < 2; i++)
+        for (j = 0; j < 2; j++)
+            for (y = ce_y[j]; y < ce_y[j] + CE_N; y++)
+                for (x = ce_x[i]; x < ce_x[i] + CE_N; x++) anyok[y][x] = 1;
+    if (!g_eps || !g_ecube || !g_egrad) {
+        drop_ps(g_eps);
+        return;
+    }
+    IDirect3DDevice8_SetPixelShader(g_dev, g_eps);
+    for (k = 0; k < 4; k++) {           /* +X: s = (1 - u) / 2 across, t = (1 - v) / 2 down */
+        tc[k][0] = 1.0f;
+        tc[k][1] = (k & 2 ? 1.0f : -1.0f) + e;
+        tc[k][2] = (k & 1 ? 1.0f : -1.0f) + e;
+    }
+    for (i = 0; i < 2; i++) {
+        edge_stage((IDirect3DBaseTexture8 *)g_ecube, i ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+        ps_quad((float)ce_x[i], (float)ce_y[0], (float)(ce_x[i] + CE_N), (float)(ce_y[0] + CE_N), 0xFFFFFFFF, 3, tc,
+                FVF_T3);
+    }
+    tc_2d(tc, 0, e / 2, e / 2, 1.0f + e / 2, 1.0f + e / 2);
+    for (i = 0; i < 2; i++) {
+        edge_stage((IDirect3DBaseTexture8 *)g_egrad, i ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+        ps_quad((float)ce_x[i], (float)ce_y[1], (float)(ce_x[i] + CE_N), (float)(ce_y[1] + CE_N), 0xFFFFFFFF, 2, tc,
+                FVF_T2);
+    }
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+    IDirect3DDevice8_SetTextureStageState(g_dev, 0, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
+    ps_done(g_eps);
+}
+
+static DWORD rt_at(const D3DLOCKED_RECT *lr, int x, int y)
+{
+    const BYTE *p = (const BYTE *)lr->pBits + y * lr->Pitch + x * (g_bpp / 8);
+    return widen(g_bpp == 16 ? *(const WORD *)p : *(const DWORD *)p);
+}
+
+/* the WRAP quad of row j against the CLAMP quad beside it: the largest
+ * channel difference, where (target coordinates of the WRAP pixel), both
+ * colours */
+static int edge_worst(const D3DLOCKED_RECT *lr, int j, int *wx, int *wy, DWORD *wc, DWORD *cc)
+{
+    int x, y, worst = -1;
+    for (y = ce_y[j]; y < ce_y[j] + CE_N; y++)
+        for (x = 0; x < CE_N; x++) {
+            DWORD a = rt_at(lr, ce_x[0] + x, y), b = rt_at(lr, ce_x[1] + x, y);
+            int d = chan_diff(a, b);
+            if (d > worst) { worst = d; *wx = ce_x[0] + x; *wy = y; *wc = a; *cc = b; }
+        }
+    return worst;
+}
+
+static void cube_edges_report(void)
+{
+    D3DLOCKED_RECT lr;
+    int x, y, worst, wx = 0, wy = 0, w2, x2 = 0, y2 = 0, rlo = 255, rhi = 0, glo = 255, ghi = 0, bhi = 0;
+    DWORD wc = 0, cc = 0, wc2 = 0, cc2 = 0;
+    BOOL grad;
+    if (!g_eps || !g_ecube || !g_egrad) {
+        check(FALSE, "%s: no shader or no textures", CE_NAME);
+        return;
+    }
+    if (FAILED(IDirect3DSurface8_LockRect(g_rt, &lr, NULL, D3DLOCK_READONLY))) {
+        check(FALSE, "%s: LockRect of the target failed", CE_NAME);
+        return;
+    }
+    worst = edge_worst(&lr, 0, &wx, &wy, &wc, &cc);
+    w2 = edge_worst(&lr, 1, &x2, &y2, &wc2, &cc2);
+    for (y = ce_y[0]; y < ce_y[0] + CE_N; y++)
+        for (x = ce_x[1]; x < ce_x[1] + CE_N; x++) {
+            DWORD c = rt_at(&lr, x, y);
+            int r = (int)((c >> 16) & 0xFF), g = (int)((c >> 8) & 0xFF), b = (int)(c & 0xFF);
+            if (r < rlo) rlo = r;
+            if (r > rhi) rhi = r;
+            if (g < glo) glo = g;
+            if (g > ghi) ghi = g;
+            if (b > bhi) bhi = b;
+        }
+    IDirect3DSurface8_UnlockRect(g_rt);
+    grad = rlo <= 0x10 && rhi >= 0xD0 && glo <= 0x10 && ghi >= 0xD0 && bhi <= 8;
+    check(worst <= 2 && grad, "%s: the WRAP and CLAMP halves within 2: worst %d at %d,%d (WRAP %06lx, CLAMP %06lx); "
+          "CLAMP red %02x-%02x, green %02x-%02x, blue <= %02x (the +X face: 00-e0, 00-e0, 00)%s", CE_NAME, worst, wx,
+          wy, wc, cc, rlo, rhi, glo, ghi, bhi, grad ? "" : ", NOT the face's gradient");
+    say("info: %s: the 2D control (the same gradient, not a cube): WRAP differs from CLAMP by up to %d at %d,%d "
+        "(%06lx, CLAMP %06lx)%s", CE_NAME, w2, x2, y2, wc2, cc2,
+        w2 > 32 ? ": WRAP bleeds there, the comparison sees a bleed" : ": no bleed seen");
+}
+
 static void run(void (*s)(void), const char *name, int tol);
 static void shader_tests(void)
 {
@@ -2536,7 +2694,10 @@ static void shader_tests(void)
     g_solid = make_tex(4, 4, 1, tx_solid);
     g_dirs = make_tex(4, 4, 1, tx_dirs);
     g_pcube = make_cube(D3DFMT_A8R8G8B8, 16);
-    check(g_stex && g_map && g_ar && g_rg && g_solid && g_dirs && g_pcube, "textures for the shader scenes");
+    g_ecube = make_grad_cube();
+    g_egrad = make_tex(8, 8, 1, tx_grad);
+    check(g_stex && g_map && g_ar && g_rg && g_solid && g_dirs && g_pcube && g_ecube && g_egrad,
+          "textures for the shader scenes");
 
     run(scene_vs_const, "vs_1_1: m4x4 oPos, v0, c0-c3; oD0 from c4 set between draws", 1);
     run(scene_vs_a0, "vs_1_1: mov a0.x, v1.x; oD0 from c[a0.x + 8]", 1);
@@ -2572,6 +2733,8 @@ static void shader_tests(void)
     run(scene_ps_texdepth, "ps_1_4: texdepth r5 against a depth gradient, ZFUNC GREATER", 1);
     run(scene_ps_proj, "ps_1_1: tex t0 with D3DTTFF_COUNT3 | PROJECTED", 1);
     run(scene_ps_texm3x3, "ps_1_1: texm3x3pad, texm3x3pad, texm3x3tex into a cube texture", 1);
+    g_after = cube_edges_report;
+    run(scene_cube_edges, "cube map and 2D quads, LINEAR, WRAP and CLAMP: nothing drawn outside them", 0);
     run(scene_ps_q8w8v8u8, "ps_1_1: Q8W8V8U8 texture sampled signed, (t + 1) / 2", 1);
     g_known = "fog after a pixel shader is not in the HAL yet (phase6-plan P0b/P4)";
     g_arg = 0;
@@ -2590,6 +2753,8 @@ static void shader_tests(void)
     if (g_solid) IDirect3DTexture8_Release(g_solid);
     if (g_dirs) IDirect3DTexture8_Release(g_dirs);
     if (g_pcube) IDirect3DCubeTexture8_Release(g_pcube);
+    if (g_ecube) IDirect3DCubeTexture8_Release(g_ecube);
+    if (g_egrad) IDirect3DTexture8_Release(g_egrad);
 }
 
 /* ------------------------------------------------------------ points
@@ -2613,7 +2778,6 @@ typedef struct { float x, y, z, rhw, size; DWORD c; } PTLV;
 
 static struct { DWORD c; int x0, y0, x1, y1; } g_box[8];
 static int g_nbox;
-static void (*g_after)(void);           /* run(): called after the comparison, then cleared */
 
 static void rsf(DWORD rs, float f)
 {
