@@ -156,7 +156,9 @@ both eagerly. The PMC resets touch only GR and FIFO.
 
 **The BARs.** BAR0 is 16 MiB of MMIO, BAR1 is the 256 MiB CPU window onto
 VRAM, BAR3 is the 32 MiB instance-memory window (`docs/hw/STATUS.md`,
-`lspci`). The VxD maps all three once with `_MapPhysToLinear`; VMM never
+`lspci`): its lower 16 MiB the carve-out, its upper 16 MiB VRAM
+[0, 16 MiB), the alias where every VBE mode's PhysBasePtr points, as in
+the BARs' linear mode (`docs/hw/display.md` "Framebuffer address"). The VxD maps all three once with `_MapPhysToLinear`; VMM never
 unmaps them. BAR1 and BAR3 run through their own GPU page tables once
 `nv50_bar_init` programs them, as nouveau's `bar/nv50.c` does.
 
@@ -199,9 +201,10 @@ unmaps them. BAR1 and BAR3 run through their own GPU page tables once
   kinds Mesa uses for Z16 and Z24S8 are refused (`core/bo.c`).
 - **Instance memory** (`core/instmem.c`): page tables, RAMHT, RAMFC, DMA
   objects and PGRAPH contexts live in one carve-out at the top of usable
-  VRAM, VRAM/16 clamped to 8..32 MiB and to BAR3 (32 MiB on this card),
-  sub-allocated tail-first like nouveau's `nvkm_mm`, and mapped linearly
-  into BAR3 once. Before BAR3 is up, accesses go through the PRAMIN
+  VRAM, VRAM/16 clamped to 8..16 MiB and to BAR3's lower 16 MiB (16 MiB
+  on this card), sub-allocated tail-first like nouveau's `nvkm_mm`, and
+  mapped linearly into BAR3 once; a full carve-out is an allocation
+  failure. Before BAR3 is up, accesses go through the PRAMIN
   window at 0x700000 (`nv50_instobj_*_slow`).
 
 **The 256 MiB Windows-facing cap.** Windows sees at most 256 MiB of video

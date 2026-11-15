@@ -44,7 +44,7 @@ same values:
 
 | Item | Value |
 | --- | --- |
-| instance memory | 32 MiB at VRAM `0x3df00000` (the top 1 MiB left to the VBIOS), mapped linearly through BAR3's VM |
+| instance memory | 32 MiB at VRAM `0x3df00000` (the top 1 MiB left to the VBIOS), mapped linearly through BAR3's VM, in these runs; 16 MiB at `0x3ef00000`, BAR3's lower half, since 2026-11-15 (the upper half is the VBE alias of VRAM 0; written, not yet run on the card) |
 | BAR1 | a VM with an identity window over VRAM 0 (the scanout window; 16 MiB in these runs, 32 MiB since 2026-11-15), at GPU address `0x4000000000` for clients |
 | context program | 259 words uploaded |
 | PGRAPH context | `0x66700` bytes (419584; nouveau's `ctxvals_pos * 4`), zeroed in a `0x67000` block. The init log prints the size in hex |
@@ -284,10 +284,30 @@ the channel continues (2026-11-01).
 
 ## Instance memory and the VRAM heap
 
-- The instance-memory carve-out is VRAM/16 clamped to 8..32 MiB and to
-  BAR3's size, at the top of usable VRAM below the VBIOS's last 1 MiB:
-  32 MiB at `0x3df00000` on this card (BAR3 is 32 MiB). Objects are
-  placed tail first inside it as nouveau places them in its heap.
+- The instance-memory carve-out is VRAM/16 clamped to 8..16 MiB and to
+  BAR3's instance view, at the top of usable VRAM below the VBIOS's last
+  1 MiB: 16 MiB at `0x3ef00000` on this card since 2026-11-15 (32 MiB at
+  `0x3df00000` before). Objects are placed tail first inside it as
+  nouveau places them in its heap; the top did not move, so every object
+  keeps its address. In use: 2180 KiB after `nv50tool init` (the fake
+  card counts the same), 3.8 MiB in a Windows session (2026-11-15); a
+  full carve-out is `NV50_ERR_NOMEM` from `nv50_gpuobj_new`
+  (`core/tests/test_bar3.c test_full`: 13 objects of 1 MiB and 223 of
+  4 KiB fill it with the engines up).
+- BAR3 (32 MiB, `docs/hw/card.md`) is split since 2026-11-15
+  (`NV50_BAR3_VBE_OFFSET`, `core/bar.c nv50_bar_init`):
+
+  | BAR3 | VRAM | Why |
+  | --- | --- | --- |
+  | [0, 16 MiB) | the carve-out, linearly | instance memory's CPU path after init |
+  | [16 MiB, 32 MiB) | [0, 16 MiB) | the VBIOS's VBE alias: every VBE mode's PhysBasePtr is BAR3 + 16 MiB, VRAM 0 while the BARs are linear (`docs/hw/display.md` "Framebuffer address"); a DOS program's linear framebuffer reaches the screen with the core up |
+
+  A BAR3 under 32 MiB keeps all of it for instance memory and has no
+  alias. Written and unit-tested (`core/tests/test_bar3.c`, the simgpu
+  phase of `core/tests/sim/test_sim_bringup.c`), not yet run on the card.
+  The alias starts at VRAM 0 because the VBE modes scan out from 0: it
+  shows the VBIOS's first 256 KiB to a DOS program as the VBIOS's linear
+  state does; the core writes only the PTEs, which are in the carve-out.
 - Addresses seen: channel 1's instance block at `0x3fbbf000`; our run
   list at `0x3fcdf000` (nouveau's at `0x3fbdf000`); the display engine's
   instance block at `0x3fef0000` (0x610010).
@@ -313,7 +333,10 @@ the channel continues (2026-11-01).
   the 32 MiB window the arithmetic gives 225 MB and 701 MB on the native
   path (the window's 16 MiB come out of what Windows sees, not out of
   the GPU's budget) and 240 MB and 686 MB on the VBE path (2026-11-15,
-  `hal32/surface.c vid_budget_init`, not yet read from a log).
+  `hal32/surface.c vid_budget_init`; the i3 logged 240 / 686 MB on the
+  VBE path). With the 16 MiB carve-out the GPU's budget grows by those
+  16 MiB: 717 MB native, 702 MB VBE (arithmetic, 2026-11-15, not yet read
+  from a log).
 
 ## Stress results
 
@@ -335,7 +358,8 @@ Above the core, the GDI soak (`gdibench soak 60`, 2.87 million operations,
 
 | What | nouveau | Here | Why |
 | --- | --- | --- | --- |
-| instance memory | objects anywhere in the VRAM heap (tail first), mapped into the BAR2 VM one by one with LRU eviction | one carve-out at the top of usable VRAM (VRAM/16, 8..32 MiB, ≤ BAR3), same tail placement inside, mapped linearly into BAR3 once at BAR init | simpler CPU access, no eviction; same objects and alignments |
+| instance memory | objects anywhere in the VRAM heap (tail first), mapped into the BAR2 VM one by one with LRU eviction | one carve-out at the top of usable VRAM (VRAM/16, 8..16 MiB, ≤ BAR3's lower 16 MiB), same tail placement inside, mapped linearly into BAR3 once at BAR init | simpler CPU access, no eviction; same objects and alignments |
+| BAR3's upper half | the BAR2 VM over the whole BAR, for instance objects | BAR3 [16 MiB, 32 MiB) maps VRAM [0, 16 MiB), the VBIOS's VBE alias | every VBE mode's PhysBasePtr is BAR3 + 16 MiB: a DOS program's linear framebuffer must reach the screen (2026-11-15) |
 | BAR1 | enabled with an empty VM; buffers mapped later | the scanout window (32 MiB) identity-mapped **before** 0x1708 switches BAR1 to the VM | DESIGN.md "Take over BAR1": the CPU view of scanout must not change |
 | BAR teardown | `nvkm_bar_fini` turns BAR1/BAR3 back to linear | `nv50_core_open` also resets 0x1708/0x170c to 0 when it finds them set, so a Linux tool after a VM session does not read VRAM through the VxD's mappings | 2026-11-08, `docs/hw/card.md` |
 | VRAM heap | from 256 KiB | from max(256 KiB, the identity window) | the scanout window (desktop, flip chains, SaveScreenBitmap) is in use |
@@ -368,8 +392,9 @@ Above the core, the GDI soak (`gdibench soak 60`, 2.87 million operations,
 | GPIO interrupt acked and its line masked with PMC interrupts still on; PBUS fault acked; DISP drops to polling; core lock balanced | `test_fifo.c` | `gpio/nv50.c`, `bus/nv50.c` |
 | destroy with unconsumed IB waits the full timeout, then completes | `test_fifo.c` | rule 7 |
 | VRAM heap tail/granularity | `core/tests/test_vram.c` | nouveau `core/mm.c` |
+| BAR3's split: every page of the BAR3 VM decoded ([0, im_size) the carve-out, BAR3 + 16 MiB + x = VRAM x for x < 16 MiB, the gap of a smaller carve-out unmapped, no alias with a 16 MiB BAR3); instance memory filled to the last page with the engines up: NOMEM, nothing handed back, a channel create refused without a leak, no CPU access through BAR3 at or past im_size | `core/tests/test_bar3.c` | rnndb `G80_PTE`, `g80-vm.rst` contig blocks, `docs/hw/display.md` "Framebuffer address" |
 | golden MMIO traces | `core/tests/traces/*.trace`, `make test` | see below |
-| integration: init, chan-test, fill-test, copy-test, sysmem-test, three channels, VA reuse | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model); `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_ctxprog[]`, pixels and bytes read back through BAR1 |
+| integration: init, chan-test, fill-test, copy-test, sysmem-test, three channels, VA reuse; then with the card's 32 MiB BAR3 (512 MiB model): BAR3 + 16 MiB + x read and written as VRAM x, chan-test and fill-test | `core/tests/sim/test_sim_bringup.c` | tools/simgpu (independent model, its BAR window follows the page tables as it walks them); `simgpu_error_count() == 0`, model's ctxprog RAM = `nv92_ctxprog[]`, pixels and bytes read back through BAR1 |
 | integration: CACHE_ERROR, DMA_PUSHER, M2MF VM fault decoded and acknowledged; a fence queued with the model stopped lands during destroy; a killed channel is destroyed without waiting and never re-enabled | `core/tests/sim/test_sim_faults.c` | simgpu |
 
 The simgpu integration run (tools/simgpu @ p1-simgpu 07d2e85, 2026-10-30)
@@ -469,7 +494,7 @@ trace (channel steps against kmscube's channel 2, our channel relabelled
 | Step | Our writes | Equal to nouveau | Every remaining difference |
 | --- | --- | --- | --- |
 | 01 core-early | 8 | 3 | nouveau resets every engine and inits PBUS, PTIMER, display, CRYPT ("PMC resets", "PBUS, PTIMER init" rows); 0x200 = ffffffff, 0x140 = 1, 0x100c90 = 001d07ff identical; 0x100c08 is the flush page's bus address (ours: an IOVA) |
-| 02 bar-init | 31 | 27 | ours flushes twice more (BAR1 identity window, instance carve-out: "BAR1" and "instance memory" rows); PRAMIN window 0x3fd0/0x3fe0 and 0x1704 = 4003fee0 identical |
+| 02 bar-init | 31 | 27 | ours flushes twice more (BAR1 identity window, instance carve-out: "BAR1" and "instance memory" rows; since 2026-11-15 once more, BAR3's VBE alias); PRAMIN window 0x3fd0/0x3fe0 and 0x1704 = 4003fee0 identical |
 | 03 fifo-init | 140 | 137 | 0x200 RMW on a different start value (same bit); run list at 0x3fcdf000 vs 0x3fbdf000 and nouveau's BAR flush before it ("instance memory" row) |
 | 04 gr-init | 335 | 335 | none: traps, unit loops, ctxprog upload (259 words), ctxctl, zcull identical in order and value |
 | 05 chan-create | 48 | 26 | channel 1 vs 2 and a one-entry run list (nouveau's kernel channel stays in it); instance addresses; our PFIFO VM flushes (0x100c80 = 00050001) and the GR TLB flush at context creation ("TLB flush" row) |

@@ -197,8 +197,32 @@ below today's objects; the 14336 KiB the VBIOS reports would reach
 0101h) do not go through BAR3 and work. The earlier note that VBEMP's
 repaints "looked right" after our init has no evidence behind it that
 distinguishes the two memories. Not seen with eyes: a DOS program in an
-LFB mode on the monitor. The fix is an open point (`docs/open-points.md`
-section 6).
+LFB mode on the monitor.
+
+**The alias, 2026-11-15: written, not yet run on the card.**
+`nv50_bar_init` maps BAR3 [16 MiB, 32 MiB) onto VRAM [0, 16 MiB)
+(`NV50_BAR3_VBE_OFFSET`, `core/bar.c`), the alias the BARs' linear mode
+has, and the carve-out gets BAR3's lower 16 MiB: 16 MiB at VRAM
+`3ef00000`, the same top, so every object keeps its address (the
+largest session above used 3.8 MiB). VRAM from 0, because the VBE modes
+scan out from 0; the core itself writes only the PTEs, in the carve-out.
+The 14336 KiB the VBIOS reports and the largest LFB mode fit in the
+alias. Checked without the card: `core/tests/test_bar3.c` decodes every
+BAR3 page from the BAR3 VM's page table (BAR3 + 16 MiB + x = VRAM x for
+each x < 16 MiB; a full carve-out fails its allocation with no access
+past BAR3 + 16 MiB), the simgpu phase of
+`core/tests/sim/test_sim_bringup.c` reads and writes the alias through
+the model's page-table walk. What the card should show:
+
+- `nv50tool vbe-fb` after init: 4096 of 4096 words equal BAR1's at all
+  six offsets, the pass ending "BAR3 + 16 MiB is VRAM 0 at 6 of 6
+  offsets" (the PRAMIN comparison is gone: the carve-out ends at
+  BAR3 + 16 MiB), and the same before init;
+- `LFBTEST` (`tools/dos/lfbtest`) in a full-screen DOS box under the
+  driver, the VM and the i3: its eight colour bars in a white frame on
+  the monitor, `PhysBasePtr = BAR3 + 1000000` in `C:\LFBTEST.LOG`, the
+  desktop back afterwards. The open point is `docs/open-points.md`
+  section 5.
 
 The BAR modes outlive the session: the VxD leaves 0x1708/0x170c in VM
 mode at shutdown, QEMU's bus reset and the POST keep them
@@ -1065,8 +1089,9 @@ capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
   widened); the 16 and 32 bpp results agree on the capture card.
 - Whether VGA DAC port writes change the LUT in direct-colour VBE modes.
 - Whether a VBE linear-framebuffer program in a full-screen DOS box shows
-  nothing, as the registers say ("Framebuffer address"); the alias of
-  VRAM 0 at BAR3 + 16 MiB that would fix it is not written.
+  its picture with the alias of VRAM 0 at BAR3 + 16 MiB, written
+  2026-11-15 ("Framebuffer address"), and nothing without it, as the
+  registers say: `LFBTEST` in the VM and on the i3.
 - Why the page tables of the last session's BAR VMs are dead after the
   POST (a read through them faults), and what PFIFO INTR bit 4 is beyond
   "set with a BAR fault" (nouveau acks it without a name,

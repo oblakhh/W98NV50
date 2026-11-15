@@ -345,22 +345,27 @@ Also in this track:
   0x9084 after each register to get the full set; then decide whether the
   dump skips the holes or reads them and acks (0x1100 bit 3 is what nouveau
   writes, bus/nv50.c:68).
-- **A VBE linear framebuffer does not reach the screen while our driver
-  is loaded**: every mode's PhysBasePtr is 0xFB000000 = BAR3 + 16 MiB,
-  VRAM 0 while the BARs are linear and the upper half of the instance
-  memory carve-out (VRAM `3ef00000` on) once `nv50_core_init` has made
-  BAR3 a VM (measured 2026-11-15, `docs/hw/display.md` "Framebuffer
-  address"). A DOS program that sets an LFB mode in a full-screen DOS
-  box draws into the carve-out (free there today: a session's lowest
-  object lies 4.8 MiB above the largest mode's end) and the VBIOS scans out VRAM 0. Banked modes work.
-  The fix, not written: map BAR3's VA 16-32 MiB onto VRAM 0-16 MiB in
-  `nv50_bar_init` (one more `nv50_vm_map_vram` on `bar3_vm`), which needs
-  the carve-out's BAR3 view cut to 16 MiB: a 16 MiB carve-out (a Windows
-  session had 3.8 MiB in use), or the upper half reached
-  through the PRAMIN window. The alias exposes the VBIOS's first 256 KiB
-  to DOS programs exactly as the VBIOS's own state does. To verify with
-  eyes: a VBE 2.0 LFB program (a DOS game's VESA mode) in a full-screen
-  DOS box, before and after.
+- **A VBE linear framebuffer under our driver: written, to verify**
+  (2026-11-15). Every mode's PhysBasePtr is 0xFB000000 = BAR3 + 16 MiB,
+  VRAM 0 while the BARs are linear and, measured the same day, the upper
+  half of the then 32 MiB instance-memory carve-out (VRAM `3ef00000` on)
+  once `nv50_core_init` had made BAR3 a VM (`docs/hw/display.md` "Framebuffer
+  address"): a DOS program in an LFB mode in a full-screen DOS box drew
+  into the carve-out while the VBIOS scanned out VRAM 0. Banked modes
+  work and are not touched. Now `nv50_bar_init` maps BAR3 [16 MiB,
+  32 MiB) onto VRAM [0, 16 MiB), the VBIOS's own alias, and the carve-out
+  is BAR3's lower 16 MiB (16 MiB at VRAM `3ef00000`, the top unchanged;
+  a Windows session used 3.8 MiB); unit-tested on the fake card and in
+  simgpu (`docs/hw/bringup.md` "Instance memory and the VRAM heap"). The
+  alias exposes the VBIOS's first 256 KiB to DOS programs exactly as the
+  VBIOS's own state does. To verify: `nv50tool vbe-fb` on the card
+  ("BAR3 + 16 MiB is VRAM 0 at 6 of 6 offsets" after init), then `LFBTEST`
+  (`tools/dos/lfbtest`, from `BENCH\` with `DOS4GW.EXE`) in a
+  full-screen DOS box in the VM and on the i3: the eight bars in a white
+  frame on the monitor, `PhysBasePtr = BAR3 + 1000000` in
+  `C:\LFBTEST.LOG`, the desktop back afterwards; and a session's
+  instance memory staying well inside 16 MiB (the `instmem:` and `bar:`
+  init lines).
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma. Moot on the
   native path.

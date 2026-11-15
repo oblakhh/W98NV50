@@ -198,7 +198,9 @@ N1 34 M1 2 N2 17 M2 15 P 3 = 65025 kHz for 65000 kHz, i.e. 0x614104 =
   hardcodes `rsvd_head` 256 KiB and `rsvd_tail` 1 MiB; ours are the same
   (2026-11-01).
 - Our instance-memory carve-out sits right below the tail: 32 MiB at
-  VRAM 0x3df00000 on this card (`nv50tool init`, 2026-11-01).
+  VRAM 0x3df00000 on this card (`nv50tool init`, 2026-11-01); 16 MiB at
+  0x3ef00000 since 2026-11-15, BAR3's upper 16 MiB being the VBE alias
+  of VRAM 0 (`docs/hw/bringup.md`; written, not yet run on the card).
 
 ### State the VBIOS leaves
 
