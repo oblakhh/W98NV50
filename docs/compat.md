@@ -68,6 +68,7 @@ unless a section says otherwise.
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D setup | DOS | runs in a DOS box | [Others](#other-programs) |
+| Return to Castle Wolfenstein 1.0; the OpenGL renderers of Unreal Tournament, the UT2003 demo, Deus Ex | OpenGL | read on the host (phase 8 G15), not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -408,7 +409,9 @@ decision 2026-11-07, CLAUDE.md). Recorded so the knowledge is not lost:
 **State: runs.** From the games disk, Direct3D renderer (DX6/7 interface).
 The owner played it at the phase 5 sign-off (2026-11-07) with sound
 through QEMU's Sound Blaster 16: "ran like a champ". Nothing in it has
-needed a driver change; no measurements.
+needed a driver change; no measurements. Its OpenGL renderer (a later one
+than 432's, linked 2002-09-07) is read in [OpenGL in the owner's
+games](#opengl-in-the-owners-games-phase-8-g15).
 
 ## Deus Ex (v1.112fm)
 
@@ -684,8 +687,10 @@ with a palette.
 
 ## Max Payne (v1.05)
 
-**State: runs.** DX8, from the games disk. The launcher offers "D3D
-Hardware T&L"; at 640x480x32 the main menu over its animated 3D
+**State: runs.** DX8, from the games disk; no OpenGL path (its
+renderer is `e2driver/e2_d3d8_driver_mfc.dll`, 2026-11-15, [OpenGL in
+the owner's games](#opengl-in-the-owners-games-phase-8-g15)). The
+launcher offers "D3D Hardware T&L"; at 640x480x32 the main menu over its animated 3D
 background, New Game and the in-engine intro cutscene look right in
 fbdump frames, with no refused DX8 draws in the HAL log (2026-11-07). The
 owner: "looked good" (2026-11-07), and with forced 4x antialiasing and the
@@ -695,7 +700,9 @@ advertised multisample types: "All good" (2026-11-10).
 
 **State: runs with its shaders.** German version. tests/games.md lists it
 as "DX9 runtime, DX8-level device"; whether it calls d3d8.dll or d3d9.dll
-is not recorded (runtime.md §8).
+is not recorded (runtime.md §8): its files name both (`d3d8.dll` in the
+renderer `e2driver/e2_d3d8_driver_mfc.dll`, `d3d9.dll` in `MaxPayne2.exe`
+and `SysInfo.dll`), and nothing of OpenGL (2026-11-15).
 
 - 2026-11-07 (D7, fixed function, ab6d00b): menus, the graphic-novel
   intro, the in-engine cutscene and the first level right on D3D hardware
@@ -728,12 +735,239 @@ the games disk.
   Antalus with 12 bots: 157.7 / 241.7 / 531.9 fps, no FAULT, no [E].
   The batch files return at once under COMMAND.COM (Windows programs do
   not block it): wait for `Benchmark\Results\avgfps-*.log`.
+- Its OpenGL renderer, read on the host: [OpenGL in the owner's
+  games](#opengl-in-the-owners-games-phase-8-g15).
+
+## OpenGL in the owner's games (phase 8 G15)
+
+**State: read on the host, not run.** What every program in the owner's
+games directory (`~/Games`, the source of the games disk) asks of an
+OpenGL driver, read from its files on 2026-11-15 with `python3 -I
+tools/linux/glstrings.py --aggregate --archives ~/Games/*` (read-only;
+testing.md 4.2; the tool's header documents its filter). The full output
+is not in the repository; the tool reproduces it in about a minute.
+
+**What strings settle and what they do not.** A name in a file is a name
+the program binds or looks for, not one it calls: Wolfenstein's engine
+(Quake III's) and Unreal's OpenGLDrv bind all 336 GL 1.1 entries by name
+and call a subset, so the entry-point lists below are upper bounds; the
+calls come from the in-guest census (`GlCensus`, opengl-plan.md 5.3),
+which is not built yet. Extension names are what a binary looks for; its
+own messages say what it does without them.
+
+**Unpacking.** The UT2003 demo's installer is a WinZip self-extractor: its
+members are read in memory (the System files were also copied into the
+gitignored `tmp/` for reading). The Wolfenstein ISO's `Setup\Setup.exe`
+(661 MB) is a Wise installer whose payload is 175 raw deflate streams,
+each followed by its CRC32; a one-off script inflated them into `tmp/`
+(all CRCs right) without running anything: all 15 PE files of the
+installed directory are byte for byte (SHA-256) files of the installer.
+
+| Program in `~/Games` | OpenGL | Renderer file | Built (PE link date, UTC), version |
+| --- | --- | --- | --- |
+| Return to Castle Wolfenstein | the only renderer | `WolfSP.exe`, `WolfMP.exe` (renderer linked in) | 2001-11-13, "Wolf 1.0.0" (single player), "Wolf 1.0" (multiplayer): the retail CD, unpatched |
+| Unreal Tournament | a renderer to choose (the `.ini` has `GameRenderDevice=D3DDrv.D3DRenderDevice`) | `System/OpenGlDrv.dll` | 2002-09-07, "OpenGL renderer built: VOGEL FIXME"; the engine is 436 (`UNREALTOURNAMENT.log`: compiled 2000-10-24) |
+| Unreal Tournament 2003 demo 2206 | a renderer to choose (`RenderDevice=D3DDrv.D3DRenderDevice`; the OpenGL line commented out in `Default.ini`) | `System/OpenGLDrv.dll` in the installer | 2003-02-17, the build of the demo's other DLLs |
+| Deus Ex 1.112fm (not on the plan's list) | a renderer to choose (`DeusEx.ini`: D3DDrv) | `System/OpenGlDrv.dll` | 2000-12-21; the engine is 1100, compiled 2001-01-29 (`DEUSEX.log`) |
+| Max Payne 1.05, Max Payne 2 1.01 | **none**: no OpenGL import, name or module in their 15 and 33 PE files | `e2driver/e2_d3d8_driver_mfc.dll` (d3d8.dll; Max Payne 2's executable and `SysInfo.dll` also name d3d9.dll) | - |
+| Motorhead, Sega Bass Fishing, Neverhood, the AquaNox demo installer (a UPX-packed download stub), the two PE files in `Dos/` (Comanche 3's `MAKEICON.EXE`, a Doom patch), Motorhead's patch in `ISO/` | none | DirectDraw and Direct3D; Motorhead also Glide (`glide2x.dll`) and PowerVR SGL (`sgl.dll`) | - |
+
+**Not in the owner's directory**, to be supplied for their gates
+(opengl-plan.md section 13, "To provide"): Quake 2, Quake III Arena, Jedi
+Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault, Soldier
+of Fortune II, American McGee's Alice, Serious Sam: The First Encounter
+and The Second Encounter, Unreal, and the full Unreal Tournament 2003
+(only the demo is here).
+
+### Return to Castle Wolfenstein 1.0
+
+- **Driver**: `r_glDriver` "opengl32" (the owner's `Main/wolfconfig.cfg`).
+  Before loading it the game tries `Glide3X` and `Glide2X`; if one loads,
+  it loads `gl/openglv5.dll`, then `gl/openglv3.dll`, and makes that the
+  driver unless `r_glIgnoreWicked3D` is 1 (the strings; the 1.41 source,
+  `src/win32/win_glimp.c:1251-1268`, does the same). Those two files are
+  Metabyte's OpenGL drivers for 3dfx Voodoo5 and Voodoo3 (Wicked3D's
+  WickedGL; version resource "OpenGL Client DLL" 4.99, 345 `gl*`
+  exports, no ICD entries, importing glide2x/glide3x). With no Glide DLL installed (the VM, the i3) the game
+  takes `opengl32`; a Glide wrapper installed later would take it away
+  from the ICD. If opengl32 fails it tries `3dfxvgl`.
+- **Pixel format**: GDI's `DescribePixelFormat`, `SetPixelFormat` and
+  `SwapBuffers` are imported from gdi32, `ChoosePixelFormat` is not (the
+  engine scores the formats itself); the `wgl*PixelFormat` names are for
+  minidrivers. The owner's config asks `r_colorbits` 32, `r_depthbits`
+  24, `r_stencilbits` 8 (`r_texturebits` 32).
+- **Entry points named**: all 336 of GL 1.1 and the 21 `wgl*` exports of
+  OPENGL32.DLL (the qgl table); `glActiveTextureARB`,
+  `glClientActiveTextureARB`, `glMultiTexCoord2fARB`, `glLockArraysEXT`,
+  `glUnlockArraysEXT`, `wglSwapIntervalEXT`, `wglGetDeviceGammaRamp3DFX`,
+  `wglSetDeviceGammaRamp3DFX`; the single player also `glPNTrianglesiATI`
+  and `glPNTrianglesfATI`. Nothing beyond steps G5-G10 but what the plan
+  does not offer (PN triangles, 3dfx gamma).
+- **Extensions**, both executables: `GL_ARB_multitexture`,
+  `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_add` (also as the
+  bare substring `EXT_texture_env_add`), `GL_EXT_texture_compression_s3tc`,
+  `WGL_EXT_swap_control`, `WGL_3DFX_gamma_control`; the single player
+  only: `GL_ATI_pn_triangles`, `GL_EXT_texture_filter_anisotropic`,
+  `GL_NV_fog_distance`. **Not** `GL_S3_s3tc`, which the 1.41 source
+  checks after the EXT name; the multiplayer 1.0 does not look for
+  `GL_NV_fog_distance` either (the 1.41 multiplayer source does).
+- **Hardware table**, the lower-cased renderer string compared with:
+  "geforce", "quadro", "radeon" (the 1.41 source sets
+  `r_highQualityVideo` 1 for these), "matrox" (extensions off), "rage
+  128", "rage pro", "s3 savage4", "permedia2", "riva 128", "riva tnt",
+  "banshee", "voodoo3", "voodoo graphics/1 tmu/2 mb", "glzicd". The ICD's
+  renderer string, "nvlegacy GeForce GTS 250 (NV92)" (`gl/caps.c`), holds
+  "geforce" and none of the others.
+- **The owner's `wolfconfig.cfg`** (written by an earlier run on some
+  other driver): `r_ext_compressed_textures` 0 (the 1.41 source's default
+  is 1), `r_ext_NV_fog_dist` 0 (the game writes 0 when the extension is
+  missing, `win_glimp.c:1084-1088`), `r_ext_texture_filter_anisotropic` 0,
+  `r_ext_ATI_pntriangles` 0, `r_ext_multitexture` 1,
+  `r_ext_compiled_vertex_array` 1, `r_ext_texture_env_add` 1,
+  `r_ext_gamma_control` 1, `r_ignorehwgamma` 1 (no gamma ramp),
+  `r_swapInterval` 0, `r_primitives` 0. There is no `wolfconfig_mp.cfg`:
+  the multiplayer game never ran.
+- **Demos**: none. No `demos/` member in any of the six pk3 files and no
+  loose demo: gate 8.4's `checkpoint` is the multiplayer patch's (the
+  patch changes the executables, which are then read again).
+
+### Unreal Tournament 436: the OpenGL renderer
+
+- **Which renderer** (opengl-plan.md U13): not 432's. `System/OpenGlDrv.dll`
+  (126976 bytes, linked 2002-09-07, no version resource) has Daniel
+  Vogel's build string and the later renderer's extension list; which
+  release it came with is not in the file. `UNREALTOURNAMENT.ini` selects
+  D3DDrv (`GameRenderDevice`) and Glide (`RenderDevice`); its
+  `[OpenGLDrv.OpenGLRenderDevice]` holds only the six keys every renderer
+  has: OpenGL never ran. `OpenGlDrv.ini` is 432/436's hardware table
+  ([Default], NVIDIA RIVA TNT PCI and AGP, Intel740, 3Dfx, ATI RAGE 128),
+  read by 432 under "vendor/renderer" (`OpenGL.cpp:795`); whether the 2002
+  renderer still reads it is not visible in its strings.
+- **Driver**: `OpenGL32.dll` by name; GDI's `ChoosePixelFormat`,
+  `DescribePixelFormat`, `SetPixelFormat`, `GetPixelFormat` and
+  `SwapBuffers` by name; `wglCreateContext`, `wglCreateLayerContext`,
+  `wglDeleteContext`, `wglCopyContext`, `wglGetCurrentContext`,
+  `wglGetCurrentDC`, `wglGetProcAddress`, `wglMakeCurrent`,
+  `wglShareLists`. No `wglSwapIntervalEXT`.
+- **Entry points named** (UTF-16LE): all 336 of GL 1.1;
+  `glActiveTextureARB`, `glClientActiveTextureARB`,
+  `glMultiTexCoord{1,2,3,4}f{,v}ARB`, `glLockArraysEXT`,
+  `glUnlockArraysEXT`, `glCompressedTexImage2DARB`,
+  `glCompressedTexSubImage2DARB` (and the unsuffixed
+  `glCompressedTexImage2D`, `glCompressedTexSubImage2D`),
+  `glSecondaryColorPointerEXT`, `glColorTableEXT`, `glColorSubTableEXT`,
+  `glGetColorTableEXT`, `glGetColorTableParameter{f,i}vEXT`.
+- **Extensions** (13, stored as `_GL_...`): `GL_ARB_multitexture`,
+  `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_combine`,
+  `GL_ARB_texture_env_combine`, `GL_NV_texture_env_combine4`,
+  `GL_EXT_secondary_color`, `GL_EXT_texture_lod_bias`,
+  `GL_SGIS_texture_lod`, `GL_EXT_texture_filter_anisotropic`,
+  `GL_ARB_texture_compression`, `GL_EXT_texture_compression_s3tc`,
+  `GL_EXT_bgra`, `GL_EXT_paletted_texture`. No message makes any of them
+  required; "Missing function '%s' for '%s' support" switches an
+  extension off when one of its functions is missing.
+- **Its settings**: `UseMultiTexture`, `MaxTMUnits`, `UseS3TC`,
+  `UsePalette`, `UseAlphaPalette`, `Use4444Textures`, `UseTrilinear`,
+  `UseFilterSGIS`, `UseVertexSpecular`, `UseTNT`, `UsePrecache`,
+  `MaxAnisotropy`, `LODBias`, `RefreshRate`, `GammaOffset`, `ShareLists`,
+  `AlwaysMipmap`, `MinLogTextureSize`, `MaxLogTextureSize`,
+  `MaxLogUOverV`, `MaxLogVOverU`.
+
+### Unreal Tournament 2003 demo 2206: the OpenGL renderer
+
+- **Settings** (`Default.ini`, `UT2003.ini`):
+  `[OpenGLDrv.OpenGLRenderDevice]` `UseCompressedLightmaps=True`,
+  `UseTrilinear=True`, `UseStencil=False`, `MaxTextureUnits=8`,
+  `VARSize=32` (20 in the benchmark's `MaxDetail.ini`/`MinDetail.ini`),
+  `ReduceMouseLag=False`, the detail switches; the renderer's own
+  properties add `DetailTexMipBias`.
+- **Driver**: `OpenGL32.dll` and `GDI32.dll` by name; GDI's
+  `ChoosePixelFormat`, `DescribePixelFormat`, `GetPixelFormat`,
+  `SetPixelFormat`, `SwapBuffers`; it logs "Using pixel format %i" and
+  "C%i RGB%i%i%i Z%i S%i". The wgl names as Unreal Tournament's, plus
+  `wglAllocateMemoryNV` and `wglFreeMemoryNV`.
+- **Entry points named**: all 336 of GL 1.1 (ASCII); `glDrawRangeElements`
+  (GL 1.2, so from `wglGetProcAddress`); `glActiveTextureARB`,
+  `glClientActiveTextureARB`, `glMultiTexCoord{1,2,3,4}f{,v}ARB`;
+  `glCompressedTexImage2DARB`, `glCompressedTexSubImage2DARB`; vertex
+  buffers of three vendors: `glVertexArrayRangeNV`,
+  `glFlushVertexArrayRangeNV`; ATI's object buffers, array objects and
+  element arrays (`glNewObjectBufferATI` ... `glDrawRangeElementArrayATI`,
+  14 names); Apple's vertex array range and object (7 names).
+- **Extensions** (18): `GL_EXT_bgra`, `GL_ARB_multitexture`,
+  `GL_ARB_texture_env_combine`, `GL_ARB_texture_env_crossbar`,
+  `GL_NV_texture_env_combine4`, `GL_ATI_texture_env_combine3`,
+  `GL_ATIX_texture_env_combine3`, `GL_ARB_texture_cube_map`,
+  `GL_EXT_texture_lod_bias`, `GL_ARB_texture_compression`,
+  `GL_EXT_texture_compression_s3tc`, `GL_NV_vertex_array_range`,
+  `GL_NV_vertex_array_range2`, `GL_ATI_vertex_array_object`,
+  `GL_ATI_element_array`, `GL_ATI_map_object_buffer`,
+  `GL_APPLE_vertex_array_range`, `GL_APPLE_vertex_array_object`.
+- **What it requires, in its own words**: "GL_EXT_bgra not supported -
+  bailing out." is the only extension it refuses to run without. The
+  names are bound in groups, each group's function names stored just
+  before the group's extension name (`_GL_ARB_multitexture` after its ten
+  functions, `_GL_NV_vertex_array_range` after its four);
+  `glDrawRangeElements` is the one name before `_GL_EXT_bgra`, so the
+  bgra group holds it, and a `wglGetProcAddress("glDrawRangeElements")`
+  that answers NULL makes the renderer bail out as if bgra were missing
+  (inferred from the order of the strings; the census will show it).
+  The base group (GL 1.1, the wgl and GDI functions) is required
+  ("Missing symbols - aborting."). Optional, with a warning: "no support
+  for combine3/4 extensions -> not all blend modes supported", "OpenGL
+  renderer relies on DXTC/S3TC support for good performance.",
+  "Couldn't allocate AGP memory - turning off support for
+  GL_NV_vertex_array_range"; plain vertex arrays have their own stream
+  class (`FOpenGLVertexStream_VA`).
+- **What its code draws with** (`FOpenGLRenderInterface` method names):
+  `EnableLighting`, `SetLight`, `CommitLights` (GL lighting),
+  `SetDistanceFog`, `SetProjectorMaterial`, `SetShaderMaterial`,
+  `SetTerrainMaterial`, `SetZBias`, `FSpecularCubeMapFace` (cube maps),
+  "Unknown TexCoordSource %d" (coordinate generation), material
+  combiners that run out of "stages" (multipass fallbacks).
+- **Not named**: no vertex or fragment program extension
+  (`ARB_vertex_program`, `NV_vertex_program`, `NV_register_combiners`,
+  `ATI_fragment_shader`, ...), no `GL_ARB_vertex_buffer_object`, no
+  `texture_env_dot3`, no `GL_EXT_texture_env_combine` (only the ARB
+  name), no compiled vertex arrays, no anisotropy, no swap control.
+  "The OpenGL renderer doesn't support running the Editor."
+
+### Deus Ex 1.112fm: the OpenGL renderer (not on the plan's list)
+
+- `System/OpenGlDrv.dll` (110592 bytes, linked 2000-12-21, "OpenGL
+  renderer built: %s %s"), the same family as Unreal Tournament's: the
+  same driver and wgl names, the same extension functions plus
+  `glFogCoordPointerEXT`; extensions `GL_ARB_multitexture`,
+  `GL_ARB_texture_compression`, `GL_EXT_bgra`,
+  `GL_EXT_compiled_vertex_array`, `GL_EXT_fog_coord`,
+  `GL_EXT_paletted_texture`, `GL_EXT_secondary_color`,
+  `GL_EXT_texture_compression_s3tc`, `GL_EXT_texture_env_combine`,
+  `GL_EXT_texture_filter_anisotropic`; settings as Unreal Tournament's
+  with `UseZTrick` and `DoPrecache`, without `LODBias`, `RefreshRate`,
+  `GammaOffset`, `MaxTMUnits`, `UseFilterSGIS`, `UseVertexSpecular`,
+  `UsePrecache`. `DeusEx.ini` and `Default.ini` carry the same full
+  `[OpenGLDrv.OpenGLRenderDevice]` (`UseTNT=1`, `MinDepthBits=16`,
+  `UseMultiTexture=1`, `UsePalette=1`, `ShareLists=0`, ...): shipped
+  defaults, not a sign of a run. Beyond Unreal Tournament's renderer it
+  looks for `GL_EXT_fog_coord` only.
+
+### Against the plan's section 5
+
+| Plan claim (opengl-plan.md) | The owner's binaries |
+| --- | --- |
+| 2.2: Wolfenstein loads `opengl32` by `r_glDriver` with Quake III's code; GDI's pixel-format functions, generic formats refused | **confirmed** (the strings, the gdi32 imports, `r_allowSoftwareGL`, `r_maskMinidriver`); **new**: the Glide check and the WickedGL drivers in `gl/` before it |
+| 5.1: Wolfenstein's extension functions (multitexture, CVA, `PNTrianglesiATI`), `wglSwapIntervalEXT`, the 3dfx gamma pair | **confirmed**; `glPNTrianglesfATI` is bound too |
+| 5.2: Wolfenstein looks for `GL_EXT_texture_compression_s3tc` or `GL_S3_s3tc` | **contradicted** for 1.0: the EXT name only |
+| 5.2: `GL_NV_fog_distance` (Wolfenstein), `GL_EXT_texture_filter_anisotropic` and `GL_ATI_pn_triangles` (single player) | anisotropy and PN triangles **confirmed** as single player only; fog distance is **single player only** too in 1.0 |
+| 5.3 (U13): which OpenGLDrv the owner's Unreal Tournament holds | **settled**: the later (Vogel) renderer, not 432's. The 432 list (`GL_S3_s3tc`, `WGL_EXT_swap_control`, `GL_WIN_swap_hint`, `GL_SGIS_multitexture`, `GL_EXT_clip_volume_hint`, point parameters, `SGI_cull_vertex`) does not apply; of the later file's upper bound it **confirms** `GL_EXT_texture_env_combine`, `GL_EXT_secondary_color`, `GL_EXT_texture_lod_bias` and precompressed S3TC (`glCompressedTexImage2DARB`), and **adds** `GL_ARB_texture_env_combine`, `GL_NV_texture_env_combine4`, `GL_SGIS_texture_lod`, anisotropy, `GL_EXT_bgra`, paletted textures; the upper bound's vertex programs, `GL_ATI_texture_env_combine3` and `GL_EXT_multi_draw_arrays` are **not** in it |
+| 5.3 (U15): Unreal Tournament 2003's OpenGL renderer: vertex arrays with a vendor buffer extension, lighting, coordinate generation, texture matrices, multitexture with combine (possibly dot3), cube maps, fog, stencil, precompressed S3TC; whether it runs without S3TC and needs a program extension unknown | for the demo **confirmed**: NV and ATI (and Apple) vertex buffers, all optional; lighting, coordinate generation, projectors, fog and cube maps (`GL_ARB_texture_cube_map`) by its method names; `GL_ARB_texture_env_combine`; precompressed S3TC, **optional** (a warning). **Not named**: any program extension, `GL_ARB_vertex_buffer_object`, dot3, the EXT combine name. **New**: `GL_EXT_bgra` required, with `glDrawRangeElements` in its group; `GL_ARB_texture_env_crossbar` and the NV/ATI combine3/4 extensions looked for |
 
 ## Other programs
 
 - **Duke Nukem 3D**: its DOS setup runs in a DOS box from E: (2026-11-07).
-- **Return to Castle Wolfenstein** (OpenGL) and the DOS games on the games
-  disk: not tried.
+- **Return to Castle Wolfenstein** (OpenGL): read on the host ([OpenGL
+  in the owner's games](#opengl-in-the-owners-games-phase-8-g15)), not
+  run. The DOS games on the games disk: not tried.
 - **The rest of the DX6/DX7 and DX8 game list** is still to choose with the
   owner (docs/history/open-points-2026-11-13.md §1).
 
