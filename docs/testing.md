@@ -84,7 +84,8 @@ in this order:
      `test_simgpu_mmio`, `test_simgpu_vm`;
    - **the OpenGL driver** (`gl/tests/`, phase 8 G1), over `fake.c`, an
      OS layer whose channel decodes every submission and carries out the
-     3D clears and the 2D blits on the buffers: `test_gl_util` (the log
+     3D clears and the 2D blits on the buffers (pitch-linear, or
+     block-linear in every tile mode, 1, 2 or 4 bytes a pixel): `test_gl_util` (the log
      formatter, sqrt and sin/cos without libm against libm),
      `test_gl_table` (the generated table against `gl/gen/gl11.in`, the
      stubs' error and log line, the strings, no extension),
@@ -98,7 +99,14 @@ in this order:
      `test_gl_read` (glReadPixels in every colour format, both types and
      every alignment at BGRA8 and B5G6R5, the copy out),
      `test_gl_scenes` (every card scene through gl/ without a GL error;
-     the clear scenes pass on the host).
+     the clear scenes pass on the host), `test_gl_tex` (G5: texture
+     names, every storage format from every client format and type
+     where `g3d_tex` puts each level, the unpack alignment, sub-images,
+     completeness, the environment's five modes on six base formats
+     through the generated pixel program in the interpreter against GL
+     1.1's table 3.11, the TIC/TSC entries and bindings, `GL_CLAMP` with
+     and without `GL_OPT_CLAMP_SPEC`, the TIC cache going round its 2048
+     entries, deferred frees, `gl_drv_share`).
 3. The golden MMIO traces: `mmt2trace.py check core/tests/traces
    build/traces` ("mmt2trace: 6 golden traces match"), then the
    self-tests of `mmt2trace.py` and `nvapeek2dump.py`.
@@ -168,7 +176,7 @@ first failure:
 | C2 | `shader-gpu comp render write2d exhaust stale` | colour compression tags |
 | C4 | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
 | Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
-| phase 8 G1 | `gl-gpu` | gl/ on the card: the GL scenes `basic`, `xform`, `raster`, `read` at 64x48 and 67x53 BGRA8 (d24s8) and 67x53 B5G6R5 (d16), then `present` (2.5) |
+| phase 8 G1, G5 | `gl-gpu` | gl/ on the card: the GL scenes `basic`, `xform`, `raster`, `read`, `tex` at 64x48 and 67x53 BGRA8 (d24s8) and 67x53 B5G6R5 (d16), then `present`, then `tex/wrap` under `GL_OPT_CLAMP_SPEC` (2.6) |
 
 It ends with **`hw tests passed`** (2 min with gl-gpu, 2026-11-15). `shader-gpu bw` and `zconv time` stay
 out: they print numbers that move with host load and judge nothing. A
@@ -343,15 +351,24 @@ points, lines, the polygon primitives, smooth and flat shading, culling,
 pixel centres, the fill rule, dither, errors), `xform` (ortho, frustum,
 transforms, the stacks, depth range, clipping, an 8192 viewport,
 polygon offset), `raster` (alpha, blending, depth, colour mask, stencil,
-polygon mode), `read` (formats, types, alignments, clipping); no
-argument runs all of them in three configurations (64x48 and 67x53
-BGRA8 with depth 24 / stencil 8 asked, 67x53 B5G6R5 with depth 16) and
-then `present` (the copy out to a pitch-linear surface). Lines are
+polygon mode), `read` (formats, types, alignments, clipping), `tex`
+(step G5: `formats` 24 internal and client format pairs, `env` the four
+GL 1.1 modes on six base formats, `filter`, `mipmap` every
+minification filter at levels of detail -1 to 7.25, `wrap` REPEAT and
+CLAMP with GL_CLAMP's edges under LINEAR, `subimage`, `names`,
+`incomplete`, `respec`, `max-size` 4096 x 4096; the model samples by GL
+1.1 3.8 with the card's 1/256 filter weights); no argument runs all of
+them in three configurations (64x48 and 67x53 BGRA8 with depth 24 /
+stencil 8 asked, 67x53 B5G6R5 with depth 16), then `present` (the copy
+out to a pitch-linear surface), then with `tex` (or none) `tex/wrap`
+once more with the GL opened under `GL_OPT_CLAMP_SPEC` (gl32's
+`GlClampSpec`: the border colour blended in at GL_CLAMP's edges). Lines are
 `gl-gpu: ok   <scene> <what> (<config>): ...`, `gl-gpu: FAIL ...` with
 the first three wrong pixels (`x,y=got/want` RGBA) and a map of the
 lowest rows, `gl-gpu: info ...`, gl/'s own `gl: ...` log; the last line
 `gl-gpu: done: N failure(s) of M checks`. First clean run on card B:
-2026-11-15, 327 checks, 0 failures, 4.3 s.
+2026-11-15, 327 checks, 0 failures, 4.3 s; with `tex` (G5, 2026-11-15)
+395 checks, 0 failures, 4.7 s.
 
 ## 3. Guest test programs
 
@@ -393,7 +410,7 @@ Built by `make win98` into `build/win98/<tool>/`, packaged into
 | `xmmtest` | SSE state across task switches: CPUID, CR4.OSFXSR, 4 threads each with its own XMM and MXCSR pattern over thousands of switches, an SSE2 integer instruction | none; exit code 0 = all good | ok with `-cpu pentium3,+sse2` (2026-11-09) |
 | `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | nvinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
 | `dispprobe` | where the display start lives in the VBE modes and how vertical blank looks (registers diffed around VBE 4F07, the line counter, port 3DA) | none; `write`, `enc`, `enc8`, `enc16`, `show`. The screen jumps by 64 and 128 lines for a moment | research tool of phase 3 H3 (2026-11-02) |
-| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI (phase 8 step G2, docs/plans/opengl-plan.md section 6): the scenes of `gl/tests/scenes.c` that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp) | none: `basic xform raster read pf swap`; a group or `group/name`; `pf`, `swap`, `crash`, `generic`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | `basic xform raster read pf` 393 lines, 352 checks, 0 failures at 32 bpp; `bpp=16` 362 checks, 0 failures; none (after `ddtest`, as the third channel beside GDI's and DirectDraw's) 361 checks, 0 failures; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8`: 0 failures (2026-11-15, the VM, card B) |
+| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI (phase 8 step G2, docs/plans/opengl-plan.md section 6): the scenes of `gl/tests/scenes.c` (`basic`, `xform`, `raster`, `read`, and since G5 `tex`) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI; `share` (G5): `wglShareLists` of a fresh context, each context drawing the other's textures, a deletion in one seen in the other, a context with a texture name of its own refused; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp) | none: every scene group, `pf`, `swap`, `share`; a group or `group/name`; `pf`, `swap`, `share`, `crash`, `generic`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | `basic xform raster read pf` 393 lines, 352 checks, 0 failures at 32 bpp; `bpp=16` 362 checks, 0 failures; none (after `ddtest`, as the third channel beside GDI's and DirectDraw's) 361 checks, 0 failures; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8`: 0 failures (2026-11-15, the VM, card B); G5 (2026-11-15): `tex share` 76 checks, `bpp=16 tex share` 77, none 434 checks, 0 failures |
 | `glprobe` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD (phase 8 step G0), changes nothing: `OPENGL32.DLL`'s and `GDI32.DLL`'s version resources and where the ICD loader's strings (`OpenGLdrivers`, the `Drv*` names, `wgl*PixelFormat`) sit in their bytes; `QUERYESCSUPPORT` for 0x1100-0x1102 with two of nv50.drv's escapes as controls; the `OpenGLdrivers` keys and SYSTEM.INI/WIN.INI sections; every pixel format GDI describes on a `CS_OWNDC` window and `ChoosePixelFormat` for two game requests; a context on the generic format with the four `glGetString` strings and `wglGetProcAddress` of extension entry points; `GetRandomRgn(SYSRGN)` with the window, client and DC origin beside it, half covered, a quarter covered, uncovered; the time of `GetClientRect`+`ClientToScreen`, `GetRandomRgn`+`GetRegionData` and `GET_INFO`. Lines also in `C:\GLPROBE.TXT`; `done: N failure(s)` counts calls that failed (`FAIL` lines), not answers such as "absent" | none | new, not run yet |
 | `nvinfo` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; output on the console and `NVINFO.TXT` | `/hold` keeps it loaded 60 s | for a guest without the installed driver: with the driver installed it loads a second copy |
 | `vbetest` | `drv16/vbe.c`'s mode list from a Win16 app through DPMI; sets no mode | none; built only with `make -C tools/win98 vbetest` | 27 LFB modes, VBE 3.00 (2026-11-01) |
@@ -526,7 +543,8 @@ value on for its per-frame profile (hal32/README.md). Scores on record:
 Point Sprites went from 12.0 to 35.8 MSprites/s with hardware point
 sprites (2026-11-09; the owner's Radeon X800: 74.9).
 
-**How to compare builds**: on a quiet host (capview `--no-window`, no
+**How to compare builds**: on a quiet host (no capview window: the capd
+service keeps the capture stream open headless, docs/environment.md; no
 remote desktop, nothing building; host load moves the game tests by 5-12
 %, environment.md 5.19), back to back in one session, `nvset` checked
 first; or, inside one boot, A/B with a temporary registry switch between

@@ -14,8 +14,9 @@
 # check FSAA and anisotropy there (application). A test killed in the middle
 # of a settings sweep leaves its case's settings in the registry (2026-11-15:
 # vsync application with a 30 fps limit gave 3299 instead of about 23300). Keep
-# the host quiet (docs/testing.md 4.3: host load moves scores 5-12 %), the
-# capture reader running headless (capview.sh --no-window). Clicks are in
+# the host quiet (docs/testing.md 4.3: host load moves scores 5-12 %), no
+# capview window open (the capd service keeps the stream open headless;
+# without capd: capview.sh --no-window). Clicks are in
 # desktop pixels (PS/2 mouse, vmctl.py click). The capture geometry is where
 # the 1024x768 desktop sits in the capture card's 1920x1080 frame:
 # CAP_X0/CAP_Y0/CAP_K, default 240, 0, 1.40625 (scaled to 1440x1080);

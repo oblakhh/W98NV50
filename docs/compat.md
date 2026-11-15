@@ -34,8 +34,9 @@ unless a section says otherwise.
   lost 7 to 12 % (Lobby high 12 %, Car Chase high 8 %, Dragothic high
   7 %), the low-detail ones 0-4 %, Nature nothing; fill rate, polygons and
   the shader tests do not move (STATUS 2026-11-10; the usual rule of thumb
-  is "5-12 %"). To compare builds: run them back to back, `capview
-  --no-window`, no remote desktop session, nothing building on the host,
+  is "5-12 %"). To compare builds: run them back to back, no capview
+  window (capd keeps the stream open headless; without capd `capview
+  --no-window`), no remote desktop session, nothing building on the host,
   `top` recorded during the game tests. The host shows about 20 % system
   time with QEMU at 100 % of a core.
 - **The guest's clocks run 3.8 % slow under load** (runtime.md §15), so

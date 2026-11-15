@@ -938,7 +938,8 @@ DVI-to-HDMI cable; `/dev/video0`, 1920x1080 MJPEG at 30 fps):
   whether a stream happened to be open. `capview.sh` shows a window
   (`ffplay`) and keeps `$CAP_DIR/latest.jpg` current (default
   `$XDG_RUNTIME_DIR/nvlegacy-cap`, a tmpfs) from one reader of the device;
-  `--no-window` keeps only the file (for benchmarks, 5.19); `--swap` puts
+  `--no-window` keeps only the file (for benchmarks, 5.19; with capd
+  running it does nothing, capd is the headless reader); `--swap` puts
   swapped colour planes back in the window. The device can be opened by
   one process at a time.
 - **Re-plugging the dongle ends the reader.** On 2026-11-15 the owner
@@ -1152,8 +1153,9 @@ high-detail game tests gained most (Lobby high +12 %, Dragothic high +7 %,
 Car Chase high +8 %), the low-detail ones 0-4 %, Nature 0. So, for any
 comparison:
 
-- start capview with `--no-window` (ffplay alone decodes 1080p30 MJPEG on
-  a second core);
+- close every capview window (ffplay alone decodes 1080p30 MJPEG on a
+  second core); the stream stays open in capd, which only copies frames
+  (without capd: `capview.sh --no-window`);
 - log out of the remote desktop, build nothing on the host, and record
   `top` during the game tests;
 - compare builds back to back in one session, not against old numbers;

@@ -44,6 +44,12 @@ Details: `docs/build.md`, `docs/environment.md`, `docs/testing.md`.
 booted, or after the recovery `docs/environment.md` describes; never
 while the VM runs.
 
+The capture card is read only by the `nvlegacy-capd` user service
+(`tools/vm/capd.py`), which keeps its stream open so the card always has
+its EDID: take frames with `tools/vm/capshot.py` (it reads capd's
+`latest.jpg`), watch with `tools/vm/capview.sh` (a client window); never
+open `/dev/video0` with a second reader (docs/environment.md).
+
 ## Rules that are not negotiable
 
 1. **Caps follow passing tests.** Never advertise a shader version, texture
