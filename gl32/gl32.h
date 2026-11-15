@@ -6,11 +6,12 @@
  *   icd.c   the Drv* exports, pixel formats, windows and their drawables,
  *           the swap
  *   vxd.c   gl/'s OS layer (gl/gl_os.h) over nv50core.vxd, the screen
- *           (SCREEN_GET), the log
+ *           (SCREEN_GET), the display's raster (SCANOUT_STATUS), the
+ *           driver's settings (SETTINGS_GET), the log
  *
  * The GL itself is gl/ behind gl/gl_drv.h. An ordinary DLL: private data
  * per process, no C runtime (hal32/crt.c gives the shader compiler its
- * few functions), kernel32, user32 and advapi32 only.
+ * few functions), kernel32, user32, gdi32 and advapi32 only.
  */
 #ifndef NV50_GL32_H
 #define NV50_GL32_H
@@ -31,6 +32,9 @@ int  glv_open(void);                            /* the VxD and what the ICD need
 void glv_close(void);                           /* the handle, at FreeLibrary */
 void glv_os(struct gl_os *os);                  /* the hooks for gl_drv_open */
 int  glv_screen(struct nv50_screen *s);         /* SCREEN_GET; 0, or non-zero */
+int  glv_scanout(struct nv50_scanout_status_out *st);    /* SCANOUT_STATUS; 0, or non-zero (no head to ask) */
+const struct nv50_settings *glv_settings(int now);      /* SETTINGS_GET, at most every 250 ms unless `now` */
+u64  glv_time_us(void);                         /* microseconds, monotonic (QueryPerformanceCounter) */
 DWORD glv_win16(void);                          /* the Win16 lock's count if this thread holds it, else 0 */
 
 #endif

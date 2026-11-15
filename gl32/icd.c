@@ -30,10 +30,26 @@
  * GL (gl_drv_open: the channel and the fixed buffers) comes up with the
  * first context and goes with the last.
  *
- * The swap (G2: the whole client rectangle, no clipping to the visible
- * region, no vsync): SCREEN_GET, and only while the display is Windows'
- * and has the drawable's format a 2D-engine copy of the back buffer to
- * the client area's place on the desktop; at most two frames ahead.
+ * The swap (4.6; G6, G7). Always a copy: SCREEN_GET at every swap, and
+ * only while the display is Windows' and has the drawable's format a
+ * 2D-engine copy of the back buffer into the window's visible region on
+ * the desktop: GetRandomRgn(SYSRGN), which Windows 98 answers in the DC's
+ * coordinates (runtime.md 15a), so a window that is covered, partly off
+ * the screen, minimised or hidden gets exactly its visible pixels and the
+ * windows above it keep theirs. Else the frame is dropped (a full-screen
+ * DOS box, a depth change under the drawable): its drawing is still sent,
+ * nothing is copied, the call succeeds. Before the copy the swap rule
+ * nv50hal.dll's flips follow (core/settings.c nv50_flip_rule: the tab's
+ * vsync and frame limit, and the application's interval from
+ * WGL_EXT_swap_control, 1 by default): with vsync the frame's GPU work is
+ * waited for, then the display's blank after `takes` refreshes since the
+ * last copy went out (win_blank), and the copy is queued there; a frame
+ * limit that is not a whole number of refreshes holds the swap by time.
+ * After it, at most two frames ahead of the GPU (nv50_flip_lead). The
+ * drawable follows the client area's size after every swap.
+ *
+ * glDrawBuffer(GL_FRONT): gl/ calls icd_front at glFlush and glFinish
+ * (gl_os.front), which is the copy alone, without the rule.
  *
  * One GL thread at a time (G2): the current context is process-wide in
  * gl/; a DrvSetContext from a second thread while another thread's
@@ -48,23 +64,32 @@
  */
 #include "gl32.h"
 #include "gen/gl_entries.h"
+#include "settings.h"
 
 #define ICD_DRIVER_VERSION 1            /* drv16/nv50drv.h NV50_GL_DRIVER_VERSION: OPENGL_GETINFO's answer */
 #define MAX_CTX 64
 #define MAX_WIN 32
 #define N_PF 3
+#define SWAP_LEAD 2                     /* swaps the CPU may be ahead of the GPU (hal32/flip.c FLIP_LEAD) */
+#define SYSRGN 4                        /* GetRandomRgn: the visible region */
 
 static HINSTANCE self;
 static CRITICAL_SECTION cs;
 static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
+static int rgn_dc_relative;             /* Windows 9x: GetRandomRgn(SYSRGN) answers in the DC's coordinates */
 
 struct icd_win {
     HWND hwnd;                          /* NULL: free */
     int pf;                             /* 1..N_PF */
     struct gl_drawable *dr;
     u32 w, h, color;
-    u32 seq[2];                         /* the fences of the last two swaps */
-    DWORD dropped;                      /* frames not copied, logged at powers of two */
+    u32 interval;                       /* WGL_EXT_swap_control's, kept when the drawable is made anew */
+    u32 lead[SWAP_LEAD], lead_pos;      /* the fences of the last swaps (nv50_flip_lead) */
+    u32 gen;                            /* SCREEN_GET's generation at the last swap */
+    u64 t_ok;                           /* the frame limit by time: when the last swap was let through */
+    u64 t_blank;                        /* vsync: when the blank the last copy went into began; 0: none */
+    struct nv50_flip_rule rule;         /* the last swap's, logged when it changes */
+    DWORD swaps, copied, dropped, hidden, fronts, late;
 };
 struct icd_ctx {
     struct gl_context *gl;              /* NULL: free */
@@ -224,9 +249,18 @@ static struct icd_win *win_find(HWND hwnd)
     return NULL;
 }
 
+static void win_stats(const struct icd_win *w)
+{
+    if (w->swaps || w->fronts)
+        glv_log("window %lx: %lu swaps and %lu front presents: %lu copied, %lu dropped, %lu with nothing visible; "
+                "%lu vsync waits that saw no blank", (DWORD)w->hwnd, w->swaps, w->fronts, w->copied, w->dropped, w->hidden,
+                w->late);
+}
+
 static void win_drop(struct icd_win *w)
 {
     int i;
+    win_stats(w);
     for (i = 0; i < MAX_CTX; i++)
         if (ctxs[i].gl && ctxs[i].win == w) ctxs[i].win = NULL;
     if (w->dr) {
@@ -277,15 +311,19 @@ static int win_drawable(struct icd_win *w)
     d.depth_bits = pfs[w->pf - 1].depth;
     d.stencil_bits = pfs[w->pf - 1].stencil;
     if (!(w->dr = gl_drv_drawable_create(&d))) return 1;
+    gl_drv_set_swap_interval(w->dr, w->interval);
     w->w = cw;
     w->h = ch;
-    w->seq[0] = w->seq[1] = 0;
+    w->lead[0] = w->lead[1] = w->lead_pos = 0;
+    w->t_blank = 0;
     glv_log("window %lx: drawable %lux%lu, format %d (%s, depth %u, stencil %u)", (DWORD)w->hwnd, (DWORD)cw, (DWORD)ch,
             w->pf, w->color == GL_DRV_COLOR_BGRA8 ? "A8R8G8B8" : "R5G6B5", pfs[w->pf - 1].depth, pfs[w->pf - 1].stencil);
     return 0;
 }
 
 /* ------------------------------------------------------------ the process's GL */
+
+static void icd_front(void *ctx, struct gl_drawable *dr);
 
 static int gl_start(void)
 {
@@ -294,6 +332,8 @@ static int gl_start(void)
     if (sw_off || glv_open()) return 1;
     glv_os(&os);
     os.options = sw_clamp ? GL_OPT_CLAMP_SPEC : 0;
+    os.front = icd_front;
+    glv_settings(1);
     if (gl_drv_open(&os)) return 1;
     gl_up = 1;
     return 0;
@@ -313,6 +353,7 @@ static void gl_stop(void)
     n_ctx = 0;
     for (i = 0; i < MAX_WIN; i++)
         if (wins[i].dr) {
+            wins[i].interval = gl_drv_swap_interval(wins[i].dr);
             gl_drv_drawable_destroy(wins[i].dr);
             wins[i].dr = NULL;
         }
@@ -402,6 +443,7 @@ BOOL APIENTRY DrvSetPixelFormat(HDC hdc, LONG i)
             if (k < MAX_WIN) {
                 wins[k].hwnd = hwnd;
                 wins[k].pf = (int)i;
+                wins[k].interval = 1;   /* the extension's default */
                 r = TRUE;
             } else {
                 glv_log("more than %d windows with a pixel format: refused", MAX_WIN);
@@ -537,63 +579,272 @@ PROC APIENTRY DrvGetProcAddress(LPCSTR name)
     return p;
 }
 
+/* ------------------------------------------------------------ the swap */
+
+/* The window's visible region as rectangles of the drawable (client
+ * coordinates) and the client area's origin on the screen. Windows 98
+ * answers GetRandomRgn(SYSRGN) relative to the DC's origin (runtime.md
+ * 15a; NT: the screen's), which GetDCOrgEx gives: the client area's for
+ * the DC of GetDC or a CS_OWNDC window, the window's corner for
+ * GetWindowDC. Without a region (the call fails): the client rectangle
+ * while the window is the foreground one, nothing otherwise (4.6).
+ * Returns the rectangles (*rc: static or heap memory, *heap to free), 0
+ * with *rc NULL when nothing is visible. */
+#define RGN_RECTS 128
+static u32 win_region(struct icd_win *w, HDC hdc, POINT *origin, struct gl_rect **rc, void **heap)
+{
+    static HRGN rgn;
+    static struct { RGNDATAHEADER h; RECT r[RGN_RECTS]; } buf;
+    static struct gl_rect rects[RGN_RECTS];
+    static DWORD failed;
+    RGNDATA *d = (RGNDATA *)&buf;
+    struct gl_rect *out = rects;
+    POINT org;
+    DWORD size, n, i;
+    const RECT *r;
+    *rc = NULL;
+    *heap = NULL;
+    origin->x = origin->y = 0;
+    ClientToScreen(w->hwnd, origin);
+    if (!rgn) rgn = CreateRectRgn(0, 0, 0, 0);
+    if (!rgn || GetRandomRgn(hdc, rgn, SYSRGN) != 1 || !(size = GetRegionData(rgn, 0, NULL))) {
+        HWND top = w->hwnd, up;
+        if (!failed++) glv_log("window %lx: no visible region from GetRandomRgn (error %lu): the client rectangle while it is "
+                               "the foreground window", (DWORD)w->hwnd, GetLastError());
+        while ((GetWindowLongA(top, GWL_STYLE) & WS_CHILD) && (up = GetParent(top)) != NULL) top = up;
+        if (GetForegroundWindow() != top || IsIconic(top)) return 0;
+        rects[0].x0 = rects[0].y0 = 0;
+        rects[0].x1 = (s32)w->w;
+        rects[0].y1 = (s32)w->h;
+        *rc = rects;
+        return 1;
+    }
+    if (size > sizeof buf) {
+        /* more rectangles than the static buffers hold: both from the heap */
+        n = (size - sizeof(RGNDATAHEADER)) / sizeof(RECT);
+        if (!(*heap = HeapAlloc(GetProcessHeap(), 0, size + n * sizeof(struct gl_rect)))) return 0;
+        d = (RGNDATA *)*heap;
+        out = (struct gl_rect *)((char *)*heap + size);
+    }
+    if (!GetRegionData(rgn, size, d)) return 0;
+    org = *origin;
+    if (rgn_dc_relative) GetDCOrgEx(hdc, &org); /* the rectangles are relative to this point of the screen */
+    else org.x = org.y = 0;
+    n = d->rdh.nCount;
+    r = (const RECT *)d->Buffer;
+    for (i = 0; i < n; i++) {
+        out[i].x0 = r[i].left + org.x - origin->x;
+        out[i].y0 = r[i].top + org.y - origin->y;
+        out[i].x1 = r[i].right + org.x - origin->x;
+        out[i].y1 = r[i].bottom + org.y - origin->y;
+    }
+    *rc = out;
+    return n;
+}
+
+/* Vsync for a copy: returns when the display is in the blank after
+ * `takes` refreshes since the blank the last copy went into (the first
+ * blank to come when there was none, or the program took longer than
+ * that). The raster is outside the desktop's picture from the line where
+ * the display has fetched its last line until it starts again: on the VBE
+ * path [take_line, total) (the display fetches a frame from line 0,
+ * core/mode_vbe.c), natively from the picture's end through the vertical
+ * blank to its first line (the picture is centred or scaled inside the
+ * sink's timing: SCANOUT_STATUS pic_first, pic_lines). The blanks are
+ * counted by time from the last one's start, taken again from the line
+ * counter at every copy so nothing adds up: a program that draws for
+ * longer than a refresh is not polling meanwhile and cannot count them on
+ * the counter; an eighth of a frame early covers the guest's clock (off
+ * by a few per cent against the display's under load, hal32/flip.c).
+ * Polls with Sleep(0) until then, without it for the blank itself. A
+ * display that shows no blank within the frames asked for and two more is
+ * said once a window and counted (rule 7 in small). */
+static void win_blank(struct icd_win *w, const struct nv50_screen *s, const struct nv50_scanout_status_out *first, u32 takes)
+{
+    struct nv50_scanout_status_out st = *first;
+    u64 frame = first->frame_us, t0 = glv_time_us(), now = t0, target, limit = t0 + (u64)(takes + 2) * frame + 50000u;
+    u32 start, end, since;
+    target = w->t_blank ? w->t_blank + (u64)takes * frame - frame / 8 : 0;
+    while (now < target && now < limit) {
+        Sleep(0);
+        now = glv_time_us();
+    }
+    for (;;) {
+        if (glv_scanout(&st) || !st.frame_us) break;
+        if (s->flags & NV50_SCREENF_NATIVE) {
+            start = st.pic_first + st.pic_lines;
+            end = st.pic_first;
+        } else {
+            start = st.take_line;
+            end = 0;
+        }
+        now = glv_time_us();
+        if (st.line >= start || st.line < end) {
+            since = st.line >= start ? st.line - start : st.line + st.total - start;
+            w->t_blank = now - (u64)since * st.frame_us / st.total;
+            return;
+        }
+        if (now >= limit) break;
+    }
+    if (!w->late++)
+        glv_log("window %lx: vsync: no blank seen in %lu ms (line %lu of %lu, picture %lu+%lu, take %lu, frame %lu us): "
+                "copied without it", (DWORD)w->hwnd, (DWORD)((glv_time_us() - t0) / 1000u),
+                (DWORD)st.line, (DWORD)st.total, (DWORD)st.pic_first, (DWORD)st.pic_lines, (DWORD)st.take_line, (DWORD)st.frame_us);
+    w->t_blank = 0;
+}
+
+/* Shows the window's drawable: a swap (with the rule and the two frames
+ * ahead) or a front present (the copy alone). TRUE unless the copy
+ * failed; *what says what happened. */
+static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u32 *seq_out)
+{
+    struct nv50_screen s;
+    struct nv50_scanout_status_out st;
+    struct nv50_flip_rule rule;
+    struct gl_present pr;
+    struct gl_rect *rc;
+    void *heap;
+    POINT pt;
+    u32 seq = 0, color = 0, interval, n;
+    int have_st = 0, shown, paced = 0;
+    *seq_out = 0;
+    ZeroMemory(&rule, sizeof rule);
+    rule.nowait = rule.latest = 1;
+    rule.takes = 1;
+    if (!glv_screen(&s) && (s.flags & NV50_SCREENF_FOREGROUND) && s.width)
+        color = s.bpp == 32 ? GL_DRV_COLOR_BGRA8 : s.bpp == 16 ? GL_DRV_COLOR_B5G6R5 : 0;
+    if (s.gen != w->gen) {
+        /* a report from nv50.drv since the last swap: a mode set, a DOS
+         * box, the way back; the geometry below is this answer's */
+        if (w->swaps || w->fronts)
+            glv_log("window %lx: screen generation %lu -> %lu: %s, %lux%lux%lu pitch %lu at VRAM %lx%s", (DWORD)w->hwnd,
+                    (DWORD)w->gen, (DWORD)s.gen, (s.flags & NV50_SCREENF_FOREGROUND) ? "Windows'" : "not Windows'",
+                    (DWORD)s.width, (DWORD)s.height, (DWORD)s.bpp, (DWORD)s.pitch, (DWORD)s.fb_offset,
+                    (s.flags & NV50_SCREENF_NATIVE) ? ", native" : "");
+        w->gen = s.gen;
+        w->t_blank = 0;
+    }
+    if (swap) {
+        w->swaps++;
+        interval = w->interval = gl_drv_swap_interval(w->dr);
+        have_st = !glv_scanout(&st) && st.frame_us;
+        nv50_flip_rule(glv_settings(0), interval == 0, interval, have_st ? st.frame_us : 0, &rule);
+        paced = !rule.nowait && !rule.min_us;
+        if (!have_st || color != w->color) rule.nowait = 1;     /* no display of ours to wait for */
+        if (rule.takes != w->rule.takes || rule.nowait != w->rule.nowait || rule.min_us != w->rule.min_us) {
+            glv_log("window %lx: swap rule: %s, every %lu refresh(es), least %lu us between swaps (interval %lu, settings "
+                    "vsync %lu, frame limit %lu fps, frame %lu us)", (DWORD)w->hwnd, rule.nowait ? "no wait" : "vsync",
+                    (DWORD)rule.takes, (DWORD)rule.min_us, (DWORD)interval, (DWORD)glv_settings(0)->vsync,
+                    (DWORD)glv_settings(0)->fps_max, have_st ? (DWORD)st.frame_us : 0);
+            w->rule = rule;
+        }
+        if (rule.min_us) {
+            /* the frame limit by time, counted from the swaps let through */
+            u64 now;
+            while ((now = glv_time_us()) - w->t_ok < rule.min_us) Sleep(0);
+            w->t_ok = now;
+        }
+    } else {
+        w->fronts++;
+    }
+    pr.color = w->color;
+    pr.nrect = 0;
+    pr.rect = NULL;
+    pr.dst = 0;
+    pr.pitch = pr.width = pr.height = 0;
+    pr.dx = pr.dy = 0;
+    if (color != w->color) {
+        /* the display is not Windows' (a full-screen DOS box), or the
+         * desktop changed its depth under the drawable: the frame is
+         * dropped (4.6); its drawing goes to the GPU all the same. A
+         * program held to the display's pace is held to about it here
+         * too, so it does not spin while the DOS box has the screen */
+        DWORD k = ++w->dropped;
+        if (!(k & (k - 1)))
+            glv_log("window %lx: frame dropped (%lu so far): screen flags %lx, %lu bpp, the drawable is %s",
+                    (DWORD)w->hwnd, k, (DWORD)s.flags, (DWORD)s.bpp, w->color == GL_DRV_COLOR_BGRA8 ? "32 bpp" : "16 bpp");
+        *what = "dropped";
+        shown = !gl_drv_present(w->dr, &pr, &seq);
+        if (paced) Sleep(15);
+    } else {
+        if (swap && !rule.nowait && !gl_drv_finish()) {
+            win_blank(w, &s, &st, rule.takes);
+            /* the display may have been taken while this waited */
+            if (glv_screen(&s) || !(s.flags & NV50_SCREENF_FOREGROUND) || s.gen != w->gen) {
+                *what = "dropped (the screen changed during the wait)";
+                w->dropped++;
+                shown = !gl_drv_present(w->dr, &pr, &seq);
+                goto out;
+            }
+        }
+        n = win_region(w, hdc, &pt, &rc, &heap);
+        pr.dst = s.fb_gpu + s.fb_offset;
+        pr.pitch = s.pitch;
+        pr.width = s.width;
+        pr.height = s.height;
+        pr.dx = pt.x;
+        pr.dy = pt.y;
+        pr.nrect = n;
+        pr.rect = rc;
+        shown = !gl_drv_present(w->dr, &pr, &seq);
+        if (heap) HeapFree(GetProcessHeap(), 0, heap);
+        if (n) {
+            w->copied++;
+            *what = "copied";
+        } else {
+            w->hidden++;
+            *what = "nothing visible";
+        }
+    }
+out:
+    if (!shown) {
+        *what = "the copy failed";
+        return FALSE;
+    }
+    *seq_out = seq;
+    if (swap) {
+        gl_drv_wait(nv50_flip_lead(w->lead, SWAP_LEAD, &w->lead_pos, seq));     /* at most SWAP_LEAD frames ahead */
+        /* the window's size now is the next frame's */
+        if (!gl_drv_lost()) win_drawable(w);
+    }
+    return TRUE;
+}
+
+/* gl/'s glFlush or glFinish with the front buffer as the draw buffer
+ * (gl_os.front): from inside a gl* entry of the thread whose context is
+ * current. The window's own DC for the region: the one the application
+ * swaps with is not known here. */
+static void icd_front(void *ctx, struct gl_drawable *dr)
+{
+    const char *what = "";
+    HDC dc;
+    u32 seq;
+    int i;
+    (void)ctx;
+    EnterCriticalSection(&cs);
+    for (i = 0; i < MAX_WIN; i++)
+        if (wins[i].hwnd && wins[i].dr == dr) {
+            if (IsWindow(wins[i].hwnd) && (dc = GetDC(wins[i].hwnd)) != NULL) {
+                win_show(&wins[i], dc, 0, &what, &seq);
+                ReleaseDC(wins[i].hwnd, dc);
+                if (sw_log) glv_log("front present of window %lx: %s, fence %lx", (DWORD)wins[i].hwnd, what, (DWORD)seq);
+            }
+            break;
+        }
+    LeaveCriticalSection(&cs);
+}
+
 BOOL APIENTRY DrvSwapBuffers(HDC hdc)
 {
     struct icd_win *w;
-    struct nv50_screen s;
-    struct gl_present pr;
-    struct gl_rect rc;
-    POINT pt;
     HWND hwnd;
     BOOL r = FALSE;
     const char *what = "no drawable";
-    u32 seq = 0, color;
+    u32 seq = 0;
     ENTER(E_SWAP, "DrvSwapBuffers");
     hwnd = WindowFromDC(hdc);
-    if ((w = win_find(hwnd)) != NULL && !w->dr) {
-        r = TRUE;                       /* a format, but nothing was ever drawn */
-    } else if (w) {
-        color = 0;
-        if (!glv_screen(&s) && (s.flags & NV50_SCREENF_FOREGROUND) && s.width)
-            color = s.bpp == 32 ? GL_DRV_COLOR_BGRA8 : s.bpp == 16 ? GL_DRV_COLOR_B5G6R5 : 0;
-        if (color != w->color) {
-            /* the display is not Windows' (a full-screen DOS box), or the
-             * desktop changed its depth under the drawable: the frame is
-             * dropped (4.6) */
-            DWORD n = ++w->dropped;
-            if (!(n & (n - 1)))
-                glv_log("window %lx: frame dropped (%lu so far): screen flags %lx, %lu bpp, the drawable is %s",
-                        (DWORD)hwnd, n, (DWORD)s.flags, (DWORD)s.bpp, w->color == GL_DRV_COLOR_BGRA8 ? "32 bpp" : "16 bpp");
-            what = "dropped";
-            r = TRUE;
-        } else {
-            pt.x = pt.y = 0;
-            ClientToScreen(hwnd, &pt);
-            rc.x0 = rc.y0 = 0;
-            rc.x1 = (s32)w->w;
-            rc.y1 = (s32)w->h;
-            pr.dst = s.fb_gpu + s.fb_offset;
-            pr.pitch = s.pitch;
-            pr.width = s.width;
-            pr.height = s.height;
-            pr.color = color;
-            pr.dx = pt.x;
-            pr.dy = pt.y;
-            pr.nrect = 1;
-            pr.rect = &rc;
-            if (!gl_drv_present(w->dr, &pr, &seq)) {
-                gl_drv_wait(w->seq[0]); /* at most two frames ahead */
-                w->seq[0] = w->seq[1];
-                w->seq[1] = seq;
-                what = "copied";
-                r = TRUE;
-            } else {
-                what = "the copy failed";
-            }
-        }
-        /* the window's size now is the next frame's */
-        if (r && !gl_drv_lost()) win_drawable(w);
-    }
+    if ((w = win_find(hwnd)) != NULL && !w->dr) r = TRUE;       /* a format, but nothing was ever drawn */
+    else if (w) r = win_show(w, hdc, 1, &what, &seq);
     SAY(E_SWAP, "(dc %lx) window %lx: %s, fence %lx -> %d", (DWORD)hdc, (DWORD)hwnd, what, (DWORD)seq, r);
     LEAVE();
     return r;
@@ -650,6 +901,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         self = inst;
         InitializeCriticalSection(&cs);
         DisableThreadLibraryCalls(inst);
+        rgn_dc_relative = (GetVersion() & 0x80000000u) != 0;
         sw_off = reg_dword("GlOff");
         sw_log = reg_dword("GlLog");
         sw_clamp = reg_dword("GlClampSpec");

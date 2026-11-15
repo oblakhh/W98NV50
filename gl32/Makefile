@@ -22,15 +22,15 @@ LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12
           -Wl,-Map,$(OUT)/nv50gl.map
 # The map file (not installed) turns the EIP of a FAULT line (nv50gl+off,
 # icd.c) into a function: the image is stripped (-s).
-LIBS    = -lkernel32 -luser32 -ladvapi32 -lgcc
+LIBS    = -lkernel32 -luser32 -lgdi32 -ladvapi32 -lgcc
 
 SHADER  = $(filter-out $(ROOT)/shader/ir/print.c,$(wildcard $(ROOT)/shader/ir/*.c)) \
           $(wildcard $(ROOT)/shader/frontend/*.c) $(wildcard $(ROOT)/shader/backend/nv50/*.c)
 GL      = $(wildcard $(ROOT)/gl/*.c $(ROOT)/gl/gen/*.c)
-SRCS    = icd.c vxd.c $(ROOT)/hal32/crt.c $(GL) $(ROOT)/core/msaa.c \
+SRCS    = icd.c vxd.c $(ROOT)/hal32/crt.c $(GL) $(ROOT)/core/msaa.c $(ROOT)/core/settings.c \
           $(ROOT)/pushbuf/pb.c $(ROOT)/pushbuf/pb_nv50.c $(ROOT)/pushbuf/g3d.c $(ROOT)/pushbuf/g3d_tex.c $(SHADER)
 HDRS    = gl32.h $(wildcard $(ROOT)/gl/*.h $(ROOT)/gl/gen/*.h) $(wildcard $(ROOT)/core/include/nv50core/*.h) \
-          $(ROOT)/core/msaa.h $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) \
+          $(ROOT)/core/msaa.h $(ROOT)/core/settings.h $(wildcard $(ROOT)/shader/include/*.h $(ROOT)/shader/*/*.h $(ROOT)/shader/backend/nv50/*.h) \
           $(wildcard $(ROOT)/pushbuf/*.h) $(wildcard $(ROOT)/hal32/d3d/*.h)
 
 all: $(OUT)/nv50gl.dll

@@ -23,6 +23,7 @@
 #include "gl32.h"
 #include "pb.h"
 #include "pb_nv50.h"
+#include "settings.h"
 
 #define GL_PB_BYTES   (1u << 20)
 #define GL_IB_ENTRIES 2048u
@@ -141,6 +142,43 @@ int glv_screen(struct nv50_screen *s)
 {
     ZeroMemory(s, sizeof *s);
     return ioctl(NV50_IOCTL_SCREEN_GET, NULL, 0, s, sizeof *s) != 0;
+}
+
+int glv_scanout(struct nv50_scanout_status_out *st)
+{
+    ZeroMemory(st, sizeof *st);
+    return ioctl(NV50_IOCTL_SCANOUT_STATUS, NULL, 0, st, sizeof *st) != 0 || !st->total;
+}
+
+/* The driver's settings (SETTINGS_GET; api.h: vsync and fps_max are the
+ * swap's, core/settings.c nv50_flip_rule), as nv50hal.dll reads them
+ * (hal32/vxd.c hal_settings): at the first context and at most every
+ * 250 ms after it, since the tab or nvset may change them while a game
+ * runs; clamped again here. A read that fails keeps the last copy, the
+ * defaults before the first. */
+#define SETTINGS_MS 250u
+const struct nv50_settings *glv_settings(int now)
+{
+    static struct nv50_settings cur;
+    static DWORD tick, state;           /* 0 never read, 1 read, 2 the last read failed */
+    struct nv50_settings s;
+    DWORD t = GetTickCount(), e;
+    if (state && !now && t - tick < SETTINGS_MS) return &cur;
+    tick = t;
+    ZeroMemory(&s, sizeof s);
+    if ((e = ioctl(NV50_IOCTL_SETTINGS_GET, NULL, 0, &s, sizeof s)) != 0) {
+        if (state == 0) nv50_settings_defaults(&cur);
+        if (state != 2) glv_log("SETTINGS_GET: error %lu; %s", e, state ? "the last settings read stay" : "the default settings");
+        state = 2;
+        return &cur;
+    }
+    nv50_settings_clamp(&s);
+    if (state != 1 || s.gen != cur.gen)
+        glv_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %lu fps (0 none)", (DWORD)s.gen,
+                (DWORD)s.vsync, (DWORD)s.fps_max);
+    cur = s;
+    state = 1;
+    return &cur;
 }
 
 DWORD WINAPI K32_ConfirmWin16Lock(void);        /* KERNEL32 ordinal 96 (hal32/k32ord.def) */
@@ -335,6 +373,11 @@ static u64 os_time_us(void *ctx)
     if (!f.QuadPart && (!QueryPerformanceFrequency(&f) || !f.QuadPart)) return (u64)GetTickCount() * 1000u;
     QueryPerformanceCounter(&t);
     return (u64)t.QuadPart / (u64)f.QuadPart * 1000000u + (u64)t.QuadPart % (u64)f.QuadPart * 1000000u / (u64)f.QuadPart;
+}
+
+u64 glv_time_us(void)
+{
+    return os_time_us(NULL);
 }
 
 void glv_os(struct gl_os *os)
