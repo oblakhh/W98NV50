@@ -54,7 +54,27 @@ what follows is what the code does now.
 - **Timers.** A global time-out every 500 ms drives the fan curve
   (`core/therm.c`); a 20 ms display supervisor tick runs, while the native
   display is ours, the supervisor stages the ISR recorded outside a mode
-  set (`disp tick:` lines).
+  set (`disp tick:` lines) and watches the core channel
+  (`nv50_disp_watch`: busy at every tick for 2 s with nothing recorded is
+  a lost request, logged and acked once). It starts with a MODE_SET that
+  succeeded and stops with one that failed or with MODE_RELEASE.
+- **Display recovery test switches** (docs/plans/display-recovery-plan.md
+  section 9, `ioctl.c` `disp_test_switches`): `DispTest` (kind << 8 |
+  count, armed once per value: fail_set, early_take, fail_init, skip_super,
+  stick_intr, the storm guard's count) and `DispFallback` (the mode set's
+  give-up B: 0 re-init and LEAVE, 1 FULL, 2 LEAVE as it is) under
+  `HKLM\Software\nvlegacy\nv50`, read at every MODE_SET; docs/testing.md
+  2.3 has the kinds.
+- **Interrupt storms.** A source a handler counted as handled that stays
+  set for 1000 passes in a row trips the storm guard (`core/intr.c`, an
+  `intr: STORM` block): PMC interrupts stay off, `irq_service` answers
+  "not ours" and the core polls for the rest of the boot.
+- **COM1** (`core/os/win9x_vxd.c`): written only when `LogTo` asks (or
+  under QEMU's debugcon); a UART whose line status reads 0xFF is absent,
+  and one whose transmitter does not empty for 16 characters in a row
+  (100000 status reads each, interrupts off) is switched off for the
+  session with one line in the ring (docs/plans/display-recovery-plan.md
+  G7).
 - **Settings** (docs/plans/drivertab-plan.md T2): one DWORD per field of
   `struct nv50_settings`, named like it (`scale1`, `vsync`, `fps_div`,
   `fan_mode`, `fan_fixed`, `primary`, `secondary`, `scale2`, `aniso`,

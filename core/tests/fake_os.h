@@ -15,6 +15,9 @@
  *   0x610020/24 PDISPLAY INTR_0/1  write-one-to-clear (the acks)
  *   0x610030 SUPERVISOR   a write with bit 31 (the ack) clears the register
  *   0x610200 core channel a write with bits 1:0 clear also clears bit 31 (busy)
+ *   0x61a004/0x61c004/0x61e004 (+ 0x800 per OR) the IOR power words: the
+ *                         pending bit 31 clears on the write (the change is
+ *                         done at once)
  *   0x700000+ PMEM        the fake VRAM at (0x1700 << 16) + offset
  * Built with NV50_OS_MMIO_FUNCS like the core objects it links with.
  */
@@ -48,8 +51,26 @@ u32  fake_reg_write_lock_depth(u32 off);      /* os_lock depth at the last write
 void fake_trace_open(FILE *f);                /* record every access from now on */
 void fake_trace_close(void);
 void fake_trace_note(const char *what);       /* "# what" line */
-void fake_log_quiet(int quiet);
+void fake_log_quiet(int quiet);              /* NV50_TEST_LOG=1 in the environment overrides it (every line up to INFO) */
 u32  fake_lock_depth(void);                    /* os_lock nesting now */
 u32  fake_lock_count(void);                    /* os_lock calls so far */
+/* Bits of a register that writes do not clear (a register that never
+ * answers): set bits in `mask` stay set whatever the core writes (the
+ * write-one-to-clear acks and the fake's own rules above included). Mask 0
+ * removes the entry; os_device_open removes them all. */
+void fake_reg_sticky(u32 off, u32 mask);
+/* Every line os_log is given (any level but DBG, quiet or not) is kept
+ * from os_device_open or fake_log_clear on: how many contain `substr`. */
+u32  fake_log_count(const char *substr);
+void fake_log_clear(void);
+/* PMC_INTR_HOST's PDISPLAY bit (0x04000000) follows the engine: set while
+ * INTR_0 & INTR_EN_0 or INTR_1 & INTR_EN_1 (0x610020/28, 0x610024/2c) has
+ * a bit, as the card's line does; the stored value is ORed in. Off by
+ * default (0x100 is plain storage). */
+void fake_pmc_disp_follow(int on);
+/* The supervisor ack (a write of bit 31 to 0x610030) also ends the core
+ * channel's busy state (0x610200 bit 31), as an engine that moves on after
+ * a lost request's ack would. Off by default. */
+void fake_disp_ack_idles(int on);
 
 #endif

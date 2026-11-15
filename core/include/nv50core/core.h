@@ -286,6 +286,17 @@ struct nv50_core {
     u32 vm_faults;              /* intr.c: VM faults decoded so far (tests compare before/after) */
     u32 gr_intrs;               /* gr.c: PGRAPH interrupts (errors and traps) handled so far */
     u32 disp_orphan_intr;       /* intr.c: PDISPLAY interrupts with no c->disp (released for the VBIOS), silenced */
+    u32 intr_stuck_n;           /* intr.c storm guard: passes in a row that left a handled PMC source pending */
+    /* disp/disp.c, the display path's attempt (docs/plans/display-recovery-plan.md
+     * G2, G3): its time budget, its timeouts, whether its PDISPLAY state
+     * is logged. Here, not in c->disp: an attempt spans a fini and the
+     * init that clears c->disp's state. */
+    u32 disp_att_n;             /* attempts opened since the core's open */
+    nv_bool disp_att_open;
+    nv_bool disp_att_spent;     /* its budget ran out (logged once) */
+    u32 disp_att_timeouts;      /* timeouts in the open attempt */
+    u32 disp_att_logged;        /* the attempt (disp_att_n) whose state is logged */
+    u64 disp_att_deadline_us;   /* os_time_us at which its budget ends */
     nv_bool vram_ready, instmem_ready, mmu_ready, bar_ready, fifo_ready, gr_ready;
 };
 

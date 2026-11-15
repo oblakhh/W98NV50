@@ -197,13 +197,28 @@ struct nv50_bios_init {             /* init.h struct nvbios_init */
     nv50_bios_op_fn on_op;          /* called once per opcode before it runs, known or not */
     void *on_op_ctx;
     u32 ops, writes;                /* opcodes dispatched, register writes made */
-    int error;                      /* first refusal (NV50_ERR_UNSUPP) */
+    int error;                      /* first refusal (NV50_ERR_UNSUPP), or NV50_ERR_HW: the budget below stopped the run */
 };
+
+/* The script budget (ours, docs/plans/display-recovery-plan.md G5;
+ * nouveau's nvbios_exec has none): a run is bounded only by the ROM's
+ * content otherwise (REPEAT counts, SUB/SUB_DIRECT nesting), and a damaged
+ * image could loop in ring 0. One top-level run (nv50_bios_init_setup to
+ * nv50_bios_exec's return, sub-scripts and repeats included) stops,
+ * loudly, with NV50_ERR_HW at NV50_BIOS_OPS_MAX opcodes or at a nesting
+ * depth of NV50_BIOS_NEST_MAX; every level returns at once then. M7
+ * (2026-11-15, test_bios on the fake card): the largest run is script 0 of
+ * card A's ROM (62.92.89.00.07) with 210 opcodes, card B's (62.92.af.00.0b)
+ * 209; the deepest nesting 3. The budget is four times the largest. */
+#define NV50_BIOS_OPS_MAX   840u
+#define NV50_BIOS_NEST_MAX  16u
 
 /* nvbios_init(): offset, or -1, link 0, head -1, execute 1 (or 0 = dry run) */
 void nv50_bios_init_setup(struct nv50_bios_init *init, const struct nv50_bios *b, struct nv50_core *c,
                           u32 offset, nv_bool execute);
-int  nv50_bios_exec(struct nv50_bios_init *init);     /* nvbios_exec: NV50_OK, NV50_ERR_UNSUPP (refused opcode), NV50_ERR_INVAL */
+/* nvbios_exec: NV50_OK, NV50_ERR_UNSUPP (refused opcode), NV50_ERR_INVAL,
+ * NV50_ERR_HW (the budget above) */
+int  nv50_bios_exec(struct nv50_bios_init *init);
 /* nvbios_post: the init script table's scripts, then the "unknown" script at
  * table + 14; execute 0 walks them without touching the card. */
 int  nv50_bios_post_scripts(const struct nv50_bios *b, struct nv50_core *c, nv_bool execute,

@@ -19,6 +19,7 @@
  */
 #include "vxd.h"
 #include "vxdlog.h"
+#include "disp/disp.h"
 
 static u32 reply(struct dioc_params *p, const void *data, u32 size)
 {
@@ -46,6 +47,60 @@ static u32 win32_error(int status)
     case NV50_ERR_RANGE:   return ERROR_INVALID_DATA;
     default:               return ERROR_GEN_FAILURE;
     }
+}
+
+/* The display recovery's test switches (docs/plans/display-recovery-plan.md
+ * section 9), DWORDs under HKLM\Software\nvlegacy\nv50 read at every
+ * MODE_SET, so a test arms them without a reboot:
+ *   DispTest = kind << 8 | count, armed once per value (the same value
+ *     again does nothing; a new value, or the value after a reboot, arms
+ *     again): 1 the next count sets fail before they push (fail_set),
+ *     2 the next count core inits take the first idle read as up
+ *     (early_take), 3 the next init fails at step count (1-3, fail_init),
+ *     4 the next count supervisor requests dropped (skip_super; kind 4
+ *     with stage 1 wedges the engine: a session's last test), 5 the next
+ *     count supervisor requests left unacked (stick_intr: the storm guard
+ *     trips, interrupts are polled for the rest of the boot), 6 the storm
+ *     guard allows count x 1000 passes (stuck_passes);
+ *   DispFallback = the mode set's give-up B (nv50_disp_hooks.fallback):
+ *     0 the engine initialised again and released LEAVE (the default), 1
+ *     the old FULL release, 2 LEAVE without the re-init. */
+static u32 disptest_armed;
+
+static void disp_test_switches(void)
+{
+    u32 v = 0, kind, count;
+    if (vxd_reg_number("DispFallback", &v)) v = 0;
+    if (v > 2) {
+        os_warn("disp: DispFallback %u is not 0, 1 or 2: 0", v);
+        v = 0;
+    }
+    if (v != nv50_disp_hooks.fallback) os_warn("disp: DispFallback %u (give-up B: %s)", v,
+                                               v == 1 ? "the FULL release" : v == 2 ? "LEAVE without a re-init" : "re-init, LEAVE");
+    nv50_disp_hooks.fallback = v;
+    v = 0;
+    if (vxd_reg_number("DispTest", &v)) v = 0;
+    if (v == disptest_armed) return;
+    disptest_armed = v;
+    if (!v) return;
+    kind = v >> 8;
+    count = v & 0xff;
+    switch (kind) {
+    case 1: nv50_disp_hooks.fail_set = count; break;
+    case 2: nv50_disp_hooks.early_take = count; break;
+    case 3:
+        if (count < 1 || count > 3) { os_warn("disp: DispTest %04x: kind 3 takes the init step 1-3", v); return; }
+        nv50_disp_hooks.fail_init = count;
+        nv50_disp_hooks.fail_init_count = 1;
+        break;
+    case 4: nv50_disp_hooks.skip_super = count; break;
+    case 5: nv50_disp_hooks.stick_intr = count; break;
+    case 6: nv50_disp_hooks.stuck_passes = count * 1000u; break;
+    default: os_warn("disp: DispTest %04x: no kind %u", v, kind); return;
+    }
+    os_warn("disp: DispTest %04x: TEST HOOK armed: %s %u", v,
+            kind == 1 ? "fail_set" : kind == 2 ? "early_take" : kind == 3 ? "fail_init at step" : kind == 4 ? "skip_super" :
+            kind == 5 ? "stick_intr" : "stuck_passes x 1000:", count);
 }
 
 static int ensure_ready(struct vxd_state *v)
@@ -205,6 +260,7 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
         os_info("ioctl: MODE_SET id %u refresh %u flags %x primary %u secondary %u scale %u/%u", in.id, in.refresh, in.flags,
                 in.primary, in.secondary, in.scale1, in.scale2);
+        disp_test_switches();
         r = nv50_mode_set(c, &in, &out);
         /* the framebuffer's VRAM offset is what every client must draw at
          * (API 5): a dark screen with a wrong base is diagnosed from here
@@ -213,7 +269,12 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
                 "secondary port %u %ux%u @ %u Hz (why %u)", r, out.width, out.height, out.bpp, out.fb_pitch, out.fb_offset,
                 out.primary, out.view_width, out.view_height, out.out_width, out.out_height, out.refresh, out.secondary,
                 out.sec_width, out.sec_height, out.sec_refresh, out.sec_why);
-        if (c->disp) vxd_disp_tick_start();
+        /* the tick starts only with a mode up (docs/plans/display-recovery-
+         * plan.md G8); a failure that gave the engine up (released or
+         * down) stops it, one that left it up (no memory for the LUT)
+         * keeps it */
+        if (r == NV50_OK && c->disp) vxd_disp_tick_start();
+        else if (r != NV50_OK && (!c->disp || c->disp->released)) vxd_disp_tick_stop();
         if (r != NV50_OK) return win32_error(r);
         return reply(p, &out, sizeof out);
     }

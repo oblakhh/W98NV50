@@ -60,6 +60,13 @@
  *                               preferred, or --mode2: DMT, @Hz DMT/GTF) and scaling, the same
  *                               framebuffer, one UPDATE for both heads; --flip-test N times N base
  *                               flips on every head up (one UPDATE: one blank for both heads, or each its own?)
+ *   nv50tool disp-reset          nouveau's PDISPLAY reset alone (the 0x3c3 sequence, nv50_disp_reset; the
+ *                               display recovery plan's M1/M2, unmeasured): the state before, 0x610200,
+ *                               0x610030, 0x6194e8, 0x610010 after
+ *   The display recovery's test hooks (docs/plans/display-recovery-plan.md section 9), with disp-set and
+ *   native-set: --fail-set N (the next N sets fail before they push), --early-take (the next core init takes
+ *   its first idle read as up, nouveau's wait), --stick-intr (the next supervisor request left unacked: the
+ *   storm guard trips), --fallback 0|1|2 (the mode set's give-up B: re-init and LEAVE, FULL, LEAVE as it is)
  *
  * The phase-1 commands are ports of nouveau's bring-up, verified on the card
  * since phase 1 (docs/hw/bringup.md).
@@ -545,10 +552,15 @@ static int disp_bringup(struct nv50_core *c)
  * VxD's timer entry); returns the stages run. */
 static u32 disp_poll(struct nv50_core *c, u32 ms)
 {
+    static u64 last_watch;
     u64 start = os_time_us();
     u32 run = 0;
     while (os_time_us() - start < (u64)ms * 1000ull) {
         if (nv50_disp_super_poll(c)) run++;
+        if (os_time_us() - last_watch >= 20000ull) {    /* the VxD's tick: every 20 ms */
+            nv50_disp_watch(c);
+            last_watch = os_time_us();
+        }
         os_sleep_us(1000);
     }
     return run;
@@ -574,6 +586,20 @@ static void disp_summary(struct nv50_core *c, const char *what)
     printf("%s: supervisors seen %u run %u pending %02x, errors %u, vblanks %u/%u, INTR_1 %08x SUPERVISOR %08x, core 0x610200 %08x\n",
            what, d->super_seen, d->super_run, d->super_pending, d->errors, d->vblank[0], d->vblank[1],
            nv_rd32(c, 0x610024), nv_rd32(c, 0x610030), nv_rd32(c, 0x610200));
+}
+
+/* disp-reset: the PDISPLAY reset alone (the display recovery plan's 12.3:
+ * M1, does it clear a channel busy for good; M2, does a disp-set after it
+ * show a picture). The gate only: nothing else of the card is brought up. */
+static int cmd_disp_reset(struct nv50_core *c)
+{
+    int r;
+    if ((r = nv50_core_check(c)) != NV50_OK) { fprintf(stderr, "disp-reset: card check failed (%d)\n", r); return 1; }
+    nv50_disp_reset(c);
+    printf("disp-reset: 0x610200 %08x 0x610030 %08x 0x6194e8 %08x 0x610010 %08x PMC_ENABLE %08x INTR_1 %08x\n",
+           nv_rd32(c, 0x610200), nv_rd32(c, 0x610030), nv_rd32(c, 0x6194e8), nv_rd32(c, 0x610010), nv_rd32(c, 0x000200),
+           nv_rd32(c, 0x610024));
+    return 0;
 }
 
 /* disp-init [--dump f] [--hold s]: M3's check. The core channel comes up,
@@ -1348,11 +1374,15 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--no-cursor")) nv50_disp_hooks.no_curs = 1;
         else if (!strcmp(argv[i], "--fail-init") && i + 1 < argc) nv50_disp_hooks.fail_init = (u32)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--skip-super") && i + 1 < argc) nv50_disp_hooks.skip_super = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--fail-set") && i + 1 < argc) nv50_disp_hooks.fail_set = (u32)strtoul(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--early-take")) nv50_disp_hooks.early_take = 1;
+        else if (!strcmp(argv[i], "--stick-intr")) nv50_disp_hooks.stick_intr = 1;
+        else if (!strcmp(argv[i], "--fallback") && i + 1 < argc) nv50_disp_hooks.fallback = (u32)strtoul(argv[++i], NULL, 0);
         else argv[j++] = argv[i];
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -1369,6 +1399,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "clocks"))    r = cmd_clocks(&core, rom_file);
     else if (!strcmp(argv[1], "disp-probe")) r = cmd_disp_probe(&core, save_file);
     else if (!strcmp(argv[1], "disp-state")) { nv50_disp_log_state(&core, "disp-state (read only)"); r = 0; }
+    else if (!strcmp(argv[1], "disp-reset")) r = cmd_disp_reset(&core);
     else if (!strcmp(argv[1], "disp-init"))  r = cmd_disp_init(&core, dump_file, hold);
     else if (!strcmp(argv[1], "disp-set"))   r = cmd_disp_set(&core, outps, mode, src, scale, hold, dump_file);
     else if (!strcmp(argv[1], "native-set")) r = cmd_native_set(&core, src, hold, release);

@@ -126,6 +126,14 @@ struct nv50_evo_core {
      * cli, the waiters take os_lock for nothing longer than a load) */
     u32 errored;                /* an ERROR interrupt named this channel */
     u32 err_addr, err_data;     /* the 0x610080/84 record of the last one, decoded by nv50_disp_log_isr */
+    /* G4 (docs/plans/display-recovery-plan.md): a push that found no room
+     * (or GET stuck at 0) for its whole limit latches the channel stalled;
+     * nv50_evo_wait refuses at once from then on (every 256th refusal
+     * logged) until nv50_evo_core_init, so flips, the cursor and the LUT
+     * fail in microseconds instead of 2 s each and the next mode set goes
+     * to the ladder instead of pushing into it */
+    nv_bool stalled;
+    u32 stall_refused;
 };
 
 /* The cursor PIO channels (M8): nvkm_disp_chan chid 7 + head
@@ -219,6 +227,11 @@ struct nv50_disp {
      * The fini of a released engine is quiet; the init re-arms. */
     nv_bool released;
     u32 released_intr;          /* PDISPLAY interrupts seen while released (the enables re-cleared, nothing acked) */
+    u32 stick_bits;             /* nv50_disp_hooks.stick_intr: the INTR_1 supervisor bit(s) left unacked now */
+    u32 stick_passes;           /* ...and the interrupt passes that found them */
+    /* nv50_disp_watch (G6): ticks in a row the channel was busy with nothing recorded */
+    u32 watch_ticks, watch_seen;
+    nv_bool watch_fired;
     /* nv50tool --keep only, never the VxD: nv50_disp_fini leaves the
      * channel running, so the picture survives the process (deactivating
      * the core channel on this card resets the head state and the scanout
@@ -252,10 +265,22 @@ struct nv50_disp {
  * global, there is one card. Zero in production. */
 struct nv50_disp_hooks {
     u32 fail_init;      /* nv50_disp_init fails after step N: 1 instance memory, 2 the registers, 3 the core channel */
+    u32 fail_init_count;    /* ...for the next N inits, then fail_init is cleared (0: while set; DispTest kind 3 uses 1) */
     u32 skip_super;     /* nv50_disp_super drops the next N recorded requests without running or acking them (a lost interrupt) */
     u32 fake_update_done;   /* tests only: nv50_evo_update marks its notifier done itself (the fake card completes nothing) */
     u32 no_curs;            /* nv50_disp_init skips the cursor channel (nv50tool --no-cursor; the M7 behaviour) */
     u32 lose_updates;       /* tests only: the next N notified UPDATEs do not complete, fake_update_done or not (a set that dies once) */
+    /* docs/plans/display-recovery-plan.md section 9 (the VxD's DispTest,
+     * nv50tool's options) */
+    u32 stick_intr;         /* the next N supervisor requests: nv50_disp_intr leaves the INTR_1 bit unacked and unrecorded
+                             * (a handler that "handles" without making the source drop) until the storm guard trips */
+    u32 stuck_passes;       /* the storm guard (core/intr.c) trips after this many passes instead of 1000 (0: 1000) */
+    u32 fail_set;           /* the next N nv50_disp_set_heads answer NV50_ERR_TIMEOUT before pushing anything (DispTest kind 1) */
+    u32 early_take;         /* the next N core channel inits take the first idle read as up, nouveau's wait (DispTest kind 2) */
+    /* not a test: nv50_native_mode_set's give-up B (DispFallback, the
+     * plan's M3): 0 the engine initialised again without a mode and
+     * released LEAVE; 1 the old FULL release; 2 released LEAVE as it is */
+    u32 fallback;
 };
 extern struct nv50_disp_hooks nv50_disp_hooks;
 
@@ -288,8 +313,21 @@ void nv50_disp_fini(struct nv50_core *c);
  * engine is marked released (struct nv50_disp.released): from here on
  * the ISR acks nothing and the supervisor runs nothing until the next
  * init. The channel keeps running (the VBIOS takes it itself). One log
- * line. Not under os_lock. */
-void nv50_disp_release(struct nv50_core *c);
+ * line. Not under os_lock. NV_FALSE when the channel was still busy after
+ * the drain (logged with the state; the next mode set checks it). */
+nv_bool nv50_disp_release(struct nv50_core *c);
+/* The PDISPLAY reset (docs/plans/display-recovery-plan.md rung 3, for the
+ * measurements M1/M2; unmeasured and NOT on the mode set's ladder):
+ * nouveau's sequence its script interpreter runs for the POST's INIT_IO
+ * on port 0x3c3 (nvkm/subdev/bios/init.c:1640-1651, ours core/bios/init.c
+ * init_io): VPLL 0x614100 and 0x614900 parked, 0x00e18c bit 17,
+ * PMC_ENABLE bit 30 (PDISPLAY) off, 10 ms, on, the PLL words, 10 ms. The
+ * PDISPLAY state is logged before (rule 7), 0x610200, 0x610030, 0x6194e8,
+ * 0x610010 and PMC_ENABLE after. Resets the VPLLs under a running raster.
+ * c->disp's bookkeeping is not touched: with the engine up the caller
+ * finishes it and initialises it again (the plan's rung 1). nv50tool
+ * disp-reset runs it alone. */
+void nv50_disp_reset(struct nv50_core *c);
 /* The core's fini: frees c->disp_mem (instance block, RAMHT, ctxdmas,
  * push buffer, notifier). After nv50_disp_fini, while instmem is up. */
 void nv50_disp_mem_free(struct nv50_core *c);
@@ -299,6 +337,12 @@ void nv50_disp_mem_free(struct nv50_core *c);
  * marked), vblanks acked, supervisor bits acked and left pending, other
  * bits acked and counted. Nothing is logged here. */
 void nv50_disp_intr(struct nv50_core *c);
+/* The storm guard (core/intr.c) found PMC's PDISPLAY bit still set after
+ * nv50_disp_intr for 1000 passes: logs INTR_0/1, the enables, 0x610030,
+ * 0x610200, 0x6194e8 and whether the engine is up or released, in
+ * interrupt context. A request the stick_intr hook holds is let go here:
+ * the poll takes it from then on. c->disp may be NULL. */
+void nv50_disp_log_storm(struct nv50_core *c);
 /* nv50_disp_log_isr: reports what the ISR recorded since the last call
  * (the error decoded as nouveau's nv50_disp_intr_error does, the method
  * mirror for an UPDATE error, unknown interrupt bits). From the poll. */
@@ -324,8 +368,53 @@ nv_bool nv50_disp_super_recover(struct nv50_core *c, const char *why);
  * on timeout or when the channel errored (state logged); on either exit a
  * final poll runs a stage recorded meanwhile and nv50_disp_super_recover
  * acks a lost one, so no request stays pending. */
+/* G6, from the VxD's 20 ms tick after nv50_disp_super_poll (and
+ * nv50tool's polls): when the core channel has been busy (0x610200 bit
+ * 31) at NV50_DISP_WATCH_TICKS ticks in a row with no supervisor request
+ * recorded, raised (INTR_1 bits 4-6) or seen since, and no stage running,
+ * the request's interrupt was lost: the state is logged once and
+ * nv50_disp_super_recover acks it once, or says why not. Not again until
+ * the channel has been idle or a request has come. A flip's UPDATE that
+ * loses its stage interrupt is loud within 2 s instead of at the next
+ * mode set. Nothing for a released engine, nothing while the VBIOS holds
+ * EVO (0x6194e8 bit 1, INTR_1 bit 8 seen or pending). */
+#define NV50_DISP_WATCH_TICKS   100u    /* 2 s of 20 ms ticks (plan G6) */
+void nv50_disp_watch(struct nv50_core *c);
 typedef nv_bool (*nv50_disp_done_fn)(struct nv50_core *c, void *ctx);
 int  nv50_disp_wait(struct nv50_core *c, nv50_disp_done_fn done, void *ctx, u32 ms);
+
+/* ---- the time budget (docs/plans/display-recovery-plan.md G2, G3)
+ * Every wait on the display path takes its limit from nv50_disp_ms and
+ * reports its timeout through nv50_disp_timeout. Inside an attempt (one
+ * try at a mode set, an init, a fini, a release: one goal that either
+ * works or is given up) the limits do not add up: the first timeout gets
+ * the wait's own limit, every later one NV50_DISP_LATE_MS, and past the
+ * attempt's NV50_DISP_ATTEMPT_MS every wait is one read; the PDISPLAY
+ * state is logged at the first timeout and the later ones point at it.
+ * Outside an attempt each wait has its own limit and logs the state.
+ * nv50_disp_init, _fini and _release open one when none is open;
+ * nv50_native_mode_set one per rung of its ladder. */
+/* unmeasured default (plan section 7 G3): an init is 20-50 ms and a set
+ * under 100 ms when they work; the 4 s notifier limit and one 2 s
+ * register limit fit */
+#define NV50_DISP_ATTEMPT_MS    8000u
+/* unmeasured default (plan G3, section 15): the measured waits that
+ * succeed take up to 32 ms (an idle channel's deactivation) */
+#define NV50_DISP_LATE_MS       50u
+/* Opens an attempt: full limits, the budget from now, the state not yet
+ * logged. `fresh` NV_FALSE keeps one already open (a fini inside an
+ * init's unwind, a release inside a mode set's give-up): NV_FALSE then,
+ * and the caller does not end it. NV_TRUE when this call opened one. */
+nv_bool nv50_disp_attempt_begin(struct nv50_core *c, nv_bool fresh, const char *why);
+void nv50_disp_attempt_end(struct nv50_core *c);
+/* the limit for a wait of `ms` in the attempt open now (ms when none) */
+u32  nv50_disp_ms(struct nv50_core *c, u32 ms);
+/* after a wait's own line: counts the timeout, logs the PDISPLAY state
+ * unless this attempt has (then one line pointing at it) */
+void nv50_disp_timeout(struct nv50_core *c, const char *what);
+/* the state before a write that follows no timeout (rule 7), once per
+ * attempt as above; not counted */
+void nv50_disp_state_once(struct nv50_core *c, const char *why);
 
 /* state readers (nv50_head_state, nv50_sor_state, ...) */
 void nv50_disp_read_state(struct nv50_core *c);
@@ -363,9 +452,15 @@ int  nv50_evo_core_init(struct nv50_core *c);
  * the deactivation; the bits never clear there), record PUT in
  * suspend_put, the channel's error interrupt off. `foreign`: the channel
  * was the VBIOS's (the init's pre-deactivation): the wait is capped at
- * 100 ms and a timeout is one line, not a state dump; ours waits 2 s and
- * dumps (rule 7). The scanout keeps running. */
+ * 100 ms, ours waits 2 s; both through nv50_disp_ms and, at a timeout,
+ * nv50_disp_timeout (rule 7). The scanout keeps running. */
 void nv50_evo_core_fini(struct nv50_core *c, nv_bool foreign);
+/* The mode set's rung 2 (plan 8.2): the drain of a busy core channel
+ * (the stages run, 2 s), at its timeout the state and one
+ * nv50_disp_super_recover (E4), and when that acked, the drain again in an
+ * attempt of its own (no second forced ack). NV_TRUE when the channel is
+ * idle at the end; NV_FALSE is E5, busy for good. */
+nv_bool nv50_evo_core_drain(struct nv50_core *c, const char *why);
 /* the display memory block (struct nv50_disp_mem) allocated on first use,
  * the RAMHT, push buffer and notifier cleared on every call */
 int  nv50_evo_mem_init(struct nv50_core *c);
@@ -757,7 +852,8 @@ struct nv50_native {
     u32 gamma_sets, gamma_resets;   /* statistics for the log */
     u32 scan_base;                  /* the last SCANOUT_BASE */
     u32 sets, releases, inits;      /* statistics for the log */
-    u32 set_retries;                /* mode sets that failed once and were tried again (nv50_native_mode_set) */
+    u32 set_retries;                /* mode sets that failed once and were tried again (nv50_native_mode_set's rung 1) */
+    nv_bool released_busy;          /* the last release found the core channel still busy (the next mode set checks first) */
     /* M8: the hardware cursor. The image BO holds two 16 KiB images (a
      * shape change writes the other one and switches: the engine may still
      * read the old one until the vertical blank); `hwcur` is what the

@@ -220,7 +220,9 @@ environment.md.
 `vram-test`, `init`, `chan-test`, `fill-test`, `copy-test`, then `stress`
 for an hour) and is still the way to try anything on the card before the
 VxD does it: the display engine (`disp-probe`, `disp-init`, `disp-set`,
-`native-set` run the VxD's own sequence), the VBIOS interpreter
+`native-set` run the VxD's own sequence; `disp-reset`, the display
+recovery's test hooks `--fail-set`, `--early-take`, `--stick-intr`,
+`--fallback` beside `--fail-init` and `--skip-super`: testing.md 2.3), the VBIOS interpreter
 (`bios-trace`, `post`), clocks and the fan. `build/shader-gpu` runs the
 compiler's programs on the 3D engine against the CPU interpreter. `make
 hw-test` runs the regression subset of both. `nouveau-dump.sh` and

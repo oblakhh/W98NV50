@@ -183,6 +183,29 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | `disp-ports` | init, then what is on each port (API 9) | yes |
 | `disp-set ...` | a native mode with a test pattern, scaling, LUT, cursor, a second head (options in the usage line) | yes |
 | `native-set ...` | the VxD's own display sequence through the api.h calls (primary, secondary, scaling, refresh, `--identify`, `--release leave\|fini\|full`) | yes |
+| `disp-reset` | nouveau's PDISPLAY reset alone (the POST's 0x3c3 sequence: VPLLs parked, PMC_ENABLE bit 30 off for 10 ms), the state before, 0x610200/0x610030/0x6194e8/0x610010 after; unmeasured (docs/plans/display-recovery-plan.md 12.3, M1/M2), last in a session | yes |
+
+The display recovery's test hooks (docs/plans/display-recovery-plan.md
+section 9; `core/disp/disp.h` `nv50_disp_hooks`), with `disp-set` and
+`native-set`: `--fail-init N` (the init fails after step N: 1 memory, 2
+the registers, 3 the core channel), `--skip-super N` (the next N
+supervisor requests dropped: a lost interrupt; at stage 1 it makes the
+engine busy for good, so only as a session's last test), `--fail-set N`
+(the next N mode sets fail before they push: the ladder's rungs and
+give-up B on a healthy engine), `--early-take` (the next core init takes
+its first idle read as up, nouveau's wait: after a DOS box's re-take
+about every second set dies), `--stick-intr` (the next supervisor
+request left unacked: the storm guard trips, the rest is polled),
+`--fallback 0|1|2` (the mode set's give-up B: re-init and LEAVE, the old
+FULL release, LEAVE without the re-init). In the VM and on a PC the
+same through the registry, DWORDs under `HKLM\Software\nvlegacy\nv50`
+that nv50core.vxd reads at every MODE_SET: `DispTest` = kind << 8 |
+count, armed once per value (the same value again does nothing; delete
+it after the test: it arms again at the first mode set of the next
+boot), kind 1 `fail_set`, 2 `early_take`, 3 `fail_init` at step count
+(1-3) for one init, 4 `skip_super`, 5 `stick_intr`, 6 the storm guard's
+count x 1000 passes; `DispFallback` 0, 1 or 2 as `--fallback`, read every
+time. Each arming is a `disp: DispTest ... TEST HOOK armed` line.
 
 `--force` (anywhere on the line): `init` and the tests normally refuse,
 before writing anything, unless the card is chipset 0x92 with a 0x1540

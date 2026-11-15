@@ -27,6 +27,7 @@
 #include "nv50core/core.h"
 #include "hw/nv50_regs.h"
 #include "hw/nv50_defs.h"
+#include "disp/disp.h"      /* the storm guard: nv50_disp_log_storm, nv50_disp_hooks.stuck_passes */
 
 /* engine/fifo/nv04.c nv04_fifo_intr_cache_error: on NV_50 (card_type >=
  * NV_40) the cache is NV40_PFIFO_CACHE1_METHOD/DATA(i) = 0x90000/0x90004 +
@@ -494,6 +495,44 @@ static const struct nv50_bitfield g84_mc_unhandled[] = {
     { 0x00004000, "CIPHER" }, { 0x00000001, "MPEG" }, { 0, NULL }
 };
 
+/* The storm guard (ours; docs/plans/display-recovery-plan.md G1; Linux
+ * has the same for unhandled lines only, kernel/irq/spurious.c). A source
+ * a handler counts as handled but that is still set after it keeps the
+ * level-triggered line asserted: the re-arm takes the interrupt again at
+ * once, for ever, and nothing else runs (the VxD's irq_service claims it
+ * every time). NV50_INTR_STUCK passes in a row with a handled source still
+ * pending (NV50_DISP_INTR_STORM's value; 1000 passes of a level-triggered
+ * line take milliseconds) and the source is treated as an unhandled one:
+ * logged as errors with the units' status and enable words, the PMC
+ * master enable left off, fences, traps and the display supervisor poll
+ * from then on. nv50_disp_hooks.stuck_passes replaces the count (the
+ * VxD's DispTest kind 6). */
+#define NV50_INTR_STUCK     1000u
+
+static const struct { u32 pmc; const char *name; u32 intr, en; } stuck_unit[] = {
+    { G84_MC_INTR_GR,    "PGRAPH", NV_PGRAPH_INTR, NV_PGRAPH_INTR_EN },
+    { G84_MC_INTR_FIFO,  "PFIFO",  NV_PFIFO_INTR,  NV_PFIFO_INTR_EN },
+    { G84_MC_INTR_TIMER, "PTIMER", NV_PTIMER_INTR, NV_PTIMER_INTR_EN },
+    { G84_MC_INTR_PNVIO, "PNVIO",  NV50_PNVIO_GPIO_INTR_0, NV50_PNVIO_GPIO_INTR_EN_0 },
+    { G84_MC_INTR_BUS,   "PBUS",   NV_PBUS_INTR,   NV_PBUS_INTR_EN },
+};
+
+/* in interrupt context, under os_lock: os_log is built for that (whole
+ * lines under cli, the VxD's ring and COM1) */
+static void intr_storm(struct nv50_core *c, u32 stat, u32 stuck, u32 passes)
+{
+    u32 i;
+    os_err("intr: STORM: PMC source(s) %08x still pending after their handler, %u passes in a row: PMC interrupts "
+           "OFF, fences, traps and the display poll from now on", stuck, passes);
+    os_err("intr: PMC_INTR_HOST %08x (%08x at the start of the pass), PMC_INTR_EN_HOST %08x (unarmed during the pass)",
+           nv_rd32(c, NV_PMC_INTR_HOST), stat, nv_rd32(c, NV_PMC_INTR_EN_HOST));
+    for (i = 0; i < NV_ARRAY_SIZE(stuck_unit); i++)
+        if (stuck & stuck_unit[i].pmc)
+            os_err("intr: %s INTR %08x INTR_EN %08x", stuck_unit[i].name, nv_rd32(c, stuck_unit[i].intr),
+                   nv_rd32(c, stuck_unit[i].en));
+    if (stuck & G84_MC_INTR_DISP) nv50_disp_log_storm(c);
+}
+
 /* core/intr.c nvkm_intr with mc/nv04.c's unarm/pending/rearm */
 static void nv50_intr_locked(struct nv50_core *c)
 {
@@ -502,7 +541,10 @@ static void nv50_intr_locked(struct nv50_core *c)
     nv_wr32(c, NV_PMC_INTR_EN_HOST, 0x00000000);   /* nv04_mc_intr_unarm */
     (void)nv_rd32(c, NV_PMC_INTR_EN_HOST);
     stat = nv_rd32(c, NV_PMC_INTR_HOST);            /* nv04_mc_intr_pending */
-    if (!stat) goto done;
+    if (!stat) {
+        c->intr_stuck_n = 0;
+        goto done;
+    }
     /* Check that GPU is still on the bus by reading NV_PMC_BOOT_0. */
     if (nv_rd32(c, NV_PMC_ID) == 0xffffffff) {
         os_err("intr: PMC_BOOT_0 reads ffffffff, card fell off the bus");
@@ -551,6 +593,20 @@ static void nv50_intr_locked(struct nv50_core *c)
         }
         c->have_irq = NV_FALSE;
         return;   /* stays unarmed */
+    }
+    /* the storm guard (above): only while the line is ours to re-arm */
+    if (c->have_irq) {
+        u32 stuck = nv_rd32(c, NV_PMC_INTR_HOST) & handled;
+        u32 max = nv50_disp_hooks.stuck_passes ? nv50_disp_hooks.stuck_passes : NV50_INTR_STUCK;
+        if (!stuck) {
+            c->intr_stuck_n = 0;
+        } else if (++c->intr_stuck_n >= max) {
+            intr_storm(c, stat, stuck, c->intr_stuck_n);
+            c->intr_unhandled |= stuck;
+            c->intr_stuck_n = 0;
+            c->have_irq = NV_FALSE;
+            return;   /* stays unarmed: irq_service answers "not ours" from now on */
+        }
     }
 done:
     if (c->have_irq)

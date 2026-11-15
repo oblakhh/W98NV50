@@ -5,7 +5,10 @@
  * ROM uses, executed on the fake card, every register write checked; the
  * refusal of an opcode that is not ported; the PLL calculator against the
  * coefficients nouveau programmed on the card (ref/dumps/
- * 2026-11-01-after-modeset.txt: 0x614104/0x614108 for 65000 kHz).
+ * 2026-11-01-after-modeset.txt: 0x614104/0x614108 for 65000 kHz); the
+ * script budget (G5 of docs/plans/display-recovery-plan.md) on a script
+ * that calls itself and one that repeats for ever, and, with each card
+ * ROM in ~/win98 (or NV50_TEST_ROM), its largest run against it (M7).
  *
  * With card A's ROM, VBIOS 62.92.89.00.07 (NV50_TEST_ROM, else
  * ~/win98/vbios-62.92.89.00.07.rom, else ~/win98/gts250.rom when that is
@@ -476,6 +479,94 @@ static void test_synthetic(void)
     CHECK_EQ(fake_reg(0x009234), 0x0ddb0ddb);
 }
 
+/* ---------------------------------------------------------------- the script budget (G5) */
+
+#define S_SELF      0x3800      /* SUB_DIRECT to itself */
+#define S_LOOP      0x3840      /* three nested REPEAT 0xff around a ZM_REG */
+
+/* docs/plans/display-recovery-plan.md G5: a script that calls itself
+ * stops at the nesting limit, one that repeats for ever at the opcode
+ * budget; both with NV50_ERR_HW, loudly, every level returning at once */
+static void test_budget(void)
+{
+    struct nv50_bios b;
+    struct nv50_bios_init init;
+    struct nv50_core c;
+    u32 i;
+
+    build_rom();
+    sp = S_SELF;
+    b8(0x5b); b16(S_SELF);                              /* SUB_DIRECT S_SELF */
+    b8(0x71);                                           /* DONE (never reached) */
+    sp = S_LOOP;
+    for (i = 0; i < 3; i++) { b8(0x33); b8(0xff); }     /* REPEAT 0xff, three deep */
+    b8(0x7a); b32(0x009240); b32(0x00000001);           /* ZM_REG R[0x9240] = 1 */
+    for (i = 0; i < 3; i++) b8(0x36);                   /* END_REPEAT */
+    b8(0x71);
+    CHECK_EQ(nv50_bios_parse(&b, rom, sizeof rom, 0x92), NV50_OK);
+    memset(&c, 0, sizeof c);
+    fake_configure(NULL);
+    fake_log_quiet(!verbose);
+    CHECK(nv50_core_open(&c) == NV50_OK);
+
+    nv50_bios_init_setup(&init, &b, &c, S_SELF, NV_TRUE);
+    fake_log_clear();
+    CHECK_EQ(nv50_bios_exec(&init), NV50_ERR_HW);
+    CHECK_EQ(init.error, NV50_ERR_HW);
+    CHECK_EQ(init.nested, 0);
+    CHECK_EQ(init.ops, NV50_BIOS_NEST_MAX);             /* one SUB_DIRECT per level */
+    CHECK_EQ(fake_log_count("nested 16 deep"), 1);
+    CHECK(fake_log_count("error parsing sub-table") <= NV50_BIOS_NEST_MAX);
+
+    nv50_bios_init_setup(&init, &b, &c, S_LOOP, NV_TRUE);
+    fake_log_clear();
+    CHECK_EQ(nv50_bios_exec(&init), NV50_ERR_HW);
+    CHECK_EQ(init.error, NV50_ERR_HW);
+    CHECK_EQ(init.nested, 0);
+    CHECK_EQ(init.ops, NV50_BIOS_OPS_MAX);
+    CHECK_EQ(fake_log_count("the budget is spent"), 1);
+    CHECK_EQ(fake_reg(0x009240), 1);                    /* it ran, then stopped */
+    CHECK(init.writes < NV50_BIOS_OPS_MAX);
+
+    /* a script of normal size from the same ROM: untouched */
+    nv50_bios_init_setup(&init, &b, &c, S_MAIN0, NV_TRUE);
+    CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+    CHECK_EQ(init.error, 0);
+    nv50_core_close(&c);
+}
+
+/* M7: the largest run of each card ROM there is (init table scripts and
+ * the unknown script, executed on the fake card) against the budget */
+static void test_rom_budget(const char *path)
+{
+    static u8 img[0x10000];
+    struct nv50_bios b;
+    struct nv50_bios_init init;
+    struct nv50_core c;
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(img, 1, sizeof img, f) : 0;
+    u32 off, max = 0, at = 0;
+    int s;
+
+    if (f) fclose(f);
+    if (n < 0x1000 || nv50_bios_parse(&b, img, (u32)n, 0x92) != NV50_OK) return;
+    memset(&c, 0, sizeof c);
+    fake_configure(NULL);
+    fake_log_quiet(!verbose);
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    for (s = 0; s <= 16; s++) {
+        off = s < 16 ? nv50_bios_script(&b, s) : nv50_bios_unknown_script(&b);
+        if (!off) { if (s < 16) s = 15; continue; }
+        nv50_bios_init_setup(&init, &b, &c, off, NV_TRUE);
+        CHECK_EQ(nv50_bios_exec(&init), NV50_OK);
+        if (init.ops > max) { max = init.ops; at = off; }
+    }
+    printf("test_bios: VBIOS 62.92.%02x.%02x.%02x: the largest script run is %u opcodes (0x%04x); budget %u\n",
+           b.ver_minor, b.ver_micro, b.ver_patch, max, at, NV50_BIOS_OPS_MAX);
+    CHECK(max < NV50_BIOS_OPS_MAX);
+    nv50_core_close(&c);
+}
+
 /* ---------------------------------------------------------------- the card's ROM against the nvbios listing */
 
 struct section { char kind[8]; int index; u32 start; u32 first, count; };
@@ -672,6 +763,17 @@ int main(void)
     verbose = getenv("NV50_TEST_VERBOSE") != NULL;
     if (verbose) os_log_set_level(OS_LOG_DBG);
     test_synthetic();
+    test_budget();
+    {
+        const char *home = getenv("HOME");
+        static const char *roms[] = { "vbios-62.92.89.00.07.rom", "vbios-62.92.af.00.0b.rom" };
+        u32 i;
+        if (rom_path) test_rom_budget(rom_path);
+        for (i = 0; i < 2 && !rom_path; i++) {
+            snprintf(dflt, sizeof dflt, "%s/win98/%s", home ? home : ".", roms[i]);
+            test_rom_budget(dflt);
+        }
+    }
     if (!rom_path) {
         const char *home = getenv("HOME");
         FILE *f;

@@ -152,9 +152,9 @@ status: `docs/plans/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
   records `vbios_handover` and the VBIOS's 0x610010), then
   `nv50_disp_set_mode` with the sink's timing and the requested scaling;
   the engine stays up across mode changes (never fini while the desktop
-  is on it). A failed set releases the engine FULL and marks the path
-  FAILED so the display driver's VBE fallback runs against the state the
-  VBIOS left. SCANOUT_BASE pushes HEAD_SET_OFFSET + UPDATE (no notifier;
+  is on it). A failed set goes through the recovery ladder (below, "Loud
+  waits and recovery") and, when that gives up, marks the path FAILED
+  for the session so the display driver's VBE fallback runs. SCANOUT_BASE pushes HEAD_SET_OFFSET + UPDATE (no notifier;
   256-byte aligned offsets from `fb_offset` to the end of the window;
   below the base is the VBIOS's VRAM). SCANOUT_STATUS reads the
   head's raster (the sink's timing: 1125 lines at 1080p), `take_line =
@@ -198,7 +198,8 @@ status: `docs/plans/modeset-plan.md`; what the card showed: `docs/hw/STATUS.md`
 
 Every wait has a timeout and logs the PDISPLAY state first
 (`nv50_disp_log_state`: 0x610020/24/28/2c/30, the channel registers,
-PUT/GET, the error record, the method mirror). Not ported: DP, LVDS, TV,
+PUT/GET, the error record, the method mirror), once per attempt (below,
+"Loud waits and recovery"). Not ported: DP, LVDS, TV,
 HDMI infoframes (the sink is driven as DVI), the base/overlay channels, the overscan compensation of nouveau's view math (an HDMI
 connector property), scaler taps other than nouveau's TAPS_1. Two
 heads: a head may drive several ORs (the blind port's DAC and SOR, M5),
@@ -228,7 +229,13 @@ table, the dispatch without a ROM, and with the card's ROM the whole
 sequence nv50.drv runs on the fake card (probe with the EDID fallback,
 list, set with the handover as the VM showed it, the 32 and 8 bpp
 methods, scanout base/status, the LUT, the three release policies, the
-re-init, a failed set). `core/tests/test_disp.c`: the M7 preparation (the
+re-init, a failed set) and the recovery ladder (tests 6-11 of
+docs/plans/display-recovery-plan.md: E8 and give-up A, a failed init and
+rung 1, rung 2 then rung 1, busy for good and give-up C, give-up B, the
+three DispFallback forms, a stall found on entry). `core/tests/test_disp.c`:
+tests 1-5 of the plan (every wait against a register that never answers,
+the attempt's budget, a dead engine's init, the stall latch, the storm
+guard, the tick's watch) and the M7 preparation (the
 ISR's records and the poll's report, a lost supervisor request acked on
 a wait's exit and never from the poll, the fini order by register write
 sequence with the lock released, a failed init's unwind at each step and
@@ -261,7 +268,68 @@ framebuffer through the LUT and `--cursor quad|arrow|ibeam|mixed|colour
 raw composition test image, the others go through `nv50_cursor_convert`;
 `--curs-walk` moves it around and past the edges during the hold); both take `--cycles N` (fini + init, and the mode
 set, N times in one process), `--keep` (the channel left running at
-exit so the picture stays), `--fail-init N` and `--skip-super N` (the
-test hooks).
+exit so the picture stays), `--fail-init N`, `--skip-super N`,
+`--fail-set N`, `--early-take`, `--stick-intr` and `--fallback 0|1|2` (the
+test hooks); `disp-reset` (nouveau's PDISPLAY reset alone).
+
+Loud waits and recovery (`docs/plans/display-recovery-plan.md`; the
+numbers it leaves to measurement are its defaults, marked unmeasured in
+the code):
+
+- The storm guard (`core/intr.c`, G1): a PMC source a handler counted as
+  handled that is still set after it (the line would be taken again at
+  once, for ever) for 1000 passes in a row is treated as unhandled:
+  `intr: STORM` with the PMC words and each stuck unit's status and
+  enable words (PDISPLAY's from `nv50_disp_log_storm`), PMC interrupts
+  off, the core polls from then on. Test hooks `stick_intr` (a
+  supervisor request left unacked until the guard lets it go) and
+  `stuck_passes` (the count).
+- The stall latch (G4, `evo.c`): a push that found no room (or GET
+  stuck at 0) for its whole limit latches `core.stalled`; `nv50_evo_wait`
+  refuses at once from then on (every 256th refusal logged) until the
+  next `nv50_evo_core_init`.
+- The tick's watch (G6, `nv50_disp_watch`, from the VxD's 20 ms tick and
+  nv50tool's polls): the core channel busy at 100 ticks in a row with
+  nothing recorded, raised or seen is a lost request: the state once, one
+  `nv50_disp_super_recover`.
+- The script budget (G5, `core/bios/init.c`): one top-level run of the
+  VBIOS interpreter stops with NV50_ERR_HW at 840 opcodes or 16 levels of
+  nesting (four times the largest run of either card's ROM, 210, M7).
+- The recovery ladder (section 8 of the plan, `native.c`
+  `nv50_native_mode_set`, `native_recover`, `native_drain`,
+  `native_give_up`): rung 0 is the path as before; a failure goes, by
+  what failed and 0x610200/0x6194e8/0x610030/INTR_1 (one error line per
+  rung with the signature it saw, E3-E8 of the plan's table), to rung 1
+  (the channel idle: fini, init, set) or rung 2 (busy: the drain with the
+  stages, one forced ack, `evo.c` `nv50_evo_core_drain`; then rung 1),
+  each once, every rung an attempt of its own. A channel found latched
+  stalled or errored, or still busy after a release that left it busy
+  (`released_busy`), goes to the ladder before anything is pushed. Giving
+  up: A (the handover never answered, E8: `init_regs` sets 0x6194e8 bit
+  0 again, nothing else written), B (alive, the sets fail: fini, init
+  without a mode, cursor channels down, released LEAVE: never deactivated
+  on the way to the VBIOS), C (busy for good, E5: only the interrupt
+  enables written). `nv50_disp_hooks.fallback` (the VxD's `DispFallback`)
+  chooses B's form: 0 as above, 1 the old FULL release, 2 LEAVE without
+  the re-init. The PDISPLAY reset (rung 3) is not on the ladder. Test
+  hooks `fail_set` (a set fails before it pushes), `early_take` (the
+  init's idle wait takes the first idle read, nouveau's), and
+  `fail_init_count` (`fail_init` for N inits only).
+- The PDISPLAY reset (`nv50_disp_reset`, rung 3 for the plan's M1/M2,
+  not on the ladder): nouveau's 0x3c3 sequence of the POST (VPLLs parked,
+  0x00e18c bit 17, PMC_ENABLE bit 30 off for 10 ms), the state logged
+  before; `nv50tool disp-reset` runs it alone.
+- The time budget (G2, G3; `disp.c` `nv50_disp_attempt_begin`,
+  `nv50_disp_ms`, `nv50_disp_timeout`): every wait W1-W12 of the plan's
+  inventory (IOR power, 0x61c030, the handover, the notifier wait, the
+  release's drain, wind, room, the init's idle wait, the drain, the
+  deactivation, the cursor channels) takes its limit through
+  `nv50_disp_ms` and reports its timeout through `nv50_disp_timeout`.
+  Inside an attempt (`c->disp_att_*` in the core: it spans a fini and the
+  init that clears `c->disp`) the first timeout gets the wait's own
+  limit and logs the PDISPLAY state, every later one 50 ms and a line
+  pointing at that block, and past the attempt's 8 s every wait is one
+  read. `nv50_disp_init`, `_fini` and `_release` open one when none is
+  open; without one every wait has its own limit and logs the state.
 
 The VBIOS side (tables, init-script interpreter, POST) is `core/bios/`.

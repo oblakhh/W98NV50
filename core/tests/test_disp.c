@@ -885,6 +885,560 @@ static void test_mode_set_rom(const struct nv50_bios *b)
     }
 }
 
+/* ---------------------------------------------------------------- loud waits and recovery
+ * docs/plans/display-recovery-plan.md section 10, tests 1-5: every wait
+ * against a register that never answers, a whole init on a dead engine,
+ * the stall latch, the interrupt storm guard, the tick's watch. The fake
+ * keeps virtual time, so every limit is checked in microseconds of real
+ * time. Gaps the plan closes in a later step run under xfail_mode. */
+
+static u32 state_blocks(void)
+{
+    return fake_log_count("--- PDISPLAY state (");
+}
+
+/* a fresh engine on a fresh fake card, the log kept from here */
+static struct nv50_disp *recov_fresh(void)
+{
+    nv50_core_fini(&core);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    CHECK(disp_up(NULL) == NV50_OK);
+    fake_log_clear();
+    return core.disp;
+}
+
+static u64 elapsed_since(u64 t0)
+{
+    return os_time_us() - t0;
+}
+
+/* the tick of nv50core.vxd (vxd/main.c nv50vxd_disp_tick), every 20 ms */
+static void vxd_tick(void)
+{
+    nv50_disp_super_poll(&core);
+    nv50_disp_watch(&core);
+    os_sleep_us(20000);
+}
+
+/* Test 1: each wait W1-W12 of the plan's inventory against a register
+ * that never answers returns within its limit and logs the PDISPLAY
+ * state (rule 7). */
+static void test_waits_loud(void)
+{
+    struct nv50_disp *d;
+    u64 t0, el;
+
+    /* W1: the IOR power word's pending bit never clears: two waits of 2 s */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x61a004, 0x80000000u);
+    fake_reg_sticky(0x61a004, 0x80000000u);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->dac[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 4200000ull);
+    CHECK(state_blocks() >= 1);
+    fake_reg_sticky(0x61a004, 0);
+
+    /* W2: SOR0's 0x61c030 bit 28 stays set: one wait of 2 s */
+    fake_log_clear();
+    fake_set_reg(0x61c030, 0x10000000u);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(state_blocks() >= 1);
+    fake_set_reg(0x61c030, 0);
+
+    /* W4: a wait whose condition never comes */
+    fake_log_clear();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 20), -1);
+    el = elapsed_since(t0);
+    CHECK(el >= 20000ull && el < 120000ull);
+    CHECK(state_blocks() >= 1);
+
+    /* W6: GET stuck at 0 while the push buffer winds */
+    fake_log_clear();
+    d->core.cur = d->core.put = NV50_EVO_PUSH_MAX - 2;
+    fake_set_reg(0x640004, 0);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_evo_wait(&core, 4), -1);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(state_blocks() >= 1);
+
+    /* W7: no room: GET just ahead of the write position (W6 latched the
+     * channel stalled, G4: undone here to see the wait itself) */
+    fake_log_clear();
+    d->core.stalled = NV_FALSE;
+    d->core.cur = d->core.put = 10;
+    fake_set_reg(0x640004, 12u << 2);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(state_blocks() >= 1);
+    fake_set_reg(0x640004, 0);
+
+    /* W9 + W10 (ours): the channel busy for good (nothing recorded), its
+     * state bits never clear: the drain's 2 s, then the deactivation's 2 s */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x610200, 0xcb0d001bu);
+    fake_reg_sticky(0x610200, 0x80000000u);
+    fake_set_reg(0x610030, 0x2a0);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_FALSE);
+    el = elapsed_since(t0);
+    CHECK(el >= 4000000ull && el < 4400000ull);
+    CHECK(state_blocks() >= 1);
+    /* W9 with an ack latched in 0x610030 (the plan's "no state" branch:
+     * core_drain logs it when nv50_disp_super_recover declines) */
+    fake_log_clear();
+    fake_set_reg(0x610030, 0x800002b0u);
+    fake_reg_sticky(0x610030, 0x80000000u);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_FALSE);
+    CHECK(state_blocks() >= 1);
+    fake_reg_sticky(0x610030, 0);
+    fake_reg_sticky(0x610200, 0);
+
+    /* W10 (foreign): the VBIOS's channel in a state the deactivation does
+     * not finish: capped at 100 ms */
+    fake_log_clear();
+    fake_set_reg(0x610200, 0x0d07001bu);
+    fake_set_reg(0x610030, 0);
+    t0 = os_time_us();
+    nv50_evo_core_fini(&core, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 100000ull && el < 300000ull);
+    CHECK(state_blocks() >= 1);
+
+    /* W5: the release finds the channel busy (nothing recorded): 100 ms */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    t0 = os_time_us();
+    nv50_disp_release(&core);
+    el = elapsed_since(t0);
+    CHECK(el >= 100000ull && el < 300000ull);
+    CHECK(d->released);
+    CHECK(state_blocks() >= 1);
+
+    /* W11: head 0's cursor channel never leaves state 1 */
+    if (!(d = recov_fresh())) return;
+    fake_reg_sticky(0x610270, 0x00010000u);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_curs_chan_init(&core), NV50_ERR_TIMEOUT);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(state_blocks() >= 1);
+    fake_reg_sticky(0x610270, 0);
+
+    /* W12: the same at the deactivation */
+    if (!(d = recov_fresh())) return;
+    CHECK(d->curs.init);
+    fake_reg_sticky(0x610270, 0x00010000u);
+    t0 = os_time_us();
+    nv50_curs_chan_fini(&core);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(state_blocks() >= 1);
+    fake_reg_sticky(0x610270, 0);
+
+    /* W3: the VBIOS never answers the handover (0x6194e8 bit 1 stays) */
+    if (!recov_fresh()) return;
+    nv50_disp_fini(&core);
+    fake_set_reg(0x6194e8, 0x00000803);
+    fake_set_reg(0x610024, 0x00000100);
+    fake_log_clear();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_ERR_BUSY);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2200000ull);
+    CHECK(core.disp == NULL);
+    CHECK(state_blocks() >= 1);
+    fake_set_reg(0x6194e8, 0);
+    fake_set_reg(0x610024, 0);
+
+    /* W8: the channel never idle after the init write */
+    fake_set_reg(0x610200, 0x80000000u);
+    fake_reg_sticky(0x610200, 0x80000000u);
+    fake_log_clear();
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_ERR_HW);
+    CHECK(core.disp == NULL);
+    CHECK(state_blocks() >= 1);
+    fake_reg_sticky(0x610200, 0);
+    CHECK_EQ(fake_lock_depth(), 0);
+}
+
+/* Test 1, the attempt (G2, G3): inside one the first timeout takes the
+ * wait's own limit and logs the state, every later one 50 ms and points
+ * at that block; a new attempt starts with full limits; past the budget
+ * every wait is one read */
+static void test_waits_attempt(void)
+{
+    struct nv50_disp *d;
+    u64 t0, el;
+
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x61a004, 0x80000000u);
+    fake_reg_sticky(0x61a004, 0x80000000u);
+    fake_set_reg(0x61c030, 0x10000000u);
+    CHECK(nv50_disp_attempt_begin(&core, NV_TRUE, "test"));
+    CHECK(!nv50_disp_attempt_begin(&core, NV_FALSE, "test, nested"));     /* kept */
+    CHECK_EQ(nv50_disp_ms(&core, 2000), 2000);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->dac[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);    /* W1 twice */
+    el = elapsed_since(t0);
+    CHECK(el >= 2050000ull && el < 2100000ull);         /* 2 s, then 50 ms */
+    CHECK_EQ(core.disp_att_timeouts, 2);
+    CHECK_EQ(nv50_disp_ms(&core, 2000), NV50_DISP_LATE_MS);
+    CHECK_EQ(nv50_disp_ms(&core, 10), 10);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);    /* W2 */
+    el = elapsed_since(t0);
+    CHECK(el >= 50000ull && el < 60000ull);
+    t0 = os_time_us();
+    CHECK_EQ(nv50_disp_wait(&core, never_done, NULL, 4000), -1);                       /* W4 */
+    el = elapsed_since(t0);
+    CHECK(el >= 50000ull && el < 70000ull);
+    CHECK_EQ(state_blocks(), 1);
+    CHECK_EQ(fake_log_count("PDISPLAY state is in the block above"), 3);
+    nv50_disp_attempt_end(&core);
+    CHECK(!core.disp_att_open);
+    CHECK_EQ(nv50_disp_ms(&core, 2000), 2000);          /* no attempt: the wait's own */
+
+    /* a new attempt: the full limit and a new block */
+    nv50_disp_attempt_begin(&core, NV_TRUE, "test 2");
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el >= 2000000ull && el < 2100000ull);
+    CHECK_EQ(state_blocks(), 2);
+    nv50_disp_attempt_end(&core);
+
+    /* the budget: the limit never reaches past it; past it one read */
+    nv50_disp_attempt_begin(&core, NV_TRUE, "test 3");
+    os_sleep_us(NV50_DISP_ATTEMPT_MS * 1000u - 300000u);
+    CHECK(nv50_disp_ms(&core, 2000) <= 300);
+    os_sleep_us(400000u);
+    CHECK_EQ(nv50_disp_ms(&core, 2000), 0);
+    t0 = os_time_us();
+    nv50_ior_power(&core, &d->sor[0], NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE, NV_TRUE);
+    el = elapsed_since(t0);
+    CHECK(el < 1000ull);
+    CHECK_EQ(fake_log_count("are spent"), 1);
+    nv50_disp_attempt_end(&core);
+    fake_reg_sticky(0x61a004, 0);
+    fake_set_reg(0x61a004, 0);
+    fake_set_reg(0x61c030, 0);
+}
+
+/* the engine's registers as a dead engine shows them: every IOR power
+ * word pending, SOR's 0x61c030 bit 28 set, the core channel busy and
+ * running with its state bits set */
+static void fake_dead_engine(void)
+{
+    static const u32 power[] = { 0x61a004, 0x61a804, 0x61b004, 0x61c004, 0x61c804, 0x61e004, 0x61e804, 0x61f004 };
+    u32 i;
+    for (i = 0; i < NV_ARRAY_SIZE(power); i++) {
+        fake_set_reg(power[i], 0x80000000u);
+        fake_reg_sticky(power[i], 0x80000000u);
+    }
+    fake_set_reg(0x61c030, 0x10000000u);
+    fake_set_reg(0x61c830, 0x10000000u);
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    fake_reg_sticky(0x610200, 0x80000000u);
+}
+
+static void fake_dead_engine_off(void)
+{
+    static const u32 power[] = { 0x61a004, 0x61a804, 0x61b004, 0x61c004, 0x61c804, 0x61e004, 0x61e804, 0x61f004 };
+    u32 i;
+    for (i = 0; i < NV_ARRAY_SIZE(power); i++) {
+        fake_reg_sticky(power[i], 0);
+        fake_set_reg(power[i], 0);
+    }
+    fake_set_reg(0x61c030, 0);
+    fake_set_reg(0x61c830, 0);
+    fake_reg_sticky(0x610200, 0);
+    fake_set_reg(0x610200, 0);
+}
+
+/* Test 2: a whole nv50_disp_init on a fake that answers nothing ends
+ * within one attempt's budget (G3: 8 s; today the limits add up) */
+static void test_init_dead(void)
+{
+    u64 t0, el;
+    if (!recov_fresh()) return;
+    nv50_disp_fini(&core);
+    fake_dead_engine();
+    fake_log_clear();
+    t0 = os_time_us();
+    CHECK(nv50_disp_init(&core, NULL) != NV50_OK);
+    el = elapsed_since(t0);
+    CHECK(core.disp == NULL);
+    CHECK(el < 8000000ull);
+    CHECK_EQ(state_blocks(), 1);                         /* the first timeout's; the rest point at it */
+    CHECK(fake_log_count("PDISPLAY state is in the block above") >= 17);
+    fake_dead_engine_off();
+}
+
+/* Test 3: after a stall (no room for 2 s) the next push is refused at
+ * once (G4); a new init clears it */
+static void test_stall_latch(void)
+{
+    struct nv50_disp *d;
+    u64 t0, el;
+    u32 i;
+    if (!(d = recov_fresh())) return;
+    d->core.cur = d->core.put = 10;
+    fake_set_reg(0x640004, 12u << 2);
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    CHECK(d->core.stalled);
+    fake_log_clear();
+    t0 = os_time_us();
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    el = elapsed_since(t0);
+    CHECK(el < 1000ull);
+    CHECK_EQ(state_blocks(), 0);
+    CHECK_EQ(fake_log_count("latched stalled since"), 1);
+    for (i = 0; i < 255; i++) CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    CHECK_EQ(fake_log_count("latched stalled since"), 1);    /* every 256th refusal */
+    CHECK_EQ(nv50_evo_wait(&core, 2), -1);
+    CHECK_EQ(fake_log_count("latched stalled since"), 2);
+    /* the flips, the cursor and the LUT fail at once too */
+    t0 = os_time_us();
+    CHECK(nv50_disp_set_offset(&core, 1, 0x100000) != NV50_OK);
+    CHECK(elapsed_since(t0) < 1000ull);
+    nv50_disp_fini(&core);
+    fake_set_reg(0x640004, 0);
+    CHECK_EQ(nv50_disp_init(&core, NULL), NV50_OK);
+    if (!(d = core.disp)) return;
+    CHECK(!d->core.stalled);
+    CHECK_EQ(nv50_evo_wait(&core, 2), 0);
+}
+
+/* Test 4: the storm guard (G1). A source counted as handled that stays
+ * set after its handler is taken again at once on a level-triggered line;
+ * 1000 such passes in a row and the core polls instead: PMC interrupts off
+ * (irq_service then answers "not ours"), one error block. */
+static void test_storm_guard(void)
+{
+    struct nv50_disp *d;
+    u32 i, n;
+
+    /* INTR_1 bit 4 (a supervisor request) never acked, the PMC bit
+     * following the engine */
+    if (!(d = recov_fresh())) return;
+    CHECK(core.have_irq);
+    fake_pmc_disp_follow(1);
+    fake_set_reg(0x610024, 0x10);
+    fake_reg_sticky(0x610024, 0x10);
+    for (n = 0; n < 999; n++) nv50_intr(&core);
+    CHECK(core.have_irq);                                /* 999 passes: still on the line */
+    CHECK_EQ(fake_reg(0x000140), NV_PMC_INTR_EN_HOST_HARDWARE);
+    nv50_intr(&core);
+    CHECK(!core.have_irq);
+    CHECK_EQ(fake_reg(0x000140), 0);                     /* PMC_INTR_EN_HOST: left unarmed */
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    CHECK_EQ(fake_log_count("intr: PMC_INTR_HOST"), 1);
+    CHECK_EQ(fake_log_count("disp: storm: INTR_0"), 1);
+    CHECK_EQ(fake_log_count("engine up"), 1);
+    CHECK(core.intr_unhandled & 0x04000000u);
+    for (n = 0; n < 5000; n++) nv50_intr(&core);         /* polled from here: no second block */
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    CHECK_EQ(fake_reg(0x000140), 0);
+    fake_reg_sticky(0x610024, 0);
+    fake_set_reg(0x610024, 0);
+
+    /* the same source raised again before every pass but acked each time
+     * (a burst of real requests): never a storm */
+    if (!(d = recov_fresh())) return;
+    fake_pmc_disp_follow(1);
+    for (i = 0; i < 100000; i++) {
+        fake_set_reg(0x610024, 0x10);
+        nv50_intr(&core);
+        d->super_pending = 0;
+    }
+    CHECK(core.have_irq);
+    CHECK_EQ(fake_reg(0x000140), NV_PMC_INTR_EN_HOST_HARDWARE);
+    CHECK_EQ(fake_log_count("intr: STORM"), 0);
+    CHECK_EQ(d->super_seen, 100000);
+    CHECK_EQ(core.intr_stuck_n, 0);
+
+    /* I1a: no owner of the engine (c->disp NULL), the PMC bit stuck */
+    nv50_disp_fini(&core);
+    fake_pmc_disp_follow(0);
+    fake_set_reg(0x000100, 0x04000000u);
+    for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
+    CHECK_EQ(n, 1000);
+    CHECK(!core.have_irq);
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    CHECK_EQ(fake_log_count("not ours (c->disp NULL"), 1);
+    CHECK_EQ(core.disp_orphan_intr, 1000);
+    fake_set_reg(0x000100, 0);
+
+    /* I1b: a released engine, the PMC bit stuck */
+    if (!(d = recov_fresh())) return;
+    nv50_disp_release(&core);
+    CHECK(d->released);
+    fake_log_clear();
+    fake_set_reg(0x000100, 0x04000000u);
+    for (n = 0; n < 1000 && core.have_irq; n++) nv50_intr(&core);
+    CHECK_EQ(n, 1000);
+    CHECK(!core.have_irq);
+    CHECK_EQ(fake_log_count("intr: STORM"), 1);
+    CHECK_EQ(fake_log_count("released to the VBIOS"), 1);
+    CHECK_EQ(d->released_intr, 1000);
+    fake_set_reg(0x000100, 0);
+
+    /* the stick_intr hook (DispTest kind 5): one request held unacked
+     * trips the guard; then the poll takes it, the stage runs, nothing
+     * stays */
+    if (!(d = recov_fresh())) return;
+    fake_pmc_disp_follow(1);
+    nv50_disp_hooks.stick_intr = 1;
+    fake_set_reg(0x610024, 0x10);
+    fake_set_reg(0x610030, 0x10 | 0x20 | 0x80);
+    for (n = 0; n < 2000 && core.have_irq; n++) nv50_intr(&core);
+    CHECK_EQ(n, 1000);
+    CHECK(!core.have_irq);
+    CHECK_EQ(nv50_disp_hooks.stick_intr, 0);
+    CHECK_EQ(fake_log_count("TEST HOOK stick_intr held INTR_1 10 for 1000 passes"), 1);
+    CHECK_EQ(d->stick_bits, 0);
+    CHECK_EQ(d->super_seen, 0);
+    CHECK_EQ(fake_reg(0x610024), 0x10);                  /* still unacked */
+    CHECK_EQ(nv50_disp_super_poll(&core), 0x10);         /* polled: recorded, acked, run */
+    CHECK_EQ(fake_reg(0x610024), 0);
+    CHECK_EQ(fake_reg(0x610030), 0);
+    CHECK_EQ(d->super_run, 1);
+
+    /* the guard's count from the hook (DispTest kind 6) */
+    if (!(d = recov_fresh())) return;
+    fake_pmc_disp_follow(1);
+    nv50_disp_hooks.stuck_passes = 3000;
+    fake_set_reg(0x610024, 0x10);
+    fake_reg_sticky(0x610024, 0x10);
+    for (n = 0; n < 5000 && core.have_irq; n++) nv50_intr(&core);
+    CHECK_EQ(n, 3000);
+    CHECK(!core.have_irq);
+    nv50_disp_hooks.stuck_passes = 0;
+    fake_reg_sticky(0x610024, 0);
+    fake_set_reg(0x610024, 0);
+    fake_pmc_disp_follow(0);
+}
+
+/* Test 5: the tick watches the channel (G6): busy for 100 ticks (2 s)
+ * with nothing recorded is a lost request: one state block, one ack;
+ * busy with a request on its way is nothing */
+static void test_tick_watch(void)
+{
+    struct nv50_disp *d;
+    u32 i, forced;
+
+    if (!(d = recov_fresh())) return;
+    CHECK(core.have_irq);
+    fake_set_reg(0x610200, 0x8b0d001bu);                /* busy, nothing recorded, INTR_1 clear */
+    fake_set_reg(0x610030, 0x2a0);
+    forced = d->super_forced;
+    for (i = 0; i < 99; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 0);                         /* not before 2 s */
+    CHECK_EQ(d->super_forced, forced);
+    vxd_tick();                                          /* the 100th */
+    CHECK_EQ(state_blocks(), 1);
+    CHECK_EQ(d->super_forced, forced + 1);
+    CHECK_EQ(fake_reg(0x610030), 0);
+    CHECK_EQ(fake_log_count("for 100 ticks"), 1);
+    for (i = 0; i < 200; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 1);                         /* once, however long it stays */
+    CHECK_EQ(d->super_forced, forced + 1);
+    /* idle once, then busy again for 2 s: a new watch */
+    fake_set_reg(0x610200, 0x490a001bu);
+    vxd_tick();
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    fake_set_reg(0x610030, 0x2a0);
+    for (i = 0; i < 100; i++) vxd_tick();
+    CHECK_EQ(d->super_forced, forced + 2);
+    /* a supervisor request seen meanwhile resets the count */
+    fake_set_reg(0x610200, 0x490a001bu);
+    vxd_tick();
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    for (i = 0; i < 99; i++) {
+        if (i == 50) d->super_seen++;
+        vxd_tick();
+    }
+    CHECK_EQ(d->super_forced, forced + 2);
+    /* the VBIOS took EVO (INTR_1 bit 8, its INT 10h before our release):
+     * its busy channel is not ours to ack */
+    fake_set_reg(0x610200, 0x490a001bu);
+    vxd_tick();
+    fake_set_reg(0x610200, 0x8d07001bu);
+    fake_set_reg(0x6194e8, 0x00000002);
+    for (i = 0; i < 300; i++) vxd_tick();
+    CHECK_EQ(d->super_forced, forced + 2);
+    fake_set_reg(0x6194e8, 0);
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    /* a released engine: nothing */
+    nv50_disp_release(&core);
+    fake_log_clear();
+    for (i = 0; i < 300; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 0);
+    CHECK_EQ(d->super_forced, forced + 2);
+
+    /* a request on its way (INTR_1 bit 6, the ISR has not run): nothing */
+    if (!(d = recov_fresh())) return;
+    fake_set_reg(0x610200, 0x8b0d001bu);
+    fake_set_reg(0x610030, 0x2b0);
+    fake_set_reg(0x610024, 0x40);
+    forced = d->super_forced;
+    for (i = 0; i < 300; i++) vxd_tick();
+    CHECK_EQ(state_blocks(), 0);
+    CHECK_EQ(d->super_forced, forced);
+    CHECK_EQ(fake_reg(0x610030), 0x2b0);
+    fake_set_reg(0x610024, 0);
+}
+
+/* nv50_disp_reset (rung 3, not on the ladder): nouveau's 0x3c3
+ * sequence, the state logged before it, 20 ms of waits */
+static void test_disp_reset(void)
+{
+    u64 t0;
+    u32 w200, w614100, we18c;
+    if (!recov_fresh()) return;
+    fake_set_reg(0x000200, 0xffffffffu);
+    fake_set_reg(0x614100, 0x10000611u);
+    w200 = fake_reg_writes(0x000200);
+    w614100 = fake_reg_writes(0x614100);
+    we18c = fake_reg_writes(0x00e18c);
+    t0 = os_time_us();
+    nv50_disp_reset(&core);
+    CHECK(elapsed_since(t0) >= 20000ull);
+    CHECK_EQ(fake_reg_writes(0x000200), w200 + 2);       /* PMC_ENABLE bit 30 off, then on */
+    CHECK_EQ(fake_reg(0x000200), 0xffffffffu);
+    CHECK_EQ(fake_reg_writes(0x614100), w614100 + 3);    /* parked, 0x00800018, 0x10000018 */
+    CHECK_EQ(fake_reg(0x614100), 0x10000018u);
+    CHECK_EQ(fake_reg(0x614900), 0x10000018u);
+    CHECK_EQ(fake_reg_writes(0x00e18c), we18c + 2);
+    CHECK_EQ(fake_reg(0x00e18c) & 0x00020000u, 0);
+    CHECK(fake_reg_write_seq(0x00e18c) < fake_reg_write_seq(0x000200));   /* bit 17 off before PDISPLAY comes back */
+    CHECK_EQ(state_blocks(), 1);
+    CHECK(fake_log_count("before the PDISPLAY reset") >= 1);
+    CHECK(core.disp != NULL);                            /* the bookkeeping is the caller's */
+}
+
+static void test_recovery(void)
+{
+    test_waits_loud();
+    test_waits_attempt();
+    test_init_dead();
+    test_stall_latch();
+    test_storm_guard();
+    test_tick_watch();
+    test_disp_reset();
+    fake_pmc_disp_follow(0);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+}
+
 int main(void)
 {
     struct nv50_bios b;
@@ -903,8 +1457,10 @@ int main(void)
     }
     if (load_rom(&b) == 0) test_mode_set_rom(&b);
     else fprintf(stderr, "test_disp: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): mode set test skipped\n");
+    test_recovery();
     nv50_core_fini(&core);
     if (fails) { fprintf(stderr, "test_disp: %d failure(s)\n", fails); return 1; }
-    printf("test_disp: ok\n");
+    if (xfails) printf("test_disp: ok, %d expected failure(s) (gaps a later step closes)\n", xfails);
+    else printf("test_disp: ok\n");
     return 0;
 }
