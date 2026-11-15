@@ -46,6 +46,9 @@ bin $B/inputtest/inputtest.exe BENCH/INPTEST.EXE
 # the BIOS's PCI state from DOS (tools/dos/pcidump; README.TXT section 2)
 tools/dos/pcidump/build.sh >/dev/null
 bin build/dos/pcidump/PCIDUMP.EXE BENCH/PCIDUMP.EXE
+# a DOS program in mode 13h and VBE 0101h, for the full-screen DOS box (tools/dos/vgatest)
+tools/dos/vgatest/build.sh >/dev/null
+bin build/dos/vgatest/VGATEST.EXE BENCH/VGATEST.EXE
 txt drv16/nv50.inf          NV50.INF
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG

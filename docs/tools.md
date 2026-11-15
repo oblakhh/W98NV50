@@ -110,6 +110,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
 | `pcidump/` (`PCIDUMP.EXE`, `PCISET.EXE`, `build.sh`) | 16-bit DOS, Open Watcom. `PCIDUMP`: every PCI function's IDs, BARs, IRQ line and pin, the bridges' bus numbers and I/O/memory windows, 256 bytes of the LPC bridge, every bridge and every card, the LPC PIRQ routing, the `$PIR` table with its checksum and INT 1Ah B10Eh; writes nothing. `PCISET BB:DD.F REG.W VALUE`: single register writes with read-back | current | keep | found why PCI cards hung Windows 98 on the i3 (2026-11-15, install/BAREMETAL.md section 2); `PCIDUMP` is in the bare-metal kit's `BENCH\`. A lesson from that session: the address map changes with the cards in the slots, so ranges for `PCISET` are picked from a dump of the same configuration |
+| `vgatest/` (`VGATEST.EXE`, `build.sh`) | 16-bit DOS, Open Watcom. `VGATEST [seconds] [13]`: colour bars in mode 13h, then in VBE 0101h (640x480x256, banked through 4F05h), then the starting mode again; each step written to port 0xE9 first (QEMU's debugcon in the VM: the last step before a crash is on the host), the INT 10h answers to the screen and `C:\VGATEST.LOG` | current | keep | DOS programs in graphics modes in the full-screen DOS box (open-points section 2); in the kit's `BENCH\`. Its first build trashed the DOS box's memory through an Open Watcom `-ox` miscompile (issues/, 2026-11-15); the drawing builds its far pointers per row since |
 
 ### tools/win98/ (guest side)
 
