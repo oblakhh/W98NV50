@@ -1388,6 +1388,34 @@ static void test_tick_watch(void)
     fake_set_reg(0x610024, 0);
 }
 
+/* nv50_disp_reset (rung 3, not on the ladder): nouveau's 0x3c3
+ * sequence, the state logged before it, 20 ms of waits */
+static void test_disp_reset(void)
+{
+    u64 t0;
+    u32 w200, w614100, we18c;
+    if (!recov_fresh()) return;
+    fake_set_reg(0x000200, 0xffffffffu);
+    fake_set_reg(0x614100, 0x10000611u);
+    w200 = fake_reg_writes(0x000200);
+    w614100 = fake_reg_writes(0x614100);
+    we18c = fake_reg_writes(0x00e18c);
+    t0 = os_time_us();
+    nv50_disp_reset(&core);
+    CHECK(elapsed_since(t0) >= 20000ull);
+    CHECK_EQ(fake_reg_writes(0x000200), w200 + 2);       /* PMC_ENABLE bit 30 off, then on */
+    CHECK_EQ(fake_reg(0x000200), 0xffffffffu);
+    CHECK_EQ(fake_reg_writes(0x614100), w614100 + 3);    /* parked, 0x00800018, 0x10000018 */
+    CHECK_EQ(fake_reg(0x614100), 0x10000018u);
+    CHECK_EQ(fake_reg(0x614900), 0x10000018u);
+    CHECK_EQ(fake_reg_writes(0x00e18c), we18c + 2);
+    CHECK_EQ(fake_reg(0x00e18c) & 0x00020000u, 0);
+    CHECK(fake_reg_write_seq(0x00e18c) < fake_reg_write_seq(0x000200));   /* bit 17 off before PDISPLAY comes back */
+    CHECK_EQ(state_blocks(), 1);
+    CHECK(fake_log_count("before the PDISPLAY reset") >= 1);
+    CHECK(core.disp != NULL);                            /* the bookkeeping is the caller's */
+}
+
 static void test_recovery(void)
 {
     test_waits_loud();
@@ -1396,6 +1424,7 @@ static void test_recovery(void)
     test_stall_latch();
     test_storm_guard();
     test_tick_watch();
+    test_disp_reset();
     fake_pmc_disp_follow(0);
     memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
 }

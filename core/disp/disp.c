@@ -1120,6 +1120,29 @@ nv_bool nv50_disp_release(struct nv50_core *c)
     return idle;
 }
 
+void nv50_disp_reset(struct nv50_core *c)
+{
+    nv50_disp_log_state(c, "before the PDISPLAY reset");
+    os_warn("disp: PDISPLAY reset (unmeasured, the plan's M1/M2): VPLLs parked, 0x00e18c bit 17, PMC_ENABLE bit 30 off "
+            "for 10 ms, then the VPLL words");
+    NV_SRC("subdev/bios/init.c:1640-1651 init_io 0x3c3 (the NV50 display reset)");
+    nv_mask(c, 0x614100, 0xf0800000u, 0x00800000u);
+    nv_mask(c, 0x00e18c, 0x00020000u, 0x00020000u);
+    nv_mask(c, 0x614900, 0xf0800000u, 0x00800000u);
+    nv_mask(c, 0x000200, 0x40000000u, 0x00000000u);
+    os_sleep_us(10000);
+    nv_mask(c, 0x00e18c, 0x00020000u, 0x00000000u);
+    nv_mask(c, 0x000200, 0x40000000u, 0x40000000u);
+    nv_wr32(c, 0x614100, 0x00800018u);
+    nv_wr32(c, 0x614900, 0x00800018u);
+    os_sleep_us(10000);
+    nv_wr32(c, 0x614100, 0x10000018u);
+    nv_wr32(c, 0x614900, 0x10000018u);
+    os_warn("disp: after the PDISPLAY reset: 0x610200 %08x 0x610030 %08x 0x6194e8 %08x 0x610010 %08x PMC_ENABLE %08x "
+            "INTR_1 %08x", nv_rd32(c, 0x610200), nv_rd32(c, NV50_PDISP_SUPERVISOR), nv_rd32(c, NV50_PDISP_VBIOS_HANDOVER),
+            nv_rd32(c, 0x610010), nv_rd32(c, 0x000200), nv_rd32(c, NV_PDISPLAY_INTR_1));
+}
+
 void nv50_disp_mem_free(struct nv50_core *c)
 {
     struct nv50_disp *d = c->disp_mem;

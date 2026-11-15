@@ -58,6 +58,13 @@ what follows is what the code does now.
   (`nv50_disp_watch`: busy at every tick for 2 s with nothing recorded is
   a lost request, logged and acked once). It starts with a MODE_SET that
   succeeded and stops with one that failed or with MODE_RELEASE.
+- **Display recovery test switches** (docs/plans/display-recovery-plan.md
+  section 9, `ioctl.c` `disp_test_switches`): `DispTest` (kind << 8 |
+  count, armed once per value: fail_set, early_take, fail_init, skip_super,
+  stick_intr, the storm guard's count) and `DispFallback` (the mode set's
+  give-up B: 0 re-init and LEAVE, 1 FULL, 2 LEAVE as it is) under
+  `HKLM\Software\nvlegacy\nv50`, read at every MODE_SET; docs/testing.md
+  2.3 has the kinds.
 - **Interrupt storms.** A source a handler counted as handled that stays
   set for 1000 passes in a row trips the storm guard (`core/intr.c`, an
   `intr: STORM` block): PMC interrupts stay off, `irq_service` answers

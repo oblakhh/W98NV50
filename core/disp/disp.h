@@ -316,6 +316,18 @@ void nv50_disp_fini(struct nv50_core *c);
  * line. Not under os_lock. NV_FALSE when the channel was still busy after
  * the drain (logged with the state; the next mode set checks it). */
 nv_bool nv50_disp_release(struct nv50_core *c);
+/* The PDISPLAY reset (docs/plans/display-recovery-plan.md rung 3, for the
+ * measurements M1/M2; unmeasured and NOT on the mode set's ladder):
+ * nouveau's sequence its script interpreter runs for the POST's INIT_IO
+ * on port 0x3c3 (nvkm/subdev/bios/init.c:1640-1651, ours core/bios/init.c
+ * init_io): VPLL 0x614100 and 0x614900 parked, 0x00e18c bit 17,
+ * PMC_ENABLE bit 30 (PDISPLAY) off, 10 ms, on, the PLL words, 10 ms. The
+ * PDISPLAY state is logged before (rule 7), 0x610200, 0x610030, 0x6194e8,
+ * 0x610010 and PMC_ENABLE after. Resets the VPLLs under a running raster.
+ * c->disp's bookkeeping is not touched: with the engine up the caller
+ * finishes it and initialises it again (the plan's rung 1). nv50tool
+ * disp-reset runs it alone. */
+void nv50_disp_reset(struct nv50_core *c);
 /* The core's fini: frees c->disp_mem (instance block, RAMHT, ctxdmas,
  * push buffer, notifier). After nv50_disp_fini, while instmem is up. */
 void nv50_disp_mem_free(struct nv50_core *c);

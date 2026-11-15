@@ -268,8 +268,9 @@ framebuffer through the LUT and `--cursor quad|arrow|ibeam|mixed|colour
 raw composition test image, the others go through `nv50_cursor_convert`;
 `--curs-walk` moves it around and past the edges during the hold); both take `--cycles N` (fini + init, and the mode
 set, N times in one process), `--keep` (the channel left running at
-exit so the picture stays), `--fail-init N` and `--skip-super N` (the
-test hooks).
+exit so the picture stays), `--fail-init N`, `--skip-super N`,
+`--fail-set N`, `--early-take`, `--stick-intr` and `--fallback 0|1|2` (the
+test hooks); `disp-reset` (nouveau's PDISPLAY reset alone).
 
 Loud waits and recovery (`docs/plans/display-recovery-plan.md`; the
 numbers it leaves to measurement are its defaults, marked unmeasured in
@@ -314,6 +315,10 @@ the code):
   hooks `fail_set` (a set fails before it pushes), `early_take` (the
   init's idle wait takes the first idle read, nouveau's), and
   `fail_init_count` (`fail_init` for N inits only).
+- The PDISPLAY reset (`nv50_disp_reset`, rung 3 for the plan's M1/M2,
+  not on the ladder): nouveau's 0x3c3 sequence of the POST (VPLLs parked,
+  0x00e18c bit 17, PMC_ENABLE bit 30 off for 10 ms), the state logged
+  before; `nv50tool disp-reset` runs it alone.
 - The time budget (G2, G3; `disp.c` `nv50_disp_attempt_begin`,
   `nv50_disp_ms`, `nv50_disp_timeout`): every wait W1-W12 of the plan's
   inventory (IOR power, 0x61c030, the handover, the notifier wait, the
