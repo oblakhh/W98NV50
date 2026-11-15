@@ -1,6 +1,8 @@
 #!/bin/sh
 # winupdate.sh HOST KEYFILE - put the current build's driver files on a PC that runs
-# nvagent (tools/remote/README.md) and restart it into them.
+# nvagent (tools/remote/README.md) and restart it into them. BUILD=DIR takes the
+# files from another build directory (default build/win98), e.g. an older commit's
+# worktree for an A/B comparison.
 #
 # The four files in C:\WINDOWS\SYSTEM are in use while Windows runs, so each one
 # that differs from build/win98 goes to C:\NVUPD\ and into C:\WINDOWS\WININIT.INI's
@@ -15,6 +17,7 @@
 cd "$(dirname "$0")/../.." || exit 1
 [ $# -eq 2 ] || { echo "usage: $0 HOST KEYFILE" >&2; exit 2; }
 R="python3 tools/remote/nvremote.py --host $1 --key $2 --timeout 30"
+B=${BUILD:-build/win98}
 T=tmp/winupdate
 mkdir -p $T
 FILES="drv16/nv50.drv:NV50.DRV vxd/nv50core.vxd:NV50CORE.VXD hal32/nv50hal.dll:NV50HAL.DLL tab32/nv50cpl.dll:NV50CPL.DLL"
@@ -27,7 +30,7 @@ ini=$T/WININIT.INI
 printf '[rename]\r\n' > $ini
 n=0
 for f in $FILES; do
-  src=build/win98/${f%%:*}; name=${f##*:}
+  src=$B/${f%%:*}; name=${f##*:}
   [ -f "$src" ] || { echo "winupdate: missing $src (make win98)"; exit 1; }
   $R get "C:\\WINDOWS\\SYSTEM\\$name" $T/cur-$name >/dev/null 2>&1
   if cmp -s $T/cur-$name "$src"; then echo "$name: unchanged"; continue; fi
@@ -53,6 +56,6 @@ rc=0
 for f in $FILES; do
   name=${f##*:}
   $R get "C:\\WINDOWS\\SYSTEM\\$name" $T/now-$name >/dev/null 2>&1
-  cmp -s $T/now-$name build/win98/${f%%:*} && echo "$name: the build's" || { echo "$name: NOT the build's"; rc=1; }
+  cmp -s $T/now-$name $B/${f%%:*} && echo "$name: the build's" || { echo "$name: NOT the build's"; rc=1; }
 done
 exit $rc
