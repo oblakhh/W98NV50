@@ -26,15 +26,36 @@ THE SOFTWARE.
  *
  * Modified for nvlegacy (drv16/FORKED.md): the escapes a plain display
  * driver answers; DCICOMMAND (the DirectDraw hand-off) comes back with
- * the HAL in phase 3, the OpenGL/FBHDA/TV-out escapes are not ours.
+ * the HAL in phase 3, the FBHDA/TV-out escapes are not ours.
+ *
+ * OPENGL_GETINFO (phase 8, docs/plans/opengl-plan.md 2.1 and G2): Windows
+ * 98 SE's OPENGL32.DLL (NT 4's, 4.0.1381.4) asks the display driver for
+ * its installable client driver: ExtEscape(QUERYESCSUPPORT) for 0x1101
+ * must answer above 0, then ExtEscape(0x1101) with 4 input bytes (a zero
+ * DWORD) and a 532-byte output buffer, which it reads as
+ *   long version         must be 2
+ *   long driver_version  passed to the ICD's DrvValidateVersion
+ *   char name[]          single bytes on Windows 9x, the value name under
+ *                        HKLM\Software\Microsoft\Windows\CurrentVersion\
+ *                        OpenGLDrivers (nv50.inf), whose string is the DLL
+ * (read from the DLL's code, docs/ddi/runtime.md 15a).
  */
 
 #include "nv50drv.h"
 #include "ddhandoff9x.h"
+#include <string.h>     /* _fmemcpy */
 
 #ifndef QUERYESCSUPPORT
 #define QUERYESCSUPPORT 8
 #endif
+
+#define OPENGL_GETINFO  0x1101
+
+static const struct {
+  long version;
+  long driver_version;
+  char name[8];
+} opengl_icd = { 2, NV50_GL_DRIVER_VERSION, NV50_GL_ICD_NAME };
 
 LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
   LPVOID lpInput, LPVOID lpOutput)
@@ -62,6 +83,7 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
         case NV50_ESC_TRAP:
         case NV50_ESC_DISPSTART:
         case NV50_ESC_SETTINGS:
+        case OPENGL_GETINFO:
           rc = 1;
           break;
         default:
@@ -88,6 +110,13 @@ LONG WINAPI __loadds Control(LPVOID lpDevice, UINT function,
       dbg_printf("QUERYDIBSUPPORT -> DIB\n");
       return DIB_Control(lpDevice, function, lpInput, lpOutput);
     } /* QUERYDIBSUPPORT */
+    case OPENGL_GETINFO:    /* nvlegacy: the OpenGL ICD's name for OPENGL32.DLL */
+      if (lpOutput) {
+        _fmemcpy(lpOutput, &opengl_icd, sizeof opengl_icd);
+        dbg_printf("OPENGL_GETINFO: " NV50_GL_ICD_NAME "\n");
+        rc = 1;
+      }
+      break;
     case DCICOMMAND:        /* nvlegacy: DirectDraw hand-off */
       rc = dd_command( lpInput, lpOutput );
       break;

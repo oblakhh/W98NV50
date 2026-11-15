@@ -169,6 +169,11 @@ BOOL accel_trap_test(void);
 #define NV50_ESCS_INI_OUT   0x04        /* API 8 (SYSTEM.INI Outputs); never set since API 9 */
 #define NV50_ESCS_NOTNATIVE 0x08        /* the VBE path: the policy does not apply */
 #define NV50_ESCS_NEXTBOOT  0x10        /* API 9: the new primary cannot take the desktop mode: stored, applies at the next start */
+/* The OpenGL ICD as OPENGL_GETINFO (control.c) names it: the value under
+ * OpenGLDrivers that nv50.inf writes, and the number nv50gl.dll's
+ * DrvValidateVersion expects (gl32/icd.c). */
+#define NV50_GL_ICD_NAME        "NV50GL"
+#define NV50_GL_DRIVER_VERSION  1
 extern BOOL accel_busy;                 /* work submitted since the last accel_sync */
 
 /* scrsw.c */
