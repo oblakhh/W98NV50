@@ -7,7 +7,7 @@
 #
 # FreeDOS 1.3's kernel and FreeCOM come from ibiblio once and are kept in
 # build/dos/freedos/; GRUB (i386-pc, its `freedos` loader) boots the kernel
-# from a FAT16 disk holding LFBTEST.EXE, DOS4GW.EXE and an AUTOEXEC.BAT
+# from a FAT16 disk holding LFBTEST.EXE (DOS/32A bound in) and an AUTOEXEC.BAT
 # that runs `LFBTEST 4`, `LFBTEST 4 101` and `LFBTEST 2 1FF` (no such mode:
 # exit 4). Output in build/dos/lfbtest/selftest/: e9.log (the steps),
 # LFBTEST.LOG (the answers), shotNN.ppm (a screendump a second).
@@ -47,7 +47,7 @@ printf '@ECHO OFF\r\nC:\r\nCD \\\r\nLFBTEST 4\r\nLFBTEST 4 101\r\nLFBTEST 2 1FF\
 truncate -s 64M "$OUT/disk.img"
 echo 'start=2048, type=6, bootable' | sfdisk -q "$OUT/disk.img"
 mkfs.fat -F 16 --offset 2048 -h 2048 -g 16/63 -n LFBTEST "$OUT/disk.img" $((64 * 1024 - 1024)) >/dev/null
-mcopy -i "$OUT/disk.img@@1M" "$OUT"/files/* "$REPO/build/dos/lfbtest/LFBTEST.EXE" "$REPO/build/dos/lfbtest/DOS4GW.EXE" ::
+mcopy -i "$OUT/disk.img@@1M" "$OUT"/files/* "$REPO/build/dos/lfbtest/LFBTEST.EXE" ::
 
 ACCEL=tcg; [ -w /dev/kvm ] && ACCEL=kvm
 nice -n 19 timeout 60 qemu-system-i386 -machine pc,accel=$ACCEL -smp 1 -m 32 -nodefaults -vga std -display none \

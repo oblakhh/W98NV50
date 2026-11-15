@@ -199,8 +199,10 @@ boot (see section 8).
 
 The DOS programs in `BENCH\` (`VGATEST`, `LFBTEST`) write their answers
 to the screen and to `C:\VGATEST.LOG` and `C:\LFBTEST.LOG` instead.
-`LFBTEST` needs `DOS4GW.EXE` from the same folder: start it from there
-(`CD C:\NVLEGACY\BENCH`, then `LFBTEST`).
+`LFBTEST` is a 32-bit program with its DOS extender built in (start it
+from a windowed MS-DOS Prompt or the DOS games boot: `LFBTEST 10`, or
+`LFBTEST 10 101` for 8 bpp). This product uses DOS/32 Advanced DOS Extender
+technology; its licence and copyright notice are `BENCH\DOS32A.TXT`.
 
 ## 7. The log on a serial cable (later)
 

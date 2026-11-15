@@ -199,7 +199,18 @@ repaints "looked right" after our init has no evidence behind it that
 distinguishes the two memories. Not seen with eyes: a DOS program in an
 LFB mode on the monitor.
 
-**The alias, 2026-11-15: written, not yet run on the card.**
+**The alias, 2026-11-15: verified on the i3 (card A).** `LFBTEST` (DOS/32A
+build) in a full-screen DOS box under Windows: modes 101h (640x480x8) and
+112h (640x480x32), PhysBasePtr `f7000000` = BAR3 + 16 MiB there too, 4F02h
+answers 004F, the capture card shows the 15 palette bars and the eight
+colour bars in their white frame for the hold, the desktop comes back.
+With the previous driver (BAR3 + 16 MiB in the carve-out) the same modes
+gave **no signal at all** (capture card) for the whole hold, while
+`VGATEST`'s banked 101h on the same boot showed its bars: the VBIOS's
+linear mode set itself needs its aperture to reach VRAM 0, not only the
+program's drawing. Modes 115h (800x600x32) and 118h were not usable for
+the comparison (118h: attribute bit 0 clear; 115h no signal before the
+fix, not tried after).
 `nv50_bar_init` maps BAR3 [16 MiB, 32 MiB) onto VRAM [0, 16 MiB)
 (`NV50_BAR3_VBE_OFFSET`, `core/bar.c`), the alias the BARs' linear mode
 has, and the carve-out gets BAR3's lower 16 MiB: 16 MiB at VRAM

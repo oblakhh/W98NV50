@@ -345,27 +345,13 @@ Also in this track:
   0x9084 after each register to get the full set; then decide whether the
   dump skips the holes or reads them and acks (0x1100 bit 3 is what nouveau
   writes, bus/nv50.c:68).
-- **A VBE linear framebuffer under our driver: written, to verify**
-  (2026-11-15). Every mode's PhysBasePtr is 0xFB000000 = BAR3 + 16 MiB,
-  VRAM 0 while the BARs are linear and, measured the same day, the upper
-  half of the then 32 MiB instance-memory carve-out (VRAM `3ef00000` on)
-  once `nv50_core_init` had made BAR3 a VM (`docs/hw/display.md` "Framebuffer
-  address"): a DOS program in an LFB mode in a full-screen DOS box drew
-  into the carve-out while the VBIOS scanned out VRAM 0. Banked modes
-  work and are not touched. Now `nv50_bar_init` maps BAR3 [16 MiB,
-  32 MiB) onto VRAM [0, 16 MiB), the VBIOS's own alias, and the carve-out
-  is BAR3's lower 16 MiB (16 MiB at VRAM `3ef00000`, the top unchanged;
-  a Windows session used 3.8 MiB); unit-tested on the fake card and in
-  simgpu (`docs/hw/bringup.md` "Instance memory and the VRAM heap"). The
-  alias exposes the VBIOS's first 256 KiB to DOS programs exactly as the
-  VBIOS's own state does. To verify: `nv50tool vbe-fb` on the card
-  ("BAR3 + 16 MiB is VRAM 0 at 6 of 6 offsets" after init), then `LFBTEST`
-  (`tools/dos/lfbtest`, from `BENCH\` with `DOS4GW.EXE`) in a
-  full-screen DOS box in the VM and on the i3: the eight bars in a white
-  frame on the monitor, `PhysBasePtr = BAR3 + 1000000` in
-  `C:\LFBTEST.LOG`, the desktop back afterwards; and a session's
-  instance memory staying well inside 16 MiB (the `instmem:` and `bar:`
-  init lines).
+- **A VBE linear framebuffer under our driver**: verified on the i3
+  (2026-11-15, card A, `docs/hw/display.md` "Framebuffer address"): with
+  BAR3's VBE alias `LFBTEST` shows its bars in modes 101h and 112h in a
+  full-screen DOS box; without it those modes gave no signal at all. Left:
+  `nv50tool vbe-fb` and `make hw-test` on card B, the VM's gates with the
+  16 MiB carve-out, and a session's instance-memory use against the 16 MiB
+  (the `instmem:` init line).
 - **VGA DAC writes in direct-colour VBE modes**: answered for 8 bpp
   (palette through the DAC works); open for 16/32 bpp gamma. Moot on the
   native path.

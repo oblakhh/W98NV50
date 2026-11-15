@@ -53,7 +53,7 @@ bin build/dos/vgatest/VGATEST.EXE BENCH/VGATEST.EXE
 # the DOS/4GW extender goes next to it (run it from BENCH\)
 tools/dos/lfbtest/build.sh >/dev/null
 bin build/dos/lfbtest/LFBTEST.EXE BENCH/LFBTEST.EXE
-bin build/dos/lfbtest/DOS4GW.EXE BENCH/DOS4GW.EXE
+txt build/dos/lfbtest/DOS32A.TXT BENCH/DOS32A.TXT
 txt drv16/nv50.inf          NV50.INF
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG

@@ -33,8 +33,8 @@
  * the VBIOS's cleared framebuffer (black) instead: the bars went into the
  * driver's instance memory.
  *
- * 32-bit DOS, Open Watcom, DOS/4GW (build.sh); DOS4GW.EXE must be in the
- * current directory, in DOS4GPATH or in PATH.
+ * 32-bit DOS, Open Watcom, DOS/32A bound in (build.sh; DOS/4GW stops in a
+ * Windows 98 DOS box on a 4 GB PC with "not enough memory").
  */
 #include <stdio.h>
 #include <stdlib.h>
