@@ -63,12 +63,21 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      release comes after the VBIOS's takeover and that works. Whether a
      mini-VDD narrows the VDD's blank fill of the pages 0xB8-0xC7
      (`docs/ddi/runtime.md` section 13) is not known;
-   - DOS programs in graphics modes (mode 13h, VBE) full screen and a
-     DOS box started full screen by a PIF were not tried beyond the
-     MS-DOS Prompt;
-   - a native mode set that fails twice still ends dark: the VBE
-     fallback's 4F02 answers 014F after the FULL release and the shutdown
-     then hangs (`docs/hw/display.md` "Recovering a wedged engine").
+   - DOS programs in graphics modes: `VGATEST` (tools/dos/vgatest) in the
+     VM, started windowed, goes full screen, draws in mode 13h and in VBE
+     0101h banked, and the desktop comes back (MODE_SET 0); then, back in
+     its window after the return to text mode, its INT 10h AH=0Fh dies
+     on "an invalid instruction" at C000:E570, inside the VBIOS image at
+     bytes that are data (2026-11-15). Whether that is the VM's ROM
+     shadow (QEMU's, kept by romguard) or happens on the i3 too is the
+     next run there; a DOS box started full screen by a PIF is untried;
+   - a native mode set that fails twice ended dark: the VBE fallback's
+     4F02 answered 014F after the FULL release and the shutdown then hung
+     (`docs/hw/display.md` "Recovering a wedged engine"). The new give-up
+     (B: an engine re-initialised without a mode, released LEAVE;
+     `DispFallback` 0/1/2 chooses) is in since 2026-11-15; which one
+     lights the screen is M3 of the recovery plan, to be seen with the
+     capture card (the i3).
 
 Also in this track:
 
@@ -123,6 +132,17 @@ Also in this track:
   Linux cleared it. Every display-engine wait in the VxD path needs a
   timeout that logs the PDISPLAY state, and the engine should recover
   (fini + re-init) instead of hanging.
+  Since 2026-11-15 every display wait is bounded per attempt (8 s), logs
+  the PDISPLAY state, and a failed set or init goes through a recovery
+  ladder; an interrupt that never drops trips a storm guard
+  (docs/plans/display-recovery-plan.md, merged b556be2). In the VM
+  (plan section 11): the gates and 12 DOS box round trips with no new
+  line; `DispTest` 0x020C (early take) 6 of 12 re-takes died and came
+  back through rung 1; 0x0301-0x0303 (an init failing at each step)
+  rung 1, mode up; 0x0501 (a stuck INTR_1 bit) the guard after 998
+  passes, then polled, `ddtest desktop` 0 failures. Left: the card's
+  runs (plan section 12, the reproduction of this item), the i3's.
+
 - **GDI and DirectDraw channels** are ordered only by waits on each
   other's fences; a shared lock between nv50.drv and the HAL was left for
   when measurements ask for it.
