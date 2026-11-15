@@ -52,6 +52,14 @@ int main(void)
     /* rule 1: no extension yet */
     CHECK(!strcmp((const char *)G(GetString)(GL_EXTENSIONS), ""));
     CHECK(gl_drv_get_proc("glLockArraysEXT") == NULL && gl_drv_get_proc("glActiveTextureARB") == NULL);
+    /* the extension entries of glext.in: all there, none handed out while
+     * their extension is pending (test_gl_arrays: under GL_OPT_EXT_TEST) */
+    CHECK(GL_X_COUNT == 38 && gl_ext_names[GL_X_COUNT] == NULL);
+    for (i = 0; i < GL_X_COUNT; i++) {
+        CHECKF(gl_ext_table[i] != NULL && !strncmp(gl_ext_names[i], "gl", 2), "extension entry %u", i);
+        CHECKF(gl_drv_get_proc(gl_ext_names[i]) == NULL, "%s handed out", gl_ext_names[i]);
+        for (j = 0; j < i; j++) CHECK(gl_ext_table[j] != gl_ext_table[i]);
+    }
     CHECK(!strncmp((const char *)G(GetString)(GL_VERSION), "1.1.0 ", 6));
     CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nvlegacy"));
     CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nvlegacy GeForce GTS 250 (NV92)"));

@@ -124,6 +124,94 @@ static void do_blit(struct fake *f)
     f->blits++;
 }
 
+/* ------------------------------------------------------------ the vertex fetch */
+
+static void draw_index(struct fake *f, u32 idx)
+{
+    struct fake_draw *d = &f->draw;
+    if (d->n == d->cap) {
+        u32 cap = d->cap ? d->cap * 2 : 1024;
+        u32 *ni = (u32 *)realloc(d->index, cap * sizeof *ni);
+        float (*na)[16][4];
+        if (!ni) return;
+        d->index = ni;
+        na = (float (*)[16][4])realloc(d->attr, cap * sizeof *na);
+        if (!na) return;
+        d->attr = na;
+        d->cap = cap;
+    }
+    d->index[d->n++] = idx;
+}
+
+static float f32_of(u32 v)
+{
+    float x;
+    memcpy(&x, &v, 4);
+    return x;
+}
+
+/* attribute a of vertex idx as the bound arrays deliver it */
+static void fetch_attr(struct fake *f, u32 a, u32 idx, float o[4])
+{
+    const u32 *m = f->last[NV50_SUBCH_3D];
+    u32 at = m[NV50_3D_VERTEX_ARRAY_ATTRIB(a) / 4], b, fe, stride, ncomp, csize, k;
+    u32 fmt = at & NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT__MASK, type = at & NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE__MASK;
+    u64 start, limit, addr;
+    const u8 *p;
+    o[0] = o[1] = o[2] = 0.0f;
+    o[3] = 1.0f;
+    if (at & NV50_3D_VERTEX_ARRAY_ATTRIB_CONST) {
+        for (k = 0; k < 4; k++) o[k] = f32_of(m[NV50_3D_VTX_ATTR_4F_X(a) / 4 + k]);
+        return;
+    }
+    b = at & NV50_3D_VERTEX_ARRAY_ATTRIB_BUFFER__MASK;
+    fe = m[NV50_3D_VERTEX_ARRAY_FETCH(b) / 4];
+    if (!(fe & NV50_3D_VERTEX_ARRAY_FETCH_ENABLE)) {
+        f->draw.off++;
+        return;
+    }
+    stride = fe & NV50_3D_VERTEX_ARRAY_FETCH_STRIDE__MASK;
+    start = (u64)m[NV50_3D_VERTEX_ARRAY_START_HIGH(b) / 4] << 32 | m[NV50_3D_VERTEX_ARRAY_START_LOW(b) / 4];
+    limit = (u64)m[NV50_3D_VERTEX_ARRAY_LIMIT_HIGH(b) / 4] << 32 | m[NV50_3D_VERTEX_ARRAY_LIMIT_LOW(b) / 4];
+    switch (fmt) {
+    case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32_32: ncomp = 4; csize = 4; break;
+    case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32: ncomp = 3; csize = 4; break;
+    case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32: ncomp = 2; csize = 4; break;
+    case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32: ncomp = 1; csize = 4; break;
+    case NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8: ncomp = 4; csize = 1; break;
+    default: f->draw.badfmt++; return;
+    }
+    if ((csize == 4 && type != NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT) ||
+        (csize == 1 && type != NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)) {
+        f->draw.badfmt++;
+        return;
+    }
+    addr = start + (u64)idx * stride + ((at & NV50_3D_VERTEX_ARRAY_ATTRIB_OFFSET__MASK) >> NV50_3D_VERTEX_ARRAY_ATTRIB_OFFSET__SHIFT);
+    if (addr + ncomp * csize - 1 > limit || !(p = (const u8 *)fake_cpu(f, addr)) || !fake_cpu(f, addr + ncomp * csize - 1)) {
+        f->draw.oob++;
+        o[0] = o[1] = o[2] = o[3] = 0.0f;
+        return;
+    }
+    for (k = 0; k < ncomp; k++) {
+        if (csize == 4) {
+            u32 v;
+            memcpy(&v, p + 4 * k, 4);
+            o[k] = f32_of(v);
+        } else {
+            o[k] = p[k] / 255.0f;
+        }
+    }
+}
+
+static void draw_end(struct fake *f)
+{
+    struct fake_draw *d = &f->draw;
+    u32 i, a;
+    for (i = 0; i < d->n; i++)
+        for (a = 0; a < 16; a++) fetch_attr(f, a, d->index[i], d->attr[i][a]);
+    d->draws++;
+}
+
 /* ------------------------------------------------------------ the decoder */
 
 static void record(struct fake *f, u32 subc, u32 mthd, u32 val)
@@ -143,6 +231,34 @@ static void record(struct fake *f, u32 subc, u32 mthd, u32 val)
     f->nlog++;
     if (subc == NV50_SUBCH_3D && mthd == NV50_3D_CLEAR_BUFFERS) do_clear(f, val);
     if (subc == NV50_SUBCH_2D && mthd == NV50_2D_BLIT_SRC_Y_INT) do_blit(f);
+    if (subc == NV50_SUBCH_3D) {
+        u32 k;
+        switch (mthd) {
+        case NV50_3D_VERTEX_BEGIN_GL:
+            f->in_draw = 1;
+            f->draw.prim = val;
+            f->draw.n = 0;
+            f->draw.oob = f->draw.off = f->draw.badfmt = 0;
+            break;
+        case NV50_3D_VB_ELEMENT_U32:
+            if (f->in_draw) draw_index(f, val);
+            break;
+        case NV50_3D_VB_ELEMENT_U16:
+            if (f->in_draw) {
+                draw_index(f, val & 0xffffu);
+                draw_index(f, val >> 16);
+            }
+            break;
+        case NV50_3D_VERTEX_BUFFER_COUNT:
+            if (f->in_draw)
+                for (k = 0; k < val; k++) draw_index(f, f->last[NV50_SUBCH_3D][NV50_3D_VERTEX_BUFFER_FIRST / 4] + k);
+            break;
+        case NV50_3D_VERTEX_END_GL:
+            if (f->in_draw) draw_end(f);
+            f->in_draw = 0;
+            break;
+        }
+    }
 }
 
 static void decode(struct fake *f, const u32 *w, u32 n)
@@ -289,6 +405,9 @@ void fake_fini(struct fake *f)
     free(f->log);
     f->log = NULL;
     f->nlog = f->caplog = 0;
+    free(f->draw.index);
+    free(f->draw.attr);
+    memset(&f->draw, 0, sizeof f->draw);
 }
 
 void fake_log_reset(struct fake *f)

@@ -43,12 +43,21 @@ static void paint(int w, int h)
 
 static void run(u32 color)
 {
-    static const GLenum fmts[8] = { GL_RGBA, GL_RGB, GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA, GL_LUMINANCE, GL_LUMINANCE_ALPHA };
-    static const u32 nc[8] = { 4, 3, 1, 1, 1, 1, 1, 2 };
+    /* with GL_EXT_bgra's two (pending: the run is under GL_OPT_EXT_TEST) */
+    static const GLenum fmts[10] = { GL_RGBA, GL_RGB, GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA, GL_LUMINANCE, GL_LUMINANCE_ALPHA,
+                                     GL_BGR_EXT, GL_BGRA_EXT };
+    static const u32 nc[10] = { 4, 3, 1, 1, 1, 1, 1, 2, 3, 4 };
     static unsigned char buf[64 * 64 * 16 + 256];
     int w = 37, h = 23, bits[4], x, y;
     u32 f, t, a;
     CHECK(setup((u32)w, (u32)h, color, 24, 8) == 0);
+    /* GL_EXT_bgra not reported: its formats are refused */
+    G(ReadPixels)(0, 0, 1, 1, GL_BGRA_EXT, GL_UNSIGNED_BYTE, buf);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    teardown();
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup((u32)w, (u32)h, color, 24, 8) == 0);
+    setup_opts = 0;
     bits[0] = bits[2] = color == GL_DRV_COLOR_B5G6R5 ? 5 : 8;
     bits[1] = color == GL_DRV_COLOR_B5G6R5 ? 6 : 8;
     bits[3] = color == GL_DRV_COLOR_B5G6R5 ? 0 : 8;
@@ -68,7 +77,7 @@ static void run(u32 color)
         CHECKF(bad == 0, "format %u: %d components wrong", color, bad);
     }
     /* sub-rectangles, every format, both types, every alignment */
-    for (f = 0; f < 8; f++)
+    for (f = 0; f < 10; f++)
         for (t = 0; t < 2; t++)
             for (a = 1; a <= 8; a *= 2) {
                 int rx = 3, ry = 5, rw = 13, rh = 7, bad = 0;
@@ -97,6 +106,8 @@ static void run(u32 color)
                             case GL_BLUE: o[0] = v[2]; break;
                             case GL_ALPHA: o[0] = v[3]; break;
                             case GL_LUMINANCE: o[0] = l; break;
+                            case GL_BGR_EXT: o[0] = v[2]; o[1] = v[1]; o[2] = v[0]; break;
+                            case GL_BGRA_EXT: o[0] = v[2]; o[1] = v[1]; o[2] = v[0]; o[3] = v[3]; break;
                             default: o[0] = l; o[1] = v[3]; break;
                             }
                             for (k = 0; k < nc[f]; k++) {
