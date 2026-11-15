@@ -43,7 +43,11 @@ in this order:
      `test_logring` (the VxD's log ring), `test_mmu` (page tables against
      rnndb's fields), `test_msaa` (the multisampling model against Mesa),
      `test_native` (the native display path behind the api.h calls),
-     `test_owner` (buffers of a destroyed process), `test_scanout` (the
+     `test_owner` (buffers of a destroyed process), `test_chanown` (its
+     channels: CHAN_OWN, the reclaim once the GPU is idle on them, a live
+     owner's never touched), `test_screen` (SCREEN_GET/SCREEN_SET: what
+     a report must be, when the display stops being Windows'),
+     `test_scanout` (the
      CRTC start writes of the VBE modes), `test_settings`, `test_therm`
      (fan control), `test_trace` (records the core's register sequences for
      the golden traces), `test_vram` (the first-fit heap);
