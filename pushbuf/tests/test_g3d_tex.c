@@ -88,6 +88,9 @@ static void test_formats(void)
                                                     S(B), S(ONE_FLOAT)), "DUDV8_L8");
     CHECK(g3d_tex_fmts[G3D_TF_DUDV16].tic0 == sf(Z(R16_G16), T(SNORM), T(SNORM), T(SNORM), T(SNORM), S(R), S(G),
                                                   S(ONE_FLOAT), S(ONE_FLOAT)), "DUDV16");
+    /* ZX(A, Z32_FLOAT, Z32_FLOAT, R, R, R, xx, FLOAT, ZF32): the depth
+     * type in R, UINT in the others, alpha ONE_FLOAT */
+    CHECK(G3D_TIC0_Z32F == sf(Z(ZF32), T(FLOAT), T(UINT), T(UINT), T(UINT), S(R), S(R), S(R), S(ONE_FLOAT)), "Z32F");
     /* every entry: a raw copy moves whole blocks in whole pixels */
     for (i = 0; i < G3D_TF_COUNT; i++) {
         const struct g3d_tex_fmt *f = &g3d_tex_fmts[i];

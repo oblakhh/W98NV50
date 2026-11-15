@@ -27,10 +27,13 @@
  *            values) x MAXANISOTROPY x the forced anisotropy x PsDebug's
  *            POINT; LOD bias (NaN, infinities, out of range) x
  *            MAXMIPLEVEL; border colours; two million random
- *            combinations of all of them: the eight words.
- * Not covered here: texture.c's few lines of glue between the two
- * (level(), tic_write(), sampler() filling struct texmap_ts), which only
- * the guest runs.
+ *            combinations of all of them: the eight words;
+ *   zpass    the Z lock pass's depth TIC and TSC entry (d3d/zpass.c, which
+ *            wrote them by hand until G3: copied below, digest taken in
+ *            G3), 47 x 47 Z buffer sizes x four addresses.
+ * Not covered here: texture.c's and zpass.c's few lines of glue between
+ * the two (level(), tic_write(), sampler() filling struct texmap_ts,
+ * tic()), which only the guest runs.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,7 +115,7 @@ static void report(const struct group *g, const char *what, u64 rec)
 {
     printf("  %s: %u cases, old digest %016llx, new %016llx\n", what, g->old.cases, (unsigned long long)g->old.h,
            (unsigned long long)g->now.h);
-    CHECK(g->old.h == rec, "%s: old digest %016llx, recorded %016llx (tex_old.h changed?)", what,
+    CHECK(g->old.h == rec, "%s: old digest %016llx, recorded %016llx (the recorded code changed?)", what,
           (unsigned long long)g->old.h, (unsigned long long)rec);
     CHECK(g->now.h == rec, "%s: new digest %016llx, recorded %016llx", what, (unsigned long long)g->now.h, (unsigned long long)rec);
 }
@@ -511,6 +514,90 @@ static void test_tsc(void)
     report(&tsc_g, "TSC", REC_TSC);
 }
 
+/* ------------------------------------------------------------ zpass.c's depth entries */
+
+/* zpass.c's tic() at 6545b0e (lines 120-138, the table addresses as
+ * buffers): the Z lock pass's TIC and TSC entry, written by hand */
+struct zsurf {
+    u64 gpu;
+    DWORD width, height;
+};
+
+static void old_zpass_words(const struct zsurf *z, struct words *o)
+{
+    DWORD e[8], k[8], i;
+    e[0] = NV_TIC_0_COMPONENTS_SIZES_ZF32 | NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_R_DATA_TYPE__SHIFT |
+           NV_G80_TIC_TYPE_UINT << NV_TIC_0_G_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UINT << NV_TIC_0_B_DATA_TYPE__SHIFT |
+           NV_G80_TIC_TYPE_UINT << NV_TIC_0_A_DATA_TYPE__SHIFT | NV_G80_TIC_SOURCE_R << NV_TIC_0_X_SOURCE__SHIFT |
+           NV_G80_TIC_SOURCE_R << NV_TIC_0_Y_SOURCE__SHIFT | NV_G80_TIC_SOURCE_R << NV_TIC_0_Z_SOURCE__SHIFT |
+           NV_G80_TIC_SOURCE_ONE_FLOAT << NV_TIC_0_W_SOURCE__SHIFT;
+    e[1] = (DWORD)z->gpu;
+    e[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP | NV_TIC_2_LAYOUT_BLOCKLINEAR |
+           ((DWORD)(z->gpu >> 32) & 0xFF);      /* tile mode 0, no NORMALIZED_COORDS: texel coordinates */
+    e[3] = 0x00300000;
+    e[4] = 0x80000000u | z->width;
+    e[5] = z->height | 1u << 16;
+    e[6] = 0x03000000;
+    e[7] = 0;
+    k[0] = 0x00026000u | NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_U__SHIFT |
+           NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_V__SHIFT | NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_P__SHIFT;
+    k[1] = NV_TSC_1_MAG_FILTER_NEAREST | NV_TSC_1_MIN_FILTER_NEAREST | NV_TSC_1_MIP_FILTER_NONE;
+    k[2] = k[3] = k[4] = k[5] = k[6] = k[7] = 0;
+    for (i = 0; i < 8; i++) put(o, e[i]);
+    for (i = 0; i < 8; i++) put(o, k[i]);
+}
+
+/* the new tic() of zpass.c */
+static void new_zpass_words(const struct zsurf *z, struct words *o)
+{
+    struct g3d_tic d;
+    struct g3d_sampler s;
+    u32 e[8], k[8], i;
+    memset(e, 0xee, sizeof e);
+    memset(k, 0xee, sizeof k);
+    d.tic0 = G3D_TIC0_Z32F;
+    d.addr = z->gpu;
+    d.target = G3D_TEX_RECT;
+    d.tile_mode = 0;
+    d.width = z->width;
+    d.height = z->height;
+    d.levels = 1;
+    g3d_tic_entry(e, &d);
+    memset(&s, 0, sizeof s);
+    s.wrap_u = s.wrap_v = s.wrap_p = G3D_WRAP_EDGE;
+    s.mag = s.min = G3D_FILTER_NEAREST;
+    s.mip = G3D_MIP_NONE;
+    g3d_tsc_entry(k, &s);
+    for (i = 0; i < 8; i++) put(o, e[i]);
+    for (i = 0; i < 8; i++) put(o, k[i]);
+}
+
+/* every Z buffer size of the size list (D3D's depth buffers go to 4096,
+ * 1600x1200 among them) at the four addresses */
+#define REC_ZPASS 0xba28f6a1181f6379ull         /* from old_zpass_words, step G3 */
+
+static void test_zpass(void)
+{
+    struct group g;
+    struct zsurf z;
+    u32 i, j, a;
+    memset(&g, 0, sizeof g);
+    dg_init(&g.old);
+    dg_init(&g.now);
+    for (i = 0; i <= NSIZES; i++)
+        for (j = 0; j <= NSIZES; j++)
+            for (a = 0; a < NADDRS; a++) {
+                z.gpu = addrs[a];
+                z.width = i < NSIZES ? sizes[i] : 1600;
+                z.height = j < NSIZES ? sizes[j] : 1200;
+                wo.n = wn.n = 0;
+                old_zpass_words(&z, &wo);
+                new_zpass_words(&z, &wn);
+                both(&g, &wo, &wn, "zpass", z.width, z.height, a, 0);
+            }
+    report(&g, "zpass", REC_ZPASS);
+}
+
 /* ------------------------------------------------------------ the D3D numbers */
 
 static char *slurp(const char *path)
@@ -612,6 +699,7 @@ int main(void)
     test_layouts();
     test_tic();
     test_tsc();
+    test_zpass();
     printf("test_texmap: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

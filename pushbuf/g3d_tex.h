@@ -36,6 +36,10 @@
      NV_G80_TIC_TYPE_##a << NV_TIC_0_A_DATA_TYPE__SHIFT | NV_G80_TIC_SOURCE_##x << NV_TIC_0_X_SOURCE__SHIFT |  \
      NV_G80_TIC_SOURCE_##y << NV_TIC_0_Y_SOURCE__SHIFT | NV_G80_TIC_SOURCE_##z << NV_TIC_0_Z_SOURCE__SHIFT |   \
      NV_G80_TIC_SOURCE_##w << NV_TIC_0_W_SOURCE__SHIFT)
+/* a Z32_FLOAT depth buffer sampled as its depth in x, y and z (Mesa's
+ * ZX(A, Z32_FLOAT, Z32_FLOAT, R, R, R, xx, FLOAT, ZF32) row): the HAL's
+ * Z lock pass (hal32/d3d/zpass.c), with G3D_TEX_RECT */
+#define G3D_TIC0_Z32F G3D_TIC0(ZF32, FLOAT, UINT, UINT, UINT, R, R, R, ONE_FLOAT)
 
 /* A format as the 3D engine samples it and the 2D engine copies its rows
  * raw (the copy does not convert: it moves bpb / cpb pixels of `copy` per

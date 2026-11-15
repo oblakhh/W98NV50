@@ -31,6 +31,7 @@
  */
 #include "d3d/d3d.h"
 #include "g3d.h"
+#include "g3d_tex.h"
 #include "hw/nv50_3d.h"
 #include "hw/nv50_defs.h"
 #include "ir/ir.h"
@@ -107,36 +108,36 @@ static BOOL programs(DWORD epoch)
     return ok;
 }
 
-/* TIC / TSC entry ZP_TIC / ZP_TSC for z's depth (Mesa nv50_create_texture_view
- * with NV50_TEXVIEW_SCALED_COORDS, as its blitter samples; the sampler of
- * nv50_sampler_state_create, nearest, clamped). Rewritten only when the
- * buffer changed: the pass that read the old one is done (every resolve
- * waits for its copies). */
+/* TIC / TSC entry ZP_TIC / ZP_TSC for z's depth (pushbuf/g3d_tex: Mesa's
+ * nv50_create_texture_view with NV50_TEXVIEW_SCALED_COORDS, as its blitter
+ * samples, G3D_TIC0_Z32F; the sampler of nv50_sampler_state_create,
+ * nearest, clamped to the edge, LOD 0). Rewritten only when the buffer
+ * changed: the pass that read the old one is done (every resolve waits
+ * for its copies). hal32/tests/test_texmap.c holds the words to the ones
+ * this function wrote by hand before step G3. */
 static void tic(const SURFREC *z, DWORD epoch)
 {
-    DWORD *e, *k;
+    struct g3d_tic d;
+    struct g3d_sampler s;
+    u32 *e, *k;
     if (zp.tic_epoch == epoch && zp.tic_gpu == z->gpu && zp.tic_w == z->width && zp.tic_h == z->height) return;
-    e = (DWORD *)(d3dhw_txc_cpu() + ZP_TIC * 32);
-    e[0] = NV_TIC_0_COMPONENTS_SIZES_ZF32 | NV_G80_TIC_TYPE_FLOAT << NV_TIC_0_R_DATA_TYPE__SHIFT |
-           NV_G80_TIC_TYPE_UINT << NV_TIC_0_G_DATA_TYPE__SHIFT | NV_G80_TIC_TYPE_UINT << NV_TIC_0_B_DATA_TYPE__SHIFT |
-           NV_G80_TIC_TYPE_UINT << NV_TIC_0_A_DATA_TYPE__SHIFT | NV_G80_TIC_SOURCE_R << NV_TIC_0_X_SOURCE__SHIFT |
-           NV_G80_TIC_SOURCE_R << NV_TIC_0_Y_SOURCE__SHIFT | NV_G80_TIC_SOURCE_R << NV_TIC_0_Z_SOURCE__SHIFT |
-           NV_G80_TIC_SOURCE_ONE_FLOAT << NV_TIC_0_W_SOURCE__SHIFT;
-    e[1] = (DWORD)z->gpu;
-    e[2] = 0x00001000u | NV_TIC_2_BORDER_SOURCE_COLOR | NV_TIC_2_TEXTURE_TYPE_TWO_D_NO_MIPMAP | NV_TIC_2_LAYOUT_BLOCKLINEAR |
-           ((DWORD)(z->gpu >> 32) & 0xFF);      /* tile mode 0, no NORMALIZED_COORDS: texel coordinates */
-    e[3] = 0x00300000;
-    e[4] = 0x80000000u | z->width;
-    e[5] = z->height | 1u << 16;
-    e[6] = 0x03000000;
-    e[7] = 0;
-    (void)*(volatile DWORD *)&e[7];
-    k = (DWORD *)(d3dhw_txc_cpu() + G3D_TSC_OFF + ZP_TSC * 32);
-    k[0] = 0x00026000u | NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_U__SHIFT |
-           NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_V__SHIFT | NV_G80_TSC_WRAP_CLAMP_TO_EDGE << NV_TSC_0_ADDRESS_P__SHIFT;
-    k[1] = NV_TSC_1_MAG_FILTER_NEAREST | NV_TSC_1_MIN_FILTER_NEAREST | NV_TSC_1_MIP_FILTER_NONE;
-    k[2] = k[3] = k[4] = k[5] = k[6] = k[7] = 0;
-    (void)*(volatile DWORD *)&k[7];
+    e = (u32 *)(d3dhw_txc_cpu() + ZP_TIC * 32);
+    d.tic0 = G3D_TIC0_Z32F;
+    d.addr = z->gpu;
+    d.target = G3D_TEX_RECT;            /* texel coordinates */
+    d.tile_mode = 0;                    /* the Z buffer's: one GOB per block */
+    d.width = z->width;
+    d.height = z->height;
+    d.levels = 1;
+    g3d_tic_entry(e, &d);
+    (void)*(volatile u32 *)&e[7];
+    k = (u32 *)(d3dhw_txc_cpu() + G3D_TSC_OFF + ZP_TSC * 32);
+    ZeroMemory(&s, sizeof s);           /* nearest, no mip levels, LOD 0..0, no anisotropy, border 0 */
+    s.wrap_u = s.wrap_v = s.wrap_p = G3D_WRAP_EDGE;
+    s.mag = s.min = G3D_FILTER_NEAREST;
+    s.mip = G3D_MIP_NONE;
+    g3d_tsc_entry(k, &s);
+    (void)*(volatile u32 *)&k[7];
     zp.tic_gpu = z->gpu;
     zp.tic_w = z->width;
     zp.tic_h = z->height;
