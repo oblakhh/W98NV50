@@ -13,6 +13,9 @@
  *                               instance memory): 4096 words at six offsets against VRAM through BAR1 and
  *                               against instance memory through the PRAMIN window (docs/hw/display.md
  *                               "Framebuffer address")
+ *   nv50tool storm-state        test only: leaves a BAR fault pending with PMC_INTR_EN = 1 and the BARs in VM
+ *                               mode, no fini (the frozen-boot reproduction; undo with disp-init before the
+ *                               host's line has no handler for long)
  *   nv50tool init               full bring-up through PGRAPH (nv50_core_init), print a summary
  *   nv50tool chan-test          init, create a channel, bind M2MF/2D/3D, three fence round trips
  *   nv50tool fill-test          init, NV50_2D solid rectangle into a VRAM BO, read back via BAR1
@@ -100,6 +103,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <unistd.h>
 
 static struct nv50_core core;
 
@@ -1391,6 +1395,32 @@ static int cmd_vbe_fb(void)
     return 0;
 }
 
+/* storm-state: the card as the reproduction of the frozen boot found it
+ * (docs/hw/display.md "What survives the VM's POST"), for the regression of
+ * its fix: after init, with our interrupt service off, one read through
+ * BAR1 at an address its VM does not map latches a BAR fault (0x100c90 bit
+ * 31, PFIFO INTR bit 4, PMC_INTR bit 8); then PMC_INTR_EN = 1 and the
+ * process ends without a fini, as a killed owner would: the BARs stay in VM
+ * mode and the card asserts its line with nobody to take it. Undo with any
+ * command that runs to its end (disp-init, init). Never leave the host
+ * like this: with no handler on the line the kernel disables it. */
+static int cmd_storm_state(void)
+{
+    u32 off, v;
+    if (bringup_init(&core)) return 1;
+    nv50_intr_fini(&core);
+    off = (u32)core.bar1.size - 0x1000u;
+    v = os_rd32(&core.bar1, off);
+    printf("storm-state: BAR1 + %x (not mapped in its VM) read %08x: 0x100c90 %08x, PFIFO INTR %08x EN %08x, PMC_INTR %08x\n",
+           off, v, nv_rd32(&core, 0x100c90), nv_rd32(&core, NV_PFIFO_INTR), nv_rd32(&core, NV_PFIFO_INTR_EN),
+           nv_rd32(&core, NV_PMC_INTR_HOST));
+    nv_wr32(&core, NV_PMC_INTR_EN_HOST, 0x00000001);
+    printf("storm-state: PMC_INTR_EN %08x, 0x1708 %08x, 0x170c %08x; leaving without a fini\n", nv_rd32(&core, NV_PMC_INTR_EN_HOST),
+           nv_rd32(&core, 0x1708), nv_rd32(&core, 0x170c));
+    fflush(stdout);
+    _exit(0);
+}
+
 static int parse_scale_api(const char *s, u32 *v)
 {
     if (!strcmp(s, "centre") || !strcmp(s, "center") || !strcmp(s, "centered") || !strcmp(s, "none")) *v = NV50_SCALE_CENTRE;
@@ -1476,7 +1506,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);
@@ -1511,6 +1541,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "therm"))     r = cmd_therm(argc - 2, argv + 2);
     else if (!strcmp(argv[1], "vram-test")) r = cmd_vram_test();
     else if (!strcmp(argv[1], "vbe-fb"))    r = cmd_vbe_fb();
+    else if (!strcmp(argv[1], "storm-state")) r = cmd_storm_state();
     else if (!strcmp(argv[1], "init"))      r = bringup_init(&core);
     else if (!strcmp(argv[1], "chan-test")) r = bringup_init(&core) || bringup_chan_test(&core);
     else if (!strcmp(argv[1], "fill-test")) r = bringup_init(&core) || bringup_fill_test(&core);
