@@ -69,6 +69,12 @@ what follows is what the code does now.
   set for 1000 passes in a row trips the storm guard (`core/intr.c`, an
   `intr: STORM` block): PMC interrupts stay off, `irq_service` answers
   "not ours" and the core polls for the rest of the boot.
+- **COM1** (`core/os/win9x_vxd.c`): written only when `LogTo` asks (or
+  under QEMU's debugcon); a UART whose line status reads 0xFF is absent,
+  and one whose transmitter does not empty for 16 characters in a row
+  (100000 status reads each, interrupts off) is switched off for the
+  session with one line in the ring (docs/plans/display-recovery-plan.md
+  G7).
 - **Settings** (docs/plans/drivertab-plan.md T2): one DWORD per field of
   `struct nv50_settings`, named like it (`scale1`, `vsync`, `fps_div`,
   `fan_mode`, `fan_fixed`, `primary`, `secondary`, `scale2`, `aniso`,

@@ -47,6 +47,20 @@
 static nv_bool com1_ready, com1_absent;
 static enum os_log_level log_level = OS_LOG_INFO;
 
+/* docs/plans/display-recovery-plan.md G7 (O3): a UART that is there but
+ * whose transmitter never empties costs COM1_SPIN port reads for every
+ * character of every line, interrupts off. COM1_STUCK characters in a row
+ * like that and COM1 is off for the session, one line in the ring. Belt
+ * and braces: on a PC LogTo's automatic setting leaves COM1 alone already
+ * (port 0xE9 reads 0xFF there; vxd/log.c), and with the BIOS's serial
+ * port off the line status reads 0xFF (com1_init); the phantom COM ports
+ * of 2026-11-15 were Windows' device entries, not the UART
+ * (install/BAREMETAL.md section 2). */
+#define COM1_SPIN       100000u
+#define COM1_STUCK      16u
+static u32 com1_stuck;
+static nv_bool com1_gave_up;
+
 static void com1_init(void)
 {
     com1_ready = NV_TRUE;
@@ -69,19 +83,32 @@ static void com1_init(void)
 static void com1_putc(char ch)
 {
     u32 spin = 0;
-    while (!(io_in8(COM1 + 5) & 0x20) && ++spin < 100000u)
+    while (!(io_in8(COM1 + 5) & 0x20) && ++spin < COM1_SPIN)
         ;
+    if (spin < COM1_SPIN) {
+        com1_stuck = 0;
+    } else if (++com1_stuck >= COM1_STUCK) {
+        com1_absent = NV_TRUE;
+        com1_gave_up = NV_TRUE;
+        return;
+    }
     io_out8(COM1, (u8)ch);
 }
 
 void vxd_com1_write(const char *s, u32 n)
 {
+    static const char gave_up[] = "[E] log: COM1's transmitter did not empty for 16 characters in a row: COM1 is off "
+                                  "for this session (the ring keeps every line)\n";
     if (!com1_ready) com1_init();
     if (com1_absent) return;
-    for (; n; s++, n--) {
+    for (; n && !com1_absent; s++, n--) {
         if (*s == '\r') continue;           /* the HAL's lines end in CR LF already */
         if (*s == '\n') com1_putc('\r');
         com1_putc(*s);
+    }
+    if (com1_gave_up) {
+        com1_gave_up = NV_FALSE;
+        vxd_log_put(gave_up, sizeof gave_up - 1);   /* interrupts are off here as in every caller */
     }
 }
 
