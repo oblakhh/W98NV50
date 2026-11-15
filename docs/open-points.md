@@ -20,8 +20,10 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
 - **OpenGL games to supply** (phase 8, read on the host 2026-11-15,
   `docs/compat.md` "OpenGL in the owner's games"): of the plan's titles
   `~/Games` holds Return to Castle Wolfenstein 1.0, Unreal Tournament 436
-  and the Unreal Tournament 2003 demo. Missing: Quake 2, Quake III Arena,
-  Jedi Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault,
+  and the Unreal Tournament 2003 demo; Quake 2 (retail CD) and Quake III
+  Arena 1.11 (retail CD, point releases on it) since the evening. The
+  owner may supply Serious Sam and Soldier of Fortune II later; the
+  others are not available. Missing: Jedi Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault,
   Soldier of Fortune II, American McGee's Alice, Serious Sam: The First
   Encounter and The Second Encounter, Unreal, the full Unreal Tournament
   2003 (opengl-plan.md section 13, "To provide"). Wolfenstein's copy has

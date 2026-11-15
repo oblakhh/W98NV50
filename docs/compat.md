@@ -766,6 +766,8 @@ installed directory are byte for byte (SHA-256) files of the installer.
 
 | Program in `~/Games` | OpenGL | Renderer file | Built (PE link date, UTC), version |
 | --- | --- | --- | --- |
+| Quake 2 (added 2026-11-15 evening) | the renderer `ref_gl.dll` (or `ref_soft.dll`) | `ref_gl.dll` | the retail CD's `Install/Data` (track 1 of the owner's BIN/CUE, `ISO/Quake 2.iso.bin`), unpatched |
+| Quake III Arena (added 2026-11-15 evening) | the only renderer | `quake3.exe` (renderer linked in) | 1999-11-24, "Q3 1.11": the retail CD's `Quake3/` folder, unpatched; the CD also carries the point releases 1.16n to 1.32 in `Patches/` |
 | Return to Castle Wolfenstein | the only renderer | `WolfSP.exe`, `WolfMP.exe` (renderer linked in) | 2001-11-13, "Wolf 1.0.0" (single player), "Wolf 1.0" (multiplayer): the retail CD, unpatched |
 | Unreal Tournament | a renderer to choose (the `.ini` has `GameRenderDevice=D3DDrv.D3DRenderDevice`) | `System/OpenGlDrv.dll` | 2002-09-07, "OpenGL renderer built: VOGEL FIXME"; the engine is 436 (`UNREALTOURNAMENT.log`: compiled 2000-10-24) |
 | Unreal Tournament 2003 demo 2206 | a renderer to choose (`RenderDevice=D3DDrv.D3DRenderDevice`; the OpenGL line commented out in `Default.ini`) | `System/OpenGLDrv.dll` in the installer | 2003-02-17, the build of the demo's other DLLs |
@@ -774,11 +776,40 @@ installed directory are byte for byte (SHA-256) files of the installer.
 | Motorhead, Sega Bass Fishing, Neverhood, the AquaNox demo installer (a UPX-packed download stub), the two PE files in `Dos/` (Comanche 3's `MAKEICON.EXE`, a Doom patch), Motorhead's patch in `ISO/` | none | DirectDraw and Direct3D; Motorhead also Glide (`glide2x.dll`) and PowerVR SGL (`sgl.dll`) | - |
 
 **Not in the owner's directory**, to be supplied for their gates
-(opengl-plan.md section 13, "To provide"): Quake 2, Quake III Arena, Jedi
-Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault, Soldier
+(opengl-plan.md section 13, "To provide"): Jedi Knight II, Star Trek: Elite Force, Medal of Honor: Allied Assault, Soldier
 of Fortune II, American McGee's Alice, Serious Sam: The First Encounter
 and The Second Encounter, Unreal, and the full Unreal Tournament 2003
 (only the demo is here).
+
+### Quake 2 (the retail CD) and Quake III Arena 1.11
+
+The owner's CD images (2026-11-15 evening): Quake 2's data track was
+converted from its raw 2352-byte sectors to an ISO in the gitignored
+`tmp/iso/` (the filesystem's 189909 sectors lie inside track 1's 190284
+mode-1 sectors), its `Install/Data` copied to `~/Games/Quake 2`; Quake
+III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
+`~/Games/Quake III Arena`. Nothing was run. Read with `glstrings.py
+--aggregate [--archives]`:
+
+- **Quake 2** (`ref_gl.dll`): binds GL by name (`gl_driver` "opengl32",
+  the cvar in both `quake2.exe` and `ref_gl.dll`); extensions looked for,
+  all optional with a "not found" message: `GL_SGIS_multitexture` (the
+  old SGIS name, not ARB), `GL_EXT_point_parameters`,
+  `GL_EXT_paletted_texture` with `GL_EXT_shared_texture_palette`,
+  `WGL_EXT_swap_control`, `WGL_EXT_gamma_control`; also the NVIDIA gamma
+  pair (`wglSet/GetDeviceGammaRampNVIDIA`). Settings: `gl_ext_multitexture`,
+  `gl_ext_pointparameters`, `gl_ext_palettedtexture`, `gl_ext_swapinterval`,
+  `gl_ext_gamma_control`, `gl_allow_software`, `gl_bitdepth` ("requires
+  Win95 OSR2.x"). `3dfxgl.dll` and `pvrgl.dll` beside it are 3dfx's and
+  PowerVR's MiniGL drivers, used only when `gl_driver` names them.
+  Timedemos in `baseq2/pak0.pak`: `demo1`, `demo2` (gate 8.1).
+- **Quake III Arena 1.11** (`quake3.exe`): extensions looked for, each
+  optional: `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`,
+  `GL_EXT_texture_env_add`, `GL_S3_s3tc` (1.11 does; Wolfenstein 1.0 does
+  not), `WGL_EXT_swap_control`, `WGL_3DFX_gamma_control`. Timedemos in
+  `pak0.pk3`: `demo001`, `demo002`; gate 8.3's `demo four` needs the 1.32
+  point release (on the CD, an installer for Windows: run it in the guest
+  when the gate comes up, then read the new executable again).
 
 ### Return to Castle Wolfenstein 1.0
 
