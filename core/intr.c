@@ -641,8 +641,13 @@ int nv50_intr_init(struct nv50_core *c)
 
 void nv50_intr_fini(struct nv50_core *c)
 {
+    /* engine/device/base.c nvkm_device_fini: nvkm_intr_unarm, armed by us
+     * or not (a polled core may have found the enable set by somebody
+     * else's storm-state; it survives a bus reset and the POST) */
     os_lock();
-    if (c->have_irq) nv_wr32(c, NV_PMC_INTR_EN_HOST, 0);
+    NV_SRC("subdev/mc/nv04.c:88 nv04_mc_intr_unarm");
+    nv_wr32(c, NV_PMC_INTR_EN_HOST, 0x00000000);
+    (void)nv_rd32(c, NV_PMC_INTR_EN_HOST);
     c->have_irq = NV_FALSE;
     os_unlock();
     /* not under the lock: unhooking waits for a running handler, which

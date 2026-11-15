@@ -58,6 +58,24 @@ int nv50_core_open(struct nv50_core *c)
         return NV50_ERR_HW;
     }
     os_info("PMC_BOOT_0 = %08x, chipset NV%x", c->boot0, c->chipset);
+
+    /* engine/device/base.c nvkm_device_preinit: nvkm_intr_unarm before
+     * anything else. Ours to need: PMC_INTR_EN comes through a bus reset
+     * and the VBIOS's POST as the last owner left it, and with it at 1 any
+     * source left pending (a BAR fault: PFIFO INTR bit 4) asserts the line
+     * with nobody to take it; Windows then crawls through an interrupt
+     * storm from VPICD's start on, without a log line (card B, 2026-11-15,
+     * docs/hw/display.md "What survives the VM's POST"). The first write of
+     * every owner. nv50_intr_init arms again when the handler is hooked. */
+    {
+        u32 en = nv_rd32(c, NV_PMC_INTR_EN_HOST);
+        if (en)
+            os_warn("intr: PMC_INTR_EN %08x left armed by a previous owner (PMC_INTR %08x pending): unarmed", en,
+                    nv_rd32(c, NV_PMC_INTR_HOST));
+        NV_SRC("subdev/mc/nv04.c:88 nv04_mc_intr_unarm");
+        nv_wr32(c, NV_PMC_INTR_EN_HOST, 0x00000000);
+        (void)nv_rd32(c, NV_PMC_INTR_EN_HOST);
+    }
     if (!NV_CHIPSET_IS_TESLA(c->chipset)) {
         os_warn("not a Tesla (NV50-family) chip; the core is written for NV92 and will refuse 3D init");
     }
@@ -105,6 +123,33 @@ void nv50_core_close(struct nv50_core *c)
     os_bar_unmap(&c->bar1);
     os_bar_unmap(&c->bar0);
     os_device_close();
+}
+
+/* The owner goes away without a fini: Windows' shutdown, where the display
+ * must stay as the VBIOS took it (a deactivated core channel blanks it and
+ * the shutdown's INT 10h cannot light it again, docs/hw/display.md "Release
+ * and DOS boxes"). Of nouveau's nvkm_device_fini this is what the next
+ * owner, or nobody, needs and what the display does not see: interrupts
+ * unarmed (its last step, nvkm_intr_unarm) and unhooked, and BAR1/BAR3
+ * linear again (nvkm_bar_fini's two registers; the VMs' objects stay where
+ * they are, nothing reads them any more). Without it PMC_INTR_EN = 1 and
+ * the BAR modes outlive the session, the bus reset and the POST, and one
+ * access through such a BAR hangs the next boot (2026-11-15). The core is
+ * not usable afterwards except for nv50_core_close: CPU mappings through
+ * BAR1 point elsewhere, instance memory goes through the PRAMIN window. */
+void nv50_core_quiesce(struct nv50_core *c)
+{
+    nv50_intr_fini(c);
+    os_lock();
+    NV_SRC("subdev/bar/nv50.c:61 nv50_bar_bar1_fini");
+    nv_wr32(c, NV_PBUS_HOST_MEM_BAR1, 0x00000000);
+    NV_SRC("subdev/bar/nv50.c:81 nv50_bar_bar2_fini");
+    nv_wr32(c, NV_PBUS_HOST_MEM_BAR3, 0x00000000);
+    c->bar3_ready = NV_FALSE;
+    os_unlock();
+    os_info("core: quiesced for the next owner: PMC_INTR_EN %08x (PMC_INTR %08x), BAR1 %08x, BAR3 %08x; the display is not touched",
+            nv_rd32(c, NV_PMC_INTR_EN_HOST), nv_rd32(c, NV_PMC_INTR_HOST), nv_rd32(c, NV_PBUS_HOST_MEM_BAR1),
+            nv_rd32(c, NV_PBUS_HOST_MEM_BAR3));
 }
 
 /* engine/device/base.c nvkm_device_init, for the subdevs and engines we use. */

@@ -312,6 +312,10 @@ void nv50_core_close(struct nv50_core *c);
 int  nv50_core_check(struct nv50_core *c);          /* chipset/0x1540 gate, reads only (gr.c) */
 int  nv50_core_init(struct nv50_core *c);           /* full bring-up through gr, gate first */
 void nv50_core_fini(struct nv50_core *c);           /* channels, BOs, VMs, heaps */
+/* the owner leaves without a fini (Windows' shutdown): interrupts unarmed
+ * and unhooked, BAR1/BAR3 linear, the display untouched; only
+ * nv50_core_close may follow (bar.c) */
+void nv50_core_quiesce(struct nv50_core *c);
 int  nv50_bar_init(struct nv50_core *c);
 void nv50_bar_flush(struct nv50_core *c);           /* g84_bar_flush */
 int  nv50_bar1_map(struct nv50_core *c, u64 vram, u64 size, u32 kind, u64 *bar1_off);

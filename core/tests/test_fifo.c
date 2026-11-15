@@ -296,7 +296,8 @@ static void test_refuse_units(void)
     CHECK(nv50_core_open(&core) == NV50_OK);
     CHECK(nv50_core_init(&core) == NV50_ERR_HW);
     CHECK_EQ(fake_reg_writes(NV_PMC_ENABLE), 0);
-    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 1);    /* the open's unarm only, never armed */
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
     nv50_core_close(&core);
 
     /* a different chipset is refused the same way */
@@ -381,6 +382,85 @@ static void test_intr(void)
     CHECK_EQ(fake_lock_depth(), 0);
 }
 
+/* What an owner finds and what it leaves (docs/hw/display.md "What survives
+ * the VM's POST"): PMC_INTR_EN and the BAR modes come through a bus reset
+ * and the POST, so the open unarms before anything else, the close unarms
+ * whether it armed or not, and nv50_core_quiesce (Windows' shutdown) leaves
+ * interrupts and BARs as a fini would without a write to the display. */
+static void test_handover(void)
+{
+    struct fake_cfg cfg;
+    u32 w200, w2c, w30, w94e8;
+
+    /* a previous owner's leftovers: armed, a source pending, BARs in VM mode */
+    memset(&cfg, 0, sizeof cfg);
+    fake_configure(&cfg);
+    fake_log_quiet(1);
+    fake_preset(NV_PMC_INTR_EN_HOST, 0x00000001);
+    fake_preset(NV_PMC_INTR_HOST, 0x00000100);
+    fake_preset(NV_PBUS_HOST_MEM_BAR1, 0x80000422);
+    fake_preset(NV_PBUS_HOST_MEM_BAR3, 0x80000420);
+    CHECK(nv50_core_open(&core) == NV50_OK);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 1);
+    CHECK_EQ(fake_reg(NV_PBUS_HOST_MEM_BAR1), 0);
+    CHECK_EQ(fake_reg(NV_PBUS_HOST_MEM_BAR3), 0);
+    CHECK(fake_reg_write_seq(NV_PMC_INTR_EN_HOST) < fake_reg_write_seq(NV_PBUS_HOST_MEM_BAR1));   /* the first write */
+    CHECK(fake_reg_write_seq(NV_PMC_INTR_EN_HOST) < fake_reg_write_seq(NV_PBUS_HOST_MEM_BAR3));
+    CHECK_EQ(fake_log_count("left armed by a previous owner"), 1);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_HOST), 0x00000100);    /* nothing acked: the source's owner does that */
+    fake_set_reg(NV_PMC_INTR_HOST, 0);
+    /* never armed (no init), armed behind our back: the close unarms all the same */
+    fake_set_reg(NV_PMC_INTR_EN_HOST, 0x00000001);
+    nv50_core_close(&core);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+
+    /* a clean card: one unarm, no warning */
+    fake_configure(&cfg);
+    fake_log_clear();
+    CHECK(nv50_core_open(&core) == NV50_OK);
+    CHECK_EQ(fake_reg_writes(NV_PMC_INTR_EN_HOST), 1);
+    CHECK_EQ(fake_log_count("left armed"), 0);
+    nv50_core_close(&core);
+
+    /* the quiesce of a running core, with and without an interrupt line */
+    cfg.irq = 1;
+    CHECK(test_bringup(&core, &cfg, 3) == NV50_OK);
+    CHECK(core.have_irq);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), NV_PMC_INTR_EN_HOST_HARDWARE);
+    CHECK(fake_reg(NV_PBUS_HOST_MEM_BAR1) & 0x80000000u);
+    CHECK(fake_reg(NV_PBUS_HOST_MEM_BAR3) & 0x80000000u);
+    w200 = fake_reg_writes(0x610200); w2c = fake_reg_writes(0x61002c);
+    w30 = fake_reg_writes(0x610030); w94e8 = fake_reg_writes(0x6194e8);
+    nv50_core_quiesce(&core);
+    CHECK(!core.have_irq);
+    CHECK(!core.bar3_ready);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_reg(NV_PBUS_HOST_MEM_BAR1), 0);
+    CHECK_EQ(fake_reg(NV_PBUS_HOST_MEM_BAR3), 0);
+    CHECK(fake_reg_write_seq(NV_PMC_INTR_EN_HOST) < fake_reg_write_seq(NV_PBUS_HOST_MEM_BAR1));   /* unarmed first */
+    CHECK_EQ(fake_reg_writes(0x610200), w200);           /* the display is the VBIOS's now */
+    CHECK_EQ(fake_reg_writes(0x61002c), w2c);
+    CHECK_EQ(fake_reg_writes(0x610030), w30);
+    CHECK_EQ(fake_reg_writes(0x6194e8), w94e8);
+    CHECK_EQ(fake_lock_depth(), 0);
+    nv50_core_quiesce(&core);                            /* again: the same state */
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+    nv50_core_close(&core);                              /* the one call allowed after it */
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_lock_depth(), 0);
+
+    cfg.irq = 0;
+    CHECK(test_bringup(&core, &cfg, 3) == NV50_OK);
+    CHECK(!core.have_irq);
+    fake_set_reg(NV_PMC_INTR_EN_HOST, 0x00000001);       /* polled, and yet somebody armed it */
+    nv50_core_quiesce(&core);
+    CHECK_EQ(fake_reg(NV_PMC_INTR_EN_HOST), 0);
+    CHECK_EQ(fake_reg(NV_PBUS_HOST_MEM_BAR1), 0);
+    CHECK_EQ(fake_reg(NV_PBUS_HOST_MEM_BAR3), 0);
+    nv50_core_close(&core);
+}
+
 int main(void)
 {
     test_ramht_hash();
@@ -389,6 +469,7 @@ int main(void)
     CHECK_EQ(fake_lock_depth(), 0);
     test_intr();
     test_refuse_units();
+    test_handover();
     if (fails) { fprintf(stderr, "%d failures\n", fails); return 1; }
     printf("ok\n");
     return 0;

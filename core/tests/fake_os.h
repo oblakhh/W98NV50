@@ -37,6 +37,7 @@ struct fake_cfg {
 };
 
 void fake_configure(const struct fake_cfg *cfg);   /* NULL = defaults; before nv50_core_open */
+void fake_preset(u32 off, u32 v);             /* after fake_configure: register off reads v when the device opens (up to 8) */
 u8  *fake_vram(u64 *size);
 u8  *fake_bar1(u64 *size);
 u8  *fake_bar3(u64 *size);

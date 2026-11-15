@@ -39,8 +39,20 @@ static size_t log_len, log_cap;
 /* trace run-length state: consecutive writes, same bar/value/tag, +4 each */
 static struct { int open; char op; int bar; u32 off, val, n; const char *tag; } run;
 
+/* fake_preset: what a previous owner left in the registers, applied when
+ * the device is opened (the open makes a blank card otherwise) */
+#define FAKE_PRESETS 8
+static struct { u32 off, v; } presets[FAKE_PRESETS];
+static u32 npresets;
+
+void fake_preset(u32 off, u32 v)
+{
+    if (npresets < FAKE_PRESETS) { presets[npresets].off = off; presets[npresets].v = v; npresets++; }
+}
+
 void fake_configure(const struct fake_cfg *c)
 {
+    npresets = 0;
     memset(&cfg, 0, sizeof cfg);
     cfg.boot0 = 0x092a00a2;
     cfg.units = 0x030f00ff;
@@ -255,6 +267,10 @@ int os_device_open(void)
     pmc_disp_follow = 0;
     disp_ack_idles = 0;
     log_len = 0;
+    if (bar0) {
+        u32 i;
+        for (i = 0; i < npresets; i++) bar0[presets[i].off / 4] = presets[i].v;
+    }
     return (bar0 && writes && wseq && wlock && vram && bar1 && bar3) ? 0 : -1;
 }
 
