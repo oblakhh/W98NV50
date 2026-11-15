@@ -1437,8 +1437,64 @@ static DWORD surf_ptr(LPDIRECTDRAWSURFACE s)
 }
 
 /* ddtest flipat: test_flip also reads every back buffer's fill back and
- * names the display starts it saw (the suite's output stays as it was) */
+ * names the display starts it saw (the suite's output stays as it was);
+ * flip_hold > 0: then shows the chain's last buffer for that many seconds */
 static BOOL flip_detail;
+static DWORD flip_hold;
+
+/* For the capture card: the buffer furthest into VRAM (base + BACKS x
+ * frame) on the screen, its top half red from the GPU's colour fill, its
+ * bottom half green written by the CPU through Lock (BAR1), held for
+ * flip_hold seconds. */
+static void flip_hold_last(LPDIRECTDRAWSURFACE front, LPDIRECTDRAWSURFACE back, DWORD bpp, DWORD last)
+{
+    DWORD red = bpp == 8 ? 249 : bpp == 16 ? 0xF800 : 0xFF0000, green = bpp == 8 ? 250 : bpp == 16 ? 0x07E0 : 0x00FF00;
+    DWORD k, x, y, at = 0, t0;
+    DDSURFACEDESC sd;
+    DDBLTFX fx;
+    RECT r;
+    MSG msg;
+    HRESULT hr;
+    char what[200];
+    for (k = 0; k < 8 && at != last; k++) {
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        IDirectDrawSurface_GetSurfaceDesc(back, &sd);
+        SetRect(&r, 0, 0, sd.dwWidth, sd.dwHeight / 2);
+        ZeroMemory(&fx, sizeof fx);
+        fx.dwSize = sizeof fx;
+        fx.dwFillColor = red;
+        IDirectDrawSurface_Blt(back, &r, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+        ZeroMemory(&sd, sizeof sd);
+        sd.dwSize = sizeof sd;
+        if (SUCCEEDED(IDirectDrawSurface_Lock(back, NULL, &sd, DDLOCK_WAIT | DDLOCK_WRITEONLY, NULL))) {
+            for (y = sd.dwHeight / 2; y < sd.dwHeight; y++) {
+                BYTE *p = (BYTE *)sd.lpSurface + y * sd.lPitch;
+                for (x = 0; x < sd.dwWidth; x++) {
+                    if (bpp == 8) p[x] = (BYTE)green;
+                    else if (bpp == 16) ((WORD *)p)[x] = (WORD)green;
+                    else ((DWORD *)p)[x] = green;
+                }
+            }
+            IDirectDrawSurface_Unlock(back, NULL);
+        }
+        hr = IDirectDrawSurface_Flip(front, NULL, DDFLIP_WAIT);
+        if (FAILED(hr)) break;
+        at = surf_ptr(front) - fb_lin;
+    }
+    wsprintfA(what, "flipat: HOLD %lu s: the display shows the buffer at VRAM %lx (want %lx): top half red (GPU fill), "
+              "bottom half green (CPU through BAR1)", flip_hold, at, last);
+    check(at == last, what, 0);
+    t0 = GetTickCount();
+    while (GetTickCount() - t0 < flip_hold * 1000) {
+        while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageA(&msg);
+        }
+        Sleep(10);
+    }
+    say("flipat: HOLD done");
+}
 
 /* the GPU's colour fill of a back buffer read back by the CPU: rows 0, the
  * middle and the last, every pixel. The 2D engine writes through fb_gpu,
@@ -1545,6 +1601,7 @@ static void test_flip(LPDIRECTDRAW dd, DWORD bpp, DWORD backs)
         wsprintfA(what, "flipat: %lux%lux%lu, %lu back: display starts seen:%s (base %lx, frame %lx: want base + k x frame, "
                   "k = 0..%lu, each once)", sd.dwWidth, sd.dwHeight, bpp, backs, list, base, frame, backs);
         check(nstarts == backs + 1 && off_bad == 0, what, 0);
+        if (flip_hold) flip_hold_last(front, back, bpp, base + backs * frame);
     }
 
     t0 = GetTickCount();
@@ -1594,12 +1651,14 @@ out:
     check(scan_status(&st) && st.base == desktop_offset(), what, 0);
 }
 
-/* ddtest flipat W H [BPP [BACKS]]: test_flip in one exclusive mode with
- * BACKS back buffers (the suite runs it at 640x480 with 1 and, at 32 bpp,
- * 2), with the fill read back and the display starts named (flip_detail):
- * the large chains the 32 MiB scanout window holds (1920x1200x32 with 2
- * back buffers ends at VRAM 0x1b70000 on the native path). */
-static void flip_at(LPDIRECTDRAW dd, HWND wnd, DWORD w, DWORD h, DWORD bpp, DWORD backs)
+/* ddtest flipat W H [BPP [BACKS [HOLD]]]: test_flip in one exclusive mode
+ * with BACKS back buffers (the suite runs it at 640x480 with 1 and, at
+ * 32 bpp, 2), with the fill read back and the display starts named
+ * (flip_detail), and with HOLD the last buffer held on the screen for
+ * HOLD seconds: the large chains the 32 MiB scanout window holds
+ * (1920x1200x32 with 2 back buffers ends at VRAM 0x1b70000 on the native
+ * path). */
+static void flip_at(LPDIRECTDRAW dd, HWND wnd, DWORD w, DWORD h, DWORD bpp, DWORD backs, DWORD hold)
 {
     DDCAPS hal;
     HRESULT hr;
@@ -1620,8 +1679,10 @@ static void flip_at(LPDIRECTDRAW dd, HWND wnd, DWORD w, DWORD h, DWORD bpp, DWOR
         say("flipat: %lux%lux%lu, %lu back buffer(s): video memory %lu KB, %lu KB free", w, h, bpp, backs,
             hal.dwVidMemTotal >> 10, hal.dwVidMemFree >> 10);
         flip_detail = TRUE;
+        flip_hold = hold;
         test_flip(dd, bpp, backs);
         flip_detail = FALSE;
+        flip_hold = 0;
     }
     hr = IDirectDraw_RestoreDisplayMode(dd);
     check(SUCCEEDED(hr), "flipat: RestoreDisplayMode", hr);
@@ -1629,15 +1690,16 @@ static void flip_at(LPDIRECTDRAW dd, HWND wnd, DWORD w, DWORD h, DWORD bpp, DWOR
     SetWindowPos(wnd, NULL, 0, 0, 1, 1, SWP_NOZORDER);
 }
 
-/* The numbers after the word "flipat" on the command line into v[0..3]
- * (W, H, BPP 32 and BACKS 1 when left out): 0 no "flipat", 1 usable, -1
- * not (W or H missing, BPP not 8/16/32, BACKS not 1-5). */
+/* The numbers after the word "flipat" on the command line into v[0..4]
+ * (W, H, BPP 32, BACKS 1 and HOLD 0 when left out): 0 no "flipat", 1
+ * usable, -1 not (W or H missing, BPP not 8/16/32, BACKS not 1-5, HOLD
+ * over 600 s). */
 static int flipat_args(DWORD *v)
 {
     const char *c = GetCommandLineA();
     char t[16];
     int k = -1, n;
-    v[0] = v[1] = 0;
+    v[0] = v[1] = v[4] = 0;
     v[2] = 32;
     v[3] = 1;
     if (*c == '"') {
@@ -1647,7 +1709,7 @@ static int flipat_args(DWORD *v)
     } else {
         while (*c && *c != ' ' && *c != '\t') c++;
     }
-    while (k < 4) {
+    while (k < 5) {
         while (*c == ' ' || *c == '\t') c++;
         if (!*c) break;
         for (n = 0; *c && *c != ' ' && *c != '\t'; c++)
@@ -1662,7 +1724,8 @@ static int flipat_args(DWORD *v)
         k++;
     }
     if (k < 0) return 0;
-    return k >= 2 && v[0] && v[1] && (v[2] == 8 || v[2] == 16 || v[2] == 32) && v[3] >= 1 && v[3] <= 5 ? 1 : -1;
+    return k >= 2 && v[0] && v[1] && (v[2] == 8 || v[2] == 16 || v[2] == 32) && v[3] >= 1 && v[3] <= 5 && v[4] <= 600 ? 1
+                                                                                                                       : -1;
 }
 
 /* Bytes != 0 in a surface, and the bounding box of them. */
@@ -2616,7 +2679,7 @@ void __stdcall start(void)
                      : lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "look32") == 0 ? 32
                                                                                                      : 0;
 
-    DWORD fa[4];
+    DWORD fa[5];
     int flipat = flipat_args(fa);
 
     if (rcl_exit || rcl_kill) reclaim_child(rcl_kill);    /* does not return */
@@ -2647,13 +2710,14 @@ void __stdcall start(void)
 
     if (flipat) {
         if (flipat < 0) {
-            check(FALSE, "flipat: usage: ddtest flipat W H [BPP [BACKS]] (BPP 8, 16 or 32, default 32; BACKS 1-5, default 1)", 0);
+            check(FALSE, "flipat: usage: ddtest flipat W H [BPP [BACKS [HOLD]]] (BPP 8, 16 or 32, default 32; BACKS 1-5, "
+                  "default 1; HOLD seconds on the last buffer, default 0)", 0);
             goto out;
         }
         /* the flip checks assume the default vsync and frame limit (T3) */
         settings_save();
         if (have_saved && !set_policy(NV50_VSYNC_APP, 0)) check(FALSE, "settings: vsync application, no frame limit", 0);
-        flip_at(dd, wnd, fa[0], fa[1], fa[2], fa[3]);
+        flip_at(dd, wnd, fa[0], fa[1], fa[2], fa[3], fa[4]);
         goto out;
     }
     if (fliptrace) {
