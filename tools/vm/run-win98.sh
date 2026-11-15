@@ -45,6 +45,9 @@
 #   by vendor and product, so it comes back after the board re-enumerates
 #   (OTA update, reboot). Needs the udev rule of host-setup.sh step 5
 #   (group nvlegacy). 0: leave it on the host.
+# VM_HOLD=<file>: with the GTS 250, the guest stays stopped before its first
+#   instruction until the caller removes <file>, which the script creates
+#   when it gets there (tools/vm/poststate.py).
 # VM_IGPU_VGAMEM (default 1): the host iGPU's VGA memory decode is switched
 #   off before the guest starts (igpu-vga.sh vgamem-off). VM_ROMGUARD
 #   (default 1): tools/vm/romguard.py keeps the guest's video ROM shadow
@@ -145,6 +148,13 @@ case "$1" in
     i=0; while [ ! -S "$MON" ] && kill -0 $QPID 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
     if [ -S "$MON" ]; then
       [ "${VM_IGPU_VGAMEM:-1}" = 0 ] || "$(dirname "$0")/igpu-vga.sh" vgamem-off
+      # VM_HOLD=<file>: the guest stays stopped before its first instruction
+      # until the caller removes the file this creates (poststate.py reads
+      # the card's registers there, before the option ROM's POST)
+      if [ -n "${VM_HOLD:-}" ]; then
+        : > "$VM_HOLD"
+        while [ -e "$VM_HOLD" ] && kill -0 $QPID 2>/dev/null; do sleep 0.2; done
+      fi
       python3 "$(dirname "$0")/vmctl.py" --sock "$MON" hmp cont
       # the video ROM shadow kept as the POST left it (romguard.py: QEMU
       # lets the VDD's blank fill of pages B8-C7 into it). VM_ROMGUARD=0: not.
