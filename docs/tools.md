@@ -105,6 +105,12 @@ How to build them: [build.md](build.md). How to run the tests:
 | `tests/` (`sgt.h`, `test_simgpu_*.c`) | the model's own tests | current | keep | `make test` |
 | `README.md` | the model's rules, sources and limits | current | keep | |
 
+### tools/dos/ (the bare-metal PC before Windows)
+
+| Name | Purpose | Status | Recommendation | Reasoning |
+| --- | --- | --- | --- | --- |
+| `pcidump/` (`PCIDUMP.EXE`, `PCISET.EXE`, `build.sh`) | 16-bit DOS, Open Watcom. `PCIDUMP`: every PCI function's IDs, BARs, IRQ line and pin, the bridges' bus numbers and I/O/memory windows, 256 bytes of the LPC bridge, every bridge and every card, the LPC PIRQ routing, the `$PIR` table with its checksum and INT 1Ah B10Eh; writes nothing. `PCISET BB:DD.F REG.W VALUE`: single register writes with read-back | current | keep | found why PCI cards hung Windows 98 on the i3 (2026-11-15, install/BAREMETAL.md section 2); `PCIDUMP` is in the bare-metal kit's `BENCH\`. A lesson from that session: the address map changes with the cards in the slots, so ranges for `PCISET` are picked from a dump of the same configuration |
+
 ### tools/win98/ (guest side)
 
 | Name | Purpose | Status | Recommendation | Reasoning |

@@ -46,21 +46,46 @@ your BIOS version**)**:
 - **Onboard Serial Port 1:** either way. Without a null-modem cable the
   driver does not touch COM1 on a PC. For the cable later (section 7):
   Enabled, 3F8/IRQ4.
-- **USB keyboard / legacy USB support: Enabled** if your keyboard is
-  USB (for the F8 menu and the DOS prompt).
+- **Integrated Peripherals > USB Legacy Function: Enabled** if your
+  keyboard is USB (for the F8 menu and the DOS prompt). Seen Enabled on
+  BIOS F11, 2026-11-15.
 - **Power management:** do not use Windows' Standby or the BIOS's
   suspend to RAM (S3) with this driver. It has no resume path; after a
   suspend the screen would most likely stay dark. Monitor power-off
   (the screen blanking after some minutes) is fine.
-- **IRQ, ACPI, HPET:** nothing to change for a start. Windows 98 runs the
-  interrupt controller in the old PIC mode; the card's interrupt will
-  probably share a line with USB or SATA, which the driver handles (it
-  shares the line properly). Note the card's IRQ for a report: Device
-  Manager > the GeForce > Resources. If there are hangs or stutters that
-  look interrupt-related, turning off onboard devices you do not use
-  (the second SATA controller "GSATA", FireWire, the parallel port)
-  frees interrupt lines **(not sure** it helps; it costs nothing to
-  try**)**.
+- **HPET: Enabled.** Found on this board on 2026-11-15: with HPET
+  disabled, a fresh Windows 98 install hung at "Setting up Hardware"
+  even without a card, and a card in a PCI slot got no proper
+  resources from the BIOS (Device Manager showed the sound card at I/O
+  0000-003F, the system's own DMA and interrupt controller). With HPET
+  enabled the BIOS gives PCI cards proper addresses. Windows 98 itself
+  does not use HPET.
+- **Serial port disabled? Then remove Windows' COM ports.** If Onboard
+  Serial Port 1 is Disabled, Windows 98 may still have "Communications
+  Port (COM1)" and "(COM2)" installed (Device Manager > Ports). They
+  keep IRQ 4 and IRQ 3 reserved, and the BIOS hands exactly those free
+  IRQs to the USB controllers and to PCI cards: USB controllers with a
+  yellow mark (Code 12, "cannot find enough free resources") and a
+  Windows that hangs as soon as a PCI card is in. Remove both entries
+  (select, Remove, restart). Found and fixed on 2026-11-15; afterwards
+  an Audigy 2 ZS in the PCI slot was detected without a hang. If you
+  enable the serial port later for the null-modem cable (section 7),
+  add COM1 back with Add New Hardware.
+- **IRQ steering:** leave it at its defaults. This board's BIOS routing
+  table is faulty (wrong checksum, extra garbage entries), so Windows
+  switches steering off by itself ("IRQ Steering Disabled. IRQ Table
+  has some errors." on the PCI bus's IRQ Steering tab) and uses the
+  IRQs the BIOS assigned, which are consistent. That is expected.
+- **Interrupt sharing:** Windows 98 runs the interrupt controller in
+  the old PIC mode; the GeForce shares IRQ 10 with other devices, which
+  the driver handles (it shares the line properly). Note the card's IRQ
+  for a report: Device Manager > the GeForce > Resources.
+- **Still open on this board:** three of the six USB 1.1 controllers
+  (PCI 00:1A.0-1A.2) report Code 11 ("this device failed"); the other
+  USB controllers work.
+- **To look at the PCI state without Windows:** `PCIDUMP > C:\PCI.TXT`
+  from F8 > Command prompt only (in the kit: `BENCH\PCIDUMP.EXE`) lists
+  every device with the addresses and IRQ the BIOS gave it.
 
 ## 3. What to copy
 

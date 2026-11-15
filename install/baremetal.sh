@@ -43,6 +43,9 @@ done
 # and the DirectInput check that goes with it (8.3: INPTEST.EXE)
 bin $B/nvinput/nvinput.vxd BENCH/NVINPUT.VXD
 bin $B/inputtest/inputtest.exe BENCH/INPTEST.EXE
+# the BIOS's PCI state from DOS (tools/dos/pcidump; README.TXT section 2)
+tools/dos/pcidump/build.sh >/dev/null
+bin build/dos/pcidump/PCIDUMP.EXE BENCH/PCIDUMP.EXE
 txt drv16/nv50.inf          NV50.INF
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG

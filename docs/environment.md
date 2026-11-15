@@ -1108,6 +1108,16 @@ own SSD) is where the driver meets real hardware. Nothing of nvlegacy has
 run there yet. Since 2026-11-14 it holds card A (VBIOS 62.92.89.00.07,
 `docs/hw/card.md` "Board variants"); the dev host has card B.
 
+Windows 98 SE (QuickInstall, a fresh install of 2026-11-14) runs there with
+nvagent installed (`C:\NVAGENT`, started at boot, `/allow` the dev host, its
+own token in `~/.config/nvlegacy/nvagent-i3.key`): `nvremote.py --host <the
+i3's address> --key ~/.config/nvlegacy/nvagent-i3.key ...` runs programs,
+moves files and types and clicks in Windows (the BIOS, the F8 menu and DOS
+need hands or the nethid board). The capture card shows its 640x480 desktop
+at x 132-1788, y 78-1002 of the 1920x1080 frame. What it took to get PCI
+cards working on that board (HPET, phantom COM ports, the faulty `$PIR`) is
+in install/BAREMETAL.md section 2.
+
 - **The kit**: `make baremetal` (build.md) makes
   `install/out/baremetal/NVLEGACY/` and a zip; `install/BAREMETAL.md`,
   written for the owner and shipped as `README.TXT`, covers the backup,
