@@ -36,6 +36,9 @@ Verbs (the keys / type / click ones take tools/vm/vmctl.py's syntax):
   windows                       visible top-level windows (* = foreground)
   focus TITLE|0xHWND            bring a window to the foreground
   put LOCAL REMOTE              copy a file to the guest (REMOTE ending in \\ = a directory)
+  put -r LOCALDIR REMOTE        a directory tree (REMOTE ending in \\: into it, under its own
+                                name); a file already there with the same size is skipped,
+                                so an interrupted copy resumes
   get REMOTE [LOCAL]            copy a file from the guest
   ls [REMOTE]                   list a directory or a pattern
   rm [-r] [-f] REMOTE...        delete files (-r: directory trees, -f: read-only files)
@@ -500,6 +503,45 @@ def take_opts(args, flags, valued):
     return opts, args
 
 
+def put_tree(ag, local, remote):
+    """LOCAL's tree to REMOTE; files whose remote copy has the same size are skipped"""
+    local = local.rstrip("/") or "/"
+    sent = skipped = nbytes = 0
+    t0 = time.time()
+    for root, dirs, names in os.walk(local):
+        dirs.sort()
+        rel = os.path.relpath(root, local)
+        rdir = remote if rel == "." else remote + "\\" + rel.replace("/", "\\")
+        try:
+            ag.mkdir(rdir)
+        except AgentError:
+            pass                                  # already there
+        have = {}
+        try:
+            for line in ag.ls(rdir).splitlines():
+                f = line.split("\t")
+                if len(f) >= 5 and f[0] == "f":
+                    have[f[4].lower()] = int(f[1])
+        except (AgentError, ValueError):
+            pass
+        for n in sorted(names):
+            p = os.path.join(root, n)
+            size = os.path.getsize(p)
+            if have.get(n.lower()) == size:
+                skipped += 1
+                continue
+            with open(p, "rb") as fh:
+                data = fh.read()
+            ag.put(data, rdir + "\\" + n)
+            sent += 1
+            nbytes += size
+            dt = max(time.time() - t0, 1e-3)
+            print(f"{rdir}\\{n}: {size} bytes ({nbytes >> 20} MiB so far, {nbytes / dt / 1024:.0f} KiB/s)",
+                  file=sys.stderr)
+    print(f"{remote}: {sent} file(s) copied ({nbytes} bytes), {skipped} already there", file=sys.stderr)
+    return 0
+
+
 def remote_target(local, remote):
     if remote.endswith("\\") or remote.endswith("/"):
         return remote.rstrip("\\/") + "\\" + os.path.basename(local)
@@ -584,6 +626,9 @@ def run_verb(ag, op, args):
         print(f"0x{h:08X} {'foreground' if fg else 'NOT foreground (Win98 refused; click it)'}")
         return 0 if fg else 1
     if op == "put":
+        o, args = take_opts(list(args), {"-r"}, set())
+        if "-r" in o:
+            return put_tree(ag, args[0], remote_target(args[0].rstrip("/"), args[1]))
         local, remote = args[0], remote_target(args[0], args[1])
         with open(local, "rb") as f:
             data = f.read()

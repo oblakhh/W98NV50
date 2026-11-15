@@ -78,6 +78,7 @@ class Fake:
         self.ls.listen(4)
         self.port = self.ls.getsockname()[1]
         self.files = {}
+        self.dirs = set()
         self.log = []                 # (cmd name, payload)
         self.puts = []                # (offset, flags, path, len)
         self.names = {v: k for k, v in nvr.CMD.items()}
@@ -199,6 +200,23 @@ class Fake:
         hdr += struct.pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(img), 2835, 2835, 0, 0)
         assert stride * h == len(img)
         self.reply(c, nvr.OK, hdr + img)
+
+    def do_mkdir(self, c, p):
+        path = p.split(b"\0")[0].decode()
+        if path in self.dirs:
+            self.reply(c, nvr.EFAIL, b"mkdir: Cannot create a file when that file already exists (183)")
+            return
+        self.dirs.add(path)
+        self.reply(c, nvr.OK)
+
+    def do_ls(self, c, p):
+        d = p.split(b"\0")[0].decode().rstrip("\\")
+        out = ""
+        for path, data in sorted(self.files.items()):
+            head, _, name = path.rpartition("\\")
+            if head == d:
+                out += f"f\t{len(data)}\t2026-11-15 20:00:00\t---a\t{name}\r\n"
+        self.reply(c, nvr.OK, out.encode())
 
     def do_screen(self, c, p):
         self.reply(c, nvr.OK, struct.pack("<11i", 1024, 768, 32, 60, 0, 0, 1024, 768, 1, 10, 20))
@@ -400,6 +418,28 @@ expect(rc == 124 and "still running" in err, f"run timeout: {rc} {err!r}")
 
 rc, out, _ = cli("screensize")
 expect(rc == 0 and out.startswith("1024x768 32 bpp"), f"screensize: {out!r}")
+
+# put -r: the tree under the remote directory, then a resumed copy sends
+# only what is missing or has another size
+with tempfile.TemporaryDirectory() as td:
+    game = os.path.join(td, "Some Game")
+    os.makedirs(os.path.join(game, "Main"))
+    for rel, data in (("Game.exe", b"MZ" * 50), ("Main/pak0.pk3", b"P" * 70000), ("Main/cfg.txt", b"x")):
+        with open(os.path.join(game, rel), "wb") as fh:
+            fh.write(data)
+    rc, _, err = cli("put", "-r", game, "C:\\GAMES\\")
+    want = {"C:\\GAMES\\Some Game\\Game.exe": 100, "C:\\GAMES\\Some Game\\Main\\pak0.pk3": 70000,
+            "C:\\GAMES\\Some Game\\Main\\cfg.txt": 1}
+    got = {k: len(v) for k, v in fake.files.items() if k.startswith("C:\\GAMES")}
+    expect(rc == 0 and got == want and {"C:\\GAMES\\Some Game", "C:\\GAMES\\Some Game\\Main"} <= fake.dirs,
+           f"put -r: {rc} {got} {fake.dirs} {err!r}")
+    del fake.files["C:\\GAMES\\Some Game\\Main\\pak0.pk3"]
+    fake.files["C:\\GAMES\\Some Game\\Main\\cfg.txt"] = b"xy"
+    n0 = len(fake.puts)
+    rc, _, err = cli("put", "-r", game, "C:\\GAMES\\")
+    sent = {p for _, fl, p, _ in fake.puts[n0:] if fl & nvr.PUT_CREATE}
+    expect(rc == 0 and sent == {"C:\\GAMES\\Some Game\\Main\\pak0.pk3", "C:\\GAMES\\Some Game\\Main\\cfg.txt"}
+           and "1 already there" in err, f"put -r resumed: {sent} {err!r}")
 
 if failed:
     print(f"test_nvremote: {failed} failure(s)")
