@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest glprobe regpeek
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest glprobe gltest regpeek
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -242,6 +242,23 @@ $(OUT)/glprobe/glprobe.exe: glprobe/glprobe.c ../../core/include/nv50core/api.h 
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -ladvapi32 -lgcc -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
+# Phase 8 G2 (docs/plans/opengl-plan.md section 6): the conformance scenes
+# of gl/tests/scenes.c through GDI and the system's OPENGL32.DLL (bound at
+# run time, as the games bind it), the pixel formats and a first swap;
+# results where the driver logs (TLOG). SSE2 like gl-gpu's host build, so
+# the scenes' model computes what it computes there; hal32/crt.c for the
+# memset and memcpy GCC emits.
+GLTEST_DEPS = gltest/gltest.c ../../gl/tests/scenes.c ../../gl/tests/scenes.h ../../gl/glapi.h ../../gl/gen/gl_entries.h \
+              ../../hal32/crt.c
+gltest: $(OUT)/gltest/gltest.exe
+$(OUT)/gltest/gltest.exe: $(GLTEST_DEPS) $(TLOG)
+	@mkdir -p $(OUT)/gltest
+	$(CC) -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -D__USE_MINGW_ANSI_STDIO=0 -I../../core/include -I../../gl -I../../gl/tests \
+	    gltest/gltest.c ../../gl/tests/scenes.c ../../hal32/crt.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 \
+	    -Wl,--subsystem,windows -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -lgcc -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 # drv16/vbe.c from a Win16 app: VBE mode list through DPMI, sets no mode.
 vbetest: $(OUT)/vbetest/vbetest.exe
 $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../drv16/vbe.h
@@ -252,6 +269,6 @@ $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest $(OUT)/glprobe $(OUT)/regpeek
+	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest $(OUT)/glprobe $(OUT)/gltest $(OUT)/regpeek
 
-.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe regpeek clean
+.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe gltest regpeek clean

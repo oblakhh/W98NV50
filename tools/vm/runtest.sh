@@ -7,8 +7,8 @@
 # line since the start to $OUT/NAME[-ARGS].log and prints one line:
 #   NAME ARGS: <n> lines, <f> failure(s), <x> FAULT line(s): <the done line>
 # <f> is the count the program's done line reports ("done: 3 failure(s)" or
-# "done, 3 failure(s)"); FAULT lines are the HAL's caught faults (item 12),
-# which fail a gate run too. Exit 0: done line, 0 failures, no FAULT line;
+# "done, 3 failure(s)"); FAULT lines are the HAL's caught faults (item 12)
+# and the OpenGL ICD's logged ones (gl32/icd.c), which fail a gate run too. Exit 0: done line, 0 failures, no FAULT line;
 # 1: failures or FAULT lines; 2: no done line within the timeout.
 . "$(dirname "$0")/vm.conf"
 [ $# -ge 1 ] || { echo "usage: $0 NAME [ARGS...]" >&2; exit 2; }
@@ -27,7 +27,7 @@ tail -n +$((B+1)) "$DEBUGCON" > "$L"
 lines=$(grep -a -c "^$N: " "$L")
 done_line=$(grep -a -E "^$N: done[:,]" "$L" | tail -1)
 fails=$(echo "$done_line" | sed -n 's/.*done[:,] *\([0-9][0-9]*\) failure.*/\1/p')
-faults=$(grep -a -c 'nv50hal: FAULT' "$L")
+faults=$(grep -a -c -E 'nv50hal: FAULT|^gl: FAULT' "$L")
 if [ $got -ne 0 ]; then
   echo "$N $*: $lines lines, NO DONE LINE within ${RUNTEST_TIMEOUT:-900} s ($L)"
   exit 2
