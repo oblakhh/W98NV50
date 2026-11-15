@@ -1,0 +1,202 @@
+/*
+ * gl_ref.c - the conformance scenes of gl/tests/scenes.c on the host's own
+ * OpenGL, Mesa's software rasteriser (llvmpipe), as a check of the
+ * scenes' models that needs neither the card nor the guest
+ * (docs/testing.md 2.7; phase 8 step G8).
+ *
+ *   build/gl-ref [group|group/name ...]   the scenes (none: all) on an
+ *                                         offscreen 64x48 and a 67x53
+ *                                         RGBA8 pbuffer with depth 24 and
+ *                                         stencil 8
+ *
+ * A scene that fails here and passes on the card (gl-gpu) has a model
+ * that follows the card rather than GL, or GL leaves the case open; one
+ * that fails on the card and passes here points at gl/. Mesa takes
+ * GL_CLAMP to GL's letter (the border colour blended in), so the scenes
+ * run with clamp_spec as gl-gpu's GlClampSpec configuration does. Some
+ * checks are about gl/ itself, not GL (known[] below: the limits and
+ * strings gl/ reports, its texture storage and completeness rule, the
+ * card's filter weights): their failures here are printed "known" and not
+ * counted; every G8 scene must pass.
+ *
+ * No GL or EGL header is needed: libEGL.so.1 is opened at run time
+ * (EGL_PLATFORM_SURFACELESS_MESA, a pbuffer, the compatibility profile)
+ * and every GL entry comes from eglGetProcAddress. LIBGL_ALWAYS_SOFTWARE
+ * is set before EGL loads, so the host's GPU is never used and nothing
+ * touches the card. Without libEGL or a usable configuration the program
+ * says so and exits 0 ("gl-ref: skipped"). Output: "gl-ref: ok   ...",
+ * "gl-ref: FAIL ...", "gl-ref: info ...", the last line "gl-ref: done: N
+ * failure(s) of M checks (K known differences of Mesa)" (docs/testing.md 3.1).
+ */
+#include "scenes.h"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef void *EGLDisplay;
+typedef void *EGLConfig;
+typedef void *EGLContext;
+typedef void *EGLSurface;
+typedef int EGLint;
+typedef unsigned int EGLBoolean;
+typedef unsigned int EGLenum;
+
+#define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
+#define EGL_SURFACE_TYPE    0x3033
+#define EGL_PBUFFER_BIT     0x0001
+#define EGL_RED_SIZE        0x3024
+#define EGL_GREEN_SIZE      0x3023
+#define EGL_BLUE_SIZE       0x3022
+#define EGL_ALPHA_SIZE      0x3021
+#define EGL_DEPTH_SIZE      0x3025
+#define EGL_STENCIL_SIZE    0x3026
+#define EGL_RENDERABLE_TYPE 0x3040
+#define EGL_OPENGL_BIT      0x0008
+#define EGL_NONE            0x3038
+#define EGL_WIDTH           0x3057
+#define EGL_HEIGHT          0x3056
+#define EGL_OPENGL_API      0x30A2
+
+typedef void (*fnptr)(void);
+static fnptr (*egl_proc)(const char *);
+static unsigned fails, checks;
+
+/* a function from dlsym (ISO C has no cast between data and function pointers) */
+static fnptr fn_of(void *p)
+{
+    fnptr f;
+    memcpy(&f, &p, sizeof f);
+    return f;
+}
+
+/* checks that are about gl/ or the card rather than GL, and why Mesa
+ * answers otherwise (2026-11-15, Mesa 26.0 llvmpipe, GL 4.5 compatibility) */
+static const struct { const char *scene, *why; } known[] = {
+    { "basic/points ", "Mesa's points go to 256 (gl/ reports 1..1 until G16)" },
+    { "basic/lines ", "Mesa's lines go to 255 (gl/ reports 1..1)" },
+    { "basic/errors ", "the version and extension strings are gl/'s" },
+    { "xform/stacks ", "Mesa's projection and texture stacks are deeper than GL 1.1's 2" },
+    { "xform/viewport-max ", "Mesa's viewports go to 16384" },
+    { "tex/formats ", "Mesa stores RGBA4, RGB5_A1 and RGB5 at their resolution (gl/: 8 bits)" },
+    { "tex/mipmap ", "llvmpipe's level of detail and weights are not the G92's (the model's 1/256)" },
+    { "tex/names ", "GL 2.0 and later take sizes that are not powers of two" },
+    { "tex/incomplete ", "Mesa wants the same internal format on every level (gl/: the same storage)" },
+};
+static unsigned nknown;
+
+static void print(void *ctx, const char *line)
+{
+    unsigned i;
+    (void)ctx;
+    if (!strncmp(line, "FAIL ", 5))
+        for (i = 0; i < sizeof known / sizeof known[0]; i++)
+            if (!strncmp(line + 5, known[i].scene, strlen(known[i].scene))) {
+                printf("gl-ref: known %s [%s]\n", line + 5, known[i].why);
+                nknown++;
+                return;
+            }
+    printf("gl-ref: %s\n", line);
+}
+
+static gl_proc proc(void *ctx, const char *name)
+{
+    (void)ctx;
+    return (gl_proc)egl_proc(name);         /* both function pointer types */
+}
+
+struct config { int w, h; const char *name; };
+static const struct config configs[] = {
+    { 64, 48, "64x48 rgba8 d24s8 llvmpipe" },
+    { 67, 53, "67x53 rgba8 d24s8 llvmpipe" },
+};
+
+int main(int argc, char **argv)
+{
+    EGLDisplay (*get_display)(EGLenum, void *, const EGLint *);
+    EGLBoolean (*initialize)(EGLDisplay, EGLint *, EGLint *);
+    EGLBoolean (*choose)(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);
+    EGLBoolean (*bind_api)(EGLenum);
+    EGLContext (*create_context)(EGLDisplay, EGLConfig, EGLContext, const EGLint *);
+    EGLSurface (*create_pbuffer)(EGLDisplay, EGLConfig, const EGLint *);
+    EGLBoolean (*make_current)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
+    EGLBoolean (*destroy_surface)(EGLDisplay, EGLSurface);
+    EGLBoolean (*destroy_context)(EGLDisplay, EGLContext);
+    static const EGLint attrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
+                                    EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8,
+                                    EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE };
+    EGLDisplay dpy;
+    EGLConfig cfg = NULL;
+    EGLint major, minor, n = 0;
+    void *lib;
+    unsigned i;
+    setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1);
+    setenv("EGL_PLATFORM", "surfaceless", 1);
+    if (!(lib = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL)) || !dlsym(lib, "eglGetProcAddress")) {
+        printf("gl-ref: skipped: no libEGL.so.1 (%s)\n", dlerror());
+        return 0;
+    }
+    egl_proc = (fnptr (*)(const char *))fn_of(dlsym(lib, "eglGetProcAddress"));
+    get_display = (EGLDisplay (*)(EGLenum, void *, const EGLint *))egl_proc("eglGetPlatformDisplayEXT");
+    initialize = (EGLBoolean (*)(EGLDisplay, EGLint *, EGLint *))fn_of(dlsym(lib, "eglInitialize"));
+    choose = (EGLBoolean (*)(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *))fn_of(dlsym(lib, "eglChooseConfig"));
+    bind_api = (EGLBoolean (*)(EGLenum))fn_of(dlsym(lib, "eglBindAPI"));
+    create_context = (EGLContext (*)(EGLDisplay, EGLConfig, EGLContext, const EGLint *))fn_of(dlsym(lib, "eglCreateContext"));
+    create_pbuffer = (EGLSurface (*)(EGLDisplay, EGLConfig, const EGLint *))fn_of(dlsym(lib, "eglCreatePbufferSurface"));
+    make_current = (EGLBoolean (*)(EGLDisplay, EGLSurface, EGLSurface, EGLContext))fn_of(dlsym(lib, "eglMakeCurrent"));
+    destroy_surface = (EGLBoolean (*)(EGLDisplay, EGLSurface))fn_of(dlsym(lib, "eglDestroySurface"));
+    destroy_context = (EGLBoolean (*)(EGLDisplay, EGLContext))fn_of(dlsym(lib, "eglDestroyContext"));
+    if (!get_display || !initialize || !choose || !bind_api || !create_context || !create_pbuffer || !make_current ||
+        !destroy_surface || !destroy_context) {
+        printf("gl-ref: skipped: libEGL lacks the surfaceless platform or a function\n");
+        return 0;
+    }
+    dpy = get_display(EGL_PLATFORM_SURFACELESS_MESA, NULL, NULL);
+    if (!dpy || !initialize(dpy, &major, &minor) || !choose(dpy, attrs, &cfg, 1, &n) || !cfg || !bind_api(EGL_OPENGL_API)) {
+        printf("gl-ref: skipped: no surfaceless display with an RGBA8 D24S8 pbuffer configuration\n");
+        return 0;
+    }
+    for (i = 0; i < sizeof configs / sizeof configs[0]; i++) {
+        const struct config *k = &configs[i];
+        EGLint pa[5];
+        EGLContext ctx;
+        EGLSurface surf;
+        struct gls e;
+        pa[0] = EGL_WIDTH;
+        pa[1] = k->w;
+        pa[2] = EGL_HEIGHT;
+        pa[3] = k->h;
+        pa[4] = EGL_NONE;
+        if (!(ctx = create_context(dpy, cfg, NULL, NULL)) || !(surf = create_pbuffer(dpy, cfg, pa)) ||
+            !make_current(dpy, surf, surf, ctx)) {
+            printf("gl-ref: FAIL a %dx%d context and pbuffer\n", k->w, k->h);
+            fails++;
+            continue;
+        }
+        if (i == 0) {
+            gl_pfn_GetString gs = (gl_pfn_GetString)egl_proc("glGetString");
+            printf("gl-ref: info %s, %s, %s\n", (const char *)gs(GL_VENDOR), (const char *)gs(GL_RENDERER),
+                   (const char *)gs(GL_VERSION));
+        }
+        memset(&e, 0, sizeof e);
+        if (gls_bind(&e, proc, NULL)) {
+            printf("gl-ref: FAIL every entry the scenes call\n");
+            fails++;
+        }
+        gls_bind_ext(&e, proc, NULL);
+        e.w = k->w;
+        e.h = k->h;
+        e.config = k->name;
+        e.print = print;
+        e.clamp_spec = 1;               /* Mesa: GL_CLAMP to the letter */
+        gls_run(&e, (const char *const *)(argv + 1), (unsigned)(argc - 1));
+        checks += e.checks;
+        fails += e.fails;
+        make_current(dpy, NULL, NULL, NULL);
+        destroy_surface(dpy, surf);
+        destroy_context(dpy, ctx);
+    }
+    fails -= nknown;
+    printf("gl-ref: done: %u failure(s) of %u checks (%u known differences of Mesa)\n", fails, checks, nknown);
+    return fails ? 1 : 0;
+}
