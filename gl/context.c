@@ -165,6 +165,7 @@ static int seg_take(u32 seg)
          * the GPU has not fetched (hw.c seg_take) */
         if (!gl_kick()) return 1;
     }
+    gl_scr.ring_gen[seg]++;             /* what it held goes (arrays.c: locked copies) */
     return gl_wait(gl_scr.ring_seq[seg]);
 }
 
@@ -225,6 +226,7 @@ struct gl_context *gl_drv_context_create(void)
     }
     gl_state_init(c);
     gl_matrix_init(c);
+    gl_arrays_init(c);
     c->color[0] = c->color[1] = c->color[2] = c->color[3] = 1.0f;
     c->color_ub[0] = c->color_ub[1] = c->color_ub[2] = c->color_ub[3] = 255;
     {

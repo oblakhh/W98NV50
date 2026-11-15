@@ -1721,7 +1721,8 @@ static void GLAPIENTRY e_Viewport(GLint x, GLint y, GLsizei width, GLsizei heigh
 
 static void GLAPIENTRY e_ArrayElement(GLint i)
 {
-    gl_stub_hit(GL_E_ArrayElement);
+    struct gl_context *c = gl_cur;
+    if (c) gli_ArrayElement(c, i);
 }
 
 static void GLAPIENTRY e_BindTexture(GLenum target, GLuint texture)
@@ -1732,37 +1733,44 @@ static void GLAPIENTRY e_BindTexture(GLenum target, GLuint texture)
 
 static void GLAPIENTRY e_ColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(GL_E_ColorPointer);
+    struct gl_context *c = gl_cur;
+    if (c) gli_ColorPointer(c, size, type, stride, pointer);
 }
 
 static void GLAPIENTRY e_DisableClientState(GLenum array)
 {
-    gl_stub_hit(GL_E_DisableClientState);
+    struct gl_context *c = gl_cur;
+    if (c) gli_DisableClientState(c, array);
 }
 
 static void GLAPIENTRY e_DrawArrays(GLenum mode, GLint first, GLsizei count)
 {
-    gl_stub_hit(GL_E_DrawArrays);
+    struct gl_context *c = gl_cur;
+    if (c) gli_DrawArrays(c, mode, first, count);
 }
 
 static void GLAPIENTRY e_DrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices)
 {
-    gl_stub_hit(GL_E_DrawElements);
+    struct gl_context *c = gl_cur;
+    if (c) gli_DrawElements(c, mode, count, type, indices);
 }
 
 static void GLAPIENTRY e_EdgeFlagPointer(GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(GL_E_EdgeFlagPointer);
+    struct gl_context *c = gl_cur;
+    if (c) gli_EdgeFlagPointer(c, stride, pointer);
 }
 
 static void GLAPIENTRY e_EnableClientState(GLenum array)
 {
-    gl_stub_hit(GL_E_EnableClientState);
+    struct gl_context *c = gl_cur;
+    if (c) gli_EnableClientState(c, array);
 }
 
 static void GLAPIENTRY e_IndexPointer(GLenum type, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(GL_E_IndexPointer);
+    struct gl_context *c = gl_cur;
+    if (c) gli_IndexPointer(c, type, stride, pointer);
 }
 
 static void GLAPIENTRY e_Indexub(GLubyte c)
@@ -1777,12 +1785,14 @@ static void GLAPIENTRY e_Indexubv(const GLubyte *c)
 
 static void GLAPIENTRY e_InterleavedArrays(GLenum format, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(GL_E_InterleavedArrays);
+    struct gl_context *c = gl_cur;
+    if (c) gli_InterleavedArrays(c, format, stride, pointer);
 }
 
 static void GLAPIENTRY e_NormalPointer(GLenum type, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(GL_E_NormalPointer);
+    struct gl_context *c = gl_cur;
+    if (c) gli_NormalPointer(c, type, stride, pointer);
 }
 
 static void GLAPIENTRY e_PolygonOffset(GLfloat factor, GLfloat units)
@@ -1793,12 +1803,14 @@ static void GLAPIENTRY e_PolygonOffset(GLfloat factor, GLfloat units)
 
 static void GLAPIENTRY e_TexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(GL_E_TexCoordPointer);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexCoordPointer(c, size, type, stride, pointer);
 }
 
 static void GLAPIENTRY e_VertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
-    gl_stub_hit(GL_E_VertexPointer);
+    struct gl_context *c = gl_cur;
+    if (c) gli_VertexPointer(c, size, type, stride, pointer);
 }
 
 static GLboolean GLAPIENTRY e_AreTexturesResident(GLsizei n, const GLuint *textures, GLboolean *residences)
@@ -1841,7 +1853,8 @@ static void GLAPIENTRY e_GenTextures(GLsizei n, GLuint *textures)
 
 static void GLAPIENTRY e_GetPointerv(GLenum pname, GLvoid **params)
 {
-    gl_stub_hit(GL_E_GetPointerv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetPointerv(c, pname, params);
 }
 
 static GLboolean GLAPIENTRY e_IsTexture(GLuint texture)
@@ -2564,8 +2577,8 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
     1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-    0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1,
+    1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0,
 };
 
 /* ---- the extension entries (glext.in) */
@@ -2574,6 +2587,12 @@ static void GLAPIENTRY x_ActiveTextureARB(GLenum texture)
 {
     struct gl_context *c = gl_cur;
     if (c) gli_ActiveTextureARB(c, texture);
+}
+
+static void GLAPIENTRY x_ClientActiveTextureARB(GLenum texture)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_ClientActiveTextureARB(c, texture);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1dARB(GLenum target, GLdouble s)
@@ -2768,8 +2787,33 @@ static void GLAPIENTRY x_MultiTexCoord4svARB(GLenum target, const GLshort *v)
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
+static void GLAPIENTRY x_LockArraysEXT(GLint first, GLsizei count)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_LockArraysEXT(c, first, count);
+}
+
+static void GLAPIENTRY x_UnlockArraysEXT(void)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_UnlockArraysEXT(c);
+}
+
+static void GLAPIENTRY x_DrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_DrawRangeElements(c, mode, start, end, count, type, indices);
+}
+
+static void GLAPIENTRY x_DrawRangeElementsEXT(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices)
+{
+    struct gl_context *c = gl_cur;
+    if (c) gli_DrawRangeElements(c, mode, start, end, count, type, indices);
+}
+
 const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_ActiveTextureARB,
+    (gl_proc)x_ClientActiveTextureARB,
     (gl_proc)x_MultiTexCoord1dARB,
     (gl_proc)x_MultiTexCoord1dvARB,
     (gl_proc)x_MultiTexCoord1fARB,
@@ -2802,11 +2846,16 @@ const gl_proc gl_ext_table[GL_X_COUNT + 1] = {
     (gl_proc)x_MultiTexCoord4ivARB,
     (gl_proc)x_MultiTexCoord4sARB,
     (gl_proc)x_MultiTexCoord4svARB,
+    (gl_proc)x_LockArraysEXT,
+    (gl_proc)x_UnlockArraysEXT,
+    (gl_proc)x_DrawRangeElements,
+    (gl_proc)x_DrawRangeElementsEXT,
     NULL
 };
 
 const char *const gl_ext_names[GL_X_COUNT + 1] = {
     "glActiveTextureARB",
+    "glClientActiveTextureARB",
     "glMultiTexCoord1dARB",
     "glMultiTexCoord1dvARB",
     "glMultiTexCoord1fARB",
@@ -2839,6 +2888,10 @@ const char *const gl_ext_names[GL_X_COUNT + 1] = {
     "glMultiTexCoord4ivARB",
     "glMultiTexCoord4sARB",
     "glMultiTexCoord4svARB",
+    "glLockArraysEXT",
+    "glUnlockArraysEXT",
+    "glDrawRangeElements",
+    "glDrawRangeElementsEXT",
     NULL
 };
 
@@ -2876,5 +2929,10 @@ const char *const gl_ext_exts[GL_X_COUNT + 1] = {
     "GL_ARB_multitexture",
     "GL_ARB_multitexture",
     "GL_ARB_multitexture",
+    "GL_ARB_multitexture",
+    "GL_EXT_compiled_vertex_array",
+    "GL_EXT_compiled_vertex_array",
+    "GL_EXT_draw_range_elements",
+    "GL_EXT_draw_range_elements",
     NULL
 };

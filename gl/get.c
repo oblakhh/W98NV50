@@ -122,13 +122,28 @@ static int query(struct gl_context *c, GLenum pname, struct val *r)
     case GL_DOUBLEBUFFER: case GL_RGBA_MODE: set1(r, K_ENUM, 1); return 1;
     case GL_TEXTURE_BINDING_2D: set1(r, K_ENUM, c->bound[c->active_unit]->name); return 1;
     case GL_ACTIVE_TEXTURE_ARB:
+    case GL_CLIENT_ACTIVE_TEXTURE_ARB:
         if (!gl_caps_has_ext("GL_ARB_multitexture")) break;
-        set1(r, K_ENUM, GL_TEXTURE0_ARB + c->active_unit);
+        set1(r, K_ENUM, GL_TEXTURE0_ARB + (pname == GL_ACTIVE_TEXTURE_ARB ? c->active_unit : c->client_unit));
         return 1;
+    case GL_VERTEX_ARRAY: case GL_NORMAL_ARRAY: case GL_COLOR_ARRAY: case GL_INDEX_ARRAY:
+    case GL_TEXTURE_COORD_ARRAY: case GL_EDGE_FLAG_ARRAY: {
+        GLboolean on = GL_FALSE;
+        gl_client_enabled(c, pname, &on);
+        set1(r, K_ENUM, on);
+        return 1;
+    }
     case GL_RED_BITS: case GL_GREEN_BITS: case GL_BLUE_BITS: case GL_ALPHA_BITS: case GL_DEPTH_BITS:
     case GL_STENCIL_BITS:
         set1(r, K_INT, bits(c, pname));
         return 1;
+    }
+    {
+        GLint v;
+        if (gl_array_query(c, pname, &v)) {     /* table 6.6, the lock */
+            set1(r, K_ENUM, (GLdouble)v);
+            return 1;
+        }
     }
     if ((l = gl_caps_limit(pname)) != NULL) {
         set4(r, K_INT, l->v[0], l->v[1], 0, 0);

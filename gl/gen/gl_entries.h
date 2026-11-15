@@ -763,10 +763,23 @@ void gli_Rotatef(struct gl_context *c, GLfloat angle, GLfloat x, GLfloat y, GLfl
 void gli_Scalef(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z);
 void gli_Translatef(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z);
 void gli_Viewport(struct gl_context *c, GLint x, GLint y, GLsizei width, GLsizei height);
+void gli_ArrayElement(struct gl_context *c, GLint i);
 void gli_BindTexture(struct gl_context *c, GLenum target, GLuint texture);
+void gli_ColorPointer(struct gl_context *c, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
+void gli_DisableClientState(struct gl_context *c, GLenum array);
+void gli_DrawArrays(struct gl_context *c, GLenum mode, GLint first, GLsizei count);
+void gli_DrawElements(struct gl_context *c, GLenum mode, GLsizei count, GLenum type, const GLvoid *indices);
+void gli_EdgeFlagPointer(struct gl_context *c, GLsizei stride, const GLvoid *pointer);
+void gli_EnableClientState(struct gl_context *c, GLenum array);
+void gli_IndexPointer(struct gl_context *c, GLenum type, GLsizei stride, const GLvoid *pointer);
+void gli_InterleavedArrays(struct gl_context *c, GLenum format, GLsizei stride, const GLvoid *pointer);
+void gli_NormalPointer(struct gl_context *c, GLenum type, GLsizei stride, const GLvoid *pointer);
 void gli_PolygonOffset(struct gl_context *c, GLfloat factor, GLfloat units);
+void gli_TexCoordPointer(struct gl_context *c, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
+void gli_VertexPointer(struct gl_context *c, GLint size, GLenum type, GLsizei stride, const GLvoid *pointer);
 void gli_DeleteTextures(struct gl_context *c, GLsizei n, const GLuint *textures);
 void gli_GenTextures(struct gl_context *c, GLsizei n, GLuint *textures);
+void gli_GetPointerv(struct gl_context *c, GLenum pname, GLvoid **params);
 GLboolean gli_IsTexture(struct gl_context *c, GLuint texture);
 void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels);
 
@@ -774,45 +787,51 @@ void gli_TexSubImage2D(struct gl_context *c, GLenum target, GLint level, GLint x
  * reports the extension of gl_ext_exts (rule 1) */
 enum gl_xentry {
     GL_X_ActiveTextureARB = 0,
-    GL_X_MultiTexCoord1dARB = 1,
-    GL_X_MultiTexCoord1dvARB = 2,
-    GL_X_MultiTexCoord1fARB = 3,
-    GL_X_MultiTexCoord1fvARB = 4,
-    GL_X_MultiTexCoord1iARB = 5,
-    GL_X_MultiTexCoord1ivARB = 6,
-    GL_X_MultiTexCoord1sARB = 7,
-    GL_X_MultiTexCoord1svARB = 8,
-    GL_X_MultiTexCoord2dARB = 9,
-    GL_X_MultiTexCoord2dvARB = 10,
-    GL_X_MultiTexCoord2fARB = 11,
-    GL_X_MultiTexCoord2fvARB = 12,
-    GL_X_MultiTexCoord2iARB = 13,
-    GL_X_MultiTexCoord2ivARB = 14,
-    GL_X_MultiTexCoord2sARB = 15,
-    GL_X_MultiTexCoord2svARB = 16,
-    GL_X_MultiTexCoord3dARB = 17,
-    GL_X_MultiTexCoord3dvARB = 18,
-    GL_X_MultiTexCoord3fARB = 19,
-    GL_X_MultiTexCoord3fvARB = 20,
-    GL_X_MultiTexCoord3iARB = 21,
-    GL_X_MultiTexCoord3ivARB = 22,
-    GL_X_MultiTexCoord3sARB = 23,
-    GL_X_MultiTexCoord3svARB = 24,
-    GL_X_MultiTexCoord4dARB = 25,
-    GL_X_MultiTexCoord4dvARB = 26,
-    GL_X_MultiTexCoord4fARB = 27,
-    GL_X_MultiTexCoord4fvARB = 28,
-    GL_X_MultiTexCoord4iARB = 29,
-    GL_X_MultiTexCoord4ivARB = 30,
-    GL_X_MultiTexCoord4sARB = 31,
-    GL_X_MultiTexCoord4svARB = 32,
-    GL_X_COUNT = 33
+    GL_X_ClientActiveTextureARB = 1,
+    GL_X_MultiTexCoord1dARB = 2,
+    GL_X_MultiTexCoord1dvARB = 3,
+    GL_X_MultiTexCoord1fARB = 4,
+    GL_X_MultiTexCoord1fvARB = 5,
+    GL_X_MultiTexCoord1iARB = 6,
+    GL_X_MultiTexCoord1ivARB = 7,
+    GL_X_MultiTexCoord1sARB = 8,
+    GL_X_MultiTexCoord1svARB = 9,
+    GL_X_MultiTexCoord2dARB = 10,
+    GL_X_MultiTexCoord2dvARB = 11,
+    GL_X_MultiTexCoord2fARB = 12,
+    GL_X_MultiTexCoord2fvARB = 13,
+    GL_X_MultiTexCoord2iARB = 14,
+    GL_X_MultiTexCoord2ivARB = 15,
+    GL_X_MultiTexCoord2sARB = 16,
+    GL_X_MultiTexCoord2svARB = 17,
+    GL_X_MultiTexCoord3dARB = 18,
+    GL_X_MultiTexCoord3dvARB = 19,
+    GL_X_MultiTexCoord3fARB = 20,
+    GL_X_MultiTexCoord3fvARB = 21,
+    GL_X_MultiTexCoord3iARB = 22,
+    GL_X_MultiTexCoord3ivARB = 23,
+    GL_X_MultiTexCoord3sARB = 24,
+    GL_X_MultiTexCoord3svARB = 25,
+    GL_X_MultiTexCoord4dARB = 26,
+    GL_X_MultiTexCoord4dvARB = 27,
+    GL_X_MultiTexCoord4fARB = 28,
+    GL_X_MultiTexCoord4fvARB = 29,
+    GL_X_MultiTexCoord4iARB = 30,
+    GL_X_MultiTexCoord4ivARB = 31,
+    GL_X_MultiTexCoord4sARB = 32,
+    GL_X_MultiTexCoord4svARB = 33,
+    GL_X_LockArraysEXT = 34,
+    GL_X_UnlockArraysEXT = 35,
+    GL_X_DrawRangeElements = 36,
+    GL_X_DrawRangeElementsEXT = 37,
+    GL_X_COUNT = 38
 };
 extern const gl_proc gl_ext_table[GL_X_COUNT + 1];
 extern const char *const gl_ext_names[GL_X_COUNT + 1];   /* "glActiveTextureARB", ..., NULL */
 extern const char *const gl_ext_exts[GL_X_COUNT + 1];    /* "GL_ARB_multitexture", ... */
 
 typedef void (GLAPIENTRY *gl_pfn_ActiveTextureARB)(GLenum texture);
+typedef void (GLAPIENTRY *gl_pfn_ClientActiveTextureARB)(GLenum texture);
 typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1dARB)(GLenum target, GLdouble s);
 typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1dvARB)(GLenum target, const GLdouble *v);
 typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord1fARB)(GLenum target, GLfloat s);
@@ -845,8 +864,16 @@ typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4iARB)(GLenum target, GLint s, GLi
 typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4ivARB)(GLenum target, const GLint *v);
 typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4sARB)(GLenum target, GLshort s, GLshort t, GLshort r, GLshort q);
 typedef void (GLAPIENTRY *gl_pfn_MultiTexCoord4svARB)(GLenum target, const GLshort *v);
+typedef void (GLAPIENTRY *gl_pfn_LockArraysEXT)(GLint first, GLsizei count);
+typedef void (GLAPIENTRY *gl_pfn_UnlockArraysEXT)(void);
+typedef void (GLAPIENTRY *gl_pfn_DrawRangeElements)(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices);
+typedef void (GLAPIENTRY *gl_pfn_DrawRangeElementsEXT)(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices);
 
 void gli_ActiveTextureARB(struct gl_context *c, GLenum texture);
+void gli_ClientActiveTextureARB(struct gl_context *c, GLenum texture);
 void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q);
+void gli_LockArraysEXT(struct gl_context *c, GLint first, GLsizei count);
+void gli_UnlockArraysEXT(struct gl_context *c);
+void gli_DrawRangeElements(struct gl_context *c, GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices);
 
 #endif

@@ -48,6 +48,9 @@ static const struct gl_limit limits[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
+    /* units 0 and 1 each sample their own texture through their own
+     * environment, every pair of modes (G8) */
+    { GL_MAX_TEXTURE_UNITS_ARB, 1, { 2.0f, 0.0f }, "mtex/units" },
     /* six planes at once, each in eye coordinates (G8) */
     { GL_MAX_CLIP_PLANES, 1, { 6.0f, 0.0f }, "clip/six" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
@@ -78,8 +81,11 @@ static const struct gl_ext exts[] = { { NULL, NULL } };   /* ends with a NULL na
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    { "GL_ARB_multitexture", "mtex" },              /* 2 units: glActiveTextureARB, glMultiTexCoord*ARB */
+    { "GL_EXT_compiled_vertex_array", "cva" },      /* glLockArraysEXT: locked arrays copied once */
     { "GL_EXT_texture_env_add", "envadd" },         /* GL_ADD (tex.c gl_tex_env_stage, G5) */
     { "GL_EXT_bgra", "bgra" },                      /* GL_BGR_EXT, GL_BGRA_EXT texel and read-back formats */
+    { "GL_EXT_draw_range_elements", "arrays/range" },   /* glDrawRangeElements(EXT) */
     { NULL, NULL },
 };
 

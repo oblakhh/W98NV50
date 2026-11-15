@@ -91,3 +91,21 @@ MultiTexCoord4fARB
 # matrix.c (clip planes)
 ClipPlane
 GetClipPlane
+# arrays.c
+VertexPointer
+NormalPointer
+ColorPointer
+IndexPointer
+TexCoordPointer
+EdgeFlagPointer
+EnableClientState
+DisableClientState
+GetPointerv
+ClientActiveTextureARB
+InterleavedArrays
+LockArraysEXT
+UnlockArraysEXT
+ArrayElement
+DrawArrays
+DrawElements
+DrawRangeElements

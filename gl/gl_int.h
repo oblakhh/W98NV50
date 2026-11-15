@@ -122,6 +122,31 @@ struct gl_state {
     GLfloat clip[GL_CLIP_PLANES][4];/* glClipPlane's planes in eye coordinates (2.11) */
 };
 
+/* ------------------------------------------------------------ vertex arrays (arrays.c) */
+
+/* the client arrays (GL 1.1 2.8): one texture coordinate array a unit */
+enum gl_arr { GL_ARR_VERTEX = 0, GL_ARR_NORMAL, GL_ARR_COLOR, GL_ARR_INDEX, GL_ARR_EDGE, GL_ARR_TEX0,
+              GL_ARR_COUNT = GL_ARR_TEX0 + GL_TEX_UNITS };
+struct gl_array {
+    const GLubyte *ptr;
+    GLint size;
+    GLenum type;
+    GLsizei stride;                 /* as given: 0 is the elements packed */
+    u32 step;                       /* bytes from one element to the next */
+    u8 on;                          /* glEnableClientState */
+};
+/* a locked array's copy in the vertex ring (GL_EXT_compiled_vertex_array):
+ * the elements of the locked range as the hardware fetches them */
+struct gl_arr_copy {
+    const GLubyte *ptr;             /* what it is a copy of */
+    GLint size;
+    GLenum type;
+    u32 step;
+    gpu_addr gpu;                   /* the locked range's first element */
+    u32 stride, fmt, esize;         /* as fetched */
+    u32 seg, gen;                   /* the ring segment and its generation (gl_screen.ring_gen) */
+    u8 valid;
+};
 
 /* ------------------------------------------------------------ textures (tex.c) */
 
@@ -216,8 +241,14 @@ struct gl_context {
     GLfloat normal[3];
     u32 logged;                     /* one-time log lines of this context (GL_LOG_*) */
     /* GL_ARB_multitexture: the unit glBindTexture, glTexEnv, glEnable(GL_TEXTURE_2D)
-     * and the texture matrix act on */
-    u32 active_unit;
+     * and the texture matrix act on, and the one glTexCoordPointer sets */
+    u32 active_unit, client_unit;
+    /* vertex arrays (arrays.c) */
+    struct gl_array arr[GL_ARR_COUNT];
+    u8 locked;                      /* glLockArraysEXT */
+    u32 lock_first, lock_count;
+    u32 lock_mask;                  /* 1 << enum gl_arr: the arrays enabled at the lock */
+    struct gl_arr_copy lk[GL_ARR_COUNT];
     /* textures (tex.c) */
     struct gl_texns *ns;
     struct gl_texobj *def;          /* the default texture, name 0 */
@@ -236,6 +267,9 @@ struct gl_context {
 #define GL_LOG_TEX1D    0x10u       /* 1D textures */
 #define GL_LOG_TEXBORDER 0x20u      /* a texture image with a border */
 #define GL_LOG_TEXFMT   0x40u       /* colour-index texture images, proxies */
+#define GL_LOG_ARRBIG   0x80u       /* an array draw larger than the ring gives one draw: expanded */
+#define GL_LOG_ARRW     0x800u      /* a vertex array of 4 components with w = 0 */
+#define GL_LOG_EDGE     0x1000u     /* edge flags (arrays and glEdgeFlag) not drawn */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
@@ -270,6 +304,8 @@ struct gl_screen {
     u32 ring_next;                  /* next free vertex */
     u32 ring_seq[GL_RING_SEGS];     /* fence of each segment's last use */
     u32 ring_used;                  /* segments written since the last kick */
+    u32 ring_gen[GL_RING_SEGS];     /* bumped each time a segment is taken anew (its old contents go) */
+    int vb_imm;                     /* the immediate layout's arrays are what the vertex fetch has bound */
     /* programs */
     struct gl_prog *progs;
     u32 seg_next[2];
@@ -404,11 +440,16 @@ void gl_prog_reset(void);
  * incomplete one is ignored) */
 u32  gl_whole(GLenum prim, u32 n);
 
-/* ------------------------------------------------------------ imm.c */
+/* ------------------------------------------------------------ imm.c, arrays.c */
 
 /* room for n vertices in c->vbuf; 0, or non-zero (logged: more than one
  * ring segment, or no memory) */
 int  gl_vbuf_reserve(struct gl_context *c, u32 n);
+void gl_arrays_init(struct gl_context *c);
+/* glIsEnabled of a client array (GL_VERTEX_ARRAY, ...): 0 if `a` is none */
+int  gl_client_enabled(const struct gl_context *c, GLenum a, GLboolean *on);
+/* glGet of the vertex array state (table 6.6) and the lock: 0 if pname is none of it */
+int  gl_array_query(const struct gl_context *c, GLenum pname, GLint *v);
 /* the current texture coordinates of unit u (MultiTexCoord; TexCoord is unit 0) */
 void gl_set_texcoord(struct gl_context *c, u32 u, GLfloat s, GLfloat t, GLfloat r, GLfloat q);
 

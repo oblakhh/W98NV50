@@ -115,10 +115,12 @@ void gli_Disable(struct gl_context *c, GLenum cap) { enable(c, cap, 0); }
 GLboolean gli_IsEnabled(struct gl_context *c, GLenum cap)
 {
     int i;
+    GLboolean on;
     if (c->in_begin) {
         gl_error(c, GL_INVALID_OPERATION);
         return GL_FALSE;
     }
+    if (gl_client_enabled(c, cap, &on)) return on;      /* GL_VERTEX_ARRAY ... (2.8) */
     if ((i = gl_cap_index(cap)) < 0) {
         gl_error(c, GL_INVALID_ENUM);
         return GL_FALSE;

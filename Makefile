@@ -113,7 +113,7 @@ $(SHADER_LIB): $(SHADER_OBJ)
 $(SIMGPU_LIB): $(SIMGPU_OBJ)
 	$(AR) rcs $@ $^
 
-$(GL_OBJ): INC += -Igl
+$(GL_OBJ): INC += -Igl -Ihal32/d3d
 
 $(GL_LIB): $(GL_OBJ)
 	$(AR) rcs $@ $^
