@@ -28,6 +28,7 @@ bin $B/drv16/nv50.drv       NV50.DRV
 bin $B/vxd/nv50core.vxd     NV50CORE.VXD
 bin $B/hal32/nv50hal.dll    NV50HAL.DLL
 bin $B/tab32/nv50cpl.dll    NV50CPL.DLL
+bin $B/gl32/nv50gl.dll      NV50GL.DLL
 bin $B/nvlog/nvlog.exe      NVLOG.EXE
 bin $B/nvset/nvset.exe      NVSET.EXE
 # the network agent (tools/remote/README.md: needs C:\NVAGENT.KEY and /allow)

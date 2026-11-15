@@ -1,12 +1,17 @@
 # install/
 
-- `install.bat`: copies nv50.drv, nv50core.vxd, nv50hal.dll and
-  nv50cpl.dll into `WINDOWS\SYSTEM` (where `drv16/nv50.inf` installs
-  them) for an update after the first installation; from the DOS prompt
-  on a PC, where the running driver does not hold the files. The driver
-  tab's registration comes from the INF; without it, `regedit /s
-  nv50cpl.reg` (`tab32/`, next to the files in `out/`; `nv50cpl-remove.reg`
-  undoes it; its `Class\Display\0002` is the VM's key).
+- `install.bat`: copies nv50.drv, nv50core.vxd, nv50hal.dll,
+  nv50cpl.dll and nv50gl.dll into `WINDOWS\SYSTEM` (where
+  `drv16/nv50.inf` installs them) for an update after the first
+  installation; from the DOS prompt on a PC, where the running driver
+  does not hold the files. The driver tab's registration comes from the
+  INF; without it, `regedit /s nv50cpl.reg` (`tab32/`, next to the files
+  in `out/`; `nv50cpl-remove.reg` undoes it; its `Class\Display\0002` is
+  the VM's key). The OpenGL driver's registration (the `OpenGLDrivers`
+  value) comes from the INF too; on a system installed before the INF
+  had it, `regedit /s nv50gl.reg` (`gl32/`, in `out/`;
+  `nv50gl-remove.reg` undoes it: OpenGL is the system's software
+  renderer again).
 - `devcopy.bat`: the dev loop's `D:\DEVCOPY.BAT` (docs/environment.md).
 - `BAREMETAL.md`: installing on a real PC, for the owner (the kit, BIOS,
   the log, the way back to VGA). `baremetal.sh` (`make baremetal`) makes

@@ -1,9 +1,12 @@
 ; nv50.inf - nvlegacy display driver for the GeForce GTS 250 (G92b) on
 ; Windows 98. Installs nv50.drv (16-bit display driver on the DIB engine),
 ; nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD),
-; nv50hal.dll (DirectDraw/Direct3D) and nv50cpl.dll (the "GeForce" page in
+; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the "GeForce" page in
 ; Display Properties > Settings > Advanced, registered under this adapter's
-; key, HKR, so it leaves with the driver; docs/plans/drivertab-plan.md T5).
+; key, HKR, so it leaves with the driver; docs/plans/drivertab-plan.md T5)
+; and nv50gl.dll (the OpenGL installable client driver: Windows 98's
+; OPENGL32.DLL asks nv50.drv for the name NV50GL and looks it up under
+; OpenGLDrivers; docs/plans/opengl-plan.md 2.1, docs/ddi/runtime.md 15a).
 ;
 ; MODES lists a superset; nv50.drv's ValidateMode keeps what the card's VBE
 ; BIOS offers (DESIGN.md implementation direction 7).
@@ -26,6 +29,7 @@ nv50.drv=1
 nv50core.vxd=1
 nv50hal.dll=1
 nv50cpl.dll=1
+nv50gl.dll=1
 
 [Manufacturer]
 %Provider%=Models
@@ -36,13 +40,14 @@ nv50cpl.dll=1
 [NV50]
 CopyFiles=NV50.Copy
 DelReg=NV50.DelReg
-AddReg=NV50.AddReg,NV50.Modes,NV50.Tab
+AddReg=NV50.AddReg,NV50.Modes,NV50.Tab,NV50.OpenGL
 
 [NV50.Copy]
 nv50.drv,,,0x00000004
 nv50core.vxd,,,0x00000004
 nv50hal.dll,,,0x00000004
 nv50cpl.dll,,,0x00000004
+nv50gl.dll,,,0x00000004
 
 [NV50.DelReg]
 HKR,,Ver
@@ -68,6 +73,11 @@ HKR,"shellex\PropertySheetHandlers\nvlegacy",,,"{3A5C76D8-D24B-4ED9-987B-3C42734
 HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}",,,"nvlegacy display settings"
 HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}\InprocServer32",,,"nv50cpl.dll"
 HKCR,"CLSID\{3A5C76D8-D24B-4ED9-987B-3C4273421E6E}\InprocServer32",ThreadingModel,,"Apartment"
+
+; the OpenGL ICD: value name = what nv50.drv answers to OPENGL_GETINFO
+; (drv16/nv50drv.h NV50_GL_ICD_NAME), data = the DLL OPENGL32.DLL loads
+[NV50.OpenGL]
+HKLM,"Software\Microsoft\Windows\CurrentVersion\OpenGLDrivers",NV50GL,,"nv50gl.dll"
 
 [NV50.Modes]
 HKR,"MODES\4\640,480",drv,,vga.drv

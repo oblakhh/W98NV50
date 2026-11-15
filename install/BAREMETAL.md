@@ -101,7 +101,7 @@ the SSD mounted on Linux while Windows is off). What is in it:
 | File | What |
 | --- | --- |
 | `NV50.INF` | the driver's INF, for Display Properties |
-| `NV50.DRV`, `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL` | the driver: display driver, the GPU owner (loads at boot), DirectDraw/Direct3D, the GeForce tab |
+| `NV50.DRV`, `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL` | the driver: display driver, the GPU owner (loads at boot), DirectDraw/Direct3D, the GeForce tab, OpenGL (in development: the INF registers it; `regedit /s` of a file with `"NV50GL"=-` under `OpenGLDrivers` takes it out again) |
 | `NVLOG.EXE` | gets the driver's log into `C:\NVLOG.TXT` (section 6) |
 | `NVSET.EXE` | the driver's settings from the command line (`nvset` shows them) |
 | `INSTALL.BAT` | copies newer driver files over an installed driver (section 9) |
