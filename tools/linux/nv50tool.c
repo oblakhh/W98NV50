@@ -9,8 +9,9 @@
  *   nv50tool rom <file>         save the 64 KB VBIOS shadow at PROM to a file
  *   nv50tool vram-test          allocate, write, read back through BAR1 (bo.c, no GPU engines)
  *   nv50tool vbe-fb             read only: where the VBE modes' PhysBasePtr (BAR3 + 16 MiB) points, before
- *                               init (BAR1/BAR3 linear, the VBIOS's state) and after it (BAR3 a VM over
- *                               instance memory): 4096 words at six offsets against VRAM through BAR1 and
+ *                               init (BAR1/BAR3 linear, the VBIOS's state) and after it (BAR3 a VM: the
+ *                               carve-out below 16 MiB, the VBE alias of VRAM 0 above): 4096 words at six
+ *                               offsets against VRAM through BAR1 and, where the carve-out reaches that far,
  *                               against instance memory through the PRAMIN window (docs/hw/display.md
  *                               "Framebuffer address")
  *   nv50tool storm-state        test only: leaves a BAR fault pending with PMC_INTR_EN = 1 and the BARs in VM
@@ -1347,24 +1348,30 @@ static int cmd_native_set(struct nv50_core *c, const char *src, u32 hold, const 
  * off against BAR1 + off (VRAM off: BAR1 is linear before init and the
  * identity window after it) and, after init, against instance memory +
  * 16 MiB + off read through the PRAMIN window (0x1700), which does not go
- * through BAR3's VM. A block of zeros or ones compares equal with
- * anything, so the count of words that are neither is printed. */
+ * through BAR3's VM, but only where the carve-out reaches: since BAR3's
+ * split (bar.c, NV50_BAR3_VBE_OFFSET) it ends at BAR3 + 16 MiB, and the
+ * same address would be the VBIOS's last 1 MiB (rule 6) or past the end
+ * of VRAM. With the alias every offset should equal BAR1's. A block of
+ * zeros or ones compares equal with anything, so the count of words that
+ * are neither is printed. */
 #define VBEFB_BASE  0x1000000u
 #define VBEFB_WORDS 4096u
 static void vbe_fb_pass(const char *when, int after_init)
 {
     static const u32 offs[] = { 0x000000, 0x020000, 0x100000, 0x200000, 0x800000, 0xfe0000 };
-    u32 k, i;
+    u32 k, i, same = 0;
     printf("%s: 0x1700 %08x  0x1704 %08x  0x1708 %08x  0x170c %08x\n", when, nv_rd32(&core, 0x1700), nv_rd32(&core, 0x1704),
            nv_rd32(&core, 0x1708), nv_rd32(&core, 0x170c));
     for (k = 0; k < NV_ARRAY_SIZE(offs); k++) {
         u32 off = offs[k], eq1 = 0, eqi = 0, live = 0, first = 0, first1 = 0, firsti = 0;
         nv_bool saved = core.bar3_ready;
+        /* instance memory + 16 MiB + off only inside the carve-out */
+        int in_im = after_init && core.im_size >= (u64)VBEFB_BASE + off + VBEFB_WORDS * 4;
         for (i = 0; i < VBEFB_WORDS; i++) {
             u32 a = os_rd32(&core.bar3, VBEFB_BASE + off + i * 4);
             u32 b = os_rd32(&core.bar1, off + i * 4);
             u32 m = 0;
-            if (after_init) {
+            if (in_im) {
                 core.bar3_ready = NV_FALSE;                 /* through the PRAMIN window, not BAR3 */
                 m = nv50_instmem_rd32(&core, core.im_base + VBEFB_BASE + off + i * 4);
                 core.bar3_ready = saved;
@@ -1374,13 +1381,18 @@ static void vbe_fb_pass(const char *when, int after_init)
             if (a == m) eqi++;
             if (a != 0 && a != 0xffffffffu) live++;
         }
+        if (eq1 == VBEFB_WORDS) same++;
         printf("  BAR3+16M+%06x: %4u of %u words equal BAR1+%06x (VRAM %06x)", off, eq1, VBEFB_WORDS, off, off);
-        if (after_init)
+        if (in_im)
             printf(", %4u equal instmem+16M+%06x (VRAM %llx)", eqi, off, (unsigned long long)(core.im_base + VBEFB_BASE + off));
+        else if (after_init)
+            printf(", instmem: not there (the carve-out ends at BAR3 + %llu KiB)", (unsigned long long)(core.im_size >> 10));
         printf("; %u neither 0 nor ~0; first word %08x / BAR1 %08x", live, first, first1);
-        if (after_init) printf(" / instmem %08x", firsti);
+        if (in_im) printf(" / instmem %08x", firsti);
         printf("\n");
     }
+    printf("  %s: BAR3 + 16 MiB %s VRAM 0 at %u of %u offsets\n", when, same == NV_ARRAY_SIZE(offs) ? "is" : "is NOT", same,
+           NV_ARRAY_SIZE(offs));
 }
 
 static int cmd_vbe_fb(void)
@@ -1389,9 +1401,11 @@ static int cmd_vbe_fb(void)
     if (!core.bar3.size || !core.bar1.size) { fprintf(stderr, "vbe-fb: BAR1 or BAR3 not mapped\n"); return 1; }
     vbe_fb_pass("before init (BARs linear)", 0);
     if ((r = bringup_init(&core)) != 0) return r;
-    printf("instmem: %llu KiB at VRAM %llx, %llu KiB in use, BAR3 %u MiB\n", (unsigned long long)(core.im_size >> 10),
-           (unsigned long long)core.im_base, (unsigned long long)(core.instmem.used >> 10), (u32)(core.bar3.size >> 20));
-    vbe_fb_pass("after init (BAR3 a VM over instmem)", 1);
+    printf("instmem: %llu KiB at VRAM %llx, %llu KiB in use, BAR3 %u MiB; BAR3's VBE alias: VRAM [0, %llu KiB) at BAR3 + %u MiB\n",
+           (unsigned long long)(core.im_size >> 10), (unsigned long long)core.im_base,
+           (unsigned long long)(core.instmem.used >> 10), (u32)(core.bar3.size >> 20), (unsigned long long)(core.bar3_vbe >> 10),
+           (u32)(NV50_BAR3_VBE_OFFSET >> 20));
+    vbe_fb_pass("after init (BAR3 a VM)", 1);
     return 0;
 }
 
