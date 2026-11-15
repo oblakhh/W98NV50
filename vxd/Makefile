@@ -16,7 +16,7 @@ WENV   := WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH INCLUDE=$(WATCOM)/h
 CFLAGS := -q -wx -we -wcd=303 -fr -s -zl -zls -mf -fpi87 -ei -6s -fp6 -oeatxhn -d0 -zastd=c99 -bt=vxd
 INC    := -I$(ROOT)/core/include -I$(ROOT)/core -I$(ROOT)/pushbuf -I.
 
-CORE   := bar bo clk comptag fence fifo gr gr_ctxprog instmem intr logring mmu mode_vbe owner settings therm vram
+CORE   := bar bo clk comptag fence fifo gr gr_ctxprog instmem intr logring mmu mode_vbe owner screen settings therm vram
 # core/bios (VBIOS tables and init-script interpreter, M0) and core/disp
 BIOS   := tables init devinit
 DISP   := i2c disp evo mode edid native curs

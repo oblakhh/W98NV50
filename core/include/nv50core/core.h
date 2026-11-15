@@ -286,6 +286,10 @@ struct nv50_core {
     u32 chans_reclaimed;            /* orphan channels destroyed since open */
     struct nv50_chan chans[NV50_MAX_CHANNELS];
 
+    /* screen.c: the desktop as nv50.drv reports it (api.h SCREEN_SET) and
+     * the generation SCREEN_GET answers; fb_gpu is filled at the GET */
+    struct nv50_screen screen;
+
     /* disp/disp.c: the native display engine, NULL until nv50_disp_init
      * and again after nv50_disp_fini; while up it points at disp_mem */
     struct nv50_disp *disp;
@@ -488,6 +492,12 @@ nv_bool nv50_gpu_idle(struct nv50_core *c);
 nv_bool nv50_chan_gpu_idle(struct nv50_core *c, u32 chan);
 nv_bool nv50_chan_any_errored(struct nv50_core *c);  /* an active channel was killed (never drains) */
 const char *nv50_client_name(u32 client_type);       /* "GDI", "D3D", ... for the log */
+
+/* screen.c: api.h SCREEN_GET/SCREEN_SET. nv50_screen_lost: the display
+ * is not Windows' until the next report (a native MODE_SET, MODE_RELEASE) */
+int  nv50_screen_set(struct nv50_core *c, const struct nv50_screen *in);
+void nv50_screen_get(struct nv50_core *c, struct nv50_screen *out);
+void nv50_screen_lost(struct nv50_core *c, const char *why);
 
 /* disp/disp.c (the rest of the display API is disp/disp.h) */
 void nv50_disp_intr(struct nv50_core *c);           /* PMC source 0x04000000, when c->disp exists */
