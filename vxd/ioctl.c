@@ -135,6 +135,14 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
     case DIOC_OPEN:
     case DIOC_CLOSEHANDLE:
         return 0;
+    default:
+        /* after System_Exit the card is quiesced (main.c vxd_system_exit):
+         * BAR1 and BAR3 are linear again and nothing of the core may run */
+        if (v->exited) return ERROR_GEN_FAILURE;
+        break;
+    }
+
+    switch (p->io_control_code) {
 
     case NV50_IOCTL_GET_INFO: {
         struct nv50_info info;

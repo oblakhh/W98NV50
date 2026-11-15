@@ -18,6 +18,7 @@ struct vxd_state {
     nv_bool open;           /* nv50_core_open succeeded: BARs mapped */
     nv_bool init_tried;     /* nv50_core_init was attempted (once per load) */
     nv_bool ready;          /* engines initialised and the scanout mapped */
+    nv_bool exited;         /* System_Exit seen: the card is quiesced (nv50_core_quiesce), no request is served */
     /* the driver's settings (SETTINGS_GET/SET, api.h API 8): read from
      * the registry at load, the defaults (core/settings.c) for what is not
      * there; written back by every SETTINGS_SET that changes a value

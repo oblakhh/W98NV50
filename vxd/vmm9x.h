@@ -99,6 +99,8 @@ typedef char vmm9x_ddb_size_check[sizeof(struct vxd_ddb) == 0x50 ? 1 : -1];
 #define SYS_VM_TERMINATE         0x04
 #define SYSTEM_EXIT              0x05
 #define SYS_CRITICAL_EXIT        0x06
+#define DEVICE_REBOOT_NOTIFY     0x17   /* a restart: sent instead of System_Exit, interrupts on */
+#define CRIT_REBOOT_NOTIFY       0x18   /* the same, interrupts off */
 #define SYS_DYNAMIC_DEVICE_INIT  0x1B
 #define SYS_DYNAMIC_DEVICE_EXIT  0x1C
 #define W32_DEVICEIOCONTROL      0x23

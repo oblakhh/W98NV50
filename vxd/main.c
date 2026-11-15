@@ -196,9 +196,26 @@ static void vxd_exit(void)
     vxd_disp_tick_stop();
     fan_stop();
     if (vxd.open) nv50_core_close(&vxd.core);   /* fini: channels, BOs, BAR1 back to linear */
-    vxd.open = vxd.ready = vxd.init_tried = NV_FALSE;
+    vxd.open = vxd.ready = vxd.init_tried = vxd.exited = NV_FALSE;
     os_info("nv50core.vxd: unloaded");
     vxd_log_fini();
+}
+
+/* Windows is going down (System_Exit at a shut down, Device_Reboot_Notify
+ * at a restart: the System VM still exists, interrupts are on; nv50.drv's
+ * Disable has released the display before either). The VxD is not unloaded on this path and the card would keep
+ * PMC_INTR_EN = 1 and its BARs in VM mode through the reset and the next
+ * POST (docs/hw/display.md "What survives the VM's POST"): leave it as an
+ * owner should, without touching the display the VBIOS now drives for the
+ * shutdown screen. Once; no request is served afterwards. */
+static void vxd_system_exit(u32 msg)
+{
+    if (vxd.exited) return;
+    vxd.exited = NV_TRUE;
+    vxd_disp_tick_stop();
+    if (!vxd.open) return;
+    os_info("control: message %02x, Windows is going down: the card is left for the next owner", msg);
+    nv50_core_quiesce(&vxd.core);
 }
 
 u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
@@ -214,6 +231,12 @@ u32 __cdecl nv50vxd_control(u32 msg, u32 vm, u32 ecx, u32 edx, u32 esi, u32 edi)
         return vxd_init(msg);
     case SYS_DYNAMIC_DEVICE_EXIT:
         vxd_exit();
+        return 0;
+    case SYSTEM_EXIT:               /* shut down (VM, 2026-11-15: 04, 05, then their "2" forms 24, 25) */
+    case SYS_CRITICAL_EXIT:
+    case DEVICE_REBOOT_NOTIFY:      /* restart (17, 18, 2d, 2e: no System_Exit comes) */
+    case CRIT_REBOOT_NOTIFY:
+        vxd_system_exit(msg);
         return 0;
     case W32_DEVICEIOCONTROL:
         return vxd_ioctl(&vxd, (struct dioc_params *)esi);
