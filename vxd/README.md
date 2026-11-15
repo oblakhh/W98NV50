@@ -100,10 +100,21 @@ what follows is what the code does now.
   process's BOs become orphans (`core/owner.c`), freed once the GPU is
   idle (every channel fetched and drained, PGRAPH not busy) and the
   display does not show them: at once (up to 200 ms of polling), else at
-  a later BO_ALLOC or BO_STATS. Channels are never owned. A process
-  announced twice without a Destroy_Process makes the old one's BOs
-  nobody's. BO_STATS reports counts (ddtest's reclaim check). nv50.drv's
-  and the HAL's shared BOs stay until unload, as before.
+  a later BO_ALLOC or BO_STATS. A channel is owned only through CHAN_OWN
+  (nv50gl.dll's, one per process, phase 8; never the GDI or DirectDraw
+  channel): at `Destroy_Process` it is destroyed first, once the GPU is
+  idle on it (its kicks fetched, or the core stopped it, and PGRAPH not
+  busy), else it waits with its slot and is logged with the hang state;
+  CHAN_CREATE tries again too, and CHAN_DESTROY leaves it alone. A
+  process announced twice without a Destroy_Process makes the old one's
+  BOs and channels nobody's. BO_STATS reports counts (ddtest's reclaim
+  check; `channels`, the channels that exist). nv50.drv's and the HAL's
+  shared BOs stay until unload, as before.
+- **The screen** (SCREEN_GET/SCREEN_SET, phase 8 step G4): the VxD
+  learns of a VBE mode set and a full-screen DOS box only from nv50.drv's
+  report (`core/screen.c`); it clears the "Windows'" state itself at
+  every native MODE_SET and MODE_RELEASE. SwitchToBgnd's report comes
+  after the VBIOS took the display (`docs/open-points.md` section 2).
 - **No INT 10h**: `os_int10` returns -1. MODE_LIST/MODE_SET are the
   native display path only (`core/mode_vbe.c` answers NV50_ERR_UNSUPP
   without it); VBE modes are set by nv50.drv itself (`drv16/vbe.c`).

@@ -13,9 +13,9 @@
  * side effects, and a failed init can be read back through the log.
  *
  * Owner of what a client allocates: 0 (nobody's, never reclaimed) unless
- * the client hands a BO to its process with BO_OWN (api.h); process.c and
- * core/owner.c free those when Windows destroys the process. Channels are
- * never owned.
+ * the client hands a BO to its process with BO_OWN or a channel with
+ * CHAN_OWN (api.h); process.c and core/owner.c free those when Windows
+ * destroys the process.
  */
 #include "vxd.h"
 #include "vxdlog.h"
@@ -185,10 +185,27 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->ready) return ERROR_GEN_FAILURE;
         if (!vxd_process_alive(in.pid)) {
-            vxd_process_refused(in.handle, in.pid, p->process_tag);
+            vxd_process_refused("BO_OWN", "buffer", in.handle, in.pid, p->process_tag);
             return ERROR_INVALID_PARAMETER;
         }
         return win32_error(nv50_bo_own(c, in.handle, in.pid));
+    }
+
+    /* api.h CHAN_OWN (opengl-plan G4): nv50gl.dll's channel, destroyed by
+     * core/owner.c when the process dies; one line per channel (one per
+     * process that uses OpenGL) */
+    case NV50_IOCTL_CHAN_OWN: {
+        struct nv50_chan_own_in in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->ready) return ERROR_GEN_FAILURE;
+        if (!vxd_process_alive(in.pid)) {
+            vxd_process_refused("CHAN_OWN", "channel", in.chan, in.pid, p->process_tag);
+            return ERROR_INVALID_PARAMETER;
+        }
+        r = nv50_chan_own(c, in.chan, in.pid);
+        if (r == NV50_OK) os_info("chan %u: owned by process %08x", in.chan, in.pid);
+        else os_warn("CHAN_OWN %u for process %08x refused: no such channel, owned already, or a shared one", in.chan, in.pid);
+        return win32_error(r);
     }
 
     case NV50_IOCTL_BO_STATS: {
@@ -215,7 +232,7 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         struct nv50_chan_destroy_in in;
         if ((e = request(p, &in, sizeof in)) != 0) return e;
         if (!v->ready) return ERROR_GEN_FAILURE;
-        return win32_error(nv50_chan_destroy(c, in.chan));
+        return win32_error(nv50_chan_destroy_client(c, in.chan));
     }
 
     /* The native display path (core/disp/native.c, modeset M7). MODE_LIST
@@ -374,6 +391,25 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
+    /* api.h SCREEN_GET/SCREEN_SET (opengl-plan G4): the desktop as
+     * nv50.drv reports it, around every mode set and at its screen
+     * switches (through the PM API, at INT 2Fh time too); the GET comes
+     * at every OpenGL swap and does not log. Neither needs the engines
+     * (core/screen.c checks the window when they are up). */
+    case NV50_IOCTL_SCREEN_GET: {
+        struct nv50_screen out;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        nv50_screen_get(c, &out);
+        return reply(p, &out, sizeof out);
+    }
+
+    case NV50_IOCTL_SCREEN_SET: {
+        struct nv50_screen in;
+        if ((e = request(p, &in, sizeof in)) != 0) return e;
+        if (!v->open) return ERROR_GEN_FAILURE;
+        return win32_error(nv50_screen_set(c, &in));
+    }
+
     case NV50_IOCTL_SUBMIT: {
         struct nv50_submit_in in;
         struct nv50_submit_out out;
@@ -482,6 +518,7 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_BO_STATS:     o = sizeof(struct nv50_bo_stats_out); break;
     case NV50_IOCTL_CHAN_CREATE:  i = sizeof(struct nv50_chan_create_in); o = sizeof(struct nv50_chan_create_out); break;
     case NV50_IOCTL_CHAN_DESTROY: i = sizeof(struct nv50_chan_destroy_in); break;
+    case NV50_IOCTL_CHAN_OWN:     i = sizeof(struct nv50_chan_own_in); break;
     case NV50_IOCTL_SUBMIT:       i = sizeof(struct nv50_submit_in); o = sizeof(struct nv50_submit_out); break;
     case NV50_IOCTL_FENCE_WAIT:   i = sizeof(struct nv50_fence_wait_in); o = sizeof(struct nv50_fence_wait_out); break;
     case NV50_IOCTL_MODE_LIST:    i = sizeof(struct nv50_mode_list_in); o = sizeof(struct nv50_mode_list_out); break;
@@ -495,6 +532,8 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_GAMMA_SET:    i = sizeof(struct nv50_gamma); break;
     case NV50_IOCTL_GAMMA_GET:    o = sizeof(struct nv50_gamma); break;
     case NV50_IOCTL_GAMMA_LUT:    o = sizeof(struct nv50_gamma_lut_out); break;
+    case NV50_IOCTL_SCREEN_GET:   o = sizeof(struct nv50_screen); break;
+    case NV50_IOCTL_SCREEN_SET:   i = sizeof(struct nv50_screen); break;
     case NV50_IOCTL_CURSOR_SET:   i = sizeof(struct nv50_cursor_set_in); o = sizeof(struct nv50_cursor_set_out); break;
     case NV50_IOCTL_CURSOR_MOVE:  i = sizeof(struct nv50_cursor_move_in); break;
     case NV50_IOCTL_SETTINGS_GET: o = sizeof(struct nv50_settings); break;
