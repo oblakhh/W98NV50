@@ -72,9 +72,14 @@ in this order:
      listings, direct-IR ops, 3000 random programs in the simulator),
      `test_nv50_fixtures`, `test_robust` (malformed streams and a fuzzer);
    - **pushbuf**: `test_pb`, `test_pb_nv50`, `test_g3d_cb`,
-     `test_g3d_cb_update`;
+     `test_g3d_cb_update`, `test_g3d_tex` (the texture layout, TIC and
+     TSC entries of `g3d_tex.c` against Mesa's nv50 restated, and GL's
+     filter and wrap parameters);
    - **HAL pieces on Linux** (`hal32/tests/`): `test_hidx`, `test_hown`, `test_idx`,
-     `test_legacy`, `test_texconv`, `test_vtx`, `test_zconv`;
+     `test_legacy`, `test_texconv`, `test_texmap` (texture.c's layouts,
+     TIC and TSC words and zpass.c's depth entries before and after
+     phase 8's step G3, word for word, with the old outputs' digests;
+     `tex_old.h` is the old code), `test_vtx`, `test_zconv`;
    - **simgpu's own tests**: `test_simgpu_fifo`, `test_simgpu_gr`,
      `test_simgpu_mmio`, `test_simgpu_vm`;
    - **the OpenGL driver** (`gl/tests/`, phase 8 G1), over `fake.c`, an
