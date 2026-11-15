@@ -415,8 +415,8 @@ static int nv50_chan_create_locked(struct nv50_core *c, const struct nv50_chan_c
     out->fence_lin = (u32)(uptr)ch->fence->cpu;
     out->fence_gpu = ch->fence->gpu;
     out->ramht_lin = 0;
-    os_info("fifo: channel %u: inst %llx ramfc %llx ib %llx/%u pb %llx fence %llx", ch->id,
-            (unsigned long long)ch->inst.addr, (unsigned long long)ch->ramfc.addr,
+    os_info("fifo: channel %u (%s): inst %llx ramfc %llx ib %llx/%u pb %llx fence %llx", ch->id,
+            nv50_client_name(ch->client_type), (unsigned long long)ch->inst.addr, (unsigned long long)ch->ramfc.addr,
             (unsigned long long)ch->ib->gpu, ib_entries, (unsigned long long)ch->pb->gpu,
             (unsigned long long)ch->fence->gpu);
     return NV50_OK;
@@ -433,6 +433,7 @@ int nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, 
 {
     int r;
     os_lock();
+    if (c->n_chan_orphans) nv50_owner_reap(c);  /* a destroyed process's channel gives its slot back, if idle now */
     r = nv50_chan_create_locked(c, in, owner, out);
     os_unlock();
     return r;
@@ -488,6 +489,42 @@ nv_bool nv50_gpu_idle(struct nv50_core *c)
     if (!gpu_idle_once(c)) return NV_FALSE;
     os_sleep_us(2000);
     return gpu_idle_once(c);
+}
+
+/* Ours (owner.c's channel reclaim, api.h CHAN_OWN): the GPU is idle on
+ * this channel. Everything it was given is fetched and out of CACHE1, or
+ * the core stopped it (an errored channel: disabled in the channel
+ * table, nothing more is fetched; it never looks drained), and PGRAPH is
+ * not busy; twice, 2 ms apart, for the reason nv50_gpu_idle gives. PGRAPH
+ * busy with another channel's work holds it too: the core cannot tell
+ * whose work PGRAPH runs. */
+static nv_bool chan_gpu_idle_once(struct nv50_core *c, struct nv50_chan *ch)
+{
+    if (!ch->active) return NV_TRUE;
+    if (!ch->errored && !chan_idle(c, ch)) return NV_FALSE;
+    return !(nv_rd32(c, NV_PGRAPH_STATUS) & NV_PGRAPH_STATUS_ALL);
+}
+
+nv_bool nv50_chan_gpu_idle(struct nv50_core *c, u32 chan)
+{
+    struct nv50_chan *ch;
+    if (chan == 0 || chan >= NV50_MAX_CHANNELS) return NV_FALSE;
+    ch = &c->chans[chan];
+    if (!chan_gpu_idle_once(c, ch)) return NV_FALSE;
+    os_sleep_us(2000);
+    return chan_gpu_idle_once(c, ch);
+}
+
+const char *nv50_client_name(u32 client_type)
+{
+    switch (client_type) {
+    case NV50_CLIENT_GDI:   return "GDI";
+    case NV50_CLIENT_D3D:   return "D3D";
+    case NV50_CLIENT_TOOL:  return "tool";
+    case NV50_CLIENT_DDRAW: return "DirectDraw";
+    case NV50_CLIENT_GL:    return "GL";
+    default:                return "client ?";
+    }
 }
 
 nv_bool nv50_chan_any_errored(struct nv50_core *c)
@@ -554,6 +591,7 @@ static int nv50_chan_destroy_locked(struct nv50_core *c, u32 chan)
         c->vm.engref_gr--;
         ch->has_grctx = NV_FALSE;
     }
+    if (ch->orphan && c->n_chan_orphans) c->n_chan_orphans--;  /* owner.c */
     chan_free(c, ch);
     return NV50_OK;
 }
@@ -563,6 +601,24 @@ int nv50_chan_destroy(struct nv50_core *c, u32 chan)
     int r;
     os_lock();
     r = nv50_chan_destroy_locked(c, chan);
+    os_unlock();
+    return r;
+}
+
+/* CHAN_DESTROY (api.h): not a channel whose owner is destroyed; owner.c
+ * destroys that one when the GPU is idle on it, which the drain here
+ * (bounded, then the teardown anyway) does not wait for */
+int nv50_chan_destroy_client(struct nv50_core *c, u32 chan)
+{
+    int r;
+    os_lock();
+    if (chan && chan < NV50_MAX_CHANNELS && c->chans[chan].active && c->chans[chan].orphan) {
+        os_warn("fifo: CHAN_DESTROY %u refused: the channel of destroyed process %08x waits for the reclaim", chan,
+                c->chans[chan].owner);
+        r = NV50_ERR_INVAL;
+    } else {
+        r = nv50_chan_destroy_locked(c, chan);
+    }
     os_unlock();
     return r;
 }
