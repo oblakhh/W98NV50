@@ -286,6 +286,28 @@ Design decisions taken for D3 (2026-11-03):
   (the rectangle halved per level), since its source is usually a
   system-memory texture; a destination handle of 0 (preload a managed
   texture) does nothing, as the runtime manages textures here.
+- Shared with the OpenGL driver since phase 8's step G3 (2026-11-15,
+  docs/plans/opengl-plan.md 4.2): the layout arithmetic (level offsets,
+  tile modes, pitches, the face stride, the copy's size), the formats'
+  hardware side (TIC word 0, block size, the 2D engine's raw-copy format)
+  and the TIC and TSC words are `pushbuf/g3d_tex.c`, built from
+  API-neutral descriptions (a format, a 2D/cube/rect geometry; filters,
+  wrap per axis, anisotropy, LOD bias and range, border colour, the cube
+  clamp as the flag `G3D_SAMPLER_CUBE`). The Direct3D side is
+  `d3d/texmap.h` (header only): the DirectDraw formats with the
+  `g3d_tex` format of their copy, and `texmap_sampler`, the stage's
+  states as a `g3d_sampler` (D3D's filter and address numbers, invalid
+  ones as before, MAXMIPLEVEL as the lower LOD end, the ARGB border
+  colour, PsDebug's POINT and CLAMP, the forced anisotropy). `texture.c`
+  keeps the surfaces, slots, TSC cache, bindings and uploads; `zpass.c`
+  builds its depth entries with the same functions. The move changed no
+  word: `hal32/tests/test_texmap.c` runs the code as it was
+  (`tests/tex_old.h`, texture.c at 6545b0e) beside the new path over
+  17 formats, 650250 layouts, 2601000 TIC and 2100676 TSC cases and
+  zpass's 8836, compares them word by word and checks the digests
+  recorded from the old code before the move (d57540e). One log line
+  changed: V16U16 textures are logged at creation with the other signed
+  formats (the old test, TIC word 0 masked with 0x7f, never matched it).
 
 Design decisions taken for D4 (2026-11-03):
 

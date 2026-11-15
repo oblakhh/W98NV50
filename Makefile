@@ -75,7 +75,7 @@ SHADER_GPU_SRC := $(wildcard shader/tests/gpu/*.c) tools/linux/bringup.c tools/g
 CORE_TESTS   := $(patsubst core/tests/%.c,$(BUILD)/core/tests/%,$(wildcard core/tests/test_*.c))
 SHADER_TESTS := $(patsubst shader/tests/%.c,$(BUILD)/shader/tests/%,$(wildcard shader/tests/test_*.c))
 PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard pushbuf/tests/test_*.c))
-# the HAL's portable pieces (hal32/d3d/*.h, hal32/lock.h, hal32/seh.h: no Windows types), on Linux
+# the HAL's portable pieces (hal32/d3d/*.h, hal32/lock.h, hal32/seh.h: no Windows types), on Linux, with pushbuf/ (g3d_tex for texmap.h)
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
 .PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
@@ -150,9 +150,9 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) $< $(PB_OBJ) -o $@
 
-$(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h) hal32/lock.h hal32/seh.h $(SHADER_LIB)
+$(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h hal32/tests/*.h) hal32/lock.h hal32/seh.h $(SHADER_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(INC) -Ihal32 $< $(SHADER_LIB) -lm -lpthread -o $@
+	$(CC) $(CFLAGS) $(INC) -Ihal32 $< $(SHADER_LIB) $(PB_OBJ) -lm -lpthread -o $@
 
 # gl/'s host tests over the fake OS layer (gl/tests/fake.c), with the scenes and the interpreter
 $(BUILD)/gl/tests/%: gl/tests/%.c $(GL_TEST_SUPPORT) $(wildcard gl/tests/*.h) $(GL_LIB) $(SHADER_LIB) $(PB_OBJ)

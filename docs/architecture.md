@@ -904,13 +904,18 @@ for cube maps) and `GetDriverInfo2`.
 | `dp2.c` | the DrawPrimitives2 token loop, state blocks, vertex declarations |
 | `draw.c` | the draw path: keys, program cache, constants, render states, viewport, streams, indices, primitives |
 | `tnl.c` | transforms, lights, material, clip planes into the fixed-function constants |
-| `texture.c` | texture copies, TIC and TSC entries, conversions, colour keys |
+| `texture.c` | texture copies and their uploads, TIC slots, the TSC cache, bindings, conversions, colour keys |
+| `texmap.h` | the Direct3D formats and sampler states as `pushbuf/g3d_tex` descriptions (header only, tested on Linux) |
 | `shadow.c` | render-target shadows, multisampled shadows and resolve, Z companions, the 16-bit Z buffer's twin |
 | `zpass.c` | the 16-bit Z lock's conversion pass on the card |
 | `hw.c` | the 3D engine's buffers (code, local memory, stack, TIC/TSC tables, constant buffers, vertex ring) and the framebuffer binding |
 | `shader.c` | DX8 vertex and pixel shader tokens, kept in a 2 MiB arena by (context, kind, handle) |
 | `legacy.c`, `legacy.h` | DX5/DX6 texture render states mapped to stage 0 |
 | `idx.h`, `vtx.h`, `zconv.h`, `texconv.h`, `hidx.h` | header-only helpers (SSE2 index scans, vertex copies, Z conversion, texel conversion, hash index), tested on Linux by `hal32/tests/` |
+
+The texture layout and the TIC and TSC words are not the HAL's own:
+`pushbuf/g3d_tex.c` builds them from API-neutral descriptions for the HAL
+and the OpenGL driver (step G3 of phase 8, below and section 11).
 
 **The DP2 token loop** (`dp2.c`). `DrawPrimitives2` walks every token by
 its DDK payload size; tokens it does not know go to the runtime's parser,
@@ -983,7 +988,8 @@ on the CPU (an application's `MinIndex`/`NumVertices` are not trusted).
 There is no GPU index fetch. 32-bit indices are supported
 (`MaxVertexIndex` 0xFFFFF).
 
-**Textures** (`texture.c`). Each texture keeps its DirectDraw surfaces and
+**Textures** (`texture.c`, over `texmap.h` and `pushbuf/g3d_tex.c`). Each
+texture keeps its DirectDraw surfaces and
 gets one block-linear copy of the whole chain in Mesa's 2D miptree layout
 (per level a tile mode from its height, pitch aligned to 64 bytes, rows to
 the tile height); cube maps use Mesa's layout (faces in D3D's order, each
@@ -1001,7 +1007,17 @@ palettized textures. Anisotropic filtering takes `MAXANISOTROPY` up to 16;
 the `aniso` setting forces a minimum level on linear minification. A lower
 mip level or a cube face set on its own samples nothing (the runtimes
 never hand one over). `TEXBLT` copies level by level with the CPU; managed
-textures arrive as system-to-video Blts.
+textures arrive as system-to-video Blts. The split since phase 8's step
+G3: `g3d_tex` holds the layout (level offsets, tile modes, pitches, the
+face stride, the size), the formats' hardware side (TIC word 0, block
+size, the 2D engine's raw-copy format), the TIC entry and the TSC entry
+from filter, wrap per axis, anisotropy, LOD bias and range, border colour
+and the cube clamp as a flag; `texmap.h` maps the DirectDraw formats and
+the stage's sampler states onto them (PsDebug's switches and the forced
+anisotropy included); `texture.c` keeps the surfaces, the slots, the TSC
+cache, the bindings and the uploads. `hal32/tests/test_texmap.c` holds
+the result to what `texture.c` wrote before the move, word for word over
+5.35 million cases (and `zpass.c`'s depth entries over 8836).
 
 **Render targets and Z.** The 3D engine draws into a block-linear shadow
 (kind 0x70) of each render target; the linear surface stays what
@@ -1024,7 +1040,8 @@ and 8x Z buffers and companions are compressed. Stencil is one-sided.
 and an R32 staging buffer in system memory. When the buffer was drawn into
 since the last Lock, the depth is converted on the card (`zpass.c`): the
 Z32_FLOAT buffer is bound as texture 0 (TIC/TSC entry 2047, unnormalised
-coordinates, point sampling), one quad runs the internal program
+coordinates, point sampling: `g3d_tex`'s `G3D_TEX_RECT` and
+`G3D_TIC0_Z32F`), one quad runs the internal program
 `SH_INT_ZCONV16_FP` into an R16_UNORM target, which M2MF copies into the
 twin in bands of 512 KiB, each with its own fence. `round(z * 65535)` is
 bit-exact against the CPU rule in `zconv.h` (checked on 1.92 million
@@ -1286,7 +1303,9 @@ fixed-function) constants, c-space 1 the aux constants. Immediates are
   addressing on the faces (with WRAP, linear filtering pulls in a face's
   opposite edge); the card-test runner sets it, and the HAL forces it on
   cube samplers whatever the application's address states say (since
-  2026-11-15, `hal32/d3d/texture.c` `sampler()`).
+  2026-11-15; since step G3 the flag `G3D_SAMPLER_CUBE` of
+  `pushbuf/g3d_tex.h`, which `hal32/d3d/texture.c` `sampler()` sets and
+  gl/ will set for its cube maps).
 
 **The CPU interpreter** (`shader/interp/`, Linux only) executes the IR
 with libm floats and a small software sampler; it is the executable
@@ -1439,8 +1458,9 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   the tests and the card runner, MinGW for the DLL (not Open Watcom).
 - **Its own channel.** One channel per process, its own PGRAPH context,
   nothing shared at run time with nv50hal.dll; source is shared at build
-  time: `pushbuf/` (pb, g3d), the shader compiler's fixed-function
-  generators. Every draw runs a generated program pair: `gl/ffmap.c`
+  time: `pushbuf/` (pb, g3d, and g3d_tex for the texture layout and the
+  TIC/TSC entries the HAL also uses, step G3), the shader compiler's
+  fixed-function generators. Every draw runs a generated program pair: `gl/ffmap.c`
   turns GL state into the generators' `struct ff_d3d_state` and the GL
   matrices into their constants.
 - **GL's conventions on the hardware** (`gl/hwstate.c`, docs/hw/3d.md
@@ -1640,6 +1660,7 @@ nvlegacy/
 │   ├── pb.h, pb.c                      method headers, ring and IB management, kicks, fences
 │   ├── pb_nv50.h, pb_nv50.c            channel object setup and 2D operations
 │   ├── g3d.h, g3d.c                    NV84_3D sequences (HAL and the Linux shader runner)
+│   ├── g3d_tex.h, g3d_tex.c            texture layout, formats, TIC and TSC entries (HAL and gl/)
 │   └── nv50_classes.h                  classes, RAMHT handles, the fence query word
 ├── vxd/                                nv50core.vxd (Open Watcom): main.c, ioctl.c, process.c,
 │                                       registry.c, log.c, vmm9x.c/.h, SOURCES.md
