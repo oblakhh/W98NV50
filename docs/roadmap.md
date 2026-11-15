@@ -107,7 +107,11 @@ the INF writes `OpenGLDrivers`) and `gltest` runs the same scenes
 through it in the VM: `basic xform raster read pf` 352 checks, 0
 failures at 32 bpp, 362 at 16 bpp with a first swap; how the loader and
 the exports behave on Windows 98 is docs/ddi/runtime.md 15a (plan U2-U5,
-U8). Next: G5, textures.
+U8). G5 (2026-11-15): textures (objects by name, the formats the games
+use and luminance/alpha/intensity, filters, wraps, mipmaps, completeness,
+the GL 1.1 environment modes, `wglShareLists`): `gl-gpu` 395 checks and
+`gltest` 434, 0 failures; `GL_MAX_TEXTURE_SIZE` 4096. Next: G6, the swap
+for a window (with G5, gate 8.1).
 
 ## Decisions that shape the order
 

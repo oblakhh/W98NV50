@@ -1161,6 +1161,13 @@ comparison:
 - compare builds back to back in one session, not against old numbers;
 - check `nvset` first (vsync and frame limit persist, 5.16).
 
+The gates' vsync timing checks need the same quiet host: with `make`,
+`make test` and `make win98` of another tree running on the host (four
+jobs), `gates.sh` failed 16 ddtest checks (WaitForVerticalBlank, flip
+rates per refresh) and 3 d3d8test present rates; the same build passed
+both programs with the builds done (capview's ffplay ran both times;
+2026-11-15, phase 8 G5).
+
 Benchmark procedures and results: testing.md.
 
 ### 5.20 Evidence outside the repository

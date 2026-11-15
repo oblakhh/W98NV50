@@ -405,7 +405,7 @@ Also in this track:
 
 ## 6. OpenGL (`gl/`, phase 8)
 
-Step by step in docs/plans/opengl-plan.md section 8; what G1 and G2
+Step by step in docs/plans/opengl-plan.md section 8; what G1, G2 and G5
 (2026-11-15) left open:
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
@@ -423,11 +423,46 @@ Step by step in docs/plans/opengl-plan.md section 8; what G1 and G2
   reads): fine for screenshots and the scenes, slow for per-frame reads
   (Quake III's flares, Serious Sam's lens flares: G9, G20). The HAL's
   shadow copies go to system memory by M2MF (hal32/d3d/shadow.c).
-- **173 of the 336 entries are stubs** (textures, lighting, arrays,
+- **159 of the 336 entries are stubs** (1D textures, lighting, arrays,
   display lists, pixel rectangles, evaluators, selection, ...): each sets
   GL_INVALID_OPERATION and logs "gl: glXxx not implemented" once.
-  glEnable of a capability not drawn yet (texturing, lighting, fog, clip
-  planes, stipples, logic op, ...) is recorded and logged once.
+  glEnable of a capability not drawn yet (lighting, fog, clip planes,
+  stipples, logic op, ...) is recorded and logged once.
+- **Textures (G5)**: not implemented and refused with
+  GL_INVALID_OPERATION and one log line: 1D textures, images with a
+  border, proxy targets, GL_COLOR_INDEX images; stubs: glCopyTexImage*,
+  glCopyTexSubImage*, glGetTexImage, glGetTexParameter*, glGetTexEnv*,
+  glGetTexLevelParameter* (G19), glPrioritizeTextures,
+  glAreTexturesResident (G17 if Unreal asks). GL_TEXTURE_PRIORITY is
+  kept and ignored. The texture matrix is identity (G12, G19).
+- **Level 0 re-specified at another size or texel size drops the other
+  levels from the new chain** (gl/tex.c, logged once a texture): GL keeps
+  them (the texture is incomplete until they match again), so a program
+  that changes level 0 back to the old size must give the levels again.
+  A level that does not follow level 0's chain is recorded but not
+  stored. None of the plan's games does either.
+- **glTexCoord4 with q != 1** is divided out on the CPU, as glVertex4's
+  w (exact only when the vertices of a primitive share q); projective
+  texture coordinates need the texture matrix's path (G12).
+- **GL_CLAMP_TO_EDGE and GL_ADD are refused** (GL_INVALID_ENUM) until
+  `caps.c` reports GL_EXT_texture_edge_clamp (G16: it would break gate
+  8.1's "no extension reported") and GL_EXT_texture_env_add (G8). Both
+  are mapped already (clamp-to-edge; the stage's ADD).
+- **GL's minification/magnification switch point c** (0.5 when the
+  magnification filter is LINEAR and the minification filter
+  NEAREST_MIPMAP_*, 3.8.7): what the card does for lambda in (0, 0.5]
+  is not measured; the scenes keep away from it.
+- **Forced anisotropy from the driver tab** does not reach GL textures
+  yet (the HAL's `texmap_sampler` policy; G10 with
+  GL_EXT_texture_filter_anisotropic).
+- **Every texture upload waits for the 3D pipeline** (GRAPH_SERIALIZE
+  before the 2D copy, so a queued draw samples the old texels, and the
+  cache flush before the next textured draw). Not timed: Quake 2's
+  dynamic lightmaps are many small glTexSubImage2D calls a frame (G6's
+  Quake 2 runs show whether it matters).
+- **The default texture (name 0) is each context's own**, also when
+  contexts share their names (the later GL specifications' rule); GL
+  1.1 does not say.
 - **Pixel store**: alignment only; row lengths and skips are refused
   (GL_INVALID_OPERATION, logged) until G19.
 - **One GL thread at a time** (G2, gl32/icd.c): the current context is
@@ -436,8 +471,10 @@ Step by step in docs/plans/opengl-plan.md section 8; what G1 and G2
   `DrvSetContext` from a second thread while another thread's context is
   current is refused and logged. The plan's games render from one
   thread; `gltest` has no second-thread case yet.
-- **`DrvShareLists` answers FALSE** until texture objects exist (G5);
-  Unreal Tournament calls `wglShareLists` between its viewports (G17).
+- **`DrvShareLists` shares texture names only** (G5): it refuses a
+  second context that has texture names of its own; there are no display
+  lists. Unreal Tournament calls `wglShareLists` between its viewports
+  (G17).
 - **The swap copies the whole client rectangle** (G2): no clipping to
   the visible region (a covering window is painted over until it
   repaints), no vsync, no swap interval; G6 and G7. A window dragged
