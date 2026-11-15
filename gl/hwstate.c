@@ -1,0 +1,228 @@
+/*
+ * hwstate.c - GL state to the 3D class (docs/plans/opengl-plan.md 4.5),
+ * each sequence checked against Mesa's nv50 driver (rule 5): the
+ * rasterizer, zsa and blend CSOs of ref/mesa/src/gallium/drivers/nouveau/
+ * nv50/nv50_state.c ("state.c:NNN" below), the viewport and scissor of
+ * nv50_state_validate.c, and the GL state tracker's window-system
+ * conventions of ref/mesa/src/mesa/state_tracker/st_atom_*.c. Comparison
+ * functions, blend factors and stencil operations are GL's own numbers
+ * (nouveau_gldefs.h; core/hw/nv50_3d.h's enums carry the same values).
+ *
+ * The y flip: gl/'s buffers are stored top-down like the screen, GL's
+ * window origin is the lower left. As Mesa does for a window-system
+ * framebuffer (st_atom_viewport.c: Y_0_TOP inverts scale[1] and puts
+ * translate[1] at fb_height - translate[1]; st_atom_scissor.c flips the
+ * scissor rows), the viewport maps GL's y up onto rows down. Mesa keeps
+ * the front-face sense for such a framebuffer (st_atom_rasterizer.c flips
+ * front_ccw only for Y_0_BOTTOM ones): the hardware's winding is the one
+ * seen on the stored picture, which is what the screen shows, and a
+ * triangle that is counter-clockwise in GL's window coordinates is
+ * counter-clockwise there too. The card checks this (scenes basic/cull*,
+ * U9, docs/hw/3d.md).
+ */
+#include "gl_int.h"
+#include "hw/nv50_3d.h"
+#include "hw/nv50_defs.h"
+#include "nv50_classes.h"
+
+#define S3D NV50_SUBCH_3D
+
+static void m1(struct pb *p, u32 mthd, u32 v)
+{
+    pb_method1(p, S3D, mthd, v);
+}
+
+void gl_box_to_rows(const struct gl_drawable *dr, GLint x, GLint y, GLint w, GLint h,
+                    u32 *x0, u32 *y0, u32 *x1, u32 *y1)
+{
+    s64 W = dr->d.width, H = dr->d.height;
+    s64 a = x, b = (s64)x + w, top = H - ((s64)y + h), bot = H - y;
+    if (a < 0) a = 0;
+    if (b > W) b = W;
+    if (top < 0) top = 0;
+    if (bot > H) bot = H;
+    if (b < a) b = a;
+    if (bot < top) bot = top;
+    *x0 = (u32)a;
+    *x1 = (u32)b;
+    *y0 = (u32)top;
+    *y1 = (u32)bot;
+}
+
+/* GL's conventions over g3d_init's Direct3D ones (pushbuf/g3d.h): the
+ * viewport transform on (screen.c:596-607), clip z in [-w, w]
+ * (state.c:331 DEPTH_CLIP_NEGATIVE_Z = clip_halfz, false for GL), flat
+ * shading from the last vertex (state.c:246 PROVOKING_VERTEX_LAST =
+ * !flatshade_first, GL_LAST_VERTEX_CONVENTION), pixel centres at half
+ * integers (state.c:338, half_pixel_center), the view volume clipped
+ * exactly as the Direct3D HAL has it (hal32/d3d/draw.c emit_viewport:
+ * UNK7 | UNK12_UNK1, Mesa's setting without NV50_SCISSORS_CLIPPING,
+ * state.c:325) so GL's scissor is GL's alone */
+static void init(struct pb *p)
+{
+    pb_space(p, 20);
+    m1(p, NV50_3D_VIEWPORT_TRANSFORM_EN, 1);
+    m1(p, NV50_3D_VIEW_VOLUME_CLIP_CTRL, NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK7 | NV50_3D_VIEW_VOLUME_CLIP_CTRL_UNK12_UNK1);
+    m1(p, NV50_3D_DEPTH_CLIP_NEGATIVE_Z, 0);
+    m1(p, NV50_3D_PROVOKING_VERTEX_LAST, 1);
+    m1(p, NV50_3D_PIXEL_CENTER_INTEGER, 0);
+    m1(p, NV50_3D_POINT_SPRITE_ENABLE, 0);
+    m1(p, NV50_3D_LOGIC_OP_ENABLE, 0);
+}
+
+/* nv50_validate_viewport (state_validate.c:248) with GL's transform
+ * (main/viewport.c _mesa_get_viewport_xform: scale (w/2, h/2, (f-n)/2),
+ * translate (x + w/2, y + h/2, (n+f)/2)) and the window-system y flip;
+ * DEPTH_RANGE as util_viewport_zmin_zmax for clip_halfz false */
+static void viewport(struct pb *p, const struct gl_context *c)
+{
+    const struct gl_state *s = &c->st;
+    GLfloat H = (GLfloat)c->dr->d.height, w = (GLfloat)s->vp_w, h = (GLfloat)s->vp_h;
+    GLfloat n = s->depth_near, f = s->depth_far;
+    pb_space(p, 12);
+    pb_begin(p, S3D, NV50_3D_VIEWPORT_SCALE_X(0), 3);
+    pb_push(p, gl_fui(w * 0.5f));
+    pb_push(p, gl_fui(-h * 0.5f));
+    pb_push(p, gl_fui((f - n) * 0.5f));
+    pb_begin(p, S3D, NV50_3D_VIEWPORT_TRANSLATE_X(0), 3);
+    pb_push(p, gl_fui((GLfloat)s->vp_x + w * 0.5f));
+    pb_push(p, gl_fui(H - ((GLfloat)s->vp_y + h * 0.5f)));
+    pb_push(p, gl_fui((n + f) * 0.5f));
+    pb_begin(p, S3D, NV50_3D_DEPTH_RANGE_NEAR(0), 2);
+    pb_push(p, gl_fui(n < f ? n : f));
+    pb_push(p, gl_fui(n < f ? f : n));
+}
+
+/* GL's scissor box in drawable rows (st_atom_scissor.c), the whole
+ * drawable when the test is off; SCISSOR_ENABLE(0) stays 1 (g3d_init) */
+static void scissor(struct pb *p, const struct gl_context *c)
+{
+    const struct gl_state *s = &c->st;
+    u32 x0, y0, x1, y1;
+    if (gl_on(c, GLC_SCISSOR_TEST)) {
+        gl_box_to_rows(c->dr, s->sc_x, s->sc_y, s->sc_w, s->sc_h, &x0, &y0, &x1, &y1);
+    } else {
+        x0 = y0 = 0;
+        x1 = c->dr->d.width;
+        y1 = c->dr->d.height;
+    }
+    pb_space(p, 3);
+    pb_begin(p, S3D, NV50_3D_SCISSOR_HORIZ(0), 2);
+    pb_push(p, x1 << 16 | x0);
+    pb_push(p, y1 << 16 | y0);
+}
+
+/* the widths and sizes caps.c reports, and no more (2.13.2: clamped to the
+ * range) */
+static GLfloat clamp_limit(GLenum range, GLfloat v)
+{
+    const struct gl_limit *l = gl_caps_limit(range);
+    if (!l) return 1.0f;
+    return v < l->v[0] ? l->v[0] : v > l->v[1] ? l->v[1] : v;
+}
+
+/* nv50_rasterizer_state_create (state.c:225-345) */
+static void raster(struct pb *p, const struct gl_context *c)
+{
+    const struct gl_state *s = &c->st;
+    int ofs_p = gl_on(c, GLC_POLYGON_OFFSET_POINT), ofs_l = gl_on(c, GLC_POLYGON_OFFSET_LINE);
+    int ofs_f = gl_on(c, GLC_POLYGON_OFFSET_FILL);
+    pb_space(p, 40);
+    m1(p, NV50_3D_SHADE_MODEL, s->shade_model == GL_FLAT ? NV50_3D_SHADE_MODEL_FLAT : NV50_3D_SHADE_MODEL_SMOOTH);
+    m1(p, NV50_3D_LINE_WIDTH, gl_fui(clamp_limit(GL_LINE_WIDTH_RANGE, s->line_width)));
+    m1(p, NV50_3D_LINE_SMOOTH_ENABLE, gl_on(c, GLC_LINE_SMOOTH));
+    m1(p, NV50_3D_POINT_SIZE, gl_fui(clamp_limit(GL_POINT_SIZE_RANGE, s->point_size)));
+    m1(p, NV50_3D_POINT_SMOOTH_ENABLE, gl_on(c, GLC_POINT_SMOOTH));
+    pb_begin(p, S3D, NV50_3D_POLYGON_MODE_FRONT, 3);
+    pb_push(p, s->poly_front);           /* GL_POINT/LINE/FILL = NV50_3D_POLYGON_MODE_* */
+    pb_push(p, s->poly_back);
+    pb_push(p, 0);                       /* POLYGON_SMOOTH_ENABLE: GL_POLYGON_SMOOTH is not drawn */
+    pb_begin(p, S3D, NV50_3D_CULL_FACE_ENABLE, 3);
+    pb_push(p, gl_on(c, GLC_CULL_FACE));
+    pb_push(p, s->front_face == GL_CW ? NV50_3D_FRONT_FACE_CW : NV50_3D_FRONT_FACE_CCW);
+    pb_push(p, s->cull_mode);            /* GL_FRONT/BACK/FRONT_AND_BACK = NV50_3D_CULL_FACE_* */
+    pb_begin(p, S3D, NV50_3D_POLYGON_OFFSET_POINT_ENABLE, 3);
+    pb_push(p, ofs_p);
+    pb_push(p, ofs_l);
+    pb_push(p, ofs_f);
+    if (ofs_p || ofs_l || ofs_f) {
+        /* the units are GL's on a Z32_FLOAT buffer: Mesa's `units * 2`
+         * measured twice the offset (docs/hw/3d.md "Polygon offset units
+         * are GL's", 2026-11-13) */
+        m1(p, NV50_3D_POLYGON_OFFSET_FACTOR, gl_fui(s->offset_factor));
+        m1(p, NV50_3D_POLYGON_OFFSET_UNITS, gl_fui(s->offset_units));
+        m1(p, NV50_3D_POLYGON_OFFSET_CLAMP, gl_fui(0.0f));
+    }
+}
+
+/* nv50_zsa_state_create (state.c:357-433), with GL's rules for buffers a
+ * pixel format does not have (4.1.5, 4.1.6: no depth buffer, no depth
+ * test; no stencil buffer, the stencil test passes and nothing is
+ * written) and for the depth mask (4.1.6: no test, no write) */
+static void zsa(struct pb *p, const struct gl_context *c)
+{
+    const struct gl_state *s = &c->st;
+    int z = c->dr->d.depth_bits && gl_on(c, GLC_DEPTH_TEST);
+    int st = c->dr->d.stencil_bits && gl_on(c, GLC_STENCIL_TEST);
+    pb_space(p, 24);
+    m1(p, NV50_3D_DEPTH_TEST_ENABLE, z);
+    m1(p, NV50_3D_DEPTH_WRITE_ENABLE, z && s->depth_mask);
+    m1(p, NV50_3D_DEPTH_TEST_FUNC, s->depth_func);
+    if (st) {
+        GLint ref = s->stencil_ref < 0 ? 0 : s->stencil_ref > 255 ? 255 : s->stencil_ref;   /* 4.1.4: clamped */
+        pb_begin(p, S3D, NV50_3D_STENCIL_ENABLE, 8);
+        pb_push(p, 1);
+        pb_push(p, s->stencil_fail);     /* GL_KEEP... = NV50_3D_STENCIL_FRONT_OP_* */
+        pb_push(p, s->stencil_zfail);
+        pb_push(p, s->stencil_zpass);
+        pb_push(p, s->stencil_func);
+        pb_push(p, (u32)ref);            /* STENCIL_FRONT_FUNC_REF */
+        pb_push(p, s->stencil_wmask & 0xff);   /* STENCIL_FRONT_MASK */
+        pb_push(p, s->stencil_vmask & 0xff);   /* STENCIL_FRONT_FUNC_MASK */
+    } else {
+        m1(p, NV50_3D_STENCIL_ENABLE, 0);
+    }
+    m1(p, NV50_3D_STENCIL_TWO_SIDE_ENABLE, 0);
+    m1(p, NV50_3D_ALPHA_TEST_ENABLE, gl_on(c, GLC_ALPHA_TEST));
+    pb_begin(p, S3D, NV50_3D_ALPHA_TEST_REF, 2);
+    pb_push(p, gl_fui(s->alpha_ref));
+    pb_push(p, s->alpha_func);
+}
+
+/* nv50_blend_state_create (state.c:91-200) for one target: GL 1.1 has one
+ * factor pair for colour and alpha and FUNC_ADD (G80_BLEND_FACTOR = 0x4000
+ * | GL's factor, nv50_blend_fac); the colour mask a nibble a channel */
+static void blend(struct pb *p, const struct gl_context *c)
+{
+    const struct gl_state *s = &c->st;
+    u32 src = 0x4000u | s->blend_src, dst = 0x4000u | s->blend_dst, mask = 0;
+    if (s->draw_buffer != GL_NONE) {
+        mask = (s->color_mask[0] ? 0x0001u : 0) | (s->color_mask[1] ? 0x0010u : 0) |
+               (s->color_mask[2] ? 0x0100u : 0) | (s->color_mask[3] ? 0x1000u : 0);
+    }
+    pb_space(p, 16);
+    m1(p, NV50_3D_BLEND_ENABLE(0), gl_on(c, GLC_BLEND));
+    pb_begin(p, S3D, NV50_3D_BLEND_EQUATION_RGB, 5);
+    pb_push(p, 0x8006);                  /* GL_FUNC_ADD */
+    pb_push(p, src);
+    pb_push(p, dst);
+    pb_push(p, 0x8006);
+    pb_push(p, src);
+    m1(p, NV50_3D_BLEND_FUNC_DST_ALPHA, dst);
+    m1(p, NV50_3D_COLOR_MASK(0), mask);
+}
+
+void gl_hw_emit(struct gl_context *c, u32 dirty)
+{
+    struct pb *p = gl_scr.pb;
+    if (!c) {
+        init(p);
+        return;
+    }
+    if (!c->dr) return;
+    if (dirty & GL_D_VIEWPORT) viewport(p, c);
+    if (dirty & GL_D_SCISSOR) scissor(p, c);
+    if (dirty & GL_D_RAST) raster(p, c);
+    if (dirty & GL_D_ZSA) zsa(p, c);
+    if (dirty & GL_D_BLEND) blend(p, c);
+}

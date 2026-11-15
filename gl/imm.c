@@ -1,0 +1,168 @@
+/*
+ * imm.c - immediate mode (GL 1.1 2.6-2.7; docs/plans/opengl-plan.md 4.5):
+ * glBegin/glEnd, the current colour, texture coordinates and normal, the
+ * vertices of a primitive assembled into the fixed layout (gl_int.h
+ * struct gl_vtx) and drawn at glEnd (draw.c).
+ *
+ * The other Vertex/Color/TexCoord/Normal/Rect forms are generated
+ * conversions to the entries here (tools/gen/gldispatch.py derive()).
+ */
+#include "gl_int.h"
+
+static int grow(struct gl_context *c)
+{
+    u32 cap = c->vcap * 2;
+    struct gl_vtx *v;
+    if (cap > GL_VTX_MAX) cap = GL_VTX_MAX;
+    if (cap <= c->vcap) {
+        if (!(c->logged & GL_LOG_BIG)) {
+            c->logged |= GL_LOG_BIG;
+            gl_log("a primitive of more than %u vertices: the rest is dropped", GL_VTX_MAX);
+        }
+        return 1;
+    }
+    if (!(v = (struct gl_vtx *)gl_alloc(cap * GL_VTX_BYTES))) return 1;
+    memcpy(v, c->vbuf, c->nv * GL_VTX_BYTES);
+    gl_free(c->vbuf);
+    c->vbuf = v;
+    c->vcap = cap;
+    return 0;
+}
+
+static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
+{
+    struct gl_vtx *v;
+    if (!c->in_begin) return;           /* outside glBegin/glEnd: undefined (2.6.3), ignored */
+    if (c->nv == c->vcap && grow(c)) return;
+    v = &c->vbuf[c->nv++];
+    v->pos[0] = x;
+    v->pos[1] = y;
+    v->pos[2] = z;
+    v->pos[3] = w;
+    memcpy(v->col, c->color_ub, 4);
+    v->tc0[0] = c->tc[0];
+    v->tc0[1] = c->tc[1];
+    v->tc1[0] = v->tc1[1] = 0.0f;
+}
+
+void gli_Vertex2f(struct gl_context *c, GLfloat x, GLfloat y) { vertex(c, x, y, 0.0f, 1.0f); }
+void gli_Vertex2fv(struct gl_context *c, const GLfloat *v) { vertex(c, v[0], v[1], 0.0f, 1.0f); }
+void gli_Vertex3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z) { vertex(c, x, y, z, 1.0f); }
+void gli_Vertex3fv(struct gl_context *c, const GLfloat *v) { vertex(c, v[0], v[1], v[2], 1.0f); }
+
+/* The fixed-function vertex program takes the object position as (x, y,
+ * z, 1), as Direct3D defines it (shader/frontend/ffvs.c gen_transform). A
+ * vertex with w != 1 is sent as (x/w, y/w, z/w, 1): the same point after
+ * the perspective division, exact for clipping and interpolation when all
+ * vertices of a primitive share their w, not otherwise; w = 0 (a point at
+ * infinity) cannot be sent at all. None of the plan's games calls
+ * glVertex4 (5.1); the generators need a key bit for the input w before
+ * one does (open point, logged once). */
+void gli_Vertex4f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
+{
+    if (w != 1.0f && c->in_begin) {
+        if (!(c->logged & GL_LOG_W)) {
+            c->logged |= GL_LOG_W;
+            gl_log("glVertex4 with w != 1: divided by w on the CPU (w = 0 dropped)");
+        }
+        if (w == 0.0f) return;
+        x /= w;
+        y /= w;
+        z /= w;
+    }
+    vertex(c, x, y, z, 1.0f);
+}
+
+void gli_Color4f(struct gl_context *c, GLfloat r, GLfloat g, GLfloat b, GLfloat a)
+{
+    c->color[0] = r;
+    c->color[1] = g;
+    c->color[2] = b;
+    c->color[3] = a;
+    c->color_ub[0] = gl_ubyte(r);
+    c->color_ub[1] = gl_ubyte(g);
+    c->color_ub[2] = gl_ubyte(b);
+    c->color_ub[3] = gl_ubyte(a);
+}
+
+void gli_Color4ub(struct gl_context *c, GLubyte r, GLubyte g, GLubyte b, GLubyte a)
+{
+    c->color[0] = GL_NUB(r);
+    c->color[1] = GL_NUB(g);
+    c->color[2] = GL_NUB(b);
+    c->color[3] = GL_NUB(a);
+    c->color_ub[0] = r;
+    c->color_ub[1] = g;
+    c->color_ub[2] = b;
+    c->color_ub[3] = a;
+}
+
+void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
+{
+    c->tc[0] = s;
+    c->tc[1] = t;
+    c->tc[2] = r;
+    c->tc[3] = q;
+}
+
+void gli_Normal3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
+{
+    c->normal[0] = x;                   /* kept for glGet and lighting (G12); not drawn yet */
+    c->normal[1] = y;
+    c->normal[2] = z;
+}
+
+void gli_Begin(struct gl_context *c, GLenum mode)
+{
+    if (c->in_begin) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (mode > GL_POLYGON) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->in_begin = 1;
+    c->prim = mode;
+    c->nv = 0;
+}
+
+/* the vertices of whole primitives (2.6.1: an incomplete one is ignored) */
+static u32 whole(GLenum prim, u32 n)
+{
+    switch (prim) {
+    case GL_POINTS: return n;
+    case GL_LINES: return n & ~1u;
+    case GL_LINE_STRIP: case GL_LINE_LOOP: return n < 2 ? 0 : n;
+    case GL_TRIANGLES: return n - n % 3;
+    case GL_TRIANGLE_STRIP: case GL_TRIANGLE_FAN: case GL_POLYGON: return n < 3 ? 0 : n;
+    case GL_QUADS: return n & ~3u;
+    case GL_QUAD_STRIP: return n < 4 ? 0 : n & ~1u;
+    }
+    return 0;
+}
+
+void gli_End(struct gl_context *c)
+{
+    u32 n;
+    if (!c->in_begin) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    c->in_begin = 0;
+    n = whole(c->prim, c->nv);
+    c->nv = 0;
+    if (n) gl_draw_vertices(c, c->prim, c->vbuf, n);
+}
+
+/* 2.9: glRect is a polygon (x1, y1), (x2, y1), (x2, y2), (x1, y2) at z = 0 */
+void gli_Rectf(struct gl_context *c, GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2)
+{
+    GL_OUTSIDE(c);
+    gli_Begin(c, GL_POLYGON);
+    vertex(c, x1, y1, 0.0f, 1.0f);
+    vertex(c, x2, y1, 0.0f, 1.0f);
+    vertex(c, x2, y2, 0.0f, 1.0f);
+    vertex(c, x1, y2, 0.0f, 1.0f);
+    gli_End(c);
+}

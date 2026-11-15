@@ -1,0 +1,64 @@
+/*
+ * gl_os.h - what gl/ needs from the system it runs in (docs/plans/opengl-plan.md
+ * 4.1): memory, a log line, buffer objects, the channel and its fences, time.
+ *
+ * gl/ has no Windows header and no OS call of its own; the shell fills one
+ * struct gl_os: gl32/ (nv50gl.dll, G2) over nv50core.vxd's ioctls, and
+ * tools/linux/gl-gpu over the in-process core (VFIO). Host tests fill it
+ * with a fake that swallows the pushbuffer (gl/tests).
+ *
+ * All hooks are called from inside a GL entry of the thread that has the
+ * context current; none is called concurrently (4.7).
+ */
+#ifndef NV50_GL_OS_H
+#define NV50_GL_OS_H
+
+#include "nv50core/types.h"
+
+struct pb;
+
+/* A buffer object as gl/ sees it. */
+struct gl_bo {
+    u32 handle;                 /* the shell's (api.h handle); 0: none */
+    gpu_addr gpu;               /* GPU virtual address */
+    void *cpu;                  /* CPU mapping (GL_BO_CPU), else NULL */
+    u64 size;
+};
+
+#define GL_BO_CPU   1u          /* map for the CPU (write-combined VRAM through BAR1) */
+
+struct gl_os {
+    void *ctx;                  /* passed back to every hook */
+    /* zeroed memory; NULL when there is none */
+    void *(*mem_alloc)(void *ctx, u32 bytes);
+    void  (*mem_free)(void *ctx, void *p);
+    /* one log line without the newline, already prefixed "gl: " by gl/. The
+     * text is formatted by gl/ itself (gl_int.h gl_log), so the shell needs
+     * no printf. */
+    void  (*log)(void *ctx, const char *line);
+    /* VRAM, `size` bytes, PTE kind `memtype` (0: pitch-linear; a block-linear
+     * kind, core/msaa.h nv50_ms_kind) with GL_BO_* flags; the BO belongs to
+     * the process (the VxD: BO_OWN). 0, or non-zero with out cleared. */
+    int   (*bo_alloc)(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *out);
+    /* only after the GPU is done with it: gl/ waits for the fence of its
+     * last use first */
+    void  (*bo_free)(void *ctx, struct gl_bo *bo);
+    /* the process's channel: a pushbuffer writer with its ring-space wait
+     * (which times out loudly, rule 7) and the hardware context bound
+     * (pushbuf/pb_nv50.c pb_nv50_hwctx done). 0, or non-zero. */
+    int   (*chan_open)(void *ctx, struct pb **pb);
+    void  (*chan_close)(void *ctx);
+    /* a fence after everything emitted so far, then the kick: the fence's
+     * sequence number (never 0), or 0 if the channel is gone */
+    u32   (*kick)(void *ctx);
+    /* waits until fence `seq` has passed: 0. After about 2 s the shell
+     * logs the PGRAPH and PFIFO state (rule 7) and returns non-zero; gl/
+     * then marks the channel lost. */
+    int   (*wait)(void *ctx, u32 seq);
+    /* has fence `seq` passed? (no wait) */
+    int   (*passed)(void *ctx, u32 seq);
+    /* microseconds, monotonic */
+    u64   (*time_us)(void *ctx);
+};
+
+#endif /* NV50_GL_OS_H */

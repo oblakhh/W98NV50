@@ -1,0 +1,302 @@
+/*
+ * draw.c - what a draw needs on the channel, and the draw
+ * (docs/plans/opengl-plan.md 4.5). Structured after the Direct3D HAL's
+ * hal32/d3d/draw.c, which is proven on the card:
+ *   - the program cache: fixed-function keys (ffmap.c -> ff_build_keys),
+ *     hashed, compiled by the shader compiler, each program at a fresh
+ *     offset of its code segment (gpu3d.c: no rewrite in place), the whole
+ *     cache reset after an idle wait when a segment is full (get_prog);
+ *   - constants: the four buffers of g3d.h, bound once by g3d_init,
+ *     uploaded as differences against a shadow (g3d_cb_update; cb_data);
+ *   - vertices: the immediate layout copied into the vertex ring, one
+ *     hardware vertex array per attribute over the whole ring (bind_streams'
+ *     form: array a, offset 0, the array's address at the attribute),
+ *     VERTEX_ARRAY_FLUSH after every copy (Mesa's vbo_dirty; docs/hw/3d.md
+ *     "Vertex fetch keeps data across draws"), then VERTEX_BEGIN_GL with
+ *     GL's own primitive number, VERTEX_BUFFER_FIRST/COUNT, VERTEX_END_GL.
+ */
+#include "gl_int.h"
+#include "hw/nv50_3d.h"
+#include "nv50_classes.h"
+#include "ir/ir.h"
+
+#define S3D NV50_SUBCH_3D
+
+static void m1(struct pb *p, u32 mthd, u32 v)
+{
+    pb_method1(p, S3D, mthd, v);
+}
+
+/* ------------------------------------------------------------ programs */
+
+void gl_prog_reset(void)
+{
+    if (gl_scr.ncompiled) gl_idle();    /* nothing may still run the old code */
+    memset(gl_scr.progs, 0, GL_MAX_PROGS * sizeof(struct gl_prog));
+    gl_scr.seg_next[0] = gl_scr.seg_next[1] = 0;
+    gl_scr.vp = gl_scr.fp = NULL;
+    gl_log("program cache reset after %u programs", gl_scr.ncompiled);
+}
+
+static void as_program(const struct gl_prog *p, struct sh_program *out)
+{
+    memset(out, 0, sizeof *out);
+    out->stage = p->stage ? SH_STAGE_PIXEL : SH_STAGE_VERTEX;
+    out->nv50 = p->info;
+    out->nv50.defs = (struct sh_nv50_def *)p->defs;
+}
+
+static const struct gl_prog *get_prog(u32 stage, const void *key, u32 keylen)
+{
+    u32 h = ff_key_hash(key, keylen), i, freei = GL_MAX_PROGS, bytes;
+    struct sh_program sp;
+    struct sh_diag d;
+    struct gl_prog *p;
+    u32 *dst;
+    int r;
+    for (i = 0; i < GL_MAX_PROGS; i++) {
+        p = &gl_scr.progs[i];
+        if (p->used && p->stage == stage && p->hash == h && p->keylen == keylen && !memcmp(p->key, key, keylen))
+            return p;
+        if (!p->used && freei == GL_MAX_PROGS) freei = i;
+    }
+    memset(&sp, 0, sizeof sp);
+    r = stage ? sh_compile_ffps((const struct ffps_key *)key, &sp, &d)
+              : sh_compile_ffvs((const struct ffvs_key *)key, &sp, &d);
+    if (r != SH_OK) {
+        gl_log("%s program does not compile: %s", stage ? "pixel" : "vertex", d.msg);
+        return NULL;
+    }
+    bytes = (sp.code_words * 4 + 255) & ~255u;
+    if (sp.nv50.ndef > GL_MAX_DEFS || bytes + 0x1000 > G3D_SEG_SIZE) {
+        gl_log("%s program too large (%u defs, %u bytes)", stage ? "pixel" : "vertex", sp.nv50.ndef, bytes);
+        sh_program_free(&sp);
+        return NULL;
+    }
+    /* the GP prefetches past a program's end: 4 KiB of the segment stay free (g3d.h) */
+    if (freei == GL_MAX_PROGS || gl_scr.seg_next[stage] + bytes + 0x1000 > G3D_SEG_SIZE) {
+        gl_prog_reset();
+        freei = 0;
+    }
+    p = &gl_scr.progs[freei];
+    memset(p, 0, sizeof *p);
+    p->used = 1;
+    p->stage = (u8)stage;
+    p->hash = h;
+    p->keylen = keylen;
+    memcpy(p->key, key, keylen);
+    p->off = gl_scr.seg_next[stage];
+    gl_scr.seg_next[stage] += bytes;
+    p->info = sp.nv50;
+    p->info.defs = NULL;
+    if (sp.nv50.ndef) memcpy(p->defs, sp.nv50.defs, sp.nv50.ndef * sizeof(struct sh_nv50_def));
+    dst = (u32 *)((u8 *)gl_scr.code.cpu + (stage ? G3D_FP_SEG : G3D_VP_SEG) + p->off);
+    memcpy(dst, sp.code, sp.code_words * 4);
+    (void)*(volatile u32 *)&dst[sp.code_words - 1];     /* the writes land before what follows (draw.c) */
+    sh_program_free(&sp);
+    gl_scr.ncompiled++;
+    gl_log("%s program %u: %u instructions at %x, %u inputs, %u gprs", stage ? "pixel" : "vertex",
+           gl_scr.ncompiled, p->info.instructions, p->off, p->info.ninput, p->info.gpr_count);
+    return p;
+}
+
+static int programs(struct gl_context *c)
+{
+    struct ff_d3d_state s;
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    const struct gl_prog *vp, *fp;
+    u32 tries = 0;
+again:
+    gl_ffmap_state(c, &s);
+    ff_build_keys(&s, &vk, &pk, NULL);
+    vp = get_prog(0, &vk, sizeof vk);
+    fp = vp ? get_prog(1, &pk, sizeof pk) : NULL;
+    if (!vp || !fp) return 0;
+    if (!vp->used || vp->stage != 0 || vp->hash != ff_key_hash(&vk, sizeof vk)) {   /* fp's compile reset the cache */
+        if (tries++) return 0;
+        goto again;
+    }
+    if (vp != gl_scr.vp || fp != gl_scr.fp) {
+        struct sh_program sv, sf;
+        struct sh_nv50_linkage lk;
+        struct sh_diag d;
+        as_program(vp, &sv);
+        as_program(fp, &sf);
+        if (sh_nv50_link(&sv, &sf, &lk, &d) != SH_OK) {
+            gl_log("programs do not link: %s", d.msg);
+            return 0;
+        }
+        g3d_programs(gl_scr.pb, &vp->info, vp->off, &fp->info, fp->off, &lk);
+        if (vp != gl_scr.vp) c->dirty |= GL_D_VSCONST | GL_D_VTXBIND;
+        if (fp != gl_scr.fp) c->dirty |= GL_D_PSCONST;
+        gl_scr.vp = vp;
+        gl_scr.fp = fp;
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------ constants */
+
+static const u32 cb_size[4] = { G3D_CB_VS_USER_SIZE / 4, G3D_CB_FS_USER_SIZE / 4, G3D_CB_AUX_SIZE / 4,
+                                G3D_CB_AUX_SIZE / 4 };
+
+/* hal32/d3d/draw.c cb_data: an upload as a difference against the shadow
+ * once the shadow is known to hold the whole bound buffer, else whole */
+static void cb_data(u32 buf, const u32 *data, u32 words, u32 size)
+{
+    u32 fill = size / 4, total, i;
+    if (gl_scr.cb_words[buf] > fill) fill = gl_scr.cb_words[buf];
+    total = fill > words ? fill : words;
+    if (gl_scr.cb_known[buf] && total <= G3D_CB_VS_USER_SIZE / 4) {
+        g3d_cb_update(gl_scr.pb, buf, gl_scr.cb_shadow[buf], data, words, fill);
+    } else {
+        g3d_cb_data(gl_scr.pb, buf, 0, data, words, fill);
+        for (i = 0; i < total && i < G3D_CB_VS_USER_SIZE / 4; i++) gl_scr.cb_shadow[buf][i] = i < words ? data[i] : 0;
+        if (total >= cb_size[buf]) gl_scr.cb_known[buf] = 1;
+    }
+    gl_scr.cb_words[buf] = words;
+}
+
+static void upload(u32 buf, const struct gl_prog *pr, const GLfloat (*k)[4], u32 napp, u32 max)
+{
+    static GLfloat cb[256][4];
+    struct sh_program sp;
+    u32 n = pr->info.user_cb_vec4 ? pr->info.user_cb_vec4 : 1;
+    if (n > max) n = max;
+    as_program(pr, &sp);
+    sh_nv50_build_user_cb(&sp, k, napp, cb, n);
+    cb_data(buf, (const u32 *)cb, n * 4, (n * 16 + 255) & ~255u);
+}
+
+static void upload_aux(u32 buf, const struct gl_prog *pr)
+{
+    static GLfloat zero[IR_MAX_AUX][4], cb[IR_MAX_AUX][4];
+    struct sh_program sp;
+    as_program(pr, &sp);
+    sh_nv50_build_aux_cb(&sp, (const GLfloat (*)[4])zero, cb, IR_MAX_AUX);
+    cb_data(buf, (const u32 *)cb, IR_MAX_AUX * 4, G3D_CB_AUX_SIZE);
+}
+
+static void constants(struct gl_context *c, u32 dirty)
+{
+    static GLfloat k[256][4];
+    const struct gl_prog *vp = gl_scr.vp, *fp = gl_scr.fp;
+    if (dirty & GL_D_VSCONST) {
+        u32 n = vp->info.user_cb_vec4 ? vp->info.user_cb_vec4 : 1;
+        if (n > 256) n = 256;
+        gl_ffmap_vs_constants(c, k, n);
+        upload(G3D_CB_VS_USER, vp, (const GLfloat (*)[4])k, n, 256);
+        if (vp->info.aux_count) upload_aux(G3D_CB_VS_AUX, vp);
+    }
+    if (dirty & GL_D_PSCONST) {
+        gl_ffmap_ps_constants(c, k, 16);
+        upload(G3D_CB_FS_USER, fp, (const GLfloat (*)[4])k, 16, 16);
+        if (fp->info.aux_count) upload_aux(G3D_CB_FS_AUX, fp);
+    }
+}
+
+/* ------------------------------------------------------------ vertex arrays */
+
+#define FMT_F4  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
+#define FMT_F2  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
+#define FMT_UB4 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)   /* R, G, B, A */
+#define FMT_CONST 0x7e080010u           /* FLOAT 32_32_32_32 CONST: the latest VTX_ATTR value (g3d_init) */
+
+/* where the immediate layout has a program input: its offset and format */
+static int layout_of(u32 sem, u32 idx, u32 *off, u32 *fmt)
+{
+    if (sem == IR_SEM_POSITION && idx == 0) { *off = GL_VTX_POS; *fmt = FMT_F4; return 1; }
+    if (sem == IR_SEM_COLOR && idx == 0) { *off = GL_VTX_COL; *fmt = FMT_UB4; return 1; }
+    if (sem == IR_SEM_TEXCOORD && idx == 0) { *off = GL_VTX_TC0; *fmt = FMT_F2; return 1; }
+    if (sem == IR_SEM_TEXCOORD && idx == 1) { *off = GL_VTX_TC1; *fmt = FMT_F2; return 1; }
+    return 0;
+}
+
+static void bind_arrays(const struct gl_prog *vp)
+{
+    struct pb *p = gl_scr.pb;
+    u32 attrib[16], aoff[16], on = 0, input = 0, a, k;
+    u64 end = gl_scr.ring.gpu + GL_RING_SIZE - 1;
+    for (a = 0; a < 16; a++) attrib[a] = FMT_CONST;
+    for (k = 0; k < vp->info.ninput; k++) {
+        u32 off, fmt;
+        a = vp->info.in[k].hw;
+        if (a >= 16) continue;
+        input |= 1u << a;
+        if (layout_of(vp->info.in[k].sem, vp->info.in[k].sem_index, &off, &fmt)) {
+            attrib[a] = fmt | a;        /* array a, offset 0 */
+            aoff[a] = off;
+            on |= 1u << a;
+        }
+    }
+    pb_space(p, 20 + 16 * 8);
+    pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_ATTRIB(0), 16);
+    for (a = 0; a < 16; a++) pb_push(p, attrib[a]);
+    for (a = 0; a < 16; a++) {
+        if (!(on & (1u << a))) {
+            pb_method1(p, S3D, NV50_3D_VERTEX_ARRAY_FETCH(a), 0);
+            if (input & (1u << a)) {    /* an input the layout lacks: (0, 0, 0, 1) */
+                pb_begin(p, S3D, NV50_3D_VTX_ATTR_4F_X(a), 4);
+                pb_push(p, 0);
+                pb_push(p, 0);
+                pb_push(p, 0);
+                pb_push(p, gl_fui(1.0f));
+            }
+            continue;
+        }
+        pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_FETCH(a), 3);
+        pb_push(p, NV50_3D_VERTEX_ARRAY_FETCH_ENABLE | GL_VTX_BYTES);
+        pb_push64(p, gl_scr.ring.gpu + aoff[a]);
+        pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_LIMIT_HIGH(a), 2);
+        pb_push64(p, end);
+    }
+}
+
+/* ------------------------------------------------------------ validation */
+
+int gl_validate(struct gl_context *c)
+{
+    struct gl_drawable *dr = c->dr;
+    u32 dirty;
+    if (gl_scr.lost || !dr) return 0;
+    if (gl_scr.owner != c) {
+        c->dirty = GL_D_ALL;
+        gl_scr.owner = c;
+    }
+    if (gl_scr.fb != dr) {
+        gl_fb_bind(dr);                 /* the targets reset the scissor, the zeta the depth state */
+        c->dirty = GL_D_ALL;
+    }
+    if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;
+    dirty = c->dirty;
+    gl_hw_emit(c, dirty);
+    if (dirty & (GL_D_VSCONST | GL_D_PSCONST)) constants(c, dirty);
+    if (dirty & GL_D_VTXBIND) bind_arrays(gl_scr.vp);
+    c->dirty = 0;
+    return 1;
+}
+
+/* ------------------------------------------------------------ the draw */
+
+void gl_draw_vertices(struct gl_context *c, GLenum prim, const struct gl_vtx *v, u32 n)
+{
+    struct pb *p;
+    void *cpu;
+    u32 first;
+    if (!gl_validate(c)) return;
+    if ((first = gl_ring_alloc(n, &cpu)) == ~0u) {
+        if (!gl_scr.lost) gl_error(c, GL_OUT_OF_MEMORY);
+        return;
+    }
+    memcpy(cpu, v, n * GL_VTX_BYTES);
+    (void)*(volatile u32 *)((u8 *)cpu + n * GL_VTX_BYTES - 4);   /* the copy lands before the kick's write */
+    p = gl_scr.pb;
+    pb_space(p, 10);
+    m1(p, NV50_3D_VERTEX_ARRAY_FLUSH, 0);
+    m1(p, NV50_3D_VERTEX_BEGIN_GL, prim);   /* GL_POINTS..GL_POLYGON = NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_* */
+    pb_begin(p, S3D, NV50_3D_VERTEX_BUFFER_FIRST, 2);
+    pb_push(p, first);
+    pb_push(p, n);
+    m1(p, NV50_3D_VERTEX_END_GL, 0);
+}

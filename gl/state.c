@@ -1,0 +1,470 @@
+/*
+ * state.c - the state tracker: GL 1.1's per-fragment, rasterisation and
+ * pixel-store state with its initial values (GL 1.1 tables 6.x) and the
+ * dirty groups the emitters follow (hwstate.c, gl_int.h GL_D_*).
+ *
+ * Errors follow the specification: an enum outside the accepted set is
+ * GL_INVALID_ENUM, a negative size GL_INVALID_VALUE, any of these between
+ * glBegin and glEnd GL_INVALID_OPERATION, and the call has no other effect.
+ */
+#include "gl_int.h"
+
+void gl_state_init(struct gl_context *c)
+{
+    struct gl_state *s = &c->st;
+    memset(s, 0, sizeof *s);
+    s->en = 1ull << GLC_DITHER;         /* the only cap on by default */
+    s->clear_depth = 1.0f;
+    s->depth_near = 0.0f;
+    s->depth_far = 1.0f;
+    s->shade_model = GL_SMOOTH;
+    s->front_face = GL_CCW;
+    s->cull_mode = GL_BACK;
+    s->poly_front = s->poly_back = GL_FILL;
+    s->alpha_func = GL_ALWAYS;
+    s->blend_src = GL_ONE;
+    s->blend_dst = GL_ZERO;
+    s->depth_func = GL_LESS;
+    s->depth_mask = GL_TRUE;
+    s->color_mask[0] = s->color_mask[1] = s->color_mask[2] = s->color_mask[3] = GL_TRUE;
+    s->stencil_func = GL_ALWAYS;
+    s->stencil_vmask = s->stencil_wmask = ~0u;
+    s->stencil_fail = s->stencil_zfail = s->stencil_zpass = GL_KEEP;
+    s->line_width = s->point_size = 1.0f;
+    s->pack_align = s->unpack_align = 4;
+    s->draw_buffer = s->read_buffer = GL_BACK;   /* double-buffered (every pixel format is) */
+    s->hint[0] = s->hint[1] = s->hint[2] = s->hint[3] = s->hint[4] = GL_DONT_CARE;
+}
+
+int gl_cap_index(GLenum cap)
+{
+    switch (cap) {
+    case GL_ALPHA_TEST: return GLC_ALPHA_TEST;
+    case GL_BLEND: return GLC_BLEND;
+    case GL_CULL_FACE: return GLC_CULL_FACE;
+    case GL_DEPTH_TEST: return GLC_DEPTH_TEST;
+    case GL_DITHER: return GLC_DITHER;
+    case GL_SCISSOR_TEST: return GLC_SCISSOR_TEST;
+    case GL_STENCIL_TEST: return GLC_STENCIL_TEST;
+    case GL_POLYGON_OFFSET_FILL: return GLC_POLYGON_OFFSET_FILL;
+    case GL_POLYGON_OFFSET_LINE: return GLC_POLYGON_OFFSET_LINE;
+    case GL_POLYGON_OFFSET_POINT: return GLC_POLYGON_OFFSET_POINT;
+    case GL_LINE_SMOOTH: return GLC_LINE_SMOOTH;
+    case GL_POINT_SMOOTH: return GLC_POINT_SMOOTH;
+    case GL_TEXTURE_2D: return GLC_TEXTURE_2D;
+    case GL_LIGHTING: return GLC_LIGHTING;
+    case GL_FOG: return GLC_FOG;
+    case GL_LINE_STIPPLE: return GLC_LINE_STIPPLE;
+    case GL_POLYGON_STIPPLE: return GLC_POLYGON_STIPPLE;
+    case GL_POLYGON_SMOOTH: return GLC_POLYGON_SMOOTH;
+    case GL_COLOR_LOGIC_OP: return GLC_COLOR_LOGIC_OP;
+    case GL_NORMALIZE: return GLC_NORMALIZE;
+    case GL_COLOR_MATERIAL: return GLC_COLOR_MATERIAL;
+    case GL_TEXTURE_1D: return GLC_TEXTURE_1D;
+    case GL_TEXTURE_GEN_S: return GLC_TEXTURE_GEN_S;
+    case GL_TEXTURE_GEN_T: return GLC_TEXTURE_GEN_T;
+    case GL_TEXTURE_GEN_R: return GLC_TEXTURE_GEN_R;
+    case GL_TEXTURE_GEN_Q: return GLC_TEXTURE_GEN_Q;
+    case GL_AUTO_NORMAL: return GLC_AUTO_NORMAL;
+    default:
+        if (cap >= GL_CLIP_PLANE0 && cap <= GL_CLIP_PLANE5) return GLC_CLIP_PLANE0 + (int)(cap - GL_CLIP_PLANE0);
+        if (cap >= GL_LIGHT0 && cap <= GL_LIGHT7) return GLC_LIGHT0 + (int)(cap - GL_LIGHT0);
+        return -1;
+    }
+}
+
+static u32 cap_dirty(int cap)
+{
+    switch (cap) {
+    case GLC_ALPHA_TEST: case GLC_DEPTH_TEST: case GLC_STENCIL_TEST: return GL_D_ZSA;
+    case GLC_BLEND: return GL_D_BLEND;
+    case GLC_SCISSOR_TEST: return GL_D_SCISSOR;
+    case GLC_DITHER: return GL_D_PROG;
+    case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
+    case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
+    default: return 0;
+    }
+}
+
+static void enable(struct gl_context *c, GLenum cap, int on)
+{
+    int i;
+    GL_OUTSIDE(c);
+    if ((i = gl_cap_index(cap)) < 0) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    if (on && i >= GLC_FIRST_UNIMPL && !(gl_scr.cap_logged & (1ull << i))) {
+        gl_scr.cap_logged |= 1ull << i;
+        gl_log("glEnable(0x%x) not implemented: drawn as if it were off", cap);
+    }
+    if (on) c->st.en |= 1ull << i;
+    else c->st.en &= ~(1ull << i);
+    c->dirty |= cap_dirty(i);
+}
+
+void gli_Enable(struct gl_context *c, GLenum cap) { enable(c, cap, 1); }
+void gli_Disable(struct gl_context *c, GLenum cap) { enable(c, cap, 0); }
+
+GLboolean gli_IsEnabled(struct gl_context *c, GLenum cap)
+{
+    int i;
+    if (c->in_begin) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return GL_FALSE;
+    }
+    if ((i = gl_cap_index(cap)) < 0) {
+        gl_error(c, GL_INVALID_ENUM);
+        return GL_FALSE;
+    }
+    return (GLboolean)gl_on(c, i);
+}
+
+/* ------------------------------------------------------------ clears */
+
+void gli_ClearColor(struct gl_context *c, GLclampf r, GLclampf g, GLclampf b, GLclampf a)
+{
+    GL_OUTSIDE(c);
+    c->st.clear_color[0] = gl_clampf(r);
+    c->st.clear_color[1] = gl_clampf(g);
+    c->st.clear_color[2] = gl_clampf(b);
+    c->st.clear_color[3] = gl_clampf(a);
+}
+
+void gli_ClearDepth(struct gl_context *c, GLclampd d)
+{
+    GL_OUTSIDE(c);
+    c->st.clear_depth = gl_clampf((GLfloat)d);
+}
+
+void gli_ClearStencil(struct gl_context *c, GLint s)
+{
+    GL_OUTSIDE(c);
+    c->st.clear_stencil = s;
+}
+
+/* ------------------------------------------------------------ viewport, scissor */
+
+void gli_Viewport(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+    GL_OUTSIDE(c);
+    if (w < 0 || h < 0) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    /* 2.10.1: silently clamped to GL_MAX_VIEWPORT_DIMS */
+    c->st.vp_x = x;
+    c->st.vp_y = y;
+    c->st.vp_w = w > GL_MAX_DIM ? GL_MAX_DIM : w;
+    c->st.vp_h = h > GL_MAX_DIM ? GL_MAX_DIM : h;
+    c->dirty |= GL_D_VIEWPORT;
+}
+
+void gli_DepthRange(struct gl_context *c, GLclampd n, GLclampd f)
+{
+    GL_OUTSIDE(c);
+    c->st.depth_near = gl_clampf((GLfloat)n);
+    c->st.depth_far = gl_clampf((GLfloat)f);
+    c->dirty |= GL_D_VIEWPORT;
+}
+
+void gli_Scissor(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+    GL_OUTSIDE(c);
+    if (w < 0 || h < 0) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    c->st.sc_x = x;
+    c->st.sc_y = y;
+    c->st.sc_w = w;
+    c->st.sc_h = h;
+    c->dirty |= GL_D_SCISSOR;
+}
+
+/* ------------------------------------------------------------ rasterisation */
+
+void gli_ShadeModel(struct gl_context *c, GLenum m)
+{
+    GL_OUTSIDE(c);
+    if (m != GL_FLAT && m != GL_SMOOTH) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.shade_model = m;
+    c->dirty |= GL_D_RAST;
+}
+
+void gli_FrontFace(struct gl_context *c, GLenum m)
+{
+    GL_OUTSIDE(c);
+    if (m != GL_CW && m != GL_CCW) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.front_face = m;
+    c->dirty |= GL_D_RAST;
+}
+
+void gli_CullFace(struct gl_context *c, GLenum m)
+{
+    GL_OUTSIDE(c);
+    if (m != GL_FRONT && m != GL_BACK && m != GL_FRONT_AND_BACK) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.cull_mode = m;
+    c->dirty |= GL_D_RAST;
+}
+
+void gli_PolygonMode(struct gl_context *c, GLenum face, GLenum mode)
+{
+    GL_OUTSIDE(c);
+    if ((face != GL_FRONT && face != GL_BACK && face != GL_FRONT_AND_BACK) ||
+        (mode != GL_POINT && mode != GL_LINE && mode != GL_FILL)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    if (face != GL_BACK) c->st.poly_front = mode;
+    if (face != GL_FRONT) c->st.poly_back = mode;
+    c->dirty |= GL_D_RAST;
+}
+
+void gli_PolygonOffset(struct gl_context *c, GLfloat factor, GLfloat units)
+{
+    GL_OUTSIDE(c);
+    c->st.offset_factor = factor;
+    c->st.offset_units = units;
+    c->dirty |= GL_D_RAST;
+}
+
+void gli_LineWidth(struct gl_context *c, GLfloat w)
+{
+    GL_OUTSIDE(c);
+    if (!(w > 0.0f)) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    c->st.line_width = w;
+    c->dirty |= GL_D_RAST;
+}
+
+void gli_PointSize(struct gl_context *c, GLfloat s)
+{
+    GL_OUTSIDE(c);
+    if (!(s > 0.0f)) {
+        gl_error(c, GL_INVALID_VALUE);
+        return;
+    }
+    c->st.point_size = s;
+    c->dirty |= GL_D_RAST;
+}
+
+/* ------------------------------------------------------------ fragment tests */
+
+static int is_func(GLenum f)
+{
+    return f >= GL_NEVER && f <= GL_ALWAYS;
+}
+
+void gli_AlphaFunc(struct gl_context *c, GLenum func, GLclampf ref)
+{
+    GL_OUTSIDE(c);
+    if (!is_func(func)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.alpha_func = func;
+    c->st.alpha_ref = gl_clampf(ref);
+    c->dirty |= GL_D_ZSA;
+}
+
+/* GL 1.1 tables 4.1 and 4.2: SRC_COLOR and its complement are destination
+ * factors only, DST_COLOR and its complement and SRC_ALPHA_SATURATE source
+ * factors only */
+static int blend_src_ok(GLenum f)
+{
+    switch (f) {
+    case GL_ZERO: case GL_ONE: case GL_DST_COLOR: case GL_ONE_MINUS_DST_COLOR: case GL_SRC_ALPHA:
+    case GL_ONE_MINUS_SRC_ALPHA: case GL_DST_ALPHA: case GL_ONE_MINUS_DST_ALPHA: case GL_SRC_ALPHA_SATURATE:
+        return 1;
+    }
+    return 0;
+}
+
+static int blend_dst_ok(GLenum f)
+{
+    switch (f) {
+    case GL_ZERO: case GL_ONE: case GL_SRC_COLOR: case GL_ONE_MINUS_SRC_COLOR: case GL_SRC_ALPHA:
+    case GL_ONE_MINUS_SRC_ALPHA: case GL_DST_ALPHA: case GL_ONE_MINUS_DST_ALPHA:
+        return 1;
+    }
+    return 0;
+}
+
+void gli_BlendFunc(struct gl_context *c, GLenum s, GLenum d)
+{
+    GL_OUTSIDE(c);
+    if (!blend_src_ok(s) || !blend_dst_ok(d)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.blend_src = s;
+    c->st.blend_dst = d;
+    c->dirty |= GL_D_BLEND;
+}
+
+void gli_DepthFunc(struct gl_context *c, GLenum func)
+{
+    GL_OUTSIDE(c);
+    if (!is_func(func)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.depth_func = func;
+    c->dirty |= GL_D_ZSA;
+}
+
+void gli_DepthMask(struct gl_context *c, GLboolean m)
+{
+    GL_OUTSIDE(c);
+    c->st.depth_mask = m ? GL_TRUE : GL_FALSE;
+    c->dirty |= GL_D_ZSA;
+}
+
+void gli_ColorMask(struct gl_context *c, GLboolean r, GLboolean g, GLboolean b, GLboolean a)
+{
+    GL_OUTSIDE(c);
+    c->st.color_mask[0] = r ? GL_TRUE : GL_FALSE;
+    c->st.color_mask[1] = g ? GL_TRUE : GL_FALSE;
+    c->st.color_mask[2] = b ? GL_TRUE : GL_FALSE;
+    c->st.color_mask[3] = a ? GL_TRUE : GL_FALSE;
+    c->dirty |= GL_D_BLEND;
+}
+
+void gli_StencilFunc(struct gl_context *c, GLenum func, GLint ref, GLuint mask)
+{
+    GL_OUTSIDE(c);
+    if (!is_func(func)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.stencil_func = func;
+    c->st.stencil_ref = ref;
+    c->st.stencil_vmask = mask;
+    c->dirty |= GL_D_ZSA;
+}
+
+static int is_stencil_op(GLenum op)
+{
+    return op == GL_KEEP || op == GL_ZERO || op == GL_REPLACE || op == GL_INCR || op == GL_DECR || op == GL_INVERT;
+}
+
+void gli_StencilOp(struct gl_context *c, GLenum fail, GLenum zfail, GLenum zpass)
+{
+    GL_OUTSIDE(c);
+    if (!is_stencil_op(fail) || !is_stencil_op(zfail) || !is_stencil_op(zpass)) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.stencil_fail = fail;
+    c->st.stencil_zfail = zfail;
+    c->st.stencil_zpass = zpass;
+    c->dirty |= GL_D_ZSA;
+}
+
+void gli_StencilMask(struct gl_context *c, GLuint mask)
+{
+    GL_OUTSIDE(c);
+    c->st.stencil_wmask = mask;
+    c->dirty |= GL_D_ZSA;
+}
+
+/* ------------------------------------------------------------ hints, pixel store, buffers */
+
+void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
+{
+    int i;
+    GL_OUTSIDE(c);
+    switch (target) {
+    case GL_PERSPECTIVE_CORRECTION_HINT: i = 0; break;
+    case GL_POINT_SMOOTH_HINT: i = 1; break;
+    case GL_LINE_SMOOTH_HINT: i = 2; break;
+    case GL_POLYGON_SMOOTH_HINT: i = 3; break;
+    case GL_FOG_HINT: i = 4; break;
+    default: gl_error(c, GL_INVALID_ENUM); return;
+    }
+    if (mode != GL_DONT_CARE && mode != GL_FASTEST && mode != GL_NICEST) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->st.hint[i] = mode;               /* a hint: interpolation stays perspective-correct, the rest as it is */
+}
+
+void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)
+{
+    GL_OUTSIDE(c);
+    switch (pname) {
+    case GL_PACK_ALIGNMENT:
+    case GL_UNPACK_ALIGNMENT:
+        if (param != 1 && param != 2 && param != 4 && param != 8) {
+            gl_error(c, GL_INVALID_VALUE);
+            return;
+        }
+        if (pname == GL_PACK_ALIGNMENT) c->st.pack_align = param;
+        else c->st.unpack_align = param;
+        return;
+    case GL_PACK_ROW_LENGTH: case GL_PACK_SKIP_ROWS: case GL_PACK_SKIP_PIXELS: case GL_PACK_SWAP_BYTES:
+    case GL_PACK_LSB_FIRST: case GL_UNPACK_ROW_LENGTH: case GL_UNPACK_SKIP_ROWS: case GL_UNPACK_SKIP_PIXELS:
+    case GL_UNPACK_SWAP_BYTES: case GL_UNPACK_LSB_FIRST:
+        if (param < 0) {
+            gl_error(c, GL_INVALID_VALUE);
+            return;
+        }
+        if (param == 0) return;         /* the initial value: what gl/ does anyway */
+        /* G19 (plan 5.4): row lengths and skips are not implemented yet */
+        gl_error(c, GL_INVALID_OPERATION);
+        if (!(c->logged & 0x100u)) {
+            c->logged |= 0x100u;
+            gl_log("glPixelStorei(0x%x, %d) not implemented", pname, param);
+        }
+        return;
+    default:
+        gl_error(c, GL_INVALID_ENUM);
+    }
+}
+
+/* Every pixel format is double-buffered and not stereo (plan 6): the
+ * front, the back and the left buffers are the back buffer gl/ draws into
+ * (4.5: GL_FRONT is presented at glFlush/glFinish from G6 on); right and
+ * aux buffers do not exist. GL_NONE writes no colour (hwstate.c). */
+static int buffer_ok(GLenum b)
+{
+    switch (b) {
+    case GL_NONE: case GL_FRONT: case GL_BACK: case GL_LEFT: case GL_FRONT_LEFT: case GL_BACK_LEFT:
+    case GL_FRONT_AND_BACK:
+        return 1;
+    }
+    return 0;
+}
+
+void gli_DrawBuffer(struct gl_context *c, GLenum b)
+{
+    GL_OUTSIDE(c);
+    if (!buffer_ok(b)) {
+        gl_error(c, (b >= GL_FRONT_LEFT && b <= GL_AUX0 + 3) ? GL_INVALID_OPERATION : GL_INVALID_ENUM);
+        return;
+    }
+    c->st.draw_buffer = b;
+    c->dirty |= GL_D_BLEND;
+}
+
+void gli_ReadBuffer(struct gl_context *c, GLenum b)
+{
+    GL_OUTSIDE(c);
+    if (!buffer_ok(b) || b == GL_NONE || b == GL_FRONT_AND_BACK) {
+        gl_error(c, (b >= GL_FRONT_LEFT && b <= GL_AUX0 + 3) ? GL_INVALID_OPERATION : GL_INVALID_ENUM);
+        return;
+    }
+    c->st.read_buffer = b;
+}

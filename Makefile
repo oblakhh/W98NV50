@@ -48,6 +48,14 @@ SHADER_LIB := $(BUILD)/libshader.a
 PB_SRC := $(wildcard pushbuf/*.c)
 PB_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(PB_SRC))
 
+# ---------------------------------------------------------------- gl (the OpenGL driver, docs/plans/opengl-plan.md 4.1)
+# Portable C behind gl/gl_drv.h, GCC here and MinGW in nv50gl.dll; not Open
+# Watcom (rule 2 names core/ and shader/). gl/gen/ is generated from its
+# committed input by tools/gen/gldispatch.py (rule 4, gen-stale below).
+GL_SRC := $(wildcard gl/*.c gl/gen/*.c)
+GL_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(GL_SRC))
+GL_LIB := $(BUILD)/libgl.a
+
 # ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
 SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
 SIMGPU_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(SIMGPU_SRC))
@@ -68,7 +76,7 @@ HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal
 
 .PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -99,6 +107,11 @@ $(SHADER_LIB): $(SHADER_OBJ)
 	$(AR) rcs $@ $^
 
 $(SIMGPU_LIB): $(SIMGPU_OBJ)
+	$(AR) rcs $@ $^
+
+$(GL_OBJ): INC += -Igl
+
+$(GL_LIB): $(GL_OBJ)
 	$(AR) rcs $@ $^
 
 $(NV50TOOL): $(NV50TOOL_SRC) $(CORE_LIB) $(SHADER_LIB) $(PB_OBJ)
