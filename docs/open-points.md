@@ -63,6 +63,20 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      release comes after the VBIOS's takeover and that works. Whether a
      mini-VDD narrows the VDD's blank fill of the pages 0xB8-0xC7
      (`docs/ddi/runtime.md` section 13) is not known;
+   - **the late SwitchToBgnd and OpenGL** (phase 8 step G4, 2026-11-15):
+     nv50gl.dll writes into the desktop only while `SCREEN_GET` says the
+     display is Windows', and nv50.drv says otherwise first thing in
+     SwitchToBgnd, which comes about 3 s after the VBIOS took the display
+     on the native path (`docs/hw/display.md` "Release and DOS boxes";
+     on the VBE path not measured). Natively a swap in that gap writes a
+     desktop at 1 MiB nobody sees; on the VBE path the desktop is at VRAM
+     0, the VBIOS's VGA memory while the DOS box shows text (rule 6), as
+     GDI's own drawing in the gap is today. To settle in the VM before
+     gate 8.2: the gap on the VBE path (the VxD log's `screen: ... not
+     Windows'` line against the DOS box's text appearing), and if it is
+     there, the report earlier: the mini-VDD's PRE_HIRES_TO_VGA hook can
+     call the core's `nv50_screen_lost` from ring 0 before the DOS VM's
+     INT 10h runs;
    - a DOS box started full screen by a PIF is untried (DOS programs in
      graphics modes work: `docs/hw/display.md` "Release and DOS boxes");
    - **the VM only**: after `VGATEST` returns to text mode in its window,

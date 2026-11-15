@@ -192,6 +192,8 @@ struct nv50_chan {
     u32 fence_seq;              /* last sequence emitted */
     u32 user;                   /* BAR0 offset of the control area (USER_DMA) */
     nv_bool active, errored;
+    nv_bool orphan;             /* its owner (CHAN_OWN) was destroyed: destroyed once the GPU is idle on it (owner.c) */
+    u64 orphan_us;              /* os_time_us when it became one, for the log */
 };
 
 /* ---------------------------------------------------------------- the core */
@@ -280,7 +282,13 @@ struct nv50_core {
     u32 next_handle;
     u32 n_orphans;                  /* BOs with orphan set (owner.c); the reaper looks only then */
     u32 reclaimed, reclaimed_kb;    /* orphans freed since open */
+    u32 n_chan_orphans;             /* channels with orphan set (owner.c) */
+    u32 chans_reclaimed;            /* orphan channels destroyed since open */
     struct nv50_chan chans[NV50_MAX_CHANNELS];
+
+    /* screen.c: the desktop as nv50.drv reports it (api.h SCREEN_SET) and
+     * the generation SCREEN_GET answers; fb_gpu is filled at the GET */
+    struct nv50_screen screen;
 
     /* disp/disp.c: the native display engine, NULL until nv50_disp_init
      * and again after nv50_disp_fini; while up it points at disp_mem */
@@ -430,6 +438,7 @@ void nv50_bo_describe_va(struct nv50_core *c, u64 va, const char *who);
 int  nv50_fifo_init(struct nv50_core *c);
 int  nv50_chan_create(struct nv50_core *c, const struct nv50_chan_create_in *in, u32 owner, struct nv50_chan_create_out *out);
 int  nv50_chan_destroy(struct nv50_core *c, u32 chan);
+int  nv50_chan_destroy_client(struct nv50_core *c, u32 chan);  /* an ioctl: not an orphan (owner.c's) */
 void nv50_chan_kill(struct nv50_core *c, u32 chan);
 int  nv50_chan_submit(struct nv50_core *c, u32 chan, u32 ib_first, u32 ib_count, u32 *fence_seq);
 u32  nv50_ramht_hash(u32 bits, u32 chid, u32 handle);
@@ -464,19 +473,31 @@ void nv50_intr_fini(struct nv50_core *c);
 void nv50_intr(struct nv50_core *c);                 /* the handler body, callable for polling */
 void nv50_dump_hang_state(struct nv50_core *c, u32 chan);
 
-/* owner.c: the BOs of a Win32 process (BO_OWN) when Windows destroys it */
+/* owner.c: the BOs (BO_OWN) and channels (CHAN_OWN) of a Win32 process
+ * when Windows destroys it */
 int  nv50_bo_own(struct nv50_core *c, u32 handle, u32 owner);   /* a client BO without an owner */
-/* the owner's channels destroyed, its BOs orphans; those freed that
- * nothing can use (waiting up to wait_ms for the GPU to go idle); the
- * number of BOs it owned */
+int  nv50_chan_own(struct nv50_core *c, u32 chan, u32 owner);   /* a client channel without an owner, not a shared one */
+/* the owner's channels and BOs orphans; the channels the GPU is idle on
+ * destroyed, then the BOs nothing can use freed (waiting up to wait_ms
+ * for that); the number of channels and BOs it owned */
 u32  nv50_owner_release_all(struct nv50_core *c, u32 owner, u32 wait_ms);
-u32  nv50_owner_disown_all(struct nv50_core *c, u32 owner);     /* its BOs nobody's (never reclaimed) */
+u32  nv50_owner_disown_all(struct nv50_core *c, u32 owner);     /* its BOs and channels nobody's (never reclaimed) */
 void nv50_owner_reap(struct nv50_core *c);          /* free the orphans if nothing can use them now */
 void nv50_bo_stats(struct nv50_core *c, struct nv50_bo_stats_out *out);    /* reaps first */
 /* fifo.c: nothing queued on any channel (each fetched and drained) and
  * PGRAPH not busy */
 nv_bool nv50_gpu_idle(struct nv50_core *c);
+/* fifo.c: nothing of this channel can still run (all of it fetched and
+ * drained, or stopped by the core) and PGRAPH not busy, twice 2 ms apart */
+nv_bool nv50_chan_gpu_idle(struct nv50_core *c, u32 chan);
 nv_bool nv50_chan_any_errored(struct nv50_core *c);  /* an active channel was killed (never drains) */
+const char *nv50_client_name(u32 client_type);       /* "GDI", "D3D", ... for the log */
+
+/* screen.c: api.h SCREEN_GET/SCREEN_SET. nv50_screen_lost: the display
+ * is not Windows' until the next report (a native MODE_SET, MODE_RELEASE) */
+int  nv50_screen_set(struct nv50_core *c, const struct nv50_screen *in);
+void nv50_screen_get(struct nv50_core *c, struct nv50_screen *out);
+void nv50_screen_lost(struct nv50_core *c, const char *why);
 
 /* disp/disp.c (the rest of the display API is disp/disp.h) */
 void nv50_disp_intr(struct nv50_core *c);           /* PMC source 0x04000000, when c->disp exists */

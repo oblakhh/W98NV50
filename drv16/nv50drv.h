@@ -59,6 +59,7 @@ extern WORD wScreenPitchBytes;
  */
 BOOL native_init(void);                 /* DriverInit: MODE_LIST; TRUE = the native list is in use */
 void native_release(WORD reason);       /* before the VBIOS gets the display (DOS box, Disable); no-op on VBE */
+void screen_report(BOOL windows);       /* SCREEN_SET: the desktop, and whether the display shows it (opengl-plan G4) */
 extern BOOL native_active;              /* the native path sets the modes now */
 extern WORD wNativeDisplay, wReleasePolicy;     /* SYSTEM.INI keys (init.c) */
 extern WORD wPrimary, wSecondary;       /* the display policy the next native set applies (settings_get, API 9) */

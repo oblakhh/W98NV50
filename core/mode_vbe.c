@@ -27,11 +27,13 @@ int nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struct
         os_memset(out, 0, sizeof *out);
         return NV50_ERR_UNSUPP;
     }
+    nv50_screen_lost(c, "a native mode set");  /* SCREEN_GET: until nv50.drv reports the mode (screen.c) */
     return nv50_native_mode_set(c, in, out);
 }
 
 int nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy)
 {
+    nv50_screen_lost(c, "the display released for the VBIOS");
     return nv50_native_release(c, reason, policy);
 }
 

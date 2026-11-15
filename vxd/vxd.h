@@ -49,15 +49,16 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size);
 
 /* process.c: the Win32 processes Windows announced (Create_Process) and
  * has not destroyed (Destroy_Process), EDX of those messages; a destroyed
- * process's owned buffers go to core/owner.c, which waits up to
- * NV50VXD_RECLAIM_WAIT_MS for the GPU to go idle (then the reaper at the
- * next BO_ALLOC / BO_STATS). */
+ * process's owned channels and buffers go to core/owner.c, which waits up
+ * to NV50VXD_RECLAIM_WAIT_MS for the GPU to go idle (then the reaper at
+ * the next CHAN_CREATE / BO_ALLOC / BO_STATS). */
 #define NV50VXD_RECLAIM_WAIT_MS 200u
 void vxd_process_created(struct vxd_state *v, u32 pid);
 void vxd_process_destroyed(struct vxd_state *v, u32 pid);
 nv_bool vxd_process_alive(u32 pid);
 u32  vxd_processes(void);
-void vxd_process_refused(u32 handle, u32 pid, u32 tag);
+/* BO_OWN's or CHAN_OWN's refusal for a pid not in the table, logged a few times */
+void vxd_process_refused(const char *call, const char *what, u32 id, u32 pid, u32 tag);
 
 /* main.c: the display supervisor tick (a global time-out every
  * NV50VXD_DISP_TICK_MS while the display engine is ours): runs

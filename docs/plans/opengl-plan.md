@@ -409,9 +409,9 @@ renderer).
 | Addition | What | Why |
 | --- | --- | --- |
 | `NV50_CLIENT_GL = 5` | client type for the log and the hang dump | which channel hung |
-| `CHAN_OWN` (0x0022) | hand a channel to the calling process; at `Destroy_Process` the core kills and destroys it before the process's BOs are reaped | a game that crashes must not leak one of 31 channels and the buffers the channel pins |
+| `CHAN_OWN` (0x0022) | hand a channel to the calling process; at `Destroy_Process` the core destroys it once the GPU is idle on it, before the process's BOs are reaped; one that never drains keeps its slot, logged with the hang state (G4: nothing kills it, the BO reclaim's guards) | a game that crashes must not leak one of 31 channels and the buffers the channel pins |
 | `SCREEN_GET` (0x004D) | a generation number, the desktop's geometry, format, `fb_offset`, whether the screen is Windows' (foreground) and whether a native mode is up | the swap must know where and whether to copy (4.6) without trusting a value read earlier |
-| `SCREEN_SET` (0x004E), from nv50.drv | nv50.drv reports foreground/background at `SwitchToFgnd`/`SwitchToBgnd` and after every mode set on the VBE path; bumps the generation | on the VBE path the VxD does not learn of a full-screen DOS box otherwise |
+| `SCREEN_SET` (0x004E), from nv50.drv | nv50.drv reports background first thing in `SwitchToBgnd`, in `PhysicalDisable` and before every mode set, foreground with the mode after every set that succeeded, on both paths (G4: `SwitchToFgnd`'s own mode set reports it, a failed one leaves background); the core clears foreground at every native `MODE_SET`/`MODE_RELEASE`; every report bumps the generation | on the VBE path the VxD does not learn of a full-screen DOS box otherwise |
 
 `core/tests` get a test for channel ownership (create, own, release all,
 slot free, BOs reaped); `tools/gen/abi_layout.py` covers the new structs.
@@ -497,8 +497,11 @@ only its own.
 
 **DOS boxes.** Windowed: nothing changes. Full screen: step 2 above
 drops the frames; this is what keeps rule 6 on the VBE path, where the
-desktop sits at VRAM offset 0. The 3D work into the ICD's own buffers
-goes on.
+desktop sits at VRAM offset 0, from the moment nv50.drv's `SwitchToBgnd`
+reports it. That comes after the VBIOS took the display (about 3 s on the
+native path; G4 found it, `docs/open-points.md` section 2 has what is to
+measure and the mini-VDD hook that would report earlier). The 3D work
+into the ICD's own buffers goes on.
 
 **Gamma.** Quake III and Wolfenstein use GDI's `SetDeviceGammaRamp`
 when `WGL_3DFX_gamma_control` is absent (`code/win32/win_gamma.c:59-75`,

@@ -116,7 +116,7 @@ static int nv50_bo_alloc_locked(struct nv50_core *c, const struct nv50_bo_alloc_
     }
     if (!c->vram_ready) return NV50_ERR_HW;
     nv50_bo_reap(c);
-    if (c->n_orphans) nv50_owner_reap(c);   /* a destroyed process's buffers, if nothing can use them now */
+    if (c->n_orphans || c->n_chan_orphans) nv50_owner_reap(c);   /* a destroyed process's channels and buffers, if nothing can use them now */
 
     b = (struct nv50_bo *)os_malloc(sizeof *b);
     if (!b) return NV50_ERR_NOMEM;

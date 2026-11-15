@@ -447,6 +447,33 @@ static void test_native_rom(void)
     CHECK_EQ(info.fb_offset, NV50_NATIVE_FB_OFFSET);         /* what nv50.drv and the HAL read */
     CHECK(info.fb_offset >= core.vram_rsvd_head);            /* rule 6 */
     CHECK(info.fb_offset + 4096 * 768 <= core.bar1_ident);
+    /* SCREEN_GET/SET (api.h, opengl-plan G4): the set took FOREGROUND away
+     * until nv50.drv reports, and a report is taken only as the mode up.
+     * The window is not mapped here (no BAR VMs), so GET holds FOREGROUND
+     * back: test_screen.c checks that half */
+    {
+        struct nv50_screen sc;
+        u32 g;
+        nv50_screen_get(&core, &sc);
+        CHECK(sc.flags & NV50_SCREENF_NATIVE);
+        CHECK(!(sc.flags & NV50_SCREENF_FOREGROUND));
+        g = sc.gen;
+        CHECK(g >= 1);
+        memset(&sc, 0, sizeof sc);
+        sc.flags = NV50_SCREENF_FOREGROUND;
+        sc.width = 1024; sc.height = 768; sc.bpp = 32; sc.pitch = 4096; sc.fb_offset = 0;
+        CHECK_EQ(nv50_screen_set(&core, &sc), NV50_ERR_INVAL);  /* the VBE path's base: not the mode up */
+        sc.fb_offset = NV50_NATIVE_FB_OFFSET; sc.pitch = 4352;
+        CHECK_EQ(nv50_screen_set(&core, &sc), NV50_ERR_INVAL);  /* another pitch */
+        sc.pitch = 4096; sc.bpp = 16;
+        CHECK_EQ(nv50_screen_set(&core, &sc), NV50_ERR_INVAL);  /* another depth */
+        sc.bpp = 32;
+        CHECK_EQ(nv50_screen_set(&core, &sc), NV50_OK);
+        CHECK_EQ(core.screen.flags, NV50_SCREENF_FOREGROUND);   /* taken */
+        nv50_screen_get(&core, &sc);
+        CHECK_EQ(sc.gen, g + 4);
+        CHECK_EQ(sc.flags, NV50_SCREENF_NATIVE);                /* held back: no window */
+    }
     /* the pushed surface: OFFSET 1 MiB, SIZE 1024x768, STORAGE pitch 4096, A8R8G8B8, LUT off, bounds BPP_32 */
     push = d->core.push->vram_offset;
     for (p = 0; p < NV50_EVO_PUSH_MAX; p++) if (bar1_32(push + p * 4) == nv50_evo_hdr(0x0860, 1)) break;
@@ -907,9 +934,24 @@ static void test_native_rom(void)
     /* ---- MODE_RELEASE full: the LUT freed, the engine finished (the
      * channel deactivated, interrupts off, c->disp gone, the memory kept),
      * EVO handed back (0x6194e8 bit 0, 0x610010 = 1), the base 0 again ---- */
+    {   /* SCREEN: Windows' in the mode up; the release takes it away */
+        struct nv50_screen sc;
+        memset(&sc, 0, sizeof sc);
+        sc.flags = NV50_SCREENF_FOREGROUND;
+        sc.width = core.fb_width; sc.height = core.fb_height; sc.bpp = core.fb_bpp;
+        sc.pitch = core.fb_pitch; sc.fb_offset = core.fb_offset;
+        CHECK_EQ(nv50_screen_set(&core, &sc), NV50_OK);
+        CHECK_EQ(core.screen.flags, NV50_SCREENF_FOREGROUND);
+    }
     p = d->core.cur;
     CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_FULL), NV50_OK);
     CHECK(core.disp == NULL);
+    {
+        struct nv50_screen sc;
+        nv50_screen_get(&core, &sc);
+        CHECK_EQ(sc.flags, 0);                                  /* not Windows', no native mode */
+        CHECK_EQ(sc.width, core.screen.width);                  /* the desktop it comes back to */
+    }
     CHECK(core.disp_mem == d);                           /* the memory block outlives the engine */
     CHECK(n->lut == NULL);
     /* the cursor parked first (M8): the head's cursor off with an UPDATE,

@@ -681,7 +681,8 @@ static void nv50_dump_hang_state_locked(struct nv50_core *c, u32 chan)
     os_err("PFIFO playlist %08x len %08x", nv_rd32(c, NV_PFIFO_CACHE1_PLAYLIST),
            nv_rd32(c, NV_PFIFO_CACHE1_PLAYLIST_LEN));
     if (ch) {
-        os_err("chan %u: table %08x IB_GET %08x IB_PUT %08x (sw put %08x)%s", chan,
+        os_err("chan %u (%s, owner %08x%s): table %08x IB_GET %08x IB_PUT %08x (sw put %08x)%s", chan,
+               nv50_client_name(ch->client_type), ch->owner, ch->orphan ? ", destroyed" : "",
                nv_rd32(c, NV_PFIFO_CHAN_TABLE(chan)), nv_rd32(c, NV_USER_DMA_IB_GET(chan)),
                nv_rd32(c, NV_USER_DMA_IB_PUT(chan)), ch->ib_put, ch->errored ? " ERRORED" : "");
     }

@@ -118,7 +118,7 @@ The VxD's files around it:
 | --- | --- |
 | `vxd/main.c` | DDB (exported as ordinal 1, device id `0x4E35`), the control procedure (`DEVICE_INIT`, dynamic init/exit, `W32_DEVICEIOCONTROL`, `CREATE_PROCESS`, `DESTROY_PROCESS`), the 16-bit PM API entry, the 500 ms fan timer and the 20 ms display supervisor tick |
 | `vxd/ioctl.c` | every api.h request, for DeviceIoControl and the PM API alike; `ensure_ready` brings the engines up on the first request that needs them; `vxd_ioctl_sizes` gives the PM API its struct sizes |
-| `vxd/process.c` | the Win32 processes Windows announced, for BO_OWN and reclaim |
+| `vxd/process.c` | the Win32 processes Windows announced, for BO_OWN, CHAN_OWN and reclaim |
 | `vxd/registry.c` | the settings in `HKLM\Software\nvlegacy\nv50`, `LogTo`, and the refresh lists written into the display class key's `MODES` |
 | `vxd/log.c` | the 4 MiB log ring, LOG_WRITE/LOG_READ, where each part logs |
 | `vxd/vmm9x.c/.h` | the VMM, VPICD and registry services used, written fresh (`vxd/SOURCES.md`) |
@@ -318,7 +318,10 @@ is unused): rendering, render-target copies and DirectDraw's blits stay in
 one order without fences between channels, and Win98 games run one
 context at a time. Contexts share the channel's 3D state; the HAL emits
 what a context needs when it draws. `nv50tool` and test tools use
-`NV50_CLIENT_TOOL`. Channels are never owned by a process.
+`NV50_CLIENT_TOOL`. `NV50_CLIENT_GL` is nv50gl.dll's (phase 8,
+`docs/plans/opengl-plan.md` 4.3; not built yet): one channel per process
+that uses OpenGL, the only kind a process owns (`CHAN_OWN`, section 2.7).
+The client type names the channel in the VxD's log and the hang dump.
 
 `nv50_chan_destroy` drains the channel first (IB_GET = IB_PUT, DMA_GET =
 DMA_PUT, up to 10 s with a hang dump on timeout), then follows nouveau's
@@ -413,6 +416,18 @@ pushbuffer: the next entry from any process takes the lock over at once
 and drops them (`hal_recover`: `chan_drop_unkicked`, `pb_drop_unkicked`),
 then the 2D and 3D state is emitted again (section 5).
 
+Channels take the same path (`CHAN_OWN`, phase 8: nv50gl.dll's channel,
+one per process; never the GDI or the DirectDraw channel). At
+`Destroy_Process` the process's channels go first, each once the GPU is
+idle on it (`fifo.c nv50_chan_gpu_idle`: everything kicked fetched and out
+of CACHE1, or stopped by the core after a fault, and PGRAPH not busy,
+twice 2 ms apart); words written and never kicked are never run. Its BOs
+follow, and wait while any channel has work. A channel still not idle
+when the 200 ms are up is logged with the hang state and keeps its slot
+until it drains: nothing kills it. `CHAN_CREATE` tries again before it
+picks a slot (ids are reused, the lowest free one), and `CHAN_DESTROY`
+refuses such a channel (its drain tears down after 10 s regardless).
+
 ### 2.8 Settings
 
 The driver's user settings are `struct nv50_settings` (api.h, 64 bytes),
@@ -503,9 +518,10 @@ GCC; `tools/gen/abi_layout.py` (`make watcom-check`) compares all four.
 | 0x0010 | `BO_ALLOC` | a buffer object: size, alignment, domain, layout/tile mode, PTE kind, flags; returns handle, GPU address, CPU address, VRAM offset |
 | 0x0011 | `BO_FREE` | free a BO, optionally after a channel's fence-page sequence |
 | 0x0012 | `BO_OWN` | hand an unowned BO to the calling Win32 process, freed if it dies (API 9, no bump) |
-| 0x0013 | `BO_STATS` | BO counts and KiB: all, owned, waiting, reclaimed, live processes; reaps first |
+| 0x0013 | `BO_STATS` | BO counts and KiB: all, owned, waiting, reclaimed, live processes, channels; reaps first |
 | 0x0020 | `CHAN_CREATE` | an IB-mode channel with M2MF/2D/3D bound; returns its pushbuffer, IB ring, control page and fence page |
-| 0x0021 | `CHAN_DESTROY` | drain and destroy a channel |
+| 0x0021 | `CHAN_DESTROY` | drain and destroy a channel (not one of a destroyed process: the reclaim's) |
+| 0x0022 | `CHAN_OWN` | hand an unowned channel (not GDI's or DirectDraw's) to the calling Win32 process, destroyed once idle if it dies (API 9, no bump) |
 | 0x0030 | `FENCE_WAIT` | wait for a sequence on the channel's fence page (at most 10 s); hang dump on timeout |
 | 0x0031 | `SUBMIT` | debug path: validate IB entries, then write IB_PUT |
 | 0x0040 | `MODE_LIST` | the native mode table with per-mode verdicts and refresh masks for the primary screen; probes the ports on first use; `NV50_ERR_UNSUPP` without a native path |
@@ -521,6 +537,8 @@ GCC; `tools/gen/abi_layout.py` (`make watcom-check`) compares all four.
 | 0x004A | `GAMMA_SET` | the display's gamma ramp (768 16-bit words) into the heads' LUT (native; VBE takes the identity only) |
 | 0x004B | `GAMMA_GET` | the ramp as set and the heads it is shown on |
 | 0x004C | `GAMMA_LUT` | read back the armed LUT methods and the LUT table (tests) |
+| 0x004D | `SCREEN_GET` | the desktop as nv50.drv reported it (size, depth, pitch, VRAM offset, `fb_gpu`), whether the display is Windows' now, whether a native mode is up, a generation (API 9, no bump) |
+| 0x004E | `SCREEN_SET` | nv50.drv's report: not Windows' before every mode set, at SwitchToBgnd and Disable; Windows' with the mode after every set (API 9, no bump) |
 | 0x0050 | `SETTINGS_GET` | the VxD's copy of the settings |
 | 0x0051 | `SETTINGS_SET` | replace them (clamped, stored in the registry) |
 | 0x0052 | `THERM_GET` | temperature, duty, target, mode, the VBIOS's range and curve |
@@ -616,7 +634,13 @@ running EVO channel itself). `SwitchToFgnd` runs `RestoreDesktopMode`,
 which sets the desktop mode again (a native `MODE_SET` re-initialises the
 display engine), reloads the palette at 8 bpp and re-runs the GDI
 channel's self-test. `PhysicalDisable` (text mode at exit, shutdown,
-driver change) releases the engine first. By the time the release comes
+driver change) releases the engine first. Around all of it nv50.drv
+reports the screen to the VxD (`SCREEN_SET`, phase 8 step G4): not
+Windows' first thing in `SwitchToBgnd`, in `PhysicalDisable` and before
+every mode set, Windows' with the mode after every set that succeeded;
+`SwitchToFgnd` itself reports nothing (its mode set does), and the core
+clears the state at every native `MODE_SET` and `MODE_RELEASE`. That is
+what nv50gl.dll's swap asks (`SCREEN_GET`) before it writes the desktop. By the time the release comes
 the VBIOS has taken the core channel for its own mode set: nothing is
 pushed into it then, only the cursor channels go down. The re-take's
 core channel init waits for the engine to be idle for 500 us on end (the
@@ -1551,7 +1575,8 @@ nvlegacy/
 │   ├── vram.c, bo.c                    VRAM heap; buffer objects
 │   ├── instmem.c, mmu.c, comptag.c     instance memory; GPU VM and PTEs; compression tags
 │   ├── fifo.c, gr.c, gr_ctxprog.c      PFIFO, channels, RAMHT, DMA objects; PGRAPH, traps; NV92 context program (generated)
-│   ├── fence.c, intr.c, owner.c        fence waits; PMC, interrupts, hang dump; process reclaim
+│   ├── fence.c, intr.c, owner.c        fence waits; PMC, interrupts, hang dump; process reclaim (BOs, channels)
+│   ├── screen.c                        the desktop as nv50.drv reports it (SCREEN_GET/SCREEN_SET)
 │   ├── therm.c, clk.c                  fan control; clock read-out
 │   ├── settings.c/.h, logring.c/.h     the settings model and flip rule; the log ring
 │   ├── msaa.c/.h                       the multisampling model (shared with the HAL and the tab)

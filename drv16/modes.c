@@ -311,6 +311,43 @@ void native_release( WORD reason )
      * deadlocked Windows when the switch came from a DOS VM being
      * terminated after a fault (2026-11-08, the call never returned). */
 }
+
+
+/* SCREEN_SET (api.h, docs/plans/opengl-plan.md G4): the desktop and
+ * whether the display shows it, for nv50gl.dll's swap, which writes into
+ * the desktop without GDI. Not Windows' before every mode set
+ * (SetDisplayMode), at SwitchToBgnd and at Disable; Windows' after every
+ * set that succeeded, with the mode the display scans (cur_pitch: the
+ * VBE path's line may be longer than the mode's) at the base GDI draws
+ * at (fb_rebase). A failed set leaves it not Windows'. In _TEXT:
+ * SwitchToBgnd runs at INT 2Fh time and RestoreDesktopMode when the VDD
+ * calls it. A VxD from before answers ERROR_NOT_SUPPORTED: said once,
+ * nothing else changes (no OpenGL driver works with it). */
+#define NV50_WIN32_NOT_SUPPORTED 50ul
+static WORD screen_reports, screen_unsupported;
+void screen_report( BOOL windows )
+{
+    struct nv50_screen s;
+    DWORD e;
+    _fmemset( &s, 0, sizeof s );
+    s.flags = windows ? NV50_SCREENF_FOREGROUND : 0;
+    if( cur_mode ) {
+        s.width = cur_mode->width;
+        s.height = cur_mode->height;
+        s.bpp = cur_mode->bpp;
+        s.pitch = cur_pitch;
+        s.fb_offset = dwFbOffset;
+    }
+    e = nvvxd_call( NV50_IOCTL_SCREEN_SET, &s, NULL );
+    screen_reports++;
+    if( e == NV50_WIN32_NOT_SUPPORTED ) {
+        if( !screen_unsupported++ )
+            dbg_printf( "screen: SCREEN_SET not served (a VxD from before): nothing reported\n" );
+        return;
+    }
+    dbg_printf( "screen: %s, %lux%lux%lu pitch %lu at VRAM %lx (report %u) -> %lu\n", windows ? "Windows'" : "not Windows'",
+                s.width, s.height, s.bpp, s.pitch, s.fb_offset, screen_reports, e );
+}
 #pragma code_seg( _INIT )
 
 
@@ -357,6 +394,7 @@ static void ClearVisibleScreen( void )
 static int SetDisplayMode( WORD wXRes, WORD wYRes, int flags )
 {
     dbg_printf( "SetDisplayMode: wXRes=%u wYRes=%u flags %x\n", wXRes, wYRes, flags );
+    screen_report( FALSE );             /* nothing writes the desktop without GDI until the mode is up (G4) */
 
     /* Inform the VDD that the mode is about to change. */
     CallVDD( VDD_PRE_MODE_CHANGE );
@@ -446,6 +484,7 @@ mode_is_set:
     fb_rebase( native_active ? native_fb_offset : 0 );
     dd_fb_changed();
     hwcur_mode_set();                   /* the cursor page (native) and the kept shape back on (M8) */
+    screen_report( TRUE );              /* the display shows the desktop in this mode (G4) */
     if( flags & SDM_FULL ) {
         wScreenX = cur_mode->width;
         wScreenY = cur_mode->height;
@@ -596,7 +635,8 @@ void PhysicalDisable(void)
 {
     /* VBE: nothing, the VDD/BIOS take the display back (text mode)
      * themselves. Native: the engine is parked first (Disable's INT 10h
-     * mode 3 follows). */
+     * mode 3 follows). Either way the desktop is gone (G4). */
+    screen_report( FALSE );
     native_release( NV50_RELEASE_DISABLE );
 }
 
