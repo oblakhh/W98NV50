@@ -617,6 +617,61 @@ static void cell(const struct gls *e, unsigned k, double *x, double *y)
 
 /* ------------------------------------------------------------ basic */
 
+/* A new drawable before anything is cleared or drawn in it (G10): colour
+ * 0, depth 1, stencil 0, the values gl/ clears new buffers to (gl/fb.c
+ * fb_init). GL leaves them undefined; but a Z32_FLOAT buffer's stale VRAM
+ * holds depths below 0 and NaNs, which fail even window depth 0 under
+ * GL_LEQUAL, and Return to Castle Wolfenstein draws its cinematics'
+ * letterbox bars so on a depth buffer it never clears. Then such a quad
+ * draws everywhere. Judged only as the first scene on its drawable (the
+ * table's first: gl-gpu's and gltest's configurations each make one). */
+static void s_fresh(struct gls *e)
+{
+    static GLfloat zb[GLS_MAX_W * GLS_MAX_H];
+    static GLubyte sb[GLS_MAX_W * GLS_MAX_H];
+    const struct gls_gl *g = &e->gl;
+    double c[4];
+    int i, n = e->w * e->h, wrong;
+    if (e->ran) {
+        note(e, "basic/fresh: not the first scene on this drawable: nothing to judge");
+        return;
+    }
+    c[0] = c[1] = c[2] = c[3] = 0.0;
+    m_fill(e, c);
+    check(e, "colour 0 at first");
+    if (e->dbits) {
+        for (i = 0; i < n; i++) zb[i] = -7.0f;
+        g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+        g->ReadPixels(0, 0, e->w, e->h, GL_DEPTH_COMPONENT, GL_FLOAT, zb);
+        for (wrong = i = 0; i < n; i++) if (zb[i] != 1.0f) wrong++;
+        say(e, wrong == 0, "depth 1 at first", "%d depths, %d not 1", n, wrong);
+    }
+    if (e->sbits) {
+        for (i = 0; i < n; i++) sb[i] = 0xcd;
+        g->PixelStorei(GL_PACK_ALIGNMENT, 1);
+        g->ReadPixels(0, 0, e->w, e->h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, sb);
+        for (wrong = i = 0; i < n; i++) if (sb[i] != 0) wrong++;
+        say(e, wrong == 0, "stencil 0 at first", "%d indices, %d not 0", n, wrong);
+    }
+    if (e->dbits) {
+        /* the letterbox bar: window depth 0 (object z 1 under reset's
+         * glOrtho(..., -1, 1)), GL_LEQUAL, no depth writes */
+        g->Enable(GL_DEPTH_TEST);
+        g->DepthFunc(GL_LEQUAL);
+        g->DepthMask(GL_FALSE);
+        g->Color4ub(255, 255, 255, 255);
+        g->Begin(GL_QUADS);
+        g->Vertex3f(0.0f, 0.0f, 1.0f);
+        g->Vertex3f((GLfloat)e->w, 0.0f, 1.0f);
+        g->Vertex3f((GLfloat)e->w, (GLfloat)e->h, 1.0f);
+        g->Vertex3f(0.0f, (GLfloat)e->h, 1.0f);
+        g->End();
+        c[0] = c[1] = c[2] = c[3] = 1.0;
+        m_fill(e, c);
+        check(e, "a quad at window depth 0 under GL_LEQUAL, never cleared");
+    }
+}
+
 static void s_clear(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
@@ -5817,6 +5872,7 @@ static void s_aniso_forced(struct gls *e)
 }
 
 const struct gls_scene gls_scenes[] = {
+    { "basic", "fresh", s_fresh },      /* first: judged only on a new drawable */
     { "basic", "clear", s_clear },
     { "basic", "clear-scissor", s_clear_scissor },
     { "basic", "viewport", s_viewport },
@@ -5948,6 +6004,7 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
         for (k = 0; k < MAXPX; k++) care[k] = 0;
         reset(e);
         s->run(e);
+        e->ran++;
         e->gl.Finish();
         {
             GLenum err = e->gl.GetError();

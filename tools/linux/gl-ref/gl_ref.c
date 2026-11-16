@@ -85,6 +85,8 @@ static const struct { const char *scene, *why; } known[] = {
     { "tex/incomplete ", "Mesa wants the same internal format on every level (gl/: the same storage)" },
     { "compat/unit-numbers ", "Mesa takes any glMultiTexCoordARB target's low 3 bits and has 8 units (gl/: 2, unit numbers 0 and 1 only)" },
     /* G10, 2026-11-16, Mesa 26.0.8 */
+    { "basic/fresh ", "GL leaves a new drawable's contents undefined; gl/ clears them to colour 0, depth 1, stencil 0 "
+                      "(gl/fb.c)" },
     { "fog/across ", "Mesa 26.0 takes |z_eye| per vertex and interpolates it; the absolute value per fragment, as gl/ "
                      "takes it, is in ref/mesa's 27.0-devel (ffvertex_prog.c build_fog, st_nir_lower_fog, issue 15407)" },
 };

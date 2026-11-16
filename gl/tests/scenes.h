@@ -163,6 +163,9 @@ struct gls {
      * forced configuration); 0: the application's choice. aniso's models
      * take it (G10) */
     int aniso_force;
+    /* scenes gls_run has run on this gls (its drawable) so far: basic/fresh
+     * judges only as the first (G10) */
+    unsigned ran;
 };
 
 /* the entry points by name ("glBegin"); 0, or the number not found */
