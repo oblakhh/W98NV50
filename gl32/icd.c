@@ -36,7 +36,8 @@
  * the desktop: GetRandomRgn(SYSRGN), which Windows 98 answers in the DC's
  * coordinates (runtime.md 15a), so a window that is covered, partly off
  * the screen, minimised or hidden gets exactly its visible pixels and the
- * windows above it keep theirs. Else the frame is dropped (a full-screen
+ * windows above it keep theirs (SCREEN_GET last, after USER and GDI:
+ * win_show). Else the frame is dropped (a full-screen
  * DOS box, a depth change under the drawable): its drawing is still sent,
  * nothing is copied, the call succeeds. Before the copy the swap rule
  * nv50hal.dll's flips follow (core/settings.c nv50_flip_rule: the tab's
@@ -76,6 +77,7 @@
 static HINSTANCE self;
 static CRITICAL_SECTION cs;
 static DWORD sw_off, sw_log, sw_clamp; /* HKLM\Software\nvlegacy\nv50: GlOff, GlLog, GlClampSpec */
+static DWORD show_tick;                 /* GetTickCount when the swap or front present under way was entered */
 static int rgn_dc_relative;             /* Windows 9x: GetRandomRgn(SYSRGN) answers in the DC's coordinates */
 
 struct icd_win {
@@ -90,6 +92,8 @@ struct icd_win {
     u64 t_blank;                        /* vsync: when the blank the last copy went into began; 0: none */
     struct nv50_flip_rule rule;         /* the last swap's, logged when it changes */
     DWORD swaps, copied, dropped, hidden, fronts, late;
+    DWORD user_ms;                      /* the longest a swap spent in USER and GDI since the last screen report */
+    DWORD copy_tick;                    /* GetTickCount at the last copy (the generation line: what was written how late) */
 };
 struct icd_ctx {
     struct gl_context *gl;              /* NULL: free */
@@ -693,9 +697,28 @@ static void win_blank(struct icd_win *w, const struct nv50_screen *s, const stru
     w->t_blank = 0;
 }
 
+/* the colour format a client may write the desktop in now: 0 while the
+ * display is not Windows' or has a depth GL has no drawable for */
+static u32 screen_color(const struct nv50_screen *s)
+{
+    if (!(s->flags & NV50_SCREENF_FOREGROUND) || !s->width) return 0;
+    return s->bpp == 32 ? GL_DRV_COLOR_BGRA8 : s->bpp == 16 ? GL_DRV_COLOR_B5G6R5 : 0;
+}
+
 /* Shows the window's drawable: a swap (with the rule and the two frames
  * ahead) or a front present (the copy alone). TRUE unless the copy
- * failed; *what says what happened. */
+ * failed; *what says what happened.
+ *
+ * The order matters. The waits come first, then USER and GDI (the
+ * region; they wait for the Win16 lock, up to 373 ms seen), and
+ * SCREEN_GET last, just before the copy is queued (api.h), so the answer
+ * is as fresh as a ring-3 client can have it. Around a DOS box going full
+ * screen the program does not get to swap at all (VM, both paths, five
+ * switches: the last copy 0.5 to 1.3 s before the first swap after it,
+ * which finds nv50.drv's report made although the VBIOS had the display
+ * 0.26 to 0.4 s before that report; runtime.md 15a). What is left is a
+ * switch that starts in the few instructions between this answer and the
+ * kick. */
 static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u32 *seq_out)
 {
     struct nv50_screen s;
@@ -705,33 +728,22 @@ static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u3
     struct gl_rect *rc;
     void *heap;
     POINT pt;
-    u32 seq = 0, color = 0, interval, n;
-    int have_st = 0, shown, paced = 0;
+    DWORD waited;
+    u32 seq = 0, interval, n;
+    int have_st = 0, shown, paced = 0, ours;
     *seq_out = 0;
     ZeroMemory(&rule, sizeof rule);
     rule.nowait = rule.latest = 1;
     rule.takes = 1;
-    if (!glv_screen(&s) && (s.flags & NV50_SCREENF_FOREGROUND) && s.width)
-        color = s.bpp == 32 ? GL_DRV_COLOR_BGRA8 : s.bpp == 16 ? GL_DRV_COLOR_B5G6R5 : 0;
-    if (s.gen != w->gen) {
-        /* a report from nv50.drv since the last swap: a mode set, a DOS
-         * box, the way back; the geometry below is this answer's */
-        if (w->swaps || w->fronts)
-            glv_log("window %lx: screen generation %lu -> %lu: %s, %lux%lux%lu pitch %lu at VRAM %lx%s (swap %lu, %lu copied, "
-                    "%lu dropped so far; tick %lu)", (DWORD)w->hwnd,
-                    (DWORD)w->gen, (DWORD)s.gen, (s.flags & NV50_SCREENF_FOREGROUND) ? "Windows'" : "not Windows'",
-                    (DWORD)s.width, (DWORD)s.height, (DWORD)s.bpp, (DWORD)s.pitch, (DWORD)s.fb_offset,
-                    (s.flags & NV50_SCREENF_NATIVE) ? ", native" : "", w->swaps, w->copied, w->dropped, GetTickCount());
-        w->gen = s.gen;
-        w->t_blank = 0;
-    }
+    /* a first look, for the rule only: is there a display of ours to wait for */
+    ours = !glv_screen(&s) && screen_color(&s) == w->color;
     if (swap) {
         w->swaps++;
         interval = w->interval = gl_drv_swap_interval(w->dr);
         have_st = !glv_scanout(&st) && st.frame_us;
         nv50_flip_rule(glv_settings(0), interval == 0, interval, have_st ? st.frame_us : 0, &rule);
         paced = !rule.nowait && !rule.min_us;
-        if (!have_st || color != w->color) rule.nowait = 1;     /* no display of ours to wait for */
+        if (!have_st || !ours) rule.nowait = 1;
         if (rule.takes != w->rule.takes || rule.nowait != w->rule.nowait || rule.min_us != w->rule.min_us) {
             glv_log("window %lx: swap rule: %s, every %lu refresh(es), least %lu us between swaps (interval %lu, settings "
                     "vsync %lu, frame limit %lu fps, frame %lu us)", (DWORD)w->hwnd, rule.nowait ? "no wait" : "vsync",
@@ -745,8 +757,30 @@ static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u3
             while ((now = glv_time_us()) - w->t_ok < rule.min_us) Sleep(0);
             w->t_ok = now;
         }
+        if (!rule.nowait && !gl_drv_finish()) win_blank(w, &s, &st, rule.takes);
     } else {
         w->fronts++;
+    }
+    n = win_region(w, hdc, &pt, &rc, &heap);
+    /* how long this call was in USER and GDI (DrvSwapBuffers' WindowFromDC
+     * included): the Win16 lock's holder, if anything */
+    waited = GetTickCount() - show_tick;
+    if (waited > w->user_ms) w->user_ms = waited;
+    ours = !glv_screen(&s) && screen_color(&s) == w->color;     /* the answer the copy goes by */
+    if (s.gen != w->gen) {
+        /* a report from nv50.drv since the last swap: a mode set, a DOS
+         * box, the way back; the geometry below is this answer's */
+        if (w->swaps + w->fronts > 1)
+            glv_log("window %lx: screen generation %lu -> %lu: %s, %lux%lux%lu pitch %lu at VRAM %lx%s (swap %lu, %lu copied, "
+                    "%lu dropped so far; tick %lu, the last copy at %lu; this call's wait in USER and GDI %lu ms, the "
+                    "longest since the last report %lu ms)", (DWORD)w->hwnd,
+                    (DWORD)w->gen, (DWORD)s.gen, (s.flags & NV50_SCREENF_FOREGROUND) ? "Windows'" : "not Windows'",
+                    (DWORD)s.width, (DWORD)s.height, (DWORD)s.bpp, (DWORD)s.pitch, (DWORD)s.fb_offset,
+                    (s.flags & NV50_SCREENF_NATIVE) ? ", native" : "", w->swaps, w->copied, w->dropped, GetTickCount(),
+                    w->copy_tick, waited, w->user_ms);
+        w->gen = s.gen;
+        w->t_blank = 0;
+        w->user_ms = 0;
     }
     pr.color = w->color;
     pr.nrect = 0;
@@ -754,7 +788,7 @@ static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u3
     pr.dst = 0;
     pr.pitch = pr.width = pr.height = 0;
     pr.dx = pr.dy = 0;
-    if (color != w->color) {
+    if (!ours) {
         /* the display is not Windows' (a full-screen DOS box), or the
          * desktop changed its depth under the drawable: the frame is
          * dropped (4.6); its drawing goes to the GPU all the same. A
@@ -768,17 +802,6 @@ static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u3
         shown = !gl_drv_present(w->dr, &pr, &seq);
         if (paced) Sleep(15);
     } else {
-        if (swap && !rule.nowait && !gl_drv_finish()) {
-            win_blank(w, &s, &st, rule.takes);
-            /* the display may have been taken while this waited */
-            if (glv_screen(&s) || !(s.flags & NV50_SCREENF_FOREGROUND) || s.gen != w->gen) {
-                *what = "dropped (the screen changed during the wait)";
-                w->dropped++;
-                shown = !gl_drv_present(w->dr, &pr, &seq);
-                goto out;
-            }
-        }
-        n = win_region(w, hdc, &pt, &rc, &heap);
         pr.dst = s.fb_gpu + s.fb_offset;
         pr.pitch = s.pitch;
         pr.width = s.width;
@@ -788,16 +811,16 @@ static BOOL win_show(struct icd_win *w, HDC hdc, int swap, const char **what, u3
         pr.nrect = n;
         pr.rect = rc;
         shown = !gl_drv_present(w->dr, &pr, &seq);
-        if (heap) HeapFree(GetProcessHeap(), 0, heap);
         if (n) {
             w->copied++;
+            w->copy_tick = GetTickCount();
             *what = "copied";
         } else {
             w->hidden++;
             *what = "nothing visible";
         }
     }
-out:
+    if (heap) HeapFree(GetProcessHeap(), 0, heap);
     if (!shown) {
         *what = "the copy failed";
         return FALSE;
@@ -825,6 +848,7 @@ static void icd_front(void *ctx, struct gl_drawable *dr)
     EnterCriticalSection(&cs);
     for (i = 0; i < MAX_WIN; i++)
         if (wins[i].hwnd && wins[i].dr == dr) {
+            show_tick = GetTickCount();
             if (IsWindow(wins[i].hwnd) && (dc = GetDC(wins[i].hwnd)) != NULL) {
                 win_show(&wins[i], dc, 0, &what, &seq);
                 ReleaseDC(wins[i].hwnd, dc);
@@ -843,6 +867,7 @@ BOOL APIENTRY DrvSwapBuffers(HDC hdc)
     const char *what = "no drawable";
     u32 seq = 0;
     ENTER(E_SWAP, "DrvSwapBuffers");
+    show_tick = GetTickCount();
     hwnd = WindowFromDC(hdc);
     if ((w = win_find(hwnd)) != NULL && !w->dr) r = TRUE;       /* a format, but nothing was ever drawn */
     else if (w) r = win_show(w, hdc, 1, &what, &seq);
@@ -923,6 +948,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
             glv_close();
             DeleteCriticalSection(&cs);
         } else if (gl_up) {
+            int i;
+            for (i = 0; i < MAX_WIN; i++)
+                if (wins[i].hwnd) win_stats(&wins[i]);
             glv_log("process %lx exits with %lu context(s): the VxD reclaims the channel and the buffers",
                     GetCurrentProcessId(), (DWORD)n_ctx);
         }
