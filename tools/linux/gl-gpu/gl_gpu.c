@@ -8,7 +8,8 @@
  *                                         read (since G9 with depth and
  *                                         stencil), tex, G8's arrays, cva,
  *                                         mtex, envadd, clip, stencil, bgra,
- *                                         G9's lists; none: all) in three
+ *                                         G9's lists and compat; none:
+ *                                         all) in three
  *                                         configurations, then `present`;
  *                                         with tex, tex/wrap once more with
  *                                         GL_OPT_CLAMP_SPEC (gl32's
