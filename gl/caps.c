@@ -35,9 +35,11 @@
  *
  * G21 (Unreal Tournament 2003's lighting, coordinate generation and cube
  * maps): GL_MAX_LIGHTS, GL_ARB_texture_cube_map and
- * GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB wait in the pending tables (their rows
- * prepared on the local branch g21-caps); lighting, coordinate generation
- * and the texture matrix are GL 1.1's core and have no row.
+ * GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB the same way (their rows prepared on
+ * the local branch g21-caps, re-done onto G18's); lighting, coordinate
+ * generation and the texture matrix are GL 1.1's core and have no row.
+ * G22: GL_EXT_rescale_normal after them (that game's renderer enables
+ * GL_RESCALE_NORMAL without asking).
  */
 #include "gl_int.h"
 
