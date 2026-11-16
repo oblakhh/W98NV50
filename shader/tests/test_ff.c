@@ -414,7 +414,7 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
             for (k = 0; k < 3; k++) amb[k] += l->ambient[k] * att * spot;
             if (!has_n) continue;
             nl = dot3(n, L);
-            for (k = 0; k < 3; k++) dif[k] += l->diffuse[k] * sat(nl) * att * spot;
+            for (k = 0; k < 3; k++) dif[k] += l->diffuse[k] * (glm ? (nl > 0 ? nl : 0.0f) : sat(nl)) * att * spot;
             if (s->specular_enable) {
                 float H[3], nh;
                 for (k = 0; k < 3; k++) H[k] = L[k] + vdir[k];
@@ -1819,6 +1819,14 @@ static void test_gl_lighting(void)
         sc.lights[0].att0 = 0.0f; sc.lights[0].att1 = 0.002f; sc.lights[0].att2 = 0.0f;
         v.normal[0] = 0.5f; v.normal[2] = 0.5f;
         compare("GL lighting: a point light 500 units away", &sc, &v, 2e-4f);
+        /* a normal of length 2.5 without normalisation: N.L above 1 lights more in GL */
+        sc.s.light_type[0] = FF_D3DLIGHT_DIRECTIONAL;
+        gl_set_light(&sc.lights[0], FF_D3DLIGHT_DIRECTIONAL, 0, 0, 0, 0.0f, 0.0f, -1.0f, 0, 0);
+        set4(sc.lights[0].diffuse, 0.2f, 0.3f, 0.1f, 1);
+        v.normal[0] = 0.0f; v.normal[1] = 0.0f; v.normal[2] = 2.5f;
+        sc.s.normalize_normals = 0;
+        compare("GL lighting: a long normal, N.L 2.5", &sc, &v, 2e-4f);
+        n++;
         /* eight lights of every type */
         sc.s.nlights = 8;
         for (type = 0; type < 8; type++) {

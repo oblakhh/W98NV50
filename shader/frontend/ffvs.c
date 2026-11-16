@@ -267,9 +267,12 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
         /* ambient += La * att */
         ffg_op(g, IR_OP_MAD, ffg_dt(amb, IR_MASK_XYZ), ffg_c(b + 2), ffg_rep(ffg_t(att), FFG_X), ffg_t(amb));
         if (!nrm) continue;     /* no normal: lights only contribute ambient (Wine) */
-        /* diffuse += Ld * sat(N.L) * att */
+        /* diffuse += Ld * sat(N.L) * att; OpenGL: max(N.L, 0), not clamped
+         * at 1 (2.13.1's n (.) VP, Mesa's LIT): a normal longer than 1
+         * without GL_NORMALIZE lights more */
         ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(v->n), ffg_t(L));
-        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(1.0f))->dst.sat = 1;
+        if (gl) ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(0.0f));
+        else ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(1.0f))->dst.sat = 1;
         ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
         ffg_op(g, IR_OP_MAD, ffg_dt(dif, IR_MASK_XYZ), ffg_c(b + 0), ffg_rep(ffg_t(t), FFG_Y), ffg_t(dif));
         if (k->specular) {

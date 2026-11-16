@@ -202,8 +202,10 @@ the infinite viewer is `(0, 0, 1)` (`FFVS_GLL_MODEL`); lights have no
 range; a spot light (a position with w != 0 and a cutoff other than 180)
 is `rho^exponent` where `rho > cos(cutoff)` and 0 elsewhere (c[+6] =
 (cos(cutoff), 0, exponent, 0); the comparison strict as Mesa's, the
-specification's `>=` differs on the cone's edge only); the specular term is
-`max(N.H, 0)^shininess` where `N.L > 0` (0^0 = 1, as Mesa's LIT);
+specification's `>=` differs on the cone's edge only); the diffuse term is
+`max(N.L, 0)`, not clamped at 1 (a normal longer than 1 without
+GL_NORMALIZE lights more; decision 5 below is Direct3D's); the specular
+term is `max(N.H, 0)^shininess` where `N.L > 0` (0^0 = 1, as Mesa's LIT);
 directional lights with a cutoff have a constant spot factor, which gl/
 folds into their colours. GL 1.1 has one colour (`FFVS_GLL_SUMSPEC`):
 `COLOR0 = sat(Ca*(Ga + ambient) + Cd*diffuse + Cs*specular + Ce)`,

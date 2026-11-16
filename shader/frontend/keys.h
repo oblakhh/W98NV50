@@ -211,7 +211,8 @@ enum ffvs_texgen {
  * not Direct3D's, set by ff_gl_vertex; 0 for Direct3D */
 #define FFVS_GLL_MODEL   0x01u     /* the eye looks down -z: the infinite viewer is (0, 0, 1); a spot light is
                                     * rho^exponent inside its cutoff (rho = L.(-spotdir) > cos(cutoff)), 0
-                                    * outside; no range; the specular term max(N.H, 0)^shininess when N.L > 0 */
+                                    * outside; no range; the diffuse term max(N.L, 0) (not clamped at 1),
+                                    * the specular term max(N.H, 0)^shininess when N.L > 0 */
 #define FFVS_GLL_SUMSPEC 0x02u     /* GL 1.1's one colour: the specular term is added into COLOR0 before the
                                     * clamp, COLOR1 is 0 (ff_gl_vertex clears ffps_key.specular_add) */
 
