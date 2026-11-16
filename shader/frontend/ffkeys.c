@@ -265,6 +265,20 @@ void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode)
         pk->fog_abs = (u8)(mode == FF_FOGDIST_EYE_PLANE_ABS);
 }
 
+/* OpenGL's lighting rules (keys.h ff_gl_vertex; GL 1.1 section 2.13.1,
+ * Mesa ffvertex_prog.c build_lighting): only where the vertex program
+ * lights; GL 1.1's single colour sums the specular term into the primary
+ * colour, so the pixel program has none to add */
+void ff_gl_vertex(const struct ff_d3d_state *s, const struct ff_gl_vertex *g, struct ffvs_key *vk,
+                  struct ffps_key *pk)
+{
+    int lit = s->lighting && !(s->decl & FF_DECL_XYZRHW) && s->vs_is_ff;
+    u8 light = (u8)(g->light & (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC));
+    if (!lit) return;
+    if (vk) vk->gl_light = light;
+    if (pk && (light & FFVS_GLL_SUMSPEC)) pk->specular_add = 0;
+}
+
 static u8 validate_mcs(u32 src, u32 decl)
 {
     if (src == FF_D3DMCS_COLOR1 && (decl & FF_DECL_DIFFUSE)) return FF_D3DMCS_COLOR1;

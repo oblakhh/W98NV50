@@ -138,6 +138,8 @@ Constant-only state never enters a key.
 | `tc_out_mask` | FF PS: stages that sample; app PS: stages with texgen or a present coordinate set | |
 | `tc_gen[i]`, `tc_src[i]`, `tc_dims[i]` | `D3DTSS_TEXCOORDINDEX` high / low word, components of that set in the decl | src/dims only for passthru; XYZRHW forces passthru |
 | `tc_xform[i]`, `tc_proj[i]` | `D3DTSS_TEXTURETRANSFORMFLAGS` | count 2-4 only (COUNT1 and invalid counts = no transform, Windows behaviour); proj dropped for COUNT4 and XYZRHW |
+| `gl_light` | OpenGL only: `ff_gl_vertex` after `ff_build_keys` (gl/ffmap.c): `FFVS_GLL_MODEL` (GL 1.1's viewer, spot and specular rules), `FFVS_GLL_SUMSPEC` (GL 1.1's single colour) | 0 for Direct3D; only with lighting (not XYZRHW, not behind an application vertex shader) |
+| `gl_pad` | - | 0 |
 
 ### Pixel key
 
@@ -150,7 +152,7 @@ Constant-only state never enters a key.
 | `st[i].tex` | texture bound to stage i (2D/cube/volume) | only if the stage samples (explicit TEXTURE arg, implicit BLENDTEXTUREALPHA(PM)/bump, or the previous stage is PREMODULATE) |
 | `st[i].proj` | `D3DTTFF_PROJECTED` | only for 2D/volume |
 | `st[i].bump` | previous stage BUMPENVMAP(LUMINANCE) | only if this stage samples |
-| `specular_add` | `D3DRS_SPECULARENABLE` | |
+| `specular_add` | `D3DRS_SPECULARENABLE` | OpenGL: 0 with `FFVS_GLL_SUMSPEC` (`ff_gl_vertex`: the vertex program summed the specular term into `COLOR0`) |
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 | `fog_abs` | OpenGL only: `ff_fog_distance` with `EYE_PLANE_ABSOLUTE` (GL's default) | 0 for Direct3D; only with a table mode from `FOG0` (not `fog_pos`) |
 | `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (565, 555, 444); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
@@ -192,7 +194,20 @@ spot `rho = L . (-spotdir)`: `1` if `rho > cos(Theta/2)`, `0` if
 `COLOR0 = sat(Ca*(Ga + ambient) + Cd*diffuse + Ce)`, alpha `Cd.a`;
 `COLOR1.rgb = sat(Cs.rgb * specular)`, `COLOR1.a = sat(Cs.a)` with
 SPECULARENABLE (W: ddraw7.c `test_specular_lighting`), else the vertex
-specular. Lights without a normal only add ambient (Wine).
+specular. Lights without a normal only add ambient (Wine). **OpenGL**
+(GL 1.1 section 2.13.1; `ff_gl_vertex`, the key's `gl_light`; Mesa
+`ffvertex_prog.c` `build_lighting` cross-read): the eye looks down -z, so
+the infinite viewer is `(0, 0, 1)` (`FFVS_GLL_MODEL`); lights have no
+range; a spot light (a position with w != 0 and a cutoff other than 180)
+is `rho^exponent` where `rho > cos(cutoff)` and 0 elsewhere (c[+6] =
+(cos(cutoff), 0, exponent, 0); the comparison strict as Mesa's, the
+specification's `>=` differs on the cone's edge only); the specular term is
+`max(N.H, 0)^shininess` where `N.L > 0` (0^0 = 1, as Mesa's LIT);
+directional lights with a cutoff have a constant spot factor, which gl/
+folds into their colours. GL 1.1 has one colour (`FFVS_GLL_SUMSPEC`):
+`COLOR0 = sat(Ca*(Ga + ambient) + Cd*diffuse + Cs*specular + Ce)`,
+`COLOR1 = 0`, and the pixel program adds nothing (`specular_add` 0).
+Two-sided lighting is not generated (no back colour output).
 
 **Fog.** Vertex fog is evaluated per vertex (W: `test_fog_interpolation`)
 on `d = |E.z|` or `|E.xyz|` (range): LINEAR `(end - d)/(end - start)`

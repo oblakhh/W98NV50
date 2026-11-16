@@ -96,6 +96,12 @@
  *   +5 (Range, Attenuation0, Attenuation1, Attenuation2)   point, spot
  *   +6 (cos(Phi/2), 1/(cos(Theta/2) - cos(Phi/2)), Falloff, 0)   spot;
  *      when Theta == Phi write a large value (1e30) for the reciprocal
+ * OpenGL's lights (ffvs_key.gl_light FFVS_GLL_MODEL; gl/ffmap.c): a light
+ * with w = 0 is directional (+4 = normalize(position in eye coordinates)),
+ * one with w != 0 a point light (+3 = position / w) or, with a spot cutoff
+ * other than 180, a spot light (+4 = -normalize(spot direction));
+ *   +5 (unused: no range, k0, k1, k2)        GL_*_ATTENUATION
+ *   +6 (cos(cutoff), 0, exponent, 0)         GL_SPOT_CUTOFF, GL_SPOT_EXPONENT
  */
 #define FFVS_C_LIGHT0          32
 #define FFVS_LIGHT_STRIDE       7

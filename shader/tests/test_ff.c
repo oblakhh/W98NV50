@@ -144,6 +144,7 @@ struct light {
     float diffuse[4], specular[4], ambient[4];
     float pos[3], dir[3];
     float range, falloff, att0, att1, att2, theta, phi;
+    float gl_cutoff, gl_exponent;   /* OpenGL's spot (radians, exponent), with glv.light FFVS_GLL_MODEL */
 };
 
 #define NPAL 256                /* world matrices; fill_consts uploads the first npal */
@@ -163,6 +164,7 @@ struct scene {
     float clipplane[8][4];      /* user clip planes in view space (the HAL transforms them) */
     float zmin, zmax;           /* the viewport's depth range (table fog behind an application VS) */
     u32 fog_distance;           /* OpenGL's eye-space fog distance (keys.h ff_fog_distance, FF_FOGDIST_*) */
+    struct ff_gl_vertex glv;    /* OpenGL's vertex rules (keys.h ff_gl_vertex); zero for Direct3D */
     struct sh_texture texture[8];
     u32 npal;
 };
@@ -247,6 +249,10 @@ static void fill_consts(const struct scene *sc, const u8 order[8], u32 nl)
         if (l->type == FF_D3DLIGHT_PARALLELPOINT) { norm3(p); set4(VSC[b + 4], p[0], p[1], p[2], 0.0f); }
         set4(VSC[b + 5], l->range, l->att0, l->att1, l->att2);
         set4(VSC[b + 6], cp, ct != cp ? 1.0f / (ct - cp) : 1e30f, l->falloff, 0.0f);
+        if (sc->glv.light & FFVS_GLL_MODEL) {      /* OpenGL's spot (ffconst.h): no range */
+            set4(VSC[b + 5], 0.0f, l->att0, l->att1, l->att2);
+            set4(VSC[b + 6], cosf(l->gl_cutoff), 0.0f, l->gl_exponent, 0.0f);
+        }
     }
     for (i = 0; i < 8; i++)
         for (j = 0; j < 4; j++) col(VSC, FFVS_C_TEXMAT((s32)i) + (s32)j, &sc->tex[i], (int)j);
@@ -359,6 +365,10 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
         float Ca[4], Cd[4], Cs[4], Ce[4], amb[3], dif[3] = { 0, 0, 0 }, spc[4] = { 0, 0, 0, 0 }, vdir[3];
         const float *srcs[3];
         int cv = s->color_vertex != 0;
+        /* OpenGL 1.1 2.13.1 (ff_gl_vertex): the viewer at +z, the spot
+         * rho^exponent inside its cutoff, no range, max(N.H, 0)^shininess,
+         * and with one colour the specular term in the primary colour */
+        int glm = (sc->glv.light & FFVS_GLL_MODEL) != 0, gls = (sc->glv.light & FFVS_GLL_SUMSPEC) != 0;
         srcs[0] = NULL; srcs[1] = (s->decl & FF_DECL_DIFFUSE) ? v->diffuse : NULL; srcs[2] = (s->decl & FF_DECL_SPECULAR) ? v->specular : NULL;
 #define SRC(dst, rs, mat) memcpy(dst, (cv && (rs) >= 1 && (rs) <= 2 && srcs[rs]) ? srcs[rs] : (mat), 16)
         SRC(Ca, s->ambient_src, sc->mat_ambient);
@@ -368,7 +378,7 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
 #undef SRC
         memcpy(amb, sc->ambient, 12);
         if (s->local_viewer) { vdir[0] = -E[0]; vdir[1] = -E[1]; vdir[2] = -E[2]; norm3(vdir); }
-        else { vdir[0] = 0; vdir[1] = 0; vdir[2] = -1; }
+        else { vdir[0] = 0; vdir[1] = 0; vdir[2] = glm ? 1.0f : -1.0f; }   /* OpenGL's eye looks down -z */
         for (i = 0; i < (int)s->nlights && i < 8; i++) {
             const struct light *l = &sc->lights[i];
             float L[3], att = 1.0f, spot = 1.0f, nl, lp[4], ld[4];
@@ -385,8 +395,11 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
                 for (k = 0; k < 3; k++) L[k] = lp[k] - E[k];
                 d = len3(L);
                 norm3(L);
-                att = d > l->range ? 0.0f : 1.0f / (l->att0 + l->att1 * d + l->att2 * d * d);
-                if (l->type == FF_D3DLIGHT_SPOT) {
+                att = d > l->range && !glm ? 0.0f : 1.0f / (l->att0 + l->att1 * d + l->att2 * d * d);
+                if (l->type == FF_D3DLIGHT_SPOT && glm) {
+                    float rho = -dot3(ld, L);
+                    spot = rho > cosf(l->gl_cutoff) ? powf(rho, l->gl_exponent) : 0.0f;
+                } else if (l->type == FF_D3DLIGHT_SPOT) {
                     float rho = -dot3(ld, L), ct = cosf(l->theta * 0.5f), cp = cosf(l->phi * 0.5f);
                     if (rho > ct) spot = 1.0f;
                     else if (rho <= cp) spot = 0.0f;
@@ -402,16 +415,21 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
                 for (k = 0; k < 3; k++) H[k] = L[k] + vdir[k];
                 norm3(H);
                 nh = dot3(n, H);
-                if (nl > 0 && nh > 0) {
+                if (glm && nl > 0) {
+                    float p = powf(nh > 0 ? nh : 0.0f, sc->power);
+                    for (k = 0; k < 3; k++) spc[k] += l->specular[k] * p * att * spot;
+                } else if (nl > 0 && nh > 0) {
                     float p = powf(nh, sc->power);
                     for (k = 0; k < 3; k++) spc[k] += l->specular[k] * p * att * spot;
                 }
             }
         }
-        for (k = 0; k < 3; k++) o->diffuse[k] = sat(Ca[k] * amb[k] + Cd[k] * dif[k] + Ce[k]);
+        for (k = 0; k < 3; k++)
+            o->diffuse[k] = sat(Ca[k] * amb[k] + Cd[k] * dif[k] + Ce[k] + (gls && s->specular_enable ? Cs[k] * spc[k] : 0.0f));
         o->diffuse[3] = sat(Cd[3]);
         /* specular alpha = material (source) specular alpha (Windows, Wine ddraw7.c test_specular_lighting) */
-        if (s->specular_enable) { for (k = 0; k < 3; k++) o->specular[k] = sat(Cs[k] * spc[k]); o->specular[3] = sat(Cs[3]); }
+        if (gls) for (k = 0; k < 4; k++) o->specular[k] = 0.0f;
+        else if (s->specular_enable) { for (k = 0; k < 3; k++) o->specular[k] = sat(Cs[k] * spc[k]); o->specular[3] = sat(Cs[3]); }
         else for (k = 0; k < 4; k++) o->specular[k] = sat(specular_in[k]);
     } else {
         for (k = 0; k < 4; k++) { o->diffuse[k] = sat(diffuse_in[k]); o->specular[k] = sat(specular_in[k]); }
@@ -718,6 +736,7 @@ static int build(const struct scene *sc, struct progs *p)
     memset(p, 0, sizeof *p);
     ff_build_keys(&sc->s, &p->vk, &p->pk, order);
     ff_fog_distance(&p->vk, &p->pk, sc->fog_distance);    /* OpenGL's (gl/ffmap.c); D3D: nothing */
+    ff_gl_vertex(&sc->s, &sc->glv, &p->vk, &p->pk);        /* the same */
     fill_consts(sc, order, (u32)p->vk.nlights_dir + p->vk.nlights_point + p->vk.nlights_spot);
     r = sh_build_ffvs(&p->vk, &p->vs, &d);
     if (r) { printf("  ffvs: %s\n", d.msg); return r; }
@@ -1668,6 +1687,122 @@ static void test_gl_fog(void)
             unbuild(&p);
         }
     printf("  GL fog: %u vertices (3 modes x 3 distances x frustum/ortho), %u fragments across the eye plane\n", n, nf);
+}
+
+/* OpenGL's lighting (GL 1.1 section 2.13.1; keys.h ff_gl_vertex, the
+ * key's gl_light) on Direct3D's light types as gl/ffmap.c maps GL's
+ * lights: directional (w = 0), point, spot (a cutoff other than 180); the
+ * eye space is the view space (modelview = world, view the identity),
+ * under a GL frustum. Every light type with and without a local viewer,
+ * specular, the single colour (GLL_SUMSPEC), the colour material on every
+ * source; spot cutoffs and exponents around the cone's edge; shininess 0
+ * where N.H < 0 (0^0 = 1); attenuation far away (no range). */
+static void gl_light_scene(struct scene *sc, u32 flags)
+{
+    basic_scene(sc);
+    sc->view = ident();
+    sc->proj = ident();
+    sc->proj.m[0] = 1.0f; sc->proj.m[5] = 1.0f / 0.75f; sc->proj.m[10] = -51.0f / 49.0f; sc->proj.m[11] = -1.0f;
+    sc->proj.m[14] = -100.0f / 49.0f; sc->proj.m[15] = 0.0f;
+    sc->world[0].m[14] = -6.0f;                         /* in front of the eye */
+    sc->glv.light = (u8)flags;
+    sc->s.lighting = 1;
+    sc->s.decl = FF_DECL_NORMAL | FF_DECL_DIFFUSE;      /* gl/ has no second colour */
+    sc->s.ambient_src = sc->s.diffuse_src = sc->s.specular_src = sc->s.emissive_src = FF_D3DMCS_MATERIAL;
+}
+
+static void gl_set_light(struct light *l, u32 type, float x, float y, float z, float dx, float dy, float dz,
+                         float cutoff, float exponent)
+{
+    set_light(l, type, x, y, z, dx, dy, dz);
+    l->range = 0.0f;            /* none in GL: must not matter */
+    l->gl_cutoff = cutoff;
+    l->gl_exponent = exponent;
+}
+
+static void test_gl_lighting(void)
+{
+    static const char *names[4] = { "", "point", "spot", "directional" };
+    static const u32 flags[3] = { FFVS_GLL_MODEL, FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC, FFVS_GLL_SUMSPEC };
+    u32 type, local, spec, mcs, f, n = 0;
+    for (f = 0; f < 3; f++)
+        for (type = 1; type <= 3; type++)
+            for (local = 0; local < 2; local++)
+                for (spec = 0; spec < 2; spec++)
+                    for (mcs = 0; mcs < 2; mcs++) {
+                        struct scene sc;
+                        struct vin v;
+                        char what[128];
+                        gl_light_scene(&sc, flags[f]);
+                        basic_vertex(&v);
+                        sc.s.nlights = 2;
+                        gl_set_light(&sc.lights[0], type, 1.0f, 1.5f, -3.0f, -0.3f, -0.4f, -1.0f, 1.2f, 3.0f);
+                        gl_set_light(&sc.lights[1], type, -2.0f, 0.5f, 1.0f, 0.5f, -0.2f, -0.9f, 0.9f, 0.0f);
+                        sc.s.light_type[0] = sc.s.light_type[1] = type;
+                        sc.s.local_viewer = local;
+                        sc.s.specular_enable = spec;
+                        if (mcs) sc.s.ambient_src = sc.s.diffuse_src = sc.s.specular_src = sc.s.emissive_src = FF_D3DMCS_COLOR1;
+                        sc.s.normalize_normals = local;
+                        snprintf(what, sizeof what, "GL lighting %u: %s light, local %u, specular %u, colour material %u",
+                                 flags[f], names[type], local, spec, mcs);
+                        compare(what, &sc, &v, 2e-4f);
+                        n++;
+                    }
+    /* the spot's cone: rho against cos(cutoff) on both sides, exponent 0 and 128 */
+    {
+        static const float cut[4] = { 0.05f, 0.4f, 1.0f, 1.5f }, ex[3] = { 0.0f, 1.0f, 128.0f };
+        u32 i, j;
+        for (i = 0; i < 4; i++)
+            for (j = 0; j < 3; j++) {
+                struct scene sc;
+                struct vin v;
+                char what[96];
+                gl_light_scene(&sc, FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC);
+                basic_vertex(&v);
+                sc.s.nlights = 1;
+                sc.s.specular_enable = 1;
+                sc.s.light_type[0] = FF_D3DLIGHT_SPOT;
+                gl_set_light(&sc.lights[0], FF_D3DLIGHT_SPOT, 0.0f, 0.0f, 0.0f, 0.1f, -0.1f, -1.0f, cut[i], ex[j]);
+                snprintf(what, sizeof what, "GL spot: cutoff %.2f, exponent %g", (double)cut[i], (double)ex[j]);
+                compare(what, &sc, &v, 2e-4f);
+                n++;
+            }
+    }
+    /* shininess 0 with N.H < 0 and N.L > 0: GL's 0^0 = 1 */
+    {
+        struct scene sc;
+        struct vin v;
+        gl_light_scene(&sc, FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC);
+        basic_vertex(&v);
+        sc.world[0] = ident();
+        sc.world[0].m[14] = -6.0f;
+        v.normal[0] = 0.0f; v.normal[1] = 0.0f; v.normal[2] = -1.0f;     /* facing away from the viewer */
+        sc.s.nlights = 1;
+        sc.s.specular_enable = 1;
+        sc.power = 0.0f;
+        sc.s.light_type[0] = FF_D3DLIGHT_DIRECTIONAL;
+        gl_set_light(&sc.lights[0], FF_D3DLIGHT_DIRECTIONAL, 0, 0, 0, 0.6f, 0.0f, 0.8f, 0, 0);   /* L = (-0.6, 0, -0.8) */
+        compare("GL lighting: shininess 0 where N.H < 0", &sc, &v, 2e-4f);
+        /* a point light far away: no range in GL */
+        sc.power = 10.0f;
+        sc.s.light_type[0] = FF_D3DLIGHT_POINT;
+        gl_set_light(&sc.lights[0], FF_D3DLIGHT_POINT, 300.0f, 20.0f, -400.0f, 0, 0, 0, 0, 0);
+        sc.lights[0].att0 = 0.0f; sc.lights[0].att1 = 0.002f; sc.lights[0].att2 = 0.0f;
+        v.normal[0] = 0.5f; v.normal[2] = 0.5f;
+        compare("GL lighting: a point light 500 units away", &sc, &v, 2e-4f);
+        /* eight lights of every type */
+        sc.s.nlights = 8;
+        for (type = 0; type < 8; type++) {
+            u32 t = 1 + type % 3;
+            gl_set_light(&sc.lights[type], t, 0.3f * type, 1.0f - 0.2f * type, -2.0f, 0.1f * type, -0.3f, -0.8f,
+                         0.3f + 0.1f * type, (float)type);
+            sc.s.light_type[type] = t;
+        }
+        sc.s.local_viewer = 1;
+        compare("GL lighting: 8 lights", &sc, &v, 3e-4f);
+        n += 3;
+    }
+    printf("  GL lighting: %u vertices against GL 1.1 2.13.1\n", n);
 }
 
 /* The fixed-function pixel program behind an application vertex shader:
@@ -2806,6 +2941,7 @@ static int ff_run_all(const char *name)
     test_blend();
     test_fog_modes();
     test_gl_fog();
+    test_gl_lighting();
     test_fog_behind_vs();
     test_dither();
     test_colorkey();

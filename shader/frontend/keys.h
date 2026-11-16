@@ -33,8 +33,9 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 5           /* bump on any change of key layout or meaning (3: ffps_key.dither,
-                                    * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs) */
+#define FF_KEY_VERSION 6           /* bump on any change of key layout or meaning (3: ffps_key.dither,
+                                    * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
+                                    * 6: ffvs_key.gl_light) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -206,6 +207,14 @@ enum ffvs_texgen {
     FFVS_TCG_SPHEREMAP         /* SPHEREMAP */
 };
 
+/* ffvs_key.gl_light: OpenGL's lighting (GL 1.1 section 2.13.1) where it is
+ * not Direct3D's, set by ff_gl_vertex; 0 for Direct3D */
+#define FFVS_GLL_MODEL   0x01u     /* the eye looks down -z: the infinite viewer is (0, 0, 1); a spot light is
+                                    * rho^exponent inside its cutoff (rho = L.(-spotdir) > cos(cutoff)), 0
+                                    * outside; no range; the specular term max(N.H, 0)^shininess when N.L > 0 */
+#define FFVS_GLL_SUMSPEC 0x02u     /* GL 1.1's one colour: the specular term is added into COLOR0 before the
+                                    * clamp, COLOR1 is 0 (ff_gl_vertex clears ffps_key.specular_add) */
+
 /* ffvs_key.blend_indexed */
 #define FFVS_BLENDIDX_NONE   0
 #define FFVS_BLENDIDX_UBYTE4 1     /* BLENDINDICES arrive as 0..255 (UBYTE4 fetched unnormalised) */
@@ -245,6 +254,9 @@ struct ffvs_key {
     u8 tc_dims[FF_MAX_STAGES]; /* PASSTHRU: components of that set in the declaration, 0 = absent */
     u8 tc_xform[FF_MAX_STAGES];/* D3DTSS_TEXTURETRANSFORMFLAGS count: 0 = no matrix, 2..4 = COUNTn */
     u8 tc_proj[FF_MAX_STAGES]; /* D3DTTFF_PROJECTED: copy the divisor into .w */
+    u8 gl_light;               /* FFVS_GLL_*: OpenGL's lighting rules (ff_gl_vertex), with lighting only; 0 for
+                                * Direct3D */
+    u8 gl_pad[3];              /* 0 */
 };
 
 /* ffps_key.fog */
@@ -411,6 +423,20 @@ u32 ff_dither_mode(const struct ff_d3d_state *s);
 #define FF_FOGDIST_EYE_PLANE     2u     /* z_eye, signed (GL_EYE_PLANE) */
 #define FF_FOGDIST_EYE_RADIAL    3u     /* |eye xyz| (GL_EYE_RADIAL_NV) */
 void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode);
+
+/* OpenGL's vertex processing where it is not Direct3D's (gl/ffmap.c; GL
+ * 1.1 sections 2.10.4 and 2.13), applied to the keys ff_build_keys made
+ * from the same state s. The state block carries everything the two
+ * share (lights by type, material sources, local viewer, normalisation,
+ * texture matrices); this carries the rest, into key fields Direct3D's
+ * keys never have, so Direct3D's programs do not change. Either key may
+ * be NULL. */
+struct ff_gl_vertex {
+    u8 light;                  /* FFVS_GLL_*: with lighting on (s->lighting), ffvs_key.gl_light; with
+                                * FFVS_GLL_SUMSPEC the pixel key adds no specular colour */
+};
+void ff_gl_vertex(const struct ff_d3d_state *s, const struct ff_gl_vertex *g, struct ffvs_key *vk,
+                  struct ffps_key *pk);
 
 /* FNV-1a over the key bytes, for the program cache. */
 u32 ff_key_hash(const void *key, u32 size);
