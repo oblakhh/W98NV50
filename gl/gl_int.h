@@ -160,6 +160,7 @@ struct gl_arr_copy {
 #define GL_TEX_LEVELS    13         /* levels of a 4096 x 4096 chain (G3D_TEX_MAX_LEVELS) */
 #define GL_TEX_MAX     4096         /* GL_MAX_TEXTURE_SIZE (caps.c: tex/max-size) */
 #define GL_TEX_HASH    1024         /* name buckets of a texture namespace */
+#define GL_ANISO_MAX     16         /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT: the TSC's largest (7 << 20; caps.c aniso/max) */
 #define GL_TIC_N       2048         /* TIC entries (g3d.h G3D_TXC_SIZE: 2048 of each) */
 #define GL_TSC_N       2048
 
@@ -190,6 +191,7 @@ struct gl_texobj {
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
     GLfloat border[4];
     GLfloat priority;
+    GLfloat max_aniso;              /* GL_TEXTURE_MAX_ANISOTROPY_EXT: 1 .. GL_ANISO_MAX */
     struct gl_tex_image img[GL_TEX_LEVELS];
     struct gl_bo bo;                /* the chain; handle 0: none */
     u32 w0, h0, nlvl;               /* the chain's level 0 and its levels */
@@ -200,7 +202,8 @@ struct gl_texobj {
     u32 complete_ver;
     u32 pver;                       /* bumped by every parameter change (the TSC entry) */
     s32 tic;                        /* its TIC entry, -1: none (gl_tic_slot) */
-    u32 tsc, tsc_gen, tsc_pver;     /* its TSC entry while tsc_gen and tsc_pver hold */
+    u32 tsc, tsc_gen, tsc_pver;     /* its TSC entry while tsc_gen, tsc_pver and tsc_force hold */
+    u32 tsc_force;                  /* gl_scr.aniso_force when the entry was made */
     u32 batch;                      /* the last batch (gl_scr.batch) a draw or an upload used it in */
 };
 
@@ -335,6 +338,8 @@ struct gl_screen {
     u32 ntsc, tsc_gen;
     s32 bound_tic[GL_TEX_UNITS], bound_tsc[GL_TEX_UNITS];   /* -1: unknown */
     int tex_flush;                  /* TIC/TSC entries or texels written since the last g3d_tex_flush */
+    u32 aniso_force;                /* the driver's forced anisotropy (gl_os.aniso): 0, 2, 4, 8, 16 */
+    u32 aniso_batch;                /* the batch it was last asked in */
     struct gl_dfree *dfree;
     u32 ndfree, capdfree;
     u32 ntex;                       /* texture objects alive */

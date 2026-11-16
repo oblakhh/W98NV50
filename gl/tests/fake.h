@@ -53,6 +53,7 @@ struct fake {
     u32 nbo_calls;
     u32 blits, bad_blits;           /* 2D blits carried out; refused (no memory behind an address, formats differ) */
     struct fake_draw draw;          /* the last draw's vertex fetch */
+    u32 aniso;                      /* what gl_os.aniso answers: the driver's forced anisotropy */
     int in_draw;
 };
 

@@ -370,6 +370,7 @@ static u32 kick(void *ctx)
 static int wait(void *ctx, u32 seq) { (void)ctx; (void)seq; return 0; }
 static int passed(void *ctx, u32 seq) { (void)ctx; (void)seq; return 1; }
 static u64 time_us(void *ctx) { (void)ctx; return 0; }
+static u32 aniso(void *ctx) { return ((struct fake *)ctx)->aniso; }
 
 void fake_init(struct fake *f)
 {
@@ -388,6 +389,7 @@ void fake_init(struct fake *f)
     f->os.wait = wait;
     f->os.passed = passed;
     f->os.time_us = time_us;
+    f->os.aniso = aniso;
 }
 
 u32 fake_live_bos(void)

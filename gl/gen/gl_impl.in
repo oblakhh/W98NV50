@@ -85,6 +85,8 @@ TexParameterf
 TexParameterfv
 TexParameteri
 TexParameteriv
+GetTexParameterfv
+GetTexParameteriv
 TexEnvf
 TexEnvfv
 TexEnvi

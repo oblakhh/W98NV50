@@ -350,6 +350,7 @@ static struct gl_texobj *obj_new(GLuint name)
     t->mag_filter = GL_LINEAR;
     t->wrap_s = t->wrap_t = GL_REPEAT;
     t->priority = 1.0f;
+    t->max_aniso = 1.0f;                        /* GL_EXT_texture_filter_anisotropic: isotropic */
     t->tic = -1;
     t->version = 1;
     gl_scr.ntex++;
@@ -860,6 +861,16 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
     case GL_TEXTURE_PRIORITY:
         t->priority = gl_clampf(v[0]);  /* kept; every texture stays in VRAM */
         return;
+    case GL_TEXTURE_MAX_ANISOTROPY_EXT:
+        /* GL_EXT_texture_filter_anisotropic: below 1 GL_INVALID_VALUE,
+         * above the maximum kept as the maximum (as Mesa's texparam.c) */
+        if (!gl_caps_has_ext("GL_EXT_texture_filter_anisotropic")) break;
+        if (!(v[0] >= 1.0f)) {
+            gl_error(c, GL_INVALID_VALUE);
+            return;
+        }
+        t->max_aniso = v[0] > (GLfloat)GL_ANISO_MAX ? (GLfloat)GL_ANISO_MAX : v[0];
+        goto changed;
     }
     gl_error(c, GL_INVALID_ENUM);
     return;
@@ -920,6 +931,67 @@ void gli_TexParameteriv(struct gl_context *c, GLenum target, GLenum pname, const
         v[3] = GL_NI(params[3]);
     }
     tex_param(c, target, pname, v);
+}
+
+/* glGetTexParameter (6.1.3, table 6.15) of the bound 2D texture: the
+ * parameters tex.c keeps; GL_TEXTURE_RESIDENT is true (every texture
+ * stays in VRAM) */
+static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfloat *v, int *n, int *is_enum)
+{
+    struct gl_texobj *t;
+    if (c->in_begin) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return 0;
+    }
+    if (!target_2d(c, target, "glGetTexParameter")) return 0;
+    t = bound2d(c);
+    *n = 1;
+    *is_enum = 1;
+    switch (pname) {
+    case GL_TEXTURE_MIN_FILTER: v[0] = (GLfloat)t->min_filter; return 1;
+    case GL_TEXTURE_MAG_FILTER: v[0] = (GLfloat)t->mag_filter; return 1;
+    case GL_TEXTURE_WRAP_S: v[0] = (GLfloat)t->wrap_s; return 1;
+    case GL_TEXTURE_WRAP_T: v[0] = (GLfloat)t->wrap_t; return 1;
+    case GL_TEXTURE_RESIDENT: v[0] = 1.0f; return 1;
+    case GL_TEXTURE_PRIORITY: v[0] = t->priority; *is_enum = 0; return 1;
+    case GL_TEXTURE_BORDER_COLOR:
+        memcpy(v, t->border, sizeof t->border);
+        *n = 4;
+        *is_enum = 0;
+        return 1;
+    case GL_TEXTURE_MAX_ANISOTROPY_EXT:
+        if (!gl_caps_has_ext("GL_EXT_texture_filter_anisotropic")) break;
+        v[0] = t->max_aniso;
+        *is_enum = 0;
+        return 1;
+    }
+    gl_error(c, GL_INVALID_ENUM);
+    return 0;
+}
+
+void gli_GetTexParameterfv(struct gl_context *c, GLenum target, GLenum pname, GLfloat *params)
+{
+    GLfloat v[4];
+    int n, e, i;
+    if (!params || !tex_param_get(c, target, pname, v, &n, &e)) return;
+    for (i = 0; i < n; i++) params[i] = v[i];
+}
+
+void gli_GetTexParameteriv(struct gl_context *c, GLenum target, GLenum pname, GLint *params)
+{
+    GLfloat v[4];
+    int n, e, i;
+    if (!params || !tex_param_get(c, target, pname, v, &n, &e)) return;
+    for (i = 0; i < n; i++) {
+        if (e) {
+            params[i] = (GLint)v[i];
+        } else if (n == 4) {            /* a colour: [0, 1] onto the whole integer range (6.1.2) */
+            GLdouble d = (GLdouble)v[i] * 2147483647.0;
+            params[i] = d >= 2147483647.0 ? 2147483647 : (GLint)(d < 0 ? d - 0.5 : d + 0.5);
+        } else {                        /* rounded to the nearest integer */
+            params[i] = (GLint)(v[i] < 0 ? v[i] - 0.5f : v[i] + 0.5f);
+        }
+    }
 }
 
 /* ------------------------------------------------------------ entries: the environment */
@@ -1116,12 +1188,32 @@ static u32 wrap_hw(GLenum w)
     return G3D_WRAP_EDGE;               /* GL_CLAMP by the plan's D3, GL_CLAMP_TO_EDGE */
 }
 
+/* The anisotropy of t's sampler (GL_EXT_texture_filter_anisotropic):
+ * the texture's GL_TEXTURE_MAX_ANISOTROPY_EXT, raised to the driver's
+ * forced level (the tab's aniso, as the HAL's texmap.h rule: an
+ * application's higher value stays), both only on a linear minification
+ * (GL_LINEAR, GL_LINEAR_MIPMAP_*): point minification is left alone
+ * (pixel art, fonts, lookup tables), which the extension's "should"
+ * allows. g3d_tsc_entry takes the levels the TSC has (1, 2, 4, 6, 8, 12,
+ * 16; between them the one below) */
+static u32 aniso_of(const struct gl_texobj *t)
+{
+    u32 a;
+    if (t->min_filter != GL_LINEAR && t->min_filter != GL_LINEAR_MIPMAP_NEAREST &&
+        t->min_filter != GL_LINEAR_MIPMAP_LINEAR)
+        return 1;
+    a = t->max_aniso >= (GLfloat)GL_ANISO_MAX ? GL_ANISO_MAX : t->max_aniso >= 1.0f ? (u32)t->max_aniso : 1;
+    if (gl_scr.aniso_force >= 2 && a < gl_scr.aniso_force) a = gl_scr.aniso_force;
+    return a;
+}
+
 /* the sampler of t's parameters as an entry of the TSC cache */
 static u32 tsc_of(struct gl_texobj *t)
 {
     struct g3d_sampler s;
     u32 k[8], i, *w;
-    if (t->tsc_gen == gl_scr.tsc_gen && t->tsc_pver == t->pver && gl_scr.tsc_gen) return t->tsc;
+    if (t->tsc_gen == gl_scr.tsc_gen && t->tsc_pver == t->pver && t->tsc_force == gl_scr.aniso_force && gl_scr.tsc_gen)
+        return t->tsc;
     memset(&s, 0, sizeof s);
     s.wrap_u = wrap_hw(t->wrap_s);
     s.wrap_v = wrap_hw(t->wrap_t);
@@ -1132,6 +1224,7 @@ static u32 tsc_of(struct gl_texobj *t)
     s.mip = !mipmapped(t->min_filter) ? G3D_MIP_NONE
           : t->min_filter == GL_NEAREST_MIPMAP_NEAREST || t->min_filter == GL_LINEAR_MIPMAP_NEAREST ? G3D_MIP_NEAREST
           : G3D_MIP_LINEAR;
+    s.max_aniso = aniso_of(t);
     s.min_lod = 0.0f;
     s.max_lod = 15.0f;                  /* GL 1.1: every level; the TIC's last level bounds it */
     for (i = 0; i < 4; i++) s.border[i] = t->border[i];
@@ -1157,6 +1250,7 @@ static u32 tsc_of(struct gl_texobj *t)
     t->tsc = i;
     t->tsc_gen = gl_scr.tsc_gen;
     t->tsc_pver = t->pver;
+    t->tsc_force = gl_scr.aniso_force;
     return i;
 }
 
@@ -1178,10 +1272,25 @@ void gl_tex_touch(struct gl_context *c)
         if (c->unit_on[u] && c->bound[u]->tic >= 0) tic_mark(c->bound[u]);
 }
 
+/* the driver's forced anisotropy, asked once a batch (gl_os.aniso) */
+static void aniso_force(void)
+{
+    u32 f;
+    if (!gl_scr.os.aniso || gl_scr.aniso_batch == gl_scr.batch) return;
+    gl_scr.aniso_batch = gl_scr.batch;
+    f = gl_scr.os.aniso(gl_scr.os.ctx);
+    f = f >= 16 ? 16 : f >= 8 ? 8 : f >= 4 ? 4 : f >= 2 ? 2 : 0;
+    if (f != gl_scr.aniso_force) {
+        gl_log("anisotropic filtering: %u forced on linear minification by the driver's settings (0: the application's)", f);
+        gl_scr.aniso_force = f;         /* every texture's TSC entry is made again at its next use (tsc_of) */
+    }
+}
+
 int gl_tex_validate(struct gl_context *c)
 {
     struct gl_texobj *use[GL_TEX_UNITS];
     u32 u, any, tsc[GL_TEX_UNITS], round;
+    aniso_force();
     /* an entry is marked as the batch's when taken, so the next unit's take
      * passes it by; a take that had to wait for the GPU (a kick: a new
      * batch) may still take one an earlier unit got: then once more */

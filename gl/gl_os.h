@@ -74,6 +74,12 @@ struct gl_os {
      * drawable (gl_drv_present to where its window is; 4.5, 4.6). May be
      * NULL (the card runner: nothing is shown). */
     void  (*front)(void *ctx, struct gl_drawable *dr);
+    /* the driver's forced anisotropic filtering (the tab's setting, api.h
+     * nv50_settings.aniso: 0 = the application's, else 2, 4, 8 or 16),
+     * asked once a batch, at the first textured draw: the shell keeps it
+     * fresh as nv50hal.dll does (SETTINGS_GET at most every 250 ms). May
+     * be NULL: nothing is forced */
+    u32   (*aniso)(void *ctx);
     u32   options;              /* GL_OPT_*, read at gl_drv_open */
 };
 
