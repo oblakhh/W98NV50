@@ -500,9 +500,18 @@ void gli_Fogiv(struct gl_context *c, GLenum pname, const GLint *params)
 
 /* ------------------------------------------------------------ hints, pixel store, buffers */
 
+/* 5.6: every GL 1.1 target is kept and answered by glGet; none changes
+ * what gl/ draws. Interpolation is perspective-correct and fog is
+ * computed per pixel (ffmap.c) whatever the hint, which is GL_NICEST's
+ * choice; the smoothing hints have no effect on the hardware's own
+ * smoothing. A mode gl/ does not follow is logged once a target and
+ * process (GL_DONT_CARE never is). */
 void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
 {
-    int i;
+    static const char *const what[5] = {
+        "interpolation stays perspective-correct", "the hardware's point smoothing as it is",
+        "the hardware's line smoothing as it is", "polygons are not smoothed", "fog stays per pixel" };
+    int i, follows;
     GL_OUTSIDE(c);
     switch (target) {
     case GL_PERSPECTIVE_CORRECTION_HINT: i = 0; break;
@@ -516,7 +525,12 @@ void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
-    c->st.hint[i] = mode;               /* a hint: interpolation stays perspective-correct, the rest as it is */
+    c->st.hint[i] = mode;
+    follows = mode == GL_DONT_CARE || (mode == GL_NICEST && (i == 0 || i == 4));
+    if (!follows && !(gl_scr.hint_logged & (1u << i))) {
+        gl_scr.hint_logged |= (u8)(1u << i);
+        gl_log("glHint(0x%x, 0x%x) kept, not followed: %s", target, mode, what[i]);
+    }
 }
 
 void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)

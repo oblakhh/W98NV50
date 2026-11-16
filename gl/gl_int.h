@@ -341,6 +341,7 @@ struct gl_screen {
     /* logs */
     u8 stub_logged[GL_E_COUNT];
     u64 cap_logged;                 /* glEnable of a cap not drawn yet: logged once (bit per cap) */
+    u8 hint_logged;                 /* glHint of a mode gl/ does not follow: logged once (bit per target) */
 };
 
 extern struct gl_screen gl_scr;
