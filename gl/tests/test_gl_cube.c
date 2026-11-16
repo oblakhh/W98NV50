@@ -77,10 +77,16 @@ static void cube_faces(GLsizei size, u32 nface)
 static void cube_hidden(void)
 {
     GLint iv[1] = { 7 };
+    if (gl_caps_has_ext("GL_ARB_texture_cube_map")) {   /* reported (the row in exts[]): nothing hidden */
+        G(GetIntegerv)(GL_TEXTURE_BINDING_CUBE_MAP_ARB, iv);
+        CHECK(err() == GL_NO_ERROR && iv[0] == 0);
+        return;
+    }
     G(BindTexture)(GL_TEXTURE_CUBE_MAP_ARB, 3); CHECK(err() == GL_INVALID_ENUM);
     G(Enable)(GL_TEXTURE_CUBE_MAP_ARB); CHECK(err() == GL_INVALID_ENUM);
     G(GetIntegerv)(GL_TEXTURE_BINDING_CUBE_MAP_ARB, iv); CHECK(err() == GL_INVALID_ENUM && iv[0] == 7);
-    G(GetIntegerv)(GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, iv); CHECK(err() == GL_INVALID_ENUM);
+    G(GetIntegerv)(GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, iv);
+    CHECK(err() == (gl_caps_limit(GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB) ? GL_NO_ERROR : GL_INVALID_ENUM));
     G(TexImage2D)(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, face_px[0]);
     CHECK(err() == GL_INVALID_ENUM);
     G(TexGeni)(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP_ARB); CHECK(err() == GL_INVALID_ENUM);
