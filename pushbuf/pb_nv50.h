@@ -43,6 +43,15 @@ void pb_nv50_m2mf_rect(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gp
  * copied: d3d/shadow.c zeta_resolve); the same words for rows <= 2047 */
 void pb_nv50_m2mf_rows(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gpu_addr src, u32 src_pitch, u32 src_tm,
                        u32 w, u32 h, u32 y0, u32 rows, u32 cpp);
+/* the rectangle at (x, y), w x rows elements of cpp bytes, of a block-linear
+ * src_w x src_h surface (tile mode src_tm) to the start of a pitch-linear
+ * one (Mesa nv50_m2mf_transfer_rect: TILING_POSITION_IN takes x in bytes):
+ * a read-back of part of a render target or a depth buffer (gl/fb.c).
+ * src_w * cpp at most 65536 (Mesa: M2MF breaks past it on tiled surfaces).
+ * PB_NV50_M2MF_OUT_WORDS for rows <= 2047, 13 more for each further 2047. */
+#define PB_NV50_M2MF_OUT_WORDS 24
+void pb_nv50_m2mf_out(struct pb *p, gpu_addr dst, u32 dst_pitch, gpu_addr src, u32 src_tm, u32 src_w, u32 src_h, u32 x,
+                      u32 y, u32 w, u32 rows, u32 cpp);
 
 /* Solid rectangle [x0, x1) x [y0, y1) in the destination surface. 9 words. */
 #define PB_NV50_2D_FILL_WORDS 9

@@ -31,6 +31,25 @@ static int find_sub(const u32 *w, u32 from, u32 to, u32 sub, u32 mthd, u32 *val)
     return -1;
 }
 
+/* the value of the n-th write (from 0) of method m of subchannel sub in
+ * words [from, to): 1, or 0 if there are fewer */
+static int nth_sub(const u32 *w, u32 from, u32 to, u32 sub, u32 mthd, u32 n, u32 *val)
+{
+    u32 i = from;
+    while (i < to) {
+        u32 h = w[i], cnt = (h >> 18) & 0x7ff, m = h & 0x1ffc, k;
+        int ni = (h >> 29) == 2;
+        if (((h >> 13) & 7) == sub)
+            for (k = 0; k < cnt; k++)
+                if ((ni ? m : m + 4 * k) == mthd && n-- == 0) {
+                    *val = w[i + 1 + k];
+                    return 1;
+                }
+        i += 1 + cnt;
+    }
+    return 0;
+}
+
 static int find(const u32 *w, u32 from, u32 to, u32 mthd, u32 *val)
 {
     return find_sub(w, from, to, NV50_SUBCH_2D, mthd, val);
@@ -110,6 +129,38 @@ int main(void)
     pb_nv50_m2mf_rect(&p, 0x2000000000ull, 6400, 0, 0x40000000ull, 0, 0, 1600, 1200, 4);
     CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT, &v) >= 0 && v == 0);
     CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_COUNT, &v) >= 0 && v == 1200);
+
+    /* a 3 x 5 rectangle at (17, 40) of a 67 x 53 block-linear Z32_S8_X24
+     * buffer (8 bytes an element) to the start of a pitch-linear one */
+    start = p.cur;
+    pb_nv50_m2mf_out(&p, 0x2000000040ull, 64, 0x40000000ull, 0, 67, 53, 17, 40, 3, 5, 8);
+    CHECK(p.cur - start == PB_NV50_M2MF_OUT_WORDS);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, &v) >= 0 && v == 0);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_PITCH_IN, &v) >= 0 && v == 67u * 8u);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_HEIGHT_IN, &v) >= 0 && v == 53);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, &v) >= 0 && v == 1);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_OUT, &v) >= 0 && v == 64);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, &v) >= 0 && v == 0x40000000u);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT, &v) >= 0 && v == 0x40);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT_HIGH, &v) >= 0 && v == 0x20);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, &v) >= 0 &&
+          v == (40u << 16 | 17u * 8u));
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, &v) >= 0 && v == 24);
+    CHECK(find_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_COUNT, &v) >= 0 && v == 5);
+    /* 4100 rows: three copies, each from where the last ended */
+    start = p.cur;
+    pb_nv50_m2mf_out(&p, 0x1000000ull, 128, 0x40000000ull, 0, 16, 8192, 0, 10, 16, 4100, 8);
+    CHECK(p.cur - start == PB_NV50_M2MF_OUT_WORDS + 2 * 13);
+    CHECK(nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, 0, &v) && v == 10u << 16);
+    CHECK(nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, 1, &v) &&
+          v == (10u + 2047u) << 16);
+    CHECK(nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, 2, &v) &&
+          v == (10u + 4094u) << 16);
+    CHECK(nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT, 1, &v) && v == 0x1000000u + 2047u * 128u);
+    CHECK(nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_OUT, 2, &v) && v == 0x1000000u + 4094u * 128u);
+    CHECK(nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_COUNT, 1, &v) && v == 2047);
+    CHECK(nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_COUNT, 2, &v) && v == 6);
+    CHECK(!nth_sub(ring, start, p.cur, NV50_SUBCH_M2MF, NV50_M2MF_LINE_COUNT, 3, &v));
 
     if (fails) return 1;
     printf("test_pb_nv50: ok\n");

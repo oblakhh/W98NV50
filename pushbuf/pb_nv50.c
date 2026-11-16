@@ -125,6 +125,38 @@ void pb_nv50_m2mf_rows(struct pb *p, gpu_addr dst, u32 dst_pitch, u32 dst_tm, gp
     }
 }
 
+void pb_nv50_m2mf_out(struct pb *p, gpu_addr dst, u32 dst_pitch, gpu_addr src, u32 src_tm, u32 src_w, u32 src_h, u32 x,
+                      u32 y, u32 w, u32 rows, u32 cpp)
+{
+    u32 done = 0;
+    pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_IN, 6);   /* LAYOUT, tile mode, pitch, height, depth, z */
+    pb_push(p, 0);
+    pb_push(p, src_tm);
+    pb_push(p, src_w * cpp);
+    pb_push(p, src_h);
+    pb_push(p, 1);
+    pb_push(p, 0);
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_LAYOUT_OUT, 1);
+    pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_PITCH_OUT, dst_pitch);
+    while (done < rows) {
+        u32 n = rows - done > 2047 ? 2047 : rows - done;
+        gpu_addr d = dst + (gpu_addr)done * dst_pitch;
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN_HIGH, 2);
+        pb_push(p, (u32)(src >> 32));
+        pb_push(p, (u32)(d >> 32));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_OFFSET_IN, 2);
+        pb_push(p, (u32)src);
+        pb_push(p, (u32)d);
+        pb_method1(p, NV50_SUBCH_M2MF, NV50_M2MF_BLOCKLINEAR_POSITION_IN, (y + done) << 16 | (x * cpp));
+        pb_begin(p, NV50_SUBCH_M2MF, NV50_M2MF_LINE_LENGTH_IN, 4);   /* LINE_LENGTH_IN, LINE_COUNT, FORMAT, BUFFER_NOTIFY */
+        pb_push(p, w * cpp);
+        pb_push(p, n);
+        pb_push(p, (1u << 8) | 1u);
+        pb_push(p, 0);
+        done += n;
+    }
+}
+
 void pb_nv50_2d_fill(struct pb *p, u32 format, u32 color, u32 x0, u32 y0, u32 x1, u32 y1)
 {
     pb_begin(p, NV50_SUBCH_2D, NV50_2D_DRAW_SHAPE, 3);
