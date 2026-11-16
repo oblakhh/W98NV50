@@ -92,6 +92,7 @@ struct icd_win {
     u64 t_blank;                        /* vsync: when the blank the last copy went into began; 0: none */
     struct nv50_flip_rule rule;         /* the last swap's, logged when it changes */
     DWORD swaps, copied, dropped, hidden, fronts, late;
+    DWORD vs_waits, vs_slow, vs_missed; /* vsync: waits; the program later than its blank; the poll missed the blank */
     DWORD user_ms;                      /* the longest a swap spent in USER and GDI since the last screen report */
     DWORD copy_tick;                    /* GetTickCount at the last copy (the generation line: what was written how late) */
 };
@@ -257,8 +258,9 @@ static void win_stats(const struct icd_win *w)
 {
     if (w->swaps || w->fronts)
         glv_log("window %lx: %lu swaps and %lu front presents: %lu copied, %lu dropped, %lu with nothing visible; "
-                "%lu vsync waits that saw no blank", (DWORD)w->hwnd, w->swaps, w->fronts, w->copied, w->dropped, w->hidden,
-                w->late);
+                "vsync: %lu waits, %lu with the program later than its blank, %lu blanks missed by the poll, %lu that saw "
+                "no blank", (DWORD)w->hwnd, w->swaps, w->fronts, w->copied, w->dropped, w->hidden, w->vs_waits, w->vs_slow,
+                w->vs_missed, w->late);
 }
 
 static void win_drop(struct icd_win *w)
@@ -357,6 +359,8 @@ static void gl_stop(void)
     n_ctx = 0;
     for (i = 0; i < MAX_WIN; i++)
         if (wins[i].dr) {
+            win_stats(&wins[i]);
+            wins[i].swaps = wins[i].fronts = 0;
             wins[i].interval = gl_drv_swap_interval(wins[i].dr);
             gl_drv_drawable_destroy(wins[i].dr);
             wins[i].dr = NULL;
@@ -660,19 +664,27 @@ static u32 win_region(struct icd_win *w, HDC hdc, POINT *origin, struct gl_rect 
  * longer than a refresh is not polling meanwhile and cannot count them on
  * the counter; an eighth of a frame early covers the guest's clock (off
  * by a few per cent against the display's under load, hal32/flip.c).
- * Polls with Sleep(0) until then, without it for the blank itself. A
+ * Polls with Sleep(0) while more than half a frame is left, without it
+ * from there and for the blank itself. A
  * display that shows no blank within the frames asked for and two more is
  * said once a window and counted (rule 7 in small). */
 static void win_blank(struct icd_win *w, const struct nv50_screen *s, const struct nv50_scanout_status_out *first, u32 takes)
 {
     struct nv50_scanout_status_out st = *first;
     u64 frame = first->frame_us, t0 = glv_time_us(), now = t0, target, limit = t0 + (u64)(takes + 2) * frame + 50000u;
+    u64 now0;
     u32 start, end, since;
     target = w->t_blank ? w->t_blank + (u64)takes * frame - frame / 8 : 0;
     while (now < target && now < limit) {
-        Sleep(0);
+        /* a yield can cost a time slice when another thread is ready (a
+         * window on a busy desktop: Quake 2 with gl_swapinterval 1 lost a
+         * fifth of its blanks to it): only while half a frame is left */
+        if (target - now > frame / 2) Sleep(0);
         now = glv_time_us();
     }
+    now0 = now;
+    w->vs_waits++;
+    if (target && now > target + frame / 8 + frame / 2) w->vs_slow++;  /* the program came after the blank it was due for */
     for (;;) {
         if (glv_scanout(&st) || !st.frame_us) break;
         if (s->flags & NV50_SCREENF_NATIVE) {
@@ -685,7 +697,12 @@ static void win_blank(struct icd_win *w, const struct nv50_screen *s, const stru
         now = glv_time_us();
         if (st.line >= start || st.line < end) {
             since = st.line >= start ? st.line - start : st.line + st.total - start;
-            w->t_blank = now - (u64)since * st.frame_us / st.total;
+            {
+                u64 blank = now - (u64)since * st.frame_us / st.total;
+                /* in time for its blank and still a frame later: the poll lost the processor over it */
+                if (target && now0 <= target + frame / 8 + frame / 2 && blank > target + frame / 8 + frame / 2) w->vs_missed++;
+                w->t_blank = blank;
+            }
             return;
         }
         if (now >= limit) break;
