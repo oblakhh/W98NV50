@@ -5,10 +5,11 @@
  * GDI's pixel-format functions, the system's OPENGL32.DLL, and whatever
  * driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic] ...
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic | aniso:forced] ...
  *
- *   basic, xform, raster, read, tex, swap, and G8's arrays, cva, mtex,
- *   envadd, clip, stencil, bgra   the scene groups (gl/tests/scenes.h), each
+ *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
+ *   envadd, clip, stencil, bgra, G10's fog, fogdist, aniso
+ *            the scene groups (gl/tests/scenes.h), each
  *            on three windows as gl-gpu's three configurations: 64x48 and
  *            67x53 on pixel format 1 (depth 24, stencil 8), 67x53 on format
  *            3 (depth 16); the colour format is the desktop's. The
@@ -54,6 +55,10 @@
  *            written and not kicked, once inside glBegin; each time the
  *            VxD's buffer objects and channels (BO_STATS) come back to
  *            what they were before the child
+ *   aniso:forced  the driver's forced anisotropy (G10): the tab's aniso
+ *            set to 16 (SETTINGS_SET), the aniso group on the three
+ *            windows with the models taking it, the settings put back.
+ *            The other runs take the setting as found
  *   generic  for the switch GlOff = 1: no ICD format is listed and a
  *            context's renderer is "GDI Generic" (then nothing else runs)
  *   none:    every scene group, pf, swap, share
@@ -75,6 +80,7 @@
 static unsigned fails, checks;
 static HMODULE ogl;
 static HINSTANCE inst;
+static int scene_aniso;                 /* the tab's forced anisotropy the scenes' models take (gls.aniso_force) */
 
 static HGLRC (WINAPI *p_wglCreateContext)(HDC);
 static BOOL (WINAPI *p_wglMakeCurrent)(HDC, HGLRC);
@@ -236,6 +242,7 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
     x->e.w = w;
     x->e.h = h;
     x->e.print = print;
+    x->e.aniso_force = scene_aniso;
     if (p_wglGetProcAddress) {          /* WGL_EXT_swap_control, when the driver hands it out (swap/interval) */
         x->e.SwapIntervalEXT = (void *)p_wglGetProcAddress("wglSwapIntervalEXT");
         x->e.GetSwapIntervalEXT = (void *)p_wglGetProcAddress("wglGetSwapIntervalEXT");
@@ -844,6 +851,35 @@ static void swap_interval(void)
     close_window(&x);
 }
 
+/* the driver's anisotropy, forced from the tab (G10): set to 16, the
+ * aniso scenes judged with it, put back */
+static void aniso_forced(void)
+{
+    static const char *const an[1] = { "aniso" };
+    struct nv50_settings saved, s, got;
+    DWORD e;
+    if ((e = vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) != 0) {
+        check(0, "aniso:forced: SETTINGS_GET (error %lu)", e);
+        return;
+    }
+    s = saved;
+    s.aniso = 16;
+    if ((e = vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got)) != 0 || got.aniso != 16) {
+        check(0, "aniso:forced: SETTINGS_SET aniso 16 (error %lu, reads %lu)", e, (DWORD)got.aniso);
+        return;
+    }
+    Sleep(300);                         /* the driver reads the settings at most every 250 ms */
+    scene_aniso = 16;
+    out("info aniso:forced: the tab's anisotropy 16 (was %lu)", (DWORD)saved.aniso);
+    run_scenes(64, 48, 1, an, 1);
+    run_scenes(67, 53, 1, an, 1);
+    run_scenes(67, 53, 3, an, 1);
+    scene_aniso = (int)saved.aniso;
+    e = vxd_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got);
+    check(e == 0 && got.aniso == saved.aniso, "aniso:forced: the settings are back (anisotropy %lu; error %lu)",
+          (DWORD)got.aniso, e);
+}
+
 static LONG set_mode(DWORD w, DWORD h, DWORD bpp)
 {
     DEVMODEA dm;
@@ -1285,6 +1321,7 @@ void WINAPI _start(void)
     const char *swap_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
+    int want_aniso_forced = 0;
     char *p;
     inst = GetModuleHandleA(NULL);
     lstrcpynA(cmd, GetCommandLineA(), sizeof cmd);
@@ -1311,6 +1348,7 @@ void WINAPI _start(void)
         else if (is(argv[i], "crash")) want_crash = 1;
         else if (is(argv[i], "crash-child")) child = 1;
         else if (is(argv[i], "crash-child-begin")) child = 2;
+        else if (is(argv[i], "aniso:forced")) want_aniso_forced = 1;
         else scenes[nscenes++] = argv[i];
     }
     all = others == 0;
@@ -1339,6 +1377,11 @@ void WINAPI _start(void)
         generic();
         goto done;
     }
+    {   /* the tab's anisotropy as found: the aniso models take it (G10) */
+        struct nv50_settings st;
+        if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &st, sizeof st)) scene_aniso = (int)st.aniso;
+        if (scene_aniso) out("info the driver forces anisotropy %d (the tab): the aniso scenes take it", scene_aniso);
+    }
     if (all || nscenes) {
         /* gl-gpu's three configurations; the colour format is the desktop's */
         run_scenes(64, 48, 1, scenes, nscenes);
@@ -1349,6 +1392,7 @@ void WINAPI _start(void)
     if (all || want_swap) swap(swap_only);
     if (all || want_share) share();
     if (want_crash) crash();
+    if (want_aniso_forced) aniso_forced();
 done:
     if (mode) {
         ChangeDisplaySettingsA(NULL, 0);

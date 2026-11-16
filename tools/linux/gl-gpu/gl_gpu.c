@@ -5,13 +5,17 @@
  * of gl/tests/scenes.c run through it, read back with glReadPixels.
  *
  *   build/gl-gpu [group|group/name ...]   the scenes (basic, xform, raster,
- *                                         read, tex, and G8's arrays, cva,
- *                                         mtex, envadd, clip, stencil, bgra;
+ *                                         read, tex, G8's arrays, cva,
+ *                                         mtex, envadd, clip, stencil, bgra,
+ *                                         G10's fog, fogdist, aniso;
  *                                         none: all) in three
  *                                         configurations, then `present`;
  *                                         with tex, tex/wrap once more with
  *                                         GL_OPT_CLAMP_SPEC (gl32's
- *                                         GlClampSpec: GL_CLAMP to the letter)
+ *                                         GlClampSpec: GL_CLAMP to the letter);
+ *                                         with aniso (G10), the aniso group
+ *                                         once more with the driver's
+ *                                         anisotropy forced to 16 (gl_os.aniso)
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -159,6 +163,11 @@ static gl_proc xproc(void *ctx, const char *name)
     return gl_drv_get_proc(name);
 }
 
+/* the driver's forced anisotropy (gl_os.aniso; gl32: the tab's setting):
+ * 0, and 16 for aniso's forced configuration */
+static u32 forced_aniso;
+static u32 aniso(void *ctx) { (void)ctx; return forced_aniso; }
+
 static void say(int ok, const char *what)
 {
     checks++;
@@ -166,13 +175,14 @@ static void say(int ok, const char *what)
     printf("gl-gpu: %s %s\n", ok ? "ok  " : "FAIL", what);
 }
 
-struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; };
+struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; u32 aniso; };
 static const struct config configs[] = {
-    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0 },
-    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8", 0 },
-    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16", 0 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0, 0 },
+    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8", 0, 0 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16", 0, 0 },
 };
-static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1 };
+static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1, 0 };
+static const struct config aniso_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 aniso forced 16", 0, 16 };
 
 static int run_config(const struct config *k, const char *const *only, unsigned nonly)
 {
@@ -199,7 +209,10 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     e.SwapIntervalEXT = (int (GLAPIENTRY *)(int))gl_drv_get_proc("wglSwapIntervalEXT");
     e.GetSwapIntervalEXT = (int (GLAPIENTRY *)(void))gl_drv_get_proc("wglGetSwapIntervalEXT");
     e.clamp_spec = k->clamp_spec;
+    e.aniso_force = (int)k->aniso;
+    forced_aniso = k->aniso;
     gls_run(&e, only, nonly);
+    forced_aniso = 0;
     checks += e.checks;
     fails += e.fails;
     gl_drv_make_current(NULL, NULL);
@@ -318,6 +331,7 @@ int main(int argc, char **argv)
     os.wait = wait;
     os.passed = passed;
     os.time_us = time_us;
+    os.aniso = aniso;
     os.options = GL_OPT_EXT_TEST;       /* the pending extensions' scenes (caps.c) */
     if (gl_drv_open(&os)) {
         printf("gl-gpu: FAIL gl_drv_open\n");
@@ -338,6 +352,14 @@ int main(int argc, char **argv)
             break;
         }
         run_config(&clamp_config, wrap, 1);
+        break;
+    }
+    /* the driver's forced anisotropy (the tab's aniso 16): the aniso group once more */
+    for (i = 1; !gl_drv_lost() && (argc < 2 || i < (unsigned)argc); i++) {
+        static const char *const an[1] = { "aniso" };
+        if (argc >= 2 && strncmp(argv[i], "aniso", 5)) continue;
+        if (argc >= 2) run_config(&aniso_config, (const char *const *)&argv[i], 1);
+        else run_config(&aniso_config, an, 1);
         break;
     }
     if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
