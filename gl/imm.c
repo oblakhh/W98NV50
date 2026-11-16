@@ -131,8 +131,23 @@ void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLflo
     gl_set_texcoord(c, 0, s, t, r, q);
 }
 
+/* The target is GL_TEXTUREi_ARB; a unit's number (0, 1) is taken as its
+ * enum, logged once a context: Quake III's immediate path (r_primitives 3,
+ * code/renderer/tr_shade.c R_ArrayElementDiscrete) passes 0 and 1, and
+ * GL_INVALID_ENUM left both units' coordinates stale (multitextured
+ * surfaces dark or wrongly textured, docs/compat.md). Mesa's immediate
+ * mode takes any target's low three bits without an error
+ * (vbo_attrib_tmp.h); gl/ only the unit numbers it has. */
 void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
 {
+    if (target < GL_TEX_UNITS) {
+        if (!(c->logged & GL_LOG_UNITNUM)) {
+            c->logged |= GL_LOG_UNITNUM;
+            gl_log("glMultiTexCoordARB with target %u: taken as GL_TEXTURE%u_ARB (Quake III's r_primitives 3)", target,
+                   target);
+        }
+        target += GL_TEXTURE0_ARB;
+    }
     if (target < GL_TEXTURE0_ARB || target >= GL_TEXTURE0_ARB + GL_TEX_UNITS) {
         gl_error(c, GL_INVALID_ENUM);
         return;

@@ -272,6 +272,7 @@ struct gl_context {
 #define GL_LOG_EDGE     0x1000u     /* edge flags (arrays and glEdgeFlag) not drawn */
 #define GL_LOG_LISTS    0x2000u     /* glCallList(s): no display list is ever defined */
 #define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
+#define GL_LOG_UNITNUM  0x8000u     /* glMultiTexCoordARB with a unit's number as its target */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
