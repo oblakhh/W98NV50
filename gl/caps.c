@@ -120,16 +120,16 @@ static const struct gl_ext exts[] = {
      * whose end is below its start (arrays/range;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_draw_range_elements", "arrays/range", NULL },
+    /* GL_FOG_DISTANCE_MODE_NV in glFog and glGet: EYE_RADIAL_NV on a
+     * plane in small quads, EYE_PLANE's signed z in front of and across
+     * the eye plane, EYE_PLANE_ABSOLUTE_NV (the default), the errors
+     * (fogdist; G10: card B, the VM at 32 and 16 bpp) */
+    { "GL_NV_fog_distance", "fogdist", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    /* GL_FOG_DISTANCE_MODE_NV in glFog and glGet: EYE_RADIAL_NV,
-     * EYE_PLANE, EYE_PLANE_ABSOLUTE_NV (the default) through the
-     * generators' fog distance (ffmap.c); fogdist's scenes (G10, host
-     * only so far) */
-    { "GL_NV_fog_distance", "fogdist", NULL },
     /* GL_TEXTURE_MAX_ANISOTROPY_EXT per texture into the TSC entry
      * (tex.c aniso_of, with the driver's forced level), glGet and
      * glGetTexParameter of it; aniso's scenes (G10, host only so far) */
