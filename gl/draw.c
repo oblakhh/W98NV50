@@ -317,6 +317,7 @@ int gl_validate(struct gl_context *c)
     if (dirty & GL_D_PSCONST) c->stat.psconst++;
     if (dirty & GL_D_VTXBIND) gl_scr.vb_imm = 0;   /* bound again by the next immediate draw */
     c->dirty = 0;
+    dr->ms_dirty = 1;                   /* a draw follows: forced FSAA resolves before the next copy out (fb.c) */
     return 1;
 }
 

@@ -380,7 +380,12 @@ struct gl_context {
 
 struct gl_drawable {
     struct gl_drawable_desc d;
-    struct gl_bo color, zeta;
+    struct gl_bo color, zeta;       /* colour: the picture copies out read (at 1x also drawn into); zeta at ms */
+    struct gl_bo msc, tmp;          /* forced FSAA (G11, fb.c): the multisampled colour buffer drawn into, the
+                                     * 8x resolve's 2w x h intermediate; none at 1x */
+    u32 ms, ms_x, ms_y;             /* samples a pixel (1, 2, 4, 8) and the block a pixel takes (core/msaa.h) */
+    u32 ms_dirty;                   /* drawn into since the last resolve into `color` (fb.c gl_fb_resolve) */
+    u64 bytes;                      /* VRAM the buffers take */
     u32 format;                     /* NV_G80_SURFACE_FORMAT_* */
     u32 bpp;                        /* bytes a pixel */
     u32 last_seq;                   /* fence of the last kick that used the buffers */
@@ -388,6 +393,11 @@ struct gl_drawable {
     u32 front_batch, front_cur;     /* the batch and the pushbuffer word at the last front present (fb.c) */
     u32 fresh;                      /* buffers not yet written: gl_fb_bind clears them once (fb.c) */
 };
+
+/* forced FSAA (G11, fb.c): the VRAM kept free beside a drawable's
+ * multisampled buffers, for the textures the program loads after making
+ * its window (gl_os.vram_free); a level that leaves less falls back */
+#define GL_FSAA_RESERVE (128ull << 20)
 
 /* a compiled fixed-function program in the code segments */
 #define GL_MAX_PROGS 128
@@ -570,6 +580,10 @@ int gl_caps_has_ext(const char *name);
 int  gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h);
 void gl_fb_free(struct gl_drawable *dr);
 void gl_fb_bind(struct gl_drawable *dr);   /* targets and zeta on the channel */
+/* forced FSAA: the multisampled colour buffer resolved into the
+ * drawable's single-sampled one if something was drawn since the last
+ * time; nothing at 1x */
+void gl_fb_resolve(struct gl_drawable *dr);
 /* glFlush/glFinish while the draw buffer is the front one: shows the
  * drawable through the shell's hook if something was sent since the last
  * time, and kicks; 1: done, everything is kicked; 0: not the front buffer

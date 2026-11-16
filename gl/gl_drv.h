@@ -51,6 +51,11 @@ struct gl_drawable *gl_drv_drawable_create(const struct gl_drawable_desc *d);
  * contents undefined; 0, or non-zero (the old buffers stay) */
 int  gl_drv_drawable_resize(struct gl_drawable *dr, u32 width, u32 height);
 void gl_drv_drawable_destroy(struct gl_drawable *dr);   /* not while a current context draws into it */
+/* the samples a pixel the drawable's buffers hold: 1, or the driver's
+ * forced FSAA level they were made at (2, 4, 8; G11: gl_os.fsaa, perhaps
+ * lowered to what fits). The application sees one sample a pixel: the
+ * copies out (the swap, glReadPixels) resolve */
+u32  gl_drv_drawable_samples(const struct gl_drawable *dr);
 
 /* c draws into dr from now on (both NULL: no current context). A context
  * made current for the first time gets its viewport and scissor box set to

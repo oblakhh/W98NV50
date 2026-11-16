@@ -27,6 +27,8 @@ struct gl_bo {
 };
 
 #define GL_BO_CPU   1u          /* map for the CPU (write-combined VRAM through BAR1) */
+#define GL_BO_COMPRESS 2u       /* compressed (api.h NV50_BO_FLAG_COMPRESS: tag cells, never CPU-mapped; the
+                                 * VxD maps it uncompressed when it has no cells left) */
 
 /* gl_os.options: the shell's switches (gl32: HKLM\Software\nvlegacy\nv50) */
 #define GL_OPT_CLAMP_SPEC 1u    /* GlClampSpec = 1: GL_CLAMP to GL 1.1's letter, the border colour blended in
@@ -80,6 +82,17 @@ struct gl_os {
      * fresh as nv50hal.dll does (SETTINGS_GET at most every 250 ms). May
      * be NULL: nothing is forced */
     u32   (*aniso)(void *ctx);
+    /* the driver's forced full-scene antialiasing (the tab's setting, api.h
+     * nv50_settings.fsaa: 0 = the application's, else 2, 4 or 8 samples a
+     * pixel), asked when a drawable's buffers are made (created or
+     * resized): the shell reads the settings afresh. May be NULL: nothing
+     * is forced (G11, fb.c) */
+    u32   (*fsaa)(void *ctx);
+    /* the VRAM a drawable's multisampled buffers may still take, in bytes
+     * (gl32: the VxD's heap less every buffer object that exists now and
+     * a margin), or ~0 when the shell cannot tell; asked before a forced
+     * level's buffers are made. May be NULL: unknown (G11) */
+    u64   (*vram_free)(void *ctx);
     u32   options;              /* GL_OPT_*, read at gl_drv_open */
 };
 

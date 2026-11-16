@@ -12,7 +12,11 @@
  * rounding) and on the Z32_S8_X24_FLOAT zeta buffer (the depth float and
  * the stencil byte, laid out as gl/fb.c reads them), the 2D engine's
  * unscaled blit (pitch-linear or block-linear tile mode 0 on either side)
- * and M2MF's copies (G9). Nothing else is drawn; but every draw's vertex fetch is
+ * and M2MF's copies (G9); G11: the clears reach every sample of a
+ * multisampled target (MULTISAMPLE_MODE's block per pixel), and the 2D
+ * engine's bilinear blit (the multisample resolve: 32.32 steps and origin,
+ * corner origin, the four nearest texel centres weighted, clamped at the
+ * edges, rounded) is carried out. Nothing else is drawn; but every draw's vertex fetch is
  * carried out (fake_draw): what each of the 16 attributes delivers for
  * each vertex the draw takes, from the arrays and constants the methods
  * bound, as docs/hw/3d.md and Mesa's nv50_vbo.c describe the fetch.
@@ -57,6 +61,11 @@ struct fake {
     u32 m2mf;                       /* M2MF copies carried out (bad ones count in bad_blits) */
     struct fake_draw draw;          /* the last draw's vertex fetch */
     u32 aniso;                      /* what gl_os.aniso answers: the driver's forced anisotropy */
+    u32 fsaa;                       /* what gl_os.fsaa answers: the driver's forced FSAA (G11) */
+    u64 vram_free;                  /* what gl_os.vram_free answers; 0: ~0 (unknown) */
+    u32 vram_asked;                 /* how often gl_os.vram_free was asked */
+    u32 fail_kind;                  /* bo_alloc of this PTE kind fails (0: none) */
+    u32 bilinear;                   /* bilinear 2D blits carried out (G11's resolves) */
     int in_draw;
 };
 
@@ -75,5 +84,8 @@ void *fake_cpu(struct fake *f, gpu_addr a);
 u64  fake_surf_off(u32 pitch, u32 bpp, u32 tile_mode, u32 x, u32 y);
 /* the live buffer objects (BO_FREE not yet called) */
 u32  fake_live_bos(void);
+/* the live buffer object at GPU address a: its kind, GL_BO_* flags and
+ * size; 0, or non-zero (none) */
+int  fake_bo_info(gpu_addr a, u32 *kind, u32 *flags, u64 *size);
 
 #endif

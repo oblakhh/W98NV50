@@ -21,7 +21,7 @@
 static u32 ring[RING_WORDS], ib[IB_N * 2], ctrl[0x2000 / 4], fence_page[1024];
 static struct pb pb;
 
-struct fbo { gpu_addr gpu; u64 size; u8 *cpu; u32 handle; u32 kind; };
+struct fbo { gpu_addr gpu; u64 size; u8 *cpu; u32 handle; u32 kind, flags; };
 static struct fbo bos[4096];
 static u32 nbos, next_handle;
 static gpu_addr next_va;
@@ -67,16 +67,39 @@ static u32 unorm(u32 bits_f, u32 n)
     return (u32)(f * (float)n + 0.5f);
 }
 
+/* the block a pixel takes on the targets (MULTISAMPLE_MODE: 1X1, 2X1,
+ * 2X2, 4X2; core/msaa.h) */
+static void ms_shifts(const struct fake *f, u32 *sx, u32 *sy)
+{
+    u32 mode = f->last[NV50_SUBCH_3D][NV50_3D_MULTISAMPLE_MODE / 4];
+    *sx = mode == NV50_3D_MULTISAMPLE_MODE_4X2 ? 2 : mode ? 1 : 0;
+    *sy = mode >= NV50_3D_MULTISAMPLE_MODE_2X2 ? 1 : 0;
+}
+
+/* the clear's rectangle in elements: SCREEN_SCISSOR's pixels, every
+ * sample of each (docs/hw/3d.md "Multisampling": the clear reaches every
+ * element) */
+static void clear_rect(const struct fake *f, u32 *x0, u32 *y0, u32 *x1, u32 *y1)
+{
+    const u32 *m = f->last[NV50_SUBCH_3D];
+    u32 sh = m[NV50_3D_SCREEN_SCISSOR_HORIZ / 4], sv = m[NV50_3D_SCREEN_SCISSOR_VERT / 4], sx, sy;
+    ms_shifts(f, &sx, &sy);
+    *x0 = (sh & 0xffff) << sx;
+    *x1 = *x0 + ((sh >> 16) << sx);
+    *y0 = (sv & 0xffff) << sy;
+    *y1 = *y0 + ((sv >> 16) << sy);
+}
+
 static void do_clear(struct fake *f, u32 mode)
 {
     const u32 *m = f->last[NV50_SUBCH_3D];
     gpu_addr rt = (u64)m[NV50_3D_RT_ADDRESS_HIGH(0) / 4] << 32 | m[NV50_3D_RT_ADDRESS_HIGH(0) / 4 + 1];
     u32 fmt = m[NV50_3D_RT_FORMAT(0) / 4], bpp = bpp_of(fmt), w = m[NV50_3D_RT_HORIZ(0) / 4] & 0x0fffffff;
-    u32 sh = m[NV50_3D_SCREEN_SCISSOR_HORIZ / 4], sv = m[NV50_3D_SCREEN_SCISSOR_VERT / 4];
-    u32 x0 = sh & 0xffff, x1 = x0 + (sh >> 16), y0 = sv & 0xffff, y1 = y0 + (sv >> 16), x, y;
+    u32 x0, x1, y0, y1, x, y;
     u32 pitch = (w * bpp + 63) & ~63u;
     u8 *base = (u8 *)fake_cpu(f, rt);
     const u32 *cc = &m[NV50_3D_CLEAR_COLOR(0) / 4];
+    clear_rect(f, &x0, &y0, &x1, &y1);
     if (!base || !(mode & 0x3c)) return;
     for (y = y0; y < y1; y++)
         for (x = x0; x < x1; x++) {
@@ -105,9 +128,9 @@ static void do_clear_zs(struct fake *f, u32 mode)
     const u32 *m = f->last[NV50_SUBCH_3D];
     gpu_addr za = (u64)m[NV50_3D_ZETA_ADDRESS_HIGH / 4] << 32 | m[NV50_3D_ZETA_ADDRESS_LOW / 4];
     u32 w = m[NV50_3D_ZETA_HORIZ / 4], pitch = (w * 8 + 63) & ~63u;
-    u32 sh = m[NV50_3D_SCREEN_SCISSOR_HORIZ / 4], sv = m[NV50_3D_SCREEN_SCISSOR_VERT / 4];
-    u32 x0 = sh & 0xffff, x1 = x0 + (sh >> 16), y0 = sv & 0xffff, y1 = y0 + (sv >> 16), x, y;
+    u32 x0, x1, y0, y1, x, y;
     u8 *base = (u8 *)fake_cpu(f, za);
+    clear_rect(f, &x0, &y0, &x1, &y1);
     if (!base || !m[NV50_3D_ZETA_ENABLE / 4] || !(mode & (NV50_3D_CLEAR_BUFFERS_Z | NV50_3D_CLEAR_BUFFERS_S))) return;
     if (m[NV50_3D_ZETA_FORMAT / 4] != NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT) {
         f->bad_blits++;
@@ -149,6 +172,76 @@ static void do_m2mf(struct fake *f)
     f->m2mf++;
 }
 
+/* one channel of a texel as a value of `bits` bits, and back */
+static u32 chan_get(const u8 *p, u32 bpp, u32 k, u32 *bits)
+{
+    if (bpp == 4) {
+        *bits = 8;
+        return p[k];
+    } else {
+        u32 v = (u32)p[0] | (u32)p[1] << 8;     /* B5G6R5: k 0 blue, 1 green, 2 red */
+        *bits = k == 1 ? 6 : 5;
+        return k == 0 ? v & 31u : k == 1 ? (v >> 5) & 63u : v >> 11;
+    }
+}
+
+static void chan_put(u8 *p, u32 bpp, u32 k, u32 q)
+{
+    if (bpp == 4) {
+        p[k] = (u8)q;
+    } else {
+        u32 v = (u32)p[0] | (u32)p[1] << 8;
+        if (k == 0) v = (v & ~31u) | q;
+        else if (k == 1) v = (v & ~(63u << 5)) | q << 5;
+        else v = (v & 0x07ffu) | q << 11;
+        p[0] = (u8)v;
+        p[1] = (u8)(v >> 8);
+    }
+}
+
+/* The bilinear blit (FILTER_BILINEAR, ORIGIN_CORNER): destination
+ * element (dx + i, dy + j) samples the source at (SRC_X + i DU, SRC_Y +
+ * j DV) in elements from the source's corner (core/msaa.h: the resolve
+ * puts it at the centre of each pixel's block); the four texels whose
+ * centres surround it, weighted, clamped at the surface's edges, each
+ * channel rounded to its bits. Enough for the resolve's exact box means. */
+static void do_blit_bilinear(struct fake *f, u8 *d, int dlin, u32 dpitch, u32 dth, const u8 *s, int slin, u32 spitch,
+                             u32 sth, u32 bpp)
+{
+    const u32 *m = f->last[NV50_SUBCH_2D];
+    u32 dx = m[NV50_2D_BLIT_DST_X / 4], dy = m[NV50_2D_BLIT_DST_Y / 4];
+    u32 w = m[NV50_2D_BLIT_DST_W / 4], h = m[NV50_2D_BLIT_DST_H / 4], i, j, k;
+    u32 sw = m[NV50_2D_SRC_WIDTH / 4], shh = m[NV50_2D_SRC_HEIGHT / 4];
+    double du = m[NV50_2D_BLIT_DU_DX_INT / 4] + m[NV50_2D_BLIT_DU_DX_FRACT / 4] / 4294967296.0;
+    double dv = m[NV50_2D_BLIT_DV_DY_INT / 4] + m[NV50_2D_BLIT_DV_DY_FRACT / 4] / 4294967296.0;
+    double sx = (s32)m[NV50_2D_BLIT_SRC_X_INT / 4] + m[NV50_2D_BLIT_SRC_X_FRACT / 4] / 4294967296.0;
+    double sy = (s32)m[NV50_2D_BLIT_SRC_Y_INT / 4] + m[NV50_2D_BLIT_SRC_Y_FRACT / 4] / 4294967296.0;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++) {
+            double u = sx + i * du - 0.5, v = sy + j * dv - 0.5, fu, fv;
+            int x0 = (int)(u + 1024.0) - 1024, y0 = (int)(v + 1024.0) - 1024, xs[2], ys[2], a, b;
+            u8 *o = d + surf_off(!dlin, dpitch, bpp, dx + i, dy + j, dth);
+            fu = u - x0;
+            fv = v - y0;
+            for (a = 0; a < 2; a++) {
+                xs[a] = x0 + a < 0 ? 0 : x0 + a >= (int)sw ? (int)sw - 1 : x0 + a;
+                ys[a] = y0 + a < 0 ? 0 : y0 + a >= (int)shh ? (int)shh - 1 : y0 + a;
+            }
+            for (k = 0; k < (bpp == 4 ? 4u : 3u); k++) {
+                double acc = 0.0;
+                u32 bits = 8;
+                for (b = 0; b < 2; b++)
+                    for (a = 0; a < 2; a++) {
+                        const u8 *t = s + surf_off(!slin, spitch, bpp, (u32)xs[a], (u32)ys[b], sth);
+                        double wgt = (a ? fu : 1.0 - fu) * (b ? fv : 1.0 - fv);
+                        acc += wgt * chan_get(t, bpp, k, &bits);
+                    }
+                chan_put(o, bpp, k, (u32)(acc + 0.5));
+            }
+        }
+    f->bilinear++;
+}
+
 static void do_blit(struct fake *f)
 {
     const u32 *m = f->last[NV50_SUBCH_2D];
@@ -168,6 +261,20 @@ static void do_blit(struct fake *f)
     if (slin) sth = 0;
     if (!d || !s || m[NV50_2D_SRC_FORMAT / 4] != m[NV50_2D_DST_FORMAT / 4]) {
         f->bad_blits++;
+        return;
+    }
+    if ((m[NV50_2D_BLIT_CONTROL / 4] & NV50_2D_BLIT_CONTROL_FILTER_BILINEAR) == NV50_2D_BLIT_CONTROL_FILTER_BILINEAR) {
+        if (!(m[NV50_2D_BLIT_CONTROL / 4] & NV50_2D_BLIT_CONTROL_ORIGIN_CORNER)) {
+            f->bad_blits++;                 /* the resolve's origin is the corner (core/msaa.c) */
+            return;
+        }
+        do_blit_bilinear(f, d, dlin, dpitch, dth, s, slin, spitch, sth, bpp);
+        f->blits++;
+        return;
+    }
+    if (m[NV50_2D_BLIT_DU_DX_INT / 4] != 1 || m[NV50_2D_BLIT_DV_DY_INT / 4] != 1 || m[NV50_2D_BLIT_DU_DX_FRACT / 4] ||
+        m[NV50_2D_BLIT_DV_DY_FRACT / 4]) {
+        f->bad_blits++;                     /* a scaled point-sampled blit: not modelled */
         return;
     }
     for (y = 0; y < h; y++)
@@ -375,12 +482,14 @@ static int bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo *o
     f->nbo_calls++;
     memset(out, 0, sizeof *out);
     if ((f->fail_bo && f->nbo_calls >= (u32)f->fail_bo) || nbos == sizeof bos / sizeof bos[0]) return 1;
+    if (f->fail_kind && memtype == f->fail_kind) return 1;
     b = &bos[nbos++];
     b->cpu = (u8 *)calloc(1, (size_t)size);
     if (!b->cpu) return 1;
     b->size = size;
     b->gpu = next_va;
     b->kind = memtype;
+    b->flags = flags;
     b->handle = ++next_handle;
     next_va += (size + 0xffff) & ~0xffffull;
     out->handle = b->handle;
@@ -428,6 +537,14 @@ static int wait(void *ctx, u32 seq) { (void)ctx; (void)seq; return 0; }
 static int passed(void *ctx, u32 seq) { (void)ctx; (void)seq; return 1; }
 static u64 time_us(void *ctx) { (void)ctx; return 0; }
 static u32 aniso(void *ctx) { return ((struct fake *)ctx)->aniso; }
+static u32 fsaa(void *ctx) { return ((struct fake *)ctx)->fsaa; }
+
+static u64 vram_free(void *ctx)
+{
+    struct fake *f = (struct fake *)ctx;
+    f->vram_asked++;
+    return f->vram_free ? f->vram_free : ~0ull;
+}
 
 void fake_init(struct fake *f)
 {
@@ -447,6 +564,21 @@ void fake_init(struct fake *f)
     f->os.passed = passed;
     f->os.time_us = time_us;
     f->os.aniso = aniso;
+    f->os.fsaa = fsaa;
+    f->os.vram_free = vram_free;
+}
+
+int fake_bo_info(gpu_addr a, u32 *kind, u32 *flags, u64 *size)
+{
+    u32 i;
+    for (i = 0; i < nbos; i++)
+        if (bos[i].cpu && bos[i].gpu == a) {
+            if (kind) *kind = bos[i].kind;
+            if (flags) *flags = bos[i].flags;
+            if (size) *size = bos[i].size;
+            return 0;
+        }
+    return 1;
 }
 
 u32 fake_live_bos(void)
