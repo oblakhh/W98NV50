@@ -4,13 +4,15 @@
  * channel whose submissions are decoded on the spot.
  *
  * The decoder keeps, per subchannel, the last value written to each method
- * and a log of every (subchannel, method, value) in order. Two operations
- * are carried out on the buffers, so clears and read-backs can be checked
- * end to end without a card: the 3D class's CLEAR_BUFFERS on colour target
- * 0 (the colour channels named, inside SCREEN_SCISSOR, block-linear tile
- * mode 0, BGRA8 or B5G6R5, the float to unorm conversion rounding) and the
- * 2D engine's unscaled blit (pitch-linear or block-linear tile mode 0 on
- * either side). Nothing else is drawn; but every draw's vertex fetch is
+ * and a log of every (subchannel, method, value) in order. Three
+ * operations are carried out on the buffers, so clears and read-backs can
+ * be checked end to end without a card: the 3D class's CLEAR_BUFFERS on
+ * colour target 0 (the colour channels named, inside SCREEN_SCISSOR,
+ * block-linear tile mode 0, BGRA8 or B5G6R5, the float to unorm conversion
+ * rounding) and on the Z32_S8_X24_FLOAT zeta buffer (the depth float and
+ * the stencil byte, laid out as gl/fb.c reads them), the 2D engine's
+ * unscaled blit (pitch-linear or block-linear tile mode 0 on either side)
+ * and M2MF's copies (G9). Nothing else is drawn; but every draw's vertex fetch is
  * carried out (fake_draw): what each of the 16 attributes delivers for
  * each vertex the draw takes, from the arrays and constants the methods
  * bound, as docs/hw/3d.md and Mesa's nv50_vbo.c describe the fetch.
@@ -52,6 +54,7 @@ struct fake {
     int fail_bo;                    /* bo_alloc fails from this call on (0: never) */
     u32 nbo_calls;
     u32 blits, bad_blits;           /* 2D blits carried out; refused (no memory behind an address, formats differ) */
+    u32 m2mf;                       /* M2MF copies carried out (bad ones count in bad_blits) */
     struct fake_draw draw;          /* the last draw's vertex fetch */
     int in_draw;
 };

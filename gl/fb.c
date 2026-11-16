@@ -13,7 +13,8 @@
  * block-linear colour buffer to a pitch-linear surface (pushbuf/pb_nv50.c;
  * shader-gpu rtcopy, docs/hw/2d.md, 2026-11-03), after
  * GRAPH_SERIALIZE so the frame's 3D writes have landed (hal32/d3d/zpass.c
- * does the same before its copies out).
+ * does the same before its copies out). Depth and stencil (G9) come out of
+ * the depth/stencil buffer by M2MF, raw, after the same serialisation.
  *
  * The front buffer (4.5): there is none; glDrawBuffer(GL_FRONT) draws into
  * the back buffer and glFlush/glFinish hand the drawable to the shell
@@ -240,10 +241,153 @@ static void pack_px(GLenum format, const GLubyte px[4], GLfloat out[4])
     }
 }
 
+/* ------------------------------------------------------------ depth and stencil read-back (G9) */
+
+/* An element of the depth/stencil buffer (Z32_S8_X24_FLOAT, kind 0x60) as
+ * M2MF copies it out of the block-linear buffer: 8 bytes, the depth a
+ * float in the first four, the stencil index in the fifth (docs/hw/3d.md
+ * "Depth and stencil", measured by gl-gpu read/depth and read/stencil). */
+#define ZS_BYTES 8u
+#define ZS_Z     0u
+#define ZS_S     4u
+
+/* bytes of an element of `type` for depth and stencil data (4.3.2; GL_BITMAP
+ * is no element type here) */
+static u32 zs_esize(GLenum type)
+{
+    switch (type) {
+    case GL_UNSIGNED_BYTE: case GL_BYTE: return 1;
+    case GL_UNSIGNED_SHORT: case GL_SHORT: return 2;
+    case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: return 4;
+    }
+    return 0;
+}
+
+/* a non-negative double below 2^32 to the nearest u32 below it (no
+ * unsigned conversion: gl/ has no C runtime for one) */
+static u32 trunc_u32(double v)
+{
+    if (v >= 4294967295.0) return 0xffffffffu;
+    if (v >= 2147483648.0) return (u32)(s32)(v - 2147483648.0) + 0x80000000u;
+    return (u32)(s32)v;
+}
+
+/* a depth value as `type` (4.3.2 "Final Conversion"): clamped to [0, 1]
+ * (a NaN reads 0), then table 4.7: c (2^n - 1) for the unsigned types and
+ * ((2^n - 1) c - 1) / 2 for the signed ones, rounded to the nearest */
+static void put_depth(u8 *dst, GLenum type, GLfloat z)
+{
+    double c = z > 0.0f ? (z < 1.0f ? (double)z : 1.0) : 0.0;
+    GLfloat f;
+    u8 b;
+    s8 sb;
+    u16 us;
+    s16 ss;
+    u32 ui;
+    s32 si;
+    switch (type) {
+    case GL_FLOAT: f = (GLfloat)c; memcpy(dst, &f, 4); return;
+    case GL_UNSIGNED_BYTE: b = (u8)trunc_u32(c * 255.0 + 0.5); *dst = b; return;
+    case GL_BYTE: sb = (s8)trunc_u32(c * 127.5); memcpy(dst, &sb, 1); return;     /* ((255 c - 1) / 2) + 1/2 */
+    case GL_UNSIGNED_SHORT: us = (u16)trunc_u32(c * 65535.0 + 0.5); memcpy(dst, &us, 2); return;
+    case GL_SHORT: ss = (s16)trunc_u32(c * 32767.5); memcpy(dst, &ss, 2); return;
+    case GL_UNSIGNED_INT: ui = trunc_u32(c * 4294967295.0 + 0.5); memcpy(dst, &ui, 4); return;
+    case GL_INT: si = (s32)trunc_u32(c * 2147483647.5); memcpy(dst, &si, 4); return;
+    }
+}
+
+/* a stencil index as `type` (4.3.2): masked to the type's bits (table
+ * 4.6), or converted to a float. Index shift, offset and the stencil map
+ * (glPixelTransfer, glPixelMap) are at their initial values: both are
+ * stubs. */
+static void put_stencil(u8 *dst, GLenum type, u32 s)
+{
+    GLfloat f;
+    u16 us;
+    u32 ui;
+    switch (type) {
+    case GL_FLOAT: f = (GLfloat)s; memcpy(dst, &f, 4); return;
+    case GL_UNSIGNED_BYTE: *dst = (u8)s; return;
+    case GL_BYTE: *dst = (u8)(s & 0x7fu); return;
+    case GL_UNSIGNED_SHORT: case GL_SHORT: us = (u16)s; memcpy(dst, &us, 2); return;
+    case GL_UNSIGNED_INT: case GL_INT: ui = s; memcpy(dst, &ui, 4); return;
+    }
+}
+
+/* glReadPixels of GL_DEPTH_COMPONENT or GL_STENCIL_INDEX: the rows are
+ * copied out of the depth/stencil buffer by M2MF (the 2D engine has no
+ * format for it; Mesa reads zeta buffers with M2MF too) into the staging
+ * buffer, the CPU converts. Quake III reads one depth at a time for its
+ * flares and the whole stencil buffer under r_measureOverdraw. */
+static void read_zs(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
+                    GLvoid *pixels)
+{
+    struct gl_drawable *dr = c->dr;
+    struct pb *p;
+    u32 esize = zs_esize(type), rowbytes, stride, align, x0, x1, g0, g1, spitch, band;
+    if (!esize) {
+        if (type == GL_BITMAP && format == GL_STENCIL_INDEX) {     /* GL 1.1 has it; nothing asks for it */
+            gl_error(c, GL_INVALID_OPERATION);
+            if (!(c->logged & GL_LOG_READBITMAP)) {
+                c->logged |= GL_LOG_READBITMAP;
+                gl_log("glReadPixels GL_STENCIL_INDEX as GL_BITMAP not implemented");
+            }
+        } else {
+            gl_error(c, GL_INVALID_ENUM);
+        }
+        return;
+    }
+    /* 4.3.2: no depth (stencil) buffer, GL_INVALID_OPERATION; the buffer
+     * underneath always has both, the pixel format says what there is */
+    if (dr && (format == GL_DEPTH_COMPONENT ? !dr->d.depth_bits : !dr->d.stencil_bits)) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return;
+    }
+    if (!pixels || !w || !h || !ready(c)) return;
+    dr = c->dr;
+    align = (u32)c->st.pack_align;
+    rowbytes = (u32)w * esize;
+    stride = esize >= align ? rowbytes : (rowbytes + align - 1) / align * align;
+    x0 = x < 0 ? 0 : (u32)x;
+    x1 = (s64)x + w > (s64)dr->d.width ? dr->d.width : (u32)(x + w);
+    g0 = y < 0 ? 0 : (u32)y;
+    g1 = (s64)y + h > (s64)dr->d.height ? dr->d.height : (u32)(y + h);
+    if (x1 <= x0 || g1 <= g0) return;
+    spitch = pitch_of(x1 - x0, ZS_BYTES);
+    band = GL_STAGING_SIZE / spitch;
+    if (band > 2047) band = 2047;       /* one M2MF line count */
+    p = gl_scr.pb;
+    while (g0 < g1) {
+        u32 n = g1 - g0 < band ? g1 - g0 : band, r, k;
+        u32 top = dr->d.height - g0 - n;
+        pb_space(p, 2 + PB_NV50_M2MF_OUT_WORDS);
+        pb_method1(p, S3D, NV50_3D_GRAPH_SERIALIZE, 0);   /* the depth and stencil writes have landed */
+        pb_nv50_m2mf_out(p, gl_scr.staging.gpu, spitch, dr->zeta.gpu, 0, dr->d.width, dr->d.height, x0, top, x1 - x0, n,
+                         ZS_BYTES);
+        if (gl_idle()) return;
+        for (r = 0; r < n; r++) {
+            u32 g = g0 + r;             /* GL row; drawable row top + n - 1 - r */
+            const u8 *src = (const u8 *)gl_scr.staging.cpu + (u64)(n - 1 - r) * spitch;
+            u8 *dst = (u8 *)pixels + (u64)(g - (u32)y) * stride + (u64)(x0 - (u32)x) * esize;
+            for (k = 0; k < x1 - x0; k++, src += ZS_BYTES, dst += esize) {
+                if (format == GL_DEPTH_COMPONENT) {
+                    GLfloat z;
+                    memcpy(&z, src + ZS_Z, 4);
+                    put_depth(dst, type, z);
+                } else {
+                    put_stencil(dst, type, src[ZS_S]);
+                }
+            }
+        }
+        g0 += n;
+    }
+}
+
 /* 4.3.2 with the pack state of table 4.5 (alignment only; row length and
- * skips are G19, state.c), GL_UNSIGNED_BYTE and GL_FLOAT colour data. The
- * first row in memory is window row y, the lowest. Pixels outside the
- * drawable are not written (their values are undefined, 4.3.2). */
+ * skips are G19, state.c): GL_UNSIGNED_BYTE and GL_FLOAT colour data, and
+ * depth and stencil data of every type but GL_BITMAP (read_zs). The first
+ * row in memory is window row y, the lowest. Pixels outside the drawable
+ * are not written (their values are undefined, 4.3.2). */
 void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type,
                     GLvoid *pixels)
 {
@@ -259,7 +403,7 @@ void gli_ReadPixels(struct gl_context *c, GLint x, GLint y, GLsizei w, GLsizei h
         return;
     }
     if (format == GL_DEPTH_COMPONENT || format == GL_STENCIL_INDEX) {
-        gl_stub_hit(GL_E_ReadPixels);   /* depth and stencil read-back: G9 */
+        read_zs(c, x, y, w, h, format, type, pixels);
         return;
     }
     if (!nc) {

@@ -1,9 +1,10 @@
 /* test_gl_read.c - glReadPixels and the copy out on the host: the fake
- * channel carries out the 3D clears and the 2D blits (fake.h), so a
- * picture made of scissored clears comes back through the block-linear
- * buffer, the staging copy, the y flip and the pack conversion of every
- * colour format and both types under every alignment; gl_drv_present
- * copies rectangles to a pitch-linear surface. */
+ * channel carries out the 3D clears, the 2D blits and M2MF's copies
+ * (fake.h), so a picture made of scissored clears comes back through the
+ * block-linear buffer, the staging copy, the y flip and the pack
+ * conversion of every colour format and both types under every alignment;
+ * depths and stencil indices (G9) through the Z32_S8_X24 buffer in every
+ * type; gl_drv_present copies rectangles to a pitch-linear surface. */
 #include "gltest.h"
 
 static const GLubyte pal[6] = { 0, 32, 64, 96, 128, 255 };
@@ -153,8 +154,6 @@ static void run(u32 color)
     CHECK(G(GetError)() == GL_INVALID_VALUE);
     G(ReadPixels)(0, 0, 1, 1, GL_COLOR_INDEX, GL_UNSIGNED_BYTE, buf);
     CHECK(G(GetError)() == GL_INVALID_OPERATION);
-    G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, buf);    /* G9 */
-    CHECK(G(GetError)() == GL_INVALID_OPERATION);
     G(ReadPixels)(0, 0, 1, 1, GL_RGBA, GL_SHORT, buf);
     CHECK(G(GetError)() == GL_INVALID_OPERATION);
     G(ReadPixels)(0, 0, 1, 1, 0x1234, GL_UNSIGNED_BYTE, buf);
@@ -212,9 +211,225 @@ static void run(u32 color)
     teardown();
 }
 
+/* ------------------------------------------------------------ depth and stencil (G9) */
+
+/* the depth and stencil of window pixel (x, y): scissored clears; the
+ * depths include values whose conversions round (1/3), the ends and a
+ * value just below 1 */
+static float zval(int x, int y)
+{
+    static const float z[7] = { 0.0f, 1.0f, 0.25f, 0.5f, 1.0f / 3.0f, 0.75f, 0.99999994f };
+    return z[(x * 3 + y * 2) % 7];
+}
+
+static int sval(int x, int y)
+{
+    static const int s[6] = { 0, 1, 0x7f, 0x80, 0xc3, 0xff };
+    return s[(x + y * 5) % 6];
+}
+
+static void paint_zs(int w, int h)
+{
+    int x, y;
+    G(Enable)(GL_SCISSOR_TEST);
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            G(Scissor)(x, y, 1, 1);
+            G(ClearDepth)(zval(x, y));
+            G(ClearStencil)(sval(x, y));
+            G(Clear)(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+        }
+    G(Disable)(GL_SCISSOR_TEST);
+}
+
+/* what a depth z reads as in `type` (4.3.2, table 4.7, rounded to the
+ * nearest), as a double to compare */
+static double want_depth(GLenum type, double c)
+{
+    switch (type) {
+    case GL_UNSIGNED_BYTE: return (double)(unsigned)(c * 255.0 + 0.5);
+    case GL_BYTE: return (double)(int)(c * 127.5);
+    case GL_UNSIGNED_SHORT: return (double)(unsigned)(c * 65535.0 + 0.5);
+    case GL_SHORT: return (double)(int)(c * 32767.5);
+    case GL_UNSIGNED_INT: return (double)(unsigned long long)(c * 4294967295.0 + 0.5);
+    case GL_INT: return (double)(long long)(c * 2147483647.5);
+    }
+    return (double)(float)c;
+}
+
+static double want_stencil(GLenum type, int s)
+{
+    return type == GL_BYTE ? (double)(s & 0x7f) : (double)s;
+}
+
+/* the element at p as `type`, as a double */
+static double elem(GLenum type, const unsigned char *p)
+{
+    unsigned short us;
+    short ss;
+    unsigned ui;
+    int si;
+    float f;
+    switch (type) {
+    case GL_UNSIGNED_BYTE: return *p;
+    case GL_BYTE: return (signed char)*p;
+    case GL_UNSIGNED_SHORT: memcpy(&us, p, 2); return us;
+    case GL_SHORT: memcpy(&ss, p, 2); return ss;
+    case GL_UNSIGNED_INT: memcpy(&ui, p, 4); return ui;
+    case GL_INT: memcpy(&si, p, 4); return si;
+    }
+    memcpy(&f, p, 4);
+    return f;
+}
+
+static void run_zs(u32 color)
+{
+    static const GLenum types[7] = { GL_UNSIGNED_BYTE, GL_BYTE, GL_UNSIGNED_SHORT, GL_SHORT, GL_UNSIGNED_INT, GL_INT,
+                                     GL_FLOAT };
+    static const u32 tsize[7] = { 1, 1, 2, 2, 4, 4, 4 };
+    static unsigned char buf[64 * 64 * 16 + 256];
+    int w = 37, h = 23, x, y;
+    u32 t, a, fmt, m2mf;
+    CHECK(setup((u32)w, (u32)h, color, 24, 8) == 0);
+    paint_zs(w, h);
+    /* Quake III's two: one depth as a float (flares), every stencil index as
+     * bytes (r_measureOverdraw) */
+    for (y = 0; y < h; y += 5)
+        for (x = 0; x < w; x += 4) {
+            float z = -1.0f;
+            G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &z);
+            CHECKF(G(GetError)() == GL_NO_ERROR && z == zval(x, y), "depth at %d,%d: %g, want %g", x, y, z, zval(x, y));
+        }
+    memset(buf, 0xcd, sizeof buf);
+    m2mf = F.m2mf;
+    G(PixelStorei)(GL_PACK_ALIGNMENT, 4);
+    G(ReadPixels)(0, 0, w, h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+    CHECK(G(GetError)() == GL_NO_ERROR && F.m2mf == m2mf + 1);
+    {
+        int bad = 0;
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) if (buf[y * 40 + x] != sval(x, y)) bad++;
+            for (x = w; x < 40; x++) if (buf[y * 40 + x] != 0xcd) bad++;   /* 37 bytes a row, aligned to 40 */
+        }
+        CHECKF(bad == 0, "stencil, all of it: %d wrong", bad);
+    }
+    /* a sub-rectangle in every type under every alignment */
+    for (fmt = 0; fmt < 2; fmt++)
+        for (t = 0; t < 7; t++)
+            for (a = 1; a <= 8; a *= 2) {
+                int rx = 5, ry = 3, rw = 11, rh = 9, bad = 0;
+                u32 es = tsize[t], row = (u32)rw * es, stride = es >= a ? row : (row + a - 1) / a * a, i;
+                memset(buf, 0xcd, sizeof buf);
+                G(PixelStorei)(GL_PACK_ALIGNMENT, (GLint)a);
+                G(ReadPixels)(rx, ry, rw, rh, fmt ? GL_STENCIL_INDEX : GL_DEPTH_COMPONENT, types[t], buf);
+                CHECK(G(GetError)() == GL_NO_ERROR);
+                for (y = 0; y < rh; y++) {
+                    for (x = 0; x < rw; x++) {
+                        double got = elem(types[t], buf + y * stride + x * es);
+                        double want = fmt ? want_stencil(types[t], sval(rx + x, ry + y))
+                                          : want_depth(types[t], zval(rx + x, ry + y));
+                        if (got != want) {
+                            if (!bad) fprintf(stderr, "  %s type %x at %d,%d: %.9g, want %.9g\n", fmt ? "stencil" : "depth",
+                                              types[t], rx + x, ry + y, got, want);
+                            bad++;
+                        }
+                    }
+                    for (i = row; i < stride; i++) if (buf[y * stride + i] != 0xcd) bad++;
+                }
+                for (i = stride * (u32)rh; i < stride * (u32)rh + 32; i++) if (buf[i] != 0xcd) bad++;
+                CHECKF(bad == 0, "%s type %x align %u: %d wrong", fmt ? "stencil" : "depth", types[t], a, bad);
+            }
+    G(PixelStorei)(GL_PACK_ALIGNMENT, 4);
+    /* the conversions at their edges, against hand-made values: 1/3 and
+     * 0.99999994 */
+    {
+        unsigned ui = 0;
+        int si = 0;
+        unsigned short us = 0;
+        signed char sb = 0;
+        float z = 0;
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++)
+                if (zval(x, y) == 1.0f / 3.0f) goto third;
+        third:
+        G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, &ui);
+        G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_INT, &si);
+        G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, &us);
+        G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_BYTE, &sb);
+        G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &z);
+        /* 1/3 as a float is 0.33333334327: x 4294967295 = 1431655807.67,
+         * x 2147483647.5 = 715827903.83, x 65535 = 21845.0007, x 127.5 = 42.5 */
+        CHECKF(ui == 1431655808u && si == 715827903 && us == 21845 && sb == 42 && z == 1.0f / 3.0f,
+               "1/3: %u %d %u %d %.9g", ui, si, us, sb, z);
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++)
+                if (zval(x, y) == 0.99999994f) goto below;
+        below:
+        G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, &ui);
+        G(ReadPixels)(x, y, 1, 1, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, &us);
+        /* 1 - 2^-24: x 4294967295 = 4294967039.0, x 65535 = 65534.996 */
+        CHECKF(ui == 4294967039u && us == 65535, "0.99999994: %u %u", ui, us);
+        CHECK(G(GetError)() == GL_NO_ERROR);
+    }
+    /* partly outside: the inside read, the outside left alone (4.3.2) */
+    {
+        int bad = 0, kept = 1;
+        memset(buf, 0xcd, sizeof buf);
+        G(ReadPixels)(w - 4, -2, 9, 6, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+        for (y = 0; y < 6; y++)
+            for (x = 0; x < 9; x++) {
+                int wx = w - 4 + x, wy = y - 2;
+                unsigned char v = buf[y * 12 + x];
+                if (wx < w && wy >= 0) {
+                    if (v != sval(wx, wy)) bad++;
+                } else if (v != 0xcd) {
+                    kept = 0;
+                }
+            }
+        CHECK(bad == 0 && kept);
+    }
+    /* errors: GL_BITMAP is no depth type (GL_INVALID_ENUM) and is not
+     * implemented for stencil indices (GL_INVALID_OPERATION, logged once) */
+    G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_BITMAP, buf);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    F.lines = 0;
+    G(ReadPixels)(0, 0, 8, 1, GL_STENCIL_INDEX, GL_BITMAP, buf);
+    CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == 1 && strstr(F.last_line, "GL_BITMAP"));
+    G(ReadPixels)(0, 0, 8, 1, GL_STENCIL_INDEX, GL_BITMAP, buf);
+    CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == 1);
+    G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, 0x1234, buf);
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(ReadPixels)(0, 0, 1, -1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+    CHECK(G(GetError)() == GL_INVALID_VALUE);
+    G(Begin)(GL_POINTS);
+    G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, buf);
+    G(End)();
+    CHECK(G(GetError)() == GL_INVALID_OPERATION);
+    CHECK(F.bad_headers == 0 && F.bad_blits == 0);
+    teardown();
+    /* a pixel format without stencil (format 2, 3) or depth: GL_INVALID_OPERATION */
+    CHECK(setup(16, 8, color, 16, 0) == 0);
+    G(ReadPixels)(0, 0, 1, 1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+    CHECK(G(GetError)() == GL_INVALID_OPERATION);
+    G(ClearDepth)(0.5);
+    G(Clear)(GL_DEPTH_BUFFER_BIT);
+    {
+        float z = 0;
+        G(ReadPixels)(15, 7, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &z);
+        CHECK(G(GetError)() == GL_NO_ERROR && z == 0.5f);
+    }
+    teardown();
+    CHECK(setup(16, 8, color, 0, 0) == 0);
+    G(ReadPixels)(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, buf);
+    CHECK(G(GetError)() == GL_INVALID_OPERATION);
+    teardown();
+}
+
 int main(void)
 {
     run(GL_DRV_COLOR_BGRA8);
     run(GL_DRV_COLOR_B5G6R5);
+    run_zs(GL_DRV_COLOR_BGRA8);
+    run_zs(GL_DRV_COLOR_B5G6R5);
     return done("test_gl_read");
 }

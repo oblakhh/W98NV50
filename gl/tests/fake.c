@@ -6,6 +6,7 @@
 #include "nv50_classes.h"
 #include "hw/nv50_2d.h"
 #include "hw/nv50_3d.h"
+#include "hw/nv50_m2mf.h"
 #include "hw/nv50_defs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,6 +95,58 @@ static void do_clear(struct fake *f, u32 mode)
                 p[1] = (u8)(v >> 8);
             }
         }
+}
+
+/* the depth/stencil part of CLEAR_BUFFERS: Z32_S8_X24_FLOAT elements of 8
+ * bytes, the depth float in the first four, the stencil in the fifth (as
+ * gl/fb.c reads them; docs/hw/3d.md), block-linear tile mode 0 */
+static void do_clear_zs(struct fake *f, u32 mode)
+{
+    const u32 *m = f->last[NV50_SUBCH_3D];
+    gpu_addr za = (u64)m[NV50_3D_ZETA_ADDRESS_HIGH / 4] << 32 | m[NV50_3D_ZETA_ADDRESS_LOW / 4];
+    u32 w = m[NV50_3D_ZETA_HORIZ / 4], pitch = (w * 8 + 63) & ~63u;
+    u32 sh = m[NV50_3D_SCREEN_SCISSOR_HORIZ / 4], sv = m[NV50_3D_SCREEN_SCISSOR_VERT / 4];
+    u32 x0 = sh & 0xffff, x1 = x0 + (sh >> 16), y0 = sv & 0xffff, y1 = y0 + (sv >> 16), x, y;
+    u8 *base = (u8 *)fake_cpu(f, za);
+    if (!base || !m[NV50_3D_ZETA_ENABLE / 4] || !(mode & (NV50_3D_CLEAR_BUFFERS_Z | NV50_3D_CLEAR_BUFFERS_S))) return;
+    if (m[NV50_3D_ZETA_FORMAT / 4] != NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT) {
+        f->bad_blits++;
+        return;
+    }
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++) {
+            u8 *p = base + surf_off(1, pitch, 8, x, y, 0);
+            if (mode & NV50_3D_CLEAR_BUFFERS_Z) memcpy(p, &m[NV50_3D_CLEAR_DEPTH / 4], 4);
+            if (mode & NV50_3D_CLEAR_BUFFERS_S) p[4] = (u8)m[NV50_3D_CLEAR_STENCIL / 4];
+        }
+}
+
+/* M2MF (pb_nv50_m2mf_rows/_out): LINE_COUNT lines of LINE_LENGTH_IN bytes,
+ * each side pitch-linear or block-linear (tile mode 0..5 of 4-row GOBs),
+ * the block-linear side from its POSITION (x in bytes) */
+static void do_m2mf(struct fake *f)
+{
+    const u32 *m = f->last[NV50_SUBCH_M2MF];
+    gpu_addr src = (u64)m[NV50_M2MF_OFFSET_IN_HIGH / 4] << 32 | m[NV50_M2MF_OFFSET_IN / 4];
+    gpu_addr dst = (u64)m[NV50_M2MF_OFFSET_OUT_HIGH / 4] << 32 | m[NV50_M2MF_OFFSET_OUT / 4];
+    int slin = m[NV50_M2MF_LAYOUT_IN / 4] != 0, dlin = m[NV50_M2MF_LAYOUT_OUT / 4] != 0;
+    u32 len = m[NV50_M2MF_LINE_LENGTH_IN / 4], n = m[NV50_M2MF_LINE_COUNT / 4], l, b;
+    u32 spos = m[NV50_M2MF_BLOCKLINEAR_POSITION_IN / 4], dpos = m[NV50_M2MF_BLOCKLINEAR_POSITION_OUT / 4];
+    u32 sp = slin ? m[NV50_M2MF_PITCH_IN / 4] : (m[NV50_M2MF_BLOCKLINEAR_PITCH_IN / 4] + 63) & ~63u;
+    u32 dp = dlin ? m[NV50_M2MF_PITCH_OUT / 4] : (m[NV50_M2MF_BLOCKLINEAR_PITCH_OUT / 4] + 63) & ~63u;
+    u32 sth = (m[NV50_M2MF_BLOCKLINEAR_DIMENSIONS_IN / 4] >> 4) & 15, dth = (m[NV50_M2MF_BLOCKLINEAR_DIMENSIONS_OUT / 4] >> 4) & 15;
+    u8 *s = (u8 *)fake_cpu(f, src), *d = (u8 *)fake_cpu(f, dst);
+    if (!s || !d) {
+        f->bad_blits++;
+        return;
+    }
+    for (l = 0; l < n; l++)
+        for (b = 0; b < len; b++) {
+            u64 so = slin ? (u64)l * sp + b : surf_off(1, sp, 1, (spos & 0xffff) + b, (spos >> 16) + l, sth);
+            u64 dof = dlin ? (u64)l * dp + b : surf_off(1, dp, 1, (dpos & 0xffff) + b, (dpos >> 16) + l, dth);
+            d[dof] = s[so];
+        }
+    f->m2mf++;
 }
 
 static void do_blit(struct fake *f)
@@ -229,7 +282,11 @@ static void record(struct fake *f, u32 subc, u32 mthd, u32 val)
     f->log[f->nlog].mthd = (u16)mthd;
     f->log[f->nlog].val = val;
     f->nlog++;
-    if (subc == NV50_SUBCH_3D && mthd == NV50_3D_CLEAR_BUFFERS) do_clear(f, val);
+    if (subc == NV50_SUBCH_3D && mthd == NV50_3D_CLEAR_BUFFERS) {
+        do_clear(f, val);
+        do_clear_zs(f, val);
+    }
+    if (subc == NV50_SUBCH_M2MF && mthd == NV50_M2MF_BUF_NOTIFY) do_m2mf(f);
     if (subc == NV50_SUBCH_2D && mthd == NV50_2D_BLIT_SRC_Y_INT) do_blit(f);
     if (subc == NV50_SUBCH_3D) {
         u32 k;

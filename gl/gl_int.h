@@ -270,6 +270,7 @@ struct gl_context {
 #define GL_LOG_ARRBIG   0x80u       /* an array draw larger than the ring gives one draw: expanded */
 #define GL_LOG_ARRW     0x800u      /* a vertex array of 4 components with w = 0 */
 #define GL_LOG_EDGE     0x1000u     /* edge flags (arrays and glEdgeFlag) not drawn */
+#define GL_LOG_READBITMAP 0x4000u   /* glReadPixels of stencil indices as GL_BITMAP */
 
 struct gl_drawable {
     struct gl_drawable_desc d;
