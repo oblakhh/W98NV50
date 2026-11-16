@@ -2,7 +2,9 @@
  * gl/gen/gl_impl.in; do not edit (rule 4: regenerate, commit both).
  *
  * Every entry takes the current context (gl_cur: one process-wide pointer,
- * docs/plans/opengl-plan.md 4.7) and does nothing without one. */
+ * docs/plans/opengl-plan.md 4.7) and does nothing without one; it leaves
+ * its number in gl_entry_cur (an extension entry GL_E_COUNT + its own), which
+ * names the entry in the log line of a GL error (gl/util.c gl_error). */
 #include "gl_int.h"
 
 static void GLAPIENTRY e_NewList(GLuint list, GLenum mode)
@@ -18,18 +20,21 @@ static void GLAPIENTRY e_EndList(void)
 static void GLAPIENTRY e_CallList(GLuint list)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_CallList;
     if (c) gli_CallList(c, list);
 }
 
 static void GLAPIENTRY e_CallLists(GLsizei n, GLenum type, const GLvoid *lists)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_CallLists;
     if (c) gli_CallLists(c, n, type, lists);
 }
 
 static void GLAPIENTRY e_DeleteLists(GLuint list, GLsizei range)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DeleteLists;
     if (c) gli_DeleteLists(c, list, range);
 }
 
@@ -47,6 +52,7 @@ static void GLAPIENTRY e_ListBase(GLuint base)
 static void GLAPIENTRY e_Begin(GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Begin;
     if (c) gli_Begin(c, mode);
 }
 
@@ -58,192 +64,224 @@ static void GLAPIENTRY e_Bitmap(GLsizei width, GLsizei height, GLfloat xorig, GL
 static void GLAPIENTRY e_Color3b(GLbyte red, GLbyte green, GLbyte blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3b;
     if (c) gli_Color4f(c, GL_NB(red), GL_NB(green), GL_NB(blue), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3bv(const GLbyte *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3bv;
     if (c) gli_Color4f(c, GL_NB(v[0]), GL_NB(v[1]), GL_NB(v[2]), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3d(GLdouble red, GLdouble green, GLdouble blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3d;
     if (c) gli_Color4f(c, (GLfloat)(red), (GLfloat)(green), (GLfloat)(blue), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3dv;
     if (c) gli_Color4f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3f(GLfloat red, GLfloat green, GLfloat blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3f;
     if (c) gli_Color4f(c, (GLfloat)(red), (GLfloat)(green), (GLfloat)(blue), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3fv;
     if (c) gli_Color4f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3i(GLint red, GLint green, GLint blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3i;
     if (c) gli_Color4f(c, GL_NI(red), GL_NI(green), GL_NI(blue), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3iv;
     if (c) gli_Color4f(c, GL_NI(v[0]), GL_NI(v[1]), GL_NI(v[2]), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3s(GLshort red, GLshort green, GLshort blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3s;
     if (c) gli_Color4f(c, GL_NS(red), GL_NS(green), GL_NS(blue), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3sv;
     if (c) gli_Color4f(c, GL_NS(v[0]), GL_NS(v[1]), GL_NS(v[2]), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3ub(GLubyte red, GLubyte green, GLubyte blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3ub;
     if (c) gli_Color4ub(c, red, green, blue, 255);
 }
 
 static void GLAPIENTRY e_Color3ubv(const GLubyte *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3ubv;
     if (c) gli_Color4ub(c, v[0], v[1], v[2], 255);
 }
 
 static void GLAPIENTRY e_Color3ui(GLuint red, GLuint green, GLuint blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3ui;
     if (c) gli_Color4f(c, GL_NUI(red), GL_NUI(green), GL_NUI(blue), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3uiv(const GLuint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3uiv;
     if (c) gli_Color4f(c, GL_NUI(v[0]), GL_NUI(v[1]), GL_NUI(v[2]), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3us(GLushort red, GLushort green, GLushort blue)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3us;
     if (c) gli_Color4f(c, GL_NUS(red), GL_NUS(green), GL_NUS(blue), 1.0f);
 }
 
 static void GLAPIENTRY e_Color3usv(const GLushort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color3usv;
     if (c) gli_Color4f(c, GL_NUS(v[0]), GL_NUS(v[1]), GL_NUS(v[2]), 1.0f);
 }
 
 static void GLAPIENTRY e_Color4b(GLbyte red, GLbyte green, GLbyte blue, GLbyte alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4b;
     if (c) gli_Color4f(c, GL_NB(red), GL_NB(green), GL_NB(blue), GL_NB(alpha));
 }
 
 static void GLAPIENTRY e_Color4bv(const GLbyte *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4bv;
     if (c) gli_Color4f(c, GL_NB(v[0]), GL_NB(v[1]), GL_NB(v[2]), GL_NB(v[3]));
 }
 
 static void GLAPIENTRY e_Color4d(GLdouble red, GLdouble green, GLdouble blue, GLdouble alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4d;
     if (c) gli_Color4f(c, (GLfloat)(red), (GLfloat)(green), (GLfloat)(blue), (GLfloat)(alpha));
 }
 
 static void GLAPIENTRY e_Color4dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4dv;
     if (c) gli_Color4f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]), (GLfloat)(v[3]));
 }
 
 static void GLAPIENTRY e_Color4f(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4f;
     if (c) gli_Color4f(c, red, green, blue, alpha);
 }
 
 static void GLAPIENTRY e_Color4fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4fv;
     if (c) gli_Color4f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]), (GLfloat)(v[3]));
 }
 
 static void GLAPIENTRY e_Color4i(GLint red, GLint green, GLint blue, GLint alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4i;
     if (c) gli_Color4f(c, GL_NI(red), GL_NI(green), GL_NI(blue), GL_NI(alpha));
 }
 
 static void GLAPIENTRY e_Color4iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4iv;
     if (c) gli_Color4f(c, GL_NI(v[0]), GL_NI(v[1]), GL_NI(v[2]), GL_NI(v[3]));
 }
 
 static void GLAPIENTRY e_Color4s(GLshort red, GLshort green, GLshort blue, GLshort alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4s;
     if (c) gli_Color4f(c, GL_NS(red), GL_NS(green), GL_NS(blue), GL_NS(alpha));
 }
 
 static void GLAPIENTRY e_Color4sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4sv;
     if (c) gli_Color4f(c, GL_NS(v[0]), GL_NS(v[1]), GL_NS(v[2]), GL_NS(v[3]));
 }
 
 static void GLAPIENTRY e_Color4ub(GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4ub;
     if (c) gli_Color4ub(c, red, green, blue, alpha);
 }
 
 static void GLAPIENTRY e_Color4ubv(const GLubyte *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4ubv;
     if (c) gli_Color4ub(c, v[0], v[1], v[2], v[3]);
 }
 
 static void GLAPIENTRY e_Color4ui(GLuint red, GLuint green, GLuint blue, GLuint alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4ui;
     if (c) gli_Color4f(c, GL_NUI(red), GL_NUI(green), GL_NUI(blue), GL_NUI(alpha));
 }
 
 static void GLAPIENTRY e_Color4uiv(const GLuint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4uiv;
     if (c) gli_Color4f(c, GL_NUI(v[0]), GL_NUI(v[1]), GL_NUI(v[2]), GL_NUI(v[3]));
 }
 
 static void GLAPIENTRY e_Color4us(GLushort red, GLushort green, GLushort blue, GLushort alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4us;
     if (c) gli_Color4f(c, GL_NUS(red), GL_NUS(green), GL_NUS(blue), GL_NUS(alpha));
 }
 
 static void GLAPIENTRY e_Color4usv(const GLushort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Color4usv;
     if (c) gli_Color4f(c, GL_NUS(v[0]), GL_NUS(v[1]), GL_NUS(v[2]), GL_NUS(v[3]));
 }
 
@@ -260,6 +298,7 @@ static void GLAPIENTRY e_EdgeFlagv(const GLboolean *flag)
 static void GLAPIENTRY e_End(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_End;
     if (c) gli_End(c);
 }
 
@@ -306,60 +345,70 @@ static void GLAPIENTRY e_Indexsv(const GLshort *c)
 static void GLAPIENTRY e_Normal3b(GLbyte nx, GLbyte ny, GLbyte nz)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3b;
     if (c) gli_Normal3f(c, GL_NB(nx), GL_NB(ny), GL_NB(nz));
 }
 
 static void GLAPIENTRY e_Normal3bv(const GLbyte *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3bv;
     if (c) gli_Normal3f(c, GL_NB(v[0]), GL_NB(v[1]), GL_NB(v[2]));
 }
 
 static void GLAPIENTRY e_Normal3d(GLdouble nx, GLdouble ny, GLdouble nz)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3d;
     if (c) gli_Normal3f(c, (GLfloat)(nx), (GLfloat)(ny), (GLfloat)(nz));
 }
 
 static void GLAPIENTRY e_Normal3dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3dv;
     if (c) gli_Normal3f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]));
 }
 
 static void GLAPIENTRY e_Normal3f(GLfloat nx, GLfloat ny, GLfloat nz)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3f;
     if (c) gli_Normal3f(c, nx, ny, nz);
 }
 
 static void GLAPIENTRY e_Normal3fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3fv;
     if (c) gli_Normal3f(c, (GLfloat)(v[0]), (GLfloat)(v[1]), (GLfloat)(v[2]));
 }
 
 static void GLAPIENTRY e_Normal3i(GLint nx, GLint ny, GLint nz)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3i;
     if (c) gli_Normal3f(c, GL_NI(nx), GL_NI(ny), GL_NI(nz));
 }
 
 static void GLAPIENTRY e_Normal3iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3iv;
     if (c) gli_Normal3f(c, GL_NI(v[0]), GL_NI(v[1]), GL_NI(v[2]));
 }
 
 static void GLAPIENTRY e_Normal3s(GLshort nx, GLshort ny, GLshort nz)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3s;
     if (c) gli_Normal3f(c, GL_NS(nx), GL_NS(ny), GL_NS(nz));
 }
 
 static void GLAPIENTRY e_Normal3sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Normal3sv;
     if (c) gli_Normal3f(c, GL_NS(v[0]), GL_NS(v[1]), GL_NS(v[2]));
 }
 
@@ -486,390 +535,455 @@ static void GLAPIENTRY e_RasterPos4sv(const GLshort *v)
 static void GLAPIENTRY e_Rectd(GLdouble x1, GLdouble y1, GLdouble x2, GLdouble y2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rectd;
     if (c) gli_Rectf(c, (GLfloat)x1, (GLfloat)y1, (GLfloat)x2, (GLfloat)y2);
 }
 
 static void GLAPIENTRY e_Rectdv(const GLdouble *v1, const GLdouble *v2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rectdv;
     if (c) gli_Rectf(c, (GLfloat)v1[0], (GLfloat)v1[1], (GLfloat)v2[0], (GLfloat)v2[1]);
 }
 
 static void GLAPIENTRY e_Rectf(GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rectf;
     if (c) gli_Rectf(c, x1, y1, x2, y2);
 }
 
 static void GLAPIENTRY e_Rectfv(const GLfloat *v1, const GLfloat *v2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rectfv;
     if (c) gli_Rectf(c, (GLfloat)v1[0], (GLfloat)v1[1], (GLfloat)v2[0], (GLfloat)v2[1]);
 }
 
 static void GLAPIENTRY e_Recti(GLint x1, GLint y1, GLint x2, GLint y2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Recti;
     if (c) gli_Rectf(c, (GLfloat)x1, (GLfloat)y1, (GLfloat)x2, (GLfloat)y2);
 }
 
 static void GLAPIENTRY e_Rectiv(const GLint *v1, const GLint *v2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rectiv;
     if (c) gli_Rectf(c, (GLfloat)v1[0], (GLfloat)v1[1], (GLfloat)v2[0], (GLfloat)v2[1]);
 }
 
 static void GLAPIENTRY e_Rects(GLshort x1, GLshort y1, GLshort x2, GLshort y2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rects;
     if (c) gli_Rectf(c, (GLfloat)x1, (GLfloat)y1, (GLfloat)x2, (GLfloat)y2);
 }
 
 static void GLAPIENTRY e_Rectsv(const GLshort *v1, const GLshort *v2)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rectsv;
     if (c) gli_Rectf(c, (GLfloat)v1[0], (GLfloat)v1[1], (GLfloat)v2[0], (GLfloat)v2[1]);
 }
 
 static void GLAPIENTRY e_TexCoord1d(GLdouble s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1d;
     if (c) gli_TexCoord4f(c, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord1dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1dv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord1f(GLfloat s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1f;
     if (c) gli_TexCoord4f(c, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord1fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1fv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord1i(GLint s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1i;
     if (c) gli_TexCoord4f(c, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord1iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1iv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord1s(GLshort s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1s;
     if (c) gli_TexCoord4f(c, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord1sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord1sv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2d(GLdouble s, GLdouble t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2d;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2dv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2f(GLfloat s, GLfloat t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2f;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2fv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2i(GLint s, GLint t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2i;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2iv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2s(GLshort s, GLshort t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2s;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord2sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord2sv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3d(GLdouble s, GLdouble t, GLdouble r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3d;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3dv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3f(GLfloat s, GLfloat t, GLfloat r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3f;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3fv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3i(GLint s, GLint t, GLint r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3i;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3iv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3s(GLshort s, GLshort t, GLshort r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3s;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord3sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord3sv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY e_TexCoord4d(GLdouble s, GLdouble t, GLdouble r, GLdouble q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4d;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
 }
 
 static void GLAPIENTRY e_TexCoord4dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4dv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_TexCoord4f(GLfloat s, GLfloat t, GLfloat r, GLfloat q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4f;
     if (c) gli_TexCoord4f(c, s, t, r, q);
 }
 
 static void GLAPIENTRY e_TexCoord4fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4fv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_TexCoord4i(GLint s, GLint t, GLint r, GLint q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4i;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
 }
 
 static void GLAPIENTRY e_TexCoord4iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4iv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_TexCoord4s(GLshort s, GLshort t, GLshort r, GLshort q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4s;
     if (c) gli_TexCoord4f(c, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
 }
 
 static void GLAPIENTRY e_TexCoord4sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoord4sv;
     if (c) gli_TexCoord4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_Vertex2d(GLdouble x, GLdouble y)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2d;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex2dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2dv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex2f(GLfloat x, GLfloat y)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2f;
     if (c) gli_Vertex2f(c, x, y);
 }
 
 static void GLAPIENTRY e_Vertex2fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2fv;
     if (c) gli_Vertex2fv(c, v);
 }
 
 static void GLAPIENTRY e_Vertex2i(GLint x, GLint y)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2i;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex2iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2iv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex2s(GLshort x, GLshort y)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2s;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex2sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex2sv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex3d(GLdouble x, GLdouble y, GLdouble z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3d;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex3dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3dv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex3f(GLfloat x, GLfloat y, GLfloat z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3f;
     if (c) gli_Vertex3f(c, x, y, z);
 }
 
 static void GLAPIENTRY e_Vertex3fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3fv;
     if (c) gli_Vertex3fv(c, v);
 }
 
 static void GLAPIENTRY e_Vertex3i(GLint x, GLint y, GLint z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3i;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex3iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3iv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex3s(GLshort x, GLshort y, GLshort z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3s;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z, 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex3sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex3sv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY e_Vertex4d(GLdouble x, GLdouble y, GLdouble z, GLdouble w)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4d;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z, (GLfloat)w);
 }
 
 static void GLAPIENTRY e_Vertex4dv(const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4dv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_Vertex4f(GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4f;
     if (c) gli_Vertex4f(c, x, y, z, w);
 }
 
 static void GLAPIENTRY e_Vertex4fv(const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4fv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_Vertex4i(GLint x, GLint y, GLint z, GLint w)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4i;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z, (GLfloat)w);
 }
 
 static void GLAPIENTRY e_Vertex4iv(const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4iv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_Vertex4s(GLshort x, GLshort y, GLshort z, GLshort w)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4s;
     if (c) gli_Vertex4f(c, (GLfloat)x, (GLfloat)y, (GLfloat)z, (GLfloat)w);
 }
 
 static void GLAPIENTRY e_Vertex4sv(const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Vertex4sv;
     if (c) gli_Vertex4f(c, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY e_ClipPlane(GLenum plane, const GLdouble *equation)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ClipPlane;
     if (c) gli_ClipPlane(c, plane, equation);
 }
 
@@ -881,42 +995,49 @@ static void GLAPIENTRY e_ColorMaterial(GLenum face, GLenum mode)
 static void GLAPIENTRY e_CullFace(GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_CullFace;
     if (c) gli_CullFace(c, mode);
 }
 
 static void GLAPIENTRY e_Fogf(GLenum pname, GLfloat param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Fogf;
     if (c) gli_Fogf(c, pname, param);
 }
 
 static void GLAPIENTRY e_Fogfv(GLenum pname, const GLfloat *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Fogfv;
     if (c) gli_Fogfv(c, pname, params);
 }
 
 static void GLAPIENTRY e_Fogi(GLenum pname, GLint param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Fogi;
     if (c) gli_Fogi(c, pname, param);
 }
 
 static void GLAPIENTRY e_Fogiv(GLenum pname, const GLint *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Fogiv;
     if (c) gli_Fogiv(c, pname, params);
 }
 
 static void GLAPIENTRY e_FrontFace(GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_FrontFace;
     if (c) gli_FrontFace(c, mode);
 }
 
 static void GLAPIENTRY e_Hint(GLenum target, GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Hint;
     if (c) gli_Hint(c, target, mode);
 }
 
@@ -968,6 +1089,7 @@ static void GLAPIENTRY e_LineStipple(GLint factor, GLushort pattern)
 static void GLAPIENTRY e_LineWidth(GLfloat width)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LineWidth;
     if (c) gli_LineWidth(c, width);
 }
 
@@ -994,12 +1116,14 @@ static void GLAPIENTRY e_Materialiv(GLenum face, GLenum pname, const GLint *para
 static void GLAPIENTRY e_PointSize(GLfloat size)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_PointSize;
     if (c) gli_PointSize(c, size);
 }
 
 static void GLAPIENTRY e_PolygonMode(GLenum face, GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_PolygonMode;
     if (c) gli_PolygonMode(c, face, mode);
 }
 
@@ -1011,36 +1135,42 @@ static void GLAPIENTRY e_PolygonStipple(const GLubyte *mask)
 static void GLAPIENTRY e_Scissor(GLint x, GLint y, GLsizei width, GLsizei height)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Scissor;
     if (c) gli_Scissor(c, x, y, width, height);
 }
 
 static void GLAPIENTRY e_ShadeModel(GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ShadeModel;
     if (c) gli_ShadeModel(c, mode);
 }
 
 static void GLAPIENTRY e_TexParameterf(GLenum target, GLenum pname, GLfloat param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexParameterf;
     if (c) gli_TexParameterf(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexParameterfv(GLenum target, GLenum pname, const GLfloat *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexParameterfv;
     if (c) gli_TexParameterfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_TexParameteri(GLenum target, GLenum pname, GLint param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexParameteri;
     if (c) gli_TexParameteri(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexParameteriv(GLenum target, GLenum pname, const GLint *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexParameteriv;
     if (c) gli_TexParameteriv(c, target, pname, params);
 }
 
@@ -1052,30 +1182,35 @@ static void GLAPIENTRY e_TexImage1D(GLenum target, GLint level, GLint components
 static void GLAPIENTRY e_TexImage2D(GLenum target, GLint level, GLint components, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexImage2D;
     if (c) gli_TexImage2D(c, target, level, components, width, height, border, format, type, pixels);
 }
 
 static void GLAPIENTRY e_TexEnvf(GLenum target, GLenum pname, GLfloat param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexEnvf;
     if (c) gli_TexEnvf(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexEnvfv(GLenum target, GLenum pname, const GLfloat *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexEnvfv;
     if (c) gli_TexEnvfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_TexEnvi(GLenum target, GLenum pname, GLint param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexEnvi;
     if (c) gli_TexEnvi(c, target, pname, param);
 }
 
 static void GLAPIENTRY e_TexEnviv(GLenum target, GLenum pname, const GLint *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexEnviv;
     if (c) gli_TexEnviv(c, target, pname, params);
 }
 
@@ -1153,12 +1288,14 @@ static void GLAPIENTRY e_PushName(GLuint name)
 static void GLAPIENTRY e_DrawBuffer(GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DrawBuffer;
     if (c) gli_DrawBuffer(c, mode);
 }
 
 static void GLAPIENTRY e_Clear(GLbitfield mask)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Clear;
     if (c) gli_Clear(c, mask);
 }
 
@@ -1175,36 +1312,42 @@ static void GLAPIENTRY e_ClearIndex(GLfloat c)
 static void GLAPIENTRY e_ClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ClearColor;
     if (c) gli_ClearColor(c, red, green, blue, alpha);
 }
 
 static void GLAPIENTRY e_ClearStencil(GLint s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ClearStencil;
     if (c) gli_ClearStencil(c, s);
 }
 
 static void GLAPIENTRY e_ClearDepth(GLclampd depth)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ClearDepth;
     if (c) gli_ClearDepth(c, depth);
 }
 
 static void GLAPIENTRY e_StencilMask(GLuint mask)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_StencilMask;
     if (c) gli_StencilMask(c, mask);
 }
 
 static void GLAPIENTRY e_ColorMask(GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ColorMask;
     if (c) gli_ColorMask(c, red, green, blue, alpha);
 }
 
 static void GLAPIENTRY e_DepthMask(GLboolean flag)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DepthMask;
     if (c) gli_DepthMask(c, flag);
 }
 
@@ -1221,24 +1364,28 @@ static void GLAPIENTRY e_Accum(GLenum op, GLfloat value)
 static void GLAPIENTRY e_Disable(GLenum cap)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Disable;
     if (c) gli_Disable(c, cap);
 }
 
 static void GLAPIENTRY e_Enable(GLenum cap)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Enable;
     if (c) gli_Enable(c, cap);
 }
 
 static void GLAPIENTRY e_Finish(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Finish;
     if (c) gli_Finish(c);
 }
 
 static void GLAPIENTRY e_Flush(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Flush;
     if (c) gli_Flush(c);
 }
 
@@ -1355,12 +1502,14 @@ static void GLAPIENTRY e_EvalPoint2(GLint i, GLint j)
 static void GLAPIENTRY e_AlphaFunc(GLenum func, GLclampf ref)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_AlphaFunc;
     if (c) gli_AlphaFunc(c, func, ref);
 }
 
 static void GLAPIENTRY e_BlendFunc(GLenum sfactor, GLenum dfactor)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_BlendFunc;
     if (c) gli_BlendFunc(c, sfactor, dfactor);
 }
 
@@ -1372,18 +1521,21 @@ static void GLAPIENTRY e_LogicOp(GLenum opcode)
 static void GLAPIENTRY e_StencilFunc(GLenum func, GLint ref, GLuint mask)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_StencilFunc;
     if (c) gli_StencilFunc(c, func, ref, mask);
 }
 
 static void GLAPIENTRY e_StencilOp(GLenum fail, GLenum zfail, GLenum zpass)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_StencilOp;
     if (c) gli_StencilOp(c, fail, zfail, zpass);
 }
 
 static void GLAPIENTRY e_DepthFunc(GLenum func)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DepthFunc;
     if (c) gli_DepthFunc(c, func);
 }
 
@@ -1405,12 +1557,14 @@ static void GLAPIENTRY e_PixelTransferi(GLenum pname, GLint param)
 static void GLAPIENTRY e_PixelStoref(GLenum pname, GLfloat param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_PixelStoref;
     if (c) gli_PixelStorei(c, pname, (GLint)param);
 }
 
 static void GLAPIENTRY e_PixelStorei(GLenum pname, GLint param)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_PixelStorei;
     if (c) gli_PixelStorei(c, pname, param);
 }
 
@@ -1432,6 +1586,7 @@ static void GLAPIENTRY e_PixelMapusv(GLenum map, GLint mapsize, const GLushort *
 static void GLAPIENTRY e_ReadBuffer(GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ReadBuffer;
     if (c) gli_ReadBuffer(c, mode);
 }
 
@@ -1443,6 +1598,7 @@ static void GLAPIENTRY e_CopyPixels(GLint x, GLint y, GLsizei width, GLsizei hei
 static void GLAPIENTRY e_ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLvoid *pixels)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ReadPixels;
     if (c) gli_ReadPixels(c, x, y, width, height, format, type, pixels);
 }
 
@@ -1454,36 +1610,42 @@ static void GLAPIENTRY e_DrawPixels(GLsizei width, GLsizei height, GLenum format
 static void GLAPIENTRY e_GetBooleanv(GLenum pname, GLboolean *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetBooleanv;
     if (c) gli_GetBooleanv(c, pname, params);
 }
 
 static void GLAPIENTRY e_GetClipPlane(GLenum plane, GLdouble *equation)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetClipPlane;
     if (c) gli_GetClipPlane(c, plane, equation);
 }
 
 static void GLAPIENTRY e_GetDoublev(GLenum pname, GLdouble *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetDoublev;
     if (c) gli_GetDoublev(c, pname, params);
 }
 
 static GLenum GLAPIENTRY e_GetError(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetError;
     return c ? gli_GetError(c) : 0;
 }
 
 static void GLAPIENTRY e_GetFloatv(GLenum pname, GLfloat *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetFloatv;
     if (c) gli_GetFloatv(c, pname, params);
 }
 
 static void GLAPIENTRY e_GetIntegerv(GLenum pname, GLint *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetIntegerv;
     if (c) gli_GetIntegerv(c, pname, params);
 }
 
@@ -1545,18 +1707,21 @@ static void GLAPIENTRY e_GetPolygonStipple(GLubyte *mask)
 static const GLubyte * GLAPIENTRY e_GetString(GLenum name)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetString;
     return c ? gli_GetString(c, name) : 0;
 }
 
 static void GLAPIENTRY e_GetTexEnvfv(GLenum target, GLenum pname, GLfloat *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetTexEnvfv;
     if (c) gli_GetTexEnvfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexEnviv(GLenum target, GLenum pname, GLint *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetTexEnviv;
     if (c) gli_GetTexEnviv(c, target, pname, params);
 }
 
@@ -1583,12 +1748,14 @@ static void GLAPIENTRY e_GetTexImage(GLenum target, GLint level, GLenum format, 
 static void GLAPIENTRY e_GetTexParameterfv(GLenum target, GLenum pname, GLfloat *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetTexParameterfv;
     if (c) gli_GetTexParameterfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexParameteriv(GLenum target, GLenum pname, GLint *params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetTexParameteriv;
     if (c) gli_GetTexParameteriv(c, target, pname, params);
 }
 
@@ -1605,42 +1772,49 @@ static void GLAPIENTRY e_GetTexLevelParameteriv(GLenum target, GLint level, GLen
 static GLboolean GLAPIENTRY e_IsEnabled(GLenum cap)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_IsEnabled;
     return c ? gli_IsEnabled(c, cap) : 0;
 }
 
 static GLboolean GLAPIENTRY e_IsList(GLuint list)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_IsList;
     return c ? gli_IsList(c, list) : 0;
 }
 
 static void GLAPIENTRY e_DepthRange(GLclampd zNear, GLclampd zFar)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DepthRange;
     if (c) gli_DepthRange(c, zNear, zFar);
 }
 
 static void GLAPIENTRY e_Frustum(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Frustum;
     if (c) gli_Frustum(c, left, right, bottom, top, zNear, zFar);
 }
 
 static void GLAPIENTRY e_LoadIdentity(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LoadIdentity;
     if (c) gli_LoadIdentity(c);
 }
 
 static void GLAPIENTRY e_LoadMatrixf(const GLfloat *m)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LoadMatrixf;
     if (c) gli_LoadMatrixf(c, m);
 }
 
 static void GLAPIENTRY e_LoadMatrixd(const GLdouble *m)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LoadMatrixd;
     GLfloat f[16];
     int k;
     if (!c) return;
@@ -1651,18 +1825,21 @@ static void GLAPIENTRY e_LoadMatrixd(const GLdouble *m)
 static void GLAPIENTRY e_MatrixMode(GLenum mode)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_MatrixMode;
     if (c) gli_MatrixMode(c, mode);
 }
 
 static void GLAPIENTRY e_MultMatrixf(const GLfloat *m)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_MultMatrixf;
     if (c) gli_MultMatrixf(c, m);
 }
 
 static void GLAPIENTRY e_MultMatrixd(const GLdouble *m)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_MultMatrixd;
     GLfloat f[16];
     int k;
     if (!c) return;
@@ -1673,114 +1850,133 @@ static void GLAPIENTRY e_MultMatrixd(const GLdouble *m)
 static void GLAPIENTRY e_Ortho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Ortho;
     if (c) gli_Ortho(c, left, right, bottom, top, zNear, zFar);
 }
 
 static void GLAPIENTRY e_PopMatrix(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_PopMatrix;
     if (c) gli_PopMatrix(c);
 }
 
 static void GLAPIENTRY e_PushMatrix(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_PushMatrix;
     if (c) gli_PushMatrix(c);
 }
 
 static void GLAPIENTRY e_Rotated(GLdouble angle, GLdouble x, GLdouble y, GLdouble z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rotated;
     if (c) gli_Rotatef(c, (GLfloat)angle, (GLfloat)x, (GLfloat)y, (GLfloat)z);
 }
 
 static void GLAPIENTRY e_Rotatef(GLfloat angle, GLfloat x, GLfloat y, GLfloat z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Rotatef;
     if (c) gli_Rotatef(c, angle, x, y, z);
 }
 
 static void GLAPIENTRY e_Scaled(GLdouble x, GLdouble y, GLdouble z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Scaled;
     if (c) gli_Scalef(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
 }
 
 static void GLAPIENTRY e_Scalef(GLfloat x, GLfloat y, GLfloat z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Scalef;
     if (c) gli_Scalef(c, x, y, z);
 }
 
 static void GLAPIENTRY e_Translated(GLdouble x, GLdouble y, GLdouble z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Translated;
     if (c) gli_Translatef(c, (GLfloat)x, (GLfloat)y, (GLfloat)z);
 }
 
 static void GLAPIENTRY e_Translatef(GLfloat x, GLfloat y, GLfloat z)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Translatef;
     if (c) gli_Translatef(c, x, y, z);
 }
 
 static void GLAPIENTRY e_Viewport(GLint x, GLint y, GLsizei width, GLsizei height)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Viewport;
     if (c) gli_Viewport(c, x, y, width, height);
 }
 
 static void GLAPIENTRY e_ArrayElement(GLint i)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ArrayElement;
     if (c) gli_ArrayElement(c, i);
 }
 
 static void GLAPIENTRY e_BindTexture(GLenum target, GLuint texture)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_BindTexture;
     if (c) gli_BindTexture(c, target, texture);
 }
 
 static void GLAPIENTRY e_ColorPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ColorPointer;
     if (c) gli_ColorPointer(c, size, type, stride, pointer);
 }
 
 static void GLAPIENTRY e_DisableClientState(GLenum array)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DisableClientState;
     if (c) gli_DisableClientState(c, array);
 }
 
 static void GLAPIENTRY e_DrawArrays(GLenum mode, GLint first, GLsizei count)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DrawArrays;
     if (c) gli_DrawArrays(c, mode, first, count);
 }
 
 static void GLAPIENTRY e_DrawElements(GLenum mode, GLsizei count, GLenum type, const GLvoid *indices)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DrawElements;
     if (c) gli_DrawElements(c, mode, count, type, indices);
 }
 
 static void GLAPIENTRY e_EdgeFlagPointer(GLsizei stride, const GLvoid *pointer)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_EdgeFlagPointer;
     if (c) gli_EdgeFlagPointer(c, stride, pointer);
 }
 
 static void GLAPIENTRY e_EnableClientState(GLenum array)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_EnableClientState;
     if (c) gli_EnableClientState(c, array);
 }
 
 static void GLAPIENTRY e_IndexPointer(GLenum type, GLsizei stride, const GLvoid *pointer)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_IndexPointer;
     if (c) gli_IndexPointer(c, type, stride, pointer);
 }
 
@@ -1797,30 +1993,35 @@ static void GLAPIENTRY e_Indexubv(const GLubyte *c)
 static void GLAPIENTRY e_InterleavedArrays(GLenum format, GLsizei stride, const GLvoid *pointer)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_InterleavedArrays;
     if (c) gli_InterleavedArrays(c, format, stride, pointer);
 }
 
 static void GLAPIENTRY e_NormalPointer(GLenum type, GLsizei stride, const GLvoid *pointer)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_NormalPointer;
     if (c) gli_NormalPointer(c, type, stride, pointer);
 }
 
 static void GLAPIENTRY e_PolygonOffset(GLfloat factor, GLfloat units)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_PolygonOffset;
     if (c) gli_PolygonOffset(c, factor, units);
 }
 
 static void GLAPIENTRY e_TexCoordPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexCoordPointer;
     if (c) gli_TexCoordPointer(c, size, type, stride, pointer);
 }
 
 static void GLAPIENTRY e_VertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *pointer)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_VertexPointer;
     if (c) gli_VertexPointer(c, size, type, stride, pointer);
 }
 
@@ -1853,24 +2054,28 @@ static void GLAPIENTRY e_CopyTexSubImage2D(GLenum target, GLint level, GLint xof
 static void GLAPIENTRY e_DeleteTextures(GLsizei n, const GLuint *textures)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_DeleteTextures;
     if (c) gli_DeleteTextures(c, n, textures);
 }
 
 static void GLAPIENTRY e_GenTextures(GLsizei n, GLuint *textures)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GenTextures;
     if (c) gli_GenTextures(c, n, textures);
 }
 
 static void GLAPIENTRY e_GetPointerv(GLenum pname, GLvoid **params)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetPointerv;
     if (c) gli_GetPointerv(c, pname, params);
 }
 
 static GLboolean GLAPIENTRY e_IsTexture(GLuint texture)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_IsTexture;
     return c ? gli_IsTexture(c, texture) : 0;
 }
 
@@ -1887,6 +2092,7 @@ static void GLAPIENTRY e_TexSubImage1D(GLenum target, GLint level, GLint xoffset
 static void GLAPIENTRY e_TexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexSubImage2D;
     if (c) gli_TexSubImage2D(c, target, level, xoffset, yoffset, width, height, format, type, pixels);
 }
 
@@ -2597,228 +2803,266 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
 static void GLAPIENTRY x_ActiveTextureARB(GLenum texture)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_ActiveTextureARB;
     if (c) gli_ActiveTextureARB(c, texture);
 }
 
 static void GLAPIENTRY x_ClientActiveTextureARB(GLenum texture)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_ClientActiveTextureARB;
     if (c) gli_ClientActiveTextureARB(c, texture);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1dARB(GLenum target, GLdouble s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1dARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1dvARB(GLenum target, const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1dvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1fARB(GLenum target, GLfloat s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1fARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1fvARB(GLenum target, const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1fvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1iARB(GLenum target, GLint s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1iARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1ivARB(GLenum target, const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1ivARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1sARB(GLenum target, GLshort s)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1sARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord1svARB(GLenum target, const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord1svARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], 0.0f, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2dARB(GLenum target, GLdouble s, GLdouble t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2dARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2dvARB(GLenum target, const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2dvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2fARB(GLenum target, GLfloat s, GLfloat t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2fARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2fvARB(GLenum target, const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2fvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2iARB(GLenum target, GLint s, GLint t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2iARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2ivARB(GLenum target, const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2ivARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2sARB(GLenum target, GLshort s, GLshort t)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2sARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord2svARB(GLenum target, const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord2svARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], 0.0f, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3dARB(GLenum target, GLdouble s, GLdouble t, GLdouble r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3dARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3dvARB(GLenum target, const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3dvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3fARB(GLenum target, GLfloat s, GLfloat t, GLfloat r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3fARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3fvARB(GLenum target, const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3fvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3iARB(GLenum target, GLint s, GLint t, GLint r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3iARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3ivARB(GLenum target, const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3ivARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3sARB(GLenum target, GLshort s, GLshort t, GLshort r)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3sARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord3svARB(GLenum target, const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord3svARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], 1.0f);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4dARB(GLenum target, GLdouble s, GLdouble t, GLdouble r, GLdouble q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4dARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4dvARB(GLenum target, const GLdouble *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4dvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4fARB(GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4fARB;
     if (c) gli_MultiTexCoord4fARB(c, target, s, t, r, q);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4fvARB(GLenum target, const GLfloat *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4fvARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4iARB(GLenum target, GLint s, GLint t, GLint r, GLint q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4iARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4ivARB(GLenum target, const GLint *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4ivARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4sARB(GLenum target, GLshort s, GLshort t, GLshort r, GLshort q)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4sARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)s, (GLfloat)t, (GLfloat)r, (GLfloat)q);
 }
 
 static void GLAPIENTRY x_MultiTexCoord4svARB(GLenum target, const GLshort *v)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_MultiTexCoord4svARB;
     if (c) gli_MultiTexCoord4fARB(c, target, (GLfloat)v[0], (GLfloat)v[1], (GLfloat)v[2], (GLfloat)v[3]);
 }
 
 static void GLAPIENTRY x_LockArraysEXT(GLint first, GLsizei count)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_LockArraysEXT;
     if (c) gli_LockArraysEXT(c, first, count);
 }
 
 static void GLAPIENTRY x_UnlockArraysEXT(void)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_UnlockArraysEXT;
     if (c) gli_UnlockArraysEXT(c);
 }
 
 static void GLAPIENTRY x_DrawRangeElements(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_DrawRangeElements;
     if (c) gli_DrawRangeElements(c, mode, start, end, count, type, indices);
 }
 
 static void GLAPIENTRY x_DrawRangeElementsEXT(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices)
 {
     struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_COUNT + GL_X_DrawRangeElementsEXT;
     if (c) gli_DrawRangeElements(c, mode, start, end, count, type, indices);
 }
 

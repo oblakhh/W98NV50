@@ -889,7 +889,7 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         t->max_aniso = v[0] > (GLfloat)GL_ANISO_MAX ? (GLfloat)GL_ANISO_MAX : v[0];
         goto changed;
     }
-    gl_error(c, GL_INVALID_ENUM);
+    gl_error_enum(c, pname, e);
     return;
 changed:
     t->version++;
@@ -1076,14 +1076,14 @@ static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLf
         return;
     }
     if (target != GL_TEXTURE_ENV) {
-        gl_error(c, GL_INVALID_ENUM);
+        gl_error_enum(c, target, pname);
         return;
     }
     if (pname == GL_TEXTURE_ENV_MODE) {
         if (e != GL_MODULATE && e != GL_DECAL && e != GL_BLEND && e != GL_REPLACE &&
             !(e == GL_ADD && gl_caps_has_ext("GL_EXT_texture_env_add")) &&
             !(e == GL_COMBINE && has_combine()) && !(e == GL_COMBINE4_NV && has_combine4())) {
-            gl_error(c, GL_INVALID_ENUM);
+            gl_error_enum(c, pname, e);
             return;
         }
         if (c->env_mode[c->active_unit] != e) c->dirty |= GL_D_PROG;
@@ -1121,7 +1121,7 @@ static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLf
             return;
         }
     }
-    gl_error(c, GL_INVALID_ENUM);
+    gl_error_enum(c, pname, e);
 }
 
 /* glGetTexEnv (6.1.3, table 6.17 with the extensions' additions): the

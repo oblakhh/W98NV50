@@ -363,12 +363,16 @@ struct gl_screen {
     u32 ntex;                       /* texture objects alive */
     /* logs */
     u8 stub_logged[GL_E_COUNT];
+    u8 err_logged[GL_E_COUNT + GL_X_COUNT];    /* a GL error of the entry was logged (gl_error) */
     u64 cap_logged;                 /* glEnable of a cap not drawn yet: logged once (bit per cap) */
     u8 hint_logged;                 /* glHint of a mode gl/ does not follow: logged once (bit per target) */
 };
 
 extern struct gl_screen gl_scr;
 extern struct gl_context *gl_cur;
+/* the entry being served: its GL_E_* number, an extension entry's GL_E_COUNT
+ * + GL_X_* (set by every generated entry, gen/gl_entries.c) */
+extern u32 gl_entry_cur;
 
 /* ------------------------------------------------------------ helpers */
 
@@ -380,7 +384,13 @@ u32  gl_fmt(char *out, u32 size, const char *fmt, ...);
 void *gl_alloc(u32 bytes);
 void gl_free(void *p);
 
+/* records GL error e (2.5: the first since the last glGetError stays) and
+ * logs the first error of each entry and process with the entry's name, so
+ * that a game's log shows what it asked that gl/ refused (4.8) */
 void gl_error(struct gl_context *c, GLenum e);
+/* GL_INVALID_ENUM for an enumerated argument: the log line names the two
+ * values (a parameter's name and its value, a target and a parameter) */
+void gl_error_enum(struct gl_context *c, GLenum a, GLenum b);
 void gl_stub_hit(enum gl_entry e);
 #define GL_OUTSIDE(c) do { if ((c)->in_begin) { gl_error((c), GL_INVALID_OPERATION); return; } } while (0)
 

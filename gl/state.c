@@ -101,7 +101,7 @@ static void enable(struct gl_context *c, GLenum cap, int on)
     u64 *en;
     GL_OUTSIDE(c);
     if ((i = gl_cap_index(cap)) < 0) {
-        gl_error(c, GL_INVALID_ENUM);
+        gl_error_enum(c, cap, (GLenum)on);
         return;
     }
     if (on && i >= GLC_FIRST_UNIMPL && !(gl_scr.cap_logged & (1ull << i))) {

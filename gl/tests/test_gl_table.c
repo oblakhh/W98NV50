@@ -49,6 +49,22 @@ int main(void)
         CHECK(G(GenLists)(1) == 0);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
     }
+    /* a GL error is loud (4.8): the first of each entry and process is in
+     * the log with the entry's name, an enumerated argument with its values */
+    {
+        u32 lines = F.lines;
+        G(Scissor)(0, 0, -1, -1);
+        CHECK(G(GetError)() == GL_INVALID_VALUE);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glScissor: GL error 501 (GL_INVALID_VALUE)") != NULL);
+        G(Scissor)(0, 0, -1, -1);
+        CHECK(G(GetError)() == GL_INVALID_VALUE && F.lines == lines + 1);
+        G(TexParameteri)(GL_TEXTURE_2D, 0x1234, 7);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        CHECK(F.lines == lines + 2 &&
+              strstr(F.last_line, "gl: glTexParameteri: GL error 500 (GL_INVALID_ENUM) for 1234, 7") != NULL);
+        G(TexParameteri)(GL_TEXTURE_2D, 0x1234, 8);
+        CHECK(G(GetError)() == GL_INVALID_ENUM && F.lines == lines + 2);
+    }
     /* rule 1: the string names exactly what caps.c reports (no option set:
      * pending rows are not), under 512 bytes */
     {

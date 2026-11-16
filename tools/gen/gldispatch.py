@@ -300,7 +300,9 @@ def gen(ents, impl, outdir, xents=()):
     c.append(" * gl/gen/gl_impl.in; do not edit (rule 4: regenerate, commit both).")
     c.append(" *")
     c.append(" * Every entry takes the current context (gl_cur: one process-wide pointer,")
-    c.append(" * docs/plans/opengl-plan.md 4.7) and does nothing without one. */")
+    c.append(" * docs/plans/opengl-plan.md 4.7) and does nothing without one; it leaves")
+    c.append(" * its number in gl_entry_cur (an extension entry GL_E_COUNT + its own), which")
+    c.append(" * names the entry in the log line of a GL error (gl/util.c gl_error). */")
     c.append('#include "gl_int.h"')
     c.append("")
     state = []
@@ -313,6 +315,7 @@ def gen(ents, impl, outdir, xents=()):
             c.append(head)
             c.append("{")
             c.append("    struct gl_context *c = gl_cur;")
+            c.append("    gl_entry_cur = GL_E_%s;" % n)
             if r == "void":
                 c.append("    if (c) gli_%s(c%s);" % (n, (", " + call) if call else ""))
             else:
@@ -326,6 +329,7 @@ def gen(ents, impl, outdir, xents=()):
                 c.append(head)
                 c.append("{")
                 c.append("    struct gl_context *c = gl_cur;")
+                c.append("    gl_entry_cur = GL_E_%s;" % n)
                 if args is None:        # (Load|Mult)Matrixd
                     c.append("    GLfloat f[16];")
                     c.append("    int k;")
@@ -369,6 +373,7 @@ def gen(ents, impl, outdir, xents=()):
         c.append("static %s GLAPIENTRY x_%s(%s)" % (r, n, p))
         c.append("{")
         c.append("    struct gl_context *c = gl_cur;")
+        c.append("    gl_entry_cur = GL_E_COUNT + GL_X_%s;" % n)
         if n in impl_set:
             if r == "void":
                 c.append("    if (c) gli_%s(c%s);" % (n, (", " + call) if call else ""))
