@@ -64,14 +64,15 @@ static const struct gl_limit limits[] = {
      * the level a 16:1 footprint samples at it (aniso/max, aniso/levels;
      * G10: card B, the VM at 32 and 16 bpp) */
     { GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 1, { (GLfloat)GL_ANISO_MAX, 0.0f }, "aniso/max" },
+    /* the TSC's bias field (13 bits, 8 of them the fraction: -16 .. 15
+     * 255/256): a bias of 15 on a 7-level chain reaches its last level
+     * from the first (lodbias/max;
+     * G18: card B, the VM at 32 and 16 bpp) */
+    { GL_MAX_TEXTURE_LOD_BIAS_EXT, 1, { GL_LOD_BIAS_MAX, 0.0f }, "lodbias/max" },
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
-    /* the TSC's bias field (13 bits, 8 of them the fraction: -16 .. 15
-     * 255/256): a bias of 15 on a 7-level chain reaches its last level
-     * from the first (lodbias/max; G18) */
-    { GL_MAX_TEXTURE_LOD_BIAS_EXT, 1, { GL_LOD_BIAS_MAX, 0.0f }, "lodbias/max" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
