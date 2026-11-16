@@ -55,7 +55,9 @@ int main(void)
         static const char *const known[] = { "WGL_EXT_swap_control", "GL_ARB_multitexture",
                                               "GL_EXT_compiled_vertex_array",
                                               "GL_EXT_texture_env_add", "GL_EXT_bgra", "GL_EXT_draw_range_elements",
-                                              "GL_NV_fog_distance", "GL_EXT_texture_filter_anisotropic" };
+                                              "GL_NV_fog_distance", "GL_EXT_texture_filter_anisotropic",
+                                              "GL_EXT_texture_env_combine", "GL_ARB_texture_env_combine",
+                                              "GL_NV_texture_env_combine4", "GL_EXT_texture_lod_bias" };
         const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
         u32 k, len = (u32)strlen(x), named = 0;
         CHECK(len < 512 && (len == 0 || x[len - 1] == ' '));
