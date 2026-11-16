@@ -16,6 +16,7 @@
  * 255 in a 5- or 6-bit channel.
  */
 #include "scenes.h"
+#include "msaa.h"                       /* G11: the sample positions (core/msaa.c) */
 #include <stdarg.h>
 #include <stddef.h>
 #include <string.h>                     /* memcpy, memset: hal32/crt.c in gltest */
@@ -25,6 +26,14 @@
 
 static GLubyte got[MAXPX * 4], want[MAXPX * 4];
 static unsigned char care[MAXPX];       /* 0: not judged, 1: exact, 2: interpolated */
+/* Forced FSAA (G11; gls.ms): every pixel's samples as the targets store
+ * them, at core/msaa.h's positions; want[] is their mean (what the
+ * resolve gives), split[] says they differ (an edge: the resolve's
+ * rounding adds to the tolerance). With one sample want[] is all there is. */
+static int ms_n = 1;
+static double ms_off[NV50_MS_MAX][2];   /* sample s in its pixel, GL window coordinates (x right, y up) */
+static GLubyte wsm[MAXPX * NV50_MS_MAX * 4];
+static unsigned char split[MAXPX];
 
 /* ------------------------------------------------------------ text */
 
@@ -196,17 +205,60 @@ static int bits_of(const struct gls *e, int ch)
 
 static void m_set(struct gls *e, int x, int y, const double c[4], int how)
 {
-    int i, k;
+    int i, k, s;
     if (x < 0 || y < 0 || x >= e->w || y >= e->h) return;
     i = y * e->w + x;
     care[i] = (unsigned char)how;
     for (k = 0; k < 4; k++) want[i * 4 + k] = (GLubyte)qdraw(c[k], bits_of(e, k));
+    if (ms_n > 1) {                     /* every sample */
+        for (s = 0; s < ms_n; s++)
+            for (k = 0; k < 4; k++) wsm[(i * NV50_MS_MAX + s) * 4 + k] = want[i * 4 + k];
+        split[i] = 0;
+    }
 }
 
 static void m_dc(struct gls *e, int x, int y)
 {
     if (x < 0 || y < 0 || x >= e->w || y >= e->h) return;
     care[y * e->w + x] = 0;
+}
+
+/* forced FSAA: a primitive over pixel (x, y) whose sample s lies d[s]
+ * from its edges (positive inside) gives the samples inside colour c;
+ * the pixel is not judged when a sample lies within EDGE of an edge (the
+ * fill rule) or it was not judged before and the primitive leaves samples
+ * of it as they were. The pixel's colour is the mean of its samples. */
+static void m_cover(struct gls *e, int x, int y, const double *d, const double c[4], int how)
+{
+    int s, k, n = 0, i;
+    if (x < 0 || y < 0 || x >= e->w || y >= e->h) return;
+    for (s = 0; s < ms_n; s++) {
+        if (d[s] > EDGE) n++;
+        else if (d[s] > -EDGE) {
+            m_dc(e, x, y);
+            return;
+        }
+    }
+    if (!n) return;
+    if (n == ms_n) {
+        m_set(e, x, y, c, how);
+        return;
+    }
+    i = y * e->w + x;
+    if (!care[i]) return;
+    if (how > care[i]) care[i] = (unsigned char)how;
+    for (s = 0; s < ms_n; s++)
+        if (d[s] > EDGE)
+            for (k = 0; k < 4; k++) wsm[(i * NV50_MS_MAX + s) * 4 + k] = (GLubyte)qdraw(c[k], bits_of(e, k));
+    split[i] = 0;
+    for (k = 0; k < 4; k++) {
+        unsigned sum = 0;
+        for (s = 0; s < ms_n; s++) {
+            sum += wsm[(i * NV50_MS_MAX + s) * 4 + k];
+            if (wsm[(i * NV50_MS_MAX + s) * 4 + k] != wsm[i * NV50_MS_MAX * 4 + k]) split[i] = 1;
+        }
+        want[i * 4 + k] = (GLubyte)((sum + (unsigned)ms_n / 2) / (unsigned)ms_n);
+    }
 }
 
 static void m_fill(struct gls *e, const double c[4])
@@ -225,6 +277,19 @@ static void m_rect(struct gls *e, double x0, double y0, double x1, double y1, co
         for (x = 0; x < e->w; x++) {
             double cx = x + 0.5, cy = y + 0.5;
             double d = cx - x0;
+            if (ms_n > 1) {             /* forced FSAA: each sample */
+                double ds[NV50_MS_MAX];
+                int s;
+                for (s = 0; s < ms_n; s++) {
+                    double sx = x + ms_off[s][0], sy = y + ms_off[s][1], v = sx - x0;
+                    if (x1 - sx < v) v = x1 - sx;
+                    if (sy - y0 < v) v = sy - y0;
+                    if (y1 - sy < v) v = y1 - sy;
+                    ds[s] = v;
+                }
+                m_cover(e, x, y, ds, c, 1);
+                continue;
+            }
             if (x1 - cx < d) d = x1 - cx;
             if (cy - y0 < d) d = cy - y0;
             if (y1 - cy < d) d = y1 - cy;
@@ -269,6 +334,30 @@ static void m_tri(struct gls *e, const struct mv *a, const struct mv *b, const s
             double dc = wc * (area < 0 ? -area : area) / lc, d = da;
             if (db < d) d = db;
             if (dc < d) d = dc;
+            if (ms_n > 1) {
+                /* forced FSAA: coverage at each sample, the colour where a
+                 * single fragment is shaded: the pixel's centre (no
+                 * centroid), interpolated there even outside */
+                double ds[NV50_MS_MAX], col[4], A = area < 0 ? -area : area;
+                int s;
+                for (s = 0; s < ms_n; s++) {
+                    double qx = x + ms_off[s][0], qy = y + ms_off[s][1];
+                    double sa = ((b->x - qx) * (c->y - qy) - (c->x - qx) * (b->y - qy)) / area;
+                    double sb = ((c->x - qx) * (a->y - qy) - (a->x - qx) * (c->y - qy)) / area;
+                    double sc = 1.0 - sa - sb, v = sa * A / la;
+                    if (sb * A / lb < v) v = sb * A / lb;
+                    if (sc * A / lc < v) v = sc * A / lc;
+                    ds[s] = v;
+                }
+                if (flat) {
+                    for (k = 0; k < 4; k++) col[k] = flat[k];
+                } else {
+                    double ia = wa / a->w, ib = wb / b->w, ic = wc / c->w, sum = ia + ib + ic;
+                    for (k = 0; k < 4; k++) col[k] = (ia * a->c[k] + ib * b->c[k] + ic * c->c[k]) / sum;
+                }
+                m_cover(e, x, y, ds, col, flat ? 1 : 2);
+                continue;
+            }
             if (d > EDGE) {
                 double col[4];
                 if (flat) {
@@ -374,6 +463,13 @@ static int pixel_ok(const struct gls *e, int i)
     for (k = 0; k < 4; k++) {
         int d = (int)got[i * 4 + k] - (int)want[i * 4 + k], b = bits_of(e, k);
         int t = care[i] == 2 ? (b && b < 8 ? 255 / ((1 << b) - 1) + 2 : 2) : care[i] == 3 ? 19 : 0;
+        /* forced FSAA, an edge: the resolve's box mean rounds once (8x
+         * twice), and at fewer than 8 bits into the stored bits again */
+        if (ms_n > 1 && split[i]) {
+            int ts = b && b < 8 ? 255 / ((1 << b) - 1) + 2 : 2;
+            if (care[i] == 2) ts += t;
+            if (ts > t) t = ts;
+        }
         if (d < -t || d > t) return 0;
     }
     return 1;
@@ -917,6 +1013,31 @@ static void m_line(struct gls *e, double x0, double y0, double x1, double y1, co
     double dx = x1 - x0, dy = y1 - y0;
     int xmajor = (dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy);
     int i0 = (int)(xmajor ? x0 : y0), i1 = (int)(xmajor ? x1 : y1), step = i1 >= i0 ? 1 : -1, i;
+    if (ms_n > 1) {
+        /* forced FSAA: GL 1.3's multisample rule (3.4.4, ARB_multisample):
+         * the samples inside the segment's rectangle of width 1, its ends
+         * square at the end points, whatever LINE_SMOOTH says */
+        double len = dx * dx + dy * dy, s2 = len > 1 ? len : 1, ux, uy;
+        int x, y, n, s;
+        for (n = 0; n < 60; n++) s2 = 0.5 * (s2 + len / s2);
+        len = s2;
+        if (len == 0.0) return;
+        ux = dx / len;
+        uy = dy / len;
+        for (y = 0; y < e->h; y++)
+            for (x = 0; x < e->w; x++) {
+                double ds[NV50_MS_MAX];
+                for (s = 0; s < ms_n; s++) {
+                    double qx = x + ms_off[s][0] - x0, qy = y + ms_off[s][1] - y0;
+                    double along = qx * ux + qy * uy, across = qx * -uy + qy * ux, v = along;
+                    if (len - along < v) v = len - along;
+                    if (0.5 - (across < 0 ? -across : across) < v) v = 0.5 - (across < 0 ? -across : across);
+                    ds[s] = v;
+                }
+                m_cover(e, x, y, ds, c, 1);
+            }
+        return;
+    }
     for (i = i0; i != i1; i += step) {
         double o, f;
         int j;
@@ -1210,6 +1331,10 @@ static void s_cull(struct gls *e)
 static void m_rect_exact(struct gls *e, double x0, double y0, double x1, double y1, const double c[4])
 {
     int x, y;
+    if (ms_n > 1) {                     /* forced FSAA: the samples decide, not the centres */
+        m_rect(e, x0, y0, x1, y1, c);
+        return;
+    }
     for (y = 0; y < e->h; y++)
         for (x = 0; x < e->w; x++)
             if (x + 0.5 > x0 && x + 0.5 < x1 && y + 0.5 > y0 && y + 0.5 < y1) m_set(e, x, y, c, 1);
@@ -1279,6 +1404,26 @@ static void s_fill(struct gls *e)
     vtx(e, 24.5, 12.5); vtx(e, 20.5, 13.5); vtx(e, 16.5, 12.5); vtx(e, 15.5, 8.5); vtx(e, 16.5, 4.5);
     g->End();
     read_all(e);
+    if (ms_n > 1) {
+        /* forced FSAA: the rule decides per sample; a sample drawn twice
+         * lifts its pixel above a quarter, one missed leaves an inside
+         * pixel below it; the outline's pixels are blended (their centres'
+         * edges cut through the samples) */
+        int q8 = qdraw(64 / 255.0, e->gbits), t = e->gbits < 8 ? 255 / ((1 << e->gbits) - 1) + 2 : 2, over = 0;
+        for (y = 0; y < 16 && y < e->h; y++)
+            for (x = 0; x < 30 && x < e->w; x++) {
+                int v = got[(y * e->w + x) * 4 + 1];
+                int in_quad = x >= 3 && x <= 11 && y >= 3 && y <= 9;
+                int in_fan = (x >= 17 && x <= 23 && y >= 5 && y <= 11) || (x == 20 && (y == 4 || y == 12)) ||
+                             (y == 8 && (x == 16 || x == 24));
+                if (v > q8 + t) over++;
+                if ((in_quad || in_fan) && v < q8 - t) holes++;
+                if (v > t && v < q8 - t) once++;
+            }
+        say(e, over == 0 && holes == 0, "no sample twice, none missing (per sample)",
+            "%d pixels above a quarter, %d holes, %d edge pixels blended", over, holes, once);
+        return;
+    }
     for (y = 0; y < 16 && y < e->h; y++)
         for (x = 0; x < 30 && x < e->w; x++) {
             int v = got[(y * e->w + x) * 4 + 1];        /* green: 6 bits at 16 bpp, 8 at 32 */
@@ -4809,7 +4954,9 @@ static void m_clip(struct gls *e, const double (*p)[4], unsigned np, const doubl
     unsigned k;
     for (y = 0; y < e->h; y++)
         for (x = 0; x < e->w; x++) {
-            double d = 1e9;
+            double d = 1e9, ds[NV50_MS_MAX];
+            int q;
+            for (q = 0; q < ms_n; q++) ds[q] = 1e9;
             for (k = 0; k < np; k++) {
                 double n = p[k][0] * p[k][0] + p[k][1] * p[k][1], s = n, r, v;
                 int it;
@@ -4817,8 +4964,13 @@ static void m_clip(struct gls *e, const double (*p)[4], unsigned np, const doubl
                 v = (p[k][0] * (x + 0.5) + p[k][1] * (y + 0.5) + p[k][3]) / s;
                 r = v;
                 if (r < d) d = r;
+                for (q = 0; ms_n > 1 && q < ms_n; q++) {    /* forced FSAA: at each sample */
+                    v = (p[k][0] * (x + ms_off[q][0]) + p[k][1] * (y + ms_off[q][1]) + p[k][3]) / s;
+                    if (v < ds[q]) ds[q] = v;
+                }
             }
-            if (d > EDGE) m_set(e, x, y, c, 1);
+            if (ms_n > 1) m_cover(e, x, y, ds, c, 1);
+            else if (d > EDGE) m_set(e, x, y, c, 1);
             else if (d > -EDGE) m_dc(e, x, y);
         }
 }
@@ -4960,7 +5112,12 @@ static void s_clip_depth(struct gls *e)
     for (y = 0; y < e->h; y++)
         for (x = 0; x < e->w; x++) {
             double d = y + 0.5 - ycut;
-            if (d < -EDGE) m_set(e, x, y, blk, 1);
+            if (ms_n > 1) {             /* forced FSAA: the samples below the cut are clipped */
+                double ds[NV50_MS_MAX];
+                int q;
+                for (q = 0; q < ms_n; q++) ds[q] = ycut - (y + ms_off[q][1]);
+                m_cover(e, x, y, ds, blk, 1);
+            } else if (d < -EDGE) m_set(e, x, y, blk, 1);
             else if (d < EDGE) m_dc(e, x, y);
         }
     check(e, "a plane through the depth of a floor under a frustum");
@@ -5510,6 +5667,15 @@ static void s_fog_floor(struct gls *e)
         for (y = 0; y < e->h; y++)
             for (x = 0; x < e->w; x++) {
                 double yc = y + 0.5, yn = yc / e->h * 2.0 - 1.0, o[4];
+                if (ms_n > 1) {         /* forced FSAA: the floor's samples, fogged as at the centre */
+                    double ds[NV50_MS_MAX];
+                    int q;
+                    for (q = 0; q < ms_n; q++) ds[q] = yfar - (y + ms_off[q][1]);
+                    if (yn < 0.0) m_fog(&f, -2.0 / yn, c, o);
+                    else o[0] = o[1] = o[2] = o[3] = 0.0;
+                    if (yn < 0.0) m_cover(e, x, y, ds, o, 2);
+                    continue;
+                }
                 if (yc > yfar + EDGE) m_set(e, x, y, bg, 1);
                 else if (yc > yfar - EDGE) m_dc(e, x, y);
                 else {
@@ -8077,6 +8243,16 @@ static void m_tri_tex(struct gls *e, const double (*p)[2], const double (*tc)[4]
             l[1] = ((p[2][0] - px) * (p[0][1] - py) - (p[0][0] - px) * (p[2][1] - py)) / area;
             l[2] = 1 - l[0] - l[1];
             if (l[0] < 0.02 || l[1] < 0.02 || l[2] < 0.02) continue;      /* edges: m_tri_dc's */
+            if (ms_n > 1) {             /* forced FSAA: a pixel whose samples reach past an edge stays unjudged */
+                int q, out = 0;
+                for (q = 0; q < ms_n; q++) {
+                    double qx = x + ms_off[q][0], qy = y + ms_off[q][1], a, b;
+                    a = ((p[1][0] - qx) * (p[2][1] - qy) - (p[2][0] - qx) * (p[1][1] - qy)) / area;
+                    b = ((p[2][0] - qx) * (p[0][1] - qy) - (p[0][0] - qx) * (p[2][1] - qy)) / area;
+                    if (a < 0.02 || b < 0.02 || 1 - a - b < 0.02) out = 1;
+                }
+                if (out) continue;
+            }
             for (k = 0; k < 4; k++) o[k] = l[0] * tc[0][k] + l[1] * tc[1][k] + l[2] * tc[2][k];
             if (cube ? m_cube(o, c) : m_tg_texel(o[0] / o[3], o[1] / o[3], c)) m_set(e, x, y, c, 1);
         }
@@ -8771,6 +8947,243 @@ static void s_cube_max(struct gls *e)
     }
 }
 
+/* ------------------------------------------------------------ G11: forced FSAA */
+
+/* Forced multisampling (docs/plans/opengl-plan.md G11; the driver tab's
+ * fsaa, gls.ms): the application's GL is unchanged, the picture is drawn
+ * at 2, 4 or 8 samples a pixel and resolved. The scenes judge the edges
+ * against core/msaa.h's model as d3d8test's fsaa scenes do for Direct3D's
+ * forced level (nv50_ms_tri_cover: the samples of each pixel inside a
+ * triangle given in 1/16 pixel on the stored, top-down grid), so the two
+ * APIs are held to one model; with one sample (no forcing) the same
+ * scenes see binary edges by the centre rule. */
+#define FS_ANY 0xffffffffu
+
+static const unsigned char fs_bg[4] = { 32, 64, 96, 255 }, fs_fg[4] = { 224, 160, 32, 255 },
+                           fs_rc[4] = { 64, 192, 64, 255 };
+
+/* the scene's right triangle, GL window coordinates on the 1/16 grid: its
+ * hypotenuse crosses the pixels at a slope of 33/40, so the edge pixels
+ * see every count of samples */
+static const double fs_tri[3][2] = { { 4.0625, 3.5 }, { 44.5625, 3.5 }, { 4.0625, 36.5 } };
+
+/* samples of GL pixel (x, y) inside the triangle (*edge: one lies on it) */
+static unsigned fs_cover(const struct gls *e, int x, int y, int *edge)
+{
+    s32 v[3][2];
+    int k;
+    for (k = 0; k < 3; k++) {
+        v[k][0] = (s32)(fs_tri[k][0] * 16.0 + 0.5);
+        v[k][1] = (s32)((e->h - fs_tri[k][1]) * 16.0 + 0.5);    /* the stored rows run down */
+    }
+    return nv50_ms_tri_cover((u32)ms_n, (const s32 (*)[2])v, (u32)x, (u32)(e->h - 1 - y), edge);
+}
+
+/* the stored value (as read back) of byte channel value v, and the
+ * resolve's mean of k samples of f and n - k of b */
+static int fs_mix(const struct gls *e, int ch, int b, int f, unsigned k)
+{
+    int qb = qdraw(b / 255.0, bits_of(e, ch)), qf = qdraw(f / 255.0, bits_of(e, ch));
+    return (qb * (ms_n - (int)k) + qf * (int)k + ms_n / 2) / ms_n;
+}
+
+/* GL pixel (x, y) against the mix of `k` samples of f over b. A pixel
+ * whose mix lies apart from both ends by more than twice the tolerance in
+ * a channel counts in *apart, and in *aa if it is apart from both (an
+ * antialiased edge, told from b and f) */
+static int fs_judge(const struct gls *e, int x, int y, const unsigned char *b, const unsigned char *f, unsigned k,
+                    int *aa, int *apart)
+{
+    const GLubyte *p = &got[(y * e->w + x) * 4];
+    int c, ok = 1, near_b = 1, near_f = 1, far = 0;
+    for (c = 0; c < 3; c++) {
+        int bits = bits_of(e, c), t = bits < 8 ? 255 / ((1 << bits) - 1) + 2 : (ms_n >= 8 ? 3 : 2);
+        int qb = qdraw(b[c] / 255.0, bits), qf = qdraw(f[c] / 255.0, bits);
+        int want_c = fs_mix(e, c, b[c], f[c], k), d = (int)p[c] - want_c;
+        int db = (int)p[c] - qb, df = (int)p[c] - qf;
+        if (d < -t || d > t) ok = 0;
+        if (db < -t || db > t) near_b = 0;
+        if (df < -t || df > t) near_f = 0;
+        if ((want_c - qb > 2 * t || qb - want_c > 2 * t) && (want_c - qf > 2 * t || qf - want_c > 2 * t)) far = 1;
+    }
+    if (k > 0 && k < (unsigned)ms_n && far) {
+        (*apart)++;
+        if (!near_b && !near_f) (*aa)++;
+    }
+    return ok;
+}
+
+/* the triangle in f (flat; blended over the background when `blend`),
+ * the rectangle on pixel edges in fs_rc; the picture against the model */
+static void fs_scene(struct gls *e, const unsigned char *f, int blend, const char *what)
+{
+    const struct gls_gl *g = &e->gl;
+    unsigned char mixc[4];
+    int x, y, k, bad = 0, judged = 0, aa = 0, partial = 0, bx = -1, by = -1, gotv = 0, wantv = 0;
+    clear_to(e, fs_bg[0], fs_bg[1], fs_bg[2], fs_bg[3]);
+    g->ShadeModel(GL_FLAT);
+    if (blend) {                        /* f at alpha 1/2 over the background */
+        g->Enable(GL_BLEND);
+        g->BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        g->Color4ub(f[0], f[1], f[2], 128);
+        for (k = 0; k < 3; k++) mixc[k] = (unsigned char)((fs_bg[k] * 127 + f[k] * 128 + 127) / 255);
+        mixc[3] = 255;
+    } else {
+        g->Color4ub(f[0], f[1], f[2], 255);
+        for (k = 0; k < 4; k++) mixc[k] = f[k];
+    }
+    g->Begin(GL_TRIANGLES);
+    for (k = 0; k < 3; k++) vtx(e, fs_tri[k][0], fs_tri[k][1]);
+    g->End();
+    g->Disable(GL_BLEND);
+    g->Color4ub(fs_rc[0], fs_rc[1], fs_rc[2], 255);
+    g->Rectf(48.0f, 10.0f, 60.0f, 30.0f);   /* on pixel edges: every sample in or out at every level */
+    read_all(e);
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            int edge, ok;
+            unsigned n;
+            if (x >= 48 && x < 60 && y >= 10 && y < 30) {
+                ok = fs_judge(e, x, y, fs_bg, fs_rc, (unsigned)ms_n, &aa, &partial);
+            } else {
+                n = fs_cover(e, x, y, &edge);
+                if (edge) continue;     /* the fill rule decides */
+                ok = fs_judge(e, x, y, fs_bg, mixc, n, &aa, &partial);
+            }
+            judged++;
+            if (!ok) {
+                if (bad == 0) {
+                    bx = x;
+                    by = y;
+                    gotv = got[(y * e->w + x) * 4] << 16 | got[(y * e->w + x) * 4 + 1] << 8 | got[(y * e->w + x) * 4 + 2];
+                    n = fs_cover(e, x, y, &edge);
+                    wantv = fs_mix(e, 0, fs_bg[0], mixc[0], n) << 16 | fs_mix(e, 1, fs_bg[1], mixc[1], n) << 8 |
+                            fs_mix(e, 2, fs_bg[2], mixc[2], n);
+                }
+                bad++;
+            }
+        }
+    say(e, bad == 0, what, "%d of %d pixels off the sample model at %dx (first %d,%d: %x, want %x)", bad, judged, ms_n,
+        bx, by, gotv, wantv);
+    if (ms_n > 1)
+        say(e, aa == partial && partial > 0, "edges blended", "%d of %d pixels the samples cover in part (and whose mix "
+            "is told from both colours) are blended", aa, partial);
+    else
+        say(e, aa == 0 && partial == 0, "edges binary (no forcing)", "%d blended", aa);
+}
+
+static void s_fsaa_edges(struct gls *e)
+{
+    fs_scene(e, fs_fg, 0, "a triangle's edges, a rectangle on pixel edges");
+}
+
+static void s_fsaa_blend(struct gls *e)
+{
+    fs_scene(e, fs_fg, 1, "blended at alpha 1/2");
+}
+
+/* the depth read-back under forced FSAA: the mean of the pixel's samples
+ * (gl/fb.c), so a plane reads its depth at the pixel's centre as at 1x,
+ * and a pixel a quad's edge crosses reads the covered samples' share of
+ * the quad's depth and the rest of the clear depth */
+#define FS_EDGE_X (20.0 + 9.0 / 32.0)  /* off the 1/16 grid: no sample on it */
+static void s_fsaa_depth(struct gls *e)
+{
+    static GLfloat zb[GLS_MAX_W * GLS_MAX_H];
+    const struct gls_gl *g = &e->gl;
+    int x, y, s, k = 0, bad = 0, n = e->w * e->h, bx = 0, by = 0;
+    double tol = 1e-5, z0 = 0.25, gotz = 0, wantz = 0;
+    char d1[24], d2[24];
+    if (!e->dbits) {
+        note(e, "no depth buffer");
+        return;
+    }
+    for (s = 0; s < ms_n; s++) if ((ms_n > 1 ? ms_off[s][0] : 0.5) < 9.0 / 32.0) k++;
+    zs_projection(e);
+    g->ClearDepth(1.0);
+    g->Clear(GL_DEPTH_BUFFER_BIT);
+    g->Enable(GL_DEPTH_TEST);
+    g->DepthFunc(GL_ALWAYS);
+    g->Begin(GL_QUADS);                 /* window depth z0 left of the edge */
+    g->Vertex3f(0.0f, 0.0f, (GLfloat)(2.0 * z0 - 1.0));
+    g->Vertex3f((GLfloat)FS_EDGE_X, 0.0f, (GLfloat)(2.0 * z0 - 1.0));
+    g->Vertex3f((GLfloat)FS_EDGE_X, (GLfloat)e->h, (GLfloat)(2.0 * z0 - 1.0));
+    g->Vertex3f(0.0f, (GLfloat)e->h, (GLfloat)(2.0 * z0 - 1.0));
+    g->End();
+    /* a plane sloped in x and y right of x = 30: its depth at the centres */
+    g->Begin(GL_QUADS);
+    g->Vertex3f(30.0f, 0.0f, -0.6f);
+    g->Vertex3f((GLfloat)e->w, 0.0f, 0.2f);
+    g->Vertex3f((GLfloat)e->w, (GLfloat)e->h, 0.6f);
+    g->Vertex3f(30.0f, (GLfloat)e->h, -0.2f);
+    g->End();
+    for (s = 0; s < n; s++) zb[s] = -7.0f;
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g->ReadPixels(0, 0, e->w, e->h, GL_DEPTH_COMPONENT, GL_FLOAT, zb);
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            double want, d;
+            if (x < 20) want = z0;
+            else if (x == 20) want = (k * z0 + (ms_n - k) * 1.0) / ms_n;
+            else if (x < 30) want = 1.0;
+            else {                      /* bilinear over the quad = the plane z(x, y) at the centre */
+                double u = (x + 0.5 - 30.0) / (e->w - 30.0), v = (y + 0.5) / e->h;
+                double zo = -0.6 + u * 0.8 + v * 0.4;
+                want = (zo + 1.0) / 2.0;
+            }
+            d = zb[y * e->w + x] - want;
+            if (d < -tol || d > tol) {
+                if (!bad) { bx = x; by = y; gotz = zb[y * e->w + x]; wantz = want; }
+                bad++;
+            }
+        }
+    say(e, bad == 0, "the mean of the samples", "%d of %d depths off (%d of %d samples left of the edge; first %d,%d: %s, "
+        "want %s)", bad, n, k, ms_n, bx, by, dec7(d1, gotz), dec7(d2, wantz));
+}
+
+/* the stencil read-back under forced FSAA: the centremost sample's index
+ * (the nearest the pixel's centre, the lowest-numbered of the nearest:
+ * sample 0 at 2x and 4x, 3 at 8x) */
+static void s_fsaa_stencil(struct gls *e)
+{
+    static GLubyte sb[GLS_MAX_W * GLS_MAX_H];
+    const struct gls_gl *g = &e->gl;
+    int x, y, s, cs = 0, bad = 0, n = e->w * e->h, want20, bx = 0, by = 0;
+    double best = 9.0;
+    if (!e->sbits) {
+        note(e, "no stencil buffer");
+        return;
+    }
+    for (s = 0; s < ms_n; s++) {
+        double ox = ms_n > 1 ? ms_off[s][0] : 0.5, oy = ms_n > 1 ? ms_off[s][1] : 0.5;
+        double d = (ox - 0.5) * (ox - 0.5) + (oy - 0.5) * (oy - 0.5);
+        if (d < best - 1e-9) { best = d; cs = s; }
+    }
+    want20 = (ms_n > 1 ? ms_off[cs][0] : 0.5) < 9.0 / 32.0;
+    g->ClearStencil(0);
+    g->Clear(GL_STENCIL_BUFFER_BIT);
+    g->Enable(GL_STENCIL_TEST);
+    g->StencilFunc(GL_ALWAYS, 1, 0xff);
+    g->StencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    g->ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    g->Rectf(0.0f, 0.0f, (GLfloat)FS_EDGE_X, (GLfloat)e->h);
+    g->ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    g->Disable(GL_STENCIL_TEST);
+    for (s = 0; s < n; s++) sb[s] = 0xcd;
+    g->PixelStorei(GL_PACK_ALIGNMENT, 1);
+    g->ReadPixels(0, 0, e->w, e->h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, sb);
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            int want = x < 20 ? 1 : x == 20 ? want20 : 0;
+            if (sb[y * e->w + x] != want) {
+                if (!bad) { bx = x; by = y; }
+                bad++;
+            }
+        }
+    say(e, bad == 0, "the centremost sample", "%d of %d indices off (sample %d of %d, %s the edge in column 20; first %d,%d)",
+        bad, n, cs, ms_n, want20 ? "left of" : "right of", bx, by);
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "fresh", s_fresh },      /* first: judged only on a new drawable */
     { "basic", "clear", s_clear },
@@ -8907,6 +9320,10 @@ const struct gls_scene gls_scenes[] = {
     { "cube", "incomplete-2d", s_cube_incomplete_2d },
     { "cube", "max-size", s_cube_max },
     { "swap", "interval", s_swap_interval },
+    { "fsaa", "edges", s_fsaa_edges },
+    { "fsaa", "blend", s_fsaa_blend },
+    { "fsaa", "depth", s_fsaa_depth },
+    { "fsaa", "stencil", s_fsaa_stencil },
     { NULL, NULL, NULL },
 };
 
@@ -8939,6 +9356,13 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
     e->gl.GetIntegerv(GL_ALPHA_BITS, &bits); e->abits = bits;
     e->gl.GetIntegerv(GL_DEPTH_BITS, &bits); e->dbits = bits;
     e->gl.GetIntegerv(GL_STENCIL_BITS, &bits); e->sbits = bits;
+    ms_n = e->ms > 1 ? (int)nv50_ms_level((u32)e->ms) : 1;
+    for (i = 0; i < (unsigned)ms_n; i++) {      /* core/msaa.c: 1/16 pixel from the stored pixel's top left */
+        u32 x16 = 8, y16 = 8;
+        nv50_ms_sample_pos((u32)ms_n, i, &x16, &y16, NULL, NULL);
+        ms_off[i][0] = x16 / 16.0;
+        ms_off[i][1] = 1.0 - y16 / 16.0;        /* GL's y runs up, the stored rows down */
+    }
     for (i = 0; gls_scenes[i].group; i++) {
         const struct gls_scene *s = &gls_scenes[i];
         unsigned n = 0;
@@ -8949,7 +9373,7 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
         cur_name[n++] = '/';
         for (p = s->name; *p && n < sizeof cur_name - 1; p++) cur_name[n++] = *p;
         cur_name[n] = 0;
-        for (k = 0; k < MAXPX; k++) care[k] = 0;
+        for (k = 0; k < MAXPX; k++) care[k] = split[k] = 0;
         reset(e);
         s->run(e);
         e->ran++;

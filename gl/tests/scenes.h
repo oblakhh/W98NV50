@@ -181,6 +181,13 @@ struct gls {
      * forced configuration); 0: the application's choice. aniso's models
      * take it (G10) */
     int aniso_force;
+    /* the samples a pixel the driver forces on the drawable (G11: the tab's
+     * fsaa, gl32 through SETTINGS_GET; gl-gpu's forced configurations); 0
+     * or 1: none. The models then cover each sample at core/msaa.h's
+     * positions and compare a pixel with the mean of its samples (the
+     * resolve), and the fsaa group judges the edges against
+     * nv50_ms_tri_cover */
+    int ms;
     /* scenes gls_run has run on this gls (its drawable) so far: basic/fresh
      * judges only as the first (G10) */
     unsigned ran;
@@ -203,8 +210,9 @@ extern const struct gls_scene gls_scenes[];
  * "stencil", "bgra", G9's "lists" and "compat" (what a game needs
  * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets),
  * G10's "fog", "fogdist", "aniso", G18's "combine", "combine4",
- * "lodbias", "texlod", "edge", and G21's "light", "material", "texgen",
- * "texmat", "cube";
+ * "lodbias", "texlod", "edge", G21's "light", "material", "texgen",
+ * "texmat", "cube", and G11's "fsaa" (forced multisampling: edges,
+ * depth and stencil read-backs);
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);
