@@ -105,12 +105,14 @@ static const struct gl_ext exts[] = {
      * lock, a repointed array, the errors (cva;
      * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_compiled_vertex_array", "cva", NULL },
+    /* GL_BGR_EXT, GL_BGRA_EXT in glTexImage2D, glTexSubImage2D and
+     * glReadPixels (bgra; G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
+    { "GL_EXT_bgra", "bgra", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    { "GL_EXT_bgra", "bgra", NULL },                    /* GL_BGR_EXT, GL_BGRA_EXT texel and read-back formats */
     { "GL_EXT_draw_range_elements", "arrays/range", NULL },     /* glDrawRangeElements(EXT) */
     { NULL, NULL, NULL },
 };
