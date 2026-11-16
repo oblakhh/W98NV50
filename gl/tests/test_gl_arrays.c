@@ -642,6 +642,29 @@ static void locked(void)
           start_of(hw_of(IR_SEM_COLOR, 0)) == col0);
     for (i = 0; i < 4; i++)
         if (!vertex_ok(i, i, &vs, &cs, &ts, 1, 1, cc, ct, why)) { CHECKF(0, "all locked vertex %u: %s", i, why); break; }
+    /* a locked array rewritten and specified again at the same address (the
+     * Quake III engine's fog pass, tr_shade.c RB_FogPass): copied anew, the
+     * positions' copy kept */
+    for (i = 0; i < 16 * 4; i++) cb[i] = (u8)(255 - cb[i]);
+    G(EnableClientState)(GL_COLOR_ARRAY);
+    G(ColorPointer)(4, GL_UNSIGNED_BYTE, 0, cb);
+    G(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
+    G(Flush)();
+    CHECK(start_of(hw_of(IR_SEM_POSITION, 0)) == pos0 && start_of(hw_of(IR_SEM_COLOR, 0)) != col0);
+    for (i = 0; i < 4; i++) {
+        const float *a = F.draw.attr[i][hw_of(IR_SEM_COLOR, 0)];
+        if ((u32)(a[0] * 255.0f + 0.5f) != (u32)(255 - col_byte(GL_UNSIGNED_BYTE, i, 0))) {
+            CHECKF(0, "respecified locked colours, vertex %u: colour %f", i, a[0]);
+            break;
+        }
+    }
+    /* ... and reused again by the draw after it */
+    col0 = start_of(hw_of(IR_SEM_COLOR, 0));
+    ring0 = gl_scr.ring_next;
+    G(DrawArrays)(GL_TRIANGLE_STRIP, 0, 4);
+    G(Flush)();
+    CHECK(gl_scr.ring_next == ring0 && start_of(hw_of(IR_SEM_COLOR, 0)) == col0);
+    for (i = 0; i < 16 * 4; i++) cb[i] = (u8)(255 - cb[i]);
     X(UnlockArraysEXT)();
     G(DisableClientState)(GL_COLOR_ARRAY);
     G(DisableClientState)(GL_TEXTURE_COORD_ARRAY);

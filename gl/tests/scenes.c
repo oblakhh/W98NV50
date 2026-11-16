@@ -4379,14 +4379,20 @@ static void cva_passes(struct gls *e, int lock, int after)
     g->VertexPointer(3, GL_FLOAT, 16, cva_xyz);
     g->EnableClientState(GL_VERTEX_ARRAY);
     g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, cva_col);
-    if (after) g->DisableClientState(GL_COLOR_ARRAY);   /* enabled after the lock */
+    if (after == 1) g->DisableClientState(GL_COLOR_ARRAY);   /* enabled after the lock */
     else g->EnableClientState(GL_COLOR_ARRAY);
     if (lock) e->ext.LockArraysEXT(0, CVA_N * 4);
-    if (after) g->EnableClientState(GL_COLOR_ARRAY);
+    if (after == 1) g->EnableClientState(GL_COLOR_ARRAY);
     g->DrawElements(GL_TRIANGLES, CVA_N * 6, GL_UNSIGNED_INT, cva_idx);
     g->Enable(GL_BLEND);
     g->BlendFunc(GL_ONE, GL_ONE);
-    if (after) {
+    if (after == 2) {
+        /* the locked array's memory rewritten and specified again at the
+         * same address (tr_shade.c RB_FogPass after a single pass) */
+        memcpy(cva_col, cva_col2, sizeof cva_col);
+        g->EnableClientState(GL_COLOR_ARRAY);
+        g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, cva_col);
+    } else if (after) {
         /* the same array, new contents (tr_shade.c's tess.svars.colors) */
         memcpy(cva_col, cva_col2, sizeof cva_col);
     } else {
@@ -4423,6 +4429,23 @@ static void s_cva_after(struct gls *e)
     cva_passes(e, 1, 1);
     m_cva(e, 0.0f, 2);
     check(e, "colours enabled after the lock, new contents each pass");
+}
+
+/* The Quake III engine's fog pass after a single pass (tr_shade.c
+ * RB_StageIteratorVertexLitTexture, RB_FogPass): the colours enabled and
+ * locked with the positions, drawn, then the same memory filled with other
+ * colours and glColorPointer called with the same address before the
+ * second draw. The extension leaves changed contents of a locked array
+ * undefined; the engine relies on the pointer call (Return to Castle
+ * Wolfenstein's fogged models, docs/compat.md) */
+static void s_cva_respecify(struct gls *e)
+{
+    if (!need(e, e->ext.LockArraysEXT != NULL, "glLockArraysEXT")) return;
+    cva_setup(e, 0.0f);
+    clear_to(e, 0, 0, 0, 255);
+    cva_passes(e, 1, 2);
+    m_cva(e, 0.0f, 2);
+    check(e, "colours locked, rewritten and specified again at the same address");
 }
 
 /* a locked array's pointer changed under the lock: drawn from the new one;
@@ -9241,6 +9264,7 @@ const struct gls_scene gls_scenes[] = {
     { "arrays", "range", s_arr_range },
     { "cva", "same", s_cva_same },
     { "cva", "after-lock", s_cva_after },
+    { "cva", "respecify", s_cva_respecify },
     { "cva", "repoint", s_cva_repoint },
     { "cva", "errors", s_cva_errors },
     { "mtex", "units", s_mtex_units },

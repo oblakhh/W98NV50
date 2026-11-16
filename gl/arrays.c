@@ -36,7 +36,16 @@
  * positions once a shader stage, tr_shade.c, and enables and changes its
  * colour and texture coordinate arrays after the lock: those are not
  * locked and are copied by each draw). A draw with an index outside the
- * locked range copies as an unlocked one.
+ * locked range copies as an unlocked one. A gl*Pointer call or
+ * glEnable/DisableClientState for a locked array under the lock drops its
+ * copy, also when it names the address the array had: the next draw copies
+ * the array again. The extension leaves a locked array's changed contents
+ * undefined, and the Quake III engine relies on this much: its fog pass
+ * (tr_shade.c RB_FogPass) fills tess.svars.colors, which the single pass
+ * before it had enabled at the lock, with the fog's colour and calls
+ * glColorPointer with the same address; a copy reused there drew Return to
+ * Castle Wolfenstein's fogged models in the fog texture with their
+ * lighting's colours (docs/compat.md, 2026-11-17).
  *
  * One draw's copies take at most one ring segment (DRAW_MAX bytes), so
  * they lie in at most two consecutive segments and never take back one
@@ -119,6 +128,7 @@ static void set_array(struct gl_context *c, u32 a, GLint size, GLenum type, GLsi
     r->type = type;
     r->stride = stride;
     r->step = stride ? (u32)stride : (u32)size * type_size(type);
+    c->lk[a].valid = 0;                 /* specified again under a lock: its copy goes (the file's head) */
 }
 
 /* 2.8: a size outside the array's set or a negative stride is
@@ -204,6 +214,7 @@ static void client_state(struct gl_context *c, GLenum a, int on)
         gl_log("edge flags not drawn (GL_EDGE_FLAG_ARRAY): polygon modes show every edge");
     }
     c->arr[i].on = (u8)on;
+    c->lk[i].valid = 0;
 }
 
 void gli_EnableClientState(struct gl_context *c, GLenum a) { client_state(c, a, 1); }
