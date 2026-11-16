@@ -251,6 +251,20 @@ u32 ff_fog_mode(const struct ff_d3d_state *s)
     return FFPS_FOG_SPECALPHA;
 }
 
+/* OpenGL's table fog on its eye distance (keys.h): the vertex program
+ * passes the signed eye z or the radial distance, the pixel program takes
+ * |z| per fragment for EYE_PLANE_ABSOLUTE (Mesa ffvertex_prog.c build_fog
+ * and st_nir_lower_fog: an absolute value per vertex would fog a primitive
+ * crossing the eye plane by the interpolation of |z|, Mesa issue 15407) */
+void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode)
+{
+    if (mode == FF_FOGDIST_D3D || mode > FF_FOGDIST_EYE_RADIAL) return;
+    if (vk && (vk->fog != FFVS_FOG_DEPTH || vk->xyzrhw)) return;
+    if (vk) vk->fog_eye = (u8)(mode == FF_FOGDIST_EYE_RADIAL ? FFVS_FOGEYE_RADIAL : FFVS_FOGEYE_Z);
+    if (pk && pk->fog >= FFPS_FOG_LINEAR && pk->fog <= FFPS_FOG_EXP2 && !pk->fog_pos)
+        pk->fog_abs = (u8)(mode == FF_FOGDIST_EYE_PLANE_ABS);
+}
+
 static u8 validate_mcs(u32 src, u32 decl)
 {
     if (src == FF_D3DMCS_COLOR1 && (decl & FF_DECL_DIFFUSE)) return FF_D3DMCS_COLOR1;

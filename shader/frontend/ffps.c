@@ -199,7 +199,8 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     if (!k || !m) return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: NULL key or module");
     if (ir_module_init(m, SH_STAGE_PIXEL)) return sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffps: out of memory");
     if (k->version != FF_KEY_VERSION || k->nstages > FF_MAX_STAGES || k->fog > FFPS_FOG_EXP2 || k->fog_pos > 1 ||
-        (k->fog_pos && k->fog < FFPS_FOG_LINEAR) || k->dither > FFPS_DITHER_444 || k->ckey > 1 ||
+        (k->fog_pos && k->fog < FFPS_FOG_LINEAR) || k->fog_abs > 1 || (k->fog_abs && (k->fog < FFPS_FOG_LINEAR || k->fog_pos)) ||
+        k->dither > FFPS_DITHER_444 || k->ckey > 1 ||
         (k->ckey && (!k->nstages || !k->st[0].tex))) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: bad key (version %u, %u stages, fog %u)",
@@ -268,13 +269,15 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
         ffg_op2(g, IR_OP_ADD, ffg_dt(p.cur, IR_MASK_XYZ), ffg_t(p.cur), in_specular(&p))->dst.sat = 1;
     if (k->fog != FFPS_FOG_NONE) {
         /* the fog stage (fog.c): the factor from FOG0 / COLOR1.w, or
-         * table fog of FOG0's depth, or behind an application vertex
-         * shader (fog_pos) of the fragment position through c[FOGSEL] */
+         * table fog of FOG0's depth (OpenGL's eye z: its absolute value,
+         * fog_abs), or behind an application vertex shader (fog_pos) of
+         * the fragment position through c[FOGSEL] */
         struct ffg_fog fc;
         fc.color = ffg_c(FFPS_C_FOGCOLOR);
         fc.param = ffg_c(FFPS_C_FOG);
         fc.sel = ffg_c(FFPS_C_FOGSEL);
         fc.depth_pos = k->fog_pos != 0;
+        fc.depth_abs = k->fog_abs != 0;
         if (k->fog == FFPS_FOG_SPECALPHA) in_specular(&p);    /* the slot the key builder expects */
         ffg_fog(g, k->fog, &fc, p.cur);
     }

@@ -132,6 +132,7 @@ Constant-only state never enters a key.
 | `*_src` | `D3DRS_*MATERIALSOURCE` with `D3DRS_COLORVERTEX` | MATERIAL when COLORVERTEX is off or the colour is missing in the decl; specular source only with specular |
 | `has_diffuse`, `has_specular` | `COLOR0` / `COLOR1` in the decl | only when the program reads them |
 | `fog`, `fog_range` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, `FOGVERTEXMODE`, `RANGEFOGENABLE` | table mode wins (DEPTH); XYZRHW or vertex mode NONE -> SPECALPHA |
+| `fog_eye` | OpenGL only: `ff_fog_distance` after `ff_build_keys` (gl/ffmap.c; `GL_FOG_DISTANCE_MODE_NV`) | 0 (CLIP) for Direct3D; Z or RADIAL only with DEPTH and without XYZRHW |
 | `point_size`, `point_per_vertex`, `point_scale` | point-list draw, `PSIZE` in decl, `D3DRS_POINTSCALEENABLE` | only for point lists; no scale for XYZRHW |
 | `clip_planes` | `D3DRS_CLIPPLANEENABLE` | recorded, not generated (section 8) |
 | `tc_out_mask` | FF PS: stages that sample; app PS: stages with texgen or a present coordinate set | |
@@ -151,6 +152,7 @@ Constant-only state never enters a key.
 | `st[i].bump` | previous stage BUMPENVMAP(LUMINANCE) | only if this stage samples |
 | `specular_add` | `D3DRS_SPECULARENABLE` | |
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
+| `fog_abs` | OpenGL only: `ff_fog_distance` with `EYE_PLANE_ABSOLUTE` (GL's default) | 0 for Direct3D; only with a table mode from `FOG0` (not `fog_pos`) |
 | `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (565, 555, 444); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
 | `ckey` | `D3DRS_COLORKEYENABLE` (DX5-7) and a source colour key on stage 0's texture (`tex_ckey`, draw time) | 1 only with both, stage 0 enabled and textured; then `st[0].tex` is set even if no argument reads the texture |
 
@@ -215,7 +217,19 @@ fragment position input: `d = |(pos.z * A + B) / pos.w|`, (A, B) = (1 /
 (zmax - zmin), -zmin / (zmax - zmin)) for an affine projection matrix
 (`z_clip = z_ndc * w`, the vertex output z) and (0, 1) otherwise (`w`);
 D3D picks z or w by the projection matrix even with a vertex shader (Wine
-`stateblock.c` `ortho_fog`).
+`stateblock.c` `ortho_fog`). **OpenGL** (GL 1.1 section 3.10,
+`GL_NV_fog_distance`; `ff_fog_distance`, the keys' `fog_eye` and
+`fog_abs`): the same three formulas in the pixel program on GL's
+eye-space fog distance instead of z or w, whatever the projection: the
+vertex program passes the signed `E.z` (`EYE_PLANE`), the pixel program
+takes `|FOG0|` per fragment for `EYE_PLANE_ABSOLUTE` (GL's default and
+1.1's `|z_e|`): an absolute value per vertex would fog a primitive that
+crosses the eye plane, such as a floor the eye stands on, by an
+interpolation of `|z|` where the near plane cuts it (Mesa
+`ffvertex_prog.c` `build_fog`, `st_nir_lower_fog`, issue 15407); with
+`EYE_RADIAL_NV` it passes `|E.xyz|` per vertex, interpolated (the
+extension allows it). Direct3D's table fog takes the absolute value per
+vertex (above, W: `fog_special_test`), and keeps it.
 
 **Texture coordinates.** Sources: passthru set (its declared components),
 camera-space normal `n`, position `E.xyz`, reflection
@@ -404,7 +418,10 @@ equivalent states (disabled stages, unused arguments, light order,
 lighting-off state, colour sources, fog modes, COUNT1, XYZRHW), the DP2
 setters, rejected malformed keys, 2000 random states generating valid
 programs with no hash collision, and 113 D3D constants compared with
-MinGW's `d3d9types.h`.
+MinGW's `d3d9types.h`; `ff_fog_distance` (OpenGL's keys change only
+with table fog from the fixed-function vertex program); and the digest
+of what 4200 Direct3D states compile to (NV50 code and metadata),
+recorded before phase 8 G10's OpenGL fields, which keep it.
 
 `tests/test_ff.c`: `ref_vs`/`ref_ps`, an independent plain-C model of
 section 5 working on the raw D3D state, versus the generated programs in
@@ -412,7 +429,10 @@ the interpreter with constants filled per `ffconst.h`; every light type x
 material source x specular/local viewer, blending/indexed (UBYTE4 and
 D3DCOLOR)/tweening, every fog mode x RHW x projection, every texgen x
 transform count x projection, points, 700 op x argument x modifier cases,
-stage rules, the 16-bpp dither (every pixel of 8x8 at both centre
+stage rules, OpenGL's fog (three modes by three fog distances at eye
+positions in front of, behind and beside the eye under a GL frustum and
+an orthographic projection, and fragments interpolated between a vertex
+behind the eye plane and one in front of it), the 16-bpp dither (every pixel of 8x8 at both centre
 conventions, and a 256-value gradient as the ROP rounds it), the colour
 key (every 5/6-bit value of R5G6B5 and every 8-bit value of a channel of
 A8R8G8B8 against the key and its neighbours, with and without alpha in
