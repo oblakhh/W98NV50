@@ -110,8 +110,17 @@ the exports behave on Windows 98 is docs/ddi/runtime.md 15a (plan U2-U5,
 U8). G5 (2026-11-15): textures (objects by name, the formats the games
 use and luminance/alpha/intensity, filters, wraps, mipmaps, completeness,
 the GL 1.1 environment modes, `wglShareLists`): `gl-gpu` 395 checks and
-`gltest` 434, 0 failures; `GL_MAX_TEXTURE_SIZE` 4096. Next: G6, the swap
-for a window (with G5, gate 8.1).
+`gltest` 434, 0 failures; `GL_MAX_TEXTURE_SIZE` 4096. G6 and G7
+(2026-11-16): the swap copies inside the window's visible region
+(covered, moved, resized, minimised windows), under the swap rule the
+Direct3D flips follow (the tab's vsync and frame limit,
+`WGL_EXT_swap_control`), drops frames while the display is not Windows'
+or has another depth, and shows `GL_FRONT` drawing at glFlush/glFinish;
+`gl-gpu` 410 checks, `gltest` 589 (590 at 16 bpp), 0 failures; `gldemo`
+at every mode; Quake 2 plays `demo1` in a window and full screen, with
+`gl_swapinterval` 0 and 1, through Alt+Tab and a full-screen DOS box
+(docs/hw/STATUS.md). Gates 8.1 and 8.2 wait for the owner's look at the
+picture. Next: G8 (vertex arrays, multitexture), Quake III.
 
 ## Decisions that shape the order
 

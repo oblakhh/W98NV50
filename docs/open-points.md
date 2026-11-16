@@ -75,20 +75,31 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      release comes after the VBIOS's takeover and that works. Whether a
      mini-VDD narrows the VDD's blank fill of the pages 0xB8-0xC7
      (`docs/ddi/runtime.md` section 13) is not known;
-   - **the late SwitchToBgnd and OpenGL** (phase 8 step G4, 2026-11-15):
-     nv50gl.dll writes into the desktop only while `SCREEN_GET` says the
-     display is Windows', and nv50.drv says otherwise first thing in
-     SwitchToBgnd, which comes about 3 s after the VBIOS took the display
-     on the native path (`docs/hw/display.md` "Release and DOS boxes";
-     on the VBE path not measured). Natively a swap in that gap writes a
-     desktop at 1 MiB nobody sees; on the VBE path the desktop is at VRAM
-     0, the VBIOS's VGA memory while the DOS box shows text (rule 6), as
-     GDI's own drawing in the gap is today. To settle in the VM before
-     gate 8.2: the gap on the VBE path (the VxD log's `screen: ... not
-     Windows'` line against the DOS box's text appearing), and if it is
-     there, the report earlier: the mini-VDD's PRE_HIRES_TO_VGA hook can
-     call the core's `nv50_screen_lost` from ring 0 before the DOS VM's
-     INT 10h runs;
+   - **the late SwitchToBgnd and OpenGL**: measured in the VM
+     (phase 8 step G7, 2026-11-16; `docs/ddi/runtime.md` 15a): the
+     report comes 0.41 s after the VBIOS took the display natively and
+     0.26 s after its first write on the VBE path, and in six switches
+     the GL program did not get to swap in that time (its last copy 0.5
+     to 1.3 s before the first swap after the switch, which found the
+     report made). nv50gl.dll asks `SCREEN_GET` last, after its waits
+     and its USER and GDI calls. No mini-VDD hook was built. Left: what
+     keeps the program from running around the switch is not established
+     (the Win16 lock held by WINOLDAP is the likely reason, inferred),
+     so the VBE path's safety rests on six measurements, not on a rule;
+     and a switch that starts between the swap's `SCREEN_GET` and its
+     kick would still let one copy through. The hook
+     (PRE_HIRES_TO_VGA calling `nv50_screen_lost`) would close the
+     first; not measured on the i3;
+   - **the VBE path's way back from a full-screen DOS box fails in the
+     VM** (2026-11-16, `NativeDisplay=0`, romguard running, no GL
+     program involved): `RestoreDesktopMode`'s 4F02h 0118h answers 014F
+     and the desktop stays dark ("SET FAILED"); Windows goes on and
+     shuts down through nvagent. The same answer met `gltest
+     swap:mode`'s third mode set of a session (0112h after the boot's
+     0118h worked, 0117h and 0118h after it did not). `docs/hw/display.md`
+     has the earlier case (2026-11-06) and the VBIOS's mode list
+     changing with the displays; why it refuses is not known, and
+     `RestoreDesktopMode` does not try `FallbackMode`;
    - a DOS box started full screen by a PIF is untried (DOS programs in
      graphics modes work: `docs/hw/display.md` "Release and DOS boxes");
    - **the VM only**: after `VGATEST` returns to text mode in its window,
@@ -510,6 +521,41 @@ Step by step in docs/plans/opengl-plan.md section 8; what G1, G2 and G5
   of `GL_EXT_bgra` (and so refuses to run when `wglGetProcAddress` answers
   NULL for it), and that Unreal Tournament's 2002 renderer no longer reads
   `OpenGlDrv.ini`'s per-renderer sections.
+- **The swap's vsync wait misses blanks when the poll loses the
+  processor** (G7, 2026-11-16): the copy goes out in the display's
+  blank, which the ICD finds by polling the line counter; natively with
+  the picture scaled to the sink's height the blank is 35 of 1235 lines
+  (0.47 ms). On a quiet host Quake 2 with `gl_swapinterval 1` runs at
+  60.1 fps and `gltest swap:interval` at 59.95; with compilers running
+  on the host one Quake 2 run made 40.5 fps (279 of 883 blanks missed:
+  nv50gl.dll's statistics line counts them) and one `gltest` run 58.01.
+  Not measured on the i3, where nothing takes the processor from the
+  guest. If it shows there: copy when the raster is in the picture's
+  first lines too (a tear at the top instead of a frame late), or a
+  vertical-blank interrupt in the VxD.
+- **Tearing has not been looked at**: with a wait the copy is queued in
+  the blank and a 1024x768 copy is short against it, so no tear is
+  expected; without a wait the copy lands anywhere (a copy cannot be
+  latched as a flip is). No test can see either: gldemo draws a bar that
+  crosses the picture once a second for the owner's eyes or the webcam.
+- **A resize shows one frame at the old size** (G6): nothing tells the
+  ICD of a resize, it looks after every swap. A check at glViewport or
+  glClear would cost a USER call there.
+- **`wglSwapIntervalEXT` sets no last error** for a negative interval
+  (gl/ has no OS call; the extension asks for ERROR_INVALID_DATA), and
+  there is no `wglGetExtensionsStringEXT`/`ARB`: the name stands in
+  `GL_EXTENSIONS`, where Quake 2 and Quake III look.
+- **The swap interval's default is 1** (the extension's): under the
+  driver setting "application" a GL program that never calls
+  `wglSwapIntervalEXT` is held to the refresh rate; Direct3D programs
+  under the same setting are not unless they ask. The owner's VM runs
+  with the setting "off".
+- **Quake 2 on a 16-bpp desktop in a window, and its window moved by
+  hand**, were not run (G6; full screen at 16 bpp and `gltest`'s window
+  cases at 16 bpp were). Quake 2 is in the VM as `C:\Q2` (copied through
+  nvagent, without the videos), not on the games disk; it wants its CD
+  (`tmp/iso/quake2.iso` put into the drive with the monitor's `change
+  ide1-cd1`).
 - **A Glide DLL takes Wolfenstein away from the ICD**: with `Glide3X` or
   `Glide2X` loadable (a Glide wrapper installed on the test machine) the
   game loads its own WickedGL driver from `gl/` instead of `opengl32`

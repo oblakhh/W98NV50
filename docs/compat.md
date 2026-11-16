@@ -803,6 +803,27 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
   Win95 OSR2.x"). `3dfxgl.dll` and `pvrgl.dll` beside it are 3dfx's and
   PowerVR's MiniGL drivers, used only when `gl_driver` names them.
   Timedemos in `baseq2/pak0.pak`: `demo1`, `demo2` (gate 8.1).
+  **Run 2026-11-16** in the VM through nv50gl.dll (steps G6 and G7 of
+  docs/plans/opengl-plan.md; copied to `C:\Q2` without the videos, the
+  CD image in the drive: the retail executable, which reports itself as
+  3.14, refuses to start without it, "You must have the Quake2 CD in the
+  drive to play"). It finds `WGL_EXT_swap_control` and none of the
+  others, and calls no entry the driver does not have (no stub line in
+  the log). `timedemo 1`, `map demo1.dm2` (689 frames), card B, the
+  driver's vsync setting off: in a window 640x480 276.8 fps, 1024x768
+  215.7 fps; full screen 640x480 277.7, 800x600 254.3, 1024x768 150.9,
+  1600x1200 143.7, 640x480 with `gl_bitdepth 16` 283.9 (the demo is 2.4
+  to 4.8 s long: the load at its start is in the figure). With the
+  setting "application": `gl_swapinterval 1` 60.1 fps, `0` 281.8. Its
+  mode list is its own (`gl_mode` 3, 4, 6, 9 are modes the display
+  offers; 5, 7 and 8 are not). `vid_fullscreen 0`/`1` typed ten times
+  each: 22 mode sets, the timedemo after as before. Alt+Tab: it
+  minimises its window and leaves the display's mode as it is. A
+  full-screen MS-DOS Prompt beside its window: it goes on drawing, the
+  frames are dropped, the picture is back with the desktop. The picture
+  (console, world with lightmaps, models, the status bar) is right in
+  the screenshots; the owner has not looked yet. `logfile 2` writes
+  `baseq2/qconsole.log`, which is how the frame rates were read.
 - **Quake III Arena 1.11** (`quake3.exe`): extensions looked for, each
   optional: `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`,
   `GL_EXT_texture_env_add`, `GL_S3_s3tc` (1.11 does; Wolfenstein 1.0 does

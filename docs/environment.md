@@ -678,7 +678,12 @@ does not power off), a VBE 4F02 answers 014F. `romguard.py` polls the
 reference, and writes it back through QEMU's gdb stub (physical-memory
 mode; the VM stops for a few ms) once a change has settled; nothing is
 written while the range is writable (a reset). `run-win98.sh` starts it
-with the passed-through card (`VM_ROMGUARD=0`: not), its log is
+with the passed-through card (`VM_ROMGUARD=0`: not; **a client that
+holds the monitor socket for more than 30 s ends it**: it opens the
+socket for each command with that timeout and exits when it gets no
+answer, "done" in its log, and the next return from a DOS box then
+faults as above, 2026-11-15; a tool that polls the monitor opens a
+connection for each poll, about 1 ms each), its log is
 `$VM_DIR/romguard.log`: one "restore" line per return from a full-screen
 DOS box. The return itself takes about 9 s in the VM: the fill's 64 KiB
 of byte writes are trapped one by one. A debugger on `127.0.0.1:1234` and the
@@ -995,6 +1000,14 @@ DVI-to-HDMI cable; `/dev/video0`, 1920x1080 MJPEG at 30 fps):
   fallback path the scan line DirectDraw reports counts the panel's 1080
   lines, because the VBIOS scales to a native timing on the digital output
   (2026-11-06).
+
+**While the capture card is on the i3** (since 2026-11-14, the GPU
+swap), `capshot.py` and capd show the i3's picture, not the VM's: for
+the VM use nvagent's screenshot (`nvremote.py shot out.png`: GDI's
+BitBlt of the desktop, which holds what the OpenGL ICD copied into it
+too; served only between the agent's other commands, so not while a
+`run --wait` is under way) or `fbdump.py`. `dosbox-rt.sh`'s picture
+check then judges the i3's screen (2026-11-16).
 
 **The analog monitor** (EIZO EV2436W, through a DVI-I-to-VGA adapter) is
 for the owner's eyes and the webcam. It answers DDC with an EDID 1.3 on

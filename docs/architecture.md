@@ -1526,14 +1526,27 @@ really does is docs/ddi/runtime.md 15a):
   the last. `DrvSetContext` returns the 336-entry table of
   `gl_drv_table`. One GL thread at a time: the current context is
   process-wide in gl/.
-- **The swap** (`DrvSwapBuffers`; G2's first form): `SCREEN_GET`, and
-  only while the display is Windows' and has the drawable's depth, one
-  2D-engine copy of the whole client rectangle to its place on the
-  desktop (`gl_drv_present`), queued on the GL channel after the
-  frame; at most two frames ahead (the fence of the swap before the
-  last is waited for). Otherwise the frame is dropped and logged at
-  powers of two. No clipping to the visible region and no vsync yet (G6,
-  G7).
+- **The swap** (`DrvSwapBuffers`; G6 and G7, 2026-11-16). Always a copy
+  by the 2D engine on the GL channel, after the frame's 3D work. Per
+  swap: the rule (`core/settings.c nv50_flip_rule` with the driver's
+  vsync and frame-limit settings, read with `SETTINGS_GET` every 250 ms,
+  and the drawable's interval from `WGL_EXT_swap_control`, 1 by
+  default); with a wait `gl_drv_finish` (the frame's GPU work) and then
+  the display's blank after the refreshes asked for, found by polling
+  `SCANOUT_STATUS` (the raster outside the desktop's picture; counted by
+  time from the last blank's start); a frame limit that is no whole
+  number of refreshes by time; then the window's visible region
+  (`GetRandomRgn(SYSRGN)`, DC-relative on Windows 98, moved by
+  `GetDCOrgEx`), then `SCREEN_GET`, and one copy a rectangle to the
+  desktop at `fb_gpu + fb_offset` while the display is Windows' and has
+  the drawable's depth; else the frame is dropped (its drawing is still
+  kicked). At most two frames ahead of the GPU (`nv50_flip_lead`). The
+  drawable follows the client area after every swap. With
+  `glDrawBuffer(GL_FRONT)` gl/ calls the shell at `glFlush` and
+  `glFinish` (`gl_os.front`), which copies the same way without the
+  rule. The log has a line for every change of the rule and of the
+  screen's generation and, when a window or the GL goes, its counts
+  (swaps, copies, dropped frames, blanks missed).
 - **`vxd.c`**: `gl_os` over nv50core.vxd. `CHAN_CREATE` as
   `NV50_CLIENT_GL` (1 MiB pushbuffer, 2048 IB entries) with `CHAN_OWN`,
   `BO_ALLOC` with `BO_OWN` for every buffer, so a process that dies

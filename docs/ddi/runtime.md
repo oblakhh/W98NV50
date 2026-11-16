@@ -1220,6 +1220,73 @@ The table is used from its start to near its end (`glBegin` is entry 7,
   shared-arena HAL: the first kick of a process's channel passes its
   fence.
 
+### Windows, the swap and the display
+
+Measured with `gltest swap`, `gldemo` and Quake 2 3.14 through
+nv50gl.dll in the VM (steps G6 and G7, 2026-11-15 and 2026-11-16):
+
+- **The visible region for a swap is `GetRandomRgn(hdc, rgn, SYSRGN)`
+  on the DC the application swaps with**, read with `GetRegionData`, in
+  the DC's coordinates; `GetDCOrgEx` gives the point of the screen they
+  are relative to. A `CS_OWNDC` window's DC, held since the window was
+  made, answers the region as it is now: a window put above the GL
+  window's middle gives four rectangles at the next swap, one above its
+  right half gives one, a window dragged half off any edge of the screen
+  gives the part on it, a minimised window an empty region (its client
+  area is 0 x 0). No DCI, no DirectDraw clipper is needed. `gltest
+  swap:covered`, `swap:move`, `swap:resize` read the screen back around
+  and under the covering window; with the region query taken out the
+  same cases fail (7 of 21).
+- **A resize reaches the driver only through the window**: nothing calls
+  the ICD when the client area changes. nv50gl.dll looks at
+  `GetClientRect` after every swap and at `DrvSetContext`, so the frame
+  in flight at a resize is drawn at the old size.
+- **`wglGetProcAddress("wglSwapIntervalEXT")` reaches
+  `DrvGetProcAddress`** with a context current, and the function it
+  returns is called directly by the application (`BOOL (int)`,
+  `__stdcall`). Quake 2 looks for `WGL_EXT_swap_control` in
+  `GL_EXTENSIONS` and calls it with `gl_swapinterval`.
+- **`SetDeviceGammaRamp` on a GL window's DC is the display driver's
+  ramp**: GDI hands it to nv50.drv's `DDIGammaRamp` (the native path:
+  `GAMMA_SET`, the VxD holds the same 768 words and the heads' LUT is
+  on), `GetDeviceGammaRamp` on the desktop's or the window's DC reads it
+  back. On the VBE path, where nv50.drv sets no `C1_GAMMA_RAMP`, both
+  calls fail with error 50 and a game keeps its own brightness scaling.
+  A mode set puts the identity back, so a game sets its ramp again after
+  `ChangeDisplaySettings` (gldemo does).
+- **`ChangeDisplaySettings` under a live GL window and context**: the
+  window and its DC stay, `SwapBuffers` goes on reaching
+  `DrvSwapBuffers`; after a change of size the swaps land in the new
+  desktop (nv50.drv's report: `SCREEN_GET`'s generation moves by 3 a
+  mode set), after a change of depth they still arrive and the ICD drops
+  them until the depth is back.
+- **Alt+Tab needs a second task and a real key**: with only the game
+  and the shell there is nothing to switch to, and `keybd_event`'s
+  Alt+Tab (nvagent's default input) does not switch; QEMU's `sendkey
+  alt-tab` with Notepad open does. The game gets `WM_ACTIVATEAPP` 0 and
+  1. Quake 2 3.14 minimises its full-screen window and leaves the mode
+  as it is (no mode set at either Alt+Tab; 8207 swaps with nothing
+  visible meanwhile); gldemo restores the desktop's mode and sets its
+  own again (three round trips each).
+- **A full-screen DOS box does not stop the System VM's Win32 threads**:
+  a GL program that keeps drawing swapped 5000 to 60000 times during
+  each ten seconds of text screen (all dropped by the ICD). Around the
+  switch itself it does not run: on the native path and on the VBE path
+  the last copy before a switch was queued 0.5 to 1.3 s before the first
+  swap after it, and that swap found nv50.drv's `SwitchToBgnd` report
+  made (six switches, `gl: window ... screen generation` lines). On the
+  VBE path the VBIOS's first register write of its text mode set came
+  260 ms before the report and its last 96 ms before it, with the
+  program's last copy 274 ms before that first write (register trace
+  through QEMU's monitor beside the logs, one switch); on the native
+  path 0.41 s (one switch). USER and GDI calls of the swap waited up to
+  373 ms at other moments (the Win16 lock).
+- **An MS-DOS Prompt opens the way the last one was closed**: full
+  screen at once when the last was closed full screen.
+- **nv50gl.dll can be replaced while no process has it loaded**: a copy
+  into `C:\WINDOWS\SYSTEM` between two runs of a test takes effect at
+  the next `LoadLibrary` (`tools/vm/glrun.sh`).
+
 ## 16. Open
 
 Everything still unknown about the runtime is in

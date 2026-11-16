@@ -801,6 +801,30 @@ makes the edges exact), 2026-11-08:
   release pushes nothing; at the return the handover takes 4 us and the
   core init sees the channel busy once more (`c909001b`) before it
   settles at `490a001b` after 34 ms.
+- **The takeover against nv50.drv's report, with an OpenGL program
+  drawing** (VM, card B, 2026-11-15/16, registers polled through QEMU's
+  monitor about once a millisecond beside the logs; phase 8 step G7).
+  Native path, an MS-DOS Prompt opening full screen: 0x6194e8 `0` ->
+  `3` and 0x610200 `2d0b001b` -> `0d07001b` at 19975 ms, head 0's armed
+  raster 0x610af8 `04d30820` -> `020d0320` at 20080 ms, the VBIOS done
+  (0x6194e8 `803`) at 20339 ms, SwitchToBgnd at 20385 ms: 0.41 s. VBE
+  path (`NativeDisplay=0`), Alt+Enter in a windowed prompt: 0x610af8
+  `04d30820` -> `020d0320` and 0x6194e8 `803` -> `2803` at 2567 ms, the
+  stages to 2731 ms (`803` again), SwitchToBgnd and the `screen: ... not
+  Windows'` line at 2827 ms: 0.26 s after the first write, 0.1 s after
+  the last. On the VBE path the VBIOS holds EVO all the time (0x6194e8
+  `803` on the desktop). The text screen read back whole each time
+  (B800:0 through the monitor). What the OpenGL ICD does in that time:
+  `docs/ddi/runtime.md` 15a.
+- **On the VBE path the way back fails in the VM**: the return's 4F02h
+  0118h answers 014F ("RestoreDesktopMode: SET FAILED"), with romguard
+  running and without any OpenGL program (2026-11-16);
+  `docs/open-points.md` section 2.
+- **The blank a copy has**: with 1024x768 scaled to 1600x1200 on the
+  EIZO's 1920x1200 timing the picture covers lines 31 to 1230 of 1235
+  (`SCANOUT_STATUS` pic_first 31, pic_lines 1200), which leaves 35
+  lines, 0.47 ms at 59.95 Hz, in which a copy into the desktop does not
+  race the raster (phase 8 step G7's vsync; 2026-11-16).
 - **The capture card sometimes shows no signal in a full-screen DOS box
   while the card drives it** (the i3, 2026-11-15): 12 of 67 switches to
   full screen stayed "no signal" for the 30 s the check waits, with every
