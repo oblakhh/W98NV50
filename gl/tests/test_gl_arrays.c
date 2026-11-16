@@ -674,6 +674,79 @@ static void kicked(void)
     G(Flush)();
 }
 
+/* GP1: a copy is not read back; what makes it complete is the kick. Six
+ * draws in one batch, the client's arrays rewritten after each: when the
+ * batch is handed over (and the fake carries out each draw's fetch from
+ * the ring), every draw finds the vertices its own call copied, and an
+ * immediate draw in the same batch its own */
+static float snap_x[8][3];
+static u32 snap_col[8][3], nsnap;
+static s32 snap_pos, snap_cola;
+
+static void snap_draw(struct fake *f)
+{
+    u32 i;
+    if (nsnap >= 8 || f->draw.n != 3) return;
+    for (i = 0; i < 3; i++) {
+        snap_x[nsnap][i] = f->draw.attr[i][snap_pos][0];
+        snap_col[nsnap][i] = snap_cola >= 0 ? (u32)(f->draw.attr[i][snap_cola][1] * 255.0f + 0.5f) : 0;
+    }
+    nsnap++;
+}
+
+static void copied_at_kick(void)
+{
+    static float v[3][3];
+    static GLubyte col[3][4];
+    u32 k0, d, i;
+    G(VertexPointer)(3, GL_FLOAT, 0, v);
+    G(ColorPointer)(4, GL_UNSIGNED_BYTE, 0, col);
+    G(EnableClientState)(GL_VERTEX_ARRAY);
+    G(EnableClientState)(GL_COLOR_ARRAY);
+    G(DrawArrays)(GL_TRIANGLES, 0, 3);  /* the programs bound before the hook looks */
+    G(Flush)();
+    snap_pos = hw_of(IR_SEM_POSITION, 0);
+    snap_cola = hw_of(IR_SEM_COLOR, 0);
+    nsnap = 0;
+    F.on_draw = snap_draw;
+    k0 = F.kicks;
+    for (d = 0; d < 6; d++) {
+        for (i = 0; i < 3; i++) {
+            v[i][0] = (float)(d * 100 + i);
+            v[i][1] = (float)i;
+            v[i][2] = 0.0f;
+            col[i][0] = 0;
+            col[i][1] = (GLubyte)(d * 40 + i);
+            col[i][2] = 0;
+            col[i][3] = 255;
+        }
+        if (d == 3) {                   /* an immediate draw between them */
+            G(Begin)(GL_TRIANGLES);
+            for (i = 0; i < 3; i++) {
+                G(Color4ub)(0, (GLubyte)(d * 40 + i), 0, 255);
+                G(Vertex3f)((float)(d * 100 + i), (float)i, 0.0f);
+            }
+            G(End)();
+        } else {
+            G(DrawArrays)(GL_TRIANGLES, 0, 3);
+        }
+    }
+    CHECK(F.kicks == k0 && nsnap == 0);  /* nothing handed over yet */
+    for (i = 0; i < 3; i++) v[i][0] = col[i][1] = 0;   /* and the arrays changed once more */
+    G(Flush)();
+    F.on_draw = NULL;
+    CHECK(F.kicks == k0 + 1 && nsnap == 6);
+    for (d = 0; d < nsnap; d++)
+        for (i = 0; i < 3; i++)
+            if (snap_x[d][i] != (float)(d * 100 + i) || snap_col[d][i] != d * 40 + i) {
+                CHECKF(0, "draw %u vertex %u: x %f colour %u", d, i, snap_x[d][i], snap_col[d][i]);
+                d = nsnap;
+                break;
+            }
+    G(DisableClientState)(GL_COLOR_ARRAY);
+    CHECK(err() == GL_NO_ERROR);
+}
+
 static void big(void)
 {
     static float big_v[400000 * 3];
@@ -714,6 +787,7 @@ int main(void)
     state_errors();
     locked();
     kicked();
+    copied_at_kick();
     big();
     CHECK(F.bad_headers == 0);
     teardown();

@@ -105,7 +105,9 @@ static u32 pb_read_get(struct pb *p)
  * and a read through BAR1, which returns only after the writes before it.
  * (Not the cause of the IB_EMPTY hang of 2026-11-01, which was split
  * 16-bit stores to IB_PUT, see PB_WR32; neither this nor a g84_bar_flush
- * changed it.) */
+ * changed it.) nv50hal.dll's and nv50gl.dll's vertex rings rely on it for
+ * the vertices they copy through BAR1 before a kick: no copy reads itself
+ * back (hal32/d3d/vtx.h; gl/arrays.c since 2026-11-16). */
 static u32 pb_flush_sink;
 static void pb_flush_writes(struct pb *p)
 {

@@ -43,6 +43,17 @@
  * the same draw wrote; a draw that needs more is drawn as glBegin,
  * glArrayElement for each index, glEnd would be (imm.c's layout, the
  * primitive's vertices one after the other, logged once).
+ *
+ * A copy is not read back: the ring is VRAM mapped write-combined through
+ * BAR1, and the copy is there before the GPU can fetch it because the
+ * kick that hands the draw over runs pushbuf/pb.c pb_flush_writes first (a
+ * full barrier, PB_WMB, which empties the write-combining buffers, and a
+ * read through BAR1, which returns only after the writes before it) and
+ * only then writes IB_PUT; the HAL's vtx_copy (hal32/d3d/vtx.h) relies on
+ * the same. Until docs/plans/gl-perf-plan.md GP1 (2026-11-16) every copy
+ * read its last byte back, an uncached read of about 1.1 to 1.9 us in the
+ * VM: 9 % of Unreal Tournament 2003's fly-by, 14 % of Unreal Tournament
+ * 436's intro, 42 % of Quake 2's demo1 (GP0's profiles, docs/compat.md).
  */
 #include "gl_int.h"
 #include "idx.h"
@@ -541,8 +552,7 @@ static int convert(struct gl_context *c, s32 a, u32 sub, u32 n, struct src *s)
             memcpy(dst, v, 16);
         }
     }
-    (void)*(volatile u8 *)(dst - 1);    /* the copy lands before the kick's write */
-    return 0;
+    return 0;                           /* in VRAM before the kick that hands it over (the header) */
 }
 
 /* the raw inputs, n elements each: arrays interleaved in one block (the
@@ -567,7 +577,6 @@ static int raw_copy(struct gl_context *c, struct src *in, u32 nin, u32 n)
         }
         if (!(dst = (u8 *)gl_ring_bytes((u32)(hi - lo), &gpu))) return 1;
         memcpy(dst, lo, (size_t)(hi - lo));
-        (void)*(volatile u8 *)(dst + (hi - lo) - 1);
         GL_STAT_ADD(c->stat.raw_kb, c->stat.raw_b, (u32)(hi - lo));
         for (j = i; j < nin; j++) {
             if (!in[j].raw || in[j].stride != in[i].stride || in[j].from < lo ||
@@ -601,7 +610,6 @@ static int locked_copy(struct gl_context *c, s32 a, struct src *s)
         u32 bytes = (c->lock_count - 1) * r->step + esize;
         if (!(dst = (u8 *)gl_ring_bytes(bytes, &s->gpu))) return 1;
         memcpy(dst, r->ptr + (u64)c->lock_first * r->step, bytes);
-        (void)*(volatile u8 *)(dst + bytes - 1);
         s->fmt = fmt;
         s->esize = esize;
         s->stride = r->step;

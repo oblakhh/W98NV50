@@ -339,8 +339,7 @@ void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, i
             if (!gl_scr.lost) gl_error(c, GL_OUT_OF_MEMORY);
             return;
         }
-        memcpy(cpu, v, n * GL_VTXW_BYTES);
-        (void)*(volatile u32 *)((u8 *)cpu + n * GL_VTXW_BYTES - 4);
+        memcpy(cpu, v, n * GL_VTXW_BYTES);     /* no read-back: the kick's pb_flush_writes (arrays.c) */
         GL_STAT_ADD(c->stat.imm_kb, c->stat.imm_b, n * GL_VTXW_BYTES);
         gl_ring_use(gl_ring_seg(gpu));
         gl_tex_touch(c);
@@ -352,8 +351,7 @@ void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, i
             if (!gl_scr.lost) gl_error(c, GL_OUT_OF_MEMORY);
             return;
         }
-        memcpy(cpu, v, n * GL_VTX_BYTES);
-        (void)*(volatile u32 *)((u8 *)cpu + n * GL_VTX_BYTES - 4);   /* the copy lands before the kick's write */
+        memcpy(cpu, v, n * GL_VTX_BYTES);       /* in VRAM before the kick's IB_PUT: its pb_flush_writes (arrays.c) */
         GL_STAT_ADD(c->stat.imm_kb, c->stat.imm_b, n * GL_VTX_BYTES);
         /* a kick while the ring gave the vertices started a new batch: the
          * segment and the TIC entries are marked read by it (arrays.c draw) */
