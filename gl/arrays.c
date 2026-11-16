@@ -547,7 +547,7 @@ static int convert(struct gl_context *c, s32 a, u32 sub, u32 n, struct src *s)
 
 /* the raw inputs, n elements each: arrays interleaved in one block (the
  * same stride, starting less than a stride apart) are copied once */
-static int raw_copy(struct src *in, u32 nin, u32 n)
+static int raw_copy(struct gl_context *c, struct src *in, u32 nin, u32 n)
 {
     u32 i, j;
     for (i = 0; i < nin; i++) {
@@ -568,6 +568,7 @@ static int raw_copy(struct src *in, u32 nin, u32 n)
         if (!(dst = (u8 *)gl_ring_bytes((u32)(hi - lo), &gpu))) return 1;
         memcpy(dst, lo, (size_t)(hi - lo));
         (void)*(volatile u8 *)(dst + (hi - lo) - 1);
+        GL_STAT_ADD(c->stat.raw_kb, c->stat.raw_b, (u32)(hi - lo));
         for (j = i; j < nin; j++) {
             if (!in[j].raw || in[j].stride != in[i].stride || in[j].from < lo ||
                 in[j].from + (u64)(n - 1) * in[j].stride + in[j].esize > hi)
@@ -592,6 +593,7 @@ static int locked_copy(struct gl_context *c, s32 a, struct src *s)
         s->stride = k->stride;
         s->fmt = k->fmt;
         s->esize = k->esize;
+        c->stat.lock_reuse++;
         return 0;
     }
     if ((fmt = raw_fmt(a, r, &esize)) != 0) {
@@ -603,8 +605,11 @@ static int locked_copy(struct gl_context *c, s32 a, struct src *s)
         s->fmt = fmt;
         s->esize = esize;
         s->stride = r->step;
+        GL_STAT_ADD(c->stat.lock_kb, c->stat.lock_b, bytes);
     } else if (convert(c, a, c->lock_first, c->lock_count, s)) {
         return 1;
+    } else {
+        GL_STAT_ADD(c->stat.lock_kb, c->stat.lock_b, c->lock_count * s->esize);
     }
     k->ptr = r->ptr;
     k->size = r->size;
@@ -621,7 +626,8 @@ static int locked_copy(struct gl_context *c, s32 a, struct src *s)
 }
 
 /* ring bytes the copies of a draw of elements [sub, hi] take, roughly (an
- * upper bound) */
+ * upper bound: arrays interleaved in one block count once each, every
+ * copy with its alignment), for the choice of DRAW_MAX only */
 static u64 copy_bytes(const struct gl_context *c, const struct sh_nv50_info *vi, u32 sub, u32 hi, int lockable)
 {
     u64 total = 0;
@@ -860,7 +866,6 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
         }
         c->stat.arr++;
         GL_STAT_ADD(c->stat.arr_kv, c->stat.arr_v, n);
-        GL_STAT_ADD(c->stat.arr_kb, c->stat.arr_b, (u32)bytes);
         GL_STAT_ADD(c->stat.arr_ki, c->stat.arr_i, count);
     }
     /* the inputs: copies, the locked ones reused, constants */
@@ -895,9 +900,11 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
             s->from = c->arr[a].ptr + (u64)sub * c->arr[a].step;
         } else if (convert(c, a, sub, n, s)) {
             return;
+        } else {
+            GL_STAT_ADD(c->stat.conv_kb, c->stat.conv_b, n * s->esize);
         }
     }
-    if (raw_copy(in, nin, n)) return;
+    if (raw_copy(c, in, nin, n)) return;
     /* a kick while the ring gave the copies cleared the marks of the
      * segments they lie in, and started a batch the TIC entries are not
      * marked in: mark both for the batch the draw goes into */

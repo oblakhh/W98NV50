@@ -370,6 +370,7 @@ static void draw_end(struct fake *f)
     for (i = 0; i < d->n; i++)
         for (a = 0; a < 16; a++) fetch_attr(f, a, d->index[i], d->attr[i][a]);
     d->draws++;
+    if (f->on_draw) f->on_draw(f);
 }
 
 /* ------------------------------------------------------------ the decoder */
@@ -452,6 +453,7 @@ static int fake_submit(struct pb *p, u32 first, u32 count, void *ctx)
             continue;
         }
         decode(f, ring + (addr - RING_GPU) / 4, len);
+        f->words += len;
         /* consumed at once: the GET pointers move to the end */
         ctrl[0x58 / 4] = (u32)end;
         ctrl[0x5c / 4] = (u32)(end >> 32 & 0xff) | 0x80000000u;
@@ -533,9 +535,22 @@ static u32 kick(void *ctx)
     return seq;
 }
 
-static int wait(void *ctx, u32 seq) { (void)ctx; (void)seq; return 0; }
-static int passed(void *ctx, u32 seq) { (void)ctx; (void)seq; return 1; }
-static u64 time_us(void *ctx) { (void)ctx; return 0; }
+static int wait(void *ctx, u32 seq)
+{
+    struct fake *f = (struct fake *)ctx;
+    f->waits++;
+    if (f->lag && (s32)(f->done_seq - seq) < 0) f->done_seq = seq;
+    f->now_us += f->wait_us;
+    return 0;
+}
+
+static int passed(void *ctx, u32 seq)
+{
+    struct fake *f = (struct fake *)ctx;
+    return !f->lag || (s32)(f->done_seq - seq) >= 0;
+}
+
+static u64 time_us(void *ctx) { return ((struct fake *)ctx)->now_us; }
 static u32 aniso(void *ctx) { return ((struct fake *)ctx)->aniso; }
 static u32 fsaa(void *ctx) { return ((struct fake *)ctx)->fsaa; }
 

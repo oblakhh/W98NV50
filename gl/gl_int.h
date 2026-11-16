@@ -352,12 +352,20 @@ struct gl_context {
     /* what gl_tex_validate found for the program keys (ffmap.c) */
     u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D (or the cube map) on and its texture complete */
     u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples (its base level's) */
-    /* what the context drew, for one log line at its end (context.c) */
+    /* what the context drew, for the log lines at its end (context.c) */
     struct {
         u32 arr, expanded, imm;         /* array draws, those drawn vertex by vertex (arrays.c expand), glBegin/glEnd draws */
-        u32 arr_kv, arr_kb, arr_ki;     /* array draws: vertices in their ranges, bytes copied (bound), indices; in 1024s */
-        u32 arr_v, arr_b, arr_i;        /* ... the remainders below 1024 */
+        u32 arr_kv, arr_ki;             /* array draws: vertices in their ranges, indices; in 1024s */
+        u32 arr_v, arr_i;               /* ... the remainders below 1024 */
         u32 imm_kv, imm_v;              /* immediate vertices */
+        /* bytes the CPU wrote into the vertex ring, in KiB and the bytes
+         * below one (GL_STAT_ADD): raw copies at the client's stride
+         * (arrays.c raw_copy), conversions (convert, for unlocked arrays),
+         * the copies of locked arrays (made once a lock, raw or converted),
+         * immediate vertices (glBegin/glEnd and expanded draws) */
+        u32 raw_kb, conv_kb, lock_kb, imm_kb;
+        u32 raw_b, conv_b, lock_b, imm_b;
+        u32 lock_reuse;                 /* inputs drawn from a lock's copy an earlier draw made */
         u32 progs, vsconst, psconst;    /* validations that bound other programs, uploaded constants */
     } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
@@ -411,6 +419,11 @@ struct gl_prog {
     struct sh_nv50_def defs[GL_MAX_DEFS];
 };
 
+/* who waits for a fence (gl_screen.st_site, the statistics' sites) */
+enum { GL_WS_OTHER, GL_WS_RING, GL_WS_SWAP, GL_WS_FINISH, GL_WS_N };
+/* the kicks glFinish looks back over for those not done (context.c) */
+#define GL_KH_N 64u
+
 struct gl_screen {
     struct gl_os os;
     int open, lost;
@@ -424,11 +437,23 @@ struct gl_screen {
     u32 ring_next;                  /* next free vertex */
     u32 ring_seq[GL_RING_SEGS];     /* fence of each segment's last use */
     u32 ring_used;                  /* segments written since the last kick */
-    /* statistics (context.c's line at a context's end): fences waited for
-     * that had not passed, by who asked; ring segments taken, and those
-     * whose own batch had to be kicked first */
-    u32 st_wait_ring, st_wait_swap, st_wait_finish, st_wait_other, st_seg, st_seg_kick, st_kicks, st_finish, st_draw_kicks;
-    u32 st_site;                    /* who waits now: 1 the ring, 2 the swap's lead (gl_drv_wait), 3 glFinish, 0 anything else */
+    /* statistics (context.c's lines at a context's end): fences waited for
+     * that had not passed and the microseconds spent in gl_os.wait, by who
+     * asked (GL_WS_*); ring segments taken, and those whose own batch had
+     * to be kicked first; command words kicked; what glFinish found */
+    u32 st_wait[GL_WS_N];
+    u64 st_wait_us[GL_WS_N];
+    u32 st_seg, st_seg_kick, st_kicks, st_finish, st_draw_kicks;
+    u32 st_site;                    /* who waits now (GL_WS_*) */
+    u32 st_words_k, st_words;       /* command words kicked, in 1024s and the rest (gl_kick; a wrap of the
+                                     * pushbuffer counts the unused words at its end too) */
+    u32 st_ring_kb, st_ring_b;      /* ring bytes handed out (gl_ring_alloc: whole vertices, each copy's
+                                     * alignment to 256 bytes) */
+    u32 st_fin_unk_k, st_fin_unk;   /* at glFinish: words not kicked yet */
+    u32 st_fin_busy, st_fin_busy_k, st_fin_busy_w;   /* ... kicked batches whose fence had not passed, and their words */
+    u32 kick_cur, kick_ib;          /* the pushbuffer's cur and ib_put after the last kick (or the open) */
+    struct { u32 seq, words; } kh[GL_KH_N];          /* the last kicks: fence and command words (glFinish's look) */
+    u32 kh_next;                    /* kicks recorded */
     u32 ring_gen[GL_RING_SEGS];     /* bumped each time a segment is taken anew (its old contents go) */
     int vb_imm;                     /* the immediate layout's arrays are what the vertex fetch has bound */
     /* programs */
@@ -517,8 +542,11 @@ static __inline GLubyte gl_ubyte(GLfloat f) { return (GLubyte)(gl_clampf(f) * 25
  * frame; without it the frame's commands leave at the swap (or at a
  * glFinish, which then waits for the whole frame: Unreal Tournament 2003
  * calls it every frame, and its fly-by spent 48 % of the CPU's time in
- * that wait, docs/compat.md) */
+ * that wait, docs/compat.md). A build may set another for a comparison
+ * (-DGL_KICK_WORDS=...; docs/plans/gl-perf-plan.md GP0, GP4) */
+#ifndef GL_KICK_WORDS
 #define GL_KICK_WORDS 4096u
+#endif
 void gl_draw_done(void);
 
 /* kick everything emitted (the ring's segments get the fence) */

@@ -67,6 +67,18 @@ struct fake {
     u32 fail_kind;                  /* bo_alloc of this PTE kind fails (0: none) */
     u32 bilinear;                   /* bilinear 2D blits carried out (G11's resolves) */
     int in_draw;
+    /* GP0: the words the channel was given (the IB entries' lengths); a GPU
+     * that lags when `lag` is set: a fence has passed once done_seq reaches
+     * it, gl_os.wait finishes up to its fence and moves the clock
+     * (gl_os.time_us: now_us) on by wait_us */
+    u64 words;
+    int lag;
+    u32 done_seq, waits;
+    u64 now_us;
+    u32 wait_us;
+    /* GP1: called at the end of each draw the vertex fetch carried out
+     * (draw holds its vertices), NULL: none */
+    void (*on_draw)(struct fake *f);
 };
 
 void fake_init(struct fake *f);
