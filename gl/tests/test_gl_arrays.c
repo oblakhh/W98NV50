@@ -650,6 +650,30 @@ static void locked(void)
 
 /* draws whose copies are larger than the ring gives one draw: in pieces
  * that draw the same */
+/* gl_draw_done: a batch goes to the GPU after the draw that brings it to
+ * GL_KICK_WORDS of commands, not only at glFlush, glFinish or the swap; a
+ * small draw stays in the batch */
+static void kicked(void)
+{
+    static const float v[9] = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
+    static GLushort idx[3000];
+    u32 i, k0, d0;
+    for (i = 0; i < 3000; i++) idx[i] = (GLushort)(i % 3);
+    G(VertexPointer)(3, GL_FLOAT, 0, v);
+    G(EnableClientState)(GL_VERTEX_ARRAY);
+    G(Flush)();
+    k0 = F.kicks;
+    d0 = F.draw.draws;
+    G(DrawElements)(GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, idx);
+    CHECK(F.kicks == k0);
+    /* 3000 short indices are 1500 words: the third draw passes 4096 */
+    for (i = 0; i < 8; i++) G(DrawElements)(GL_TRIANGLES, 3000, GL_UNSIGNED_SHORT, idx);
+    CHECK(GL_KICK_WORDS == 4096 && F.kicks - k0 == 2);
+    G(Flush)();
+    CHECK(F.kicks - k0 == 3 && F.draw.draws - d0 == 9 && err() == GL_NO_ERROR);
+    G(Flush)();
+}
+
 static void big(void)
 {
     static float big_v[400000 * 3];
@@ -689,6 +713,7 @@ int main(void)
     array_element();
     state_errors();
     locked();
+    kicked();
     big();
     CHECK(F.bad_headers == 0);
     teardown();

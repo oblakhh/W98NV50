@@ -146,6 +146,7 @@ again:
             return 0;
         }
         g3d_programs(gl_scr.pb, &vp->info, vp->off, &fp->info, fp->off, &lk);
+        c->stat.progs++;
         if (vp != gl_scr.vp) c->dirty |= GL_D_VSCONST | GL_D_VTXBIND;
         if (fp != gl_scr.fp) c->dirty |= GL_D_PSCONST;
         gl_scr.vp = vp;
@@ -312,6 +313,8 @@ int gl_validate(struct gl_context *c)
     dirty = c->dirty;
     gl_hw_emit(c, dirty);
     if (dirty & (GL_D_VSCONST | GL_D_PSCONST)) constants(c, dirty);
+    if (dirty & GL_D_VSCONST) c->stat.vsconst++;
+    if (dirty & GL_D_PSCONST) c->stat.psconst++;
     if (dirty & GL_D_VTXBIND) gl_scr.vb_imm = 0;   /* bound again by the next immediate draw */
     c->dirty = 0;
     return 1;
@@ -325,6 +328,8 @@ void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, i
     void *cpu;
     u32 first;
     if (!gl_validate(c)) return;
+    c->stat.imm++;
+    GL_STAT_ADD(c->stat.imm_kv, c->stat.imm_v, n);
     if (wide) {
         /* the wide layout: the draw's vertices at an address of their own,
          * bound for this draw (an array draw's way, arrays.c) */
@@ -364,4 +369,5 @@ void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, i
     pb_push(p, first);
     pb_push(p, n);
     m1(p, NV50_3D_VERTEX_END_GL, 0);
+    gl_draw_done();
 }

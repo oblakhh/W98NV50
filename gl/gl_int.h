@@ -352,6 +352,14 @@ struct gl_context {
     /* what gl_tex_validate found for the program keys (ffmap.c) */
     u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D (or the cube map) on and its texture complete */
     u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples (its base level's) */
+    /* what the context drew, for one log line at its end (context.c) */
+    struct {
+        u32 arr, expanded, imm;         /* array draws, those drawn vertex by vertex (arrays.c expand), glBegin/glEnd draws */
+        u32 arr_kv, arr_kb, arr_ki;     /* array draws: vertices in their ranges, bytes copied (bound), indices; in 1024s */
+        u32 arr_v, arr_b, arr_i;        /* ... the remainders below 1024 */
+        u32 imm_kv, imm_v;              /* immediate vertices */
+        u32 progs, vsconst, psconst;    /* validations that bound other programs, uploaded constants */
+    } stat;
     u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
     struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
 };
@@ -406,6 +414,11 @@ struct gl_screen {
     u32 ring_next;                  /* next free vertex */
     u32 ring_seq[GL_RING_SEGS];     /* fence of each segment's last use */
     u32 ring_used;                  /* segments written since the last kick */
+    /* statistics (context.c's line at a context's end): fences waited for
+     * that had not passed, by who asked; ring segments taken, and those
+     * whose own batch had to be kicked first */
+    u32 st_wait_ring, st_wait_swap, st_wait_finish, st_wait_other, st_seg, st_seg_kick, st_kicks, st_finish, st_draw_kicks;
+    u32 st_site;                    /* who waits now: 1 the ring, 2 the swap's lead (gl_drv_wait), 3 glFinish, 0 anything else */
     u32 ring_gen[GL_RING_SEGS];     /* bumped each time a segment is taken anew (its old contents go) */
     int vb_imm;                     /* the immediate layout's arrays are what the vertex fetch has bound */
     /* programs */
@@ -485,6 +498,18 @@ static __inline GLubyte gl_ubyte(GLfloat f) { return (GLubyte)(gl_clampf(f) * 25
 #define GL_NI(x)  ((GLfloat)((2.0 * (GLdouble)(x) + 1.0) / 4294967295.0))
 
 /* ------------------------------------------------------------ the channel (context.c) */
+
+/* statistics: add n to a count kept as 1024s and a remainder */
+#define GL_STAT_ADD(k, r, n) do { u32 gl_stat_t = (r) + (u32)(n); (k) += gl_stat_t >> 10; (r) = gl_stat_t & 1023u; } while (0)
+
+/* After a draw: hand the batch to the GPU once it has GL_KICK_WORDS of
+ * commands, so that the GPU draws while the program makes the rest of its
+ * frame; without it the frame's commands leave at the swap (or at a
+ * glFinish, which then waits for the whole frame: Unreal Tournament 2003
+ * calls it every frame, and its fly-by spent 48 % of the CPU's time in
+ * that wait, docs/compat.md) */
+#define GL_KICK_WORDS 4096u
+void gl_draw_done(void);
 
 /* kick everything emitted (the ring's segments get the fence) */
 u32  gl_kick(void);

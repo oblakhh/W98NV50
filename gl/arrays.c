@@ -851,9 +851,17 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
     lockable = c->locked && lo >= c->lock_first && hi < c->lock_first + c->lock_count;
     sub = lockable ? c->lock_first : lo;
     n = hi - sub + 1;
-    if (copy_bytes(c, &vp->info, sub, hi, lockable) > DRAW_MAX) {
-        expand(c, mode, count, itype, idx, first);
-        return;
+    {
+        u64 bytes = copy_bytes(c, &vp->info, sub, hi, lockable);
+        if (bytes > DRAW_MAX) {
+            c->stat.expanded++;
+            expand(c, mode, count, itype, idx, first);
+            return;
+        }
+        c->stat.arr++;
+        GL_STAT_ADD(c->stat.arr_kv, c->stat.arr_v, n);
+        GL_STAT_ADD(c->stat.arr_kb, c->stat.arr_b, (u32)bytes);
+        GL_STAT_ADD(c->stat.arr_ki, c->stat.arr_i, count);
     }
     /* the inputs: copies, the locked ones reused, constants */
     for (k = 0; k < vp->info.ninput && nin < 16; k++) {
@@ -913,6 +921,7 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
     }
     pb_space(p, 2);
     m1(p, NV50_3D_VERTEX_END_GL, 0);
+    gl_draw_done();
 }
 
 static int mode_ok(struct gl_context *c, GLenum mode)

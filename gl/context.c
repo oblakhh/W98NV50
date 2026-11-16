@@ -126,14 +126,29 @@ u32 gl_kick(void)
     gl_scr.ring_used = 0;
     if (gl_scr.fb) gl_scr.fb->last_seq = seq;
     gl_scr.last_seq = seq;
+    gl_scr.st_kicks++;
     gl_tex_kicked(seq);
     return seq;
+}
+
+void gl_draw_done(void)
+{
+    const struct pb *p = gl_scr.pb;
+    if (!p || gl_scr.lost) return;
+    /* the words not yet in an IB entry (a wrap of the ring made one) */
+    if (p->cur >= p->seg_start && p->cur - p->seg_start < GL_KICK_WORDS) return;
+    gl_scr.st_draw_kicks++;
+    gl_kick();
 }
 
 int gl_wait(u32 seq)
 {
     if (!seq || gl_scr.lost) return gl_scr.lost;
     if (gl_scr.os.passed(gl_scr.os.ctx, seq)) return 0;
+    if (gl_scr.st_site == 1) gl_scr.st_wait_ring++;
+    else if (gl_scr.st_site == 2) gl_scr.st_wait_swap++;
+    else if (gl_scr.st_site == 3) gl_scr.st_wait_finish++;
+    else gl_scr.st_wait_other++;
     if (gl_scr.os.wait(gl_scr.os.ctx, seq)) {
         gl_scr.lost = 1;
         gl_log("fence %u not reached: the channel is lost, every GL call returns at once from now on", seq);
@@ -144,8 +159,12 @@ int gl_wait(u32 seq)
 
 int gl_drv_wait(u32 seq)
 {
+    int r;
     if (!gl_scr.open) return 1;
-    return gl_wait(seq);
+    gl_scr.st_site = 2;
+    r = gl_wait(seq);
+    gl_scr.st_site = 0;
+    return r;
 }
 
 int gl_idle(void)
@@ -163,10 +182,18 @@ static int seg_take(u32 seg)
         /* the batch not yet kicked reads this segment (the ring went round
          * inside one batch): kick it first, or the CPU overwrites vertices
          * the GPU has not fetched (hw.c seg_take) */
+        gl_scr.st_seg_kick++;
         if (!gl_kick()) return 1;
     }
+    gl_scr.st_seg++;
     gl_scr.ring_gen[seg]++;             /* what it held goes (arrays.c: locked copies) */
-    return gl_wait(gl_scr.ring_seq[seg]);
+    {
+        int r;
+        gl_scr.st_site = 1;
+        r = gl_wait(gl_scr.ring_seq[seg]);
+        gl_scr.st_site = 0;
+        return r;
+    }
 }
 
 u32 gl_ring_seg(gpu_addr a)
@@ -244,6 +271,19 @@ void gl_drv_context_destroy(struct gl_context *c)
     if (!c) return;
     if (gl_cur == c) gl_cur = NULL;
     if (gl_scr.owner == c) gl_scr.owner = NULL;
+    /* what it drew: the cost of a program's frames in one line (the array
+     * draws copy their vertices into the ring, arrays.c) */
+    if (c->stat.arr || c->stat.imm || c->stat.expanded)
+        gl_log("context drew: %u array draws (%u K vertices in their ranges, %u KiB copied at most, %u K indices; "
+               "%u more vertex by vertex), %u glBegin draws (%u K vertices); %u program changes, constants sent %u times "
+               "(vertex), %u (pixel)",
+               c->stat.arr, c->stat.arr_kv, c->stat.arr_kb, c->stat.arr_ki, c->stat.expanded, c->stat.imm, c->stat.imm_kv,
+               c->stat.progs, c->stat.vsconst, c->stat.psconst);
+    if (c->stat.arr || c->stat.imm || c->stat.expanded)
+        gl_log("the process so far: %u kicks (%u after a draw, at %u words of commands); %u ring segments taken, %u after a kick of their own batch; fences waited "
+               "for: %u by the ring, %u by the swap's lead, %u by glFinish (%u calls), %u by others",
+               gl_scr.st_kicks, gl_scr.st_draw_kicks, GL_KICK_WORDS, gl_scr.st_seg, gl_scr.st_seg_kick, gl_scr.st_wait_ring, gl_scr.st_wait_swap,
+               gl_scr.st_wait_finish, gl_scr.st_finish, gl_scr.st_wait_other);
     gl_tex_context_fini(c);
     gl_free(c->vbuf);
     gl_free(c);
@@ -344,8 +384,11 @@ GLenum gli_GetError(struct gl_context *c)
 void gli_Finish(struct gl_context *c)
 {
     GL_OUTSIDE(c);
+    gl_scr.st_finish++;
+    gl_scr.st_site = 3;
     if (gl_fb_front(c)) gl_wait(gl_scr.last_seq);
     else gl_idle();
+    gl_scr.st_site = 0;
 }
 
 void gli_Flush(struct gl_context *c)
