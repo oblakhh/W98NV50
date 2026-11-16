@@ -160,6 +160,12 @@ static const struct gl_ext exts[] = {
      * its own, the state (lodbias;
      * G18: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_texture_lod_bias", "lodbias", NULL },
+    /* GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MIN_LOD and
+     * GL_TEXTURE_MAX_LOD (GL 1.2's numbers): a chain of four levels that is
+     * complete under a maximum level, the level sampled from a base
+     * level, the clamps, the state (texlod;
+     * G18: card B, the VM at 32 and 16 bpp) */
+    { "GL_SGIS_texture_lod", "texlod", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
@@ -169,11 +175,6 @@ static const struct gl_ext pending[] = {
      * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
      * G18) */
     { "GL_EXT_texture_edge_clamp", "edge", NULL },
-    /* GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MIN_LOD and
-     * GL_TEXTURE_MAX_LOD (GL 1.2's numbers): a chain of four levels that is
-     * complete under a maximum level, the level sampled from a base
-     * level, the clamps, the state (texlod; G18) */
-    { "GL_SGIS_texture_lod", "texlod", NULL },
     { NULL, NULL, NULL },
 };
 
