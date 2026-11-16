@@ -702,9 +702,15 @@ static void entries(void)
     fake_log_reset(&F);
     draw_point();
     CHECK((fake_nth(&F, S3, NV50_3D_BIND_TSC(2), 0) >> 12) == tsc && gl_scr.ntsc == tsc + 2);
-    /* wraps and filters: the errors, and GL_CLAMP_TO_EDGE without its extension */
+    /* wraps and filters: the errors, and GL_CLAMP_TO_EDGE without its
+     * extension (with it: test_gl_texlod) */
     G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    CHECK(err() == GL_INVALID_ENUM && t->wrap_s == GL_CLAMP);
+    if (gl_caps_has_ext("GL_EXT_texture_edge_clamp")) {
+        CHECK(err() == GL_NO_ERROR && t->wrap_s == GL_CLAMP_TO_EDGE);
+        G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+    } else {
+        CHECK(err() == GL_INVALID_ENUM && t->wrap_s == GL_CLAMP);
+    }
     G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     CHECK(err() == GL_INVALID_ENUM);
     G(TexParameterf)(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, 1.0f);

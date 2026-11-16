@@ -49,6 +49,22 @@ static void as_program(const struct gl_prog *p, struct sh_program *out)
     out->nv50.defs = (struct sh_nv50_def *)p->defs;
 }
 
+/* What a new pixel program is for, one line a stage: the texture
+ * environment as the generators' key has it (shader/frontend/keys.h: the
+ * operation's number, its arguments arg1, arg2, arg0, arg3 in hexadecimal,
+ * the shift), so that a game's log shows the environments it sets */
+static void key_log(const struct ffps_key *k)
+{
+    u32 i;
+    for (i = 0; i < k->nstages; i++) {
+        const struct ffps_stage *s = &k->st[i];
+        gl_log("  stage %u: colour op %u (%x %x %x %x) << %u, alpha op %u (%x %x %x %x) << %u%s", i, s->cop, s->carg1,
+               s->carg2, s->carg0, s->carg3, s->cshift, s->aop, s->aarg1, s->aarg2, s->aarg0, s->aarg3, s->ashift,
+               s->tex ? "" : ", no texture read");
+    }
+    gl_log("  %u stage(s), fog %u, specular add %u, dither %u", k->nstages, k->fog, k->specular_add, k->dither);
+}
+
 static const struct gl_prog *get_prog(u32 stage, const void *key, u32 keylen)
 {
     u32 h = ff_key_hash(key, keylen), i, freei = GL_MAX_PROGS, bytes;
@@ -100,6 +116,7 @@ static const struct gl_prog *get_prog(u32 stage, const void *key, u32 keylen)
     gl_scr.ncompiled++;
     gl_log("%s program %u: %u instructions at %x, %u inputs, %u gprs", stage ? "pixel" : "vertex",
            gl_scr.ncompiled, p->info.instructions, p->off, p->info.ninput, p->info.gpr_count);
+    if (stage) key_log((const struct ffps_key *)key);
     return p;
 }
 

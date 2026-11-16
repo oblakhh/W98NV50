@@ -7,7 +7,8 @@
  *   - completeness: a chain that ends early under a maximum level, a base
  *     level without the levels below it, a base level above the maximum;
  *   - what a draw binds: the TIC entry's first and last level (word 7),
- *     made anew when they change, and the TSC entry's clamp. */
+ *     made anew when they change, and the TSC entry's clamp;
+ *   - GL_EXT_texture_edge_clamp's GL_CLAMP_TO_EDGE in the TSC entry. */
 #include "gltest.h"
 
 #define S3 NV50_SUBCH_3D
@@ -167,6 +168,25 @@ static void bound(void)
     CHECK(err() == GL_NO_ERROR);
 }
 
+/* GL_EXT_texture_edge_clamp: GL_CLAMP_TO_EDGE is the TSC's clamp-to-edge,
+ * also where GL_CLAMP is taken to the letter (GL_OPT_CLAMP_SPEC) */
+static void edge(u32 spec)
+{
+    const struct gl_texobj *t;
+    GLint v = 0;
+    G(Enable)(GL_TEXTURE_2D);
+    levels(30, 0, 4);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &v);
+    CHECK(err() == GL_NO_ERROR && v == GL_CLAMP_TO_EDGE);
+    draw();
+    t = C->bound[0];
+    CHECK(C->unit_on[0] && ((gl_scr.tsc_tab[t->tsc][0] >> NV_TSC_0_ADDRESS_U__SHIFT) & 7) == G3D_WRAP_EDGE);
+    CHECK(((gl_scr.tsc_tab[t->tsc][0] >> NV_TSC_0_ADDRESS_V__SHIFT) & 7) == (spec ? G3D_WRAP_CLAMP_GL : G3D_WRAP_EDGE));
+    G(Disable)(GL_TEXTURE_2D);
+}
+
 int main(void)
 {
     setup_opts = 0;
@@ -178,6 +198,11 @@ int main(void)
     state();
     complete();
     bound();
+    edge(0);
+    teardown();
+    setup_opts = GL_OPT_EXT_TEST | GL_OPT_CLAMP_SPEC;
+    if (setup(64, 64, GL_DRV_COLOR_BGRA8, 24, 8)) { printf("test_gl_texlod: setup failed\n"); return 1; }
+    edge(1);
     teardown();
     return done("test_gl_texlod");
 }

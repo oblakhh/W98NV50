@@ -6720,6 +6720,56 @@ static void s_lodbias_state(struct gls *e)
     lodbias_set(e, 0);
 }
 
+/* ------------------------------------------------------------ edge (G18) */
+
+/* GL_EXT_texture_edge_clamp's GL_CLAMP_TO_EDGE (GL 1.2's): the edge texels
+ * whatever the border colour is, also where GL_CLAMP is taken to GL 1.1's
+ * letter (clamp_spec); on s, on t, on both, NEAREST and LINEAR, and its
+ * state. Unreal Tournament's renderer sets it without asking. */
+static void s_edge_clamp(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum w[3][2] = { { GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE }, { GL_REPEAT, GL_CLAMP_TO_EDGE },
+                                    { GL_CLAMP_TO_EDGE, GL_REPEAT } };
+    unsigned i;
+    g->BindTexture(GL_TEXTURE_2D, 970);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    if (g->GetError() != GL_NO_ERROR) {
+        say(e, 0, "GL_CLAMP_TO_EDGE", "refused: GL_EXT_texture_edge_clamp neither reported nor pending (GL_OPT_EXT_TEST)");
+        return;
+    }
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    set_frag(e);
+    mt_init(&mtex, 4, 4, MB_RGB);
+    mt_pattern(&mtex, 4, 4, 5);
+    mtex.border[0] = 1;
+    mtex.border[2] = 1;
+    mtex.border[3] = 1;
+    tex_upload(e, &mtex, 0, GL_RGB, GL_RGB);
+    for (i = 0; i < 6; i++) {
+        int x = 1 + (int)(i % 3) * 21, y = 1 + (int)(i / 3) * 21;
+        if (x + 20 > e->w || y + 20 > e->h) continue;
+        mtex.ws = w[i % 3][0];
+        mtex.wt = w[i % 3][1];
+        mtex.minf = mtex.magf = i < 3 ? GL_NEAREST : GL_LINEAR;
+        tex_params(e, &mtex);
+        tquad(e, x, y, x + 20, y + 20, -0.75, -0.75, 1.75, 1.75);
+        m_tquad(e, &mtex, x, y, x + 20, y + 20, -0.75, -0.75, 1.75, 1.75, -2, GL_REPLACE, frag_c, env_c, NULL, 2);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "GL_CLAMP_TO_EDGE on s and t, on t, on s; NEAREST and LINEAR, s and t from -0.75 to 1.75");
+    {
+        GLfloat f = 0;
+        GLuint t = 970;
+        g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &f);
+        say(e, f == (GLfloat)GL_CLAMP_TO_EDGE, "read back", "GL_TEXTURE_WRAP_S %x", (unsigned)f);
+        g->DeleteTextures(1, &t);
+    }
+    expect_error(e, GL_NO_ERROR, "the edge clamp");
+}
+
 /* ------------------------------------------------------------ texlod (G18) */
 
 /* is GL_SGIS_texture_lod there (its parameters taken); FAIL when not */
@@ -7007,6 +7057,7 @@ const struct gls_scene gls_scenes[] = {
     { "lodbias", "levels", s_lodbias_levels },
     { "lodbias", "units", s_lodbias_units },
     { "lodbias", "state", s_lodbias_state },
+    { "edge", "clamp", s_edge_clamp },
     { "texlod", "max-level", s_texlod_max_level },
     { "texlod", "base-level", s_texlod_base_level },
     { "texlod", "clamp", s_texlod_clamp },

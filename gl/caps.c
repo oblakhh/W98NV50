@@ -165,6 +165,10 @@ static const struct gl_ext exts[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    /* GL_CLAMP_TO_EDGE as a wrap mode: the edge texels on s, on t and on
+     * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
+     * G18) */
+    { "GL_EXT_texture_edge_clamp", "edge", NULL },
     /* GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MIN_LOD and
      * GL_TEXTURE_MAX_LOD (GL 1.2's numbers): a chain of four levels that is
      * complete under a maximum level, the level sampled from a base
