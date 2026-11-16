@@ -149,15 +149,16 @@ static const struct gl_ext exts[] = {
      * GL_SUBTRACT and the operands the EXT one leaves out */
     { "GL_EXT_texture_env_combine", "combine", NULL },
     { "GL_ARB_texture_env_combine", "combine", NULL },
+    /* GL_COMBINE4_NV: GL_ADD and GL_ADD_SIGNED as Arg0 Arg1 + Arg2 Arg3,
+     * the fourth source and operand, GL_ZERO and GL_TEXTUREn_ARB as
+     * sources (combine4;
+     * G18: card B, the VM at 32 and 16 bpp) */
+    { "GL_NV_texture_env_combine4", "combine4", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    /* GL_COMBINE4_NV: GL_ADD and GL_ADD_SIGNED as Arg0 Arg1 + Arg2 Arg3,
-     * the fourth source and operand, GL_ZERO and GL_TEXTUREn_ARB as
-     * sources (combine4; G18) */
-    { "GL_NV_texture_env_combine4", "combine4", NULL },
     /* GL_TEXTURE_LOD_BIAS_EXT of each unit: the level a 2:1 and a 4:1
      * footprint sample at biases between -2 and the maximum, each unit
      * its own, the state (lodbias; G18) */
