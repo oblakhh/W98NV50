@@ -48,12 +48,13 @@ static const struct gl_limit limits[] = {
      * environment, every pair of modes
      * (G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
     { GL_MAX_TEXTURE_UNITS_ARB, 1, { 2.0f, 0.0f }, "mtex/units" },
+    /* six planes at once, each in eye coordinates
+     * (G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
+    { GL_MAX_CLIP_PLANES, 1, { 6.0f, 0.0f }, "clip/six" },
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
-    /* six planes at once, each in eye coordinates (G8) */
-    { GL_MAX_CLIP_PLANES, 1, { 6.0f, 0.0f }, "clip/six" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
