@@ -33,9 +33,9 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 6           /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 7          /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
-                                    * 6: ffvs_key.gl_light) */
+                                    * 6: ffvs_key.gl_light, 7: ffvs_key.tc_glgen) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -215,6 +215,20 @@ enum ffvs_texgen {
 #define FFVS_GLL_SUMSPEC 0x02u     /* GL 1.1's one colour: the specular term is added into COLOR0 before the
                                     * clamp, COLOR1 is 0 (ff_gl_vertex clears ffps_key.specular_add) */
 
+/* ffvs_key.tc_glgen[i][c]: OpenGL's generation of component c (s, t, r,
+ * q) of stage i's coordinates (GL 1.1 section 2.10.4, ARB_texture_cube_map
+ * 3.8.6), set by ff_gl_vertex; 0 for Direct3D. A stage with any of them
+ * takes its source set with GL's (0, 0, 0, 1) where it has no component,
+ * replaces the generated ones, then the texture matrix as tc_xform says */
+enum ffvs_glgen {
+    FFVS_GLGEN_NONE = 0,       /* the source's component */
+    FFVS_GLGEN_OBJECT,         /* OBJECT_LINEAR: c[FFVS_C_TEXGEN(i) + c] . the object position (x, y, z, 1) */
+    FFVS_GLGEN_EYE,            /* EYE_LINEAR: c[FFVS_C_TEXGEN(i) + c] . the eye position */
+    FFVS_GLGEN_SPHERE,         /* SPHERE_MAP (s, t only): r.xy / (2 |r + (0, 0, 1)|) + 0.5 */
+    FFVS_GLGEN_REFLECTION,     /* REFLECTION_MAP (s, t, r): r = u - 2 (n.u) n, u = normalize(eye position) */
+    FFVS_GLGEN_NORMAL          /* NORMAL_MAP (s, t, r): the eye-space normal n */
+};
+
 /* ffvs_key.blend_indexed */
 #define FFVS_BLENDIDX_NONE   0
 #define FFVS_BLENDIDX_UBYTE4 1     /* BLENDINDICES arrive as 0..255 (UBYTE4 fetched unnormalised) */
@@ -257,6 +271,8 @@ struct ffvs_key {
     u8 gl_light;               /* FFVS_GLL_*: OpenGL's lighting rules (ff_gl_vertex), with lighting only; 0 for
                                 * Direct3D */
     u8 gl_pad[3];              /* 0 */
+    u8 tc_glgen[FF_MAX_STAGES][4]; /* enum ffvs_glgen of s, t, r, q: OpenGL's coordinate generation
+                                    * (ff_gl_vertex), with tc_gen PASSTHRU only; 0 for Direct3D */
 };
 
 /* ffps_key.fog */
@@ -434,6 +450,9 @@ void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode);
 struct ff_gl_vertex {
     u8 light;                  /* FFVS_GLL_*: with lighting on (s->lighting), ffvs_key.gl_light; with
                                 * FFVS_GLL_SUMSPEC the pixel key adds no specular colour */
+    u8 texgen[FF_MAX_STAGES][4];   /* enum ffvs_glgen of each stage's s, t, r, q: ffvs_key.tc_glgen of the
+                                    * stages whose coordinates the program writes; the normal is read
+                                    * (s->decl's NORMAL, s->normalize_normals) where one needs it */
 };
 void ff_gl_vertex(const struct ff_d3d_state *s, const struct ff_gl_vertex *g, struct ffvs_key *vk,
                   struct ffps_key *pk);

@@ -131,6 +131,17 @@
 #define FFVS_C_WV0            120
 #define FFVS_WV_STRIDE          8
 #define FFVS_C_WV(n)           (FFVS_C_WV0 + FFVS_WV_STRIDE * (n))
+
+/*
+ * OpenGL's texture coordinate generation (ffvs_key.tc_glgen; GL 1.1
+ * 2.10.4): the plane of component c (s, t, r, q) of stage i at
+ * FFVS_C_TEXGEN(i) + c, OBJECT_LINEAR's as given, EYE_LINEAR's as kept
+ * (p M^-1, M the modelview at glTexGen). OpenGL only: these are WV(1) ..
+ * WV(4)'s slots, which only Direct3D's vertex blending reads, and OpenGL
+ * never blends.
+ */
+#define FFVS_C_TEXGEN0        128
+#define FFVS_C_TEXGEN(i)       (FFVS_C_TEXGEN0 + 4 * (i))                 /* 128..159 */
 #define FFVS_MAX_PALETTE      256
 #define FFVS_CONST_COUNT       (FFVS_C_WV0 + FFVS_WV_STRIDE * FFVS_MAX_PALETTE)   /* 2168 */
 

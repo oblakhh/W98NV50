@@ -140,6 +140,7 @@ Constant-only state never enters a key.
 | `tc_xform[i]`, `tc_proj[i]` | `D3DTSS_TEXTURETRANSFORMFLAGS` | count 2-4 only (COUNT1 and invalid counts = no transform, Windows behaviour); proj dropped for COUNT4 and XYZRHW |
 | `gl_light` | OpenGL only: `ff_gl_vertex` after `ff_build_keys` (gl/ffmap.c): `FFVS_GLL_MODEL` (GL 1.1's viewer, spot and specular rules), `FFVS_GLL_SUMSPEC` (GL 1.1's single colour) | 0 for Direct3D; only with lighting (not XYZRHW, not behind an application vertex shader) |
 | `gl_pad` | - | 0 |
+| `tc_glgen[i][c]` | OpenGL only: `ff_gl_vertex` (`GL_TEXTURE_GEN_*`, `GL_TEXTURE_GEN_MODE`), per component s, t, r, q | 0 for Direct3D; only on written passthru stages of transformed vertices; SPHERE on s, t, REFLECTION and NORMAL on s, t, r; a mode reading the normal sets `normal`/`normalize` |
 
 ### Pixel key
 
@@ -255,7 +256,17 @@ with 1 in the first missing component and 0 after it, multiplied by the
 texture matrix, components `>= count` are 0, PROJECTED copies component
 `count - 1` into w. Without a transform the source components are passed
 and the rest is 0 **including w**; PROJECTED copies the last source
-component into w (W: `test_texture_transform_flags`).
+component into w (W: `test_texture_transform_flags`). **OpenGL** (GL 1.1
+2.10.4, ARB_texture_cube_map 3.8.6; `ff_gl_vertex`, the key's
+`tc_glgen`, per component): the passthru set with GL's `(0, 0, 0, 1)`
+where it has no component, then each generated component replaced:
+OBJECT_LINEAR `plane . (xo, yo, zo, 1)`, EYE_LINEAR `plane . E` (the
+plane as gl/ keeps it, `p M^-1` at glTexGen; c[FFVS_C_TEXGEN(i) + c]),
+SPHERE_MAP `R.xy / (2 |R + (0, 0, 1)|) + 0.5` (GL's eye looks down -z),
+REFLECTION_MAP `R`, NORMAL_MAP `n`; a stage with any of them has four
+components, and gl/ gives the texture matrix as COUNT4 (all four
+multiplied) with PROJECTED where q may not be 1 (the pixel program
+divides per fragment).
 
 **Points.** `size = PSIZE or POINTSIZE`; scaled:
 `Vh * size * sqrt(1/(A + B*d + C*d^2))`, `d = |E|`; clamped to

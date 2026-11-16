@@ -447,12 +447,71 @@ static void reflection(struct vsctx *v, s32 dst)
     ffg_op(g, IR_OP_MAD, ffg_dt(dst, IR_MASK_XYZ), ffg_t(v->n), ffg_rep(ffg_t(t), FFG_X), ffg_t(dst));
 }
 
+static int gl_texgen_on(const struct ffvs_key *k, u32 i)
+{
+    return (k->tc_glgen[i][0] | k->tc_glgen[i][1] | k->tc_glgen[i][2] | k->tc_glgen[i][3]) != 0;
+}
+
+/* OpenGL's coordinate generation (ffvs_key.tc_glgen; GL 1.1 2.10.4,
+ * ARB_texture_cube_map 3.8.6): a holds the source's n components; the
+ * others become GL's (0, 0, 0, 1), then each generated component is
+ * replaced. The sphere map is GL's: the eye looks down -z, so m = 2 |r +
+ * (0, 0, 1)| (Direct3D's is r - (0, 0, 1), FFVS_TCG_SPHEREMAP) */
+static void gl_texgen(struct vsctx *v, u32 i, s32 a, u32 n)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    s32 sph = -1, refl = -1;
+    u32 c;
+    if (n < 3) ffg_mov(g, ffg_dt(a, IR_MASK_XYZ & ~((1u << n) - 1u)), ffg_l1(0.0f));
+    if (n < 4) ffg_mov(g, ffg_dt(a, IR_MASK_W), ffg_l1(1.0f));
+    for (c = 0; c < 4; c++) {
+        u32 m = 1u << c;
+        switch (k->tc_glgen[i][c]) {
+        case FFVS_GLGEN_OBJECT:
+            ffg_op2(g, IR_OP_DP4, ffg_dt(a, m), ffg_t(v->pos), ffg_c(FFVS_C_TEXGEN((s32)i) + (s32)c));
+            break;
+        case FFVS_GLGEN_EYE:
+            ffg_op2(g, IR_OP_DP4, ffg_dt(a, m), ffg_t(v->ec), ffg_c(FFVS_C_TEXGEN((s32)i) + (s32)c));
+            break;
+        case FFVS_GLGEN_SPHERE:
+            if (sph < 0) {
+                s32 t = ffg_temp(g);
+                sph = ffg_temp(g);
+                reflection(v, sph);
+                ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_XYZ), ffg_t(sph), ffg_l(0.0f, 0.0f, 1.0f, 0.0f));
+                length3(g, t, ffg_t(t));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_l1(2.0f));
+                ffg_op1(g, IR_OP_RCP, ffg_dt(t, IR_MASK_X), ffg_t(t));
+                ffg_op(g, IR_OP_MAD, ffg_dt(sph, IR_MASK_X | IR_MASK_Y), ffg_t(sph), ffg_rep(ffg_t(t), FFG_X),
+                       ffg_l1(0.5f));
+            }
+            ffg_mov(g, ffg_dt(a, m), ffg_t(sph));
+            break;
+        case FFVS_GLGEN_REFLECTION:
+            if (refl < 0) {
+                refl = ffg_temp(g);
+                reflection(v, refl);
+            }
+            ffg_mov(g, ffg_dt(a, m), ffg_t(refl));
+            break;
+        case FFVS_GLGEN_NORMAL:
+            if (v->n >= 0) ffg_mov(g, ffg_dt(a, m), ffg_t(v->n));
+            else ffg_mov(g, ffg_dt(a, m), ffg_l1(0.0f));
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 static void gen_texcoord(struct vsctx *v, u32 i)
 {
     struct ffg *g = &v->g;
     const struct ffvs_key *k = v->k;
     s32 o = ffg_out(g, IR_SEM_TEXCOORD, i), a, r;
     u32 n, x = k->tc_xform[i];
+    int glgen = gl_texgen_on(k, i);
 
     if (k->xyzrhw) {
         if (k->tc_dims[i]) {
@@ -495,8 +554,12 @@ static void gen_texcoord(struct vsctx *v, u32 i)
     }
     default:
         n = k->tc_dims[i];
-        if (!n) { ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f)); return; }
-        ffg_mov(g, ffg_dt(a, (1u << n) - 1u), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
+        if (!n && !glgen) { ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f)); return; }
+        if (n) ffg_mov(g, ffg_dt(a, (1u << n) - 1u), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
+        if (glgen) {
+            gl_texgen(v, i, a, n);
+            n = 4;
+        }
         break;
     }
     r = ffg_temp(g);
@@ -544,7 +607,16 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key field out of range");
     }
     for (i = 0; i < FF_MAX_STAGES; i++) {
-        if (k->tc_gen[i] > FFVS_TCG_SPHEREMAP || k->tc_dims[i] > 4 || k->tc_src[i] >= FF_MAX_STAGES ||
+        u32 c, bad = 0;
+        for (c = 0; c < 4; c++) {
+            u32 gm = k->tc_glgen[i][c];
+            /* OpenGL's modes: sphere map s, t; reflection and normal map s, t, r;
+             * passthru stages of a transformed vertex only */
+            if (gm > FFVS_GLGEN_NORMAL || (gm == FFVS_GLGEN_SPHERE && c > 1) || (gm > FFVS_GLGEN_SPHERE && c > 2) ||
+                (gm && (k->xyzrhw || k->tc_gen[i] != FFVS_TCG_PASSTHRU)))
+                bad = 1;
+        }
+        if (bad || k->tc_gen[i] > FFVS_TCG_SPHEREMAP || k->tc_dims[i] > 4 || k->tc_src[i] >= FF_MAX_STAGES ||
             (k->tc_xform[i] != 0 && (k->tc_xform[i] < 2 || k->tc_xform[i] > 4))) {
             ir_module_fini(m);
             return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: texcoord %u key fields out of range", i);
