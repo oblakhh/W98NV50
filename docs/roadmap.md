@@ -120,7 +120,11 @@ or has another depth, and shows `GL_FRONT` drawing at glFlush/glFinish;
 at every mode; Quake 2 plays `demo1` in a window and full screen, with
 `gl_swapinterval` 0 and 1, through Alt+Tab and a full-screen DOS box
 (docs/hw/STATUS.md). Gates 8.1 and 8.2 wait for the owner's look at the
-picture. Next: G8 (vertex arrays, multitexture), Quake III.
+picture. G8 is done (2026-11-16): vertex arrays with the locked-array
+reuse, two texture units, user clip planes, `GL_EXT_bgra`; its five
+extensions and two limits reported after their scenes passed on card B
+and in the VM (`gl-gpu` 536 checks, `gltest` 715, 716 at 16 bpp, 0
+failures). Next: G9 (depth and stencil read-back), Quake III.
 
 ## Decisions that shape the order
 

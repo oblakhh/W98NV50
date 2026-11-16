@@ -1543,12 +1543,13 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   extension or limit whose code is in but whose scenes have not passed
   on the card and in the guest is a pending row; under `GL_OPT_EXT_TEST`
   (gl-gpu, the host tests) it works as if reported, without appearing in
-  `GL_EXTENSIONS`. G8's: `GL_ARB_multitexture` (with
+  `GL_EXTENSIONS`. G8's rows waited there until 2026-11-16 and are
+  reported since: `GL_ARB_multitexture` (with
   `GL_MAX_TEXTURE_UNITS_ARB` 2), `GL_EXT_compiled_vertex_array`,
   `GL_EXT_texture_env_add`, `GL_EXT_bgra` (the `GL_BGR_EXT`/`GL_BGRA_EXT`
   client formats of `glTexImage2D`, `glTexSubImage2D`, `glReadPixels`),
   `GL_EXT_draw_range_elements` (`glDrawRangeElements` and its EXT name),
-  `GL_MAX_CLIP_PLANES` 6.
+  `GL_MAX_CLIP_PLANES` 6; none is pending now.
 
 **The shell, `gl32/`** (what Windows asks of an ICD; what `OPENGL32.DLL`
 really does is docs/ddi/runtime.md 15a):

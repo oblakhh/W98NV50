@@ -429,7 +429,7 @@ Also in this track:
 ## 6. OpenGL (`gl/`, phase 8)
 
 Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5
-and G8 (2026-11-15) left open:
+and G8 (2026-11-15, the card and the guest 2026-11-16) left open:
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
   logged once): exact for clipping and interpolation only when all
@@ -471,7 +471,7 @@ and G8 (2026-11-15) left open:
 - **GL_CLAMP_TO_EDGE is refused** (GL_INVALID_ENUM) until `caps.c`
   reports GL_EXT_texture_edge_clamp (G16: it would break gate 8.1's "no
   extension reported"); mapped already (clamp-to-edge). GL_ADD is
-  accepted under GL_OPT_EXT_TEST only (G8's pending row, below).
+  accepted since GL_EXT_texture_env_add is reported (G8, 2026-11-16).
 - **GL's minification/magnification switch point c** (0.5 when the
   magnification filter is LINEAR and the minification filter
   NEAREST_MIPMAP_*, 3.8.7): what the card does for lambda in (0, 0.5]
@@ -557,18 +557,6 @@ and G8 (2026-11-15) left open:
   nvagent, without the videos), not on the games disk; it wants its CD
   (`tmp/iso/quake2.iso` put into the drive with the monitor's `change
   ide1-cd1`).
-- **G8's extensions and limits are pending** (gl/caps.c `pending[]`,
-  `pending_limits[]`): GL_ARB_multitexture with GL_MAX_TEXTURE_UNITS_ARB
-  2, GL_EXT_compiled_vertex_array, GL_EXT_texture_env_add, GL_EXT_bgra,
-  GL_EXT_draw_range_elements, GL_MAX_CLIP_PLANES 6. Not one of G8's
-  scenes has run on the card or in the guest (the host run only: the
-  fake channel, the interpreter, and the scenes' models on Mesa's
-  llvmpipe, `build/gl-ref`). Each row's commit waits on the local branch
-  `g8-caps` for `gl-gpu arrays cva mtex envadd clip stencil bgra` on the
-  card and `gltest` of the same groups in the VM on a build with the rows
-  (`wglGetProcAddress` gives only reported entries: GL_OPT_EXT_TEST has
-  no gl32 registry switch; one would be three lines in `gl32/icd.c`,
-  left to G6/G7's side).
 - **Vertex arrays (G8), what is not done**: edge flags (the array is
   recorded, glEdgeFlag a stub; polygon modes show every edge), the index
   array (no colour-index formats), normal arrays (recorded, not fetched

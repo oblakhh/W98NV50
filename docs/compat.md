@@ -824,6 +824,16 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
   (console, world with lightmaps, models, the status bar) is right in
   the screenshots; the owner has not looked yet. `logfile 2` writes
   `baseq2/qconsole.log`, which is how the frame rates were read.
+  **With G8** (2026-11-16, `GL_ARB_multitexture`,
+  `GL_EXT_texture_env_add`, `GL_EXT_compiled_vertex_array`,
+  `GL_EXT_bgra`, `GL_EXT_draw_range_elements` reported beside
+  `WGL_EXT_swap_control`): it prints the longer `GL_EXTENSIONS` and still
+  enables only `WGL_EXT_swap_control`; 3.14 asks for multitexture only by
+  the SGIS name and for no locked arrays, so it draws as before. Same
+  timedemo, the vsync setting off: in a window 640x480 281.0 fps, full
+  screen 1024x768 214.4 and 214.9 (two runs; G7's single run there gave
+  150.9, the window at 1024x768 215.7), no stub line, no `FAULT`, no
+  `[E]`, no frame dropped.
 - **Quake III Arena 1.11** (`quake3.exe`): extensions looked for, each
   optional: `GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`,
   `GL_EXT_texture_env_add`, `GL_S3_s3tc` (1.11 does; Wolfenstein 1.0 does
