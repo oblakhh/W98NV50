@@ -101,10 +101,16 @@ static u64 set_bytes(u32 w, u32 h, u32 bpp, u32 ms)
     return n;
 }
 
+/* compression is asked for only from this size up: a smaller buffer object
+ * takes 4 KiB pages, which carry no tags (core/bo.c refuses it with an
+ * error line) */
+#define COMP_MIN 0x10000u
+
 /* one buffer; a compressed one that the VxD refuses is asked for again
  * without compression (the HAL's rule, shadow.c). 0, or non-zero (logged) */
 static int bo_get(struct gl_bo *b, u64 size, u32 kind, u32 flags, const char *what, u32 w, u32 h, u32 ms)
 {
+    if (size < COMP_MIN) flags &= ~GL_BO_COMPRESS;
     if (!gl_scr.os.bo_alloc(gl_scr.os.ctx, size, kind, flags, b)) return 0;
     if ((flags & GL_BO_COMPRESS) && !gl_scr.os.bo_alloc(gl_scr.os.ctx, size, kind, flags & ~GL_BO_COMPRESS, b)) return 0;
     gl_log("drawable %ux%u: no %s at %ux (%u KB, kind %x)", w, h, what, ms, (u32)(size >> 10), kind);
@@ -121,7 +127,8 @@ static int set_alloc(struct fb_set *s, u32 w, u32 h, u32 bpp, u32 ms)
     if (ms > 1) {
         /* 4x/8x 32-bpp colour compressed (kinds 0x78/0x79 with tags:
          * 3.5x/5x the fill rate, docs/hw/3d.md "Compression"), as the HAL's
-         * forced shadows; 16-bpp colour keeps kind 0x70 */
+         * forced shadows, from 64 KiB up (bo_get); 16-bpp colour keeps kind
+         * 0x70 */
         if (bo_get(&s->msc, nv50_ms_surface_bytes(w, h, bits, ms), nv50_ms_kind(KIND_COLOR, bits, ms),
                    ms >= 4 && bpp == 4 ? GL_BO_COMPRESS : 0, "multisampled colour buffer", w, h, ms))
             goto fail;

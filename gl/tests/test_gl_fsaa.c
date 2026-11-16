@@ -2,8 +2,9 @@
  * (fake.h: clears reach every sample of a multisampled target, the 2D
  * engine's bilinear blit is carried out): at the driver's levels 2, 4 and
  * 8 (gl_os.fsaa) a drawable gets a multisampled colour buffer of
- * core/msaa.h's kind and size (4x/8x 32-bpp compressed), a depth/stencil
- * buffer at the level (4x/8x compressed), the 8x intermediate, and keeps
+ * core/msaa.h's kind and size (4x/8x 32-bpp compressed from 64 KiB up), a
+ * depth/stencil buffer at the level (4x/8x compressed likewise), the 8x
+ * intermediate, and keeps
  * its single-sampled colour buffer; the targets are bound in elements
  * with MULTISAMPLE_MODE and multisample rasterization on; the resolve
  * (core/msaa.c's parameters) gives every pixel the mean of its own
@@ -102,7 +103,8 @@ static void run(u32 color, u32 fsaa)
            (unsigned long long)size);
     if (ms > 1) {
         CHECKF(fake_bo_info(D->msc.gpu, &kind, &flags, &size) == 0 && kind == nv50_ms_kind(0x70, bpp, ms) &&
-               !!(flags & GL_BO_COMPRESS) == (ms >= 4 && bpp == 32) && size == nv50_ms_surface_bytes(w, h, bpp, ms),
+               !!(flags & GL_BO_COMPRESS) == (ms >= 4 && bpp == 32 && size >= 0x10000) &&
+               size == nv50_ms_surface_bytes(w, h, bpp, ms),
                "%s: multisampled colour kind %x flags %x size %llu", what, kind, flags, (unsigned long long)size);
         CHECKF(ms == 8 ? fake_bo_info(D->tmp.gpu, &kind, &flags, &size) == 0 && kind == 0x70 &&
                              size == nv50_ms_temp_bytes(w, h, bpp, ms)
@@ -111,7 +113,7 @@ static void run(u32 color, u32 fsaa)
         CHECKF(D->msc.handle == 0 && D->tmp.handle == 0, "%s: no multisampled buffers at 1x", what);
     }
     CHECKF(fake_bo_info(D->zeta.gpu, &kind, &flags, &size) == 0 && kind == 0x60 + log2u(ms) &&
-           !!(flags & GL_BO_COMPRESS) == (ms >= 4) && size == nv50_ms_surface_bytes(w, h, 64, ms),
+           !!(flags & GL_BO_COMPRESS) == (ms >= 4 && size >= 0x10000) && size == nv50_ms_surface_bytes(w, h, 64, ms),
            "%s: depth kind %x flags %x size %llu", what, kind, flags, (unsigned long long)size);
     CHECKF(D->bytes == bytes_at((u32)w, (u32)h, bpp, ms), "%s: %llu bytes", what, (unsigned long long)D->bytes);
     if (ms > 1) CHECKF(strstr(F.last_line, "forced by the driver's setting") != NULL, "%s: [%s]", what, F.last_line);
@@ -307,6 +309,24 @@ static void run(u32 color, u32 fsaa)
     teardown();
 }
 
+/* compression only from 64 KiB up (4 KiB pages carry no tags: core/bo.c
+ * refuses them with an error line) */
+static void compression(void)
+{
+    u32 kind, flags;
+    u64 size;
+    setup_fsaa = 4;
+    CHECK(setup(200, 150, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(fake_bo_info(D->msc.gpu, &kind, &flags, &size) == 0 && size >= 0x10000 && (flags & GL_BO_COMPRESS));
+    CHECK(fake_bo_info(D->zeta.gpu, &kind, &flags, &size) == 0 && size >= 0x10000 && (flags & GL_BO_COMPRESS));
+    teardown();
+    CHECK(setup(20, 10, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    CHECK(fake_bo_info(D->msc.gpu, &kind, &flags, &size) == 0 && size < 0x10000 && !(flags & GL_BO_COMPRESS));
+    CHECK(fake_bo_info(D->zeta.gpu, &kind, &flags, &size) == 0 && size < 0x10000 && !(flags & GL_BO_COMPRESS));
+    teardown();
+    setup_fsaa = 0;
+}
+
 static void fallback(void)
 {
     const u32 w = 37, h = 23;
@@ -363,6 +383,7 @@ int main(void)
         run(GL_DRV_COLOR_BGRA8, levels[i]);
         run(GL_DRV_COLOR_B5G6R5, levels[i]);
     }
+    compression();
     fallback();
     return done("test_gl_fsaa");
 }
