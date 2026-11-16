@@ -6720,6 +6720,195 @@ static void s_lodbias_state(struct gls *e)
     lodbias_set(e, 0);
 }
 
+/* ------------------------------------------------------------ texlod (G18) */
+
+/* is GL_SGIS_texture_lod there (its parameters taken); FAIL when not */
+static int texlod_given(struct gls *e)
+{
+    GLenum err;
+    e->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
+    err = e->gl.GetError();
+    if (err == GL_NO_ERROR) return 1;
+    say(e, 0, "GL_TEXTURE_MAX_LEVEL", "refused (%x): GL_SGIS_texture_lod neither reported nor pending (GL_OPT_EXT_TEST)",
+        err);
+    return 0;
+}
+
+/* aniso_tex's texture (a 64 x 64 chain, each level one colour) with only
+ * levels lo .. hi given */
+static void texlod_tex(struct gls *e, GLuint name, int lo, int hi)
+{
+    static unsigned char img[64 * 64 * 4];
+    int l, i;
+    e->gl.BindTexture(GL_TEXTURE_2D, name);
+    for (l = lo; l <= hi; l++) {
+        int n = 64 >> l;
+        for (i = 0; i < n * n; i++) {
+            img[i * 4] = lvl_c[l][0];
+            img[i * 4 + 1] = lvl_c[l][1];
+            img[i * 4 + 2] = lvl_c[l][2];
+            img[i * 4 + 3] = 255;
+        }
+        e->gl.TexImage2D(GL_TEXTURE_2D, l, GL_RGBA, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    }
+    e->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
+    e->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    e->gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+}
+
+/* A band of `rows` rows at y0 with r of level 0's texels a pixel both
+ * ways. Model (GL 1.2 3.8.8 as GL_SGIS_texture_lod has it): the level of
+ * detail counts from the base level, log2(r) - base, clamped to minlod ..
+ * maxlod; GL_LINEAR_MIPMAP_NEAREST takes base + the nearest level, at most
+ * the last (the maximum level or the chain's last, 6). complete 0: the
+ * texture is incomplete, the unit as if off: the fragment's colour */
+static void texlod_band(struct gls *e, int y0, int rows, double r, int base, int last, double minlod, double maxlod,
+                        int complete)
+{
+    double lambda = m_log2(r) - base, col[4];
+    int d, x, y;
+    if (lambda < minlod) lambda = minlod;
+    if (lambda > maxlod) lambda = maxlod;
+    d = base + (lambda <= 0.5 ? 0 : (int)ffloor(lambda + 0.5));
+    if (d > last) d = last;
+    tquad(e, 0, y0, e->w, y0 + rows, 0, 0, r * e->w / 64.0, r * rows / 64.0);
+    if (complete) { col[0] = lvl_c[d][0] / 255.0; col[1] = lvl_c[d][1] / 255.0; col[2] = lvl_c[d][2] / 255.0; col[3] = 1; }
+    else { col[0] = frag_c[0]; col[1] = frag_c[1]; col[2] = frag_c[2]; col[3] = frag_c[3]; }
+    for (y = y0; y < y0 + rows; y++)
+        for (x = 0; x < e->w; x++) m_set(e, x, y, col, 2);
+}
+
+/* GL_TEXTURE_MAX_LEVEL: a chain with only levels 0 to 3 (Unreal
+ * Tournament's textures end before 1 x 1) is incomplete without it and
+ * complete with a maximum level of 3 or less; the level of detail stops at
+ * the maximum level */
+static void s_texlod_max_level(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    int rows = (e->h - 7) / 6;
+    if (!texlod_given(e)) return;
+    if (rows > 6) rows = 6;
+    clear_to(e, 0, 0, 0, 255);
+    set_frag(e);
+    texlod_tex(e, 960, 0, 3);
+    g->Enable(GL_TEXTURE_2D);
+    texlod_band(e, 1, rows, 2.0, 0, 6, -1000, 1000, 0);                 /* levels 4 to 6 are missing */
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+    texlod_band(e, 2 + rows, rows, 2.0, 0, 3, -1000, 1000, 1);
+    texlod_band(e, 3 + 2 * rows, rows, 32.0, 0, 3, -1000, 1000, 1);     /* level 5 asked: level 3 */
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
+    texlod_band(e, 4 + 3 * rows, rows, 8.0, 0, 1, -1000, 1000, 1);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    texlod_band(e, 5 + 4 * rows, rows, 8.0, 0, 0, -1000, 1000, 1);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 4);
+    texlod_band(e, 6 + 5 * rows, rows, 2.0, 0, 4, -1000, 1000, 0);      /* level 4 is missing */
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "levels 0 to 3 only: incomplete, complete under a maximum level of 3, 1 and 0, incomplete under 4");
+    {
+        GLuint t = 960;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* GL_TEXTURE_BASE_LEVEL: the whole chain sampled from level 2 (a 1:1
+ * footprint magnifies level 2; 16:1 is two levels above it), a base level
+ * with a maximum level, and a texture that has no level below 2 */
+static void s_texlod_base_level(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    int rows = (e->h - 7) / 6;
+    if (!texlod_given(e)) return;
+    if (rows > 6) rows = 6;
+    clear_to(e, 0, 0, 0, 255);
+    set_frag(e);
+    texlod_tex(e, 961, 0, 6);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 2);
+    texlod_band(e, 1, rows, 1.0, 2, 6, -1000, 1000, 1);
+    texlod_band(e, 2 + rows, rows, 16.0, 2, 6, -1000, 1000, 1);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3);
+    texlod_band(e, 3 + 2 * rows, rows, 64.0, 2, 3, -1000, 1000, 1);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 4);         /* above the maximum level: incomplete */
+    texlod_band(e, 4 + 3 * rows, rows, 2.0, 4, 3, -1000, 1000, 0);
+    texlod_tex(e, 962, 2, 6);
+    texlod_band(e, 5 + 4 * rows, rows, 2.0, 0, 6, -1000, 1000, 0);      /* no level 0 */
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 2);
+    texlod_band(e, 6 + 5 * rows, rows, 8.0, 2, 6, -1000, 1000, 1);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "a base level of 2, with a maximum level, above it, and on a texture without levels 0 and 1");
+    {
+        GLuint t[2] = { 961, 962 };
+        g->DeleteTextures(2, t);
+    }
+}
+
+/* GL_TEXTURE_MIN_LOD and GL_TEXTURE_MAX_LOD clamp the level of detail,
+ * counted from the base level */
+static void s_texlod_clamp(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { double r, lo, hi; int base; } b[6] = { { 1, 2, 1000, 0 }, { 16, -1000, 1, 0 }, { 4, 0.75, 3, 0 },
+        { 4, 3, 5, 0 }, { 2, 2, 1000, 1 }, { 64, -1000, 1.25, 2 } };
+    int k, rows = (e->h - 7) / 6;
+    if (!texlod_given(e)) return;
+    if (rows > 6) rows = 6;
+    clear_to(e, 0, 0, 0, 255);
+    texlod_tex(e, 963, 0, 6);
+    g->Enable(GL_TEXTURE_2D);
+    for (k = 0; k < 6; k++) {
+        GLfloat lo = (GLfloat)b[k].lo, hi = (GLfloat)b[k].hi;
+        g->TexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MIN_LOD, &lo);
+        g->TexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, &hi);
+        g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, b[k].base);
+        texlod_band(e, 1 + k * (rows + 1), rows, b[k].r, b[k].base, 6, b[k].lo, b[k].hi, 1);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "a least and a largest level of detail, alone, together and above a base level");
+    {
+        GLuint t = 963;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+static void s_texlod_state(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLfloat v[4] = { 9, 9, 9, 9 }, f;
+    GLuint t[2] = { 964, 965 };
+    if (!texlod_given(e)) return;
+    g->BindTexture(GL_TEXTURE_2D, t[0]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, &v[0]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, &v[1]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MIN_LOD, &v[2]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, &v[3]);
+    say(e, v[0] == 0.0f && v[1] == 1000.0f && v[2] == -1000.0f && v[3] == 1000.0f, "the initial state",
+        "levels %d to %d, level of detail %d to %d", (int)v[0], (int)v[1], (int)v[2], (int)v[3]);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 3);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 5);
+    f = -0.5f;
+    g->TexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MIN_LOD, &f);
+    g->TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, 2.25f);
+    g->BindTexture(GL_TEXTURE_2D, t[1]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, &v[1]);
+    g->BindTexture(GL_TEXTURE_2D, t[0]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, &v[0]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MIN_LOD, &v[2]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, &v[3]);
+    say(e, v[0] == 3.0f && v[1] == 1000.0f && v[2] == -0.5f && v[3] == 2.25f, "set and read back, a texture's own",
+        "base level %d, the other texture's maximum level %d, level of detail %d / 100 to %d / 100", (int)v[0], (int)v[1],
+        (int)(v[2] * 100), (int)(v[3] * 100));
+    expect_error(e, GL_NO_ERROR, "setting and reading the state");
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, -1);
+    expect_error(e, GL_INVALID_VALUE, "a negative base level");
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, -1);
+    expect_error(e, GL_INVALID_VALUE, "a negative maximum level");
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, &v[0]);
+    g->GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, &v[1]);
+    say(e, v[0] == 3.0f && v[1] == 5.0f, "the errors leave the state", "levels %d to %d", (int)v[0], (int)v[1]);
+    g->DeleteTextures(2, t);
+    expect_error(e, GL_NO_ERROR, "the state");
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "fresh", s_fresh },      /* first: judged only on a new drawable */
     { "basic", "clear", s_clear },
@@ -6818,6 +7007,10 @@ const struct gls_scene gls_scenes[] = {
     { "lodbias", "levels", s_lodbias_levels },
     { "lodbias", "units", s_lodbias_units },
     { "lodbias", "state", s_lodbias_state },
+    { "texlod", "max-level", s_texlod_max_level },
+    { "texlod", "base-level", s_texlod_base_level },
+    { "texlod", "clamp", s_texlod_clamp },
+    { "texlod", "state", s_texlod_state },
     { "swap", "interval", s_swap_interval },
     { NULL, NULL, NULL },
 };

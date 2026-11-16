@@ -165,6 +165,11 @@ static const struct gl_ext exts[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    /* GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MIN_LOD and
+     * GL_TEXTURE_MAX_LOD (GL 1.2's numbers): a chain of four levels that is
+     * complete under a maximum level, the level sampled from a base
+     * level, the clamps, the state (texlod; G18) */
+    { "GL_SGIS_texture_lod", "texlod", NULL },
     { NULL, NULL, NULL },
 };
 

@@ -193,6 +193,11 @@ struct gl_texobj {
     GLfloat border[4];
     GLfloat priority;
     GLfloat max_aniso;              /* GL_TEXTURE_MAX_ANISOTROPY_EXT: 1 .. GL_ANISO_MAX */
+    /* GL_SGIS_texture_lod (GL 1.2 3.8.3): the levels sampled are
+     * base_level .. min(max_level, the chain's last), the level of detail
+     * (relative to base_level) is clamped to min_lod .. max_lod */
+    GLint base_level, max_level;    /* 0, 1000 */
+    GLfloat min_lod, max_lod;       /* -1000, 1000 */
     struct gl_tex_image img[GL_TEX_LEVELS];
     struct gl_bo bo;                /* the chain; handle 0: none */
     u32 w0, h0, nlvl;               /* the chain's level 0 and its levels */
@@ -281,7 +286,7 @@ struct gl_context {
     GLfloat lod_bias[GL_TEX_UNITS]; /* GL_EXT_texture_lod_bias: GL_TEXTURE_LOD_BIAS_EXT of each unit */
     /* what gl_tex_validate found for the program keys (ffmap.c) */
     u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D on and its texture complete */
-    u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples */
+    u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples (its base level's) */
 };
 
 #define GL_LOG_W        0x01u       /* glVertex4 with w != 1 */

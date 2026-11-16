@@ -351,6 +351,9 @@ static struct gl_texobj *obj_new(GLuint name)
     t->wrap_s = t->wrap_t = GL_REPEAT;
     t->priority = 1.0f;
     t->max_aniso = 1.0f;                        /* GL_EXT_texture_filter_anisotropic: isotropic */
+    t->max_level = 1000;                        /* GL_SGIS_texture_lod: every level, no clamp */
+    t->min_lod = -1000.0f;
+    t->max_lod = 1000.0f;
     t->tic = -1;
     t->version = 1;
     gl_scr.ntex++;
@@ -497,23 +500,34 @@ static int mipmapped(GLenum f)
     return f != GL_NEAREST && f != GL_LINEAR;
 }
 
+/* the last level t samples: GL_TEXTURE_MAX_LEVEL or the chain's last */
+static u32 last_level(const struct gl_texobj *t)
+{
+    u32 q = t->nlvl ? t->nlvl - 1 : 0;
+    return (u32)t->max_level < q ? (u32)t->max_level : q;
+}
+
+/* 3.8.9 with GL_SGIS_texture_lod's levels (GL 1.2 3.8.10): the base level
+ * defined, and for a mipmapping filter every level from it to the last one
+ * sampled, of its format, in the sizes the base level implies (which is
+ * what lying in the chain says: gli_TexImage2D); a base level above the
+ * maximum level is incomplete. The chain's storage must be the base
+ * level's (the TIC entry has one format). */
 int gl_tex_complete(struct gl_texobj *t)
 {
-    const struct gl_tex_image *b = &t->img[0];
+    const struct gl_tex_image *b;
     u32 l, q;
     if (t->complete_ver_ok && t->complete_ver == t->version) return t->complete;
     t->complete = 0;
-    if (b->w && b->in_bo) {
+    b = (u32)t->base_level < GL_TEX_LEVELS ? &t->img[t->base_level] : NULL;
+    if (b && b->w && b->in_bo && b->hw == t->chain_hw) {
         t->complete = 1;
         if (mipmapped(t->min_filter)) {
-            q = g3d_tex_levels(b->w, b->h);
-            for (l = 1; l < q; l++) {
+            q = last_level(t);
+            if ((u32)t->base_level > q || t->base_level > t->max_level) t->complete = 0;
+            for (l = (u32)t->base_level + 1; t->complete && l <= q; l++) {
                 const struct gl_tex_image *m = &t->img[l];
-                u32 w = b->w >> l, h = b->h >> l;
-                if (m->w != (w ? w : 1) || m->h != (h ? h : 1) || m->base != b->base || m->hw != b->hw || !m->in_bo) {
-                    t->complete = 0;
-                    break;
-                }
+                if (!m->w || m->base != b->base || m->hw != b->hw || !m->in_bo) t->complete = 0;
             }
         }
     }
@@ -888,6 +902,28 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         }
         t->max_aniso = v[0] > (GLfloat)GL_ANISO_MAX ? (GLfloat)GL_ANISO_MAX : v[0];
         goto changed;
+    case GL_TEXTURE_BASE_LEVEL:
+    case GL_TEXTURE_MAX_LEVEL:
+        /* GL_SGIS_texture_lod: the levels the texture is made of; the TIC
+         * entry names them, so it is made again */
+        if (!gl_caps_has_ext("GL_SGIS_texture_lod")) break;
+        if (v[0] < 0.0f) {
+            gl_error(c, GL_INVALID_VALUE);
+            return;
+        }
+        if (pname == GL_TEXTURE_BASE_LEVEL) t->base_level = v[0] > 1000.0f ? 1000 : (GLint)v[0];
+        else t->max_level = v[0] > 1000.0f ? 1000 : (GLint)v[0];
+        if (t->tic >= 0) {              /* (its fence still guards the old entry) */
+            gl_scr.tic[t->tic].obj = NULL;
+            t->tic = -1;
+        }
+        goto changed;
+    case GL_TEXTURE_MIN_LOD:
+    case GL_TEXTURE_MAX_LOD:
+        if (!gl_caps_has_ext("GL_SGIS_texture_lod")) break;
+        if (pname == GL_TEXTURE_MIN_LOD) t->min_lod = v[0];
+        else t->max_lod = v[0];
+        goto changed;
     }
     gl_error_enum(c, pname, e);
     return;
@@ -979,6 +1015,15 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
     case GL_TEXTURE_MAX_ANISOTROPY_EXT:
         if (!gl_caps_has_ext("GL_EXT_texture_filter_anisotropic")) break;
         v[0] = t->max_aniso;
+        *is_enum = 0;
+        return 1;
+    case GL_TEXTURE_BASE_LEVEL:
+    case GL_TEXTURE_MAX_LEVEL:
+    case GL_TEXTURE_MIN_LOD:
+    case GL_TEXTURE_MAX_LOD:
+        if (!gl_caps_has_ext("GL_SGIS_texture_lod")) break;
+        v[0] = pname == GL_TEXTURE_BASE_LEVEL ? (GLfloat)t->base_level : pname == GL_TEXTURE_MAX_LEVEL ? (GLfloat)t->max_level
+             : pname == GL_TEXTURE_MIN_LOD ? t->min_lod : t->max_lod;
         *is_enum = 0;
         return 1;
     }
@@ -1438,6 +1483,10 @@ static void tic_write(u32 k, const struct gl_texobj *t)
     d.height = t->h0;
     d.levels = t->nlvl;
     g3d_tic_entry(e, &d);
+    /* GL_SGIS_texture_lod: the view's first and last level (Mesa
+     * nv50_tex.c: tic[7] = last << 4 | first; word 5 keeps the chain's
+     * last). The level of detail then counts from the first */
+    e[7] = last_level(t) << 4 | ((u32)t->base_level <= last_level(t) ? (u32)t->base_level : last_level(t));
     (void)*(volatile u32 *)&e[7];
     gl_scr.tex_flush = 1;
 }
@@ -1491,8 +1540,11 @@ static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
           : t->min_filter == GL_NEAREST_MIPMAP_NEAREST || t->min_filter == GL_LINEAR_MIPMAP_NEAREST ? G3D_MIP_NEAREST
           : G3D_MIP_LINEAR;
     s.max_aniso = aniso_of(t);
-    s.min_lod = 0.0f;
-    s.max_lod = 15.0f;                  /* GL 1.1: every level; the TIC's last level bounds it */
+    /* GL_SGIS_texture_lod's clamp of the level of detail (GL 1.1: none;
+     * the TIC's levels bound it). The TSC's range is 0 .. 15 */
+    s.min_lod = t->min_lod > 0.0f ? t->min_lod : 0.0f;
+    s.max_lod = t->max_lod < 15.0f ? t->max_lod : 15.0f;
+    if (s.max_lod < s.min_lod) s.max_lod = s.min_lod;
     s.lod_bias = bias;
     for (i = 0; i < 4; i++) s.border[i] = t->border[i];
     g3d_tsc_entry(k, &s);
@@ -1568,7 +1620,7 @@ int gl_tex_validate(struct gl_context *c)
         for (u = 0; u < GL_TEX_UNITS; u++) {
             struct gl_texobj *t = c->bound[u];
             u8 on = (u8)(gl_unit_on(c, u, GLC_TEXTURE_2D) && gl_tex_complete(t));
-            u8 base = on ? t->img[0].base : 0;
+            u8 base = on ? t->img[t->base_level].base : 0;
             if (on != c->unit_on[u] || base != c->unit_base[u]) {
                 c->unit_on[u] = on;
                 c->unit_base[u] = base;
