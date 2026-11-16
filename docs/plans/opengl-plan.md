@@ -56,7 +56,7 @@ Quake III's unit numbers as `glMultiTexCoordARB` targets (its
 at 16 bpp), 0 failures; Quake III 1.11 and, after the CD's 1.32 point
 release, 1.32 complete every timedemo of gate 8.3 at 1024x768x32 and
 q3dm0's mirror and portal look right in the screenshots (the G9 row of
-section 8, `docs/compat.md`); gate 8.3 waits for the owner's eyes. G10
+section 8, `docs/compat.md`); gate 8.3 passed on the owner's look (2026-11-16, docs/hw/STATUS.md). G10
 is done (2026-11-16): fog on GL's eye-space distance per pixel (a
 shared-generator change for OpenGL only: `ff_fog_distance`, Direct3D's
 programs unchanged by digest), `glHint`, the tab's forced anisotropy for

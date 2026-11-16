@@ -866,6 +866,29 @@ first; or, inside one boot, A/B with a temporary registry switch between
 the two code paths (Motorhead's Z lock: 127 vs 142 fps in the same race,
 2026-11-13). Record `top` during the game tests.
 
+**OpenGL: what a frame costs** (docs/plans/gl-perf-plan.md GP0,
+2026-11-16). nv50gl.dll logs five lines when a context ends: `context
+drew` (array and glBegin draws, vertices in the draws' ranges, indices,
+program changes, constant uploads), `context copied into the vertex
+ring` (KiB copied raw at the client's stride, converted, for locked
+arrays with the inputs drawn from a lock's earlier copy, immediate
+vertices), `the process so far` (kicks, those after a draw, the command
+words kicked, ring segments, the KiB of ring handed out with the copies'
+alignment), `fences waited for` (times and milliseconds by the ring, the
+swap's lead, glFinish, others) and `glFinish found` (the words not kicked
+yet and the kicked batches and words whose fence had not passed when it
+was called: what the GPU still had to do). Divided by the glFinish calls
+(a frame each in the games here) they are the per-frame tables of
+docs/compat.md; `K` is 1024. A wait that grows when the CPU's time
+shrinks says the frame is the GPU's. The profile beside them:
+`tools/vm/eipsample.py --hz 100` started at a debugcon line inside the
+timed part (the ICD's 512th swap, the HAL's first `flips: 600`; the
+UT2003 fly-by lasts about 12 s, not its 77 s of game time), runs added
+up to 1000 samples or more, `tools/win98/modlist` for the guest's
+modules, an unstripped link of the same build for the names and
+`objdump -d` of the hot addresses; the HAL's `Profile` 1 for Direct3D.
+The scripts of GP0 and GP1 are in the gitignored `tmp/gp/`.
+
 ## 5. Golden images and references
 
 There are no golden images yet: `tests/sdk/README.md` plans comparisons

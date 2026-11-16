@@ -12,6 +12,10 @@ expected gain is **unverified** until its step's runs are in
 `docs/compat.md`. Section 8 collects the unverified items with the step
 that settles each.
 
+GP0 and GP1 ran on 2026-11-16 (the VM, card B): sections 0, 2, 5, 6
+and 8 are updated from their runs; sections 1, 3 and 4 stand as written
+before them (section 2 says where they were wrong).
+
 ## 0. Summary
 
 - **The gap.** Unreal Tournament 2003 demo 2206, 1024x768x32, the VM,
@@ -38,16 +42,28 @@ that settles each.
   after each copy** (found here by disassembling the profile's hot
   addresses; section 1.3). The HAL has no such read and copies 64 bytes
   an iteration with SSE2.
-- **The plan.** First measure what is missing (GP0: time per wait
-  site, a Direct3D profile of the same benchmark, the bytes really
-  copied). Then make `gl/`'s copies as cheap as the HAL's: no read-back
-  per copy (GP1), the HAL's SSE2 copy (GP2), bindings not sent again
-  (GP3). Expected together: the fly-by from about 197 to about 220 to
-  235 fps (unverified), which would be inside the plan's 20 % and close
-  to Direct3D without any new extension. Then the kick threshold (GP4),
-  and only then `GL_NV_vertex_array_range` (GP5 design, GP6 build),
-  which goes beyond what the HAL does and needs the owner's decision
-  (section 9, D1).
+- **What GP0 found** (2026-11-16, section 2): at 1024x768 both
+  renderers are limited by the GPU (both gain a fifth or more at
+  640x480, where OpenGL's glFinish wait drops from 0.92 to 0.04 ms a
+  frame); Direct3D copies half the bytes (1.1 against 2.24 MiB a frame:
+  73 % of its draws reuse a copy inside a DrawPrimitives2 call), at the
+  same rate per byte (the BAR1 write rate under VFIO); the read-back is
+  9.4 % of the fly-by and up to 41.7 % of Quake 2; ring 0 follows the
+  kicks through one `GetTickCount` a batch; a kick's fence costs about
+  1 %.
+- **GP1 is done** (2026-11-16): no read-back after a copy. Quake 2
+  +30 %, the UT2003 botmatch +10.6 %, Unreal Tournament 436 +3.7 %,
+  Quake III +2.2 %, the fly-by +1.6 %; in every program the saved time
+  reappears as glFinish's wait, so the four that ran are now the GPU's at
+  1024x768 in the VM.
+- **The plan from here**: GP1b (the clock reads, cheap), then the steps
+  that change the GPU's frame: GP4 (the kick threshold and an early
+  first kick: the GPU idles at each frame's start) and GP3 (bindings
+  kept: 37 % more command words than the HAL's), then GP2 only if the
+  profile still asks for it (its premise, a slower copy loop, did not
+  hold). `GL_NV_vertex_array_range` (GP5 design, GP6 build) is the only
+  way to the HAL's byte count and stays the owner's decision (section
+  9, D1).
 - **Not planned**: returning from glFinish before the GPU is done (not
   GL), caching copies of client arrays by hash or pointer (not safe,
   and no cheaper than the copy), a GPU index buffer (the 3D class has
@@ -235,27 +251,108 @@ across draws. For an index buffer in a resource it points an IB entry
 at the buffer (`nouveau_pushbuf_data`): the 3D class has no index
 buffer binding, indices always pass through the FIFO.
 
-## 2. The gap, itemised (inferred)
+## 2. The gap, itemised (measured by GP0, 2026-11-16)
 
-The fly-by's 1.06 ms between the two renderers, against what the
-profile shows the ICD spending. The Direct3D side's own costs are not
-measured, so this is a budget, not an account.
+Written again from GP0's runs (`docs/compat.md`, "OpenGL against
+Direct3D: where the time goes"): the VM, card B, the UT2003 demo's
+fly-by, one boot, the counters' build (`p8: gl: the counters ...`) and
+the installed HAL; profiles by `eipsample.py` at 100 samples a second
+(1600 for OpenGL, 1800 for Direct3D), the HAL's `Profile` 1 for a
+Direct3D run, the guest's modules by `modlist.exe`. The host ran the
+owner's capture viewer (ffplay, about 45 % of a core): load 1.0 to 2.2,
+not a quiet host; renderers and builds alternated run by run.
 
-| Item | OpenGL today, per frame | What the HAL pays for the same | Recoverable |
+**The frame is the GPU's at 1024x768, the CPU's at 640x480.**
+
+| | 1024x768 | 640x480 |
+| --- | --- | --- |
+| OpenGL, fps (three runs) | 196.7, 197.7, 197.7 | 250.7, 256.2, 251.7 |
+| Direct3D, fps | 249.8, 248.6, 249.7 | 302.0, 296.5, 307.0 |
+| OpenGL against Direct3D | 79 % (5.07 against 4.01 ms) | 84 % (3.95 against 3.31 ms) |
+| OpenGL: glFinish's wait a frame | 0.92 ms | 0.04 ms |
+| OpenGL: kicked and not done when glFinish is called | 6.1 batches, 26.2 of the frame's 77.8 thousand words | 0.1 batches, 0.5 thousand words |
+| Direct3D: the HAL's waits for the GPU (pushbuffer room, the flip) | 0.48 to 0.66 ms a frame | |
+
+Both renderers are limited by the GPU at 1024x768 (the boot clocks,
+`docs/environment.md` 5.18): each gains a fifth or more at 640x480, and
+at 1024x768 OpenGL's GPU is a third of a frame behind when glFinish is
+called while at 640x480 it has kept up. With glFinish once a frame the
+GPU also idles at every frame's start, from glFinish's return until the
+next frame's first kick (the game's work before its first draw and the
+first 4096 words); the HAL keeps the GPU two frames ahead
+(`FLIP_LEAD`). At 640x480 the gap is CPU time: 0.64 ms a frame.
+
+**What each side spends a frame** (the profile's shares of a 5.14 ms
+OpenGL frame and a 4.06 ms Direct3D frame, the sampled runs' rates; the
+HAL's own lines for its counts):
+
+| Item | OpenGL | Direct3D |
+| --- | --- | --- |
+| vertex bytes copied through BAR1 | 2.24 MiB (2293 KiB raw; the ring handed out 2415 KiB with the 256-byte alignment) | 1.02 to 1.34 MB (the HAL's `Profile`; 1.12 MB over the whole context) |
+| why the bytes differ | every draw copies its range | 73 % of the draws (141 to 192 of 203 to 259) take a copy an earlier draw of the same DrawPrimitives2 call made |
+| the copy loop | `memcpy` 17.8 % = 0.91 ms (2.6 GB/s) | the SSE2 loop in `prepare` 9.9 % = 0.40 ms (about 2.9 GB/s) |
+| the read-back after each copy | 9.4 % = 0.48 ms (one instruction, about 1.9 us a draw) | none |
+| constants | 6.5 % = 0.33 ms | 7.2 % = 0.29 ms |
+| command words (thousands) | 77.8 (303 a draw; indices 49.4, state 28.4) | 56.7 (227 KB over the context; indices 40.9, state 15.8) |
+| kicks | 17.8 (15.8 after a draw) | 6.7 to 7.0 |
+| bindings | all 16 attribute formats and every array's address at every draw, `VERTEX_ARRAY_FLUSH` at every draw | 135 to 185 of 203 to 259 draws keep the binding |
+| waiting for the GPU | glFinish 16.9 % = 0.87 ms | pushbuffer room 7.3 %, fences 5.3 % = 0.51 ms |
+| ring 0 | 6.8 % = 0.35 ms (follows the kicks: below) | 5.2 % = 0.21 ms |
+| the game (engine, core, renderer, C runtime) | 30.0 % = 1.54 ms | 42.0 % = 1.70 ms |
+| OPENGL32.DLL's dispatch | 0.4 % | |
+
+- **The copies run at the same rate on both sides**: about 2.6 and 2.9
+  GB/s, what BAR1's write-combined path gives under VFIO
+  (`docs/environment.md` 5.18: 2.9 GB/s). An SSE2 loop for `gl/` (GP2)
+  would win little; the difference is the bytes, and those differ
+  because the DrawPrimitives2 call is a bracket inside which the
+  runtime's buffers cannot change. GL has no such bracket for client
+  arrays (O7 stays rejected); only a vertex array range (GP5, GP6) or
+  the game's compiled vertex arrays would close it, and UT2003 names
+  none of the latter.
+- **The read-back is the largest CPU item that can go**: 9.4 % here,
+  13.8 % of Unreal Tournament 436's intro, 10.8 % of Quake III's demo
+  four, 41.7 % of Quake 2's demo1 (one a glEnd, 1321 a frame). GP1.
+- **Ring 0 follows the kicks because of a clock read**: its samples are
+  VMM's PIT reads (port 0x43, 0x40) and interrupt returns, no interrupt
+  comes from the card (0 on the host over 5 s of the fly-by), and the
+  share falls from 6.8 % to 1.9 % when the ICD asks the driver's
+  anisotropy setting every 64 batches instead of once a batch (an
+  experiment build; `gl32/vxd.c` `glv_settings` calls `GetTickCount`
+  each time, which in this VM reads the PIT: about 14 us a call,
+  inferred), and to 1.7 % with 2.6 kicks a frame (`GL_KICK_WORDS`
+  65536). At 1024x768 the experiment's frame rate does not move (197.6,
+  196.9 against 198.1, 199.1): the time comes back as glFinish's wait.
+  Quake III, Quake 2 and Unreal Tournament 436 spend 17 %, 25 % and 6 %
+  in another PIT routine of VMM that UT2003's runs never enter, the
+  games' own clocks by all appearance (not traced).
+- **A kick's fence costs about 1 %**: a build whose kicks inside a frame
+  carry no `REF_CNT` (an experiment) ran 200.9 and 201.2 against 198.1
+  and 199.1. Fewer kicks lose: 65536 words a batch ran 147.7 and 149.5
+  (the GPU gets the frame late and glFinish waits 2.77 ms).
+- **The rest of the 1.06 ms at 1024x768** is the GPU's: the GPU idle at
+  each frame's start, and more work for it: 37 % more command words
+  (state 28.4 thousand words a frame against 15.8), `VERTEX_ARRAY_FLUSH`
+  at every draw. Not separated; GP4 and GP3 measure it.
+
+**Recoverable, by step** (gains unverified until the step's runs):
+
+| Item | OpenGL now | Step | Expected |
 | --- | --- | --- | --- |
-| the read-back after each copy | 0.32 ms | nothing | all of it (GP1) |
-| the copy loop | 0.75 ms | the SSE2 copy of about the same bytes; unknown | a part: a third to a half is a guess (GP2) |
-| bindings sent again (about 17 to 40 of 60 to 70 words a draw; the addresses change with every copy) | not separable; inside `draw`'s other 0.20 ms and the pushbuffer's volume | skipped when kept | some (GP3) |
-| glFinish's wait | 0.79 ms | no wait | only as far as the GPU's backlog shrinks (GP4); the rest is the game's choice |
-| kicks | 0.08 ms (17.8) | one a call; count unknown | none expected |
-| constants and programs | 0.24 ms | the same generators and caches | little |
-| the swap's copy against a flip | on the GPU; not measured | a flip | not planned (section 3, O9) |
+| the read-back | 0.48 ms of CPU (UT2003), 1.46 ms (Quake 2) | GP1 | the CPU-bound runs (640x480, Quake 2, Unreal Tournament 436) faster; the GPU-bound fly-by little |
+| `GetTickCount` once a batch, three or four times a swap | 0.25 ms of CPU, inferred | GP1b (new) | CPU-bound runs; nothing at 1024x768 |
+| the GPU idle at each frame's start, the kick threshold | not measured directly | GP4 | the GPU-bound fly-by |
+| state words and fetch flushes | 12.6 thousand words a frame more than the HAL's | GP3 | the GPU-bound fly-by, a part |
+| the copy's bytes | 2.24 MiB against 1.1 MB | GP5, GP6 (vertex array range, D1) | CPU-bound runs; the GPU's fetch unchanged |
+| the copy loop | 0.91 ms at the BAR1 write rate | GP2 | little |
 
-GP1 to GP3 touch about 0.6 to 0.8 ms of CPU time a frame if the
-guesses hold. Because glFinish ties the frame to the GPU, CPU time
-saved only shortens the frame as far as the GPU is not the limit; if
-the frame is GPU-bound the saved time reappears in the wait. That is
-the reason GP0 comes first.
+**The order changes** (2026-11-16): GP1, then GP1b (new: the clock reads,
+cheap), then GP4 before GP3, both for the GPU-bound frame, and GP2
+last of the four. Reasons: the fly-by at 1024x768 is the GPU's, so the
+steps that change what the GPU does or when it starts (GP4, GP3) are
+the ones that can move it; the copy loop already runs at the BAR1 write
+rate, so GP2's case (an SSE2 loop) is weak; GP1b is a few lines. GP4a
+compares with Direct3D after GP3 as planned.
 
 ## 3. Options
 
@@ -349,9 +446,15 @@ may lower another program's rate (GP1 to GP4 each run all five).
   no demo: `cg_drawFPS` at escape1's first view, a check for
   regressions only.
 - **The profile**: `tools/vm/eipsample.py` over the middle of a run,
-  at least 1000 samples (40 s at 25 a second; the fly-by lasts 77 s),
-  with `--out` kept and the unstripped link of the same build for the
-  names. A share is quoted with its sample count. Hot addresses are
+  at least 1000 samples, with `--out` kept and the unstripped link of
+  the same build for the names. The fly-by is 77 s of game time at the
+  benchmark's fixed step, 2310 frames, about 12 s with OpenGL and 9 s
+  with Direct3D (not 77 s: GP0's first profile sampled the idle desktop
+  after the game had ended); so the sampling starts at a debugcon line
+  (the ICD's 512th swap, the HAL's first "flips: 600") at 100 samples a
+  second (the monitor keeps up; the sampled runs lose about 2 %), and
+  runs are added up. Quake III's and Quake 2's demos are 4.5 and 2.5 s:
+  several runs each. `tools/win98/modlist` gives the guest's modules. A share is quoted with its sample count. Hot addresses are
   disassembled (`i686-w64-mingw32-objdump -d` of the unstripped DLL)
   before a function's share is given a cause: section 1.3's read-back
   was invisible at function level.
@@ -371,7 +474,8 @@ may lower another program's rate (GP1 to GP4 each run all five).
 ## 6. Steps
 
 Each step is one or a few commits (`p8: gl: ...`), each with its
-check. Every step from GP1 on: `make test`, `gl-gpu` on the card,
+check. The rows stand in the order GP0 set (section 2, 2026-11-16): GP1,
+GP1b, GP4, GP3, GP2, then the decision GP4a. Every step from GP1 on: `make test`, `gl-gpu` on the card,
 `gltest` in the VM with 0 failures, then the runs of section 5 for all
 five programs, old build against new. A step whose gain is not seen
 is recorded as such and stays only if it costs nothing.
@@ -380,13 +484,32 @@ is recorded as such and stays only if it costs nothing.
 | --- | --- | --- |
 | GP0 | Measure before changing. (a) Counters: bytes really copied (raw, converted, locked, immediate), command words sent, microseconds in each wait site (`gl_os.time_us` around `os.wait`), the pending words at glFinish, in the context's last lines; fix "copied at most". (b) A profile of 1000 samples or more of the fly-by with OpenGL and one with Direct3D on the same quiet boot, and the HAL's `Profile` 1 lines for the Direct3D run (bytes copied, copies reused, bindings kept, kicks a frame). (c) Profiles of Quake III `demo four`, Unreal Tournament 436 and Quake 2 demo1. (d) The fly-by at 640x480 with both renderers: if the frame rate rises, the GPU limits the frame at 1024x768. (e) Ring 0's 14 %: the same profile with addresses grouped by 4 KiB; whether it follows the kick count (a build with `GL_KICK_WORDS` 65536 as the comparison) | `make test` (the counters in `gl/tests`); the tables in `docs/compat.md`; section 2 of this plan rewritten from them, the order of GP1 to GP6 confirmed or changed |
 | GP1 | The read-back after a copy goes (`arrays.c convert`, `raw_copy`, `locked_copy`; `draw.c gl_draw_vertices`), with the reason at `pb_flush_writes` named in the comment. `tex.c` and `get_prog` keep theirs (not per draw) unless GP0 shows them | A host test that the fake channel sees the copy complete at the kick (it does today); `gl-gpu` all scenes and its `arrays` and `cva` groups 20 times in a loop on the card (a missing vertex would show as a wrong pixel); `gltest`; a ten-minute botmatch and Quake III's demo loop without a wrong frame in the screenshots. Expected: the 6.3 % gone from the profile, the fly-by at about 208 fps (unverified) |
-| GP2 | `vtx_copy` for the raw copies, the locked copies and the immediate vertices; the header where `gl/` and the HAL both include it (`pushbuf/`), `hal32/tests/test_vtx.c` following | `make test`, `make win98`; the HAL's gates (`d3dtest`, `d3d8test`) for the moved header; `memcpy`'s share in the profile and the copied bytes a second. Expected: the fly-by at about 215 to 225 fps after GP1 (unverified) |
+| GP1b | (New, from GP0 (e).) The clock reads of `gl32/`: `glv_settings` asks `GetTickCount` at every batch's first textured draw, the swap three or four times; in the VM each is a PIT read in VMM (about 14 us). The setting's age by a cheaper clock (rdtsc, calibrated against `QueryPerformanceCounter` once, as `hal32/prof.c` does) or every N batches; the swap's reads where they are not needed | Ring 0's share in the fly-by's profile (6.8 % with GP0's build, 1.9 % with the experiment); the anisotropy scenes (`gltest aniso:forced`) as the setting must still arrive within 250 ms; the runs of section 5. Expected: CPU-bound runs a few per cent (unverified) |
+| GP4 | The kick threshold from GP0's wait times: 1024, 2048, 4096, 8192 words, and ring bytes as a second trigger, compared on the five programs; since GP0 also an early first kick of a frame (the GPU is idle after glFinish and the swap: the first draws go at once), and the fence: a kick inside a frame without `REF_CNT` ran 1.3 % faster (an experiment), so only the kicks whose fence something waits for need one | The table in `docs/compat.md`; the value with its reason in `gl_int.h`; `docs/open-points.md`'s item closed |
 | GP3 | Bindings kept: the shadow of the attribute formats and fetch enables, dropped at every place the channel's state changes hands | A host test per drop point (context switch, drawable change, an immediate draw between two array draws, a program with other inputs); `gl-gpu arrays mtex`; command words a draw in the counters. Expected: 10 to 25 % fewer words, 1 to 3 % of the frame (unverified) |
-| GP4 | The kick threshold from GP0's wait times: 1024, 2048, 4096, 8192 words, and ring bytes as a second trigger, compared on the five programs | The table in `docs/compat.md`; the value with its reason in `gl_int.h`; `docs/open-points.md`'s item closed |
+| GP2 | `vtx_copy` for the raw copies, the locked copies and the immediate vertices; the header where `gl/` and the HAL both include it (`pushbuf/`), `hal32/tests/test_vtx.c` following | `make test`, `make win98`; the HAL's gates (`d3dtest`, `d3d8test`) for the moved header; `memcpy`'s share in the profile and the copied bytes a second. Expected since GP0: little (the 4-byte loop already moves 2.6 GB/s, the HAL's SSE2 loop about 2.9 GB/s: the BAR1 write rate under VFIO bounds both); tried on the i3 too, where the bound may lie elsewhere; dropped if the profile does not move (unverified) |
 | GP4a | Decision point. The fly-by and the botmatch against Direct3D on the final build of GP1 to GP4, three runs each on a quiet host. Within 5 %: GP5 and GP6 wait for the owner (D1). Otherwise GP0's profiles of both renderers are compared again and this plan is extended before more is built | The rows in `docs/compat.md`; a note to the owner |
 | GP5 | Design of `GL_NV_vertex_array_range` (section 3.1) as an addition to `opengl-plan.md`: the allocation hook in `gl_os.h`, how much BAR1 a process may map (the VxD's limits, read and then tried with a tool), the draw path, the fences, the scenes; what the game does with the memory, from a census run with the extension offered behind `GL_OPT_EXT_TEST` | The design reviewed; U-items settled or listed; only after D1 |
 | GP6 | `GL_NV_vertex_array_range` built; its caps row in its own commit after the card and the guest pass (rule 1) | `gl-gpu var`, `gltest var`; UT2003's log line that it uses the extension; the runs of section 5; a played match (memory the game rewrites while the GPU reads would show as flickering geometry) |
 | GP7 | O11's items that GP0's profiles show above 1 % each | per item, a counter or the profile |
+
+**Status** (2026-11-16):
+
+- **GP0 done**: the counters (6468cfb, 9af3bc4; `gl/tests/test_gl_stat.c`),
+  `tools/win98/modlist` (591738a), the tables in `docs/compat.md` ("OpenGL
+  against Direct3D: where the time goes"), section 2 rewritten, the
+  order changed (GP1b added, GP4 and GP3 before GP2). Profiles: 1600
+  (OpenGL) and 1800 (Direct3D) samples of the fly-by, 1200 of Quake III,
+  1200 of Unreal Tournament 436, 1120 of Quake 2. Not done: Wolfenstein
+  (no demo); a quiet host (the owner's capture viewer ran).
+- **GP1 done** (3805ac5): `test_gl_arrays` `copied_at_kick`; on card B
+  `gl-gpu` twice (2954 checks) and `arrays cva basic light` 20 times, 0
+  failures (Linux maps BAR1 uncached, so this checks the draw path
+  without the read); in the VM `gltest` 1168 and 1169 (16 bpp) checks
+  and `arrays cva basic light` ten times, 0 failures; a ten-minute
+  botmatch and Quake III's demo loop (twelve runs) without a wrong
+  frame in the screenshots, the games' runs of `docs/compat.md`. Frame rates in section 0. P2
+  stays open for the i3.
 
 ## 7. Risks
 
@@ -419,15 +542,15 @@ is recorded as such and stays only if it costs nothing.
 | --- | --- | --- |
 | P1 | Every "expected gain" in sections 0, 2, 3, 4 and 6 | the step's own runs |
 | P2 | The read-back is redundant on the card (the kick's barrier is enough for vertex data, as for the HAL) | GP1's loops on the card and the i3 |
-| P3 | One read-back a draw at about 1.3 us (0.32 ms over 257 draws); 4.5 us a kick (from 5 samples) | GP0's larger profile |
-| P4 | 2.4 MiB a frame is close to the bytes copied (it is ring space, with padding) | GP0 (a) |
-| P5 | At least 60 state words a draw, 49 K index words a frame | GP0 (a) |
-| P6 | Whether the fly-by is CPU- or GPU-bound with either renderer; what glFinish's 0.79 ms waits for | GP0 (a), (d) |
-| P7 | Why ring 0's share rose to 14 % with the kicks | GP0 (e) |
-| P8 | What the modules at 0x7c0..., 0x03c... and 0x000... are (17.5 % together; `OPENGL32.DLL`'s dispatch is a guess for the first) | GP0 (b): the guest's module list beside the profile |
-| P9 | How the Direct3D run's 4.0 ms divide; how many draws a DrawPrimitives2 call holds and how often a copy is reused there | GP0 (b) |
-| P10 | Quake III, Wolfenstein and Quake 2: where their time goes; Quake 2's draws a frame; whether Quake 2 calls glFinish | GP0 (c) |
-| P11 | Unreal Tournament 436: 9 % in read-backs | GP0 (c), GP1 |
+| P3 | One read-back a draw at about 1.3 us (0.32 ms over 257 draws); 4.5 us a kick (from 5 samples) | **Settled by GP0**: 150 of 1600 samples at the read-back's instruction, 0.48 ms a frame, about 1.9 us a draw; `pb_submit_pending` 6 samples (0.4 %), about 1 us a kick |
+| P4 | 2.4 MiB a frame is close to the bytes copied (it is ring space, with padding) | **Settled by GP0 (a)**: 2293 KiB copied, 2415 KiB of ring handed out a frame |
+| P5 | At least 60 state words a draw, 49 K index words a frame | **Settled by GP0 (a)**: 77.8 thousand words a frame, 49.4 thousand of them indices, 111 state words a draw |
+| P6 | Whether the fly-by is CPU- or GPU-bound with either renderer; what glFinish's 0.79 ms waits for | **Settled by GP0 (a), (d)**: both GPU-bound at 1024x768, CPU-bound at 640x480; glFinish waits for 6.1 kicked batches (26.2 thousand words) and the last 2 K (section 2) |
+| P7 | Why ring 0's share rose to 14 % with the kicks | **Settled by GP0 (e)**: `GetTickCount` once a batch (the anisotropy setting's age), a PIT read in this VM; 6.8 % now, 1.9 % with the question every 64 batches (section 2). The 14 % of g17 came from a busier host |
+| P8 | What the modules at 0x7c0..., 0x03c... and 0x000... are (17.5 % together; `OPENGL32.DLL`'s dispatch is a guess for the first) | **Settled by GP0 (b)** (`modlist.exe`): MSVCR70.DLL (the game's C runtime), OPENGLDRV.DLL (the game's renderer), D3D8.DLL (loaded under OpenGL too) and 16-bit code; `OPENGL32.DLL` 0.4 % |
+| P9 | How the Direct3D run's 4.0 ms divide; how many draws a DrawPrimitives2 call holds and how often a copy is reused there | **Settled by GP0 (b)**: 3.0 to 3.4 calls a frame, 68 to 76 draws a call, 73 % of the draws reuse a copy (section 2) |
+| P10 | Quake III, Wolfenstein and Quake 2: where their time goes; Quake 2's draws a frame; whether Quake 2 calls glFinish | **Settled by GP0 (c)** for Quake III and Quake 2 (`docs/compat.md`): Quake III GPU-bound (29 % in glFinish, three quarters of the frame's words not done when it is called), Quake 2 CPU-bound (1321 glBegin draws a frame, 42 % in their read-backs, glFinish once a frame, 10 % waiting). Wolfenstein not profiled (no demo) |
+| P11 | Unreal Tournament 436: 9 % in read-backs | **Settled by GP0 (c)**: 14.6 % |
 | P12 | How UT2003 uses vertex array range memory; whether 20 to 32 MiB of BAR1 map into a process; whether it reads the memory back | GP5 |
 | P13 | The equal counts of vertex and pixel constant uploads in UT2003 (219.4 a frame each): coincidence or coupling | GP7 |
 

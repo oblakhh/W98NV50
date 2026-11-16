@@ -1162,6 +1162,17 @@ the host cannot reach the guest except through a `hostfwd`.
 - **The card runs at the VBIOS's boot clocks** (core 399.6, shader 810,
   memory 399.6 MHz) under every driver of this project; nothing reclocks
   (2026-11-09, docs/hw/). Benchmark numbers are relative to that.
+- **A clock read from ring 3 is a PIT read.** Windows 98's
+  `GetTickCount` ends in VMM's timer code, which latches and reads the
+  PIT (ports 0x43, 0x40), each access a VM exit: about 14 us a call
+  (inferred from a profile: nv50gl.dll's one `GetTickCount` a pushbuffer
+  batch was 4.9 % of Unreal Tournament 2003's fly-by, 17.8 calls a frame,
+  `eipsample.py`, 2026-11-16, docs/plans/gl-perf-plan.md section 2).
+  Quake III, Quake 2 and Unreal Tournament 436 spend 17, 25 and 6 % of
+  their profiles in a second PIT routine of VMM's (their own clocks, by
+  all appearance). A driver that reads the clock per draw or per batch
+  pays it many times a frame here; on a PC a PIT access is an ISA cycle
+  of about a microsecond (not measured on the i3).
 - **One vCPU.** QEMU sits at 100 % of a host core under load, with about
   20 % system time on the host (half the vCPU's time in the host kernel)
   (2026-11-10). `perf kvm stat` needs root (`perf_event_paranoid` 4).

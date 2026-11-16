@@ -1470,7 +1470,8 @@ owner's capture viewer running; the minimum is the level's start):
   and measurements: docs/plans/gl-perf-plan.md (2026-11-16; GP0 measure,
   GP1 drop gl/'s per-copy read-back through BAR1, then the HAL's copy and
   kept bindings). `GL_NV_vertex_array_range` is deferred until those are
-  measured (the lead, after the plan's D1).
+  measured (the lead, after the plan's D1). GP0's measurements and GP1's
+  results: "OpenGL against Direct3D: where the time goes" below.
 - A screenshot taken through GDI during a run costs frames: runs with
   four to six screenshots gave 113 to 152 (OpenGL) and 198 to 211
   (Direct3D) in the fly-by; the table's runs have none.
@@ -1493,6 +1494,177 @@ changes, the program cache reset twice; no GL error, no entry without an
 implementation, no `FAULT`, no fence timeout, no `[E]` line of the
 core; ten screenshots a minute apart show the match, the kill messages
 and the spectator's bar (`tmp/g21/ut2003/l1-sheet.png`).
+
+### OpenGL against Direct3D: where the time goes (gl-perf GP0, GP1)
+
+**State: measured; the plan's order changed from it; GP1 (no read-back
+after a vertex copy) is built and checked.** docs/plans/gl-perf-plan.md
+GP0 and GP1, the VM, card B, 2026-11-16, 1024x768x32 unless said, the
+driver's vsync off, no frame limit, anisotropy and FSAA the
+application's. Builds: A', GP0's counters (9af3bc4, with the read-back);
+B, GP1 (no read-back); experiment builds from A' in the gitignored
+`tmp/gp/`. The host ran the owner's capture viewer throughout (ffplay,
+about 45 % of a core; capd's ffmpeg about 9 %), load average 1.0 to
+2.2: not a quiet host by docs/testing.md 4.3, so builds and renderers
+alternate run by run on one boot and the old build runs again at the
+end. Scripts and logs: `tmp/gp/`.
+
+**What a frame holds** (the context's last lines, docs/testing.md 4.3;
+divided by the glFinish calls, one a frame; K = 1024; build A'):
+
+| Per frame | UT2003 fly-by | UT2003 botmatch | Quake III four | Unreal Tournament 436 intro | Quake 2 demo1 |
+| --- | --- | --- | --- | --- | --- |
+| frames (glFinish calls) | 2310 | 2310 | 1331 (1260 of the demo) | 38727 (both loops and the start) | 802 (689 of the demo) |
+| array draws / glBegin draws | 256.6 / 0 | 322.3 / 0 | 117.7 / 0.3 | 274.4 / 48.9 | 0 / 1321.4 |
+| vertices in the draws' ranges / immediate | 64.9 K / 0 | 97.8 K / 0 | 7.2 K / 0 | 2.4 K / 0.19 K | 0 / 7.49 K |
+| KiB copied raw / converted / locked / immediate | 2292.8 / 0 / 0 / 0 | 3449.4 / 0 / 0 / 0 | 36.9 / 0 / 159.2 / 0 | 62.1 / 0 / 8.6 / 6.9 | 0 / 0 / 0 / 269.5 |
+| inputs drawn from a lock's earlier copy | 0 | 0 | 26.0 | 66.2 | 0 |
+| KiB of ring handed out | 2415.3 | 3589.9 | 302.0 | 322.6 | 293.0 |
+| command words | 76.0 K | 116.5 K | 29.6 K | 23.2 K | 13.0 K |
+| kicks (after a draw) | 17.8 (15.8) | 26.8 (24.8) | 8.5 (6.6) | 7.2 (5.2) | 4.7 (2.7) |
+| glFinish's wait | 0.92 ms | 0.13 ms | 1.12 ms | 0.89 ms (a sampled run) | 0.46 ms |
+| at glFinish: not kicked; kicked, not done | 2.0 K words; 6.1 batches, 25.7 K words | 2.0 K; 0.6, 2.5 K | 1.7 K; 5.3, 22.4 K | 2.0 K; 2.0, 8.2 K | 2.0 K; 0.7, 2.9 K |
+
+The old line's "KiB copied at most" (8.1 MiB a fly-by frame) counted
+interleaved arrays once each; the bytes really copied are a quarter of
+it. Quake III and Quake 2 are drawn while the GPU is behind or level:
+Quake III's GPU has three quarters of the frame's words still to do
+when glFinish is called (GPU-bound in the VM at 1024x768), Quake 2's
+GPU has kept up (CPU-bound).
+
+**The fly-by at two resolutions** (GP0 (d), three runs each, alternating):
+
+| | 1024x768 | 640x480 |
+| --- | --- | --- |
+| OpenGL (A') | 196.7, 197.7, 197.7 | 250.7, 256.2, 251.7 |
+| Direct3D | 249.8, 248.6, 249.7 | 302.0, 296.5, 307.0 |
+| OpenGL's glFinish wait a frame | 0.92 ms | 0.04 ms |
+| OpenGL at glFinish: kicked, not done | 6.1 batches, 25.7 K words | 0.1 batches, 0.5 K words |
+
+Both renderers gain a fifth or more at 640x480: at 1024x768 the GPU
+(at the VBIOS's boot clocks) limits both. OpenGL is at 79 % of Direct3D
+at 1024x768 and 84 % at 640x480.
+
+**Where the CPU is** (`eipsample.py` at 100 samples a second from the
+ICD's 512th swap or the HAL's first "flips: 600" line, runs added up;
+the fly-by lasts about 12 s, 2310 frames; names from unstripped links
+of the same builds, modules from `modlist.exe`; shares with their
+standard error about 1 point):
+
+| Where | OpenGL, A' (1600 samples, 2 runs at 193.9, 195.0 fps) | Direct3D (1800 samples, 3 runs at 246.5, 246.0, 246.8 fps) |
+| --- | --- | --- |
+| the driver's DLL | nv50gl.dll 62.2 % | nv50hal.dll 52.1 % |
+| waiting for the GPU | `os_wait` (glFinish) 16.9 % | `pb_space` waiting for pushbuffer room 7.3 %, `chan_wait` (fences) 5.3 % |
+| the vertex copy | `memcpy` 17.8 % (2.24 MiB a frame) | the SSE2 loop inlined in `prepare` 9.9 % (178 samples) |
+| the read-back after each copy | 9.4 % (150 samples after one `movzbl` in `draw`) | none |
+| constants (`g3d_cb_update`, `sh_nv50_build_user_cb`, `upload`, ...) | 6.5 % | 7.2 % |
+| the game: engine, core, renderer, C runtime | 30.0 % (Engine 15.4, MSVCR70 6.3, Core 3.7, OpenGLDrv 3.4, KERNEL32 0.8) | 42.0 % (Engine 18.2, MSVCR70 8.9, D3DDrv 6.6, Core 4.9, D3D8 2.5, KERNEL32 0.9) |
+| OPENGL32.DLL | 0.4 % | |
+| ring 0 | 6.8 % | 5.2 % |
+
+The addresses the first profile could not place (0x7c0..., 0x03c...,
+0x000...) are MSVCR70.DLL (the game's C runtime), OPENGLDRV.DLL (the
+game's renderer, at 0x03c90000), D3D8.DLL (loaded at 0x00470000 under
+OpenGL too) and 16-bit code. OPENGL32.DLL's dispatch is 0.4 %.
+
+**What the HAL does with the same fly-by** (its `Profile` 1, the four
+2-second intervals of the fly-by at 238 to 256 fps): 3.0 to 3.4
+DrawPrimitives2 calls and 203 to 259 draws a frame; 1.02 to 1.34 MB of
+vertices copied (the whole context: 1.12 MB); 141 to 192 draws a frame
+take a copy an earlier draw of the same call made ("vertex reuses"),
+135 to 185 keep the stream binding; 220 to 236 KB of pushbuffer
+(indices 151 to 188 KB of it); 6.7 to 7.0 kicks; 2.27 to 2.40 ms a frame
+in the HAL, of it 0.48 to 0.66 ms waiting (pushbuffer room 3 to 9 times
+a frame, 50 to 77 us each) and 0.50 to 0.64 ms in vertex copies and
+stream binds; one 3 MB GPU copy a frame, as OpenGL's swap. **So
+Direct3D copies half the bytes, not cheaper bytes**: both loops move
+2.6 to 2.9 GB/s, the BAR1 write rate under VFIO; the HAL's reuse inside
+a DrawPrimitives2 call has no counterpart for GL's client arrays.
+
+**Ring 0** (GP0 (e)): its samples are VMM's PIT reads (`out 43h`, two
+`in 40h`) and interrupt returns (`out 20h`); the card raises no
+interrupt during the fly-by (vfio-intx on the host: 0 over 5 s, either
+renderer). It follows the kicks because nv50gl.dll asks the driver's
+anisotropy setting at every batch's first textured draw and ages it
+with `GetTickCount`, a PIT read here (docs/environment.md 5.18):
+
+| Fly-by, 1024x768, one boot | fps (two runs) | kicks a frame | ring 0 in the profile |
+| --- | --- | --- | --- |
+| A' | 198.1, 199.1 | 17.8 | 6.8 % (1600 samples) |
+| the anisotropy asked every 64 batches (experiment) | 197.6, 196.9 | 17.8 | 1.9 % (1600) |
+| `GL_KICK_WORDS` 65536 | 147.7, 149.5 | 2.6 | 1.7 % (1600) |
+| kicks inside a frame without a fence (experiment) | 200.9, 201.2 | 17.8 | |
+
+None of the experiments is kept. The fly-by does not gain from the
+CPU time the first one saves (the GPU's frame), the fence costs about
+1 %, and fewer kicks lose a quarter (the GPU starts late; glFinish
+waits 2.77 ms a frame).
+
+**The other programs' profiles** (build A'):
+
+| | Quake III four (1200 samples, 4 runs) | Unreal Tournament 436 (1200, the second loop) | Quake 2 demo1 (1120, 8 runs) |
+| --- | --- | --- | --- |
+| nv50gl.dll | 50.8 % | 39.2 % | 64.7 % |
+| glFinish's wait | 28.9 % | 13.8 % | 10.3 % |
+| the read-backs after copies | 10.8 % (locked 6.8, raw 4.1) | 14.6 % (raw 13.8, locked 0.8) | 41.7 % (one a glEnd) |
+| `memcpy` | 2.2 % | 1.3 % | 2.1 % |
+| the game | quake3.exe 14.2 %, no module (0x031...) 3.5 % | Render 20.6 %, Engine 12.4 %, Core 4.9 %, OpenGLDrv 3.8 %, MSVCRT 2.3 % | ref_gl 3.7 %, quake2.exe 0.7 % |
+| ring 0 | 29.8 % (a PIT routine of VMM 17.0, an IDE `rep outsw` 2.7: the console log Quake III writes) | 14.5 % (the PIT routine 5.8) | 29.2 % (the PIT routine 24.7) |
+
+The PIT routine of the three games is another one than the
+`GetTickCount` path (UT2003's runs never enter it): their own clocks by
+all appearance, not traced.
+
+**GP1: no read-back after a vertex copy** (build B against A', A B A B
+A B A on one boot, a run each in turn; the second loop for Unreal
+Tournament 436; host load 1.3 to 3.4, a browser on the host during the
+Unreal Tournament 436 runs):
+
+| Program | A' (with the read-back) | B (GP1) | Means | glFinish's wait a frame, A' to B |
+| --- | --- | --- | --- | --- |
+| UT2003 fly-by | 197.0, 197.3, 198.2, 196.7 | 199.9, 201.8, 199.4 | +1.6 % | 0.92 to 1.51 ms |
+| UT2003 botmatch, 12 bots | 112.1, 113.0, 114.8, 112.7 | 125.2, 126.2, 123.9 | +10.6 % | 0.13 to 0.29 ms |
+| Quake III 1.32 demo four | 277.8, 285.2, 281.4, 280.9 | 284.8, 287.4, 290.1 | +2.2 % | 1.12 to 1.58 ms |
+| Unreal Tournament 436 CityIntro | 225.7, 223.1, 206.4 (load 2.5), 223.1 | 233.7, 230.3, 232.5 | +3.7 % (without the 206.4) | 0.88 to 1.45 ms |
+| Quake 2 3.20 demo1 | 283.9, 284.5, 286.1, 287.0 | 371.3, 370.7, 371.7 | +30.1 % | 0.44 to 1.48 ms |
+
+Wolfenstein was not run (no demo; G10's figures came from screenshots).
+Every program's glFinish wait grows by about what the read-backs cost:
+the CPU time saved comes back as time the CPU waits for the GPU, so at
+1024x768 in the VM all four are now limited by the GPU (Quake 2's
+profile with B: `os_wait` 55.9 % of 560 samples, the draw's read-back
+gone; it was 41.7 %). The botmatch, the most CPU-bound of them, gains
+most among the array programs; Quake 2, whose read-back came once a
+glEnd, nearly a third.
+
+The fly-by's profile with B (1600 samples, 2 runs at 199.5 and 196.7
+fps): `draw` 2.8 % (12.1 % with A'), `os_wait` 26.1 % (16.9 %),
+`memcpy` 20.2 % (17.8 %; the copy's stores now wait where the read
+used to). The Direct3D botmatch on the same boot, after the comparison
+(load 2.0 to 2.4): 126.5, 131.6, 121.0 fps; OpenGL's botmatch with B,
+125.2, 126.2, 123.9, is within its spread.
+
+**GP1's ten minutes** (B, the same boot): the botmatch's command line
+without `-benchmark` (real time, the attract camera on the twelve bots)
+for 600 s, ended by `exit` at the console: 81835 frames (136 a second;
+G22's ten minutes with the read-back: 73938, 121 a second), each swap
+copied, none dropped; 26.6 million array draws and 203.7 GiB copied
+into the ring without a read-back; no GL error, no entry without an
+implementation, no `FAULT`, no fence timeout, no `[E]` line of the core,
+no "OpenGL Error" in the game's log; ten screenshots a minute apart show
+the match with nothing stretched, missing or black
+(`tmp/gp/ut2003/l-b-sheet.png`). Quake 2's demo with B: two screenshots
+in the demo, right. Every comparison run with B (above) ended without a
+GL error, `FAULT`, timeout or `[E]` line.
+
+Quake III's demo loop with B (twelve `demo four` in a row, a screenshot
+about every 5 s, the same boot after the owner's gate session): 1260
+frames each, 288 to 294 fps in the loops without a screenshot (241 to
+249 with one), no GL complaint, no `[E]` line; the ten screenshots show
+the demo's fights and the loading screen
+between loops with nothing missing or stretched
+(`tmp/gp/q3/sb-q3-sheet.png`). Not done: Wolfenstein, Unreal Tournament
+436 in screenshots, the i3.
 
 ### Forced FSAA in the OpenGL games (phase 8 G11)
 

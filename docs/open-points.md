@@ -432,28 +432,66 @@ Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
 G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G11, G18,
 G21 and G22 (2026-11-16) left open:
 
+- **Three drawing defects the owner saw** (2026-11-16, docs/hw/STATUS.md;
+  nv50gl.dll of 07b1abf; no GL error, stub, fault or `[E]` line in any of
+  the runs; screenshots in the gitignored `tmp/owner/`). They block gates
+  8.1, 8.4 and 8.7; 8.2 is held until the first is understood.
+  - *Quake 2's water in a window* (`vid_fullscreen 0`, 640x480, demo1 on
+    base2): some translucent water polygons drawn opaque at full
+    brightness (`tmp/owner/q2-water.png`), and seams along the edges of
+    the water's 4-triangle blocks. Full screen 1024x768 on demo2 showed
+    neither (the owner): the window, the size or the map.
+  - *Return to Castle Wolfenstein's models without texture*: the bodies
+    of soldiers and guards, the cages and the skeleton in escape1 drawn
+    lit but untextured; heads, caps, weapons and the world textured
+    (`tmp/owner/wolf-white-*.png`). Already in G10's screenshots
+    (`tmp/g10hw/sp1-e1c-sheet.png`), so older than G18.
+  - *Unreal Tournament 436's black flicker*: a high-frequency black
+    flicker of light sources and lit objects in the intro fly-by, most
+    in the tunnel before the first left turn (OpenGL, two units). Not
+    caught in stills.
 - **Unreal Tournament 2003's OpenGL renderer, what is not done or not
-  looked at** (G22, docs/compat.md): the owner's look and the i3 (gate
-  8.9); a played match, the menus, other maps, a window, 16 bpp; its
+  looked at** (G22, docs/compat.md): the i3 (gate 8.9; the owner looked
+  at the fly-by at 1x and 4x on 2026-11-16: right); a played match, the menus, other maps, a window, 16 bpp; its
   detail settings other than the owner's ini. The full game is not
   supplied.
-- **The vertex copies** (G22): every array draw copies the vertices of
-  its range and sends its indices inline (Unreal Tournament 2003's
-  fly-by: 2.4 MiB and 96 K indices a frame, 15 % of the CPU's time in
-  `memcpy` and 10 % in the draw's loops by `eipsample.py`). The demo
-  would use `GL_NV_vertex_array_range` with `wglAllocateMemoryNV` (the
-  plan's 5.2: offered only if a game refuses without); with it the
-  arrays would lie in memory the GPU fetches from. It is the known step
-  between the OpenGL renderer's 197 and 115 fps and Direct3D's 249 and
-  133; not designed.
+- **The vertex copies** (G22; measured by docs/plans/gl-perf-plan.md
+  GP0, 2026-11-16): every array draw copies the vertices of its range
+  and sends its indices inline: Unreal Tournament 2003's fly-by copies
+  2.24 MiB a frame (`memcpy` 17.8 % of the CPU's time, 2.6 GB/s, the
+  BAR1 write rate under VFIO). The HAL copies 1.0 to 1.3 MB a frame of
+  the same benchmark at about the same rate: 73 % of its draws reuse a
+  copy made earlier in the same DrawPrimitives2 call, a bracket GL has
+  not for client arrays. The read-back after each copy is gone since
+  GP1 (2026-11-16). What remains of the bytes would need
+  `GL_NV_vertex_array_range` with `wglAllocateMemoryNV` (the plan's 5.2:
+  offered only if a game refuses without; deferred until the copy steps
+  are measured, docs/compat.md, gl-perf-plan D1); not designed.
 - **glFinish waits for everything sent** (G22): Unreal Tournament 2003
-  and Quake III call it every frame; since `gl_draw_done` the wait is
-  what the GPU has left of the frame (15.6 % of the CPU's time in the
-  fly-by). Treating a per-frame glFinish before a swap as a flush would
-  remove it and is not GL; left as it is.
-- **`GL_KICK_WORDS` (4096) is a first value** (G22): not varied. The
-  two Unreal engines and Quake III gained 20 to 47 % with it; no program
-  was found to lose.
+  and Quake III call it every frame. At 1024x768 the wait is the GPU's
+  backlog (GP0: the fly-by waits 0.92 ms a frame for 6.1 kicked batches,
+  a third of the frame's words; Quake III 1.12 ms, three quarters of
+  its words); at 640x480 the fly-by waits 0.04 ms. The GPU also idles at
+  each frame's start until the next first kick. Treating a per-frame
+  glFinish before a swap as a flush would remove the wait and is not
+  GL; left as it is.
+- **`GL_KICK_WORDS` (4096) is a first value** (G22): GP0 compared 65536
+  (the fly-by 147.7 and 149.5 fps against 198.1 and 199.1: the GPU gets
+  the frame late) and kicks without a fence inside a frame (200.9 and
+  201.2: a fence costs about 1 %); the sweep of 1024 to 8192 words and
+  an early first kick after glFinish are gl-perf-plan GP4.
+- **nv50gl.dll reads the clock once a batch** (gl-perf GP0, 2026-11-16):
+  `gl32/vxd.c glv_settings` calls `GetTickCount` to age the driver's
+  anisotropy setting at the first textured draw of every batch, and the
+  swap reads it three or four times; in the VM a call is a PIT read in
+  VMM, about 14 us (docs/environment.md 5.18). Ring 0 is 6.8 % of the
+  fly-by's profile, 1.9 % with the question every 64 batches (an
+  experiment build); the frame rate does not move at 1024x768 (GPU
+  bound). gl-perf-plan GP1b, not built.
+- **GP1 on the i3** (2026-11-16): the vertex copies without a read-back
+  are checked on card B in the VM (write-combined BAR1) and on Linux
+  (uncached BAR1), not on bare metal (gl-perf-plan P2; the i3 is another
+  agent's while this was written).
 - **A mipmapped cube map is not judged on the card or in the guest**
   (G21): the `cube` scenes sample level 0; the levels of each face are
   the host tests' alone. Cube maps with `GL_TEXTURE_BASE_LEVEL` and
