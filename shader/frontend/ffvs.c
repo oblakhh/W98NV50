@@ -327,6 +327,19 @@ static void gen_fog(struct vsctx *v)
         else ffg_mov(g, ffg_do(of, IR_MASK_X), ffg_l1(0.0f));
         return;
     }
+    if (k->fog == FFVS_FOG_DEPTH && k->fog_eye == FFVS_FOGEYE_Z) {
+        /* OpenGL (ff_fog_distance): the eye-space z as it is; the pixel
+         * program takes its absolute value per fragment for
+         * EYE_PLANE_ABSOLUTE (ffps_key.fog_abs) */
+        ffg_mov(g, ffg_do(of, IR_MASK_X), ffg_rep(ffg_t(v->ec), FFG_Z));
+        return;
+    }
+    if (k->fog == FFVS_FOG_DEPTH && k->fog_eye == FFVS_FOGEYE_RADIAL) {
+        /* OpenGL's EYE_RADIAL_NV: |eye xyz| per vertex, interpolated (the
+         * extension allows it) */
+        ffg_mov(g, ffg_do(of, IR_MASK_X), ffg_t(dist_eye(v)));
+        return;
+    }
     t = ffg_temp(g);
     if (k->fog == FFVS_FOG_DEPTH) {
         /* |zsel * z + wsel * w| of the clip position (Wine test_fog: w with a
@@ -501,6 +514,7 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key version %u, expected %u", k->version, FF_KEY_VERSION);
     }
     if (k->blend_weights > 3 || k->fog > FFVS_FOG_DEPTH || k->blend_indexed > FFVS_BLENDIDX_COLOR ||
+        k->fog_eye > FFVS_FOGEYE_RADIAL || (k->fog_eye && (k->fog != FFVS_FOG_DEPTH || k->xyzrhw)) ||
         (u32)k->nlights_dir + k->nlights_point + k->nlights_spot > FF_MAX_LIGHTS) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key field out of range");

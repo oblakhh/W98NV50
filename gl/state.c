@@ -34,6 +34,11 @@ void gl_state_init(struct gl_context *c)
     s->pack_align = s->unpack_align = 4;
     s->draw_buffer = s->read_buffer = GL_BACK;   /* double-buffered (every pixel format is) */
     s->hint[0] = s->hint[1] = s->hint[2] = s->hint[3] = s->hint[4] = GL_DONT_CARE;
+    s->fog_mode = GL_EXP;               /* table 6.8 */
+    s->fog_density = 1.0f;
+    s->fog_start = 0.0f;
+    s->fog_end = 1.0f;
+    s->fog_dist = GL_EYE_PLANE_ABSOLUTE_NV;
 }
 
 int gl_cap_index(GLenum cap)
@@ -80,6 +85,7 @@ static u32 cap_dirty(int cap)
     case GLC_BLEND: return GL_D_BLEND;
     case GLC_SCISSOR_TEST: return GL_D_SCISSOR;
     case GLC_DITHER: return GL_D_PROG;
+    case GLC_FOG: return GL_D_PROG | GL_D_PSCONST;     /* ffmap.c: the keys' fog, its constants */
     case GLC_TEXTURE_2D: return GL_D_TEX;  /* gl_tex_validate decides whether the unit samples */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
@@ -388,11 +394,124 @@ void gli_StencilMask(struct gl_context *c, GLuint mask)
     c->dirty |= GL_D_ZSA;
 }
 
+/* ------------------------------------------------------------ fog (3.10) */
+
+/* glFog: the fog state of table 6.8 and GL_NV_fog_distance's mode (while
+ * caps.c has the extension). The colour is clamped to [0, 1] as it is
+ * kept; a negative density is GL_INVALID_VALUE; GL_FOG_INDEX is kept for
+ * colour-index mode, which no pixel format has. The fog itself is the
+ * generators' table fog on GL's eye distance (ffmap.c). */
+static void fog(struct gl_context *c, GLenum pname, const GLfloat *v)
+{
+    struct gl_state *s = &c->st;
+    GLenum e = (GLenum)(GLint)v[0];
+    GL_OUTSIDE(c);
+    switch (pname) {
+    case GL_FOG_MODE:
+        if (e != GL_LINEAR && e != GL_EXP && e != GL_EXP2) break;
+        s->fog_mode = e;
+        c->dirty |= GL_D_PROG;
+        return;
+    case GL_FOG_DENSITY:
+        if (v[0] < 0.0f) {
+            gl_error(c, GL_INVALID_VALUE);
+            return;
+        }
+        s->fog_density = v[0];
+        c->dirty |= GL_D_PSCONST;
+        return;
+    case GL_FOG_START:
+        s->fog_start = v[0];
+        c->dirty |= GL_D_PSCONST;
+        return;
+    case GL_FOG_END:
+        s->fog_end = v[0];
+        c->dirty |= GL_D_PSCONST;
+        return;
+    case GL_FOG_INDEX:
+        s->fog_index = v[0];
+        return;
+    case GL_FOG_COLOR:
+        s->fog_color[0] = gl_clampf(v[0]);
+        s->fog_color[1] = gl_clampf(v[1]);
+        s->fog_color[2] = gl_clampf(v[2]);
+        s->fog_color[3] = gl_clampf(v[3]);
+        c->dirty |= GL_D_PSCONST;
+        return;
+    case GL_FOG_DISTANCE_MODE_NV:
+        if (!gl_caps_has_ext("GL_NV_fog_distance")) break;
+        if (e != GL_EYE_RADIAL_NV && e != GL_EYE_PLANE && e != GL_EYE_PLANE_ABSOLUTE_NV) break;
+        s->fog_dist = e;
+        c->dirty |= GL_D_PROG;
+        return;
+    }
+    gl_error(c, GL_INVALID_ENUM);
+}
+
+/* the scalar forms take one value; GL_FOG_COLOR has four (GL 1.1 Fog
+ * section 3.10: glFog{if} take GL_FOG_MODE .. GL_FOG_INDEX) */
+void gli_Fogf(struct gl_context *c, GLenum pname, GLfloat param)
+{
+    GLfloat v[4];
+    if (pname == GL_FOG_COLOR) {
+        GL_OUTSIDE(c);
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    v[0] = param;
+    v[1] = v[2] = v[3] = 0.0f;
+    fog(c, pname, v);
+}
+
+void gli_Fogi(struct gl_context *c, GLenum pname, GLint param)
+{
+    gli_Fogf(c, pname, (GLfloat)param);
+}
+
+void gli_Fogfv(struct gl_context *c, GLenum pname, const GLfloat *params)
+{
+    GLfloat v[4];
+    if (!params) return;
+    v[0] = params[0];
+    v[1] = v[2] = v[3] = 0.0f;
+    if (pname == GL_FOG_COLOR) {
+        v[1] = params[1];
+        v[2] = params[2];
+        v[3] = params[3];
+    }
+    fog(c, pname, v);
+}
+
+void gli_Fogiv(struct gl_context *c, GLenum pname, const GLint *params)
+{
+    GLfloat v[4];
+    if (!params) return;
+    if (pname == GL_FOG_COLOR) {    /* integers onto [-1, 1] (table 2.6), then clamped */
+        v[0] = GL_NI(params[0]);
+        v[1] = GL_NI(params[1]);
+        v[2] = GL_NI(params[2]);
+        v[3] = GL_NI(params[3]);
+    } else {
+        v[0] = (GLfloat)params[0];
+        v[1] = v[2] = v[3] = 0.0f;
+    }
+    fog(c, pname, v);
+}
+
 /* ------------------------------------------------------------ hints, pixel store, buffers */
 
+/* 5.6: every GL 1.1 target is kept and answered by glGet; none changes
+ * what gl/ draws. Interpolation is perspective-correct and fog is
+ * computed per pixel (ffmap.c) whatever the hint, which is GL_NICEST's
+ * choice; the smoothing hints have no effect on the hardware's own
+ * smoothing. A mode gl/ does not follow is logged once a target and
+ * process (GL_DONT_CARE never is). */
 void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
 {
-    int i;
+    static const char *const what[5] = {
+        "interpolation stays perspective-correct", "the hardware's point smoothing as it is",
+        "the hardware's line smoothing as it is", "polygons are not smoothed", "fog stays per pixel" };
+    int i, follows;
     GL_OUTSIDE(c);
     switch (target) {
     case GL_PERSPECTIVE_CORRECTION_HINT: i = 0; break;
@@ -406,7 +525,12 @@ void gli_Hint(struct gl_context *c, GLenum target, GLenum mode)
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
-    c->st.hint[i] = mode;               /* a hint: interpolation stays perspective-correct, the rest as it is */
+    c->st.hint[i] = mode;
+    follows = mode == GL_DONT_CARE || (mode == GL_NICEST && (i == 0 || i == 4));
+    if (!follows && !(gl_scr.hint_logged & (1u << i))) {
+        gl_scr.hint_logged |= (u8)(1u << i);
+        gl_log("glHint(0x%x, 0x%x) kept, not followed: %s", target, mode, what[i]);
+    }
 }
 
 void gli_PixelStorei(struct gl_context *c, GLenum pname, GLint param)

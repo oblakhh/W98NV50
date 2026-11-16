@@ -89,6 +89,37 @@ int main(void)
     CHECK(G(GetError)() == GL_INVALID_VALUE);
     G(Hint)(GL_FOG_HINT, GL_ZERO);
     CHECK(G(GetError)() == GL_INVALID_ENUM);
+    G(Hint)(0x8192, GL_NICEST);         /* GL_GENERATE_MIPMAP_HINT_SGIS: no GL 1.1 target */
+    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    /* every GL 1.1 target is kept; a mode gl/ does not follow is logged
+     * once a target (GL_NICEST is what it does for perspective and fog) */
+    {
+        static const GLenum t[5] = { GL_PERSPECTIVE_CORRECTION_HINT, GL_POINT_SMOOTH_HINT, GL_LINE_SMOOTH_HINT,
+                                     GL_POLYGON_SMOOTH_HINT, GL_FOG_HINT };
+        u32 k, lines;
+        for (k = 0; k < 5; k++) {
+            lines = F.lines;
+            G(Hint)(t[k], GL_NICEST);
+            G(GetIntegerv)(t[k], iv);
+            CHECK(iv[0] == GL_NICEST && G(GetError)() == GL_NO_ERROR);
+            CHECK(F.lines == lines + (k == 0 || k == 4 ? 0u : 1u));
+            lines = F.lines;
+            G(Hint)(t[k], GL_FASTEST);
+            G(GetIntegerv)(t[k], iv);
+            CHECK(iv[0] == GL_FASTEST && G(GetError)() == GL_NO_ERROR);
+            CHECK(F.lines == lines + (k == 0 || k == 4 ? 1u : 0u) && strstr(F.last_line, "not followed"));
+            lines = F.lines;
+            G(Hint)(t[k], GL_FASTEST);
+            G(Hint)(t[k], GL_DONT_CARE);
+            CHECK(F.lines == lines && G(GetError)() == GL_NO_ERROR);
+        }
+        G(Begin)(GL_POINTS);
+        G(Hint)(GL_FOG_HINT, GL_NICEST);
+        G(End)();
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        G(GetIntegerv)(GL_FOG_HINT, iv);
+        CHECK(iv[0] == GL_DONT_CARE);
+    }
     G(DrawBuffer)(GL_AUX0);
     CHECK(G(GetError)() == GL_INVALID_OPERATION);
     G(GetIntegerv)(0x1234, iv);

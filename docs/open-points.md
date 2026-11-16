@@ -429,8 +429,8 @@ Also in this track:
 ## 6. OpenGL (`gl/`, phase 8)
 
 Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
-G8 (2026-11-15, the card and the guest 2026-11-16) and G9 (2026-11-16)
-left open:
+G8 (2026-11-15, the card and the guest 2026-11-16), G9 (2026-11-16)
+and G10's host part (2026-11-16) left open:
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
   logged once): exact for clipping and interpolation only when all
@@ -467,12 +467,12 @@ left open:
   format reads more precision than it names); pixel transfer (depth
   scale and bias, index shift and offset, the stencil map) is not
   applied: glPixelTransfer and glPixelMap are stubs.
-- **140 of the 336 entries are stubs** (1D textures, lighting, display
+- **134 of the 336 entries are stubs** (1D textures, lighting, display
   list creation, pixel rectangles, evaluators, selection, glEdgeFlag,
   glPushClientAttrib/glPopClientAttrib, ...): each sets
   GL_INVALID_OPERATION and logs "gl: glXxx not implemented" once.
-  glEnable of a capability not drawn yet (lighting, fog, stipples, logic
-  op, ...) is recorded and logged once.
+  glEnable of a capability not drawn yet (lighting, stipples, logic op,
+  ...) is recorded and logged once; GL_FOG is drawn since G10.
 - **No display list is ever defined** (G9): glNewList, glEndList,
   glGenLists and glListBase are stubs; glCallList and glCallLists accept
   any list as one that is not defined (nothing is called, no error,
@@ -482,7 +482,7 @@ left open:
 - **Textures (G5)**: not implemented and refused with
   GL_INVALID_OPERATION and one log line: 1D textures, images with a
   border, proxy targets, GL_COLOR_INDEX images; stubs: glCopyTexImage*,
-  glCopyTexSubImage*, glGetTexImage, glGetTexParameter*, glGetTexEnv*,
+  glCopyTexSubImage*, glGetTexImage, glGetTexEnv*,
   glGetTexLevelParameter* (G19), glPrioritizeTextures,
   glAreTexturesResident (G17 if Unreal asks). GL_TEXTURE_PRIORITY is
   kept and ignored. The texture matrix is identity (G12, G19).
@@ -503,9 +503,52 @@ left open:
   magnification filter is LINEAR and the minification filter
   NEAREST_MIPMAP_*, 3.8.7): what the card does for lambda in (0, 0.5]
   is not measured; the scenes keep away from it.
-- **Forced anisotropy from the driver tab** does not reach GL textures
-  yet (the HAL's `texmap_sampler` policy; G10 with
-  GL_EXT_texture_filter_anisotropic).
+- **G10's extensions and limit are pending** (gl/caps.c `pending[]`,
+  `pending_limits[]`): GL_NV_fog_distance (scenes `fogdist`),
+  GL_EXT_texture_filter_anisotropic (`aniso`) and
+  GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 16 (`aniso/max`). Not one of G10's
+  scenes (`fog`, `fogdist`, `aniso`) has run on the card or in the guest:
+  the host run only (the fake channel, the interpreter, the NV50
+  simulator in test_ff_nv50, and the scenes' models on Mesa's llvmpipe).
+  Each row's commit waits on the local branch `g10-caps` for `gl-gpu fog
+  fogdist aniso` on the card (with its forced-anisotropy configuration)
+  and `gltest fog fogdist aniso`, `gltest aniso:forced` in the VM at 32
+  and 16 bpp on a build with the rows. GL fog itself is GL 1.1 and is not
+  a row: it is drawn already, on the strength of the host tests; `fog`
+  must pass on the card before Wolfenstein's gate 8.4.
+- **Fog is computed per pixel whatever GL_FOG_HINT says** (GL_NICEST's
+  choice; G10): GL_FASTEST would allow the factor per vertex, which costs
+  the pixel program three or four instructions less. Not timed; the
+  hint is kept and a mode not followed is logged once a target.
+- **GL_NV_fog_distance's default is EYE_PLANE_ABSOLUTE_NV** (G10, GL
+  1.1's |z_eye|, Mesa's default; the extension leaves it to the
+  implementation and calls EYE_RADIAL_NV the ideal). Wolfenstein sets the
+  mode itself (`r_nv_fogdist_mode`, default GL_EYE_RADIAL_NV) when it
+  uses the extension. EYE_RADIAL_NV is computed per vertex and
+  interpolated, which the extension allows: on large polygons near the
+  eye the distance in a polygon's middle is too large (the scene draws
+  in 4 x 4 pixel quads, where the difference is below a step).
+- **GL_FOG_INDEX** is kept for glGet and used by nothing (no
+  colour-index pixel format). GL_FOG_COORDINATE_SOURCE_EXT is refused
+  (no GL_EXT_fog_coord).
+- **Anisotropy on a point minification is left at 1** (G10, gl/tex.c
+  `aniso_of`, the HAL's `texmap_sampler` rule): a texture with
+  GL_NEAREST or GL_NEAREST_MIPMAP_* and GL_TEXTURE_MAX_ANISOTROPY_EXT
+  above 1 samples isotropically, and the tab's forced level leaves it
+  too. The extension's "should" allows it; what the G92 does with
+  MIN_FILTER_NEAREST and the anisotropy bits is not measured. The forced
+  level reaches gl/ through `gl_os.aniso` once a batch (gl32: at most
+  every 250 ms, as nv50hal.dll).
+- **The HAL's table fog takes |z| or |w| per vertex** (shader/frontend
+  ffvs.c `gen_fog`, FFVS_FOG_DEPTH, unchanged by G10): a triangle that
+  crosses w = 0 or z = 0 before the near plane cuts it gets the
+  interpolation of the vertices' absolute values where it is cut, too
+  much fog near the eye (Mesa's issue 15407 for GL, fixed there by the
+  absolute value per fragment, which G10 gave OpenGL: `ffps_key.fog_abs`).
+  Whether Windows drivers of the GeForce 8 do the same for Direct3D is
+  not known (Wine's `fog_special_test` measures |z| only for whole
+  triangles behind the eye); no Direct3D game is known to show it.
+  Changing it would change Direct3D's programs (test_ffkeys' digest).
 - **Every texture upload waits for the 3D pipeline** (GRAPH_SERIALIZE
   before the 2D copy, so a queued draw samples the old texels, and the
   cache flush before the next textured draw). Not timed: Quake 2's

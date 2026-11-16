@@ -17,7 +17,8 @@
  * checks are about gl/ itself, not GL (known[] below: the limits and
  * strings gl/ reports, its texture storage and completeness rule, the
  * card's filter weights): their failures here are printed "known" and not
- * counted; every G8 scene must pass.
+ * counted; every G8 scene must pass, and every G10 one but fog/across on
+ * a Mesa older than ref/mesa's (known[]).
  *
  * No GL or EGL header is needed: libEGL.so.1 is opened at run time
  * (EGL_PLATFORM_SURFACELESS_MESA, a pbuffer, the compatibility profile)
@@ -83,6 +84,9 @@ static const struct { const char *scene, *why; } known[] = {
     { "tex/names ", "GL 2.0 and later take sizes that are not powers of two" },
     { "tex/incomplete ", "Mesa wants the same internal format on every level (gl/: the same storage)" },
     { "compat/unit-numbers ", "Mesa takes any glMultiTexCoordARB target's low 3 bits and has 8 units (gl/: 2, unit numbers 0 and 1 only)" },
+    /* G10, 2026-11-16, Mesa 26.0.8 */
+    { "fog/across ", "Mesa 26.0 takes |z_eye| per vertex and interpolates it; the absolute value per fragment, as gl/ "
+                     "takes it, is in ref/mesa's 27.0-devel (ffvertex_prog.c build_fog, st_nir_lower_fog, issue 15407)" },
 };
 static unsigned nknown;
 

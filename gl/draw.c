@@ -2,7 +2,7 @@
  * draw.c - what a draw needs on the channel, and the draw
  * (docs/plans/opengl-plan.md 4.5). Structured after the Direct3D HAL's
  * hal32/d3d/draw.c, which is proven on the card:
- *   - the program cache: fixed-function keys (ffmap.c -> ff_build_keys),
+ *   - the program cache: fixed-function keys (ffmap.c gl_ffmap_keys),
  *     hashed, compiled by the shader compiler, each program at a fresh
  *     offset of its code segment (gpu3d.c: no rewrite in place), the whole
  *     cache reset after an idle wait when a segment is full (get_prog);
@@ -105,14 +105,12 @@ static const struct gl_prog *get_prog(u32 stage, const void *key, u32 keylen)
 
 static int programs(struct gl_context *c)
 {
-    struct ff_d3d_state s;
     struct ffvs_key vk;
     struct ffps_key pk;
     const struct gl_prog *vp, *fp;
     u32 tries = 0;
 again:
-    gl_ffmap_state(c, &s);
-    ff_build_keys(&s, &vk, &pk, NULL);
+    gl_ffmap_keys(c, &vk, &pk);
     vp = get_prog(0, &vk, sizeof vk);
     fp = vp ? get_prog(1, &pk, sizeof pk) : NULL;
     if (!vp || !fp) return 0;

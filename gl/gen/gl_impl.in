@@ -57,6 +57,10 @@ ColorMask
 StencilFunc
 StencilOp
 StencilMask
+Fogf
+Fogfv
+Fogi
+Fogiv
 Hint
 PixelStorei
 DrawBuffer
@@ -85,6 +89,8 @@ TexParameterf
 TexParameterfv
 TexParameteri
 TexParameteriv
+GetTexParameterfv
+GetTexParameteriv
 TexEnvf
 TexEnvfv
 TexEnvi

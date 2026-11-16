@@ -44,7 +44,7 @@ static void test_layout(void)
         FIELD(ffvs_key, specular), FIELD(ffvs_key, local_viewer), FIELD(ffvs_key, diffuse_src), FIELD(ffvs_key, ambient_src),
         FIELD(ffvs_key, specular_src), FIELD(ffvs_key, emissive_src), FIELD(ffvs_key, has_diffuse), FIELD(ffvs_key, has_specular),
         FIELD(ffvs_key, fog), FIELD(ffvs_key, fog_range), FIELD(ffvs_key, point_size), FIELD(ffvs_key, point_per_vertex),
-        FIELD(ffvs_key, point_scale), FIELD(ffvs_key, clip_planes), FIELD(ffvs_key, tc_out_mask), FIELD(ffvs_key, pad0),
+        FIELD(ffvs_key, point_scale), FIELD(ffvs_key, clip_planes), FIELD(ffvs_key, tc_out_mask), FIELD(ffvs_key, fog_eye),
         FIELD(ffvs_key, tc_gen), FIELD(ffvs_key, tc_src), FIELD(ffvs_key, tc_dims), FIELD(ffvs_key, tc_xform), FIELD(ffvs_key, tc_proj)
     };
     static const struct field st[] = {
@@ -54,7 +54,7 @@ static void test_layout(void)
     };
     static const struct field ps[] = {
         FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),
-        FIELD(ffps_key, fog_pos), FIELD(ffps_key, dither), FIELD(ffps_key, ckey), FIELD(ffps_key, pad0),
+        FIELD(ffps_key, fog_pos), FIELD(ffps_key, dither), FIELD(ffps_key, ckey), FIELD(ffps_key, fog_abs),
         FIELD(ffps_key, st)
     };
     check_layout("ffvs_key", vs, NV_ARRAY_SIZE(vs), sizeof(struct ffvs_key));
@@ -369,6 +369,112 @@ static void test_many(void)
     printf("  %u vertex and %u pixel programs validated, %u distinct pixel keys\n", nvs, nps, distinct);
 }
 
+/* What Direct3D's states compile to, as one digest: the NV50 code and the
+ * metadata of the vertex and the pixel program of every state of a fixed
+ * sample (random states as test_many's, every fog combination the HAL can
+ * set, behind and without an application vertex shader), through
+ * ff_build_keys and sh_compile_ffvs/ffps. A change of the shared
+ * generators that is not meant to change Direct3D's programs (one for
+ * OpenGL's state only, ff_d3d_state fields the HAL leaves 0) must keep it;
+ * one that is meant to records the new digest here, with the reason.
+ * Recorded 2026-11-16 from the generators before phase 8 G10. */
+#define D3D_DIGEST 0x1db68e48u
+static u32 dg_rng = 777;
+static u32 dg_rnd(u32 n) { dg_rng = dg_rng * 1103515245u + 12345u; return (dg_rng >> 8) % n; }
+
+static u32 fnv(u32 h, const void *p, u32 n)
+{
+    const u8 *b = (const u8 *)p;
+    u32 i;
+    for (i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+static u32 digest_prog(u32 h, int r, const struct sh_program *p)
+{
+    h = fnv(h, &r, sizeof r);
+    if (r) return h;
+    h = fnv(h, &p->code_words, sizeof p->code_words);
+    h = fnv(h, p->code, p->code_words * 4);
+    h = fnv(h, &p->gpr_count, sizeof p->gpr_count);
+    h = fnv(h, &p->sampler_mask, sizeof p->sampler_mask);
+    h = fnv(h, &p->flags, sizeof p->flags);
+    h = fnv(h, &p->nv50.ninput, sizeof p->nv50.ninput);
+    h = fnv(h, &p->nv50.user_cb_vec4, sizeof p->nv50.user_cb_vec4);
+    return h;
+}
+
+static void test_d3d_digest(void)
+{
+    u32 it, i, h = 2166136261u, nvs = 0, nps = 0, n = 0;
+    for (it = 0; it < 4000 + 2 * 5 * 5 * 2 * 2; it++) {
+        struct ff_d3d_state s;
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        struct sh_program vp, fp;
+        struct sh_diag d;
+        int r;
+        ff_state_init(&s);
+        if (it < 4000) {
+            s.decl = dg_rnd(512);
+            for (i = 0; i < FF_MAX_STAGES; i++) {
+                s.decl_tc_dims[i] = (u8)dg_rnd(5);
+                s.tex_target[i] = (u8)(dg_rnd(4) == 0 ? 0 : 2 + dg_rnd(3));
+                s.tss[i].colorop = 1 + dg_rnd(26);
+                s.tss[i].alphaop = 1 + dg_rnd(26);
+                s.tss[i].colorarg0 = dg_rnd(64); s.tss[i].colorarg1 = dg_rnd(64); s.tss[i].colorarg2 = dg_rnd(64);
+                s.tss[i].alphaarg0 = dg_rnd(64); s.tss[i].alphaarg1 = dg_rnd(64); s.tss[i].alphaarg2 = dg_rnd(64);
+                s.tss[i].resultarg = dg_rnd(8);
+                s.tss[i].texcoordindex = (dg_rnd(6) << 16) | dg_rnd(9);
+                s.tss[i].ttff = dg_rnd(6) | (dg_rnd(2) << 8);
+            }
+            s.lighting = dg_rnd(2); s.specular_enable = dg_rnd(2); s.local_viewer = dg_rnd(2); s.color_vertex = dg_rnd(2);
+            s.diffuse_src = dg_rnd(4); s.ambient_src = dg_rnd(4); s.specular_src = dg_rnd(4); s.emissive_src = dg_rnd(4);
+            s.vertex_blend = dg_rnd(5) == 4 ? (dg_rnd(2) ? 255 : 256) : dg_rnd(4);
+            s.indexed_blend = dg_rnd(2); s.normalize_normals = dg_rnd(2);
+            s.fog_enable = dg_rnd(2); s.fog_table_mode = dg_rnd(5); s.fog_vertex_mode = dg_rnd(5); s.range_fog = dg_rnd(2);
+            s.draw_points = dg_rnd(4) == 0; s.point_scale_enable = dg_rnd(2);
+            s.nlights = dg_rnd(10);
+            for (i = 0; i < FF_MAX_LIGHTS; i++) s.light_type[i] = dg_rnd(5);
+            s.clip_plane_enable = dg_rnd(4) ? 0 : dg_rnd(256);
+            s.dither_enable = dg_rnd(2); s.rt_dither = dg_rnd(4);
+            s.colorkey_enable = dg_rnd(2); s.tex_ckey = dg_rnd(2);
+            s.ps_is_ff = dg_rnd(5) != 0;
+        } else {
+            /* every fog combination: table and vertex mode, range, XYZRHW,
+             * behind an application vertex shader (with oFog / oD1) */
+            u32 k = it - 4000;
+            s.decl = FF_DECL_DIFFUSE | FF_DECL_SPECULAR | ((k & 1) ? FF_DECL_XYZRHW : 0);
+            s.decl_tc_dims[0] = 2;
+            s.tex_target[0] = IR_TEX_2D;
+            s.lighting = 0;
+            s.fog_enable = 1;
+            s.fog_table_mode = (k >> 1) % 5;
+            s.fog_vertex_mode = (k / 10) % 5;
+            s.range_fog = (k / 50) & 1;
+            s.vs_is_ff = !((k / 100) & 1);
+            s.vs_writes_fog = (k / 50) & 1;
+            s.vs_writes_specular = (k >> 1) & 1;
+        }
+        ff_build_keys(&s, &vk, &pk, NULL);
+        if (s.vs_is_ff) {
+            r = sh_compile_ffvs(&vk, &vp, &d);
+            h = digest_prog(h, r, &vp);
+            if (!r) { nvs++; sh_program_free(&vp); }
+        }
+        if (s.ps_is_ff) {
+            r = sh_compile_ffps(&pk, &fp, &d);
+            h = digest_prog(h, r, &fp);
+            if (!r) { nps++; sh_program_free(&fp); }
+        }
+        n++;
+    }
+    printf("  Direct3D's programs: %u states, %u vertex and %u pixel programs compiled, digest %08x (recorded %08x)\n", n,
+           nvs, nps, h, D3D_DIGEST);
+    CHECK(h == D3D_DIGEST, "the generators changed what Direct3D's states compile to: digest %08x, recorded %08x", h,
+          D3D_DIGEST);
+}
+
 /* malformed keys are rejected, not crashed on */
 static void test_bad_keys(void)
 {
@@ -394,6 +500,79 @@ static void test_bad_keys(void)
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "colour key without a stage-0 texture accepted");
     pk.st[0].tex = IR_TEX_2D; pk.ckey = 2;
     CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad ckey accepted");
+    /* OpenGL's fog distance: only with table fog from FOG0 */
+    pk.ckey = 0; pk.fog = FFPS_FOG_FACTOR; pk.fog_abs = 1;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "fog_abs with vertex fog accepted");
+    pk.fog = FFPS_FOG_LINEAR; pk.fog_pos = 1;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "fog_abs behind an application vertex shader accepted");
+    pk.fog_pos = 0; pk.fog_abs = 2;
+    CHECK(sh_build_ffps(&pk, &m, &d) == SH_ERR_ARG, "bad fog_abs accepted");
+    memset(&vk, 0, sizeof vk);
+    vk.version = FF_KEY_VERSION; vk.fog = FFVS_FOG_LINEAR; vk.fog_eye = FFVS_FOGEYE_Z;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "fog_eye with vertex fog accepted");
+    vk.fog = FFVS_FOG_DEPTH; vk.xyzrhw = 1;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "fog_eye for pre-transformed vertices accepted");
+    vk.xyzrhw = 0; vk.fog_eye = FFVS_FOGEYE_RADIAL + 1;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad fog_eye accepted");
+}
+
+/* ff_fog_distance (OpenGL's eye-space fog distance): only table fog with
+ * the fixed-function vertex program changes; Direct3D's mode changes
+ * nothing; the keys compile */
+static void test_fog_distance(void)
+{
+    static const u32 tm[3] = { FF_D3DFOG_LINEAR, FF_D3DFOG_EXP, FF_D3DFOG_EXP2 };
+    struct ff_d3d_state s;
+    struct ffvs_key vk, vk0;
+    struct ffps_key pk, pk0;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    u32 i, mode;
+    for (i = 0; i < 3; i++)
+        for (mode = FF_FOGDIST_D3D; mode <= FF_FOGDIST_EYE_RADIAL + 1; mode++) {
+            base(&s);
+            s.lighting = 0;
+            s.fog_enable = 1;
+            s.fog_table_mode = tm[i];
+            keys(&s, &vk0, &pk0);
+            keys(&s, &vk, &pk);
+            ff_fog_distance(&vk, &pk, mode);
+            if (mode == FF_FOGDIST_D3D || mode > FF_FOGDIST_EYE_RADIAL) {
+                CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "fog distance %u changed the keys", mode);
+                continue;
+            }
+            CHECK(vk.fog == FFVS_FOG_DEPTH && vk.fog_eye == (mode == FF_FOGDIST_EYE_RADIAL ? FFVS_FOGEYE_RADIAL : FFVS_FOGEYE_Z),
+                  "table fog %u, distance %u: vertex key fog %u eye %u", tm[i], mode, vk.fog, vk.fog_eye);
+            CHECK(pk.fog == pk0.fog && pk.fog_abs == (mode == FF_FOGDIST_EYE_PLANE_ABS),
+                  "table fog %u, distance %u: pixel key fog %u abs %u", tm[i], mode, pk.fog, pk.fog_abs);
+            vk0.fog_eye = vk.fog_eye;
+            pk0.fog_abs = pk.fog_abs;
+            CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "distance %u: other fields changed", mode);
+            CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "distance %u: ffvs: %s", mode, d.msg);
+            ir_module_fini(&m);
+            CHECK(sh_build_ffps(&pk, &m, &d) == SH_OK, "distance %u: ffps: %s", mode, d.msg);
+            ir_module_fini(&m);
+        }
+    /* vertex fog, pre-transformed vertices, an application vertex shader: unchanged */
+    base(&s);
+    s.fog_enable = 1;
+    s.fog_vertex_mode = FF_D3DFOG_EXP;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_fog_distance(&vk, &pk, FF_FOGDIST_EYE_PLANE_ABS);
+    CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "vertex fog changed by a fog distance");
+    s.fog_table_mode = FF_D3DFOG_LINEAR;
+    s.decl |= FF_DECL_XYZRHW;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_fog_distance(&vk, &pk, FF_FOGDIST_EYE_RADIAL);
+    CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "XYZRHW table fog changed by a fog distance");
+    s.decl &= ~FF_DECL_XYZRHW;
+    s.vs_is_ff = 0;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_fog_distance(NULL, &pk, FF_FOGDIST_EYE_PLANE_ABS);
+    CHECK(pk.fog_pos == 1 && !memcmp(&pk, &pk0, sizeof pk), "table fog behind a vertex shader changed by a fog distance");
 }
 
 /* D3DRS_COLORKEYENABLE: in the key only with a keyed stage-0 texture; a
@@ -684,10 +863,12 @@ int main(void)
     test_canonical();
     test_setters();
     test_bad_keys();
+    test_fog_distance();
     test_dither();
     test_colorkey();
     test_compile_api();
     test_many();
+    test_d3d_digest();
     test_header_values();
     if (fails) { printf("test_ffkeys: %d failures\n", fails); return 1; }
     printf("test_ffkeys: ok\n");

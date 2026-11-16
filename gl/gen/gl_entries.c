@@ -886,22 +886,26 @@ static void GLAPIENTRY e_CullFace(GLenum mode)
 
 static void GLAPIENTRY e_Fogf(GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_Fogf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogf(c, pname, param);
 }
 
 static void GLAPIENTRY e_Fogfv(GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_Fogfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogfv(c, pname, params);
 }
 
 static void GLAPIENTRY e_Fogi(GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_Fogi);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogi(c, pname, param);
 }
 
 static void GLAPIENTRY e_Fogiv(GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_Fogiv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogiv(c, pname, params);
 }
 
 static void GLAPIENTRY e_FrontFace(GLenum mode)
@@ -1576,12 +1580,14 @@ static void GLAPIENTRY e_GetTexImage(GLenum target, GLint level, GLenum format, 
 
 static void GLAPIENTRY e_GetTexParameterfv(GLenum target, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetTexParameterfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetTexParameterfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexParameteriv(GLenum target, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetTexParameteriv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetTexParameteriv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexLevelParameterfv(GLenum target, GLint level, GLenum pname, GLfloat *params)
@@ -2575,11 +2581,11 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
-    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
+    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1,
     1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0,
 };

@@ -114,6 +114,13 @@ struct gls_gl {
     gl_pfn_CallLists CallLists;
     gl_pfn_IsList IsList;
     gl_pfn_DeleteLists DeleteLists;
+    /* fog, hints, anisotropy (G10) */
+    gl_pfn_Fogf Fogf;
+    gl_pfn_Fogfv Fogfv;
+    gl_pfn_Fogi Fogi;
+    gl_pfn_Hint Hint;
+    gl_pfn_TexParameterf TexParameterf;
+    gl_pfn_GetTexParameterfv GetTexParameterfv;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
@@ -151,6 +158,11 @@ struct gls {
      * does not: swap/interval. Set by the caller before gls_run. */
     int (GLAPIENTRY *SwapIntervalEXT)(int interval);
     int (GLAPIENTRY *GetSwapIntervalEXT)(void);
+    /* the driver forces anisotropic filtering of at least this on linear
+     * minification (the tab's aniso: gl32 through SETTINGS_GET; gl-gpu's
+     * forced configuration); 0: the application's choice. aniso's models
+     * take it (G10) */
+    int aniso_force;
 };
 
 /* the entry points by name ("glBegin"); 0, or the number not found */
@@ -167,8 +179,9 @@ extern const struct gls_scene gls_scenes[];
 
 /* runs the scenes of the named groups ("basic", "xform", "raster", "read",
  * "tex", "swap", G8's "arrays", "cva", "mtex", "envadd", "clip",
- * "stencil", "bgra", and G9's "lists" and "compat" (what a game needs
- * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets);
+ * "stencil", "bgra", G9's "lists" and "compat" (what a game needs
+ * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets),
+ * and G10's "fog", "fogdist", "aniso";
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);

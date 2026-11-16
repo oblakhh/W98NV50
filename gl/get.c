@@ -119,6 +119,16 @@ static int query(struct gl_context *c, GLenum pname, struct val *r)
     case GL_LINE_SMOOTH_HINT: set1(r, K_ENUM, s->hint[2]); return 1;
     case GL_POLYGON_SMOOTH_HINT: set1(r, K_ENUM, s->hint[3]); return 1;
     case GL_FOG_HINT: set1(r, K_ENUM, s->hint[4]); return 1;
+    case GL_FOG_MODE: set1(r, K_ENUM, s->fog_mode); return 1;
+    case GL_FOG_DENSITY: set1(r, K_INT, s->fog_density); return 1;
+    case GL_FOG_START: set1(r, K_INT, s->fog_start); return 1;
+    case GL_FOG_END: set1(r, K_INT, s->fog_end); return 1;
+    case GL_FOG_INDEX: set1(r, K_INT, s->fog_index); return 1;
+    case GL_FOG_COLOR: set4(r, K_COLOR, s->fog_color[0], s->fog_color[1], s->fog_color[2], s->fog_color[3]); return 1;
+    case GL_FOG_DISTANCE_MODE_NV:
+        if (!gl_caps_has_ext("GL_NV_fog_distance")) break;
+        set1(r, K_ENUM, s->fog_dist);
+        return 1;
     case GL_DOUBLEBUFFER: case GL_RGBA_MODE: set1(r, K_ENUM, 1); return 1;
     case GL_TEXTURE_BINDING_2D: set1(r, K_ENUM, c->bound[c->active_unit]->name); return 1;
     case GL_ACTIVE_TEXTURE_ARB:

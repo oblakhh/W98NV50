@@ -101,6 +101,7 @@ static __inline void ffg_sat(struct ffg *g, struct ir_dst d, struct ir_src a) { 
 struct ffg_fog {
     struct ir_src color, param, sel;
     int depth_pos;
+    int depth_abs;                  /* FOG0's depth is OpenGL's signed eye z: |FOG0.x| */
 };
 void ffg_fog(struct ffg *g, u32 mode, const struct ffg_fog *c, s32 rgb);
 

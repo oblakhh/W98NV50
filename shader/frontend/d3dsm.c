@@ -1353,6 +1353,7 @@ static int epilogue_fog(struct fe *f)
     c.param = S(IR_FILE_BUMPENV, IR_AUX_FOG);
     c.sel = S(IR_FILE_BUMPENV, IR_AUX_FOGSEL);
     c.depth_pos = 1;
+    c.depth_abs = 0;
     ffg_fog(&g, f->o->ps_fog, &c, 0);
     if (g.err) { f->oom = g.err == 1 ? 1 : 2; return oom_err(f); }
     mark_generated(f, first);

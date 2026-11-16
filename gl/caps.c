@@ -21,6 +21,10 @@
  * be made, except that GL_EXTENSIONS does not name it. In the guest a
  * row's gltest case runs on a build that has the row (each row's commit,
  * prepared apart), and the row is kept only when it passes there.
+ *
+ * G10: GL_NV_fog_distance, GL_EXT_texture_filter_anisotropic and
+ * GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT wait in the pending tables the same
+ * way (their rows prepared on the local branch g10-caps).
  */
 #include "gl_int.h"
 
@@ -55,6 +59,9 @@ static const struct gl_limit limits[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
+    /* the TSC's largest anisotropy (7 << 20, the HAL's MaxAnisotropy 16):
+     * aniso/max (G10, host only so far) */
+    { GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 1, { (GLfloat)GL_ANISO_MAX, 0.0f }, "aniso/max" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
@@ -118,6 +125,15 @@ static const struct gl_ext exts[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    /* GL_FOG_DISTANCE_MODE_NV in glFog and glGet: EYE_RADIAL_NV,
+     * EYE_PLANE, EYE_PLANE_ABSOLUTE_NV (the default) through the
+     * generators' fog distance (ffmap.c); fogdist's scenes (G10, host
+     * only so far) */
+    { "GL_NV_fog_distance", "fogdist", NULL },
+    /* GL_TEXTURE_MAX_ANISOTROPY_EXT per texture into the TSC entry
+     * (tex.c aniso_of, with the driver's forced level), glGet and
+     * glGetTexParameter of it; aniso's scenes (G10, host only so far) */
+    { "GL_EXT_texture_filter_anisotropic", "aniso", NULL },
     { NULL, NULL, NULL },
 };
 

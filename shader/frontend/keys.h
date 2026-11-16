@@ -33,8 +33,8 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 4           /* bump on any change of key layout or meaning (3: ffps_key.dither,
-                                    * 4: ffps_key.ckey) */
+#define FF_KEY_VERSION 5           /* bump on any change of key layout or meaning (3: ffps_key.dither,
+                                    * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -183,7 +183,18 @@ enum ffvs_fog {
     FFVS_FOG_LINEAR,           /* FOG0 = vertex fog factor, D3DFOG_LINEAR */
     FFVS_FOG_EXP,              /* FOG0 = vertex fog factor, D3DFOG_EXP */
     FFVS_FOG_EXP2,             /* FOG0 = vertex fog factor, D3DFOG_EXP2 */
-    FFVS_FOG_DEPTH             /* table fog: FOG0 = |depth| (z or w, selected by a constant) */
+    FFVS_FOG_DEPTH             /* table fog: FOG0 = |depth| (z or w, selected by a constant), or OpenGL's
+                                * eye distance (fog_eye) */
+};
+
+/* ffvs_key.fog_eye: with FFVS_FOG_DEPTH, where FOG0's depth comes from.
+ * Direct3D: CLIP. OpenGL (ff_fog_distance): its eye-space fog distance
+ * (GL 1.1 section 3.10, GL_NV_fog_distance) */
+enum ffvs_fogeye {
+    FFVS_FOGEYE_CLIP = 0,      /* |zsel * z + wsel * w| of the clip position (Direct3D's table fog) */
+    FFVS_FOGEYE_Z,             /* the eye-space z as it is, signed: EYE_PLANE, and EYE_PLANE_ABSOLUTE with
+                                * the pixel program's absolute value (ffps_key.fog_abs) */
+    FFVS_FOGEYE_RADIAL         /* |eye xyz|, per vertex and interpolated (EYE_RADIAL_NV) */
 };
 
 /* ffvs_key.tc_gen[i]: D3DTSS_TCI_* >> 16 */
@@ -228,7 +239,7 @@ struct ffvs_key {
     u8 point_scale;            /* D3DRS_POINTSCALEENABLE (not for XYZRHW) */
     u8 clip_planes;            /* D3DRS_CLIPPLANEENABLE bits 0..7: CLIPDIST outputs (0 for XYZRHW) */
     u8 tc_out_mask;            /* bit i: write TEXCOORDi for stage i */
-    u8 pad0;
+    u8 fog_eye;                /* enum ffvs_fogeye: FFVS_FOG_DEPTH's source, 0 for Direct3D */
     u8 tc_gen[FF_MAX_STAGES];  /* enum ffvs_texgen, D3DTSS_TEXCOORDINDEX high word */
     u8 tc_src[FF_MAX_STAGES];  /* PASSTHRU: source TEXCOORD set, D3DTSS_TEXCOORDINDEX low word */
     u8 tc_dims[FF_MAX_STAGES]; /* PASSTHRU: components of that set in the declaration, 0 = absent */
@@ -281,7 +292,11 @@ struct ffps_key {
     u8 ckey;                       /* colour keying: stage 0's sample within [c[FFPS_C_CKEY_LO],
                                     * c[FFPS_C_CKEY_HI]) in all four channels discards the pixel
                                     * (D3DRS_COLORKEYENABLE with a source-keyed stage-0 texture) */
-    u8 pad0[1];
+    u8 fog_abs;                    /* table fog from FOG0: the depth is |FOG0.x|, taken per fragment
+                                    * (OpenGL's EYE_PLANE_ABSOLUTE: the vertex program passes the signed
+                                    * eye z, so that a primitive crossing the eye plane is not fogged by
+                                    * an interpolation of absolute values; Mesa st_nir_lower_fog). 0 for
+                                    * Direct3D */
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -383,6 +398,19 @@ u32 ff_fog_mode(const struct ff_d3d_state *s);
  * rt_dither when DITHERENABLE is on, else NONE; the FF pixel key's
  * `dither` and sh_parse_opts.ps_dither behind an application shader. */
 u32 ff_dither_mode(const struct ff_d3d_state *s);
+
+/* OpenGL's fog distance (gl/ffmap.c; GL 1.1 section 3.10 and
+ * GL_NV_fog_distance), applied to keys ff_build_keys made: the table fog
+ * they hold (FFVS_FOG_DEPTH with the fixed-function vertex program, from
+ * fog_table_mode) is then computed on the eye-space distance `mode`
+ * (FF_FOGDIST_*) instead of Direct3D's z or w. FF_FOGDIST_D3D, vertex fog,
+ * pre-transformed vertices and a pixel key behind an application vertex
+ * shader (fog_pos) are left as they are. Either key may be NULL. */
+#define FF_FOGDIST_D3D           0u     /* Direct3D's rules: the keys unchanged */
+#define FF_FOGDIST_EYE_PLANE_ABS 1u     /* |z_eye|, taken per fragment: GL's default (GL_EYE_PLANE_ABSOLUTE_NV) */
+#define FF_FOGDIST_EYE_PLANE     2u     /* z_eye, signed (GL_EYE_PLANE) */
+#define FF_FOGDIST_EYE_RADIAL    3u     /* |eye xyz| (GL_EYE_RADIAL_NV) */
+void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode);
 
 /* FNV-1a over the key bytes, for the program cache. */
 u32 ff_key_hash(const void *key, u32 size);

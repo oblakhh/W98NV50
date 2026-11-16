@@ -813,7 +813,8 @@ struct nv50_screen {
  * NV50_ESC_SETTINGS escape, T2; API 9), the
  * fan fan_mode and fan_fixed (the VxD, at load and at every SETTINGS_SET
  * that changes them, T4), nv50hal.dll aniso (at every Direct3D context,
- * and at most every 250 ms while drawing, T9) and fsaa (at every full-screen
+ * and at most every 250 ms while drawing, T9; nv50gl.dll the same since
+ * phase 8 G10, on GL's linear minification) and fsaa (at every full-screen
  * flip chain whose back buffers Direct3D draws into, T10). Fields marked reserved are
  * stored
  * as 0; a later API gives them a meaning in which 0 is the default (the

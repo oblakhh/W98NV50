@@ -14,6 +14,9 @@
  * vertex shader, from the fragment position input: d = |(pos.z * A + B) /
  * pos.w| with (A, B) = sel.xy chosen by the HAL (ir.h IR_AUX_FOGSEL),
  * which gives z_clip = z_ndc * w for an affine projection and w otherwise.
+ * OpenGL's fog distance (keys.h ff_fog_distance) comes through FOG0 too:
+ * the signed eye z, of which depth_abs takes the absolute value here, per
+ * fragment, or the radial distance.
  *
  * Portable C99 subset (CLAUDE.md rule 2).
  */
@@ -49,6 +52,7 @@ void ffg_fog(struct ffg *g, u32 mode, const struct ffg_fog *c, s32 rgb)
             s32 fs = ffg_in(g, IR_SEM_FOG, 0);
             g->m->inputs[fs].flags |= IR_IOF_SCALAR;
             d = ffg_rep(ffg_i(fs), FFG_X);
+            if (c->depth_abs) d = ffg_abs(d);     /* OpenGL's signed eye z, per fragment */
         }
         if (mode == SH_PS_FOG_LINEAR) {           /* (end - d) * scale */
             ffg_op2(g, IR_OP_ADD, ffg_dt(f, IR_MASK_X), ffg_rep(c->param, FFG_X), ffg_neg(d));

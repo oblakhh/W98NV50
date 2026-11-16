@@ -56,6 +56,7 @@ struct fake {
     u32 blits, bad_blits;           /* 2D blits carried out; refused (no memory behind an address, formats differ) */
     u32 m2mf;                       /* M2MF copies carried out (bad ones count in bad_blits) */
     struct fake_draw draw;          /* the last draw's vertex fetch */
+    u32 aniso;                      /* what gl_os.aniso answers: the driver's forced anisotropy */
     int in_draw;
 };
 

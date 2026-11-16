@@ -1005,6 +1005,19 @@ need it) draw right.
   `GL_NV_fog_distance`. **Not** `GL_S3_s3tc`, which the 1.41 source
   checks after the EXT name; the multiplayer 1.0 does not look for
   `GL_NV_fog_distance` either (the 1.41 multiplayer source does).
+  Read in the 1.41 single-player source for G10 (2026-11-16; the 1.0
+  binaries may differ): `GL_EXT_texture_filter_anisotropic` is found and
+  ignored whatever `r_ext_texture_filter_anisotropic` says ("always
+  ignored. unsupported.", `src/win32/win_glimp.c:1054-1073`; the only
+  call is `glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT)` behind a flag
+  it never sets, `tr_init.c:812-820`); `GL_NV_fog_distance` with
+  `r_ext_NV_fog_dist` 1 makes `R_Fog` set `GL_FOG_DISTANCE_MODE_NV` to
+  `r_nv_fogdist_mode` (default `GL_EYE_RADIAL_NV`; `GL_EYE_PLANE` and
+  `GL_EYE_PLANE_ABSOLUTE_NV` are taken by name, `tr_cmds.c:456-467`).
+  `R_Fog` (`tr_main.c:67-153`, with `r_wolffog`) sets the mode (default
+  `GL_LINEAR`), colour, density, `glHint(GL_FOG_HINT, ...)` from the
+  map's fog (default `GL_DONT_CARE`), start and end (`r_zfar` overrides
+  the end), then clears to the fog colour.
 - **Hardware table**, the lower-cased renderer string compared with:
   "geforce", "quadro", "radeon" (the 1.41 source sets
   `r_highQualityVideo` 1 for these), "matrox" (extensions off), "rage

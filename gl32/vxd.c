@@ -174,8 +174,8 @@ const struct nv50_settings *glv_settings(int now)
     }
     nv50_settings_clamp(&s);
     if (state != 1 || s.gen != cur.gen)
-        glv_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %lu fps (0 none)", (DWORD)s.gen,
-                (DWORD)s.vsync, (DWORD)s.fps_max);
+        glv_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %lu fps (0 none), anisotropy %lu "
+                "(0 application)", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_max, (DWORD)s.aniso);
     cur = s;
     state = 1;
     return &cur;
@@ -380,6 +380,15 @@ u64 glv_time_us(void)
     return os_time_us(NULL);
 }
 
+/* the tab's forced anisotropy (api.h nv50_settings.aniso), as nv50hal.dll
+ * takes it (hal32/d3d/texture.c: hal_settings(FALSE)->aniso): gl/ asks
+ * once a batch, the settings are read again at most every 250 ms */
+static u32 os_aniso(void *ctx)
+{
+    (void)ctx;
+    return glv_settings(0)->aniso;
+}
+
 void glv_os(struct gl_os *os)
 {
     ZeroMemory(os, sizeof *os);
@@ -394,4 +403,5 @@ void glv_os(struct gl_os *os)
     os->wait = os_wait;
     os->passed = os_passed;
     os->time_us = os_time_us;
+    os->aniso = os_aniso;
 }

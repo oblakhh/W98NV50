@@ -78,8 +78,9 @@ enum gl_cap {
     GLC_ALPHA_TEST = 0, GLC_BLEND, GLC_CULL_FACE, GLC_DEPTH_TEST, GLC_DITHER, GLC_SCISSOR_TEST,
     GLC_STENCIL_TEST, GLC_POLYGON_OFFSET_FILL, GLC_POLYGON_OFFSET_LINE, GLC_POLYGON_OFFSET_POINT,
     GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D, GLC_CLIP_PLANE0, GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5,
+    GLC_FOG,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
-    GLC_LIGHTING, GLC_FOG, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
+    GLC_LIGHTING, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
     GLC_COLOR_LOGIC_OP, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_TEXTURE_1D,
     GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
     GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_AUTO_NORMAL,
@@ -120,6 +121,12 @@ struct gl_state {
     GLenum draw_buffer, read_buffer;
     GLenum hint[5];                 /* PERSPECTIVE, POINT_SMOOTH, LINE_SMOOTH, POLYGON_SMOOTH, FOG */
     GLfloat clip[GL_CLIP_PLANES][4];/* glClipPlane's planes in eye coordinates (2.11) */
+    /* fog (3.10, table 6.8): the colour clamped as GL keeps it; the
+     * distance is GL_NV_fog_distance's mode (GL_EYE_PLANE_ABSOLUTE_NV
+     * without the extension: GL 1.1's |z_eye|) */
+    GLenum fog_mode, fog_dist;
+    GLfloat fog_density, fog_start, fog_end, fog_index;
+    GLfloat fog_color[4];
 };
 
 /* ------------------------------------------------------------ vertex arrays (arrays.c) */
@@ -153,6 +160,7 @@ struct gl_arr_copy {
 #define GL_TEX_LEVELS    13         /* levels of a 4096 x 4096 chain (G3D_TEX_MAX_LEVELS) */
 #define GL_TEX_MAX     4096         /* GL_MAX_TEXTURE_SIZE (caps.c: tex/max-size) */
 #define GL_TEX_HASH    1024         /* name buckets of a texture namespace */
+#define GL_ANISO_MAX     16         /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT: the TSC's largest (7 << 20; caps.c aniso/max) */
 #define GL_TIC_N       2048         /* TIC entries (g3d.h G3D_TXC_SIZE: 2048 of each) */
 #define GL_TSC_N       2048
 
@@ -183,6 +191,7 @@ struct gl_texobj {
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
     GLfloat border[4];
     GLfloat priority;
+    GLfloat max_aniso;              /* GL_TEXTURE_MAX_ANISOTROPY_EXT: 1 .. GL_ANISO_MAX */
     struct gl_tex_image img[GL_TEX_LEVELS];
     struct gl_bo bo;                /* the chain; handle 0: none */
     u32 w0, h0, nlvl;               /* the chain's level 0 and its levels */
@@ -193,7 +202,8 @@ struct gl_texobj {
     u32 complete_ver;
     u32 pver;                       /* bumped by every parameter change (the TSC entry) */
     s32 tic;                        /* its TIC entry, -1: none (gl_tic_slot) */
-    u32 tsc, tsc_gen, tsc_pver;     /* its TSC entry while tsc_gen and tsc_pver hold */
+    u32 tsc, tsc_gen, tsc_pver;     /* its TSC entry while tsc_gen, tsc_pver and tsc_force hold */
+    u32 tsc_force;                  /* gl_scr.aniso_force when the entry was made */
     u32 batch;                      /* the last batch (gl_scr.batch) a draw or an upload used it in */
 };
 
@@ -331,12 +341,15 @@ struct gl_screen {
     u32 ntsc, tsc_gen;
     s32 bound_tic[GL_TEX_UNITS], bound_tsc[GL_TEX_UNITS];   /* -1: unknown */
     int tex_flush;                  /* TIC/TSC entries or texels written since the last g3d_tex_flush */
+    u32 aniso_force;                /* the driver's forced anisotropy (gl_os.aniso): 0, 2, 4, 8, 16 */
+    u32 aniso_batch;                /* the batch it was last asked in */
     struct gl_dfree *dfree;
     u32 ndfree, capdfree;
     u32 ntex;                       /* texture objects alive */
     /* logs */
     u8 stub_logged[GL_E_COUNT];
     u64 cap_logged;                 /* glEnable of a cap not drawn yet: logged once (bit per cap) */
+    u8 hint_logged;                 /* glHint of a mode gl/ does not follow: logged once (bit per target) */
 };
 
 extern struct gl_screen gl_scr;
@@ -504,6 +517,9 @@ void gl_tex_env_stage(GLenum mode, u32 base, struct ff_tss *t);
 
 /* GL state -> the generators' D3D-style state block (shader/frontend/keys.h) */
 void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
+/* ... and the program keys of a draw: the state block's keys with GL's
+ * fog distance (keys.h ff_fog_distance) */
+void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_key *pk);
 /* the fixed-function vertex program's constants (shader/frontend/ffconst.h),
  * k[0 .. nvec) */
 void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec);
