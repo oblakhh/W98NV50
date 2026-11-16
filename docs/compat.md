@@ -72,7 +72,8 @@ unless a section says otherwise.
 | Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM (phase 8 G10): intro, first level, a multiplayer map; `checkpoint` needs the multiplayer patch; the owner's look missing | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10) |
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs in the VM (phase 8 G18): the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; the owner's look missing | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18) |
-| The OpenGL renderers of the UT2003 demo and Deus Ex | OpenGL | read on the host (phase 8 G15), not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
+| The UT2003 demo's OpenGL renderer | OpenGL | runs its benchmarks in the VM (phase 8 G22); the owner's look missing | [UT2003 demo, OpenGL](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm-phase-8-g22) |
+| The OpenGL renderers of the UT2003 demo and Deus Ex | OpenGL | read on the host (phase 8 G15); Deus Ex's not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -743,8 +744,16 @@ the games disk.
   Antalus with 12 bots: 157.7 / 241.7 / 531.9 fps, no FAULT, no [E].
   The batch files return at once under COMMAND.COM (Windows programs do
   not block it): wait for `Benchmark\Results\avgfps-*.log`.
+- **The botmatch number above is not a frame rate to compare with**:
+  that run's log has `CPU Speed=25759.364695 MHz` (the game's timer
+  calibration, eight times the fly-by run's 3204 MHz minutes before),
+  and the same benchmark gives 131 to 136 fps on 2026-11-16 (four runs,
+  `CPU Speed=3202.7 MHz`, the fly-by 249 to 250 on the same day). The
+  benchmark renders 2310 frames at a fixed step (77 s at 30 frames a
+  game second) whatever the frame rate.
 - Its OpenGL renderer, read on the host: [OpenGL in the owner's
-  games](#opengl-in-the-owners-games-phase-8-g15).
+  games](#opengl-in-the-owners-games-phase-8-g15); run in the VM:
+  [below](#unreal-tournament-2003-demo-2206-with-its-opengl-renderer-in-the-vm-phase-8-g22).
 
 ## OpenGL in the owner's games (phase 8 G15)
 
@@ -1369,6 +1378,121 @@ family) was not started.
   `texture_env_dot3`, no `GL_EXT_texture_env_combine` (only the ARB
   name), no compiled vertex arrays, no anisotropy, no swap control.
   "The OpenGL renderer doesn't support running the Editor."
+
+### Unreal Tournament 2003 demo 2206 with its OpenGL renderer in the VM (phase 8 G22)
+
+**State: the demo's fly-by and botmatch benchmarks on Antalus and a
+ten-minute botmatch run to their end with the OpenGL renderer, the
+picture is Direct3D's as far as
+screenshots show, the ICD's log has no entry without an implementation
+and no GL error; the owner's look and a played match are missing (gate
+8.9).** Card B through nv50gl.dll in the VM, 2026-11-16, 1024x768x32,
+the driver's vsync setting off and no frame limit.
+
+**How it was run.** The demo is installed in `C:\UT2003Demo` (since
+2026-11-07, the owner's; nothing was installed for this). The benchmark
+batch files' command lines (`Benchmark\flyby-antalus.bat`,
+`botmatch-antalus.bat`) were given to `System\UT2003.exe` from nvagent
+with the working directory `Benchmark`, plus `-ini=G21.ini
+-userini=G21User.ini`: copies of the owner's `UT2003.ini` and `User.ini`
+in `System`, the first with `RenderDevice=OpenGLDrv.OpenGLRenderDevice`
+instead of `D3DDrv.D3DRenderDevice` for the OpenGL runs and unchanged
+for the Direct3D ones. The owner's two files are never written that way
+(compared byte for byte after the runs); the game still writes
+`UT2003.log`, `Benchmark\benchmark.log`, `lowframerate.log` and a file
+each into `Benchmark\Results`, `Logs` and `CSVs` per run: the three
+logs were put back from copies and the new files deleted (the listings
+as before). The run script and its output are in the gitignored
+`tmp/g21/ut2003/`.
+
+**What the renderer picks.** `ChoosePixelFormat` gives it format 1 ("C32
+RGB888 Z24 S8"). It logs "Device supports:" for `GL_EXT_bgra`,
+`GL_ARB_texture_cube_map`, `GL_ARB_texture_env_combine`,
+`GL_NV_texture_env_combine4`, `GL_EXT_texture_lod_bias`,
+`GL_ARB_multitexture`, and "WARNING: OpenGL renderer relies on DXTC/S3TC
+support for good performance." (no S3TC here, the plan's D4; its
+textures come uncompressed). No vertex-buffer extension is offered, so
+it draws from client arrays: `glDrawRangeElements` only, no `glBegin`.
+It uses two texture units (the reported maximum).
+
+**What it asked for that was missing** (the ICD's log line for the first
+GL error of an entry, G18), each built with a host test and a scene:
+
+- `glEnable(GL_RESCALE_NORMAL)` (0x803A) without GL 1.2 or the extension:
+  `GL_EXT_rescale_normal` is implemented and reported (the factor in the
+  normal matrix's constants; `light/rescale`).
+- `glTexParameteri(..., GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)` (0x8072)
+  on its cube maps without GL 1.2: taken, kept and answered while
+  `GL_ARB_texture_cube_map` is reported; nothing wraps along r
+  (`cube/wrap-r`).
+
+Before the two, the game's log had "OpenGL Error: GL_INVALID_ENUM
+(UOpenGLRenderDevice::Unlock)" once a frame (2313 lines) and the picture
+was already right as far as seen; after them none. No "not implemented"
+line in any run.
+
+**What it draws** (the context's last log lines, per frame of the 2310):
+257 array draws in the fly-by and 322 in the botmatch, 65 K and 98 K
+vertices in the draws' ranges, 96 K and 149 K indices, 2.4 and 3.6 MiB
+of vertices copied into the ring; 29 and 76 changes of the bound
+programs a frame; 81 vertex and 37 pixel programs in a fly-by (the
+largest vertex program 450 instructions: its lights); in a botmatch
+the program cache is reset once ("after 128 programs") and goes on. Lighting, coordinate generation with the texture
+matrix, projectors and the combine environments (MODULATE at twice,
+INTERPOLATE, ADD among them) all come through the generated programs.
+It calls `glFinish` once a frame.
+
+**Frame rates** (min / average / max of the benchmark's own line, runs
+back to back on the same boot, host load average 1.5 to 3.8 with the
+owner's capture viewer running; the minimum is the level's start):
+
+| Benchmark | OpenGL, first | OpenGL, since the batch is kicked while the frame is made | Direct3D |
+| --- | --- | --- | --- |
+| fly-by Antalus | 134.2, 135.8, 133.8 | 197.1, 198.9, 196.5 | 249.5, 250.4, 249.3 |
+| botmatch Antalus, 12 bots | 81.0, 80.4, 79.2 | 115.5, 115.3 | 133.2, 130.7, 133.4, 136.5 |
+
+- **The first numbers were a wait**: a sampling profile of the guest
+  (`tools/vm/eipsample.py`, 480 samples over 12 s of the fly-by) had
+  47.7 % of the CPU's time in the ICD's fence wait, 10.2 % in `memcpy`
+  (the vertex copies), 6.2 % in the array draw, 24 % outside the ICD.
+  The wait was `glFinish`'s: `gl/` handed a frame's commands to the GPU
+  only at the swap or at a glFinish, so the GPU drew the frame while the
+  CPU waited for it. Since 2026-11-16 a batch goes to the GPU after the
+  draw that fills 4096 words (`gl_draw_done`); the same profile then has
+  15.6 % in the wait, 14.7 % in `memcpy`, 10.3 % in the draw.
+- **What is left against Direct3D** (79 % of its fly-by, 86 % of its
+  botmatch): the cost of copying every draw's vertices and indices, the
+  rest of glFinish's wait, the swap's copy where Direct3D flips. Direct3D
+  copies too (the DX8 runtime keeps this game's buffers in system memory;
+  `hal32/d3d/draw.c` `copy_streams` copies each draw's range into its
+  ring, indices inline), only more cheaply: an SSE2 copy without a
+  read-back, reuse within one DrawPrimitives2 call, bindings kept. Steps
+  and measurements: docs/plans/gl-perf-plan.md (2026-11-16; GP0 measure,
+  GP1 drop gl/'s per-copy read-back through BAR1, then the HAL's copy and
+  kept bindings). `GL_NV_vertex_array_range` is deferred until those are
+  measured (the lead, after the plan's D1).
+- A screenshot taken through GDI during a run costs frames: runs with
+  four to six screenshots gave 113 to 152 (OpenGL) and 198 to 211
+  (Direct3D) in the fly-by; the table's runs have none.
+
+**The picture.** Screenshots of both renderers at about the same places
+of the fly-by and of the botmatch (the same bots at the same spots: the
+benchmark is deterministic by frame) show the same lighting on terrain,
+rocks, trees and players, the sky, the beams, the pickups' glow and the
+name tags; nothing missing, black or untextured in some thirty
+screenshots (`tmp/g21/ut2003/*-sheet.png`). Not
+looked at pixel by pixel (the frames are not the same instants), not in
+motion, no menu, no played match, no other map, not 16 bpp, not a
+window.
+
+**Ten minutes.** The botmatch's command line without `-benchmark` (real
+time, sound on, the attract camera following the twelve bots) for 610 s,
+ended with `exit` at the console: 73938 frames (121 a second), each
+swap copied, none dropped; 27.4 million array draws, 5.6 million program
+changes, the program cache reset twice; no GL error, no entry without an
+implementation, no `FAULT`, no fence timeout, no `[E]` line of the
+core; ten screenshots a minute apart show the match, the kill messages
+and the spectator's bar (`tmp/g21/ut2003/l1-sheet.png`).
 
 ### Deus Ex 1.112fm: the OpenGL renderer (not on the plan's list)
 

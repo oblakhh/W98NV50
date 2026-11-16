@@ -1590,6 +1590,17 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   `glHint` keeps every GL 1.1 target and follows none (fog per pixel,
   perspective-correct interpolation whatever it says), logging a mode
   not followed once.
+- **When a batch goes to the GPU** (G22, 2026-11-16): at the swap, at
+  glFlush and glFinish, when the pushbuffer or the vertex ring needs it,
+  and after the draw that brings the commands not yet handed over to
+  `GL_KICK_WORDS` (4096; `gl_draw_done` in `context.c`, called at the end
+  of an array draw and of a glBegin draw), so that the GPU draws while
+  the program makes the rest of its frame. Without the last, a program
+  that calls glFinish every frame (Unreal Tournament 2003, Quake III)
+  had the GPU idle while it made the frame and waited while the GPU drew
+  it. A context's end logs what it drew and the process's kicks, ring
+  segments and fence waits by who asked ("context drew: ...", "the
+  process so far: ...").
 - **Lighting** (G21, 2026-11-16; GL 1.1 2.13, for Unreal Tournament
   2003). `light.c` keeps glLight, glLightModel, glMaterial and
   glColorMaterial's state (tables 6.9-6.11): a light's position through
@@ -1632,13 +1643,20 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   draw's coordinates (`gl_ffmap_src`: the immediate mode's, an array of
   four components, the current coordinates). Texture coordinate arrays
   are fetched with all their components.
-- **Cube maps** (G21, `GL_ARB_texture_cube_map`, pending): each unit has
+- **Cube maps** (G21, `GL_ARB_texture_cube_map`): each unit has
   a cube map binding beside its 2D one (a default cube map per context)
   and an enable that wins over GL_TEXTURE_2D; a cube texture object has
   six faces' images and one allocation of six chains in `g3d_tex`'s cube
   layout (each face one face stride on), a TIC entry of target CUBE and a
   sampler clamping every axis (`G3D_SAMPLER_CUBE`); an incomplete cube
-  map (the extension's cube completeness) leaves the unit off.
+  map (the extension's cube completeness, per face with G18's base and
+  maximum level) leaves the unit off. `GL_TEXTURE_WRAP_R` (GL 1.2) is
+  kept and answered while the extension is reported: Unreal Tournament
+  2003 sets it on its cube maps.
+- **`GL_EXT_rescale_normal`** (G22): the factor 1 / sqrt(m31^2 + m32^2 +
+  m33^2) of the inverse modelview is multiplied into the normal matrix's
+  constants (`ffmap.c` `normal_matrix`); the generated programs and
+  their keys are the ones without it.
 - **Anisotropic filtering** (G10, `GL_EXT_texture_filter_anisotropic`):
   `GL_TEXTURE_MAX_ANISOTROPY_EXT` per texture into the TSC entry through
   `g3d_tsc_entry`'s `max_aniso` (16 at most), on a linear minification
@@ -1660,9 +1678,11 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   `GL_MAX_CLIP_PLANES` 6. G10's waited there (their rows on the local
   branch `g10-caps`) and are reported since 2026-11-16:
   `GL_NV_fog_distance`, `GL_EXT_texture_filter_anisotropic` and
-  `GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT` 16. G21's wait there (2026-11-16,
-  their rows on the local branch `g21-caps`): `GL_MAX_LIGHTS` 8,
-  `GL_ARB_texture_cube_map` and `GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB` 2048.
+  `GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT` 16. G21's waited there (their
+  rows on the local branch `g21-caps`) and are reported since
+  2026-11-16: `GL_MAX_LIGHTS` 8, `GL_ARB_texture_cube_map` and
+  `GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB` 2048; G22's
+  `GL_EXT_rescale_normal` likewise.
 
 **The shell, `gl32/`** (what Windows asks of an ICD; what `OPENGL32.DLL`
 really does is docs/ddi/runtime.md 15a):

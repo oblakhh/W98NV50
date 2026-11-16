@@ -429,20 +429,46 @@ Also in this track:
 ## 6. OpenGL (`gl/`, phase 8)
 
 Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
-G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G18 and
-G21's host part (2026-11-16) left open:
+G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G18, G21
+and G22 (2026-11-16) left open:
 
-- **G21 waits for the card and the guest** (lighting, coordinate
-  generation, the texture matrix, cube maps; written and tested on the
-  host 2026-11-16): `gl-gpu light material texgen texmat cube` on a card
-  (the generated programs' new paths: OpenGL's lighting rules,
-  per-component generation, COUNT4 with PROJECTED, cube sampling of
-  gl/'s cube textures, the 64-byte immediate layout and normal arrays
-  through the vertex fetch, a 2048 cube map), then `gltest` of the same
-  groups on a build with the three rows of the local branch `g21-caps`
-  (GL_MAX_LIGHTS, GL_ARB_texture_cube_map, its size limit); each row
-  stays only when both pass. Then Unreal Tournament 2003's demo in
-  OpenGL mode (G22): its lighting, projectors and specular cube maps.
+- **Unreal Tournament 2003's OpenGL renderer, what is not done or not
+  looked at** (G22, docs/compat.md): the owner's look and the i3 (gate
+  8.9); a played match, the menus, other maps, a window, 16 bpp; its
+  detail settings other than the owner's ini. The full game is not
+  supplied.
+- **The vertex copies** (G22): every array draw copies the vertices of
+  its range and sends its indices inline (Unreal Tournament 2003's
+  fly-by: 2.4 MiB and 96 K indices a frame, 15 % of the CPU's time in
+  `memcpy` and 10 % in the draw's loops by `eipsample.py`). The demo
+  would use `GL_NV_vertex_array_range` with `wglAllocateMemoryNV` (the
+  plan's 5.2: offered only if a game refuses without); with it the
+  arrays would lie in memory the GPU fetches from. It is the known step
+  between the OpenGL renderer's 197 and 115 fps and Direct3D's 249 and
+  133; not designed.
+- **glFinish waits for everything sent** (G22): Unreal Tournament 2003
+  and Quake III call it every frame; since `gl_draw_done` the wait is
+  what the GPU has left of the frame (15.6 % of the CPU's time in the
+  fly-by). Treating a per-frame glFinish before a swap as a flush would
+  remove it and is not GL; left as it is.
+- **`GL_KICK_WORDS` (4096) is a first value** (G22): not varied. The
+  two Unreal engines and Quake III gained 20 to 47 % with it; no program
+  was found to lose.
+- **A mipmapped cube map is not judged on the card or in the guest**
+  (G21): the `cube` scenes sample level 0; the levels of each face are
+  the host tests' alone. Cube maps with `GL_TEXTURE_BASE_LEVEL` and
+  `GL_TEXTURE_MAX_LEVEL` (G18's parameters, merged per face) have no
+  test of their own.
+- **GL_TEXTURE_WRAP_R is taken without GL 1.2** (G22, gl/tex.c): while
+  `GL_ARB_texture_cube_map` is reported, on the 2D and the cube target,
+  kept and answered, used by nothing (Unreal Tournament 2003 sets it on
+  its cube maps). GL 1.1 has no such parameter, so a program probing for
+  GL_INVALID_ENUM would see a GL 1.2 answer under a 1.1 version string.
+- **The Direct3D botmatch number of 2026-11-15 for the UT2003 demo
+  (241.7 fps) is not usable** (G22, docs/compat.md): that run's game
+  timer was calibrated at 25759 MHz. Why the game's calibration came out
+  eight times too high once is not known (the VM's clocks, 5.18 of
+  docs/environment.md).
 - **Two-sided lighting is not drawn** (G21): GL_LIGHT_MODEL_TWO_SIDE is
   kept and answered, logged once; both faces are lit with the front
   material and the normal as given. It needs a back colour output in
@@ -465,8 +491,8 @@ G21's host part (2026-11-16) left open:
   the next enabled target with a complete texture (gl-ref's known
   `cube/incomplete-2d`). What NVIDIA's drivers of 2003 did is not known
   here.
-- **GL_RESCALE_NORMAL (GL 1.2) and GL_LIGHT_MODEL_COLOR_CONTROL (GL
-  1.2's separate specular colour)** are refused (GL_INVALID_ENUM); the
+- **GL_LIGHT_MODEL_COLOR_CONTROL (GL 1.2's separate specular colour)**
+  is refused (GL_INVALID_ENUM; `GL_EXT_rescale_normal` is in since G22); the
   generator's single colour (`FFVS_GLL_SUMSPEC`) is a key bit apart, so
   the separate colour is a small step when a program asks.
 
@@ -539,7 +565,11 @@ G21's host part (2026-11-16) left open:
   (G12/G21) changes both files at the same time. Unreal Tournament's
   later renderer runs with two (lightmaps in one pass); its fog in one
   pass (combine4 on a third unit) and its one-pass detail textures (a
-  fourth) stay off. Next after G12's merge, with scene group `mtex4`.
+  fourth) stay off. G21 is merged since 2026-11-16 (it added a 64-byte
+  layout with two sets of four coordinates), so this is free to start,
+  with scene group `mtex4`, which gate 8.9 names: Unreal Tournament
+  2003's demo ran on two units (its `MaxTextureUnits=8` cut to the
+  reported 2; more passes than Direct3D's renderer needs).
 - **Combine (G18), what is not done or not judged**: the EXT extension's
   limits on the operands (its Arg2 only from the alpha) are not enforced:
   the ARB one's set is taken under both names. `GL_TEXTUREn_ARB` as a

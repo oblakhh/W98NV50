@@ -147,8 +147,20 @@ of G11-G16): the combine texture environment
 their scenes passed on card B and in the VM; Unreal Tournament 436 with
 its OpenGL renderer plays its intro fly-by and a botmatch in the VM
 (`docs/compat.md`); `gl-gpu` 855 checks, `gltest` 1025 (1026 at 16 bpp),
-0 failures. Gate 8.7 waits for the owner's look. Next: the owner's look
-at gates 8.1-8.4; then G13, the bare-metal kit and the soak (gate 8.5).
+0 failures. Gate 8.7 waits for the owner's look. G21 and G22's runs in
+the VM are done (2026-11-16, ahead of G11-G16): GL lighting, coordinate
+generation, the texture matrix with projected coordinates and cube maps,
+merged with G18's side of the shared generator keys, reported after
+their scenes passed on card B and in the VM (`GL_MAX_LIGHTS`,
+`GL_ARB_texture_cube_map` with its size limit, `GL_EXT_rescale_normal`);
+the Unreal Tournament 2003 demo's OpenGL renderer runs its fly-by and
+botmatch benchmarks in the VM at 197 and 115 fps against Direct3D's 249
+and 133 (`docs/compat.md`); a batch goes to the GPU while the frame is
+made, which raised Quake III's `demo four` to 285-290 fps and Unreal
+Tournament's fly-by to 225-227; `gl-gpu` 981 checks, `gltest` 1151 (1152
+at 16 bpp), 0 failures. Gate 8.9 waits for the owner's look and the i3.
+Next: the owner's look at gates 8.1-8.4, 8.7 and 8.9; then G13, the
+bare-metal kit and the soak (gate 8.5).
 
 ## Decisions that shape the order
 
