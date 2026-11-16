@@ -14,15 +14,16 @@
  * the indices go inline into the pushbuffer less sub (VB_ELEMENT_U32, or
  * pairs in VB_ELEMENT_U16 for byte and short indices), as the HAL sends
  * them. An array the hardware can fetch as it is (floats of 2 or 3
- * positions, 2 or 3 texture coordinates of which it takes 2, colours in 4
+ * positions, 2 to 4 texture coordinates, 3 of a normal (G21), colours in 4
  * unsigned bytes in RGBA order; 4-byte aligned, a stride below 4 KiB) is
  * copied byte for byte at the client's stride, and arrays interleaved in
  * one block are copied once; every other is converted on the CPU: a
  * position to 3 floats (4 components divided by w, as glVertex4 is,
  * imm.c), a colour to 4 bytes as glColor rounds it (table 2.6 and the
- * clamp of 2.13.9), texture coordinates to s and t (divided by q).
- * Only the formats the HAL fetches on the card are used: 32-bit floats of
- * 2 and 3 components and 8_8_8_8 UNORM. An input whose array is off takes
+ * clamp of 2.13.9), a normal to 3 floats (table 2.6), texture coordinates
+ * to s, t, r, q (G21: an array of four is divided by q per fragment,
+ * ffmap.c). Only the formats the card fetches for gl/ or the HAL are
+ * used: 32-bit floats of 2 to 4 components and 8_8_8_8 UNORM. An input whose array is off takes
  * the current value as a constant attribute (VTX_ATTR, the HAL's way for a
  * missing diffuse colour); without the vertex array nothing is drawn
  * (2.8).
@@ -53,6 +54,7 @@
 
 #define FMT_F2  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_F3  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
+#define FMT_F4  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_UB4 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)   /* R, G, B, A */
 #define FMT_CONST 0x7e080010u           /* FLOAT 32_32_32_32 CONST: the latest VTX_ATTR value (g3d_init) */
 
@@ -495,9 +497,11 @@ static u32 raw_fmt(s32 a, const struct gl_array *r, u32 *esize)
         *esize = 12;
         return FMT_F3;
     }
-    if (a >= GL_ARR_TEX0 && r->type == GL_FLOAT && (r->size == 2 || r->size == 3)) {
-        *esize = 8;                     /* s and t: the 2D texture's coordinates; r is not read */
-        return FMT_F2;
+    if (a >= GL_ARR_TEX0 && r->type == GL_FLOAT && r->size >= 2) {
+        /* every component given: the fetch fills the rest with (0, 0, 0, 1),
+         * GL's own (G21: r for cube maps and the texture matrix, q projected) */
+        *esize = (u32)r->size * 4;
+        return r->size == 2 ? FMT_F2 : r->size == 3 ? FMT_F3 : FMT_F4;
     }
     return 0;
 }
@@ -507,8 +511,8 @@ static u32 conv_fmt(s32 a, u32 *esize)
 {
     if (a == GL_ARR_VERTEX || a == GL_ARR_NORMAL) { *esize = 12; return FMT_F3; }
     if (a == GL_ARR_COLOR) { *esize = 4; return FMT_UB4; }
-    *esize = 8;
-    return FMT_F2;
+    *esize = 16;                        /* texture coordinates: s, t, r, q as floats */
+    return FMT_F4;
 }
 
 /* elements [sub, sub + n) of array a converted into the ring */
@@ -532,9 +536,9 @@ static int convert(struct gl_context *c, s32 a, u32 sub, u32 n, struct src *s)
         } else if (a == GL_ARR_COLOR) {
             fetch_color(r, sub + i, dst);
         } else {
-            GLfloat v[2];
-            fetch_tc(r, sub + i, v);
-            memcpy(dst, v, 8);
+            GLfloat v[4];
+            fetch(r, sub + i, 0, v);    /* (s, t, r, q) with GL's (0, 0, 0, 1) where the array has none */
+            memcpy(dst, v, 16);
         }
     }
     (void)*(volatile u8 *)(dst - 1);    /* the copy lands before the kick's write */
@@ -630,7 +634,7 @@ static u64 copy_bytes(const struct gl_context *c, const struct sh_nv50_info *vi,
         r = &c->arr[a];
         if (lockable && (c->lock_mask & (1u << a))) n = c->lock_count;
         if (raw_fmt(a, r, &esize)) total += (u64)n * r->step + 256;
-        else total += (u64)n * 12 + 256;
+        else total += (u64)n * 16 + 256;
     }
     return total;
 }
@@ -663,15 +667,9 @@ static void expand_vtx(struct gl_context *c, u32 slot, GLenum itype, const void 
         } else {
             memcpy(v->nrm, c->normal, sizeof v->nrm);
         }
-        for (u = 0; u < GL_TEX_UNITS; u++) {      /* s and t as the compact layout has them */
-            if (c->arr[GL_ARR_TEX0 + u].on) {
-                fetch_tc(&c->arr[GL_ARR_TEX0 + u], e, v->tc[u]);
-            } else {
-                v->tc[u][0] = c->tcv[u][0];
-                v->tc[u][1] = c->tcv[u][1];
-            }
-            v->tc[u][2] = 0.0f;
-            v->tc[u][3] = 1.0f;
+        for (u = 0; u < GL_TEX_UNITS; u++) {      /* all four, as imm.c's wide vertices */
+            if (c->arr[GL_ARR_TEX0 + u].on) fetch(&c->arr[GL_ARR_TEX0 + u], e, 0, v->tc[u]);
+            else memcpy(v->tc[u], c->tc[u], sizeof v->tc[u]);
         }
     } else {
         struct gl_vtx *v = (struct gl_vtx *)c->vbuf + slot;
@@ -702,7 +700,7 @@ static void expand(struct gl_context *c, GLenum mode, u32 count, GLenum itype, c
 {
     u32 max, unit = 1, overlap = 0, start = 0, n, i;
     GLenum prim = mode;
-    c->imm_wide = gl_ffmap_needs(c) != 0;  /* the layout glBegin would take (imm.c) */
+    c->imm_wide = gl_ffmap_needs(c) != 0 || c->src_q;  /* the layout glBegin would take (imm.c) */
     max = (c->imm_wide ? GL_VTXW_MAX : GL_VTX_MAX) & ~3u;
     if (!(c->logged & GL_LOG_ARRBIG)) {
         c->logged |= GL_LOG_ARRBIG;
@@ -838,6 +836,16 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
             }
         }
     }
+    /* the units whose q may not be 1: an array of four components, or the
+     * current coordinates where the array is off (projected, ffmap.c) */
+    {
+        u32 u, q = 0;
+        for (u = 0; u < GL_TEX_UNITS; u++) {
+            const struct gl_array *r = &c->arr[GL_ARR_TEX0 + u];
+            if (r->on ? r->size == 4 : c->tc[u][3] != 1.0f) q |= 1u << u;
+        }
+        gl_ffmap_src(c, q);
+    }
     if (!gl_validate(c)) return;
     vp = gl_scr.vp;
     lockable = c->locked && lo >= c->lock_first && hi < c->lock_first + c->lock_count;
@@ -865,8 +873,7 @@ static void draw(struct gl_context *c, GLenum mode, u32 count, GLenum itype, con
             } else if (a == GL_ARR_NORMAL) {
                 memcpy(s->k, c->normal, sizeof c->normal);
             } else if (a >= GL_ARR_TEX0) {
-                s->k[0] = c->tcv[a - GL_ARR_TEX0][0];
-                s->k[1] = c->tcv[a - GL_ARR_TEX0][1];
+                memcpy(s->k, c->tc[a - GL_ARR_TEX0], sizeof s->k);   /* all four: projected where q is not 1 */
             }
             continue;
         }

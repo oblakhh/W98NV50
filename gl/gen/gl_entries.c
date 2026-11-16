@@ -1094,32 +1094,38 @@ static void GLAPIENTRY e_TexEnviv(GLenum target, GLenum pname, const GLint *para
 
 static void GLAPIENTRY e_TexGend(GLenum coord, GLenum pname, GLdouble param)
 {
-    gl_stub_hit(GL_E_TexGend);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexGend(c, coord, pname, param);
 }
 
 static void GLAPIENTRY e_TexGendv(GLenum coord, GLenum pname, const GLdouble *params)
 {
-    gl_stub_hit(GL_E_TexGendv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexGendv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_TexGenf(GLenum coord, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_TexGenf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexGenf(c, coord, pname, param);
 }
 
 static void GLAPIENTRY e_TexGenfv(GLenum coord, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_TexGenfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexGenfv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_TexGeni(GLenum coord, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_TexGeni);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexGeni(c, coord, pname, param);
 }
 
 static void GLAPIENTRY e_TexGeniv(GLenum coord, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_TexGeniv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_TexGeniv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_FeedbackBuffer(GLsizei size, GLenum type, GLfloat *buffer)
@@ -1577,17 +1583,20 @@ static void GLAPIENTRY e_GetTexEnviv(GLenum target, GLenum pname, GLint *params)
 
 static void GLAPIENTRY e_GetTexGendv(GLenum coord, GLenum pname, GLdouble *params)
 {
-    gl_stub_hit(GL_E_GetTexGendv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetTexGendv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexGenfv(GLenum coord, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetTexGenfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetTexGenfv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexGeniv(GLenum coord, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetTexGeniv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetTexGeniv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexImage(GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels)
@@ -2599,10 +2608,10 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
-    1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1,
+    1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1,
     1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0,
 };

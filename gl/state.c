@@ -40,6 +40,7 @@ void gl_state_init(struct gl_context *c)
     s->fog_end = 1.0f;
     s->fog_dist = GL_EYE_PLANE_ABSOLUTE_NV;
     gl_light_state_init(s);             /* tables 6.9-6.11 */
+    gl_texgen_state_init(s);            /* table 6.14 */
 }
 
 int gl_cap_index(GLenum cap)
@@ -92,6 +93,8 @@ static u32 cap_dirty(int cap)
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
     case GLC_LIGHTING: case GLC_NORMALIZE: case GLC_COLOR_MATERIAL:
         return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c: the lights, the material sources, their constants */
+    case GLC_TEXTURE_GEN_S: case GLC_TEXTURE_GEN_T: case GLC_TEXTURE_GEN_R: case GLC_TEXTURE_GEN_Q:
+        return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c: the generated components, their planes */
     default:
         if (cap >= GLC_CLIP_PLANE0 && cap <= GLC_CLIP_PLANE5) return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c */
         if (cap >= GLC_LIGHT0 && cap <= GLC_LIGHT7) return GL_D_PROG | GL_D_VSCONST;

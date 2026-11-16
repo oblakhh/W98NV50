@@ -423,6 +423,17 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_COLOR_MATERIAL_FACE            0x0B55
 #define GL_COLOR_MATERIAL_PARAMETER       0x0B56
 
+/* texture coordinate generation (2.10.4; GL_EYE_PLANE is with the fog modes) */
+#define GL_S                              0x2000
+#define GL_T                              0x2001
+#define GL_R                              0x2002
+#define GL_Q                              0x2003
+#define GL_EYE_LINEAR                     0x2400
+#define GL_OBJECT_LINEAR                  0x2401
+#define GL_SPHERE_MAP                     0x2402
+#define GL_TEXTURE_GEN_MODE               0x2500
+#define GL_OBJECT_PLANE                   0x2501
+
 /* fog modes (3.10; GL_LINEAR is the filter's) */
 #define GL_EXP                            0x0800
 #define GL_EXP2                           0x0801

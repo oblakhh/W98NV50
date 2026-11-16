@@ -742,6 +742,12 @@ void gli_TexEnvf(struct gl_context *c, GLenum target, GLenum pname, GLfloat para
 void gli_TexEnvfv(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *params);
 void gli_TexEnvi(struct gl_context *c, GLenum target, GLenum pname, GLint param);
 void gli_TexEnviv(struct gl_context *c, GLenum target, GLenum pname, const GLint *params);
+void gli_TexGend(struct gl_context *c, GLenum coord, GLenum pname, GLdouble param);
+void gli_TexGendv(struct gl_context *c, GLenum coord, GLenum pname, const GLdouble *params);
+void gli_TexGenf(struct gl_context *c, GLenum coord, GLenum pname, GLfloat param);
+void gli_TexGenfv(struct gl_context *c, GLenum coord, GLenum pname, const GLfloat *params);
+void gli_TexGeni(struct gl_context *c, GLenum coord, GLenum pname, GLint param);
+void gli_TexGeniv(struct gl_context *c, GLenum coord, GLenum pname, const GLint *params);
 void gli_DrawBuffer(struct gl_context *c, GLenum mode);
 void gli_Clear(struct gl_context *c, GLbitfield mask);
 void gli_ClearColor(struct gl_context *c, GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha);
@@ -773,6 +779,9 @@ void gli_GetLightiv(struct gl_context *c, GLenum light, GLenum pname, GLint *par
 void gli_GetMaterialfv(struct gl_context *c, GLenum face, GLenum pname, GLfloat *params);
 void gli_GetMaterialiv(struct gl_context *c, GLenum face, GLenum pname, GLint *params);
 const GLubyte * gli_GetString(struct gl_context *c, GLenum name);
+void gli_GetTexGendv(struct gl_context *c, GLenum coord, GLenum pname, GLdouble *params);
+void gli_GetTexGenfv(struct gl_context *c, GLenum coord, GLenum pname, GLfloat *params);
+void gli_GetTexGeniv(struct gl_context *c, GLenum coord, GLenum pname, GLint *params);
 void gli_GetTexParameterfv(struct gl_context *c, GLenum target, GLenum pname, GLfloat *params);
 void gli_GetTexParameteriv(struct gl_context *c, GLenum target, GLenum pname, GLint *params);
 GLboolean gli_IsEnabled(struct gl_context *c, GLenum cap);

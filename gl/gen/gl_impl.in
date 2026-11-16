@@ -119,6 +119,16 @@ Materialiv
 GetMaterialfv
 GetMaterialiv
 ColorMaterial
+# texgen.c
+TexGend
+TexGendv
+TexGenf
+TexGenfv
+TexGeni
+TexGeniv
+GetTexGendv
+GetTexGenfv
+GetTexGeniv
 # arrays.c
 VertexPointer
 NormalPointer

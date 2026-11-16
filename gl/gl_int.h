@@ -28,7 +28,7 @@
 
 #define GL_MV_DEPTH        32       /* GL_MAX_MODELVIEW_STACK_DEPTH, GL 1.1's minimum (caps.c) */
 #define GL_PROJ_DEPTH       2       /* GL_MAX_PROJECTION_STACK_DEPTH */
-#define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (identity only until G12) */
+#define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (applied since G21: ffmap.c) */
 #define GL_MAX_DIM       8192       /* drawable and viewport size (RT_HORIZ; caps.c) */
 
 /* the vertex ring (4.3): 16 MiB in four segments, each guarded by the
@@ -98,9 +98,10 @@ enum gl_cap {
     GLC_STENCIL_TEST, GLC_POLYGON_OFFSET_FILL, GLC_POLYGON_OFFSET_LINE, GLC_POLYGON_OFFSET_POINT,
     GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D, GLC_CLIP_PLANE0, GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5,
     GLC_FOG, GLC_LIGHTING, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
+    GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP, GLC_TEXTURE_1D,
-    GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_AUTO_NORMAL,
+    GLC_AUTO_NORMAL,
     GLC_COUNT
 };
 #define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
@@ -167,6 +168,11 @@ struct gl_state {
     GLfloat lm_ambient[4];          /* GL_LIGHT_MODEL_AMBIENT */
     GLboolean lm_local, lm_two;     /* GL_LIGHT_MODEL_LOCAL_VIEWER, GL_LIGHT_MODEL_TWO_SIDE */
     GLenum cm_face, cm_mode;        /* glColorMaterial */
+    /* texture coordinate generation of each unit's s, t, r, q (2.10.4,
+     * table 6.14; texgen.c): the mode, the object plane, the eye plane as
+     * kept (p M^-1 at glTexGen) */
+    GLenum gen_mode[GL_TEX_UNITS][4];
+    GLfloat gen_obj[GL_TEX_UNITS][4][4], gen_eye[GL_TEX_UNITS][4][4];
 };
 
 /* ------------------------------------------------------------ vertex arrays (arrays.c) */
@@ -287,6 +293,10 @@ struct gl_context {
     void *vbuf;
     u32 nv, vcap;
     u8 imm_wide;
+    u8 imm_q;                       /* the units a vertex of this primitive had a q other than 1 for */
+    u8 tc_qmask;                    /* the units whose current q is not 1 */
+    u8 src_q;                       /* the draw being validated: the units whose coordinates may have a q
+                                     * other than 1 (ffmap.c: projected per fragment) */
     GLfloat color[4];               /* the current colour as given */
     GLubyte color_ub[4];            /* ... clamped and in bytes, what vertices take */
     GLfloat tc[GL_TEX_UNITS][4];    /* the current texture coordinates of each unit */
@@ -568,7 +578,11 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
 /* what the vertex program reads beyond the compact immediate layout, from
  * the state alone: the immediate mode takes the wide layout for it */
 #define GL_NEED_NORMAL   0x01u
+#define GL_NEED_TC4(u)   (0x10u << (u))     /* unit u's r and q: generation, its texture matrix */
 u32  gl_ffmap_needs(const struct gl_context *c);
+/* the draw's units whose coordinates may have a q other than 1 (imm.c,
+ * arrays.c), before gl_validate: the keys project them */
+void gl_ffmap_src(struct gl_context *c, u32 qmask);
 /* ... and the program keys of a draw: the state block's keys with GL's
  * fog distance (keys.h ff_fog_distance) */
 void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_key *pk);
@@ -591,5 +605,14 @@ void gl_light_state_init(struct gl_state *s);
  * current colour (2.13.3); while it is on, at its glEnable and glDisable,
  * a glColorMaterial change and glGetMaterial */
 void gl_light_track(struct gl_context *c);
+
+/* ------------------------------------------------------------ texgen.c */
+
+/* table 6.14's initial coordinate generation */
+void gl_texgen_state_init(struct gl_state *s);
+/* the texture matrix of unit u is not the identity; its last row is not
+ * (0, 0, 0, 1) (it makes a q) */
+int  gl_texmat_on(const struct gl_context *c, u32 u);
+int  gl_texmat_projective(const struct gl_context *c, u32 u);
 
 #endif /* NV50_GL_INT_H */

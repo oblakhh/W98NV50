@@ -114,11 +114,70 @@ static void lighting(const struct gl_context *c, struct ff_d3d_state *s)
     }
 }
 
+/* ------------------------------------------------------------ texture coordinates */
+
+/* the components of unit u that are generated: bit k for s, t, r, q */
+static u32 gen_mask(const struct gl_context *c, u32 u)
+{
+    return (u32)(c->st.unit_en[u] >> GLC_TEXTURE_GEN_S) & 15u;
+}
+
+static u8 glgen_of(GLenum m)
+{
+    switch (m) {
+    case GL_OBJECT_LINEAR: return FFVS_GLGEN_OBJECT;
+    case GL_EYE_LINEAR: return FFVS_GLGEN_EYE;
+    case GL_SPHERE_MAP: return FFVS_GLGEN_SPHERE;
+    }
+    return FFVS_GLGEN_NONE;
+}
+
+/* a unit that may sample (the enables; gl_tex_validate decides) */
+static int unit_maybe(const struct gl_context *c, u32 u)
+{
+    return gl_unit_on(c, u, GLC_TEXTURE_2D);
+}
+
 u32 gl_ffmap_needs(const struct gl_context *c)
 {
-    u32 need = 0;
+    u32 need = 0, u, k;
     if (gl_on(c, GLC_LIGHTING) && ((c->st.en >> GLC_LIGHT0) & ((1u << GL_LIGHTS) - 1u))) need |= GL_NEED_NORMAL;
+    for (u = 0; u < GL_TEX_UNITS; u++) {
+        u32 gen;
+        if (!unit_maybe(c, u)) continue;
+        gen = gen_mask(c, u);
+        if (gen || gl_texmat_on(c, u)) need |= GL_NEED_TC4(u);
+        for (k = 0; k < 4; k++)
+            if (((gen >> k) & 1) && glgen_of(c->st.gen_mode[u][k]) >= FFVS_GLGEN_SPHERE) need |= GL_NEED_NORMAL;
+    }
     return need;
+}
+
+void gl_ffmap_src(struct gl_context *c, u32 qmask)
+{
+    if (c->src_q == (u8)qmask) return;
+    c->src_q = (u8)qmask;
+    c->dirty |= GL_D_PROG;
+}
+
+/* The coordinates of the units that sample (2.10.4, 2.10.2): with a
+ * generated component, a texture matrix that is not the identity, or a q
+ * that may not be 1 the unit's set has its four components; the matrix
+ * multiplies all four (Direct3D's COUNT4); the coordinates are divided by
+ * q per fragment (PROJECTED) where q may not be 1: a q in the draw's
+ * coordinates (c->src_q), a generated q, a matrix that makes one */
+static void texcoords(const struct gl_context *c, struct ff_d3d_state *s)
+{
+    u32 u;
+    for (u = 0; u < GL_TEX_UNITS; u++) {
+        u32 gen, mat, proj;
+        if (!c->unit_on[u]) continue;
+        gen = gen_mask(c, u);
+        mat = (u32)gl_texmat_on(c, u);
+        proj = ((c->src_q >> u) & 1) || (gen & 8u) || (mat && gl_texmat_projective(c, u));
+        if (gen || mat || proj) s->decl_tc_dims[u] = 4;
+        s->tss[u].ttff = (mat ? FF_D3DTTFF_COUNT4 : FF_D3DTTFF_DISABLE) | (proj ? FF_D3DTTFF_PROJECTED : 0u);
+    }
 }
 
 /* ------------------------------------------------------------ the state block */
@@ -174,6 +233,7 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     s->decl = FF_DECL_DIFFUSE | FF_DECL_NORMAL;
     s->decl_tc_dims[0] = 2;
     s->decl_tc_dims[1] = 2;
+    texcoords(c, s);
     s->draw_points = 0;
     s->vs_is_ff = 1;
     s->ps_is_ff = 1;
@@ -194,9 +254,19 @@ void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_
     gl_ffmap_state(c, &s);
     ff_build_keys(&s, vk, pk, NULL);
     ff_fog_distance(vk, pk, fog_distance(c->st.fog_dist));
-    /* OpenGL's lighting rules, GL 1.1's single colour */
+    /* OpenGL's lighting rules, GL 1.1's single colour, the generated
+     * components of the units that sample */
     memset(&g, 0, sizeof g);
     g.light = FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC;
+    {
+        u32 u, k;
+        for (u = 0; u < GL_TEX_UNITS; u++) {
+            u32 gen = gen_mask(c, u);
+            if (!c->unit_on[u]) continue;
+            for (k = 0; k < 4; k++)
+                if ((gen >> k) & 1) g.texgen[u][k] = glgen_of(c->st.gen_mode[u][k]);
+        }
+    }
     ff_gl_vertex(&s, &g, vk, pk);
 }
 
@@ -328,7 +398,20 @@ void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec
             memcpy(k[FFVS_C_CLIPPLANE + i], c->st.clip[i], sizeof k[0]);
     }
     if (gl_on(c, GLC_LIGHTING)) light_constants(c, k, nvec);
-    /* the point and texture constants come with the features that read them */
+    /* each unit's texture matrix (its rows, as the modelview's) and the
+     * planes of its generated components (ffconst.h FFVS_C_TEXGEN) */
+    {
+        u32 u, j;
+        for (u = 0; u < GL_TEX_UNITS; u++) {
+            const GLfloat *m = c->tex[u][c->tex_n[u] - 1].m;
+            for (j = 0; j < 4; j++) put4(k, nvec, (u32)FFVS_C_TEXMAT((s32)u) + j, m[j], m[4 + j], m[8 + j], m[12 + j]);
+            for (j = 0; j < 4; j++) {
+                const GLfloat *p = c->st.gen_mode[u][j] == GL_OBJECT_LINEAR ? c->st.gen_obj[u][j] : c->st.gen_eye[u][j];
+                put4(k, nvec, (u32)FFVS_C_TEXGEN((s32)u) + j, p[0], p[1], p[2], p[3]);
+            }
+        }
+    }
+    /* the point constants come with the feature that reads them */
 }
 
 void gl_ffmap_ps_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec)
