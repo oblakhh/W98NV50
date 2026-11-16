@@ -5,9 +5,10 @@
  * of gl/tests/scenes.c run through it, read back with glReadPixels.
  *
  *   build/gl-gpu [group|group/name ...]   the scenes (basic, xform, raster,
- *                                         read, tex, and G8's arrays, cva,
- *                                         mtex, envadd, clip, stencil, bgra;
- *                                         none: all) in three
+ *                                         read (since G9 with depth and
+ *                                         stencil), tex, G8's arrays, cva,
+ *                                         mtex, envadd, clip, stencil, bgra,
+ *                                         G9's lists; none: all) in three
  *                                         configurations, then `present`;
  *                                         with tex, tex/wrap once more with
  *                                         GL_OPT_CLAMP_SPEC (gl32's
