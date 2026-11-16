@@ -55,13 +55,14 @@ static const struct gl_limit limits[] = {
     /* six planes at once, each in eye coordinates
      * (G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
     { GL_MAX_CLIP_PLANES, 1, { 6.0f, 0.0f }, "clip/six" },
+    /* the TSC's largest anisotropy (7 << 20, the HAL's MaxAnisotropy 16),
+     * the level a 16:1 footprint samples at it (aniso/max, aniso/levels;
+     * G10: card B, the VM at 32 and 16 bpp) */
+    { GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 1, { (GLfloat)GL_ANISO_MAX, 0.0f }, "aniso/max" },
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
-    /* the TSC's largest anisotropy (7 << 20, the HAL's MaxAnisotropy 16):
-     * aniso/max (G10, host only so far) */
-    { GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 1, { (GLfloat)GL_ANISO_MAX, 0.0f }, "aniso/max" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
