@@ -160,6 +160,7 @@ struct gl_arr_copy {
 #define GL_TEX_LEVELS    13         /* levels of a 4096 x 4096 chain (G3D_TEX_MAX_LEVELS) */
 #define GL_TEX_MAX     4096         /* GL_MAX_TEXTURE_SIZE (caps.c: tex/max-size) */
 #define GL_TEX_HASH    1024         /* name buckets of a texture namespace */
+#define GL_LOD_BIAS_MAX  15.0f      /* GL_MAX_TEXTURE_LOD_BIAS_EXT: the TSC's bias field ends at 15 255/256 (caps.c lodbias/max) */
 #define GL_ANISO_MAX     16         /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT: the TSC's largest (7 << 20; caps.c aniso/max) */
 #define GL_TIC_N       2048         /* TIC entries (g3d.h G3D_TXC_SIZE: 2048 of each) */
 #define GL_TSC_N       2048
@@ -204,6 +205,7 @@ struct gl_texobj {
     s32 tic;                        /* its TIC entry, -1: none (gl_tic_slot) */
     u32 tsc, tsc_gen, tsc_pver;     /* its TSC entry while tsc_gen, tsc_pver and tsc_force hold */
     u32 tsc_force;                  /* gl_scr.aniso_force when the entry was made */
+    u32 tsc_bias;                   /* the unit's LOD bias it was made with (the float's bits) */
     u32 batch;                      /* the last batch (gl_scr.batch) a draw or an upload used it in */
 };
 
@@ -227,6 +229,16 @@ struct gl_tic_slot {
 struct gl_dfree {
     struct gl_bo bo;
     u32 seq;                        /* 0: the batch not yet kicked used it (the next kick's fence) */
+};
+
+/* GL_EXT/ARB_texture_env_combine's state of a unit (and
+ * GL_NV_texture_env_combine4's fourth source and operand), used while its
+ * GL_TEXTURE_ENV_MODE is GL_COMBINE or GL_COMBINE4_NV */
+struct gl_combine {
+    GLenum rgb, alpha;              /* GL_COMBINE_RGB, GL_COMBINE_ALPHA */
+    GLenum src_rgb[4], src_alpha[4];
+    GLenum op_rgb[4], op_alpha[4];
+    u8 rgb_shift, alpha_shift;      /* GL_RGB_SCALE, GL_ALPHA_SCALE: 1, 2, 4 as 0, 1, 2 */
 };
 
 struct gl_context {
@@ -265,6 +277,8 @@ struct gl_context {
     struct gl_texobj *bound[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_2D of each unit, never NULL */
     GLenum env_mode[GL_TEX_UNITS];
     GLfloat env_color[GL_TEX_UNITS][4];
+    struct gl_combine comb[GL_TEX_UNITS];
+    GLfloat lod_bias[GL_TEX_UNITS]; /* GL_EXT_texture_lod_bias: GL_TEXTURE_LOD_BIAS_EXT of each unit */
     /* what gl_tex_validate found for the program keys (ffmap.c) */
     u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D on and its texture complete */
     u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples */
@@ -301,7 +315,7 @@ struct gl_drawable {
 struct gl_prog {
     u8 used, stage;
     u32 hash, keylen;
-    u8 key[128];
+    u8 key[sizeof(struct ffvs_key) > sizeof(struct ffps_key) ? sizeof(struct ffvs_key) : sizeof(struct ffps_key)];
     u32 off;                        /* in its stage's code segment */
     struct sh_nv50_info info;       /* info.defs points at defs */
     struct sh_nv50_def defs[GL_MAX_DEFS];
@@ -513,6 +527,11 @@ const struct g3d_tex_fmt *gl_tex_fmt(u32 th);
 /* GL_TEXTURE_ENV_MODE x base format -> the texture stage (GL 1.1 table
  * 3.11; ffmap.c) */
 void gl_tex_env_stage(GLenum mode, u32 base, struct ff_tss *t);
+/* a unit in GL_COMBINE or GL_COMBINE4_NV mode -> the texture stage: the
+ * functions, sources and operands as stage operations and arguments, the
+ * scales as the 2X/4X operations or the stage's shifts (unit: the unit's
+ * own number, for a GL_TEXTUREn_ARB source) */
+void gl_tex_combine_stage(GLenum mode, const struct gl_combine *cb, u32 unit, struct ff_tss *t);
 
 /* ------------------------------------------------------------ ffmap.c */
 

@@ -27,7 +27,14 @@
  * after the texture stages, rgb only) on GL's eye-space distance instead
  * of Direct3D's z or w (gl_ffmap_keys: ff_fog_distance), |z_eye| per
  * fragment by default and GL_NV_fog_distance's other modes; the colour,
- * start, end and density are the pixel constants. Lighting and texture
+ * start, end and density are the pixel constants. G18 adds the combine
+ * environment (GL_EXT/ARB_texture_env_combine, GL_NV_texture_env_combine4;
+ * tex.c gl_tex_combine_stage): each function, source and operand as the
+ * stage's operation and arguments, GL_RGB_SCALE and GL_ALPHA_SCALE as
+ * Direct3D's 2X and 4X operations where it has them and as the stage's
+ * shift where it has not, combine4's sums of two products and its
+ * GL_ZERO and GL_TEXTUREn_ARB sources as the generators' OpenGL
+ * operations and selectors (keys.h ff_tss.gl). Lighting and texture
  * coordinate generation (G12, G21) add their rows here.
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
@@ -73,7 +80,10 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
         struct ff_tss *t = &s->tss[u];
         if (c->unit_on[u]) {
             s->tex_target[u] = IR_TEX_2D;
-            gl_tex_env_stage(c->env_mode[u], c->unit_base[u], t);
+            if (c->env_mode[u] == GL_COMBINE || c->env_mode[u] == GL_COMBINE4_NV)
+                gl_tex_combine_stage(c->env_mode[u], &c->comb[u], u, t);
+            else
+                gl_tex_env_stage(c->env_mode[u], c->unit_base[u], t);
         } else {
             t->colorop = t->alphaop = FF_D3DTOP_SELECTARG2;
             t->colorarg2 = t->alphaarg2 = FF_D3DTA_CURRENT;

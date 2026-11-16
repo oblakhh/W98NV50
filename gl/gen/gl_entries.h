@@ -756,6 +756,8 @@ GLenum gli_GetError(struct gl_context *c);
 void gli_GetFloatv(struct gl_context *c, GLenum pname, GLfloat *params);
 void gli_GetIntegerv(struct gl_context *c, GLenum pname, GLint *params);
 const GLubyte * gli_GetString(struct gl_context *c, GLenum name);
+void gli_GetTexEnvfv(struct gl_context *c, GLenum target, GLenum pname, GLfloat *params);
+void gli_GetTexEnviv(struct gl_context *c, GLenum target, GLenum pname, GLint *params);
 void gli_GetTexParameterfv(struct gl_context *c, GLenum target, GLenum pname, GLfloat *params);
 void gli_GetTexParameteriv(struct gl_context *c, GLenum target, GLenum pname, GLint *params);
 GLboolean gli_IsEnabled(struct gl_context *c, GLenum cap);

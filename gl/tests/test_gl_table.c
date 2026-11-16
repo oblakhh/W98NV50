@@ -50,7 +50,7 @@ int main(void)
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
     }
     /* rule 1: the string names exactly what caps.c reports (no option set:
-     * pending rows are not), under 256 bytes */
+     * pending rows are not), under 512 bytes */
     {
         static const char *const known[] = { "WGL_EXT_swap_control", "GL_ARB_multitexture",
                                               "GL_EXT_compiled_vertex_array",
@@ -58,7 +58,7 @@ int main(void)
                                               "GL_NV_fog_distance", "GL_EXT_texture_filter_anisotropic" };
         const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
         u32 k, len = (u32)strlen(x), named = 0;
-        CHECK(len < 256 && (len == 0 || x[len - 1] == ' '));
+        CHECK(len < 512 && (len == 0 || x[len - 1] == ' '));
         for (k = 0; k < sizeof known / sizeof known[0]; k++) {
             char word[64];
             sprintf(word, "%s ", known[k]);

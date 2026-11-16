@@ -121,6 +121,10 @@ struct gls_gl {
     gl_pfn_Hint Hint;
     gl_pfn_TexParameterf TexParameterf;
     gl_pfn_GetTexParameterfv GetTexParameterfv;
+    /* the combine environment, the LOD bias (G18) */
+    gl_pfn_TexEnvf TexEnvf;
+    gl_pfn_GetTexEnvfv GetTexEnvfv;
+    gl_pfn_GetTexEnviv GetTexEnviv;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
@@ -184,7 +188,8 @@ extern const struct gls_scene gls_scenes[];
  * "tex", "swap", G8's "arrays", "cva", "mtex", "envadd", "clip",
  * "stencil", "bgra", G9's "lists" and "compat" (what a game needs
  * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets),
- * and G10's "fog", "fogdist", "aniso";
+ * G10's "fog", "fogdist", "aniso", and G18's "combine", "combine4",
+ * "lodbias";
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);

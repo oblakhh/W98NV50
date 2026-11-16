@@ -423,6 +423,21 @@ static void ns_unref(struct gl_texns *ns)
     gl_free(ns);
 }
 
+/* GL_ARB_texture_env_combine's initial state (its additions to table
+ * 6.17) and GL_NV_texture_env_combine4's: the fourth source GL_ZERO with
+ * GL_ONE_MINUS_SRC_COLOR / ALPHA, which is one */
+static void combine_init(struct gl_combine *cb)
+{
+    u32 i;
+    cb->rgb = cb->alpha = GL_MODULATE;
+    for (i = 0; i < 4; i++) {
+        cb->src_rgb[i] = cb->src_alpha[i] = i == 0 ? GL_TEXTURE : i == 1 ? GL_PREVIOUS : i == 2 ? GL_CONSTANT : GL_ZERO;
+        cb->op_rgb[i] = i < 2 ? GL_SRC_COLOR : i == 2 ? GL_SRC_ALPHA : GL_ONE_MINUS_SRC_COLOR;
+        cb->op_alpha[i] = i < 3 ? GL_SRC_ALPHA : GL_ONE_MINUS_SRC_ALPHA;
+    }
+    cb->rgb_shift = cb->alpha_shift = 0;
+}
+
 int gl_tex_context_init(struct gl_context *c, struct gl_texns *ns)
 {
     u32 u;
@@ -442,6 +457,8 @@ int gl_tex_context_init(struct gl_context *c, struct gl_texns *ns)
         c->bound[u] = c->def;
         c->def->refs++;
         c->env_mode[u] = GL_MODULATE;   /* table 6.16: MODULATE, colour (0, 0, 0, 0) */
+        combine_init(&c->comb[u]);
+        c->lod_bias[u] = 0.0f;
     }
     return 0;
 }
@@ -996,17 +1013,76 @@ void gli_GetTexParameteriv(struct gl_context *c, GLenum target, GLenum pname, GL
 
 /* ------------------------------------------------------------ entries: the environment */
 
+/* GL_EXT_texture_env_combine and GL_ARB_texture_env_combine are one
+ * implementation (the ARB one adds GL_SUBTRACT and lifts the EXT one's
+ * limits on the operands, which are not enforced here: with both reported
+ * a program cannot tell); GL_NV_texture_env_combine4 adds the mode, the
+ * fourth source and operand, and GL_ZERO and GL_TEXTUREn_ARB as sources */
+static int has_combine(void)
+{
+    return gl_caps_has_ext("GL_EXT_texture_env_combine") || gl_caps_has_ext("GL_ARB_texture_env_combine");
+}
+
+static int has_combine4(void)
+{
+    return gl_caps_has_ext("GL_NV_texture_env_combine4");
+}
+
+/* where a combine parameter lives: 0 if pname is none; *kind 0 a function,
+ * 1 a source, 2 a colour operand, 3 an alpha operand, 4 a scale */
+static void *combine_param(struct gl_combine *cb, GLenum pname, int *kind)
+{
+    u32 n = has_combine4() ? 4u : 3u;
+    if (pname == GL_COMBINE_RGB) { *kind = 0; return &cb->rgb; }
+    if (pname == GL_COMBINE_ALPHA) { *kind = 0; return &cb->alpha; }
+    if (pname >= GL_SOURCE0_RGB && pname < GL_SOURCE0_RGB + n) { *kind = 1; return &cb->src_rgb[pname - GL_SOURCE0_RGB]; }
+    if (pname >= GL_SOURCE0_ALPHA && pname < GL_SOURCE0_ALPHA + n) { *kind = 1; return &cb->src_alpha[pname - GL_SOURCE0_ALPHA]; }
+    if (pname >= GL_OPERAND0_RGB && pname < GL_OPERAND0_RGB + n) { *kind = 2; return &cb->op_rgb[pname - GL_OPERAND0_RGB]; }
+    if (pname >= GL_OPERAND0_ALPHA && pname < GL_OPERAND0_ALPHA + n) { *kind = 3; return &cb->op_alpha[pname - GL_OPERAND0_ALPHA]; }
+    if (pname == GL_RGB_SCALE) { *kind = 4; return &cb->rgb_shift; }
+    if (pname == GL_ALPHA_SCALE) { *kind = 4; return &cb->alpha_shift; }
+    return NULL;
+}
+
+static int combine_value_ok(int kind, GLenum e)
+{
+    switch (kind) {
+    case 0:
+        return e == GL_REPLACE || e == GL_MODULATE || e == GL_ADD || e == GL_ADD_SIGNED || e == GL_INTERPOLATE ||
+               (e == GL_SUBTRACT && gl_caps_has_ext("GL_ARB_texture_env_combine"));
+    case 1:
+        return e == GL_TEXTURE || e == GL_CONSTANT || e == GL_PRIMARY_COLOR || e == GL_PREVIOUS ||
+               (has_combine4() && (e == GL_ZERO || (e >= GL_TEXTURE0_ARB && e < GL_TEXTURE0_ARB + GL_TEX_UNITS)));
+    case 2:
+        return e == GL_SRC_COLOR || e == GL_ONE_MINUS_SRC_COLOR || e == GL_SRC_ALPHA || e == GL_ONE_MINUS_SRC_ALPHA;
+    default:
+        return e == GL_SRC_ALPHA || e == GL_ONE_MINUS_SRC_ALPHA;
+    }
+}
+
 static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLfloat *v)
 {
     GLenum e = (GLenum)(GLint)v[0];
     GL_OUTSIDE(c);
+    /* GL_EXT_texture_lod_bias: the unit's bias, added to the level of
+     * detail of whatever texture the unit samples (the TSC entry, tsc_of) */
+    if (target == GL_TEXTURE_FILTER_CONTROL_EXT && gl_caps_has_ext("GL_EXT_texture_lod_bias")) {
+        if (pname != GL_TEXTURE_LOD_BIAS_EXT) {
+            gl_error(c, GL_INVALID_ENUM);
+            return;
+        }
+        if (gl_fui(c->lod_bias[c->active_unit]) != gl_fui(v[0])) c->dirty |= GL_D_TEX;
+        c->lod_bias[c->active_unit] = v[0];
+        return;
+    }
     if (target != GL_TEXTURE_ENV) {
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
     if (pname == GL_TEXTURE_ENV_MODE) {
         if (e != GL_MODULATE && e != GL_DECAL && e != GL_BLEND && e != GL_REPLACE &&
-            !(e == GL_ADD && gl_caps_has_ext("GL_EXT_texture_env_add"))) {
+            !(e == GL_ADD && gl_caps_has_ext("GL_EXT_texture_env_add")) &&
+            !(e == GL_COMBINE && has_combine()) && !(e == GL_COMBINE4_NV && has_combine4())) {
             gl_error(c, GL_INVALID_ENUM);
             return;
         }
@@ -1022,7 +1098,102 @@ static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLf
         c->dirty |= GL_D_PSCONST;
         return;
     }
+    if (has_combine()) {
+        int kind;
+        void *p = combine_param(&c->comb[c->active_unit], pname, &kind);
+        if (p && kind == 4) {           /* 1.0, 2.0 or 4.0; anything else GL_INVALID_VALUE */
+            u8 sh = (u8)(v[0] == 1.0f ? 0 : v[0] == 2.0f ? 1 : v[0] == 4.0f ? 2 : 3);
+            if (sh == 3) {
+                gl_error(c, GL_INVALID_VALUE);
+                return;
+            }
+            if (*(u8 *)p != sh) c->dirty |= GL_D_PROG;
+            *(u8 *)p = sh;
+            return;
+        }
+        if (p) {
+            if (!combine_value_ok(kind, e)) {
+                gl_error(c, GL_INVALID_ENUM);
+                return;
+            }
+            if (*(GLenum *)p != e) c->dirty |= GL_D_PROG;
+            *(GLenum *)p = e;
+            return;
+        }
+    }
     gl_error(c, GL_INVALID_ENUM);
+}
+
+/* glGetTexEnv (6.1.3, table 6.17 with the extensions' additions): the
+ * values as floats, n of them; *is_enum 1: an enumerated value, 0: a
+ * number, 2: a colour */
+static int tex_env_get(struct gl_context *c, GLenum target, GLenum pname, GLfloat *v, int *n, int *is_enum)
+{
+    u32 u = c->active_unit;
+    if (c->in_begin) {
+        gl_error(c, GL_INVALID_OPERATION);
+        return 0;
+    }
+    *n = 1;
+    *is_enum = 1;
+    if (target == GL_TEXTURE_FILTER_CONTROL_EXT && gl_caps_has_ext("GL_EXT_texture_lod_bias")) {
+        if (pname == GL_TEXTURE_LOD_BIAS_EXT) {
+            v[0] = c->lod_bias[u];
+            *is_enum = 0;
+            return 1;
+        }
+    } else if (target == GL_TEXTURE_ENV) {
+        if (pname == GL_TEXTURE_ENV_MODE) {
+            v[0] = (GLfloat)c->env_mode[u];
+            return 1;
+        }
+        if (pname == GL_TEXTURE_ENV_COLOR) {
+            memcpy(v, c->env_color[u], sizeof c->env_color[u]);
+            *n = 4;
+            *is_enum = 2;
+            return 1;
+        }
+        if (has_combine()) {
+            int kind;
+            void *p = combine_param(&c->comb[u], pname, &kind);
+            if (p && kind == 4) {
+                v[0] = (GLfloat)(1u << *(u8 *)p);
+                *is_enum = 0;
+                return 1;
+            }
+            if (p) {
+                v[0] = (GLfloat)*(GLenum *)p;
+                return 1;
+            }
+        }
+    }
+    gl_error(c, GL_INVALID_ENUM);
+    return 0;
+}
+
+void gli_GetTexEnvfv(struct gl_context *c, GLenum target, GLenum pname, GLfloat *params)
+{
+    GLfloat v[4];
+    int n, e, i;
+    if (!params || !tex_env_get(c, target, pname, v, &n, &e)) return;
+    for (i = 0; i < n; i++) params[i] = v[i];
+}
+
+void gli_GetTexEnviv(struct gl_context *c, GLenum target, GLenum pname, GLint *params)
+{
+    GLfloat v[4];
+    int n, e, i;
+    if (!params || !tex_env_get(c, target, pname, v, &n, &e)) return;
+    for (i = 0; i < n; i++) {
+        if (e == 1) {
+            params[i] = (GLint)v[i];
+        } else if (e == 2) {            /* a colour: [0, 1] onto the whole integer range (6.1.2) */
+            GLdouble d = (GLdouble)v[i] * 2147483647.0;
+            params[i] = d >= 2147483647.0 ? 2147483647 : (GLint)(d < 0 ? d - 0.5 : d + 0.5);
+        } else {                        /* rounded to the nearest integer */
+            params[i] = (GLint)(v[i] < 0 ? v[i] - 0.5f : v[i] + 0.5f);
+        }
+    }
 }
 
 void gli_TexEnvf(struct gl_context *c, GLenum target, GLenum pname, GLfloat param)
@@ -1139,6 +1310,96 @@ void gl_tex_env_stage(GLenum mode, u32 base, struct ff_tss *t)
     }
 }
 
+/* One argument of a combine function: the source as the stage argument
+ * (GL_PREVIOUS is CURRENT: the fragment's colour at unit 0, 3.8.10;
+ * GL_PRIMARY_COLOR the interpolated colour, DIFFUSE; GL_CONSTANT the
+ * unit's environment colour, the stage's CONSTANT; GL_TEXTUREn_ARB another
+ * unit's texture), the operand as its modifiers: GL_ONE_MINUS_* the
+ * complement, a colour argument taken from the alpha (GL_SRC_ALPHA,
+ * GL_ONE_MINUS_SRC_ALPHA) the alpha replicated. An alpha argument is the
+ * source's alpha as it is. */
+static u32 combine_arg(GLenum src, GLenum operand, u32 unit, int alpha)
+{
+    u32 a;
+    switch (src) {
+    case GL_TEXTURE: a = FF_D3DTA_TEXTURE; break;
+    case GL_CONSTANT: a = FF_D3DTA_CONSTANT; break;
+    case GL_PRIMARY_COLOR: a = FF_D3DTA_DIFFUSE; break;
+    case GL_ZERO: a = FF_TA_GL_ZERO; break;
+    case GL_PREVIOUS: a = FF_D3DTA_CURRENT; break;
+    default:                            /* GL_TEXTUREn_ARB */
+        a = src - GL_TEXTURE0_ARB == unit ? (u32)FF_D3DTA_TEXTURE : FF_TA_GL_TEX0 + (src - GL_TEXTURE0_ARB);
+        break;
+    }
+    if (operand == GL_ONE_MINUS_SRC_COLOR || operand == GL_ONE_MINUS_SRC_ALPHA) a |= FF_D3DTA_COMPLEMENT;
+    if (!alpha && (operand == GL_SRC_ALPHA || operand == GL_ONE_MINUS_SRC_ALPHA)) a |= FF_D3DTA_ALPHAREPLICATE;
+    return a;
+}
+
+/* One combine function with its scale 2^shift as a stage operation
+ * (GL_ARB_texture_env_combine's table; GL_NV_texture_env_combine4's for
+ * GL_ADD and GL_ADD_SIGNED when four is set). a[] are GL's Arg0..Arg3.
+ * Direct3D has the operation for every function at scale 1, for
+ * GL_MODULATE at 2 and 4 and for GL_ADD_SIGNED at 2; the other scales are
+ * the stage's shift (keys.h), and combine4's two sums of products are the
+ * generators' OpenGL operations. arg[] are the stage's arg0..arg3. */
+static void combine_op(GLenum func, const u32 *a, u32 shift, int four, u32 *op, u32 *arg, u32 *sh)
+{
+    arg[0] = arg[1] = arg[2] = arg[3] = FF_D3DTA_CURRENT;
+    *sh = shift;
+    switch (func) {
+    case GL_REPLACE:                    /* Arg0 */
+        *op = FF_D3DTOP_SELECTARG1;
+        arg[1] = a[0];
+        break;
+    case GL_ADD:
+        if (four) {                     /* Arg0 Arg1 + Arg2 Arg3 */
+            *op = FF_TOP_GL_ADD4;
+            arg[0] = a[0]; arg[1] = a[1]; arg[2] = a[2]; arg[3] = a[3];
+        } else {                        /* Arg0 + Arg1 */
+            *op = FF_D3DTOP_ADD;
+            arg[1] = a[0]; arg[2] = a[1];
+        }
+        break;
+    case GL_ADD_SIGNED:
+        if (four) {                     /* Arg0 Arg1 + Arg2 Arg3 - 0.5 */
+            *op = FF_TOP_GL_ADD4SIGNED;
+            arg[0] = a[0]; arg[1] = a[1]; arg[2] = a[2]; arg[3] = a[3];
+        } else {                        /* Arg0 + Arg1 - 0.5 */
+            *op = shift == 1 ? FF_D3DTOP_ADDSIGNED2X : FF_D3DTOP_ADDSIGNED;
+            if (shift == 1) *sh = 0;
+            arg[1] = a[0]; arg[2] = a[1];
+        }
+        break;
+    case GL_SUBTRACT:                   /* Arg0 - Arg1 */
+        *op = FF_D3DTOP_SUBTRACT;
+        arg[1] = a[0]; arg[2] = a[1];
+        break;
+    case GL_INTERPOLATE:                /* Arg0 Arg2 + Arg1 (1 - Arg2): LERP's arg0 arg1 + (1 - arg0) arg2 */
+        *op = FF_D3DTOP_LERP;
+        arg[0] = a[2]; arg[1] = a[0]; arg[2] = a[1];
+        break;
+    default:                            /* GL_MODULATE: Arg0 Arg1 */
+        *op = shift == 1 ? FF_D3DTOP_MODULATE2X : shift == 2 ? FF_D3DTOP_MODULATE4X : FF_D3DTOP_MODULATE;
+        *sh = 0;
+        arg[1] = a[0]; arg[2] = a[1];
+        break;
+    }
+}
+
+void gl_tex_combine_stage(GLenum mode, const struct gl_combine *cb, u32 unit, struct ff_tss *t)
+{
+    u32 a[4], arg[4], i;
+    int four = mode == GL_COMBINE4_NV;
+    t->gl = 1;
+    for (i = 0; i < 4; i++) a[i] = combine_arg(cb->src_rgb[i], cb->op_rgb[i], unit, 0);
+    combine_op(cb->rgb, a, cb->rgb_shift, four, &t->colorop, arg, &t->colorshift);
+    t->colorarg0 = arg[0]; t->colorarg1 = arg[1]; t->colorarg2 = arg[2]; t->colorarg3 = arg[3];
+    for (i = 0; i < 4; i++) a[i] = combine_arg(cb->src_alpha[i], cb->op_alpha[i], unit, 1);
+    combine_op(cb->alpha, a, cb->alpha_shift, four, &t->alphaop, arg, &t->alphashift);
+    t->alphaarg0 = arg[0]; t->alphaarg1 = arg[1]; t->alphaarg2 = arg[2]; t->alphaarg3 = arg[3];
+}
+
 /* ------------------------------------------------------------ the draw's entries */
 
 /* a TIC entry for t: the clock hand's next one that no queued work reads */
@@ -1208,11 +1469,16 @@ static u32 aniso_of(const struct gl_texobj *t)
 }
 
 /* the sampler of t's parameters as an entry of the TSC cache */
-static u32 tsc_of(struct gl_texobj *t)
+static u32 tsc_of(struct gl_texobj *t, GLfloat bias)
 {
     struct g3d_sampler s;
     u32 k[8], i, *w;
-    if (t->tsc_gen == gl_scr.tsc_gen && t->tsc_pver == t->pver && t->tsc_force == gl_scr.aniso_force && gl_scr.tsc_gen)
+    /* GL_EXT_texture_lod_bias: the unit's bias, clamped to the reported
+     * range (not a number: none) */
+    if (!(bias == bias)) bias = 0.0f;
+    bias = bias < -GL_LOD_BIAS_MAX ? -GL_LOD_BIAS_MAX : bias > GL_LOD_BIAS_MAX ? GL_LOD_BIAS_MAX : bias;
+    if (t->tsc_gen == gl_scr.tsc_gen && t->tsc_pver == t->pver && t->tsc_force == gl_scr.aniso_force &&
+        t->tsc_bias == gl_fui(bias) && gl_scr.tsc_gen)
         return t->tsc;
     memset(&s, 0, sizeof s);
     s.wrap_u = wrap_hw(t->wrap_s);
@@ -1227,6 +1493,7 @@ static u32 tsc_of(struct gl_texobj *t)
     s.max_aniso = aniso_of(t);
     s.min_lod = 0.0f;
     s.max_lod = 15.0f;                  /* GL 1.1: every level; the TIC's last level bounds it */
+    s.lod_bias = bias;
     for (i = 0; i < 4; i++) s.border[i] = t->border[i];
     g3d_tsc_entry(k, &s);
     if (!gl_scr.tsc_gen) gl_scr.tsc_gen = 1;
@@ -1251,6 +1518,7 @@ static u32 tsc_of(struct gl_texobj *t)
     t->tsc_gen = gl_scr.tsc_gen;
     t->tsc_pver = t->pver;
     t->tsc_force = gl_scr.aniso_force;
+    t->tsc_bias = gl_fui(bias);
     return i;
 }
 
@@ -1313,7 +1581,7 @@ int gl_tex_validate(struct gl_context *c)
                 tic_write((u32)t->tic, t);
             }
             tic_mark(t);
-            tsc[u] = tsc_of(t);
+            tsc[u] = tsc_of(t, c->lod_bias[u]);
             any = 1;
         }
         for (u = 0; u < GL_TEX_UNITS; u++)

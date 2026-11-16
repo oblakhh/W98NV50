@@ -129,6 +129,7 @@ static const struct { const char *name; unsigned off; } names[] = {
     B(ClipPlane), B(GetClipPlane), B(GetBooleanv), B(TexCoord4f), B(Color3ub),
     B(CallList), B(CallLists), B(IsList), B(DeleteLists),
     B(Fogf), B(Fogfv), B(Fogi), B(Hint), B(TexParameterf), B(GetTexParameterfv),
+    B(TexEnvf), B(GetTexEnvfv), B(GetTexEnviv),
 };
 #undef B
 
@@ -417,6 +418,8 @@ static void expect_error(struct gls *e, GLenum wanted, const char *what)
 /* GL's initial state as far as the scenes use it, an orthographic
  * projection with window coordinates as object coordinates, and dithering
  * off (scenes that judge exact colours; basic/dither turns it on) */
+static void cmb_reset(struct gls *e);
+
 static void reset(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
@@ -492,6 +495,16 @@ static void reset(struct gls *e)
         }
         g->Hint(GL_FOG_HINT, GL_DONT_CARE);
         g->Fogi(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE_ABSOLUTE_NV);
+        /* G18: no LOD bias on either unit and the combine state as it is at
+         * first (errors without the extensions) */
+        if (e->ext.ActiveTextureARB) {
+            e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+            g->TexEnvf(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, 0.0f);
+            cmb_reset(e);
+            e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        }
+        g->TexEnvf(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, 0.0f);
+        cmb_reset(e);
         g->TexCoord4f(0.0f, 0.0f, 0.0f, 1.0f);
         if (e->ext.MultiTexCoord2fARB) e->ext.MultiTexCoord2fARB(GL_TEXTURE1_ARB, 0.0f, 0.0f);
     }
@@ -5871,6 +5884,841 @@ static void s_aniso_forced(struct gls *e)
     }
 }
 
+/* ------------------------------------------------------------ combine (G18) */
+
+/* A unit's environment as GL_EXT/ARB_texture_env_combine (and
+ * GL_NV_texture_env_combine4) keep it. mode 0: GL_MODULATE as GL 1.1 has
+ * it. [0] colour, [1] alpha. */
+struct cmb {
+    GLenum mode;
+    GLenum func[2], src[2][4], op[2][4];
+    int scale[2];
+};
+
+/* the extension's initial state (combine4: the fourth argument is one) */
+static void cmb_init(struct cmb *c, GLenum mode)
+{
+    int al;
+    c->mode = mode;
+    for (al = 0; al < 2; al++) {
+        c->func[al] = GL_MODULATE;
+        c->src[al][0] = GL_TEXTURE; c->src[al][1] = GL_PREVIOUS; c->src[al][2] = GL_CONSTANT; c->src[al][3] = GL_ZERO;
+        c->op[al][0] = c->op[al][1] = al ? GL_SRC_ALPHA : GL_SRC_COLOR;
+        c->op[al][2] = GL_SRC_ALPHA;
+        c->op[al][3] = al ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE_MINUS_SRC_COLOR;
+        c->scale[al] = 1;
+    }
+}
+
+/* on the active unit */
+static void cmb_set(struct gls *e, const struct cmb *c)
+{
+    const struct gls_gl *g = &e->gl;
+    int al, n;
+    if (!c->mode) {
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        return;
+    }
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLint)c->mode);
+    for (al = 0; al < 2; al++) {
+        g->TexEnvi(GL_TEXTURE_ENV, al ? GL_COMBINE_ALPHA : GL_COMBINE_RGB, (GLint)c->func[al]);
+        g->TexEnvf(GL_TEXTURE_ENV, al ? GL_ALPHA_SCALE : GL_RGB_SCALE, (GLfloat)c->scale[al]);
+        for (n = 0; n < (c->mode == GL_COMBINE4_NV ? 4 : 3); n++) {
+            g->TexEnvi(GL_TEXTURE_ENV, (GLenum)((al ? GL_SOURCE0_ALPHA : GL_SOURCE0_RGB) + n), (GLint)c->src[al][n]);
+            g->TexEnvi(GL_TEXTURE_ENV, (GLenum)((al ? GL_OPERAND0_ALPHA : GL_OPERAND0_RGB) + n), (GLint)c->op[al][n]);
+        }
+    }
+}
+
+/* the active unit's combine state as it is at first, the mode GL_MODULATE
+ * (reset: every call an error where the extensions are not there) */
+static void cmb_reset(struct gls *e)
+{
+    struct cmb c;
+    cmb_init(&c, GL_COMBINE4_NV);
+    cmb_set(e, &c);
+    e->gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+}
+
+/* the texture source colour of a sample of base `base` (the extension's
+ * table: (0, 0, 0, At), (Lt, Lt, Lt, 1), (Lt, Lt, Lt, At), (It, It, It,
+ * It), (Rt, Gt, Bt, 1), (Rt, Gt, Bt, At)) from the model's components */
+static void cmb_source(int base, const double *t, double *o)
+{
+    if (base == MB_A) { o[0] = o[1] = o[2] = 0; o[3] = t[3]; }
+    else if (base == MB_L) { o[0] = o[1] = o[2] = t[0]; o[3] = 1; }
+    else if (base == MB_LA) { o[0] = o[1] = o[2] = t[0]; o[3] = t[3]; }
+    else if (base == MB_I) { o[0] = o[1] = o[2] = o[3] = t[0]; }
+    else { o[0] = t[0]; o[1] = t[1]; o[2] = t[2]; o[3] = base == MB_RGB ? 1 : t[3]; }
+}
+
+/* The model, from the extensions' text: Arg n is source n through operand
+ * n (a colour argument from the source's colour or its alpha, or one
+ * minus them; an alpha argument from its alpha), the function's result
+ * times the scale, clamped to [0, 1]. tex: both units' texture source
+ * colours; unit: this one; cc: its constant colour; prim: the fragment's
+ * primary colour; prev: the unit before's result. */
+static void m_cmb(const struct cmb *c, const double (*tex)[4], int unit, const double *cc, const double *prim,
+                  const double *prev, double *o)
+{
+    static const double zero[4] = { 0, 0, 0, 0 };
+    int k, n;
+    if (!c->mode) {
+        for (k = 0; k < 4; k++) o[k] = prev[k] * tex[unit][k];
+        return;
+    }
+    for (k = 0; k < 4; k++) {
+        int al = k == 3;
+        double a[4], v;
+        for (n = 0; n < 4; n++) {
+            GLenum s = c->src[al][n], op = c->op[al][n];
+            const double *col = s == GL_TEXTURE ? tex[unit] : s == GL_CONSTANT ? cc : s == GL_PRIMARY_COLOR ? prim
+                              : s == GL_PREVIOUS ? prev : s == GL_ZERO ? zero : tex[s - GL_TEXTURE0_ARB];
+            v = op == GL_SRC_COLOR || op == GL_ONE_MINUS_SRC_COLOR ? col[k] : col[3];
+            a[n] = op == GL_ONE_MINUS_SRC_COLOR || op == GL_ONE_MINUS_SRC_ALPHA ? 1 - v : v;
+        }
+        switch (c->func[al]) {
+        case GL_REPLACE: v = a[0]; break;
+        case GL_MODULATE: v = a[0] * a[1]; break;
+        case GL_ADD: v = c->mode == GL_COMBINE4_NV ? a[0] * a[1] + a[2] * a[3] : a[0] + a[1]; break;
+        case GL_ADD_SIGNED: v = (c->mode == GL_COMBINE4_NV ? a[0] * a[1] + a[2] * a[3] : a[0] + a[1]) - 0.5; break;
+        case GL_SUBTRACT: v = a[0] - a[1]; break;
+        default: v = a[0] * a[2] + a[1] * (1 - a[2]); break;    /* GL_INTERPOLATE */
+        }
+        v *= c->scale[al];
+        o[k] = v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+}
+
+/* is the mode taken (GL_COMBINE, GL_COMBINE4_NV); FAIL when it is not */
+static int cmb_given(struct gls *e, GLenum mode, const char *name)
+{
+    GLenum err;
+    e->gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLint)mode);
+    err = e->gl.GetError();
+    e->gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    if (err == GL_NO_ERROR) return 1;
+    say(e, 0, name, "refused (%x): the extension is neither reported nor pending (GL_OPT_EXT_TEST)", err);
+    return 0;
+}
+
+/* GL_SUBTRACT is GL_ARB_texture_env_combine's: taken only with it */
+static int cmb_subtract(struct gls *e)
+{
+    GLenum err;
+    e->gl.TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_SUBTRACT);
+    err = e->gl.GetError();
+    e->gl.TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+    return err == GL_NO_ERROR;
+}
+
+/* a 2 x 2 texture as tex2x2's with every byte divided by `div`: dark
+ * enough that a scale of 2 or 4 shows before the clamp does */
+static void tex2x2d(struct gls *e, struct mt *t, GLuint name, int base, GLint internal, int seed, int div)
+{
+    int j, k;
+    mt_init(t, 2, 2, base);
+    t->minf = t->magf = GL_NEAREST;
+    for (j = 0; j < 4; j++)
+        for (k = 0; k < 4; k++) t->tx[0][j * 4 + k] = (unsigned char)(tbyte(j * 2 + seed, k) / div);
+    e->gl.BindTexture(GL_TEXTURE_2D, name);
+    tex_params(e, t);
+    tex_upload(e, t, 0, internal, GL_RGBA);
+    for (j = 0; j < 4; j++) keep(base, &t->tx[0][j * 4]);
+}
+
+static const double cmb_prim[4] = { 48 / 255.0, 80 / 255.0, 112 / 255.0, 96 / 255.0 };
+static const double cmb_cc0[4] = { 64 / 255.0, 16 / 255.0, 96 / 255.0, 160 / 255.0 };
+static const double cmb_cc1[4] = { 8 / 255.0, 120 / 255.0, 40 / 255.0, 72 / 255.0 };
+
+static void cmb_colours(struct gls *e)
+{
+    GLfloat c0[4], c1[4];
+    int k;
+    for (k = 0; k < 4; k++) { c0[k] = (GLfloat)cmb_cc0[k]; c1[k] = (GLfloat)cmb_cc1[k]; }
+    if (e->ext.ActiveTextureARB) {
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        e->gl.TexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, c1);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    }
+    e->gl.TexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, c0);
+    e->gl.Color4f((GLfloat)cmb_prim[0], (GLfloat)cmb_prim[1], (GLfloat)cmb_prim[2], (GLfloat)cmb_prim[3]);
+}
+
+/* One cell of n x n pixels at (x, y): unit 0 samples mtex across it under
+ * u0, unit 1 (u1 not NULL; both units enabled by the caller) mtex1
+ * mirrored in s under u1; the primary colour is cmb_prim, the units'
+ * constants cmb_cc0 and cmb_cc1. Drawn and modelled; bg not NULL: blended
+ * by its alpha over that stored colour; fog not NULL: at eye distance z. */
+static void cmb_cell(struct gls *e, int x, int y, int n, const struct cmb *u0, const struct cmb *u1, const int *bg,
+                     const struct mfog *fog, double z)
+{
+    const struct gls_gl *g = &e->gl;
+    int xx, yy, k;
+    cmb_set(e, u0);
+    if (u1) {
+        gl_pfn_MultiTexCoord2fARB mt2 = e->ext.MultiTexCoord2fARB;
+        GLfloat zz = (GLfloat)-z;
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        cmb_set(e, u1);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        g->Begin(GL_QUADS);
+        mt2(GL_TEXTURE0_ARB, 0, 0); mt2(GL_TEXTURE1_ARB, 1, 0); g->Vertex3f((GLfloat)x, (GLfloat)y, zz);
+        mt2(GL_TEXTURE0_ARB, 1, 0); mt2(GL_TEXTURE1_ARB, 0, 0); g->Vertex3f((GLfloat)(x + n), (GLfloat)y, zz);
+        mt2(GL_TEXTURE0_ARB, 1, 1); mt2(GL_TEXTURE1_ARB, 0, 1); g->Vertex3f((GLfloat)(x + n), (GLfloat)(y + n), zz);
+        mt2(GL_TEXTURE0_ARB, 0, 1); mt2(GL_TEXTURE1_ARB, 1, 1); g->Vertex3f((GLfloat)x, (GLfloat)(y + n), zz);
+        g->End();
+    } else {
+        tquad(e, x, y, x + n, y + n, 0, 0, 1, 1);
+    }
+    for (yy = y; yy < y + n; yy++)
+        for (xx = x; xx < x + n; xx++) {
+            double fx = (xx + 0.5 - x) / n, fy = (yy + 0.5 - y) / n, t[4], tex[2][4], c0[4], c1[4], o[4];
+            mt_sample(e, &mtex, fx, fy, -1, t);
+            cmb_source(mtex.base, t, tex[0]);
+            if (u1) {
+                mt_sample(e, &mtex1, 1 - fx, fy, -1, t);
+                cmb_source(mtex1.base, t, tex[1]);
+            } else {
+                for (k = 0; k < 4; k++) tex[1][k] = 0;
+            }
+            if (!u0->mode && mtex.base == MB_A) {       /* GL 1.1's MODULATE on an alpha texture keeps the colour */
+                for (k = 0; k < 3; k++) c0[k] = cmb_prim[k];
+                c0[3] = cmb_prim[3] * tex[0][3];
+            } else {
+                m_cmb(u0, (const double (*)[4])tex, 0, cmb_cc0, cmb_prim, cmb_prim, c0);
+            }
+            if (u1) m_cmb(u1, (const double (*)[4])tex, 1, cmb_cc1, cmb_prim, c0, c1);
+            else for (k = 0; k < 4; k++) c1[k] = c0[k];
+            if (fog) {
+                m_fog(fog, z, c1, o);
+                for (k = 0; k < 4; k++) c1[k] = o[k];
+            }
+            if (bg) m_over(e, c1, bg, o);
+            else for (k = 0; k < 4; k++) o[k] = c1[k];
+            m_set(e, xx, yy, o, 2);
+        }
+}
+
+/* where cell k of a 5-pixel grid lies; 0 when it does not fit */
+static int cmb_at(const struct gls *e, unsigned k, int *x, int *y)
+{
+    unsigned per = (unsigned)((e->w - 1) / 5);
+    *x = 1 + (int)(k % per) * 5;
+    *y = 1 + (int)(k / per) * 5;
+    return *y + 4 <= e->h;
+}
+
+static void cmb_blend(struct gls *e, int pass)
+{
+    clear_to(e, bg_c[0], bg_c[1], bg_c[2], bg_c[3]);
+    if (pass) {
+        e->gl.Enable(GL_BLEND);
+        e->gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+}
+
+static void cmb_off(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    if (e->ext.ActiveTextureARB) {
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        g->Disable(GL_TEXTURE_2D);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Disable(GL_BLEND);
+}
+
+/* every function at every pair of colour and alpha scales on one unit:
+ * Arg0 the texture, Arg1 the fragment's colour, Arg2 the constant's
+ * alpha; drawn plain and blended by its alpha */
+static void s_combine_functions(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum funcs[6] = { GL_REPLACE, GL_MODULATE, GL_ADD, GL_ADD_SIGNED, GL_INTERPOLATE, GL_SUBTRACT };
+    unsigned nf = 6, f, s, a, k;
+    int pass;
+    if (!cmb_given(e, GL_COMBINE, "GL_COMBINE")) return;
+    if (!cmb_subtract(e)) {
+        nf = 5;
+        note(e, "GL_SUBTRACT refused: GL_ARB_texture_env_combine is not there, the EXT one's five functions");
+    }
+    for (pass = 0; pass < 2; pass++) {
+        cmb_blend(e, pass);
+        cmb_colours(e);
+        tex2x2d(e, &mtex, 900, MB_RGBA, GL_RGBA, 2, 3);
+        g->Enable(GL_TEXTURE_2D);
+        k = 0;
+        for (f = 0; f < nf; f++)
+            for (s = 0; s < 3; s++)
+                for (a = 0; a < 3; a++) {
+                    struct cmb c;
+                    int x, y;
+                    if (!cmb_at(e, k++, &x, &y)) continue;
+                    cmb_init(&c, GL_COMBINE);
+                    c.func[0] = funcs[f];
+                    c.func[1] = funcs[(f + 2) % nf];
+                    c.scale[0] = 1 << s;
+                    c.scale[1] = 1 << a;
+                    cmb_cell(e, x, y, 4, &c, NULL, pass ? bg_c : NULL, NULL, 0);
+                }
+        cmb_off(e);
+        check(e, pass ? "the functions at scales 1, 2, 4, blended by their alpha" : "the functions at scales 1, 2, 4");
+    }
+    {
+        GLuint t = 900;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* the four sources through the four colour operands and the two alpha
+ * operands, on unit 1 over a modulating unit 0 (so that GL_PREVIOUS is
+ * not GL_PRIMARY_COLOR): as GL_REPLACE's Arg0, as GL_INTERPOLATE's Arg2
+ * and as GL_ADD_SIGNED's Arg1 */
+static void s_combine_sources(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum srcs[4] = { GL_TEXTURE, GL_CONSTANT, GL_PRIMARY_COLOR, GL_PREVIOUS };
+    static const GLenum ops[4] = { GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA };
+    unsigned s, o, v, k;
+    int pass;
+    if (!cmb_given(e, GL_COMBINE, "GL_COMBINE") || !mtex_entries(e)) return;
+    for (pass = 0; pass < 2; pass++) {
+        struct cmb u0;
+        cmb_blend(e, pass);
+        cmb_colours(e);
+        tex2x2d(e, &mtex, 901, MB_RGBA, GL_RGBA, 4, 1);
+        g->Enable(GL_TEXTURE_2D);
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        tex2x2d(e, &mtex1, 902, MB_RGBA, GL_RGBA, 7, 2);
+        g->Enable(GL_TEXTURE_2D);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        cmb_init(&u0, 0);
+        k = 0;
+        for (v = 0; v < 3; v++)
+            for (s = 0; s < 4; s++)
+                for (o = 0; o < 4; o++) {
+                    struct cmb c;
+                    int x, y;
+                    if (!cmb_at(e, k++, &x, &y)) continue;
+                    cmb_init(&c, GL_COMBINE);
+                    if (v == 0) {
+                        c.func[0] = c.func[1] = GL_REPLACE;
+                        c.src[0][0] = srcs[s]; c.op[0][0] = ops[o];
+                        c.src[1][0] = srcs[(s + 1) % 4]; c.op[1][0] = ops[2 + (o & 1)];
+                    } else if (v == 1) {
+                        c.func[0] = c.func[1] = GL_INTERPOLATE;
+                        c.src[0][1] = GL_PRIMARY_COLOR;
+                        c.src[0][2] = srcs[s]; c.op[0][2] = ops[o];
+                        c.src[1][1] = GL_CONSTANT;
+                        c.src[1][2] = srcs[(s + 2) % 4]; c.op[1][2] = ops[2 + (o & 1)];
+                    } else {
+                        c.func[0] = c.func[1] = GL_ADD_SIGNED;
+                        c.src[0][0] = GL_CONSTANT;
+                        c.src[0][1] = srcs[s]; c.op[0][1] = ops[o];
+                        c.src[1][0] = GL_PRIMARY_COLOR;
+                        c.src[1][1] = srcs[(s + 3) % 4]; c.op[1][1] = ops[2 + ((o >> 1) & 1)];
+                    }
+                    cmb_cell(e, x, y, 4, &u0, &c, pass ? bg_c : NULL, NULL, 0);
+                }
+        cmb_off(e);
+        check(e, pass ? "4 sources x 4 operands in three positions, blended by their alpha"
+                      : "4 sources x 4 operands in three positions");
+    }
+    {
+        GLuint t[2] = { 901, 902 };
+        g->DeleteTextures(2, t);
+    }
+}
+
+/* two units as the games set them, over the six base formats on each:
+ * Unreal Tournament's and Serious Sam's modulate at twice on unit 1 over
+ * GL_MODULATE on unit 0; Unreal Tournament's interpolation by the previous
+ * alpha; a modulate at four under an add-signed at twice; an interpolation
+ * by the fragment's colour under a subtraction at twice (an add without
+ * GL_ARB_texture_env_combine) */
+static void s_combine_units(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { GLint internal; int base; } b[6] = {
+        { GL_ALPHA, MB_A }, { GL_LUMINANCE, MB_L }, { GL_LUMINANCE_ALPHA, MB_LA }, { GL_INTENSITY, MB_I },
+        { GL_RGB, MB_RGB }, { GL_RGBA, MB_RGBA } };
+    unsigned v, i, k;
+    int pass, sub;
+    if (!cmb_given(e, GL_COMBINE, "GL_COMBINE") || !mtex_entries(e)) return;
+    sub = cmb_subtract(e);
+    for (pass = 0; pass < 2; pass++) {
+        cmb_blend(e, pass);
+        cmb_colours(e);
+        k = 0;
+        for (v = 0; v < 4; v++)
+            for (i = 0; i < 6; i++) {
+                struct cmb u0, u1;
+                unsigned b0 = (i + v) % 6, b1 = (i * 5 + v * 2) % 6;
+                int x, y;
+                if (!cmb_at(e, k++, &x, &y)) continue;
+                e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+                tex2x2d(e, &mtex, 910 + b0, b[b0].base, b[b0].internal, (int)b0, 2);
+                g->Enable(GL_TEXTURE_2D);
+                e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+                tex2x2d(e, &mtex1, 920 + b1, b[b1].base, b[b1].internal, (int)b1 + 3, 2);
+                g->Enable(GL_TEXTURE_2D);
+                e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+                cmb_init(&u0, GL_COMBINE);
+                cmb_init(&u1, GL_COMBINE);
+                switch (v) {
+                case 0:
+                    u0.mode = 0;
+                    u1.scale[0] = 2;
+                    break;
+                case 1:
+                    u0.func[0] = u0.func[1] = GL_REPLACE;
+                    u1.func[0] = GL_INTERPOLATE; u1.func[1] = GL_REPLACE;
+                    u1.src[0][1] = GL_PRIMARY_COLOR;
+                    u1.src[0][2] = GL_PREVIOUS;
+                    break;
+                case 2:
+                    u0.src[0][1] = u0.src[1][1] = GL_PRIMARY_COLOR;
+                    u0.scale[0] = 4; u0.scale[1] = 2;
+                    u1.func[0] = u1.func[1] = GL_ADD_SIGNED;
+                    u1.scale[0] = 2; u1.scale[1] = 4;
+                    break;
+                default:
+                    u0.func[0] = GL_INTERPOLATE; u0.func[1] = GL_ADD;
+                    u0.src[0][1] = GL_CONSTANT;
+                    u0.src[0][2] = GL_PRIMARY_COLOR; u0.op[0][2] = GL_SRC_COLOR;
+                    u0.src[1][1] = GL_CONSTANT; u0.op[1][1] = GL_ONE_MINUS_SRC_ALPHA;
+                    u1.func[0] = sub ? GL_SUBTRACT : GL_ADD; u1.func[1] = GL_MODULATE;
+                    u1.src[0][0] = GL_PREVIOUS; u1.src[0][1] = GL_TEXTURE;
+                    u1.src[1][0] = GL_CONSTANT; u1.src[1][1] = GL_PREVIOUS;
+                    u1.scale[0] = 2; u1.scale[1] = 2;
+                    break;
+                }
+                cmb_cell(e, x, y, 4, &u0, &u1, pass ? bg_c : NULL, NULL, 0);
+            }
+        cmb_off(e);
+        check(e, pass ? "four two-unit environments on 6 base format pairs, blended by their alpha"
+                      : "four two-unit environments on 6 base format pairs");
+    }
+    for (i = 0; i < 6; i++) {
+        GLuint t[2];
+        t[0] = 910 + i;
+        t[1] = 920 + i;
+        g->DeleteTextures(2, t);
+    }
+}
+
+/* fog after two combining units (3.10: on the colour the last unit
+ * leaves, the scale and the clamp done): linear fog at three depths under
+ * a modulate at twice and under an add at four */
+static void s_combine_fog(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const double z[3] = { 2.0, 9.0, 16.0 };
+    struct mfog f;
+    unsigned v, k;
+    if (!cmb_given(e, GL_COMBINE, "GL_COMBINE") || !mtex_entries(e)) return;
+    ortho_depth(e, -2.0, 40.0);
+    clear_to(e, 0, 0, 0, 255);
+    cmb_colours(e);
+    tex2x2d(e, &mtex, 930, MB_RGB, GL_RGB, 3, 2);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    tex2x2d(e, &mtex1, 931, MB_RGBA, GL_RGBA, 7, 3);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    mfog_init(&f, GL_LINEAR, 4.0, 20.0, 1.0);
+    fog_on(e, &f);
+    for (v = 0; v < 2; v++)
+        for (k = 0; k < 3; k++) {
+            struct cmb u0, u1;
+            int x = 1 + (int)(v * 3 + k) * 9, y = 1;
+            if (x + 8 > e->w) continue;
+            cmb_init(&u0, v ? GL_COMBINE : 0);
+            cmb_init(&u1, GL_COMBINE);
+            if (v) {
+                u0.src[0][1] = GL_CONSTANT;
+                u1.func[0] = GL_ADD;
+                u1.scale[0] = 4;
+            } else {
+                u1.scale[0] = 2;
+            }
+            cmb_cell(e, x, y, 8, &u0, &u1, NULL, &f, z[k]);
+        }
+    g->Disable(GL_FOG);
+    cmb_off(e);
+    check(e, "linear fog at three depths after a modulate at twice and after an add at four on unit 1");
+    {
+        GLuint t[2] = { 930, 931 };
+        g->DeleteTextures(2, t);
+    }
+}
+
+static int cmb_geti(struct gls *e, GLenum pname)
+{
+    GLint v = -1;
+    e->gl.GetTexEnviv(GL_TEXTURE_ENV, pname, &v);
+    return (int)v;
+}
+
+/* the state: its initial values, each unit its own, glGetTexEnv, the errors */
+static void s_combine_state(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLfloat f = 0;
+    int ok;
+    if (!cmb_given(e, GL_COMBINE, "GL_COMBINE")) return;
+    ok = cmb_geti(e, GL_TEXTURE_ENV_MODE) == GL_MODULATE && cmb_geti(e, GL_COMBINE_RGB) == GL_MODULATE &&
+         cmb_geti(e, GL_COMBINE_ALPHA) == GL_MODULATE && cmb_geti(e, GL_SOURCE0_RGB) == GL_TEXTURE &&
+         cmb_geti(e, GL_SOURCE1_RGB) == GL_PREVIOUS && cmb_geti(e, GL_SOURCE2_RGB) == GL_CONSTANT &&
+         cmb_geti(e, GL_SOURCE0_ALPHA) == GL_TEXTURE && cmb_geti(e, GL_SOURCE1_ALPHA) == GL_PREVIOUS &&
+         cmb_geti(e, GL_SOURCE2_ALPHA) == GL_CONSTANT && cmb_geti(e, GL_OPERAND0_RGB) == GL_SRC_COLOR &&
+         cmb_geti(e, GL_OPERAND1_RGB) == GL_SRC_COLOR && cmb_geti(e, GL_OPERAND2_RGB) == GL_SRC_ALPHA &&
+         cmb_geti(e, GL_OPERAND0_ALPHA) == GL_SRC_ALPHA && cmb_geti(e, GL_OPERAND1_ALPHA) == GL_SRC_ALPHA &&
+         cmb_geti(e, GL_OPERAND2_ALPHA) == GL_SRC_ALPHA && cmb_geti(e, GL_RGB_SCALE) == 1 &&
+         cmb_geti(e, GL_ALPHA_SCALE) == 1;
+    say(e, ok, "the initial state", "modulate of texture and previous, the constant's alpha third, scales 1");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_INTERPOLATE);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_ADD_SIGNED);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_RGB, GL_PRIMARY_COLOR);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_RGB, GL_ONE_MINUS_SRC_ALPHA);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE2_ALPHA, GL_PREVIOUS);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    g->TexEnvf(GL_TEXTURE_ENV, GL_RGB_SCALE, 4.0f);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_ALPHA_SCALE, 2);
+    g->GetTexEnvfv(GL_TEXTURE_ENV, GL_RGB_SCALE, &f);
+    ok = cmb_geti(e, GL_TEXTURE_ENV_MODE) == GL_COMBINE && cmb_geti(e, GL_COMBINE_RGB) == GL_INTERPOLATE &&
+         cmb_geti(e, GL_COMBINE_ALPHA) == GL_ADD_SIGNED && cmb_geti(e, GL_SOURCE1_RGB) == GL_PRIMARY_COLOR &&
+         cmb_geti(e, GL_OPERAND1_RGB) == GL_ONE_MINUS_SRC_ALPHA && cmb_geti(e, GL_SOURCE2_ALPHA) == GL_PREVIOUS &&
+         cmb_geti(e, GL_OPERAND0_ALPHA) == GL_ONE_MINUS_SRC_ALPHA && f == 4.0f && cmb_geti(e, GL_ALPHA_SCALE) == 2;
+    say(e, ok, "set and read back", "the mode, two functions, two sources, two operands, the scales");
+    expect_error(e, GL_NO_ERROR, "setting and reading the state");
+    if (e->ext.ActiveTextureARB) {
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        ok = cmb_geti(e, GL_TEXTURE_ENV_MODE) == GL_MODULATE && cmb_geti(e, GL_COMBINE_RGB) == GL_MODULATE &&
+             cmb_geti(e, GL_RGB_SCALE) == 1 && cmb_geti(e, GL_SOURCE1_RGB) == GL_PREVIOUS;
+        g->TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_ADD);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        say(e, ok && cmb_geti(e, GL_COMBINE_RGB) == GL_INTERPOLATE, "each unit its own", "unit 1 at its initial state");
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_MODULATE);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    }
+    g->TexEnvf(GL_TEXTURE_ENV, GL_RGB_SCALE, 3.0f);
+    expect_error(e, GL_INVALID_VALUE, "a scale of 3");
+    g->TexEnvf(GL_TEXTURE_ENV, GL_ALPHA_SCALE, 0.5f);
+    expect_error(e, GL_INVALID_VALUE, "a scale of 0.5");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_DECAL);
+    expect_error(e, GL_INVALID_ENUM, "GL_DECAL as a function");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_TEXTURE_2D);
+    expect_error(e, GL_INVALID_ENUM, "GL_TEXTURE_2D as a source");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_SRC_COLOR);
+    expect_error(e, GL_INVALID_ENUM, "GL_SRC_COLOR as an alpha operand");
+    ok = cmb_geti(e, GL_RGB_SCALE) == 4 && cmb_geti(e, GL_ALPHA_SCALE) == 2 && cmb_geti(e, GL_COMBINE_RGB) == GL_INTERPOLATE &&
+         cmb_geti(e, GL_SOURCE0_RGB) == GL_TEXTURE && cmb_geti(e, GL_OPERAND0_ALPHA) == GL_ONE_MINUS_SRC_ALPHA;
+    say(e, ok, "the errors leave the state", "as it was");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    expect_error(e, GL_NO_ERROR, "the state");
+}
+
+/* ------------------------------------------------------------ combine4 (G18) */
+
+/* GL_NV_texture_env_combine4's GL_ADD and GL_ADD_SIGNED of four arguments
+ * on two units, with GL_ZERO and the other unit's texture as sources:
+ * Unreal Tournament's fog map (previous times one minus the texture's
+ * alpha plus the texture), a sum of two products at twice, the signed sum
+ * of the two textures' product and the constant, and each unit replacing
+ * with the other's texture */
+static void s_combine4_add(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { GLint internal; int base; } b[3] = { { GL_RGBA, MB_RGBA }, { GL_LUMINANCE_ALPHA, MB_LA },
+                                                               { GL_INTENSITY, MB_I } };
+    unsigned v, i, k;
+    int pass;
+    if (!cmb_given(e, GL_COMBINE4_NV, "GL_COMBINE4_NV") || !mtex_entries(e)) return;
+    for (pass = 0; pass < 2; pass++) {
+        cmb_blend(e, pass);
+        cmb_colours(e);
+        k = 0;
+        for (v = 0; v < 5; v++)
+            for (i = 0; i < 3; i++) {
+                struct cmb u0, u1;
+                int x, y;
+                if (!cmb_at(e, k++, &x, &y)) continue;
+                e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+                tex2x2d(e, &mtex, 940 + i, b[i].base, b[i].internal, (int)i, 2);
+                g->Enable(GL_TEXTURE_2D);
+                e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+                tex2x2d(e, &mtex1, 945 + i, b[(i + 1) % 3].base, b[(i + 1) % 3].internal, (int)i + 5, 2);
+                g->Enable(GL_TEXTURE_2D);
+                e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+                cmb_init(&u0, 0);
+                cmb_init(&u1, GL_COMBINE4_NV);
+                switch (v) {
+                case 0:                 /* Cp (1 - At) + Ct 1; alpha 0 Ap + Ap 1 */
+                    u1.func[0] = u1.func[1] = GL_ADD;
+                    u1.src[0][0] = GL_PREVIOUS; u1.op[0][0] = GL_SRC_COLOR;
+                    u1.src[0][1] = GL_TEXTURE; u1.op[0][1] = GL_ONE_MINUS_SRC_ALPHA;
+                    u1.src[0][2] = GL_TEXTURE; u1.op[0][2] = GL_SRC_COLOR;
+                    u1.src[1][0] = GL_ZERO; u1.src[1][1] = GL_PREVIOUS; u1.src[1][2] = GL_PREVIOUS;
+                    break;
+                case 1:                 /* (Ct Cc + Cp Af) 2; alpha At (1 - Ac) + Ap Af */
+                    u1.func[0] = u1.func[1] = GL_ADD;
+                    u1.src[0][1] = GL_CONSTANT;
+                    u1.src[0][2] = GL_PREVIOUS; u1.op[0][2] = GL_SRC_COLOR;
+                    u1.src[0][3] = GL_PRIMARY_COLOR; u1.op[0][3] = GL_SRC_ALPHA;
+                    u1.src[1][1] = GL_CONSTANT; u1.op[1][1] = GL_ONE_MINUS_SRC_ALPHA;
+                    u1.src[1][2] = GL_PREVIOUS;
+                    u1.src[1][3] = GL_PRIMARY_COLOR; u1.op[1][3] = GL_SRC_ALPHA;
+                    u1.scale[0] = 2;
+                    break;
+                case 2:                 /* (Ct0 Ct1 + 1 Cc - 0.5) 2 on unit 1, unit 0 passing the fragment */
+                    u0.mode = GL_COMBINE;
+                    u0.func[0] = u0.func[1] = GL_REPLACE;
+                    u0.src[0][0] = u0.src[1][0] = GL_PREVIOUS;
+                    u1.func[0] = u1.func[1] = GL_ADD_SIGNED;
+                    u1.src[0][0] = GL_TEXTURE0_ARB; u1.src[0][1] = GL_TEXTURE1_ARB;
+                    u1.src[0][2] = GL_ZERO; u1.op[0][2] = GL_ONE_MINUS_SRC_COLOR;
+                    u1.src[0][3] = GL_CONSTANT; u1.op[0][3] = GL_SRC_COLOR;
+                    u1.src[1][0] = GL_TEXTURE0_ARB; u1.src[1][1] = GL_PREVIOUS;
+                    u1.src[1][2] = GL_ZERO; u1.op[1][2] = GL_ONE_MINUS_SRC_ALPHA;
+                    u1.src[1][3] = GL_CONSTANT; u1.op[1][3] = GL_SRC_ALPHA;
+                    u1.scale[0] = 2;
+                    break;
+                case 3:                 /* unit 0 takes unit 1's texture, unit 1 unit 0's times the previous */
+                    u0.mode = GL_COMBINE4_NV;
+                    u0.func[0] = u0.func[1] = GL_REPLACE;
+                    u0.src[0][0] = u0.src[1][0] = GL_TEXTURE1_ARB;
+                    u1.func[0] = u1.func[1] = GL_MODULATE;
+                    u1.src[0][0] = u1.src[1][0] = GL_TEXTURE0_ARB;
+                    break;
+                default:                /* combine4's other functions are combine's: an interpolation at four */
+                    u1.func[0] = GL_INTERPOLATE; u1.func[1] = GL_REPLACE;
+                    u1.src[0][1] = GL_ZERO;
+                    u1.src[0][2] = GL_TEXTURE0_ARB; u1.op[0][2] = GL_ONE_MINUS_SRC_COLOR;
+                    u1.src[1][0] = GL_ZERO; u1.op[1][0] = GL_ONE_MINUS_SRC_ALPHA;
+                    u1.scale[0] = 4;
+                    break;
+                }
+                cmb_cell(e, x, y, 4, &u0, &u1, pass ? bg_c : NULL, NULL, 0);
+            }
+        cmb_off(e);
+        check(e, pass ? "five combine4 environments on 3 base format pairs, blended by their alpha"
+                      : "five combine4 environments on 3 base format pairs");
+    }
+    for (i = 0; i < 3; i++) {
+        GLuint t[2];
+        t[0] = 940 + i;
+        t[1] = 945 + i;
+        g->DeleteTextures(2, t);
+    }
+}
+
+static void s_combine4_state(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    int ok;
+    if (!cmb_given(e, GL_COMBINE4_NV, "GL_COMBINE4_NV")) return;
+    ok = cmb_geti(e, GL_SOURCE3_RGB_NV) == GL_ZERO && cmb_geti(e, GL_SOURCE3_ALPHA_NV) == GL_ZERO &&
+         cmb_geti(e, GL_OPERAND3_RGB_NV) == GL_ONE_MINUS_SRC_COLOR &&
+         cmb_geti(e, GL_OPERAND3_ALPHA_NV) == GL_ONE_MINUS_SRC_ALPHA;
+    say(e, ok, "the initial state", "the fourth argument is zero's complement");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE4_NV);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE3_RGB_NV, GL_CONSTANT);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND3_RGB_NV, GL_SRC_ALPHA);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE3_ALPHA_NV, GL_PRIMARY_COLOR);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND3_ALPHA_NV, GL_SRC_ALPHA);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_ZERO);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_ALPHA, GL_TEXTURE0_ARB);
+    ok = cmb_geti(e, GL_TEXTURE_ENV_MODE) == GL_COMBINE4_NV && cmb_geti(e, GL_SOURCE3_RGB_NV) == GL_CONSTANT &&
+         cmb_geti(e, GL_OPERAND3_RGB_NV) == GL_SRC_ALPHA && cmb_geti(e, GL_SOURCE3_ALPHA_NV) == GL_PRIMARY_COLOR &&
+         cmb_geti(e, GL_OPERAND3_ALPHA_NV) == GL_SRC_ALPHA && cmb_geti(e, GL_SOURCE0_RGB) == GL_ZERO &&
+         cmb_geti(e, GL_SOURCE1_ALPHA) == GL_TEXTURE0_ARB;
+    say(e, ok, "set and read back", "the mode, the fourth source and operand, GL_ZERO and GL_TEXTURE0_ARB as sources");
+    expect_error(e, GL_NO_ERROR, "setting and reading the state");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_OPERAND3_ALPHA_NV, GL_SRC_COLOR);
+    expect_error(e, GL_INVALID_ENUM, "GL_SRC_COLOR as the fourth alpha operand");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_SOURCE3_RGB_NV, GL_TEXTURE0_ARB + 30);
+    expect_error(e, GL_INVALID_ENUM, "a unit that is not there as a source");
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    expect_error(e, GL_NO_ERROR, "the state");
+}
+
+/* ------------------------------------------------------------ lodbias (G18) */
+
+/* the largest bias, or 0 (said) when the extension is not given */
+static double lodbias_max(struct gls *e)
+{
+    GLfloat m = 0;
+    GLenum err;
+    e->gl.GetFloatv(GL_MAX_TEXTURE_LOD_BIAS_EXT, &m);
+    err = e->gl.GetError();
+    if (err == GL_NO_ERROR) return m;
+    say(e, 0, "GL_MAX_TEXTURE_LOD_BIAS_EXT", "refused (%x): GL_EXT_texture_lod_bias neither reported nor pending "
+        "(GL_OPT_EXT_TEST)", err);
+    return 0;
+}
+
+static void lodbias_set(struct gls *e, double b)
+{
+    e->gl.TexEnvf(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, (GLfloat)b);
+}
+
+/* A band of `rows` rows over the whole width at y0 of aniso_tex's texture
+ * with r texels a pixel both ways under the active unit's bias `bias`
+ * (the effective one: clamped to the largest). Model: the extension adds
+ * the bias to the level of detail log2(r) before the level is chosen;
+ * GL_LINEAR_MIPMAP_NEAREST takes the nearest level (3.8.7; at or below 0
+ * the magnification filter, level 0). `tq`: the quad through unit `unit`'s
+ * coordinates (1: glMultiTexCoord of unit 1) */
+static void lodbias_band(struct gls *e, int y0, int rows, double r, double bias, int unit)
+{
+    double lambda = m_log2(r) + bias, col[4];
+    int d = lambda <= 0.5 ? 0 : (int)ffloor(lambda + 0.5), x, y;
+    if (d > 6) d = 6;
+    if (unit) {
+        gl_pfn_MultiTexCoord2fARB mt2 = e->ext.MultiTexCoord2fARB;
+        GLfloat s = (GLfloat)(r * e->w / 64.0), t = (GLfloat)(r * rows / 64.0);
+        e->gl.Begin(GL_QUADS);
+        mt2(GL_TEXTURE1_ARB, 0, 0); vtx(e, 0, y0);
+        mt2(GL_TEXTURE1_ARB, s, 0); vtx(e, e->w, y0);
+        mt2(GL_TEXTURE1_ARB, s, t); vtx(e, e->w, y0 + rows);
+        mt2(GL_TEXTURE1_ARB, 0, t); vtx(e, 0, y0 + rows);
+        e->gl.End();
+    } else {
+        tquad(e, 0, y0, e->w, y0 + rows, 0, 0, r * e->w / 64.0, r * rows / 64.0);
+    }
+    col[0] = lvl_c[d][0] / 255.0; col[1] = lvl_c[d][1] / 255.0; col[2] = lvl_c[d][2] / 255.0; col[3] = 1;
+    for (y = y0; y < y0 + rows; y++)
+        for (x = 0; x < e->w; x++) m_set(e, x, y, col, 2);
+}
+
+/* GL_MAX_TEXTURE_LOD_BIAS_EXT (caps.c's limit names this scene): at least
+ * 4 (the extension's minimum), and at the largest in both directions the
+ * chain's last level from a 1:1 footprint and its first from 64:1 */
+static void s_lodbias_max(struct gls *e)
+{
+    double m = lodbias_max(e);
+    int rows = (e->h - 3) / 2;
+    if (m == 0) return;
+    say(e, m >= 4.0, "", "GL_MAX_TEXTURE_LOD_BIAS_EXT %d", (int)m);
+    if (rows > 8) rows = 8;
+    clear_to(e, 0, 0, 0, 255);
+    aniso_tex(e, 950, GL_LINEAR_MIPMAP_NEAREST);
+    e->gl.Enable(GL_TEXTURE_2D);
+    lodbias_set(e, m);
+    lodbias_band(e, 1, rows, 1.0, m, 0);
+    lodbias_set(e, -m);
+    lodbias_band(e, 2 + rows, rows, 64.0, -m, 0);
+    lodbias_set(e, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "the largest bias: the last level at 1:1, the first at 64:1");
+    {
+        GLuint t = 950;
+        e->gl.DeleteTextures(1, &t);
+    }
+}
+
+/* the level a 2:1 and a 4:1 footprint sample under biases between -2 and
+ * +2 (a quarter away from where the nearest level changes), and a bias
+ * beyond the largest taken as the largest */
+static void s_lodbias_levels(struct gls *e)
+{
+    static const struct { double r, bias; } b[10] = { { 2, 0 }, { 2, 1 }, { 2, -1 }, { 2, 0.25 }, { 2, 0.75 },
+        { 2, -0.75 }, { 2, 2 }, { 4, -2 }, { 4, 1.25 }, { 4, 1000 } };
+    double m = lodbias_max(e);
+    int k, rows = (e->h - 11) / 10;
+    if (m == 0) return;
+    if (rows > 4) rows = 4;
+    if (rows < 1) rows = 1;
+    clear_to(e, 0, 0, 0, 255);
+    aniso_tex(e, 951, GL_LINEAR_MIPMAP_NEAREST);
+    e->gl.Enable(GL_TEXTURE_2D);
+    for (k = 0; k < 10; k++) {
+        lodbias_set(e, b[k].bias);
+        lodbias_band(e, 1 + k * (rows + 1), rows, b[k].r, b[k].bias > m ? m : b[k].bias, 0);
+    }
+    lodbias_set(e, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "the level sampled at 2:1 and 4:1 under ten biases");
+    {
+        GLuint t = 951;
+        e->gl.DeleteTextures(1, &t);
+    }
+}
+
+/* the bias is the unit's, not the texture's: one texture on both units,
+ * unit 0 at +1 and unit 1 at -1, each drawn alone; then both changed */
+static void s_lodbias_units(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    double m = lodbias_max(e);
+    int rows = (e->h - 5) / 4;
+    if (m == 0 || !mtex_entries(e)) return;
+    if (rows > 6) rows = 6;
+    clear_to(e, 0, 0, 0, 255);
+    aniso_tex(e, 952, GL_LINEAR_MIPMAP_NEAREST);
+    lodbias_set(e, 1);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    aniso_tex(e, 952, GL_LINEAR_MIPMAP_NEAREST);
+    lodbias_set(e, -1);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Enable(GL_TEXTURE_2D);
+    lodbias_band(e, 1, rows, 2.0, 1, 0);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    g->Enable(GL_TEXTURE_2D);
+    lodbias_band(e, 2 + rows, rows, 2.0, -1, 1);
+    lodbias_set(e, 2);
+    lodbias_band(e, 3 + 2 * rows, rows, 2.0, 2, 1);
+    g->Disable(GL_TEXTURE_2D);
+    lodbias_set(e, 0);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Enable(GL_TEXTURE_2D);
+    lodbias_band(e, 4 + 3 * rows, rows, 2.0, 1, 0);     /* unit 0's stayed */
+    g->Disable(GL_TEXTURE_2D);
+    lodbias_set(e, 0);
+    check(e, "each unit's own bias on one texture");
+    {
+        GLuint t = 952;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+static void s_lodbias_state(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLfloat v = 9, w = 9;
+    double m = lodbias_max(e);
+    if (m == 0) return;
+    g->GetTexEnvfv(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, &v);
+    say(e, v == 0.0f, "", "0 at first (%d / 100)", (int)(v * 100));
+    lodbias_set(e, -1.5);
+    g->GetTexEnvfv(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, &v);
+    say(e, v == -1.5f, "", "set and read back (%d / 100)", (int)(v * 100));
+    if (e->ext.ActiveTextureARB) {
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        g->GetTexEnvfv(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, &w);
+        lodbias_set(e, 0.5);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        g->GetTexEnvfv(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_LOD_BIAS_EXT, &v);
+        say(e, w == 0.0f && v == -1.5f, "", "each unit its own (%d and %d / 100)", (int)(v * 100), (int)(w * 100));
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        lodbias_set(e, 0);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    }
+    expect_error(e, GL_NO_ERROR, "the bias");
+    g->TexEnvf(GL_TEXTURE_FILTER_CONTROL_EXT, GL_TEXTURE_ENV_MODE, 1.0f);
+    expect_error(e, GL_INVALID_ENUM, "another parameter of the filter control target");
+    lodbias_set(e, 0);
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "fresh", s_fresh },      /* first: judged only on a new drawable */
     { "basic", "clear", s_clear },
@@ -5958,6 +6806,17 @@ const struct gls_scene gls_scenes[] = {
     { "aniso", "state", s_aniso_state },
     { "aniso", "levels", s_aniso_levels },
     { "aniso", "forced", s_aniso_forced },
+    { "combine", "functions", s_combine_functions },
+    { "combine", "sources", s_combine_sources },
+    { "combine", "units", s_combine_units },
+    { "combine", "fog", s_combine_fog },
+    { "combine", "state", s_combine_state },
+    { "combine4", "add", s_combine4_add },
+    { "combine4", "state", s_combine4_state },
+    { "lodbias", "max", s_lodbias_max },
+    { "lodbias", "levels", s_lodbias_levels },
+    { "lodbias", "units", s_lodbias_units },
+    { "lodbias", "state", s_lodbias_state },
     { "swap", "interval", s_swap_interval },
     { NULL, NULL, NULL },
 };

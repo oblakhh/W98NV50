@@ -1550,12 +1550,14 @@ static const GLubyte * GLAPIENTRY e_GetString(GLenum name)
 
 static void GLAPIENTRY e_GetTexEnvfv(GLenum target, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetTexEnvfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetTexEnvfv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexEnviv(GLenum target, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetTexEnviv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetTexEnviv(c, target, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexGendv(GLenum coord, GLenum pname, GLdouble *params)
@@ -2585,7 +2587,7 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
-    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1,
+    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1,
     1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0,
 };

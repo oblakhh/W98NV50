@@ -95,6 +95,8 @@ TexEnvf
 TexEnvfv
 TexEnvi
 TexEnviv
+GetTexEnvfv
+GetTexEnviv
 ActiveTextureARB
 # imm.c (GL_ARB_multitexture)
 MultiTexCoord4fARB

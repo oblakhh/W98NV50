@@ -63,6 +63,10 @@ static const struct gl_limit limits[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
+    /* the TSC's bias field (13 bits, 8 of them the fraction: -16 .. 15
+     * 255/256): a bias of 15 on a 7-level chain reaches its last level
+     * from the first (lodbias/max; G18) */
+    { GL_MAX_TEXTURE_LOD_BIAS_EXT, 1, { GL_LOD_BIAS_MAX, 0.0f }, "lodbias/max" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
@@ -84,7 +88,7 @@ const struct gl_limit *gl_caps_limit(GLenum pname)
 
 /* Extensions. A row is { name, the scene that allows it, its functions
  * outside gl/gen/glext.in }; the extension string is built from the rows
- * (under 256 bytes, 4.7), and gl_caps_get_proc hands out only the entries
+ * (under 512 bytes, 4.7), and gl_caps_get_proc hands out only the entries
  * of a reported row: a GL row's from glext.in (the entries name their
  * extension there), a WGL row's from its procs (wgl functions are not in
  * the generated table). */
@@ -136,10 +140,26 @@ static const struct gl_ext exts[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    /* GL_COMBINE as a unit's environment: the six functions, the four
+     * sources, the colour and alpha operands, GL_RGB_SCALE and
+     * GL_ALPHA_SCALE 1, 2, 4 on each function, on one unit and on two, the
+     * state and the errors (combine; G18). One implementation under both
+     * names: the EXT one's numbers are the ARB one's, which adds
+     * GL_SUBTRACT and the operands the EXT one leaves out */
+    { "GL_EXT_texture_env_combine", "combine", NULL },
+    { "GL_ARB_texture_env_combine", "combine", NULL },
+    /* GL_COMBINE4_NV: GL_ADD and GL_ADD_SIGNED as Arg0 Arg1 + Arg2 Arg3,
+     * the fourth source and operand, GL_ZERO and GL_TEXTUREn_ARB as
+     * sources (combine4; G18) */
+    { "GL_NV_texture_env_combine4", "combine4", NULL },
+    /* GL_TEXTURE_LOD_BIAS_EXT of each unit: the level a 2:1 and a 4:1
+     * footprint sample at biases between -2 and the maximum, each unit
+     * its own, the state (lodbias; G18) */
+    { "GL_EXT_texture_lod_bias", "lodbias", NULL },
     { NULL, NULL, NULL },
 };
 
-static GLubyte ext_string[256];
+static GLubyte ext_string[512];
 
 const GLubyte *gl_caps_string(GLenum name)
 {
