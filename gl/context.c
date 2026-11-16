@@ -114,13 +114,14 @@ int gl_drv_lost(void)
 /* ------------------------------------------------------------ fences */
 
 /* The command words written since the last kick: from where it left the
- * pushbuffer to `cur`, or, when a segment was closed since (pb_space went
- * round the ring and handed over what it had), to the ring's end and from
- * its start (the unused words at the end count too: below one pb_space
- * request, at most 2048 words a round of 256 K) */
+ * pushbuffer to `cur`, or, when pb_space went round the ring since (it
+ * closed a segment and handed over what it had; or, with nothing written
+ * since the kick, closed none and only went back to word 0), to the ring's
+ * end and from its start (the unused words at the end count too: below
+ * one pb_space request, at most 2048 words a round of 256 K) */
 static u32 words_since_kick(const struct pb *p, u32 closed)
 {
-    if (closed) return p->size_words - gl_scr.kick_cur + p->cur;
+    if (closed || p->cur < gl_scr.kick_cur) return p->size_words - gl_scr.kick_cur + p->cur;
     return p->cur - gl_scr.kick_cur;
 }
 

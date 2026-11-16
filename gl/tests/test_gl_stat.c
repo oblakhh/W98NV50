@@ -105,6 +105,25 @@ static void words(void)
     CHECK(F.words - fw0 > (1u << 18));  /* the pushbuffer (1 MiB) went round */
     CHECKF(words_kicked() >= (u32)F.words && words_kicked() - (u32)F.words <= 2048u * ((u32)(F.words >> 18) - wraps0 + 1),
            "kicked %u, the channel got %u", words_kicked(), (u32)F.words);
+    /* a kick just before the ring's end, then a draw that does not fit:
+     * pb_space goes back to word 0 without a segment to close (found in
+     * the VM: the count went 4 G words up each time) */
+    {
+        struct pb *p = gl_scr.pb;
+        u32 k0 = words_kicked(), f0 = (u32)F.words;
+        while (p->cur < p->size_words - 4) {
+            pb_space(p, 1);
+            pb_push(p, 0);              /* a header of no words: nothing for the decoder */
+        }
+        G(Flush)();
+        CHECK(p->cur > p->size_words - 40 && p->cur == p->seg_start);
+        G(EnableClientState)(GL_VERTEX_ARRAY);
+        G(DrawElements)(GL_TRIANGLES, 300, GL_UNSIGNED_SHORT, idx);
+        G(Flush)();
+        G(DisableClientState)(GL_VERTEX_ARRAY);
+        CHECKF(words_kicked() - k0 >= (u32)F.words - f0 && words_kicked() - k0 - ((u32)F.words - f0) < 40,
+               "kicked %u, the channel got %u", words_kicked() - k0, (u32)F.words - f0);
+    }
 }
 
 /* glFinish against a GPU that lags: the batches not done, the words not
