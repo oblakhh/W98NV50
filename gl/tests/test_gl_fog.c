@@ -12,7 +12,10 @@
  *     position, computed here from the matrices gl/ reports; under an
  *     orthographic projection with a triangle across the eye plane (|z|
  *     per fragment); with two texture units before the fog; start == end;
- *   - what a draw sends: the programs' keys with fog and without. */
+ *   - what a draw sends: the programs' keys with fog and without;
+ *   - GL_NV_fog_distance (pending, GL_OPT_EXT_TEST): its state, its
+ *     errors, the factor per pixel in each of its three modes, and its
+ *     enums refused while caps.c does not report it. */
 #include "gltest.h"
 #include "interp/interp.h"
 #include "frontend/ffconst.h"
@@ -248,6 +251,7 @@ static void eye_of(const double *mv, const double o[3], double e[4])
 }
 
 static u32 nfrag;
+static int tri_fog_signed;              /* the reference takes z_eye as it is (GL_EYE_PLANE) */
 
 /* triangle (ov) under the current matrices: fragments at barycentric
  * points (screen space), their inputs interpolated with the clip w's as
@@ -297,7 +301,7 @@ static void tri_fog(const char *what, const double (*ov)[3], GLenum mode, double
                 z = 0;
                 for (k = 0; k < 3; k++) z += w[k] * sqrt(eye[k][0] * eye[k][0] + eye[k][1] * eye[k][1] + eye[k][2] * eye[k][2]);
             } else {
-                z = fabs(ez[2]);
+                z = tri_fog_signed ? ez[2] : fabs(ez[2]);
             }
             fr = ref_f(mode, z, s, e, dens);
             if (env) env(in.col, cr);
@@ -417,7 +421,73 @@ static void fog_pixels(void)
     G(Fogf)(GL_FOG_END, 1.0f);
     G(LoadIdentity)();
     CHECK(err() == GL_NO_ERROR);
-    printf("test_gl_fog: %u fragments against GL 1.1's fog\n", nfrag);
+}
+
+/* ------------------------------------------------------------ GL_NV_fog_distance */
+
+/* the extension's state through glFog and glGet (pending: GL_OPT_EXT_TEST)
+ * and the factor per pixel in each of its modes */
+static void fog_dist(void)
+{
+    static const GLenum modes[3] = { GL_EYE_RADIAL_NV, GL_EYE_PLANE, GL_EYE_PLANE_ABSOLUTE_NV };
+    static const double floor_[3][3] = { { -6, -2, -1.5 }, { 6, -2, -1.5 }, { 6, -2, -40 } };
+    static const double across[3][3] = { { -3, -2, 3 }, { 3, -2, -3 }, { 0, 2.5, -1 } };
+    GLint iv[1];
+    u32 i;
+    G(GetIntegerv)(GL_FOG_DISTANCE_MODE_NV, iv);
+    CHECK(err() == GL_NO_ERROR && iv[0] == GL_EYE_PLANE_ABSOLUTE_NV);
+    for (i = 0; i < 3; i++) {
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        G(Fogi)(GL_FOG_DISTANCE_MODE_NV, (GLint)modes[i]);
+        G(GetIntegerv)(GL_FOG_DISTANCE_MODE_NV, iv);
+        CHECK(err() == GL_NO_ERROR && iv[0] == (GLint)modes[i]);
+        G(Enable)(GL_FOG);
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(vk.fog_eye == (i == 0 ? FFVS_FOGEYE_RADIAL : FFVS_FOGEYE_Z) && pk.fog_abs == (i == 2));
+        G(Disable)(GL_FOG);
+    }
+    G(Fogf)(GL_FOG_DISTANCE_MODE_NV, (GLfloat)GL_EYE_RADIAL_NV);
+    G(GetIntegerv)(GL_FOG_DISTANCE_MODE_NV, iv);
+    CHECK(iv[0] == GL_EYE_RADIAL_NV);
+    G(Fogi)(GL_FOG_DISTANCE_MODE_NV, GL_LINEAR); CHECK(err() == GL_INVALID_ENUM);
+    G(Fogi)(GL_FOG_DISTANCE_MODE_NV, 0x2400 /* GL_EYE_LINEAR */); CHECK(err() == GL_INVALID_ENUM);
+    G(GetIntegerv)(GL_FOG_DISTANCE_MODE_NV, iv);
+    CHECK(iv[0] == GL_EYE_RADIAL_NV);
+    /* the factor: radial on the floor, the signed plane (in front of the
+     * eye z < 0: no fog for LINEAR from 2 and for EXP), across the eye
+     * plane (signed z: fog only behind the eye) */
+    G(Disable)(GL_DITHER);
+    G(MatrixMode)(GL_PROJECTION);
+    G(LoadIdentity)();
+    G(Frustum)(-1.0, 1.0, -0.75, 0.75, 1.0, 60.0);
+    G(MatrixMode)(GL_MODELVIEW);
+    G(LoadIdentity)();
+    G(Rotatef)(-20.0f, 0.0f, 1.0f, 0.0f);
+    G(Enable)(GL_FOG);
+    G(Fogi)(GL_FOG_MODE, GL_LINEAR);
+    G(Fogf)(GL_FOG_START, 2.0f);
+    G(Fogf)(GL_FOG_END, 30.0f);
+    tri_fog("radial (glFog)", floor_, GL_LINEAR, 2.0, 30.0, 1.0, 1, NULL, NULL, NULL);
+    G(Fogi)(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE);
+    tri_fog_signed = 1;
+    tri_fog("eye plane, signed", floor_, GL_LINEAR, 2.0, 30.0, 1.0, 0, NULL, NULL, NULL);
+    G(MatrixMode)(GL_PROJECTION);
+    G(LoadIdentity)();
+    G(Ortho)(-4.0, 4.0, -3.0, 3.0, -10.0, 10.0);
+    G(MatrixMode)(GL_MODELVIEW);
+    G(LoadIdentity)();
+    G(Fogi)(GL_FOG_MODE, GL_EXP);     /* EXP: e^-(d z) of a signed z is no fog in front, fog behind */
+    G(Fogf)(GL_FOG_DENSITY, 0.8f);
+    tri_fog("eye plane, signed, across", across, GL_EXP, 2.0, 30.0, 0.8, 0, NULL, NULL, NULL);
+    tri_fog_signed = 0;
+    G(Fogi)(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE_ABSOLUTE_NV);
+    G(Disable)(GL_FOG);
+    G(Fogi)(GL_FOG_MODE, GL_EXP);
+    G(Fogf)(GL_FOG_DENSITY, 1.0f);
+    G(Fogf)(GL_FOG_START, 0.0f);
+    G(Fogf)(GL_FOG_END, 1.0f);
+    CHECK(err() == GL_NO_ERROR);
 }
 
 /* ------------------------------------------------------------ a draw */
@@ -453,13 +523,29 @@ static void fog_draw(void)
 
 int main(void)
 {
+    GLint iv[1] = { 9 };
     setup_opts = 0;
     CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     fog_state();
     fog_keys();
     fog_pixels();
     fog_draw();
+    /* GL_NV_fog_distance's enums only while caps.c reports it (rule 1) */
+    {
+        int nv = gl_caps_has_ext("GL_NV_fog_distance");
+        G(Fogi)(GL_FOG_DISTANCE_MODE_NV, GL_EYE_RADIAL_NV);
+        CHECK(err() == (nv ? GL_NO_ERROR : GL_INVALID_ENUM));
+        G(GetIntegerv)(GL_FOG_DISTANCE_MODE_NV, iv);
+        CHECK(nv ? err() == GL_NO_ERROR && iv[0] == GL_EYE_RADIAL_NV : err() == GL_INVALID_ENUM && iv[0] == 9);
+    }
     CHECK(F.bad_headers == 0);
     teardown();
+    /* the pending extension (GL_OPT_EXT_TEST, as gl-gpu runs it) */
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    fog_dist();
+    CHECK(F.bad_headers == 0);
+    teardown();
+    printf("test_gl_fog: %u fragments against GL 1.1's fog and GL_NV_fog_distance's\n", nfrag);
     return done("test_gl_fog");
 }

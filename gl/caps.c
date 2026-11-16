@@ -21,6 +21,10 @@
  * be made, except that GL_EXTENSIONS does not name it. In the guest a
  * row's gltest case runs on a build that has the row (each row's commit,
  * prepared apart), and the row is kept only when it passes there.
+ *
+ * G10: GL_NV_fog_distance, GL_EXT_texture_filter_anisotropic and
+ * GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT wait in the pending tables the same
+ * way (their rows prepared on the local branch g10-caps).
  */
 #include "gl_int.h"
 
@@ -118,6 +122,11 @@ static const struct gl_ext exts[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    /* GL_FOG_DISTANCE_MODE_NV in glFog and glGet: EYE_RADIAL_NV,
+     * EYE_PLANE, EYE_PLANE_ABSOLUTE_NV (the default) through the
+     * generators' fog distance (ffmap.c); fogdist's scenes (G10, host
+     * only so far) */
+    { "GL_NV_fog_distance", "fogdist", NULL },
     { NULL, NULL, NULL },
 };
 
