@@ -429,8 +429,8 @@ Also in this track:
 ## 6. OpenGL (`gl/`, phase 8)
 
 Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
-G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G18, G21
-and G22 (2026-11-16) left open:
+G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G11, G18,
+G21 and G22 (2026-11-16) left open:
 
 - **Unreal Tournament 2003's OpenGL renderer, what is not done or not
   looked at** (G22, docs/compat.md): the owner's look and the i3 (gate
@@ -759,6 +759,30 @@ and G22 (2026-11-16) left open:
   `Glide2X` loadable (a Glide wrapper installed on the test machine) the
   game loads its own WickedGL driver from `gl/` instead of `opengl32`
   unless `r_glIgnoreWicked3D` is 1 (compat.md).
+- **Forced FSAA (G11), what is not done**: forcing only: no pixel format
+  with samples, no `GL_ARB_multisample` or `WGL_ARB_pixel_format`, no
+  `GL_MULTISAMPLE` switch for a program to turn it off (none of the
+  plan's games asks). The swap resolves into the drawable's
+  single-sampled buffer and copies that to the window: one pass more
+  than a resolve straight into the visible rectangles would take (the
+  copy is 0.37 ms a frame at 1024x768x32 on card B, about 5 % of Quake
+  III's frame at 4x; the 8x resolve itself 1.86 ms, docs/hw/3d.md). The
+  depth buffer is Z32_S8_X24 under every pixel format, 8 bytes a sample
+  at 4x and 8x also where the format has no stencil (Z32_FLOAT would be
+  4; the HAL picks by the application's format). A changed setting
+  reaches a live window only at its next size.
+  `glCopyTexImage2D` and
+  `glCopyTexSubImage2D` are stubs; when they come they need the resolve
+  first, as `glReadPixels` has it. POINT_SMOOTH, LINE_SMOOTH and points
+  or lines wider than 1 are not judged under a forced level (the D3D
+  point rule is measured at size 1 only). The VRAM check counts the
+  buffer objects that exist (DirectDraw's surfaces still to come are not
+  held back) and keeps 128 MB for textures, a guess; its fallback ran on
+  the host only (on the 1 GB card the largest case, 1600x1200x32 at 8x,
+  198 MB, fits). The tab's cost line under the FSAA box is Direct3D's
+  (two back buffers and Z, `nv50_fsaa_cost`); a GL window takes one
+  multisampled colour buffer, its single-sampled picture and Z
+  (docs/hw/3d.md). Not run on the i3.
 
 ## 7. Environment
 

@@ -1494,6 +1494,95 @@ implementation, no `FAULT`, no fence timeout, no `[E]` line of the
 core; ten screenshots a minute apart show the match, the kill messages
 and the spectator's bar (`tmp/g21/ut2003/l1-sheet.png`).
 
+### Forced FSAA in the OpenGL games (phase 8 G11)
+
+**State: the driver tab's FSAA reaches the OpenGL games; Quake III 1.32
+and the Unreal Tournament 2003 demo's OpenGL renderer run at a forced
+2x, 4x and 8x in the VM with antialiased edges; the owner's look is
+missing.** Card B through nv50gl.dll in the VM, 2026-11-16, step G11's
+build (docs/plans/opengl-plan.md), native path, full screen
+1024x768x32, the driver's vsync off and no frame limit. The level was
+set with `nvset fsaa N` before each run (the tab's setting; nv50gl.dll
+reads it when the game makes its window) and put back to the
+application's after. The host ran the owner's capture viewer (ffplay,
+about 45 % of a core) throughout, load average 1.5 to 2.5; runs back
+to back.
+
+**What a game sees and does**: nothing; it asks for no multisampling
+(none of the plan's games can: no pixel format with samples is
+offered) and needs no setting. The ICD logs its window's buffers once:
+`drawable 1024x768x32: fsaa 4x forced by the driver's setting (4x
+asked): colour kind 78, depth kind 62, both compressed, 39936 KB in
+all` (2x 21504 KB, 8x 82944 KB). No stub called, no `FAULT`, no fence
+timeout and no frame dropped in any run below; no `[E]` line in the
+Quake III runs (the script counts them; the Unreal Tournament 2003 runs'
+were not counted).
+
+**Quake III Arena 1.32**, `timedemo 1; demo four` (1260 frames, the
+CD's configuration put back before each run):
+
+| Tab's FSAA | fps |
+| --- | --- |
+| application (1x) | 281.4, 287.3, 287.3 |
+| 2x | 200.8 |
+| 4x | 152.1, 152.4 |
+| 8x | 110.8 |
+
+4x keeps 53 % of the single-sampled rate (Direct3D's forced 4x keeps 44
+% in 3DMark2001 SE's Lobby, 145.2 against 333.6, above). Pictures:
+q3dm0 at three places (`+devmap q3dm0`, `/setviewpos`, nvagent's GDI
+screenshots; `tmp/g11/q3/view-m0-*.png`, zoomed by four in
+`tmp/g11/sheets/q3-m0-*.png`): the shotgun's and the player model's
+outlines and the steps' edges stair-step at 1x and are smooth at 4x,
+smoother at 8x; the textures inside the polygons are as sharp as at
+1x (the resolve averages a pixel's own samples only); the mirror, the
+HUD and the console look as at 1x. The red "QUAKE III" banner over the
+mirror was dark in the first 4x and 8x shots: its shader flashes it
+(`rgbGen wave square 0 1 0 .5`: a second on, a second off); four shots
+in a row at 4x show it lit twice.
+
+**Unreal Tournament 2003 demo 2206**, the demo's fly-by on Antalus
+(2310 frames, the owner's detail settings; the renderer chosen in a copy
+of his `UT2003.ini` given with `-ini=`, as in G22), the OpenGL renderer
+and, for comparison, Direct3D under the same forced level (the HAL's
+flip chain, `docs/hw/3d.md`):
+
+| Tab's FSAA | OpenGL fps | Direct3D fps |
+| --- | --- | --- |
+| application (1x) | 198.3, 197.4, 197.9 | 247.6, 249.3 |
+| 2x | 124.4 | |
+| 4x | 90.8, 90.9 | 129.0 |
+| 8x | 62.5 | |
+
+At 4x OpenGL keeps 46 % of its 1x rate, Direct3D 52 %: a frame costs
+OpenGL 6.0 ms more at 4x, Direct3D 3.7 ms. Inferred, not measured
+apart: the renderer calls `glFinish` every frame (G22,
+`docs/open-points.md`), so the GPU's added time at 4x adds to the CPU's
+instead of overlapping it as under Direct3D; the resolve and the copy
+are 1.1 ms of it (docs/hw/3d.md). The minimum frame rate is 49 to 50 at
+4x, 39 at 8x, 70 at 1x on OpenGL (44 and 59 on Direct3D). **A GDI
+screenshot during a run stalls the game for about 0.68 s**: the first
+series took nvagent's screenshots 20 s into each run, which fell inside
+the slower forced runs (minimum 1.44 to 1.50 fps on both renderers,
+88.4 to 88.9 fps at 4x, 119.6 at 2x, 61.3 at 8x) and after the end of
+the 1x ones; the table is the runs without them. Pictures: GDI
+screenshots every 2 s at 1x and 4x (`tmp/g11/ut2003/s1-*.png`,
+`s4-*.png`; the fly-by is a fixed sequence of frames, so the shots catch
+nearby places, not the same frames); the cloth over the archway and the
+rocks' outlines against the sky stair-step at 1x and are smooth at 4x
+(`tmp/g11/sheets/ut-cloth-1x-4x.png`), the textures as at 1x.
+
+**The owner's files**: Quake III's `q3config.cfg` and `qconsole.log`
+put back from copies taken before (byte for byte), `games.log` cut back
+to its earlier 7378 bytes (the game appends a line block per
+`devmap`), the directory listings compared (names and sizes as
+before). The Unreal Tournament 2003 demo's `UT2003.ini` and `User.ini`
+were never written (`-ini=`/`-userini=` copies, removed after);
+`UT2003.log`, `Benchmark\benchmark.log` and `lowframerate.log` put back,
+the seventeen new `Benchmark\Results\avgfps-*.log` copied to
+`tmp/g11/ut2003/results/` and removed; the listings as before. The
+scripts, logs and pictures are in the gitignored `tmp/g11/`.
+
 ### Deus Ex 1.112fm: the OpenGL renderer (not on the plan's list)
 
 - `System/OpenGlDrv.dll` (110592 bytes, linked 2000-12-21, "OpenGL

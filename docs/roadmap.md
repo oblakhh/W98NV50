@@ -159,6 +159,12 @@ and 133 (`docs/compat.md`); a batch goes to the GPU while the frame is
 made, which raised Quake III's `demo four` to 285-290 fps and Unreal
 Tournament's fly-by to 225-227; `gl-gpu` 981 checks, `gltest` 1151 (1152
 at 16 bpp), 0 failures. Gate 8.9 waits for the owner's look and the i3.
+G11 (optional, no gate) is done (2026-11-16): the driver tab's forced
+FSAA reaches OpenGL at 2x, 4x and 8x with Direct3D's sample positions
+and resolve; every scene group passes at each level on card B and in the
+VM (`gl-gpu` 2954 checks, `gltest fsaa:forced` 2959, 0 failures);
+Quake III and the Unreal Tournament 2003 demo play with smooth edges
+at 4x at 152 and 91 fps (`docs/compat.md`).
 Next: the owner's look at gates 8.1-8.4, 8.7 and 8.9; then G13, the
 bare-metal kit and the soak (gate 8.5).
 

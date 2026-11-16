@@ -1457,8 +1457,9 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   336-entry dispatch table in `GLDISPATCHTABLE` order, extension
   functions by name, the copy out of a back buffer, "the channel is
   lost". `gl/gl_os.h` is everything gl/ asks of its host: memory, a log
-  line, buffer objects, the channel and its fences, time, and (G10) the
-  driver's forced anisotropy. gl/ has no OS
+  line, buffer objects, the channel and its fences, time, (G10) the
+  driver's forced anisotropy and (G11) its forced FSAA with the VRAM
+  free. gl/ has no OS
   header and no C runtime beyond memcpy/memset/memcmp; GCC builds it for
   the tests and the card runner, MinGW for the DLL (not Open Watcom).
 - **Its own channel.** One channel per process, its own PGRAPH context,
@@ -1665,6 +1666,26 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   linear minification to it as the HAL's `texmap_sampler` does; a
   texture's TSC entry is made again when it changes. `glGetTexParameter`
   answers every parameter `tex.c` keeps.
+- **Forced FSAA** (G11, `gl/fb.c`): the driver tab's `fsaa` comes
+  through `gl_os.fsaa` (gl32: `SETTINGS_GET` read afresh) when a
+  drawable's buffers are made, at its creation and at every new size.
+  At 2, 4 or 8 the drawable gets a colour buffer and a Z32_S8_X24
+  buffer of that many samples a pixel, core/msaa.h's layout and kinds
+  (4x/8x compressed, as the HAL's forced shadows and Z companions),
+  drawn with MULTISAMPLE_MODE, multisample rasterization and points by
+  the D3D raster rule (GL's multisample square); its single-sampled
+  colour buffer stays the picture every copy out reads, written by the
+  HAL's bilinear resolve (`nv50_ms_resolve_blit`, 8x through a 2w x h
+  intermediate) before the swap's copy, a front present and a colour
+  `glReadPixels`, when something was drawn since the last one (a flag
+  set by every draw and clear). Depth reads give the mean of a pixel's
+  samples, stencil reads the centremost sample. The application sees
+  nothing else: no pixel format, no `GL_ARB_multisample`, one sample a
+  pixel. A level falls back one at a time, logged, while the buffers
+  would leave less than 128 MB of `gl_os.vram_free` (gl32: the core's
+  heap less every buffer object, `BO_STATS`), exceed 8192 elements or
+  are refused. Unlike Direct3D's forcing (flip chains only) it covers
+  windowed programs too: GL has one path for both.
 - **What waits for the card and the guest** (rule 1, `caps.c`): an
   extension or limit whose code is in but whose scenes have not passed
   on the card and in the guest is a pending row; under `GL_OPT_EXT_TEST`
