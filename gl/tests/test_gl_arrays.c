@@ -147,11 +147,17 @@ static int vertex_ok(u32 i, u32 e, const struct spec *vs, const struct spec *cs,
         }
     }
     if (ht >= 0) {
-        double q = tc_on && ts->size == 4 ? tc_raw(e, 3) : 1.0;
+        /* G21: all four as given, GL's (0, 0, 0, 1) where the array has
+         * none; q (an array of four) is the pixel program's to divide by */
         a = F.draw.attr[i][ht];
-        for (k = 0; k < 2; k++) {
-            double want = tc_on ? (k < (u32)ts->size ? tc_raw(e, k) / q : 0.0) : cur_tc[k];
+        for (k = 0; k < 4; k++) {
+            double want = tc_on ? (k < (u32)ts->size ? tc_raw(e, k) : k == 3 ? 1.0 : 0.0) : cur_tc[k];
             if (fabs(a[k] - want) > 1e-5) { sprintf(why, "texcoord %u of element %u: %f, want %f", k, e, a[k], want); return 0; }
+        }
+        if (gl_scr.fp && ((const struct ffps_key *)gl_scr.fp->key)->st[0].proj != (tc_on && ts->size == 4)) {
+            sprintf(why, "stage 0 projected %u, the array has %d components", ((const struct ffps_key *)gl_scr.fp->key)->st[0].proj,
+                    ts->size);
+            return 0;
         }
     }
     return 1;
@@ -170,7 +176,7 @@ static u32 draws(const struct spec *vs, const struct spec *cs, const struct spec
     static GLushort i16[9];
     static GLuint i32[9];
     GLubyte cur_col[4];
-    GLfloat cur_tc[2];
+    GLfloat cur_tc[4];
     u32 bad = 0, way, i;
     char why[160];
     for (i = 0; i < 9; i++) { i8[i] = (GLubyte)elems[i]; i16[i] = (GLushort)elems[i]; i32[i] = elems[i]; }
@@ -188,7 +194,7 @@ static u32 draws(const struct spec *vs, const struct spec *cs, const struct spec
     G(Color4ub)(64, 128, 192, 32);
     G(TexCoord2f)(0.25f, -3.0f);
     cur_col[0] = 64; cur_col[1] = 128; cur_col[2] = 192; cur_col[3] = 32;
-    cur_tc[0] = 0.25f; cur_tc[1] = -3.0f;
+    cur_tc[0] = 0.25f; cur_tc[1] = -3.0f; cur_tc[2] = 0.0f; cur_tc[3] = 1.0f;
     for (way = 0; way < 5; way++) {
         u32 n = way == 0 ? 6 : 9, before = F.draw.draws;
         switch (way) {
@@ -364,7 +370,7 @@ static void interleaved(void)
         G(Color4ub)(64, 128, 192, 32);
         {
             static const GLubyte cur[4] = { 64, 128, 192, 32 };
-            static const GLfloat ctc[2] = { 0.0f, 0.0f };
+            static const GLfloat ctc[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
             G(TexCoord2f)(0.0f, 0.0f);
             G(DrawArrays)(GL_POINTS, 1, 12);
             G(Flush)();
@@ -405,7 +411,7 @@ static void array_element(void)
     GLfloat cur[4];
     u32 i;
     static const GLubyte cc[4] = { 0, 0, 0, 0 };
-    static const GLfloat ct[2] = { 0, 0 };
+    static const GLfloat ct[4] = { 0, 0, 0, 1 };
     tex_on(0, 1);
     fill(vb, &vs, 16, 0);
     fill(cb, &cs, 16, 1);
@@ -531,7 +537,7 @@ static void locked(void)
     struct spec vs = { 3, GL_FLOAT, 4 }, cs = { 4, GL_UNSIGNED_BYTE, 0 }, ts = { 2, GL_FLOAT, 0 };
     static const GLuint idx[6] = { 2, 0, 1, 2, 3, 0 }, idx2[3] = { 1, 9, 2 };
     static const GLubyte cc[4] = { 0, 0, 0, 0 };
-    static const GLfloat ct[2] = { 0, 0 };
+    static const GLfloat ct[4] = { 0, 0, 0, 1 };
     char why[160];
     u64 pos0, col0;
     u32 ring0, i, k;

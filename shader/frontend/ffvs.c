@@ -197,7 +197,7 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
     u32 nl = (u32)k->nlights_dir + k->nlights_point + k->nlights_spot, i;
     s32 amb = ffg_temp(g), dif = ffg_temp(g), spc = -1, vdir = -1;
     s32 L = ffg_temp(g), att = ffg_temp(g), t = ffg_temp(g), h = -1;
-    int nrm = v->n >= 0;
+    int nrm = v->n >= 0, gl = (k->gl_light & FFVS_GLL_MODEL) != 0, sum = (k->gl_light & FFVS_GLL_SUMSPEC) != 0;
     struct ir_src V = ffg_t(v->ec);
 
     ffg_mov(g, ffg_dt(amb, IR_MASK_XYZ), ffg_c(FFVS_C_AMBIENT));
@@ -209,13 +209,15 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
         if (nrm && nl) {
             /* direction to the viewer: local viewer -normalize(V), else
              * (0, 0, -1) (the D3D camera looks down +z; Wine glsl_shader.c,
-             * checked by Wine d3d9 visual.c test_specular_lighting) */
+             * checked by Wine d3d9 visual.c test_specular_lighting); OpenGL's
+             * eye looks down -z, its infinite viewer is (0, 0, 1) (GL 1.1
+             * 2.13.1, Mesa ffvertex_prog.c build_lighting) */
             vdir = ffg_temp(g);
             if (k->local_viewer) {
                 normalize3(g, vdir, V);
                 ffg_mov(g, ffg_dt(vdir, IR_MASK_XYZ), ffg_neg(ffg_t(vdir)));
             } else {
-                ffg_mov(g, ffg_dt(vdir, IR_MASK_XYZ), ffg_l(0.0f, 0.0f, -1.0f, 0.0f));
+                ffg_mov(g, ffg_dt(vdir, IR_MASK_XYZ), ffg_l(0.0f, 0.0f, gl ? 1.0f : -1.0f, 0.0f));
             }
         }
     }
@@ -237,9 +239,20 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
             ffg_mov(g, ffg_dt(t, IR_MASK_X), ffg_l1(1.0f));
             ffg_op2(g, IR_OP_DP3, ffg_dt(att, IR_MASK_X), ffg_t(t), ffg_swz(ffg_c(b + 5), FFG_Y, FFG_Z, FFG_W, FFG_W));
             ffg_op1(g, IR_OP_RCP, ffg_dt(att, IR_MASK_X), ffg_rep(ffg_t(att), FFG_X));
-            ffg_op2(g, IR_OP_SGE, ffg_dt(t, IR_MASK_W), ffg_rep(ffg_c(b + 5), FFG_X), ffg_rep(ffg_t(t), FFG_Y));
-            ffg_op2(g, IR_OP_MUL, ffg_dt(att, IR_MASK_X), ffg_t(att), ffg_rep(ffg_t(t), FFG_W));
-            if (spot) {
+            if (!gl) {          /* OpenGL's lights have no range */
+                ffg_op2(g, IR_OP_SGE, ffg_dt(t, IR_MASK_W), ffg_rep(ffg_c(b + 5), FFG_X), ffg_rep(ffg_t(t), FFG_Y));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(att, IR_MASK_X), ffg_t(att), ffg_rep(ffg_t(t), FFG_W));
+            }
+            if (spot && gl) {
+                /* OpenGL: rho = dot(L, -spotdir); spot = rho > cos(cutoff) ?
+                 * rho^exponent : 0, c[b + 6] = (cos(cutoff), 0, exponent, 0)
+                 * (GL 1.1 2.13.1; the comparison as Mesa's) */
+                ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(L), ffg_c(b + 4));
+                ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_Z), ffg_rep(ffg_c(b + 6), FFG_X), ffg_rep(ffg_t(t), FFG_X));
+                ffg_op2(g, IR_OP_POW, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_c(b + 6), FFG_Z));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_rep(ffg_t(t), FFG_Z));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(att, IR_MASK_X), ffg_t(att), ffg_t(t));
+            } else if (spot) {
                 /* rho = dot(L, -spotdir); x = sat((rho - cos(phi/2)) / (cos(theta/2) - cos(phi/2)));
                  * spot = rho > cos(phi/2) ? x^falloff : 0 */
                 ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(L), ffg_c(b + 4));
@@ -254,27 +267,33 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
         /* ambient += La * att */
         ffg_op(g, IR_OP_MAD, ffg_dt(amb, IR_MASK_XYZ), ffg_c(b + 2), ffg_rep(ffg_t(att), FFG_X), ffg_t(amb));
         if (!nrm) continue;     /* no normal: lights only contribute ambient (Wine) */
-        /* diffuse += Ld * sat(N.L) * att */
+        /* diffuse += Ld * sat(N.L) * att; OpenGL: max(N.L, 0), not clamped
+         * at 1 (2.13.1's n (.) VP, Mesa's LIT): a normal longer than 1
+         * without GL_NORMALIZE lights more */
         ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_X), ffg_t(v->n), ffg_t(L));
-        ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(1.0f))->dst.sat = 1;
+        if (gl) ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(0.0f));
+        else ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_X), ffg_l1(1.0f))->dst.sat = 1;
         ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
         ffg_op(g, IR_OP_MAD, ffg_dt(dif, IR_MASK_XYZ), ffg_c(b + 0), ffg_rep(ffg_t(t), FFG_Y), ffg_t(dif));
         if (k->specular) {
-            /* H = normalize(L + vdir); specular += Ls * (N.H)^P * att when N.L > 0 and N.H > 0 */
+            /* H = normalize(L + vdir); specular += Ls * (N.H)^P * att when N.L > 0 and N.H > 0;
+             * OpenGL: max(N.H, 0)^P when N.L > 0 (2.13.1: 0^0 is 1, as Mesa's LIT) */
             ffg_op2(g, IR_OP_ADD, ffg_dt(h, IR_MASK_XYZ), ffg_t(L), ffg_t(vdir));
             normalize3(g, h, ffg_t(h));
             ffg_op2(g, IR_OP_DP3, ffg_dt(t, IR_MASK_Y), ffg_t(v->n), ffg_t(h));
             ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_Z), ffg_l1(0.0f), ffg_rep(ffg_t(t), FFG_X));
-            ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_W), ffg_l1(0.0f), ffg_rep(ffg_t(t), FFG_Y));
+            if (gl) ffg_op2(g, IR_OP_MAX, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y), ffg_l1(0.0f));
+            else ffg_op2(g, IR_OP_SLT, ffg_dt(t, IR_MASK_W), ffg_l1(0.0f), ffg_rep(ffg_t(t), FFG_Y));
             ffg_op2(g, IR_OP_POW, ffg_dt(t, IR_MASK_Y), ffg_rep(ffg_t(t), FFG_Y), ffg_rep(ffg_c(FFVS_C_MAT_POWER), FFG_X));
             ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_Z));
-            ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_W));
+            if (!gl) ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(t), FFG_W));
             ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_Y), ffg_t(t), ffg_rep(ffg_t(att), FFG_X));
             ffg_op(g, IR_OP_MAD, ffg_dt(spc, IR_MASK_XYZ), ffg_c(b + 1), ffg_rep(ffg_t(t), FFG_Y), ffg_t(spc));
         }
     }
 
-    /* COLOR0 = sat(Ca * ambient + Cd * diffuse + Ce), alpha = Cd.a */
+    /* COLOR0 = sat(Ca * ambient + Cd * diffuse + Ce), alpha = Cd.a; OpenGL 1.1's
+     * single colour adds Cs * specular before the clamp (2.13.1, 2.13.9) */
     {
         struct ir_src ca = mcs(v, k->ambient_src, FFVS_C_MAT_AMBIENT);
         struct ir_src cd = mcs(v, k->diffuse_src, FFVS_C_MAT_DIFFUSE);
@@ -282,13 +301,19 @@ static void gen_lighting(struct vsctx *v, s32 od, s32 os)
         s32 r = ffg_temp(g);
         ffg_op2(g, IR_OP_MUL, ffg_dt(r, IR_MASK_XYZ), ca, ffg_t(amb));
         ffg_op(g, IR_OP_MAD, ffg_dt(r, IR_MASK_XYZ), cd, ffg_t(dif), ffg_t(r));
+        if (sum && k->specular)
+            ffg_op(g, IR_OP_MAD, ffg_dt(r, IR_MASK_XYZ), mcs(v, k->specular_src, FFVS_C_MAT_SPECULAR), ffg_t(spc),
+                   ffg_t(r));
         ffg_op2(g, IR_OP_ADD, ffg_do(od, IR_MASK_XYZ), ffg_t(r), ce)->dst.sat = 1;
         ffg_sat(g, ffg_do(od, IR_MASK_W), cd);
     }
     /* COLOR1.rgb = sat(Cs.rgb * specular), COLOR1.a = sat(Cs.a) with specular
      * (Windows: Wine ddraw7.c test_specular_lighting, ProcessVertices writes the
-     * material specular alpha whatever the lights' alpha), else the vertex specular */
-    if (k->specular) {
+     * material specular alpha whatever the lights' alpha), else the vertex
+     * specular; OpenGL's single colour: 0 */
+    if (sum) {
+        ffg_mov(g, ffg_do(os, IR_MASK_XYZW), ffg_l1(0.0f));
+    } else if (k->specular) {
         struct ir_src cs = mcs(v, k->specular_src, FFVS_C_MAT_SPECULAR);
         ffg_op2(g, IR_OP_MUL, ffg_do(os, IR_MASK_XYZ), cs, ffg_t(spc))->dst.sat = 1;
         ffg_sat(g, ffg_do(os, IR_MASK_W), cs);
@@ -425,12 +450,71 @@ static void reflection(struct vsctx *v, s32 dst)
     ffg_op(g, IR_OP_MAD, ffg_dt(dst, IR_MASK_XYZ), ffg_t(v->n), ffg_rep(ffg_t(t), FFG_X), ffg_t(dst));
 }
 
+static int gl_texgen_on(const struct ffvs_key *k, u32 i)
+{
+    return (k->tc_glgen[i][0] | k->tc_glgen[i][1] | k->tc_glgen[i][2] | k->tc_glgen[i][3]) != 0;
+}
+
+/* OpenGL's coordinate generation (ffvs_key.tc_glgen; GL 1.1 2.10.4,
+ * ARB_texture_cube_map 3.8.6): a holds the source's n components; the
+ * others become GL's (0, 0, 0, 1), then each generated component is
+ * replaced. The sphere map is GL's: the eye looks down -z, so m = 2 |r +
+ * (0, 0, 1)| (Direct3D's is r - (0, 0, 1), FFVS_TCG_SPHEREMAP) */
+static void gl_texgen(struct vsctx *v, u32 i, s32 a, u32 n)
+{
+    struct ffg *g = &v->g;
+    const struct ffvs_key *k = v->k;
+    s32 sph = -1, refl = -1;
+    u32 c;
+    if (n < 3) ffg_mov(g, ffg_dt(a, IR_MASK_XYZ & ~((1u << n) - 1u)), ffg_l1(0.0f));
+    if (n < 4) ffg_mov(g, ffg_dt(a, IR_MASK_W), ffg_l1(1.0f));
+    for (c = 0; c < 4; c++) {
+        u32 m = 1u << c;
+        switch (k->tc_glgen[i][c]) {
+        case FFVS_GLGEN_OBJECT:
+            ffg_op2(g, IR_OP_DP4, ffg_dt(a, m), ffg_t(v->pos), ffg_c(FFVS_C_TEXGEN((s32)i) + (s32)c));
+            break;
+        case FFVS_GLGEN_EYE:
+            ffg_op2(g, IR_OP_DP4, ffg_dt(a, m), ffg_t(v->ec), ffg_c(FFVS_C_TEXGEN((s32)i) + (s32)c));
+            break;
+        case FFVS_GLGEN_SPHERE:
+            if (sph < 0) {
+                s32 t = ffg_temp(g);
+                sph = ffg_temp(g);
+                reflection(v, sph);
+                ffg_op2(g, IR_OP_ADD, ffg_dt(t, IR_MASK_XYZ), ffg_t(sph), ffg_l(0.0f, 0.0f, 1.0f, 0.0f));
+                length3(g, t, ffg_t(t));
+                ffg_op2(g, IR_OP_MUL, ffg_dt(t, IR_MASK_X), ffg_t(t), ffg_l1(2.0f));
+                ffg_op1(g, IR_OP_RCP, ffg_dt(t, IR_MASK_X), ffg_t(t));
+                ffg_op(g, IR_OP_MAD, ffg_dt(sph, IR_MASK_X | IR_MASK_Y), ffg_t(sph), ffg_rep(ffg_t(t), FFG_X),
+                       ffg_l1(0.5f));
+            }
+            ffg_mov(g, ffg_dt(a, m), ffg_t(sph));
+            break;
+        case FFVS_GLGEN_REFLECTION:
+            if (refl < 0) {
+                refl = ffg_temp(g);
+                reflection(v, refl);
+            }
+            ffg_mov(g, ffg_dt(a, m), ffg_t(refl));
+            break;
+        case FFVS_GLGEN_NORMAL:
+            if (v->n >= 0) ffg_mov(g, ffg_dt(a, m), ffg_t(v->n));
+            else ffg_mov(g, ffg_dt(a, m), ffg_l1(0.0f));
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 static void gen_texcoord(struct vsctx *v, u32 i)
 {
     struct ffg *g = &v->g;
     const struct ffvs_key *k = v->k;
     s32 o = ffg_out(g, IR_SEM_TEXCOORD, i), a, r;
     u32 n, x = k->tc_xform[i];
+    int glgen = gl_texgen_on(k, i);
 
     if (k->xyzrhw) {
         if (k->tc_dims[i]) {
@@ -473,8 +557,12 @@ static void gen_texcoord(struct vsctx *v, u32 i)
     }
     default:
         n = k->tc_dims[i];
-        if (!n) { ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f)); return; }
-        ffg_mov(g, ffg_dt(a, (1u << n) - 1u), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
+        if (!n && !glgen) { ffg_mov(g, ffg_do(o, IR_MASK_XYZW), ffg_l1(0.0f)); return; }
+        if (n) ffg_mov(g, ffg_dt(a, (1u << n) - 1u), ffg_i(ffg_in(g, IR_SEM_TEXCOORD, k->tc_src[i])));
+        if (glgen) {
+            gl_texgen(v, i, a, n);
+            n = 4;
+        }
         break;
     }
     r = ffg_temp(g);
@@ -515,12 +603,23 @@ int sh_build_ffvs(const struct ffvs_key *k, struct sh_ir_module *m, struct sh_di
     }
     if (k->blend_weights > 3 || k->fog > FFVS_FOG_DEPTH || k->blend_indexed > FFVS_BLENDIDX_COLOR ||
         k->fog_eye > FFVS_FOGEYE_RADIAL || (k->fog_eye && (k->fog != FFVS_FOG_DEPTH || k->xyzrhw)) ||
+        k->gl_light > (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC) || (k->gl_light && (!k->lighting || k->xyzrhw)) ||
+        k->gl_pad[0] || k->gl_pad[1] || k->gl_pad[2] ||
         (u32)k->nlights_dir + k->nlights_point + k->nlights_spot > FF_MAX_LIGHTS) {
         ir_module_fini(m);
         return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: key field out of range");
     }
     for (i = 0; i < FF_MAX_STAGES; i++) {
-        if (k->tc_gen[i] > FFVS_TCG_SPHEREMAP || k->tc_dims[i] > 4 || k->tc_src[i] >= FF_MAX_STAGES ||
+        u32 c, bad = 0;
+        for (c = 0; c < 4; c++) {
+            u32 gm = k->tc_glgen[i][c];
+            /* OpenGL's modes: sphere map s, t; reflection and normal map s, t, r;
+             * passthru stages of a transformed vertex only */
+            if (gm > FFVS_GLGEN_NORMAL || (gm == FFVS_GLGEN_SPHERE && c > 1) || (gm > FFVS_GLGEN_SPHERE && c > 2) ||
+                (gm && (k->xyzrhw || k->tc_gen[i] != FFVS_TCG_PASSTHRU)))
+                bad = 1;
+        }
+        if (bad || k->tc_gen[i] > FFVS_TCG_SPHEREMAP || k->tc_dims[i] > 4 || k->tc_src[i] >= FF_MAX_STAGES ||
             (k->tc_xform[i] != 0 && (k->tc_xform[i] < 2 || k->tc_xform[i] > 4))) {
             ir_module_fini(m);
             return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffvs: texcoord %u key fields out of range", i);

@@ -1,0 +1,813 @@
+/* test_gl_light.c - lighting (GL 1.1 section 2.13; phase 8 steps G12 and
+ * G21) on the host:
+ *   - the state of glLight, glLightModel, glMaterial, glColorMaterial:
+ *     tables 6.9 to 6.11's initial values, the position and the spot
+ *     direction through the modelview at the call, the four forms of each
+ *     call, the queries in floats and integers, the errors, the colour
+ *     material's tracking;
+ *   - the keys a lit draw gets (ffmap.c: the lights by type, the specular
+ *     term only where it can be non-zero, the material sources, OpenGL's
+ *     rules through keys.h ff_gl_vertex, no specular add in the pixel key);
+ *   - the lit colour per vertex: the vertex program in the interpreter
+ *     with the constants gl/ uploads, against GL 1.1 2.13.1 written here
+ *     from the specification in doubles (not from ffmap.c), over every
+ *     light type, local and infinite viewer, spot cutoffs and exponents,
+ *     attenuation, shininess, GL_NORMALIZE under a scaling modelview, the
+ *     colour material's five modes and faces, eight lights at once;
+ *   - what a draw sends: the immediate mode's wide layout with each
+ *     vertex's normal (and the compact one without lighting), normal
+ *     arrays of every type through the fake's vertex fetch, the current
+ *     normal as a constant where the array is off. */
+#include "gltest.h"
+#include "interp/interp.h"
+#include "frontend/ffconst.h"
+#include "ir/ir.h"
+#include <math.h>
+
+static GLenum err(void)
+{
+    GLenum e = G(GetError)();
+    while (G(GetError)() != GL_NO_ERROR) { }
+    return e;
+}
+
+static int near4(const GLfloat *a, double x, double y, double z, double w)
+{
+    return fabs(a[0] - x) < 1e-6 && fabs(a[1] - y) < 1e-6 && fabs(a[2] - z) < 1e-6 && fabs(a[3] - w) < 1e-6;
+}
+
+/* the hardware attribute of a vertex program input, -1: not read */
+static s32 hw_of(u32 sem, u32 idx)
+{
+    u32 k;
+    if (!gl_scr.vp) return -1;
+    for (k = 0; k < gl_scr.vp->info.ninput; k++)
+        if (gl_scr.vp->info.in[k].sem == sem && gl_scr.vp->info.in[k].sem_index == idx) return (s32)gl_scr.vp->info.in[k].hw;
+    return -1;
+}
+
+/* ------------------------------------------------------------ the state */
+
+static void light_state(void)
+{
+    GLfloat f[4];
+    GLint iv[4];
+    u32 i;
+    static const GLfloat col[4] = { 0.5f, -0.25f, 1.5f, 0.75f };
+    /* tables 6.9-6.11 */
+    for (i = 0; i < 8; i++) {
+        G(GetLightfv)(GL_LIGHT0 + i, GL_AMBIENT, f); CHECK(near4(f, 0, 0, 0, 1));
+        G(GetLightfv)(GL_LIGHT0 + i, GL_DIFFUSE, f); CHECK(i ? near4(f, 0, 0, 0, 1) : near4(f, 1, 1, 1, 1));
+        G(GetLightfv)(GL_LIGHT0 + i, GL_SPECULAR, f); CHECK(i ? near4(f, 0, 0, 0, 1) : near4(f, 1, 1, 1, 1));
+        G(GetLightfv)(GL_LIGHT0 + i, GL_POSITION, f); CHECK(near4(f, 0, 0, 1, 0));
+        f[3] = 9;
+        G(GetLightfv)(GL_LIGHT0 + i, GL_SPOT_DIRECTION, f); CHECK(near4(f, 0, 0, -1, 9));
+        G(GetLightfv)(GL_LIGHT0 + i, GL_SPOT_EXPONENT, f); CHECK(f[0] == 0.0f);
+        G(GetLightfv)(GL_LIGHT0 + i, GL_SPOT_CUTOFF, f); CHECK(f[0] == 180.0f);
+        G(GetLightfv)(GL_LIGHT0 + i, GL_CONSTANT_ATTENUATION, f); CHECK(f[0] == 1.0f);
+        G(GetLightfv)(GL_LIGHT0 + i, GL_LINEAR_ATTENUATION, f); CHECK(f[0] == 0.0f);
+        G(GetLightfv)(GL_LIGHT0 + i, GL_QUADRATIC_ATTENUATION, f); CHECK(f[0] == 0.0f);
+        CHECK(!G(IsEnabled)(GL_LIGHT0 + i));
+    }
+    for (i = 0; i < 2; i++) {
+        GLenum face = i ? GL_BACK : GL_FRONT;
+        G(GetMaterialfv)(face, GL_AMBIENT, f); CHECK(near4(f, 0.2, 0.2, 0.2, 1));
+        G(GetMaterialfv)(face, GL_DIFFUSE, f); CHECK(near4(f, 0.8, 0.8, 0.8, 1));
+        G(GetMaterialfv)(face, GL_SPECULAR, f); CHECK(near4(f, 0, 0, 0, 1));
+        G(GetMaterialfv)(face, GL_EMISSION, f); CHECK(near4(f, 0, 0, 0, 1));
+        G(GetMaterialfv)(face, GL_SHININESS, f); CHECK(f[0] == 0.0f);
+        G(GetMaterialfv)(face, GL_COLOR_INDEXES, f); CHECK(f[0] == 0.0f && f[1] == 1.0f && f[2] == 1.0f);
+    }
+    G(GetFloatv)(GL_LIGHT_MODEL_AMBIENT, f); CHECK(near4(f, 0.2, 0.2, 0.2, 1));
+    G(GetIntegerv)(GL_LIGHT_MODEL_LOCAL_VIEWER, iv); CHECK(iv[0] == 0);
+    G(GetIntegerv)(GL_LIGHT_MODEL_TWO_SIDE, iv); CHECK(iv[0] == 0);
+    G(GetIntegerv)(GL_COLOR_MATERIAL_FACE, iv); CHECK(iv[0] == GL_FRONT_AND_BACK);
+    G(GetIntegerv)(GL_COLOR_MATERIAL_PARAMETER, iv); CHECK(iv[0] == GL_AMBIENT_AND_DIFFUSE);
+    CHECK(!G(IsEnabled)(GL_LIGHTING) && !G(IsEnabled)(GL_NORMALIZE) && !G(IsEnabled)(GL_COLOR_MATERIAL));
+    CHECK(err() == GL_NO_ERROR);
+
+    /* the position through the modelview at the call (2.13.2), the spot
+     * direction through its upper-left 3x3; later matrices change neither */
+    G(MatrixMode)(GL_MODELVIEW);
+    G(LoadIdentity)();
+    G(Translatef)(1.0f, 2.0f, 3.0f);
+    G(Scalef)(2.0f, 2.0f, 2.0f);
+    f[0] = 1; f[1] = 0; f[2] = -1; f[3] = 1;
+    G(Lightfv)((GL_LIGHT0 + 3), GL_POSITION, f);
+    f[3] = 0;
+    G(Lightfv)((GL_LIGHT0 + 4), GL_POSITION, f);
+    G(Lightfv)((GL_LIGHT0 + 3), GL_SPOT_DIRECTION, f);
+    G(LoadIdentity)();
+    G(GetLightfv)((GL_LIGHT0 + 3), GL_POSITION, f); CHECK(near4(f, 3, 2, 1, 1));
+    G(GetLightfv)((GL_LIGHT0 + 4), GL_POSITION, f); CHECK(near4(f, 2, 0, -2, 0));
+    f[3] = 7;
+    G(GetLightfv)((GL_LIGHT0 + 3), GL_SPOT_DIRECTION, f); CHECK(near4(f, 2, 0, -2, 7));
+    G(Rotatef)(90.0f, 0.0f, 0.0f, 1.0f);
+    f[0] = 1; f[1] = 0; f[2] = 0; f[3] = 0;
+    G(Lightfv)((GL_LIGHT0 + 5), GL_POSITION, f);
+    G(GetLightfv)((GL_LIGHT0 + 5), GL_POSITION, f); CHECK(fabs(f[0]) < 1e-6 && fabs(f[1] - 1) < 1e-6 && f[3] == 0.0f);
+    G(LoadIdentity)();
+    /* the forms: colours from integers onto [-1, 1] (table 2.6), the rest as they are */
+    G(Lightfv)((GL_LIGHT0 + 1), GL_DIFFUSE, col);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_DIFFUSE, f); CHECK(near4(f, 0.5, -0.25, 1.5, 0.75));   /* not clamped */
+    iv[0] = 2147483647; iv[1] = 0; iv[2] = -2147483647 - 1; iv[3] = 1073741823;
+    G(Lightiv)((GL_LIGHT0 + 1), GL_SPECULAR, iv);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_SPECULAR, f);
+    CHECK(fabs(f[0] - 1) < 1e-6 && fabs(f[1]) < 1e-6 && fabs(f[2] + 1) < 1e-6 && fabs(f[3] - 0.5) < 1e-6);
+    G(GetLightiv)((GL_LIGHT0 + 1), GL_SPECULAR, iv); CHECK(iv[0] == 2147483647 && iv[2] <= -2147483647);
+    iv[0] = 3; iv[1] = -4; iv[2] = 5; iv[3] = 1;
+    G(Lightiv)((GL_LIGHT0 + 1), GL_POSITION, iv);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_POSITION, f); CHECK(near4(f, 3, -4, 5, 1));
+    G(GetLightiv)((GL_LIGHT0 + 1), GL_POSITION, iv); CHECK(iv[0] == 3 && iv[1] == -4 && iv[2] == 5 && iv[3] == 1);
+    G(Lightf)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, 12.5f);
+    G(Lighti)((GL_LIGHT0 + 1), GL_SPOT_CUTOFF, 45);
+    f[0] = 0.25f;
+    G(Lightfv)((GL_LIGHT0 + 1), GL_LINEAR_ATTENUATION, f);
+    iv[0] = 2;
+    G(Lightiv)((GL_LIGHT0 + 1), GL_QUADRATIC_ATTENUATION, iv);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, f); CHECK(f[0] == 12.5f);
+    G(GetLightiv)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, iv); CHECK(iv[0] == 13);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_SPOT_CUTOFF, f); CHECK(f[0] == 45.0f);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_LINEAR_ATTENUATION, f); CHECK(f[0] == 0.25f);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_QUADRATIC_ATTENUATION, f); CHECK(f[0] == 2.0f);
+    G(Lightf)((GL_LIGHT0 + 1), GL_SPOT_CUTOFF, 180.0f);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_SPOT_CUTOFF, f); CHECK(f[0] == 180.0f);
+    CHECK(err() == GL_NO_ERROR);
+    /* errors leave the state alone */
+    G(Lightf)(GL_LIGHT0 + 8, GL_SPOT_EXPONENT, 1.0f); CHECK(err() == GL_INVALID_ENUM);
+    G(Lightf)((GL_LIGHT0 + 1), 0x1234, 1.0f); CHECK(err() == GL_INVALID_ENUM);
+    G(Lightf)((GL_LIGHT0 + 1), GL_DIFFUSE, 1.0f); CHECK(err() == GL_INVALID_ENUM);   /* a vector: the v forms */
+    G(Lighti)((GL_LIGHT0 + 1), GL_POSITION, 1); CHECK(err() == GL_INVALID_ENUM);
+    G(Lightf)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, 129.0f); CHECK(err() == GL_INVALID_VALUE);
+    G(Lightf)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, -1.0f); CHECK(err() == GL_INVALID_VALUE);
+    G(Lightf)((GL_LIGHT0 + 1), GL_SPOT_CUTOFF, 91.0f); CHECK(err() == GL_INVALID_VALUE);
+    G(Lightf)((GL_LIGHT0 + 1), GL_SPOT_CUTOFF, -1.0f); CHECK(err() == GL_INVALID_VALUE);
+    G(Lightf)((GL_LIGHT0 + 1), GL_CONSTANT_ATTENUATION, -0.5f); CHECK(err() == GL_INVALID_VALUE);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, f); CHECK(f[0] == 12.5f);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_SPOT_CUTOFF, f); CHECK(f[0] == 180.0f);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_CONSTANT_ATTENUATION, f); CHECK(f[0] == 1.0f);
+    G(GetLightfv)(GL_LIGHT0 + 9, GL_AMBIENT, f); CHECK(err() == GL_INVALID_ENUM);
+    G(Begin)(GL_POINTS);
+    G(Lightf)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, 3.0f);
+    G(End)();
+    CHECK(err() == GL_INVALID_OPERATION);
+    G(GetLightfv)((GL_LIGHT0 + 1), GL_SPOT_EXPONENT, f); CHECK(f[0] == 12.5f);
+
+    /* the light model */
+    G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, col);
+    G(GetFloatv)(GL_LIGHT_MODEL_AMBIENT, f); CHECK(near4(f, 0.5, -0.25, 1.5, 0.75));
+    G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, 1);
+    G(GetIntegerv)(GL_LIGHT_MODEL_LOCAL_VIEWER, iv); CHECK(iv[0] == 1);
+    {
+        u32 lines = F.lines;
+        G(LightModelf)(GL_LIGHT_MODEL_TWO_SIDE, 1.0f);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "two-sided"));   /* kept, logged once, not drawn */
+        G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 2);
+        CHECK(F.lines == lines + 1);
+    }
+    G(GetIntegerv)(GL_LIGHT_MODEL_TWO_SIDE, iv); CHECK(iv[0] == 1);
+    G(LightModelf)(GL_LIGHT_MODEL_AMBIENT, 1.0f); CHECK(err() == GL_INVALID_ENUM);
+    G(LightModeli)(0x81F8 /* GL_LIGHT_MODEL_COLOR_CONTROL, GL 1.2 */, 0x81F9); CHECK(err() == GL_INVALID_ENUM);
+    iv[0] = 0; iv[1] = 1073741823; iv[2] = 2147483647; iv[3] = 2147483647;
+    G(LightModeliv)(GL_LIGHT_MODEL_AMBIENT, iv);
+    G(GetFloatv)(GL_LIGHT_MODEL_AMBIENT, f); CHECK(fabs(f[0]) < 1e-6 && fabs(f[1] - 0.5) < 1e-6 && f[2] == 1.0f);
+    G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, 0);
+    G(LightModeli)(GL_LIGHT_MODEL_TWO_SIDE, 0);
+    f[0] = 0.2f; f[1] = 0.2f; f[2] = 0.2f; f[3] = 1.0f;
+    G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, f);
+    CHECK(err() == GL_NO_ERROR);
+
+    /* materials: faces, AMBIENT_AND_DIFFUSE, the shininess's range, inside glBegin/glEnd */
+    G(Materialfv)(GL_FRONT, GL_AMBIENT_AND_DIFFUSE, col);
+    G(GetMaterialfv)(GL_FRONT, GL_AMBIENT, f); CHECK(near4(f, 0.5, -0.25, 1.5, 0.75));
+    G(GetMaterialfv)(GL_FRONT, GL_DIFFUSE, f); CHECK(near4(f, 0.5, -0.25, 1.5, 0.75));
+    G(GetMaterialfv)(GL_BACK, GL_DIFFUSE, f); CHECK(near4(f, 0.8, 0.8, 0.8, 1));
+    G(Materialf)(GL_BACK, GL_SHININESS, 64.0f);
+    G(GetMaterialfv)(GL_BACK, GL_SHININESS, f); CHECK(f[0] == 64.0f);
+    G(GetMaterialfv)(GL_FRONT, GL_SHININESS, f); CHECK(f[0] == 0.0f);
+    G(Materiali)(GL_FRONT_AND_BACK, GL_SHININESS, 20);
+    G(GetMaterialiv)(GL_BACK, GL_SHININESS, iv); CHECK(iv[0] == 20);
+    iv[0] = 2147483647; iv[1] = 0; iv[2] = 0; iv[3] = 2147483647;
+    G(Materialiv)(GL_FRONT_AND_BACK, GL_EMISSION, iv);
+    G(GetMaterialfv)(GL_BACK, GL_EMISSION, f); CHECK(near4(f, 1, 0.5 / 2147483647.5, 0.5 / 2147483647.5, 1));
+    G(GetMaterialiv)(GL_FRONT, GL_EMISSION, iv); CHECK(iv[0] == 2147483647 && iv[3] == 2147483647);
+    G(Materialf)(GL_FRONT, GL_SHININESS, 128.5f); CHECK(err() == GL_INVALID_VALUE);
+    G(Materialf)(GL_FRONT, GL_DIFFUSE, 1.0f); CHECK(err() == GL_INVALID_ENUM);
+    G(Materialfv)(0x1234, GL_DIFFUSE, col); CHECK(err() == GL_INVALID_ENUM);
+    G(GetMaterialfv)(GL_FRONT_AND_BACK, GL_DIFFUSE, f); CHECK(err() == GL_INVALID_ENUM);
+    G(GetMaterialfv)(GL_FRONT, GL_AMBIENT_AND_DIFFUSE, f); CHECK(err() == GL_INVALID_ENUM);
+    {
+        u32 lines = F.lines;
+        G(Begin)(GL_TRIANGLES);
+        G(Materialf)(GL_FRONT, GL_SHININESS, 33.0f);        /* allowed between glBegin and glEnd (2.6.3) */
+        G(End)();
+        CHECK(err() == GL_NO_ERROR && F.lines == lines + 1);
+    }
+    G(GetMaterialfv)(GL_FRONT, GL_SHININESS, f); CHECK(f[0] == 33.0f);
+
+    /* GL_COLOR_MATERIAL (2.13.3): the tracked components follow the current
+     * colour while it is on, glMaterial does not change them, they keep the
+     * last colour when it goes off */
+    G(Color4f)(0.25f, 0.5f, 0.75f, 1.0f);
+    G(ColorMaterial)(GL_FRONT, GL_DIFFUSE);
+    G(GetIntegerv)(GL_COLOR_MATERIAL_FACE, iv); CHECK(iv[0] == GL_FRONT);
+    G(GetIntegerv)(GL_COLOR_MATERIAL_PARAMETER, iv); CHECK(iv[0] == GL_DIFFUSE);
+    G(Enable)(GL_COLOR_MATERIAL);
+    G(GetMaterialfv)(GL_FRONT, GL_DIFFUSE, f); CHECK(near4(f, 0.25, 0.5, 0.75, 1));
+    G(GetMaterialfv)(GL_FRONT, GL_AMBIENT, f); CHECK(near4(f, 0.5, -0.25, 1.5, 0.75));   /* not tracked */
+    G(GetMaterialfv)(GL_BACK, GL_DIFFUSE, f); CHECK(near4(f, 0.8, 0.8, 0.8, 1));          /* not tracked */
+    G(Color4f)(0.0f, 1.0f, 0.0f, 0.5f);
+    G(Materialfv)(GL_FRONT, GL_DIFFUSE, col);                                             /* ignored */
+    G(GetMaterialfv)(GL_FRONT, GL_DIFFUSE, f); CHECK(near4(f, 0, 1, 0, 0.5));
+    G(ColorMaterial)(GL_FRONT_AND_BACK, GL_SPECULAR);     /* the diffuse keeps (0, 1, 0, 0.5) */
+    G(Color4f)(1.0f, 0.0f, 0.0f, 1.0f);
+    G(GetMaterialfv)(GL_BACK, GL_SPECULAR, f); CHECK(near4(f, 1, 0, 0, 1));
+    G(GetMaterialfv)(GL_FRONT, GL_DIFFUSE, f); CHECK(near4(f, 0, 1, 0, 0.5));
+    G(Color4f)(0.0f, 0.0f, 1.0f, 1.0f);
+    G(Disable)(GL_COLOR_MATERIAL);
+    G(Color4f)(1.0f, 1.0f, 1.0f, 1.0f);
+    G(GetMaterialfv)(GL_FRONT, GL_SPECULAR, f); CHECK(near4(f, 0, 0, 1, 1));
+    G(ColorMaterial)(GL_FRONT, 0x1234); CHECK(err() == GL_INVALID_ENUM);
+    G(ColorMaterial)(0x1234, GL_AMBIENT); CHECK(err() == GL_INVALID_ENUM);
+    G(Begin)(GL_POINTS);
+    G(ColorMaterial)(GL_FRONT, GL_AMBIENT);
+    G(End)();
+    CHECK(err() == GL_INVALID_OPERATION);
+    G(ColorMaterial)(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    /* back to table 6.9 */
+    for (i = 0; i < 2; i++) {
+        GLenum face = i ? GL_BACK : GL_FRONT;
+        f[0] = f[1] = f[2] = 0.2f; f[3] = 1.0f;
+        G(Materialfv)(face, GL_AMBIENT, f);
+        f[0] = f[1] = f[2] = 0.8f;
+        G(Materialfv)(face, GL_DIFFUSE, f);
+        f[0] = f[1] = f[2] = 0.0f;
+        G(Materialfv)(face, GL_SPECULAR, f);
+        G(Materialfv)(face, GL_EMISSION, f);
+        G(Materialf)(face, GL_SHININESS, 0.0f);
+    }
+    CHECK(err() == GL_NO_ERROR);
+}
+
+/* ------------------------------------------------------------ the reference (GL 1.1 2.13.1) */
+
+struct rl {                             /* a light as given, in eye coordinates */
+    int on;
+    double amb[4], dif[4], spc[4], pos[4], dir[3], exponent, cutoff, att[3];
+};
+struct rs {
+    struct rl l[8];
+    double mamb[4], mdif[4], mspc[4], memi[4], shin, lm_amb[4];
+    int local, normalize, cm, cm_mode;  /* cm: the colour material on (front) */
+    double mv[16];                      /* the modelview (column-major) */
+};
+
+static double dot3(const double *a, const double *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+static void unit3(double *v)
+{
+    double l = sqrt(dot3(v, v));
+    if (l > 0) { v[0] /= l; v[1] /= l; v[2] /= l; }
+}
+
+/* the lit colour of a vertex (object position p, normal n, colour col) */
+static void ref_light(const struct rs *s, const double *p, const double *n, const double *col, double *out)
+{
+    double V[4], N[3], a[3][3], inv[3][3], det, acm[4], dcm[4], scm[4], ecm[4], c[3];
+    u32 r, k, i;
+    for (r = 0; r < 4; r++) V[r] = s->mv[r] * p[0] + s->mv[4 + r] * p[1] + s->mv[8 + r] * p[2] + s->mv[12 + r];
+    for (r = 0; r < 3; r++)
+        for (k = 0; k < 3; k++) a[r][k] = s->mv[k * 4 + r];
+    inv[0][0] = a[1][1] * a[2][2] - a[1][2] * a[2][1];
+    inv[0][1] = a[0][2] * a[2][1] - a[0][1] * a[2][2];
+    inv[0][2] = a[0][1] * a[1][2] - a[0][2] * a[1][1];
+    inv[1][0] = a[1][2] * a[2][0] - a[1][0] * a[2][2];
+    inv[1][1] = a[0][0] * a[2][2] - a[0][2] * a[2][0];
+    inv[1][2] = a[0][2] * a[1][0] - a[0][0] * a[1][2];
+    inv[2][0] = a[1][0] * a[2][1] - a[1][1] * a[2][0];
+    inv[2][1] = a[0][1] * a[2][0] - a[0][0] * a[2][1];
+    inv[2][2] = a[0][0] * a[1][1] - a[0][1] * a[1][0];
+    det = a[0][0] * inv[0][0] + a[0][1] * inv[1][0] + a[0][2] * inv[2][0];
+    /* 2.10.3: n' = n M^-1 (row vector) */
+    for (k = 0; k < 3; k++) N[k] = (n[0] * inv[0][k] + n[1] * inv[1][k] + n[2] * inv[2][k]) / det;
+    if (s->normalize) unit3(N);
+    memcpy(acm, s->mamb, sizeof acm);
+    memcpy(dcm, s->mdif, sizeof dcm);
+    memcpy(scm, s->mspc, sizeof scm);
+    memcpy(ecm, s->memi, sizeof ecm);
+    if (s->cm) {
+        switch (s->cm_mode) {
+        case GL_AMBIENT: memcpy(acm, col, sizeof acm); break;
+        case GL_DIFFUSE: memcpy(dcm, col, sizeof dcm); break;
+        case GL_SPECULAR: memcpy(scm, col, sizeof scm); break;
+        case GL_EMISSION: memcpy(ecm, col, sizeof ecm); break;
+        default: memcpy(acm, col, sizeof acm); memcpy(dcm, col, sizeof dcm); break;
+        }
+    }
+    for (k = 0; k < 3; k++) c[k] = ecm[k] + acm[k] * s->lm_amb[k];
+    for (i = 0; i < 8; i++) {
+        const struct rl *l = &s->l[i];
+        double VP[3], att = 1, spot = 1, h[3], nvp, nh, f;
+        if (!l->on) continue;
+        if (l->pos[3] != 0) {
+            double d;
+            for (k = 0; k < 3; k++) VP[k] = l->pos[k] / l->pos[3] - V[k];
+            d = sqrt(dot3(VP, VP));
+            att = 1.0 / (l->att[0] + l->att[1] * d + l->att[2] * d * d);
+        } else {
+            for (k = 0; k < 3; k++) VP[k] = l->pos[k];
+        }
+        unit3(VP);
+        if (l->cutoff != 180) {
+            double sd[3], rho;
+            memcpy(sd, l->dir, sizeof sd);
+            unit3(sd);
+            rho = -dot3(VP, sd);        /* the unit vector from the light to the vertex . s */
+            spot = rho >= cos(l->cutoff * M_PI / 180) ? pow(rho > 0 ? rho : 0, l->exponent) : 0;
+        }
+        if (s->local) {
+            double e[3];
+            for (k = 0; k < 3; k++) e[k] = -V[k];
+            unit3(e);
+            for (k = 0; k < 3; k++) h[k] = VP[k] + e[k];
+        } else {
+            h[0] = VP[0]; h[1] = VP[1]; h[2] = VP[2] + 1;
+        }
+        unit3(h);
+        nvp = dot3(N, VP);
+        nh = dot3(N, h);
+        f = nvp > 0 ? 1 : 0;
+        for (k = 0; k < 3; k++)
+            c[k] += att * spot * (acm[k] * l->amb[k] + (nvp > 0 ? nvp : 0) * dcm[k] * l->dif[k] +
+                                  f * pow(nh > 0 ? nh : 0, s->shin) * scm[k] * l->spc[k]);
+    }
+    for (k = 0; k < 3; k++) out[k] = c[k] < 0 ? 0 : c[k] > 1 ? 1 : c[k];
+    out[3] = dcm[3] < 0 ? 0 : dcm[3] > 1 ? 1 : dcm[3];
+}
+
+/* gl/'s state from the reference's, through the API */
+static void apply(const struct rs *s)
+{
+    GLfloat f[4], m[16];
+    u32 i, k;
+    G(MatrixMode)(GL_MODELVIEW);
+    G(LoadIdentity)();                  /* the lights in eye coordinates as given */
+    for (i = 0; i < 8; i++) {
+        const struct rl *l = &s->l[i];
+        GLenum li = GL_LIGHT0 + i;
+        if (!l->on) { G(Disable)(li); continue; }
+        G(Enable)(li);
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)l->amb[k];
+        G(Lightfv)(li, GL_AMBIENT, f);
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)l->dif[k];
+        G(Lightfv)(li, GL_DIFFUSE, f);
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)l->spc[k];
+        G(Lightfv)(li, GL_SPECULAR, f);
+        for (k = 0; k < 4; k++) f[k] = (GLfloat)l->pos[k];
+        G(Lightfv)(li, GL_POSITION, f);
+        for (k = 0; k < 3; k++) f[k] = (GLfloat)l->dir[k];
+        G(Lightfv)(li, GL_SPOT_DIRECTION, f);
+        G(Lightf)(li, GL_SPOT_EXPONENT, (GLfloat)l->exponent);
+        G(Lightf)(li, GL_SPOT_CUTOFF, (GLfloat)l->cutoff);
+        G(Lightf)(li, GL_CONSTANT_ATTENUATION, (GLfloat)l->att[0]);
+        G(Lightf)(li, GL_LINEAR_ATTENUATION, (GLfloat)l->att[1]);
+        G(Lightf)(li, GL_QUADRATIC_ATTENUATION, (GLfloat)l->att[2]);
+    }
+    G(Disable)(GL_COLOR_MATERIAL);
+    for (k = 0; k < 4; k++) f[k] = (GLfloat)s->mamb[k];
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_AMBIENT, f);
+    for (k = 0; k < 4; k++) f[k] = (GLfloat)s->mdif[k];
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_DIFFUSE, f);
+    for (k = 0; k < 4; k++) f[k] = (GLfloat)s->mspc[k];
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_SPECULAR, f);
+    for (k = 0; k < 4; k++) f[k] = (GLfloat)s->memi[k];
+    G(Materialfv)(GL_FRONT_AND_BACK, GL_EMISSION, f);
+    G(Materialf)(GL_FRONT_AND_BACK, GL_SHININESS, (GLfloat)s->shin);
+    for (k = 0; k < 4; k++) f[k] = (GLfloat)s->lm_amb[k];
+    G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, f);
+    G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, s->local);
+    if (s->normalize) G(Enable)(GL_NORMALIZE);
+    else G(Disable)(GL_NORMALIZE);
+    if (s->cm) {
+        G(ColorMaterial)(GL_FRONT, (GLenum)s->cm_mode);
+        G(Enable)(GL_COLOR_MATERIAL);
+    }
+    for (k = 0; k < 16; k++) m[k] = (GLfloat)s->mv[k];
+    G(LoadMatrixf)(m);
+    G(Enable)(GL_LIGHTING);
+}
+
+static u32 nvert, rng = 12345;
+static double rnd(double lo, double hi)
+{
+    rng = rng * 1103515245u + 12345u;
+    return lo + (hi - lo) * (double)((rng >> 8) & 0xffff) / 65535.0;
+}
+
+/* the vertex program on vertices against the reference; `what` names the case */
+static void run_case(const char *what, const struct rs *s, double tol)
+{
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    struct sh_ir_module vs;
+    struct sh_diag d;
+    static GLfloat vc[256][4];
+    u32 v, i, bad = 0;
+    apply(s);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECKF(vk.lighting && vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC) && !pk.specular_add, "%s: keys", what);
+    if (sh_build_ffvs(&vk, &vs, &d) != SH_OK) {
+        CHECKF(0, "%s: ffvs: %s", what, d.msg);
+        return;
+    }
+    gl_ffmap_vs_constants(C, vc, 256);
+    for (v = 0; v < 12; v++) {
+        struct sh_interp_io io;
+        double p[3], n[3], col[4], want[4];
+        s32 oc;
+        p[0] = rnd(-3, 3); p[1] = rnd(-3, 3); p[2] = rnd(-8, -1);
+        n[0] = rnd(-1, 1); n[1] = rnd(-1, 1); n[2] = rnd(-1, 1);
+        if (v == 0) { n[0] = 0; n[1] = 0; n[2] = 1; }       /* facing the eye */
+        for (i = 0; i < 4; i++) col[i] = (double)((rng >> (4 + i * 5)) & 255) / 255.0;   /* exact in bytes */
+        ref_light(s, p, n, col, want);
+        sh_interp_io_init(&io);
+        io.fconst = (const float (*)[4])vc;
+        io.nfconst = 256;
+        for (i = 0; i < vs.ninput; i++) {
+            float *x = io.inputs[i];
+            switch (vs.inputs[i].usage) {
+            case IR_SEM_POSITION: x[0] = (float)p[0]; x[1] = (float)p[1]; x[2] = (float)p[2]; x[3] = 1; break;
+            case IR_SEM_NORMAL: x[0] = (float)n[0]; x[1] = (float)n[1]; x[2] = (float)n[2]; x[3] = 1; break;
+            case IR_SEM_COLOR: x[0] = (float)col[0]; x[1] = (float)col[1]; x[2] = (float)col[2]; x[3] = (float)col[3]; break;
+            default: x[3] = 1; break;
+            }
+        }
+        if (sh_interp_run(&vs, &io, &d) != SH_OK || (oc = ir_find_output(&vs, IR_SEM_COLOR, 0)) < 0) {
+            CHECKF(0, "%s: vs run: %s", what, d.msg);
+            break;
+        }
+        for (i = 0; i < 4; i++)
+            if (fabs(io.outputs[oc][i] - want[i]) > tol) {
+                if (bad++ < 3)
+                    fprintf(stderr, "  %s: vertex %u component %u is %.6f, GL says %.6f\n", what, v, i,
+                            (double)io.outputs[oc][i], want[i]);
+                break;
+            }
+        {
+            s32 os = ir_find_output(&vs, IR_SEM_COLOR, 1);
+            if (os >= 0 && (io.outputs[os][0] != 0 || io.outputs[os][1] != 0 || io.outputs[os][2] != 0)) bad++;
+        }
+        nvert++;
+    }
+    CHECKF(bad == 0, "%s: %u of 12 vertices off", what, bad);
+    ir_module_fini(&vs);
+}
+
+static void rs_init(struct rs *s)
+{
+    u32 i;
+    memset(s, 0, sizeof *s);
+    for (i = 0; i < 8; i++) {
+        struct rl *l = &s->l[i];
+        l->amb[3] = l->dif[3] = l->spc[3] = 1;
+        l->pos[2] = 1;
+        l->dir[2] = -1;
+        l->cutoff = 180;
+        l->att[0] = 1;
+    }
+    s->mamb[0] = s->mamb[1] = s->mamb[2] = 0.2; s->mamb[3] = 1;
+    s->mdif[0] = s->mdif[1] = s->mdif[2] = 0.8; s->mdif[3] = 1;
+    s->mspc[3] = s->memi[3] = 1;
+    s->lm_amb[0] = s->lm_amb[1] = s->lm_amb[2] = 0.2; s->lm_amb[3] = 1;
+    for (i = 0; i < 16; i++) s->mv[i] = (i % 5) == 0;
+}
+
+static void rand_light(struct rl *l, int type)
+{
+    u32 k;
+    l->on = 1;
+    for (k = 0; k < 3; k++) {
+        l->amb[k] = rnd(0, 0.3);
+        l->dif[k] = rnd(0.2, 1);
+        l->spc[k] = rnd(0, 1);
+    }
+    l->pos[0] = rnd(-4, 4); l->pos[1] = rnd(-4, 4); l->pos[2] = rnd(-6, 3);
+    /* 0 directional, 1 point, 2 spot, 3 directional with a cutoff (a
+     * spot factor the same at every vertex) */
+    l->pos[3] = type == 0 || type == 3 ? 0 : rnd(0.5, 2);
+    l->dir[0] = -l->pos[0] / (l->pos[3] ? l->pos[3] : 1) + rnd(-1, 1);
+    l->dir[1] = -l->pos[1] / (l->pos[3] ? l->pos[3] : 1) + rnd(-1, 1);
+    l->dir[2] = -4 - l->pos[2] / (l->pos[3] ? l->pos[3] : 1);
+    if (type == 3) {                    /* towards the light's direction, mostly inside the cone */
+        l->dir[0] = -l->pos[0] + rnd(-0.5, 0.5);
+        l->dir[1] = -l->pos[1] + rnd(-0.5, 0.5);
+        l->dir[2] = -l->pos[2] + rnd(-0.5, 0.5);
+    }
+    l->cutoff = type == 2 || type == 3 ? rnd(20, 89) : 180;
+    l->exponent = type >= 2 ? (double)(u32)rnd(0, 40) : 0;
+    l->att[0] = rnd(0.5, 1.5); l->att[1] = rnd(0, 0.2); l->att[2] = rnd(0, 0.05);
+    if (type == 0 || type == 3) { l->att[0] = 1; l->att[1] = l->att[2] = 0; }
+}
+
+static void light_vertices(void)
+{
+    static const GLenum cms[5] = { GL_AMBIENT, GL_DIFFUSE, GL_SPECULAR, GL_EMISSION, GL_AMBIENT_AND_DIFFUSE };
+    static const char *types[4] = { "directional", "point", "spot", "directional spot" };
+    struct rs s;
+    char what[128];
+    u32 t, local, nz, cm, i;
+    /* one light of each type (a directional light with a cutoff: its
+     * constant spot factor), local and infinite viewer, normalised and not */
+    for (t = 0; t < 4; t++)
+        for (local = 0; local < 2; local++)
+            for (nz = 0; nz < 2; nz++) {
+                rs_init(&s);
+                rand_light(&s.l[t * 2], (int)t);
+                s.mspc[0] = 0.9; s.mspc[1] = 0.7; s.mspc[2] = 0.5;
+                s.shin = 1 + 7 * local + 13 * nz;
+                s.memi[0] = 0.05; s.memi[2] = 0.1;
+                s.local = (int)local;
+                s.normalize = (int)nz;
+                if (nz) {               /* a modelview that scales: the normals only right normalised */
+                    s.mv[0] = 1.6; s.mv[5] = 0.7; s.mv[10] = 1.2; s.mv[4] = 0.3; s.mv[12] = 0.5;
+                }
+                snprintf(what, sizeof what, "%s light, local viewer %u, GL_NORMALIZE %u", types[t], local, nz);
+                run_case(what, &s, 2e-4);
+            }
+    /* the colour material's modes */
+    for (cm = 0; cm < 5; cm++) {
+        rs_init(&s);
+        rand_light(&s.l[0], 1);
+        rand_light(&s.l[1], 0);
+        s.mspc[0] = s.mspc[1] = s.mspc[2] = 0.6;
+        s.shin = 25;
+        s.cm = 1;
+        s.cm_mode = (int)cms[cm];
+        snprintf(what, sizeof what, "colour material 0x%x", cms[cm]);
+        run_case(what, &s, 2e-4);
+    }
+    /* the spot's cone: exponents 0 and 128, a narrow cutoff, 90 */
+    for (i = 0; i < 4; i++) {
+        rs_init(&s);
+        rand_light(&s.l[3], 2);
+        s.l[3].exponent = i == 0 ? 0 : i == 1 ? 128 : 2;
+        s.l[3].cutoff = i == 2 ? 5 : i == 3 ? 90 : 60;
+        s.l[3].pos[0] = 0; s.l[3].pos[1] = 0; s.l[3].pos[2] = 2; s.l[3].pos[3] = 1;
+        s.l[3].dir[0] = 0; s.l[3].dir[1] = 0; s.l[3].dir[2] = -1;
+        snprintf(what, sizeof what, "spot exponent %g cutoff %g", s.l[3].exponent, s.l[3].cutoff);
+        run_case(what, &s, 2e-4);
+    }
+    /* eight lights, every type, specular, local viewer; no specular colour
+     * anywhere (no specular term in the program) */
+    rs_init(&s);
+    for (i = 0; i < 8; i++) rand_light(&s.l[i], (int)(i % 4));
+    s.mspc[0] = 0.5; s.mspc[1] = 0.6; s.mspc[2] = 0.7;
+    s.shin = 50;
+    s.local = 1;
+    run_case("eight lights", &s, 3e-4);
+    {
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(vk.nlights_dir + vk.nlights_point + vk.nlights_spot == 8 && vk.nlights_dir == 4 && vk.nlights_point == 2 &&
+              vk.nlights_spot == 2 && vk.specular && vk.local_viewer && vk.normal);
+    }
+    s.mspc[0] = s.mspc[1] = s.mspc[2] = 0;
+    run_case("eight lights, no specular material", &s, 3e-4);
+    {
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        gl_ffmap_keys(C, &vk, &pk);
+        CHECK(!vk.specular && !vk.local_viewer);
+    }
+    /* lighting with no light: the scene colour */
+    rs_init(&s);
+    s.memi[1] = 0.3;
+    run_case("no light", &s, 2e-4);
+    G(Disable)(GL_LIGHTING);
+    G(Disable)(GL_NORMALIZE);
+    for (i = 0; i < 8; i++) G(Disable)(GL_LIGHT0 + i);
+    G(LoadIdentity)();
+    CHECK(err() == GL_NO_ERROR);
+}
+
+/* ------------------------------------------------------------ the keys */
+
+static void light_keys(void)
+{
+    struct ffvs_key vk;
+    struct ffps_key pk;
+    GLfloat f[4] = { 0, 0, 0, 0 };
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(!vk.lighting && !vk.normal && !vk.gl_light);
+    G(Enable)(GL_LIGHTING);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.lighting && !vk.normal && vk.gl_light == (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC) &&
+          vk.nlights_dir + vk.nlights_point + vk.nlights_spot == 0);
+    G(Enable)(GL_LIGHT0);               /* (0, 0, 1, 0): directional; specular 1 but the material's is 0 */
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.nlights_dir == 1 && vk.normal && !vk.normalize && !vk.specular && !pk.specular_add);
+    CHECK(gl_ffmap_needs(C) == GL_NEED_NORMAL);
+    f[0] = f[1] = f[2] = 0.5f; f[3] = 1;
+    G(Materialfv)(GL_FRONT, GL_SPECULAR, f);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.specular && !pk.specular_add && !vk.local_viewer);
+    G(Materialfv)(GL_BACK, GL_SPECULAR, f);
+    f[0] = f[1] = f[2] = 0; f[3] = 1;
+    G(Materialfv)(GL_FRONT, GL_SPECULAR, f);     /* the back material is not drawn */
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(!vk.specular);
+    G(ColorMaterial)(GL_FRONT, GL_SPECULAR);
+    G(Enable)(GL_COLOR_MATERIAL);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.specular && vk.specular_src == FF_D3DMCS_COLOR1 && vk.diffuse_src == FF_D3DMCS_MATERIAL && vk.has_diffuse);
+    G(ColorMaterial)(GL_BACK, GL_SPECULAR);      /* tracks the back (not drawn); the front keeps the colour */
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.specular && vk.specular_src == FF_D3DMCS_MATERIAL);
+    G(GetMaterialfv)(GL_FRONT, GL_SPECULAR, f);
+    CHECK(f[0] == C->color[0] && f[1] == C->color[1] && f[2] == C->color[2]);
+    f[0] = f[1] = f[2] = 0; f[3] = 1;
+    G(Materialfv)(GL_FRONT, GL_SPECULAR, f);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(!vk.specular);
+    G(ColorMaterial)(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.ambient_src == FF_D3DMCS_COLOR1 && vk.diffuse_src == FF_D3DMCS_COLOR1 && vk.emissive_src == 0);
+    G(Disable)(GL_COLOR_MATERIAL);
+    G(Enable)(GL_NORMALIZE);
+    G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, 1);
+    f[0] = 1; f[1] = 2; f[2] = 3; f[3] = 1;
+    G(Lightfv)(GL_LIGHT0, GL_POSITION, f);      /* a point light */
+    G(Enable)((GL_LIGHT0 + 5));
+    G(Lightfv)((GL_LIGHT0 + 5), GL_POSITION, f);
+    G(Lightf)((GL_LIGHT0 + 5), GL_SPOT_CUTOFF, 30.0f);  /* a spot light */
+    G(Enable)((GL_LIGHT0 + 7));                       /* directional */
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(vk.nlights_dir == 1 && vk.nlights_point == 1 && vk.nlights_spot == 1 && vk.normalize);
+    G(Disable)(GL_LIGHT0);
+    G(Disable)((GL_LIGHT0 + 5));
+    G(Disable)((GL_LIGHT0 + 7));
+    gl_ffmap_keys(C, &vk, &pk);
+    CHECK(!vk.normal && gl_ffmap_needs(C) == 0);
+    /* back to the defaults */
+    G(Lightf)((GL_LIGHT0 + 5), GL_SPOT_CUTOFF, 180.0f);
+    f[0] = 0; f[1] = 0; f[2] = 1; f[3] = 0;
+    G(Lightfv)(GL_LIGHT0, GL_POSITION, f);
+    G(Lightfv)((GL_LIGHT0 + 5), GL_POSITION, f);
+    G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, 0);
+    G(Disable)(GL_NORMALIZE);
+    G(Disable)(GL_LIGHTING);
+    G(Color4f)(1, 1, 1, 1);
+    CHECK(err() == GL_NO_ERROR);
+}
+
+/* ------------------------------------------------------------ the draws */
+
+/* the immediate mode: the wide layout with each vertex's normal while
+ * lighting reads it, the compact one otherwise */
+static void light_draws(void)
+{
+    static const GLfloat n3[3][3] = { { 0, 0, 1 }, { 0.6f, 0, 0.8f }, { 0, -1, 0 } };
+    s32 hn, hp, hc;
+    u32 v;
+    G(Enable)(GL_LIGHTING);
+    G(Enable)(GL_LIGHT0);
+    G(Begin)(GL_TRIANGLES);
+    for (v = 0; v < 3; v++) {
+        G(Color4ub)((GLubyte)(v * 60), 128, 255, 255);
+        G(Normal3fv)(n3[v]);
+        G(Vertex3f)((GLfloat)v, (GLfloat)(v * v), -1.0f);
+    }
+    G(End)();
+    G(Flush)();
+    hn = hw_of(IR_SEM_NORMAL, 0);
+    hp = hw_of(IR_SEM_POSITION, 0);
+    hc = hw_of(IR_SEM_COLOR, 0);
+    CHECK(err() == GL_NO_ERROR && hn >= 0 && hp >= 0 && F.draw.n == 3 && !F.draw.oob && !F.draw.off && !F.draw.badfmt);
+    for (v = 0; v < 3 && hn >= 0 && hp >= 0 && hc < 0; v++) {   /* the colour is not read: no material tracks it */
+        CHECKF(F.draw.attr[v][hn][0] == n3[v][0] && F.draw.attr[v][hn][1] == n3[v][1] && F.draw.attr[v][hn][2] == n3[v][2],
+               "vertex %u: normal (%f %f %f)", v, F.draw.attr[v][hn][0], F.draw.attr[v][hn][1], F.draw.attr[v][hn][2]);
+        CHECK(F.draw.attr[v][hp][0] == (GLfloat)v && F.draw.attr[v][hp][1] == (GLfloat)(v * v) && F.draw.attr[v][hp][3] == 1.0f);
+    }
+    /* glRect under lighting: the current normal */
+    G(Normal3f)(0.0f, 0.0f, -1.0f);
+    G(Rectf)(0, 0, 2, 2);
+    G(Flush)();
+    hn = hw_of(IR_SEM_NORMAL, 0);
+    CHECK(F.draw.n == 4 && hn >= 0 && F.draw.attr[3][hn][2] == -1.0f);
+    /* no lighting: the compact layout, no normal read */
+    G(Disable)(GL_LIGHTING);
+    G(Begin)(GL_TRIANGLES);
+    for (v = 0; v < 3; v++) G(Vertex3f)((GLfloat)v, 1.0f, -1.0f);
+    G(End)();
+    G(Flush)();
+    CHECK(hw_of(IR_SEM_NORMAL, 0) < 0 && F.draw.n == 3 && !F.draw.badfmt);
+    G(Disable)(GL_LIGHT0);
+    G(Normal3f)(0.0f, 0.0f, 1.0f);
+    CHECK(err() == GL_NO_ERROR);
+}
+
+/* normal arrays of every type (2.8, table 2.6's signed conversion), packed
+ * and strided; off: the current normal as a constant */
+static void light_arrays(void)
+{
+    static const GLenum types[5] = { GL_BYTE, GL_SHORT, GL_INT, GL_FLOAT, GL_DOUBLE };
+    static GLfloat pos[6][3];
+    static u8 nb[6 * 40];
+    static GLushort idx[6] = { 5, 0, 3, 1, 4, 2 };
+    u32 t, pad, v, k;
+    for (v = 0; v < 6; v++) {
+        pos[v][0] = (GLfloat)v;
+        pos[v][1] = (GLfloat)(v % 2);
+        pos[v][2] = -2.0f;
+    }
+    G(Enable)(GL_LIGHTING);
+    G(Enable)(GL_LIGHT0);
+    G(VertexPointer)(3, GL_FLOAT, 0, pos);
+    G(EnableClientState)(GL_VERTEX_ARRAY);
+    for (t = 0; t < 5; t++)
+        for (pad = 0; pad < 2; pad++) {
+            u32 es = types[t] == GL_BYTE ? 1 : types[t] == GL_SHORT ? 2 : types[t] == GL_DOUBLE ? 8 : 4;
+            u32 stride = 3 * es + pad * 4;
+            s32 hn;
+            double want[6][3];
+            for (v = 0; v < 6; v++)
+                for (k = 0; k < 3; k++) {
+                    s32 m = (s32)((v * 7 + k * 5) % 11) - 5;        /* small integers, both signs */
+                    u8 *p = nb + v * stride + k * es;
+                    switch (types[t]) {
+                    case GL_BYTE: { GLbyte x = (GLbyte)(m * 20); memcpy(p, &x, 1); want[v][k] = (2.0 * x + 1) / 255.0; break; }
+                    case GL_SHORT: { GLshort x = (GLshort)(m * 5000); memcpy(p, &x, 2); want[v][k] = (2.0 * x + 1) / 65535.0; break; }
+                    case GL_INT: { GLint x = m * 300000000; memcpy(p, &x, 4); want[v][k] = (2.0 * x + 1) / 4294967295.0; break; }
+                    case GL_FLOAT: { GLfloat x = (GLfloat)m * 0.2f; memcpy(p, &x, 4); want[v][k] = x; break; }
+                    default: { GLdouble x = m * 0.2; memcpy(p, &x, 8); want[v][k] = (GLfloat)x; break; }
+                    }
+                }
+            G(NormalPointer)(types[t], pad ? (GLsizei)stride : 0, nb);
+            G(EnableClientState)(GL_NORMAL_ARRAY);
+            G(DrawElements)(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, idx);
+            G(Flush)();
+            hn = hw_of(IR_SEM_NORMAL, 0);
+            CHECK(err() == GL_NO_ERROR && hn >= 0 && F.draw.n == 6 && !F.draw.oob && !F.draw.off && !F.draw.badfmt);
+            for (v = 0; v < 6 && hn >= 0; v++) {
+                u32 e = idx[v];
+                for (k = 0; k < 3; k++)
+                    if (fabs(F.draw.attr[v][hn][k] - want[e][k]) > 1e-6) {
+                        CHECKF(0, "normal type %x pad %u: vertex %u component %u: %f, want %f", types[t], pad, v, k,
+                               F.draw.attr[v][hn][k], want[e][k]);
+                        v = 6;
+                        break;
+                    }
+            }
+            /* glArrayElement takes the same normal (imm.c's wide layout) */
+            G(Begin)(GL_POINTS);
+            G(ArrayElement)(4);
+            G(End)();
+            G(Flush)();
+            hn = hw_of(IR_SEM_NORMAL, 0);
+            CHECK(hn >= 0 && F.draw.n == 1 && fabs(F.draw.attr[0][hn][1] - want[4][1]) < 1e-6);
+        }
+    /* off: the current normal, a constant */
+    G(DisableClientState)(GL_NORMAL_ARRAY);
+    G(Normal3f)(0.25f, -0.5f, 0.75f);
+    G(DrawArrays)(GL_TRIANGLES, 0, 3);
+    G(Flush)();
+    {
+        s32 hn = hw_of(IR_SEM_NORMAL, 0);
+        CHECK(hn >= 0 && F.draw.n == 3 && F.draw.attr[2][hn][0] == 0.25f && F.draw.attr[2][hn][1] == -0.5f &&
+              F.draw.attr[2][hn][2] == 0.75f);
+    }
+    G(DisableClientState)(GL_VERTEX_ARRAY);
+    G(Disable)(GL_LIGHT0);
+    G(Disable)(GL_LIGHTING);
+    G(Normal3f)(0.0f, 0.0f, 1.0f);
+    CHECK(err() == GL_NO_ERROR);
+}
+
+int main(void)
+{
+    setup_opts = 0;
+    CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    light_state();
+    light_keys();
+    light_vertices();
+    light_draws();
+    light_arrays();
+    /* GL_MAX_LIGHTS is a pending row (caps.c, rule 1): not answered yet */
+    {
+        GLint iv[1] = { 99 };
+        G(GetIntegerv)(GL_MAX_LIGHTS, iv);
+        CHECK(err() == (gl_caps_limit(GL_MAX_LIGHTS) ? GL_NO_ERROR : GL_INVALID_ENUM));
+    }
+    CHECK(F.bad_headers == 0);
+    teardown();
+    setup_opts = GL_OPT_EXT_TEST;       /* as gl-gpu runs it */
+    CHECK(setup(32, 32, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    {
+        GLint iv[1] = { 99 };
+        G(GetIntegerv)(GL_MAX_LIGHTS, iv);
+        CHECK(err() == GL_NO_ERROR && iv[0] == 8);
+    }
+    teardown();
+    printf("test_gl_light: %u lit vertices against GL 1.1 2.13.1\n", nvert);
+    return done("test_gl_light");
+}

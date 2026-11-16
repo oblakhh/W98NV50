@@ -989,7 +989,9 @@ static void GLAPIENTRY e_ClipPlane(GLenum plane, const GLdouble *equation)
 
 static void GLAPIENTRY e_ColorMaterial(GLenum face, GLenum mode)
 {
-    gl_stub_hit(GL_E_ColorMaterial);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_ColorMaterial;
+    if (c) gli_ColorMaterial(c, face, mode);
 }
 
 static void GLAPIENTRY e_CullFace(GLenum mode)
@@ -1043,42 +1045,58 @@ static void GLAPIENTRY e_Hint(GLenum target, GLenum mode)
 
 static void GLAPIENTRY e_Lightf(GLenum light, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_Lightf);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Lightf;
+    if (c) gli_Lightf(c, light, pname, param);
 }
 
 static void GLAPIENTRY e_Lightfv(GLenum light, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_Lightfv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Lightfv;
+    if (c) gli_Lightfv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_Lighti(GLenum light, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_Lighti);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Lighti;
+    if (c) gli_Lighti(c, light, pname, param);
 }
 
 static void GLAPIENTRY e_Lightiv(GLenum light, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_Lightiv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Lightiv;
+    if (c) gli_Lightiv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_LightModelf(GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_LightModelf);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LightModelf;
+    if (c) gli_LightModelf(c, pname, param);
 }
 
 static void GLAPIENTRY e_LightModelfv(GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_LightModelfv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LightModelfv;
+    if (c) gli_LightModelfv(c, pname, params);
 }
 
 static void GLAPIENTRY e_LightModeli(GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_LightModeli);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LightModeli;
+    if (c) gli_LightModeli(c, pname, param);
 }
 
 static void GLAPIENTRY e_LightModeliv(GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_LightModeliv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_LightModeliv;
+    if (c) gli_LightModeliv(c, pname, params);
 }
 
 static void GLAPIENTRY e_LineStipple(GLint factor, GLushort pattern)
@@ -1095,22 +1113,30 @@ static void GLAPIENTRY e_LineWidth(GLfloat width)
 
 static void GLAPIENTRY e_Materialf(GLenum face, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_Materialf);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Materialf;
+    if (c) gli_Materialf(c, face, pname, param);
 }
 
 static void GLAPIENTRY e_Materialfv(GLenum face, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_Materialfv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Materialfv;
+    if (c) gli_Materialfv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_Materiali(GLenum face, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_Materiali);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Materiali;
+    if (c) gli_Materiali(c, face, pname, param);
 }
 
 static void GLAPIENTRY e_Materialiv(GLenum face, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_Materialiv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_Materialiv;
+    if (c) gli_Materialiv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_PointSize(GLfloat size)
@@ -1216,32 +1242,44 @@ static void GLAPIENTRY e_TexEnviv(GLenum target, GLenum pname, const GLint *para
 
 static void GLAPIENTRY e_TexGend(GLenum coord, GLenum pname, GLdouble param)
 {
-    gl_stub_hit(GL_E_TexGend);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexGend;
+    if (c) gli_TexGend(c, coord, pname, param);
 }
 
 static void GLAPIENTRY e_TexGendv(GLenum coord, GLenum pname, const GLdouble *params)
 {
-    gl_stub_hit(GL_E_TexGendv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexGendv;
+    if (c) gli_TexGendv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_TexGenf(GLenum coord, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_TexGenf);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexGenf;
+    if (c) gli_TexGenf(c, coord, pname, param);
 }
 
 static void GLAPIENTRY e_TexGenfv(GLenum coord, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_TexGenfv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexGenfv;
+    if (c) gli_TexGenfv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_TexGeni(GLenum coord, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_TexGeni);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexGeni;
+    if (c) gli_TexGeni(c, coord, pname, param);
 }
 
 static void GLAPIENTRY e_TexGeniv(GLenum coord, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_TexGeniv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_TexGeniv;
+    if (c) gli_TexGeniv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_FeedbackBuffer(GLsizei size, GLenum type, GLfloat *buffer)
@@ -1651,12 +1689,16 @@ static void GLAPIENTRY e_GetIntegerv(GLenum pname, GLint *params)
 
 static void GLAPIENTRY e_GetLightfv(GLenum light, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetLightfv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetLightfv;
+    if (c) gli_GetLightfv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_GetLightiv(GLenum light, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetLightiv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetLightiv;
+    if (c) gli_GetLightiv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_GetMapdv(GLenum target, GLenum query, GLdouble *v)
@@ -1676,12 +1718,16 @@ static void GLAPIENTRY e_GetMapiv(GLenum target, GLenum query, GLint *v)
 
 static void GLAPIENTRY e_GetMaterialfv(GLenum face, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetMaterialfv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetMaterialfv;
+    if (c) gli_GetMaterialfv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_GetMaterialiv(GLenum face, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetMaterialiv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetMaterialiv;
+    if (c) gli_GetMaterialiv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_GetPixelMapfv(GLenum map, GLfloat *values)
@@ -1727,17 +1773,23 @@ static void GLAPIENTRY e_GetTexEnviv(GLenum target, GLenum pname, GLint *params)
 
 static void GLAPIENTRY e_GetTexGendv(GLenum coord, GLenum pname, GLdouble *params)
 {
-    gl_stub_hit(GL_E_GetTexGendv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetTexGendv;
+    if (c) gli_GetTexGendv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexGenfv(GLenum coord, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetTexGenfv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetTexGenfv;
+    if (c) gli_GetTexGenfv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexGeniv(GLenum coord, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetTexGeniv);
+    struct gl_context *c = gl_cur;
+    gl_entry_cur = GL_E_GetTexGeniv;
+    if (c) gli_GetTexGeniv(c, coord, pname, params);
 }
 
 static void GLAPIENTRY e_GetTexImage(GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels)
@@ -2789,11 +2841,11 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
-    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1,
+    1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1,
     1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0,
 };

@@ -96,6 +96,12 @@
  *   +5 (Range, Attenuation0, Attenuation1, Attenuation2)   point, spot
  *   +6 (cos(Phi/2), 1/(cos(Theta/2) - cos(Phi/2)), Falloff, 0)   spot;
  *      when Theta == Phi write a large value (1e30) for the reciprocal
+ * OpenGL's lights (ffvs_key.gl_light FFVS_GLL_MODEL; gl/ffmap.c): a light
+ * with w = 0 is directional (+4 = normalize(position in eye coordinates)),
+ * one with w != 0 a point light (+3 = position / w) or, with a spot cutoff
+ * other than 180, a spot light (+4 = -normalize(spot direction));
+ *   +5 (unused: no range, k0, k1, k2)        GL_*_ATTENUATION
+ *   +6 (cos(cutoff), 0, exponent, 0)         GL_SPOT_CUTOFF, GL_SPOT_EXPONENT
  */
 #define FFVS_C_LIGHT0          32
 #define FFVS_LIGHT_STRIDE       7
@@ -125,6 +131,17 @@
 #define FFVS_C_WV0            120
 #define FFVS_WV_STRIDE          8
 #define FFVS_C_WV(n)           (FFVS_C_WV0 + FFVS_WV_STRIDE * (n))
+
+/*
+ * OpenGL's texture coordinate generation (ffvs_key.tc_glgen; GL 1.1
+ * 2.10.4): the plane of component c (s, t, r, q) of stage i at
+ * FFVS_C_TEXGEN(i) + c, OBJECT_LINEAR's as given, EYE_LINEAR's as kept
+ * (p M^-1, M the modelview at glTexGen). OpenGL only: these are WV(1) ..
+ * WV(4)'s slots, which only Direct3D's vertex blending reads, and OpenGL
+ * never blends.
+ */
+#define FFVS_C_TEXGEN0        128
+#define FFVS_C_TEXGEN(i)       (FFVS_C_TEXGEN0 + 4 * (i))                 /* 128..159 */
 #define FFVS_MAX_PALETTE      256
 #define FFVS_CONST_COUNT       (FFVS_C_WV0 + FFVS_WV_STRIDE * FFVS_MAX_PALETTE)   /* 2168 */
 

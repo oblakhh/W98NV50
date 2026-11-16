@@ -200,3 +200,41 @@ void gl_sincos(GLfloat rad, GLfloat *s, GLfloat *c)
     default: *s = (GLfloat)-cs; *c = (GLfloat)sn; break;
     }
 }
+
+/* x^y = e^(y ln x) in doubles: ln of the mantissa m in [1, 2) by the
+ * series of 2 atanh((m - 1) / (m + 1)) (error below 1e-12), e^t by t = k
+ * ln 2 + r with |r| <= ln 2 / 2 and Taylor to r^13; the lighting
+ * constants a spot exponent or a cutoff make (ffmap.c) */
+GLfloat gl_powf(GLfloat xf, GLfloat yf)
+{
+    const double ln2 = 0.69314718055994530942;
+    union { double d; u64 u; } b;
+    double x = xf, y = yf, z, z2, ln, t, r, e, term;
+    int ex, k, i;
+    if (y == 0.0) return 1.0f;
+    if (!(x > 0.0)) return 0.0f;
+    b.d = x;
+    ex = (int)((b.u >> 52) & 0x7ffu) - 1023;
+    b.u = (b.u & ~((u64)0x7ffu << 52)) | ((u64)1023u << 52);   /* the mantissa in [1, 2) */
+    z = (b.d - 1.0) / (b.d + 1.0);
+    z2 = z * z;
+    ln = 0.0;
+    term = z;
+    for (i = 1; i <= 23; i += 2) {
+        ln += term / i;
+        term *= z2;
+    }
+    t = y * (2.0 * ln + ex * ln2);
+    if (t < -110.0) return 0.0f;    /* below the smallest float */
+    if (t > 89.0) return 3.4e38f;   /* above the largest */
+    k = (int)(t / ln2 + (t < 0 ? -0.5 : 0.5));
+    r = t - k * ln2;
+    e = 1.0;
+    term = 1.0;
+    for (i = 1; i <= 13; i++) {
+        term *= r / i;
+        e += term;
+    }
+    b.u = (u64)(k + 1023) << 52;    /* 2^k: |k| < 160, a normal double */
+    return (GLfloat)(e * b.d);
+}

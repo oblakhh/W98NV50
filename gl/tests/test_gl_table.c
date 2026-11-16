@@ -33,16 +33,16 @@ int main(void)
     }
     printf("test_gl_table: %u of 336 entries implemented or derived\n", impl);
     CHECK(gl_entry_implemented[GL_E_Clear] && gl_entry_implemented[GL_E_Color3ub] && gl_entry_implemented[GL_E_Vertex2d]);
-    CHECK(!gl_entry_implemented[GL_E_Lightfv] && !gl_entry_implemented[GL_E_TexImage1D]);
+    CHECK(gl_entry_implemented[GL_E_Lightfv] && gl_entry_implemented[GL_E_Materialfv]);   /* G21 */
+    CHECK(!gl_entry_implemented[GL_E_LineStipple] && !gl_entry_implemented[GL_E_TexImage1D]);
     /* a stub: GL_INVALID_OPERATION, its name once in the log */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     {
-        GLfloat v[4] = { 0, 0, 0, 0 };
         u32 lines = F.lines;
-        G(Lightfv)(GL_LIGHT0, 0x1200, v);
+        G(LineStipple)(1, 0xf0f0);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
-        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glLightfv not implemented") != NULL);
-        G(Lightfv)(GL_LIGHT0, 0x1200, v);
+        CHECK(F.lines == lines + 1 && strstr(F.last_line, "gl: glLineStipple not implemented") != NULL);
+        G(LineStipple)(1, 0xf0f0);
         CHECK(F.lines == lines + 1);    /* once per entry and process */
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
         CHECK(G(GetError)() == GL_NO_ERROR);
@@ -74,7 +74,7 @@ int main(void)
                                               "GL_NV_fog_distance", "GL_EXT_texture_filter_anisotropic",
                                               "GL_EXT_texture_env_combine", "GL_ARB_texture_env_combine",
                                               "GL_NV_texture_env_combine4", "GL_EXT_texture_lod_bias", "GL_SGIS_texture_lod",
-                                              "GL_EXT_texture_edge_clamp" };
+                                              "GL_EXT_texture_edge_clamp", "GL_ARB_texture_cube_map" };
         const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
         u32 k, len = (u32)strlen(x), named = 0;
         CHECK(len < 512 && (len == 0 || x[len - 1] == ' '));

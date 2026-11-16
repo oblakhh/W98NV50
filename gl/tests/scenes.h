@@ -125,6 +125,20 @@ struct gls_gl {
     gl_pfn_TexEnvf TexEnvf;
     gl_pfn_GetTexEnvfv GetTexEnvfv;
     gl_pfn_GetTexEnviv GetTexEnviv;
+    /* lighting (G21) */
+    gl_pfn_Lightfv Lightfv;
+    gl_pfn_Lightf Lightf;
+    gl_pfn_LightModelfv LightModelfv;
+    gl_pfn_LightModeli LightModeli;
+    gl_pfn_Materialfv Materialfv;
+    gl_pfn_Materialf Materialf;
+    gl_pfn_ColorMaterial ColorMaterial;
+    gl_pfn_Normal3f Normal3f;
+    gl_pfn_GetMaterialfv GetMaterialfv;
+    /* coordinate generation, the texture matrix, cube maps (G21) */
+    gl_pfn_TexGeni TexGeni;
+    gl_pfn_TexGenfv TexGenfv;
+    gl_pfn_TexCoord3f TexCoord3f;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
@@ -188,8 +202,9 @@ extern const struct gls_scene gls_scenes[];
  * "tex", "swap", G8's "arrays", "cva", "mtex", "envadd", "clip",
  * "stencil", "bgra", G9's "lists" and "compat" (what a game needs
  * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets),
- * G10's "fog", "fogdist", "aniso", and G18's "combine", "combine4",
- * "lodbias", "texlod", "edge";
+ * G10's "fog", "fogdist", "aniso", G18's "combine", "combine4",
+ * "lodbias", "texlod", "edge", and G21's "light", "material", "texgen",
+ * "texmat", "cube";
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);

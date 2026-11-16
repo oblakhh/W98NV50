@@ -299,6 +299,48 @@ void ff_fog_distance(struct ffvs_key *vk, struct ffps_key *pk, u32 mode)
         pk->fog_abs = (u8)(mode == FF_FOGDIST_EYE_PLANE_ABS);
 }
 
+/* the components an OpenGL mode may generate (GL 1.1 2.10.4: SPHERE_MAP s
+ * and t; ARB_texture_cube_map: REFLECTION_MAP and NORMAL_MAP s, t and r) */
+static int glgen_ok(u32 mode, u32 c)
+{
+    if (mode == FFVS_GLGEN_SPHERE) return c < 2;
+    if (mode == FFVS_GLGEN_REFLECTION || mode == FFVS_GLGEN_NORMAL) return c < 3;
+    return mode <= FFVS_GLGEN_EYE;
+}
+
+/* OpenGL's vertex rules (keys.h ff_gl_vertex; GL 1.1 sections 2.10.4 and
+ * 2.13.1, Mesa ffvertex_prog.c build_lighting, build_texture_transform):
+ * the lighting rules only where the vertex program lights, GL 1.1's
+ * single colour sums the specular term into the primary colour, so the
+ * pixel program has none to add; the coordinate generation of the stages
+ * the program writes (passthru ones), with the normal where a mode reads it */
+void ff_gl_vertex(const struct ff_d3d_state *s, const struct ff_gl_vertex *g, struct ffvs_key *vk,
+                  struct ffps_key *pk)
+{
+    int ffv = !(s->decl & FF_DECL_XYZRHW) && s->vs_is_ff;
+    u8 light = (u8)(g->light & (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC));
+    u32 i, c, need_normal = 0;
+    if (!ffv) return;
+    if (s->lighting) {
+        if (vk) vk->gl_light = light;
+        if (pk && (light & FFVS_GLL_SUMSPEC)) pk->specular_add = 0;
+    }
+    if (!vk) return;
+    for (i = 0; i < FF_MAX_STAGES; i++) {
+        if (!(vk->tc_out_mask & (1u << i)) || vk->tc_gen[i] != FFVS_TCG_PASSTHRU) continue;
+        for (c = 0; c < 4; c++) {
+            u32 m = g->texgen[i][c];
+            if (!m || !glgen_ok(m, c)) continue;
+            vk->tc_glgen[i][c] = (u8)m;
+            if (m >= FFVS_GLGEN_SPHERE) need_normal = 1;
+        }
+    }
+    if (need_normal && (s->decl & FF_DECL_NORMAL) && !vk->normal) {
+        vk->normal = 1;
+        vk->normalize = s->normalize_normals ? 1 : 0;
+    }
+}
+
 static u8 validate_mcs(u32 src, u32 decl)
 {
     if (src == FF_D3DMCS_COLOR1 && (decl & FF_DECL_DIFFUSE)) return FF_D3DMCS_COLOR1;

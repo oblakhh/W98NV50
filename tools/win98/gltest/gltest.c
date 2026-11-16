@@ -9,7 +9,8 @@
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
- *   read/stencil), G10's fog, fogdist, aniso
+ *   read/stencil), G10's fog, fogdist, aniso, G21's light, material,
+ *   texgen, texmat, cube
  *            the scene groups (gl/tests/scenes.h), each
  *            on three windows as gl-gpu's three configurations: 64x48 and
  *            67x53 on pixel format 1 (depth 24, stencil 8), 67x53 on format

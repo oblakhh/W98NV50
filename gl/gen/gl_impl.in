@@ -103,6 +103,34 @@ MultiTexCoord4fARB
 # matrix.c (clip planes)
 ClipPlane
 GetClipPlane
+# light.c
+Lightf
+Lightfv
+Lighti
+Lightiv
+GetLightfv
+GetLightiv
+LightModelf
+LightModelfv
+LightModeli
+LightModeliv
+Materialf
+Materialfv
+Materiali
+Materialiv
+GetMaterialfv
+GetMaterialiv
+ColorMaterial
+# texgen.c
+TexGend
+TexGendv
+TexGenf
+TexGenfv
+TexGeni
+TexGeniv
+GetTexGendv
+GetTexGenfv
+GetTexGeniv
 # arrays.c
 VertexPointer
 NormalPointer

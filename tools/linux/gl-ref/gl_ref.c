@@ -17,8 +17,10 @@
  * checks are about gl/ itself, not GL (known[] below: the limits and
  * strings gl/ reports, its texture storage and completeness rule, the
  * card's filter weights): their failures here are printed "known" and not
- * counted; every G8 scene must pass, and every G10 one but fog/across on
- * a Mesa older than ref/mesa's (known[]).
+ * counted; every G8 scene must pass, every G10 one but fog/across on
+ * a Mesa older than ref/mesa's, and every G21 one (light, material,
+ * texgen, texmat, cube) but cube/incomplete-2d, where Mesa reads the
+ * target order differently (known[]).
  *
  * No GL or EGL header is needed: libEGL.so.1 is opened at run time
  * (EGL_PLATFORM_SURFACELESS_MESA, a pbuffer, the compatibility profile)
@@ -89,6 +91,10 @@ static const struct { const char *scene, *why; } known[] = {
                       "(gl/fb.c)" },
     { "fog/across ", "Mesa 26.0 takes |z_eye| per vertex and interpolates it; the absolute value per fragment, as gl/ "
                      "takes it, is in ref/mesa's 27.0-devel (ffvertex_prog.c build_fog, st_nir_lower_fog, issue 15407)" },
+    /* G21, 2026-11-16, Mesa 26.0.8 */
+    { "cube/incomplete-2d ", "Mesa takes the next enabled target with a complete texture (texstate.c "
+                             "update_ff_texture_state: the 2D texture); gl/ takes the cube map, the first enabled one "
+                             "(3.8.15), and an incomplete one leaves the unit off" },
 };
 static unsigned nknown;
 

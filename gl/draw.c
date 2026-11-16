@@ -218,6 +218,7 @@ static void constants(struct gl_context *c, u32 dirty)
 
 #define FMT_F4  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_F2  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
+#define FMT_F3  (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_32_32_32 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_FLOAT)
 #define FMT_UB4 (NV50_3D_VERTEX_ARRAY_ATTRIB_FORMAT_8_8_8_8 | NV50_3D_VERTEX_ARRAY_ATTRIB_TYPE_UNORM)   /* R, G, B, A */
 #define FMT_CONST 0x7e080010u           /* FLOAT 32_32_32_32 CONST: the latest VTX_ATTR value (g3d_init) */
 
@@ -231,21 +232,37 @@ static int layout_of(u32 sem, u32 idx, u32 *off, u32 *fmt)
     return 0;
 }
 
-static void bind_arrays(const struct gl_prog *vp)
+/* where the wide layout has a program input */
+static int layout_w(u32 sem, u32 idx, u32 *off, u32 *fmt)
+{
+    if (sem == IR_SEM_POSITION && idx == 0) { *off = GL_VTXW_POS; *fmt = FMT_F4; return 1; }
+    if (sem == IR_SEM_COLOR && idx == 0) { *off = GL_VTXW_COL; *fmt = FMT_UB4; return 1; }
+    if (sem == IR_SEM_NORMAL && idx == 0) { *off = GL_VTXW_NRM; *fmt = FMT_F3; return 1; }
+    if (sem == IR_SEM_TEXCOORD && idx < GL_TEX_UNITS) { *off = GL_VTXW_TC(idx); *fmt = FMT_F4; return 1; }
+    return 0;
+}
+
+/* The program's inputs from a layout at `base` with `stride` (the compact
+ * one over the whole ring, the wide one over a draw's n vertices: `end`
+ * its last byte). An input the layout lacks is a constant: the current
+ * normal for a normal, else (0, 0, 0, 1) */
+static void bind_arrays(const struct gl_context *c, const struct gl_prog *vp, int wide, gpu_addr base, u64 end)
 {
     struct pb *p = gl_scr.pb;
-    u32 attrib[16], aoff[16], on = 0, input = 0, a, k;
-    u64 end = gl_scr.ring.gpu + GL_RING_SIZE - 1;
+    u32 attrib[16], aoff[16], on = 0, input = 0, normal = 0, a, k;
+    u32 stride = wide ? GL_VTXW_BYTES : GL_VTX_BYTES;
     for (a = 0; a < 16; a++) attrib[a] = FMT_CONST;
     for (k = 0; k < vp->info.ninput; k++) {
-        u32 off, fmt;
+        u32 off, fmt, sem = vp->info.in[k].sem, idx = vp->info.in[k].sem_index;
         a = vp->info.in[k].hw;
         if (a >= 16) continue;
         input |= 1u << a;
-        if (layout_of(vp->info.in[k].sem, vp->info.in[k].sem_index, &off, &fmt)) {
+        if (wide ? layout_w(sem, idx, &off, &fmt) : layout_of(sem, idx, &off, &fmt)) {
             attrib[a] = fmt | a;        /* array a, offset 0 */
             aoff[a] = off;
             on |= 1u << a;
+        } else if (sem == IR_SEM_NORMAL) {
+            normal |= 1u << a;
         }
     }
     pb_space(p, 20 + 16 * 8);
@@ -254,18 +271,19 @@ static void bind_arrays(const struct gl_prog *vp)
     for (a = 0; a < 16; a++) {
         if (!(on & (1u << a))) {
             pb_method1(p, S3D, NV50_3D_VERTEX_ARRAY_FETCH(a), 0);
-            if (input & (1u << a)) {    /* an input the layout lacks: (0, 0, 0, 1) */
+            if (input & (1u << a)) {    /* an input the layout lacks */
+                int n = (normal >> a) & 1;
                 pb_begin(p, S3D, NV50_3D_VTX_ATTR_4F_X(a), 4);
-                pb_push(p, 0);
-                pb_push(p, 0);
-                pb_push(p, 0);
+                pb_push(p, n ? gl_fui(c->normal[0]) : 0);
+                pb_push(p, n ? gl_fui(c->normal[1]) : 0);
+                pb_push(p, n ? gl_fui(c->normal[2]) : 0);
                 pb_push(p, gl_fui(1.0f));
             }
             continue;
         }
         pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_FETCH(a), 3);
-        pb_push(p, NV50_3D_VERTEX_ARRAY_FETCH_ENABLE | GL_VTX_BYTES);
-        pb_push64(p, gl_scr.ring.gpu + aoff[a]);
+        pb_push(p, NV50_3D_VERTEX_ARRAY_FETCH_ENABLE | stride);
+        pb_push64(p, base + aoff[a]);
         pb_begin(p, S3D, NV50_3D_VERTEX_ARRAY_LIMIT_HIGH(a), 2);
         pb_push64(p, end);
     }
@@ -287,7 +305,9 @@ int gl_validate(struct gl_context *c)
         c->dirty = GL_D_ALL;
     }
     /* the texture units first: what they sample decides the programs */
-    if (((c->dirty & GL_D_TEX) || gl_any_unit_on(c, GLC_TEXTURE_2D)) && !gl_tex_validate(c)) return 0;
+    if (((c->dirty & GL_D_TEX) || gl_any_unit_on(c, GLC_TEXTURE_2D) || gl_any_unit_on(c, GLC_TEXTURE_CUBE_MAP)) &&
+        !gl_tex_validate(c))
+        return 0;
     if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;
     dirty = c->dirty;
     gl_hw_emit(c, dirty);
@@ -299,25 +319,42 @@ int gl_validate(struct gl_context *c)
 
 /* ------------------------------------------------------------ the draw */
 
-void gl_draw_vertices(struct gl_context *c, GLenum prim, const struct gl_vtx *v, u32 n)
+void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide)
 {
     struct pb *p;
     void *cpu;
     u32 first;
     if (!gl_validate(c)) return;
-    if ((first = gl_ring_alloc(n, &cpu)) == ~0u) {
-        if (!gl_scr.lost) gl_error(c, GL_OUT_OF_MEMORY);
-        return;
-    }
-    memcpy(cpu, v, n * GL_VTX_BYTES);
-    (void)*(volatile u32 *)((u8 *)cpu + n * GL_VTX_BYTES - 4);   /* the copy lands before the kick's write */
-    /* a kick while the ring gave the vertices started a new batch: the
-     * segment and the TIC entries are marked read by it (arrays.c draw) */
-    gl_ring_use(gl_ring_seg(gl_scr.ring.gpu + (u64)first * GL_VTX_BYTES));
-    gl_tex_touch(c);
-    if (!gl_scr.vb_imm) {               /* an array draw bound its own, or the program changed */
-        bind_arrays(gl_scr.vp);
-        gl_scr.vb_imm = 1;
+    if (wide) {
+        /* the wide layout: the draw's vertices at an address of their own,
+         * bound for this draw (an array draw's way, arrays.c) */
+        gpu_addr gpu;
+        if (!(cpu = gl_ring_bytes(n * GL_VTXW_BYTES, &gpu))) {
+            if (!gl_scr.lost) gl_error(c, GL_OUT_OF_MEMORY);
+            return;
+        }
+        memcpy(cpu, v, n * GL_VTXW_BYTES);
+        (void)*(volatile u32 *)((u8 *)cpu + n * GL_VTXW_BYTES - 4);
+        gl_ring_use(gl_ring_seg(gpu));
+        gl_tex_touch(c);
+        bind_arrays(c, gl_scr.vp, 1, gpu, gpu + (u64)n * GL_VTXW_BYTES - 1);
+        gl_scr.vb_imm = 0;
+        first = 0;
+    } else {
+        if ((first = gl_ring_alloc(n, &cpu)) == ~0u) {
+            if (!gl_scr.lost) gl_error(c, GL_OUT_OF_MEMORY);
+            return;
+        }
+        memcpy(cpu, v, n * GL_VTX_BYTES);
+        (void)*(volatile u32 *)((u8 *)cpu + n * GL_VTX_BYTES - 4);   /* the copy lands before the kick's write */
+        /* a kick while the ring gave the vertices started a new batch: the
+         * segment and the TIC entries are marked read by it (arrays.c draw) */
+        gl_ring_use(gl_ring_seg(gl_scr.ring.gpu + (u64)first * GL_VTX_BYTES));
+        gl_tex_touch(c);
+        if (!gl_scr.vb_imm) {           /* an array draw bound its own, or the program changed */
+            bind_arrays(c, gl_scr.vp, 0, gl_scr.ring.gpu, gl_scr.ring.gpu + GL_RING_SIZE - 1);
+            gl_scr.vb_imm = 1;
+        }
     }
     p = gl_scr.pb;
     pb_space(p, 10);

@@ -4,8 +4,8 @@
  * caps.c). Matrices are column-major as GL gives them; every product is
  * top * M (2.10.2: "the current matrix is multiplied by M on the right").
  * The fixed-function vertex program gets them through ffmap.c. A texture
- * stack per unit (GL_ARB_multitexture: the active unit's; identity only
- * until G12 draws with it). The user clip planes (2.11) are here too:
+ * stack per unit (GL_ARB_multitexture: the active unit's), applied to the
+ * unit's four coordinates since G21 (ffmap.c). The user clip planes (2.11) are here too:
  * glClipPlane takes the plane through the inverse of the modelview matrix
  * at the call.
  */
@@ -57,6 +57,9 @@ struct gl_mat *gl_mat_top(struct gl_context *c)
 static void changed(struct gl_context *c)
 {
     c->dirty |= GL_D_VSCONST;
+    /* a texture matrix is in the keys when it is not the identity, and
+     * projects when it makes a q (ffmap.c) */
+    if (c->matrix_mode == GL_TEXTURE) c->dirty |= GL_D_PROG;
 }
 
 /* top = top * m */

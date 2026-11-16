@@ -45,7 +45,8 @@ static void test_layout(void)
         FIELD(ffvs_key, specular_src), FIELD(ffvs_key, emissive_src), FIELD(ffvs_key, has_diffuse), FIELD(ffvs_key, has_specular),
         FIELD(ffvs_key, fog), FIELD(ffvs_key, fog_range), FIELD(ffvs_key, point_size), FIELD(ffvs_key, point_per_vertex),
         FIELD(ffvs_key, point_scale), FIELD(ffvs_key, clip_planes), FIELD(ffvs_key, tc_out_mask), FIELD(ffvs_key, fog_eye),
-        FIELD(ffvs_key, tc_gen), FIELD(ffvs_key, tc_src), FIELD(ffvs_key, tc_dims), FIELD(ffvs_key, tc_xform), FIELD(ffvs_key, tc_proj)
+        FIELD(ffvs_key, tc_gen), FIELD(ffvs_key, tc_src), FIELD(ffvs_key, tc_dims), FIELD(ffvs_key, tc_xform), FIELD(ffvs_key, tc_proj),
+        FIELD(ffvs_key, gl_light), FIELD(ffvs_key, gl_pad), FIELD(ffvs_key, tc_glgen)
     };
     static const struct field st[] = {
         FIELD(ffps_stage, cop), FIELD(ffps_stage, carg0), FIELD(ffps_stage, carg1), FIELD(ffps_stage, carg2),
@@ -576,6 +577,175 @@ static void test_fog_distance(void)
     CHECK(pk.fog_pos == 1 && !memcmp(&pk, &pk0, sizeof pk), "table fog behind a vertex shader changed by a fog distance");
 }
 
+/* ff_gl_vertex's lighting rules (OpenGL): gl_light only where the vertex
+ * program lights, the pixel key's specular add gone with the single
+ * colour, nothing else changed; the keys compile, and differently from
+ * Direct3D's where the rules differ */
+static void test_gl_vertex_light(void)
+{
+    struct ff_d3d_state s;
+    struct ffvs_key vk, vk0;
+    struct ffps_key pk, pk0;
+    struct ff_gl_vertex g;
+    struct sh_program a, b;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    u32 f, spec;
+    memset(&g, 0, sizeof g);
+    for (spec = 0; spec < 2; spec++)
+        for (f = 0; f <= (FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC); f++) {
+            base(&s);
+            s.lighting = 1;
+            s.specular_enable = spec;
+            s.decl |= FF_DECL_NORMAL;
+            s.nlights = 3;
+            s.light_type[0] = FF_D3DLIGHT_DIRECTIONAL;
+            s.light_type[1] = FF_D3DLIGHT_POINT;
+            s.light_type[2] = FF_D3DLIGHT_SPOT;
+            keys(&s, &vk0, &pk0);
+            keys(&s, &vk, &pk);
+            g.light = (u8)f;
+            ff_gl_vertex(&s, &g, &vk, &pk);
+            CHECK(vk.gl_light == f && pk.specular_add == ((f & FFVS_GLL_SUMSPEC) ? 0 : spec),
+                  "flags %u, specular %u: gl_light %u specular_add %u", f, spec, vk.gl_light, pk.specular_add);
+            vk0.gl_light = vk.gl_light;
+            pk0.specular_add = pk.specular_add;
+            CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "flags %u: other fields changed", f);
+            CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "flags %u: ffvs: %s", f, d.msg);
+            ir_module_fini(&m);
+            if (f == 0 || (f == FFVS_GLL_SUMSPEC && !spec)) continue;   /* no specular term to sum */
+            /* the GL model's program is not Direct3D's */
+            CHECK(sh_compile_ffvs(&vk, &a, &d) == SH_OK, "flags %u: compile: %s", f, d.msg);
+            vk.gl_light = 0;
+            CHECK(sh_compile_ffvs(&vk, &b, &d) == SH_OK, "flags %u: compile D3D: %s", f, d.msg);
+            CHECK(a.code_words != b.code_words || memcmp(a.code, b.code, a.code_words * 4),
+                  "flags %u, specular %u: the same program as Direct3D's", f, spec);
+            sh_program_free(&a);
+            sh_program_free(&b);
+        }
+    /* unlit, pre-transformed, behind an application vertex shader: nothing */
+    g.light = FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC;
+    base(&s);
+    s.lighting = 0;
+    s.specular_enable = 1;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "unlit keys changed by the GL lighting rules");
+    s.lighting = 1;
+    s.decl |= FF_DECL_XYZRHW;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "XYZRHW keys changed by the GL lighting rules");
+    s.decl &= ~FF_DECL_XYZRHW;
+    s.vs_is_ff = 0;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, NULL, &pk);
+    CHECK(!memcmp(&pk, &pk0, sizeof pk), "a pixel key behind a vertex shader changed by the GL lighting rules");
+    /* bad keys */
+    base(&s);
+    keys(&s, &vk, &pk);
+    vk.lighting = 0;
+    vk.gl_light = FFVS_GLL_MODEL;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "gl_light without lighting accepted");
+    vk.lighting = 1;
+    vk.gl_light = 4;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad gl_light accepted");
+    vk.gl_light = 0;
+    vk.gl_pad[1] = 1;
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "gl_pad not 0 accepted");
+}
+
+/* ff_gl_vertex's coordinate generation (OpenGL): only on the stages the
+ * program writes, only the modes a component may have, the normal read
+ * where a mode needs it; every mode compiles; bad keys refused */
+static void test_gl_vertex_texgen(void)
+{
+    struct ff_d3d_state s;
+    struct ffvs_key vk, vk0;
+    struct ffps_key pk, pk0;
+    struct ff_gl_vertex g;
+    struct sh_ir_module m;
+    struct sh_diag d;
+    u32 mode, c, i;
+    for (mode = FFVS_GLGEN_NONE; mode <= FFVS_GLGEN_NORMAL; mode++)
+        for (c = 0; c < 4; c++) {
+            int ok = mode == FFVS_GLGEN_NONE || mode <= FFVS_GLGEN_EYE || (mode == FFVS_GLGEN_SPHERE && c < 2) ||
+                     (mode > FFVS_GLGEN_SPHERE && c < 3);
+            base(&s);
+            s.lighting = 0;
+            s.normalize_normals = 1;
+            s.decl_tc_dims[0] = 4;
+            memset(&g, 0, sizeof g);
+            g.texgen[0][c] = (u8)mode;
+            g.texgen[1][c] = (u8)mode;     /* stage 1 samples nothing: no coordinates written */
+            keys(&s, &vk0, &pk0);
+            keys(&s, &vk, &pk);
+            ff_gl_vertex(&s, &g, &vk, &pk);
+            CHECK(vk.tc_glgen[0][c] == (ok ? mode : 0) && !vk.tc_glgen[1][c], "mode %u of component %u: %u", mode, c,
+                  vk.tc_glgen[0][c]);
+            CHECK(vk.normal == (ok && mode >= FFVS_GLGEN_SPHERE) && vk.normalize == vk.normal,
+                  "mode %u of component %u: normal %u normalize %u", mode, c, vk.normal, vk.normalize);
+            vk0.tc_glgen[0][c] = vk.tc_glgen[0][c];
+            vk0.normal = vk.normal;
+            vk0.normalize = vk.normalize;
+            CHECK(!memcmp(&vk, &vk0, sizeof vk) && !memcmp(&pk, &pk0, sizeof pk), "mode %u: other fields changed", mode);
+            CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "mode %u of component %u: ffvs: %s", mode, c, d.msg);
+            ir_module_fini(&m);
+        }
+    /* every mode at once, with a texture matrix, on two stages; without a source set */
+    base(&s);
+    s.lighting = 0;
+    s.decl_tc_dims[0] = 0;
+    s.tex_target[1] = IR_TEX_CUBE;
+    s.tss[1].colorop = FF_D3DTOP_MODULATE;
+    s.tss[1].ttff = FF_D3DTTFF_COUNT4;
+    memset(&g, 0, sizeof g);
+    g.texgen[0][0] = FFVS_GLGEN_SPHERE; g.texgen[0][1] = FFVS_GLGEN_OBJECT; g.texgen[0][3] = FFVS_GLGEN_EYE;
+    g.texgen[1][0] = FFVS_GLGEN_REFLECTION; g.texgen[1][1] = FFVS_GLGEN_NORMAL; g.texgen[1][2] = FFVS_GLGEN_EYE;
+    g.texgen[1][3] = FFVS_GLGEN_OBJECT;
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(vk.tc_out_mask == 3 && vk.tc_glgen[0][0] == FFVS_GLGEN_SPHERE && vk.tc_glgen[1][3] == FFVS_GLGEN_OBJECT &&
+          vk.tc_xform[1] == 4 && vk.normal, "two stages: mask %u", vk.tc_out_mask);
+    CHECK(sh_build_ffvs(&vk, &m, &d) == SH_OK, "every mode: ffvs: %s", d.msg);
+    ir_module_fini(&m);
+    /* without a normal in the declaration: none read (the modes read 0) */
+    s.decl &= ~FF_DECL_NORMAL;
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(!vk.normal, "a normal read that the declaration lacks");
+    /* pre-transformed vertices, an application vertex shader, a Direct3D texgen: nothing */
+    s.decl |= FF_DECL_NORMAL | FF_DECL_XYZRHW;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    CHECK(!memcmp(&vk, &vk0, sizeof vk), "XYZRHW keys changed by GL texgen");
+    s.decl &= ~FF_DECL_XYZRHW;
+    s.tss[0].texcoordindex = FF_D3DTSS_TCI_CAMERASPACEPOSITION;
+    keys(&s, &vk0, &pk0);
+    keys(&s, &vk, &pk);
+    ff_gl_vertex(&s, &g, &vk, &pk);
+    for (c = 0; c < 4; c++) CHECK(!vk.tc_glgen[0][c], "GL texgen on a Direct3D texgen stage");
+    /* bad keys */
+    base(&s);
+    s.lighting = 0;
+    keys(&s, &vk0, &pk0);
+    for (i = 0; i < 5; i++) {
+        vk = vk0;
+        switch (i) {
+        case 0: vk.tc_glgen[0][2] = FFVS_GLGEN_SPHERE; break;
+        case 1: vk.tc_glgen[0][3] = FFVS_GLGEN_REFLECTION; break;
+        case 2: vk.tc_glgen[0][0] = FFVS_GLGEN_NORMAL + 1; break;
+        case 3: vk.tc_glgen[0][0] = FFVS_GLGEN_EYE; vk.tc_gen[0] = FFVS_TCG_POSITION; break;
+        default: vk.tc_glgen[0][0] = FFVS_GLGEN_EYE; vk.xyzrhw = 1; break;
+        }
+        CHECK(sh_build_ffvs(&vk, &m, &d) == SH_ERR_ARG, "bad GL texgen key %u accepted", i);
+    }
+}
+
 /* D3DRS_COLORKEYENABLE: in the key only with a keyed stage-0 texture; a
  * key without it compiles to exactly the program of before, with it a
  * few instructions more and the texture sampled even when no argument
@@ -865,6 +1035,8 @@ int main(void)
     test_setters();
     test_bad_keys();
     test_fog_distance();
+    test_gl_vertex_light();
+    test_gl_vertex_texgen();
     test_dither();
     test_colorkey();
     test_compile_api();

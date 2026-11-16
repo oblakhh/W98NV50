@@ -28,7 +28,7 @@
 
 #define GL_MV_DEPTH        32       /* GL_MAX_MODELVIEW_STACK_DEPTH, GL 1.1's minimum (caps.c) */
 #define GL_PROJ_DEPTH       2       /* GL_MAX_PROJECTION_STACK_DEPTH */
-#define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (identity only until G12) */
+#define GL_TEX_DEPTH        2       /* GL_MAX_TEXTURE_STACK_DEPTH (applied since G21: ffmap.c) */
 #define GL_MAX_DIM       8192       /* drawable and viewport size (RT_HORIZ; caps.c) */
 
 /* the vertex ring (4.3): 16 MiB in four segments, each guarded by the
@@ -55,6 +55,25 @@ struct gl_vtx {
 /* most vertices one glBegin/glEnd may carry: one ring segment */
 #define GL_VTX_MAX  (GL_RING_SIZE / GL_RING_SEGS / GL_VTX_BYTES)
 
+/* The wide immediate layout (G21), for the primitives whose vertex program
+ * reads more than the compact one has (ffmap.c gl_ffmap_needs: a normal
+ * for lighting): the colour as above, the current normal, and the four
+ * texture coordinates (s, t, r, q) of each unit as given */
+struct gl_vtxw {
+    GLfloat pos[4];
+    GLubyte col[4];
+    GLfloat nrm[3];
+    GLfloat tc[2][4];               /* GL_TEX_UNITS */
+};
+#define GL_VTXW_BYTES 64u
+#define GL_VTXW_POS    0u
+#define GL_VTXW_COL   16u
+#define GL_VTXW_NRM   20u
+#define GL_VTXW_TC(u) (32u + 16u * (u))
+/* most vertices of a wide primitive: one ring segment less the alignment */
+#define GL_VTXW_MAX  ((GL_RING_SIZE / GL_RING_SEGS - 256u) / GL_VTXW_BYTES)
+typedef char gl_vtxw_size_check[sizeof(struct gl_vtxw) == GL_VTXW_BYTES ? 1 : -1];
+
 /* ------------------------------------------------------------ state */
 
 struct gl_mat { GLfloat m[16]; };   /* column-major, GL's layout: m[col * 4 + row] */
@@ -78,22 +97,39 @@ enum gl_cap {
     GLC_ALPHA_TEST = 0, GLC_BLEND, GLC_CULL_FACE, GLC_DEPTH_TEST, GLC_DITHER, GLC_SCISSOR_TEST,
     GLC_STENCIL_TEST, GLC_POLYGON_OFFSET_FILL, GLC_POLYGON_OFFSET_LINE, GLC_POLYGON_OFFSET_POINT,
     GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D, GLC_CLIP_PLANE0, GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5,
-    GLC_FOG,
+    GLC_FOG, GLC_LIGHTING, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
+    GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_TEXTURE_CUBE_MAP,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
-    GLC_LIGHTING, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
-    GLC_COLOR_LOGIC_OP, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_TEXTURE_1D,
-    GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
-    GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_AUTO_NORMAL,
+    GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP, GLC_TEXTURE_1D,
+    GLC_AUTO_NORMAL,
     GLC_COUNT
 };
-#define GLC_FIRST_UNIMPL GLC_LIGHTING
+#define GLC_FIRST_UNIMPL GLC_LINE_STIPPLE
 /* the enables each texture unit has its own of (GL_ARB_multitexture: the
  * active unit's; gl_state.unit_en) */
 #define GLC_UNIT_CAPS ((1ull << GLC_TEXTURE_2D) | (1ull << GLC_TEXTURE_1D) | (1ull << GLC_TEXTURE_GEN_S) | \
-                       (1ull << GLC_TEXTURE_GEN_T) | (1ull << GLC_TEXTURE_GEN_R) | (1ull << GLC_TEXTURE_GEN_Q))
+                       (1ull << GLC_TEXTURE_GEN_T) | (1ull << GLC_TEXTURE_GEN_R) | (1ull << GLC_TEXTURE_GEN_Q) | \
+                       (1ull << GLC_TEXTURE_CUBE_MAP))
 
 #define GL_TEX_UNITS      2         /* texture units: GL_ARB_multitexture's two (caps.c GL_MAX_TEXTURE_UNITS_ARB) */
 #define GL_CLIP_PLANES    6         /* GL_MAX_CLIP_PLANES, GL 1.1's minimum (caps.c) */
+#define GL_LIGHTS         8         /* GL_MAX_LIGHTS, GL 1.1's minimum (caps.c: light/eight) */
+
+/* a light (2.13.2, table 6.10) as glLight keeps it: the position and the
+ * spot direction in eye coordinates (through the modelview at the call) */
+struct gl_light {
+    GLfloat ambient[4], diffuse[4], specular[4];
+    GLfloat pos[4];
+    GLfloat dir[3];
+    GLfloat exponent, cutoff;       /* GL_SPOT_EXPONENT, GL_SPOT_CUTOFF in degrees (180: no spot) */
+    GLfloat att[3];                 /* GL_CONSTANT_, GL_LINEAR_, GL_QUADRATIC_ATTENUATION */
+};
+/* a material (table 6.9) */
+struct gl_material {
+    GLfloat ambient[4], diffuse[4], specular[4], emission[4];
+    GLfloat shininess;
+    GLfloat index[3];               /* GL_COLOR_INDEXES: kept, no pixel format is colour-index */
+};
 
 struct gl_state {
     u64 en;                         /* 1 << enum gl_cap, the per-unit ones (GLC_UNIT_CAPS) excepted */
@@ -127,6 +163,17 @@ struct gl_state {
     GLenum fog_mode, fog_dist;
     GLfloat fog_density, fog_start, fog_end, fog_index;
     GLfloat fog_color[4];
+    /* lighting (2.13, tables 6.9-6.11; light.c) */
+    struct gl_light light[GL_LIGHTS];
+    struct gl_material mat[2];      /* front, back */
+    GLfloat lm_ambient[4];          /* GL_LIGHT_MODEL_AMBIENT */
+    GLboolean lm_local, lm_two;     /* GL_LIGHT_MODEL_LOCAL_VIEWER, GL_LIGHT_MODEL_TWO_SIDE */
+    GLenum cm_face, cm_mode;        /* glColorMaterial */
+    /* texture coordinate generation of each unit's s, t, r, q (2.10.4,
+     * table 6.14; texgen.c): the mode, the object plane, the eye plane as
+     * kept (p M^-1 at glTexGen) */
+    GLenum gen_mode[GL_TEX_UNITS][4];
+    GLfloat gen_obj[GL_TEX_UNITS][4][4], gen_eye[GL_TEX_UNITS][4][4];
 };
 
 /* ------------------------------------------------------------ vertex arrays (arrays.c) */
@@ -159,6 +206,8 @@ struct gl_arr_copy {
 
 #define GL_TEX_LEVELS    13         /* levels of a 4096 x 4096 chain (G3D_TEX_MAX_LEVELS) */
 #define GL_TEX_MAX     4096         /* GL_MAX_TEXTURE_SIZE (caps.c: tex/max-size) */
+#define GL_CUBE_MAX    2048         /* GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB: six faces of 16 MiB at level 0, 128 MiB
+                                     * with their levels (caps.c: cube/max-size) */
 #define GL_TEX_HASH    1024         /* name buckets of a texture namespace */
 #define GL_LOD_BIAS_MAX  15.0f      /* GL_MAX_TEXTURE_LOD_BIAS_EXT: the TSC's bias field ends at 15 255/256 (caps.c lodbias/max) */
 #define GL_ANISO_MAX     16         /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT: the TSC's largest (7 << 20; caps.c aniso/max) */
@@ -183,12 +232,15 @@ struct gl_tex_image {
 
 /* A texture object (3.8.8): a name, its parameters, its images, and the
  * chain in VRAM in Mesa's 2D miptree layout (g3d_tex) for the size and
- * storage of level 0, every level allocated. */
+ * storage of level 0, every level allocated; a cube map
+ * (GL_ARB_texture_cube_map, G21) has six faces' images (img is +X's,
+ * faces the other five's) and six chains one face stride apart. */
 struct gl_texobj {
     GLuint name;                    /* 0: a context's default texture */
     struct gl_texobj *next;         /* its namespace's hash chain */
     u32 refs;                       /* the name, every unit it is bound to */
-    GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_2D */
+    GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_2D,
+                                     * GL_TEXTURE_CUBE_MAP_ARB */
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
     GLfloat border[4];
     GLfloat priority;
@@ -199,8 +251,10 @@ struct gl_texobj {
     GLint base_level, max_level;    /* 0, 1000 */
     GLfloat min_lod, max_lod;       /* -1000, 1000 */
     struct gl_tex_image img[GL_TEX_LEVELS];
+    struct gl_tex_image *faces;     /* a cube map's faces 1..5 (-X, +Y, -Y, +Z, -Z), GL_TEX_LEVELS each */
     struct gl_bo bo;                /* the chain; handle 0: none */
     u32 w0, h0, nlvl;               /* the chain's level 0 and its levels */
+    u32 face_stride;                /* a cube map's: bytes from one face's chain to the next */
     u8 chain_hw;                    /* enum gl_th of level 0: the TIC entry's format */
     u8 complete, complete_ver_ok;   /* GL's completeness (3.8.9) as of `version` */
     u8 logged;
@@ -256,15 +310,22 @@ struct gl_context {
     GLenum matrix_mode;
     struct gl_mat mv[GL_MV_DEPTH], proj[GL_PROJ_DEPTH], tex[GL_TEX_UNITS][GL_TEX_DEPTH];
     u32 mv_n, proj_n, tex_n[GL_TEX_UNITS];
-    /* immediate mode */
+    /* immediate mode: vbuf holds nv vertices of the compact layout (struct
+     * gl_vtx) or, while imm_wide, of the wide one (struct gl_vtxw); room
+     * for vcap of the wide */
     u32 in_begin;
     GLenum prim;
-    struct gl_vtx *vbuf;
+    void *vbuf;
     u32 nv, vcap;
+    u8 imm_wide;
+    u8 imm_q;                       /* the units a vertex of this primitive had a q other than 1 for */
+    u8 tc_qmask;                    /* the units whose current q is not 1 */
+    u8 src_q;                       /* the draw being validated: the units whose coordinates may have a q
+                                     * other than 1 (ffmap.c: projected per fragment) */
     GLfloat color[4];               /* the current colour as given */
     GLubyte color_ub[4];            /* ... clamped and in bytes, what vertices take */
     GLfloat tc[GL_TEX_UNITS][4];    /* the current texture coordinates of each unit */
-    GLfloat tcv[GL_TEX_UNITS][2];   /* ... as vertices take them: s / q, t / q */
+    GLfloat tcv[GL_TEX_UNITS][2];   /* ... s and t, what the compact layout takes (q is 1 there) */
     GLfloat normal[3];
     u32 logged;                     /* one-time log lines of this context (GL_LOG_*) */
     /* GL_ARB_multitexture: the unit glBindTexture, glTexEnv, glEnable(GL_TEXTURE_2D)
@@ -280,13 +341,17 @@ struct gl_context {
     struct gl_texns *ns;
     struct gl_texobj *def;          /* the default texture, name 0 */
     struct gl_texobj *bound[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_2D of each unit, never NULL */
+    struct gl_texobj *def_cube;     /* the default cube map, name 0 (GL_ARB_texture_cube_map) */
+    struct gl_texobj *bound_cube[GL_TEX_UNITS];  /* GL_TEXTURE_BINDING_CUBE_MAP_ARB, never NULL */
     GLenum env_mode[GL_TEX_UNITS];
     GLfloat env_color[GL_TEX_UNITS][4];
     struct gl_combine comb[GL_TEX_UNITS];
     GLfloat lod_bias[GL_TEX_UNITS]; /* GL_EXT_texture_lod_bias: GL_TEXTURE_LOD_BIAS_EXT of each unit */
     /* what gl_tex_validate found for the program keys (ffmap.c) */
-    u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D on and its texture complete */
+    u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D (or the cube map) on and its texture complete */
     u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples (its base level's) */
+    u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
+    struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
 };
 
 #define GL_LOG_W        0x01u       /* glVertex4 with w != 1 */
@@ -402,6 +467,8 @@ void gl_stub_hit(enum gl_entry e);
 /* float maths without libm (the ICD has none) */
 GLfloat gl_sqrtf(GLfloat x);
 void gl_sincos(GLfloat rad, GLfloat *s, GLfloat *c);
+/* x^y for x >= 0 (0^0 = 1), within a few units in the last place of a float */
+GLfloat gl_powf(GLfloat x, GLfloat y);
 static __inline GLfloat gl_clampf(GLfloat x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
 static __inline u32 gl_fui(GLfloat f) { union { GLfloat f; u32 u; } x; x.f = f; return x.u; }
 /* round(c * 255) of a colour clamped to [0, 1] */
@@ -489,8 +556,10 @@ int GLAPIENTRY gl_wglGetSwapIntervalEXT(void);
 
 /* everything a draw needs on the channel; 0: nothing to draw into */
 int  gl_validate(struct gl_context *c);
-/* the vertices of one primitive of type prim (GL_POINTS..GL_POLYGON) */
-void gl_draw_vertices(struct gl_context *c, GLenum prim, const struct gl_vtx *v, u32 n);
+/* the vertices of one primitive of type prim (GL_POINTS..GL_POLYGON): n
+ * of the compact layout (struct gl_vtx), or of the wide one (struct
+ * gl_vtxw) when `wide` */
+void gl_draw_vertices(struct gl_context *c, GLenum prim, const void *v, u32 n, int wide);
 void gl_prog_reset(void);
 /* the vertices of whole primitives of type prim among n (2.6.1: an
  * incomplete one is ignored) */
@@ -552,6 +621,14 @@ void gl_tex_combine_stage(GLenum mode, const struct gl_combine *cb, u32 unit, st
 
 /* GL state -> the generators' D3D-style state block (shader/frontend/keys.h) */
 void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
+/* what the vertex program reads beyond the compact immediate layout, from
+ * the state alone: the immediate mode takes the wide layout for it */
+#define GL_NEED_NORMAL   0x01u
+#define GL_NEED_TC4(u)   (0x10u << (u))     /* unit u's r and q: generation, its texture matrix */
+u32  gl_ffmap_needs(const struct gl_context *c);
+/* the draw's units whose coordinates may have a q other than 1 (imm.c,
+ * arrays.c), before gl_validate: the keys project them */
+void gl_ffmap_src(struct gl_context *c, u32 qmask);
 /* ... and the program keys of a draw: the state block's keys with GL's
  * fog distance (keys.h ff_fog_distance) */
 void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_key *pk);
@@ -565,5 +642,23 @@ void gl_ffmap_ps_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec
 /* r = the inverse of m; 0, or non-zero (singular: r is m's adjugate scaled
  * by 0, i.e. zero) */
 int  gl_mat_invert(struct gl_mat *r, const struct gl_mat *m);
+
+/* ------------------------------------------------------------ light.c */
+
+/* table 6.9-6.11's initial lighting state */
+void gl_light_state_init(struct gl_state *s);
+/* GL_COLOR_MATERIAL: the tracked components of the material take the
+ * current colour (2.13.3); while it is on, at its glEnable and glDisable,
+ * a glColorMaterial change and glGetMaterial */
+void gl_light_track(struct gl_context *c);
+
+/* ------------------------------------------------------------ texgen.c */
+
+/* table 6.14's initial coordinate generation */
+void gl_texgen_state_init(struct gl_state *s);
+/* the texture matrix of unit u is not the identity; its last row is not
+ * (0, 0, 0, 1) (it makes a q) */
+int  gl_texmat_on(const struct gl_context *c, u32 u);
+int  gl_texmat_projective(const struct gl_context *c, u32 u);
 
 #endif /* NV50_GL_INT_H */

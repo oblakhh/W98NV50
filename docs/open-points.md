@@ -429,8 +429,46 @@ Also in this track:
 ## 6. OpenGL (`gl/`, phase 8)
 
 Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
-G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10 and G18
-(2026-11-16) left open:
+G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G18 and
+G21's host part (2026-11-16) left open:
+
+- **G21 waits for the card and the guest** (lighting, coordinate
+  generation, the texture matrix, cube maps; written and tested on the
+  host 2026-11-16): `gl-gpu light material texgen texmat cube` on a card
+  (the generated programs' new paths: OpenGL's lighting rules,
+  per-component generation, COUNT4 with PROJECTED, cube sampling of
+  gl/'s cube textures, the 64-byte immediate layout and normal arrays
+  through the vertex fetch, a 2048 cube map), then `gltest` of the same
+  groups on a build with the three rows of the local branch `g21-caps`
+  (GL_MAX_LIGHTS, GL_ARB_texture_cube_map, its size limit); each row
+  stays only when both pass. Then Unreal Tournament 2003's demo in
+  OpenGL mode (G22): its lighting, projectors and specular cube maps.
+- **Two-sided lighting is not drawn** (G21): GL_LIGHT_MODEL_TWO_SIDE is
+  kept and answered, logged once; both faces are lit with the front
+  material and the normal as given. It needs a back colour output in
+  the generated vertex program, its linkage (BFC0, link.c sets BFC0_ID =
+  FFC0_ID) and VERTEX_TWO_SIDE_ENABLE: shared generator and back end.
+  Built when a program needs it (UT2003's renderer is not known to).
+- **glMaterial between glBegin and glEnd** applies to the whole
+  primitive (the value at glEnd; logged once a context): GL lets the
+  vertices after it have the new material. GL_COLOR_MATERIAL is the way
+  programs vary materials per vertex, and it is exact.
+- **Colour material from glColor is the byte colour** (G21): the vertex
+  colour goes to the program as bytes (both immediate layouts, as the
+  first group's games need), so a tracked material is the colour
+  rounded to 8 bits and clamped to [0, 1]; GL 1.1 keeps glColor's floats
+  (an over-bright 2.0 would light twice as much). glGetMaterial answers
+  the float colour.
+- **An incomplete cube map before an enabled complete 2D texture leaves
+  the unit off** (G21, gl/tex.c `gl_tex_validate`): GL 1.3 3.8.15 lists
+  the cube map first and 3.8.10 makes the unit as if disabled; Mesa takes
+  the next enabled target with a complete texture (gl-ref's known
+  `cube/incomplete-2d`). What NVIDIA's drivers of 2003 did is not known
+  here.
+- **GL_RESCALE_NORMAL (GL 1.2) and GL_LIGHT_MODEL_COLOR_CONTROL (GL
+  1.2's separate specular colour)** are refused (GL_INVALID_ENUM); the
+  generator's single colour (`FFVS_GLL_SUMSPEC`) is a key bit apart, so
+  the separate colour is a small step when a program asks.
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
   logged once): exact for clipping and interpolation only when all
@@ -467,12 +505,14 @@ G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10 and G18
   format reads more precision than it names); pixel transfer (depth
   scale and bias, index shift and offset, the stencil map) is not
   applied: glPixelTransfer and glPixelMap are stubs.
-- **132 of the 336 entries are stubs** (1D textures, lighting, display
-  list creation, pixel rectangles, evaluators, selection, glEdgeFlag,
+- **106 of the 336 entries are stubs** (1D textures, display list
+  creation, pixel rectangles, evaluators, selection, glEdgeFlag,
   glPushClientAttrib/glPopClientAttrib, ...): each sets
   GL_INVALID_OPERATION and logs "gl: glXxx not implemented" once.
-  glEnable of a capability not drawn yet (lighting, stipples, logic op,
-  ...) is recorded and logged once; GL_FOG is drawn since G10.
+  glEnable of a capability not drawn yet (stipples, logic op, polygon
+  smoothing, 1D textures, GL_AUTO_NORMAL) is recorded and logged once;
+  GL_FOG is drawn since G10, lighting and coordinate generation since
+  G21.
 - **No display list is ever defined** (G9): glNewList, glEndList,
   glGenLists and glListBase are stubs; glCallList and glCallLists accept
   any list as one that is not defined (nothing is called, no error,
@@ -485,16 +525,13 @@ G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10 and G18
   glCopyTexSubImage*, glGetTexImage,
   glGetTexLevelParameter* (G19), glPrioritizeTextures,
   glAreTexturesResident (G17 if Unreal asks). GL_TEXTURE_PRIORITY is
-  kept and ignored. The texture matrix is identity (G12, G19).
+  kept and ignored. The texture matrix is applied since G21.
 - **Level 0 re-specified at another size or texel size drops the other
   levels from the new chain** (gl/tex.c, logged once a texture): GL keeps
   them (the texture is incomplete until they match again), so a program
   that changes level 0 back to the old size must give the levels again.
   A level that does not follow level 0's chain is recorded but not
   stored. None of the plan's games does either.
-- **glTexCoord4 with q != 1** is divided out on the CPU, as glVertex4's
-  w (exact only when the vertices of a primitive share q); projective
-  texture coordinates need the texture matrix's path (G12).
 - **Two texture units** (G18): `GL_MAX_TEXTURE_UNITS_ARB` stays 2. The
   plan's units 3 and 4 are not built: the immediate-mode vertex layout
   (`struct gl_vtx`, 36 bytes with two coordinate sets) and the array
@@ -679,18 +716,15 @@ G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10 and G18
   ide1-cd1`).
 - **Vertex arrays (G8), what is not done**: edge flags (the array is
   recorded, glEdgeFlag a stub; polygon modes show every edge), the index
-  array (no colour-index formats), normal arrays (recorded, not fetched
-  until lighting, G12/G21); 4-component positions and texture
-  coordinates are divided by w and q per vertex on the CPU (glVertex4's
-  caveat); glDrawRangeElements trusts its range (an index outside reads
+  array (no colour-index formats); 4-component positions are divided by
+  w per vertex on the CPU (glVertex4's caveat; texture coordinates'
+  q is divided per fragment since G21); glDrawRangeElements trusts its range (an index outside reads
   zeros; GL: undefined). Not timed: the copy of every unlocked array at
   every draw (Quake III's colours and coordinates), the index range scan,
   a draw under a lock copying the unlocked arrays from the lock's first
   element. A draw whose copies exceed 3 MiB is drawn in the immediate
   layout in pieces (logged once); no game is known to draw that much at
   once.
-- **The texture matrix stacks exist per unit but are not applied** (G12,
-  G19), as before G8.
 - **A Glide DLL takes Wolfenstein away from the ICD**: with `Glide3X` or
   `Glide2X` loadable (a Glide wrapper installed on the test machine) the
   game loads its own WickedGL driver from `gl/` instead of `opengl32`
