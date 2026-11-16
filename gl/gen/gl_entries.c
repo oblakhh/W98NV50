@@ -17,17 +17,20 @@ static void GLAPIENTRY e_EndList(void)
 
 static void GLAPIENTRY e_CallList(GLuint list)
 {
-    gl_stub_hit(GL_E_CallList);
+    struct gl_context *c = gl_cur;
+    if (c) gli_CallList(c, list);
 }
 
 static void GLAPIENTRY e_CallLists(GLsizei n, GLenum type, const GLvoid *lists)
 {
-    gl_stub_hit(GL_E_CallLists);
+    struct gl_context *c = gl_cur;
+    if (c) gli_CallLists(c, n, type, lists);
 }
 
 static void GLAPIENTRY e_DeleteLists(GLuint list, GLsizei range)
 {
-    gl_stub_hit(GL_E_DeleteLists);
+    struct gl_context *c = gl_cur;
+    if (c) gli_DeleteLists(c, list, range);
 }
 
 static GLuint GLAPIENTRY e_GenLists(GLsizei range)
@@ -1599,8 +1602,8 @@ static GLboolean GLAPIENTRY e_IsEnabled(GLenum cap)
 
 static GLboolean GLAPIENTRY e_IsList(GLuint list)
 {
-    gl_stub_hit(GL_E_IsList);
-    return 0;
+    struct gl_context *c = gl_cur;
+    return c ? gli_IsList(c, list) : 0;
 }
 
 static void GLAPIENTRY e_DepthRange(GLclampd zNear, GLclampd zFar)
@@ -2568,7 +2571,7 @@ const char *const gl_entry_names[GL_E_COUNT] = {
 };
 
 const unsigned char gl_entry_implemented[GL_E_COUNT] = {
-    0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -2576,7 +2579,7 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
-    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1,
     1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0,
 };

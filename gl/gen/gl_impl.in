@@ -61,6 +61,10 @@ Hint
 PixelStorei
 DrawBuffer
 ReadBuffer
+CallList
+CallLists
+IsList
+DeleteLists
 # get.c, caps.c
 GetBooleanv
 GetIntegerv

@@ -692,6 +692,9 @@ typedef void (GLAPIENTRY *gl_pfn_PopClientAttrib)(void);
 typedef void (GLAPIENTRY *gl_pfn_PushClientAttrib)(GLbitfield mask);
 
 /* what gl/ implements: the entry's parameters after the context */
+void gli_CallList(struct gl_context *c, GLuint list);
+void gli_CallLists(struct gl_context *c, GLsizei n, GLenum type, const GLvoid *lists);
+void gli_DeleteLists(struct gl_context *c, GLuint list, GLsizei range);
 void gli_Begin(struct gl_context *c, GLenum mode);
 void gli_Color4f(struct gl_context *c, GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
 void gli_Color4ub(struct gl_context *c, GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha);
@@ -750,6 +753,7 @@ void gli_GetFloatv(struct gl_context *c, GLenum pname, GLfloat *params);
 void gli_GetIntegerv(struct gl_context *c, GLenum pname, GLint *params);
 const GLubyte * gli_GetString(struct gl_context *c, GLenum name);
 GLboolean gli_IsEnabled(struct gl_context *c, GLenum cap);
+GLboolean gli_IsList(struct gl_context *c, GLuint list);
 void gli_DepthRange(struct gl_context *c, GLclampd zNear, GLclampd zFar);
 void gli_Frustum(struct gl_context *c, GLdouble left, GLdouble right, GLdouble bottom, GLdouble top, GLdouble zNear, GLdouble zFar);
 void gli_LoadIdentity(struct gl_context *c);

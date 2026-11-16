@@ -311,5 +311,52 @@ int main(void)
     G(GetIntegerv)(GL_DEPTH_BITS, iv + 2);
     CHECK(iv[0] == 6 && iv[1] == 0 && iv[2] == 0);
     teardown();
+
+    /* display lists (G9): none is ever defined, so calling one does nothing
+     * and is no error (5.4), inside glBegin/glEnd too; logged once; the
+     * list array is never read */
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    {
+        static const GLenum types[10] = { GL_BYTE, GL_UNSIGNED_BYTE, GL_SHORT, GL_UNSIGNED_SHORT, GL_INT, GL_UNSIGNED_INT,
+                                          GL_FLOAT, GL_2_BYTES, GL_3_BYTES, GL_4_BYTES };
+        u32 words, lines;
+        draw();
+        F.lines = 0;
+        words = F.nlog;
+        G(CallList)(1);
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == 1 && strstr(F.last_line, "glCallList"));
+        G(CallList)(0);
+        for (i = 0; i < 10; i++) G(CallLists)(3, types[i], NULL);
+        CHECK(G(GetError)() == GL_NO_ERROR && F.lines == 1 && F.nlog == words);
+        G(Begin)(GL_TRIANGLES);
+        G(Vertex2f)(0.0f, 0.0f);
+        G(CallList)(7);
+        G(CallLists)(2, GL_UNSIGNED_BYTE, "\1\2");
+        G(Vertex2f)(1.0f, 0.0f);
+        G(Vertex2f)(0.0f, 1.0f);
+        G(End)();
+        G(Flush)();
+        CHECK(G(GetError)() == GL_NO_ERROR && C->in_begin == 0 && F.draw.n == 3);
+        G(CallLists)(-1, GL_UNSIGNED_BYTE, NULL);
+        CHECK(G(GetError)() == GL_INVALID_VALUE);
+        G(CallLists)(1, GL_DOUBLE, NULL);
+        CHECK(G(GetError)() == GL_INVALID_ENUM);
+        G(CallLists)(0, GL_UNSIGNED_BYTE, NULL);
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        CHECK(G(IsList)(1) == GL_FALSE && G(IsList)(0) == GL_FALSE && G(GetError)() == GL_NO_ERROR);
+        G(DeleteLists)(1, 10);
+        CHECK(G(GetError)() == GL_NO_ERROR);
+        G(DeleteLists)(1, -1);
+        CHECK(G(GetError)() == GL_INVALID_VALUE);
+        G(Begin)(GL_POINTS);
+        CHECK(G(IsList)(1) == GL_FALSE);
+        G(DeleteLists)(1, 1);
+        G(End)();
+        CHECK(G(GetError)() == GL_INVALID_OPERATION);
+        lines = F.lines;
+        G(NewList)(1, 0x1300);              /* GL_COMPILE; glNewList is still a stub: logged as one */
+        CHECK(G(GetError)() == GL_INVALID_OPERATION && F.lines == lines + 1 && strstr(F.last_line, "NewList"));
+    }
+    teardown();
     return done("test_gl_state");
 }
