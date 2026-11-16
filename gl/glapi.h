@@ -146,6 +146,7 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_STENCIL_WRITEMASK              0x0B98
 #define GL_MATRIX_MODE                    0x0BA0
 #define GL_NORMALIZE                      0x0BA1
+#define GL_RESCALE_NORMAL_EXT             0x803A   /* GL_EXT_rescale_normal (GL 1.2's GL_RESCALE_NORMAL) */
 #define GL_VIEWPORT                       0x0BA2
 #define GL_MODELVIEW_STACK_DEPTH          0x0BA3
 #define GL_PROJECTION_STACK_DEPTH         0x0BA4
@@ -398,8 +399,8 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_TEXTURE_MIN_FILTER             0x2801
 #define GL_TEXTURE_WRAP_S                 0x2802
 #define GL_TEXTURE_WRAP_T                 0x2803
-#define GL_NEAREST                        0x2600
 #define GL_TEXTURE_WRAP_R                 0x8072   /* GL 1.2; taken with GL_ARB_texture_cube_map (tex.c) */
+#define GL_NEAREST                        0x2600
 #define GL_LINEAR                         0x2601
 #define GL_NEAREST_MIPMAP_NEAREST         0x2700
 #define GL_LINEAR_MIPMAP_NEAREST          0x2701

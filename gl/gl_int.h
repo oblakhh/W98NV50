@@ -99,6 +99,7 @@ enum gl_cap {
     GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D, GLC_CLIP_PLANE0, GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5,
     GLC_FOG, GLC_LIGHTING, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
     GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_TEXTURE_CUBE_MAP,
+    GLC_RESCALE_NORMAL,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP, GLC_TEXTURE_1D,
     GLC_AUTO_NORMAL,
@@ -242,8 +243,8 @@ struct gl_texobj {
     GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_2D,
                                      * GL_TEXTURE_CUBE_MAP_ARB */
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
-    GLfloat border[4];
     GLenum wrap_r;                  /* GL_TEXTURE_WRAP_R: kept and answered; a 2D texture and a cube map have no r to wrap */
+    GLfloat border[4];
     GLfloat priority;
     GLfloat max_aniso;              /* GL_TEXTURE_MAX_ANISOTROPY_EXT: 1 .. GL_ANISO_MAX */
     /* GL_SGIS_texture_lod (GL 1.2 3.8.3): the levels sampled are

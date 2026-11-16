@@ -7132,7 +7132,11 @@ static void m_lit(const struct mlit *s, const double *p, const double *n, const 
     inv[2][2] = a[0][0] * a[1][1] - a[0][1] * a[1][0];
     det = a[0][0] * inv[0][0] + a[0][1] * inv[1][0] + a[0][2] * inv[2][0];
     for (k = 0; k < 3; k++) N[k] = (n[0] * inv[0][k] + n[1] * inv[1][k] + n[2] * inv[2][k]) / det;
-    if (s->normalize) m_unit3(N);
+    if (s->normalize == 1) m_unit3(N);
+    if (s->normalize == 2) {            /* GL_EXT_rescale_normal: f = 1 / |third row of M^-1| */
+        double q = m_sqrt(inv[2][0] * inv[2][0] + inv[2][1] * inv[2][1] + inv[2][2] * inv[2][2]) / (det < 0 ? -det : det);
+        if (q > 0) { N[0] /= q; N[1] /= q; N[2] /= q; }
+    }
     for (k = 0; k < 4; k++) { acm[k] = s->mamb[k]; dcm[k] = s->mdif[k]; scm[k] = s->mspc[k]; ecm[k] = s->memi[k]; }
     if (s->cm) {
         for (k = 0; k < 4; k++) {
@@ -7251,8 +7255,9 @@ static void mlit_apply(struct gls *e, const struct mlit *s)
     for (k = 0; k < 4; k++) f[k] = (GLfloat)s->lm_amb[k];
     g->LightModelfv(GL_LIGHT_MODEL_AMBIENT, f);
     g->LightModeli(GL_LIGHT_MODEL_LOCAL_VIEWER, s->local);
-    if (s->normalize) g->Enable(GL_NORMALIZE);
+    if (s->normalize == 1) g->Enable(GL_NORMALIZE);
     else g->Disable(GL_NORMALIZE);
+    if (s->normalize == 2) g->Enable(GL_RESCALE_NORMAL_EXT);    /* (s_light_rescale alone, which turns it off) */
     if (s->cm) {
         g->ColorMaterial(GL_FRONT_AND_BACK, s->cm_mode);
         g->Enable(GL_COLOR_MATERIAL);
@@ -7579,6 +7584,49 @@ static void s_light_normalize(struct gls *e)
     }
     lit_off(e);
     check(e, "GL_NORMALIZE off and on under a scaling modelview, N.L above 1");
+}
+
+/* GL_EXT_rescale_normal (GL 1.2 2.10.3): the normals times 1 / the length
+ * of the inverse modelview's third row. Left: a modelview that scales
+ * every axis by 2 halves the normals, rescaling makes them unit again
+ * (cells 0..3 off: N.L halved, 4..7 on). Right: under a scale of (2, 0.5,
+ * 0.5) the normal (x, y, z) becomes (x / 2, 2 y, 2 z) and, rescaled by
+ * the factor 1/2, (x / 4, y, z): neither as transformed nor of unit
+ * length, as GL_NORMALIZE would make it */
+static void s_light_rescale(struct gls *e)
+{
+    static const double nrm[4][3] = { { 0, 0, 1 }, { 0.6, 0, 0.8 }, { 0, 0.6, 0.8 }, { 0.48, -0.6, 0.64 } };
+    const struct gls_gl *g = &e->gl;
+    struct mlit s;
+    int k, side, cw = (e->w - 4) / 16, ch = e->h - 4;
+    g->Enable(GL_RESCALE_NORMAL_EXT);
+    if (g->GetError() != GL_NO_ERROR) {
+        note(e, "GL_EXT_rescale_normal is neither reported (caps.c) nor pending under GL_OPT_EXT_TEST: not run");
+        return;
+    }
+    say(e, g->IsEnabled(GL_RESCALE_NORMAL_EXT) == GL_TRUE, "glIsEnabled(GL_RESCALE_NORMAL_EXT)", "after glEnable");
+    g->Disable(GL_RESCALE_NORMAL_EXT);
+    lit_ortho(e);
+    mlit_init(&s);
+    s.l[0].on = 1;
+    m4(s.l[0].pos, 0.3, 0.2, 1.0, 0.0);
+    m4(s.l[0].dif, 0.9, 0.75, 0.6, 1);
+    m4(s.lm_amb, 0, 0, 0, 1);
+    m4(s.mdif, 1, 1, 1, 1);
+    clear_to(e, 0, 0, 0, 255);
+    for (side = 0; side < 4; side++) {
+        double sx = 2.0, sy = side < 2 ? 2.0 : 0.5, sz = side < 2 ? 2.0 : 0.5;
+        s.mv[0] = sx; s.mv[5] = sy; s.mv[10] = sz;
+        s.normalize = (side & 1) ? 2 : 0;
+        mlit_apply(e, &s);
+        for (k = 0; k < 4; k++) {
+            double wx0 = 2 + (side * 4 + k) * cw - e->w * 0.5, wy0 = 2 - e->h * 0.5;
+            lit_quad_mv(e, &s, wx0 / sx, wy0 / sy, (wx0 + cw - 1) / sx, (wy0 + ch) / sy, -20.0 / sz, nrm[k]);
+        }
+        g->Disable(GL_RESCALE_NORMAL_EXT);
+    }
+    lit_off(e);
+    check(e, "GL_RESCALE_NORMAL_EXT off and on under a uniform scale of 2 and under a scale of (2, 0.5, 0.5)");
 }
 
 /* eight lights at once, every type, colours apart (GL_MAX_LIGHTS) */
@@ -8603,6 +8651,32 @@ static void s_cube_precedence(struct gls *e)
     check(e, "the cube map before 2D; 2D without it");
 }
 
+/* GL_TEXTURE_WRAP_R on a cube map (GL 1.2's parameter, taken with the
+ * extension: Unreal Tournament 2003 sets it on its cube maps): no error,
+ * answered, and the picture is the one without it */
+static void s_cube_wrap_r(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    double r[3] = { -0.4, 1.0, 0.25 }, c[4];
+    GLfloat v = 0.0f;
+    if (!cube_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    cube_tex(e, 928);
+    expect_error(e, GL_NO_ERROR, "before");
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_CLAMP);
+    expect_error(e, GL_NO_ERROR, "glTexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_CLAMP)");
+    g->GetTexParameterfv(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, &v);
+    say(e, v == (GLfloat)GL_CLAMP, "GL_TEXTURE_WRAP_R of the cube map", "0x%x", (unsigned)v);
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_LINEAR);
+    expect_error(e, GL_INVALID_ENUM, "GL_TEXTURE_WRAP_R, GL_LINEAR");
+    g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
+    g->Rectf(1.0f, 1.0f, (GLfloat)(e->w - 1), (GLfloat)(e->h - 1));
+    m_cube(r, c);
+    m_rect(e, 1, 1, e->w - 1, e->h - 1, c);
+    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    check(e, "a cube map sampled with GL_TEXTURE_WRAP_R set");
+}
+
 /* a cube map with a face of another size is not complete: the unit is as
  * if it were off (GL 1.1 3.8.9, the extension's cube completeness) and
  * the fragment keeps its colour; with2d: GL_TEXTURE_2D on too, and a
@@ -8651,32 +8725,6 @@ static void s_cube_max(struct gls *e)
     else say(e, max >= n, "GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB", "%d", max);
     clear_to(e, 0, 0, 0, 255);
     g->BindTexture(GL_TEXTURE_CUBE_MAP_ARB, 930);
-/* GL_TEXTURE_WRAP_R on a cube map (GL 1.2's parameter, taken with the
- * extension: Unreal Tournament 2003 sets it on its cube maps): no error,
- * answered, and the picture is the one without it */
-static void s_cube_wrap_r(struct gls *e)
-{
-    const struct gls_gl *g = &e->gl;
-    double r[3] = { -0.4, 1.0, 0.25 }, c[4];
-    GLfloat v = 0.0f;
-    if (!cube_given(e)) return;
-    clear_to(e, 0, 0, 0, 255);
-    cube_tex(e, 928);
-    expect_error(e, GL_NO_ERROR, "before");
-    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_CLAMP);
-    expect_error(e, GL_NO_ERROR, "glTexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_CLAMP)");
-    g->GetTexParameterfv(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, &v);
-    say(e, v == (GLfloat)GL_CLAMP, "GL_TEXTURE_WRAP_R of the cube map", "0x%x", (unsigned)v);
-    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_LINEAR);
-    expect_error(e, GL_INVALID_ENUM, "GL_TEXTURE_WRAP_R, GL_LINEAR");
-    g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
-    g->Rectf(1.0f, 1.0f, (GLfloat)(e->w - 1), (GLfloat)(e->h - 1));
-    m_cube(r, c);
-    m_rect(e, 1, 1, e->w - 1, e->h - 1, c);
-    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
-    check(e, "a cube map sampled with GL_TEXTURE_WRAP_R set");
-}
-
     g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     for (f = 0; f < 6; f++) {
@@ -8831,6 +8879,7 @@ const struct gls_scene gls_scenes[] = {
     { "light", "spot", s_light_spot },
     { "light", "specular", s_light_specular },
     { "light", "normalize", s_light_normalize },
+    { "light", "rescale", s_light_rescale },
     { "light", "eight", s_light_eight },
     { "light", "arrays", s_light_arrays },
     { "light", "position", s_light_position },
@@ -8853,6 +8902,7 @@ const struct gls_scene gls_scenes[] = {
     { "cube", "normal", s_cube_normal },
     { "cube", "reflection", s_cube_reflection },
     { "cube", "precedence", s_cube_precedence },
+    { "cube", "wrap-r", s_cube_wrap_r },
     { "cube", "incomplete", s_cube_incomplete },
     { "cube", "incomplete-2d", s_cube_incomplete_2d },
     { "cube", "max-size", s_cube_max },
@@ -8902,7 +8952,6 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
         for (k = 0; k < MAXPX; k++) care[k] = 0;
         reset(e);
         s->run(e);
-    { "cube", "wrap-r", s_cube_wrap_r },
         e->ran++;
         e->gl.Finish();
         {

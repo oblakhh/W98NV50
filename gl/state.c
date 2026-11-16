@@ -73,6 +73,8 @@ int gl_cap_index(GLenum cap)
     case GL_TEXTURE_GEN_R: return GLC_TEXTURE_GEN_R;
     case GL_TEXTURE_GEN_Q: return GLC_TEXTURE_GEN_Q;
     case GL_AUTO_NORMAL: return GLC_AUTO_NORMAL;
+    case GL_RESCALE_NORMAL_EXT:         /* while caps.c has GL_EXT_rescale_normal */
+        return gl_caps_has_ext("GL_EXT_rescale_normal") ? GLC_RESCALE_NORMAL : -1;
     case GL_TEXTURE_CUBE_MAP_ARB:       /* while caps.c has GL_ARB_texture_cube_map */
         return gl_caps_has_ext("GL_ARB_texture_cube_map") ? GLC_TEXTURE_CUBE_MAP : -1;
     default:
@@ -94,7 +96,7 @@ static u32 cap_dirty(int cap)
         return GL_D_TEX;                /* gl_tex_validate decides whether the unit samples */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
-    case GLC_LIGHTING: case GLC_NORMALIZE: case GLC_COLOR_MATERIAL:
+    case GLC_LIGHTING: case GLC_NORMALIZE: case GLC_COLOR_MATERIAL: case GLC_RESCALE_NORMAL:
         return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c: the lights, the material sources, their constants */
     case GLC_TEXTURE_GEN_S: case GLC_TEXTURE_GEN_T: case GLC_TEXTURE_GEN_R: case GLC_TEXTURE_GEN_Q:
         return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c: the generated components, their planes */

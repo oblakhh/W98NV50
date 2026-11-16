@@ -289,7 +289,11 @@ static void ref_light(const struct rs *s, const double *p, const double *n, cons
     det = a[0][0] * inv[0][0] + a[0][1] * inv[1][0] + a[0][2] * inv[2][0];
     /* 2.10.3: n' = n M^-1 (row vector) */
     for (k = 0; k < 3; k++) N[k] = (n[0] * inv[0][k] + n[1] * inv[1][k] + n[2] * inv[2][k]) / det;
-    if (s->normalize) unit3(N);
+    if (s->normalize == 1) unit3(N);
+    if (s->normalize == 2) {            /* GL_EXT_rescale_normal: f = 1 / |third row of M^-1| */
+        double q = sqrt(inv[2][0] * inv[2][0] + inv[2][1] * inv[2][1] + inv[2][2] * inv[2][2]) / fabs(det);
+        for (k = 0; k < 3; k++) N[k] /= q;
+    }
     memcpy(acm, s->mamb, sizeof acm);
     memcpy(dcm, s->mdif, sizeof dcm);
     memcpy(scm, s->mspc, sizeof scm);
@@ -385,8 +389,12 @@ static void apply(const struct rs *s)
     for (k = 0; k < 4; k++) f[k] = (GLfloat)s->lm_amb[k];
     G(LightModelfv)(GL_LIGHT_MODEL_AMBIENT, f);
     G(LightModeli)(GL_LIGHT_MODEL_LOCAL_VIEWER, s->local);
-    if (s->normalize) G(Enable)(GL_NORMALIZE);
+    if (s->normalize == 1) G(Enable)(GL_NORMALIZE);
     else G(Disable)(GL_NORMALIZE);
+    if (gl_caps_has_ext("GL_EXT_rescale_normal")) {
+        if (s->normalize == 2) G(Enable)(GL_RESCALE_NORMAL_EXT);
+        else G(Disable)(GL_RESCALE_NORMAL_EXT);
+    }
     if (s->cm) {
         G(ColorMaterial)(GL_FRONT, (GLenum)s->cm_mode);
         G(Enable)(GL_COLOR_MATERIAL);
@@ -783,6 +791,50 @@ static void light_arrays(void)
     CHECK(err() == GL_NO_ERROR);
 }
 
+/* GL_EXT_rescale_normal: refused unless reported or pending; the enable;
+ * the same vertex program as without it (the factor is in the normal
+ * matrix's constants); lit vertices under a uniform scale (where it is
+ * GL_NORMALIZE's result for unit normals) and under a modelview that
+ * scales and shears (where it is neither) */
+static void light_rescale(void)
+{
+    struct rs s;
+    struct ffvs_key k0, k1;
+    struct ffps_key pk;
+    u32 t;
+    if (!gl_caps_has_ext("GL_EXT_rescale_normal")) {
+        G(Enable)(GL_RESCALE_NORMAL_EXT);
+        CHECK(err() == GL_INVALID_ENUM);
+        G(Disable)(GL_RESCALE_NORMAL_EXT);
+        CHECK(err() == GL_INVALID_ENUM);
+        CHECK(!G(IsEnabled)(GL_RESCALE_NORMAL_EXT) && err() == GL_INVALID_ENUM);
+        return;
+    }
+    CHECK(!G(IsEnabled)(GL_RESCALE_NORMAL_EXT));
+    G(Enable)(GL_RESCALE_NORMAL_EXT);
+    CHECK(G(IsEnabled)(GL_RESCALE_NORMAL_EXT) && err() == GL_NO_ERROR);
+    G(Disable)(GL_RESCALE_NORMAL_EXT);
+    CHECK(!G(IsEnabled)(GL_RESCALE_NORMAL_EXT) && err() == GL_NO_ERROR);
+    for (t = 0; t < 3; t++) {
+        rs_init(&s);
+        rand_light(&s.l[t], (int)t);
+        s.mspc[0] = 0.8; s.mspc[1] = 0.6; s.mspc[2] = 0.4;
+        s.shin = 9;
+        s.mv[0] = s.mv[5] = s.mv[10] = 2.5; s.mv[13] = -0.25;
+        s.normalize = 0;
+        run_case("a uniform scale, no rescaling", &s, 2e-4);
+        gl_ffmap_keys(C, &k0, &pk);
+        s.normalize = 2;
+        run_case("a uniform scale, GL_RESCALE_NORMAL_EXT", &s, 2e-4);
+        gl_ffmap_keys(C, &k1, &pk);
+        CHECK(!memcmp(&k0, &k1, sizeof k0) && !k1.normalize);
+        s.mv[0] = 1.6; s.mv[5] = 0.7; s.mv[10] = 1.2; s.mv[4] = 0.3; s.mv[9] = -0.4; s.mv[12] = 0.5;
+        run_case("a scaling, shearing modelview, GL_RESCALE_NORMAL_EXT", &s, 2e-4);
+    }
+    G(Disable)(GL_RESCALE_NORMAL_EXT);
+    CHECK(err() == GL_NO_ERROR);
+}
+
 int main(void)
 {
     setup_opts = 0;
@@ -792,6 +844,7 @@ int main(void)
     light_vertices();
     light_draws();
     light_arrays();
+    light_rescale();
     /* GL_MAX_LIGHTS is a pending row (caps.c, rule 1): not answered yet */
     {
         GLint iv[1] = { 99 };
@@ -807,6 +860,7 @@ int main(void)
         G(GetIntegerv)(GL_MAX_LIGHTS, iv);
         CHECK(err() == GL_NO_ERROR && iv[0] == 8);
     }
+    light_rescale();
     teardown();
     printf("test_gl_light: %u lit vertices against GL 1.1 2.13.1\n", nvert);
     return done("test_gl_light");

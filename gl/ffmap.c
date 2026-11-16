@@ -325,8 +325,12 @@ static void unit3(GLfloat *v)
 /* The normal matrix (2.10.3): n' = n M_u^-1 as a row vector, M_u the
  * modelview's upper-left 3x3; the generators compute n'.c = dp3(n,
  * c[base + c]), so c[base + c] is column c of M_u^-1. A singular M_u
- * gives zero normals */
-static void normal_matrix(const struct gl_mat *mv, GLfloat (*k)[4], u32 nvec, u32 base)
+ * gives zero normals. GL_EXT_rescale_normal (GL 1.2 2.10.3): with rescale
+ * the matrix is multiplied by f = 1 / sqrt(m31^2 + m32^2 + m33^2), m3j the
+ * third row of M_u^-1, which makes unit normals unit again under a
+ * modelview that scales every axis alike; the same programs, other
+ * constants */
+static void normal_matrix(const struct gl_mat *mv, GLfloat (*k)[4], u32 nvec, u32 base, int rescale)
 {
     double a[3][3], inv[3][3], det;
     u32 r, cc;
@@ -343,6 +347,10 @@ static void normal_matrix(const struct gl_mat *mv, GLfloat (*k)[4], u32 nvec, u3
     inv[2][2] = a[0][0] * a[1][1] - a[0][1] * a[1][0];
     det = a[0][0] * inv[0][0] + a[0][1] * inv[1][0] + a[0][2] * inv[2][0];
     det = det != 0.0 ? 1.0 / det : 0.0;
+    if (rescale) {
+        double q = (inv[2][0] * inv[2][0] + inv[2][1] * inv[2][1] + inv[2][2] * inv[2][2]) * det * det;
+        if (q > 0.0) det /= (double)gl_sqrtf((GLfloat)q);
+    }
     for (cc = 0; cc < 3; cc++)
         put4(k, nvec, base + cc, (GLfloat)(inv[0][cc] * det), (GLfloat)(inv[1][cc] * det), (GLfloat)(inv[2][cc] * det),
              0.0f);
@@ -404,7 +412,7 @@ void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec
     memset(k, 0, nvec * sizeof k[0]);
     if (nvec > FFVS_C_PROJ + 3) rows(&k[FFVS_C_PROJ], &c->proj[c->proj_n - 1]);
     if (nvec > (u32)FFVS_C_WV(0) + 3) rows(&k[FFVS_C_WV(0)], mv);
-    normal_matrix(mv, k, nvec, (u32)FFVS_C_WV(0) + 4);
+    normal_matrix(mv, k, nvec, (u32)FFVS_C_WV(0) + 4, gl_on(c, GLC_RESCALE_NORMAL));
     /* the clip planes in eye coordinates, as glClipPlane kept them (the
      * generators' view space is GL's eye space: world-view = modelview) */
     {

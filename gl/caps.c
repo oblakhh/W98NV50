@@ -197,6 +197,11 @@ static const struct gl_ext exts[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    /* GL_RESCALE_NORMAL_EXT: the normals times 1 / sqrt(m31^2 + m32^2 +
+     * m33^2) of the inverse modelview, lit like normalised ones under a
+     * uniform scale and unlike them under another (light/rescale; G22:
+     * Unreal Tournament 2003's renderer enables it without asking) */
+    { "GL_EXT_rescale_normal", "light/rescale", NULL },
     { NULL, NULL, NULL },
 };
 

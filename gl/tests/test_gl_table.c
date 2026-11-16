@@ -74,7 +74,7 @@ int main(void)
                                               "GL_NV_fog_distance", "GL_EXT_texture_filter_anisotropic",
                                               "GL_EXT_texture_env_combine", "GL_ARB_texture_env_combine",
                                               "GL_NV_texture_env_combine4", "GL_EXT_texture_lod_bias", "GL_SGIS_texture_lod",
-                                              "GL_EXT_texture_edge_clamp", "GL_ARB_texture_cube_map" };
+                                              "GL_EXT_texture_edge_clamp", "GL_ARB_texture_cube_map", "GL_EXT_rescale_normal" };
         const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
         u32 k, len = (u32)strlen(x), named = 0;
         CHECK(len < 512 && (len == 0 || x[len - 1] == ' '));
