@@ -25,6 +25,11 @@
  * G10: GL_NV_fog_distance, GL_EXT_texture_filter_anisotropic and
  * GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT wait in the pending tables the same
  * way (their rows prepared on the local branch g10-caps).
+ *
+ * G18: GL_EXT_texture_env_combine, GL_ARB_texture_env_combine,
+ * GL_NV_texture_env_combine4, GL_EXT_texture_lod_bias and
+ * GL_MAX_TEXTURE_LOD_BIAS_EXT the same way; their guest runs on one build
+ * carrying all five rows.
  */
 #include "gl_int.h"
 
@@ -135,18 +140,19 @@ static const struct gl_ext exts[] = {
      * driver's forced 16 (aniso, gl-gpu's forced run, gltest
      * aniso:forced; G10: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_texture_filter_anisotropic", "aniso", NULL },
+    /* GL_COMBINE as a unit's environment: the six functions, the four
+     * sources, the colour and alpha operands, GL_RGB_SCALE and
+     * GL_ALPHA_SCALE 1, 2, 4 on each function, on one unit and on two, the
+     * state and the errors (combine;
+     * G18: card B, the VM at 32 and 16 bpp). One implementation under both
+     * names: the EXT one's numbers are the ARB one's, which adds
+     * GL_SUBTRACT and the operands the EXT one leaves out */
+    { "GL_EXT_texture_env_combine", "combine", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    /* GL_COMBINE as a unit's environment: the six functions, the four
-     * sources, the colour and alpha operands, GL_RGB_SCALE and
-     * GL_ALPHA_SCALE 1, 2, 4 on each function, on one unit and on two, the
-     * state and the errors (combine; G18). One implementation under both
-     * names: the EXT one's numbers are the ARB one's, which adds
-     * GL_SUBTRACT and the operands the EXT one leaves out */
-    { "GL_EXT_texture_env_combine", "combine", NULL },
     { "GL_ARB_texture_env_combine", "combine", NULL },
     /* GL_COMBINE4_NV: GL_ADD and GL_ADD_SIGNED as Arg0 Arg1 + Arg2 Arg3,
      * the fourth source and operand, GL_ZERO and GL_TEXTUREn_ARB as
