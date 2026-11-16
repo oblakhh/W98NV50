@@ -369,6 +369,112 @@ static void test_many(void)
     printf("  %u vertex and %u pixel programs validated, %u distinct pixel keys\n", nvs, nps, distinct);
 }
 
+/* What Direct3D's states compile to, as one digest: the NV50 code and the
+ * metadata of the vertex and the pixel program of every state of a fixed
+ * sample (random states as test_many's, every fog combination the HAL can
+ * set, behind and without an application vertex shader), through
+ * ff_build_keys and sh_compile_ffvs/ffps. A change of the shared
+ * generators that is not meant to change Direct3D's programs (one for
+ * OpenGL's state only, ff_d3d_state fields the HAL leaves 0) must keep it;
+ * one that is meant to records the new digest here, with the reason.
+ * Recorded 2026-11-16 from the generators before phase 8 G10. */
+#define D3D_DIGEST 0x1db68e48u
+static u32 dg_rng = 777;
+static u32 dg_rnd(u32 n) { dg_rng = dg_rng * 1103515245u + 12345u; return (dg_rng >> 8) % n; }
+
+static u32 fnv(u32 h, const void *p, u32 n)
+{
+    const u8 *b = (const u8 *)p;
+    u32 i;
+    for (i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
+static u32 digest_prog(u32 h, int r, const struct sh_program *p)
+{
+    h = fnv(h, &r, sizeof r);
+    if (r) return h;
+    h = fnv(h, &p->code_words, sizeof p->code_words);
+    h = fnv(h, p->code, p->code_words * 4);
+    h = fnv(h, &p->gpr_count, sizeof p->gpr_count);
+    h = fnv(h, &p->sampler_mask, sizeof p->sampler_mask);
+    h = fnv(h, &p->flags, sizeof p->flags);
+    h = fnv(h, &p->nv50.ninput, sizeof p->nv50.ninput);
+    h = fnv(h, &p->nv50.user_cb_vec4, sizeof p->nv50.user_cb_vec4);
+    return h;
+}
+
+static void test_d3d_digest(void)
+{
+    u32 it, i, h = 2166136261u, nvs = 0, nps = 0, n = 0;
+    for (it = 0; it < 4000 + 2 * 5 * 5 * 2 * 2; it++) {
+        struct ff_d3d_state s;
+        struct ffvs_key vk;
+        struct ffps_key pk;
+        struct sh_program vp, fp;
+        struct sh_diag d;
+        int r;
+        ff_state_init(&s);
+        if (it < 4000) {
+            s.decl = dg_rnd(512);
+            for (i = 0; i < FF_MAX_STAGES; i++) {
+                s.decl_tc_dims[i] = (u8)dg_rnd(5);
+                s.tex_target[i] = (u8)(dg_rnd(4) == 0 ? 0 : 2 + dg_rnd(3));
+                s.tss[i].colorop = 1 + dg_rnd(26);
+                s.tss[i].alphaop = 1 + dg_rnd(26);
+                s.tss[i].colorarg0 = dg_rnd(64); s.tss[i].colorarg1 = dg_rnd(64); s.tss[i].colorarg2 = dg_rnd(64);
+                s.tss[i].alphaarg0 = dg_rnd(64); s.tss[i].alphaarg1 = dg_rnd(64); s.tss[i].alphaarg2 = dg_rnd(64);
+                s.tss[i].resultarg = dg_rnd(8);
+                s.tss[i].texcoordindex = (dg_rnd(6) << 16) | dg_rnd(9);
+                s.tss[i].ttff = dg_rnd(6) | (dg_rnd(2) << 8);
+            }
+            s.lighting = dg_rnd(2); s.specular_enable = dg_rnd(2); s.local_viewer = dg_rnd(2); s.color_vertex = dg_rnd(2);
+            s.diffuse_src = dg_rnd(4); s.ambient_src = dg_rnd(4); s.specular_src = dg_rnd(4); s.emissive_src = dg_rnd(4);
+            s.vertex_blend = dg_rnd(5) == 4 ? (dg_rnd(2) ? 255 : 256) : dg_rnd(4);
+            s.indexed_blend = dg_rnd(2); s.normalize_normals = dg_rnd(2);
+            s.fog_enable = dg_rnd(2); s.fog_table_mode = dg_rnd(5); s.fog_vertex_mode = dg_rnd(5); s.range_fog = dg_rnd(2);
+            s.draw_points = dg_rnd(4) == 0; s.point_scale_enable = dg_rnd(2);
+            s.nlights = dg_rnd(10);
+            for (i = 0; i < FF_MAX_LIGHTS; i++) s.light_type[i] = dg_rnd(5);
+            s.clip_plane_enable = dg_rnd(4) ? 0 : dg_rnd(256);
+            s.dither_enable = dg_rnd(2); s.rt_dither = dg_rnd(4);
+            s.colorkey_enable = dg_rnd(2); s.tex_ckey = dg_rnd(2);
+            s.ps_is_ff = dg_rnd(5) != 0;
+        } else {
+            /* every fog combination: table and vertex mode, range, XYZRHW,
+             * behind an application vertex shader (with oFog / oD1) */
+            u32 k = it - 4000;
+            s.decl = FF_DECL_DIFFUSE | FF_DECL_SPECULAR | ((k & 1) ? FF_DECL_XYZRHW : 0);
+            s.decl_tc_dims[0] = 2;
+            s.tex_target[0] = IR_TEX_2D;
+            s.lighting = 0;
+            s.fog_enable = 1;
+            s.fog_table_mode = (k >> 1) % 5;
+            s.fog_vertex_mode = (k / 10) % 5;
+            s.range_fog = (k / 50) & 1;
+            s.vs_is_ff = !((k / 100) & 1);
+            s.vs_writes_fog = (k / 50) & 1;
+            s.vs_writes_specular = (k >> 1) & 1;
+        }
+        ff_build_keys(&s, &vk, &pk, NULL);
+        if (s.vs_is_ff) {
+            r = sh_compile_ffvs(&vk, &vp, &d);
+            h = digest_prog(h, r, &vp);
+            if (!r) { nvs++; sh_program_free(&vp); }
+        }
+        if (s.ps_is_ff) {
+            r = sh_compile_ffps(&pk, &fp, &d);
+            h = digest_prog(h, r, &fp);
+            if (!r) { nps++; sh_program_free(&fp); }
+        }
+        n++;
+    }
+    printf("  Direct3D's programs: %u states, %u vertex and %u pixel programs compiled, digest %08x (recorded %08x)\n", n,
+           nvs, nps, h, D3D_DIGEST);
+    CHECK(h == D3D_DIGEST, "the generators changed what Direct3D's states compile to: digest %08x, recorded %08x", h,
+          D3D_DIGEST);
+}
+
 /* malformed keys are rejected, not crashed on */
 static void test_bad_keys(void)
 {
@@ -688,6 +794,7 @@ int main(void)
     test_colorkey();
     test_compile_api();
     test_many();
+    test_d3d_digest();
     test_header_values();
     if (fails) { printf("test_ffkeys: %d failures\n", fails); return 1; }
     printf("test_ffkeys: ok\n");
