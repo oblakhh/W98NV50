@@ -44,13 +44,14 @@ static const struct gl_limit limits[] = {
     /* vertices 1/100 of a pixel on either side of a pixel centre land as
      * GL's rule says; GL 1.1's minimum is 4 bits */
     { GL_SUBPIXEL_BITS, 1, { 4.0f, 0.0f }, "basic/centres" },
+    /* units 0 and 1 each sample their own texture through their own
+     * environment, every pair of modes
+     * (G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
+    { GL_MAX_TEXTURE_UNITS_ARB, 1, { 2.0f, 0.0f }, "mtex/units" },
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
-    /* units 0 and 1 each sample their own texture through their own
-     * environment, every pair of modes (G8) */
-    { GL_MAX_TEXTURE_UNITS_ARB, 1, { 2.0f, 0.0f }, "mtex/units" },
     /* six planes at once, each in eye coordinates (G8) */
     { GL_MAX_CLIP_PLANES, 1, { 6.0f, 0.0f }, "clip/six" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
@@ -91,12 +92,16 @@ static const struct gl_ext exts[] = {
      * (G7, 2026-11-15). In GL_EXTENSIONS, where Quake 2 and Quake III
      * look for it */
     { "WGL_EXT_swap_control", "swap/interval", swap_control_procs },
+    /* two units through glActiveTextureARB, glClientActiveTextureARB and
+     * glMultiTexCoord*ARB: every pair of environment modes, unit 1
+     * alone, each unit's coordinates and state (mtex;
+     * G8, 2026-11-16: card B, the VM at 32 and 16 bpp) */
+    { "GL_ARB_multitexture", "mtex", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    { "GL_ARB_multitexture", "mtex", NULL },            /* 2 units: glActiveTextureARB, glMultiTexCoord*ARB */
     { "GL_EXT_compiled_vertex_array", "cva", NULL },    /* glLockArraysEXT: locked arrays copied once */
     { "GL_EXT_texture_env_add", "envadd", NULL },       /* GL_ADD (tex.c gl_tex_env_stage, G5) */
     { "GL_EXT_bgra", "bgra", NULL },                    /* GL_BGR_EXT, GL_BGRA_EXT texel and read-back formats */
