@@ -429,8 +429,8 @@ Also in this track:
 ## 6. OpenGL (`gl/`, phase 8)
 
 Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
-G8 (2026-11-15, the card and the guest 2026-11-16), G9 (2026-11-16)
-and G10's host part (2026-11-16) left open:
+G8 (2026-11-15, the card and the guest 2026-11-16), G9 and G10
+(2026-11-16) left open:
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
   logged once): exact for clipping and interpolation only when all
@@ -503,19 +503,23 @@ and G10's host part (2026-11-16) left open:
   magnification filter is LINEAR and the minification filter
   NEAREST_MIPMAP_*, 3.8.7): what the card does for lambda in (0, 0.5]
   is not measured; the scenes keep away from it.
-- **G10's extensions and limit are pending** (gl/caps.c `pending[]`,
-  `pending_limits[]`): GL_NV_fog_distance (scenes `fogdist`),
-  GL_EXT_texture_filter_anisotropic (`aniso`) and
-  GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 16 (`aniso/max`). Not one of G10's
-  scenes (`fog`, `fogdist`, `aniso`) has run on the card or in the guest:
-  the host run only (the fake channel, the interpreter, the NV50
-  simulator in test_ff_nv50, and the scenes' models on Mesa's llvmpipe).
-  Each row's commit waits on the local branch `g10-caps` for `gl-gpu fog
-  fogdist aniso` on the card (with its forced-anisotropy configuration)
-  and `gltest fog fogdist aniso`, `gltest aniso:forced` in the VM at 32
-  and 16 bpp on a build with the rows. GL fog itself is GL 1.1 and is not
-  a row: it is drawn already, on the strength of the host tests; `fog`
-  must pass on the card before Wolfenstein's gate 8.4.
+- **Gate 8.4's multiplayer timedemo cannot run** (G10, 2026-11-16):
+  Return to Castle Wolfenstein's `checkpoint` demo comes with the
+  multiplayer patch (1.1 or later), which is not on the owner's disc;
+  nothing was downloaded. The single player has no demo, so its frame
+  rate is `cg_drawFPS` at a fixed view (142 to 160 fps at escape1's
+  first view, docs/compat.md). With the patch: its executables' strings
+  read again (G15), then `timedemo 1; demo checkpoint` at 1024x768x32.
+- **No game of the plan's first three sets a texture's anisotropy**
+  (G10): Wolfenstein 1.0 answers "...ignoring
+  GL_EXT_texture_filter_anisotropic" whatever its cvar says (in the VM),
+  as the 1.41 source does. The extension is reported and passes its
+  scenes; in the games only the tab's forced level reaches it, and the
+  extension's per-texture path has not run in a game.
+- **Fog in Wolfenstein is judged by screenshots only** (G10): the ICD
+  does not log glFog calls, so which maps drew GL_FOG is read from the
+  pictures (village1's distance fog; the radial mode's thicker edges
+  with `r_ext_NV_fog_dist 1`). The census (`GlCensus`) would say it.
 - **Fog is computed per pixel whatever GL_FOG_HINT says** (GL_NICEST's
   choice; G10): GL_FASTEST would allow the factor per vertex, which costs
   the pixel program three or four instructions less. Not timed; the
@@ -585,7 +589,8 @@ and G10's host part (2026-11-16) left open:
   hardware untested.
 - **What the games call is not known yet** (G15, 2026-11-15): the strings
   of Wolfenstein and the three Unreal-engine renderers name all 336 GL
-  1.1 entries (they bind the whole table); the in-guest census
+  1.1 entries (they bind the whole table; Wolfenstein's runs in the VM,
+  G10, called no stub on the paths they took); the in-guest census
   (`GlCensus`, opengl-plan.md 5.3) that logs what is asked and called is
   not built. Until it runs, two readings of the strings are inferences:
   that the UT2003 demo's renderer binds `glDrawRangeElements` in the group

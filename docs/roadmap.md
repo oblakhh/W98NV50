@@ -130,8 +130,17 @@ as `glMultiTexCoordARB` targets; Quake III 1.11 and 1.32 (the CD's point
 release) complete gate 8.3's timedemos at 1024x768x32 in the VM (236 and
 234 fps with the defaults) and q3dm0's mirror and portal look right in
 the screenshots (`docs/compat.md`); `gl-gpu` 598 checks, `gltest`
-777, 0 failures. Gate 8.3 waits for the owner's look. Next: G10
-(fog, anisotropy), Return to Castle Wolfenstein.
+777, 0 failures. Gate 8.3 waits for the owner's look. G10 is done
+(2026-11-16): GL fog on the eye distance per pixel, `glHint`,
+`GL_NV_fog_distance`, `GL_EXT_texture_filter_anisotropic` with its limit
+16 and the tab's forced anisotropy, reported after their scenes passed
+on card B and in the VM; a drawable's new buffers are cleared once
+(Wolfenstein's letterbox bars). Return to Castle Wolfenstein 1.0 plays
+its intro and the first level in the VM and its multiplayer loads a map
+(`docs/compat.md`); `gl-gpu` 711 checks, `gltest` 881 (882 at 16 bpp), 0 failures.
+Gate 8.4 waits for the multiplayer patch (its `checkpoint` demo; not on
+the owner's disc) and the owner's look. Next: the owner's look at gates
+8.1-8.4; then G13, the bare-metal kit and the soak (gate 8.5).
 
 ## Decisions that shape the order
 

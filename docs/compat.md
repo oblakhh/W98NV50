@@ -70,7 +70,8 @@ unless a section says otherwise.
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D setup | DOS | runs in a DOS box | [Others](#other-programs) |
 | Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
-| Return to Castle Wolfenstein 1.0; the OpenGL renderers of Unreal Tournament, the UT2003 demo, Deus Ex | OpenGL | read on the host (phase 8 G15), not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
+| Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM (phase 8 G10): intro, first level, a multiplayer map; `checkpoint` needs the multiplayer patch; the owner's look missing | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10) |
+| The OpenGL renderers of Unreal Tournament, the UT2003 demo, Deus Ex | OpenGL | read on the host (phase 8 G15), not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -1006,7 +1007,8 @@ need it) draw right.
   checks after the EXT name; the multiplayer 1.0 does not look for
   `GL_NV_fog_distance` either (the 1.41 multiplayer source does).
   Read in the 1.41 single-player source for G10 (2026-11-16; the 1.0
-  binaries may differ): `GL_EXT_texture_filter_anisotropic` is found and
+  single player does the same in the VM, next section):
+  `GL_EXT_texture_filter_anisotropic` is found and
   ignored whatever `r_ext_texture_filter_anisotropic` says ("always
   ignored. unsupported.", `src/win32/win_glimp.c:1054-1073`; the only
   call is `glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT)` behind a flag
@@ -1037,6 +1039,100 @@ need it) draw right.
 - **Demos**: none. No `demos/` member in any of the six pk3 files and no
   loose demo: gate 8.4's `checkpoint` is the multiplayer patch's (the
   patch changes the executables, which are then read again).
+
+### Return to Castle Wolfenstein 1.0 in the VM (phase 8 G10)
+
+**State: the single player starts, plays its intro and the first level;
+the multiplayer starts and loads a map; gate 8.4's `checkpoint` timedemo
+cannot run (the multiplayer patch is not on the owner's disc); the
+owner's look is missing.** Card B through nv50gl.dll in the VM,
+2026-11-16, the build of step G10 (docs/plans/opengl-plan.md), native
+path, full screen 1024x768 at 32 bpp (the owner's `r_mode 6`,
+`r_colorbits 32`), the driver's vsync setting off and no frame limit,
+sound on (SB16), `GL_EXTENSIONS` with G10's `GL_NV_fog_distance` and
+`GL_EXT_texture_filter_anisotropic` beside G7's and G8's six names.
+
+**How it was run.** `E:\Return to Castle Wolfenstein` as copied from the
+owner's directory (not installed), its CD image in the drive
+(`tmp/iso/rtcw.iso`; the CD's autorun menu `F:\BIN\DEMO32.EXE` ignores
+WM_CLOSE, its EXIT button closes it). Started from nvagent with `+set
+logfile 2` and the variant's `+set` pairs; the single player 1.0 writes
+its console to `Main\wconsole.log` (the 1.41 source's name,
+`rtcwconsole.log`, is the multiplayer 1.0's). **The game archives every
+setting in `wolfconfig.cfg` at exit** (as Quake III): every run starts
+from the owner's file put back first. It also writes on E: an autosave
+at every level start (`save\autosave\MAP.svg`, replacing the owner's
+`cutscene1`, `escape1`, `village1`), `save\current.svg` and
+`hunkusage.dat`; the multiplayer creates `wolfconfig_mp.cfg` and
+rewrites `rtcwkey` (169 bytes to 166): all put back from the host's copy
+after the runs. Driving it: the console key (QEMU's `grave_accent`)
+works in menus and cinematics; in a game a command needs its slash (the
+text is said as chat otherwise: `quit` came out as "WolfPlayer: quit");
+the menu's PLAY and a difficulty run `spmap cutscene1` (`ui/play.menu`),
+typed in the console the same; the briefing pages (`ui/pregame.menu`)
+wait for their forward arrow in the bottom right corner, clicked with
+QEMU's PS/2 mouse (`mouse_set 2`, the pointer pushed into the corner,
+30 x 25 mickeys back, a click; in the very corner the click misses the
+item). The scripts and every log and picture are in the gitignored
+`tmp/g10hw/` (`wolf.sh`, `arrow.sh`).
+
+**What it picks** (its console log; the ICD's log agrees): "26 PFDs
+found", "PIXELFORMAT 1 selected" (32-bit colour, depth 24, stencil 8);
+"...using" `GL_EXT_texture_env_add`, `WGL_EXT_swap_control`,
+`GL_ARB_multitexture`, `GL_EXT_compiled_vertex_array`; "not found"
+`GL_EXT_texture_compression_s3tc`, `WGL_3DFX_gamma_control`,
+`GL_ATI_pn_triangles`; "...ignoring" `GL_EXT_texture_filter_anisotropic`
+and `GL_NV_fog_distance` (the owner's config has both cvars at 0);
+"rendering primitives: single glDrawElements", "texturemode:
+GL_LINEAR_MIPMAP_NEAREST", "compressed textures: disabled", "NV distance
+fog: disabled". With `+set r_ext_NV_fog_dist 1 +set
+r_ext_texture_filter_anisotropic 1`: "...using GL_NV_fog_distance", "Fog
+Mode: GL_EYE_RADIAL_NV", "NV distance fog: enabled"; the anisotropy
+extension is "...ignoring" still: the 1.0 binary does what the 1.41
+source says ("always ignored. unsupported."), so only the driver tab's
+forced level reaches its textures. The multiplayer 1.0 from its own
+defaults (no `wolfconfig_mp.cfg`): 640x480, "PIXELFORMAT 2 selected"
+(depth 24, no stencil), the same four extensions used. The ICD: one
+pixel format set, one context, `wglGetProcAddress` of
+`wglSwapIntervalEXT` and the three multitexture entries among its calls.
+
+**Runs** (single player unless said):
+
+| Run | What | Swaps copied (none dropped) |
+| --- | --- | --- |
+| 1, G10's build before the fix below | the intro `wolfintro.RoQ` (letterboxed, about 90 s) to its end, the main menu, `spmap cutscene1`: the OSA briefing page, the in-engine cutscene in the OSA office, escape1's briefing, escape1's in-engine opening (the cell, the guard), then play: walked to the guard and took his Luger (the HUD's ammunition 8 / 4) | 81559 |
+| 2, the fix in | the intro (its bars black), skipped with Esc; `spmap village1`: the briefing, the opening over the snowy, foggy village, the first room | 16192 |
+| 3, `r_ext_NV_fog_dist 1`, `r_ext_texture_filter_anisotropic 1` | as 2: village1's opening with radial fog, a little thicker toward the picture's edges than run 2's depth fog at the same moments (`sp2-sp3-sheet.png`) | 12119 |
+| 4, `com_maxfps 0`, `cg_drawFPS 1` | escape1's first playable view (the cell's door): **153, 160, 153, 142, 148 fps** read off five screenshots (each GDI screenshot costs the game a moment; the host ran another agent's capture viewer, ffplay at about 45 % of a core) | 66061 |
+| 5, `WolfMP.exe` | the menu, `devmap mp_beach`: the limbo menu, the beach as spectator | 7652 |
+
+No run called a stub (no "not implemented" line), none logged `FAULT`,
+a fence timeout or an `[E]` line. Nothing logged a `glHint` mode gl/ does
+not follow (the maps' fog hint is `GL_DONT_CARE`).
+
+**What looked wrong, and the fix.** The intro's letterbox bars, above
+and below the picture, showed noise in run 1 (`tmp/g10hw/sp1-020.png`)
+while the menus, the briefing pages, the cutscenes' own bars and the
+levels were right. The game draws the bars as two `DrawStretchPic`s with
+the script shader `white` (`scripts/gfx.shader`: depth test on,
+`GL_LEQUAL`), at window depth 0 (`client/cl_cin.c` CIN_DrawCinematic),
+on a depth buffer nothing has cleared yet: no world was drawn before the
+intro. GL leaves a new buffer's contents undefined; with the integer
+depth buffers of the game's time every stored depth lies in [0, 1] and
+the bars always pass. gl/'s depth buffer is Z32_FLOAT, and stale VRAM
+holds negative depths and NaNs: on card B a `GL_LEQUAL` quad at window
+depth 0 on a new drawable failed on 5 of 3072 and 688 of 3551 pixels
+(`gl-gpu basic/fresh` without the fix). Since commit 6b4c945 gl/ clears
+a drawable's new buffers once before their first use (colour 0, depth 1,
+stencil 0); the bars are black (every pixel 0, `sp2-intro20.png`).
+
+**Not done.** The multiplayer `timedemo 1; demo checkpoint` of gate
+8.4: the demo comes with the multiplayer patch (1.1 or later), which is
+not on the owner's disc and was not downloaded (the patch also replaces
+the executables, whose strings would be read again, G15). The owner's
+look at the pictures (`tmp/g10hw/*.png`); the i3; a timed single-player
+benchmark (the single player has no demo; `cg_drawFPS` is the only
+reading).
 
 ### Unreal Tournament 436: the OpenGL renderer
 
@@ -1172,9 +1268,10 @@ need it) draw right.
 ## Other programs
 
 - **Duke Nukem 3D**: its DOS setup runs in a DOS box from E: (2026-11-07).
-- **Return to Castle Wolfenstein** (OpenGL): read on the host ([OpenGL
-  in the owner's games](#opengl-in-the-owners-games-phase-8-g15)), not
-  run. The DOS games on the games disk: not tried.
+- **Return to Castle Wolfenstein** (OpenGL): runs in the VM since
+  2026-11-16 ([Wolfenstein in the
+  VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10)). The DOS
+  games on the games disk: not tried.
 - **The rest of the DX6/DX7 and DX8 game list** is still to choose with the
   owner (docs/history/open-points-2026-11-13.md §1).
 
