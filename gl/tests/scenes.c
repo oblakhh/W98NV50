@@ -130,7 +130,7 @@ static const struct { const char *name; unsigned off; } names[] = {
     B(CallList), B(CallLists), B(IsList), B(DeleteLists),
     B(Fogf), B(Fogfv), B(Fogi), B(Hint), B(TexParameterf), B(GetTexParameterfv),
     B(Lightfv), B(Lightf), B(LightModelfv), B(LightModeli), B(Materialfv), B(Materialf), B(ColorMaterial), B(Normal3f),
-    B(GetMaterialfv),
+    B(GetMaterialfv), B(TexGeni), B(TexGenfv), B(TexCoord3f),
 };
 #undef B
 
@@ -547,6 +547,35 @@ static void reset(struct gls *e)
         g->LightModeli(GL_LIGHT_MODEL_LOCAL_VIEWER, 0);
         g->LightModeli(GL_LIGHT_MODEL_TWO_SIDE, 0);
         g->Normal3f(0.0f, 0.0f, 1.0f);
+    }
+    /* G21: each unit's coordinate generation off at table 6.14's values,
+     * its texture matrix the identity, its cube map off and unbound (an
+     * error without GL_ARB_texture_cube_map: cleared below) */
+    {
+        static const GLenum coords[4] = { GL_S, GL_T, GL_R, GL_Q };
+        int u, k, nu = e->ext.ActiveTextureARB ? 2 : 1;
+        for (u = 0; u < nu; u++) {
+            if (e->ext.ActiveTextureARB) e->ext.ActiveTextureARB(GL_TEXTURE0_ARB + (GLenum)u);
+            for (k = 0; k < 4; k++) {
+                GLfloat p[4] = { 0, 0, 0, 0 };
+                if (k < 2) p[k] = 1;
+                g->Disable(GL_TEXTURE_GEN_S + (GLenum)k);
+                g->TexGeni(coords[k], GL_TEXTURE_GEN_MODE, GL_EYE_LINEAR);
+                g->TexGenfv(coords[k], GL_OBJECT_PLANE, p);
+                g->TexGenfv(coords[k], GL_EYE_PLANE, p);
+            }
+            g->MatrixMode(GL_TEXTURE);
+            {   /* the stack back to one matrix (an earlier scene may have pushed) */
+                GLint depth = 1;
+                g->GetIntegerv(GL_TEXTURE_STACK_DEPTH, &depth);
+                while (depth-- > 1) g->PopMatrix();
+            }
+            g->LoadIdentity();
+            g->MatrixMode(GL_MODELVIEW);
+            g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+            g->BindTexture(GL_TEXTURE_CUBE_MAP_ARB, 0);
+        }
+        if (e->ext.ActiveTextureARB) e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
     }
     while (g->GetError() != GL_NO_ERROR) { }
 }
@@ -6757,6 +6786,829 @@ static void s_material_track(struct gls *e)
     check(e, "the colour material keeps the last colour when it goes off");
 }
 
+/* ------------------------------------------------------------ texgen, texmat, cube (G21) */
+
+/* A 4 x 4 texture of sixteen colours apart, GL_NEAREST, GL_REPEAT, under
+ * GL_REPLACE: a pixel's colour names the texel GL picked. Texel (i, j) is
+ * (pal[i], pal[j], pal[5 - (i + j) % 4], 255) */
+static void tg_colour(int i, int j, double *c)
+{
+    c[0] = pal[i] / 255.0;
+    c[1] = pal[j] / 255.0;
+    c[2] = pal[5 - (i + j) % 4] / 255.0;
+    c[3] = 1.0;
+}
+
+static void tg_tex(struct gls *e, GLuint name)
+{
+    static GLubyte px[4 * 4 * 4];
+    const struct gls_gl *g = &e->gl;
+    int i, j, k;
+    for (j = 0; j < 4; j++)
+        for (i = 0; i < 4; i++) {
+            double c[4];
+            tg_colour(i, j, c);
+            for (k = 0; k < 4; k++) px[(j * 4 + i) * 4 + k] = (GLubyte)(c[k] * 255.0 + 0.5);
+        }
+    g->BindTexture(GL_TEXTURE_2D, name);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    g->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_2D);
+}
+
+static double m_floor(double v)
+{
+    double f = (double)(long)v;
+    return f > v ? f - 1 : f;
+}
+
+/* the texel GL_NEAREST and GL_REPEAT pick at (s, t) of a 4 x 4 texture
+ * into c; 0 when (s, t) lies within 0.05 texel of a texel's edge (the
+ * card's coordinates and the model's may fall either way) */
+static int m_tg_texel(double s, double t, double *c)
+{
+    double fs = s * 4 - m_floor(s * 4), ft = t * 4 - m_floor(t * 4);
+    int i = ((int)m_floor(s * 4) % 4 + 4) % 4, j = ((int)m_floor(t * 4) % 4 + 4) % 4;
+    if (fs < 0.05 || fs > 0.95 || ft < 0.05 || ft > 0.95) return 0;
+    tg_colour(i, j, c);
+    return 1;
+}
+
+/* 2 x 2 cube map faces of 24 colours apart: face f's texel (i, j) is
+ * (pal[f], pal[2 j + i], 255, 255) */
+static void cube_colour(int f, int i, int j, double *c)
+{
+    c[0] = pal[f] / 255.0;
+    c[1] = pal[2 * j + i] / 255.0;
+    c[2] = 1.0;
+    c[3] = 1.0;
+}
+
+static int cube_given(struct gls *e)
+{
+    GLint b = -1;
+    e->gl.GetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP_ARB, &b);
+    if (e->gl.GetError() != GL_NO_ERROR || b < 0) {
+        say(e, 0, "GL_ARB_texture_cube_map", "not given (caps.c: neither reported nor pending)");
+        return 0;
+    }
+    return 1;
+}
+
+/* a cube map of 2 x 2 faces (GL_NEAREST, no mipmaps) bound to `name` and enabled */
+static void cube_tex(struct gls *e, GLuint name)
+{
+    static GLubyte px[6][2 * 2 * 4];
+    const struct gls_gl *g = &e->gl;
+    int f, i, j, k;
+    for (f = 0; f < 6; f++)
+        for (j = 0; j < 2; j++)
+            for (i = 0; i < 2; i++) {
+                double c[4];
+                cube_colour(f, i, j, c);
+                for (k = 0; k < 4; k++) px[f][(j * 2 + i) * 4 + k] = (GLubyte)(c[k] * 255.0 + 0.5);
+            }
+    g->BindTexture(GL_TEXTURE_CUBE_MAP_ARB, name);
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    for (f = 0; f < 6; f++)
+        g->TexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + (GLenum)f, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                      px[f]);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_CUBE_MAP_ARB);
+}
+
+/* ARB_texture_cube_map 3.8.6: the face of direction r (major axis; ties
+ * excluded by the margin) and (s, t) in it; the face's texel of a 2 x 2
+ * face into c. 0 when the direction lies within 0.03 of a tie of axes or
+ * of a texel's edge (s or t at 0.5) */
+static int m_cube(const double *r, double *c)
+{
+    double ax = r[0] < 0 ? -r[0] : r[0], ay = r[1] < 0 ? -r[1] : r[1], az = r[2] < 0 ? -r[2] : r[2];
+    double sc, tc, ma, s, t, second;
+    int f;
+    if (ax >= ay && ax >= az) {
+        ma = ax; f = r[0] > 0 ? 0 : 1;
+        sc = r[0] > 0 ? -r[2] : r[2];
+        tc = -r[1];
+        second = ay > az ? ay : az;
+    } else if (ay >= az) {
+        ma = ay; f = r[1] > 0 ? 2 : 3;
+        sc = r[0];
+        tc = r[1] > 0 ? r[2] : -r[2];
+        second = ax > az ? ax : az;
+    } else {
+        ma = az; f = r[2] > 0 ? 4 : 5;
+        sc = r[2] > 0 ? r[0] : -r[0];
+        tc = -r[1];
+        second = ax > ay ? ax : ay;
+    }
+    if (ma - second < 0.03 * ma) return 0;
+    s = (sc / ma + 1) / 2;
+    t = (tc / ma + 1) / 2;
+    if ((s > 0.47 && s < 0.53) || (t > 0.47 && t < 0.53)) return 0;
+    cube_colour(f, s < 0.5 ? 0 : 1, t < 0.5 ? 0 : 1, c);
+    return 1;
+}
+
+/* A triangle (window coordinates; w = 1 under an orthographic
+ * projection, so its outputs interpolate linearly in the window) with
+ * each vertex's texture coordinates (s, t, r, q): every pixel inside gets
+ * the texel of its interpolated coordinates, through s/q, t/q into the 4
+ * x 4 texture (cube 0) or through the direction (s, t, r) into the cube
+ * map (cube 1); pixels near the edges and texel boundaries not judged */
+static void m_tri_tex(struct gls *e, const double (*p)[2], const double (*tc)[4], int cube)
+{
+    double area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+    struct mv v[3];
+    int x, y, k;
+    if (area == 0) return;
+    for (k = 0; k < 3; k++) {
+        v[k].x = p[k][0];
+        v[k].y = p[k][1];
+        v[k].z = 0;
+        v[k].w = 1;
+    }
+    m_tri_dc(e, &v[0], &v[1], &v[2]);
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            double px = x + 0.5, py = y + 0.5, l[3], o[4], c[4];
+            l[0] = ((p[1][0] - px) * (p[2][1] - py) - (p[2][0] - px) * (p[1][1] - py)) / area;
+            l[1] = ((p[2][0] - px) * (p[0][1] - py) - (p[0][0] - px) * (p[2][1] - py)) / area;
+            l[2] = 1 - l[0] - l[1];
+            if (l[0] < 0.02 || l[1] < 0.02 || l[2] < 0.02) continue;      /* edges: m_tri_dc's */
+            for (k = 0; k < 4; k++) o[k] = l[0] * tc[0][k] + l[1] * tc[1][k] + l[2] * tc[2][k];
+            if (cube ? m_cube(o, c) : m_tg_texel(o[0] / o[3], o[1] / o[3], c)) m_set(e, x, y, c, 1);
+        }
+}
+
+/* a quad over window x0..x1, y0..y1 as two triangles, drawn at object
+ * coordinates window - (ox, oy) (reset's projection: window = eye
+ * coordinates; the modelview a translation by (ox, oy)), the corners'
+ * coordinates given from given_at (object x, y; NULL: none, the current
+ * ones); its model samples at model_at (window x, y: what generation and
+ * the texture matrix make of them) */
+static void tg_quad_at(struct gls *e, double x0, double y0, double x1, double y1, double ox, double oy,
+                       void (*given_at)(double x, double y, double *tc), void (*model_at)(double x, double y, double *tc),
+                       int cube)
+{
+    const struct gls_gl *g = &e->gl;
+    static const int tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+    double cp[4][2], ct[4][4];
+    int k, t, q;
+    cp[0][0] = x0; cp[0][1] = y0;
+    cp[1][0] = x1; cp[1][1] = y0;
+    cp[2][0] = x1; cp[2][1] = y1;
+    cp[3][0] = x0; cp[3][1] = y1;
+    for (k = 0; k < 4; k++) model_at(cp[k][0], cp[k][1], ct[k]);
+    g->Begin(GL_QUADS);
+    for (k = 0; k < 4; k++) {
+        if (given_at) {
+            double gt[4];
+            given_at(cp[k][0] - ox, cp[k][1] - oy, gt);
+            g->TexCoord4f((GLfloat)gt[0], (GLfloat)gt[1], (GLfloat)gt[2], (GLfloat)gt[3]);
+        }
+        g->Vertex2f((GLfloat)(cp[k][0] - ox), (GLfloat)(cp[k][1] - oy));
+    }
+    g->End();
+    for (t = 0; t < 2; t++) {
+        double p[3][2], c[3][4];
+        for (q = 0; q < 3; q++) {
+            p[q][0] = cp[tri[t][q]][0];
+            p[q][1] = cp[tri[t][q]][1];
+            for (k = 0; k < 4; k++) c[q][k] = ct[tri[t][q]][k];
+        }
+        m_tri_tex(e, (const double (*)[2])p, (const double (*)[4])c, cube);
+    }
+}
+
+/* ------------------------------------------------------------ texgen */
+
+static double tg_plane[4][4];           /* the planes of the coordinates under test (the model's) */
+static void tc_planes(double x, double y, double *tc)
+{
+    int k;
+    for (k = 0; k < 4; k++) tc[k] = tg_plane[k][0] * x + tg_plane[k][1] * y + tg_plane[k][3];
+}
+
+static void tg_planes(struct gls *e, GLenum mode, GLenum pname, int ncomp)
+{
+    static const GLenum coords[4] = { GL_S, GL_T, GL_R, GL_Q };
+    int k, j;
+    for (k = 0; k < ncomp; k++) {
+        GLfloat f[4];
+        for (j = 0; j < 4; j++) f[j] = (GLfloat)tg_plane[k][j];
+        e->gl.TexGeni(coords[k], GL_TEXTURE_GEN_MODE, (GLint)mode);
+        e->gl.TexGenfv(coords[k], pname, f);
+        e->gl.Enable(GL_TEXTURE_GEN_S + (GLenum)k);
+    }
+}
+
+static void tg_set(int k, double a, double b, double c, double d)
+{
+    tg_plane[k][0] = a; tg_plane[k][1] = b; tg_plane[k][2] = c; tg_plane[k][3] = d;
+}
+
+/* GL_OBJECT_LINEAR on s and t: a slanted plane each, the texture
+ * repeating across the quad */
+static void s_texgen_object(struct gls *e)
+{
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 901);
+    tg_set(0, 0.031, 0.007, 0, 0.11);
+    tg_set(1, -0.006, 0.027, 0, 0.23);
+    tg_set(2, 0, 0, 0, 0);
+    tg_set(3, 0, 0, 0, 1);
+    tg_planes(e, GL_OBJECT_LINEAR, GL_OBJECT_PLANE, 2);
+    tg_quad_at(e, 1, 1, e->w - 1, e->h - 1, 0, 0, NULL, tc_planes, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "GL_OBJECT_LINEAR s and t");
+}
+
+/* GL_EYE_LINEAR: the planes given under Translate(5, 3, 0) Scale(2, 2, 1)
+ * are p M^-1 (2.10.4); the quad drawn under Translate(-4, 2, 0): a pixel's
+ * eye position is its window position (reset's projection), its
+ * coordinate the kept plane there, whatever the drawing's modelview */
+static void s_texgen_eye(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    double given[2][4] = { { 0.05, 0.012, 0, 0.3 }, { -0.01, 0.06, 0, 0.1 } };
+    int k;
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 902);
+    g->Translatef(5.0f, 3.0f, 0.0f);
+    g->Scalef(2.0f, 2.0f, 1.0f);
+    for (k = 0; k < 2; k++) tg_set(k, given[k][0], given[k][1], given[k][2], given[k][3]);
+    tg_planes(e, GL_EYE_LINEAR, GL_EYE_PLANE, 2);
+    g->LoadIdentity();
+    g->Translatef(-4.0f, 2.0f, 0.0f);
+    /* the kept plane: p M^-1, M^-1 = Scale(0.5, 0.5, 1) Translate(-5, -3, 0):
+     * (a, b, c, d) -> (a/2, b/2, c, d - 5a/2 - 3b/2), at the eye (= window) position */
+    for (k = 0; k < 2; k++) {
+        double a = given[k][0], b = given[k][1], d = given[k][3];
+        tg_set(k, a / 2, b / 2, 0, d - 2.5 * a - 1.5 * b);
+    }
+    tg_set(2, 0, 0, 0, 0);
+    tg_set(3, 0, 0, 0, 1);
+    tg_quad_at(e, 1, 1, e->w - 1, e->h - 1, -4.0, 2.0, NULL, tc_planes, 0);
+    g->LoadIdentity();
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "GL_EYE_LINEAR planes given under one modelview, drawn under another");
+}
+
+/* projected: s, t and q each GL_OBJECT_LINEAR, q from 0.6 to 1.9 across
+ * the quad: each pixel samples at s/q, t/q of its own (s, t, q) */
+static void s_texgen_q(struct gls *e)
+{
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 903);
+    tg_set(0, 0.04, 0.01, 0, 0.1);
+    tg_set(1, 0.005, 0.045, 0, 0.2);
+    tg_set(2, 0, 0, 0, 0);
+    tg_set(3, 1.3 / e->w, 0.0, 0, 0.6);
+    tg_planes(e, GL_OBJECT_LINEAR, GL_OBJECT_PLANE, 4);
+    tg_quad_at(e, 1, 1, e->w - 1, e->h - 1, 0, 0, NULL, tc_planes, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "GL_OBJECT_LINEAR q: s/q and t/q per pixel");
+}
+
+/* s generated, t as given (glTexCoord): a mixture per component */
+static double tg_t_given[4];
+static void tc_given_t(double x, double y, double *tc)
+{
+    tc[0] = 0.75;                       /* replaced by the generated s */
+    tc[1] = tg_t_given[0] + tg_t_given[1] * x + tg_t_given[2] * y;
+    tc[2] = 0;
+    tc[3] = 1;
+}
+
+static void tc_mixed(double x, double y, double *tc)
+{
+    tc_planes(x, y, tc);
+    tc[1] = tg_t_given[0] + tg_t_given[1] * x + tg_t_given[2] * y;   /* the given t (affine) */
+}
+
+static void s_texgen_mixed(struct gls *e)
+{
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 904);
+    tg_set(0, 0.035, -0.01, 0, 0.4);
+    tg_set(1, 0, 0, 0, 0);
+    tg_set(2, 0, 0, 0, 0);
+    tg_set(3, 0, 0, 0, 1);
+    tg_planes(e, GL_OBJECT_LINEAR, GL_OBJECT_PLANE, 1);
+    tg_t_given[0] = 0.15; tg_t_given[1] = 0.012; tg_t_given[2] = 0.03;
+    tg_quad_at(e, 1, 1, e->w - 1, e->h - 1, 0, 0, tc_given_t, tc_mixed, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "s generated, t given");
+}
+
+/* GL_SPHERE_MAP over a grid of normals (a dome), lit_ortho's eye space:
+ * per vertex r = u - 2 (n.u) n, (s, t) = r.xy / (2 |r + (0, 0, 1)|) + 0.5,
+ * interpolated over each triangle */
+static void s_texgen_sphere(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    double hw = e->w * 0.5 - 1, hh = e->h * 0.5 - 1;
+    int nx = 6, ny = 4, i, j, k;
+    clear_to(e, 0, 0, 0, 255);
+    lit_ortho(e);
+    tg_tex(e, 905);
+    g->TexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+    g->TexGeni(GL_T, GL_TEXTURE_GEN_MODE, GL_SPHERE_MAP);
+    g->Enable(GL_TEXTURE_GEN_S);
+    g->Enable(GL_TEXTURE_GEN_T);
+    for (j = 0; j < ny; j++)
+        for (i = 0; i < nx; i++) {
+            static const int tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+            double cp[4][3], ct[4][4];
+            int t, q;
+            for (k = 0; k < 4; k++) {
+                double n[3], u[3], r[3], m, d;
+                cp[k][0] = -hw + 2 * hw * (i + (k == 1 || k == 2)) / nx;
+                cp[k][1] = -hh + 2 * hh * (j + (k >= 2)) / ny;
+                cp[k][2] = -20.0;
+                n[0] = cp[k][0] / 40.0;
+                n[1] = cp[k][1] / 30.0;
+                n[2] = 1;
+                m_unit3(n);
+                u[0] = cp[k][0]; u[1] = cp[k][1]; u[2] = cp[k][2];
+                m_unit3(u);
+                d = m_dot3(n, u);
+                for (q = 0; q < 3; q++) r[q] = u[q] - 2 * d * n[q];
+                m = 2 * m_sqrt(r[0] * r[0] + r[1] * r[1] + (r[2] + 1) * (r[2] + 1));
+                ct[k][0] = r[0] / m + 0.5;
+                ct[k][1] = r[1] / m + 0.5;
+                ct[k][2] = 0;
+                ct[k][3] = 1;
+            }
+            g->Begin(GL_QUADS);
+            for (k = 0; k < 4; k++) {
+                double n[3];
+                n[0] = cp[k][0] / 40.0; n[1] = cp[k][1] / 30.0; n[2] = 1;
+                m_unit3(n);
+                g->Normal3f((GLfloat)n[0], (GLfloat)n[1], (GLfloat)n[2]);
+                g->Vertex3f((GLfloat)cp[k][0], (GLfloat)cp[k][1], (GLfloat)cp[k][2]);
+            }
+            g->End();
+            for (t = 0; t < 2; t++) {
+                double p[3][2], c[3][4];
+                for (q = 0; q < 3; q++) {
+                    p[q][0] = cp[tri[t][q]][0] + e->w * 0.5;
+                    p[q][1] = cp[tri[t][q]][1] + e->h * 0.5;
+                    for (k = 0; k < 4; k++) c[q][k] = ct[tri[t][q]][k];
+                }
+                m_tri_tex(e, (const double (*)[2])p, (const double (*)[4])c, 0);
+            }
+        }
+    g->Disable(GL_TEXTURE_GEN_S);
+    g->Disable(GL_TEXTURE_GEN_T);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "GL_SPHERE_MAP over a dome of normals");
+}
+
+/* ------------------------------------------------------------ texmat */
+
+static double tm_m[16];                 /* the texture matrix (column-major) */
+static double tm_given[3][3];           /* the given (s, t, q) as affine functions of x, y */
+static void tc_matrix(double x, double y, double *tc)
+{
+    double a[4];
+    int r;
+    a[0] = tm_given[0][0] + tm_given[0][1] * x + tm_given[0][2] * y;
+    a[1] = tm_given[1][0] + tm_given[1][1] * x + tm_given[1][2] * y;
+    a[2] = 0;
+    a[3] = tm_given[2][0] + tm_given[2][1] * x + tm_given[2][2] * y;
+    for (r = 0; r < 4; r++) tc[r] = tm_m[r] * a[0] + tm_m[4 + r] * a[1] + tm_m[8 + r] * a[2] + tm_m[12 + r] * a[3];
+}
+
+/* the coordinates given at object (x, y): (s, t, 0, q) */
+static void tc_given(double x, double y, double *tc)
+{
+    tc[0] = tm_given[0][0] + tm_given[0][1] * x + tm_given[0][2] * y;
+    tc[1] = tm_given[1][0] + tm_given[1][1] * x + tm_given[1][2] * y;
+    tc[2] = 0;
+    tc[3] = tm_given[2][0] + tm_given[2][1] * x + tm_given[2][2] * y;
+}
+
+static void tm_load(struct gls *e)
+{
+    GLfloat f[16];
+    int k;
+    for (k = 0; k < 16; k++) f[k] = (GLfloat)tm_m[k];
+    e->gl.MatrixMode(GL_TEXTURE);
+    e->gl.LoadMatrixf(f);
+    e->gl.MatrixMode(GL_MODELVIEW);
+}
+
+static void tm_given_set(double s0, double sx, double sy, double t0, double tx, double ty, double q0, double qx, double qy)
+{
+    tm_given[0][0] = s0; tm_given[0][1] = sx; tm_given[0][2] = sy;
+    tm_given[1][0] = t0; tm_given[1][1] = tx; tm_given[1][2] = ty;
+    tm_given[2][0] = q0; tm_given[2][1] = qx; tm_given[2][2] = qy;
+}
+
+/* an affine texture matrix (rotation, scale, translation) on the given (s, t) */
+static void s_texmat_affine(struct gls *e)
+{
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 911);
+    mat_id(tm_m);
+    tm_m[0] = 1.6; tm_m[1] = 0.5; tm_m[4] = -0.7; tm_m[5] = 1.4; tm_m[12] = 0.3; tm_m[13] = -0.45;
+    tm_load(e);
+    tm_given_set(0, 1.0 / e->w, 0, 0, 0, 1.0 / e->h, 1, 0, 0);
+    tg_quad_at(e, 1, 1, e->w - 1, e->h - 1, 0, 0, tc_given, tc_matrix, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "an affine texture matrix");
+}
+
+/* a projective texture matrix (row 3 not (0, 0, 0, 1)): q per pixel */
+static void s_texmat_projective(struct gls *e)
+{
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 912);
+    mat_id(tm_m);
+    tm_m[0] = 1.5; tm_m[5] = 1.2; tm_m[12] = 0.1;
+    tm_m[3] = 0.9; tm_m[7] = 0.2; tm_m[15] = 0.7;      /* q' = 0.9 s + 0.2 t + 0.7 q */
+    tm_load(e);
+    tm_given_set(0, 1.0 / e->w, 0, 0, 0, 1.0 / e->h, 1, 0, 0);
+    tg_quad_at(e, 1, 1, e->w - 1, e->h - 1, 0, 0, tc_given, tc_matrix, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "a projective texture matrix: s/q, t/q per pixel");
+}
+
+/* glTexCoord4 with q from 0.5 to 2 at the corners, no matrix: the
+ * projected texture's classic; each pixel s/q, t/q of its interpolated
+ * (s, t, q), not the interpolation of s/q */
+static void s_texmat_q(struct gls *e)
+{
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 913);
+    mat_id(tm_m);
+    tm_given_set(0.1, 2.0 / e->w, 0.0, 0.2, 0.0, 1.5 / e->h, 0.5, 1.5 / e->w, 0.0);
+    tg_quad_at(e, 1, 1, e->w - 1, e->h - 1, 0, 0, tc_given, tc_matrix, 0);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "glTexCoord4 with q: projected per pixel");
+}
+
+/* the stack: a matrix pushed and popped is undone; unit 1's is its own
+ * (the left half through unit 0's popped stack, the right half through a
+ * matrix on unit 1 with unit 0 off) */
+static void s_texmat_stack(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLint depth = 0;
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 914);
+    mat_id(tm_m);
+    tm_m[0] = 2.0; tm_m[12] = 0.25;
+    tm_load(e);
+    g->MatrixMode(GL_TEXTURE);
+    g->PushMatrix();
+    g->Rotatef(33.0f, 0.0f, 0.0f, 1.0f);
+    g->Scalef(3.0f, 3.0f, 1.0f);
+    g->GetIntegerv(GL_TEXTURE_STACK_DEPTH, &depth);
+    say(e, depth == 2, "GL_TEXTURE_STACK_DEPTH after a push", "%d", depth);
+    g->PopMatrix();
+    g->MatrixMode(GL_MODELVIEW);
+    tm_given_set(0, 1.0 / e->w, 0, 0, 0, 1.0 / e->h, 1, 0, 0);
+    tg_quad_at(e, 1, 1, e->w / 2 - 1, e->h - 1, 0, 0, tc_given, tc_matrix, 0);
+    if (mtex_entries(e)) {
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        tg_tex(e, 915);
+        mat_id(tm_m);
+        tm_m[5] = -1.0; tm_m[13] = 0.6;
+        tm_load(e);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        g->Disable(GL_TEXTURE_2D);
+        g->Begin(GL_QUADS);
+        {
+            double cx[4], cy[4];
+            int k;
+            cx[0] = e->w / 2 + 1; cy[0] = 1;
+            cx[1] = e->w - 1; cy[1] = 1;
+            cx[2] = e->w - 1; cy[2] = e->h - 1;
+            cx[3] = e->w / 2 + 1; cy[3] = e->h - 1;
+            for (k = 0; k < 4; k++) {
+                e->ext.MultiTexCoord2fARB(GL_TEXTURE1_ARB, (GLfloat)(cx[k] / e->w), (GLfloat)(cy[k] / e->h));
+                g->Vertex2f((GLfloat)cx[k], (GLfloat)cy[k]);
+            }
+        }
+        g->End();
+        {   /* its model: the same through tm_m */
+            double p[2][3][2], c[2][3][4];
+            int t, q;
+            static const int tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+            double cp[4][2];
+            cp[0][0] = e->w / 2 + 1; cp[0][1] = 1;
+            cp[1][0] = e->w - 1; cp[1][1] = 1;
+            cp[2][0] = e->w - 1; cp[2][1] = e->h - 1;
+            cp[3][0] = e->w / 2 + 1; cp[3][1] = e->h - 1;
+            for (t = 0; t < 2; t++) {
+                for (q = 0; q < 3; q++) {
+                    p[t][q][0] = cp[tri[t][q]][0];
+                    p[t][q][1] = cp[tri[t][q]][1];
+                    tc_matrix(cp[tri[t][q]][0], cp[tri[t][q]][1], c[t][q]);
+                }
+                m_tri_tex(e, (const double (*)[2])p[t], (const double (*)[4])c[t], 0);
+            }
+        }
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        g->Disable(GL_TEXTURE_2D);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "the texture stack popped; unit 1's matrix its own");
+}
+
+/* a texture coordinate array of four components (q varying) through
+ * glDrawArrays, under an affine texture matrix */
+static void s_texmat_arrays(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLfloat vp[4][2], tcv[4][4];
+    double cp[4][2], ct[4][4];
+    static const int tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+    int k, t, q;
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 916);
+    mat_id(tm_m);
+    tm_m[0] = 1.25; tm_m[13] = 0.15;
+    tm_load(e);
+    tm_given_set(0.05, 1.8 / e->w, 0.2 / e->h, 0.1, 0.1 / e->w, 1.4 / e->h, 0.6, 1.1 / e->w, 0.3 / e->h);
+    cp[0][0] = 1; cp[0][1] = 1;
+    cp[1][0] = e->w - 1; cp[1][1] = 1;
+    cp[2][0] = e->w - 1; cp[2][1] = e->h - 1;
+    cp[3][0] = 1; cp[3][1] = e->h - 1;
+    for (k = 0; k < 4; k++) {
+        double x = cp[k][0], y = cp[k][1];
+        vp[k][0] = (GLfloat)x; vp[k][1] = (GLfloat)y;
+        tcv[k][0] = (GLfloat)(tm_given[0][0] + tm_given[0][1] * x + tm_given[0][2] * y);
+        tcv[k][1] = (GLfloat)(tm_given[1][0] + tm_given[1][1] * x + tm_given[1][2] * y);
+        tcv[k][2] = 0.0f;
+        tcv[k][3] = (GLfloat)(tm_given[2][0] + tm_given[2][1] * x + tm_given[2][2] * y);
+        tc_matrix(x, y, ct[k]);
+    }
+    g->VertexPointer(2, GL_FLOAT, 0, vp);
+    g->TexCoordPointer(4, GL_FLOAT, 0, tcv);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    g->DrawArrays(GL_QUADS, 0, 4);
+    g->DisableClientState(GL_VERTEX_ARRAY);
+    g->DisableClientState(GL_TEXTURE_COORD_ARRAY);
+    for (t = 0; t < 2; t++) {
+        double p[3][2], c[3][4];
+        for (q = 0; q < 3; q++) {
+            p[q][0] = cp[tri[t][q]][0];
+            p[q][1] = cp[tri[t][q]][1];
+            for (k = 0; k < 4; k++) c[q][k] = ct[tri[t][q]][k];
+        }
+        m_tri_tex(e, (const double (*)[2])p, (const double (*)[4])c, 0);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "an array of (s, t, r, q) under a texture matrix");
+}
+
+/* ------------------------------------------------------------ cube */
+
+/* every face and every texel of each by a quad of one direction each
+ * (glTexCoord3f): the face the major axis picks, the texel its (sc, tc)
+ * picks (ARB_texture_cube_map's table) */
+static void s_cube_faces(struct gls *e)
+{
+    static const double sgn[2] = { -0.5, 0.5 };
+    const struct gls_gl *g = &e->gl;
+    int f, i, j, n = 0, cw = (e->w - 2) / 6, ch = (e->h - 2) / 4;
+    if (!cube_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    cube_tex(e, 921);
+    for (f = 0; f < 6; f++)
+        for (j = 0; j < 2; j++)
+            for (i = 0; i < 2; i++) {
+                double r[3], s = sgn[i], t = sgn[j], x0 = 1 + f * cw, y0 = 1 + (j * 2 + i) * ch, c[4];
+                int ax = f / 2, pos = !(f & 1);
+                /* the direction whose (s, t) in face f is (0.5 +- 0.25): invert the table */
+                switch (f) {
+                case 0: r[0] = 1; r[2] = -s; r[1] = -t; break;
+                case 1: r[0] = -1; r[2] = s; r[1] = -t; break;
+                case 2: r[1] = 1; r[0] = s; r[2] = t; break;
+                case 3: r[1] = -1; r[0] = s; r[2] = -t; break;
+                case 4: r[2] = 1; r[0] = s; r[1] = -t; break;
+                default: r[2] = -1; r[0] = -s; r[1] = -t; break;
+                }
+                (void)ax; (void)pos;
+                g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
+                g->Rectf((GLfloat)x0, (GLfloat)y0, (GLfloat)(x0 + cw - 1), (GLfloat)(y0 + ch - 1));
+                if (m_cube(r, c)) m_rect(e, x0, y0, x0 + cw - 1, y0 + ch - 1, c);
+                n++;
+            }
+    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    check(e, "24 directions: each face, each texel");
+}
+
+/* GL_NORMAL_MAP_ARB (s, t, r the eye-space normal) and
+ * GL_REFLECTION_MAP_ARB (r = u - 2 (n.u) n) over a dome of normals, the
+ * directions interpolated over each triangle (the major axis of the
+ * interpolated vector picks the face) */
+static void cube_gen(struct gls *e, GLenum mode)
+{
+    const struct gls_gl *g = &e->gl;
+    double hw = e->w * 0.5 - 1, hh = e->h * 0.5 - 1;
+    int nx = 6, ny = 4, i, j, k, q;
+    lit_ortho(e);
+    g->TexGeni(GL_S, GL_TEXTURE_GEN_MODE, (GLint)mode);
+    g->TexGeni(GL_T, GL_TEXTURE_GEN_MODE, (GLint)mode);
+    g->TexGeni(GL_R, GL_TEXTURE_GEN_MODE, (GLint)mode);
+    g->Enable(GL_TEXTURE_GEN_S);
+    g->Enable(GL_TEXTURE_GEN_T);
+    g->Enable(GL_TEXTURE_GEN_R);
+    for (j = 0; j < ny; j++)
+        for (i = 0; i < nx; i++) {
+            static const int tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+            double cp[4][3], cn[4][3], ct[4][4];
+            int t;
+            for (k = 0; k < 4; k++) {
+                double u[3], d;
+                cp[k][0] = -hw + 2 * hw * (i + (k == 1 || k == 2)) / nx;
+                cp[k][1] = -hh + 2 * hh * (j + (k >= 2)) / ny;
+                cp[k][2] = -10.0;
+                cn[k][0] = cp[k][0] / 18.0;
+                cn[k][1] = cp[k][1] / 14.0;
+                cn[k][2] = 1;
+                m_unit3(cn[k]);
+                if (mode == GL_NORMAL_MAP_ARB) {
+                    for (q = 0; q < 3; q++) ct[k][q] = cn[k][q];
+                } else {
+                    u[0] = cp[k][0]; u[1] = cp[k][1]; u[2] = cp[k][2];
+                    m_unit3(u);
+                    d = m_dot3(cn[k], u);
+                    for (q = 0; q < 3; q++) ct[k][q] = u[q] - 2 * d * cn[k][q];
+                }
+                ct[k][3] = 1;
+            }
+            g->Begin(GL_QUADS);
+            for (k = 0; k < 4; k++) {
+                g->Normal3f((GLfloat)cn[k][0], (GLfloat)cn[k][1], (GLfloat)cn[k][2]);
+                g->Vertex3f((GLfloat)cp[k][0], (GLfloat)cp[k][1], (GLfloat)cp[k][2]);
+            }
+            g->End();
+            for (t = 0; t < 2; t++) {
+                double p[3][2], c[3][4];
+                for (q = 0; q < 3; q++) {
+                    p[q][0] = cp[tri[t][q]][0] + e->w * 0.5;
+                    p[q][1] = cp[tri[t][q]][1] + e->h * 0.5;
+                    for (k = 0; k < 4; k++) c[q][k] = ct[tri[t][q]][k];
+                }
+                m_tri_tex(e, (const double (*)[2])p, (const double (*)[4])c, 1);
+            }
+        }
+    g->Disable(GL_TEXTURE_GEN_S);
+    g->Disable(GL_TEXTURE_GEN_T);
+    g->Disable(GL_TEXTURE_GEN_R);
+}
+
+static void s_cube_normal(struct gls *e)
+{
+    if (!cube_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    cube_tex(e, 922);
+    cube_gen(e, GL_NORMAL_MAP_ARB);
+    e->gl.Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    check(e, "GL_NORMAL_MAP_ARB over a dome of normals");
+}
+
+static void s_cube_reflection(struct gls *e)
+{
+    if (!cube_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    cube_tex(e, 923);
+    cube_gen(e, GL_REFLECTION_MAP_ARB);
+    e->gl.Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    check(e, "GL_REFLECTION_MAP_ARB over a dome of normals");
+}
+
+/* the cube map's enable wins over GL_TEXTURE_2D; with it off the 2D
+ * texture samples */
+static void s_cube_precedence(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    double r[3] = { 0.3, -0.2, 1.0 }, c[4];
+    int half = e->w / 2;
+    if (!cube_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 924);
+    cube_tex(e, 925);
+    g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
+    g->Rectf(1.0f, 1.0f, (GLfloat)(half - 1), (GLfloat)(e->h - 1));
+    m_cube(r, c);
+    m_rect(e, 1, 1, half - 1, e->h - 1, c);
+    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    g->TexCoord3f(0.1f, 0.1f, 0.0f);    /* 2D: texel (0, 0) */
+    g->Rectf((GLfloat)(half + 1), 1.0f, (GLfloat)(e->w - 1), (GLfloat)(e->h - 1));
+    tg_colour(0, 0, c);
+    m_rect(e, half + 1, 1, e->w - 1, e->h - 1, c);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "the cube map before 2D; 2D without it");
+}
+
+/* a cube map with a face of another size is not complete: the unit is as
+ * if it were off (GL 1.1 3.8.9, the extension's cube completeness) and
+ * the fragment keeps its colour; with2d: GL_TEXTURE_2D on too, and a
+ * complete 2D texture bound (GL 1.3 3.8.10 and 3.8.15: the cube map is
+ * the unit's texture, and it is not complete) */
+static void cube_incomplete(struct gls *e, int with2d)
+{
+    const struct gls_gl *g = &e->gl;
+    double r[3] = { 0.3, -0.2, 1.0 }, w[4] = { 128 / 255.0, 1, 64 / 255.0, 1 };
+    if (!cube_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    tg_tex(e, 926);
+    if (!with2d) g->Disable(GL_TEXTURE_2D);
+    cube_tex(e, 927);
+    {
+        static const GLubyte one[4] = { 255, 0, 0, 255 };
+        g->TexImage2D(GL_TEXTURE_CUBE_MAP_NEGATIVE_Z_ARB, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, one);
+    }
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Color4ub(128, 255, 64, 255);
+    g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
+    g->Rectf(1.0f, 1.0f, (GLfloat)(e->w - 1), (GLfloat)(e->h - 1));
+    m_rect(e, 1, 1, e->w - 1, e->h - 1, w);
+    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, with2d ? "an incomplete cube map before a complete 2D texture: no texture" : "an incomplete cube map: no texture");
+}
+
+static void s_cube_incomplete(struct gls *e) { cube_incomplete(e, 0); }
+static void s_cube_incomplete_2d(struct gls *e) { cube_incomplete(e, 1); }
+
+/* GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB: a cube map of GL_CUBE_MAX (2048)
+ * faces, each face's four corner texels and middle one given one colour
+ * each (glTexSubImage2D into faces given without texels), each sampled
+ * through a direction at its centre */
+static void s_cube_max(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    const int n = 2048;
+    static const int at[5][2] = { { 0, 0 }, { 2047, 0 }, { 0, 2047 }, { 2047, 2047 }, { 1024, 1024 } };
+    GLint max = 0;
+    int f, k, cw = (e->w - 2) / 6, ch = (e->h - 2) / 5;
+    if (!cube_given(e)) return;
+    g->GetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, &max);
+    if (g->GetError() != GL_NO_ERROR) note(e, "GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB not reported yet (caps.c pending)");
+    else say(e, max >= n, "GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB", "%d", max);
+    clear_to(e, 0, 0, 0, 255);
+    g->BindTexture(GL_TEXTURE_CUBE_MAP_ARB, 930);
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    for (f = 0; f < 6; f++) {
+        g->TexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + (GLenum)f, 0, GL_RGBA, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        for (k = 0; k < 5; k++) {
+            GLubyte px[4];
+            px[0] = pal[f]; px[1] = pal[k]; px[2] = 255; px[3] = 255;
+            g->TexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB + (GLenum)f, 0, at[k][0], at[k][1], 1, 1, GL_RGBA,
+                             GL_UNSIGNED_BYTE, px);
+        }
+    }
+    {
+        GLenum ge = g->GetError();
+        if (ge != GL_NO_ERROR) {
+            say(e, 0, "a cube map of 2048 x 2048 faces", "glGetError %x", ge);
+            return;
+        }
+    }
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_CUBE_MAP_ARB);
+    for (f = 0; f < 6; f++)
+        for (k = 0; k < 5; k++) {
+            /* the texel's centre (s, t) and the direction the table maps it from */
+            double s = (at[k][0] + 0.5) / n, t = (at[k][1] + 0.5) / n, sc = 2 * s - 1, tc = 2 * t - 1, r[3], c[4];
+            int x0 = 1 + f * cw, y0 = 1 + k * ch;
+            switch (f) {
+            case 0: r[0] = 1; r[2] = -sc; r[1] = -tc; break;
+            case 1: r[0] = -1; r[2] = sc; r[1] = -tc; break;
+            case 2: r[1] = 1; r[0] = sc; r[2] = tc; break;
+            case 3: r[1] = -1; r[0] = sc; r[2] = -tc; break;
+            case 4: r[2] = 1; r[0] = sc; r[1] = -tc; break;
+            default: r[2] = -1; r[0] = -sc; r[1] = -tc; break;
+            }
+            g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
+            g->Rectf((GLfloat)x0, (GLfloat)y0, (GLfloat)(x0 + cw - 1), (GLfloat)(y0 + ch - 1));
+            c[0] = pal[f] / 255.0; c[1] = pal[k] / 255.0; c[2] = 1; c[3] = 1;
+            m_rect(e, x0, y0, x0 + cw - 1, y0 + ch - 1, c);
+        }
+    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    check(e, "a cube map of 2048 x 2048 faces: corners and middles");
+    {
+        GLuint name = 930;
+        g->DeleteTextures(1, &name);
+    }
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "fresh", s_fresh },      /* first: judged only on a new drawable */
     { "basic", "clear", s_clear },
@@ -6857,6 +7709,23 @@ const struct gls_scene gls_scenes[] = {
     { "material", "shininess", s_material_shininess },
     { "material", "alpha", s_material_alpha },
     { "material", "track", s_material_track },
+    { "texgen", "object", s_texgen_object },
+    { "texgen", "eye", s_texgen_eye },
+    { "texgen", "q", s_texgen_q },
+    { "texgen", "mixed", s_texgen_mixed },
+    { "texgen", "sphere", s_texgen_sphere },
+    { "texmat", "affine", s_texmat_affine },
+    { "texmat", "projective", s_texmat_projective },
+    { "texmat", "q", s_texmat_q },
+    { "texmat", "stack", s_texmat_stack },
+    { "texmat", "arrays", s_texmat_arrays },
+    { "cube", "faces", s_cube_faces },
+    { "cube", "normal", s_cube_normal },
+    { "cube", "reflection", s_cube_reflection },
+    { "cube", "precedence", s_cube_precedence },
+    { "cube", "incomplete", s_cube_incomplete },
+    { "cube", "incomplete-2d", s_cube_incomplete_2d },
+    { "cube", "max-size", s_cube_max },
     { "swap", "interval", s_swap_interval },
     { NULL, NULL, NULL },
 };

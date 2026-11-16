@@ -131,6 +131,10 @@ struct gls_gl {
     gl_pfn_ColorMaterial ColorMaterial;
     gl_pfn_Normal3f Normal3f;
     gl_pfn_GetMaterialfv GetMaterialfv;
+    /* coordinate generation, the texture matrix, cube maps (G21) */
+    gl_pfn_TexGeni TexGeni;
+    gl_pfn_TexGenfv TexGenfv;
+    gl_pfn_TexCoord3f TexCoord3f;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
