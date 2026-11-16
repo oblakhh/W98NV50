@@ -29,10 +29,11 @@
  *                              anisotropic filtering at that level (T9),
  *                              or the application's choice
  *   NVSET fsaa app|2|4|8       full-screen antialiasing forced on the flip
- *                              chains Direct3D draws into (T10): that many
+ *                              chains Direct3D draws into (T10) and on the
+ *                              windows OpenGL draws into (G11): that many
  *                              samples a pixel, from the next full-screen
- *                              game (or device reset) on; or the
- *                              application's choice
+ *                              game (or device reset), GL window or window
+ *                              size on; or the application's choice
  *   NVSET reset                every setting back to its default
  *
  * Several pairs go in one call (NVSET vsync off fps 120): one SETTINGS_SET.
@@ -47,7 +48,8 @@
  * desktop mode applies at the next start. The fan mode applies at once
  * (the VxD, T4; the duty steps 3 % every 0.5 s up, 2.5 s down); nvset
  * then prints THERM_GET. aniso reaches nv50hal.dll within 250 ms; fsaa at
- * the next full-screen flip chain Direct3D draws into.
+ * the next full-screen flip chain Direct3D draws into and the next buffers
+ * nv50gl.dll makes for a window (a new window or a new size).
  *
  * Output: the console and where the driver logs (common/tlog.h: port
  * 0xE9 in the VM, "nvset: ..." in debugcon.log; the VxD's ring on a PC).

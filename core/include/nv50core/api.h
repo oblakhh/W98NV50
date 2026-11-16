@@ -846,8 +846,10 @@ struct nv50_settings {
                              * application's choice, the default */
     u32 fsaa;               /* T10 (was reserved[0], same layout): full-screen antialiasing forced on
                              * the flip chains Direct3D draws into, 2, 4 or 8 (samples a pixel, the
-                             * back buffers and Z rendered multisampled and resolved on Flip); 0 =
-                             * the application's choice (DX8 multisample types as asked), the default */
+                             * back buffers and Z rendered multisampled and resolved on Flip); since
+                             * phase 8 G11 also on every OpenGL drawable (nv50gl.dll: resolved before
+                             * the swap's copy and glReadPixels); 0 = the application's choice (DX8
+                             * multisample types as asked), the default */
     u32 fps_max;            /* T3 (2026-11-10, was reserved[0], same layout): the frame limit, at
                              * most fps_max full-screen flips a second, NV50_FPS_MAX_LO..HI in
                              * steps of NV50_FPS_MAX_STEP (the clamp: below LO to LO, above HI to

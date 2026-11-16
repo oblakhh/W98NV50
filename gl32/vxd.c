@@ -175,7 +175,8 @@ const struct nv50_settings *glv_settings(int now)
     nv50_settings_clamp(&s);
     if (state != 1 || s.gen != cur.gen)
         glv_log("settings gen %lu: vsync %lu (0 application, 1 on, 2 off), frame limit %lu fps (0 none), anisotropy %lu "
-                "(0 application)", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_max, (DWORD)s.aniso);
+                "(0 application), fsaa %lu (0 application)", (DWORD)s.gen, (DWORD)s.vsync, (DWORD)s.fps_max, (DWORD)s.aniso,
+                (DWORD)s.fsaa);
     cur = s;
     state = 1;
     return &cur;
@@ -216,9 +217,10 @@ static int os_bo_alloc(void *ctx, u64 size, u32 memtype, u32 flags, struct gl_bo
     in.domain = NV50_BO_DOMAIN_VRAM;
     in.memtype = memtype;
     in.layout = memtype ? NV50_BO_LAYOUT_BLOCK : NV50_BO_LAYOUT_PITCH;
-    in.flags = (flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0;
+    in.flags = ((flags & GL_BO_CPU) ? NV50_BO_FLAG_CPU_MAP : 0) | ((flags & GL_BO_COMPRESS) ? NV50_BO_FLAG_COMPRESS : 0);
     if ((e = ioctl(NV50_IOCTL_BO_ALLOC, &in, sizeof in, &o, sizeof o)) != 0 || !o.handle) {
-        glv_log("BO_ALLOC %lu KB, kind %02lx: error %lu", (DWORD)(size >> 10), (DWORD)memtype, e);
+        glv_log("BO_ALLOC %lu KB, kind %02lx%s: error %lu", (DWORD)(size >> 10), (DWORD)memtype,
+                (flags & GL_BO_COMPRESS) ? " compressed" : "", e);
         return 1;
     }
     own.handle = o.handle;
@@ -389,6 +391,46 @@ static u32 os_aniso(void *ctx)
     return glv_settings(0)->aniso;
 }
 
+/* the tab's forced FSAA (api.h nv50_settings.fsaa), read afresh when gl/
+ * makes a drawable's buffers (a rare event; G11) */
+static u32 os_fsaa(void *ctx)
+{
+    (void)ctx;
+    return glv_settings(1)->fsaa;
+}
+
+/* The VRAM a drawable's multisampled buffers may still take (G11): the
+ * core's heap as nv50hal.dll counts it (hal32/surface.c vid_budget_init:
+ * the usable VRAM less the BAR1 identity window, the instance memory
+ * carved from the heap's tail, VRAM / 16 within 8..16 MB, and a margin of
+ * 32 MB for the core's and nv50.drv's own buffers) less every buffer
+ * object that exists now (BO_STATS, all processes and the core). ~0 when
+ * the VxD cannot tell. */
+#define VRAM_MARGIN (32ull << 20)
+static u64 os_vram_free(void *ctx)
+{
+    struct nv50_info info;
+    struct nv50_bo_stats_out st;
+    u64 heap, im, take;
+    DWORD e;
+    (void)ctx;
+    ZeroMemory(&info, sizeof info);
+    ZeroMemory(&st, sizeof st);
+    if ((e = ioctl(NV50_IOCTL_GET_INFO, NULL, 0, &info, sizeof info)) != 0 ||
+        (e = ioctl(NV50_IOCTL_BO_STATS, NULL, 0, &st, sizeof st)) != 0) {
+        glv_log("VRAM free: GET_INFO/BO_STATS error %lu: not known", e);
+        return ~0ull;
+    }
+    im = info.vram_size / 16;
+    if (im < (8ull << 20)) im = 8ull << 20;
+    if (im > (16ull << 20)) im = 16ull << 20;
+    take = (info.fb_gpu_size ? info.fb_gpu_size : (16ull << 20)) + im + VRAM_MARGIN + (u64)st.kb * 1024u;
+    heap = info.vram_usable > take ? info.vram_usable - take : 0;
+    glv_log("VRAM free: %lu MB (usable %lu MB, %lu buffer objects of %lu MB)", (DWORD)(heap >> 20),
+            (DWORD)(info.vram_usable >> 20), (DWORD)st.count, (DWORD)(st.kb >> 10));
+    return heap;
+}
+
 void glv_os(struct gl_os *os)
 {
     ZeroMemory(os, sizeof *os);
@@ -404,4 +446,6 @@ void glv_os(struct gl_os *os)
     os->passed = os_passed;
     os->time_us = os_time_us;
     os->aniso = os_aniso;
+    os->fsaa = os_fsaa;
+    os->vram_free = os_vram_free;
 }
