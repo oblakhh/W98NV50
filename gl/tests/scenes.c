@@ -1279,8 +1279,9 @@ static void s_errors(struct gls *e)
     say(e, same_prefix(s, "1.1"), "GL_VERSION", "%s", s ? (const char *)s : "(null)");
     s = g->GetString(GL_EXTENSIONS);
     {   /* what caps.c reports (rule 1): names "GL_..." or "WGL_..." one
-         * space apart, under 256 bytes, which old games copy into fixed
-         * buffers (plan 4.7); what each name means is its own scene's */
+         * space apart, under 512 bytes: old games copy it into fixed
+         * buffers, of 1024 bytes in the first group's (plan 4.7); what
+         * each name means is its own scene's */
         unsigned n = 0, ok = s != NULL;
         while (ok && n < 4096 && s[n]) {       /* bounded: not a strlen call (gltest has no C runtime) */
             if (s[n] == 'W' && s[n + 1] == 'G' && s[n + 2] == 'L' && s[n + 3] == '_') n++;
@@ -1288,7 +1289,7 @@ static void s_errors(struct gls *e)
             while (ok && s[n] && s[n] != ' ') n++;
             if (ok && s[n] == ' ') n++;
         }
-        say(e, ok && n < 256, "GL_EXTENSIONS", "%u: %s", n, s ? (const char *)s : "(null)");
+        say(e, ok && n < 512, "GL_EXTENSIONS", "%u: %s", n, s ? (const char *)s : "(null)");
     }
     s = g->GetString(GL_RENDERER);
     note(e, "GL_RENDERER %s, GL_VENDOR %s", s ? (const char *)s : "(null)",
