@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest glprobe gltest gldemo regpeek wcopy
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest glprobe gltest gldemo regpeek wcopy modlist
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -134,6 +134,17 @@ $(OUT)/regpeek/regpeek.exe: regpeek/regpeek.c ../../core/include/nv50core/api.h 
 	@mkdir -p $(OUT)/regpeek
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include regpeek/regpeek.c $(LOADER_LDFLAGS) -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
+# The modules of running processes (Toolhelp32) beside a profile
+# (tools/vm/eipsample.py): GUI subsystem without a window, so a game in
+# full screen keeps the focus.
+modlist: $(OUT)/modlist/modlist.exe
+$(OUT)/modlist/modlist.exe: modlist/modlist.c $(TLOG)
+	@mkdir -p $(OUT)/modlist
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    -I../../core/include modlist/modlist.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
+	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 nvlog: $(OUT)/nvlog/nvlog.exe
@@ -288,6 +299,6 @@ $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest $(OUT)/glprobe $(OUT)/gltest $(OUT)/gldemo $(OUT)/regpeek $(OUT)/wcopy
+	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest $(OUT)/glprobe $(OUT)/gltest $(OUT)/gldemo $(OUT)/regpeek $(OUT)/wcopy $(OUT)/modlist
 
-.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe gltest gldemo regpeek wcopy clean
+.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe gltest gldemo regpeek wcopy modlist clean
