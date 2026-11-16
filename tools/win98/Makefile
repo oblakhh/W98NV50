@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest glprobe gltest gldemo regpeek
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest glprobe gltest gldemo regpeek wcopy
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -122,6 +122,13 @@ $(OUT)/nvset/nvset.exe: nvset/nvset.c $(TLOG) ../../core/settings.c ../../core/s
 
 # The VxD's log ring into a file (api.h "log", LOG_READ): the driver's log
 # on a PC without QEMU's debugcon (install/BAREMETAL.md).
+wcopy: $(OUT)/wcopy/wcopy.exe
+$(OUT)/wcopy/wcopy.exe: wcopy/wcopy.c
+	@mkdir -p $(OUT)/wcopy
+	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
+	    wcopy/wcopy.c $(LOADER_LDFLAGS) -o $@
+	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
+
 regpeek: $(OUT)/regpeek/regpeek.exe
 $(OUT)/regpeek/regpeek.exe: regpeek/regpeek.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
 	@mkdir -p $(OUT)/regpeek
@@ -281,6 +288,6 @@ $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest $(OUT)/glprobe $(OUT)/gltest $(OUT)/gldemo $(OUT)/regpeek
+	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest $(OUT)/glprobe $(OUT)/gltest $(OUT)/gldemo $(OUT)/regpeek $(OUT)/wcopy
 
-.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe gltest gldemo regpeek clean
+.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe gltest gldemo regpeek wcopy clean
