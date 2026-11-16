@@ -399,6 +399,7 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_TEXTURE_WRAP_S                 0x2802
 #define GL_TEXTURE_WRAP_T                 0x2803
 #define GL_NEAREST                        0x2600
+#define GL_TEXTURE_WRAP_R                 0x8072   /* GL 1.2; taken with GL_ARB_texture_cube_map (tex.c) */
 #define GL_LINEAR                         0x2601
 #define GL_NEAREST_MIPMAP_NEAREST         0x2700
 #define GL_LINEAR_MIPMAP_NEAREST          0x2701

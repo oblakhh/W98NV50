@@ -8651,6 +8651,32 @@ static void s_cube_max(struct gls *e)
     else say(e, max >= n, "GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB", "%d", max);
     clear_to(e, 0, 0, 0, 255);
     g->BindTexture(GL_TEXTURE_CUBE_MAP_ARB, 930);
+/* GL_TEXTURE_WRAP_R on a cube map (GL 1.2's parameter, taken with the
+ * extension: Unreal Tournament 2003 sets it on its cube maps): no error,
+ * answered, and the picture is the one without it */
+static void s_cube_wrap_r(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    double r[3] = { -0.4, 1.0, 0.25 }, c[4];
+    GLfloat v = 0.0f;
+    if (!cube_given(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    cube_tex(e, 928);
+    expect_error(e, GL_NO_ERROR, "before");
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_CLAMP);
+    expect_error(e, GL_NO_ERROR, "glTexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_CLAMP)");
+    g->GetTexParameterfv(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, &v);
+    say(e, v == (GLfloat)GL_CLAMP, "GL_TEXTURE_WRAP_R of the cube map", "0x%x", (unsigned)v);
+    g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_LINEAR);
+    expect_error(e, GL_INVALID_ENUM, "GL_TEXTURE_WRAP_R, GL_LINEAR");
+    g->TexCoord3f((GLfloat)r[0], (GLfloat)r[1], (GLfloat)r[2]);
+    g->Rectf(1.0f, 1.0f, (GLfloat)(e->w - 1), (GLfloat)(e->h - 1));
+    m_cube(r, c);
+    m_rect(e, 1, 1, e->w - 1, e->h - 1, c);
+    g->Disable(GL_TEXTURE_CUBE_MAP_ARB);
+    check(e, "a cube map sampled with GL_TEXTURE_WRAP_R set");
+}
+
     g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     g->TexParameteri(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     for (f = 0; f < 6; f++) {
@@ -8876,6 +8902,7 @@ unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly)
         for (k = 0; k < MAXPX; k++) care[k] = 0;
         reset(e);
         s->run(e);
+    { "cube", "wrap-r", s_cube_wrap_r },
         e->ran++;
         e->gl.Finish();
         {

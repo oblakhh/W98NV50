@@ -243,6 +243,7 @@ struct gl_texobj {
                                      * GL_TEXTURE_CUBE_MAP_ARB */
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
     GLfloat border[4];
+    GLenum wrap_r;                  /* GL_TEXTURE_WRAP_R: kept and answered; a 2D texture and a cube map have no r to wrap */
     GLfloat priority;
     GLfloat max_aniso;              /* GL_TEXTURE_MAX_ANISOTROPY_EXT: 1 .. GL_ANISO_MAX */
     /* GL_SGIS_texture_lod (GL 1.2 3.8.3): the levels sampled are

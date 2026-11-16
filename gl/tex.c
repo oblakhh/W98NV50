@@ -361,7 +361,7 @@ static struct gl_texobj *obj_new(GLuint name)
     t->name = name;
     t->min_filter = GL_NEAREST_MIPMAP_LINEAR;   /* table 6.15 */
     t->mag_filter = GL_LINEAR;
-    t->wrap_s = t->wrap_t = GL_REPEAT;
+    t->wrap_s = t->wrap_t = t->wrap_r = GL_REPEAT;
     t->priority = 1.0f;
     t->max_aniso = 1.0f;                        /* GL_EXT_texture_filter_anisotropic: isotropic */
     t->max_level = 1000;                        /* GL_SGIS_texture_lod: every level, no clamp */
@@ -1002,6 +1002,14 @@ static void tex_param(struct gl_context *c, GLenum target, GLenum pname, const G
         if (pname == GL_TEXTURE_WRAP_S) t->wrap_s = e;
         else t->wrap_t = e;
         goto changed;
+    case GL_TEXTURE_WRAP_R:
+        /* GL 1.2's third wrap mode, with GL_ARB_texture_cube_map reported:
+         * Unreal Tournament 2003 sets it to GL_CLAMP_TO_EDGE on its cube
+         * maps without asking for GL 1.2. Kept and answered; nothing
+         * wraps along r (a cube map's sampler clamps every axis) */
+        if (!cube_ext() || !wrap_ok(e)) break;
+        t->wrap_r = e;
+        return;
     case GL_TEXTURE_BORDER_COLOR:
         t->border[0] = gl_clampf(v[0]);
         t->border[1] = gl_clampf(v[1]);
@@ -1123,6 +1131,10 @@ static int tex_param_get(struct gl_context *c, GLenum target, GLenum pname, GLfl
     case GL_TEXTURE_MAG_FILTER: v[0] = (GLfloat)t->mag_filter; return 1;
     case GL_TEXTURE_WRAP_S: v[0] = (GLfloat)t->wrap_s; return 1;
     case GL_TEXTURE_WRAP_T: v[0] = (GLfloat)t->wrap_t; return 1;
+    case GL_TEXTURE_WRAP_R:
+        if (!cube_ext()) break;
+        v[0] = (GLfloat)t->wrap_r;
+        return 1;
     case GL_TEXTURE_RESIDENT: v[0] = 1.0f; return 1;
     case GL_TEXTURE_PRIORITY: v[0] = t->priority; *is_enum = 0; return 1;
     case GL_TEXTURE_BORDER_COLOR:

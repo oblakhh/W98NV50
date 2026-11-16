@@ -91,6 +91,9 @@ static void cube_hidden(void)
     CHECK(err() == GL_INVALID_ENUM);
     G(TexGeni)(GL_S, GL_TEXTURE_GEN_MODE, GL_REFLECTION_MAP_ARB); CHECK(err() == GL_INVALID_ENUM);
     G(TexParameteri)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST); CHECK(err() == GL_INVALID_ENUM);
+    /* GL 1.2's GL_TEXTURE_WRAP_R comes with the cube maps only */
+    G(TexParameteri)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_R, GL_CLAMP); CHECK(err() == GL_INVALID_ENUM);
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_R, iv); CHECK(err() == GL_INVALID_ENUM);
     CHECK(!gl_caps_has_ext("GL_ARB_texture_cube_map"));
 }
 
@@ -143,6 +146,15 @@ static void cube_state(void)
     G(TexParameteri)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     G(TexParameteri)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP);
     G(GetTexParameteriv)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_MIN_FILTER, iv); CHECK(iv[0] == GL_NEAREST);
+    /* GL_TEXTURE_WRAP_R (GL 1.2; Unreal Tournament 2003 sets it on its cube
+     * maps): REPEAT at first, kept per object and answered, a value that
+     * is no wrap mode refused; the 2D texture has its own */
+    G(GetTexParameteriv)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, iv); CHECK(iv[0] == GL_REPEAT && err() == GL_NO_ERROR);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_CLAMP);
+    G(GetTexParameteriv)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, iv); CHECK(iv[0] == GL_CLAMP && err() == GL_NO_ERROR);
+    G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_WRAP_R, iv); CHECK(iv[0] == GL_REPEAT && err() == GL_NO_ERROR);
+    G(TexParameteri)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, GL_LINEAR); CHECK(err() == GL_INVALID_ENUM);
+    G(GetTexParameteriv)(GL_TEXTURE_CUBE_MAP_ARB, GL_TEXTURE_WRAP_R, iv); CHECK(iv[0] == GL_CLAMP);
     G(GetTexParameteriv)(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, iv); CHECK(iv[0] == GL_NEAREST_MIPMAP_LINEAR);
     G(GetTexParameterfv)(GL_TEXTURE_CUBE_MAP_POSITIVE_X_ARB, GL_TEXTURE_MIN_FILTER, fv); CHECK(err() == GL_INVALID_ENUM);
     CHECK(t->min_filter == GL_NEAREST && t->wrap_s == GL_CLAMP);
