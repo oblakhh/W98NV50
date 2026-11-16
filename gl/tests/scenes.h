@@ -121,6 +121,16 @@ struct gls_gl {
     gl_pfn_Hint Hint;
     gl_pfn_TexParameterf TexParameterf;
     gl_pfn_GetTexParameterfv GetTexParameterfv;
+    /* lighting (G21) */
+    gl_pfn_Lightfv Lightfv;
+    gl_pfn_Lightf Lightf;
+    gl_pfn_LightModelfv LightModelfv;
+    gl_pfn_LightModeli LightModeli;
+    gl_pfn_Materialfv Materialfv;
+    gl_pfn_Materialf Materialf;
+    gl_pfn_ColorMaterial ColorMaterial;
+    gl_pfn_Normal3f Normal3f;
+    gl_pfn_GetMaterialfv GetMaterialfv;
 };
 
 /* Extension entries, from wglGetProcAddress / gl_drv_get_proc: NULL while
