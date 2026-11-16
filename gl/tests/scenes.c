@@ -127,6 +127,7 @@ static const struct { const char *name; unsigned off; } names[] = {
     B(VertexPointer), B(ColorPointer), B(TexCoordPointer), B(NormalPointer), B(EnableClientState),
     B(DisableClientState), B(DrawArrays), B(DrawElements), B(ArrayElement), B(InterleavedArrays), B(GetPointerv),
     B(ClipPlane), B(GetClipPlane), B(GetBooleanv), B(TexCoord4f), B(Color3ub),
+    B(CallList), B(CallLists), B(IsList), B(DeleteLists),
 };
 #undef B
 
@@ -2145,6 +2146,504 @@ static void s_read_clip(struct gls *e)
         }
     say(e, ok, "10x8 at -3,h-4: the part inside", "%s", ok ? "as drawn" : "differs");
     say(e, outside_kept, "10x8 at -3,h-4: the part outside not written", "%s", outside_kept ? "kept" : "written");
+}
+
+/* ------------------------------------------------------------ read: depth and stencil (G9) */
+
+/* The depth model: the window depth of every pixel as cleared or drawn,
+ * judged within one step of the depth bits the pixel format reports (a
+ * driver may keep the depth in fixed point; gl/ keeps a float) for clears,
+ * and within 2^-16 for drawn depths (the rasterised depth is a plane
+ * evaluated at the pixel centre, docs/hw/3d.md "Depth and stencil"). */
+static double zm[GLS_MAX_W * GLS_MAX_H];
+static int sm[GLS_MAX_W * GLS_MAX_H];
+
+static double zstep(const struct gls *e)
+{
+    double s = 1.0;
+    int k;
+    for (k = 0; k < (e->dbits < 24 ? e->dbits : 24); k++) s *= 0.5;
+    return s * 1.01;
+}
+
+/* scissored depth (and stencil) clears of [x0, x1) x [y0, y1) */
+static void zs_clear(struct gls *e, int x0, int y0, int x1, int y1, double z, int st, GLbitfield what)
+{
+    const struct gls_gl *g = &e->gl;
+    int x, y;
+    g->Enable(GL_SCISSOR_TEST);
+    g->Scissor(x0, y0, x1 - x0, y1 - y0);
+    g->ClearDepth(z);
+    g->ClearStencil(st);
+    g->Clear(what);
+    g->Disable(GL_SCISSOR_TEST);
+    g->Scissor(0, 0, e->w, e->h);
+    for (y = y0; y < y1 && y < e->h; y++)
+        for (x = x0; x < x1 && x < e->w; x++) {
+            if (what & GL_DEPTH_BUFFER_BIT) zm[y * e->w + x] = z;
+            if (what & GL_STENCIL_BUFFER_BIT) sm[y * e->w + x] = st;
+        }
+}
+
+/* a quad over [x0, x1) x [y0, y1) (integer edges: no centre on an edge)
+ * with window depth z0 at x0 and z1 at x1, depth test ALWAYS with writes;
+ * the projection is s_depth's (window z = (object z + 1) / 2) */
+static void zquad(struct gls *e, int x0, int y0, int x1, int y1, double z0, double z1)
+{
+    const struct gls_gl *g = &e->gl;
+    GLfloat a = (GLfloat)(2.0 * z0 - 1.0), b = (GLfloat)(2.0 * z1 - 1.0);
+    int x, y;
+    g->Begin(GL_QUADS);
+    g->Vertex3f((GLfloat)x0, (GLfloat)y0, a);
+    g->Vertex3f((GLfloat)x1, (GLfloat)y0, b);
+    g->Vertex3f((GLfloat)x1, (GLfloat)y1, b);
+    g->Vertex3f((GLfloat)x0, (GLfloat)y1, a);
+    g->End();
+    for (y = y0; y < y1 && y < e->h; y++)
+        for (x = x0; x < x1 && x < e->w; x++)
+            zm[y * e->w + x] = z0 + (x + 0.5 - x0) / (x1 - x0) * (z1 - z0);
+}
+
+static void zs_projection(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    g->MatrixMode(GL_PROJECTION);
+    g->LoadIdentity();
+    g->Ortho(0.0, e->w, 0.0, e->h, 1.0, -1.0);
+    g->MatrixMode(GL_MODELVIEW);
+}
+
+/* v with seven decimals ("-0.1234567"; vfmt has no %f) */
+static const char *dec7(char *o, double v)
+{
+    unsigned n = 0, size = 24, k;
+    unsigned long q;
+    if (v != v) { o[0] = 'N'; o[1] = 'a'; o[2] = 'N'; o[3] = 0; return o; }
+    if (v < 0) { put(o, size, &n, '-'); v = -v; }
+    if (v > 1e9) v = 1e9;
+    q = (unsigned long)(v * 1e7 + 0.5);
+    put_u(o, size, &n, (unsigned)(q / 10000000ul), 10);
+    put(o, size, &n, '.');
+    q %= 10000000ul;
+    for (k = 1000000; k; k /= 10) put(o, size, &n, (char)('0' + (q / k) % 10));
+    o[n] = 0;
+    return o;
+}
+
+static float getf(const unsigned char *p)
+{
+    float f;
+    unsigned char *q = (unsigned char *)&f;
+    int k;
+    for (k = 0; k < 4; k++) q[k] = p[k];
+    return f;
+}
+
+/* an element of `type` at p as a double */
+static double elem_of(GLenum type, const unsigned char *p)
+{
+    unsigned long u = (unsigned long)p[0] | (unsigned long)p[1] << 8 | (unsigned long)p[2] << 16 |
+                      (unsigned long)p[3] << 24;
+    switch (type) {
+    case GL_UNSIGNED_BYTE: return p[0];
+    case GL_BYTE: return (signed char)p[0];
+    case GL_UNSIGNED_SHORT: return (double)(p[0] | p[1] << 8);
+    case GL_SHORT: return (double)(short)(p[0] | p[1] << 8);
+    case GL_UNSIGNED_INT: return (double)u;
+    case GL_INT: return u >= 0x80000000ul ? (double)u - 4294967296.0 : (double)u;
+    }
+    return getf(p);
+}
+
+static const GLenum ztypes[7] = { GL_UNSIGNED_BYTE, GL_BYTE, GL_UNSIGNED_SHORT, GL_SHORT, GL_UNSIGNED_INT, GL_INT,
+                                  GL_FLOAT };
+static const unsigned zsizes[7] = { 1, 1, 2, 2, 4, 4, 4 };
+static const char *const znames[7] = { "UNSIGNED_BYTE", "BYTE", "UNSIGNED_SHORT", "SHORT", "UNSIGNED_INT", "INT",
+                                       "FLOAT" };
+
+/* the whole depth buffer as floats against zm: tolerance tol where
+ * drawn[i], else one step of the depth bits */
+static int zcheck(struct gls *e, const char *what, const unsigned char *drawn, double tol)
+{
+    static float buf[GLS_MAX_W * GLS_MAX_H];
+    int i, wrong = 0, first = -1;
+    double step = zstep(e), dmax = 0;
+    for (i = 0; i < e->w * e->h; i++) buf[i] = -7.0f;
+    e->gl.PixelStorei(GL_PACK_ALIGNMENT, 4);
+    e->gl.ReadPixels(0, 0, e->w, e->h, GL_DEPTH_COMPONENT, GL_FLOAT, buf);
+    for (i = 0; i < e->w * e->h; i++) {
+        double d = buf[i] - zm[i], t = drawn && drawn[i] ? tol : step;
+        if (drawn && drawn[i] && (d > dmax || -d > dmax)) dmax = d < 0 ? -d : d;
+        if (d < -t || d > t) {
+            if (first < 0) first = i;
+            wrong++;
+        }
+    }
+    if (!wrong) {
+        if (drawn) {
+            char a[24];
+            say(e, 1, what, "%d depths as floats; drawn ones within %s of the plane (x 2^24: %u)", e->w * e->h,
+                dec7(a, dmax), (unsigned)(dmax * 16777216.0 + 0.5));
+        } else {
+            say(e, 1, what, "%d depths as floats", e->w * e->h);
+        }
+        return 1;
+    }
+    {
+        char a[24], b[24];
+        say(e, 0, what, "%d of %d depths wrong, first at %d,%d: %s, want %s", wrong, e->w * e->h, first % e->w,
+            first / e->w, dec7(a, buf[first]), dec7(b, zm[first]));
+    }
+    return 0;
+}
+
+/* glReadPixels(GL_DEPTH_COMPONENT) (4.3.2): scissored depth clears and
+ * drawn depths read as floats with the y flip, every type under every
+ * pack alignment against the conversion of table 4.7, clipping, a read in
+ * the middle of a frame as Quake III's flares do, the errors */
+static void s_read_depth(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char drawn[GLS_MAX_W * GLS_MAX_H];
+    static unsigned char buf[16 * 16 * 4 + 64];
+    static const double cz[5] = { 0.0, 0.25, 0.5, 0.75, 1.0 / 3.0 };
+    int i, x, y, k, bad = 0, cases = 0;
+    unsigned t, a;
+    char first[96];
+    if (!e->dbits) {
+        g->ReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, buf);
+        expect_error(e, GL_INVALID_OPERATION, "no depth buffer");
+        return;
+    }
+    zs_projection(e);
+    for (i = 0; i < e->w * e->h; i++) drawn[i] = 0;
+    clear_to(e, 0, 0, 0, 255);
+    zs_clear(e, 0, 0, e->w, e->h, 1.0, 0, GL_DEPTH_BUFFER_BIT);
+    /* five clears in bands of the lower half: the y flip and the x order */
+    for (k = 0; k < 5; k++) zs_clear(e, 2 + k * 11, 2, 12 + k * 11, 20, cz[k], 0, GL_DEPTH_BUFFER_BIT);
+    if (!zcheck(e, "scissored clears 0, 1/4, 1/2, 3/4, 1/3 over 1", NULL, 0)) return;
+    /* drawn: a flat quad at 0.3 and one sloped from 0.1 to 0.9 in the upper half */
+    g->Enable(GL_DEPTH_TEST);
+    g->DepthFunc(GL_ALWAYS);
+    zquad(e, 3, 24, 30, 40, 0.3, 0.3);
+    zquad(e, 32, 24, 62, 44, 0.1, 0.9);
+    g->Disable(GL_DEPTH_TEST);
+    for (y = 24; y < 44 && y < e->h; y++)
+        for (x = 3; x < 62 && x < e->w; x++)
+            if ((x < 30 && y < 40) || x >= 32) drawn[y * e->w + x] = 1;
+    if (!zcheck(e, "quads at 0.3 and from 0.1 to 0.9", drawn, 1.0 / 65536)) return;
+    /* every type and alignment on a sub-rectangle over three clears and
+     * the sloped quad, against the conversion of the float read of each pixel
+     * (table 4.7, rounded; one count of slack, 2^-22 of the range for the
+     * 32-bit types) */
+    first[0] = 0;
+    for (t = 0; t < 7; t++)
+        for (a = 1; a <= 8; a *= 2) {
+            const int rx = 25, ry = 15, rw = 11, rh = 12;
+            static float ref[16 * 16];
+            unsigned es = zsizes[t], row = (unsigned)rw * es, stride = es >= a ? row : (row + a - 1) / a * a, j;
+            int ok = 1;
+            g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+            g->ReadPixels(rx, ry, rw, rh, GL_DEPTH_COMPONENT, GL_FLOAT, ref);
+            for (j = 0; j < sizeof buf; j++) buf[j] = 0xcd;
+            g->PixelStorei(GL_PACK_ALIGNMENT, (GLint)a);
+            g->ReadPixels(rx, ry, rw, rh, GL_DEPTH_COMPONENT, ztypes[t], buf);
+            cases++;
+            for (y = 0; y < rh; y++) {
+                for (x = 0; x < rw; x++) {
+                    double c = ref[y * rw + x], want, got = elem_of(ztypes[t], buf + y * stride + x * es), slack = 1;
+                    switch (ztypes[t]) {
+                    case GL_UNSIGNED_BYTE: want = c * 255.0; break;
+                    case GL_BYTE: want = (255.0 * c - 1) / 2; break;
+                    case GL_UNSIGNED_SHORT: want = c * 65535.0; break;
+                    case GL_SHORT: want = (65535.0 * c - 1) / 2; break;
+                    case GL_UNSIGNED_INT: want = c * 4294967295.0; slack = 1024; break;
+                    case GL_INT: want = (4294967295.0 * c - 1) / 2; slack = 1024; break;
+                    default: want = c; slack = 0; break;
+                    }
+                    if (got < want - slack || got > want + slack) ok = 0;
+                }
+                for (j = row; j < stride; j++) if (buf[y * stride + j] != 0xcd) ok = 0;
+            }
+            for (j = stride * (unsigned)rh; j < stride * (unsigned)rh + 16; j++) if (buf[j] != 0xcd) ok = 0;
+            if (!ok && !bad) {
+                unsigned n = 0;
+                const char *q = znames[t];
+                while (*q && n < sizeof first - 4) first[n++] = *q++;
+                first[n++] = ' ';
+                first[n++] = (char)('0' + a);
+                first[n] = 0;
+            }
+            if (!ok) bad++;
+        }
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    say(e, bad == 0, "11x12 at 25,15: 7 types x 4 alignments", "%d of %d cases wrong%s%s", bad, cases, bad ? ", first " : "",
+        first);
+    /* over the top right corner: what lies inside is read, the rest kept */
+    {
+        static float fb[8 * 6];
+        int in_ok = 1, kept = 1;
+        for (i = 0; i < 8 * 6; i++) fb[i] = -7.0f;
+        g->ReadPixels(e->w - 5, e->h - 2, 8, 6, GL_DEPTH_COMPONENT, GL_FLOAT, fb);
+        for (y = 0; y < 6; y++)
+            for (x = 0; x < 8; x++) {
+                int wx = e->w - 5 + x, wy = e->h - 2 + y;
+                double d;
+                if (wx < e->w && wy < e->h) {
+                    d = fb[y * 8 + x] - zm[wy * e->w + wx];
+                    if (d < -zstep(e) || d > zstep(e)) in_ok = 0;
+                } else if (fb[y * 8 + x] != -7.0f) {
+                    kept = 0;
+                }
+            }
+        say(e, in_ok && kept, "8x6 over the top right corner", "inside %s, outside %s", in_ok ? "as cleared" : "differs",
+            kept ? "kept" : "written");
+    }
+    /* Quake III's flare test (tr_flares.c RB_TestFlare): one depth inside
+     * the frame, the frame goes on and the next read sees the next draw */
+    {
+        float z1 = -1, z2 = -1;
+        double c[4];
+        GLubyte b[4];
+        char a[24], b2[24];
+        clear_to(e, 0, 0, 0, 255);
+        g->ClearDepth(1.0);
+        g->Clear(GL_DEPTH_BUFFER_BIT);
+        g->Enable(GL_DEPTH_TEST);
+        g->DepthFunc(GL_LESS);
+        colour_of(1, c, b);
+        col(e, b);
+        zquad(e, 4, 4, 30, 30, 0.6, 0.6);
+        m_rect(e, 4, 4, 30, 30, c);
+        g->ReadPixels(10, 10, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &z1);
+        colour_of(2, c, b);
+        col(e, b);
+        zquad(e, 8, 8, 20, 20, 0.4, 0.4);
+        m_rect(e, 8, 8, 20, 20, c);
+        g->ReadPixels(10, 10, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &z2);
+        colour_of(3, c, b);
+        col(e, b);
+        zquad(e, 16, 16, 40, 40, 0.5, 0.5);     /* behind the 0.4 quad, in front of the 0.6 one */
+        for (y = 16; y < 40; y++)
+            for (x = 16; x < 40; x++)
+                if (!(x < 20 && y < 20) && x < e->w && y < e->h) m_set(e, x, y, c, 1);
+        g->Disable(GL_DEPTH_TEST);
+        say(e, z1 > 0.6 - 1.0 / 65536 && z1 < 0.6 + 1.0 / 65536 && z2 > 0.4 - 1.0 / 65536 && z2 < 0.4 + 1.0 / 65536,
+            "one depth inside a frame, twice", "%s then %s, want 0.6 then 0.4", dec7(a, z1), dec7(b2, z2));
+        check(e, "the frame drawn on after the reads");
+    }
+    g->ReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, GL_BITMAP, buf);
+    expect_error(e, GL_INVALID_ENUM, "GL_BITMAP");
+    g->ReadPixels(0, 0, 1, 1, GL_DEPTH_COMPONENT, 0x1234, buf);
+    expect_error(e, GL_INVALID_ENUM, "an unknown type");
+}
+
+/* glReadPixels(GL_STENCIL_INDEX) (4.3.2): scissored stencil clears and
+ * the stencil operations read as bytes with the y flip, every type under
+ * every alignment (masked to the type, table 4.6), clipping, and Quake
+ * III's r_measureOverdraw: INCR on every fragment, the whole buffer read
+ * and summed */
+static void s_read_stencil(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char buf[GLS_MAX_W * GLS_MAX_H + 4 * GLS_MAX_H + 64];
+    struct op { int x0, y0, x1, y1; GLenum func; int ref; GLenum zpass; };
+    static const struct op ops[] = {
+        { 4, 4, 30, 20, GL_ALWAYS, 0x5a, GL_REPLACE },
+        { 20, 10, 50, 30, GL_ALWAYS, 0, GL_INCR },
+        { 10, 15, 40, 40, GL_NOTEQUAL, 0x5a, GL_INVERT },
+        { 30, 2, 62, 12, GL_ALWAYS, 0, GL_DECR },
+        { 0, 0, 0, 0, 0, 0, 0 },
+    };
+    int x, y, i, wrong = 0, first = -1, bad = 0, cases = 0;
+    unsigned t, a, p, stride;
+    char fname[96];
+    if (!e->sbits) {
+        g->ReadPixels(0, 0, 1, 1, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+        expect_error(e, GL_INVALID_OPERATION, "no stencil buffer");
+        return;
+    }
+    clear_to(e, 0, 0, 0, 255);
+    zs_clear(e, 0, 0, e->w, e->h, 1.0, 0, GL_STENCIL_BUFFER_BIT);
+    zs_clear(e, 1, 1, 9, 9, 1.0, 1, GL_STENCIL_BUFFER_BIT);
+    zs_clear(e, 50, 34, 60, 44, 1.0, 0x7f, GL_STENCIL_BUFFER_BIT);
+    zs_clear(e, 2, 38, 12, 46, 1.0, 0x80, GL_STENCIL_BUFFER_BIT);
+    zs_clear(e, 52, 14, 62, 24, 1.0, 0xff, GL_STENCIL_BUFFER_BIT);
+    g->Enable(GL_STENCIL_TEST);
+    g->ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    for (p = 0; ops[p].x1; p++) {
+        const struct op *q = &ops[p];
+        g->StencilFunc(q->func, q->ref, 255);
+        g->StencilOp(GL_KEEP, GL_KEEP, q->zpass);
+        g->Rectf((GLfloat)q->x0, (GLfloat)q->y0, (GLfloat)q->x1, (GLfloat)q->y1);
+        for (y = q->y0; y < q->y1 && y < e->h; y++)
+            for (x = q->x0; x < q->x1 && x < e->w; x++) {
+                int *v = &sm[y * e->w + x];
+                *v = sop(compare(q->func, q->ref, *v) ? q->zpass : GL_KEEP, *v, q->ref, 255);
+            }
+    }
+    g->ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    g->StencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    g->StencilFunc(GL_ALWAYS, 0, 255);
+    g->Disable(GL_STENCIL_TEST);
+    /* the whole buffer as bytes, rows aligned to 4 */
+    stride = ((unsigned)e->w + 3) & ~3u;
+    for (i = 0; i < (int)sizeof buf; i++) buf[i] = 0xcd;
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    g->ReadPixels(0, 0, e->w, e->h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+    for (y = 0; y < e->h; y++) {
+        for (x = 0; x < e->w; x++)
+            if (buf[y * stride + x] != sm[y * e->w + x]) {
+                if (first < 0) first = y * e->w + x;
+                wrong++;
+            }
+        for (x = e->w; x < (int)stride; x++) if (buf[y * stride + x] != 0xcd) wrong++;
+    }
+    if (wrong) {
+        say(e, 0, "clears, REPLACE, INCR, INVERT, DECR as bytes", "%d wrong, first at %d,%d: %u, want %d", wrong,
+            first < 0 ? -1 : first % e->w, first < 0 ? -1 : first / e->w,
+            first < 0 ? 0u : (unsigned)buf[(first / e->w) * stride + first % e->w], first < 0 ? 0 : sm[first]);
+        return;
+    }
+    say(e, 1, "clears, REPLACE, INCR, INVERT, DECR as bytes", "%d indices", e->w * e->h);
+    /* every type and alignment on a sub-rectangle */
+    fname[0] = 0;
+    for (t = 0; t < 7; t++)
+        for (a = 1; a <= 8; a *= 2) {
+            const int rx = 3, ry = 13, rw = 13, rh = 9;
+            unsigned es = zsizes[t], row = (unsigned)rw * es, st = es >= a ? row : (row + a - 1) / a * a, j;
+            int ok = 1;
+            for (j = 0; j < sizeof buf; j++) buf[j] = 0xcd;
+            g->PixelStorei(GL_PACK_ALIGNMENT, (GLint)a);
+            g->ReadPixels(rx, ry, rw, rh, GL_STENCIL_INDEX, ztypes[t], buf);
+            cases++;
+            for (y = 0; y < rh; y++) {
+                for (x = 0; x < rw; x++) {
+                    int v = sm[(ry + y) * e->w + rx + x];
+                    double want = ztypes[t] == GL_BYTE ? (double)(v & 0x7f) : (double)v;
+                    if (elem_of(ztypes[t], buf + y * st + x * es) != want) ok = 0;
+                }
+                for (j = row; j < st; j++) if (buf[y * st + j] != 0xcd) ok = 0;
+            }
+            for (j = st * (unsigned)rh; j < st * (unsigned)rh + 16; j++) if (buf[j] != 0xcd) ok = 0;
+            if (!ok && !bad) {
+                unsigned n = 0;
+                const char *q = znames[t];
+                while (*q && n < sizeof fname - 4) fname[n++] = *q++;
+                fname[n++] = ' ';
+                fname[n++] = (char)('0' + a);
+                fname[n] = 0;
+            }
+            if (!ok) bad++;
+        }
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    say(e, bad == 0, "13x9 at 3,13: 7 types x 4 alignments", "%d of %d cases wrong%s%s", bad, cases, bad ? ", first " : "",
+        fname);
+    /* over the bottom left corner */
+    {
+        int in_ok = 1, kept = 1;
+        for (i = 0; i < 8 * 8; i++) buf[i] = 0xcd;
+        g->PixelStorei(GL_PACK_ALIGNMENT, 1);
+        g->ReadPixels(-3, -5, 8, 8, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+        g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++) {
+                int wx = x - 3, wy = y - 5;
+                if (wx >= 0 && wy >= 0) {
+                    if (buf[y * 8 + x] != sm[wy * e->w + wx]) in_ok = 0;
+                } else if (buf[y * 8 + x] != 0xcd) {
+                    kept = 0;
+                }
+            }
+        say(e, in_ok && kept, "8x8 over the bottom left corner", "inside %s, outside %s", in_ok ? "as drawn" : "differs",
+            kept ? "kept" : "written");
+    }
+    /* r_measureOverdraw (tr_backend.c RB_SwapBuffers): overlapping
+     * rectangles with INCR, the indices summed */
+    {
+        unsigned long sum = 0, want = 0;
+        clear_to(e, 0, 0, 0, 255);
+        g->ClearStencil(0);
+        g->Clear(GL_STENCIL_BUFFER_BIT);
+        g->Enable(GL_STENCIL_TEST);
+        g->StencilFunc(GL_ALWAYS, 0, ~0u);
+        g->StencilOp(GL_KEEP, GL_INCR, GL_INCR);
+        g->ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        for (i = 0; i < 6; i++) {
+            int x0 = 2 + i * 6, y0 = 3 + i * 4, x1 = x0 + 24, y1 = y0 + 18;
+            g->Rectf((GLfloat)x0, (GLfloat)y0, (GLfloat)x1, (GLfloat)y1);
+            if (x1 > e->w) x1 = e->w;
+            if (y1 > e->h) y1 = e->h;
+            want += (unsigned long)(x1 - x0) * (unsigned long)(y1 - y0);
+        }
+        g->ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        g->StencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        g->Disable(GL_STENCIL_TEST);
+        for (i = 0; i < (int)sizeof buf; i++) buf[i] = 0;
+        g->ReadPixels(0, 0, e->w, e->h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, buf);
+        for (y = 0; y < e->h; y++)
+            for (x = 0; x < e->w; x++) sum += buf[y * stride + x];
+        say(e, sum == want, "Quake III's overdraw count", "%u fragments, want %u", (unsigned)sum, (unsigned)want);
+    }
+    g->ReadPixels(0, 0, 1, 1, GL_STENCIL_INDEX, 0x1234, buf);
+    expect_error(e, GL_INVALID_ENUM, "an unknown type");
+}
+
+/* ------------------------------------------------------------ lists (G9) */
+
+/* Display lists (5.4) as far as Quake III uses them: glCallList of a list
+ * that is not defined does nothing and is no error (Quake III calls it for
+ * a surface type no shipped map has), between glBegin and glEnd too;
+ * glCallLists the same in every type; glIsList, glDeleteLists of names
+ * that are no lists. gl/ defines no lists (glNewList is not implemented):
+ * the scene uses no list a program made. */
+static void s_lists_undefined(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum types[10] = { GL_BYTE, GL_UNSIGNED_BYTE, GL_SHORT, GL_UNSIGNED_SHORT, GL_INT, GL_UNSIGNED_INT,
+                                      GL_FLOAT, GL_2_BYTES, GL_3_BYTES, GL_4_BYTES };
+    static const unsigned char names[16] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+    double c[4];
+    GLubyte b[4];
+    GLenum err;
+    GLboolean is;
+    unsigned k;
+    clear_to(e, 0, 0, 0, 255);
+    colour_of(1, c, b);
+    col(e, b);
+    g->Rectf(2, 2, 20, 20);
+    m_rect(e, 2, 2, 20, 20, c);
+    g->CallList(1);                     /* not 0: Mesa says GL_INVALID_VALUE for it, GL 1.1 names no error */
+    g->CallList(0xffffffffu);
+    for (k = 0; k < 10; k++) g->CallLists(3, types[k], names);
+    g->CallLists(0, GL_UNSIGNED_BYTE, names);
+    is = (GLboolean)(g->IsList(1) | g->IsList(0));
+    g->DeleteLists(1, 4);
+    g->DeleteLists(0, 0);
+    err = g->GetError();
+    say(e, err == GL_NO_ERROR && !is, "glCallList, glCallLists in 10 types, glIsList, glDeleteLists",
+        "glGetError %x, glIsList %s", err, is ? "TRUE" : "FALSE");
+    while (g->GetError() != GL_NO_ERROR) { }
+    /* inside glBegin/glEnd: the primitive goes on as if nothing was called */
+    colour_of(2, c, b);
+    col(e, b);
+    g->Begin(GL_QUADS);
+    g->Vertex2f(24, 4);
+    g->CallList(3);
+    g->Vertex2f(44, 4);
+    g->CallLists(2, GL_UNSIGNED_BYTE, names);
+    g->Vertex2f(44, 24);
+    g->Vertex2f(24, 24);
+    g->End();
+    m_rect(e, 24, 4, 44, 24, c);
+    expect_error(e, GL_NO_ERROR, "inside glBegin/glEnd");
+    check(e, "the pictures drawn around the calls");
+    g->CallLists(-1, GL_UNSIGNED_BYTE, names);
+    expect_error(e, GL_INVALID_VALUE, "glCallLists of -1 lists");
+    g->CallLists(1, GL_DOUBLE, names);
+    expect_error(e, GL_INVALID_ENUM, "glCallLists of GL_DOUBLE");
+    g->DeleteLists(1, -1);
+    expect_error(e, GL_INVALID_VALUE, "glDeleteLists of a range -1");
 }
 
 /* ------------------------------------------------------------ the list */
@@ -4603,6 +5102,9 @@ const struct gls_scene gls_scenes[] = {
     { "read", "full", s_read_full },
     { "read", "formats", s_read_formats },
     { "read", "clip", s_read_clip },
+    { "read", "depth", s_read_depth },
+    { "read", "stencil", s_read_stencil },
+    { "lists", "undefined", s_lists_undefined },
     { "tex", "formats", s_tex_formats },
     { "tex", "env", s_tex_env },
     { "tex", "filter", s_tex_filter },

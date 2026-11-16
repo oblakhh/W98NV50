@@ -3,14 +3,15 @@
  * consist of clears and read-backs must pass here as on the card, every
  * scene must use the API without leaving a GL error, and everything sent
  * must decode. The pixel results of the drawing scenes mean nothing here
- * (the fake draws nothing) and are not judged. G8's scenes run with the
+ * (the fake draws nothing) and are not judged (read/depth's clears are:
+ * the fake clears depth and copies by M2MF, G9). G8's scenes run with the
  * pending extensions' entries (GL_OPT_EXT_TEST), as gl-gpu runs them; the
  * scenes' models are checked on the host's Mesa by build/gl-ref. */
 #include "gltest.h"
 #include "scenes.h"
 
 static u32 bad_lines, cleared_fail;
-static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor " };
+static const char *judged_here[] = { "basic/clear ", "basic/clear-scissor ", "read/depth scissored clears " };
 
 static void print(void *ctx, const char *line)
 {
