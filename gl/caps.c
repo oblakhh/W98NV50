@@ -148,12 +148,12 @@ static const struct gl_ext exts[] = {
      * names: the EXT one's numbers are the ARB one's, which adds
      * GL_SUBTRACT and the operands the EXT one leaves out */
     { "GL_EXT_texture_env_combine", "combine", NULL },
+    { "GL_ARB_texture_env_combine", "combine", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    { "GL_ARB_texture_env_combine", "combine", NULL },
     /* GL_COMBINE4_NV: GL_ADD and GL_ADD_SIGNED as Arg0 Arg1 + Arg2 Arg3,
      * the fourth source and operand, GL_ZERO and GL_TEXTUREn_ARB as
      * sources (combine4; G18) */
