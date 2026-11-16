@@ -94,7 +94,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `ddi_layout_check.sh` | `make ddi-check`, and `--layout-only` in `make test` | current | keep | |
 | `drv16_layout_check.py` | `make drv16-check` | current | keep | |
 | `rs2c.py` | windows-rs bindings to a C header for ddi-check | current | keep | Microsoft's own declarations as a reference |
-| `gldispatch.py` | the OpenGL 1.1 entry table of the ICD: `extract` (gldrv.h to `gl/gen/gl11.in`), `gen` (`gl/gen/gl_entries.[ch]`: implemented, derived and stub entries), `check-ref` (the input against Mesa's gldrv.h and ReactOS's glfuncs.h, `gl/glapi.h`'s enums against Mesa's GL/gl.h) | current (2026-11-15, phase 8 G1) | keep | `make gen-gl`; `gen-stale` in `make test`; `check-ref` in `make gen-check` |
+| `gldispatch.py` | the OpenGL 1.1 entry table of the ICD: `extract` (gldrv.h to `gl/gen/gl11.in`), `gen` (`gl/gen/gl_entries.[ch]`: implemented, derived and stub entries; since G18 every entry leaves its number in `gl_entry_cur` for the log line of a GL error), `check-ref` (the input against Mesa's gldrv.h and ReactOS's glfuncs.h, `gl/glapi.h`'s enums against Mesa's GL/gl.h) | current (2026-11-15, phase 8 G1) | keep | `make gen-gl`; `gen-stale` in `make test`; `check-ref` in `make gen-check` |
 | `tests/test_gen_tools.py` | the checkers' self-tests | current | keep | `make test` |
 
 ### tools/remote/

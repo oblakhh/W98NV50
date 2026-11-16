@@ -71,7 +71,8 @@ unless a section says otherwise.
 | Duke Nukem 3D setup | DOS | runs in a DOS box | [Others](#other-programs) |
 | Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM (phase 8 G10): intro, first level, a multiplayer map; `checkpoint` needs the multiplayer patch; the owner's look missing | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10) |
-| The OpenGL renderers of Unreal Tournament, the UT2003 demo, Deus Ex | OpenGL | read on the host (phase 8 G15), not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
+| Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs in the VM (phase 8 G18): the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; the owner's look missing | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18) |
+| The OpenGL renderers of the UT2003 demo and Deus Ex | OpenGL | read on the host (phase 8 G15), not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
 | DX8.1 SDK Direct3D samples | DX8.1 (4) | all on the HAL but VolumeTexture and RTPatch | [DX8.1 SDK](#directx-81-sdk-direct3d-samples) |
@@ -412,9 +413,13 @@ decision 2026-11-07, CLAUDE.md). Recorded so the knowledge is not lost:
 **State: runs.** From the games disk, Direct3D renderer (DX6/7 interface).
 The owner played it at the phase 5 sign-off (2026-11-07) with sound
 through QEMU's Sound Blaster 16: "ran like a champ". Nothing in it has
-needed a driver change; no measurements. Its OpenGL renderer (a later one
+needed a driver change; no measurements beyond the intro fly-by's
+`timedemo` beside the OpenGL renderer's (237.7 fps at 1024x768x32 on a
+host that was not quiet, 2026-11-16). Its OpenGL renderer (a later one
 than 432's, linked 2002-09-07) is read in [OpenGL in the owner's
-games](#opengl-in-the-owners-games-phase-8-g15).
+games](#opengl-in-the-owners-games-phase-8-g15) and runs since phase 8
+G18: [Unreal Tournament with
+OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18).
 
 ## Deus Ex (v1.112fm)
 
@@ -1133,6 +1138,136 @@ the executables, whose strings would be read again, G15). The owner's
 look at the pictures (`tmp/g10hw/*.png`); the i3; a timed single-player
 benchmark (the single player has no demo; `cg_drawFPS` is the only
 reading).
+
+### Unreal Tournament 436 with its OpenGL renderer in the VM (phase 8 G18)
+
+**State: the intro fly-by, a windowed start, three switches between the
+window and full screen and a botmatch on DM-Turbine run right as far as
+screenshots show, with multitexture off and on, at 32 and 16 bpp; no
+entry point without an implementation is called; the owner's look is
+missing (gate 8.7).** Card B through nv50gl.dll in the VM, 2026-11-16,
+the build of step G18 (docs/plans/opengl-plan.md), the driver's vsync
+setting off and no frame limit, sound on (SB16).
+
+**How it was run.** `E:\Unreal Tournament\System\UnrealTournament.exe`
+from nvagent with the working directory `System`; no CD needed. The
+renderer is chosen in `System\UnrealTournament.ini`
+(`GameRenderDevice=OpenGLDrv.OpenGLRenderDevice` instead of the owner's
+`D3DDrv.D3DRenderDevice`), the mode in `[WinDrv.WindowsClient]`
+(`FullscreenViewportX/Y`, `StartupFullscreen`), the renderer's own
+switches in `[OpenGLDrv.OpenGLRenderDevice]`. The game writes
+`UnrealTournament.ini` (its `RunCount`) and `UnrealTournament.log` at
+every run and an `Unreal.ngLog.*.tmp` into `Logs` for a match; `User.ini`
+stayed as it was. All were put back from the host's copy with the VM off
+(mtools: the listing of the game's tree with sizes and dates and the
+eleven `System` ini and log files byte for byte as before). Driving it:
+the console key (QEMU's `grave_accent`), `timedemo 1`, `open DM-Turbine`,
+`exit`; Alt+Enter between the window and full screen. The game's log is
+written when it exits.
+
+**What the renderer does with nothing in its section** (the owner's ini
+has only the six keys every renderer has): every switch of its own is
+off, so it draws with **one texture unit**, each surface's lightmap, fog
+and detail texture in passes of their own; it logs "MinLogTextureSize =
+2", "MaxLogTextureSize = 8" and, for every extension it finds, "Device
+supports: ...": `GL_EXT_bgra`, `GL_EXT_texture_env_combine`,
+`GL_ARB_texture_env_combine`, `GL_EXT_texture_filter_anisotropic`,
+`GL_SGIS_texture_lod`, `GL_NV_texture_env_combine4`,
+`GL_EXT_texture_lod_bias`, `GL_EXT_compiled_vertex_array`,
+`GL_ARB_multitexture` (not found, by the same list: paletted textures,
+S3TC, `GL_EXT_secondary_color`). It asks `wglGetProcAddress` for
+`glLockArraysEXT`, `glUnlockArraysEXT` and the multitexture entries, and `ChoosePixelFormat` gives it format 1 (24/8) for
+"32 bits" and format 3 (16/0) for `FullscreenColorBits=16`. With
+`UseMultiTexture=True` (and `MaxTMUnits=0`) it puts the lightmap on unit 1.
+
+**Two things it takes from GL 1.2 without asking for an extension**
+(found through the ICD's new error lines, "gl: glTexParameteri: GL error
+500 (GL_INVALID_ENUM) for 813d, 4"; before them its own log said
+"OpenGL Error: GL_INVALID_ENUM" 3140 times in an intro without naming
+the call):
+
+- `GL_TEXTURE_MAX_LEVEL` on textures whose chain it ends before 1 x 1
+  (the first refused call set a maximum level of 4). Refused, every such
+  texture was incomplete and its unit off: the city was drawn untextured,
+  the lightmap passes over plain surfaces. gl/ has `GL_SGIS_texture_lod`
+  since (the same numbers; scene group `texlod`).
+- `GL_CLAMP_TO_EDGE` on a 256 x 1 alpha texture it indexes by distance
+  to fade detail textures out. gl/ reports
+  `GL_EXT_texture_edge_clamp` since (scene `edge/clamp`).
+
+**The texture environments it sets** (the ICD logs each new pixel
+program's stages since G18; numbers as `shader/frontend/keys.h`):
+
+| Units | Environment | Stage operations | Used for |
+| --- | --- | --- | --- |
+| 1 | `GL_MODULATE` | MODULATE(texture, current) | every surface, the passes of single texturing |
+| 1 | `GL_COMBINE`: `GL_INTERPOLATE` of texture and primary colour by the primary colour's alpha, alpha `GL_REPLACE` of the texture | LERP(arg0 diffuse alpha, texture, diffuse); alpha SELECTARG1(texture) | detail textures without multitexture (its "memorized" environment) |
+| 2 | unit 0 `GL_MODULATE`, unit 1 `GL_COMBINE`: `GL_MODULATE` of texture and previous with `GL_RGB_SCALE` 2 | MODULATE; MODULATE2X | a surface and its lightmap in one pass (twice the lightmap's brightness: its "1x blending" off) |
+| 2 | unit 0 `GL_MODULATE` on the distance alpha texture (colour kept, alpha modulated), unit 1 the interpolation by the previous unit's alpha | SELECTARG2(current) with alpha MODULATE; LERP(arg0 current alpha, texture, diffuse) | detail textures faded by distance |
+
+No fog, no `GL_COMBINE4_NV` and no third unit in the intro or on
+DM-Turbine with two units: the renderer's one-pass fog (its "highlighted"
+environment, previous times one minus the texture's alpha plus the
+texture: combine4's `GL_ADD`, or Direct3D's BLENDTEXTUREALPHAPM) needs
+the fog map on a third unit. `GL_MAX_TEXTURE_UNITS_ARB` is 2
+(docs/open-points.md section 6).
+
+**Contexts.** One at a time: every switch between the window and full
+screen deletes the context and creates a new one on the same window
+(640x480 in the window, 1024x768 full screen; the textures are uploaded
+again), so `wglShareLists` is not called in the game (the editor's
+viewports would; `gltest share` covers the driver's side).
+
+**16 bpp.** The renderer does not set a colour depth:
+`FullscreenColorBits=16` only makes it ask for the 16-bit depth format
+(pixel format 3), and it changes the resolution, not the depth (800x600:
+the drawable stays A8R8G8B8). Starting the game also puts the desktop
+back to the registry's mode. A 16-bpp run therefore needs the desktop's
+registry mode at 16 bpp (set with `ChangeDisplaySettings(...,
+CDS_UPDATEREGISTRY)` from a one-off tool and put back to 1024x768x32
+afterwards): the drawable is then R5G6B5 with depth 16 and the programs
+dither.
+
+**Measured**: the game's `timedemo 1` writes a line into its log at the
+end of each loop of the intro fly-by (`CityIntro`; "N frames rendered in
+T seconds. Min Max Avg"; the first loop includes the start). Full screen
+1024x768, the second loop where there is one. The last build, five runs
+back to back (host load average 1.2 to 2.3):
+
+| Renderer and switches | Desktop | Loop: frames / seconds | Average (min, max) fps |
+| --- | --- | --- | --- |
+| OpenGL, `UseMultiTexture=True` (two units) | 32 bpp | 14473 / 76.70; again 14606 / 76.32 | **188.7** (94.2, 437); **191.4** (95.7, 441) |
+| OpenGL, the owner's ini (one unit) | 32 bpp | 13634 / 78.57 | **173.5** (89.5, 422) |
+| Direct3D (the owner's renderer, D3DDrv on nv50hal.dll) | 32 bpp | 15002 / 65.29; again 14536 / 66.53 | **229.8** (103.3, 764); **218.5** (81.8, 743) |
+
+Earlier the same day, on the build before the last two caps rows and a
+host under more load (2 to 4; another build ran on it), where the
+numbers moved by a third between runs:
+
+| Renderer and switches | Desktop | Loop: frames / seconds | Average (min, max) fps |
+| --- | --- | --- | --- |
+| OpenGL, two units | 32 bpp | 14254 / 76.61; 14233 / 76.88 | 186.1; 185.1 |
+| OpenGL, one unit | 32 bpp | 11088 / 77.15 | 143.7 (51.7, 324) |
+| OpenGL, two units, `UseTrilinear`, `LODBias=-0.5`, `MaxAnisotropy=8`, `UsePrecache`, `UseVertexSpecular` | 32 bpp | 12858 / 71.81 (the first loop) | 179.1 (87.6, 439); a second loop under load 118.4 |
+| OpenGL, two units | 16 bpp (R5G6B5) | 13020 / 72.07 (the first loop) | 180.7 (84.9, 443) |
+| OpenGL, one unit | 16 bpp (R5G6B5) | 12472 / 73.39 (the first loop) | 169.9 (87.2, 451) |
+| OpenGL, two units, 800x600 | 32 bpp | 10153 / 70.52 (the first loop, under load) | 144.0 (23.8, 505) |
+| Direct3D | 32 bpp | 15341 / 64.52; under load 9988 / 72.78 | 237.7; 137.2 |
+
+The loop takes 76 to 79 s with the OpenGL renderer and 64 to 67 s with
+Direct3D in every quiet run; why is not known (the fly-by is the same
+map).
+
+A botmatch on DM-Turbine (`open DM-Turbine` from the console, four bots,
+the player standing where it spawned, 1024x768x32, multitexture): the
+on-screen average 228.5 fps after 70 s (last second 218.7).
+
+**Not looked at**: a third and fourth unit (not offered), S3TC textures
+(the second CD's; decisions D4 and D6), paletted textures (not offered: the
+renderer uploads RGBA), the editor (selection mode, several viewports),
+what `LODBias` and `MaxAnisotropy` change in the picture, a comparison
+of the two renderers' pictures by eye. Deus Ex's renderer (the same
+family) was not started.
 
 ### Unreal Tournament 436: the OpenGL renderer
 

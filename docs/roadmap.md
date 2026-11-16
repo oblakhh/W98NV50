@@ -139,8 +139,16 @@ on card B and in the VM; a drawable's new buffers are cleared once
 its intro and the first level in the VM and its multiplayer loads a map
 (`docs/compat.md`); `gl-gpu` 711 checks, `gltest` 881 (882 at 16 bpp), 0 failures.
 Gate 8.4 waits for the multiplayer patch (its `checkpoint` demo; not on
-the owner's disc) and the owner's look. Next: the owner's look at gates
-8.1-8.4; then G13, the bare-metal kit and the soak (gate 8.5).
+the owner's disc) and the owner's look. G18 is done (2026-11-16, ahead
+of G11-G16): the combine texture environment
+(`GL_EXT_texture_env_combine`, `GL_ARB_texture_env_combine`,
+`GL_NV_texture_env_combine4`), `GL_EXT_texture_lod_bias`,
+`GL_SGIS_texture_lod` and `GL_EXT_texture_edge_clamp`, reported after
+their scenes passed on card B and in the VM; Unreal Tournament 436 with
+its OpenGL renderer plays its intro fly-by and a botmatch in the VM
+(`docs/compat.md`); `gl-gpu` 855 checks, `gltest` 1025 (1026 at 16 bpp),
+0 failures. Gate 8.7 waits for the owner's look. Next: the owner's look
+at gates 8.1-8.4; then G13, the bare-metal kit and the soak (gate 8.5).
 
 ## Decisions that shape the order
 

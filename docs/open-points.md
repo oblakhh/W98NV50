@@ -429,7 +429,7 @@ Also in this track:
 ## 6. OpenGL (`gl/`, phase 8)
 
 Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
-G8 (2026-11-15, the card and the guest 2026-11-16), G9 and G10
+G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10 and G18
 (2026-11-16) left open:
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
@@ -467,7 +467,7 @@ G8 (2026-11-15, the card and the guest 2026-11-16), G9 and G10
   format reads more precision than it names); pixel transfer (depth
   scale and bias, index shift and offset, the stencil map) is not
   applied: glPixelTransfer and glPixelMap are stubs.
-- **134 of the 336 entries are stubs** (1D textures, lighting, display
+- **132 of the 336 entries are stubs** (1D textures, lighting, display
   list creation, pixel rectangles, evaluators, selection, glEdgeFlag,
   glPushClientAttrib/glPopClientAttrib, ...): each sets
   GL_INVALID_OPERATION and logs "gl: glXxx not implemented" once.
@@ -482,7 +482,7 @@ G8 (2026-11-15, the card and the guest 2026-11-16), G9 and G10
 - **Textures (G5)**: not implemented and refused with
   GL_INVALID_OPERATION and one log line: 1D textures, images with a
   border, proxy targets, GL_COLOR_INDEX images; stubs: glCopyTexImage*,
-  glCopyTexSubImage*, glGetTexImage, glGetTexEnv*,
+  glCopyTexSubImage*, glGetTexImage,
   glGetTexLevelParameter* (G19), glPrioritizeTextures,
   glAreTexturesResident (G17 if Unreal asks). GL_TEXTURE_PRIORITY is
   kept and ignored. The texture matrix is identity (G12, G19).
@@ -495,10 +495,62 @@ G8 (2026-11-15, the card and the guest 2026-11-16), G9 and G10
 - **glTexCoord4 with q != 1** is divided out on the CPU, as glVertex4's
   w (exact only when the vertices of a primitive share q); projective
   texture coordinates need the texture matrix's path (G12).
-- **GL_CLAMP_TO_EDGE is refused** (GL_INVALID_ENUM) until `caps.c`
-  reports GL_EXT_texture_edge_clamp (G16: it would break gate 8.1's "no
-  extension reported"); mapped already (clamp-to-edge). GL_ADD is
-  accepted since GL_EXT_texture_env_add is reported (G8, 2026-11-16).
+- **Two texture units** (G18): `GL_MAX_TEXTURE_UNITS_ARB` stays 2. The
+  plan's units 3 and 4 are not built: the immediate-mode vertex layout
+  (`struct gl_vtx`, 36 bytes with two coordinate sets) and the array
+  binding carry two, and the lighting and coordinate-generation work
+  (G12/G21) changes both files at the same time. Unreal Tournament's
+  later renderer runs with two (lightmaps in one pass); its fog in one
+  pass (combine4 on a third unit) and its one-pass detail textures (a
+  fourth) stay off. Next after G12's merge, with scene group `mtex4`.
+- **Combine (G18), what is not done or not judged**: the EXT extension's
+  limits on the operands (its Arg2 only from the alpha) are not enforced:
+  the ARB one's set is taken under both names. `GL_TEXTUREn_ARB` as a
+  source is taken only with `GL_NV_texture_env_combine4` reported
+  (combine4 has it); `GL_ARB_texture_env_crossbar`, which the Unreal
+  Tournament 2003 demo looks for, is the same selector and is not
+  reported: its rule for a unit that is off differs from combine4's and
+  is not looked at (here such a source reads (0, 0, 0, 1)).
+  `GL_ARB_texture_env_dot3` is not mapped (the generators' DOTPRODUCT3
+  is there; no game of the owner's names it). **No game has used
+  combine4 or a scale on anything but GL_MODULATE**: Unreal Tournament
+  with two units sets MODULATE at twice and INTERPOLATE only; the rest
+  is covered by the scenes alone.
+- **GL_EXT_secondary_color is not offered** (G18): Unreal Tournament's
+  renderer looks for it behind `UseVertexSpecular` and runs without it
+  (fog on meshes in a pass of its own). The generators have the second
+  colour and its add (Direct3D's specular); gl/ lacks the array and the
+  immediate-mode component (the same layout question as the units).
+- **The LOD bias and the level-of-detail clamps are the TSC's** (G18):
+  a bias beyond 15 either way is 15 (the reported maximum),
+  `GL_TEXTURE_MIN_LOD` below 0 is 0 and `GL_TEXTURE_MAX_LOD` above 15 is
+  15 (4.8 fixed point). A negative minimum only moves where magnification
+  begins, which no scene looks at (the next item). One texture on two
+  units with different biases takes two TSC entries. Whether Unreal
+  Tournament's `LODBias` and `MaxAnisotropy` settings change its picture
+  as they should was not looked at.
+- **A texture's levels must share the chain's storage** (G5, G18): with
+  `GL_TEXTURE_BASE_LEVEL` above 0 the base level's format must be the
+  one the chain was made for (the level that defined it), or the texture
+  is incomplete; GL allows any.
+- **A GL error is logged once an entry and process** (G18, gl/util.c):
+  the second kind of error from the same entry is not seen in the log.
+  The census (`GlCensus`, G15) is still not built; each new pixel
+  program's stages are logged, which shows a game's environments.
+- **Unreal Tournament at 16 bpp needs the desktop's registry mode at
+  16 bpp** (G18, docs/compat.md): its OpenGL renderer does not set a
+  depth and the game's start puts the registry's mode back. There is no
+  tool in `tools/win98` that sets the desktop mode (a one-off in the
+  gitignored `tmp/g18/setmode` did it and put 1024x768x32 back).
+- **Unreal Tournament's intro fly-by is about a fifth slower with the
+  OpenGL renderer than with Direct3D** (G18, docs/compat.md: 189 and
+  191 fps against 230 and 219 at 1024x768x32 back to back, load average
+  1.2 to 2.3; under more load the numbers moved by a third), and one
+  loop takes 76 to 79 s against 64 to 67 s. Neither is explained: not
+  profiled (the swap is a copy where Direct3D flips; the renderer draws
+  from client arrays). Deus Ex's renderer (the same family) was not
+  started; the editor (selection mode, several viewports sharing
+  textures) is outside the gates.
 - **GL's minification/magnification switch point c** (0.5 when the
   magnification filter is LINEAR and the minification filter
   NEAREST_MIPMAP_*, 3.8.7): what the card does for lambda in (0, 0.5]

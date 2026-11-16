@@ -70,7 +70,21 @@ clears). Wolfenstein 1.0 plays its intro and the first level in the VM
 and its multiplayer loads a map (the G10 row of section 8,
 `docs/compat.md`); gate 8.4's `checkpoint` timedemo needs the
 multiplayer patch, which the owner's disc does not have, and the owner's
-eyes.
+eyes. G18 is done (2026-11-16), with G17's entry points in it:
+`GL_EXT_texture_env_combine` and `GL_ARB_texture_env_combine` (one
+implementation), `GL_NV_texture_env_combine4`, `GL_EXT_texture_lod_bias`
+with `GL_MAX_TEXTURE_LOD_BIAS_EXT` 15, and, because Unreal Tournament's
+renderer sets them without asking, `GL_SGIS_texture_lod` and
+`GL_EXT_texture_edge_clamp`; the pixel generator got a stage scale, a
+fourth argument and two OpenGL operations (Direct3D's programs unchanged
+by digest); the scene groups `combine`, `combine4`, `lodbias`, `texlod`
+and `edge` pass on card B and in the VM (`gl-gpu` 855 checks, `gltest`
+1025 checks, 1026 at 16 bpp, 0 failures) and the seven rows are in
+`caps.c`. Unreal Tournament 436 with its OpenGL renderer plays its intro
+fly-by and a botmatch in the VM, in a window and full screen, with one
+and two texture units, at 32 and 16 bpp (the G18 row of section 8,
+`docs/compat.md`); gate 8.7 waits for the owner's eyes; two units stay
+the limit (section 8).
 
 This plan departed from `docs/DESIGN.md` as it stood (goal 7: "an OpenGL
 ICD through Mesa's nv50 driver"): it keeps the ICD and drops Mesa as the
@@ -603,7 +617,10 @@ HAL's `texmap_sampler` does.
   id. None of the games' renderer-name checks matches (Quake 2
   `ref_gl/gl_rmain.c:1168-1190`, Quake III `code/win32/win_glimp.c:
   1398-1457`), which is the generic path in all three. The extension
-  string stays below 256 bytes.
+  string stays below 512 bytes (256 until G18, whose names made it 336):
+  the first group's games copy it into buffers of 1024 bytes (the
+  sources' `MAX_STRING_CHARS`; the 1.32 and 1.41 sources' comment on
+  enlarging it, `tr_types.h`). **Unverified** for the retail binaries.
 
 ### 4.8 Faults and logging
 
@@ -852,6 +869,17 @@ lines).
   `GL_EXT_multi_draw_arrays`. Which GL 1.1 entries it calls is the
   census's to show. Its game `.ini` selects Direct3D; OpenGL never ran
   there. Unreal is not in the owner's directory.
+- **Settled by G18's run** (2026-11-16, `docs/compat.md` "Unreal
+  Tournament 436 with its OpenGL renderer in the VM"): with the owner's
+  ini (none of the renderer's own keys) every switch is off and it draws
+  with one unit; with `UseMultiTexture=True` the lightmap is on unit 1
+  under `GL_COMBINE` (`GL_MODULATE`, `GL_RGB_SCALE` 2); detail textures
+  use `GL_INTERPOLATE` by the previous alpha. It sets
+  `GL_TEXTURE_MAX_LEVEL` and `GL_CLAMP_TO_EDGE` (GL 1.2) without asking
+  for an extension, and nothing else outside what it found. It creates
+  one context at a time (no `wglShareLists` in the game), calls no
+  selection-mode entry and no entry gl/ lacks. Combine4 and a third
+  unit were not used with two units reported.
 
 **Serious Sam: The First Encounter and The Second Encounter** (source:
 Croteam's GPL release of Serious Engine 1.10, `Serious-Engine/repo/
@@ -1028,7 +1056,14 @@ commit of `caps.c` alone after them). G10's three went the same way
 0ef1a0a, fac12ce): `GL_NV_fog_distance` (`fogdist`),
 `GL_EXT_texture_filter_anisotropic` (`aniso`),
 `GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT` 16 (`aniso/max`). GL fog is GL 1.1
-and has no row: its scenes `fog` gate it as the core's are gated.
+and has no row: its scenes `fog` gate it as the core's are gated. G18's
+seven went the same way (their rows applied to the working tree for the
+guest's runs, no branch) and are in since 2026-11-16:
+`GL_EXT_texture_env_combine` and `GL_ARB_texture_env_combine`
+(`combine`), `GL_NV_texture_env_combine4` (`combine4`),
+`GL_EXT_texture_lod_bias` (`lodbias`), `GL_MAX_TEXTURE_LOD_BIAS_EXT` 15
+(`lodbias/max`), `GL_SGIS_texture_lod` (`texlod`),
+`GL_EXT_texture_edge_clamp` (`edge`).
 
 Scene groups, each a `gltest` subcommand and the test a `caps.c` row
 names: `basic` (clear, viewport, scissor, the ten primitives, winding
@@ -1049,7 +1084,10 @@ change), `fog` (three modes against the formula at several depths),
 (Quake III's shadow volumes, clears, masks) and `bgra`, and named the
 scenes the rows cite: `mtex/units` (`GL_MAX_TEXTURE_UNITS_ARB`),
 `clip/six` (`GL_MAX_CLIP_PLANES`), `arrays/range`
-(`GL_EXT_draw_range_elements`).
+(`GL_EXT_draw_range_elements`). G18 added `combine` (`functions`,
+`sources`, `units`, `fog`, `state`), `combine4` (`add`, `state`),
+`lodbias` (`max`, `levels`, `units`, `state`), `texlod` (`max-level`,
+`base-level`, `clamp`, `state`) and `edge` (`clamp`).
 
 **The games as gates.** Each game runs its timedemo with its default
 configuration, then with each offered extension switched off through the
@@ -1148,8 +1186,8 @@ this plan before going on.
 | G14 | Documents (section 12) for the first group | |
 | G15 | `tools/linux/glstrings.py` and the `GlCensus` switch (5.3); the tool run over every added game's files from the owner's games directory; a first census run of each game on whatever the driver has by then (it may fail early: the log still names what was asked) | `make test` (the tool on a fixture PE file); per game a table in `docs/compat.md`: driver name, pixel format request, extensions looked for, entry points bound and called. The unverified rows of 5.3 are rewritten from it, and this plan's 5.4 corrected before G16. **Host part done 2026-11-15**: the tool and its test (`tools/linux/tests/test_glstrings.py`, in `make test`: PE32/PE32+ fixtures built byte by byte, a MinGW DLL, imports compared with `check_imports.py`), run over `~/Games` with installers read in memory or inflated into `tmp/` (the Wolfenstein ISO's Wise payload); `docs/compat.md` "OpenGL in the owner's games"; 2.2, 5.2-5.4 corrected. Different from the text above: strings give the entry points bound, not called (Wolfenstein and the Unreal renderers bind all of GL 1.1), so "called" waits for the census; of the added titles only Unreal Tournament and the Unreal Tournament 2003 demo are in the directory (Deus Ex's renderer is read too). Open: `GlCensus` in the ICD and the census runs; the other titles once the owner supplies them (`docs/open-points.md` section 1) |
 | G16 | The Quake III-engine group: `glColor4ub`, `glNormal3fv` (accepted, unused without lighting), `glDrawArrays`, `glFrustum`, `glRotatef`, `glPointSize`, `GL_EXT_texture_edge_clamp`; `GL_EXT_point_parameters` if its scene passes; whatever G15 found for Alice and Allied Assault, each as its own commit and scene | `gltest edge drawarrays points`; **gate 8.6** game by game |
-| G17 | For the first Unreal renderer: `glGenTextures`, `glTexParameteri`, `glMultMatrixf`, `glFlush`, `wglShareLists` across windows, the select-mode calls accepted; pixel format selection for its 24/32/8 and 16/16/0 requests checked with `gltest pf` | Unreal and Unreal Tournament with the 432-level renderer. G15: the owner's Unreal Tournament carries the later renderer and Unreal is not supplied, so no owner's binary runs the 432 renderer: the step's entry points go into G18's run of the later one |
-| G18 | `GL_EXT_texture_env_combine` (and `GL_ARB_texture_env_combine` under the same test): `ffmap` from combine state, new key fields where D3D has no form, units 3 and 4, `GL_EXT_texture_lod_bias`, fog with multitexture, `GL_EXT_secondary_color` only if G15 shows the shipped renderer needs it (G15: the owner's renderer looks for it, behind `UseVertexSpecular`, optional) | `make test` (interpreter), `gl-gpu` and `gltest combine mtex4 lodbias`; **gate 8.7** |
+| G17 | For the first Unreal renderer: `glGenTextures`, `glTexParameteri`, `glMultMatrixf`, `glFlush`, `wglShareLists` across windows, the select-mode calls accepted; pixel format selection for its 24/32/8 and 16/16/0 requests checked with `gltest pf` | Unreal and Unreal Tournament with the 432-level renderer. G15: the owner's Unreal Tournament carries the later renderer and Unreal is not supplied, so no owner's binary runs the 432 renderer: the step's entry points go into G18's run of the later one. **Done with G18 (2026-11-16)**: the later renderer's intro and botmatch log no stub line, so every entry it calls is implemented (`glGenTextures`, `glTexParameteri`, `glMultMatrixf` and `glFlush` are since G5-G9; which of them it calls waits for the census) and the selection-mode entries are not called outside the editor; it creates one context at a time, so `wglShareLists` across windows is not reached by the game (`gltest share` covers `DrvShareLists`); its 24/32/8 and 16/16/0 requests get formats 1 and 3 |
+| G18 | `GL_EXT_texture_env_combine` (and `GL_ARB_texture_env_combine` under the same test): `ffmap` from combine state, new key fields where D3D has no form, units 3 and 4, `GL_EXT_texture_lod_bias`, fog with multitexture, `GL_EXT_secondary_color` only if G15 shows the shipped renderer needs it (G15: the owner's renderer looks for it, behind `UseVertexSpecular`, optional) | `make test` (interpreter), `gl-gpu` and `gltest combine mtex4 lodbias`; **gate 8.7**. **Done 2026-11-16** (commits ccf496a to 7f772c2). The mapping (`gl/tex.c` `gl_tex_combine_stage`): sources TEXTURE, CONSTANT (the unit's environment colour), PRIMARY_COLOR, PREVIOUS are the stage arguments TEXTURE, CONSTANT, DIFFUSE, CURRENT, the operands their COMPLEMENT and ALPHAREPLICATE modifiers; REPLACE, MODULATE, ADD, ADD_SIGNED, SUBTRACT, INTERPOLATE are SELECTARG1, MODULATE, ADD, ADDSIGNED, SUBTRACT, LERP (Arg2 as arg0); scale 2 and 4 of MODULATE and scale 2 of ADD_SIGNED are MODULATE2X, MODULATE4X, ADDSIGNED2X. **New key fields where Direct3D has no form** (`ffps_stage`, `FF_KEY_VERSION` 6, all 0 for Direct3D, test_ffkeys' digest 1db68e48 unchanged): `cshift`/`ashift` (the result times 2 or 4 before the saturation: every other function's scale), `carg3`/`aarg3` with the operations `FF_TOP_GL_ADD4` and `FF_TOP_GL_ADD4SIGNED` (combine4's sums of two products) and the selectors `FF_TA_GL_ZERO` and `FF_TA_GL_TEX0 + n` (combine4's GL_ZERO and GL_TEXTUREn_ARB), taken only from a stage marked `ff_tss.gl`. U16: the per-stage constant, LERP's operand order and the shift before the saturation behave as the extension needs in the interpreter, in the NV50 code and on the card. Tests: `test_ff` (1125 scaled and 88 OpenGL operation cases against the reference; `test_ff_nv50`; `shader-gpu ff` on the card, 72289 checks), `test_gl_combine` (26494 random two-unit environments against a reference from the extensions' text), `test_gl_texlod`; `gl-gpu combine combine4 lodbias texlod edge` 144 checks on card B, the whole `gl-gpu` 855; `gltest` 1025 checks (1026 at 16 bpp) with the seven rows reported; `gl-ref` 560 checks; 0 failures. **Different from the text**: no `mtex4`: two units stay (Unreal Tournament runs with two; a third and fourth change the immediate layout and the array binding, which the lighting and coordinate-generation work of G12/G21 is changing at the same time: after it, with one-pass fog as the reason). `GL_EXT_secondary_color` is not offered: the renderer runs without it (`UseVertexSpecular` falls back). Added beyond the text: `GL_SGIS_texture_lod` and `GL_EXT_texture_edge_clamp` (the renderer sets `GL_TEXTURE_MAX_LEVEL` and `GL_CLAMP_TO_EDGE` unasked), `glGetTexEnv`, a log line for the first GL error of each entry and for each new pixel program's stages. Unreal Tournament: `docs/compat.md`; gate 8.7's evidence in `docs/hw/STATUS.md` |
 | G19 | For Serious Sam: table-driven `glGet*`, `glIsEnabled`, `glGetTexEnviv`, `glGetTexLevelParameteriv`, `glPixelStorei`, `glFrontFace`, `glTexEnvi`, luminance and luminance-alpha textures, the texture matrix, polygon mode point and line with their offsets, `wglGetSwapIntervalEXT` | `gltest get lum texmat pixelstore` |
 | G20 | The depth read-back inside a frame: measured with the demo; then either left, or `GL_NV_occlusion_query` over the 3D class's sample counter (checked against Mesa's `nv50_query_hw.c`, first on the card) | `gl-gpu query`, `gltest query`; **gate 8.8** |
 | G21 | For Unreal Tournament 2003, in the order G15's census gives: GL lighting and materials in `ffvs.c` (new key bits, the interpreter, the card), texture coordinate generation, cube maps, `GL_ARB_texture_env_dot3`, precompressed S3TC and the encoder per D6, a vertex-buffer extension only if the game refuses without. G15's strings put first `GL_EXT_bgra` with `glDrawRangeElements` (without them the renderer does not start), then the ARB combine (G18), cube maps, lighting, coordinate generation and the texture matrix; dot3 and a buffer extension are not needed by the demo, S3TC is optional | each with its scenes on the host, the card and in the guest: `light texgen cube dot3 s3tc` |
@@ -1249,10 +1287,10 @@ Nothing is measured. The reasoning:
 | U10 | Which timedemos the owner's copies hold (`demo1.dm2`, `four.dm_68` or `demo001`, `checkpoint`) and that Wolfenstein's single player can replay a demo | the games' sources and common use | the owner's copies at each gate; where no demo exists the gate is the level played by the owner. **G15, 2026-11-15**: the owner's Wolfenstein 1.0 holds no demo (none in its six pk3 files): `checkpoint` comes with the multiplayer patch |
 | U11 | The published sources match what the retail executables call | section 14 | the stubs' log lines in the gate runs. **G15** for Wolfenstein 1.0 against the 1.41 source: the retail binaries look for fewer extensions (no `GL_S3_s3tc`; the multiplayer no `GL_NV_fog_distance`) |
 | U12 | Elite Force, Soldier of Fortune II, Alice and Allied Assault load `opengl32` and choose pixel formats as Quake III does, and use the entry points and extensions 5.3 assumes | the engine family | G15 (strings and imports), the census at gate 8.6 |
-| U13 | Which OpenGLDrv the owner's Unreal and Unreal Tournament copies carry, and what the later one calls | the 432 source; the community continuation's file as an upper bound | G15, the census at gate 8.7. **G15, 2026-11-15**: Unreal Tournament carries the later renderer (linked 2002-09-07), its 13 extensions in 5.3; what it calls is the census's; Unreal is not supplied |
+| U13 | Which OpenGLDrv the owner's Unreal and Unreal Tournament copies carry, and what the later one calls | the 432 source; the community continuation's file as an upper bound | G15, the census at gate 8.7. **G15, 2026-11-15**: Unreal Tournament carries the later renderer (linked 2002-09-07), its 13 extensions in 5.3; what it calls is the census's; Unreal is not supplied. **G18, 2026-11-16**: it runs; what it sets beyond what it finds: `GL_TEXTURE_MAX_LEVEL`, `GL_CLAMP_TO_EDGE` (5.3) |
 | U14 | Serious Sam's retail engines call what Serious Engine 1.10 calls | the 1.10 source | G15, the census at gate 8.8 |
 | U15 | Unreal Tournament 2003's OpenGL renderer: what it requires (S3TC, combine, a vertex-buffer or program extension), that it runs under Windows 98 SE in OpenGL mode, and that its benchmark runs with it | common knowledge only | G15; a first census run early, on the driver of gate 8.4, so that G21's order is known long before it starts. **G15, 2026-11-15, for the demo 2206**: it requires `GL_EXT_bgra` (and, by its strings' order, `glDrawRangeElements`); S3TC, combine3/4 and vertex buffers are optional; it names no program extension (5.3). Running under Windows 98 SE and the census are open |
-| U16 | The per-stage constant argument, `LERP` and `DOTPRODUCT3` of the pixel key behave as GL's combine needs (operand order, the bias and scale of DOT3) | `shader/frontend/keys.h`, `FF.md` | G18's host tests against the extension's text, then the card |
+| U16 | The per-stage constant argument, `LERP` and `DOTPRODUCT3` of the pixel key behave as GL's combine needs (operand order, the bias and scale of DOT3) | `shader/frontend/keys.h`, `FF.md` | G18's host tests against the extension's text, then the card. **Settled 2026-11-16**: they do (the G18 row of section 8); DOTPRODUCT3 is not used yet (no game names `GL_ARB_texture_env_dot3`) |
 | U17 | The 3D class's sample counter gives exact counts on this card with the HAL's and the ICD's contexts switching | Mesa `nv50_query_hw.c` | `gl-gpu query` |
 | U18 | Which demos and benchmarks the added games' copies hold | common use | the owner's copies at each gate; a fixed scene with the frame counter otherwise |
 

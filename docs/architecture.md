@@ -1558,6 +1558,31 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   colour, end, 1/(end - start) and density are the pixel program's
   constants. Direct3D's keys never carry the two new fields
   (test_ffkeys' digest of what Direct3D's states compile to).
+- **The combine environment** (G18, 2026-11-16;
+  GL_EXT/ARB_texture_env_combine, GL_NV_texture_env_combine4). A unit in
+  `GL_COMBINE` mode keeps its functions, sources, operands and scales
+  (`struct gl_combine`, tex.c) and `gl_tex_combine_stage` turns them
+  into its texture stage: the sources are the stage arguments (TEXTURE,
+  the unit's environment colour as the stage's CONSTANT, the primary
+  colour as DIFFUSE, PREVIOUS as CURRENT), the operands the COMPLEMENT
+  and ALPHAREPLICATE modifiers, the functions Direct3D's operations
+  (SELECTARG1, MODULATE, ADD, ADDSIGNED, SUBTRACT, LERP with GL's Arg2
+  as arg0), a scale the 2X and 4X operations where Direct3D has them.
+  Where it has none the pixel key has OpenGL's fields, 0 for Direct3D:
+  a stage's colour and alpha shift (the result times 2 or 4 before the
+  saturation), a fourth argument with two operations (combine4's
+  Arg0 Arg1 + Arg2 Arg3 and its signed form) and two selectors (zero;
+  another stage's texture), taken only from a stage that says it is
+  OpenGL's (`ff_tss.gl`). `GL_EXT_texture_lod_bias` is the unit's bias in
+  the TSC entry of whatever texture it samples; `GL_SGIS_texture_lod`'s
+  base and maximum level are the TIC entry's first and last level, its
+  clamps the TSC's.
+- **Errors in the log** (G18): every generated entry leaves its number
+  in `gl_entry_cur`, and `gl_error` logs the first GL error of each entry
+  and process with the entry's name (an enumerated argument with its
+  values); `draw.c` logs each new pixel program's stages. A game's log
+  thus shows what it asked that gl/ refused and which environments it
+  set.
   `glHint` keeps every GL 1.1 target and follows none (fog per pixel,
   perspective-correct interpolation whatever it says), logging a mode
   not followed once.

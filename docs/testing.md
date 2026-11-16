@@ -139,6 +139,23 @@ in this order:
      and for point minification, the driver's forced level through the
      fake's `gl_os.aniso`), `test_gl_state` also glHint's log line for a
      mode gl/ does not follow.
+     G18: `test_gl_combine` (the combine environment's state of each
+     unit, glTexEnv and glGetTexEnv of every parameter, the errors, all
+     of it refused without the extensions; which stage operation and
+     shift each function takes at each scale; 26494 random environments
+     on one and two units, combine4 among them, over the six base
+     formats through `ffmap.c`, the key builder and the pixel program in
+     the interpreter against a reference written from the extensions'
+     text; Unreal Tournament's three environments; the LOD bias's state
+     and the TSC field a draw binds for each unit), `test_gl_texlod`
+     (`GL_SGIS_texture_lod`'s four parameters, completeness under a base
+     and a maximum level, the TIC entry's first and last level and the
+     TSC's clamp; `GL_CLAMP_TO_EDGE` in the TSC, also under
+     `GL_OPT_CLAMP_SPEC`), `test_gl_table` also the log line of the
+     first GL error of an entry. `test_ff` and `test_ff_nv50` run the
+     pixel generator's OpenGL fields since G18: every operation at every
+     pair of stage shifts (1125 cases) and the two four-argument
+     operations over every selector (88 cases) against the reference.
 3. The golden MMIO traces: `mmt2trace.py check core/tests/traces
    build/traces` ("mmt2trace: 6 golden traces match"), then the
    self-tests of `mmt2trace.py` and `nvapeek2dump.py`.
@@ -217,7 +234,7 @@ first failure:
 | C2 | `shader-gpu comp render write2d exhaust stale` | colour compression tags |
 | C4 | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
 | Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
-| phase 8 G1, G5, G8, G9, G10 | `gl-gpu` | gl/ on the card: the GL scenes `basic`, `xform`, `raster`, `read` (with G9's `read/depth`, `read/stencil`), `tex`, G8's `arrays`, `cva`, `mtex`, `envadd`, `clip`, `stencil`, `bgra`, G9's `lists` and `compat` and G10's `fog`, `fogdist`, `aniso` at 64x48 and 67x53 BGRA8 (d24s8) and 67x53 B5G6R5 (d16), then `present`, then `tex/wrap` under `GL_OPT_CLAMP_SPEC`, then `aniso` under the forced anisotropy 16 (2.6) |
+| phase 8 G1, G5, G8, G9, G10, G18 | `gl-gpu` | gl/ on the card: the GL scenes `basic`, `xform`, `raster`, `read` (with G9's `read/depth`, `read/stencil`), `tex`, G8's `arrays`, `cva`, `mtex`, `envadd`, `clip`, `stencil`, `bgra`, G9's `lists` and `compat`, G10's `fog`, `fogdist`, `aniso` and G18's `combine`, `combine4`, `lodbias`, `texlod`, `edge` at 64x48 and 67x53 BGRA8 (d24s8) and 67x53 B5G6R5 (d16), then `present`, then `tex/wrap` under `GL_OPT_CLAMP_SPEC`, then `aniso` under the forced anisotropy 16 (2.6) |
 
 It ends with **`hw tests passed`** (2 min with gl-gpu, 2026-11-15). `shader-gpu bw` and `zconv time` stay
 out: they print numbers that move with host load and judge nothing. A
@@ -478,6 +495,35 @@ same day) failed on card B before gl/ cleared new buffers: the quad at
 window depth 0 on 5 of 3072 and 688 of 3551 pixels (stale VRAM in the
 Z32_FLOAT buffer, docs/hw/3d.md).
 
+G18's groups (written 2026-11-16; first run on card B the same day:
+`gl-gpu combine combine4 lodbias` 105 checks and `gl-gpu texlod edge` 39
+in the three configurations, 0 failures at the first run of each; `make
+hw-test` with them, `gl-gpu` 855 checks): `combine`
+(GL_EXT/ARB_texture_env_combine: `functions`, the six functions at every
+pair of colour and alpha scales on one unit; `sources`, the four sources
+through the four colour and two alpha operands as REPLACE's Arg0,
+INTERPOLATE's Arg2 and ADD_SIGNED's Arg1 on unit 1; `units`, four
+two-unit environments, Unreal Tournament's and Serious Sam's modulate at
+twice among them, on six base format pairs; `fog`, linear fog after two
+combining units; `state`; each picture also blended by its alpha, so
+that alpha shows at 16 bpp), `combine4` (GL_NV_texture_env_combine4:
+`add`, GL_ADD and GL_ADD_SIGNED of four arguments with GL_ZERO and the
+other unit's texture as sources, Unreal Tournament's fog-map
+environment; `state`), `lodbias` (GL_EXT_texture_lod_bias: `max`,
+caps.c's limit and the chain's last and first level at the largest bias
+either way; `levels`, the level a 2:1 and a 4:1 footprint samples under
+ten biases; `units`, each unit's own bias on one texture; `state`),
+`texlod` (GL_SGIS_texture_lod: `max-level`, a chain of levels 0 to 3
+incomplete, complete under a maximum level of 3, 1 and 0; `base-level`,
+the levels counted from level 2, a texture without levels 0 and 1;
+`clamp`, the least and largest level of detail; `state`), `edge`
+(`clamp`: GL_CLAMP_TO_EDGE on s, t and both, NEAREST and LINEAR). The
+models are written from the extensions' text and pass on the host's Mesa
+(`gl-ref`: 560 checks, 0 failures, 40 known differences, none in these
+groups). The seven rows are in `caps.c` since 2026-11-16. The scenes'
+check of `GL_EXTENSIONS` (`basic/errors`) allows 511 bytes since G18
+(255 before).
+
 ### 2.7 gl-ref
 
 `build/gl-ref [group|group/name ...]` (`make gl-ref-check`; not in `make
@@ -545,7 +591,7 @@ Built by `make win98` into `build/win98/<tool>/`, packaged into
 | `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | nvinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
 | `dispprobe` | where the display start lives in the VBE modes and how vertical blank looks (registers diffed around VBE 4F07, the line counter, port 3DA) | none; `write`, `enc`, `enc8`, `enc16`, `show`. The screen jumps by 64 and 128 lines for a moment | research tool of phase 3 H3 (2026-11-02) |
 | `gldemo` | a visible GL program for the swap, modes, swap interval and gamma (steps G6, G7); checks four marks of its own picture on the screen once a second | `[WxH] [full[=WxHxBPP]] [interval=N] [gamma=G] [secs=N] [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N]` | lines `gldemo: ok`/`FAIL`/`info`, `gldemo: done: N failure(s)`; through `tools/vm/glrun.sh gldemo ...` |
-| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI (phase 8 step G2, docs/plans/opengl-plan.md section 6): the scenes of `gl/tests/scenes.c` (`basic`, `xform`, `raster`, `read`, since G5 `tex`, since G8 `arrays`, `cva`, `mtex`, `envadd`, `clip`, `stencil`, `bgra`, since G9 `lists` and `compat` (what a game needs beyond GL) and `read`'s depth and stencil scenes, whose extension entries come from `wglGetProcAddress`, which gives only reported ones: the rows are in `caps.c` since 2026-11-16, and a later step's pending row is run on a build that carries it; since G10 `fog`, `fogdist` and `aniso` (their rows in `caps.c` since 2026-11-16), the aniso models taking the tab's anisotropy as `SETTINGS_GET` finds it, and `basic/fresh` first on each window) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI; `share` (G5): `wglShareLists` of a fresh context, each context drawing the other's textures, a deletion in one seen in the other, a context with a texture name of its own refused; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp); `aniso:forced` (G10): the tab's anisotropy set to 16, the `aniso` group judged with it, the settings put back | none: every scene group, `pf`, `swap`, `share`; a group or `group/name`; `pf`, `swap`, `share`, `crash`, `generic`, `aniso:forced`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | `basic xform raster read pf` 393 lines, 352 checks, 0 failures at 32 bpp; `bpp=16` 362 checks, 0 failures; none (after `ddtest`, as the third channel beside GDI's and DirectDraw's) 361 checks, 0 failures; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8`: 0 failures (2026-11-15, the VM, card B); G5 (2026-11-15): `tex share` 76 checks, `bpp=16 tex share` 77, none 434 checks, `bpp=16` 435, 0 failures (with `GL_MAX_TEXTURE_SIZE` reported); G8 (2026-11-16, the six G8 rows reported): `arrays cva mtex envadd clip stencil bgra` 129 checks, `bpp=16` 130, none 715 checks, `bpp=16` 716, 0 failures; G9 (2026-11-16, with `read/depth`, `read/stencil`, `lists`, `compat`): `compat mtex lists` 60 checks, none 777 checks, `bpp=16` 778, 0 failures; G10 (2026-11-16, its three rows reported): `fog fogdist aniso` 96 checks, `bpp=16` 97, `aniso:forced` 31 and 32 (the tab's anisotropy put back), `basic/fresh` 14 and 15, none 881 checks, `bpp=16` 882, 0 failures |
+| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI (phase 8 step G2, docs/plans/opengl-plan.md section 6): the scenes of `gl/tests/scenes.c` (`basic`, `xform`, `raster`, `read`, since G5 `tex`, since G8 `arrays`, `cva`, `mtex`, `envadd`, `clip`, `stencil`, `bgra`, since G9 `lists` and `compat` (what a game needs beyond GL) and `read`'s depth and stencil scenes, whose extension entries come from `wglGetProcAddress`, which gives only reported ones: the rows are in `caps.c` since 2026-11-16, and a later step's pending row is run on a build that carries it; since G10 `fog`, `fogdist` and `aniso` (their rows in `caps.c` since 2026-11-16), the aniso models taking the tab's anisotropy as `SETTINGS_GET` finds it, and `basic/fresh` first on each window) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI; `share` (G5): `wglShareLists` of a fresh context, each context drawing the other's textures, a deletion in one seen in the other, a context with a texture name of its own refused; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp); `aniso:forced` (G10): the tab's anisotropy set to 16, the `aniso` group judged with it, the settings put back | none: every scene group, `pf`, `swap`, `share`; a group or `group/name`; `pf`, `swap`, `share`, `crash`, `generic`, `aniso:forced`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | `basic xform raster read pf` 393 lines, 352 checks, 0 failures at 32 bpp; `bpp=16` 362 checks, 0 failures; none (after `ddtest`, as the third channel beside GDI's and DirectDraw's) 361 checks, 0 failures; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8`: 0 failures (2026-11-15, the VM, card B); G5 (2026-11-15): `tex share` 76 checks, `bpp=16 tex share` 77, none 434 checks, `bpp=16` 435, 0 failures (with `GL_MAX_TEXTURE_SIZE` reported); G8 (2026-11-16, the six G8 rows reported): `arrays cva mtex envadd clip stencil bgra` 129 checks, `bpp=16` 130, none 715 checks, `bpp=16` 716, 0 failures; G9 (2026-11-16, with `read/depth`, `read/stencil`, `lists`, `compat`): `compat mtex lists` 60 checks, none 777 checks, `bpp=16` 778, 0 failures; G10 (2026-11-16, its three rows reported): `fog fogdist aniso` 96 checks, `bpp=16` 97, `aniso:forced` 31 and 32 (the tab's anisotropy put back), `basic/fresh` 14 and 15, none 881 checks, `bpp=16` 882, 0 failures; G18 (2026-11-16, its seven rows reported): `combine combine4 lodbias` 108 checks, `bpp=16` 109, `texlod edge` 42 and 43, none 1025 checks, `bpp=16` 1026, `aniso:forced` 31, 0 failures |
 | `glprobe` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD (phase 8 step G0), changes nothing: `OPENGL32.DLL`'s and `GDI32.DLL`'s version resources and where the ICD loader's strings (`OpenGLdrivers`, the `Drv*` names, `wgl*PixelFormat`) sit in their bytes; `QUERYESCSUPPORT` for 0x1100-0x1102 with two of nv50.drv's escapes as controls; the `OpenGLdrivers` keys and SYSTEM.INI/WIN.INI sections; every pixel format GDI describes on a `CS_OWNDC` window and `ChoosePixelFormat` for two game requests; a context on the generic format with the four `glGetString` strings and `wglGetProcAddress` of extension entry points; `GetRandomRgn(SYSRGN)` with the window, client and DC origin beside it, half covered, a quarter covered, uncovered; the time of `GetClientRect`+`ClientToScreen`, `GetRandomRgn`+`GetRegionData` and `GET_INFO`. Lines also in `C:\GLPROBE.TXT`; `done: N failure(s)` counts calls that failed (`FAIL` lines), not answers such as "absent" | none | new, not run yet |
 | `nvinfo` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; output on the console and `NVINFO.TXT` | `/hold` keeps it loaded 60 s | for a guest without the installed driver: with the driver installed it loads a second copy |
 | `vbetest` | `drv16/vbe.c`'s mode list from a Win16 app through DPMI; sets no mode | none; built only with `make -C tools/win98 vbetest` | 27 LFB modes, VBE 3.00 (2026-11-01) |
