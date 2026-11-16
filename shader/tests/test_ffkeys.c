@@ -50,7 +50,8 @@ static void test_layout(void)
     static const struct field st[] = {
         FIELD(ffps_stage, cop), FIELD(ffps_stage, carg0), FIELD(ffps_stage, carg1), FIELD(ffps_stage, carg2),
         FIELD(ffps_stage, aop), FIELD(ffps_stage, aarg0), FIELD(ffps_stage, aarg1), FIELD(ffps_stage, aarg2),
-        FIELD(ffps_stage, result_temp), FIELD(ffps_stage, tex), FIELD(ffps_stage, proj), FIELD(ffps_stage, bump)
+        FIELD(ffps_stage, result_temp), FIELD(ffps_stage, tex), FIELD(ffps_stage, proj), FIELD(ffps_stage, bump),
+        FIELD(ffps_stage, cshift), FIELD(ffps_stage, ashift), FIELD(ffps_stage, carg3), FIELD(ffps_stage, aarg3)
     };
     static const struct field ps[] = {
         FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),

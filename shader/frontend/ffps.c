@@ -59,7 +59,12 @@ static struct ir_src arg(struct psctx *p, u32 i, u32 a)
     case FF_D3DTA_SPECULAR: s = in_specular(p); break;
     case FF_D3DTA_TEMP:     s = ffg_t(p->temp); break;
     case FF_D3DTA_CONSTANT: s = ffg_c(FFPS_C_TSSCONST((s32)i)); break;
-    default:                s = ffg_t(p->cur); break;
+    case FF_TA_GL_ZERO:     /* OpenGL's (keys.h): 0, its complement 1 */
+        return ffg_l1(a & FF_D3DTA_COMPLEMENT ? 1.0f : 0.0f);
+    case FF_D3DTA_CURRENT:  s = ffg_t(p->cur); break;
+    default:                /* OpenGL's FF_TA_GL_TEX0 + n: stage n's texture */
+        s = texval(p, (a & FF_D3DTA_SELECTMASK) - FF_TA_GL_TEX0);
+        break;
     }
     if (a & FF_D3DTA_ALPHAREPLICATE) s = ffg_rep(s, FFG_W);
     if (a & FF_D3DTA_COMPLEMENT) s.mod = IR_SMOD_COMP;
@@ -78,10 +83,11 @@ static struct ir_src plain(struct psctx *p, struct ir_src s)
 
 /*
  * One D3DTOP into res (mask .xyz for colour, .w for alpha). a0..a2 are
- * the evaluated arguments. Every result is saturated.
+ * the evaluated arguments. Every result is saturated, after `shift` more
+ * doublings (OpenGL's RGB and alpha scale, keys.h cshift; 0: Direct3D).
  */
 static void top(struct psctx *p, u32 i, u32 op, u32 mask, s32 res,
-                struct ir_src a0, struct ir_src a1, struct ir_src a2)
+                struct ir_src a0, struct ir_src a1, struct ir_src a2, struct ir_src a3, u32 shift)
 {
     struct ffg *g = &p->g;
     struct ir_dst d = ffg_dt(res, mask);
@@ -138,10 +144,22 @@ static void top(struct psctx *p, u32 i, u32 op, u32 mask, s32 res,
     }
     case FF_D3DTOP_MULTIPLYADD: in = ffg_op(g, IR_OP_MAD, d, a1, a2, a0); break;   /* a1 * a2 + a0 */
     case FF_D3DTOP_LERP:        in = ffg_op(g, IR_OP_LRP, d, a0, a1, a2); break;   /* a0 * a1 + (1 - a0) * a2 */
+    case FF_TOP_GL_ADD4:
+    case FF_TOP_GL_ADD4SIGNED: {        /* OpenGL's: a0 * a1 + a2 * a3 (- 0.5) */
+        s32 t = ffg_temp(g);
+        ffg_op2(g, IR_OP_MUL, ffg_dt(t, mask), a0, a1);
+        if (op == FF_TOP_GL_ADD4) {
+            in = ffg_op(g, IR_OP_MAD, d, a2, a3, ffg_t(t));
+        } else {
+            ffg_op(g, IR_OP_MAD, ffg_dt(t, mask), a2, a3, ffg_t(t));
+            in = ffg_op2(g, IR_OP_ADD, d, ffg_t(t), ffg_l1(-0.5f));
+        }
+        break;
+    }
     default:
         break;      /* DISABLE, BUMPENVMAP(LUMINANCE): no result */
     }
-    (void)in;
+    if (in && shift) in->dst.shift = (s8)(in->dst.shift + (s8)shift);
 }
 
 static void sample(struct psctx *p, u32 i)
@@ -208,8 +226,9 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
     }
     for (i = 0; i < k->nstages; i++) {
         const struct ffps_stage *st = &k->st[i];
-        if (st->cop < FF_D3DTOP_SELECTARG1 || st->cop > FF_D3DTOP_LERP || st->aop > FF_D3DTOP_LERP ||
-            st->tex >= IR_TEX_COUNT || st->tex == IR_TEX_1D || st->bump > FFPS_BUMP_LUM) {
+        if (st->cop < FF_D3DTOP_SELECTARG1 || st->cop > FF_TOP_LAST || st->aop > FF_TOP_LAST ||
+            st->tex >= IR_TEX_COUNT || st->tex == IR_TEX_1D || st->bump > FFPS_BUMP_LUM || st->cshift > 2 ||
+            st->ashift > 2) {
             ir_module_fini(m);
             return sh_diag_set(diag, SH_ERR_ARG, ~0u, "ffps: stage %u key fields out of range", i);
         }
@@ -258,9 +277,11 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
         if (st->cop == FF_D3DTOP_BUMPENVMAP || st->cop == FF_D3DTOP_BUMPENVMAPLUMINANCE)
             continue;           /* only perturbs the next stage's coordinates */
         /* both ops read the stage inputs before the stage writes its result */
-        top(&p, i, st->cop, IR_MASK_XYZ, res, arg(&p, i, st->carg0), arg(&p, i, st->carg1), arg(&p, i, st->carg2));
+        top(&p, i, st->cop, IR_MASK_XYZ, res, arg(&p, i, st->carg0), arg(&p, i, st->carg1), arg(&p, i, st->carg2),
+            arg(&p, i, st->carg3), st->cshift);
         if (st->aop)
-            top(&p, i, st->aop, IR_MASK_W, res, arg(&p, i, st->aarg0), arg(&p, i, st->aarg1), arg(&p, i, st->aarg2));
+            top(&p, i, st->aop, IR_MASK_W, res, arg(&p, i, st->aarg0), arg(&p, i, st->aarg1), arg(&p, i, st->aarg2),
+                arg(&p, i, st->aarg3), st->ashift);
         ffg_mov(g, ffg_dt(dst, st->aop ? IR_MASK_XYZW : IR_MASK_XYZ), ffg_t(res));
     }
 

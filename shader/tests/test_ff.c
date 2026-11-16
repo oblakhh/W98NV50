@@ -492,8 +492,9 @@ static void ref_vs(const struct scene *sc, const struct vin *v, struct vout *o)
 
 struct pin { float diffuse[4], specular[4], tc[8][4], fog, pos[4]; };   /* pos: window x y z, 1 / w */
 
-static int top_args(u32 op)    /* bit0 arg1, bit1 arg2, bit2 arg0 */
+static int top_args(u32 op)    /* bit0 arg1, bit1 arg2, bit2 arg0, bit3 arg3 */
 {
+    if (op == FF_TOP_GL_ADD4 || op == FF_TOP_GL_ADD4SIGNED) return 15;
     if (op == FF_D3DTOP_SELECTARG1) return 1;
     if (op == FF_D3DTOP_SELECTARG2) return 2;
     if (op == FF_D3DTOP_MULTIPLYADD || op == FF_D3DTOP_LERP) return 7;
@@ -501,12 +502,13 @@ static int top_args(u32 op)    /* bit0 arg1, bit1 arg2, bit2 arg0 */
     return 0;
 }
 
-static int uses_tex(u32 op, u32 a0, u32 a1, u32 a2)
+static int uses_tex4(u32 op, u32 a0, u32 a1, u32 a2, u32 a3)
 {
     int m = top_args(op);
     if (op == FF_D3DTOP_BLENDTEXTUREALPHA || op == FF_D3DTOP_BLENDTEXTUREALPHAPM ||
         op == FF_D3DTOP_BUMPENVMAP || op == FF_D3DTOP_BUMPENVMAPLUMINANCE) return 1;
-    return ((m & 4) && (a0 & 15) == 2) || ((m & 1) && (a1 & 15) == 2) || ((m & 2) && (a2 & 15) == 2);
+    return ((m & 4) && (a0 & 15) == 2) || ((m & 1) && (a1 & 15) == 2) || ((m & 2) && (a2 & 15) == 2) ||
+           ((m & 8) && (a3 & 15) == 2);
 }
 
 struct pstate {
@@ -552,19 +554,33 @@ static void ref_arg(struct pstate *p, int i, u32 a, float out[4])
     case FF_D3DTA_SPECULAR: s = p->in->specular; break;
     case FF_D3DTA_TEMP: s = p->temp; break;
     case FF_D3DTA_CONSTANT: s = p->sc->tss_const[i]; break;
-    default: s = p->cur; break;
+    case FF_TA_GL_ZERO: set4(t, 0, 0, 0, 0); s = t; break;    /* an OpenGL stage's (ref_ps maps it for Direct3D) */
+    case FF_D3DTA_CURRENT: s = p->cur; break;
+    default:                            /* an OpenGL stage's: the texture of stage (selector - 8) */
+        if (p->sampled[(a & 15) - 8]) s = p->tex[(a & 15) - 8]; else { set4(t, 0, 0, 0, 1); s = t; }
+        break;
     }
     memcpy(out, s, 16);
     if (a & FF_D3DTA_ALPHAREPLICATE) out[0] = out[1] = out[2] = out[3];
     if (a & FF_D3DTA_COMPLEMENT) for (k = 0; k < 4; k++) out[k] = 1.0f - out[k];
 }
 
-/* D3D9 SDK D3DTEXTUREOP, per component c */
+/* OpenGL's scale of the result being computed (ff_tss.colorshift,
+ * alphashift): times 2^ref_shift before the saturation; 0 for Direct3D */
+static u32 ref_shift;
+
+static float ref_a3[4];           /* the fourth argument of the operation being computed (FF_TOP_GL_ADD4) */
+
+/* D3D9 SDK D3DTEXTUREOP, per component c; the two OpenGL operations from
+ * GL_NV_texture_env_combine4's table */
 static float ref_top(struct pstate *p, int i, u32 op, int c, const float *a0, const float *a1, const float *a2)
 {
     const float *tex = p->sampled[i] ? p->tex[i] : NULL;
     float ta = tex ? tex[3] : 1.0f, r;
+    u32 shift = op == FF_D3DTOP_MODULATE2X || op == FF_D3DTOP_MODULATE4X || op == FF_D3DTOP_ADDSIGNED2X ? 0 : ref_shift;
     switch (op) {
+    case FF_TOP_GL_ADD4: r = a0[c] * a1[c] + a2[c] * ref_a3[c]; break;
+    case FF_TOP_GL_ADD4SIGNED: r = a0[c] * a1[c] + a2[c] * ref_a3[c] - 0.5f; break;
     case FF_D3DTOP_SELECTARG1: r = a1[c]; break;
     case FF_D3DTOP_SELECTARG2: r = a2[c]; break;
     case FF_D3DTOP_MODULATE: r = a1[c] * a2[c]; break;
@@ -592,7 +608,7 @@ static float ref_top(struct pstate *p, int i, u32 op, int c, const float *a0, co
     case FF_D3DTOP_LERP: r = a0[c] * a1[c] + (1 - a0[c]) * a2[c]; break;
     default: r = 0; break;
     }
-    return sat(r);
+    return sat(r * (float)(1u << shift));
 }
 
 static int ref_discarded;               /* ref_ps: the colour key discarded the pixel */
@@ -607,22 +623,40 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
     memcpy(p.cur, in->diffuse, 16);
     ref_discarded = 0;
     /* the cascade ends at the first disabled colour op */
-    for (n = 0; n < 8; n++) if (s->tss[n].colorop < 2 || s->tss[n].colorop > 26) break;
+#define LASTOP(t) ((t)->gl ? (u32)FF_TOP_LAST : 26u)     /* an OpenGL stage has two operations more */
+    for (n = 0; n < 8; n++) if (s->tss[n].colorop < 2 || s->tss[n].colorop > LASTOP(&s->tss[n])) break;
     /* which stages sample: an op (colour, or alpha unless DOTPRODUCT3/bump own the stage) reads the texture */
     for (i = 0; i < n; i++) {
         const struct ff_tss *t = &s->tss[i];
-        int need = uses_tex(t->colorop, t->colorarg0, t->colorarg1, t->colorarg2);
+        int need = uses_tex4(t->colorop, t->colorarg0, t->colorarg1, t->colorarg2, t->colorarg3);
         if (t->colorop != FF_D3DTOP_DOTPRODUCT3 && t->colorop != FF_D3DTOP_BUMPENVMAP &&
-            t->colorop != FF_D3DTOP_BUMPENVMAPLUMINANCE && t->alphaop >= 2 && t->alphaop <= 26 &&
+            t->colorop != FF_D3DTOP_BUMPENVMAPLUMINANCE && t->alphaop >= 2 && t->alphaop <= LASTOP(t) &&
             t->alphaop != FF_D3DTOP_BUMPENVMAP && t->alphaop != FF_D3DTOP_BUMPENVMAPLUMINANCE &&
             t->alphaop != FF_D3DTOP_PREMODULATE)
-            need |= uses_tex(t->alphaop, t->alphaarg0, t->alphaarg1, t->alphaarg2);
+            need |= uses_tex4(t->alphaop, t->alphaarg0, t->alphaarg1, t->alphaarg2, t->alphaarg3);
         if (i > 0 && s->tss[i - 1].colorop == FF_D3DTOP_PREMODULATE) need = 1;
         if (need && s->tex_target[i]) {
             /* a bump stage without a texture was turned into SELECTARG1 */
             u32 pop = i > 0 && s->tex_target[i - 1] ? s->tss[i - 1].colorop : 0;
             ref_sample(&p, i, pop == FF_D3DTOP_BUMPENVMAP ? 1 : pop == FF_D3DTOP_BUMPENVMAPLUMINANCE ? 2 : 0);
         }
+    }
+    /* an OpenGL stage's argument naming another stage's texture has that stage sample */
+    for (i = 0; i < n; i++) {
+        const struct ff_tss *t = &s->tss[i];
+        u32 a[8], m = (u32)top_args(t->colorop), j;
+        if (!t->gl) continue;
+        if (t->alphaop >= 2 && t->alphaop <= LASTOP(t) && t->colorop != FF_D3DTOP_DOTPRODUCT3)
+            m |= (u32)top_args(t->alphaop) << 4;
+        if (!s->tex_target[i] && (uses_tex4(t->colorop, t->colorarg0, t->colorarg1, t->colorarg2, t->colorarg3) ||
+                                  ((m >> 4) && uses_tex4(t->alphaop, t->alphaarg0, t->alphaarg1, t->alphaarg2, t->alphaarg3))))
+            continue;                   /* (as far as the tests go: such a stage is SELECTARG1(CURRENT)) */
+        a[0] = t->colorarg1; a[1] = t->colorarg2; a[2] = t->colorarg0; a[3] = t->colorarg3;
+        a[4] = t->alphaarg1; a[5] = t->alphaarg2; a[6] = t->alphaarg0; a[7] = t->alphaarg3;
+        for (j = 0; j < 8; j++)
+            if (((m >> j) & 1) && (a[j] & 15) >= 8 && (int)(a[j] & 15) - 8 < n && s->tex_target[(a[j] & 15) - 8] &&
+                !p.sampled[(a[j] & 15) - 8])
+                ref_sample(&p, (int)(a[j] & 15) - 8, 0);
     }
     /* D3DRENDERSTATE_COLORKEYENABLE (DX7 docs: texels that match the
      * texture's source colour key are not drawn): stage 0's texel, read
@@ -637,31 +671,38 @@ static void ref_ps(const struct scene *sc, const struct pin *in, float out[4])
         const struct ff_tss *t = &s->tss[i];
         u32 cop = t->colorop, aop = t->alphaop;
         u32 c0 = t->colorarg0, c1 = t->colorarg1, c2 = t->colorarg2, x0 = t->alphaarg0, x1 = t->alphaarg1, x2 = t->alphaarg2;
-        float A0[4], A1[4], A2[4], B0[4], B1[4], B2[4], res[4];
+        u32 c3 = t->colorarg3, x3 = t->alphaarg3;
+        float A0[4], A1[4], A2[4], A3[4], B0[4], B1[4], B2[4], B3[4], res[4];
         float *dst = (t->resultarg & 15) == FF_D3DTA_TEMP ? p.temp : p.cur;
         int has_tex = s->tex_target[i] != 0;
         /* an op reading a missing texture is SELECTARG1(CURRENT) (Wine is_invalid_op) */
-        if (!has_tex && uses_tex(cop, c0, c1, c2)) { cop = FF_D3DTOP_SELECTARG1; c1 = FF_D3DTA_CURRENT; }
+        if (!has_tex && uses_tex4(cop, c0, c1, c2, c3)) { cop = FF_D3DTOP_SELECTARG1; c1 = FF_D3DTA_CURRENT; }
         if (cop == FF_D3DTOP_BUMPENVMAP || cop == FF_D3DTOP_BUMPENVMAPLUMINANCE) continue;
         if (cop == FF_D3DTOP_DOTPRODUCT3) { aop = cop; x0 = c0; x1 = c1; x2 = c2; }
-        if (aop < 1 || aop > 26 || aop == FF_D3DTOP_BUMPENVMAP || aop == FF_D3DTOP_BUMPENVMAPLUMINANCE ||
+        if (aop < 1 || aop > LASTOP(t) || aop == FF_D3DTOP_BUMPENVMAP || aop == FF_D3DTOP_BUMPENVMAPLUMINANCE ||
             aop == FF_D3DTOP_PREMODULATE) aop = FF_D3DTOP_DISABLE;
-        if (aop != FF_D3DTOP_DISABLE && !has_tex && uses_tex(aop, x0, x1, x2)) { aop = FF_D3DTOP_SELECTARG1; x1 = FF_D3DTA_CURRENT; }
-#define SELA(a) (((a) & 15) > 6 ? (((a) & 0x30) | 1) : (a))
-        ref_arg(&p, i, SELA(c0), A0); ref_arg(&p, i, SELA(c1), A1); ref_arg(&p, i, SELA(c2), A2);
-        ref_arg(&p, i, SELA(x0), B0); ref_arg(&p, i, SELA(x1), B1); ref_arg(&p, i, SELA(x2), B2);
+        if (aop != FF_D3DTOP_DISABLE && !has_tex && uses_tex4(aop, x0, x1, x2, x3)) { aop = FF_D3DTOP_SELECTARG1; x1 = FF_D3DTA_CURRENT; }
+#define SELA(a) (((a) & 15) > 6 && !t->gl ? (((a) & 0x30) | 1) : (a))
+        ref_arg(&p, i, SELA(c0), A0); ref_arg(&p, i, SELA(c1), A1); ref_arg(&p, i, SELA(c2), A2); ref_arg(&p, i, SELA(c3), A3);
+        ref_arg(&p, i, SELA(x0), B0); ref_arg(&p, i, SELA(x1), B1); ref_arg(&p, i, SELA(x2), B2); ref_arg(&p, i, SELA(x3), B3);
 #undef SELA
+        memcpy(ref_a3, A3, 16);
+        ref_shift = t->colorshift > 2 ? 2 : t->colorshift;
         for (k = 0; k < 3; k++) res[k] = ref_top(&p, i, cop, k, A0, A1, A2);
+        if (aop != FF_D3DTOP_DOTPRODUCT3) ref_shift = t->alphashift > 2 ? 2 : t->alphashift;
         if (aop != FF_D3DTOP_DISABLE) {
             /* the alpha pipeline sees the arguments' alpha */
-            float b0[4], b1[4], b2[4];
-            for (k = 0; k < 4; k++) { b0[k] = B0[3]; b1[k] = B1[3]; b2[k] = B2[3]; }
+            float b0[4], b1[4], b2[4], b3[4];
+            for (k = 0; k < 4; k++) { b0[k] = B0[3]; b1[k] = B1[3]; b2[k] = B2[3]; b3[k] = B3[3]; }
+            memcpy(ref_a3, b3, 16);
             if (aop == FF_D3DTOP_DOTPRODUCT3) res[3] = ref_top(&p, i, aop, 3, B0, B1, B2);
             else res[3] = ref_top(&p, i, aop, 3, b0, b1, b2);
         }
+        ref_shift = 0;
         for (k = 0; k < 3; k++) dst[k] = res[k];
         if (aop != FF_D3DTOP_DISABLE) dst[3] = res[3];
     }
+#undef LASTOP
     memcpy(out, p.cur, 16);
     if (s->specular_enable) for (k = 0; k < 3; k++) out[k] = sat(out[k] + in->specular[k]);
     if (s->fog_enable) {
@@ -2088,6 +2129,173 @@ static void test_texops(void)
     printf("  %u texture-op cases against the reference\n", n);
 }
 
+/* OpenGL's result scale (keys.h ffps_stage.cshift, ashift; gl/ffmap.c for
+ * GL_RGB_SCALE and GL_ALPHA_SCALE of GL_EXT_texture_env_combine): every
+ * operation with every pair of colour and alpha shifts, on stage 0 and on a
+ * stage after it, the result times 2^shift before the stage saturates it.
+ * The texels and colours are small enough that the unscaled results stay
+ * below 1 in most cases, so that the scale is seen and not the clamp */
+static void test_gl_scale(void)
+{
+    static const u32 sels[5] = { FF_D3DTA_TEXTURE, FF_D3DTA_CURRENT, FF_D3DTA_CONSTANT, FF_D3DTA_DIFFUSE, FF_D3DTA_TFACTOR };
+    u32 op, cs, as, a, n = 0;
+    for (op = FF_D3DTOP_SELECTARG1; op <= FF_TOP_LAST; op++)
+        for (cs = 0; cs < 3; cs++)
+            for (as = 0; as < 3; as++)
+                for (a = 0; a < 5; a++) {
+                    struct scene sc;
+                    struct vin v;
+                    struct progs p;
+                    char what[80];
+                    u32 m = a & 1 ? FF_D3DTA_COMPLEMENT : 0, st = a & 1, k;
+                    int own = op == FF_D3DTOP_MODULATE2X || op == FF_D3DTOP_MODULATE4X || op == FF_D3DTOP_ADDSIGNED2X;
+                    if (op == FF_D3DTOP_BUMPENVMAP || op == FF_D3DTOP_BUMPENVMAPLUMINANCE) continue;
+                    basic_scene(&sc); basic_vertex(&v);
+                    sc.s.lighting = 0;
+                    const_tex(&sc, 0, 0x30402818u);
+                    const_tex(&sc, 1, 0x50183020u);
+                    set4(v.diffuse, 0.2f, 0.35f, 0.1f, 0.3f);
+                    set4(sc.tfactor, 0.3f, 0.15f, 0.2f, 0.25f);
+                    set4(sc.tss_const[0], 0.1f, 0.3f, 0.25f, 0.2f);
+                    set4(sc.tss_const[1], 0.2f, 0.4f, 0.15f, 0.35f);
+                    if (st) {                       /* stage 0 a plain modulate, the scaled one after it */
+                        sc.s.tss[0].colorop = sc.s.tss[0].alphaop = FF_D3DTOP_MODULATE;
+                        sc.s.tss[0].colorarg1 = sc.s.tss[0].alphaarg1 = FF_D3DTA_TEXTURE;
+                        sc.s.tss[0].colorarg2 = sc.s.tss[0].alphaarg2 = FF_D3DTA_DIFFUSE;
+                    }
+                    sc.s.tss[st].colorop = sc.s.tss[st].alphaop = op;
+                    sc.s.tss[st].colorarg1 = sels[a];
+                    sc.s.tss[st].colorarg2 = sels[(a + 1) % 5] | m;
+                    sc.s.tss[st].colorarg0 = sels[(a + 2) % 5] | (a == 2 ? FF_D3DTA_ALPHAREPLICATE : 0);
+                    sc.s.tss[st].alphaarg1 = sels[(a + 3) % 5] | m;
+                    sc.s.tss[st].alphaarg2 = sels[a];
+                    sc.s.tss[st].alphaarg0 = sels[(a + 1) % 5];
+                    sc.s.tss[st].gl = op > FF_D3DTOP_LERP;
+                    sc.s.tss[st].colorarg3 = sels[(a + 3) % 5] | m;
+                    sc.s.tss[st].alphaarg3 = sels[(a + 2) % 5] | (m ^ FF_D3DTA_COMPLEMENT);
+                    sc.s.tss[st].colorshift = cs;
+                    sc.s.tss[st].alphashift = as;
+                    sc.s.tss[st].texcoordindex = st;
+                    sc.s.tss[st + 1].colorop = FF_D3DTOP_DISABLE;
+                    snprintf(what, sizeof what, "top %u shifts %u %u args %u", op, cs, as, a);
+                    compare(what, &sc, &v, 2e-5f);
+                    /* the key: the shifts as given, an alpha shift only with an alpha operation,
+                     * DOTPRODUCT3's alpha (the colour operation's result) with the colour's */
+                    ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+                    for (k = 0; k < p.pk.nstages; k++)
+                        CHECK(p.pk.st[k].cshift == (k == st && !own ? cs : 0) &&
+                              p.pk.st[k].ashift == (k != st || own ? 0 : op == FF_D3DTOP_DOTPRODUCT3 ? cs :
+                                                    op == FF_D3DTOP_PREMODULATE ? 0 : as),
+                              "%s: stage %u's key has shifts %u %u", what, k, p.pk.st[k].cshift, p.pk.st[k].ashift);
+                    n++;
+                }
+    {
+        /* beyond 2: the key holds 2; a key with more is refused */
+        struct scene sc;
+        struct progs p;
+        struct sh_ir_module mod;
+        struct sh_diag d;
+        basic_scene(&sc);
+        sc.s.tss[0].colorshift = 7;
+        sc.s.tss[0].alphashift = 3;
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(p.pk.st[0].cshift == 2 && p.pk.st[0].ashift == 2, "shifts beyond 2 are 2 in the key");
+        p.pk.st[0].cshift = 3;
+        CHECK(sh_build_ffps(&p.pk, &mod, &d) == SH_ERR_ARG, "a key with a colour shift of 3 is refused");
+        p.pk.st[0].cshift = 0; p.pk.st[0].ashift = 3;
+        CHECK(sh_build_ffps(&p.pk, &mod, &d) == SH_ERR_ARG, "a key with an alpha shift of 3 is refused");
+    }
+    printf("  %u scaled texture-op cases against the reference\n", n);
+}
+
+/* The two operations and the selector an OpenGL stage has beyond
+ * Direct3D's (keys.h FF_TOP_GL_ADD4, FF_TOP_GL_ADD4SIGNED, FF_TA_GL_ZERO;
+ * GL_NV_texture_env_combine4): arg0 * arg1 + arg2 * arg3 (- 0.5) over
+ * every selector in every position with the modifiers, 0 and its
+ * complement 1; and that a Direct3D stage (gl 0) with the same numbers is
+ * what it was: the cascade ends at operation 27, selector 7 is CURRENT */
+static void test_gl_ops(void)
+{
+    static const u32 sels[11] = { FF_D3DTA_DIFFUSE, FF_D3DTA_CURRENT, FF_D3DTA_TEXTURE, FF_D3DTA_TFACTOR,
+                                  FF_D3DTA_SPECULAR, FF_D3DTA_TEMP, FF_D3DTA_CONSTANT, FF_TA_GL_ZERO,
+                                  FF_TA_GL_TEX0, FF_TA_GL_TEX0 + 2, FF_TA_GL_TEX0 + 5 };
+    u32 op, a, mods, n = 0;
+    for (op = FF_TOP_GL_ADD4; op <= FF_TOP_GL_ADD4SIGNED; op++)
+        for (a = 0; a < 11; a++)
+            for (mods = 0; mods < 4; mods++) {
+                struct scene sc;
+                struct vin v;
+                char what[80];
+                u32 m = (mods & 1 ? FF_D3DTA_COMPLEMENT : 0) | (mods & 2 ? FF_D3DTA_ALPHAREPLICATE : 0);
+                basic_scene(&sc); basic_vertex(&v);
+                sc.s.lighting = 0;
+                make_tex(&sc, 0, IR_TEX_2D, 0);
+                make_tex(&sc, 1, IR_TEX_2D, 0);
+                set4(sc.tfactor, 0.3f, 0.7f, 0.2f, 0.45f);
+                set4(sc.tss_const[0], 0.6f, 0.1f, 0.9f, 0.3f);
+                set4(sc.tss_const[1], 0.2f, 0.4f, 0.8f, 0.65f);
+                sc.s.tss[0].colorop = FF_D3DTOP_MODULATE;
+                sc.s.tss[0].colorarg1 = FF_D3DTA_TEXTURE; sc.s.tss[0].colorarg2 = FF_D3DTA_DIFFUSE;
+                sc.s.tss[0].alphaop = FF_D3DTOP_SELECTARG1;
+                sc.s.tss[0].alphaarg1 = FF_D3DTA_TEXTURE;
+                sc.s.tss[1].gl = 1;
+                sc.s.tss[1].colorop = op;
+                sc.s.tss[1].colorarg0 = sels[a] | m;
+                sc.s.tss[1].colorarg1 = sels[(a + 3) % 11];
+                sc.s.tss[1].colorarg2 = sels[(a + 5) % 11] | (m ^ FF_D3DTA_COMPLEMENT);
+                sc.s.tss[1].colorarg3 = sels[(a + 6) % 11] | (mods & 1 ? FF_D3DTA_ALPHAREPLICATE : 0);
+                sc.s.tss[1].alphaop = mods == 3 ? FF_D3DTOP_MODULATE : op;
+                sc.s.tss[1].alphaarg0 = sels[(a + 1) % 11];
+                sc.s.tss[1].alphaarg1 = sels[(a + 7) % 11] | (m & FF_D3DTA_COMPLEMENT);
+                sc.s.tss[1].alphaarg2 = sels[(a + 2) % 11];
+                sc.s.tss[1].alphaarg3 = sels[a] | (m ^ FF_D3DTA_COMPLEMENT);
+                sc.s.tss[1].colorshift = a % 3;
+                sc.s.tss[1].texcoordindex = 1;
+                /* stage 0 reads no texture of its own in half the cases (it samples
+                 * only for stage 1's FF_TA_GL_TEX0); stage 2 has a texture nobody but
+                 * FF_TA_GL_TEX0 + 2 reads; stage 5 lies behind the end: (0, 0, 0, 1) */
+                if (a & 1) {
+                    sc.s.tss[0].colorop = sc.s.tss[0].alphaop = FF_D3DTOP_SELECTARG2;
+                    sc.s.tss[0].colorarg2 = sc.s.tss[0].alphaarg2 = FF_D3DTA_DIFFUSE;
+                }
+                make_tex(&sc, 2, IR_TEX_2D, 0);
+                sc.s.tss[2].colorop = FF_D3DTOP_SELECTARG2;
+                sc.s.tss[2].colorarg2 = FF_D3DTA_CURRENT;
+                sc.s.tss[2].alphaop = FF_D3DTOP_SELECTARG2;
+                sc.s.tss[2].alphaarg2 = FF_D3DTA_CURRENT;
+                sc.s.tss[2].texcoordindex = 0;
+                sc.s.tss[3].colorop = FF_D3DTOP_DISABLE;
+                snprintf(what, sizeof what, "OpenGL top %u arg %u mods %#x", op, sels[a], m);
+                compare(what, &sc, &v, 2e-5f);
+                n++;
+            }
+    {
+        struct scene sc;
+        struct progs p, q;
+        basic_scene(&sc);
+        make_tex(&sc, 0, IR_TEX_2D, 0);
+        make_tex(&sc, 1, IR_TEX_2D, 0);
+        sc.s.tss[1].colorop = FF_TOP_GL_ADD4;           /* Direct3D: no such operation, the cascade ends */
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(p.pk.nstages == 1, "operation 27 on a Direct3D stage ends the cascade (%u stages)", p.pk.nstages);
+        sc.s.tss[1].gl = 1;
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(p.pk.nstages == 2 && p.pk.st[1].cop == FF_TOP_GL_ADD4, "... on an OpenGL stage it is taken");
+        sc.s.tss[1].gl = 0;
+        sc.s.tss[1].colorop = FF_D3DTOP_MODULATE;
+        sc.s.tss[1].colorarg1 = FF_TA_GL_ZERO | FF_D3DTA_COMPLEMENT;
+        sc.s.tss[1].colorarg2 = FF_D3DTA_DIFFUSE;
+        sc.s.tss[1].colorarg3 = FF_D3DTA_TEXTURE;       /* not read by MODULATE: not in the key */
+        ff_build_keys(&sc.s, &p.vk, &p.pk, NULL);
+        CHECK(p.pk.st[1].carg1 == (FF_D3DTA_CURRENT | FF_D3DTA_COMPLEMENT) && p.pk.st[1].carg3 == 0,
+              "selector 7 on a Direct3D stage is CURRENT (%#x)", p.pk.st[1].carg1);
+        sc.s.tss[1].gl = 1;
+        ff_build_keys(&sc.s, &q.vk, &q.pk, NULL);
+        CHECK(q.pk.st[1].carg1 == (FF_TA_GL_ZERO | FF_D3DTA_COMPLEMENT), "... on an OpenGL stage it is ZERO");
+    }
+    printf("  %u OpenGL texture-op cases against the reference\n", n);
+}
+
 /* the cascade ends at the first disabled stage; RESULTARG temp; bump; projected and 3D/cube lookups */
 static void test_stage_rules(void)
 {
@@ -2812,6 +3020,8 @@ static int ff_run_all(const char *name)
     test_texgen_xform();
     test_points();
     test_texops();
+    test_gl_scale();
+    test_gl_ops();
     test_stage_rules();
     test_games();
     ff_windows_data = 1;

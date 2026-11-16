@@ -109,9 +109,11 @@ u32 ff_key_hash(const void *key, u32 size)
 #define A1 1u
 #define A2 2u
 #define A0 4u
+#define A3 8u       /* OpenGL's fourth (FF_TOP_GL_ADD4) */
 static u32 op_args(u32 op)
 {
     switch (op) {
+    case FF_TOP_GL_ADD4: case FF_TOP_GL_ADD4SIGNED: return A0 | A1 | A2 | A3;
     case FF_D3DTOP_SELECTARG1: return A1;
     case FF_D3DTOP_SELECTARG2: return A2;
     case FF_D3DTOP_MULTIPLYADD: case FF_D3DTOP_LERP: return A0 | A1 | A2;
@@ -120,7 +122,8 @@ static u32 op_args(u32 op)
     }
 }
 
-static int op_valid(u32 op) { return op >= FF_D3DTOP_DISABLE && op <= FF_D3DTOP_LERP; }
+/* gl: the stage is OpenGL's (ff_tss.gl): its two operations beyond Direct3D's too */
+static int op_valid(u32 op, int gl) { return op >= FF_D3DTOP_DISABLE && op <= (gl ? (u32)FF_TOP_LAST : (u32)FF_D3DTOP_LERP); }
 
 /* reads this stage's texture without naming D3DTA_TEXTURE */
 static int op_implicit_tex(u32 op)
@@ -129,34 +132,43 @@ static int op_implicit_tex(u32 op)
            op == FF_D3DTOP_BUMPENVMAP || op == FF_D3DTOP_BUMPENVMAPLUMINANCE;
 }
 
-static u8 canon_arg(u32 a)
+static u8 canon_arg(u32 a, int gl)
 {
     u32 sel = a & FF_D3DTA_SELECTMASK;
-    if (sel > FF_D3DTA_CONSTANT) sel = FF_D3DTA_CURRENT;
+    if (sel > FF_D3DTA_CONSTANT && !gl) sel = FF_D3DTA_CURRENT;     /* an OpenGL stage: FF_TA_GL_* too */
     return (u8)(sel | (a & (FF_D3DTA_COMPLEMENT | FF_D3DTA_ALPHAREPLICATE)));
 }
 
-static int reads_texture(u32 op, u8 a0, u8 a1, u8 a2)
+static int reads_texture(u32 op, u8 a0, u8 a1, u8 a2, u8 a3)
 {
     u32 m = op_args(op);
     if (op_implicit_tex(op)) return 1;
-    return ((m & A0) && (a0 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE) ||
+    return ((m & A3) && (a3 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE) ||
+           ((m & A0) && (a0 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE) ||
            ((m & A1) && (a1 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE) ||
            ((m & A2) && (a2 & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEXTURE);
 }
 
+/* does ff_tss.colorshift / alphashift apply to this (canonical) operation */
+static int op_shifts(u32 op)
+{
+    return op >= FF_D3DTOP_SELECTARG1 && op != FF_D3DTOP_MODULATE2X && op != FF_D3DTOP_MODULATE4X &&
+           op != FF_D3DTOP_ADDSIGNED2X && op != FF_D3DTOP_BUMPENVMAP && op != FF_D3DTOP_BUMPENVMAPLUMINANCE;
+}
+
 /* one colour or alpha op with its arguments, canonicalised */
-static void canon_op(u32 op, u32 r0, u32 r1, u32 r2, int has_tex, u8 *o, u8 *a0, u8 *a1, u8 *a2)
+static void canon_op(u32 op, const u32 *r, int gl, int has_tex, u8 *o, u8 *a0, u8 *a1, u8 *a2, u8 *a3)
 {
     u32 m;
-    if (!op_valid(op)) op = FF_D3DTOP_DISABLE;
+    if (!op_valid(op, gl)) op = FF_D3DTOP_DISABLE;
     m = op_args(op);
-    *a0 = (m & A0) ? canon_arg(r0) : 0;
-    *a1 = (m & A1) ? canon_arg(r1) : 0;
-    *a2 = (m & A2) ? canon_arg(r2) : 0;
-    if (op != FF_D3DTOP_DISABLE && !has_tex && reads_texture(op, *a0, *a1, *a2)) {
+    *a0 = (m & A0) ? canon_arg(r[0], gl) : 0;
+    *a1 = (m & A1) ? canon_arg(r[1], gl) : 0;
+    *a2 = (m & A2) ? canon_arg(r[2], gl) : 0;
+    *a3 = (m & A3) ? canon_arg(r[3], gl) : 0;
+    if (op != FF_D3DTOP_DISABLE && !has_tex && reads_texture(op, *a0, *a1, *a2, *a3)) {
         op = FF_D3DTOP_SELECTARG1;
-        *a0 = 0; *a1 = FF_D3DTA_CURRENT; *a2 = 0;
+        *a0 = 0; *a1 = FF_D3DTA_CURRENT; *a2 = 0; *a3 = 0;
     }
     *o = (u8)op;
 }
@@ -169,10 +181,11 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     for (n = 0; n < FF_MAX_STAGES; n++) {
         const struct ff_tss *t = &s->tss[n];
         struct ffps_stage *st = &k->st[n];
-        int has_tex = s->tex_target[n] != IR_TEX_NONE;
-        if (!op_valid(t->colorop) || t->colorop == FF_D3DTOP_DISABLE) break;
-        canon_op(t->colorop, t->colorarg0, t->colorarg1, t->colorarg2, has_tex,
-                 &st->cop, &st->carg0, &st->carg1, &st->carg2);
+        int has_tex = s->tex_target[n] != IR_TEX_NONE, gl = t->gl != 0;
+        u32 r[4];
+        if (!op_valid(t->colorop, gl) || t->colorop == FF_D3DTOP_DISABLE) break;
+        r[0] = t->colorarg0; r[1] = t->colorarg1; r[2] = t->colorarg2; r[3] = t->colorarg3;
+        canon_op(t->colorop, r, gl, has_tex, &st->cop, &st->carg0, &st->carg1, &st->carg2, &st->carg3);
         if (st->cop == FF_D3DTOP_DOTPRODUCT3) {
             st->aop = st->cop; st->aarg0 = st->carg0; st->aarg1 = st->carg1; st->aarg2 = st->carg2;
         } else if (st->cop == FF_D3DTOP_BUMPENVMAP || st->cop == FF_D3DTOP_BUMPENVMAPLUMINANCE) {
@@ -186,17 +199,38 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
              * into SELECTARG1) */
             if (aop == FF_D3DTOP_BUMPENVMAP || aop == FF_D3DTOP_BUMPENVMAPLUMINANCE || aop == FF_D3DTOP_PREMODULATE)
                 aop = FF_D3DTOP_DISABLE;
-            canon_op(aop, t->alphaarg0, t->alphaarg1, t->alphaarg2, has_tex,
-                     &st->aop, &st->aarg0, &st->aarg1, &st->aarg2);
+            r[0] = t->alphaarg0; r[1] = t->alphaarg1; r[2] = t->alphaarg2; r[3] = t->alphaarg3;
+            canon_op(aop, r, gl, has_tex, &st->aop, &st->aarg0, &st->aarg1, &st->aarg2, &st->aarg3);
             if (st->aop == FF_D3DTOP_DISABLE) st->aop = 0;
         }
-        if (!st->aop) st->aarg0 = st->aarg1 = st->aarg2 = 0;
+        if (!st->aop) st->aarg0 = st->aarg1 = st->aarg2 = st->aarg3 = 0;
+        /* OpenGL's scale (keys.h): of an operation that has a result and
+         * no scale of its own */
+        if (op_shifts(st->cop)) st->cshift = (u8)(t->colorshift > 2 ? 2 : t->colorshift);
+        if (st->cop == FF_D3DTOP_DOTPRODUCT3) st->ashift = st->cshift;
+        else if (op_shifts(st->aop)) st->ashift = (u8)(t->alphashift > 2 ? 2 : t->alphashift);
         st->result_temp = (t->resultarg & FF_D3DTA_SELECTMASK) == FF_D3DTA_TEMP;
-        if (has_tex && (reads_texture(st->cop, st->carg0, st->carg1, st->carg2) ||
-                        (st->aop && reads_texture(st->aop, st->aarg0, st->aarg1, st->aarg2))))
+        if (has_tex && (reads_texture(st->cop, st->carg0, st->carg1, st->carg2, st->carg3) ||
+                        (st->aop && reads_texture(st->aop, st->aarg0, st->aarg1, st->aarg2, st->aarg3))))
             st->tex = s->tex_target[n];
     }
     k->nstages = (u8)n;
+    /* an OpenGL stage's argument that names another stage's texture
+     * (FF_TA_GL_TEX0 + j): stage j samples for it */
+    for (i = 0; i < n; i++) {
+        const struct ffps_stage *st = &k->st[i];
+        u8 a[8];
+        u32 m = op_args(st->cop) | (st->aop ? op_args(st->aop) << 4 : 0), j;
+        a[0] = st->carg1; a[1] = st->carg2; a[2] = st->carg0; a[3] = st->carg3;     /* A1, A2, A0, A3 */
+        a[4] = st->aarg1; a[5] = st->aarg2; a[6] = st->aarg0; a[7] = st->aarg3;
+        if (!s->tss[i].gl) continue;
+        for (j = 0; j < 8; j++) {
+            u32 sel = a[j] & FF_D3DTA_SELECTMASK;
+            if (((m >> j) & 1) && sel >= FF_TA_GL_TEX0 && sel - FF_TA_GL_TEX0 < n &&
+                s->tex_target[sel - FF_TA_GL_TEX0] != IR_TEX_NONE)
+                k->st[sel - FF_TA_GL_TEX0].tex = s->tex_target[sel - FF_TA_GL_TEX0];
+        }
+    }
     for (i = 0; i < n; i++) {
         struct ffps_stage *st = &k->st[i];
         /* PREMODULATE reads the next stage's texture (FF.md "Interpretations") */

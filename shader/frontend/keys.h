@@ -33,8 +33,10 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 5           /* bump on any change of key layout or meaning (3: ffps_key.dither,
-                                    * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs) */
+#define FF_KEY_VERSION 6           /* bump on any change of key layout or meaning (3: ffps_key.dither,
+                                    * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
+                                    * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
+                                    * FF_TOP_GL_* and the selectors FF_TA_GL_*) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
@@ -121,6 +123,11 @@
 #define FF_D3DTOP_DOTPRODUCT3             24
 #define FF_D3DTOP_MULTIPLYADD             25
 #define FF_D3DTOP_LERP                    26
+/* not Direct3D's: OpenGL's GL_NV_texture_env_combine4 (gl/ffmap.c), taken
+ * only from a stage that says it is OpenGL's (ff_tss.gl) */
+#define FF_TOP_GL_ADD4                    27     /* arg0 * arg1 + arg2 * arg3 */
+#define FF_TOP_GL_ADD4SIGNED              28     /* arg0 * arg1 + arg2 * arg3 - 0.5 */
+#define FF_TOP_LAST                       28
 
 /* D3DTA_* argument selectors and modifiers */
 #define FF_D3DTA_SELECTMASK             0x0f
@@ -131,6 +138,10 @@
 #define FF_D3DTA_SPECULAR               0x04
 #define FF_D3DTA_TEMP                   0x05
 #define FF_D3DTA_CONSTANT               0x06
+#define FF_TA_GL_ZERO                   0x07    /* not Direct3D's (ff_tss.gl): 0; with COMPLEMENT 1 (combine4's GL_ZERO) */
+#define FF_TA_GL_TEX0                   0x08    /* not Direct3D's (ff_tss.gl): 0x08 + n is stage n's texture
+                                                 * (combine4's GL_TEXTUREn_ARB), n = 0..7; (0, 0, 0, 1) where
+                                                 * that stage has none or lies behind the cascade's end */
 #define FF_D3DTA_COMPLEMENT             0x10
 #define FF_D3DTA_ALPHAREPLICATE         0x20
 
@@ -278,6 +289,12 @@ struct ffps_stage {
     u8 tex;                        /* enum ir_tex_target sampled on this stage, 0 = not sampled */
     u8 proj;                       /* D3DTTFF_PROJECTED and the stage samples a 2D/3D texture */
     u8 bump;                       /* FFPS_BUMP_* */
+    u8 cshift, ashift;             /* the colour and the alpha result times 2^shift (0..2) before it is
+                                    * saturated: OpenGL's GL_RGB_SCALE and GL_ALPHA_SCALE where Direct3D
+                                    * has no operation of that scale (ff_tss.colorshift). 0 for Direct3D
+                                    * and for the operations that carry a scale (MODULATE2X, MODULATE4X,
+                                    * ADDSIGNED2X) */
+    u8 carg3, aarg3;               /* the fourth argument of FF_TOP_GL_ADD4(SIGNED); else 0 */
 };
 
 struct ffps_key {
@@ -319,6 +336,17 @@ struct ff_tss {                /* one texture stage, raw DWORD values */
     u32 resultarg;
     u32 texcoordindex;
     u32 ttff;                  /* D3DTSS_TEXTURETRANSFORMFLAGS */
+    /* not Direct3D's (gl/ffmap.c); ff_state_init and the HAL leave them 0.
+     * colorshift, alphashift: the colour and the alpha operation's result
+     * times 2^shift, 0..2, before the stage saturates it
+     * (GL_EXT_texture_env_combine's GL_RGB_SCALE and GL_ALPHA_SCALE on an
+     * operation that has no 2X or 4X form; those ignore it).
+     * gl: the stage's operations and arguments are OpenGL's: FF_TOP_GL_*
+     * with colorarg3/alphaarg3 and the selectors FF_TA_GL_ZERO and
+     * FF_TA_GL_TEX0 + n are taken
+     * (without it they are what they are to Direct3D: not valid, CURRENT) */
+    u32 colorshift, alphashift;
+    u32 gl, colorarg3, alphaarg3;
 };
 
 /*
