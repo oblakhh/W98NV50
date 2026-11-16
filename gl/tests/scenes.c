@@ -127,6 +127,7 @@ static const struct { const char *name; unsigned off; } names[] = {
     B(VertexPointer), B(ColorPointer), B(TexCoordPointer), B(NormalPointer), B(EnableClientState),
     B(DisableClientState), B(DrawArrays), B(DrawElements), B(ArrayElement), B(InterleavedArrays), B(GetPointerv),
     B(ClipPlane), B(GetClipPlane), B(GetBooleanv), B(TexCoord4f), B(Color3ub),
+    B(Fogf), B(Fogfv), B(Fogi), B(Hint), B(TexParameterf), B(GetTexParameterfv),
 };
 #undef B
 
@@ -477,6 +478,19 @@ static void reset(struct gls *e)
             e->ext.ClientActiveTextureARB(GL_TEXTURE0_ARB);
         }
         if (e->ext.UnlockArraysEXT) e->ext.UnlockArraysEXT();   /* an error when nothing is locked: cleared below */
+        /* G10: fog off at table 6.8's values, GL_NV_fog_distance's
+         * default (an error without the extension: cleared below) */
+        g->Disable(GL_FOG);
+        g->Fogi(GL_FOG_MODE, GL_EXP);
+        g->Fogf(GL_FOG_DENSITY, 1.0f);
+        g->Fogf(GL_FOG_START, 0.0f);
+        g->Fogf(GL_FOG_END, 1.0f);
+        {
+            static const GLfloat zero[4] = { 0, 0, 0, 0 };
+            g->Fogfv(GL_FOG_COLOR, zero);
+        }
+        g->Hint(GL_FOG_HINT, GL_DONT_CARE);
+        g->Fogi(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE_ABSOLUTE_NV);
         g->TexCoord4f(0.0f, 0.0f, 0.0f, 1.0f);
         if (e->ext.MultiTexCoord2fARB) e->ext.MultiTexCoord2fARB(GL_TEXTURE1_ARB, 0.0f, 0.0f);
     }
@@ -4571,6 +4585,687 @@ static void s_bgra_read(struct gls *e)
     say(e, bad == 0, "", "13 x 7 at (5, 3) as BGR and BGRA, bytes and floats, alignments 1 and 4: %d components wrong", bad);
 }
 
+/* ------------------------------------------------------------ fog (G10) */
+
+/* e^x and the square root without libm (gltest has no C runtime) */
+static double m_exp(double x)
+{
+    double s = 1, term = 1;
+    int n = 0, i;
+    while (x > 0.25 || x < -0.25) { x *= 0.5; n++; }
+    for (i = 1; i < 16; i++) { term *= x / i; s += term; }
+    while (n-- > 0) s *= s;
+    return s;
+}
+
+static double m_sqrt(double v)
+{
+    double s = v > 1 ? v : 1;
+    int i;
+    if (v <= 0) return 0;
+    for (i = 0; i < 60; i++) s = 0.5 * (s + v / s);
+    return s;
+}
+
+/* GL 1.1 3.10: the fog state, and what it makes of a fragment colour c
+ * at fog distance z: f clamped to [0, 1], C = f Cr + (1 - f) Cf for RGB,
+ * alpha unchanged */
+struct mfog { GLenum mode; double start, end, density; double col[4]; };
+
+static void m_fog(const struct mfog *f, double z, const double *c, double *o)
+{
+    double k;
+    int i;
+    if (f->mode == GL_LINEAR) k = (f->end - z) / (f->end - f->start);
+    else if (f->mode == GL_EXP) k = m_exp(-f->density * z);
+    else k = m_exp(-(f->density * z) * (f->density * z));
+    if (k < 0) k = 0;
+    if (k > 1) k = 1;
+    for (i = 0; i < 3; i++) o[i] = k * c[i] + (1 - k) * f->col[i];
+    o[3] = c[3];
+}
+
+static void fog_on(struct gls *e, const struct mfog *f)
+{
+    const struct gls_gl *g = &e->gl;
+    GLfloat c[4];
+    int k;
+    for (k = 0; k < 4; k++) c[k] = (GLfloat)f->col[k];
+    g->Fogi(GL_FOG_MODE, (GLint)f->mode);
+    g->Fogf(GL_FOG_START, (GLfloat)f->start);
+    g->Fogf(GL_FOG_END, (GLfloat)f->end);
+    g->Fogf(GL_FOG_DENSITY, (GLfloat)f->density);
+    g->Fogfv(GL_FOG_COLOR, c);
+    g->Enable(GL_FOG);
+}
+
+static void mfog_init(struct mfog *f, GLenum mode, double start, double end, double density)
+{
+    f->mode = mode;
+    f->start = start;
+    f->end = end;
+    f->density = density;
+    f->col[0] = 32 / 255.0;
+    f->col[1] = 128 / 255.0;
+    f->col[2] = 224 / 255.0;
+    f->col[3] = 64 / 255.0;             /* the fog colour's alpha is not used */
+}
+
+/* glOrtho(0, w, 0, h, n, f): object x, y are window coordinates, object z
+ * the eye z; the clip z (-2 z / (f - n) - (f + n) / (f - n)) is neither
+ * |z_eye| nor w = 1, so Direct3D's table-fog depth would differ */
+static void ortho_depth(struct gls *e, double n, double f)
+{
+    e->gl.MatrixMode(GL_PROJECTION);
+    e->gl.LoadIdentity();
+    e->gl.Ortho(0.0, e->w, 0.0, e->h, n, f);
+    e->gl.MatrixMode(GL_MODELVIEW);
+}
+
+/* m_rect with a tolerance (computed colours are judged as interpolated) */
+static void m_rect_how(struct gls *e, double x0, double y0, double x1, double y1, const double c[4], int how)
+{
+    int x, y;
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            double cx = x + 0.5, cy = y + 0.5;
+            if (cx > x0 + EDGE && cx < x1 - EDGE && cy > y0 + EDGE && cy < y1 - EDGE) m_set(e, x, y, c, how);
+            else if (cx > x0 - EDGE && cx < x1 + EDGE && cy > y0 - EDGE && cy < y1 + EDGE) m_dc(e, x, y);
+        }
+}
+
+/* a quad over window x0..x1, y0..y1 whose eye z goes from z0 at x0 to z1 at x1 */
+static void zquad(struct gls *e, double x0, double y0, double x1, double y1, double z0, double z1)
+{
+    const struct gls_gl *g = &e->gl;
+    g->Begin(GL_QUADS);
+    g->Vertex3f((GLfloat)x0, (GLfloat)y0, (GLfloat)z0);
+    g->Vertex3f((GLfloat)x1, (GLfloat)y0, (GLfloat)z1);
+    g->Vertex3f((GLfloat)x1, (GLfloat)y1, (GLfloat)z1);
+    g->Vertex3f((GLfloat)x0, (GLfloat)y1, (GLfloat)z0);
+    g->End();
+}
+
+/* its model: the fog of each pixel's own |z| (`sign`: z as it is, GL_EYE_PLANE) */
+static void m_zquad(struct gls *e, const struct mfog *f, int x0, int y0, int x1, int y1, double z0, double z1,
+                    const double *c, int sign)
+{
+    int x, y;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++) {
+            double z = z0 + (x + 0.5 - x0) / (x1 - x0) * (z1 - z0), o[4];
+            m_fog(f, sign ? z : z < 0 ? -z : z, c, o);
+            m_set(e, x, y, o, 2);
+        }
+}
+
+/* the three modes at six depths, one quad each at a constant eye z, a
+ * cell each across the drawable: from unfogged (nearer than the linear
+ * start) to all fog colour (beyond its end) */
+static void s_fog_modes(struct gls *e)
+{
+    static const GLenum modes[3] = { GL_LINEAR, GL_EXP, GL_EXP2 };
+    static const char *const what[3] = { "GL_LINEAR at six depths", "GL_EXP at six depths", "GL_EXP2 at six depths" };
+    static const double z[6] = { 1.0, 3.5, 6.0, 9.5, 14.0, 22.0 };
+    struct mfog f;
+    unsigned m, k;
+    int cw = (e->w - 2) / 6;
+    ortho_depth(e, -2.0, 40.0);
+    for (m = 0; m < 3; m++) {
+        mfog_init(&f, modes[m], 2.0, 16.0, m == 1 ? 0.15 : 0.09);
+        clear_to(e, 0, 0, 0, 255);
+        fog_on(e, &f);
+        for (k = 0; k < 6; k++) {
+            double c[4], o[4];
+            GLubyte b[4];
+            int x0 = 1 + (int)k * cw;
+            colour_of((int)k + 1, c, b);
+            col(e, b);
+            zquad(e, x0, 2, x0 + cw - 1, e->h - 2, -z[k], -z[k]);
+            m_fog(&f, z[k], c, o);
+            m_rect_how(e, x0, 2, x0 + cw - 1, e->h - 2, o, 2);
+        }
+        e->gl.Disable(GL_FOG);
+        check(e, what[m]);
+    }
+}
+
+/* per pixel: quads whose eye z runs from 0.5 to 27 across the drawable;
+ * the linear factor is 1 up to the start and 0 from the end on in each
+ * pixel (a factor per vertex would be a straight line between 1 and 0),
+ * EXP2 bends */
+static void s_fog_depth(struct gls *e)
+{
+    struct mfog f;
+    double c[4];
+    GLubyte b[4];
+    int mid = e->h / 2;
+    ortho_depth(e, -2.0, 40.0);
+    clear_to(e, 0, 0, 0, 255);
+    colour_of(4, c, b);
+    col(e, b);
+    mfog_init(&f, GL_LINEAR, 6.0, 15.0, 1.0);
+    fog_on(e, &f);
+    zquad(e, 1, 2, e->w - 1, mid - 1, -0.5, -27.0);
+    m_zquad(e, &f, 1, 2, e->w - 1, mid - 1, -0.5, -27.0, c, 0);
+    mfog_init(&f, GL_EXP2, 6.0, 15.0, 0.11);
+    fog_on(e, &f);
+    zquad(e, 1, mid + 1, e->w - 1, e->h - 2, -0.5, -27.0);
+    m_zquad(e, &f, 1, mid + 1, e->w - 1, e->h - 2, -0.5, -27.0, c, 0);
+    e->gl.Disable(GL_FOG);
+    check(e, "GL_LINEAR and GL_EXP2 along the depth, per pixel");
+}
+
+/* the eye plane crossed (glOrtho from -10 to 10: z from +4 to -4 across
+ * the drawable): the fog distance is |z_eye| of each fragment, 0 in the
+ * middle; |z| per vertex, interpolated, would be 4 everywhere */
+static void s_fog_across(struct gls *e)
+{
+    struct mfog f;
+    double c[4];
+    GLubyte b[4];
+    ortho_depth(e, -10.0, 10.0);
+    clear_to(e, 0, 0, 0, 255);
+    colour_of(2, c, b);
+    col(e, b);
+    mfog_init(&f, GL_EXP, 0.0, 1.0, 0.5);
+    fog_on(e, &f);
+    zquad(e, 1, 2, e->w - 1, e->h - 2, 4.0, -4.0);
+    m_zquad(e, &f, 1, 2, e->w - 1, e->h - 2, 4.0, -4.0, c, 0);
+    e->gl.Disable(GL_FOG);
+    check(e, "GL_EXP across the eye plane: |z_eye| of each pixel");
+}
+
+/* a floor under a frustum (glFrustum(-1, 1, -0.75, 0.75, 1, 60)), 1.5
+ * below the eye from 1.2 to 50 ahead: each row's eye distance is 2 / -y_ndc
+ * (perspective-correct interpolation of z_eye) */
+static void s_fog_floor(struct gls *e)
+{
+    static const GLenum modes[2] = { GL_LINEAR, GL_EXP };
+    const struct gls_gl *g = &e->gl;
+    struct mfog f;
+    unsigned m;
+    g->MatrixMode(GL_PROJECTION);
+    g->LoadIdentity();
+    g->Frustum(-1.0, 1.0, -0.75, 0.75, 1.0, 60.0);
+    g->MatrixMode(GL_MODELVIEW);
+    for (m = 0; m < 2; m++) {
+        double c[4], bg[4] = { 0, 0, 0, 1 };
+        GLubyte b[4];
+        int x, y;
+        double yfar = (1.0 - 2.0 / 50.0) * 0.5 * e->h;     /* the floor's far edge, y_ndc = -2 / 50 */
+        mfog_init(&f, modes[m], 2.0, 30.0, 0.08);
+        clear_to(e, 0, 0, 0, 255);
+        colour_of(5, c, b);
+        col(e, b);
+        fog_on(e, &f);
+        g->Begin(GL_QUADS);
+        g->Vertex3f(-100.0f, -1.5f, -1.2f);
+        g->Vertex3f(100.0f, -1.5f, -1.2f);
+        g->Vertex3f(100.0f, -1.5f, -50.0f);
+        g->Vertex3f(-100.0f, -1.5f, -50.0f);
+        g->End();
+        g->Disable(GL_FOG);
+        for (y = 0; y < e->h; y++)
+            for (x = 0; x < e->w; x++) {
+                double yc = y + 0.5, yn = yc / e->h * 2.0 - 1.0, o[4];
+                if (yc > yfar + EDGE) m_set(e, x, y, bg, 1);
+                else if (yc > yfar - EDGE) m_dc(e, x, y);
+                else {
+                    m_fog(&f, -2.0 / yn, c, o);
+                    m_set(e, x, y, o, 2);
+                }
+            }
+        check(e, m ? "GL_EXP on a floor under a frustum" : "GL_LINEAR on a floor under a frustum");
+    }
+}
+
+/* fog after two texture units (3.10: fog follows texturing; Wolfenstein's
+ * lightmapped world): unit 0 GL_MODULATE, unit 1 GL_ADD (or GL_MODULATE
+ * where GL_EXT_texture_env_add is not given), quads at three depths */
+static void s_fog_units(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const double z[3] = { 3.0, 8.0, 13.0 };
+    gl_pfn_MultiTexCoord2fARB mt2 = e->ext.MultiTexCoord2fARB;
+    struct mfog f;
+    GLenum mode1 = GL_ADD;
+    unsigned k;
+    int cw = (e->w - 2) / 3;
+    if (!mtex_entries(e)) return;
+    ortho_depth(e, -2.0, 40.0);
+    clear_to(e, 0, 0, 0, 255);
+    set_frag(e);
+    env_colours(e);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    tex2x2(e, &mtex, 870, MB_RGB, GL_RGB, 3);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    tex2x2(e, &mtex1, 871, MB_RGB, GL_RGB, 7);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);
+    if (g->GetError() != GL_NO_ERROR) {
+        mode1 = GL_MODULATE;
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        note(e, "GL_ADD refused: unit 1 modulates");
+    }
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    mfog_init(&f, GL_EXP, 0.0, 1.0, 0.12);
+    fog_on(e, &f);
+    for (k = 0; k < 3; k++) {
+        int x0 = 1 + (int)k * cw, x1 = x0 + 2 * ((cw - 1) / 2), y0 = 2, y1 = y0 + 2 * ((e->h - 4) / 2), x, y;
+        GLfloat zz = (GLfloat)-z[k];
+        g->Begin(GL_QUADS);
+        mt2(GL_TEXTURE0_ARB, 0, 0); mt2(GL_TEXTURE1_ARB, 0, 1); g->Vertex3f((GLfloat)x0, (GLfloat)y0, zz);
+        mt2(GL_TEXTURE0_ARB, 1, 0); mt2(GL_TEXTURE1_ARB, 1, 1); g->Vertex3f((GLfloat)x1, (GLfloat)y0, zz);
+        mt2(GL_TEXTURE0_ARB, 1, 1); mt2(GL_TEXTURE1_ARB, 1, 0); g->Vertex3f((GLfloat)x1, (GLfloat)y1, zz);
+        mt2(GL_TEXTURE0_ARB, 0, 1); mt2(GL_TEXTURE1_ARB, 0, 0); g->Vertex3f((GLfloat)x0, (GLfloat)y1, zz);
+        g->End();
+        for (y = y0; y < y1; y++)
+            for (x = x0; x < x1; x++) {
+                double fx = (x + 0.5 - x0) / (x1 - x0), fy = (y + 0.5 - y0) / (y1 - y0), t0[4], t1[4], c0[4], c1[4], o[4];
+                mt_sample(e, &mtex, fx, fy, -1, t0);
+                m_env(GL_MODULATE, MB_RGB, frag_c, t0, env_c, c0);
+                mt_sample(e, &mtex1, fx, 1 - fy, -1, t1);
+                if (mode1 == GL_ADD) m_add(MB_RGB, c0, t1, c1);
+                else m_env(GL_MODULATE, MB_RGB, c0, t1, env1_c, c1);
+                m_fog(&f, z[k], c1, o);
+                m_set(e, x, y, o, 2);
+            }
+    }
+    g->Disable(GL_FOG);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "GL_EXP after GL_MODULATE on unit 0 and GL_ADD on unit 1, three depths");
+    {
+        GLuint t[2] = { 870, 871 };
+        g->DeleteTextures(2, t);
+    }
+}
+
+/* the fragment's alpha passes the fog unchanged (fog colour alpha unused);
+ * GL_FOG off draws unfogged; the fog colour is clamped */
+static void s_fog_alpha(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLfloat over[4] = { 1.5f, -0.5f, 0.5f, 1.0f };
+    struct mfog f;
+    double c[4], o[4];
+    int mid = e->w / 2;
+    ortho_depth(e, -2.0, 40.0);
+    clear_to(e, 0, 0, 0, 0);
+    c[0] = 64 / 255.0; c[1] = 255 / 255.0; c[2] = 128 / 255.0; c[3] = 96 / 255.0;
+    g->Color4ub(64, 255, 128, 96);
+    mfog_init(&f, GL_LINEAR, 0.0, 10.0, 1.0);
+    fog_on(e, &f);
+    g->Fogfv(GL_FOG_COLOR, over);
+    f.col[0] = 1.0; f.col[1] = 0.0; f.col[2] = 0.5; f.col[3] = 1.0;
+    zquad(e, 1, 2, mid - 1, e->h - 2, -4.0, -4.0);
+    m_fog(&f, 4.0, c, o);
+    m_rect_how(e, 1, 2, mid - 1, e->h - 2, o, 2);
+    g->Disable(GL_FOG);
+    zquad(e, mid + 1, 2, e->w - 1, e->h - 2, -4.0, -4.0);
+    m_rect_how(e, mid + 1, 2, e->w - 1, e->h - 2, c, 2);
+    check(e, "alpha through the fog, a clamped fog colour, GL_FOG off");
+}
+
+/* glFog's state and errors, glGet of it, GL_FOG_HINT accepted */
+static void s_fog_state(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum hints[3] = { GL_NICEST, GL_FASTEST, GL_DONT_CARE };
+    GLint iv[4];
+    GLfloat fv[4];
+    unsigned k;
+    int ok;
+    g->Fogi(GL_FOG_MODE, GL_LINEAR);
+    g->Fogf(GL_FOG_DENSITY, 0.5f);
+    g->Fogf(GL_FOG_START, -3.0f);
+    g->Fogf(GL_FOG_END, 12.5f);
+    fv[0] = 0.25f; fv[1] = 0.5f; fv[2] = 0.75f; fv[3] = 1.0f;
+    g->Fogfv(GL_FOG_COLOR, fv);
+    g->Enable(GL_FOG);
+    expect_error(e, GL_NO_ERROR, "glFog");
+    g->GetIntegerv(GL_FOG_MODE, iv);
+    ok = iv[0] == GL_LINEAR;
+    g->GetFloatv(GL_FOG_DENSITY, fv); ok = ok && fv[0] == 0.5f;
+    g->GetFloatv(GL_FOG_START, fv); ok = ok && fv[0] == -3.0f;
+    g->GetFloatv(GL_FOG_END, fv); ok = ok && fv[0] == 12.5f;
+    g->GetFloatv(GL_FOG_COLOR, fv); ok = ok && fv[0] == 0.25f && fv[1] == 0.5f && fv[2] == 0.75f && fv[3] == 1.0f;
+    ok = ok && g->IsEnabled(GL_FOG);
+    say(e, ok, "glGet", "the fog state read back");
+    g->Fogi(GL_FOG_MODE, GL_REPLACE);
+    expect_error(e, GL_INVALID_ENUM, "a bad mode");
+    g->Fogf(GL_FOG_DENSITY, -1.0f);
+    expect_error(e, GL_INVALID_VALUE, "a negative density");
+    g->GetIntegerv(GL_FOG_MODE, iv);
+    g->GetFloatv(GL_FOG_DENSITY, fv);
+    say(e, iv[0] == GL_LINEAR && fv[0] == 0.5f, "errors", "leave the state alone");
+    ok = 1;
+    for (k = 0; k < 3; k++) {
+        g->Hint(GL_FOG_HINT, hints[k]);
+        g->GetIntegerv(GL_FOG_HINT, iv);
+        ok = ok && iv[0] == (GLint)hints[k];
+    }
+    say(e, ok, "GL_FOG_HINT", "every mode kept");
+    expect_error(e, GL_NO_ERROR, "glHint");
+    g->Disable(GL_FOG);
+}
+
+/* ------------------------------------------------------------ fogdist (G10, GL_NV_fog_distance) */
+
+/* is GL_FOG_DISTANCE_MODE_NV taken (reported, or pending under GL_OPT_EXT_TEST)? */
+static int fogdist_given(struct gls *e)
+{
+    GLenum err;
+    e->gl.Fogi(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE_ABSOLUTE_NV);
+    err = e->gl.GetError();
+    if (err == GL_NO_ERROR) return 1;
+    say(e, 0, "GL_FOG_DISTANCE_MODE_NV", "refused (%x): GL_NV_fog_distance neither reported nor pending (GL_OPT_EXT_TEST)",
+        err);
+    return 0;
+}
+
+static void s_fogdist_state(struct gls *e)
+{
+    static const GLenum modes[3] = { GL_EYE_RADIAL_NV, GL_EYE_PLANE, GL_EYE_PLANE_ABSOLUTE_NV };
+    GLint v = 0;
+    unsigned k;
+    int ok = 1;
+    if (!fogdist_given(e)) return;
+    for (k = 0; k < 3; k++) {
+        e->gl.Fogi(GL_FOG_DISTANCE_MODE_NV, (GLint)modes[k]);
+        e->gl.GetIntegerv(GL_FOG_DISTANCE_MODE_NV, &v);
+        if (v != (GLint)modes[k]) ok = 0;
+    }
+    say(e, ok, "", "the three modes kept and read back");
+    e->gl.Fogi(GL_FOG_DISTANCE_MODE_NV, GL_LINEAR);
+    expect_error(e, GL_INVALID_ENUM, "a bad mode");
+    e->gl.GetIntegerv(GL_FOG_DISTANCE_MODE_NV, &v);
+    say(e, v == GL_EYE_PLANE_ABSOLUTE_NV, "", "a bad mode leaves it alone (%x)", v);
+}
+
+/* a plane at eye z -10 under glFrustum(-1, 1, -0.75, 0.75, 1, 60), in
+ * quads of 4 x 4 pixels: EYE_RADIAL_NV fogs by |eye xyz| (more towards
+ * the edges; the extension lets it be computed per vertex, which the
+ * small quads keep within the tolerance), EYE_PLANE_ABSOLUTE_NV by
+ * |z| = 10 everywhere */
+static void s_fogdist_radial(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    struct mfog f;
+    unsigned pass;
+    if (!fogdist_given(e)) return;
+    g->MatrixMode(GL_PROJECTION);
+    g->LoadIdentity();
+    g->Frustum(-1.0, 1.0, -0.75, 0.75, 1.0, 60.0);
+    g->MatrixMode(GL_MODELVIEW);
+    for (pass = 0; pass < 2; pass++) {
+        double c[4];
+        GLubyte b[4];
+        int x, y;
+        mfog_init(&f, GL_LINEAR, 5.0, 20.0, 1.0);
+        clear_to(e, 0, 0, 0, 255);
+        colour_of(3, c, b);
+        col(e, b);
+        fog_on(e, &f);
+        g->Fogi(GL_FOG_DISTANCE_MODE_NV, pass ? GL_EYE_PLANE_ABSOLUTE_NV : GL_EYE_RADIAL_NV);
+        g->Begin(GL_QUADS);
+        for (y = 0; y < e->h; y += 4)
+            for (x = 0; x < e->w; x += 4) {
+                int x1 = x + 4 > e->w ? e->w : x + 4, y1 = y + 4 > e->h ? e->h : y + 4;
+                double ex0 = ((double)x / e->w * 2 - 1) * 10, ex1 = ((double)x1 / e->w * 2 - 1) * 10;
+                double ey0 = ((double)y / e->h * 2 - 1) * 7.5, ey1 = ((double)y1 / e->h * 2 - 1) * 7.5;
+                g->Vertex3f((GLfloat)ex0, (GLfloat)ey0, -10.0f);
+                g->Vertex3f((GLfloat)ex1, (GLfloat)ey0, -10.0f);
+                g->Vertex3f((GLfloat)ex1, (GLfloat)ey1, -10.0f);
+                g->Vertex3f((GLfloat)ex0, (GLfloat)ey1, -10.0f);
+            }
+        g->End();
+        g->Disable(GL_FOG);
+        for (y = 0; y < e->h; y++)
+            for (x = 0; x < e->w; x++) {
+                double ex = ((x + 0.5) / e->w * 2 - 1) * 10, ey = ((y + 0.5) / e->h * 2 - 1) * 7.5, o[4];
+                m_fog(&f, pass ? 10.0 : m_sqrt(ex * ex + ey * ey + 100.0), c, o);
+                m_set(e, x, y, o, 2);
+            }
+        check(e, pass ? "EYE_PLANE_ABSOLUTE_NV on a plane at z -10" : "EYE_RADIAL_NV on a plane at z -10");
+    }
+    g->Fogi(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE_ABSOLUTE_NV);
+}
+
+/* GL_EYE_PLANE: the signed eye z (the extension's z_e). In front of the
+ * eye it is negative: under the frustum GL_LINEAR from 5 is 1, no fog;
+ * across the eye plane (glOrtho from -10 to 10) GL_EXP fogs only where z
+ * is positive */
+static void s_fogdist_plane(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    struct mfog f;
+    double c[4];
+    GLubyte b[4];
+    if (!fogdist_given(e)) return;
+    g->MatrixMode(GL_PROJECTION);
+    g->LoadIdentity();
+    g->Frustum(-1.0, 1.0, -0.75, 0.75, 1.0, 60.0);
+    g->MatrixMode(GL_MODELVIEW);
+    clear_to(e, 0, 0, 0, 255);
+    colour_of(1, c, b);
+    col(e, b);
+    mfog_init(&f, GL_LINEAR, 5.0, 20.0, 1.0);
+    fog_on(e, &f);
+    g->Fogi(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE);
+    g->Begin(GL_QUADS);
+    g->Vertex3f(-20.0f, -20.0f, -10.0f);
+    g->Vertex3f(20.0f, -20.0f, -10.0f);
+    g->Vertex3f(20.0f, 20.0f, -10.0f);
+    g->Vertex3f(-20.0f, 20.0f, -10.0f);
+    g->End();
+    m_rect_how(e, -1, -1, e->w + 1, e->h + 1, c, 2);
+    check(e, "GL_EYE_PLANE in front of the eye: GL_LINEAR from 5 is no fog");
+    ortho_depth(e, -10.0, 10.0);
+    clear_to(e, 0, 0, 0, 255);
+    colour_of(6, c, b);
+    col(e, b);
+    mfog_init(&f, GL_EXP, 0.0, 1.0, 0.5);
+    fog_on(e, &f);
+    g->Fogi(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE);
+    zquad(e, 1, 2, e->w - 1, e->h - 2, 4.0, -4.0);
+    m_zquad(e, &f, 1, 2, e->w - 1, e->h - 2, 4.0, -4.0, c, 1);
+    g->Disable(GL_FOG);
+    g->Fogi(GL_FOG_DISTANCE_MODE_NV, GL_EYE_PLANE_ABSOLUTE_NV);
+    check(e, "GL_EYE_PLANE across the eye plane: GL_EXP fogs only behind it");
+}
+
+/* ------------------------------------------------------------ aniso (G10, GL_EXT_texture_filter_anisotropic) */
+
+/* a 64 x 64 texture whose seven levels are each one colour: the colour
+ * seen says which level was sampled */
+static const unsigned char lvl_c[7][3] = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 255, 0 },
+                                           { 255, 0, 255 }, { 0, 255, 255 }, { 255, 255, 255 } };
+
+static void aniso_tex(struct gls *e, GLuint name, GLenum minf)
+{
+    static unsigned char img[64 * 64 * 4];
+    int l, i;
+    e->gl.BindTexture(GL_TEXTURE_2D, name);
+    for (l = 0; l < 7; l++) {
+        int n = 64 >> l;
+        for (i = 0; i < n * n; i++) {
+            img[i * 4] = lvl_c[l][0];
+            img[i * 4 + 1] = lvl_c[l][1];
+            img[i * 4 + 2] = lvl_c[l][2];
+            img[i * 4 + 3] = 255;
+        }
+        e->gl.TexImage2D(GL_TEXTURE_2D, l, GL_RGBA, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    }
+    e->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint)minf);
+    e->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    e->gl.TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+}
+
+/* the largest anisotropy, or 0 (said) when the extension is not given */
+static double aniso_max(struct gls *e)
+{
+    GLfloat m = 0;
+    GLenum err;
+    e->gl.GetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &m);
+    err = e->gl.GetError();
+    if (err == GL_NO_ERROR) return m;
+    say(e, 0, "GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT", "refused (%x): GL_EXT_texture_filter_anisotropic neither reported nor "
+        "pending (GL_OPT_EXT_TEST)", err);
+    return 0;
+}
+
+static double m_log2(double v)
+{
+    double r = 0;
+    while (v >= 2) { v *= 0.5; r += 1; }
+    while (v < 1) { v *= 2; r -= 1; }
+    /* the fraction: log2(v) for v in [1, 2) by squaring */
+    {
+        double f = 0.5;
+        int i;
+        for (i = 0; i < 30; i++) {
+            v *= v;
+            if (v >= 2) { v *= 0.5; r += f; }
+            f *= 0.5;
+        }
+    }
+    return r;
+}
+
+/* A band of `rows` rows over the whole width at y0 with rx texels a pixel
+ * along x and ry along y (an affine mapping: the footprint's ratio is rx
+ * / ry everywhere), sampled with anisotropy `a` (the effective one, the
+ * driver's forced level included). Model: the extension's level of
+ * detail, log2 of the major axis over min(ratio, a) (never below the
+ * minor axis), and with a MIPMAP_NEAREST filter the nearest level's
+ * colour (3.8.7, c = 0 with a linear magnification and a LINEAR_MIPMAP
+ * minification; NEAREST_MIPMAP: c = 0.5) */
+static void aniso_band(struct gls *e, int y0, int rows, double rx, double ry, double a, double c)
+{
+    double maj = rx > ry ? rx : ry, mn = rx > ry ? ry : rx, n = maj / mn, lambda, col[4];
+    int d, x, y;
+    if (n > a) n = a;
+    if (n < 1) n = 1;
+    lambda = m_log2(maj / n);
+    if (lambda < m_log2(mn)) lambda = m_log2(mn);
+    d = lambda <= c ? 0 : lambda <= 0.5 ? 0 : (int)ffloor(lambda + 0.5);
+    if (d > 6) d = 6;
+    tquad(e, 0, y0, e->w, y0 + rows, 0, 0, rx * e->w / 64.0, ry * rows / 64.0);
+    col[0] = lvl_c[d][0] / 255.0; col[1] = lvl_c[d][1] / 255.0; col[2] = lvl_c[d][2] / 255.0; col[3] = 1;
+    for (y = y0; y < y0 + rows; y++)
+        for (x = 0; x < e->w; x++) m_set(e, x, y, col, 2);
+}
+
+static void aniso_set(struct gls *e, double a)
+{
+    GLfloat v = (GLfloat)a;
+    e->gl.TexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, &v);
+}
+
+/* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT (caps.c's limit names this scene):
+ * at least 2 (the extension's minimum) */
+static void s_aniso_max(struct gls *e)
+{
+    double m = aniso_max(e);
+    if (m == 0) return;
+    say(e, m >= 2.0, "", "GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT %d", (int)m);
+}
+
+/* the parameter per texture: 1 at first, kept, below 1 refused */
+static void s_aniso_state(struct gls *e)
+{
+    GLfloat v = 0;
+    GLuint t[2] = { 880, 881 };
+    double m = aniso_max(e);
+    if (m == 0) return;
+    e->gl.BindTexture(GL_TEXTURE_2D, t[0]);
+    e->gl.GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, &v);
+    say(e, v == 1.0f, "", "1 at first (%d / 100)", (int)(v * 100));
+    aniso_set(e, 2.0);
+    e->gl.BindTexture(GL_TEXTURE_2D, t[1]);
+    aniso_set(e, m);
+    e->gl.BindTexture(GL_TEXTURE_2D, t[0]);
+    e->gl.GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, &v);
+    say(e, v == 2.0f, "", "a texture's own (%d / 100)", (int)(v * 100));
+    e->gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 0.5f);
+    expect_error(e, GL_INVALID_VALUE, "below 1");
+    e->gl.GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, &v);
+    say(e, v == 2.0f, "", "below 1 leaves it alone (%d / 100)", (int)(v * 100));
+    e->gl.BindTexture(GL_TEXTURE_2D, t[1]);
+    e->gl.GetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, &v);
+    say(e, v == (GLfloat)m, "", "the largest kept (%d / 100)", (int)(v * 100));
+    e->gl.DeleteTextures(2, t);
+    expect_error(e, GL_NO_ERROR, "the state");
+}
+
+/* which level a footprint samples: bands of 16 : 1 texels a pixel at
+ * anisotropy 1, 2, 4 and the largest, 4 : 1 at the largest, and 4 : 4
+ * (no anisotropy to take) at the largest; GL_LINEAR_MIPMAP_NEAREST. The
+ * driver's forced level (gls.aniso_force) raises each band's own. */
+static void s_aniso_levels(struct gls *e)
+{
+    static const struct { double rx, ry, a; } b[6] = { { 16, 1, 1 }, { 16, 1, 2 }, { 16, 1, 4 }, { 16, 1, 99 },
+                                                       { 4, 1, 99 }, { 4, 4, 99 } };
+    double m = aniso_max(e), f = e->aniso_force;
+    int k, rows = (e->h - 7) / 6;
+    if (m == 0) return;
+    if (rows > 6) rows = 6;
+    clear_to(e, 0, 0, 0, 255);
+    aniso_tex(e, 882, GL_LINEAR_MIPMAP_NEAREST);
+    e->gl.Enable(GL_TEXTURE_2D);
+    for (k = 0; k < 6; k++) {
+        double a = b[k].a > m ? m : b[k].a, eff = a < f ? f : a;
+        aniso_set(e, a);
+        aniso_band(e, 1 + k * (rows + 1), rows, b[k].rx, b[k].ry, eff, 0.0);
+    }
+    e->gl.Disable(GL_TEXTURE_2D);
+    if (f >= 2) note(e, "the driver forces anisotropy %d", (int)f);
+    check(e, "the level sampled: 16:1 at 1, 2, 4, the largest; 4:1 and 4:4 at the largest");
+    {
+        GLuint t = 882;
+        e->gl.DeleteTextures(1, &t);
+    }
+}
+
+/* the driver's forced anisotropy (the tab's aniso; gl-gpu's forced run,
+ * gltest's aniso:forced): a linear minification at the application's 1
+ * gets it, one at 16 keeps 16, a point minification is left alone (gl/'s
+ * rule, the HAL's: the extension lets an implementation choose) */
+static void s_aniso_forced(struct gls *e)
+{
+    double m = aniso_max(e), f = e->aniso_force;
+    int rows = (e->h - 4) / 3;
+    if (m == 0) return;
+    if (f < 2) {
+        note(e, "the driver forces no anisotropy here: nothing to judge (gl-gpu's forced run, gltest aniso:forced)");
+        return;
+    }
+    if (rows > 10) rows = 10;
+    clear_to(e, 0, 0, 0, 255);
+    e->gl.Enable(GL_TEXTURE_2D);
+    aniso_tex(e, 883, GL_LINEAR_MIPMAP_NEAREST);
+    aniso_set(e, 1.0);
+    aniso_band(e, 1, rows, 16, 1, f, 0.0);
+    aniso_tex(e, 884, GL_LINEAR_MIPMAP_NEAREST);
+    aniso_set(e, m);
+    aniso_band(e, 2 + rows, rows, 16, 1, m < f ? f : m, 0.0);
+    aniso_tex(e, 885, GL_NEAREST_MIPMAP_NEAREST);
+    aniso_set(e, 1.0);
+    aniso_band(e, 3 + 2 * rows, rows, 16, 1, 1.0, 0.5);
+    e->gl.Disable(GL_TEXTURE_2D);
+    check(e, "forced: linear minification at 1 and at the largest, point minification");
+    {
+        GLuint t[3] = { 883, 884, 885 };
+        e->gl.DeleteTextures(3, t);
+    }
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "clear", s_clear },
     { "basic", "clear-scissor", s_clear_scissor },
@@ -4639,6 +5334,20 @@ const struct gls_scene gls_scenes[] = {
     { "stencil", "mask", s_st_mask },
     { "bgra", "tex", s_bgra_tex },
     { "bgra", "read", s_bgra_read },
+    { "fog", "modes", s_fog_modes },
+    { "fog", "depth", s_fog_depth },
+    { "fog", "across", s_fog_across },
+    { "fog", "floor", s_fog_floor },
+    { "fog", "units", s_fog_units },
+    { "fog", "alpha", s_fog_alpha },
+    { "fog", "state", s_fog_state },
+    { "fogdist", "state", s_fogdist_state },
+    { "fogdist", "radial", s_fogdist_radial },
+    { "fogdist", "plane", s_fogdist_plane },
+    { "aniso", "max", s_aniso_max },
+    { "aniso", "state", s_aniso_state },
+    { "aniso", "levels", s_aniso_levels },
+    { "aniso", "forced", s_aniso_forced },
     { "swap", "interval", s_swap_interval },
     { NULL, NULL, NULL },
 };
