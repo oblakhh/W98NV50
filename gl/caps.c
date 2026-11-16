@@ -166,15 +166,15 @@ static const struct gl_ext exts[] = {
      * level, the clamps, the state (texlod;
      * G18: card B, the VM at 32 and 16 bpp) */
     { "GL_SGIS_texture_lod", "texlod", NULL },
+    /* GL_CLAMP_TO_EDGE as a wrap mode: the edge texels on s, on t and on
+     * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
+     * G18: card B, the VM at 32 and 16 bpp) */
+    { "GL_EXT_texture_edge_clamp", "edge", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    /* GL_CLAMP_TO_EDGE as a wrap mode: the edge texels on s, on t and on
-     * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
-     * G18) */
-    { "GL_EXT_texture_edge_clamp", "edge", NULL },
     { NULL, NULL, NULL },
 };
 
