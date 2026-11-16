@@ -77,13 +77,14 @@ static const struct gl_limit limits[] = {
      * from the first (lodbias/max;
      * G18: card B, the VM at 32 and 16 bpp) */
     { GL_MAX_TEXTURE_LOD_BIAS_EXT, 1, { GL_LOD_BIAS_MAX, 0.0f }, "lodbias/max" },
+    /* eight lights at once, of every type, lit as GL 1.1 2.13.1 says
+     * (light/eight; GL 1.1's minimum, gl_int.h GL_LIGHTS;
+     * G21: card B, the VM at 32 and 16 bpp) */
+    { GL_MAX_LIGHTS, 1, { (GLfloat)GL_LIGHTS, 0.0f }, "light/eight" },
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
-    /* eight lights at once, of every type, lit as GL 1.1 2.13.1 says
-     * (G21: light/eight; GL 1.1's minimum, gl_int.h GL_LIGHTS) */
-    { GL_MAX_LIGHTS, 1, { (GLfloat)GL_LIGHTS, 0.0f }, "light/eight" },
     /* a cube map of 2048 x 2048 faces made, each face's corners and middle
      * sampled (G21: cube/max-size; gl_int.h GL_CUBE_MAX) */
     { GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, 1, { (GLfloat)GL_CUBE_MAX, 0.0f }, "cube/max-size" },
