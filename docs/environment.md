@@ -449,6 +449,19 @@ games); `$GAMES_SRC` is never touched, and rebuilding the image discards
 everything the guest wrote. `make-games.sh` refuses while a VM has the
 image attached.
 
+**Adding a large file to the games disk: from the host, with the VM
+off.** Inside the guest, writes to E: crawl and stall Windows: on
+2026-11-16 nvagent's PUT of Quake III's 479 MB `pak0.pk3` stopped
+answering at 44 and at 69 MB (the agent unreachable for minutes), and a
+Win32 `CopyFile` from the CD (`tools/win98/wcopy`) had written nothing
+after 15 minutes. Killing that copy (`nvremote kill --hard`) froze the
+whole guest (clock stopped, no disk writes after, QEMU at 100 %): on
+Windows 9x never terminate a process in the middle of file I/O. The way
+that works: shut the VM down, `mcopy -i "$GAMES_MT" -s -o -Q DIR ::/`
+(`$GAMES_MT` = the image at its partition offset, vm.conf), boot; 479 MB
+take seconds and the guest's own files on E: stay. Inserting a game CD
+(`hmp change ide1-cd1`) starts its autorun menu in the guest.
+
 ### 5.3 Installing Windows 98 SE (Windows 9x QuickInstall)
 
 As done 2026-11-01, headless: Windows 9x QuickInstall v1.1.0 (oerg866),
