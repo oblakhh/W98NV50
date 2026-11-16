@@ -125,15 +125,16 @@ static const struct gl_ext exts[] = {
      * the eye plane, EYE_PLANE_ABSOLUTE_NV (the default), the errors
      * (fogdist; G10: card B, the VM at 32 and 16 bpp) */
     { "GL_NV_fog_distance", "fogdist", NULL },
+    /* GL_TEXTURE_MAX_ANISOTROPY_EXT per texture: the level 16:1, 4:1
+     * and 4:4 footprints sample at 1, 2, 4 and 16, the state, the
+     * driver's forced 16 (aniso, gl-gpu's forced run, gltest
+     * aniso:forced; G10: card B, the VM at 32 and 16 bpp) */
+    { "GL_EXT_texture_filter_anisotropic", "aniso", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    /* GL_TEXTURE_MAX_ANISOTROPY_EXT per texture into the TSC entry
-     * (tex.c aniso_of, with the driver's forced level), glGet and
-     * glGetTexParameter of it; aniso's scenes (G10, host only so far) */
-    { "GL_EXT_texture_filter_anisotropic", "aniso", NULL },
     { NULL, NULL, NULL },
 };
 
