@@ -7,7 +7,7 @@
  * program can make of its own picture.
  *
  *   gldemo [WxH] [full | full=WxHxBPP] [interval=N] [gamma=G] [secs=N]
- *          [front] [at=X,Y] [always] [modes[=SECS]] [cycle=N]
+ *          [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N]
  *
  *   WxH          the window's client area (default 640x480)
  *   full         full screen at the desktop's mode; full=WxHxBPP at that
@@ -30,6 +30,8 @@
  *                (a game does not: it sleeps; this is for watching the
  *                driver drop frames under a full-screen DOS box,
  *                tools/vm/gl-dosbox.sh)
+ *   nap=N        sleeps N ms after every frame (with `always`: leaves the
+ *                processor to the DOS box that is being opened)
  *   modes        gate 8.2's "every mode": for each 16- and 32-bpp mode
  *                EnumDisplaySettings lists (each size once a depth), full
  *                screen at it for SECS seconds (default 2) with a new
@@ -125,8 +127,8 @@ static struct {
     int gamma;                          /* tenths; 0: none */
     int secs, front;
     int modes, mode_secs, cycle;
-    int always;
-} opt = { 640, 480, 80, 60, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 2, 0, 0 };
+    int always, nap;
+} opt = { 640, 480, 80, 60, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 2, 0, 0, 0 };
 
 static HWND hwnd;
 static HDC dc;
@@ -520,7 +522,10 @@ static void run(int secs, const char *what)
         if (quit) break;
         t = now_us();
         if ((!active && !opt.always) || IsIconic(hwnd)) Sleep(20);      /* not ours: no drawing (the games' way) */
-        else frame(t);
+        else {
+            frame(t);
+            if (opt.nap) Sleep((DWORD)opt.nap);
+        }
         if (t - t1 >= 1000000) {
             fps100 = (DWORD)((LONGLONG)(frames - f1) * 100000000 / (t - t1));
             f1 = frames;
@@ -633,6 +638,7 @@ void WINAPI _start(void)
         else if (starts(a, "secs=")) { a += 5; opt.secs = number(&a); }
         else if (starts(a, "front")) opt.front = 1;
         else if (starts(a, "always")) opt.always = 1;
+        else if (starts(a, "nap=")) { a += 4; opt.nap = number(&a); }
         else if (starts(a, "at=")) { a += 3; opt.x = number(&a); if (*a) a++; opt.y = number(&a); }
         else if (starts(a, "modes=")) { a += 6; opt.modes = 1; opt.mode_secs = number(&a); }
         else if (starts(a, "modes")) opt.modes = 1;
