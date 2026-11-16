@@ -185,16 +185,17 @@ static const struct gl_ext exts[] = {
      * both under NEAREST and LINEAR, whatever GL_CLAMP is taken as (edge;
      * G18: card B, the VM at 32 and 16 bpp) */
     { "GL_EXT_texture_edge_clamp", "edge", NULL },
+    /* GL_TEXTURE_CUBE_MAP_ARB's binding, enable and six face targets, cube
+     * completeness, the face a direction picks and its orientation, the
+     * REFLECTION_MAP_ARB and NORMAL_MAP_ARB generation (cube; for
+     * Unreal Tournament 2003's specular cube maps;
+     * G21: card B, the VM at 32 and 16 bpp) */
+    { "GL_ARB_texture_cube_map", "cube", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    /* GL_TEXTURE_CUBE_MAP_ARB's binding, enable and six face targets, cube
-     * completeness, the face a direction picks and its orientation, the
-     * REFLECTION_MAP_ARB and NORMAL_MAP_ARB generation (cube; G21, for
-     * Unreal Tournament 2003's specular cube maps) */
-    { "GL_ARB_texture_cube_map", "cube", NULL },
     { NULL, NULL, NULL },
 };
 
