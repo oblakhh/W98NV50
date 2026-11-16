@@ -154,15 +154,16 @@ static const struct gl_ext exts[] = {
      * sources (combine4;
      * G18: card B, the VM at 32 and 16 bpp) */
     { "GL_NV_texture_env_combine4", "combine4", NULL },
+    /* GL_TEXTURE_LOD_BIAS_EXT of each unit: the level a 2:1 and a 4:1
+     * footprint sample at biases between -2 and the maximum, each unit
+     * its own, the state (lodbias;
+     * G18: card B, the VM at 32 and 16 bpp) */
+    { "GL_EXT_texture_lod_bias", "lodbias", NULL },
     { NULL, NULL, NULL },               /* ends with a NULL name */
 };
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
-    /* GL_TEXTURE_LOD_BIAS_EXT of each unit: the level a 2:1 and a 4:1
-     * footprint sample at biases between -2 and the maximum, each unit
-     * its own, the state (lodbias; G18) */
-    { "GL_EXT_texture_lod_bias", "lodbias", NULL },
     { NULL, NULL, NULL },
 };
 
