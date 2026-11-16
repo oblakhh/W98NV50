@@ -198,7 +198,8 @@ extern const struct gls_scene gls_scenes[];
  * "tex", "swap", G8's "arrays", "cva", "mtex", "envadd", "clip",
  * "stencil", "bgra", G9's "lists" and "compat" (what a game needs
  * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets),
- * and G10's "fog", "fogdist", "aniso";
+ * G10's "fog", "fogdist", "aniso", and G21's "light", "material", "texgen",
+ * "texmat", "cube";
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);

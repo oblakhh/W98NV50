@@ -9,7 +9,8 @@
  *                                         stencil), tex, G8's arrays, cva,
  *                                         mtex, envadd, clip, stencil, bgra,
  *                                         G9's lists and compat, G10's fog,
- *                                         fogdist, aniso; none: all) in three
+ *                                         fogdist, aniso, G21's light, material,
+ *                                         texgen, texmat, cube; none: all) in three
  *                                         configurations, then `present`;
  *                                         with tex, tex/wrap once more with
  *                                         GL_OPT_CLAMP_SPEC (gl32's
