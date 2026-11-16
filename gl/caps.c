@@ -29,7 +29,9 @@
  * G18: GL_EXT_texture_env_combine, GL_ARB_texture_env_combine,
  * GL_NV_texture_env_combine4, GL_EXT_texture_lod_bias and
  * GL_MAX_TEXTURE_LOD_BIAS_EXT the same way; their guest runs on one build
- * carrying all five rows.
+ * carrying all five rows. GL_SGIS_texture_lod and
+ * GL_EXT_texture_edge_clamp after them (Unreal Tournament's renderer
+ * sets GL_TEXTURE_MAX_LEVEL and GL_CLAMP_TO_EDGE without asking).
  */
 #include "gl_int.h"
 
