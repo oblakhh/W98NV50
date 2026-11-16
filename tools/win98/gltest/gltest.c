@@ -5,7 +5,8 @@
  * GDI's pixel-format functions, the system's OPENGL32.DLL, and whatever
  * driver it loads (nv50gl.dll, the ICD).
  *
- *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic | aniso:forced] ...
+ *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic | aniso:forced |
+ *           fsaa:forced | fsaa:N] ...
  *
  *   basic, xform, raster, read, tex, swap, G8's arrays, cva, mtex,
  *   envadd, clip, stencil, bgra, G9's lists and compat (and read/depth,
@@ -61,6 +62,13 @@
  *            set to 16 (SETTINGS_SET), the aniso group on the three
  *            windows with the models taking it, the settings put back.
  *            The other runs take the setting as found
+ *   fsaa:forced  the driver's forced FSAA (G11): the tab's fsaa set to 2,
+ *            4 and 8 in turn (SETTINGS_SET; the ICD takes it when it
+ *            makes a window's buffers), the named scene groups (none:
+ *            every group) on the three windows, the models covering each
+ *            sample at that level, the settings put back; `fsaa:N` one
+ *            level. The other runs take the setting as found (the models
+ *            too)
  *   generic  for the switch GlOff = 1: no ICD format is listed and a
  *            context's renderer is "GDI Generic" (then nothing else runs)
  *   none:    every scene group, pf, swap, share
@@ -83,6 +91,7 @@ static unsigned fails, checks;
 static HMODULE ogl;
 static HINSTANCE inst;
 static int scene_aniso;                 /* the tab's forced anisotropy the scenes' models take (gls.aniso_force) */
+static int scene_fsaa;                  /* the tab's forced FSAA the scenes' models take (gls.ms; G11) */
 
 static HGLRC (WINAPI *p_wglCreateContext)(HDC);
 static BOOL (WINAPI *p_wglMakeCurrent)(HDC, HGLRC);
@@ -245,6 +254,7 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
     x->e.h = h;
     x->e.print = print;
     x->e.aniso_force = scene_aniso;
+    x->e.ms = scene_fsaa;
     if (p_wglGetProcAddress) {          /* WGL_EXT_swap_control, when the driver hands it out (swap/interval) */
         x->e.SwapIntervalEXT = (void *)p_wglGetProcAddress("wglSwapIntervalEXT");
         x->e.GetSwapIntervalEXT = (void *)p_wglGetProcAddress("wglGetSwapIntervalEXT");
@@ -882,6 +892,38 @@ static void aniso_forced(void)
           (DWORD)got.aniso, e);
 }
 
+/* the driver's FSAA, forced from the tab (G11): each level in turn, the
+ * groups judged with the models at it, put back. The ICD reads the
+ * settings afresh when it makes a window's buffers */
+static void fsaa_forced(DWORD only_level, const char *const *only, unsigned nonly)
+{
+    static const DWORD levels[3] = { 2, 4, 8 };
+    struct nv50_settings saved, s, got;
+    DWORD e, i;
+    if ((e = vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &saved, sizeof saved)) != 0) {
+        check(0, "fsaa:forced: SETTINGS_GET (error %lu)", e);
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        if (only_level && levels[i] != only_level) continue;
+        s = saved;
+        s.fsaa = levels[i];
+        if ((e = vxd_io(NV50_IOCTL_SETTINGS_SET, &s, sizeof s, &got, sizeof got)) != 0 || got.fsaa != levels[i]) {
+            check(0, "fsaa:forced: SETTINGS_SET fsaa %lu (error %lu, reads %lu)", levels[i], e, (DWORD)got.fsaa);
+            continue;
+        }
+        Sleep(300);                     /* as the other settings: read at most every 250 ms */
+        scene_fsaa = (int)levels[i];
+        out("info fsaa:forced: the tab's fsaa %lux (was %lu)", levels[i], (DWORD)saved.fsaa);
+        run_scenes(64, 48, 1, only, nonly);
+        run_scenes(67, 53, 1, only, nonly);
+        run_scenes(67, 53, 3, only, nonly);
+    }
+    scene_fsaa = (int)saved.fsaa;
+    e = vxd_io(NV50_IOCTL_SETTINGS_SET, &saved, sizeof saved, &got, sizeof got);
+    check(e == 0 && got.fsaa == saved.fsaa, "fsaa:forced: the settings are back (fsaa %lu; error %lu)", (DWORD)got.fsaa, e);
+}
+
 static LONG set_mode(DWORD w, DWORD h, DWORD bpp)
 {
     DEVMODEA dm;
@@ -1323,7 +1365,8 @@ void WINAPI _start(void)
     const char *swap_only = NULL;
     unsigned argc = 0, nscenes = 0, i;
     int want_pf = 0, want_swap = 0, want_share = 0, want_generic = 0, want_crash = 0, child = 0, all, bpp, mode = 0, others = 0;
-    int want_aniso_forced = 0;
+    int want_aniso_forced = 0, want_fsaa_forced = 0;
+    DWORD fsaa_level = 0;
     char *p;
     inst = GetModuleHandleA(NULL);
     lstrcpynA(cmd, GetCommandLineA(), sizeof cmd);
@@ -1351,6 +1394,11 @@ void WINAPI _start(void)
         else if (is(argv[i], "crash-child")) child = 1;
         else if (is(argv[i], "crash-child-begin")) child = 2;
         else if (is(argv[i], "aniso:forced")) want_aniso_forced = 1;
+        else if (is(argv[i], "fsaa:forced")) want_fsaa_forced = 1;
+        else if (argv[i][0] == 'f' && argv[i][1] == 's' && argv[i][2] == 'a' && argv[i][3] == 'a' && argv[i][4] == ':') {
+            want_fsaa_forced = 1;
+            fsaa_level = number(argv[i] + 5);
+        }
         else scenes[nscenes++] = argv[i];
     }
     all = others == 0;
@@ -1383,6 +1431,8 @@ void WINAPI _start(void)
         struct nv50_settings st;
         if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &st, sizeof st)) scene_aniso = (int)st.aniso;
         if (scene_aniso) out("info the driver forces anisotropy %d (the tab): the aniso scenes take it", scene_aniso);
+        if (!vxd_io(NV50_IOCTL_SETTINGS_GET, NULL, 0, &st, sizeof st)) scene_fsaa = (int)st.fsaa;
+        if (scene_fsaa) out("info the driver forces FSAA %dx (the tab): the models cover each sample", scene_fsaa);
     }
     if (all || nscenes) {
         /* gl-gpu's three configurations; the colour format is the desktop's */
@@ -1395,6 +1445,7 @@ void WINAPI _start(void)
     if (all || want_share) share();
     if (want_crash) crash();
     if (want_aniso_forced) aniso_forced();
+    if (want_fsaa_forced) fsaa_forced(fsaa_level, scenes, nscenes);
 done:
     if (mode) {
         ChangeDisplaySettingsA(NULL, 0);

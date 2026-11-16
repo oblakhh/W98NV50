@@ -17,7 +17,16 @@
  *                                         GlClampSpec: GL_CLAMP to the letter);
  *                                         with aniso (G10), the aniso group
  *                                         once more with the driver's
- *                                         anisotropy forced to 16 (gl_os.aniso)
+ *                                         anisotropy forced to 16 (gl_os.aniso);
+ *                                         G11: every group once more under the
+ *                                         driver's forced FSAA at 2x, 4x and
+ *                                         8x (gl_os.fsaa), in 64x48 bgra8 and
+ *                                         67x53 b5g6r5, the models covering
+ *                                         each sample; with arguments the
+ *                                         named groups so when `fsaa` is
+ *                                         among them
+ *   build/gl-gpu fsaa:N [group ...]     the named groups (none: all) at
+ *                                         forced N (2, 4, 8) only
  *
  * The GL is opened with GL_OPT_EXT_TEST (gl/gl_os.h): the extensions
  * caps.c has implemented but does not report yet give their entries and
@@ -170,6 +179,12 @@ static gl_proc xproc(void *ctx, const char *name)
 static u32 forced_aniso;
 static u32 aniso(void *ctx) { (void)ctx; return forced_aniso; }
 
+/* the driver's forced FSAA (gl_os.fsaa; gl32: the tab's setting): 0, and
+ * 2, 4, 8 for the forced configurations. The VRAM free is not known here
+ * (gl_os.vram_free NULL): the core's heap refuses what does not fit */
+static u32 forced_fsaa;
+static u32 fsaa(void *ctx) { (void)ctx; return forced_fsaa; }
+
 static void say(int ok, const char *what)
 {
     checks++;
@@ -177,14 +192,23 @@ static void say(int ok, const char *what)
     printf("gl-gpu: %s %s\n", ok ? "ok  " : "FAIL", what);
 }
 
-struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; u32 aniso; };
+struct config { u32 w, h, color, depth, stencil; const char *name; int clamp_spec; u32 aniso; u32 fsaa; };
 static const struct config configs[] = {
-    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0, 0 },
-    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8", 0, 0 },
-    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16", 0, 0 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8", 0, 0, 0 },
+    { 67, 53, GL_DRV_COLOR_BGRA8, 24, 8, "67x53 bgra8 d24s8", 0, 0, 0 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16", 0, 0, 0 },
 };
-static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1, 0 };
-static const struct config aniso_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 aniso forced 16", 0, 16 };
+static const struct config clamp_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 GlClampSpec", 1, 0, 0 };
+static const struct config aniso_config = { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 aniso forced 16", 0, 16, 0 };
+/* G11: the driver's forced FSAA */
+static const struct config fsaa_configs[6] = {
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 2x", 0, 0, 2 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 2x", 0, 0, 2 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 4x", 0, 0, 4 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 4x", 0, 0, 4 },
+    { 64, 48, GL_DRV_COLOR_BGRA8, 24, 8, "64x48 bgra8 d24s8 fsaa forced 8x", 0, 0, 8 },
+    { 67, 53, GL_DRV_COLOR_B5G6R5, 16, 0, "67x53 b5g6r5 d16 fsaa forced 8x", 0, 0, 8 },
+};
 
 static int run_config(const struct config *k, const char *const *only, unsigned nonly)
 {
@@ -197,10 +221,13 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     d.color = k->color;
     d.depth_bits = k->depth;
     d.stencil_bits = k->stencil;
+    forced_fsaa = k->fsaa;              /* asked when the drawable's buffers are made */
     if (!(c = gl_drv_context_create()) || !(dr = gl_drv_drawable_create(&d)) || gl_drv_make_current(c, dr)) {
+        forced_fsaa = 0;
         say(0, "a context and a drawable");
         return 1;
     }
+    forced_fsaa = 0;
     memset(&e, 0, sizeof e);
     if (gls_bind(&e, proc, NULL)) say(0, "every entry the scenes call");
     if (gls_bind_ext(&e, xproc, NULL)) say(0, "every extension entry the scenes call (GL_OPT_EXT_TEST)");
@@ -213,6 +240,8 @@ static int run_config(const struct config *k, const char *const *only, unsigned 
     e.clamp_spec = k->clamp_spec;
     e.aniso_force = (int)k->aniso;
     forced_aniso = k->aniso;
+    e.ms = (int)gl_drv_drawable_samples(dr);
+    if (k->fsaa && (u32)e.ms != k->fsaa) say(0, "the drawable at the forced FSAA level");
     gls_run(&e, only, nonly);
     forced_aniso = 0;
     checks += e.checks;
@@ -334,15 +363,38 @@ int main(int argc, char **argv)
     os.passed = passed;
     os.time_us = time_us;
     os.aniso = aniso;
+    os.fsaa = fsaa;
     os.options = GL_OPT_EXT_TEST;       /* the pending extensions' scenes (caps.c) */
     if (gl_drv_open(&os)) {
         printf("gl-gpu: FAIL gl_drv_open\n");
         nv50_core_close(&core);
         return 1;
     }
+    /* fsaa:N: the named groups at forced N only */
+    if (argc >= 2 && !strncmp(argv[1], "fsaa:", 5)) {
+        u32 n = (u32)atoi(argv[1] + 5);
+        for (i = 0; i < 6 && !gl_drv_lost(); i++)
+            if (fsaa_configs[i].fsaa == n) {
+                run_config(&fsaa_configs[i], (const char *const *)(argv + 2), (unsigned)(argc - 2));
+            }
+        if (gl_drv_lost()) say(0, "the channel hung (the hang dump is above)");
+        gl_drv_close();
+        nv50_core_close(&core);
+        printf("gl-gpu: done: %u failure(s) of %u checks\n", fails, checks);
+        return fails ? 1 : 0;
+    }
     for (i = 0; i < sizeof configs / sizeof configs[0] && !gl_drv_lost(); i++)
         run_config(&configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
     if (!gl_drv_lost() && (argc < 2 || !strcmp(argv[1], "present"))) present();
+    /* the driver's forced FSAA (G11): every group, or the named groups if fsaa is among them
+     * (before GL_OPT_CLAMP_SPEC below: the models take GL_CLAMP as clamp-to-edge) */
+    {
+        int named = 0;
+        for (i = 1; i < (unsigned)argc; i++)
+            if (!strcmp(argv[i], "fsaa") || !strncmp(argv[i], "fsaa/", 5)) named = 1;
+        for (i = 0; i < 6 && !gl_drv_lost() && (argc < 2 || named); i++)
+            run_config(&fsaa_configs[i], (const char *const *)(argv + 1), (unsigned)(argc - 1));
+    }
     /* GL_CLAMP to GL 1.1's letter: the GL opened again with the option */
     for (i = 1; !gl_drv_lost() && (argc < 2 || i < (unsigned)argc); i++) {
         static const char *const wrap[1] = { "tex/wrap" };
