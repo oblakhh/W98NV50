@@ -57,6 +57,10 @@ ColorMask
 StencilFunc
 StencilOp
 StencilMask
+Fogf
+Fogfv
+Fogi
+Fogiv
 Hint
 PixelStorei
 DrawBuffer

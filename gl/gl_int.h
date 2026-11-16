@@ -78,8 +78,9 @@ enum gl_cap {
     GLC_ALPHA_TEST = 0, GLC_BLEND, GLC_CULL_FACE, GLC_DEPTH_TEST, GLC_DITHER, GLC_SCISSOR_TEST,
     GLC_STENCIL_TEST, GLC_POLYGON_OFFSET_FILL, GLC_POLYGON_OFFSET_LINE, GLC_POLYGON_OFFSET_POINT,
     GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D, GLC_CLIP_PLANE0, GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5,
+    GLC_FOG,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
-    GLC_LIGHTING, GLC_FOG, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
+    GLC_LIGHTING, GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH,
     GLC_COLOR_LOGIC_OP, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_TEXTURE_1D,
     GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
     GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_AUTO_NORMAL,
@@ -120,6 +121,12 @@ struct gl_state {
     GLenum draw_buffer, read_buffer;
     GLenum hint[5];                 /* PERSPECTIVE, POINT_SMOOTH, LINE_SMOOTH, POLYGON_SMOOTH, FOG */
     GLfloat clip[GL_CLIP_PLANES][4];/* glClipPlane's planes in eye coordinates (2.11) */
+    /* fog (3.10, table 6.8): the colour clamped as GL keeps it; the
+     * distance is GL_NV_fog_distance's mode (GL_EYE_PLANE_ABSOLUTE_NV
+     * without the extension: GL 1.1's |z_eye|) */
+    GLenum fog_mode, fog_dist;
+    GLfloat fog_density, fog_start, fog_end, fog_index;
+    GLfloat fog_color[4];
 };
 
 /* ------------------------------------------------------------ vertex arrays (arrays.c) */
@@ -501,6 +508,9 @@ void gl_tex_env_stage(GLenum mode, u32 base, struct ff_tss *t);
 
 /* GL state -> the generators' D3D-style state block (shader/frontend/keys.h) */
 void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s);
+/* ... and the program keys of a draw: the state block's keys with GL's
+ * fog distance (keys.h ff_fog_distance) */
+void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_key *pk);
 /* the fixed-function vertex program's constants (shader/frontend/ffconst.h),
  * k[0 .. nvec) */
 void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec);

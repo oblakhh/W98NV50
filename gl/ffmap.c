@@ -22,8 +22,13 @@
  * G8 adds the second unit (GL_ARB_multitexture: unit u is stage u, a unit
  * that is off before one that is on passes the colour through) and the
  * user clip planes (the generators' CLIPDIST outputs against the planes in
- * eye coordinates, which is their view space). Lighting and texture
- * coordinate generation (G12, G21) and fog (G10) add their rows here.
+ * eye coordinates, which is their view space). G10 adds fog (3.10): the
+ * generators' table fog (D3DFOG_LINEAR/EXP/EXP2, the factor per pixel
+ * after the texture stages, rgb only) on GL's eye-space distance instead
+ * of Direct3D's z or w (gl_ffmap_keys: ff_fog_distance), |z_eye| per
+ * fragment by default and GL_NV_fog_distance's other modes; the colour,
+ * start, end and density are the pixel constants. Lighting and texture
+ * coordinate generation (G12, G21) add their rows here.
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -43,7 +48,13 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     ff_state_init(s);
     s->lighting = 0;                    /* GL_LIGHTING: G12 (logged at glEnable, state.c) */
     s->specular_enable = 0;
-    s->fog_enable = 0;                  /* GL_FOG: G10 */
+    /* fog (3.10): table fog, the factor computed per pixel (GL allows
+     * per vertex; GL_FOG_HINT is not followed, state.c), on the distance
+     * gl_ffmap_keys gives the keys */
+    s->fog_enable = gl_on(c, GLC_FOG) ? 1u : 0u;
+    s->fog_table_mode = c->st.fog_mode == GL_LINEAR ? FF_D3DFOG_LINEAR
+                      : c->st.fog_mode == GL_EXP2 ? FF_D3DFOG_EXP2 : FF_D3DFOG_EXP;
+    s->fog_vertex_mode = FF_D3DFOG_NONE;
     /* user clip planes (2.11): CLIPDISTk = the eye-space position against
      * plane k (ffvs.c gen_clip; the planes in eye space, constants below) */
     s->clip_plane_enable = 0;
@@ -83,6 +94,22 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     s->ps_is_ff = 1;
 }
 
+/* GL_FOG_DISTANCE_MODE_NV -> keys.h FF_FOGDIST_* */
+static u32 fog_distance(GLenum m)
+{
+    if (m == GL_EYE_RADIAL_NV) return FF_FOGDIST_EYE_RADIAL;
+    if (m == GL_EYE_PLANE) return FF_FOGDIST_EYE_PLANE;
+    return FF_FOGDIST_EYE_PLANE_ABS;
+}
+
+void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_key *pk)
+{
+    struct ff_d3d_state s;
+    gl_ffmap_state(c, &s);
+    ff_build_keys(&s, vk, pk, NULL);
+    ff_fog_distance(vk, pk, fog_distance(c->st.fog_dist));
+}
+
 /* row j of a GL matrix: the generators' column j */
 static void rows(GLfloat (*k)[4], const struct gl_mat *m)
 {
@@ -113,8 +140,20 @@ void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec
 
 void gl_ffmap_ps_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec)
 {
+    const struct gl_state *st = &c->st;
     u32 u;
-    memset(k, 0, nvec * sizeof k[0]);   /* fog: G10 */
+    memset(k, 0, nvec * sizeof k[0]);
+    /* fog (ffconst.h): the colour, (end, 1 / (end - start), density);
+     * start == end gives f = 0, everything fogged, as Mesa's (its linear
+     * factor is 0 * z + 0 then; GL leaves the division open) */
+    if (nvec > FFPS_C_FOG) {
+        k[FFPS_C_FOGCOLOR][0] = st->fog_color[0];
+        k[FFPS_C_FOGCOLOR][1] = st->fog_color[1];
+        k[FFPS_C_FOGCOLOR][2] = st->fog_color[2];
+        k[FFPS_C_FOG][0] = st->fog_end != st->fog_start ? st->fog_end : 0.0f;
+        k[FFPS_C_FOG][1] = st->fog_end != st->fog_start ? 1.0f / (st->fog_end - st->fog_start) : 0.0f;
+        k[FFPS_C_FOG][2] = st->fog_density;
+    }
     for (u = 0; u < GL_TEX_UNITS && (u32)FFPS_C_TSSCONST(u) < nvec; u++)
         memcpy(k[FFPS_C_TSSCONST(u)], c->env_color[u], sizeof k[0]);   /* GL_TEXTURE_ENV_COLOR */
 }

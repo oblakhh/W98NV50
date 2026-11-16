@@ -124,6 +124,12 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_LIGHTING                       0x0B50
 #define GL_COLOR_MATERIAL                 0x0B57
 #define GL_FOG                            0x0B60
+#define GL_FOG_INDEX                      0x0B61
+#define GL_FOG_DENSITY                    0x0B62
+#define GL_FOG_START                      0x0B63
+#define GL_FOG_END                        0x0B64
+#define GL_FOG_MODE                       0x0B65
+#define GL_FOG_COLOR                      0x0B66
 #define GL_DEPTH_RANGE                    0x0B70
 #define GL_DEPTH_TEST                     0x0B71
 #define GL_DEPTH_WRITEMASK                0x0B72
@@ -275,6 +281,13 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 /* GL_EXT_bgra */
 #define GL_BGR_EXT                        0x80E0
 #define GL_BGRA_EXT                       0x80E1
+/* GL_NV_fog_distance (and GL 1.1's GL_EYE_PLANE, its signed mode) */
+#define GL_FOG_DISTANCE_MODE_NV           0x855A
+#define GL_EYE_RADIAL_NV                  0x855B
+#define GL_EYE_PLANE_ABSOLUTE_NV          0x855C
+/* GL_EXT_texture_filter_anisotropic */
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT     0x84FE
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
 
 /* hints */
 #define GL_DONT_CARE                      0x1100
@@ -385,6 +398,11 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_FILL                           0x1B02
 #define GL_FLAT                           0x1D00
 #define GL_SMOOTH                         0x1D01
+
+/* fog modes (3.10; GL_LINEAR is the filter's) */
+#define GL_EXP                            0x0800
+#define GL_EXP2                           0x0801
+#define GL_EYE_PLANE                      0x2502
 
 /* stencil operations */
 #define GL_KEEP                           0x1E00

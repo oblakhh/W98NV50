@@ -883,22 +883,26 @@ static void GLAPIENTRY e_CullFace(GLenum mode)
 
 static void GLAPIENTRY e_Fogf(GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_Fogf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogf(c, pname, param);
 }
 
 static void GLAPIENTRY e_Fogfv(GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_Fogfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogfv(c, pname, params);
 }
 
 static void GLAPIENTRY e_Fogi(GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_Fogi);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogi(c, pname, param);
 }
 
 static void GLAPIENTRY e_Fogiv(GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_Fogiv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Fogiv(c, pname, params);
 }
 
 static void GLAPIENTRY e_FrontFace(GLenum mode)
@@ -2572,7 +2576,7 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
