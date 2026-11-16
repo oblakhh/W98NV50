@@ -31,6 +31,11 @@ struct gl_bo {
 /* gl_os.options: the shell's switches (gl32: HKLM\Software\nvlegacy\nv50) */
 #define GL_OPT_CLAMP_SPEC 1u    /* GlClampSpec = 1: GL_CLAMP to GL 1.1's letter, the border colour blended in
                                  * at the edge; without it GL_CLAMP is clamp-to-edge (the plan's D3) */
+#define GL_OPT_EXT_TEST   2u    /* the extensions gl/caps.c has implemented but does not report yet
+                                 * (their test has not passed on the card and in the guest, rule 1)
+                                 * hand out their functions and accept their enums, so that gl-gpu and
+                                 * the host tests can run that test; GL_EXTENSIONS stays as it is. Not
+                                 * a switch of gl32 (the guest tests a build with the caps row) */
 
 struct gl_os {
     void *ctx;                  /* passed back to every hook */

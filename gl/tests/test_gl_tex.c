@@ -108,9 +108,12 @@ static const u8 *stored(u32 l, u32 x, u32 y)
     return base + off + fake_surf_off(lv.pitch, f->bpb, lv.tile_mode, x, y);
 }
 
-static const GLenum client_fmts[8] = { GL_RGBA, GL_RGB, GL_LUMINANCE, GL_LUMINANCE_ALPHA, GL_ALPHA, GL_RED, GL_GREEN,
-                                       GL_BLUE };
-static const u32 client_nc[8] = { 4, 3, 1, 2, 1, 1, 1, 1 };
+/* GL 1.1's colour formats and GL_EXT_bgra's two (formats() runs with
+ * GL_OPT_EXT_TEST: the extension is pending in caps.c) */
+#define NFMT 10
+static const GLenum client_fmts[NFMT] = { GL_RGBA, GL_RGB, GL_LUMINANCE, GL_LUMINANCE_ALPHA, GL_ALPHA, GL_RED, GL_GREEN,
+                                          GL_BLUE, GL_BGR_EXT, GL_BGRA_EXT };
+static const u32 client_nc[NFMT] = { 4, 3, 1, 2, 1, 1, 1, 1, 3, 4 };
 static const GLenum types[7] = { GL_UNSIGNED_BYTE, GL_BYTE, GL_UNSIGNED_SHORT, GL_SHORT, GL_UNSIGNED_INT, GL_INT,
                                  GL_FLOAT };
 static const u32 type_size[7] = { 1, 1, 2, 2, 4, 4, 4 };
@@ -158,6 +161,8 @@ static u32 expect_px(u32 base, GLenum fmt, const int c[4], u8 *o)
     case GL_ALPHA: a = c[0]; break;
     case GL_RED: r = c[0]; break;
     case GL_GREEN: g = c[0]; break;
+    case GL_BGR_EXT: b = c[0]; g = c[1]; r = c[2]; break;              /* GL_EXT_bgra: blue first */
+    case GL_BGRA_EXT: b = c[0]; g = c[1]; r = c[2]; a = c[3]; break;
     default: b = c[0]; break;
     }
     switch (base) {
@@ -186,10 +191,18 @@ static void formats(void)
     };
     static u8 src[64 * 32 * 16 + 64];
     u32 i, f, t, l, x, y, bad, total = 0;
+    /* GL_EXT_bgra's formats are refused while it is not reported */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, src);
+    if (gl_caps_has_ext("GL_EXT_bgra")) CHECK(err() == GL_NO_ERROR && C->bound[0]->img[0].w == 1);
+    else CHECK(err() == GL_INVALID_ENUM && C->bound[0]->img[0].w == 0);
+    teardown();
+    setup_opts = GL_OPT_EXT_TEST;
+    CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
+    setup_opts = 0;
     G(BindTexture)(GL_TEXTURE_2D, 7);
     for (i = 0; i < sizeof ifs / sizeof ifs[0]; i++)
-        for (f = 0; f < 8; f++)
+        for (f = 0; f < NFMT; f++)
             for (t = 0; t < 7; t++) {
                 /* a 64 x 16 chain down to 1 x 1, every level given; GL's
                  * default unpack alignment of 4 */
@@ -585,8 +598,9 @@ static void environment(void)
         CHECK(pk.nstages == 0 && vk.tc_out_mask == 0);
     }
     /* the entry points */
-    G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);    /* GL_EXT_texture_env_add is not reported */
-    CHECK(err() == GL_INVALID_ENUM && C->env_mode[0] == GL_ADD);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);    /* only while GL_EXT_texture_env_add is reported */
+    CHECK(err() == (gl_caps_has_ext("GL_EXT_texture_env_add") ? GL_NO_ERROR : GL_INVALID_ENUM) &&
+          C->env_mode[0] == GL_ADD);
     G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_DECAL);
     CHECK(err() == GL_NO_ERROR && C->env_mode[0] == GL_DECAL);
     G(TexEnvf)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLfloat)GL_REPLACE);

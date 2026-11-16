@@ -12,6 +12,15 @@
  * G1: no extension (G7: the first, WGL_EXT_swap_control); the limits below are the ones the basic, xform,
  * raster and read scenes check. G5: GL_MAX_TEXTURE_SIZE after tex/max-size
  * passed on the card and in the guest (2026-11-15).
+ *
+ * G8: the extensions and limits it implemented wait in pending[] and
+ * pending_limits[] until their scenes pass on the card and in the guest;
+ * each row then moves into exts[] or limits[] in a commit of its own.
+ * Under GL_OPT_EXT_TEST (gl-gpu and the host tests; gl32 has no switch
+ * for it) a pending row works as if reported, so that the card's runs can
+ * be made, except that GL_EXTENSIONS does not name it. In the guest a
+ * row's gltest case runs on a build that has the row (each row's commit,
+ * prepared apart), and the row is kept only when it passes there.
  */
 #include "gl_int.h"
 
@@ -37,17 +46,38 @@ static const struct gl_limit limits[] = {
     { GL_SUBPIXEL_BITS, 1, { 4.0f, 0.0f }, "basic/centres" },
 };
 
+/* implemented, not reported yet (above) */
+static const struct gl_limit pending_limits[] = {
+    /* units 0 and 1 each sample their own texture through their own
+     * environment, every pair of modes (G8) */
+    { GL_MAX_TEXTURE_UNITS_ARB, 1, { 2.0f, 0.0f }, "mtex/units" },
+    /* six planes at once, each in eye coordinates (G8) */
+    { GL_MAX_CLIP_PLANES, 1, { 6.0f, 0.0f }, "clip/six" },
+    { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
+};
+
+static int ext_test(void)
+{
+    return (gl_scr.options & GL_OPT_EXT_TEST) != 0;
+}
+
 const struct gl_limit *gl_caps_limit(GLenum pname)
 {
     u32 i;
     for (i = 0; i < sizeof limits / sizeof limits[0]; i++)
         if (limits[i].pname == pname) return &limits[i];
+    if (ext_test())
+        for (i = 0; pending_limits[i].test; i++)
+            if (pending_limits[i].pname == pname) return &pending_limits[i];
     return NULL;
 }
 
-/* Extensions. A row is { name, the scene that allows it, its
- * functions }; the extension string is built from the rows (under 256
- * bytes, 4.7), and gl_caps_get_proc hands out only their functions. */
+/* Extensions. A row is { name, the scene that allows it, its functions
+ * outside gl/gen/glext.in }; the extension string is built from the rows
+ * (under 256 bytes, 4.7), and gl_caps_get_proc hands out only the entries
+ * of a reported row: a GL row's from glext.in (the entries name their
+ * extension there), a WGL row's from its procs (wgl functions are not in
+ * the generated table). */
 struct gl_ext_proc { const char *name; gl_proc proc; };
 struct gl_ext { const char *name; const char *test; const struct gl_ext_proc *procs; };
 static const struct gl_ext_proc swap_control_procs[] = {
@@ -62,6 +92,16 @@ static const struct gl_ext exts[] = {
      * look for it */
     { "WGL_EXT_swap_control", "swap/interval", swap_control_procs },
     { NULL, NULL, NULL },               /* ends with a NULL name */
+};
+
+/* implemented, not reported yet (above) */
+static const struct gl_ext pending[] = {
+    { "GL_ARB_multitexture", "mtex", NULL },            /* 2 units: glActiveTextureARB, glMultiTexCoord*ARB */
+    { "GL_EXT_compiled_vertex_array", "cva", NULL },    /* glLockArraysEXT: locked arrays copied once */
+    { "GL_EXT_texture_env_add", "envadd", NULL },       /* GL_ADD (tex.c gl_tex_env_stage, G5) */
+    { "GL_EXT_bgra", "bgra", NULL },                    /* GL_BGR_EXT, GL_BGRA_EXT texel and read-back formats */
+    { "GL_EXT_draw_range_elements", "arrays/range", NULL },     /* glDrawRangeElements(EXT) */
+    { NULL, NULL, NULL },
 };
 
 static GLubyte ext_string[256];
@@ -97,17 +137,30 @@ int gl_caps_has_ext(const char *name)
     u32 i;
     for (i = 0; exts[i].name; i++)
         if (same(exts[i].name, name)) return 1;
+    if (ext_test())
+        for (i = 0; pending[i].name; i++)
+            if (same(pending[i].name, name)) return 1;
     return 0;
+}
+
+static gl_proc row_proc(const struct gl_ext *rows, const char *name)
+{
+    u32 i, k;
+    for (i = 0; rows[i].name; i++)
+        for (k = 0; rows[i].procs && rows[i].procs[k].name; k++)
+            if (same(rows[i].procs[k].name, name)) return rows[i].procs[k].proc;
+    return NULL;
 }
 
 gl_proc gl_caps_get_proc(const char *name)
 {
-    u32 i, k;
+    u32 i;
+    gl_proc p;
     if (!name) return NULL;
-    for (i = 0; exts[i].name; i++)
-        for (k = 0; exts[i].procs && exts[i].procs[k].name; k++)
-            if (same(exts[i].procs[k].name, name)) return exts[i].procs[k].proc;
-    return NULL;
+    for (i = 0; gl_ext_names[i]; i++)
+        if (same(gl_ext_names[i], name)) return gl_caps_has_ext(gl_ext_exts[i]) ? gl_ext_table[i] : NULL;
+    if ((p = row_proc(exts, name)) != NULL) return p;
+    return ext_test() ? row_proc(pending, name) : NULL;
 }
 
 const GLubyte *gli_GetString(struct gl_context *c, GLenum name)

@@ -123,14 +123,15 @@ static u32 base_of(GLint f)
     return GL_BASE_NONE;
 }
 
-/* the components of a pixel of client format f (3.6.3), 0: not a colour format */
+/* the components of a pixel of client format f (3.6.3; GL_EXT_bgra's two
+ * with B first), 0: not a colour format */
 static u32 ncomp(GLenum f)
 {
     switch (f) {
     case GL_RED: case GL_GREEN: case GL_BLUE: case GL_ALPHA: case GL_LUMINANCE: return 1;
     case GL_LUMINANCE_ALPHA: return 2;
-    case GL_RGB: return 3;
-    case GL_RGBA: return 4;
+    case GL_RGB: case GL_BGR_EXT: return 3;
+    case GL_RGBA: case GL_BGRA_EXT: return 4;
     }
     return 0;
 }
@@ -158,6 +159,7 @@ static GLenum check_format(struct gl_context *c, GLenum format, GLenum type)
         return GL_INVALID_OPERATION;
     }
     if (!ncomp(format)) return GL_INVALID_ENUM;
+    if ((format == GL_BGR_EXT || format == GL_BGRA_EXT) && !gl_caps_has_ext("GL_EXT_bgra")) return GL_INVALID_ENUM;
     if (type == GL_BITMAP) return GL_INVALID_ENUM;  /* colour index and stencil only */
     if (!esize(type)) return GL_INVALID_ENUM;
     return GL_NO_ERROR;
@@ -196,6 +198,8 @@ static void pixel_rgba(GLenum format, GLenum type, const u8 *p, GLubyte o[4])
     case GL_LUMINANCE: o[0] = o[1] = o[2] = comp(type, p); break;
     case GL_LUMINANCE_ALPHA: o[0] = o[1] = o[2] = comp(type, p); o[3] = comp(type, p + e); break;
     case GL_RGB: o[0] = comp(type, p); o[1] = comp(type, p + e); o[2] = comp(type, p + 2 * e); break;
+    case GL_BGR_EXT: o[2] = comp(type, p); o[1] = comp(type, p + e); o[0] = comp(type, p + 2 * e); break;
+    case GL_BGRA_EXT: o[2] = comp(type, p); o[1] = comp(type, p + e); o[0] = comp(type, p + 2 * e); o[3] = comp(type, p + 3 * e); break;
     default: o[0] = comp(type, p); o[1] = comp(type, p + e); o[2] = comp(type, p + 2 * e); o[3] = comp(type, p + 3 * e); break;
     }
 }
@@ -213,6 +217,15 @@ static void convert_row(u32 th, GLenum format, GLenum type, const u8 *src, u8 *d
         }
         if (th == GL_TH_RGBX8 && format == GL_RGBA) {
             for (i = 0; i < w; i++, src += 4, dst += 4) { dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = 255; }
+            return;
+        }
+        if (th == GL_TH_RGBA8 && format == GL_BGRA_EXT) {     /* Direct3D's A8R8G8B8 byte order */
+            for (i = 0; i < w; i++, src += 4, dst += 4) { dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3]; }
+            return;
+        }
+        if (th == GL_TH_RGBX8 && (format == GL_BGRA_EXT || format == GL_BGR_EXT)) {
+            u32 n = format == GL_BGR_EXT ? 3 : 4;
+            for (i = 0; i < w; i++, src += n, dst += 4) { dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = 255; }
             return;
         }
         if ((th == GL_TH_L8 || th == GL_TH_I8) && format == GL_LUMINANCE) { memcpy(dst, src, w); return; }
@@ -576,7 +589,7 @@ static u32 row_stride(const struct gl_context *c, GLenum format, GLenum type, u3
 
 static struct gl_texobj *bound2d(struct gl_context *c)
 {
-    return c->bound[0];
+    return c->bound[c->active_unit];
 }
 
 void gli_GenTextures(struct gl_context *c, GLsizei n, GLuint *names)
@@ -628,10 +641,10 @@ void gli_BindTexture(struct gl_context *c, GLenum target, GLuint name)
         gl_error(c, GL_INVALID_OPERATION);
         return;
     }
-    if (c->bound[0] == t) return;
+    if (c->bound[c->active_unit] == t) return;
     t->refs++;
-    obj_unref(c->bound[0]);
-    c->bound[0] = t;
+    obj_unref(c->bound[c->active_unit]);
+    c->bound[c->active_unit] = t;
     c->dirty |= GL_D_TEX;
 }
 
@@ -925,15 +938,15 @@ static void tex_env(struct gl_context *c, GLenum target, GLenum pname, const GLf
             gl_error(c, GL_INVALID_ENUM);
             return;
         }
-        if (c->env_mode[0] != e) c->dirty |= GL_D_PROG;
-        c->env_mode[0] = e;
+        if (c->env_mode[c->active_unit] != e) c->dirty |= GL_D_PROG;
+        c->env_mode[c->active_unit] = e;
         return;
     }
     if (pname == GL_TEXTURE_ENV_COLOR) {
-        c->env_color[0][0] = gl_clampf(v[0]);
-        c->env_color[0][1] = gl_clampf(v[1]);
-        c->env_color[0][2] = gl_clampf(v[2]);
-        c->env_color[0][3] = gl_clampf(v[3]);
+        c->env_color[c->active_unit][0] = gl_clampf(v[0]);
+        c->env_color[c->active_unit][1] = gl_clampf(v[1]);
+        c->env_color[c->active_unit][2] = gl_clampf(v[2]);
+        c->env_color[c->active_unit][3] = gl_clampf(v[3]);
         c->dirty |= GL_D_PSCONST;
         return;
     }
@@ -1147,27 +1160,57 @@ static u32 tsc_of(struct gl_texobj *t)
     return i;
 }
 
+/* the TIC entry of t is read by the batch being written */
+static void tic_mark(struct gl_texobj *t)
+{
+    struct gl_tic_slot *s = &gl_scr.tic[t->tic];
+    if (s->batch != gl_scr.batch) {
+        s->batch = gl_scr.batch;
+        gl_scr.tic_used[gl_scr.ntic_used++] = (u16)t->tic;
+    }
+    t->batch = gl_scr.batch;
+}
+
+void gl_tex_touch(struct gl_context *c)
+{
+    u32 u;
+    for (u = 0; u < GL_TEX_UNITS; u++)
+        if (c->unit_on[u] && c->bound[u]->tic >= 0) tic_mark(c->bound[u]);
+}
+
 int gl_tex_validate(struct gl_context *c)
 {
     struct gl_texobj *use[GL_TEX_UNITS];
-    u32 u, any = 0, tsc[GL_TEX_UNITS];
-    for (u = 0; u < GL_TEX_UNITS; u++) {
-        struct gl_texobj *t = c->bound[u];
-        u8 on = (u8)(gl_on(c, GLC_TEXTURE_2D) && gl_tex_complete(t));
-        u8 base = on ? t->img[0].base : 0;
-        if (on != c->unit_on[u] || base != c->unit_base[u]) {
-            c->unit_on[u] = on;
-            c->unit_base[u] = base;
-            c->dirty |= GL_D_PROG;
+    u32 u, any, tsc[GL_TEX_UNITS], round;
+    /* an entry is marked as the batch's when taken, so the next unit's take
+     * passes it by; a take that had to wait for the GPU (a kick: a new
+     * batch) may still take one an earlier unit got: then once more */
+    for (round = 0;; round++) {
+        int lost_one = 0;
+        any = 0;
+        for (u = 0; u < GL_TEX_UNITS; u++) {
+            struct gl_texobj *t = c->bound[u];
+            u8 on = (u8)(gl_unit_on(c, u, GLC_TEXTURE_2D) && gl_tex_complete(t));
+            u8 base = on ? t->img[0].base : 0;
+            if (on != c->unit_on[u] || base != c->unit_base[u]) {
+                c->unit_on[u] = on;
+                c->unit_base[u] = base;
+                c->dirty |= GL_D_PROG;
+            }
+            use[u] = on ? t : NULL;
+            if (!on) continue;
+            if (t->tic < 0) {
+                if ((t->tic = tic_take(t)) < 0) return 0;
+                tic_write((u32)t->tic, t);
+            }
+            tic_mark(t);
+            tsc[u] = tsc_of(t);
+            any = 1;
         }
-        use[u] = on ? t : NULL;
-        if (!on) continue;
-        if (t->tic < 0) {
-            if ((t->tic = tic_take(t)) < 0) return 0;
-            tic_write((u32)t->tic, t);
-        }
-        tsc[u] = tsc_of(t);
-        any = 1;
+        for (u = 0; u < GL_TEX_UNITS; u++)
+            if (use[u] && use[u]->tic < 0) lost_one = 1;
+        if (!lost_one) break;
+        if (round == 3) return 0;
     }
     if (!any) return !gl_scr.lost;
     if (gl_scr.tex_flush) {
@@ -1176,19 +1219,24 @@ int gl_tex_validate(struct gl_context *c)
     }
     for (u = 0; u < GL_TEX_UNITS; u++) {
         struct gl_texobj *t = use[u];
-        struct gl_tic_slot *s;
         if (!t) continue;
         if (gl_scr.bound_tic[u] != t->tic || gl_scr.bound_tsc[u] != (s32)tsc[u]) {
             g3d_tex_bind(gl_scr.pb, 2, u, (u32)t->tic, tsc[u]);
             gl_scr.bound_tic[u] = t->tic;
             gl_scr.bound_tsc[u] = (s32)tsc[u];
         }
-        s = &gl_scr.tic[t->tic];
-        if (s->batch != gl_scr.batch) {
-            s->batch = gl_scr.batch;
-            gl_scr.tic_used[gl_scr.ntic_used++] = (u16)t->tic;
-        }
-        t->batch = gl_scr.batch;
+        tic_mark(t);                    /* tsc_of may have waited: a new batch */
     }
     return !gl_scr.lost;
+}
+
+/* GL_ARB_multitexture: the unit the texture state calls act on */
+void gli_ActiveTextureARB(struct gl_context *c, GLenum texture)
+{
+    GL_OUTSIDE(c);
+    if (texture < GL_TEXTURE0_ARB || texture >= GL_TEXTURE0_ARB + GL_TEX_UNITS) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    c->active_unit = texture - GL_TEXTURE0_ARB;
 }

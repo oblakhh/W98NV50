@@ -165,7 +165,19 @@ static int seg_take(u32 seg)
          * the GPU has not fetched (hw.c seg_take) */
         if (!gl_kick()) return 1;
     }
+    gl_scr.ring_gen[seg]++;             /* what it held goes (arrays.c: locked copies) */
     return gl_wait(gl_scr.ring_seq[seg]);
+}
+
+u32 gl_ring_seg(gpu_addr a)
+{
+    u32 s = (u32)((a - gl_scr.ring.gpu) / ((u64)SEG_VTX * GL_VTX_BYTES));
+    return s < GL_RING_SEGS ? s : GL_RING_SEGS - 1;
+}
+
+void gl_ring_use(u32 seg)
+{
+    gl_scr.ring_used |= 1u << seg;
 }
 
 u32 gl_ring_alloc(u32 n, void **cpu)
@@ -214,9 +226,13 @@ struct gl_context *gl_drv_context_create(void)
     }
     gl_state_init(c);
     gl_matrix_init(c);
+    gl_arrays_init(c);
     c->color[0] = c->color[1] = c->color[2] = c->color[3] = 1.0f;
     c->color_ub[0] = c->color_ub[1] = c->color_ub[2] = c->color_ub[3] = 255;
-    c->tc[3] = 1.0f;
+    {
+        u32 u;
+        for (u = 0; u < GL_TEX_UNITS; u++) c->tc[u][3] = 1.0f;   /* table 6.5: (0, 0, 0, 1) */
+    }
     c->normal[2] = 1.0f;
     c->dirty = GL_D_ALL;
     gl_scr.nctx++;

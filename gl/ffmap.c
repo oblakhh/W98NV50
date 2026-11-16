@@ -19,8 +19,11 @@
  * gl_tex_env_stage, GL 1.1 table 3.11); the environment colour is the
  * stage's constant (D3DTA_CONSTANT, FFPS_C_TSSCONST(0)). Otherwise stage 0
  * is off (3.8.10: an incomplete texture as if its unit were disabled).
- * Lighting and texture coordinate generation (G12, G21), fog (G10), clip
- * planes and the second unit (G8) add their rows here.
+ * G8 adds the second unit (GL_ARB_multitexture: unit u is stage u, a unit
+ * that is off before one that is on passes the colour through) and the
+ * user clip planes (the generators' CLIPDIST outputs against the planes in
+ * eye coordinates, which is their view space). Lighting and texture
+ * coordinate generation (G12, G21) and fog (G10) add their rows here.
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -36,21 +39,41 @@
 
 void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
 {
+    u32 u, last = 0, k;
     ff_state_init(s);
     s->lighting = 0;                    /* GL_LIGHTING: G12 (logged at glEnable, state.c) */
     s->specular_enable = 0;
     s->fog_enable = 0;                  /* GL_FOG: G10 */
-    s->clip_plane_enable = 0;           /* glClipPlane: G8 */
+    /* user clip planes (2.11): CLIPDISTk = the eye-space position against
+     * plane k (ffvs.c gen_clip; the planes in eye space, constants below) */
+    s->clip_plane_enable = 0;
+    for (k = 0; k < GL_CLIP_PLANES; k++)
+        if ((c->st.en >> (GLC_CLIP_PLANE0 + k)) & 1) s->clip_plane_enable |= 1u << k;
     s->dither_enable = gl_on(c, GLC_DITHER) ? 1u : 0u;
     s->rt_dither = c->dr && c->dr->d.color == GL_DRV_COLOR_B5G6R5 ? FFPS_DITHER_565 : FFPS_DITHER_NONE;
-    if (c->unit_on[0]) {
-        s->tex_target[0] = IR_TEX_2D;
-        gl_tex_env_stage(c->env_mode[0], c->unit_base[0], &s->tss[0]);
-        s->tss[0].texcoordindex = 0;
-    } else {
-        /* no texture: stage 0 off, the pixel is the primary colour */
-        s->tss[0].colorop = FF_D3DTOP_DISABLE;
-        s->tss[0].alphaop = FF_D3DTOP_DISABLE;
+    /* the texture units are the stages, unit u stage u with TEXCOORDu and
+     * sampler u (3.8.10: each unit takes the previous one's result, the
+     * first the fragment's colour, CURRENT in both cases). A unit that is
+     * off before one that is on passes the colour on; the stages end
+     * after the last unit that is on (D3D's DISABLE ends the cascade) */
+    for (u = 0; u < GL_TEX_UNITS; u++)
+        if (c->unit_on[u]) last = u + 1;
+    for (u = 0; u < last; u++) {
+        struct ff_tss *t = &s->tss[u];
+        if (c->unit_on[u]) {
+            s->tex_target[u] = IR_TEX_2D;
+            gl_tex_env_stage(c->env_mode[u], c->unit_base[u], t);
+        } else {
+            t->colorop = t->alphaop = FF_D3DTOP_SELECTARG2;
+            t->colorarg2 = t->alphaarg2 = FF_D3DTA_CURRENT;
+        }
+        t->texcoordindex = u;
+    }
+    if (last < FF_MAX_STAGES) {
+        /* no texture after: the cascade ends here (no unit at all: the
+         * pixel is the primary colour) */
+        s->tss[last].colorop = FF_D3DTOP_DISABLE;
+        s->tss[last].alphaop = FF_D3DTOP_DISABLE;
     }
     s->decl = FF_DECL_DIFFUSE;
     s->decl_tc_dims[0] = 2;
@@ -77,6 +100,13 @@ void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec
     memset(k, 0, nvec * sizeof k[0]);
     if (nvec > FFVS_C_PROJ + 3) rows(&k[FFVS_C_PROJ], &c->proj[c->proj_n - 1]);
     if (nvec > (u32)FFVS_C_WV(0) + 3) rows(&k[FFVS_C_WV(0)], &c->mv[c->mv_n - 1]);
+    /* the clip planes in eye coordinates, as glClipPlane kept them (the
+     * generators' view space is GL's eye space: world-view = modelview) */
+    {
+        u32 i;
+        for (i = 0; i < GL_CLIP_PLANES && (u32)FFVS_C_CLIPPLANE + i < nvec; i++)
+            memcpy(k[FFVS_C_CLIPPLANE + i], c->st.clip[i], sizeof k[0]);
+    }
     /* the normal matrix (FFVS_C_WV(0) + 4..6) and the light, fog, point and
      * texture constants come with the features that read them */
 }

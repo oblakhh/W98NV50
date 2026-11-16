@@ -18,6 +18,7 @@
 #include "scenes.h"
 #include <stdarg.h>
 #include <stddef.h>
+#include <string.h>                     /* memcpy, memset: hal32/crt.c in gltest */
 
 #define MAXPX (GLS_MAX_W * GLS_MAX_H)
 #define EDGE  0.05                      /* pixels this close to an edge are not judged */
@@ -123,6 +124,9 @@ static const struct { const char *name; unsigned off; } names[] = {
     B(PopMatrix), B(Translatef), B(Rotatef), B(Scalef), B(Ortho), B(Frustum), B(Finish),
     B(GenTextures), B(BindTexture), B(DeleteTextures), B(IsTexture), B(TexImage2D), B(TexSubImage2D),
     B(TexParameteri), B(TexParameterfv), B(TexEnvi), B(TexEnvfv), B(TexCoord2f),
+    B(VertexPointer), B(ColorPointer), B(TexCoordPointer), B(NormalPointer), B(EnableClientState),
+    B(DisableClientState), B(DrawArrays), B(DrawElements), B(ArrayElement), B(InterleavedArrays), B(GetPointerv),
+    B(ClipPlane), B(GetClipPlane), B(GetBooleanv), B(TexCoord4f), B(Color3ub),
 };
 #undef B
 
@@ -134,6 +138,25 @@ int gls_bind(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *
         gl_proc f = proc(ctx, names[i].name);
         if (!f) missing++;
         *(gl_proc *)((char *)&e->gl + names[i].off) = f;
+    }
+    return missing;
+}
+
+#define X(n) { "gl" #n, (unsigned)((char *)&((struct gls_ext *)0)->n - (char *)0) }
+static const struct { const char *name; unsigned off; } xnames[] = {
+    X(ActiveTextureARB), X(ClientActiveTextureARB), X(MultiTexCoord2fARB), X(MultiTexCoord2fvARB), X(LockArraysEXT),
+    X(UnlockArraysEXT), X(DrawRangeElements), X(DrawRangeElementsEXT),
+};
+#undef X
+
+int gls_bind_ext(struct gls *e, gl_proc (*proc)(void *ctx, const char *name), void *ctx)
+{
+    unsigned i;
+    int missing = 0;
+    for (i = 0; i < sizeof xnames / sizeof xnames[0]; i++) {
+        gl_proc f = proc(ctx, xnames[i].name);
+        if (!f) missing++;
+        *(gl_proc *)((char *)&e->ext + xnames[i].off) = f;
     }
     return missing;
 }
@@ -433,6 +456,30 @@ static void reset(struct gls *e)
     g->Disable(GL_TEXTURE_2D);
     g->BindTexture(GL_TEXTURE_2D, 0);
     g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    /* G8: the arrays off, the clip planes off, unit 1 as unit 0, no lock */
+    {
+        int k;
+        g->DisableClientState(GL_VERTEX_ARRAY);
+        g->DisableClientState(GL_COLOR_ARRAY);
+        g->DisableClientState(GL_NORMAL_ARRAY);
+        g->DisableClientState(GL_TEXTURE_COORD_ARRAY);
+        for (k = 0; k < 6; k++) g->Disable(GL_CLIP_PLANE0 + (GLenum)k);
+        if (e->ext.ActiveTextureARB) {
+            e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+            g->Disable(GL_TEXTURE_2D);
+            g->BindTexture(GL_TEXTURE_2D, 0);
+            g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+            e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        }
+        if (e->ext.ClientActiveTextureARB) {
+            e->ext.ClientActiveTextureARB(GL_TEXTURE1_ARB);
+            g->DisableClientState(GL_TEXTURE_COORD_ARRAY);
+            e->ext.ClientActiveTextureARB(GL_TEXTURE0_ARB);
+        }
+        if (e->ext.UnlockArraysEXT) e->ext.UnlockArraysEXT();   /* an error when nothing is locked: cleared below */
+        g->TexCoord4f(0.0f, 0.0f, 0.0f, 1.0f);
+        if (e->ext.MultiTexCoord2fARB) e->ext.MultiTexCoord2fARB(GL_TEXTURE1_ARB, 0.0f, 0.0f);
+    }
     while (g->GetError() != GL_NO_ERROR) { }
 }
 
@@ -1148,13 +1195,17 @@ static void s_errors(struct gls *e)
     s = g->GetString(GL_VERSION);
     say(e, same_prefix(s, "1.1"), "GL_VERSION", "%s", s ? (const char *)s : "(null)");
     s = g->GetString(GL_EXTENSIONS);
-    {
-        /* what it names is each extension's own scene's (rule 1); here: a
-         * string of fewer than 256 bytes, which old games copy into fixed
-         * buffers (plan 4.7) */
-        unsigned n = 0;
-        while (s && n < 4096 && s[n]) n++;         /* bounded: not a strlen call (gltest has no C runtime) */
-        say(e, s && n < 256, "GL_EXTENSIONS under 256 bytes", "%u: %s", n, s ? (const char *)s : "(null)");
+    {   /* what caps.c reports (rule 1): names "GL_..." or "WGL_..." one
+         * space apart, under 256 bytes, which old games copy into fixed
+         * buffers (plan 4.7); what each name means is its own scene's */
+        unsigned n = 0, ok = s != NULL;
+        while (ok && n < 4096 && s[n]) {       /* bounded: not a strlen call (gltest has no C runtime) */
+            if (s[n] == 'W' && s[n + 1] == 'G' && s[n + 2] == 'L' && s[n + 3] == '_') n++;
+            if (s[n] != 'G' || s[n + 1] != 'L' || s[n + 2] != '_') ok = 0;
+            while (ok && s[n] && s[n] != ' ') n++;
+            if (ok && s[n] == ' ') n++;
+        }
+        say(e, ok && n < 256, "GL_EXTENSIONS", "%u: %s", n, s ? (const char *)s : "(null)");
     }
     s = g->GetString(GL_RENDERER);
     note(e, "GL_RENDERER %s, GL_VENDOR %s", s ? (const char *)s : "(null)",
@@ -3009,6 +3060,1517 @@ static void s_swap_interval(struct gls *e)
     say(e, r3 && e->GetSwapIntervalEXT() == 1, "back to 1", "%d, reads %d", r3, e->GetSwapIntervalEXT());
 }
 
+/* ------------------------------------------------------------ G8: shared */
+
+/* a scene that needs an extension entry the driver did not give: FAIL */
+static int need(struct gls *e, int given, const char *name)
+{
+    if (given) return 1;
+    say(e, 0, name, "not given: the extension is neither reported (caps.c) nor pending under GL_OPT_EXT_TEST "
+                    "(gl-gpu)");
+    return 0;
+}
+
+/* the six shapes' vertices of basic/polygons, every one its own palette
+ * colour (bytes in c), each shape in its cell; out[s] the first vertex of
+ * shape s */
+static GLfloat sv[60 * 2];
+static GLubyte sc[60 * 4];
+static double scd[60][4];
+
+static unsigned shape_arrays(const struct gls *e, unsigned *out)
+{
+    unsigned s, k, n = 0;
+    for (s = 0; s < 6; s++) {
+        double ox, oy;
+        cell(e, s, &ox, &oy);
+        out[s] = n;
+        for (k = 0; k < shapes[s].n; k++, n++) {
+            sv[2 * n] = (GLfloat)(ox + shapes[s].v[k][0]);
+            sv[2 * n + 1] = (GLfloat)(oy + shapes[s].v[k][1]);
+            colour_of((int)(s * 4 + k + 1), scd[n], &sc[4 * n]);
+        }
+    }
+    return n;
+}
+
+/* shape s drawn flat from the arrays' vertices first .. (perm: the
+ * storage position of vertex k, or none) */
+static void m_shape_flat(struct gls *e, unsigned s, unsigned first)
+{
+    const struct pshape *p = &shapes[s];
+    unsigned tri[16][3], prov[16], nt, t, k;
+    struct mv v[10];
+    for (k = 0; k < p->n; k++) v[k] = wv(sv[2 * (first + k)], sv[2 * (first + k) + 1], scd[first + k]);
+    nt = decompose(p->prim, p->n, tri, prov);
+    for (t = 0; t < nt; t++) m_tri(e, &v[tri[t][0]], &v[tri[t][1]], &v[tri[t][2]], scd[first + prov[t]]);
+}
+
+static int cell_fits(const struct gls *e, unsigned s)
+{
+    double ox, oy;
+    cell(e, s, &ox, &oy);
+    return ox + 20 <= e->w && oy + 16 <= e->h;
+}
+
+/* ------------------------------------------------------------ arrays */
+
+/* glDrawArrays: the six polygon primitives from a float position array and
+ * an unsigned-byte colour array, flat shaded (each primitive the colour of
+ * GL's provoking vertex, table 2.2) */
+static void s_arr_draw(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    unsigned first[6], s;
+    shape_arrays(e, first);
+    clear_to(e, 0, 0, 0, 255);
+    g->ShadeModel(GL_FLAT);
+    g->VertexPointer(2, GL_FLOAT, 0, sv);
+    g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, sc);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_COLOR_ARRAY);
+    for (s = 0; s < 6; s++) {
+        if (!cell_fits(e, s)) continue;
+        g->DrawArrays(shapes[s].prim, (GLint)first[s], (GLsizei)shapes[s].n);
+        m_shape_flat(e, s, first[s]);
+    }
+    check(e, "six primitives, flat, colour array");
+}
+
+/* glDrawElements with each index type: the same shapes, their vertices
+ * stored backwards (the indices name them) */
+static void s_arr_elements(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLfloat rv[60 * 2];
+    static GLubyte rc[60 * 4];
+    static GLubyte i8[10];
+    static GLushort i16[10];
+    static GLuint i32[10];
+    unsigned first[6], s, k, n;
+    n = shape_arrays(e, first);
+    for (k = 0; k < n; k++) {               /* vertex k at storage n - 1 - k */
+        rv[2 * (n - 1 - k)] = sv[2 * k];
+        rv[2 * (n - 1 - k) + 1] = sv[2 * k + 1];
+        memcpy(&rc[4 * (n - 1 - k)], &sc[4 * k], 4);
+    }
+    clear_to(e, 0, 0, 0, 255);
+    g->ShadeModel(GL_FLAT);
+    g->VertexPointer(2, GL_FLOAT, 0, rv);
+    g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, rc);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_COLOR_ARRAY);
+    for (s = 0; s < 6; s++) {
+        if (!cell_fits(e, s)) continue;
+        for (k = 0; k < shapes[s].n; k++) {
+            unsigned at = n - 1 - (first[s] + k);
+            i8[k] = (GLubyte)at;
+            i16[k] = (GLushort)at;
+            i32[k] = at;
+        }
+        if (s % 3 == 0) g->DrawElements(shapes[s].prim, (GLsizei)shapes[s].n, GL_UNSIGNED_BYTE, i8);
+        else if (s % 3 == 1) g->DrawElements(shapes[s].prim, (GLsizei)shapes[s].n, GL_UNSIGNED_SHORT, i16);
+        else g->DrawElements(shapes[s].prim, (GLsizei)shapes[s].n, GL_UNSIGNED_INT, i32);
+        m_shape_flat(e, s, first[s]);
+    }
+    check(e, "six primitives through byte, short and int indices");
+}
+
+/* one array component as type t: the vertex arrays' formats */
+static void put_t(void *p, GLenum t, double v)
+{
+    switch (t) {
+    case GL_BYTE: { GLbyte x = (GLbyte)v; memcpy(p, &x, 1); break; }
+    case GL_UNSIGNED_BYTE: { GLubyte x = (GLubyte)v; memcpy(p, &x, 1); break; }
+    case GL_SHORT: { GLshort x = (GLshort)v; memcpy(p, &x, 2); break; }
+    case GL_UNSIGNED_SHORT: { GLushort x = (GLushort)v; memcpy(p, &x, 2); break; }
+    case GL_INT: { GLint x = (GLint)v; memcpy(p, &x, 4); break; }
+    case GL_UNSIGNED_INT: { GLuint x = (GLuint)v; memcpy(p, &x, 4); break; }
+    case GL_DOUBLE: memcpy(p, &v, 8); break;
+    default: { GLfloat x = (GLfloat)v; memcpy(p, &x, 4); break; }
+    }
+}
+
+static unsigned t_size(GLenum t)
+{
+    return t == GL_BYTE || t == GL_UNSIGNED_BYTE ? 1 : t == GL_SHORT || t == GL_UNSIGNED_SHORT ? 2 : t == GL_DOUBLE ? 8 : 4;
+}
+
+/* the value of type t whose conversion (table 2.6) is the palette byte b:
+ * exact for the unsigned types and the floats; the signed types reach 0
+ * and 255 only (their (2c + 1) / (2^n - 1)) */
+static double col_val(GLenum t, int b)
+{
+    switch (t) {
+    case GL_BYTE: return b ? 127.0 : -128.0;
+    case GL_SHORT: return b ? 32767.0 : -32768.0;
+    case GL_INT: return b ? 2147483647.0 : -2147483648.0;
+    case GL_UNSIGNED_BYTE: return b;
+    case GL_UNSIGNED_SHORT: return b * 257.0;
+    case GL_UNSIGNED_INT: return b * 16843009.0;
+    default: return b / 255.0;
+    }
+}
+
+/* the array formats: quads of 8 x 8, each from another vertex format
+ * (2, 3 and 4 components of shorts, ints, floats and doubles, w 2 and 4
+ * divided out, a stride) and colour format (3 and 4 components of every
+ * type) */
+static void s_arr_formats(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum vt[4] = { GL_SHORT, GL_INT, GL_FLOAT, GL_DOUBLE };
+    static const GLenum ct[8] = { GL_UNSIGNED_BYTE, GL_FLOAT, GL_UNSIGNED_SHORT, GL_UNSIGNED_INT, GL_DOUBLE, GL_BYTE,
+                                  GL_SHORT, GL_INT };
+    static unsigned char vb[4 * 64], cb[4 * 64];
+    unsigned i;
+    clear_to(e, 0, 0, 0, 255);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_COLOR_ARRAY);
+    for (i = 0; i < 24; i++) {
+        int x0 = 1 + (int)(i % 6) * 10, y0 = 1 + (int)(i / 6) * 10, vs = 2 + (int)(i % 3), cs = 3 + (int)(i / 3 % 2);
+        GLenum vty = vt[i % 4], cty = ct[i % 8];
+        unsigned vstride = (unsigned)vs * t_size(vty) + (i & 4 ? 4u : 0u), cstride = (unsigned)cs * t_size(cty);
+        double w = vs == 4 ? (double)(2 << (i % 2)) : 1.0, c[4];
+        GLubyte b[4];
+        unsigned k, q;
+        if (x0 + 8 > e->w || y0 + 8 > e->h) continue;
+        colour_of((int)i + 3, c, b);
+        if (cty == GL_BYTE || cty == GL_SHORT || cty == GL_INT) {     /* 0 and 255 only */
+            for (k = 0; k < 3; k++) { b[k] = (GLubyte)((i + k) % 3 ? 255 : 0); c[k] = b[k] / 255.0; }
+        }
+        b[3] = cs == 4 ? pal[(i + 2) % 6] : 255;
+        c[3] = b[3] / 255.0;
+        if (cty == GL_BYTE || cty == GL_SHORT || cty == GL_INT) { b[3] = cs == 4 ? 0 : 255; c[3] = b[3] / 255.0; }
+        for (q = 0; q < 4; q++) {
+            double px = x0 + (q == 1 || q == 2 ? 8 : 0), py = y0 + (q >= 2 ? 8 : 0), comp[4];
+            comp[0] = px * w; comp[1] = py * w; comp[2] = 0; comp[3] = w;
+            for (k = 0; k < (unsigned)vs; k++) put_t(vb + q * vstride + k * t_size(vty), vty, k == 3 ? w : comp[k]);
+            for (k = 0; k < (unsigned)cs; k++) put_t(cb + q * cstride + k * t_size(cty), cty, col_val(cty, b[k]));
+        }
+        g->VertexPointer(vs, vty, (GLsizei)(i & 4 ? vstride : 0), vb);
+        g->ColorPointer(cs, cty, 0, cb);
+        g->DrawArrays(GL_QUADS, 0, 4);
+        m_rect(e, x0, y0, x0 + 8, y0 + 8, c);
+    }
+    check(e, "24 vertex and colour formats");
+}
+
+/* glArrayElement between glBegin and glEnd, mixed with glColor while the
+ * colour array is off */
+static void s_arr_element(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    unsigned first[6], s, k;
+    shape_arrays(e, first);
+    clear_to(e, 0, 0, 0, 255);
+    g->ShadeModel(GL_FLAT);
+    g->VertexPointer(2, GL_FLOAT, 0, sv);
+    g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, sc);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    for (s = 0; s < 6; s++) {
+        if (!cell_fits(e, s)) continue;
+        if (s & 1) g->EnableClientState(GL_COLOR_ARRAY);
+        else g->DisableClientState(GL_COLOR_ARRAY);
+        g->Begin(shapes[s].prim);
+        for (k = 0; k < shapes[s].n; k++) {
+            if (!(s & 1)) col(e, &sc[4 * (first[s] + k)]);     /* the current colour */
+            g->ArrayElement((GLint)(first[s] + k));
+        }
+        g->End();
+        m_shape_flat(e, s, first[s]);
+    }
+    check(e, "glArrayElement in glBegin/glEnd, with and without the colour array");
+}
+
+/* glInterleavedArrays: a quad from each of six formats, a texture under
+ * the ones with coordinates */
+static void s_arr_interleaved(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum fm[6] = { GL_V2F, GL_C4UB_V2F, GL_C3F_V3F, GL_N3F_V3F, GL_T2F_C4UB_V3F, GL_T4F_V4F };
+    static unsigned char blk[4 * 64];
+    double cur[4] = { 96 / 255.0, 128 / 255.0, 32 / 255.0, 1 };
+    unsigned i, q, k;
+    clear_to(e, 0, 0, 0, 255);
+    mt_init(&mtex, 2, 2, MB_RGB);
+    mtex.minf = mtex.magf = GL_NEAREST;
+    for (k = 0; k < 4; k++) {
+        mtex.tx[0][k * 4] = tbyte((int)k, 0);
+        mtex.tx[0][k * 4 + 1] = tbyte((int)k, 1);
+        mtex.tx[0][k * 4 + 2] = tbyte((int)k, 2);
+        mtex.tx[0][k * 4 + 3] = 255;
+    }
+    g->BindTexture(GL_TEXTURE_2D, 700);
+    tex_params(e, &mtex);
+    tex_upload(e, &mtex, 0, GL_RGB, GL_RGBA);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    for (i = 0; i < 6; i++) {
+        int x0 = 2 + (int)(i % 3) * 20, y0 = 2 + (int)(i / 3) * 20, tex = fm[i] == GL_T2F_C4UB_V3F || fm[i] == GL_T4F_V4F;
+        int hasc = fm[i] == GL_C4UB_V2F || fm[i] == GL_C3F_V3F || fm[i] == GL_T2F_C4UB_V3F;
+        unsigned s = fm[i] == GL_V2F ? 8 : fm[i] == GL_C4UB_V2F ? 12 : fm[i] == GL_C3F_V3F || fm[i] == GL_N3F_V3F ? 24
+                   : fm[i] == GL_T2F_C4UB_V3F ? 24 : 32;
+        double c[4];
+        GLubyte b[4];
+        if (x0 + 16 > e->w || y0 + 16 > e->h) continue;
+        colour_of((int)i + 1, c, b);
+        memset(blk, 0, sizeof blk);
+        for (q = 0; q < 4; q++) {
+            unsigned char *el = blk + q * s;
+            float px = (float)(x0 + (q == 1 || q == 2 ? 16 : 0)), py = (float)(y0 + (q >= 2 ? 16 : 0));
+            float ts = (q == 1 || q == 2) ? 1.0f : 0.0f, tt = q >= 2 ? 1.0f : 0.0f;
+            switch (fm[i]) {
+            case GL_V2F: memcpy(el, &px, 4); memcpy(el + 4, &py, 4); break;
+            case GL_C4UB_V2F: memcpy(el, b, 4); memcpy(el + 4, &px, 4); memcpy(el + 8, &py, 4); break;
+            case GL_C3F_V3F:
+                for (k = 0; k < 3; k++) { float f = (float)c[k]; memcpy(el + 4 * k, &f, 4); }
+                memcpy(el + 12, &px, 4); memcpy(el + 16, &py, 4);
+                break;
+            case GL_N3F_V3F: { float nz = 1.0f; memcpy(el + 8, &nz, 4); memcpy(el + 12, &px, 4); memcpy(el + 16, &py, 4); break; }
+            case GL_T2F_C4UB_V3F:
+                memcpy(el, &ts, 4); memcpy(el + 4, &tt, 4); memcpy(el + 8, b, 4);
+                memcpy(el + 12, &px, 4); memcpy(el + 16, &py, 4);
+                break;
+            default: {                      /* T4F_V4F: q = 1, w = 2 */
+                float one = 1.0f, two = 2.0f, x2 = px * 2.0f, y2 = py * 2.0f;
+                memcpy(el, &ts, 4); memcpy(el + 4, &tt, 4); memcpy(el + 12, &one, 4);
+                memcpy(el + 16, &x2, 4); memcpy(el + 20, &y2, 4); memcpy(el + 28, &two, 4);
+                break;
+            }
+            }
+        }
+        g->Color4f((GLfloat)cur[0], (GLfloat)cur[1], (GLfloat)cur[2], (GLfloat)cur[3]);
+        if (tex) g->Enable(GL_TEXTURE_2D);
+        else g->Disable(GL_TEXTURE_2D);
+        g->InterleavedArrays(fm[i], 0, blk);
+        g->DrawArrays(GL_QUADS, 0, 4);
+        if (tex) m_tquad(e, &mtex, x0, y0, x0 + 16, y0 + 16, 0, 0, 1, 1, -1, GL_MODULATE, hasc ? c : cur, env_c, NULL, 2);
+        else m_rect(e, x0, y0, x0 + 16, y0 + 16, hasc ? c : cur);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    g->DisableClientState(GL_NORMAL_ARRAY);
+    check(e, "V2F, C4UB_V2F, C3F_V3F, N3F_V3F, T2F_C4UB_V3F, T4F_V4F");
+    {
+        GLuint t = 700;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* arrays that are off take the current values: the colour, and the
+ * texture coordinates under a texture */
+static void s_arr_current(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLfloat v[8];
+    static GLubyte c[16];
+    static GLfloat t[8];
+    double cd[4], cur[4];
+    GLubyte b[4];
+    unsigned q;
+    clear_to(e, 0, 0, 0, 255);
+    for (q = 0; q < 4; q++) {
+        v[2 * q] = (GLfloat)(q == 1 || q == 2 ? 20 : 0);
+        v[2 * q + 1] = (GLfloat)(q >= 2 ? 20 : 0);
+        t[2 * q] = 0.75f;
+        t[2 * q + 1] = 0.25f;
+    }
+    colour_of(4, cd, b);
+    for (q = 0; q < 4; q++) memcpy(&c[4 * q], b, 4);
+    g->VertexPointer(2, GL_FLOAT, 0, v);
+    g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, c);
+    g->TexCoordPointer(2, GL_FLOAT, 0, t);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_COLOR_ARRAY);
+    g->Translatef(2.0f, 2.0f, 0.0f);
+    g->DrawArrays(GL_QUADS, 0, 4);              /* the array's colour */
+    m_rect(e, 2, 2, 22, 22, cd);
+    g->DisableClientState(GL_COLOR_ARRAY);
+    colour_of(2, cur, b);
+    col(e, b);
+    g->Translatef(22.0f, 0.0f, 0.0f);
+    g->DrawArrays(GL_QUADS, 0, 4);              /* the current colour */
+    m_rect(e, 24, 2, 44, 22, cur);
+    /* a 2 x 2 texture: the array's coordinates pick texel (1, 0), the current ones (0, 1) */
+    mt_init(&mtex, 2, 2, MB_RGBA);
+    mtex.minf = mtex.magf = GL_NEAREST;
+    for (q = 0; q < 16; q++) mtex.tx[0][q] = tbyte((int)q, (int)(q % 4));
+    g->BindTexture(GL_TEXTURE_2D, 701);
+    tex_params(e, &mtex);
+    tex_upload(e, &mtex, 0, GL_RGBA, GL_RGBA);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->LoadIdentity();
+    g->Translatef(2.0f, 24.0f, 0.0f);
+    g->EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    if (e->h >= 46) {
+        g->DrawArrays(GL_QUADS, 0, 4);
+        m_tquad(e, &mtex, 2, 24, 22, 44, 0.75, 0.25, 0.75, 0.25, -1, GL_REPLACE, cur, env_c, NULL, 2);
+        g->DisableClientState(GL_TEXTURE_COORD_ARRAY);
+        g->TexCoord2f(0.25f, 0.75f);
+        g->Translatef(22.0f, 0.0f, 0.0f);
+        g->DrawArrays(GL_QUADS, 0, 4);
+        m_tquad(e, &mtex, 24, 24, 44, 44, 0.25, 0.75, 0.25, 0.75, -1, GL_REPLACE, cur, env_c, NULL, 2);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "the colour and texture coordinate arrays on and off");
+    {
+        GLuint n = 701;
+        g->DeleteTextures(1, &n);
+    }
+}
+
+/* glDrawRangeElements (GL 1.2's name, and GL_EXT_draw_range_elements'
+ * EXT one): the shapes of arrays/elements with their index ranges */
+static void s_arr_range(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLushort idx[10];
+    unsigned first[6], s, k;
+    if (!need(e, e->ext.DrawRangeElements != NULL, "glDrawRangeElements") ||
+        !need(e, e->ext.DrawRangeElementsEXT != NULL, "glDrawRangeElementsEXT"))
+        return;
+    shape_arrays(e, first);
+    clear_to(e, 0, 0, 0, 255);
+    g->ShadeModel(GL_FLAT);
+    g->VertexPointer(2, GL_FLOAT, 0, sv);
+    g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, sc);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_COLOR_ARRAY);
+    for (s = 0; s < 6; s++) {
+        if (!cell_fits(e, s)) continue;
+        for (k = 0; k < shapes[s].n; k++) idx[k] = (GLushort)(first[s] + k);
+        if (s & 1) e->ext.DrawRangeElements(shapes[s].prim, first[s], first[s] + shapes[s].n - 1, (GLsizei)shapes[s].n,
+                                            GL_UNSIGNED_SHORT, idx);
+        else e->ext.DrawRangeElementsEXT(shapes[s].prim, first[s], first[s] + shapes[s].n - 1, (GLsizei)shapes[s].n,
+                                         GL_UNSIGNED_SHORT, idx);
+        m_shape_flat(e, s, first[s]);
+    }
+    check(e, "six primitives, glDrawRangeElements and its EXT name");
+    e->ext.DrawRangeElements(GL_TRIANGLES, 5, 4, 3, GL_UNSIGNED_SHORT, idx);
+    expect_error(e, GL_INVALID_VALUE, "end below start");
+}
+
+/* texture coordinate arrays: floats, shorts and ints of 2 components, and
+ * 4 with q (the same q on every vertex of a quad, divided out) */
+static void s_arr_texcoord(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char tb[4 * 32];
+    static GLfloat v[8];
+    static const GLenum tt[4] = { GL_FLOAT, GL_SHORT, GL_INT, GL_DOUBLE };
+    unsigned i, q, k;
+    clear_to(e, 0, 0, 0, 255);
+    set_frag(e);                        /* an RGB texture keeps the fragment's alpha */
+    mt_init(&mtex, 4, 4, MB_RGB);
+    mt_pattern(&mtex, 4, 4, 3);
+    mtex.minf = mtex.magf = GL_NEAREST;
+    g->BindTexture(GL_TEXTURE_2D, 702);
+    tex_params(e, &mtex);
+    tex_upload(e, &mtex, 0, GL_RGB, GL_RGB);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    for (q = 0; q < 4; q++) {
+        v[2 * q] = (GLfloat)(q == 1 || q == 2 ? 16 : 0);
+        v[2 * q + 1] = (GLfloat)(q >= 2 ? 16 : 0);
+    }
+    g->VertexPointer(2, GL_FLOAT, 0, v);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    for (i = 0; i < 6; i++) {
+        int x0 = 2 + (int)(i % 3) * 20, y0 = 2 + (int)(i / 3) * 20, size = i < 4 ? 2 : 4;
+        GLenum type = tt[i % 4];
+        double qv = i == 5 ? 4.0 : 2.0, s0 = 0, t0 = 0, s1 = 1, t1 = 1;
+        if (x0 + 16 > e->w || y0 + 16 > e->h) continue;
+        if (type == GL_SHORT || type == GL_INT) { s0 = -1; t0 = 0; s1 = 2; t1 = 3; }   /* integers: GL_REPEAT */
+        for (q = 0; q < 4; q++) {
+            double c[4];
+            c[0] = q == 1 || q == 2 ? s1 : s0;
+            c[1] = q >= 2 ? t1 : t0;
+            c[2] = 0;
+            c[3] = qv;
+            if (size == 4) { c[0] *= qv; c[1] *= qv; }
+            for (k = 0; k < (unsigned)size; k++) put_t(tb + (q * (unsigned)size + k) * t_size(type), type, c[k]);
+        }
+        g->TexCoordPointer(size, type, 0, tb);
+        g->LoadIdentity();
+        g->Translatef((GLfloat)x0, (GLfloat)y0, 0.0f);
+        g->DrawArrays(GL_QUADS, 0, 4);
+        m_tquad(e, &mtex, x0, y0, x0 + 16, y0 + 16, s0, t0, s1, t1, -2, GL_REPLACE, frag_c, env_c, NULL, 2);
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "float, short, int and double coordinates, 4 with q");
+    {
+        GLuint n = 702;
+        g->DeleteTextures(1, &n);
+    }
+}
+
+/* ------------------------------------------------------------ cva */
+
+/* Quake III's draws: the positions of n quads (3 floats a vertex, 16
+ * bytes apart: tr_shade.c's input->xyz), two passes through
+ * glDrawElements of unsigned ints, the second added (ONE, ONE) with other
+ * colours; colour A and B of quad i */
+#define CVA_N 12
+static float cva_xyz[CVA_N * 4][4];
+static GLubyte cva_col[CVA_N * 4][4], cva_col2[CVA_N * 4][4];
+static GLuint cva_idx[CVA_N * 6];
+
+static int cva_pal(int i, int pass, int k)
+{
+    static const unsigned char part[3] = { 0, 32, 64 };          /* sums stay in the palette (up to 128) */
+    return k == 3 ? 255 : part[(i * (pass + 2) + k * (3 - pass) + pass) % 3];
+}
+
+static void cva_setup(const struct gls *e, float dx)
+{
+    int i, q, k;
+    for (i = 0; i < CVA_N; i++) {
+        int x0 = 2 + (i % 6) * 10, y0 = 2 + (i / 6) * 12;
+        for (q = 0; q < 4; q++) {
+            float *p = cva_xyz[i * 4 + q];
+            p[0] = (float)(x0 + (q == 1 || q == 2 ? 8 : 0)) + dx;
+            p[1] = (float)(y0 + (q >= 2 ? 10 : 0));
+            p[2] = 0.0f;
+            p[3] = 12345.0f;                                    /* the pad Quake III leaves */
+            for (k = 0; k < 4; k++) {
+                cva_col[i * 4 + q][k] = (GLubyte)cva_pal(i, 0, k);
+                cva_col2[i * 4 + q][k] = (GLubyte)cva_pal(i, 1, k);
+            }
+        }
+        cva_idx[i * 6 + 0] = (GLuint)(i * 4 + 0); cva_idx[i * 6 + 1] = (GLuint)(i * 4 + 1);
+        cva_idx[i * 6 + 2] = (GLuint)(i * 4 + 2); cva_idx[i * 6 + 3] = (GLuint)(i * 4 + 0);
+        cva_idx[i * 6 + 4] = (GLuint)(i * 4 + 2); cva_idx[i * 6 + 5] = (GLuint)(i * 4 + 3);
+    }
+    (void)e;
+}
+
+/* the model of both passes over a black drawable (quad i with offset dx) */
+static void m_cva(struct gls *e, float dx, int passes)
+{
+    int i, k;
+    for (i = 0; i < CVA_N; i++) {
+        int x0 = 2 + (i % 6) * 10, y0 = 2 + (i / 6) * 12;
+        double c[4];
+        for (k = 0; k < 4; k++) {
+            int s = cva_pal(i, 0, k) + (passes > 1 ? cva_pal(i, 1, k) : 0);
+            c[k] = (s > 255 ? 255 : s) / 255.0;
+        }
+        if (x0 + dx + 8 <= e->w && y0 + 10 <= e->h) {
+            int x, y;
+            for (y = y0; y < y0 + 10; y++)          /* a blend of two draws: one step of tolerance at 16 bpp */
+                for (x = (int)(x0 + dx); x < (int)(x0 + dx) + 8; x++) m_set(e, x, y, c, 2);
+        }
+    }
+}
+
+static void cva_passes(struct gls *e, int lock, int after)
+{
+    const struct gls_gl *g = &e->gl;
+    g->VertexPointer(3, GL_FLOAT, 16, cva_xyz);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, cva_col);
+    if (after) g->DisableClientState(GL_COLOR_ARRAY);   /* enabled after the lock */
+    else g->EnableClientState(GL_COLOR_ARRAY);
+    if (lock) e->ext.LockArraysEXT(0, CVA_N * 4);
+    if (after) g->EnableClientState(GL_COLOR_ARRAY);
+    g->DrawElements(GL_TRIANGLES, CVA_N * 6, GL_UNSIGNED_INT, cva_idx);
+    g->Enable(GL_BLEND);
+    g->BlendFunc(GL_ONE, GL_ONE);
+    if (after) {
+        /* the same array, new contents (tr_shade.c's tess.svars.colors) */
+        memcpy(cva_col, cva_col2, sizeof cva_col);
+    } else {
+        g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, cva_col2);
+    }
+    g->DrawElements(GL_TRIANGLES, CVA_N * 6, GL_UNSIGNED_INT, cva_idx);
+    g->Disable(GL_BLEND);
+    if (lock) e->ext.UnlockArraysEXT();
+}
+
+/* the same two passes without and with the lock: the same picture */
+static void s_cva_same(struct gls *e)
+{
+    if (!need(e, e->ext.LockArraysEXT != NULL, "glLockArraysEXT")) return;
+    cva_setup(e, 0.0f);
+    clear_to(e, 0, 0, 0, 255);
+    cva_passes(e, 0, 0);
+    m_cva(e, 0.0f, 2);
+    check(e, "two passes, not locked");
+    cva_setup(e, 0.0f);
+    clear_to(e, 0, 0, 0, 255);
+    cva_passes(e, 1, 0);
+    m_cva(e, 0.0f, 2);
+    check(e, "two passes, locked");
+}
+
+/* Quake III's lock: positions locked, colours enabled after it and
+ * changed in the same memory between the passes */
+static void s_cva_after(struct gls *e)
+{
+    if (!need(e, e->ext.LockArraysEXT != NULL, "glLockArraysEXT")) return;
+    cva_setup(e, 0.0f);
+    clear_to(e, 0, 0, 0, 255);
+    cva_passes(e, 1, 1);
+    m_cva(e, 0.0f, 2);
+    check(e, "colours enabled after the lock, new contents each pass");
+}
+
+/* a locked array's pointer changed under the lock: drawn from the new one;
+ * an index beyond the locked range */
+static void s_cva_repoint(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static float moved[CVA_N * 4][4];
+    int i;
+    if (!need(e, e->ext.LockArraysEXT != NULL, "glLockArraysEXT")) return;
+    cva_setup(e, 0.0f);
+    clear_to(e, 0, 0, 0, 255);
+    g->VertexPointer(3, GL_FLOAT, 16, cva_xyz);
+    g->ColorPointer(4, GL_UNSIGNED_BYTE, 0, cva_col);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    g->EnableClientState(GL_COLOR_ARRAY);
+    e->ext.LockArraysEXT(0, CVA_N * 2);                 /* the first half */
+    g->DrawElements(GL_TRIANGLES, CVA_N * 3, GL_UNSIGNED_INT, cva_idx);
+    for (i = 0; i < CVA_N * 4; i++) {
+        memcpy(moved[i], cva_xyz[i], sizeof moved[i]);
+        moved[i][1] += 26.0f;                           /* the second row of quads, moved up */
+    }
+    g->VertexPointer(3, GL_FLOAT, 16, moved);
+    g->DrawElements(GL_TRIANGLES, CVA_N * 3, GL_UNSIGNED_INT, cva_idx);
+    /* the second half: indices beyond the lock */
+    g->VertexPointer(3, GL_FLOAT, 16, cva_xyz);
+    g->DrawElements(GL_TRIANGLES, CVA_N * 3, GL_UNSIGNED_INT, cva_idx + CVA_N * 3);
+    e->ext.UnlockArraysEXT();
+    for (i = 0; i < CVA_N; i++) {
+        int x0 = 2 + (i % 6) * 10, y0 = 2 + (i / 6) * 12, k;
+        double c[4];
+        for (k = 0; k < 4; k++) c[k] = cva_pal(i, 0, k) / 255.0;
+        if (x0 + 8 > e->w) continue;
+        if (y0 + 10 <= e->h) m_rect(e, x0, y0, x0 + 8, y0 + 10, c);
+        if (i < CVA_N / 2 && y0 + 36 <= e->h) m_rect(e, x0, y0 + 26, x0 + 8, y0 + 36, c);
+    }
+    check(e, "the locked array repointed; indices past the locked range");
+}
+
+/* the errors and queries of the extension */
+static void s_cva_errors(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLint first = -1, count = -1;
+    if (!need(e, e->ext.LockArraysEXT != NULL, "glLockArraysEXT")) return;
+    e->ext.LockArraysEXT(0, 0);
+    expect_error(e, GL_INVALID_VALUE, "count 0");
+    e->ext.LockArraysEXT(-1, 3);
+    expect_error(e, GL_INVALID_VALUE, "first -1");
+    e->ext.UnlockArraysEXT();
+    expect_error(e, GL_INVALID_OPERATION, "unlock without a lock");
+    e->ext.LockArraysEXT(2, 5);
+    g->GetIntegerv(GL_ARRAY_ELEMENT_LOCK_FIRST_EXT, &first);
+    g->GetIntegerv(GL_ARRAY_ELEMENT_LOCK_COUNT_EXT, &count);
+    say(e, first == 2 && count == 5, "", "GL_ARRAY_ELEMENT_LOCK_FIRST/COUNT_EXT %d %d", first, count);
+    e->ext.LockArraysEXT(0, 1);
+    expect_error(e, GL_INVALID_OPERATION, "lock twice");
+    e->ext.UnlockArraysEXT();
+    expect_error(e, GL_NO_ERROR, "unlock");
+    g->Begin(GL_POINTS);
+    e->ext.LockArraysEXT(0, 1);
+    g->End();
+    expect_error(e, GL_INVALID_OPERATION, "lock inside glBegin");
+}
+
+/* ------------------------------------------------------------ mtex */
+
+static struct mt mtex1;                 /* unit 1's texture */
+static const double env1_c[4] = { 32 / 255.0, 224 / 255.0, 160 / 255.0, 64 / 255.0 };
+
+/* both units' texture coordinates at a quad's corners: unit 0 (s0, t0) ..
+ * (s1, t1), unit 1 (u0, v0) .. (u1, v1) */
+static void tquad2(struct gls *e, double x0, double y0, double x1, double y1, double s0, double t0, double s1,
+                   double t1, double u0, double v0, double u1, double v1)
+{
+    const struct gls_gl *g = &e->gl;
+    gl_pfn_MultiTexCoord2fARB mt2 = e->ext.MultiTexCoord2fARB;
+    g->Begin(GL_QUADS);
+    mt2(GL_TEXTURE0_ARB, (GLfloat)s0, (GLfloat)t0); mt2(GL_TEXTURE1_ARB, (GLfloat)u0, (GLfloat)v0); vtx(e, x0, y0);
+    mt2(GL_TEXTURE0_ARB, (GLfloat)s1, (GLfloat)t0); mt2(GL_TEXTURE1_ARB, (GLfloat)u1, (GLfloat)v0); vtx(e, x1, y0);
+    mt2(GL_TEXTURE0_ARB, (GLfloat)s1, (GLfloat)t1); mt2(GL_TEXTURE1_ARB, (GLfloat)u1, (GLfloat)v1); vtx(e, x1, y1);
+    mt2(GL_TEXTURE0_ARB, (GLfloat)s0, (GLfloat)t1); mt2(GL_TEXTURE1_ARB, (GLfloat)u0, (GLfloat)v1); vtx(e, x0, y1);
+    g->End();
+}
+
+/* the model of tquad2: unit 0's environment on the fragment, then unit 1's
+ * on that (3.8.10; a unit that is off (mode 0) passes it on) */
+static void m_tquad2(struct gls *e, int x0, int y0, int x1, int y1, double s0, double t0, double s1, double t1,
+                     double u0, double v0, double u1, double v1, GLenum mode0, GLenum mode1, const double *f)
+{
+    int x, y, k;
+    for (y = y0; y < y1; y++)
+        for (x = x0; x < x1; x++) {
+            double fx = (x + 0.5 - x0) / (x1 - x0), fy = (y + 0.5 - y0) / (y1 - y0), a[4], b[4], c0[4], c1[4];
+            if (mode0) {
+                mt_sample(e, &mtex, s0 + fx * (s1 - s0), t0 + fy * (t1 - t0), -1, a);
+                m_env(mode0, mtex.base, f, a, env_c, c0);
+            } else {
+                for (k = 0; k < 4; k++) c0[k] = f[k];
+            }
+            if (mode1) {
+                mt_sample(e, &mtex1, u0 + fx * (u1 - u0), v0 + fy * (v1 - v0), -1, b);
+                m_env(mode1, mtex1.base, c0, b, env1_c, c1);
+            } else {
+                for (k = 0; k < 4; k++) c1[k] = c0[k];
+            }
+            m_set(e, x, y, c1, 2);
+        }
+}
+
+/* a 2 x 2 texture of base `base` under `name` on the active unit, the
+ * model in t */
+static void tex2x2(struct gls *e, struct mt *t, GLuint name, int base, GLint internal, int seed)
+{
+    int j, k;
+    mt_init(t, 2, 2, base);
+    t->minf = t->magf = GL_NEAREST;
+    for (j = 0; j < 4; j++)
+        for (k = 0; k < 4; k++) t->tx[0][j * 4 + k] = tbyte(j * 2 + seed, k);
+    e->gl.BindTexture(GL_TEXTURE_2D, name);
+    tex_params(e, t);
+    tex_upload(e, t, 0, internal, GL_RGBA);
+    for (j = 0; j < 4; j++) keep(base, &t->tx[0][j * 4]);
+}
+
+static void env_colours(struct gls *e)
+{
+    GLfloat c0[4], c1[4];
+    int k;
+    for (k = 0; k < 4; k++) { c0[k] = (GLfloat)env_c[k]; c1[k] = (GLfloat)env1_c[k]; }
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    e->gl.TexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, c1);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    e->gl.TexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, c0);
+}
+
+static int mtex_entries(struct gls *e)
+{
+    return need(e, e->ext.ActiveTextureARB != NULL, "glActiveTextureARB") &&
+           need(e, e->ext.ClientActiveTextureARB != NULL, "glClientActiveTextureARB") &&
+           need(e, e->ext.MultiTexCoord2fARB != NULL, "glMultiTexCoord2fARB");
+}
+
+/* GL_MAX_TEXTURE_UNITS_ARB (caps.c's row names this scene) and the unit queries */
+static void s_mtex_units(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLint n = 0, a = 0, c = 0;
+    if (!mtex_entries(e)) return;
+    g->GetIntegerv(GL_MAX_TEXTURE_UNITS_ARB, &n);
+    say(e, n >= 2, "", "GL_MAX_TEXTURE_UNITS_ARB %d", n);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    e->ext.ClientActiveTextureARB(GL_TEXTURE1_ARB);
+    g->GetIntegerv(GL_ACTIVE_TEXTURE_ARB, &a);
+    g->GetIntegerv(GL_CLIENT_ACTIVE_TEXTURE_ARB, &c);
+    say(e, a == GL_TEXTURE1_ARB && c == GL_TEXTURE1_ARB, "", "active %x, client active %x", a, c);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    e->ext.ClientActiveTextureARB(GL_TEXTURE0_ARB);
+    expect_error(e, GL_NO_ERROR, "the queries");
+}
+
+/* every pair of GL 1.1's environment modes on the two units, over the
+ * six base formats on each */
+static void s_mtex_env(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLenum modes[4] = { GL_MODULATE, GL_DECAL, GL_BLEND, GL_REPLACE };
+    static const struct { GLint internal; int base; } b[6] = {
+        { GL_ALPHA, MB_A }, { GL_LUMINANCE, MB_L }, { GL_LUMINANCE_ALPHA, MB_LA }, { GL_INTENSITY, MB_I },
+        { GL_RGB, MB_RGB }, { GL_RGBA, MB_RGBA } };
+    unsigned m0, m1, n = 0, i;
+    int pass;
+    if (!mtex_entries(e)) return;
+    for (pass = 0; pass < 2; pass++) {
+        clear_to(e, bg_c[0], bg_c[1], bg_c[2], bg_c[3]);
+        env_colours(e);
+        if (pass) {
+            g->Enable(GL_BLEND);
+            g->BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        set_frag(e);
+        n = 0;
+        for (m0 = 0; m0 < 4; m0++)
+            for (m1 = 0; m1 < 4; m1++)
+                for (i = 0; i < 6; i++) {
+                    unsigned b0 = (i + m1) % 6, b1 = (i * 5 + m0) % 6;
+                    int x, y;
+                    if ((modes[m0] == GL_DECAL && b[b0].base != MB_RGB && b[b0].base != MB_RGBA) ||
+                        (modes[m1] == GL_DECAL && b[b1].base != MB_RGB && b[b1].base != MB_RGBA))
+                        continue;
+                    x = 1 + (int)(n % 12) * 5;
+                    y = 1 + (int)(n / 12) * 5;
+                    n++;
+                    if (x + 4 > e->w || y + 4 > e->h) continue;
+                    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+                    tex2x2(e, &mtex, 800 + b0, b[b0].base, b[b0].internal, (int)b0);
+                    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLint)modes[m0]);
+                    g->Enable(GL_TEXTURE_2D);
+                    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+                    tex2x2(e, &mtex1, 810 + b1, b[b1].base, b[b1].internal, (int)b1 + 3);
+                    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLint)modes[m1]);
+                    g->Enable(GL_TEXTURE_2D);
+                    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+                    tquad2(e, x, y, x + 4, y + 4, 0, 0, 1, 1, 1, 0, 0, 1);   /* unit 1 mirrored in s */
+                    if (pass) {
+                        int xx, yy;
+                        for (yy = y; yy < y + 4; yy++)        /* blended by its alpha */
+                            for (xx = x; xx < x + 4; xx++) {
+                                double c[4], o[4], tx0[4], tx1[4], c0[4];
+                                double fx = (xx + 0.5 - x) / 4.0, fy = (yy + 0.5 - y) / 4.0;
+                                mt_sample(e, &mtex, fx, fy, -1, tx0);
+                                m_env(modes[m0], mtex.base, frag_c, tx0, env_c, c0);
+                                mt_sample(e, &mtex1, 1 - fx, fy, -1, tx1);
+                                m_env(modes[m1], mtex1.base, c0, tx1, env1_c, c);
+                                m_over(e, c, bg_c, o);
+                                m_set(e, xx, yy, o, 2);
+                            }
+                    } else {
+                        m_tquad2(e, x, y, x + 4, y + 4, 0, 0, 1, 1, 1, 0, 0, 1, modes[m0], modes[m1], frag_c);
+                    }
+                }
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        g->Disable(GL_TEXTURE_2D);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        g->Disable(GL_TEXTURE_2D);
+        g->Disable(GL_BLEND);
+        check(e, pass ? "4 x 4 modes on two units, blended by their alpha" : "4 x 4 modes on two units");
+    }
+    for (i = 0; i < 6; i++) {
+        GLuint t0 = 800 + i, t1 = 810 + i;
+        g->DeleteTextures(1, &t0);
+        g->DeleteTextures(1, &t1);
+    }
+}
+
+/* unit 1 on its own: unit 0 off, its coordinates elsewhere; then unit 0
+ * on with an incomplete texture (off by 3.8.10) */
+static void s_mtex_unit1(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    if (!mtex_entries(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    env_colours(e);
+    set_frag(e);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    tex2x2(e, &mtex1, 820, MB_RGBA, GL_RGBA, 5);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    tquad2(e, 2, 2, 22, 22, 0.25, 0.25, 0.25, 0.25, 0, 0, 1, 1);
+    m_tquad2(e, 2, 2, 22, 22, 0.25, 0.25, 0.25, 0.25, 0, 0, 1, 1, 0, GL_MODULATE, frag_c);
+    /* unit 0 enabled with a texture that has no image: still off */
+    g->BindTexture(GL_TEXTURE_2D, 821);
+    g->Enable(GL_TEXTURE_2D);
+    tquad2(e, 26, 2, 46, 22, 0.25, 0.25, 0.25, 0.25, 1, 1, 0, 0);
+    m_tquad2(e, 26, 2, 46, 22, 0.25, 0.25, 0.25, 0.25, 1, 1, 0, 0, 0, GL_MODULATE, frag_c);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    check(e, "unit 1 alone, after a unit 0 that is off");
+    {
+        GLuint t[2] = { 820, 821 };
+        g->DeleteTextures(2, t);
+    }
+}
+
+/* each unit's coordinate array (glClientActiveTextureARB), glDrawArrays
+ * and glDrawElements; a quad of each */
+static void s_mtex_arrays(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLfloat v[8], t0[8], t1[8];
+    static const GLubyte idx[4] = { 0, 1, 2, 3 };
+    unsigned q;
+    if (!mtex_entries(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    env_colours(e);
+    set_frag(e);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    tex2x2(e, &mtex, 830, MB_RGB, GL_RGB, 1);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    tex2x2(e, &mtex1, 831, MB_L, GL_LUMINANCE, 4);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    for (q = 0; q < 4; q++) {
+        v[2 * q] = (GLfloat)(q == 1 || q == 2 ? 20 : 0);
+        v[2 * q + 1] = (GLfloat)(q >= 2 ? 20 : 0);
+        t0[2 * q] = (GLfloat)(q == 1 || q == 2 ? 1 : 0);
+        t0[2 * q + 1] = (GLfloat)(q >= 2 ? 1 : 0);
+        t1[2 * q] = 1.0f - t0[2 * q];
+        t1[2 * q + 1] = 1.0f - t0[2 * q + 1];
+    }
+    g->VertexPointer(2, GL_FLOAT, 0, v);
+    g->EnableClientState(GL_VERTEX_ARRAY);
+    e->ext.ClientActiveTextureARB(GL_TEXTURE0_ARB);
+    g->TexCoordPointer(2, GL_FLOAT, 0, t0);
+    g->EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    e->ext.ClientActiveTextureARB(GL_TEXTURE1_ARB);
+    g->TexCoordPointer(2, GL_FLOAT, 0, t1);
+    g->EnableClientState(GL_TEXTURE_COORD_ARRAY);
+    e->ext.ClientActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Translatef(2.0f, 2.0f, 0.0f);
+    g->DrawArrays(GL_QUADS, 0, 4);
+    m_tquad2(e, 2, 2, 22, 22, 0, 0, 1, 1, 1, 1, 0, 0, GL_REPLACE, GL_MODULATE, frag_c);
+    g->LoadIdentity();
+    g->Translatef(24.0f, 2.0f, 0.0f);
+    g->DrawElements(GL_QUADS, 4, GL_UNSIGNED_BYTE, idx);
+    m_tquad2(e, 24, 2, 44, 22, 0, 0, 1, 1, 1, 1, 0, 0, GL_REPLACE, GL_MODULATE, frag_c);
+    /* unit 1's array off: its current coordinates */
+    e->ext.ClientActiveTextureARB(GL_TEXTURE1_ARB);
+    g->DisableClientState(GL_TEXTURE_COORD_ARRAY);
+    e->ext.ClientActiveTextureARB(GL_TEXTURE0_ARB);
+    e->ext.MultiTexCoord2fARB(GL_TEXTURE1_ARB, 0.75f, 0.25f);
+    g->LoadIdentity();
+    g->Translatef(2.0f, 24.0f, 0.0f);
+    if (e->h >= 46) {
+        g->DrawArrays(GL_QUADS, 0, 4);
+        m_tquad2(e, 2, 24, 22, 44, 0, 0, 1, 1, 0.75, 0.25, 0.75, 0.25, GL_REPLACE, GL_MODULATE, frag_c);
+    }
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "each unit's coordinate array");
+    {
+        GLuint t[2] = { 830, 831 };
+        g->DeleteTextures(2, t);
+    }
+}
+
+/* the state each unit has: bindings, parameters and the environment
+ * belong to the active unit; a texture deleted while unit 1 has it bound
+ * leaves unit 1 the default texture (3.8.8), which has no image: off */
+static void s_mtex_state(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    GLint b0 = -1, b1 = -1;
+    GLuint t = 841;
+    if (!mtex_entries(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    env_colours(e);
+    set_frag(e);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    tex2x2(e, &mtex, 840, MB_RGBA, GL_RGBA, 2);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    tex2x2(e, &mtex1, 841, MB_RGB, GL_RGB, 6);
+    g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_DECAL);
+    g->Enable(GL_TEXTURE_2D);
+    g->GetIntegerv(GL_TEXTURE_BINDING_2D, &b1);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->GetIntegerv(GL_TEXTURE_BINDING_2D, &b0);
+    say(e, b0 == 840 && b1 == 841, "", "GL_TEXTURE_BINDING_2D of units 0 and 1: %d %d", b0, b1);
+    tquad2(e, 2, 2, 22, 22, 0, 0, 1, 1, 0, 0, 1, 1);
+    m_tquad2(e, 2, 2, 22, 22, 0, 0, 1, 1, 0, 0, 1, 1, GL_MODULATE, GL_DECAL, frag_c);
+    g->DeleteTextures(1, &t);                           /* unit 1's texture: unit 1 now off */
+    tquad2(e, 26, 2, 46, 22, 0, 0, 1, 1, 0, 0, 1, 1);
+    m_tquad2(e, 26, 2, 46, 22, 0, 0, 1, 1, 0, 0, 1, 1, GL_MODULATE, 0, frag_c);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    g->GetIntegerv(GL_TEXTURE_BINDING_2D, &b1);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    say(e, b1 == 0, "", "unit 1 after its texture was deleted: %d", b1);
+    check(e, "bindings, environments, a deleted texture per unit");
+    t = 840;
+    g->DeleteTextures(1, &t);
+}
+
+/* ------------------------------------------------------------ envadd */
+
+/* GL_EXT_texture_env_add's GL_ADD: Cf + Ct (clamped), alpha Af At (Af +
+ * Ai for intensity) */
+static void m_add(int base, const double *f, const double *t, double *o)
+{
+    int k;
+    for (k = 0; k < 4; k++) o[k] = f[k];
+    if (base != MB_A)
+        for (k = 0; k < 3; k++) o[k] = f[k] + t[base == MB_RGB || base == MB_RGBA ? k : 0];
+    if (base == MB_I) o[3] = f[3] + t[0];
+    else if (base == MB_A || base == MB_LA || base == MB_RGBA) o[3] = f[3] * t[3];
+    for (k = 0; k < 4; k++) if (o[k] > 1) o[k] = 1;
+}
+
+/* GL_ADD on the six base formats on unit 0, then on unit 1 over a
+ * modulated unit 0 (Quake III's additive two-texture stages) */
+static void s_envadd(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { GLint internal; int base; } b[6] = {
+        { GL_ALPHA, MB_A }, { GL_LUMINANCE, MB_L }, { GL_LUMINANCE_ALPHA, MB_LA }, { GL_INTENSITY, MB_I },
+        { GL_RGB, MB_RGB }, { GL_RGBA, MB_RGBA } };
+    unsigned i;
+    GLenum err;
+    clear_to(e, 0, 0, 0, 255);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);
+    err = g->GetError();
+    if (err != GL_NO_ERROR) {
+        say(e, 0, "GL_ADD", "refused (%x): GL_EXT_texture_env_add neither reported nor pending (GL_OPT_EXT_TEST)", err);
+        g->Disable(GL_TEXTURE_2D);
+        return;
+    }
+    set_frag(e);
+    for (i = 0; i < 6; i++) {
+        int x = 1 + (int)i * 10, y, xx, yy;
+        if (x + 8 > e->w) continue;
+        tex2x2(e, &mtex, 850 + i, b[i].base, b[i].internal, (int)i);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);
+        y = 1;
+        tquad(e, x, y, x + 8, y + 8, 0, 0, 1, 1);
+        for (yy = y; yy < y + 8; yy++)
+            for (xx = x; xx < x + 8; xx++) {
+                double t[4], o[4];
+                mt_sample(e, &mtex, (xx + 0.5 - x) / 8.0, (yy + 0.5 - y) / 8.0, -1, t);
+                m_add(b[i].base, frag_c, t, o);
+                m_set(e, xx, yy, o, 2);
+            }
+    }
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "GL_ADD on 6 base formats");
+    if (!mtex_entries(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    set_frag(e);
+    env_colours(e);
+    for (i = 0; i < 6; i++) {
+        int x = 1 + (int)i * 10, y = 12, xx, yy;
+        if (x + 8 > e->w || y + 8 > e->h) continue;
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        tex2x2(e, &mtex, 860, MB_RGB, GL_RGB, 9);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+        g->Enable(GL_TEXTURE_2D);
+        e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+        tex2x2(e, &mtex1, 850 + i, b[i].base, b[i].internal, (int)i);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);
+        g->Enable(GL_TEXTURE_2D);
+        e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+        tquad2(e, x, y, x + 8, y + 8, 0, 0, 1, 1, 0, 1, 1, 0);
+        for (yy = y; yy < y + 8; yy++)
+            for (xx = x; xx < x + 8; xx++) {
+                double fx = (xx + 0.5 - x) / 8.0, fy = (yy + 0.5 - y) / 8.0, t0[4], t1[4], c0[4], o[4];
+                mt_sample(e, &mtex, fx, fy, -1, t0);
+                m_env(GL_MODULATE, MB_RGB, frag_c, t0, env_c, c0);
+                mt_sample(e, &mtex1, fx, 1 - fy, -1, t1);
+                m_add(b[i].base, c0, t1, o);
+                m_set(e, xx, yy, o, 2);
+            }
+    }
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "GL_ADD on unit 1 over GL_MODULATE on unit 0");
+    for (i = 0; i < 6; i++) {
+        GLuint t = 850 + i;
+        g->DeleteTextures(1, &t);
+    }
+    {
+        GLuint t = 860;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* ------------------------------------------------------------ clip */
+
+/* the planes in eye coordinates and the pixel centres against them: with
+ * the scenes' orthographic projection and an identity modelview at the
+ * draw, eye coordinates are window coordinates (z 0) */
+static void m_clip(struct gls *e, const double (*p)[4], unsigned np, const double c[4])
+{
+    int x, y;
+    unsigned k;
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            double d = 1e9;
+            for (k = 0; k < np; k++) {
+                double n = p[k][0] * p[k][0] + p[k][1] * p[k][1], s = n, r, v;
+                int it;
+                for (it = 0; it < 40; it++) s = 0.5 * (s + n / s);   /* sqrt */
+                v = (p[k][0] * (x + 0.5) + p[k][1] * (y + 0.5) + p[k][3]) / s;
+                r = v;
+                if (r < d) d = r;
+            }
+            if (d > EDGE) m_set(e, x, y, c, 1);
+            else if (d > -EDGE) m_dc(e, x, y);
+        }
+}
+
+/* GL_MAX_CLIP_PLANES (caps.c's row names this scene) and six planes at
+ * once around the drawable's middle */
+static void s_clip_six(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    double p[6][4], c[4];
+    GLubyte b[4];
+    GLint n = 0;
+    unsigned k;
+    double cx = e->w * 0.5 + 0.31, cy = e->h * 0.5 - 0.27;
+    g->GetIntegerv(GL_MAX_CLIP_PLANES, &n);
+    say(e, n >= 6, "", "GL_MAX_CLIP_PLANES %d", n);
+    clear_to(e, 0, 0, 0, 255);
+    for (k = 0; k < 6; k++) {          /* a hexagon: normals at 60 degree steps, 14.3 pixels from the middle */
+        static const double cs[6][2] = { { 1, 0 }, { 0.5, 0.8660254037844386 }, { -0.5, 0.8660254037844386 },
+                                         { -1, 0 }, { -0.5, -0.8660254037844386 }, { 0.5, -0.8660254037844386 } };
+        GLdouble eq[4];
+        p[k][0] = -cs[k][0];
+        p[k][1] = -cs[k][1];
+        p[k][2] = 0;
+        p[k][3] = 14.3 + cs[k][0] * cx + cs[k][1] * cy;
+        eq[0] = p[k][0]; eq[1] = p[k][1]; eq[2] = p[k][2]; eq[3] = p[k][3];
+        g->ClipPlane(GL_CLIP_PLANE0 + k, eq);
+        g->Enable(GL_CLIP_PLANE0 + k);
+    }
+    colour_of(3, c, b);
+    col(e, b);
+    g->Rectf(-5.0f, -5.0f, (GLfloat)e->w + 5.0f, (GLfloat)e->h + 5.0f);
+    for (k = 0; k < 6; k++) g->Disable(GL_CLIP_PLANE0 + k);
+    m_clip(e, (const double (*)[4])p, 6, c);
+    check(e, "six planes: a hexagon");
+}
+
+/* 2.11: a plane is taken through the inverse of the modelview when it is
+ * given; drawn later under other matrices it stays where it was in eye
+ * coordinates. Two planes given under a rotation and translation, drawn
+ * under the identity and under another rotation; glGetClipPlane gives
+ * them back in eye coordinates. */
+static void s_clip_eye(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLdouble eq0[4] = { 1, 0, 0, -3 }, eq1[4] = { 0, -1, 0, 9 };
+    double p[2][4], c[4], ang = 30.0 * 3.14159265358979323846 / 180.0, co, si, tx = 30.5, ty = 20.25;
+    GLdouble got[4];
+    GLubyte b[4];
+    int k, ok = 1, it;
+    /* the model: M = T(tx, ty) Rz(30), M^-1 = Rz(-30) T(-tx, -ty); p' = p M^-1:
+     * (a row times the matrix): p'.x = p.x cos - p.y sin, p'.y = p.x sin + p.y cos,
+     * p'.w = p.w - (p'.x tx + p'.y ty) */
+    {   /* cos and sin of 30 degrees without libm */
+        double t = ang, t2 = t * t;
+        co = 1 - t2 / 2 + t2 * t2 / 24 - t2 * t2 * t2 / 720 + t2 * t2 * t2 * t2 / 40320;
+        si = t - t * t2 / 6 + t * t2 * t2 / 120 - t * t2 * t2 * t2 / 5040 + t * t2 * t2 * t2 * t2 / 362880;
+        (void)it;
+    }
+    for (k = 0; k < 2; k++) {
+        const GLdouble *q = k ? eq1 : eq0;
+        p[k][0] = q[0] * co - q[1] * si;
+        p[k][1] = q[0] * si + q[1] * co;
+        p[k][2] = q[2];
+        p[k][3] = q[3] - (p[k][0] * tx + p[k][1] * ty);
+    }
+    clear_to(e, 0, 0, 0, 255);
+    g->Translatef((GLfloat)tx, (GLfloat)ty, 0.0f);
+    g->Rotatef(30.0f, 0.0f, 0.0f, 1.0f);
+    g->ClipPlane(GL_CLIP_PLANE0, eq0);
+    g->ClipPlane(GL_CLIP_PLANE3, eq1);
+    g->Enable(GL_CLIP_PLANE0);
+    g->Enable(GL_CLIP_PLANE3);
+    g->LoadIdentity();
+    for (k = 0; k < 2; k++) {
+        g->GetClipPlane(k ? GL_CLIP_PLANE3 : GL_CLIP_PLANE0, got);
+        for (it = 0; it < 4; it++)
+            if (got[it] < p[k][it] - 1e-4 * (1 + (p[k][it] < 0 ? -p[k][it] : p[k][it])) ||
+                got[it] > p[k][it] + 1e-4 * (1 + (p[k][it] < 0 ? -p[k][it] : p[k][it])))
+                ok = 0;
+    }
+    say(e, ok, "glGetClipPlane", "the planes in eye coordinates");
+    colour_of(4, c, b);
+    col(e, b);
+    g->Rectf(-5.0f, -5.0f, (GLfloat)e->w + 5.0f, (GLfloat)e->h + 5.0f);
+    m_clip(e, (const double (*)[4])p, 2, c);
+    check(e, "planes given under a rotation, drawn under the identity");
+    /* drawn under another rotation: the same eye-space planes */
+    clear_to(e, 0, 0, 0, 255);
+    g->Translatef((GLfloat)e->w * 0.5f, (GLfloat)e->h * 0.5f, 0.0f);
+    g->Rotatef(-50.0f, 0.0f, 0.0f, 1.0f);
+    colour_of(5, c, b);
+    col(e, b);
+    g->Rectf(-200.0f, -200.0f, 200.0f, 200.0f);
+    g->LoadIdentity();
+    g->Disable(GL_CLIP_PLANE0);
+    g->Disable(GL_CLIP_PLANE3);
+    m_clip(e, (const double (*)[4])p, 2, c);
+    check(e, "the same planes under another modelview at the draw");
+}
+
+/* a plane through z under a frustum: z_eye <= -4 kept on a floor from
+ * z -2 to -10; in the picture the cut is the row where the floor is at
+ * z -4 (a horizontal line, the floor's y being constant) */
+static void s_clip_depth(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLdouble eq[4] = { 0, 0, -1, -4 };
+    static const double fl[4][3] = { { -3, -1, -2 }, { 3, -1, -2 }, { 3, -1, -10 }, { -3, -1, -10 } };
+    double c[4], blk[4] = { 0, 0, 0, 1 }, p[16], vp[4], ycut;
+    struct mv v[4];
+    GLubyte b[4];
+    int x, y, k;
+    clear_to(e, 0, 0, 0, 255);
+    g->MatrixMode(GL_PROJECTION);
+    g->LoadIdentity();
+    g->Frustum(-1.0, 1.0, -0.75, 0.75, 1.0, 20.0);
+    g->MatrixMode(GL_MODELVIEW);
+    g->ClipPlane(GL_CLIP_PLANE1, eq);
+    g->Enable(GL_CLIP_PLANE1);
+    colour_of(2, c, b);
+    col(e, b);
+    g->Begin(GL_QUADS);
+    for (k = 0; k < 4; k++) g->Vertex3f((GLfloat)fl[k][0], (GLfloat)fl[k][1], (GLfloat)fl[k][2]);
+    g->End();
+    g->Disable(GL_CLIP_PLANE1);
+    for (k = 0; k < 16; k++) p[k] = 0;      /* glFrustum's matrix (2.10.2) */
+    p[0] = 1; p[5] = 1 / 0.75; p[10] = -21.0 / 19.0; p[11] = -1; p[14] = -40.0 / 19.0;
+    vp_full(e, vp);
+    for (k = 0; k < 4; k++) {
+        double o[4];
+        o[0] = fl[k][0]; o[1] = fl[k][1]; o[2] = fl[k][2]; o[3] = 1;
+        project(p, vp, o, &v[k]);
+    }
+    m_tri(e, &v[0], &v[1], &v[2], c);
+    m_tri(e, &v[0], &v[2], &v[3], c);
+    /* the floor's row at z -4: y_ndc = (-1 / 4) / 0.75 */
+    ycut = (1.0 - 1.0 / 3.0) * e->h * 0.5;
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            double d = y + 0.5 - ycut;
+            if (d < -EDGE) m_set(e, x, y, blk, 1);
+            else if (d < EDGE) m_dc(e, x, y);
+        }
+    check(e, "a plane through the depth of a floor under a frustum");
+}
+
+/* ------------------------------------------------------------ stencil */
+
+/* Quake III's stencil shadows (tr_shadows.c RB_ShadowTessEnd and
+ * RB_ShadowFinish): a floor, the shadow volume's faces with the colour
+ * mask off, front faces (back ones culled) incrementing where they pass
+ * the depth test, back faces decrementing, then the darkening quad where
+ * the stencil is not 0, blended DST_COLOR x ZERO */
+static void s_st_shadow(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static int st[GLS_MAX_W * GLS_MAX_H];
+    /* volumes: a rectangle with its front face at z_f and back face at z_b (object z; window depth
+     * (1 - z) / 2 under the scenes' projection: larger z is nearer) */
+    static const struct { double x0, y0, x1, y1, zf, zb; } vol[3] = {
+        { 6, 6, 26, 26, 0.6, -0.6 },        /* through the floor: shadow */
+        { 30, 6, 50, 26, 0.8, 0.4 },        /* in front of the floor: none */
+        { 14, 30, 58, 44, 0.6, -0.6 },      /* past the floor's top edge: shadow on the floor only */
+    };
+    double floor_c[4] = { 1, 1, 1, 1 }, bg[4], dark[4], half = 128 / 255.0;
+    int x, y, v, k;
+    if (!e->sbits || !e->dbits) return;
+    bg[0] = bg[1] = bg[2] = 64 / 255.0; bg[3] = 1;
+    clear_to(e, 64, 64, 64, 255);
+    g->ClearDepth(1.0);
+    g->ClearStencil(0);
+    g->Clear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    g->Enable(GL_DEPTH_TEST);
+    g->DepthFunc(GL_LEQUAL);
+    g->Color4ub(255, 255, 255, 255);
+    g->Rectf(2.0f, 2.0f, (GLfloat)e->w - 2.0f, 36.0f);      /* the floor at z 0 */
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) st[y * e->w + x] = 0;
+    m_rect(e, 2, 2, e->w - 2, 36, floor_c);
+    /* the volumes, as RB_ShadowTessEnd: colour off, depth not written */
+    g->ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    g->DepthMask(GL_FALSE);
+    g->Enable(GL_STENCIL_TEST);
+    g->StencilFunc(GL_ALWAYS, 1, 255);
+    g->Enable(GL_CULL_FACE);
+    for (k = 0; k < 2; k++) {
+        unsigned i;
+        g->CullFace(k ? GL_FRONT : GL_BACK);
+        g->StencilOp(GL_KEEP, GL_KEEP, k ? GL_DECR : GL_INCR);
+        for (i = 0; i < 3; i++) {
+            /* the front face counter-clockwise at zf, the back face clockwise at zb */
+            g->Begin(GL_QUADS);
+            if (!k) {
+                g->Vertex3f((GLfloat)vol[i].x0, (GLfloat)vol[i].y0, (GLfloat)vol[i].zf);
+                g->Vertex3f((GLfloat)vol[i].x1, (GLfloat)vol[i].y0, (GLfloat)vol[i].zf);
+                g->Vertex3f((GLfloat)vol[i].x1, (GLfloat)vol[i].y1, (GLfloat)vol[i].zf);
+                g->Vertex3f((GLfloat)vol[i].x0, (GLfloat)vol[i].y1, (GLfloat)vol[i].zf);
+            } else {
+                g->Vertex3f((GLfloat)vol[i].x0, (GLfloat)vol[i].y0, (GLfloat)vol[i].zb);
+                g->Vertex3f((GLfloat)vol[i].x0, (GLfloat)vol[i].y1, (GLfloat)vol[i].zb);
+                g->Vertex3f((GLfloat)vol[i].x1, (GLfloat)vol[i].y1, (GLfloat)vol[i].zb);
+                g->Vertex3f((GLfloat)vol[i].x1, (GLfloat)vol[i].y0, (GLfloat)vol[i].zb);
+            }
+            g->End();
+            /* the model: the face's pixels where it passes LEQUAL against the floor (z 0) or the clear */
+            for (y = 0; y < e->h; y++)
+                for (x = 0; x < e->w; x++) {
+                    double cx = x + 0.5, cy = y + 0.5, z = k ? vol[i].zb : vol[i].zf;
+                    int on_floor = cx > 2 && cx < e->w - 2 && cy > 2 && cy < 36;
+                    if (cx <= vol[i].x0 || cx >= vol[i].x1 || cy <= vol[i].y0 || cy >= vol[i].y1) continue;
+                    if (on_floor && z < 0) continue;              /* behind the floor: depth fails */
+                    v = st[y * e->w + x] + (k ? -1 : 1);
+                    st[y * e->w + x] = v < 0 ? 0 : v > 255 ? 255 : v;
+                }
+        }
+    }
+    g->Disable(GL_CULL_FACE);
+    g->CullFace(GL_BACK);
+    g->ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    g->DepthMask(GL_TRUE);
+    /* RB_ShadowFinish: NOTEQUAL 0, the colour multiplied by one half */
+    g->Disable(GL_DEPTH_TEST);
+    g->StencilFunc(GL_NOTEQUAL, 0, 255);
+    g->StencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    g->Enable(GL_BLEND);
+    g->BlendFunc(GL_DST_COLOR, GL_ZERO);
+    g->Color4ub(128, 128, 128, 255);
+    g->Rectf(0.0f, 0.0f, (GLfloat)e->w, (GLfloat)e->h);
+    g->Disable(GL_BLEND);
+    g->Disable(GL_STENCIL_TEST);
+    for (y = 0; y < e->h; y++)
+        for (x = 0; x < e->w; x++) {
+            double cx = x + 0.5, cy = y + 0.5;
+            int on_floor = cx > 2 && cx < e->w - 2 && cy > 2 && cy < 36, near_edge = 0;
+            unsigned i;
+            for (i = 0; i < 3; i++) {
+                double dx0 = cx - vol[i].x0, dx1 = vol[i].x1 - cx, dy0 = cy - vol[i].y0, dy1 = vol[i].y1 - cy;
+                if ((dx0 > -EDGE && dx0 < EDGE) || (dx1 > -EDGE && dx1 < EDGE) || (dy0 > -EDGE && dy0 < EDGE) ||
+                    (dy1 > -EDGE && dy1 < EDGE))
+                    near_edge = 1;
+            }
+            if (near_edge) { m_dc(e, x, y); continue; }
+            if (!st[y * e->w + x]) continue;
+            for (k = 0; k < 4; k++) dark[k] = (on_floor ? floor_c[k] : bg[k]) * (k < 3 ? half : 1.0);
+            dark[3] = 1.0;
+            m_set(e, x, y, dark, 2);
+        }
+    check(e, "volumes through, in front of and past the floor");
+    g->DepthFunc(GL_LESS);
+}
+
+/* glClearStencil and stencil clears inside scissor boxes, revealed by
+ * GL_EQUAL passes */
+static void s_st_clear(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { int x0, y0, x1, y1, v; } box[3] = { { 4, 4, 30, 24, 3 }, { 20, 16, 50, 40, 7 }, { 40, 2, 60, 12, 255 } };
+    static const int vals[4] = { 0, 3, 7, 255 };
+    int i, x, y;
+    if (!e->sbits) return;
+    clear_to(e, 0, 0, 0, 255);
+    g->ClearStencil(0);
+    g->Clear(GL_STENCIL_BUFFER_BIT);
+    g->Enable(GL_SCISSOR_TEST);
+    for (i = 0; i < 3; i++) {
+        g->Scissor(box[i].x0, box[i].y0, box[i].x1 - box[i].x0, box[i].y1 - box[i].y0);
+        g->ClearStencil(box[i].v);
+        g->Clear(GL_STENCIL_BUFFER_BIT);
+    }
+    g->Disable(GL_SCISSOR_TEST);
+    g->Enable(GL_STENCIL_TEST);
+    for (i = 0; i < 4; i++) {
+        double c[4];
+        GLubyte b[4];
+        colour_of(i + 1, c, b);
+        col(e, b);
+        g->StencilFunc(GL_EQUAL, vals[i], 255);
+        g->Rectf(0.0f, 0.0f, (GLfloat)e->w, (GLfloat)e->h);
+        for (y = 0; y < e->h; y++)
+            for (x = 0; x < e->w; x++) {
+                int v = 0, k;
+                for (k = 0; k < 3; k++)
+                    if (x >= box[k].x0 && x < box[k].x1 && y >= box[k].y0 && y < box[k].y1) v = box[k].v;
+                if (v == vals[i]) m_set(e, x, y, c, 1);
+            }
+    }
+    g->Disable(GL_STENCIL_TEST);
+    g->ClearStencil(0);
+    check(e, "stencil clears in scissor boxes: 0, 3, 7, 255");
+}
+
+/* the write mask (glStencilMask) on draws and the value mask of
+ * glStencilFunc */
+static void s_st_mask(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static int sv[GLS_MAX_W * GLS_MAX_H];
+    int x, y, i;
+    if (!e->sbits) return;
+    clear_to(e, 0, 0, 0, 255);
+    g->ClearStencil(0x55);
+    g->Clear(GL_STENCIL_BUFFER_BIT);
+    g->ClearStencil(0);
+    for (i = 0; i < e->w * e->h; i++) sv[i] = 0x55;
+    g->Enable(GL_STENCIL_TEST);
+    g->ColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    /* REPLACE 0xff through mask 0x0f: low bits set */
+    g->StencilFunc(GL_ALWAYS, 0xff, 255);
+    g->StencilMask(0x0f);
+    g->StencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    g->Rectf(4.0f, 4.0f, 34.0f, 30.0f);
+    for (y = 4; y < 30 && y < e->h; y++) for (x = 4; x < 34; x++) sv[y * e->w + x] = (sv[y * e->w + x] & 0xf0) | 0x0f;
+    /* INVERT through mask 0xf0 */
+    g->StencilMask(0xf0);
+    g->StencilOp(GL_KEEP, GL_KEEP, GL_INVERT);
+    g->Rectf(20.0f, 14.0f, 58.0f, 42.0f);
+    for (y = 14; y < 42 && y < e->h; y++)
+        for (x = 20; x < 58 && x < e->w; x++) sv[y * e->w + x] = (sv[y * e->w + x] & 0x0f) | (~sv[y * e->w + x] & 0xf0);
+    g->StencilMask(255);
+    g->ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    g->StencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    /* reveal by the low nibble, then by the high one */
+    for (i = 0; i < 2; i++) {
+        static const int lo[2] = { 0x0f, 0x05 }, hi[2] = { 0x50, 0xa0 };
+        int k;
+        for (k = 0; k < 2; k++) {
+            double c[4];
+            GLubyte b[4];
+            int ref = i ? hi[k] : lo[k], mask = i ? 0xf0 : 0x0f;
+            colour_of(i * 2 + k + 1, c, b);
+            col(e, b);
+            g->StencilFunc(GL_EQUAL, ref, (GLuint)mask);
+            g->Rectf(0.0f, (GLfloat)(i * e->h / 2), (GLfloat)e->w, (GLfloat)((i + 1) * e->h / 2));
+            for (y = i * e->h / 2; y < (i + 1) * e->h / 2; y++)
+                for (x = 0; x < e->w; x++)
+                    if ((sv[y * e->w + x] & mask) == ref) m_set(e, x, y, c, 1);
+        }
+    }
+    g->Disable(GL_STENCIL_TEST);
+    check(e, "write masks 0x0f and 0xf0, value masks 0x0f and 0xf0");
+}
+
+/* ------------------------------------------------------------ bgra */
+
+static int bgra_ok(struct gls *e, const char *what)
+{
+    GLenum err = e->gl.GetError();
+    if (err == GL_NO_ERROR) return 1;
+    say(e, 0, what, "refused (%x): GL_EXT_bgra neither reported nor pending (GL_OPT_EXT_TEST)", err);
+    while (e->gl.GetError() != GL_NO_ERROR) { }
+    return 0;
+}
+
+/* textures from GL_BGR_EXT and GL_BGRA_EXT texels of unsigned bytes,
+ * unsigned shorts and floats into RGBA, RGB and luminance storage, drawn
+ * texel for pixel with GL_REPLACE; and glTexSubImage2D in BGRA */
+static void s_bgra_tex(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const struct { GLint internal; GLenum fmt, type; int base; } f[] = {
+        { GL_RGBA, GL_BGRA_EXT, GL_UNSIGNED_BYTE, MB_RGBA }, { GL_RGB, GL_BGRA_EXT, GL_UNSIGNED_BYTE, MB_RGB },
+        { GL_RGB, GL_BGR_EXT, GL_UNSIGNED_BYTE, MB_RGB }, { GL_RGBA, GL_BGR_EXT, GL_UNSIGNED_BYTE, MB_RGBA },
+        { GL_RGBA8, GL_BGRA_EXT, GL_UNSIGNED_SHORT, MB_RGBA }, { GL_RGB8, GL_BGR_EXT, GL_FLOAT, MB_RGB },
+        { GL_LUMINANCE, GL_BGRA_EXT, GL_UNSIGNED_BYTE, MB_L }, { GL_ALPHA, GL_BGRA_EXT, GL_FLOAT, MB_A },
+    };
+    static unsigned char img[16 * 16];
+    unsigned i, j, k;
+    clear_to(e, bg_c[0], bg_c[1], bg_c[2], bg_c[3]);
+    g->Enable(GL_TEXTURE_2D);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+    g->Enable(GL_BLEND);
+    g->BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    set_frag(e);
+    for (i = 0; i < sizeof f / sizeof f[0]; i++) {
+        int x = 1 + (int)i * 6, y = 1;
+        unsigned n = f[i].fmt == GL_BGRA_EXT ? 4 : 3, es = f[i].type == GL_UNSIGNED_BYTE ? 1 : f[i].type == GL_FLOAT ? 4 : 2;
+        if (x + 4 > e->w) continue;
+        mt_init(&mtex, 4, 4, f[i].base);
+        mtex.minf = mtex.magf = GL_NEAREST;
+        for (j = 0; j < 16; j++) {
+            unsigned char *px = &mtex.tx[0][j * 4];
+            for (k = 0; k < 4; k++) px[k] = tbyte((int)(j + i), (int)k);
+            if (n == 3) px[3] = 255;
+            /* the client's B, G, R, A */
+            for (k = 0; k < n; k++) {
+                int v = px[k == 0 ? 2 : k == 2 ? 0 : k];
+                unsigned char *d = img + (j * n + k) * es;
+                if (es == 1) *d = (unsigned char)v;
+                else if (es == 2) { GLushort s = (GLushort)(v * 257); memcpy(d, &s, 2); }
+                else { GLfloat fv = (GLfloat)(v / 255.0); memcpy(d, &fv, 4); }
+            }
+        }
+        g->BindTexture(GL_TEXTURE_2D, 900 + i);
+        tex_params(e, &mtex);
+        g->PixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        g->TexImage2D(GL_TEXTURE_2D, 0, f[i].internal, 4, 4, 0, f[i].fmt, f[i].type, img);
+        g->PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        if (!bgra_ok(e, "glTexImage2D")) break;
+        for (j = 0; j < 16; j++) keep(f[i].base, &mtex.tx[0][j * 4]);
+        tquad(e, x, y, x + 4, y + 4, 0, 0, 1, 1);
+        m_tquad(e, &mtex, x, y, x + 4, y + 4, 0, 0, 1, 1, 0, GL_REPLACE, frag_c, env_c, bg_c, 2);
+    }
+    /* a sub-image of BGRA bytes into an RGBA texture: a 2 x 3 block at (1, 0) */
+    if (e->h >= 12) {
+        mt_init(&mtex, 4, 4, MB_RGBA);
+        mtex.minf = mtex.magf = GL_NEAREST;
+        for (j = 0; j < 16; j++)
+            for (k = 0; k < 4; k++) mtex.tx[0][j * 4 + k] = tbyte((int)j + 3, (int)k);
+        g->BindTexture(GL_TEXTURE_2D, 920);
+        tex_params(e, &mtex);
+        tex_upload(e, &mtex, 0, GL_RGBA, GL_RGBA);
+        for (j = 0; j < 6; j++) {
+            int tx = 1 + (int)(j % 2), ty = (int)(j / 2);
+            unsigned char *m = &mtex.tx[0][(ty * 4 + tx) * 4];
+            m[0] = (unsigned char)(250 - j * 30); m[1] = (unsigned char)(j * 40); m[2] = 77; m[3] = (unsigned char)(255 - j * 10);
+            img[j * 4] = m[2]; img[j * 4 + 1] = m[1]; img[j * 4 + 2] = m[0]; img[j * 4 + 3] = m[3];
+        }
+        g->TexSubImage2D(GL_TEXTURE_2D, 0, 1, 0, 2, 3, GL_BGRA_EXT, GL_UNSIGNED_BYTE, img);
+        if (bgra_ok(e, "glTexSubImage2D")) {
+            tquad(e, 1, 7, 5, 11, 0, 0, 1, 1);
+            m_tquad(e, &mtex, 1, 7, 5, 11, 0, 0, 1, 1, 0, GL_REPLACE, frag_c, env_c, bg_c, 2);
+        }
+    }
+    g->Disable(GL_BLEND);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "BGR and BGRA texels of bytes, shorts and floats, a BGRA sub-image");
+    for (i = 0; i <= 20; i++) {
+        GLuint t = 900 + i;
+        g->DeleteTextures(1, &t);
+    }
+}
+
+/* glReadPixels in GL_BGRA_EXT and GL_BGR_EXT: the RGBA read with red and
+ * blue exchanged, bytes and floats, under alignments 1 and 4 */
+static void s_bgra_read(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static GLubyte ref[GLS_MAX_W * GLS_MAX_H * 4], b8[GLS_MAX_W * GLS_MAX_H * 4 + 64];
+    static GLfloat bf[GLS_MAX_W * GLS_MAX_H * 4 + 16];
+    int x, y, w = 13, h = 7, bad = 0, n, a;
+    pattern(e);
+    g->ReadPixels(0, 0, e->w, e->h, GL_RGBA, GL_UNSIGNED_BYTE, ref);
+    for (n = 3; n <= 4; n++)
+        for (a = 1; a <= 4; a *= 4) {
+            int stride = ((w * n) + a - 1) / a * a;
+            g->PixelStorei(GL_PACK_ALIGNMENT, a);
+            g->ReadPixels(5, 3, w, h, n == 4 ? GL_BGRA_EXT : GL_BGR_EXT, GL_UNSIGNED_BYTE, b8);
+            if (!bgra_ok(e, "glReadPixels")) { g->PixelStorei(GL_PACK_ALIGNMENT, 4); return; }
+            g->ReadPixels(5, 3, w, h, n == 4 ? GL_BGRA_EXT : GL_BGR_EXT, GL_FLOAT, bf);
+            for (y = 0; y < h; y++)
+                for (x = 0; x < w; x++) {
+                    const GLubyte *r = ref + ((3 + y) * e->w + 5 + x) * 4;
+                    const GLubyte *p = b8 + y * stride + x * n;
+                    const GLfloat *q = bf + (y * w + x) * n;
+                    int k;
+                    for (k = 0; k < n; k++) {
+                        int want = r[k == 0 ? 2 : k == 2 ? 0 : k];
+                        if (p[k] != want) bad++;
+                        if (q[k] < want / 255.0f - 1e-6f || q[k] > want / 255.0f + 1e-6f) bad++;
+                    }
+                }
+        }
+    g->PixelStorei(GL_PACK_ALIGNMENT, 4);
+    say(e, bad == 0, "", "13 x 7 at (5, 3) as BGR and BGRA, bytes and floats, alignments 1 and 4: %d components wrong", bad);
+}
+
 const struct gls_scene gls_scenes[] = {
     { "basic", "clear", s_clear },
     { "basic", "clear-scissor", s_clear_scissor },
@@ -3051,6 +4613,32 @@ const struct gls_scene gls_scenes[] = {
     { "tex", "incomplete", s_tex_incomplete },
     { "tex", "respec", s_tex_respec },
     { "tex", "max-size", s_tex_max },
+    { "arrays", "draw-arrays", s_arr_draw },
+    { "arrays", "elements", s_arr_elements },
+    { "arrays", "formats", s_arr_formats },
+    { "arrays", "array-element", s_arr_element },
+    { "arrays", "interleaved", s_arr_interleaved },
+    { "arrays", "current", s_arr_current },
+    { "arrays", "texcoord", s_arr_texcoord },
+    { "arrays", "range", s_arr_range },
+    { "cva", "same", s_cva_same },
+    { "cva", "after-lock", s_cva_after },
+    { "cva", "repoint", s_cva_repoint },
+    { "cva", "errors", s_cva_errors },
+    { "mtex", "units", s_mtex_units },
+    { "mtex", "env", s_mtex_env },
+    { "mtex", "unit1", s_mtex_unit1 },
+    { "mtex", "arrays", s_mtex_arrays },
+    { "mtex", "state", s_mtex_state },
+    { "envadd", "add", s_envadd },
+    { "clip", "six", s_clip_six },
+    { "clip", "eye", s_clip_eye },
+    { "clip", "depth", s_clip_depth },
+    { "stencil", "shadow", s_st_shadow },
+    { "stencil", "clear", s_st_clear },
+    { "stencil", "mask", s_st_mask },
+    { "bgra", "tex", s_bgra_tex },
+    { "bgra", "read", s_bgra_read },
     { "swap", "interval", s_swap_interval },
     { NULL, NULL, NULL },
 };

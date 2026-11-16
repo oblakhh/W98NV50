@@ -272,12 +272,12 @@ int gl_validate(struct gl_context *c)
         c->dirty = GL_D_ALL;
     }
     /* the texture units first: what they sample decides the programs */
-    if (((c->dirty & GL_D_TEX) || gl_on(c, GLC_TEXTURE_2D)) && !gl_tex_validate(c)) return 0;
+    if (((c->dirty & GL_D_TEX) || gl_any_unit_on(c, GLC_TEXTURE_2D)) && !gl_tex_validate(c)) return 0;
     if ((c->dirty & GL_D_PROG) && !programs(c)) return 0;
     dirty = c->dirty;
     gl_hw_emit(c, dirty);
     if (dirty & (GL_D_VSCONST | GL_D_PSCONST)) constants(c, dirty);
-    if (dirty & GL_D_VTXBIND) bind_arrays(gl_scr.vp);
+    if (dirty & GL_D_VTXBIND) gl_scr.vb_imm = 0;   /* bound again by the next immediate draw */
     c->dirty = 0;
     return 1;
 }
@@ -296,6 +296,14 @@ void gl_draw_vertices(struct gl_context *c, GLenum prim, const struct gl_vtx *v,
     }
     memcpy(cpu, v, n * GL_VTX_BYTES);
     (void)*(volatile u32 *)((u8 *)cpu + n * GL_VTX_BYTES - 4);   /* the copy lands before the kick's write */
+    /* a kick while the ring gave the vertices started a new batch: the
+     * segment and the TIC entries are marked read by it (arrays.c draw) */
+    gl_ring_use(gl_ring_seg(gl_scr.ring.gpu + (u64)first * GL_VTX_BYTES));
+    gl_tex_touch(c);
+    if (!gl_scr.vb_imm) {               /* an array draw bound its own, or the program changed */
+        bind_arrays(gl_scr.vp);
+        gl_scr.vb_imm = 1;
+    }
     p = gl_scr.pb;
     pb_space(p, 10);
     m1(p, NV50_3D_VERTEX_ARRAY_FLUSH, 0);

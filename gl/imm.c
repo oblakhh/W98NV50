@@ -5,44 +5,49 @@
  * struct gl_vtx) and drawn at glEnd (draw.c).
  *
  * The other Vertex/Color/TexCoord/Normal/Rect forms are generated
- * conversions to the entries here (tools/gen/gldispatch.py derive()).
+ * conversions to the entries here (tools/gen/gldispatch.py derive()), and
+ * so are the MultiTexCoord*ARB forms of GL_ARB_multitexture (glext.in):
+ * the layout carries the coordinates of both texture units.
  */
 #include "gl_int.h"
 
-static int grow(struct gl_context *c)
+int gl_vbuf_reserve(struct gl_context *c, u32 n)
 {
-    u32 cap = c->vcap * 2;
+    u32 cap = c->vcap;
     struct gl_vtx *v;
+    if (n <= c->vcap) return 0;
+    while (cap < n && cap < GL_VTX_MAX) cap *= 2;
     if (cap > GL_VTX_MAX) cap = GL_VTX_MAX;
-    if (cap <= c->vcap) {
+    if (cap <= c->vcap || cap < n) {
         if (!(c->logged & GL_LOG_BIG)) {
             c->logged |= GL_LOG_BIG;
             gl_log("a primitive of more than %u vertices: the rest is dropped", GL_VTX_MAX);
         }
-        return 1;
+        if (cap <= c->vcap) return 1;
     }
     if (!(v = (struct gl_vtx *)gl_alloc(cap * GL_VTX_BYTES))) return 1;
     memcpy(v, c->vbuf, c->nv * GL_VTX_BYTES);
     gl_free(c->vbuf);
     c->vbuf = v;
     c->vcap = cap;
-    return 0;
+    return cap < n;
 }
 
 static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 {
     struct gl_vtx *v;
     if (!c->in_begin) return;           /* outside glBegin/glEnd: undefined (2.6.3), ignored */
-    if (c->nv == c->vcap && grow(c)) return;
+    if (c->nv == c->vcap && gl_vbuf_reserve(c, c->nv + 1)) return;
     v = &c->vbuf[c->nv++];
     v->pos[0] = x;
     v->pos[1] = y;
     v->pos[2] = z;
     v->pos[3] = w;
     memcpy(v->col, c->color_ub, 4);
-    v->tc0[0] = c->tcv[0];
-    v->tc0[1] = c->tcv[1];
-    v->tc1[0] = v->tc1[1] = 0.0f;
+    v->tc0[0] = c->tcv[0][0];
+    v->tc0[1] = c->tcv[0][1];
+    v->tc1[0] = c->tcv[1][0];
+    v->tc1[1] = c->tcv[1][1];
 }
 
 void gli_Vertex2f(struct gl_context *c, GLfloat x, GLfloat y) { vertex(c, x, y, 0.0f, 1.0f); }
@@ -102,12 +107,12 @@ void gli_Color4ub(struct gl_context *c, GLubyte r, GLubyte g, GLubyte b, GLubyte
  * primitive share their q, not otherwise (projective texturing is G12's,
  * with the texture matrix; none of the plan's games sends q). r is kept
  * for glGet only. */
-void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
+void gl_set_texcoord(struct gl_context *c, u32 u, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
 {
-    c->tc[0] = s;
-    c->tc[1] = t;
-    c->tc[2] = r;
-    c->tc[3] = q;
+    c->tc[u][0] = s;
+    c->tc[u][1] = t;
+    c->tc[u][2] = r;
+    c->tc[u][3] = q;
     if (q != 1.0f && q != 0.0f) {
         if (!(c->logged & GL_LOG_Q)) {
             c->logged |= GL_LOG_Q;
@@ -116,8 +121,23 @@ void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLflo
         s /= q;
         t /= q;
     }
-    c->tcv[0] = s;
-    c->tcv[1] = t;
+    c->tcv[u][0] = s;
+    c->tcv[u][1] = t;
+}
+
+/* ARB_multitexture: glTexCoord is unit 0's */
+void gli_TexCoord4f(struct gl_context *c, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
+{
+    gl_set_texcoord(c, 0, s, t, r, q);
+}
+
+void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfloat t, GLfloat r, GLfloat q)
+{
+    if (target < GL_TEXTURE0_ARB || target >= GL_TEXTURE0_ARB + GL_TEX_UNITS) {
+        gl_error(c, GL_INVALID_ENUM);
+        return;
+    }
+    gl_set_texcoord(c, target - GL_TEXTURE0_ARB, s, t, r, q);
 }
 
 void gli_Normal3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
@@ -143,7 +163,7 @@ void gli_Begin(struct gl_context *c, GLenum mode)
 }
 
 /* the vertices of whole primitives (2.6.1: an incomplete one is ignored) */
-static u32 whole(GLenum prim, u32 n)
+u32 gl_whole(GLenum prim, u32 n)
 {
     switch (prim) {
     case GL_POINTS: return n;
@@ -165,7 +185,7 @@ void gli_End(struct gl_context *c)
         return;
     }
     c->in_begin = 0;
-    n = whole(c->prim, c->nv);
+    n = gl_whole(c->prim, c->nv);
     c->nv = 0;
     if (n) gl_draw_vertices(c, c->prim, c->vbuf, n);
 }

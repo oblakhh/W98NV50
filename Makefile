@@ -59,6 +59,9 @@ GL_TESTS := $(patsubst gl/tests/%.c,$(BUILD)/gl/tests/%,$(wildcard gl/tests/test
 GL_TEST_SUPPORT := gl/tests/fake.c gl/tests/scenes.c
 GL_GPU     := $(BUILD)/gl-gpu
 GL_GPU_SRC := $(wildcard tools/linux/gl-gpu/*.c) gl/tests/scenes.c tools/linux/bringup.c
+# the scenes on the host's own OpenGL (Mesa's llvmpipe through EGL): a check of their models
+GL_REF     := $(BUILD)/gl-ref
+GL_REF_SRC := $(wildcard tools/linux/gl-ref/*.c) gl/tests/scenes.c
 
 # ---------------------------------------------------------------- simgpu (Linux-only device model, tools/simgpu)
 SIMGPU_SRC := $(wildcard tools/simgpu/*.c)
@@ -78,9 +81,10 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 # the HAL's portable pieces (hal32/d3d/*.h, hal32/lock.h, hal32/seh.h: no Windows types), on Linux, with pushbuf/ (g3d_tex for texmap.h)
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
+.PHONY: gl-ref-check
 .PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
-all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS) $(GL_GPU)
+all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS) $(GL_GPU) $(GL_REF)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -113,7 +117,7 @@ $(SHADER_LIB): $(SHADER_OBJ)
 $(SIMGPU_LIB): $(SIMGPU_OBJ)
 	$(AR) rcs $@ $^
 
-$(GL_OBJ): INC += -Igl
+$(GL_OBJ): INC += -Igl -Ihal32/d3d
 
 $(GL_LIB): $(GL_OBJ)
 	$(AR) rcs $@ $^
@@ -153,6 +157,16 @@ $(BUILD)/pushbuf/tests/%: pushbuf/tests/%.c $(PB_OBJ)
 $(BUILD)/hal32/tests/%: hal32/tests/%.c $(wildcard hal32/d3d/*.h hal32/tests/*.h) hal32/lock.h hal32/seh.h $(SHADER_LIB) $(PB_OBJ)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -Ihal32 $< $(SHADER_LIB) $(PB_OBJ) -lm -lpthread -o $@
+
+# G8: the GL scenes on the host's Mesa (software, offscreen; no card, no
+# GL headers: libEGL is opened at run time). Not part of `make test`: its
+# results follow the host's Mesa (docs/testing.md 2.7).
+$(GL_REF): $(GL_REF_SRC) $(wildcard gl/tests/*.h) gl/glapi.h gl/gen/gl_entries.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(INC) -Igl -Igl/tests $(GL_REF_SRC) -ldl -o $@
+
+gl-ref-check: $(GL_REF)
+	$(GL_REF)
 
 # gl/'s host tests over the fake OS layer (gl/tests/fake.c), with the scenes and the interpreter
 $(BUILD)/gl/tests/%: gl/tests/%.c $(GL_TEST_SUPPORT) $(wildcard gl/tests/*.h) $(GL_LIB) $(SHADER_LIB) $(PB_OBJ)

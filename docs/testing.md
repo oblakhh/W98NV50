@@ -106,7 +106,23 @@ in this order:
      through the generated pixel program in the interpreter against GL
      1.1's table 3.11, the TIC/TSC entries and bindings, `GL_CLAMP` with
      and without `GL_OPT_CLAMP_SPEC`, the TIC cache going round its 2048
-     entries, deferred frees, `gl_drv_share`).
+     entries, deferred frees, `gl_drv_share`; G8: `GL_BGR_EXT` and
+     `GL_BGRA_EXT` texels), and since G8 `fake.c` carries out every
+     draw's vertex fetch (what each attribute delivers for each vertex,
+     from the arrays and constants the methods bound): `test_gl_arrays`
+     (every position, colour and texture coordinate format and type of GL
+     1.1, packed and strided, drawn by `glDrawArrays`, `glDrawElements` of
+     the three index types and `glDrawRangeElements`, each fetched vertex
+     against a reference from 2.8 and table 2.6; `glInterleavedArrays`,
+     `glArrayElement`, the queries and errors, the locked copies of
+     `GL_EXT_compiled_vertex_array` made once and made again when they
+     must be, draws too large for the ring in pieces), `test_gl_mtex`
+     (each texture unit's state, every pair of environment modes on every
+     pair of base formats through the generated pixel program with two
+     textures in the interpreter against table 3.11 applied twice, a draw
+     with both units, `glClipPlane` against an inverse computed apart and
+     the clip distances in the interpreter). The G8 tests run with
+     `GL_OPT_EXT_TEST`: the extensions are pending in `caps.c` (rule 1).
 3. The golden MMIO traces: `mmt2trace.py check core/tests/traces
    build/traces` ("mmt2trace: 6 golden traces match"), then the
    self-tests of `mmt2trace.py` and `nvapeek2dump.py`.
@@ -185,7 +201,7 @@ first failure:
 | C2 | `shader-gpu comp render write2d exhaust stale` | colour compression tags |
 | C4 | `shader-gpu comp zeta single` | compressed Z32 / Z32_S8_X24 at 4x/8x in the mode the HAL uses (DOUBLE on Z32_S8_X24 traps: not run) |
 | Z lock | `shader-gpu zconv check` | the HAL's 16-bit Z conversion on the card, pixel for pixel |
-| phase 8 G1, G5 | `gl-gpu` | gl/ on the card: the GL scenes `basic`, `xform`, `raster`, `read`, `tex` at 64x48 and 67x53 BGRA8 (d24s8) and 67x53 B5G6R5 (d16), then `present`, then `tex/wrap` under `GL_OPT_CLAMP_SPEC` (2.6) |
+| phase 8 G1, G5, G8 | `gl-gpu` | gl/ on the card: the GL scenes `basic`, `xform`, `raster`, `read`, `tex` and G8's `arrays`, `cva`, `mtex`, `envadd`, `clip`, `stencil`, `bgra` at 64x48 and 67x53 BGRA8 (d24s8) and 67x53 B5G6R5 (d16), then `present`, then `tex/wrap` under `GL_OPT_CLAMP_SPEC` (2.6) |
 
 It ends with **`hw tests passed`** (2 min with gl-gpu, 2026-11-15). `shader-gpu bw` and `zconv time` stay
 out: they print numbers that move with host load and judge nothing. A
@@ -380,6 +396,38 @@ lowest rows, `gl-gpu: info ...`, gl/'s own `gl: ...` log; the last line
 395 checks, 0 failures, 4.7 s; with `swap` (G7, 2026-11-16: `swap/interval`,
 WGL_EXT_swap_control's name, functions and interval) 410.
 
+G8's groups (2026-11-15, not run on the card yet): `arrays` (the six
+polygon primitives from arrays by `glDrawArrays`, by byte, short and int
+indices, by `glArrayElement` and by `glDrawRangeElements`; 24 vertex and
+colour formats; six interleaved formats; arrays that are off; coordinate
+arrays), `cva` (two passes unlocked and locked, Quake III's colours
+enabled after the lock, a repointed locked array, indices past the lock,
+errors), `mtex` (`GL_MAX_TEXTURE_UNITS_ARB`, 4 x 4 modes on two units,
+unit 1 alone, each unit's coordinate array, per-unit state), `envadd`,
+`clip` (six planes, planes under rotations, a plane through depth),
+`stencil` (Quake III's shadow volumes, clears, masks), `bgra` (texels and
+read-back). gl-gpu opens the GL with `GL_OPT_EXT_TEST`, so the pending
+rows' entries and enums work (rule 1); a scene whose entry is missing says
+FAIL. Their models pass on the host's Mesa (2.7).
+
+### 2.7 gl-ref
+
+`build/gl-ref [group|group/name ...]` (`make gl-ref-check`; not in `make
+test`) runs the same scenes on the host's own OpenGL, Mesa's llvmpipe,
+offscreen: libEGL opened at run time (no headers), the surfaceless
+platform, RGBA8 D24S8 pbuffers of 64x48 and 67x53, the compatibility
+profile, `LIBGL_ALWAYS_SOFTWARE` (the host's GPU is not used, the card
+never). It checks the scenes' models against an independent GL: a scene
+that fails here and passes on the card has a model that follows the card
+or a case GL leaves open; one that fails on the card and passes here
+points at gl/. Mesa takes `GL_CLAMP` to the letter (the run uses
+`clamp_spec`). Checks about gl/ or the G92 rather than GL (gl/'s limits
+and strings, its 8-bit storage of RGBA4/RGB5_A1/RGB5, its completeness
+rule, the card's 1/256 filter weights, GL 2.0's sizes that are not powers
+of two) print `gl-ref: known ...` with the reason and are not counted.
+Without libEGL it prints `gl-ref: skipped`. 2026-11-15, Mesa 26.0.8: 348
+checks, 0 failures, 34 known; every G8 scene passes (86 checks).
+
 ## 3. Guest test programs
 
 Built by `make win98` into `build/win98/<tool>/`, packaged into
@@ -421,7 +469,7 @@ Built by `make win98` into `build/win98/<tool>/`, packaged into
 | `inputtest` | what DirectInput 5 and the window messages receive of injected input | `[seconds] [/kbd ex\|nonex\|off] [/mouse ex\|nonex\|off] [/log FILE]` (default 30 s, `C:\INPUTTEST.LOG`) | nvinput.vxd's keys and mouse reach DirectInput, keybd_event's do not (2026-11-13) |
 | `dispprobe` | where the display start lives in the VBE modes and how vertical blank looks (registers diffed around VBE 4F07, the line counter, port 3DA) | none; `write`, `enc`, `enc8`, `enc16`, `show`. The screen jumps by 64 and 128 lines for a moment | research tool of phase 3 H3 (2026-11-02) |
 | `gldemo` | a visible GL program for the swap, modes, swap interval and gamma (steps G6, G7); checks four marks of its own picture on the screen once a second | `[WxH] [full[=WxHxBPP]] [interval=N] [gamma=G] [secs=N] [front] [at=X,Y] [always] [nap=N] [modes[=SECS]] [cycle=N]` | lines `gldemo: ok`/`FAIL`/`info`, `gldemo: done: N failure(s)`; through `tools/vm/glrun.sh gldemo ...` |
-| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI (phase 8 step G2, docs/plans/opengl-plan.md section 6): the scenes of `gl/tests/scenes.c` (`basic`, `xform`, `raster`, `read`, and since G5 `tex`) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI; `share` (G5): `wglShareLists` of a fresh context, each context drawing the other's textures, a deletion in one seen in the other, a context with a texture name of its own refused; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp) | none: every scene group, `pf`, `swap`, `share`; a group or `group/name`; `pf`, `swap`, `share`, `crash`, `generic`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | `basic xform raster read pf` 393 lines, 352 checks, 0 failures at 32 bpp; `bpp=16` 362 checks, 0 failures; none (after `ddtest`, as the third channel beside GDI's and DirectDraw's) 361 checks, 0 failures; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8`: 0 failures (2026-11-15, the VM, card B); G5 (2026-11-15): `tex share` 76 checks, `bpp=16 tex share` 77, none 434 checks, `bpp=16` 435, 0 failures (with `GL_MAX_TEXTURE_SIZE` reported) |
+| `gltest` | the OpenGL ICD through the system's `OPENGL32.DLL` and GDI (phase 8 step G2, docs/plans/opengl-plan.md section 6): the scenes of `gl/tests/scenes.c` (`basic`, `xform`, `raster`, `read`, since G5 `tex`, since G8 `arrays`, `cva`, `mtex`, `envadd`, `clip`, `stencil`, `bgra`, whose extension entries come from `wglGetProcAddress`: their groups run on a build whose `caps.c` has the rows, the local branch `g8-caps` until they are in) that `gl-gpu` runs on the card from Linux, each on three windows (64x48 and 67x53 on pixel format 1, depth 24 with stencil 8; 67x53 on format 3, depth 16; the desktop's colour format), read back with `glReadPixels` and compared with the scenes' own model; `pf`: the formats as GDI lists them (the driver's three first, neither generic flag; the 24 generic ones after), `ChoosePixelFormat`'s picks for the games' requests, a context on each format whose bits are the descriptor's, the raster scenes on format 2, what `wglGetProcAddress` and `wglShareLists` reach; `swap`: four coloured quarters, `SwapBuffers`, the window's pixels on the screen read through GDI; `share` (G5): `wglShareLists` of a fresh context, each context drawing the other's textures, a deletion in one seen in the other, a context with a texture name of its own refused; `crash`: two children that kill themselves inside a frame, the VxD's buffer objects and channels (`BO_STATS`) back to before; `generic`: no driver format and "GDI Generic" (for `GlOff` = 1 and 8 bpp) | none: every scene group, `pf`, `swap`, `share`; a group or `group/name`; `pf`, `swap`, `share`, `crash`, `generic`; `bpp=N` first: the desktop at N bpp for the run (`ChangeDisplaySettings`, as a game does) | `basic xform raster read pf` 393 lines, 352 checks, 0 failures at 32 bpp; `bpp=16` 362 checks, 0 failures; none (after `ddtest`, as the third channel beside GDI's and DirectDraw's) 361 checks, 0 failures; `crash` 4 checks; `generic` with `GlOff` = 1 and with `bpp=8`: 0 failures (2026-11-15, the VM, card B); G5 (2026-11-15): `tex share` 76 checks, `bpp=16 tex share` 77, none 434 checks, `bpp=16` 435, 0 failures (with `GL_MAX_TEXTURE_SIZE` reported) |
 | `glprobe` | what Windows 98's `OPENGL32.DLL` and GDI offer an OpenGL ICD (phase 8 step G0), changes nothing: `OPENGL32.DLL`'s and `GDI32.DLL`'s version resources and where the ICD loader's strings (`OpenGLdrivers`, the `Drv*` names, `wgl*PixelFormat`) sit in their bytes; `QUERYESCSUPPORT` for 0x1100-0x1102 with two of nv50.drv's escapes as controls; the `OpenGLdrivers` keys and SYSTEM.INI/WIN.INI sections; every pixel format GDI describes on a `CS_OWNDC` window and `ChoosePixelFormat` for two game requests; a context on the generic format with the four `glGetString` strings and `wglGetProcAddress` of extension entry points; `GetRandomRgn(SYSRGN)` with the window, client and DC origin beside it, half covered, a quarter covered, uncovered; the time of `GetClientRect`+`ClientToScreen`, `GetRandomRgn`+`GetRegionData` and `GET_INFO`. Lines also in `C:\GLPROBE.TXT`; `done: N failure(s)` counts calls that failed (`FAIL` lines), not answers such as "absent" | none | new, not run yet |
 | `nvinfo` | loads nv50core.vxd from its own directory, GET_INFO, a few REG_PEEKs, unloads; output on the console and `NVINFO.TXT` | `/hold` keeps it loaded 60 s | for a guest without the installed driver: with the driver installed it loads a second copy |
 | `vbetest` | `drv16/vbe.c`'s mode list from a Win16 app through DPMI; sets no mode | none; built only with `make -C tools/win98 vbetest` | 27 LFB modes, VBE 3.00 (2026-11-01) |

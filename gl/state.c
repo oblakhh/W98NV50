@@ -80,16 +80,19 @@ static u32 cap_dirty(int cap)
     case GLC_BLEND: return GL_D_BLEND;
     case GLC_SCISSOR_TEST: return GL_D_SCISSOR;
     case GLC_DITHER: return GL_D_PROG;
-    case GLC_TEXTURE_2D: return GL_D_TEX;  /* gl_tex_validate decides whether unit 0 samples */
+    case GLC_TEXTURE_2D: return GL_D_TEX;  /* gl_tex_validate decides whether the unit samples */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
-    default: return 0;
+    default:
+        if (cap >= GLC_CLIP_PLANE0 && cap <= GLC_CLIP_PLANE5) return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c */
+        return 0;
     }
 }
 
 static void enable(struct gl_context *c, GLenum cap, int on)
 {
     int i;
+    u64 *en;
     GL_OUTSIDE(c);
     if ((i = gl_cap_index(cap)) < 0) {
         gl_error(c, GL_INVALID_ENUM);
@@ -99,8 +102,10 @@ static void enable(struct gl_context *c, GLenum cap, int on)
         gl_scr.cap_logged |= 1ull << i;
         gl_log("glEnable(0x%x) not implemented: drawn as if it were off", cap);
     }
-    if (on) c->st.en |= 1ull << i;
-    else c->st.en &= ~(1ull << i);
+    /* GL_ARB_multitexture: the texture enables are the active unit's */
+    en = ((GLC_UNIT_CAPS >> i) & 1) ? &c->st.unit_en[c->active_unit] : &c->st.en;
+    if (on) *en |= 1ull << i;
+    else *en &= ~(1ull << i);
     c->dirty |= cap_dirty(i);
 }
 
@@ -110,10 +115,12 @@ void gli_Disable(struct gl_context *c, GLenum cap) { enable(c, cap, 0); }
 GLboolean gli_IsEnabled(struct gl_context *c, GLenum cap)
 {
     int i;
+    GLboolean on;
     if (c->in_begin) {
         gl_error(c, GL_INVALID_OPERATION);
         return GL_FALSE;
     }
+    if (gl_client_enabled(c, cap, &on)) return on;      /* GL_VERTEX_ARRAY ... (2.8) */
     if ((i = gl_cap_index(cap)) < 0) {
         gl_error(c, GL_INVALID_ENUM);
         return GL_FALSE;

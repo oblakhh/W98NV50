@@ -7,10 +7,16 @@
  *
  *   gltest [bpp=N] [group | group/name | pf | swap | swap:NAME | share | crash | generic] ...
  *
- *   basic, xform, raster, read, tex, swap   the scene groups (gl/tests/scenes.h), each
+ *   basic, xform, raster, read, tex, swap, and G8's arrays, cva, mtex,
+ *   envadd, clip, stencil, bgra   the scene groups (gl/tests/scenes.h), each
  *            on three windows as gl-gpu's three configurations: 64x48 and
  *            67x53 on pixel format 1 (depth 24, stencil 8), 67x53 on format
- *            3 (depth 16); the colour format is the desktop's
+ *            3 (depth 16); the colour format is the desktop's. The
+ *            extension entries come from wglGetProcAddress, so G8's groups
+ *            need a build whose caps.c reports their extensions (each
+ *            row's commit, applied for the run: rule 1 keeps a row only
+ *            when its case passes here); the info line names what is
+ *            missing
  *   pf       the pixel formats as GDI describes them: ours first (ICD:
  *            neither generic flag), the system's generic ones after;
  *            ChoosePixelFormat's picks for the games' requests; a context
@@ -113,6 +119,14 @@ static gl_proc proc(void *ctx, const char *name)
     return (gl_proc)GetProcAddress(ogl, name);
 }
 
+/* an extension entry: wglGetProcAddress with the context current, which
+ * reaches the driver's DrvGetProcAddress */
+static gl_proc xproc(void *ctx, const char *name)
+{
+    (void)ctx;
+    return p_wglGetProcAddress ? (gl_proc)p_wglGetProcAddress(name) : NULL;
+}
+
 static void pump(void)
 {
     MSG m;
@@ -213,6 +227,11 @@ static int open_window(struct win *x, int w, int h, int pf, const char *what)
         check(0, "%s: every entry the scenes call is exported by OPENGL32.DLL", what);
         close_window(x);
         return 1;
+    }
+    {
+        int miss = gls_bind_ext(&x->e, xproc, NULL);
+        if (miss) out("info %s: %d extension entries not given (G8's groups need a build with their caps.c rows)",
+                      what, miss);
     }
     x->e.w = w;
     x->e.h = h;

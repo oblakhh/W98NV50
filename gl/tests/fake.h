@@ -10,7 +10,10 @@
  * 0 (the colour channels named, inside SCREEN_SCISSOR, block-linear tile
  * mode 0, BGRA8 or B5G6R5, the float to unorm conversion rounding) and the
  * 2D engine's unscaled blit (pitch-linear or block-linear tile mode 0 on
- * either side). Nothing else is drawn.
+ * either side). Nothing else is drawn; but every draw's vertex fetch is
+ * carried out (fake_draw): what each of the 16 attributes delivers for
+ * each vertex the draw takes, from the arrays and constants the methods
+ * bound, as docs/hw/3d.md and Mesa's nv50_vbo.c describe the fetch.
  */
 #ifndef NV50_GL_FAKE_H
 #define NV50_GL_FAKE_H
@@ -18,6 +21,22 @@
 #include "gl_os.h"
 
 struct fake_rec { u8 subc; u16 mthd; u32 val; };
+
+/* the last draw's vertices (VERTEX_BEGIN_GL .. VERTEX_END_GL): the index
+ * of each (VB_ELEMENT_U32/U16 as sent, or VERTEX_BUFFER_FIRST + k) and
+ * its 16 attributes: VERTEX_ARRAY_ATTRIB's format at array FETCH/START
+ * + index * stride + offset, components the format lacks (0, 0, 0, 1),
+ * a CONST attribute its VTX_ATTR value */
+struct fake_draw {
+    u32 prim, n;
+    u32 *index;
+    float (*attr)[16][4];
+    u32 cap;
+    u32 oob;                        /* fetches past an array's LIMIT (read as 0) */
+    u32 off;                        /* fetches of an array whose FETCH is not enabled */
+    u32 badfmt;                     /* formats the model does not know */
+    u32 draws;                      /* draws carried out since fake_init */
+};
 
 struct fake {
     struct gl_os os;
@@ -33,6 +52,8 @@ struct fake {
     int fail_bo;                    /* bo_alloc fails from this call on (0: never) */
     u32 nbo_calls;
     u32 blits, bad_blits;           /* 2D blits carried out; refused (no memory behind an address, formats differ) */
+    struct fake_draw draw;          /* the last draw's vertex fetch */
+    int in_draw;
 };
 
 void fake_init(struct fake *f);
