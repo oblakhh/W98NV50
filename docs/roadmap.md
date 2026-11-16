@@ -124,7 +124,14 @@ picture. G8 is done (2026-11-16): vertex arrays with the locked-array
 reuse, two texture units, user clip planes, `GL_EXT_bgra`; its five
 extensions and two limits reported after their scenes passed on card B
 and in the VM (`gl-gpu` 536 checks, `gltest` 715, 716 at 16 bpp, 0
-failures). Next: G9 (depth and stencil read-back), Quake III.
+failures). G9 is done (2026-11-16): `glReadPixels` of depth and stencil,
+`glCallList(s)` of lists that are not defined, Quake III's unit numbers
+as `glMultiTexCoordARB` targets; Quake III 1.11 and 1.32 (the CD's point
+release) complete gate 8.3's timedemos at 1024x768x32 in the VM (236 and
+234 fps with the defaults) and q3dm0's mirror and portal look right in
+the screenshots (`docs/compat.md`); `gl-gpu` 598 checks, `gltest`
+777, 0 failures. Gate 8.3 waits for the owner's look. Next: G10
+(fog, anisotropy), Return to Castle Wolfenstein.
 
 ## Decisions that shape the order
 

@@ -69,6 +69,7 @@ unless a section says otherwise.
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
 | Duke Nukem 3D setup | DOS | runs in a DOS box | [Others](#other-programs) |
+| Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
 | Return to Castle Wolfenstein 1.0; the OpenGL renderers of Unreal Tournament, the UT2003 demo, Deus Ex | OpenGL | read on the host (phase 8 G15), not run | [OpenGL in the owner's games](#opengl-in-the-owners-games-phase-8-g15) |
 | DX7.0a SDK DirectDraw samples | DirectDraw | all run | [DX7 DirectDraw samples](#directx-70a-sdk-directdraw-samples) |
 | DX7.0a SDK Direct3D samples and tutorials | DX7 (3) | all run; two programs' own bugs | [DX7 Direct3D samples](#directx-70a-sdk-direct3d-samples-and-tutorials) |
@@ -839,8 +840,138 @@ III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
   `GL_EXT_texture_env_add`, `GL_S3_s3tc` (1.11 does; Wolfenstein 1.0 does
   not), `WGL_EXT_swap_control`, `WGL_3DFX_gamma_control`. Timedemos in
   `pak0.pk3`: `demo001`, `demo002`; gate 8.3's `demo four` needs the 1.32
-  point release (on the CD, an installer for Windows: run it in the guest
-  when the gate comes up, then read the new executable again).
+  point release (on the CD, an installer for Windows). **Run 2026-11-16**
+  (G9), with the 1.32 point release since: next section.
+- **Quake III Arena 1.32** (`quake3.exe` of the point release, linked
+  2002-10-07, "Q3 1.32", SHA-256 1ddf68b5...829cc0; read with
+  `glstrings.py` 2026-11-16): binds all 336 GL 1.1 entries and the five
+  extension entries `glActiveTextureARB`, `glClientActiveTextureARB`,
+  `glMultiTexCoord2fARB`, `glLockArraysEXT`, `glUnlockArraysEXT`;
+  extensions looked for as 1.11 (`GL_ARB_multitexture`,
+  `GL_EXT_compiled_vertex_array`, `GL_EXT_texture_env_add`, `GL_S3_s3tc`,
+  `WGL_EXT_swap_control`, `WGL_3DFX_gamma_control`); modules `opengl32`
+  and `3dfxvgl`. Its paks add the demos `demo000`, `demo001` (protocol 48,
+  pak4), `demo127` (pak5) and `four` (pak6 as `four.dm_66`, pak8 as
+  `four.dm_68`, the same bytes; 1.32 plays the first it finds of 66, 67,
+  68).
+
+### Quake III Arena 1.11 and 1.32 in the VM (phase 8 G9)
+
+**State: runs; gate 8.3's timedemos complete, the owner's look is
+missing.** Card B through nv50gl.dll in the VM, 2026-11-16, the build of
+step G9 (docs/plans/opengl-plan.md), native path, full screen 1024x768 at
+32 bpp (`r_mode 6`; the desktop's depth, `r_colorbits` 0), the driver's
+vsync setting off and no frame limit, sound on (SB16, DirectSound),
+pixel format 1 (Quake III's `GLW_ChoosePFD( 32, 24, 8 )` scan picks it
+among 26), `GL_EXTENSIONS` with the six names of G8 and G7.
+
+**How it was run.** The retail 1.11 is on the games disk as `E:\Quake
+III Arena` (copied from the CD, not installed: no registry key, no
+`q3key`). 1.11 carries a CD check ("Game CD not in drive") and was run
+with `tmp/iso/quake3.iso` in the drive (`hmp change ide1-cd1`, which starts
+the CD's autorun menu, `F:\DEMO32.EXE`, closed with nvagent). 1.32 starts
+without the CD. Both run from nvagent with `+set logfile 2 +set r_mode 6
+[the variant] +set timedemo 1 +set nextdemo quit +demo NAME`: the demo
+plays, the fps line goes to `baseq3\qconsole.log`, `nextdemo quit` ends
+the game. **Quake III archives every setting it is given in
+`q3config.cfg` at exit** (`r_ext_multitexture`, `r_primitives`,
+`cg_shadows`, `r_flares`, ...): the first series of variant runs (on the
+G8 build) accumulated them; every run since starts from the CD's
+38-byte `q3config.cfg` put back first. Pictures: nvagent's GDI
+screenshots of the desktop (the swap copies into GDI's screen); views
+with `+devmap MAP`, the console (`` ` ``) and `/setviewpos X Y Z YAW`
+(without the slash Quake III says it as chat; the teleport slides the
+player a little further). The scripts and every log and picture are in
+the gitignored `tmp/g9/` (`q3run.sh`, `q3view.sh`, `q3shots.sh`).
+
+**The point release.** `Patches\q3pointrelease_132.exe` from the CD (a
+MindVision Installer VISE setup, 29 MB) run in the guest: Welcome,
+destination (default `C:\Program Files\Quake III Arena`, 30496 KB),
+Ready, the PunkBuster page, "Install PunkBuster?" answered No, Finished;
+it neither asked for nor looked for the retail files. It wrote
+`quake3.exe`, `Readme132.txt`, `baseq3\pak1.pk3` to `pak8.pk3` (26 MB),
+`Extras\cs` and an uninstall log there. Installed on C: rather than on
+the games disk because writes to E: stall the guest (docs/environment.md
+5.2, "Adding a large file"); the files were copied out with nvagent and
+onto the games disk with mtools with the VM off (`quake3.exe` and
+`pak1.pk3` replaced, `pak2`-`pak8` and `Readme132.txt` added), so
+`E:\Quake III Arena` is 1.32 now (1.11's `quake3.exe` and `pak1.pk3`
+replaced); the host's `~/Games/Quake III Arena` is still the retail
+1.11. The installer's own copy stays on C: (27 MB,
+no `pak0.pk3`, its Start menu entry does not start a game).
+
+**Frame rates** (`timedemo 1`, the setting given on the command line
+over the CD's configuration; 1.11 `demo001`, 1346 frames on q3dm7 with
+the CD in the drive; 1.32 `demo four`, 1260 frames, without it):
+
+| Setting | 1.11 `demo001` | 1.32 `demo four` |
+| --- | --- | --- |
+| defaults (`rendering primitives: single glDrawElements`, multitexture and CVA on, `r_flares` 0, `cg_shadows` 1) | 237.2, 235.7, 236.3, 236.8 | 232.6, 233.9, 234.9, 234.5 |
+| `r_ext_multitexture 0` | 206.6 | 208.6 |
+| `r_ext_compiled_vertex_array 0` (strips through `glArrayElement`) | 138.5 | 131.7 |
+| `r_primitives 1` (strips through `glArrayElement`) | 138.5 | 132.8 |
+| `r_primitives 3` (immediate mode) | 143.6 drawn wrongly; 141.7 after the fix below | 138.1 |
+| `cg_shadows 2` (stencil shadow volumes) | 113.5 | 115.4 |
+| `r_flares 1` | 236.2 | 232.7 |
+
+Every run completed; no stub called (no "not implemented" line), no
+`FAULT`, no `[E]` line, no frame dropped (the ICD's swap statistics:
+1379 and 1294 swaps copied). The host ran another agent's capture
+viewer (ffplay, about 45 % of a core) throughout, not a quiet host by
+the rule above; runs back to back agree within 1 %. The strip variants
+(`r_ext_compiled_vertex_array 0`, `r_primitives 1` and `3`) send each
+strip with its own `glBegin`/`glEnd` (`tr_shade.c` R_DrawStripElements);
+where their time goes is not profiled.
+
+**What Quake III calls that was not there.** Nothing in any of these
+runs: the stub census (the ICD logs a stub's name once) is empty for
+both versions, the menus, the intro cinematic and `devmap`. The two
+calls G9 built for, from the source: **`glCallList`** is reached only by
+a surface type no shipped map has (`tr_surface.c`
+RB_SurfaceDisplayList), not seen; **`glReadPixels(GL_DEPTH_COMPONENT)`**
+for the flares is never made: in 1.32 `r_flares 1` with `r_speeds 6`
+counts "flare adds:0 tests:0 renders:0" in every frame on q3dm7 (id's
+1.32 source has `RB_SurfaceFlare`'s body under `#if 0` and the call of
+`RB_AddDlightFlares` commented out), and 1.11 under `r_flares 1` made no
+read on the G8 build, whose depth read was a logging stub.
+**`glReadPixels(GL_STENCIL_INDEX)`** is made by the developer setting
+`r_measureOverdraw 1` (typed in the console under `devmap`; given on
+the command line it is reset as a cheat): the whole 1024x768 stencil
+buffer a frame, Quake III's overdraw "dc" 2.18 to 3.22 on q3dm0, at about
+2 frames a second (the read goes through the staging buffer in VRAM by
+BAR1, uncached: docs/open-points.md 6).
+
+**What looked wrong, and the fix.** `r_primitives 3` drew the
+multitextured world dark or with the wrong texels (q3dm0: floors black,
+walls untextured; `tmp/g9/m0-variants-*.png`). **Quake III's bug, met
+by gl/'s strictness**: its immediate path
+(`code/renderer/tr_shade.c` R_ArrayElementDiscrete, "just for OpenGL
+conformance testing") calls `glMultiTexCoord2fARB(0, ...)` and `(1,
+...)` with the unit's number instead of `GL_TEXTURE0_ARB`/
+`GL_TEXTURE1_ARB`; gl/ answered GL_INVALID_ENUM and both units kept
+stale coordinates. Mesa takes any target's low three bits without an
+error (`vbo_attrib_tmp.h`). Since commit cb6024b gl/ takes 0 and 1 as the
+units (logged once: "glMultiTexCoordARB with target 0: taken as
+GL_TEXTURE0_ARB (Quake III's r_primitives 3)"); the scene
+`compat/unit-numbers` holds it (card B and the VM). The pictures of
+`r_primitives 3` are the defaults' again.
+
+**Pictures** (screenshots in `tmp/g9/`, for the owner to compare with
+his eyes): `demo001` at normal speed (`shot-d1-*.png`: lightmaps,
+models, the HUD, the lagometer, whose top half is its red background
+`gfx/2d/lag.jpg`); q3dm0 (1.11 and 1.32, `view-*.png`): **the mirror**
+(`textures/common/mirror2` at y = -1341) shows the player model and the
+room reversed, the "QUAKE III" sign above it mirrored; **the portal**
+(`textures/sfx/portal_sfx`, its camera at 188 -376 72) shows the
+distant room inside its ring up close and fades to grey from further
+away, as its shader asks; the same views with `r_ext_multitexture 0`,
+`r_ext_compiled_vertex_array 0`, `cg_shadows 2` (the model's shadow
+volume on the floor instead of the blob, also in the mirror) and, after
+the fix, `r_primitives 3` match the defaults' (the differences are the
+player's position after the teleport's slide and the animations). The
+intro cinematic and the CD key screen (1.32 asks for the key at start:
+the copy has no `q3key`; demos and `devmap` from the command line do not
+need it) draw right.
 
 ### Return to Castle Wolfenstein 1.0
 

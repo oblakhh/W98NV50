@@ -428,8 +428,9 @@ Also in this track:
 
 ## 6. OpenGL (`gl/`, phase 8)
 
-Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5
-and G8 (2026-11-15, the card and the guest 2026-11-16) left open:
+Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
+G8 (2026-11-15, the card and the guest 2026-11-16) and G9 (2026-11-16)
+left open:
 
 - **glVertex4 with w != 1** is sent as (x/w, y/w, z/w, 1) (gl/imm.c,
   logged once): exact for clipping and interpolation only when all
@@ -443,15 +444,41 @@ and G8 (2026-11-15, the card and the guest 2026-11-16) left open:
   bit (logged once). Whether CLEAR_BUFFERS honours STENCIL_FRONT_MASK is
   not measured; Mesa's state tracker draws a quad for masked clears.
 - **glReadPixels reads its staging buffer through BAR1** (VRAM, uncached
-  reads): fine for screenshots and the scenes, slow for per-frame reads
-  (Quake III's flares, Serious Sam's lens flares: G9, G20). The HAL's
-  shadow copies go to system memory by M2MF (hal32/d3d/shadow.c).
-- **144 of the 336 entries are stubs** (1D textures, lighting, display
-  lists, pixel rectangles, evaluators, selection, glEdgeFlag,
+  reads, one at a time byte by byte), depth and stencil (G9, copied by
+  M2MF) as colour: fine for single depths and the scenes, slow for whole
+  buffers. Measured in the VM (G9): Quake III's developer setting
+  `r_measureOverdraw 1` reads the 1024x768 stencil every frame and the
+  game runs at about 2 frames a second (49 frames in about 22 s; some
+  0.5 us an uncached read); a 1024x768 colour screenshot reads four bytes
+  a pixel the same way. Every read also waits for the frame so far
+  (Serious Sam's lens flares: G20). Quake III's flares, the plan's reason
+  for the depth read, make none in either retail binary (docs/compat.md).
+  The fix when a program needs it: a staging buffer in system memory
+  written by M2MF and read cached by the CPU, as the HAL's Z lock does
+  (hal32/d3d/shadow.c; gl_os would need a system-memory flag).
+- **glMultiTexCoordARB takes unit numbers 0 and 1 as targets** (G9,
+  logged once): Quake III's `r_primitives 3` passes them; GL says
+  GL_INVALID_ENUM, Mesa masks the target's low three bits. Other
+  invalid targets stay errors.
+- **Depth and stencil read-back (G9), what is not done**: a stencil read
+  as GL_BITMAP is refused (GL_INVALID_OPERATION, logged once); the depth
+  read gives the stored float whatever depth bits the pixel format
+  reports (the buffer is Z32_FLOAT for 16 and 24 bits alike: a 16-bit
+  format reads more precision than it names); pixel transfer (depth
+  scale and bias, index shift and offset, the stencil map) is not
+  applied: glPixelTransfer and glPixelMap are stubs.
+- **140 of the 336 entries are stubs** (1D textures, lighting, display
+  list creation, pixel rectangles, evaluators, selection, glEdgeFlag,
   glPushClientAttrib/glPopClientAttrib, ...): each sets
   GL_INVALID_OPERATION and logs "gl: glXxx not implemented" once.
   glEnable of a capability not drawn yet (lighting, fog, stipples, logic
   op, ...) is recorded and logged once.
+- **No display list is ever defined** (G9): glNewList, glEndList,
+  glGenLists and glListBase are stubs; glCallList and glCallLists accept
+  any list as one that is not defined (nothing is called, no error,
+  logged once a context), glIsList answers FALSE, glDeleteLists ignores
+  its names. A program that builds lists draws nothing of them (the
+  stub lines name it); G12/G17 if one is found.
 - **Textures (G5)**: not implemented and refused with
   GL_INVALID_OPERATION and one log line: 1D textures, images with a
   border, proxy targets, GL_COLOR_INDEX images; stubs: glCopyTexImage*,
