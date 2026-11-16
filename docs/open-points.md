@@ -27,8 +27,8 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
   Soldier of Fortune II, American McGee's Alice, Serious Sam: The First
   Encounter and The Second Encounter, Unreal, the full Unreal Tournament
   2003 (opengl-plan.md section 13, "To provide"). Wolfenstein's copy has
-  no demo: gate 8.4's `checkpoint` needs the multiplayer patch (its
-  executables are read again after patching).
+  no demo; gate 8.4 no longer asks for the multiplayer `checkpoint` (the
+  owner, 2026-11-16: the single player is enough).
 - **Upstream bug reports to file** (`issues/`, gitignored): envytools rnndb
   CR0C/CR0D/CR35 and the G80 head raster position (ready); driverctl's
   files installed at `/` on Ubuntu (ready); Open Watcom 2
@@ -503,13 +503,6 @@ G8 (2026-11-15, the card and the guest 2026-11-16), G9 and G10
   magnification filter is LINEAR and the minification filter
   NEAREST_MIPMAP_*, 3.8.7): what the card does for lambda in (0, 0.5]
   is not measured; the scenes keep away from it.
-- **Gate 8.4's multiplayer timedemo cannot run** (G10, 2026-11-16):
-  Return to Castle Wolfenstein's `checkpoint` demo comes with the
-  multiplayer patch (1.1 or later), which is not on the owner's disc;
-  nothing was downloaded. The single player has no demo, so its frame
-  rate is `cg_drawFPS` at a fixed view (142 to 160 fps at escape1's
-  first view, docs/compat.md). With the patch: its executables' strings
-  read again (G15), then `timedemo 1; demo checkpoint` at 1024x768x32.
 - **No game of the plan's first three sets a texture's anisotropy**
   (G10): Wolfenstein 1.0 answers "...ignoring
   GL_EXT_texture_filter_anisotropic" whatever its cvar says (in the VM),
