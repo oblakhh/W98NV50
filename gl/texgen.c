@@ -34,11 +34,14 @@ static int coord_of(GLenum coord)
     return -1;
 }
 
-/* a mode component c may have: SPHERE_MAP s and t only (2.10.4) */
+/* a mode component c may have: SPHERE_MAP s and t only (2.10.4);
+ * GL_ARB_texture_cube_map's REFLECTION_MAP and NORMAL_MAP s, t and r,
+ * while caps.c has the extension */
 static int mode_ok(GLenum m, int c)
 {
     if (m == GL_OBJECT_LINEAR || m == GL_EYE_LINEAR) return 1;
     if (m == GL_SPHERE_MAP) return c < 2;
+    if (m == GL_REFLECTION_MAP_ARB || m == GL_NORMAL_MAP_ARB) return c < 3 && gl_caps_has_ext("GL_ARB_texture_cube_map");
     return 0;
 }
 

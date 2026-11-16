@@ -138,6 +138,10 @@ static int query(struct gl_context *c, GLenum pname, struct val *r)
         return 1;
     case GL_DOUBLEBUFFER: case GL_RGBA_MODE: set1(r, K_ENUM, 1); return 1;
     case GL_TEXTURE_BINDING_2D: set1(r, K_ENUM, c->bound[c->active_unit]->name); return 1;
+    case GL_TEXTURE_BINDING_CUBE_MAP_ARB:
+        if (!gl_caps_has_ext("GL_ARB_texture_cube_map")) break;
+        set1(r, K_ENUM, c->bound_cube[c->active_unit]->name);
+        return 1;
     case GL_ACTIVE_TEXTURE_ARB:
     case GL_CLIENT_ACTIVE_TEXTURE_ARB:
         if (!gl_caps_has_ext("GL_ARB_multitexture")) break;

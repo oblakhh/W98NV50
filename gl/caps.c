@@ -27,8 +27,10 @@
  * way (their rows prepared on the local branch g10-caps).
  *
  * G21 (Unreal Tournament 2003's lighting, coordinate generation and cube
- * maps): GL_MAX_LIGHTS waits in pending_limits[] (its row prepared on the
- * local branch g21-caps); lighting itself is GL 1.1's core and has no row.
+ * maps): GL_MAX_LIGHTS, GL_ARB_texture_cube_map and
+ * GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB wait in the pending tables (their rows
+ * prepared on the local branch g21-caps); lighting, coordinate generation
+ * and the texture matrix are GL 1.1's core and have no row.
  */
 #include "gl_int.h"
 
@@ -70,6 +72,9 @@ static const struct gl_limit pending_limits[] = {
     /* eight lights at once, of every type, lit as GL 1.1 2.13.1 says
      * (G21: light/eight; GL 1.1's minimum, gl_int.h GL_LIGHTS) */
     { GL_MAX_LIGHTS, 1, { (GLfloat)GL_LIGHTS, 0.0f }, "light/eight" },
+    /* a cube map of 2048 x 2048 faces made, each face's corners and middle
+     * sampled (G21: cube/max-size; gl_int.h GL_CUBE_MAX) */
+    { GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB, 1, { (GLfloat)GL_CUBE_MAX, 0.0f }, "cube/max-size" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 
@@ -143,6 +148,11 @@ static const struct gl_ext exts[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_ext pending[] = {
+    /* GL_TEXTURE_CUBE_MAP_ARB's binding, enable and six face targets, cube
+     * completeness, the face a direction picks and its orientation, the
+     * REFLECTION_MAP_ARB and NORMAL_MAP_ARB generation (cube; G21, for
+     * Unreal Tournament 2003's specular cube maps) */
+    { "GL_ARB_texture_cube_map", "cube", NULL },
     { NULL, NULL, NULL },
 };
 

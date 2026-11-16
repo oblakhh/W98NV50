@@ -98,7 +98,7 @@ enum gl_cap {
     GLC_STENCIL_TEST, GLC_POLYGON_OFFSET_FILL, GLC_POLYGON_OFFSET_LINE, GLC_POLYGON_OFFSET_POINT,
     GLC_LINE_SMOOTH, GLC_POINT_SMOOTH, GLC_TEXTURE_2D, GLC_CLIP_PLANE0, GLC_CLIP_PLANE5 = GLC_CLIP_PLANE0 + 5,
     GLC_FOG, GLC_LIGHTING, GLC_NORMALIZE, GLC_COLOR_MATERIAL, GLC_LIGHT0, GLC_LIGHT7 = GLC_LIGHT0 + 7,
-    GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q,
+    GLC_TEXTURE_GEN_S, GLC_TEXTURE_GEN_T, GLC_TEXTURE_GEN_R, GLC_TEXTURE_GEN_Q, GLC_TEXTURE_CUBE_MAP,
     /* accepted and recorded, not drawn yet: the first glEnable logs */
     GLC_LINE_STIPPLE, GLC_POLYGON_STIPPLE, GLC_POLYGON_SMOOTH, GLC_COLOR_LOGIC_OP, GLC_TEXTURE_1D,
     GLC_AUTO_NORMAL,
@@ -108,7 +108,8 @@ enum gl_cap {
 /* the enables each texture unit has its own of (GL_ARB_multitexture: the
  * active unit's; gl_state.unit_en) */
 #define GLC_UNIT_CAPS ((1ull << GLC_TEXTURE_2D) | (1ull << GLC_TEXTURE_1D) | (1ull << GLC_TEXTURE_GEN_S) | \
-                       (1ull << GLC_TEXTURE_GEN_T) | (1ull << GLC_TEXTURE_GEN_R) | (1ull << GLC_TEXTURE_GEN_Q))
+                       (1ull << GLC_TEXTURE_GEN_T) | (1ull << GLC_TEXTURE_GEN_R) | (1ull << GLC_TEXTURE_GEN_Q) | \
+                       (1ull << GLC_TEXTURE_CUBE_MAP))
 
 #define GL_TEX_UNITS      2         /* texture units: GL_ARB_multitexture's two (caps.c GL_MAX_TEXTURE_UNITS_ARB) */
 #define GL_CLIP_PLANES    6         /* GL_MAX_CLIP_PLANES, GL 1.1's minimum (caps.c) */
@@ -205,6 +206,8 @@ struct gl_arr_copy {
 
 #define GL_TEX_LEVELS    13         /* levels of a 4096 x 4096 chain (G3D_TEX_MAX_LEVELS) */
 #define GL_TEX_MAX     4096         /* GL_MAX_TEXTURE_SIZE (caps.c: tex/max-size) */
+#define GL_CUBE_MAX    2048         /* GL_MAX_CUBE_MAP_TEXTURE_SIZE_ARB: six faces of 16 MiB at level 0, 128 MiB
+                                     * with their levels (caps.c: cube/max-size) */
 #define GL_TEX_HASH    1024         /* name buckets of a texture namespace */
 #define GL_ANISO_MAX     16         /* GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT: the TSC's largest (7 << 20; caps.c aniso/max) */
 #define GL_TIC_N       2048         /* TIC entries (g3d.h G3D_TXC_SIZE: 2048 of each) */
@@ -228,19 +231,24 @@ struct gl_tex_image {
 
 /* A texture object (3.8.8): a name, its parameters, its images, and the
  * chain in VRAM in Mesa's 2D miptree layout (g3d_tex) for the size and
- * storage of level 0, every level allocated. */
+ * storage of level 0, every level allocated; a cube map
+ * (GL_ARB_texture_cube_map, G21) has six faces' images (img is +X's,
+ * faces the other five's) and six chains one face stride apart. */
 struct gl_texobj {
     GLuint name;                    /* 0: a context's default texture */
     struct gl_texobj *next;         /* its namespace's hash chain */
     u32 refs;                       /* the name, every unit it is bound to */
-    GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_2D */
+    GLenum target;                  /* 0: a name glGenTextures gave, not bound yet; GL_TEXTURE_2D,
+                                     * GL_TEXTURE_CUBE_MAP_ARB */
     GLenum min_filter, mag_filter, wrap_s, wrap_t;
     GLfloat border[4];
     GLfloat priority;
     GLfloat max_aniso;              /* GL_TEXTURE_MAX_ANISOTROPY_EXT: 1 .. GL_ANISO_MAX */
     struct gl_tex_image img[GL_TEX_LEVELS];
+    struct gl_tex_image *faces;     /* a cube map's faces 1..5 (-X, +Y, -Y, +Z, -Z), GL_TEX_LEVELS each */
     struct gl_bo bo;                /* the chain; handle 0: none */
     u32 w0, h0, nlvl;               /* the chain's level 0 and its levels */
+    u32 face_stride;                /* a cube map's: bytes from one face's chain to the next */
     u8 chain_hw;                    /* enum gl_th of level 0: the TIC entry's format */
     u8 complete, complete_ver_ok;   /* GL's completeness (3.8.9) as of `version` */
     u8 logged;
@@ -300,7 +308,7 @@ struct gl_context {
     GLfloat color[4];               /* the current colour as given */
     GLubyte color_ub[4];            /* ... clamped and in bytes, what vertices take */
     GLfloat tc[GL_TEX_UNITS][4];    /* the current texture coordinates of each unit */
-    GLfloat tcv[GL_TEX_UNITS][2];   /* ... as vertices take them: s / q, t / q */
+    GLfloat tcv[GL_TEX_UNITS][2];   /* ... s and t, what the compact layout takes (q is 1 there) */
     GLfloat normal[3];
     u32 logged;                     /* one-time log lines of this context (GL_LOG_*) */
     /* GL_ARB_multitexture: the unit glBindTexture, glTexEnv, glEnable(GL_TEXTURE_2D)
@@ -316,11 +324,15 @@ struct gl_context {
     struct gl_texns *ns;
     struct gl_texobj *def;          /* the default texture, name 0 */
     struct gl_texobj *bound[GL_TEX_UNITS];   /* GL_TEXTURE_BINDING_2D of each unit, never NULL */
+    struct gl_texobj *def_cube;     /* the default cube map, name 0 (GL_ARB_texture_cube_map) */
+    struct gl_texobj *bound_cube[GL_TEX_UNITS];  /* GL_TEXTURE_BINDING_CUBE_MAP_ARB, never NULL */
     GLenum env_mode[GL_TEX_UNITS];
     GLfloat env_color[GL_TEX_UNITS][4];
     /* what gl_tex_validate found for the program keys (ffmap.c) */
-    u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D on and its texture complete */
+    u8 unit_on[GL_TEX_UNITS];       /* TEXTURE_2D (or the cube map) on and its texture complete */
     u8 unit_base[GL_TEX_UNITS];     /* enum gl_base of the texture it samples */
+    u8 unit_cube[GL_TEX_UNITS];     /* it samples its cube map (GL_TEXTURE_CUBE_MAP_ARB wins over 2D) */
+    struct gl_texobj *unit_obj[GL_TEX_UNITS];    /* the texture it samples (gl_tex_touch), NULL: none */
 };
 
 #define GL_LOG_W        0x01u       /* glVertex4 with w != 1 */
