@@ -425,11 +425,78 @@ static void run_zs(u32 color)
     teardown();
 }
 
+/* G10: a drawable's new buffers read back as colour 0, depth 1, stencil
+ * 0 before anything was cleared or drawn, whatever their memory held
+ * (fb.c fb_init: Return to Castle Wolfenstein's letterbox bars, drawn at
+ * window depth 0 under GL_LEQUAL on a depth buffer it never clears); one
+ * clear of every buffer at the first bind, none at the next, again after
+ * a resize */
+static void poison(void)
+{
+    memset(fake_cpu(&F, D->color.gpu), 0xff, (size_t)D->color.size);
+    memset(fake_cpu(&F, D->zeta.gpu), 0xff, (size_t)D->zeta.size);          /* NaN depths, stencil 255 */
+}
+
+static int fresh_ok(int w, int h)
+{
+    static float z[64 * 64];
+    static GLubyte b[64 * 64 * 4];
+    int i, bad = 0;
+    for (i = 0; i < w * h; i++) z[i] = -1.0f;
+    memset(b, 0xcd, sizeof b);
+    G(PixelStorei)(GL_PACK_ALIGNMENT, 1);
+    G(ReadPixels)(0, 0, w, h, GL_DEPTH_COMPONENT, GL_FLOAT, z);
+    for (i = 0; i < w * h; i++) if (z[i] != 1.0f) bad++;
+    G(ReadPixels)(0, 0, w, h, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, b);
+    for (i = 0; i < w * h; i++) if (b[i] != 0) bad++;
+    G(ReadPixels)(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, b);
+    for (i = 0; i < w * h * 4; i++) if (b[i] != (i % 4 == 3 && D->bpp == 2 ? 255 : 0)) bad++;   /* B5G6R5: alpha reads 1 */
+    CHECKF(G(GetError)() == GL_NO_ERROR && bad == 0, "new buffers: %d values not colour 0, depth 1, stencil 0", bad);
+    return bad;
+}
+
+static void run_fresh(u32 color)
+{
+    u32 all = NV50_3D_CLEAR_BUFFERS_R | NV50_3D_CLEAR_BUFFERS_G | NV50_3D_CLEAR_BUFFERS_B | NV50_3D_CLEAR_BUFFERS_A |
+              NV50_3D_CLEAR_BUFFERS_Z | NV50_3D_CLEAR_BUFFERS_S;
+    CHECK(setup(29, 17, color, 24, 8) == 0);
+    poison();
+    fake_log_reset(&F);
+    fresh_ok(29, 17);
+    CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_CLEAR_BUFFERS) == 1 &&
+           fake_nth(&F, NV50_SUBCH_3D, NV50_3D_CLEAR_BUFFERS, 0) == all,
+           "one clear of every buffer at the first bind: %u, mode %x", fake_count(&F, NV50_SUBCH_3D, NV50_3D_CLEAR_BUFFERS),
+           fake_nth(&F, NV50_SUBCH_3D, NV50_3D_CLEAR_BUFFERS, 0));
+    CHECK(fake_nth(&F, NV50_SUBCH_3D, NV50_3D_CLEAR_DEPTH, 0) == 0x3f800000u);
+    /* the context's own clear values and state are untouched */
+    {
+        GLfloat cc[4], cd = 0;
+        GLint cs = -1;
+        G(GetFloatv)(GL_COLOR_CLEAR_VALUE, cc);
+        G(GetFloatv)(GL_DEPTH_CLEAR_VALUE, &cd);
+        G(GetIntegerv)(GL_STENCIL_CLEAR_VALUE, &cs);
+        CHECK(cc[0] == 0 && cc[3] == 0 && cd == 1.0f && cs == 0);
+    }
+    fake_log_reset(&F);
+    G(ClearColor)(0.25f, 0.5f, 0.75f, 1.0f);
+    G(Clear)(GL_COLOR_BUFFER_BIT);
+    G(Finish)();
+    CHECKF(fake_count(&F, NV50_SUBCH_3D, NV50_3D_CLEAR_BUFFERS) == 1, "the next bind clears nothing more: %u clears",
+           fake_count(&F, NV50_SUBCH_3D, NV50_3D_CLEAR_BUFFERS));
+    /* a resize makes new buffers: cleared again at their first use */
+    CHECK(gl_drv_drawable_resize(D, 31, 19) == 0);
+    poison();
+    fresh_ok(31, 19);
+    teardown();
+}
+
 int main(void)
 {
     run(GL_DRV_COLOR_BGRA8);
     run(GL_DRV_COLOR_B5G6R5);
     run_zs(GL_DRV_COLOR_BGRA8);
     run_zs(GL_DRV_COLOR_B5G6R5);
+    run_fresh(GL_DRV_COLOR_BGRA8);
+    run_fresh(GL_DRV_COLOR_B5G6R5);
     return done("test_gl_read");
 }

@@ -292,6 +292,7 @@ struct gl_drawable {
     u32 last_seq;                   /* fence of the last kick that used the buffers */
     u32 swap_interval;              /* WGL_EXT_swap_control (fb.c), 1 at creation */
     u32 front_batch, front_cur;     /* the batch and the pushbuffer word at the last front present (fb.c) */
+    u32 fresh;                      /* buffers not yet written: gl_fb_bind clears them once (fb.c) */
 };
 
 /* a compiled fixed-function program in the code segments */

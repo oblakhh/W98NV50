@@ -9,6 +9,16 @@
  * colour target, docs/hw/3d.md "Depth and stencil"). Sizes as gpu3d.c /
  * core/msaa.c: rows of 64-byte multiples, heights rounded to the 4-row GOB.
  *
+ * New buffers are cleared once before their first use (colour 0, depth
+ * 1, stencil 0, GL's default clear values; gl_fb_bind): GL leaves their
+ * contents undefined, but a Z32_FLOAT buffer holds whatever VRAM held,
+ * negative depths and NaNs among it, which fail even a fragment at window
+ * depth 0 under GL_LEQUAL; with the integer depth buffers of the drivers
+ * the games ran on, every stored depth lies in [0, 1] and such a fragment
+ * always passes. Return to Castle Wolfenstein draws its cinematics'
+ * letterbox bars that way on a depth buffer it has never cleared
+ * (docs/compat.md, G10).
+ *
  * Copies out (glReadPixels, gl_drv_present) are 2D-engine blits from the
  * block-linear colour buffer to a pitch-linear surface (pushbuf/pb_nv50.c;
  * shader-gpu rtcopy, docs/hw/2d.md, 2026-11-03), after
@@ -65,6 +75,7 @@ int gl_fb_alloc(struct gl_drawable *dr, u32 w, u32 h)
     dr->d.height = h;
     dr->bpp = bpp;
     dr->format = bpp == 2 ? NV_G80_SURFACE_FORMAT_B5G6R5_UNORM : NV_G80_SURFACE_FORMAT_BGRA8_UNORM;
+    dr->fresh = 1;
     return 0;
 }
 
@@ -76,9 +87,32 @@ void gl_fb_free(struct gl_drawable *dr)
     memset(&dr->zeta, 0, sizeof dr->zeta);
 }
 
+/* new buffers' first contents (above): every channel, depth and stencil
+ * cleared over the whole drawable. Right after g3d_targets and g3d_zeta:
+ * the screen scissor, the viewport and the scissor are the whole target,
+ * depth writes are on; the stencil write mask is set to all bits here
+ * (gl_validate emits the context's state again after a bind) */
+static void fb_init(struct gl_drawable *dr)
+{
+    struct pb *p = gl_scr.pb;
+    u32 i;
+    pb_space(p, 17);
+    pb_method1(p, S3D, NV50_3D_STENCIL_FRONT_MASK, 0xff);
+    pb_method1(p, S3D, NV50_3D_RT_ARRAY_MODE, 512);
+    pb_begin(p, S3D, NV50_3D_CLEAR_COLOR(0), 4);
+    for (i = 0; i < 4; i++) pb_push(p, 0);
+    pb_method1(p, S3D, NV50_3D_CLEAR_DEPTH, gl_fui(1.0f));
+    pb_method1(p, S3D, NV50_3D_CLEAR_STENCIL, 0);
+    pb_method1(p, S3D, NV50_3D_CLEAR_BUFFERS, NV50_3D_CLEAR_BUFFERS_R | NV50_3D_CLEAR_BUFFERS_G | NV50_3D_CLEAR_BUFFERS_B |
+               NV50_3D_CLEAR_BUFFERS_A | NV50_3D_CLEAR_BUFFERS_Z | NV50_3D_CLEAR_BUFFERS_S);
+    pb_method1(p, S3D, NV50_3D_RT_ARRAY_MODE, 0);
+    dr->fresh = 0;
+}
+
 /* nv50_validate_fb (state_validate.c:20-147) through g3d.c: one target,
  * the zeta buffer; g3d_zeta turns the depth test on (ALWAYS, writes), so
- * the caller marks the context's depth state dirty */
+ * the caller marks the context's depth state dirty. A drawable's new
+ * buffers are cleared here, once (fb_init) */
 void gl_fb_bind(struct gl_drawable *dr)
 {
     struct g3d_rt rt;
@@ -91,6 +125,7 @@ void gl_fb_bind(struct gl_drawable *dr)
     rt.pitch = pitch_of(dr->d.width, dr->bpp);
     g3d_targets(gl_scr.pb, 1, &rt, dr->d.width, dr->d.height, 0, 0);
     g3d_zeta(gl_scr.pb, dr->zeta.gpu, NV_G80_ZETA_FORMAT_Z32_S8_X24_FLOAT, dr->d.width, dr->d.height, 0, 0);
+    if (dr->fresh) fb_init(dr);
     gl_scr.fb = dr;
 }
 
