@@ -49,15 +49,32 @@ int main(void)
         CHECK(G(GenLists)(1) == 0);
         CHECK(G(GetError)() == GL_INVALID_OPERATION);
     }
-    /* rule 1: no extension yet */
-    CHECK(!strcmp((const char *)G(GetString)(GL_EXTENSIONS), ""));
-    CHECK(gl_drv_get_proc("glLockArraysEXT") == NULL && gl_drv_get_proc("glActiveTextureARB") == NULL);
-    /* the extension entries of glext.in: all there, none handed out while
-     * their extension is pending (test_gl_arrays: under GL_OPT_EXT_TEST) */
+    /* rule 1: the string names exactly what caps.c reports (no option set:
+     * pending rows are not), under 256 bytes */
+    {
+        static const char *const known[] = { "GL_ARB_multitexture", "GL_EXT_compiled_vertex_array",
+                                              "GL_EXT_texture_env_add", "GL_EXT_bgra", "GL_EXT_draw_range_elements" };
+        const char *x = (const char *)G(GetString)(GL_EXTENSIONS);
+        u32 k, len = (u32)strlen(x), named = 0;
+        CHECK(len < 256 && (len == 0 || x[len - 1] == ' '));
+        for (k = 0; k < sizeof known / sizeof known[0]; k++) {
+            char word[64];
+            sprintf(word, "%s ", known[k]);
+            CHECKF((strstr(x, word) != NULL) == (gl_caps_has_ext(known[k]) != 0), "%s", known[k]);
+            named += strstr(x, word) != NULL;
+        }
+        for (k = 0, i = 0; k < len; k++) i += x[k] == ' ';
+        CHECKF(i == named, "%u names, %u of them G8's", i, named);
+    }
+    /* the extension entries of glext.in: all there, handed out exactly
+     * while their extension is reported (pending: test_gl_arrays, under
+     * GL_OPT_EXT_TEST) */
     CHECK(GL_X_COUNT == 38 && gl_ext_names[GL_X_COUNT] == NULL);
     for (i = 0; i < GL_X_COUNT; i++) {
         CHECKF(gl_ext_table[i] != NULL && !strncmp(gl_ext_names[i], "gl", 2), "extension entry %u", i);
-        CHECKF(gl_drv_get_proc(gl_ext_names[i]) == NULL, "%s handed out", gl_ext_names[i]);
+        CHECKF((gl_drv_get_proc(gl_ext_names[i]) == gl_ext_table[i]) == (gl_caps_has_ext(gl_ext_exts[i]) != 0) &&
+               (gl_drv_get_proc(gl_ext_names[i]) == NULL) == !gl_caps_has_ext(gl_ext_exts[i]),
+               "%s: handed out or not as caps.c says", gl_ext_names[i]);
         for (j = 0; j < i; j++) CHECK(gl_ext_table[j] != gl_ext_table[i]);
     }
     CHECK(!strncmp((const char *)G(GetString)(GL_VERSION), "1.1.0 ", 6));

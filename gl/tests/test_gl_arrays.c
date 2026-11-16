@@ -686,15 +686,18 @@ int main(void)
     big();
     CHECK(F.bad_headers == 0);
     teardown();
-    /* without the option the extension entries are not handed out */
+    /* without the option the extension entries and enums are there only
+     * when caps.c reports them (rule 1) */
     setup_opts = 0;
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
-    CHECK(gl_drv_get_proc("glLockArraysEXT") == NULL && gl_drv_get_proc("glDrawRangeElements") == NULL &&
-          gl_drv_get_proc("glActiveTextureARB") == NULL);
     {
+        int cva = gl_caps_has_ext("GL_EXT_compiled_vertex_array"), dre = gl_caps_has_ext("GL_EXT_draw_range_elements");
         GLint v = 7;
+        CHECK((gl_drv_get_proc("glLockArraysEXT") != NULL) == cva &&
+              (gl_drv_get_proc("glDrawRangeElements") != NULL) == dre &&
+              (gl_drv_get_proc("glActiveTextureARB") != NULL) == gl_caps_has_ext("GL_ARB_multitexture"));
         G(GetIntegerv)(GL_ARRAY_ELEMENT_LOCK_COUNT_EXT, &v);
-        CHECK(err() == GL_INVALID_ENUM && v == 7);
+        CHECK(cva ? err() == GL_NO_ERROR && v == 0 : err() == GL_INVALID_ENUM && v == 7);
     }
     teardown();
     setup_opts = GL_OPT_EXT_TEST;
@@ -702,7 +705,7 @@ int main(void)
     CHECK(gl_drv_get_proc("glLockArraysEXT") == (gl_proc)X(LockArraysEXT) &&
           gl_drv_get_proc("glDrawRangeElementsEXT") == gl_ext_table[GL_X_DrawRangeElementsEXT] &&
           gl_drv_get_proc("glDrawRangeElementsARB") == NULL);
-    CHECK(!strcmp((const char *)G(GetString)(GL_EXTENSIONS), ""));   /* pending rows are not reported */
+    CHECK(strlen((const char *)G(GetString)(GL_EXTENSIONS)) < 256);   /* the reported rows only (test_gl_table) */
     teardown();
     return done("test_gl_arrays");
 }

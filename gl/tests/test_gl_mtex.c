@@ -534,13 +534,24 @@ int main(void)
     clip_planes();
     CHECK(F.bad_headers == 0);
     teardown();
-    /* not reported: the extension's enums and limits are refused (rule 1) */
+    /* without the option an extension's enums and a limit are there only when
+     * caps.c reports them (rule 1) */
     setup_opts = 0;
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
-    G(GetIntegerv)(GL_ACTIVE_TEXTURE_ARB, &v); CHECK(err() == GL_INVALID_ENUM && v == 9);
-    G(GetIntegerv)(GL_MAX_TEXTURE_UNITS_ARB, &v); CHECK(err() == GL_INVALID_ENUM && v == 9);
-    G(GetIntegerv)(GL_MAX_CLIP_PLANES, &v); CHECK(err() == GL_INVALID_ENUM && v == 9);
-    G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD); CHECK(err() == GL_INVALID_ENUM);
+    {
+        int mt = gl_caps_has_ext("GL_ARB_multitexture"), add = gl_caps_has_ext("GL_EXT_texture_env_add");
+        int planes = gl_caps_limit(GL_MAX_CLIP_PLANES) != NULL;
+        G(GetIntegerv)(GL_ACTIVE_TEXTURE_ARB, &v);
+        CHECK(mt ? err() == GL_NO_ERROR && v == GL_TEXTURE0_ARB : err() == GL_INVALID_ENUM && v == 9);
+        v = 9;
+        G(GetIntegerv)(GL_MAX_TEXTURE_UNITS_ARB, &v);
+        CHECK(mt ? err() == GL_NO_ERROR && v == 2 : err() == GL_INVALID_ENUM && v == 9);
+        v = 9;
+        G(GetIntegerv)(GL_MAX_CLIP_PLANES, &v);
+        CHECK(planes ? err() == GL_NO_ERROR && v == 6 : err() == GL_INVALID_ENUM && v == 9);
+        G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);
+        CHECK(err() == (add ? GL_NO_ERROR : GL_INVALID_ENUM));
+    }
     teardown();
     return done("test_gl_mtex");
 }

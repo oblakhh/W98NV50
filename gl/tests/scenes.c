@@ -1195,7 +1195,15 @@ static void s_errors(struct gls *e)
     s = g->GetString(GL_VERSION);
     say(e, same_prefix(s, "1.1"), "GL_VERSION", "%s", s ? (const char *)s : "(null)");
     s = g->GetString(GL_EXTENSIONS);
-    say(e, s && !s[0], "GL_EXTENSIONS empty (rule 1: nothing passed yet)", "%s", s ? (const char *)s : "(null)");
+    {   /* what caps.c reports (rule 1): names "GL_..." one space apart, under 256 bytes (plan 4.7) */
+        unsigned n = 0, ok = s != NULL;
+        while (ok && s[n]) {
+            if (s[n] != 'G' || s[n + 1] != 'L' || s[n + 2] != '_') ok = 0;
+            while (ok && s[n] && s[n] != ' ') n++;
+            if (ok && s[n] == ' ') n++;
+        }
+        say(e, ok && n < 256, "GL_EXTENSIONS", "%s", s ? (const char *)s : "(null)");
+    }
     s = g->GetString(GL_RENDERER);
     note(e, "GL_RENDERER %s, GL_VENDOR %s", s ? (const char *)s : "(null)",
          g->GetString(GL_VENDOR) ? (const char *)g->GetString(GL_VENDOR) : "(null)");

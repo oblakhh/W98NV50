@@ -51,9 +51,9 @@ static void run(u32 color)
     int w = 37, h = 23, bits[4], x, y;
     u32 f, t, a;
     CHECK(setup((u32)w, (u32)h, color, 24, 8) == 0);
-    /* GL_EXT_bgra not reported: its formats are refused */
+    /* GL_EXT_bgra's formats only while it is reported */
     G(ReadPixels)(0, 0, 1, 1, GL_BGRA_EXT, GL_UNSIGNED_BYTE, buf);
-    CHECK(G(GetError)() == GL_INVALID_ENUM);
+    CHECK(G(GetError)() == (gl_caps_has_ext("GL_EXT_bgra") ? GL_NO_ERROR : GL_INVALID_ENUM));
     teardown();
     setup_opts = GL_OPT_EXT_TEST;
     CHECK(setup((u32)w, (u32)h, color, 24, 8) == 0);

@@ -194,7 +194,8 @@ static void formats(void)
     /* GL_EXT_bgra's formats are refused while it is not reported */
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
     G(TexImage2D)(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, src);
-    CHECK(err() == GL_INVALID_ENUM && C->bound[0]->img[0].w == 0);
+    if (gl_caps_has_ext("GL_EXT_bgra")) CHECK(err() == GL_NO_ERROR && C->bound[0]->img[0].w == 1);
+    else CHECK(err() == GL_INVALID_ENUM && C->bound[0]->img[0].w == 0);
     teardown();
     setup_opts = GL_OPT_EXT_TEST;
     CHECK(setup(16, 16, GL_DRV_COLOR_BGRA8, 24, 8) == 0);
@@ -597,8 +598,9 @@ static void environment(void)
         CHECK(pk.nstages == 0 && vk.tc_out_mask == 0);
     }
     /* the entry points */
-    G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);    /* GL_EXT_texture_env_add is not reported */
-    CHECK(err() == GL_INVALID_ENUM && C->env_mode[0] == GL_ADD);
+    G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_ADD);    /* only while GL_EXT_texture_env_add is reported */
+    CHECK(err() == (gl_caps_has_ext("GL_EXT_texture_env_add") ? GL_NO_ERROR : GL_INVALID_ENUM) &&
+          C->env_mode[0] == GL_ADD);
     G(TexEnvi)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_DECAL);
     CHECK(err() == GL_NO_ERROR && C->env_mode[0] == GL_DECAL);
     G(TexEnvf)(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (GLfloat)GL_REPLACE);
