@@ -39,6 +39,7 @@ void gl_state_init(struct gl_context *c)
     s->fog_start = 0.0f;
     s->fog_end = 1.0f;
     s->fog_dist = GL_EYE_PLANE_ABSOLUTE_NV;
+    gl_light_state_init(s);             /* tables 6.9-6.11 */
 }
 
 int gl_cap_index(GLenum cap)
@@ -89,8 +90,11 @@ static u32 cap_dirty(int cap)
     case GLC_TEXTURE_2D: return GL_D_TEX;  /* gl_tex_validate decides whether the unit samples */
     case GLC_CULL_FACE: case GLC_POLYGON_OFFSET_FILL: case GLC_POLYGON_OFFSET_LINE: case GLC_POLYGON_OFFSET_POINT:
     case GLC_LINE_SMOOTH: case GLC_POINT_SMOOTH: return GL_D_RAST;
+    case GLC_LIGHTING: case GLC_NORMALIZE: case GLC_COLOR_MATERIAL:
+        return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c: the lights, the material sources, their constants */
     default:
         if (cap >= GLC_CLIP_PLANE0 && cap <= GLC_CLIP_PLANE5) return GL_D_PROG | GL_D_VSCONST;   /* ffmap.c */
+        if (cap >= GLC_LIGHT0 && cap <= GLC_LIGHT7) return GL_D_PROG | GL_D_VSCONST;
         return 0;
     }
 }
@@ -110,8 +114,10 @@ static void enable(struct gl_context *c, GLenum cap, int on)
     }
     /* GL_ARB_multitexture: the texture enables are the active unit's */
     en = ((GLC_UNIT_CAPS >> i) & 1) ? &c->st.unit_en[c->active_unit] : &c->st.en;
+    if (i == GLC_COLOR_MATERIAL && !on) gl_light_track(c);  /* the material keeps the colour it tracked */
     if (on) *en |= 1ull << i;
     else *en &= ~(1ull << i);
+    if (i == GLC_COLOR_MATERIAL && on) gl_light_track(c);   /* and takes the current one from now (2.13.3) */
     c->dirty |= cap_dirty(i);
 }
 

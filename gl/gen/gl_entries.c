@@ -875,7 +875,8 @@ static void GLAPIENTRY e_ClipPlane(GLenum plane, const GLdouble *equation)
 
 static void GLAPIENTRY e_ColorMaterial(GLenum face, GLenum mode)
 {
-    gl_stub_hit(GL_E_ColorMaterial);
+    struct gl_context *c = gl_cur;
+    if (c) gli_ColorMaterial(c, face, mode);
 }
 
 static void GLAPIENTRY e_CullFace(GLenum mode)
@@ -922,42 +923,50 @@ static void GLAPIENTRY e_Hint(GLenum target, GLenum mode)
 
 static void GLAPIENTRY e_Lightf(GLenum light, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_Lightf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Lightf(c, light, pname, param);
 }
 
 static void GLAPIENTRY e_Lightfv(GLenum light, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_Lightfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Lightfv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_Lighti(GLenum light, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_Lighti);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Lighti(c, light, pname, param);
 }
 
 static void GLAPIENTRY e_Lightiv(GLenum light, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_Lightiv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Lightiv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_LightModelf(GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_LightModelf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_LightModelf(c, pname, param);
 }
 
 static void GLAPIENTRY e_LightModelfv(GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_LightModelfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_LightModelfv(c, pname, params);
 }
 
 static void GLAPIENTRY e_LightModeli(GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_LightModeli);
+    struct gl_context *c = gl_cur;
+    if (c) gli_LightModeli(c, pname, param);
 }
 
 static void GLAPIENTRY e_LightModeliv(GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_LightModeliv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_LightModeliv(c, pname, params);
 }
 
 static void GLAPIENTRY e_LineStipple(GLint factor, GLushort pattern)
@@ -973,22 +982,26 @@ static void GLAPIENTRY e_LineWidth(GLfloat width)
 
 static void GLAPIENTRY e_Materialf(GLenum face, GLenum pname, GLfloat param)
 {
-    gl_stub_hit(GL_E_Materialf);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Materialf(c, face, pname, param);
 }
 
 static void GLAPIENTRY e_Materialfv(GLenum face, GLenum pname, const GLfloat *params)
 {
-    gl_stub_hit(GL_E_Materialfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Materialfv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_Materiali(GLenum face, GLenum pname, GLint param)
 {
-    gl_stub_hit(GL_E_Materiali);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Materiali(c, face, pname, param);
 }
 
 static void GLAPIENTRY e_Materialiv(GLenum face, GLenum pname, const GLint *params)
 {
-    gl_stub_hit(GL_E_Materialiv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_Materialiv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_PointSize(GLfloat size)
@@ -1489,12 +1502,14 @@ static void GLAPIENTRY e_GetIntegerv(GLenum pname, GLint *params)
 
 static void GLAPIENTRY e_GetLightfv(GLenum light, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetLightfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetLightfv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_GetLightiv(GLenum light, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetLightiv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetLightiv(c, light, pname, params);
 }
 
 static void GLAPIENTRY e_GetMapdv(GLenum target, GLenum query, GLdouble *v)
@@ -1514,12 +1529,14 @@ static void GLAPIENTRY e_GetMapiv(GLenum target, GLenum query, GLint *v)
 
 static void GLAPIENTRY e_GetMaterialfv(GLenum face, GLenum pname, GLfloat *params)
 {
-    gl_stub_hit(GL_E_GetMaterialfv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetMaterialfv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_GetMaterialiv(GLenum face, GLenum pname, GLint *params)
 {
-    gl_stub_hit(GL_E_GetMaterialiv);
+    struct gl_context *c = gl_cur;
+    if (c) gli_GetMaterialiv(c, face, pname, params);
 }
 
 static void GLAPIENTRY e_GetPixelMapfv(GLenum map, GLfloat *values)
@@ -2581,11 +2598,11 @@ const unsigned char gl_entry_implemented[GL_E_COUNT] = {
     1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0,
-    1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1,
+    1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1,
     1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0,
 };

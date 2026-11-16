@@ -130,14 +130,17 @@ int main(void)
     G(End)();
     CHECK(G(GetError)() == GL_INVALID_OPERATION && G(IsEnabled)(GL_BLEND) == GL_FALSE);
     CHECK(G(GetError)() == GL_NO_ERROR);
-    /* a cap that is not drawn yet: accepted, logged once */
+    /* a cap that is not drawn yet: accepted, logged once; lighting is drawn (G21): no line */
     {
         u32 lines = F.lines;
-        G(Enable)(GL_LIGHTING);
-        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LIGHTING) == GL_TRUE);
+        G(Enable)(GL_LINE_STIPPLE);
+        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LINE_STIPPLE) == GL_TRUE);
         CHECK(F.lines == lines + 1 && strstr(F.last_line, "not implemented"));
-        G(Enable)(GL_LIGHTING);
+        G(Enable)(GL_LINE_STIPPLE);
         CHECK(F.lines == lines + 1);
+        G(Disable)(GL_LINE_STIPPLE);
+        G(Enable)(GL_LIGHTING);
+        CHECK(G(GetError)() == GL_NO_ERROR && G(IsEnabled)(GL_LIGHTING) == GL_TRUE && F.lines == lines + 1);
         G(Disable)(GL_LIGHTING);
     }
 

@@ -402,6 +402,27 @@ typedef void (GLAPIENTRY *gl_proc)(void);
 #define GL_FLAT                           0x1D00
 #define GL_SMOOTH                         0x1D01
 
+/* lighting (2.13; GL_LIGHT0..7, GL_LIGHTING, GL_NORMALIZE, GL_COLOR_MATERIAL are with the caps) */
+#define GL_AMBIENT                        0x1200
+#define GL_DIFFUSE                        0x1201
+#define GL_SPECULAR                       0x1202
+#define GL_POSITION                       0x1203
+#define GL_SPOT_DIRECTION                 0x1204
+#define GL_SPOT_EXPONENT                  0x1205
+#define GL_SPOT_CUTOFF                    0x1206
+#define GL_CONSTANT_ATTENUATION           0x1207
+#define GL_LINEAR_ATTENUATION             0x1208
+#define GL_QUADRATIC_ATTENUATION          0x1209
+#define GL_EMISSION                       0x1600
+#define GL_SHININESS                      0x1601
+#define GL_AMBIENT_AND_DIFFUSE            0x1602
+#define GL_COLOR_INDEXES                  0x1603
+#define GL_LIGHT_MODEL_LOCAL_VIEWER       0x0B51
+#define GL_LIGHT_MODEL_TWO_SIDE           0x0B52
+#define GL_LIGHT_MODEL_AMBIENT            0x0B53
+#define GL_COLOR_MATERIAL_FACE            0x0B55
+#define GL_COLOR_MATERIAL_PARAMETER       0x0B56
+
 /* fog modes (3.10; GL_LINEAR is the filter's) */
 #define GL_EXP                            0x0800
 #define GL_EXP2                           0x0801

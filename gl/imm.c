@@ -8,25 +8,39 @@
  * conversions to the entries here (tools/gen/gldispatch.py derive()), and
  * so are the MultiTexCoord*ARB forms of GL_ARB_multitexture (glext.in):
  * the layout carries the coordinates of both texture units.
+ *
+ * G21: a primitive whose vertex program reads more than the compact
+ * layout has (ffmap.c gl_ffmap_needs: the normal, for lighting) is
+ * assembled in the wide layout (gl_int.h struct gl_vtxw: the current
+ * normal and all four coordinates of each unit), decided at glBegin from
+ * the state, which cannot change before glEnd.
  */
 #include "gl_int.h"
 
+/* the most vertices of the layout `wide` one primitive may have */
+static u32 vmax(int wide)
+{
+    return wide ? GL_VTXW_MAX : GL_VTX_MAX;
+}
+
+/* vbuf holds room for vcap vertices of the wide layout, whichever one the
+ * primitive takes */
 int gl_vbuf_reserve(struct gl_context *c, u32 n)
 {
-    u32 cap = c->vcap;
-    struct gl_vtx *v;
+    u32 cap = c->vcap, max = vmax(c->imm_wide);
+    void *v;
     if (n <= c->vcap) return 0;
-    while (cap < n && cap < GL_VTX_MAX) cap *= 2;
-    if (cap > GL_VTX_MAX) cap = GL_VTX_MAX;
+    while (cap < n && cap < max) cap *= 2;
+    if (cap > max) cap = max;
     if (cap <= c->vcap || cap < n) {
         if (!(c->logged & GL_LOG_BIG)) {
             c->logged |= GL_LOG_BIG;
-            gl_log("a primitive of more than %u vertices: the rest is dropped", GL_VTX_MAX);
+            gl_log("a primitive of more than %u vertices: the rest is dropped", max);
         }
         if (cap <= c->vcap) return 1;
     }
-    if (!(v = (struct gl_vtx *)gl_alloc(cap * GL_VTX_BYTES))) return 1;
-    memcpy(v, c->vbuf, c->nv * GL_VTX_BYTES);
+    if (!(v = gl_alloc(cap * GL_VTXW_BYTES))) return 1;
+    memcpy(v, c->vbuf, c->nv * (c->imm_wide ? GL_VTXW_BYTES : GL_VTX_BYTES));
     gl_free(c->vbuf);
     c->vbuf = v;
     c->vcap = cap;
@@ -35,19 +49,35 @@ int gl_vbuf_reserve(struct gl_context *c, u32 n)
 
 static __inline void vertex(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 {
-    struct gl_vtx *v;
     if (!c->in_begin) return;           /* outside glBegin/glEnd: undefined (2.6.3), ignored */
     if (c->nv == c->vcap && gl_vbuf_reserve(c, c->nv + 1)) return;
-    v = &c->vbuf[c->nv++];
-    v->pos[0] = x;
-    v->pos[1] = y;
-    v->pos[2] = z;
-    v->pos[3] = w;
-    memcpy(v->col, c->color_ub, 4);
-    v->tc0[0] = c->tcv[0][0];
-    v->tc0[1] = c->tcv[0][1];
-    v->tc1[0] = c->tcv[1][0];
-    v->tc1[1] = c->tcv[1][1];
+    if (c->imm_wide) {
+        struct gl_vtxw *v = (struct gl_vtxw *)c->vbuf + c->nv++;
+        u32 u;
+        v->pos[0] = x;
+        v->pos[1] = y;
+        v->pos[2] = z;
+        v->pos[3] = w;
+        memcpy(v->col, c->color_ub, 4);
+        memcpy(v->nrm, c->normal, sizeof v->nrm);
+        for (u = 0; u < GL_TEX_UNITS; u++) {   /* s and t as the compact layout has them */
+            v->tc[u][0] = c->tcv[u][0];
+            v->tc[u][1] = c->tcv[u][1];
+            v->tc[u][2] = 0.0f;
+            v->tc[u][3] = 1.0f;
+        }
+    } else {
+        struct gl_vtx *v = (struct gl_vtx *)c->vbuf + c->nv++;
+        v->pos[0] = x;
+        v->pos[1] = y;
+        v->pos[2] = z;
+        v->pos[3] = w;
+        memcpy(v->col, c->color_ub, 4);
+        v->tc0[0] = c->tcv[0][0];
+        v->tc0[1] = c->tcv[0][1];
+        v->tc1[0] = c->tcv[1][0];
+        v->tc1[1] = c->tcv[1][1];
+    }
 }
 
 void gli_Vertex2f(struct gl_context *c, GLfloat x, GLfloat y) { vertex(c, x, y, 0.0f, 1.0f); }
@@ -157,7 +187,7 @@ void gli_MultiTexCoord4fARB(struct gl_context *c, GLenum target, GLfloat s, GLfl
 
 void gli_Normal3f(struct gl_context *c, GLfloat x, GLfloat y, GLfloat z)
 {
-    c->normal[0] = x;                   /* kept for glGet and lighting (G12); not drawn yet */
+    c->normal[0] = x;                   /* the wide layout's, a constant where an array draw has none (G21) */
     c->normal[1] = y;
     c->normal[2] = z;
 }
@@ -175,6 +205,7 @@ void gli_Begin(struct gl_context *c, GLenum mode)
     c->in_begin = 1;
     c->prim = mode;
     c->nv = 0;
+    c->imm_wide = gl_ffmap_needs(c) != 0;
 }
 
 /* the vertices of whole primitives (2.6.1: an incomplete one is ignored) */
@@ -202,7 +233,7 @@ void gli_End(struct gl_context *c)
     c->in_begin = 0;
     n = gl_whole(c->prim, c->nv);
     c->nv = 0;
-    if (n) gl_draw_vertices(c, c->prim, c->vbuf, n);
+    if (n) gl_draw_vertices(c, c->prim, c->vbuf, n, c->imm_wide);
 }
 
 /* 2.9: glRect is a polygon (x1, y1), (x2, y1), (x2, y2), (x1, y2) at z = 0 */

@@ -219,7 +219,7 @@ struct gl_context *gl_drv_context_create(void)
     if (!gl_scr.open) return NULL;
     if (!(c = (struct gl_context *)gl_alloc(sizeof *c))) return NULL;
     c->vcap = 1024;
-    if (!(c->vbuf = (struct gl_vtx *)gl_alloc(c->vcap * GL_VTX_BYTES)) || gl_tex_context_init(c, NULL)) {
+    if (!(c->vbuf = gl_alloc(c->vcap * GL_VTXW_BYTES)) || gl_tex_context_init(c, NULL)) {
         gl_free(c->vbuf);
         gl_free(c);
         return NULL;

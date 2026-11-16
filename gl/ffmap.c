@@ -27,8 +27,13 @@
  * after the texture stages, rgb only) on GL's eye-space distance instead
  * of Direct3D's z or w (gl_ffmap_keys: ff_fog_distance), |z_eye| per
  * fragment by default and GL_NV_fog_distance's other modes; the colour,
- * start, end and density are the pixel constants. Lighting and texture
- * coordinate generation (G12, G21) add their rows here.
+ * start, end and density are the pixel constants. G21 adds lighting
+ * (2.13): GL's lights as the generators' by type (w = 0 directional, a
+ * cutoff of 180 a point light, else a spot light; light_order), the
+ * material and the light model as their constants, GL_COLOR_MATERIAL as
+ * the material sources (the vertex colour), and GL's own rules where they
+ * are not Direct3D's through ff_gl_vertex (shader/frontend/keys.h: the
+ * viewer at +z, GL's spot and specular term, GL 1.1's single colour).
  *
  * Matrices: the generators compute v'.j = dp4(v, c[base + j]) and store
  * a Direct3D (row-vector) matrix by its columns; for GL's column-vector
@@ -42,12 +47,89 @@
 #include "hw/nv50_defs.h"
 #include "ir/ir.h"
 
+/* ------------------------------------------------------------ lighting */
+
+/* the enabled lights in the generators' slot order (directional, point,
+ * spot: keys.h ff_build_keys's, so its light_order is the identity):
+ * idx[k] is the GL light of slot k, type[k] its D3DLIGHTTYPE */
+static u32 lights_sorted(const struct gl_context *c, u8 idx[GL_LIGHTS], u32 type[GL_LIGHTS])
+{
+    static const u32 order[3] = { FF_D3DLIGHT_DIRECTIONAL, FF_D3DLIGHT_POINT, FF_D3DLIGHT_SPOT };
+    u32 n = 0, pass, i;
+    if (!gl_on(c, GLC_LIGHTING)) return 0;
+    for (pass = 0; pass < 3; pass++)
+        for (i = 0; i < GL_LIGHTS; i++) {
+            const struct gl_light *l = &c->st.light[i];
+            u32 t;
+            if (!((c->st.en >> (GLC_LIGHT0 + i)) & 1)) continue;
+            t = l->pos[3] == 0.0f ? FF_D3DLIGHT_DIRECTIONAL : l->cutoff == 180.0f ? FF_D3DLIGHT_POINT : FF_D3DLIGHT_SPOT;
+            if (t != order[pass]) continue;
+            idx[n] = (u8)i;
+            type[n] = t;
+            n++;
+        }
+    return n;
+}
+
+static int rgb_zero(const GLfloat *v)
+{
+    return v[0] == 0.0f && v[1] == 0.0f && v[2] == 0.0f;
+}
+
+/* is there a specular term at all: a light with a specular colour and a
+ * front material with one (or the colour material tracking it) */
+static int specular_on(const struct gl_context *c, const u8 *idx, u32 n)
+{
+    u32 k;
+    int lit = 0;
+    for (k = 0; k < n; k++)
+        if (!rgb_zero(c->st.light[idx[k]].specular)) lit = 1;
+    if (!lit) return 0;
+    if (gl_on(c, GLC_COLOR_MATERIAL) && c->st.cm_face != GL_BACK && c->st.cm_mode == GL_SPECULAR) return 1;
+    return !rgb_zero(c->st.mat[0].specular);
+}
+
+static void lighting(const struct gl_context *c, struct ff_d3d_state *s)
+{
+    u8 idx[GL_LIGHTS];
+    u32 src = FF_D3DMCS_COLOR1;
+    s->lighting = 1;
+    s->nlights = lights_sorted(c, idx, s->light_type);
+    s->specular_enable = specular_on(c, idx, s->nlights) ? 1u : 0u;
+    s->local_viewer = c->st.lm_local ? 1u : 0u;
+    s->normalize_normals = gl_on(c, GLC_NORMALIZE) ? 1u : 0u;
+    s->color_vertex = 1;
+    /* GL_COLOR_MATERIAL (2.13.3): the front material's tracked components
+     * are the vertex colour; the rest is the material (two-sided lighting
+     * is not drawn: the back material is not read) */
+    s->ambient_src = s->diffuse_src = s->specular_src = s->emissive_src = FF_D3DMCS_MATERIAL;
+    if (gl_on(c, GLC_COLOR_MATERIAL) && c->st.cm_face != GL_BACK) {
+        switch (c->st.cm_mode) {
+        case GL_AMBIENT: s->ambient_src = src; break;
+        case GL_DIFFUSE: s->diffuse_src = src; break;
+        case GL_SPECULAR: s->specular_src = src; break;
+        case GL_EMISSION: s->emissive_src = src; break;
+        default: s->ambient_src = s->diffuse_src = src; break;
+        }
+    }
+}
+
+u32 gl_ffmap_needs(const struct gl_context *c)
+{
+    u32 need = 0;
+    if (gl_on(c, GLC_LIGHTING) && ((c->st.en >> GLC_LIGHT0) & ((1u << GL_LIGHTS) - 1u))) need |= GL_NEED_NORMAL;
+    return need;
+}
+
+/* ------------------------------------------------------------ the state block */
+
 void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
 {
     u32 u, last = 0, k;
     ff_state_init(s);
-    s->lighting = 0;                    /* GL_LIGHTING: G12 (logged at glEnable, state.c) */
+    s->lighting = 0;
     s->specular_enable = 0;
+    if (gl_on(c, GLC_LIGHTING)) lighting(c, s);
     /* fog (3.10): table fog, the factor computed per pixel (GL allows
      * per vertex; GL_FOG_HINT is not followed, state.c), on the distance
      * gl_ffmap_keys gives the keys */
@@ -86,7 +168,10 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
         s->tss[last].colorop = FF_D3DTOP_DISABLE;
         s->tss[last].alphaop = FF_D3DTOP_DISABLE;
     }
-    s->decl = FF_DECL_DIFFUSE;
+    /* the colour and the normal are always there (an array, the immediate
+     * layout or the current value); the keys read the normal only where
+     * lights or a coordinate generation need it */
+    s->decl = FF_DECL_DIFFUSE | FF_DECL_NORMAL;
     s->decl_tc_dims[0] = 2;
     s->decl_tc_dims[1] = 2;
     s->draw_points = 0;
@@ -105,9 +190,14 @@ static u32 fog_distance(GLenum m)
 void gl_ffmap_keys(const struct gl_context *c, struct ffvs_key *vk, struct ffps_key *pk)
 {
     struct ff_d3d_state s;
+    struct ff_gl_vertex g;
     gl_ffmap_state(c, &s);
     ff_build_keys(&s, vk, pk, NULL);
     ff_fog_distance(vk, pk, fog_distance(c->st.fog_dist));
+    /* OpenGL's lighting rules, GL 1.1's single colour */
+    memset(&g, 0, sizeof g);
+    g.light = FFVS_GLL_MODEL | FFVS_GLL_SUMSPEC;
+    ff_gl_vertex(&s, &g, vk, pk);
 }
 
 /* row j of a GL matrix: the generators' column j */
@@ -122,11 +212,114 @@ static void rows(GLfloat (*k)[4], const struct gl_mat *m)
     }
 }
 
+/* k[i] = (a, b, c, d) where i is below nvec */
+static void put4(GLfloat (*k)[4], u32 nvec, u32 i, GLfloat a, GLfloat b, GLfloat c, GLfloat d)
+{
+    if (i >= nvec) return;
+    k[i][0] = a;
+    k[i][1] = b;
+    k[i][2] = c;
+    k[i][3] = d;
+}
+
+static void putv(GLfloat (*k)[4], u32 nvec, u32 i, const GLfloat *v, GLfloat f)
+{
+    put4(k, nvec, i, v[0] * f, v[1] * f, v[2] * f, v[3] * f);
+}
+
+static void unit3(GLfloat *v)
+{
+    GLfloat l = gl_sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l > 0.0f) {
+        v[0] /= l;
+        v[1] /= l;
+        v[2] /= l;
+    }
+}
+
+/* The normal matrix (2.10.3): n' = n M_u^-1 as a row vector, M_u the
+ * modelview's upper-left 3x3; the generators compute n'.c = dp3(n,
+ * c[base + c]), so c[base + c] is column c of M_u^-1. A singular M_u
+ * gives zero normals */
+static void normal_matrix(const struct gl_mat *mv, GLfloat (*k)[4], u32 nvec, u32 base)
+{
+    double a[3][3], inv[3][3], det;
+    u32 r, cc;
+    for (r = 0; r < 3; r++)
+        for (cc = 0; cc < 3; cc++) a[r][cc] = mv->m[cc * 4 + r];
+    inv[0][0] = a[1][1] * a[2][2] - a[1][2] * a[2][1];
+    inv[0][1] = a[0][2] * a[2][1] - a[0][1] * a[2][2];
+    inv[0][2] = a[0][1] * a[1][2] - a[0][2] * a[1][1];
+    inv[1][0] = a[1][2] * a[2][0] - a[1][0] * a[2][2];
+    inv[1][1] = a[0][0] * a[2][2] - a[0][2] * a[2][0];
+    inv[1][2] = a[0][2] * a[1][0] - a[0][0] * a[1][2];
+    inv[2][0] = a[1][0] * a[2][1] - a[1][1] * a[2][0];
+    inv[2][1] = a[0][1] * a[2][0] - a[0][0] * a[2][1];
+    inv[2][2] = a[0][0] * a[1][1] - a[0][1] * a[1][0];
+    det = a[0][0] * inv[0][0] + a[0][1] * inv[1][0] + a[0][2] * inv[2][0];
+    det = det != 0.0 ? 1.0 / det : 0.0;
+    for (cc = 0; cc < 3; cc++)
+        put4(k, nvec, base + cc, (GLfloat)(inv[0][cc] * det), (GLfloat)(inv[1][cc] * det), (GLfloat)(inv[2][cc] * det),
+             0.0f);
+}
+
+/* The lights (ffconst.h FFVS_C_LIGHT, OpenGL's): a directional light's
+ * direction to it, normalize(position); a point or spot light's position;
+ * a spot light's -normalize(direction) and (cos(cutoff), 0, exponent, 0);
+ * the attenuations. A directional light with a cutoff has the same spot
+ * factor at every vertex (Mesa: rho = -VP . s, VP its normalised
+ * position): it scales its colours here */
+static void light_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec)
+{
+    u8 idx[GL_LIGHTS];
+    u32 type[GL_LIGHTS], n = lights_sorted(c, idx, type), i;
+    const struct gl_material *m = &c->st.mat[0];
+    putv(k, nvec, FFVS_C_AMBIENT, c->st.lm_ambient, 1.0f);
+    putv(k, nvec, FFVS_C_MAT_DIFFUSE, m->diffuse, 1.0f);
+    putv(k, nvec, FFVS_C_MAT_AMBIENT, m->ambient, 1.0f);
+    putv(k, nvec, FFVS_C_MAT_SPECULAR, m->specular, 1.0f);
+    putv(k, nvec, FFVS_C_MAT_EMISSIVE, m->emission, 1.0f);
+    put4(k, nvec, FFVS_C_MAT_POWER, m->shininess, 0.0f, 0.0f, 0.0f);
+    for (i = 0; i < n; i++) {
+        const struct gl_light *l = &c->st.light[idx[i]];
+        u32 b = (u32)FFVS_C_LIGHT((s32)i);
+        GLfloat f = 1.0f, p[3], d[3], sn, cs;
+        p[0] = l->pos[0];
+        p[1] = l->pos[1];
+        p[2] = l->pos[2];
+        d[0] = l->dir[0];
+        d[1] = l->dir[1];
+        d[2] = l->dir[2];
+        unit3(d);
+        gl_sincos(l->cutoff * (3.14159265358979323846f / 180.0f), &sn, &cs);
+        if (type[i] == FF_D3DLIGHT_DIRECTIONAL) {
+            unit3(p);
+            if (l->cutoff != 180.0f) {
+                GLfloat rho = -(p[0] * d[0] + p[1] * d[1] + p[2] * d[2]);
+                f = rho > cs ? gl_powf(rho, l->exponent) : 0.0f;
+            }
+            put4(k, nvec, b + 4, p[0], p[1], p[2], 0.0f);
+        } else {
+            put4(k, nvec, b + 3, p[0] / l->pos[3], p[1] / l->pos[3], p[2] / l->pos[3], 1.0f);
+            if (type[i] == FF_D3DLIGHT_SPOT) {
+                put4(k, nvec, b + 4, -d[0], -d[1], -d[2], 0.0f);
+                put4(k, nvec, b + 6, cs, 0.0f, l->exponent, 0.0f);
+            }
+            put4(k, nvec, b + 5, 0.0f, l->att[0], l->att[1], l->att[2]);
+        }
+        putv(k, nvec, b + 0, l->diffuse, f);
+        putv(k, nvec, b + 1, l->specular, f);
+        putv(k, nvec, b + 2, l->ambient, f);
+    }
+}
+
 void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec)
 {
+    const struct gl_mat *mv = &c->mv[c->mv_n - 1];
     memset(k, 0, nvec * sizeof k[0]);
     if (nvec > FFVS_C_PROJ + 3) rows(&k[FFVS_C_PROJ], &c->proj[c->proj_n - 1]);
-    if (nvec > (u32)FFVS_C_WV(0) + 3) rows(&k[FFVS_C_WV(0)], &c->mv[c->mv_n - 1]);
+    if (nvec > (u32)FFVS_C_WV(0) + 3) rows(&k[FFVS_C_WV(0)], mv);
+    normal_matrix(mv, k, nvec, (u32)FFVS_C_WV(0) + 4);
     /* the clip planes in eye coordinates, as glClipPlane kept them (the
      * generators' view space is GL's eye space: world-view = modelview) */
     {
@@ -134,8 +327,8 @@ void gl_ffmap_vs_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec
         for (i = 0; i < GL_CLIP_PLANES && (u32)FFVS_C_CLIPPLANE + i < nvec; i++)
             memcpy(k[FFVS_C_CLIPPLANE + i], c->st.clip[i], sizeof k[0]);
     }
-    /* the normal matrix (FFVS_C_WV(0) + 4..6) and the light, fog, point and
-     * texture constants come with the features that read them */
+    if (gl_on(c, GLC_LIGHTING)) light_constants(c, k, nvec);
+    /* the point and texture constants come with the features that read them */
 }
 
 void gl_ffmap_ps_constants(const struct gl_context *c, GLfloat (*k)[4], u32 nvec)

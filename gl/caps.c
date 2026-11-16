@@ -25,6 +25,10 @@
  * G10: GL_NV_fog_distance, GL_EXT_texture_filter_anisotropic and
  * GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT wait in the pending tables the same
  * way (their rows prepared on the local branch g10-caps).
+ *
+ * G21 (Unreal Tournament 2003's lighting, coordinate generation and cube
+ * maps): GL_MAX_LIGHTS waits in pending_limits[] (its row prepared on the
+ * local branch g21-caps); lighting itself is GL 1.1's core and has no row.
  */
 #include "gl_int.h"
 
@@ -63,6 +67,9 @@ static const struct gl_limit limits[] = {
 
 /* implemented, not reported yet (above) */
 static const struct gl_limit pending_limits[] = {
+    /* eight lights at once, of every type, lit as GL 1.1 2.13.1 says
+     * (G21: light/eight; GL 1.1's minimum, gl_int.h GL_LIGHTS) */
+    { GL_MAX_LIGHTS, 1, { (GLfloat)GL_LIGHTS, 0.0f }, "light/eight" },
     { 0, 0, { 0.0f, 0.0f }, NULL },     /* ends with a NULL test */
 };
 

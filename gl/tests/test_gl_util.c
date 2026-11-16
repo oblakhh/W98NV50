@@ -43,6 +43,24 @@ int main(void)
         gl_sincos(0.0f, &s, &c);
         CHECK(s == 0.0f && c == 1.0f);
     }
+    /* x^y (G21: the spot factors of directional lights): relative error
+     * below 1e-6 for x in (0, 4], y in [0, 128] where the result is a
+     * normal float; 0^0 = 1, 0^y = 0 */
+    {
+        double worst_pow = 0;
+        u32 j;
+        for (i = 1; i <= 400; i++)
+            for (j = 0; j <= 256; j++) {
+                float x = 4.0f * (float)i / 400.0f, y = 0.5f * (float)j, r = gl_powf(x, y);
+                double w = pow(x, y), e;
+                if (w < 1e-37 || w > 1e37) continue;
+                e = fabs(r - w) / w;
+                if (e > worst_pow) worst_pow = e;
+            }
+        CHECKF(worst_pow < 1e-6, "pow worst %g", worst_pow);
+        CHECK(gl_powf(0.0f, 0.0f) == 1.0f && gl_powf(0.0f, 3.0f) == 0.0f && gl_powf(0.25f, 0.0f) == 1.0f);
+        CHECK(gl_powf(1e-30f, 128.0f) == 0.0f && gl_powf(0.5f, 1.0f) == 0.5f);
+    }
     /* table 2.6 */
     CHECK(GL_NUB(255) == 1.0f && GL_NUB(0) == 0.0f);
     CHECK(GL_NB(127) == 1.0f && GL_NB(-128) == -1.0f);

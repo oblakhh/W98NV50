@@ -125,6 +125,13 @@ static int query(struct gl_context *c, GLenum pname, struct val *r)
     case GL_FOG_END: set1(r, K_INT, s->fog_end); return 1;
     case GL_FOG_INDEX: set1(r, K_INT, s->fog_index); return 1;
     case GL_FOG_COLOR: set4(r, K_COLOR, s->fog_color[0], s->fog_color[1], s->fog_color[2], s->fog_color[3]); return 1;
+    case GL_LIGHT_MODEL_AMBIENT:
+        set4(r, K_COLOR, s->lm_ambient[0], s->lm_ambient[1], s->lm_ambient[2], s->lm_ambient[3]);
+        return 1;
+    case GL_LIGHT_MODEL_LOCAL_VIEWER: set1(r, K_ENUM, s->lm_local); return 1;
+    case GL_LIGHT_MODEL_TWO_SIDE: set1(r, K_ENUM, s->lm_two); return 1;
+    case GL_COLOR_MATERIAL_FACE: set1(r, K_ENUM, s->cm_face); return 1;
+    case GL_COLOR_MATERIAL_PARAMETER: set1(r, K_ENUM, s->cm_mode); return 1;
     case GL_FOG_DISTANCE_MODE_NV:
         if (!gl_caps_has_ext("GL_NV_fog_distance")) break;
         set1(r, K_ENUM, s->fog_dist);
