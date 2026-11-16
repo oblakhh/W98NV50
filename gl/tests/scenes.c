@@ -4380,6 +4380,57 @@ static void s_mtex_unit1(struct gls *e)
     }
 }
 
+/* Not GL (G9, a driver's accommodation): Quake III's immediate path
+ * (r_primitives 3, tr_shade.c R_ArrayElementDiscrete) gives
+ * glMultiTexCoord2fARB the unit's number, 0 or 1, as its target, which
+ * the specification refuses (GL_INVALID_ENUM); gl/ takes it as
+ * GL_TEXTUREi_ARB, as Mesa does (vbo_attrib_tmp.h: the target's low three
+ * bits, no error). A strip as the game sends it: glColor4ubv, the two
+ * units' coordinates by number, glVertex3fv, both units MODULATE. */
+static void s_compat_unit_numbers(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const GLfloat xy[4][3] = { { 4, 4, 0 }, { 34, 4, 0 }, { 4, 30, 0 }, { 34, 30, 0 } };
+    static const GLfloat st[4][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } };
+    static const GLubyte white[4] = { 255, 255, 255, 255 };
+    gl_pfn_MultiTexCoord2fARB mt2 = e->ext.MultiTexCoord2fARB;
+    double f[4];
+    unsigned k;
+    if (!mtex_entries(e)) return;
+    clear_to(e, 0, 0, 0, 255);
+    tex2x2(e, &mtex, 830, MB_RGBA, GL_RGBA, 2);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Enable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE1_ARB);
+    tex2x2(e, &mtex1, 831, MB_RGBA, GL_RGBA, 6);
+    g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    g->Enable(GL_TEXTURE_2D);
+    g->Begin(GL_TRIANGLE_STRIP);
+    for (k = 0; k < 4; k++) {
+        g->Color4ub(white[0], white[1], white[2], white[3]);
+        mt2(0, st[k][0], st[k][1]);
+        mt2(1, 1.0f - st[k][0], st[k][1]);  /* unit 1 mirrored in s: the units differ */
+        g->Vertex3f(xy[k][0], xy[k][1], xy[k][2]);
+    }
+    g->End();
+    expect_error(e, GL_NO_ERROR, "glMultiTexCoord2fARB(0 and 1, ...)");
+    /* the same quad with the enums beside it, as the model */
+    tquad2(e, 38, 4, 60, 30, 0, 0, 1, 1, 1, 0, 0, 1);
+    for (k = 0; k < 4; k++) f[k] = 1.0;
+    m_tquad2(e, 4, 4, 34, 30, 0, 0, 1, 1, 1, 0, 0, 1, GL_MODULATE, GL_MODULATE, f);
+    m_tquad2(e, 38, 4, 60, 30, 0, 0, 1, 1, 1, 0, 0, 1, GL_MODULATE, GL_MODULATE, f);
+    g->Disable(GL_TEXTURE_2D);
+    e->ext.ActiveTextureARB(GL_TEXTURE0_ARB);
+    g->Disable(GL_TEXTURE_2D);
+    check(e, "unit numbers as targets draw as GL_TEXTURE0_ARB/GL_TEXTURE1_ARB");
+    mt2(2, 0.0f, 0.0f);
+    expect_error(e, GL_INVALID_ENUM, "glMultiTexCoord2fARB(2, ...): no third unit");
+    {
+        GLuint t[2] = { 830, 831 };
+        g->DeleteTextures(2, t);
+    }
+}
+
 /* each unit's coordinate array (glClientActiveTextureARB), glDrawArrays
  * and glDrawElements; a quad of each */
 static void s_mtex_arrays(struct gls *e)
@@ -5105,6 +5156,7 @@ const struct gls_scene gls_scenes[] = {
     { "read", "depth", s_read_depth },
     { "read", "stencil", s_read_stencil },
     { "lists", "undefined", s_lists_undefined },
+    { "compat", "unit-numbers", s_compat_unit_numbers },
     { "tex", "formats", s_tex_formats },
     { "tex", "env", s_tex_env },
     { "tex", "filter", s_tex_filter },

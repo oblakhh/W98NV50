@@ -82,6 +82,7 @@ static const struct { const char *scene, *why; } known[] = {
     { "tex/mipmap ", "llvmpipe's level of detail and weights are not the G92's (the model's 1/256)" },
     { "tex/names ", "GL 2.0 and later take sizes that are not powers of two" },
     { "tex/incomplete ", "Mesa wants the same internal format on every level (gl/: the same storage)" },
+    { "compat/unit-numbers ", "Mesa takes any glMultiTexCoordARB target's low 3 bits and has 8 units (gl/: 2, unit numbers 0 and 1 only)" },
 };
 static unsigned nknown;
 

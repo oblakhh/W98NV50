@@ -167,7 +167,8 @@ extern const struct gls_scene gls_scenes[];
 
 /* runs the scenes of the named groups ("basic", "xform", "raster", "read",
  * "tex", "swap", G8's "arrays", "cva", "mtex", "envadd", "clip",
- * "stencil", "bgra", and G9's "lists";
+ * "stencil", "bgra", and G9's "lists" and "compat" (what a game needs
+ * beyond GL: Quake III's unit numbers as glMultiTexCoordARB targets);
  * a "group/name" runs one scene; none: all), each from GL's initial state as
  * far as the scenes use it. Returns the failures of this run. */
 unsigned gls_run(struct gls *e, const char *const *only, unsigned nonly);
