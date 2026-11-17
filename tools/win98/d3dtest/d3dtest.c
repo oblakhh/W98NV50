@@ -79,6 +79,12 @@
  * texels. Dither (`d3dtest dither`): DITHERENABLE into R5G6B5 against the
  * 4x4 Bayer pattern and the exact average, and into X8R8G8B8 unchanged.
  *
+ * Entries (`d3dtest entries`): the calls that could reach the HAL entries
+ * no game calls (GetInfo, SetRenderTarget and the clears of the DX7, DX6,
+ * DX5 and DX3 interfaces), each clear read back; `d3dtest exitlive`
+ * leaves a DX7 device alive at ExitProcess (DDHELP's ContextDestroyAll).
+ * Both beside `haltest fault arm` (docs/plans/seh-plan.md section 13).
+ *
  * Every check prints one "d3dtest: ..." line where the driver logs
  * (common/tlog.h: port 0xE9 in the VM, ~/win98/debugcon.log; the VxD's
  * ring on a PC, NVLOG.EXE); failures contain "FAIL", skips "SKIP". The last
@@ -4841,6 +4847,299 @@ static void fsaa_tests(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     DestroyWindow(wnd);
 }
 
+/* ------------------------------------------- entries (`d3dtest entries`) */
+
+/* The calls that might reach the HAL entries no game or test program was
+ * seen to call (docs/plans/seh-plan.md section 13 item 10): GetDriverState
+ * (IDirect3DDevice7::GetInfo), SetRenderTarget, Clear, Clear2 (the DX7,
+ * DX6, DX5 and DX3 interfaces' clears and target changes). Each clear is
+ * read back, so a clear that reaches an entry which draws nothing fails.
+ * Beside `haltest fault arm N 1` the same calls show the fault answers. */
+#define E_W 32
+#define E_H 32
+
+static DWORD e_read4(LPDIRECTDRAWSURFACE4 s)
+{
+    DDSURFACEDESC2 sd;
+    DWORD v = 0xDEADBEEF;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface4_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        v = l_pixel(&sd, 5, 7);
+        IDirectDrawSurface4_Unlock(s, NULL);
+    }
+    return v;
+}
+
+static DWORD e_read7(LPDIRECTDRAWSURFACE7 s)
+{
+    DDSURFACEDESC2 sd;
+    DWORD v = 0xDEADBEEF;
+    ZeroMemory(&sd, sizeof sd);
+    sd.dwSize = sizeof sd;
+    if (SUCCEEDED(IDirectDrawSurface7_Lock(s, NULL, &sd, DDLOCK_WAIT | DDLOCK_READONLY, NULL))) {
+        v = pixel(&sd, 32, 5, 7) & 0xFFFFFF;
+        IDirectDrawSurface7_Unlock(s, NULL);
+    }
+    return v;
+}
+
+static void e_fill4(LPDIRECTDRAWSURFACE4 s, DWORD c)
+{
+    DDBLTFX fx;
+    ZeroMemory(&fx, sizeof fx);
+    fx.dwSize = sizeof fx;
+    fx.dwFillColor = c;
+    IDirectDrawSurface4_Blt(s, NULL, NULL, NULL, DDBLT_COLORFILL | DDBLT_WAIT, &fx);
+}
+
+static void e_clear_check(const char *what, HRESULT hr, DWORD got, DWORD want)
+{
+    check(SUCCEEDED(hr) && got == want, "entries: %s: %08lx, pixel %06lx (want %06lx)", what, hr, got, want);
+}
+
+static void e_material(D3DMATERIAL *m, DWORD rgb)
+{
+    ZeroMemory(m, sizeof *m);
+    m->dwSize = sizeof *m;
+    m->diffuse.r = (float)((rgb >> 16) & 0xFF) / 255.0f;
+    m->diffuse.g = (float)((rgb >> 8) & 0xFF) / 255.0f;
+    m->diffuse.b = (float)(rgb & 0xFF) / 255.0f;
+    m->diffuse.a = 1.0f;
+}
+
+static void e_dx7(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d, const DDPIXELFORMAT *p32)
+{
+    LPDIRECTDRAWSURFACE7 a, b = NULL;
+    LPDIRECT3DDEVICE7 dev = NULL;
+    BYTE info[256];
+    D3DRECT r;
+    HRESULT hr;
+    DWORD id;
+    r.x1 = 0; r.y1 = 0; r.x2 = E_W; r.y2 = E_H;
+    if (!(a = surface(dd, E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, p32, &hr)) ||
+        !(b = surface(dd, E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, p32, &hr)) ||
+        FAILED(hr = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DHALDevice, a, &dev))) {
+        check(FALSE, "entries: DX7 HAL device on a 32-bit target (%08lx)", hr);
+        goto out;
+    }
+    for (id = 1; id <= 4; id++) {
+        ZeroMemory(info, sizeof info);
+        hr = IDirect3DDevice7_GetInfo(dev, id, info, sizeof info);
+        say("entries: DX7 GetInfo(%lu): %08lx", id, hr);
+    }
+    hr = IDirect3DDevice7_Clear(dev, 1, &r, D3DCLEAR_TARGET, 0x00102030, 1.0f, 0);
+    e_clear_check("DX7 Clear", hr, e_read7(a), 0x102030);
+    hr = IDirect3DDevice7_SetRenderTarget(dev, b, 0);
+    say("entries: DX7 SetRenderTarget: %08lx", hr);
+    hr = IDirect3DDevice7_Clear(dev, 1, &r, D3DCLEAR_TARGET, 0x00405060, 1.0f, 0);
+    e_clear_check("DX7 Clear after SetRenderTarget", hr, e_read7(b), 0x405060);
+out:
+    if (dev) IDirect3DDevice7_Release(dev);
+    if (b) IDirectDrawSurface7_Release(b);
+    if (a) IDirectDrawSurface7_Release(a);
+}
+
+static void e_dx6(const DDPIXELFORMAT *p32)
+{
+    LPDIRECTDRAWSURFACE4 a, b = NULL;
+    LPDIRECT3DDEVICE3 dev = NULL;
+    LPDIRECT3DVIEWPORT3 vp = NULL;
+    LPDIRECT3DMATERIAL3 mat = NULL;
+    D3DMATERIALHANDLE mh = 0;
+    D3DMATERIAL m;
+    D3DVIEWPORT2 v;
+    D3DRECT r;
+    HRESULT hr = E_FAIL;
+    r.x1 = 0; r.y1 = 0; r.x2 = E_W; r.y2 = E_H;
+    if (!(a = l_surface(E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, p32)) ||
+        !(b = l_surface(E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, p32)) ||
+        FAILED(hr = IDirect3D3_CreateDevice(l_d3d3, &IID_IDirect3DHALDevice, a, &dev, NULL)) ||
+        FAILED(hr = IDirect3D3_CreateViewport(l_d3d3, &vp, NULL))) {
+        check(FALSE, "entries: IDirect3DDevice3 on a 32-bit target (%08lx)", hr);
+        goto out;
+    }
+    ZeroMemory(&v, sizeof v);
+    v.dwSize = sizeof v;
+    v.dwWidth = E_W;
+    v.dwHeight = E_H;
+    v.dvClipX = -1.0f;
+    v.dvClipY = 1.0f;
+    v.dvClipWidth = 2.0f;
+    v.dvClipHeight = 2.0f;
+    v.dvMaxZ = 1.0f;
+    IDirect3DDevice3_AddViewport(dev, vp);
+    IDirect3DViewport3_SetViewport2(vp, &v);
+    IDirect3DDevice3_SetCurrentViewport(dev, vp);
+    e_fill4(a, 0);
+    hr = IDirect3DViewport3_Clear2(vp, 1, &r, D3DCLEAR_TARGET, 0x00112233, 1.0f, 0);
+    e_clear_check("IDirect3DViewport3::Clear2", hr, e_read4(a), 0x112233);
+    if (SUCCEEDED(IDirect3D3_CreateMaterial(l_d3d3, &mat, NULL))) {
+        e_material(&m, 0x00FF00);
+        IDirect3DMaterial3_SetMaterial(mat, &m);
+        IDirect3DMaterial3_GetHandle(mat, dev, &mh);
+        IDirect3DViewport3_SetBackground(vp, mh);
+        e_fill4(a, 0);
+        hr = IDirect3DViewport3_Clear(vp, 1, &r, D3DCLEAR_TARGET);
+        e_clear_check("IDirect3DViewport3::Clear (background material)", hr, e_read4(a), 0x00FF00);
+    }
+    hr = IDirect3DDevice3_SetRenderTarget(dev, b, 0);
+    say("entries: IDirect3DDevice3::SetRenderTarget: %08lx", hr);
+    e_fill4(b, 0);
+    hr = IDirect3DViewport3_Clear2(vp, 1, &r, D3DCLEAR_TARGET, 0x00445566, 1.0f, 0);
+    e_clear_check("IDirect3DViewport3::Clear2 after SetRenderTarget", hr, e_read4(b), 0x445566);
+out:
+    if (vp) { if (dev) IDirect3DDevice3_DeleteViewport(dev, vp); IDirect3DViewport3_Release(vp); }
+    if (mat) IDirect3DMaterial3_Release(mat);
+    if (dev) IDirect3DDevice3_Release(dev);
+    if (b) IDirectDrawSurface4_Release(b);
+    if (a) IDirectDrawSurface4_Release(a);
+}
+
+static void e_dx5(const DDPIXELFORMAT *p32)
+{
+    LPDIRECTDRAWSURFACE4 a, b = NULL;
+    LPDIRECTDRAWSURFACE a1 = NULL, b1 = NULL;
+    LPDIRECT3DDEVICE2 dev = NULL;
+    LPDIRECT3DVIEWPORT2 vp = NULL;
+    LPDIRECT3DMATERIAL2 mat = NULL;
+    D3DMATERIALHANDLE mh = 0;
+    D3DMATERIAL m;
+    D3DVIEWPORT2 v;
+    D3DRECT r;
+    HRESULT hr = E_FAIL;
+    r.x1 = 0; r.y1 = 0; r.x2 = E_W; r.y2 = E_H;
+    if (!(a = l_surface(E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, p32)) ||
+        !(b = l_surface(E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, p32)) ||
+        FAILED(hr = IDirectDrawSurface4_QueryInterface(a, &IID_IDirectDrawSurface, (LPVOID *)&a1)) ||
+        FAILED(hr = IDirectDrawSurface4_QueryInterface(b, &IID_IDirectDrawSurface, (LPVOID *)&b1)) ||
+        FAILED(hr = IDirect3D2_CreateDevice(l_d3d2, &IID_IDirect3DHALDevice, a1, &dev)) ||
+        FAILED(hr = IDirect3D2_CreateViewport(l_d3d2, &vp, NULL)) ||
+        FAILED(hr = IDirect3D2_CreateMaterial(l_d3d2, &mat, NULL))) {
+        check(FALSE, "entries: IDirect3DDevice2 on a 32-bit target (%08lx)", hr);
+        goto out;
+    }
+    ZeroMemory(&v, sizeof v);
+    v.dwSize = sizeof v;
+    v.dwWidth = E_W;
+    v.dwHeight = E_H;
+    v.dvClipX = -1.0f;
+    v.dvClipY = 1.0f;
+    v.dvClipWidth = 2.0f;
+    v.dvClipHeight = 2.0f;
+    v.dvMaxZ = 1.0f;
+    IDirect3DDevice2_AddViewport(dev, vp);
+    IDirect3DViewport2_SetViewport2(vp, &v);
+    IDirect3DDevice2_SetCurrentViewport(dev, vp);
+    e_material(&m, 0xFF0000);
+    IDirect3DMaterial2_SetMaterial(mat, &m);
+    IDirect3DMaterial2_GetHandle(mat, dev, &mh);
+    IDirect3DViewport2_SetBackground(vp, mh);
+    e_fill4(a, 0);
+    hr = IDirect3DViewport2_Clear(vp, 1, &r, D3DCLEAR_TARGET);
+    e_clear_check("IDirect3DViewport2::Clear (background material)", hr, e_read4(a), 0xFF0000);
+    hr = IDirect3DDevice2_SetRenderTarget(dev, b1, 0);
+    say("entries: IDirect3DDevice2::SetRenderTarget: %08lx", hr);
+    e_fill4(b, 0);
+    hr = IDirect3DViewport2_Clear(vp, 1, &r, D3DCLEAR_TARGET);
+    e_clear_check("IDirect3DViewport2::Clear after SetRenderTarget", hr, e_read4(b), 0xFF0000);
+out:
+    if (vp) { if (dev) IDirect3DDevice2_DeleteViewport(dev, vp); IDirect3DViewport2_Release(vp); }
+    if (mat) IDirect3DMaterial2_Release(mat);
+    if (dev) IDirect3DDevice2_Release(dev);
+    if (b1) IDirectDrawSurface_Release(b1);
+    if (a1) IDirectDrawSurface_Release(a1);
+    if (b) IDirectDrawSurface4_Release(b);
+    if (a) IDirectDrawSurface4_Release(a);
+}
+
+/* DX3: the device is the surface's interface, the viewport's Clear takes
+ * the background material */
+static void e_dx3(LPDIRECTDRAW dd1, const DDPIXELFORMAT *p32)
+{
+    LPDIRECTDRAWSURFACE4 a;
+    LPDIRECTDRAWSURFACE a1 = NULL;
+    LPDIRECT3D d3d1 = NULL;
+    LPDIRECT3DDEVICE dev = NULL;
+    LPDIRECT3DVIEWPORT vp = NULL;
+    LPDIRECT3DMATERIAL mat = NULL;
+    D3DMATERIALHANDLE mh = 0;
+    D3DMATERIAL m;
+    D3DVIEWPORT v;
+    D3DRECT r;
+    HRESULT hr = E_FAIL;
+    r.x1 = 0; r.y1 = 0; r.x2 = E_W; r.y2 = E_H;
+    if (!(a = l_surface(E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, p32)) ||
+        FAILED(hr = IDirectDrawSurface4_QueryInterface(a, &IID_IDirectDrawSurface, (LPVOID *)&a1)) ||
+        FAILED(hr = IDirectDraw_QueryInterface(dd1, &IID_IDirect3D, (LPVOID *)&d3d1)) ||
+        FAILED(hr = IDirectDrawSurface_QueryInterface(a1, &IID_IDirect3DHALDevice, (LPVOID *)&dev)) ||
+        FAILED(hr = IDirect3D_CreateViewport(d3d1, &vp, NULL)) ||
+        FAILED(hr = IDirect3D_CreateMaterial(d3d1, &mat, NULL))) {
+        check(FALSE, "entries: IDirect3DDevice (DX3) on a 32-bit target (%08lx)", hr);
+        goto out;
+    }
+    ZeroMemory(&v, sizeof v);
+    v.dwSize = sizeof v;
+    v.dwWidth = E_W;
+    v.dwHeight = E_H;
+    v.dvScaleX = (float)E_W / 2.0f;
+    v.dvScaleY = (float)E_H / 2.0f;
+    v.dvMaxX = 1.0f;
+    v.dvMaxY = 1.0f;
+    v.dvMaxZ = 1.0f;
+    IDirect3DDevice_AddViewport(dev, vp);
+    hr = IDirect3DViewport_SetViewport(vp, &v);
+    if (FAILED(hr)) say("entries: DX3 SetViewport %08lx", hr);
+    e_material(&m, 0x0000FF);
+    IDirect3DMaterial_SetMaterial(mat, &m);
+    IDirect3DMaterial_GetHandle(mat, dev, &mh);
+    IDirect3DViewport_SetBackground(vp, mh);
+    e_fill4(a, 0);
+    hr = IDirect3DViewport_Clear(vp, 1, &r, D3DCLEAR_TARGET);
+    e_clear_check("IDirect3DViewport::Clear (DX3, background material)", hr, e_read4(a), 0x0000FF);
+out:
+    if (vp) { if (dev) IDirect3DDevice_DeleteViewport(dev, vp); IDirect3DViewport_Release(vp); }
+    if (mat) IDirect3DMaterial_Release(mat);
+    if (dev) IDirect3DDevice_Release(dev);
+    if (d3d1) IDirect3D_Release(d3d1);
+    if (a1) IDirectDrawSurface_Release(a1);
+    if (a) IDirectDrawSurface4_Release(a);
+}
+
+static void entries_tests(HMODULE ddraw, LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
+{
+    DDCREATE create = (DDCREATE)GetProcAddress(ddraw, "DirectDrawCreate");
+    LPDIRECTDRAW dd1 = NULL;
+    DDPIXELFORMAT p32;
+    ZeroMemory(&p32, sizeof p32);
+    p32.dwSize = sizeof p32;
+    p32.dwFlags = DDPF_RGB;
+    p32.dwRGBBitCount = 32;
+    p32.dwRBitMask = 0xFF0000;
+    p32.dwGBitMask = 0x00FF00;
+    p32.dwBBitMask = 0x0000FF;
+    say("entries (GetInfo, SetRenderTarget and the clears of the DX7, DX6, DX5 and DX3 interfaces)");
+    e_dx7(dd, d3d, &p32);
+    if (!create || FAILED(create(NULL, &dd1, NULL))) {
+        check(FALSE, "entries: DirectDrawCreate");
+        return;
+    }
+    IDirectDraw_SetCooperativeLevel(dd1, NULL, DDSCL_NORMAL);
+    if (FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirectDraw4, (LPVOID *)&l_dd4))) l_dd4 = NULL;
+    if (l_dd4 && FAILED(IDirectDraw4_QueryInterface(l_dd4, &IID_IDirect3D3, (LPVOID *)&l_d3d3))) l_d3d3 = NULL;
+    if (FAILED(IDirectDraw_QueryInterface(dd1, &IID_IDirect3D2, (LPVOID *)&l_d3d2))) l_d3d2 = NULL;
+    if (l_d3d3) e_dx6(&p32); else check(FALSE, "entries: no IDirect3D3");
+    if (l_d3d2 && l_dd4) e_dx5(&p32); else check(FALSE, "entries: no IDirect3D2");
+    if (l_dd4) e_dx3(dd1, &p32);
+    if (l_d3d2) IDirect3D2_Release(l_d3d2);
+    if (l_d3d3) IDirect3D3_Release(l_d3d3);
+    if (l_dd4) IDirectDraw4_Release(l_dd4);
+    l_d3d2 = NULL;
+    l_d3d3 = NULL;
+    l_dd4 = NULL;
+    IDirectDraw_Release(dd1);
+}
+
 void __stdcall start(void)
 {
     HMODULE ddraw = LoadLibraryA("ddraw.dll");
@@ -4881,6 +5180,28 @@ void __stdcall start(void)
         dither_tests(dd, d3d);
         IDirect3D7_Release(d3d);
         goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 7 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 7, "entries") == 0) {
+        entries_tests(ddraw, dd, d3d);
+        IDirect3D7_Release(d3d);
+        goto done;
+    }
+    if (lstrlenA(GetCommandLineA()) >= 8 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 8, "exitlive") == 0) {
+        /* a DX7 device and its target left alive at ExitProcess: DirectDraw's
+         * cleanup (DDHELP) destroys the context through ContextDestroyAll */
+        LPDIRECTDRAWSURFACE7 rt;
+        LPDIRECT3DDEVICE7 dev = NULL;
+        D3DRECT r;
+        r.x1 = 0; r.y1 = 0; r.x2 = E_W; r.y2 = E_H;
+        rt = surface(dd, E_W, E_H, DDSCAPS_OFFSCREENPLAIN | DDSCAPS_3DDEVICE | DDSCAPS_VIDEOMEMORY, NULL, &hr);
+        if (rt) hr = IDirect3D7_CreateDevice(d3d, &IID_IDirect3DHALDevice, rt, &dev);
+        check(rt && SUCCEEDED(hr), "exitlive: DX7 HAL device (%08lx)", hr);
+        if (dev) {
+            hr = IDirect3DDevice7_Clear(dev, 1, &r, D3DCLEAR_TARGET, 0x00102030, 1.0f, 0);
+            check(SUCCEEDED(hr), "exitlive: Clear (%08lx); exiting with the device, the target and DirectDraw alive", hr);
+        }
+        say("done: %d failure(s)", fails);
+        ExitProcess(fails ? 1 : 0);
     }
     if (lstrlenA(GetCommandLineA()) >= 6 && lstrcmpiA(GetCommandLineA() + lstrlenA(GetCommandLineA()) - 6, "dither") == 0) {
         dither_tests(dd, d3d);
