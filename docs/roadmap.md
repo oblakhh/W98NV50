@@ -166,10 +166,11 @@ and resolve; every scene group passes at each level on card B and in the
 VM (`gl-gpu` 2954 checks, `gltest fsaa:forced` 2959, 0 failures);
 Quake III and the Unreal Tournament 2003 demo play with smooth edges
 at 4x at 152 and 91 fps (`docs/compat.md`).
-**Phase 8 paused by the owner on 2026-11-17** ("OpenGL is fine for now",
-the speed enough; the perf plan stops after GP1). Open when it resumes:
-gates 8.5 and 8.9 (the i3, once it runs again), 8.6 and 8.8 (games not
-here yet). The next phase is the owner's choice.
+**Phase 8 is done for the first release** (the owner, 2026-11-18; the
+speed enough, the perf plan stops after GP1). Before the release: gate
+8.5 (the bare-metal soak on the i3) and the i3 part of 8.9, a fresh
+install from the kit, the user documents and `docs/public-release.md`.
+8.6 and 8.8 wait for their games.
 
 ## Decisions that shape the order
 

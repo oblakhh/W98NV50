@@ -13,8 +13,10 @@ is a snapshot of `docs/DESIGN.md`.
 `docs/plans/opengl-plan.md` (an ICD, `nv50gl.dll`, with a native
 fixed-function GL 1.1 subset for Quake 2, Quake III Arena, Return to
 Castle Wolfenstein and the owner's added games; not Mesa), steps G0-G22,
-gates 8.0-8.9. **Paused by the owner on 2026-11-17** with gates 8.0-8.4
-and 8.7 passed (`docs/roadmap.md`); the next phase is not chosen yet.
+gates 8.0-8.9. **Done for the first release** (the owner, 2026-11-18;
+gates 8.0-8.4 and 8.7 passed); the release work is next: the bare-metal
+soak (gate 8.5), a fresh install from the kit, the user documents and
+`docs/public-release.md` (`docs/roadmap.md`).
 Stabilisation before it is done (the HAL lock, SEH crash
 protection, the DOS box, the display recovery ladder, the smaller open
 points the owner approved on 2026-11-15); the PDISPLAY-reset measurement

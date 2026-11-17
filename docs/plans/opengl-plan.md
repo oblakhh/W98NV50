@@ -1,10 +1,11 @@
 # Phase 8: OpenGL
 
-**Paused by the owner, 2026-11-17**, after gates 8.0-8.4 and 8.7 passed:
-*"OpenGL is fine for now"*, no more games here in the next days, and the
-speed is enough (`docs/plans/gl-perf-plan.md` stops after GP1). Open when
-it resumes: gates 8.5 and 8.9 (the i3), 8.6 (the other Quake III-engine
-games) and 8.8 (Serious Sam), each needing the games or the i3.
+**Done for the first release (the owner, 2026-11-18)**, after gates
+8.0-8.4 and 8.7 passed; the speed is enough (`docs/plans/gl-perf-plan.md`
+stops after GP1). The ICD runs on the i3 too (2026-11-18). Before the
+release: gate 8.5 (the bare-metal soak) and the i3 part of 8.9. Open
+only because the games are not here: 8.6 (the other Quake III-engine
+games) and 8.8 (Serious Sam).
 
 Plan, 2026-11-15 (phase 8, `docs/roadmap.md`). Target games, named by the
 owner: **Quake 2, Quake III Arena, Return to Castle Wolfenstein** (the
