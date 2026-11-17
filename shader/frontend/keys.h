@@ -33,17 +33,19 @@
 
 #define FF_MAX_STAGES 8
 #define FF_MAX_LIGHTS 8
-#define FF_KEY_VERSION 8           /* bump on any change of key layout or meaning (3: ffps_key.dither,
+#define FF_KEY_VERSION 9           /* bump on any change of key layout or meaning (3: ffps_key.dither,
                                     * 4: ffps_key.ckey, 5: ffvs_key.fog_eye and ffps_key.fog_abs,
                                     * 6: ffps_stage.cshift, ashift, carg3 and aarg3, the operations
                                     * FF_TOP_GL_* and the selectors FF_TA_GL_*; 6 and 7 on the
                                     * other side of a merge: ffvs_key.gl_light and tc_glgen;
-                                    * 8: both together) */
+                                    * 8: both together; 9: ffps_key.flat) */
 
 /* ---------------------------------------------------- D3D state numbers */
 
 /* D3DRENDERSTATETYPE (d3d9types.h) */
 #define FF_D3DRS_SHADEMODE                 9
+#define FF_D3DSHADE_FLAT      1            /* D3DSHADEMODE */
+#define FF_D3DSHADE_GOURAUD   2
 #define FF_D3DRS_DITHERENABLE             26
 #define FF_D3DRS_FOGENABLE                28
 #define FF_D3DRS_SPECULARENABLE           29
@@ -344,6 +346,13 @@ struct ffps_key {
                                     * eye z, so that a primitive crossing the eye plane is not fogged by
                                     * an interpolation of absolute values; Mesa st_nir_lower_fog). 0 for
                                     * Direct3D */
+    u8 flat;                       /* D3DRS_SHADEMODE FLAT, GL_FLAT: COLOR0 and COLOR1 are flat inputs
+                                    * (IR_IOF_FLAT), the provoking vertex's values as they are. The
+                                    * 3D class's SHADE_MODEL FLAT is not used for it: it holds a
+                                    * colour interpolant at the provoking vertex's c / w, which the
+                                    * program's perspective multiply by the pixel's w turns into
+                                    * c w_pixel / w_vertex (docs/hw/3d.md, 2026-11-17) */
+    u8 pad[3];                     /* zero */
     struct ffps_stage st[FF_MAX_STAGES];
 };
 
@@ -394,6 +403,8 @@ struct ff_d3d_state {
     u32 fog_enable, fog_table_mode, fog_vertex_mode, range_fog;
     u32 point_scale_enable;
     u32 dither_enable;                     /* D3DRS_DITHERENABLE */
+    u32 shade_mode;                        /* D3DRS_SHADEMODE (FF_D3DSHADE_FLAT: flat colours; gl/ sets it
+                                            * from glShadeModel) */
     u32 colorkey_enable;                   /* D3DRS_COLORKEYENABLE (DX5-7) */
     u32 clip_plane_enable;
     /* texture stage states */
@@ -451,6 +462,10 @@ u32 ff_state_unsupported(const struct ff_d3d_state *s);
  * sh_ps_fog): what the FF pixel key gets, and what the HAL passes as
  * sh_parse_opts.ps_fog behind an application pixel shader. */
 u32 ff_fog_mode(const struct ff_d3d_state *s);
+
+/* Flat shading of the pixel stage's colour inputs: the FF pixel key's
+ * `flat` and sh_parse_opts.ps_flat behind an application pixel shader. */
+u32 ff_flat_mode(const struct ff_d3d_state *s);
 
 /* The dither of the pixel stage (enum ffps_dither = enum sh_ps_dither):
  * rt_dither when DITHERENABLE is on, else NONE; the FF pixel key's

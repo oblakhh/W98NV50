@@ -616,6 +616,24 @@ mode refused, the picture as without it. The four rows (`GL_MAX_LIGHTS`,
 its scenes passed on the card (pending, under `GL_OPT_EXT_TEST`) and in
 the guest on a build carrying it.
 
+Three scenes of 2026-11-17, from the owner's findings in the games
+(docs/compat.md): `basic/flat-clip` (GL_FLAT with a colour at every
+vertex: the six polygon primitives enlarged 40 and 3000 times about the
+drawable's middle, then a fan and a strip on a floor under glFrustum
+with vertices behind the eye, and the fan once more in one colour; the
+model clips at the near plane; the three frustum checks failed in the
+guest on card B before the pixel programs took flat colour inputs: the
+floor at 0.23 to 0.71 of its colour, 1096 of 3042 pixels),
+`cva/respecify` (colours enabled and locked with the positions, drawn,
+rewritten in the same memory and specified again with glColorPointer at
+the same address, drawn again: the Quake III engine's fog pass; failed
+before gl*Pointer dropped a locked copy, 960 pixels) and `tex/stream` (a
+texture rewritten by glTexSubImage2D before each of 192 quads of one
+frame, whole at 8 x 8 and by its first rows at 128 x 128, as Unreal
+Tournament and Quake 2 stream their lightmaps: passed before and after).
+All pass on the host's Mesa (`gl-ref` 692 checks, 42 known) and on card
+B (`make hw-test`: gl-gpu 3116 checks, 0 failures).
+
 G11 (forced FSAA, 2026-11-16): with no argument, or with `fsaa` among
 the arguments, gl-gpu runs every group (or the named ones) once more in
 six configurations, "64x48 bgra8 d24s8 fsaa forced Nx" and "67x53

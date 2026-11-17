@@ -57,12 +57,12 @@ static void test_layout(void)
     static const struct field ps[] = {
         FIELD(ffps_key, version), FIELD(ffps_key, nstages), FIELD(ffps_key, specular_add), FIELD(ffps_key, fog),
         FIELD(ffps_key, fog_pos), FIELD(ffps_key, dither), FIELD(ffps_key, ckey), FIELD(ffps_key, fog_abs),
-        FIELD(ffps_key, st)
+        FIELD(ffps_key, flat), FIELD(ffps_key, pad), FIELD(ffps_key, st)
     };
     check_layout("ffvs_key", vs, NV_ARRAY_SIZE(vs), sizeof(struct ffvs_key));
     check_layout("ffps_stage", st, NV_ARRAY_SIZE(st), sizeof(struct ffps_stage));
     check_layout("ffps_key", ps, NV_ARRAY_SIZE(ps), sizeof(struct ffps_key));
-    CHECK(sizeof(struct ffps_key) == 8 + FF_MAX_STAGES * sizeof(struct ffps_stage), "ffps_key stage array padded");
+    CHECK(sizeof(struct ffps_key) == 12 + FF_MAX_STAGES * sizeof(struct ffps_stage), "ffps_key stage array padded");
 }
 
 /* ------------------------------------------------------ canonical keys */
@@ -862,6 +862,53 @@ static void test_dither(void)
     if (a.code) sh_program_free(&a);
 }
 
+/* D3DRS_SHADEMODE FLAT: the pixel key's `flat`; the program's colour
+ * inputs are then flat inputs, which the backend places after the others
+ * and counts out of FP_INTERPOLANT_CTRL's non-flat count and out of
+ * SEMANTIC_COLOR's COLR_NR (SHADE_MODEL FLAT has nothing to hold); the
+ * code differs only in how the colour is read */
+static void test_flat(void)
+{
+    struct ff_d3d_state s;
+    struct ffps_key pk, p0;
+    struct sh_program a, b;
+    struct sh_diag d;
+    u32 i, ncol = 0, last = 0;
+    base(&s);
+    ff_build_keys(&s, NULL, &p0, NULL);
+    CHECK(p0.flat == 0, "flat without SHADEMODE FLAT");
+    ff_state_set_rs(&s, FF_D3DRS_SHADEMODE, FF_D3DSHADE_FLAT);
+    CHECK(ff_flat_mode(&s) == 1, "ff_flat_mode");
+    ff_build_keys(&s, NULL, &pk, NULL);
+    CHECK(pk.flat == 1, "SHADEMODE FLAT: key has %u", (unsigned)pk.flat);
+    pk.flat = 0;
+    CHECK(!memcmp(&pk, &p0, sizeof pk), "SHADEMODE FLAT changed more than `flat`");
+    pk.flat = 1;
+    ff_state_set_rs(&s, FF_D3DRS_SHADEMODE, 3);            /* D3DSHADE_PHONG: Gouraud */
+    CHECK(ff_flat_mode(&s) == 0, "D3DSHADE_PHONG is not flat");
+    /* stage 0 MODULATE(texture, diffuse) on a 2D texture: reads COLOR0 and TEXCOORD0 */
+    p0.st[0].tex = pk.st[0].tex = IR_TEX_2D;
+    if (sh_compile_ffps(&p0, &a, &d) != SH_OK) { CHECK(0, "smooth program: %s", d.msg); return; }
+    if (sh_compile_ffps(&pk, &b, &d) != SH_OK) { CHECK(0, "flat program: %s", d.msg); sh_program_free(&a); return; }
+    for (i = 0; i < a.nv50.ninput; i++)
+        if (a.nv50.in[i].sem == IR_SEM_COLOR) CHECK(!a.nv50.in[i].flat && a.nv50.in[i].hw == 1, "smooth: COLOR0 not first after w");
+    CHECK((a.nv50.fp_semantic_color >> 16 & 0xff) == 4, "smooth: COLR_NR %u", (unsigned)(a.nv50.fp_semantic_color >> 16 & 0xff));
+    CHECK((a.nv50.fp_interp >> 16 & 0xff) == (a.nv50.fp_interp & 0xff), "smooth: flat interpolants counted");
+    for (i = 0; i < b.nv50.ninput; i++)
+        if (b.nv50.in[i].sem == IR_SEM_COLOR) {
+            ncol++;
+            last = i == b.nv50.ninput - 1;
+            CHECK(b.nv50.in[i].flat, "flat: COLOR%u is not a flat input", (unsigned)b.nv50.in[i].sem_index);
+        }
+    CHECK(ncol == 1 && last, "flat: the colour input is not the last input");
+    CHECK((b.nv50.fp_semantic_color >> 16 & 0xff) == 0, "flat: COLR_NR %u", (unsigned)(b.nv50.fp_semantic_color >> 16 & 0xff));
+    CHECK((b.nv50.fp_interp & 0xff) - (b.nv50.fp_interp >> 16 & 0xff) == 4, "flat: %u flat interpolants, not 4",
+          (unsigned)((b.nv50.fp_interp & 0xff) - (b.nv50.fp_interp >> 16 & 0xff)));
+    CHECK((b.nv50.fp_interp & 0xff) == (a.nv50.fp_interp & 0xff), "flat: another interpolant count");
+    sh_program_free(&a);
+    sh_program_free(&b);
+}
+
 /* -------------------------------------------- D3D numbers vs MinGW headers */
 
 static char *slurp(const char *path)
@@ -1038,6 +1085,7 @@ int main(void)
     test_gl_vertex_light();
     test_gl_vertex_texgen();
     test_dither();
+    test_flat();
     test_colorkey();
     test_compile_api();
     test_many();

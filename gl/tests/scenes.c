@@ -1141,6 +1141,133 @@ static void s_polygons(struct gls *e)
     }
 }
 
+/* A flat triangle given in clip coordinates, clipped at the near plane
+ * (z >= -w, 2.11) and put into the model in colour c: the clipped polygon
+ * (three or four vertices) as a fan */
+static void m_tri_near(struct gls *e, const double (*cl)[4], const double *vp, const double *c)
+{
+    double out[4][4];
+    struct mv v[4];
+    unsigned i, n = 0, k;
+    for (i = 0; i < 3; i++) {
+        const double *a = cl[i], *b = cl[(i + 1) % 3];
+        double da = a[2] + a[3], db = b[2] + b[3];
+        if (da >= 0) { for (k = 0; k < 4; k++) out[n][k] = a[k]; n++; }
+        if ((da >= 0) != (db >= 0)) {
+            double t = da / (da - db);
+            for (k = 0; k < 4; k++) out[n][k] = a[k] + t * (b[k] - a[k]);
+            n++;
+        }
+    }
+    if (n < 3) return;
+    for (i = 0; i < n; i++) {
+        v[i].w = out[i][3];
+        v[i].x = vp[0] + (out[i][0] / out[i][3] + 1.0) * vp[2] * 0.5;
+        v[i].y = vp[1] + (out[i][1] / out[i][3] + 1.0) * vp[3] * 0.5;
+        v[i].z = out[i][2] / out[i][3];
+        for (k = 0; k < 4; k++) v[i].c[k] = c[k];
+    }
+    for (i = 1; i + 1 < n; i++) m_tri(e, &v[0], &v[i], &v[i + 1], c);
+}
+
+/* Flat shading of clipped primitives (2.13.7 with 2.11: clipping leaves a
+ * flat primitive its provoking vertex's colour): the six polygon
+ * primitives with every vertex a colour of its own, enlarged about the
+ * drawable's middle until their vertices lie hundreds and then tens of
+ * thousands of pixels outside the viewport; then a fan and a strip on a
+ * floor under a frustum with vertices behind the eye, as a game's water
+ * around the viewer has them (Quake 2's subdivided water in GL_FLAT, Sega
+ * Bass Fishing's strips through Direct3D) */
+static void s_flat_clip(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static const double scales[2] = { 40.0, 3000.0 };
+    unsigned s, k, t, nt, tri[16][3], prov[16], sc;
+    g->ShadeModel(GL_FLAT);
+    for (sc = 0; sc < 2; sc++)
+        for (s = 0; s < 6; s++) {
+            const struct pshape *p = &shapes[s];
+            double c[10][4], f = scales[sc];
+            GLubyte b[10][4];
+            struct mv v[10];
+            char what[64];
+            clear_to(e, 0, 0, 0, 255);
+            g->Begin(p->prim);
+            for (k = 0; k < p->n; k++) {
+                /* about the cell's (10.3, 8.1), which lies inside every shape */
+                double x = e->w * 0.5 + (p->v[k][0] - 10.3) * f, y = e->h * 0.5 + (p->v[k][1] - 8.1) * f;
+                colour_of((int)k + 1, c[k], b[k]);
+                col(e, b[k]);
+                vtx(e, x, y);
+                v[k] = wv((double)(GLfloat)x, (double)(GLfloat)y, c[k]);
+            }
+            g->End();
+            nt = decompose(p->prim, p->n, tri, prov);
+            for (t = 0; t < nt; t++) m_tri(e, &v[tri[t][0]], &v[tri[t][1]], &v[tri[t][2]], c[prov[t]]);
+            {
+                unsigned n = 0;
+                const char *nm = prim_name(p->prim), *tail = sc ? " 3000 times the cell" : " 40 times the cell";
+                while (*nm && n < sizeof what - 1) what[n++] = *nm++;
+                while (*tail && n < sizeof what - 1) what[n++] = *tail++;
+                what[n] = 0;
+            }
+            check(e, what);
+        }
+    /* a floor at y = -1 under glFrustum, the eye at the origin looking down
+     * -z: a fan about a point in front of the eye and a strip along z,
+     * both with vertices behind the eye; and the fan once more in one
+     * colour after them (the colour the draw before it left must not show) */
+    {
+        static const double fan[6][3] = { { 0.2, -1, -4 }, { -3, -1, -9 }, { 3, -1, -9 }, { 3, -1, 2 }, { -3, -1, 2 },
+                                          { -3, -1, -9 } };
+        static const double strip[10][3] = { { -3, -1, -9.5 }, { 3, -1, -9.5 }, { -3, -1, -6 }, { 3, -1, -6 },
+                                             { -3, -1, -3 }, { 3, -1, -3 }, { -3, -1, 0.5 }, { 3, -1, 0.5 },
+                                             { -3, -1, 3 }, { 3, -1, 3 } };
+        double pm[16], vp[4], l = -1, r = 1, bo = -0.75, tp = 0.75, n = 1.5, fa = 10;
+        int i, pass;
+        for (i = 0; i < 16; i++) pm[i] = 0;
+        pm[0] = 2 * n / (r - l);
+        pm[5] = 2 * n / (tp - bo);
+        pm[8] = (r + l) / (r - l);
+        pm[9] = (tp + bo) / (tp - bo);
+        pm[10] = -(fa + n) / (fa - n);
+        pm[11] = -1;
+        pm[14] = -2 * fa * n / (fa - n);
+        vp[0] = 0; vp[1] = 0; vp[2] = e->w; vp[3] = e->h;
+        g->MatrixMode(GL_PROJECTION);
+        g->LoadIdentity();
+        g->Frustum(l, r, bo, tp, n, fa);
+        g->MatrixMode(GL_MODELVIEW);
+        for (pass = 0; pass < 3; pass++) {
+            const double (*ov)[3] = pass == 1 ? strip : fan;
+            GLenum prim = pass == 1 ? GL_TRIANGLE_STRIP : GL_TRIANGLE_FAN;
+            unsigned nv = pass == 1 ? 10 : 6;
+            double c[10][4], cl[10][4];
+            GLubyte b[10][4];
+            if (pass < 2) clear_to(e, 0, 0, 0, 255);   /* the third over the strip */
+            g->Begin(prim);
+            for (k = 0; k < nv; k++) {
+                int q;
+                colour_of(pass == 2 ? 4 : (int)k + 1, c[k], b[k]);
+                col(e, b[k]);
+                g->Vertex3f((GLfloat)ov[k][0], (GLfloat)ov[k][1], (GLfloat)ov[k][2]);
+                for (q = 0; q < 4; q++)
+                    cl[k][q] = pm[q] * ov[k][0] + pm[4 + q] * ov[k][1] + pm[8 + q] * ov[k][2] + pm[12 + q];
+            }
+            g->End();
+            nt = decompose(prim, nv, tri, prov);
+            for (t = 0; t < nt; t++) {
+                double tc[3][4];
+                for (k = 0; k < 3; k++) memcpy(tc[k], cl[tri[t][k]], sizeof tc[k]);
+                m_tri_near(e, (const double (*)[4])tc, vp, c[prov[t]]);
+            }
+            check(e, pass == 0 ? "a fan on a floor with vertices behind the eye"
+                   : pass == 1 ? "a strip on a floor running behind the eye"
+                   : "the fan in one colour over the strip");
+        }
+    }
+}
+
 static void s_smooth(struct gls *e)
 {
     const struct gls_gl *g = &e->gl;
@@ -3561,6 +3688,59 @@ static void s_tex_subimage(struct gls *e)
     {
         GLuint t = 403;
         g->DeleteTextures(1, &t);
+    }
+}
+
+/* A texture rewritten before every draw of one frame, as games stream
+ * their dynamic lightmaps (Unreal Tournament: glBindTexture,
+ * glTexSubImage2D of the whole level, glTexParameteri twice, the surface's
+ * fans, once a changed lightmap; Quake 2 without multitexture:
+ * glTexSubImage2D of the first rows of its 128 x 128 block, then the
+ * surfaces): each quad must show the texels given just before it. No
+ * read-back between the draws: they are one frame's commands. */
+static void s_tex_stream(struct gls *e)
+{
+    const struct gls_gl *g = &e->gl;
+    static unsigned char img[128 * 128 * 4];
+    int cols = e->w / 4, rows = e->h / 4, i, k, pass;
+    for (pass = 0; pass < 2; pass++) {
+        int size = pass ? 128 : 8, n = cols * rows;
+        clear_to(e, 0, 0, 0, 255);
+        g->Enable(GL_TEXTURE_2D);
+        g->TexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+        g->BindTexture(GL_TEXTURE_2D, 404);
+        g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        memset(img, 0, sizeof img);
+        g->TexImage2D(GL_TEXTURE_2D, 0, pass ? GL_RGB : GL_RGBA8, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+        for (i = 0; i < n; i++) {
+            double c[4];
+            GLubyte b[4];
+            int x0 = (i % cols) * 4, y0 = (i / cols) * 4, h = pass ? 1 + i % 37 : size, t;
+            colour_of(i + 1, c, b);
+            for (t = 0; t < size * h; t++)
+                for (k = 0; k < 4; k++) img[t * 4 + k] = b[k];
+            g->TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, size, h, GL_RGBA, GL_UNSIGNED_BYTE, img);
+            if (!pass) {
+                g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                g->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            }
+            /* the rows just given: t from the middle of row 0 to that of row h - 1 */
+            g->Begin(GL_TRIANGLE_FAN);
+            g->TexCoord2f(0.25f, 0.5f / (GLfloat)size); vtx(e, x0, y0);
+            g->TexCoord2f(0.75f, 0.5f / (GLfloat)size); vtx(e, x0 + 4, y0);
+            g->TexCoord2f(0.75f, (GLfloat)(h - 0.5) / (GLfloat)size); vtx(e, x0 + 4, y0 + 4);
+            g->TexCoord2f(0.25f, (GLfloat)(h - 0.5) / (GLfloat)size); vtx(e, x0, y0 + 4);
+            g->End();
+            m_rect(e, x0, y0, x0 + 4, y0 + 4, c);
+        }
+        g->Disable(GL_TEXTURE_2D);
+        check(e, pass ? "128 x 128, its first rows rewritten before each quad (Quake 2's dynamic lightmap block)"
+                      : "8 x 8 rewritten whole before each quad (Unreal Tournament's changed lightmaps)");
+        {
+            GLuint t = 404;
+            g->DeleteTextures(1, &t);
+        }
     }
 }
 
@@ -9218,6 +9398,7 @@ const struct gls_scene gls_scenes[] = {
     { "basic", "polygons", s_polygons },
     { "basic", "smooth", s_smooth },
     { "basic", "flat", s_flat },
+    { "basic", "flat-clip", s_flat_clip },
     { "basic", "cull", s_cull },
     { "basic", "centres", s_centres },
     { "basic", "fill", s_fill },
@@ -9250,6 +9431,7 @@ const struct gls_scene gls_scenes[] = {
     { "tex", "mipmap", s_tex_mipmap },
     { "tex", "wrap", s_tex_wrap },
     { "tex", "subimage", s_tex_subimage },
+    { "tex", "stream", s_tex_stream },
     { "tex", "names", s_tex_names },
     { "tex", "incomplete", s_tex_incomplete },
     { "tex", "respec", s_tex_respec },

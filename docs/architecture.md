@@ -1301,7 +1301,11 @@ fixed-function) constants, c-space 1 the aux constants. Immediates are
 - `ld c[]` at or beyond the bound size reads 0. Bound sizes are multiples
   of 256 bytes, and the padding is zeroed.
 - Flat shading flattens the interpolants `SEMANTIC_COLOR` names, so the
-  COLOR0/COLOR1 inputs are placed first in every fragment program.
+  COLOR0/COLOR1 inputs are placed first in every fragment program. It
+  holds them at the provoking vertex's c / w (wrong under perspective),
+  so under D3DSHADE_FLAT and GL_FLAT the pixel programs take their
+  colours as flat inputs instead (`ffps_key.flat`, `ps_flat`;
+  docs/hw/3d.md, 2026-11-17).
 - 1D textures are sampled as 2D of height 1.
 - Cube maps filter within a face. On the card that needs CLAMP_TO_EDGE
   addressing on the faces (with WRAP, linear filtering pulls in a face's
@@ -1474,7 +1478,8 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   screen and the viewport flips y; clip z stays in [-w, w]; the front
   face is not flipped (the hardware decides facing on the stored
   picture); flat shading from the last vertex, which the hardware applies
-  by GL's table including a polygon's first vertex; GL's numbers for
+  by GL's table including a polygon's first vertex (to the pixel
+  program's flat colour inputs: GL_FLAT is a bit of the pixel key); GL's numbers for
   comparisons, blend factors and stencil operations pass through.
 - **The pieces**: `context.c` (screen, contexts, drawables, kicks and
   fences, a 16 MiB vertex ring in four fenced segments), `state.c`,
@@ -1543,7 +1548,11 @@ Linux; its Windows shell is `gl32/` (G2, 2026-11-15; below):
   Between `glLockArraysEXT` and `glUnlockArraysEXT` the arrays enabled at
   the lock are copied once for the locked range and reused while their
   pointer, size, type, stride and ring segment hold (a segment taken
-  again bumps its generation). A draw whose copies would take more than
+  again bumps its generation) and until a gl*Pointer call or
+  glEnable/DisableClientState names the array again, also with the same
+  address (the Quake III engine's fog pass rewrites and re-specifies
+  tess.svars.colors under the lock: Return to Castle Wolfenstein's
+  fogged models, docs/compat.md). A draw whose copies would take more than
   3 MiB is drawn in the immediate layout, in pieces that draw the same.
 - **User clip planes** (G8): `glClipPlane` keeps the plane in eye
   coordinates (through the inverse of the modelview at the call, 2.11),

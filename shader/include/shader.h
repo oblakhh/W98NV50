@@ -102,6 +102,12 @@ struct sh_parse_opts {
     u32   vs_psize_clamp;
     u32   ps_dither;
     /*
+     * ps_flat: nonzero: D3DRS_SHADEMODE FLAT: a pixel shader's colour
+     * inputs (v0, v1; COLOR0 and COLOR1) are flat inputs, the provoking
+     * vertex's values (keys.h ffps_key.flat has the reason).
+     */
+    u32   ps_flat;
+    /*
      * debug: bisecting aids (SH_DEBUG_*), 0 in normal use; part of the
      * cache key like the rest. The HAL sets it from the PsDebug registry
      * value for ps 1.4 programs only (hal32/README.md "PsDebug").

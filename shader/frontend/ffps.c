@@ -311,6 +311,12 @@ int sh_build_ffps(const struct ffps_key *k, struct sh_ir_module *m, struct sh_di
         return g->err == 1 ? sh_diag_set(diag, SH_ERR_NOMEM, ~0u, "ffps: out of memory")
                            : sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "ffps: temp or I/O limit");
     }
+    /* flat shading (the key's `flat`): the colours as flat inputs */
+    if (k->flat) {
+        u32 q;
+        for (q = 0; q < m->ninput; q++)
+            if (m->inputs[q].usage == IR_SEM_COLOR && m->inputs[q].usage_index < 2) m->inputs[q].flags |= IR_IOF_FLAT;
+    }
     ir_compute_usage(m);
     r = ir_validate(m, diag);
     if (r) { ir_module_fini(m); return r; }

@@ -1565,6 +1565,13 @@ static int translate(struct fe *f)
             r = epilogue_dither(f);
             if (r) return r;
         }
+        /* D3DRS_SHADEMODE FLAT (sh_parse_opts.ps_flat): v0 and v1 (and the
+         * fog stage's COLOR1) as flat inputs */
+        if (f->o->ps_flat) {
+            u32 q;
+            for (q = 0; q < m->ninput; q++)
+                if (m->inputs[q].usage == IR_SEM_COLOR && m->inputs[q].usage_index < 2) m->inputs[q].flags |= IR_IOF_FLAT;
+        }
         o = slot_out(f, IR_SEM_COLOR, 0, IR_D3D_OC, 0);
         if (dbg_mode(f)) epilogue_debug(f, o, dbg_mode(f));
         else op1(f, IR_OP_MOV, D(IR_FILE_OUTPUT, o, IR_MASK_XYZW), S(IR_FILE_TEMP, 0));

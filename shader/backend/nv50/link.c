@@ -193,8 +193,12 @@ static int assign_fp(const struct sh_ir_module *m, struct sh_nv50_info *info,
                 return sh_diag_set(diag, SH_ERR_LIMIT, ~0u, "nv50: too many interpolants");
             /* SEMANTIC_COLOR COLR_NR counts the components of the colour
              * inputs (nv50_fragprog_assign_slots: prog->fp.colors +=
-             * bitcount4(prog->in[prog->vp.bfc[i]].mask) << 16) */
-            if (m->inputs[k].usage == IR_SEM_COLOR && m->inputs[k].usage_index < 2) ncolor += bitcount4(mask);
+             * bitcount4(prog->in[prog->vp.bfc[i]].mask) << 16); a flat
+             * colour input (IR_IOF_FLAT: the front ends' flat shading) is
+             * not among them: it lies with the flat inputs at the end, and
+             * the interpolants at FFC0_ID are then other inputs, which
+             * SHADE_MODEL FLAT must not hold */
+            if (colour) ncolor += bitcount4(mask);
         }
     }
     info->ninput = order;

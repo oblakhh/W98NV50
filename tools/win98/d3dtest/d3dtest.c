@@ -327,6 +327,28 @@ static void scene_flat(LPDIRECT3DDEVICE7 d)
     IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_GOURAUD);
 }
 
+/* D3DSHADE_FLAT on triangles whose vertices have different rhw: the first
+ * vertex's colour over the whole triangle, whatever the pixel's w. The
+ * 3D class's SHADE_MODEL FLAT held the colour interpolant at c / w of that
+ * vertex and the pixel program's perspective multiply made c w_pixel /
+ * w_vertex of it: Sega Bass Fishing's water strips brighter and darker by
+ * triangle (2026-11-17, docs/hw/3d.md); the HAL's pixel programs take
+ * flat inputs since */
+static void scene_flat_w(LPDIRECT3DDEVICE7 d)
+{
+    TLV v[6];
+    base_state(d);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    v[0] = tv(2, 2, 0.5f, 0xFF20C040); v[0].rhw = 1.0f;
+    v[1] = tv(67, 10, 0.5f, 0xFF00FF00); v[1].rhw = 0.25f;
+    v[2] = tv(20, 43, 0.5f, 0xFF0000FF); v[2].rhw = 0.05f;
+    v[3] = tv(66, 14, 0.5f, 0xFF806020); v[3].rhw = 0.02f;
+    v[4] = tv(66, 46, 0.5f, 0xFFFFFFFF); v[4].rhw = 1.0f;
+    v[5] = tv(24, 46, 0.5f, 0xFFFFFFFF); v[5].rhw = 0.3f;
+    IDirect3DDevice7_DrawPrimitive(d, D3DPT_TRIANGLELIST, TLV_FVF, v, 6, 0);
+    IDirect3DDevice7_SetRenderState(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_GOURAUD);
+}
+
 /* edges on pixel centres and between them: a fan of thin triangles
  * sharing edges, and a quad split along its diagonal */
 static void scene_fill(LPDIRECT3DDEVICE7 d)
@@ -851,6 +873,7 @@ static void d2_scenes(LPDIRECTDRAW7 dd, LPDIRECT3D7 d3d)
     compare_scene(dd, d3d, scene_cull_cw, "cull CW", 2);
     compare_scene(dd, d3d, scene_gouraud, "Gouraud", 4);
     compare_scene(dd, d3d, scene_flat, "flat shading", 2);
+    compare_scene(dd, d3d, scene_flat_w, "flat shading, a different rhw at each vertex", 2);
     compare_scene(dd, d3d, scene_fill, "fill rule", 2);
     compare_scene(dd, d3d, scene_depth, "depth test", 2);
     compare_scene(dd, d3d, scene_blend, "alpha blending", 4);
@@ -3891,6 +3914,33 @@ static void lscene_flat(LDEV *d)
     l_rs(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_GOURAUD);
 }
 
+/* the same with a different rhw at each vertex and one (white) texel over
+ * the strip: each triangle its first vertex's colour, whatever the pixel's w
+ * (Sega Bass Fishing's water, 2026-11-17: scene_flat_w) */
+static void lscene_flat_w(LDEV *d)
+{
+    static const DWORD col[4] = { 0xFFFF8040, 0xFF40FF80, 0xFF8040FF, 0xFFFFFFFF };
+    static const float rhw[4] = { 1.0f, 0.25f, 0.05f, 0.5f };
+    D3DTLVERTEX v[4];
+    DWORD i;
+    l_base(d);
+    if (!l_texture(d, 8, 8, TF_A8R8G8B8, 1, tx_grid)) return;
+    l_rs(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_FLAT);
+    for (i = 0; i < 4; i++) {
+        v[i].sx = (i & 1) ? 63.5f : -0.5f;
+        v[i].sy = (i & 2) ? 39.5f : -0.5f;
+        v[i].sz = 0.5f;
+        v[i].rhw = rhw[i];
+        v[i].color = col[i];
+        v[i].specular = 0;
+        v[i].tu = 0.9375f;                /* the grid's white texel */
+        v[i].tv = 0.9375f;
+    }
+    if (d->ver == 2) IDirect3DDevice2_DrawPrimitive(d->d2, D3DPT_TRIANGLESTRIP, D3DVT_TLVERTEX, v, 4, 0);
+    else IDirect3DDevice3_DrawPrimitive(d->d3, D3DPT_TRIANGLESTRIP, D3DFVF_TLVERTEX, v, 4, 0);
+    l_rs(d, D3DRENDERSTATE_SHADEMODE, D3DSHADE_GOURAUD);
+}
+
 /* MODULATE, then a texture with alpha replaced by one without (and back):
  * MODULATE's alpha must follow the bound texture's format */
 static void lscene_modulate_switch(LDEV *d)
@@ -4234,6 +4284,7 @@ static void l_scenes(void)
     l_compare(lscene_address, "TEXTUREADDRESS, BORDERCOLOR", 0);
     l_compare(lscene_address_uv, "TEXTUREADDRESSU/V apart", 0);
     l_compare(lscene_flat, "SHADEMODE FLAT with a MODULATE texture: colours flat, coordinates interpolated", 4);
+    l_compare(lscene_flat_w, "SHADEMODE FLAT, a different rhw at each vertex", 4);
     l_zbuf = TRUE;
     l_expect(lscene_zbias, "ZBIAS on a 16-bit Z buffer: coplanar at 0.5 and 0.9, ZBIAS 1's offset", want_zbias, 0);
     l_compare(lscene_lights, "Z buffer locked and read, sky with ZFUNC ALWAYS, additive alpha-tested flare, Z written back "

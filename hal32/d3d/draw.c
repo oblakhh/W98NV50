@@ -1178,6 +1178,9 @@ static PROG *user_prog(D3DCTX *c, DWORD stage)
         k.o.ps_fog = ff_fog_mode(&c->ff);
         /* and the 16-bpp dither after it (prepare() sets ff.rt_dither) */
         k.o.ps_dither = ff_dither_mode(&c->ff);
+        /* D3DRS_SHADEMODE FLAT: v0 and v1 as flat inputs, as the
+         * fixed-function pixel key's `flat` (keys.h) */
+        k.o.ps_flat = ff_flat_mode(&c->ff);
     } else {
         /* user clip planes with a vertex shader: CLIPDIST k = dp4(oPos,
          * plane k), the planes in clip space as set (vs_constants) */

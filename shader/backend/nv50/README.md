@@ -131,6 +131,13 @@ sampler / stage number (`texauto ... $tN $sN`). 1D textures are sampled as
   `FFC0_ID`, and FLAT flattened the coordinates, not the colours (Sega
   Bass Fishing's menu and sky; d3dtest "flat shading with a texture",
   STATUS.md).
+  Since 2026-11-17 the front ends do not rely on it: SHADE_MODEL FLAT
+  holds the interpolant at the provoking vertex's c / w, and the
+  perspective read gives c w_pixel / w_vertex (docs/hw/3d.md). Under
+  flat shading they mark COLOR0 and COLOR1 `IR_IOF_FLAT` (keys.h
+  `ffps_key.flat`, shader.h `sh_parse_opts.ps_flat`): flat inputs, last
+  in the layout, read with the flat interpolation mode, not counted in
+  `COLR_NR`.
 
 **Both:** `gpr_count` (`*_REG_ALLOC_TEMP`) = highest register + 1, at least
 4, and at least `fp_result_count` for fragment programs. Programs end with

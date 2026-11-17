@@ -214,6 +214,8 @@ void gl_ffmap_state(const struct gl_context *c, struct ff_d3d_state *s)
     for (k = 0; k < GL_CLIP_PLANES; k++)
         if ((c->st.en >> (GLC_CLIP_PLANE0 + k)) & 1) s->clip_plane_enable |= 1u << k;
     s->dither_enable = gl_on(c, GLC_DITHER) ? 1u : 0u;
+    /* GL_FLAT: the pixel program takes its colours as flat inputs (keys.h ffps_key.flat) */
+    s->shade_mode = c->st.shade_model == GL_FLAT ? FF_D3DSHADE_FLAT : FF_D3DSHADE_GOURAUD;
     s->rt_dither = c->dr && c->dr->d.color == GL_DRV_COLOR_B5G6R5 ? FFPS_DITHER_565 : FFPS_DITHER_NONE;
     /* the texture units are the stages, unit u stage u with TEXCOORDu and
      * sampler u (3.8.10: each unit takes the previous one's result, the

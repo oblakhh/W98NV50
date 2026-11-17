@@ -157,6 +157,7 @@ Constant-only state never enters a key.
 | `fog`, `fog_pos` | `D3DRS_FOGENABLE`, `FOGTABLEMODE`, VS kind and outputs (`ff_fog_mode`) | table modes win (depth from `FOG0` with the FF VS; `fog_pos` = depth from the fragment position behind an application VS); else FACTOR (FF VS, VS writing oFog, or a VS writing neither oFog nor oD1: `FOG0` reads 0 = fully fogged, W: Wine d3d8 `fog_with_shader_test`) or SPECALPHA (VS writing oD1 but not oFog, Wine's rule) |
 | `fog_abs` | OpenGL only: `ff_fog_distance` with `EYE_PLANE_ABSOLUTE` (GL's default) | 0 for Direct3D; only with a table mode from `FOG0` (not `fog_pos`) |
 | `dither` | `D3DRS_DITHERENABLE` and the render target's format (`rt_dither`, draw time; `ff_dither_mode`) | 0 unless DITHERENABLE is on and the target is 16 bpp (565, 555, 444); 32-bpp targets never dither (as NVIDIA's drivers of the time: their dither only applied below 8 bits a channel) |
+| `flat` | `D3DRS_SHADEMODE` = FLAT (`shade_mode`; `ff_flat_mode`); gl/ sets it from glShadeModel | COLOR0 and COLOR1 become flat inputs (`IR_IOF_FLAT`: the provoking vertex's values). Not SHADE_MODEL FLAT alone: it holds c / w of that vertex, and the perspective read gives c w_pixel / w_vertex (docs/hw/3d.md, 2026-11-17). Behind an application pixel shader: `sh_parse_opts.ps_flat` |
 | `ckey` | `D3DRS_COLORKEYENABLE` (DX5-7) and a source colour key on stage 0's texture (`tex_ckey`, draw time) | 1 only with both, stage 0 enabled and textured; then `st[0].tex` is set even if no argument reads the texture |
 
 ## 5. Formulas

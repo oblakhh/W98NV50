@@ -4,6 +4,7 @@
  * z, the scissor rows, faces, depth, stencil, blending, masks, clears, and
  * a context switch re-sending everything. */
 #include "gltest.h"
+#include "ir/ir.h"
 
 #define S3 NV50_SUBCH_3D
 static u32 m3(u32 mthd) { return F.last[S3][mthd / 4]; }
@@ -196,6 +197,21 @@ int main(void)
     draw();
     CHECK(m3(NV50_3D_SHADE_MODEL) == NV50_3D_SHADE_MODEL_FLAT && m3(NV50_3D_CULL_FACE_ENABLE) == 0);
     CHECK(m3(NV50_3D_POLYGON_MODE_FRONT) == GL_FILL && m3(NV50_3D_POLYGON_MODE_BACK) == GL_LINE);
+    /* GL_FLAT is the pixel program's: its key has `flat`, its colour inputs are flat inputs
+     * (keys.h ffps_key.flat: SHADE_MODEL FLAT alone gives c w_pixel / w_vertex) */
+    {
+        const struct gl_prog *fp = gl_scr.fp;
+        u32 k;
+        CHECK(fp && ((const struct ffps_key *)fp->key)->flat == 1);
+        for (k = 0; fp && k < fp->info.ninput; k++)
+            if (fp->info.in[k].sem == IR_SEM_COLOR) CHECK(fp->info.in[k].flat == 1);
+        G(ShadeModel)(GL_SMOOTH);
+        draw();
+        fp = gl_scr.fp;
+        CHECK(fp && ((const struct ffps_key *)fp->key)->flat == 0);
+        for (k = 0; fp && k < fp->info.ninput; k++)
+            if (fp->info.in[k].sem == IR_SEM_COLOR) CHECK(fp->info.in[k].flat == 0);
+    }
     G(ShadeModel)(GL_SMOOTH);
     G(PolygonMode)(GL_FRONT_AND_BACK, GL_FILL);
     /* depth: the mask, the function; no depth buffer, no test */

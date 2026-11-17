@@ -219,6 +219,7 @@ void gli_ShadeModel(struct gl_context *c, GLenum m)
         gl_error(c, GL_INVALID_ENUM);
         return;
     }
+    if (c->st.shade_model != m) c->dirty |= GL_D_PROG;   /* the pixel program's colour inputs: flat or not (ffmap.c) */
     c->st.shade_model = m;
     c->dirty |= GL_D_RAST;
 }

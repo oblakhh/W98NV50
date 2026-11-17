@@ -35,6 +35,7 @@ void ff_state_init(struct ff_d3d_state *s)
     s->specular_src = FF_D3DMCS_COLOR2;
     s->ambient_src = FF_D3DMCS_MATERIAL;
     s->emissive_src = FF_D3DMCS_MATERIAL;
+    s->shade_mode = FF_D3DSHADE_GOURAUD;
     for (i = 0; i < FF_MAX_STAGES; i++) {
         struct ff_tss *t = &s->tss[i];
         t->colorop = i ? FF_D3DTOP_DISABLE : FF_D3DTOP_MODULATE;
@@ -71,6 +72,7 @@ void ff_state_set_rs(struct ff_d3d_state *s, u32 rs, u32 v)
     case FF_D3DRS_POINTSCALEENABLE:        s->point_scale_enable = v; break;
     case FF_D3DRS_CLIPPLANEENABLE:         s->clip_plane_enable = v; break;
     case FF_D3DRS_DITHERENABLE:            s->dither_enable = v; break;
+    case FF_D3DRS_SHADEMODE:               s->shade_mode = v; break;
     case FF_D3DRS_COLORKEYENABLE:          s->colorkey_enable = v; break;
     default: break;                        /* constant-only or hardware state */
     }
@@ -258,6 +260,12 @@ static void build_ps(const struct ff_d3d_state *s, struct ffps_key *k)
     k->fog = (u8)ff_fog_mode(s);
     k->fog_pos = (u8)(k->fog >= FFPS_FOG_LINEAR && !s->vs_is_ff);
     k->dither = (u8)ff_dither_mode(s);
+    k->flat = (u8)ff_flat_mode(s);
+}
+
+u32 ff_flat_mode(const struct ff_d3d_state *s)
+{
+    return s->shade_mode == FF_D3DSHADE_FLAT ? 1u : 0u;
 }
 
 u32 ff_dither_mode(const struct ff_d3d_state *s)

@@ -663,6 +663,26 @@ or resolution.
   title's transitions Enter only skips ahead (the menu was not reached
   that way in three tries); in a game Esc asks "Exit to main menu?" in a
   Windows dialog.
+- **The water brighter and darker by triangle (ours, found 2026-11-16 by
+  the owner, fixed 2026-11-17)**: "seams/triangles" on the lake, a band
+  of it much brighter than the rest with a sharp diagonal edge
+  (`tmp/owner/bass-water-1.png`). The water strips are lit and drawn
+  with SHADEMODE FLAT; SHADE_MODEL FLAT holds a colour at the first
+  vertex's c / w, and the pixel program's perspective read made
+  c w_pixel / w_vertex of it (docs/hw/3d.md): each triangle brighter or
+  darker by how far its first vertex lies from the pixel, strongest near
+  the camera. Not a regression: the cause is as old as flat shading in
+  the HAL (the fix of 2026-11-13 moved the flattening from the texture
+  coordinates to the colours, where this error took its place), so the
+  water of 2026-11-13 had it too, and the white wedge under the boat of
+  that day's open point is the same thing. The HAL's pixel programs take
+  flat colour inputs since (`ffps_key.flat`, `ps_flat` behind a pixel
+  shader); d3dtest "flat shading, a different rhw at each vertex" and
+  the IDirect3DDevice3/2 scene of the same name fail on the HAL before
+  (1875 and 2484 pixels) and pass after. In the VM after the fix the
+  attract loop's lodge scene has an even lake (`tmp/glbugs/bass-03.png`,
+  2026-11-17); the fishing itself was not played again, the owner's look
+  is missing.
 - **Open** (docs/history/open-points-2026-11-13.md §2): a white wedge under the boat on the left of
   the boat attract scene (the water close to the camera?), and in the
   underwater scene a seam on the water surface where one triangle's texture
@@ -1665,6 +1685,82 @@ the demo's fights and the loading screen
 between loops with nothing missing or stretched
 (`tmp/gp/q3/sb-q3-sheet.png`). Not done: Wolfenstein, Unreal Tournament
 436 in screenshots, the i3.
+
+### The owner's findings of 2026-11-16 in Quake 2, Wolfenstein and Unreal Tournament (2026-11-17)
+
+Three drawing defects the owner saw through nv50gl.dll of 07b1abf
+(docs/hw/STATUS.md): two were the driver's and are fixed, one is the
+game's own picture. The scripts, logs and pictures are in the gitignored
+`tmp/glbugs/`. The owner's second look is missing.
+
+**Quake 2 3.14: water polygons too bright (ours, fixed).** Quake 2
+draws everything under `glShadeModel(GL_FLAT)` (GL_SetDefaultState) and
+its translucent water as triangle fans of subdivided 64-unit polygons
+with `GL_MODULATE` and one `glColor4f(i, i, i, 0.33 or 0.66)`
+(R_DrawAlphaSurfaces, EmitWaterPolys); the world's other polygons use
+`GL_REPLACE` and read no colour, the models `GL_SMOOTH`. Flat shading
+went through the 3D class's SHADE_MODEL FLAT, which holds a colour at
+the provoking vertex's c / w, and the pixel program's perspective read
+made c w_pixel / w_vertex of it (docs/hw/3d.md): a fan whose last
+vertices lie farther than the pixel came out darker and more
+transparent, one whose provoking vertex is nearer brighter, up to white
+and opaque, by fan and by triangle, changing with the view. Not the
+window, the size or the map: any water near the viewer shows it
+(`map mine1`, the spawn: the slime at the bottom of the picture in two
+bright wedges, `tmp/glbugs/q2-mine1-old-new.png`, the owner's build on
+the left). With the pixel programs' colours as flat inputs
+(`ffps_key.flat`) the same view is even. The seams along the blocks'
+edges in the owner's description are not judged separately: the
+per-vertex warp of the texture coordinates is Quake 2's own, the
+brightness steps between the fans were this defect. `demo1.dm2` (base2,
+about 60 s) passes no water; Quake 2 wants its CD in the drive
+(`tmp/iso/quake2.iso`, an Explorer window opens at the change).
+
+**Return to Castle Wolfenstein 1.0: bodies, cages and the skeleton
+"untextured" in escape1 (ours, fixed).** escape1.bsp has one fog volume
+(`textures/sfx/fog_crypt`, the only one in the maps looked at: escape2,
+village1, forest have none). A model inside it is drawn by
+RB_StageIteratorVertexLitTexture (tr_shade.c: every single-stage
+`rgbGen lightingDiffuse` shader, which the character shaders are): the
+colour, texture coordinate and position arrays enabled, then
+`glLockArraysEXT`, the textured draw, and RB_FogPass, which fills
+`tess.svars.colors` (the array just drawn from) with the fog's colour,
+calls `glColorPointer` with the same address and draws the fog texture
+blended over the model. gl/ kept the locked copy of an array while its
+pointer, size, type and stride were what they were, so the fog pass drew
+with the lighting's colours: the fog texture's alpha times the lit
+colour, a flat pale skin over the texture where the fog is dense (the
+bodies; the heads and caps higher in the volume less). gl*Pointer and
+glEnable/DisableClientState now drop a locked array's copy
+(gl/arrays.c; the extension leaves changed contents undefined, the
+engine relies on the pointer call, also in its dynamic light pass once
+a light). Quake III's fogged models take the same path. In the VM
+after the fix: the intro of escape1 with the doctor, the guards, the
+cage and the first room textured (`tmp/glbugs/wolf-c-sheet.png`,
+`wolf-d-sheet.png`); no stub, fault or `[E]` line.
+
+**Unreal Tournament 436: the black flicker of lit surfaces in the
+fly-by (the game's own).** Whole lightmapped surfaces go dark for single
+frames, in bursts (16 frames of 4096 with 40 or more of 3072 sampled
+cells black between two lit frames; an experiment build of nv50gl.dll
+read every 16th pixel of each frame back and compared three frames in
+a row). The same build recorded what the renderer uploads: in every
+such frame the lightmaps themselves are dark. The renderer re-sends each
+changed lightmap whole with `glTexSubImage2D` once a frame (11 to 32 of
+them a frame in the fly-by, 256 x 4 to 256 x 32 texels), and e.g. frame
+466 has texture 247's mean of R + G + B at 28 between 239 and 196,
+texture 205's at 0 between 150 and 118, frame 1061 texture 761's at 0
+between 183 and 188 (`tmp/glbugs/ut-lightmap-uploads.log`, the `UPL`
+lines). The lightmaps are computed by the game on the CPU; what the
+driver draws is what it was given. Ruled out on the way: waiting for
+the GPU after every upload (the same count), the locked arrays (none
+reused: the same count), the renderer's Z trick off (the same count),
+all-black uploads alone (no relation: the dark frames' lightmaps are
+dim, not all zero). At 60 frames a second a light that the game
+switches off for one frame at random is a hard flicker; whether the
+game's Direct3D renderer shows the same frames is not measured (it has
+no such instrument), and the owner's impression that OpenGL flickers
+more is not explained by anything found in gl/.
 
 ### Forced FSAA in the OpenGL games (phase 8 G11)
 

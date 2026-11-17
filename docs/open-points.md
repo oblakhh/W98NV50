@@ -46,10 +46,12 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
 - **Sega Bass Fishing, two scenes without a reference** (captures of
   2026-11-13, not in the repository): a white wedge under the boat on the
   left of the boat attract scene, and a seam in the underwater scene's
-  water surface where one triangle's texture is at another scale. Possibly
-  the game's own (no software renderer; the DX7 runtime offers no RGB
-  device in place of the HAL). To judge against a GeForce-era capture or
-  the Dreamcast original.
+  water surface where one triangle's texture is at another scale. The
+  wedge fits the flat-shading error fixed on 2026-11-17 (docs/compat.md
+  "Sega Bass Fishing"; to look at again), the texture seam does not.
+  Possibly the game's own (no software renderer; the DX7 runtime offers no
+  RGB device in place of the HAL). To judge against a GeForce-era capture
+  or the Dreamcast original.
 - **Deus Ex hang loading a saved game** (owner's sessions 2026-11-07 and
   2026-11-09): not reproduced headless on 2026-11-10 (4 loads of both
   saves, SB16 on). The game's thread blocks with the Win16 lock held; the
@@ -432,24 +434,25 @@ Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
 G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G11, G18,
 G21 and G22 (2026-11-16) left open:
 
-- **Three drawing defects the owner saw** (2026-11-16, docs/hw/STATUS.md;
-  nv50gl.dll of 07b1abf; no GL error, stub, fault or `[E]` line in any of
-  the runs; screenshots in the gitignored `tmp/owner/`). They block gates
-  8.1, 8.4 and 8.7; 8.2 is held until the first is understood.
-  - *Quake 2's water in a window* (`vid_fullscreen 0`, 640x480, demo1 on
-    base2): some translucent water polygons drawn opaque at full
-    brightness (`tmp/owner/q2-water.png`), and seams along the edges of
-    the water's 4-triangle blocks. Full screen 1024x768 on demo2 showed
-    neither (the owner): the window, the size or the map.
-  - *Return to Castle Wolfenstein's models without texture*: the bodies
-    of soldiers and guards, the cages and the skeleton in escape1 drawn
-    lit but untextured; heads, caps, weapons and the world textured
-    (`tmp/owner/wolf-white-*.png`). Already in G10's screenshots
-    (`tmp/g10hw/sp1-e1c-sheet.png`), so older than G18.
-  - *Unreal Tournament 436's black flicker*: a high-frequency black
-    flicker of light sources and lit objects in the intro fly-by, most
-    in the tunnel before the first left turn (OpenGL, two units). Not
-    caught in stills.
+- **The owner's second look at Quake 2, Wolfenstein and Unreal
+  Tournament** (gates 8.1, 8.2, 8.4, 8.7; docs/compat.md "The owner's
+  findings of 2026-11-16"): Quake 2's bright water polygons and
+  Wolfenstein's pale models in escape1's fog were the driver's and are
+  fixed (flat shading through flat pixel inputs; a locked array
+  specified again is copied again), seen right in the VM by screenshot,
+  not yet by the owner. Unreal Tournament's black flicker is in the
+  lightmaps the game uploads (dark for single frames); nothing in gl/
+  was found to add to it. Not measured: whether the game's Direct3D
+  renderer gets the same dark frames (an upload log in the HAL's TEXBLT
+  path would tell), which would settle the owner's impression that
+  OpenGL flickers more.
+- **Flat shading, what is not covered** (2026-11-17, docs/hw/3d.md):
+  flat lines and points under perspective have no scene of their own
+  (`basic/flat` draws them at w = 1); vertex fog rides in its own input
+  and stays interpolated under D3DSHADE_FLAT, as before (the reference
+  rasteriser's flat fog is not compared); the fixed-function pixel
+  programs double when a program switches the shade model with
+  otherwise equal state (a key bit).
 - **Unreal Tournament 2003's OpenGL renderer, what is not done or not
   looked at** (G22, docs/compat.md): the i3 (gate 8.9; the owner looked
   at the fly-by at 1x and 4x on 2026-11-16: right); a played match, the menus, other maps, a window, 16 bpp; its
