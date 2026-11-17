@@ -95,10 +95,11 @@ bindings and the Windows SDK `d3dhal.h`/`ddrawi.h` text,
     0x9 say so, its trace notes say vertex-buffer surfaces), what the
     runtime gains when the driver swaps (fewer copies?), and what it
     expects in `dwVertexLength` / `dwReqVertexBufSize` then.
-17. **Clear paths.** DX7: the DP2 `CLEAR` token only; neither `Clear2` nor
-    D3DCallbacks2's `Clear` is called (runtime.md §6). Open: DX8 and DX9
-    applications (Clear2 is registered and logs when called; no call is
-    recorded).
+17. **Clear paths.** *Settled for DX3 to DX8 (2026-11-17):* the DP2
+    `CLEAR` token only, from every interface: DX7, the DX6/DX5 viewports'
+    Clear2 and Clear, the DX3 viewport's Clear, D3D8 (runtime.md §5, §6);
+    neither `Clear2` nor D3DCallbacks2's `Clear` nor `SetRenderTarget` is
+    called. Open: a DX9 application's clear (none run with the log on).
 
 ## Surfaces and handles
 

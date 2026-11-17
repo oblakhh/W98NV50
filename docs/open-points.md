@@ -43,15 +43,6 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
   2026-11-13 (`docs/DESIGN.md`); the live copy is a snapshot. Decide
   whether to keep refreshing it at milestones or to retire it
   (reasoning in `docs/DESIGN.md`, "Where this document lives").
-- **Sega Bass Fishing, two scenes without a reference** (captures of
-  2026-11-13, not in the repository): a white wedge under the boat on the
-  left of the boat attract scene, and a seam in the underwater scene's
-  water surface where one triangle's texture is at another scale. The
-  wedge fits the flat-shading error fixed on 2026-11-17 (docs/compat.md
-  "Sega Bass Fishing"; to look at again), the texture seam does not.
-  Possibly the game's own (no software renderer; the DX7 runtime offers no
-  RGB device in place of the HAL). To judge against a GeForce-era capture
-  or the Dreamcast original.
 - **Deus Ex hang loading a saved game** (owner's sessions 2026-11-07 and
   2026-11-09): not reproduced headless on 2026-11-10 (4 loads of both
   saves, SB16 on). The game's thread blocks with the Win16 lock held; the
@@ -129,14 +120,14 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
 Also in this track:
 
 - **Fault answers not exercised** (item 12, docs/plans/seh-plan.md
-  section 13 item 10): no program run calls Clear2, Clear, SetRenderTarget,
-  GetDriverState or ContextDestroyAll (the runtimes send clears and
-  targets as DrawPrimitives2 tokens; ContextDestroyAll is DDHELP's after
-  a death), so their frames and answers were never driven by a fault;
-  DriverInit's and DllMain's frames are covered by the gates passing with
-  them, not by an injected fault. A DX5/DX6 game (Motorhead) or an
-  application that calls `IDirect3DDevice::Clear` on the DX3 interface
-  would reach Clear; `haltest fault arm 22 1` beside it.
+  section 13 item 10): Clear2, Clear and SetRenderTarget cannot be
+  reached (DirectX 9.0c's runtime sends the clears and targets of every
+  interface, the DX3 viewport's Clear included, as DrawPrimitives2
+  tokens; `d3dtest entries`, 2026-11-17), so their frames and answers are
+  untested by a fault; DriverInit's and DllMain's frames are covered by
+  the gates passing with them, not by an injected fault. GetDriverState
+  and ContextDestroyAll were driven by one on 2026-11-17
+  (docs/ddi/runtime.md section 10).
 - **3DMark2001 SE 0.2 % lower with the fault frame** (item 12,
   docs/compat.md, 2026-11-14): four pairs of runs, both orders, the frame
   lower in each (-0.14 to -0.27 %); its measured cost (4.2 ns an entry,
@@ -154,8 +145,9 @@ Also in this track:
 - **The census of games** (LockCensus, item 11 step 8): which entries a
   DX7 and a DX8 game of `tests/games.md` send without the Win16 lock
   (3DMark2001 SE's are in `docs/ddi/runtime.md` section 5), and
-  GetFlipStatus, Clear, Clear2, SetRenderTarget, GetDriverState, which no
-  run of 2026-11-14 called. The games need hands on the keyboard.
+  GetFlipStatus and GetDriverState, which no run of 2026-11-14 called
+  (Clear, Clear2 and SetRenderTarget are never called, 2026-11-17). The
+  games need hands on the keyboard.
 
 - **The VBIOS handover logged as an error**: every switch of a DOS box to
   full screen logs "[E] disp: 1 interrupt with bits we do not handle:

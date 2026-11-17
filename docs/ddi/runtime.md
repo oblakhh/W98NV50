@@ -339,6 +339,33 @@ What the software emulation does, as ddtest measured it against the HAL
   `IDirectDrawSurface::GetFlipStatus` reaches GetFlipStatus;
   `IDirect3DDevice8::ValidateDevice` reaches ValidateTextureStageState;
   D3D8's `CreateDevice` calls GetDriverInfo.
+- **What reaches the rarely called entries** (DirectX 9.0c's
+  D3DIM700.DLL, `d3dtest entries` and `d3dtest exitlive`, 2026-11-17):
+  - Clear, Clear2 and SetRenderTarget are not reached through any
+    interface: `IDirect3DDevice7::Clear` and `SetRenderTarget`,
+    `IDirect3DViewport3::Clear2` and `Clear` (background material),
+    `IDirect3DDevice3::SetRenderTarget`, `IDirect3DViewport2::Clear`,
+    `IDirect3DDevice2::SetRenderTarget` and the DX3 interface's
+    `IDirect3DViewport::Clear` (a device from the surface's
+    `QueryInterface(IID_IDirect3DHALDevice)`, ContextCreate interface 0)
+    all arrive as DP2 `CLEAR` and `SETRENDERTARGET` tokens, each clear
+    read back right; `SehTest` armed on each of the three entries fired
+    no fault. A driver that reports DrawPrimitives2 gets no other path.
+  - **GetDriverState is `IDirect3DDevice7::GetInfo`** for an id the
+    runtime does not answer itself: ids 1-3 (TEXTUREMANAGER,
+    D3DTEXTUREMANAGER, TEXTURING) return S_FALSE without a call into the
+    HAL; id 4 arrives as GetDriverState with `dwFlags` 4 and the
+    context's handle, and the HAL's DDERR_UNSUPPORTED comes back to the
+    application as E_FAIL (80004005).
+  - **ContextDestroyAll is DDHELP's cleanup of a DX7-family process that
+    ends with DirectDraw objects alive**: a DX7 device, its target and
+    DirectDraw left at ExitProcess (`d3dtest exitlive`) give DDHELP's
+    `ContextDestroyAll: pid <the process>, 1 contexts`, then
+    DestroyDDLocal; Sega Bass Fishing's own exit gives one with 0
+    contexts after its ContextDestroy. A process that releases
+    everything (`d3dtest entries`) gets none. A D3D8 process terminated
+    with a device alive (`haltest role d3d8`, `nvremote kill --hard`)
+    gets DDHELP's ContextDestroy of its context instead.
 - **The D3D8 runtime hands a state block over whole**: STATESET BEGIN,
   the recorded states and END arrive in one DrawPrimitives2 batch at
   EndStateBlock, whatever happened between BeginStateBlock and
@@ -413,7 +440,8 @@ What the software emulation does, as ddtest measured it against the HAL
   POINTS, LINELIST, LINELIST_IMM, TRIANGLESTRIP, TRIANGLEFAN_IMM,
   INDEXEDTRIANGLELIST2; all sized by the DDK layouts.
 - **Clear** arrives as a DP2 `CLEAR` token; `Clear2` is not called, nor
-  D3DCallbacks2's `Clear` (2026-11-03).
+  D3DCallbacks2's `Clear` (2026-11-03); the same through the DX6, DX5
+  and DX3 interfaces' viewport clears (2026-11-17, section 5).
 - **No throttling**: without drawing, Boids made 188,735 DrawPrimitives2
   calls (10.8 million draw tokens) in about 20 s windowed.
 - **The plain HAL device gets no SETTRANSFORM**, even for untransformed
@@ -741,10 +769,20 @@ observed: a DX8-level driver announces no query types and none arrived.
   | ValidateTextureStageState | DDERR_GENERIC | `ValidateDevice` 80004005; the next pictures right |
   | CreateSurface, Blt, Lock, Flip, GetFlipStatus, WaitForVerticalBlank, GetScanLine | DDERR_GENERIC | that call returns DDERR_GENERIC (80004005); the next calls work |
   | DestroySurface | DDERR_GENERIC | nothing (`Release` returns 0); inside a mode change, SetDisplayMode succeeds |
+  | GetDriverState (`d3dtest entries`, 2026-11-17) | DDERR_GENERIC | `GetInfo` E_FAIL (80004005), as without the fault; the next calls and clears right |
+  | ContextDestroyAll (DDHELP's, after `d3dtest exitlive`, 2026-11-17) | the process's slots freed, DD_OK | nothing: DestroyDDLocal follows, the next programs run (`d3dtest entries` 0 failures); a later process with the same pid gets its own context alone |
 
-  Not reached by any program run: Clear2 and Clear and SetRenderTarget
-  (the DX5 to DX8 runtimes send clears and targets as DrawPrimitives2
-  tokens; `d3dtest legacy` too), GetDriverState, ContextDestroyAll.
+  Not reachable (section 5, 2026-11-17): Clear2, Clear and
+  SetRenderTarget; a driver that reports DrawPrimitives2 gets clears and
+  targets of every interface, DX3 to DX8, as DrawPrimitives2 tokens.
+- **A faulted ContextDestroyAll left the process's contexts** (2026-11-17,
+  the answer DDERR_GENERIC of 2026-11-14): DDHELP does not call again,
+  so the slot stayed until a later process that got the same pid had its
+  own ContextDestroyAll (`pid fffd9c13, 2 contexts`); with another pid
+  it stays for good, and 32 such slots would refuse every ContextCreate.
+  Since then the answer frees every slot of the pid, as ContextDestroy's
+  frees its slot (`FAULT: ContextDestroyAll's answer: pid fffd0f99, 1
+  contexts freed`; the next process with that pid: `1 contexts`).
 - **Neither runtime destroys a surface whose creation failed, nor one
   whose DestroySurface failed** (2026-11-14): after a failed
   CreateSurfaceEx (a DX7 mipmapped texture, four levels; a D3D8

@@ -63,7 +63,7 @@ unless a section says otherwise.
 | Unreal Tournament GOTY | DX6/7 | runs | [Unreal Tournament](#unreal-tournament-goty) |
 | Deus Ex v1.112fm | DX7 (3) | runs; owner's load hang open | [Deus Ex](#deus-ex-v1112fm) |
 | Motorhead (patch p3.1) | DX5 (1) | runs | [Motorhead](#motorhead) |
-| Sega Bass Fishing | DX6 per the trace (3) | runs; two scenes unjudged | [Sega Bass Fishing](#sega-bass-fishing) |
+| Sega Bass Fishing | DX6 per the trace (3) | runs; the attract loop right since the flat-shading fix | [Sega Bass Fishing](#sega-bass-fishing) |
 | Dink Smallwood 1.08 | DirectDraw | runs | [Dink Smallwood](#dink-smallwood-108) |
 | Max Payne v1.05 | DX8 (4) | runs | [Max Payne](#max-payne-v105) |
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
@@ -610,7 +610,8 @@ card.
 
 ## Sega Bass Fishing
 
-**State: runs; two scenes have no reference to judge them by.**
+**State: runs; the attract loop's scenes are right (2026-11-17); the
+fishing after the flat-shading fix awaits the owner's look.**
 Activision Value, 1999; installed at `E:\Sega Bass Fishing`, no CD needed.
 `Config.exe` offers only the controller and the music source, no renderer
 or resolution.
@@ -656,13 +657,21 @@ or resolution.
   menu over its lake picture with the 3D boat, Arcade mode's area select,
   the lure selection and the fishing at the lodge with the HUD (captures
   not in the repository).
-- **Steering**: keys through QEMU's `sendkey` (DirectInput). Enter during
-  the first attract loop's 3D scenes (they say PRESS START BUTTON, about
-  60-90 s after the start) opens the menu; in the menu Enter picks the item
-  and EXIT is the last one; in the "how to use the lures" loop and at the
-  title's transitions Enter only skips ahead (the menu was not reached
-  that way in three tries); in a game Esc asks "Exit to main menu?" in a
-  Windows dialog.
+- **Steering**: keys through QEMU's `sendkey` (DirectInput). The attract
+  loop runs the Activision and Sega logos, the 3D scenes (lodge, boat,
+  underwater, the fish, the cast; PRESS START BUTTON), the title, the "how
+  to use the lures" pages, the ranking, the title again, and starts over
+  at the Sega logo after about four minutes. Enter in a 3D scene skips to
+  the next one and, at the end of them, to the title; Enter on a title
+  reached that way opens the menu (ARCADE, ORIGINAL, PRACTICE, OPTIONS,
+  EXIT). On a title reached from the "how to use" pages Enter only skips
+  ahead, and Esc in the attract loop does nothing. In the menu some arrow
+  presses get lost (the game polls): check the brighter item by a
+  screenshot before Enter. EXIT ends the game cleanly, the desktop's mode
+  back, `Bass_fishing` rewritten with the same bytes (2026-11-17). In a
+  game or the area select Esc asks "Exit to main menu?" in a Windows
+  dialog; after its Yes the title ignored Enter until the next round of
+  3D scenes (2026-11-17).
 - **The water brighter and darker by triangle (ours, found 2026-11-16 by
   the owner, fixed 2026-11-17)**: "seams/triangles" on the lake, a band
   of it much brighter than the rest with a sharp diagonal edge
@@ -683,12 +692,20 @@ or resolution.
   attract loop's lodge scene has an even lake (`tmp/glbugs/bass-03.png`,
   2026-11-17); the fishing itself was not played again, the owner's look
   is missing.
-- **Open** (docs/history/open-points-2026-11-13.md §2): a white wedge under the boat on the left of
-  the boat attract scene (the water close to the camera?), and in the
-  underwater scene a seam on the water surface where one triangle's texture
-  is at another scale. Possibly the game's own: it has no software
-  renderer and the DX7 runtime cannot give it the RGB device (runtime.md
-  §7). To judge against a GeForce-era capture or the Dreamcast original.
+- **The white wedge under the boat and the seam in the underwater
+  water surface (2026-11-13's two unjudged scenes; ours, gone since the
+  fix of 2026-11-17)**: on the build of eb4c0c1, two passes of the
+  attract loop (screenshots through nvagent every 2 s, 2026-11-17,
+  `tmp/bassA/`, not in the repository) show the boat scene with the
+  lake even under and beside the hull, where the capture of 2026-11-13
+  (`attract-boat-after.png`) had a white wedge left of the boat, and the
+  underwater scene's surface one continuous texture shrinking toward the
+  horizon, where that day's capture had a band whose texture was at
+  another scale; the same camera positions. The game is unchanged, so
+  both were the HAL's. The wedge is the flat-shading error above (the
+  water strips are FLAT and lit); that the seam went with the same fix
+  fits (each triangle of the surface brighter or darker by its own first
+  vertex) but is not proven by more than the pictures.
 
 ## Dink Smallwood 1.08
 
