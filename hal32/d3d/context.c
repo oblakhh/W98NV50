@@ -132,6 +132,22 @@ static void ctx_free_after_fault(ULONG_PTR id)
 }
 #define HAL_FAULT_CTXDESTROY { ctx_free_after_fault(d->dwhContext); HAL_FAULT_RV(ddrval, DD_OK) }
 
+/* ContextDestroyAll's (the same reason: DDHELP calls it once for a process
+ * that left DirectDraw without releasing its devices, and never again; a
+ * faulted call left the process's slots until a later process got its pid,
+ * 2026-11-17): every slot of the pid freed, DD_OK */
+static void ctx_free_pid_after_fault(DWORD pid)
+{
+    DWORD i, n = 0;
+    for (i = 0; i < MAX_CTX; i++)
+        if (ctxs[i].id && ctxs[i].pid == pid) {
+            ctx_free_after_fault(ctxs[i].id);
+            n++;
+        }
+    hal_log("FAULT: ContextDestroyAll's answer: pid %lx, %lu contexts freed", pid, n);
+}
+#define HAL_FAULT_CTXDESTROYALL { ctx_free_pid_after_fault(d->dwPID); HAL_FAULT_RV(ddrval, DD_OK) }
+
 static void log_surface(const char *what, LPDDRAWI_DDRAWSURFACE_LCL s)
 {
     LPDDRAWI_DDRAWSURFACE_GBL g;
@@ -257,7 +273,7 @@ static DWORD ContextDestroy32_body(LPD3DHAL_CONTEXTDESTROYDATA d)
 }
 
 static DWORD ContextDestroyAll32_body(LPD3DHAL_CONTEXTDESTROYALLDATA d);
-HAL_ENTRY(, ContextDestroyAll32, LPD3DHAL_CONTEXTDESTROYALLDATA, "ContextDestroyAll", 20, HAL_FAULT_D3D)
+HAL_ENTRY(, ContextDestroyAll32, LPD3DHAL_CONTEXTDESTROYALLDATA, "ContextDestroyAll", 20, HAL_FAULT_CTXDESTROYALL)
 static DWORD ContextDestroyAll32_in(LPD3DHAL_CONTEXTDESTROYALLDATA d, DWORD *save)
 {
     DWORD r;

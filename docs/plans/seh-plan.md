@@ -191,7 +191,7 @@ fault: the value in the data's result field, and the return value.
 | 17 | DestroyDDLocal | GUID_Miscellaneous2Callbacks | `ddRVal` | same |
 | 18 | ContextCreate | D3DHAL_CALLBACKS | `ddrval` | `DDERR_GENERIC`, HANDLED |
 | 19 | ContextDestroy | D3DHAL_CALLBACKS | `ddrval` | the slot freed if it is still there (`id = 0`, `d3d_decl_forget`), `DD_OK`, HANDLED |
-| 20 | ContextDestroyAll | D3DHAL_CALLBACKS | `ddrval` | `DDERR_GENERIC`, HANDLED |
+| 20 | ContextDestroyAll | D3DHAL_CALLBACKS | `ddrval` | every slot of `dwPID` freed (as 19), `DD_OK`, HANDLED (since 2026-11-17; section 13 item 10) |
 | 21 | SetRenderTarget | D3DHAL_CALLBACKS2 | `ddrval` | same |
 | 22 | Clear | D3DHAL_CALLBACKS2 | `ddrval` | same |
 | 23 | Clear2 | D3DHAL_CALLBACKS3 | `ddrval` | same |
@@ -647,8 +647,21 @@ section 8 did not arise.
 10. **Not reached by any program**: Clear2, Clear, SetRenderTarget
     (the runtimes send clears and targets as DrawPrimitives2 tokens;
     `d3dtest legacy` too), GetDriverState, ContextDestroyAll. DriverInit
-    and DllMain cannot be armed before they run (as planned). Open point
-    in `docs/open-points.md` section 2.
+    and DllMain cannot be armed before they run (as planned).
+    2026-11-17 (`d3dtest entries`, `d3dtest exitlive`; docs/ddi/runtime.md
+    sections 5 and 10): GetDriverState is reached by
+    `IDirect3DDevice7::GetInfo(4)` and its fault answer is right (GetInfo
+    E_FAIL as without the fault, the next calls right);
+    ContextDestroyAll is DDHELP's for a DX7 process that exits with its
+    device alive, and its answer DDERR_GENERIC left the process's
+    contexts in the table (DDHELP does not call again; 32 such slots
+    would refuse every ContextCreate): the answer now frees the pid's
+    slots and returns DD_OK, as ContextDestroy's (`fault arm 20 1 0 1
+    <DDHELP>` + `d3dtest exitlive`: "1 contexts freed", the next process
+    with the same pid finds only its own). Clear, Clear2 and
+    SetRenderTarget are not reachable at all: every interface from DX3's
+    viewport Clear to DX7's SetRenderTarget arrives as DP2 tokens, and
+    `SehTest` armed on each fired nothing.
 11. **What applications see** (the question of section 11's table): a
     D3D8 device goes on after a failed DrawPrimitives2 (that frame's
     Present D3DERR_DRIVERINTERNALERROR, the next 29 frames right), so
