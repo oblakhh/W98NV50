@@ -61,7 +61,7 @@ unless a section says otherwise.
 | 3DMark2001 SE | DX8.1 (4) | runs, all 17 tests | [3DMark2001 SE](#3dmark2001-se) |
 | 3DMark03, Far Cry, Half-Life 2, 3DMark05/06 | DX9 | out of scope | [DX9 titles](#dx9-titles) |
 | Unreal Tournament GOTY | DX6/7 | runs | [Unreal Tournament](#unreal-tournament-goty) |
-| Deus Ex v1.112fm | DX7 (3) | runs; owner's load hang open | [Deus Ex](#deus-ex-v1112fm) |
+| Deus Ex v1.112fm | DX7 (3) | runs; the load "hang" was the VM's PIO disk (DMA since 2026-11-18) | [Deus Ex](#deus-ex-v1112fm) |
 | Motorhead (patch p3.1) | DX5 (1) | runs | [Motorhead](#motorhead) |
 | Sega Bass Fishing | DX6 per the trace (3) | runs; the attract loop right since the flat-shading fix | [Sega Bass Fishing](#sega-bass-fishing) |
 | Dink Smallwood 1.08 | DirectDraw | runs | [Dink Smallwood](#dink-smallwood-108) |
@@ -424,9 +424,23 @@ OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18).
 
 ## Deus Ex (v1.112fm)
 
-**State: loads and plays; the owner's two hangs at "LOADING" are not
-reproduced and not explained.** Unreal engine, D3DDrv renderer, a DX7
-application (ContextCreate interface 3).
+**State: loads and plays; the owner's "hangs" at "LOADING" were the
+VM's disk in PIO mode (settled 2026-11-17).** Unreal engine, D3DDrv
+renderer, a DX7 application (ContextCreate interface 3).
+
+- **2026-11-17 (owner, the build of 2439a43)**: the load of the owner's
+  save looked hung again, with the music playing, and finished after a
+  long time; later loads at 16 and at 32 bpp came at once but played at
+  about 10 frames a second for a minute (the HAL's flip statistics: 600
+  flips in 58 s). A sampling profile (`tools/vm/eipsample.py`) of that
+  minute: 97-99 % of the guest's time in ring 0 at one instruction,
+  `rep outsw` in the IDE driver, the disk written by PIO. Loading a game
+  copies the save (8 MB here) into `Save\Current`; at PIO speed (about
+  1 MB a minute, docs/environment.md 5.18) the first copy is the
+  "hang", and Windows' write-behind of a cached copy is the slow minute.
+  The owner switched the guest's disks to DMA (Device Manager, 2026-11-18):
+  the loads and the play after them are normal. Not the display driver:
+  the HAL kept flipping during the load and logged nothing unusual.
 
 - **2026-11-07 (owner, at 1024x768x32)**: hung at "LOADING" when loading a
   saved game. The system stayed up: the guest CPU idled in the APM BIOS

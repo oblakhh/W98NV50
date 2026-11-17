@@ -1141,9 +1141,15 @@ the host cannot reach the guest except through a `hostfwd`.
 
 ### 5.18 What the VM costs: speed and clocks
 
-- **The guest's IDE disk runs in PIO mode**: installing 3DMark2000 wrote
-  about 1 MB a minute (`rep outsw` to port 0x1F0, QEMU mostly idle). Fine
-  for drivers, slow for large installs (open-points.md §7).
+- **The guest's IDE disks use DMA** since 2026-11-18 (the owner: Device
+  Manager > Disk drives > each disk > Settings > DMA, restart). Before,
+  they ran in PIO mode: installing 3DMark2000 wrote about 1 MB a minute
+  (`rep outsw` to port 0x1F0), and Deus Ex's copy of a loaded save (8 MB
+  into `Save\Current`) looked like a hang (docs/compat.md). With DMA an
+  8 MB `nvremote put` takes 0.67 s to C: and 0.69 s to E: (about
+  13 MB/s, the agent's network path included; Windows' write-behind may
+  hide part of the disk time). A new guest install needs the checkboxes
+  set again.
 - **Guest clocks run slow under load.** On an idle guest QPC,
   `timeGetTime` and `GetTickCount` agree (3001 ms by QPC, 3002 by the
   others) and the head's line counter wraps 60 times per QPC second. Under

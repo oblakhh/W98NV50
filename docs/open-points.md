@@ -43,14 +43,6 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
   2026-11-13 (`docs/DESIGN.md`); the live copy is a snapshot. Decide
   whether to keep refreshing it at milestones or to retire it
   (reasoning in `docs/DESIGN.md`, "Where this document lives").
-- **Deus Ex hang loading a saved game** (owner's sessions 2026-11-07 and
-  2026-11-09): not reproduced headless on 2026-11-10 (4 loads of both
-  saves, SB16 on). The game's thread blocks with the Win16 lock held; the
-  trace's last HAL lines are the menu's flips, no level texture was ever
-  created, and the `SwitchToBgnd` at the end of the trace is the owner's
-  Ctrl+Alt+Del after the hang. Next: with the owner present, the same save,
-  `UseSound=False` in DeusEx.ini, then with the host input detached
-  (`tools/vm/vm-input.sh`).
 
 ## 2. Stabilisation (the current track)
 
@@ -837,9 +829,5 @@ G21 and G22 (2026-11-16) left open:
   guest's network client and PCnet driver. Gain is modest (driver changes
   need a guest reboot; tools come by ISO); do it when file exchange needs
   it.
-- **The guest's IDE disk runs in PIO mode**: installing 3DMark2000 wrote
-  at about 1 MB a minute (`rep outsw` to port 0x1F0, QEMU mostly idle).
-  Worth checking the IDE driver's DMA mode or another disk controller in
-  `tools/vm/run-win98.sh`.
 - **The null-modem link** for the bare-metal PC is untried
   (`docs/environment.md`).
