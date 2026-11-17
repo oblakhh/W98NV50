@@ -17,9 +17,8 @@ gates 8.0-8.9. **Paused by the owner on 2026-11-17** with gates 8.0-8.4
 and 8.7 passed (`docs/roadmap.md`); the next phase is not chosen yet.
 Stabilisation before it is done (the HAL lock, SEH crash
 protection, the DOS box, the display recovery ladder, the smaller open
-points the owner approved on 2026-11-15) except the PDISPLAY-reset
-measurement M1/M2 (`docs/plans/display-recovery-plan.md` 12.3), kept for
-a session with the owner at the screen. Direct3D ended at the full DX8.1 level (phase 6, passed
+points the owner approved on 2026-11-15); the PDISPLAY-reset measurement
+M1/M2 ran on 2026-11-18 (M1 yes, M2 no: rung 3 stays off). Direct3D ended at the full DX8.1 level (phase 6, passed
 2026-11-07); native modesetting and the driver tab are done and in use. Bare-metal testing is unblocked:
 card A sits in the i3 540 PC since 2026-11-14 (`docs/hw/card.md`).
 

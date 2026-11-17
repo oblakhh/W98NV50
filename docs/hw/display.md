@@ -854,6 +854,29 @@ makes the edges exact), 2026-11-08:
 
 ### Recovering a wedged engine
 
+- **The PDISPLAY reset (nouveau's 0x3c3 sequence, `nv50tool disp-reset`)
+  frees a core channel busy for good, but a mode set after it fails**
+  (card B from Linux, 2026-11-18, the owner at the EIZO; the display
+  recovery plan's M1 and M2; logs and dumps in the gitignored
+  `tmp/m12/`). A `disp-set --skip-super 1` left the engine in E5
+  (0x610200 `8f0d0008`, 0x610030 `800002b0`). `disp-reset` cleared it:
+  0x610200 `48000008`, 0x610030 0, 0x6194e8 0, 0x610010 1, INTR_1 0
+  (M1: yes). The next `disp-set` brought the core channel up
+  (`c909001b` for 2844 us, then `490a001b`) and it errored at once: ERROR
+  3 RESERVED_METHOD on method 0x0080 (UPDATE), 154 error interrupts, no
+  supervisor, no picture (M2: no). The reset puts 351 registers of
+  0x610000-0x61ffff at values other than a good state's (heads, SORs,
+  VPLLs 0x614100/0x614900, 0x619xxx, 0x61cxxx). Writing back the groups
+  of the 2026-11-08 comparison (0x610080, 0x610600-0x61063c,
+  0x610740-0x6107f4, 0x610ac0/c4, 0x61c704-0x61c7fc, 0x61cf04-0x61cffc;
+  191 registers) moved the error to method 0x0780; writing back all 340
+  differing registers from 0x610300 up did the same. `nv50tool --force
+  post` (the VBIOS's init tables and display scripts, 437 opcodes)
+  recovered it: the next set ran its three stages and the picture came
+  back. So what the reset loses is restored by the VBIOS's scripts, not
+  by register values alone; which script part (the display scripts
+  without the memory and clock init would be usable under a running
+  Windows) is not measured.
 - **From the state a FULL release leaves on Linux**: a later `native-set`
   found 0x6194e8 = 0x803, INTR_1 bit 8, the core channel active
   (`0x0d07001b`) and head 0 at 800x525; the handover ran, our core channel

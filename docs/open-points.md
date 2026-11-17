@@ -168,8 +168,10 @@ Also in this track:
   in a static VxD's Sys_Critical_Init, before interrupts are on. Not
   tried: "Restart in MS-DOS mode" (which messages arrive), and the i3 (a
   PC's reset clears the card; the quiesce runs there all the same).
-  Still to run from docs/plans/display-recovery-plan.md: 12.3 (M1, M2:
-  the PDISPLAY reset, with the owner at the screen), then VM 11.6; the
+  12.3 ran on 2026-11-18 (M1 yes, M2 no: after the PDISPLAY reset only
+  the VBIOS's scripts bring the picture back, docs/hw/display.md); rung 3
+  stays off. Open: whether the display scripts alone (without the memory
+  and clock init) restore it. Still to run: VM 11.6; the
   early take does not kill a set under Linux, so rung 1 after it is
   measured in the VM only.
 

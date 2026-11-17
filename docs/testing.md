@@ -312,7 +312,7 @@ header comment of `tools/linux/nv50tool.c` and its usage line.
 | --- | --- | --- |
 | `info` | open the card, print BOOT0, chipset, VRAM, BAR1 | no |
 | `peek <off> [n]` | read n BAR0 registers | no |
-| `poke <off> <val>` | write a register | yes; only for a step a nouveau line or an envytools document backs, written down |
+| `poke <off> <val> [<off> <val>]...` | write registers, the pairs in order in one open of the card (one open takes about 2 s) | yes; only for a step a nouveau line or an envytools document backs, written down |
 | `dump <file>` | the PMC, PBUS, PFIFO, PTIMER, PFB, PGRAPH, PDISPLAY ranges in the format of the nouveau dumps in `ref/dumps/` | no |
 | `rom <file>` | the 64 KB VBIOS shadow at PROM (environment.md 5.8) | no |
 | `clocks [--rom f]` | the PLLs as set and the VBIOS performance levels | no |

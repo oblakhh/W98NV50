@@ -161,10 +161,15 @@ static int cmd_peek(int argc, char **argv)
     return 0;
 }
 
+/* poke ADDR VALUE [ADDR VALUE]...: the pairs written in order, in one open
+ * of the card (one open takes about 2 s; the display recovery plan's M2
+ * writes back register groups, 2026-11-18). */
 static int cmd_poke(int argc, char **argv)
 {
-    if (argc < 2) return 2;
-    nv_wr32(&core, (u32)strtoul(argv[0], NULL, 16), (u32)strtoul(argv[1], NULL, 16));
+    int i;
+    if (argc < 2 || (argc & 1)) return 2;
+    for (i = 0; i + 1 < argc; i += 2)
+        nv_wr32(&core, (u32)strtoul(argv[i], NULL, 16), (u32)strtoul(argv[i + 1], NULL, 16));
     return 0;
 }
 
@@ -1520,7 +1525,7 @@ int main(int argc, char **argv)
     }
     argc = j;
     if (argc < 2) {
-        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
+        fprintf(stderr, "usage: nv50tool [--force] info|clocks [--rom f]|peek|poke a v [a v]...|dump|rom|therm [auto|fixed N|vbios] [s]|vram-test|vbe-fb|storm-state|init|chan-test|fill-test|copy-test|sysmem-test|stress|bios-trace [--rom f]|post|disp-probe [--save f]|disp-state|disp-reset|disp-init [--dump f] [--hold s]|native-set [--primary 1|2] [--secondary on|off] [--scale1 m] [--scale2 m] [--refresh N|optimal] [--src WxH] [--bpp 8|32] [--hold s] [--release leave|fini|full]|disp-ports|disp-set [--out N[,M]] [--load-detect] [--src WxH] [--scale none|centre|full|aspect] [--mode WxH] [--fill bars|grey|white|black] [--overscan RRGGBB] [--hold s] [--dump f] [--cycles N] [--keep] [--fail-init N] [--skip-super N] [--bpp 8|32] [--lut ramp|inv] [--cursor quad|arrow|ibeam|mixed|colour] [--curs-at X,Y] [--curs-comp alpha|premult|xor] [--curs-size 32|64] [--curs-walk] [--no-cursor] ...; recovery tests: [--fail-init N] [--skip-super N] [--fail-set N] [--early-take] [--stick-intr] [--fallback 0|1|2]\n");
         return 2;
     }
     if (getenv("NV50_DEBUG")) os_log_set_level(OS_LOG_DBG);

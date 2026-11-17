@@ -548,7 +548,8 @@ VM's POST"). 12.4 found item 1's cause outside the engine (a pending
 interrupt with PMC_INTR_EN left on); `DispTest` kind 6 was not needed,
 the storm guard is not in that path. 12.2's stage choice is `nv50tool
 --skip-super-at 2|3`, its single failing init `--fail-init-count 1`.
-12.3 is not run.
+12.3 ran on 2026-11-18 (the owner at the EIZO): M1 yes, M2 no
+(`docs/hw/display.md`, "Recovering a wedged engine"); rung 3 stays off.
 
 `make hw-test` first (a card nothing has used since the host booted, or
 after the recovery of `docs/environment.md` 4.5; never while the VM
@@ -606,8 +607,8 @@ unexplained and is closed on the inventory alone (section 15).
 
 | # | Question | Where | Decides |
 | --- | --- | --- | --- |
-| M1 | Does PMC_ENABLE bit 30 (nouveau's 0x3c3 sequence) clear a core channel busy for good? | Linux, 12.3 | whether rung 3 exists |
-| M2 | Does a native set after it show a picture, and if not, which of the registers of the 2026-11-08 diff make it | Linux, 12.3 | whether rung 3 ends in a desktop or only in a quiet engine |
+| M1 | Does PMC_ENABLE bit 30 (nouveau's 0x3c3 sequence) clear a core channel busy for good? | Linux, 12.3 | whether rung 3 exists. **Yes** (2026-11-18: 0x610200 `8f0d0008` -> `48000008`) |
+| M2 | Does a native set after it show a picture, and if not, which of the registers of the 2026-11-08 diff make it | Linux, 12.3 | whether rung 3 ends in a desktop or only in a quiet engine. **No picture** (2026-11-18: RESERVED_METHOD at 0x0080; with the diff's groups or all 340 differing registers written back, at 0x0780); a POST (init tables and display scripts) brings it back. Open: whether the display scripts alone do |
 | M3 | After two failed sets: 4F02's answer, the picture and the shutdown for `DispFallback` 0 (re-init, LEAVE), 1 (FULL), 2 (LEAVE as it is) | VM 11.4, then the i3 | item 2's proposal; the default |
 | M4 | In the failing case of M3: the trace of 0x610200, 0x6194e8, 0x610024, 0x610030 during the 4F02 (`xp` every 2.6 ms, as on 2026-11-08), and 4F02 for 640x480 (0x101, 0x111, 0x112) and 800x600 after the 014F | VM | whether the VBIOS fails at the channel (section 6) or refuses the mode (EDID, 2026-11-06); whether nv50.drv should try a smaller VBE mode |
 | M5 | After M1's reset inside the VM (`DispTest` extension, only if M1 passes): does the VBIOS's 4F02 and its mode 3 work | VM | whether give-up C can end in a VBE desktop and a clean shutdown |
