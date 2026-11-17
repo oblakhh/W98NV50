@@ -90,7 +90,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `extract-ctxprog.sh`, `ctxprog/` (`harness.c`, `shim/`, `nouveau/` verbatim with `SOURCE`) | the NV92 context program from nouveau's generator | current | keep | `make gen-ctxprog`; `--check` in `make test` |
 | `mmt2trace.py` | MMIO traces: convert nouveau's, normalise ours, compare, check, update, srccheck | current | keep | `make test`, `make gen-traces` |
 | `nvapeek2dump.py` | `nvapeek` output to `nv50tool dump` format | current | keep | `nouveau-dump.sh` |
-| `nvbios_fixture.py` | the VBIOS init-script listing as a test fixture | current (one run per ROM) | keep | regenerates `core/tests/bios/gts250-scripts.txt`, which itself is to be replaced by a synthetic ROM before the repository goes public |
+| `nvbios_fixture.py` | the VBIOS init-script listing as a test fixture | current | keep | `make gen-bios`: the committed listing of `test_bios`'s synthetic ROM (`core/tests/bios/synthetic-scripts.txt`); `test_bios` runs it at test time on a card ROM's nvbios output (no card listing is committed) |
 | `d3dasm.c`, `d3dasm.h` | a D3D shader assembler for tests (host) | current | keep | shader tests, `shader-gpu`, d3d8test's build-time shaders |
 | `ddi_layout_check.sh` | `make ddi-check`, and `--layout-only` in `make test` | current | keep | |
 | `drv16_layout_check.py` | `make drv16-check` | current | keep | |
@@ -178,7 +178,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `hw-test` | the card tests (testing.md 2.2) | current | keep | |
 | `watcom-check` | toolchain.md's Watcom facts | current | keep | part of `test` |
 | `mingw-check` | the DLL recipe and import audit | current | keep | part of `test`; the provisional deny list went 2026-11-14 |
-| `gen`, `gen-ctxprog`, `gen-gl` | regenerate the register headers, the context program, the GL entry table | current | keep | |
+| `gen`, `gen-ctxprog`, `gen-gl`, `gen-bios` | regenerate the register headers, the context program, the GL entry table, the synthetic ROM's nvbios listing | current | keep | `gen-bios` needs `ref/envytools` built |
 | `gen-stale` | the committed headers equal a fresh generation | current | keep | part of `test` |
 | `gen-traces` | rewrite the golden MMIO traces | current | keep | |
 | `gen-check`, `shader-hw-check`, `ddi-check`, `drv16-check` | cross-checks against `ref/` | current | keep | build.md |

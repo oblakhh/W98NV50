@@ -37,8 +37,7 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
   reproduce with an upstream Open Watcom 1.9 build first); QuickInstall's
   El Torito loader dividing by zero under SeaBIOS (ready).
 - **Public release** (`docs/public-release.md`): the items marked "for
-  the owner" there, in particular `core/tests/bios/gts250-scripts.txt`
-  (swap for the synthetic ROM) and the `ref/` policy.
+  the owner" there, in particular the `ref/` policy.
 - **Live design doc**: the repository is the source of truth since
   2026-11-13 (`docs/DESIGN.md`); the live copy is a snapshot. Decide
   whether to keep refreshing it at milestones or to retire it

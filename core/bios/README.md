@@ -36,11 +36,15 @@ exercising every ported opcode on the fake BAR0 with each write checked;
 the refusal path; the PLL calculator against the VPLL coefficients nouveau
 programmed on the card (ref/dumps 0x614104/0x614108 at 65000 kHz). With the
 card's ROM (`$VM_DIR/gts250.rom`, not committed; `NV50_TEST_ROM` to point
-elsewhere; skipped with a message when absent): every script, subroutine
-and display script dry-run against `core/tests/bios/gts250-scripts.txt`,
-the nvbios listing converted by `tools/gen/nvbios_fixture.py` (CLAUDE.md
-rule 4: generator and its input, minus the ROM bytes, committed); the POST
-dry run in nvbios's order; the whole POST executed on the fake card.
+elsewhere; skipped with a message when absent): the tables, the whole
+POST executed on the fake card and, when nvbios is built (`ref/envytools`),
+every script, subroutine and display script dry-run against nvbios's
+listing of the ROM, made at test time by `tools/gen/nvbios_fixture.py`
+(the ROM is NVIDIA's: neither it nor its listing is committed); the POST
+dry run in nvbios's order. The same comparison runs always on the
+synthetic ROM, against its committed listing
+`core/tests/bios/synthetic-scripts.txt` (`make gen-bios`; CLAUDE.md rule 4:
+the generator and its input, the ROM builder in `test_bios.c`, committed).
 
 **Findings from the ROM** (2026-11-08, from `nvbios -p pll` and the port;
 docs/hw/STATUS.md): the PLL limit records for MEMORY (0x4008), CORE

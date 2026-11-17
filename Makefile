@@ -5,6 +5,7 @@
 #   make watcom-check  Open Watcom portability and api.h ABI-layout checks
 #   make mingw-check   MinGW DLL recipe and Win98 import audit
 #   make gen-gl     the GL entry table (gl/gen/) from its committed input
+#   make gen-bios   the nvbios listing of test_bios's synthetic ROM (needs ref/envytools)
 #   make hw-test    tests that need the GTS 250 bound to vfio-pci
 #   make win98      drv16 + vxd (Open Watcom), hal32, tab32 and gl32 (MinGW) into install/out/
 #   make deploy     copy install/out/ to the VM share (tools/vm/deploy/)
@@ -82,7 +83,7 @@ PB_TESTS     := $(patsubst pushbuf/tests/%.c,$(BUILD)/pushbuf/tests/%,$(wildcard
 HAL_TESTS    := $(patsubst hal32/tests/%.c,$(BUILD)/hal32/tests/%,$(wildcard hal32/tests/test_*.c))
 
 .PHONY: gl-ref-check
-.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
+.PHONY: all test hw-test win98 deploy baremetal clean gen gen-ctxprog gen-gl gen-bios gen-check gen-stale watcom-check mingw-check gen-traces shader-hw-check ddi-check drv16-check
 
 all: $(CORE_LIB) $(MMIO_LIB) $(SIM_LIB) $(SHADER_LIB) $(NV50TOOL) $(SHADER_GPU) $(CORE_TESTS) $(SHADER_TESTS) $(PB_TESTS) $(HAL_TESTS) $(SIMGPU_LIB) $(SIMGPU_TESTS) $(SIM_TESTS) $(GL_LIB) $(GL_TESTS) $(GL_GPU) $(GL_REF)
 
@@ -270,6 +271,17 @@ gen-traces: $(BUILD)/core/tests/test_trace
 	@rm -rf $(BUILD)/traces && mkdir -p $(BUILD)/traces
 	NV50_TRACE_DIR=$(BUILD)/traces $(BUILD)/core/tests/test_trace
 	$(PYTHON) -I tools/gen/mmt2trace.py update core/tests/traces $(BUILD)/traces
+
+# The nvbios listing of test_bios's synthetic ROM (core/tests/bios/,
+# tools/gen/nvbios_fixture.py). Needs nvbios (ref/envytools built, or NVBIOS).
+NVBIOS ?= ref/envytools/build/nvbios/nvbios
+gen-bios: $(BUILD)/core/tests/test_bios
+	@test -x $(NVBIOS) || { echo "gen-bios: $(NVBIOS) not built (tools/gen/fetch-refs.sh)"; exit 1; }
+	@mkdir -p $(BUILD)/bios
+	NV50_TEST_WRITE_ROM=$(BUILD)/bios/synthetic.rom $(BUILD)/core/tests/test_bios
+	$(NVBIOS) -p scripts $(BUILD)/bios/synthetic.rom 2>/dev/null | \
+	    $(PYTHON) -I tools/gen/nvbios_fixture.py --rom "the synthetic ROM of core/tests/test_bios.c (make gen-bios)" \
+	    > core/tests/bios/synthetic-scripts.txt
 
 # Cross-check the generated headers against Mesa, nouveau and envytools'
 # own rnn library. Needs ref/ (see tools/gen/fetch-refs.sh).

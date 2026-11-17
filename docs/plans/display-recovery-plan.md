@@ -330,7 +330,7 @@ ladder's rung 1 instead of pushing into the dead channel.
 in `init->ops` already. A top-level run stops, loudly, with
 `NV50_ERR_HW` at `NV50_BIOS_OPS_MAX`, and at a nesting depth of 16
 (`init->nested`). The value: four times the largest count any script of
-`core/tests/bios/gts250-scripts.txt` and of card B's ROM reaches in
+card A's ROM and of card B's ROM reaches in
 `test_bios` (the implementer reads it from the test's output; the POST's
 script 0 is the largest). Checked by the existing golden traces: no
 script of the ROM may hit it.

@@ -236,13 +236,13 @@ stale.
 | `docs/hw/ctxprog-nv92.txt` (disassembly) | the same script, when envydis is built | `make gen-ctxprog`, or `extract-ctxprog.sh --disasm` | none |
 | `core/tests/traces/*.trace` (golden MMIO traces of the core's register sequences) | `core/tests/test_trace` + `tools/gen/mmt2trace.py update` | `make gen-traces`; review the diff line by line, every changed line is a changed register sequence | `make test` (`mmt2trace.py check`) |
 | `shader/tests/nv50/*.lst` (key listings of the back end) | `make shader-hw-check UPDATE=1` (envydis) | as said; review the diff | `make shader-hw-check` |
-| `core/tests/bios/gts250-scripts.txt` (the VBIOS init-script listing) | `tools/gen/nvbios_fixture.py` over `nvbios -p scripts <rom>` | by hand from a ROM dump (not committed) | `core/tests/test_bios.c` fails when it is missing |
+| `core/tests/bios/synthetic-scripts.txt` (nvbios's init-script listing of `test_bios`'s synthetic ROM) | `tools/gen/nvbios_fixture.py` over `nvbios -p scripts` of the ROM `core/tests/test_bios.c` builds (`NV50_TEST_WRITE_ROM`) | `make gen-bios` (needs `ref/envytools` built); review the diff | `make test` (`test_bios` fails when its dry runs and the listing disagree) |
 | `tools/win98/exports/win98se/*.txt` (Win98 SE export lists, 5825 names) | `check_imports.py exports` over the VM's KERNEL32, USER32, GDI32, ADVAPI32, MSVCRT and DDRAW (toolchain.md) | by hand from the guest's DLLs | none (they are interface facts) |
 
-`gts250-scripts.txt` derives from the card's VBIOS, which is NVIDIA's
-firmware and never committed; before the repository goes public it is to
-be swapped for the synthetic ROM `test_bios` already has
-(open-points.md §1).
+A card's VBIOS is NVIDIA's firmware and never committed, nor is a listing
+of it: `test_bios` makes the card ROM's listing at test time when the ROM
+and nvbios are there (the committed `gts250-scripts.txt` it replaced was
+removed 2026-11-18, docs/public-release.md item 1).
 
 ## Cross-checks
 
@@ -256,6 +256,7 @@ be swapped for the synthetic ROM `test_bios` already has
 | `make ddi-check` | `ref/` (Wine, ReactOS, vmhal9x, vmdisp9x, windows-rs) and MinGW | `hal32/ddi` against the reference DDI headers: every sizeof, offsetof, constant and GUID (windows-rs bindings turned into C by `tools/gen/rs2c.py`); output in `build/ddi-check/` | 3292 items, 3 without reference, 0 unexplained |
 | `make drv16-check` | `ref/vmdisp9x` and Open Watcom; SKIP without them | `drv16/ddi16` against vmdisp9x's DDK headers: structures, typedefs, numeric defines, prototype argument sizes, `dibeng.lbc` ordinals, with an allowlist that must be fully used; output in `build/drv16-check/items.txt` | 951 items: 948 equal, 0 different, 3 different and allowlisted, 0 not in the reference (2026-11-01, `drv16/ddi16/SOURCES.md`) |
 | `make gen-traces` | nothing beyond `make` | not a check: rewrites the golden traces (above) | |
+| `make gen-bios` | `nvbios` (`ref/envytools/build/nvbios/nvbios`, or `NVBIOS=`) | not a check: rewrites `core/tests/bios/synthetic-scripts.txt`, nvbios's listing of `test_bios`'s synthetic ROM, after a change to that ROM (review the diff); `test_bios` compares its dry runs against it in every `make test`, and against a card ROM's listing, made at test time, when the ROM and nvbios are there | 9 sections, 52 instructions (2026-11-18) |
 
 The `make test` part of the DDI check (`ddi_layout_check.sh
 --layout-only`) needs only MinGW: it compiles `hal32/ddi/tests/layout.c`.

@@ -7,16 +7,20 @@
  * coefficients nouveau programmed on the card (ref/dumps/
  * 2026-11-01-after-modeset.txt: 0x614104/0x614108 for 65000 kHz); the
  * script budget (G5 of docs/plans/display-recovery-plan.md) on a script
- * that calls itself and one that repeats for ever, and, with each card
- * ROM in ~/win98 (or NV50_TEST_ROM), its largest run against it (M7).
+ * that calls itself and one that repeats for ever; the dry run of every
+ * script of the synthetic ROM, and its POST, against nvbios's listing of
+ * it (core/tests/bios/synthetic-scripts.txt, make gen-bios). With each
+ * card ROM in ~/win98 (or NV50_TEST_ROM), its largest run against the
+ * budget (M7).
  *
  * With card A's ROM, VBIOS 62.92.89.00.07 (NV50_TEST_ROM, else
  * ~/win98/vbios-62.92.89.00.07.rom, else ~/win98/gts250.rom when that is
  * the same version; skipped with a message otherwise, docs/hw/card.md
- * "Board variants"): the tables against docs/hw/card.md, the dry run of
- * every script against the nvbios listing of that image in
- * core/tests/bios/gts250-scripts.txt (tools/gen/nvbios_fixture.py), the
- * whole POST executed on the fake card, and the POST guard. */
+ * "Board variants"): the tables against docs/hw/card.md, the whole POST
+ * executed on the fake card, the POST guard, and, when nvbios is built
+ * (ref/envytools, or NVBIOS), the dry run of every script against nvbios's
+ * listing of that image, made at test time (tools/gen/nvbios_fixture.py;
+ * the ROM is NVIDIA's, so neither it nor its listing is committed). */
 #include "testcore.h"
 #include "bios/bios.h"
 #include "disp/i2c.h"
@@ -120,7 +124,8 @@ static void build_rom(void)
 
     /* BIT at 0x400: entries of 6 bytes */
     put8(0x400, 0xff); put8(0x401, 0xb8); put8(0x402, 'B'); put8(0x403, 'I'); put8(0x404, 'T');
-    put8(0x409, 6); put8(0x40a, 6);
+    put16(0x406, 0x0100); put8(0x408, 12); put8(0x409, 6); put8(0x40a, 6);
+    { u32 i; u8 sum = 0; for (i = 0x400; i < 0x40b; i++) sum = (u8)(sum + rom[i]); put8(0x40b, 0x100 - sum); }   /* BIT 1.0 header checksum (nvbios checks it) */
     /* 'i' version 1: version bytes */
     put8(0x40c, 'i'); put8(0x40d, 2); put16(0x40e, 0x30); put16(0x410, 0x500);
     put8(0x500, 0x07); put8(0x501, 0x00); put8(0x502, 0x92); put8(0x503, 0x62); put8(0x504, 0x89);
@@ -207,6 +212,7 @@ static void build_rom(void)
     /* clock compare arrays (khz / 10 >= entry): 0x1b60: >= 10800 kHz -> 0x1c00, else 0x1c10; 0x1b68: any -> 0x1c20 */
     put16(0x1b60, 1080); put16(0x1b62, 0x1c00); put16(0x1b64, 0); put16(0x1b66, 0x1c10);
     put16(0x1b68, 0); put16(0x1b6a, 0x1c20);
+    put8(0x1c00, 0x71); put8(0x1c10, 0x71); put8(0x1c20, 0x71);   /* the clock-compare scripts: DONE */
 
     /* ---- script 0: everything but the sub/pll/i2c/io pieces */
     sp = S_MAIN0;
@@ -289,6 +295,17 @@ static void build_rom(void)
     b8(0x4d); b8(0x80); b8(0xd4); b8(1); b8(0x80); b8(0x86);   /* ZM_I2C_BYTE I2C[PRI][0x6a] reg 0x80 = 0x86 */
     b8(0x71);
     CHECK(sp < 0x2500);
+}
+
+/* NV50_TEST_WRITE_ROM: the synthetic ROM as a file, the input of
+ * tools/gen/bios-fixture.sh (nvbios lists it into core/tests/bios/) */
+static int write_rom(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    build_rom();
+    if (!f || fwrite(rom, 1, sizeof rom, f) != sizeof rom) { fprintf(stderr, "test_bios: cannot write %s\n", path); if (f) fclose(f); return 1; }
+    fclose(f);
+    return 0;
 }
 
 static u32 vga_dword(void) { return fake_reg(0x6013d4); }
@@ -567,29 +584,36 @@ static void test_rom_budget(const char *path)
     nv50_core_close(&c);
 }
 
-/* ---------------------------------------------------------------- the card's ROM against the nvbios listing */
+/* ---------------------------------------------------------------- a ROM against its nvbios listing */
+
+/* An nvbios listing (tools/gen/nvbios_fixture.py) is an independent
+ * decoder's view of a ROM: for the synthetic ROM it is committed
+ * (core/tests/bios/synthetic-scripts.txt, make gen-bios); for a card's
+ * ROM, which is NVIDIA's and stays out of the repository, it is made
+ * here from the ROM when nvbios is built (ref/envytools, or $NVBIOS). */
+#define SYNTH_LISTING "core/tests/bios/synthetic-scripts.txt"
 
 struct section { char kind[8]; int index; u32 start; u32 first, count; };
 static struct section secs[256];
 static struct op fix[8192];
 static u32 nsecs, nfix, table_count;
 
-static int load_fixture(const char *path)
+static int load_listing(FILE *f)
 {
-    FILE *f = fopen(path, "r");
     char line[512];
-    if (!f) return -1;
-    nsecs = nfix = 0;
+    nsecs = nfix = table_count = 0;
     while (fgets(line, sizeof line, f)) {
         unsigned a, b2;
         char name[32];
         if (line[0] == '#' || line[0] == '\n') continue;
         if (sscanf(line, "table %x %u", &a, &b2) == 2) { table_count = b2; continue; }
         if (sscanf(line, "script %u %x", &a, &b2) == 2) {
+            if (nsecs == NV_ARRAY_SIZE(secs)) break;
             strcpy(secs[nsecs].kind, "script"); secs[nsecs].index = (int)a; secs[nsecs].start = b2;
             secs[nsecs].first = nfix; secs[nsecs].count = 0; nsecs++; continue;
         }
         if (sscanf(line, "sub %x", &a) == 1 || sscanf(line, "unknown %x", &a) == 1 || sscanf(line, "display %x", &a) == 1) {
+            if (nsecs == NV_ARRAY_SIZE(secs)) break;
             sscanf(line, "%7s", secs[nsecs].kind); secs[nsecs].index = -1; secs[nsecs].start = a;
             secs[nsecs].first = nfix; secs[nsecs].count = 0; nsecs++; continue;
         }
@@ -597,11 +621,31 @@ static int load_fixture(const char *path)
             fix[nfix].offset = a; strcpy(fix[nfix].name, name); nfix++; secs[nsecs - 1].count++;
         }
     }
-    fclose(f);
     return nsecs ? 0 : -1;
 }
 
-static nv_bool in_fixture(const struct op *o)
+/* a card ROM's listing, made now: nvbios -p scripts ROM | nvbios_fixture.py */
+static int load_rom_listing(const char *rom_path)
+{
+    static char cmd[1024];
+    const char *nvbios = getenv("NVBIOS");
+    FILE *p, *f;
+    int r;
+    if (!nvbios) nvbios = "ref/envytools/build/nvbios/nvbios";
+    if ((f = fopen(nvbios, "rb")) == NULL) {
+        printf("test_bios: SKIP the nvbios comparison: %s not built (tools/gen/fetch-refs.sh, or NVBIOS)\n", nvbios);
+        return -1;
+    }
+    fclose(f);
+    if (strchr(rom_path, '\'') || strchr(nvbios, '\'')) { printf("test_bios: SKIP the nvbios comparison: a quote in the path\n"); return -1; }
+    snprintf(cmd, sizeof cmd, "'%s' -p scripts '%s' 2>/dev/null | python3 -I tools/gen/nvbios_fixture.py", nvbios, rom_path);
+    if ((p = popen(cmd, "r")) == NULL) { fails++; fprintf(stderr, "FAIL: cannot run %s\n", cmd); return -1; }
+    r = load_listing(p);
+    if (pclose(p) != 0 || r) { fails++; fprintf(stderr, "FAIL: no listing from %s\n", cmd); return -1; }
+    return 0;
+}
+
+static nv_bool in_listing(const struct op *o)
 {
     u32 i;
     for (i = 0; i < nfix; i++)
@@ -633,10 +677,92 @@ static void check_section(const struct nv50_bios *b, const struct section *s)
     if (bad) fails++;
 }
 
+/* against the loaded listing: 1. every listed section, dry run from its
+ * start; 2. the POST dry run (nvbios_post) = scripts 0..table_count-1 then
+ * the unknown script, in order */
+static void check_listing(const struct nv50_bios *b, const char *what)
+{
+    static struct op visits[4096];
+    u32 i, nv, expect, ops_n, writes;
+
+    for (i = 0; i < nsecs; i++) check_section(b, &secs[i]);
+
+    nops = 0;
+    CHECK_EQ(nv50_bios_post_scripts(b, NULL, NV_FALSE, on_op, NULL, &ops_n, &writes), NV50_OK);
+    CHECK_EQ(writes, 0);
+    nv = first_visits(visits, NV_ARRAY_SIZE(visits));
+    expect = 0;
+    for (i = 0; i < nsecs; i++) {
+        u32 j;
+        if (!(!strcmp(secs[i].kind, "script") && secs[i].index >= 0 && (u32)secs[i].index < table_count) &&
+            strcmp(secs[i].kind, "unknown"))
+            continue;
+        for (j = 0; j < secs[i].count && expect + j < nv; j++) {
+            const struct op *fo = &fix[secs[i].first + j];
+            if (visits[expect + j].offset != fo->offset || strcmp(visits[expect + j].name, fo->name)) {
+                fails++;
+                fprintf(stderr, "FAIL: POST dry run: %s %d #%u ours %04x %s, nvbios %04x %s\n", secs[i].kind, secs[i].index, j,
+                        visits[expect + j].offset, visits[expect + j].name, fo->offset, fo->name);
+                break;
+            }
+        }
+        expect += secs[i].count;
+    }
+    CHECK_EQ(nv, expect);
+    printf("test_bios: %s: %u sections, POST dry run: %u opcodes, %u distinct instructions, as nvbios lists them\n",
+           what, nsecs, ops_n, nv);
+}
+
+/* after an executed POST (ops[] holds its trace): every instruction it
+ * reached is a listed one; returns how many it reached */
+static u32 check_executed_listed(void)
+{
+    static struct op visits[4096];
+    u32 i, nv = first_visits(visits, NV_ARRAY_SIZE(visits)), covered = 0;
+    for (i = 0; i < nv; i++) {
+        if (!in_listing(&visits[i])) { fails++; fprintf(stderr, "FAIL: executed %04x %s is not in the nvbios listing\n", visits[i].offset, visits[i].name); }
+        else covered++;
+    }
+    return covered;
+}
+
+/* the synthetic ROM against its committed nvbios listing */
+static void test_synthetic_listing(void)
+{
+    struct nv50_core c;
+    struct nv50_bios b;
+    nv_bool posted = NV_FALSE;
+    FILE *f = fopen(SYNTH_LISTING, "r");
+    u32 covered;
+    int r;
+
+    if (!f) { fails++; fprintf(stderr, "FAIL: %s missing (make gen-bios)\n", SYNTH_LISTING); return; }
+    r = load_listing(f);
+    fclose(f);
+    if (r) { fails++; fprintf(stderr, "FAIL: %s: no sections\n", SYNTH_LISTING); return; }
+    build_rom();
+    CHECK_EQ(nv50_bios_parse(&b, rom, sizeof rom, 0x92), NV50_OK);
+    CHECK_EQ(table_count, 2);
+    check_listing(&b, "synthetic ROM");
+
+    memset(&c, 0, sizeof c);
+    fake_configure(NULL);
+    fake_log_quiet(!verbose);
+    CHECK(nv50_core_open(&c) == NV50_OK);
+    nops = 0;
+    CHECK_EQ(nv50_devinit_post(&c, &b, NV_FALSE, &posted, on_op, NULL), NV50_OK);
+    CHECK(posted);
+    covered = check_executed_listed();
+    printf("test_bios: synthetic ROM: POST executed on the fake card: %u opcodes, %u of %u listed instructions reached\n",
+           nops, covered, nfix);
+    nv50_core_close(&c);
+}
+
+/* ---------------------------------------------------------------- the card's ROM */
+
 static void test_real_rom(const char *path)
 {
     static u8 img[0x10000];
-    static struct op visits[4096];
     struct nv50_core c;
     struct nv50_bios b;
     struct nv50_dcb_output outp;
@@ -646,18 +772,15 @@ static void test_real_rom(const char *path)
     FILE *f = fopen(path, "rb");
     size_t n = f ? fread(img, 1, sizeof img, f) : 0;
     u8 ver, hdr, cnt, len;
-    u32 i, nv, expect, ops_n, writes, covered = 0;
-    nv_bool posted = NV_FALSE;
+    u32 covered;
+    nv_bool posted = NV_FALSE, listed;
     int N1, M1, N2, M2, P;
 
     if (f) fclose(f);
     if (n < 0x1000) { printf("test_bios: SKIP the card's ROM: %s not readable\n", path); return; }
-    if (load_fixture("core/tests/bios/gts250-scripts.txt")) {
-        fails++; fprintf(stderr, "FAIL: core/tests/bios/gts250-scripts.txt missing (tools/gen/nvbios_fixture.py)\n"); return;
-    }
 
     CHECK_EQ(nv50_bios_parse(&b, img, (u32)n, 0x92), NV50_OK);
-    if (b.ver_minor != 0x89 || b.ver_patch != 0x07) {   /* the checks and the listing are card A's */
+    if (b.ver_minor != 0x89 || b.ver_patch != 0x07) {   /* the checks are card A's */
         printf("test_bios: SKIP the card's ROM: %s is VBIOS 62.92.%02x.%02x.%02x; the checks describe card A's "
                "62.92.89.00.07 (NV50_TEST_ROM or ~/win98/vbios-62.92.89.00.07.rom)\n", path, b.ver_minor,
                b.ver_micro, b.ver_patch);
@@ -696,35 +819,11 @@ static void test_real_rom(const char *path)
     CHECK_EQ(N1, 34); CHECK_EQ(M1, 2); CHECK_EQ(N2, 17); CHECK_EQ(M2, 15); CHECK_EQ(P, 3);
     CHECK_EQ(nv50_bios_pll_parse(&b, 0x004008, &pll), NV50_OK); CHECK_EQ(pll.type, 4); CHECK_EQ(pll.bias_p, 3);
 
-    /* 1. every listed section, dry run from its start */
-    for (i = 0; i < nsecs; i++) check_section(&b, &secs[i]);
+    /* the dry runs against nvbios's listing of this ROM */
+    listed = load_rom_listing(path) == 0;
+    if (listed) check_listing(&b, "card A's ROM");
 
-    /* 2. the POST dry run (nvbios_post) = scripts 0..table_count-1 then the unknown script, in order */
-    nops = 0;
-    CHECK_EQ(nv50_bios_post_scripts(&b, NULL, NV_FALSE, on_op, NULL, &ops_n, &writes), NV50_OK);
-    CHECK_EQ(writes, 0);
-    nv = first_visits(visits, NV_ARRAY_SIZE(visits));
-    expect = 0;
-    for (i = 0; i < nsecs; i++) {
-        u32 j;
-        if (!(!strcmp(secs[i].kind, "script") && secs[i].index >= 0 && (u32)secs[i].index < table_count) &&
-            strcmp(secs[i].kind, "unknown"))
-            continue;
-        for (j = 0; j < secs[i].count && expect + j < nv; j++) {
-            const struct op *fo = &fix[secs[i].first + j];
-            if (visits[expect + j].offset != fo->offset || strcmp(visits[expect + j].name, fo->name)) {
-                fails++;
-                fprintf(stderr, "FAIL: POST dry run: %s %d #%u ours %04x %s, nvbios %04x %s\n", secs[i].kind, secs[i].index, j,
-                        visits[expect + j].offset, visits[expect + j].name, fo->offset, fo->name);
-                break;
-            }
-        }
-        expect += secs[i].count;
-    }
-    CHECK_EQ(nv, expect);
-    printf("test_bios: POST dry run: %u opcodes, %u distinct instructions, as nvbios lists them\n", ops_n, nv);
-
-    /* 3. the whole POST executed on the fake card: completes, visits only
+    /* the whole POST executed on the fake card: completes, visits only
      * listed instructions, and the writes nouveau makes unconditionally */
     memset(&c, 0, sizeof c);
     fake_configure(NULL);
@@ -733,12 +832,10 @@ static void test_real_rom(const char *path)
     nops = 0;
     CHECK_EQ(nv50_devinit_post(&c, &b, NV_FALSE, &posted, on_op, NULL), NV50_OK);
     CHECK(posted);
-    nv = first_visits(visits, NV_ARRAY_SIZE(visits));
-    for (i = 0; i < nv; i++) {
-        if (!in_fixture(&visits[i])) { fails++; fprintf(stderr, "FAIL: executed %04x %s is not in the nvbios listing\n", visits[i].offset, visits[i].name); }
-        else covered++;
+    if (listed) {
+        covered = check_executed_listed();
+        printf("test_bios: POST executed on the fake card: %u opcodes, %u of %u listed instructions reached\n", nops, covered, nfix);
     }
-    printf("test_bios: POST executed on the fake card: %u opcodes, %u of %u listed instructions reached\n", nops, covered, nfix);
     CHECK_EQ(fake_reg(0x000200) & 1, 1);                /* script 0: ZM_REG R[0x200] = 0 -> 1, then 0xc0110111 */
     CHECK_EQ(fake_reg(0x000200), 0xc0110111);
     CHECK_EQ(fake_reg(0x009220), 0x00000009);           /* PTIMER numerator/denominator from script 0 */
@@ -762,8 +859,10 @@ int main(void)
 
     verbose = getenv("NV50_TEST_VERBOSE") != NULL;
     if (verbose) os_log_set_level(OS_LOG_DBG);
+    if (getenv("NV50_TEST_WRITE_ROM")) return write_rom(getenv("NV50_TEST_WRITE_ROM"));
     test_synthetic();
     test_budget();
+    test_synthetic_listing();
     {
         const char *home = getenv("HOME");
         static const char *roms[] = { "vbios-62.92.89.00.07.rom", "vbios-62.92.af.00.0b.rom" };
