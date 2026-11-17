@@ -434,18 +434,13 @@ Step by step in docs/plans/opengl-plan.md section 8; what G1, G2, G5,
 G8 (2026-11-15, the card and the guest 2026-11-16), G9, G10, G11, G18,
 G21 and G22 (2026-11-16) left open:
 
-- **The owner's second look at Quake 2, Wolfenstein and Unreal
-  Tournament** (gates 8.1, 8.2, 8.4, 8.7; docs/compat.md "The owner's
-  findings of 2026-11-16"): Quake 2's bright water polygons and
-  Wolfenstein's pale models in escape1's fog were the driver's and are
-  fixed (flat shading through flat pixel inputs; a locked array
-  specified again is copied again), seen right in the VM by screenshot,
-  not yet by the owner. Unreal Tournament's black flicker is in the
-  lightmaps the game uploads (dark for single frames); nothing in gl/
-  was found to add to it. Not measured: whether the game's Direct3D
-  renderer gets the same dark frames (an upload log in the HAL's TEXBLT
-  path would tell), which would settle the owner's impression that
-  OpenGL flickers more.
+- **Unreal Tournament's black flicker** (docs/compat.md "The owner's
+  findings of 2026-11-16"): in the lightmaps the game uploads (dark for
+  single frames); nothing in gl/ was found to add to it. Still there on
+  the owner's second look (2026-11-17), who accepted gate 8.7 with it (a
+  Direct3D title). Not measured: whether the game's Direct3D renderer
+  gets the same dark frames (an upload log in the HAL's TEXBLT path
+  would tell).
 - **Flat shading, what is not covered** (2026-11-17, docs/hw/3d.md):
   flat lines and points under perspective have no scene of their own
   (`basic/flat` draws them at w = 1); vertex fog rides in its own input

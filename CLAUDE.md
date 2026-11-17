@@ -13,7 +13,9 @@ is a snapshot of `docs/DESIGN.md`.
 `docs/plans/opengl-plan.md` (an ICD, `nv50gl.dll`, with a native
 fixed-function GL 1.1 subset for Quake 2, Quake III Arena, Return to
 Castle Wolfenstein and the owner's added games; not Mesa), steps G0-G22,
-gates 8.0-8.9. Stabilisation before it is done (the HAL lock, SEH crash
+gates 8.0-8.9. **Paused by the owner on 2026-11-17** with gates 8.0-8.4
+and 8.7 passed (`docs/roadmap.md`); the next phase is not chosen yet.
+Stabilisation before it is done (the HAL lock, SEH crash
 protection, the DOS box, the display recovery ladder, the smaller open
 points the owner approved on 2026-11-15) except the PDISPLAY-reset
 measurement M1/M2 (`docs/plans/display-recovery-plan.md` 12.3), kept for

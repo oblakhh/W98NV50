@@ -119,8 +119,8 @@ or has another depth, and shows `GL_FRONT` drawing at glFlush/glFinish;
 `gl-gpu` 410 checks, `gltest` 589 (590 at 16 bpp), 0 failures; `gldemo`
 at every mode; Quake 2 plays `demo1` in a window and full screen, with
 `gl_swapinterval` 0 and 1, through Alt+Tab and a full-screen DOS box
-(docs/hw/STATUS.md). Gates 8.1 and 8.2 wait for the owner's look at the
-picture. G8 is done (2026-11-16): vertex arrays with the locked-array
+(docs/hw/STATUS.md). Gates 8.1 and 8.2 passed on the owner's look
+(2026-11-17). G8 is done (2026-11-16): vertex arrays with the locked-array
 reuse, two texture units, user clip planes, `GL_EXT_bgra`; its five
 extensions and two limits reported after their scenes passed on card B
 and in the VM (`gl-gpu` 536 checks, `gltest` 715, 716 at 16 bpp, 0
@@ -130,7 +130,7 @@ as `glMultiTexCoordARB` targets; Quake III 1.11 and 1.32 (the CD's point
 release) complete gate 8.3's timedemos at 1024x768x32 in the VM (236 and
 234 fps with the defaults) and q3dm0's mirror and portal look right in
 the screenshots (`docs/compat.md`); `gl-gpu` 598 checks, `gltest`
-777, 0 failures. Gate 8.3 waits for the owner's look. G10 is done
+777, 0 failures. Gate 8.3 passed on the owner's look (2026-11-16). G10 is done
 (2026-11-16): GL fog on the eye distance per pixel, `glHint`,
 `GL_NV_fog_distance`, `GL_EXT_texture_filter_anisotropic` with its limit
 16 and the tab's forced anisotropy, reported after their scenes passed
@@ -138,8 +138,8 @@ on card B and in the VM; a drawable's new buffers are cleared once
 (Wolfenstein's letterbox bars). Return to Castle Wolfenstein 1.0 plays
 its intro and the first level in the VM and its multiplayer loads a map
 (`docs/compat.md`); `gl-gpu` 711 checks, `gltest` 881 (882 at 16 bpp), 0 failures.
-Gate 8.4 waits for the multiplayer patch (its `checkpoint` demo; not on
-the owner's disc) and the owner's look. G18 is done (2026-11-16, ahead
+Gate 8.4 passed on the owner's look (2026-11-17; the `checkpoint` demo
+dropped by the owner). G18 is done (2026-11-16, ahead
 of G11-G16): the combine texture environment
 (`GL_EXT_texture_env_combine`, `GL_ARB_texture_env_combine`,
 `GL_NV_texture_env_combine4`), `GL_EXT_texture_lod_bias`,
@@ -147,7 +147,8 @@ of G11-G16): the combine texture environment
 their scenes passed on card B and in the VM; Unreal Tournament 436 with
 its OpenGL renderer plays its intro fly-by and a botmatch in the VM
 (`docs/compat.md`); `gl-gpu` 855 checks, `gltest` 1025 (1026 at 16 bpp),
-0 failures. Gate 8.7 waits for the owner's look. G21 and G22's runs in
+0 failures. Gate 8.7 passed on the owner's look (2026-11-17; Unreal not
+supplied). G21 and G22's runs in
 the VM are done (2026-11-16, ahead of G11-G16): GL lighting, coordinate
 generation, the texture matrix with projected coordinates and cube maps,
 merged with G18's side of the shared generator keys, reported after
@@ -165,8 +166,10 @@ and resolve; every scene group passes at each level on card B and in the
 VM (`gl-gpu` 2954 checks, `gltest fsaa:forced` 2959, 0 failures);
 Quake III and the Unreal Tournament 2003 demo play with smooth edges
 at 4x at 152 and 91 fps (`docs/compat.md`).
-Next: the owner's look at gates 8.1-8.4, 8.7 and 8.9; then G13, the
-bare-metal kit and the soak (gate 8.5).
+**Phase 8 paused by the owner on 2026-11-17** ("OpenGL is fine for now",
+the speed enough; the perf plan stops after GP1). Open when it resumes:
+gates 8.5 and 8.9 (the i3, once it runs again), 8.6 and 8.8 (games not
+here yet). The next phase is the owner's choice.
 
 ## Decisions that shape the order
 

@@ -1078,8 +1078,8 @@ need it) draw right.
 
 **State: the single player starts, plays its intro and the first level;
 the multiplayer starts and loads a map; gate 8.4's `checkpoint` timedemo
-cannot run (the multiplayer patch is not on the owner's disc); the
-owner's look is missing.** Card B through nv50gl.dll in the VM,
+cannot run (the multiplayer patch is not on the owner's disc; dropped
+by the owner); gate 8.4 passed on the owner's look, 2026-11-17.** Card B through nv50gl.dll in the VM,
 2026-11-16, the build of step G10 (docs/plans/opengl-plan.md), native
 path, full screen 1024x768 at 32 bpp (the owner's `r_mode 6`,
 `r_colorbits 32`), the driver's vsync setting off and no frame limit,
@@ -1691,7 +1691,9 @@ between loops with nothing missing or stretched
 Three drawing defects the owner saw through nv50gl.dll of 07b1abf
 (docs/hw/STATUS.md): two were the driver's and are fixed, one is the
 game's own picture. The scripts, logs and pictures are in the gitignored
-`tmp/glbugs/`. The owner's second look is missing.
+`tmp/glbugs/`. The owner's second look (2026-11-17): Quake 2's water,
+Bass Fishing's water and Wolfenstein's models right; Unreal
+Tournament's flicker unchanged and accepted (docs/hw/STATUS.md).
 
 **Quake 2 3.14: water polygons too bright (ours, fixed).** Quake 2
 draws everything under `glShadeModel(GL_FLAT)` (GL_SetDefaultState) and

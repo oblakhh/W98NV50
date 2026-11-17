@@ -1,5 +1,9 @@
 # OpenGL performance: closing the gap to Direct3D
 
+**Stopped after GP1 by the owner, 2026-11-17** (*"performance is
+sufficient for me"*). GP1b and the later steps are not built; the plan
+stays as written for a later need.
+
 Plan, 2026-11-16 (phase 8, beside `docs/plans/opengl-plan.md`; its
 section 9 set "within 20 % of the Direct3D results" for Unreal
 Tournament 2003 and promised a look with the profile where the gap is

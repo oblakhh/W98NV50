@@ -1,5 +1,11 @@
 # Phase 8: OpenGL
 
+**Paused by the owner, 2026-11-17**, after gates 8.0-8.4 and 8.7 passed:
+*"OpenGL is fine for now"*, no more games here in the next days, and the
+speed is enough (`docs/plans/gl-perf-plan.md` stops after GP1). Open when
+it resumes: gates 8.5 and 8.9 (the i3), 8.6 (the other Quake III-engine
+games) and 8.8 (Serious Sam), each needing the games or the i3.
+
 Plan, 2026-11-15 (phase 8, `docs/roadmap.md`). Target games, named by the
 owner: **Quake 2, Quake III Arena, Return to Castle Wolfenstein** (the
 first group, gates 8.0-8.5), and, added by the owner on 2026-11-15
@@ -40,8 +46,8 @@ copies inside the window's visible region under the shared swap rule,
 `WGL_EXT_swap_control` is reported, `gltest` 589 checks (590 at 16 bpp)
 and `gl-gpu` 410, 0 failures; Quake 2 3.14 from the owner's CD plays
 `demo1` through nv50gl.dll in a window and full screen (the G6 and G7
-rows of section 8, `docs/hw/STATUS.md`); gates 8.1 and 8.2 wait for the
-owner's eyes. G8 is done (2026-11-16): vertex arrays with the
+rows of section 8, `docs/hw/STATUS.md`); gates 8.1 and 8.2 passed on the
+owner's look (2026-11-17, docs/hw/STATUS.md). G8 is done (2026-11-16): vertex arrays with the
 locked-array reuse, a second texture unit, user clip planes,
 `GL_EXT_bgra`'s formats and `glDrawRangeElements`; its seven scene groups
 pass on card B (`gl-gpu` 536 checks) and in the VM at 32 and 16 bpp
@@ -68,9 +74,8 @@ drawable's new buffers are cleared once before their first use (Return
 to Castle Wolfenstein's letterbox bars on a depth buffer it never
 clears). Wolfenstein 1.0 plays its intro and the first level in the VM
 and its multiplayer loads a map (the G10 row of section 8,
-`docs/compat.md`); gate 8.4's `checkpoint` timedemo needs the
-multiplayer patch, which the owner's disc does not have, and the owner's
-eyes. G18 is done (2026-11-16), with G17's entry points in it:
+`docs/compat.md`); gate 8.4 passed on the owner's look (2026-11-17,
+docs/hw/STATUS.md; the `checkpoint` timedemo dropped by the owner). G18 is done (2026-11-16), with G17's entry points in it:
 `GL_EXT_texture_env_combine` and `GL_ARB_texture_env_combine` (one
 implementation), `GL_NV_texture_env_combine4`, `GL_EXT_texture_lod_bias`
 with `GL_MAX_TEXTURE_LOD_BIAS_EXT` 15, and, because Unreal Tournament's
@@ -83,7 +88,8 @@ and `edge` pass on card B and in the VM (`gl-gpu` 855 checks, `gltest`
 `caps.c`. Unreal Tournament 436 with its OpenGL renderer plays its intro
 fly-by and a botmatch in the VM, in a window and full screen, with one
 and two texture units, at 32 and 16 bpp (the G18 row of section 8,
-`docs/compat.md`); gate 8.7 waits for the owner's eyes; two units stay
+`docs/compat.md`); gate 8.7 passed on the owner's look (2026-11-17,
+docs/hw/STATUS.md; Unreal not supplied); two units stay
 the limit (section 8).
 
 G21 is done (2026-11-16) for what Unreal Tournament 2003's demo uses: GL
