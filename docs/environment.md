@@ -941,6 +941,13 @@ DVI-to-HDMI cable; `/dev/video0`, 1920x1080 MJPEG at 30 fps):
   `latest.jpg` and fans the MJPEG frames out on `$CAP_DIR/stream.sock` to
   any number of clients, each of which loses a frame rather than holding
   up the others (90 frames in 3.13 s to a test client, 2026-11-15).
+  It checks the frames' size: after the host boot of 2026-11-17 the
+  dongle delivered 640x480 for the whole session although ffmpeg asked
+  for 1920x1080 (the same JPEG tables as before: capview's window showed
+  the upscaled small frames as heavy compression); killing the reader
+  gave 1920x1080 at once. capd restarts a reader whose frames stay at
+  another size for 2 s, at most three times in a row, and logs every
+  change of size (`journalctl --user -u nvlegacy-capd`).
   `capview.sh` is then a window on that stream, to open and close at will;
   `capshot.py` reads `latest.jpg`. To free the device for another program:
   `systemctl --user stop nvlegacy-capd`. Without capd, `capview.sh` reads

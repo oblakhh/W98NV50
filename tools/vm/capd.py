@@ -16,7 +16,14 @@ reader of the device, for as long as it runs:
     yet loses the new one, so a slow or stopped client never holds up the
     reader or the others; a new client starts at the next frame;
   - when ffmpeg ends (the dongle unplugged, the device busy) it is started
-    again every 2 s; clients stay connected and simply get no frames.
+    again every 2 s; clients stay connected and simply get no frames;
+  - the frames' size is checked against the 1920x1080 asked for: after the
+    host boot of 2026-11-17 the dongle delivered 640x480 for the whole
+    session although ffmpeg asked for 1920x1080 (a restart of the reader
+    gave 1920x1080 at once). A reader whose frames stay at another size
+    for 2 s is restarted, at most 3 times in a row (each restart closes the
+    stream for about 2 s: no EDID for the card's PC meanwhile); then the
+    size is only logged.
 
 DIR defaults to $CAP_DIR, else $XDG_RUNTIME_DIR/nvlegacy-cap (a tmpfs).
 capview.sh shows the stream in a window as a client (start and close it at
@@ -35,6 +42,18 @@ import time
 SOI = b"\xff\xd8"
 EOI = b"\xff\xd9"
 MAX_BUF = 8 << 20          # a frame larger than this is not a frame: resync
+WANT_W, WANT_H = 1920, 1080
+WRONG_SIZE_FRAMES = 60     # 2 s at 30 fps at another size: restart the reader
+WRONG_SIZE_RESTARTS = 3    # at most this many restarts in a row for the size
+
+
+def jpeg_size(jpg):
+    """(width, height) from the first SOF marker, or None."""
+    for m in (b"\xff\xc0", b"\xff\xc1", b"\xff\xc2"):
+        i = jpg.find(m, 0, 4096)
+        if i >= 0 and i + 9 <= len(jpg):
+            return (jpg[i + 7] << 8 | jpg[i + 8], jpg[i + 5] << 8 | jpg[i + 6])
+    return None
 
 
 def log(msg):
@@ -61,6 +80,10 @@ class Capd:
         self.next_start = 0.0
         self.last_err = None
         self.stopping = False
+        self.size = None           # the size of the last frame
+        self.wrong = 0             # frames in a row at another size
+        self.size_restarts = 0     # restarts in a row for the size
+        self.ending = False        # the reader was told to end
 
     # -- the reader -------------------------------------------------------
     def start_reader(self):
@@ -68,7 +91,7 @@ class Capd:
             self.note(f"{self.dev} is not there; waiting for it")
             return
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "v4l2", "-input_format", "mjpeg",
-               "-video_size", "1920x1080", "-framerate", "30", "-i", self.dev,
+               "-video_size", f"{WANT_W}x{WANT_H}", "-framerate", "30", "-i", self.dev,
                "-map", "0:v", "-c:v", "copy", "-f", "mjpeg", "-"]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE)
@@ -77,6 +100,9 @@ class Capd:
         self.sel.register(self.proc.stdout, selectors.EVENT_READ, "frames")
         self.sel.register(self.proc.stderr, selectors.EVENT_READ, "stderr")
         self.buf.clear()
+        self.size = None
+        self.wrong = 0
+        self.ending = False
         self.started = time.monotonic()
         self.frames_at_start = self.frames
         log(f"reading {self.dev} (ffmpeg pid {self.proc.pid})")
@@ -131,11 +157,34 @@ class Capd:
             del self.buf[:e + 2]
             self.frame(frame)
 
+    def check_size(self, jpg):
+        size = jpeg_size(jpg)
+        if size != self.size:
+            log(f"frames of {size[0]}x{size[1]}" if size else "a frame without a size")
+            self.size = size
+        if size == (WANT_W, WANT_H):
+            self.wrong = 0
+            self.size_restarts = 0
+            return
+        self.wrong += 1
+        if self.wrong < WRONG_SIZE_FRAMES or not self.proc or self.ending:
+            return
+        if self.size_restarts >= WRONG_SIZE_RESTARTS:
+            if self.wrong == WRONG_SIZE_FRAMES:
+                log(f"still not {WANT_W}x{WANT_H} after {WRONG_SIZE_RESTARTS} restarts: left as it is")
+            return
+        self.size_restarts += 1
+        log(f"not the {WANT_W}x{WANT_H} asked for: restarting the reader "
+            f"({self.size_restarts} of {WRONG_SIZE_RESTARTS})")
+        self.ending = True
+        self.proc.terminate()      # reader_ended() follows on its EOF
+
     def frame(self, jpg):
         self.frames += 1
         if self.last_err:
             log(f"frames again from {self.dev}")
             self.last_err = None
+        self.check_size(jpg)
         tmp = os.path.join(self.dir, ".latest.jpg.tmp")
         try:
             with open(tmp, "wb") as f:
