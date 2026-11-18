@@ -33,6 +33,7 @@ THE SOFTWARE.
  */
 
 #include "nv50drv.h"
+#include "nv50core/version.h"
 
 /* GlobalSmartPageLock is a semi-undocumented function. Not officially
  * documented but described in KB Article Q180586. */
@@ -352,7 +353,7 @@ UINT FAR DriverInit( UINT cbHeap, UINT hModule, LPSTR lpCmdLine )
     /* Obtain the "magic number" needed for VDD calls. */
     OurVMHandle = int_2F_GetVMID( 0x1683 );
 
-    dbg_printf( "DriverInit: VDDEntryPoint=%WP, OurVMHandle=%x\n", VDDEntryPoint, OurVMHandle );
+    dbg_printf( "DriverInit: nv50.drv " NVLEGACY_VERSION_STR ", VDDEntryPoint=%WP, OurVMHandle=%x\n", VDDEntryPoint, OurVMHandle );
 
     /* Read the display configuration before doing anything else. */
     ReadDisplayConfig();

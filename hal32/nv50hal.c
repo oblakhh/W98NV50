@@ -25,6 +25,7 @@
 #include <initguid.h>               /* GetDriverInfo GUIDs: defined in this file */
 #include "hal.h"
 #include "d3d/d3d.h"
+#include "nv50core/version.h"
 
 /* nv50.drv writes the mode-dependent fields through nv50dd.h's views. */
 SASSERT(sizeof(NV50DD_PIXELFORMAT) == sizeof(DDPIXELFORMAT), pixfmt);
@@ -532,7 +533,7 @@ static DWORD dllmain_in(void *p, DWORD *save)
         {
             char exe[MAX_PATH];
             if (!GetModuleFileNameA(NULL, exe, sizeof exe)) lstrcpyA(exe, "?");
-            hal_log("DLL attach (pid %lx, %s)", GetCurrentProcessId(), exe);
+            hal_log("DLL attach (nv50hal.dll " NVLEGACY_VERSION_STR ", pid %lx, %s)", GetCurrentProcessId(), exe);
         }
         hal_unlock_dllmain(save);
     } else if (reason == DLL_PROCESS_DETACH) {

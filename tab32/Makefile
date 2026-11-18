@@ -18,13 +18,13 @@ CFLAGS  = -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables 
 LDFLAGS = -shared -nostartfiles -nodefaultlibs -static-libgcc -Wl,-e,_DllMain@12 \
           -Wl,--disable-dynamicbase,--disable-nxcompat,--subsystem,windows -s
 LIBS    = -lkernel32 -luser32 -lgdi32 -lgcc
-HDRS    = nv50cpl.h $(ROOT)/core/include/nv50core/api.h $(ROOT)/core/include/nv50core/types.h $(ROOT)/core/msaa.h
+HDRS    = nv50cpl.h $(ROOT)/core/include/nv50core/api.h $(ROOT)/core/include/nv50core/types.h $(ROOT)/core/include/nv50core/version.h $(ROOT)/core/msaa.h
 
 all: $(OUT)/nv50cpl.dll
 
-$(OUT)/nv50cpl.res.o: nv50cpl.rc nv50cpl.h
+$(OUT)/nv50cpl.res.o: nv50cpl.rc nv50cpl.h $(ROOT)/hal32/version.rc $(ROOT)/core/include/nv50core/version.h
 	@mkdir -p $(OUT)
-	$(WINDRES) -O coff nv50cpl.rc -o $@
+	$(WINDRES) -O coff -I$(ROOT)/hal32 -I$(ROOT)/core/include nv50cpl.rc -o $@
 
 $(OUT)/nv50cpl.dll: nv50cpl.c nv50cpl.def $(HDRS) $(OUT)/nv50cpl.res.o $(ROOT)/core/msaa.c
 	@mkdir -p $(OUT)

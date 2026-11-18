@@ -148,7 +148,7 @@ $(OUT)/modlist/modlist.exe: modlist/modlist.c $(TLOG)
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
 nvlog: $(OUT)/nvlog/nvlog.exe
-$(OUT)/nvlog/nvlog.exe: nvlog/nvlog.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h
+$(OUT)/nvlog/nvlog.exe: nvlog/nvlog.c ../../core/include/nv50core/api.h ../../core/include/nv50core/types.h ../../core/include/nv50core/version.h
 	@mkdir -p $(OUT)/nvlog
 	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
 	    -I../../core/include nvlog/nvlog.c $(LOADER_LDFLAGS) -o $@

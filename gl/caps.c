@@ -43,9 +43,12 @@
  * GL_RESCALE_NORMAL without asking).
  */
 #include "gl_int.h"
+#include "nv50core/version.h"
 
+/* after GL_VERSION's "1.1.0 ": the release (version.h), which games print
+ * in their console ("1.1.0 nvlegacy 0.9.0") */
 #ifndef GL_BUILD_ID
-#define GL_BUILD_ID "dev"
+#define GL_BUILD_ID "nvlegacy " NVLEGACY_VERSION_STR
 #endif
 
 static const struct gl_limit limits[] = {

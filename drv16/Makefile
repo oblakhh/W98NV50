@@ -30,7 +30,7 @@ RES    := config colortab fonts fonts120
 
 all: $(OUT)/nv50.drv
 
-$(OUT)/%.obj: %.c $(wildcard *.h ddi16/*.h) $(ROOT)/core/include/nv50core/api.h
+$(OUT)/%.obj: %.c $(wildcard *.h ddi16/*.h) $(ROOT)/core/include/nv50core/api.h $(ROOT)/core/include/nv50core/version.h
 	@mkdir -p $(OUT)
 	$(WENV) wcc $(CFLAGS) $(INC) -fo=$@ $<
 $(OUT)/%.obj: $(ROOT)/pushbuf/%.c $(ROOT)/pushbuf/pb.h $(ROOT)/pushbuf/pb_nv50.h
@@ -48,8 +48,9 @@ $(OUT)/dibeng.lib: ddi16/dibeng.lbc
 	@mkdir -p $(OUT)
 	$(WENV) wlib -b -q -n -fo -ii @$< $@
 
-$(OUT)/nv50.res: res/nv50.rc res/display.rcv $(addprefix $(OUT)/res/,$(addsuffix .bin,$(RES)))
-	$(WENV) wrc -q -r -ad -bt=windows -fo=$@ -I$(OUT)/res -Ires -I$(WATCOM)/h/win res/nv50.rc
+$(OUT)/nv50.res: res/nv50.rc res/display.rcv version.h $(ROOT)/core/include/nv50core/version.h \
+                 $(addprefix $(OUT)/res/,$(addsuffix .bin,$(RES)))
+	$(WENV) wrc -q -r -ad -bt=windows -fo=$@ -I$(OUT)/res -Ires -I$(ROOT)/core/include -I$(WATCOM)/h/win res/nv50.rc
 
 $(OUT)/nv50.lnk: Makefile nv50.def
 	@mkdir -p $(OUT)

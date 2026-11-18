@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * version.rc - the version resource of the MinGW DLLs (windres): nv50hal.dll
+ * (hal32/nv50hal.rc), nv50gl.dll (gl32/nv50gl.rc), nv50cpl.dll
+ * (tab32/nv50cpl.rc). The including file defines VER_FILEDESCRIPTION,
+ * VER_INTERNALNAME and VER_ORIGINALFILENAME first; the numbers come from
+ * core/include/nv50core/version.h (windres -I core/include). What
+ * Explorer's file properties and dxdiag show; nothing in the driver
+ * reads it.
+ */
+#include <winver.h>
+#include "nv50core/version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     NVLEGACY_VERSION_RC
+PRODUCTVERSION  NVLEGACY_VERSION_RC
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS__WINDOWS32
+FILETYPE        VFT_DLL
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904E4"
+        BEGIN
+            VALUE "CompanyName",      "nvlegacy"
+            VALUE "FileDescription",  VER_FILEDESCRIPTION
+            VALUE "FileVersion",      NVLEGACY_VERSION_STR
+            VALUE "InternalName",     VER_INTERNALNAME
+            VALUE "LegalCopyright",   "nvlegacy (MIT licence)"
+            VALUE "OriginalFilename", VER_ORIGINALFILENAME
+            VALUE "ProductName",      "nvlegacy GeForce GTS 250 driver for Windows 98"
+            VALUE "ProductVersion",   NVLEGACY_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04E4
+    END
+END

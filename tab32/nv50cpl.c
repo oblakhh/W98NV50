@@ -78,6 +78,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include "nv50core/api.h"
+#include "nv50core/version.h"
 #include "msaa.h"
 #include "nv50cpl.h"
 
@@ -546,7 +547,7 @@ static void fill_about(HWND h, const struct page *p)
                   (DWORD)i->fb_bpp, (DWORD)i->disp_out_width, (DWORD)i->disp_out_height, rate);
     else
         wsprintfA(disp, "VBE, %lux%lu at %lu bpp%s", (DWORD)i->fb_width, (DWORD)i->fb_height, (DWORD)i->fb_bpp, rate);
-    wsprintfA(t, "nvlegacy display driver: nv50core.vxd API %lu, this page API %lu.\r\n"
+    wsprintfA(t, "nvlegacy " NVLEGACY_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
                  "GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
               (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
     SetDlgItemTextA(h, IDC_ABOUT, t);
@@ -1065,7 +1066,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         DisableThreadLibraryCalls(inst);
         host[0] = 0;
         GetModuleFileNameA(NULL, host, sizeof host);
-        plog("loaded in %s (API %lu)", host, (DWORD)NV50CORE_API_VERSION);
+        plog("nv50cpl.dll " NVLEGACY_VERSION_STR " loaded in %s (API %lu)", host, (DWORD)NV50CORE_API_VERSION);
     } else if (reason == DLL_PROCESS_DETACH) {
         plog("unloaded: objects %ld, factory refs %ld, pages %ld", g_objs, g_locks, g_pages);
     }

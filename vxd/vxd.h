@@ -9,9 +9,11 @@
 #include "nv50core/core.h"
 #include "settings.h"
 #include "vmm9x.h"
+#include "nv50core/version.h"
 
-#define NV50VXD_MAJOR 0
-#define NV50VXD_MINOR 1
+/* the DDB's device version: the release's major and minor (version.h) */
+#define NV50VXD_MAJOR NVLEGACY_VERSION_MAJOR
+#define NV50VXD_MINOR NVLEGACY_VERSION_MINOR
 
 /* The VxD's one device. */
 struct vxd_state {

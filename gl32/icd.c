@@ -67,6 +67,7 @@
 #include "gl32.h"
 #include "gen/gl_entries.h"
 #include "settings.h"
+#include "nv50core/version.h"
 
 #define ICD_DRIVER_VERSION 1            /* drv16/nv50drv.h NV50_GL_DRIVER_VERSION: OPENGL_GETINFO's answer */
 #define MAX_CTX 64
@@ -953,7 +954,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         GetModuleFileNameA(NULL, exe, sizeof exe);
         for (base = exe, i = 0; exe[i]; i++)
             if (exe[i] == '\\') base = exe + i + 1;
-        glv_log("nv50gl.dll loaded at %08lx into %s (pid %lx)%s%s%s", (DWORD)inst, base, GetCurrentProcessId(),
+        glv_log("nv50gl.dll " NVLEGACY_VERSION_STR " loaded at %08lx into %s (pid %lx)%s%s%s", (DWORD)inst, base, GetCurrentProcessId(),
                 sw_off ? "; GlOff: no pixel formats" : "", sw_log ? "; GlLog" : "",
                 sw_clamp ? "; GlClampSpec: GL_CLAMP to GL 1.1's letter" : "");
     } else if (reason == DLL_PROCESS_DETACH) {

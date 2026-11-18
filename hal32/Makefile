@@ -9,6 +9,7 @@
 # emits itself (memset for a large zeroing, memcmp) then binds to msvcrt.dll,
 # which is per process; check_imports --only-dlls keeps it that way.
 CC      = i686-w64-mingw32-gcc
+WINDRES = i686-w64-mingw32-windres
 ROOT    = ..
 OUT    ?= $(ROOT)/build/win98/hal32
 CFLAGS  = -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -fno-asynchronous-unwind-tables \
@@ -43,9 +44,14 @@ $(OUT)/libk32ord.a: k32ord.def
 	@mkdir -p $(OUT)
 	i686-w64-mingw32-dlltool --input-def k32ord.def --output-lib $@
 
-$(OUT)/nv50hal.dll: $(SRCS) $(HDRS) nv50hal.def $(OUT)/libk32ord.a
+# the version resource (version.rc; the numbers from nv50core/version.h)
+$(OUT)/nv50hal.res.o: nv50hal.rc version.rc $(ROOT)/core/include/nv50core/version.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(SRCS) nv50hal.def $(LDFLAGS) -L$(OUT) -lk32ord $(LIBS) -o $@
+	$(WINDRES) -O coff -I$(ROOT)/core/include nv50hal.rc -o $@
+
+$(OUT)/nv50hal.dll: $(SRCS) $(HDRS) nv50hal.def $(OUT)/libk32ord.a $(OUT)/nv50hal.res.o
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(SRCS) nv50hal.def $(OUT)/nv50hal.res.o $(LDFLAGS) -L$(OUT) -lk32ord $(LIBS) -o $@
 	python3 -I $(ROOT)/tools/gen/w9xfix.py shared $@ > /dev/null
 	python3 -I $(ROOT)/tools/gen/w9xfix.py check-shared $@
 	python3 -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se \

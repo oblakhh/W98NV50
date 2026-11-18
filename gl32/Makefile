@@ -9,6 +9,7 @@
 # were) gives the shader compiler and GCC their few functions. Imports
 # audited against Win98 SE's export lists.
 CC      = i686-w64-mingw32-gcc
+WINDRES = i686-w64-mingw32-windres
 ROOT    = ..
 OUT    ?= $(ROOT)/build/win98/gl32
 CFLAGS  = -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -fno-asynchronous-unwind-tables \
@@ -41,9 +42,14 @@ $(OUT)/libk32ord.a: $(ROOT)/hal32/k32ord.def
 	@mkdir -p $(OUT)
 	i686-w64-mingw32-dlltool --input-def $(ROOT)/hal32/k32ord.def --output-lib $@
 
-$(OUT)/nv50gl.dll: $(SRCS) $(HDRS) nv50gl.def $(OUT)/libk32ord.a
+# the version resource (hal32/version.rc; the numbers from nv50core/version.h)
+$(OUT)/nv50gl.res.o: nv50gl.rc $(ROOT)/hal32/version.rc $(ROOT)/core/include/nv50core/version.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(SRCS) nv50gl.def $(LDFLAGS) -L$(OUT) -lk32ord $(LIBS) -o $@
+	$(WINDRES) -O coff -I$(ROOT)/hal32 -I$(ROOT)/core/include nv50gl.rc -o $@
+
+$(OUT)/nv50gl.dll: $(SRCS) $(HDRS) nv50gl.def $(OUT)/libk32ord.a $(OUT)/nv50gl.res.o
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(SRCS) nv50gl.def $(OUT)/nv50gl.res.o $(LDFLAGS) -L$(OUT) -lk32ord $(LIBS) -o $@
 	python3 -I $(ROOT)/tools/gen/check_imports.py check $@ --exports $(ROOT)/tools/win98/exports/win98se
 
 clean:
