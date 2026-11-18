@@ -68,7 +68,7 @@ unless a section says otherwise.
 | Max Payne v1.05 | DX8 (4) | runs | [Max Payne](#max-payne-v105) |
 | Max Payne 2 v1.01 | DX8-level device | runs with shaders | [Max Payne 2](#max-payne-2-v101) |
 | UT2003 demo v2206 | DX8.1 (4) | runs; drops unmeasured | [UT2003 demo](#unreal-tournament-2003-demo-v2206) |
-| Duke Nukem 3D setup | DOS | runs in a DOS box | [Others](#other-programs) |
+| Duke Nukem 3D (Atomic) | DOS, VBE 2.0 800x600 | runs in a full-screen DOS box at the display's 60 frames a second; a frame from a wrong start now and then is the VBIOS's | [Duke Nukem 3D](#duke-nukem-3d-in-a-full-screen-dos-box) |
 | Quake 2 3.14, Quake III Arena 1.11 and 1.32 | OpenGL | run in the VM (phase 8 G6-G9); the owner's look missing | [Quake 2 and Quake III](#quake-2-the-retail-cd-and-quake-iii-arena-111), [Quake III in the VM](#quake-iii-arena-111-and-132-in-the-vm-phase-8-g9) |
 | Return to Castle Wolfenstein 1.0 | OpenGL | runs in the VM (phase 8 G10): intro, first level, a multiplayer map; `checkpoint` needs the multiplayer patch; the owner's look missing | [Wolfenstein in the VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10) |
 | Unreal Tournament 436, OpenGLDrv (2002) | OpenGL | runs in the VM (phase 8 G18): the intro fly-by, window and full screen, a botmatch, one and two texture units, 16 and 32 bpp; the owner's look missing | [Unreal Tournament with OpenGL](#unreal-tournament-436-with-its-opengl-renderer-in-the-vm-phase-8-g18) |
@@ -2028,9 +2028,58 @@ scripts, logs and pictures are in the gitignored `tmp/g11/`.
 | 5.3 (U13): which OpenGLDrv the owner's Unreal Tournament holds | **settled**: the later (Vogel) renderer, not 432's. The 432 list (`GL_S3_s3tc`, `WGL_EXT_swap_control`, `GL_WIN_swap_hint`, `GL_SGIS_multitexture`, `GL_EXT_clip_volume_hint`, point parameters, `SGI_cull_vertex`) does not apply; of the later file's upper bound it **confirms** `GL_EXT_texture_env_combine`, `GL_EXT_secondary_color`, `GL_EXT_texture_lod_bias` and precompressed S3TC (`glCompressedTexImage2DARB`), and **adds** `GL_ARB_texture_env_combine`, `GL_NV_texture_env_combine4`, `GL_SGIS_texture_lod`, anisotropy, `GL_EXT_bgra`, paletted textures; the upper bound's vertex programs, `GL_ATI_texture_env_combine3` and `GL_EXT_multi_draw_arrays` are **not** in it |
 | 5.3 (U15): Unreal Tournament 2003's OpenGL renderer: vertex arrays with a vendor buffer extension, lighting, coordinate generation, texture matrices, multitexture with combine (possibly dot3), cube maps, fog, stencil, precompressed S3TC; whether it runs without S3TC and needs a program extension unknown | for the demo **confirmed**: NV and ATI (and Apple) vertex buffers, all optional; lighting, coordinate generation, projectors, fog and cube maps (`GL_ARB_texture_cube_map`) by its method names; `GL_ARB_texture_env_combine`; precompressed S3TC, **optional** (a warning). **Not named**: any program extension, `GL_ARB_vertex_buffer_object`, dot3, the EXT combine name. **New**: `GL_EXT_bgra` required, with `glDrawRangeElements` in its group; `GL_ARB_texture_env_crossbar` and the NV/ATI combine3/4 extensions looked for |
 
+## Duke Nukem 3D in a full-screen DOS box
+
+Duke Nukem 3D Atomic (the Build engine under DOS/4GW), `ScreenMode = 1`
+(VESA 2.0), 800x600, started from Windows 98 on the bare-metal PC with
+the driver's desktop at 1024x768x32 and the second screen on
+(2026-11-18). The DOS box is the VBIOS's: the driver has released the
+display, and what runs of it is the fan tick (`docs/hw/display.md`
+"Release and DOS boxes" has the measurements behind every line here).
+
+- **It needs its PIF**: without a DPMI memory limit DOS/4GW stops with
+  "DOS/16M error: [6] not enough memory to load program" on a PC with
+  4 GB (Properties > Memory > DPMI memory 65535).
+- **What it does**: VBE mode 800x600x8 with a linear framebuffer, a ring
+  of at least seven pages (the display start walks through multiples of
+  480000 bytes: CR35 0, 1, 3, 5, 7, 9, 10 seen with `regpeek`), its game
+  clock from the PIT at 120 Hz. With `DNRATE` its counter reads 59 and 60
+  standing on the first level's roof: one flip a frame of the DOS box's
+  59.8 Hz raster.
+- **The picture is 800x600 scaled into a 640x480 raster**, on both
+  screens when port 2 is the primary and on the first only when port 1
+  is: the second screen then does not show the game (the VBIOS's doing;
+  the open point is in `docs/open-points.md` section 2).
+- **"A single frame half drawn" (the status bar in the middle of the
+  screen)**: one frame shown from a wrong display start. The VBIOS
+  writes the start as three byte registers and the display takes them at
+  its blank whether or not the third is written; the wrap from the ring's
+  last page to its first is the worst case (a start 276 lines into
+  another page puts that page's status bar at the middle). Reproduced
+  with `VBEPACE`'s unsynchronised flips (10 of 300 captured frames); with
+  flips that wait for the retrace none in 196 s. In the game itself it
+  was not caught (a watch on its status bar over five minutes of the demo
+  loop is not selective enough: every red flash trips it), and how the
+  game, which flips once a frame, comes to write the start at the
+  display's blank is not known: its own wait is not in the measurements.
+  The driver takes no part in a DOS box's flip; plain DOS on the same
+  card is expected to do the same (not measured).
+- **"Wobbly" pacing**: not the driver holding the game up. A DOS program
+  in the full-screen box loses the CPU for at most 0.25 ms at a time
+  (1.7 % in all) and every tick of a 120 Hz timer arrives on time (5
+  minutes, 28807 ticks). What is uneven is the flip: a wait for the
+  retrace misses the 105 us pulse about once in 500 frames under Windows
+  and shows a frame twice (every 8 to 10 s at 60 frames a second), the
+  BIOS call that waits itself (4F07h BL=80h) takes two frames every time
+  where the protected-mode interface takes one, and the raster's 59.8 Hz
+  walks against the game's 120 Hz clock. Which of them the eye sees as
+  "slower, then faster" is not settled; whether plain DOS shows the same
+  is the owner's comparison to make (`VBEPACE 20 vtpn` in both).
+
 ## Other programs
 
-- **Duke Nukem 3D**: its DOS setup runs in a DOS box from E: (2026-11-07).
+- **Duke Nukem 3D**: its DOS setup runs in a DOS box from E: (2026-11-07);
+  the game itself: [above](#duke-nukem-3d-in-a-full-screen-dos-box).
 - **Return to Castle Wolfenstein** (OpenGL): runs in the VM since
   2026-11-16 ([Wolfenstein in the
   VM](#return-to-castle-wolfenstein-10-in-the-vm-phase-8-g10)). The DOS

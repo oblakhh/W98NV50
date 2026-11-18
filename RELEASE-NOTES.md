@@ -16,7 +16,9 @@ end).
   display modes itself; it does not depend on the card's VESA BIOS.
 - **Two screens**: the card's two DVI-I ports, analog or digital (a
   DVI-to-VGA adapter works for an analog monitor). The second screen can
-  show the same picture (clone mode). A digital flat panel always runs
+  show the same picture (clone mode). A screen plugged in while Windows
+  runs is found when you open the GeForce page (it does not have to be
+  there at start-up). A digital flat panel always runs
   at its own native resolution; smaller modes are centred, stretched to
   full screen, or stretched keeping the aspect ratio (your choice).
 - **DirectDraw**, including 8-bit palette games.
@@ -62,9 +64,11 @@ end).
   - the GTS 250 must be the **primary display** ("Init Display First:
     PEG" or similar), and the processor's built-in graphics should be off,
     so that Windows sees one display adapter;
-  - on the tested Gigabyte H55 board, **HPET had to be enabled**:
-    without it Windows 98 hung during setup and PCI cards got no proper
-    resources;
+  - on the tested Gigabyte H55 board Windows 98 hung during setup and
+    PCI cards got no proper resources in a session in which **HPET was
+    disabled**, and not after it was enabled; whether HPET itself was
+    the reason is not established. If you meet either, try the other
+    setting;
   - **CPU power saving** (Intel EIST/SpeedStep, C1E) can cost a few per
     cent in CPU-bound benchmarks; turn it off for comparable scores (a
     hint, not measured on its own).
@@ -148,6 +152,20 @@ Things this version does not do, by design or not yet:
   screen) leaves the display to the card's BIOS: no flat-panel scaling
   choice, no gamma, and returning from a full-screen DOS box can fail
   with a dark screen.
+- **Full-screen DOS boxes are the card's BIOS's**: the driver hands the
+  display over and takes it back. On the tested digital screens the BIOS
+  shows every DOS mode in a 640x480 picture at 60 Hz (an 800x600 game is
+  scaled down into it).
+  With two screens the second one shows the DOS box only when it is not
+  the screen the BIOS itself starts up on: if yours stays without the
+  DOS picture, make the other port the primary on the GeForce page. DOS
+  games that flip pages without waiting for the display (or under
+  Windows' timing) can show a single frame from a wrong position now and
+  then; that is in the card's BIOS and outside the driver.
+- **The primary screen is the one Windows started on**: a screen plugged
+  in later becomes the second screen; it can be made the primary on the
+  GeForce page or is chosen by the usual rule at the next start. An
+  analog screen pulled while it shows the desktop stays listed.
 - **OpenGL points and lines are one pixel wide.** Direct3D lines may
   differ from Microsoft's reference rasterizer in their last pixel.
 
@@ -213,7 +231,7 @@ these settings. Details of every run: `docs/compat.md` and
 | Sega Bass Fishing | Direct3D 6 | plays (see known issues) |
 | Dink Smallwood 1.08 | DirectDraw, 8 bits | plays |
 | DirectX 7.0a and 8.1 SDK samples | DirectDraw, Direct3D | all run; two DX8.1 samples (VolumeTexture, RTPatch) offer only the reference rasterizer, since their features are not offered by the driver |
-| Duke Nukem 3D setup | MS-DOS | runs in a DOS box |
+| Duke Nukem 3D (Atomic, 800x600 VESA) | MS-DOS | plays in a full-screen DOS box (see known limits) |
 
 ## Reporting a problem
 

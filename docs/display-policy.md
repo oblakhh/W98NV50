@@ -106,8 +106,15 @@ VM. Where the code had to decide something the text above leaves open:
    share the DDC lines); the signal type from the EDID's input byte;
    without an EDID an analog screen when the DAC load detect sees one.
    No screen at all: port 1 is driven blind, both signals at the no-EDID
-   cap. Detection happens at boot (the first MODE_LIST); a screen plugged
-   in later counts from the next start. The primary rule and the
+   cap. Detection happens at boot (the first MODE_LIST). A screen plugged
+   in or pulled later is seen when the GeForce tab is shown (and every
+   4 s while it is; `DISP_RESCAN`, 2026-11-18), on every port but the
+   primary's: it can become the second screen at once (the tab sends
+   nv50.drv the settings escape when "show the same picture" is on, and
+   the mode is set again), never the primary by itself. Head 0 stays on
+   the port the session started with until the tab names another
+   primary; the primary rule proper applies again at the next start.
+   Hot-plug interrupts are not used. The primary rule and the
    fallback as above; a primary chosen in the tab that cannot take the
    desktop mode applies at the next start (then 640x480 at 60 Hz if it
    must) instead of being refused. `ValidateMode` keeps out what the
@@ -121,7 +128,11 @@ VM. Where the code had to decide something the text above leaves open:
    completes after the later of the two heads' vertical blanks (measured);
    flips with the second screen on may be paced by it: **to check in the
    VM**. Head 1 is turned off before the engine goes to the VBIOS (DOS
-   box, shutdown) and comes back with the next mode set.
+   box, shutdown) and comes back with the next mode set; on a PC the
+   VBIOS has the engine before the driver hears of a DOS box, head 1 is
+   then left as it is, and whether the second screen shows the DOS box
+   depends on which port is the primary (2026-11-18,
+   `docs/hw/display.md` "Release and DOS boxes"; open).
 4. **The tab**: "Identify ports" points each head at its own picture of
    its port's number (white on dark grey) for 3 s; a flip or a mode set
    ends it early.

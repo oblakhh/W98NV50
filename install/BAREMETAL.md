@@ -71,13 +71,17 @@ your BIOS version**)**:
   PC. To compare scores with older runs, set EIST and C1E as they were
   then (Advanced BIOS Features or MB Intelligent Tweaker; the names vary)
   and run again.
-- **HPET: Enabled.** Found on this board on 2026-11-15: with HPET
-  disabled, a fresh Windows 98 install hung at "Setting up Hardware"
-  even without a card, and a card in a PCI slot got no proper
+- **HPET: Enabled on the test PC.** Seen on this board on 2026-11-15:
+  with HPET disabled, a fresh Windows 98 install hung at "Setting up
+  Hardware" even without a card, and a card in a PCI slot got no proper
   resources from the BIOS (Device Manager showed the PCI card at I/O
-  0000-003F, the system's own DMA and interrupt controller). With HPET
-  enabled the BIOS gives PCI cards proper addresses. Windows 98 itself
-  does not use HPET.
+  0000-003F, the system's own DMA and interrupt controller); after HPET
+  was enabled the BIOS gave PCI cards proper addresses. Other things
+  changed in that session too (the phantom COM ports below), so HPET
+  being the reason is not established, and the setting has not been
+  taken back to check. Windows 98 itself does not use HPET. If your
+  setup hangs there or a PCI card sits at odd addresses, try the other
+  setting; the driver does not care which it is.
 - **Serial port disabled? Then remove Windows' COM ports.** If Onboard
   Serial Port 1 is Disabled, Windows 98 may still have "Communications
   Port (COM1)" and "(COM2)" installed (Device Manager > Ports). They
@@ -187,6 +191,16 @@ needs that id added to `[Models]` in `NV50.INF`; report the id
   filtering, antialiasing. Fan: automatic by temperature, a fixed floor,
   or left as the card's BIOS set it. About: the versions. Settings are
   kept in `HKEY_LOCAL_MACHINE\Software\nvlegacy\nv50`.
+- **A screen plugged in while Windows runs** is found when the GeForce
+  page is shown (and every few seconds while it stays open): the page
+  names it, and with "Second screen: Same picture" set it shows the
+  desktop at once. The desktop itself stays on the screen Windows
+  started on; choose the other port as the primary on the page to move
+  it. `NVSET rescan` does the same from the command line.
+- **Full-screen DOS boxes** belong to the card's BIOS: it shows every
+  DOS mode as a 640x480 picture at 60 Hz. With two screens, the second
+  shows the DOS box only if it is not the screen the BIOS starts up on;
+  if it does not, make the other port the primary on the GeForce page.
 - Then try what you like: the desktop, DOS boxes (full screen and back),
   DirectDraw and Direct3D games up to DirectX 8.1. Run `C:\NVLEGACY\NVLOG`
   afterwards (next section).
@@ -230,8 +244,13 @@ so the same `NVLOG` afterwards collects them too. If nvlog says
 "nv50core.vxd is not loaded", the driver did not start at all in this
 boot (see section 8).
 
-The DOS programs in `BENCH\` (`VGATEST`, `LFBTEST`) write their answers
-to the screen and to `C:\VGATEST.LOG` and `C:\LFBTEST.LOG` instead.
+The DOS programs in `BENCH\` (`VGATEST`, `LFBTEST`, `VBEPACE`) write
+their answers to the screen and to `C:\VGATEST.LOG`, `C:\LFBTEST.LOG`
+and `C:\VBEPACE.LOG` instead. `VBEPACE 20` measures what a DOS game
+meets in a full-screen DOS box or in plain DOS: how long the program is
+kept from running, a 120 Hz timer's ticks, and page flips in a VESA
+mode (it shows coloured pages with a white band at the bottom; a band
+that jumps to the top is a frame from a wrong position).
 `LFBTEST` is a 32-bit program with its DOS extender built in (start it
 from a windowed MS-DOS Prompt or the DOS games boot: `LFBTEST 10`, or
 `LFBTEST 10 101` for 8 bpp). This product uses DOS/32 Advanced DOS Extender

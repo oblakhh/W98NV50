@@ -22,8 +22,8 @@ In the kit this file is `README.TXT`. The other text files:
 
 - Windows 98 SE, DirectX 9.0c recommended, a CPU with SSE2.
 - In the BIOS, the GTS 250 is the primary display (PEG first) and the
-  processor's own graphics is off. Gigabyte H55 boards also need HPET
-  enabled. `GUIDE.TXT` section 2 has the details.
+  processor's own graphics is off. On the tested Gigabyte H55 board
+  HPET is enabled (`GUIDE.TXT` section 2 says what was seen without).
 - **Back up your Windows 98 disk** (an image of it). This is a beta.
 - A keyboard that works before Windows starts, for the F8 boot menu.
 

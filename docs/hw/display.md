@@ -46,6 +46,28 @@ lines, so one EDID read serves both (`disp-probe`, 2026-11-08).
   with our code both the EDID and the load are seen (2026-11-08). Whether
   connector 0 with an analog monitor reads under our code is not tested.
 
+- **Hot-plug** (2026-11-18). nouveau learns of a plug from the GPIO
+  lines' interrupt (`subdev/gpio/nv50.c`: enable 0xe050, status 0xe054,
+  the hot-plug lines named in the DCB's GPIO table) and then looks at the
+  connector the way a probe does: DDC first (`nouveau_connector_detect`).
+  The driver does not arm that interrupt (0xe050 reads 0 on the i3 under
+  it; 0xe054 reads `00900090` there, events latched on lines 4 and 7 with
+  nobody asking). It looks at the ports again on request instead
+  (`DISP_RESCAN`, core/disp/native.c "the rescan"): the EDID read and,
+  without an EDID, the DAC load test, on every port but the primary's.
+  On card B in the VM with a mode up the rescan of the empty port 2
+  answers "nothing" each time (the I2C address not acknowledged, DAC2's
+  load test "no monitor") and the picture on port 1 is not disturbed; a
+  screen made up for port 2 (`RescanTest`, docs/testing.md) comes up on
+  head 1 through DAC2 at the next mode set and goes again, two DOS box
+  round trips with it up included. Not yet done with a real plug: the
+  steps are in docs/open-points.md section 2.
+- **A screen pulled from a DAC a head drives is not seen as gone**: the
+  load test cannot run on a driven DAC, so an analog screen without its
+  EDID counts as "a screen without EDID" from then on (the no-EDID cap);
+  a digital one is gone with its EDID (core/tests/test_native.c
+  `test_rescan`, 2026-11-18).
+
 ## The screens used
 
 ### EIZO EV2436W (the owner's monitor, analog through a DVI-I-to-VGA adapter)
@@ -837,6 +859,95 @@ makes the edges exact), 2026-11-08:
   sends the picture; the capture card does not always lock on it (25.18
   MHz is at TMDS's 25 MHz minimum, inferred). The way back to the desktop
   worked every time. Not ours; a monitor on that port would show it.
+- **In a DOS box the VBIOS moves only its own screen's output to head 0;
+  a second screen keeps head 1** (the i3, VBIOS 62.92.89.00.07, both
+  screens digital, the capture card on port 1 lit by the VBIOS at POST,
+  2026-11-18; the takeover lines of 21 returns and `regpeek` during the
+  DOS box). The VBIOS's mode set programs head 0 (the 800x525 raster) and
+  attaches SOR0, the output it lit at POST, to it; it does not touch
+  head 1 or the other output's owner. The release comes after that and
+  pushes nothing (above), so:
+  - port 1 primary (head 0 on SOR0, head 1 on SOR1): in the DOS box SOR1
+    stays on head 1 (0x610b78 `00002102`), whose raster keeps running at
+    the second screen's own timing (0x61103c `04d30820`, 154000 kHz,
+    its line counter 0x616b40 moving) over the desktop's surface at VRAM
+    1 MiB with nothing drawing the desktop there: the second screen does
+    not show the DOS program (2 of 2 DOS boxes in this arrangement);
+  - port 2 primary (head 0 on SOR1, head 1 on SOR0): the VBIOS takes SOR0
+    to head 0 and SOR1 is on head 0 already, so both outputs carry the
+    VBIOS's raster and both screens show the DOS program (0x610b70
+    `00003101`, 0x610b78 `00002101`; 19 of 19 DOS boxes).
+  The capture card showed the DOS picture in each of the 19 full-screen
+  entries looked at and the desktop after every return (every MODE_SET 0). What
+  the screen on port 2 shows in the first arrangement was not looked at
+  (the capture card is on port 1): the owner's report is "no picture".
+  Putting the second screen's output on head 0 before the VBIOS's mode
+  set needs a call before it (the mini-VDD's PRE_HIRES_TO_VGA): open.
+- **The DOS box's raster is 640x480 at 59.8 Hz whatever the DOS program
+  sets** (the i3, 2026-11-18): with Duke Nukem 3D and `VBEPACE` in VBE
+  mode 0103h (800x600x8) head 0 stays at the 800x525 total, 25.18 MHz
+  (0x610af8 `020d0320`, 0x610ad0 `0280625c`), its line counter below
+  525, viewport out 640x480 (0x610b48 `01e00280`); the whole 800x600
+  picture shows on the capture card (the VBIOS scales it down into the
+  raster; the card's own 1920x1080 frame stretches it again). Port 3DAh's
+  retrace bit comes every 16.73 ms (297 periods, none over 16.83 ms) and
+  stays set 105 us. After a POST without a driver the same VBIOS runs the
+  screen's native timing and scales up ("Line counter and timing"); why
+  it picks the VGA raster after taking the engine from a driver is not
+  known. 4F00h reports 14336 KB there, the list of the "analog" rows of
+  "Mode list".
+- **Set Display Start in a DOS box, timed** (`VBEPACE` on the i3,
+  full-screen DOS box, mode 0103h, a ring of 7 pages, 2026-11-18):
+
+  | Call | Time a call | Flips a second |
+  | --- | --- | --- |
+  | INT 10h 4F07h BL=80h (during retrace) | 33.4 ms, every call (two frames) | 30 |
+  | the protected-mode interface (4F0Ah), BL=80h | 16.77 ms (one frame); 12 of 5966 took 33.5 ms | 59.6 |
+  | INT 10h 4F07h BL=00h after the program's own wait for 3DAh bit 3 | 0.13 ms; 10 of 5968 flips came a frame late | 59.6 |
+  | INT 10h 4F07h BL=00h, no wait | 0.13 ms | 7666 |
+
+  The protected-mode table is at C000:B8A0 (384 bytes, Set Display Start
+  at +63h, ports 3B4h-3DAh, no memory list). A flip that waits for the
+  retrace misses it about once in 500 frames under Windows: the bit is
+  set for 105 us, and the DOS VM is away for 100 to 250 us about 70 times
+  a second (below), so now and then the whole pulse falls into such a
+  stretch and the wait takes the next one (a frame shown twice).
+- **A display start caught between its registers shows one frame from a
+  wrong start** (the same runs, `tools/capture/capwatch.py` on the
+  capture card). The start is three byte registers (CR0C, CR0D, CR35;
+  "Display start (VGA CRTC)") and the display takes whatever they hold
+  when its line counter reaches the picture's height. With flips that
+  wait for the retrace no frame was wrong (5881 captured frames, 196 s;
+  the capture card sees every second frame). With 7666 unsynchronised
+  flips a second 10 of 300 captured frames started at a mixed address:
+  the one looked at had page 4's low sixteen bits with page 3's CR35
+  (0x55300 for 0x75300), which is 55 lines before page 3's start: page
+  2's white band at the top of the screen, page 3 under it. So the low
+  bytes are written first and CR35 last, a few microseconds later: about
+  one flip in 4000 lands on the instant (2.6e-4: 10 such frames in every
+  second frame of 76669 flips). The VBIOS and the display engine do this alone:
+  nothing of the driver runs in a DOS box's flip. A program that flips
+  without waiting for the retrace shows such a frame now and then; with
+  a ring of pages the wrap from the last page to the first gives the
+  largest jump (page 6 to page 0 at 800x600x8: a start 276 lines into
+  page 5).
+- **The driver does not hold a DOS program up** (the i3, 2026-11-18,
+  `VBEPACE` in a full-screen DOS box, the second screen on). A loop
+  reading the time-stamp counter lost the CPU for 1.7 % of the time in
+  stretches of 20 to 250 us (about 180 a second with its 120 Hz timer
+  running; the longest of 5 minutes 245 us), and all 28807 ticks of a
+  120 Hz timer (the PIT reprogrammed, INT 8 hooked) arrived, none more
+  than 8.5 ms after the one before, none made up. While a DOS box is full
+  screen the VxD runs the fan tick (every 500 ms: a temperature read
+  with interrupts off for the few register accesses, a duty write when
+  it changes, a log line a minute into the ring) and nothing else: the
+  supervisor tick is stopped, no interrupt of the card arrives ("0
+  interrupt(s) while released" in every return), the cursor channels
+  are down, COM1 is not written on a PC. The fan tick's time stamps
+  drift 16 to 26 ms a minute in a DOS box against 3 on the desktop: the
+  global time-out is served 0.13 to 0.2 ms late on average. What the
+  system VM gets meanwhile is little: a request to nvagent took 2 s
+  while the loop ran.
 - **DOS programs in graphics modes** (the i3, 2026-11-15, `VGATEST 5`
   started windowed through nvagent): the box goes full screen at the mode
   13h set, the bars show (320x200 in the capture card's frame), VBE 3.0's
@@ -1124,6 +1235,13 @@ capture card on port 1, the EIZO on port 2), 2026-11-08 (night):
 
 ## Open
 
+- The second screen in a DOS box when port 1 is the primary ("Release and
+  DOS boxes"): what it shows, and a call before the VBIOS's mode set
+  (the mini-VDD) that puts its output on head 0 or turns it off.
+- Why the VBIOS drives 640x480 in a DOS box after taking the engine from
+  the driver where it scales to the screen's native timing after a POST.
+- Hot-plug by interrupt (the GPIO lines, 0xe050/0xe054) instead of the
+  rescan on request; the rescan with a real plug on both ports.
 - Whether the mini-VDD hooks would move the release ahead of the VBIOS's
   takeover (`docs/plans/modeset-plan.md` "DOS boxes on bare metal");
   nothing seen needs it: the round trip works in the VM and on the i3

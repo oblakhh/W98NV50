@@ -29,6 +29,36 @@ are in `docs/hw/`; runtime behaviour in `docs/ddi/`; applications in
   2003 (opengl-plan.md section 13, "To provide"). Wolfenstein's copy has
   no demo; gate 8.4 no longer asks for the multiplayer `checkpoint` (the
   owner, 2026-11-16: the single player is enough).
+- **Screens plugged in while Windows runs, and the second screen in a
+  DOS box** (2026-11-18; needs hands at the screens, the test PC with
+  the build that has `DISP_RESCAN`, i.e. after its next restart):
+  1. Start Windows with one screen on port 1, "Second screen: Same
+     picture" set. Plug the second screen into port 2. Open Display
+     Properties > Settings > Advanced > GeForce: within 4 s the page
+     names the screen on port 2 and it shows the desktop. Expected log
+     lines: `native: rescan: port 2: none screen ... -> digital screen`,
+     `settings: the screens changed`, `MODE_SET -> 0 ... secondary port
+     2`.
+  2. With the page open, pull that screen: within 4 s "Port 2: nothing
+     found", the note "only one screen is connected". Plug it in again.
+  3. The same with the screens swapped (the one left at boot on port 2,
+     the other plugged into port 1): the desktop stays on port 2 and
+     port 1 becomes the second screen; choosing "Port 1" as the primary
+     and Apply moves the desktop.
+  4. An analog screen (the DVI-I to VGA adapter) plugged into the free
+     port: found by its EDID, or as "a screen without EDID" by the load
+     test. Pulled while it shows the desktop it stays listed (the load
+     test cannot run on a DAC in use): turn the second screen off and
+     on.
+  5. The DOS box: with port 1 the primary and the second screen on, open
+     an MS-DOS Prompt, Alt+Enter, and say what the screen on port 2
+     shows (dark, the frozen desktop, noise, "no signal"); the same in a
+     DOS game; then with port 2 the primary (both should show the DOS
+     box).
+  6. Plain DOS against the DOS box (`BENCH\VBEPACE.EXE`, C:\VBEPACE.LOG):
+     `VBEPACE 20 vtpnf` from the DOS start-up entry and from Windows:
+     does the white band flash at the top in phase f in plain DOS too,
+     are the 33 ms flips of phases p and n there too.
 - **Upstream bug reports to file** (`issues/`, gitignored): envytools rnndb
   CR0C/CR0D/CR35 and the G80 head raster position (ready); driverctl's
   files installed at `/` on Ubuntu (ready); Open Watcom 2
@@ -86,6 +116,41 @@ protection, done 2026-11-14, docs/plans/seh-plan.md):
      `RestoreDesktopMode` does not try `FallbackMode`;
    - a DOS box started full screen by a PIF is untried (DOS programs in
      graphics modes work: `docs/hw/display.md` "Release and DOS boxes");
+   - **the second screen in a DOS box** (2026-11-18, the i3;
+     `docs/hw/display.md` "Release and DOS boxes"): with port 1 the
+     primary the VBIOS leaves the second screen's output on head 1, which
+     keeps scanning the desktop's surface at its own timing, so the
+     second screen does not show the DOS program; with port 2 the primary
+     both show it. Until it is fixed the tab's answer is to make the
+     screen that does not show the BIOS's start-up messages the primary.
+     The fix needs the driver to act before the VBIOS's mode set, which
+     comes 0.1 to 0.4 s before `SwitchToBgnd`: the mini-VDD's
+     PRE_HIRES_TO_VGA (above), putting the second screen's output on head
+     0 (both show the DOS box) or turning head 1 off (the second screen
+     dark, as section 3 of `docs/display-policy.md` says). Not built: it
+     cannot be judged without two screens on the card, and the VM's card
+     has none now. To settle first, by the owner at the screen: what the
+     second screen shows with port 1 the primary (dark, the frozen
+     desktop, or noise), in an MS-DOS Prompt and in a game;
+   - **a frame from a wrong display start in DOS games that flip pages**
+     (Duke Nukem 3D's "status bar in the middle", `docs/compat.md`): the
+     VBIOS's three byte writes against the display's latch, reproduced
+     with `VBEPACE`. Not the driver's; a mini-VDD that traps the CRTC
+     start registers of a full-screen DOS box and writes them as one
+     would be the only way in. Open: the same run in plain DOS
+     (`VBEPACE 20 vf` from the DOS start-up entry; the white band jumping
+     to the top is visible by eye), and how the game's own flips hit it;
+   - **a DOS game's uneven pacing** (`docs/compat.md`): the driver holds
+     nothing up (measured); a frame shown twice every 8 to 10 s from a
+     missed retrace is Windows' and the VBIOS raster's. Open: the same in
+     plain DOS; the game with sound (another VxD's time-outs ran up to
+     208 ms late in a session with sound on, the owner's measurement:
+     the driver's fan tick now logs its own worst lateness a minute,
+     `therm: tick: up to N ms late`, which says from the next start on
+     whether VMM's time-outs are held up while a game runs); a probe in
+     the VxD that tells interrupts held off from a system-management
+     interrupt (an async time-out beside the global one, MSR 0x34's
+     count) is not built;
    - **the VM only**: after `VGATEST` returns to text mode in its window,
      its INT 10h AH=0Fh dies on "an invalid instruction" at C000:E570,
      inside the VBIOS image at bytes that are data (2026-11-15); on the i3
@@ -415,8 +480,11 @@ Also in this track:
 - **Fan control**: trip-point VBIOS tables are not driven (left as the
   VBIOS set them); nouveau's hardware thermal alarms
   (0x20480/0x204c0/0x204c4/0x20414) are not programmed (no PBUS therm
-  interrupt handler). Record the longest observed tick gap (`therm:` log
-  timestamps).
+  interrupt handler). The tick logs its worst lateness of each minute
+  when it reaches 5 ms (`therm: tick: up to N ms late`, vxd/main.c,
+  2026-11-18); on the i3 the time stamps of a session with five DOS
+  boxes show 3 ms of drift a minute on the desktop and 16 to 26 in a DOS
+  box, no single gap.
 - **EVO ctxdma access mode**: the display ctxdmas carry ACCESSRW
   READ_WRITE (flags0 0x0019003d) as nouveau's do; with USEVM (0x0011003d)
   the EVO refused the handle (SET_CONTEXT_DMA_NOTIFIER: ERROR 4

@@ -365,6 +365,18 @@ boot), kind 1 `fail_set`, 2 `early_take`, 3 `fail_init` at step count
 count x 1000 passes; `DispFallback` 0, 1 or 2 as `--fallback`, read every
 time. Each arming is a `disp: DispTest ... TEST HOOK armed` line.
 
+`RescanTest` (a DWORD in the same key, read at every `DISP_RESCAN`):
+port 2's DAC load test answers its value, so a machine without a second
+screen can plug one in: with 1 the next rescan (`NVSET rescan`, or the
+GeForce tab shown) finds "a screen without EDID" on port 2 and, with the
+second screen on, nv50.drv sets the mode again with head 1 on DAC2
+(`settings: the screens changed`, `MODE_SET -> 0 ... secondary port 2`);
+the value deleted, `NVSET secondary off`, `NVSET rescan` (the DAC's own
+answer: nothing) and `NVSET secondary on` take it away again. Run in the
+VM on 2026-11-18 from both the tab and nvset, two DOS box round trips
+with head 1 up in between, every MODE_SET 0. nvset's lines are in the
+debugcon log (`nvset:`), the tab's too (`nv50cpl: rescan:`).
+
 `--force` (anywhere on the line): `init` and the tests normally refuse,
 before writing anything, unless the card is chipset 0x92 with a 0x1540
 unit mask the committed context program accepts (`nv50_core_check`).

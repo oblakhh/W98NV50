@@ -541,6 +541,7 @@ GCC; `tools/gen/abi_layout.py` (`make watcom-check`) compares all four.
 | 0x004C | `GAMMA_LUT` | read back the armed LUT methods and the LUT table (tests) |
 | 0x004D | `SCREEN_GET` | the desktop as nv50.drv reported it (size, depth, pitch, VRAM offset, `fb_gpu`), whether the display is Windows' now, whether a native mode is up, a generation (API 9, no bump) |
 | 0x004E | `SCREEN_SET` | nv50.drv's report: not Windows' before every mode set, at SwitchToBgnd and Disable; Windows' with the mode after every set (API 9, no bump) |
+| 0x004F | `DISP_RESCAN` | look at the ports again (not the primary's): changed, stale, the screens now |
 | 0x0050 | `SETTINGS_GET` | the VxD's copy of the settings |
 | 0x0051 | `SETTINGS_SET` | replace them (clamped, stored in the registry) |
 | 0x0052 | `THERM_GET` | temperature, duty, target, mode, the VBIOS's range and curve |
@@ -688,7 +689,9 @@ VBE path keeps the software cursor throughout.
 
 **The settings escape.** `ExtEscape(NV50_ESC_SETTINGS)` makes nv50.drv
 read the settings again and, when the display policy differs from the
-mode up, set the same mode again with the new one. A new primary that
+mode up, set the same mode again with the new one; with the same policy
+it asks `DISP_RESCAN` and sets the mode again all the same when the
+screens changed and the second screen is on. A new primary that
 cannot take the desktop mode is stored and applies at the next start; if
 the set fails otherwise, the old values go back into the VxD and are set
 again (natively, or on the VBE path after an engine failure).
@@ -1364,7 +1367,12 @@ a digital (TMDS, SOR) entry. The probe (first `MODE_LIST` or `DISP_PORTS`)
 reads the ROM from PROM, the DCB, one EDID per port over DDC, and runs the
 DAC load detect on a DAC no head drives; it only reads, and the VBIOS's
 picture stays. A screen is digital or analog by its EDID's input byte,
-analog by load detection without an EDID, else none. The primary screen
+analog by load detection without an EDID, else none. `DISP_RESCAN` looks
+again at every port but the primary's while the path is available or up
+(a screen plugged in or pulled while Windows runs; the tab calls it when
+it is shown, nv50.drv on the settings escape); it touches no head, the
+next mode set applies what it found, and head 0 stays on its port while
+the requests name the same `primary` (`session_primary`). The primary screen
 is the only one, or with two the port the `primary` setting names; head 0
 drives it. A digital screen is always driven at its EDID's preferred
 timing (one TMDS link, up to 165 MHz) with the desktop scaled in by the
@@ -1436,7 +1444,7 @@ answers `GET_INFO` with the API version it was built for. The page
 
 | Group | Controls | Mechanism |
 | --- | --- | --- |
-| Display | primary screen (port 1 / port 2, with each port's EDID name and signal type), second screen on/off with the reason it stays off, scaling per port, "Identify ports" | `DISP_PORTS`, `DISP_IDENTIFY` (3 s), `SETTINGS_SET`, then `ExtEscape(NV50_ESC_SETTINGS)` on the display DC so nv50.drv sets the mode again; greyed when the native path is not up |
+| Display | primary screen (port 1 / port 2, with each port's EDID name and signal type), second screen on/off with the reason it stays off, scaling per port, "Identify ports" | `DISP_PORTS`, `DISP_IDENTIFY` (3 s), `SETTINGS_SET`, then `ExtEscape(NV50_ESC_SETTINGS)` on the display DC so nv50.drv sets the mode again; `DISP_RESCAN` when the page is shown and every 4 s while it is (a screen plugged in later: the labels follow, and with the second screen wanted the escape is sent once); greyed when the native path is not up |
 | Direct3D and DirectDraw (full screen) | vsync (application / on / off), frame limit (none, 15..200 fps; shows the refresh relation from `SCANOUT_STATUS`), anisotropic filtering (application, 2x..16x), FSAA (application, 2x/4x/8x, with the video memory the level costs at the desktop mode from `core/msaa.c` and the fallback level) | `SETTINGS_SET`; the HAL picks the values up at the next flip chain or context and within 250 ms while running; FSAA from the next game on |
 | Fan | automatic (the VBIOS's curve), fixed N % (a floor), do not control; live temperature, duty and target every second | `SETTINGS_SET` (applies at once), `THERM_GET` |
 | About | the VxD's API, the GPU, the display path and mode | `GET_INFO` |
