@@ -187,6 +187,7 @@ test: all gen-stale
 	    $(PYTHON) -I tools/gen/mmt2trace.py srccheck ref/linux/drivers/gpu/drm/nouveau/nvkm core/tests/traces/*.trace; \
 	else echo "srccheck: SKIP (no ref/linux; tools/gen/fetch-refs.sh)"; fi
 	@$(PYTHON) -I tools/gen/check_portable.py core shader pushbuf
+	@$(PYTHON) -I tools/gen/check_version.py
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
 	@$(PYTHON) -I tools/remote/test_nvremote.py
