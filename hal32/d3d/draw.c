@@ -274,17 +274,31 @@ typedef struct {
     struct sh_parse_opts o;
 } UKEY;
 
+/* The program each lookup kind (stage, user) found last: most draws ask
+ * for the same programs as the draw before, and the key's comparison is
+ * cheaper than its hash and the walk over the table (3DMark2001 SE's
+ * game tests, 2026-11-18: the hash and the walk grew with OpenGL's key
+ * fields to 20 % more `prog` time, 0.8 % of a high-detail frame). Checked
+ * in full at every use, so a cache_reset (used 0, or the slot holding
+ * another key) cannot hand out a stale program. */
+static PROG *prog_last[2][2];
+
 static PROG *get_prog(DWORD stage, DWORD user, const void *key, DWORD keylen, const DWORD *tok, DWORD ntok)
 {
-    DWORD h = ff_key_hash(key, keylen), i, freei = MAX_PROGS, bytes, *dst;
+    DWORD h, i, freei = MAX_PROGS, bytes, *dst;
     struct sh_program sp;
     struct sh_diag d;
     int r;
-    PROG *p;
+    PROG *p = prog_last[stage ? 1 : 0][user ? 1 : 0];
+    if (p && p->used && p->stage == stage && p->user == user && p->keylen == keylen && !memcmp(p->key, key, keylen))
+        return p;
+    h = ff_key_hash(key, keylen);
     for (i = 0; i < MAX_PROGS; i++) {
         if (progs[i].used && progs[i].stage == stage && progs[i].user == user && progs[i].hash == h &&
-            progs[i].keylen == keylen && !memcmp(progs[i].key, key, keylen))
+            progs[i].keylen == keylen && !memcmp(progs[i].key, key, keylen)) {
+            prog_last[stage ? 1 : 0][user ? 1 : 0] = &progs[i];
             return &progs[i];
+        }
         if (!progs[i].used && freei == MAX_PROGS) freei = i;
     }
     ZeroMemory(&sp, sizeof sp);
