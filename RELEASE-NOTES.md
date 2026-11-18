@@ -1,6 +1,6 @@
-# nvlegacy 0.9.0 release notes
+# nv50-legacy 0.9.0 release notes
 
-nvlegacy is a display driver for Windows 98 SE and one graphics card,
+nv50-legacy is a display driver for Windows 98 SE and one graphics card,
 the NVIDIA GeForce GTS 250. It is written from scratch from public
 documentation; NVIDIA never made a Windows 98 driver for this card.
 0.9.0 is the first public release and a **beta**: it runs well on the
@@ -82,11 +82,11 @@ in the kit (`install/BAREMETAL.md` in the repository).
 2. Copy the kit's `NVLEGACY` folder to `C:\NVLEGACY`.
 3. Display Properties > Settings > Advanced > Adapter > Change... >
    "Display a list of all the drivers in a specific location" > Have
-   Disk > `C:\NVLEGACY` > "NVIDIA GeForce GTS 250 (nvlegacy)". Close,
+   Disk > `C:\NVLEGACY` > "NVIDIA GeForce GTS 250 (nv50-legacy)". Close,
    Close, and let Windows restart.
 4. Choose your resolution and colours in Display Properties.
 
-**Updating** from an earlier nvlegacy build: copy the new kit over
+**Updating** from an earlier build (the development builds named it nvlegacy): copy the new kit over
 `C:\NVLEGACY` and run `INSTALL.BAT` from "Command prompt only" (F8 at
 boot), `GUIDE.TXT` section 9. If you install through the INF over an
 earlier development build instead, Windows may say the file it is about

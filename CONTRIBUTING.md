@@ -1,6 +1,6 @@
 # Contributing
 
-How work on nvlegacy is done. The rules in the first section bind
+How work on nv50-legacy (internally nvlegacy) is done. The rules in the first section bind
 everyone, people and coding agents alike (`CLAUDE.md` repeats them).
 
 ## Rules that are not negotiable

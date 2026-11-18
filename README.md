@@ -1,4 +1,4 @@
-# nvlegacy
+# nv50-legacy
 
 A native Windows 98 SE display driver for the NVIDIA GeForce GTS 250
 (G92b), a card NVIDIA never made a Windows 98 driver for. Written from
@@ -6,7 +6,9 @@ scratch from public documentation of the hardware (nouveau, Mesa,
 envytools) and of the Windows 9x driver model.
 
 **Version 0.9.0, a public beta.** Release notes:
-[RELEASE-NOTES.md](RELEASE-NOTES.md).
+[RELEASE-NOTES.md](RELEASE-NOTES.md). Files, folders and registry keys
+keep the project's internal name, nvlegacy (`C:\NVLEGACY`,
+`HKLM\Software\nvlegacy`).
 
 ## For users
 
@@ -111,6 +113,6 @@ Start at [docs/README.md](docs/README.md). The main entries:
 
     make && make test        # Linux side: core, shader compiler, OpenGL, nv50tool, tests
     make win98               # drivers (needs Open Watcom 2 and MinGW-w64 i686)
-    make baremetal           # the install kit: install/out/nvlegacy-<version>.zip
+    make baremetal           # the install kit: install/out/nv50-legacy-<version>.zip
 
 See `docs/build.md`.

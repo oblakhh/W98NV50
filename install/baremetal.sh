@@ -1,11 +1,11 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# baremetal.sh - the kit for installing nvlegacy on a real PC
+# baremetal.sh - the kit for installing nv50-legacy on a real PC
 # (install/BAREMETAL.md), from what `make win98` built: `make baremetal`.
 #   install/out/baremetal/NVLEGACY/      the folder to copy to the PC (8.3 names)
-#   install/out/nvlegacy-<version>.zip   the same folder as one file; the
-#                                        version is the release's
-#                                        (core/include/nv50core/version.h)
+#   install/out/nv50-legacy-<version>.zip  the same folder as one file; the
+#                                        name and the version are the
+#                                        release's (core/include/nv50core/version.h)
 # Text files get CR LF line ends (Notepad, the DOS prompt); install/README.md
 # goes in as README.TXT (the entry point), BAREMETAL.md as GUIDE.TXT,
 # RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT. Not in the kit: nvinfo (it loads a second copy of
@@ -19,8 +19,10 @@ OUT=install/out/baremetal
 K=$OUT/NVLEGACY
 VER=$(sed -n 's/^#define NVLEGACY_VERSION_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
 [ -n "$VER" ] || { echo "baremetal.sh: no NVLEGACY_VERSION_STR in core/include/nv50core/version.h"; exit 1; }
-ZIP=install/out/nvlegacy-$VER.zip
-rm -rf "$OUT" "$ZIP" install/out/nvlegacy-baremetal.zip
+NAME=$(sed -n 's/^#define NVLEGACY_NAME_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
+[ -n "$NAME" ] || { echo "baremetal.sh: no NVLEGACY_NAME_STR in core/include/nv50core/version.h"; exit 1; }
+ZIP=install/out/$NAME-$VER.zip
+rm -rf "$OUT" "$ZIP" install/out/nvlegacy-*.zip   # also the zips of the old name
 mkdir -p "$K"
 
 bin() {     # source, name in the kit
@@ -75,7 +77,7 @@ txt install/BAREMETAL.md    GUIDE.TXT
 txt RELEASE-NOTES.md        RELNOTES.TXT
 txt LICENSE                 LICENSE.TXT
 {
-  printf 'nvlegacy %s, built %s\n' "$VER" "$(date '+%Y-%m-%d %H:%M')"
+  printf '%s %s, built %s\n' "$NAME" "$VER" "$(date '+%Y-%m-%d %H:%M')"
   printf 'commit %s%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
     "$(git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
 } | sed 's/$/\r/' > "$K/VERSION.TXT"

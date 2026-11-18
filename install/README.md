@@ -1,6 +1,6 @@
-# nvlegacy 0.9.0: Windows 98 SE driver for the GeForce GTS 250
+# nv50-legacy 0.9.0: Windows 98 SE driver for the GeForce GTS 250
 
-This is the first public release of nvlegacy, a beta. It is a display
+This is the first public release of nv50-legacy, a beta. It is a display
 driver for Windows 98 SE and the NVIDIA GeForce GTS 250 (G92b chip, PCI
 ID 10DE:0615) only: the accelerated desktop, DirectDraw, Direct3D up to
 DirectX 8.1, OpenGL for Quake 2, Quake III Arena, Return to Castle
@@ -33,7 +33,7 @@ In the kit this file is `README.TXT`. The other text files:
 2. Right-click the desktop > Properties > Settings > Advanced... >
    Adapter > Change... > Next > "Display a list of all the drivers in a
    specific location..." > Next > Have Disk... > `C:\NVLEGACY` > OK.
-3. Choose "NVIDIA GeForce GTS 250 (nvlegacy)", Next, Finish. Close the
+3. Choose "NVIDIA GeForce GTS 250 (nv50-legacy)", Next, Finish. Close the
    adapter page and Display Properties; then let Windows restart.
 4. Pick your resolution and colours in Display Properties > Settings.
    The driver's own page is Settings > Advanced... > GeForce.
@@ -72,7 +72,7 @@ What this directory of the repository holds and how the kit is made.
 
 - `README.md` (this file, the kit's `README.TXT`), `BAREMETAL.md` (the
   kit's `GUIDE.TXT`). `baremetal.sh` (`make baremetal`) makes the kit:
-  `out/baremetal/NVLEGACY/` and `out/nvlegacy-<version>.zip` (the version
+  `out/baremetal/NVLEGACY/` and `out/nv50-legacy-<version>.zip` (the version
   from `core/include/nv50core/version.h`), with the binaries, nvlog,
   nvset, the test programs in `BENCH\`, the files below,
   `../RELEASE-NOTES.md` as `RELNOTES.TXT` and `../LICENSE` as

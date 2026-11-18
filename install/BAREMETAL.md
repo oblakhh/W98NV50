@@ -1,6 +1,6 @@
-# Installing nvlegacy on a real PC
+# Installing nv50-legacy on a real PC
 
-The installation guide of nvlegacy 0.9.0 (the version is in the kit's
+The installation guide of nv50-legacy 0.9.0 (the version is in the kit's
 `VERSION.TXT`; in the kit this file is `GUIDE.TXT`, and `README.TXT` is
 the short version). For the GeForce GTS 250 in a real Windows 98 SE
 machine, written for the Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB,
@@ -111,7 +111,7 @@ your BIOS version**)**:
 On the Linux machine: `make baremetal`. It builds everything and makes
 
 - `install/out/baremetal/NVLEGACY/`, a folder with short (8.3) names, and
-- `install/out/nvlegacy-0.9.0.zip` (the release's version), the same
+- `install/out/nv50-legacy-0.9.0.zip` (the release's version), the same
   folder in one file.
 
 Copy the folder to `C:\NVLEGACY` on the Windows 98 SSD by whatever works
@@ -150,11 +150,11 @@ driver.)
    you can select the driver you want"** > Next > **Have Disk...** >
    type `C:\NVLEGACY` (or Browse to it) > OK.
 3. A "Select Device" window lists **"NVIDIA GeForce GTS 250
-   (nvlegacy)"**: OK. Back in the wizard ("Location of driver:
+   (nv50-legacy)"**: OK. Back in the wizard ("Location of driver:
    `C:\NVLEGACY\NV50.INF`"): Next; Windows copies the files. If Windows
    warns that the driver was not written for this hardware or asks
    whether to keep a newer file, answer so that our files are used. If it
-   asks for the "nvlegacy display driver disk", point it at
+   asks for the "nv50-legacy display driver disk", point it at
    `C:\NVLEGACY`.
 4. Finish. The adapter page now names the GeForce: **Close**, and
    **Close** Display Properties. Only then Windows asks to restart: **Yes**.
@@ -314,7 +314,7 @@ The driver is still installed. In that state:
 1. Restart, hold **F8** (or Ctrl) at "Starting Windows 98", pick **Safe
    mode**. Safe mode always uses the plain VGA driver.
 2. In Safe mode, double-click `C:\NVLEGACY\VGAMODE.REG` and restart
-   normally: Windows starts in 16-colour VGA, with nvlegacy still
+   normally: Windows starts in 16-colour VGA, with nv50-legacy still
    installed, so you can look around, run nvlog (the VxD should still
    load and log at boot in this mode **(not sure)**) and come back with
    Display Properties as above.
@@ -335,7 +335,7 @@ all the drivers in a specific location..." > Next > **Show all hardware**
 > Manufacturers: **(Standard display types)** > Models: **Standard PCI
 Graphics Adapter (VGA)** > Next > Finish > Close > Close, and **Yes** to
 the restart. Windows comes back in 640x480 with 16 colours on its VGA
-driver; nvlegacy's VxD no longer loads. This works in Safe mode too. (Or
+driver; the driver's VxD no longer loads. This works in Safe mode too. (Or
 your VBEMP disk the same way, with Have Disk; VBEMP is also in the list
 under "Show compatible hardware" if it was installed before.) Checked in
 the VM on 2026-11-18.
@@ -344,8 +344,10 @@ What Windows leaves behind, none of it in use any more:
 
 - the files `NV50*.*` in `C:\WINDOWS\SYSTEM` (delete them after the
   restart if you like);
-- our INF as `C:\WINDOWS\INF\OTHER\nvlegacyNV50.INF`: delete it if
-  Windows should stop offering the driver;
+- our INF in `C:\WINDOWS\INF\OTHER\`, named after the provider:
+  `nv50-legacyNV50.INF` **(not sure** of the exact name; a development
+  build's was `nvlegacyNV50.INF`**)**: delete it if Windows should stop
+  offering the driver;
 - the OpenGL entry, the GeForce tab's registration and the driver's
   settings (`HKEY_LOCAL_MACHINE\Software\nvlegacy`): double-click
   `C:\NVLEGACY\REMOVE.REG` (Yes, OK). Harmless if left: Windows' own
