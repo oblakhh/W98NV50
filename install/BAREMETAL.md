@@ -53,6 +53,20 @@ your BIOS version**)**:
   suspend to RAM (S3) with this driver. It has no resume path; after a
   suspend the screen would most likely stay dark. Monitor power-off
   (the screen blanking after some minutes) is fine.
+- **CPU power saving (EIST, C1E) and benchmarks (a hint, not
+  measured):** a CMOS clear puts the BIOS back to its defaults, on this
+  board most likely with Intel SpeedStep (EIST) and C1E on. Both let the
+  CPU clock down while it waits, which can cost a few per cent in
+  CPU-bound tests (3DMark2001 SE's game tests, Quake timedemos). After
+  the CMOS clear before the runs of 2026-11-18 the i3's 3DMark2001 SE
+  score fell 2 % (19981 against 20395), mostly in the high-detail game
+  tests. The VM's
+  comparison of the two builds puts the driver's share at about 0.4 % of
+  the total (1 to 1.4 % in the high-detail game tests), gone with the
+  build of 2026-11-18 (docs/compat.md, 3DMark2001 SE); the rest is the
+  PC. To compare scores with older runs, set EIST and C1E as they were
+  then (Advanced BIOS Features or MB Intelligent Tweaker; the names vary)
+  and run again.
 - **HPET: Enabled.** Found on this board on 2026-11-15: with HPET
   disabled, a fresh Windows 98 install hung at "Setting up Hardware"
   even without a card, and a card in a PCI slot got no proper
