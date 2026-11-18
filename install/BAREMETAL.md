@@ -1,11 +1,15 @@
 # Installing nvlegacy on a real PC
 
-For the GeForce GTS 250 in a real Windows 98 SE machine (written for the
-Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB, Windows 98 SE on its own
-SSD). So far the driver has only run in a virtual machine (QEMU on Linux,
-the same kind of card passed through, 512 MB). This is its first time on
-real hardware, so expect surprises, and please send the log (section 6)
-with every report, good or bad.
+The installation guide of nvlegacy 0.9.0 (the version is in the kit's
+`VERSION.TXT`; in the kit this file is `GUIDE.TXT`, and `README.TXT` is
+the short version). For the GeForce GTS 250 in a real Windows 98 SE
+machine, written for the Core i3 540 on a Gigabyte GA-H55M-UD2H, 4 GB,
+Windows 98 SE on its own SSD. The driver has run on that PC since
+2026-11-15 and in a virtual machine (QEMU on Linux, the same kind of card
+passed through, 512 MB) before that; other PCs have not been tried, so
+expect surprises, and please send the log (section 6) with every report,
+good or bad. What is in this version and its known issues:
+`RELNOTES.TXT` in the kit (`RELEASE-NOTES.md` in the repository).
 
 Marked **(not sure)**: things nobody has checked yet on this board or on
 a real PC.
@@ -15,8 +19,9 @@ a real PC.
 - Make a copy of the Windows 98 SSD first (for example a `dd` image from
   Linux). That is the real undo button. Windows 98's own registry backup
   (`scanreg /restore` at the DOS prompt) also works for the registry.
-- Windows 98 SE with DirectX 8.1 or 9.0c (the VM runs 9.0c), patched for
-  this CPU and this much memory as you already have it running.
+- Windows 98 SE with DirectX 9.0c (recommended: the VM runs 9.0c, this
+  PC 9.0a; DirectX 8.1 is not tested), patched for this CPU and this much
+  memory as you already have it running.
 - A keyboard that works before Windows starts (the PS/2 port, or USB
   with the BIOS's legacy USB keyboard support on): you need the F8 boot
   menu to get out of trouble (section 8).
@@ -106,7 +111,8 @@ your BIOS version**)**:
 On the Linux machine: `make baremetal`. It builds everything and makes
 
 - `install/out/baremetal/NVLEGACY/`, a folder with short (8.3) names, and
-- `install/out/nvlegacy-baremetal.zip`, the same folder in one file.
+- `install/out/nvlegacy-0.9.0.zip` (the release's version), the same
+  folder in one file.
 
 Copy the folder to `C:\NVLEGACY` on the Windows 98 SSD by whatever works
 for you (CD-R, USB stick with a USB storage driver, a network share, or
@@ -125,8 +131,11 @@ the SSD mounted on Linux while Windows is off). What is in it:
 | `REMOVE.REG` | after going back to the standard VGA driver: takes out the OpenGL entry, the tab's registration and the driver's settings (section 8) |
 | `NVAGENT.EXE` | the network agent for remote test sessions (section 7a); not part of the driver |
 | `BENCH\` | test programs (`DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, ...; section 6) and the DOS tools of sections 2 and 6 |
-| `README.TXT` | this guide |
-| `VERSION.TXT` | which build this is: please mention it in reports |
+| `README.TXT` | the short version of this guide, the entry point |
+| `GUIDE.TXT` | this guide |
+| `RELNOTES.TXT` | the release notes: what is in this version, known limits and issues, tested games |
+| `LICENSE.TXT` | the licence (MIT) |
+| `VERSION.TXT` | which version and build this is: please mention it in reports |
 
 ## 4. Install
 
@@ -156,7 +165,7 @@ other question on the way.
 
 If the model is not offered: the INF knows only the PCI id
 `VEN_10DE&DEV_0615` (the GTS 250 of the VM). A card with another id
-needs that id added to `[Models]` in `NV50.INF`; tell me the id
+needs that id added to `[Models]` in `NV50.INF`; report the id
 (regedit: `HKEY_LOCAL_MACHINE\Enum\PCI\`, the key starting with
 `VEN_10DE&DEV_`).
 
@@ -317,8 +326,8 @@ The driver is still installed. In that state:
    `[display]` in `C:\WINDOWS\SYSTEM.INI` (Notepad, in Safe mode or
    VGA mode) and restart. The driver then leaves the screen to the card's
    BIOS (VESA modes) instead of programming the display itself; most of
-   the acceleration stays. Remove the line to undo it. Tell me which of
-   the two worked.
+   the acceleration stays. Remove the line to undo it. Please report
+   which of the two worked.
 
 **Back to the standard VGA driver for good:** Display Properties >
 Settings > Advanced... > Adapter > Change... > Next > "Display a list of
@@ -351,9 +360,10 @@ only" (or Start > Shut Down > "Restart in MS-DOS mode"), then
 `cd \NVLEGACY`, `INSTALL`, and restart (`win`, or Ctrl+Alt+Del). The INF
 is only needed again when a new build says so.
 
-## 10. What has not been tried on a real PC yet
+## 10. Where trouble on another PC is most likely
 
-So you know where trouble is most likely:
+One real PC (the i3 540 above) has run the driver so far; on other
+boards these are the places to watch:
 
 - The card POSTed by the board's BIOS instead of the VM's SeaBIOS; the
   VBIOS's choice of output at boot with your screens.
@@ -366,6 +376,5 @@ So you know where trouble is most likely:
   `MaxPhysPage=20000` under `[386Enh]` in `SYSTEM.INI` (limits Windows to
   512 MB, as in the VM).
 - The interrupt shared with real devices (section 2).
-- The memory log and nvlog themselves: new with this kit. If nvlog writes
-  only a few lines, the VxD's first lines still say how it decided where
+- The memory log and nvlog themselves. If nvlog writes only a few lines, the VxD's first lines still say how it decided where
   to log (`log: LogTo ...`).

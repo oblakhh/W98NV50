@@ -3,9 +3,12 @@
 # baremetal.sh - the kit for installing nvlegacy on a real PC
 # (install/BAREMETAL.md), from what `make win98` built: `make baremetal`.
 #   install/out/baremetal/NVLEGACY/      the folder to copy to the PC (8.3 names)
-#   install/out/nvlegacy-baremetal.zip   the same folder as one file
-# Text files get CR LF line ends (Notepad, the DOS prompt); BAREMETAL.md
-# goes in as README.TXT. Not in the kit: nvinfo (it loads a second copy of
+#   install/out/nvlegacy-<version>.zip   the same folder as one file; the
+#                                        version is the release's
+#                                        (core/include/nv50core/version.h)
+# Text files get CR LF line ends (Notepad, the DOS prompt); install/README.md
+# goes in as README.TXT (the entry point), BAREMETAL.md as GUIDE.TXT,
+# RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT. Not in the kit: nvinfo (it loads a second copy of
 # the VxD from its own folder), the VM test tools (they log to port 0xE9,
 # which nothing reads on a PC) and nv50cpl.reg (its Class\Display\0002 is
 # the VM's key; the INF registers the tab on any machine).
@@ -14,8 +17,10 @@ cd "$(dirname "$0")/.."
 B=build/win98
 OUT=install/out/baremetal
 K=$OUT/NVLEGACY
-ZIP=install/out/nvlegacy-baremetal.zip
-rm -rf "$OUT" "$ZIP"
+VER=$(sed -n 's/^#define NVLEGACY_VERSION_STR *"\([^"]*\)".*/\1/p' core/include/nv50core/version.h)
+[ -n "$VER" ] || { echo "baremetal.sh: no NVLEGACY_VERSION_STR in core/include/nv50core/version.h"; exit 1; }
+ZIP=install/out/nvlegacy-$VER.zip
+rm -rf "$OUT" "$ZIP" install/out/nvlegacy-baremetal.zip
 mkdir -p "$K"
 
 bin() {     # source, name in the kit
@@ -65,15 +70,18 @@ txt install/nv50mode.bat    NV50MODE.BAT
 txt install/logcom1.reg     LOGCOM1.REG
 txt install/logauto.reg     LOGAUTO.REG
 txt install/remove.reg      REMOVE.REG
-txt install/BAREMETAL.md    README.TXT
+txt install/README.md       README.TXT
+txt install/BAREMETAL.md    GUIDE.TXT
+txt RELEASE-NOTES.md        RELNOTES.TXT
+txt LICENSE                 LICENSE.TXT
 {
-  printf 'nvlegacy bare-metal kit, built %s\n' "$(date '+%Y-%m-%d %H:%M')"
+  printf 'nvlegacy %s, built %s\n' "$VER" "$(date '+%Y-%m-%d %H:%M')"
   printf 'commit %s%s\n' "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
     "$(git diff --quiet HEAD -- 2>/dev/null || echo ' (with uncommitted changes)')"
 } | sed 's/$/\r/' > "$K/VERSION.TXT"
 
 if command -v zip >/dev/null 2>&1; then
-  (cd "$OUT" && zip -q -r -X ../nvlegacy-baremetal.zip NVLEGACY)
+  (cd "$OUT" && zip -q -r -X "../$(basename "$ZIP")" NVLEGACY)
 else
   python3 -I -m zipfile -c "$ZIP" "$K"
 fi
