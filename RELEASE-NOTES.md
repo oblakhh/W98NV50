@@ -159,10 +159,6 @@ Things this version does not do, by design or not yet:
   Choose High Color in Display Properties and restart (or double-click
   `NV50MODE.REG` and restart); `GUIDE.TXT` section 8. Please send the
   log when it happens.
-- **Restarts on the test PC**: during the last test sessions the test PC
-  hung at times when Windows restarted. The PC had also changed (new USB
-  drivers); whether the driver has a part in it is not known yet. If a
-  restart hangs, switch the PC off and on.
 - **Ending a hung DirectX 7 game** with Ctrl+Alt+Del > End Task may leave
   DirectDraw stuck for other DirectDraw and DirectX 7 programs until the
   next restart (seen when a test program was killed repeatedly; not seen

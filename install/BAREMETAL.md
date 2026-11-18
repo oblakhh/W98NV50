@@ -59,13 +59,12 @@ your BIOS version**)**:
   suspend the screen would most likely stay dark. Monitor power-off
   (the screen blanking after some minutes) is fine.
 - **CPU power saving (EIST, C1E) and benchmarks (a hint, not
-  measured):** a CMOS clear puts the BIOS back to its defaults, on this
-  board most likely with Intel SpeedStep (EIST) and C1E on. Both let the
-  CPU clock down while it waits, which can cost a few per cent in
-  CPU-bound tests (3DMark2001 SE's game tests, Quake timedemos). After
-  the CMOS clear before the runs of 2026-11-18 the i3's 3DMark2001 SE
-  score fell 2 % (19981 against 20395), mostly in the high-detail game
-  tests. The VM's
+  measured):** the BIOS's defaults on this board most likely have Intel
+  SpeedStep (EIST) and C1E on. Both let the CPU clock down while it
+  waits, which can cost a few per cent in CPU-bound tests (3DMark2001
+  SE's game tests, Quake timedemos). With the BIOS at its defaults for
+  the runs of 2026-11-18 the i3's 3DMark2001 SE score was 2 % lower
+  (19981 against 20395), mostly in the high-detail game tests. The VM's
   comparison of the two builds puts the driver's share at about 0.4 % of
   the total (1 to 1.4 % in the high-detail game tests), gone with the
   build of 2026-11-18 (docs/compat.md, 3DMark2001 SE); the rest is the
@@ -75,7 +74,7 @@ your BIOS version**)**:
 - **HPET: Enabled.** Found on this board on 2026-11-15: with HPET
   disabled, a fresh Windows 98 install hung at "Setting up Hardware"
   even without a card, and a card in a PCI slot got no proper
-  resources from the BIOS (Device Manager showed the sound card at I/O
+  resources from the BIOS (Device Manager showed the PCI card at I/O
   0000-003F, the system's own DMA and interrupt controller). With HPET
   enabled the BIOS gives PCI cards proper addresses. Windows 98 itself
   does not use HPET.
@@ -87,7 +86,7 @@ your BIOS version**)**:
   yellow mark (Code 12, "cannot find enough free resources") and a
   Windows that hangs as soon as a PCI card is in. Remove both entries
   (select, Remove, restart). Found and fixed on 2026-11-15; afterwards
-  an Audigy 2 ZS in the PCI slot was detected without a hang. If you
+  a card in the PCI slot was detected without a hang. If you
   enable the serial port later for the null-modem cable (section 7),
   add COM1 back with Add New Hardware.
 - **IRQ steering:** leave it at its defaults. This board's BIOS routing
@@ -99,9 +98,6 @@ your BIOS version**)**:
   the old PIC mode; the GeForce shares IRQ 10 with other devices, which
   the driver handles (it shares the line properly). Note the card's IRQ
   for a report: Device Manager > the GeForce > Resources.
-- **Still open on this board:** three of the six USB 1.1 controllers
-  (PCI 00:1A.0-1A.2) report Code 11 ("this device failed"); the other
-  USB controllers work.
 - **To look at the PCI state without Windows:** `PCIDUMP > C:\PCI.TXT`
   from F8 > Command prompt only (in the kit: `BENCH\PCIDUMP.EXE`) lists
   every device with the addresses and IRQ the BIOS gave it.

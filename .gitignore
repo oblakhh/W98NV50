@@ -33,6 +33,10 @@ tmp/
 # upstream bug reports collected for the owner to file (one .md per issue)
 issues/
 
+# the owner's private notes: the owner's own PCs and devices, their
+# problems that are not the driver's, personal plans (CONTRIBUTING.md)
+/journal.md
+
 # editor and OS noise
 *~
 *.swp

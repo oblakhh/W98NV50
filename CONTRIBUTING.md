@@ -67,6 +67,17 @@ link to the affected repository or tracker, status (ready / draft),
 description, reproduction, evidence. The owner files them. The finding
 itself still goes into our docs like any other.
 
+## Private matters
+
+The repository is public. Problems of the owner's own PCs that are not
+about the driver (a test PC's restart hang, its USB drivers, BIOS resets,
+reinstalls), the owner's other devices and projects, purchases and
+personal plans go into `journal.md` at the repository root (gitignored),
+dated and with the file they concern. A tracked document keeps only what
+the driver needs, in neutral words ("the test PC", "an external USB
+keyboard and mouse"): the BIOS settings that matter for the driver, gate
+evidence, findings about the driver on that PC.
+
 ## Licensing and provenance
 
 The project is MIT. Code carried over from nouveau, Mesa, envytools or
