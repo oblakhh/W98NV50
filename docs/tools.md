@@ -46,7 +46,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `vm-input.sh` | attaches or detaches the host's keyboard and mouse to a running VM (evdev) and sets `mouse_set 2` | current | keep | the owner's input without a VM restart |
 | `vmget.sh` | copies files off C: from a raw copy of the qcow2 | current | keep | BOOTLOG.TXT, SYSTEM.DAT, NVLOG.TXT |
 | `w9xreg.py` | prints keys of a Windows 9x registry file (CREG) | current | keep | reading the guest's registry on the host |
-| `fbdump.py` | reads a surface out of the guest's memory through QEMU's `memsave`, exactly, as PNG | current | keep | the pixel-exact view of VRAM |
+| `fbdump.py` | reads a surface out of the guest's memory through QEMU's `memsave`, exactly, as PNG; `--phys` reads guest physical memory (`pmemsave`), e.g. a VBE desktop in the card's BAR1 before nvagent runs | current | keep | the pixel-exact view of VRAM |
 | `capd.py`, `capd-install.sh` | the one reader of the capture card, a systemd user service from login (`nvlegacy-capd`): keeps the stream open all the time, writes `latest.jpg`, fans the frames out to any number of clients on `stream.sock`, reads again after a re-plug | current | keep | the card's EDID exists only while its stream is open (2026-11-08); a closed stream left the i3 without port 1 (2026-11-15) |
 | `capview.sh` | a live window on the capture card: a client of capd (start and close it at will); without capd it reads the device itself | current | keep | for the owner's eyes |
 | `capshot.py` | one frame from the capture card (or capview's file), colour planes put back, no-signal frames skipped | current | keep | screen checks |

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """fbdump.py - read a surface out of the running guest as a PNG, exactly.
 
-    fbdump.py [--sock PATH] ADDR WIDTH HEIGHT PITCH BPP OUT.png
+    fbdump.py [--sock PATH] [--phys] ADDR WIDTH HEIGHT PITCH BPP OUT.png
 
 ADDR is a guest linear address (hex), e.g. a surface's fpVidMem from the
 HAL log (`flip chain surface`, `CreateSurfaceEx ... fpVidMem`). BPP is 16
@@ -13,6 +13,14 @@ through the passed-through BAR. That gives the pixels of a flip-chain
 buffer or a render target without the webcam (2026-11-03: EnvCube's front
 buffer turned out white while its back buffer held right frames, which a
 photo of the monitor could only show as a washed-out blend).
+
+--phys: ADDR is a guest physical address, read with `pmemsave`, e.g.
+the passed-through card's BAR1 (`hmp "info pci"`, the 256 MB prefetchable
+BAR): VBEMP's desktop is at its base (1024x768x32: `--phys E0000000 1024
+768 4096 32`), nv50's native desktop 1 MiB in. That shows a guest's
+screen before nvagent runs there, e.g. while the driver is installed on a
+fresh guest (testing.md "Fresh install"). Windows' own VGA driver's
+16-colour mode is planar and does not come out this way.
 
 No dependencies beyond the standard library; the PNG is written by hand.
 """
@@ -58,9 +66,16 @@ def convert(data, w, h, pitch, bpp):
 
 def main(argv):
     sock = DEFAULT_SOCK
-    if len(argv) > 2 and argv[1] == "--sock":
-        sock = argv[2]
-        argv = argv[:1] + argv[3:]
+    phys = False
+    while len(argv) > 1 and argv[1] in ("--sock", "--phys"):
+        if argv[1] == "--phys":
+            phys = True
+            argv = argv[:1] + argv[2:]
+        elif len(argv) > 2:
+            sock = argv[2]
+            argv = argv[:1] + argv[3:]
+        else:
+            break
     if len(argv) != 7 or argv[5] not in ("16", "32"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -69,7 +84,8 @@ def main(argv):
     fd, tmp = tempfile.mkstemp(suffix=".bin")
     os.close(fd)
     try:
-        reply = Monitor(sock).cmd(f'memsave 0x{addr:x} {size} "{tmp}"')
+        verb = "pmemsave" if phys else "memsave"
+        reply = Monitor(sock).cmd(f'{verb} 0x{addr:x} {size} "{tmp}"')
         data = open(tmp, "rb").read()
         if len(data) != size:
             print(f"fbdump: memsave gave {len(data)} of {size} bytes: {reply}", file=sys.stderr)
