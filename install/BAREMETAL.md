@@ -125,7 +125,6 @@ the SSD mounted on Linux while Windows is off). What is in it:
 | `NV50MODE.REG`, `NV50MODE.BAT` | make Windows start on this driver again next time (section 8) |
 | `LOGCOM1.REG`, `LOGAUTO.REG` | the log on COM1 too, for a null-modem cable / back to normal (section 7) |
 | `REMOVE.REG` | after going back to the standard VGA driver: takes out the OpenGL entry, the tab's registration and the driver's settings (section 8) |
-| `NVAGENT.EXE` | the network agent for remote test sessions (section 7a); not part of the driver |
 | `BENCH\` | test programs (`DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, ...; section 6) and the DOS tools of sections 2 and 6 |
 | `README.TXT` | the short version of this guide, the entry point |
 | `GUIDE.TXT` | this guide |
@@ -259,34 +258,13 @@ nv50`: 0 or absent = automatic, which on a PC means the memory buffer
 only; 7 = everything also on COM1. The full list is in the source,
 `core/include/nv50core/api.h`, section "log".)
 
-## 7a. Letting the main session drive the PC over the network (optional)
+## 7a. Remote test sessions (not in this kit)
 
-`NVAGENT.EXE` lets the development session start programs, copy files,
-type, click and take desktop screenshots over the LAN (details:
-`tools/remote/README.md` in the repository). Only once the network works:
-
-1. The session gives you a key: one line of hex digits. Save it as
-   `C:\NVAGENT.KEY` (Notepad is fine).
-2. Start > Run: `C:\NVLEGACY\NVAGENT.EXE /install /allow <IP of the Linux
-   host>`. It copies itself to `C:\NVAGENT\` and starts with Windows from
-   then on. `NVAGENT /uninstall` removes it.
-3. Tell the session the PC's IP address (`winipcfg` shows it).
-
-`/install` also copies `BENCH\NVINPUT.VXD` to `C:\NVAGENT\`. That is a
-small helper of the agent, not part of the display driver: with it the
-session's key presses and mouse moves enter Windows where the real
-keyboard's and mouse's do, so full-screen games that read them through
-DirectInput (and `Ctrl+Alt+Del`) react too. The agent loads it only when
-the session asks for that and unloads it again after 10 minutes unused;
-nothing is installed into Windows for it. If the PC hangs or shows a blue
-screen the moment the session types or clicks "through the VxD", that is
-this helper: restart, and tell the session (`BENCH\INPTEST.EXE` is the
-matching test program; the session runs it).
-
-It is LAN-only and sends everything in clear text: anyone on the network
-who has the key can control the PC. Stop it (`NVAGENT /stop`) when no
-test session runs. The test programs are in `BENCH\` (`DDTEST`,
-`D3DTEST`, `D3D8TEST`, ...); their results go into the log (`NVLOG`).
+For test sessions in which a developer's machine drives the PC over the
+LAN (starting programs, copying files, typing, screenshots), a separate
+tool exists, nvagent, in its own repository; it is not part of the
+driver and not in this kit. It sends everything in clear text: use it
+only on your own network, and only when a developer asks for it.
 
 ## 8. When the display does not come up, and going back to VGA
 

@@ -10,8 +10,9 @@
 # goes in as README.TXT (the entry point), BAREMETAL.md as GUIDE.TXT,
 # RELEASE-NOTES.md as RELNOTES.TXT, LICENSE as LICENSE.TXT. Not in the kit: nvinfo (it loads a second copy of
 # the VxD from its own folder), the VM test tools (they log to port 0xE9,
-# which nothing reads on a PC) and nv50cpl.reg (its Class\Display\0002 is
-# the VM's key; the INF registers the tab on any machine).
+# which nothing reads on a PC), nv50cpl.reg (its Class\Display\0002 is
+# the VM's key; the INF registers the tab on any machine), and the
+# remote-control tools (the nvagent repository; inputtest, their check).
 set -e
 cd "$(dirname "$0")/.."
 B=build/win98
@@ -39,19 +40,12 @@ bin $B/tab32/nv50cpl.dll    NV50CPL.DLL
 bin $B/gl32/nv50gl.dll      NV50GL.DLL
 bin $B/nvlog/nvlog.exe      NVLOG.EXE
 bin $B/nvset/nvset.exe      NVSET.EXE
-# the network agent (tools/remote/README.md: needs C:\NVAGENT.KEY and /allow)
-bin $B/nvagent/nvagent.exe  NVAGENT.EXE
 # the test programs (their lines go into the log ring on a PC; NVLOG collects them)
 mkdir -p "$K/BENCH"
 for t in ddtest d3dtest d3d8test gltest gdibench dispprobe xmmtest glprobe regpeek; do
   T=$(echo $t | tr a-z A-Z)
   bin $B/$t/$t.exe BENCH/$T.EXE
 done
-# nvagent's input VxD (not the driver's: tools/remote/README.md "Input
-# through nvinput.vxd"; nvagent /install copies it from here to C:\NVAGENT)
-# and the DirectInput check that goes with it (8.3: INPTEST.EXE)
-bin $B/nvinput/nvinput.vxd BENCH/NVINPUT.VXD
-bin $B/inputtest/inputtest.exe BENCH/INPTEST.EXE
 # the BIOS's PCI state from DOS (tools/dos/pcidump; README.TXT section 2)
 tools/dos/pcidump/build.sh >/dev/null
 bin build/dos/pcidump/PCIDUMP.EXE BENCH/PCIDUMP.EXE
