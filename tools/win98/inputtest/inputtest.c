@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * inputtest.exe - what a DirectInput game sees of injected input
- * (tools/remote/README.md "Input through nvinput.vxd").
+ * (the nvagent repository's host/README.md "Input through nvinput.vxd";
+ * nvagent and nvinput.vxd moved there on 2026-11-18).
  *
  *   inputtest [seconds] [/kbd ex|nonex|off] [/mouse ex|nonex|off] [/log FILE]
  *

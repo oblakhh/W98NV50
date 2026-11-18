@@ -19,7 +19,7 @@ TLOG16 = common/tlog16.h ../../core/include/nv50core/api.h
 # Every guest tool, so `make win98` rebuilds them when api.h changes (an
 # ABI bump left a stale ddtest whose SCANOUT_STATUS the VxD refused,
 # 2026-11-02). hellodll and hello-test are toolchain probes, not tools.
-all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest nvagent nvinput inputtest glprobe gltest gldemo regpeek wcopy modlist
+all: nvinfo dispprobe ddtest d3dtest d3d8test gammatest gdibench haltest sehtest iniset nvset nvlog xmmtest inputtest glprobe gltest gldemo regpeek wcopy modlist
 
 # Toolchain probe for the HAL's link recipe; audited by `make mingw-check`.
 hellodll: $(OUT)/hellodll.dll
@@ -67,29 +67,8 @@ $(OUT)/xmmtest/xmmtest.exe: xmmtest/xmmtest.c $(TLOG)
 	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -o $@
 	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
 
-# Remote control agent for a bare-metal Win98 PC (tools/remote/README.md):
-# GUI subsystem without a window, CRT-free; WSOCK32.DLL is bound at run
-# time (no Win98 SE export list for it in exports/ yet), the rest audited.
-# The .reg files (Run/RunServices entries) go next to the exe.
-nvagent: $(OUT)/nvagent/nvagent.exe $(OUT)/nvagent/nvagent.reg $(OUT)/nvagent/nvagent-remove.reg
-$(OUT)/nvagent/nvagent.exe: nvagent/nvagent.c nvinput/nvinput.h ../../core/include/nv50core/types.h
-	@mkdir -p $(OUT)/nvagent
-	$(CC) -O2 -march=i686 -mno-sse -mfpmath=387 -fno-asynchronous-unwind-tables -Wall -Wextra \
-	    -I../../core/include -Invinput \
-	    nvagent/nvagent.c -nostartfiles -nodefaultlibs -Wl,-e,_start@0 -Wl,--subsystem,windows \
-	    -Wl,--disable-dynamicbase,--disable-nxcompat -s -lkernel32 -luser32 -lgdi32 -ladvapi32 -lgcc -o $@
-	python3 -I ../gen/check_imports.py check $@ --exports exports/win98se
-$(OUT)/nvagent/%.reg: nvagent/%.reg
-	@mkdir -p $(OUT)/nvagent
-	cp $< $@
-
-# nvagent's input injection VxD (tools/remote/README.md "Input through
-# nvinput.vxd"): Open Watcom, vxd/Makefile's recipe, its own Makefile.
-nvinput:
-	$(MAKE) -C nvinput OUT=$(abspath $(OUT))/nvinput WATCOM=$(WATCOM)
-
-# What DirectInput sees (tools/remote/README.md): a DirectInput keyboard
-# and mouse in exclusive foreground mode, and the window messages, logged
+# What DirectInput sees (the nvagent repository's host/README.md, its input
+# VxD's checks): a DirectInput keyboard and mouse in exclusive foreground mode, and the window messages, logged
 # for N seconds (TLOG and a file). DINPUT.DLL is bound at run time (no
 # Win98 SE export list for it); libdinput.a gives only the data formats.
 inputtest: $(OUT)/inputtest/inputtest.exe
@@ -299,6 +278,6 @@ $(OUT)/vbetest/vbetest.exe: vbetest/vbetest.c $(TLOG16) ../../drv16/vbe.c ../../
 
 clean:
 	rm -f *.exe $(OUT)/hellodll.dll $(OUT)/d3dasm
-	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/nvagent $(OUT)/nvinput $(OUT)/inputtest $(OUT)/glprobe $(OUT)/gltest $(OUT)/gldemo $(OUT)/regpeek $(OUT)/wcopy $(OUT)/modlist
+	rm -rf $(OUT)/hello $(OUT)/nvinfo $(OUT)/vbetest $(OUT)/gdibench $(OUT)/ddtest $(OUT)/d3dtest $(OUT)/d3d8test $(OUT)/gammatest $(OUT)/haltest $(OUT)/sehtest $(OUT)/dispprobe $(OUT)/iniset $(OUT)/nvset $(OUT)/nvlog $(OUT)/xmmtest $(OUT)/inputtest $(OUT)/glprobe $(OUT)/gltest $(OUT)/gldemo $(OUT)/regpeek $(OUT)/wcopy $(OUT)/modlist
 
-.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest nvagent nvinput inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe gltest gldemo regpeek wcopy modlist clean
+.PHONY: all hellodll hello-test iniset nvset nvlog xmmtest inputtest nvinfo vbetest gdibench ddtest d3dtest d3d8test gammatest haltest sehtest dispprobe glprobe gltest gldemo regpeek wcopy modlist clean

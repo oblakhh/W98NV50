@@ -1,9 +1,0 @@
-REGEDIT4
-
-; Removes nvagent's start entries (RunServices and Run), as "nvagent /uninstall"
-; does. A running agent keeps running: "C:\NVAGENT\NVAGENT.EXE /stop".
-[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunServices]
-"nvagent"=-
-
-[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run]
-"nvagent"=-

@@ -89,22 +89,9 @@ that belong next to the code.
   of the table it reads), held 3 s after a `HOLD` line for the capture
   card, and the identity is put back.
 
-- `nvagent/` — remote control agent for the bare-metal bench PC (TCP 9898,
-  token in `C:\NVAGENT.KEY`): run/kill programs, files both ways, keyboard
-  and mouse injection, GDI screenshots, reboot. Host side, protocol,
-  install and security: `tools/remote/README.md`. `nvagent /install` sets
-  it up to start with Windows (RunServices); `nvagent.reg` /
-  `nvagent-remove.reg` do the same by hand. WSOCK32.DLL is bound at run
-  time (no Win98 SE export list for it in `exports/` yet: copy
-  `C:\WINDOWS\SYSTEM\WSOCK32.DLL` out of the guest and add
-  `exports/win98se/wsock32.txt` to audit it like the rest).
-- `nvinput/` — `nvinput.vxd`, nvagent's input VxD (Open Watcom, its own
-  Makefile with vxd/Makefile's recipe; interface `nvinput.h`, provenance
-  `SOURCES.md`): scan codes through VKD_Force_Keys and mouse packets
-  through VMOUSE, below USER, so DirectInput games and Ctrl+Alt+Del see
-  them. Not part of the driver: shipped in BENCH only, loaded and unloaded
-  by nvagent (`tools/remote/README.md` "Input through nvinput.vxd", with
-  the conventions it assumes and the VM test plan).
+- The remote-control agent `nvagent` and its input VxD `nvinput.vxd`
+  live in their own repository, nvagent, since 2026-11-18 (docs/tools.md
+  "Remote control"); `tools/remote/nvremote.py` runs its host client.
 - `inputtest/` — what DirectInput receives: a window plus a DirectInput 5
   keyboard and mouse (exclusive foreground by default, `/kbd` and `/mouse
   ex|nonex|off`), every key (DIK = scan code), mouse delta and button,

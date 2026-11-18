@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # winupdate.sh HOST KEYFILE - put the current build's driver files on a PC that runs
-# nvagent (tools/remote/README.md) and restart it into them. BUILD=DIR takes the
+# nvagent (the nvagent repository, through the shim tools/remote/nvremote.py)
+# and restart it into them. BUILD=DIR takes the
 # files from another build directory (default build/win98), e.g. an older commit's
 # worktree for an A/B comparison.
 #

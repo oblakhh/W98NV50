@@ -190,7 +190,7 @@ test: all gen-stale
 	@$(PYTHON) -I tools/gen/check_version.py
 	@BUILD=$(BUILD) HOSTCC="$(CC)" tools/gen/extract-ctxprog.sh --check
 	@$(PYTHON) -I tools/gen/tests/test_gen_tools.py
-	@$(PYTHON) -I tools/remote/test_nvremote.py
+	@BUILD=$(BUILD) $(PYTHON) -I tools/remote/test_shim.py
 	@BUILD=$(BUILD) $(PYTHON) -I tools/linux/tests/test_glstrings.py
 	@$(MAKE) --no-print-directory watcom-check
 	@$(MAKE) --no-print-directory mingw-check

@@ -54,7 +54,7 @@
 #   intact (log: $VM_DIR/romguard.log). Both only with the GTS 250 passed
 #   through; docs/environment.md 5.7.
 # VM_AGENT_PORT=<host port> forwards 127.0.0.1:<port> on the host to the
-# guest's nvagent (TCP 9898, tools/remote/README.md):
+# guest's nvagent (TCP 9898, the nvagent repository's host/README.md):
 #   tools/remote/nvremote.py --host 127.0.0.1 --port <port> ping
 # The guest sees the connection come from 10.0.2.2 (QEMU's user network).
 . "$(dirname "$0")/vm.conf"
