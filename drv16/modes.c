@@ -701,7 +701,10 @@ void __far RestoreDesktopMode( void )
  * the VBE path (the core refuses a native set after an engine failure
  * until Windows restarts), repainted. Not while the display is not ours
  * (a full-screen DOS box, Disable): the next set takes the new values
- * anyway. In _TEXT like the rest of Control. */
+ * anyway. With the policy unchanged the screens are looked at again
+ * (DISP_RESCAN) and the mode is set again all the same when they changed
+ * and the second screen is on: the tab's answer to a screen plugged in
+ * while Windows runs. In _TEXT like the rest of Control. */
 LONG native_settings( void )
 {
     WORD old_prim = wPrimary, old_sec = wSecondary, old_s1 = wScale1, old_s2 = wScale2;
@@ -713,9 +716,20 @@ LONG native_settings( void )
         return 1 + (bits | NV50_ESCS_NOTNATIVE);
     }
     if( wPrimary == old_prim && wSecondary == old_sec && wScale1 == old_s1 && wScale2 == old_s2 ) {
-        policy_deferred = FALSE;        /* what is stored is what is applied again */
-        dbg_printf( "settings: the display policy as set: nothing to do for the display\n" );
-        return 1 + bits;
+        /* the same policy, but other screens than the mode up was set with
+         * (DISP_RESCAN: one plugged in or pulled since) and a second screen
+         * wanted: the same set as for a changed policy shows it or turns
+         * its head off. An older VxD answers an error: as before. */
+        static struct nv50_disp_rescan_out rs;
+        rs.stale = 0;
+        e = nvvxd_call( NV50_IOCTL_DISP_RESCAN, NULL, &rs );
+        if( e || !rs.stale || !wSecondary || !wEnabled || !cur_mode ) {
+            policy_deferred = FALSE;    /* what is stored is what is applied again */
+            dbg_printf( "settings: the display policy as set: nothing to do for the display (rescan %lu, stale %lu)\n", e,
+                        rs.stale );
+            return 1 + bits;
+        }
+        dbg_printf( "settings: the screens changed (%lu now): the mode is set again for the second screen\n", rs.screens );
     }
     if( !wEnabled || !cur_mode ) {
         dbg_printf( "settings: the display policy for the next mode set (the display is not ours now)\n" );
