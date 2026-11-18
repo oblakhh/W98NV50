@@ -82,6 +82,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `watcom_probes/` (27 files) | one Open Watcom fact each, with its `expect:` line | current | keep | step 1 of watcom-check; a Watcom update that changes a fact fails there |
 | `abi_layout.py` | api.h's layout read out of the objects of four compilers | current | keep | watcom-check step 5, rule 3 |
 | `check_portable.py` | the Watcom subset by regex, no Watcom needed | current | keep | `make test` |
+| `check_version.py` | the release version: `core/include/nv50core/version.h` against itself, the INF's `DriverVer` and the top of the four user documents (build.md "The version") | current (2026-11-18) | keep | `make test` |
 | `check_imports.py` | PE import audit against the Win98 SE export lists; makes the lists | current | keep | every MinGW binary's build |
 | `check_ne.py` | NE audit (dangling segment fixups, expected version) | current | keep | `nv50.drv`, the Win16 tools |
 | `w9xfix.py` | post-link fixes: `vxd`, `check-vxd`, `expver`, `shared`, `check-shared` | current | keep | replaces fixlink |
@@ -161,9 +162,9 @@ How to build them: [build.md](build.md). How to run the tests:
 
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
-| `README.md` | what each file here is | current | keep | |
-| `BAREMETAL.md` | installing on a real PC, for the owner; shipped as `README.TXT` | current; one sentence wrong | keep; fix the sentence | section 10 says "the VM host is AMD"; the host is an Intel i5-3470 (environment.md 1) |
-| `baremetal.sh` | `make baremetal`: the kit and its zip | current | keep | |
+| `README.md` | the release's short install guide (the kit's `README.TXT`), then what each file here is | current | keep | |
+| `BAREMETAL.md` | the full installation guide for a real PC; shipped as `GUIDE.TXT` | current | keep | |
+| `baremetal.sh` | `make baremetal`: the release kit and `nvlegacy-<version>.zip` | current | keep | |
 | `install.bat` | copies the five driver files into `WINDOWS\SYSTEM` from the DOS prompt | current | keep | updates on a PC |
 | `devcopy.bat` | the dev loop's `D:\DEVCOPY.BAT` | current | keep | |
 | `nv50mode.reg`, `nv50mode.bat` | colour depth 32 at 640x480 in `Config\0001\Display\Settings` (back to nv50.drv) | current | keep | the way out of the vga.drv trap |

@@ -170,7 +170,10 @@ at 4x at 152 and 91 fps (`docs/compat.md`).
 speed enough, the perf plan stops after GP1). Gates 8.5 and 8.9 passed
 on 2026-11-18 (the i3's soak, the owner's sign-off); the fresh install
 from the kit passed the same day (docs/testing.md). Before the release:
-the user documents and the owner's items of `docs/public-release.md`.
+the owner's items of `docs/public-release.md`; the user documents and
+the version source for 0.9.0 are in (2026-11-18: `RELEASE-NOTES.md`,
+`README.md`, the kit's `README.TXT` and `GUIDE.TXT`,
+`core/include/nv50core/version.h`).
 8.6 and 8.8 wait for their games.
 
 ## Decisions that shape the order

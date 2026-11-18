@@ -28,6 +28,65 @@ deletions that documentation work must not make on its own.
   `SOURCES.md` files and `drv16/FORKED.md`; nothing in those legal
   statements was reworded.
 
+## The first release, 0.9.0: the user side (2026-11-18)
+
+- **One version source**: `core/include/nv50core/version.h` (0.9.0).
+  The VxD's first log line and DDB version, the version resources of
+  `nv50.drv` (was 4.0.2.0, "nvlegacy phase 2"), `nv50hal.dll`,
+  `nv50gl.dll` and `nv50cpl.dll` (the last three new), the first log
+  lines of nv50.drv, the HAL, the ICD and the tab, the tab's About box,
+  OpenGL's `GL_VERSION` (`1.1.0 nvlegacy 0.9.0`, was `1.1.0 dev`),
+  nvlog's file header and the kit (`VERSION.TXT`, `nvlegacy-0.9.0.zip`)
+  take it from there; the INF's `DriverVer` (`11/18/2026,0.9.0.0`, was
+  0.2.0.0) and the top of the four user documents are checked against
+  it in `make test` (`tools/gen/check_version.py`; build.md "The
+  version"). api.h and `NV50CORE_API_VERSION` are unchanged.
+- **`README.md`** starts with a section for users (what it does, the one
+  card, where it was tested, requirements, install, bug reports,
+  licence); the developer part follows with the status brought up to
+  phase 8.
+- **`RELEASE-NOTES.md`**: what is in 0.9.0, requirements (with the BIOS
+  hints of BAREMETAL.md), install and removal in short, known limits,
+  known issues and the tested games and benchmarks with their results,
+  taken from `docs/compat.md`, `docs/open-points.md` and the gate log.
+- **The kit** (`make baremetal`): `README.TXT` is now `install/README.md`
+  (a short install guide, then the developer notes of `install/`),
+  `GUIDE.TXT` is `install/BAREMETAL.md` (was `README.TXT`; its intro, the
+  file table, section 10's title and the "tell me" lines aligned with a
+  public kit, the rest as revised after the fresh-install test),
+  `RELNOTES.TXT` and `LICENSE.TXT` are new.
+
+Still for the owner before the tag (decisions this work did not make):
+
+- **DirectX 9.0c: required or recommended.** The release notes say
+  "recommended": the VM and the fresh-install test ran 9.0c, the i3 PC
+  9.0a, nothing older was tried.
+- **`NVAGENT.EXE` and `BENCH\NVINPUT.VXD` in the public kit.** The
+  remote-control agent (clear text on the LAN, key file required) and
+  its input VxD ship in the kit for the owner's test sessions; a public
+  kit could leave them out (a `baremetal.sh` switch) or keep them with
+  GUIDE.TXT section 7a's warning.
+- **The downgrade prompt**: `NV50.DRV`'s file version goes from 4.0.2.0
+  to 0.9.0.0, so an INF install over an earlier development build makes
+  Windows report an older file (RELEASE-NOTES.md says to copy it
+  anyway; `INSTALL.BAT` copies without asking). Display drivers for
+  Windows 9x often carry a 4.x file version; keeping 0.9.0.0 makes the
+  number match the release.
+- **The restart hang on the i3** is listed as a known issue with its
+  cause unknown (docs/compat.md, the gate 8.5 runs); drop or reword it
+  once it is understood.
+- **The tag** (`v0.9.0` or as the owner names it) and where the kit's
+  zip is published.
+
+To check later in the VM or on the i3 (not run for this change): the
+GeForce tab's About box (the first line `nvlegacy 0.9.0: nv50core.vxd
+API ...` fits the box's three lines), Explorer's Properties > Version of
+the five driver files, dxdiag's display page (driver version), the first
+log lines (`nv50core.vxd 0.9.0`, `nv50.drv 0.9.0`, `nv50hal.dll 0.9.0`,
+`nv50gl.dll 0.9.0`, `nv50cpl.dll 0.9.0`), a game's console showing
+`GL_VERSION`, and an install of the kit through the INF over the current
+build (the downgrade prompt).
+
 ## For the owner
 
 ### Must do before the repository is public

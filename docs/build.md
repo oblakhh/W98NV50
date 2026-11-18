@@ -29,7 +29,7 @@ VM setup is in [environment.md](environment.md), the test procedures in
 | `python3-pil` | `tools/capture/compare.py` only | distribution |
 | Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, `tools/win98/nvinput`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of open-watcom-v2's "Current-build" GitHub release, unpacked into `/opt/watcom` (environment.md) |
 | `i686-w64-mingw32-gcc` (win32 thread model) | `hal32/`, `tab32/`, `tools/win98`, `make mingw-check`, `make ddi-check` | Ubuntu package `gcc-mingw-w64-i686-win32` |
-| `i686-w64-mingw32-windres` | `tab32/` (the page's dialog resource) | same package family (binutils-mingw-w64) |
+| `i686-w64-mingw32-windres` | `tab32/` (the page's dialog resource), the version resources of `hal32/`, `tab32/` and `gl32/` | same package family (binutils-mingw-w64) |
 | `mtools` | `make deploy` (transfer disk), `tools/vm/*` | distribution |
 | `zip` (optional) | `make baremetal` (falls back to Python's `zipfile`) | distribution |
 | `ref/` clones, envytools build | the cross-checks only | `tools/gen/fetch-refs.sh`, then CMake (below) |
@@ -176,6 +176,39 @@ on every run):
 `package.sh` stops with "missing: ... (not built yet)" when one of the
 five driver binaries is absent.
 
+## The version
+
+The release version (0.9.0 for the first public release) is kept in one
+place, `core/include/nv50core/version.h`: `NVLEGACY_VERSION_MAJOR`,
+`_MINOR`, `_PATCH`, `_BUILD`, the string `NVLEGACY_VERSION_STR` and the
+comma form `NVLEGACY_VERSION_RC` for resource files. The header holds
+only `#define`s, so the C compilers and both resource compilers take it.
+Derived from it at build time:
+
+| Where | What shows it |
+| --- | --- |
+| `nv50core.vxd` | its first log line (`nv50core.vxd 0.9.0: static, api ...`) and the DDB's device version (major, minor; `vxd/vxd.h`) |
+| `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`; FILEVERSION 0.9.0.0, was 4.0.2.0) and `DriverInit`'s first log line |
+| `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll` | a version resource each (`hal32/version.rc`, included by `hal32/nv50hal.rc`, `gl32/nv50gl.rc` and `tab32/nv50cpl.rc`; windres) and their first log lines (the HAL's `DLL attach`, the ICD's `loaded at`, the tab's `loaded in`) |
+| the GeForce tab | the About box's first line (`nvlegacy 0.9.0: nv50core.vxd API ...`) |
+| `nv50gl.dll` | `GL_VERSION` (`1.1.0 nvlegacy 0.9.0`, `gl/caps.c`), which games print in their console |
+| `nvlog.exe` | the header line of `NVLOG.TXT` (`... by nvlog 0.9.0`) |
+| the kit | `VERSION.TXT`'s first line and the zip's name (`install/baremetal.sh` reads the string from the header) |
+
+Kept as copies, because they cannot include a header, and checked
+against it by `tools/gen/check_version.py` in `make test`: the INF's
+`DriverVer` (`drv16/nv50.inf`, date and four numbers), and the version
+named near the top of `README.md`, `RELEASE-NOTES.md`,
+`install/README.md` and `install/BAREMETAL.md`. A release changes the
+header, the INF line and those four documents together.
+
+The version is for people. The binaries check each other with
+`NV50CORE_API_VERSION` (api.h, rule 3); `GET_INFO` carries no release
+version and the tab's About box shows the VxD's API next to its own
+version. The MinGW DLLs are byte-identical across rebuilds with
+`SOURCE_DATE_EPOCH` set (the PE header's time stamp otherwise; the
+version resources carry none), checked 2026-11-18.
+
 ## `make deploy`
 
 `make win98`, then `tools/vm/deploy.sh`:
@@ -196,20 +229,25 @@ environment.md.
 
 ## `make baremetal`
 
-`make win98`, then `install/baremetal.sh`: the kit for a real PC
-(`install/BAREMETAL.md`, written for the owner):
+`make win98`, then `install/baremetal.sh`: the release kit, for a real PC
+(`install/README.md` is its entry point, `install/BAREMETAL.md` the full
+guide):
 
 - `install/out/baremetal/NVLEGACY/`, a folder with 8.3 names: `NV50.DRV`,
   `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL`, `NVLOG.EXE`, `NVSET.EXE`,
-  `NVAGENT.EXE`; `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`,
-  `GDIBENCH`, `DISPPROBE`, `XMMTEST` (`.EXE`), `NVINPUT.VXD` and
-  `INPTEST.EXE` (inputtest); the text files `NV50.INF`, `INSTALL.BAT`,
-  `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`, `LOGCOM1.REG`,
-  `LOGAUTO.REG`, `README.TXT` (BAREMETAL.md) with CR LF line ends, and
-  `VERSION.TXT` (build time, `git rev-parse --short HEAD`, "with
-  uncommitted changes" when the tree is dirty);
-- `install/out/nvlegacy-baremetal.zip`, the same folder (`zip`, else
-  `python3 -m zipfile`).
+  `NVAGENT.EXE`; `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`,
+  `GDIBENCH`, `DISPPROBE`, `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`),
+  `NVINPUT.VXD`, `INPTEST.EXE` (inputtest) and the DOS tools `PCIDUMP`,
+  `VGATEST`, `LFBTEST` (`.EXE`, with `DOS32A.TXT`); the text files
+  `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
+  `LOGCOM1.REG`, `LOGAUTO.REG`, `REMOVE.REG`, `README.TXT`
+  (install/README.md), `GUIDE.TXT` (install/BAREMETAL.md), `RELNOTES.TXT`
+  (RELEASE-NOTES.md), `LICENSE.TXT` (LICENSE) with CR LF line ends, and
+  `VERSION.TXT` (the release version, build time, `git rev-parse --short
+  HEAD`, "with uncommitted changes" when the tree is dirty);
+- `install/out/nvlegacy-<version>.zip` (`nvlegacy-0.9.0.zip`; the
+  version from `core/include/nv50core/version.h`), the same folder (`zip`,
+  else `python3 -m zipfile`).
 
 Left out on purpose: `nvinfo` (it loads a second copy of the VxD from its
 own folder), the VM-only test tools, and `nv50cpl.reg` (its

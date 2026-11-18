@@ -45,7 +45,14 @@ established are in the knowledge bases, the leftovers in `open-points.md`.
 
 ## Release
 
-`public-release.md`: the checklist for taking the repository public.
+`public-release.md`: the checklist for taking the repository public, and
+what the first release (0.9.0) added on the user side. The user documents
+themselves are outside `docs/`: `README.md` (the front page, users
+first), `RELEASE-NOTES.md` (what is in the version, requirements, known
+limits and issues, tested games), `install/README.md` (the kit's
+`README.TXT`, the short install guide) and `install/BAREMETAL.md` (the
+kit's `GUIDE.TXT`, the full guide). The version is kept in
+`core/include/nv50core/version.h` (`build.md` "The version").
 
 ## History
 

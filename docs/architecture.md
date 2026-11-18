@@ -1869,6 +1869,7 @@ except `ref/dumps/` and is never needed to build (rule 4). `build/` and
 ```
 nvlegacy/
 ├── README.md, LICENSE (MIT), Makefile (Linux build, tests, win98, deploy, baremetal)
+├── RELEASE-NOTES.md                    the release's notes for users (the kit's RELNOTES.TXT)
 ├── CLAUDE.md, CONTRIBUTING.md          entry points for agents and contributors
 ├── docs/                               documentation (docs/README.md is the map)
 │   ├── architecture.md                 this page
@@ -1884,6 +1885,7 @@ nvlegacy/
 │   ├── include/nv50core/api.h          the ioctl ABI (rule 3)
 │   ├── include/nv50core/core.h         the core's internal API and struct nv50_core
 │   ├── include/nv50core/types.h        fixed-width types for every compiler
+│   ├── include/nv50core/version.h      the release version, the one place it is kept (build.md "The version")
 │   ├── os/os.h                         the OS layer
 │   ├── os/win9x_vxd.c                  ... over VMM/VPICD (the VxD)
 │   ├── os/linux_vfio.c                 ... over VFIO (nv50tool)
@@ -1915,7 +1917,7 @@ nvlegacy/
 │   ├── ddi16/                          16-bit DDK structures written fresh, the DIB engine import library
 │   ├── res/                            fonts, colour table, version resources
 │   └── nv50.inf                        the installation INF
-├── hal32/                              nv50hal.dll (MinGW): DirectDraw HAL
+├── hal32/                              nv50hal.dll (MinGW): DirectDraw HAL; version.rc, the MinGW DLLs' version resource
 │   ├── d3d/                            the Direct3D HAL
 │   ├── ddi/                            Win9x DDI headers (dx9ddi.h and parts), SOURCES.md, layout tests
 │   └── tests/                          Linux tests of the header-only helpers
@@ -1932,8 +1934,8 @@ nvlegacy/
 ├── gl/                                 the OpenGL driver (GCC, MinGW; section 11): gl_drv.h, gl_os.h, the
 │   ├── gen/                            GL 1.1 entry table generated from gl11.in and gl_impl.in
 │   └── tests/                          host tests (fake channel), the conformance scenes shared with gl-gpu
-├── install/                            install.bat, the bare-metal kit (BAREMETAL.md, baremetal.sh),
-│                                       registry snippets for LogTo and the colour depth
+├── install/                            the release kit: README.md (its README.TXT), BAREMETAL.md (GUIDE.TXT),
+│                                       baremetal.sh; install.bat, registry snippets for LogTo and the colour depth
 ├── tests/                              sdk/README.md (SDK samples per phase), games.md
 └── tools/
     ├── linux/                          nv50tool, the stress test, bring-up helpers, hw-test.sh, nouveau dump scripts,
@@ -1941,7 +1943,7 @@ nvlegacy/
     ├── simgpu/                         the G92 device model for tests
     ├── gen/                            generators and checkers: fetch-refs.sh, extract-ctxprog.sh and ctxprog/,
     │                                   abi_layout.py, check_imports.py, check_ne.py, check_portable.py,
-    │                                   check_headers.py, watcom_check.py and watcom_probes/, w9xfix.py,
+    │                                   check_headers.py, check_version.py, watcom_check.py and watcom_probes/, w9xfix.py,
     │                                   rs2c.py, d3dasm.c, mmt2trace.py, nvbios_fixture.py, rnnwalk.c, gldispatch.py
     ├── win98/                          guest tools: nvinfo, nvset, nvlog, ddtest, d3dtest, d3d8test,
     │                                   gdibench, gammatest, dispprobe, vbetest, xmmtest,
