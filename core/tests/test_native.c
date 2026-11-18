@@ -1495,6 +1495,162 @@ static void test_blind(void)
     free(list);
 }
 
+/* DISP_RESCAN (a screen plugged in or pulled while Windows runs): the
+ * ports but the primary's are looked at again, nothing is touched; the
+ * next mode set applies it, and head 0 stays where the session put it
+ * while the requests name the same primary. */
+static void rescan_fresh(const u8 *e0, u32 l0, const u8 *e1, u32 l1)
+{
+    struct nv50_mode_list_out *list = malloc(sizeof *list);
+    struct nv50_mode_list_in li;
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+    CHECK(test_bringup(&core, NULL, 1) == NV50_OK);
+    fake_vbios_display();
+    CHECK_EQ(load_rom_into_prom(), 0);
+    nv50_disp_hooks.fake_update_done = 1;
+    nv50_native_hooks.edid[0] = e0; nv50_native_hooks.edid_len[0] = l0;
+    nv50_native_hooks.edid[1] = e1; nv50_native_hooks.edid_len[1] = l1;
+    li.primary = 1; li.reserved = 0;
+    CHECK_EQ(nv50_mode_list(&core, &li, list), NV50_OK);
+    free(list);
+}
+
+static void test_rescan(void)
+{
+    struct nv50_mode_set_in in;
+    struct nv50_mode_set_out out;
+    struct nv50_disp_rescan_out rs;
+    struct nv50_disp_ports_out po;
+    struct nv50_native *n;
+
+    CHECK_EQ(NV50_IOCTL_DISP_RESCAN, 0x4f);
+    CHECK_EQ(sizeof(struct nv50_disp_rescan_out), 16);
+
+    /* 1: the capture card on port 1 at boot, the second screen wanted;
+     * the EIZO plugged into port 2 later, pulled again */
+    rescan_fresh(edid_ms2130, 256, NULL, 0);
+    n = core.native;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* before any set: looked at, nothing new */
+    CHECK_EQ(rs.state, NV50_DISPS_AVAIL); CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 1);
+    memset(&in, 0, sizeof in);
+    in.id = 8; in.primary = 1; in.secondary = 1; in.scale1 = in.scale2 = NV50_SCALE_ASPECT;
+    fake_armed_1080p();
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 0); CHECK_EQ(out.sec_why, NV50_SEC_NOSCREEN);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 1);
+    nv50_native_hooks.edid[1] = edid_ev2436w; nv50_native_hooks.edid_len[1] = 128;
+    nv50_native_hooks.edid[0] = NULL; nv50_native_hooks.edid_len[0] = 0;     /* the primary's port is not read again */
+    fake_log_clear();
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.state, NV50_DISPS_UP); CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(fake_log_count("rescan: port 2:"), 2);
+    CHECK_EQ(n->port[0].screen, NV50_SCREEN_DIGITAL);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG);
+    CHECK_EQ(nv50_disp_ports(&core, &po), NV50_OK);
+    CHECK_EQ(po.screens, 2); CHECK_EQ(po.port[1].screen, NV50_SCREEN_ANALOG); CHECK_EQ(po.port[1].pref_width, 1920);
+    CHECK_EQ(po.secondary, 0);                           /* no head touched */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);    /* again: nothing new, still stale */
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 1);
+    fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 */
+    fake_set_reg(0x611014, 65000 | (2u << 22));          /* head 1's armed clock and raster */
+    fake_set_reg(0x61103c, 806u << 16 | 1344);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    CHECK_EQ(out.sec_width, 1024); CHECK_EQ(out.sec_height, 768);       /* the test's EIZO EDID is its analog one */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.stale, 0); CHECK_EQ(rs.screens, 2);
+    /* pulled: an analog screen whose DAC a head drives cannot be load
+     * tested, so it counts as a screen without EDID from here on (the
+     * no-EDID cap); a digital one is gone (case 2) */
+    nv50_native_hooks.edid[1] = NULL; nv50_native_hooks.edid_len[1] = 0;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 2);
+    CHECK_EQ(n->port[1].screen, NV50_SCREEN_ANALOG); CHECK(!n->port[1].caps.valid);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    /* released to the VBIOS (a DOS box): not looked at */
+    nv50_native_hooks.edid[1] = edid_ev2436w; nv50_native_hooks.edid_len[1] = 128;
+    CHECK_EQ(nv50_mode_release(&core, NV50_RELEASE_SWITCH, NV50_PARK_LEAVE), NV50_OK);
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.state, NV50_DISPS_RELEASED); CHECK_EQ(rs.changed, 0); CHECK_EQ(rs.screens, 2);
+    CHECK(!n->port[1].caps.valid);
+    nv50_core_close(&core);
+
+    /* 2: the EIZO alone on port 2 at boot (the primary although the
+     * setting says port 1), the capture card plugged into port 1 later:
+     * the desktop stays on port 2 until a request names another primary */
+    rescan_fresh(NULL, 0, edid_ev2436w, 128);
+    n = core.native;
+    memset(&in, 0, sizeof in);
+    in.id = 8; in.primary = 1; in.secondary = 1; in.scale1 = in.scale2 = NV50_SCALE_ASPECT;
+    fake_set_reg(0x610b6c, 0x00000001);                  /* DAC2 on head 0 (the test's EIZO EDID is its analog one) */
+    fake_set_reg(0x610ad4, 65000 | (2u << 22));
+    fake_set_reg(0x610afc, 806u << 16 | 1344);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 2); CHECK_EQ(out.sec_why, NV50_SEC_NOSCREEN);
+    nv50_native_hooks.edid[0] = edid_ms2130; nv50_native_hooks.edid_len[0] = 256;
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 2);
+    fake_set_reg(0x610b74, 0x00000102);                  /* SOR0 on head 1 */
+    fake_set_reg(0x611014, 148500 | (2u << 22));
+    fake_set_reg(0x61103c, 0x04650898);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 2); CHECK_EQ(out.secondary, 1); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    in.primary = 2;                                      /* the tab names port 2: the same */
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 2); CHECK_EQ(out.secondary, 1);
+    nv50_native_hooks.edid[0] = NULL; nv50_native_hooks.edid_len[0] = 0;     /* the capture card pulled: gone */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 1);
+    CHECK_EQ(n->port[0].screen, NV50_SCREEN_NONE);
+    fake_set_reg(0x610b74, 0);                           /* SOR0 detached after the UPDATE */
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 2); CHECK_EQ(out.secondary, 0); CHECK_EQ(out.sec_why, NV50_SEC_NOSCREEN);
+    nv50_native_hooks.edid[0] = edid_ms2130; nv50_native_hooks.edid_len[0] = 256;   /* and back */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 2);
+    in.primary = 1;                                      /* the tab names port 1 again: now it moves */
+    fake_armed_1080p();
+    fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 */
+    fake_set_reg(0x611014, 65000 | (2u << 22));          /* head 1's armed clock and raster */
+    fake_set_reg(0x61103c, 806u << 16 | 1344);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP);
+    nv50_core_close(&core);
+
+    /* 3: nothing at boot (port 1 driven blind), a screen plugged into
+     * port 2: it becomes the second screen, port 1 stays blind */
+    rescan_fresh(NULL, 0, NULL, 0);
+    n = core.native;
+    CHECK(n->blind);
+    memset(&in, 0, sizeof in);
+    in.id = 8; in.secondary = 1; in.scale2 = NV50_SCALE_ASPECT;
+    fake_set_reg(0x610b64, 0x00000001);
+    fake_set_reg(0x610b74, 0x00000101);
+    fake_set_reg(0x610ad4, 65000 | (2u << 22));
+    fake_set_reg(0x610afc, 806u << 16 | 1344);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.sec_why, NV50_SEC_NOSCREEN);
+    nv50_native_hooks.edid[1] = edid_ev2436w; nv50_native_hooks.edid_len[1] = 128;
+    nv50_native_hooks.edid[0] = edid_ms2130; nv50_native_hooks.edid_len[0] = 256;   /* not read: the primary's */
+    CHECK_EQ(nv50_disp_rescan(&core, &rs), NV50_OK);
+    CHECK_EQ(rs.changed, 1); CHECK_EQ(rs.stale, 1); CHECK_EQ(rs.screens, 1);
+    CHECK(n->blind);
+    CHECK_EQ(n->port[0].screen, NV50_SCREEN_NONE);
+    fake_set_reg(0x610b6c, 0x00000002);                  /* DAC2 armed to head 1 */
+    fake_set_reg(0x611014, 65000 | (2u << 22));          /* head 1's armed clock and raster */
+    fake_set_reg(0x61103c, 806u << 16 | 1344);
+    CHECK_EQ(nv50_mode_set(&core, &in, &out), NV50_OK);
+    CHECK_EQ(out.primary, 1); CHECK_EQ(out.out_width, 1024);
+    CHECK_EQ(n->head[0].outps, (1u << 0) | (1u << 1));
+    CHECK_EQ(out.secondary, 2); CHECK_EQ(out.sec_why, NV50_SEC_UP); CHECK_EQ(out.sec_width, 1024);  /* analog: the mode's own timing */
+    nv50_core_close(&core);
+    memset(&nv50_disp_hooks, 0, sizeof nv50_disp_hooks);
+    memset(&nv50_native_hooks, 0, sizeof nv50_native_hooks);
+}
+
 /* A CRT's EDID 1.3 (synthetic): analog input, no GTF, preferred timing
  * DMT 1024x768 at 85 Hz (94.5 MHz, 1376 x 808), range limits 50-120 Hz,
  * 30-96 kHz, 160 MHz, a name descriptor; the checksum made. */
@@ -1705,7 +1861,7 @@ int main(void)
         FILE *f;
         if (!path) path = test_vm_file(buf, sizeof buf, "gts250.rom");
         f = fopen(path, "rb");
-        if (f) { fclose(f); test_native_rom(); test_blind(); test_ladder(); }
+        if (f) { fclose(f); test_native_rom(); test_blind(); test_rescan(); test_ladder(); }
         else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or $VM_DIR/gts250.rom): native sequence skipped\n");
     }
     if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }

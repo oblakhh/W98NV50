@@ -724,6 +724,9 @@ nv_bool nv50_gamma_is_identity(const u16 *ramp);    /* every entry's high byte i
  * again (the last SCANOUT_BASE). A mode set, SCANOUT_BASE and a release
  * end it too. NV50_ERR_HW without a native mode up. */
 int  nv50_native_ports(struct nv50_core *c, struct nv50_disp_ports_out *out);
+/* DISP_RESCAN: the screens looked at again on every port but the primary's
+ * (native.c "the rescan"). NV50_OK also when there was nothing to do. */
+int  nv50_native_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out);
 int  nv50_native_identify(struct nv50_core *c, nv_bool on);
 /* the digit picture (pure, for tests): port number `digit` (1, 2) into a
  * w x h surface of `bpp` with `pitch`, the colours as pixel values */
@@ -789,6 +792,7 @@ struct nv50_port {
     u32 load;                       /* NV50_DACLOAD_* of its DAC */
     struct nv50_edid_caps caps;     /* caps.valid NV_FALSE: no EDID (the no-EDID cap) */
     char name[24];                  /* "ENC EV2436W", "no EDID", "nothing" */
+    u32 dac_or;                     /* the ANALOG entry's OR mask (the DAC the load detect tests) */
 };
 
 /* The policy's decisions for one port, pure (core/tests/test_native.c):
@@ -837,6 +841,15 @@ struct nv50_native {
     struct nv50_port port[NV50_NATIVE_PORTS];
     u32 screens;                    /* ports with a screen */
     nv_bool blind;                  /* no screen found: port 1, both signals, the no-EDID cap */
+    /* The session's primary: the port head 0 drove at the last set and the
+     * request's `primary` that chose it. While requests name the same
+     * `primary`, head 0 stays on that port whatever a rescan found since
+     * (nv50_native_rescan): a screen plugged in later never moves the
+     * desktop by itself. */
+    nv_bool prim_held;
+    u32 prim_port, prim_pref;
+    nv_bool stale;                  /* a rescan found other screens than the mode up was set with */
+    u32 rescans, rescan_changes;    /* statistics for the log */
     /* the policy of the mode up (mode_set_in) */
     u32 pol_primary, pol_secondary, pol_scale[NV50_NATIVE_PORTS];
     struct nv50_native_head head[NV50_DISP_HEADS];

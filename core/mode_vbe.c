@@ -53,6 +53,12 @@ int nv50_disp_ports(struct nv50_core *c, struct nv50_disp_ports_out *out)
     return r;
 }
 
+/* API 9: the ports looked at again (native only) */
+int nv50_disp_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out)
+{
+    return nv50_native_rescan(c, out);
+}
+
 /* the hardware cursor (M8) exists only on the native path: the VBE path's
  * display driver keeps the DIB engine's software cursor */
 int nv50_cursor_set(struct nv50_core *c, const struct nv50_cursor_set_in *in, const u8 *bits, struct nv50_cursor_set_out *out)

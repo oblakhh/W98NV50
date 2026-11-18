@@ -146,6 +146,7 @@ enum nv50_ioctl {
     NV50_IOCTL_GAMMA_LUT     = 0x004C,   /* API 9 (no bump): the heads' armed LUT methods and the table they read */
     NV50_IOCTL_SCREEN_GET    = 0x004D,   /* API 9 (no bump): the desktop as reported, and whether the display is Windows' */
     NV50_IOCTL_SCREEN_SET    = 0x004E,   /* API 9 (no bump): nv50.drv's report around every mode set, at screen switches */
+    NV50_IOCTL_DISP_RESCAN   = 0x004F,   /* API 9 (no bump): look at the ports again (a screen plugged in or pulled) */
     NV50_IOCTL_SETTINGS_GET  = 0x0050,   /* API 8: the driver's settings (struct nv50_settings) */
     NV50_IOCTL_SETTINGS_SET  = 0x0051,   /* API 8: replace them (clamped) */
     NV50_IOCTL_THERM_GET     = 0x0052,   /* API 8 (served since T4): the fan's state */
@@ -977,6 +978,24 @@ struct nv50_disp_ports_out {
     u32 sec_why;            /* NV50_SEC_* */
     u32 blind;              /* 1: no screen found; port 1 is driven with both signals at the no-EDID cap */
     struct nv50_port_info port[2];
+};
+
+/* DISP_RESCAN (API 9, no bump; an older core answers the unknown code
+ * with an error and the screens stay as probed at boot): reads the EDID
+ * (and without one the DAC's load) again on every port except the one the
+ * primary screen is on, which stays what the session started with. The
+ * engine and the mode up are not touched: DISP_PORTS shows the new screens
+ * at once, the picture follows at the next mode set, which nv50.drv makes
+ * on NV50_ESC_SETTINGS when `stale` is set and the second screen is on.
+ * Nothing is done (state says why) before the probe, after a failure and
+ * while the display is released to the VBIOS. Hot-plug interrupts are not
+ * used: the GeForce tab calls this when it is shown and every few seconds
+ * while it is. */
+struct nv50_disp_rescan_out {
+    u32 state;              /* NV50_DISPS_* */
+    u32 changed;            /* 1: this call found another screen situation on a port than was known */
+    u32 stale;              /* 1: the screens differ from what the mode up was set with (until the next set) */
+    u32 screens;            /* ports with a screen now, 0..2 */
 };
 
 /* DISP_IDENTIFY: on 1 points each head driving a screen at a picture of

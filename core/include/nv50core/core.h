@@ -516,6 +516,7 @@ int  nv50_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in, struc
 int  nv50_mode_release(struct nv50_core *c, u32 reason, u32 policy);
 int  nv50_disp_ports(struct nv50_core *c, struct nv50_disp_ports_out *out);     /* API 9: DISP_PORTS */
 int  nv50_disp_identify(struct nv50_core *c, u32 on);                           /* API 9: DISP_IDENTIFY */
+int  nv50_disp_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out);   /* API 9: DISP_RESCAN */
 int  nv50_scanout_base(struct nv50_core *c, u32 vram_offset, nv_bool wait_vblank);
 int  nv50_scanout_status(struct nv50_core *c, struct nv50_scanout_status_out *out);
 int  nv50_palette_set(struct nv50_core *c, u32 first, u32 count, const u32 *rgb);

@@ -15,9 +15,18 @@
  *    else none. Only reads, the I2C bit-bang and the ~10 ms load test on an
  *    idle DAC: the VBIOS's picture is not touched. The result is kept, a
  *    failure too: then NV50_COREF_NATIVE_DISP stays clear and the display
- *    driver keeps its VBE path. Hot-plug is not followed: what the probe
- *    found holds until the next boot; the limits are applied at every
- *    MODE_LIST and MODE_SET.
+ *    driver keeps its VBE path. The limits are applied at every MODE_LIST
+ *    and MODE_SET.
+ *  - The rescan (nv50_native_rescan, DISP_RESCAN: the GeForce tab when it
+ *    is shown, nv50.drv on the settings escape): the same look at every
+ *    port but the primary's, while the path is available or up. Hot-plug
+ *    interrupts are not used (nouveau takes them from the GPIO lines'
+ *    interrupt, 0xe050/0xe054, and then probes DDC as this does). The
+ *    primary's port is never looked at again and head 0 stays on it while
+ *    the requests name the same `primary` (session_primary): a screen
+ *    plugged in later can become the second screen at once and the primary
+ *    from the next start (or when the tab names another primary). A rescan
+ *    touches no head; the next mode set applies what it found.
  *  - The primary (nv50_native_primary): the only screen, or with two the
  *    port mode_set_in.primary names; none found: port 1 "blind", both of
  *    its signals at the no-EDID cap. Head 0 drives it: a digital screen at
@@ -90,6 +99,10 @@ static const u8 native_depths[NV50_NATIVE_DEPTHS] = { 8, 16, 32 };
 
 struct nv50_native_hooks nv50_native_hooks;
 #define NATIVE_EDID_TRIES   3
+
+/* a rescan looks at the ports every few seconds while the tab is shown:
+ * the probe's lines only when something changed (the rescan's own line) */
+static nv_bool probe_quiet;
 
 void nv50_native_mode_table(struct nv50_mode_list_out *out)
 {
@@ -327,11 +340,11 @@ static int probe_edid(struct nv50_core *c, struct nv50_native *n, struct nv50_po
         len = nv50_native_hooks.edid_len[p->id - 1];
         if (len > NV50_EDID_MAX) len = NV50_EDID_MAX;
         os_memcpy(buf, nv50_native_hooks.edid[p->id - 1], len);
-        os_warn("native: TEST HOOK: port %u's EDID is the test's", p->id);
+        if (!probe_quiet) os_warn("native: TEST HOOK: port %u's EDID is the test's", p->id);
         goto parse;
     }
     if (nv50_i2c_bus_open(c, &n->bios, (u8)p->i2c, &bus) != NV50_OK) {
-        os_warn("native: port %u: I2C index %u is not a bit-banged port we know", p->id, p->i2c);
+        if (!probe_quiet) os_warn("native: port %u: I2C index %u is not a bit-banged port we know", p->id, p->i2c);
         return -1;
     }
     buf = (u8 *)os_malloc(NV50_EDID_MAX);
@@ -341,6 +354,8 @@ static int probe_edid(struct nv50_core *c, struct nv50_native *n, struct nv50_po
 parse:
     if (len && nv50_edid_caps_parse(buf, len, &p->caps) == 0) {
         const struct nv50_edid_caps *e = &p->caps;
+        r = 0;
+        if (probe_quiet) goto done;
         os_info("native: port %u (i2c %u, port %06x): EDID %s %04x \"%s\" 1.%u, %u block(s), %s input, %u DTD(s), %u listed mode(s)",
                 p->id, p->i2c, bus.addr, e->id.mfg, e->id.product, e->id.name, e->id.revision, len / NV50_EDID_BLOCK,
                 e->digital ? "digital" : "analog", e->ndtd, e->nmodes);
@@ -352,11 +367,11 @@ parse:
                     e->max_clock / 1000);
         else
             os_info("native: port %u: no range limits: listed modes only", p->id);
-        r = 0;
     } else {
         nv50_edid_caps_none(&p->caps);
-        os_info("native: port %u (i2c %u, port %06x): no EDID", p->id, p->i2c, bus.addr);
+        if (!probe_quiet) os_info("native: port %u (i2c %u, port %06x): no EDID", p->id, p->i2c, bus.addr);
     }
+done:
     os_free(buf);
     return r;
 }
@@ -365,28 +380,30 @@ parse:
  * a DAC no head drives (the armed DAC_SET_CONTROL mirror 0x610b5c + id *
  * 8: the test drives the output). NV50_DACLOAD_*; a DAC a head drives
  * (the VBIOS lit an analog screen there) answers NOTRUN and sets *driven. */
-static u32 probe_dac_load(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p, const struct nv50_dcb_output *o,
-                          nv_bool *driven)
+static u32 probe_dac_load(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p, nv_bool *driven)
 {
     u32 dac, loadval = nv50_bios_dactestval(&n->bios), armed;
     int r;
-    for (dac = 0; dac < NV50_DISP_DACS; dac++) if (o->or_ & (1u << dac)) break;
+    for (dac = 0; dac < NV50_DISP_DACS; dac++) if (p->dac_or & (1u << dac)) break;
     if (dac >= NV50_DISP_DACS) return NV50_DACLOAD_NOTRUN;
     armed = nv_rd32(c, 0x610b5c + dac * 8) & 3;
     if (armed) {
-        os_info("native: port %u: DAC%u is driven by head mask %x now: load detect skipped, an analog screen assumed", p->id,
-                dac, armed);
+        if (!probe_quiet)
+            os_info("native: port %u: DAC%u is driven by head mask %x now: load detect skipped, an analog screen assumed",
+                    p->id, dac, armed);
         *driven = NV_TRUE;
         return NV50_DACLOAD_NOTRUN;
     }
     if (!loadval) loadval = NV50_DAC_LOADVAL_DEFAULT;
     if (nv50_native_hooks.load[p->id - 1]) {
-        os_warn("native: TEST HOOK: port %u's load detect answers %x", p->id, nv50_native_hooks.load[p->id - 1]);
+        if (!probe_quiet)
+            os_warn("native: TEST HOOK: port %u's load detect answers %x", p->id, nv50_native_hooks.load[p->id - 1]);
         return nv50_native_hooks.load[p->id - 1];
     }
     r = nv50_dac_sense(c, dac, loadval);
-    os_info("native: port %u: DAC%u load detect (test value %u): %s", p->id, dac, loadval,
-            r < 0 ? "no result" : r ? "monitor seen" : "no monitor");
+    if (!probe_quiet)
+        os_info("native: port %u: DAC%u load detect (test value %u): %s", p->id, dac, loadval,
+                r < 0 ? "no result" : r ? "monitor seen" : "no monitor");
     return r < 0 ? NV50_DACLOAD_NORESULT : (u32)r;
 }
 
@@ -395,13 +412,37 @@ static nv_bool load_seen(u32 load)
     return load != NV50_DACLOAD_NOTRUN && load != NV50_DACLOAD_NORESULT && load != 0;
 }
 
+/* What is on one port: its EDID, else its DAC's load; the screen and its
+ * name into *p. */
+static void port_detect(struct nv50_core *c, struct nv50_native *n, struct nv50_port *p)
+{
+    nv_bool driven = NV_FALSE;
+    p->load = NV50_DACLOAD_NOTRUN;
+    probe_edid(c, n, p);
+    /* the load test drives the DAC for 10 ms: at boot on every idle DAC
+     * (DISP_PORTS reports it), in a rescan only where no EDID answers */
+    if (p->dac_outp != ~0u && !(probe_quiet && p->caps.valid)) p->load = probe_dac_load(c, n, p, &driven);
+    if (p->caps.valid) p->screen = p->caps.digital ? NV50_SCREEN_DIGITAL : NV50_SCREEN_ANALOG;
+    else if (load_seen(p->load) || driven) p->screen = NV50_SCREEN_ANALOG;
+    else p->screen = NV50_SCREEN_NONE;
+    /* the entry the signal needs */
+    if (p->screen == NV50_SCREEN_DIGITAL && p->tmds_outp == ~0u) {
+        if (!probe_quiet) os_warn("native: port %u: a digital screen but no TMDS entry: not usable", p->id);
+        p->screen = NV50_SCREEN_NONE;
+    }
+    if (p->screen == NV50_SCREEN_ANALOG && p->dac_outp == ~0u) {
+        if (!probe_quiet) os_warn("native: port %u: an analog screen but no DAC entry: not usable", p->id);
+        p->screen = NV50_SCREEN_NONE;
+    }
+    port_name(p);
+}
+
 int nv50_native_probe(struct nv50_core *c)
 {
     struct nv50_native *n = native_get(c);
-    struct nv50_dcb_output o, dac_o[NV50_NATIVE_PORTS];
+    struct nv50_dcb_output o;
     u32 i, entries = 0;
     u8 ver = 0xff, len;
-    nv_bool driven;
     int r;
 
     if (!n) return NV50_ERR_NOMEM;
@@ -432,7 +473,6 @@ int nv50_native_probe(struct nv50_core *c)
             n->bios.crystal);
 
     /* the ports: DCB connector 0 and 1, an ANALOG and a TMDS entry each */
-    os_memset(dac_o, 0, sizeof dac_o);
     for (i = 0; i < NV50_DISP_OUTPS && nv50_dcb_outp_parse(&n->bios, (u8)i, &ver, &len, &o); i++) {
         struct nv50_port *p;
         if ((ver & 0xf0) != 0x40) {
@@ -447,7 +487,7 @@ int nv50_native_probe(struct nv50_core *c)
                 o.connector, o.i2c_index, o.type == NV50_DCB_OUTPUT_TMDS ? " (TMDS)" : o.type == NV50_DCB_OUTPUT_ANALOG ? " (ANALOG)" : "");
         if (o.connector >= NV50_NATIVE_PORTS || (o.heads & 3u) != 3u) continue;    /* both heads: either may drive it */
         p = &n->port[o.connector];
-        if (o.type == NV50_DCB_OUTPUT_ANALOG && p->dac_outp == ~0u) { p->dac_outp = i; dac_o[o.connector] = o; }
+        if (o.type == NV50_DCB_OUTPUT_ANALOG && p->dac_outp == ~0u) { p->dac_outp = i; p->dac_or = o.or_; }
         else if (o.type == NV50_DCB_OUTPUT_TMDS && p->tmds_outp == ~0u) p->tmds_outp = i;
         else continue;
         if (p->i2c == ~0u) p->i2c = o.i2c_index;
@@ -464,22 +504,7 @@ int nv50_native_probe(struct nv50_core *c)
     for (i = 0; i < NV50_NATIVE_PORTS; i++) {
         struct nv50_port *p = &n->port[i];
         if (p->dac_outp == ~0u && p->tmds_outp == ~0u) continue;
-        probe_edid(c, n, p);
-        driven = NV_FALSE;
-        if (p->dac_outp != ~0u) p->load = probe_dac_load(c, n, p, &dac_o[i], &driven);
-        if (p->caps.valid) p->screen = p->caps.digital ? NV50_SCREEN_DIGITAL : NV50_SCREEN_ANALOG;
-        else if (load_seen(p->load) || driven) p->screen = NV50_SCREEN_ANALOG;
-        else p->screen = NV50_SCREEN_NONE;
-        /* the entry the signal needs */
-        if (p->screen == NV50_SCREEN_DIGITAL && p->tmds_outp == ~0u) {
-            os_warn("native: port %u: a digital screen but no TMDS entry: not usable", p->id);
-            p->screen = NV50_SCREEN_NONE;
-        }
-        if (p->screen == NV50_SCREEN_ANALOG && p->dac_outp == ~0u) {
-            os_warn("native: port %u: an analog screen but no DAC entry: not usable", p->id);
-            p->screen = NV50_SCREEN_NONE;
-        }
-        port_name(p);
+        port_detect(c, n, p);
         if (p->screen != NV50_SCREEN_NONE) n->screens++;
         os_info("native: port %u (dcb DAC %d, TMDS %d): %s screen \"%s\"%s", p->id, (int)p->dac_outp, (int)p->tmds_outp,
                 screen_name(p->screen), p->name, p->caps.valid ? "" : load_seen(p->load) ? " (load detect)" : "");
@@ -493,10 +518,85 @@ int nv50_native_probe(struct nv50_core *c)
     return NV50_OK;
 }
 
+/* The primary port's index for a request: the port head 0 drove at the
+ * last set while the request names the same `primary` as that set did
+ * (a rescan may have found other screens since: the desktop does not move
+ * by itself, and a mode set after a DOS box never meets a primary that
+ * cannot take the desktop mode); else the policy's choice among the
+ * screens known now. Without a rescan both are the same. */
+static u32 session_primary(const struct nv50_native *n, u32 pref)
+{
+    if (n->prim_held && (pref ? pref : 1u) == n->prim_pref) return n->prim_port;
+    return nv50_native_primary(n->port, pref);
+}
+
 /* the primary port for a policy (the blind port 1 when nothing was found) */
 static struct nv50_port *primary_port(struct nv50_native *n, u32 pref)
 {
-    return &n->port[nv50_native_primary(n->port, pref)];
+    return &n->port[session_primary(n, pref)];
+}
+
+/* ---------------------------------------------------------------- the rescan */
+
+static nv_bool same_screen(const struct nv50_port *a, const struct nv50_port *b)
+{
+    u32 i;
+    if (a->screen != b->screen || a->caps.valid != b->caps.valid) return NV_FALSE;
+    if (!a->caps.valid) return NV_TRUE;
+    if (a->caps.checksum != b->caps.checksum || a->caps.ndtd != b->caps.ndtd || a->caps.nmodes != b->caps.nmodes ||
+        a->caps.preferred_valid != b->caps.preferred_valid)
+        return NV_FALSE;
+    for (i = 0; i < sizeof a->name; i++) if (a->name[i] != b->name[i]) return NV_FALSE;
+    return NV_TRUE;
+}
+
+int nv50_native_rescan(struct nv50_core *c, struct nv50_disp_rescan_out *out)
+{
+    struct nv50_native *n = c->native;
+    struct nv50_port *old;
+    u32 i, changed = 0;
+
+    os_memset(out, 0, sizeof *out);
+    out->state = n ? n->state : NV50_DISPS_OFF;
+    if (!n) return NV50_OK;
+    out->stale = n->stale ? 1u : 0u;
+    out->screens = n->screens;
+    /* not before the probe, not after a failure, not while the VBIOS has
+     * the display (a DOS box: its own DDC reads, its DACs) */
+    if (!n->bios_ok || (n->state != NV50_DISPS_AVAIL && n->state != NV50_DISPS_UP)) return NV50_OK;
+    old = (struct nv50_port *)os_malloc(sizeof *old);
+    if (!old) return NV50_ERR_NOMEM;
+    n->rescans++;
+    for (i = 0; i < NV50_NATIVE_PORTS; i++) {
+        struct nv50_port *p = &n->port[i];
+        if (p->dac_outp == ~0u && p->tmds_outp == ~0u) continue;
+        if (n->prim_held ? i == n->prim_port : (n->blind && i == 0)) continue;     /* the primary's port */
+        *old = *p;
+        probe_quiet = NV_TRUE;
+        port_detect(c, n, p);
+        probe_quiet = NV_FALSE;
+        if (same_screen(old, p)) continue;
+        changed++;
+        os_info("native: rescan: port %u: %s screen \"%s\" -> %s screen \"%s\"%s", p->id, screen_name(old->screen), old->name,
+                screen_name(p->screen), p->name, p->caps.valid ? "" : load_seen(p->load) ? " (load detect)" : "");
+        if (p->caps.valid && p->caps.preferred_valid)
+            os_info("native: rescan: port %u: preferred %ux%u @ %u kHz (total %ux%u, %u Hz)", p->id, p->caps.dtd[0].hdisplay,
+                    p->caps.dtd[0].vdisplay, p->caps.dtd[0].clock, p->caps.dtd[0].htotal, p->caps.dtd[0].vtotal,
+                    nv50_timing_hz(&p->caps.dtd[0]));
+    }
+    os_free(old);
+    if (changed) {
+        n->screens = 0;
+        for (i = 0; i < NV50_NATIVE_PORTS; i++) if (n->port[i].screen != NV50_SCREEN_NONE) n->screens++;
+        n->rescan_changes++;
+        if (n->state == NV50_DISPS_UP) n->stale = NV_TRUE;
+        os_info("native: rescan %u: %u screen(s) now%s%s", n->rescans, n->screens, n->blind ? ", port 1 still driven blind" : "",
+                n->stale ? "; the mode up was set with the old ones (the next mode set applies the new)" : "");
+    }
+    out->changed = changed ? 1u : 0u;
+    out->stale = n->stale ? 1u : 0u;
+    out->screens = n->screens;
+    return NV50_OK;
 }
 
 int nv50_native_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *in, struct nv50_mode_list_out *out)
@@ -504,6 +604,7 @@ int nv50_native_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *i
     struct nv50_native *n;
     struct nv50_port *p;
     u32 i, fits = 0;
+    nv_bool blind;
     int r;
     if ((r = nv50_native_probe(c)) != NV50_OK) {
         os_memset(out, 0, sizeof *out);
@@ -511,16 +612,17 @@ int nv50_native_mode_list(struct nv50_core *c, const struct nv50_mode_list_in *i
     }
     n = c->native;
     p = primary_port(n, in ? in->primary : 1);
+    blind = n->blind && p->id == 1 ? NV_TRUE : NV_FALSE;
     nv50_native_mode_table(out);
     for (i = 0; i < out->count; i++) {
         struct nv50_mode *m = &out->modes[i];
         u32 def;
-        m->refresh_mask = nv50_native_port_rates(p, n->blind, m->width, m->height, &def);
+        m->refresh_mask = nv50_native_port_rates(p, blind, m->width, m->height, &def);
         m->refresh = def;
         if (def) { m->flags |= NV50_MODEF_FITS; fits++; }
     }
     os_info("native: mode list for primary port %u (%s, \"%s\"%s): %u of %u modes fit", p->id, screen_name(p->screen), p->name,
-            n->blind ? ", blind" : "", fits, out->count);
+            blind ? ", blind" : "", fits, out->count);
     return NV50_OK;
 }
 
@@ -1027,6 +1129,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     struct nv50_disp_timing t;
     struct nv50_disp_head_cfg cfg[NV50_DISP_HEADS];
     struct nv50_port *p, *sp;
+    nv_bool blind;
     u32 prim, hz, why, scale, outps, sec_why, shz = 0, i, attempt, rung, step, used;
     u64 size;
     int r;
@@ -1050,30 +1153,31 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     os_free(tab);
 
     /* the primary and its timing, before anything is touched */
-    prim = nv50_native_primary(n->port, in->primary);
+    prim = session_primary(n, in->primary);
     p = &n->port[prim];
-    hz = nv50_native_pick_hz(p, n->blind, m.width, m.height, in->refresh);
-    if (!hz || nv50_native_port_timing(p, n->blind, m.width, m.height, hz, &t, &why)) {
-        nv50_native_port_timing(p, n->blind, m.width, m.height, in->refresh && in->refresh != NV50_REFRESH_OPTIMAL ? in->refresh : 60,
+    blind = n->blind && prim == 0 ? NV_TRUE : NV_FALSE;     /* port 1 without a screen; a rescan may have found one on port 2 */
+    hz = nv50_native_pick_hz(p, blind, m.width, m.height, in->refresh);
+    if (!hz || nv50_native_port_timing(p, blind, m.width, m.height, hz, &t, &why)) {
+        nv50_native_port_timing(p, blind, m.width, m.height, in->refresh && in->refresh != NV50_REFRESH_OPTIMAL ? in->refresh : 60,
                                 &t, &why);
         why_log(whys, sizeof whys, why);
         os_warn("native: mode set %u: %ux%u: the primary screen (port %u, %s, \"%s\"%s) cannot take it at any rate (%s): refused, "
                 "the display driver starts in 640x480 at 60 Hz", in->id, m.width, m.height, p->id, screen_name(p->screen), p->name,
-                n->blind ? ", blind" : "", whys);
+                blind ? ", blind" : "", whys);
         return NV50_ERR_RANGE;
     }
     if (in->refresh && in->refresh != NV50_REFRESH_OPTIMAL && hz != in->refresh)
         os_warn("native: mode set %u: %u Hz asked, port %u's screen takes %u Hz for %ux%u", in->id, in->refresh, p->id, hz, m.width,
                 m.height);
-    outps = port_outps(p, n->blind);
-    scale = port_scale(p, n->blind, prim ? in->scale2 : in->scale1, m.width, m.height, &t);
+    outps = port_outps(p, blind);
+    scale = port_scale(p, blind, prim ? in->scale2 : in->scale1, m.width, m.height, &t);
     /* the secondary on head 1 (two display controllers, each with its own
      * timing): a digital screen its preferred timing (the desktop scaled
      * in), an analog one the mode at the rate its EDID prefers (optimal_hz) */
     os_memset(cfg, 0, sizeof cfg);
     sp = &n->port[prim ^ 1u];
     if (!in->secondary) sec_why = NV50_SEC_OFF;
-    else if (n->screens < 2) sec_why = NV50_SEC_NOSCREEN;
+    else if (sp->screen == NV50_SCREEN_NONE) sec_why = NV50_SEC_NOSCREEN;     /* (a blind primary is no screen either) */
     else {
         shz = nv50_native_pick_hz(sp, NV_FALSE, m.width, m.height, NV50_REFRESH_OPTIMAL);
         if (!shz || nv50_native_port_timing(sp, NV_FALSE, m.width, m.height, shz, &cfg[1].t, &why)) {
@@ -1105,7 +1209,7 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     }
     os_info("native: mode set %u: %ux%ux%u pitch %u at VRAM %llx; primary port %u (%s, \"%s\"%s, dcb mask %02x) %ux%u @ %u Hz "
             "(%u kHz), scale %u; secondary %s; engine %s, state %s", in->id, m.width, m.height, m.bpp, m.pitch,
-            (unsigned long long)fb.vram_offset, p->id, screen_name(p->screen), p->name, n->blind ? ", blind" : "", outps,
+            (unsigned long long)fb.vram_offset, p->id, screen_name(p->screen), p->name, blind ? ", blind" : "", outps,
             t.hdisplay, t.vdisplay, hz, t.clock, scale, sec_name(sec_why),
             c->disp ? (c->disp->released ? "released" : "up") : "down", state_name(n->state));
     if (sec_why == NV50_SEC_UP)
@@ -1248,6 +1352,10 @@ int nv50_native_mode_set(struct nv50_core *c, const struct nv50_mode_set_in *in,
     n->cur = m;
     n->fb = fb;
     n->pol_primary = in->primary ? in->primary : 1;
+    n->prim_held = NV_TRUE;
+    n->prim_port = prim;
+    n->prim_pref = n->pol_primary;
+    n->stale = NV_FALSE;
     n->pol_secondary = in->secondary;
     n->pol_scale[0] = in->scale1;
     n->pol_scale[1] = in->scale2;
