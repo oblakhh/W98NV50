@@ -4072,6 +4072,132 @@ out:
 }
 
 
+/* ------------------------------------------------------------ exit
+ * docs/open-points.md (the UT2003 demo's Direct3D exit, 2026-11-18): a
+ * full-screen device in the desktop's own mode (no mode set at the end,
+ * which would repaint the whole screen), one back buffer, FLIP. After an
+ * odd number of Presents the back buffer is GDI's screen memory; the
+ * program clears it red without presenting, then destroys its window
+ * before it releases the device, as the demo does. Windows repaints the
+ * desktop into that memory, and the runtime's release flips back to it
+ * and destroys the chain. The HAL's draws wait in a render-target shadow
+ * until a Flip copies them, and before 2026-11-18 that last Flip copied
+ * the red clear over the repainted desktop (d3d/shadow.c gdi_check).
+ * Checked: GDI's screen (GetPixel, gdi32 loaded at run time) at 24
+ * points holds none of the red after the release. */
+typedef COLORREF (WINAPI *GETPIXEL)(HDC, int, int);
+
+static void exit_wait(DWORD ms)
+{
+    DWORD t0 = GetTickCount();
+    while (GetTickCount() - t0 < ms) {
+        pump();
+        Sleep(20);
+    }
+}
+
+static void exit_tests(void)
+{
+    HMODULE lib = LoadLibraryA("d3d8.dll"), gdi = LoadLibraryA("gdi32.dll");
+    CREATE8 create = lib ? (CREATE8)(void *)GetProcAddress(lib, "Direct3DCreate8") : NULL;
+    GETPIXEL get_pixel = gdi ? (GETPIXEL)(void *)GetProcAddress(gdi, "GetPixel") : NULL;
+    IDirect3D8 *d3d;
+    IDirect3DDevice8 *dev = NULL;
+    IDirect3DVertexBuffer8 *vb = NULL;
+    BYTE *p;
+    D3DPRESENT_PARAMETERS pp;
+    D3DDISPLAYMODE dm;
+    WNDCLASSA wc;
+    HWND hwnd;
+    HDC dc;
+    HRESULT hr;
+    DWORD i, red = 0, other = 0;
+
+    if (!create || !get_pixel || !(d3d = create(D3D_SDK_VERSION))) {
+        check(FALSE, "exit: Direct3DCreate8, gdi32's GetPixel");
+        return;
+    }
+    if (FAILED(IDirect3D8_GetAdapterDisplayMode(d3d, D3DADAPTER_DEFAULT, &dm))) {
+        check(FALSE, "exit: GetAdapterDisplayMode");
+        IDirect3D8_Release(d3d);
+        return;
+    }
+    ZeroMemory(&wc, sizeof wc);
+    wc.lpfnWndProc = wndproc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "d3d8exit";
+    wc.hbrBackground = NULL;
+    RegisterClassA(&wc);
+    hwnd = CreateWindowExA(WS_EX_TOPMOST, "d3d8exit", "d3d8test exit", WS_POPUP | WS_VISIBLE, 0, 0,
+                           GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL, wc.hInstance, NULL);
+    ZeroMemory(&pp, sizeof pp);
+    pp.Windowed = FALSE;
+    pp.BackBufferWidth = dm.Width;
+    pp.BackBufferHeight = dm.Height;
+    pp.BackBufferFormat = dm.Format;
+    pp.BackBufferCount = 1;
+    pp.SwapEffect = D3DSWAPEFFECT_FLIP;
+    pp.hDeviceWindow = hwnd;
+    pp.FullScreen_RefreshRateInHz = dm.RefreshRate;
+    pp.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    hr = IDirect3D8_CreateDevice(d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, hwnd, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
+                                 &dev);
+    check(SUCCEEDED(hr), "exit: full-screen device in the desktop's mode %lux%lu, format %lu, one back buffer (%08lx)",
+          (DWORD)dm.Width, (DWORD)dm.Height, (DWORD)dm.Format, hr);
+    if (FAILED(hr)) {
+        IDirect3D8_Release(d3d);
+        DestroyWindow(hwnd);
+        return;
+    }
+    for (i = 0; i < 3; i++) {           /* odd: the back buffer is GDI's screen memory now */
+        IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0x000000FF, 1.0f, 0);
+        IDirect3DDevice8_Present(dev, NULL, NULL, NULL, NULL);
+        pump();
+    }
+    /* never presented: a red clear and a red quad from a vertex buffer,
+     * which the Lock after them makes the runtime send (it holds a
+     * frame's commands until the Present otherwise, and drops them at the
+     * release) */
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_ZENABLE, D3DZB_FALSE);
+    IDirect3DDevice8_SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice8_SetTextureStageState(dev, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice8_Clear(dev, 0, NULL, D3DCLEAR_TARGET, 0x00FF0000, 1.0f, 0);
+    if (SUCCEEDED(IDirect3DDevice8_CreateVertexBuffer(dev, 6 * sizeof(TLV), D3DUSAGE_WRITEONLY, TLV_FVF, D3DPOOL_DEFAULT,
+                                                      &vb)) &&
+        SUCCEEDED(IDirect3DVertexBuffer8_Lock(vb, 0, 6 * sizeof(TLV), &p, 0))) {
+        rect_list((TLV *)(void *)p, 0, 0, (int)dm.Width, (int)dm.Height, 0x00FF0000);
+        IDirect3DVertexBuffer8_Unlock(vb);
+        if (SUCCEEDED(IDirect3DDevice8_BeginScene(dev))) {
+            IDirect3DDevice8_SetVertexShader(dev, TLV_FVF);
+            IDirect3DDevice8_SetStreamSource(dev, 0, vb, sizeof(TLV));
+            IDirect3DDevice8_DrawPrimitive(dev, D3DPT_TRIANGLELIST, 0, 2);
+            IDirect3DDevice8_EndScene(dev);
+        }
+        if (SUCCEEDED(IDirect3DVertexBuffer8_Lock(vb, 0, 6 * sizeof(TLV), &p, 0))) IDirect3DVertexBuffer8_Unlock(vb);
+        IDirect3DDevice8_SetStreamSource(dev, 0, NULL, 0);
+    } else {
+        check(FALSE, "exit: a vertex buffer for the last draw");
+    }
+    DestroyWindow(hwnd);                /* the desktop repaints into the back buffer */
+    exit_wait(1000);
+    if (vb) IDirect3DVertexBuffer8_Release(vb);
+    IDirect3DDevice8_Release(dev);      /* the runtime flips back to GDI's screen and destroys the chain */
+    IDirect3D8_Release(d3d);
+    exit_wait(1000);
+    dc = GetDC(NULL);
+    for (i = 0; i < 24; i++) {
+        COLORREF c = get_pixel(dc, (int)(dm.Width * (2 * (i % 6) + 1) / 12), (int)(dm.Height * (2 * (i / 6) + 1) / 8));
+        if (c == RGB(255, 0, 0)) red++;
+        else if (c == RGB(0, 0, 255)) other++;
+    }
+    ReleaseDC(NULL, dc);
+    check(red == 0 && other == 0, "exit: GDI's screen after the release: %lu of 24 points hold the never presented red "
+          "clear, %lu the presented blue, want 0 and 0", red, other);
+}
+
+
 /* ------------------------------------------------------------ anisotropic filtering (T9)
  * docs/plans/drivertab-plan.md T9 (CLAUDE.md rule 1: these scenes back
  * MaxAnisotropy 16, D3DPRASTERCAPS_ANISOTROPY and the ANISOTROPIC filter
@@ -4754,6 +4880,12 @@ void WINAPI start(void)
         say("done: %d failure(s), %d known failure(s)", fails, fails_known);
         ExitProcess(fails != 0);
     }
+    if (lstrlenA(cl) >= 4 && lstrcmpiA(cl + lstrlenA(cl) - 4, "exit") == 0) {
+        say("start: exit (a full-screen device's last draws and GDI's repaint)");
+        exit_tests();
+        say("done: %d failure(s), %d known failure(s)", fails, fails_known);
+        ExitProcess(fails != 0);
+    }
     if (lstrlenA(cl) >= 7 && lstrcmpiA(cl + lstrlenA(cl) - 7, "present") == 0) {
         say("start: present (T3: Present's rate per interval and vsync setting)");
         present_tests();
@@ -4763,6 +4895,7 @@ void WINAPI start(void)
     say("start (D7: the DX8 path; phase 6: shaders; T3: Present's rate)");
     tests();
     present_tests();
+    exit_tests();
     say("done: %d failure(s), %d known failure(s) (marked \"FAIL(known: ...)\", expected today)", fails, fails_known);
     ExitProcess(fails != 0);
 }
