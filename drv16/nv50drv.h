@@ -110,6 +110,7 @@ BOOL accel_selftest(void);              /* fill + overlapping copies, read back;
 BOOL accel_bitblt(LPDIBENGINE dst, WORD dx, WORD dy, LPDIBENGINE src, WORD sx, WORD sy,
                   WORD w, WORD h, DWORD rop3, LPBRUSH brush, LPDRAWMODE dm);
 void accel_note_text(LPDIBENGINE dst, BOOL opaque);  /* ExtTextOut statistics */
+void accel_note_draw(LPDIBENGINE dst);   /* BitBlt/ExtTextOut onto the screen: dd_screen_drawn */
 BOOL accel_enable(WORD on);             /* 0 off, 1 on, 0xFFFF ask; returns the previous setting */
 void accel_cursor_move(int x, int y);   /* MoveCursor: wait for the GPU, note the position */
 WORD accel_save_screen(LPRECT rc, WORD cmd);  /* SaveScreenBitmap: 0 save, 1 restore, 2 discard */
@@ -125,6 +126,7 @@ LONG dd_command(LPVOID lpInput, LPVOID lpOutput);
 void dd_mode_changed(void);             /* Enable: a mode was set, tell DirectDraw (SetInfo reset) */
 void dd_fb_changed(void);               /* every mode set: the block's fbFlat/fbWindow/fbOffset from dwFbOffset */
 BOOL dd_window_taken(void);             /* a DirectDraw flip chain uses the VBE window below the screen */
+void dd_screen_drawn(void);             /* BitBlt/ExtTextOut onto the screen: counted while a flip chain exists */
 /* The three accel_cursor_* run at interrupt time: they never call the VxD
  * and change no 32-bit register state (pb.h PB_RD32). */
 /* Private escape: input one WORD as for accel_enable; returns 1 + the

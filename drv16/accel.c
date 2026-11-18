@@ -699,6 +699,13 @@ DWORD accel_count(void)
     return n_fill + n_copy;
 }
 
+/* BitBlt and ExtTextOut onto the screen, however they are drawn (dibcall.c):
+ * for the HAL's flip chain shadows (dd.c dd_screen_drawn) */
+void accel_note_draw(LPDIBENGINE dst)
+{
+    if (dst && dst->deBitsSelector == ScreenSelector && (dst->deFlags & VRAM)) dd_screen_drawn();
+}
+
 void accel_note_text(LPDIBENGINE dst, BOOL opaque)
 {
     if (dst && dst->deBitsSelector == ScreenSelector && (dst->deFlags & VRAM)) {

@@ -108,6 +108,7 @@ BOOL WINAPI __loadds BitBlt( LPDIBENGINE lpDestDev, WORD wDestX, WORD wDestY, LP
                     WORD wSrcX, WORD wSrcY, WORD wXext, WORD wYext, DWORD dwRop3,
                     LPBRUSH lpPBrush, LPDRAWMODE lpDrawMode )
 {
+    accel_note_draw( lpDestDev );
     if( accel_bitblt( lpDestDev, wDestX, wDestY, (LPDIBENGINE)lpSrcDev, wSrcX, wSrcY, wXext, wYext,
                       dwRop3, lpPBrush, lpDrawMode ) )
         return( TRUE );
@@ -122,6 +123,7 @@ DWORD WINAPI __loadds ExtTextOut( LPDIBENGINE lpDestDev, WORD wDestXOrg, WORD wD
                                         LPSTR lpString, int wCount, LPFONTINFO lpFontInfo, LPDRAWMODE lpDrawMode,
                                         LPTEXTXFORM lpTextXForm, LPSHORT lpCharWidths, LPRECT lpOpaqueRect, WORD wOptions )
 {
+	accel_note_draw( lpDestDev );
 	if( wCount > 0 )
 		accel_note_text( lpDestDev, lpOpaqueRect != NULL && (wOptions & ETO_OPAQUE) );
 	return DIB_ExtTextOut(lpDestDev, wDestXOrg, wDestYOrg, lpClipRect, lpString, wCount, lpFontInfo, lpDrawMode, lpTextXForm, lpCharWidths, lpOpaqueRect, wOptions);

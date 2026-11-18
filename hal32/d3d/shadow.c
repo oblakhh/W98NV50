@@ -159,6 +159,7 @@ BOOL shadow_attach(SURFREC *r)
     r->sh_fmt = shadow_format(r);
     r->sh_gpu_newer = FALSE;
     r->sh_lin_newer = TRUE;             /* whatever the surface holds comes first */
+    r->sh_gdi = blk->gdiScreenDraws;
     if (samples > 1)
         hal_log("shadow for %lux%lux%lu at %08lx: %lux (%s; kind %02lx%s, %lu KB%s), GPU %08lx%08lx", r->width,
                 r->height, r->bpp, r->cpu, samples, r->ms_app ? "the application's type" : "forced by the fsaa setting",
@@ -169,9 +170,46 @@ BOOL shadow_attach(SURFREC *r)
     return TRUE;
 }
 
+/* GDI's screen under a flip chain (2026-11-18, the UT2003 demo's exit;
+ * docs/open-points.md). The chain's buffer at offset 0 is GDI's screen
+ * memory, and GDI may draw into it while the chain lives: the UT2003 demo
+ * destroys its window before it releases the device, Windows repaints the
+ * desktop into that buffer (then the back buffer), and the runtime's last
+ * Flip goes back to it before the chain is destroyed. Direct3D's draws
+ * into the buffer wait in the shadow until a Flip, Lock or Blt copies
+ * them over, so that Flip copied the demo's last, never presented draws
+ * (two of a frame's three DrawPrimitives2 calls) over the repainted
+ * desktop, and nothing repainted it again. On a card that draws into the
+ * buffer itself those draws were in the memory before GDI drew. So when
+ * nv50.drv counted a draw onto the screen since the shadow and the memory
+ * last agreed (nv50dd.h gdiScreenDraws: its BitBlt and ExtTextOut, which
+ * a repaint consists of), GDI's picture is the newer one: the shadow's
+ * draws since then are dropped, and the memory comes into the shadow
+ * before the next draw. Dropping is exact for a repaint of the whole
+ * buffer, the case it is for; a GDI window over a running full-screen
+ * game (rare: the game's window covers the screen) costs that buffer's
+ * draws of one frame. */
+static DWORD n_gdi_drop;
+
+static void gdi_check(SURFREC *r)
+{
+    DWORD now;
+    if (!r->window || r->win_off >= blk->cur.pitch * blk->cur.height) return;
+    now = blk->gdiScreenDraws;
+    if (now == r->sh_gdi) return;
+    if (r->sh_gpu_newer && n_gdi_drop++ < 8)
+        hal_log("shadow at %08lx: GDI drew on the screen since the last copy (%lu calls): its picture stays, the "
+                "shadow's draws since are dropped", r->cpu, now - r->sh_gdi);
+    r->sh_gpu_newer = FALSE;
+    r->sh_lin_newer = TRUE;
+    r->sh_gdi = now;                    /* read before the upload that follows: a later draw is seen next time */
+}
+
 void shadow_upload(SURFREC *r)
 {
-    if (!r->sh_handle || !r->sh_lin_newer) return;
+    if (!r->sh_handle) return;
+    gdi_check(r);
+    if (!r->sh_lin_newer) return;
     PROF_PUSH(PC_SHADOW);
     PROF_COUNT(PK_SHUP, 1);
     PROF_BYTES(PB_GPUCOPY, (r->width << r->ms_x) * (r->height << r->ms_y) * (r->bpp / 8));
@@ -190,7 +228,9 @@ void shadow_upload(SURFREC *r)
 void shadow_resolve(SURFREC *r)
 {
     DWORD seq;
-    if (!r->sh_handle || !r->sh_gpu_newer) return;
+    if (!r->sh_handle) return;
+    gdi_check(r);                       /* GDI drew over it since: GDI's picture stays */
+    if (!r->sh_gpu_newer) return;
     PROF_PUSH(PC_SHADOW);
     PROF_COUNT(PK_RESOLVE, 1);
     PROF_BYTES(PB_GPUCOPY, (r->width << r->ms_x) * (r->height << r->ms_y) * (r->bpp / 8));

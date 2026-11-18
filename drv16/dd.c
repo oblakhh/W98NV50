@@ -191,6 +191,17 @@ BOOL dd_window_taken(void)
     return blk && PB_RD32(&blk->halFlipChain) != 0;
 }
 
+/* GDI is drawing onto the screen (accel.c: BitBlt, ExtTextOut). While a
+ * flip chain exists the screen's memory is its buffer at offset 0, which
+ * Direct3D may have drawn into a shadow of that has not reached the memory
+ * yet; the count tells the HAL that GDI's picture is newer (nv50dd.h
+ * gdiScreenDraws). Only GDI's own thread changes it; the HAL only compares. */
+void dd_screen_drawn(void)
+{
+    if (blk && PB_RD32(&blk->halFlipChain) != 0)
+        PB_WR32(&blk->gdiScreenDraws, PB_RD32(&blk->gdiScreenDraws) + 1);
+}
+
 /* Enable has set a mode: DirectDraw, once it has our HAL, hears of it
  * only through SetInfo with reset (vmdisp9x does the same). */
 void dd_mode_changed(void)

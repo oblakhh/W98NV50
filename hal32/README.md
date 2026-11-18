@@ -72,7 +72,13 @@ Design decisions taken for D1 (2026-11-03):
   onto the surface, a Flip to it or a Lock of it. A Blt onto it or a
   writable Lock makes the linear side newer. Shadows follow the memory
   (SURFREC), so flip chains, whose memory moves between surfaces on
-  Flip, keep theirs.
+  Flip, keep theirs. GDI writes the linear side too where a chain's
+  buffer is GDI's screen (offset 0): nv50.drv counts its BitBlt and
+  ExtTextOut calls onto the screen while a chain exists (nv50dd.h
+  gdiScreenDraws, block version 5), and a shadow of that buffer whose
+  count moved since it last agreed with the memory drops its draws and
+  takes the memory before the next draw (d3d/shadow.c gdi_check;
+  2026-11-18, the UT2003 demo's exit left its last draws on the desktop).
   *T10 (2026-11-10, docs/plans/fsaa-plan.md; written, not yet run):* a shadow
   may hold 2, 4 or 8 samples a pixel (core/msaa.h: a block-linear
   surface of (w << ms_x) x (h << ms_y) elements of a multisampled kind,

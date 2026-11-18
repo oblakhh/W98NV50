@@ -25,7 +25,8 @@
 #define NV50DD_H
 
 #define NV50DD_MAGIC        0x44443550ul    /* 'P5DD' little endian */
-#define NV50DD_VERSION      4ul         /* 2: the DirectDraw channel (H2); 3: flip chains (H3); 4: fbOffset (API 5) */
+#define NV50DD_VERSION      5ul         /* 2: the DirectDraw channel (H2); 3: flip chains (H3); 4: fbOffset (API 5);
+                                         * 5: gdiScreenDraws */
 #define NV50DD_BLOCK_SIZE   0x4000ul        /* 16 KB, under one 64 KB selector */
 #define NV50DD_MAX_MODES    48
 #define NV50DD_HAL_NAME     "NV50HAL.DLL"
@@ -94,7 +95,12 @@ typedef struct {
     DWORD halFlipChain;     /* nonzero while a flip chain's buffers fill the VBE
                              * window below the screen: nv50.drv keeps its
                              * SaveScreenBitmap copies out of there (H3) */
-    DWORD reserved[16];
+    DWORD gdiScreenDraws;   /* nv50.drv: its BitBlt and ExtTextOut calls onto the screen
+                             * while halFlipChain is set (any change: GDI drew into the
+                             * memory at the chain's offset 0, GDI's screen; the HAL's
+                             * render target shadow of that buffer must not copy older
+                             * draws over it: d3d/shadow.c shadow_gdi_check) */
+    DWORD reserved[15];
 
     /* followed by the HAL area: DDHALINFO, callback tables, mode list */
 } NV50DD_BLOCK;
