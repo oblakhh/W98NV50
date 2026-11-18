@@ -95,6 +95,12 @@ open `/dev/video0` with a second reader (docs/environment.md).
 
 ## Conventions
 
+- **Private matters stay out of the repository** (the owner, 2026-11-18):
+  the owner's machines' own troubles (not the driver's), other projects,
+  purchases and personal matters go into `journal.md` at the root
+  (gitignored), dated; driver-relevant facts stay in `docs/`, phrased
+  neutrally ("the test PC"). The public name is **nv50-legacy**;
+  internal names (files, registry keys, this folder) stay `nvlegacy`.
 - Portable C lives in `core/` and `shader/`; OS-specific code only under
   `core/os/`, `vxd/`, `drv16/`, `hal32/`, `tab32/`.
 - Log through `os_log()`; it goes to stderr on Linux, to COM1 and the log

@@ -455,7 +455,7 @@ The tree with per-directory responsibilities is in `docs/architecture.md`.
 | `tab32/` | MinGW i686 | Win98, Display Properties | `core/include` |
 | `shader/` | GCC (tests), MinGW (HAL) | Linux and Win98 | nothing |
 | `tools/linux/` | GCC | Linux host | `core/`, `pushbuf/`, `shader/` |
-| `tools/win98/` | MinGW, Open Watcom (nvinput) | Win98 | `core/include` |
+| `tools/win98/` | MinGW, Open Watcom (the Win16 tools) | Win98 | `core/include` |
 
 **Conventions**
 

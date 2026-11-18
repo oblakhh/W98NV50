@@ -918,7 +918,7 @@ moves 1.5 pixels per PS/2 mickey from the corner, and `click` overshoots
 keyboard controller, so DirectInput games see it; `vmctl.py hmp "sendkey
 down 200"` holds a key for 200 ms. Game menus swallow keys during their
 transition animations. nvagent's `keybd_event` keys do not reach
-DirectInput (tools/remote/README.md); its VxD path does.
+DirectInput (the nvagent repository's host/README.md); its VxD path does.
 
 **Ctrl+Alt+Del** opens Windows' Close Program dialog; while it is up
 Windows 98 freezes ring 3, nvagent included, so only input from outside
@@ -1114,15 +1114,19 @@ The guest has a PCnet card on QEMU's user network (slirp; Windows 98's
 built-in AMD PCnet driver). The host is 10.0.2.2 as the guest sees it;
 the host cannot reach the guest except through a `hostfwd`.
 
-- **nvagent in the VM**: `VM_AGENT_PORT=9898 tools/vm/run-win98.sh`
-  forwards `127.0.0.1:9898` to the guest's TCP 9898; in the guest run
-  `D:\BENCH\NVAGENT.EXE /allow 10.0.2.2` (or `nvagent /install` for
-  RunServices). Then `tools/remote/nvremote.py --host 127.0.0.1 --port 9898
+- **nvagent in the VM** (its own repository since 2026-11-18, found at
+  `$NVAGENT_DIR`, default `../nvagent` next to this one; tools.md "Remote
+  control"): `VM_AGENT_PORT=9898 tools/vm/run-win98.sh`
+  forwards `127.0.0.1:9898` to the guest's TCP 9898; the snapshots in use
+  have it installed in `C:\NVAGENT` (RunServices), otherwise run
+  `D:\BENCH\NVAGENT.EXE /allow 10.0.2.2` in the guest (or `nvagent
+  /install`; `make win98` puts the nvagent repository's build on
+  `D:\BENCH` when there is one). Then `tools/remote/nvremote.py --host 127.0.0.1 --port 9898
   ping`. Verified 2026-11-10: ping, screensize, ls, put, get (141 KB), run
   with `--wait` and the exit code, typing into Notepad, clicks landing on
   the pixel, GDI screenshots, `/install` and a reboot (the agent answered
-  again 20 s after it). Protocol, security and the input VxD:
-  tools/remote/README.md and tools.md.
+  again 20 s after it). Protocol, security and the input VxD: the nvagent
+  repository's host/README.md and tools.md.
 - **The SMB share** (`\\10.0.2.4\qemu`, the `$DEPLOY` directory): Samba
   is installed on the host and `run-win98.sh` adds `smb=` by itself, but
   the guest side (network client, mapping the share) has never been set
@@ -1253,7 +1257,7 @@ in install/BAREMETAL.md section 2.
 
 - **The kit**: `make baremetal` (build.md) makes
   `install/out/baremetal/NVLEGACY/` and a zip; `install/BAREMETAL.md`,
-  written for the owner and shipped as `README.TXT`, covers the backup,
+  shipped as `GUIDE.TXT`, covers the backup,
   the BIOS settings (Init Display First: PEG, the onboard graphics off,
   SATA mode unchanged, COM1 either way, legacy USB keyboard on, no
   suspend to RAM), the installation through the INF, the first start, the
@@ -1267,10 +1271,12 @@ in install/BAREMETAL.md section 2.
   115200 /dev/ttyUSB0 | tee nv50.log` on the host; hardware: a COM header
   bracket on the i3's board, a USB-to-serial adapter and a null-modem
   cable to the main rig. The null-modem link is untried.
-- **Remote control over the LAN**: `NVAGENT.EXE /install /allow <host IP>`
-  with the token in `C:\NVAGENT.KEY`; `tools/remote/nvremote.py --host
-  <PC>` from the host; `BENCH\NVINPUT.VXD` for DirectInput games
-  (tools/remote/README.md). LAN only, clear text.
+- **Remote control over the LAN**: nvagent, from its own repository
+  since 2026-11-18 and no longer in the kit: `NVAGENT.EXE /install /allow
+  <host IP>` with the token in `C:\NVAGENT.KEY` and `NVINPUT.VXD` next to
+  it for DirectInput games; `tools/remote/nvremote.py --host <PC>` (the
+  shim) from the host (the nvagent repository's host/README.md). LAN only,
+  clear text.
 - **Not yet tried on real hardware** (BAREMETAL.md section 10): the card
   POSTed by the board's BIOS and the VBIOS's output choice there,
   write-combining through MTRRs/PAT on that CPU, 4 GB of memory
@@ -1289,7 +1295,7 @@ in install/BAREMETAL.md section 2.
 | Windows 98 install, snapshots | interactive steps when needed | drives the headless install, prepares ISOs and disks |
 | Watching the analog monitor, playing games with host input | all | |
 | Card tests on Linux, VM test runs, captures, benchmarks | sign-offs at phase gates | runs them |
-| Bare-metal PC | installs the kit, reports, runs `nvagent` | builds the kit, drives it over the LAN |
+| Bare-metal PC | installs the kit, reports, runs `nvagent` (its own repository) | builds the kit, drives it over the LAN |
 
 ## 8. Checklist for a new setup
 

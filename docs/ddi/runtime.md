@@ -1108,7 +1108,7 @@ observed: a DX8-level driver announces no query types and none arrived.
   nvinput; an updated nvinput.vxd needs a reboot).
 - **Screenshots through GDI** (BitBlt from the screen DC) do not see an
   exclusive full-screen DirectDraw/Direct3D application's flips, the
-  hardware cursor or overlays (tools/remote/README.md).
+  hardware cursor or overlays (the nvagent repository's host/README.md).
 - **Focus**: Win98 refuses `SetForegroundWindow` to a process not in the
   foreground and flashes its taskbar button; a program started while a
   full-screen game runs can take the game's focus (regedit did,

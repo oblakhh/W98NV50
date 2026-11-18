@@ -194,7 +194,8 @@ the version source for 0.9.0 are in (2026-11-18: `RELEASE-NOTES.md`,
 - Windows sees at most 256 MB of video memory (owner, 2026-11-01); the GPU
   uses all of its VRAM through its own page tables.
 - The graphics driver contains no networking or remote-control code; input
-  injection for the test tools is a separate VxD (`tools/win98/nvinput`).
+  injection for the test tools is a separate VxD (`nvinput.vxd`, with the
+  remote agent in its own repository, nvagent, since 2026-11-18).
 - Legacy support down to DirectX 5 is wanted, without costing performance
   (owner, 2026-11-10).
 - Cylindrical texture wrapping (D3DRS_WRAP0-7) waits for a game that needs

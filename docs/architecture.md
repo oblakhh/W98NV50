@@ -1947,11 +1947,11 @@ nvlegacy/
     │                                   rs2c.py, d3dasm.c, mmt2trace.py, nvbios_fixture.py, rnnwalk.c, gldispatch.py
     ├── win98/                          guest tools: nvinfo, nvset, nvlog, ddtest, d3dtest, d3d8test,
     │                                   gdibench, gammatest, dispprobe, vbetest, xmmtest,
-    │                                   inputtest, nvagent, nvinput (test-only VxD), exports/
+    │                                   inputtest, exports/
     ├── vm/                             the passthrough VM: run-win98.sh, vmctl.py, deploy/package scripts,
     │                                   capshot.py, fbdump.py, host-setup.sh, switch-gpu.sh, vbe-iso/
     ├── capture/                        compare.py (image diff for the planned golden images)
-    └── remote/                         nvremote.py, the host side of nvagent for a bare-metal test PC
+    └── remote/                         nvremote.py (a shim: the nvagent repository's host client), winupdate.sh
 ```
 
 Directory toolchains are in the table of section 1. Build commands and
@@ -1996,9 +1996,9 @@ dependencies: `docs/build.md`; the host and VM setup:
   capped; the GPU uses all of its memory.
 - **No networking or remote control in the driver.** Remote control of a
   test PC is `nvagent.exe` (a test tool) and the input injection it needs
-  is `nvinput.vxd`, a separate dynamic VxD shipped only with the test
-  tools and loaded on demand (`tools/win98/nvinput/`); nv50core.vxd and
-  api.h have no part in it.
+  is `nvinput.vxd`, a separate dynamic VxD loaded on demand; both live in
+  their own repository, nvagent, since 2026-11-18 (not in the driver's
+  kit); nv50core.vxd and api.h have no part in it.
 - **Legacy down to DX5** without cost to newer paths: the DX5/DX6 states,
   colour keying, 16-bpp dither and L6V5U5 run only when an application
   asks for them.

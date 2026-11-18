@@ -27,10 +27,10 @@ deletions that documentation work must not make on its own.
   `RELEASE-NOTES.md` (the i3's restart hang is no longer a known issue),
   `install/`, `docs/` (not `docs/history/`), and two comments in
   `tools/vm/`; what the driver needs stayed, in neutral words (the test
-  PC's BIOS settings, gate evidence, the 3DMark2001 SE comparison). **The
-  git history still holds the old text**, as it holds the VBIOS in the
-  nouveau trace (item 2 below); whether to rewrite the history is the
-  owner's decision, best made for both at once. `docs/history/` (frozen,
+  PC's BIOS settings, gate evidence, the 3DMark2001 SE comparison). The git
+  history was rewritten on 2026-11-18 (item 2): the strings listed there
+  are gone from every commit; the moved paragraphs about the test PC's
+  own problems stay in older revisions of the docs, in their old words. `docs/history/` (frozen,
   not edited) names the owner's monitor and another machine of the
   owner's with a Radeon X800 Pro used for reference frames; nothing there
   about the test PC's own problems.
@@ -92,6 +92,13 @@ Decided by the owner on 2026-11-18:
 - **The public name**: nv50-legacy (above).
 - **DirectX 9.0c stays "recommended"**, not required: the VM and the
   fresh-install test ran 9.0c, the i3 PC 9.0a, nothing older was tried.
+- **The remote-control tools leave the kit and the repository**: the
+  agent `NVAGENT.EXE`, its input VxD `BENCH\NVINPUT.VXD` and their check
+  `BENCH\INPTEST.EXE` are no longer in the kit (GUIDE.TXT section 7a
+  says a separate tool exists); the agent, the VxD and the host client
+  moved with their history into their own repository, nvagent
+  (`$NVAGENT_DIR`, default `../nvagent`; tools.md "Remote control");
+  `tools/remote/nvremote.py` is a shim that runs its client.
 - **The downgrade prompt is accepted**: `NV50.DRV`'s file version goes
   from 4.0.2.0 to 0.9.0.0, so an INF install over an earlier development
   build makes Windows report an older file (RELEASE-NOTES.md says to copy
@@ -100,11 +107,6 @@ Decided by the owner on 2026-11-18:
 
 Still for the owner before the tag (decisions this work did not make):
 
-- **`NVAGENT.EXE` and `BENCH\NVINPUT.VXD` in the public kit.** The
-  remote-control agent (clear text on the LAN, key file required) and
-  its input VxD ship in the kit for the owner's test sessions; a public
-  kit could leave them out (a `baremetal.sh` switch) or keep them with
-  GUIDE.TXT section 7a's warning.
 - **The tag** (`v0.9.0` or as the owner names it) and where the kit's
   zip is published.
 
@@ -124,7 +126,8 @@ build (the downgrade prompt).
 ### Must do before the repository is public
 
 1. ~~**`core/tests/bios/gts250-scripts.txt`**~~: done 2026-11-18. The
-   listing of card A's VBIOS scripts is gone (its history stays);
+   listing of card A's VBIOS scripts is gone, from the whole history too
+   (item 2's rewrite);
    `test_bios` compares its interpreter against nvbios's listing of its
    own synthetic ROM (`core/tests/bios/synthetic-scripts.txt`, `make
    gen-bios`), and against a card ROM's listing made at test time when the
@@ -134,20 +137,32 @@ build (the downgrade prompt).
 2. **`ref/dumps/`** is committed by design (MMIO register dumps under
    nouveau, the mmiotrace of nouveau binding, the VBE mode list, two EDID
    blobs). Decide what a public repository should carry:
-   - **`2026-11-01-nouveau-bind-warm.trace.xz` contains card A's whole
-     VBIOS image**: nouveau reads PROM while binding, and the trace
-     records 15232 dword reads of 0x300000-0x30edfc, the 60928-byte image
-     (counted 2026-11-18). So NVIDIA's firmware is in the repository and
-     its history since commit 74b816f, in this form. Options: strip the
-     PROM reads from the trace (`R0 003xxxxx` lines; the PROM shadowing
-     is not what the trace is evidence for) and accept that the history
-     keeps it, or rewrite the history, or drop the file. Nothing under
-     `ref/` was changed.
+   - ~~**The VBIOS in `2026-11-01-nouveau-bind-warm.trace.xz`**~~: done
+     2026-11-18 by the owner's decision, with a rewrite of the whole git
+     history (a backup tarball of the repository before it was kept
+     outside the repository). The trace had 15232 dword reads of
+     0x300000-0x30edfc, the 60928-byte image; they are removed in every
+     commit, a comment line marks the place. The same rewrite masked the
+     EIZO's serial (below), removed `core/tests/bios/gts250-scripts.txt`
+     from every commit, and replaced a few private strings in all
+     revisions and commit messages (the owner's user name as a script
+     default and in the gate table's "passed by" column, the PSU's model,
+     the external keyboard board's model, the sound project's helper's
+     name). Every branch was rewritten; 920 commits, the latest tree
+     differs only in the trace, the EDID and its test fixture. The
+     working branch is `main` since (`p0-hw-bringup` was folded into it).
+     **GitHub still has the old history**: `origin` had `main` (the
+     first commit) and `p0-hw-bringup` up to 8703e0a, the VBIOS trace
+     included. Publishing needs a force push of `main`, deleting the
+     remote `p0-hw-bringup`, and, since GitHub may keep unreferenced
+     objects, either GitHub support's purge or a new repository.
    - The register dumps and the trace are readings of the hardware, not
      NVIDIA code; they are the evidence rule 5 rests on. Keep.
-   - `2026-11-08-ev2436w-edid.bin` is the owner's monitor's EDID and may
-     contain its serial number; `2026-11-08-ms2130-edid.bin` is the capture
-     card's. Consider dropping the monitor's EDID or masking the serial.
+   - ~~`2026-11-08-ev2436w-edid.bin`'s serial~~: masked in the whole
+     history on 2026-11-18 (descriptor 0xFF's serial string `00000000`,
+     the checksum byte recomputed, `core/tests/edid_fixtures.h` the
+     same; the 32-bit ID serial was 01010101 already). The capture card's
+     EDID (`2026-11-08-ms2130-edid.bin`) is a product's, kept.
    - `ref/README.md` still says `dumps/` holds "the VBIOS image"; it never
      did. `ref/` is never modified by documentation work: correct that
      sentence yourself.
@@ -196,8 +211,8 @@ build (the downgrade prompt).
    and `drv16/FORKED.md` (the vmdisp9x fork), `core/hw/nv50_defs.h` (the
    envytools rnndb contributor list, with e-mail addresses as the upstream
    licence text has them), `hal32/ddi/SOURCES.md`, `drv16/ddi16/SOURCES.md`,
-   `vxd/SOURCES.md`, `tools/win98/nvinput/SOURCES.md` (interface facts, no
-   DDK text). The generated headers under `core/hw/` carry the rnndb
+   `vxd/SOURCES.md` (interface facts, no DDK text; nvinput.vxd's
+   `SOURCES.md` went to the nvagent repository with it). The generated headers under `core/hw/` carry the rnndb
    licence. Nothing Microsoft-authored is in the tree (checked
    2026-11-13: no file carries a Microsoft or NVIDIA copyright line);
    NVIDIA's VBIOS is, inside the nouveau bind trace in `ref/dumps/`

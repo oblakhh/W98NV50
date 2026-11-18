@@ -103,10 +103,10 @@ How to build them: [build.md](build.md). How to run the tests:
 
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
-| `nvremote.py` | the host side of nvagent: run, kill, files, keys, mouse, screenshots, power | current | keep | the VM (through `VM_AGENT_PORT`) and the bare-metal PC |
+| `nvremote.py` | a shim since 2026-11-18: runs the nvagent repository's host client (`$NVAGENT_DIR/host/nvremote.py`, default `../nvagent` next to this repository) with the same arguments; exit 127 with a message when it is missing | current | keep | every script that calls `tools/remote/nvremote.py` keeps working (the VM through `VM_AGENT_PORT`, the bare-metal PC) |
 | `winupdate.sh HOST KEYFILE` | the current build's driver files onto a PC that runs nvagent: each file that differs goes to `C:\NVUPD\` and into `WININIT.INI`'s `[rename]` (Windows replaces the files in use at the next boot), also into `C:\NVLEGACY\`; then a restart through the agent, the wait for it and a check of the files; refuses while an NVLOG runs (a hidden console program holds up the shutdown) | current | keep | the i3, 2026-11-15 |
-| `test_nvremote.py` | protocol encoding against a fake agent; command numbers cross-checked with `nvagent.c` | current | keep | `make test` |
-| `README.md` | protocol version 2, installation, security, limits, nvinput.vxd and its VM test plan | current | keep | the reference for the agent; its VM test plan passed on 2026-11-13 |
+| `test_shim.py` | the shim: arguments and exit code pass through, a relative `NVAGENT_DIR`, the message when the client is missing | current | keep | `make test` |
+| `README.md` | what stays here and where the agent went | current | keep | the agent's own reference (protocol, installation, security, nvinput.vxd and its VM test plan) is the nvagent repository's `host/README.md` |
 
 ### tools/simgpu/
 
@@ -128,7 +128,7 @@ How to build them: [build.md](build.md). How to run the tests:
 
 | Name | Purpose | Status | Recommendation | Reasoning |
 | --- | --- | --- | --- | --- |
-| `Makefile` | builds every guest tool (MinGW, Watcom for Win16 and nvinput) | current | keep | |
+| `Makefile` | builds every guest tool (MinGW, Watcom for Win16) | current | keep | |
 | `README.md` | notes that belong next to the guest tools' code (the log target, per-tool details); the inventory is this file | current | keep | rewritten 2026-11-14: stale entries gone, pointer here |
 | `common/tlog.h`, `common/tlog16.h` | where the 32-bit and Win16 tools write their lines (port 0xE9 or the VxD's ring, as the VxD answers) | current | keep | |
 | `ddtest/` | DirectDraw HAL checks | current | keep | phase 3 gate tool, regression suite |
@@ -139,9 +139,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `sehtest/` | the HAL's structured-exception frame (`hal32/seh.h`) in an ordinary process: faults caught and answered, registers, fs:[0] and x87 state afterwards, RtlUnwind or the CONTEXT variant | current | keep | stabilisation item 12 (docs/plans/seh-plan.md step 0) |
 | `gdibench/` | GDI timing and pixel checks, matrix, soak | current | keep | phase 2 gate tool |
 | `xmmtest/` | SSE state across task switches | current | keep | in the bare-metal kit: the same question on a real CPU |
-| `inputtest/` | what DirectInput receives | current | keep | nvinput.vxd's check |
-| `nvagent/` (with `nvagent.reg`, `nvagent-remove.reg`) | the remote agent | current | keep | |
-| `nvinput/` (`nvinput.c`, `nvinput.h`, `Makefile`, `SOURCES.md`) | nvagent's input VxD | current | keep | |
+| `inputtest/` | what DirectInput receives | current | keep | nvinput.vxd's check; in `out/bench`, not in the kit |
 | `nvlog/` | the VxD's log ring into a file | current | keep | the log on a PC |
 | `nvset/` | the driver's settings from the command line | current | keep | |
 | `iniset/` | one key of an INI file (SYSTEM.INI `[display]` for a test boot) | current | keep | |
@@ -291,11 +289,27 @@ arguments, the latest results and how to run them headless.
 ### Remote control: nvagent, nvremote, nvinput.vxd
 
 The host drives a Windows 98 machine over TCP the way `vmctl.py` drives
-the VM: `nvagent.exe` on the guest, `tools/remote/nvremote.py` on the
-host. Written for the bare-metal PC; in the VM it runs through
-`VM_AGENT_PORT` (environment.md 5.17) and passed its checks there
-(2026-11-10, 2026-11-13). The full protocol, installation, security and
-limits are in `tools/remote/README.md`; in short:
+the VM: `nvagent.exe` on the guest, `nvremote.py` on the host. Written
+for the bare-metal PC; in the VM it runs through `VM_AGENT_PORT`
+(environment.md 5.17) and passed its checks there (2026-11-10,
+2026-11-13).
+
+**Its own repository since 2026-11-18: nvagent.** The agent, its input
+VxD and the host client are not part of the driver and left this
+repository and its kit (history kept, `git subtree split`). Where it is
+found: `$NVAGENT_DIR`, default `../nvagent` next to this repository (a
+relative path counts from this repository's root). `make` there builds
+`build/nvagent/nvagent.exe` and `build/nvinput/nvinput.vxd` with the same
+toolchains; `make test` runs its protocol test. Here,
+`tools/remote/nvremote.py` is a shim that runs `$NVAGENT_DIR/host/nvremote.py`
+(so `python3 tools/remote/nvremote.py ...` works as before, in every
+script and from other local projects), and `tools/vm/package.sh` takes
+`nvagent.exe`, its `.reg` files and `nvinput.vxd` from
+`$NVAGENT_DIR/build/` into `out/bench` and so onto the VM's `D:\BENCH`
+(without a build the guest keeps the copies it has; the VM's snapshots
+have the agent installed in `C:\NVAGENT`). The full protocol,
+installation, security and limits are in that repository's
+`host/README.md`; in short:
 
 - **Protocol version 2** (nvagent 1.1, 2026-11-13): TCP port 9898, one
   client at a time, requests `NVA1` + command + token + payload, replies
@@ -307,7 +321,7 @@ limits are in `tools/remote/README.md`; in short:
   agent, and a version-2 nvremote sets the new bits only when asked.
 - **The token** in `C:\NVAGENT.KEY` (8 to 64 characters) travels in clear
   text with every request; `/allow <host IP>` limits who may connect; the
-  agent is a remote-administration backdoor for a test machine on a home
+  agent is a remote-administration backdoor for a test machine on a private
   LAN, never reachable from the Internet. `nvagent /install` registers it
   under RunServices (it starts before logon and survives logoff);
   `/uninstall`, `/stop`; the log is `C:\NVAGENT.LOG`.
@@ -335,10 +349,10 @@ the hardware's own input enters, so DirectInput games, DOS boxes and the
 Ctrl+Alt+Del handler see it. It is separate from the driver **by design**
 (the owner's decision, 2026-11-10): the graphics driver contains no
 networking or remote-control code. nvinput.vxd is built with the same
-toolchain as nv50core.vxd but shipped only with the test tools
-(`install/out/bench/`, the kit's `BENCH\`), never installed with the
+toolchain as nv50core.vxd, in the nvagent repository (until 2026-11-18
+it was in this one and in the kit's `BENCH\`), never installed with the
 driver; nv50core.vxd and `api.h` know nothing of it, and its interface is
-`tools/win98/nvinput/nvinput.h` (DeviceIoControl codes `0x4E49000x`:
+nvagent's `nvinput/nvinput.h` (DeviceIoControl codes `0x4E49000x`:
 INFO, KEYS, MOUSE, LOG). nvagent loads it on the first request that asks
 for the VxD path (`--vxd`, or `/vxdinput` for every request) from its own
 directory or `C:\NVAGENT\`, and closes it after 10 minutes unused, on
@@ -351,4 +365,4 @@ VM leaves the last line on the host) and after (a ring nvagent copies into
 its log). The register conventions came from the DDK documentation; the
 VM settled them, with one correction: VMOUSE's button bits are 0x20 left,
 0x10 right, 0x08 middle, 0x04 button 4 (the DDK pages had right and
-middle swapped) (`tools/win98/nvinput/SOURCES.md`, 2026-11-13).
+middle swapped) (nvagent's `nvinput/SOURCES.md`, 2026-11-13).

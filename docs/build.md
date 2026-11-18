@@ -27,7 +27,7 @@ VM setup is in [environment.md](environment.md), the test procedures in
 | --- | --- | --- |
 | `gcc`, `make`, `ar`, `python3` | everything on Linux | distribution (`build-essential`, `python3`) |
 | `python3-pil` | `tools/capture/compare.py` only | distribution |
-| Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, `tools/win98/nvinput`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of open-watcom-v2's "Current-build" GitHub release, unpacked into `/opt/watcom` (environment.md) |
+| Open Watcom 2 (`wcc`, `wcc386`, `wasm`, `wlink`, `wlib`, `wrc`, `wcl`) | `vxd/`, `drv16/`, the Win16 test programs, `make watcom-check`, `make drv16-check` | the `ow-snapshot.tar.xz` of open-watcom-v2's "Current-build" GitHub release, unpacked into `/opt/watcom` (environment.md) |
 | `i686-w64-mingw32-gcc` (win32 thread model) | `hal32/`, `tab32/`, `tools/win98`, `make mingw-check`, `make ddi-check` | Ubuntu package `gcc-mingw-w64-i686-win32` |
 | `i686-w64-mingw32-windres` | `tab32/` (the page's dialog resource), the version resources of `hal32/`, `tab32/` and `gl32/` | same package family (binutils-mingw-w64) |
 | `mtools` | `make deploy` (transfer disk), `tools/vm/*` | distribution |
@@ -128,11 +128,13 @@ so header changes rebuild what uses them. Python scripts always run with
 | `hal32/` | `build/win98/hal32/nv50hal.dll` | `i686-w64-mingw32-gcc -O2 -march=pentium4 -msse2 -mfpmath=sse -mtune=generic -std=gnu99`, `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0xB0100000` (the shared arena) | `w9xfix.py shared` and `check-shared` (every section shared), `check_imports.py check` against the Win98 SE export lists with `--only-dlls` (kernel32, user32, advapi32: DLLs at one address in every process) |
 | `tab32/` | `build/win98/tab32/nv50cpl.dll` (the "GeForce" page) | MinGW, `-march=i686 -mno-sse -mfpmath=387 -std=c99`, the same DLL recipe | `check_imports.py check` against the export lists |
 | `gl32/` | `build/win98/gl32/nv50gl.dll` (the OpenGL ICD) with `nv50gl.map` | MinGW with the HAL's compiler flags (`-march=pentium4 -msse2 -mfpmath=sse`), `gl32/*.c`, `gl/*.c`, `gl/gen/*.c`, `hal32/crt.c`, `pushbuf/`, the shader compiler; `-shared -nostartfiles -nodefaultlibs -static-libgcc`, entry `_DllMain@12`, image base `0x6A000000`, an ordinary DLL (relocations kept, nothing shared); `libk32ord.a` from `hal32/k32ord.def` | `check_imports.py check` against the export lists |
-| `tools/win98/` | `build/win98/<tool>/<tool>.exe`, `nvinput.vxd`, `.reg` files | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones, `tools/win98/nvinput/Makefile` with the VxD recipe | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one, `w9xfix.py vxd`/`check-vxd` for `nvinput.vxd` |
+| `tools/win98/` | `build/win98/<tool>/<tool>.exe` | MinGW for the 32-bit tools (CRT-free, own entry points), Open Watcom `wcl` for the Win16 ones | `check_imports.py` per 32-bit binary, `check_ne.py` per Win16 one |
 
 `tools/win98`'s `all` builds nvinfo, dispprobe, ddtest, d3dtest,
 d3d8test, gammatest, gdibench, iniset, nvset, nvlog,
-xmmtest, nvagent, nvinput and inputtest. Built only on request:
+xmmtest and inputtest (the remote-control agent nvagent and its input
+VxD nvinput.vxd are in their own repository since 2026-11-18: tools.md
+"Remote control"). Built only on request:
 `hellodll` (the toolchain probe `make mingw-check` builds), `hello-test`
 (the loader and the three probe DLL variants) and `vbetest`
 (`make -C tools/win98 <name>`). `d3d8test`'s shader tokens are assembled
@@ -171,7 +173,7 @@ on every run):
 | Path | Contents |
 | --- | --- |
 | `install/out/` | `nv50.inf` (from `drv16/`), `nv50.drv`, `nv50core.vxd`, `nv50hal.dll`, `nv50cpl.dll`, `nv50cpl.reg`, `nv50cpl-remove.reg` (from `tab32/`), `nv50gl.dll`, `nv50gl.reg`, `nv50gl-remove.reg` (from `gl32/`: the `OpenGLDrivers` value for a system installed before the INF wrote it), `install.bat`, `devcopy.bat` |
-| `install/out/bench/` | every `build/win98/*/*.exe`, nvagent's `.reg` files, `nvinput.vxd` (nvagent's input VxD, shipped only with the test tools, never with the driver) |
+| `install/out/bench/` | every `build/win98/*/*.exe`; from the nvagent repository's build, when there is one (`$NVAGENT_DIR/build/`, default `../nvagent` next to this repository): `nvagent.exe`, its `.reg` files and `nvinput.vxd` (the agent's input VxD, never with the driver). Without that build `package.sh` says so and the VM's `D:\BENCH` keeps the copies it has |
 
 `package.sh` stops with "missing: ... (not built yet)" when one of the
 five driver binaries is absent.
@@ -252,10 +254,10 @@ environment.md.
 guide):
 
 - `install/out/baremetal/NVLEGACY/`, a folder with 8.3 names: `NV50.DRV`,
-  `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL`, `NVLOG.EXE`, `NVSET.EXE`,
-  `NVAGENT.EXE`; `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`,
-  `GDIBENCH`, `DISPPROBE`, `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`),
-  `NVINPUT.VXD`, `INPTEST.EXE` (inputtest) and the DOS tools `PCIDUMP`,
+  `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL`, `NVLOG.EXE`,
+  `NVSET.EXE`; `BENCH\` with `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`,
+  `GDIBENCH`, `DISPPROBE`, `XMMTEST`, `GLPROBE`, `REGPEEK` (`.EXE`) and
+  the DOS tools `PCIDUMP`,
   `VGATEST`, `LFBTEST` (`.EXE`, with `DOS32A.TXT`); the text files
   `NV50.INF`, `INSTALL.BAT`, `VGAMODE.REG`/`.BAT`, `NV50MODE.REG`/`.BAT`,
   `LOGCOM1.REG`, `LOGAUTO.REG`, `REMOVE.REG`, `README.TXT`
@@ -268,9 +270,11 @@ guide):
   else `python3 -m zipfile`).
 
 Left out on purpose: `nvinfo` (it loads a second copy of the VxD from its
-own folder), the VM-only test tools, and `nv50cpl.reg` (its
+own folder), the VM-only test tools, `nv50cpl.reg` (its
 `Class\Display\0002` is the VM's key; the INF registers the tab on any
-machine).
+machine), and since 2026-11-18 the remote-control agent `NVAGENT.EXE`,
+its input VxD `NVINPUT.VXD` and their check `INPTEST.EXE` (inputtest):
+the agent is not part of the driver and lives in its own repository.
 
 ## `make clean`
 
@@ -347,7 +351,7 @@ were last run against. Existing clones are never touched.
 | `softgpu` (JHRobotics) | be7a6421068a1d1f475b8939a24237921490c2b8 | packaging reference |
 | `patcher9x` (JHRobotics) | b6e30d4b5a396dcd453b6c8e6733fd5b5cbce59e | reference |
 | `windows-rs` (Microsoft) | tag 0.58.0 (db06b51c2ebb743efb544d40e3064efa49f28d38), sparse: four binding files and the licences | `make ddi-check` |
-| `rbil` | `inter61b.zip`, SHA-256 713e9e21...b76b88a7 (checked by the script) | `vxd/SOURCES.md`, `tools/win98/nvinput/SOURCES.md` |
+| `rbil` | `inter61b.zip`, SHA-256 713e9e21...b76b88a7 (checked by the script) | `vxd/SOURCES.md` (and the nvagent repository's `nvinput/SOURCES.md`) |
 
 When GitLab does not serve a commit by hash, the script clones the tip and
 `--status` then shows the clone as MOVED; the pinned Mesa and Wine

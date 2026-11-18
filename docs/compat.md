@@ -24,7 +24,7 @@ unless a section says otherwise.
 - **Input**: DirectInput games do not see `keybd_event`/`mouse_event`
   (runtime.md §14). They are driven with QEMU's `sendkey` (held keys:
   `sendkey KEY 200`) or nvagent's `--vxd` path through
-  `tools/win98/nvinput`. QEMU's PS/2 mouse needs `mouse_set 2` once per VM
+  nvinput.vxd (the nvagent repository). QEMU's PS/2 mouse needs `mouse_set 2` once per VM
   start, or clicks land at the USB tablet's position (top left): seen in
   Dink Smallwood's menu (2026-11-02), UT2003's menus and 3DMark2000's
   resolution list (2026-11-07), not the driver.

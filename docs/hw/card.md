@@ -140,10 +140,12 @@ listing of the init scripts from the ROM at test time
 (`tools/gen/nvbios_fixture.py`, 2026-11-18; until then the listing was
 committed as `core/tests/bios/gts250-scripts.txt`), and the always-on
 listing comparison runs on the synthetic ROM
-(`core/tests/bios/synthetic-scripts.txt`). The image is in the repository
-in one form: `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz` records
+(`core/tests/bios/synthetic-scripts.txt`). The image is not in the
+repository: `ref/dumps/2026-11-01-nouveau-bind-warm.trace.xz` recorded
 nouveau's 15232 dword reads of PROM (0x300000-0x30edff), the whole
-60928-byte image (counted 2026-11-18; docs/public-release.md item 2). `nv50tool bios-trace` on the card's PROM walks the same
+60928-byte image; those reads are stripped from the trace in the whole
+history (a comment line marks where, 2026-11-18; docs/public-release.md
+item 2). `nv50tool bios-trace` on the card's PROM walks the same
 instructions as on the ROM file (2026-11-08).
 
 ### Tables (DCB, I2C, display scripts, PLL limits)
