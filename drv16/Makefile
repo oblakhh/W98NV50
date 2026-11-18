@@ -61,7 +61,7 @@ $(OUT)/nv50.lnk: Makefile nv50.def
 	   echo "library $(OUT)/dibeng.lib"; \
 	   echo "library clibs.lib"; \
 	   echo "option modname=DISPLAY"; \
-	   echo "option description 'DISPLAY : 100, 96, 96 : nvlegacy NV50 display driver (DIB engine minidriver)'"; \
+	   echo "option description 'DISPLAY : 100, 96, 96 : nv50-legacy NV50 display driver (DIB engine minidriver)'"; \
 	   echo "option oneautodata"; \
 	   echo "segment type data preload fixed"; \
 	   echo "segment '_TEXT' preload shared"; \

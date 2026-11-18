@@ -423,7 +423,7 @@ void __stdcall start(void)
         ExitProcess(1);
     }
     GetLocalTime(&st);
-    put_line(f, "nvlog: nvlegacy driver log, read %04u-%02u-%02u %02u:%02u:%02u%s by nvlog " NVLEGACY_VERSION_STR, st.wYear, st.wMonth, st.wDay,
+    put_line(f, "nvlog: " NVLEGACY_NAME_STR " driver log, read %04u-%02u-%02u %02u:%02u:%02u%s by nvlog " NVLEGACY_VERSION_STR, st.wYear, st.wMonth, st.wDay,
              st.wHour, st.wMinute, st.wSecond, follow ? " (following)" : "");
     put_line(f, "nvlog: nv50core.vxd API %lu, chipset %lx, VRAM %lu MB; ring %lu KB, %lu lines since the VxD loaded, "
              "oldest kept at byte %lu", (DWORD)info.api_version, (DWORD)info.chipset, (DWORD)(info.vram_size >> 20),

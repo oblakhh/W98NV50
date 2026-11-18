@@ -1,4 +1,4 @@
-; nv50.inf - nvlegacy display driver for the GeForce GTS 250 (G92b) on
+; nv50.inf - nv50-legacy display driver for the GeForce GTS 250 (G92b) on
 ; Windows 98. Installs nv50.drv (16-bit display driver on the DIB engine),
 ; nv50core.vxd (the GPU owner, loaded at boot as the display's mini-VDD),
 ; nv50hal.dll (DirectDraw/Direct3D), nv50cpl.dll (the "GeForce" page in
@@ -111,6 +111,6 @@ HKR,"MODES\32\1920,1080"
 HKR,"MODES\32\1920,1200"
 
 [Strings]
-Provider="nvlegacy"
-DiskName="nvlegacy display driver disk"
-GTS250.DeviceDesc="NVIDIA GeForce GTS 250 (nvlegacy)"
+Provider="nv50-legacy"
+DiskName="nv50-legacy display driver disk"
+GTS250.DeviceDesc="NVIDIA GeForce GTS 250 (nv50-legacy)"

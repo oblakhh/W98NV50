@@ -15,6 +15,12 @@ header and keep a copy, checked here:
   lines): README.md, RELEASE-NOTES.md, install/README.md (the kit's
   README.TXT) and install/BAREMETAL.md (its GUIDE.TXT).
 
+The public name (NVLEGACY_NAME_STR, "nv50-legacy") is checked the same
+way: the INF's Provider string, the version resources that cannot include
+the header's string in their text (drv16/res/display.rcv,
+hal32/version.rc), and the user documents' first 12 lines. Internal names
+(files, registry keys, the kit folder) stay "nvlegacy" and are not checked.
+
 Usage: python3 -I tools/gen/check_version.py [repository root]
 Prints the version; exits non-zero on a mismatch.
 """
@@ -28,7 +34,7 @@ DOCS = ("README.md", "RELEASE-NOTES.md", "install/README.md", "install/BAREMETAL
 def main():
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2]
     hdr = (root / "core/include/nv50core/version.h").read_text()
-    defs = dict(re.findall(r"^#define\s+(NVLEGACY_VERSION_\w+)\s+(.+?)\s*(?:/\*.*)?$", hdr, re.M))
+    defs = dict(re.findall(r"^#define\s+(NVLEGACY_(?:VERSION|NAME)_\w+)\s+(.+?)\s*(?:/\*.*)?$", hdr, re.M))
     errors = []
     try:
         nums = [int(defs["NVLEGACY_VERSION_" + k]) for k in ("MAJOR", "MINOR", "PATCH", "BUILD")]
@@ -54,17 +60,32 @@ def main():
         if m.group(4) != want_inf:
             errors.append(f"drv16/nv50.inf: DriverVer's version is {m.group(4)}, version.h says {want_inf}")
 
+    name = defs.get("NVLEGACY_NAME_STR", "").strip('"')
+    if not name:
+        errors.append("version.h: no NVLEGACY_NAME_STR")
+    else:
+        m = re.search(r'^Provider\s*=\s*"([^"]*)"', inf, re.M)
+        if not m or m.group(1) != name:
+            errors.append(f"drv16/nv50.inf: the Provider string is {m.group(1) if m else None}, version.h says {name}")
+        for rc in ("drv16/res/display.rcv", "hal32/version.rc"):
+            text = (root / rc).read_text(errors="replace")
+            if not re.search(r'ProductName.*"' + re.escape(name) + " ", text) and \
+               not re.search(r'VER_PRODUCTNAME_STR\s+"' + re.escape(name) + " ", text):
+                errors.append(f"{rc}: the product name does not start with {name}")
+
     ver = "%d.%d.%d" % tuple(nums[:3])
     for doc in DOCS:
         head = (root / doc).read_text(errors="replace").splitlines()[:12]
         if not any(re.search(r"(?<![\d.])" + re.escape(ver) + r"(?![\d])", line) for line in head):
             errors.append(f"{doc}: the version {ver} is not in its first 12 lines")
+        if name and not any(name in line for line in head):
+            errors.append(f"{doc}: the name {name} is not in its first 12 lines")
 
     for e in errors:
         print("check_version: " + e)
     if errors:
         return 1
-    print(f"== version {ver}: version.h, the INF's DriverVer and the user documents agree")
+    print(f"== {name} {ver}: version.h, the INF, the version resources and the user documents agree")
     return 0
 
 

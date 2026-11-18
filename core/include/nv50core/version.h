@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * version.h - the nvlegacy release version: the one place it is kept.
+ * version.h - the release version and the public name of the project
+ * (nv50-legacy): the one place they are kept.
  *
  * Only preprocessor definitions, so that every compiler of the tree and
  * both resource compilers take it: GCC, Open Watcom (wcc386, wcc), MinGW,
@@ -14,7 +15,11 @@
  * minor); the version resources of nv50.drv, nv50hal.dll, nv50cpl.dll and
  * nv50gl.dll; the GeForce tab's About box; nv50.drv's, the HAL's and the
  * ICD's first log lines; nvlog's file header; the kit's VERSION.TXT and
- * zip name. Not an ABI: NV50CORE_API_VERSION (api.h) is the one the
+ * zip name. The public name (NVLEGACY_NAME_STR) is what users see in the
+ * About box, GL_VENDOR, GL_RENDERER, GL_VERSION and nvlog's header; the
+ * INF's strings and the version resources spell it too (checked by
+ * check_version.py). Internal names (file names, registry keys, the VxD's
+ * device name, C:\NVLEGACY, these macros) stay "nvlegacy". Not an ABI: NV50CORE_API_VERSION (api.h) is the one the
  * binaries check against each other; this number is for people.
  */
 #ifndef NV50CORE_VERSION_H
@@ -25,6 +30,8 @@
 #define NVLEGACY_VERSION_PATCH  0
 #define NVLEGACY_VERSION_BUILD  0
 #define NVLEGACY_VERSION_STR    "0.9.0"
+/* the project's public name */
+#define NVLEGACY_NAME_STR       "nv50-legacy"
 /* the four numbers, comma-separated: VERSIONINFO's FILEVERSION and PRODUCTVERSION */
 #define NVLEGACY_VERSION_RC     0,9,0,0
 

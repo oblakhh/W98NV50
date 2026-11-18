@@ -46,9 +46,9 @@
 #include "nv50core/version.h"
 
 /* after GL_VERSION's "1.1.0 ": the release (version.h), which games print
- * in their console ("1.1.0 nvlegacy 0.9.0") */
+ * in their console ("1.1.0 nv50-legacy 0.9.0") */
 #ifndef GL_BUILD_ID
-#define GL_BUILD_ID "nvlegacy " NVLEGACY_VERSION_STR
+#define GL_BUILD_ID NVLEGACY_NAME_STR " " NVLEGACY_VERSION_STR
 #endif
 
 static const struct gl_limit limits[] = {
@@ -217,8 +217,8 @@ static GLubyte ext_string[512];
 const GLubyte *gl_caps_string(GLenum name)
 {
     switch (name) {
-    case GL_VENDOR: return (const GLubyte *)"nvlegacy";
-    case GL_RENDERER: return (const GLubyte *)"nvlegacy GeForce GTS 250 (NV92)";
+    case GL_VENDOR: return (const GLubyte *)NVLEGACY_NAME_STR;
+    case GL_RENDERER: return (const GLubyte *)(NVLEGACY_NAME_STR " GeForce GTS 250 (NV92)");
     case GL_VERSION: return (const GLubyte *)("1.1.0 " GL_BUILD_ID);
     case GL_EXTENSIONS: {
         u32 i, n = 0;

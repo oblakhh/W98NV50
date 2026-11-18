@@ -103,8 +103,8 @@ int main(void)
     CHECK(strstr((const char *)G(GetString)(GL_EXTENSIONS), "WGL_EXT_swap_control ") != NULL);
     CHECK(gl_drv_get_proc("wglSwapIntervalEXT") != NULL && gl_drv_get_proc("wglGetSwapIntervalEXT") != NULL);
     CHECK(!strncmp((const char *)G(GetString)(GL_VERSION), "1.1.0 ", 6));
-    CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nvlegacy"));
-    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nvlegacy GeForce GTS 250 (NV92)"));
+    CHECK(!strcmp((const char *)G(GetString)(GL_VENDOR), "nv50-legacy"));
+    CHECK(!strcmp((const char *)G(GetString)(GL_RENDERER), "nv50-legacy GeForce GTS 250 (NV92)"));
     CHECK(G(GetString)(0x1234) == NULL && G(GetError)() == GL_INVALID_ENUM);
     /* no current context: entries do nothing */
     gl_drv_make_current(NULL, NULL);

@@ -547,7 +547,7 @@ static void fill_about(HWND h, const struct page *p)
                   (DWORD)i->fb_bpp, (DWORD)i->disp_out_width, (DWORD)i->disp_out_height, rate);
     else
         wsprintfA(disp, "VBE, %lux%lu at %lu bpp%s", (DWORD)i->fb_width, (DWORD)i->fb_height, (DWORD)i->fb_bpp, rate);
-    wsprintfA(t, "nvlegacy " NVLEGACY_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
+    wsprintfA(t, NVLEGACY_NAME_STR " " NVLEGACY_VERSION_STR ": nv50core.vxd API %lu, this page API %lu.\r\n"
                  "GPU NV%02lX, %lu MB VRAM.\r\nDisplay: %s.", (DWORD)i->api_version, (DWORD)NV50CORE_API_VERSION,
               (DWORD)i->chipset, (DWORD)(i->vram_size >> 20), disp);
     SetDlgItemTextA(h, IDC_ABOUT, t);
