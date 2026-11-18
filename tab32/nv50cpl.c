@@ -17,7 +17,11 @@
  *               the native display path is not up (the VBIOS chooses on
  *               the VBE path) or nv50.drv does not answer
  *               NV50_ESC_SETTINGS; after a native failure this session
- *               (disp_state FAILED) it stays usable, for the next start
+ *               (disp_state FAILED) it stays usable, for the next start.
+ *               A screen plugged in or pulled while Windows runs is seen
+ *               when the page is shown and every 4 s while it is
+ *               (DISP_RESCAN; not on the primary's port), and a wanted
+ *               second screen then comes up or goes off at once
  *   Direct3D and DirectDraw (full screen)
  *               vsync (application / always on / always off), the frame
  *               limit (a trackbar: none, then at most 15, 20 .. 200 fps;
@@ -216,6 +220,8 @@ struct page {
     int esc;                            /* nv50.drv answers NV50_ESC_SETTINGS */
     int ident;                          /* DISP_IDENTIFY is on (the timer turns it off) */
     int loading;                        /* WM_INITDIALOG/show: no PSM_CHANGED */
+    int rescan_tick;                    /* readouts since the last DISP_RESCAN */
+    int stale_tried;                    /* the escape was sent for the screens as they are now */
     int dirty;
     int fan_timer;                      /* the readout's timer runs (the page is shown) */
 };
@@ -635,6 +641,46 @@ static void identify(HWND h, struct page *p, int on)
     }
 }
 
+/* A screen plugged in or pulled while Windows runs: DISP_RESCAN looks at
+ * the ports again (not the primary's), when the page is shown and every
+ * RESCAN_TICKS readouts while it is. What changed shows in the port
+ * labels at once; when the second screen is wanted and the mode up was
+ * set with other screens, nv50.drv sets it again (the settings escape,
+ * as after an Apply), unless the page has changes the user has not
+ * applied yet (Apply does it then). An older nv50core.vxd answers an
+ * error and nothing happens. */
+#define RESCAN_TICKS 4
+static void rescan(HWND h, struct page *p)
+{
+    struct nv50_disp_rescan_out rs;
+    char t[240];
+    DWORD e;
+    int i, r = 0, want;
+    if (!p->native || p->ident) return;
+    memset(&rs, 0, sizeof rs);
+    e = vxd_call(NV50_IOCTL_DISP_RESCAN, NULL, 0, &rs, sizeof rs);
+    if (e) return;
+    if (!rs.stale) p->stale_tried = 0;
+    want = rs.stale && p->cur.secondary && !p->dirty && p->esc && !p->stale_tried;     /* once per change */
+    if (!rs.changed && !want) return;
+    if (want) {
+        p->stale_tried = 1;
+        r = settings_escape();
+    }
+    plog("rescan: changed %lu, stale %lu, %lu screen(s); NV50_ESC_SETTINGS -> %d", (DWORD)rs.changed, (DWORD)rs.stale,
+         (DWORD)rs.screens, r);
+    refresh_state(p);
+    fill_about(h, p);
+    if (!p->dirty) {
+        show(h, p);
+    } else {
+        for (i = 0; i < 2; i++) {       /* the labels only: the user's choices stay */
+            port_label(t, p, i);
+            SetDlgItemTextA(h, IDC_PRIM_1 + i, t);
+        }
+    }
+}
+
 /* PSN_APPLY: TRUE when the page may close. */
 static BOOL apply(HWND h, struct page *p)
 {
@@ -764,7 +810,13 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_TIMER:
         if (p && wp == IDENT_TIMER) identify(h, p, 0);
-        if (p && wp == FAN_TIMER) fan_refresh(h, p);
+        if (p && wp == FAN_TIMER) {
+            fan_refresh(h, p);
+            if (++p->rescan_tick >= RESCAN_TICKS) {
+                p->rescan_tick = 0;
+                rescan(h, p);
+            }
+        }
         break;
     case WM_NOTIFY: {
         const NMHDR *nm = (const NMHDR *)lp;
@@ -776,6 +828,10 @@ static INT_PTR CALLBACK page_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case PSN_SETACTIVE:            /* shown: the readout every second */
             if (p && !p->fan_timer && SetTimer(h, FAN_TIMER, FAN_MS, NULL)) p->fan_timer = 1;
             if (p) fan_refresh(h, p);
+            if (p) {
+                p->rescan_tick = 0;
+                rescan(h, p);
+            }
             SetWindowLongA(h, DWL_MSGRESULT, 0);
             return TRUE;
         case PSN_KILLACTIVE:
