@@ -159,7 +159,7 @@ botmatch benchmarks in the VM at 197 and 115 fps against Direct3D's 249
 and 133 (`docs/compat.md`); a batch goes to the GPU while the frame is
 made, which raised Quake III's `demo four` to 285-290 fps and Unreal
 Tournament's fly-by to 225-227; `gl-gpu` 981 checks, `gltest` 1151 (1152
-at 16 bpp), 0 failures. Gate 8.9 waits for the owner's look and the i3.
+at 16 bpp), 0 failures. Gate 8.9 passed on the i3 (2026-11-18).
 G11 (optional, no gate) is done (2026-11-16): the driver tab's forced
 FSAA reaches OpenGL at 2x, 4x and 8x with Direct3D's sample positions
 and resolve; every scene group passes at each level on card B and in the
@@ -167,9 +167,10 @@ VM (`gl-gpu` 2954 checks, `gltest fsaa:forced` 2959, 0 failures);
 Quake III and the Unreal Tournament 2003 demo play with smooth edges
 at 4x at 152 and 91 fps (`docs/compat.md`).
 **Phase 8 is done for the first release** (the owner, 2026-11-18; the
-speed enough, the perf plan stops after GP1). Before the release: gate
-8.5 (the bare-metal soak on the i3) and the i3 part of 8.9, a fresh
-install from the kit, the user documents and `docs/public-release.md`.
+speed enough, the perf plan stops after GP1). Gates 8.5 and 8.9 passed
+on 2026-11-18 (the i3's soak, the owner's sign-off); the fresh install
+from the kit passed the same day (docs/testing.md). Before the release:
+the user documents and the owner's items of `docs/public-release.md`.
 8.6 and 8.8 wait for their games.
 
 ## Decisions that shape the order

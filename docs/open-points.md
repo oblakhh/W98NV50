@@ -213,31 +213,25 @@ Also in this track:
 
 ### Found on the i3 (gate 8.5's runs, 2026-11-18)
 
-- **The desktop keeps the last frame of the Unreal Tournament 2003 demo
-  after its Direct3D renderer exits** (the i3, card A, the build of
-  2439a43, desktop 1024x768x32, the game at the same mode; 3 of 3 exits:
-  two fly-bys and a botmatch of `Benchmark\*-antalus.bat`'s command
-  lines). The capture card shows the game's last frame where the desktop
-  should be; only what Windows paints later is on top of it (the
-  foreground Explorer window, the clock, a teal rectangle of the
-  desktop beside the Explorer window); in one exit parts of the Explorer
-  window's toolbar are again covered by the game's frame, so the frame
-  landed in GDI's screen after Windows had begun to repaint
-  (`tmp/i3/soak/ut-after-fd1.png`, `ut-after-fd2b.png`,
-  `ut-after-bd1.png`). Not seen after the game's OpenGL renderer (2 of
-  2), Unreal Tournament 436's Direct3D renderer, 3DMark2001 SE or the
-  three Quake-engine games on the same boot. The HAL's log at the exit:
-  the flip chain is destroyed after an even number of flips (2312:
-  GDI's screen at VRAM offset 0 holds a game frame, as with any flip
-  chain) and the Direct3D context only 1.1 s later (ContextDestroy after
-  7537 DrawPrimitives2 calls); no error. `chain_free`
-  (`hal32/surface.c`) waits for each buffer's last fence, so the
-  candidates are a draw of the context into its old render target, GDI's
-  screen, after the chain is gone, or GDI's repaint racing the HAL's
-  channel through another channel. To settle: log the render target and
-  the channel's fence of every DrawPrimitives2 call after `chain_free`
-  in that window, and look at the scanout (not a GDI screenshot) after
-  an exit in the VM; the VM's runs read the picture through GDI only.
+- **The UT2003 demo's last Direct3D frame on the desktop after its exit:
+  fixed; `d3d8test exit` passes on the i3 too** (the build of e40aebd,
+  installed there 2026-11-18 12:2x: 0 of 24 points red, 0 failures; the
+  demo's own exit there not yet repeated). Reproduced in the VM (card B,
+  the same 3 of 3 exits; GDI's screen read out of VRAM with fbdump and
+  through GDI alike): the demo destroys its window before it releases
+  the device, Windows repaints the desktop into the back buffer, which is
+  GDI's screen memory after the demo's odd number of flips (2311), and
+  the runtime's release then flips back to it (flags 0x01000000) and
+  destroys the chain. The demo's last two DrawPrimitives2 calls (two
+  thirds of a frame, never presented) waited in the render target's
+  shadow, and that last Flip copied the shadow over the repainted
+  desktop. Since 2026-11-18 nv50.drv counts its screen draws while a
+  chain exists and the HAL drops a shadow's draws that GDI has drawn
+  over since (hal32/README.md, render targets); `d3d8test exit` checks
+  it (24 of 24 points red before, 0 after). Not counted: GDI drawing
+  that goes to the DIB engine without nv50.drv's BitBlt and ExtTextOut
+  (Output, StretchBlt, StretchDIBits, a stretched wallpaper); a repaint
+  of the desktop still counts through its icons, labels and the taskbar.
 
 ### To confirm in the VM (written and unit-tested, not yet run there)
 

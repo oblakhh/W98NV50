@@ -170,6 +170,19 @@ See handoff.md "Flip chains". In short (ddtest H3 2026-11-02, EnvCube
 - Full-screen Direct3D re-sends `SETRENDERTARGET` every frame after Flip
   (Billboard: 2,198 DrawPrimitives2 calls, flip-paced); a triple-buffered
   chain's render-target handles cycle 1, 2, 3 (3DMark2000, 2026-11-03).
+- **The DX8 runtime's release of a full-screen device flips back to GDI's
+  surface** before it destroys the chain: one last Flip to the buffer at
+  offset 0 with `dwFlags` 0x01000000 (an interval of 1; the application's
+  own flips came with `DDFLIP_NOVSYNC`), then DestroySurface, then
+  ContextDestroy (the UT2003 demo, 2026-11-18). Commands the
+  application recorded after its last Present reach the HAL only if
+  something flushed them (the demo's vertex-buffer locks did: two
+  DrawPrimitives2 calls after its last Flip); otherwise the release drops
+  them (a Clear without a Present, `d3d8test exit` before its vertex
+  buffer lock). The UT2003 demo destroys its window before it releases
+  the device, so Windows repaints the desktop into GDI's screen while
+  the chain still exists, between those draws and that Flip (debugcon
+  lines against the screen's memory read every 30 ms).
 
 ### DirectDraw's emulation, measured
 

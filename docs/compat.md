@@ -1652,8 +1652,11 @@ swaps "with nothing visible" (79476) of the minimised one.
 **Found: the desktop after the UT2003 demo's Direct3D renderer**: the
 game's last frame stays on the screen where Windows does not paint
 again (3 of 3 exits; not after its OpenGL renderer, UT 436's Direct3D
-renderer, 3DMark or the Quake-engine games). Details and what would
-settle it: docs/open-points.md section 3, "Found on the i3".
+renderer, 3DMark or the Quake-engine games). Reproduced and fixed in
+the VM on 2026-11-18 (the demo's last, never presented draws copied out
+of the render target's shadow over the repainted desktop by the
+runtime's final Flip; d3d8test exit): docs/open-points.md section 3,
+"Found on the i3"; the i3 has not run the fixed build yet.
 
 **Not about the driver**: the i3's taskbar gathers empty buttons (fifteen
 after these runs) for programs started and ended through nvagent.
