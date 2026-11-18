@@ -57,6 +57,9 @@ bin build/dos/vgatest/VGATEST.EXE BENCH/VGATEST.EXE
 tools/dos/lfbtest/build.sh >/dev/null
 bin build/dos/lfbtest/LFBTEST.EXE BENCH/LFBTEST.EXE
 txt build/dos/lfbtest/DOS32A.TXT BENCH/DOS32A.TXT
+# what a DOS game's timing and page flips meet (tools/dos/vbepace), 32-bit, DOS/32A bound in
+tools/dos/vbepace/build.sh >/dev/null
+bin build/dos/vbepace/VBEPACE.EXE BENCH/VBEPACE.EXE
 txt drv16/nv50.inf          NV50.INF
 txt install/install.bat     INSTALL.BAT
 txt install/vgamode.reg     VGAMODE.REG

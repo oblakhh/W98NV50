@@ -1,0 +1,705 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * vbepace.c - what a DOS game's timing and page flips meet, measured from
+ * inside the DOS program: for a full-screen DOS box under Windows 98 (and
+ * plain DOS for comparison) on the nv50-legacy driver's card.
+ *
+ *   VBEPACE [seconds] [phases] [mode]
+ *
+ *   seconds   each phase's length (default 10, 2-120)
+ *   phases    letters, run in the order given, default "htvwnfp" (the mode
+ *             is set at the first of v, w, n, f, p: "vhtwnfp" runs the loops
+ *             in the graphics mode, full screen under Windows):
+ *               h  holes: a loop that reads the time-stamp counter; every
+ *                  gap between two reads is a stretch in which the program
+ *                  did not run (another VM's time slice, interrupts held
+ *                  off, an SMI)
+ *               t  the same loop under a 120 Hz timer interrupt (the PIT
+ *                  reprogrammed and INT 8 hooked, as Build-engine games do):
+ *                  the intervals between the ticks as they arrive, and the
+ *                  ticks counted against the time that passed
+ *               v  the VBE mode set, then the vertical retrace as port 3DAh
+ *                  shows it (bit 3): its period
+ *               w  page flips with 4F07h BL=80h (the BIOS waits for the
+ *                  retrace), through a ring of pages, the 120 Hz timer
+ *                  running: each call's length, the flips' intervals
+ *               n  flips with 4F07h BL=00h after the program's own wait for
+ *                  the retrace on 3DAh
+ *               f  flips with 4F07h BL=00h as fast as they go, no wait
+ *               p  flips through VBE 2.0's protected-mode interface (4F0Ah),
+ *                  BL=80h, when the BIOS has one without a memory list
+ *   mode      a VBE mode number in hex; default: the 800x600 8 bpp mode with
+ *             a linear framebuffer
+ *
+ * The pages: each one a colour of its own with its number as blocks in the
+ * top left corner and a white band over its last tenth (a "status bar").
+ * A flip whose three start registers the display took half-written shows
+ * the band away from the bottom for one frame: tools/capture/capwatch.py
+ * on the capture card counts those (--box over the band).
+ *
+ * Everything goes to the screen at the end and to C:\VBEPACE.LOG; each
+ * step to port 0xE9 first. It writes video memory and that file only, and
+ * puts the PIT and INT 8 back.
+ *
+ * 32-bit DOS, Open Watcom, DOS/32A bound in (build.sh), as LFBTEST.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <conio.h>
+#include <dos.h>
+#include <i86.h>
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned long u32;
+typedef unsigned __int64 u64;
+
+static char rep[24000];
+static int rep_n, rep_logged;
+
+static void mark(const char *s)
+{
+    outp(0xE9, 'v'); outp(0xE9, 'p'); outp(0xE9, ':'); outp(0xE9, ' ');
+    while (*s) outp(0xE9, *s++);
+    outp(0xE9, '\n');
+}
+
+static void note_s(const char *fmt, const char *str)
+{
+    if (rep_n < (int)sizeof rep - 300)
+        rep_n += sprintf(rep + rep_n, fmt, str);
+}
+
+static void note(const char *fmt, u32 a, u32 b, u32 c, u32 d)
+{
+    if (rep_n < (int)sizeof rep - 300)
+        rep_n += sprintf(rep + rep_n, fmt, a, b, c, d);
+}
+
+u64 rdtsc(void);
+#pragma aux rdtsc = 0x0f 0x31 value [edx eax] modify exact [edx eax];
+
+/* ---------------------------------------------------------------- DPMI, VBE (as lfbtest.c) */
+
+#pragma pack(push, 1)
+struct rmregs {
+    u32 edi, esi, ebp, rsvd, ebx, edx, ecx, eax;
+    u16 flags, es, ds, fs, gs, ip, cs, sp, ss;
+};
+struct vbe_info {
+    char sig[4];
+    u16 version;
+    u32 oem;
+    u32 caps;
+    u32 modes;
+    u16 total_64k;
+    u8 rest[492];
+};
+struct vbe_mode {
+    u16 attr;
+    u8 win_a, win_b;
+    u16 gran_kb, size_kb, seg_a, seg_b;
+    u32 win_func;
+    u16 pitch, xres, yres;
+    u8 xchar, ychar, planes, bpp, banks, model, bank_kb, pages, rsvd0;
+    u8 r_size, r_pos, g_size, g_pos, b_size, b_pos, x_size, x_pos, dc_info;
+    u32 phys;
+    u32 offscreen;
+    u16 offscreen_kb;
+    u16 lin_pitch;
+    u8 rest[204];
+};
+#pragma pack(pop)
+
+static u32 ds_base;
+static u16 dos_seg, dos_sel;
+static struct vbe_info vi;
+static struct vbe_mode vm;
+
+static void *lin_ptr(u32 lin)
+{
+    return (void *)(lin - ds_base);
+}
+
+static int rm_int(u8 n, struct rmregs *rm)
+{
+    union REGS r;
+    struct SREGS s;
+    segread(&s);
+    s.es = s.ds;
+    memset(&r, 0, sizeof r);
+    r.w.ax = 0x0300;
+    r.h.bl = n;
+    r.x.edi = (unsigned)rm;
+    rm->ss = rm->sp = 0;
+    rm->flags = 0x0202;
+    int386x(0x31, &r, &r, &s);
+    return r.x.cflag ? -1 : 0;
+}
+
+static struct rmregs last_rm;
+
+static u16 vbe(u16 ax, u16 bx, u16 cx, u16 dx, u16 di)
+{
+    struct rmregs rm;
+    memset(&rm, 0, sizeof rm);
+    rm.eax = ax;
+    rm.ebx = bx;
+    rm.ecx = cx;
+    rm.edx = dx;
+    rm.es = dos_seg;
+    rm.edi = di;
+    if (rm_int(0x10, &rm)) return 0xFFFF;
+    last_rm = rm;
+    return (u16)rm.eax;
+}
+
+static u16 get_mode_info(u16 mode)
+{
+    u16 ax;
+    memset(lin_ptr((u32)dos_seg * 16 + 512), 0, 256);
+    ax = vbe(0x4F01, 0, mode, 0, 512);
+    memcpy(&vm, lin_ptr((u32)dos_seg * 16 + 512), sizeof vm);
+    return ax;
+}
+
+/* ---------------------------------------------------------------- time */
+
+static u64 tsc_hz;
+static u32 tsc_per_us;
+
+static u32 bios_ticks(void)
+{
+    return *(volatile u32 *)lin_ptr(0x46C);
+}
+
+/* the counter's rate against the BIOS tick (18.2065 a second) over 18
+ * ticks; under Windows the ticks are virtual and may arrive late, so the
+ * result is only as good as their start and end (the report says what it
+ * came to: compare with the CPU's rate) */
+static void calibrate(void)
+{
+    u32 t0 = bios_ticks(), t;
+    u64 a, b;
+    while ((t = bios_ticks()) == t0) ;
+    a = rdtsc();
+    t0 = t;
+    while (bios_ticks() - t0 < 18) ;
+    b = rdtsc();
+    tsc_hz = (b - a) * 182065u / (18u * 10000u);
+    tsc_per_us = (u32)(tsc_hz / 1000000u);
+    if (!tsc_per_us) tsc_per_us = 1;
+}
+
+static u32 us_of(u64 dt)
+{
+    u64 us = dt / tsc_per_us;
+    return us > 0xFFFFFFFFu ? 0xFFFFFFFFu : (u32)us;
+}
+
+/* ---------------------------------------------------------------- histograms */
+
+#define NB 13
+static const u32 edge_us[NB - 1] = { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000 };
+static const char *const edge_name[NB] = {
+    "<20us", "<50us", "<100us", "<200us", "<500us", "<1ms", "<2ms", "<5ms", "<10ms", "<20ms", "<50ms", "<100ms", ">=100ms"
+};
+
+struct hist {
+    u32 n[NB];
+    u32 count, max_us;
+    u64 sum_us;
+};
+
+static void hist_add(struct hist *h, u32 us)
+{
+    u32 k = 0;
+    while (k < NB - 1 && us >= edge_us[k]) k++;
+    h->n[k]++;
+    h->count++;
+    h->sum_us += us;
+    if (us > h->max_us) h->max_us = us;
+}
+
+static void hist_note(const char *what, const struct hist *h)
+{
+    u32 k;
+    note("%s: %lu, mean %lu us, longest %lu us\n   ", (u32)what, h->count, h->count ? (u32)(h->sum_us / h->count) : 0, h->max_us);
+    for (k = 0; k < NB; k++)
+        if (h->n[k]) note(" %s: %lu", (u32)edge_name[k], h->n[k], 0, 0);
+    note("\n", 0, 0, 0, 0);
+}
+
+/* the longest stretches with when they came (ms into the phase) */
+#define NTOP 12
+struct top {
+    u32 us[NTOP], at_ms[NTOP];
+};
+
+static void top_add(struct top *t, u32 us, u32 at_ms)
+{
+    u32 k, m = 0;
+    for (k = 1; k < NTOP; k++) if (t->us[k] < t->us[m]) m = k;
+    if (us > t->us[m]) { t->us[m] = us; t->at_ms[m] = at_ms; }
+}
+
+static void top_note(const char *what, struct top *t)
+{
+    u32 k, j;
+    note("%s (us at ms):", (u32)what, 0, 0, 0);
+    for (j = 0; j < NTOP; j++) {            /* by time */
+        u32 m = 0xFFFFFFFFu;
+        for (k = 0; k < NTOP; k++)
+            if (t->us[k] && (m == 0xFFFFFFFFu || t->at_ms[k] < t->at_ms[m])) m = k;
+        if (m == 0xFFFFFFFFu) break;
+        note(" %lu@%lu", t->us[m], t->at_ms[m], 0, 0);
+        t->us[m] = 0;
+    }
+    note("\n", 0, 0, 0, 0);
+}
+
+/* ---------------------------------------------------------------- the 120 Hz timer */
+
+#define TIMER_HZ    120u
+#define PIT_HZ      1193182u
+#define PIT_DIV     (PIT_HZ / TIMER_HZ)     /* 9943 */
+#define MAX_TICKS   (TIMER_HZ * 125u)
+
+static void (__interrupt __far *old_int8)(void);
+static volatile u32 tick_n, tick_acc;
+static u64 tick_tsc[MAX_TICKS];
+static int timer_on;
+
+static void __interrupt __far timer_isr(void)
+{
+    if (tick_n < MAX_TICKS) tick_tsc[tick_n] = rdtsc();
+    tick_n++;
+    tick_acc += PIT_DIV;
+    if (tick_acc >= 65536u) {
+        tick_acc -= 65536u;
+        _chain_intr(old_int8);              /* the BIOS's 18.2 Hz, with its EOI */
+    }
+    outp(0x20, 0x20);
+}
+
+static void timer_start(void)
+{
+    memset(tick_tsc, 0, sizeof tick_tsc);   /* touched before the first interrupt */
+    tick_n = tick_acc = 0;
+    old_int8 = _dos_getvect(8);
+    _disable();
+    _dos_setvect(8, timer_isr);
+    outp(0x43, 0x36);
+    outp(0x40, PIT_DIV & 0xFF);
+    outp(0x40, PIT_DIV >> 8);
+    _enable();
+    timer_on = 1;
+}
+
+static void timer_stop(void)
+{
+    if (!timer_on) return;
+    _disable();
+    outp(0x43, 0x36);
+    outp(0x40, 0);
+    outp(0x40, 0);
+    _dos_setvect(8, old_int8);
+    _enable();
+    timer_on = 0;
+}
+
+/* the ticks of a phase that ran from t0 to t1 */
+static void timer_note(u64 t0, u64 t1)
+{
+    static struct hist h;
+    static struct top top;
+    u32 n = tick_n, k, want, late = 0, burst = 0;
+    memset(&h, 0, sizeof h);
+    memset(&top, 0, sizeof top);
+    if (n > MAX_TICKS) n = MAX_TICKS;
+    for (k = 1; k < n; k++) {
+        u32 us = us_of(tick_tsc[k] - tick_tsc[k - 1]);
+        hist_add(&h, us);
+        top_add(&top, us, us_of(tick_tsc[k] - t0) / 1000u);
+        if (us > 12500u) late++;            /* more than 1.5 periods */
+        if (us < 4166u) burst++;            /* less than half a period: a tick made up */
+    }
+    want = (u32)((t1 - t0) * TIMER_HZ / tsc_hz);
+    note("timer: %lu ticks of %lu Hz arrived, %lu expected in the time that passed (%ld)\n", tick_n, TIMER_HZ, want,
+         (u32)((long)tick_n - (long)want));
+    note("timer: %lu interval(s) over 12.5 ms (a tick late by half a period or more), %lu under 4.2 ms (ticks made up)\n",
+         late, burst, 0, 0);
+    hist_note("timer: intervals between ticks (8333 us nominal)", &h);
+    top_note("timer: the longest intervals", &top);
+}
+
+/* ---------------------------------------------------------------- holes */
+
+#define HOLE_US 20u
+
+static struct hist hole_h;
+static struct top hole_top;
+static u64 hole_last;
+static u32 hole_total_us;
+
+static void holes_begin(void)
+{
+    memset(&hole_h, 0, sizeof hole_h);
+    memset(&hole_top, 0, sizeof hole_top);
+    hole_total_us = 0;
+    hole_last = rdtsc();
+}
+
+/* one read; a gap since the last one is a hole */
+static u64 holes_poll(u64 t0)
+{
+    u64 t = rdtsc();
+    u32 us = us_of(t - hole_last);
+    if (us >= HOLE_US) {
+        hist_add(&hole_h, us);
+        top_add(&hole_top, us, us_of(t - t0) / 1000u);
+        hole_total_us += us;
+    }
+    hole_last = t;
+    return t;
+}
+
+static void holes_note(const char *phase, u64 t0, u64 t1)
+{
+    u32 ms = us_of(t1 - t0) / 1000u;
+    note("%s: %lu ms; the program did not run for %lu ms of them (%lu per mille) in stretches of 20 us or more\n",
+         (u32)phase, ms, hole_total_us / 1000u, ms ? hole_total_us / ms : 0);
+    hist_note("holes", &hole_h);
+    top_note("holes: the longest", &hole_top);
+}
+
+static void phase_holes(u32 secs, int with_timer)
+{
+    u64 t0, t, end;
+    mark(with_timer ? "phase t" : "phase h");
+    if (with_timer) timer_start();
+    t0 = rdtsc();
+    end = t0 + tsc_hz * secs;
+    holes_begin();
+    do t = holes_poll(t0); while (t < end);
+    if (with_timer) timer_stop();
+    note(with_timer ? "\n[t] the loop under the 120 Hz timer\n" : "\n[h] the loop alone\n", 0, 0, 0, 0);
+    holes_note("loop", t0, t);
+    if (with_timer) timer_note(t0, t);
+}
+
+/* ---------------------------------------------------------------- the pages */
+
+static u32 pitch, xres, yres, pages, page_bytes;
+static volatile u8 *fb;
+
+static void draw_pages(void)
+{
+    u32 p, x, y;
+    for (p = 0; p < pages; p++) {
+        volatile u8 *base = fb + p * page_bytes;
+        u8 c = (u8)(1 + p % 6);             /* blue, green, cyan, red, magenta, brown */
+        for (y = 0; y < yres; y++) {
+            volatile u8 *row = base + y * pitch;
+            u8 v = y >= yres - yres / 10 ? 15 : c;
+            for (x = 0; x < xres; x++) row[x] = v;
+        }
+        for (y = 16; y < 48; y++)           /* the page's number: p + 1 yellow blocks */
+            for (x = 0; x < (p + 1) * 40 && x + 16 < xres; x++)
+                if (x % 40 < 28) base[y * pitch + 16 + x] = 14;
+    }
+}
+
+/* ---------------------------------------------------------------- flips */
+
+static void wait_retrace(void)
+{
+    u32 guard = 0;
+    while ((inp(0x3DA) & 8) && ++guard < 4000000u) ;
+    guard = 0;
+    while (!(inp(0x3DA) & 8) && ++guard < 4000000u) ;
+}
+
+void pmi_call(void *fn, u32 eax, u32 ebx, u32 ecx, u32 edx);
+#pragma aux pmi_call = "push ebp" "call esi" "pop ebp" parm [esi] [eax] [ebx] [ecx] [edx] modify [eax ebx ecx edx esi edi];
+
+static void *pmi_start;                     /* the protected-mode Set Display Start */
+
+static void pmi_find(void)
+{
+    u16 ax = vbe(0x4F0A, 0, 0, 0, 0), *tab;
+    u32 lin;
+    pmi_start = NULL;
+    if (ax != 0x004F) {
+        note("4F0Ah: AX %04lx: no protected-mode interface\n", ax, 0, 0, 0);
+        return;
+    }
+    lin = (u32)last_rm.es * 16 + (last_rm.edi & 0xFFFF);
+    tab = (u16 *)lin_ptr(lin);
+    note("4F0Ah: table at %04lx:%04lx, %lu bytes", last_rm.es, last_rm.edi & 0xFFFF, last_rm.ecx & 0xFFFF, 0);
+    note("; SetWindow +%lx, SetDisplayStart +%lx, SetPalette +%lx, port/memory list +%lx\n", tab[0], tab[1], tab[2], tab[3]);
+    if (tab[3]) {
+        u16 *l = (u16 *)((u8 *)tab + tab[3]);
+        u32 n = 0;
+        note("4F0Ah: ports:", 0, 0, 0, 0);
+        while (*l != 0xFFFF && n < 24) { note(" %lx", *l, 0, 0, 0); l++; n++; }
+        l++;
+        if (*l != 0xFFFF) {
+            note("; a memory list too: not called\n", 0, 0, 0, 0);
+            return;
+        }
+        note("; no memory\n", 0, 0, 0, 0);
+    }
+    pmi_start = (u8 *)tab + tab[1];
+}
+
+#define FLIP_WAIT   0       /* 4F07h BL=80h */
+#define FLIP_OWN    1       /* own wait on 3DAh, 4F07h BL=00h */
+#define FLIP_FREE   2       /* 4F07h BL=00h, no wait */
+#define FLIP_PMI    3       /* the protected-mode interface, BL=80h */
+
+static void phase_flips(u32 secs, int how)
+{
+    static struct hist call_h, gap_h;
+    static struct top call_top;
+    static const char *const name[4] = {
+        "\n[w] flips: 4F07h BL=80h\n", "\n[n] flips: own wait on 3DAh, then 4F07h BL=00h\n",
+        "\n[f] flips: 4F07h BL=00h, no wait\n", "\n[p] flips: the protected-mode interface, BL=80h\n"
+    };
+    u64 t0, t, end, a, b, last = 0;
+    u32 p = 0, flips = 0, bad = 0;
+    mark(name[how] + 1);
+    memset(&call_h, 0, sizeof call_h);
+    memset(&gap_h, 0, sizeof gap_h);
+    memset(&call_top, 0, sizeof call_top);
+    note(name[how], 0, 0, 0, 0);
+    if (how == FLIP_PMI && !pmi_start) {
+        note("skipped\n", 0, 0, 0, 0);
+        return;
+    }
+    timer_start();
+    t0 = rdtsc();
+    end = t0 + tsc_hz * secs;
+    holes_begin();
+    do {
+        p = (p + 1) % pages;
+        if (how == FLIP_OWN) wait_retrace();
+        a = rdtsc();
+        if (how == FLIP_PMI) {
+            u32 start = p * page_bytes / 4u;        /* 8 bpp: the CRTC's units of four bytes */
+            pmi_call(pmi_start, 0x4F07, 0x0080, start & 0xFFFF, start >> 16);
+        } else if (vbe(0x4F07, how == FLIP_WAIT ? 0x0080 : 0x0000, 0, (u16)(p * yres), 0) != 0x004F) {
+            bad++;
+        }
+        b = rdtsc();
+        hist_add(&call_h, us_of(b - a));
+        top_add(&call_top, us_of(b - a), us_of(b - t0) / 1000u);
+        if (last) hist_add(&gap_h, us_of(b - last));
+        last = b;
+        flips++;
+        hole_last = b;                      /* the call is not a hole */
+        t = holes_poll(t0);
+    } while (t < end);
+    timer_stop();
+    note("flips: %lu in %lu ms (%lu a second), %lu refused\n", flips, us_of(t - t0) / 1000u,
+         (u32)((u64)flips * tsc_hz / (t - t0)), bad);
+    hist_note("flips: the call's length", &call_h);
+    top_note("flips: the longest calls", &call_top);
+    hist_note("flips: from one flip's end to the next", &gap_h);
+    timer_note(t0, t);
+    vbe(0x4F07, 0x0080, 0, 0, 0);           /* page 0 again */
+}
+
+static void phase_vsync(u32 secs)
+{
+    static struct hist h, hi;
+    u64 t0 = rdtsc(), end = t0 + tsc_hz * (secs > 5 ? 5 : secs), t, last = 0, a, up = 0;
+    u32 k, n = 0;
+    int was = inp(0x3DA) & 8, now;
+    mark("phase v");
+    memset(&h, 0, sizeof h);
+    memset(&hi, 0, sizeof hi);
+    a = rdtsc();
+    for (k = 0; k < 2000; k++) (void)inp(0x3DA);
+    t = rdtsc();
+    note("\n[v] port 3DAh: one read takes %lu ns", (u32)((t - a) * 1000u / tsc_per_us / 2000u), 0, 0, 0);
+    a = rdtsc();
+    for (k = 0; k < 2000; k++) { outp(0x3D4, 0x0C); (void)inp(0x3D5); }
+    t = rdtsc();
+    note("; a 3D4h write and 3D5h read %lu ns\n", (u32)((t - a) * 1000u / tsc_per_us / 2000u), 0, 0, 0);
+    do {
+        now = inp(0x3DA) & 8;
+        t = rdtsc();
+        if (now && !was) {
+            if (last) hist_add(&h, us_of(t - last));
+            last = t;
+            up = t;
+            n++;
+        } else if (!now && was && up) {
+            hist_add(&hi, us_of(t - up));
+        }
+        was = now;
+    } while (t < end);
+    note("vsync: %lu retraces in %lu ms\n", n, us_of(t - t0) / 1000u, 0, 0);
+    hist_note("vsync: from one retrace's start to the next", &h);
+    hist_note("vsync: the retrace bit's length", &hi);
+}
+
+/* ---------------------------------------------------------------- main */
+
+static void log_flush(void)
+{
+    FILE *f = fopen("C:\\VBEPACE.LOG", "a");
+    if (f) {
+        fputs(rep + rep_logged, f);
+        fclose(f);
+        rep_logged = rep_n;
+    }
+}
+
+static int mode_is_set(void);
+
+static void finish(int code)
+{
+    timer_stop();
+    if (mode_is_set()) {
+        struct rmregs rm;
+        mark("back: AX=0003h");
+        memset(&rm, 0, sizeof rm);
+        rm.eax = 0x0003;
+        rm_int(0x10, &rm);
+    }
+    note("vbepace: exit %lu\n\n", (u32)code, 0, 0, 0);
+    log_flush();
+    fputs(rep, stdout);
+    mark("done");
+    exit(code);
+}
+
+static u32 secs;
+static int mode = -1, mode_set;
+
+static int mode_is_set(void) { return mode_set; }
+
+/* the VBE mode, its pages drawn, at the first phase that needs it */
+static void ensure_mode(void)
+{
+    union REGS r;
+    u32 nmodes = 0, i, lin, total;
+    u16 ax, *list;
+    if (mode_set) return;
+    memset(&r, 0, sizeof r);
+    r.w.ax = 0x0100;
+    r.w.bx = 1024 / 16;
+    int386(0x31, &r, &r);
+    if (r.x.cflag) {
+        note("DPMI 0100h failed: AX %04lx\n", r.w.ax, 0, 0, 0);
+        finish(2);
+    }
+    dos_seg = r.w.ax;
+    dos_sel = r.w.dx;
+    memset(lin_ptr((u32)dos_seg * 16), 0, 1024);
+    memcpy(lin_ptr((u32)dos_seg * 16), "VBE2", 4);
+    mark("4F00h");
+    ax = vbe(0x4F00, 0, 0, 0, 0);
+    memcpy(&vi, lin_ptr((u32)dos_seg * 16), sizeof vi);
+    total = (u32)vi.total_64k * 65536u;
+    note("\n4F00h: AX %04lx, VBE %lx.%lx, %lu KB of video memory\n", ax, vi.version >> 8, vi.version & 0xFF, total >> 10);
+    if (ax != 0x004F || memcmp(vi.sig, "VESA", 4)) finish(3);
+    if (mode < 0) {
+        list = (u16 *)lin_ptr((vi.modes >> 16) * 16 + (vi.modes & 0xFFFF));
+        while (nmodes < 256 && list[nmodes] != 0xFFFF) nmodes++;
+        for (i = 0; i < nmodes && mode < 0; i++) {
+            u16 m = list[i];
+            if (get_mode_info(m) == 0x004F && (vm.attr & 0x0091) == 0x0091 && vm.xres == 800 && vm.yres == 600 && vm.bpp == 8)
+                mode = m;
+        }
+    }
+    if (mode < 0 || get_mode_info((u16)mode) != 0x004F || (vm.attr & 0x0091) != 0x0091 || vm.bpp != 8) {
+        note("no 8 bpp mode with a linear framebuffer (asked: %lx)\n", (u32)mode, 0, 0, 0);
+        finish(4);
+    }
+    xres = vm.xres;
+    yres = vm.yres;
+    pitch = vi.version >= 0x0300 && vm.lin_pitch ? vm.lin_pitch : vm.pitch;
+    page_bytes = pitch * yres;
+    pages = total / page_bytes;
+    if (pages > 7) pages = 7;               /* a ring like the game's */
+    note("mode %03lx: %lux%lux8, %lu bytes a line", (u32)mode, xres, yres, pitch);
+    note(", PhysBasePtr %08lx, ImagePages %lu, %lu page(s) used\n", vm.phys, vm.pages, pages, 0);
+    if (pages < 2) finish(4);
+
+    mark("4F02h");
+    ax = vbe(0x4F02, (u16)(0x4000 | mode), 0, 0, 0);
+    if (ax != 0x004F) {
+        note("4F02h %04lx: AX %04lx\n", 0x4000u | (u32)mode, ax, 0, 0);
+        finish(5);
+    }
+    mode_set = 1;
+    memset(&r, 0, sizeof r);
+    r.w.ax = 0x0800;
+    r.w.bx = (u16)(vm.phys >> 16);
+    r.w.cx = (u16)vm.phys;
+    r.w.si = (u16)((pages * page_bytes) >> 16);
+    r.w.di = (u16)(pages * page_bytes);
+    int386(0x31, &r, &r);
+    if (r.x.cflag) {
+        note("DPMI 0800h failed: AX %04lx\n", r.w.ax, 0, 0, 0);
+        finish(6);
+    }
+    lin = (u32)r.w.bx << 16 | r.w.cx;
+    fb = (volatile u8 *)lin_ptr(lin);
+    mark("drawing");
+    draw_pages();
+    pmi_find();
+    log_flush();
+}
+
+int main(int argc, char **argv)
+{
+    union REGS r;
+    struct SREGS s;
+    struct rmregs rm;
+    const char *phases = argc > 2 ? argv[2] : "htvwnfp", *ph;
+
+    secs = argc > 1 ? (u32)atoi(argv[1]) : 10;
+    if (secs < 2 || secs > 120) secs = 10;
+    if (argc > 3) mode = (int)strtoul(argv[3], NULL, 16);
+
+    mark("start");
+    memset(&r, 0, sizeof r);
+    r.w.ax = 0x0400;
+    int386(0x31, &r, &r);
+    note("vbepace: %lu s a phase; DPMI %lu.%02lu", secs, r.h.ah, r.h.al, 0);
+    segread(&s);
+    memset(&r, 0, sizeof r);
+    r.w.ax = 0x0006;
+    r.w.bx = s.ds;
+    int386(0x31, &r, &r);
+    ds_base = r.x.cflag ? 0 : ((u32)r.w.cx << 16 | r.w.dx);
+    memset(&rm, 0, sizeof rm);
+    rm.eax = 0x1600;
+    rm_int(0x2F, &rm);
+    if ((rm.eax & 0x7F) == 0) note(", no Windows", 0, 0, 0, 0);
+    else note(", Windows %lu.%02lu", rm.eax & 0xFF, (rm.eax >> 8) & 0xFF, 0, 0);
+    calibrate();
+    note(", time-stamp counter %lu MHz (against the BIOS tick)\n", (u32)(tsc_hz / 1000000u), 0, 0, 0);
+    note_s("phases \"%s\"\n", phases);
+
+    for (ph = phases; *ph; ph++) {
+        switch (*ph) {
+        case 'h': phase_holes(secs, 0); break;
+        case 't': phase_holes(secs, 1); break;
+        case 'v': ensure_mode(); phase_vsync(secs); break;
+        case 'w': ensure_mode(); phase_flips(secs, FLIP_WAIT); break;
+        case 'n': ensure_mode(); phase_flips(secs, FLIP_OWN); break;
+        case 'f': ensure_mode(); phase_flips(secs, FLIP_FREE); break;
+        case 'p': ensure_mode(); phase_flips(secs, FLIP_PMI); break;
+        default: note_s("unknown phase in \"%s\"\n", ph); break;
+        }
+        log_flush();
+    }
+    finish(0);
+    return 0;
+}
