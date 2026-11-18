@@ -36,6 +36,13 @@
  *                              game (or device reset), GL window or window
  *                              size on; or the application's choice
  *   NVSET reset                every setting back to its default
+ *   NVSET rescan               look at the ports again (DISP_RESCAN: a
+ *                              screen plugged in or pulled while Windows
+ *                              runs; not the primary's port), print what
+ *                              is on them, and when the second screen is
+ *                              on and the screens changed send nv50.drv
+ *                              the escape, which sets the mode again: what
+ *                              the GeForce tab does when it is shown
  *
  * Several pairs go in one call (NVSET vsync off fps 120): one SETTINGS_SET.
  * The VxD clamps (core/settings.c), keeps what it stored in the registry
@@ -196,7 +203,7 @@ static void show(const char *what, const struct nv50_settings *s)
 
 static void usage(void)
 {
-    say("usage: NVSET [show | reset | vsync app|on|off | fps none|15..200 |");
+    say("usage: NVSET [show | reset | rescan | vsync app|on|off | fps none|15..200 |");
     say("              scale1 centre|full|aspect | scale2 ... |");
     say("              primary 1|2 | secondary on|off | fan [auto|fixed N|vbios] | aniso app|2|4|8|16 |");
     say("              fsaa app|2|4|8] ...");
@@ -218,7 +225,7 @@ void __stdcall start(void)
     HANDLE h;
     DWORD n = 0;
     int argc, i, v;
-    BOOL set = FALSE;
+    BOOL set = FALSE, rescan = FALSE, escape = FALSE;
     UINT rc = 0;
 
     lstrcpynA(line, GetCommandLineA(), sizeof line);
@@ -250,6 +257,10 @@ void __stdcall start(void)
         if (lstrcmpiA(k, "fan") == 0 && (!*val || lstrcmpiA(val, "show") == 0)) {
             if (*val) i++;
             continue;                       /* shown below */
+        }
+        if (lstrcmpiA(k, "rescan") == 0) {
+            rescan = TRUE;
+            continue;
         }
         if (lstrcmpiA(k, "reset") == 0) {
             nv50_settings_defaults(&want);
@@ -296,11 +307,35 @@ void __stdcall start(void)
     }
     if (rc) ExitProcess(rc);
 
-    if (!set) {
-        show("settings", &cur);
-        show_fan(h);
+    if (rescan) {
+        struct nv50_disp_rescan_out rs;
+        struct nv50_disp_ports_out po;
+        ZeroMemory(&rs, sizeof rs);
+        ZeroMemory(&po, sizeof po);
+        if (!DeviceIoControl(h, NV50_IOCTL_DISP_RESCAN, NULL, 0, &rs, sizeof rs, &n, NULL) || n != sizeof rs) {
+            say("DISP_RESCAN failed (error %lu): an nv50core.vxd without it?", GetLastError());
+            ExitProcess(1);
+        }
+        say("rescan: display state %lu, %s, %lu screen(s)%s", (DWORD)rs.state, rs.changed ? "the screens CHANGED" : "nothing new",
+            (DWORD)rs.screens, rs.stale ? "; the mode up was set with other screens" : "");
+        if (DeviceIoControl(h, NV50_IOCTL_DISP_PORTS, NULL, 0, &po, sizeof po, &n, NULL) && n == sizeof po)
+            for (i = 0; i < 2; i++)
+                say("port %d: %s \"%s\"%s%s", i + 1, po.port[i].screen == NV50_SCREEN_DIGITAL ? "digital" :
+                    po.port[i].screen == NV50_SCREEN_ANALOG ? "analog" : "nothing", (const char *)po.port[i].name,
+                    po.primary == (DWORD)i + 1 ? ", the primary (head 0)" : "",
+                    po.secondary == (DWORD)i + 1 ? ", the second screen (head 1)" : "");
+        escape = rs.stale && cur.secondary;
+        if (rs.stale && !cur.secondary) say("the second screen is off (NVSET secondary on shows the desktop on it)");
+    }
+    if (!set && !escape) {
+        if (!rescan) {
+            show("settings", &cur);
+            show_fan(h);
+        }
         ExitProcess(0);
     }
+    got = cur;
+    if (set) {
     show("was", &cur);
     ZeroMemory(&got, sizeof got);
     if (!DeviceIoControl(h, NV50_IOCTL_SETTINGS_SET, &want, sizeof want, &got, sizeof got, &n, NULL) || n != sizeof got) {
@@ -318,7 +353,9 @@ void __stdcall start(void)
             say("fan: a fixed %lu %% is outside what the card takes: %lu %%", (DWORD)want.fan_fixed, (DWORD)got.fan_fixed);
         show_fan(h);
     }
-    if (got.scale1 != cur.scale1 || got.scale2 != cur.scale2 || got.primary != cur.primary || got.secondary != cur.secondary) {
+    }
+    if (escape || got.scale1 != cur.scale1 || got.scale2 != cur.scale2 || got.primary != cur.primary ||
+        got.secondary != cur.secondary) {
         /* nv50.drv takes the display policy from the VxD; the escape makes
          * it look now (a mode set again when it differs from the mode up) */
         HDC dc = GetDC(NULL);
