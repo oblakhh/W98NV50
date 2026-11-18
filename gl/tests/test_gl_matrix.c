@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_matrix.c - the matrix stacks and their entries against GL 1.1's
  * formulas (2.10.2) in double precision, and the transform as the card
  * runs it: the fixed-function vertex program gl/ picks, with the constants

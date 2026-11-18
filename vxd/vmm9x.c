@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vmm9x.c - C-convention VMM services as naked __cdecl functions.
  *

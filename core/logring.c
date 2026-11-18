@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * logring.c - the VxD's log ring (logring.h).
  */

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_therm.c - the fan control (core/therm.c) against the fake BAR0: VBIOS
  * tables read through PROM, the PWM registers it writes, the steps it
  * takes. The ROM is synthetic but carries the GTS 250's own fan GPIO entry

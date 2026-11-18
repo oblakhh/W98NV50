@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gl32.h - nv50gl.dll, the OpenGL installable client driver (ICD) that
  * Windows 98's OPENGL32.DLL loads into an application

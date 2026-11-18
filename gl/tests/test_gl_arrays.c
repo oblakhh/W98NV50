@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_arrays.c - vertex arrays (arrays.c) end to end over the fake's
  * vertex fetch (fake.h fake_draw): for every array format and type GL
  * 1.1 allows for positions, colours and texture coordinates, packed and

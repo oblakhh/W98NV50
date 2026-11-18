@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * shader.c - DX8 vertex and pixel shader tokens (phase 6).
  *

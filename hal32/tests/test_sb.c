@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_sb.c - hal32/d3d/sb.h, the state-block arena: two recordings
  * interleaved token by token equal the two recorded one after the other;

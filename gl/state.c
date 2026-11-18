@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * state.c - the state tracker: GL 1.1's per-fragment, rasterisation and
  * pixel-store state with its initial values (GL 1.1 tables 6.x) and the

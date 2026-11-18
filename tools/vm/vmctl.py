@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """vmctl.py - drive the Win98 VM headless through QEMU's HMP monitor socket.
 
     vmctl.py [--sock PATH] shot OUT.png        screendump of the guest screen (PNG)

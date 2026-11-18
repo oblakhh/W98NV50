@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_sim_stress.c - `nv50tool stress` (tools/linux/stress.c) against the
  * simgpu model, round-limited so it fits in `make test`. Two runs on fresh

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * backend.c - sh_nv50_compile: validated vec4 IR module -> NV50 program
  * (code + 3D class metadata). Pass order in nv50.h.

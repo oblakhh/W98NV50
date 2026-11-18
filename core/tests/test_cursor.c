@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_cursor.c - the hardware cursor (core/disp/curs.c, modesetting M8)
  * over the fake OS layer: the conversion of USER's CURSORSHAPE into the

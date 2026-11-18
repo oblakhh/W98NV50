@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * types.h - fixed-width types for code shared between GCC and Open Watcom.
  *

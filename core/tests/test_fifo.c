@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_fifo.c - instance memory, RAMHT, RAMFC, DMA objects, engine block,
  * channel table and run list as the core writes them, over the fake OS

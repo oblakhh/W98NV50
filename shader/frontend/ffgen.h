@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ffgen.h - small IR emission helpers shared by the fixed-function
  * generators (ffvs.c, ffps.c). Internal to shader/frontend.

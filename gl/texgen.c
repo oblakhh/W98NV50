@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * texgen.c - texture coordinate generation (GL 1.1 section 2.10.4;
  * docs/plans/opengl-plan.md 5.4, steps G12 and G21): glTexGen and

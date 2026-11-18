@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * bringup.c - channel, fill and copy checks shared by nv50tool (real card
  * over VFIO) and the simgpu integration tests.

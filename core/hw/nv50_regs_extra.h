@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50_regs_extra.h - the few MMIO facts the core needs that the generated
  * headers do not carry. HAND-WRITTEN; every entry cites its source.

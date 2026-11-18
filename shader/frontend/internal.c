@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * internal.c - programs the HAL draws for itself, not for Direct3D
  * (shader.h sh_build_internal / sh_compile_internal).

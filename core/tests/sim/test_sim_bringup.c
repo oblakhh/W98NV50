@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_sim_bringup.c - integration: the real core (built with
  * NV50_OS_MMIO_FUNCS, core/os/sim_os.c) against the independently written

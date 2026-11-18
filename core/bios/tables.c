@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tables.c - the VBIOS image and its tables (bios.h). Each function names
  * the nouveau function it ports; the structure is kept so a diff against

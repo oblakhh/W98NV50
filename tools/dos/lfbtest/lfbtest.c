@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * lfbtest.c - a DOS program in a VBE linear-framebuffer mode, for the
  * full-screen DOS box on the nvlegacy driver (docs/open-points.md section

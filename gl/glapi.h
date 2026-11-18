@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * glapi.h - OpenGL 1.1 types and the enum values gl/ uses.
  *

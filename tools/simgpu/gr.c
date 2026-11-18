@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gr.c - PGRAPH: interrupt/trap registers, ctxprog code upload, the
  * per-channel engine context binding check, object binding, and the

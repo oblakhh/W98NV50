@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_vram.c - unit test for the first-fit heap. No hardware. */
 #include "nv50core/core.h"
 #include <stdio.h>

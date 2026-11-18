@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_texconv.c - hal32/d3d/texconv.h: L6V5U5 -> X8L8V8U8 for all 65536
  * texels against the D3D normalisation (texconv.h: 15 -> 1.0, -16 ->

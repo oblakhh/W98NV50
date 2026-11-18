@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50drv.h - state and functions shared by nv50.drv's sources.
  *

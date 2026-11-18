@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * idx.h - indices on the CPU with SSE2 (docs/toolchain.md "SSE2": the HAL
  * may use it, core/ and shader/ may not): the range a draw's indices

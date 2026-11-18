@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # gates.sh [--hal] - the VM gates every driver change must pass
 # (docs/testing.md): ddtest, d3dtest, d3dtest legacy, d3d8test, d3d8test
 # fsaa, gammatest, each through runtest.sh. --hal adds item 11's HAL tests

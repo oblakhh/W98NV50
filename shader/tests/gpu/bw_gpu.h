@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * bw_gpu.h - docs/plans/fsaa-compression-plan.md step C0: the bus baseline on
  * the card (`build/shader-gpu bw`). The clocks, then what the 2D engine

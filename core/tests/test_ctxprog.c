@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_ctxprog.c - checks on the generated NV92 context program (core/gr_ctxprog.c).
  * No hardware. The byte-for-byte regeneration check lives in

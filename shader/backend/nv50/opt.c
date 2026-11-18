@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * opt.c - the only optimisations the design asks for (DESIGN.md "Shader
  * pipeline", stage 4): copy propagation and dead-code removal, plus

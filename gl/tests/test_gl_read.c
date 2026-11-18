@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_read.c - glReadPixels and the copy out on the host: the fake
  * channel carries out the 3D clears, the 2D blits and M2MF's copies
  * (fake.h), so a picture made of scissored clears comes back through the

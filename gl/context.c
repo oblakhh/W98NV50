@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * context.c - the process's screen, contexts, drawables, the current
  * context, kicks and fences, the vertex ring (docs/plans/opengl-plan.md

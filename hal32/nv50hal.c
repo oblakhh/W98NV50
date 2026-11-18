@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50hal.c - nv50hal.dll, the 32-bit DirectDraw HAL (hal32/README.md).
  *

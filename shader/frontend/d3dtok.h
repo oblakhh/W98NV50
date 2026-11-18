@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * d3dtok.h - D3D9 shader token encoding constants.
  *

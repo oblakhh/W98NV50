@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * sg_internal.h - simgpu's internal state, shared by simgpu.c (MMIO, PMC,
  * PBUS, PTIMER, PFB, events), vm.c (memory, DMA objects, page tables, TLB,

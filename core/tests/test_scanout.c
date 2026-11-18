@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_scanout.c - SCANOUT_BASE / SCANOUT_STATUS in the VBE modes
  * (core/mode_vbe.c) against the fake BAR0: which bytes of the VGA CRTC
  * mirror get written, and what the status reads back. The register

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * glprobe.c - what Windows 98's OPENGL32.DLL and GDI offer an OpenGL ICD
  * (docs/plans/opengl-plan.md step G0: its log answers U1, U2, U6 and U7 of

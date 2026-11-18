@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_texlod.c - GL_SGIS_texture_lod on the host (G18; GL 1.2's
  * GL_TEXTURE_BASE_LEVEL, GL_TEXTURE_MAX_LEVEL, GL_TEXTURE_MIN_LOD and
  * GL_TEXTURE_MAX_LOD, which Unreal Tournament's renderer sets on every

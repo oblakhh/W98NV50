@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """w9xfix.py - post-link fixes Open Watcom's wlink output needs for Windows 9x.
 
 Our replacement for the two fixlink modes vmdisp9x uses (JHRobotics/fixlink,

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * emit.c - scalar LIR -> NV50 machine code, long (64-bit) forms only.
  * Encodings and their sources: isa.h. Every non-control instruction gets

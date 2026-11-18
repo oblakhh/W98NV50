@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* pciio.h - 32-bit port I/O from 16-bit Open Watcom code, for the DOS PCI tools. */
 #ifndef PCIIO_H
 #define PCIIO_H

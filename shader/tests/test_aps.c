@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_aps.c - 3DMark2001 SE's Advanced Pixel Shader water (ps_1_4, the
  * 48 tokens nv50hal logged in the VM on 2026-11-08) through the NV50

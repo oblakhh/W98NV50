@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * logring.h - the log ring nv50core.vxd keeps in memory (api.h LOG_WRITE,
  * LOG_READ; tools/win98/nvlog), so a machine without QEMU's debugcon or a

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """poststate.py - what of the card's state survives the VM's POST, and does Windows boot from it.
 
     tools/vm/poststate.py OUTDIR [--stay] [--wait SECS]

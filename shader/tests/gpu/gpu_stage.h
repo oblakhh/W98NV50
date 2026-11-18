@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gpu_stage.h - one vertex or pixel program run on the card, as the
  * interpreter ran it (README.md S1..S4). Used by the fixture harness

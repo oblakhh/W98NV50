@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * clk.c - the GPU's clocks as the PLLs are set, read only (api.h
  * NV50_IOCTL_CLOCKS_GET, `nv50tool clocks`).

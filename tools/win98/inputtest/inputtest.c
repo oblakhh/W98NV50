@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * inputtest.exe - what a DirectInput game sees of injected input
  * (tools/remote/README.md "Input through nvinput.vxd").

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """nv50_hw_check.py - decode check of every program the NV50 backend emits
 in the shader tests (make shader-hw-check, DESIGN.md direction 16).
 

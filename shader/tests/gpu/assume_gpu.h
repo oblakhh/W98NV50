@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * assume_gpu.h - card micro-tests for the simulator's ASSUMPTIONs
  * (assume_gpu.c); which = exit, cbound, cube, zerowins or NULL for all.

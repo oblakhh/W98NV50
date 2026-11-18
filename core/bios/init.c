@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * init.c - the VBIOS init-script interpreter, nvkm/subdev/bios/init.c.
  *

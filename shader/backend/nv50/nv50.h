@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50.h - internals of the NV50 backend: the scalar low-level IR (LIR)
  * that sits between the vec4 IR and machine code, and the pass entry

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # package.sh - gather the Win98 build into install/out/ for deploy.sh:
 #   out/        nv50.inf (drv16/), nv50.drv, nv50core.vxd, nv50hal.dll,
 #               nv50cpl.dll and its nv50cpl.reg / nv50cpl-remove.reg

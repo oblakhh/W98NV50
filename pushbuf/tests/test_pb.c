@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_pb.c - method header encoding and IB entry layout, against a fake channel. */
 #include "pb.h"
 #include "nv50_classes.h"

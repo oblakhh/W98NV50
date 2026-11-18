@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # vm-input.sh attach|detach - hand the host's keyboard and mouse to the
 # running Win98 VM (QEMU input-linux, the devices VM_KBD/VM_MOUSE in
 # vm.conf), or take them back. While attached, both Shift keys together

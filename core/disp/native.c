@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * native.c - the native display path behind the api.h display calls
  * (modesetting M7, docs/plans/modeset-plan.md) under the display policy

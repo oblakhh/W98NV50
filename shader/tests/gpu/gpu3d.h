@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gpu3d.h - a minimal NV84_3D (class 0x8297) driver for running our
  * compiled shader programs on the GTS 250 from Linux (shader/tests/gpu,

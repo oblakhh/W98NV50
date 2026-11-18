@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * zconv_gpu.c - see zconv_gpu.h.
  *

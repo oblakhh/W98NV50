@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50_gpu.c - test_nv50's programs on the card (README.md S4): the
  * operations the sm1 front end never produces (pow, nrm, sincos, crs, ...,

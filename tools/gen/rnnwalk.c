@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * rnnwalk - independent oracle for core/hw/gen/gen_regs.py.
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_simgpu_mmio.c - PMC, PBUS, PTIMER, PFB, PROM, the PRAMIN window,
  * interrupt line semantics, PMC_ENABLE and strict mode. */
 #include "sgt.h"

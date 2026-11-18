@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tnl.c - transform and lighting state (hal32/README.md D4).
  *

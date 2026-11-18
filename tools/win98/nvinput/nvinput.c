@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvinput.c - nvinput.vxd: keyboard and mouse input injected at the
  * virtual-device level, for the test tools (nvagent's VxD path;

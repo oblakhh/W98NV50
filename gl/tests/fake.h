@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * fake.h - a struct gl_os for the host tests (gl/tests): memory from the C
  * library, buffer objects in host memory at made-up GPU addresses, and a

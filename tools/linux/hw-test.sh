@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # hw-test.sh - tests that need the GTS 250 bound to vfio-pci.
 # Usage: tools/linux/hw-test.sh build/nv50tool [build/shader-gpu [build/gl-gpu]]
 set -e

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Tests for nvremote.py's protocol encoding against a fake nvagent (no Win98 needed).
 
 The numbers nvremote.py sends (commands, statuses, flags, mouse ops) are

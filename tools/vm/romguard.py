@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """romguard.py - keep the guest's video ROM shadow (0xC0000-0xCFFFF) as the POST left it.
 
     romguard.py [--sock MON] [--gdb HOST:PORT] [--once] [-v]

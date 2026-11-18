@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * texmap.h - Direct3D's side of the HAL's textures (texture.c) over the
  * shared pushbuf/g3d_tex (docs/plans/opengl-plan.md 4.2, step G3): the

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # run-win98.sh [install <iso> [kernel]] [std] - start the Windows 98 VM.
 #   install <iso>  boot the installer on QEMU's standard VGA
 #   install <iso> <kernel>

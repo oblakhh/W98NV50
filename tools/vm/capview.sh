@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # capview.sh - share the capture card: a live window for a person and the
 # latest frame for tools, from one reader of the device.
 #

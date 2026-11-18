@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * loader.c - runs the hello DLL variants on Windows 98 (docs/toolchain.md
  * open questions 1 and 5): LoadLibrary each, call its exports, write what

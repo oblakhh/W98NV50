@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """compare.py golden.png actual.png [threshold] - image diff for the Direct3D tests.
 Prints the mean absolute per-channel difference and the fraction of pixels
 over 8/255; exits 1 if the mean exceeds threshold (default 2.0).

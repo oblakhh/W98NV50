@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * lock.h - the HAL lock: one recursive lock in nv50hal.dll's shared data
  * around every entry point, for every process (docs/plans/hal-lock-plan.md

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * mode.c - head and OR methods, the mode set (disp.h).
  *

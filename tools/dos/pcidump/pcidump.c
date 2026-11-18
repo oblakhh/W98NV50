@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * pcidump.c - what the BIOS left in PCI configuration space, from DOS.
  *

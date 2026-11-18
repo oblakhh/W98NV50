@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * sim.h - a minimal NV50 (Tesla) shader ISA simulator for the backend
  * tests (Linux only; not part of libshader).

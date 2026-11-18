@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_pb_nv50.c - the 2D emitters of pb_nv50.c: word counts against their
  * *_WORDS constants and the method order the 2D class needs; the M2MF
  * band copy's offsets and positions. */

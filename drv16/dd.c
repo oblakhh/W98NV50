@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * dd.c - nv50.drv's half of the DirectDraw hand-off (hal32/README.md H0).
  *

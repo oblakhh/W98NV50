@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * sgt.h - test fixture for simgpu's own tests. Builds the hardware
  * structures by hand, from envytools' documentation and rnndb (the

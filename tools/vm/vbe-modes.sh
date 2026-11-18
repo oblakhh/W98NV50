@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # vbe-modes.sh OUT - VBE mode list of the GTS 250 (docs/history/handover.md §4.5).
 #
 # Boots a GRUB (i386-pc) rescue ISO in a throwaway VM with the card passed

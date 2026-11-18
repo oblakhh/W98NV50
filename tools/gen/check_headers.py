@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """
 check_headers.py - cross-check the generated core/hw headers against
 independent references. Run as `make gen-check`; needs ref/ (Mesa, nouveau,

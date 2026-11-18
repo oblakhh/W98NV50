@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * settings.c - the driver's user settings: defaults, clamps, the store
  * SETTINGS_SET does, their registry form (T2), and the flip rules

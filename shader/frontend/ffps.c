@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ffps.c - fixed-function pixel program generator: struct ffps_key -> IR
  * module. The D3D texture-stage cascade (up to 8 stages, every D3DTOP_*),

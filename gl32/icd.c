@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * icd.c - nv50gl.dll's face to Windows 98's OPENGL32.DLL: the Drv*
  * exports of an installable client driver, the pixel formats, the windows

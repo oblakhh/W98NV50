@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50cpl.c - nvlegacy's page in Display Properties > Settings > Advanced
  * (docs/plans/drivertab-plan.md T5): the driver's settings for the GeForce

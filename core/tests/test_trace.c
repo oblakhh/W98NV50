@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_trace.c - records the core's MMIO/instance-memory access sequences
  * over the fake OS layer into raw trace files, one per bring-up step, for

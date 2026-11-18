@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gl_drv.h - the narrow interface between the GL implementation (gl/) and
  * the shells that host it (docs/plans/opengl-plan.md 3, 4.1): gl32/ (the

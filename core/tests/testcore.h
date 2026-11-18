@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* testcore.h - bring a core up over the fake OS layer (fake_os.h). */
 #ifndef NV50_TESTCORE_H
 #define NV50_TESTCORE_H

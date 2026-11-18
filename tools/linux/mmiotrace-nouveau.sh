@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # mmiotrace-nouveau.sh OUT - mmiotrace of nouveau binding the GTS 250 and
 # running one GL program (docs/history/handover.md §4.3, bringup.md "On the day the card
 # arrives" step 1).

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * main.c - nv50core.vxd: Device Descriptor Block and control procedure.
  *

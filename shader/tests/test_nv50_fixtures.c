@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_nv50_fixtures.c - every shader fixture through the NV50 backend:
  *

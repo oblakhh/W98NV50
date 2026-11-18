@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * d3dtest.c - checks of nv50hal.dll's Direct3D (hal32/README.md phase 5).
  *

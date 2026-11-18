@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_cube.c - cube maps (GL_ARB_texture_cube_map; phase 8 step G21)
  * on the host:
  *   - nothing of it while caps.c does not report the extension (rule 1);

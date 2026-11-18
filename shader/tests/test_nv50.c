@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_nv50.c - NV50 backend tests (no hardware, no ref/ needed):
  *

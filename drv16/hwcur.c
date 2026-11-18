@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * hwcur.c - the hardware cursor (modesetting M8, docs/plans/modeset-plan.md).
  *

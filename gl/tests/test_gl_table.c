@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_table.c - the generated dispatch table (gl/gen/gl_entries.c)
  * against its committed input (gl/gen/gl11.in, GLDISPATCHTABLE's order),
  * the stubs' error and log line, caps.c's strings and extension lookup. */

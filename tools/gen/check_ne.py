@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """check_ne.py - audit a Win16 NE module (nv50.drv) before Windows 98 sees it.
 
 Subcommands:

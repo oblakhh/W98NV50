@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* edid_fixtures.h - the EDIDs of the owner's two screens for core/tests:
  * ref/dumps/2026-11-08-ms2130-edid.bin (the MS2130 capture card, digital)
  * and ref/dumps/2026-11-08-ev2436w-edid.bin (the EIZO EV2436W through the

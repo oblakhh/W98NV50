@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_fsaa.c - forced FSAA (G11) on the host, over the fake channel
  * (fake.h: clears reach every sample of a multisampled target, the 2D
  * engine's bilinear blit is carried out): at the driver's levels 2, 4 and

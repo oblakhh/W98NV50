@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # vmget.sh GUESTPATH... - copy files off the Win98 VM's C: drive into $OUT
 # (default: the current directory), e.g.
 #
@@ -10,7 +11,7 @@
 # Shut the guest down first when the file was written in this boot.
 set -eu
 . "$(dirname "$0")/vm.conf"
-[ $# -ge 1 ] || { sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '3,12s/^# \{0,1\}//p' "$0"; exit 2; }
 OUT=${OUT:-.}
 RAW=$VM_DIR/vmget.raw
 trap 'rm -f "$RAW"' EXIT INT TERM

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * curs.c - the hardware cursor (disp.h, modesetting M8).
  *

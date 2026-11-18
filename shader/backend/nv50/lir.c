@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * lir.c - construction helpers and use/def queries for the scalar LIR
  * (nv50.h).

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvset.exe - the driver's settings from the command line, through
  * nv50core.vxd (SETTINGS_GET / SETTINGS_SET, api.h API 9). What the

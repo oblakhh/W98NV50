@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * draw.c - what a draw needs on the channel, and the draw
  * (docs/plans/opengl-plan.md 4.5). Structured after the Direct3D HAL's

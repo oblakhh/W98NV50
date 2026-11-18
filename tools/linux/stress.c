@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * stress.c - `nv50tool stress`: the phase-1 core stress test (DESIGN.md test
  * levels, "Core": fills, blits, memory copies, fence stress, map/unmap,

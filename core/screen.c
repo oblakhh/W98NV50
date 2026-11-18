@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * screen.c - the desktop as nv50.drv reports it (api.h SCREEN_GET and
  * SCREEN_SET; docs/plans/opengl-plan.md 4.4, 4.6): where it lies, its

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # baremetal.sh - the kit for installing nvlegacy on a real PC
 # (install/BAREMETAL.md), from what `make win98` built: `make baremetal`.
 #   install/out/baremetal/NVLEGACY/      the folder to copy to the PC (8.3 names)

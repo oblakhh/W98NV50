@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # host-setup.sh - root-side host setup for the GTS 250 work (idempotent).
 #
 #   sudo tools/vm/host-setup.sh      then reboot (or at least log in again)

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # deploy.sh - copy install/out/ to the share the VM sees, and onto the
 # transfer disk if the VM is off: D:\NV50 (driver files, what devcopy.bat
 # copies at boot), D:\BENCH (test tools), D:\DEVCOPY.BAT.

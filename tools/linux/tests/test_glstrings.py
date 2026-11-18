@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Tests for tools/linux/glstrings.py (phase 8 G15), run by `make test`.
 
 The fixtures are PE files built here byte by byte (PE32 and PE32+, import and

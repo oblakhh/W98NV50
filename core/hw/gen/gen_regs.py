@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """
 gen_regs.py - generate C headers from the committed envytools rnndb snapshot.
 

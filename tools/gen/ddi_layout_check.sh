@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # ddi_layout_check.sh - verify the hal32/ddi DDI headers.
 #
 #   tools/gen/ddi_layout_check.sh                full check against ref/ (make ddi-check)

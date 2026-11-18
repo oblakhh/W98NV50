@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_texgen.c - texture coordinate generation, the texture matrix
  * and projected coordinates (GL 1.1 2.10.2, 2.10.4, 3.8; phase 8 steps
  * G12 and G21) on the host:

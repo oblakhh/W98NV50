@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_bar3.c - BAR3's split (core/instmem.c, core/bar.c) over the fake OS
  * layer: the instance-memory carve-out at BAR3 [0, im_size), at most

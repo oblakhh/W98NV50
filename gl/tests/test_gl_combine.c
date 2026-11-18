@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_combine.c - the combine texture environment and the LOD bias on
  * the host (G18):
  *   - GL_EXT_texture_env_combine / GL_ARB_texture_env_combine and

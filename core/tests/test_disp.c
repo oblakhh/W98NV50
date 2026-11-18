@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_disp.c - the display engine (core/disp) over the fake OS layer: the
  * 507c push buffer encoding, the head timing math against the values

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * zconv.h - a 16-bit Z buffer's twin on the CPU with SSE2 (docs/toolchain.md
  * "SSE2": the HAL may use it): the depth (Z32_FLOAT, copied raw by M2MF

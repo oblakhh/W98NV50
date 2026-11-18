@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * msaa_gpu.h - docs/plans/fsaa-plan.md step F1: multisampled rendering and the
  * 2D engine's resolve on the card (`build/shader-gpu msaa [2|4|8]`).

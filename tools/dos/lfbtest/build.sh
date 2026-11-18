@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # build.sh - LFBTEST.EXE (32-bit DOS, Open Watcom) into build/dos/lfbtest/, with
 # the DOS/32 Advanced DOS Extender bound into the program (wlink's dos32a
 # system: the extender is the stub, no second file to ship), and its licence

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * bar.c - device open and bring-up order, and the BAR1/BAR3 VMs.
  *

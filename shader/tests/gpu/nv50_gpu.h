@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50_gpu.h - test_nv50's direct-IR and random programs on the card
  * (nv50_gpu.c). argv: [-v] [first count] (a random range, without the

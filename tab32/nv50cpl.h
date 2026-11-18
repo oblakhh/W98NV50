@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* nv50cpl.h - ids shared by nv50cpl.c and nv50cpl.rc, and the CLSID that
  * drv16/nv50.inf and nv50cpl.reg register (keep the three in step). */
 #ifndef NV50CPL_H

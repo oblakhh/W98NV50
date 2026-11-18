@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * pb_nv50.c - see pb_nv50.h. The sequences were proven on the card by
  * nv50tool's fill-test and the 1 h stress run (docs/hw/STATUS.md), where

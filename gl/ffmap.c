@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ffmap.c - GL state into the fixed-function generators' state block
  * (struct ff_d3d_state, shader/frontend/keys.h) and their constants

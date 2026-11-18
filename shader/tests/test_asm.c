@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_asm.c - anchors the test assembler (tools/gen/d3dasm.c) to token
  * streams produced by Microsoft's shader assemblers.

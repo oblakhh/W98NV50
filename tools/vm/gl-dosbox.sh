@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # gl-dosbox.sh [N] - a full-screen DOS box while an OpenGL program draws
 # (docs/plans/opengl-plan.md 4.6 "DOS boxes", gate 8.2): gldemo runs in a
 # window and keeps swapping (its `always`), an MS-DOS Prompt is opened and

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * pb.h - pushbuffer writer shared by every client (nv50.drv through a flat
  * selector, nv50hal.dll, nv50tool, tests).

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vxd.c - what gl/ needs from the system (gl/gl_os.h), over nv50core.vxd
  * (docs/plans/opengl-plan.md 4.3; core/include/nv50core/api.h).

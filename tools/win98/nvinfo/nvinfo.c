@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvinfo.c - first client of nv50core.vxd: load it, GET_INFO, a few
  * REG_PEEKs, print, unload.

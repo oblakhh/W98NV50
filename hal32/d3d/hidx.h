@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * hidx.h - a hash index over a table of slots keyed by (owner, key), for
  * the DrawPrimitives2 surface handle table (context.c: owner = the

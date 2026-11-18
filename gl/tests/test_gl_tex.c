@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_tex.c - textures on the host (tex.c, ffmap.c), over the fake
  * channel, whose 2D engine model carries out the uploads into the
  * block-linear chains (fake.c: every tile mode, 1, 2 and 4 bytes a texel):

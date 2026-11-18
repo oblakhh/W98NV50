@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_g3d_cb.c - the constant-buffer method sequences of g3d.c: g3d_init
  * defines and binds the HAL's four buffers once (CB_DEF_ADDRESS_HIGH/LOW,
  * CB_DEF_SET, SET_PROGRAM_CB, as Mesa's nv50_screen_init_hwctx), and an

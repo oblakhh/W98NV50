@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50_modes.h - the documented hardware behaviours of the NV50 simulator
  * (shader/backend/nv50/README.md section 5) as test modes, and the search

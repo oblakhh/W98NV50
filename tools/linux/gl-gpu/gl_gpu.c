@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gl_gpu.c - gl/ on the card from Linux (docs/plans/opengl-plan.md 4.1, G1):
  * the GL implementation linked with the in-process core over VFIO, as

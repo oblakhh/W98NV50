@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * guard.c - the structured-exception frame around every HAL entry point
  * (stabilisation item 12, docs/plans/seh-plan.md section 5): hal_call,

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * prof.h - nv50hal.dll's profile: where the CPU's time goes and where it
  * waits for the GPU (hal32/README.md "Profile").

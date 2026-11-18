@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vgatest.c - a DOS program in graphics modes, for the full-screen DOS box
  * on the nvlegacy driver (docs/open-points.md, "DOS boxes": programs in

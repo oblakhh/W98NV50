@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tex_old.h - the texture layout, the TIC entries and the TSC entries of
  * hal32/d3d/texture.c as they were before step G3 of the OpenGL phase

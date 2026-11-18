@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_ir.c - IR construction helpers, ir_validate() rules, operand
  * analysis (ir_src_positions / ir_src_reg_mask), ir_compute_usage() and

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # extract-ctxprog.sh - produce core/gr_ctxprog.c/.h from nouveau's generator.
 #
 # nouveau builds the NV50-family PGRAPH context program (ctxprog) and the

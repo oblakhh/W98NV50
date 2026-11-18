@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * d3d.h - the Direct3D part of nv50hal.dll (hal32/README.md, phase 5).
  *

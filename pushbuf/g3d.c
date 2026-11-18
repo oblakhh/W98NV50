@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * g3d.c - see g3d.h. Moved from shader/tests/gpu/gpu3d.c (phase 4), which
  * verified each sequence on the GTS 250.

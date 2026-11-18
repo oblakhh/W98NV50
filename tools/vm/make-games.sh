@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # make-games.sh [src] - build the games disk: a FAT32 image with a copy of
 # src (default $GAMES_SRC, vm.conf), attached to the VM as the third IDE disk (E:).
 # The guest writes to the copy (installs, saves); src is never touched.

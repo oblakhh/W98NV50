@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * wcopy.exe - copy a file or a directory tree with CopyFileA, a Win32
  * program: for copies inside the guest (a CD to a hard disk) without

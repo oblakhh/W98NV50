@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """check_portable.py - catch Open Watcom portability problems without Open Watcom.
 
 Every rule below names the compiler behaviour that motivates it; the

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * msaa.c - see msaa.h. Mesa references are to
  * ref/mesa/src/gallium/drivers/nouveau/nv50/nv50_<file>.c; method and

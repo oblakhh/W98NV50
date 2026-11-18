@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * texconv.h - texel conversions the HAL makes when it uploads a texture
  * (texture.c), for formats the G92 cannot sample as stored, and a colour

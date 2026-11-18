@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # build.sh - PCIDUMP.EXE and PCISET.EXE (16-bit DOS, Open Watcom) into build/dos/pcidump/.
 set -eu
 cd "$(dirname "$0")"

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # runtest.sh NAME [ARGS...] - run a test program of the package in the VM.
 #
 # Starts D:\BENCH\NAME.EXE ARGS through Start > Run (HMP keys: the desktop

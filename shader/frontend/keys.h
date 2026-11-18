@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * keys.h - fixed-function shader keys (DESIGN.md "Fixed-function keys")
  * and the D3D state block the HAL's DP2 shadow fills to produce them.

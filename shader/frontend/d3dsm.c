@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * d3dsm.c - D3D shader bytecode front end: tokens -> vec4 IR.
  *

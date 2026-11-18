@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * pb_nv50.h - NV50 command sequences every client of a channel emits:
  * the per-channel object setup and the 2D operations of the desktop.

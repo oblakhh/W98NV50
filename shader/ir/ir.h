@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ir.h - the vec4 intermediate form shared by every front end (D3D
  * bytecode, fixed-function generators), the CPU interpreter and the NV50

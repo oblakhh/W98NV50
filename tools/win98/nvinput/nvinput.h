@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvinput.h - the DeviceIoControl interface of nvinput.vxd, the input
  * injection VxD of the test tools (tools/remote/README.md "Input through

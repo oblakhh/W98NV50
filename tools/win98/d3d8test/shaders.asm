@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Shaders of d3d8test's phase-6 scenes (d3d8test.c "vertex and pixel
 # shaders"). Assembled at build time by tools/gen/d3dasm -h into
 # build/win98/d3d8test/shaders.h, one DWORD array per "=== name" block;

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * dispprobe.c - where does the display start live on this card in VBE
  * modes, and how does vertical blank look (hal32/README.md H3; rule 5:

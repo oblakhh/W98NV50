@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * assume_gpu.c - one card micro-test per model ASSUMPTION of the ISA
  * simulator (sim.c marks them; README.md S4):

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * fake_os.h - os.h for unit tests and trace recording: an array-backed
  * BAR0 with just enough register behaviour for the core's polls to finish,

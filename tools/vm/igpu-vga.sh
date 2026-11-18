@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # igpu-vga.sh off|on|status - the host iGPU's I/O decode around passthrough VM runs.
 #
 # The VM's VGA I/O (0x3c0-0x3df) must reach the GTS 250. The Intel iGPU takes

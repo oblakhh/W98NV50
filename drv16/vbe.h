@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vbe.h - VESA BIOS Extensions from nv50.drv: INT 10h through DPMI's
  * "simulate real-mode interrupt" (INT 31h AX=0300h) with a DOS-memory

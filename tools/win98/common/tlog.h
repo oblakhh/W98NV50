@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tlog.h - where the 32-bit test tools write their result lines: where
  * nv50.drv and nv50hal.dll write theirs (api.h "log").

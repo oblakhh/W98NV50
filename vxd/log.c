@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * log.c - the VxD's log ring and where each part of the driver logs
  * (api.h "log", core/logring.h).

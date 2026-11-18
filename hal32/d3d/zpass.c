@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * zpass.c - a 16-bit Z buffer's lock, converted on the card (hal32/README.md
  * D1; d3d/shadow.c zeta_resolve, docs/hw/STATUS.md 2026-11-13).

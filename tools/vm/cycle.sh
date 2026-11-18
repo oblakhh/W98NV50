@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # cycle.sh - restart the Win98 VM with the current build: graceful shutdown,
 # deploy, boot, wait for the display driver.
 #

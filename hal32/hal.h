@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * hal.h - nv50hal.dll internals shared by its source files (hal32/README.md).
  *

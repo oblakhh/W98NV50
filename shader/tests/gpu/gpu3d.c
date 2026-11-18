@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gpu3d.c - see gpu3d.h. Mesa references are to
  * ref/mesa/src/gallium/drivers/nouveau/nv50/nv50_<file>.c ("screen.c:456"),

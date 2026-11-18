@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # nouveau-dump.sh OUT - MMIO dump of the GTS 250 while nouveau drives it
 # (docs/history/handover.md §4.2), in `nv50tool dump` format so the two can be diffed.
 #

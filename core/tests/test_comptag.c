@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_comptag.c - the compression tag pool and NV50_BO_FLAG_COMPRESS
  * (core/comptag.c, core/bo.c; docs/plans/fsaa-compression-plan.md C1), no

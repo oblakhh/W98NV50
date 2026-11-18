@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * registry.c - the driver's settings in the registry (docs/plans/drivertab-plan.md
  * T2): HKLM\Software\nvlegacy\nv50, one DWORD value per stored field of

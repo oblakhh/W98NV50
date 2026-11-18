@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_idx.c - hal32/d3d/idx.h against the plain loops of draw.c and
  * dp2.c it replaces (as they were before 2026-11-09): every length 0..300

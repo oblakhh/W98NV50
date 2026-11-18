@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * sim_os.c - os.h over the simgpu device model (tools/simgpu), so the real
  * core runs unmodified against the model in `make test`.

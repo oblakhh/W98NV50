@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50dd.h - the block nv50.drv shares with nv50hal.dll for the DirectDraw
  * hand-off (hal32/README.md, H0).

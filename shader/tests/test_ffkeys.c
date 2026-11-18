@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_ffkeys.c - fixed-function keys: layout (no padding, byte-hashable),
  * canonicalisation (equivalent D3D states give identical keys, different

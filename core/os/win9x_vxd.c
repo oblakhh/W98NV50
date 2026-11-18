@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * win9x_vxd.c - OS layer for nv50core.vxd (Open Watcom wcc386, ring 0, flat).
  *

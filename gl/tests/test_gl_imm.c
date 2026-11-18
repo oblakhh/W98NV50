@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_imm.c - immediate mode: for all ten primitive types the draw
  * sent (GL's number to VERTEX_BEGIN_GL, the whole primitives' vertex
  * count), the vertices in the ring in the layout of gl_int.h with the

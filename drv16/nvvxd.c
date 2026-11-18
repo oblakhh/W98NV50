@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvvxd.c - see nvvxd.h. The inline assembly addresses statics only
  * (docs/toolchain.md "16-bit inline assembly").

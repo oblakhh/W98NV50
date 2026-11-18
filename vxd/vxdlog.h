@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vxdlog.h - nv50core.vxd's log ring and log targets (vxd/log.c) and the
  * pieces of the OS layer's log it uses (core/os/win9x_vxd.c). Not an ABI;

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ffkeys.c - D3D state block -> fixed-function keys (keys.h, FF.md "Keys").
  *

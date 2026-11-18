@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_zconv.c - hal32/d3d/zconv.h against the plain loops of
  * d3d/shadow.c it replaces (as they were on 2026-11-12): every length

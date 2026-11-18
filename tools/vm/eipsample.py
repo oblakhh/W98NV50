@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """eipsample.py - where the guest's CPU is: a sampling profile through the QEMU monitor.
 
     eipsample.py [--sock MON] [--seconds S] [--hz N] [--out FILE]

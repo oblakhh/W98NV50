@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * bringup.h - the bring-up checks nv50tool runs on the card and the simgpu
  * integration tests run on the model (core/tests/sim/). Each prints what it

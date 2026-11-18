@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_ff_nv50.c - the fixed-function programs end to end through the NV50
  * backend:

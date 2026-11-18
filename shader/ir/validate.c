@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* validate.c - structural IR checks (ir_validate), used after every front end. */
 #include "shader.h"
 #include "ir/ir.h"

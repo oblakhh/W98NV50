@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_ff.c - fixed-function generators against an independent reference.
  *

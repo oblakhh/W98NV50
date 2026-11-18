@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_hidx.c - hal32/d3d/hidx.h, the surface handle table's hash index,
  * against a linear search of the same table (context.c's lookup before

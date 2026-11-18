@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * link.c - I/O layout of NV50 programs, the per-program 3D class state
  * (struct sh_nv50_info), vertex/fragment linkage and the constant upload

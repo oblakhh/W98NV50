@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # switch-gpu.sh vfio|nouveau - move the GTS 250 between the host driver and VFIO.
 #
 # Through /usr/local/sbin/nvlegacy-gpu-bind (installed by host-setup.sh):

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * context.c - Direct3D contexts and DrawPrimitives2 surface handles
  * (hal32/README.md D0).

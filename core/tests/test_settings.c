@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_settings.c - the settings model (core/settings.c): defaults, clamps,
  * the store SETTINGS_SET does, the registry form (names, fields, parsing
  * the value data), the flip rule per vsync / fps setting and application

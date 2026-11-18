@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * simgpu.c - device creation, BAR0 MMIO dispatch, PMC, PBUS, PTIMER, PFB,
  * PROM, the PMEM (PRAMIN) window, virtual time and observation.

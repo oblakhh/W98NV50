@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_fog.c - fog (GL 1.1 section 3.10; phase 8 step G10) on the host:
  *   - glFog's state, its four forms, the queries and the errors (table
  *     6.8: GL_EXP, density 1, start 0, end 1, colour 0);

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_simgpu_fifo.c - PFIFO: channel table, playlist, RAMFC load/save,
  * IB entries, every pushbuffer command form, subchannel binding through
  * RAMHT, semaphores, the reference counter, pusher/puller errors and the

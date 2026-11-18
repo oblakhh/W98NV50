@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * fb.c - a drawable's buffers, glClear, glReadPixels and the copy out
  * (docs/plans/opengl-plan.md 4.3, 4.5, 4.6).

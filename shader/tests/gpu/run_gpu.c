@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * run_gpu.c - the shader tests on the GTS 250 (README.md, phase 4).
  *

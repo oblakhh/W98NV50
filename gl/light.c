@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * light.c - the lighting state (GL 1.1 section 2.13; docs/plans/
  * opengl-plan.md 5.4, steps G12 and G21): glLight, glLightModel,

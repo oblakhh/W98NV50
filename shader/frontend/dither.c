@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * dither.c - D3DRS_DITHERENABLE: an ordered dither of the colour before
  * the ROP converts it to a 16-bpp target. The NV50 3D class has no dither

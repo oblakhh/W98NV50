@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """abi_layout.py - prove that every compiler lays out api.h's structures the same.
 
 core/include/nv50core/api.h is shared by four compilers: Open Watcom wcc

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* iniset.exe - set one key in an INI file from the guest (test tool).
  *
  *   INISET file section key value     write key=value (value "-" deletes the key)

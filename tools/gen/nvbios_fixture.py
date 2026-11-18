@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """nvbios_fixture.py - the init-script listing of a VBIOS as a test fixture.
 
 Turns `nvbios -p scripts <rom>` (envytools) into the opcode-per-offset

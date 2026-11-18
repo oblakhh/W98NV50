@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vram.c - first-fit heap with free-list coalescing.
  *

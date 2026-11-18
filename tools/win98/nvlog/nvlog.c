@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvlog.exe - nv50core.vxd's log ring into a file (api.h "log", LOG_READ):
  * on a PC, where nothing listens on QEMU's port 0xE9 or on COM1, the

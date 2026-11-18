@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * lower.c - vec4 IR -> scalar LIR.
  *

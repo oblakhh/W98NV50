@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * sim.c - NV50 shader ISA simulator (see sim.h). Linux test harness only.
  *

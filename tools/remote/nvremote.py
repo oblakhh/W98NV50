@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """nvremote.py - drive a Win98 PC running nvagent.exe over the LAN (tools/remote/README.md).
 
     nvremote.py [--host H] [--port N] [--key FILE] [--timeout S] [--input vxd|user] VERB ARGS...

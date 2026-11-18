@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # glrun.sh NAME [ARGS...] - run an OpenGL test program of the current build
 # in the running VM without a restart (the dev loop of phase 8's present
 # path; cycle.sh + runtest.sh stay the way a gate is run).

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * bios.h - the VBIOS image, its tables, and nouveau's init-script
  * interpreter, for the native modesetting track (docs/plans/modeset-plan.md M0).

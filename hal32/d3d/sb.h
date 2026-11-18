@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * sb.h - the state-block arena of DrawPrimitives2 (dp2.c STATESET): the
  * blocks' recorded tokens, one after the other in one arena of the

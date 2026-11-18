@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vbe.c - see vbe.h.
  *

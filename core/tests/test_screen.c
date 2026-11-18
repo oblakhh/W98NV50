@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_screen.c - the desktop as nv50.drv reports it (api.h SCREEN_GET /
  * SCREEN_SET, core/screen.c; docs/plans/opengl-plan.md step G4: an OpenGL

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_hown.c - hal32/d3d/hown.h: which handle entries a DestroySurface
  * takes and who may use an entry's copy, on a model of context.c's table

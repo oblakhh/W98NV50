@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # run3dm.sh NAME - the full 3DMark2001 SE default benchmark in the VM.
 #
 # Starts 3DMark2001 SE from its desktop shortcut (Start > Run), clicks "Run

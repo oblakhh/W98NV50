@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* xmmtest.exe - does Win98 keep a thread's SSE state across task switches?
  *
  * Before the HAL is built for SSE2 (docs/toolchain.md "SSE2"), check on the

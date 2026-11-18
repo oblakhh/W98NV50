@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gl_os.h - what gl/ needs from the system it runs in (docs/plans/opengl-plan.md
  * 4.1): memory, a log line, buffer objects, the channel and its fences, time.

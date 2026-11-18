@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """glstrings.py - what OpenGL a Windows program asks for, read from its PE files.
 
 Phase 8 step G15 (docs/plans/opengl-plan.md 5.3). Host only, standard

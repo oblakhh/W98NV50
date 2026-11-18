@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # fetch-refs.sh - shallow clones of the reference sources into ref/ (gitignored).
 #
 #   fetch-refs.sh           clone what is missing, each at the commit pinned below

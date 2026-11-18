@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * disp.c - the display engine (disp.h): init/fini, interrupts, the
  * supervisor with the VBIOS IED scripts, IOR state/power/clock.

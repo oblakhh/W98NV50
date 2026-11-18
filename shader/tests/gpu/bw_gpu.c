@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * bw_gpu.c - see bw_gpu.h (docs/plans/fsaa-compression-plan.md C0).
  *

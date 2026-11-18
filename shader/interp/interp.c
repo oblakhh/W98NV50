@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * interp.c - CPU interpreter for the vec4 IR: the test oracle (DESIGN.md,
  * "Testing hook"; implementation direction 14). Executes one invocation

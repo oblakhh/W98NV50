@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # dosbox-rt.sh [N] - DOS box check: open an MS-DOS Prompt, switch it N times
 # (default 5) between full screen and window with Alt+Enter, type a line in
 # each state, then `exit` it, and check after every switch that the card

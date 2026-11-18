@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * comptag.c - the G80 compression tag pool (docs/plans/fsaa-compression-plan.md
  * section 1 and step C1).

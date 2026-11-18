@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * surface.c - nv50hal.dll's video memory: CreateSurface, DestroySurface,
  * Lock, GetAvailDriverMemory (hal32/README.md H1).

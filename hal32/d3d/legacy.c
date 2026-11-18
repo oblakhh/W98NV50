@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * legacy.c - the DX5/DX6 texture render states of pre-DX7 contexts
  * (interface 1/2: IDirect3DDevice2/3) as stage-0 texture stage states,

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_legacy.c - hal32/d3d/legacy.h: the DX5 TEXTUREMAPBLEND values as
  * stage-0 states, run through the fixed-function key builder, the pixel

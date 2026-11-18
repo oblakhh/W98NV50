@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Self-tests for the toolchain checkers in tools/gen (no Watcom or MinGW needed;
 the PE part runs only when i686-w64-mingw32-gcc is installed).
 

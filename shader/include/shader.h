@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * shader.h - public entry points of the shader compiler.
  *

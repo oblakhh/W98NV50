@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * caps.c - what nv50gl reports, and the test that allows each row
  * (rule 1 for GL, docs/plans/opengl-plan.md section 6).

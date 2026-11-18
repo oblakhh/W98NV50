@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # install-display.sh DIR - install a display driver from an INF in DIR on
 # the guest (e.g. 'd:\nv50') through Display Properties > Settings >
 # Advanced > Adapter > Change > Have Disk, then confirm the restart. Drives

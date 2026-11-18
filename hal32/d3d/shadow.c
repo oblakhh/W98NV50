@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * shadow.c - render target shadows (hal32/README.md D1; multisampled
  * shadows docs/plans/fsaa-plan.md T10).

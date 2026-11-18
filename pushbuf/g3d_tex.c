@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * g3d_tex.c - see g3d_tex.h. Moved from hal32/d3d/texture.c (step G3 of
  * the OpenGL phase): the arithmetic and the entry words are the ones the

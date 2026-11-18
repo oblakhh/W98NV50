@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* version.h - nv50.drv's version for res/display.rcv. */
 #ifndef NV50_DRV16_VERSION_H
 #define NV50_DRV16_VERSION_H

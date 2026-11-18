@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # build.sh - VGATEST.EXE (16-bit DOS, Open Watcom) into build/dos/vgatest/.
 set -eu
 cd "$(dirname "$0")"

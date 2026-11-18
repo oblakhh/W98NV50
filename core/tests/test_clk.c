@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_clk.c - the clock read paths (core/clk.c) against the fake BAR0, and
  * the VBIOS performance table (core/bios/tables.c nv50_bios_perf_parse).
  *

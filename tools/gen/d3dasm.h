@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * d3dasm.h - a small D3D shader assembler for tests (Linux only).
  *

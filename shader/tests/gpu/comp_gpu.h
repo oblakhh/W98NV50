@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * comp_gpu.h - docs/plans/fsaa-compression-plan.md step C2: compressed
  * multisampled colour targets on the card (`build/shader-gpu comp`).

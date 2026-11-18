@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * simgpu.h - a G92 (NV92, Tesla) device model for hardware-free tests of
  * the GPU core. Linux only, C99. Contract: /home/claude/wt/SIMGPU_API.md;

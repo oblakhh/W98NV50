@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ddtest.c - checks of nv50hal.dll, the DirectDraw HAL (hal32/README.md).
  *

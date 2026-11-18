@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * fifo.c - PFIFO, G84 style: channel table, playlist, RAMFC load/save,
  * USER areas, the DMA pusher (IB and NV4-style DMA mode), the puller

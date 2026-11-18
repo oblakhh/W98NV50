@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vbetest.c - drv16/vbe.c's mode enumeration from a Win16 app, i.e. the
  * same 16-bit protected-mode context nv50.drv runs in: INT 10h 4F00/4F01

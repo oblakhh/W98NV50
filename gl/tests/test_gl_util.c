@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_util.c - gl/util.c: the log formatter, the float maths without
  * libm against libm, GL's integer-to-float conversions (table 2.6). */
 #include "gltest.h"

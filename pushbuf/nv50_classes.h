@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nv50_classes.h - object classes, RAMHT handles and the composite method
  * values the shared code emits. Method offsets and fields come from the

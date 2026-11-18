@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_bios.c - the VBIOS tables and init-script interpreter (core/bios)
  * against the fake BAR0.
  *

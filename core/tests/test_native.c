@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_native.c - the native display path behind the api.h calls
  * (core/disp/native.c, modesetting M7) over the fake OS layer: the API v4

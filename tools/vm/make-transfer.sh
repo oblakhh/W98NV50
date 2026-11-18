@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # make-transfer.sh - create the VM disks (once).
 #
 # The transfer disk gets an MBR with one FAT32 (LBA, type 0x0c) partition at

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ra.c - register allocation over the scalar LIR.
  *

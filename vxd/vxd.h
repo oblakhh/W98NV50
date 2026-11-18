@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vxd.h - declarations shared by the nv50core.vxd sources (not an ABI;
  * the ABI is core/include/nv50core/api.h).

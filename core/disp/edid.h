@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * edid.h - EDID 1.x: identity, the preferred detailed timing (modeset M6,
  * docs/plans/modeset-plan.md) and the screen's declared capabilities (the

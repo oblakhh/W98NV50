@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_internal.c - the HAL's internal programs (frontend/internal.c):
  * both compile and link; the code of the 16-bit Z conversion has a mul

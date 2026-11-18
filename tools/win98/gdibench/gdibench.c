@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gdibench.c - times the GDI operations a Win98 desktop is made of, with
  * nv50.drv's GPU drawing on and off (drv16/README.md D3 "desktop visibly

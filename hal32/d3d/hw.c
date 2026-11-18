@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * hw.c - the 3D engine for Direct3D (hal32/README.md D1).
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_d3dtok.c - checks every constant mirrored in shader/frontend/d3dtok.h
  * against MinGW-w64's d3d9types.h, using the MinGW compiler itself: a C

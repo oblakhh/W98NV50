@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """
 test_gen_regs.py - unit tests for gen_regs.py on small synthetic rnndb
 files: rnn.c variant semantics, emission of arrays/stripes/groups/fields,

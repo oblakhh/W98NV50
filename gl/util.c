@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * util.c - logging, memory, errors and float maths for gl/ (gl_int.h).
  *

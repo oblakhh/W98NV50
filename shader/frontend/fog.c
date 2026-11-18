@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * fog.c - the fixed-function fog stage as IR: the fog factor f from the
  * fog mode and its blend into the colour, rgb = f * rgb + (1 - f) * fog

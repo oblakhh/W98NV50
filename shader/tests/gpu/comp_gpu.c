@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * comp_gpu.c - see comp_gpu.h (docs/plans/fsaa-compression-plan.md C2).
  *

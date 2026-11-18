@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_light.c - lighting (GL 1.1 section 2.13; phase 8 steps G12 and
  * G21) on the host:
  *   - the state of glLight, glLightModel, glMaterial, glColorMaterial:

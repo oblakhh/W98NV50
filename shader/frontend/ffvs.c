@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ffvs.c - fixed-function vertex program generator: struct ffvs_key ->
  * IR module (DESIGN.md "Shader pipeline", "Fixed-function keys",

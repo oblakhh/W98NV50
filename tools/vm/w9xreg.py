@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """w9xreg.py - read a Windows 9x registry file (SYSTEM.DAT / USER.DAT) on the host.
 
     w9xreg.py FILE [SUBSTRING]

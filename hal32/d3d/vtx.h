@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vtx.h - vertex copies into the ring (draw.c): an SSE2 copy, and the
  * copies of one DrawPrimitives2 call that later draws of the same call

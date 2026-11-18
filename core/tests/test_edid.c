@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_edid.c - the screens' declared capabilities (core/disp/edid.c
  * nv50_edid_caps_parse / nv50_edid_check, docs/display-policy.md "What a

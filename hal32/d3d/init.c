@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * init.c - Direct3D in DDHALINFO and GetDriverInfo (hal32/README.md D0).
  *

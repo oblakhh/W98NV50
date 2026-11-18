@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_chanown.c - the channels of a destroyed process (api.h CHAN_OWN,
  * core/owner.c, fifo.c nv50_chan_gpu_idle; docs/plans/opengl-plan.md step

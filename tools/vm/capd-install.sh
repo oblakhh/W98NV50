@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # capd-install.sh [--remove] - run tools/vm/capd.py as a systemd user service
 # (nvlegacy-capd.service) from login, so the capture card's stream is always
 # open (the dongle answers DDC only then) and capview.sh / capshot.py are

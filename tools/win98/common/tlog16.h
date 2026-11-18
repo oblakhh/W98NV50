@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tlog16.h - common/tlog.h for the Win16 test tools (Open Watcom, small
  * model): their result lines go where nv50.drv's go (api.h "log";

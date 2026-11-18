@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * scenes.c - see scenes.h. GL 1.1 references are to the specification's
  * sections ("2.6.1"); hardware facts the models rely on are cited from

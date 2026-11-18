@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """drv16_layout_check.py - compare drv16/ddi16's headers with vmdisp9x's DDK headers.
 
 Run from the repository root (make drv16-check does). nv50.drv's 16-bit DDI

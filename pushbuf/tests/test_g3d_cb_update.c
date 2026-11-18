@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_g3d_cb_update.c - g3d_cb_update, the constant upload sent as a
  * difference (2026-11-09): a model of the four buffers runs the CB_ADDR /
  * CB_DATA methods each upload emits, and after every upload of a random

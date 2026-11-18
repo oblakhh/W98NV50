@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * handoff16.c - ddhandoff9x.h as the 16-bit display driver sees it.
  *

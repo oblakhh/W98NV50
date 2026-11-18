@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """capshot.py - one frame of the GTS 250's output from the USB capture card, as a PNG.
 
     capshot.py OUT.png [--dev /dev/videoN] [--skip N] [--raw]

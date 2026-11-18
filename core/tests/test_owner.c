@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_owner.c - the buffers of a destroyed process (core/owner.c, BO_OWN
  * and BO_STATS in api.h; the VxD's Destroy_Process in vxd/process.c), no

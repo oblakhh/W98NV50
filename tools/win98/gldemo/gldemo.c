@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gldemo.c - a small visible OpenGL program that does what a game does
  * with its window and the display (docs/plans/opengl-plan.md steps G6 and

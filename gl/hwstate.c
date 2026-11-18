@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * hwstate.c - GL state to the 3D class (docs/plans/opengl-plan.md 4.5),
  * each sequence checked against Mesa's nv50 driver (rule 5): the

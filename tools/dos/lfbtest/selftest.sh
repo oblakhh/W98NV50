@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # selftest.sh - LFBTEST.EXE under FreeDOS in a throwaway QEMU with QEMU's own
 # VGA (-vga std: Bochs VBE, linear framebuffer at its PCI BAR). No card, no
 # Windows VM, no disk image of ours: it checks the program (DPMI, VBE mode

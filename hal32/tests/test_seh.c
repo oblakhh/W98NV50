@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_seh.c - hal32/seh.h, the handler's stage machine, with fake hooks
  * and fake exception records: the order of the stages, the re-entry after

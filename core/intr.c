@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * intr.c - PMC, the FB (VM fault) subdev, interrupt dispatch and decoding,
  * hang diagnostics, and small helpers.

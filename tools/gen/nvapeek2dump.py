@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """nvapeek2dump.py - convert envytools nvapeek output to `nv50tool dump` format.
 
     nvapeek2dump.py convert RAW > dump.txt

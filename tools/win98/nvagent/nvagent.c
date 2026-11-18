@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvagent.exe - remote control agent for a Windows 98 test PC.
  *

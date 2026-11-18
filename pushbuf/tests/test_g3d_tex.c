@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_g3d_tex.c - pushbuf/g3d_tex.c against Mesa's nv50 driver, restated
  * here in Mesa's own structure (rule 5; ref/mesa/src/gallium/drivers/
  * nouveau/nv50, read 2026-11-15):

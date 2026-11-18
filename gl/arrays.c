@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * arrays.c - vertex arrays (GL 1.1 2.8; docs/plans/opengl-plan.md 4.5,
  * step G8): the client arrays and their state, glArrayElement,

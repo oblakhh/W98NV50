@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gl_ref.c - the conformance scenes of gl/tests/scenes.c on the host's own
  * OpenGL, Mesa's software rasteriser (llvmpipe), as a check of the

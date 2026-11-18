@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * hown.h - whose a surface handle entry is (context.c), as two rules free
  * of Windows types, so hal32/tests/test_hown.c checks them on Linux.

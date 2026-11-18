@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * therm.c - temperature and PWM fan control, ported from nouveau for G92
  * (nvkm/engine/device/base.c nv92_chipset: g84_therm, nv50_gpio).

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * nvvxd.h - nv50.drv's calls into nv50core.vxd through its protected-mode
  * API entry (core/include/nv50core/api.h "16-bit callers"; proven by

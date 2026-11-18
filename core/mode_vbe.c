@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * mode_vbe.c - the api.h display calls: the VBE-backed implementation
  * (phase 2: the picture the VBIOS's 4F02 set, moved through the VGA CRTC

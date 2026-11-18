@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * g3d.h - NV84_3D (G84_3D, class 0x8297) method sequences shared by the
  * Direct3D HAL (hal32/d3d) and the Linux shader runner

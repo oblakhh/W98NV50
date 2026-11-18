@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gl_int.h - gl/'s internal structures (docs/plans/opengl-plan.md 4.3-4.7).
  *

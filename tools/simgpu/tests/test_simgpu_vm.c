@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_simgpu_vm.c - DMA objects, page tables (4K/64K pages, contig
  * blocks, sysram targets), faults and their PFB record, stale TLBs until
  * a flush, and the BAR1/BAR3 CPU windows. Uses the model's internal

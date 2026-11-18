@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_state.c - the state tracker: GL 1.1's initial values and errors
  * through glGet, and what the emitters send for each state (decoded from
  * the fake channel): the viewport transform with the y flip and GL's clip

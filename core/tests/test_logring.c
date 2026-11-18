@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_logring.c - the VxD's log ring (core/logring.c): stamps, lines in
  * pieces, overwriting whole lines, readers that fall behind or come from
  * another ring, clear, position wrap at 2^32; and the LOG_* layouts of

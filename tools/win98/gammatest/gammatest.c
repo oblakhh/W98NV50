@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gammatest.c - the display's gamma ramp through every Win98 API that sets
  * one (hal32/README.md "Gamma", api.h GAMMA_*).

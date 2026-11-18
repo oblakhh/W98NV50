@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_interp.c - interpreter semantics not reachable from sm1 bytecode
  * (structured control flow, predication, sm2/sm3 macro ops), the

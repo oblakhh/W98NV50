@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """mmt2trace.py - MMIO traces in one comparable format.
 
 Turns a kernel mmiotrace of nouveau (raw, or decoded by envytools' demmio)

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * fifo.c - PFIFO, the run list, IB-mode channels, RAMHT and DMA objects.
  *

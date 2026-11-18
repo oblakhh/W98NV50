@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * draw.c - drawing with the fixed-function programs (hal32/README.md D2).
  *

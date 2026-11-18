@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * dp2.c - DrawPrimitives2 and the other per-context calls (hal32/README.md
  * D0: walk and log the token stream, draw nothing).

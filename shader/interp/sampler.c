@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * sampler.c - software texture sampler for the interpreter: 2D, cube and
  * volume, point and bilinear/trilinear-in-3D filtering, wrap / clamp /

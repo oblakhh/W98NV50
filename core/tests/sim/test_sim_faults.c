@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_sim_faults.c - integration: deliberate errors against simgpu, to
  * exercise the interrupt ports (intr.c: nv04_fifo_intr, nv50_gr_intr /

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * blt.c - nv50hal.dll's DirectDraw channel and Blt on the 2D engine
  * (hal32/README.md H2).

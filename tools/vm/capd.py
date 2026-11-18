@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """capd.py - keep the capture card's stream open and share it.
 
     capd.py [--dev /dev/video0] [--dir DIR]

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * zconv_gpu.h - the 16-bit Z buffer lock's conversion on the card
  * (`build/shader-gpu zconv`, hal32/d3d/shadow.c zeta_resolve): a

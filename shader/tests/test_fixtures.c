@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_fixtures.c - runs every .txt test case in shader/tests/fixtures:
  * assemble (tools/gen/d3dasm) -> sh_parse_tokens -> sh_interp_run, and

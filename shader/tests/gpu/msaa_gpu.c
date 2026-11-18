@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * msaa_gpu.c - see msaa_gpu.h (docs/plans/fsaa-plan.md F1, section 5). What it
  * measures, per level 2x / 4x / 8x on a 64x64 BGRA8 target:

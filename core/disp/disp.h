@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * disp.h - the native display engine (PDISPLAY, EVO) for modesetting
  * M3/M4 (docs/plans/modeset-plan.md): the EVO core channel, the supervisor

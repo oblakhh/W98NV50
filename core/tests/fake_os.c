@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fake_os.c - see fake_os.h. Linux host only. */
 #include "os/os.h"
 #include "fake_os.h"

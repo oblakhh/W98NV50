@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """watcom_check.py - keep the Open Watcom facts in docs/toolchain.md true.
 
 Run from the repository root (make watcom-check does). Steps:
@@ -132,7 +133,7 @@ def check_probes(env):
     probes = sorted((ROOT / "tools/gen/watcom_probes").glob("*.c"))
     configs = {"vxd": ("wcc386", VXD_FLAGS), "drv16": ("wcc", DRV16_FLAGS)}
     for p in probes:
-        head = p.read_text().split("*/", 1)[0]
+        head = re.sub(r"^/\* SPDX-License-Identifier: [^*]*\*/\n", "", p.read_text()).split("*/", 1)[0]
         em = re.search(r"expect:\s*vxd=(ok|fail)\s+drv16=(ok|fail)", head)
         if not em:
             fail(f"{p.name}: no 'expect: vxd=.. drv16=..' line")

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * d3dasm.c - small D3D shader assembler for the shader tests. See d3dasm.h
  * for the syntax. Linux / test only: uses the C library freely.

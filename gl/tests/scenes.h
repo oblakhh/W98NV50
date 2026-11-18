@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * scenes.h - the GL conformance scenes (docs/plans/opengl-plan.md section
  * 6), shared by the card runner (tools/linux/gl-gpu, G1) and the guest

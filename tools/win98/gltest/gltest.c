@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gltest.c - the guest's OpenGL conformance test (docs/plans/opengl-plan.md
  * section 6, step G2): the scenes of gl/tests/scenes.c, which build/gl-gpu

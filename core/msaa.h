@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * msaa.h - the multisampling model (docs/plans/fsaa-plan.md, T10): how a
  * multisampled surface is laid out on the G92, the PTE kinds and the 3D

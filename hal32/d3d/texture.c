@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * texture.c - textures for the 3D engine (hal32/README.md D3).
  *

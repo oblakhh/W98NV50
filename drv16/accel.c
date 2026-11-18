@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * accel.c - nv50.drv's GDI channel (drv16/README.md D2/D3).
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* sim_os.h - test hooks of the simgpu OS layer (core/os/sim_os.c). Linux only. */
 #ifndef NV50_SIM_OS_H
 #define NV50_SIM_OS_H

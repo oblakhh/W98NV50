@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * prof.c - the HAL's profile (prof.h): accumulators, the rdtsc clock
  * calibrated once against QueryPerformanceCounter, the summary blocks.

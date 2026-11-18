@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * gltest.h - shared by gl/'s host tests: a check macro and a context over
  * the fake OS layer (fake.h) with a current drawable.

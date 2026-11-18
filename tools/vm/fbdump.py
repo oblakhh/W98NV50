@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """fbdump.py - read a surface out of the running guest as a PNG, exactly.
 
     fbdump.py [--sock PATH] ADDR WIDTH HEIGHT PITCH BPP OUT.png

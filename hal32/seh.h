@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * seh.h - the structured-exception frame around every HAL entry point
  * (stabilisation item 12, docs/plans/seh-plan.md section 5): the guard

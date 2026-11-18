@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * flip.c - nv50hal.dll's flips and vertical blank (hal32/README.md H3).
  *

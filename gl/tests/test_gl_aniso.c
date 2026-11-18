@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_aniso.c - GL_EXT_texture_filter_anisotropic (phase 8 step G10)
  * and glGetTexParameter on the host:
  *   - the parameter's state per texture (1 by default, below 1

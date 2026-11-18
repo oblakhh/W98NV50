@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * g3d_tex.h - textures for the NV84 3D engine (G84_3D, class 0x8297):
  * the block-linear layout of a 2D or cube mip chain, TIC entries (the

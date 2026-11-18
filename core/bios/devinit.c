@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * devinit.c - what the VBIOS scripts need from the card, and the POST
  * sequence (bios.h). Ports: engine/disp/vga.c (NV50+ paths), devinit/

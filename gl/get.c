@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * get.c - glGetBooleanv/Integerv/Floatv/Doublev for the state gl/ keeps
  * (GL 1.1 6.1.2 for the conversions). Limits come from caps.c (rule 1),

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * modlist.exe - the 32-bit modules each running process has loaded, with
  * their base and size: what the addresses of a profile are

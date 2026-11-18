@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * settings.h - the driver's user settings (docs/plans/drivertab-plan.md T0): the
  * defaults, the clamps, their registry form (T2), and what the vsync and

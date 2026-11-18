@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ff_gpu.c - the fixed-function suite on the card (README.md S4): test_ff.c
  * (the Windows results recorded in Wine's d3d9 / ddraw tests, the

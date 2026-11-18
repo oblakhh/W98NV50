@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fixtures_gpu.h - the fixture harness on the card (fixtures_gpu.c) */
 #ifndef NV50_FIXTURES_GPU_H
 #define NV50_FIXTURES_GPU_H

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * matrix.c - the matrix stacks (GL 1.1 2.10.2; docs/plans/opengl-plan.md
  * 4.5): MODELVIEW 32 deep, PROJECTION 2, TEXTURE 2 (GL 1.1's minimums,

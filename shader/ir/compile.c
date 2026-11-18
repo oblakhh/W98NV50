@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * compile.c - the public compile entry points (shader.h) and diagnostics.
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * pciset.c - write PCI configuration registers from DOS, like Linux's setpci.
  *

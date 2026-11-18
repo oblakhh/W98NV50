@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * edid.c - EDID block 0 parsing and the I2C read (edid.h).
  *

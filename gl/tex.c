@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * tex.c - textures (GL 1.1 3.8; docs/plans/opengl-plan.md 4.5, step G5):
  * texture objects by name, their images and parameters, the texture

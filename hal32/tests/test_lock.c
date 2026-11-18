@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_lock.c - hal32/lock.h, the HAL lock, with pthreads and fake hooks:
  * exclusion (4 threads and a counter), nesting, the abandon rule, a dead

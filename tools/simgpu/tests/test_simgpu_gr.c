@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_simgpu_gr.c - PGRAPH: ctxprog upload, engine context checks,
  * notifiers, M2MF copies, 2D fills and blits (pixel results), the 3D
  * query fence, PGRAPH interrupts and traps. */

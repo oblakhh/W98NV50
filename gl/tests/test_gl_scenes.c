@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_scenes.c - the card's scenes (scenes.c) through gl/ on the host,
  * over the fake channel that only clears and copies: the scenes that
  * consist of clears and read-backs must pass here as on the card, every

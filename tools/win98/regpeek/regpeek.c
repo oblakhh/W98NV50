@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * regpeek.exe - read card registers through the installed nv50core.vxd's
  * read-only REG_PEEK (api.h), from a running Windows: for looking at the

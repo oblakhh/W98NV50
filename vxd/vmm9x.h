@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * vmm9x.h - the part of the Windows 9x VMM interface nv50core.vxd uses.
  *

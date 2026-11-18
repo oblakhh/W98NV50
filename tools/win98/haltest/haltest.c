@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * haltest.c - nv50hal.dll from several processes at once: the HAL lock
  * (stabilisation item 11, docs/plans/hal-lock-plan.md section 8).

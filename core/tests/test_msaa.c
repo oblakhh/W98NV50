@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_msaa.c - the multisampling model (core/msaa.c) against Mesa's nv50
  * driver (docs/plans/fsaa-plan.md 1.1-1.5): levels, block shifts and modes,
  * the PTE kinds, surface sizes, the sample positions, the triangle

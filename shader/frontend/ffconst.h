@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * ffconst.h - constant layout of the fixed-function programs.
  *

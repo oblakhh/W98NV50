@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * i2c.h - the NV50 bit-banged I2C ports (PNVIO), nvkm/subdev/i2c/busnv50.c
  * over the bit algorithm of nvkm/subdev/i2c/bit.c. Used by the VBIOS

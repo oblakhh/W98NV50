@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* expect: vxd=ok drv16=ok -- local aggregates may use designators, casts, sizeof and &static: all constant */
 struct reg { unsigned long offset, value; };
 struct s { int a; };

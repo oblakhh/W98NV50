@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_robust.c - the front end must never crash on garbage and must
  * always explain a rejection: targeted malformed streams, then a

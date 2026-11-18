@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_swap.c - the present path's parts in gl/ on the host (plan 4.5,
  * 4.6; steps G6 and G7): glDrawBuffer(GL_FRONT) hands the drawable to the
  * shell at glFlush and glFinish, once for each picture; WGL_EXT_swap_control's

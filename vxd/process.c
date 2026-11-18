@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * process.c - the Win32 processes Windows has running, for BO_OWN and
  * CHAN_OWN (api.h) and the reclaim of what a destroyed one owned

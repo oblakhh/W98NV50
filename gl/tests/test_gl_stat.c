@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_stat.c - the statistics a context's last log lines give
  * (docs/plans/gl-perf-plan.md GP0): the bytes really copied into the
  * vertex ring (raw, converted, locked, immediate) against what each draw

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_texmap.c - the texture layout, TIC and TSC words of
  * hal32/d3d/texture.c before and after step G3 of the OpenGL phase moved

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * crt.c - the few C library functions the shader compiler (shader/ir,
  * shader/frontend, shader/backend/nv50) needs inside nv50hal.dll, which

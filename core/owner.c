@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * owner.c - what a dead process left behind (Win98 games crash).
  *

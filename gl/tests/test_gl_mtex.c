@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* test_gl_mtex.c - the second texture unit (GL_ARB_multitexture) and the
  * user clip planes on the host:
  *   - the state each unit has of its own (binding, environment mode and

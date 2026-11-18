@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * test_vtx.c - hal32/d3d/vtx.h: the SSE2 vertex copy at every length and
  * alignment (nothing written outside [dst, dst + n)), and the per-call
