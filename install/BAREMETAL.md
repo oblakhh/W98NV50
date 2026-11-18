@@ -101,13 +101,16 @@ the SSD mounted on Linux while Windows is off). What is in it:
 | File | What |
 | --- | --- |
 | `NV50.INF` | the driver's INF, for Display Properties |
-| `NV50.DRV`, `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL` | the driver: display driver, the GPU owner (loads at boot), DirectDraw/Direct3D, the GeForce tab, OpenGL (in development: the INF registers it; `regedit /s` of a file with `"NV50GL"=-` under `OpenGLDrivers` takes it out again) |
+| `NV50.DRV`, `NV50CORE.VXD`, `NV50HAL.DLL`, `NV50CPL.DLL`, `NV50GL.DLL` | the driver: display driver, the GPU owner (loads at boot), DirectDraw/Direct3D, the GeForce tab, OpenGL (the INF registers it as the system's OpenGL driver) |
 | `NVLOG.EXE` | gets the driver's log into `C:\NVLOG.TXT` (section 6) |
 | `NVSET.EXE` | the driver's settings from the command line (`nvset` shows them) |
 | `INSTALL.BAT` | copies newer driver files over an installed driver (section 9) |
 | `VGAMODE.REG`, `VGAMODE.BAT` | make Windows start on its plain 16-colour VGA driver next time (section 8) |
 | `NV50MODE.REG`, `NV50MODE.BAT` | make Windows start on this driver again next time (section 8) |
 | `LOGCOM1.REG`, `LOGAUTO.REG` | the log on COM1 too, for a null-modem cable / back to normal (section 7) |
+| `REMOVE.REG` | after going back to the standard VGA driver: takes out the OpenGL entry, the tab's registration and the driver's settings (section 8) |
+| `NVAGENT.EXE` | the network agent for remote test sessions (section 7a); not part of the driver |
+| `BENCH\` | test programs (`DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, ...; section 6) and the DOS tools of sections 2 and 6 |
 | `README.TXT` | this guide |
 | `VERSION.TXT` | which build this is: please mention it in reports |
 
@@ -122,12 +125,20 @@ driver.)
    card > Driver > Update Driver opens the same wizard.)
 2. Next > **"Display a list of all the drivers in a specific location, so
    you can select the driver you want"** > Next > **Have Disk...** >
-   Browse to `C:\NVLEGACY` > OK.
-3. Pick **"NVIDIA GeForce GTS 250 (nvlegacy)"** > Next. If Windows warns
-   that the driver was not written for this hardware or asks whether to
-   keep a newer file, answer so that our files are used. If it asks for
-   the "nvlegacy display driver disk", point it at `C:\NVLEGACY`.
-4. Finish, and let Windows restart.
+   type `C:\NVLEGACY` (or Browse to it) > OK.
+3. A "Select Device" window lists **"NVIDIA GeForce GTS 250
+   (nvlegacy)"**: OK. Back in the wizard ("Location of driver:
+   `C:\NVLEGACY\NV50.INF`"): Next; Windows copies the files. If Windows
+   warns that the driver was not written for this hardware or asks
+   whether to keep a newer file, answer so that our files are used. If it
+   asks for the "nvlegacy display driver disk", point it at
+   `C:\NVLEGACY`.
+4. Finish. The adapter page now names the GeForce: **Close**, and
+   **Close** Display Properties. Only then Windows asks to restart: **Yes**.
+
+Checked on a fresh Windows 98 SE with DirectX 9.0c and VBEMP, in the VM
+(2026-11-18, docs/testing.md "Fresh install"): exactly these steps, no
+other question on the way.
 
 If the model is not offered: the INF knows only the PCI id
 `VEN_10DE&DEV_0615` (the GTS 250 of the VM). A card with another id
@@ -138,14 +149,18 @@ needs that id added to `[Models]` in `NV50.INF`; tell me the id
 ## 5. The first start
 
 - The boot screens come from the card's own BIOS as before. Windows'
-  start logo, then the desktop **at 640x480, True Color** (what the INF
-  starts with). If you have two screens connected, the one on the card's
-  port 1 is the primary; with one screen, that one.
+  start logo, then the desktop: in the resolution and colours you had
+  before when the driver offers them (from VBEMP at 1024x768 True Color
+  it came up at 1024x768 True Color), otherwise **at 640x480, True
+  Color** (what the INF starts with). If you have two screens connected,
+  the one on the card's port 1 is the primary; with one screen, that one.
 - Pick your resolution and refresh rate in Display Properties > Settings
   (and Advanced > Adapter for the refresh). The lists only offer what
   your screen says it can take (its EDID); a screen without EDID gets at
   most 1024x768 at 60 Hz. A digital (DVI) screen always runs at its own
-  native timing and the desktop is placed into it (centred by default).
+  native timing and the desktop is placed into it (centred by default);
+  its refresh list on the Adapter page then shows only "Optimal" and
+  "Adapter default".
 - **The GeForce tab:** Display Properties > Settings > Advanced... >
   **GeForce**. Display: which port is the primary screen, the same
   picture on a second screen, scaling for digital screens (centred,
@@ -191,7 +206,7 @@ before you restart:
 Lines in `[E]`, `[W]`, `[I]` come from the VxD (the GPU owner), lines
 starting `nv50drv:` from the display driver, `nv50hal:` from DirectDraw/
 Direct3D. `NVSET` and the test programs you may be asked to run
-(`ddtest`, `d3dtest`, `d3d8test`, `gdibench`, ...) put their result lines
+(`ddtest`, `d3dtest`, `d3d8test`, `gltest`, `gdibench`, ...) put their result lines
 into the same buffer, starting with their name (`nvset:`, `ddtest:`, ...),
 so the same `NVLOG` afterwards collects them too. If nvlog says
 "nv50core.vxd is not loaded", the driver did not start at all in this
@@ -295,11 +310,24 @@ The driver is still installed. In that state:
 Settings > Advanced... > Adapter > Change... > Next > "Display a list of
 all the drivers in a specific location..." > Next > **Show all hardware**
 > Manufacturers: **(Standard display types)** > Models: **Standard PCI
-Graphics Adapter (VGA)** > Next, restart. This works in Safe mode too. (Or
-your VBEMP disk the same way, with Have Disk.) Windows keeps a copy of our
-INF in `C:\WINDOWS\INF\OTHER` (a name with "nvlegacy" in it **(not sure**
-of the exact name**)**); delete it if Windows should stop offering the
-driver.
+Graphics Adapter (VGA)** > Next > Finish > Close > Close, and **Yes** to
+the restart. Windows comes back in 640x480 with 16 colours on its VGA
+driver; nvlegacy's VxD no longer loads. This works in Safe mode too. (Or
+your VBEMP disk the same way, with Have Disk; VBEMP is also in the list
+under "Show compatible hardware" if it was installed before.) Checked in
+the VM on 2026-11-18.
+
+What Windows leaves behind, none of it in use any more:
+
+- the files `NV50*.*` in `C:\WINDOWS\SYSTEM` (delete them after the
+  restart if you like);
+- our INF as `C:\WINDOWS\INF\OTHER\nvlegacyNV50.INF`: delete it if
+  Windows should stop offering the driver;
+- the OpenGL entry, the GeForce tab's registration and the driver's
+  settings (`HKEY_LOCAL_MACHINE\Software\nvlegacy`): double-click
+  `C:\NVLEGACY\REMOVE.REG` (Yes, OK). Harmless if left: Windows' own
+  OpenGL asks the display driver which OpenGL driver to use, and the VGA
+  driver names none.
 
 ## 9. Updating to a newer build
 

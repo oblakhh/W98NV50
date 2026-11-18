@@ -25,6 +25,11 @@
   nv50.drv).
 - `logcom1.reg` / `logauto.reg`: `LogTo` (api.h "log") 7, the whole log on
   COM1 as well, or 0, automatic.
+- `remove.reg`: for after the switch back to the standard VGA driver
+  (BAREMETAL.md section 8): deletes what the INF wrote outside the
+  adapter's key and Windows keeps (the `OpenGLDrivers` value, the tab's
+  CLSID) and the driver's settings key. Win98's REGEDIT takes its `;`
+  comment lines and the `"NV50GL"=-` value deletion (checked 2026-11-18).
 
 **Known issue: a failed display start leaves Windows on vga.drv.** When
 nv50.drv fails to start once, Windows switches the colour depth to 16

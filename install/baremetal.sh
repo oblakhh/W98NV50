@@ -36,7 +36,7 @@ bin $B/nvset/nvset.exe      NVSET.EXE
 bin $B/nvagent/nvagent.exe  NVAGENT.EXE
 # the test programs (their lines go into the log ring on a PC; NVLOG collects them)
 mkdir -p "$K/BENCH"
-for t in ddtest d3dtest d3d8test gdibench dispprobe xmmtest glprobe regpeek; do
+for t in ddtest d3dtest d3d8test gltest gdibench dispprobe xmmtest glprobe regpeek; do
   T=$(echo $t | tr a-z A-Z)
   bin $B/$t/$t.exe BENCH/$T.EXE
 done
@@ -64,6 +64,7 @@ txt install/vgamode.bat     VGAMODE.BAT
 txt install/nv50mode.bat    NV50MODE.BAT
 txt install/logcom1.reg     LOGCOM1.REG
 txt install/logauto.reg     LOGAUTO.REG
+txt install/remove.reg      REMOVE.REG
 txt install/BAREMETAL.md    README.TXT
 {
   printf 'nvlegacy bare-metal kit, built %s\n' "$(date '+%Y-%m-%d %H:%M')"
