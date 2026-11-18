@@ -269,6 +269,27 @@ u32 vxd_ioctl(struct vxd_state *v, struct dioc_params *p)
         return reply(p, &out, sizeof out);
     }
 
+    /* API 9 (no bump): the ports looked at again (the tab when it is shown,
+     * nv50.drv on the settings escape); a line only when something changed
+     * (native.c logs it) */
+    case NV50_IOCTL_DISP_RESCAN: {
+        struct nv50_disp_rescan_out out;
+        u32 t = 0;
+        if ((r = ensure_ready(v)) != NV50_OK) return win32_error(r);
+        /* RescanTest (a DWORD beside DispTest, read at every rescan): port
+         * 2's DAC load test answers this value, so a VM without a second
+         * screen can plug one in (1: a screen without EDID; 0: the DAC's
+         * own answer again) */
+        if (vxd_reg_number("RescanTest", &t)) t = 0;
+        if (t != nv50_native_hooks.load[1]) {
+            os_warn("native: RescanTest %u: TEST HOOK: port 2's load test answers %u from now on", t, t);
+            nv50_native_hooks.load[1] = t;
+        }
+        r = nv50_disp_rescan(c, &out);
+        if (r != NV50_OK) return win32_error(r);
+        return reply(p, &out, sizeof out);
+    }
+
     /* API 9: the tab's "Identify ports" (on, then off 3 s later) */
     case NV50_IOCTL_DISP_IDENTIFY: {
         struct nv50_disp_identify_in in;
@@ -524,6 +545,7 @@ nv_bool vxd_ioctl_sizes(u32 code, u32 *in_size, u32 *out_size)
     case NV50_IOCTL_FENCE_WAIT:   i = sizeof(struct nv50_fence_wait_in); o = sizeof(struct nv50_fence_wait_out); break;
     case NV50_IOCTL_MODE_LIST:    i = sizeof(struct nv50_mode_list_in); o = sizeof(struct nv50_mode_list_out); break;
     case NV50_IOCTL_DISP_PORTS:   o = sizeof(struct nv50_disp_ports_out); break;
+    case NV50_IOCTL_DISP_RESCAN:  o = sizeof(struct nv50_disp_rescan_out); break;
     case NV50_IOCTL_DISP_IDENTIFY: i = sizeof(struct nv50_disp_identify_in); break;
     case NV50_IOCTL_MODE_SET:     i = sizeof(struct nv50_mode_set_in); o = sizeof(struct nv50_mode_set_out); break;
     case NV50_IOCTL_MODE_RELEASE: i = sizeof(struct nv50_mode_release_in); break;
