@@ -30,13 +30,28 @@ deletions that documentation work must not make on its own.
 
 ## The first release, 0.9.0: the user side (2026-11-18)
 
+- **The public name is nv50-legacy** (the owner, 2026-11-18). It is in
+  `LICENSE` ("the nv50-legacy contributors"), the titles and text of
+  `README.md`, `RELEASE-NOTES.md`, the kit's `README.TXT` and `GUIDE.TXT`,
+  the kit's zip (`nv50-legacy-0.9.0.zip`) and `VERSION.TXT`, the About
+  box, nvlog's header, `GL_VENDOR`, `GL_RENDERER` and `GL_VERSION`
+  (`1.1.0 nv50-legacy 0.9.0`), the INF's provider, manufacturer, disk and
+  model strings (the model is "NVIDIA GeForce GTS 250 (nv50-legacy)") and
+  the version resources' company and product names. The internal names
+  stay `nvlegacy` so that installed drivers and the tools keep working:
+  the repository and its folder, file names, the registry key
+  `Software\nvlegacy\nv50` and its values, the VxD's device name,
+  `C:\NVLEGACY`, script names and code identifiers. The developer
+  documents under `docs/` keep "nvlegacy" where they name the repository
+  or the folder (build.md "The version").
+
 - **One version source**: `core/include/nv50core/version.h` (0.9.0).
   The VxD's first log line and DDB version, the version resources of
   `nv50.drv` (was 4.0.2.0, "nvlegacy phase 2"), `nv50hal.dll`,
   `nv50gl.dll` and `nv50cpl.dll` (the last three new), the first log
   lines of nv50.drv, the HAL, the ICD and the tab, the tab's About box,
-  OpenGL's `GL_VERSION` (`1.1.0 nvlegacy 0.9.0`, was `1.1.0 dev`),
-  nvlog's file header and the kit (`VERSION.TXT`, `nvlegacy-0.9.0.zip`)
+  OpenGL's `GL_VERSION` (`1.1.0 nv50-legacy 0.9.0`, was `1.1.0 dev`),
+  nvlog's file header and the kit (`VERSION.TXT`, `nv50-legacy-0.9.0.zip`)
   take it from there; the INF's `DriverVer` (`11/18/2026,0.9.0.0`, was
   0.2.0.0) and the top of the four user documents are checked against
   it in `make test` (`tools/gen/check_version.py`; build.md "The
@@ -56,22 +71,25 @@ deletions that documentation work must not make on its own.
   public kit, the rest as revised after the fresh-install test),
   `RELNOTES.TXT` and `LICENSE.TXT` are new.
 
+Decided by the owner on 2026-11-18:
+
+- **Licence**: MIT stays.
+- **The public name**: nv50-legacy (above).
+- **DirectX 9.0c stays "recommended"**, not required: the VM and the
+  fresh-install test ran 9.0c, the i3 PC 9.0a, nothing older was tried.
+- **The downgrade prompt is accepted**: `NV50.DRV`'s file version goes
+  from 4.0.2.0 to 0.9.0.0, so an INF install over an earlier development
+  build makes Windows report an older file (RELEASE-NOTES.md says to copy
+  it anyway; `INSTALL.BAT` copies without asking). The number matches the
+  release.
+
 Still for the owner before the tag (decisions this work did not make):
 
-- **DirectX 9.0c: required or recommended.** The release notes say
-  "recommended": the VM and the fresh-install test ran 9.0c, the i3 PC
-  9.0a, nothing older was tried.
 - **`NVAGENT.EXE` and `BENCH\NVINPUT.VXD` in the public kit.** The
   remote-control agent (clear text on the LAN, key file required) and
   its input VxD ship in the kit for the owner's test sessions; a public
   kit could leave them out (a `baremetal.sh` switch) or keep them with
   GUIDE.TXT section 7a's warning.
-- **The downgrade prompt**: `NV50.DRV`'s file version goes from 4.0.2.0
-  to 0.9.0.0, so an INF install over an earlier development build makes
-  Windows report an older file (RELEASE-NOTES.md says to copy it
-  anyway; `INSTALL.BAT` copies without asking). Display drivers for
-  Windows 9x often carry a 4.x file version; keeping 0.9.0.0 makes the
-  number match the release.
 - **The restart hang on the i3** is listed as a known issue with its
   cause unknown (docs/compat.md, the gate 8.5 runs); drop or reword it
   once it is understood.
@@ -79,12 +97,14 @@ Still for the owner before the tag (decisions this work did not make):
   zip is published.
 
 To check later in the VM or on the i3 (not run for this change): the
-GeForce tab's About box (the first line `nvlegacy 0.9.0: nv50core.vxd
+GeForce tab's About box (the first line `nv50-legacy 0.9.0: nv50core.vxd
 API ...` fits the box's three lines), Explorer's Properties > Version of
 the five driver files, dxdiag's display page (driver version), the first
 log lines (`nv50core.vxd 0.9.0`, `nv50.drv 0.9.0`, `nv50hal.dll 0.9.0`,
 `nv50gl.dll 0.9.0`, `nv50cpl.dll 0.9.0`), a game's console showing
-`GL_VERSION`, and an install of the kit through the INF over the current
+`GL_VERSION`, the model name "NVIDIA GeForce GTS 250 (nv50-legacy)" in
+the driver wizard and the name of the INF's copy in `INF\OTHER`, and an
+install of the kit through the INF over the current
 build (the downgrade prompt).
 
 ## For the owner
@@ -123,9 +143,11 @@ build (the downgrade prompt).
      `core/disp/README.md` and `core/tests/test_disp.c` but is not
      committed (it exists untracked in the main checkout). Commit it or
      drop the citations.
-3. **`LICENSE`** names "the nv50-9x contributors", the project's former
-   name; the top-level `Makefile`'s first line says `nv50-9x` too. Decide
-   on the name in the licence text (a legal statement, left as it is).
+3. ~~**`LICENSE`'s name**~~: done 2026-11-18 (the owner's decision: MIT
+   stays, the public name is nv50-legacy). `LICENSE` names "the
+   nv50-legacy contributors" (was "nv50-9x", the project's former name;
+   the rest of the text unchanged), and so does the top-level `Makefile`'s
+   first line.
 4. ~~**Default user name in scripts**~~: done 2026-11-14, both scripts
    refuse to run without `SUDO_USER`.
 5. ~~**Default private paths in code and code comments**~~: done

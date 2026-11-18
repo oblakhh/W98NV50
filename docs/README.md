@@ -46,7 +46,9 @@ established are in the knowledge bases, the leftovers in `open-points.md`.
 ## Release
 
 `public-release.md`: the checklist for taking the repository public, and
-what the first release (0.9.0) added on the user side. The user documents
+what the first release (0.9.0) added on the user side. The project's
+public name is nv50-legacy; the repository and the internal names stay
+nvlegacy (`build.md` "The version"). The user documents
 themselves are outside `docs/`: `README.md` (the front page, users
 first), `RELEASE-NOTES.md` (what is in the version, requirements, known
 limits and issues, tested games), `install/README.md` (the kit's

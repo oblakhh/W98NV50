@@ -164,7 +164,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | --- | --- | --- | --- | --- |
 | `README.md` | the release's short install guide (the kit's `README.TXT`), then what each file here is | current | keep | |
 | `BAREMETAL.md` | the full installation guide for a real PC; shipped as `GUIDE.TXT` | current | keep | |
-| `baremetal.sh` | `make baremetal`: the release kit and `nvlegacy-<version>.zip` | current | keep | |
+| `baremetal.sh` | `make baremetal`: the release kit and `nv50-legacy-<version>.zip` | current | keep | |
 | `install.bat` | copies the five driver files into `WINDOWS\SYSTEM` from the DOS prompt | current | keep | updates on a PC |
 | `devcopy.bat` | the dev loop's `D:\DEVCOPY.BAT` | current | keep | |
 | `nv50mode.reg`, `nv50mode.bat` | colour depth 32 at 640x480 in `Config\0001\Display\Settings` (back to nv50.drv) | current | keep | the way out of the vga.drv trap |

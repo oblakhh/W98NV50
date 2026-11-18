@@ -1,4 +1,4 @@
-# Building nvlegacy
+# Building nv50-legacy
 
 The repository builds in two halves from one top-level `Makefile`:
 
@@ -178,6 +178,22 @@ five driver binaries is absent.
 
 ## The version
 
+**The name.** The project's public name is **nv50-legacy**; the
+repository, its folder and every internal name keep the older
+**nvlegacy**, so that installed drivers and the tools keep working: the
+file names (`nv50core.vxd`, `nv50.drv`, `nv50hal.dll`, `nv50cpl.dll`,
+`nv50gl.dll`), the registry key `HKLM\Software\nvlegacy\nv50` and its
+values, the tab's `PropertySheetHandlers\nvlegacy` key, the VxD's device
+name, the kit's folder `NVLEGACY` (`C:\NVLEGACY`), script names, the
+`NVLEGACY_*` macros and other code identifiers. The public name is
+`NVLEGACY_NAME_STR` in `core/include/nv50core/version.h`; what users see
+takes it from there (the About box, `GL_VENDOR`, `GL_RENDERER`,
+`GL_VERSION`, nvlog's header, `VERSION.TXT`, the zip's name) or spells it
+as a copy that `check_version.py` checks (the INF's `Provider`, hence
+its manufacturer, disk and model names; the product names of the version
+resources; the top of the four user documents). `LICENSE` names "the
+nv50-legacy contributors".
+
 The release version (0.9.0 for the first public release) is kept in one
 place, `core/include/nv50core/version.h`: `NVLEGACY_VERSION_MAJOR`,
 `_MINOR`, `_PATCH`, `_BUILD`, the string `NVLEGACY_VERSION_STR` and the
@@ -190,14 +206,16 @@ Derived from it at build time:
 | `nv50core.vxd` | its first log line (`nv50core.vxd 0.9.0: static, api ...`) and the DDB's device version (major, minor; `vxd/vxd.h`) |
 | `nv50.drv` | its version resource (`drv16/version.h`, `res/display.rcv`; FILEVERSION 0.9.0.0, was 4.0.2.0) and `DriverInit`'s first log line |
 | `nv50hal.dll`, `nv50gl.dll`, `nv50cpl.dll` | a version resource each (`hal32/version.rc`, included by `hal32/nv50hal.rc`, `gl32/nv50gl.rc` and `tab32/nv50cpl.rc`; windres) and their first log lines (the HAL's `DLL attach`, the ICD's `loaded at`, the tab's `loaded in`) |
-| the GeForce tab | the About box's first line (`nvlegacy 0.9.0: nv50core.vxd API ...`) |
-| `nv50gl.dll` | `GL_VERSION` (`1.1.0 nvlegacy 0.9.0`, `gl/caps.c`), which games print in their console |
-| `nvlog.exe` | the header line of `NVLOG.TXT` (`... by nvlog 0.9.0`) |
-| the kit | `VERSION.TXT`'s first line and the zip's name (`install/baremetal.sh` reads the string from the header) |
+| the GeForce tab | the About box's first line (`nv50-legacy 0.9.0: nv50core.vxd API ...`) |
+| `nv50gl.dll` | `GL_VERSION` (`1.1.0 nv50-legacy 0.9.0`, `gl/caps.c`; `GL_VENDOR` `nv50-legacy`, `GL_RENDERER` `nv50-legacy GeForce GTS 250 (NV92)`), which games print in their console |
+| `nvlog.exe` | the header line of `NVLOG.TXT` (`nvlog: nv50-legacy driver log, read ... by nvlog 0.9.0`) |
+| the kit | `VERSION.TXT`'s first line (`nv50-legacy 0.9.0, built ...`) and the zip's name (`install/baremetal.sh` reads both strings from the header) |
 
 Kept as copies, because they cannot include a header, and checked
 against it by `tools/gen/check_version.py` in `make test`: the INF's
-`DriverVer` (`drv16/nv50.inf`, date and four numbers), and the version
+`DriverVer` (`drv16/nv50.inf`, date and four numbers) and `Provider`
+string, the product names in `drv16/res/display.rcv` and
+`hal32/version.rc`, and the version and the name
 named near the top of `README.md`, `RELEASE-NOTES.md`,
 `install/README.md` and `install/BAREMETAL.md`. A release changes the
 header, the INF line and those four documents together.
@@ -245,8 +263,8 @@ guide):
   (RELEASE-NOTES.md), `LICENSE.TXT` (LICENSE) with CR LF line ends, and
   `VERSION.TXT` (the release version, build time, `git rev-parse --short
   HEAD`, "with uncommitted changes" when the tree is dirty);
-- `install/out/nvlegacy-<version>.zip` (`nvlegacy-0.9.0.zip`; the
-  version from `core/include/nv50core/version.h`), the same folder (`zip`,
+- `install/out/nv50-legacy-<version>.zip` (`nv50-legacy-0.9.0.zip`; the
+  name and the version from `core/include/nv50core/version.h`), the same folder (`zip`,
   else `python3 -m zipfile`).
 
 Left out on purpose: `nvinfo` (it loads a second copy of the VxD from its

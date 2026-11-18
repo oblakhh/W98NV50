@@ -1092,7 +1092,7 @@ need it) draw right.
   `r_highQualityVideo` 1 for these), "matrox" (extensions off), "rage
   128", "rage pro", "s3 savage4", "permedia2", "riva 128", "riva tnt",
   "banshee", "voodoo3", "voodoo graphics/1 tmu/2 mb", "glzicd". The ICD's
-  renderer string, "nvlegacy GeForce GTS 250 (NV92)" (`gl/caps.c`), holds
+  renderer string, "nv50-legacy GeForce GTS 250 (NV92)" (`gl/caps.c`; "nvlegacy ..." before 2026-11-18), holds
   "geforce" and none of the others.
 - **The owner's `wolfconfig.cfg`** (written by an earlier run on some
   other driver): `r_ext_compressed_textures` 0 (the 1.41 source's default

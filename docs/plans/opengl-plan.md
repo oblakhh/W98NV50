@@ -661,8 +661,8 @@ window or size, as Direct3D's applies to the next flip chain.
   log line per entry and process (`gl: glLightfv not implemented`), so a
   program that needs more says so in `NVLOG.TXT` (hangs and gaps must be
   loud).
-- `glGetString`: `GL_VENDOR` "nvlegacy", `GL_RENDERER` "nvlegacy GeForce
-  GTS 250 (NV92)", `GL_VERSION` "1.1.0" followed by the driver's build
+- `glGetString`: `GL_VENDOR` "nv50-legacy", `GL_RENDERER` "nv50-legacy GeForce
+  GTS 250 (NV92)" ("nvlegacy" until 2026-11-18), `GL_VERSION` "1.1.0" followed by the driver's build
   id. None of the games' renderer-name checks matches (Quake 2
   `ref_gl/gl_rmain.c:1168-1190`, Quake III `code/win32/win_glimp.c:
   1398-1457`), which is the generic path in all three. The extension
