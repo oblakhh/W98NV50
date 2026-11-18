@@ -24,7 +24,7 @@
 #    since driverctl unset-override does nothing on kernel 7.0), and
 #    nvlegacy-igpu-vgamem off|on|status (likewise: the iGPU's VGA memory
 #    decode, cleared at every VM start, docs/environment.md 5.7).
-# 5. The nethid board (USB 1209:0001, pid.codes' test id) belongs to group
+# 5. The external USB keyboard and mouse (USB 1209:0001, pid.codes' test id) belongs to group
 #    nvlegacy, so QEMU (run-win98.sh VM_NETHID) can pass it to the guest.
 # 6. GNOME's mutter ignores the card's DRM device (udev tag
 #    mutter-device-ignore), so a switch back from nouveau to vfio-pci does
@@ -94,7 +94,7 @@ chmod 440 /etc/sudoers.d/nvlegacy.tmp
 visudo -cf /etc/sudoers.d/nvlegacy.tmp
 mv /etc/sudoers.d/nvlegacy.tmp /etc/sudoers.d/nvlegacy
 
-echo "== 5. nethid board (USB 1209:0001) to group nvlegacy"
+echo "== 5. external USB keyboard and mouse (USB 1209:0001) to group nvlegacy"
 echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", GROUP="nvlegacy", MODE="0660"' \
     > /etc/udev/rules.d/63-nvlegacy-nethid.rules
 udevadm control --reload

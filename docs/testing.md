@@ -787,8 +787,8 @@ By hand:
    logged address.
 
 Keys for full-screen DirectInput programs go through QEMU's `sendkey`
-(`vmctl.py keys`), the nethid board (a real USB keyboard and mouse on the
-guest's USB bus, `VM_NETHID`, environment.md 5.13; verified with
+(`vmctl.py keys`), an external USB keyboard and mouse on the
+guest's USB bus (`VM_NETHID`, environment.md 5.13; verified with
 DirectInput 2026-11-14), or nvagent with `--vxd` (nvinput.vxd); the
 agent's default `keybd_event` path does not reach DirectInput. Killing a
 full-screen DirectDraw program leaves the display on its last frame

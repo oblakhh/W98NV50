@@ -25,7 +25,7 @@ How to build them: [build.md](build.md). How to run the tests:
 | `switch-gpu.sh` | moves the card between nouveau and vfio-pci through the bind helper | current | keep | the daily switch |
 | `nvlegacy-gpu-bind` | root-owned helper: `driver_override`, unbind, `drivers_probe` for the fixed 0000:01:00.0; refuses while QEMU runs | current | keep | `driverctl unset-override` does nothing on kernel 7.0 (2026-11-07) |
 | `nvlegacy-igpu-vgamem` | root-owned helper: the iGPU's VGA memory decode (Miscellaneous Output bit 1) `off`/`on`/`status` for the fixed 0000:00:02.0, through `/dev/port`; only that bit changes | current | keep | the direct way for `igpu-vga.sh vgamem-off`; without it the write goes through the stopped VM's monitor (2026-11-14) |
-| `host-setup.sh` | root-side setup: nouveau blacklisted and out of the initramfs, driverctl's hook copied to `/etc`, `/dev/vfio` group, sudoers, the bind and iGPU helpers, the nethid board's udev rule, mutter's ignore rule | current | keep | refuses to run without `SUDO_USER` (no built-in user name) |
+| `host-setup.sh` | root-side setup: nouveau blacklisted and out of the initramfs, driverctl's hook copied to `/etc`, `/dev/vfio` group, sudoers, the bind and iGPU helpers, the udev rule of the external USB keyboard and mouse (`VM_NETHID`), mutter's ignore rule | current | keep | refuses to run without `SUDO_USER` (no built-in user name) |
 | `igpu-vga.sh` | the iGPU's PCI I/O decode off/on/status around VM runs; `vgamem-off`/`vgamem-on`: its VGA memory decode (Miscellaneous Output bit 1), written by `nvlegacy-igpu-vgamem` when installed, else through the stopped VM's monitor | current | keep | without `off` the card's option ROM never finishes (2026-11-01); without `vgamem-off` and "Init Display First: IGP" the guest's 0xA0000 accesses end in the iGPU: text modes are dots (2026-11-14) |
 | `romguard.py` | keeps the guest's video ROM shadow (0xC0000-0xCFFFF) as the POST left it: polls it through the monitor, writes it back through the gdb stub after the VDD's blank fill; started by `run-win98.sh` | current | keep until QEMU honours the read-only PAM range under KVM | 12 restores in 12 DOS-box round trips, the shutdown after them powers off (2026-11-14) |
 | `make-transfer.sh` | creates `$DISK` (8 GB qcow2) and `$TRANSFER` (2 GiB, MBR + FAT32 at 1 MiB) | current | keep | run once per setup |
@@ -321,13 +321,12 @@ limits are in `tools/remote/README.md`; in short:
   DirectX programs need the capture card; injected `keybd_event` and
   `mouse_event` input does not reach DirectInput.
 
-**The nethid board** (outside this repository) is the hardware answer to
-that last gap and the planned input path for the bare-metal PC: a
-microcontroller board that is a real USB boot keyboard and mouse, driven over
-WiFi (TCP 4242, host CLI `nethid`). `run-win98.sh` passes it to the guest
-(`VM_NETHID`, default 1; `host-setup.sh` step 5 adds its udev rule);
-verified in the VM 2026-11-14 (typing, combinations, DirectInput, exact
-`moveto`, the startup menu in boot protocol). environment.md 5.13.
+**An external USB keyboard and mouse** that the host drives (a device
+outside this repository, USB id 1209:0001) is the hardware answer to
+that last gap. `run-win98.sh` passes it to the guest (`VM_NETHID`,
+default 1; `host-setup.sh` step 5 adds its udev rule); verified in the VM
+2026-11-14 (typing, combinations, DirectInput, exact positioning, the
+startup menu in boot protocol). environment.md 5.13.
 
 **nvinput.vxd** is the software fallback: a small dynamic VxD that puts scan
 codes into VKD (`VKD_Force_Keys`) and mouse packets into VMOUSE

@@ -32,7 +32,7 @@ DCB entries 0/1, I2C 0), the EIZO on port 2 (connector 1, DCB entries
 the capture card is the card's only display the agents can see; the EIZO
 is for the owner's eyes.
 
-Reference frames for comparison come from the owner's own machine with a
+Reference frames for comparison come from another machine with a
 Radeon X800 Pro (native ps 1.4 path), which is not part of this setup
 (STATUS.md 2026-11-09).
 
@@ -578,7 +578,7 @@ and every later driver through the dev loop; a new snapshot is open
 | --- | --- | --- |
 | `VM_DISPLAY` | `none` (default), `gtk`, ... | QEMU's `-display`; without a window the VM is driven through the monitor socket |
 | `VM_INPUT` | `tablet` (default), `window`, `evdev` | how keyboard and mouse reach the guest (5.13) |
-| `VM_NETHID` | `1` (default), `0` | the nethid board (USB 1209:0001) as a USB keyboard and mouse on the guest's bus (5.13) |
+| `VM_NETHID` | `1` (default), `0` | an external USB keyboard and mouse (USB 1209:0001) on the guest's bus when it is plugged in (5.13) |
 | `VM_CD` | an ISO path | the CD drive holds that image at boot (through the link `$VM_DIR/cd.iso`: QEMU's `-drive` takes no spaces or commas in a file name); without it the drive is empty |
 | `VM_SOUND` | `sb16` (vm.conf default), `none` | Sound Blaster 16 and AdLib (5.12) |
 | `VM_GRAB_TOGGLE` | `shift-shift` (default), `ctrl-ctrl`, `alt-alt`, `meta-meta`, `scrolllock`, `ctrl-scrolllock` | the evdev switch keys |
@@ -880,18 +880,16 @@ secondary master (2026-11-07); before that it was `ide1-cd0` and E:.
 | `window` | PS/2 only | `VM_DISPLAY=gtk` with `std` only: click into the window, QEMU grabs keyboard and mouse, Ctrl+Alt+G gives them back. Not with the card passed through: with `-vga none` QEMU has no graphical console, its window shows the parallel port's text console and takes the keys itself (2026-11-02); the script refuses the combination |
 | `evdev` | the host's own keyboard and mouse (QEMU input-linux, `VM_KBD`, `VM_MOUSE`), `grab_all=on,repeat=on` | the owner at the machine. Both Shift keys switch them between host and guest (`VM_GRAB_TOGGLE`); QEMU's default, both Ctrl keys, does not work on the owner's keyboard, which has no right Ctrl (2026-11-07) |
 
-**The nethid board** (`VM_NETHID`, default 1): the owner's microcontroller
-board that is a real USB boot keyboard and mouse driven over WiFi (TCP
-4242, host CLI `nethid`; its own project outside this repository, USB id
-1209:0001). `run-win98.sh` hands it to the guest's UHCI as QEMU `usb-host`
-by vendor and product, so it comes back after the board re-enumerates
-(OTA update, reboot); the udev rule of `host-setup.sh` step 5 gives the
-device node to group `nvlegacy`. `VM_NETHID=0` leaves it on the host.
-Verified in the VM 2026-11-14: typing, key combinations, DirectInput keys
-and mouse, exact `moveto` (with Windows' mouse acceleration off), and the
-Win98 startup menu in BIOS boot protocol. It is the planned input path
-for the bare-metal PC (with the capture card for the picture);
-nvinput.vxd stays as the software fallback.
+**An external USB keyboard and mouse** (`VM_NETHID`, default 1; a
+device outside this repository, USB id 1209:0001, that the host can
+drive): `run-win98.sh` hands it to the guest's UHCI as QEMU `usb-host`
+by vendor and product, so it comes back after the device re-enumerates;
+the udev rule of `host-setup.sh` step 5 gives the device node to group
+`nvlegacy`. `VM_NETHID=0` leaves it on the host. Verified in the VM
+2026-11-14: typing, key combinations, DirectInput keys and mouse, exact
+positioning (with Windows' mouse acceleration off), and the Win98
+startup menu in BIOS boot protocol: its input enters where a hardware
+keyboard's and mouse's does. nvinput.vxd stays as the software fallback.
 
 evdev needs read and write access to the two event devices, once per host
 boot (and after re-plugging): `sudo setfacl -m u:$USER:rw "$VM_KBD"
@@ -1239,16 +1237,16 @@ since KernelEx patches system DLLs.
 ## 6. The bare-metal PC
 
 The Core i3 540 on a Gigabyte GA-H55M-UD2H (4 GB, Windows 98 SE on its
-own SSD) is where the driver meets real hardware. Nothing of nvlegacy has
-run there yet. Since 2026-11-14 it holds card A (VBIOS 62.92.89.00.07,
+own SSD) is where the driver meets real hardware; the driver has run
+there since 2026-11-15. Since 2026-11-14 it holds card A (VBIOS 62.92.89.00.07,
 `docs/hw/card.md` "Board variants"); the dev host has card B.
 
-Windows 98 SE (QuickInstall, a fresh install of 2026-11-14) runs there with
+Windows 98 SE (installed with QuickInstall) runs there with
 nvagent installed (`C:\NVAGENT`, started at boot, `/allow` the dev host, its
 own token in `~/.config/nvlegacy/nvagent-i3.key`): `nvremote.py --host <the
 i3's address> --key ~/.config/nvlegacy/nvagent-i3.key ...` runs programs,
 moves files and types and clicks in Windows (the BIOS, the F8 menu and DOS
-need hands or the nethid board). The capture card shows its 640x480 desktop
+need hands or a USB keyboard the host drives). The capture card shows its 640x480 desktop
 at x 132-1788, y 78-1002 of the 1920x1080 frame. What it took to get PCI
 cards working on that board (HPET, phantom COM ports, the faulty `$PIR`) is
 in install/BAREMETAL.md section 2.

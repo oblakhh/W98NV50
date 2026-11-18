@@ -40,11 +40,10 @@
 # (test tools without a reboot, docs/environment.md).
 # The SMB share (-netdev user,smb=) is added only when Samba's smbd is
 # installed; QEMU refuses to start with smb= otherwise.
-# VM_NETHID (default 1): the owner's nethid board (a microcontroller board that
-#   is a USB boot keyboard and mouse driven over WiFi, USB 1209:0001) goes
-#   to the guest's UHCI whenever it is plugged into the host: QEMU usb-host
-#   by vendor and product, so it comes back after the board re-enumerates
-#   (OTA update, reboot). Needs the udev rule of host-setup.sh step 5
+# VM_NETHID (default 1): an external USB keyboard and mouse (USB 1209:0001,
+#   a device outside this repository) goes to the guest's UHCI whenever it
+#   is plugged into the host: QEMU usb-host by vendor and product, so it
+#   comes back after the device re-enumerates. Needs the udev rule of host-setup.sh step 5
 #   (group nvlegacy). 0: leave it on the host.
 # VM_HOLD=<file>: with the GTS 250, the guest stays stopped before its first
 #   instruction until the caller removes <file>, which the script creates

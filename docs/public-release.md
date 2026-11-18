@@ -19,6 +19,21 @@ deletions that documentation work must not make on its own.
 - **Personal data.** The owner is "the owner" throughout the docs; the
   gate log's "passed by" column no longer carries a login name; the design
   document's byline is gone from the repository copy.
+- **Private matters** (the owner, 2026-11-18): the owner's own PCs'
+  problems that are not the driver's, the owner's other devices and
+  projects, purchases and personal plans moved on 2026-11-18 into
+  `journal.md` at the repository root, which is gitignored
+  (CONTRIBUTING.md "Private matters"). Swept: `README.md`,
+  `RELEASE-NOTES.md` (the i3's restart hang is no longer a known issue),
+  `install/`, `docs/` (not `docs/history/`), and two comments in
+  `tools/vm/`; what the driver needs stayed, in neutral words (the test
+  PC's BIOS settings, gate evidence, the 3DMark2001 SE comparison). **The
+  git history still holds the old text**, as it holds the VBIOS in the
+  nouveau trace (item 2 below); whether to rewrite the history is the
+  owner's decision, best made for both at once. `docs/history/` (frozen,
+  not edited) names the owner's monitor and another machine of the
+  owner's with a Radeon X800 Pro used for reference frames; nothing there
+  about the test PC's own problems.
 - **Session URLs.** None in the tree (checked 2026-11-13).
 - **Diary phrasing** removed from the knowledge base; dates remain only as
   evidence.
@@ -90,9 +105,6 @@ Still for the owner before the tag (decisions this work did not make):
   its input VxD ship in the kit for the owner's test sessions; a public
   kit could leave them out (a `baremetal.sh` switch) or keep them with
   GUIDE.TXT section 7a's warning.
-- **The restart hang on the i3** is listed as a known issue with its
-  cause unknown (docs/compat.md, the gate 8.5 runs); drop or reword it
-  once it is understood.
 - **The tag** (`v0.9.0` or as the owner names it) and where the kit's
   zip is published.
 
@@ -202,7 +214,9 @@ build (the downgrade prompt).
     stay). Fine for a public repository; check that no CD key or installer
     path survived.
 11. The Windows 98 DDK and DirectX DDK are read, never copied; keep it so.
-12. `install/BAREMETAL.md` describes the owner's own PC (GA-H55M-UD2H BIOS
-    settings). Fine; it is a worked example.
+12. `install/BAREMETAL.md` describes the test PC (GA-H55M-UD2H BIOS
+    settings that matter for the driver and for PCI cards). Fine; it is a
+    worked example. Its own problems that are not the driver's are in
+    `journal.md` (2026-11-18).
 13. Decide whether the live design doc on claude.ai stays (refreshed at
     milestones) or is retired with a pointer to `docs/DESIGN.md`.
