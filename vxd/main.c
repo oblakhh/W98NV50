@@ -44,10 +44,49 @@ static nv_bool fan_on;
 static void fan_timeout_entry(void);
 void __cdecl nv50vxd_fan_tick(void);
 
+/* How late the tick comes: VMM runs a global time-out when it next handles
+ * events after the time is up, so a tick that arrives long after its
+ * FAN_TICK_MS is a stretch in which VMM handled none (interrupts held
+ * off, a long ring-0 call, an SMI). The longest lateness of each minute
+ * is logged when it reaches FAN_LATE_LOG_US: the log of a session then
+ * says whether timed work was held up (a DOS game's timer, sound), and
+ * how long the fan can go unwatched (docs/open-points.md). The tick sees
+ * only the stretches it falls into: a 100 ms one about one time in five. */
+#define FAN_LATE_LOG_US 5000u
+static u64 fan_last_us;
+static u32 fan_late_max_us, fan_late_ticks;
+
+static void fan_lateness(void)
+{
+    u64 now;
+    /* not before the first client's request: while Windows starts VMM
+     * serves no time-outs for seconds (10 s in the VM) */
+    if (!vxd.ready) {
+        fan_last_us = 0;
+        fan_late_ticks = 0;
+        return;
+    }
+    now = os_time_us();
+    if (fan_last_us && now - fan_last_us > (u64)FAN_TICK_MS * 1000u) {
+        u64 late = now - fan_last_us - (u64)FAN_TICK_MS * 1000u;
+        if (late > 0xffffffffu) late = 0xffffffffu;
+        if ((u32)late > fan_late_max_us) fan_late_max_us = (u32)late;
+    }
+    fan_last_us = now;
+    if (++fan_late_ticks >= 60000u / FAN_TICK_MS) {
+        if (fan_late_max_us >= FAN_LATE_LOG_US)
+            os_info("therm: tick: up to %u ms late in the last minute (VMM handled no time-outs that long)",
+                    fan_late_max_us / 1000u);
+        fan_late_ticks = 0;
+        fan_late_max_us = 0;
+    }
+}
+
 void __cdecl nv50vxd_fan_tick(void)
 {
     fan_timeout = 0;
     if (!fan_on) return;
+    fan_lateness();
     nv50_therm_tick(&vxd.core, FAN_TICK_MS);
     fan_timeout = vmm_set_global_time_out(FAN_TICK_MS, 0, fan_timeout_entry);
     if (!fan_timeout) {                 /* nothing would drive the fan again: leave it at max */
