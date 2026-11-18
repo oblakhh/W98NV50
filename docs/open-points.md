@@ -199,8 +199,45 @@ Also in this track:
   QEMU's `-debugcon` (QEMU's `readback` default, from its source), whether
   the VxD loads and logs while Windows runs vga.drv, the real-mode REGEDIT
   import of `vgamode.reg`.
+- **Fresh install of the kit** passed in a VM copy on 2026-11-18
+  (docs/testing.md 3.4: install, the four test programs, a mode change,
+  the tab, the way back to VGA). Not covered by that run: starting from
+  Windows' "Standard PCI Graphics Adapter (VGA)" instead of VBEMP, a
+  second install over a removed one (Windows then offers the copy in
+  `INF\OTHER`), a colour depth change, and the first start on 640x480
+  (the copy kept VBEMP's 1024x768). `BENCH\DISPPROBE.EXE` in the kit is
+  not an 8.3 name, which `baremetal.sh` promises (a FAT copy gets
+  `DISPPR~1.EXE` as its short name).
 
 ## 3. Direct3D and the HAL (`hal32/`)
+
+### Found on the i3 (gate 8.5's runs, 2026-11-18)
+
+- **The desktop keeps the last frame of the Unreal Tournament 2003 demo
+  after its Direct3D renderer exits** (the i3, card A, the build of
+  2439a43, desktop 1024x768x32, the game at the same mode; 3 of 3 exits:
+  two fly-bys and a botmatch of `Benchmark\*-antalus.bat`'s command
+  lines). The capture card shows the game's last frame where the desktop
+  should be; only what Windows paints later is on top of it (the
+  foreground Explorer window, the clock, a teal rectangle of the
+  desktop beside the Explorer window); in one exit parts of the Explorer
+  window's toolbar are again covered by the game's frame, so the frame
+  landed in GDI's screen after Windows had begun to repaint
+  (`tmp/i3/soak/ut-after-fd1.png`, `ut-after-fd2b.png`,
+  `ut-after-bd1.png`). Not seen after the game's OpenGL renderer (2 of
+  2), Unreal Tournament 436's Direct3D renderer, 3DMark2001 SE or the
+  three Quake-engine games on the same boot. The HAL's log at the exit:
+  the flip chain is destroyed after an even number of flips (2312:
+  GDI's screen at VRAM offset 0 holds a game frame, as with any flip
+  chain) and the Direct3D context only 1.1 s later (ContextDestroy after
+  7537 DrawPrimitives2 calls); no error. `chain_free`
+  (`hal32/surface.c`) waits for each buffer's last fence, so the
+  candidates are a draw of the context into its old render target, GDI's
+  screen, after the chain is gone, or GDI's repaint racing the HAL's
+  channel through another channel. To settle: log the render target and
+  the channel's fence of every DrawPrimitives2 call after `chain_free`
+  in that window, and look at the scanout (not a GDI screenshot) after
+  an exit in the VM; the VM's runs read the picture through GDI only.
 
 ### To confirm in the VM (written and unit-tested, not yet run there)
 

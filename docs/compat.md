@@ -182,6 +182,7 @@ Default benchmark, 1024x768x32, D3D hardware T&L, unless noted.
 | 2026-11-15 | build 9651d96 (OpenGL G1-G4 merged; G3: the HAL's texture layout and TIC/TSC words from pushbuf/g3d_tex), card B, quiet host, SHOT=fb | **23432** | Car Chase 325.0/157.6, Dragothic 332.0/189.6, Lobby 335.8/189.6, Nature 138.4, fill 3039.9/13522.5, high polygon 143.9/81.5, EMBM 539.2, DOT3 279.7, VS 303.2, PS 670.4, APS 280.4, sprites 36.5: inside the 2026-11-14 spread. A run before it scored **3299**: the registry held vsync application with a 30 fps limit, left by an interrupted settings sweep (every chain logged `frame limit 30 fps`); `tools/vm/run3dm.sh` sets vsync off and no limit itself since |
 | 2026-11-15 | **bare metal**: the i3 540 PC (2 cores, 3.06 GHz, Clarkdale), GA-H55M-UD2H, card A (VBIOS 62.92.89.00.07), Windows 98 SE QuickInstall with DirectX 9.0a, kit b783bbe; desktop 1024x768x32 centred on the capture card's 1920x1080 at 60 Hz, vsync off; Pro edition with the four Image Quality tests deselected (17 tests) | **20414** | the first run outside the VM; the driver log (9248 lines) has no error, no FAULT line, no timeout. Car Chase 310.6/124.1, Dragothic 288.3/153.1, Lobby 308.7/157.4, Nature 132.3 fps; fill 2960/13467 MTexels/s; high polygon 138.8/81.2 MTriangles/s; EMBM 523.5, DOT3 272.1, VS 292.2, PS 647.3, APS 273.7 fps; sprites 35.5 MSprites/s. The GPU-bound tests are within 1-5 % of the VM's (card B, same boot clocks); the lower total is the CPU-bound game tests (Car Chase high 124 vs 158 fps): the i3 540 against the VM host's i5-3470 |
 | 2026-11-15 | **bare metal**, the same PC and settings; the build of 3b9c302 (4 MiB log ring, the HAL's fault-answer fixes); Pro edition with all 21 tests (Game 7, Theoretical 6, DX8 Feature 4, Pro 4) | **20395** | the run the VM's are compared with (the Pro tests carry no score: -0.1 % against 20414); the driver log (9157 lines) has no error, no warning, no FAULT line, nothing lost. Car Chase 309.0/123.7, Dragothic 287.5/153.2, Lobby 310.7/157.0, Nature 132.3 fps; fill 2960/13544 MTexels/s; high polygon 139.1/81.3 MTriangles/s; EMBM 527.1, DOT3 272.2, VS 293.9, PS 651.6, APS 274.5 fps; sprites 36.9 MSprites/s |
+| 2026-11-18 | **bare metal**, the same PC and settings (all 21 tests), the build of 2439a43 (since 3b9c302: phase 8's G3 texture layout through pushbuf/g3d_tex, the flat-shading fix eb4c0c1, the GPU-copy budget and BAR3 changes, the OpenGL ICD installed beside the HAL); the i3's Windows as the owner restored it on 2026-11-18 (new USB drivers, a resident helper program); gate 8.5 | **19981, 19981** | two runs back to back, -2.0 % against 20395: outside the 0.5 % spread of the VM. The GPU-bound tests are the same or higher (fill 2993/13595 and 2972/13532, EMBM 531.3/533.6, DOT3 273.6/275.5, PS 652.6/650.0, APS 276.5/277.2, sprites 37.3/37.3); the CPU-bound game tests are lower (run 1 / run 2: Car Chase 306.6/118.9 and 302.0/116.3, Dragothic 282.1/147.6 and 285.2/149.1, Lobby 306.7/152.2 and 307.8/153.6, Nature 132.8/132.7 fps; high detail -2 to -6 %); high polygon 138.1/81.3 and 136.5/81.2 MTriangles/s, VS 291.2/286.9 fps. Whether the driver or the PC moved is not told apart: the PC changed since 2026-11-15 and the old build cannot be put back without a restart, which the owner ruled out on 2026-11-18 (the i3 hangs at restarts); a back-to-back run of 3b9c302 and 2439a43 in the VM would settle the driver's share. The driver logs (10656 and 8929 lines) have no error, warning, FAULT, timeout or GL error line |
 
 The bisection runs (vsync off, 1024x768x32, EIZO primary at 60 Hz, second
 screen off, builds from separate worktrees), per test (Car Chase,
@@ -1545,6 +1546,114 @@ changes, the program cache reset twice; no GL error, no entry without an
 implementation, no `FAULT`, no fence timeout, no `[E]` line of the
 core; ten screenshots a minute apart show the match, the kill messages
 and the spectator's bar (`tmp/g21/ut2003/l1-sheet.png`).
+
+### The bare-metal runs on the i3 (gate 8.5 and the i3 part of 8.9, 2026-11-18)
+
+**State: every timedemo and benchmark completes, each of the three
+first-group games ran 30 minutes and the Unreal Tournament 2003 demo
+ten, with no GL error, no entry without an implementation, no `FAULT`,
+no fence timeout and no `[E]` or `[W]` line in the driver's log; one
+new defect (Direct3D, below); 3DMark2001 SE 2.0 % under the i3's score
+before phase 8.** The i3 540 PC (card A, docs/hw/card.md), Windows 98 SE
+as the owner restored it on 2026-11-18 (its new USB drivers), the
+driver of 2439a43 with the ICD (installed 2026-11-18 by
+`tools/remote/winupdate.sh`), desktop 1024x768x32 on the capture card,
+every game full screen at the desktop's mode. The driver's vsync setting
+off and no frame limit for the runs (`NVSET vsync off fps none`; put
+back to `vsync app` afterwards). No restart during the runs (the owner:
+the i3 hangs at restarts at present). Driven from the dev host through
+nvagent; pictures from the capture card only (`capshot`), none during a
+measured run. Scripts, logs and pictures: the gitignored `tmp/i3/soak/`
+(`soak-sheet.png` has sixteen of them).
+
+**The games on the i3.** Copied from the host with nvagent, nothing
+installed: Quake III Arena as `C:\GAMES\Quake3` (the retail `pak0.pk3`
+and the CD's 38-byte `q3config.cfg`, the 1.32 point release's
+`quake3.exe` and `pak1`-`pak8` from `tmp/g9/q3-132/`, the files the
+VM's G9 runs used); Quake 2 as `C:\GAMES\Quake2` (the retail CD's
+files without the videos); the UT2003 demo as `C:\GAMES\ut2003demo`
+(the installer's WinZip archive unpacked on the host: its members are
+the installed tree; the game runs from it with `-ini=`/`-userini=`; no
+installer run). **Quake 2's CD check**: the
+retail 3.14 `quake2.exe` stops with "You must have the Quake2 CD in the
+drive to play" without the CD in a CD-ROM drive (`Sys_ScanForCD` looks
+for `install\data\quake2.exe` on a `DRIVE_CDROM`; the i3's drive holds
+another disc). With the owner's OK the 3.20 point release's
+`quake2.exe` (id Software's `q2-3.20-x86.exe` from the GWDG mirror of
+ftp.idsoftware.com, sha256 2378de7c...6b4d4, read with `unzip` on the
+host; its `quake2.exe` has no such check) runs with the retail 3.14
+`ref_gl.dll` and `gamex86.dll`, so the renderer is the one gates 8.1
+and 8.2 accepted; the 3.14 executable is kept beside it as
+`QUAKE2.ORG`. Return to Castle Wolfenstein and Unreal Tournament 436 were
+on the i3 already (`C:\GAMES`); every file they write was put back from
+copies taken first.
+
+**Timedemos** (`timedemo 1`, the frame rate the game prints):
+
+| Game | Run | i3 | VM, card B (for comparison) |
+| --- | --- | --- | --- |
+| Quake III 1.32 | `demo four` (1260 frames), defaults, CD's config | **298.1, 298.9, 299.7** | 232.6-234.9 |
+| Quake 2 (3.20 exe, 3.14 renderer) | `map demo1.dm2` (688-689 frames) | **381.7, 381.9, 382.0, 382.2** | 214.4-214.9 (3.14) |
+| | `map demo2.dm2` (617 frames) | **383.5, 383.7** | - |
+| Unreal Tournament 2003 demo | fly-by Antalus, Direct3D | **232.7, 233.1** (min 80.7, 111.3) | 249.3-250.4 |
+| | fly-by Antalus, OpenGL | **197.4, 197.4** (min 98.8, 98.0) | 196.5-198.9 |
+| | botmatch Antalus, 12 bots, Direct3D | **120.5, 119.0** | 130.7-136.5 |
+| | botmatch Antalus, 12 bots, OpenGL | **113.6, 113.5** | 115.3-115.5 |
+| Unreal Tournament 436 | intro fly-by, one whole loop, Direct3D (the i3's ini) | **211.1** (14428 frames / 68.3 s) | 218.5, 229.8 |
+| | the same, OpenGL, one unit (the ini with only `GameRenderDevice` changed) | **217.1** (16137 frames / 74.3 s) | 173.5 |
+
+Quake 2's demos are a second or two long (the load at their start is
+in the figure). Return to Castle Wolfenstein 1.0 has no demo (the
+single player's only reading is `cg_drawFPS`, below). The UT2003 runs
+are the demo's `Benchmark\*-antalus.bat` command lines with the VM's G22
+ini copies (the owner's `UT2003.ini` with D3DDrv or OpenGLDrv, his
+`User.ini`) as `-ini=`/`-userini=`; `CPU Speed=3066 MHz` in every log;
+OpenGL is 85 % of Direct3D in the fly-by and 95 % in the botmatch on the
+i3 (79 % and 86 % in the VM's G22 runs); the CPU-bound botmatch is lower
+than the VM's on both renderers (the i3 540 against the VM host's
+i5-3470). The renderer picks pixel format 1 and logs the same "Device
+supports" lines as in the VM; no "OpenGL Error" line.
+
+**Thirty minutes each** (the driver's log ring cleared before, read
+after; "swaps" are the ICD's own count):
+
+| Game | What ran | Time | Swaps (dropped) | Driver log |
+| --- | --- | --- | --- | --- |
+| Quake III 1.32 | `demo four` as a timedemo in a loop (`set d1 "demo four; set nextdemo vstr d1"`) | 01:16:37-01:46:47 | 464718 (0) | 236 lines; no GL error, stub, FAULT, timeout, [E], [W] |
+| | 358 timedemos: 299.0 to 299.8 fps, median 299.4 | | | |
+| Quake 2 | `demo1.dm2` and `demo2.dm2` in turn as timedemos (`nextserver` aliases) | 02:01:06-02:31:15 | 643845 (0) | 227 lines; the same |
+| | 984 demo plays (492 each), 856 million `glBegin` draws, 4.2 million program changes | | | |
+| Wolfenstein 1.0, single player | the intro movie, then a saved game loaded every 3 minutes from the console (`loadgame`: the autosaves of escape1, village1, crypt1, tram, escape2 and crypt2, the owner's saves AAA, BBB, CCC and quicksave: ten loads), `com_maxfps 0`, `cg_drawFPS 1` | 02:31:41-03:02:13 | 607706 (0) | 271 lines; the same |
+| | `cg_drawFPS` 150 s after a load: escape1 190, village1 266, crypt1 235, tram 571, escape2 190, crypt2 400, the owner's saves 181, 285, 266 and 500 fps (escape1's cell door: 142-160 in the VM) | | | |
+| UT2003 demo, OpenGL | the botmatch's command line in real time (no `-benchmark`, sound on, the attract camera) for 600 s, `exit` at the console | 03:11-03:21 | 74376 (0) | 1218 lines; the same; the game's log no "OpenGL Error" |
+
+The loops reload their maps all the time (Quake 2 984 times, Quake III's
+demo restarts 358 times), so textures, programs and buffers are created
+and freed throughout, as well as drawn. Wolfenstein's console after a
+`loadgame` stays down in some loads and was closed with its key (a
+capture frame read for its background). The pictures (capture frames
+every five minutes and after every load) look right; not looked at in
+motion.
+
+**Also on the same boot, all clean in the log**: `gltest light texgen
+cube material texmat combine combine4`, 207 checks, 0 failures (the
+build has no `mtex4` group: gl/ reports two texture units,
+docs/open-points.md section 6); 3DMark2001 SE twice (section "Scores"
+above: 19981, 19981 against 20395 on 2026-11-15); two Quake 2 instances
+full screen at once by mistake (a run started while the previous one
+still waited at its console): the first minimised itself, the second ran
+its timedemo at 198.8 fps, the first came back to full screen when
+focused and drew again, both quit cleanly, no log line beyond the
+swaps "with nothing visible" (79476) of the minimised one.
+
+**Found: the desktop after the UT2003 demo's Direct3D renderer**: the
+game's last frame stays on the screen where Windows does not paint
+again (3 of 3 exits; not after its OpenGL renderer, UT 436's Direct3D
+renderer, 3DMark or the Quake-engine games). Details and what would
+settle it: docs/open-points.md section 3, "Found on the i3".
+
+**Not about the driver**: the i3's taskbar gathers empty buttons (fifteen
+after these runs) for programs started and ended through nvagent.
 
 ### OpenGL against Direct3D: where the time goes (gl-perf GP0, GP1)
 

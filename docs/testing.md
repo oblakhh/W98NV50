@@ -801,6 +801,56 @@ The remote agent's own VM test plan (eight steps, nvinput.vxd's
 conventions) is in `tools/remote/README.md`; it passed in the VM on
 2026-11-13 (`tools/win98/nvinput/SOURCES.md`).
 
+### 3.4 Fresh install: the kit on a clean guest
+
+What a user does with the release kit, on a copy of the VM's disk, with
+nothing of the dev loop (no DEVCOPY line, no transfer disk files, no
+nvagent until the driver is in). The main image is not touched: the VM
+must be off while the copy is made, and the copy runs in its own
+`VM_DIR` (vm.conf), so its monitor socket, logs and disks are its own.
+
+1. `make baremetal`. With the main VM shut down (Start > Shut Down,
+   as `cycle.sh` does): `qemu-img convert -O raw -l
+   snapshot.name=clean-install ~/win98/win98.qcow2 tmp/freshvm/c.raw`
+   (`clean-install`: Windows 98 SE, DirectX 9.0c, VBEMP at 1024x768x32,
+   no COM1 change, no boot menu; environment.md 5.5).
+2. The kit onto C: as on the PC with the disk mounted on Linux: `mcopy -i
+   c.raw@@1M -s -Q install/out/baremetal/NVLEGACY ::/`, and the agent's
+   key as `C:\NVAGENT.KEY` (inert until the agent is started); then
+   `qemu-img convert -O qcow2 c.raw tmp/freshvm/win98.qcow2`. An empty
+   64 MB `transfer.img` (run-win98.sh attaches one; unpartitioned,
+   Windows ignores it) and a link to `gts250.rom` complete the directory.
+3. `VM_DIR=$PWD/tmp/freshvm VM_AGENT_PORT=9898 VM_NETHID=0 VM_SOUND=none
+   tools/vm/run-win98.sh`; every `vmctl.py` call takes `--sock
+   tmp/freshvm/mon.sock` (its default is the main VM's socket).
+4. Until the agent runs, the screen comes from the card's VRAM:
+   `fbdump.py --sock ... --phys E0000000 1024 768 4096 32` (BAR1 from
+   `hmp "info pci"`; VBEMP's desktop is at its base, nv50's at +1 MiB).
+   Clicks with `vmctl.py click` after `hmp "mouse_set 2"`; long moves
+   sometimes stop short, so check each with a dump.
+5. BAREMETAL.md section 4 word for word. Then the agent: Start > Run
+   `C:\NVLEGACY\NVAGENT.EXE /install /allow 10.0.2.2`.
+6. `nvremote run --wait` of `C:\NVLEGACY\BENCH\DDTEST.EXE`,
+   `D3DTEST.EXE`, `D3D8TEST.EXE`, `GLTEST.EXE basic tex pf` (results in
+   the copy's `debugcon.log`: LogTo is automatic and the VM's port 0xE9
+   reads back), a mode change in Display Properties, the GeForce tab,
+   `NVLOG /q`, a full restart, then section 8's way back to VGA and
+   `REMOVE.REG`.
+
+Run 2026-11-18 (kit of commit 28322a7, card B): the wizard asked nothing
+beyond what section 4 says; the restart prompt comes only after both
+Close buttons. The desktop came back at VBEMP's 1024x768x32 (not the
+INF's 640x480), self-test ok. ddtest 273 lines, d3dtest 299, d3d8test
+352, `gltest basic tex pf` 349 checks (the ICD from the INF's
+`OpenGLDrivers` entry, format 1 the driver's), all 0 failures, no FAULT
+line. 1920x1200 (the EIZO's native mode) offered and set through Display
+Properties, kept after a full restart with POST; the GeForce tab opened
+with the screen, the settings and the fan. Back to "Standard PCI Graphics
+Adapter (VGA)": a 640x480x4 desktop on the VBIOS's VGA mode, the VxD not
+loaded; left behind the five files in SYSTEM, `INF\OTHER\nvlegacyNV50.INF`
+and the three registry entries `REMOVE.REG` deletes (checked with
+`regedit /e`).
+
 ## 4. Applications
 
 ### 4.1 SDK samples
@@ -955,8 +1005,8 @@ stays outside the repository (environment.md 5.20).
 
 Nothing has run on real hardware yet; the i3 540 PC holds card A since
 2026-11-14. The kit (`make baremetal`, `install/BAREMETAL.md`)
-ships `DDTEST`, `D3DTEST`, `D3D8TEST`, `GDIBENCH`, `DISPPROBE`, `XMMTEST`
-and `INPTEST` in `BENCH\`; on a PC their lines go into the VxD's ring
+ships `DDTEST`, `D3DTEST`, `D3D8TEST`, `GLTEST`, `GDIBENCH`, `DISPPROBE`,
+`XMMTEST`, `GLPROBE`, `REGPEEK` and `INPTEST` in `BENCH\`; on a PC their lines go into the VxD's ring
 and `NVLOG` collects them with the driver's. Driving the PC from the host
 goes through `nvagent`/`nvremote` over the LAN (shots see only what GDI
 sees, so full-screen tests need the capture card or a camera); the

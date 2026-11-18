@@ -11,9 +11,11 @@ deletions that documentation work must not make on its own.
   `~/nvlegacy-traces/...`, `~/win98/...`, `~/Games` or `~/Downloads` as a
   location; evidence kept outside the repository is described as such
   ("capture of 2026-11-09, not in the repository") and the VM directory is
-  referred to through `VM_DIR` in `tools/vm/vm.conf` (default `~/win98`).
-  The archived hardware log (`docs/history/hw-log.md`) carries the same
-  neutral phrasing.
+  referred to through `VM_DIR` in `tools/vm/vm.conf` (default `~/win98`),
+  the games directory through `GAMES_SRC`. The archived hardware log
+  (`docs/history/hw-log.md`) carries the same neutral phrasing. Checked
+  again 2026-11-18: the paths that had come back since (`docs/compat.md`,
+  `docs/open-points.md`, four plans) are neutral again.
 - **Personal data.** The owner is "the owner" throughout the docs; the
   gate log's "passed by" column no longer carries a login name; the design
   document's byline is gone from the repository copy.
@@ -30,15 +32,26 @@ deletions that documentation work must not make on its own.
 
 ### Must do before the repository is public
 
-1. **`core/tests/bios/gts250-scripts.txt`** is a 20 KB listing of the
-   card's VBIOS init scripts (envytools' `nvbios -p scripts` output on
-   NVIDIA's firmware image). Swap it for the synthetic ROM that `test_bios`
-   already has (`tools/gen/nvbios_fixture.py` generates the listing;
-   `core/tests/test_bios.c` uses it). The ROM image itself was never
-   committed (every blob in the history checked 2026-11-13).
+1. ~~**`core/tests/bios/gts250-scripts.txt`**~~: done 2026-11-18. The
+   listing of card A's VBIOS scripts is gone (its history stays);
+   `test_bios` compares its interpreter against nvbios's listing of its
+   own synthetic ROM (`core/tests/bios/synthetic-scripts.txt`, `make
+   gen-bios`), and against a card ROM's listing made at test time when the
+   ROM and nvbios are there. No other file outside `ref/` carries VBIOS
+   content (searched 2026-11-18: listings, ROM bytes, script
+   disassembly); `ref/dumps/` does, see item 2.
 2. **`ref/dumps/`** is committed by design (MMIO register dumps under
    nouveau, the mmiotrace of nouveau binding, the VBE mode list, two EDID
    blobs). Decide what a public repository should carry:
+   - **`2026-11-01-nouveau-bind-warm.trace.xz` contains card A's whole
+     VBIOS image**: nouveau reads PROM while binding, and the trace
+     records 15232 dword reads of 0x300000-0x30edfc, the 60928-byte image
+     (counted 2026-11-18). So NVIDIA's firmware is in the repository and
+     its history since commit 74b816f, in this form. Options: strip the
+     PROM reads from the trace (`R0 003xxxxx` lines; the PROM shadowing
+     is not what the trace is evidence for) and accept that the history
+     keeps it, or rewrite the history, or drop the file. Nothing under
+     `ref/` was changed.
    - The register dumps and the trace are readings of the hardware, not
      NVIDIA code; they are the evidence rule 5 rests on. Keep.
    - `2026-11-08-ev2436w-edid.bin` is the owner's monitor's EDID and may
@@ -56,24 +69,36 @@ deletions that documentation work must not make on its own.
    on the name in the licence text (a legal statement, left as it is).
 4. ~~**Default user name in scripts**~~: done 2026-11-14, both scripts
    refuse to run without `SUDO_USER`.
-5. **Default private paths in code and code comments**:
-   `tools/vm/vmctl.py` (`~/win98/mon.sock`), the `NV50_TEST_ROM` default
-   `~/win98/gts250.rom` in `core/tests/test_{bios,clk,disp,native}.c`, the
-   `~/win98/debugcon.log` mentions in `tools/win98/*` header comments and
-   `drv16/dbgprint.c`, `~/Games` in `tools/vm/make-games.sh` and
-   `vm.conf`, `~/nvlegacy-traces/...` in `shader/tests/test_aps.c` and
-   `tools/linux/mmiotrace-nouveau.sh`. All are defaults or examples, not
-   secrets; acceptable in a public repository, but a `VM_DIR`-based default
-   would be cleaner (code change).
+5. ~~**Default private paths in code and code comments**~~: done
+   2026-11-18. The card-ROM defaults of the core tests come from
+   `test_vm_file()` (`core/tests/testcore.h`: `$VM_DIR`, default
+   `$HOME/win98` as in `vm.conf`); `vmctl.py`'s socket, `poststate.py`'s
+   and `cycle.sh`'s CD image derive from `VM_DIR`; comments say
+   `$VM_DIR/debugcon.log` and `$GAMES_SRC`; `test_aps.c` cites its log
+   without a path (`mmiotrace-nouveau.sh` already had none). On this host
+   every default resolves to the same place as before.
 6. **`issues/`** is gitignored and stays private; nothing to do.
 
 ### Licence headers and third-party code
 
-7. 271 of 364 source files (`.c`, `.h`, `.asm`, `.py`, `.sh` under `core/`,
-   `pushbuf/`, `shader/`, `hal32/`, `drv16/`, `vxd/`, `tab32/`, `tools/`)
-   carry no licence or copyright line; the repository licence covers them.
-   Add an SPDX line (`SPDX-License-Identifier: MIT`) if you want per-file
-   clarity (code change, mechanical).
+7. ~~**SPDX lines**~~: done 2026-11-18. 413 of the 462 `.c`, `.h`,
+   `.asm`, `.py` and `.sh` files outside `ref/` and `docs/history/` carry
+   `SPDX-License-Identifier: MIT` as their first comment line (after the
+   shebang), and `gl/gen/gl_entries.[ch]` get it from their generator.
+   Without it, on purpose: the vmdisp9x fork files of `drv16/`
+   (`FORKED.md`, their own notices), the verbatim envytools and nouveau
+   copies (`shader/backend/nv50/sim/nvhw/`, `tools/gen/ctxprog/nouveau/`)
+   and `tools/gen/ctxprog/shim/subdev/fb.h` (an enum copied from
+   nouveau), the rnndb-generated headers in `core/hw/` (rnndb licence),
+   `core/gr_ctxprog.[ch]` (generated from nouveau, its notice),
+   `hal32/ddi/tests/layout.c` and `values.c` (generated and frozen after a
+   `ddi-check` review; their generator would have to emit the line), and
+   the files that already say "MIT licence" (`hal32/ddi/*.h`,
+   `drv16/ddi16/*.h`, `rs2c.py`, `ddi_layout.py`, the ctxprog harness and
+   shims). The Win98 binaries built from the tree before and after are
+   byte-identical (MinGW with `SOURCE_DATE_EPOCH`; `nv50.drv` differs only
+   in its version resource's file date, as between two builds of the same
+   source).
 8. Third-party notices present and to keep as they are: `drv16/LICENSE.vmdisp9x`
    and `drv16/FORKED.md` (the vmdisp9x fork), `core/hw/nv50_defs.h` (the
    envytools rnndb contributor list, with e-mail addresses as the upstream
@@ -81,7 +106,9 @@ deletions that documentation work must not make on its own.
    `vxd/SOURCES.md`, `tools/win98/nvinput/SOURCES.md` (interface facts, no
    DDK text). The generated headers under `core/hw/` carry the rnndb
    licence. Nothing Microsoft-authored is in the tree (checked
-   2026-11-13: no file carries a Microsoft or NVIDIA copyright line).
+   2026-11-13: no file carries a Microsoft or NVIDIA copyright line);
+   NVIDIA's VBIOS is, inside the nouveau bind trace in `ref/dumps/`
+   (item 2).
 9. `ref/` (gitignored except `dumps/` and `README.md`) is recreated by
    `tools/gen/fetch-refs.sh` from upstream clones at pinned commits; a
    public clone has to run it before `make gen-check`, `shader-hw-check`
