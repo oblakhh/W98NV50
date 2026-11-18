@@ -24,7 +24,8 @@
 # centred unscaled: 448, 156, 1.
 # SHOT=fb reads the desktop out of VRAM instead (fbdump.py through the
 # VxD's BAR1 window, from the boot's serial log: `bar1: ... -> linear` and
-# the last `screen: gen N: Windows', WxHx32 pitch P at VRAM X`), for when the
+# the last `screen: gen N: Windows', WxHx32 pitch P at VRAM X`, else the last
+# `MODE_SET -> 0: WxHx32 pitch P at VRAM X` of an older build), for when the
 # capture card is not on the VM's card; the geometry is then 0, 0, 1.
 . "$(dirname "$0")/vm.conf"
 [ $# -eq 1 ] || { echo "usage: $0 NAME" >&2; exit 2; }
@@ -34,6 +35,9 @@ if [ "${SHOT:-cap}" = fb ]; then
     X0=0; Y0=0; K=1
     LIN=$(grep -a -o 'bar1: phys [0-9a-f]* size [0-9]* MB -> linear [0-9a-f]*' "$SERIAL" | tail -1 | awk '{print $NF}')
     SCR=$(grep -a -o "screen: gen [0-9]*: Windows', [0-9x]*32 pitch [0-9]* at VRAM [0-9a-f]*" "$SERIAL" | tail -1)
+    # builds before phase 8's SCREEN_SET (G4) log only the mode set's line
+    [ -n "$SCR" ] || SCR=$(grep -a -o "MODE_SET -> 0: [0-9x]*32 pitch [0-9]* at VRAM [0-9a-f]*" "$SERIAL" | tail -1 |
+                           sed -E "s/MODE_SET -> 0: /screen: Windows', /")
     W=$(echo "$SCR" | sed -E 's/.*Windows., ([0-9]+)x([0-9]+)x32.*/\1/'); H=$(echo "$SCR" | sed -E 's/.*Windows., ([0-9]+)x([0-9]+)x32.*/\2/')
     P=$(echo "$SCR" | sed -E 's/.* pitch ([0-9]+) .*/\1/'); VA=$(echo "$SCR" | sed -E 's/.* at VRAM ([0-9a-f]+)$/\1/')
     [ -n "$LIN" ] && [ -n "$W" ] && [ -n "$VA" ] || { echo "run3dm.sh: SHOT=fb: no bar1/screen line in $SERIAL" >&2; exit 1; }
