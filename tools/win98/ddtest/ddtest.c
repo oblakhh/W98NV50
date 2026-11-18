@@ -40,7 +40,7 @@
  *   counter (test_vsync below).
  *
  * Every check prints one "ddtest: ..." line where the driver logs
- * (common/tlog.h: port 0xE9 in the VM, ~/win98/debugcon.log; the VxD's
+ * (common/tlog.h: port 0xE9 in the VM, $VM_DIR/debugcon.log; the VxD's
  * ring on a PC, NVLOG.EXE); failures contain "FAIL". The last line counts
  * them. Nothing on disk.
  */

@@ -3,7 +3,7 @@
  * (core/disp/native.c, modesetting M7) over the fake OS layer: the API v4
  * layout, the fixed mode table, the scanout window against it (three-buffer
  * flip chains of every mode), the dispatch without a native path, and
- * with the card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped
+ * with the card's ROM (NV50_TEST_ROM, default $VM_DIR/gts250.rom; skipped
  * with a message when absent) the whole sequence nv50.drv runs: the probe
  * (PROM, DCB, the EDID read that fails on the fake card and falls back to
  * CEA 1080p60), MODE_LIST, MODE_SET with the engine init and the VBIOS
@@ -257,11 +257,7 @@ static int load_rom_into_prom(void)
     u8 *rom = malloc(NV50_NATIVE_ROM_SIZE);
     size_t n;
     u32 i;
-    if (!path) {
-        const char *home = getenv("HOME");
-        snprintf(buf, sizeof buf, "%s/win98/gts250.rom", home ? home : ".");
-        path = buf;
-    }
+    if (!path) path = test_vm_file(buf, sizeof buf, "gts250.rom");
     f = fopen(path, "rb");
     if (!f) { free(rom); return -1; }
     memset(rom, 0, NV50_NATIVE_ROM_SIZE);
@@ -1706,14 +1702,10 @@ int main(void)
         const char *path = getenv("NV50_TEST_ROM");
         char buf[512];
         FILE *f;
-        if (!path) {
-            const char *home = getenv("HOME");
-            snprintf(buf, sizeof buf, "%s/win98/gts250.rom", home ? home : ".");
-            path = buf;
-        }
+        if (!path) path = test_vm_file(buf, sizeof buf, "gts250.rom");
         f = fopen(path, "rb");
         if (f) { fclose(f); test_native_rom(); test_blind(); test_ladder(); }
-        else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): native sequence skipped\n");
+        else fprintf(stderr, "test_native: no ROM image (NV50_TEST_ROM or $VM_DIR/gts250.rom): native sequence skipped\n");
     }
     if (fails) { fprintf(stderr, "test_native: %d failure(s)\n", fails); return 1; }
     printf("test_native: ok\n");

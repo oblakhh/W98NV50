@@ -42,7 +42,7 @@ THE SOFTWARE.
 #endif
 
 
-/* nvlegacy: port 0xE9 only (QEMU debugcon, ~/win98/debugcon.log); it needs
+/* nvlegacy: port 0xE9 only (QEMU debugcon, $VM_DIR/debugcon.log); it needs
  * no UART setup or status polling, and nothing in Win9x traps it
  * (docs/toolchain.md "16-bit driver logging"). On a PC, where nothing
  * listens there, the lines go into nv50core.vxd's log ring instead (below). */

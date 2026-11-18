@@ -3,7 +3,7 @@
  * same 16-bit protected-mode context nv50.drv runs in: INT 10h 4F00/4F01
  * through DPMI 0300h with a GlobalDosAlloc buffer. Lists the modes where
  * nv50.drv logs (common/tlog16.h: port 0xE9 in the VM,
- * ~/win98/debugcon.log; the VxD's ring on a PC); sets none.
+ * $VM_DIR/debugcon.log; the VxD's ring on a PC); sets none.
  */
 #include <windows.h>
 #include <conio.h>

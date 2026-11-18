@@ -6,8 +6,8 @@
  * nouveau's nv50_clk_read worked by hand on them. Variants cover the
  * other sources nv50.c decodes. The performance table is a synthetic
  * version 0x35 table with the card's two levels. The real tables are
- * checked in every ROM image found: NV50_TEST_ROM, ~/win98/gts250.rom
- * (the installed card's) and the archived ~/win98/vbios-<version>.rom
+ * checked in every ROM image found: NV50_TEST_ROM, $VM_DIR/gts250.rom
+ * (the installed card's) and the archived $VM_DIR/vbios-<version>.rom
  * images, each against the levels of its VBIOS version (card A
  * 62.92.89.00.07, card B 62.92.af.00.0b; docs/hw/card.md "Board
  * variants"); an image of another version is reported and skipped. */
@@ -158,11 +158,11 @@ static int real_rom(const char *path)
 static void test_real_rom(void)
 {
     static char p[3][512];
-    const char *env = getenv("NV50_TEST_ROM"), *home = getenv("HOME");
+    const char *env = getenv("NV50_TEST_ROM");
     int i, n = 0;
-    snprintf(p[0], sizeof p[0], "%s/win98/gts250.rom", home ? home : ".");
-    snprintf(p[1], sizeof p[1], "%s/win98/vbios-62.92.89.00.07.rom", home ? home : ".");
-    snprintf(p[2], sizeof p[2], "%s/win98/vbios-62.92.af.00.0b.rom", home ? home : ".");
+    test_vm_file(p[0], sizeof p[0], "gts250.rom");
+    test_vm_file(p[1], sizeof p[1], "vbios-62.92.89.00.07.rom");
+    test_vm_file(p[2], sizeof p[2], "vbios-62.92.af.00.0b.rom");
     if (env) n += real_rom(env);
     else for (i = 0; i < 3; i++) n += real_rom(p[i]);
     if (!n) printf("test_clk: no ROM image found, the real performance tables skipped\n");

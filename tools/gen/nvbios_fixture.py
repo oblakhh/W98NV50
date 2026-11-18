@@ -12,7 +12,7 @@ Two uses:
     (NV50_TEST_WRITE_ROM) and commits its listing as
     core/tests/bios/synthetic-scripts.txt;
   - a card's ROM: test_bios runs this script on nvbios's output at test
-    time when the ROM is there (NV50_TEST_ROM, or the VM directory) and nvbios
+    time when the ROM is there (NV50_TEST_ROM, else $VM_DIR) and nvbios
     is built. A card ROM is NVIDIA's; neither it nor its listing is
     committed.
 

@@ -86,7 +86,7 @@
  * Both beside `haltest fault arm` (docs/plans/seh-plan.md section 13).
  *
  * Every check prints one "d3dtest: ..." line where the driver logs
- * (common/tlog.h: port 0xE9 in the VM, ~/win98/debugcon.log; the VxD's
+ * (common/tlog.h: port 0xE9 in the VM, $VM_DIR/debugcon.log; the VxD's
  * ring on a PC, NVLOG.EXE); failures contain "FAIL", skips "SKIP". The last
  * line counts them. Nothing on disk.
  */

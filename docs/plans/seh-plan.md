@@ -6,7 +6,7 @@ Plan, 2026-11-14 (stabilisation item 12, `docs/open-points.md` section 2).
 0-12 are the plan as written (from the code and the documents, before
 anything ran in the guest), and where they disagree with section 13,
 section 13 holds. The measured facts are in `docs/ddi/runtime.md`
-section 10; the logs of the runs in `~/nvlegacy-traces/2026-11-14-seh/`.
+section 10; the logs of the runs are kept outside the repository.
 
 ## 0. Summary
 

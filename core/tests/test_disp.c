@@ -10,7 +10,7 @@
  * order (channel deactivated before the interrupts go off, outside
  * os_lock), a failed init unwinds and the next init works, the quiet
  * release and the re-take from the same memory (M7 review). With the
- * card's ROM (NV50_TEST_ROM, default ~/win98/gts250.rom; skipped with a
+ * card's ROM (NV50_TEST_ROM, default $VM_DIR/gts250.rom; skipped with a
  * message when absent): the mode set's methods and the supervisor stages
  * with the IED scripts and the VPLL on the fake card, run with the lock
  * released. No hardware.
@@ -657,11 +657,7 @@ static int load_rom(struct nv50_bios *b)
     char dflt[512];
     FILE *f;
     size_t n;
-    if (!path) {
-        const char *home = getenv("HOME");
-        snprintf(dflt, sizeof dflt, "%s/win98/gts250.rom", home ? home : ".");
-        path = dflt;
-    }
+    if (!path) path = test_vm_file(dflt, sizeof dflt, "gts250.rom");
     f = fopen(path, "rb");
     if (!f) return -1;
     n = fread(rom_image, 1, sizeof rom_image, f);
@@ -1456,7 +1452,7 @@ int main(void)
         test_release_quiet();
     }
     if (load_rom(&b) == 0) test_mode_set_rom(&b);
-    else fprintf(stderr, "test_disp: no ROM image (NV50_TEST_ROM or ~/win98/gts250.rom): mode set test skipped\n");
+    else fprintf(stderr, "test_disp: no ROM image (NV50_TEST_ROM or $VM_DIR/gts250.rom): mode set test skipped\n");
     test_recovery();
     nv50_core_fini(&core);
     if (fails) { fprintf(stderr, "test_disp: %d failure(s)\n", fails); return 1; }

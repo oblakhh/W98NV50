@@ -14,7 +14,7 @@
  *
  * The screen jumps down by 64 and 128 lines for a moment. Output: where
  * the driver logs (common/tlog.h: port 0xE9 in the VM,
- * ~/win98/debugcon.log; the VxD's ring on a PC).
+ * $VM_DIR/debugcon.log; the VxD's ring on a PC).
  */
 #include <windows.h>
 #include "nv50core/api.h"

@@ -99,15 +99,15 @@ Consequences:
   waits. The holder must never need it (§5.3).
 - **The observation behind item 11 was not two live processes.** "DestroySurface
   entered while DrawPrimitives2 is inside for 11 ms" is in two logs of
-  2026-11-07 (`~/win98/evidence/2026-11-07-3dm2001/debugcon-hang-fillrate-2.log`
-  line 4709, `debugcon-hang-two-processes.log` line 12272), each time
+  2026-11-07 (`debugcon-hang-fillrate-2.log` of the 3DMark2001 runs, not in
+  the repository, line 4709, `debugcon-hang-two-processes.log` line 12272), each time
   directly after the 280-character `DX8 DRAWINDEXEDPRIMITIVE ... first
   vertex` log line, as the last lines before the hang; the two clean
   3DMark2001 logs of that day have none. That log line is the one that
   overflowed `wvsprintf`'s 256-byte buffer (runtime.md §10): 3DMark2001
   died inside DrawPrimitives2, `in_pid` stayed set, and the other pid is
   the cleanup. The six lines of 2026-11-10
-  (`~/nvlegacy-traces/2026-11-10-motorhead-freeze/debugcon.log` 16324-16334)
+  (the Motorhead freeze's debugcon log, not in the repository, 16324-16334)
   are the same: DDHELP cleaning up after Motorhead died inside
   ContextCreate.
 - A live overlap was not seen: `d3d8test` and four `ddtest desktop` runs
@@ -362,7 +362,7 @@ the channel is not.
   run, three times each way, back to back on a quiet host (scores move 5
   to 12 % with host load: the expected cost is inside the noise, so the
   profile's per-entry CPU time is the number, the score the sanity
-  check); Motorhead's Z lock (`~/nvlegacy-traces/2026-11-13-motorhead-zlock`
+  check); Motorhead's Z lock (the run of 2026-11-13, not in the repository,
   as the reference); `ddtest rate` and `d3d8test present`.
 
 ### 5.7 Debug switches (registry, `HKLM\Software\nvlegacy\nv50`, DWORD)

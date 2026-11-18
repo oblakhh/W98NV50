@@ -1,6 +1,6 @@
 #!/bin/sh
 # make-games.sh [src] - build the games disk: a FAT32 image with a copy of
-# src (default ~/Games), attached to the VM as the third IDE disk (E:).
+# src (default $GAMES_SRC, vm.conf), attached to the VM as the third IDE disk (E:).
 # The guest writes to the copy (installs, saves); src is never touched.
 # CD images (*.iso) are left out: start the VM with VM_CD=<iso> instead.
 # Rebuilding replaces the image, and with it everything the guest wrote.

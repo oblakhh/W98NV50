@@ -809,9 +809,9 @@ the games disk.
 ## OpenGL in the owner's games (phase 8 G15)
 
 **State: read on the host, not run.** What every program in the owner's
-games directory (`~/Games`, the source of the games disk) asks of an
+games directory (`GAMES_SRC` in `tools/vm/vm.conf`, the source of the games disk) asks of an
 OpenGL driver, read from its files on 2026-11-15 with `python3 -I
-tools/linux/glstrings.py --aggregate --archives ~/Games/*` (read-only;
+tools/linux/glstrings.py --aggregate --archives $GAMES_SRC/*` (read-only;
 testing.md 4.2; the tool's header documents its filter). The full output
 is not in the repository; the tool reproduces it in one to two minutes.
 
@@ -831,7 +831,7 @@ each followed by its CRC32; a one-off script inflated them into `tmp/`
 (all CRCs right) without running anything: all 15 PE files of the
 installed directory are byte for byte (SHA-256) files of the installer.
 
-| Program in `~/Games` | OpenGL | Renderer file | Built (PE link date, UTC), version |
+| Program in `$GAMES_SRC` | OpenGL | Renderer file | Built (PE link date, UTC), version |
 | --- | --- | --- | --- |
 | Quake 2 (added 2026-11-15 evening) | the renderer `ref_gl.dll` (or `ref_soft.dll`) | `ref_gl.dll` | the retail CD's `Install/Data` (track 1 of the owner's BIN/CUE, `ISO/Quake 2.iso.bin`), unpatched |
 | Quake III Arena (added 2026-11-15 evening) | the only renderer | `quake3.exe` (renderer linked in) | 1999-11-24, "Q3 1.11": the retail CD's `Quake3/` folder, unpatched; the CD also carries the point releases 1.16n to 1.32 in `Patches/` |
@@ -853,9 +853,9 @@ and The Second Encounter, Unreal, and the full Unreal Tournament 2003
 The owner's CD images (2026-11-15 evening): Quake 2's data track was
 converted from its raw 2352-byte sectors to an ISO in the gitignored
 `tmp/iso/` (the filesystem's 189909 sectors lie inside track 1's 190284
-mode-1 sectors), its `Install/Data` copied to `~/Games/Quake 2`; Quake
+mode-1 sectors), its `Install/Data` copied to `$GAMES_SRC/Quake 2`; Quake
 III's `Quake3/quake3.exe` and `Quake3/baseq3` copied off the ISO to
-`~/Games/Quake III Arena`. Nothing was run. Read with `glstrings.py
+`$GAMES_SRC/Quake III Arena`. Nothing was run. Read with `glstrings.py
 --aggregate [--archives]`:
 
 - **Quake 2** (`ref_gl.dll`): binds GL by name (`gl_driver` "opengl32",
@@ -962,7 +962,7 @@ the games disk because writes to E: stall the guest (docs/environment.md
 onto the games disk with mtools with the VM off (`quake3.exe` and
 `pak1.pk3` replaced, `pak2`-`pak8` and `Readme132.txt` added), so
 `E:\Quake III Arena` is 1.32 now (1.11's `quake3.exe` and `pak1.pk3`
-replaced); the host's `~/Games/Quake III Arena` is still the retail
+replaced); the host's `$GAMES_SRC/Quake III Arena` is still the retail
 1.11. The installer's own copy stays on C: (27 MB,
 no `pak0.pk3`, its Start menu entry does not start a game).
 

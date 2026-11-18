@@ -64,8 +64,8 @@ static void dump_program(u32 debug, const struct sh_program *p)
     dump_seq++;
 }
 
-/* ~/nvlegacy-traces/2026-11-08-aps/debugcon-aps-run.log, "pixel shader 1,
- * 192 bytes, version ffff0104" */
+/* the debugcon log of the aps run of 2026-11-08 (not in the repository),
+ * "pixel shader 1, 192 bytes, version ffff0104" */
 static const u32 aps[48] = {
     0xffff0104,
     0x00000042, 0x800f0000, 0xb0e40000,             /*  1 texld r0, t0 (Q8W8V8U8 bump map) */

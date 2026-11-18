@@ -18,16 +18,17 @@ once per VM start (docs/environment.md). Exact at 1024x768 (3DMark2001's dialogs
 2026-11-07); in a game the pointer follows the game's own scaling.
 
 The socket is the one run-win98.sh and the install command create
-(vm.conf MON, default ~/win98/mon.sock). A screendump only shows something
-while QEMU emulates the display (-vga std); with the GTS 250 passed through
-the picture is on the card's own output.
+(vm.conf MON: $VM_DIR/mon.sock, VM_DIR defaulting to ~/win98). A
+screendump only shows something while QEMU emulates the display (-vga
+std); with the GTS 250 passed through the picture is on the card's own
+output.
 """
 import os
 import socket
 import sys
 import time
 
-DEFAULT_SOCK = os.path.expanduser("~/win98/mon.sock")
+DEFAULT_SOCK = os.path.join(os.environ.get("VM_DIR") or os.path.expanduser("~/win98"), "mon.sock")   # vm.conf MON
 
 # characters -> QEMU sendkey names (US layout, which QEMU's sendkey assumes)
 SHIFTED = {'!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6', '&': '7', '*': '8',

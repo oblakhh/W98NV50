@@ -22,6 +22,16 @@ static int xfails, xfail_mode;
     if (a_ != b_) { CHECK_FAILED(); fprintf(stderr, "%s %s:%d: %s == %llx, expected %s == %llx\n", xfail_mode ? "XFAIL" : "FAIL", \
                                      __FILE__, __LINE__, #a, a_, #b, b_); } } while (0)
 
+/* A file in the VM directory, where the card ROMs are kept: $VM_DIR/name,
+ * VM_DIR defaulting to $HOME/win98 as in tools/vm/vm.conf. */
+static __inline const char *test_vm_file(char *buf, size_t n, const char *name)
+{
+    const char *dir = getenv("VM_DIR"), *home = getenv("HOME");
+    if (dir && *dir) snprintf(buf, n, "%s/%s", dir, name);
+    else snprintf(buf, n, "%s/win98/%s", home ? home : ".", name);
+    return buf;
+}
+
 /* Up to `upto`: 1 instmem/mmu, 2 bar, 3 fifo, 4 gr. */
 static __inline int test_bringup(struct nv50_core *c, const struct fake_cfg *cfg, int upto)
 {

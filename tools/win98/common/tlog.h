@@ -6,7 +6,7 @@
  * of its own) and asks with an empty LOG_WRITE which targets to use, once
  * per process. Then each line goes
  *   - to port 0xE9 when the answer has NV50_LOGT_PORT (QEMU's debugcon:
- *     the VM, where host scripts grep ~/win98/debugcon.log as before);
+ *     the VM, where host scripts grep $VM_DIR/debugcon.log as before);
  *   - into the VxD's log ring with LOG_WRITE when it has NV50_LOGT_RING
  *     (a PC: nothing listens on port 0xE9; NVLOG.EXE reads the ring);
  *   both when it has both. When the VxD cannot be opened (not loaded),

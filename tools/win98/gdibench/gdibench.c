@@ -26,7 +26,7 @@
  * DIB engine is visible as "GPU 0".
  *
  * Output: where the driver logs (common/tlog.h: port 0xE9 in the VM,
- * ~/win98/debugcon.log, which ring-3 code in the System VM may write,
+ * $VM_DIR/debugcon.log, which ring-3 code in the System VM may write,
  * docs/toolchain.md "16-bit driver logging"; the VxD's ring on a PC,
  * NVLOG.EXE). Nothing is written to disk. No CRT startup; msvcrt only for
  * what GCC emits, audited by check_imports.

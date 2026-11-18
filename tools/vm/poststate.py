@@ -194,7 +194,7 @@ def main(argv):
     if os.path.exists(hold):
         os.unlink(hold)
     env = dict(os.environ, VM_HOLD=hold, VM_AGENT_PORT=c["port"])
-    cd = os.environ.get("VM_CD", os.path.expanduser("~/win98/dx81samples.iso"))
+    cd = os.environ.get("VM_CD", os.path.join(c["vmdir"], "dx81samples.iso"))
     if os.path.exists(cd):
         env["VM_CD"] = cd
     vmout = open(os.path.join(out, "vm.out"), "w")

@@ -10,11 +10,11 @@
  * that calls itself and one that repeats for ever; the dry run of every
  * script of the synthetic ROM, and its POST, against nvbios's listing of
  * it (core/tests/bios/synthetic-scripts.txt, make gen-bios). With each
- * card ROM in ~/win98 (or NV50_TEST_ROM), its largest run against the
+ * card ROM in $VM_DIR (or NV50_TEST_ROM), its largest run against the
  * budget (M7).
  *
  * With card A's ROM, VBIOS 62.92.89.00.07 (NV50_TEST_ROM, else
- * ~/win98/vbios-62.92.89.00.07.rom, else ~/win98/gts250.rom when that is
+ * $VM_DIR/vbios-62.92.89.00.07.rom, else $VM_DIR/gts250.rom when that is
  * the same version; skipped with a message otherwise, docs/hw/card.md
  * "Board variants"): the tables against docs/hw/card.md, the whole POST
  * executed on the fake card, the POST guard, and, when nvbios is built
@@ -782,7 +782,7 @@ static void test_real_rom(const char *path)
     CHECK_EQ(nv50_bios_parse(&b, img, (u32)n, 0x92), NV50_OK);
     if (b.ver_minor != 0x89 || b.ver_patch != 0x07) {   /* the checks are card A's */
         printf("test_bios: SKIP the card's ROM: %s is VBIOS 62.92.%02x.%02x.%02x; the checks describe card A's "
-               "62.92.89.00.07 (NV50_TEST_ROM or ~/win98/vbios-62.92.89.00.07.rom)\n", path, b.ver_minor,
+               "62.92.89.00.07 (NV50_TEST_ROM or $VM_DIR/vbios-62.92.89.00.07.rom)\n", path, b.ver_minor,
                b.ver_micro, b.ver_patch);
         return;
     }
@@ -864,21 +864,16 @@ int main(void)
     test_budget();
     test_synthetic_listing();
     {
-        const char *home = getenv("HOME");
         static const char *roms[] = { "vbios-62.92.89.00.07.rom", "vbios-62.92.af.00.0b.rom" };
         u32 i;
         if (rom_path) test_rom_budget(rom_path);
-        for (i = 0; i < 2 && !rom_path; i++) {
-            snprintf(dflt, sizeof dflt, "%s/win98/%s", home ? home : ".", roms[i]);
-            test_rom_budget(dflt);
-        }
+        for (i = 0; i < 2 && !rom_path; i++) test_rom_budget(test_vm_file(dflt, sizeof dflt, roms[i]));
     }
     if (!rom_path) {
-        const char *home = getenv("HOME");
         FILE *f;
-        snprintf(dflt, sizeof dflt, "%s/win98/vbios-62.92.89.00.07.rom", home ? home : ".");
+        test_vm_file(dflt, sizeof dflt, "vbios-62.92.89.00.07.rom");
         if ((f = fopen(dflt, "rb")) != NULL) fclose(f);
-        else snprintf(dflt, sizeof dflt, "%s/win98/gts250.rom", home ? home : ".");
+        else test_vm_file(dflt, sizeof dflt, "gts250.rom");
         rom_path = dflt;
     }
     test_real_rom(rom_path);
